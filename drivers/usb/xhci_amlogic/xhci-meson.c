@@ -1036,6 +1036,138 @@ int aml_xhci_suspend(struct aml_xhci_hcd *xhci, bool do_wakeup)
 EXPORT_SYMBOL_GPL(aml_xhci_suspend);
 
 /*
+ * restart xHC (not bus-specific)
+ *
+ */
+#if IS_ENABLED(CONFIG_AMLOGIC_COMMON_USB)
+void aml_xhci_reinit(struct work_struct *work)
+{
+	struct aml_xhci_hcd *xhci = container_of(work, struct aml_xhci_hcd, reinit_work.work);
+	u32			temp = 0;
+	struct usb_hcd		*hcd = xhci_to_hcd(xhci);
+	int			retval = 0;
+	int i, j;
+
+	aml_xhci_info(xhci, "re reinit xhci  begain\n");
+	if (xhci->xhc_state & XHCI_STATE_REMOVING)
+		return;
+
+	/* Wait a bit if either of the roothubs need to settle from the
+	 * transition into bus suspend.
+	 */
+#if IS_ENABLED(CONFIG_AMLOGIC_COMMON_USB)
+	if (xhci->meson_quirks & XHCI_CRG_HOST_DELAY)
+		for (i = HCS_MAX_SLOTS(xhci->hcs_params1); i > 0; i--)
+			xhci_del_stop_ep_timer(xhci, i);
+#endif
+
+	if (xhci->xhc_state & XHCI_STATE_REMOVING)
+		return;
+	spin_lock_irq(&xhci->lock);
+	for (i = 0; i <= HCS_MAX_SLOTS(xhci->hcs_params1); i++) {
+		if (!xhci->devs[i])
+			continue;
+		for (j = 0; j < 31; j++)
+			xhci_kill_endpoint_urbs(xhci, i, j);
+	}
+
+	temp = readl(&xhci->op_regs->status);
+
+	if ((xhci->quirks & XHCI_COMP_MODE_QUIRK) &&
+			!(xhci_all_ports_seen_u0(xhci))) {
+		del_timer_sync(&xhci->comp_mode_recovery_timer);
+		aml_xhci_dbg_trace(xhci, trace_aml_xhci_dbg_quirks,
+			"Compliance Mode Recovery Timer deleted!");
+	}
+
+	/* Let the USB core know _both_ roothubs lost power. */
+	usb_root_hub_lost_power(xhci->main_hcd->self.root_hub);
+	if (xhci->shared_hcd)
+		usb_root_hub_lost_power(xhci->shared_hcd->self.root_hub);
+
+	if (xhci->xhc_state & XHCI_STATE_REMOVING) {
+		spin_unlock_irq(&xhci->lock);
+		return;
+	}
+
+	aml_xhci_dbg(xhci, "Stop HCD\n");
+	aml_xhci_halt(xhci);
+	xhci_zero_64b_regs(xhci);
+	retval = aml_xhci_reset(xhci, XHCI_RESET_LONG_USEC);
+	spin_unlock_irq(&xhci->lock);
+	if (retval)
+		return;
+
+	aml_xhci_dbg(xhci, "// Disabling event ring interrupts\n");
+	temp = readl(&xhci->op_regs->status);
+	writel((temp & ~0x1fff) | STS_EINT, &xhci->op_regs->status);
+	xhci_disable_interrupter(xhci->interrupters[0]);
+
+	aml_xhci_dbg(xhci, "cleaning up memory\n");
+	aml_xhci_mem_cleanup(xhci);
+	aml_xhci_debugfs_exit(xhci);
+	aml_xhci_dbg(xhci, "aml_xhci_stop completed - status = %x\n",
+		    readl(&xhci->op_regs->status));
+
+	/* USB core calls the PCI reinit and start functions twice:
+	 * first with the primary HCD, and then with the secondary HCD.
+	 * If we don't do the same, the host will never be started.
+	 */
+	aml_xhci_dbg(xhci, "Initialize the xhci_hcd\n");
+	retval = xhci_init(hcd);
+	if (retval)
+		return;
+
+	aml_xhci_dbg(xhci, "Start the primary HCD\n");
+	retval = aml_xhci_run(hcd);
+	if (!retval && xhci->shared_hcd) {
+		aml_xhci_dbg(xhci, "Start the secondary HCD\n");
+		retval = aml_xhci_run(xhci->shared_hcd);
+	}
+	if (retval)
+		return;
+	/*
+	 * Resume roothubs unconditionally as PORTSC change bits are not
+	 * immediately visible after xHC reset
+	 */
+	if (xhci->xhc_state & XHCI_STATE_REMOVING)
+		return;
+	hcd->state = HC_STATE_RUNNING;
+
+	if (xhci->shared_hcd) {
+		xhci->shared_hcd->state = HC_STATE_RUNNING;
+		//usb_hcd_resume_root_hub(xhci->shared_hcd);
+	}
+	//usb_hcd_resume_root_hub(hcd);
+
+	/*
+	 * If system is subject to the Quirk, Compliance Mode Timer needs to
+	 * be re-initialized Always after a system resume. Ports are subject
+	 * to suffer the Compliance Mode issue again. It doesn't matter if
+	 * ports have entered previously to U0 before system's suspension.
+	 */
+
+	if (xhci->quirks & XHCI_ASMEDIA_MODIFY_FLOWCONTROL)
+		aml_usb_asmedia_modifyflowcontrol(to_pci_dev(hcd->self.controller));
+
+	/* Re-enable port polling. */
+	aml_xhci_dbg(xhci, "%s: starting usb%d port polling.\n",
+		 __func__, hcd->self.busnum);
+	//aml_xhci_reenable_port(xhci->shared_hcd);
+	aml_xhci_reenable_port(hcd);
+	if (xhci->shared_hcd) {
+		aml_xhci_reenable_port(xhci->shared_hcd);
+		set_bit(HCD_FLAG_POLL_RH, &xhci->shared_hcd->flags);
+		usb_hcd_poll_rh_status(xhci->shared_hcd);
+	}
+	set_bit(HCD_FLAG_POLL_RH, &hcd->flags);
+	usb_hcd_poll_rh_status(hcd);
+	aml_xhci_info(xhci, "re reinit xhci--- end\n");
+}
+EXPORT_SYMBOL_GPL(aml_xhci_reinit);
+#endif
+
+/*
  * start xHC (not bus-specific)
  *
  * This is called when the machine transition from S3/S4 mode.

@@ -467,8 +467,20 @@ static int xhci_abort_cmd_ring(struct aml_xhci_hcd *xhci, unsigned long flags)
 			XHCI_STATE_REMOVING);
 	if (ret < 0) {
 		aml_xhci_err(xhci, "Abort failed to stop command ring: %d\n", ret);
-		aml_xhci_halt(xhci);
-		aml_xhci_hc_died(xhci);
+#if IS_ENABLED(CONFIG_AMLOGIC_COMMON_USB)
+		if (!(xhci->xhc_state & XHCI_STATE_REMOVING)) {
+			aml_xhci_clean_urb_and_cmd(xhci);
+			queue_delayed_work(system_wq,
+						&xhci->reinit_work,
+						msecs_to_jiffies(20));
+		} else {
+			aml_xhci_halt(xhci);
+			aml_xhci_hc_died(xhci);
+		}
+#else
+	aml_xhci_halt(xhci);
+	aml_xhci_hc_died(xhci);
+#endif
 		return ret;
 	}
 	/*
@@ -1212,8 +1224,13 @@ static void xhci_kill_ring_urbs(struct aml_xhci_hcd *xhci, struct aml_xhci_ring 
 	}
 }
 
+#if IS_ENABLED(CONFIG_AMLOGIC_COMMON_USB)
+void xhci_kill_endpoint_urbs(struct aml_xhci_hcd *xhci,
+		int slot_id, int ep_index)
+#else
 static void xhci_kill_endpoint_urbs(struct aml_xhci_hcd *xhci,
 		int slot_id, int ep_index)
+#endif
 {
 	struct aml_xhci_td *cur_td;
 	struct aml_xhci_td *tmp;
@@ -1282,6 +1299,24 @@ void aml_xhci_clean_urb(struct aml_xhci_hcd *xhci)
  * Call with xhci->lock held.
  * lock is relased and re-acquired while giving back urb.
  */
+#if IS_ENABLED(CONFIG_AMLOGIC_COMMON_USB)
+void aml_xhci_clean_urb_and_cmd(struct aml_xhci_hcd *xhci)
+{
+	//int i, j;
+
+	if (xhci->xhc_state & XHCI_STATE_DYING)
+		return;
+
+	aml_xhci_err(xhci, "start clean urb\n");
+	xhci->xhc_state |= XHCI_STATE_DYING;
+
+	aml_xhci_cleanup_command_queue(xhci);
+
+	/* return any pending urbs, remove may be waiting for them */
+	aml_xhci_clean_urb(xhci);
+}
+#endif
+
 void aml_xhci_hc_died(struct aml_xhci_hcd *xhci)
 {
 	int i, j;
@@ -1692,8 +1727,21 @@ void aml_xhci_handle_command_timeout(struct work_struct *work)
 		if (ep)
 			ep->ep_state &= ~EP_STOP_CMD_PENDING;
 
+#if IS_ENABLED(CONFIG_AMLOGIC_COMMON_USB)
+		if (!(xhci->xhc_state & XHCI_STATE_REMOVING) &&
+			HC_IS_RUNNING(xhci->main_hcd->state)) {
+			aml_xhci_clean_urb_and_cmd(xhci);
+			queue_delayed_work(system_wq,
+						&xhci->reinit_work,
+						msecs_to_jiffies(1));
+		} else {
+			aml_xhci_halt(xhci);
+			aml_xhci_hc_died(xhci);
+		}
+#else
 		aml_xhci_halt(xhci);
 		aml_xhci_hc_died(xhci);
+#endif
 		goto time_out_completed;
 	}
 

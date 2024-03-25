@@ -1669,6 +1669,7 @@ struct aml_xhci_hcd {
 #define XHCI_CRG_HOST		BIT_ULL(19)
 
 	int xhci_trans_err_cnt;
+	struct delayed_work reinit_work;
 #endif
 
 	unsigned int		num_active_eps;
@@ -1910,7 +1911,11 @@ int aml_xhci_ext_cap_init(struct aml_xhci_hcd *xhci);
 
 int aml_xhci_suspend(struct aml_xhci_hcd *xhci, bool do_wakeup);
 int aml_xhci_resume(struct aml_xhci_hcd *xhci, pm_message_t msg);
-
+#if IS_ENABLED(CONFIG_AMLOGIC_COMMON_USB)
+void aml_xhci_reenable_port(struct usb_hcd *hcd);
+void aml_xhci_reinit(struct work_struct *work);
+#endif
+//int aml_xhci_resume(struct aml_xhci_hcd *xhci, bool hibernated);
 irqreturn_t aml_xhci_irq(struct usb_hcd *hcd);
 irqreturn_t aml_xhci_msi_irq(int irq, void *hcd);
 int aml_xhci_alloc_dev(struct usb_hcd *hcd, struct usb_device *udev);
@@ -1999,6 +2004,10 @@ struct aml_xhci_ep_ctx *aml_xhci_get_ep_ctx(struct aml_xhci_hcd *xhci, struct am
 struct aml_xhci_ring *aml_xhci_triad_to_transfer_ring(struct aml_xhci_hcd *xhci,
 		unsigned int slot_id, unsigned int ep_index,
 		unsigned int stream_id);
+#if IS_ENABLED(CONFIG_AMLOGIC_COMMON_USB)
+void xhci_kill_endpoint_urbs(struct aml_xhci_hcd *xhci,
+		int slot_id, int ep_index);
+#endif
 
 static inline struct aml_xhci_ring *xhci_urb_to_transfer_ring(struct aml_xhci_hcd *xhci,
 								struct urb *urb)
@@ -2591,6 +2600,7 @@ static inline const char *xhci_decode_ep_context(char *str, u32 info,
 #if IS_ENABLED(CONFIG_AMLOGIC_COMMON_USB)
 extern unsigned int db_wait;
 void aml_xhci_clean_urb(struct aml_xhci_hcd *xhci);
+void aml_xhci_clean_urb_and_cmd(struct aml_xhci_hcd *xhci);
 void xhci_start_stop_endpoint_work(struct aml_xhci_hcd *xhci,
 	int slot_id, unsigned int ep_index);
 int aml_xhci_stop_device(struct aml_xhci_hcd *xhci, int slot_id, int suspend);

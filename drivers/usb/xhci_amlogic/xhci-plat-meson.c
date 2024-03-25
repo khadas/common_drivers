@@ -246,6 +246,7 @@ int aml_xhci_plat_probe(struct platform_device *pdev, struct device *sysdev, con
 	xhci->imod_interval = 40000;
 #if IS_ENABLED(CONFIG_AMLOGIC_COMMON_USB)
 	xhci->meson_quirks = 0;
+	INIT_DELAYED_WORK(&xhci->reinit_work, aml_xhci_reinit);
 #endif
 
 	/* Iterate over all parent nodes for finding quirks */

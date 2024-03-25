@@ -1759,6 +1759,64 @@ error:
 }
 EXPORT_SYMBOL_GPL(aml_xhci_hub_control);
 
+#if IS_ENABLED(CONFIG_AMLOGIC_COMMON_USB)
+void aml_xhci_reenable_port(struct usb_hcd *hcd)
+{
+	struct aml_xhci_hcd	*xhci = hcd_to_xhci(hcd);
+	u16 link_state = 0;
+	u32 temp;
+	int i, max_ports;
+	struct aml_xhci_hub *rhub;
+	struct aml_xhci_port **ports;
+
+	if (xhci->xhc_state == XHCI_STATE_REMOVING)
+		return;
+
+	rhub = aml_xhci_get_rhub(hcd);
+	ports = rhub->ports;
+	max_ports = rhub->num_ports;
+
+	if (hcd->speed <= USB_SPEED_HIGH)  {
+		for (i = 0; i < max_ports; i++) {
+			//temp = readl(ports[i]->addr);
+			xhci_disable_port(xhci, ports[i]);
+			//usleep_range(4000, 8000);
+			mdelay(20);
+		}
+	}
+
+	link_state = USB_SS_PORT_LS_SS_DISABLED;
+
+	for (i = 0; i < max_ports; i++) {
+		temp = readl(ports[i]->addr);
+	/* Disable port */
+		aml_xhci_info(xhci, "%s, Disable port %d-%d\n",
+			 __func__, hcd->self.busnum, i + 1);
+		temp = aml_xhci_port_state_to_neutral(temp);
+		/*
+		 * Clear all change bits, so that we get a new
+		 * connection event.
+		 */
+		temp |= PORT_CSC | PORT_PEC | PORT_WRC |
+			PORT_OCC | PORT_RC | PORT_PLC |
+			PORT_CEC;
+		writel(temp | PORT_PE, ports[i]->addr);
+		temp = readl(ports[i]->addr);
+		usleep_range(4000, 8000);
+
+	link_state = USB_SS_PORT_LS_RX_DETECT;
+
+	/* Put link in RxDetect (enable port) */
+		aml_xhci_info(xhci, "%s, Enable port %d-%d\n",
+			 __func__, hcd->self.busnum, i + 1);
+		aml_xhci_set_link_state(xhci, ports[i],
+					link_state);
+		temp = readl(ports[i]->addr);
+		usleep_range(4000, 8000);
+	}
+}
+#endif
+
 /*
  * Returns 0 if the status hasn't changed, or the number of bytes in buf.
  * Ports are 0-indexed from the HCD point of view,

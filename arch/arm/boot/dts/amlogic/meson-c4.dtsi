@@ -708,42 +708,13 @@
 				};
 			};
 
-			ao_clkc: clock-controller@431000 {
-				compatible = "amlogic,c4-aoclkc";
-				reg = <0x431000 0x20>;
-				reg-names = "basic";
-				#clock-cells = <1>;
-				clocks = <&xtal>,
-					 <&xtal_32k>,
-					 <&osc_32m>,
-					<&scmi_clk CLKID_SYS_CLK>;
-				clock-names = "xtal",
-					      "xtal_32k",
-					      "osc_32m",
-					      "sys_clk";
-			};
-		};
-
-		ethmac: ethernet@fe308000 {
-			compatible = "amlogic,meson-axg-dwmac",
-				     "snps,dwmac-4.00";
-			reg = <0xfe308000 0x12ec>,
-			      <0xfe304000 0x2c>;
-			interrupts = <GIC_SPI 74 IRQ_TYPE_LEVEL_HIGH>;
-			interrupt-names = "macirq";
-			clocks = <&clkc CLKID_SYS_ETH_PHY>,
-				 <&clkc CLKID_FCLK_DIV2>,
-				 <&clkc CLKID_FCLK_50M>;
-			clock-names = "stmmaceth", "clkin0", "clkin1";
-			rx-fifo-depth = <4096>;
-			tx-fifo-depth = <2048>;
-			/*1:inphy; 2:exphy;*/
-			internal_phy = <1>;
-			analog_version = <1>;
-			suspend-no-vddee;
-			/*mboxes = <&mbox_fifo T6X_REE2AO_ETH>;*/
-
-			mdio0: mdio {
+			spicc0: spi@50000 {
+				compatible = "amlogic,meson-g12-spicc";
+				reg = <0x50000 0x44>;
+				interrupts = <GIC_SPI 183 IRQ_TYPE_LEVEL_HIGH>;
+				clock-names = "core", "async";
+				clocks = <&clkc CLKID_SYS_SPICC>,
+					 <&clkc CLKID_SPICC0>;
 				#address-cells = <1>;
 				#size-cells = <0>;
 				//power-domains = <&pwrdm PDID_CX_SPICC>;
@@ -1471,7 +1442,7 @@
 	csiphy0: csiphy0@ff019000 {
 		compatible = "amlogic, csiphy0";
 		reg = <0xff019000 0x700>;
-		//power-domains = <&pwrdm PDID_C3_ISP_TOP>;
+		power-domains = <&pwrdm PDID_C3_ISP_TOP>;
 		clocks = <&clkc CLKID_CSI_PHY>;
 		clock-names = "mipi_phy_clk";
 		reg-names = "csi_phy0";
@@ -1509,7 +1480,7 @@
 	isp0: isp0@ff000000 {
 		compatible = "amlogic, isp";
 		reg = <0xff000000 0x10100>;
-		//power-domains = <&pwrdm PDID_C3_MIPI_ISP_WRAP>;
+		power-domains = <&pwrdm PDID_C3_MIPI_ISP_WRAP>;
 		//clocks = <&clkc CLKID_ISP>,
 		//		<&clkc CLKID_VAPB_CLK>;
 		clock-names = "mipi_isp_clk", "vapb_clk";

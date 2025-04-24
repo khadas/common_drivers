@@ -7,8 +7,11 @@
 
 #include <linux/amlogic/cpu_version.h>
 #define AMFC_S7D				0x37
+#define AMFC_T6W                                0x43
+#define AMFC_S6					0x48
 #define AMFC_T6D				0x49
 #define AMFC_T6X				0x4B
+#define AMFC_C4					0x4c
 
 #define ALGORITHM_ZSTD				1
 #define ALGORITHM_LZ4				2

@@ -259,8 +259,10 @@ void dptx_vout_init(struct dptx_common *tx_comm)
 		.get_vframe_rate_hint = NULL,
 		.set_bist = NULL,
 		.get_viu_mux = dptx_get_viu_mux,
-		.vout_suspend = NULL,
-		.vout_resume = NULL,
+#ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
+		.vout_suspend = dptx_early_suspend,
+		.vout_resume = dptx_late_resume,
+#endif
 	};
 
 	/* for eDPTX, register vout server by external edptx driver */

@@ -486,6 +486,7 @@ int meson_panel_dev_bind(struct drm_device *drm,
 	panel_instance->base.connector_type = type;
 	panel_instance->base.drm_priv = priv;
 	panel_instance->con_dev = intf;
+	panel_instance->base.vout_server = intf->vout_serv;
 	encoder = &panel_instance->encoder;
 	if (!encoder)
 		return -EINVAL;

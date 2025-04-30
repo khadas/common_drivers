@@ -33,15 +33,17 @@
 struct dptx_common *global_tx_comm[DPTX_DEV_COUNT] = {NULL};
 
 #ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
-static void dptx_early_suspend(struct early_suspend *es)
+int dptx_early_suspend(void *h)
 {
-	struct dptx_common *tx_comm = NULL;
+	struct meson_tx_dev *tx_dev = (struct meson_tx_dev *)h;
+	struct dptx_common *tx_comm = conn_to_dptx_common(&tx_dev->conn_dev);
 	u8 en = 0;
 
-	if (!es)
-		return;
+	if (!tx_comm) {
+		DPTX_ERROR("early suspend tx_comm is NULL\n");
+		return -EINVAL;
+	}
 
-	tx_comm = es->param;
 	DPTX_DEBUG("early suspend %s\n",
 		tx_comm && tx_comm->base.dev ? dev_name(tx_comm->base.dev) : "");
 	/* disable phy and core output */
@@ -64,18 +66,22 @@ static void dptx_early_suspend(struct early_suspend *es)
 	tx_comm->hw_comm->dptx_hw_output_ready = false;
 	dptx_disable_hdcp(tx_comm);
 	tx_comm->base.ready = false;
+	return 0;
 }
 
-static void dptx_late_resume(struct early_suspend *es)
+int dptx_late_resume(void *h)
 {
-	struct dptx_common *tx_comm = NULL;
+	struct meson_tx_dev *tx_dev = (struct meson_tx_dev *)h;
+	struct dptx_common *tx_comm = conn_to_dptx_common(&tx_dev->conn_dev);
 
-	if (!es)
-		return;
+	if (!tx_comm) {
+		DPTX_ERROR("late resume tx_comm is NULL\n");
+		return -EINVAL;
+	}
 
-	tx_comm = es->param;
 	DPTX_DEBUG("late resume %s\n",
 		tx_comm && tx_comm->base.dev ? dev_name(tx_comm->base.dev) : "");
+	return 0;
 }
 #endif
 
@@ -540,22 +546,6 @@ static int dptx_probe(struct platform_device *pdev)
 		meson_tx_dpphy_register_notify(&tx_comm->dpphy_to_core_nb);
 	}
 
-	/* In multiple DPTX scenarios, the probe will be executed multiple times,
-	 * so a global handle cannot be used for registration here.
-	 */
-#ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
-	if ((!tx_comm->is_edp_core && !tx_comm->edp_usage) ||
-		!tx_comm->hw_comm->ext_edptx_ctrl_en) {
-		tx_comm->es.level = EARLY_SUSPEND_LEVEL_BLANK_SCREEN - 10;
-		tx_comm->es.suspend = dptx_early_suspend;
-		tx_comm->es.resume  = dptx_late_resume;
-		tx_comm->es.param   = tx_comm;
-
-		register_early_suspend(&tx_comm->es);
-		tx_comm->es_registered = true;
-	}
-#endif
-
 	component_add(device, &dptx_bind_ops);
 	global_tx_comm[tx_comm->dev_idx] = tx_comm;
 
@@ -599,12 +589,6 @@ static void dptx_remove(struct platform_device *pdev)
 	meson_tx_dpphy_unregister_notify(&tx_comm->dpphy_to_core_nb);
 	component_del(device, &dptx_bind_ops);
 
-#ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
-	if (tx_comm->es_registered) {
-		unregister_early_suspend(&tx_comm->es);
-		tx_comm->es_registered = false;
-	}
-#endif
 	meson_tx_phy_exit(tx_comm->hw_comm->hw_base.tx_phy);
 	dev_set_drvdata(device, NULL);
 	if (!tx_comm->is_edp_core)

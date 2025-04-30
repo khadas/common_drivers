@@ -2306,6 +2306,7 @@ static int meson_dummyl_bind(struct device *dev,
 
 	dummy_encl_drv->dummy_base.ver = MESON_DRM_CONNECTOR_V10;
 	if (bound_data->connector_component_bind) {
+		dummy_encl_drv->dummy_base.vout_serv = &dummy_encl_vout_server;
 		dummy_encl_drv->drm_id = bound_data->connector_component_bind
 			(bound_data->drm,
 			DRM_MODE_CONNECTOR_MESON_DUMMY_L,
@@ -2347,6 +2348,7 @@ static int meson_dummyp_bind(struct device *dev,
 
 	dummy_encp_drv->dummy_base.ver = MESON_DRM_CONNECTOR_V10;
 	if (bound_data->connector_component_bind) {
+		dummy_encp_drv->dummy_base.vout_serv = &dummy_encp_vout_server;
 		dummy_encp_drv->drm_id = bound_data->connector_component_bind
 			(bound_data->drm,
 			DRM_MODE_CONNECTOR_MESON_DUMMY_P,

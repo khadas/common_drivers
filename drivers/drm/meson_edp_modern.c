@@ -586,6 +586,7 @@ int meson_edp_dev_bind(struct drm_device *drm,
 	connector = &meson_dptx->base.connector;
 	intf->conn = connector;
 	meson_dptx->dptx_type = type;
+	meson_dptx->base.vout_server = intf->vout_serv;
 
 	DRM_INFO("[%s]: type = %d\n", __func__, type);
 

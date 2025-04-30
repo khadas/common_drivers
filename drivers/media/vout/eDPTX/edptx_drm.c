@@ -285,6 +285,7 @@ static int meson_eDP_bind(struct device *dev, struct device *master, void *data)
 	drm_eDP_wrappers[edp->idx].drm_eDPTX_instance.set_mode_timing = edptx_drm_set_mode_timing;
 
 	drm_eDP_wrappers[edp->idx].drm_type = DRM_MODE_CONNECTOR_MESON_EDP_A + edp->idx;
+	drm_eDP_wrappers[edp->idx].drm_eDPTX_instance.base.vout_serv = &edp->vout_server;
 
 	/*bind instance to drm*/
 	if (bound_data->connector_component_bind) {
@@ -299,7 +300,6 @@ static int meson_eDP_bind(struct device *dev, struct device *master, void *data)
 		eDP_ERR(edp, "no bind func from drm");
 	}
 
-	drm_eDP_wrappers[edp->idx].drm_eDPTX_instance.base.vout_serv = &edp->vout_server;
 	// drm_panel_init(edp->drm_panel, )
 
 	return 0;

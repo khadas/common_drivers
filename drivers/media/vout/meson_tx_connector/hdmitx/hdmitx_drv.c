@@ -612,15 +612,17 @@ static const struct file_operations amhdmitx_fops = {
 
 #ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
 #include <linux/amlogic/pm.h>
-static void hdmitx_early_suspend(struct early_suspend *h)
+int hdmitx_early_suspend(void *h)
 {
-	struct hdmitx_common *tx_comm = (struct hdmitx_common *)h->param;
+	struct meson_tx_dev *tx_dev = (struct meson_tx_dev *)h;
+	struct hdmitx_common *tx_comm = tx_dev_to_hdmitx_common(tx_dev);
+
 	bool need_rst_ratio;
 	u32 arg = 0;
 
 	if (!tx_comm) {
 		HDMITX_ERROR("[%s]: tx_comm is NULL\n", __func__);
-		return;
+		return -EINVAL;
 	}
 	need_rst_ratio = hdmitx_find_vendor_ratio(tx_comm->base.edid_buf);
 	mutex_lock(&tx_comm->base.set_mode_mutex);
@@ -660,15 +662,17 @@ static void hdmitx_early_suspend(struct early_suspend *h)
 		hdmitx_hw_cntl(tx_comm->tx_hw, DDC_SCDC_DIV40_SCRAMB, (void *)&arg, NULL);
 	}
 	mutex_unlock(&tx_comm->base.set_mode_mutex);
+	return 0;
 }
 
-static void hdmitx_late_resume(struct early_suspend *h)
+int hdmitx_late_resume(void *h)
 {
-	struct hdmitx_common *tx_comm = (struct hdmitx_common *)h->param;
+	struct meson_tx_dev *tx_dev = (struct meson_tx_dev *)h;
+	struct hdmitx_common *tx_comm = tx_dev_to_hdmitx_common(tx_dev);
 
 	if (!tx_comm) {
 		HDMITX_ERROR("[%s]: tx_comm is NULL\n", __func__);
-		return;
+		return -EINVAL;
 	}
 	mutex_lock(&tx_comm->base.set_mode_mutex);
 	hdmitx_common_late_resume(tx_comm);
@@ -677,6 +681,7 @@ static void hdmitx_late_resume(struct early_suspend *h)
 
 	/* notify to drm hdmi */
 	meson_tx_fire_drm_hpd_cb_unlocked(&tx_comm->base);
+	return 0;
 }
 
 /*
@@ -712,12 +717,6 @@ static int hdmitx_reboot_notifier(struct notifier_block *nb,
 
 	return NOTIFY_OK;
 }
-
-static struct early_suspend hdmitx_early_suspend_handler = {
-	.level = EARLY_SUSPEND_LEVEL_BLANK_SCREEN - 10,
-	.suspend = hdmitx_early_suspend,
-	.resume = hdmitx_late_resume,
-};
 #endif
 
 static int meson_hdmitx_bind(struct device *dev,
@@ -869,10 +868,7 @@ static int amhdmitx_probe(struct platform_device *pdev)
 	/* platform related functions */
 	tx_comm->reboot_nb.notifier_call = hdmitx_reboot_notifier;
 	register_reboot_notifier(&tx_comm->reboot_nb);
-#ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
-	hdmitx_early_suspend_handler.param = tx_comm;
-	register_early_suspend(&hdmitx_early_suspend_handler);
-#endif
+
 	/* init hw */
 	hw_comm->chip_data->hdmitx_ops->init_hw(hw_comm);
 	/* bind drm before hdmi event */
@@ -1244,9 +1240,7 @@ static void amhdmitx_remove(struct platform_device *pdev)
 
 	/* unbind from drm */
 	hdmitx_unbind_meson_drm(&pdev->dev);
-#ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
-	unregister_early_suspend(&hdmitx_early_suspend_handler);
-#endif
+
 	unregister_reboot_notifier(&tx_comm->reboot_nb);
 
 	meson_tx_dev_release(&tx_comm->base);

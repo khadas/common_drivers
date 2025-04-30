@@ -2677,6 +2677,7 @@ int meson_hdmitx_dev_bind(struct drm_device *drm,
 	intf->conn = connector;
 	am_hdmi->hdmi_type = type;
 	INIT_WORK(&am_hdmi->hdcp_update_work, meson_hdmitx_hdcp_work_func);
+	am_hdmi->base.vout_server = intf->vout_serv;
 
 	switch (type) {
 	case DRM_MODE_CONNECTOR_MESON_HDMIA_A:

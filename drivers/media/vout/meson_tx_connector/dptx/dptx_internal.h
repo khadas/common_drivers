@@ -9,6 +9,12 @@
 struct meson_tx_state;
 struct tx_timing;
 
+#ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
+#include <linux/amlogic/pm.h>
+int dptx_early_suspend(void *h);
+int dptx_late_resume(void *h);
+#endif
+
 int dptx_hpd_plugout(struct meson_tx_dev *tx_dev);
 int dptx_hpd_plugin(struct meson_tx_dev *tx_dev);
 void dptx_remove_sysfs(struct meson_tx_dev *tx_dev);

@@ -2197,6 +2197,7 @@ static int meson_cvbs_bind(struct device *dev,
 	struct cvbs_drv_s *hdev = cvbs_drv;
 
 	if (bound_data->connector_component_bind) {
+		hdev->base.vout_serv = &cvbs_vout_server;
 		hdev->drm_cvbs_id = bound_data->connector_component_bind
 			(bound_data->drm,
 			DRM_MODE_CONNECTOR_TV,

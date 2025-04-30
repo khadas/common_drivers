@@ -402,6 +402,7 @@ static int meson_lcd_bind(struct device *dev, struct device *master, void *data)
 	}
 	/*todo: add more connector_type here for tconless*/
 	drm_lcd_wrappers[index].drm_lcd_type = connector_type;
+	drm_lcd_wrappers[index].drm_lcd_instance.base.vout_serv = pdrv->vout_server;
 
 	/*bind instance to drm*/
 	if (bound_data->connector_component_bind) {
@@ -415,7 +416,6 @@ static int meson_lcd_bind(struct device *dev, struct device *master, void *data)
 		LCD_ERR(pdrv, "no bind func from drm");
 	}
 
-	drm_lcd_wrappers[index].drm_lcd_instance.base.vout_serv = pdrv->vout_server;
 	return 0;
 }
 

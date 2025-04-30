@@ -8,6 +8,12 @@
 
 #include <linux/amlogic/media/vout/meson_tx_connector/hdmitx_common/hdmitx_common.h>
 
+#ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
+#include <linux/amlogic/pm.h>
+int hdmitx_early_suspend(void *h);
+int hdmitx_late_resume(void *h);
+#endif
+
 struct vinfo_s *hdmitx_get_current_vinfo(void *data);
 void hdmitx_update_vinfo(struct hdmitx_common *tx_comm);
 void hdmitx_reset_vinfo(struct vinfo_s *tx_vinfo);

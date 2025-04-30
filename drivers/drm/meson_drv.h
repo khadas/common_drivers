@@ -51,6 +51,7 @@ struct meson_connector {
 	/* Prevent concurrent events from accessing event_state simultaneously */
 	spinlock_t event_lock;
 	int event_state[MESON_DRM_CONNECTOR_EVENT_MAX];
+	struct vout_server_s *vout_server;
 	void (*update)(struct drm_connector_state *new_state,
 		struct drm_connector_state *old_state);
 };

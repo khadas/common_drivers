@@ -1482,6 +1482,7 @@ int meson_dptx_dev_bind(struct drm_device *drm,
 	intf->conn = connector;
 	meson_dptx->dptx_type = type;
 	INIT_WORK(&meson_dptx->hdcp_update_work, meson_dptx_hdcp_work_func);
+	meson_dptx->base.vout_server = intf->vout_serv;
 
 	DRM_INFO("[%s]: type = %d\n", __func__, type);
 

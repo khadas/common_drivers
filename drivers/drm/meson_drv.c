@@ -51,6 +51,12 @@
 #include "meson_hdmi.h"
 #include "meson_user_fence.h"
 
+#ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
+#include <linux/amlogic/pm.h>
+static struct early_suspend early_suspend;
+static int early_suspend_flag;
+#endif
+
 #define DRIVER_NAME "meson"
 #define DRIVER_DESC "Amlogic Meson DRM driver"
 #define MESON_VERSION_MAJOR 2
@@ -394,6 +400,88 @@ static void meson_encoder_fill_possible_clone(struct drm_device *dev)
 		encoder->possible_clones = encoder_mask;
 }
 
+#ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
+static void meson_drm_early_suspend(struct early_suspend *es)
+{
+	struct drm_connector *connector;
+	struct meson_connector *meson_conn;
+	struct drm_connector_list_iter conn_iter;
+	struct meson_drm *priv = (struct meson_drm *)es->param;
+	struct vout_server_s *p_server = NULL;
+
+	if (!priv || early_suspend_flag)
+		return;
+
+	drm_connector_list_iter_begin(priv->drm, &conn_iter);
+	drm_for_each_connector_iter(connector, &conn_iter) {
+		if (connector->connector_type == DRM_MODE_CONNECTOR_WRITEBACK)
+			continue;
+
+		/*
+		 * Only suspend the connector which is currently
+		 * attached to a CRTC.
+		 */
+		if (!connector->state || !connector->state->crtc)
+			continue;
+
+		meson_conn = connector_to_meson_connector(connector);
+
+		p_server = meson_conn->vout_server;
+		if (!p_server) {
+			pr_info("p_server is NULL,connect name %s\n",
+					meson_conn->connector.name);
+			continue;
+		}
+
+		if (p_server->op.vout_suspend)
+			p_server->op.vout_suspend(p_server->data);
+	}
+	drm_connector_list_iter_end(&conn_iter);
+
+	early_suspend_flag = 1;
+}
+
+static void meson_drm_late_resume(struct early_suspend *es)
+{
+	struct drm_connector *connector;
+	struct meson_connector *meson_conn;
+	struct drm_connector_list_iter conn_iter;
+	struct meson_drm *priv = (struct meson_drm *)es->param;
+	struct vout_server_s *p_server = NULL;
+
+	if (!priv || !early_suspend_flag)
+		return;
+
+	drm_connector_list_iter_begin(priv->drm, &conn_iter);
+	drm_for_each_connector_iter(connector, &conn_iter) {
+		if (connector->connector_type == DRM_MODE_CONNECTOR_WRITEBACK)
+			continue;
+
+		/*
+		 * Only resume the connector which is currently
+		 * attached to a CRTC.
+		 */
+		if (!connector->state || !connector->state->crtc)
+			continue;
+
+		meson_conn = connector_to_meson_connector(connector);
+
+		p_server = meson_conn->vout_server;
+		if (!p_server) {
+			pr_info("p_server is NULL,connect name %s\n",
+					meson_conn->connector.name);
+			continue;
+		}
+
+		if (p_server->op.vout_resume)
+			p_server->op.vout_resume(p_server->data);
+	}
+	drm_connector_list_iter_end(&conn_iter);
+
+	early_suspend_flag = 0;
+}
+#endif
+
 static int am_meson_drm_bind(struct device *dev)
 {
 	struct meson_drm *priv;
@@ -506,6 +594,14 @@ static int am_meson_drm_bind(struct device *dev)
 	ret = meson_drm_sysfs_register(drm);
 	if (ret)
 		goto err_drm_dev_unregister;
+
+#ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
+	early_suspend.level = EARLY_SUSPEND_LEVEL_BLANK_SCREEN;
+	early_suspend.suspend = meson_drm_early_suspend;
+	early_suspend.resume = meson_drm_late_resume;
+	early_suspend.param = priv;
+	register_early_suspend(&early_suspend);
+#endif
 
 	return 0;
 

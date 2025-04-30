@@ -370,6 +370,7 @@ int meson_cvbs_dev_bind(struct drm_device *drm,
 	encoder = &am_drm_cvbs->encoder;
 	connector = &am_drm_cvbs->base.connector;
 	intf->conn = connector;
+	am_drm_cvbs->base.vout_server = intf->vout_serv;
 
 	/* Encoder */
 	encoder->possible_crtcs = priv->of_conf.crtc_masks[ENCODER_CVBS];

@@ -292,6 +292,7 @@ int meson_dummy_dev_bind(struct drm_device *drm,
 	am_dummy->drm = drm;
 	am_dummy->base.drm_priv = priv;
 	encoder = &am_dummy->encoder;
+	am_dummy->base.vout_server = intf->vout_serv;
 	/* Encoder */
 	for (i = 0; i < priv->pipeline->num_postblend; i++)
 		encoder->possible_crtcs |= BIT(i);

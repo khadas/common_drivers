@@ -222,7 +222,7 @@ static int aml_sha_xmit_dma(struct aml_sha_dev *dd,
 	size_t length = 0;
 	u32 status = 0;
 	int err = 0;
-	struct dma_dsc_64 dsc;
+	struct dma_dsc_v2_64 dsc;
 
 	dbgp(1, "xmit_dma:ctx:%p,digcnt:0x%llx 0x%llx,nents: %u,final:%d\n",
 	     ctx, ctx->digcnt[1], ctx->digcnt[0], nents, final);
@@ -243,7 +243,7 @@ static int aml_sha_xmit_dma(struct aml_sha_dev *dd,
 	}
 	for (i = 0; i < nents; i++) {
 		/* some fields are already filled, read it back and update dsc */
-		aml_dma_dsc_reader(descriptor, i, &dsc, dd->dma->dma_bus64, 0);
+		aml_dma_dsc_reader(descriptor, i, &dsc, 0, dd->dma);
 
 		dsc.tgt_addr = (uintptr_t)ctx->hash_addr;
 		dsc.dsc_cfg.b.enc_sha_only = 1;
@@ -256,14 +256,14 @@ static int aml_sha_xmit_dma(struct aml_sha_dev *dd,
 		dsc.dsc_cfg.b.eoc = (i == (nents - 1));
 		dsc.dsc_cfg.b.owner = 1;
 
-		aml_dma_dsc_writer(descriptor, i, &dsc, dd->dma->dma_bus64, 0);
+		aml_dma_dsc_writer(descriptor, i, &dsc, 0, dd->dma);
 
-		length = dsc.dsc_cfg.b.length;
+		length = dsc.length;
 		ctx->digcnt[0] += length;
 		if (ctx->digcnt[0] < length)
 			ctx->digcnt[1]++;
 	}
-	aml_dma_debug(descriptor, nents, __func__, dd->thread, dd->status, dd->dma->dma_bus64);
+	aml_dma_debug(descriptor, nents, __func__, dd->thread, dd->status, dd->dma);
 	/* should be non-zero before next lines to disable clocks later */
 	if (final)
 		ctx->flags |= SHA_FLAGS_FINAL; /* catch last interrupt */
@@ -279,7 +279,7 @@ static int aml_sha_xmit_dma(struct aml_sha_dev *dd,
 				      USE_BUSY_POLLING, DMA_FLAG_SHA_IN_USE);
 	if (status & DMA_STATUS_KEY_ERROR)
 		dd->flags |= SHA_FLAGS_ERROR;
-	aml_dma_debug(descriptor, nents, "end sha", dd->thread, dd->status, dd->dma->dma_bus64);
+	aml_dma_debug(descriptor, nents, "end sha", dd->thread, dd->status, dd->dma);
 
 	dd->flags |= SHA_FLAGS_OUTPUT_READY;
 	dd->flags &= ~SHA_FLAGS_DMA_ACTIVE;
@@ -305,7 +305,7 @@ static int aml_sha_xmit_dma_map(struct aml_sha_dev *dd,
 				struct aml_sha_reqctx *ctx,
 				size_t length, int final)
 {
-	struct dma_dsc_64 dsc;
+	struct dma_dsc_v2_64 dsc;
 
 	ctx->dma_addr = dma_map_single(dd->parent, ctx->buffer,
 				       ctx->buflen, DMA_TO_DEVICE);
@@ -318,9 +318,9 @@ static int aml_sha_xmit_dma_map(struct aml_sha_dev *dd,
 				   SHA_BUFFER_LEN, DMA_TO_DEVICE);
 
 	dsc.src_addr = (uintptr_t)ctx->dma_addr;
+	dsc.length = length;
 	dsc.dsc_cfg.d32 = 0;
-	dsc.dsc_cfg.b.length = length;
-	aml_dma_dsc_writer(dd->descriptor, 0, &dsc, dd->dma->dma_bus64, 0);
+	aml_dma_dsc_writer(dd->descriptor, 0, &dsc, 0, dd->dma);
 
 	/* next call does not fail... so no unmap in the case of error */
 	return aml_sha_xmit_start(dd, req, dd->descriptor, 1, final);
@@ -387,7 +387,7 @@ static int aml_sha_update_dma_start(struct aml_sha_dev *dd,
 	struct aml_sha_reqctx *ctx = ahash_request_ctx(req);
 	unsigned int length = 0, final = 0, tail = 0;
 	struct scatterlist *sg;
-	struct dma_dsc_64 dsc;
+	struct dma_dsc_v2_64 dsc;
 	struct device *dev = dd->dev;
 	int err = 0;
 
@@ -467,10 +467,10 @@ static int aml_sha_update_dma_start(struct aml_sha_dev *dd,
 
 		dsc.src_addr = (uintptr_t)ctx->dma_addr;
 		dsc.tgt_addr = 0;
+		dsc.length = length;
 		dsc.dsc_cfg.d32 = 0;
-		dsc.dsc_cfg.b.length = length;
 		aml_dma_dsc_writer(dd->descriptor, ctx->fast_nents,
-				   &dsc, dd->dma->dma_bus64, 0);
+				   &dsc, 0, dd->dma);
 
 		sg = sg_next(sg);
 		ctx->fast_nents++;
@@ -508,7 +508,7 @@ static int aml_sha_update_dma_stop(struct aml_sha_dev *dd)
 	struct aml_sha_reqctx *ctx = ahash_request_ctx(dd->req);
 
 	aml_dma_debug(dd->descriptor, ctx->fast_nents ?
-		      ctx->fast_nents : 1, __func__, dd->thread, dd->status, dd->dma->dma_bus64);
+		      ctx->fast_nents : 1, __func__, dd->thread, dd->status, dd->dma);
 
 	if (ctx->flags & SHA_FLAGS_FAST)
 		dma_unmap_sg(dd->parent, ctx->sg, ctx->fast_nents, DMA_TO_DEVICE);
@@ -567,7 +567,7 @@ static int aml_sha_finish_hmac(struct ahash_request *req)
 	struct aml_sha_ctx *tctx = crypto_tfm_ctx(req->base.tfm);
 	struct aml_sha_reqctx *ctx = ahash_request_ctx(req);
 	struct aml_sha_dev *dd = ctx->dd;
-	struct dma_dsc_64 dsc;
+	struct dma_dsc_v2_64 dsc;
 	dma_addr_t hmac_hw_ctx = 0;
 	u8 *hw_ctx = 0;
 	u32 mode;
@@ -616,8 +616,8 @@ static int aml_sha_finish_hmac(struct ahash_request *req)
 		(u64)(0xffffffffffffff00 | tctx->kte) :
 		(uintptr_t)dma_key;
 	dsc.tgt_addr = 0;
+	dsc.length = tctx->keylen;
 	dsc.dsc_cfg.d32 = 0;
-	dsc.dsc_cfg.b.length = tctx->keylen;
 	dsc.dsc_cfg.b.mode = mode;
 	dsc.dsc_cfg.b.enc_sha_only = 1;
 	dsc.dsc_cfg.b.op_mode = OP_MODE_HMAC_O;
@@ -625,29 +625,29 @@ static int aml_sha_finish_hmac(struct ahash_request *req)
 	dsc.dsc_cfg.b.end = 0;
 	dsc.dsc_cfg.b.eoc = 0;
 	dsc.dsc_cfg.b.owner = 1;
-	aml_dma_dsc_writer(dd->descriptor, 0, &dsc, dd->dma->dma_bus64, 0);
+	aml_dma_dsc_writer(dd->descriptor, 0, &dsc, 0, dd->dma);
 
 	/* 2nd stage hash */
 	dsc.src_addr = (uintptr_t)hmac_hw_ctx;
 	dsc.tgt_addr = (uintptr_t)hmac_hw_ctx;
+	dsc.length = ds;
 	dsc.dsc_cfg.d32 = 0;
-	dsc.dsc_cfg.b.length = ds;
 	dsc.dsc_cfg.b.mode = mode;
 	dsc.dsc_cfg.b.enc_sha_only = 1;
 	dsc.dsc_cfg.b.begin = 0;
 	dsc.dsc_cfg.b.end = 1;
 	dsc.dsc_cfg.b.eoc = 1;
 	dsc.dsc_cfg.b.owner = 1;
-	aml_dma_dsc_writer(dd->descriptor, 1, &dsc, dd->dma->dma_bus64, 0);
+	aml_dma_dsc_writer(dd->descriptor, 1, &dsc, 0, dd->dma);
 
-	aml_dma_debug(dd->descriptor, 2, __func__, dd->thread, dd->status, dd->dma->dma_bus64);
+	aml_dma_debug(dd->descriptor, 2, __func__, dd->thread, dd->status, dd->dma);
 	status = aml_dma_do_hw_crypto(dd->dma, dd->descriptor, 2, dd->dma_descript_tab,
 				      USE_BUSY_POLLING, DMA_FLAG_SHA_IN_USE);
 	if (status & DMA_STATUS_KEY_ERROR) {
 		dev_err(dd->dev, "hw crypto failed, status: %u\n", status);
 		err = -EINVAL;
 	}
-	aml_dma_debug(dd->descriptor, 2, "end hmac", dd->thread, dd->status, dd->dma->dma_bus64);
+	aml_dma_debug(dd->descriptor, 2, "end hmac", dd->thread, dd->status, dd->dma);
 	dma_unmap_single(dd->parent, dma_key,
 			 tctx->keylen, DMA_TO_DEVICE);
 	memcpy(ctx->hw_ctx, hw_ctx, dd->hw_ctx_sz);
@@ -661,13 +661,13 @@ static void aml_sha_clean_key(struct ahash_request *req)
 	struct aml_sha_ctx *tctx = crypto_tfm_ctx(req->base.tfm);
 	struct aml_sha_dev *dd = tctx->dd;
 	void *descriptor = NULL;
-	struct dma_dsc_64 dsc;
+	struct dma_dsc_v2_64 dsc;
 	dma_addr_t dma_key = 0;
 	dma_addr_t dma_descript_tab = 0;
 	u8 *key = 0;
 	size_t dsc_sz = 0;
 
-	dsc_sz = aml_dma_get_dsc_sz(dd->dma->dma_bus64, 0);
+	dsc_sz = aml_dma_get_dsc_sz(0, dd->dma);
 	descriptor = dmam_alloc_coherent(dd->parent, dsc_sz,
 					 &dma_descript_tab, GFP_ATOMIC | GFP_DMA);
 	if (!descriptor)
@@ -683,15 +683,15 @@ static void aml_sha_clean_key(struct ahash_request *req)
 
 	dsc.src_addr = (u64)dma_key;
 	dsc.tgt_addr = 0;
+	dsc.length = tctx->keylen;
 	dsc.dsc_cfg.d32 = 0;
-	dsc.dsc_cfg.b.length = tctx->keylen;
 	dsc.dsc_cfg.b.mode = MODE_KEY;
 	dsc.dsc_cfg.b.eoc = 1;
 	dsc.dsc_cfg.b.owner = 1;
-	aml_dma_dsc_writer(descriptor, 0, &dsc, dd->dma->dma_bus64, 0);
+	aml_dma_dsc_writer(descriptor, 0, &dsc, 0, dd->dma);
 
 	aml_dma_debug(descriptor, 1, __func__, dd->thread,
-		      dd->status, dd->dma->dma_bus64);
+			dd->status, dd->dma);
 
 	aml_write_crypto_reg(dd->dma, dd->thread,
 			     (uintptr_t)dma_descript_tab | 2);
@@ -748,7 +748,7 @@ void aml_sha_finish_req(struct ahash_request *req, int err)
 static int aml_sha_hw_init(struct aml_sha_dev *dd)
 {
 	if (!(dd->flags & SHA_FLAGS_INIT)) {
-		size_t dsc_sz = aml_dma_get_dsc_sz(dd->dma->dma_bus64, 0);
+		size_t dsc_sz = aml_dma_get_dsc_sz(0, dd->dma);
 
 		dd->descriptor =
 			dmam_alloc_coherent(dd->parent,
@@ -773,7 +773,7 @@ static int aml_sha_state_restore(struct ahash_request *req)
 	struct aml_sha_ctx *tctx = crypto_tfm_ctx(req->base.tfm);
 	struct aml_sha_dev *dd = tctx->dd;
 	dma_addr_t dma_ctx;
-	struct dma_dsc_64 dsc;
+	struct dma_dsc_v2_64 dsc;
 	s32 len = dd->hw_ctx_sz;
 	u32 status = 0;
 	int err = 0;
@@ -790,12 +790,12 @@ static int aml_sha_state_restore(struct ahash_request *req)
 
 	dsc.src_addr = (uintptr_t)dma_ctx;
 	dsc.tgt_addr = 0;
+	dsc.length = len;
 	dsc.dsc_cfg.d32 = 0;
-	dsc.dsc_cfg.b.length = len;
 	dsc.dsc_cfg.b.mode = MODE_KEY;
 	dsc.dsc_cfg.b.eoc = 1;
 	dsc.dsc_cfg.b.owner = 1;
-	aml_dma_dsc_writer(dd->descriptor, 0, &dsc, dd->dma->dma_bus64, 0);
+	aml_dma_dsc_writer(dd->descriptor, 0, &dsc, 0, dd->dma);
 
 	status = aml_dma_do_hw_crypto(dd->dma, dd->descriptor, 1, dd->dma_descript_tab,
 				      USE_BUSY_POLLING, DMA_FLAG_SHA_IN_USE);
@@ -804,7 +804,7 @@ static int aml_sha_state_restore(struct ahash_request *req)
 		err = -EINVAL;
 	}
 	aml_dma_debug(dd->descriptor, 1, "end restore", dd->thread, dd->status,
-			 dd->dma->dma_bus64);
+			 dd->dma);
 	dma_unmap_single(dd->parent, dma_ctx,
 			 dd->hw_ctx_sz, DMA_TO_DEVICE);
 	return err;
@@ -816,7 +816,7 @@ static int aml_hmac_install_key(struct aml_sha_dev *dd,
 	struct aml_sha_ctx *tctx = crypto_tfm_ctx(req->base.tfm);
 	struct aml_sha_reqctx *ctx = ahash_request_ctx(req);
 	struct crypto_ahash *tfm = crypto_ahash_reqtfm(req);
-	struct dma_dsc_64 dsc;
+	struct dma_dsc_v2_64 dsc;
 	void *descriptor = 0;
 	size_t dsc_sz = 0;
 	size_t dsc_cnt = 1;
@@ -854,8 +854,7 @@ static int aml_hmac_install_key(struct aml_sha_dev *dd,
 	if (tctx->kte >= 0)
 		dsc_cnt++;
 
-	dsc_sz = aml_dma_get_dsc_sz(dd->dma->dma_bus64, 0);
-
+	dsc_sz = aml_dma_get_dsc_sz(0, dd->dma);
 	descriptor = dmam_alloc_coherent(dd->parent, dsc_sz,
 					 &dma_descript_tab, GFP_ATOMIC | GFP_DMA);
 	if (!descriptor) {
@@ -889,8 +888,8 @@ static int aml_hmac_install_key(struct aml_sha_dev *dd,
 	if (tctx->kte >= 0) {
 		dsc.src_addr = (u64)(0xffffffffffffff00 | tctx->kte);
 		dsc.tgt_addr = 0;
+		dsc.length = tctx->keylen;
 		dsc.dsc_cfg.d32 = 0;
-		dsc.dsc_cfg.b.length = tctx->keylen;
 		dsc.dsc_cfg.b.mode = mode;
 		dsc.dsc_cfg.b.enc_sha_only = 1;
 		dsc.dsc_cfg.b.op_mode = OP_MODE_HMAC_I;
@@ -898,12 +897,12 @@ static int aml_hmac_install_key(struct aml_sha_dev *dd,
 		dsc.dsc_cfg.b.end = 0;
 		dsc.dsc_cfg.b.eoc = 0;
 		dsc.dsc_cfg.b.owner = 1;
-		aml_dma_dsc_writer(descriptor, i++, &dsc, dd->dma->dma_bus64, 0);
+		aml_dma_dsc_writer(descriptor, i++, &dsc, 0, dd->dma);
 	}
 	dsc.src_addr = dma_key;
 	dsc.tgt_addr = partial;
+	dsc.length = (tctx->kte >= 0) ? 0 : bs;
 	dsc.dsc_cfg.d32 = 0;
-	dsc.dsc_cfg.b.length = (tctx->kte >= 0) ? 0 : bs;
 	dsc.dsc_cfg.b.mode = mode;
 	dsc.dsc_cfg.b.enc_sha_only = 1;
 	dsc.dsc_cfg.b.op_mode = OP_MODE_SHA;
@@ -911,10 +910,10 @@ static int aml_hmac_install_key(struct aml_sha_dev *dd,
 	dsc.dsc_cfg.b.end = 0;
 	dsc.dsc_cfg.b.eoc = 1;
 	dsc.dsc_cfg.b.owner = 1;
-	aml_dma_dsc_writer(descriptor, i, &dsc, dd->dma->dma_bus64, 0);
+	aml_dma_dsc_writer(descriptor, i, &dsc, 0, dd->dma);
 
 	aml_dma_debug(descriptor, dsc_cnt, __func__, dd->thread, dd->status,
-		      dd->dma->dma_bus64);
+		      dd->dma);
 	status = aml_dma_do_hw_crypto(dd->dma, descriptor, dsc_cnt, dma_descript_tab,
 				      USE_BUSY_POLLING, DMA_FLAG_SHA_IN_USE);
 	if (status & DMA_STATUS_KEY_ERROR) {
@@ -922,7 +921,7 @@ static int aml_hmac_install_key(struct aml_sha_dev *dd,
 		err = -EINVAL;
 	}
 	aml_dma_debug(descriptor, dsc_cnt, "end hmac key", dd->thread, dd->status,
-			dd->dma->dma_bus64);
+			dd->dma);
 	/* Save hw state in ctx */
 	memcpy(ctx->hw_ctx, hw_ctx, dd->hw_ctx_sz);
 out:
@@ -1644,8 +1643,7 @@ static void aml_sha_remove(struct platform_device *pdev)
 	list_del(&sha_dd->list);
 	spin_unlock(&aml_sha.lock);
 
-	dsc_sz = aml_dma_get_dsc_sz(sha_dd->dma->dma_bus64, 0);
-
+	dsc_sz = aml_dma_get_dsc_sz(0, sha_dd->dma);
 	dmam_free_coherent(sha_dd->parent, MAX_NUM_TABLES * dsc_sz,
 			   sha_dd->descriptor, sha_dd->dma_descript_tab);
 

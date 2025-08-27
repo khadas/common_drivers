@@ -95,3 +95,10 @@
 #amlogic-debug.ko
  __traceiter_android_vh_ftrace_dump_buffer
  __tracepoint_android_vh_ftrace_dump_buffer
+
+# amlogic-clk-v2.ko
+  clk_hw_forward_rate_request
+  divider_determine_rate
+  divider_ro_determine_rate
+  of_clk_get_from_provider
+  of_clk_hw_simple_get

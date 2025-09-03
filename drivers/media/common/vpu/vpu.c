@@ -3211,8 +3211,8 @@ static struct vpu_data_s vpu_data_t6x = {
 	.chip_type = VPU_CHIP_T6X,
 	.chip_name = "t6x",
 
-	.clk_level_dft = CLK_LEVEL_DFT_T6X,
-	.clk_level_max = CLK_LEVEL_MAX_T6X,
+	.clk_level_dft = CLK_LEVEL_DFT_T6W,
+	.clk_level_max = CLK_LEVEL_MAX_T6W,
 	.fclk_div_table = fclk_div_table_g12a,
 	.clk_table = vpu_t6w_clk_table,
 
@@ -3253,6 +3253,53 @@ static struct vpu_data_s vpu_data_t6x = {
 	.mempd_get = vpu_vmod_mem_pd_get_new,
 	.clk_apply = vpu_clk_apply_t6x,
 	.clktree_init = vpu_clktree_init_dft,
+};
+
+static struct vpu_data_s vpu_data_a9 = {
+	.chip_type = VPU_CHIP_A9,
+	.chip_name = "a9",
+
+	.clk_level_dft = CLK_LEVEL_DFT_G12A,
+	.clk_level_max = CLK_LEVEL_MAX_G12A,
+	.fclk_div_table = fclk_div_table_g12a,
+	.clk_table = vpu_clk_table,
+	.reg_map_table = vpu_reg_table_new,
+	.test_reg_table = vcbus_test_reg,
+
+	.vpu_clk_reg = CLKCTRL_VPU_CLK_CTRL_A9,
+	.vapb_clk_reg = CLKCTRL_VAPBCLK_CTRL_A9,
+
+	.gp_pll_valid = 0,
+	.mem_pd_reg[0] = PWRCTRL_MEM_PD5_SC2,
+	.mem_pd_reg[1] = PWRCTRL_MEM_PD6_SC2,
+	.mem_pd_reg[2] = PWRCTRL_MEM_PD7_SC2,
+	.mem_pd_reg[3] = PWRCTRL_MEM_PD8_SC2,
+	.mem_pd_reg[4] = PWRCTRL_MEM_PD9_SC2,
+	.mem_pd_reg_flag = 1,
+
+	.pwrctrl_id_table = vpu_pwrctrl_id_table,
+
+	.power_table = NULL,
+	.iso_table = NULL,
+	.reset_table = NULL,
+	.module_init_table = NULL,
+
+	.mem_pd_table = vpu_mem_pd_sc2,
+	.clk_gate_table = NULL,
+
+	.vpu_dmc_axi_table = NULL,
+	.vpu_arb_urg_ctrl_table = NULL,
+	.vpp_ofifo_urg_ctrl_table = NULL,
+
+	.power_on = vpu_power_on_new,
+	.power_off = vpu_power_off_new,
+	.mem_pd_init_off = vpu_mem_pd_init_off,
+	.module_init_config = vpu_module_init_config,
+	.power_init_check = vpu_power_init_check_dft,
+	.mempd_switch = vpu_vmod_mem_pd_switch_new,
+	.mempd_get = vpu_vmod_mem_pd_get_new,
+	.clk_apply = vpu_clk_apply_a9,
+	.clktree_init = vpu_clktree_init_a9,
 };
 
 #endif
@@ -3368,6 +3415,10 @@ static const struct of_device_id vpu_of_table[] = {
 	{
 		.compatible = "amlogic, vpu-t6x",
 		.data = &vpu_data_t6x,
+	},
+	{
+		.compatible = "amlogic, vpu-a9",
+		.data = &vpu_data_a9,
 	},
 
 #endif

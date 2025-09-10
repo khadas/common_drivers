@@ -905,7 +905,7 @@
 
 	hifidsp0: hifidsp0 {
 		compatible = "amlogic, hifidsp0";
-		status = "disabled";
+		status = "okay";
 		startup-position = /bits/ 8 <PURE_DDR>; /*host dsp start mode : DDR*/
 		memory-region = <&dsp_fw_reserved>;
 		reg-names = "base-reg",
@@ -913,17 +913,13 @@
 			    "device-support-reg",
 			    "ddrfw-region",
 			    "shm-region";
-		reg = <0x0 0xfe380000 0x0 0x114>, /*host base address*/
+		reg = <0x0 0xfe350000 0x0 0x114>, /*host base address*/
 		      <0x0 0xfe010258 0x0 0x4>, /*host health reg address*/
 		      <0x0 0xfe44006c 0x0 0x4>, /*dsp support region*/
 		      <0x0 0x0 0x0 0x800000>, /*host ddrfw region [offset size]*/
 		      <0x0 0x780000 0x0 0x80000>; /*host shm region [offset size]*/
-		assigned-clocks = <&scmi_clk CLKID_GP2_PLL>;
-		assigned-clock-rates = <1002000000>;
-		clocks = <&clkc_dspa>,
-			 <&hifi_pll>;
-		clock-names = "dspa_clk",
-			      "dspa_clk_hifi";
+		clocks = <&clkc_dspa>;
+		clock-names = "dspa_clk";
 		/* host dsp support bit
 		 * efuse reg OTP_LIC23 bit[24]
 		 * 1: disable
@@ -934,14 +930,14 @@
 		 * bit1: pm_support_always_on
 		 * bit2: pm_support_ffv
 		 */
-		pm-support = /bits/ 8 <0x5>;
-		//power-domains = <&pwrdm PDID_S6_DSPA>;
+		pm-support = /bits/ 8 <0x0>;
+		power-domains = <&pwrdm PDID_A9_DSPA>;
 		power-domain-names = "dspa";
-		mboxes = <&mbox_fifo S6_REE2DSPA_HOST>,
-			 <&mbox_fifo S6_DSPA2REE_HOST>;
+		//mboxes = <&mbox_fifo S6_REE2DSPA_HOST>,
+		//	 <&mbox_fifo S6_DSPA2REE_HOST>;
 		//logbuff-polling-ms = <50>;
 		health-polling-ms = <1000>;
-		clkfreq-khz = <1002000>;
+		clkfreq-khz = <800000>;
 	};
 
 	shmem@50f6000 {

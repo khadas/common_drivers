@@ -98,6 +98,7 @@
 
 # amlogic-clk-v2.ko
   clk_hw_forward_rate_request
+  clk_hw_get_rate_range
   divider_determine_rate
   divider_ro_determine_rate
   of_clk_get_from_provider

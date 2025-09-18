@@ -2046,14 +2046,14 @@
 
 	vclk_serve: vclk_serve {
 		compatible = "amlogic, vclk_serve";
-		status = "disabled";
+		status = "okay";
 		reg = <0x0 0xfe008000 0x0 0x400    /* ana reg */
 			0x0 0xfe000000 0x0 0x4a0>; /* clk reg */
 	};
 
 	vout_sys: vout_sys {
 		compatible = "amlogic, vout_sys_serve";
-		status = "disabled";
+		status = "okay";
 		reg = <0x0 0xfe01029c 0x0 0x4>;
 	};
 
@@ -2064,7 +2064,7 @@
 
 	vout: vout {
 		compatible = "amlogic, vout";
-		status = "disabled";
+		status = "okay";
 
 		/* fr_policy:
 		 *    0: disable
@@ -2076,7 +2076,7 @@
 
 	vout2: vout2 {
 		compatible = "amlogic, vout2";
-		status = "disabled";
+		status = "okay";
 
 		/* fr_policy:
 		 *    0: disable
@@ -2087,8 +2087,8 @@
 	};
 
 	vout_mux: vout_mux {
-		compatible = "amlogic, vout_mux-s6";
-		status = "disabled";
+		compatible = "amlogic, vout_mux-t7";
+		status = "okay";
 		clocks = <&scmi_clk CLKID_FCLK_DIV5>, <&clkc_vdin_meas>;
 		clock-names = "fclk_div5", "vdin_meas_clk";
 	};

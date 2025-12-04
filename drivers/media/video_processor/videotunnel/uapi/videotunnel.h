@@ -80,6 +80,45 @@ struct vt_ctrl_data {
 	struct vt_krect rect;
 };
 
+struct xy_color {
+	float x;
+	float y;
+};
+
+struct smpte2086_metadata {
+	struct xy_color displayPrimaryRed;
+	struct xy_color displayPrimaryGreen;
+	struct xy_color displayPrimaryBlue;
+	struct xy_color whitePoint;
+	float maxLuminance;
+	float minLuminance;
+};
+
+struct cta861_3_metadata {
+	float maxContentLightLevel;
+	float maxFrameAverageLightLevel;
+};
+
+struct hdrMetadata {
+	u32 validTypes;
+	struct smpte2086_metadata smpte2086;
+	struct cta861_3_metadata cta8613;
+};
+
+struct vt_meta_data {
+	u32 crop_x;
+	u32 crop_y;
+	u32 crop_w;
+	u32 crop_h;
+	u32 stride_in_pixel;
+	u32 aligned_height;
+	u32 buffer_w;
+	u32 buffer_h;
+	u32 bufferFormat;
+	struct hdrMetadata hdr;
+	u32 reserved[5];
+};
+
 /**
  * struct vt_buffer_data - vframe buffer metadata
  * buffer data transfer between producer and consumer
@@ -90,6 +129,7 @@ struct vt_buffer_data {
 	int fence_fd;
 	int buffer_status;
 	s64 time_stamp;
+	struct vt_meta_data meta_data;
 };
 
 /*

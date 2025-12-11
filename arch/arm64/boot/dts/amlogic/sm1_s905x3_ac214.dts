@@ -1276,25 +1276,28 @@
 	status = "okay";
 };
 
+&usbphy0 {
+	status = "okay";
+	u2p@0 {
+		status = "okay";
+	};
+
+	u2p@20 {
+		status = "okay";
+		controller-type = <1>; /* 0~3: normal, host, device, otg */
+	};
+
+	u3p@80 {
+		status = "okay";
+	};
+};
+
 &dwc3 {
 	status = "okay";
 };
 
-&usb2_phy_v2 {
-	status = "okay";
-	portnum = <2>;
-};
-
-&usb3_phy_v2 {
-	status = "okay";
-	portnum = <1>;
-	otg = <0>;
-};
-
 &dwc2_a {
 	status = "okay";
-	/** 0: normal, 1: otg+dwc3 host only, 2: otg+dwc3 device only*/
-	controller-type = <1>;
 };
 
 &ethmac {

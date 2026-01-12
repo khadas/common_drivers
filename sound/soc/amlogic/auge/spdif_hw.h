@@ -49,6 +49,9 @@ int spdif_get_channel_status(int reg);
 unsigned int spdif_get_channel_status0(int spdif_id);
 void spdif_set_channel_status0(int spdif_id, unsigned int status0);
 
+unsigned int spdif_get_channel_status_n(int spdif_id, int channel_index);
+void spdif_set_channel_status_n(int spdif_id, int channel_index, unsigned int value);
+
 void spdifin_set_channel_status(int ch, int bits);
 
 void aml_spdifout_select_aed(bool enable, int spdifout_id);

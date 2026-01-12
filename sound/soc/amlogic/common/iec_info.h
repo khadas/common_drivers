@@ -316,7 +316,8 @@ void iec_get_channel_status_info(struct iec958_chsts *chsts,
 				 unsigned int rate,
 				 unsigned int bit_depth,
 				 unsigned int l_bit,
-				 unsigned int cp_bit);
+				 unsigned int cp_bit,
+				 unsigned int region_type_bit);
 
 void spdif_notify_to_hdmitx(struct snd_pcm_substream *substream,
 			    enum aud_codec_types codec_type, int cmd_id);

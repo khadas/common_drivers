@@ -106,6 +106,7 @@ struct aml_spdif {
 	enum sharebuffer_srcs samesource_sel;
 	unsigned int l_src;
 	unsigned int cp_src;
+	unsigned int region_type;
 	unsigned int syssrc_clk_rate;
 	struct regulator *regulator_vcc3v3;
 	struct regulator *regulator_vcc5v;
@@ -129,6 +130,11 @@ unsigned int get_spdif_source_l_config(int id)
 unsigned int get_spdif_source_cp_config(int id)
 {
 	return spdif_priv[id]->cp_src;
+}
+
+unsigned int get_spdif_region_type_config(int id)
+{
+	return spdif_priv[id]->region_type;
 }
 
 #define to_aml_spdif(x)   container_of(x, struct aml_spdif, clk_nb)
@@ -943,8 +949,9 @@ static int spdif_get_cs(struct snd_kcontrol *kcontrol,
 	return 0;
 }
 
-#define SPDIF_CS_L_SRC   0x1
-#define SPDIF_CS_CP_SRC  0x4
+#define SPDIF_CS_L_SRC          0x1
+#define SPDIF_CS_CP_SRC         0x4
+#define SPDIF_CS_REGION_SRC     0x2
 
 /*
  * func: set spdif channels status
@@ -960,6 +967,7 @@ static int spdif_set_cs(struct snd_kcontrol *kcontrol,
 	int mask = value & 0xffff;
 	int val = value >> 16;
 	int status0 = spdif_get_channel_status0(p_spdif->id);
+	status0 &= ~(IEC958_AES1_CON_CATEGORY << 8);//clear category codes
 
 	/* L src bit */
 	if (mask & SPDIF_CS_L_SRC) {
@@ -980,8 +988,63 @@ static int spdif_set_cs(struct snd_kcontrol *kcontrol,
 			p_spdif->cp_src = 0;
 		}
 	}
+	if (mask & SPDIF_CS_REGION_SRC) {
+		switch (val) {
+		case 0:
+			p_spdif->region_type = IEC958_AES1_CON_DAB_USA;
+			break;
+		case 1:
+			p_spdif->region_type = IEC958_AES1_CON_DAB_EUROPE;
+			break;
+		case 2:
+			p_spdif->region_type = IEC958_AES1_CON_DAB_JAPAN;
+			break;
+		case 3:
+			p_spdif->region_type = IEC958_AES1_CON_SOFTWARE;
+			break;
+		default:
+			p_spdif->region_type = IEC958_AES1_CON_SOFTWARE;
+			break;
+		}
+		status0 |= (p_spdif->region_type << 8);
+	}
 	pr_info("%s(), status0=%#x\n", __func__, status0);
 	spdif_set_channel_status0(p_spdif->id, status0);
+	return 0;
+}
+
+static int spdif_channel_status_get(struct snd_kcontrol *kcontrol,
+	struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
+	struct aml_spdif *p_spdif = snd_soc_component_get_drvdata(component);
+	struct soc_mixer_control *mc = (struct soc_mixer_control *)kcontrol->private_value;
+	unsigned int val;
+
+	if (!mc) {
+		pr_err("%s: mc is NULL\n", __func__);
+		return -EINVAL;
+	}
+
+	val = spdif_get_channel_status_n(p_spdif->id, mc->reg);
+	ucontrol->value.integer.value[0] = val;
+	return 0;
+}
+
+static int spdif_channel_status_set(struct snd_kcontrol *kcontrol,
+	struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
+	struct aml_spdif *p_spdif = snd_soc_component_get_drvdata(component);
+	struct soc_mixer_control *mc = (struct soc_mixer_control *)kcontrol->private_value;
+
+	if (!mc) {
+		pr_err("%s: mc is NULL\n", __func__);
+		return -EINVAL;
+	}
+
+	spdif_set_channel_status_n(p_spdif->id, mc->reg, (int)ucontrol->value.integer.value[0]);
+
 	return 0;
 }
 
@@ -1020,6 +1083,22 @@ static const struct snd_kcontrol_new snd_spdif_controls[] = {
 				0, 0, 0xffffffff, 0,
 				spdif_get_cs,
 				spdif_set_cs),
+	SOC_SINGLE_EXT("spdif out ch2 status",
+				2, 0, 0xffffffff, 0,
+				spdif_channel_status_get,
+				spdif_channel_status_set),
+	SOC_SINGLE_EXT("spdif out ch3 status",
+				3, 0, 0xffffffff, 0,
+				spdif_channel_status_get,
+				spdif_channel_status_set),
+	SOC_SINGLE_EXT("spdif out ch4 status",
+				4, 0, 0xffffffff, 0,
+				spdif_channel_status_get,
+				spdif_channel_status_set),
+	SOC_SINGLE_EXT("spdif out ch5 status",
+				5, 0, 0xffffffff, 0,
+				spdif_channel_status_get,
+				spdif_channel_status_set),
 	SOC_SINGLE_EXT("SPDIF CLK Fine Setting",
 				0, 0, 2000000, 0,
 				spdif_clk_get,
@@ -1069,6 +1148,22 @@ static const struct snd_kcontrol_new snd_spdif_b_controls[] = {
 				0, 0, 0xffffffff, 0,
 				spdif_get_cs,
 				spdif_set_cs),
+	SOC_SINGLE_EXT("spdif_b out ch2 status",
+				2, 0, 0xffffffff, 0,
+				spdif_channel_status_get,
+				spdif_channel_status_set),
+	SOC_SINGLE_EXT("spdif_b out ch3 status",
+				3, 0, 0xffffffff, 0,
+				spdif_channel_status_get,
+				spdif_channel_status_set),
+	SOC_SINGLE_EXT("spdif_b out ch4 status",
+				4, 0, 0xffffffff, 0,
+				spdif_channel_status_get,
+				spdif_channel_status_set),
+	SOC_SINGLE_EXT("spdif_b out ch5 status",
+				5, 0, 0xffffffff, 0,
+				spdif_channel_status_get,
+				spdif_channel_status_set),
 	SOC_SINGLE_BOOL_EXT("Audio spdif_b pinmux mute",
 				0, aml_audio_get_spdif_pinmux_mute,
 				aml_audio_set_spdif_pinmux_mute),
@@ -1505,7 +1600,7 @@ static int aml_dai_spdif_prepare(struct snd_pcm_substream *substream,
 		struct iec958_chsts chsts;
 		unsigned int l_src = 0;
 		unsigned int cp_src = 0;
-
+		unsigned int region_type = 0;
 		switch (p_spdif->id) {
 		case 0:
 			dst = SPDIFOUT_A;
@@ -1528,13 +1623,15 @@ static int aml_dai_spdif_prepare(struct snd_pcm_substream *substream,
 
 		l_src = get_spdif_source_l_config(p_spdif->id);
 		cp_src = get_spdif_source_cp_config(p_spdif->id);
+		region_type = get_spdif_region_type_config(p_spdif->id);
 		/* check channel status info, and set them */
 		iec_get_channel_status_info(&chsts,
 					    p_spdif->codec_type,
 					    runtime->rate,
 					    bit_depth,
 					    l_src,
-					    cp_src);
+					    cp_src,
+					    region_type);
 		spdif_set_channel_status_info(&chsts, p_spdif->id);
 		if (codec_is_raw(p_spdif->codec_type))
 			spdif_set_validity(1, p_spdif->id);

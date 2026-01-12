@@ -5,6 +5,7 @@
 
 #define DEBUG
 #include <sound/soc.h>
+#include <sound/asoundef.h>
 #include <linux/amlogic/media/registers/cpu_version.h>
 
 #include "iomap.h"
@@ -618,6 +619,61 @@ void spdif_set_channel_status0(int spdif_id, unsigned int status0)
 	audiobus_write(reg, status0);
 }
 
+unsigned int spdif_get_channel_status_n(int spdif_id, int channel_index)
+{
+	unsigned int offset, reg;
+	const unsigned int a_ch25_regs[4] = {
+		EE_AUDIO_SPDIFOUT_CHSTS2,
+		EE_AUDIO_SPDIFOUT_CHSTS3,
+		EE_AUDIO_SPDIFOUT_CHSTS4,
+		EE_AUDIO_SPDIFOUT_CHSTS5
+	};
+
+	offset = EE_AUDIO_SPDIFOUT_B_CHSTS0 - EE_AUDIO_SPDIFOUT_CHSTS0;
+
+	if (channel_index < 2 || channel_index > 5) {
+		pr_err("%s: invalid channel %d\n", __func__, channel_index);
+		return 0;
+	}
+
+	reg = a_ch25_regs[channel_index - 2] + offset * spdif_id;
+	return audiobus_read(reg);
+}
+
+void spdif_set_channel_status_n(int spdif_id, int channel_index, unsigned int value)
+{
+	unsigned int offset, reg_a, reg_b, reg_val;
+	const unsigned int a_ch25_regs[4] = {  // CH2~5
+		EE_AUDIO_SPDIFOUT_CHSTS2, EE_AUDIO_SPDIFOUT_CHSTS3,
+		EE_AUDIO_SPDIFOUT_CHSTS4, EE_AUDIO_SPDIFOUT_CHSTS5
+	};
+	const unsigned int b_ch8b_regs[4] = {  // CH8~B
+		EE_AUDIO_SPDIFOUT_CHSTS8, EE_AUDIO_SPDIFOUT_CHSTS9,
+		EE_AUDIO_SPDIFOUT_CHSTSA, EE_AUDIO_SPDIFOUT_CHSTSB
+	};
+
+	offset = EE_AUDIO_SPDIFOUT_B_CHSTS0 - EE_AUDIO_SPDIFOUT_CHSTS0;
+
+	if (channel_index < 2 || channel_index > 5) {
+		pr_err("%s: invalid channel %d\n", __func__, channel_index);
+		return;
+	}
+
+	reg_a = a_ch25_regs[channel_index - 2] + offset * spdif_id;
+	reg_b = b_ch8b_regs[channel_index - 2] + offset * spdif_id;
+
+	reg_val = audiobus_read(reg_a);
+
+	reg_val &= IEC958_AES1_CON_GENERAL;
+	reg_val |= value;
+	audiobus_write(reg_a, reg_val);
+
+	reg_val = audiobus_read(reg_b);
+	reg_val &= IEC958_AES1_CON_GENERAL;
+	reg_val |= value;
+	audiobus_write(reg_b, reg_val);
+}
+
 void spdif_set_validity(bool en, int spdif_id)
 {
 	unsigned int offset, reg;
@@ -697,7 +753,7 @@ void spdifout_play_with_zerodata(unsigned int spdif_id, bool reenable, int separ
 		/* channel status info */
 		iec_get_channel_status_info(&chsts,
 					    AUD_CODEC_TYPE_STEREO_PCM,
-					    sample_rate, bitwidth, 0, 0);
+					    sample_rate, bitwidth, 0, 0, 0);
 		spdif_set_channel_status_info(&chsts, spdif_id);
 		spdif_set_validity(0, spdif_id);
 

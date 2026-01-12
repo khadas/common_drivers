@@ -358,7 +358,8 @@ void iec_get_channel_status_info(struct iec958_chsts *chsts,
 	unsigned int rate,
 	unsigned int bit_depth,
 	unsigned int l_bit,
-	unsigned int cp_bit)
+	unsigned int cp_bit,
+	unsigned int region_type_bit)
 {
 	int rate_bit = snd_pcm_rate_to_rate_bit(rate);
 
@@ -494,6 +495,9 @@ void iec_get_channel_status_info(struct iec958_chsts *chsts,
 	/* IEC958_AES2_CON_CHANNEL */
 	chsts->chstat1_l |= 1 << 4;
 	chsts->chstat1_r |= 2 << 4;
+	chsts->chstat0_l &= ~(IEC958_AES1_CON_CATEGORY << 8);//clear category codes
+	chsts->chstat0_l |= (region_type_bit << 8);
+	chsts->chstat0_r = chsts->chstat0_l;
 
 	if (l_bit) {
 		chsts->chstat0_l |= 1 << 15;

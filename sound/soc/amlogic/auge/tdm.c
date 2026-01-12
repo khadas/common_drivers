@@ -2271,7 +2271,7 @@ static int dp_i2s_audio_params(struct aml_tdm *p_tdm, struct snd_pcm_substream *
 		else
 			event_type = AOUT_EVENT_IEC_60958_PCM;
 		iec_get_channel_status_info(&chsts, codec_type,
-			runtime->rate, bit_depth, 0, 0);
+			runtime->rate, bit_depth, 0, 0, 0);
 		set_aud_param_ch_status(&chsts, &aud_param);
 #ifdef CONFIG_AMLOGIC_MESON_TX_AUDIO
 		meson_tx_set_audio_mode(CONN_DPTX_AUDIO_0, event_type, &aud_param);
@@ -2345,7 +2345,7 @@ static int aml_dai_tdm_prepare(struct snd_pcm_substream *substream,
 			else
 				event_type = AOUT_EVENT_IEC_60958_PCM;
 			iec_get_channel_status_info(&chsts, codec_type,
-				runtime->rate, bit_depth, 0, 0);
+				runtime->rate, bit_depth, 0, 0, 0);
 			set_aud_param_ch_status(&chsts, &aud_param);
 #ifdef CONFIG_AMLOGIC_MESON_TX_AUDIO
 			meson_tx_set_audio_mode(CONN_HDMITX_AUDIO, event_type, &aud_param);

@@ -411,6 +411,214 @@ static int side_band(struct ddr_bandwidth *db, unsigned char dmc, unsigned char 
 	return 0;
 }
 
+#if IS_ENABLED(CONFIG_AMLOGIC_DDR_SSR)
+#define DMC_DDR_PLL_CNTL0	(0xfe036000 + (0x300 << 2))
+#define DMC_DDR_PLL_CNTL1	(0xfe036000 + (0x301 << 2))
+#define DMC_DDR_PLL_CNTL2	(0xfe036000 + (0x302 << 2))
+#define DMC_DDR_PLL_CNTL3	(0xfe036000 + (0x303 << 2))
+
+static int t6d_ddr_ssr_enable_set(unsigned char value)
+{
+	unsigned int dmc_cnt0, dmc_cnt3;
+
+	dmc_cnt0 = ddr_ssr_access_sec(DMC_DDR_PLL_CNTL0, 0x0, DMC_READ);
+	dmc_cnt3 = ddr_ssr_access_sec(DMC_DDR_PLL_CNTL3, 0x0, DMC_READ);
+
+	if (value) {
+		dmc_cnt3 |= BIT(20);
+		dmc_cnt0 |= BIT(11);
+	} else {
+		dmc_cnt3 &= ~BIT(20);
+		dmc_cnt0 &= ~BIT(11);
+	}
+
+	ddr_ssr_access_sec(DMC_DDR_PLL_CNTL0, dmc_cnt0, DMC_WRITE);
+	ddr_ssr_access_sec(DMC_DDR_PLL_CNTL3, dmc_cnt3, DMC_WRITE);
+
+	return 0;
+}
+
+static int t6d_ddr_ssr_enable_get(void)
+{
+	unsigned int dmc_cnt0, dmc_cnt3;
+
+	dmc_cnt0 = ddr_ssr_access_sec(DMC_DDR_PLL_CNTL0, 0x0, DMC_READ);
+	dmc_cnt3 = ddr_ssr_access_sec(DMC_DDR_PLL_CNTL3, 0x0, DMC_READ);
+
+	if ((dmc_cnt0 & BIT(11)) && (dmc_cnt3 & BIT(20)))
+		return 1;
+
+	return 0;
+}
+
+static int t6d_ddr_ssr_fmod_set(unsigned char value)
+{
+	unsigned int dmc_cnt0;
+
+	dmc_cnt0 = ddr_ssr_access_sec(DMC_DDR_PLL_CNTL0, 0x0, DMC_READ);
+
+	if (value > 6) {
+		pr_err("fmod set %d is invalid\n", value);
+		return -EINVAL;
+	}
+
+	dmc_cnt0 &= ~(0x7 << 8);
+	dmc_cnt0 |= (value << 8);
+
+	ddr_ssr_access_sec(DMC_DDR_PLL_CNTL0, dmc_cnt0, DMC_WRITE);
+
+	return 0;
+}
+
+static int t6d_ddr_ssr_fmod_get(void)
+{
+	unsigned int dmc_cnt0;
+	unsigned int span;
+
+	dmc_cnt0 = ddr_ssr_access_sec(DMC_DDR_PLL_CNTL0, 0x0, DMC_READ);
+	span = (dmc_cnt0 >> 8) & 0x7;
+
+	switch (span) {
+	case 0:
+		return 29500;
+	case 1:
+		return 31500;
+	case 2:
+		return 50000;
+	case 3:
+		return 75000;
+	case 4:
+		return 100000;
+	case 5:
+		return 150000;
+	case 6:
+		return 200000;
+	default:
+		pr_err("fmod value %d is invalid\n", span);
+		break;
+	}
+
+	return 0;
+}
+
+static int t6d_ddr_ssr_amplitude_set(unsigned char value)
+{
+	unsigned int dmc_cnt2, status;
+
+	if (value < 1 || value > 10) {
+		pr_err("amplitude set %d is invalid\n", value);
+		return -EINVAL;
+	}
+
+	status = t6d_ddr_ssr_enable_get();
+	if (status)
+		t6d_ddr_ssr_enable_set(0);
+
+	dmc_cnt2 = ddr_ssr_access_sec(DMC_DDR_PLL_CNTL2, 0x0, DMC_READ);
+
+	if (is_sep_sel_default) {
+		dmc_cnt2 &= ~(0xf << 16);
+		dmc_cnt2 |= (0x2 << 16);
+	}
+
+	dmc_cnt2 &= ~(0xf << 4);
+	dmc_cnt2 |= (value << 4);
+
+	ddr_ssr_access_sec(DMC_DDR_PLL_CNTL2, dmc_cnt2, DMC_WRITE);
+
+	if (status)
+		t6d_ddr_ssr_enable_set(1);
+
+	return 0;
+}
+
+static int t6d_ddr_ssr_amplitude_get(void)
+{
+	unsigned int dmc_cnt2, val;
+
+	dmc_cnt2 = ddr_ssr_access_sec(DMC_DDR_PLL_CNTL2, 0x0, DMC_READ);
+
+	val = dmc_cnt2 >> 4 & 0xf;
+
+	return val;
+}
+
+static int t6d_ddr_ssr_dep_sel_set(unsigned char value)
+{
+	unsigned int dmc_cnt2, status;
+
+	if (value < 1 || value > 12) {
+		pr_err("dep_sel set %d is invalid\n", value);
+		return -EINVAL;
+	}
+
+	status = t6d_ddr_ssr_enable_get();
+	if (status)
+		t6d_ddr_ssr_enable_set(0);
+
+	dmc_cnt2 = ddr_ssr_access_sec(DMC_DDR_PLL_CNTL2, 0x0, DMC_READ);
+
+	dmc_cnt2 &= ~(0xf << 16);
+	dmc_cnt2 |= (value << 16);
+
+	ddr_ssr_access_sec(DMC_DDR_PLL_CNTL2, dmc_cnt2, DMC_WRITE);
+
+	if (status)
+		t6d_ddr_ssr_enable_set(1);
+
+	return 0;
+}
+
+static int t6d_ddr_ssr_dep_sel_get(void)
+{
+	unsigned int dmc_cnt2, val;
+
+	dmc_cnt2 = ddr_ssr_access_sec(DMC_DDR_PLL_CNTL2, 0x0, DMC_READ);
+
+	val = (dmc_cnt2 >> 16) & 0xf;
+
+	return val;
+}
+
+static int t6d_ddr_ssr_control(unsigned char value, enum ddr_ssr_type type)
+{
+	int ret = 0;
+
+	switch (type) {
+	case ENABLE_SET:
+		ret = t6d_ddr_ssr_enable_set(value);
+		break;
+	case FMOD_SET:
+		ret = t6d_ddr_ssr_fmod_set(value);
+		break;
+	case AMPLITUDE_SET:
+		ret = t6d_ddr_ssr_amplitude_set(value);
+		break;
+	case DEP_SEL_SET:
+		ret = t6d_ddr_ssr_dep_sel_set(value);
+		break;
+	case ENABLE_GET:
+		ret = t6d_ddr_ssr_enable_get();
+		break;
+	case FMOD_GET:
+		ret = t6d_ddr_ssr_fmod_get();
+		break;
+	case AMPLITUDE_GET:
+		ret = t6d_ddr_ssr_amplitude_get();
+		break;
+	case DEP_SEL_GET:
+		ret = t6d_ddr_ssr_dep_sel_get();
+		break;
+	default:
+		pr_err("invalid ssr handle\n");
+		ret = -EINVAL;
+		break;
+	}
+
+	return ret;
+}
+#endif
+
 static int __init t6d_axi_sts_init(struct ddr_bandwidth *db)
 {
 	return ddr_axi_sts_alloc(db, DMC_CHAN_STS_OFFSET,
@@ -432,5 +640,8 @@ struct ddr_bandwidth_ops t6d_ddr_bw_ops = {
 #endif
 	.property_access  = property_access,
 	.side_band	  = side_band,
+#if IS_ENABLED(CONFIG_AMLOGIC_DDR_SSR)
+	.ddr_ssr_control  = t6d_ddr_ssr_control,
+#endif
 	.axi_sts_init     = t6d_axi_sts_init,
 };

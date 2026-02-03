@@ -2470,7 +2470,7 @@ static int codec_mm_extpool_pool_release(struct extpool_mgt_s *tvp_pool)
 				tvp_pool->mm[i] = NULL;
 				before_free_slot++;
 			}
-			if (!tvp_pool->gen_pool[i] && before_free_slot > i) {
+			if (i < TVP_MAX_SLOT && !tvp_pool->gen_pool[i] && before_free_slot > i) {
 				before_free_slot = i;
 				/**/
 			}
@@ -2543,7 +2543,7 @@ static int codec_mm_tvp_pool_unprotect_and_release(struct extpool_mgt_s *tvp_poo
 				tvp_pool->mm[i] = NULL;
 				before_free_slot++;
 			}
-			if (!tvp_pool->gen_pool[i] && before_free_slot > i) {
+			if (i < TVP_MAX_SLOT && !tvp_pool->gen_pool[i] && before_free_slot > i) {
 				before_free_slot = i;
 				/**/
 			}

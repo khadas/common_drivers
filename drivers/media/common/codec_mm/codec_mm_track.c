@@ -264,13 +264,12 @@ static struct trace_elem *trace_elem_alloc(struct trace_pool *pool)
 retry:
 	spin_lock_irqsave(&pool->slock, flags);
 
-	if (list_empty(&pool->elem_head))
-		goto out;
+	if (!list_empty(&pool->elem_head)) {
+		elem = list_first_entry(&pool->elem_head, struct trace_elem, node);
+		list_del(&elem->node);
+		pool->elem_cnt--;
+	}
 
-	elem = list_first_entry(&pool->elem_head, struct trace_elem, node);
-	list_del(&elem->node);
-	pool->elem_cnt--;
-out:
 	spin_unlock_irqrestore(&pool->slock, flags);
 
 	if (!elem) {

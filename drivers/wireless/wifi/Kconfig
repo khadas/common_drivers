@@ -33,9 +33,13 @@ config WIFI_POWER_INIT_OFF
 
 config AMLOGIC_RFKILL_INIT_SW_UNBLOCK
 	bool "init rfkill sw unblock"
-	default n
+	depends on RFKILL_INPUT
+	default y
 	help
-		Enable init rfkill sw unblock.
- 		By default,rfkill sw is blocked and not inited.
+		Enable init rfkill sw unblock. When enabled, BT and WLAN rfkill
+		initial state is "unblocked" so upper layer does not misjudge
+		as radio off. Only visible when CONFIG_RFKILL_INPUT (kernel
+		rfkill input support) is enabled; must be used together with
+		RFKILL_INPUT to avoid wrong pairing.
 
 endif

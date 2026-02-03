@@ -29,6 +29,7 @@
 #include <linux/printk.h>
 #include <linux/init.h>
 #include <linux/amlogic/gki_module.h>
+#include <linux/rfkill.h>
 #ifdef CONFIG_AMLOGIC_PWM_32K
 #include <linux/pwm.h>
 #include <linux/amlogic/pwm-meson.h>
@@ -306,7 +307,8 @@ EXPORT_SYMBOL(set_usb_bt_power);
 
 void set_usb_wifi_power(int is_power)
 {
-	usb_power_control(is_power, WIFI_BIT);
+	if (!is_pcie_wifi())
+		usb_power_control(is_power, WIFI_BIT);
 }
 EXPORT_SYMBOL(set_usb_wifi_power);
 static int  wifi_power_open(struct inode *inode, struct file *file)
@@ -488,6 +490,36 @@ static long wifi_power_ioctl(struct file *filp,
 }
 
 static struct class *wifi_dt_class;
+static struct rfkill *wlan_rfk;
+
+static int wlan_set_block(void *data, bool blocked)
+{
+#if IS_ENABLED(CONFIG_AMLOGIC_RFKILL_INIT_SW_UNBLOCK)
+	static bool rfkill_state = true;
+
+	if (rfkill_state == blocked) {
+		WIFI_INFO("wifi rfkill already blocked\n");
+		return 0;
+	}
+
+	rfkill_state = blocked;
+#endif
+
+	if (!blocked) {
+		set_usb_wifi_power(0);
+		set_usb_wifi_power(1);
+		WIFI_INFO("AML_WIFI: going ON\n");
+	} else {
+		set_usb_wifi_power(0);
+		WIFI_INFO("AML_WIFI: going OFF\n");
+	}
+	return 0;
+}
+
+static const struct rfkill_ops wlan_rfkill_ops = {
+	.set_block = wlan_set_block,
+};
+
 static ssize_t power_show(const struct class *class,
 			const struct class_attribute *attr,
 			char *_buf)
@@ -982,15 +1014,36 @@ static int wifi_dev_probe(struct platform_device *pdev)
 
 	wifi_setup_dt();
 
+	wlan_rfk = rfkill_alloc("wlan-dev", &pdev->dev,
+				RFKILL_TYPE_WLAN,
+				&wlan_rfkill_ops, NULL);
+	if (!wlan_rfk) {
+		WIFI_DEBUG("wlan rfkill alloc fail\n");
+		ret = -ENOMEM;
+		goto error_rfk_alloc;
+	}
+
+#if IS_ENABLED(CONFIG_AMLOGIC_RFKILL_INIT_SW_UNBLOCK)
+	WIFI_INFO("wlan_rfkill_init as default unblock");
+	rfkill_init_sw_state(wlan_rfk, false); /* default power on */
+#else
+	WIFI_INFO("wlan_rfkill_init as default block");
+	rfkill_init_sw_state(wlan_rfk, true);  /* default power off */
+#endif
+	ret = rfkill_register(wlan_rfk);
+	if (ret) {
+		WIFI_INFO("wlan rfkill_register fail\n");
+		goto error_rfkill;
+	}
 	wifi_dt_class = class_create("aml_wifi");
 	ret = class_create_file(wifi_dt_class, &class_attr_power);
 	/********wifi rand mac***********/
 	ret = alloc_chrdev_region(&wifi_mac_devno, 0, 1, WIFI_MAC_DEVICE_NAME);
 	if (ret < 0)
-		goto error3;
+		goto error_rfk_alloc;
 	wifi_mac_cdev = cdev_alloc();
 	if (!wifi_mac_cdev)
-		goto error3;
+		goto error_rfk_alloc;
 	cdev_init(wifi_mac_cdev, &wifi_mac_fops);
 	wifi_mac_cdev->owner = THIS_MODULE;
 	ret = cdev_add(wifi_mac_cdev, wifi_mac_devno, 1);
@@ -1006,6 +1059,11 @@ static int wifi_dev_probe(struct platform_device *pdev)
 	return 0;
 error4:
 	cdev_del(wifi_mac_cdev);
+error_rfk_alloc:
+	rfkill_unregister(wlan_rfk);
+error_rfkill:
+	rfkill_destroy(wlan_rfk);
+	wlan_rfk = NULL;
 error3:
 	cdev_del(wifi_power_cdev);
 error2:
@@ -1019,6 +1077,11 @@ out:
 static void wifi_dev_remove(struct platform_device *pdev)
 {
 	//WIFI_INFO("%s is enter\n", __func__);
+	if (wlan_rfk) {
+		rfkill_unregister(wlan_rfk);
+		rfkill_destroy(wlan_rfk);
+		wlan_rfk = NULL;
+	}
 	wifi_teardown_dt();
 }
 

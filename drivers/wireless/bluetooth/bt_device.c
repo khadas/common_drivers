@@ -412,7 +412,7 @@ static int bt_set_block(void *data, bool blocked)
 	static bool rfkill_state = true;
 
 	if (rfkill_state == blocked) {
-		pr_info("rfkill already %s\n", blocked ? "off" : "on");
+		pr_info("bt rfkill already %s\n", blocked ? "off" : "on");
 		return 0;
 	}
 

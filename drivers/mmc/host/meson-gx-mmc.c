@@ -631,7 +631,8 @@ static int no_pxp_clk_set(struct meson_host *host, const struct mmc_ios *ios, un
 			((host->vendor_id &&
 			sdio_host->card->cis.vendor == host->vendor_id) ||
 			/* Need to be compatible with w1. */
-			(sdio_host->card->cis.vendor == 0x8888)))
+			(host->clk[2] &&
+			 sdio_host->card->cis.vendor == 0x8888)))
 			src_clk = host->clk[2];
 		else
 			src_clk = host->clk[1];

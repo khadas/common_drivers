@@ -1142,7 +1142,7 @@
 };
 
 &spicc0 {
-	status = "disabled";
+	status = "okay";
 	pinctrl-names = "default";
 	pinctrl-0 = <&spicc0_pins_x>;
 };

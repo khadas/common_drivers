@@ -137,6 +137,7 @@ static inline void mbox_receive_callback(struct mbox_client *cl, void *mssg)
  * @name: mbox chan index
  * Return: The mbox channel if success
  */
+#ifdef CONFIG_AMLOGIC_MHU_MBOX
 static inline struct mbox_chan *aml_mbox_request_channel_byidx(struct device *dev, int idx)
 {
 	struct mbox_client *mbox_client;
@@ -156,6 +157,12 @@ static inline struct mbox_chan *aml_mbox_request_channel_byidx(struct device *de
 	}
 	return mbox_chan;
 }
+#else
+static inline struct mbox_chan *aml_mbox_request_channel_byidx(struct device *dev, int idx)
+{
+	return NULL;
+}
+#endif
 
 /**
  * aml_mbox_request_channel_byname - Request mbox by name
@@ -163,6 +170,7 @@ static inline struct mbox_chan *aml_mbox_request_channel_byidx(struct device *de
  * @name: mbox chan name
  * Return: The mbox channel if success
  */
+#ifdef CONFIG_AMLOGIC_MHU_MBOX
 static inline struct mbox_chan *aml_mbox_request_channel_byname(struct device *dev, char *name)
 {
 	struct mbox_client *mbox_client;
@@ -182,6 +190,12 @@ static inline struct mbox_chan *aml_mbox_request_channel_byname(struct device *d
 	}
 	return mbox_chan;
 }
+#else
+static inline struct mbox_chan *aml_mbox_request_channel_byname(struct device *dev, char *name)
+{
+	return NULL;
+}
+#endif
 
 /**
  * aml_mbox_transfer_data - A way for transfer mbox data
@@ -195,6 +209,7 @@ static inline struct mbox_chan *aml_mbox_request_channel_byname(struct device *d
  * return - 0:            Mbox transfer data success
  *        - less than 0:  Mbox transfer data fail
  */
+#ifdef CONFIG_AMLOGIC_MHU_MBOX
 static inline int aml_mbox_transfer_data(struct mbox_chan *mbox_chan, int cmd,
 					 void *txbuf, u32 txsize, void *rxbuf, u32 rxsize,
 					 enum aml_mbox_sync sync)
@@ -241,5 +256,13 @@ static inline int aml_mbox_transfer_data(struct mbox_chan *mbox_chan, int cmd,
 		ret = wait_for_completion_killable(&aml_data.complete);
 	return ret;
 }
+#else
+static inline int aml_mbox_transfer_data(struct mbox_chan *mbox_chan, int cmd,
+					 void *txbuf, u32 txsize, void *rxbuf, u32 rxsize,
+					 enum aml_mbox_sync sync)
+{
+	return 0;
+}
+#endif
 
 #endif

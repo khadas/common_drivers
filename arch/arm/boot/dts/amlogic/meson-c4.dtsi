@@ -1521,6 +1521,13 @@
 		#clock-cells = <0>;
 	};
 
+	xtal_32k: xtal-32k-clk {
+		compatible = "fixed-clock";
+		clock-frequency = <32768>;
+		clock-output-names = "xtal_32k";
+		#clock-cells = <0>;
+	};
+
 	optee {
 		compatible = "linaro,optee-tz";
 		method = "smc";
@@ -1796,20 +1803,14 @@
 		};
 	};
 
-	vrtc: rtc@fe010288 {
-		compatible = "amlogic,meson-vrtc";
-		reg = <0xfe010288 0x4>; //SYSCTRL_STATUS_REG2
-		status = "disabled";
-	};
-
-	rtc: rtc@fe09a000 {
+	rtc: rtc@fe430000 {
 		compatible = "amlogic,meson-rtc";
-		reg = <0xfe09a000 0x38>;
-		interrupts = <GIC_SPI 131 IRQ_TYPE_EDGE_RISING>;
-		status = "disabled";
-		clocks = <&clkc CLKID_RTC_CLK>;
-		clock-names = "rtc_clk";
-		osc_freq = <32768>;
+		reg = <0xfe430000 0x38>;
+		interrupts = <GIC_SPI 201 IRQ_TYPE_EDGE_RISING>;
+		time-storage-format-gray;
+		clocks = <&xtal_32k>, <&clkc CLKID_SYS_RTC>;
+		clock-names = "osc", "sys";
+		status = "okay";
 	};
 
 	jpegenc {

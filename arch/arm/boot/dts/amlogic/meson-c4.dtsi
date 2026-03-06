@@ -563,9 +563,9 @@
 				reg = <0x5a000 0x24>,
 					  <0x184   0x4>;
 				#pwm-cells = <3>;
-				clocks = <&clkc CLKID_PWM_C_MUX>,
-					 <&clkc CLKID_PWM_D_MUX>;
-				clock-names = "clkin0", "clkin1";
+				clocks = <&scmi_clk CLKID_PWM_A>;
+				clock-names = "clkin0";
+				tee_id = <0>;
 				status = "disabled";
 			};
 
@@ -574,9 +574,19 @@
 				reg = <0x5c000 0x24>,
 					  <0x188   0x4>;
 				#pwm-cells = <3>;
-				clocks = <&clkc CLKID_PWM_E_MUX>,
-					 <&clkc CLKID_PWM_F_MUX>;
-				clock-names = "clkin0", "clkin1";
+				clocks = <&scmi_clk CLKID_PWM_B>;
+				clock-names = "clkin0";
+				tee_id = <1>;
+				status = "okay";
+			};
+
+			pwm_c: pwm@58400 {
+				compatible = "amlogic,meson-pwm-tee";
+				reg = <0x58400 0x24>;
+				#pwm-cells = <3>;
+				clocks = <&clkc CLKID_PWM_C>;
+				clock-names = "clkin0";
+				tee_id = <2>;
 				status = "disabled";
 			};
 
@@ -744,6 +754,22 @@
 					};
 				};
 			};
+
+			ao_clkc: clock-controller@431000 {
+				compatible = "amlogic,c4-aoclkc";
+				reg = <0x431000 0x20>;
+				reg-names = "basic";
+				#clock-cells = <1>;
+				clocks = <&xtal>,
+					 <&xtal_32k>,
+					 <&osc_32m>,
+					<&scmi_clk CLKID_SYS_CLK>;
+				clock-names = "xtal",
+					      "xtal_32k",
+					      "osc_32m",
+					      "sys_clk";
+			};
+		};
 
 			spicc0: spi@50000 {
 				compatible = "amlogic,meson-g12-spicc";
@@ -1556,6 +1582,13 @@
 		compatible = "fixed-clock";
 		clock-frequency = <32768>;
 		clock-output-names = "xtal_32k";
+		#clock-cells = <0>;
+	};
+
+	osc_32m: osc-32m-clk {
+		compatible = "fixed-clock";
+		clock-frequency = <32000000>;
+		clock-output-names = "osc_32m";
 		#clock-cells = <0>;
 	};
 

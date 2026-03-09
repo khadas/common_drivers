@@ -1445,6 +1445,9 @@ static int meson_video_plane_atomic_get_property(struct drm_plane *plane,
 		*val = 0;
 	} else if (property == video_plane->video_release_fence_property) {
 		*val = 0;
+	} else if (property == video_plane->video_hdr_metadata_property) {
+		*val = (plane_state->video_hdr_blob) ?
+			plane_state->video_hdr_blob->base.id : 0;
 	} else {
 		return -EINVAL;
 	}
@@ -1496,6 +1499,24 @@ static int meson_video_plane_atomic_set_property(struct drm_plane *plane,
 		if (put_user(-1, fence_ptr))
 			return -EFAULT;
 		set_release_fence_for_video(plane_state, fence_ptr);
+	} else if (property == video_plane->video_hdr_metadata_property) {
+		struct drm_property_blob *blob = NULL;
+
+		if (val) {
+			blob = drm_property_lookup_blob(plane->dev, val);
+			if (!blob)
+				return -EINVAL;
+
+			if (blob->length !=
+					sizeof(struct vframe_master_display_colour_s)) {
+				drm_property_blob_put(blob);
+				return -EINVAL;
+			}
+		}
+
+		/* Release the old video_hdr_blob */
+		drm_property_blob_put(plane_state->video_hdr_blob);
+		plane_state->video_hdr_blob = blob;
 	}
 
 	return 0;
@@ -1567,6 +1588,27 @@ int meson_async_atomic_plane_set_property(struct drm_plane *plane,
 		if (put_user(-1, fence_ptr))
 			return -EFAULT;
 		set_release_fence_for_video(plane_state, fence_ptr);
+	} else if (property == video_plane->video_hdr_metadata_property) {
+		struct drm_property_blob *blob = NULL;
+
+		if (val) {
+			blob = drm_property_lookup_blob(plane->dev, val);
+			if (!blob)
+				return -EINVAL;
+
+			if (blob->length !=
+					sizeof(struct vframe_master_display_colour_s)) {
+				drm_property_blob_put(blob);
+				DRM_DEBUG_ATOMIC("[PLANE:%d:%s] bad mode blob length: %zu\n",
+				       plane->base.id, plane->name, blob->length);
+				return -EINVAL;
+			}
+		}
+
+		/* Release the old video_hdr_blob */
+		drm_property_blob_put(plane_state->video_hdr_blob);
+		plane_state->video_hdr_blob = blob;
+		return 0;
 	} else if (property == config->prop_crtc_id) {
 		struct drm_crtc *crtc = drm_crtc_find(dev, file_priv, val);
 
@@ -1651,12 +1693,14 @@ meson_plane_duplicate_state(struct drm_plane *plane)
 static struct drm_plane_state *
 meson_video_plane_duplicate_state(struct drm_plane *plane)
 {
-	struct am_meson_video_plane_state *meson_plane_state;
+	struct am_meson_video_plane_state *meson_plane_state, *old_state;
 
 	if (WARN_ON(!plane->state))
 		return NULL;
 
 	DRM_DEBUG("(%s)\n", plane->name);
+
+	old_state = to_am_meson_video_plane_state(plane->state);
 
 	meson_plane_state = kzalloc(sizeof(*meson_plane_state), GFP_KERNEL);
 	if (!meson_plane_state)
@@ -1664,6 +1708,14 @@ meson_video_plane_duplicate_state(struct drm_plane *plane)
 
 	__drm_atomic_helper_plane_duplicate_state(plane,
 						  &meson_plane_state->base);
+
+	/* When the data remains unchanged,
+	 * the user space will not reconfigure this prop.
+	 */
+	meson_plane_state->video_hdr_blob = old_state->video_hdr_blob;
+	if (meson_plane_state->video_hdr_blob)
+		drm_property_blob_get(meson_plane_state->video_hdr_blob);
+
 	return &meson_plane_state->base;
 }
 
@@ -1683,6 +1735,7 @@ static void meson_video_plane_destroy_state(struct drm_plane *plane,
 	struct am_meson_video_plane_state *meson_plane_state;
 
 	meson_plane_state = to_am_meson_video_plane_state(state);
+	drm_property_blob_put(meson_plane_state->video_hdr_blob);
 	__drm_atomic_helper_plane_destroy_state(&meson_plane_state->base);
 	kfree(meson_plane_state);
 }
@@ -2329,6 +2382,14 @@ static int meson_video_plane_atomic_check(struct drm_plane *plane,
 	plane_info->signal_fmt = plane_state->signal_fmt;
 	plane_info->frame_flag = plane_state->frame_flag;
 	plane_info->in_fence = plane_state->async_in_fence;
+
+	if (plane_state->video_hdr_blob)
+		memcpy(&plane_info->video_hdr_metadata,
+				plane_state->video_hdr_blob->data,
+		       sizeof(plane_info->video_hdr_metadata));
+	else
+		memset(&plane_info->video_hdr_metadata, 0,
+		       sizeof(plane_info->video_hdr_metadata));
 
 	mvps->video_plane_index[video_plane->plane_index] = video_plane->plane_index;
 	ret = meson_video_plane_fb_check(plane, state, plane_info);
@@ -3188,6 +3249,21 @@ static int meson_plane_create_dimm_ctrl_property(struct am_osd_plane *osd_plane,
 	return 0;
 }
 
+static void meson_video_create_video_hdr_metadata_property(struct drm_device *drm_dev,
+		struct am_video_plane *video_plane)
+{
+	struct drm_property *prop;
+
+	prop = drm_property_create(drm_dev, DRM_MODE_PROP_BLOB,
+			"VIDEO_HDR_METADATA", 0);
+	if (prop) {
+		video_plane->video_hdr_metadata_property = prop;
+		drm_object_attach_property(&video_plane->base.base, prop, 0);
+	} else {
+		DRM_ERROR("Failed to create video hdr property\n");
+	}
+}
+
 static void meson_plane_get_primary_plane(struct meson_drm *priv,
 			enum drm_plane_type *type)
 {
@@ -3398,6 +3474,7 @@ static struct am_video_plane *am_video_plane_create(struct meson_drm *priv,
 	meson_video_plane_create_in_fence_property(priv, video_plane);
 	meson_video_create_video_present_fence_property(priv->drm, video_plane);
 	meson_video_create_video_release_fence_property(priv->drm, video_plane);
+	meson_video_create_video_hdr_metadata_property(priv->drm, video_plane);
 	meson_video_plane_create_signal_fmt_property(video_plane,
 				BIT(SIGNAL_FMT_SDR) |
 				BIT(SIGNAL_FMT_HDR10) |

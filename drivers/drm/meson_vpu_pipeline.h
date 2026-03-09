@@ -415,6 +415,7 @@ struct meson_vpu_video_layer_info {
 	int sec_en;
 	u32 signal_fmt;
 	u32 frame_flag;
+	struct vframe_master_display_colour_s video_hdr_metadata;
 };
 
 struct meson_vpu_disable_work {
@@ -504,6 +505,7 @@ struct meson_vpu_video_state {
 	int sec_en;
 	u32 signal_fmt;
 	u32 frame_flag;
+	struct vframe_master_display_colour_s video_hdr_metadata;
 };
 
 struct meson_vpu_afbc {

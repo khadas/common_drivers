@@ -27,6 +27,7 @@ struct video_display_frame_info_t {
 	struct dma_fence *input_fence;
 	struct dma_fence *release_fence;
 	struct dma_fence *present_fence;
+	struct vframe_master_display_colour_s video_hdr_metadata;
 	u64 phy_addr[2];
 	u32 byte_stride;
 	u32 buffer_w;

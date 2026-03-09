@@ -49,6 +49,7 @@ struct am_meson_video_plane_state {
 	struct dma_fence *async_in_fence;
 	struct drm_video_present_fence_state video_present_fence_state;
 	struct drm_video_release_fence_state video_release_fence_state;
+	struct drm_property_blob *video_hdr_blob;
 };
 
 enum meson_max_fb_enum {
@@ -139,6 +140,7 @@ struct am_video_plane {
 	struct drm_property *async_in_fence_property;
 	struct drm_property *video_present_fence_property;
 	struct drm_property *video_release_fence_property;
+	struct drm_property *video_hdr_metadata_property;
 
 	struct drm_property *frame_flag_prop;
 

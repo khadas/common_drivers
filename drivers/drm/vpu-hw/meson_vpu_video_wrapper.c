@@ -241,6 +241,8 @@ static int video_check_state(struct meson_vpu_block *vblk,
 	mvvs->signal_fmt = video_signal_fmt_cov(plane_info->signal_fmt);
 	mvvs->frame_flag = plane_info->frame_flag;
 	mvvs->in_fence = plane_info->in_fence;
+	memcpy(&mvvs->video_hdr_metadata, &plane_info->video_hdr_metadata,
+		       sizeof(plane_info->video_hdr_metadata));
 
 	MESON_DRM_BLOCK("video->dmabuf-[%px %px], plane_info->dmabuf-[%px %px]\n",
 		video->dmabuf[0], video->dmabuf[1],
@@ -456,6 +458,8 @@ static void video_set_state(struct meson_vpu_block *vblk,
 		vf_info.type = video_type_get(pixel_format);
 		vf_info.bitdepth = video_bitdepth_get(pixel_format);
 		vf_info.input_fence = mvvs->in_fence;
+		memcpy(&vf_info.video_hdr_metadata, &mvvs->video_hdr_metadata,
+				sizeof(mvvs->video_hdr_metadata));
 		if (mvvs->repeat_frame) {
 			dma_fence_get(vf_info.release_fence);
 		} else {

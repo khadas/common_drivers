@@ -3892,6 +3892,13 @@
 		dev_name = "codec_mm";
 		random_access = <1>;
 		status = "okay";
+		/*
+		 * scatter_alloc_mode: the mode of scatter memory allocation
+		 * 0: default mode, alloc from system and cma
+		 * 1: only alloc from system
+		 * 2: only alloc from cma
+		 */
+		scatter_alloc_mode = <1>;
 	};
 
 	cvbsout {

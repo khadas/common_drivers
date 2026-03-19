@@ -708,13 +708,42 @@
 				};
 			};
 
-			spicc0: spi@50000 {
-				compatible = "amlogic,meson-g12-spicc";
-				reg = <0x50000 0x44>;
-				interrupts = <GIC_SPI 183 IRQ_TYPE_LEVEL_HIGH>;
-				clock-names = "core", "async";
-				clocks = <&clkc CLKID_SYS_SPICC>,
-					 <&clkc CLKID_SPICC0>;
+			ao_clkc: clock-controller@431000 {
+				compatible = "amlogic,c4-aoclkc";
+				reg = <0x431000 0x20>;
+				reg-names = "basic";
+				#clock-cells = <1>;
+				clocks = <&xtal>,
+					 <&xtal_32k>,
+					 <&osc_32m>,
+					<&scmi_clk CLKID_SYS_CLK>;
+				clock-names = "xtal",
+					      "xtal_32k",
+					      "osc_32m",
+					      "sys_clk";
+			};
+		};
+
+		ethmac: ethernet@fe308000 {
+			compatible = "amlogic,meson-axg-dwmac",
+				     "snps,dwmac-4.00";
+			reg = <0xfe308000 0x12ec>,
+			      <0xfe304000 0x2c>;
+			interrupts = <GIC_SPI 74 IRQ_TYPE_LEVEL_HIGH>;
+			interrupt-names = "macirq";
+			clocks = <&clkc CLKID_SYS_ETH_PHY>,
+				 <&clkc CLKID_FCLK_DIV2>,
+				 <&clkc CLKID_FCLK_50M>;
+			clock-names = "stmmaceth", "clkin0", "clkin1";
+			rx-fifo-depth = <4096>;
+			tx-fifo-depth = <2048>;
+			/*1:inphy; 2:exphy;*/
+			internal_phy = <1>;
+			analog_version = <1>;
+			suspend-no-vddee;
+			/*mboxes = <&mbox_fifo T6X_REE2AO_ETH>;*/
+
+			mdio0: mdio {
 				#address-cells = <1>;
 				#size-cells = <0>;
 				//power-domains = <&pwrdm PDID_CX_SPICC>;
@@ -2968,37 +2997,7 @@
 		};
 	};
 
-	eth_pins: eth {
-		mux {
-			groups = "eth_mdio",
-				 "eth_mdc",
-				 "eth_rx_clk",
-				 "eth_rx_dv",
-				 "eth_rxd0",
-				 "eth_rxd1",
-				 "eth_txen",
-				 "eth_txd0",
-				 "eth_txd1";
-			function = "eth";
-			drive-strength-microamp = <4000>;
-			bias-disable;
-		};
-	};
-
-	eth_rgmii_pins: eth-rgmii {
-		mux {
-			groups = "eth_rxd2_rgmii",
-				 "eth_rxd3_rgmii",
-				 "eth_tx_clk",
-				 "eth_txd2_rgmii",
-				 "eth_txd3_rgmii";
-			function = "eth";
-			drive-strength-microamp = <4000>;
-			bias-disable;
-		};
-	};
-
-	spifc_pins: spifc_pins {
+	spinf_pins:spinf_pins {
 		mux {
 			groups = "spif_mo",
 				 "spif_mi",

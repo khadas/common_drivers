@@ -45,18 +45,8 @@
 		ranges;
 
 		ramdump_bl33z {
-			compatible = "shared-dma-pool";
-			size = <0x01800000>;
-			alignment = <0x00400000>;
-			alloc-ranges = <0x05000000 0x07000000>;
-			linux,contiguous-region;
-			no-map;
+			reg = <0x0 0x1800000>; /* 0 ~ 24M */
 			status = "disabled";
-		};
-
-		ramdump_data@0 {
-			reg = <0x0 0x0>;
-			status = "disabled"; /* disabled as default */
 		};
 
 		/* global autoconfigured region for contiguous allocations */
@@ -443,7 +433,7 @@
 	aml_dtv_demod {
 		compatible = "amlogic, ddemod-t5w";
 		dev_name = "aml_dtv_demod";
-		status = "disabled";
+		status = "okay";
 		diseqc_name = "sgm_41286";
 		pinctrl-names="if_agc_pins", "diseqc_out", "rf_agc_pins";
 		pinctrl-0=<&dtvdemod_if_agc_pins>;
@@ -564,7 +554,7 @@
 	smartcard {
 		compatible = "amlogic,smartcard-sc2";
 		dev_name = "smartcard";
-		status = "disabled";
+		status = "okay";
 
 		reg = <0xffd25000 0x1000>;
 		irq_trigger_type = "GPIO_IRQ_LOW";
@@ -884,7 +874,7 @@
 };
 
 &aml_wifi{
-	status = "disabled";
+	status = "okay";
 	interrupt-gpios = <&gpio  GPIOC_12  GPIO_ACTIVE_HIGH>;
 	power_on-gpios = <&gpio   GPIOC_11  GPIO_ACTIVE_HIGH>;
 };
@@ -1142,4 +1132,8 @@
 
 &aml_vpp {
 	status = "disabled";
+};
+
+&chosen {
+	bootargs = "swiotlb=noforce";
 };

@@ -711,6 +711,16 @@ int get_debug_flag_val(enum videodisplay_debug_class_type debug_type)
 	return ret;
 }
 
+struct videodisplay_dev *mdev_get_by_index(int index)
+{
+	if (index < 0 || index >= MAX_VIDEODISPLAY_INSTANCE_NUM) {
+		pr_info("vd: invalid videodisplay_dev pointer, index:%d", index);
+		return NULL;
+	}
+
+	return mdev[index];
+}
+
 #ifndef CONFIG_AMLOGIC_UVM_CORE
 int dmabuf_put_vframe(struct dma_buf *dmabuf)
 {
@@ -3806,6 +3816,7 @@ static void vframe_display(struct videodisplay_dev *dev,
 	bool enable_prelink = false;
 #endif
 	struct uvm_lcevc_frame_info *lcevc_data;
+	size_t usage = 0;
 #ifdef CONFIG_AMLOGIC_MEDIA_PROXY
 	struct timespec64 ts;
 #endif
@@ -4025,6 +4036,13 @@ static void vframe_display(struct videodisplay_dev *dev,
 		vf->canvas0_config[0].endian = 0;
 		vf->canvas1Addr = -1;
 
+#ifdef CONFIG_AMLOGIC_UVM_CORE
+		if (dmabuf_is_uvm(frame_info->dmabuf[0]) &&
+			meson_uvm_get_usage(frame_info->dmabuf[0], &usage) < 0)
+			vd_print(dev->index, PRINT_ERROR,
+				"meson_uvm_get_usage fail.\n");
+#endif
+
 		if ((frame_info->type & VIDTYPE_VIU_NV12) ||
 			(frame_info->type & VIDTYPE_VIU_NV21)) {
 			phy_addr2 = frame_info->phy_addr[1];
@@ -4049,6 +4067,12 @@ static void vframe_display(struct videodisplay_dev *dev,
 			/*big endian default support*/
 			vf->canvas0_config[1].endian = 0;
 			vf->plane_num = 2;
+		}
+		if (usage == UVM_USAGE_IMAGE_PLAY) {
+			vf->type |= VIDTYPE_PIC;
+			memcpy(&vf->prop.master_display_colour,
+				&frame_info->video_hdr_metadata,
+				sizeof(frame_info->video_hdr_metadata));
 		}
 
 		vf->width = frame_info->buffer_w;

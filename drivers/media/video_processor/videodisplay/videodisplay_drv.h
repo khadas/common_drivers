@@ -49,6 +49,7 @@ struct frame_info_t {
 	struct dma_fence *input_fence;
 	struct dma_fence *release_fence;
 	struct dma_fence *present_fence;
+	struct vframe_master_display_colour_s video_hdr_metadata;
 	u64 phy_addr[2];
 	u32 byte_stride;
 	u32 buffer_w;
@@ -247,6 +248,7 @@ struct videodisplay_dev {
 	bool is_pattern_locked;
 	struct aml_video_user_data user_data_msg[MAX_COMPOSER_COUNT];
 	bool is_mbd;
+	struct frames_info_t input_frames_info;
 };
 
 struct videodisplay_port_s *videodisplay_get_port(u32 index);

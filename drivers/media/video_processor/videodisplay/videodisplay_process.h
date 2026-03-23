@@ -210,4 +210,5 @@ int is_video_process_in_thread(void);
 void vpp_lowlatency_wakeup(void);
 int vd_set_mediasync_callback(struct mediasync_cb *func);
 void vd_vpp_toggle_cur_vf(struct vframe_s *vf, int layer_index);
+struct videodisplay_dev *mdev_get_by_index(int index);
 #endif

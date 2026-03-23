@@ -29,37 +29,45 @@ EXPORT_SYMBOL(video_display_control);
 int video_display_setframe(int layer_index, struct video_display_frame_info_t *frame_info,
 			int flags)
 {
-	struct frames_info_t frames_info;
+	struct videodisplay_dev *dev = mdev_get_by_index(layer_index);
+	struct frames_info_t *frames_info;
 
-	memset(&frames_info, 0, sizeof(struct frames_info_t));
-	frames_info.frame_count = 1;
-	frames_info.layer_index = layer_index;
-	frames_info.disp_zorder = frame_info->zorder;
-	frames_info.frame_info[layer_index].dmabuf[0] = frame_info->dmabuf[0];
-	frames_info.frame_info[layer_index].dmabuf[1] = frame_info->dmabuf[1];
-	frames_info.frame_info[layer_index].input_fence = frame_info->input_fence;
-	frames_info.frame_info[layer_index].release_fence = frame_info->release_fence;
-	frames_info.frame_info[layer_index].present_fence = frame_info->present_fence;
-	frames_info.frame_info[layer_index].phy_addr[0] = frame_info->phy_addr[0];
-	frames_info.frame_info[layer_index].phy_addr[1] = frame_info->phy_addr[1];
-	frames_info.frame_info[layer_index].byte_stride = frame_info->byte_stride;
-	frames_info.frame_info[layer_index].buffer_w = frame_info->buffer_w;
-	frames_info.frame_info[layer_index].buffer_h = frame_info->buffer_h;
-	frames_info.frame_info[layer_index].dst_x = frame_info->dst_x;
-	frames_info.frame_info[layer_index].dst_y = frame_info->dst_y;
-	frames_info.frame_info[layer_index].dst_w = frame_info->dst_w;
-	frames_info.frame_info[layer_index].dst_h = frame_info->dst_h;
-	frames_info.frame_info[layer_index].crop_x = frame_info->crop_x;
-	frames_info.frame_info[layer_index].crop_y = frame_info->crop_y;
-	frames_info.frame_info[layer_index].crop_w = frame_info->crop_w;
-	frames_info.frame_info[layer_index].crop_h = frame_info->crop_h;
-	frames_info.frame_info[layer_index].zorder = frame_info->zorder;
-	frames_info.frame_info[layer_index].signal_fmt = frame_info->signal_fmt;
-	frames_info.frame_info[layer_index].type = frame_info->type;
-	frames_info.frame_info[layer_index].bitdepth = frame_info->bitdepth;
-	frames_info.frame_info[layer_index].rotation = frame_info->rotation;
-	frames_info.frame_info[layer_index].private_flag = frame_info->private_flag;
-	return vd_set_frames(layer_index, &frames_info);
+	if (!dev) {
+		pr_info("videodisplay_setframe: get dev NULL!\n");
+		return -EINVAL;
+	}
+
+	frames_info = &dev->input_frames_info;
+	memset(frames_info, 0, sizeof(*frames_info));
+
+	frames_info->frame_count = 1;
+	frames_info->layer_index = layer_index;
+	frames_info->disp_zorder = frame_info->zorder;
+	frames_info->frame_info[layer_index].dmabuf[0] = frame_info->dmabuf[0];
+	frames_info->frame_info[layer_index].dmabuf[1] = frame_info->dmabuf[1];
+	frames_info->frame_info[layer_index].input_fence = frame_info->input_fence;
+	frames_info->frame_info[layer_index].release_fence = frame_info->release_fence;
+	frames_info->frame_info[layer_index].present_fence = frame_info->present_fence;
+	frames_info->frame_info[layer_index].phy_addr[0] = frame_info->phy_addr[0];
+	frames_info->frame_info[layer_index].phy_addr[1] = frame_info->phy_addr[1];
+	frames_info->frame_info[layer_index].byte_stride = frame_info->byte_stride;
+	frames_info->frame_info[layer_index].buffer_w = frame_info->buffer_w;
+	frames_info->frame_info[layer_index].buffer_h = frame_info->buffer_h;
+	frames_info->frame_info[layer_index].dst_x = frame_info->dst_x;
+	frames_info->frame_info[layer_index].dst_y = frame_info->dst_y;
+	frames_info->frame_info[layer_index].dst_w = frame_info->dst_w;
+	frames_info->frame_info[layer_index].dst_h = frame_info->dst_h;
+	frames_info->frame_info[layer_index].crop_x = frame_info->crop_x;
+	frames_info->frame_info[layer_index].crop_y = frame_info->crop_y;
+	frames_info->frame_info[layer_index].crop_w = frame_info->crop_w;
+	frames_info->frame_info[layer_index].crop_h = frame_info->crop_h;
+	frames_info->frame_info[layer_index].zorder = frame_info->zorder;
+	frames_info->frame_info[layer_index].signal_fmt = frame_info->signal_fmt;
+	frames_info->frame_info[layer_index].type = frame_info->type;
+	frames_info->frame_info[layer_index].bitdepth = frame_info->bitdepth;
+	frames_info->frame_info[layer_index].rotation = frame_info->rotation;
+	frames_info->frame_info[layer_index].private_flag = frame_info->private_flag;
+	return vd_set_frames(layer_index, frames_info);
 }
 EXPORT_SYMBOL(video_display_setframe);
 

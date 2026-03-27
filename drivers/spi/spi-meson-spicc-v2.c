@@ -938,6 +938,7 @@ static int meson_spicc_setup(struct spi_device *spi)
 	spicc = spi_controller_get_devdata(spi->controller);
 	cdata = (struct spicc_controller_data *)spi->controller_data;
 	if (cdata) {
+		spicc->spi_pinmux_sleep = pinctrl_lookup_state(spicc->pinctrl, "spi_pinmux_sleep");
 		spicc->spi_pinmux = pinctrl_lookup_state(spicc->pinctrl, "spi_pinmux");
 		if (IS_ERR_OR_NULL(spicc->spi_pinmux)) {
 			dev_warn(&spicc->pdev->dev, "no spi_pinmux pinctrl(Maybe not error)\n");
@@ -1645,22 +1646,34 @@ static void meson_spicc_remove(struct platform_device *pdev)
 
 static int meson_spicc_off(struct spicc_device *spicc)
 {
-	pinctrl_pm_select_sleep_state(&spicc->pdev->dev);
+	int ret;
+
+	if (IS_ERR_OR_NULL(spicc->spi_pinmux_sleep))
+		ret = pinctrl_pm_select_sleep_state(&spicc->pdev->dev);
+	else
+		ret = pinctrl_select_state(spicc->pinctrl, spicc->spi_pinmux_sleep);
+
 	clk_disable_unprepare(spicc->spi_clk);
 	if (spicc->sys_clk)
 		clk_disable_unprepare(spicc->sys_clk);
 
-	return 0;
+	return ret;
 }
 
 static int meson_spicc_on(struct spicc_device *spicc)
 {
+	int ret;
+
 	if (spicc->sys_clk)
 		clk_prepare_enable(spicc->sys_clk);
 	clk_prepare_enable(spicc->spi_clk);
-	pinctrl_pm_select_default_state(&spicc->pdev->dev);
 
-	return 0;
+	if (IS_ERR_OR_NULL(spicc->spi_pinmux))
+		ret = pinctrl_pm_select_default_state(&spicc->pdev->dev);
+	else
+		ret = pinctrl_select_state(spicc->pinctrl, spicc->spi_pinmux);
+
+	return ret;
 }
 
 #ifdef CONFIG_HIBERNATION

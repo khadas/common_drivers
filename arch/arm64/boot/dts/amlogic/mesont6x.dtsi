@@ -4255,6 +4255,18 @@
 		};
 	};
 
+	spicc0_pins_h_sleep: spicc0_pins_h_sleep {
+		mux {
+			groups = "GPIOH_8",
+				 "GPIOH_9",
+				 "GPIOH_10",
+				 "GPIOH_11";
+			function = "gpio_periphs";
+			bias-pull-down;
+			input-enable;
+		};
+	};
+
 	spicc0_pins_m: spicc0_pins_m {
 		mux {
 			groups = "spi_mosi_a_m",
@@ -4274,6 +4286,18 @@
 				 "spi_clk_b_h";
 			function = "spi";
 			drive-strength-microamp = <3000>;
+		};
+	};
+
+	spicc1_pins_h_sleep: spicc1_pins_h_sleep {
+		mux {
+			groups = "GPIOH_22",
+				 "GPIOH_23",
+				 "GPIOH_24",
+				 "GPIOH_25";
+			function = "gpio_periphs";
+			bias-pull-down;
+			input-enable;
 		};
 	};
 

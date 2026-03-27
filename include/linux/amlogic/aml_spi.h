@@ -266,7 +266,8 @@ struct spicc_device {
 	struct platform_device		*pdev;
 	void __iomem			*base;
 	struct pinctrl	*pinctrl;
-	struct pinctrl_state	*spi_pinmux;
+	struct pinctrl_state		*spi_pinmux;
+	struct pinctrl_state		*spi_pinmux_sleep;
 	struct clk			*sys_clk;
 	struct clk			*spi_clk;
 	struct clk			*sclk;

@@ -919,14 +919,16 @@
 
 &spicc0 {	//for TCON
 	status = "disabled";/* disabled as default */
-	pinctrl-names = "default";
+	pinctrl-names = "default", "sleep";
 	pinctrl-0 = <&spicc0_pins_h>;
+	pinctrl-1 = <&spicc0_pins_h_sleep>;
 };
 
 &spicc1 {	//for UWB/LocalDimm
 	status = "okay";
-	pinctrl-names = "spi_pinmux"; //Compatible with BCON
+	pinctrl-names = "spi_pinmux", "spi_pinmux_sleep"; //Compatible with BCON
 	pinctrl-0 = <&spicc1_pins_h>;
+	pinctrl-1 = <&spicc1_pins_h_sleep>;
 };
 
 &ir {

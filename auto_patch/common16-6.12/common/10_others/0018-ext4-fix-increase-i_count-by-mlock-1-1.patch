@@ -1,0 +1,62 @@
+From 5005dbebbd5df379c797e1cc1c84f071214b44f6 Mon Sep 17 00:00:00 2001
+From: yao zhang1 <yao.zhang1@amlogic.com>
+Date: Mon, 30 Mar 2026 15:09:44 +0800
+Subject: [PATCH] ext4: fix increase i_count by mlock [1/1]
+
+PD#SWPL-261239
+
+Problem:
+Amlogic has introduced a memory-saving optimization, which has led to
+the issue of incorrect reference counting of inode.
+
+Solution:
+decrease the reference of inode if the file is marked lock when unlink.
+The issue only happen on ext4 filesystem.
+
+Verify:
+txhd2
+
+Change-Id: Id1ab8ea4cf13dca7854ba6f981ff63c8fd2459f5
+Signed-off-by: yao zhang1 <yao.zhang1@amlogic.com>
+---
+ fs/ext4/ext4.h  | 5 +++++
+ fs/ext4/namei.c | 8 +++++++-
+ 2 files changed, 12 insertions(+), 1 deletion(-)
+
+diff --git a/fs/ext4/ext4.h b/fs/ext4/ext4.h
+index d8a059ec1ad6..64dbbaf9612a 100644
+--- a/fs/ext4/ext4.h
++++ b/fs/ext4/ext4.h
+@@ -3880,4 +3880,9 @@ extern int ext4_block_write_begin(handle_t *handle, struct folio *folio,
+ #define EFSBADCRC	EBADMSG		/* Bad CRC detected */
+ #define EFSCORRUPTED	EUCLEAN		/* Filesystem is corrupted */
+ 
++#ifdef CONFIG_AMLOGIC_PIN_LOCKED_FILE
++/* the macro must large than enum mapping_flags in include/linux/pagemap.h */
++#define AS_LOCK_MAPPING	10
++#endif
++
+ #endif	/* _EXT4_H */
+diff --git a/fs/ext4/namei.c b/fs/ext4/namei.c
+index 29c7c0b8295f..b2eb73e79de3 100644
+--- a/fs/ext4/namei.c
++++ b/fs/ext4/namei.c
+@@ -3291,8 +3291,14 @@ int __ext4_unlink(struct inode *dir, const struct qstr *d_name,
+ 				   d_name->len, d_name->name);
+ 	else
+ 		drop_nlink(inode);
+-	if (!inode->i_nlink)
++	if (!inode->i_nlink) {
++#ifdef CONFIG_AMLOGIC_PIN_LOCKED_FILE
++		/* The file is to be removed, dec ref by mlock */
++		if (test_and_clear_bit(AS_LOCK_MAPPING, &inode->i_mapping->flags))
++			atomic_dec(&inode->i_count);
++#endif
+ 		ext4_orphan_add(handle, inode);
++	}
+ 	inode_set_ctime_current(inode);
+ 	retval = ext4_mark_inode_dirty(handle, inode);
+ 	if (dentry && !retval)
+-- 
+2.46.0
+

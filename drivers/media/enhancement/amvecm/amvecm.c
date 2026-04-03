@@ -2549,6 +2549,10 @@ static int vpp_mtx_update(struct vpp_mtx_info_s *mtx_info, int vpp_index)
 	if (flag_lc_evc && mtx_sel == VD1_MTX)
 		return 0;
 
+	if (gamut_mapping0_param.gmt0_position &&
+		(mtx_sel == VD1_MTX || mtx_sel == POST2_MTX))
+		return 0;
+
 	switch (mtx_sel) {
 	case VD1_MTX:
 		matrix_coef00_01 = VPP_VD1_MATRIX_COEF00_01;
@@ -3447,11 +3451,11 @@ void gamut_mapping_wrapper_process(int vpp_index)
 
 void gamut_mapping_wrapper_crtl(int module, int en)
 {
-	if (module == 0 && gamut_mapping0_en != en) {
-		gamut_mapping0_en = en;
+	if (module == 0) {
+		drv_gamut0_en = en;
 		vecm_latch_flag2 |= FLAG_GAMUT_MAPPING0_UPDATE;
-	} else if (module == 1 && gamut_mapping1_en != en) {
-		gamut_mapping1_en = en;
+	} else if (module == 1) {
+		drv_gamut1_en = en;
 		vecm_latch_flag2 |= FLAG_GAMUT_MAPPING1_UPDATE;
 	}
 }
@@ -4459,7 +4463,7 @@ void gamut_test_case(int test_case)
 		gamut_mapping0_param.eotf_en = 1;
 		gamut_mapping0_param.oetf_en = 1;
 		gamut_mapping0_param.ootf_en = 1;
-		gamut_mapping0_param.gmt0_after_osd = 1;
+		gamut_mapping0_param.gmt0_position = 0;
 		for (i = 0; i < 9; i++)
 			gamut_mapping0_param.mtx[i / 3][i % 3] = gamut_2020_709_8bit[i];
 		gamut_mapping0_param.flag_update_mtx = 1;
@@ -5328,6 +5332,7 @@ static long amvecm_ioctl(struct file *file,
 	struct hdr_gamut_data_s hdr_gamut_data;
 	struct panel_primary_s *panel_pri = NULL;
 	enum eotf_type_e eo_type;
+	struct gamut_wrapper_data_s *gamut_wrapper_data = NULL;
 #endif
 
 	if (debug_amvecm & 2)
@@ -6656,11 +6661,18 @@ static long amvecm_ioctl(struct file *file,
 			ret = -EFAULT;
 		break;
 	case AMVECM_IOC_S_GMT_WRAPPER_EN:
+		if (chip_type_id != chip_t6x) {
+			ret = -EFAULT;
+			break;
+		}
 		if (copy_from_user(&gamut_mapping1_en,
 			(void __user *)arg,
 			sizeof(enum gamut_conv_enable_e))) {
 			ret = -EFAULT;
 		} else {
+			pr_amvecm_dbg("gamut_mapping1_en cp from user = %d\n",
+			gamut_mapping1_en);
+			gamut_mapping0_en = gamut_mapping1_en;
 			force_toggle();
 		}
 		break;
@@ -6809,6 +6821,40 @@ static long amvecm_ioctl(struct file *file,
 				vecm_latch_flag |= FLAG_HDR_OOTF_LATCH;
 				eo_curve_type = eo_type;
 			}
+		}
+		break;
+	case AMVECM_IOC_S_GMT_WRAPPER:
+		gamut_wrapper_data = kmalloc(sizeof(*gamut_wrapper_data),
+			GFP_KERNEL);
+		if (!gamut_wrapper_data) {
+			ret = -EFAULT;
+			break;
+		}
+
+		if (copy_from_user(gamut_wrapper_data,
+			(void __user *)arg,
+			sizeof(struct gamut_wrapper_data_s))) {
+			ret = -EFAULT;
+		} else {
+			gamut_mode = gamut_wrapper_data->wrapper_mode;
+			gamut_mapping0_en = gamut_wrapper_data->wrapper_0_en;
+			gamut_mapping1_en = gamut_wrapper_data->wrapper_1_en;
+			gamut_mapping0_param.gmt0_position =
+				gamut_wrapper_data->wrapper_0_position;
+			if (gamut_mapping0_param.gmt0_position)
+				vpp_color_pri_sel = 0;
+			memcpy(&force_gamut0_mtx,
+				&gamut_wrapper_data->wrapper_0_coef,
+				sizeof(struct hdr_gamut_data_s));
+			memcpy(&force_gamut_mtx,
+				&gamut_wrapper_data->wrapper_1_coef,
+				sizeof(struct hdr_gamut_data_s));
+			pq_user_latch_flag |= PQ_USER_GMT_WRAPPRE_UPDATE;
+			if (!dpss_mode)
+				force_toggle();
+			pr_amvecm_dbg("AMVECM_IOC_S_GMT_WRAPPER mode=%d, gamut_mapping_en=(%d,%d), gamut0_position = %d\n",
+				gamut_mode, gamut_mapping0_en, gamut_mapping1_en,
+				gamut_mapping0_param.gmt0_position);
 		}
 		break;
 #endif
@@ -16558,10 +16604,11 @@ static ssize_t amvecm_gamut_mapping_store(const struct class *cla,
 	} else if (!strcmp(parm[0], "gamut1_en")) {
 		if (kstrtoint(parm[1], 10, &val) < 0)
 			goto free_buf;
-		gamut_mapping1_en = val;
-		vecm_latch_flag |= FLAG_COLORPRI_LATCH;
-		force_toggle();
-		pr_info("gamut_mapping1_en = %d\n", gamut_mapping1_en);
+		gamut_mapping_wrapper_crtl(1, val);
+	} else if (!strcmp(parm[0], "gamut0_en")) {
+		if (kstrtoint(parm[1], 10, &val) < 0)
+			goto free_buf;
+		gamut_mapping_wrapper_crtl(0, val);
 	} else if (!strcmp(parm[0], "gamut_mode")) {
 		if (kstrtoint(parm[1], 10, &val) < 0)
 			goto free_buf;
@@ -16691,6 +16738,18 @@ static ssize_t amvecm_gamut_mapping_store(const struct class *cla,
 		force_toggle();
 		vecm_latch_flag |= FLAG_COLORPRI_LATCH;
 		pr_info("set gamut0 coef data success.\n");
+	} else if (!strncmp(parm[0], "gmt0_position", 13)) {
+		if (!parm[1]) {
+			pr_info("cur gamut_dma_case = %d\n", gamut_mapping0_param.gmt0_position);
+		} else {
+			if (kstrtoint(parm[1], 10, &val) < 0)
+				goto free_buf;
+			gamut_mapping0_param.gmt0_position = val;
+			gamut_mapping0_en = 1;
+			gamut_mapping1_en = 0;
+			force_toggle();
+			vecm_latch_flag |= FLAG_COLORPRI_LATCH;
+		}
 	}
 free_buf:
 		kfree(buf_orig);

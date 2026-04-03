@@ -1890,6 +1890,38 @@ void vpp_vd1_mtx_rgb_contrast(signed int cont_val, struct vframe_s *vf, int vpp_
 	VSYNC_WRITE_VPP_REG_VPP_SEL(XVYCC_VD1_RGB_CTRST, vd1_contrast, vpp_index);
 }
 
+int vd1_ycbcrf2rgb_709[3][3] = {
+	{1024, 0, 1613},
+	{1024, -191, -479},
+	{1024, 1901, 0},
+};
+
+int vd1_ycbcr2rgb_709[3][3] = {
+	{1192, 0, 1836},
+	{1192, -217, -546},
+	{1192, 2166, 0},
+};
+
+int mtx_mul_mtx(int (*mtx_a)[3], int (*mtx_b)[3], int (*mtx_out)[3])
+{
+	int i, j, k;
+
+	for (i = 0; i < 3; i++) {
+		for (j = 0; j < 3; j++) {
+			mtx_out[i][j] = 0;
+			for (k = 0; k < 3; k++)
+				mtx_out[i][j] += mtx_a[i][k] * mtx_b[k][j];
+		}
+	}
+
+	for (i = 0; i < 3; i++) {
+		for (j = 0; j < 3; j++)
+			mtx_out[i][j] = (mtx_out[i][j] + (1 << 9)) >> 10;
+	}
+
+	return 0;
+}
+
 void vpp_contrast_adj_by_uv(int cont_u, int cont_v, int vpp_index)
 {
 	unsigned int coef00 = 0;
@@ -1909,6 +1941,17 @@ void vpp_contrast_adj_by_uv(int cont_u, int cont_v, int vpp_index)
 	unsigned int pre_offst2 = 0;
 	unsigned int rs = 0;
 	unsigned int en = 0;
+	int mtx_uv[3][3] = {
+		{1024, 0, 0},
+		{0, 1024, 0},
+		{0, 0, 1024},
+	};
+
+	int mtx_out[3][3] = {
+		{1024, 0, 0},
+		{0, 1024, 0},
+		{0, 0, 1024},
+	};
 
 	coef00 = matrix_yuv_bypass_coef[3];
 	coef01 = matrix_yuv_bypass_coef[4];
@@ -1945,16 +1988,42 @@ void vpp_contrast_adj_by_uv(int cont_u, int cont_v, int vpp_index)
 		pre_offst2 = (pre_offst2 >> 1) - 256;
 	}
 
+	mtx_out[0][0] = coef00;
+	mtx_out[0][1] = coef01;
+	mtx_out[0][2] = coef02;
+	mtx_out[1][0] = coef10;
+	mtx_out[1][1] = coef11;
+	mtx_out[1][2] = coef12;
+	mtx_out[2][0] = coef20;
+	mtx_out[2][1] = coef21;
+	mtx_out[2][2] = coef22;
+
+	if (gamut_mapping0_param.gmt0_position &&
+		gamut_mapping0_param.vd1_mtx_csc_type) {
+		memcpy(mtx_uv, mtx_out, sizeof(int) * 9);
+		offst0 = 0;
+		offst1 = 0;
+		offst2 = 0;
+		pre_offst1 = -512;
+		pre_offst2 = -512;
+		if (gamut_mapping0_param.vd1_mtx_csc_type == MATRIX_YUV709F_RGB) {
+			mtx_mul_mtx(vd1_ycbcrf2rgb_709, mtx_uv, mtx_out);
+			pre_offst0 = 0;
+		} else {
+			mtx_mul_mtx(vd1_ycbcr2rgb_709, mtx_uv, mtx_out);
+			pre_offst0 = -64;
+		}
+	}
 	VSYNC_WRITE_VPP_REG_VPP_SEL(VPP_VD1_MATRIX_COEF00_01,
-			    ((coef00 & 0x1fff) << 16) | (coef01 & 0x1fff), vpp_index);
+		    ((mtx_out[0][0] & 0x1fff) << 16) | (mtx_out[0][1] & 0x1fff), vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(VPP_VD1_MATRIX_COEF02_10,
-			    ((coef02 & 0x1fff) << 16) | (coef10 & 0x1fff), vpp_index);
+			    ((mtx_out[0][2] & 0x1fff) << 16) | (mtx_out[1][0] & 0x1fff), vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(VPP_VD1_MATRIX_COEF11_12,
-			    ((coef11 & 0x1fff) << 16) | (coef12 & 0x1fff), vpp_index);
+			    ((mtx_out[1][1] & 0x1fff) << 16) | (mtx_out[1][2] & 0x1fff), vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(VPP_VD1_MATRIX_COEF20_21,
-			    ((coef20 & 0x1fff) << 16) | (coef21 & 0x1fff), vpp_index);
+			    ((mtx_out[2][0] & 0x1fff) << 16) | (mtx_out[2][1] & 0x1fff), vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(VPP_VD1_MATRIX_COEF22,
-			    (coef22 & 0x1fff), vpp_index);
+			    (mtx_out[2][2] & 0x1fff), vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(VPP_VD1_MATRIX_OFFSET0_1,
 			    ((offst0 & 0xfff) << 16) | (offst1 & 0xfff), vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(VPP_VD1_MATRIX_OFFSET2,
@@ -4485,25 +4554,6 @@ int get_ep_ipt_flag(void)
 	return ep_ipt_flag;
 }
 
-int mtx_mul_mtx(int (*mtx_a)[3], int (*mtx_b)[3], int (*mtx_out)[3])
-{
-	int i, j, k;
-
-	for (i = 0; i < 3; i++) {
-		for (j = 0; j < 3; j++) {
-			mtx_out[i][j] = 0;
-			for (k = 0; k < 3; k++)
-				mtx_out[i][j] += mtx_a[i][k] * mtx_b[k][j];
-		}
-	}
-
-	for (i = 0; i < 3; i++) {
-		for (j = 0; j < 3; j++)
-			mtx_out[i][j] = (mtx_out[i][j] + (1 << 9)) >> 10;
-	}
-
-	return 0;
-}
 
 static int mtx_rgbto709l[3][3] = {
 	{187, 629, 63},

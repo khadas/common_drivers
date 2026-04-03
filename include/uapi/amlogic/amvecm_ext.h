@@ -779,6 +779,15 @@ enum eotf_type_e {
 	TYPE_HLG,
 };
 
+struct gamut_wrapper_data_s {
+	int wrapper_0_en;
+	int wrapper_1_en;
+	int wrapper_0_position;/* 0: after OSD, 1: after VADJ1*/
+	int wrapper_mode;
+	struct hdr_gamut_data_s wrapper_0_coef;
+	struct hdr_gamut_data_s wrapper_1_coef;
+};
+
 #define AMVECM_IOC_G_HIST_AVG			_IOW(_VE_CM, 0x22, struct ve_hist_s)
 #define AMVECM_IOC_VE_DNLP_EN			_IO(_VE_CM, 0x23)
 #define AMVECM_IOC_VE_DNLP_DIS			_IO(_VE_CM, 0x24)
@@ -924,5 +933,6 @@ enum eotf_type_e {
 #define AMVECM_IOC_S_SBTM_EN			_IOW(_VE_CM, 0xb9, int)
 
 #define AMVECM_IOC_S_EOTF_TYPE  _IOW(_VE_CM, 0xba, enum eotf_type_e)
+#define AMVECM_IOC_S_GMT_WRAPPER _IOW(_VE_CM, 0xbb, struct gamut_wrapper_data_s)
 
 #endif

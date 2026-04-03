@@ -125,6 +125,7 @@
 #define VPP_DEMO_CM_EN              BIT(0)
 
 /*PQ USER LATCH*/
+#define PQ_USER_GMT_WRAPPRE_UPDATE BIT(27)
 #define PQ_USER_PQ_MODULE_CTL      BIT(26)
 #define PQ_USER_OVERSCAN_RESET     BIT(25)
 #define PQ_USER_CMS_SAT_HUE        BIT(24)

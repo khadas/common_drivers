@@ -27,6 +27,7 @@
 #include "hdr/am_hdr_sbtm.h"
 #include <linux/amlogic/media/di/dpss_interface.h>
 #include "hdr/am_hdr10_tmo_fw.h"
+#include "amve.h"
 
 static enum output_format_e target_format[VD_PATH_MAX];
 static enum hdr_type_e cur_source_format[VD_PATH_MAX];
@@ -1302,7 +1303,12 @@ int hdr_policy_process(struct vinfo_s *vinfo,
 				gamut_conv_enable) {
 				if (chip_type_id != chip_t6x)
 					sdr_process_mode[vd_path] = PROC_SDR_TO_TRG;
-				else if (vpp_color_pri_sel || !gamut_mapping1_en)
+				else if (!gamut_mapping0_param.gmt0_position && !gamut_mapping1_en)
+					/*gamut0 on osd && gamut1 disable,*/
+					/*use hdr gamut convert to panel*/
+					sdr_process_mode[vd_path] = PROC_SDR_TO_TRG;
+				else if (vpp_color_pri_sel && gamut_mapping1_en)
+					/*hdr gamut convert to 2020*/
 					sdr_process_mode[vd_path] = PROC_SDR_TO_TRG;
 			}
 			if (ai_color_enable)
@@ -3493,7 +3499,8 @@ static void setup_gamut_wraper_params(struct gamut_mapping_s *params,
 }
 
 void cal_gamut_mapping_wrapper_matrix(enum hdr_type_e source_type,
-	struct vinfo_s *vinfo, int bypass_gamut, enum vpp_index_e vpp_index)
+	struct vinfo_s *vinfo, int bypass_gamut, enum mtx_csc_e mtx_csc,
+	enum vpp_index_e vpp_index)
 {
 	int mtx_depth = 11;
 	struct matrix_s m = {
@@ -3522,41 +3529,65 @@ void cal_gamut_mapping_wrapper_matrix(enum hdr_type_e source_type,
 		return;
 
 	pr_csc(32,
-		"gamut_src_type=%d, gamut_mapping1_en=%d, bypass_gamut=%d, vpp_color_pri_sel=%d\n",
-		source_type, gamut_mapping1_en, bypass_gamut, vpp_color_pri_sel);
+		"gamut_src_type=%d, gamut_mapping_en=(%d,%d), gmt0_position = %d, bypass_gamut=%d, vpp_color_pri_sel=%d\n",
+		source_type, gamut_mapping0_en, gamut_mapping1_en,
+		gamut_mapping0_param.gmt0_position,
+		bypass_gamut, vpp_color_pri_sel);
 
-	gamut_mapping0_en = gamut_mapping1_en;
-	gamut_mapping0_param.gmt0_after_osd = 1;
-	if (vpp_color_pri_sel) {
-		/*gamut1*/
-		gamut_mode_process(vinfo, HDRTYPE_HDR10, &m, mtx_depth, DEST_PANEL,
-			GAMUT_WRAPPER1);
-		setup_gamut_wraper_params(&gamut_mapping1_param, &m,
-			mtx_depth, 1, 1, 1);
-		set_gamut_mapping_wrapper(1, vpp_index);
-
+	if (gamut_mapping0_param.gmt0_position) {
 		/*gamut0*/
-		gamut_mode_process(vinfo, HDRTYPE_SDR, &m0, mtx_depth, DEST_HDR10,
-			GAMUT_WRAPPER0);
-		setup_gamut_wraper_params(&gamut_mapping0_param, &m0,
-			mtx_depth, 1, 1, 1);
-		set_gamut_mapping_wrapper(0, vpp_index);
-	} else {
-		/*gamut1*/
 		if (!bypass_gamut)
-			gamut_mode_process(vinfo, source_type, &m, mtx_depth, DEST_PANEL,
-				GAMUT_WRAPPER1);
-		setup_gamut_wraper_params(&gamut_mapping1_param, &m,
-			mtx_depth, !bypass_gamut, !bypass_gamut, !bypass_gamut);
-		set_gamut_mapping_wrapper(1, vpp_index);
-
-		/*gamut0*/
-		gamut_mode_process(vinfo, HDRTYPE_SDR, &m0, mtx_depth,
-			bypass_gamut ? DEST_PANEL : DEST_SDR,
-			GAMUT_WRAPPER0);
+			gamut_mode_process(vinfo, source_type, &m0, mtx_depth, DEST_PANEL,
+				GAMUT_WRAPPER0);
 		setup_gamut_wraper_params(&gamut_mapping0_param, &m0,
 			mtx_depth, 1, 1, 1);
 		set_gamut_mapping_wrapper(0, vpp_index);
+
+		/*gamut0 must be on RGB domain*/
+		mtx_setting(VD1_MTX, mtx_csc, MTX_ON);
+		gamut_mapping0_param.vd1_mtx_csc_type = mtx_csc;
+		if (mtx_csc == MATRIX_YUV709F_RGB)
+			mtx_setting(POST2_MTX, MATRIX_RGB_YUV709F, MTX_ON);
+		else
+			mtx_setting(POST2_MTX, MATRIX_RGB_YUV709, MTX_ON);
+		vpp_contrast_adj_by_uv(cur_contrast_u, cur_contrast_v, vpp_index);
+	} else {
+		if (gamut_mapping0_param.vd1_mtx_csc_type) {
+			mtx_setting(VD1_MTX, mtx_csc, MTX_OFF);
+			gamut_mapping0_param.vd1_mtx_csc_type = MATRIX_NULL;
+		}
+
+		if (vpp_color_pri_sel) {
+			/*gamut1*/
+			gamut_mode_process(vinfo, HDRTYPE_HDR10, &m, mtx_depth, DEST_PANEL,
+				GAMUT_WRAPPER1);
+			setup_gamut_wraper_params(&gamut_mapping1_param, &m,
+				mtx_depth, 1, 1, 1);
+			set_gamut_mapping_wrapper(1, vpp_index);
+
+			/*gamut0*/
+			gamut_mode_process(vinfo, HDRTYPE_SDR, &m0, mtx_depth, DEST_HDR10,
+				GAMUT_WRAPPER0);
+			setup_gamut_wraper_params(&gamut_mapping0_param, &m0,
+				mtx_depth, 1, 1, 1);
+			set_gamut_mapping_wrapper(0, vpp_index);
+		} else {
+			/*gamut1*/
+			if (!bypass_gamut)
+				gamut_mode_process(vinfo, source_type, &m, mtx_depth, DEST_PANEL,
+					GAMUT_WRAPPER1);
+			setup_gamut_wraper_params(&gamut_mapping1_param, &m,
+				mtx_depth, !bypass_gamut, !bypass_gamut, !bypass_gamut);
+			set_gamut_mapping_wrapper(1, vpp_index);
+
+			/*gamut0*/
+			gamut_mode_process(vinfo, HDRTYPE_SDR, &m0, mtx_depth,
+				bypass_gamut ? DEST_PANEL : DEST_SDR,
+				GAMUT_WRAPPER0);
+			setup_gamut_wraper_params(&gamut_mapping0_param, &m0,
+				mtx_depth, 1, 1, 1);
+			set_gamut_mapping_wrapper(0, vpp_index);
+		}
 	}
 }
 
@@ -5683,12 +5714,6 @@ void video_post_process(struct vframe_s *vf,
 	if (dpss_mode)
 		goto mode_change;
 
-	if (src_format != HDRTYPE_SDR && !vpp_color_pri_sel)
-		bypass_gamut_wrapper = 1;
-	if (vd_path == VD1_PATH)
-		cal_gamut_mapping_wrapper_matrix(gamut_src_format, vinfo,
-			bypass_gamut_wrapper, vpp_index);
-
 	if (chip_type_id == chip_a4 ||
 		chip_type_id == chip_c5) {
 		if (!(vinfo->mode == VMODE_LCD || vinfo->mode == VMODE_eDP ||
@@ -5734,7 +5759,7 @@ void video_post_process(struct vframe_s *vf,
 					0, 1, 1, vpp_index);
 				VSYNC_WRITE_VPP_REG_BITS_VPP_SEL(VPP_VADJ2_MISC,
 					0, 1, 1, vpp_index);
-
+				mtx_csc = MATRIX_YUV709F_RGB;
 				if (!watermark_support) {
 					if (vpp_index == VPP_TOP1)
 						mtx_setting(VPP1_POST2_MTX,
@@ -5746,8 +5771,9 @@ void video_post_process(struct vframe_s *vf,
 						mtx_setting(POST2_MTX,
 							MATRIX_YUV709F_RGB, MTX_ON);
 				} else {
-					mtx_setting(POST2_MTX,
-							MATRIX_YUV709F_RGB, MTX_OFF);
+					if (!gamut_mapping0_param.gmt0_position)
+						mtx_setting(POST2_MTX,
+								MATRIX_YUV709F_RGB, MTX_OFF);
 					mtx_setting(POST_MTX,
 							MATRIX_YUV709F_RGB, MTX_ON);
 				}
@@ -5781,14 +5807,21 @@ void video_post_process(struct vframe_s *vf,
 						mtx_setting(POST2_MTX,
 							mtx_csc, MTX_ON);
 				} else {
-					mtx_setting(POST2_MTX,
-						mtx_csc, MTX_OFF);
+					if (!gamut_mapping0_param.gmt0_position)
+						mtx_setting(POST2_MTX,
+							mtx_csc, MTX_OFF);
 					mtx_setting(POST_MTX,
 						mtx_csc, MTX_ON);
 				}
 			}
 		}
 	}
+
+	if (src_format != HDRTYPE_SDR && !vpp_color_pri_sel)
+		bypass_gamut_wrapper = 1;
+	if (vd_path == VD1_PATH)
+		cal_gamut_mapping_wrapper_matrix(gamut_src_format, vinfo,
+			bypass_gamut_wrapper, mtx_csc, vpp_index);
 
 mode_change:
 	if (cur_sdr_process_mode[vd_path] !=

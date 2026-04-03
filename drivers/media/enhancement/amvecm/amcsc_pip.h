@@ -7,6 +7,8 @@
 #ifndef AM_CSC_PIP_H
 #define AM_CSC_PIP_H
 #include <linux/amlogic/media/amvecm/hdr2_ext.h>
+#include "set_hdr2_v0.h"
+
 extern uint slice_set;
 extern u32 prime_mode;
 
@@ -46,7 +48,8 @@ void hdr_proc(struct vframe_s *vf,
 	enum vpp_index_e vpp_index);
 
 void cal_gamut_mapping_wrapper_matrix(enum hdr_type_e source_type,
-	struct vinfo_s *vinfo, int bypass_gamut, enum vpp_index_e vpp_index);
+	struct vinfo_s *vinfo, int bypass_gamut, enum mtx_csc_e mtx_csc,
+	enum vpp_index_e vpp_index);
 
 #endif
 #endif

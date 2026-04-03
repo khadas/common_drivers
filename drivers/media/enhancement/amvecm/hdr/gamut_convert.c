@@ -775,7 +775,7 @@ int gamut_mode_process(struct vinfo_s *vinfo,
 		src_prmy[3][1] = std_bt709_white_point[1];
 	}
 
-	if (module == GAMUT_WRAPPER0) {
+	if (module == GAMUT_WRAPPER0 && !gamut_mapping0_param.gmt0_position) {
 		for (i = 0; i < 3; i++) {
 			src_prmy[i][0] = std_bt709_prmy[(i + 2) % 3][0];
 			src_prmy[i][1] = std_bt709_prmy[(i + 2) % 3][1];

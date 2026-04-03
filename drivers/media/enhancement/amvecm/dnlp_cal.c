@@ -446,9 +446,10 @@ int ve_dnlp_calculate_tgtx(struct vframe_s *vf, int vpp_index, struct vpp_hist_p
 	raw_hst_sum = load_histogram(&smbin_num, vf, hist_sel, *dnlp_alg_input->ntstcnt, vp);
 
 	/*step 0.01 all the same histogram as last frame, freeze DNLP */
-	if (smbin_num == 64 &&
-	    dnlp_alg_param->dnlp_smhist_ck &&
-	    !dnlp_alg_param->dnlp_respond_flag) {
+	if ((smbin_num == 64 &&
+		dnlp_alg_param->dnlp_smhist_ck &&
+		!dnlp_alg_param->dnlp_respond_flag) ||
+		raw_hst_sum == 0) {
 		if (dnlp_dbg_print & 0x2)
 			pr_info("WARNING: invalid hist @ step 0.10\n");
 		return 1;

@@ -284,5 +284,7 @@ unsigned int skip_444_settings(struct am_reg_s *p);
 void amve_444_config_update(struct vframe_s *vf, int vpp_index);
 extern int lut3d_dma_case;
 extern uint flag_lut3d_resume;
+void vpp_contrast_adj_by_uv(int cont_u, int cont_v, int vpp_index);
+
 #endif
 

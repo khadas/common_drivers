@@ -424,7 +424,7 @@ struct gamut_mapping_s {
 	unsigned int oetf_en;
 	unsigned int ootf_en;
 	unsigned int mtx_en;
-	unsigned int gmt0_after_osd; // 0: after VADJ1, 1: after OSD
+	unsigned int gmt0_position; // 0: after OSD, 1: after VADJ1
 	unsigned int gmt1_3dlut_inside ; // 1: lut3d inside gmt
 	unsigned int flag_update_lut;
 	int eotf_lut[143];
@@ -435,6 +435,7 @@ struct gamut_mapping_s {
 	int mtx_pre_offset[3];
 	int mtx_pos_offset[3];
 	int mtx_rs;
+	int vd1_mtx_csc_type;
 };
 
 extern struct gamut_mapping_s gamut_mapping0_param;
@@ -442,6 +443,8 @@ extern struct gamut_mapping_s gamut_mapping1_param;
 extern uint gamut_mapping0_en;
 extern uint gamut_mapping1_en;
 extern int support_gmt_wrapper;
+extern uint drv_gamut0_en;
+extern uint drv_gamut1_en;
 
 void gamut_mapping_wrapper_init(void);
 void set_gamut_mapping_wrapper(int module, int vpp_index);

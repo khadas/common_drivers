@@ -1288,7 +1288,7 @@ void hdmirx_set_timing_info(struct tvin_sig_property_s *prop, u8 port)
 		tmp_ve_flag = 1;
 
 	if (tmp_ve_flag)
-		prop->ve = 2;//dpss requires need even value
+		prop->ve = 4;//dpss requires need even value
 	else
 		prop->ve = 0;
 

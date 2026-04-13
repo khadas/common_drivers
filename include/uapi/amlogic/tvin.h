@@ -368,6 +368,8 @@ struct tvin_to_vpp_info_s {
 	unsigned int fps;
 	unsigned int width;
 	unsigned int height;
+	unsigned int width_org;
+	unsigned int height_org;
 	enum tvin_color_fmt_e cfmt;
 	int tuner_id;
 };

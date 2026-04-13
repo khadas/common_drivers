@@ -696,7 +696,7 @@ static unsigned int check_vf_put(struct vframe_s *vf, struct vf_pool *p)
 void receiver_vf_put(struct vframe_s *vf, struct vf_pool *p)
 {
 	struct vf_entry *master = NULL, *slave = NULL;
-	unsigned long flags;
+	unsigned long flags, flags_rd;
 	struct vf_entry *pos = NULL, *tmp = NULL;
 	int found_in_wt_list = 0;
 
@@ -737,8 +737,10 @@ void receiver_vf_put(struct vframe_s *vf, struct vf_pool *p)
 		}
 		if (master->status == VF_STATUS_WM)
 			p->wr_mode_size--;
+		spin_lock_irqsave(&p->rd_lock, flags_rd);
 		if (master->status == VF_STATUS_RM)
 			p->rd_mode_size--;
+		spin_unlock_irqrestore(&p->rd_lock, flags_rd);
 		master->status = VF_STATUS_WL;
 		vf_pool_put(master, &p->wr_list);
 		p->wr_list_size++;

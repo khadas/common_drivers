@@ -645,6 +645,8 @@ struct vdin_vf_info {
 #define DBG_REG_TOP_FUNCTION		(BIT(8))
 #define DBG_REG_CONVERT_SYNC		(BIT(9))
 
+#define DBG_DROP_FRAME_BIT_MASK		(0x80000000)
+
 /***vdin_dbg_en control for print***/
 #define DBG_VDIN1_HIST		(BIT(1)) /*print vdin1 HIST_IOC */
 #define DBG_VDIN_DUMP		(BIT(4)) /*print vdin dump (close to avoid watchdog timeout) */
@@ -794,6 +796,7 @@ struct vdin_debug_s {
 	unsigned int vdin_stop_mif_cnt;
 	unsigned int dbg_fr_drop_ctl;
 	unsigned int switch_frames;
+	unsigned int vdin_drop_num;
 };
 
 struct vdin_dv_s {
@@ -923,6 +926,7 @@ struct vdin_dts_config_s {
 	unsigned int sct_remain_size;
 	unsigned int vdin_mut_cnt;
 	unsigned int dv_mask;
+	unsigned int delay_work_ms;
 };
 
 struct vdin_s5_s {
@@ -1090,6 +1094,7 @@ struct vdin_dev_s {
 	/*struct extcon_dev *extcon_event;*/
 	struct delayed_work event_dwork;
 	struct delayed_work restart_dwork;
+	struct delayed_work re_cfg_dwork;
 	struct vdin_vrr_s vrr_data;
 	struct vdin_s5_s s5_data;
 	char vdin_name[8];
@@ -1487,6 +1492,7 @@ struct vdin_dev_s {
 	unsigned int yuv422_2plane_en;
 	unsigned int get_vdin_mem_size_flag;
 	unsigned int game_frc_mute_time;
+	unsigned int vpp_notify_hv_size;/* For reducing DDR bandwidth */
 };
 
 extern unsigned int max_ignore_frame_cnt;
@@ -1610,6 +1616,5 @@ unsigned int vdin_check_secure_write_error(struct vdin_dev_s *devp);
 void rx_mute_vpp(u8 port_type);
 void game_frc_set_lcd_mute(struct vdin_dev_s *devp);
 void vdin_dv_hw5_init(struct vdin_dev_s *devp);
-
+void vdin_event_re_cfg(struct vdin_dev_s *devp);
 #endif /* __TVIN_VDIN_DRV_H */
-

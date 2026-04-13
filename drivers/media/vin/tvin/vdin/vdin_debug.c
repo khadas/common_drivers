@@ -5091,8 +5091,8 @@ start_chk:
 		}
 	} else if (!strcmp(parm[0], "vdin_drop_num")) {
 		if (parm[1] && (kstrtouint(parm[1], 0, &temp) == 0)) {
-			devp->vdin_drop_num = temp;
-			pr_info("vdin_drop_num:%d\n", devp->vdin_drop_num);
+			devp->debug.vdin_drop_num = temp | DBG_DROP_FRAME_BIT_MASK;
+			pr_info("vdin_drop_num:%d\n", temp);
 		} else {
 			err = -EINVAL;
 			goto error;
@@ -5404,6 +5404,17 @@ start_chk:
 			devp->dts_config.secure_cfg = temp;
 			if (temp & 0x10)
 				vdin_secure_reg0_cfg();
+		} else {
+			err = -EINVAL;
+			goto error;
+		}
+	} else if (!strcmp(parm[0], "delay_work_ms")) {
+		if (parm[1] && (kstrtouint(parm[1], 0, &temp) == 0))
+			devp->dts_config.delay_work_ms = temp; //ms
+	} else if (!strcmp(parm[0], "force_reconfig")) {
+		if (parm[1] && (kstrtouint(parm[1], 0, &temp) == 0)) {
+			devp->vpp_notify_hv_size = temp;
+			schedule_delayed_work(&devp->re_cfg_dwork, 0);
 		} else {
 			err = -EINVAL;
 			goto error;

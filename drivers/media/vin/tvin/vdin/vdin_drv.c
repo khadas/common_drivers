@@ -1782,6 +1782,7 @@ static void vdin_scale_and_cutwin_handle(struct vdin_dev_s *devp)
 	u32 vdin0_max_w_h;
 	u32 div_h = 1, div_v = 1;
 	u32 h_active, v_active;
+	u32 h_size = 0, v_size = 0;
 	const struct vinfo_s *vinfo = NULL;
 
 	if (!devp || !devp->fmt_info_p)
@@ -1802,8 +1803,17 @@ static void vdin_scale_and_cutwin_handle(struct vdin_dev_s *devp)
 	vinfo = get_current_vinfo();
 	if (vinfo && devp->hw_core == VDIN_HW_CORE_NORMAL &&
 		devp->dtdata->hw_ver == VDIN_HW_T6X) {
-		if (vinfo->ufr_mode && devp->v_active > vinfo->height)
+		h_size = devp->vpp_notify_hv_size >> 16;
+		v_size = devp->vpp_notify_hv_size & 0xffff;
+
+		if (h_size && h_active >= h_size && !vdin_is_dolby_signal_in(devp))
+			devp->prop.scaling4w = h_size;
+
+		if (v_size && v_active >= v_size)
+			devp->prop.scaling4h = v_size;
+		else if (vinfo->ufr_mode && v_active > vinfo->height)
 			devp->prop.scaling4h = vinfo->height;
+
 		devp->cur_ufr_mode = vinfo->ufr_mode;
 	}
 
@@ -1947,6 +1957,15 @@ static void vdin_start_param_init(struct vdin_dev_s *devp)
 	else
 		devp->afbce_flag = devp->dts_config.afbce_flag_cfg;
 
+	if (devp->hw_core == VDIN_HW_CORE_LITE && devp->dtdata->hw_ver == VDIN_HW_T7)
+		devp->vdin_drop_num = 1;
+	else if (devp->hw_core == VDIN_HW_CORE_NORMAL && devp->parm.info.fps >= 120)
+		devp->vdin_drop_num = 7;/* To avoid screen flickering after a self-restart */
+	else
+		devp->vdin_drop_num = VDIN_DROP_FRAME_NUM_DEF;
+
+	if (devp->debug.vdin_drop_num)/* debug:overwrite the drop number */
+		devp->vdin_drop_num = devp->debug.vdin_drop_num & (~DBG_DROP_FRAME_BIT_MASK);
 	//todo:more parameter initializations will be move here
 	//TBC
 }
@@ -3752,6 +3771,7 @@ int vdin_vframe_put_and_recycle(struct vdin_dev_s *devp, struct vf_entry *vfe,
 		vfe->flag &= ~(VF_FLAG_NEED_DROP);
 		receiver_vf_put(&vfe->vf, devp->vfp);
 		ret = -1;
+		vdin_drop_frame_info(devp, "need to drop frame");
 	} else if (devp->chg_drop_frame_cnt > 0) {
 		if (vfe)
 			receiver_vf_put(&vfe->vf, devp->vfp);
@@ -7930,6 +7950,46 @@ static void vdin_restart_work(struct work_struct *work)
 	pr_info("vdin%d restart end\n", devp->index);
 }
 
+void vdin_re_cfg_work(struct work_struct *work)
+{
+	unsigned int h_size = 0, v_size = 0;
+	struct delayed_work *dwork = to_delayed_work(work);
+	struct vdin_dev_s *devp =
+		container_of(dwork, struct vdin_dev_s, re_cfg_dwork);
+
+	mutex_lock(&devp->fe_lock);
+	if (!(devp->flags & VDIN_FLAG_DEC_STARTED)) {
+		if (devp->debug.vdin_dbg_en)
+			pr_info("vdin%d decoder in state stopped flags=0x%x\n",
+				devp->index, devp->flags);
+		mutex_unlock(&devp->fe_lock);
+		return;
+	}
+	if (vdin_is_dolby_signal_in(devp))
+		h_size = devp->h_active;
+	else
+		h_size = devp->vpp_notify_hv_size >> 16;
+	v_size = devp->vpp_notify_hv_size & 0xffff;
+	if ((devp->flags & VDIN_FLAG_DEC_STARTED) &&
+		((h_size == devp->h_active && v_size == devp->v_active) ||
+		devp->vpp_notify_hv_size == 0)) {
+		if (devp->debug.vdin_dbg_en)
+			pr_info("vdin%d The same v size flags=0x%x;notify_v:%#x\n",
+				devp->index, devp->flags, devp->vpp_notify_hv_size);
+		mutex_unlock(&devp->fe_lock);
+		return;
+	}
+	devp->self_stop_start = 1;
+	vdin_self_stop_dec(devp);
+	vdin_self_start_dec(devp);
+	devp->vpp_notify_hv_size = 0;
+	if (!(devp->flags & VDIN_FLAG_MANUAL_CONVERSION))
+		devp->prop.scaling4h = 0;
+	devp->self_stop_start = 0;
+	pr_info("vpp notify need to self start_dec\n");
+	mutex_unlock(&devp->fe_lock);
+}
+
 static void vdin_event_work(struct work_struct *work)
 {
 	struct delayed_work *dwork = to_delayed_work(work);
@@ -8209,7 +8269,7 @@ static void vdin_get_dts_config(struct vdin_dev_s *devp,
 	devp->vdin_function_sel |= VDIN_SET_DISPLAY_RATIO;
 	devp->dts_config.sct_remain_size = 2;/* Keep 2 pages to allocate the buffer faster.*/
 	devp->dts_config.vdin_mut_cnt = 64;
-
+	devp->dts_config.delay_work_ms = 50;//ms
 	/* debug cmd */
 	devp->debug.sm_debug_enable = VDIN_SM_LOG_L_1;
 	devp->debug.dv_dbg_log_du = 60;
@@ -8607,10 +8667,6 @@ static int vdin_drv_probe(struct platform_device *pdev)
 	devp->dv.dv_config = false;
 	/* Game mode 2 use one buffer by default */
 	devp->dbg_force_one_buffer = 1;
-	if (devp->index && devp->dtdata->hw_ver == VDIN_HW_T7)
-		devp->vdin_drop_num = 1;
-	else
-		devp->vdin_drop_num = VDIN_DROP_FRAME_NUM_DEF;
 	/* Waitting for the last burst data written into ddr */
 	devp->dbg_stop_dec_delay = 10000;
 	devp->vdin_input_data_threshold = VDIN_INPUT_DATA_THRESHOLD;
@@ -8625,6 +8681,7 @@ static int vdin_drv_probe(struct platform_device *pdev)
 	/* vdin restart */
 	INIT_DELAYED_WORK(&devp->restart_dwork, vdin_restart_work);
 
+	INIT_DELAYED_WORK(&devp->re_cfg_dwork, vdin_re_cfg_work);
 	/*vdin_extcon_register(pdev, devp);*/
 	/*init queue*/
 	init_waitqueue_head(&devp->queue);
@@ -8678,6 +8735,7 @@ void vdin_drv_remove(struct platform_device *pdev)
 	ret = cancel_delayed_work(&devp->vlock_dwork);
 	ret = cancel_delayed_work(&devp->event_dwork);
 	ret = cancel_delayed_work(&devp->restart_dwork);
+	ret = cancel_delayed_work(&devp->re_cfg_dwork);
 #ifdef CONFIG_AMLOGIC_MEDIA_RDMA
 	if (!devp->rdma_not_register)
 		rdma_unregister(devp->rdma_handle);

@@ -6423,6 +6423,8 @@ void vdin_set_to_vpp_parm(struct vdin_dev_s *devp)
 	devp->vdin2vpp_info.fps = devp->parm.info.fps;
 	devp->vdin2vpp_info.width = devp->h_active;
 	devp->vdin2vpp_info.height = devp->v_active;
+	devp->vdin2vpp_info.width_org = devp->h_active_org;
+	devp->vdin2vpp_info.height_org = devp->v_active_org;
 	if (IS_TVAFE_ATV_SRC(devp->parm.port))
 		devp->vdin2vpp_info.tuner_id = devp->tuner_id;
 	else
@@ -7538,7 +7540,7 @@ void vdin_dv_de_tunnel_to_44410bit(struct vdin_dev_s *devp,
 				/* rpt_p0_en */
 				wr_bits(offset, VDIN_CFMT_CTRL, 0, 3, 1);
 				/*h_size before of the hshrink*/
-				wr(offset, VDIN_INTF_WIDTHM1, devp->h_active - 1);
+				wr(offset, VDIN_INTF_WIDTHM1, devp->h_active_org - 1);
 				/*de-scramble enable*/
 				wr_bits(offset, VDIN_VSHRK_CTRL, 0x1, 28, 1);
 			}
@@ -7740,6 +7742,13 @@ int vdin_event_cb(int type, void *data, void *op_arg)
 		#else
 			req->req_result[0] = 0;
 		#endif
+	} else if (type & VFRAME_EVENT_RECEIVER_BUF_SCALE_DOWN) {
+		devp->vpp_notify_hv_size = *(unsigned int *)data;
+		if (devp->debug.vdin_ctl_dbg)
+			pr_info("type 0x%x vdin%d vpp_notify_hv_size: %#x\n",
+				type, devp->index, devp->vpp_notify_hv_size);
+		schedule_delayed_work(&devp->re_cfg_dwork,
+			msecs_to_jiffies(devp->dts_config.delay_work_ms));
 	}
 
 	return 0;

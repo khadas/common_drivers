@@ -1,3 +1,4 @@
 # SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 
 $(MODULE_NAME)-$(CONFIG_AMLOGIC_CHARGER_SGM415XX) += charger/sgm415xx.o
+$(MODULE_NAME)-$(CONFIG_AMLOGIC_CHARGER_SGM41542S) += charger/sgm41542s.o

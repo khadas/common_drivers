@@ -13,4 +13,11 @@ config AMLOGIC_BATTERY_CW2015
 	default n
 	help
 	  Say Y here if you want to use the cw2015 driver.
+
+config AMLOGIC_BATTERY_CW221X
+	tristate "cw221x driver"
+	depends on I2C
+	default n
+	help
+	  Say Y here if you want to use the CW221X driver.
 endif

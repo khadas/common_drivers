@@ -104,4 +104,32 @@ static inline void cw2015_battery_exit(void)
 }
 #endif //CONFIG_AMLOGIC_BATTERY_CW2015
 
+#if IS_ENABLED(CONFIG_AMLOGIC_CHARGER_SGM41542S)
+int sgm41542s_charger_init(void);
+void sgm41542s_charger_exit(void);
+#else
+static inline int sgm41542s_charger_init(void)
+{
+	return 0;
+}
+
+static inline void sgm41542s_charger_exit(void)
+{
+}
+#endif //CONFIG_AMLOGIC_CHARGER_SGM41542S
+
+#if IS_ENABLED(CONFIG_AMLOGIC_BATTERY_CW221X)
+int cw221x_battery_init(void);
+void cw221x_battery_exit(void);
+#else
+static inline int cw221x_battery_init(void)
+{
+	return 0;
+}
+
+static inline void cw221x_battery_exit(void)
+{
+}
+#endif //CONFIG_AMLOGIC_BATTERY_CW221X
+
 #endif /* _DOMAIN_MAIN_H__ */

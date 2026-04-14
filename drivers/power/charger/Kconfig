@@ -16,4 +16,14 @@ config AMLOGIC_CHARGER_SGM415XX
 	  Say Y here to enable support for getting battery and charger
 	  information and altering charger configurations from the SGM415xx
           charger IC.
+
+config AMLOGIC_CHARGER_SGM41542S
+	tristate "sgm41542s charger driver"
+	depends on I2C
+	default n
+	help
+	  Say Y here to enable support for getting battery and charger
+	  information and altering charger configurations from the sgm41542s
+          charger IC.
+
 endif

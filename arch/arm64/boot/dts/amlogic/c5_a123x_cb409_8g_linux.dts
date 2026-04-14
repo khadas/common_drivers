@@ -440,7 +440,27 @@
 	pinctrl-names = "default", "sleep";
 	pinctrl-0 = <&i2c0_ao_pins1>;
 	pinctrl-1 = <&i2c0_ao_pins1_sleep>;
-	clock-frequency = <100000>; /* default 100k */
+	//clock-frequency = <100000>; /* i2c 7R1/7R2: 4.7k */
+	clock-frequency = <400000>; /* i2c 7R1/7R2: 2k for sgm41542s and cw221x ic*/
+
+	sgm41542s@6b {
+		status = "disabled";
+		compatible = "sgm41542s";
+		reg = <0x6B>;
+		sgm,intr_gpio = <&gpio_ao GPIOF_3 GPIO_ACTIVE_LOW>;
+		input-voltage-limit-microvolt = <4000000>;//VBUS min def:4500000
+		input-current-limit-microampere = <3300000>;//IBUS def:2400000
+		//charge-voltage-limit-microvolt = <4200000>;//VBAT con def:4200000
+		//charge-current-limit-microampere = <5100000>;//IBAT def:2040000
+		//precharge-current-limit-microampere = <180000>;
+		//termination-current-limit-microampere =  <180000>;
+	};
+
+	cw221x@64 {
+		status = "disabled";
+		compatible = "cellwise,cw221X";
+		reg = <0x64>;
+	};
 };
 
 &i2c2 {

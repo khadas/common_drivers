@@ -27,6 +27,14 @@ ddk_module(
         "CONFIG_AMLOGIC_BATTERY_PMIC6B": {
             True: ["meson_pmic6b/pmic6b_battery.c"],
         },
+
+        "CONFIG_AMLOGIC_CHARGER_SGM41542S": {
+            True: ["charger/sgm41542s.c"],
+        },
+
+        "CONFIG_AMLOGIC_BATTERY_CW221X": {
+            True: ["battery/cw221x.c"],
+        },
     },
     hdrs = [
     ],

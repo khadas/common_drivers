@@ -4804,6 +4804,9 @@ void rx_5v_monitor(void)
 					}
 					rx[i].hdcp.ake_init_cnt = 0;
 					rx[i].hdcp.reauth_req_cnt = 0;
+					if (rx[i].edid_type.cfg == EDID_AUTO14 ||
+						rx[i].edid_type.cfg == EDID_AUTO20)
+						rx[i].edid_type.need_update = true;
 				} else {
 					//if (hdmirx_repeat_support())
 						//hdmitx_reauth_request(UPSTREAM_ACTIVE);
@@ -4822,6 +4825,9 @@ void rx_5v_monitor(void)
 					if (rx_info.pre_load.cfg &&
 						i == rx_info.pre_load.cur_load_port)
 						rx_info.pre_load.cur_load_port = 0xff;
+					if (rx[i].edid_type.cfg == EDID_AUTO14 ||
+						rx[i].edid_type.cfg == EDID_AUTO20)
+						rx[i].edid_type.need_update = true;
 				}
 			}
 			if (hdmirx_repeat_support()) {

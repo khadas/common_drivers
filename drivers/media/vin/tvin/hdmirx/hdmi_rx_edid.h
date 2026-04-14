@@ -25,7 +25,8 @@
 //2026.04.01 add mute before update edid
 //2026.04.09 Pull HPD after both audio and tvserver have updated the EDID
 //2026.05.21 Reduce stack memory usage of rpt_edid_multi_vdb_extraction
-#define RX_EDID_H_VER "ver.2026/05/21"
+//2026.07.10 fix EDID auto1.4 not switch to EDID1.4 when device disconnect
+#define RX_EDID_H_VER "ver.2026/07/10"
 
 #define EDID_EXT_BLK_OFF	128
 #define EDID_BLK_SIZE		128

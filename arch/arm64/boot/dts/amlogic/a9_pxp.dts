@@ -1213,6 +1213,16 @@
 	pxp_mode = <1>;
 };
 
+&dptx {
+	status = "okay";
+	pxp_mode = <1>;
+};
+
+&edptx {
+	status = "okay";
+	pxp_mode = <1>;
+};
+
 &lcd {
 	status = "okay";
 	ports {

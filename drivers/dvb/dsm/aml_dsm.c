@@ -16,6 +16,8 @@
 #include <linux/mutex.h>
 #include <linux/compat.h>
 #include <linux/random.h>
+#include <linux/poll.h>
+#include <linux/ktime.h>
 #include "aml_dsm.h"
 
 #define DEVICE_NAME "aml_dsm"
@@ -47,8 +49,11 @@ struct dev_session {
  * @key_count: key counter
  * @token: unique token
  * @properties: @properties
- * @lock: session lock
+ * @lock: session lock (also protects updates list)
  * @keys: dscrambler keys
+ * @updates: pending update notification entries
+ * @update_count: number of entries in updates list
+ * @update_waitq: wait queue for poll/read on updates
  */
 struct dsm_session {
 	struct list_head list;
@@ -58,6 +63,9 @@ struct dsm_session {
 	__u32 properties[MAX_DSM_PROP];
 	struct mutex lock; /*session lock*/
 	struct list_head keys;
+	struct list_head updates;
+	unsigned int update_count;
+	wait_queue_head_t update_waitq;
 };
 
 /**
@@ -73,6 +81,12 @@ struct keytable_key {
 	__u32 algo;
 	__u32 is_iv;
 	__u32 is_enc;
+	__u32 secure_level;
+};
+
+struct dsm_update_entry {
+	struct list_head    list;
+	struct dsm_update_s data;
 };
 
 static struct list_head sessions_head;
@@ -90,20 +104,6 @@ static struct dsm_session *dsm_find_session_by_token(__u32 token)
 		sess = list_entry(pos, struct dsm_session, list);
 		if (sess->token == token)
 			return sess;
-	}
-	return NULL;
-}
-
-static struct keytable_key *dsm_find_keyslot_by_id(struct dsm_session *sess,
-						      __u32 id)
-{
-	struct keytable_key *key = NULL;
-	struct list_head *pos, *tmp;
-
-	list_for_each_safe(pos, tmp, &sess->keys) {
-		key = list_entry(pos, struct keytable_key, list);
-		if (key->id == id)
-			return key;
 	}
 	return NULL;
 }
@@ -128,6 +128,8 @@ static long dsm_open_session(struct dev_session *dev,
 	atomic_set(&sess->ref_count, 1);
 	atomic_set(&sess->key_count, 0);
 	INIT_LIST_HEAD(&sess->keys);
+	INIT_LIST_HEAD(&sess->updates);
+	init_waitqueue_head(&sess->update_waitq);
 	mutex_init(&sess->lock);
 
 	mutex_lock(&sessions_lock);
@@ -148,6 +150,7 @@ static void dsm_close_session(struct dsm_session *sess)
 {
 	struct list_head *pos, *tmp;
 	struct keytable_key *key;
+	struct dsm_update_entry *entry;
 
 	if (sess) {
 		mutex_lock(&sess->lock);
@@ -156,6 +159,12 @@ static void dsm_close_session(struct dsm_session *sess)
 			list_del(&key->list);
 			kfree(key);
 		}
+		list_for_each_safe(pos, tmp, &sess->updates) {
+			entry = list_entry(pos, struct dsm_update_entry, list);
+			list_del(&entry->list);
+			kfree(entry);
+		}
+		sess->update_count = 0;
 		mutex_unlock(&sess->lock);
 	}
 }
@@ -176,11 +185,86 @@ static void dsm_unref_session(struct dev_session *dev)
 	mutex_unlock(&sessions_lock);
 }
 
+/*
+ * Append an update entry to sess->updates. Must be called with sess->lock
+ * held. Callers are responsible for waking sess->update_waitq after releasing
+ * the lock so any blocked reader picks up the new entry.
+ */
+static int dsm_enqueue_update_locked(struct dsm_session *sess,
+				     const struct dsm_update_s *upd)
+{
+	struct dsm_update_entry *entry;
+
+	if (sess->update_count >= MAX_DSM_UPDATES)
+		return -ENOSPC;
+
+	entry = kmalloc(sizeof(*entry), GFP_KERNEL);
+	if (!entry)
+		return -ENOMEM;
+
+	entry->data = *upd;
+	list_add_tail(&entry->list, &sess->updates);
+	sess->update_count++;
+	return 0;
+}
+
+/*
+ * Drops any pending update entries and re-emits the current session state
+ * (keyslots + non-zero properties) into the updates list. Must be called with
+ * sess->lock held. Used by dsm_set_token so a newly bound client observes the
+ * full state as a sequence of updates.
+ */
+static void dsm_snapshot_state_locked(struct dsm_session *sess)
+{
+	struct list_head *pos, *tmp;
+	struct keytable_key *key;
+	struct dsm_update_entry *entry;
+	struct dsm_update_s upd;
+	__u64 ts = ktime_get_ns();
+	__u32 i;
+
+	list_for_each_safe(pos, tmp, &sess->updates) {
+		entry = list_entry(pos, struct dsm_update_entry, list);
+		list_del(&entry->list);
+		kfree(entry);
+	}
+	sess->update_count = 0;
+
+	list_for_each_safe(pos, tmp, &sess->keys) {
+		key = list_entry(pos, struct keytable_key, list);
+		memset(&upd, 0, sizeof(upd));
+		upd.operation            = DSM_OP_ADD_KEYSLOT;
+		upd.keyslot.id           = key->id;
+		upd.keyslot.parity       = key->parity;
+		upd.keyslot.algo         = key->algo;
+		upd.keyslot.is_iv        = key->is_iv;
+		upd.keyslot.is_enc       = key->is_enc;
+		upd.keyslot.secure_level = key->secure_level;
+		upd.timestamp            = ts;
+		if (dsm_enqueue_update_locked(sess, &upd))
+			return;
+	}
+
+	for (i = 0; i < MAX_DSM_PROP; i++) {
+		if (sess->properties[i] == 0)
+			continue;
+		memset(&upd, 0, sizeof(upd));
+		upd.operation      = DSM_OP_PROPERTY;
+		upd.property.key   = i;
+		upd.property.value = sess->properties[i];
+		upd.timestamp      = ts;
+		if (dsm_enqueue_update_locked(sess, &upd))
+			return;
+	}
+}
+
 static long dsm_add_keyslot(struct dev_session *dev, union dsm_para *para)
 {
 	long r = 0;
 	struct keytable_key *key;
 	struct dsm_session *sess = dev->dsm;
+	struct dsm_update_s upd = { 0 };
+	bool do_wake = false;
 
 	if (!sess)
 		return -EBADFD;
@@ -193,10 +277,7 @@ static long dsm_add_keyslot(struct dev_session *dev, union dsm_para *para)
 		return -ENOMEM;
 
 	mutex_lock(&sess->lock);
-	if (dsm_find_keyslot_by_id(sess, para->keyslot.id)) {
-		kfree(key);
-		r = -EEXIST;
-	} else if (atomic_read(&sess->key_count) >= MAX_KEYSLOTS) {
+	if (atomic_read(&sess->key_count) >= MAX_KEYSLOTS) {
 		kfree(key);
 		r = -EOVERFLOW;
 	} else {
@@ -205,10 +286,25 @@ static long dsm_add_keyslot(struct dev_session *dev, union dsm_para *para)
 		key->algo = para->keyslot.algo;
 		key->is_iv = para->keyslot.is_iv;
 		key->is_enc = para->keyslot.is_enc;
+		key->secure_level = INVALID_SECURE_LEVEL;
 		list_add_tail(&key->list, &sess->keys);
 		atomic_inc(&sess->key_count);
+		if (atomic_read(&sess->ref_count) > 1) {
+			upd.operation        = DSM_OP_ADD_KEYSLOT;
+			upd.keyslot.id       = key->id;
+			upd.keyslot.parity   = key->parity;
+			upd.keyslot.algo     = key->algo;
+			upd.keyslot.is_iv    = key->is_iv;
+			upd.keyslot.is_enc   = key->is_enc;
+			upd.keyslot.secure_level = key->secure_level;
+			upd.timestamp        = ktime_get_ns();
+			if (!dsm_enqueue_update_locked(sess, &upd))
+				do_wake = true;
+		}
 	}
 	mutex_unlock(&sess->lock);
+	if (do_wake)
+		wake_up_interruptible(&sess->update_waitq);
 	return r;
 }
 
@@ -217,6 +313,9 @@ static long dsm_del_keyslot(struct dev_session *dev, union dsm_para *para)
 	long r = -ENOKEY;
 	struct dsm_session *sess = dev->dsm;
 	struct keytable_key *key;
+	struct list_head *pos, *tmp;
+	struct dsm_update_s upd = { 0 };
+	bool do_wake = false;
 
 	if (!sess)
 		return -EBADFD;
@@ -225,14 +324,26 @@ static long dsm_del_keyslot(struct dev_session *dev, union dsm_para *para)
 		return -EPERM;
 
 	mutex_lock(&sess->lock);
-	key = dsm_find_keyslot_by_id(sess, para->keyslot.id);
-	if (key) {
+	/* id is not unique, so a delete-by-id removes every matching slot. */
+	list_for_each_safe(pos, tmp, &sess->keys) {
+		key = list_entry(pos, struct keytable_key, list);
+		if (key->id != para->keyslot.id)
+			continue;
+		if (atomic_read(&sess->ref_count) > 1) {
+			upd.operation  = DSM_OP_REMOVE_KEYSLOT;
+			upd.keyslot.id = key->id;
+			upd.timestamp  = ktime_get_ns();
+			if (!dsm_enqueue_update_locked(sess, &upd))
+				do_wake = true;
+		}
 		list_del(&key->list);
 		kfree(key);
 		atomic_dec(&sess->key_count);
 		r = 0;
 	}
 	mutex_unlock(&sess->lock);
+	if (do_wake)
+		wake_up_interruptible(&sess->update_waitq);
 	return r;
 }
 
@@ -247,9 +358,22 @@ static long dsm_set_token(struct dev_session *dev, union dsm_para *para)
 	mutex_lock(&sessions_lock);
 	sess = dsm_find_session_by_token(para->session.token);
 	if (sess) {
+		/*
+		 * Take sess->lock before bumping ref_count so that any
+		 * mutating op concurrently running under sess->lock sees
+		 * ref_count == 1 and skips dispatch. We then snapshot the
+		 * current state and bump ref_count atomically with the
+		 * snapshot, ensuring post-bind ops either came before
+		 * (captured in snapshot) or after (enqueued as new events)
+		 * the snapshot — no duplicates, no gaps.
+		 */
+		mutex_lock(&sess->lock);
+		dsm_snapshot_state_locked(sess);
 		atomic_inc(&sess->ref_count);
+		mutex_unlock(&sess->lock);
 		dev->dsm = sess;
 		dev->role = DSM_ROLE_CLIENT;
+		wake_up_interruptible(&sess->update_waitq);
 		r = 0;
 	}
 	mutex_unlock(&sessions_lock);
@@ -284,6 +408,8 @@ static long dsm_get_keyslot_list(struct dev_session *dev, union dsm_para *para)
 static long dsm_set_property(struct dev_session *dev, union dsm_para *para)
 {
 	struct dsm_session *sess = dev->dsm;
+	struct dsm_update_s upd = { 0 };
+	bool do_wake = false;
 
 	if (!sess)
 		return -EINVAL;
@@ -293,7 +419,17 @@ static long dsm_set_property(struct dev_session *dev, union dsm_para *para)
 
 	mutex_lock(&sess->lock);
 	sess->properties[para->property.key] = para->property.value;
+	if (atomic_read(&sess->ref_count) > 1) {
+		upd.operation      = DSM_OP_PROPERTY;
+		upd.property.key   = para->property.key;
+		upd.property.value = para->property.value;
+		upd.timestamp      = ktime_get_ns();
+		if (!dsm_enqueue_update_locked(sess, &upd))
+			do_wake = true;
+	}
 	mutex_unlock(&sess->lock);
+	if (do_wake)
+		wake_up_interruptible(&sess->update_waitq);
 	return 0;
 }
 
@@ -313,10 +449,149 @@ static long dsm_get_property(struct dev_session *dev, union dsm_para *para)
 	return 0;
 }
 
+static long dsm_add_keyslot_v2(struct dev_session *dev, union dsm_para *para)
+{
+	long r = 0;
+	struct keytable_key *key;
+	struct dsm_session *sess = dev->dsm;
+	struct dsm_update_s upd = { 0 };
+	bool do_wake = false;
+
+	if (!sess)
+		return -EBADFD;
+
+	if (dev->role != DSM_ROLE_OWNER)
+		return -EPERM;
+
+	key = kzalloc(sizeof(*key), GFP_KERNEL);
+	if (!key)
+		return -ENOMEM;
+
+	mutex_lock(&sess->lock);
+	if (atomic_read(&sess->key_count) >= MAX_KEYSLOTS) {
+		kfree(key);
+		r = -EOVERFLOW;
+	} else {
+		key->id           = para->keyslot_v2.id;
+		key->parity       = para->keyslot_v2.parity;
+		key->algo         = para->keyslot_v2.algo;
+		key->is_iv        = para->keyslot_v2.is_iv;
+		key->is_enc       = para->keyslot_v2.is_enc;
+		key->secure_level = para->keyslot_v2.secure_level;
+		list_add_tail(&key->list, &sess->keys);
+		atomic_inc(&sess->key_count);
+		if (atomic_read(&sess->ref_count) > 1) {
+			upd.operation           = DSM_OP_ADD_KEYSLOT;
+			upd.keyslot.id          = key->id;
+			upd.keyslot.parity      = key->parity;
+			upd.keyslot.algo        = key->algo;
+			upd.keyslot.is_iv       = key->is_iv;
+			upd.keyslot.is_enc      = key->is_enc;
+			upd.keyslot.secure_level = key->secure_level;
+			upd.timestamp           = ktime_get_ns();
+			if (!dsm_enqueue_update_locked(sess, &upd))
+				do_wake = true;
+		}
+	}
+	mutex_unlock(&sess->lock);
+	if (do_wake)
+		wake_up_interruptible(&sess->update_waitq);
+	return r;
+}
+
+static long dsm_get_keyslot_list_v2(struct dev_session *dev, union dsm_para *para)
+{
+	struct dsm_session *sess = dev->dsm;
+	__u32 i = 0;
+	struct list_head *pos, *tmp;
+	struct keytable_key *key;
+
+	if (!sess)
+		return -EINVAL;
+
+	mutex_lock(&sess->lock);
+	list_for_each_safe(pos, tmp, &sess->keys) {
+		key = list_entry(pos, struct keytable_key, list);
+		para->keyslot_list_v2.keyslots[i].id           = key->id;
+		para->keyslot_list_v2.keyslots[i].parity       = key->parity;
+		para->keyslot_list_v2.keyslots[i].algo         = key->algo;
+		para->keyslot_list_v2.keyslots[i].is_iv        = key->is_iv;
+		para->keyslot_list_v2.keyslots[i].is_enc       = key->is_enc;
+		para->keyslot_list_v2.keyslots[i].secure_level = key->secure_level;
+		para->keyslot_list_v2.keyslots[i].reserved[0]  = 0;
+		para->keyslot_list_v2.keyslots[i].reserved[1]  = 0;
+		i++;
+	}
+	para->keyslot_list_v2.count      = atomic_read(&sess->key_count);
+	para->keyslot_list_v2.reserved[0] = 0;
+	para->keyslot_list_v2.reserved[1] = 0;
+	mutex_unlock(&sess->lock);
+	return 0;
+}
+
 /* ------------------------------------------------------------------
  * File operations for the device
  * ------------------------------------------------------------------
  */
+static bool dsm_sess_has_updates(struct dev_session *dev)
+{
+	return dev->dsm && dev->dsm->update_count > 0;
+}
+
+static ssize_t dsm_read(struct file *filp, char __user *buf,
+			size_t count, loff_t *ppos)
+{
+	struct dev_session *dev = filp->private_data;
+	struct dsm_session *sess;
+	size_t record_size = sizeof(struct dsm_update_s);
+	size_t n_read = 0;
+	struct dsm_update_entry *entry;
+
+	if (!dev || !dev->dsm)
+		return -EINVAL;
+	if (count < record_size)
+		return -EINVAL;
+
+	if (wait_event_interruptible(dev->dsm->update_waitq,
+				     dsm_sess_has_updates(dev)))
+		return -ERESTARTSYS;
+
+	sess = dev->dsm;
+	mutex_lock(&sess->lock);
+	while (n_read + record_size <= count && !list_empty(&sess->updates)) {
+		entry = list_first_entry(&sess->updates,
+					 struct dsm_update_entry, list);
+		list_del(&entry->list);
+		sess->update_count--;
+		mutex_unlock(&sess->lock);
+
+		if (copy_to_user(buf + n_read, &entry->data, record_size)) {
+			kfree(entry);
+			return -EFAULT;
+		}
+		kfree(entry);
+		n_read += record_size;
+
+		mutex_lock(&sess->lock);
+	}
+	mutex_unlock(&sess->lock);
+	return (ssize_t)n_read;
+}
+
+static __poll_t dsm_poll(struct file *filp, poll_table *wait)
+{
+	struct dev_session *dev = filp->private_data;
+
+	if (!dev || !dev->dsm)
+		return (__poll_t)EPOLLERR;
+
+	poll_wait(filp, &dev->dsm->update_waitq, wait);
+
+	if (dev->dsm->update_count > 0)
+		return EPOLLIN | EPOLLRDNORM;
+	return 0;
+}
+
 int dsm_open(struct inode *inode, struct file *filp)
 {
 	struct dev_session *dev = NULL;
@@ -386,6 +661,12 @@ long dsm_ioctl(struct file *filp, unsigned int cmd, unsigned long userdata)
 	case DSM_IOC_GET_PROPERTY:
 		retval = dsm_get_property(dev, ppara);
 		break;
+	case DSM_IOC_ADD_KEYSLOT_V2:
+		retval = dsm_add_keyslot_v2(dev, ppara);
+		break;
+	case DSM_IOC_GET_KEYSLOT_LIST_V2:
+		retval = dsm_get_keyslot_list_v2(dev, ppara);
+		break;
 	default:
 		retval = -EINVAL;
 		break;
@@ -409,12 +690,14 @@ static long dsm_compat_ioctl(struct file *file, unsigned int cmd, ulong arg)
 #endif
 
 const struct file_operations dsm_fops = {
-	.owner = THIS_MODULE,
-	.open = dsm_open,
-	.release = dsm_close,
+	.owner          = THIS_MODULE,
+	.open           = dsm_open,
+	.release        = dsm_close,
+	.read           = dsm_read,
+	.poll           = dsm_poll,
 	.unlocked_ioctl = dsm_ioctl,
 #ifdef CONFIG_COMPAT
-	.compat_ioctl = dsm_compat_ioctl,
+	.compat_ioctl   = dsm_compat_ioctl,
 #endif
 };
 
@@ -450,9 +733,10 @@ static ssize_t usage_show(const struct class *class,
 			APPEND_ATTR_BUF("parity: 0x%x, algo: %d, ",
 				key->parity,
 				key->algo)
-			APPEND_ATTR_BUF("is_iv: %d, is_enc: %d\n",
+			APPEND_ATTR_BUF("is_iv: %d, is_enc: %d, sec: %d\n",
 				key->is_iv,
-				key->is_enc)
+				key->is_enc,
+				key->secure_level)
 		}
 	}
 	mutex_unlock(&sessions_lock);

@@ -9,6 +9,7 @@
 #include <sound/soc.h>
 #include <sound/pcm.h>
 #include <sound/control.h>
+#include <dt-bindings/display/meson-conn-ids.h>
 
 /* mpll clk range from 5M to 500M */
 #define AML_MPLL_FREQ_MIN   5000000
@@ -318,10 +319,10 @@ void iec_get_channel_status_info(struct iec958_chsts *chsts,
 				 unsigned int cp_bit);
 
 void spdif_notify_to_hdmitx(struct snd_pcm_substream *substream,
-			    enum aud_codec_types codec_type);
-void notify_hdmitx_to_prepare(void);
+			    enum aud_codec_types codec_type, int cmd_id);
+void notify_hdmitx_to_prepare(int cmd_id);
 
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
+#ifdef CONFIG_AMLOGIC_MESON_TX_AUDIO
 int aml_get_hdmi_out_audio(struct snd_kcontrol *kcontrol,
 			   struct snd_ctl_elem_value *ucontrol);
 int aml_set_hdmi_out_audio(struct snd_kcontrol *kcontrol,

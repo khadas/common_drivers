@@ -33,5 +33,9 @@ struct aml_card_info {
 enum hdmitx_src get_hdmitx_audio_src(struct snd_soc_card *card);
 enum aud_codec_types get_i2s2hdmitx_audio_format(struct snd_soc_card *card);
 int get_hdmitx_i2s_mask(struct snd_soc_card *card);
-
+#ifdef CONFIG_AMLOGIC_DPTX
+enum aud_codec_types get_i2s2dptx_audio_format(struct snd_soc_card *card);
+enum hdmitx_src get_dp_tx_audio_src(struct snd_soc_card *card);
+int get_dptx_i2s_mask(struct snd_soc_card *card);
+#endif
 #endif /* __AML_CARD_H_ */

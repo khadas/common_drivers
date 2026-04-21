@@ -29,6 +29,7 @@
 #include <linux/amlogic/cpu_version.h>
 
 #include <linux/amlogic/media/vout/hdmitx_common/hdmitx.h>
+#include <linux/amlogic/media/vout/meson_tx_audio/meson_tx_audio.h>
 #include <linux/amlogic/media/sound/aout_notify.h>
 #include <linux/amlogic/cpu_version.h>
 #include <asm/div64.h>
@@ -2159,6 +2160,63 @@ static void set_aud_param_ch_status(struct iec958_chsts *chsts,
 	aud_param->status[3] = (chsts->chstat1_l >> 8) & 0xff;
 }
 
+#ifdef CONFIG_AMLOGIC_DPTX
+static int dp_i2s_audio_params(struct aml_tdm *p_tdm, struct snd_pcm_substream *substream)
+{
+	struct snd_pcm_runtime *runtime = substream->runtime;
+	struct snd_soc_pcm_runtime *rtd = substream->private_data;
+	int bit_depth = 16, separated = 0;
+
+	/* i2s source to hdmix */
+	if (get_dp_tx_audio_src(rtd->card) == (p_tdm->id + HDMITX_SRC_TDM_A)) {
+		enum aud_codec_types codec_type = get_i2s2dptx_audio_format(rtd->card);
+		int i2s_out_data_lane_mask = get_dptx_i2s_mask(rtd->card);
+		unsigned int event_type = 0;
+		struct iec958_chsts chsts;
+		struct aud_para aud_param;
+
+		/* notify HDMITX to disable audio packet */
+		/*todo*/
+		notify_hdmitx_to_prepare(CONN_DPTX_AUDIO_0);
+		memset(&aud_param, 0, sizeof(aud_param));
+		aud_param.rate = runtime->rate;
+		aud_param.size = runtime->sample_bits;
+		if (codec_type == AUD_CODEC_TYPE_STEREO_PCM) {
+			aud_param.chs  = 2;
+		if (i2s_out_data_lane_mask == 0)
+			aud_param.i2s_ch_mask = 0x1;
+		else
+			aud_param.i2s_ch_mask = (u8)i2s_out_data_lane_mask;
+		} else {
+			aud_param.chs  = runtime->channels;
+			aud_param.i2s_ch_mask = (1 << (runtime->channels / 2)) - 1;
+		}
+		aud_param.aud_src_if = AUD_SRC_IF_I2S;
+
+		memset(&chsts, 0, sizeof(chsts));
+		separated = p_tdm->chipinfo->separate_tohdmitx_en;
+		dev_dbg(substream->pcm->card->dev,
+			"notify tdm to dptx,id %d codec_type %d, chs %d, ch_mask %d\n",
+			p_tdm->id, codec_type, aud_param.chs, aud_param.i2s_ch_mask);
+		dp_to_hdmitx_ctrl(separated, p_tdm->id, p_tdm->clk_sel);
+
+		if (codec_type == AUD_CODEC_TYPE_TRUEHD)
+			event_type = AOUT_EVENT_RAWDATA_MAT_MLP;
+		else if (codec_type == AUD_CODEC_TYPE_DTS_HD_MA)
+			event_type = AOUT_EVENT_RAWDATA_DTS_HD_MA;
+		else
+			event_type = AOUT_EVENT_IEC_60958_PCM;
+		iec_get_channel_status_info(&chsts, codec_type,
+			runtime->rate, bit_depth, 0, 0);
+		set_aud_param_ch_status(&chsts, &aud_param);
+#ifdef CONFIG_AMLOGIC_MESON_TX_AUDIO
+		meson_tx_set_audio_mode(CONN_HDMITX_AUDIO, event_type, &aud_param);
+#endif
+	}
+	return 0;
+}
+#endif
+
 static int aml_dai_tdm_prepare(struct snd_pcm_substream *substream,
 			       struct snd_soc_dai *cpu_dai)
 {
@@ -2192,7 +2250,7 @@ static int aml_dai_tdm_prepare(struct snd_pcm_substream *substream,
 			struct aud_para aud_param;
 
 			/* notify HDMITX to disable audio packet */
-			notify_hdmitx_to_prepare();
+			notify_hdmitx_to_prepare(CONN_HDMITX_AUDIO);
 			memset(&aud_param, 0, sizeof(aud_param));
 			aud_param.rate = runtime->rate;
 			aud_param.size = runtime->sample_bits;
@@ -2224,11 +2282,13 @@ static int aml_dai_tdm_prepare(struct snd_pcm_substream *substream,
 			iec_get_channel_status_info(&chsts, codec_type,
 				runtime->rate, bit_depth, 0, 0);
 			set_aud_param_ch_status(&chsts, &aud_param);
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
-			aout_notifier_call_chain(event_type, &aud_param);
+#ifdef CONFIG_AMLOGIC_MESON_TX_AUDIO
+			meson_tx_set_audio_mode(CONN_HDMITX_AUDIO, event_type, &aud_param);
 #endif
 		}
-
+#ifdef CONFIG_AMLOGIC_DPTX
+		dp_i2s_audio_params(p_tdm, substream);
+#endif
 		fifo_id = aml_frddr_get_fifo_id(fr);
 		aml_tdm_fifo_ctrl(p_tdm->actrl,
 			bit_depth,

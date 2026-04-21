@@ -29,6 +29,11 @@
 #include <linux/gpio.h>
 
 #include <linux/amlogic/media/sound/hdmi_earc.h>
+
+#ifdef CONFIG_AMLOGIC_MESON_TX_AUDIO
+#include <linux/amlogic/media/vout/meson_tx_audio/meson_tx_audio.h>
+#endif
+
 #include "resample.h"
 #include "ddr_mngr.h"
 #include "earc_hw.h"
@@ -46,10 +51,6 @@
 #if (defined CONFIG_AMLOGIC_MEDIA_TVIN_HDMI ||\
 		defined CONFIG_AMLOGIC_MEDIA_TVIN_HDMI_MODULE)
 #include <linux/amlogic/media/frame_provider/tvin/tvin.h>
-#endif
-
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
-#include <linux/amlogic/media/vout/hdmitx_common/hdmitx.h>
 #endif
 
 #define DRV_NAME "EARC"
@@ -806,9 +807,9 @@ static irqreturn_t earc_rx_isr(int irq, void *data)
 			u8 status = earcrx_cmdc_get_tx_stat_bits(p_earc->rx_cmdc_map);
 
 			/* bit 1: HDMI_HPD, bit 7: EARC_VALID */
-			#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
+			#ifdef CONFIG_AMLOGIC_MESON_TX_AUDIO
 			if (status == 0x81 && p_earc->bit_status_check == 0x80) {
-				hdmitx_ext_plugin_handler();
+				meson_tx_earc_hpd_process(CONN_HDMITX_AUDIO);
 				dev_info(p_earc->dev, "hdmitx ext plugin handler\n");
 			}
 			#endif
@@ -3353,7 +3354,7 @@ static const struct of_device_id earc_device_id[] = {
 
 MODULE_DEVICE_TABLE(of, earc_device_id);
 
-#ifdef CONFIG_AMLOGIC_HDMITX21
+#ifdef CONFIG_AMLOGIC_MESON_TX_AUDIO
 static void earc_hdmitx_hpdst(bool st)
 {
 	struct earc *p_earc = s_earc;
@@ -3822,8 +3823,8 @@ static int earc_platform_probe(struct platform_device *pdev)
 	if (!IS_ERR_OR_NULL(p_earc->rx_top_map)) {
 		p_earc->rx_ui_flag = 1;
 		earcrx_cmdc_setup(p_earc);
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
-		register_earcrx_callback(earc_hdmitx_hpdst);
+#ifdef CONFIG_AMLOGIC_MESON_TX_AUDIO
+		meson_tx_register_earc_hpd_cb(CONN_HDMITX_AUDIO, earc_hdmitx_hpdst);
 #endif
 		p_earc->rx_latency = EARCRX_DEFAULT_LATENCY;
 		for (i = 0; i < sizeof(default_rx_cds) / sizeof(u8); i++)
@@ -3857,9 +3858,9 @@ static int earc_platform_probe(struct platform_device *pdev)
 
 static void earc_platform_remove(struct platform_device *pdev)
 {
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
+#ifdef CONFIG_AMLOGIC_MESON_TX_AUDIO
 	if (!IS_ERR_OR_NULL(s_earc->rx_top_map))
-		unregister_earcrx_callback();
+		meson_tx_unregister_earc_hpd_cb(CONN_HDMITX_AUDIO);
 #endif
 #ifdef CONFIG_AMLOGIC_MEDIA_TVIN_HDMI
 	if (!IS_ERR_OR_NULL(s_earc->tx_top_map))

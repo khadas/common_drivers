@@ -87,5 +87,10 @@ void spdifin_set_src(int src);
 void aml_spdifin_sample_mode_filter_en(void);
 int get_spdif_to_hdmitx_id(void);
 void set_spdif_to_hdmitx_id(int spdif_id);
+void enable_spdif_to_dptx_dat(bool enable);
+void enable_spdif_to_dptx_clk(bool enable);
+void enable_spdifout_to_dptx(int separated);
+void set_spdif_to_dptx_id(int spdif_id);
+int get_spdif_to_dptx_id(void);
 
 #endif

@@ -8,10 +8,11 @@
 #define pr_fmt(fmt) "iec_info: " fmt
 
 #include <sound/asoundef.h>
-
 #include <linux/amlogic/media/sound/aout_notify.h>
-#include "iec_info.h"
 #include <linux/amlogic/media/vout/hdmitx_common/hdmitx.h>
+#include <linux/amlogic/media/vout/meson_tx_audio/meson_tx_audio.h>
+#include "iec_info.h"
+
 
 const struct soc_enum audio_coding_type_enum =
 	SOC_ENUM_SINGLE(SND_SOC_NOPM, 0, ARRAY_SIZE(audio_coding_type_names),
@@ -502,9 +503,12 @@ void iec_get_channel_status_info(struct iec958_chsts *chsts,
 }
 
 void spdif_notify_to_hdmitx(struct snd_pcm_substream *substream,
-			    enum aud_codec_types codec_type)
+			    enum aud_codec_types codec_type, int cmd_id)
 {
 	struct aud_para aud_param;
+#ifdef CONFIG_AMLOGIC_MESON_TX_AUDIO
+	int out_type = 0;
+#endif
 
 	memset(&aud_param, 0, sizeof(aud_param));
 
@@ -514,52 +518,46 @@ void spdif_notify_to_hdmitx(struct snd_pcm_substream *substream,
 	aud_param.i2s_ch_mask = 0x1;
 	aud_param.aud_src_if = AUD_SRC_IF_SPDIF;
 
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
+#ifdef CONFIG_AMLOGIC_MESON_TX_AUDIO
 	if (codec_type == AUD_CODEC_TYPE_AC3) {
-		aout_notifier_call_chain(AOUT_EVENT_RAWDATA_AC_3,
-					 &aud_param);
+		out_type = AOUT_EVENT_RAWDATA_AC_3;
 	} else if (codec_type == AUD_CODEC_TYPE_DTS) {
-		aout_notifier_call_chain(AOUT_EVENT_RAWDATA_DTS,
-					 &aud_param);
+		out_type = AOUT_EVENT_RAWDATA_DTS;
 	} else if (codec_type == AUD_CODEC_TYPE_EAC3) {
-		aout_notifier_call_chain(AOUT_EVENT_RAWDATA_DOBLY_DIGITAL_PLUS,
-					 &aud_param);
+		out_type = AOUT_EVENT_RAWDATA_DOBLY_DIGITAL_PLUS;
 	} else if (codec_type == AUD_CODEC_TYPE_DTS_HD) {
 		aud_param.fifo_rst = 1;
-		aout_notifier_call_chain(AOUT_EVENT_RAWDATA_DTS_HD,
-					 &aud_param);
+		out_type = AOUT_EVENT_RAWDATA_DTS_HD;
 	} else if (codec_type == AUD_CODEC_TYPE_TRUEHD) {
 		aud_param.fifo_rst = 1;
-		aout_notifier_call_chain(AOUT_EVENT_RAWDATA_MAT_MLP,
-					 &aud_param);
+		out_type = AOUT_EVENT_RAWDATA_MAT_MLP;
 	} else if (codec_type == AUD_CODEC_TYPE_DTS_HD_MA) {
-		aout_notifier_call_chain(AOUT_EVENT_RAWDATA_DTS_HD_MA,
-					 &aud_param);
+		out_type = AOUT_EVENT_RAWDATA_DTS_HD_MA;
 	} else {
-		aout_notifier_call_chain(AOUT_EVENT_IEC_60958_PCM,
-					 &aud_param);
+		out_type = AOUT_EVENT_IEC_60958_PCM;
 	}
+	meson_tx_set_audio_mode(cmd_id, out_type, &aud_param);
 #endif
 }
 
 /* notify hdmitx to prepare for changing audio format or settings */
-void notify_hdmitx_to_prepare(void)
+void notify_hdmitx_to_prepare(int cmd_id)
 {
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
+#ifdef CONFIG_AMLOGIC_MESON_TX_AUDIO
 	struct aud_para aud_param;
 
 	memset(&aud_param, 0, sizeof(aud_param));
 	aud_param.prepare = true;
-	aout_notifier_call_chain(AOUT_EVENT_IEC_60958_PCM, &aud_param);
+	meson_tx_set_audio_mode(cmd_id, AOUT_EVENT_IEC_60958_PCM, &aud_param);
 #endif
 }
 
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
+#ifdef CONFIG_AMLOGIC_MESON_TX_AUDIO
 /* call HDMITX API to enable/disable internal audio out */
 int aml_get_hdmi_out_audio(struct snd_kcontrol *kcontrol,
 			   struct snd_ctl_elem_value *ucontrol)
 {
-	ucontrol->value.integer.value[0] = !hdmitx_ext_get_audio_status();
+	ucontrol->value.integer.value[0] = !meson_tx_get_audio_status(CONN_HDMITX_AUDIO);
 
 	return 0;
 }
@@ -570,7 +568,7 @@ int aml_set_hdmi_out_audio(struct snd_kcontrol *kcontrol,
 	bool mute = ucontrol->value.integer.value[0];
 
 	pr_info("hdmitx set mute: %d\n", mute);
-	hdmitx_ext_set_audio_output(!mute);
+	meson_tx_mute_audio(CONN_HDMITX_AUDIO, !mute);
 	return 0;
 }
 #endif

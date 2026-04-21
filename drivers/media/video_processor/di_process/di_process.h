@@ -38,6 +38,11 @@ enum di_backend_transform_t {
 	DI_BACKEND_TRANSFORM_270 = 7,
 };
 
+enum dpss_private_flag_t {
+	DPSS_PRIVATE_FLAG_NEED_UPDATE = 1,
+	DPSS_PRIVATE_FLAG_MAX,
+};
+
 struct di_process_port_s {
 	const char *name;
 	u32 index;
@@ -56,7 +61,12 @@ struct frame_info_t {
 	u32 need_bypass;
 	u32 is_tvp;
 	u32 transform;
-	u32 reserved[13];
+	u32 dst_x;
+	u32 dst_y;
+	u32 dst_w;
+	u32 dst_h;
+	u32 private_flag;
+	u32 reserved[8];
 };
 
 struct received_frame_t {

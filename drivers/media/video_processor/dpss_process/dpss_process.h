@@ -34,6 +34,11 @@
 #define DISPLAY_SPEED_MASK       0
 #define ROTATE_POOL_SIZE  4
 
+enum dpss_private_flag_t {
+	DPSS_PRIVATE_FLAG_NEED_UPDATE = 1,
+	DPSS_PRIVATE_FLAG_MAX,
+};
+
 struct frame_info_t {
 	u32 in_fd;
 	u32 out_fd;
@@ -48,7 +53,8 @@ struct frame_info_t {
 	u32 dst_y;
 	u32 dst_w;
 	u32 dst_h;
-	u32 reserved[9];
+	u32 private_flag;
+	u32 reserved[8];
 };
 
 struct received_frame_t {

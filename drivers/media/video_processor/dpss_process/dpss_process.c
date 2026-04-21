@@ -2837,7 +2837,7 @@ static int dpss_process_set_frame(struct dpss_process_dev *dev, struct frame_inf
 		is_dtv_src = true;
 	vf->dpss_flg |= DPSS_FLG_SET_DPSS_PROCESS;
 	dp_print(dev->index, PRINT_OTHER,
-		"%s:len=%d,fd=%d,frame_index=%d,file=%px,file_count=%ld,transform=%d vf_ext:%d.\n",
+		"%s:len =%d,fd=%d,frame_index=%d,file_vf=%px,file_count=%ld,transform=%d,private_flag=%x,vf_ext:%d.\n",
 		__func__,
 		kfifo_len(&dev->receive_q),
 		frame_info->in_fd,
@@ -2845,6 +2845,7 @@ static int dpss_process_set_frame(struct dpss_process_dev *dev, struct frame_inf
 		file_vf,
 		file_count(file_vf),
 		frame_info->transform,
+		frame_info->private_flag,
 		vf->flag_ext);
 
 	dp_print(dev->index, PRINT_OTHER,
@@ -3130,7 +3131,8 @@ static int dpss_process_set_frame(struct dpss_process_dev *dev, struct frame_inf
 	frame_index = vf->frame_index;
 	dev->last_vf = *vf;
 
-	if (dev->last_file == file_vf) {
+	if (dev->last_file == file_vf &&
+		!(frame_info->private_flag & DPSS_PRIVATE_FLAG_NEED_UPDATE)) {
 		if (dev->last_frame_bypass) {
 			dp_print(dev->index, PRINT_OTHER, "repeat:last bypass, continue bypass\n");
 			display_original_frame(dev, frame_info, file_vf, vf);

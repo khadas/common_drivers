@@ -190,6 +190,12 @@ struct aml_card_data {
 	enum aud_codec_types hdmi_audio_type;
 	enum hdmitx_src hdmitx_src;
 	int i2s_to_hdmitx_mask;
+
+#ifdef CONFIG_AMLOGIC_DPTX
+	enum aud_codec_types dp_audio_type;
+	enum hdmitx_src dp_tx_src;
+	int i2s_to_dp_tx_mask;
+#endif
 	int ai_sort_ret;
 #ifdef CONFIG_AMLOGIC_AUDIO_CUT
 	enum audio_digital_mode dgt_mod;
@@ -244,6 +250,29 @@ int get_hdmitx_i2s_mask(struct snd_soc_card *card)
 	return priv->i2s_to_hdmitx_mask;
 }
 
+#ifdef CONFIG_AMLOGIC_DPTX
+enum aud_codec_types get_i2s2dptx_audio_format(struct snd_soc_card *card)
+{
+	struct aml_card_data *priv = aml_card_to_priv(card);
+
+	return priv->hdmi_audio_type;
+}
+
+enum hdmitx_src get_dp_tx_audio_src(struct snd_soc_card *card)
+{
+	struct aml_card_data *priv = aml_card_to_priv(card);
+
+	return priv->dp_tx_src;
+}
+
+int get_dptx_i2s_mask(struct snd_soc_card *card)
+{
+	struct aml_card_data *priv = aml_card_to_priv(card);
+
+	return priv->i2s_to_dp_tx_mask;
+}
+#endif
+
 static const unsigned int headphone_cable[] = {
 	EXTCON_JACK_HEADPHONE,
 	EXTCON_NONE,
@@ -276,7 +305,11 @@ static int aml_audio_hal_format_get_enum(struct snd_kcontrol *kcontrol,
 	struct snd_soc_card *card = snd_kcontrol_chip(kcontrol);
 	struct aml_card_data *p_aml_audio;
 
+	if (!card)
+		return 0;
 	p_aml_audio = snd_soc_card_get_drvdata(card);
+	if (!p_aml_audio)
+		return 0;
 	ucontrol->value.integer.value[0] = p_aml_audio->hal_fmt;
 
 	return 0;
@@ -288,10 +321,16 @@ static int aml_audio_hal_format_set_enum(struct snd_kcontrol *kcontrol,
 	struct snd_soc_card *card = snd_kcontrol_chip(kcontrol);
 	struct aml_card_data *p_aml_audio;
 	int hal_format = ucontrol->value.integer.value[0];
-	struct snd_card *snd = card->snd_card;
+	struct snd_card *snd;
 
+	if (!card)
+		return 0;
 	p_aml_audio = snd_soc_card_get_drvdata(card);
-
+	snd = card->snd_card;
+	if (!snd)
+		return 0;
+	if (!p_aml_audio)
+		return 0;
 	audio_send_uevent(snd->ctl_dev, AUDIO_SPDIF_FMT_EVENT, hal_format);
 	pr_debug("update audio atmos flag! audio_type = %d\n", hal_format);
 
@@ -308,7 +347,11 @@ static int aml_audio_digital_mode_get_enum(struct snd_kcontrol *kcontrol,
 	struct snd_soc_card *card = snd_kcontrol_chip(kcontrol);
 	struct aml_card_data *p_aml_audio;
 
+	if (!card)
+		return 0;
 	p_aml_audio = snd_soc_card_get_drvdata(card);
+	if (!p_aml_audio)
+		return 0;
 	ucontrol->value.integer.value[0] = p_aml_audio->dgt_mod;
 
 	return 0;
@@ -321,7 +364,11 @@ static int aml_audio_digital_mode_set_enum(struct snd_kcontrol *kcontrol,
 	struct aml_card_data *p_aml_audio;
 	int digital_mode = ucontrol->value.integer.value[0];
 
+	if (!card)
+		return 0;
 	p_aml_audio = snd_soc_card_get_drvdata(card);
+	if (!p_aml_audio)
+		return 0;
 	pr_info("update audio digital mode! digital_mode = %d\n", digital_mode);
 
 	if (p_aml_audio->dgt_mod != digital_mode)
@@ -336,7 +383,12 @@ static int aml_audio_drc_control_get(struct snd_kcontrol *kcontrol,
 	struct snd_soc_card *card = snd_kcontrol_chip(kcontrol);
 	struct aml_card_data *p_aml_audio;
 
+	if (!card)
+		return 0;
 	p_aml_audio = snd_soc_card_get_drvdata(card);
+	if (!p_aml_audio)
+		return 0;
+
 	ucontrol->value.integer.value[0] = p_aml_audio->drc_control;
 
 	return 0;
@@ -349,8 +401,12 @@ static int aml_audio_drc_control_set(struct snd_kcontrol *kcontrol,
 	struct aml_card_data *p_aml_audio;
 	int drc_control = ucontrol->value.integer.value[0];
 
+	if (!card)
+		return 0;
 	p_aml_audio = snd_soc_card_get_drvdata(card);
 	pr_debug("update audio drc mode! drc_control = %d.\n", drc_control);
+	if (!p_aml_audio)
+		return 0;
 
 	if (p_aml_audio->drc_control != drc_control)
 		p_aml_audio->drc_control = drc_control;
@@ -364,7 +420,11 @@ static int aml_audio_output_select_get_enum(struct snd_kcontrol *kcontrol,
 	struct snd_soc_card *card = snd_kcontrol_chip(kcontrol);
 	struct aml_card_data *p_aml_audio;
 
+	if (!card)
+		return 0;
 	p_aml_audio = snd_soc_card_get_drvdata(card);
+	if (!p_aml_audio)
+		return 0;
 	ucontrol->value.integer.value[0] = p_aml_audio->output_sel;
 
 	return 0;
@@ -377,7 +437,11 @@ static int aml_audio_output_select_set_enum(struct snd_kcontrol *kcontrol,
 	struct aml_card_data *p_aml_audio;
 	int audio_output = ucontrol->value.integer.value[0];
 
+	if (!card)
+		return 0;
 	p_aml_audio = snd_soc_card_get_drvdata(card);
+	if (!p_aml_audio)
+		return 0;
 	pr_debug("update audio output select! audio_output = %d.\n", audio_output);
 
 	if (p_aml_audio->output_sel != audio_output)
@@ -406,13 +470,18 @@ static int aml_media_video_delay_get_enum(struct snd_kcontrol *kcontrol,
 }
 #endif
 
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
+#ifdef CONFIG_AMLOGIC_MESON_TX_AUDIO
 static int i2s_to_hdmitx_format_get_enum(struct snd_kcontrol *kcontrol,
 				struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_card *card = snd_kcontrol_chip(kcontrol);
-	struct aml_card_data *card_data = snd_soc_card_get_drvdata(card);
+	struct aml_card_data *card_data;
 
+	if (!card)
+		return 0;
+	card_data = snd_soc_card_get_drvdata(card);
+	if (!card_data)
+		return 0;
 	ucontrol->value.enumerated.item[0] = card_data->hdmi_audio_type;
 	return 0;
 }
@@ -421,8 +490,14 @@ static int i2s_to_hdmitx_format_put_enum(struct snd_kcontrol *kcontrol,
 				struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_card *card = snd_kcontrol_chip(kcontrol);
-	struct aml_card_data *card_data = snd_soc_card_get_drvdata(card);
+	struct aml_card_data *card_data;
 	int index = ucontrol->value.enumerated.item[0];
+
+	if (!card)
+		return 0;
+	card_data = snd_soc_card_get_drvdata(card);
+	if (!card_data)
+		return 0;
 
 	if (index >= AUD_CODEC_TYPE_OBA) {
 		pr_err("bad parameter for i2s2hdmitx format set: %d\n", index);
@@ -438,7 +513,13 @@ static int i2s_to_hdmitx_mask_get_enum(struct snd_kcontrol *kcontrol,
 				struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_card *card = snd_kcontrol_chip(kcontrol);
-	struct aml_card_data *card_data = snd_soc_card_get_drvdata(card);
+	struct aml_card_data *card_data;
+
+	if (!card)
+		return 0;
+	card_data = snd_soc_card_get_drvdata(card);
+	if (!card_data)
+		return 0;
 
 	ucontrol->value.enumerated.item[0] = card_data->i2s_to_hdmitx_mask;
 	return 0;
@@ -448,8 +529,14 @@ static int i2s_to_hdmitx_mask_put_enum(struct snd_kcontrol *kcontrol,
 				struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_card *card = snd_kcontrol_chip(kcontrol);
-	struct aml_card_data *card_data = snd_soc_card_get_drvdata(card);
+	struct aml_card_data *card_data;
 	int mask = ucontrol->value.enumerated.item[0];
+
+	if (!card)
+		return 0;
+	card_data = snd_soc_card_get_drvdata(card);
+	if (!card_data)
+		return 0;
 
 	card_data->i2s_to_hdmitx_mask = mask & 0xf;
 	return 0;
@@ -463,8 +550,13 @@ static int hdmitx_src_select_get_enum(struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_card *card = snd_kcontrol_chip(kcontrol);
-	struct aml_card_data *card_data = snd_soc_card_get_drvdata(card);
+	struct aml_card_data *card_data;
 
+	if (!card)
+		return 0;
+	card_data = snd_soc_card_get_drvdata(card);
+	if (!card_data)
+		return 0;
 	ucontrol->value.enumerated.item[0] = card_data->hdmitx_src;
 	return 0;
 }
@@ -473,15 +565,137 @@ static int hdmitx_src_select_put_enum(struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_card *card = snd_kcontrol_chip(kcontrol);
-	struct aml_card_data *card_data = snd_soc_card_get_drvdata(card);
+	struct aml_card_data *card_data;
 	enum hdmitx_src src = ucontrol->value.enumerated.item[0];
 
 	if (src < HDMITX_SRC_SPDIF || src >= HDMITX_SRC_NUM) {
 		pr_err("inval hdmitx src: %d\n", src);
 		return 0;
 	}
+	if (!card)
+		return 0;
+	card_data = snd_soc_card_get_drvdata(card);
+	if (!card_data)
+		return 0;
 
 	card_data->hdmitx_src = ucontrol->value.enumerated.item[0];
+
+	return 0;
+}
+#endif
+
+#ifdef CONFIG_AMLOGIC_DPTX
+static int i2s_to_dptx_format_get_enum(struct snd_kcontrol *kcontrol,
+				struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_card *card = snd_kcontrol_chip(kcontrol);
+	struct aml_card_data *card_data;
+
+	if (!card)
+		return 0;
+	card_data = snd_soc_card_get_drvdata(card);
+	if (!card_data)
+		return 0;
+
+	ucontrol->value.enumerated.item[0] = card_data->dp_audio_type;
+	return 0;
+}
+
+static int i2s_to_dptx_format_put_enum(struct snd_kcontrol *kcontrol,
+				struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_card *card = snd_kcontrol_chip(kcontrol);
+	struct aml_card_data *card_data;
+	int index = ucontrol->value.enumerated.item[0];
+
+	if (index >= AUD_CODEC_TYPE_OBA) {
+		pr_err("bad parameter for i2s2hdmitx format set: %d\n", index);
+		return -EINVAL;
+	}
+	if (!card)
+		return 0;
+	card_data = snd_soc_card_get_drvdata(card);
+	if (!card_data)
+		return 0;
+
+	card_data->dp_audio_type = index;
+
+	return 0;
+}
+
+static int i2s_to_dptx_mask_get_enum(struct snd_kcontrol *kcontrol,
+				struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_card *card = snd_kcontrol_chip(kcontrol);
+	struct aml_card_data *card_data;
+
+	if (!card)
+		return 0;
+	card_data = snd_soc_card_get_drvdata(card);
+	if (!card_data)
+		return 0;
+
+	ucontrol->value.enumerated.item[0] = card_data->i2s_to_dp_tx_mask;
+	return 0;
+}
+
+static int i2s_to_dptx_mask_put_enum(struct snd_kcontrol *kcontrol,
+				struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_card *card = snd_kcontrol_chip(kcontrol);
+	struct aml_card_data *card_data;
+	int mask = ucontrol->value.enumerated.item[0];
+
+	if (!card)
+		return 0;
+	card_data = snd_soc_card_get_drvdata(card);
+	if (!card_data)
+		return 0;
+
+	card_data->i2s_to_dp_tx_mask = mask & 0xf;
+	return 0;
+}
+
+static const char *const dptx_src_select[] = {"Spdif", "Spdif_b",
+		"Tdm_A", "Tdm_B", "Tdm_C"};
+
+static const struct soc_enum dptx_src_select_enum =
+	SOC_ENUM_SINGLE_EXT(ARRAY_SIZE(dptx_src_select), dptx_src_select);
+
+static int dptx_src_select_get_enum(struct snd_kcontrol *kcontrol,
+	struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_card *card = snd_kcontrol_chip(kcontrol);
+	struct aml_card_data *card_data;
+
+	if (!card)
+		return 0;
+	card_data = snd_soc_card_get_drvdata(card);
+	if (!card_data)
+		return 0;
+
+	ucontrol->value.enumerated.item[0] = card_data->dp_tx_src;
+	return 0;
+}
+
+static int dptx_src_select_put_enum(struct snd_kcontrol *kcontrol,
+	struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_card *card = snd_kcontrol_chip(kcontrol);
+	struct aml_card_data *card_data;
+	enum hdmitx_src src = ucontrol->value.enumerated.item[0];
+
+	if (src < HDMITX_SRC_SPDIF || src >= HDMITX_SRC_NUM) {
+		pr_err("inval hdmitx src: %d\n", src);
+		return 0;
+	}
+	if (!card)
+		return 0;
+	card_data = snd_soc_card_get_drvdata(card);
+	if (!card_data)
+		return 0;
+
+	card_data->dp_tx_src = ucontrol->value.enumerated.item[0];
 
 	return 0;
 }
@@ -493,7 +707,12 @@ static int aml_audio_hal_ai_sort_get_int(struct snd_kcontrol *kcontrol,
 	struct snd_soc_card *card = snd_kcontrol_chip(kcontrol);
 	struct aml_card_data *p_aml_audio;
 
+	if (!card)
+		return 0;
+
 	p_aml_audio = snd_soc_card_get_drvdata(card);
+	if (!p_aml_audio)
+		return 0;
 	ucontrol->value.integer.value[0] = p_aml_audio->ai_sort_ret;
 	return 0;
 }
@@ -505,8 +724,12 @@ static int aml_audio_hal_ai_sort_set_int(struct snd_kcontrol *kcontrol,
 	struct aml_card_data *p_aml_audio;
 	int value = ucontrol->value.integer.value[0];
 
-	p_aml_audio = snd_soc_card_get_drvdata(card);
+	if (!card)
+		return 0;
 
+	p_aml_audio = snd_soc_card_get_drvdata(card);
+	if (!p_aml_audio)
+		return 0;
 	audio_send_uevent(card->dev, AI_SOUND_MODE_EVENT, value);
 	p_aml_audio->ai_sort_ret = value;
 	return 0;
@@ -544,7 +767,7 @@ static const struct snd_kcontrol_new snd_user_controls[] = {
 			aml_media_video_delay_get_enum,
 			NULL),
 #endif
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
+#ifdef CONFIG_AMLOGIC_MESON_TX_AUDIO
 	SOC_ENUM_EXT("HDMITX Audio Source Select",
 			hdmitx_src_select_enum,
 			hdmitx_src_select_get_enum,
@@ -557,6 +780,21 @@ static const struct snd_kcontrol_new snd_user_controls[] = {
 			0, 0, 0xf, 0,
 			i2s_to_hdmitx_mask_get_enum,
 			i2s_to_hdmitx_mask_put_enum),
+#endif
+#ifdef CONFIG_AMLOGIC_DPTX
+	SOC_ENUM_EXT("DPTX Audio Source Select",
+			dptx_src_select_enum,
+			dptx_src_select_get_enum,
+			dptx_src_select_put_enum),
+	SOC_ENUM_EXT("Audio I2S to DPTX Format",
+			aud_codec_type_enum,
+			i2s_to_dptx_format_get_enum,
+			i2s_to_dptx_format_put_enum),
+	SOC_SINGLE_EXT("Audio I2S to DPTX Mask",
+			0, 0, 0xf, 0,
+			i2s_to_dptx_mask_get_enum,
+			i2s_to_dptx_mask_put_enum),
+
 #endif
 	SOC_SINGLE_EXT("AI Sort Result",
 			0, 0, 0, 0,
@@ -1141,9 +1379,14 @@ static int spk_mute_set(struct snd_kcontrol *kcontrol,
 			  struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_card *soc_card = snd_kcontrol_chip(kcontrol);
-	struct aml_card_data *priv = aml_card_to_priv(soc_card);
+	struct aml_card_data *priv;
 	bool mute = ucontrol->value.integer.value[0];
 
+	if (!soc_card)
+		return 0;
+	priv = aml_card_to_priv(soc_card);
+	if (!priv)
+		return 0;
 	priv->spk_mute_flag = mute;
 
 	if (IS_ERR_OR_NULL(priv->spk_mute))
@@ -1159,7 +1402,13 @@ static int spk_mute_get(struct snd_kcontrol *kcontrol,
 			  struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_card *soc_card = snd_kcontrol_chip(kcontrol);
-	struct aml_card_data *priv = aml_card_to_priv(soc_card);
+	struct aml_card_data *priv;
+
+	if (!soc_card)
+		return 0;
+	priv = aml_card_to_priv(soc_card);
+	if (!priv)
+		return 0;
 
 	if (IS_ERR_OR_NULL(priv->spk_mute))
 		return 0;
@@ -1173,8 +1422,15 @@ static int hp_mute_set(struct snd_kcontrol *kcontrol,
 			  struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_card *soc_card = snd_kcontrol_chip(kcontrol);
-	struct aml_card_data *priv = aml_card_to_priv(soc_card);
+	struct aml_card_data *priv;
 	bool mute = ucontrol->value.integer.value[0];
+
+	if (!soc_card)
+		return 0;
+
+	priv = aml_card_to_priv(soc_card);
+	if (!priv)
+		return 0;
 
 	if (!IS_ERR_OR_NULL(priv->avout_mute_desc)) {
 		gpiod_direction_output(priv->avout_mute_desc,
@@ -1188,7 +1444,14 @@ static int hp_mute_get(struct snd_kcontrol *kcontrol,
 			  struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_card *soc_card = snd_kcontrol_chip(kcontrol);
-	struct aml_card_data *priv = aml_card_to_priv(soc_card);
+	struct aml_card_data *priv;
+
+	if (!soc_card)
+		return 0;
+
+	priv = aml_card_to_priv(soc_card);
+	if (!priv)
+		return 0;
 
 	if (!IS_ERR_OR_NULL(priv->avout_mute_desc))
 		ucontrol->value.integer.value[0] = gpiod_get_value(priv->avout_mute_desc) ? 0 : 1;

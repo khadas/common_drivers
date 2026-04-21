@@ -12,8 +12,10 @@
 #include "ddr_mngr.h"
 #include "spdif.h"
 
-#include <linux/amlogic/media/vout/hdmitx_common/hdmitx.h>
 #include <linux/amlogic/media/sound/aout_notify.h>
+#include <dt-bindings/display/meson-conn-ids.h>
+#include <linux/amlogic/media/vout/hdmitx_common/hdmitx.h>
+#include <linux/amlogic/media/vout/meson_tx_audio/meson_tx_audio.h>
 
 void aml_spdifin_chnum_en(struct aml_audio_controller *actrl,
 	int index, bool is_enable)
@@ -399,6 +401,38 @@ void enable_spdifout_to_hdmitx(int separated)
 			     1 << 31 | 1 << 3);
 }
 
+void enable_spdif_to_dptx_dat(bool enable)
+{
+	int val = !!enable;
+
+	audiobus_update_bits(EE_AUDIO_TOHDMITX_CTRL_B,
+			     1 << 31 | 1 << 3 | 1 << 2,
+			     val << 31 | 1 << 3);
+}
+
+void enable_spdif_to_dptx_clk(bool enable)
+{
+	int val = !!enable;
+
+	audiobus_update_bits(EE_AUDIO_TOHDMITX_CTRL_B,
+			0x1 << 30, val << 30);
+}
+
+void enable_spdifout_to_dptx(int separated)
+{
+	/* if tohdmitx_en is separated, need do:
+	 * step1: enable/disable clk
+	 * step2: enable/disable dat
+	 */
+	if (separated) {
+		audiobus_update_bits(EE_AUDIO_TOHDMITX_CTRL_B,
+				0x1 << 30, 0x1 << 30);
+	}
+	audiobus_update_bits(EE_AUDIO_TOHDMITX_CTRL_B,
+			     1 << 31 | 1 << 3 | 1 << 2,
+			     1 << 31 | 1 << 3);
+}
+
 static void spdifout_fifo_ctrl(int spdif_id, int fifo_id, int bitwidth,
 			       int channels, int lane_i2s)
 {
@@ -668,9 +702,10 @@ void spdifout_play_with_zerodata(unsigned int spdif_id, bool reenable, int separ
 		spdif_set_validity(0, spdif_id);
 
 		/* notify hdmitx audio */
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
+#ifdef CONFIG_AMLOGIC_MESON_TX_AUDIO
 		if (get_spdif_to_hdmitx_id() == spdif_id)
-			aout_notifier_call_chain(AOUT_EVENT_IEC_60958_PCM, &aud_param);
+			meson_tx_set_audio_mode(CONN_HDMITX_AUDIO, AOUT_EVENT_IEC_60958_PCM,
+					&aud_param);
 #endif
 		/* init frddr to output zero data. */
 		frddr_init_without_mngr(frddr_index, src0_sel);
@@ -727,6 +762,27 @@ void set_spdif_to_hdmitx_id(int spdif_id)
 		reg = EE_AUDIO_TOHDMITX_CTRL0;
 
 	audiobus_update_bits(reg,
+			     0x3, spdif_id << 1 | spdif_id);
+}
+
+int get_spdif_to_dptx_id(void)
+{
+	int val = audiobus_read(EE_AUDIO_TOHDMITX_CTRL_B) & 0x3;
+	int ret = 0;
+
+	if (val == 3)
+		ret = 1;
+	else if (val == 0)
+		ret = 0;
+	else
+		pr_err("%s(), inval config\n", __func__);
+
+	return ret;
+}
+
+void set_spdif_to_dptx_id(int spdif_id)
+{
+	audiobus_update_bits(EE_AUDIO_TOHDMITX_CTRL_B,
 			     0x3, spdif_id << 1 | spdif_id);
 }
 

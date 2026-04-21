@@ -1143,6 +1143,41 @@ void i2s_to_hdmitx_ctrl(int i2s_tohdmitxen_separated, int tdm_index,
 		audiobus_update_bits(reg,
 				     0x1 << 31, 0x1 << 31);
 	}
+	/*dp use hdmitx need to invert sclk*/
+	if (get_cpu_type() >= MESON_CPU_MAJOR_ID_A9)
+		audiobus_update_bits(reg,
+				     0x1 << 6, 0x1 << 6);
+}
+
+void dp_to_hdmitx_ctrl(int i2s_tohdmitxen_separated, int tdm_index,
+	int mclk_sel)
+{
+	unsigned int reg = EE_AUDIO_TOHDMITX_CTRL_B;
+
+	audiobus_write(reg,
+		1 << 20 | /* tohdmitx mclk div */
+		1 << 19 | /* tohdmitx mclk enable */
+		mclk_sel << 16 | /* mclk_sel */
+		tdm_index << 12 /* dat_sel */
+		| tdm_index << 8 /* lrclk_sel */
+		| 1 << 7 /* Bclk_cap_inv */
+		| 0 << 6 /* Bclk_o_inv */
+		| tdm_index << 4 /* Bclk_sel */
+	);
+
+	if (i2s_tohdmitxen_separated) {
+		/* if tohdmitx_en is separated, need do:
+		 * step1: enable/disable clk
+		 * step2: enable/disable dat
+		 */
+		audiobus_update_bits(reg,
+				     0x1 << 28, 0x1 << 28);
+		audiobus_update_bits(reg,
+				     0x1 << 29, 0x1 << 29);
+	} else {
+		audiobus_update_bits(reg,
+				     0x1 << 31, 0x1 << 31);
+	}
 }
 
 void aml_tdm_mute_playback(struct aml_audio_controller *actrl,

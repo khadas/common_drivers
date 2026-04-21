@@ -4,6 +4,7 @@
  */
 
 #include <sound/pcm.h>
+#include <linux/amlogic/media/vout/meson_tx_audio/meson_tx_audio.h>
 #include <linux/amlogic/media/vout/hdmitx_common/hdmitx.h>
 #include <linux/amlogic/media/sound/aout_notify.h>
 
@@ -50,9 +51,14 @@ static int sharebuffer_spdifout_prepare(struct snd_pcm_substream *substream,
 	/* switch TDM/mat to TDM/pcm, need to inform hdmitx to do prepare/reset action. */
 	if (get_hdmitx_audio_src(rtd->card) == spdif_id) {
 		/* to call hdmitx_audio_notify_callback of hdmitx_audio.c */
-		notify_hdmitx_to_prepare();
+		notify_hdmitx_to_prepare(CONN_HDMITX_AUDIO);
 	}
-
+#ifdef CONFIG_AMLOGIC_DPTX
+	if (get_dp_tx_audio_src(rtd->card) == spdif_id) {
+		/* to call hdmitx_audio_notify_callback of hdmitx_audio.c */
+		notify_hdmitx_to_prepare(CONN_DPTX_AUDIO_0);
+	}
+#endif
 	memset(&aud_param, 0, sizeof(aud_param));
 
 	bit_depth = snd_pcm_format_width(runtime->format);
@@ -87,11 +93,23 @@ static int sharebuffer_spdifout_prepare(struct snd_pcm_substream *substream,
 		if (separated)
 			enable_spdif_to_hdmitx_clk(true);
 		enable_spdif_to_hdmitx_dat(false);
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
-		aout_notifier_call_chain(AOUT_EVENT_IEC_60958_PCM, &aud_param);
+#ifdef CONFIG_AMLOGIC_MESON_TX_AUDIO
+		meson_tx_set_audio_mode(CONN_HDMITX_AUDIO, AOUT_EVENT_IEC_60958_PCM, &aud_param);
 #endif
 		enable_spdif_to_hdmitx_dat(true);
 	}
+#ifdef CONFIG_AMLOGIC_DPTX
+	/* notify hdmitx audio */
+	if (get_dp_tx_audio_src(rtd->card) == spdif_id) {
+		if (separated)
+			enable_spdif_to_dptx_clk(true);
+		enable_spdif_to_dptx_dat(false);
+#ifdef CONFIG_AMLOGIC_MESON_TX_AUDIO
+		meson_tx_set_audio_mode(CONN_DPTX_AUDIO_0, AOUT_EVENT_IEC_60958_PCM, &aud_param);
+#endif
+		enable_spdif_to_dptx_dat(true);
+	}
+#endif
 	return 0;
 }
 

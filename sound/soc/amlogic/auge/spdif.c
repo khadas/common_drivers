@@ -302,7 +302,12 @@ static int ss_prepare(struct snd_pcm_substream *substream,
 		pr_info("hdmitx src switch to spdif %d\n", spdif_id);
 		set_spdif_to_hdmitx_id(spdif_id);
 	}
-
+#ifdef CONFIG_AMLOGIC_DPTX
+	if (get_dp_tx_audio_src(rtd->card) == spdif_id) {
+		pr_info("hdmitx src switch to spdif %d\n", spdif_id);
+		set_spdif_to_dptx_id(spdif_id);
+	}
+#endif
 	sharebuffer_prepare(substream,
 		pfrddr,
 		samesource_sel,
@@ -1005,7 +1010,7 @@ static const struct snd_kcontrol_new snd_spdif_controls[] = {
 				spdifin_source_get_enum,
 				spdifin_source_set_enum),
 
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
+#ifdef CONFIG_AMLOGIC_MESON_TX_AUDIO
 	SOC_SINGLE_BOOL_EXT("Audio hdmi-out mute",
 				0, aml_get_hdmi_out_audio,
 				aml_set_hdmi_out_audio),
@@ -1544,10 +1549,21 @@ static int aml_dai_spdif_prepare(struct snd_pcm_substream *substream,
 			if (separated)
 				enable_spdif_to_hdmitx_clk(true);
 			enable_spdif_to_hdmitx_dat(false);
-			notify_hdmitx_to_prepare();
+			notify_hdmitx_to_prepare(CONN_HDMITX_AUDIO);
 			set_spdif_to_hdmitx_id(p_spdif->id);
 		}
 
+#ifdef CONFIG_AMLOGIC_DPTX
+		if (get_dp_tx_audio_src(rtd->card) == p_spdif->id) {
+			separated = p_spdif->chipinfo->separate_tohdmitx_en;
+			if (separated)
+				enable_spdif_to_dptx_clk(true);
+			enable_spdif_to_dptx_dat(false);
+			/*todo*/
+			notify_hdmitx_to_prepare(CONN_DPTX_AUDIO_0);
+			set_spdif_to_dptx_id(p_spdif->id);
+		}
+#endif
 		if (p_spdif->codec_type == AUD_CODEC_TYPE_TRUEHD ||
 		    p_spdif->codec_type == AUD_CODEC_TYPE_DTS_HD) {
 			aml_spdif_enable(p_spdif->actrl,
@@ -1559,9 +1575,17 @@ static int aml_dai_spdif_prepare(struct snd_pcm_substream *substream,
 
 		if (get_hdmitx_audio_src(rtd->card) == p_spdif->id) {
 			/* notify to hdmitx */
-			spdif_notify_to_hdmitx(substream, p_spdif->codec_type);
+			spdif_notify_to_hdmitx(substream, p_spdif->codec_type, CONN_HDMITX_AUDIO);
 			enable_spdif_to_hdmitx_dat(true);
 		}
+#ifdef CONFIG_AMLOGIC_DPTX
+		if (get_dp_tx_audio_src(rtd->card) == p_spdif->id) {
+			/* notify to dptx */
+			spdif_notify_to_hdmitx(substream, p_spdif->codec_type, CONN_DPTX_AUDIO_0);
+			enable_spdif_to_dptx_dat(true);
+		}
+
+#endif
 		if (p_spdif->samesource_sel != SHAREBUFFER_NONE)
 			spdif_sharebuffer_prepare(substream, p_spdif);
 	} else {

@@ -1303,11 +1303,11 @@
 	connectors_dev: port@1 {
 		drm_to_lcd0: endpoint@1 {
 			reg = <1>;
-			remote-endpoint = <&lcd0_to_drm>;
+			remote-endpoint = <0>;
 		};
 		drm_to_lcd1: endpoint@2 {
 			reg = <2>;
-			remote-endpoint = <&lcd1_to_drm>;
+			remote-endpoint = <0>;
 		};
 	};
 };
@@ -1329,7 +1329,7 @@
 			#size-cells = <0>;
 			lcd0_to_drm: endpoint@0 {
 				reg = <0>;
-				remote-endpoint = <&drm_to_lcd0>;
+				remote-endpoint = <0>;
 			};
 		};
 	};
@@ -1341,7 +1341,7 @@
 		port {
 			lcd1_to_drm: endpoint@0 {
 				reg = <0>;
-				remote-endpoint = <&drm_to_lcd1>;
+				remote-endpoint = <0>;
 			};
 		};
 	};

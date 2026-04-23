@@ -508,6 +508,7 @@ ddk_module(
                 "amlogic/auge/clks/clk-t6d.c",
                 "amlogic/auge/clks/clk-s1a.c",
                 "amlogic/auge/clks/clk-sc2.c",
+                "amlogic/auge/clks/clk-a9.c",
                 "amlogic/auge/clks/audio_clks.c",
                 "amlogic/auge/audio_controller.c",
                 "amlogic/auge/audio_io.c",

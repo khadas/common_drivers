@@ -100,6 +100,11 @@ static const struct of_device_id audio_clocks_of_match[] = {
 		.data		= &t6d_audio_clks_init,
 	},
 #endif
+
+	{
+		.compatible = "amlogic, a9-audio-clocks",
+		.data		= &a9_audio_clks_init,
+	},
 	{},
 };
 MODULE_DEVICE_TABLE(of, audio_clocks_of_match);

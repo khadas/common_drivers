@@ -674,7 +674,7 @@
 		compatible = "amlogic,meson-rtc";
 		reg = <0x0 0xffa08000 0x0 0x38>;
 		interrupts = <GIC_SPI 404 IRQ_TYPE_EDGE_RISING>;
-		clocks = <&xtal_32k>, <&clkc_sys_ao CLKID_AO_SYS_RTC_DIG>;
+		clocks = <&xtal>, <&clkc_sys_ao CLKID_AO_SYS_RTC_DIG>;
 		clock-names = "osc", "sys";
 		time-storage-format-gray;
 		status = "okay";

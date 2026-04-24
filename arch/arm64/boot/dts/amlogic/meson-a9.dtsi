@@ -1543,153 +1543,374 @@
 			};
 		};
 
-		usb_phy20: usbphy20@fe348000 {
-			compatible = "amlogic, amlogic-crg-drd-usb2";
-			status = "disable";
-			reg = <0x0 0xfe348000 0x0 0x10
-					0x0 0xfe002000 0x0 0x100
-					0x0 0xfe34c000 0x0 0x60>;
-			pll-setting-4 = <0x7e18>;
-			pll-setting-5 = <0x7>;
-			pll-version = <3>;
-			phy0-reset-level-bit = <9>;
-			usb-reset-bit = <7>;
-			usb-comb-reset-bit = <8>;
-			reset-level = <0x40>;
-			usb-phy-trim-reg = <0xfe010330>;
-			phy-id = <0>;
-			clocks = <&clkc_sys CLKID_SYS_USB2DRD>;
-			clock-names = "crg_general";
-			pm-controller;
-		};
-
-		crg_otg: crgotg@fe348000 {
-			compatible = "amlogic, amlogic-crg-otg";
+		typec_mux: mux@0xfe0086dc {
 			status = "disabled";
-			usb2-phy-reg = <0xfe348000>;
-			usb2-phy-reg-size = <0x80>;
-			usb3-phy-reg = <0xfe348080>;
-			usb3-phy-reg-size = <0x20>;
-			interrupts = <0 129 IRQ_TYPE_EDGE_RISING>;
-			udc-name = "fe340000.crgudc";
+			compatible = "amlogic,typec-mux-meson";
+			reg = <0x0 0xfe0086dc 0x0 0x4>;
+			mode-switch;
+			orientation-switch;
 		};
 
-		usbphy0: usbphy0@fe348000 {
-			compatible = "amlogic,uphy-s6";
+		usbphya: usb-phy@fe488000 {
+			compatible = "amlogic,uphy-a9";
+			reg = <0x0 0xfe488000 0x0 0x120>;
 			#address-cells = <1>;
 			#size-cells = <1>;
+			ranges = <0x0 0x0 0x0 0xffffffff>;
 			status = "disabled";
-			u2p0port0: u2p@0 {
+			u2paport0: u2p@fe488000 {
 				#phy-cells = <0>;
 				port-speed = <0x0>; /* 0~2: HS HSP SS */
-				reg = <0xfe348000 0x10
+				reg = <0xfe488000 0x100
 						0xfe002000 0x100
-						0xfe010330 0x4
-						0xfe34c000 0x60>;
-				reset-level = <0x40>;
-				phy-reset-level-bits = <9>;
-				usb-reset-bit = <7>;
-				usb-comb-reset-bit = <8>;
-				pll-settings = <0x0
-								0x0
-								0x0
-								0x7e18
-								0x7>;
-				clocks = <&clkc_sys CLKID_SYS_USB2DRD>;
-				clock-names = "crg_general";
-				phy-otg;
-				interrupts = <0 129 IRQ_TYPE_EDGE_RISING>;
-			};
-		};
-
-		usbphy1: usbphy1@fe358000 {
-			compatible = "amlogic,uphy-s6";
-			#address-cells = <1>;
-			#size-cells = <1>;
-			status = "disabled";
-			u2p1port0: u2p@0 {
-				#phy-cells = <0>;
-				port-speed = <0x0>; /* 0~2: HS HSP SS */
-				reg = <0xfe358000 0x10
-						0xfe002000 0x100
-						0xfe010330 0x4
-						0xfe35c000 0x60>;
+						0xfe000330 0x4
+						0xfe48e000 0x64>;
 				reset-level = <0x40>;
 				phy-reset-level-bits = <4>;
-				usb-reset-bit = <5>;
 				usb-comb-reset-bit = <6>;
+				usb-apb-reset-bit = <7>;
 				pll-settings = <0x0
 								0x0
 								0x0
-								0x7e18
+								0x0
 								0x7>;
-				//clocks = <&clkc_sys CLKID_SYS_USB3DRD>;
-				clock-names = "crg_general";
+				/* Enable fake usb_250m pipe clk for dwc3 in device mode. */
+				phy-clk-sel-reg-off = <0x90>;
+				pipe-clk-sel = <0xc>;
+				clocks = <&clkc_sys CLKID_SYS_USB3DRD_A>,
+							<&clkc_sys CLKID_SYS_PERIPH>,
+							<&xtal>,
+							<&clkc_usb CLKID_USB_250M>;
+				clock-names = "usb_general", "apb_bus", "xtal", "usb_clk_250m";
+				assigned-clocks = <&clkc_usb CLKID_USB_250M>;
+				assigned-clock-rates = <250000000>;
+				power-domains = <&pwrdm PDID_A9_U3DRD_A>;
+				status = "okay";
 			};
 
-			u3p1port0: u3p@80 {
+			u3paport0: u3p@fe488090 {
 				#phy-cells = <0>;
 				port-speed = <0x3>; /* 0~2: HS HSP SS */
-				reg = <0xfe358080 0x20		/* phy3 cfg base */
+				reg = <0xfe488090 0x20		/* phy3 cfg base */
 						0xfe002000 0x100	/* reset base */
-						0xfe35a000 0x184	/* phy3 ctrl base */
+						0xfe48a000 0x1d4	/* phy3 ctrl base */
 						0xfe01034c 0x4>;	/* phy3 trim base */
 				usb3-phy-reset-bit = /bits/ 8 <3>;
 				usb3-apb-reset-bit = /bits/ 8 <2>;
 				usb3-controller-reset-bit = /bits/ 8 <5>;
 				reset-level-shift = <0x40>;
-				//clocks = <&clkc_sys CLKID_SYS_USB3DRD>,
-				//	   <&clkc_usb_250m>;
+				lane-muxed;
+				clocks = <&clkc_sys CLKID_SYS_USB3DRD_A>,
+							<&clkc_sys CLKID_SYS_PERIPH>,
+							<&xtal>,
+							<&clkc_usb CLKID_USB_250M>;
 				clock-names = "u3p_clk_0",
-								"u3p_clk_1";
-				pll-sw-cfg;
+								"apb_bus",
+								"xtal",
+								"usb_clk_250m";
+				assigned-clocks = <&clkc_usb CLKID_USB_250M>;
+				assigned-clock-rates = <250000000>;
+				power-domains = <&pwrdm PDID_A9_U3DPPHY_U3>;
+				phy-clk-sel-reg-off = <0x0>;
+				pipe-clk-sel = <0xc>;
+				status = "okay";
 			};
 		};
 
-		crg_drd: crgdrd@fe340000 {
-			compatible = "amlogic, crg-drd";
-			status = "disabled";
-			reg = <0x0 0xfe340000 0x0 0x8000>;
-			interrupts = <GIC_SPI 131 IRQ_TYPE_EDGE_RISING>;
-			phys = <&u2p0port0>;
-			phy-names = "usb2-phy";
-			clocks = <&clkc_sys CLKID_SYS_USB2DRD>;
-			clock-names = "crg_general";
-			dma-64bit-support = <1>;
-			in-nak-rty = <0x5>;
-			reset-names = "udrd";
-			resets = <&reset RESET_U2DRD>;
-		};
-
-		crg_udc: crgudc@fe340000 {
-			compatible = "amlogic, crg_udc";
+		dwc3a: dwc3a@f3b00000 {
 			status = "disable";
-			controller-type = <1>; /* 1: aml phy 4: m31 phy */
-			reg = <0x0 0xfe340000 0x0 0x8000>;
-			interrupts = <0 131 IRQ_TYPE_EDGE_RISING>;
-			port-speed = <3>; /* 0~3: unknown, low, full, high */
-			phys = <&u2p0port0>;
-			clocks = <&clkc_sys CLKID_SYS_USB2DRD>;
-			clock-names = "usb_general";
-			version = <1>; /* 1: forbid vbus detect */
-			dma-64bit-support = <1>;
-			reset-names = "udrd";
-			resets = <&reset RESET_U2DRD>;
-		};
-
-		crg: crg@fe350000 {
-			compatible = "amlogic, crg-host-drd";
-			status = "disable";
-			reg = <0x0 0xfe350000 0x0 0x8000>;
-			interrupts = <0 130 IRQ_TYPE_EDGE_RISING>;
-			phys = <&u2p1port0>, <&u3p1port0>;
+			compatible = "snps,dwc3-meson";
+			maximum-speed = "super-speed";
+			dr_mode = "otg";
+			phy_type = "utmi";
+			reg = <0x0 0xf3b00000 0x0 0x100000>;
+			interrupts = <GIC_SPI 140 IRQ_TYPE_LEVEL_HIGH>;
+			interrupt-names = "dwc_usb3";
+			clocks = <&clkc_sys CLKID_SYS_USB3DRD_A>, <&xtal>, <&xtal>;
+			clock-names = "bus_early", "ref", "suspend";
+			phys = <&u2paport0>, <&u3paport0>;
 			phy-names = "usb2-phy", "usb3-phy";
-			//clocks = <&clkc_sys CLKID_SYS_USB3DRD>;
-			clock-names = "crg_general";
-			dma-64bit-support = <1>;
-			in-nak-rty = <0x5>;
-			reset-names = "udrd";
+			power-domains = <&pwrdm PDID_A9_U3DRD_A>;
 			resets = <&reset RESET_U3DRD>;
+			snps,usb2-lpm-disable;
+			//snps,usb3_lpm_capable;
+			snps,usb2-gadget-lpm-disable;
+			snps,has-lpm-erratum;
+			/* better try */
+			//snps,rx_detect_poll_quirk;
+			snps,dis_u3_susphy_quirk;
+			snps,dis_u2_susphy_quirk;
+			snps,dis_enblslpm_quirk;
+			/* why we do this? dwc3_ref_clk_period() must enable
+			 * GFLADJ_REFCLK_LPM_SEL
+			 */
+			//snps,dis-u2-freeclk-exists-quirk;
+			//snps,gfladj-refclk-lpm-sel-quirk;
+			/* need post-silicon test. */
+			//snps,quirk-frame-length-adjustment;
+			snps,rx-thr-num-pkt = <2>;
+			snps,rx-max-burst = <16>;
+			snps,tx-thr-num-pkt = <2>;
+			snps,tx-max-burst = <16>;
+			tx-fifo-resize;
+			tx-fifo-max-num = <3>;
+			snps,incr-burst-type-adjustment = <4>;
+			usb-role-switch;
+//			def-drd-controller;
+//			trim-reg = <0xfe000330>;
+//			drd-index = <0x0>;
+		};
+
+		usbphyb: usb-phy@fe4cc000 {
+			compatible = "amlogic,uphy-a9";
+			reg = <0x0 0xfe4cc000 0x0 0x120>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			ranges = <0x0 0x0 0x0 0xffffffff>;
+			status = "disabled";
+			u2pbport0: u2p@fe4cc000 {
+				#phy-cells = <0>;
+				port-speed = <0x0>; /* 0~2: HS HSP SS */
+				reg = <0xfe4cc000 0x100
+						0xfe002000 0x100
+						0xfe000330 0x4
+						0xfe4ce000 0x64>;
+				reset-level = <0x4c>;
+				phy-reset-level-bits = <30>;
+				usb-comb-reset-bit = <28>;
+				usb-apb-reset-bit = <29>;
+				pll-settings = <0x0
+								0x0
+								0x0
+								0x0
+								0x7>;
+				clocks = <&clkc_sys CLKID_SYS_USB3DRD_B>,
+							<&clkc_sys CLKID_SYS_PERIPH>,
+							<&clkc_pp>,
+							<&xtal>;
+				clock-names = "usb_general", "apb_bus", "pp_clk", "xtal";
+				assigned-clocks = <&clkc_pp>;
+				assigned-clock-rates = <400000000>;
+				power-domains = <&pwrdm PDID_A9_U3DRD_B>;
+				status = "okay";
+			};
+
+			u3pbport0: u3p@fe4cc100 {
+				#phy-cells = <0>;
+				port-speed = <0x3>; /* 0~2: HS HSP SS */
+				reg = <0xfe4cc100 0x20		/* phy3 cfg base */
+						0xfe00200c 0x100	/* reset base */
+						0xfe4c0000 0x1d4	/* phy3 ctrl base */
+						0xfe01034c 0x4>;	/* phy3 trim base */
+				usb3-phy-reset-bit = /bits/ 8 <24>;
+				usb3-apb-reset-bit = /bits/ 8 <23>;
+				usb3-controller-reset-bit = /bits/ 8 <27>;
+				reset-level-shift = <0x40>;
+				combo-phy;
+				combo-phy-mux-reg = <0xfe0086e0>;
+				clocks = <&clkc_sys CLKID_SYS_USB3DRD_B>,
+							<&clkc_sys CLKID_SYS_PERIPH>,
+							<&clkc_pp>,
+							<&xtal>;
+				clock-names = "u3p_clk_0",
+								"apb_bus",
+								"pp_clk",
+								"xtal";
+				assigned-clocks = <&clkc_pp>;
+				assigned-clock-rates = <400000000>;
+				power-domains = <&pwrdm PDID_A9_U3DRD_B>;
+				status = "okay";
+			};
+		};
+
+		dwc3b: dwc3b@f3d00000 {
+			status = "disable";
+			compatible = "snps,dwc3-meson";
+			maximum-speed = "super-speed";
+			dr_mode = "host";
+			phy_type = "utmi";
+			reg = <0x0 0xf3d00000 0x0 0x100000>;
+			interrupts = <GIC_SPI 143 IRQ_TYPE_LEVEL_HIGH>;
+			interrupt-names = "dwc_usb3";
+			clocks = <&clkc_sys CLKID_SYS_USB3DRD_B>, <&xtal>, <&xtal>;
+			clock-names = "bus_early", "ref", "suspend";
+			phys = <&u2pbport0>, <&u3pbport0>;
+			phy-names = "usb2-phy", "usb3-phy";
+			power-domains = <&pwrdm PDID_A9_U3DRD_B>;
+			resets = <&reset RESET_U3DRDB>;
+			snps,usb2-lpm-disable;
+			//snps,usb3_lpm_capable;
+			snps,usb2-gadget-lpm-disable;
+			snps,has-lpm-erratum;
+			/* better try */
+			//snps,rx_detect_poll_quirk;
+			snps,dis_u3_susphy_quirk;
+			snps,dis_u2_susphy_quirk;
+			snps,dis_enblslpm_quirk;
+			/* why we do this? dwc3_ref_clk_period() must enable
+			 * GFLADJ_REFCLK_LPM_SEL
+			 */
+			//snps,dis-u2-freeclk-exists-quirk;
+			//snps,gfladj-refclk-lpm-sel-quirk;
+			/* need post-silicon test. */
+			//snps,quirk-frame-length-adjustment;
+			snps,rx-thr-num-pkt = <2>;
+			snps,rx-max-burst = <16>;
+			snps,tx-thr-num-pkt = <2>;
+			snps,tx-max-burst = <16>;
+			tx-fifo-resize;
+			tx-fifo-max-num = <3>;
+			snps,incr-burst-type-adjustment = <4>;
+		};
+
+		usbphyc: usb-phy@fe4ac000 {
+			compatible = "amlogic,uphy-a9";
+			reg = <0x0 0xfe4ac000 0x0 0x100>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			ranges = <0x0 0x0 0x0 0xffffffff>;
+			status = "disabled";
+			u2pcport0: u2p@fe4ac000 {
+				#phy-cells = <0>;
+				port-speed = <0x0>; /* 0~2: HS HSP SS */
+				reg = <0xfe4ac000 0x100
+						0xfe002000 0x100
+						0xfe000330 0x4
+						0xfe4ae000 0x64>;
+				reset-level = <0x48>;
+				phy-reset-level-bits = <11>;
+				usb-comb-reset-bit = <13>;
+				usb-apb-reset-bit = <15>;
+				pll-settings = <0x0
+								0x0
+								0x0
+								0x0
+								0x7>;
+				clocks = <&clkc_sys CLKID_SYS_USB_U2H>,
+							<&clkc_sys CLKID_SYS_PERIPH>,
+							<&clkc_pp>,
+							<&xtal>;
+				clock-names = "usb_general", "apb_bus", "pp_clk", "xtal";
+				assigned-clocks = <&clkc_pp>;
+				assigned-clock-rates = <400000000>;
+				power-domains = <&pwrdm PDID_A9_U2H>;
+				sw-hsp;
+				status = "okay";
+			};
+		};
+
+		dwc3c: dwc3c@f3e00000 {
+			status = "disable";
+			compatible = "snps,dwc3-meson";
+			maximum-speed = "high-speed";
+			dr_mode = "host";
+			phy_type = "utmi";
+			reg = <0x0 0xf3e00000 0x0 0x100000>;
+			interrupts = <GIC_SPI 136 IRQ_TYPE_LEVEL_HIGH>;
+			interrupt-names = "dwc_usb3";
+			clocks = <&clkc_sys CLKID_SYS_USB_U2H>, <&xtal>, <&xtal>;
+			clock-names = "bus_early", "ref", "suspend";
+			phys = <&u2pcport0>;
+			phy-names = "usb2-phy";
+			power-domains = <&pwrdm PDID_A9_U2H>;
+			resets = <&reset RESET_U2H>;
+			snps,usb2-lpm-disable;
+			//snps,usb3_lpm_capable;
+			snps,usb2-gadget-lpm-disable;
+			snps,has-lpm-erratum;
+			/* better try */
+			//snps,rx_detect_poll_quirk;
+			snps,dis_u3_susphy_quirk;
+			snps,dis_u2_susphy_quirk;
+			snps,dis_enblslpm_quirk;
+			/* why we do this? dwc3_ref_clk_period() must enable
+			 * GFLADJ_REFCLK_LPM_SEL
+			 */
+			//snps,dis-u2-freeclk-exists-quirk;
+			//snps,gfladj-refclk-lpm-sel-quirk;
+			/* need post-silicon test. */
+			//snps,quirk-frame-length-adjustment;
+			snps,rx-thr-num-pkt = <2>;
+			snps,rx-max-burst = <16>;
+			snps,tx-thr-num-pkt = <2>;
+			snps,tx-max-burst = <16>;
+			tx-fifo-resize;
+			tx-fifo-max-num = <3>;
+			snps,incr-burst-type-adjustment = <4>;
+		};
+
+		usbphyd: usb-phy@fe4a4000 {
+			compatible = "amlogic,uphy-a9";
+			reg = <0x0 0xfe4a4000 0x0 0x100>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			ranges = <0x0  0x0 0x0  0xffffffff>;
+			status = "disabled";
+			u2pdport0: u2p@fe4a4000 {
+				#phy-cells = <0>;
+				port-speed = <0x0>; /* 0~2: HS HSP SS */
+				reg = <0xfe4a4000 0x100
+						0xfe002000 0x100
+						0xfe000330 0x4
+						0xfe4a6000 0x64>;
+				reset-level = <0x40>;
+				phy-reset-level-bits = <75>;
+				usb-comb-reset-bit = <14>;
+				usb-apb-reset-bit = <13>;
+				pll-settings = <0x0
+								0x0
+								0x0
+								0x0
+								0x7>;
+				clocks = <&clkc_sys CLKID_SYS_USB2DRD>,
+							<&clkc_sys CLKID_SYS_PERIPH>,
+							<&xtal>;
+				clock-names = "usb_general", "apb_bus", "xtal";
+				power-domains = <&pwrdm PDID_A9_U2DRD>;
+				status = "okay";
+			};
+		};
+
+		dwc3d: dwc3d@f3f00000 {
+			status = "disable";
+			compatible = "snps,dwc3-meson";
+			maximum-speed = "high-speed";
+			dr_mode = "host";
+			phy_type = "utmi";
+			reg = <0x0 0xf3f00000 0x0 0x100000>;
+			interrupts = <GIC_SPI 133 IRQ_TYPE_LEVEL_HIGH>;
+			interrupt-names = "dwc_usb3";
+			clocks = <&clkc_sys CLKID_SYS_USB2DRD>, <&xtal>, <&xtal>;
+			clock-names = "bus_early", "ref", "suspend";
+			phys = <&u2pdport0>;
+			phy-names = "usb2-phy";
+			power-domains = <&pwrdm PDID_A9_U2DRD>;
+			resets = <&reset RESET_U2DRD>;
+			snps,usb2-lpm-disable;
+			//snps,usb3_lpm_capable;
+			snps,usb2-gadget-lpm-disable;
+			snps,has-lpm-erratum;
+			/* better try */
+			//snps,rx_detect_poll_quirk;
+			snps,dis_u3_susphy_quirk;
+			snps,dis_u2_susphy_quirk;
+			snps,dis_enblslpm_quirk;
+			/* why we do this? dwc3_ref_clk_period() must enable
+			 * GFLADJ_REFCLK_LPM_SEL
+			 */
+			//snps,dis-u2-freeclk-exists-quirk;
+			//snps,gfladj-refclk-lpm-sel-quirk;
+			/* need post-silicon test. */
+			//snps,quirk-frame-length-adjustment;
+			snps,rx-thr-num-pkt = <2>;
+			snps,rx-max-burst = <16>;
+			snps,tx-thr-num-pkt = <2>;
+			snps,tx-max-burst = <16>;
+			tx-fifo-resize;
+			tx-fifo-max-num = <3>;
+			snps,incr-burst-type-adjustment = <4>;
+//			trim-reg = <0xfe000330>;
+//			drd-index = <0x1>;
 		};
 
 		dolby_fw: dolby_fw {

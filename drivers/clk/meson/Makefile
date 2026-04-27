@@ -224,3 +224,12 @@ $(T6X_MODULE_NAME)-y += t6x.o
 PR_FMT_T6X = $(subst amlogic-,,$(T6X_MODULE_NAME))
 PR_FMT_DEFINE_T6X="-Dpr_fmt(fmt)= \"[$(PR_FMT_T6X)]: \" fmt"
 CFLAGS_t6x.o += $(PR_FMT_DEFINE_T6X)
+
+A9_MODULE_NAME = amlogic-clk-soc-a9
+obj-$(CONFIG_AMLOGIC_COMMON_CLK_A9) += $(A9_MODULE_NAME).o
+$(A9_MODULE_NAME)-y += a9.o a9-aoclk.o a9-main.o
+PR_FMT_A9 = $(subst amlogic-,,$(A9_MODULE_NAME))
+PR_FMT_DEFINE_A9="-Dpr_fmt(fmt)= \"[$(PR_FMT_A9)]: \" fmt"
+CFLAGS_a9.o += $(PR_FMT_DEFINE_A9)
+CFLAGS_a9-aoclk.o += $(PR_FMT_DEFINE_A9)
+CFLAGS_a9-main.o += $(PR_FMT_DEFINE_A9)

@@ -2523,7 +2523,6 @@
 		interrupts = <GIC_SPI 197 IRQ_TYPE_EDGE_RISING
 			GIC_SPI 194 IRQ_TYPE_EDGE_RISING>;
 		interrupt-names = "vsync", "vsync_viu2";
-		low_latency = <1>;
 	};
 
 	lut_dma:lut_dma {

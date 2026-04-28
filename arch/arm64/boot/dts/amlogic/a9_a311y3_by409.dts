@@ -1282,7 +1282,7 @@
 };
 
 &saradc {
-	status = "disabled";
+	status = "okay";
 };
 
 /*exphy setting*/

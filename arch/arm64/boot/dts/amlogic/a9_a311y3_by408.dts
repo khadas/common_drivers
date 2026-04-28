@@ -285,17 +285,10 @@
 	auge_sound {
 		compatible = "amlogic, auge-sound-card";
 		aml-audio-card,name = "AML-AUGESOUND";
-
-	//	avout_mute-gpios = <&gpio GPIOD_6 GPIO_ACTIVE_HIGH>;
-	//	av_mute_sleep_time = <600>;
-		/* spk_mute-gpios = <&gpio GPIOD_9 GPIO_ACTIVE_LOW>;*/
-	//	spk_mute_sleep_time = <800>;
-
 		/* headphone insert det */
-	//	hp-det-gpios = <&gpio_analog CDAC_IOUT GPIO_ACTIVE_HIGH>;
-
-	//	interrupts = <GIC_SPI 149 IRQ_TYPE_EDGE_RISING>;
-	//	interrupt-names = "audio_exception64";
+		//hp-det-gpios = <&gpio_ao GPIOD_10 GPIO_ACTIVE_HIGH>;
+		interrupts = <GIC_SPI 91 IRQ_TYPE_EDGE_RISING>;
+		interrupt-names = "audio_exception64";
 
 		aml-audio-card,dai-link@0 {
 			format = "dsp_b";
@@ -439,6 +432,18 @@
 			suffix-name = "alsaPORT-Sed";
 			cpu {
 				sound-dai = <&sed>;
+			};
+			codec {
+				sound-dai = <&dummy_codec>;
+			};
+		};
+
+		aml-audio-card,dai-link@8 {
+			mclk-fs = <256>;
+			suffix-name = "alsaPORT-tv";
+			cpu {
+				sound-dai = <&extn>;
+				system-clock-frequency = <12288000>;
 			};
 			codec {
 				sound-dai = <&dummy_codec>;
@@ -1825,4 +1830,17 @@
 	osd_pic_en = <1>;
 	/*0: 709/601  1: bt2020*/
 	tx_op_color_primary = <0>;
+};
+
+&pdma {
+	pinctrl-names = "pdm_pins";
+	pinctrl-0 = <&pdmin>;
+};
+
+&spdifa {
+
+		pinctrl-names = "spdif_pins",
+			"spdif_pins_mute";
+		pinctrl-0 = <&spdifout_a>;
+		pinctrl-1 = <&spdifout_a_mute>;
 };

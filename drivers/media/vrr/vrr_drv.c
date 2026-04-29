@@ -1865,16 +1865,17 @@ static int vrr_resume(struct platform_device *pdev)
 	return 0;
 }
 
-static int vrr_suspend(struct platform_device *pdev, pm_message_t state)
+static int vrr_suspend(struct platform_device *pdev)
 {
 	struct aml_vrr_drv_s *vdrv = platform_get_drvdata(pdev);
 
-	if (vdrv->sw_timer_flag) {
-		vrr_timer_stop(vdrv);
-		vdrv->sw_timer_flag = 0;
-		VRRPR("[%d]: %s: stop sw_timer\n", vdrv->index, __func__);
+	if (vdrv->enable) {
+		if (vdrv->sw_timer_flag) {
+			vrr_timer_stop(vdrv);
+			vdrv->sw_timer_flag = 0;
+		}
+		vrr_work_disable(vdrv);
 	}
-	vrr_work_disable(vdrv);
 	return 0;
 }
 
@@ -1882,25 +1883,72 @@ static void vrr_shutdown(struct platform_device *pdev)
 {
 	struct aml_vrr_drv_s *vdrv = platform_get_drvdata(pdev);
 
-	if (vdrv->sw_timer_flag) {
-		vrr_timer_stop(vdrv);
-		vdrv->sw_timer_flag = 0;
-		VRRPR("[%d]: %s: stop sw_timer\n", vdrv->index, __func__);
+	if (vdrv->enable) {
+		if (vdrv->sw_timer_flag) {
+			vrr_timer_stop(vdrv);
+			vdrv->sw_timer_flag = 0;
+		}
+		vrr_work_disable(vdrv);
 	}
-	vrr_work_disable(vdrv);
 }
+
+#ifdef CONFIG_PM
+static int vrr_drv_suspend(struct device *dev)
+{
+	struct platform_device *pdev = to_platform_device(dev);
+
+	return vrr_suspend(pdev);
+}
+
+static int vrr_drv_resume(struct device *dev)
+{
+	struct platform_device *pdev = to_platform_device(dev);
+
+	return vrr_resume(pdev);
+}
+
+static int vrr_drv_freeze(struct device *dev)
+{
+	struct platform_device *pdev = to_platform_device(dev);
+
+	return vrr_suspend(pdev);
+}
+
+static int vrr_drv_thaw(struct device *dev)
+{
+	struct platform_device *pdev = to_platform_device(dev);
+
+	return vrr_suspend(pdev);
+}
+
+static int vrr_drv_restore(struct device *dev)
+{
+	struct platform_device *pdev = to_platform_device(dev);
+
+	return vrr_suspend(pdev);
+}
+
+static const struct dev_pm_ops vrr_pm = {
+	.suspend = vrr_drv_suspend,
+	.resume = vrr_drv_resume,
+	.freeze = vrr_drv_freeze,
+	.thaw = vrr_drv_thaw,
+	.restore = vrr_drv_restore,
+};
+#endif
 
 static struct platform_driver vrr_platform_driver = {
 	.probe = vrr_probe,
 	.remove = vrr_remove,
-	.suspend = vrr_suspend,
-	.resume = vrr_resume,
 	.shutdown = vrr_shutdown,
 	.driver = {
 		.name = "meson_vrr",
 		.owner = THIS_MODULE,
 #ifdef CONFIG_OF
 		.of_match_table = of_match_ptr(vrr_dt_match_table),
+#endif
+#ifdef CONFIG_PM
+		.pm = &vrr_pm,
 #endif
 	},
 };

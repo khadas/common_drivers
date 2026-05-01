@@ -52,7 +52,7 @@ static void dptx_aux_fifo_write(struct dptx_hw_common *tx_comm, u8 *buf, u8 size
  *
  * Start aux channel transaction
  */
-static void dptx_aux_start_transaction(struct dptx_hw_common *tx_comm, u8 cmd, u16 addr, u8 bytes)
+static void dptx_aux_start_transaction(struct dptx_hw_common *tx_comm, u8 cmd, u32 addr, u8 bytes)
 {
 	u32 cmd_value = 0;
 	u8 byte_num = 0;
@@ -117,7 +117,7 @@ static enum dptx_aux_status_t dptx_aux_wait_response(struct dptx_hw_common *tx_c
  * channel command or an i2c-over-aux command.
  * 2.return actual written/read bytes if ACK/NACK, otherwise return error code
  */
-static ssize_t dptx_aux_cmd_submit(struct dptx_hw_common *tx_comm, u8 cmd, u16 addr,
+static ssize_t dptx_aux_cmd_submit(struct dptx_hw_common *tx_comm, u8 cmd, u32 addr,
 					u8 *buf, u8 size, u8 *reply)
 {
 	u32 isr_mask = INTERRUPT_MASK_REPLY_TIMEOUT_EVENT | INTERRUPT_MASK_REPLY_RECEIVED_EVENT;

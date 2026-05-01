@@ -52,6 +52,30 @@ struct meson_tx_hw {
 	bool pxp_mode;
 };
 
+/* hdcp cmd for bl31, TODO: move to common path for hdmitx_connector/meson_tx_connector*/
+#define DPTX_HDCP_IOOPR		0x820000ac
+enum hdcptx_oprcmd {
+	HDCP_DEFAULT,
+	HDCP14_KEY_READY,
+	/* only used by HDMITX to do 1.4 key CRC, DPTX do nothing */
+	HDCP14_LOADKEY,
+	HDCP14_RESULT,
+	HDCP22_KEY_READY,
+	/* not used */
+	HDCP22_LOADKEY,
+	HDCP22_RESULT,
+	HDCP22_SET_TOPO,
+	HDCP22_GET_TOPO,
+	CONF_ENC_IDX, /* 0: get idx; 1: set idx */
+	HDMITX_GET_RTERM, /* get the rterm value */
+	CHECK_SPEC_EDID,
+
+	/* DPTX/HDMITX load key to OTP mem */
+	HDCP14_LOADKEY_PRE,
+	/* DPTX hdcp22 secure reg access */
+	HDCP22_REG_READ,
+	HDCP22_REG_WRITE,
+};
 bool soc_resolution_limited(const struct tx_timing *timing, u32 res_v);
 bool soc_fresh_rate_limited(const struct tx_timing *timing, u32 vsync);
 

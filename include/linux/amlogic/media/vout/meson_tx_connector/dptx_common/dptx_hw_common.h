@@ -10,15 +10,18 @@
 #include <linux/amlogic/media/vout/meson_tx_connector/dptx_common/dptx_common.h>
 
 #define MAX_FIFO_SIZE      600
-//todo size define
-/* rxinfo: 2, seq_num_v: 3, v: 16, receiver id list: 5*device_count */
-/* device_count max is 31 */
+
+/* rx_info: 2, seq_num_v: 3, v: 16, receiver id list: 5 * device_count,
+ * the max device_count is 31, so the maximum rcv_id_list length is 176
+ */
 #define RCVID_LIST_SIZE    176
-#define STREAM_READY_SIZE  42
-#define AKESENDCERT_FIFO   533
+#define RX_INFO_SIZE       2
+#define STREAM_READY_SIZE  32
+#define AKE_SEND_CERT_FIFO   533
 #define H_PRIME_SIZE       32
 #define EKHKM_SIZE         16
-#define LPRIME_SIZE        32
+#define L_PRIME_SIZE        32
+#define RX_CAPS_LEN        3
 
 // 0: HW 0   AUX 0   OK
 // 1: HW 1   AUX 0
@@ -26,8 +29,9 @@
 // 3: HW 1   AUX 1   OK
 #define TYPE_TEST_PATTERN 3
 
-/* RXCAP */
+/* HDCP2.3 RXCAP */
 #define RXCAP_REPEATER		BIT(0)
+#define RXCAP_HDCP_CAPABLE		BIT(1)
 
 /* chip type */
 enum meson_tx_dp_chip {
@@ -44,38 +48,69 @@ struct dptx_aux;
 struct dptx_aux_msg;
 struct dptx_sdp_buf;
 
+/* for hdcp2x */
 struct dptx_hdcp {
 	/* dptx hdcp hw releate */
 	/* 8051 send fifo */
 	u8 snd_fifo[MAX_FIFO_SIZE];
+	/* 8051 send fifo specially for stream management msg */
+	u8 snd_fifo_smg[MAX_FIFO_SIZE];
+	u8 rpt_send_ack_fifo[MAX_FIFO_SIZE];
 	u32 snd_fifo_len;
+	u32 smg_fifo_len;
+	u32 rpt_send_ack_fifo_len;
 
-	/* dptx hdcp spec releate */
+	/* dptx hdcp spec related */
 	u8 rxstatus;
 	/*
 	 * bit[23:16] version
 	 * bit[1]     hdcp_capable
 	 * bit[0]     repeater
+	 * per chapter2.15 of DP HDCP2.3 spec, DPCD address of HDCP is in big-endian,
+	 * so rxcap[0] store Version, rxcap[2] store hdcp_capable & repeater
 	 */
-	u32 rxcap;
+	u8 rxcap[RX_CAPS_LEN];
 	/*
 	 * bit[23:16] version, must set to 0x2
 	 * bit[15:0]  reserved as 0
 	 */
-	u32 txcap;
+	u32 tx_cap;
 
-	u8 receiverid_list[RCVID_LIST_SIZE];
+	u8 rx_info[RX_INFO_SIZE];
+	u32 rcv_list_len;
+	u8 receiver_id_list[RCVID_LIST_SIZE];
 	u8 stream_ready[STREAM_READY_SIZE];
-	u8 akesendcert_fifo[AKESENDCERT_FIFO];
+	u8 ake_send_cert_fifo[AKE_SEND_CERT_FIFO];
 	u8 h_prime_fifo[H_PRIME_SIZE];
 	u8 ekhkm_fifo[EKHKM_SIZE];
-	u8 lprime_fifo[LPRIME_SIZE];
+	u8 l_prime_fifo[L_PRIME_SIZE];
 
 	/* for irq */
-	struct completion sndfifo_completion;
+	struct completion send_fifo_completion;
+	struct completion send_smg_fifo_completion;
 	struct completion pairing_available_completion;
 	struct completion h_available_completion;
 	struct completion ready_completion;
+
+	/* for debug: delay after send ake_init and before read ake_send_cert;
+	 * no delay by default
+	 */
+	u32 ake_init_delay_ms;
+	/* true: set hdcp type after auth done, false: set hdcp type after ake_init;
+	 * false by default.
+	 */
+	bool hdcp_type_pos;
+	/* refer to DP hdcp2.3 spec Figure 3-3 */
+	u8 hdcp_type;
+	/* hdcp encryption delay after auth done, per DP hdcp2.3 spec chapter2.4:
+	 * HDCP Encryption may be enabled 200 ms after the transmission
+	 * of the encrypted Session Key and Type value to the HDCP Receiver
+	 * and at no time prior
+	 */
+	u32 hdcp_enc_delay_ms;
+	bool hdcp_skip_enc;
+	/* enable SW handler for 8051 hdcp22 interrupts */
+	bool enable_8051_handle;
 };
 
 /* hdcp tx 1.x structure */
@@ -139,8 +174,6 @@ struct dptx_hdcp1x {
 struct dptx_hw_common {
 	struct meson_tx_hw hw_base;
 	enum meson_tx_dp_chip chip_type;
-	/* for debug hdcp */
-	struct work_struct work_dptx_hdcp;
 
 	/* irq id of dptx */
 	u32 dptx_irq_id;
@@ -157,7 +190,6 @@ struct dptx_hw_common {
 	bool fec_en;
 	u8 psr_en;
 	bool hpd_lock;
-	u8 hdcp_sec_en;
 	/* the spinlock for secondary data packet */
 	spinlock_t sdp_lock;
 
@@ -189,9 +221,10 @@ struct dptx_hw_common {
 	/* DP1.4 chapter2.2.3 stream clk and link symbol clk share the same reference clk */
 	bool vid_clk_sync_mode;
 
-	/* dptx hdcp */
+	/* dptx20 hdcp data, TODO, rename struct to dptx20_hdcp_data */
 	struct dptx_hdcp *dp_hdcp;
 	struct dptx_hdcp1x *dptx_hdcp1x_inst;
+	u32 hdcp_auth_delay_ms;
 };
 
 struct dptx_ops {

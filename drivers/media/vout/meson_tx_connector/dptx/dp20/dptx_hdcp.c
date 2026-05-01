@@ -109,8 +109,7 @@ int dptx_hdcp_stat_monitor_task(void *data)
 	return 0;
 }
 
-/* like dptx_hdcptx_get_hdcprx_ver */
-static unsigned int dptx_hdcptx_get_rx_version(struct dptx_common *tx_comm)
+static unsigned int dptx_get_rx_version(struct dptx_common *tx_comm)
 {
 	unsigned int hdcprx_cap = 0;
 	struct meson_tx_hw *hw_base = NULL;
@@ -177,7 +176,7 @@ unsigned int drm_dptx_common_get_rx_hdcp_cap(struct dptx_common *tx_comm)
 		return 0;
 	}
 
-	hdcprx_cap = dptx_hdcptx_get_rx_version(tx_comm);
+	hdcprx_cap = dptx_get_rx_version(tx_comm);
 	DPTX_DEBUG("dptx get rx hdcp [%d]\n", hdcprx_cap);
 
 	return hdcprx_cap;
@@ -187,46 +186,59 @@ EXPORT_SYMBOL(drm_dptx_common_get_rx_hdcp_cap);
 static void dptx_hdcp2msg_copy_to_fifo(struct dptx_hw_common *tx_comm, enum hdcp_msgid id)
 {
 	int i;
-	struct dptx_hdcp *tx_hdcp = tx_comm->dp_hdcp;
-	u8 tofifo[MAX_FIFO_SIZE] = {0};
+	struct dptx_hdcp *tx_hdcp = NULL;
+	u8 to_fifo[MAX_FIFO_SIZE] = {0};
 	u32 len = 0;
 
+	if (!tx_comm || !tx_comm->dp_hdcp) {
+		DPTX_ERROR("hdcp2msg_to_fifo:s hw_comm instance NULL\n");
+		return;
+	}
+
+	tx_hdcp = tx_comm->dp_hdcp;
 	switch (id) {
 	case AKE_SEND_CERT:
-		len = AKESENDCERT_FIFO;
+		len = AKE_SEND_CERT_FIFO;
 		for (i = 0; i < len; i++)
-			tofifo[i] = tx_hdcp->akesendcert_fifo[i];
+			to_fifo[i] = tx_hdcp->ake_send_cert_fifo[i];
 		break;
 	case AKE_SEND_H_PRIME:
 		len = H_PRIME_SIZE;
 		for (i = 0; i < len; i++)
-			tofifo[i] = tx_hdcp->h_prime_fifo[i];
+			to_fifo[i] = tx_hdcp->h_prime_fifo[i];
 		break;
 	case AKE_SEND_PAIRING_INFO:
 		len = EKHKM_SIZE;
 		for (i = 0; i < len; i++)
-			tofifo[i] = tx_hdcp->ekhkm_fifo[i];
+			to_fifo[i] = tx_hdcp->ekhkm_fifo[i];
+		break;
+	case LC_SEND_L_PRIME:
+		len = L_PRIME_SIZE;
+		for (i = 0; i < len; i++)
+			to_fifo[i] = tx_hdcp->l_prime_fifo[i];
 		break;
 	case REP_AUTH_SEND_RXID_LIST:
-		len = RCVID_LIST_SIZE;
-		for (i = 0; i < len; i++)
-			tofifo[i] = tx_hdcp->receiverid_list[i];
+		len = RX_INFO_SIZE + tx_hdcp->rcv_list_len;
+		for (i = 0; i < len; i++) {
+			to_fifo[i] = tx_hdcp->receiver_id_list[i];
+			/* DPTX_DEBUG_HDCP("rcv_id_list[%d] = 0x%x\n", i, to_fifo[i]); */
+		}
 		break;
 	case REP_AUTH_STREAM_READY:
 		len = STREAM_READY_SIZE;
 		for (i = 0; i < len; i++)
-			tofifo[i] = tx_hdcp->stream_ready[i];
+			to_fifo[i] = tx_hdcp->stream_ready[i];
 		break;
 	default:
-		DPTX_INFO("wrong msgid copy to fifo\n");
+		DPTX_ERROR("wrong msg_id(%d), skip copy to fifo\n", id);
 		return;
 	}
 
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DPTX20_HDCP2_RCV_FIFO, id);
 	for (i = 0; i < len; i++)
-		dptx20_reg_write(tx_comm, CORE_LEVEL, DPTX20_HDCP2_RCV_FIFO, tofifo[i]);
+		dptx20_reg_write(tx_comm, CORE_LEVEL, DPTX20_HDCP2_RCV_FIFO, to_fifo[i]);
 
-	DPTX_INFO("HDCP2 write data to rcv fifo end\n");
+	DPTX_DEBUG_HDCP("HDCP2 write data(msg_id: 0x%x) to rcv fifo end, length: %d\n", id, len);
 }
 
 static void dptx_hdcp2_hw_enable_write(struct dptx_hw_common *tx_comm, bool enable)
@@ -259,11 +271,18 @@ static void dptx_hdcp2_hw_aes_ctr_reset(struct dptx_hw_common *tx_comm)
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DPTX20_HDCP_AES_COUNTER_RESET, 1);
 }
 
-static bool dptx_hdcp2_hw_lc128_write(struct dptx_hw_common *tx_comm, const u8 *lc128)
+static void dptx_hdcp2_hw_lc128_write(struct dptx_hw_common *tx_comm)
 {
 	u32 wr_val;
+	/* from spec: use fixed value */
+	u8 lc128[128] = {0xB5, 0xD8, 0xE9, 0xAB, 0x5F, 0x8A, 0xFE, 0xCA,
+		0x38, 0x55, 0xB1, 0xA5, 0x1E, 0xC9, 0xBC, 0x0F};
 
-	//todo, if null return
+	if (!tx_comm) {
+		DPTX_ERROR("lc128 write: hw_comm instance NULL\n");
+		return;
+	}
+
 	wr_val = lc128[3] << 24 | lc128[2] << 16 | lc128[1] << 8 | lc128[0];
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DPTX20_HDCP_LC128_31_0, wr_val);
 
@@ -275,15 +294,15 @@ static bool dptx_hdcp2_hw_lc128_write(struct dptx_hw_common *tx_comm, const u8 *
 
 	wr_val = lc128[15] << 24 | lc128[14] << 16 | lc128[13] << 8 | lc128[12];
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DPTX20_HDCP_LC128_127_96, wr_val);
-
-	return true;
 }
 
-/* from spec: use fixed value */
-static const u8 fixed_lc[128] = {0xB5, 0xD8, 0xE9, 0xAB, 0x5F, 0x8A, 0xFE, 0xCA,
-				 0x38, 0x55, 0xB1, 0xA5, 0x1E, 0xC9, 0xBC, 0x0F};
-static bool dptx_hdcp2_state_init(struct dptx_hw_common *tx_comm)
+static void dptx_hdcp2_state_init(struct dptx_hw_common *tx_comm)
 {
+	if (!tx_comm || !tx_comm->dp_hdcp) {
+		DPTX_ERROR("hdcp22_state_init: hw_comm instance NULL\n");
+		return;
+	}
+
 	/* hardware init */
 	/* Disable HDCP to reset the internal state machines to the default state. */
 	dptx_hdcp2_hw_enable_write(tx_comm, false);
@@ -300,16 +319,13 @@ static bool dptx_hdcp2_state_init(struct dptx_hw_common *tx_comm)
 	/* Enable HDCP */
 	dptx_hdcp2_hw_enable_write(tx_comm, true);
 	/* Set the lc128 value */
-	dptx_hdcp2_hw_lc128_write(tx_comm, fixed_lc);
-
+	dptx_hdcp2_hw_lc128_write(tx_comm);
 	/* bit[2] lvp enc cfg;bit[1] use hw ks */
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DPTX20_HDCP_CIPHER_CONTROL, (0x1 << 2) | (0x1 << 1));
 	/* bit[7] ks_update_en;bit[1] snd_done_auto */
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DPTX20_HDCP2_CFG, 0x82);
 	/* bit[0] hpd */
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DPTX20_HDCP2_HPD_CFG, 0x1);
-
-	return true;
 }
 
 static void dptx_hdcp2_pa_core_init(struct dptx_hw_common *tx_comm)
@@ -329,14 +345,14 @@ static void dptx_hdcp2_pa_core_init(struct dptx_hw_common *tx_comm)
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP4_IVCTX, 0x14);
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP5_IVCTX, 0x32);
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP6_IVCTX, 0x16);
-	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP7_IVCTX, 0xa);
+	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP7_IVCTX, 0xFF);
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP8_IVCTX, 0x9);
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP9_IVCTX, 0x14);
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP10_IVCTX, 0x0);
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP11_IVCTX, 0xc8);
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP12_IVCTX, 0x0);
-	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP13_IVCTX, 0x0);
-	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP14_IVCTX, 0x0);
+	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP13_IVCTX, 0xd);
+	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP14_IVCTX, 0xfa);
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP15_IVCTX, 0x0);
 
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_GP_IN0_IVCTX, 0x0);
@@ -346,13 +362,12 @@ static void dptx_hdcp2_pa_core_init(struct dptx_hw_common *tx_comm)
 
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_CTRL_0_IVCTX, 0x9e);
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_HDCP2X_POLL_VAL0_IVCTX, 0xa);
-	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_INTR0_MASK_IVCTX, 0x3);
+	/* dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_INTR0_MASK_IVCTX, 0x3); */
 
 	/* 0x8bd  [0] reg_hdcp2x_en */
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_HDCP2X_CTL_0_IVCTX, 0x1);
 	/* 0x8bd  mux */
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_GP0_IVCTX, 0x1);
-
 	/* softreset */
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_HDCP2X_TX_SRST_IVCTX, 0xff);
 	/* release */
@@ -362,72 +377,87 @@ static void dptx_hdcp2_pa_core_init(struct dptx_hw_common *tx_comm)
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_CTRL_1_IVCTX, 0xe0);
 }
 
-static void dptx_irq_nb_init(struct dptx_hw_common *tx_comm)
+int dptx20_hdcp22_stack_init(struct dptx_hw_common *hw_comm)
 {
-	struct dptx_hdcp *tx_hdcp = tx_comm->dp_hdcp;
-
-	init_completion(&tx_hdcp->sndfifo_completion);
-	init_completion(&tx_hdcp->pairing_available_completion);
-	init_completion(&tx_hdcp->h_available_completion);
-	init_completion(&tx_hdcp->ready_completion);
-}
-
-static void dptx_hdcp22_init(struct dptx_hw_common *tx_comm)
-{
-	if (!tx_comm) {
-		DPTX_ERROR("tx_comm is NULL!\n");
-		return;
-	}
-
-	tx_comm->dp_hdcp = kzalloc(sizeof(*tx_comm->dp_hdcp), GFP_KERNEL);
-	if (!tx_comm->dp_hdcp) {
-		DPTX_ERROR("struct dptx_hdcp alloc failed!\n");
-		return;
-	}
-
-	/* txcap must use the fixed value */
-	tx_comm->dp_hdcp->txcap = 0x20000;
-
-	dptx_irq_nb_init(tx_comm);
-	dptx_hdcp2_state_init(tx_comm);
-	dptx_hdcp2_pa_core_init(tx_comm);
-	DPTX_INFO("%s hdcp22 init end\n", __func__);
-}
-
-ssize_t dptx_hdcp2_msg_read_rxcaps(struct dptx_hw_common *tx_comm)
-{
-	u32 rxcap = 0;
-	int ret = 0;
-
-	ret = dptx_aux_read_dpcd(tx_comm->tx_aux, DP_HDCP_2_2_REG_RX_CAPS_OFFSET,
-				&rxcap, sizeof(rxcap));
-	if (ret < 0)
-		DPTX_ERROR("%s rxcap read ret:%d\n", __func__, ret);
-
-	tx_comm->dp_hdcp->rxcap = rxcap;
-
-	return ret;
-}
-
-static ssize_t dptx_hdcp2_msg_ake_init(struct dptx_hw_common *tx_comm)
-{
-	int ret = 0;
-
-	struct dptx_hdcp *tx_hdcp = tx_comm->dp_hdcp;
-
-	if (tx_hdcp->snd_fifo[0] != AKE_INIT) {
-		DPTX_ERROR("%s hdcp msg isn't AKE_INIT\n", __func__);
+	if (!hw_comm) {
+		DPTX_ERROR("dptx_hdcp22 hw_comm NULL!\n");
 		return -EINVAL;
+	}
+	hw_comm->dp_hdcp = kzalloc(sizeof(*hw_comm->dp_hdcp), GFP_KERNEL);
+	if (!hw_comm->dp_hdcp) {
+		DPTX_ERROR("dptx_hdcp22 data alloc fail!\n");
+		return -ENOMEM;
+	}
+	/* tx_cap must use the fixed value */
+	hw_comm->dp_hdcp->tx_cap = 0x20000;
+	hw_comm->dp_hdcp->hdcp_enc_delay_ms = 200;
+
+	init_completion(&hw_comm->dp_hdcp->send_fifo_completion);
+	init_completion(&hw_comm->dp_hdcp->send_smg_fifo_completion);
+	init_completion(&hw_comm->dp_hdcp->pairing_available_completion);
+	init_completion(&hw_comm->dp_hdcp->h_available_completion);
+	init_completion(&hw_comm->dp_hdcp->ready_completion);
+	return 0;
+}
+
+/* TODO: return hdcp22 capable flag */
+int dptx_hdcp2_msg_read_rx_caps(struct dptx_hw_common *tx_comm)
+{
+	u8 rx_cap[RX_CAPS_LEN] = {0};
+	int ret = 0;
+	struct dptx_hdcp *tx_hdcp = NULL;
+
+	if (!tx_comm) {
+		DPTX_ERROR("dptx_hdcp22 hw_comm NULL!\n");
+		return -EINVAL;
+	}
+
+	tx_hdcp = tx_comm->dp_hdcp;
+	ret = dptx_aux_read_dpcd(tx_comm->tx_aux, DP_HDCP_2_2_REG_RX_CAPS_OFFSET,
+		rx_cap, RX_CAPS_LEN);
+	if (ret != RX_CAPS_LEN) {
+		memset(tx_comm->dp_hdcp->rxcap, 0x0, sizeof(tx_comm->dp_hdcp->rxcap));
+		DPTX_INFO("warning: rx_caps read length(%d) != 3\n", ret);
+		return -EIO;
+	}
+	DPTX_DEBUG_HDCP("Rx_Caps[0~2] = 0x%02x%02x%02x\n",
+		tx_hdcp->rxcap[0], tx_hdcp->rxcap[1], tx_hdcp->rxcap[2]);
+
+	memcpy(tx_comm->dp_hdcp->rxcap, rx_cap, RX_CAPS_LEN);
+	return 0;
+}
+
+static int dptx_hdcp2_msg_ake_init(struct dptx_hw_common *tx_comm)
+{
+	int ret = 0;
+	struct dptx_hdcp *tx_hdcp = NULL;
+
+	if (!tx_comm) {
+		/* DPTX_ERROR("dptx_hdcp22 hw_comm NULL!\n"); */
+		ret = -EINVAL;
+		goto AKE_INIT_FAIL;
+	}
+
+	tx_hdcp = tx_comm->dp_hdcp;
+	if (tx_hdcp->snd_fifo[0] != AKE_INIT) {
+		/* DPTX_ERROR("msg id(%d) not match LC_INIT\n", tx_hdcp->snd_fifo[0]); */
+		ret = -EINVAL;
+		goto AKE_INIT_FAIL;
 	}
 
 	/* fifo need send start at byte1, and len - 1 */
 	ret = dptx_aux_write_dpcd(tx_comm->tx_aux, DP_HDCP_2_2_REG_RTX_OFFSET,
-				  &tx_hdcp->snd_fifo[1],
-				  tx_hdcp->snd_fifo_len - 1);
-	if (ret < 0)
-		DPTX_INFO("AKE_INIT send fail");
-	//todo len judgement sendfifo len and write success len
+		&tx_hdcp->snd_fifo[1], tx_hdcp->snd_fifo_len - 1);
+	if (ret != tx_hdcp->snd_fifo_len - 1) {
+		/* DPTX_ERROR("send AKE_INIT length abnormal: %d", ret); */
+		ret = -EIO;
+		goto AKE_INIT_FAIL;
+	}
+	DPTX_DEBUG_HDCP("send AKE_INIT pass\n");
+	return 0;
 
+AKE_INIT_FAIL:
+	DPTX_ERROR("AKE_INIT msg error: %d\n", ret);
 	return ret;
 }
 
@@ -437,173 +467,261 @@ static void dptx_set_hw_hdcp2_type(struct dptx_hw_common *tx_comm, int val)
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DPTX20_HDCP_RTX_63_32, val ? (1 << 24) : 0);
 }
 
-/* aux sned dp hdcp type as 1 */
-static ssize_t dptx_set_aux_hdcp2_type(struct dptx_hw_common *tx_comm, int val)
+/* aux send dp hdcp type */
+static int dptx_set_aux_hdcp2_type(struct dptx_hw_common *tx_comm, int val)
 {
 	int ret = 0;
 	u8 data = !!val;
 
-	ret = dptx_aux_write_dpcd(tx_comm->tx_aux, DP_HDCP_2_2_REG_STREAM_TYPE_OFFSET, &data, 1);
-
-	return ret;
-}
-
-static void dptx_hdcp2_msg_write_type_value(struct dptx_hw_common *tx_comm)
-{
-	int test_type = TYPE_TEST_PATTERN;
-	int ret = 0;
-
-	//todo bit0,1
-	dptx_set_hw_hdcp2_type(tx_comm, test_type & 1);
-	ret = dptx_set_aux_hdcp2_type(tx_comm, test_type & 2);
-	if (ret < 0) {
-		//todo abnormal handle
-		//todo aux write fail
+	if (!tx_comm) {
+		DPTX_ERROR("dptx_hdcp22 hw_comm NULL!\n");
+		return -EINVAL;
 	}
+
+	ret = dptx_aux_write_dpcd(tx_comm->tx_aux, DP_HDCP_2_2_REG_STREAM_TYPE_OFFSET, &data, 1);
+	if (ret != 1) {
+		DPTX_ERROR("send Type fail, length: %d", ret);
+		return -EIO;
+	}
+	DPTX_DEBUG_HDCP("send Type pass, length: %d", ret);
+
+	return 0;
 }
 
-/* within 100ms need can be read after AKE_Init */
-static ssize_t dptx_hdcp2_msg_ake_send_cert(struct dptx_hw_common *tx_comm)
+static int dptx_hdcp2_msg_write_type_value(struct dptx_hw_common *tx_comm)
 {
-	struct dptx_hdcp *tx_hdcp = tx_comm->dp_hdcp;
+	u8 hdcp_type = 0;
 	int ret = 0;
 
-	memset(tx_hdcp->akesendcert_fifo, 0, AKESENDCERT_FIFO);
-	ret = dptx_aux_read_dpcd(tx_comm->tx_aux, DP_HDCP_2_2_REG_CERT_RX_OFFSET,
-				tx_hdcp->akesendcert_fifo, AKESENDCERT_FIFO);
-	if (ret < 0)
-		DPTX_ERROR("%s read dpcd AKE_SEND_CERT ret:%d\n", __func__, ret);
-	//todo len judgement
-	dptx_hdcp2msg_copy_to_fifo(tx_comm, AKE_SEND_CERT);
+	if (!tx_comm || !tx_comm->dp_hdcp) {
+		DPTX_ERROR("dptx_hdcp22 hw_comm NULL!\n");
+		return -EINVAL;
+	}
+	hdcp_type = tx_comm->dp_hdcp->hdcp_type;
 
+	/* skip type for repeater */
+	if (tx_comm->dp_hdcp->rxcap[2] & RXCAP_REPEATER) {
+		DPTX_INFO("skip Type for downstream repeater\n");
+		return 0;
+	}
+
+	dptx_set_hw_hdcp2_type(tx_comm, hdcp_type);
+	ret = dptx_set_aux_hdcp2_type(tx_comm, hdcp_type);
 	return ret;
 }
 
-static ssize_t dptx_hdcp2_msg_handle_stored_km(struct dptx_hw_common *tx_comm, u8 *type)
+static int dptx_hdcp2_msg_ake_send_cert(struct dptx_hw_common *tx_comm)
+{
+	struct dptx_hdcp *tx_hdcp = NULL;
+	int ret = 0;
+
+	if (!tx_comm || !tx_comm->dp_hdcp) {
+		DPTX_ERROR("dptx_hdcp22 hw_comm NULL!\n");
+		return -EINVAL;
+	}
+
+	tx_hdcp = tx_comm->dp_hdcp;
+	memset(tx_hdcp->ake_send_cert_fifo, 0, AKE_SEND_CERT_FIFO);
+	ret = dptx_aux_read_dpcd(tx_comm->tx_aux, DP_HDCP_2_2_REG_CERT_RX_OFFSET,
+				tx_hdcp->ake_send_cert_fifo, AKE_SEND_CERT_FIFO);
+	if (ret != AKE_SEND_CERT_FIFO) {
+		DPTX_ERROR("read AKE_SEND_CERT fail, ret:%d\n", ret);
+		return -EIO;
+	}
+	DPTX_DEBUG_HDCP("read AKE_SEND_CERT pass, length: %d\n", ret);
+	dptx_hdcp2msg_copy_to_fifo(tx_comm, AKE_SEND_CERT);
+	return 0;
+}
+
+static int dptx_hdcp2_msg_handle_stored_km(struct dptx_hw_common *tx_comm, u8 *type)
 {
 	u32 addr;
-	struct dptx_hdcp *tx_hdcp = tx_comm->dp_hdcp;
+	struct dptx_hdcp *tx_hdcp = NULL;
 	int ret = 0;
 
+	if (!tx_comm || !tx_comm->dp_hdcp)  {
+		DPTX_ERROR("dptx_hdcp22 hw_comm NULL!\n");
+		return -EINVAL;
+	}
+
+	tx_hdcp = tx_comm->dp_hdcp;
 	if (tx_hdcp->snd_fifo[0] == AKE_NO_STORED_EKM) {
 		addr = DP_HDCP_2_2_REG_EKPUB_KM_OFFSET;
 		*type = AKE_NO_STORED_EKM;
+		DPTX_DEBUG_HDCP("send no_stored_km, length: %d\n", tx_hdcp->snd_fifo_len - 1);
 	} else if (tx_hdcp->snd_fifo[0] == AKE_STORED_EKM) {
 		addr = DP_HDCP_2_2_REG_EKH_KM_WR_OFFSET;
 		*type = AKE_STORED_EKM;
+		DPTX_DEBUG_HDCP("send stored_km, length: %d\n", tx_hdcp->snd_fifo_len - 1);
 	} else {
-		DPTX_INFO("AKE_NO_STORED_EKM or AKE_STORED_EKM msg sned fail\n");
+		DPTX_ERROR("invalid AKE_NO_STORED_EKM / AKE_STORED_EKM msg id: 0x%sx\n",
+			tx_hdcp->snd_fifo[0]);
 		return -EINVAL;
 	}
 
 	ret = dptx_aux_write_dpcd(tx_comm->tx_aux, addr, &tx_hdcp->snd_fifo[1],
 				tx_hdcp->snd_fifo_len - 1);
 
-	if (ret < 0)
-		DPTX_ERROR("%s write ret:%d\n", __func__, ret);
-	//todo len judgement sendfifo len and write success len
+	if (ret != tx_hdcp->snd_fifo_len - 1) {
+		DPTX_ERROR("send stored_km/no_stored_km fail, length: %d\n", ret);
+		return -EIO;
+	}
 
-	return ret;
+	return 0;
 }
 
-static ssize_t dptx_hdcp2_msg_ake_send_h_prime(struct dptx_hw_common *tx_comm)
+static int dptx_hdcp2_msg_ake_send_h_prime(struct dptx_hw_common *tx_comm)
 {
-	struct dptx_hdcp *tx_hdcp = tx_comm->dp_hdcp;
+	struct dptx_hdcp *tx_hdcp = NULL;
 	int ret = 0;
 
+	if (!tx_comm || !tx_comm->dp_hdcp) {
+		DPTX_ERROR("dptx_hdcp22 hw_comm NULL!\n");
+		return -EINVAL;
+	}
+
+	tx_hdcp = tx_comm->dp_hdcp;
 	memset(tx_hdcp->h_prime_fifo, 0, H_PRIME_SIZE);
 	ret = dptx_aux_read_dpcd(tx_comm->tx_aux, DP_HDCP_2_2_REG_HPRIME_OFFSET,
-				 tx_hdcp->h_prime_fifo, H_PRIME_SIZE);
-	if (ret < 0)
-		DPTX_ERROR("%s read dpcd h_prime ret:%d\n", __func__, ret);
-	//todo len judgement
-
+		tx_hdcp->h_prime_fifo, H_PRIME_SIZE);
+	if (ret != H_PRIME_SIZE) {
+		DPTX_ERROR("read h_prime fail, length: %d\n", ret);
+		return -EIO;
+	}
+	DPTX_DEBUG_HDCP("read h_prime pass, length: %d\n", ret);
 	dptx_hdcp2msg_copy_to_fifo(tx_comm, AKE_SEND_H_PRIME);
 
-	return ret;
+	return 0;
 }
 
-static ssize_t dptx_hdcp2_msg_ake_read_pairing_info(struct dptx_hw_common *tx_comm)
+static int dptx_hdcp2_msg_ake_read_pairing_info(struct dptx_hw_common *tx_comm)
 {
-	struct dptx_hdcp *tx_hdcp = tx_comm->dp_hdcp;
+	struct dptx_hdcp *tx_hdcp = NULL;
 	int ret = 0;
 
+	if (!tx_comm || !tx_comm->dp_hdcp) {
+		DPTX_ERROR("dptx_hdcp22 hw_comm NULL!\n");
+		return -EINVAL;
+	}
+
+	tx_hdcp = tx_comm->dp_hdcp;
 	memset(tx_hdcp->ekhkm_fifo, 0, EKHKM_SIZE);
 	ret = dptx_aux_read_dpcd(tx_comm->tx_aux, DP_HDCP_2_2_REG_EKH_KM_RD_OFFSET,
 				 tx_hdcp->ekhkm_fifo, EKHKM_SIZE);
-	if (ret < 0)
-		DPTX_ERROR("%s read dpcd ekhm_fifo ret:%d\n", __func__, ret);
-	//todo len judgement
-
+	if (ret != EKHKM_SIZE) {
+		DPTX_ERROR("read AKE_Send_Paring_info fail, length: %d\n", ret);
+		return -EIO;
+	}
+	DPTX_DEBUG_HDCP("read AKE_Send_Paring_info pass, length: %d\n", ret);
 	dptx_hdcp2msg_copy_to_fifo(tx_comm, AKE_SEND_PAIRING_INFO);
 
-	return ret;
+	return 0;
 }
 
-static ssize_t dptx_hdcp2_msg_lc_init(struct dptx_hw_common *tx_comm)
+static int dptx_hdcp2_msg_lc_init(struct dptx_hw_common *tx_comm)
 {
-	struct dptx_hdcp *tx_hdcp = tx_comm->dp_hdcp;
+	struct dptx_hdcp *tx_hdcp = NULL;
 	int ret = 0;
 
+	if (!tx_comm || !tx_comm->dp_hdcp) {
+		/* DPTX_ERROR("dptx_hdcp22 hw_comm NULL!\n"); */
+		ret = -EINVAL;
+		goto LC_INIT_ERROR;
+	}
+
+	tx_hdcp = tx_comm->dp_hdcp;
 	if (tx_hdcp->snd_fifo[0] != LC_INIT) {
-		DPTX_ERROR("%s hdcp msg isn't LC_INIT\n", __func__);
-		return -EINVAL;
+		/* DPTX_ERROR("msg id(%d) not match LC_INIT\n", tx_hdcp->snd_fifo[0]); */
+		ret = -EFAULT;
+		goto LC_INIT_ERROR;
 	}
 
 	ret = dptx_aux_write_dpcd(tx_comm->tx_aux, DP_HDCP_2_2_REG_RN_OFFSET,
 				  &tx_hdcp->snd_fifo[1], tx_hdcp->snd_fifo_len - 1);
-	if (ret < 0)
-		DPTX_ERROR("%s write hdcp msg LC_INIT ret:%d\n", __func__, ret);
-	//todo len judgement
+	if (ret != tx_hdcp->snd_fifo_len - 1) {
+		/* DPTX_ERROR("send LC_INIT fail, length: %d\n", ret); */
+		ret = -EIO;
+		goto LC_INIT_ERROR;
+	}
+	DPTX_DEBUG_HDCP("send LC_INIT pass\n");
+	return 0;
 
+LC_INIT_ERROR:
+	DPTX_ERROR("LC_INIT error: %d\n", ret);
 	return ret;
 }
 
-//todo: timer
+/* TODO: timer */
 static void hdcp_timer_block_wait_ms(u32 ms)
 {
 	msleep_interruptible(ms);
 }
 
-static ssize_t dptx_hdcp2_msg_lc_read_l_prime(struct dptx_hw_common *tx_comm)
+static int dptx_hdcp2_msg_lc_read_l_prime(struct dptx_hw_common *tx_comm)
 {
-	struct dptx_hdcp *tx_hdcp = tx_comm->dp_hdcp;
+	struct dptx_hdcp *tx_hdcp = NULL;
 	int ret = 0;
 
-	memset(tx_hdcp->lprime_fifo, 0, LPRIME_SIZE);
-	ret = dptx_aux_read_dpcd(tx_comm->tx_aux, DP_HDCP_2_2_REG_LPRIME_OFFSET,
-				 tx_hdcp->lprime_fifo, LPRIME_SIZE);
-	if (ret < 0)
-		DPTX_ERROR("%s read dpcd l_prime ret:%d\n", __func__, ret);
-	//todo len judgement
+	if (!tx_comm || !tx_comm->dp_hdcp) {
+		/* DPTX_ERROR("dptx_hdcp22 hw_comm NULL!\n"); */
+		ret = -EINVAL;
+		goto LC_READ_L_PRIME_FAIL;
+	}
 
+	tx_hdcp = tx_comm->dp_hdcp;
+	memset(tx_hdcp->l_prime_fifo, 0, L_PRIME_SIZE);
+	ret = dptx_aux_read_dpcd(tx_comm->tx_aux, DP_HDCP_2_2_REG_L_PRIME_OFFSET,
+				 tx_hdcp->l_prime_fifo, L_PRIME_SIZE);
+	if (ret != L_PRIME_SIZE) {
+		/* DPTX_ERROR("read LC_SEND_L_PRIME fail, length: %d\n", ret); */
+		ret = -EIO;
+		goto LC_READ_L_PRIME_FAIL;
+	}
+	DPTX_DEBUG_HDCP("read LC_SEND_L_PRIME pass\n");
 	dptx_hdcp2msg_copy_to_fifo(tx_comm, LC_SEND_L_PRIME);
+	return 0;
 
+LC_READ_L_PRIME_FAIL:
+	DPTX_ERROR("lc_read_l_prime fail: %d\n", ret);
 	return ret;
 }
 
-static ssize_t dptx_hdcp2_msg_ske_send_eks(struct dptx_hw_common *tx_comm)
+static int dptx_hdcp2_msg_ske_send_eks(struct dptx_hw_common *tx_comm)
 {
-	struct dptx_hdcp *tx_hdcp = tx_comm->dp_hdcp;
+	struct dptx_hdcp *tx_hdcp = NULL;
 	int ret = 0;
 
+	if (!tx_comm || !tx_comm->dp_hdcp) {
+		/* DPTX_ERROR("dptx_hdcp22 hw_comm NULL!\n"); */
+		ret = -EINVAL;
+		goto SKE_ERROR;
+	}
+
+	tx_hdcp = tx_comm->dp_hdcp;
 	if (tx_hdcp->snd_fifo[0] != SKE_SEND_EKS) {
-		DPTX_ERROR("%s hdcp msg isn't SKE_SEND_EKS\n", __func__);
-		return -EINVAL;
+		/* DPTX_ERROR("msg id[%d] not match SKE_SEND_EKS\n", tx_hdcp->snd_fifo[0]); */
+		ret = -EFAULT;
+		goto SKE_ERROR;
 	}
 
 	ret = dptx_aux_write_dpcd(tx_comm->tx_aux, DP_HDCP_2_2_REG_EDKEY_KS_OFFSET,
 					&tx_hdcp->snd_fifo[1],
 					tx_hdcp->snd_fifo_len - 1);
-	if (ret < 0)
-		DPTX_ERROR("%s write dpcd SKE_SEND_EKS ret:%d\n", __func__, ret);
-	//todo len judgement
+	if (ret != tx_hdcp->snd_fifo_len - 1) {
+		/* DPTX_ERROR("send SKE_SEND_EKS fail, length: %d\n", ret); */
+		ret = -EIO;
+		goto SKE_ERROR;
+	}
+	DPTX_DEBUG_HDCP("send SKE_SEND_EKS pass\n");
+	return 0;
 
+SKE_ERROR:
+	DPTX_ERROR("send SKE_SEND_EKS fail: %d\n", ret);
 	return ret;
 }
 
 //todo flow need double confirm
-void dptx_hdcp2_stream_manage_process(struct dptx_hw_common *tx_comm)
+static void dptx_hdcp2_stream_manage_process(struct dptx_hw_common *tx_comm)
 {
 	//todo mst_en, now only have sst mode
 	DPTX_INFO("HDCP22 Repeater : SST enable,write 0x0 and Type to StreamID\n");
@@ -626,78 +744,152 @@ void dptx_hdcp2_stream_manage_process(struct dptx_hw_common *tx_comm)
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TX_CTRL_0_IVCTX, 0x0);
 }
 
-static ssize_t dptx_hdcp2_msg_repeaterauth_send_receiverid_list(struct dptx_hw_common *tx_comm)
+/* read rx_info first, and then decide the read count */
+static int dptx_hdcp2_msg_repeater_auth_send_receiver_id_list(struct dptx_hw_common *tx_comm)
 {
-	struct dptx_hdcp *tx_hdcp = tx_comm->dp_hdcp;
+	struct dptx_hdcp *tx_hdcp = NULL;
 	int ret = 0;
+	u8 device_count = 0;
 
-	memset(tx_hdcp->receiverid_list, 0, RCVID_LIST_SIZE);
+	if (!tx_comm || !tx_comm->dp_hdcp) {
+		/* DPTX_ERROR("dptx_hdcp22 hw_comm NULL!\n"); */
+		ret = -EINVAL;
+		goto RPT_RCV_ID_LIST_ERROR;
+	}
+
+	tx_hdcp = tx_comm->dp_hdcp;
+	memset(tx_hdcp->receiver_id_list, 0, RCVID_LIST_SIZE);
 	/* rxinfo, seq_num_v, v, receiver id list */
 	ret = dptx_aux_read_dpcd(tx_comm->tx_aux, DP_HDCP_2_2_REG_RXINFO_OFFSET,
-				 tx_hdcp->receiverid_list, RCVID_LIST_SIZE);
-	if (ret < 0)
-		DPTX_ERROR("%s read REP_AUTH_SEND_RXID_LIST fail\n", __func__);
+				 tx_hdcp->receiver_id_list, RX_INFO_SIZE);
 
+	if (ret != RX_INFO_SIZE) {
+		/* DPTX_ERROR("read repeater RX_INFO fail, length: %d\n", ret); */
+		ret = -EIO;
+		goto RPT_RCV_ID_LIST_ERROR;
+	}
+	DPTX_DEBUG_HDCP("RX_INFO[0~1] = 0x%02x%02x\n",
+		tx_hdcp->receiver_id_list[0], tx_hdcp->receiver_id_list[1]);
+
+	device_count = ((tx_hdcp->receiver_id_list[0] & 0x1) << 4) +
+		(tx_hdcp->receiver_id_list[1] >> 4);
+	tx_hdcp->rcv_list_len = 3 + 16 + device_count * 5;
+
+	ret = dptx_aux_read_dpcd(tx_comm->tx_aux, DP_HDCP_2_2_REG_SEQ_NUM_V_OFFSET,
+				 tx_hdcp->receiver_id_list + RX_INFO_SIZE, tx_hdcp->rcv_list_len);
+	if (ret != tx_hdcp->rcv_list_len) {
+		/* DPTX_ERROR("read RPT_AUTH_SEND_RXID_LIST fail, length: %d\n", ret); */
+		ret = -EIO;
+		goto RPT_RCV_ID_LIST_ERROR;
+	}
+	DPTX_DEBUG_HDCP("read RPT_AUTH_SEND_RXID_LIST pass\n");
 	dptx_hdcp2msg_copy_to_fifo(tx_comm, REP_AUTH_SEND_RXID_LIST);
-	//todo len judgement
+	return 0;
 
+RPT_RCV_ID_LIST_ERROR:
+	DPTX_ERROR("rpt_auth_send_rcv_id_list error: %d\n", ret);
 	return ret;
 }
 
-static ssize_t dptx_hdcp2_msg_repeaterauth_send_ack(struct dptx_hw_common *tx_comm)
+static int dptx_hdcp2_msg_repeater_auth_send_ack(struct dptx_hw_common *tx_comm)
 {
-	struct dptx_hdcp *tx_hdcp = tx_comm->dp_hdcp;
+	struct dptx_hdcp *tx_hdcp = NULL;
 	int ret = 0;
 
-	if (tx_hdcp->snd_fifo[0] != REP_AUTH_SEND_ACK) {
-		DPTX_ERROR("%s hdcp msg isn't REP_AUTH_SEND_ACK\n", __func__);
-		return -EINVAL;
+	if (!tx_comm || !tx_comm->dp_hdcp) {
+		/* DPTX_ERROR("dptx_hdcp22 hw_comm NULL!\n"); */
+		ret = -EINVAL;
+		goto RPT_AUTH_SEND_ACK_ERROR;
+	}
+
+	tx_hdcp = tx_comm->dp_hdcp;
+	if (tx_hdcp->rpt_send_ack_fifo[0] != REP_AUTH_SEND_ACK) {
+		/* DPTX_ERROR("msg id[0x%x] not match REP_AUTH_SEND_ACK\n",
+		 * tx_hdcp->rpt_send_ack_fifo[0]);
+		 */
+		ret = -EFAULT;
+		goto RPT_AUTH_SEND_ACK_ERROR;
 	}
 
 	ret = dptx_aux_write_dpcd(tx_comm->tx_aux, DP_HDCP_2_2_REG_V_OFFSET,
-					&tx_hdcp->snd_fifo[1],
-					tx_hdcp->snd_fifo_len - 1);
-	if (ret < 0)
-		DPTX_ERROR("%s write dpcd REP_AUTH_SEND_ACK ret:%d\n", __func__, ret);
-	//todo len judgement
+					&tx_hdcp->rpt_send_ack_fifo[1],
+					tx_hdcp->rpt_send_ack_fifo_len - 1);
+	if (ret != tx_hdcp->rpt_send_ack_fifo_len - 1) {
+		/* DPTX_ERROR("write REP_AUTH_SEND_ACK fail, length: %d\n", ret); */
+		ret = -EIO;
+		goto RPT_AUTH_SEND_ACK_ERROR;
+	}
+	DPTX_DEBUG_HDCP("write REP_AUTH_SEND_ACK pass\n");
+	return 0;
 
+RPT_AUTH_SEND_ACK_ERROR:
+	DPTX_ERROR("rpt_auth_send_ack error: %d\n", ret);
 	return ret;
 }
 
-static ssize_t dptx_hdcp2_msg_repeaterauth_stream_manage(struct dptx_hw_common *tx_comm)
+static int dptx_hdcp2_msg_repeater_auth_stream_manage(struct dptx_hw_common *tx_comm)
 {
-	struct dptx_hdcp *tx_hdcp = tx_comm->dp_hdcp;
+	struct dptx_hdcp *tx_hdcp = NULL;
 	int ret = 0;
 
-	if (tx_hdcp->snd_fifo[0] != REP_AUTH_STREAM_MANAGE) {
-		DPTX_ERROR("%s hdcp msg isn't REP_AUTH_STREAM_MANAGE\n", __func__);
-		return -EINVAL;
+	if (!tx_comm || !tx_comm->dp_hdcp) {
+		/* DPTX_ERROR("dptx_hdcp22 hw_comm NULL!\n"); */
+		ret = -EINVAL;
+		goto RPT_AUTH_STREAM_MANAGE_ERROR;
+	}
+
+	tx_hdcp = tx_comm->dp_hdcp;
+	if (tx_hdcp->snd_fifo_smg[0] != REP_AUTH_STREAM_MANAGE) {
+		/* DPTX_ERROR("msg id[0x%x] not match STREAM_MANAGE\n",
+		 * tx_hdcp->snd_fifo_smg[0]);
+		 */
+		ret = -EFAULT;
+		goto RPT_AUTH_STREAM_MANAGE_ERROR;
 	}
 
 	ret = dptx_aux_write_dpcd(tx_comm->tx_aux, DP_HDCP_2_2_REG_SEQ_NUM_M_OFFSET,
-					&tx_hdcp->snd_fifo[1],
-					tx_hdcp->snd_fifo_len - 1);
-	if (ret < 0)
-		DPTX_ERROR("%s write dpcd REP_AUTH_STREAM_MANAGE ret:%d\n", __func__, ret);
-	//todo len judgement
+					&tx_hdcp->snd_fifo_smg[1],
+					tx_hdcp->smg_fifo_len - 1);
+	if (ret != tx_hdcp->smg_fifo_len - 1) {
+		/* DPTX_ERROR("write rpt_stream_manage fail, length:%d\n", ret); */
+		ret = -EIO;
+		goto RPT_AUTH_STREAM_MANAGE_ERROR;
+	}
+	DPTX_DEBUG_HDCP("write rpt_stream_manage pass\n");
+	return 0;
 
+RPT_AUTH_STREAM_MANAGE_ERROR:
+	DPTX_ERROR("rpt_auth_stream_management fail: %d\n", ret);
 	return ret;
 }
 
-static ssize_t dptx_hdcp2_msg_repeaterauth_stream_ready(struct dptx_hw_common *tx_comm)
+static int dptx_hdcp2_msg_repeater_auth_stream_ready(struct dptx_hw_common *tx_comm)
 {
-	struct dptx_hdcp *tx_hdcp = tx_comm->dp_hdcp;
+	struct dptx_hdcp *tx_hdcp = NULL;
 	int ret = 0;
 
+	if (!tx_comm || !tx_comm->dp_hdcp) {
+		/* DPTX_ERROR("dptx_hdcp22 hw_comm NULL!\n"); */
+		ret = -EINVAL;
+		goto RPT_AUTH_STREAM_READY_ERROR;
+	}
+
+	tx_hdcp = tx_comm->dp_hdcp;
 	memset(tx_hdcp->stream_ready, 0, STREAM_READY_SIZE);
-	ret = dptx_aux_read_dpcd(tx_comm->tx_aux, DP_HDCP_2_2_REG_M_OFFSET,
+	ret = dptx_aux_read_dpcd(tx_comm->tx_aux, DP_HDCP_2_2_REG_M_PRIME_OFFSET,
 				 tx_hdcp->stream_ready, STREAM_READY_SIZE);
-	if (ret < 0)
-		DPTX_ERROR("%s read REP_AUTH_STREAM_READY fail\n", __func__);
-	//todo len judgement
+	if (ret != STREAM_READY_SIZE) {
+		/* DPTX_ERROR("read REP_AUTH_STREAM_READY fail, length: %d\n", ret); */
+		ret =  -EINVAL;
+		goto RPT_AUTH_STREAM_READY_ERROR;
+	}
 
+	DPTX_DEBUG_HDCP("read REP_AUTH_STREAM_READY pass\n");
 	dptx_hdcp2msg_copy_to_fifo(tx_comm, REP_AUTH_STREAM_READY);
+	return 0;
 
+RPT_AUTH_STREAM_READY_ERROR:
+	DPTX_ERROR("rpt_auth_stream_ready fail: %d\n", ret);
 	return ret;
 }
 
@@ -711,106 +903,132 @@ static void hdcp2_cipher_enable(struct dptx_hw_common *tx_comm)
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DPTX20_FORCE_SCRAMBLER_RESET, 0x1);
 }
 
-void dptx_hdcp2_sndfifo_intr_handler(struct dptx_hw_common *tx_comm)
+void dptx_hdcp2_send_fifo_intr_handler(struct dptx_hw_common *tx_comm)
 {
 	int i;
-	struct dptx_hdcp *tx_hdcp = tx_comm->dp_hdcp;
+	struct dptx_hdcp *tx_hdcp = NULL;
 
+	if (!tx_comm || !tx_comm->dp_hdcp) {
+		DPTX_ERROR("dptx_hdcp22 hw_comm NULL!\n");
+		return;
+	}
+
+	tx_hdcp = tx_comm->dp_hdcp;
 	memset(tx_hdcp->snd_fifo, 0, MAX_FIFO_SIZE);
-	//todo define 16/0x3ff
 	tx_hdcp->snd_fifo_len =
 		(dptx20_reg_read(tx_comm, CORE_LEVEL, DPTX20_HDCP2_FIFO_STATUS) >> 16) & 0x3ff;
-	for (i = 0; (i < tx_hdcp->snd_fifo_len) && (i < MAX_FIFO_SIZE); i++)
-		tx_hdcp->snd_fifo[i] = dptx20_reg_read(tx_comm, CORE_LEVEL, DPTX20_HDCP2_SND_FIFO);
 
-	complete(&tx_hdcp->sndfifo_completion);
+	DPTX_DEBUG_HDCP("send fifo len = %d\n", tx_hdcp->snd_fifo_len);
+	for (i = 0; (i < tx_hdcp->snd_fifo_len) && (i < MAX_FIFO_SIZE); i++) {
+		tx_hdcp->snd_fifo[i] = dptx20_reg_read(tx_comm, CORE_LEVEL, DPTX20_HDCP2_SND_FIFO);
+		DPTX_DEBUG_HDCP("snd_fifo[%d] = 0x%x\n", i, tx_hdcp->snd_fifo[i]);
+	}
+	/* repeater_auth_send_ack and repeater_auth_stream_manage send FIFO interrupts
+	 * come together, so need to save the message data in different buffer to prevent
+	 * message be over-written
+	 */
+	if (tx_hdcp->snd_fifo[0] == 0x10) {
+		tx_hdcp->smg_fifo_len = tx_hdcp->snd_fifo_len;
+		memcpy(tx_hdcp->snd_fifo_smg, tx_hdcp->snd_fifo, tx_hdcp->snd_fifo_len);
+		complete(&tx_hdcp->send_smg_fifo_completion);
+		return;
+	} else if (tx_hdcp->snd_fifo[0] == 0xf) {
+		tx_hdcp->rpt_send_ack_fifo_len = tx_hdcp->snd_fifo_len;
+		memcpy(tx_hdcp->rpt_send_ack_fifo, tx_hdcp->snd_fifo, tx_hdcp->snd_fifo_len);
+	}
+	complete(&tx_hdcp->send_fifo_completion);
 }
 
 static void dptx_hdcp2_process(struct dptx_hw_common *tx_comm)
 {
 	int ret = 0;
-	struct dptx_hdcp *tx_hdcp = tx_comm->dp_hdcp;
+	struct dptx_hdcp *tx_hdcp = NULL;
 	u8 store_type = 0;
 	int stat = 0;
 
-	ret = dptx_hdcp2_msg_read_rxcaps(tx_comm);
-	if (ret < 0) {
-		//todo aux read fail
-	} else {
-		DPTX_INFO("RxCaps[0] = 0x%x\n", tx_hdcp->rxcap & 0xff);
-		DPTX_INFO("RxCaps[1] = 0x%x\n", (tx_hdcp->rxcap >> 8) & 0xff);
-		DPTX_INFO("RxCaps[2] = 0x%x\n", (tx_hdcp->rxcap >> 16) & 0xff);
-	}
-
-	if ((((tx_hdcp->rxcap >> 16) & 0xff) & 0x2) != 0x2) {
-		DPTX_ERROR("HDCP_CAPABLE = 0, RX not support hdcp22!!!\n");
+	if (!tx_comm || !tx_comm->dp_hdcp) {
+		DPTX_ERROR("dptx_hdcp22 hw_comm NULL!\n");
 		return;
 	}
 
-	stat = wait_for_completion_timeout(&tx_hdcp->sndfifo_completion,
+	tx_hdcp = tx_comm->dp_hdcp;
+	ret = dptx_hdcp2_msg_read_rx_caps(tx_comm);
+	if (ret < 0) {
+		DPTX_ERROR("HDCP RX_CAPS read failed, exit hdcp22 auth!\n");
+		return;
+	}
+
+	if ((tx_hdcp->rxcap[0] & RXCAP_HDCP_CAPABLE) == 0x0) {
+		DPTX_ERROR("RX not support hdcp22, exit hdcp22 auth\n");
+		return;
+	}
+
+	stat = wait_for_completion_timeout(&tx_hdcp->send_fifo_completion,
 		msecs_to_jiffies(200));
 	if (stat == 0) {
 		//todo abnormal handle
-		DPTX_INFO("wait hdcp2 AKE_INIT msg time out\n");
+		DPTX_ERROR("wait hdcp2 AKE_INIT fifo time out\n");
 	} else {
 		ret = dptx_hdcp2_msg_ake_init(tx_comm);
 		if (ret < 0) {
 			//todo abnormal handle
-			//todo aux write fail
+			DPTX_ERROR("hdcp2 AKE_INIT send failed\n");
 		}
 	}
 
-	/* hw config */
-	dptx_hdcp2_msg_write_type_value(tx_comm);
+	if (!tx_comm->dp_hdcp->hdcp_type_pos)
+		dptx_hdcp2_msg_write_type_value(tx_comm);
 
-	msleep_interruptible(100);
+	if (tx_comm->dp_hdcp->ake_init_delay_ms)
+		msleep_interruptible(tx_comm->dp_hdcp->ake_init_delay_ms);
 	/* for AKE_NO_STORED_EKM and AKE_STORED_EKM */
-	reinit_completion(&tx_hdcp->sndfifo_completion);
+	reinit_completion(&tx_hdcp->send_fifo_completion);
 	/* read AKE_SEND_CERT */
 	ret = dptx_hdcp2_msg_ake_send_cert(tx_comm);
 	if (ret < 0) {
 		//todo abnormal handle
-		//todo aux read fail
+		DPTX_ERROR("hdcp2 AKE send cert failed\n");
 	}
 
-	stat = wait_for_completion_timeout(&tx_hdcp->sndfifo_completion,
+	stat = wait_for_completion_timeout(&tx_hdcp->send_fifo_completion,
 			msecs_to_jiffies(200));
 	/* for H_AVAILABLE */
 	reinit_completion(&tx_hdcp->h_available_completion);
 	if (stat == 0) {
 		//todo abnormal handle
-		DPTX_INFO("wait hdcp2 AKE_NO_STORED_EKM or AKE_STORED_EKM msg time out\n");
+		DPTX_ERROR("wait hdcp2 AKE_NO_STORED_EKM or AKE_STORED_EKM fifo time out\n");
 	} else {
 		ret = dptx_hdcp2_msg_handle_stored_km(tx_comm, &store_type);
 		if (ret < 0) {
 			//todo abnormal handle
-			//todo aux write fail
+			DPTX_ERROR("hdcp2 stored_km/no_stored_km failed\n");
 		}
 	}
 
-	/* wait irq 1s for store_km; 200ms for no_store_km */
-	DPTX_INFO("Wait CP_IRQ to read H prime\n");
+	/* wait irq 1s for no_stored_km; 200ms for stored_km */
 	if (store_type == AKE_NO_STORED_EKM) {
 		stat = wait_for_completion_timeout(&tx_hdcp->h_available_completion,
-			msecs_to_jiffies(200));
+			msecs_to_jiffies(1000));
 		/* for AKE_SEND_PAIRING_INFO */
 		reinit_completion(&tx_hdcp->pairing_available_completion);
 	} else if (store_type == AKE_STORED_EKM) {
 		stat = wait_for_completion_timeout(&tx_hdcp->h_available_completion,
-			msecs_to_jiffies(1000));
+			msecs_to_jiffies(200));
 	} else {
-		DPTX_INFO("wrong store_type for AKE_EKM\n");
+		DPTX_ERROR("wrong store_type for AKE_EKM\n");
+		/* todo abnormal handle */
 	}
+
 	/* for LC_INIT */
-	reinit_completion(&tx_hdcp->sndfifo_completion);
+	reinit_completion(&tx_hdcp->send_fifo_completion);
 	if (stat == 0) {
 		//todo abnormal handle
-		DPTX_INFO("wait rxstatus H_AVAILABLE time out\n");
+		DPTX_ERROR("wait rxstatus H_AVAILABLE fifo time out\n");
 	} else {
 		ret = dptx_hdcp2_msg_ake_send_h_prime(tx_comm);
 		if (ret < 0) {
 			//todo abnormal handle
-			//todo aux read fail
+			DPTX_ERROR("hdcp2 ake_send_h_prime failed\n");
 		}
 	}
 
@@ -819,118 +1037,141 @@ static void dptx_hdcp2_process(struct dptx_hw_common *tx_comm)
 			msecs_to_jiffies(200));
 		if (stat == 0) {
 			//todo abnormal handle
-			DPTX_INFO("wait rxstatus PAIRING_AVAILABLE time out\n");
+			DPTX_ERROR("wait feedback PAIRING_AVAILABLE time out\n");
 		} else {
 			ret = dptx_hdcp2_msg_ake_read_pairing_info(tx_comm);
 			if (ret < 0) {
 				//todo abnormal handle
-				//todo aux read fail
+				DPTX_ERROR("hdcp2 ake read pairing failed\n");
 			}
 		}
 	}
 
-	stat = wait_for_completion_timeout(&tx_hdcp->sndfifo_completion,
+	stat = wait_for_completion_timeout(&tx_hdcp->send_fifo_completion,
 				msecs_to_jiffies(200));
 	if (stat == 0) {
 		//todo abnormal handle
-		DPTX_INFO("wait hdcp2 LC_INIT msg time out\n");
+		DPTX_ERROR("wait hdcp2 LC_INIT fifo time out\n");
 	} else {
 		ret = dptx_hdcp2_msg_lc_init(tx_comm);
 		if (ret < 0) {
 			//todo abnormal handle
-			//todo aux write fail
+			DPTX_ERROR("hdcp2 lc init failed\n");
 		}
 	}
 
-	//todo: timer delay
+	/* TODO: timer delay */
 	hdcp_timer_block_wait_ms(16);
 	/* for SKE_SEND_EKS */
-	reinit_completion(&tx_hdcp->sndfifo_completion);
+	reinit_completion(&tx_hdcp->send_fifo_completion);
 	/* tx receiver LC_SEND_L_PRIME within 16ms from tx LC_INIT */
 	ret = dptx_hdcp2_msg_lc_read_l_prime(tx_comm);
 	if (ret < 0) {
 		//todo abnormal handle
-		//todo aux read fail
+		DPTX_ERROR("hdcp2 lc read l_prime failed\n");
 	}
 
-	stat = wait_for_completion_timeout(&tx_hdcp->sndfifo_completion,
+	stat = wait_for_completion_timeout(&tx_hdcp->send_fifo_completion,
 				msecs_to_jiffies(200));
 	if (stat == 0) {
 		//todo abnormal handle
-		DPTX_INFO("wait hdcp2 SKE_SEND_EKS time out\n");
+		DPTX_ERROR("wait hdcp2 SKE_SEND_EKS fifo time out\n");
 	} else {
 		/* for REP_AUTH_SEND_RXID_LIST */
 		reinit_completion(&tx_hdcp->ready_completion);
 		ret = dptx_hdcp2_msg_ske_send_eks(tx_comm);
 		if (ret < 0) {
 			//todo abnormal handle
-			//todo aux write fail
+			DPTX_ERROR("hdcp2 ake send eks failed\n");
 		}
 	}
 
-	if (tx_hdcp->rxcap & RXCAP_REPEATER) {
+	if (tx_hdcp->rxcap[2] & RXCAP_REPEATER) {
 		dptx_hdcp2_stream_manage_process(tx_comm);
 
 		stat = wait_for_completion_timeout(&tx_hdcp->ready_completion,
 			msecs_to_jiffies(3000));
 		/* for REP_AUTH_SEND_ACK */
-		reinit_completion(&tx_hdcp->sndfifo_completion);
-		if (stat == 0) {
-			//todo abnormal handle
-			DPTX_INFO("repeater REP_AUTH_SEND_RXID_LIST rxstatus ready timeout\n");
-		} else {
-			ret = dptx_hdcp2_msg_repeaterauth_send_receiverid_list(tx_comm);
-			if (ret < 0) {
-				//todo abnormal handle
-				//todo aux read fail
-			}
-		}
-
-		stat = wait_for_completion_timeout(&tx_hdcp->sndfifo_completion,
-			msecs_to_jiffies(200));
+		reinit_completion(&tx_hdcp->send_fifo_completion);
 		/* for REP_AUTH_STREAM_MANAGE */
-		reinit_completion(&tx_hdcp->sndfifo_completion);
+		reinit_completion(&tx_hdcp->send_smg_fifo_completion);
 		if (stat == 0) {
 			//todo abnormal handle
-			DPTX_INFO("wait hdcp2 REP_AUTH_SEND_ACK msg time out\n");
+			DPTX_ERROR("repeater REP_AUTH_SEND_RXID_LIST rxstatus ready timeout\n");
 		} else {
-			ret = dptx_hdcp2_msg_repeaterauth_send_ack(tx_comm);
+			ret = dptx_hdcp2_msg_repeater_auth_send_receiver_id_list(tx_comm);
 			if (ret < 0) {
 				//todo abnormal handle
-				//todo aux write fail
+				DPTX_ERROR("hdcp2 read rpt rcv_id list failed\n");
 			}
 		}
 
-		stat = wait_for_completion_timeout(&tx_hdcp->sndfifo_completion,
+		stat = wait_for_completion_timeout(&tx_hdcp->send_fifo_completion,
 			msecs_to_jiffies(200));
 		if (stat == 0) {
 			//todo abnormal handle
-			DPTX_INFO("wait hdcp2 REP_AUTH_STREAM_MANAGE msg timeout\n");
+			DPTX_INFO("wait hdcp2 REP_AUTH_SEND_ACK fifo time out\n");
 		} else {
-			ret = dptx_hdcp2_msg_repeaterauth_stream_manage(tx_comm);
+			ret = dptx_hdcp2_msg_repeater_auth_send_ack(tx_comm);
 			if (ret < 0) {
 				//todo abnormal handle
-				//todo aux write fail
+				DPTX_ERROR("hdcp2 rpt auth send ack failed\n");
 			}
 		}
 
-		//todo: timer delay
-		hdcp_timer_block_wait_ms(100);
-		ret = dptx_hdcp2_msg_repeaterauth_stream_ready(tx_comm);
+		stat = wait_for_completion_timeout(&tx_hdcp->send_smg_fifo_completion,
+			msecs_to_jiffies(200));
+		if (stat == 0) {
+			//todo abnormal handle
+			DPTX_INFO("wait hdcp2 REP_AUTH_STREAM_MANAGE fifo timeout\n");
+		} else {
+			ret = dptx_hdcp2_msg_repeater_auth_stream_manage(tx_comm);
+			if (ret < 0) {
+				//todo abnormal handle
+				DPTX_ERROR("hdcp2 rpt auth smg failed\n");
+			}
+		}
+
+		/* The RepeaterAuth_Stream Ready message must be available
+		 * for the transmitter to start the read within 100ms from
+		 * the time the transmitter finishes writing the
+		 * RepeaterAuth_Stream_Manage message parameters to the HDCP
+		 * Receiver i.e. after the last byte of StreamID_Type has been written.
+		 */
+		/* TODO: timer delay */
+		hdcp_timer_block_wait_ms(10);
+		ret = dptx_hdcp2_msg_repeater_auth_stream_ready(tx_comm);
 		if (ret < 0) {
 			//todo abnormal handle
-			//todo aux read fail
+			DPTX_ERROR("hdcp2 rpt auth stream ready failed\n");
 		}
 	}
 
-	hdcp_timer_block_wait_ms(200);
+	if (tx_comm->dp_hdcp->hdcp_type_pos)
+		dptx_hdcp2_msg_write_type_value(tx_comm);
+	if (tx_comm->dp_hdcp->hdcp_skip_enc)
+		return;
+	if (tx_comm->dp_hdcp->hdcp_enc_delay_ms > 0)
+		hdcp_timer_block_wait_ms(tx_comm->dp_hdcp->hdcp_enc_delay_ms);
 	hdcp2_cipher_enable(tx_comm);
 }
 
 void dptx_hdcp22_proc(struct dptx_hw_common *tx_comm)
 {
-	DPTX_INFO("%s start hdcp auth\n", __func__);
-	dptx_hdcp22_init(tx_comm);
+	DPTX_INFO("start hdcp22 auth\n");
+	/* init completion everytime start hdcp22 */
+	init_completion(&tx_comm->dp_hdcp->send_fifo_completion);
+	init_completion(&tx_comm->dp_hdcp->pairing_available_completion);
+	init_completion(&tx_comm->dp_hdcp->h_available_completion);
+	init_completion(&tx_comm->dp_hdcp->ready_completion);
+
+	/* clear send fifo */
+	memset(tx_comm->dp_hdcp->snd_fifo, 0, sizeof(tx_comm->dp_hdcp->snd_fifo));
+	memset(tx_comm->dp_hdcp->snd_fifo_smg, 0, sizeof(tx_comm->dp_hdcp->snd_fifo_smg));
+	memset(tx_comm->dp_hdcp->rpt_send_ack_fifo, 0, sizeof(tx_comm->dp_hdcp->rpt_send_ack_fifo));
+
+	dptx_hdcp2_state_init(tx_comm);
+	dptx_hdcp2_pa_core_init(tx_comm);
 	dptx_hdcp2_process(tx_comm);
-	DPTX_INFO("%s end hdcp auth\n", __func__);
+	DPTX_DEBUG_HDCP("hdcp22 auth finish\n");
 }

@@ -8,6 +8,7 @@
 #include <linux/hdmi.h>
 #include <linux/interrupt.h>
 #include <linux/spinlock.h>
+#include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_hw.h>
 #include "hdmitx_packet.h"
 #include "hdmitx_hw_platform.h"
 #include "hdmitx_packet.h"
@@ -81,22 +82,6 @@ enum ddc_err_t {
 	DDC_ERR_BUSY = 0x03,
 	DDC_ERR_HW = 0x04,
 	DDC_ERR_LIM_EXCEED = 0x05,
-};
-
-/* 3. hdcp */
-enum hdcptx_oprcmd {
-	HDCP_DEFAULT,
-	HDCP14_KEY_READY,
-	HDCP14_LOADKEY,
-	HDCP14_RESULT,
-	HDCP22_KEY_READY,
-	HDCP22_LOADKEY,
-	HDCP22_RESULT,
-	HDCP22_SET_TOPO,
-	HDCP22_GET_TOPO,
-	CONF_ENC_IDX, /* 0: get idx; 1: set idx */
-	HDMITX_GET_RTERM, /* get the rterm value */
-	CHECK_SPEC_EDID
 };
 
 /* 4. VRR struct */

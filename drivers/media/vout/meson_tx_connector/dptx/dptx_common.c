@@ -955,8 +955,8 @@ static void dptx_irq_hpd_process(void *para)
 	ssize_t ret = 0;
 	/* 00200h~00205h */
 	u8 link_sink_status_buf[6] = {0};
-	/* 02002h~0200fh */
-	u8 dprx_esi_buf[14] = {0};
+	/* 02002h~020011h */
+	u8 dprx_esi_buf[16] = {0};
 	u8 sink_count = 0;
 	u8 rxstatus = 0;
 	/* hdcp1.x */
@@ -1040,7 +1040,7 @@ static void dptx_irq_hpd_process(void *para)
 			 * as indicated by a write of the AKE_Init message.
 			 */
 			if (rxstatus & DP_RXSTATUS_LINK_INTEGRITY_FAILURE) {
-				//todo
+				/* DPTX_INFO("TODO: RX_STATUS_LINK_INTEGRITY_FAILURE\n"); */
 				//stop hdcp
 				//resend ake_init
 			}
@@ -1056,7 +1056,7 @@ static void dptx_irq_hpd_process(void *para)
 			 * as indicated by a write of the AKE_Init message.
 			 */
 			if (rxstatus & DP_RXSTATUS_REAUTH_REQ) {
-				//todo
+				/* DPTX_INFO("TODO: RX_STATUS_REAUTH_REQ\n"); */
 				//stop hdcp
 				//resend ake_init
 			}
@@ -1213,15 +1213,15 @@ static void dptx_irq_hpd_process(void *para)
 	}
 
 	/* DSC_STATUS: 0020Fh and 02011h */
-	if (dprx_esi_buf[13] & BIT(0)) {
+	if (dprx_esi_buf[15] & BIT(0)) {
 		/* TODO, per Table 2-163, Sticky until cleared by a write of 1 */
 		DPTX_DEBUG_AUX("hpd irq for DSC RC Buffer Under-run\n");
 	}
-	if (dprx_esi_buf[13] & BIT(1)) {
+	if (dprx_esi_buf[15] & BIT(1)) {
 		/* TODO, per Table 2-163, Sticky until cleared by a write of 1 */
 		DPTX_DEBUG_AUX("hpd irq for DSC RC Buffer Overflow\n");
 	}
-	if (dprx_esi_buf[13] & BIT(2)) {
+	if (dprx_esi_buf[15] & BIT(2)) {
 		/* TODO, per Table 2-163, Sticky until cleared by a write of 1 */
 		DPTX_DEBUG_AUX("hpd irq for DSC Chunk Length mismatch with PPS\n");
 	}

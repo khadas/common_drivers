@@ -40,7 +40,7 @@ static void meson_work_handle(struct work_struct *work)
 
 static struct tx_task *get_task_by_type(struct tx_task_manager *mgr, enum task_type type)
 {
-	if (!mgr)
+	if (!mgr || type >= MAX_TASK)
 		return NULL;
 
 	if (mgr->tasks[type])

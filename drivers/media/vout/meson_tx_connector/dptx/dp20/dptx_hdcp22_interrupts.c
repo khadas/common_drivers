@@ -142,11 +142,11 @@ static int dptx_validate_hdcp_key(struct hdcptx_common *hdcptx_comm, int hdcp_ty
 				return -1;
 			/* enable hdcp1.4 gate if gate is disabled */
 			if (hdcptx_comm->chip_type >= MESON_CPU_ID_S7) {
-				hdcp14_gate_status =
-					dptx_get_gate_status(hdcptx_comm->bind_hw_comm) &
-					BIT_HDMITX_TOP_CLK_GATE_HDCP1X;
-				if (!hdcp14_gate_status)
-					dptx_ctrl_hdcp_gate(hdcptx_comm, 1, true);
+				/* hdcp14_gate_status = */
+					/* dptx_get_gate_status(hdcptx_comm->bind_hw_comm) & */
+					/* BIT_HDMITX_TOP_CLK_GATE_HDCP1X; */
+				/* if (!hdcp14_gate_status) */
+					/* dptx_ctrl_hdcp_gate(hdcptx_comm, 1, true); */
 			}
 			/* load key into HW for crc check */
 			ret = dptx_hdcptx1_load_key();
@@ -414,7 +414,7 @@ static void dptx_hdcptx_topology_update(struct hdcptx21_core *p_hdcp)
 		}
 	} else if (p_hdcp->hdcp_type == HDCP_VER_HDCP1X) {
 		if (p_hdcp->ds_repeater) {
-			u8 bstatus[2];
+			u8 bstatus[2] = {0};
 			u8 max_devices = hdcp_comm->hdcp_rpt_en ?
 				HDCP1X_MAX_TX_DEV_RPT : HDCP1X_MAX_TX_DEV_SRC;
 
@@ -555,7 +555,7 @@ static bool dptx_hdcptx_process_repeater_fail(struct hdcptx21_core *p_hdcp)
 	}
 
 	if (p_hdcp->hdcp_type == HDCP_VER_HDCP1X) {
-		u8 ds_bstatus[2];
+		u8 ds_bstatus[2] = {0};
 
 		dptx_hdcptx_get_ds_bksv_list(p_hdcp);
 
@@ -621,7 +621,7 @@ static void dptx_hdcptx_assemble_ds_ksv_lists(struct hdcptx21_core *p_hdcp)
 	}
 
 	if (p_hdcp->hdcp_type == HDCP_VER_HDCP1X) {
-		u8 ds_bstatus[2];
+		u8 ds_bstatus[2] = {0};
 		u8 ds_count;
 		u8 ds_depth;
 
@@ -1106,7 +1106,7 @@ static void dptx_hdcptx_check_ds_auth_whandler(struct work_struct *w)
 
 static bool dptx_hdcptx_is_bksv_valid(struct hdcptx21_core *p_hdcp)
 {
-	u8 bksv[KSV_SIZE];
+	u8 bksv[KSV_SIZE] = {0};
 	u8 i, count = 0;
 
 	dptx_hdcptx1_ds_bksv_read(p_hdcp->bind_hdcptx_comm, bksv, KSV_SIZE);
@@ -1173,7 +1173,7 @@ static void dptx_hdcptx_reset(struct hdcptx21_core *p_hdcp)
 	p_hdcp->rpt_ready = false;
 	p_hdcp->reauth_ignored = false;
 	p_hdcp->csm_message.seq_num_m = 0;
-	p_hdcp->hdcp_type = HDCP_VER_NONE;
+	p_hdcp->hdcp_type = HDCP_VER_HDCP2X;
 	p_hdcp->hdcp_state = HDCP_STAT_NONE;
 	p_hdcp->csm_valid = true;
 	p_hdcp->csm_msg_sent = false;
@@ -1451,7 +1451,7 @@ static void dptx_disable_hdcp(void *hdcptx_instance)
 	if (hdcp_comm->hdcp_mode != 0) {
 		dptx_hdcptx_cancel_works(p_hdcp);
 		hdcp_comm->hdcp_mode = 0;
-		dptx_hdcptx_mode_set(p_hdcp, 0);
+		/* dptx_hdcptx_mode_set(p_hdcp, 0); */
 		mdelay(10);
 		dptx_ctrl_hdcp_gate(hdcp_comm, 0, false);
 	}
@@ -2368,7 +2368,7 @@ static struct hdcptx_api dptx_hdcptx_api_init = {
 	.hdcptx_reset_param = dptx_hdcptx_reset_param,
 	.hdcptx_enable = dptx_hdcptx_enable,
 	.hdcptx_disable = dptx_disable_hdcp,
-	.get_hdcprx_ver = dptx_hdcptx_get_hdcprx_ver,
+	.get_hdcprx_ver = dptx_get_hdcp_rx_ver,
 	.get_hdcptx_mode = dptx_get_hdcptx_mode,
 	.hdcptx_reauth_req = dptx_hdcptx_reauth_request,
 	.hdcptx_uninit = dptx_hdcp22_uninit,
@@ -2396,7 +2396,7 @@ void *dptx20_hdcp2x_init(void *hdcp_data)
 	/* hdcp private struct init */
 	p_hdcp->bind_hdcptx_comm = hdcptx_comm;
 	p_hdcp->hdcp_state = HDCP_STAT_NONE;
-	p_hdcp->hdcp_type = HDCP_VER_NONE;
+	p_hdcp->hdcp_type = HDCP_VER_HDCP2X;
 	p_hdcp->hdcp_cap_ds = HDCP_VER_NONE;
 	p_hdcp->ds_auth = false;
 	p_hdcp->ds_repeater = false;

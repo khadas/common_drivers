@@ -955,8 +955,9 @@ void dptx_hdcp1x_auth_disable(struct dptx_hw_common *hw_comm)
 
 	/* disable encryption */
 	hdcp1_tx_hw_encrypt_enable(hw_comm, false);
+	hdcp1_tx_hw_state_enable(hw_comm, false);
 	/* disable HDCP1.X HW */
-	hdcp1_tx_stack_init(hw_comm, false);
+	/* hdcp1_tx_stack_init(hw_comm, false); */
 	hw_comm->dptx_hdcp1x_inst->auth_result = false;
 	mutex_unlock(&hw_comm->dptx_hdcp1x_inst->hdcp1x_lock);
 }

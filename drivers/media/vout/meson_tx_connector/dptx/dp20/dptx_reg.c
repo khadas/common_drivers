@@ -6,33 +6,54 @@
 #include <linux/types.h>
 #include <linux/kernel.h>
 #include <linux/amlogic/media/vout/meson_tx_connector/dptx_common/dptx_hw_common.h>
+#include <linux/arm-smccc.h>
+#include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_hw.h>
 #include "dptx20_platform_reg.h"
 #include "dptx_log.h"
 #include "dptx_hw.h"
 #include "dptx20_reg.h"
 #include "dptx_hw_opcode.h"
+#include "dptx_hdcp_hw.h"
 
-//todo hdcp read/write reg
 /* dptx core register read/write */
 int dptx20_reg_write(struct dptx_hw_common *tx_comm, u32 io_type, u32 offset, u32 value)
 {
+	struct arm_smccc_res res;
+
 	if (io_type != CORE_LEVEL) {
 		DPTX_ERROR("%s check reg 0x%x\n", __func__, offset);
 		return -1;
 	}
 	DPTX_DEBUG_REG("%s offset = 0x%x, value = 0x%x\n", __func__, offset, value);
-	writel(value, tx_comm->hw_base.regs_region[DPTX_COR_REG_IDX].p + offset);
+	if (offset >= DP_CP2TX_CTRL_0_IVCTX && offset <= DP_HDCP2X_DEBUG_STAT16_IVCTX)
+		arm_smccc_smc(DPTX_HDCP_IOOPR, HDCP22_REG_WRITE,
+			(unsigned long)offset, value & 0xFF, 8, 0, 0, 0, &res);
+	else
+		writel(value, tx_comm->hw_base.regs_region[DPTX_COR_REG_IDX].p + offset);
+
 	return 0;
 }
 
 u32 dptx20_reg_read(struct dptx_hw_common *tx_comm, u32 io_type, u32 offset)
 {
+	u32 data;
+	struct arm_smccc_res res;
+
 	if (io_type != CORE_LEVEL) {
 		DPTX_ERROR("%s check reg 0x%x\n", __func__, offset);
 		return 0;
 	}
 
-	return readl(tx_comm->hw_base.regs_region[DPTX_COR_REG_IDX].p + offset);
+	if (offset >= DP_CP2TX_CTRL_0_IVCTX && offset <= DP_HDCP2X_DEBUG_STAT16_IVCTX) {
+		arm_smccc_smc(DPTX_HDCP_IOOPR, HDCP22_REG_READ,
+			(unsigned long)offset, 8, 0, 0, 0, 0, &res);
+		data = (u32)((res.a0) & 0xffffffff);
+	} else {
+		data = readl(tx_comm->hw_base.regs_region[DPTX_COR_REG_IDX].p + offset);
+	}
+	DPTX_DEBUG_REG("%s offset = 0x%x, value = 0x%x\n", __func__, offset, data);
+
+	return data;
 }
 
 void dptx20_seq_rd_reg(struct dptx_hw_common *tx_comm, u32 io_type, u32 offset, u8 *buf, u16 cnt)

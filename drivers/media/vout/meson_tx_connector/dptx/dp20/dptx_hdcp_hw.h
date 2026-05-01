@@ -15,25 +15,6 @@
 #define DPTX_HDCP2_RXFIFO_DAT 0x464 // TODO
 #define MAX_FIFO_SIZE 600
 
-//todo need confirm define with top doc
-/* bit[0] : reg_pbist_gate_en
- * bit[1] : reg_fdet_gate_en
- * bit[2] : reg_p2t_p0_gate_en
- * bit[3] : reg_p2t_p1_gate_en
- * bit[12] : reg_src_free_ck
- * bit[13] : reg_aud_fifo_free_ck: reserve
- * bit[14] : reg_regtx_free_ck
- * bit[15] : reg_hdr_free_ck
- * bit[16] : reg_hdcp2x_gate_en
- * bit[17] : reg_hdcp1x_gate_en
- * note : bit[3] default 1, other 0. bit[12:15] not need sw control
- */
-#define DP_TOP_CLK_GATE            (TOP_OFFSET_MASK + (0x030 << 2)) // 0x0C0
-	#define BIT_DPTX_TOP_CLK_GATE_HDCP1X BIT(17)
-	#define BIT_DPTX_TOP_CLK_GATE_HDCP2X BIT(16)
-	#define BIT_DPTX_TOP_CLK_GATE_FDET BIT(1)
-	#define BIT_DPTX_TOP_CLK_GATE_PBIST BIT(0)
-
 #define DP_DDC_CMD_IVCTX             0x1009
 
 #define DP_AON_CYP_CTL_IVCTX         0x1018
@@ -229,11 +210,13 @@ struct dptx_intr {
 struct hdcp_csm_t;
 struct intr_t;
 
+/* for dptx20 hdcp2.2 SW data */
+int dptx20_hdcp22_stack_init(struct dptx_hw_common *hw_comm);
 void dptx_hdcp22_proc(struct dptx_hw_common *tx_comm);
-void dptx_hdcp2_sndfifo_intr_handler(struct dptx_hw_common *tx_comm);
+void dptx_hdcp2_send_fifo_intr_handler(struct dptx_hw_common *tx_comm);
+/* for hdcp22 core private instance(TODO common for HDMI/DP later) */
 void *dptx20_hdcp2x_init(void *hdcp_data);
-void dptx_core_intr_process(struct dptx_common *tx_comm);
-ssize_t dptx_hdcp2_msg_read_rxcaps(struct dptx_hw_common *tx_comm);
+int dptx_hdcp2_msg_read_rx_caps(struct dptx_hw_common *tx_comm);
 
 u8 dptx_hdcptx1_ds_cap_status_get(struct dptx_hw_common *hw_comm);
 void dptx_hdcptx1_ds_bksv_read(struct hdcptx_common *hdcptx_comm, u8 *p_bksv, u8 b);
@@ -265,11 +248,11 @@ u8 dptx_hdcptx2_rpt_depth_get(struct dptx_hw_common *hw_comm);
 
 bool dptx_get_hdcptx_lstore(struct hdcptx_common *hdcptx_comm, int hdcp_type);
 void dptx_ctrl_hdcp_gate(struct hdcptx_common *hdcptx_comm, int hdcp_mode, bool en);
-u32 dptx_get_gate_status(struct dptx_hw_common *hw_comm);
+/* u32 dptx_get_gate_status(struct dptx_hw_common *hw_comm); */
 void dptx_hdcptx_init_reg(struct dptx_hw_common *hw_comm);
 void _dptx_intr_enable(struct dptx_hw_common *hw_comm, struct dp_intr_t *pint, bool en);
 void dptx_hdcptx_en_aes_dual_pipe(struct dptx_hw_common *hw_comm, bool en);
-int dptx_hdcptx_get_hdcprx_ver(struct hdcptx_common *hdcptx_comm);
+int dptx_get_hdcp_rx_ver(struct hdcptx_common *hdcptx_comm);
 bool dptx_get_hdcptx_result(struct hdcptx_common *hdcptx_comm, int hdcp_type);
 
 bool dptx_hdcptx_ddc_check_busy(void);

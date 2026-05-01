@@ -943,24 +943,22 @@
 		mode = "tablet";
 		fr_auto_policy = <1>; /* 0=disable, 1=60/50hz, 2=60/50/48hz */
 		key_valid = <0>;
-		reg = <0x0 0xfe018000 0x0 0x60     /* combo dphy */
-			0x0 0xfe0b2000 0x0 0x10b0  /* edp_b host */
-			0x0 0xfe072000 0x0 0x400   /* mipi_dsi1-A host */
-			0x0 0xfe016000 0x0 0x200   /* mipi_dsi1-A phy */
-			0x0 0x0 0x0 0x0            /* mipi_dsi1-B host */
-			0x0 0x0 0x0 0x0            /* mipi_dsi1-B phy */
-			0x0 0xfe002000 0x0 0xa0    /* reset */
-			0x0 0xfe004000 0x0 0x70>;  /* periphs */
-		interrupts = <0 197 1
-			0 194 1
-			0 82 1
-			0 283 1>;
+		reg = <0x0 0xfe01e000 0x0 0x400   /* mipi_dsi0-A host */
+			0x0 0xfe01c000 0x0 0x200   /* mipi_dsi0-A phy */
+			0x0 0xfe072000 0x0 0x400   /* mipi_dsi0-B host */
+			0x0 0xfe018000 0x0 0x200   /* mipi_dsi0-B phy */
+			0x0 0xfe016000 0x0 0x3e4
+			0x0 0xfe004000 0x0 0x070>;  /* vx1_lvds_ctrl */
+		interrupts = <0 197 1>, <0 194 1>, <0 208 1>;
+		interrupt-names = "vsync","vsync2","vbyone";
 		config_check_glb = <1>;
 		display_timing_req_min = <1  /*alert_level: 0:disable, 1:warning, 2:fatal error*/
 			45   /*hsw+hbp*/
 			0    /*hfp, 0 for no need*/
 			20   /*vsw+vbp*/
 			15>; /*vfp*/
+		//lcd_cpu-gpios = <&gpio GPIOY_4 GPIO_ACTIVE_LOW>;
+		//lcd_cpu_gpio_names = "GPIOY_4";
 		lvds_0{
 			model_name = "1080p-vfreq";
 			interface = "lvds"; /*lcd_interface(lvds, vbyone)*/
@@ -993,6 +991,45 @@
 			/* power step: type, index, value, delay(ms) */
 			power_on_step = <
 				2 0 0 0   /*signal enable*/
+				0xff 0 0 0>; /*ending*/
+			power_off_step = <
+				2 0 0 10  /*signal disable*/
+				0xff 0 0 0>; /*ending*/
+			backlight_index = <0xff>;
+		};
+		lvds_1{
+			model_name = "lvds-1port";
+			interface = "lvds"; /*lcd_interface(lvds, vbyone)*/
+			basic_setting = <
+				1024 600 /*h_active, v_active*/
+				1364 638 /*h_period, v_period*/
+				8      /*lcd_bits */
+				16 9>; /*screen_widht, screen_height*/
+			range_setting = <
+				1300 1400  /*h_period_min,max*/
+				629  660  /*v_period_min,max*/
+				50000000 60000000>; /*pclk_min,max*/
+			lcd_timing = <
+				20 160 0  /*hs_width, hs_bp, hs_pol*/
+				3  23  0>; /*vs_width, vs_bp, vs_pol*/
+			clk_attr = <
+				2 /*fr_adj_type: 0=clk, 1=htotal, 2=vtotal, 3=auto, 4=hdmi */
+				0 /*clk_ss: [0:7]:level, [8:11]:freq, [12:15]: mode*/
+				1 /*clk_auto_generate*/
+				0>; /*pixel_clk(unit in Hz)*/
+			lvds_attr = <
+				1  /*lvds_repack*/
+				0  /*dual_port*/
+				0  /*pn_swap*/
+				0  /*port_swap*/
+				0>; /*lane_reverse*/
+			phy_attr=<0x3 0>; /*vswing_level, preem_level*/
+			hw_filter=<0 0>;  /* filter_time, filter_cnt*/
+
+			/* power step: type, index, value, delay(ms) */
+			power_on_step = <
+				0 0 1 200  /*panel power on*/
+				2 0 0 10  /*signal enable*/
 				0xff 0 0 0>; /*ending*/
 			power_off_step = <
 				2 0 0 10  /*signal disable*/

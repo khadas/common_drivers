@@ -70,6 +70,7 @@ enum hdcptx_oprcmd {
 	HDMITX_GET_RTERM, /* get the rterm value */
 	CHECK_SPEC_EDID,
 
+	/* below OPR only for DPTX */
 	/* DPTX/HDMITX load key to OTP mem */
 	HDCP14_LOADKEY_PRE,
 	/* DPTX hdcp22 secure reg access */

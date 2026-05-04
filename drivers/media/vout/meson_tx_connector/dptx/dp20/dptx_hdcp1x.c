@@ -5,6 +5,7 @@
 
 #include <linux/delay.h>
 #include <linux/amlogic/arm-smccc.h>
+
 #include "dptx20_reg.h"
 #include "dptx_log.h"
 #include "dptx_aux_helper.h"
@@ -44,7 +45,7 @@ bool dptx_hdcp1_get_result(struct hdcptx_common *hdcptx_comm, int hdcp_type)
 		return 0;
 	//TODO: use HDCP_VER_HDCP1X
 	if (hdcp_type == 1) {
-		arm_smccc_smc(HDCPTX_IOOPR, HDCP14_RESULT, 0, 0, 0, 0, 0, 0, &res);
+		arm_smccc_smc(DPTX_HDCP_IOOPR, HDCP14_RESULT, 0, 0, 0, 0, 0, 0, &res);
 		return res.a0 == 1;
 	}
 
@@ -676,6 +677,8 @@ static void dptx_hdcp1x_proc(struct dptx_hw_common *hw_comm)
 		return;
 	}
 
+	/* after bksv written, wait for R0 ready 0->1 trigger */
+	msleep_interruptible(1);
 	intenal_r0_timeout = jiffies +
 		msecs_to_jiffies(hw_comm->dptx_hdcp1x_inst->intenal_r0_timeout_ms);
 	while (time_before(jiffies, intenal_r0_timeout)) {
@@ -744,6 +747,7 @@ static void dptx20_hdcp1x_reauth_whandler(struct work_struct *w)
 	dptx_hdcp1x_inst->auth_result = false;
 	if (!dptx_hdcp1x_inst->hdcp1x_en)
 		return;
+	DPTX_DEBUG_HDCP("hdcp1x reauth start\n");
 	/* disable encryption */
 	hdcp1_tx_hw_encrypt_enable(dptx_hdcp1x_inst->bind_hw_comm, false);
 	/* restart hdcp1x auth */
@@ -784,8 +788,7 @@ static void dptx20_hdcp1x_r0_whandler(struct work_struct *w)
 		 * abnormal case happens, exit r0 handler and
 		 * continue timeout retry
 		 */
-		DPTX_INFO("warning: r0_timeout work in progress, continue timeout work\n");
-		return;
+		DPTX_DEBUG_HDCP("warning: r0_timeout work maybe in progress\n");
 	}
 	/* read R0' from DP RX and check if match */
 	for (i = 0; i < r0_retry_cnt; i++) {
@@ -802,14 +805,15 @@ static void dptx20_hdcp1x_r0_whandler(struct work_struct *w)
 		}
 	}
 	if (!r0_match) {
-		DPTX_ERROR("DPTX HDCP1X Check R0' Prime fail!\n");
+		DPTX_ERROR("DPTX HDCP1X Check R0' Prime fail, R0[0x%x] != R0'[0x%x]\n",
+			dptx_hdcp1x_inst->r0, dptx_hdcp1x_inst->r0_prime);
 		queue_delayed_work(dptx_hdcp1x_inst->hdcp_wq,
 			&dptx_hdcp1x_inst->hdcp1x_reauth_work,
 			msecs_to_jiffies(5));
 		return;
 	}
 
-	DPTX_DEBUG_HDCP("DPTX HDCP1x Check R0' Prime pass\n");
+	DPTX_INFO("DPTX HDCP1x Check R0' Prime pass\n");
 	/* enable encryption
 	 * DP HDCP1.1 spec chapter 2.2.1:
 	 * The hdcp transmitter enables HDCP Encryption when the first
@@ -849,6 +853,8 @@ static void dptx20_hdcp1x_r0_whandler(struct work_struct *w)
 
 static void dptx20_hdcp1x_r0_timeout_whandler(struct work_struct *w)
 {
+	u8 bstatus = 0;
+	int ret = 0;
 	struct dptx_hdcp1x *dptx_hdcp1x_inst = container_of((struct delayed_work *)w,
 		struct dptx_hdcp1x, hdcp1x_r0_timeout_work);
 
@@ -858,6 +864,30 @@ static void dptx20_hdcp1x_r0_timeout_whandler(struct work_struct *w)
 	}
 	if (!dptx_hdcp1x_inst->hdcp1x_en)
 		return;
+
+	/* Some monitors won't trigger CP_IRQ for R0'_AVAILABLE
+	 * when its R0' ready, this is not conform to HDCP
+	 * Spec V1.1, and cause source side hdcp auth timeout
+	 * waiting for this CP_IRQ.
+	 * So need to force read BSTATUS to check R0'_AVAILABLE
+	 * status for better compatibility.
+	 * refer to DP HDCP1.1 spec chapter2.7 step1~8
+	 */
+	ret = dptx_aux_read_dpcd(dptx_hdcp1x_inst->bind_hw_comm->tx_aux, DP_AUX_HDCP_BSTATUS,
+		&bstatus, 1);
+	if (ret == 1) {
+		dptx_hdcp1x_inst->bstatus = bstatus;
+		if (bstatus & DP_BSTATUS_R0_PRIME_READY) {
+			DPTX_INFO("Bstatus R0' ready\n");
+			queue_delayed_work(dptx_hdcp1x_inst->hdcp_wq,
+				&dptx_hdcp1x_inst->hdcp1x_r0_work,
+				msecs_to_jiffies(5));
+			return;
+		}
+	} else {
+		DPTX_DEBUG_HDCP("r0_timeout_handler: bstatus read failed, ret:%d\n", ret);
+	}
+
 	DPTX_ERROR("DPTX HDCP1X wait r0' ready timeout!\n");
 		queue_delayed_work(dptx_hdcp1x_inst->hdcp_wq,
 			&dptx_hdcp1x_inst->hdcp1x_reauth_work,

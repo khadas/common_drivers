@@ -2621,7 +2621,7 @@ static void dptx20_hdcp_auth_process(void *para)
 			}
 		} else if (tx_comm->hdcptx_comm.hdcp_lstore & 0x2) {
 			if (dptx_hw_cntl(&tx_comm->hw_comm->hw_base,
-				DP_HDCP_22_LSTORE, NULL, NULL) &&
+				DP_HDCP_22_LSTORE, tx_comm, NULL) &&
 				tx_comm->hdcptx_comm.dw_hdcp22_cap) {
 				tx_comm->hdcptx_comm.hdcp_mode = 2;
 				dptx_hdcp22_proc(tx_comm->hw_comm);

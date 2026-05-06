@@ -613,47 +613,6 @@ void hdmitx_phy_band_gap_en_g12(void)
 		hd_write_reg(P_HHI_HDMI_PHY_CNTL0, 0x0b4242);
 }
 
-int hdmitx_ddc_hw_op_g12a(enum ddc_op cmd)
-{
-	int ret = 0;
-	struct hdmitx20_dev *hdev = get_hdmitx20_device();
-
-	if (!(hdev->tx_comm.pdev)) {
-		HDMITX_INFO("exit for null device of hdmitx!\n");
-		return -ENODEV;
-	}
-
-	if (!(hdev->tx_comm.pdev->pins)) {
-		HDMITX_INFO("exit for null pins of hdmitx device!\n");
-		return -ENODEV;
-	}
-
-	if (!(hdev->tx_comm.pdev->pins->p)) {
-		HDMITX_INFO("exit for null pinctrl of hdmitx device pins!\n");
-		return -ENODEV;
-	}
-
-	switch (cmd) {
-	case DDC_MUX_DDC:
-		pinctrl_select_state(hdev->tx_comm.pdev->pins->p,
-				     hdev->tx_comm.pinctrl_ddc);
-		break;
-	case DDC_UNMUX_DDC:
-		pinctrl_select_state(hdev->tx_comm.pdev->pins->p, hdev->tx_comm.pinctrl_i2c);
-		break;
-	case DDC_INIT_DISABLE_PULL_UP_DN:
-		/*
-		 * For s4/sc2/g12 chips, the pins of DDC is OD(open drain),
-		 * there is no need to configure the internal pull up or down.
-		 * Just left blank here
-		 */
-		break;
-	default:
-		HDMITX_ERROR("error ddc cmd %d\n", cmd);
-	}
-	return ret;
-}
-
 void set_phy_by_mode_g12(unsigned int mode)
 {
 	switch (mode) {

@@ -225,7 +225,7 @@ int hdmitx_ddc_hw_op(struct hdmitx20_hw *tx20_hw, enum ddc_op cmd)
 	case MESON_CPU_ID_TM2B:
 	case MESON_CPU_ID_SC2:
 	default:
-		return hdmitx_ddc_hw_op_g12a(cmd);
+		break;
 	}
 	return 0;
 }

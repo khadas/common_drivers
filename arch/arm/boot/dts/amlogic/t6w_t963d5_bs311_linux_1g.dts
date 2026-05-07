@@ -1091,5 +1091,5 @@
 
 &chosen {
 	bootargs = "usbcore.autosuspend=-1 swiotlb=noforce \
-	dm_mod.reserved_bio_based_ios=8 rodata=off vmalloc=440M";
+	dm_mod.reserved_bio_based_ios=8 rodata=off";
 };

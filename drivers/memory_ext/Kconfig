@@ -75,6 +75,14 @@ config AMLOGIC_CMA_INFO
 		Including policy change of CMA usage, add more debug
 		information in cma alloc/free flow.
 
+config AMLOGIC_CROSS_ZONE
+	tristate "Amlogic cma cross zone support"
+	depends on AMLOGIC_CMA
+	default n
+	help
+		codec_mm single CMA pool is larger than 256M on 32-bit,
+		exceeding highmem boundary, so cross-zone support is needed.
+
 config AMLOGIC_MEM_DEBUG
 	tristate "Amlogic debug mem"
 	default n

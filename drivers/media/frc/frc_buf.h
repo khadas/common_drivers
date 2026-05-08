@@ -8,6 +8,7 @@
 #define ALIGN_64	64
 #define ALIGN_1k	0x400
 #define ALIGN_4K	0x1000
+#define ALIGN_64K	0x10000
 
 extern int frc_in_hsize;
 extern int frc_in_vsize;

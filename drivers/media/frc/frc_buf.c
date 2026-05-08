@@ -936,8 +936,8 @@ int frc_buf_calculate(struct frc_dev_s *devp)
 	}
 	for (i = frm_buf_num; i < FRC_TOTAL_BUF_NUM; i++) {
 		devp->buf.lossy_me_data_buf_size[i] = 0;
-		devp->buf.total_size += devp->buf.lossy_me_data_buf_size[i];
 	}
+	devp->buf.total_size += ALIGN_64K;
 	pr_frc(log, "lossy_me_data_buf_size=%d, line buf:%d all:%d\n",
 	       devp->buf.lossy_me_data_buf_size[0], temp,
 	       devp->buf.lossy_me_data_buf_size[0] * frm_buf_num);
@@ -1014,8 +1014,9 @@ int frc_buf_calculate(struct frc_dev_s *devp)
 	}
 	for (i = frm_buf_num; i < FRC_TOTAL_BUF_NUM; i++) {
 		devp->buf.lossy_me_link_buf_size[i] = 0;
-		devp->buf.total_size += devp->buf.lossy_me_link_buf_size[i];
+
 	}
+	devp->buf.total_size += ALIGN_64K;
 	pr_frc(log, "lossy_me_link_buf_size=%d ,line buf:%d all:%d\n",
 	       devp->buf.lossy_me_link_buf_size[0], temp,
 	       devp->buf.lossy_me_link_buf_size[0] * frm_buf_num);
@@ -1068,8 +1069,9 @@ int frc_buf_calculate(struct frc_dev_s *devp)
 	} else { // t3x t5m
 		for (i = 0; i < FRC_TOTAL_BUF_NUM; i++) {
 			devp->buf.norm_hme_data_buf_size[i] = 0;
-			devp->buf.total_size += devp->buf.norm_hme_data_buf_size[i];
+			// devp->buf.total_size += devp->buf.norm_hme_data_buf_size[i];
 		}
+		devp->buf.total_size += ALIGN_64K;
 	}
 
 	/*norm memv buffer*/
@@ -1117,8 +1119,9 @@ int frc_buf_calculate(struct frc_dev_s *devp)
 	}
 	for (i = logo_buf_num; i < FRC_TOTAL_BUF_NUM; i++) {
 		devp->buf.norm_iplogo_buf_size[i] = 0;
-		devp->buf.total_size += devp->buf.norm_iplogo_buf_size[i];
+		//devp->buf.total_size += devp->buf.norm_iplogo_buf_size[i];
 	}
+	devp->buf.total_size += ALIGN_64K;
 	pr_frc(log, "norm_iplogo_buf_size=%d ,line buf:%d all:%d\n",
 		devp->buf.norm_iplogo_buf_size[0], temp,
 		devp->buf.norm_iplogo_buf_size[0] * logo_buf_num);
@@ -1145,8 +1148,9 @@ int frc_buf_calculate(struct frc_dev_s *devp)
 	}
 	for (i = logo_buf_num; i < FRC_TOTAL_BUF_NUM; i++) {
 		devp->buf.norm_melogo_buf_size[i] = 0;
-		devp->buf.total_size += devp->buf.norm_melogo_buf_size[i];
+		//devp->buf.total_size += devp->buf.norm_melogo_buf_size[i];
 	}
+	devp->buf.total_size += ALIGN_64K;
 	pr_frc(log, "norm_melogo_buf_size=%d ,line buf:%d all:%d\n",
 		devp->buf.norm_melogo_buf_size[0], temp,
 		devp->buf.norm_melogo_buf_size[0] * logo_buf_num);
@@ -1242,9 +1246,10 @@ int frc_buf_distribute(struct frc_dev_s *devp)
 		paddr += real_onebuf_size;
 	}
 	for (i = frm_buf_num; i < FRC_TOTAL_BUF_NUM; i++) {
-		devp->buf.lossy_me_data_buf_paddr[i] = 0;
-		pr_frc(log, "lossy_me_data_buf_paddr[%d]:0x%lx\n", i, 0L);
+		devp->buf.lossy_me_data_buf_paddr[i] = paddr;
+		pr_frc(log, "lossy_me_data_buf_paddr[%d]:0x%lx\n", i, paddr);
 	}
+	paddr += ALIGN_64K;
 
 	/*t3x lossy lossy_mcdw data buffer*/
 	if (chip == ID_T3X) {
@@ -1309,9 +1314,10 @@ int frc_buf_distribute(struct frc_dev_s *devp)
 		paddr += real_onebuf_size;
 	}
 	for (i = frm_buf_num; i < FRC_TOTAL_BUF_NUM; i++) {
-		devp->buf.lossy_me_link_buf_paddr[i] = 0;
-		pr_frc(log, "lossy_me_link_buf_paddr[%d]:0x%lx\n", i, 0L);
+		devp->buf.lossy_me_link_buf_paddr[i] = paddr;
+		pr_frc(log, "lossy_me_link_buf_paddr[%d]:0x%lx\n", i, paddr);
 	}
+	paddr += ALIGN_64K;
 
 	/*t3x link buffer*/
 	if (chip == ID_T3X) {
@@ -1351,6 +1357,12 @@ int frc_buf_distribute(struct frc_dev_s *devp)
 			devp->buf.norm_hme_data_buf_paddr[i] = 0;
 			pr_frc(log, "norm_hme_data_buf_paddr[%d]:0x%lx\n", i, 0L);
 		}
+	} else { // t5m/t3x no hme
+		for (i = 0; i < FRC_TOTAL_BUF_NUM; i++) {
+			devp->buf.norm_hme_data_buf_paddr[i] = paddr;
+			pr_frc(log, "norm_hme_data_buf_paddr[%d]:0x%lx\n", i, paddr);
+		}
+		paddr += ALIGN_64K;
 	}
 
 	real_onebuf_size = roundup(devp->buf.norm_memv_buf_size[0], ALIGN_4K);
@@ -1386,9 +1398,10 @@ int frc_buf_distribute(struct frc_dev_s *devp)
 		paddr += real_onebuf_size;
 	}
 	for (i = logo_buf_num; i < FRC_TOTAL_BUF_NUM; i++) {
-		devp->buf.norm_iplogo_buf_paddr[i] = 0;
-		pr_frc(log, "norm_iplogo_buf_paddr[%d]:0x%lx\n", i, 0L);
+		devp->buf.norm_iplogo_buf_paddr[i] = paddr;
+		pr_frc(log, "norm_iplogo_buf_paddr[%d]:0x%lx\n", i, paddr);
 	}
+	paddr += ALIGN_64K;
 
 	/*logo irr*/
 	paddr = roundup(paddr, ALIGN_4K);
@@ -1413,12 +1426,12 @@ int frc_buf_distribute(struct frc_dev_s *devp)
 		paddr += real_onebuf_size;
 	}
 	for (i = logo_buf_num; i < FRC_TOTAL_BUF_NUM; i++) {
-		devp->buf.norm_melogo_buf_paddr[i] = 0;
-		pr_frc(log, "norm_melogo_buf_paddr[%d]:0x%lx\n", i, 0L);
+		devp->buf.norm_melogo_buf_paddr[i] = paddr;
+		pr_frc(log, "norm_melogo_buf_paddr[%d]:0x%lx\n", i, paddr);
 	}
+	paddr += ALIGN_64K;
 
 	paddr = roundup(paddr, ALIGN_4K * 16);
-
 	devp->buf.real_total_size = paddr;
 
 	if (chip == ID_T3) {
@@ -1519,7 +1532,7 @@ int frc_buf_mapping_tab_init(struct frc_dev_s *devp)
 	data_buf_size = roundup(devp->buf.lossy_mc_y_data_buf_size[0], ALIGN_4K);
 	if (data_buf_size > 0) {
 		pr_frc(log, "lossy_mc_y_data_buf_size:0x%x (%d)\n", data_buf_size, data_buf_size);
-		for (i = 0; i < frm_buf_num; i++) {
+		for (i = 0; i < FRC_TOTAL_BUF_NUM; i++) {
 			p = cma_vaddr + (devp->buf.lossy_mc_y_link_buf_paddr[i]);
 			paddr = cma_paddr + devp->buf.lossy_mc_y_link_buf_paddr[i];
 			linktab_vaddr = (u32 *)p;
@@ -1540,7 +1553,7 @@ int frc_buf_mapping_tab_init(struct frc_dev_s *devp)
 	data_buf_size = roundup(devp->buf.lossy_mc_c_data_buf_size[0], ALIGN_4K);
 	if (data_buf_size > 0) {
 		pr_frc(log, "lossy_mc_c_data_buf_size:0x%x (%d)\n", data_buf_size, data_buf_size);
-		for (i = 0; i < frm_buf_num; i++) {
+		for (i = 0; i < FRC_TOTAL_BUF_NUM; i++) {
 			p = cma_vaddr + devp->buf.lossy_mc_c_link_buf_paddr[i];
 			paddr = (cma_paddr + devp->buf.lossy_mc_y_link_buf_paddr[i]);
 			linktab_vaddr = (u32 *)p;
@@ -1582,7 +1595,7 @@ int frc_buf_mapping_tab_init(struct frc_dev_s *devp)
 	data_buf_size = roundup(devp->buf.lossy_me_data_buf_size[0], ALIGN_4K);
 	if (data_buf_size > 0) {
 		pr_frc(log, "lossy_me_data_buf_size:0x%x (%d)\n", data_buf_size, data_buf_size);
-		for (i = 0; i < frm_buf_num; i++) {
+		for (i = 0; i < FRC_TOTAL_BUF_NUM; i++) {
 			p = cma_vaddr + devp->buf.lossy_me_link_buf_paddr[i];
 			paddr = (cma_paddr + devp->buf.lossy_mc_y_link_buf_paddr[i]);
 			linktab_vaddr = (u32 *)p;
@@ -1705,18 +1718,18 @@ int frc_buf_config(struct frc_dev_s *devp)
 	/*lossy me data buffer, data buffer needn't config*/
 
 	/*lossy mc link buffer*/
-	for (i = FRC_REG_MC_YBUF_ADDRX_0; i < FRC_REG_MC_YBUF_ADDRX_0 + frm_buf_num; i++) {
+	for (i = FRC_REG_MC_YBUF_ADDRX_0; i < FRC_REG_MC_YBUF_ADDRX_0 + FRC_TOTAL_BUF_NUM; i++) {
 		WRITE_FRC_REG_BY_CPU(i,
 	(base + devp->buf.lossy_mc_y_link_buf_paddr[i - FRC_REG_MC_YBUF_ADDRX_0]) >> shft_bits);
 	}
-	for (i = FRC_REG_MC_CBUF_ADDRX_0; i < FRC_REG_MC_CBUF_ADDRX_0 + frm_buf_num; i++)
+	for (i = FRC_REG_MC_CBUF_ADDRX_0; i < FRC_REG_MC_CBUF_ADDRX_0 + FRC_TOTAL_BUF_NUM; i++)
 		WRITE_FRC_REG_BY_CPU(i,
 	(base + devp->buf.lossy_mc_c_link_buf_paddr[i - FRC_REG_MC_CBUF_ADDRX_0]) >> shft_bits);
 
-	for (i = FRC_REG_MC_VBUF_ADDRX_0; i < FRC_REG_MC_VBUF_ADDRX_0 + frm_buf_num; i++)
+	for (i = FRC_REG_MC_VBUF_ADDRX_0; i < FRC_REG_MC_VBUF_ADDRX_0 + FRC_TOTAL_BUF_NUM; i++)
 		WRITE_FRC_REG_BY_CPU(i, 0);
 	/*lossy me link buffer*/
-	for (i = FRC_REG_ME_BUF_ADDRX_0; i < FRC_REG_ME_BUF_ADDRX_0 + frm_buf_num; i++)
+	for (i = FRC_REG_ME_BUF_ADDRX_0; i < FRC_REG_ME_BUF_ADDRX_0 + FRC_TOTAL_BUF_NUM; i++)
 		WRITE_FRC_REG_BY_CPU(i,
 	(base + devp->buf.lossy_me_link_buf_paddr[i - FRC_REG_ME_BUF_ADDRX_0]) >> shft_bits);
 
@@ -1742,25 +1755,26 @@ int frc_buf_config(struct frc_dev_s *devp)
 		devp->buf.norm_hme_data_buf_paddr[i - FRC_REG_HME_BUF_ADDRX_0]) >> shft_bits);
 	else
 		for (i = FRC_REG_HME_BUF_ADDRX_0;
-			i < FRC_REG_HME_BUF_ADDRX_0 + frm_buf_num; i++)
-			WRITE_FRC_REG_BY_CPU(i, 0);
+			i < FRC_REG_HME_BUF_ADDRX_0 + FRC_TOTAL_BUF_NUM; i++)
+			WRITE_FRC_REG_BY_CPU(i, (base +
+		devp->buf.norm_hme_data_buf_paddr[i - FRC_REG_HME_BUF_ADDRX_0]) >> shft_bits);
 	// clear addr value 0
-	for (i = FRC_REG_MC_YBUF_ADDRX_0 + frm_buf_num; i <= FRC_REG_MC_YBUF_ADDRX_15; i++)
-		WRITE_FRC_REG_BY_CPU(i, 0);
-	for (i = FRC_REG_MC_CBUF_ADDRX_0 + frm_buf_num; i <= FRC_REG_MC_CBUF_ADDRX_15; i++)
-		WRITE_FRC_REG_BY_CPU(i, 0);
-	for (i = FRC_REG_MC_VBUF_ADDRX_0 + frm_buf_num; i <= FRC_REG_MC_VBUF_ADDRX_15; i++)
-		WRITE_FRC_REG_BY_CPU(i, 0);
+	//for (i = FRC_REG_MC_YBUF_ADDRX_0 + frm_buf_num; i <= FRC_REG_MC_YBUF_ADDRX_15; i++)
+	//	WRITE_FRC_REG_BY_CPU(i, 0);
+	//for (i = FRC_REG_MC_CBUF_ADDRX_0 + frm_buf_num; i <= FRC_REG_MC_CBUF_ADDRX_15; i++)
+	//	WRITE_FRC_REG_BY_CPU(i, 0);
+	//for (i = FRC_REG_MC_VBUF_ADDRX_0 + frm_buf_num; i <= FRC_REG_MC_VBUF_ADDRX_15; i++)
+	//	WRITE_FRC_REG_BY_CPU(i, 0);
 	/*lossy me link buffer*/
-	for (i = FRC_REG_ME_BUF_ADDRX_0 + frm_buf_num; i <= FRC_REG_ME_BUF_ADDRX_15; i++)
-		WRITE_FRC_REG_BY_CPU(i, 0);
-	for (i = FRC_REG_MCDW_YBUF_ADDRX_0 + frm_buf_num; i <= FRC_REG_MCDW_YBUF_ADDRX_15; i++)
-		WRITE_FRC_REG_BY_CPU(i, 0);
-	for (i = FRC_REG_MCDW_CBUF_ADDRX_0 + frm_buf_num; i <= FRC_REG_MCDW_CBUF_ADDRX_15; i++)
-		WRITE_FRC_REG_BY_CPU(i, 0);
+	//for (i = FRC_REG_ME_BUF_ADDRX_0 + frm_buf_num; i <= FRC_REG_ME_BUF_ADDRX_15; i++)
+	//	WRITE_FRC_REG_BY_CPU(i, 0);
+	//for (i = FRC_REG_MCDW_YBUF_ADDRX_0 + frm_buf_num; i <= FRC_REG_MCDW_YBUF_ADDRX_15; i++)
+	//	WRITE_FRC_REG_BY_CPU(i, 0);
+	//for (i = FRC_REG_MCDW_CBUF_ADDRX_0 + frm_buf_num; i <= FRC_REG_MCDW_CBUF_ADDRX_15; i++)
+	//	WRITE_FRC_REG_BY_CPU(i, 0);
 	/*t3/other last norm hme data buffer*/
-	for (i = FRC_REG_HME_BUF_ADDRX_0 + frm_buf_num; i <= FRC_REG_HME_BUF_ADDRX_15; i++)
-		WRITE_FRC_REG_BY_CPU(i, 0);
+	//for (i = FRC_REG_HME_BUF_ADDRX_0 + frm_buf_num; i <= FRC_REG_HME_BUF_ADDRX_15; i++)
+	//	WRITE_FRC_REG_BY_CPU(i, 0);
 	/*norm memv buffer*/
 	for (i = FRC_REG_ME_NC_UNI_MV_ADDRX_0; i <= FRC_REG_ME_PC_PHS_MV_ADDR; i++)
 		WRITE_FRC_REG_BY_CPU(i,
@@ -1781,11 +1795,11 @@ int frc_buf_config(struct frc_dev_s *devp)
 	(base + devp->buf.norm_mevp_out_buf_paddr[i - FRC_REG_VP_MC_MV_ADDRX_0]) >> shft_bits);
 
 	/*norm iplogo buffer*/
-	for (i = FRC_REG_IP_LOGO_ADDRX_0; i < FRC_REG_IP_LOGO_ADDRX_0 + logo_buf_num; i++)
+	for (i = FRC_REG_IP_LOGO_ADDRX_0; i < FRC_REG_IP_LOGO_ADDRX_0 + FRC_TOTAL_BUF_NUM; i++)
 		WRITE_FRC_REG_BY_CPU(i,
 		(base + devp->buf.norm_iplogo_buf_paddr[i - FRC_REG_IP_LOGO_ADDRX_0]) >> shft_bits);
-	for (i = FRC_REG_IP_LOGO_ADDRX_0 + logo_buf_num; i <= FRC_REG_IP_LOGO_ADDRX_15; i++)
-		WRITE_FRC_REG_BY_CPU(i, 0);
+	//for (i = FRC_REG_IP_LOGO_ADDRX_0 + logo_buf_num; i <= FRC_REG_IP_LOGO_ADDRX_15; i++)
+	//	WRITE_FRC_REG_BY_CPU(i, 0);
 
 	/*norm logo irr buffer*/
 	WRITE_FRC_REG_BY_CPU(FRC_REG_LOGO_IIR_BUF_ADDR,
@@ -1796,11 +1810,11 @@ int frc_buf_config(struct frc_dev_s *devp)
 		(base + devp->buf.norm_logo_scc_buf_paddr) >> shft_bits);
 
 	/*norm iplogo buffer*/
-	for (i = FRC_REG_ME_LOGO_ADDRX_0; i < FRC_REG_ME_LOGO_ADDRX_0 + logo_buf_num; i++)
+	for (i = FRC_REG_ME_LOGO_ADDRX_0; i < FRC_REG_ME_LOGO_ADDRX_0 + FRC_TOTAL_BUF_NUM; i++)
 		WRITE_FRC_REG_BY_CPU(i,
 		(base + devp->buf.norm_melogo_buf_paddr[i - FRC_REG_ME_LOGO_ADDRX_0]) >> shft_bits);
-	for (i = FRC_REG_ME_LOGO_ADDRX_0 + logo_buf_num; i <= FRC_REG_ME_LOGO_ADDRX_15; i++)
-		WRITE_FRC_REG_BY_CPU(i, 0);
+	//for (i = FRC_REG_ME_LOGO_ADDRX_0 + logo_buf_num; i <= FRC_REG_ME_LOGO_ADDRX_15; i++)
+	//	WRITE_FRC_REG_BY_CPU(i, 0);
 	frc_buf_mapping_tab_init(devp);
 
 	//pr_frc(0, "%s success!\n", __func__);

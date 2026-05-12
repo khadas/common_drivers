@@ -542,12 +542,6 @@
 	amlogic,wol-enable;
 };
 
-&pwm_n {
-	status = "okay";
-	pinctrl-names = "default";
-	pinctrl-0 = <&pwm_n_ao_pins1>;
-};
-
 &aml_wifi {
 	status = "okay";
 	interrupt-gpios = <&ao_gpio  GPIOAO_10  GPIO_ACTIVE_HIGH>;

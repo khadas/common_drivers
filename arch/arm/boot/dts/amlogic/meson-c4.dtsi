@@ -1438,20 +1438,22 @@
 	aml_wifi: aml_wifi {
 		compatible = "amlogic, aml-wifi";
 		status = "disabled";
-		wifi_pwm_tee;
+		disable-wifi-32k;
 		irq_trigger_type = "IRQF_TRIGGER_LOW";
 		//power_on-gpios = <&gpio       GPIOM_6       GPIO_ACTIVE_HIGH>;
 		//interrupt-gpios = <&gpio       GPIOM_7       GPIO_ACTIVE_HIGH>;
-		pwm_channel1_conf {
-			pwms = <&pwm_n 0 30541 0>;
-			duty-cycle = <15270>;
-			times = <40>;
-		};
-		pwm_channel2_conf {
-			pwms = <&pwm_n 1 30600 0>;
-			duty-cycle = <15300>;
-			times = <10>;
-		};
+		pinctrl-0 = <&rtc32k_out_ao_pins>;
+		pinctrl-names = "default";
+		//pwm_channel1_conf {
+		//	pwms = <&pwm_n 0 30541 0>;
+		//	duty-cycle = <15270>;
+		//	times = <40>;
+		//};
+		//pwm_channel2_conf {
+		//	pwms = <&pwm_n 1 30600 0>;
+		//	duty-cycle = <15300>;
+		//	times = <10>;
+		//};
 	};
 
 	rtc: rtc@fe430000 {
@@ -2894,6 +2896,12 @@
 };
 
 &aobus_pinctrl {
+	rtc32k_out_ao_pins: rtc32k_out_ao_pins {
+		mux {
+			groups = "rtc32k_out_ao3";
+			function = "rtc32k_out_ao";
+		};
+	};
 
 	pwm_b_ao_pins1: pwm_b_ao_pins1 {
 		mux {

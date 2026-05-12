@@ -120,8 +120,11 @@ static int meson_pwm_tee_calc(struct meson_pwm_tee *meson, struct pwm_device *pw
 	}
 
 	dev_dbg(&meson->chip->dev, "fin_freq: %lu Hz\n", fin_freq);
-	channel->pre_div = DIV64_U64_ROUND_CLOSEST((u64)fin_freq * (u64)period,
-						(u64)NSEC_PER_SEC * 0xffffLL);
+	if (meson->no_change_clk)
+		channel->pre_div = 0;
+	else
+		channel->pre_div = DIV64_U64_ROUND_CLOSEST((u64)fin_freq * (u64)period,
+							(u64)NSEC_PER_SEC * 0xffffLL);
 	cnt = DIV64_U64_ROUND_CLOSEST((u64)fin_freq * (u64)period,
 			(u64)NSEC_PER_SEC * (u64)(channel->pre_div + 1));
 	if (cnt > 0xffff) {
@@ -183,6 +186,9 @@ static void meson_pwm_tee_enable(struct meson_pwm_tee *meson, struct pwm_device 
 	arm_smccc_smc(SECURE_PWM_I2C, SECID_PWM, meson->tee_id,
 				 SECID_PWM_ENABLE_MAIN, value, 0, 0, 0, &res);
 #endif
+
+	if (meson->no_change_clk)
+		return;
 	/*get_clk_rate()not use in Interrupt context*/
 	if (channel->clk_div == channel->pre_div)
 		return;
@@ -392,6 +398,10 @@ static int meson_pwm_tee_probe(struct platform_device *pdev)
 		dev_err(&pdev->dev, "not config tee_id\n");
 		return err;
 	}
+	if (fwnode_property_present(&pdev->dev.of_node->fwnode, "change-clk-intern"))
+		meson->no_change_clk = 0;
+	else
+		meson->no_change_clk = 1;
 	// meson->base = devm_platform_ioremap_resource(pdev, 0);
 
 	spin_lock_init(&meson->lock);

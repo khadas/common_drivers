@@ -648,9 +648,6 @@ static void *codec_mm_search_vaddr(unsigned long phy_addr)
 	void *vaddr = NULL;
 	unsigned long flags;
 
-	if (!PageHighMem(phys_to_page(phy_addr)))
-		return phys_to_virt(phy_addr);
-
 	spin_lock_irqsave(&mgt->lock, flags);
 
 	list_for_each_entry(mem, &mgt->mem_list, list) {
@@ -665,6 +662,8 @@ static void *codec_mm_search_vaddr(unsigned long phy_addr)
 
 		if (phy_addr >= mem->phy_addr &&
 		    phy_addr < mem->phy_addr + mem->buffer_size) {
+			if (!PageHighMem(phys_to_page(phy_addr + mem->buffer_size - 1)))
+				vaddr = phys_to_virt(phy_addr);
 			if (mem->vbuffer)
 				vaddr = mem->vbuffer +
 					(phy_addr - mem->phy_addr);
@@ -714,7 +713,11 @@ static u8 *__codec_mm_vmap(ulong addr, u32 size, bool is_cache)
 	pgprot_t pgprot = PAGE_KERNEL;
 	ulong vm_flags = VM_MAP;
 
-	if (!PageHighMem(phys_to_page(addr)) && is_cache)
+	if (size == 0)
+		return NULL;
+
+	if (!PageHighMem(phys_to_page(addr + size - 1)) &&
+		is_cache)
 		return phys_to_virt(addr);
 
 	if (!is_cache) { /* remap for noncached. */
@@ -770,8 +773,11 @@ void codec_mm_memset(ulong phys, u32 val, u32 size)
 	struct page *page = phys_to_page(phys);
 	int i, len;
 
+	if (size == 0)
+		return;
+
 	/*any data lurking in the kernel direct-mapped region is invalidated.*/
-	if (!PageHighMem(page)) {
+	if (!PageHighMem(phys_to_page(phys + size - 1))) {
 		ptr = page_address(page);
 		memset(ptr, val, size);
 		codec_mm_dma_flush(ptr, size, DMA_FROM_DEVICE);
@@ -808,7 +814,7 @@ static void *codec_mm_map_phyaddr(struct codec_mm_s *mem)
 	unsigned int phys = mem->phy_addr;
 	unsigned int size = mem->buffer_size;
 
-	if (!PageHighMem(phys_to_page(phys)))
+	if (!PageHighMem(phys_to_page(phys + size - 1)))
 		return phys_to_virt(phys);
 
 	vaddr = codec_mm_vmap(phys, size);
@@ -4563,6 +4569,16 @@ int cma_mmu_op(struct page *page, int count, bool set)
 
 	if (!page || PageHighMem(page))
 		return -EINVAL;
+
+	if (PageHighMem(page + count - 1)) {
+		unsigned long start_pfn = page_to_pfn(page);
+		unsigned long pfn_limit = ((unsigned long)high_memory - PAGE_OFFSET) >> PAGE_SHIFT;
+
+		if (start_pfn >= pfn_limit)
+			return -EINVAL;
+		count = (int)(pfn_limit - start_pfn);
+		pr_err("The buffer spans multiple zones, update page cnt:%d\n", count);
+	}
 
 	/* TODO: owner must make sure this cma pool have called
 	 * setup_cma_full_pagemap before call this function

@@ -1355,26 +1355,14 @@
 
 &usbphyb {
 	status = "okay";
-	u2p@fe4cc000 {
-		gpio-vbus-power = "GPIOA_18";
-		gpios = <&gpioa 18 GPIO_ACTIVE_HIGH>;
-	};
 };
 
 &usbphyc {
 	status = "okay";
-	u2p@fe4ac000 {
-		gpio-vbus-power = "GPIOD_17";
-		gpios = <&gpiod 17 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
-	};
 };
 
 &usbphyd {
 	status = "okay";
-	u2p@fe4a4000 {
-		gpio-vbus-power = "GPIOA_19";
-		gpios = <&gpioa 19 GPIO_ACTIVE_HIGH>;
-	};
 };
 
 &dwc3a {

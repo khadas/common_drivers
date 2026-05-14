@@ -1093,58 +1093,10 @@
 };
 
 &i2c0 {
-	status = "disabled";
+	status = "okay";
 	pinctrl-names="default";
-	pinctrl-0=<&i2c0_pins4>;
+	pinctrl-0=<&i2c0_pins3>;
 	clock-frequency = <300000>; /* default 100k */
-	sy602x_54: sy602x_54@2a {
-		compatible = "silergy,sy602x";
-		#sound-dai-cells = <0>;
-		reg = <0x2a>;
-		status = "disabled";
-		reset_pin-gpios = <&gpiod 5 GPIO_ACTIVE_HIGH>;
-	};
-	aw9523: aw9523_led@5b {
-		compatible = "amlogic,aw9523b_led";
-		reg = <0x5b>;
-		status = "disabled";
-		//reset-gpio = <&gpiod 10 GPIO_ACTIVE_HIGH>;
-		platform = <10>;
-
-		led1 {
-			default_colors = <0 0 0>;
-			r_io_number = <2>;
-			g_io_number = <12>;
-			b_io_number = <7>;
-		};
-
-		led2 {
-			default_colors = <0 0 0>;
-			r_io_number = <4>;
-			g_io_number = <10>;
-			b_io_number = <9>;
-		};
-
-		led3 {
-			default_colors = <0 0 0>;
-			r_io_number = <3>;
-			g_io_number = <11>;
-			b_io_number = <8>;
-		};
-
-		led4 {
-			default_colors = <0 0 0>;
-			r_io_number = <0>;
-			g_io_number = <14>;
-			b_io_number = <5>;
-		};
-		led9 {
-			default_colors = <0 0 0>;
-			r_io_number = <1>;
-			g_io_number = <13>;
-			b_io_number = <6>;
-		};
-	};
 };
 
 &i2c6 {

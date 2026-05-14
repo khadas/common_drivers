@@ -62,4 +62,17 @@ static inline void meson_pmic6b_rtc_exit(void)
 }
 #endif
 
+#if IS_ENABLED(CONFIG_RTC_DRV_HYM8563)
+int __init hym8563_init(void);
+void __exit hym8563_exit(void);
+#else
+static inline int hym8563_init(void)
+{
+	return 0;
+}
+
+static inline void hym8563_exit(void)
+{
+}
+#endif
 #endif /*_RTC_MAIN_H__*/

@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+#
+# AMLOGIC_RTC_PMIC6B configuration
+#
+
+menu  "RTC_HYM8563 SUPPORT"
+
+config RTC_DRV_HYM8563
+	tristate "Haoyu Microelectronics HYM8563"
+	help
+	  Say Y to enable support for the HYM8563 I2C RTC chip. Apart
+	  from the usual rtc functions it provides a clock output of
+	  up to 32kHz.
+	  This driver can also be built as a module. If so, the module
+	  will be called rtc-hym8563.
+
+endmenu

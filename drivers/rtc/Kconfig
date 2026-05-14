@@ -47,4 +47,5 @@ config RTC_DRV_AMLOGIC_A4
 	  will be called "rtc-amlogic-a4".
 
 source "$(COMMON_DRIVERS_DIR)/drivers/rtc/meson_pmic6b/Kconfig"
+source "$(COMMON_DRIVERS_DIR)/drivers/rtc/hym8563/Kconfig"
 endif # RTC_CLASS

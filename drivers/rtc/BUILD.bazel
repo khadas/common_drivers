@@ -34,6 +34,11 @@ ddk_module(
                     "meson_pmic6b/pmic6b_rtc.c",
             ],
         },
+        "CONFIG_RTC_DRV_HYM8563": {
+            True: [
+                    "hym8563/rtc-hym8563.c",
+            ],
+        },
     },
     hdrs = [
     ],

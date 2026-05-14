@@ -1097,6 +1097,11 @@
 	pinctrl-names="default";
 	pinctrl-0=<&i2c0_pins3>;
 	clock-frequency = <300000>; /* default 100k */
+
+	khadas-rtc@51 {
+		compatible = "haoyu,hym8563";
+		reg = <0x51>;
+	};
 };
 
 &i2c6 {

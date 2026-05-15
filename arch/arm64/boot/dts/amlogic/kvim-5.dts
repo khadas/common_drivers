@@ -1839,6 +1839,12 @@
 	status = "okay";
 };
 
+&pwm_j {
+	pinctrl-0 = <&pwm_j_pins1>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
 &uart_A {
 	status = "okay";
 	uart-has-rtscts;

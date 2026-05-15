@@ -864,7 +864,7 @@
 		vin-supply = <&vdd_3v3_reg>;
 		regulator-min-microvolt = <3300000>;
 		regulator-max-microvolt = <3300000>;
-		gpio = <&gpioa 16 GPIO_ACTIVE_HIGH>;	//Default DWN
+		gpio = <&gpioy 6 GPIO_ACTIVE_HIGH>;	//Default DWN
 		enable-active-low;
 		startup-delay-us = <7000>;
 		regulator-boot-on;

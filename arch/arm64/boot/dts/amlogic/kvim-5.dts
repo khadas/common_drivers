@@ -1844,6 +1844,12 @@
 	uart-has-rtscts;
 };
 
+&uart_AO_B {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&b_ao_uart_pins>;
+};
+
 &uart_AO_E {
 	status = "okay";
 	pinctrl-names = "default";

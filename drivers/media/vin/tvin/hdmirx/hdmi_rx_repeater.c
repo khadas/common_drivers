@@ -121,7 +121,8 @@ int rx_hdmi_tx_notify_handler(struct notifier_block *nb,
 		if (!rx_info.main_port_open)
 			port_hpd_rst_flag = 0xf;
 		//if (hdmirx_repeat_support())
-		if (rx_info.chip_id == CHIP_ID_T7)
+		if (rx_info.chip_id == CHIP_ID_T7 ||
+			rx_info.chip_id == CHIP_ID_A9)
 			rx[rx_info.main_port].hdcp.repeat = true;
 		fsm_restart(rx_info.main_port);
 		ret = NOTIFY_OK;
@@ -130,7 +131,8 @@ int rx_hdmi_tx_notify_handler(struct notifier_block *nb,
 		if (log_level & EDID_LOG)
 			rx_pr("%s, HDMITX_UNPLUG, recover primary EDID\n",
 			      __func__);
-		if (rx_info.chip_id == CHIP_ID_T7)
+		if (rx_info.chip_id == CHIP_ID_T7 ||
+			rx_info.chip_id == CHIP_ID_A9)
 			rx[rx_info.main_port].hdcp.repeat = false;
 		if (rpt_only_mode == 1) {
 			rx_force_hpd_rxsense_cfg(0);
@@ -138,7 +140,8 @@ int rx_hdmi_tx_notify_handler(struct notifier_block *nb,
 			rx_update_tx_edid_with_audio_block(NULL, NULL);
 			for (i = 0; i < rx_info.port_num; ++i)
 				hdmi_rx_top_edid_update(i);
-			if (rx_info.chip_id == CHIP_ID_T7)
+			if (rx_info.chip_id == CHIP_ID_T7 ||
+				rx_info.chip_id == CHIP_ID_A9)
 				hdcp_init_t7(rx_info.main_port);
 		}
 		//rx_irq_en(0, rx_info.main_port);

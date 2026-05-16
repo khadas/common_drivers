@@ -2122,6 +2122,7 @@ void hdcp_init_t7(u8 port)
 
 	data8 = 0;
 	data8 |= (hdmirx_repeat_support() && rx[port].hdcp.repeat) << 1;
+	rx_pr("rpt_en\n");
 	hdmirx_wr_cor(CP2PAX_CTRL_0_HDCP2X_IVCRX, data8, port);
 	//depth
 	hdmirx_wr_cor(CP2PAX_RPT_DEPTH_HDCP2X_IVCRX, 0, port);
@@ -2195,7 +2196,7 @@ void rpt_update_hdcp1x(struct hdcp_topo_s *topo, u8 port)
 {
 	u8 data8 = 0;
 
-	if (0) {//!topo) {
+	if (!topo) {
 		data8 =  0;
 		data8 |= (0 << 4);//bit[4] reg_fast I2C transfers speed.
 		data8 |= (0 << 5);//bit[5] reg_fifo_rdy

@@ -3071,7 +3071,8 @@ static void signal_status_init(u8 port)
 		rx[port].var.frl_rate = FRL_OFF;
 	}
 #ifdef CONFIG_AMLOGIC_HDMITX
-	if (rx_info.chip_id == CHIP_ID_T7)
+	if (rx_info.chip_id == CHIP_ID_T7 ||
+		rx_info.chip_id == CHIP_ID_A9)
 		hdmitx_update_latency_info(&latency_info);
 #endif
 }
@@ -4596,7 +4597,8 @@ void hdmirx_close_port(u8 port)
 	port_hpd_rst_flag |= (1 << port);
 
 #ifdef CONFIG_AMLOGIC_HDMITX
-	if (rx_info.chip_id == CHIP_ID_T7) {
+	if (rx_info.chip_id == CHIP_ID_T7 ||
+		rx_info.chip_id == CHIP_ID_A9) {
 		latency_info.allm_mode = 0;
 		latency_info.it_content = 0;
 		latency_info.cn_type = 0;
@@ -8123,7 +8125,8 @@ static void dump_hdcp_status(u8 port)
 			rx_pr("22 key ccrc1-%d\n", is_rx_hdcp22key_crc1_pass());
 		}
 	}
-	if (rx_info.chip_id != CHIP_ID_T7)
+	if (rx_info.chip_id != CHIP_ID_T7 &&
+		rx_info.chip_id != CHIP_ID_A9)
 		return;
 	rx_pr("rpt = %d\n", hdmirx_repeat_support());
 	rx_pr("downstream_plug = %d\n", rx[port].hdcp.repeat);
@@ -8774,6 +8777,9 @@ void hdmirx_timer(void)
 	rx_clkmsr_monitor();
 	rx_hpd_monitor();
 	rx_edid_monitor();
+	#ifdef CONFIG_AMLOGIC_HDMITX
+		rx_check_repeat(rx_info.main_port);
+	#endif
 	if (!sm_pause) {
 		for (port = E_PORT0; port < E_PORT_NUM; port++) {
 			if (rx[port].hpd_cntl != EDID_UPDATE_READY)
@@ -8790,7 +8796,11 @@ void hdmirx_timer(void)
 			//hdcp22_decrypt_monitor(port);
 			rx_ext_state_monitor(port);
 		}
-
+		if (log_level == 0x1231) {
+			rx_pr("hpd_ctl = %d", rx[E_PORT0].hpd_cntl);
+			rx[E_PORT0].hpd_cntl = EDID_UPDATE_READY;
+			log_level = 1;
+		}
 		if (rx[E_PORT0].hpd_cntl == EDID_UPDATE_READY)
 			rx_port0_main_state_machine();
 		if (rx_info.chip_id != CHIP_ID_A9) {

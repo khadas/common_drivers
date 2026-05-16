@@ -838,6 +838,7 @@ int gxtv_demod_dvbc_tune(struct dvb_frontend *fe, bool re_tune,
 	if (re_tune) {
 		/*first*/
 		demod->en_detect = 1;
+		demod->cciflag = false;
 
 		real_para_clear(&demod->real_para);
 

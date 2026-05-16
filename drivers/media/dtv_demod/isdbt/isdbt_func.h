@@ -75,5 +75,6 @@ struct isdbt_tmcc_info {
 };
 
 void isdbt_get_tmcc_info(struct isdbt_tmcc_info *tmcc_info);
+void isdbt_topfront_cci(int if_freq_khz);
 
 #endif /* __ISDBT_FUNC_H__ */

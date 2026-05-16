@@ -50,6 +50,8 @@ unsigned int isdbt_reset_in_unlock_times = ISDBT_RESET_IN_UNLOCK_TIMES;
 unsigned int isdbt_lock_continuous_cnt = 1;
 unsigned int isdbt_lost_continuous_cnt = 10;
 
+bool isdbt_cci_enable = true;
+
 int dvbt_isdbt_read_ber(struct dvb_frontend *fe, u32 *ber)
 {
 	*ber = dvbt_isdbt_rd_reg((0xbf << 2)) & 0xffff;
@@ -167,10 +169,24 @@ int dvbt_isdbt_read_status(struct dvb_frontend *fe, enum fe_status *status, bool
 	fsm = dvbt_isdbt_rd_reg(0x2a << 2);
 	if ((fsm & 0xF) >= ISDBT_FSM_CHECK_SIGNAL)
 		has_signal = 1;
+
+	if (demod_chip_after_eq(DTVDEMOD_HW_T6D) && isdbt_cci_enable) {
+		if ((fsm & 0xF) >= 7 && !demod->cciflag) {
+			//fsm CCI detect done, run CCI once
+			demod->cciflag = true;
+			isdbt_topfront_cci(5000);
+		} else if ((fsm & 0xF) < 7 && demod->cciflag) {
+			//reset, restart CCI
+			demod->cciflag = false;
+			front_write_reg(0x33, 0x80000000);
+			front_write_reg(0x34, 0x80000000);
+		}
+	}
+
 	snr10 = (((dvbt_isdbt_rd_reg((0x0a << 2))) >> 20) & 0x3ff) * 10 / 8;
 	demod->real_para.snr = snr10;
-	PR_ISDBT("fsm=0x%x, strength=%ddBm snr=%d dBx10, time_passed=%dms\n",
-		fsm, strength, snr10, demod->time_passed);
+	PR_ISDBT("fsm=0x%x, strength=%ddBm snr=%d dBx10, cci %d(flag %d), time_passed=%dms\n",
+		fsm, strength, snr10, isdbt_cci_enable, demod->cciflag, demod->time_passed);
 
 	PR_ISDBT("per=0x%x\n", demod_top_read_reg(0x40));
 	if (demod_chip_after_eq(DTVDEMOD_HW_T6W) && isdbt_reuse_sfec) {
@@ -280,6 +296,8 @@ int dvbt_isdbt_tune(struct dvb_frontend *fe, bool re_tune,
 	if (re_tune) {
 		PR_INFO("%s [id %d]: re_tune\n", __func__, demod->id);
 		demod->en_detect = 1; /*fist set*/
+		demod->cciflag = false;
+
 		dvbt_isdbt_set_frontend(fe);
 		dvbt_isdbt_read_status(fe, status, re_tune);
 		return 0;

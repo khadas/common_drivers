@@ -2570,6 +2570,120 @@ void demod_set_top_frontend(struct aml_dtvdemod *demod, enum fe_delivery_system 
 {
 	PR_INFO("delsys %d use top frontend\n", delsys);
 	switch (delsys) {
+#ifdef CONFIG_AMLOGIC_DEMOD_SUPPORT_DTMB
+	case SYS_DTMB:
+		if (demod_chip_after_eq(DTVDEMOD_HW_T6W)) {
+			dtmb_write_reg(0xa, 0x00000011); //bypass local frontend
+
+			front_write_reg(0x36, 0x0);//fsm config
+			front_write_reg(0x37, 0x0);
+
+			front_write_reg(0x20, (front_read_reg(0x20) | (1 << 17)));
+			front_write_reg(0x20, (front_read_reg(0x20) | (1 << 18)));
+			//front_write_reg(0xe20,0x6011a);
+			front_write_reg(0x21, 0x00010122);
+			front_write_reg(0x22, 0x07200a16);
+			front_write_reg(0x23, 0x42190190);
+			front_write_reg(0x26, 0x1a000f0f);
+			front_write_reg(0x28, 0x20003030);
+
+			front_write_reg(0x2c, 0x8c042214);
+			front_write_reg(0x2d, 0x00007011);
+			front_write_reg(0x27, 0x03555555); //ddc
+			front_write_reg(0x2e, 0x80400000);
+			front_write_reg(0x2f, 0x00000004);
+			front_write_reg(0x39, 0x40001000); //ddr  dvbc-wu
+
+			// CCI init
+			front_write_reg(0x33, 0x80000000);
+			front_write_reg(0x34, 0x80000000);
+
+			if (demod->demod_status.ch_bw == 6000) { //6M BW
+				front_write_reg(0x2a, 0x4204101a);
+				//front_write_reg(0xe2b, 0x301b6db7); //src
+				front_write_reg(0x2b, 0x3021dcc8); //src---24m-6m
+				front_write_reg(0x40, 0x061e81bc);
+
+				front_write_reg(0x41, 0x1450a9);
+				front_write_reg(0x42, 0x187b7);
+				front_write_reg(0x43, 0x7977b0);
+				front_write_reg(0x44, 0x7e901f);
+				front_write_reg(0x45, 0x3c036);
+				front_write_reg(0x46, 0x177f1);
+				front_write_reg(0x47, 0x7d97d8);
+				front_write_reg(0x48, 0x7ea006);
+				front_write_reg(0x49, 0x1b020);
+				front_write_reg(0x4a, 0x14000);
+				front_write_reg(0x4b, 0x7ee7e7);
+				front_write_reg(0x4c, 0x7ed7fd);
+				front_write_reg(0x4d, 0xc014);
+				front_write_reg(0x4e, 0x11006);
+				front_write_reg(0x4f, 0x7f87f0);
+				front_write_reg(0x50, 0x7f17f9);
+				front_write_reg(0x51, 0x400d);
+				front_write_reg(0x52, 0xe008);
+				front_write_reg(0x53, 0x7fe7f7);
+				front_write_reg(0x54, 0x7f47f8);
+				front_write_reg(0x55, 0x7);
+				front_write_reg(0x56, 0xa008);
+				front_write_reg(0x57, 0x27fb);
+				front_write_reg(0x58, 0x7f87f9);
+				front_write_reg(0x59, 0x7fd003);
+				front_write_reg(0x5a, 0x6006);
+				front_write_reg(0x5b, 0x37ff);
+				front_write_reg(0x5c, 0x7fc7fb);
+				front_write_reg(0x5d, 0x7fc000);
+				front_write_reg(0x5e, 0x3004);
+				front_write_reg(0x5f, 0x4002);
+				front_write_reg(0x60, 0x7ff7fe);
+				front_write_reg(0x61, 0x7fe);
+			} else { //8M BW
+				front_write_reg(0x2a, 0x4404101a);
+				//front_write_reg(0xe2b, 0x301b6db7); //src
+				front_write_reg(0x2b, 0x30196596); //src---24m-8m
+				front_write_reg(0x40, 0x0629922b);
+
+				front_write_reg(0x41, 0x123013);
+				front_write_reg(0x42, 0x77e788);
+				front_write_reg(0x43, 0x7ee046);
+				front_write_reg(0x44, 0x4e013);
+				front_write_reg(0x45, 0x7d47c8);
+				front_write_reg(0x46, 0x7ef01f);
+				front_write_reg(0x47, 0x2d012);
+				front_write_reg(0x48, 0x7eb7dc);
+				front_write_reg(0x49, 0x7f0010);
+				front_write_reg(0x4a, 0x1f011);
+				front_write_reg(0x4b, 0x7f57e7);
+				front_write_reg(0x4c, 0x7f1008);
+				front_write_reg(0x4d, 0x1600f);
+				front_write_reg(0x4e, 0x7fc7ee);
+				front_write_reg(0x4f, 0x7f3003);
+				front_write_reg(0x50, 0x1000e);
+				front_write_reg(0x51, 0x7ff7f3);
+				front_write_reg(0x52, 0x7f4000);
+				front_write_reg(0x53, 0xc00c);
+				front_write_reg(0x54, 0x27f7);
+				front_write_reg(0x55, 0x7f67ff);
+				front_write_reg(0x56, 0x800a);
+				front_write_reg(0x57, 0x37fa);
+				front_write_reg(0x58, 0x7f87fe);
+				front_write_reg(0x59, 0x5008);
+				front_write_reg(0x5a, 0x47fd);
+				front_write_reg(0x5b, 0x7fa7fd);
+				front_write_reg(0x5c, 0x3006);
+				front_write_reg(0x5d, 0x47fe);
+				front_write_reg(0x5e, 0x7fb7fd);
+				front_write_reg(0x5f, 0x2005);
+				front_write_reg(0x60, 0x3000);
+				front_write_reg(0x61, 0x7fd);
+			}
+
+			front_write_reg(0x36, 0x3fffffff);//fsm config enable
+			front_write_reg(0x37, 0x3fffffff);
+		}
+		break;
+#endif
+
 #ifdef CONFIG_AMLOGIC_DEMOD_SUPPORT_ISDBT
 	case SYS_ISDBT:
 		if (demod_chip_after_eq(DTVDEMOD_HW_T6D)) {
@@ -2598,6 +2712,10 @@ void demod_set_top_frontend(struct aml_dtvdemod *demod, enum fe_delivery_system 
 			front_write_reg(0x40, 0x061e81bc);
 			front_write_reg(0x36, 0x3fffffff);
 			front_write_reg(0x37, 0x3fffffff);
+
+			// CCI init
+			front_write_reg(0x33, 0x80000000);
+			front_write_reg(0x34, 0x80000000);
 
 			front_write_reg(0x41, 0x1450a9);
 			front_write_reg(0x42, 0x187b7);

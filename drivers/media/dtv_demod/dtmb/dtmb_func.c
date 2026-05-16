@@ -13,6 +13,22 @@ int demod_sync_count = 60;
 int demod_sync_delay_time = 8;
 int demod_timeout = 120;
 
+static unsigned int dtmb_0x88;
+MODULE_PARM_DESC(dtmb_0x88, "");
+module_param(dtmb_0x88, int, 0644);
+
+static unsigned int dtmb_0x92;
+MODULE_PARM_DESC(dtmb_0x92, "");
+module_param(dtmb_0x92, int, 0644);
+
+static unsigned int dtmb_0xc2;
+MODULE_PARM_DESC(dtmb_0xc2, "");
+module_param(dtmb_0xc2, int, 0644);
+
+static unsigned int dtmb_0x71;
+MODULE_PARM_DESC(dtmb_0x71, "");
+module_param(dtmb_0x71, int, 0644);
+
 void dtmb_set_fe_config_modify(unsigned int modify)
 {
 	union DTMB_SYNC_FE_CONFIG_BITS fe_config;
@@ -173,6 +189,30 @@ void dtmb_all_reset(struct aml_dtvdemod *demod)
 		else if (demod->demod_status.spectrum == 1)
 			reg_val &= ~0x4;
 		dtmb_write_reg(DTMB_TOP_CTRL_TPS, reg_val);
+
+		PR_INFO("read 0x88 0x%x, 0x92 0x%x, 0xc2 0x%x, 0x71 0x%x\n",
+				dtmb_read_reg(0x88), dtmb_read_reg(0x92),
+				dtmb_read_reg(0xc2), dtmb_read_reg(0x71));
+
+		if (dtmb_0x88) {
+			dtmb_write_reg(0x88, dtmb_0x88);
+			PR_INFO("write: 0x88 0x%x\n", dtmb_0x88);
+		}
+		if (dtmb_0x92) {
+			dtmb_write_reg(0x92, dtmb_0x92);
+			PR_INFO("write: 0x92 0x%x\n", dtmb_0x92);
+		}
+		if (dtmb_0xc2) {
+			dtmb_write_reg(0xc2, dtmb_0xc2);
+			PR_INFO("write: 0xc2 0x%x\n", dtmb_0xc2);
+		}
+		if (dtmb_0x71) {
+			dtmb_write_reg(0x71, dtmb_0x71);
+			PR_INFO("write: 0x71 0x%x\n", dtmb_0x71);
+		}
+
+		PR_INFO("write: 0x88 0x%x, 0x92 0x%x, 0xc2 0x%x, 0x71 0x%x\n",
+				dtmb_0x88, dtmb_0x92, dtmb_0xc2, dtmb_0x71);
 	} else {
 		dtmb_write_reg(DTMB_FRONT_AGC_CONFIG1, 0x10127);
 		dtmb_write_reg(DTMB_CHE_IBDFE_CONFIG6, 0x943228cc);
@@ -763,148 +803,45 @@ int dtmb_set_ch(struct aml_dtvdemod *demod,
 
 	//use top frontend
 	if (demod_chip_after_eq(DTVDEMOD_HW_T6W)) {
-		dtmb_write_reg(0xa, 0x00000011); //bypass local frontend
+		demod_set_top_frontend(demod, SYS_DTMB);
+	} else {
+		if (demod->demod_status.ch_bw == 6000) { // 6M BW
+			dtmb_write_reg(DTMB_FRONT_DDC_BYPASS, 0x006aaaab);  //(0x25)
 
-		front_write_reg(0x36, 0x0);//fsm config
-		front_write_reg(0x37, 0x0);
+			dtmb_write_reg(DTMB_FRONT_ACF_BYPASS, 0x1e81bc);    //(0x2a)
+			dtmb_write_reg(DTMB_FRONT_COEF_SET1, 0x1450a9);     //(0x2b)
+			dtmb_write_reg(DTMB_FRONT_COEF_SET2, 0x18);         //(0x2c)
+			dtmb_write_reg(DTMB_FRONT_COEF_SET3, 0x3b7379);     //(0x2d)
+			dtmb_write_reg(DTMB_FRONT_COEF_SET4, 0x1b0);        //(0x2e)
+			dtmb_write_reg(DTMB_FRONT_COEF_SET5, 0x1e901f);     //(0x2f)
+			dtmb_write_reg(DTMB_FRONT_COEF_SET6, 0x3c3617);     //(0x30)
+			dtmb_write_reg(DTMB_FRONT_COEF_SET7, 0x71);         //(0x31)
+			dtmb_write_reg(DTMB_FRONT_COEF_SET8, 0x59586a06);   //(0x32)
+			dtmb_write_reg(DTMB_FRONT_COEF_SET9, 0x1b201400);   //(0x33)
+			dtmb_write_reg(DTMB_FRONT_COEF_SET10, 0x2e272d);    //(0x34)
+			dtmb_write_reg(DTMB_FRONT_COEF_SET11, 0x3d0c1411);  //(0x35)
+			dtmb_write_reg(DTMB_FRONT_COEF_SET12, 0x06383031); //(0x36)
+			dtmb_write_reg(DTMB_FRONT_COEF_SET13, 0x39040d0e);  //(0x37)
+			dtmb_write_reg(DTMB_FRONT_COEF_SET14, 0x81e17);     //(0x38)
+			dtmb_write_reg(DTMB_FRONT_COEF_SET15, 0x14180007);  //(0x39)
+			dtmb_write_reg(DTMB_FRONT_COEF_SET16, 0xa08021b);   //(0x3a)
+			dtmb_write_reg(DTMB_FRONT_COEF_SET17, 0x18191d03);  //(0x3b)
+			dtmb_write_reg(DTMB_FRONT_COEF_SET18, 0x663fcbc);   //(0x3c)
+			dtmb_write_reg(DTMB_FRONT_COEF_SET19, 0x03442fee);  //(0x3d)
+			dtmb_write_reg(DTMB_FRONT_SRC_CONFIG1, 0x1321dcc8); //(0x3e)
 
-		front_write_reg(0x20, (front_read_reg(0x20) | (1 << 17)));
-		front_write_reg(0x20, (front_read_reg(0x20) | (1 << 18)));
-		//app_apb_write_reg(0xe20,0x6011a);
-		front_write_reg(0x21, 0x00010122);
-		front_write_reg(0x22, 0x07200a16);
-		front_write_reg(0x23, 0x42190190);
-		front_write_reg(0x26, 0x1a000f0f);
-		front_write_reg(0x28, 0x20003030);
-
-		front_write_reg(0x2c, 0x8c042214);
-		front_write_reg(0x2d, 0x00007011);
-		front_write_reg(0x27, 0x03555555); //ddc
-		front_write_reg(0x2e, 0x80400000);
-		front_write_reg(0x2f, 0x00000004);
-		front_write_reg(0x39, 0x40001000); //ddr  dvbc-wu
-
-		if (demod->demod_status.ch_bw == 6000) { //6M BW
-			front_write_reg(0x2a, 0x4204101a);
-			//app_apb_write_reg(0xe2b, 0x301b6db7); //src
-			front_write_reg(0x2b, 0x3021dcc8); //src---24m-6m
-			front_write_reg(0x40, 0x061e81bc);
-
-			front_write_reg(0x41, 0x1450a9);
-			front_write_reg(0x42, 0x187b7);
-			front_write_reg(0x43, 0x7977b0);
-			front_write_reg(0x44, 0x7e901f);
-			front_write_reg(0x45, 0x3c036);
-			front_write_reg(0x46, 0x177f1);
-			front_write_reg(0x47, 0x7d97d8);
-			front_write_reg(0x48, 0x7ea006);
-			front_write_reg(0x49, 0x1b020);
-			front_write_reg(0x4a, 0x14000);
-			front_write_reg(0x4b, 0x7ee7e7);
-			front_write_reg(0x4c, 0x7ed7fd);
-			front_write_reg(0x4d, 0xc014);
-			front_write_reg(0x4e, 0x11006);
-			front_write_reg(0x4f, 0x7f87f0);
-			front_write_reg(0x50, 0x7f17f9);
-			front_write_reg(0x51, 0x400d);
-			front_write_reg(0x52, 0xe008);
-			front_write_reg(0x53, 0x7fe7f7);
-			front_write_reg(0x54, 0x7f47f8);
-			front_write_reg(0x55, 0x7);
-			front_write_reg(0x56, 0xa008);
-			front_write_reg(0x57, 0x27fb);
-			front_write_reg(0x58, 0x7f87f9);
-			front_write_reg(0x59, 0x7fd003);
-			front_write_reg(0x5a, 0x6006);
-			front_write_reg(0x5b, 0x37ff);
-			front_write_reg(0x5c, 0x7fc7fb);
-			front_write_reg(0x5d, 0x7fc000);
-			front_write_reg(0x5e, 0x3004);
-			front_write_reg(0x5f, 0x4002);
-			front_write_reg(0x60, 0x7ff7fe);
-			front_write_reg(0x61, 0x7fe);
-		} else { //8M BW
-			front_write_reg(0x2a, 0x4404101a);
-			//app_apb_write_reg(0xe2b, 0x301b6db7); //src
-			front_write_reg(0x2b, 0x30196596); //src---24m-8m
-			front_write_reg(0x40, 0x0629922b);
-
-			front_write_reg(0x41, 0x123013);
-			front_write_reg(0x42, 0x77e788);
-			front_write_reg(0x43, 0x7ee046);
-			front_write_reg(0x44, 0x4e013);
-			front_write_reg(0x45, 0x7d47c8);
-			front_write_reg(0x46, 0x7ef01f);
-			front_write_reg(0x47, 0x2d012);
-			front_write_reg(0x48, 0x7eb7dc);
-			front_write_reg(0x49, 0x7f0010);
-			front_write_reg(0x4a, 0x1f011);
-			front_write_reg(0x4b, 0x7f57e7);
-			front_write_reg(0x4c, 0x7f1008);
-			front_write_reg(0x4d, 0x1600f);
-			front_write_reg(0x4e, 0x7fc7ee);
-			front_write_reg(0x4f, 0x7f3003);
-			front_write_reg(0x50, 0x1000e);
-			front_write_reg(0x51, 0x7ff7f3);
-			front_write_reg(0x52, 0x7f4000);
-			front_write_reg(0x53, 0xc00c);
-			front_write_reg(0x54, 0x27f7);
-			front_write_reg(0x55, 0x7f67ff);
-			front_write_reg(0x56, 0x800a);
-			front_write_reg(0x57, 0x37fa);
-			front_write_reg(0x58, 0x7f87fe);
-			front_write_reg(0x59, 0x5008);
-			front_write_reg(0x5a, 0x47fd);
-			front_write_reg(0x5b, 0x7fa7fd);
-			front_write_reg(0x5c, 0x3006);
-			front_write_reg(0x5d, 0x47fe);
-			front_write_reg(0x5e, 0x7fb7fd);
-			front_write_reg(0x5f, 0x2005);
-			front_write_reg(0x60, 0x3000);
-			front_write_reg(0x61, 0x7fd);
+			dtmb_write_reg(0x57, 0x0275025c); //(0x57)
+			dtmb_write_reg(0x58, 0x022f008c); //(0x58)
+			dtmb_write_reg(0x59, 0x0f2e00e2); //(0x59)
+			dtmb_write_reg(0x5a, 0x07935023); //(0x5a)
+			dtmb_write_reg(0x5b, 0x3c7b0a25); //(0x5b)
+			dtmb_write_reg(0x5c, 0x10ee0a32); //(0x5c)
+			dtmb_write_reg(0x5e, 0x042103b0); //(0x5e)
+			dtmb_write_reg(0x5f, 0x07ed038a); //(0x5f)
+			dtmb_write_reg(0x60, 0x07570347); //(0x60)
 		}
 	}
 
-	if (demod->demod_status.ch_bw == 6000) { // 6M BW
-		dtmb_write_reg(DTMB_FRONT_DDC_BYPASS, 0x006aaaab);  //(0x25)
-
-		dtmb_write_reg(DTMB_FRONT_ACF_BYPASS, 0x1e81bc);    //(0x2a)
-		dtmb_write_reg(DTMB_FRONT_COEF_SET1, 0x1450a9);     //(0x2b)
-		dtmb_write_reg(DTMB_FRONT_COEF_SET2, 0x18);         //(0x2c)
-		dtmb_write_reg(DTMB_FRONT_COEF_SET3, 0x3b7379);     //(0x2d)
-		dtmb_write_reg(DTMB_FRONT_COEF_SET4, 0x1b0);        //(0x2e)
-		dtmb_write_reg(DTMB_FRONT_COEF_SET5, 0x1e901f);     //(0x2f)
-		dtmb_write_reg(DTMB_FRONT_COEF_SET6, 0x3c3617);     //(0x30)
-		dtmb_write_reg(DTMB_FRONT_COEF_SET7, 0x71);         //(0x31)
-		dtmb_write_reg(DTMB_FRONT_COEF_SET8, 0x59586a06);   //(0x32)
-		dtmb_write_reg(DTMB_FRONT_COEF_SET9, 0x1b201400);   //(0x33)
-		dtmb_write_reg(DTMB_FRONT_COEF_SET10, 0x2e272d);    //(0x34)
-		dtmb_write_reg(DTMB_FRONT_COEF_SET11, 0x3d0c1411);  //(0x35)
-		dtmb_write_reg(DTMB_FRONT_COEF_SET12, 0x06383031); //(0x36)
-		dtmb_write_reg(DTMB_FRONT_COEF_SET13, 0x39040d0e);  //(0x37)
-		dtmb_write_reg(DTMB_FRONT_COEF_SET14, 0x81e17);     //(0x38)
-		dtmb_write_reg(DTMB_FRONT_COEF_SET15, 0x14180007);  //(0x39)
-		dtmb_write_reg(DTMB_FRONT_COEF_SET16, 0xa08021b);   //(0x3a)
-		dtmb_write_reg(DTMB_FRONT_COEF_SET17, 0x18191d03);  //(0x3b)
-		dtmb_write_reg(DTMB_FRONT_COEF_SET18, 0x663fcbc);   //(0x3c)
-		dtmb_write_reg(DTMB_FRONT_COEF_SET19, 0x03442fee);  //(0x3d)
-		dtmb_write_reg(DTMB_FRONT_SRC_CONFIG1, 0x1321dcc8); //(0x3e)
-
-		dtmb_write_reg(0x57, 0x0275025c); //(0x57)
-		dtmb_write_reg(0x58, 0x022f008c); //(0x58)
-		dtmb_write_reg(0x59, 0x0f2e00e2); //(0x59)
-		dtmb_write_reg(0x5a, 0x07935023); //(0x5a)
-		dtmb_write_reg(0x5b, 0x3c7b0a25); //(0x5b)
-		dtmb_write_reg(0x5c, 0x10ee0a32); //(0x5c)
-		dtmb_write_reg(0x5e, 0x042103b0); //(0x5e)
-		dtmb_write_reg(0x5f, 0x07ed038a); //(0x5f)
-		dtmb_write_reg(0x60, 0x07570347); //(0x60)
-	}
-
-	if (demod_chip_after_eq(DTVDEMOD_HW_T6W)) {
-		front_write_reg(0x36, 0x3fffffff);//fsm config enable
-		front_write_reg(0x37, 0x3fffffff);
-	}
 	return ret;
 }
 
@@ -1071,4 +1008,118 @@ int dtmb_convert_snr(int in_snr)
 			break;
 
 	return out_snr;
+}
+
+void dtmb_topfront_cci(int if_freq_khz)
+{
+	int reg_sync_cci_position = 0;
+	int sync_cci_nf1_det = 0, sync_cci_nf2_det = 0;
+	int sync_cci_nf1_position = 0, sync_cci_nf2_position = 0;
+	// int diff1 = 0, diff2 = 0;
+	int offset1 = 0, offset2 = 0;
+	int reg_ctrl_dagc_cci = 0;
+	int freq_offset = 0, freq_offset1 = 0;
+	int icfo_all = 0, fcfo_all = 0;
+	int if_freq = if_freq_khz / 10;
+	int ddc_delta_fix = 0, freq_offset_ddc = 0;
+
+	reg_sync_cci_position = dtmb_read_reg(DTMB_TOP_SYNC_CCI_NF2_POSITION);
+	sync_cci_nf1_det = (reg_sync_cci_position >> 23) & 0x1;
+	sync_cci_nf2_det = (reg_sync_cci_position >> 22) & 0x1;
+	sync_cci_nf1_position = (reg_sync_cci_position >> 11) & 0x7ff;
+	sync_cci_nf2_position = (reg_sync_cci_position) & 0x7ff;
+
+	PR_DTMB("reg_sync_cci_position: 0x%x, if_freq_khz %d\n",
+		reg_sync_cci_position, if_freq_khz);
+	PR_DTMB("sync_cci_nf1_det: 0x%x; sync_cci_nf2_det: 0x%x\n",
+			sync_cci_nf1_det, sync_cci_nf2_det);
+	PR_DTMB("sync_cci_nf1_position: 0x%x; sync_cci_nf2_position: 0x%x\n",
+			sync_cci_nf1_position, sync_cci_nf2_position);
+
+	PR_DTMB("front reg 0x20: %x\n", front_read_reg(0x20));
+	front_write_reg(0x20, 0x6011a);
+	PR_DTMB("front reg 0xe20: %x\n", front_read_reg(0x20));
+
+	// calculate offset: (icfo * 32 + fcfo * 8) / 2^28 * 24, ddc phase width is 28bit
+	icfo_all = dtmb_read_reg(DTMB_TOP_CTRL_ICFO_ALL) & 0xfffff;
+	fcfo_all = dtmb_read_reg(DTMB_TOP_CTRL_FCFO_ALL) & 0xfffff;
+
+	PR_DTMB("icfo_all: 0x%x\n", icfo_all);
+	PR_DTMB("fcfo_all: 0x%x\n", fcfo_all);
+
+	if (icfo_all > (1 << 19))
+		icfo_all = icfo_all - (1 << 20);
+
+	if (fcfo_all > (1 << 19))
+		fcfo_all = fcfo_all - (1 << 20);
+
+	freq_offset1 = icfo_all * 4 + fcfo_all;
+	freq_offset = freq_offset1 * 24000000 / (1 << 25); //24e6 / 2^25 = 0.71525
+
+	PR_DTMB("freq_offset: %d Hz\n", freq_offset);
+
+	ddc_delta_fix = front_read_reg(0x6e) & 0xfffffff;
+	if (ddc_delta_fix > 134217728)
+		freq_offset_ddc = ddc_delta_fix - 268435456;
+	else
+		freq_offset_ddc = ddc_delta_fix;
+
+	PR_DTMB("ddc_delta_fix: 0x%x, freq_offset_ddc: %d\n", ddc_delta_fix, freq_offset_ddc);
+
+	// calculate CCI
+	if (sync_cci_nf1_det) {
+		//fix point
+		if (sync_cci_nf1_position < 1024)
+			offset1 = -if_freq * 111848 - freq_offset1 * 8
+					+ sync_cci_nf1_position * 41273 + 22370;
+		else
+			offset1 = -if_freq * 111848 - freq_offset1 * 8
+					+ sync_cci_nf1_position * 41273 - 84534799;
+
+		if (offset1 < 0)
+			offset1 = offset1 + 0xfffffff;
+	}
+
+	if (sync_cci_nf2_det) {
+		//fix point
+		if (sync_cci_nf2_position < 1024)
+			offset2 = -if_freq * 111848 - freq_offset1 * 8
+					+ sync_cci_nf2_position * 41273 + 22370;
+		else
+			offset2 = -if_freq * 111848 - freq_offset1 * 8
+					+ sync_cci_nf2_position * 41273 - 84534799;
+
+		if (offset2 < 0)
+			offset2 = offset2 + 0xfffffff;
+	}
+
+	if (!sync_cci_nf1_det)
+		offset1 = 212511403 - freq_offset_ddc;
+	else if (!sync_cci_nf2_det)
+		offset2 = 212511403 - freq_offset_ddc;
+
+	//close dtmb inner CCI
+	reg_ctrl_dagc_cci = dtmb_read_reg(DTMB_TOP_CTRL_ICFO_ALL);
+	reg_ctrl_dagc_cci = reg_ctrl_dagc_cci | (1 << 4);
+	dtmb_write_reg(DTMB_TOP_CTRL_ICFO_ALL, reg_ctrl_dagc_cci);
+	PR_DTMB("0x0e: 0x%x\n", dtmb_read_reg(DTMB_TOP_CTRL_ICFO_ALL));
+
+	// write top CCI: 0x33 0x34
+	if (sync_cci_nf1_det) {
+		front_write_reg(0x33, 0x0); //low 28 bit, high bit bypass 0
+		front_write_reg(0x33, offset1);
+	}
+
+	if (sync_cci_nf2_det) {
+		front_write_reg(0xe34, 0x0); //low 28 bit, high bit bypass 0
+		front_write_reg(0xe34, offset2);
+	}
+
+	if (!sync_cci_nf1_det)
+		front_write_reg(0x33, offset1);
+	else if (!sync_cci_nf2_det)
+		front_write_reg(0x34, offset2);
+
+	PR_DTMB("0x33: 0x%x\n", front_read_reg(0x33));
+	PR_DTMB("0x34: 0x%x\n", front_read_reg(0x34));
 }

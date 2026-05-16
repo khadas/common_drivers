@@ -246,6 +246,7 @@
 /*  V4.1.021 fix coverity */
 /*  V4.1.022 adapt tuner cxd6866er/si2190 */
 /*  V4.1.023 fix j83b IRC/HRC and dvbc auto qam */
+/*  V4.1.024 optimizing CCI performance for ISDB-T(T6D default enable)/DTMB(T6W default disable) */
 /****************************************************/
 /****************************************************************/
 /*               AMLDTVDEMOD_VER  Description:                  */
@@ -262,8 +263,8 @@
 /*->The last four digits indicate the release time              */
 /****************************************************************/
 #define KERNEL_4_9_EN		1
-#define AMLDTVDEMOD_VER "V4.1.023"
-#define DTVDEMOD_VER	"2026/07/14 fix j83b IRC/HRC and dvbc auto qam"
+#define AMLDTVDEMOD_VER "V4.1.024"
+#define DTVDEMOD_VER	"2026/07/20 optimizing CCI performance for ISDB-T(T6D enebale)/DTMB(T6W disable)"
 #define AMLDTVDEMOD_T2_FW_VER "v1059.20250521"
 #define DEMOD_DEVICE_NAME  "dtvdemod"
 
@@ -546,7 +547,7 @@ struct aml_dtvdemod {
 	struct aml_demod_sta demod_status;
 
 	struct task_struct *cci_task;
-	int cciflag;
+	bool cciflag;
 
 	struct timer_t gtimer[4];
 

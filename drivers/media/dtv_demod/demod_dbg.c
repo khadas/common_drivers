@@ -71,7 +71,8 @@ unsigned char testbus_test_mode;
 	DEMOD_ATTR_ADD(isdbt_lost_continuous_cnt, uint)	\
 	DEMOD_ATTR_ADD(isdbt_reuse_sfec, bool)	\
 	DEMOD_ATTR_ADD(isdbt_sfec_mode, uint)	\
-	DEMOD_ATTR_ADD(isdbt_sfec_layer, uint)
+	DEMOD_ATTR_ADD(isdbt_sfec_layer, uint)	\
+	DEMOD_ATTR_ADD(isdbt_cci_enable, bool)
 #endif
 
 #ifdef CONFIG_AMLOGIC_DEMOD_SUPPORT_DTMB
@@ -83,7 +84,8 @@ unsigned char testbus_test_mode;
 	DEMOD_ATTR_ADD(demod_sync_count, int)	\
 	DEMOD_ATTR_ADD(demod_sync_delay_time, int)	\
 	DEMOD_ATTR_ADD(demod_timeout, int)	\
-	DEMOD_ATTR_ADD(dtmb_new_driver, unchar)
+	DEMOD_ATTR_ADD(dtmb_new_driver, unchar)	\
+	DEMOD_ATTR_ADD(dtmb_cci_enable, bool)
 #endif
 
 #ifdef CONFIG_AMLOGIC_DEMOD_SUPPORT_ATSC

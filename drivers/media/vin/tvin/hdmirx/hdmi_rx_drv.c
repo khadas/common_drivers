@@ -187,6 +187,10 @@ bool downstream_repeat_support;
 MODULE_PARM_DESC(downstream_repeat_support, "\n downstream_repeat_support\n");
 module_param(downstream_repeat_support, bool, 0664);
 
+bool hdcp_rpt_dbg;
+MODULE_PARM_DESC(hdcp_rpt_dbg, "\n hdcp_rpt_dbg\n");
+module_param(hdcp_rpt_dbg, bool, 0664);
+
 int force_hdcp_sts;
 module_param(force_hdcp_sts, int, 0664);
 MODULE_PARM_DESC(force_hdcp_sts, "force_hdcp_sts");
@@ -566,9 +570,13 @@ unsigned int rx_set_bits(unsigned int data,
 
 bool hdmirx_repeat_support(void)
 {
-	if (rx_info.chip_id != CHIP_ID_T7)
+	if (rx_info.chip_id != CHIP_ID_T7 &&
+		rx_info.chip_id != CHIP_ID_A9)
 		return false;
-	return downstream_repeat_support;
+	if (hdcp_rpt_dbg)
+		return hdcp_rpt_dbg & 0x1;
+	else
+		return downstream_repeat_support;
 }
 
 /*
@@ -4955,7 +4963,8 @@ static int hdmirx_probe(struct platform_device *pdev)
 	rx_info.boot_flag = true;
 #ifdef CONFIG_AMLOGIC_HDMITX
 	if (rx_info.chip_id == CHIP_ID_TM2 ||
-	    rx_info.chip_id == CHIP_ID_T7) {
+	    rx_info.chip_id == CHIP_ID_T7 ||
+	    rx_info.chip_id == CHIP_ID_A9) {
 		tx_notify.notifier_call = rx_hdmi_tx_notify_handler;
 		hdmitx_event_notifier_regist(&tx_notify);
 	}

@@ -2167,7 +2167,7 @@ void hdcp_init_t7(u8 port)
 	data8 |= (0 << 7);//bit[  7] reg_dve_exceed
 	hdmirx_wr_cor(RX_SHD_BSTATUS1_HDCP1X_IVCRX, data8, port);//register address: 0x169f (0x00)
 
-		//----Bstatus2 config-----
+	//----Bstatus2 config-----
 	data8 =  0;
 	// data8 |= (2 << 0);//bit[2:0] reg_depth
 	data8 |= (0 << 3);//bit[  3] reg_casc_exceed

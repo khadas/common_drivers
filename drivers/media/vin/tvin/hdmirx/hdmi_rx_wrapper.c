@@ -192,7 +192,8 @@ u32 vsync_err_cnt_max = 10;
 static int esd_phy_rst_max;
 static int frl_rst_max = 8;
 static int valid_m_rst_max = 16;
-static int detect_time_min = 150;
+//A9 use 50
+static int detect_time_min = 50;
 static int detect_time_min_frl = 100;
 static int cec_dev_info;
 struct rx_info_s rx_info;
@@ -3085,7 +3086,8 @@ static void signal_status_init(u8 port)
 		rx[port].var.frl_rate = FRL_OFF;
 	}
 #ifdef CONFIG_AMLOGIC_HDMITX
-	if (rx_info.chip_id == CHIP_ID_T7)
+	if (rx_info.chip_id == CHIP_ID_T7 ||
+		rx_info.chip_id == CHIP_ID_A9)
 		hdmitx_update_latency_info(&latency_info);
 #endif
 }
@@ -3181,6 +3183,8 @@ int rx_get_hpd_wait(u8 port)
 {
 	int ret = hpd_wait_dbg;
 
+	if (hpd_wait_dbg)
+		return hpd_wait_dbg;
 	if (rx[port].sup_frl)
 		ret += HPD_WAIT_21;
 	else if (rx[port].edid_size == 256) {
@@ -3527,6 +3531,7 @@ void rx_get_global_variable(const char *buf)
 	pr_var(dbg_cs, i++);
 	pr_var(dbg_pkt, i++);
 	pr_var(rpt_edid_selection, i++);
+	pr_var(rpt_only_mode, i++);
 	pr_var(frl_rate_wait_max, i++);
 	pr_var(frl_scrambler_en, i++);
 	pr_var(frl_sync_cnt, i++);
@@ -3934,6 +3939,9 @@ int rx_set_global_variable(const char *buf, int size)
 	if (set_pr_var(tmpbuf, var_to_str(rpt_edid_selection),
 	    &rpt_edid_selection, value))
 		return pr_var(rpt_edid_selection, index);
+	if (set_pr_var(tmpbuf, var_to_str(rpt_only_mode),
+	    &rpt_only_mode, value))
+		return pr_var(rpt_only_mode, index);
 	if (set_pr_var(tmpbuf, var_to_str(frl_rate_wait_max),
 	    &frl_rate_wait_max, value))
 		return pr_var(frl_rate_wait_max, index);
@@ -4640,7 +4648,8 @@ void hdmirx_close_port(u8 port)
 	port_hpd_rst_flag |= (1 << port);
 
 #ifdef CONFIG_AMLOGIC_HDMITX
-	if (rx_info.chip_id == CHIP_ID_T7) {
+	if (rx_info.chip_id == CHIP_ID_T7 ||
+		rx_info.chip_id == CHIP_ID_A9) {
 		latency_info.allm_mode = 0;
 		latency_info.it_content = 0;
 		latency_info.cn_type = 0;
@@ -4783,6 +4792,8 @@ void rx_5v_monitor(void)
 					rx_clr_edid_type(i);
 					rx_edid_reset(i);
 					hdmirx_scdc_reset(i);
+					//if (hdmirx_repeat_support())
+						//hdmitx_reauth_request(UPSTREAM_INACTIVE);
 					if (rx_info.chip_id == CHIP_ID_T6X) {
 						hdmi_rx_frl_rate_update(i, FRL_12G_4LANE);
 						frl_update_edid_en[i] = 0;
@@ -4790,6 +4801,8 @@ void rx_5v_monitor(void)
 					rx[i].hdcp.ake_init_cnt = 0;
 					rx[i].hdcp.reauth_req_cnt = 0;
 				} else {
+					//if (hdmirx_repeat_support())
+						//hdmitx_reauth_request(UPSTREAM_ACTIVE);
 					rx_info.aml_phy_21.pre_int_21[i] = 1;
 				}
 			} else {
@@ -5082,7 +5095,7 @@ void rx_main_state_machine(void)
 				rx[port].clk.cable_clk = 0;
 				rx[port].var.esd_phy_rst_cnt++;
 			} else {
-				if (port != rx_info.arc_port &&
+				if (rx_info.main_port_open &&
 					rx[port].ddc_filter_en) {
 					rx[port].state = FSM_HPD_LOW;
 					rx_pr("port%d clk-unstable-rest\n", port);
@@ -8244,7 +8257,8 @@ static void dump_hdcp_status(u8 port)
 			rx_pr("22 key ccrc1-%d\n", is_rx_hdcp22key_crc1_pass());
 		}
 	}
-	if (rx_info.chip_id != CHIP_ID_T7)
+	if (rx_info.chip_id != CHIP_ID_T7 &&
+		rx_info.chip_id != CHIP_ID_A9)
 		return;
 	rx_pr("rpt = %d\n", hdmirx_repeat_support());
 	rx_pr("downstream_plug = %d\n", rx[port].hdcp.repeat);
@@ -8902,6 +8916,9 @@ void hdmirx_timer(void)
 	rx_clkmsr_monitor();
 	rx_hpd_monitor();
 	rx_edid_monitor();
+	#ifdef CONFIG_AMLOGIC_HDMITX
+		rx_check_repeat(rx_info.main_port);
+	#endif
 	if (!sm_pause) {
 		for (port = E_PORT0; port < E_PORT_NUM; port++) {
 			if (rx[port].hpd_cntl != EDID_UPDATE_READY)
@@ -8918,7 +8935,6 @@ void hdmirx_timer(void)
 			//hdcp22_decrypt_monitor(port);
 			rx_ext_state_monitor(port);
 		}
-
 		if (rx[E_PORT0].hpd_cntl == EDID_UPDATE_READY)
 			rx_port0_main_state_machine();
 		if (rx_info.chip_id != CHIP_ID_A9) {

@@ -16814,6 +16814,7 @@ struct param_parse_cmd_s param_cut_cmd[] = {
 	{"lc_read_curve_nodes_changed_en", &lc_read_curve_nodes_changed_en},
 	{"lc_change_curve_nodes_en", &lc_change_curve_nodes_en},
 	{"cuva_mode", &cuva_mode},
+	{"hdr_hist_select", &hdr_hist_select},
 	{"end", NULL},
 };
 #endif

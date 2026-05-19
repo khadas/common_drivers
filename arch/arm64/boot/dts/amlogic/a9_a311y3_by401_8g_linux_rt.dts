@@ -135,8 +135,8 @@
 		dmaheap_cma_reserved:heap-gfx {
 			compatible = "shared-dma-pool";
 			reusable;
-			/* linux yocto dual 4K, 8 buffers = 280M */
-			size = <0x0 0x11800000>;
+			/* linux dual 4K + direct render, 12 buffers = 420M */
+			size = <0x0 0x1A400000>;
 			alignment = <0x0 0x400000>;
 		};
 

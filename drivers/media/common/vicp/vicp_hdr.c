@@ -18,6 +18,7 @@
 #include <linux/amlogic/media/amvecm/hdr2_ext.h>
 #include "vicp_hdr.h"
 #include "vicp_hardware.h"
+#include "vicp_hdr_test.h"
 
 static void dump_hdr_param(struct vicp_hdr_data_s *vicp_hdr)
 {
@@ -123,7 +124,7 @@ static bool vicp_hdr_get_setting(struct vicp_hdr_data_s *vicp_hdr)
 	}
 
 	vicp_hdr->para_done = false;
-	get_hdr_setting(vicp_hdr->module_sel,
+	get_hdr_setting(VICP_HDR,
 			vicp_hdr->hdr_process_select,
 			&vicp_hdr->hdr_para,
 			HDR_FULL_SETTING);
@@ -136,7 +137,6 @@ static bool vicp_hdr_get_setting(struct vicp_hdr_data_s *vicp_hdr)
 /* from set_hdr_matrix */
 static void vicp_hdr_set_matrix(struct vicp_hdr_data_s *vicp_hdr, enum hdr_matrix_sel mtx_sel)
 {
-	enum hdr_module_sel module_sel;
 	struct hdr_proc_mtx_param_s *pmtx;
 	struct hdr_proc_adpscl_param_s *padpscl;
 	int c_gain_lim_coef[3];
@@ -144,7 +144,6 @@ static void vicp_hdr_set_matrix(struct vicp_hdr_data_s *vicp_hdr, enum hdr_matri
 	int gmut_shift;
 	int i = 0;
 
-	module_sel = vicp_hdr->module_sel;
 	pmtx = &vicp_hdr->hdr_para.hdr_mtx_param;
 	padpscl = &vicp_hdr->hdr_para.hdr_adpscl_param;
 
@@ -153,10 +152,9 @@ static void vicp_hdr_set_matrix(struct vicp_hdr_data_s *vicp_hdr, enum hdr_matri
 		return;
 	}
 
-	vicp_print(VICP_HDR2, "%s: mtx_sel=%d, module_sel = %d, mtx_only = 0x%x, pscl: %d.\n",
+	vicp_print(VICP_HDR2, "%s: mtx_sel=%d, mtx_only = 0x%x, pscl: %d.\n",
 		__func__,
 		mtx_sel,
-		module_sel,
 		pmtx->mtx_only,
 		padpscl->adpscl_alpha[0]);
 
@@ -313,17 +311,11 @@ static void vicp_hdr_set_matrix(struct vicp_hdr_data_s *vicp_hdr, enum hdr_matri
  * from set_eotf_lut
  * plut -> hdr_lut_param
  ************************************************/
-static void vicp_hdr_set_eotf_lut(enum hdr_module_sel module_sel,
-	struct hdr_proc_lut_param_s *plut)
+static void vicp_hdr_set_eotf_lut(struct hdr_proc_lut_param_s *plut)
 {
 	unsigned int i = 0;
 
-	vicp_print(VICP_HDR2, "%s: module_sel %d, lut_on %d\n", __func__, module_sel, plut->lut_on);
-
-	if (module_sel != VICP_HDR) {
-		vicp_print(VICP_ERROR, "%s:not vicp hdr.\n", __func__);
-		return;
-	}
+	vicp_print(VICP_HDR2, "%s: lut_on %d\n", __func__, plut->lut_on);
 
 	write_vicp_reg_bits(VID_CMPR_HDR2_CTRL, plut->lut_on, 3, 1);
 
@@ -339,17 +331,11 @@ static void vicp_hdr_set_eotf_lut(enum hdr_module_sel module_sel,
  * from set_ootf_lut
  * plut -> hdr_lut_param
  ************************************************/
-static void vicp_hdr_set_ootf_lut(enum hdr_module_sel module_sel,
-	struct hdr_proc_lut_param_s *plut)
+static void vicp_hdr_set_ootf_lut(struct hdr_proc_lut_param_s *plut)
 {
 	unsigned int i = 0;
 
-	if (module_sel != VICP_HDR) {
-		vicp_print(VICP_ERROR, "%s: not vicp hdr.\n", __func__);
-		return;
-	}
-
-	vicp_print(VICP_HDR2, "%s: module_sel %d, lut_on %d\n", __func__, module_sel, plut->lut_on);
+	vicp_print(VICP_HDR2, "%s: lut_on %d\n", __func__, plut->lut_on);
 	write_vicp_reg_bits(VID_CMPR_HDR2_CTRL, plut->lut_on, 1, 1);
 
 	if (!plut->lut_on)
@@ -367,18 +353,12 @@ static void vicp_hdr_set_ootf_lut(enum hdr_module_sel module_sel,
  * from set_oetf_lut
  * plut-> hdr_lut_param
  ***********************************************/
-static void vicp_hdr_set_oetf_lut(enum hdr_module_sel module_sel,
-	struct hdr_proc_lut_param_s *plut)
+static void vicp_hdr_set_oetf_lut(struct hdr_proc_lut_param_s *plut)
 {
 	unsigned int i = 0;
 	unsigned int tmp1, tmp2;
 
-	if (module_sel != VICP_HDR) {
-		vicp_print(VICP_ERROR, "%s: not vicp hdr.\n", __func__);
-		return;
-	}
-
-	vicp_print(VICP_HDR2, "%s: module_sel %d, lut_on %d\n", __func__, module_sel, plut->lut_on);
+	vicp_print(VICP_HDR2, "%s: lut_on %d\n", __func__, plut->lut_on);
 	write_vicp_reg_bits(VID_CMPR_HDR2_CTRL, plut->lut_on, 2, 1);
 
 	if (!plut->lut_on)
@@ -405,17 +385,11 @@ static void vicp_hdr_set_oetf_lut(enum hdr_module_sel module_sel,
  * from set_c_gain
  * plut->hdr_lut_param
  ************************************************/
-static void vicp_hdr_set_c_gain(enum hdr_module_sel module_sel,
-	struct hdr_proc_lut_param_s *plut)
+static void vicp_hdr_set_c_gain(struct hdr_proc_lut_param_s *plut)
 {
 	unsigned int i = 0;
 
-	if (module_sel != VICP_HDR) {
-		vicp_print(VICP_ERROR, "%s: not vicp hdr.\n", __func__);
-		return;
-	}
-
-	vicp_print(VICP_HDR2, "%s: module_sel %d, lut_on %d\n", __func__, module_sel, plut->lut_on);
+	vicp_print(VICP_HDR2, "%s: cgain_en %d\n", __func__, plut->cgain_en);
 	/*cgain mode: 0->y domin*/
 	/*cgain mode: 1->rgb domin, use r/g/b max*/
 	write_vicp_reg_bits(VID_CMPR_HDR2_CTRL, 0, 12, 1);
@@ -443,33 +417,22 @@ static void vicp_hdr_set_c_gain(enum hdr_module_sel module_sel,
  * hdr_hist_config
  * plut -> hdr_lut_param
  ************************************************/
-static void vicp_hdr_hist_config(enum hdr_module_sel module_sel,
-	struct hdr_proc_lut_param_s *plut)
+static void vicp_hdr_hist_config(struct hdr_proc_lut_param_s *plut)
 {
-	unsigned int hist_ctrl;
-	unsigned int hist_hs_he;
-	unsigned int hist_vs_ve;
 
-	if (module_sel == VICP_HDR) {
-		hist_ctrl = VID_CMPR_HDR2_HIST_CTRL;
-		hist_hs_he = VID_CMPR_HDR2_HIST_H_START_END;
-		hist_vs_ve = VID_CMPR_HDR2_HIST_V_START_END;
-	} else {
-		vicp_print(VICP_ERROR, "%s: not vicp hdr.\n", __func__);
+	if (get_cpu_type() < MESON_CPU_MAJOR_ID_TM2) {
+		vicp_print(VICP_HDR2, "hist_config: not support.\n");
 		return;
 	}
 
-	if (get_cpu_type() < MESON_CPU_MAJOR_ID_TM2)
-		return;
-
 	if (plut->hist_en) {
-		write_vicp_reg(hist_ctrl, 0);
-		write_vicp_reg(hist_hs_he, 0xeff);
-		write_vicp_reg(hist_vs_ve, 0x86f);
+		write_vicp_reg(VID_CMPR_HDR2_HIST_CTRL, 0);
+		write_vicp_reg(VID_CMPR_HDR2_HIST_H_START_END, 0xeff);
+		write_vicp_reg(VID_CMPR_HDR2_HIST_V_START_END, 0x86f);
 	} else {
-		write_vicp_reg(hist_ctrl, 0x5510);
-		write_vicp_reg(hist_hs_he, 0x10000);
-		write_vicp_reg(hist_vs_ve, 0x0);
+		write_vicp_reg(VID_CMPR_HDR2_HIST_CTRL, 0x5510);
+		write_vicp_reg(VID_CMPR_HDR2_HIST_H_START_END, 0x10000);
+		write_vicp_reg(VID_CMPR_HDR2_HIST_V_START_END, 0x0);
 	}
 }
 
@@ -491,52 +454,76 @@ void vicp_hdr_set(struct vicp_hdr_data_s *vicp_hdr, int enable,
 		set_hdr_enable(0);
 		vicp_print(VICP_HDR2, "disable vicp hdr.\n");
 	} else {
-		vicp_hdr->enable = 1;
-		if (sig_fmt_in == VFRAME_SIGNAL_FMT_SDR) {
-			if (sig_fmt_out == VFRAME_SIGNAL_FMT_HDR10 ||
-				sig_fmt_out == VFRAME_SIGNAL_FMT_HDR10PLUS ||
-				sig_fmt_out == VFRAME_SIGNAL_FMT_HDR10PRIME)
-				vicp_hdr->hdr_process_select = SDR_HDR;
-			else if (sig_fmt_out == VFRAME_SIGNAL_FMT_HLG)
-				vicp_hdr->hdr_process_select = SDR_HLG;
-			else
-				vicp_hdr->hdr_process_select = SDR_HDR;
-		} else if (sig_fmt_in == VFRAME_SIGNAL_FMT_HDR10) {
-			vicp_hdr->hdr_process_select = HDR_SDR;
-		} else if (sig_fmt_in == VFRAME_SIGNAL_FMT_HDR10PLUS) {
-			vicp_hdr->hdr_process_select = HDR10P_SDR;
-		} else if (sig_fmt_in == VFRAME_SIGNAL_FMT_HLG) {
-			vicp_hdr->hdr_process_select = HLG_SDR;
+		if (sig_fmt_in == sig_fmt_out) {
+			vicp_hdr->enable = 0;
+			set_hdr_enable(0);
+			vicp_print(VICP_HDR2, "same sig type, no need do hdr.\n");
 		} else {
-			vicp_hdr->hdr_process_select = HDR_SDR;
+			vicp_hdr->enable = 1;
+			if (sig_fmt_in == VFRAME_SIGNAL_FMT_SDR) {
+				if (sig_fmt_out == VFRAME_SIGNAL_FMT_HDR10 ||
+					sig_fmt_out == VFRAME_SIGNAL_FMT_HDR10PLUS ||
+					sig_fmt_out == VFRAME_SIGNAL_FMT_HDR10PRIME)
+					vicp_hdr->hdr_process_select = SDR_HDR;
+				else if (sig_fmt_out == VFRAME_SIGNAL_FMT_HLG)
+					vicp_hdr->hdr_process_select = SDR_HLG;
+				else
+					vicp_hdr->hdr_process_select = SDR_HDR;
+			} else if (sig_fmt_in == VFRAME_SIGNAL_FMT_HDR10) {
+				if (sig_fmt_out == VFRAME_SIGNAL_FMT_SDR)
+					vicp_hdr->hdr_process_select = HDR_SDR;
+				else if (sig_fmt_out == VFRAME_SIGNAL_FMT_HLG)
+					vicp_hdr->hdr_process_select = HDR_HLG;
+				else
+					vicp_hdr->hdr_process_select = HDR_BYPASS;
+			} else if (sig_fmt_in == VFRAME_SIGNAL_FMT_HDR10PLUS) {
+				if (sig_fmt_out == VFRAME_SIGNAL_FMT_SDR)
+					vicp_hdr->hdr_process_select = HDR10P_SDR;
+				else
+					vicp_hdr->hdr_process_select = HDR_BYPASS;
+			} else if (sig_fmt_in == VFRAME_SIGNAL_FMT_HLG) {
+				if (sig_fmt_out == VFRAME_SIGNAL_FMT_HDR10)
+					vicp_hdr->hdr_process_select = HLG_HDR;
+				else if (sig_fmt_out == VFRAME_SIGNAL_FMT_SDR)
+					vicp_hdr->hdr_process_select = HLG_SDR;
+				else
+					vicp_hdr->hdr_process_select = HLG_BYPASS;
+			} else {
+				vicp_hdr->hdr_process_select = HDR_BYPASS;
+			}
+
+			vicp_print(VICP_HDR2, "case changed: new case: %d, last_case: %d.\n",
+				vicp_hdr->hdr_process_select, vicp_hdr->last_hdr_process_select);
+
+			if (vicp_hdr->last_hdr_process_select != vicp_hdr->hdr_process_select) {
+				vicp_hdr_get_setting(vicp_hdr);
+				vicp_hdr->last_hdr_process_select = vicp_hdr->hdr_process_select;
+			}
+
+			if (print_flag & VICP_HDR2)
+				dump_hdr_param(vicp_hdr);
+
+			if (get_cpu_type() == MESON_CPU_MAJOR_ID_A9) {
+				vicp_print(VICP_HDR2, "use hdr test case.\n");
+				vid_cmpr_hdr2(enable, 1, 0, 0, 1, 0);
+			} else {
+				vicp_hdr_set_matrix(vicp_hdr, HDR_IN_MTX);
+
+				vicp_hdr_set_eotf_lut(&vicp_hdr->hdr_para.hdr_lut_param);
+
+				vicp_hdr_set_matrix(vicp_hdr, HDR_GAMUT_MTX);
+
+				vicp_hdr_set_ootf_lut(&vicp_hdr->hdr_para.hdr_lut_param);
+
+				vicp_hdr_set_oetf_lut(&vicp_hdr->hdr_para.hdr_lut_param);
+
+				vicp_hdr_set_matrix(vicp_hdr, HDR_OUT_MTX);
+
+				vicp_hdr_set_c_gain(&vicp_hdr->hdr_para.hdr_lut_param);
+
+				vicp_hdr_hist_config(&vicp_hdr->hdr_para.hdr_lut_param);
+			}
 		}
-
-		vicp_print(VICP_HDR2, "case changed: new case: %d, last_case: %d.\n",
-			vicp_hdr->hdr_process_select, vicp_hdr->last_hdr_process_select);
-
-		if (vicp_hdr->last_hdr_process_select != vicp_hdr->hdr_process_select) {
-			vicp_hdr_get_setting(vicp_hdr);
-			vicp_hdr->last_hdr_process_select = vicp_hdr->hdr_process_select;
-		}
-
-		if (print_flag & VICP_HDR2)
-			dump_hdr_param(vicp_hdr);
-
-		vicp_hdr_set_matrix(vicp_hdr, HDR_IN_MTX);
-
-		vicp_hdr_set_eotf_lut(vicp_hdr->module_sel, &vicp_hdr->hdr_para.hdr_lut_param);
-
-		vicp_hdr_set_matrix(vicp_hdr, HDR_GAMUT_MTX);
-
-		vicp_hdr_set_ootf_lut(vicp_hdr->module_sel, &vicp_hdr->hdr_para.hdr_lut_param);
-
-		vicp_hdr_set_oetf_lut(vicp_hdr->module_sel, &vicp_hdr->hdr_para.hdr_lut_param);
-
-		vicp_hdr_set_matrix(vicp_hdr, HDR_OUT_MTX);
-
-		vicp_hdr_set_c_gain(vicp_hdr->module_sel, &vicp_hdr->hdr_para.hdr_lut_param);
-
-		vicp_hdr_hist_config(vicp_hdr->module_sel, &vicp_hdr->hdr_para.hdr_lut_param);
 	}
 }
 
@@ -554,7 +541,6 @@ struct vicp_hdr_data_s *vicp_hdr_prob(void)
 	}
 
 	memset(hdr, 0, size);
-	hdr->module_sel = VICP_HDR;
 	hdr->hdr_process_select = HDR_SDR;
 	hdr->last_hdr_process_select = HDR_SDR;
 	vicp_hdr_get_setting(hdr);

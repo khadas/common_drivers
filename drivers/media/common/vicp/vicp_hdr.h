@@ -71,7 +71,6 @@ enum VICP_HDR_REG_IDX {
 struct vicp_hdr_data_s {
 	int enable; /*1: en; 2: to disable; 0: disable*/
 	bool para_done;
-	enum hdr_module_sel module_sel;
 	enum hdr_process_sel hdr_process_select;
 	enum hdr_process_sel last_hdr_process_select;
 	struct hdr_proc_setting_param_s hdr_para;

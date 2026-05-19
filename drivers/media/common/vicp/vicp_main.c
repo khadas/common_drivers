@@ -50,7 +50,7 @@ u32 demo_enable;
 static int demo_result;
 u32 dump_yuv_flag;
 u32 scaler_en = 1;
-u32 hdr_en = 1;
+u32 hdr_en;
 u32 crop_en = 1;
 u32 shrink_en = 1;
 u32 fgrain_en = 1;

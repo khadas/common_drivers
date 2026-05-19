@@ -166,6 +166,7 @@ ddk_module(
                 "common/vicp/vicp_hdr.c",
                 "common/vicp/vicp_test.c",
                 "common/vicp/vicp_module.c",
+                "common/vicp/vicp_hdr_test.c",
             ],
         },
         "CONFIG_AMLOGIC_MEDIA_PROXY": {

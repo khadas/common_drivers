@@ -329,6 +329,47 @@ void f2v_get_vertical_phase(unsigned int zoom_ratio, enum f2v_vphase_type_e type
 	}
 }
 
+static int get_vf_sig_fmt(struct vframe_s *vf)
+{
+	int fmt = VFRAME_SIGNAL_FMT_SDR;
+	int signal_cp = 0;
+	int signal_tc = 0;
+	int signal_cu = 0;
+
+	if (!vf)
+		return VFRAME_SIGNAL_FMT_INVALID;
+
+	signal_cp = (vf->signal_type >> 16) & 0xff;
+	signal_tc = (vf->signal_type >> 8) & 0xff;
+	signal_cu = (vf->signal_type >> 31) & 0x1;
+
+	if ((signal_tc == 18 || signal_tc == 14) &&
+		signal_cp == 9) {
+		if (signal_cu)
+			fmt = VFRAME_SIGNAL_FMT_CUVA_HLG;
+		else
+			fmt = VFRAME_SIGNAL_FMT_HLG;
+	} else if (signal_tc == 0x30 &&
+		(signal_cp == 9 || signal_cp == 2)) {
+		fmt = VFRAME_SIGNAL_FMT_HDR10PLUS;
+	} else if (signal_tc == 16 &&
+		(signal_cp == 9 || signal_cp == 2)) {
+		if (signal_cu)
+			fmt = VFRAME_SIGNAL_FMT_CUVA_HDR;
+		else
+			fmt = VFRAME_SIGNAL_FMT_HDR10;
+	} else if (signal_tc == 1) {
+		if (signal_cp == 9)
+			fmt = VFRAME_SIGNAL_FMT_SDR_2020;
+		else
+			fmt = VFRAME_SIGNAL_FMT_SDR;
+	} else {
+		fmt = VFRAME_SIGNAL_FMT_SDR;
+	}
+
+	return fmt;
+}
+
 void set_vid_cmpr_hdr(struct vid_cmpr_hdr_s config)
 {
 	vicp_print(VICP_HDR2, "%s: sig_fmt_in: %d, sig_fmt_out: %d.\n",
@@ -2071,7 +2112,7 @@ static void set_vid_cmpr_all_param(struct vid_cmpr_top_s *vid_cmpr_top)
 
 	if (!hdr_en)
 		vid_cmpr_top->hdr_config.hdr2_en = 0;
-	vid_cmpr_top->hdr_config.output_sig_fmt = VFRAME_SIGNAL_FMT_SDR;
+
 	set_vid_cmpr_hdr(vid_cmpr_top->hdr_config);
 
 	if (vid_cmpr_top->wrmif_en == 1) {
@@ -2238,7 +2279,6 @@ int vicp_process_config(struct vicp_data_config_s *data_config,
 	struct vframe_s *input_vframe = NULL;
 	struct dma_data_config_s *input_dma = NULL;
 	enum vicp_rotation_mode_e rotation;
-	enum vframe_signal_fmt_e sig_fmt;
 	struct vid_cmpr_lossy_compress_s temp_compress_param;
 	u32 canvas_width = 0;
 	int input_area = 0, output_area = 0;
@@ -2429,15 +2469,9 @@ int vicp_process_config(struct vicp_data_config_s *data_config,
 			vid_cmpr_top->src_endian = 0;
 		vid_cmpr_top->src_block_mode = input_vframe->canvas0_config[0].block_mode;
 		canvas_width = vid_cmpr_top->canvas_width[0];
-		sig_fmt = get_vframe_src_fmt(input_vframe);
-		if (sig_fmt != VFRAME_SIGNAL_FMT_INVALID && sig_fmt != VFRAME_SIGNAL_FMT_SDR) {
-			vid_cmpr_top->hdr_config.hdr2_en = 1;
-			vid_cmpr_top->hdr_config.input_sig_fmt = sig_fmt;
-			vid_cmpr_top->hdr_config.output_sig_fmt =
-				data_config->output_data.out_sig_fmt;
-		} else {
-			vid_cmpr_top->hdr_config.hdr2_en = 0;
-		}
+		vid_cmpr_top->hdr_config.hdr2_en = 1;
+		vid_cmpr_top->hdr_config.input_sig_fmt = get_vf_sig_fmt(input_vframe);
+		vid_cmpr_top->hdr_config.output_sig_fmt = data_config->output_data.out_sig_fmt;
 
 		if (input_vframe->fgs_valid && input_vframe->fgs_table_adr) {
 			if (vid_cmpr_top->src_fmt_mode == 0)

@@ -1775,6 +1775,7 @@
 	status = "okay";
 	enc_idx = <1>;
 	clk_source_idx = <1>;
+	drm_modeset_flag = <1>;
 	ports {
 		port {
 			#address-cells = <1>;

@@ -1737,6 +1737,7 @@
 
 &amhdmitx {
 	status = "okay";
+	drm_modeset_flag = <1>;
 	ports {
 		port {
 			#address-cells = <1>;

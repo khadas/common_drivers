@@ -4299,12 +4299,19 @@
 };
 
 &periphs_pinctrl {
-	bl_pwm_off_pins:bl_pwm_off_pin {
+	bl0_pwm_off_pins:bl0_pwm_off_pin {
 		mux {
-			groups = "GPIOF_4";
+			groups = "GPIOY_1";
 			function = "gpio_periphs";
-			drive-strength = <3>;
-			bias-pull-up;
+			output-low;
+		};
+	};
+
+	bl1_pwm_off_pins:bl1_pwm_off_pin {
+		mux {
+			groups = "GPIOY_5";
+			function = "gpio_periphs";
+			output-low;
 		};
 	};
 

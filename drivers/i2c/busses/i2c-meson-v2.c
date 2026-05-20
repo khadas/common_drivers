@@ -763,7 +763,8 @@ static int meson_i2c_probe(struct platform_device *pdev)
 			return ret;
 		}
 	}
-
+	//init i2c, avoid it's old states come from uboot
+	meson_i2c_init(i2c);
 	if (of_property_read_u32(pdev->dev.of_node, "working_mode",
 				 &i2c->mode)) {
 		i2c->mode = I2C_IRQ_MODE;

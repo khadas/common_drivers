@@ -4530,6 +4530,12 @@
 				 <AML_PINMUX(AMLOGIC_GPIO_A, 15, 3)>;
 			bias-disable;
 		};
+
+		i2c3_pins4_sleep:i2c4_pins4_sleep {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_A, 14, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_A, 15, 0)>;
+			input-enable;
+		};
 	};
 
 	func-i2c4 {
@@ -4549,6 +4555,12 @@
 			pinmux = <AML_PINMUX(AMLOGIC_GPIO_Y, 5, 2)>,
 				 <AML_PINMUX(AMLOGIC_GPIO_Y, 6, 2)>;
 			bias-disable;
+		};
+
+		i2c4_pins3_sleep:i2c4_pins3_sleep {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_Y, 5, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_Y, 6, 0)>;
+			input-enable;
 		};
 
 		i2c4_pins4: group-i2c4-pins4 {

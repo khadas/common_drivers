@@ -1189,8 +1189,8 @@
 		interrupt-names = "vsync","vsync2";
 		bl_pwm_config = <&bl_pwm_conf>;
 
-		bl-gpios = <&gpio GPIOY_0  GPIO_ACTIVE_HIGH>,
-			<&gpio GPIOY_1 GPIO_ACTIVE_HIGH>;
+		bl-gpios = <&gpioy 0  GPIO_ACTIVE_HIGH>,
+			<&gpioy 1 GPIO_ACTIVE_HIGH>;
 		bl_gpio_names = "GPIOY_0", "GPIOY_1";
 
 		backlight_0{
@@ -1224,8 +1224,8 @@
 		interrupt-names = "vsync","vsync2";
 		bl_pwm_config = <&bl_pwm_conf>;
 
-		bl-gpios = <&gpio GPIOY_4  GPIO_ACTIVE_HIGH>,
-			<&gpio GPIOY_5 GPIO_ACTIVE_HIGH>;
+		bl-gpios = <&gpioy 4  GPIO_ACTIVE_HIGH>,
+			<&gpioy 5 GPIO_ACTIVE_HIGH>;
 		bl_gpio_names = "GPIOY_4", "GPIOY_5";
 
 		backlight_0{

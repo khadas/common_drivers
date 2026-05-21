@@ -1137,6 +1137,29 @@ MODULE_PARM_DESC(mac_addr, "mac addr");
 __setup("mac_wifi=", mac_addr_set);
 #endif
 
+/**************** wifi txt ext id (odmsn) *****************/
+static int odmsn_txt_id = -1;
+
+static int set_wifitxt_odmsn(char *str)
+{
+	u16 val;
+	int err;
+
+	err = kstrtou16(str, 16, &val);
+	if (err)
+		return err;
+
+	odmsn_txt_id = val;
+	return 1;
+}
+__setup("odmsn=", set_wifitxt_odmsn);
+
+int get_txt_odmsn(void)
+{
+	return odmsn_txt_id;
+}
+EXPORT_SYMBOL(get_txt_odmsn);
+
 static ssize_t wifi_mac_write(struct file *file, const char __user *buf, size_t count, loff_t *ppos)
 {
 	int ret;

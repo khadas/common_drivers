@@ -183,7 +183,7 @@
 		compatible = "amlogic,unifykey";
 		status = "disabled";
 
-		unifykey-num = <16>;
+		unifykey-num = <17>;
 
 		key_0{
 			key-name = "usid";
@@ -265,6 +265,11 @@
 		};
 		key_15{
 			key-name = "region_code";
+			key-device = "normal";
+			key-permit = "read","write";
+		};
+		key_16{
+			key-name = "odmsn";
 			key-device = "normal";
 			key-permit = "read","write";
 		};

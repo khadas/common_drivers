@@ -780,6 +780,11 @@
 			key-device = "normal";
 			key-permit = "read","write";
 		};
+		key_16{
+			key-name = "odmsn";
+			key-device = "normal";
+			key-permit = "read","write";
+		};
 	};//End unifykey
 
 	mbox_pl: mbox_pl@ffffd600 {

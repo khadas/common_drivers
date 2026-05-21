@@ -1022,6 +1022,11 @@
 			key-device = "normal";
 			key-permit = "read","write";
 		};
+		key_16{
+			key-name = "odmsn";
+			key-device = "normal";
+			key-permit = "read","write";
+		};
 	};//End unifykey
 
 	aml_dma: aml_dma@fe006000 {

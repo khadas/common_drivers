@@ -25,6 +25,7 @@
 #include "meson-ir-map.dtsi"
 #include "meson-avalon.dtsi"
 #include <dt-bindings/power/meson-pm.h>
+#include <dt-bindings/i2c/i2c-meson.h>
 / {
 	cpus:cpus {
 		#address-cells = <2>;
@@ -1361,7 +1362,8 @@
 			i2c4: i2c@3a4400 {
 				compatible = "amlogic,meson-i2c-v2-1";
 				reg = <0x0 0x3a4400 0x0 0x3c>;
-				interrupts = <GIC_SPI 164 IRQ_TYPE_EDGE_RISING>;
+				working_mode = <I2C_POLLING_MODE>;
+				interrupts = <GIC_SPI 164 IRQ_TYPE_LEVEL_HIGH>;
 				#address-cells = <1>;
 				#size-cells = <0>;
 				clocks = <&clkc_sys CLKID_SYS_I2C_M_E>;
@@ -1371,7 +1373,7 @@
 			i2c5: i2c@3a4500 {
 				compatible = "amlogic,meson-i2c-v2-1";
 				reg = <0x0 0x3a4500 0x0 0x3c>;
-				interrupts = <GIC_SPI 165 IRQ_TYPE_EDGE_RISING>;
+				interrupts = <GIC_SPI 165 IRQ_TYPE_LEVEL_HIGH>;
 				#address-cells = <1>;
 				#size-cells = <0>;
 				clocks = <&clkc_sys CLKID_SYS_I2C_M_I>;
@@ -1381,7 +1383,7 @@
 			i2c6: i2c@3a4600 {
 				compatible = "amlogic,meson-i2c-v2-1";
 				reg = <0x0 0x3a4600 0x0 0x3c>;
-				interrupts = <GIC_SPI 173 IRQ_TYPE_EDGE_RISING>;
+				interrupts = <GIC_SPI 173 IRQ_TYPE_LEVEL_HIGH>;
 				#address-cells = <1>;
 				#size-cells = <0>;
 				clocks = <&clkc_sys CLKID_SYS_I2C_M_G>;
@@ -1391,7 +1393,7 @@
 			i2c7: i2c@3a4700 {
 				compatible = "amlogic,meson-i2c-v2-1";
 				reg = <0x0 0x3a4700 0x0 0x3c>;
-				interrupts = <GIC_SPI 179 IRQ_TYPE_EDGE_RISING>;
+				interrupts = <GIC_SPI 179 IRQ_TYPE_LEVEL_HIGH>;
 				#address-cells = <1>;
 				#size-cells = <0>;
 				clocks = <&clkc_sys CLKID_SYS_I2C_M_H>;
@@ -1401,7 +1403,7 @@
 			i2c8: i2c@3a4800 {
 				compatible = "amlogic,meson-i2c-v2-1";
 				reg = <0x0 0x3a4800 0x0 0x3c>;
-				interrupts = <GIC_SPI 166 IRQ_TYPE_EDGE_RISING>;
+				interrupts = <GIC_SPI 166 IRQ_TYPE_LEVEL_HIGH>;
 				#address-cells = <1>;
 				#size-cells = <0>;
 				clocks = <&clkc_sys CLKID_SYS_I2C_M_I>;
@@ -1583,6 +1585,7 @@
 			i2c3: i2c@e300 {
 				compatible = "amlogic,meson-i2c-v2-1";
 				reg = <0x0 0xe300 0x0 0x3c>;
+				working_mode = <I2C_POLLING_MODE>;
 				interrupts = <GIC_SPI 411 IRQ_TYPE_LEVEL_HIGH>;
 				#address-cells = <1>;
 				#size-cells = <0>;
@@ -4394,6 +4397,15 @@
 		};
 	};
 
+	i2c3_pins4_sleep:i2c4_pins4_sleep {
+		mux {
+			groups = "GPIOA_14",
+				"GPIOA_15";
+			function = "gpio_periphs";
+			input-enable;
+		};
+	};
+
 	i2c4_pins1:i2c4_pins1 {
 		mux {
 			groups = "i2c_e_sda",
@@ -4418,6 +4430,15 @@
 				"i2c_e_sda_y";
 			function = "i2c_e";
 			bias-disable;
+		};
+	};
+
+	i2c4_pins3_sleep:i2c4_pins3_sleep {
+		mux {
+			groups = "GPIOY_5",
+				"GPIOY_6";
+			function = "gpio_periphs";
+			input-enable;
 		};
 	};
 

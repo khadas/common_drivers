@@ -1737,7 +1737,7 @@ function build_kernel_with_bazel() {
 		exit
 	fi
 	args="$@ --config=fast"
-	[[ -n ${DDK_BUILD} ]] && args="${args} --jobs=12 --experimental_optimize_ddk_config_actions"
+	[[ -n ${DDK_BUILD} ]] && args="${args} --jobs=60 --experimental_optimize_ddk_config_actions"
 	[[ -n ${DDK_BUILD} && -n ${ANDROID_PROJECT} ]] && args="${args} --debug_modpost_warn"
 	[[ -z ${SYS_SKIP_GIT} ]] && args="${args}"
 	[[ -z ${PREBUILT_GKI} ]] && args="${args}"

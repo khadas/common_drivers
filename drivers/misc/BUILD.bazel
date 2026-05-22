@@ -1,0 +1,31 @@
+load("//build/kernel/kleaf:kernel.bzl", "ddk_headers", "ddk_module")
+load("//common_drivers:amlogic_utils.bzl", "m_k_files", "kernel_select")
+
+m_k_files()
+
+ddk_module(
+    name = "amlogic-misc",
+    srcs = glob([
+        "**/*.h",
+    ]),
+    conditional_srcs = {
+        "CONFIG_KHADAS_MCU": {
+            True: ["khadas-mcu.c"],
+        },
+    },
+    hdrs = [
+    ],
+    local_defines = ["pr_fmt(fmt)=\"[misc]: \" fmt"],
+    out = "amlogic-misc.ko",
+    kernel_build = kernel_select(),
+    visibility = ["//visibility:public"],
+    deps = [
+        "//common_drivers/drivers/gki_tool:amlogic-gkitool",
+        "//common_drivers/drivers/debug:amlogic-debug-iotrace",
+        "//common_drivers/drivers/debug:amlogic-debug",
+        "//common_drivers/drivers/power:amlogic-power",
+        "//common_drivers/drivers/gpio:amlogic-gpio",
+        "//common_drivers/drivers/pm:amlogic-pm",
+        "//common_drivers/drivers/mailbox:amlogic-mailbox",
+    ],
+)

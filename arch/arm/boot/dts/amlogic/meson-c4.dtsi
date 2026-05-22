@@ -1806,7 +1806,7 @@
 	rtc: rtc@fe430000 {
 		compatible = "amlogic,meson-rtc";
 		reg = <0xfe430000 0x38>;
-		interrupts = <GIC_SPI 201 IRQ_TYPE_EDGE_RISING>;
+		interrupts = <GIC_SPI 201 IRQ_TYPE_LEVEL_HIGH>;
 		time-storage-format-gray;
 		clocks = <&xtal_32k>, <&clkc CLKID_SYS_RTC>;
 		clock-names = "osc", "sys";

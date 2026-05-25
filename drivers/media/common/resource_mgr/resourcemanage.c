@@ -1363,6 +1363,9 @@ static bool resman_codec_mm_acquire(struct resman_session *sess,
 	}
 
 	if (resman_codec_mm_enough(sess, resource, score, secure)) {
+		int codec_mm_inst_count = atomic_read(&resource->d.codec_mm.counter_secure) +
+			atomic_read(&resource->d.codec_mm.counter_nonsecure);
+
 		node->s.codec_mm.score = score;
 		node->s.codec_mm.secure = secure;
 		resource->value += score;
@@ -1371,7 +1374,13 @@ static bool resman_codec_mm_acquire(struct resman_session *sess,
 		else
 			atomic_inc(&resource->d.codec_mm.counter_nonsecure);
 		ret = true;
+
+		if (!codec_mm_inst_count) {
+			codec_mm_set_compact_size();
+			dprintk(4, "acquire resman_user_count is %d\n", codec_mm_inst_count);
+		}
 	}
+
 	return ret;
 }
 
@@ -1386,12 +1395,22 @@ static void resman_codec_mm_release(struct resman_session *sess,
 				    struct resman_resource *resource,
 				    struct resman_node *node)
 {
+	int codec_mm_inst_count;
+
 	if (node->s.codec_mm.secure)
 		atomic_dec(&resource->d.codec_mm.counter_secure);
 	else
 		atomic_dec(&resource->d.codec_mm.counter_nonsecure);
 	if (resource->value >= node->s.codec_mm.score)
 		resource->value -= node->s.codec_mm.score;
+
+	codec_mm_inst_count = atomic_read(&resource->d.codec_mm.counter_secure) +
+		atomic_read(&resource->d.codec_mm.counter_nonsecure);
+
+	if (!codec_mm_inst_count) {
+		codec_mm_reset_compact_size();
+		dprintk(4, "release resman_user_count is %d\n", codec_mm_inst_count);
+	}
 }
 
 /**

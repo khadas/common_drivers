@@ -144,6 +144,17 @@ void hdmitx21_enable_hdcp(struct hdmitx_common *tx_comm)
 		return;
 	}
 
+	/* 1.for tmds mode, get downstream hdcp22 capability just
+	 * before hdcp auth as it will affect hdcp1.4 repeater
+	 * cts 3a-02 if get hdcp version too early.
+	 * 2.for FRL mode, get downstream hdcp22 capability after
+	 * link training pass.
+	 */
+	if (!tx_comm->hdcptx_comm.dw_hdcp22_cap) {
+		if (hdmitx_hw_cntl(tx_comm->tx_hw, HDCP_22_LSTORE, NULL, NULL))
+			tx_comm->hdcptx_comm.dw_hdcp22_cap = is_rx_hdcp2ver(tx_comm);
+	}
+
 	if (tx_comm->hdcptx_comm.hdcp_lstore == 0) {
 		if (hdmitx_hw_cntl(tx_comm->tx_hw, HDCP_22_LSTORE, NULL, NULL) &&
 			tx_comm->hdcptx_comm.dw_hdcp22_cap) {
@@ -969,6 +980,10 @@ static void hdcptx_req_reauth_whandler(struct work_struct *work)
 	} else if (p_hdcp->req_reauth_ver == 2) {
 		/* force hdcp2.x mode */
 		mutex_lock(&p_hdcp->hdcptx_auth_mutex);
+		if (!tx_comm->hdcptx_comm.dw_hdcp22_cap) {
+			if (get_hdcp2_lstore(tx_comm))
+				tx_comm->hdcptx_comm.dw_hdcp22_cap = is_rx_hdcp2ver(tx_comm);
+		}
 		if (get_hdcp2_lstore(tx_comm) && tx_comm->hdcptx_comm.dw_hdcp22_cap) {
 			tx_comm->hdcptx_comm.hdcp_mode = 2;
 			hdcptx_mode_set(p_hdcp, 2);
@@ -2259,10 +2274,6 @@ static int hdmitx21_get_hdcp_ver(struct hdmitx_common *tx_comm, char *buf, int l
 		 * so for repeater CTS, should not read hdcp version
 		 * whenever you want. Here add protect to only read
 		 * hdcp version when currently not in hdmirx channel.
-		 * special customer want to read downstream hdcp version
-		 * after hotplug, and only send 4K output when EDID
-		 * support 4K && support hdcp2.2. so add is_4k_sink()
-		 * decision, it won't affect hdcp repeater CTS.
 		 */
 		if (hdcptx_need_ctrl_by_upstream(tx_comm->hdcptx_comm.hdcp_rpt_en)) {
 			HDMITX_HDCP_INFO("%s: currently should not read hdcp version\n", __func__);
@@ -2697,7 +2708,10 @@ void hdmitx21_hdcp_uninit(struct hdmitx_common *tx_comm)
 	p_hdcp = tx_comm->hdcptx_priv;
 	tee_comm_dev_unreg(&tx_comm->hdcptx_comm.hdcp_misc_dev);
 	hdmitx21_disable_hdcp(p_hdcp);
-	kthread_stop(tx_comm->hdcptx_comm.task_hdcp);
+	if (tx_comm->hdcptx_comm.task_hdcp) {
+		kthread_stop(tx_comm->hdcptx_comm.task_hdcp);
+		tx_comm->hdcptx_comm.task_hdcp = NULL;
+	}
 	destroy_workqueue(p_hdcp->hdcp_wq);
 	tx_comm->hdcptx_priv = NULL;
 	kfree(p_hdcp->p_ksv_lists);

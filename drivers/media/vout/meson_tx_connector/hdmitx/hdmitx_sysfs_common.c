@@ -1473,10 +1473,12 @@ static ssize_t hdcp_mode_store(struct device *dev,
 
 	if (strncmp(buf, "0", 1) == 0)
 		tx_comm->hdcptx_comm.hdcptx_start_type = HDCP_START_NONE;
-	else if (strncmp(buf, "1", 1) == 0)
+	else if (strncmp(buf, "1", 1) == 0 || strncmp(buf, "f1", 2) == 0)
 		tx_comm->hdcptx_comm.hdcptx_start_type = HDCP_START_HDCP1X;
-	else if (strncmp(buf, "2", 1) == 0)
+	else if (strncmp(buf, "2", 1) == 0 || strncmp(buf, "f2", 2) == 0)
 		tx_comm->hdcptx_comm.hdcptx_start_type = HDCP_START_HDCP2X;
+	else
+		return count;
 
 	hdmitx_set_hdcp_mode(tx_comm);
 	return count;

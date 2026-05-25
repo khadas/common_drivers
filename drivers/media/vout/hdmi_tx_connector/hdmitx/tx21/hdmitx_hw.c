@@ -1373,14 +1373,10 @@ static void amhdmitx_infoframe_init(struct hdmitx_common *tx_comm)
 static void hdmitx21_private_data_init(struct hdmitx21_dev *h21_dev)
 {
 	struct hdmitx_common *tx_comm = &h21_dev->tx_comm;
-	struct hdcptx21_core_priv *p_hdcp = (struct hdcptx21_core_priv *)tx_comm->hdcptx_priv;
+#ifdef CONFIG_AMLOGIC_HDCP_TX
+	struct hdcptx21_core_priv *p_hdcp = NULL;
+#endif
 
-	if (p_hdcp) {
-		p_hdcp->def_stream_type = DEFAULT_STREAM_TYPE;
-		p_hdcp->not_restart_hdcp = false;
-		/* wait for upstream start hdcp auth 5S */
-		p_hdcp->up_hdcp_timeout_sec = 5;
-	}
 	h21_dev->tx_comm.hdcptx_comm.need_filter_hdcp_off = false;
 	/* default 6S */
 	h21_dev->tx_comm.hdcptx_comm.filter_hdcp_off_period = 6;
@@ -1412,6 +1408,13 @@ static void hdmitx21_private_data_init(struct hdmitx21_dev *h21_dev)
 #ifdef CONFIG_AMLOGIC_HDCP_TX
 	/* hdcp init */
 	hdmitx21_hdcp_init(tx_comm);
+	p_hdcp = (struct hdcptx21_core_priv *)tx_comm->hdcptx_priv;
+	if (p_hdcp) {
+		p_hdcp->def_stream_type = DEFAULT_STREAM_TYPE;
+		p_hdcp->not_restart_hdcp = false;
+		/* wait for upstream start hdcp auth 5S */
+		p_hdcp->up_hdcp_timeout_sec = 5;
+	}
 #endif
 #ifndef CONFIG_AMLOGIC_ZAPPER_CUT
 	/* init vrr */
@@ -7722,8 +7725,6 @@ static int hdmitx21_post_enable_mode(struct hdmitx_common *tx_comm)
 		 */
 		if (para->frl_rate == FRL_NONE) {
 #ifdef CONFIG_AMLOGIC_HDCP_TX
-			if (get_hdcp2_lstore(tx_comm))
-				tx_comm->hdcptx_comm.dw_hdcp22_cap = is_rx_hdcp2ver(tx_comm);
 			/*
 			 * 0: for hdmitx driver control hdcp
 			 * 1/2: drm driver or app control hdcp

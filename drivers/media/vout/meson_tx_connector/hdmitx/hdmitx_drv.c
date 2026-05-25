@@ -392,9 +392,6 @@ static int amhdmitx_get_dt_info(struct platform_device *pdev, struct hdmitx_comm
 			tx_comm->hdmi_repeater = val;
 		else
 			tx_comm->hdmi_repeater = 1;
-		/* if it's not hdmi repeater, then should not support hdcp repeater */
-		if (tx_comm->hdmi_repeater == 0)
-			tx_comm->hdcptx_comm.hdcp_rpt_en = 0;
 		/* Get cedst_en information */
 		ret = of_property_read_u32(pdev->dev.of_node,
 					   "cedst_en", &val);

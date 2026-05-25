@@ -7353,8 +7353,6 @@ static int hdmitx21_post_enable_mode(struct hdmitx_common *tx_comm)
 	struct cuva_info *cuva = &tx_comm->base.rxcap.hdr_info.cuva_info;
 	struct meson_tx_format_para *para = &tx_comm->fmt_para;
 #ifdef CONFIG_AMLOGIC_HDCP_TX_MODERN
-	int hdcprx_ver = 0;
-	bool hdcp22_lstore = false;
 	struct hdcptx_common *hdcptx_comm = &tx_comm->hdcptx_comm;
 	struct hdcptx_api *hdcptx_api = hdcptx_comm->hdcptx_api;
 #endif
@@ -7374,14 +7372,6 @@ static int hdmitx21_post_enable_mode(struct hdmitx_common *tx_comm)
 		 * hdcp is started after training passed
 		 */
 		if (para->tx_hw_para.hdmitx_hw_para.frl_rate == FRL_NONE) {
-			if (hdcptx_api->get_hdcptx_lstore)
-				hdcp22_lstore = hdcptx_api->get_hdcptx_lstore(hdcptx_comm,
-					HDCP_VER_HDCP2X);
-			if (hdcp22_lstore) {
-				if (hdcptx_api->get_hdcprx_ver)
-					hdcprx_ver = hdcptx_api->get_hdcprx_ver(hdcptx_comm);
-				hdcptx_comm->dw_hdcp22_cap = (hdcprx_ver == 2) ? true : false;
-			}
 			/*
 			 * 0: for hdmitx driver control hdcp
 			 * 1/2: drm driver or app control hdcp
@@ -7450,15 +7440,15 @@ static void hdmitx21_set_hdcp_mode(struct hdmitx_common *tx_comm)
 
 	if (tx_comm->hdcptx_comm.hdcptx_start_type == HDCP_START_NONE) {
 		if (hdcptx_comm->hdcptx_api->hdcptx_enable)
-			hdcptx_comm->hdcptx_api->hdcptx_enable(tx_comm->hdcptx_priv, 1, 0);
+			hdcptx_comm->hdcptx_api->hdcptx_enable(tx_comm->hdcptx_priv, 0, 0);
 	}
 	if (tx_comm->hdcptx_comm.hdcptx_start_type == HDCP_START_HDCP1X) {
 		if (hdcptx_comm->hdcptx_api->hdcptx_enable)
-			hdcptx_comm->hdcptx_api->hdcptx_enable(tx_comm->hdcptx_priv, 2, 0);
+			hdcptx_comm->hdcptx_api->hdcptx_enable(tx_comm->hdcptx_priv, 1, 0);
 	}
 	if (tx_comm->hdcptx_comm.hdcptx_start_type == HDCP_START_HDCP2X) {
 		if (hdcptx_comm->hdcptx_api->hdcptx_enable)
-			hdcptx_comm->hdcptx_api->hdcptx_enable(tx_comm->hdcptx_priv, 0, 0);
+			hdcptx_comm->hdcptx_api->hdcptx_enable(tx_comm->hdcptx_priv, 2, 0);
 	}
 }
 

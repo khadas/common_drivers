@@ -178,6 +178,17 @@ static void hdmitx21_enable_hdcp(struct hdcptx21_core *p_hdcp)
 			mutex_unlock(&p_hdcp->hdcptx_auth_mutex);
 			return;
 		}
+		/* 1.for tmds mode, get downstream hdcp22 capability just
+		 * before hdcp auth as it will affect hdcp1.4 repeater
+		 * cts 3a-02 if get hdcp version too early.
+		 * 2.for FRL mode, get downstream hdcp22 capability after
+		 * link training pass.
+		 */
+		if (!hdcp_comm->dw_hdcp22_cap) {
+			if (hdcp_comm->hdcptx_api->get_hdcprx_ver(hdcp_comm) ==
+				HDCP_VER_HDCP2X)
+				hdcp_comm->dw_hdcp22_cap = true;
+		}
 
 		if (hdcp_comm->hdcp_lstore == 0) {
 			if (get_hdcptx_lstore(p_hdcp->bind_hdcptx_comm, HDCP_VER_HDCP2X) &&
@@ -1029,7 +1040,12 @@ static void hdcptx_req_reauth_whandler(struct work_struct *work)
 	} else if (p_hdcp->req_reauth_ver == 2) {
 		/* force hdcp2.x mode */
 		mutex_lock(&p_hdcp->hdcptx_auth_mutex);
-		if (hdcptx22_topo_ctrl(hdcptx_comm, GET_HDCP22_TOPO, 0) &&
+		if (!hdcptx_comm->dw_hdcp22_cap) {
+			if (hdcptx_comm->hdcptx_api->get_hdcprx_ver(hdcptx_comm) ==
+				HDCP_VER_HDCP2X)
+				hdcptx_comm->dw_hdcp22_cap = true;
+		}
+		if (get_hdcptx_lstore(hdcptx_comm, HDCP_VER_HDCP2X) &&
 			hdcptx_comm->dw_hdcp22_cap) {
 			hdcptx_comm->hdcp_mode = 2;
 			hdcptx_mode_set(p_hdcp, 2);

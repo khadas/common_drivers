@@ -4,9 +4,8 @@
  */
 
 #include <linux/delay.h>
-
 #include <linux/amlogic/media/vout/hdmitx_common/hdmitx_common.h>
-
+#include "hdcp/hdmitx_hdcp.h"
 #include "hdmitx_log.h"
 
 static int hdmi_authenticated;
@@ -37,16 +36,38 @@ unsigned int hdcptx_get_rx_version(struct hdmitx_common *tx_comm)
 {
 	unsigned int hdcprx_cap = 0;
 
-	/*
-	 * 1.if TX don't have HDCP22 key, skip RX hdcp22 ver.
-	 * 2.note that during hdcp1.4 authentication, read hdcp version
-	 * of connected TV set(capable of hdcp2.2) may cause TV
-	 * switch its hdcp mode, and flash screen. should not
-	 * read hdcp version of sink during hdcp1.4 authentication.
-	 * if hdcp1.4 authentication currently, force return hdcp1.4
-	 */
-	if (tx_comm->hdcptx_comm.hdcp_mode == 0x1) {
+	if (tx_comm->hdcptx_comm.dw_hdcp22_cap) {
+		hdcprx_cap = HDCP_MODE22 | HDCP_MODE14;
+	} else if (tx_comm->hdcptx_comm.hdcp_mode == 0x1) {
+		/*
+		 * 1.if TX don't have HDCP22 key, skip RX hdcp22 ver.
+		 * 2.note that during hdcp1.4 authentication, read hdcp version
+		 * of connected TV set(capable of hdcp2.2) may cause TV
+		 * switch its hdcp mode, and flash screen. should not
+		 * read hdcp version of sink during hdcp1.4 authentication.
+		 * if hdcp1.4 authentication currently, force return hdcp1.4
+		 */
 		hdcprx_cap = HDCP_MODE14;
+	} else if (hdcptx_need_ctrl_by_upstream(tx_comm->hdcptx_comm.hdcp_rpt_en)) {
+		/*
+		 * for hotplug case, when do hdcp repeater1.4 CTS,
+		 * hdcp port access will affect item 3a-02 Irregular
+		 * procedure: (First part of authentication) HDCP port
+		 * access. Refer to hdcp1.4 cts spec: "If DUT does
+		 * not read an HDCP register past 4 seconds after
+		 * the previous attempt, then FAIL". after read hdcp
+		 * version soon after plugin(access failed as TE
+		 * not ack), our hdmitx side should keep retrying
+		 * in 4S. but source TE start hdcp auth with
+		 * hdmirx side too late(more than 4S), as hdcp auth
+		 * of hdmitx side is started by hdmirx side, it will
+		 * time out the access of hdcp port of 4 second.
+		 * so for repeater CTS, should not read hdcp version
+		 * whenever you want. Here add protect to only read
+		 * hdcp version when currently not in hdmirx channel.
+		 */
+		HDMITX_WARNING("hdcptx controlled by hdmirx side, should not read hdcp version!\n");
+		hdcprx_cap = 0;
 	} else if (hdmitx_hw_cntl(tx_comm->tx_hw, HDCP_22_LSTORE, NULL, NULL) &&
 		hdmitx_hw_cntl(tx_comm->tx_hw, HDCP22_GET_RX_VER, NULL, NULL)) {
 		tx_comm->hdcptx_comm.dw_hdcp22_cap = 1;

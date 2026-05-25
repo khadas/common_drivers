@@ -210,4 +210,7 @@ int codec_mm_register_freeze_notifier(struct notifier_block *nb);
 int codec_mm_unregister_freeze_notifier(struct notifier_block *nb);
 #endif
 
+void codec_mm_set_compact_size(void);
+void codec_mm_reset_compact_size(void);
+
 #endif

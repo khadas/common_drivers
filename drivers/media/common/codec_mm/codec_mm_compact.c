@@ -63,6 +63,9 @@ module_param(compact_size, int, 0644);
 static int print_debug;
 module_param(print_debug, int, 0644);
 
+static int pre_compact_size;
+module_param(pre_compact_size, int, 0644);
+
 static struct cma_compact_ctrl cma_ctrl;
 
 /*
@@ -99,6 +102,19 @@ static void *get_symbol_addr(const char *symbol_name)
 	return kp.addr;
 }
 #endif
+
+void codec_mm_set_compact_size(void)
+{
+	if (pre_compact_size)
+		compact_size = pre_compact_size;
+}
+EXPORT_SYMBOL(codec_mm_set_compact_size);
+
+void codec_mm_reset_compact_size(void)
+{
+	compact_size = COMPACT_DEFAULT_SIZE;
+}
+EXPORT_SYMBOL(codec_mm_reset_compact_size);
 
 static struct cma_compact_ctrl *get_compact_ctrl(void)
 {

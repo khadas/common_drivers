@@ -83,6 +83,7 @@
 #define VENC_VRR_ADJ_LMT_T3X                           0x14d7
 //Bit 31:16  cfg_vrr_min_vnum  //R/W, unsigned,
 //Bit 15:0   cfg_vrr_max_vnum  //R/W, unsigned,
+#define VPU_VIU_VENC_MUX_CTRL                      0x271a
 
 static inline unsigned int vrr_reg_read(unsigned int _reg)
 {

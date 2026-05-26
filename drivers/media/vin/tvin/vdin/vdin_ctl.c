@@ -1071,8 +1071,8 @@ static void vdin_set_meas_mux(unsigned int offset, enum tvin_port_e port_,
 		meas_mux = MEAS_MUX_NULL;
 		break;
 	}
-	/* set VDIN_MEAS in accumulation mode */
-	wr_bits(offset, VDIN_MEAS_CTRL0, 1,
+	/* 1:set VDIN_MEAS in accumulation mode 0:disable*/
+	wr_bits(offset, VDIN_MEAS_CTRL0, 0,
 		MEAS_VS_TOTAL_CNT_EN_BIT, MEAS_VS_TOTAL_CNT_EN_WID);
 	/* set VDIN_MEAS mux */
 	wr_bits(offset, VDIN_MEAS_CTRL0, meas_mux,
@@ -5445,28 +5445,22 @@ void vdin_get_duration_by_fps(struct vdin_dev_s *devp)
 bool vdin_check_cycle(struct vdin_dev_s *devp)
 {
 	bool ret = 0;
-	unsigned int stamp, cycle, interval_us;
+	unsigned int cycle, interval_us;
 	struct tvin_state_machine_ops_s *sm_ops = NULL;
 
-	stamp = vdin_get_meas_v_stamp(devp);
-
-	if (stamp < devp->stamp)
-		cycle = 0xffffffff - devp->stamp + stamp + 1;
-	else
-		cycle = stamp - devp->stamp;
+	cycle = vdin_get_meas_v_stamp(devp);
 
 	interval_us = devp->msr_clk_val / 1000000;
 	if (interval_us)
 		interval_us = cycle / interval_us;
 
 	if (devp->debug.vdin_isr_monitor & VDIN_ISR_MONITOR_CYCLE)
-		pr_info("vdin%d,stamp=%#x - %#x = %u,interval_us:%u us\n",
-			devp->index, stamp, devp->stamp, cycle, interval_us);
+		pr_info("vdin%d,cycle:%d ,interval_us:%u us\n",
+			devp->index, cycle, interval_us);
 
-	devp->stamp = stamp;
+	devp->stamp = cycle;
 	devp->cycle  = cycle;
-
-	if (cycle && (cycle <= (devp->msr_clk_val / 1000))) {
+	if (cycle && (cycle <= (devp->msr_clk_val / 1200))) {
 		devp->stats.cycle_err_cnt_con++;
 		ret = true;
 	} else {

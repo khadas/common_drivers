@@ -791,6 +791,7 @@ struct vdin_debug_s {
 	bool open_a9_vdin1_shrink;//todo dbg_set
 	bool a9_debug_onoff;//todo dbg_set
 	unsigned int vdin_stop_mif_cnt;
+	unsigned int dbg_fr_drop_ctl;
 };
 
 struct vdin_dv_s {
@@ -1444,7 +1445,7 @@ struct vdin_dev_s {
 	/* 0:auto;1:force on;2:force off */
 	unsigned int dbg_force_one_buffer;
 	unsigned int dbg_afbce_monitor:8;
-	unsigned int dbg_fr_ctl:7;/* disable write done check */
+	unsigned int force_drop_ctl;/* force to drop n-1 frames for per-n frames */
 	unsigned int vdin_drop_ctl_cnt;/* drop frames casued by dbg_drop_ctl */
 	unsigned int vdin_function_sel;
 	unsigned int self_stop_start;

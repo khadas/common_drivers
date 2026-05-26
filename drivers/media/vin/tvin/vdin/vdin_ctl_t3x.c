@@ -444,8 +444,8 @@ static void vdin_set_meas_mux_t3x(struct vdin_dev_s *devp)
 		break;
 	}
 
-	/* set VDIN_MEAS in accumulation mode */
-	wr_bits(0, VDIN_INTF_MEAS_CTRL, 1,
+	/*  1:set VDIN_MEAS in accumulation mode 0:disable */
+	wr_bits(0, VDIN_INTF_MEAS_CTRL, 0,
 		MEAS_VS_TOTAL_CNT_EN_BIT, MEAS_VS_TOTAL_CNT_EN_WID);
 	/* set VDIN_MEAS mux */
 	wr_bits(0, VDIN_INTF_MEAS_CTRL, meas_mux, 12, 4);

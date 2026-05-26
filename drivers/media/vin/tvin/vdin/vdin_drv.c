@@ -710,6 +710,37 @@ static inline void vdin_get_in_out_fps(struct vdin_dev_s *devp)
 	devp->vout_base_fps = vinfo->sync_duration_num / vinfo->sync_duration_den;
 }
 
+static void vdin_update_dbg_fr_ctl(struct vdin_dev_s *devp)
+{
+	unsigned int vin_fps, vout_fps;
+
+	if (!devp || vdin_is_vrr_state(devp) || devp->prop.vtem_data.qms_en ||
+		devp->prop.qms_plus_flag)
+		return;
+
+	if (devp->debug.dbg_fr_drop_ctl > 1) {
+		devp->force_drop_ctl = devp->debug.dbg_fr_drop_ctl;
+		if (devp->debug.vdin_dbg_en)
+			pr_info("vdin%d fr_ctl(manual): force_drop_ctl=%u\n",
+				devp->index, devp->force_drop_ctl);
+		return;
+	}
+
+	vdin_get_in_out_fps(devp);
+	vin_fps = devp->vdin_std_duration;
+	vout_fps = devp->vout_base_fps;
+
+	if (!vin_fps || !vout_fps || vin_fps <= vout_fps) {
+		devp->force_drop_ctl = 0;
+		return;
+	}
+
+	devp->force_drop_ctl = DIV_ROUND_UP(vin_fps, vout_fps);
+	if (devp->debug.vdin_dbg_en)
+		pr_info("vdin%d fr_ctl: vin=%u vout=%u force_drop_ctl=%u\n",
+			devp->index, vin_fps, vout_fps, devp->force_drop_ctl);
+}
+
 static bool vdin_need_game_mode(struct vdin_dev_s *devp)
 {
 	if (devp->fmt_info_p->scan_mode != TVIN_SCAN_MODE_INTERLACED)
@@ -1837,6 +1868,7 @@ static void vdin_start_param_init(struct vdin_dev_s *devp)
 	devp->vrr_on_add_cnt = 0;
 	devp->vrr_off_add_cnt = 0;
 
+	devp->force_drop_ctl = 0;
 	devp->vdin_drop_ctl_cnt = 0;
 	devp->dv.allm_chg_cnt = 0;
 	devp->dv.allm1_chg_cnt = 0;
@@ -2205,6 +2237,7 @@ int vdin_start_dec(struct vdin_dev_s *devp)
 #endif
 
 	vdin_get_duration_by_fps(devp);
+	vdin_update_dbg_fr_ctl(devp);
 	devp->vfp->size = devp->vf_mem_max_cnt; /* canvas and afbce compatible */
 	vf_pool_init(devp->vfp, devp->vfp->size);
 	//vdin_game_mode_check(devp);
@@ -3678,11 +3711,12 @@ int vdin_vframe_put_and_recycle(struct vdin_dev_s *devp, struct vf_entry *vfe,
 		devp->chg_drop_frame_cnt--;
 		ret = -1;
 		vdin_drop_frame_info(devp, "chg_drop_frame_cnt");
-	} else if (devp->dbg_fr_ctl > 1 && (devp->frame_cnt % devp->dbg_fr_ctl) != 0) {
+	} else if (devp->force_drop_ctl > 1 && (devp->frame_cnt % devp->force_drop_ctl) != 0) {
 		if (vfe)
 			receiver_vf_put(&vfe->vf, devp->vfp);
 		devp->vdin_drop_ctl_cnt++;
 		ret = -1;
+		vdin_drop_frame_info(devp, "frame control drop");
 	} else if (md == VDIN_VF_RECYCLE) {
 		vfe_tmp = receiver_vf_get(devp->vfp);
 		if (vfe_tmp)
@@ -7985,6 +8019,7 @@ static int vdin_get_vinfo_notify_callback(struct notifier_block *block,
 	devp->vrr_data.cur_vrr_status = get_cur_vrr_status(devp);
 
 	vdin_dlg_update_hist_hv(vinfo->width, vinfo->height, devp->vinfo_std_duration);
+	vdin_update_dbg_fr_ctl(devp);
 
 	if (!devp_vdin1)
 		return 0;

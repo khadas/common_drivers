@@ -2446,7 +2446,8 @@ static void vdin_dump_count(struct vdin_dev_s *devp)
 		devp->frame_drop_num, devp->vdin_drop_cnt, devp->vdin_drop_num);
 	pr_info("rdma_manual_cnt:%d, rdma_undone_cnt:%d\n",
 		devp->stats.rdma_manual_cnt, devp->rdma_undone_cnt);
-	pr_info("dbg_fr_ctl:%d, drop_ctl_cnt:%d\n", devp->dbg_fr_ctl, devp->vdin_drop_ctl_cnt);
+	pr_info("force_drop_ctl:%d, drop_ctl_cnt:%d\n",
+		devp->force_drop_ctl, devp->vdin_drop_ctl_cnt);
 
 	vdin_dump_vs_info(devp);
 }
@@ -4127,7 +4128,7 @@ start_chk:
 			err = -EINVAL;
 			goto error;
 		} else if (kstrtoul(parm[1], 0, &val) == 0) {
-			devp->dbg_fr_ctl = val;
+			devp->debug.dbg_fr_drop_ctl = val;
 		}
 	} else if (!strcmp(parm[0], "full_pack")) {
 		if (!parm[1]) {

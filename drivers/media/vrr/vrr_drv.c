@@ -31,7 +31,7 @@
 #include "vrr_reg.h"
 #include "../enhancement/amvecm/reg_helper.h"
 #include "../enhancement/amvecm/frame_lock_policy.h"
-
+#include <linux/amlogic/media/vout/vout_notify.h>
 #include <linux/amlogic/gki_module.h>
 
 #define VRR_CDEV_NAME  "aml_vrr"
@@ -777,6 +777,22 @@ static void vrr_trigger_sw_mode(struct aml_vrr_drv_s *vdrv)
 		VRRPR("[%d]: vrr trigger\n", vdrv->index);
 }
 
+static void vrr_reset_frame_rate(struct aml_vrr_drv_s *vdrv, unsigned int flag)
+{
+	unsigned int offset = 0;
+
+	if (vdrv->state & VRR_STATE_TRACE)
+		vrr_drv_trace(vdrv, "vrr reset frame_rate\n");
+
+	offset = vdrv->data->offset[vdrv->index];
+
+	if (vdrv->data->chip_type >= VRR_CHIP_T6W)
+		vrr_reg_setb((VPU_VIU_VENC_MUX_CTRL + offset), flag, 9, 1);
+
+	if (vrr_debug_print & VRR_DBG_PR_NORMAL)
+		VRRPR("[%d]: %s\n", vdrv->index, __func__);
+}
+
 static void vrr_set_venc_vspin(struct aml_vrr_drv_s *vdrv)
 {
 	vrr_reg_setb(0x1202, 1, 28, 1);//vdin vsync input pulse
@@ -1037,11 +1053,24 @@ static irqreturn_t vrr_vsync_isr_handler(int irq, void *data)
 {
 	struct aml_vrr_drv_s *vdrv = (struct aml_vrr_drv_s *)data;
 	unsigned long flags = 0;
+	unsigned int fr = 0;
+	unsigned int reset_frame = 0;
 
 	if (!vdrv)
 		return IRQ_HANDLED;
 
+#ifdef CONFIG_AMLOGIC_VOUT_SERVE
+	fr = vout_frame_rate_measure(1);
+#endif
+
 	spin_lock_irqsave(&vdrv->vrr_isr_lock, flags);
+	if (fr < 10000) {
+		vrr_reset_frame_rate(vdrv, 1);
+		reset_frame = 1;
+		if (vrr_debug_print & VRR_DBG_PR_NORMAL)
+			VRRPR("[%d]: %s fr:%d\n", vdrv->index, __func__, fr);
+	}
+
 	if (vdrv->state & VRR_STATE_SWITCH_OFF)
 		vrr_drv_disable(vdrv);
 	else if (vdrv->state & VRR_STATE_SWITCH_ON)
@@ -1049,6 +1078,10 @@ static irqreturn_t vrr_vsync_isr_handler(int irq, void *data)
 
 	if (vdrv->enable && (vdrv->state & VRR_STATE_MODE_SW))
 		vrr_trigger_sw_mode(vdrv);
+	if (reset_frame) {
+		vrr_reset_frame_rate(vdrv, 0);
+		reset_frame = 0;
+	}
 	spin_unlock_irqrestore(&vdrv->vrr_isr_lock, flags);
 
 	return IRQ_HANDLED;

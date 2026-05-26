@@ -18,7 +18,9 @@
 
 unsigned char dvbt2_agc_target1 = 0x60;
 unsigned char dvbt2_agc_target2 = 0x11;
-static bool t2_top_agc_enable = true;
+bool t2_top_agc_enable;
+unsigned int dvbt2_front_0x21 = 0x9096e;
+unsigned int dvbt_front_0x21;
 
 static void setsrcgain(unsigned int val)
 {
@@ -524,7 +526,8 @@ void dvbt2_riscv_init(struct aml_dtvdemod *demod, struct dvb_frontend *fe)
 	if (demod_chip_after_eq(DTVDEMOD_HW_T6X) && t2_top_agc_enable) {
 		/* t and t2 use top agc */
 		front_write_reg(DEMOD_FRONT_AFIFO_ADC, 0xc0080);
-		front_write_reg(DEMOD_FRONT_AGC_CFG1, 0x3f3f92);
+		front_write_reg(DEMOD_FRONT_AGC_CFG1, dvbt2_front_0x21 ?
+				dvbt2_front_0x21 : 0x3f3f92);
 		front_write_reg(DEMOD_FRONT_AGC_CFG2, 0x7200a06);
 		front_write_reg(DEMOD_FRONT_AGC_CFG3, 0x42190190);
 		front_write_reg(DEMOD_FRONT_AGC_CFG6, 0x1a000f0f);
@@ -669,7 +672,7 @@ void dvbt_reg_initial(unsigned int bw, struct dvb_frontend *fe)
 	if (demod_chip_after_eq(DTVDEMOD_HW_T6X) && t2_top_agc_enable) {
 		/* t and t2 use top agc */
 		front_write_reg(DEMOD_FRONT_AFIFO_ADC, 0xc0080);
-		front_write_reg(DEMOD_FRONT_AGC_CFG1, 0x10122);
+		front_write_reg(DEMOD_FRONT_AGC_CFG1, dvbt_front_0x21 ? dvbt_front_0x21 : 0x10122);
 		front_write_reg(DEMOD_FRONT_AGC_CFG2, 0x7200a06);
 		front_write_reg(DEMOD_FRONT_AGC_CFG3, 0x42190190);
 		front_write_reg(DEMOD_FRONT_AGC_CFG6, 0x1a000f0f);

@@ -525,6 +525,8 @@ bool vdin_force_format_for_decontour(struct vdin_dev_s *devp)
 		!devp->game_mode && !devp->vdin_pc_mode &&
 		(vdin_dv_is_sink_led(devp) || vdin_dv_is_source_led(devp)) &&
 		!vdin_dv_is_hw5(devp) &&
+		!(devp->prop.color_format == TVIN_RGB444 && devp->prop.low_latency &&
+			devp->prop.colordepth == VDIN_COLOR_DEEPS_8BIT) &&
 		devp->debug.force_fmt_for_dct)
 		return true;
 	else

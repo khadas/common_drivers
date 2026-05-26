@@ -336,10 +336,10 @@ bool vdin_dv_is_not_std_source_led(struct vdin_dev_s *devp)
 				devp->prop.colordepth == VDIN_COLOR_DEEPS_12BIT) ||
 				(devp->prop.color_format == TVIN_RGB444 &&
 				devp->prop.low_latency &&
-				devp->prop.colordepth == VDIN_COLOR_DEEPS_8BIT))
+				devp->prop.colordepth == VDIN_COLOR_DEEPS_8BIT) ||
+				(vdin_force_format_for_decontour(devp) &&
+				!vdin_dv_is_sink_led(devp)))
 				/* dv 420 12bit/rgb 12bit: recognize as dv but drop 2-lsb */
-				devp->bypass_tunnel = true;
-			if (vdin_force_format_for_decontour(devp) && !vdin_dv_is_sink_led(devp))
 				devp->bypass_tunnel = true;
 		}
 	}

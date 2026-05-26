@@ -885,15 +885,9 @@
 		};
 
 		vddee: pwm_a-regulator {
-<<<<<<< HEAD
-			compatible = "pwm-regulator";
-			vddee-supply = <&vbat>;
-			pwms = <&pwm_ab MESON_PWM_0 1500 0>;
-=======
 			compatible = "amlogic, pwm-regulator";
 			vddee-supply = <&vcc_stb>;
 			pwms = <&pwm_a MESON_PWM_0 840 0>;
->>>>>>> fb7513ecd (regulator: rename amlogic regulator name [1/1])
 			regulator-name = "vddee";
 			regulator-min-microvolt = <701000>;
 			regulator-max-microvolt = <901000>;

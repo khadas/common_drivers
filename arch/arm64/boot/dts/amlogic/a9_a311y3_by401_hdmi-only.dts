@@ -1601,6 +1601,18 @@
 	status = "okay";
 };
 
+&tx_venc {
+	status = "disabled";
+};
+
+&tx_phy {
+	status = "disabled";
+};
+
+&dptx_clk {
+	status = "disabled";
+};
+
 &dptx {
 	status = "disabled";
 	pxp_mode = <0>;

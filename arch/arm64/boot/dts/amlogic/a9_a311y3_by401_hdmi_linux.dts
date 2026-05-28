@@ -15,8 +15,8 @@
 #include "meson-ir-map-linux.dtsi"
 #include <dt-bindings/usb/pd.h>
 / {
-	amlogic-dt-id = "a9_a311y3_by401_hdmi-only";
-	compatible = "a9_a311y3_by401_hdmi-only";
+	amlogic-dt-id = "a9_a311y3_by401_hdmi";
+	compatible = "a9_a311y3_by401_hdmi";
 	interrupt-parent = <&gic>;
 	#address-cells = <2>;
 	#size-cells = <2>;
@@ -1260,6 +1260,7 @@
 		};
 	};
 };
+
 //&tdmc {
 //	pinctrl-names = "tdm_pins";
 //	pinctrl-0 = <&i2s_gpio_d_pins_1

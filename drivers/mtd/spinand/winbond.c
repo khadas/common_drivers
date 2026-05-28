@@ -156,13 +156,16 @@ static int w25n02kv_ecc_get_status(struct spinand_device *spinand,
 		 * in order to avoid forcing the wear-leveling layer to move
 		 * data around if it's not necessary.
 		 */
-		if (spi_mem_exec_op(spinand->spimem, &op))
+		if (meson_spi_mem_exec_op(spinand->spimem, &op))
 			return nanddev_get_ecc_conf(nand)->strength;
 
 		mbf = (*spinand->scratchbuf) >> 4;
 
-		if (WARN_ON(mbf > nanddev_get_ecc_conf(nand)->strength || !mbf))
+		if (WARN_ON(mbf > nanddev_get_ecc_conf(nand)->strength || !mbf)) {
+			pr_err("ECC_MASK :0x%lx mbf :0x%x strength :%d\n", status & STATUS_ECC_MASK,
+				mbf, nanddev_get_ecc_conf(nand)->strength);
 			return nanddev_get_ecc_conf(nand)->strength;
+		}
 
 		return mbf;
 
@@ -213,7 +216,7 @@ static const struct spinand_info winbond_spinand_table[] = {
 		     SPINAND_ECCINFO(&w25n02kv_ooblayout, w25n02kv_ecc_get_status)),
 	SPINAND_INFO("W25N04KV",
 		     SPINAND_ID(SPINAND_READID_METHOD_OPCODE_DUMMY, 0xaa, 0x23),
-		     NAND_MEMORG(1, 2048, 128, 64, 4096, 40, 2, 1, 1),
+		     NAND_MEMORG(1, 2048, 128, 64, 4096, 40, 1, 1, 1),
 		     NAND_ECCREQ(8, 512),
 		     SPINAND_INFO_OP_VARIANTS(&read_cache_variants,
 					      &write_cache_variants,

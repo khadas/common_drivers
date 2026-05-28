@@ -51,13 +51,11 @@ static inline int meson_pio_irq_parser(struct device_node *node, struct pio_hw *
 	int ret = 0;
 	int i;
 
-	if (pio->version == 0) {
-		for (i = 0; i < PIO_IRQ_NUM; i++) {
-			ret = of_irq_get(node, i);
-			if (ret < 0)
-				return ret;
-			pio->irq[i] = ret;
-		}
+	for (i = 0; i < PIO_IRQ_NUM; i++) {
+		ret = of_irq_get(node, i);
+		if (ret < 0)
+			return ret;
+		pio->irq[i] = ret;
 	}
 
 	return ret;
@@ -71,7 +69,7 @@ static inline int meson_pio_dma_init(struct pio_hw *pio, struct platform_device 
 	struct pio_dma *dma;
 
 	dma = devm_kmalloc_array(&pdev->dev, NUM_PIO_STATE_MACHINES * 2,
-				 sizeof(struct pio_dma), GFP_KERNEL);
+				 sizeof(struct pio_dma), GFP_KERNEL | __GFP_ZERO);
 	if (!dma)
 		return -ENOMEM;
 

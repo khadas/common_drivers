@@ -1034,8 +1034,7 @@ static int pio_sm_dma_xfer(struct pio_dma *dma, struct device *dev, u32 *data, u
 	}
 
 	txdesc = dmaengine_prep_slave_single(dma->chan, dma->dma_buf, dma->dma_len,
-					     dma->dma_transfer_dir,
-					     DMA_PREP_INTERRUPT | DMA_CTRL_ACK);
+					     dma->dma_transfer_dir, DMA_PREP_INTERRUPT);
 	if (!txdesc) {
 		dev_err(dev, "Not able to get desc for DMA xfer\n");
 		ret = -EINVAL;
@@ -1096,6 +1095,20 @@ u16 convert_intr(u16 intr)
 	u8 gray_opc = opc ^ (opc >> 1);
 
 	return (gray_opc << 13) | (~GENMASK(15, 13) & intr);
+}
+
+/* revert back to rp original code */
+u16 convert_intr_revert(u16 intr)
+{
+	u8 opc = (GENMASK(15, 13) & intr) >> 13;
+	u8 mask = opc;
+
+	while (mask >> 1) {
+		mask >>= 1;
+		opc ^= mask;
+	}
+
+	return (opc << 13) | (~GENMASK(15, 13) & intr);
 }
 
 void pio_get_clkdiv_param(struct pio_hw *pio, u64 clk, u64 *div_int, u64 *frac8)

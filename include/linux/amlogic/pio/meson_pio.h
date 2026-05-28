@@ -1276,5 +1276,6 @@ inline int pio_class_register(void);
 int pio_sm_dma_put(struct pio_hw *pio, u32 sm, u32 *data, u8 len);
 int pio_sm_dma_get(struct pio_hw *pio, u32 sm, u32 *data, u8 len);
 u16 convert_intr(u16 intr);
+u16 convert_intr_revert(u16 intr);
 void pio_get_clkdiv_param(struct pio_hw *pio, u64 clk, u64 *div_int, u64 *frac8);
 #endif

@@ -754,8 +754,11 @@
 		dev_name = "dvb-extern";
 		status = "okay";
 
-		fe_num = <1>;
+		fe_num = <2>;
 		fe0_demod = "internal";
+
+		fe1_demod = "dummy";
+		fe1_ts = <3>;
 
 		tuner_num = <2>; // tuner number, multi tuner support
 		tuner0_name = "r842_tuner";
@@ -780,7 +783,7 @@
 
 		reg = <0xfe000000 0x480000>;
 
-		dmxdev_num = <0x11>;
+		dmxdev_num = <0x8>;
 
 		tsn_from = "demod";
 		ts_clone = <0x0>;
@@ -796,6 +799,7 @@
 		ts2_invert = <0>;
 		pinctrl-names = "p_ts1";
 		pinctrl-0 = <&dvb_p_ts1_pins>;
+		ts3_sid = <0x7>;
 	};
 
 	dvbci {

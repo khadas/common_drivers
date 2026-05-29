@@ -6,7 +6,7 @@
 /dts-v1/;
 
 #include "meson-a9.dtsi"
-#include "mesona9-panel.dtsi"
+#include "kvim-5-panel.dtsi"
 #include "hdr10plus.dtsi"
 #include "mesona9_drm_dual.dtsi"
 #include "mesona9_audio.dtsi"
@@ -955,6 +955,48 @@
 	pinctrl-0=<&i3c1_pins1>;
 };
 
+&i2c2 {
+	status = "okay";
+	pinctrl-names="default";
+	pinctrl-0=<&i2c2_pins3>;
+	clock-frequency = <100000>; /* default 100k */
+
+	ft5336@38 {
+	         compatible = "edt,edt-ft5336", "edt-ft5x06";
+	         reg = <0x38>;
+	         interrupt_pin = <&gpioao 8 GPIO_ACTIVE_HIGH>;
+	         reset_pin = <&gpioao 9 GPIO_ACTIVE_HIGH>;
+	         status = "okay";
+	};
+
+	gt9xx@14 {
+		compatible = "goodix,gt9xx";
+		reg = <0x14>;
+		status = "okay";
+		irq-gpio = <&gpioao 8 IRQ_TYPE_LEVEL_LOW>;
+		reset-gpio = <&gpioao 9 GPIO_ACTIVE_HIGH>;
+		tp-size = <89>;
+		goodix,cfg-group0 = [
+			41 80 07 B0 04 0A 3D 00 01 08 28
+			05 64 50 03 05 00 00 00 00 23 13
+			00 17 19 1C 13 90 30 AA 17 15 31
+			0D 00 00 01 9B 03 24 00 00 00 00
+			00 00 00 00 00 00 00 0F 23 94 D5
+			02 07 00 00 04 A3 10 00 8C 13 00
+			7B 16 00 69 1B 00 5B 20 00 5B 00
+			00 00 00 00 00 00 00 00 00 00 00
+			00 00 00 00 00 00 00 00 00 00 00
+			00 00 00 00 00 00 00 00 00 00 00
+			00 00 00 01 04 05 06 07 08 09 0C
+			0D 0E 0F 10 11 14 15 16 17 18 19
+			FF FF FF FF FF FF FF FF FF FF 00
+			02 04 06 07 08 0A 0C 0D 0E 0F 10
+			11 12 13 14 19 1B 1C 1E 1F 20 21
+			22 23 24 25 26 27 28 29 2A FF FF
+			FF FF FF FF FF FF FF FF 6F 01];
+	};
+};
+
 &i2c3 {
 	status = "okay";
 	pinctrl-names="default", "sleep";
@@ -1745,7 +1787,7 @@
 };
 
 &lcd1 {
-	status = "okay";
+	status = "disabled";
 	ports {
 		port {
 			lcd1_to_drm: endpoint@0 {
@@ -1771,7 +1813,7 @@
 };
 
 &backlight1 {
-	status = "okay";
+	status = "disabled";
 	pinctrl-0 = <&pwm_j_pins1>; /* GPIOY_5*/
 	pinctrl-1 = <&bl1_pwm_off_pins>;
 };

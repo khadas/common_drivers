@@ -59,3 +59,48 @@ ddk_module(
         "//common_drivers/drivers/mailbox:amlogic-mailbox",
     ],
 )
+
+ddk_module(
+    name = "amlogic-ft5x06",
+    srcs = glob([
+        "**/*.h",
+    ]),
+    conditional_srcs = {
+        "CONFIG_TOUCHSCREEN_KHADAS_FT5X06": {
+            True: ["touchscreen/khadas-ft5x06.c"],
+        },
+    },
+    hdrs = [
+    ],
+    local_defines = [
+	],
+    out = "amlogic-ft5x06.ko",
+    kernel_build = kernel_select(),
+    visibility = ["//visibility:public"],
+    deps = [
+    ]
+)
+
+ddk_module(
+    name = "amlogic-gt9xx",
+    srcs = glob([
+        "**/*.h",
+    ]),
+    conditional_srcs = {
+        "CONFIG_TOUCHSCREEN_GT9XX": {
+            True: [
+			"touchscreen/gt9xx/gt9xx.c",
+			"touchscreen/gt9xx/gt9xx_update.c"
+			],
+        },
+    },
+    hdrs = [
+    ],
+    local_defines = [
+	],
+    out = "amlogic-gt9xx.ko",
+    kernel_build = kernel_select(),
+    visibility = ["//visibility:public"],
+    deps = [
+    ]
+)

@@ -136,6 +136,8 @@
 #amlogic-debug.ko
   __traceiter_android_vh_ftrace_dump_buffer
   __tracepoint_android_vh_ftrace_dump_buffer
+  kthread_bind_mask
+  kmemdup_nul
 
 # amlogic-clk-v2.ko
   clk_hw_forward_rate_request

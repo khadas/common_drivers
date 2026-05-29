@@ -13,7 +13,7 @@ ccflags-y += -I$(srctree)/mm/
 ccflags-y += "-DGKI_CONFIG=\"$(objtree)/$(KCONFIG_CONFIG)\""
 
 obj-$(CONFIG_AMLOGIC_DEBUG) = $(MODULE_NAME).o
-$(MODULE_NAME)-y = main.o lockup.o sched.o
+$(MODULE_NAME)-y = main.o lockup.o sched.o memtest.o
 
 ifeq ($(CONFIG_THUMB2_KERNEL)$(CONFIG_KASAN),yy)
 CFLAGS_lockup.o += -fno-reorder-functions

@@ -485,12 +485,16 @@
 			    "health-reg",
 			    "device-support-reg",
 			    "ddrfw-region",
-			    "shm-region";
+			    "shm-region",
+			    "timeri-ctrl-reg",
+			    "timeri-count-reg";
 		reg = <0x0 0xfe380000 0x0 0x114>, /*host base address*/
 		      <0x0 0xfe010258 0x0 0x4>, /*host health reg address*/
 		      <0x0 0xfe44006c 0x0 0x4>, /*dsp support region*/
 		      <0x0 0x0 0x0 0x800000>, /*host ddrfw region [offset size]*/
-		      <0x0 0x780000 0x0 0x80000>; /*host shm region [offset size]*/
+		      <0x0 0x780000 0x0 0x80000>, /*host shm region [offset size]*/
+		      <0x0 0xfe010110 0x0 0x4>, /*soc timeri ctrl reg address*/
+		      <0x0 0xfe010114 0x0 0x4>; /*soc timeri reg address*/
 		assigned-clocks = <&scmi_clk CLKID_GP2_PLL>;
 		assigned-clock-rates = <1002000000>;
 		clocks = <&clkc CLKID_DSPA>,

@@ -533,6 +533,19 @@ static void host_mbox_callback_from_dev(struct mbox_client *cl, void *msg)
 	}
 }
 
+static void host_wakeup_dsp_set(struct host_module *host)
+{
+	u32 val;
+
+	writel(WAKE_TIMER_COUNT, host->host_dsp->wakeup_count_reg);
+	val = readl(host->host_dsp->wakeup_ctrl_reg);
+	val &= ~(WAKE_TIMER_EN | WAKE_TIMER_CLK_SEL_100US);
+	val |= WAKE_TIMER_CFG;
+	writel(val, host->host_dsp->wakeup_ctrl_reg);
+
+	mdelay(5);
+}
+
 #ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
 static void host_early_suspend(struct early_suspend *h)
 {
@@ -601,6 +614,7 @@ static void host_late_resume(struct early_suspend *h)
 			pr_info("late resume: switch dsp clk to %d Hz\n", host->clk_rate * 1000);
 
 		pr_debug("late resume: AP send resume cmd to dsp...\n");
+		host_wakeup_dsp_set(host);
 		strncpy(message, "HIFI_LATE_RESUME_WITH_FFV", sizeof(message));
 		aml_mbox_transfer_data(host->mbox_chan_to_dev,
 				       MBOX_CMD_HIFI4RESUME,
@@ -684,6 +698,7 @@ static int host_resume(struct device *dev)
 		clk_set_rate(host->clk, (unsigned long)host->clk_rate * 1000);
 
 		pr_debug("AP send resume cmd to dsp...\n");
+		host_wakeup_dsp_set(host);
 		strncpy(message, "HIFI_RESUME", sizeof(message));
 		aml_mbox_transfer_data(host->mbox_chan_to_dev,
 				       MBOX_CMD_HIFI4RESUME,
@@ -1167,6 +1182,15 @@ static int host_parse_devtree(struct platform_device *pdev, struct host_module *
 		host->host_dsp->pm_support_suspend = PM_SUPPORT_DSP_SUSPEND(host->pm_support);
 		host->host_dsp->pm_support_always_on = PM_SUPPORT_DSP_ALWAYS_ON(host->pm_support);
 		host->host_dsp->pm_support_ffv = PM_SUPPORT_DSP_FFV(host->pm_support);
+		host->host_dsp->wakeup_ctrl_reg =
+			devm_platform_ioremap_resource_byname(pdev, "timeri-ctrl-reg");
+		if (IS_ERR_OR_NULL(host->host_dsp->wakeup_ctrl_reg))
+			dev_err(dev, "Not support dsp wake up ctrl reg\n");
+
+		host->host_dsp->wakeup_count_reg =
+			devm_platform_ioremap_resource_byname(pdev, "timeri-count-reg");
+		if (IS_ERR_OR_NULL(host->host_dsp->wakeup_count_reg))
+			dev_err(dev, "Not support dsp wake up count reg\n");
 	}
 
 	if (!of_property_read_string_index(dev->of_node, "clock-names", 0, &clk_name)) {

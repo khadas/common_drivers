@@ -404,11 +404,15 @@
 		reg-names = "base-reg",
 			    "health-reg",
 			    "device-support-reg",
-			    "ddrfw-region";
+			    "ddrfw-region",
+			    "timeri-ctrl-reg",
+			    "timeri-count-reg";
 		reg = <0xfe340000 0x114>,/*mcu base address*/
 		      <0xfe010258 0x4>, /*host health reg address*/
 		      <0xfe44006c 0x4>, /*dsp support region*/
-		      <0x0 0x800000>; /*mcu ddrfw region [offset size]*/
+		      <0x0 0x800000>, /*mcu ddrfw region [offset size]*/
+		      <0xfe010110 0x4>, /*soc timeri ctrl reg address*/
+		      <0xfe010114 0x4>; /*soc timeri reg address*/
 		clocks = <&clkc CLKID_DSPA>;
 		clock-names = "dspa_clk";
 		/* bit0: pm_support_suspend

@@ -31,6 +31,15 @@
 #define MBX_CMD_VAD_AWE_WAKEUP		0x62
 #define DSP_VAD_WAKUP_ARM		0x5555AAAA
 
+/*hifi dsp ffv timer to wake dsp */
+#define WAKE_TIMER_CLK_SEL_1US		1
+#define WAKE_TIMER_CLK_SEL_10US		2
+#define WAKE_TIMER_CLK_SEL_100US	3
+#define WAKE_TIMER_MODE_IRQ_PERIO	BIT(6)
+#define WAKE_TIMER_EN			BIT(7)
+#define WAKE_TIMER_CFG (WAKE_TIMER_EN | WAKE_TIMER_MODE_IRQ_PERIO | WAKE_TIMER_CLK_SEL_10US)
+#define WAKE_TIMER_COUNT		9
+
 /* pm support function
  *
  * bit0: pm_support_suspend
@@ -149,6 +158,8 @@ struct host_dsp {
 	struct delayed_work host_ffv_work;
 	struct workqueue_struct *host_ffv_wq;
 	u8 uevent_flag;
+	void __iomem *wakeup_ctrl_reg;
+	void __iomem *wakeup_count_reg;
 };
 
 /** struct host_module, the struct of host module

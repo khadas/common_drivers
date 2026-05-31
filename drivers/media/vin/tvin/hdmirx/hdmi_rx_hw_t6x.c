@@ -1986,9 +1986,15 @@ void rx_21_eq_retry_t6x(u8 port)
 	if (rx[port].var.frl_rate)
 		idx = rx[port].var.frl_rate + 5;
 	if (idx >= 3) {
-		if (rx_info.aml_phy_21.eq_hold)
+		if (rx_info.aml_phy_21.eq_hold <= 3)
 			hdmirx_wr_bits_amlphy_t6x(T6X_HDMIRX21PHY_DCHD_EQ, EQ_MODE,
 			rx_info.aml_phy_21.eq_hold, port);
+		else if (rx[port].var.frl_rate == FRL_12G_4LANE)
+			hdmirx_wr_bits_amlphy_t6x(T6X_HDMIRX21PHY_DCHD_EQ, EQ_MODE,
+			0x0, port);
+		else
+			hdmirx_wr_bits_amlphy_t6x(T6X_HDMIRX21PHY_DCHD_EQ, EQ_MODE,
+			0x3, port);
 		rx_21_eq_get_val_t6x(&eq_boost0, &eq_boost1, &eq_boost2, &eq_boost3, port);
 		rx_pr("eq:0x%x-0x%x-0x%x-0x%x\n", eq_boost0, eq_boost1,
 			eq_boost2, eq_boost3);
@@ -2005,9 +2011,15 @@ void rx_21_eq_retry_t6x(u8 port)
 				hdmirx_wr_bits_amlphy_t6x(T6X_HDMIRX21PHY_DCHD_EQ,
 					EQ_RSTB, 0x1, port);
 				mdelay(10);
-				if (rx_info.aml_phy_21.eq_hold)
+				if (rx_info.aml_phy_21.eq_hold <= 3)
 					hdmirx_wr_bits_amlphy_t6x(T6X_HDMIRX21PHY_DCHD_EQ, EQ_MODE,
-						rx_info.aml_phy_21.eq_hold, port);
+					rx_info.aml_phy_21.eq_hold, port);
+				else if (rx[port].var.frl_rate == FRL_12G_4LANE)
+					hdmirx_wr_bits_amlphy_t6x(T6X_HDMIRX21PHY_DCHD_EQ, EQ_MODE,
+					0x0, port);
+				else
+					hdmirx_wr_bits_amlphy_t6x(T6X_HDMIRX21PHY_DCHD_EQ, EQ_MODE,
+					0x3, port);
 				rx_21_eq_get_val_t6x(&eq_boost0, &eq_boost1,
 					&eq_boost2, &eq_boost3, port);
 				rx_pr("eq_retry:0x%x-0x%x-0x%x-0x%x\n", eq_boost0, eq_boost1,
@@ -2019,6 +2031,7 @@ void rx_21_eq_retry_t6x(u8 port)
 
 void rx_21_dfe_en_t6x(u8 port)
 {
+	hdmirx_wr_bits_amlphy_t6x(T6X_HDMIRX21PHY_DCHD_EQ, DFE_HOLD, 0x0, port);
 	hdmirx_wr_bits_amlphy_t6x(T6X_HDMIRX21PHY_DCHD_EQ, DFE_RSTB, 0x0, port);
 	usleep_range(10, 20);
 	hdmirx_wr_bits_amlphy_t6x(T6X_HDMIRX21PHY_DCHD_EQ, DFE_RSTB, 0x1, port);
@@ -2157,6 +2170,14 @@ void rx_21_eq_cfg_t6x(int f_rate, u8 port)
 	//hdmirx_wr_bits_amlphy_t6x(T6X_HDMIRX21PHY_DCHD_EQ, EQ_MODE, 0x1, port);
 	usleep_range(10, 15);
 	hdmirx_wr_bits_amlphy_t6x(T6X_HDMIRX21PHY_DCHD_CDR, CDR_RSTB, 0x1, port);
+	if (rx_info.aml_phy_21.eq_sslms_en) {
+		hdmirx_wr_bits_amlphy_t6x(T6X_HDMIRX21PHY_DCHD_EQ, DFE_HOLD, 0x1, port);
+		usleep_range(10, 15);
+		hdmirx_wr_bits_amlphy_t6x(T6X_HDMIRX21PHY_DCHD_EQ, DFE_RSTB, 0x1, port);
+		hdmirx_wr_bits_amlphy_t6x(T6X_HDMIRX21PHY_DCHD_EQ, EQ_ERR_MODE, 0x1, port);
+	} else {
+		hdmirx_wr_bits_amlphy_t6x(T6X_HDMIRX21PHY_DCHD_EQ, EQ_ERR_MODE, 0x0, port);
+	}
 	//hdmirx_wr_bits_amlphy_t6x(T6X_HDMIRX21PHY_DCHD_CDR, CDR_LKDET_EN, 0x1, port);
 	hdmirx_wr_bits_amlphy_t6x(T6X_HDMIRX21PHY_DCHD_EQ, EQ_RSTB, 0x1, port);
 	if (rx_info.aml_phy_21.cdr_fr_en) {

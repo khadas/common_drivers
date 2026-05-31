@@ -114,6 +114,7 @@
 	#define EQ_BYP_VAL1	MSK(5, 0)
 	#define EQ_BYP_EN	_BIT(5)
 	#define EQ_MODE	MSK(2, 8)
+	#define EQ_ERR_MODE	_BIT(10)
 	#define EQ_OFST_CAL_START _BIT(11)
 	#define EQ_RSTB	_BIT(13)
 	#define EQ_EYE_EN_HW_SCAN _BIT(14)

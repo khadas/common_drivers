@@ -117,7 +117,10 @@
 //2026.01.30 fix issue with incorrect FPS display for QMS signal
 //2026.03.03 fix set kthread priority error
 //2026.03.06 add eq eye monitor
-#define RX_DRV_VER "ver.2026/03/06"
+//2026.06.05 use delay work to set hpd
+//2026.06.15 add hpd low time for special pc.
+#define RX_DRV_VER "ver.2026/06/15"
+
 
 /*print type*/
 #define COR1_LOG	0x10000
@@ -1193,6 +1196,12 @@ struct phy_port_data {
 	int port_idx;
 	struct work_struct work;
 	struct workqueue_struct *aml_phy_wq;
+};
+
+struct earc_hpd_work_data {
+	struct work_struct w_hpd;
+	u8 port;
+	u8 val;
 };
 
 struct work_data {

@@ -3516,6 +3516,8 @@ extern int hdcp_reauth_max;
 extern int delay_dbg;
 extern int delay_dbg1;
 extern bool earc_hpd_low_flag;
+extern struct earc_hpd_work_data earc_hpd;
+
 void hdmirx_set_vp_mapping(enum colorspace_e cs, u8 port);
 void rx_get_best_eq_setting(u8 port);
 void wr_reg_hhi(unsigned int offset, unsigned int val);

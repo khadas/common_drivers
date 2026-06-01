@@ -3358,18 +3358,19 @@ void scdc_dwork_handler(struct work_struct *work)
 
 void earc_hpd_handler(struct work_struct *work)
 {
+	struct earc_hpd_work_data *dd = container_of(work, struct earc_hpd_work_data, w_hpd);
 	if (rx_info.chip_id != CHIP_ID_T6X)
 		return;
-	mdelay(delay_dbg);
-	if (earc_hdmirx_hpdst)
-		earc_hdmirx_hpdst(rx_info.arc_port, 4);
+	rx_set_port_hpd(dd->port, dd->val);
 }
 
-void aml_earc_recovery(void)
+void aml_earc_set_hpd(u8 port, u8 val)
 {
 	if (rx_info.chip_id != CHIP_ID_T6X)
 		return;
-	schedule_work(&aml_earc_dwork);
+	earc_hpd.port = port;
+	earc_hpd.val = val;
+	queue_work(system_highpri_wq, &earc_hpd.w_hpd);
 }
 
 int rx_set_port_hpd(u8 port_id, bool val)
@@ -3403,13 +3404,18 @@ int rx_set_port_hpd(u8 port_id, bool val)
 			if (port_id == rx_info.arc_port && rx_info.chip_id == CHIP_ID_T6X) {
 				if (log_level & PHY_LOG)
 					rx_pr("earc protect start\n");
-				if (earc_hdmirx_hpdst)
-					earc_hdmirx_hpdst(rx_info.arc_port, 3);
-				mdelay(delay_dbg1);
+				if (rx_earc_hdmirx_hpdst)
+					rx_earc_hdmirx_hpdst(rx_info.arc_port, 3);
+				msleep(delay_dbg1);
 			}
 			hdmirx_wr_bits_top_common(TOP_HPD_PWR5V, _BIT(port_id), 0);
-			if (port_id == rx_info.arc_port)
-				aml_earc_recovery();
+			if (port_id == rx_info.arc_port && rx_info.chip_id == CHIP_ID_T6X) {
+				if (log_level & PHY_LOG)
+					rx_pr("earc protect end\n");
+				msleep(delay_dbg1);
+				if (rx_earc_hdmirx_hpdst)
+					rx_earc_hdmirx_hpdst(rx_info.arc_port, 4);
+			}
 			rx_set_term_value(port_id, 0);
 			if (rx[port_id].var.frl_rate)
 				hdmirx_wr_cor(SCDCS_CONFIG1_SCDC_IVCRX, 0, port_id);
@@ -3470,7 +3476,11 @@ void rx_set_cur_hpd(u8 val, char *str, u8 port)
 			port_hpd_rst_flag |= (1 << port);
 		}
 	}
-	rx_set_port_hpd(port, val);
+
+	if (rx_info.chip_id == CHIP_ID_T6X && port == rx_info.arc_port)
+		aml_earc_set_hpd(port, val);
+	else
+		rx_set_port_hpd(port, val);
 }
 
 /*

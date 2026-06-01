@@ -105,7 +105,7 @@ int pix_limit = 400;
 static int frate_flg = 0xf;
 static int frate_flg1 = 0xf;
 char fsm_pr_buff[E_PORT_NUM][100];
-earc_hdmirx_callback earc_hdmirx_hpdst;
+earc_hdmirx_callback rx_earc_hdmirx_hpdst;
 static cec_callback cec_hdmirx5v_update;
 
 /* for debug */
@@ -604,14 +604,14 @@ EXPORT_SYMBOL(cec_set_vendor_id);
 
 int register_earctx_callback(earc_hdmirx_callback callback)
 {
-	earc_hdmirx_hpdst = callback;
+	rx_earc_hdmirx_hpdst = callback;
 	return 0;
 }
 EXPORT_SYMBOL(register_earctx_callback);
 
 void unregister_earctx_callback(void)
 {
-	earc_hdmirx_hpdst = NULL;
+	rx_earc_hdmirx_hpdst = NULL;
 }
 EXPORT_SYMBOL(unregister_earctx_callback);
 
@@ -4819,9 +4819,9 @@ void rx_5v_monitor(void)
 			rx_pre_port_sel();
 	}
 	tmp_arc_5v = (pwr_sts >> rx_info.arc_port) & 1;
-	if (earc_hdmirx_hpdst && rx_info.arc_5vsts != tmp_arc_5v) {
+	if (rx_earc_hdmirx_hpdst && rx_info.arc_5vsts != tmp_arc_5v) {
 		rx_info.arc_5vsts = tmp_arc_5v;
-		earc_hdmirx_hpdst(rx_info.arc_port, rx_info.arc_5vsts);
+		rx_earc_hdmirx_hpdst(rx_info.arc_port, rx_info.arc_5vsts);
 	}
 }
 

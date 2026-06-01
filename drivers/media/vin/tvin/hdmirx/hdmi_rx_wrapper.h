@@ -221,7 +221,7 @@ extern int edid_seg_flag[4];
 extern int dump_aud_max;
 extern int htotal_threshold;
 extern int vtem_interval_debug;
-extern earc_hdmirx_callback earc_hdmirx_hpdst;
+extern earc_hdmirx_callback rx_earc_hdmirx_hpdst;
 extern char *fsm_st[];
 
 enum tvin_sig_fmt_e hdmirx_hw_get_fmt(u8 port);

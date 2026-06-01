@@ -76,6 +76,13 @@
 			status = "disabled";
 		};
 
+		skip_range {
+			compatible = "skip_mem";
+			reg = <0x0 0x07df0000 0x0 0x210000>;
+			no-map;
+			status = "okay";
+		};
+
 		secmon_reserved:linux,secmon {
 			compatible = "shared-dma-pool";
 			no-map;

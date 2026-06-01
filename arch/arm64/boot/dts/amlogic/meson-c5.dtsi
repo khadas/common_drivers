@@ -22,6 +22,7 @@
 #include <dt-bindings/mailbox/c5-mbox.h>
 #include <dt-bindings/iio/adc/amlogic-saradc.h>
 #include <dt-bindings/thermal/ddr-params.h>
+#include <dt-bindings/power/meson-pm.h>
 #include "meson-ir-map.dtsi"
 #include "meson-valhall.dtsi"
 / {
@@ -135,12 +136,13 @@
 
 	meson_suspend:pm {
 		compatible = "amlogic, pm";
-		status = "disabled";
+		status = "okay";
 		device_name = "aml_pm";
 		extend_resume_reason;
 		clear_suspend_reason = <9>; /* Clear netflix wakeup reason */
-		reg = <0x0 0xfe010288 0x0 0x4>, /*SYSCTRL_STATUS_REG2*/
-			<0x0 0xfe0102dc 0x0 0x4>; /*SYSCTRL_STICKY_REG7*/
+		reg = <0x0 0xffa80048 0x0 0x4>, /*SYSCTRL_STATUS_REG2*/
+			<0x0 0xffa8005c 0x0 0x4>; /*SYSCTRL_STICKY_REG7*/
+		deep_mode = <SYSTEM_SUSPEND_EE_PWR_DOWN>;
 	};
 
 	cpu_info {

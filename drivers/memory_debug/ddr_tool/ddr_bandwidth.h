@@ -130,9 +130,11 @@ enum ddr_ssr_type {
 	ENABLE_SET = 1,
 	FMOD_SET,
 	AMPLITUDE_SET,
+	DEP_SEL_SET,
 	ENABLE_GET,
 	FMOD_GET,
 	AMPLITUDE_GET,
+	DEP_SEL_GET,
 };
 #endif
 
@@ -470,6 +472,7 @@ static inline int c5_hcodec_handle_set(void *node, unsigned int value, int is_w,
 #endif
 
 #if IS_ENABLED(CONFIG_AMLOGIC_DDR_SSR)
+extern bool is_sep_sel_default;
 unsigned long ddr_ssr_access(unsigned long addr, unsigned long value, int rw, int is_sec);
 static inline unsigned long ddr_ssr_access_sec(unsigned long addr, unsigned long value, int rw)
 {

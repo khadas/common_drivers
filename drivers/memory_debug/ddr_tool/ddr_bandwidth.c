@@ -1964,17 +1964,56 @@ static ssize_t ddr_ssr_amplitude_store(struct kobject *kobj, struct kobj_attribu
 	return count;
 }
 
+bool is_sep_sel_default = true; /* default 1000ppm */
+static ssize_t ddr_ssr_dep_sel_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
+{
+	int value;
+
+	if (aml_db->ops && aml_db->ops->ddr_ssr_control) {
+		value = aml_db->ops->ddr_ssr_control(0, DEP_SEL_GET);
+		if (value < 0)
+			return -EINVAL;
+	} else {
+		pr_err("current soc not support ddr ssr set\n");
+		return -EINVAL;
+	}
+
+	return sprintf(buf, "%d\n", value);
+}
+
+static ssize_t ddr_ssr_dep_sel_store(struct kobject *kobj, struct kobj_attribute *attr,
+				       const char *buf, size_t count)
+{
+	unsigned long value;
+
+	if (kstrtoul(buf, 0, &value)) {
+		pr_info("invalid input:%s\n", buf);
+		return -EINVAL;
+	}
+
+	is_sep_sel_default = false;
+	if (aml_db->ops && aml_db->ops->ddr_ssr_control)
+		aml_db->ops->ddr_ssr_control(value, DEP_SEL_SET);
+	else
+		pr_err("current soc not support ddr ssr set\n");
+
+	return count;
+}
+
 static struct kobj_attribute enable_attr = __ATTR(enable, 0664, ddr_ssr_enable_show,
 						  ddr_ssr_enable_store);
 static struct kobj_attribute fmod_attr = __ATTR(fmod, 0664, ddr_ssr_fmod_show,
 						ddr_ssr_fmod_store);
 static struct kobj_attribute amplitude_attr = __ATTR(amplitude, 0664, ddr_ssr_amplitude_show,
 						     ddr_ssr_amplitude_store);
+static struct kobj_attribute dep_sel_attr = __ATTR(dep_sel, 0664, ddr_ssr_dep_sel_show,
+						     ddr_ssr_dep_sel_store);
 
 static struct attribute *ddr_ssr_attrs[] = {
 	&enable_attr.attr,
 	&fmod_attr.attr,
 	&amplitude_attr.attr,
+	&dep_sel_attr.attr,
 	NULL,
 };
 

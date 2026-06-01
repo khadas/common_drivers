@@ -524,6 +524,7 @@
 	status = "okay";
 	interrupt-gpios = <&gpio_ao  GPIOAO_13  GPIO_ACTIVE_HIGH>;
 	power_on-gpios = <&gpio_ao   GPIOAO_17  GPIO_ACTIVE_HIGH>;
+	power_on_pin_level = <1>;
 };
 
 &aml_bt {

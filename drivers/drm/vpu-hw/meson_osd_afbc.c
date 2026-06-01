@@ -786,19 +786,25 @@ static void osd_afbc_ctrl_init(struct meson_vpu_block *vblk,
 			is_amdv_graphic_on_osd3());
 #endif
 
-		reg_ops = pipeline->subs[VPP0]->reg_ops;
-		reg_ops->rdma_write_reg_bits(MALI_AFBCD_TOP_CTRL,
-						1, 16, 1); /* osd0 */
-		reg_ops->rdma_write_reg_bits(MALI_AFBCD_TOP_CTRL,
-						1, 21, 1); /* osd1 */
+		if (pipeline->subs[VPP0] && pipeline->subs[VPP0]->reg_ops) {
+			reg_ops = pipeline->subs[VPP0]->reg_ops;
+			reg_ops->rdma_write_reg_bits(MALI_AFBCD_TOP_CTRL,
+							1, 16, 1); /* osd0 */
+			reg_ops->rdma_write_reg_bits(MALI_AFBCD_TOP_CTRL,
+							1, 21, 1); /* osd1 */
+		}
 
-		reg_ops = pipeline->subs[VPP1]->reg_ops;
-		reg_ops->rdma_write_reg_bits(MALI_AFBCD1_TOP_CTRL,
+		if (pipeline->subs[VPP1] && pipeline->subs[VPP1]->reg_ops) {
+			reg_ops = pipeline->subs[VPP1]->reg_ops;
+			reg_ops->rdma_write_reg_bits(MALI_AFBCD1_TOP_CTRL,
 						1, 21, 1); /* osd2 */
+		}
 
-		reg_ops = pipeline->subs[VPP2]->reg_ops;
-		reg_ops->rdma_write_reg_bits(MALI_AFBCD2_TOP_CTRL,
+		if (pipeline->subs[VPP2] && pipeline->subs[VPP2]->reg_ops) {
+			reg_ops = pipeline->subs[VPP2]->reg_ops;
+			reg_ops->rdma_write_reg_bits(MALI_AFBCD2_TOP_CTRL,
 						1, 21, 1); /* osd3 */
+		}
 
 		afbc_first_update_done = true;
 	}

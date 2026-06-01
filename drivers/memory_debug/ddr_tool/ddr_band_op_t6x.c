@@ -512,7 +512,7 @@ static int t6x_ddr_ssr_enable_set(unsigned char value)
 	return 0;
 }
 
-static int __init t6x_ddr_ssr_enable_get(void)
+static int t6x_ddr_ssr_enable_get(void)
 {
 	unsigned int dmc0_cnt1, dmc1_cnt1;
 
@@ -551,11 +551,12 @@ static int t6x_ddr_ssr_amplitude_set(unsigned char value)
 	dmc0_cnt2 = ddr_ssr_access_sec(DMC0_DDR_PLL_CNTL2, 0x0, DMC_READ);
 	dmc1_cnt2 = ddr_ssr_access_sec(DMC1_DDR_PLL_CNTL2, 0x0, DMC_READ);
 
-	dmc0_cnt2 &= ~(0xf << 4);
-	dmc1_cnt2 &= ~(0xf << 4);
-
-	dmc0_cnt2 |= (0x2 << 4);
-	dmc1_cnt2 |= (0x2 << 4);
+	if (is_sep_sel_default) {
+		dmc0_cnt2 &= ~(0xf << 4);
+		dmc1_cnt2 &= ~(0xf << 4);
+		dmc0_cnt2 |= (0x2 << 4);
+		dmc1_cnt2 |= (0x2 << 4);
+	}
 
 	dmc0_cnt2 &= ~(0xf << 8);
 	dmc1_cnt2 &= ~(0xf << 8);
@@ -579,14 +580,58 @@ static int t6x_ddr_ssr_amplitude_get(void)
 	dmc0_cnt2 = ddr_ssr_access_sec(DMC0_DDR_PLL_CNTL2, 0x0, DMC_READ);
 	dmc1_cnt2 = ddr_ssr_access_sec(DMC1_DDR_PLL_CNTL2, 0x0, DMC_READ);
 
-	val0 = ((dmc0_cnt2 >> 4) & 0xf) * 500;
-	val1 = ((dmc1_cnt2 >> 4) & 0xf) * 500;
-
-	val0 = val0 * (dmc0_cnt2 >> 8 & 0xf) / 1000;
-	val1 = val1 * (dmc1_cnt2 >> 8 & 0xf) / 1000;
+	val0 = dmc0_cnt2 >> 8 & 0xf;
+	val1 = dmc1_cnt2 >> 8 & 0xf;
 
 	if (val0 != val1)
 		pr_err("amplitude is not same, dmc0:%d, dmc1:%d\n", val0, val1);
+
+	return val0;
+}
+
+static int t6x_ddr_ssr_dep_sel_set(unsigned char value)
+{
+	unsigned int dmc0_cnt2, dmc1_cnt2, status;
+
+	if (value < 1 || value > 12) {
+		pr_err("dep_sel set %d is invalid\n", value);
+		return -EINVAL;
+	}
+
+	status = t6x_ddr_ssr_enable_get();
+	if (status)
+		t6x_ddr_ssr_enable_set(0);
+
+	dmc0_cnt2 = ddr_ssr_access_sec(DMC0_DDR_PLL_CNTL2, 0x0, DMC_READ);
+	dmc1_cnt2 = ddr_ssr_access_sec(DMC1_DDR_PLL_CNTL2, 0x0, DMC_READ);
+
+	dmc0_cnt2 &= ~(0xf << 4);
+	dmc1_cnt2 &= ~(0xf << 4);
+
+	dmc0_cnt2 |= (value << 4);
+	dmc1_cnt2 |= (value << 4);
+
+	ddr_ssr_access_sec(DMC0_DDR_PLL_CNTL2, dmc0_cnt2, DMC_WRITE);
+	ddr_ssr_access_sec(DMC1_DDR_PLL_CNTL2, dmc1_cnt2, DMC_WRITE);
+
+	if (status)
+		t6x_ddr_ssr_enable_set(1);
+
+	return 0;
+}
+
+static int t6x_ddr_ssr_dep_sel_get(void)
+{
+	unsigned int dmc0_cnt2, dmc1_cnt2, val0, val1;
+
+	dmc0_cnt2 = ddr_ssr_access_sec(DMC0_DDR_PLL_CNTL2, 0x0, DMC_READ);
+	dmc1_cnt2 = ddr_ssr_access_sec(DMC1_DDR_PLL_CNTL2, 0x0, DMC_READ);
+
+	val0 = (dmc0_cnt2 >> 4) & 0xf;
+	val1 = (dmc1_cnt2 >> 4) & 0xf;
+
+	if (val0 != val1)
+		pr_err("dep_sel is not same, dmc0:%d, dmc1:%d\n", val0, val1);
 
 	return val0;
 }
@@ -605,6 +650,9 @@ static int t6x_ddr_ssr_control(unsigned char value, enum ddr_ssr_type type)
 	case AMPLITUDE_SET:
 		ret = t6x_ddr_ssr_amplitude_set(value);
 		break;
+	case DEP_SEL_SET:
+		ret = t6x_ddr_ssr_dep_sel_set(value);
+		break;
 	case ENABLE_GET:
 		ret = t6x_ddr_ssr_enable_get();
 		break;
@@ -613,6 +661,9 @@ static int t6x_ddr_ssr_control(unsigned char value, enum ddr_ssr_type type)
 		break;
 	case AMPLITUDE_GET:
 		ret = t6x_ddr_ssr_amplitude_get();
+		break;
+	case DEP_SEL_GET:
+		ret = t6x_ddr_ssr_dep_sel_get();
 		break;
 	default:
 		pr_err("invalid ssr handle\n");

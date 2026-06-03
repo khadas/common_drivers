@@ -670,6 +670,9 @@ static int tl1_acodec_dai_set_bias_level
 	(struct snd_soc_component *component,
 	enum snd_soc_bias_level level)
 {
+	struct tl1_acodec_priv *aml_acodec =
+	snd_soc_component_get_drvdata(component);
+
 	switch (level) {
 	case SND_SOC_BIAS_ON:
 		snd_soc_component_write(component, ACODEC_8, 0x3);
@@ -681,6 +684,8 @@ static int tl1_acodec_dai_set_bias_level
 		break;
 
 	case SND_SOC_BIAS_STANDBY:
+		regcache_mark_dirty(aml_acodec->to_acodec_regmap);
+		regcache_sync(aml_acodec->to_acodec_regmap);
 		snd_soc_component_cache_sync(component);
 		snd_soc_component_write(component, ACODEC_0, tl1_acodec_init_list[0].def);
 		snd_soc_component_write(component, ACODEC_8, tl1_acodec_init_list[8].def);

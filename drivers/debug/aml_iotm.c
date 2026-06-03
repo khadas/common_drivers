@@ -1082,6 +1082,7 @@ static void iotm_proc_init(void)
 			last_seg_size += iotm.bytes_per_trace - offset;
 
 		if (iotm_axi_addr_val < trace_buf_start || iotm_axi_addr_val > iotm.buf_end + 1) {
+			proc_remove(aml_iotm_trace);
 			vfree(iotm.saved_trace);
 			return;
 		}
@@ -1118,6 +1119,9 @@ static void watchdog_dump_trace(void)
 {
 	unsigned int val;
 	unsigned int count = 0;
+
+	if (!need_dump())
+		return;
 
 	count = readl(iotm.cssys_base + MONITOR_STATUS) & 0x1FFF;
 	if (count)

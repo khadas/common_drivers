@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 
+KBUILD_CFLAGS += -Wno-error=frame-larger-than=
+
 subdir-ccflags-y += "-D__module_param(name, type, perm)="
 subdir-ccflags-y += "-D__module_param_named(name, value, type, perm)="
 subdir-ccflags-y += "-D__module_param_array(name, type, nump, perm)="

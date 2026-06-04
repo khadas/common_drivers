@@ -641,12 +641,12 @@
 				status = "disabled";
 				clocks = <&xtal
 					&clkc CLKID_SYS_UART_A>;
-				clock-names = "clk_uart",
-					"clk_gate";
-				xtal_tick_en = <1>;
-				fifosize = <64>;
-				pinctrl-names = "default";
+				clock-names = "clk_uart", "clk_gate";
+				xtal_tick_en = <2>;
+				fifosize = < 64 >;
+				pinctrl-names = "default", "sleep";
 				pinctrl-0 = <&a_uart_pins1>;
+				pinctrl-1 = <&a_uart_sleep_pins1>;
 			};
 
 			uart_B: serial@7a000 {
@@ -658,8 +658,6 @@
 				clock-names = "clk_uart";
 				xtal_tick_en = <2>;
 				fifosize = < 64 >;
-				//pinctrl-names = "default";
-				/*pinctrl-0 = <&ao_uart_pins>;*/
 				support-sysrq = <1>;
 			};
 
@@ -673,8 +671,9 @@
 				clock-names = "clk_uart",
 						"clk_gate";
 				fifosize = < 64 >;
-				pinctrl-names = "default";
-				pinctrl-0 = <&c_uart_pins1>;
+				pinctrl-names = "default", "sleep";
+				pinctrl-0 = <&c_uart_pins5>;
+				pinctrl-1 = <&c_uart_sleep_pins5>;
 			};
 
 			uart_D: serial@7e000 {
@@ -687,8 +686,9 @@
 				clock-names = "clk_uart",
 						"clk_gate";
 				fifosize = < 64 >;
-				pinctrl-names = "default";
-				pinctrl-0 = <&d_uart_pins2>;
+				pinctrl-names = "default", "sleep";
+				pinctrl-0 = <&d_uart_ao_pins1>;
+				pinctrl-1 = <&d_uart_sleep_ao_pins1>;
 			};
 
 			uart_E: serial@80000 {
@@ -701,8 +701,9 @@
 				clock-names = "clk_uart",
 					"clk_gate";
 				fifosize = < 64 >;
-				pinctrl-names = "default";
+				pinctrl-names = "default", "sleep";
 				pinctrl-0 = <&e_uart_pins1>;
+				pinctrl-1 = <&e_uart_sleep_pins1>;
 			};
 
 			uart_F: serial@82000 {
@@ -715,8 +716,9 @@
 				clock-names = "clk_uart",
 					"clk_gate";
 				fifosize = < 64 >;
-				pinctrl-names = "default";
+				pinctrl-names = "default", "sleep";
 				pinctrl-0 = <&f_uart_pins1>;
+				pinctrl-1 = <&f_uart_sleep_pins1>;
 			};
 
 			eth_phy: mdio-multiplexer@28000 {
@@ -2433,6 +2435,14 @@
 		};
 	};
 
+	a_uart_sleep_pins1:a_sleep_uart1 {
+		mux {
+			groups = "GPIOB_4",
+				"GPIOB_5";
+			function = "gpio_periphs";
+		};
+	};
+
 	a_uart_pins2:a_uart2 {
 		mux {
 			groups = "uart_a_tx_c",
@@ -2440,6 +2450,14 @@
 			function = "uart_a";
 			bias-pull-up;
 			drive-strength-microamp = <3000>;
+		};
+	};
+
+	a_uart_sleep_pins2:a_sleep_uart2 {
+		mux {
+			groups = "GPIOC_0",
+				"GPIOC_1";
+			function = "gpio_periphs";
 		};
 	};
 
@@ -2453,6 +2471,14 @@
 		};
 	};
 
+	a_uart_sleep_pins3:a_sleep_uart3 {
+		mux {
+			groups = "GPIOD_0",
+				"GPIOD_1";
+			function = "gpio_periphs";
+		};
+	};
+
 	a_uart_pins4:a_uart4 {
 		mux {
 			groups = "uart_a_tx_x",
@@ -2460,6 +2486,32 @@
 			function = "uart_a";
 			bias-pull-up;
 			drive-strength-microamp = <3000>;
+		};
+	};
+
+	a_uart_sleep_pins4:a_sleep_uart4 {
+		mux {
+			groups = "GPIOX_0",
+				"GPIOX_1";
+			function = "gpio_periphs";
+		};
+	};
+
+	a_uart_pins5:a_uart5 {
+		mux {
+			groups = "uart_a_tx_m",
+				"uart_a_rx_m";
+			function = "uart_a";
+			bias-pull-up;
+			drive-strength-microamp = <3000>;
+		};
+	};
+
+	a_uart_sleep_pins5:a_sleep_uart5 {
+		mux {
+			groups = "GPIOM_0",
+				"GPIOM_1";
+			function = "gpio_periphs";
 		};
 	};
 
@@ -2473,6 +2525,14 @@
 		};
 	};
 
+	b_uart_sleep_pins1:b_sleep_uart1 {
+		mux {
+			groups = "GPIOC_2",
+				"GPIOC_3";
+			function = "gpio_periphs";
+		};
+	};
+
 	b_uart_pins2:b_uart2 {
 		mux {
 			groups = "uart_b_tx_a",
@@ -2480,6 +2540,14 @@
 			function = "uart_b";
 			bias-pull-up;
 			drive-strength-microamp = <3000>;
+		};
+	};
+
+	b_uart_sleep_pins2:b_sleep_uart2 {
+		mux {
+			groups = "GPIOA_0",
+				"GPIOA_1";
+			function = "gpio_periphs";
 		};
 	};
 
@@ -2493,6 +2561,14 @@
 		};
 	};
 
+	c_uart_sleep_pins1:c_sleep_uart1 {
+		mux {
+			groups = "GPIOC_2",
+				"GPIOC_3";
+			function = "gpio_periphs";
+		};
+	};
+
 	c_uart_pins2:c_uart2 {
 		mux {
 			groups = "uart_c_tx_x",
@@ -2500,6 +2576,14 @@
 			function = "uart_c";
 			bias-pull-up;
 			drive-strength-microamp = <3000>;
+		};
+	};
+
+	c_uart_sleep_pins2:c_sleep_uart2 {
+		mux {
+			groups = "GPIOX_2",
+				"GPIOX_3";
+			function = "gpio_periphs";
 		};
 	};
 
@@ -2513,7 +2597,15 @@
 		};
 	};
 
-	d_uart_pins1:d_uart1 {
+	c_uart_sleep_pins3:c_sleep_uart3 {
+		mux {
+			groups = "GPIOB_12",
+				"GPIOB_13";
+			function = "gpio_periphs";
+		};
+	};
+
+	c_uart_pins4:c_uart4 {
 		mux {
 			groups = "uart_d_tx_b",
 				"uart_d_rx_b";
@@ -2523,7 +2615,15 @@
 		};
 	};
 
-	d_uart_pins2:d_uart2 {
+	c_uart_sleep_pins4:c_sleep_uart4 {
+		mux {
+			groups = "GPIOM_8",
+				"GPIOM_9";
+			function = "gpio_periphs";
+		};
+	};
+
+	c_uart_pins5:c_uart5 {
 		mux {
 			groups = "uart_d_tx_d",
 				"uart_d_rx_d";
@@ -2533,13 +2633,13 @@
 		};
 	};
 
-	d_uart_pins3:d_uart3 {
+	c_uart_sleep_pins5:c_sleep_uart5 {
 		mux {
-			groups = "uart_d_tx_x",
-				"uart_d_rx_x";
-			function = "uart_d";
-			bias-pull-up;
-			drive-strength-microamp = <3000>;
+			groups = "GPIOM_2",
+				"GPIOM_3",
+				"GPIOM_4",
+				"GPIOM_5";
+			function = "gpio_periphs";
 		};
 	};
 
@@ -2555,13 +2655,13 @@
 		};
 	};
 
-	e_uart_pins2:e_uart2 {
+	e_uart_sleep_pins1:e_sleep_uart1 {
 		mux {
-			groups = "uart_e_tx_a",
-				"uart_e_rx_a";
-			function = "uart_e";
-			bias-pull-up;
-			drive-strength-microamp = <3000>;
+			groups = "GPIOB_8",
+				"GPIOB_9",
+				"GPIOB_11",
+				"GPIOB_12";
+			function = "gpio_periphs";
 		};
 	};
 
@@ -2572,6 +2672,14 @@
 			function = "uart_f";
 			bias-pull-up;
 			drive-strength-microamp = <3000>;
+		};
+	};
+
+	f_uart_sleep_pins1:f_sleep_uart1 {
+		mux {
+			groups = "GPIOM_4",
+				"GPIOM_5";
+			function = "gpio_periphs";
 		};
 	};
 
@@ -3179,3 +3287,261 @@
 		};
 	};
 };
+
+&aobus_pinctrl {
+
+	pwm_b_ao_pins1: pwm_b_ao_pins1 {
+		mux {
+			groups = "pwm_b_ao";
+			function = "pwm_b_ao";
+		};
+	};
+
+	pwm_c_ao_pins1: pwm_c_ao_pins1 {
+		mux {
+			groups = "pwm_c_ao0";
+			function = "pwm_c_ao";
+		};
+	};
+
+	pwm_c_ao_pins2: pwm_c_ao_pins2 {
+		mux {
+			groups = "pwm_c_ao9";
+			function = "pwm_c_ao";
+		};
+	};
+
+	pwm_e_ao_pins1: pwm_e_ao_pins1 {
+		mux {
+			groups = "pwm_e_ao";
+			function = "pwm_e_ao6";
+		};
+	};
+
+	pwm_g_ao_pins1: pwm_g_ao_pins1 {
+		mux {
+			groups = "pwm_g_ao";
+			function = "pwm_g_ao";
+		};
+	};
+
+	pwm_h_ao_pins1: pwm_h_ao_pins1 {
+		mux {
+			groups = "pwm_h_ao";
+			function = "pwm_h_ao";
+		};
+	};
+
+	pwm_i_ao_pins1: pwm_i_ao_pins1 {
+		mux {
+			groups = "pwm_i_ao";
+			function = "pwm_i_ao";
+		};
+	};
+
+	pwm_ao_j_pins1: pwm_ao_j_pins1 {
+		mux {
+			groups = "pwm_j_ao";
+			function = "pwm_j_ao";
+		};
+	};
+
+	pwm_ao_j_pins2: pwm_ao_j_pins2 {
+		mux {
+			groups = "pwm_j_ao2";
+			function = "pwm_j_ao";
+		};
+	};
+
+	pwm_ao_k_pins1: pwm_ao_k_pins1 {
+		mux {
+			groups = "pwm_k_ao";
+			function = "pwm_k_ao";
+		};
+	};
+
+	pwm_ao_k_pins2: pwm_ao_k_pins2 {
+		mux {
+			groups = "pwm_k_ao_ao";
+			function = "pwm_k_ao";
+		};
+	};
+
+	pwm_l_ao_pins1: pwm_l_ao_pins1 {
+		mux {
+			groups = "pwm_l_ao";
+			function = "pwm_l_ao";
+		};
+	};
+
+	pwm_m_ao_pins1: pwm_m_ao_pins1 {
+		mux {
+			groups = "pwm_m_ao";
+			function = "pwm_m_ao";
+		};
+	};
+
+	pwm_n_ao_pins1: pwm_n_ao_pins1 {
+		mux {
+			groups = "pwm_n_ao3";
+			function = "pwm_n_ao";
+		};
+	};
+
+	pwm_n_ao_pins2: pwm_n_ao_pins2 {
+		mux {
+			groups = "pwm_n_ao10";
+			function = "pwm_n_ao";
+		};
+	};
+
+	i2c0_master_ao_pins1:i2c0_ao_pins1 {
+		mux {
+			groups = "i2cm_a_scl_ao0",
+				"i2cm_a_sda_ao1";
+			function = "i2c0";
+			bias-disable;
+			drive-strength-microamp = <3000>;
+		};
+	};
+
+	i2c0_master_ao_sleep_pins1:i2c0_ao_sleep_pins1 {
+		mux {
+			groups = "GPIOAO_0", "GPIOAO_1";
+			function = "gpio_periphs";
+			input-enable;
+		};
+	};
+
+	i2c1_master_ao_pins1:i2c1_ao_pins1 {
+		mux {
+			groups = "i2cm_b_scl_ao3",
+				"i2cm_b_sda_ao2";
+			function = "i2c1";
+			bias-disable;
+			drive-strength-microamp = <3000>;
+		};
+	};
+
+	i2c1_master_ao_sleep_pins1:i2c1_ao_sleep_pins1 {
+		mux {
+			groups = "GPIOAO_2", "GPIOAO_3";
+			function = "gpio_periphs";
+			input-enable;
+		};
+	};
+
+	i2c1_master_ao_pins2:i2c1_ao_pins2 {
+		mux {
+			groups = "i2cm_b_scl_ao11",
+				"i2cm_b_sda_ao10";
+			function = "i2c1";
+			bias-disable;
+			drive-strength-microamp = <3000>;
+		};
+	};
+
+	i2c1_master_ao_sleep_pins2:i2c1_ao_sleep_pins2 {
+		mux {
+			groups = "GPIOAO_10", "GPIOAO_11";
+			function = "gpio_periphs";
+			input-enable;
+		};
+	};
+
+	i2c2_master_ao_pins1:i2c2_ao_pins1 {
+		mux {
+			groups = "i2cm_c_scl_ao6",
+				"i2cm_c_sda_ao7";
+			function = "i2c2";
+			bias-disable;
+			drive-strength-microamp = <3000>;
+		};
+	};
+
+	i2c2_master_ao_sleep_pins1:i2c2_ao_sleep_pins1 {
+		mux {
+			groups = "GPIOAO_6", "GPIOAO_7";
+			function = "gpio_periphs";
+			input-enable;
+		};
+	};
+
+	d_uart_ao_pins1:d_ao_uart1 {
+		mux {
+			groups = "uart_d_rx",
+				"uart_d_tx";
+			function = "uart_d_ao";
+			bias-pull-up;
+			drive-strength-microamp = <3000>;
+		};
+	};
+
+	d_uart_sleep_ao_pins1:d_sleep_ao_uart1 {
+		mux {
+			groups = "GPIOAO_12",
+				"GPIOAO_13";
+			function = "gpio_periphs";
+		};
+	};
+
+	e_uart_ao_pins2:e_ao_uart2 {
+		mux {
+			groups = "uart_e_rx_ao1",
+				"uart_e_tx_ao0";
+			function = "uart_e_ao";
+			bias-pull-up;
+			drive-strength-microamp = <3000>;
+		};
+	};
+
+	e_uart_sleep_ao_pins2:e_sleep_ao_uart2 {
+		mux {
+			groups = "GPIOAO_0",
+				"GPIOAO_1";
+			function = "gpio_periphs";
+		};
+	};
+
+	e_uart_ao_pins3:e_ao_uart3 {
+		mux {
+			groups = "uart_e_rx_ao11",
+				"uart_e_tx_ao10",
+				"uart_e_cts_ao12",
+				"uart_e_rts_ao13";
+			function = "uart_e_ao";
+			bias-pull-up;
+			drive-strength-microamp = <3000>;
+		};
+	};
+
+	e_uart_sleep_ao_pins3:e_sleep_ao_uart3 {
+		mux {
+			groups = "GPIOAO_10",
+				"GPIOAO_11",
+				"GPIOAO_12",
+				"GPIOAO_13";
+			function = "gpio_periphs";
+		};
+	};
+
+	f_uart_ao_pins2:f_ao_uart2 {
+		mux {
+			groups = "uart_f_rx_ao3",
+				"uart_f_tx_ao2";
+			function = "uart_f_ao";
+			bias-pull-up;
+			drive-strength-microamp = <3000>;
+		};
+	};
+
+	f_uart_sleep_ao_pins2:f_sleep_ao_uart2 {
+		mux {
+			groups = "GPIOAO_2",
+				"GPIOAO_3";
+			function = "gpio_periphs";
+		};
+	};
+};
+
+#include "mesonc4_cpufreq.dtsi"

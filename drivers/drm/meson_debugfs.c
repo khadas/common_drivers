@@ -77,7 +77,14 @@ static ssize_t osd_fbdump_read(struct file *filp, char __user *buf,
 {
 	ssize_t count;
 	struct drm_plane *plane = filp->private_data;
-	struct am_osd_plane *amp = to_am_osd_plane(plane);
+	struct am_osd_plane *amp;
+
+	if (!plane)
+		return -EINVAL;
+
+	amp = to_am_osd_plane(plane);
+	if (!amp)
+		return -EINVAL;
 
 	count = simple_read_from_buffer(buf, size, ppos, amp->vir_addr,
 					amp->dump_size);
@@ -87,9 +94,14 @@ static ssize_t osd_fbdump_read(struct file *filp, char __user *buf,
 static int osd_fbdump_release(struct inode *inode, struct file *filp)
 {
 	struct drm_plane *plane = filp->private_data;
-	struct am_osd_plane *amp = to_am_osd_plane(plane);
+	struct am_osd_plane *amp;
 
-	if (amp->bflg)
+	if (!plane)
+		return 0;
+
+	amp = to_am_osd_plane(plane);
+
+	if (amp && amp->bflg)
 		meson_drm_unmap_phyaddr(amp->vir_addr);
 
 	return 0;
@@ -107,9 +119,15 @@ static int osd_fbdump_open(struct inode *inode, struct file *filp)
 	struct meson_drm *priv;
 	struct meson_vpu_sub_pipeline_state *mvps;
 	struct drm_plane *plane = inode->i_private;
-	struct am_osd_plane *amp = to_am_osd_plane(plane);
+	struct am_osd_plane *amp;
 
-	filp->private_data = inode->i_private;
+	if (!plane)
+		return 0;
+
+	amp = to_am_osd_plane(plane);
+	if (!amp)
+		return 0;
+	filp->private_data = plane;
 	priv = plane->dev->dev_private;
 	index = amp->plane_index;
 	crtc_index = priv->pipeline->osd_crtc_index[index];
@@ -169,6 +187,9 @@ static int meson_regdump_open(struct inode *inode, struct file *file)
 {
 	struct drm_crtc *crtc = inode->i_private;
 
+	if (!crtc)
+		return -EINVAL;
+
 	return single_open(file, meson_regdump_show, crtc);
 }
 
@@ -195,6 +216,9 @@ static int meson_blank_open(struct inode *inode, struct file *file)
 {
 	struct drm_crtc *crtc = inode->i_private;
 
+	if (!crtc)
+		return -EINVAL;
+
 	return single_open(file, meson_blank_show, crtc);
 }
 
@@ -203,8 +227,17 @@ static ssize_t meson_blank_write(struct file *file, const char __user *ubuf,
 {
 	char buf[4];
 	struct seq_file *sf = file->private_data;
-	struct drm_crtc *crtc = sf->private;
-	struct am_meson_crtc *amc = to_am_meson_crtc(crtc);
+	struct drm_crtc *crtc;
+	struct am_meson_crtc *amc;
+
+	if (!sf)
+		return -EINVAL;
+
+	crtc = sf->private;
+	if (!crtc)
+		return -EINVAL;
+
+	amc = to_am_meson_crtc(crtc);
 
 	if (len > sizeof(buf) - 1)
 		return -EINVAL;
@@ -265,8 +298,17 @@ static ssize_t meson_osd_reverse_write(struct file *file,
 {
 	char buf[4];
 	struct seq_file *sf = file->private_data;
-	struct drm_plane *plane = sf->private;
-	struct am_osd_plane *amp = to_am_osd_plane(plane);
+	struct drm_plane *plane;
+	struct am_osd_plane *amp;
+
+	if (!sf)
+		return -EINVAL;
+
+	plane = sf->private;
+	if (!plane)
+		return -EINVAL;
+
+	amp = to_am_osd_plane(plane);
 
 	if (len > sizeof(buf) - 1)
 		return -EINVAL;
@@ -317,6 +359,9 @@ static int meson_osd_blend_bypass_open(struct inode *inode, struct file *file)
 {
 	struct drm_plane *plane = inode->i_private;
 
+	if (!plane)
+		return -EINVAL;
+
 	return single_open(file, meson_osd_blend_bypass_show, plane);
 }
 
@@ -326,8 +371,17 @@ static ssize_t meson_osd_blend_bypass_write(struct file *file,
 {
 	char buf[4];
 	struct seq_file *sf = file->private_data;
-	struct drm_plane *plane = sf->private;
-	struct am_osd_plane *amp = to_am_osd_plane(plane);
+	struct drm_plane *plane;
+	struct am_osd_plane *amp;
+
+	if (!sf)
+		return -EINVAL;
+
+	plane = sf->private;
+	if (!plane)
+		return -EINVAL;
+
+	amp = to_am_osd_plane(plane);
 
 	if (len > sizeof(buf) - 1)
 		return -EINVAL;
@@ -384,8 +438,17 @@ static ssize_t meson_osd_read_port_write(struct file *file,
 	char buf[16];
 	long val;
 	struct seq_file *sf = file->private_data;
-	struct drm_plane *plane = sf->private;
-	struct am_osd_plane *amp = to_am_osd_plane(plane);
+	struct drm_plane *plane;
+	struct am_osd_plane *amp;
+
+	if (!sf)
+		return -EINVAL;
+
+	plane = sf->private;
+	if (!plane)
+		return -EINVAL;
+
+	amp = to_am_osd_plane(plane);
 
 	if (len > sizeof(buf) - 1)
 		return -EINVAL;
@@ -481,9 +544,15 @@ static ssize_t meson_reg_debug_write(struct file *file, const char __user *ubuf,
 	unsigned int reg_addr, reg_val, crtc_idx = 0;
 	char *bufp, *parm[8] = {NULL};
 	struct seq_file *sf = file->private_data;
-	struct drm_crtc *crtc =	sf->private;
+	struct drm_crtc *crtc;
 	struct device *dev;
 
+	if (!sf) {
+		DRM_ERROR("sf null pointer error!\n");
+		return -EINVAL;
+	}
+
+	crtc = sf->private;
 	if (!crtc || !crtc->dev || !crtc->dev->dev) {
 		DRM_ERROR("null pointer error!\n");
 		return -EINVAL;
@@ -657,7 +726,12 @@ void meson_debugfs_init(struct drm_minor *minor)
 {
 	struct drm_crtc *crtc;
 	struct drm_plane *plane;
-	struct drm_device *dev = minor->dev;
+	struct drm_device *dev;
+
+	if (!minor || !minor->dev)
+		return;
+
+	dev = minor->dev;
 
 	drm_debugfs_create_files(meson_debugfs_list,
 				       ARRAY_SIZE(meson_debugfs_list),

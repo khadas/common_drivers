@@ -2702,8 +2702,13 @@ void meson_video_plane_async_update(struct drm_plane *plane,
 	}
 
 	new_state = drm_atomic_get_new_plane_state(state, plane);
-	if (!new_state || !new_state->state) {
-		DRM_ERROR("atomic state is NULL![%p %p]\n", new_state, new_state->state);
+	if (!new_state) {
+		DRM_ERROR("plane state is NULL!\n");
+		return;
+	}
+
+	if (!new_state->state) {
+		DRM_ERROR("atomic state is NULL!\n");
 		return;
 	}
 

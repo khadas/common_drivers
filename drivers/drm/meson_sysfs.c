@@ -300,15 +300,21 @@ static const struct attribute_group vpu_attr_group = {
 static int meson_drm_trigger_atomic_commit(struct drm_minor *minor)
 {
 	struct drm_modeset_acquire_ctx ctx;
-	int err;
 	struct drm_atomic_state *state = ERR_PTR(-EINVAL);
+	struct drm_device *dev;
+	int err;
 
-	DRM_MODESET_LOCK_ALL_BEGIN(minor->dev, ctx, 0, err);
-	state = drm_atomic_helper_duplicate_state(minor->dev, &ctx);
+	if (!minor || !minor->dev)
+		return -EINVAL;
+
+	dev = minor->dev;
+
+	DRM_MODESET_LOCK_ALL_BEGIN(dev, ctx, 0, err);
+	state = drm_atomic_helper_duplicate_state(dev, &ctx);
 	if (IS_ERR(state))
 		return -EFAULT;
 	err = drm_atomic_helper_commit_duplicated_state(state, &ctx);
-	DRM_MODESET_LOCK_ALL_END(minor->dev, ctx, err);
+	DRM_MODESET_LOCK_ALL_END(dev, ctx, err);
 	if (IS_ERR(state))
 		return -EFAULT;
 	drm_atomic_state_put(state);
@@ -1184,6 +1190,9 @@ static ssize_t state_show(struct file *filp, struct kobject *kobj,
 	struct drm_printer p;
 	ssize_t ret;
 
+	if (!minor || !minor->dev)
+		return -ENODEV;
+
 	iter.data = buf;
 	iter.start = off;
 	iter.remain = count;
@@ -1412,10 +1421,16 @@ static ssize_t crtc_mode_store(struct file *filp, struct kobject *kobj,
 	struct am_meson_crtc *am_crtc;
 	struct device *dev_ = kobj_to_dev(kobj);
 	struct drm_minor *minor = dev_get_drvdata(dev_);
-	struct drm_device *dev = minor->dev;
-	struct meson_drm *private = dev->dev_private;
+	struct drm_device *dev;
+	struct meson_drm *private;
 	int crtc_index = *(int *)attr->private;
 	struct drm_atomic_state *state;
+
+	if (!minor || !minor->dev)
+		return -ENODEV;
+
+	dev = minor->dev;
+	private = dev->dev_private;
 
 	crtc = &private->crtcs[crtc_index]->base;
 	am_crtc = to_am_meson_crtc(crtc);
@@ -1480,9 +1495,15 @@ static ssize_t crtc_mode_show(struct file *filp, struct kobject *kobj,
 	struct drm_display_mode *mode;
 	struct device *dev_ = kobj_to_dev(kobj);
 	struct drm_minor *minor = dev_get_drvdata(dev_);
-	struct drm_device *dev = minor->dev;
-	struct meson_drm *private = dev->dev_private;
+	struct drm_device *dev;
+	struct meson_drm *private;
 	int crtc_index = *(int *)attr->private;
+
+	if (!minor || !minor->dev)
+		return -ENODEV;
+
+	dev = minor->dev;
+	private = dev->dev_private;
 
 	crtc = &private->crtcs[crtc_index]->base;
 	am_crtc = to_am_meson_crtc(crtc);
@@ -1507,10 +1528,16 @@ static ssize_t hdmitx_attr_store(struct file *filp, struct kobject *kobj,
 	struct am_hdmitx_connector_state *am_conn_state;
 	struct device *dev_ = kobj_to_dev(kobj);
 	struct drm_minor *minor = dev_get_drvdata(dev_);
-	struct drm_device *dev = minor->dev;
-	struct meson_drm *private = dev->dev_private;
+	struct drm_device *dev;
+	struct meson_drm *private;
 	int crtc_index = *(int *)attr->private;
 	bool found = false;
+
+	if (!minor || !minor->dev)
+		return -ENODEV;
+
+	dev = minor->dev;
+	private = dev->dev_private;
 
 	crtc = &private->crtcs[crtc_index]->base;
 	memset(attr_str, 0, sizeof(attr_str));
@@ -1578,10 +1605,16 @@ static ssize_t hdmitx_attr_show(struct file *filp, struct kobject *kobj,
 	struct am_hdmitx_connector_state *am_conn_state;
 	struct device *dev_ = kobj_to_dev(kobj);
 	struct drm_minor *minor = dev_get_drvdata(dev_);
-	struct drm_device *dev = minor->dev;
-	struct meson_drm *private = dev->dev_private;
+	struct drm_device *dev;
+	struct meson_drm *private;
 	int crtc_index = *(int *)attr->private;
 	bool found = false;
+
+	if (!minor || !minor->dev)
+		return -ENODEV;
+
+	dev = minor->dev;
+	private = dev->dev_private;
 
 	crtc = &private->crtcs[crtc_index]->base;
 	if (off > 0)

@@ -30,10 +30,16 @@ bool dptx_get_hdcptx_result(struct hdcptx_common *hdcptx_comm, int hdcp_type)
 int dptx_hdcptx_get_hdcprx_ver(struct hdcptx_common *hdcptx_comm)
 {
 	int ret = 0;
-	struct dptx_hw_common *hw_comm = hdcptx_comm->bind_hw_comm;
+	struct dptx_hw_common *hw_comm = NULL;
 
-	if (!hdcptx_comm || !hw_comm) {
+	if (!hdcptx_comm) {
 		DPTX_ERROR("hdcptx_comm is NULL\n");
+		return -EINVAL;
+	}
+
+	hw_comm = hdcptx_comm->bind_hw_comm;
+	if (!hw_comm) {
+		DPTX_ERROR("hw_comm is NULL\n");
 		return -EINVAL;
 	}
 	/*

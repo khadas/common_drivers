@@ -675,7 +675,8 @@ static void drm_hdcptx_key_notify(struct work_struct *work)
 	}
 	tx_comm = p_hdcp->bind_instance;
 
-	tx_comm->hdcptx_comm.tx_hdcp_cb.hdcp_notify(tx_comm->hdcptx_comm.tx_hdcp_cb.data,
+	if (tx_comm->hdcptx_comm.tx_hdcp_cb.hdcp_notify)
+		tx_comm->hdcptx_comm.tx_hdcp_cb.hdcp_notify(tx_comm->hdcptx_comm.tx_hdcp_cb.data,
 		HDCP_KEY_UPDATE, HDCP_AUTH_UNKNOWN);
 }
 

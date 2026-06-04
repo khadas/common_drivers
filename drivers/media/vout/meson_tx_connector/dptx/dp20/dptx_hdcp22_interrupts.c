@@ -955,16 +955,16 @@ static void dptx_hdcp1x_auth_start(struct hdcptx21_core *p_hdcp)
 static void dptx_hdcptx_auth_start(struct hdcptx21_core *p_hdcp)
 {
 	enum hdcp_ver_t hdcp_mode;
-	struct hdcptx_common *hdcp_comm = p_hdcp->bind_hdcptx_comm;
+	struct hdcptx_common *hdcp_comm = NULL;
 
 	if (!p_hdcp) {
 		DPTX_ERROR("NULL hdcp_private instance\n");
 		return;
 	}
 
+	hdcp_comm = p_hdcp->bind_hdcptx_comm;
 	hdcp_mode = p_hdcp->req_hdcp_ver;
 	if (hdcp_mode != HDCP_VER_NONE) {
-		hdcp_mode = p_hdcp->req_hdcp_ver;
 		if (p_hdcp->hdcptx_enabled) {
 			dptx_hdcptx_reset_ksv_fifo(p_hdcp);
 			//move to dptx_hw.c
@@ -1199,13 +1199,15 @@ static void dptx_hdcptx_reset(struct hdcptx21_core *p_hdcp)
 
 static enum hdcp_ver_t dptx_hdcp_check_ds_hdcp2ver(struct hdcptx21_core *p_hdcp)
 {
-	enum hdcp_ver_t hdcp_type = HDCP_VER_NONE;
+	enum hdcp_ver_t hdcp_type = HDCP_VER_HDCP1X;
+#ifdef CONFIG_xxx
 	enum ddc_err_t ddc_err = DDC_ERR_NONE;
 	u8 cap_val = 0;
 
-	//todo aux read rxcap hdcpver
-	//ddc_err = hdmitx_ddcm_read(0, DDC_HDCP_DEVICE_ADDR, REG_DDC_HDCP_VERSION, &cap_val,
-	//			   1, TPI_DDC_CMD_SEQUENTIAL_READ);
+	/* todo: aux read rxcap hdcpver */
+	/* ddc_err = hdmitx_ddcm_read(0, DDC_HDCP_DEVICE_ADDR, REG_DDC_HDCP_VERSION, &cap_val,
+	 *			       1, TPI_DDC_CMD_SEQUENTIAL_READ);
+	 */
 
 	if (ddc_err == DDC_ERR_NONE) {
 		if (cap_val == 0x04)
@@ -1215,6 +1217,7 @@ static enum hdcp_ver_t dptx_hdcp_check_ds_hdcp2ver(struct hdcptx21_core *p_hdcp)
 	} else {
 		dptx_hdcptx_update_failures(p_hdcp, HDCP_FAIL_DDC_NACK);
 	}
+#endif
 	return hdcp_type;
 }
 
@@ -2120,8 +2123,7 @@ static void dptx_hdcptx_debug_func(void *hdcptx_instance, const char *buf)
 		DPTX_INFO("set en_fake_rcv_id :%lu\n", en_fake_rcv_id);
 	} else if (strncmp(buf, "hdcp_timeout", 12) == 0) {
 		ret = kstrtoul(buf + 12, 10, &value);
-		if (p_hdcp)
-			p_hdcp->up_hdcp_timeout_sec = value;
+		p_hdcp->up_hdcp_timeout_sec = value;
 	} else if (strncmp(buf, "avmute_ms", 9) == 0) {
 		ret = kstrtoul(buf + 9, 10, &value);
 		avmute_ms = value;
@@ -2171,16 +2173,12 @@ static void dptx_hdcptx_debug_func(void *hdcptx_instance, const char *buf)
 			p_hdcp->is_passthrough_switch = !!value;
 		}
 	} else if (strncmp(buf, "not_restart_hdcp", 16) == 0) {
-		if (!p_hdcp)
-			return;
 		if (isdigit(buf[16])) {
 			value = buf[16] - '0';
 			DPTX_INFO("set not_restart_hdcp as %d\n", value);
 			hdcptx_comm->not_restart_hdcp = !!value;
 		}
 	} else if (strncmp(buf, "hdcp_delay", 10) == 0) {
-		if (!p_hdcp)
-			return;
 		ret = kstrtoul(buf + 10, 10, &value);
 		DPTX_INFO("hdcp_delay :%d\n", value);
 		hdcptx_comm->hdcp_debug_delay = value;

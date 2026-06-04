@@ -2384,6 +2384,7 @@ static void dummy_venc_dts_config(struct device_node *of_node,
 {
 	unsigned int temp;
 	int ret;
+	u32 dummy_type;
 
 	if (!of_node)
 		return;
@@ -2391,7 +2392,9 @@ static void dummy_venc_dts_config(struct device_node *of_node,
 		return;
 
 	ret = of_property_read_u32(of_node, "default_venc_index", &temp);
-	of_property_read_u32(of_node, "dummy_venc_type", &dummy_venc_type);
+	if (!of_property_read_u32(of_node, "dummy_venc_type", &dummy_type))
+		dummy_venc_type = dummy_type;
+
 	if (ret == 0) {
 		vdata->default_venc_index = temp;
 #ifndef CONFIG_AMLOGIC_ZAPPER_CUT

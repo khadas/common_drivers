@@ -786,8 +786,11 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 			char c;
 
 			token = strsep(&cur, delim);
+			if (!token)
+				return count;
+
 			c = *token;
-			if (c != 'd' || c != 's' || c != 'a')
+			if (c != 'd' && c != 's' && c != 'a')
 				c = 'a';
 			dptx_hw_cntl(&tx_comm->hw_comm->hw_base, DP_MST_COMPARE_0_1, &c, NULL);
 		}

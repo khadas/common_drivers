@@ -170,12 +170,15 @@ int dptx_get_mode_list(struct dptx_common *tx_comm, struct tx_timing **timing_li
 	}
 
 	len = disp_id_cap->timing_count + prxcap->VIC_count + prxcap->vesa_timing_count;
-	if (len > 0) {
-		dptx_timings = vzalloc(len * sizeof(struct tx_timing));
-		if (!dptx_timings) {
-			DPTX_ERROR("dptx_timing alloc fail\n");
-			goto out;
-		}
+	if (len <= 0) {
+		DPTX_ERROR("No valid timings found, len is %d\n", len);
+		goto out;
+	}
+
+	dptx_timings = vzalloc(len * sizeof(struct tx_timing));
+	if (!dptx_timings) {
+		DPTX_ERROR("dptx_timing alloc fail\n");
+		goto out;
 	}
 
 	/* step1: only select VIC which is supported in EDID */

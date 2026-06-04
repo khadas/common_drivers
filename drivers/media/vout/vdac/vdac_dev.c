@@ -312,9 +312,10 @@ static void vdac_enable_avout_atv(bool on)
 
 			/*Cdac pwd*/
 			vdac_ctrl_config(1, reg_cntl1, 3);
-			/* enable AFE output buffer */
-			if (s_vdac_data->cpu_id < VDAC_CPU_G12AB)
-				vdac_ctrl_config(0, reg_cntl0, 10);
+			/* Because G12AB is the oldest registered chip, delete the strategy below */
+//			/* enable AFE output buffer */
+//			if (s_vdac_data->cpu_id < VDAC_CPU_G12AB)
+//				vdac_ctrl_config(0, reg_cntl0, 10);
 			vdac_ctrl_config(1, reg_cntl0, 0);
 			vdac_ctrl_config(1, reg_cntl0, 24);
 		}
@@ -329,9 +330,10 @@ static void vdac_enable_avout_atv(bool on)
 			vdac_ctrl_config(0, reg_cntl0, 9);
 
 			vdac_ctrl_config(0, reg_cntl0, 0);
-			/* Disable AFE output buffer */
-			if (s_vdac_data->cpu_id < VDAC_CPU_G12AB)
-				vdac_ctrl_config(0, reg_cntl0, 10);
+			/* Because G12AB is the oldest registered chip, delete the strategy below */
+//			/* Disable AFE output buffer */
+//			if (s_vdac_data->cpu_id < VDAC_CPU_G12AB)
+//				vdac_ctrl_config(0, reg_cntl0, 10);
 			/* disable dac output */
 			vdac_ctrl_config(0, reg_cntl1, 3);
 		}
@@ -365,8 +367,9 @@ static void vdac_enable_dtv_demod(bool on)
 		} else {
 			vdac_ctrl_config(1, reg_cntl0, 9);
 			vdac_ctrl_config(1, reg_cntl1, 3);
-			if (s_vdac_data->cpu_id < VDAC_CPU_G12AB)
-				vdac_ctrl_config(0, reg_cntl0, 10);
+			/* Because G12AB is the oldest registered chip, delete the strategy below */
+//			if (s_vdac_data->cpu_id < VDAC_CPU_G12AB)
+//				vdac_ctrl_config(0, reg_cntl0, 10);
 			vdac_ctrl_config(1, reg_cntl0, 0);
 			vdac_ctrl_config(1, reg_cntl0, 24);
 		}
@@ -408,8 +411,9 @@ static void vdac_enable_avout_av(bool on)
 			vdac_ctrl_config(1, reg_cntl0, 24);
 			vdac_ctrl_config(1, reg_cntl0, 9);
 			vdac_ctrl_config(1, reg_cntl1, 3);
-			if (s_vdac_data->cpu_id < VDAC_CPU_G12AB)
-				vdac_ctrl_config(1, reg_cntl0, 10);
+			/* Because G12AB is the oldest registered chip, delete the strategy below */
+//			if (s_vdac_data->cpu_id < VDAC_CPU_G12AB)
+//				vdac_ctrl_config(1, reg_cntl0, 10);
 			if (s_vdac_data->cpu_id == VDAC_CPU_TL1 ||
 				s_vdac_data->cpu_id == VDAC_CPU_TM2) {
 				/*[6][8]bypass buffer enable*/
@@ -434,9 +438,10 @@ static void vdac_enable_avout_av(bool on)
 				vdac_ctrl_config(0, reg_cntl1, 8);
 			}
 
-			/* Disable AFE output buffer */
-			if (s_vdac_data->cpu_id < VDAC_CPU_G12AB)
-				vdac_ctrl_config(0, reg_cntl0, 10);
+			/* Because G12AB is the oldest registered chip, delete the strategy below */
+//			/* Disable AFE output buffer */
+//			if (s_vdac_data->cpu_id < VDAC_CPU_G12AB)
+//				vdac_ctrl_config(0, reg_cntl0, 10);
 			/* disable dac output */
 			vdac_ctrl_config(0, reg_cntl1, 3);
 		}
@@ -464,8 +469,9 @@ static void vdac_enable_cvbs_out(bool on)
 			vdac_ctrl_config(1, reg_cntl0, 0);
 			vdac_ctrl_config(1, reg_cntl0, 24);
 			vdac_ctrl_config(1, reg_cntl0, 9);
-			if (s_vdac_data->cpu_id < VDAC_CPU_G12AB)
-				vdac_ctrl_config(0, reg_cntl0, 10);
+			/* Because G12AB is the oldest registered chip, delete the strategy below */
+//			if (s_vdac_data->cpu_id < VDAC_CPU_G12AB)
+//				vdac_ctrl_config(0, reg_cntl0, 10);
 		}
 	} else {
 		if (s_vdac_data->cpu_id >= VDAC_CPU_T5M) {

@@ -374,10 +374,16 @@ static void dptx_irq_nb_init(struct dptx_hw_common *tx_comm)
 
 static void dptx_hdcp22_init(struct dptx_hw_common *tx_comm)
 {
-	tx_comm->dp_hdcp = kzalloc(sizeof(*tx_comm->dp_hdcp), GFP_KERNEL);
+	if (!tx_comm) {
+		DPTX_ERROR("tx_comm is NULL!\n");
+		return;
+	}
 
-	if (!tx_comm->dp_hdcp)
-		DPTX_INFO("struct dptx_hdcp is null!!!\n");
+	tx_comm->dp_hdcp = kzalloc(sizeof(*tx_comm->dp_hdcp), GFP_KERNEL);
+	if (!tx_comm->dp_hdcp) {
+		DPTX_ERROR("struct dptx_hdcp alloc failed!\n");
+		return;
+	}
 
 	/* txcap must use the fixed value */
 	tx_comm->dp_hdcp->txcap = 0x20000;

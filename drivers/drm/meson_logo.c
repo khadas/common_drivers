@@ -387,15 +387,18 @@ static int am_meson_logo_init_fb(struct drm_device *dev,
 	memcpy(slogo, &logo[VPP0], sizeof(struct am_meson_logo));
 	if (idx == VPP0) {
 #ifdef CONFIG_AMLOGIC_VOUT_SERVE
-		strcpy(slogo->outputmode, get_vout_mode_uboot());
+		strscpy(slogo->outputmode, get_vout_mode_uboot(),
+		sizeof(slogo->outputmode));
 #endif
 	} else if (idx == VPP1) {
 #ifdef CONFIG_AMLOGIC_VOUT2_SERVE
-		strcpy(slogo->outputmode, get_vout2_mode_uboot());
+		strscpy(slogo->outputmode, get_vout2_mode_uboot(),
+		sizeof(slogo->outputmode));
 #endif
 	} else if (idx == VPP2) {
 #ifdef CONFIG_AMLOGIC_VOUT3_SERVE
-		strcpy(slogo->outputmode, get_vout3_mode_uboot());
+		strscpy(slogo->outputmode, get_vout3_mode_uboot(),
+		sizeof(slogo->outputmode));
 #endif
 	}
 
@@ -539,7 +542,7 @@ static int am_meson_drm_set_config(struct drm_mode_set *set,
 	struct meson_drm *private = crtc->dev->dev_private;
 	struct am_meson_crtc_state *meson_crtc_state;
 	struct am_osd_plane *osd_plane;
-	struct am_meson_fb *meson_fb;
+	struct am_meson_fb *meson_fb = NULL;
 	int hdisplay, vdisplay, ret;
 	unsigned int zpos = OSD_PLANE_BEGIN_ZORDER;
 
@@ -547,24 +550,26 @@ static int am_meson_drm_set_config(struct drm_mode_set *set,
 	if (IS_ERR(crtc_state))
 		return PTR_ERR(crtc_state);
 
-	meson_fb = to_am_meson_fb(set->fb);
 	meson_crtc_state = to_am_meson_crtc_state(crtc_state);
-	/*logo init without waiting for VBlank.*/
-	meson_crtc_state->nonblock_by_vblank = true;
-	if (meson_fb->logo->vpp_index == VPP0) {
+	if (set->fb) {
+		meson_fb = to_am_meson_fb(set->fb);
+		/*logo init without waiting for VBlank.*/
+		meson_crtc_state->nonblock_by_vblank = true;
+		if (meson_fb->logo->vpp_index == VPP0) {
 #ifdef CONFIG_AMLOGIC_VOUT_SERVE
-		meson_crtc_state->uboot_mode_init = get_vout_mode_uboot_state();
+			meson_crtc_state->uboot_mode_init = get_vout_mode_uboot_state();
 #endif
-	} else if (meson_fb->logo->vpp_index == VPP1) {
+		} else if (meson_fb->logo->vpp_index == VPP1) {
 #ifdef CONFIG_AMLOGIC_VOUT2_SERVE
-		meson_crtc_state->uboot_mode_init = get_vout2_mode_uboot_state();
+			meson_crtc_state->uboot_mode_init = get_vout2_mode_uboot_state();
 #endif
-	} else if (meson_fb->logo->vpp_index == VPP2) {
+		} else if (meson_fb->logo->vpp_index == VPP2) {
 #ifdef CONFIG_AMLOGIC_VOUT3_SERVE
-		meson_crtc_state->uboot_mode_init = get_vout3_mode_uboot_state();
+			meson_crtc_state->uboot_mode_init = get_vout3_mode_uboot_state();
 #endif
+		}
+		DRM_DEBUG("uboot_mode_init=%d\n", meson_crtc_state->uboot_mode_init);
 	}
-	DRM_DEBUG("uboot_mode_init=%d\n", meson_crtc_state->uboot_mode_init);
 
 	osd_plane = private->osd_planes[idx];
 	if (!osd_plane)
@@ -593,7 +598,9 @@ static int am_meson_drm_set_config(struct drm_mode_set *set,
 		goto commit;
 	}
 
-	WARN_ON(!set->fb);
+	if (WARN_ON(!set->fb))
+		return -EINVAL;
+
 	WARN_ON(!set->num_connectors);
 
 	ret = drm_atomic_set_mode_for_crtc(crtc_state, set->mode);

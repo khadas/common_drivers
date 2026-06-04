@@ -23,6 +23,8 @@
 
 static int verbose;
 
+#define MAX_ESM_SIZE 0x50000
+
 static bool randomize_mem;
 __module_param(randomize_mem, bool, 0644);
 MODULE_PARM_DESC(noverify, "Wipe memory allocations on startup (for debug)");
@@ -338,6 +340,11 @@ static long init(struct file *f, void __user *arg)
 
 	if (copy_from_user(&info, arg, sizeof(info)) != 0)
 		return -EFAULT;
+
+	if (info.code_size > MAX_ESM_SIZE)
+		info.code_size = MAX_ESM_SIZE;
+	if (info.data_size > MAX_ESM_SIZE)
+		info.data_size = MAX_ESM_SIZE;
 
 	esm = alloc_esm_slot(&info);
 	if (!esm)

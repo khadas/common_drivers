@@ -217,7 +217,7 @@ static void gtc_tx_write_skew_adjust(struct dptx_hw_common *hw_comm, u16 skew_va
 	temp[0] = GTC_VALUE_PHASE_SKEW_EN;
 	temp[1] = 0;
 	temp[2] = (skew_val >> 0) & 0xff;
-	temp[2] = (skew_val >> 8) & 0xff;
+	temp[3] = (skew_val >> 8) & 0xff;
 	dptx_aux_write_dpcd(hw_comm->tx_aux, DP_RX_GTC_VALUE_PHASE_SKEW_EN, temp, sizeof(temp));
 	/* clear the PHASE_SKEW_EN */
 	temp[0] = 0;

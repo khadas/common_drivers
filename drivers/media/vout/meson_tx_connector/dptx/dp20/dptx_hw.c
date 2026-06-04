@@ -3399,7 +3399,7 @@ static void dptx_mst_trigger_act(struct dptx_hw_common *hw_comm)
 {
 	u32 act_pending = 1;
 	u32 timeout = 100;
-	u8 dpcd_status[1];
+	u8 dpcd_status[1] = {0};
 
 	/* Trigger ACT */
 	dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_MST_ALLOCATION_TRIGGER, 0x1);

@@ -459,15 +459,12 @@ struct meson_vdac_data *aml_vdac_config_probe(struct platform_device *pdev)
 	int ret;
 
 	match = of_match_device(meson_vdac_dt_match, &pdev->dev);
-	if (!match) {
-		pr_err("%s, no matched table\n", __func__);
+	if (!match)
 		return NULL;
-	}
 	data = (struct meson_vdac_data *)match->data;
-	if (data) {
-		pr_info("%s: cpu_id:%d, name:%s\n", __func__,
-			data->cpu_id, data->name);
-	}
+	if (!data)
+		return NULL;
+	pr_info("cpu_id:%d\n", data->cpu_id);
 
 	/* cvbsout used earphone disable cdac default */
 	ret = of_property_read_u32(pdev->dev.of_node, "cdac_disable", &value);

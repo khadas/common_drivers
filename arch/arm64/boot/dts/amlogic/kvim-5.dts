@@ -1128,6 +1128,13 @@
 	pinctrl-0=<&i2c6_pins2>;
 	pinctrl-names="default";
 	clock-frequency = <400000>;
+};
+
+&i2c7 {
+	status = "okay";
+	pinctrl-0=<&i2c7_pins2>;
+	pinctrl-names="default";
+	clock-frequency = <400000>;
 
 	amlsens_0: sensor0@1a {
 		compatible = "amlogic, sensor-a9", "sony,imx290", "sony,imx415",
@@ -1146,50 +1153,14 @@
 		assigned-clocks = <&clkc CLKID_MCLK_0>;
 		assigned-clock-rates = <24000000>;
 
-		pwdn-gpios = <&gpiom 3 GPIO_ACTIVE_HIGH>;
-		reset-gpios = <&gpiom 2 GPIO_ACTIVE_HIGH>;
+		pwdn-gpios = <&gpiom 5 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&gpiom 4 GPIO_ACTIVE_HIGH>;
 
 		port {
 			amlsens_0_out: endpoint {
 				data-lanes = <2 3 4 5>;
 				link-frequencies = /bits/ 64 <222750000 148500000>;
 				remote-endpoint = <&csi2_0_in>;
-			};
-		};
-	};
-};
-
-&i2c7 {
-	status = "okay";
-	pinctrl-0=<&i2c7_pins2>;
-	pinctrl-names="default";
-	clock-frequency = <400000>;
-
-	amlsens_2: sensor2@1a {
-		compatible = "amlogic, sensor-a9", "sony,imx290", "sony,imx415",
-				"ov,ov5640", "max,max96712",
-				"ovti,ov13855", "ovti,ov51a40", "ovti,ov08a10",
-				"sony,imx678", "sony,imx585";
-		reg = <0x1a>;
-		clock-frequency = <37125000>;
-		index = <2>;
-		status = "okay";
-
-		clocks =  <&clkc CLKID_MCLK1_PLL>,
-				<&clkc CLKID_MCLK1_0_PRE>,
-				<&clkc CLKID_MCLK1_0>;
-		clock-names = "mclk_pll", "mclk_pre", "xclk";
-		assigned-clocks = <&clkc CLKID_MCLK1_0>;
-		assigned-clock-rates = <24000000>;
-
-		pwdn-gpios = <&gpiom 5 GPIO_ACTIVE_HIGH>;
-		reset-gpios = <&gpiom 4 GPIO_ACTIVE_HIGH>;
-
-		port {
-			amlsens_2_out: endpoint {
-				data-lanes = <2 3 4 5>;
-				link-frequencies = /bits/ 64 <222750000 148500000>;
-				remote-endpoint = <&csi2_2_in>;
 			};
 		};
 	};
@@ -1202,20 +1173,6 @@
 		port@0 {
 			csi2_0_in: endpoint {
 				remote-endpoint = <&amlsens_0_out>;
-				clock-lanes = <0>;
-				data-lanes = <2 3 4 5>;
-			};
-		};
-	};
-};
-
-&csi2_2 {
-	status = "okay";
-
-	ports {
-		port@0 {
-			csi2_2_in: endpoint {
-				remote-endpoint = <&amlsens_2_out>;
 				clock-lanes = <0>;
 				data-lanes = <2 3 4 5>;
 			};

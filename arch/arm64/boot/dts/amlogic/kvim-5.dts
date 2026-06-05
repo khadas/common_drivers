@@ -16,6 +16,7 @@
 #include "meson-ir-map-linux.dtsi"
 #include <dt-bindings/usb/pd.h>
 / {
+	model = "Khadas VIM 5";
 	amlogic-dt-id = "a9_a311y3_kvim-5";
 	compatible = "a9_a311y3_kvim-5";
 	interrupt-parent = <&gic>;

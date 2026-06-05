@@ -1740,6 +1740,10 @@
 	};
 };
 
+&pwm_g {
+	status = "disabled";
+};
+
 &pwm_i {
 	status = "okay";
 };

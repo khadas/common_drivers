@@ -23,6 +23,12 @@ config SPI_AMLOGIC_SPISG
 	  communication controller), which is available on platforms such as
 	  Amlogic A4 SoCs.
 
+config SPI_AMLOGIC_SPIAO
+	tristate "Amlogic SPIAO controller"
+	help
+	  This enables master mode support for the SPIAO (SPI AO communication
+	  controller), which is available on platforms such as Amlogic A9 SoCs.
+
 config SPICC_TEST
 	tristate "Amlogic Meson SPICC controller test entry"
 	help

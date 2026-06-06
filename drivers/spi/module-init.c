@@ -31,6 +31,12 @@ static int __init spi_module_init(void)
 		pr_err("insmod amlogic_spisg_driver(upstream) fail\n");
 #endif
 
+#ifdef CONFIG_SPI_AMLOGIC_SPIAO
+	ret = platform_driver_register(&amlogic_spiao_driver);
+	if (ret)
+		pr_err("insmod amlogic_spiao_driver fail\n");
+#endif
+
 #ifdef CONFIG_AMLOGIC_SPI_MESON_SPIFC
 	ret = platform_driver_register(&meson_spifc_driver);
 	if (ret)

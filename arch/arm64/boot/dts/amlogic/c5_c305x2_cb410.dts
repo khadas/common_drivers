@@ -34,6 +34,10 @@
 		i2c5 = &i2c5;
 		i2c6 = &i2c6;
 		spi0 = &spi_nfc;
+		spi1 = &spisg_b;
+		spi2 = &spisg_c;
+		spi3 = &spisg_d;
+		spi4 = &spiao_a;
 		tsensor0 = &nna_tsensor;
 		tsensor1 = &isp_tsensor;
 		tsensor2 = &pll_tsensor;
@@ -712,6 +716,18 @@
 
 &dwc3b {
 		status = "okay";
+};
+
+&spiao_a {
+	status = "disabled";
+	pinctrl-names = "default";
+	pinctrl-0 = <&spiao_a_pins_p>;
+};
+
+&spisg_b {
+	status = "disabled";
+	pinctrl-names = "default";
+	pinctrl-0 = <&spisg_b_pins_x>;
 };
 
 /*don't enable alsa config if mbd driver load*/

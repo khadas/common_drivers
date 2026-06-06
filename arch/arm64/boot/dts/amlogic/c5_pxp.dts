@@ -32,6 +32,7 @@
 		spi1 = &spisg_b;
 		spi2 = &spisg_c;
 		spi3 = &spisg_d;
+		spi4 = &spiao_a;
 		tsensor0 = &nna_tsensor;
 		tsensor1 = &isp_tsensor;
 		tsensor2 = &pll_tsensor;
@@ -659,6 +660,12 @@
 	gamma_en = <0>;/*1:enable ;0:disable*/
 	wb_en = <0>;/*1:enable ;0:disable*/
 	vlock_en = <0>;/*1:enable;0:disable*/
+};
+
+&spiao_a {
+	status = "disabled";
+	pinctrl-names = "default";
+	pinctrl-0 = <&spiao_a_pins_p>;
 };
 
 &spisg_b {

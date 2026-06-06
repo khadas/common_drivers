@@ -1484,6 +1484,17 @@
 				reg = <0x0 0x2000 0x0 0xc>;
 				#reset-cells = <1>;
 			};
+
+			spiao_a: spi@2c000 {
+				compatible = "amlogic,a9-spiao";
+				reg = <0x0 0x2c000 0x0 0x38>;
+				interrupts = <GIC_SPI 69 IRQ_TYPE_LEVEL_HIGH>;
+				clocks = <&ao_clkc CLKID_AO_SYS_SPISG0>;
+				clock-names = "pclk";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		usbphy0: usbphy0@fe310000 {
@@ -4137,6 +4148,42 @@
 			groups = "GPIOP_10",
 				"GPIOP_11";
 			function = "gpio_periphs";
+		};
+	};
+
+	spiao_a_pins_ao: spiao_a_pins_ao {
+		mux {
+			 /* GPIOAO_7/8/9/6 */
+			groups = "spi0_ao_mosi_ao",
+				 "spi0_ao_miso_ao",
+				 "spi0_ao_ss0_ao",
+				 "spi0_ao_sck_ao";
+			function = "spi0_ao";
+			drive-strength-microamp = <3000>;
+		};
+	};
+
+	spiao_a_pins_f: spiao_a_pins_f {
+		mux {
+			 /* GPIOF_3/4/5/2 */
+			groups = "spi0_ao_mosi_f",
+				 "spi0_ao_miso_f",
+				 "spi0_ao_ss0_f",
+				 "spi0_ao_sck_f";
+			function = "spi0_ao";
+			drive-strength-microamp = <3000>;
+		};
+	};
+
+	spiao_a_pins_p: spiao_a_pins_p {
+		mux {
+			 /* GPIOP_1/2/3/0 */
+			groups = "spi0_ao_mosi_p",
+				 "spi0_ao_miso_p",
+				 "spi0_ao_ss0_p",
+				 "spi0_ao_sck_p";
+			function = "spi0_ao";
+			drive-strength-microamp = <3000>;
 		};
 	};
 };

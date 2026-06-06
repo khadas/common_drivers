@@ -6,6 +6,7 @@ $(MODULE_NAME)-y += module-init.o spi-meson-mem.o
 $(MODULE_NAME)-$(CONFIG_AMLOGIC_SPI_MESON_SPICC) += spi-meson-spicc.o
 $(MODULE_NAME)-$(CONFIG_AMLOGIC_SPI_MESON_SPICC_V2) += spi-meson-spicc-v2.o
 $(MODULE_NAME)-$(CONFIG_SPI_AMLOGIC_SPISG) += spi-amlogic-spisg.o
+$(MODULE_NAME)-$(CONFIG_SPI_AMLOGIC_SPIAO) += spi-amlogic-spiao.o
 $(MODULE_NAME)-$(CONFIG_AMLOGIC_SPI_MESON_SPIFC) += spi-meson-spifc.o
 $(MODULE_NAME)-$(CONFIG_AMLOGIC_SPI_MESON_SPIFC_V2) += spi-meson-spifc-v2.o
 $(MODULE_NAME)-$(CONFIG_AMLOGIC_SPI_MESON_SPICC_SLAVE) += spi-meson-spicc-slave.o vmem.o

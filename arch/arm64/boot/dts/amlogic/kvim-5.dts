@@ -362,8 +362,7 @@
 				system-clock-frequency = <12288000>;
 			};
 			tdmbcodec: codec {
-				prefix-names = "AMP", "AMP1";
-				sound-dai = <&ad82120b_68 &ad82120b_6c &es8939_10 &dummy_codec>;
+				sound-dai = <&dummy_codec>;
 			};
 		};
 
@@ -938,26 +937,6 @@
 	pinctrl-0=<&i2c3_pins4>;
 	pinctrl-1=<&i2c3_pins4_sleep>;
 	clock-frequency = <300000>;
-	ad82120b_68: ad82120b@68 {
-		compatible = "ESMT,ad82120b";
-		#sound-dai-cells = <0>;
-		reset_pin-gpios = <&gpioa 13 GPIO_ACTIVE_HIGH>;
-		reg = <0x68>;
-		status = "okay";
-	};
-	ad82120b_6c: ad82120b@6c {
-		compatible = "ESMT,ad82120b";
-		#sound-dai-cells = <0>;
-		//reset_pin-gpios = <&gpio GPIOA_12 GPIO_ACTIVE_HIGH>;
-		reg = <0x6c>;
-		status = "okay";
-	};
-	es8939_10: es8939@10 {
-		compatible = "everest,es8389";
-		#sound-dai-cells = <0>;
-		reg = <0x10>;
-		status = "okay";
-	};
 	usbca0: aw35615@22 {
 		compatible = "awinic,aw35615";
 		reg = <0x22>;

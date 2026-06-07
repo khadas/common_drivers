@@ -50,6 +50,8 @@
 		i3c1 = &i3c1;
 		ethernet0 = &ethmac_a;
 		ethernet1 = &ethmac_b;
+		rtc0 = &pcf85063a_rtc;
+		rtc1 = &rtc;
 	};
 
 	memory@0 {
@@ -1079,6 +1081,12 @@
 	pinctrl-names="default";
 	pinctrl-0=<&i2c0_pins3>;
 	clock-frequency = <300000>; /* default 100k */
+
+	pcf85063a_rtc: pcf85063a-rtc@51 {
+		compatible = "nxp,pcf85063a";
+		reg = <0x51>;
+		wakeup-source;
+	};
 
 	khadas-mcu@18 {
 		compatible = "khadas-mcu";

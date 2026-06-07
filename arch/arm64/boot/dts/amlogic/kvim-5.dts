@@ -282,9 +282,9 @@
 			compatible = "shared-dma-pool";
 			status = "okay";
 			reusable;
-			size = <0x0 0x2000000>;
-			swiotlb-size = <0x0 0x1c00000>;
-			atomic-size = <0x0 0x40000>;
+			size = <0x0 0x20000000>;
+			swiotlb-size = <0x0 0x10000000>;
+			atomic-size = <0x0 0x10000000>;
 			alignment = <0x0 0x400000>;
 			alloc-ranges = <0x0 0x0 0x0 0xe0000000>;
 		};
@@ -1344,8 +1344,8 @@
 };
 
 &pcie_phy0 {
-	num-lanes = <2>;
-	status = "disabled";
+	num-lanes = <1>;
+	status = "okay";
 };
 
 &pcie_phy1 {
@@ -1361,9 +1361,9 @@
 	phys = <&pcie_phy0>;
 	phy-names = "pcie-phy";
 	max-link-speed=<3>;
-	num-lanes = <2>;
+	num-lanes = <1>;
 	iommu-map = <0x0 &smmu 0x0 0x1000>;
-	status = "disabled";
+	status = "okay";
 };
 
 &pcie_b {

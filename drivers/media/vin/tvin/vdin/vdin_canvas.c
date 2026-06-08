@@ -1124,7 +1124,7 @@ unsigned int vdin_cma_alloc(struct vdin_dev_s *devp)
 				}
 
 				if (j >= 20 || task_pending) {
-					pr_err("vdin%d buf[%d]codec alloc fail! try:%d, task:%d\n",
+					pr_err("vdin%d buf[%d] alloc fail! try:%d, task:%d\n",
 					       devp->index, i, j, task_pending);
 					/*real buffer number*/
 					max_buffer_num = i;
@@ -1273,7 +1273,6 @@ unsigned int vdin_cma_alloc(struct vdin_dev_s *devp)
 				pr_err("vdin%d cma alloc: vmap table[%d] failed\n",
 				       devp->index, i);
 				ret = -5;
-				vdin_cma_release(devp);
 				goto mem_alloc_error;
 			}
 		}
@@ -1282,14 +1281,18 @@ unsigned int vdin_cma_alloc(struct vdin_dev_s *devp)
 	pr_info("vdin%d cma alloc %d buffers ok!\n", devp->index,
 		devp->vf_mem_max_cnt);
 
-	if (devp->vf_mem_max_cnt < devp->dts_config.min_buf_num && !devp->is_one_buffer) {
+	if ((devp->vf_mem_max_cnt < devp->dts_config.min_buf_num && !devp->is_one_buffer) ||
+		task_pending) {
 		ret = -6;
-		vdin_cma_release(devp);
 		goto mem_alloc_error;
 	}
 
 	return 0;
 mem_alloc_error:
+#ifndef CONFIG_AMLOGIC_ZAPPER_CUT
+	vdin_mem_exit(devp);
+#endif
+	vdin_cma_release(devp);
 	pr_err("vdin%d mem alloc error:%d", devp->index, ret);
 	return 1;
 }
@@ -1323,7 +1326,7 @@ void vdin_cma_release(struct vdin_dev_s *devp)
 						devp->index);
 			}
 #endif
-		} else {
+		} else if (devp->cma_config_en == 0) {
 			pr_err("vdin%d fail for (%d,%d)!!!\n",
 				devp->index, devp->cma_config_en,
 				devp->cma_mem_alloc);
@@ -1379,7 +1382,7 @@ void vdin_cma_release(struct vdin_dev_s *devp)
 			pr_info("vdin%d cma release ok!\n", devp->index);
 		}
 	}
-	if (devp->mem_type == VDIN_MEM_TYPE_SCT) {
+	if (devp->mem_type == VDIN_MEM_TYPE_SCT && devp->afbce_info) {
 		for (i = 0; i < devp->vf_mem_max_cnt; i++) {
 			if (!devp->afbce_info->fm_table_vir_paddr[i])
 				continue;

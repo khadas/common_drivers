@@ -592,11 +592,16 @@ int vdin_mem_exit(struct vdin_dev_s *devp)
 	if (devp->mem_type != VDIN_MEM_TYPE_SCT)
 		return 0;
 
-	flush_workqueue(devp->wq);
-	destroy_workqueue(devp->wq);
+	if (devp->wq) {
+		flush_workqueue(devp->wq);
+		destroy_workqueue(devp->wq);
+		devp->wq = NULL;
+	}
 
-	for (i = 0; i < devp->vfp->size; i++)
-		vdin_sct_free(devp->vfp, i);
+	if (devp->afbce_info) {
+		for (i = 0; i < devp->vfp->size; i++)
+			vdin_sct_free(devp->vfp, i);
+	}
 
 	vdin_sct_release(devp);
 

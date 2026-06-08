@@ -9180,6 +9180,16 @@ void rx_power_consumption_cntl(u8 tmp_5v_sts)
 			}
 		}
 	break;
+	case CHIP_ID_A9:
+		tmp_5v_sts &= (~rx_info.disable_port_num);
+		if (!tmp_5v_sts) {
+			if (!rx_is_power_off_a9()) {
+				aml_phy_power_off_a9();
+				rx_info.aml_phy.pre_int = 1;
+				rx_info.aml_phy.pre_int_en = 1;
+			}
+		}
+	break;
 	case CHIP_ID_T5M:
 	case CHIP_ID_TXHD2:
 	case CHIP_ID_T3:

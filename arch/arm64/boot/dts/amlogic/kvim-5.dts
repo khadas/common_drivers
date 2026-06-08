@@ -1810,6 +1810,7 @@
 	reset-gpios = <&gpiox  0 GPIO_ACTIVE_HIGH>;
 	btwakeup-gpios = <&gpiox  16 GPIO_ACTIVE_HIGH>;
 	hostwake-gpios = <&gpiox  17 GPIO_ACTIVE_HIGH>;
+	power_down_disable = <1>;
 };
 
 &pwm_k {

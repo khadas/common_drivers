@@ -880,12 +880,16 @@ static int pts_lookup_offset_inline_locked(u8 type, u32 offset, u32 *val,
 			}
 			if (&p->list != &ptable->valid_list) {
 				/* if p2 lookup fail, set p2 = p */
-				if (type == PTS_TYPE_VIDEO && p2 && p &&
-					OFFSET_DIFF(offset, p2->offset) >
-					lookup_threshold &&
-					abs(OFFSET_DIFF(offset, p->offset)) <
-					lookup_threshold)
-					p2 = p;
+				if (type == PTS_TYPE_VIDEO && p2) {
+					int diff_p2 = OFFSET_DIFF(offset,
+								  p2->offset);
+					int diff_p = OFFSET_DIFF(offset,
+								 p->offset);
+
+					if (diff_p2 > lookup_threshold &&
+					    abs(diff_p) < lookup_threshold)
+						p2 = p;
+				}
 			}
 		} else if (OFFSET_LATER(p->offset, offset)) {
 			list_for_each_entry_continue_reverse(p,

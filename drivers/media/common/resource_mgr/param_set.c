@@ -11,6 +11,38 @@
 
 #define INIT_CAPACITY 16
 
+/*
+ * Safe string copy helper used internally by this file.
+ *
+ * - Copies at most (dst_size - 1) bytes from @src into @dst and always
+ *   NUL-terminates @dst.
+ * - If @src is NULL, @dst is simply zero-terminated (acts as a no-op
+ *   when callers want to "skip" an optional string) and 0 is returned.
+ * - The copy is done byte-by-byte in an explicit loop rather than via
+ *   memcpy() with a computed length, so that static analyzers such as Coverity
+ *   do not flag an INTEGER_OVERFLOW on the length argument passed to
+ *   memcpy().
+ *
+ * Returns the number of bytes copied (excluding the trailing NUL).
+ */
+static inline size_t resman_copy_str(char *dst, size_t dst_size, const char *src)
+{
+	size_t i;
+
+	if (!dst || dst_size == 0)
+		return 0;
+
+	if (!src) {
+		dst[0] = '\0';
+		return 0;
+	}
+
+	for (i = 0; i + 1 < dst_size && src[i] != '\0'; ++i)
+		dst[i] = src[i];
+	dst[i] = '\0';
+	return i;
+}
+
 /* String tables for trace printing */
 static const char *const domain_strings[DOMAIN_COUNT] = {
 	[DOMAIN_NONE]  = "none",
@@ -150,19 +182,14 @@ static inline int fill_meta(struct resman_param_item *item,
 				__u32 dom, __u32 sub,
 				int inst, int pid, int tid)
 {
-	size_t len;
-
 	if (!item)
 		return 0;
 	if (module_name) {
-		len = strnlen(module_name, RESMAN_ITEM_LEN);
-		if (len == 0) {
+		if (resman_copy_str(item->module_name, sizeof(item->module_name),
+				    module_name) == 0) {
 			pr_err("resman: invalid module_name\n");
 			return 0;
 		}
-		len = (len >= RESMAN_ITEM_LEN) ? (RESMAN_ITEM_LEN - 1) : len;
-		memcpy(item->module_name, module_name, len);
-		item->module_name[len] = '\0';
 	} else {
 		item->module_name[0] = '\0';
 	}
@@ -179,20 +206,15 @@ static int update_meta(struct resman_param_item *item,
 			__u32 dom, __u32 sub,
 			int inst, int pid, int tid)
 {
-	size_t len;
-
 	/* module_name: update*/
 	if (!item)
 		return 0;
 	if (module_name) {
-		len = strnlen(module_name, RESMAN_ITEM_LEN);
-		if (len == 0) {
+		if (resman_copy_str(item->module_name, sizeof(item->module_name),
+				    module_name) == 0) {
 			pr_err("resman: invalid module_name\n");
 			return 0;
 		}
-		len = (len >= RESMAN_ITEM_LEN) ? (RESMAN_ITEM_LEN - 1) : len;
-		memcpy(item->module_name, module_name, len);
-		item->module_name[len] = '\0';
 	} else {
 		item->module_name[0] = '\0';
 	}
@@ -206,15 +228,10 @@ static int update_meta(struct resman_param_item *item,
 
 static int update_desc(struct resman_param_item *item, const char *desc)
 {
-	size_t len;
-
 	if (!item || !desc)
 		return 0;
-	len = strnlen(desc, RESMAN_ITEM_LEN);
-	if (len >= RESMAN_ITEM_LEN)
+	if (resman_copy_str(item->desc, sizeof(item->desc), desc) == 0)
 		return 0;
-	memcpy(item->desc, desc, len);
-	item->desc[len] = '\0';
 	return 1;
 }
 
@@ -237,7 +254,6 @@ static int param_set_add_int(struct resman_param_set *set, const char *name,
 				int process_id, int thread_id)
 {
 	struct resman_param_item  *item;
-	size_t len;
 
 	if (!set || !name)
 		return 0;
@@ -248,16 +264,14 @@ static int param_set_add_int(struct resman_param_set *set, const char *name,
 
 	item = &set->items[set->size];
 	memset(item, 0, sizeof(*item));
-	len = strnlen(name, RESMAN_ITEM_LEN);
-	memcpy(item->name, name, len);
-	item->name[sizeof(item->name) - 1] = '\0';
+	resman_copy_str(item->name, sizeof(item->name), name);
 
 	item->type = PARAM_TYPE_INT;
 	if (!fill_meta(item, module_name, domain, sub_domain, instance_id, process_id, thread_id))
 		return 0;
 	item->value.i = value;
-	len = strnlen(desc, RESMAN_ITEM_LEN);
-	memcpy(item->desc, desc, len);
+	if (desc)
+		resman_copy_str(item->desc, sizeof(item->desc), desc);
 	set->size++;
 	return 1;
 }
@@ -268,7 +282,6 @@ static int param_set_add_int64(struct resman_param_set *set, const char *name, s
 			int instance_id, int process_id, int thread_id)
 {
 	struct resman_param_item *item;
-	size_t len;
 
 	if (!set || !name)
 		return 0;
@@ -279,9 +292,7 @@ static int param_set_add_int64(struct resman_param_set *set, const char *name, s
 
 	item = &set->items[set->size++];
 	memset(item, 0, sizeof(*item));
-	len = strnlen(name, RESMAN_ITEM_LEN);
-	memcpy(item->name, name, len);
-	item->name[sizeof(item->name) - 1] = '\0';
+	resman_copy_str(item->name, sizeof(item->name), name);
 
 	item->type = PARAM_TYPE_INT64;
 	if (!fill_meta(item, module_name, domain, sub_domain,
@@ -289,8 +300,8 @@ static int param_set_add_int64(struct resman_param_set *set, const char *name, s
 		return 0;
 
 	item->value.i64 = value;
-	len = strnlen(desc, RESMAN_ITEM_LEN);
-	memcpy(item->desc, desc, len);
+	if (desc)
+		resman_copy_str(item->desc, sizeof(item->desc), desc);
 
 	return 1;
 }
@@ -301,7 +312,6 @@ static int param_set_add_string(struct resman_param_set *set, const char *name, 
 			int process_id, int thread_id)
 {
 	struct resman_param_item *item;
-	size_t len;
 
 	if (!set || !name || !value)
 		return 0;
@@ -312,9 +322,7 @@ static int param_set_add_string(struct resman_param_set *set, const char *name, 
 
 	item = &set->items[set->size++];
 	memset(item, 0, sizeof(*item));
-	len = strnlen(name, RESMAN_ITEM_LEN);
-	memcpy(item->name, name, len);
-	item->name[sizeof(item->name) - 1] = '\0';
+	resman_copy_str(item->name, sizeof(item->name), name);
 
 	item->type = PARAM_TYPE_STRING;
 	if (!fill_meta(item, module_name, domain, sub_domain,
@@ -323,8 +331,8 @@ static int param_set_add_string(struct resman_param_set *set, const char *name, 
 	item->value.s = kstrdup(value, GFP_KERNEL);
 	if (!item->value.s)
 		return 0;
-	len = strnlen(desc, RESMAN_ITEM_LEN);
-	memcpy(item->desc, desc, len);
+	if (desc)
+		resman_copy_str(item->desc, sizeof(item->desc), desc);
 	return 1;
 }
 
@@ -335,7 +343,6 @@ static int param_set_add_custom_set(struct resman_param_set *set, const char *na
 					int process_id, int thread_id)
 {
 	struct resman_param_item *item;
-	size_t len;
 
 	if (!set || !name)
 		return 0;
@@ -346,8 +353,7 @@ static int param_set_add_custom_set(struct resman_param_set *set, const char *na
 
 	item = &set->items[set->size++];
 	memset(item, 0, sizeof(*item));
-	len = strnlen(name, RESMAN_ITEM_LEN);
-	memcpy(item->name, name, len);
+	resman_copy_str(item->name, sizeof(item->name), name);
 
 	item->type = PARAM_TYPE_CUSTOM;
 	if (!fill_meta(item, module_name, domain, sub_domain,
@@ -356,8 +362,8 @@ static int param_set_add_custom_set(struct resman_param_set *set, const char *na
 	item->value.custom_set = custom;
 	/* take ownership; destroyed in param_item_destroy */
 	item->value.custom_profile = NULL;
-	len = strnlen(desc, RESMAN_ITEM_LEN);
-	memcpy(item->desc, desc, len);
+	if (desc)
+		resman_copy_str(item->desc, sizeof(item->desc), desc);
 	return 1;
 }
 
@@ -367,7 +373,6 @@ static int param_set_add_custom_profile(struct resman_param_set *set, const char
 				int instance_id, int process_id, int thread_id)
 {
 	struct resman_param_item *item;
-	size_t len;
 
 	if (!set || !name || !profile)
 		return 0;
@@ -378,8 +383,7 @@ static int param_set_add_custom_profile(struct resman_param_set *set, const char
 
 	item = &set->items[set->size++];
 	memset(item, 0, sizeof(*item));
-	len = strnlen(name, RESMAN_ITEM_LEN);
-	memcpy(item->name, name, len);
+	resman_copy_str(item->name, sizeof(item->name), name);
 
 	item->type = PARAM_TYPE_CUSTOM;
 	if (!fill_meta(item, module_name, domain, sub_domain,
@@ -387,8 +391,8 @@ static int param_set_add_custom_profile(struct resman_param_set *set, const char
 		return 0;
 	item->value.custom_set = NULL;
 	item->value.custom_profile = profile;
-	len = strnlen(desc, RESMAN_ITEM_LEN);
-	memcpy(item->desc, desc, len);
+	if (desc)
+		resman_copy_str(item->desc, sizeof(item->desc), desc);
 	return 1;
 }
 

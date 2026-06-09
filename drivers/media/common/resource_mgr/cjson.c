@@ -4,7 +4,12 @@
  */
 
 #include <linux/slab.h>
+#include <linux/kernel.h>
 #include "cjson.h"
+
+#ifndef ULONG_MAX
+#define ULONG_MAX	((unsigned long)(~0UL))
+#endif
 
 static const char *ep;
 
@@ -90,8 +95,15 @@ void cjson_delete(struct cjson *c)
 /* Parse the input text to generate a number, and populate the result into item. */
 static const char *parse_number(struct cjson *item, const char *num)
 {
-	unsigned long n = 0, sign = 1, scale = 0;
+	unsigned long n = 0;
+	long sign = 1;
+	long scale = 0;
 	int subscale = 0, signsubscale = 1;
+	long exponent;
+	unsigned long pow_val;
+	unsigned long max_pow_exp;
+	unsigned long unsigned_result;
+	long result;
 
 	if (*num == '-') {
 		sign = -1;
@@ -101,14 +113,21 @@ static const char *parse_number(struct cjson *item, const char *num)
 		num++;
 	if (*num >= '1' && *num <= '9') {
 		do {
+			if (n > (ULONG_MAX - 9) / 10)
+				break;
 			n = (n * 10) + (*num++ - '0');
 		} while (*num >= '0' && *num <= '9');
+		while (*num >= '0' && *num <= '9')
+			num++;
 	}
 
 	if (*num == '.' && num[1] >= '0' && num[1] <= '9') {
 		num++;
 		do {
-			n = (n * 10) + (*num++ - '0');
+			if (n <= (ULONG_MAX - 9) / 10)
+				n = (n * 10) + (*num++ - '0');
+			else
+				num++;
 			scale--;
 		} while (*num >= '0' && *num <= '9');
 	}
@@ -126,10 +145,49 @@ static const char *parse_number(struct cjson *item, const char *num)
 			subscale = (subscale * 10) + (*num++ - '0');
 	}
 
-	n = sign * n * mypow(10, (scale + subscale * signsubscale));
+	exponent = scale + (long)subscale * (long)signsubscale;
+	max_pow_exp = (sizeof(unsigned long) == 4) ? 9UL : 19UL;
 
-	//item->valuedouble = (double)n;
-	item->valueint = (int)n;
+	if (exponent > 0) {
+		if ((unsigned long)exponent > max_pow_exp) {
+			unsigned_result = ULONG_MAX;
+		} else {
+			pow_val = mypow(10, (unsigned long)exponent);
+			if (pow_val == 0)
+				pow_val = 1;
+
+			if (n != 0 && pow_val > ULONG_MAX / n)
+				unsigned_result = ULONG_MAX;
+			else
+				unsigned_result = n * pow_val;
+		}
+
+		if (unsigned_result > (unsigned long)LONG_MAX)
+			result = (sign > 0) ? LONG_MAX : LONG_MIN;
+		else
+			result = sign * (long)unsigned_result;
+	} else if (exponent < 0) {
+		if ((unsigned long)(-exponent) > max_pow_exp) {
+			result = 0;
+		} else {
+			pow_val = mypow(10, (unsigned long)(-exponent));
+			if (pow_val == 0)
+				pow_val = 1;
+			result = sign * (long)(n / pow_val);
+		}
+	} else {
+		if (n > (unsigned long)LONG_MAX)
+			result = (sign > 0) ? LONG_MAX : LONG_MIN;
+		else
+			result = sign * (long)n;
+	}
+
+	if (result > (long)INT_MAX)
+		result = (long)INT_MAX;
+	else if (result < (long)INT_MIN)
+		result = (long)INT_MIN;
+
+	item->valueint = (int)result;
 	item->type = cjson_number;
 
 	return num;

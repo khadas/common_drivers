@@ -1678,8 +1678,8 @@ static bool resman_create_resource(const char *name,
 			kfree(resource);
 			resource = restmp;
 		} else {
-			if (strlen(name) < 32)
-				strncpy(resource->name, name, strlen(name));
+			strncpy(resource->name, name, sizeof(resource->name) - 1);
+				resource->name[sizeof(resource->name) - 1] = '\0';
 			dprintk(3, "ext resource id[%d] name %s\n",
 				resource->id, resource->name);
 		}
@@ -1687,6 +1687,11 @@ static bool resman_create_resource(const char *name,
 	if (resource->id < 0) {
 		dprintk(0, "error, [%s] invalid\n", name);
 		goto error;
+	}
+
+	if (!resource->name[0]) {
+		strncpy(resource->name, name, sizeof(resource->name) - 1);
+		resource->name[sizeof(resource->name) - 1] = '\0';
 	}
 
 	switch (type) {
@@ -2614,7 +2619,9 @@ static ssize_t resman_read(struct file *filp, char *buf, size_t len, loff_t *off
 	struct resman_event *event;
 
 	sess = filp->private_data;
-	if (len < sizeof(__u32) || !sess)
+	if (!sess)
+		return -EINVAL;
+	if (!sess || len < sizeof(__u32))
 		return -EINVAL;
 	mutex_lock(&sess->lock);
 	event = list_first_entry_or_null(&sess->events,
@@ -2637,8 +2644,7 @@ static unsigned int resman_poll(struct file *filp, struct poll_table_struct *wai
 
 	sess = filp->private_data;
 	if (!sess)
-		return -EFAULT;
-
+		return mask;
 	poll_wait(filp, &sess->wq_event, wait);
 	if (!list_empty(&sess->events))
 		mask |= POLL_IN | POLLRDNORM;
@@ -2726,6 +2732,10 @@ static int resman_ioctl_parameter_set_ctl(struct resman_session *sess, unsigned 
 		sizeof(resman_set_ctl))) {
 		return -EFAULT;
 	}
+	/* ensure string fields from userspace are NUL-terminated */
+	resman_set_ctl.name[sizeof(resman_set_ctl.name) - 1] = '\0';
+	resman_set_ctl.desc[sizeof(resman_set_ctl.desc) - 1] = '\0';
+	resman_set_ctl.module_name[sizeof(resman_set_ctl.module_name) - 1] = '\0';
 	//dprintk(4, "resman_set_ctl.cmd = %d\n", resman_set_ctl.cmd);
 
 	switch (resman_set_ctl.cmd) {

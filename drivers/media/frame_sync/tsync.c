@@ -589,14 +589,14 @@ EXPORT_SYMBOL(tsync_get_video_pid_valid);
 
 void tsync_get_demux_pcr_for_newarch(void)
 {
-	u64 pcr_u64 = -1;
+	u64 pcr_u64 = 0;
 
 	if (amldemux_pcrscr_get_cb)
 		amldemux_pcrscr_get_cb(demux_info.demux_device_id,
 			demux_info.index, &pcr_u64);
-	demux_pcrscr = pcr_u64;
+	demux_pcrscr = (u32)pcr_u64;
 	if (first_demux_pcrscr == 0)
-		first_demux_pcrscr = demux_pcrscr;
+		first_demux_pcrscr = (u32)pcr_u64;
 	return;
 }
 EXPORT_SYMBOL(tsync_get_demux_pcr_for_newarch);
@@ -2497,7 +2497,7 @@ static long tsync_ioctl(struct file *file, unsigned int cmd, ulong arg)
 
 	switch (cmd) {
 	case TSYNC_IOC_SET_TUNNEL_MODE:{
-		u32 tunnel_mode;
+		int tunnel_mode;
 
 		if (copy_from_user(&tunnel_mode,
 				   argp, sizeof(is_tunnel_mode)) == 0)

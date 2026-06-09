@@ -85,6 +85,8 @@ struct amlogic_thermal_soc_calib_data {
 	int n;
 };
 
+static struct amlogic_thermal *g_amlogic_thermal_ptr;
+
 /**
  * struct amlogic_thermal_data
  * @u_efuse_off: register offset to read fused calibration value
@@ -289,6 +291,20 @@ static int amlogic_thermal_probe_syscon(struct platform_device *pdev,
 	return 0;
 }
 
+int meson_get_temperature(void)
+{
+	int temp;
+	int ret;
+
+	ret = amlogic_thermal_get_temp(g_amlogic_thermal_ptr->tzd, &temp);
+	if (ret) {
+		pr_debug("meson_get_temp failed!\n");
+		return ret;
+	}
+	return temp / 1000;
+}
+EXPORT_SYMBOL(meson_get_temperature);
+
 static const struct thermal_zone_device_ops amlogic_thermal_ops = {
 	.get_temp	= amlogic_thermal_get_temp,
 };
@@ -437,6 +453,9 @@ static int amlogic_thermal_probe(struct platform_device *pdev)
 	amlogic_tsensor_setup_hw_reset(pdata);
 
 	ret = amlogic_thermal_enable(pdata);
+
+	if (0x0 == pdata->data->u_efuse_off)
+		g_amlogic_thermal_ptr = pdata;
 
 	return ret;
 }

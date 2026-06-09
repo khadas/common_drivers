@@ -185,6 +185,9 @@ static int vlock_frc_is_on;
 static unsigned int vlock_game;
 static unsigned int pre_vlock_game;
 static unsigned int vlock_unlock_cnt;
+static unsigned int vlock_lock;
+static unsigned int vlock_lock_pre;
+static unsigned int vlock_unlock_switch;
 
 struct reg_map vlock_reg_maps[REG_MAP_END] = {0};
 
@@ -1403,9 +1406,11 @@ void vlock_vmode_check(struct stvlock_sig_sts *pvlock)
 static void vlock_lock_status_check(struct stvlock_sig_sts *pvlock)
 {
 	if (vlock_get_phlock_flag() && vlock_get_vlock_flag()) {
+		vlock_lock = 1;
 		if (vlock_debug & VLOCK_DEBUG_PROTECT)
 			pr_info("vlock locked success !!!\n");
 	} else {
+		vlock_lock = 0;
 		if (vlock_debug & VLOCK_DEBUG_PROTECT)
 			pr_info("vlock locking fsm_sts=%d\n",
 					pvlock->fsm_sts);
@@ -1541,6 +1546,7 @@ static void vlock_disable_step1(struct stvlock_sig_sts *pvlock)
 	}
 	vlock_pll_stable_cnt = 0;
 	vlock_enc_stable_flag = 0;
+	vlock_unlock_switch = 0;
 	if (vlock_debug & VLOCK_DEBUG_INFO)
 		pr_info(">>>[%s]\n", __func__);
 }
@@ -3583,13 +3589,22 @@ void vlock_process(struct vframe_s *vf,
 	}
 
 	if (pvlock->fsm_sts == VLOCK_STATE_ENABLE_STEP2_DONE &&
-		!(vlock_get_vlock_flag() && vlock_get_phlock_flag()))
+		!vlock_lock)
 		vlock_unlock_cnt++;
 	else
 		vlock_unlock_cnt = 0;
 
-	if (vlock_unlock_cnt > (pvlock->input_hz * 8))
+	if ((vlock_unlock_cnt > (pvlock->input_hz * 8)))
 		vlock_set_phase(pvlock, pvlock->phlock_percent);
+
+	if (pvlock->fsm_sts == VLOCK_STATE_ENABLE_STEP2_DONE &&
+		!vlock_lock && vlock_lock != vlock_lock_pre)
+		vlock_unlock_switch++;
+
+	if (vlock_unlock_cnt >= 4) {
+		vlock_set_phase(pvlock, 50);
+		vlock_unlock_switch = 0;
+	}
 
 	pre_vlock_game = vlock_game;
 
@@ -3604,6 +3619,7 @@ void vlock_process(struct vframe_s *vf,
 	/* todo:vlock process only for tv chip */
 	if (pvlock->dtdata->vlk_new_fsm)
 		vlock_fsm_monitor(vf, pvlock);
+	vlock_lock_pre = vlock_lock;
 }
 EXPORT_SYMBOL(vlock_process);
 

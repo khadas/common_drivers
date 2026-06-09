@@ -4427,6 +4427,10 @@ void hdmi_in_delay_maxmin_old(struct vframe_s *vf)
 	hdmin_delay_max_ms = div64_u64(hdmin_delay_max, 1000);
 	hdmin_delay_max_ms += memc_delay;
 
+	/* if min==max, audio will not set video delay*/
+	if (hdmin_delay_min_ms == hdmin_delay_max_ms)
+		hdmin_delay_max_ms += 1;
+
 	if (debug_flag & DEBUG_FLAG_HDMI_AVSYNC_DEBUG)
 		pr_info("%s: range(%d, %d).\n", __func__, hdmin_delay_min_ms, hdmin_delay_max_ms);
 }
@@ -4583,6 +4587,10 @@ void hdmi_in_delay_maxmin_new(struct vframe_s *vf)
 	hdmin_delay_max_ms = div64_u64(hdmin_delay_max, 1000);
 	hdmin_delay_max_ms += memc_delay;
 
+	/* if min==max, audio will not set video delay*/
+	if (hdmin_delay_min_ms == hdmin_delay_max_ms)
+		hdmin_delay_max_ms += 1;
+
 	if (debug_flag & DEBUG_FLAG_HDMI_AVSYNC_DEBUG) {
 		pr_info("%s: di_has_vdin_vf=%d, do_di =%d.\n", __func__, di_has_vdin_vf, do_di);
 		pr_info("%s: range(%d, %d).\n", __func__, hdmin_delay_min_ms, hdmin_delay_max_ms);
@@ -4715,6 +4723,11 @@ static void hdmi_in_delay_maxmin_new1(struct tvin_to_vpp_info_s *tvin_info)
 	hdmin_delay_max = vdin_count * vdin_vsync + vpp_count * vpp_vsync;
 	hdmin_delay_max_ms = div64_u64(hdmin_delay_max, 1000);
 	hdmin_delay_max_ms += memc_delay;
+
+	/* if min==max, audio will not set video delay*/
+	if (hdmin_delay_min_ms == hdmin_delay_max_ms)
+		hdmin_delay_max_ms += 1;
+
 	pr_info("cfmt=%d, scan=%d,%d*%d_%dhz, isdv=%d.\n",
 		tvin_info->cfmt,
 		tvin_info->scan_mode,

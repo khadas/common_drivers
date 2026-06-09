@@ -216,6 +216,10 @@ void videoqueue_pcrscr_update(u8 vpp_index, s32 inc, u32 base)
 			vsync_pts_inc = 12012;
 		else if (vsync_pts_inc == 10000)
 			vsync_pts_inc = 10010;
+		else if (vsync_pts_inc == 6000)
+			vsync_pts_inc = 6006;
+		else if (vsync_pts_inc == 5000)
+			vsync_pts_inc = 5005;
 	}
 
 	// vsync_pts_inc/16 /9us
@@ -397,9 +401,11 @@ static void file_pop_out2vt_q(struct video_queue_dev *dev, struct file *recycle_
 static u32 get_avsync_delay_time(int index)
 {
 	u32 delay_value = get_tvin_delay_duration();
+	u32 delay_value_min = get_tvin_delay_min_ms();
+	u32 delay_value_max = get_tvin_delay_max_ms();
 
-	if (delay_value == 0) {
-		delay_value = get_tvin_delay_min_ms();
+	if (delay_value < delay_value_min || delay_value > delay_value_max) {
+		delay_value = delay_value_min;
 		vq_print(index, P_OTHER, "sync: no request delay, need set min %d\n",
 			delay_value);
 	}
@@ -1319,19 +1325,6 @@ static int destroy_vt_config(struct video_queue_dev *dev)
 	return ret;
 }
 
-static void videoq_notify_to_amvideo(bool reg)
-{
-	u32 para[2];
-
-	para[0] = 0;
-	para[1] = reg;
-
-#ifdef CONFIG_AMLOGIC_MEDIA_VIDEO
-	amvideo_notifier_call_chain(AMVIDEO_UPDATE_VT_REG,
-					    (void *)&para[0]);
-#endif
-}
-
 static int videoqueue_reg_provider(struct video_queue_dev *dev)
 {
 	int ret;
@@ -1437,7 +1430,6 @@ static int videoqueue_reg_provider(struct video_queue_dev *dev)
 		dev->fence_thread = NULL;
 		return -ENOMEM;
 	}
-	videoq_notify_to_amvideo(true);
 
 	return ret;
 }

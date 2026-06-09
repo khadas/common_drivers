@@ -212,7 +212,11 @@ struct intr_t;
 
 /* for dptx20 hdcp2.2 SW data */
 int dptx20_hdcp22_stack_init(struct dptx_hw_common *hw_comm);
-void dptx_hdcp22_proc(struct dptx_hw_common *tx_comm);
+void dptx_hdcp2x_enable(struct dptx_hw_common *tx_comm);
+void dptx_hdcp2x_rpt_process(struct dptx_hw_common *tx_comm);
+void dptx20_hdcp2x_reauth(void *para);
+void dptx_hdcp2x_rpt_smg_hash_fail_process(void *para);
+void dptx_hdcp2x_disable(struct dptx_hw_common *hw_comm);
 void dptx_hdcp2_send_fifo_intr_handler(struct dptx_hw_common *tx_comm);
 /* for hdcp22 core private instance(TODO common for HDMI/DP later) */
 void *dptx20_hdcp2x_init(void *hdcp_data);
@@ -263,7 +267,7 @@ struct dptx_hdcp1x *dptx20_hdcp1x_init(struct dptx_hw_common *hw_comm);
 void dptx_hdcp1x_uninit(struct dptx_hdcp1x *dptx_hdcp1x_inst);
 void dptx_hdcp1x_auth_enable(struct dptx_hw_common *hw_comm);
 void dptx_hdcp1x_auth_disable(struct dptx_hw_common *hw_comm);
-bool dptx_hdcp1_get_result(struct hdcptx_common *hdcptx_comm, int hdcp_type);
+bool dptx_hdcp1_get_result(struct hdcptx_common *hdcptx_comm);
 int dptx_hdcp_stat_monitor_task(void *data);
 
 #endif

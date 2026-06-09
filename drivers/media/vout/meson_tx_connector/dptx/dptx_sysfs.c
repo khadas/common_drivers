@@ -88,16 +88,23 @@ static const struct _clkmsr clkmsr_a9[] = {
 	{52, "cts_enc1_clk"},
 	{53, "cts_enc0_clk"},
 	{56, "vid_pll1_div_clk_out"},
+	{59, "hdmitx_pixel"},
 	{61, "cts_vpu_clk"},
 	{62, "cts_vpu_clkb"},
 	{63, "cts_vpu_clkb_tmp"},
 	{66, "cts_vapbclk"},
+	{78, "hdmitx_fe"},
+	{83, "hdmitx1_pixel"},
+	{84, "hdmitx1_fe"},
+	{88, "htx_aes_clk"},
 	{117, "aux_clk_o"},
 	{130, "cts_dptx_apb2_clk"},
 	{131, "cts_dptx_aud_clk"},
+	{132, "audio_to_dptx_bclk"},
 	{138, "pixel0_pll_clkout"},
 	{139, "pixel1_pll_clkout"},
-	{143, "audio_todptx_mclk"},
+	{142, "audio_to_dptx_spdif_clk "},
+	{143, "audio_to_dptx_mclk"},
 	{144, "dptx_lnk_clk"},
 	{145, "edptx_lnk_clk_tx"}
 };
@@ -174,6 +181,7 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 			0x9b, 0x96, 0x19, 0xfc, 0x08, 0x48, 0x8a,
 			0x08, 0x39, 0x13, 0x3d, 0x42, 0x40, 0xe8,
 			0x03, 0x32, 0x00, 0x00, 0x00, 0x00, 0x00};
+	u8 *tmp_buf = NULL;
 
 	phy_conf = &tx_comm->hw_comm->hw_base.tx_phy_conf;
 	tx_phy = tx_comm->hw_comm->hw_base.tx_phy;
@@ -628,16 +636,19 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 			if (!token || kstrtouint(token, 16, &val) < 0)
 				return count;
 			DPTX_INFO("aux read offset: 0x%x, size: 0x%x\n", addr, val);
+			tmp_buf = kzalloc(val, GFP_KERNEL);
+			if (!tmp_buf)
+				return count;
 			ret = dptx_aux_read_dpcd(tx_comm->tx_aux, addr,
-				tx_dev->dpcd_buf, val);
+				tmp_buf, val);
 			if (ret < 0) {
-				DPTX_INFO("read dpcd cap failed, ret: %d\n", ret);
+				DPTX_INFO("aux read failed, ret: %d\n", ret);
 			} else {
-				DPTX_INFO("read dpcd ret length: %d\n", ret);
+				DPTX_INFO("aux read ret length: %d\n", ret);
 				for (cnt = 0; cnt < ret; cnt++)
-					DPTX_INFO("aux[%05x] = 0x%x\n", cnt + addr,
-						  tx_dev->dpcd_buf[cnt]);
+					DPTX_INFO("aux[%05x] = 0x%x\n", cnt + addr, tmp_buf[cnt]);
 			}
+			kfree(tmp_buf);
 		}  else if (token && strncmp(token, "wr", 2) == 0) {
 			/*
 			 * write two bytes 0x14 0x4 to AUX address 00100h
@@ -1030,11 +1041,7 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 
 			dptx_hw_cntl(tx_dev->tx_hw_base, DP_HDCP1X_AUTH_EN, &en, NULL);
 		} else {
-			u8 en = 0;
-
-			if (hdcptx_comm->hdcptx_api->hdcptx_disable)
-				hdcptx_comm->hdcptx_api->hdcptx_disable(tx_comm->hdcptx_priv);
-			dptx_hw_cntl(tx_dev->tx_hw_base, DP_HDCP1X_AUTH_EN, &en, NULL);
+			dptx_disable_hdcp(tx_comm);
 		}
 	} else if (token && strncmp(token, "hdcp_store", 10) == 0) {
 		token = strsep(&cur, delim);
@@ -1056,8 +1063,8 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 			return count;
 		if (!tx_comm->hw_comm->dp_hdcp)
 			return count;
-		tx_comm->hw_comm->dp_hdcp->hdcp_type_pos = val;
-		DPTX_INFO("set hdcp_type_pos: %d\n", val);
+		tx_comm->hw_comm->dp_hdcp->type_pos_after_ske = val;
+		DPTX_INFO("set type_pos_after_ske: %d\n", val);
 	} else if (token && strncmp(token, "hdcp_type", 9) == 0) {
 		token = strsep(&cur, delim);
 		if (!token || kstrtouint(token, 10, &val) < 0)
@@ -1094,8 +1101,8 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 			return count;
 		if (!tx_comm->hw_comm->dp_hdcp)
 			return count;
-		tx_comm->hw_comm->dp_hdcp->enable_8051_handle = !!val;
-		DPTX_INFO("set enable_8051_handle as: %d\n", val);
+		tx_comm->hw_comm->dp_hdcp->enable_8051_intr_handle = !!val;
+		DPTX_INFO("set enable_8051_intr_handle as: %d\n", val);
 	}
 	return count;
 }

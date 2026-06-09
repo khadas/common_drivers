@@ -33,7 +33,6 @@
 
 static void dptx_audio_init(struct dptx_hw_common *hw_comm, struct meson_tx_format_para *para);
 static void dptx_hdcp2x_callback(struct dp_intr_t *intr, void *intr_para);
-static void dptx20_hdcp_auth_process(void *para);
 
 static struct dptx_intr dptx_all_intr = {
 	.cp2tx_intr0 = {
@@ -96,7 +95,7 @@ static void dptx_hdcp2x_callback(struct dp_intr_t *intr, void *intr_para)
 
 	dptx_intr_status_save_clr_cp2txs(hdcp2_intr_reg);
 
-	if (!tx_comm->hw_comm->dp_hdcp->enable_8051_handle)
+	if (!tx_comm->hw_comm->dp_hdcp->enable_8051_intr_handle)
 		return;
 	dptx_hdcp2x_process_intr(p_hdcp, hdcp2_intr_reg);
 }
@@ -471,15 +470,6 @@ static struct tx_task_info dptx20_task_infos[] = {
 		.queue_name = "dptx_hdcp22_core",
 		.queue_flag = WQ_HIGHPRI | WQ_CPU_INTENSIVE,
 	},
-	{
-		.name = "hdcp_auth_task",
-		.fn = dptx20_hdcp_auth_process,
-		.type = HDCP_AUTH_TASK,
-		.queue_type = TASK_QUEUE_HDCP_AUTH,
-		.flag = TASK_FLAG_DELAY_WORK,
-		.queue_name = "dptx_hdcp_auth",
-		.queue_flag = WQ_HIGHPRI | WQ_CPU_INTENSIVE,
-	}
 };
 
 /* task init for dptx20 */
@@ -2577,91 +2567,6 @@ static int dptx20_enable_mode(struct dptx_hw_common *hw_comm, struct meson_tx_fo
 	return 0;
 }
 
-/* TODO: add mutex, and change HDCP_START_HDCP2X to HDCP_MODE22 */
-static void dptx20_hdcp_auth_process(void *para)
-{
-	struct dptx_common *tx_comm = (struct dptx_common *)para;
-	/* struct hdcptx21_core_priv *p_hdcp; */
-
-	if (!tx_comm || !tx_comm->hdcptx_priv) {
-		DPTX_ERROR("%s NULL tx_comm or NULL hdcp_private instance\n", __func__);
-		return;
-	}
-
-	/* p_hdcp = tx_comm->hdcptx_priv; */
-	/*
-	 * lstore: 0 by default, 0x11/0x12 for debug usage
-	 * 0: enable hdcp mode based on stored key and downstream hdcp cap
-	 * priority: hdcp2.x > hdcp1.x
-	 * 0x12: force hdcp2.x
-	 * 0x11: force hdcp1.x
-	 */
-	/* mutex_lock(&p_hdcp->hdcptx_auth_mutex); */
-	tx_comm->hdcptx_comm.dw_hdcp22_cap = drm_dptx_common_get_rx_hdcp_cap(tx_comm);
-	if (tx_comm->hdcptx_comm.hdcp_mode != 0) {
-		DPTX_INFO("dptx hdcp %d already enabled, exit\n",
-			tx_comm->hdcptx_comm.hdcp_mode);
-		/* mutex_unlock(&p_hdcp->hdcptx_auth_mutex); */
-		return;
-	}
-
-	if (tx_comm->hdcptx_comm.hdcptx_start_type == HDCP_START_AUTO) {
-		if (tx_comm->hdcptx_comm.hdcp_lstore == 0) {
-			if (dptx_hw_cntl(&tx_comm->hw_comm->hw_base,
-				DP_HDCP_22_LSTORE, tx_comm, NULL) &&
-				tx_comm->hdcptx_comm.dw_hdcp22_cap) {
-				tx_comm->hdcptx_comm.hdcp_mode = 2;
-				dptx_hdcp22_proc(tx_comm->hw_comm);
-			} else if (dptx_hw_cntl(&tx_comm->hw_comm->hw_base, DP_HDCP_14_LSTORE,
-				tx_comm, NULL)) {
-				tx_comm->hdcptx_comm.hdcp_mode = 1;
-				dptx_hdcp1x_auth_enable(tx_comm->hw_comm);
-			} else {
-				tx_comm->hdcptx_comm.hdcp_mode = 0;
-			}
-		} else if (tx_comm->hdcptx_comm.hdcp_lstore & 0x2) {
-			if (dptx_hw_cntl(&tx_comm->hw_comm->hw_base,
-				DP_HDCP_22_LSTORE, tx_comm, NULL) &&
-				tx_comm->hdcptx_comm.dw_hdcp22_cap) {
-				tx_comm->hdcptx_comm.hdcp_mode = 2;
-				dptx_hdcp22_proc(tx_comm->hw_comm);
-			} else {
-				tx_comm->hdcptx_comm.hdcp_mode = 0;
-			}
-		} else if (tx_comm->hdcptx_comm.hdcp_lstore & 0x1) {
-			if (dptx_hw_cntl(&tx_comm->hw_comm->hw_base,
-				DP_HDCP_14_LSTORE, tx_comm, NULL)) {
-				tx_comm->hdcptx_comm.hdcp_mode = 1;
-				dptx_hdcp1x_auth_enable(tx_comm->hw_comm);
-			} else {
-				tx_comm->hdcptx_comm.hdcp_mode = 0;
-			}
-		} else {
-			tx_comm->hdcptx_comm.hdcp_mode = 0;
-			DPTX_INFO("not enable hdcp as no key stored\n");
-		}
-	} else {
-		if (tx_comm->hdcptx_comm.hdcptx_start_type == HDCP_START_HDCP2X) {
-			tx_comm->hdcptx_comm.hdcp_mode = 2;
-			dptx_hdcp22_proc(tx_comm->hw_comm);
-		} else if (tx_comm->hdcptx_comm.hdcptx_start_type == HDCP_START_HDCP1X) {
-			tx_comm->hdcptx_comm.hdcp_mode = 1;
-			dptx_hdcp1x_auth_enable(tx_comm->hw_comm);
-		} else {
-			tx_comm->hdcptx_comm.hdcp_mode = 0;
-		}
-	}
-	/* mutex_unlock(&p_hdcp->hdcptx_auth_mutex); */
-}
-
-static int dptx20_post_enable_mode(struct dptx_hw_common *hw_comm)
-{
-	struct dptx20_hw *tx20_hw = to_dptx20_hw(hw_comm);
-
-	tx_task_mgr_queue_task(tx20_hw->task_mgr, HDCP_AUTH_TASK, hw_comm->hdcp_auth_delay_ms);
-	return 0;
-}
-
 static int dptx20_hw_cntl_flow_misc(struct meson_tx_hw *tx_hw, u32 cmd,
 				  void *input_argv, void *output_struct)
 {
@@ -2674,7 +2579,6 @@ static int dptx20_hw_cntl_flow_misc(struct meson_tx_hw *tx_hw, u32 cmd,
 	case MODE_FLOW_ENABLE_MODE:
 		return dptx20_enable_mode(hw_comm, (struct meson_tx_format_para *)input_argv);
 	case MODE_FLOW_POST_ENABLE_MODE:
-		return dptx20_post_enable_mode(hw_comm);
 	default:
 		break;
 	}
@@ -2778,7 +2682,10 @@ static int dptx20_hw_cntl_hdcp(struct meson_tx_hw *tx_hw, u32 cmd,
 			kthread_stop(tx_comm->hdcptx_comm.task_hdcp);
 		break;
 	case DP_HDCP2X_AUTH_ENABLE:
-		dptx_hdcp22_proc(hw_comm);
+		dptx_hdcp2x_enable(hw_comm);
+		break;
+	case DP_HDCP2X_RPT_PROCESS:
+		dptx_hdcp2x_rpt_process(hw_comm);
 		break;
 	case DP_HDCP2X_AUTH_DISABLE:
 		if (!input_argv) {
@@ -2790,6 +2697,7 @@ static int dptx20_hw_cntl_hdcp(struct meson_tx_hw *tx_hw, u32 cmd,
 		hdcptx_comm = &tx_comm->hdcptx_comm;
 		if (hdcptx_comm->hdcptx_api->hdcptx_disable)
 			hdcptx_comm->hdcptx_api->hdcptx_disable(tx_comm->hdcptx_priv);
+		dptx_hdcp2x_disable(tx_comm->hw_comm);
 		break;
 	case DP_HDCP_GET_AUTH_RESULT:
 		if (!input_argv) {
@@ -2805,7 +2713,7 @@ static int dptx20_hw_cntl_hdcp(struct meson_tx_hw *tx_hw, u32 cmd,
 			if (hdcptx_comm->hdcptx_api->get_hdcptx_result)
 				ret = hdcptx_comm->hdcptx_api->get_hdcptx_result(hdcptx_comm, 2);
 		} else if (hdcp_type == 1) {
-			ret = dptx_hdcp1_get_result(hdcptx_comm, 1);
+			ret = dptx_hdcp1_get_result(hdcptx_comm);
 		}
 		break;
 	case DP_HDCP1X_REAUTH:

@@ -42,6 +42,23 @@ static void dptx_cap_parse(u8 *dpcd_buf, struct dpcd_cap *tx_dpcd_cap)
 	tx_dpcd_cap->max_link_rate = dpcd_buf[1];
 	tx_dpcd_cap->max_lane_count = dpcd_buf[2] & 0x1F;
 }
+
+void dptx_disable_hdcp(struct dptx_common *tx_comm)
+{
+	struct meson_hw_event_ops *event_ops = NULL;
+	u8 en = 0;
+
+	if (!tx_comm || !tx_comm->hw_comm || !tx_comm->hw_comm->hw_base.event_ops) {
+		DPTX_ERROR("disable hdcp: null instance\n");
+		return;
+	}
+
+	event_ops = tx_comm->hw_comm->hw_base.event_ops;
+	event_ops->cancel_event(event_ops->data, HDCP_AUTH_TASK, true);
+	dptx_hw_cntl(tx_comm->base.tx_hw_base, DP_HDCP2X_AUTH_DISABLE, tx_comm, NULL);
+	dptx_hw_cntl(tx_comm->base.tx_hw_base, DP_HDCP1X_AUTH_EN, &en, NULL);
+}
+
 /*
  * Per dp1.4a spec chapter 5.1.4:
  * The Source device shall respond to Hot Plug event/Hot Re-plug
@@ -92,11 +109,8 @@ int dptx_hpd_plugout(struct meson_tx_dev *tx_dev)
 	DPTX_INFO("%s %px\n", __func__, tx_dev);
 	/* DP V1.4a chapter5.1.4, disable the Main-Link as a power-saving measure */
 	meson_tx_phy_power_off(tx_dev->tx_hw_base->tx_phy);
-	/* disable core output */
-	if (tx_comm->hdcptx_comm.hdcptx_api->hdcptx_disable)
-		tx_comm->hdcptx_comm.hdcptx_api->hdcptx_disable(tx_comm->hdcptx_priv);
-	dptx_hw_cntl(tx_dev->tx_hw_base, DP_HDCP1X_AUTH_EN, &en, NULL);
-	/*
+	memset(&tx_dev->tx_hw_base->tx_phy_conf, 0, sizeof(tx_dev->tx_hw_base->tx_phy_conf));
+	/* disable core output
 	 * disable the input/output of vc_id channel
 	 * TODO: for MST, need disable all channel
 	 */
@@ -104,7 +118,9 @@ int dptx_hpd_plugout(struct meson_tx_dev *tx_dev)
 	dptx_hw_cntl(tx_dev->tx_hw_base, DP_TRANSMITTER_OUTPUT_EN, &en, NULL);
 	/* clear hdr packet */
 	//dptx_drm_infoframe_set(tx_comm->hw_comm, 0, NULL);
-	tx_comm->ready = 0;
+	tx_comm->hw_comm->dptx_hw_output_ready = false;
+	dptx_disable_hdcp(tx_comm);
+	tx_comm->ready = false;
 	return 0;
 }
 
@@ -685,10 +701,13 @@ static int dptx_mode_enable(struct meson_tx_dev *tx_dev, struct meson_tx_format_
 	struct dptx_common *tx_comm = NULL;
 	struct meson_tx_clk *tx_clk = NULL;
 	int ret = -EINVAL;
-	u8 i = 0;
+	u8 i = 0, j = 0, k = 0;
 	struct meson_tx_hw *tx_hw_base;
 	struct meson_tx_phy_cfg_opts *ops;
 	u32 ssc_en = 0;
+	/* retry mode set for M42DE in case sink_status(205h) not in sync */
+	u8 sink_status_retry_max = 10;
+	u8 dptx_mode_enable_retry_max = 10;
 
 	if (!tx_dev || !para)
 		return ret;
@@ -700,6 +719,8 @@ static int dptx_mode_enable(struct meson_tx_dev *tx_dev, struct meson_tx_format_
 	tx_clk = tx_dev->tx_hw_base->tx_clk;
 	tx_hw_base = tx_dev->tx_hw_base;
 
+mode_enable_retry:
+	memset(&tx_dev->tx_hw_base->tx_phy_conf, 0, sizeof(tx_dev->tx_hw_base->tx_phy_conf));
 	dptx_hw_fmt_para_to_phy_conf(&tx_dev->sw_fmt_para.tx_hw_para.dptx_hw_para,
 				     &tx_hw_base->tx_phy_conf);
 
@@ -740,25 +761,58 @@ static int dptx_mode_enable(struct meson_tx_dev *tx_dev, struct meson_tx_format_
 			para->tx_hw_para.dptx_hw_para.lane_count);
 	}
 
-	return dptx_hw_cntl(tx_dev->tx_hw_base, MODE_FLOW_ENABLE_MODE, para, NULL);
+	dptx_hw_cntl(tx_dev->tx_hw_base, MODE_FLOW_ENABLE_MODE, para, NULL);
+
+	for (j = 0; j < sink_status_retry_max; j++) {
+		ret = dptx_aux_read_dpcd(tx_comm->tx_aux, DP_SINK_COUNT,
+			tx_comm->link_sink_status,
+			sizeof(tx_comm->link_sink_status));
+		if (ret < 0)
+			continue;
+		DPTX_DEBUG_VIDEO("sink status: 0x%02x%02x%02x%02x%02x%02x\n",
+			tx_comm->link_sink_status[0],
+			tx_comm->link_sink_status[1],
+			tx_comm->link_sink_status[2],
+			tx_comm->link_sink_status[3],
+			tx_comm->link_sink_status[4],
+			tx_comm->link_sink_status[5]);
+		if ((tx_comm->link_sink_status[5] & DP_RECEIVE_PORT_0_STATUS) ==
+			DP_RECEIVE_PORT_0_STATUS)
+			break;
+		msleep_interruptible(10);
+	}
+	if (j >= sink_status_retry_max) {
+		j = 0;
+		if (k < dptx_mode_enable_retry_max) {
+			k++;
+			goto mode_enable_retry;
+		}
+	}
+	if (k >= dptx_mode_enable_retry_max) {
+		DPTX_ERROR("sink status not in sync, mode enable fail!\n");
+		return -1;
+	}
+	return 0;
 }
 
 static int dptx_post_mode_enable(struct meson_tx_dev *tx_dev, struct meson_tx_format_para *para)
 {
 	int ret = -EINVAL;
 	struct dptx_common *tx_comm = NULL;
+	struct meson_hw_event_ops *event_ops = NULL;
 
 	if (!tx_dev || !para)
 		return ret;
-
-	dptx_hw_cntl(tx_dev->tx_hw_base, MODE_FLOW_POST_ENABLE_MODE, para, NULL);
-
 	tx_comm = to_dptx_common(tx_dev);
+	event_ops = tx_comm->hw_comm->hw_base.event_ops;
 	/*
 	 * attach vinfo, if hdr_cap and dv_cap change, the HDR/DV module will
 	 * call the packet sending function, need to set ready flag to 1 first
 	 */
-	tx_comm->ready = 1;
+	tx_comm->ready = true;
+	tx_comm->hw_comm->dptx_hw_output_ready = true;
+	event_ops->queue_event(event_ops->data, HDCP_AUTH_TASK,
+		tx_comm->hw_comm->hdcp_auth_delay_ms);
 	dptx_update_vinfo(tx_comm);
 
 	return 0;
@@ -958,15 +1012,17 @@ static void dptx_irq_hpd_process(void *para)
 	/* 02002h~020011h */
 	u8 dprx_esi_buf[16] = {0};
 	u8 sink_count = 0;
-	u8 rxstatus = 0;
+	u8 rx_status = 0;
 	/* hdcp1.x */
 	u8 bstatus = 0;
+	struct meson_hw_event_ops *event_ops = NULL;
 
-	if (!tx_comm) {
-		DPTX_ERROR("%s NULL tx_comm pointer\n", __func__);
+	if (!tx_comm || !tx_comm->hw_comm) {
+		DPTX_ERROR("irq_hpd: NULL tx_comm/hw_comm pointer\n");
 		return;
 	}
 
+	event_ops = tx_comm->hw_comm->hw_base.event_ops;
 	/*
 	 * 1.per DisplayPort Standard v1.4a chapter5.1.4,
 	 * The Source device shall respond to an IRQ_HPD pulse by
@@ -1024,12 +1080,13 @@ static void dptx_irq_hpd_process(void *para)
 			/* ignore other interrupt and continue HDCP session without aborting */
 		} else if (tx_comm->hdcptx_comm.hdcp_mode == 2) {
 			ret = dptx_aux_read_dpcd(tx_comm->tx_aux, DP_HDCP_2_2_REG_RXSTATUS_OFFSET,
-					 &rxstatus, sizeof(rxstatus));
+					 &rx_status, sizeof(rx_status));
 			if (ret < 0) {
-				DPTX_ERROR("%s rxstatus read ret:%d\n", __func__, ret);
+				DPTX_ERROR("rx_status read ret: %d\n", ret);
 				return;
 			}
-			tx_comm->hw_comm->dp_hdcp->rxstatus = rxstatus;
+			tx_comm->hw_comm->dp_hdcp->rxstatus = rx_status;
+			DPTX_DEBUG_HDCP("rx_status: 0x%x\n", rx_status);
 
 			/*
 			 * When set to one, indicates that loss of
@@ -1039,10 +1096,10 @@ static void dptx_irq_hpd_process(void *para)
 			 * every new authentication request by the HDCP Transmitter
 			 * as indicated by a write of the AKE_Init message.
 			 */
-			if (rxstatus & DP_RXSTATUS_LINK_INTEGRITY_FAILURE) {
-				/* DPTX_INFO("TODO: RX_STATUS_LINK_INTEGRITY_FAILURE\n"); */
-				//stop hdcp
-				//resend ake_init
+			if (rx_status & DP_RXSTATUS_LINK_INTEGRITY_FAILURE) {
+				DPTX_WARNING("HDCP2X RX_STATUS_LINK_INTEGRITY_FAILURE\n");
+				/* refer to DP HDCP2X CTS Spec Ref-1A-11 */
+				schedule_delayed_work(&tx_comm->hw_comm->reauth_work, 200);
 			}
 
 			/* When set to one, indicates that the upstream side
@@ -1055,10 +1112,9 @@ static void dptx_irq_hpd_process(void *para)
 			 * every new authentication request by the HDCP Transmitter
 			 * as indicated by a write of the AKE_Init message.
 			 */
-			if (rxstatus & DP_RXSTATUS_REAUTH_REQ) {
-				/* DPTX_INFO("TODO: RX_STATUS_REAUTH_REQ\n"); */
-				//stop hdcp
-				//resend ake_init
+			if (rx_status & DP_RXSTATUS_REAUTH_REQ) {
+				DPTX_WARNING("HDCP2X RX_STATUS_REAUTH_REQ\n");
+				schedule_delayed_work(&tx_comm->hw_comm->reauth_work, 200);
 			}
 
 			/*
@@ -1070,18 +1126,21 @@ static void dptx_irq_hpd_process(void *para)
 			 * PAIRING_AVAILABLE and read AKE_Send_Pairing_Info,
 			 * 200ms ready, 5ms read done
 			 */
-			if (rxstatus & DP_RXSTATUS_PAIRING_AVAILABLE)
+			if (rx_status & DP_RXSTATUS_PAIRING_AVAILABLE)
 				complete(&tx_comm->hw_comm->dp_hdcp->pairing_available_completion);
 
 			/* H_AVAILABLE read AKE_Send_H_prime, 1s ake_no_store_km,
 			 * 200ms ake_store_km
 			 */
-			if (rxstatus & DP_RXSTATUS_H_AVAILABLE)
+			if (rx_status & DP_RXSTATUS_H_AVAILABLE)
 				complete(&tx_comm->hw_comm->dp_hdcp->h_available_completion);
 
 			/* READY */
-			if (rxstatus & DP_RXSTATUS_READY)
+			if (rx_status & DP_RXSTATUS_READY) {
 				complete(&tx_comm->hw_comm->dp_hdcp->ready_completion);
+				if (event_ops)
+					event_ops->queue_event(event_ops->data, HDCP_RPT_TASK, 0);
+			}
 		} else {
 			DPTX_INFO("should ignore CP_IRQ as hdcp_mode: %d\n",
 				tx_comm->hdcptx_comm.hdcp_mode);
@@ -1123,19 +1182,29 @@ static void dptx_irq_hpd_process(void *para)
 		u8 rx_lane_st[6] = {0};
 		int i;
 
-		DPTX_INFO("%s LINK_STATUS_UPDATED %d\n", __func__, sink_count);
+		DPTX_DEBUG_VIDEO("LINK_STATUS_UPDATED\n");
 		ret = dptx_aux_read_dpcd(tx_comm->tx_aux, DP_LANE0_1_STATUS, &rx_lane_st,
 					 sizeof(rx_lane_st));
 		if (ret < 0) {
-			DPTX_ERROR("dpcd read lane status failed: %d\n", __func__, ret);
+			DPTX_ERROR("dpcd read lane status failed: %d\n", ret);
 		} else {
 			for (i = 0; i < sizeof(rx_lane_st); i++)
-				DPTX_DEBUG("DPCD[0x%05x] = 0x%x", DP_LANE0_1_STATUS + i,
+				DPTX_DEBUG_AUX("DPCD[0x%05x] = 0x%x", DP_LANE0_1_STATUS + i,
 					  rx_lane_st[i]);
 		}
-		/* re-training */
-		if (dptx_link_training(tx_comm->link_train) != 0)
-			DPTX_ERROR("%s link training failed, abort mode set\n", __func__);
+
+		/* 205h: Sink device is in synchronization. */
+		if (rx_lane_st[3] & DP_RECEIVE_PORT_0_STATUS)
+			return;
+
+		dptx_disable_hdcp(tx_comm);
+		/* disable hdcp->re-training->enable hdcp */
+		if (dptx_link_training(tx_comm->link_train) != 0) {
+			DPTX_ERROR("irq_hpd: link re-training failed\n");
+		} else {
+			if (event_ops)
+				event_ops->queue_event(event_ops->data, HDCP_AUTH_TASK, 200);
+		}
 	}
 
 	/* DEVICE_SERVICE_IRQ_VECTOR_ESI1: 02004 */
@@ -1227,6 +1296,105 @@ static void dptx_irq_hpd_process(void *para)
 	}
 }
 
+static void dptx_hdcp_auth_process(void *para)
+{
+	struct dptx_common *tx_comm = (struct dptx_common *)para;
+	u8 en = 0;
+	/* struct hdcptx21_core_priv *p_hdcp; */
+
+	if (!tx_comm || !tx_comm->hdcptx_priv) {
+		DPTX_ERROR("%s NULL tx_comm or NULL hdcp_private instance\n", __func__);
+		return;
+	}
+
+	/* p_hdcp = tx_comm->hdcptx_priv; */
+	/*
+	 * lstore: 0 by default, 0x11/0x12 for debug usage
+	 * 0: enable hdcp mode based on stored key and downstream hdcp cap
+	 * priority: hdcp2.x > hdcp1.x
+	 * 0x12: force hdcp2.x
+	 * 0x11: force hdcp1.x
+	 */
+	/* mutex_lock(&p_hdcp->hdcptx_auth_mutex); */
+	tx_comm->hdcptx_comm.dw_hdcp22_cap = drm_dptx_common_get_rx_hdcp_cap(tx_comm);
+	if (tx_comm->hdcptx_comm.hdcp_mode != 0) {
+		DPTX_INFO("dptx hdcp %d already enabled, exit\n",
+			tx_comm->hdcptx_comm.hdcp_mode);
+		/* mutex_unlock(&p_hdcp->hdcptx_auth_mutex); */
+		return;
+	}
+
+	if (tx_comm->hdcptx_comm.hdcptx_start_type == HDCP_START_AUTO) {
+		if (tx_comm->hdcptx_comm.hdcp_lstore == 0) {
+			if (dptx_hw_cntl(&tx_comm->hw_comm->hw_base,
+				DP_HDCP_22_LSTORE, tx_comm, NULL) &&
+				tx_comm->hdcptx_comm.dw_hdcp22_cap) {
+				tx_comm->hdcptx_comm.hdcp_mode = 2;
+				dptx_hw_cntl(tx_comm->base.tx_hw_base, DP_HDCP2X_AUTH_ENABLE,
+					tx_comm->hw_comm, NULL);
+			} else if (dptx_hw_cntl(&tx_comm->hw_comm->hw_base, DP_HDCP_14_LSTORE,
+				tx_comm, NULL)) {
+				tx_comm->hdcptx_comm.hdcp_mode = 1;
+				en = 1;
+				dptx_hw_cntl(tx_comm->base.tx_hw_base, DP_HDCP1X_AUTH_EN,
+					&en, NULL);
+			} else {
+				tx_comm->hdcptx_comm.hdcp_mode = 0;
+			}
+		} else if (tx_comm->hdcptx_comm.hdcp_lstore & 0x2) {
+			if (dptx_hw_cntl(&tx_comm->hw_comm->hw_base,
+				DP_HDCP_22_LSTORE, tx_comm, NULL) &&
+				tx_comm->hdcptx_comm.dw_hdcp22_cap) {
+				tx_comm->hdcptx_comm.hdcp_mode = 2;
+				dptx_hw_cntl(tx_comm->base.tx_hw_base, DP_HDCP2X_AUTH_ENABLE,
+					tx_comm->hw_comm, NULL);
+			} else {
+				tx_comm->hdcptx_comm.hdcp_mode = 0;
+			}
+		} else if (tx_comm->hdcptx_comm.hdcp_lstore & 0x1) {
+			if (dptx_hw_cntl(&tx_comm->hw_comm->hw_base,
+				DP_HDCP_14_LSTORE, tx_comm, NULL)) {
+				tx_comm->hdcptx_comm.hdcp_mode = 1;
+				en = 1;
+				dptx_hw_cntl(tx_comm->base.tx_hw_base, DP_HDCP1X_AUTH_EN,
+					&en, NULL);
+			} else {
+				tx_comm->hdcptx_comm.hdcp_mode = 0;
+			}
+		} else {
+			tx_comm->hdcptx_comm.hdcp_mode = 0;
+			DPTX_INFO("not enable hdcp as no key stored\n");
+		}
+	} else {
+		if (tx_comm->hdcptx_comm.hdcptx_start_type == HDCP_START_HDCP2X) {
+			tx_comm->hdcptx_comm.hdcp_mode = 2;
+			dptx_hw_cntl(tx_comm->base.tx_hw_base, DP_HDCP2X_AUTH_ENABLE,
+				tx_comm->hw_comm, NULL);
+		} else if (tx_comm->hdcptx_comm.hdcptx_start_type == HDCP_START_HDCP1X) {
+			tx_comm->hdcptx_comm.hdcp_mode = 1;
+			en = 1;
+			dptx_hw_cntl(tx_comm->base.tx_hw_base, DP_HDCP1X_AUTH_EN,
+				&en, NULL);
+		} else {
+			tx_comm->hdcptx_comm.hdcp_mode = 0;
+		}
+	}
+	/* mutex_unlock(&p_hdcp->hdcptx_auth_mutex); */
+}
+
+static void dptx_hdcp_rpt_process(void *para)
+{
+	struct dptx_common *tx_comm = (struct dptx_common *)para;
+
+	if (!tx_comm) {
+		DPTX_ERROR("NULL tx_comm instance\n");
+		return;
+	}
+	if (tx_comm->hdcptx_comm.hdcp_mode == 2)
+		dptx_hw_cntl(tx_comm->base.tx_hw_base, DP_HDCP2X_RPT_PROCESS,
+			tx_comm->hw_comm, NULL);
+}
+
 static struct tx_task_info dptx_common_task_infos[] = {
 	{
 		.name = "irq_hpd_task",
@@ -1236,6 +1404,24 @@ static struct tx_task_info dptx_common_task_infos[] = {
 		.flag = TASK_FLAG_DELAY_WORK,
 		.init_queue_name = "irq_hpd",
 		.queue_name = "irq_hpd",
+		.queue_flag = WQ_HIGHPRI | WQ_CPU_INTENSIVE,
+	},
+	{
+		.name = "hdcp_auth_task",
+		.fn = dptx_hdcp_auth_process,
+		.type = HDCP_AUTH_TASK,
+		.queue_type = TASK_QUEUE_HDCP_AUTH,
+		.flag = TASK_FLAG_DELAY_WORK,
+		.queue_name = "dptx_hdcp_auth",
+		.queue_flag = WQ_HIGHPRI | WQ_CPU_INTENSIVE,
+	},
+	{
+		.name = "hdcp_rpt_task",
+		.fn = dptx_hdcp_rpt_process,
+		.type = HDCP_RPT_TASK,
+		.queue_type = TASK_QUEUE_HDCP_RPT,
+		.flag = TASK_FLAG_DELAY_WORK,
+		.queue_name = "dptx_hdcp_rpt",
 		.queue_flag = WQ_HIGHPRI | WQ_CPU_INTENSIVE,
 	}
 };

@@ -37,20 +37,15 @@
  */
 #define DP1X_RPT_RDY_MS (5000 + 10)
 
-bool dptx_hdcp1_get_result(struct hdcptx_common *hdcptx_comm, int hdcp_type)
+bool dptx_hdcp1_get_result(struct hdcptx_common *hdcptx_comm)
 {
 	struct arm_smccc_res res;
 
 	if (!hdcptx_comm)
-		return 0;
-	//TODO: use HDCP_VER_HDCP1X
-	if (hdcp_type == 1) {
-		arm_smccc_smc(DPTX_HDCP_IOOPR, HDCP14_RESULT, 0, 0, 0, 0, 0, 0, &res);
-		return res.a0 == 1;
-	}
+		return false;
 
-	DPTX_INFO("only dptx hdcp14 use the api get result\n");
-	return 0;
+	arm_smccc_smc(DPTX_HDCP_IOOPR, HDCP14_RESULT, 0, 0, 0, 0, 0, 0, &res);
+	return res.a0 == 1;
 }
 
 /* Set specified HDCP mode. */

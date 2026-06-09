@@ -221,10 +221,8 @@ static int dptx_module_disable(enum vmode_e cur_vmod, void *data)
 
 	/* disable phy */
 	meson_tx_phy_power_off(tx_dev->tx_hw_base->tx_phy);
+	memset(&tx_dev->tx_hw_base->tx_phy_conf, 0, sizeof(tx_dev->tx_hw_base->tx_phy_conf));
 	/* disable core output */
-	if (tx_comm->hdcptx_comm.hdcptx_api->hdcptx_disable)
-		tx_comm->hdcptx_comm.hdcptx_api->hdcptx_disable(tx_comm->hdcptx_priv);
-	dptx_hw_cntl(tx_dev->tx_hw_base, DP_HDCP1X_AUTH_EN, &en, NULL);
 	/* disable the input/output of vc_id channel */
 	en = (0x0 << 0) | (tx_dev->sw_fmt_para.vc_id << 4);
 	dptx_hw_cntl(tx_dev->tx_hw_base, DP_TRANSMITTER_OUTPUT_EN, &en, NULL);
@@ -232,6 +230,9 @@ static int dptx_module_disable(enum vmode_e cur_vmod, void *data)
 	dptx_reset_vinfo(&tx_comm->base.tx_vinfo);
 	/* clear hdr packet */
 	dptx_drm_infoframe_set(tx_comm->hw_comm, 0, NULL);
+	tx_comm->hw_comm->dptx_hw_output_ready = false;
+	dptx_disable_hdcp(tx_comm);
+	tx_comm->ready = false;
 	return 0;
 }
 #endif

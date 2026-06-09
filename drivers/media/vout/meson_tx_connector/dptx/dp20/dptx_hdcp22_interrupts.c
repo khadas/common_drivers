@@ -36,7 +36,6 @@ static u32 dptx_get_hdcptx_mode(void *hdcptx_instance);
 static void dptx_hdcptx_update_csm(struct hdcptx21_core *p_hdcp);
 static bool dptx_hdcptx_query_ds_repeater(struct hdcptx21_core *p_hdcp);
 static void dptx_hdcptx_update_failures(struct hdcptx21_core *p_hdcp, enum hdcp_fail_types_t types);
-static void dptx_hdcptx_encryption_update(struct hdcptx21_core *p_hdcp, bool en);
 
 static bool dptx_hdcptx_need_ctrl_by_upstream(bool hdcp_rpt_en);
 static void dptx_hdcptx_mode_set(struct hdcptx21_core *p_hdcp, unsigned int mode);
@@ -367,153 +366,6 @@ static void dptx_hdcp2x_auth_start(struct hdcptx21_core *p_hdcp)
 	dptx_hdcptx_update_state(p_hdcp, HDCP_STAT_AUTH);
 }
 
-static void dptx_hdcptx_topology_update(struct hdcptx21_core *p_hdcp)
-{
-	struct hdcp_topo_t *topo = &p_hdcp->hdcp_topology;
-	struct hdcptx_common *hdcp_comm = NULL;
-
-	if (!p_hdcp || !p_hdcp->bind_hdcptx_comm) {
-		DPTX_ERROR("NULL hdcp_comm or NULL private_hdcp struct\n");
-		return;
-	}
-	hdcp_comm = p_hdcp->bind_hdcptx_comm;
-
-	if (p_hdcp->hdcp_type == HDCP_VER_HDCP2X) {
-		if (p_hdcp->ds_repeater) {
-			u8 topo_val;
-
-			topo_val = dptx_hdcptx2_topology_get(hdcp_comm->bind_hw_comm);
-			/*
-			 * should only add depth/count for repeater itself
-			 * when propagate topology information to upstream side.
-			 */
-			topo->rp_depth = dptx_hdcptx2_rpt_depth_get(hdcp_comm->bind_hw_comm);
-			topo->dev_count = dptx_hdcptx2_rpt_dev_cnt_get(hdcp_comm->bind_hw_comm);
-			if (topo_val & 0x08 || topo->dev_count > HDCP2X_MAX_DEV)
-				topo->max_devs_exceed = true;
-			else
-				topo->max_devs_exceed = false;
-			if (topo_val & 0x04 || topo->rp_depth > HDCP2X_MAX_DEPTH)
-				topo->max_cas_exceed = true;
-			else
-				topo->max_cas_exceed = false;
-			topo->ds_hdcp2x_dev = (topo_val & 0x02) ? true : false;
-			topo->ds_hdcp1x_dev = (topo_val & 0x01) ? true : false;
-
-			if (topo->max_devs_exceed)
-				topo->dev_count = HDCP2X_MAX_DEV;
-			if (p_hdcp->hdcp_topology.max_cas_exceed)
-				topo->rp_depth = HDCP2X_MAX_DEPTH;
-		} else {
-			topo->rp_depth = 1;
-			topo->dev_count = 1;
-			topo->max_devs_exceed = false;
-			topo->max_cas_exceed = false;
-			topo->ds_hdcp2x_dev = false;
-			topo->ds_hdcp1x_dev = false;
-		}
-	} else if (p_hdcp->hdcp_type == HDCP_VER_HDCP1X) {
-		if (p_hdcp->ds_repeater) {
-			u8 bstatus[2] = {0};
-			u8 max_devices = hdcp_comm->hdcp_rpt_en ?
-				HDCP1X_MAX_TX_DEV_RPT : HDCP1X_MAX_TX_DEV_SRC;
-
-			dptx_hdcptx1_bstatus_get(p_hdcp->bind_hdcptx_comm->bind_hw_comm, bstatus);
-			/*
-			 * for 3C-II-06/07, the maximum cascade and device count actually
-			 * not exceed the maximum, if we add depth/count for repeater itself
-			 * here, it will exceed the maximum by wrong and will retry hdcp
-			 * auth as topology error, hdcp1.4 repeater CTS 3C-II-06/07 will fail
-			 * by this retry. should only add depth/count for repeater itself
-			 * when propagate topology information to upstream side.
-			 */
-			topo->rp_depth = bstatus[1] & 0x07;
-			topo->dev_count = bstatus[0] & 0x7F;
-			if (bstatus[0] & 0x80 || topo->dev_count > max_devices)
-				topo->max_devs_exceed = true;
-			else
-				topo->max_devs_exceed = false;
-			if (bstatus[1] & 0x08 || topo->rp_depth > HDCP1X_MAX_DEPTH)
-				topo->max_cas_exceed = true;
-			else
-				topo->max_cas_exceed = false;
-			topo->ds_hdcp2x_dev = false;
-			topo->ds_hdcp1x_dev = true;
-
-			if (topo->max_devs_exceed)
-				topo->dev_count = max_devices;
-			if (topo->max_cas_exceed)
-				topo->rp_depth = HDCP1X_MAX_DEPTH;
-		} else {
-			/* include the depth of repeater itself */
-			topo->rp_depth = 1;
-			topo->dev_count = 1;
-			topo->max_devs_exceed = false;
-			topo->max_cas_exceed = false;
-			topo->ds_hdcp2x_dev = false;
-			topo->ds_hdcp1x_dev = true;
-			/* hdcptx1_ds_bksv_read(p_hdcp->p_ksv_lists, KSV_SIZE); */
-		}
-	}
-}
-
-static void dptx_hdcptx_get_ds_rcv_id(struct hdcptx21_core *p_hdcp)
-{
-	if (!p_hdcp) {
-		DPTX_ERROR("NULL private_hdcp struct\n");
-		return;
-	}
-
-	dptx_hdcptx2_ds_rcv_id_read(p_hdcp->bind_hdcptx_comm->bind_hw_comm, p_hdcp->p_ksv_next);
-	p_hdcp->p_ksv_next += KSV_SIZE;
-}
-
-static void dptx_hdcptx_check_ds_csm_status(struct hdcptx21_core *p_hdcp)
-{
-	if (!p_hdcp) {
-		DPTX_ERROR("NULL private_hdcp struct\n");
-		return;
-	}
-
-	DPTX_DEBUG_HDCP("ds_repeater %d  hdcp_type %d  csm_valid %d  content_type %d\n",
-		p_hdcp->ds_repeater, p_hdcp->hdcp_type,
-		p_hdcp->csm_valid, p_hdcp->content_type);
-	if (p_hdcp->ds_repeater) {
-		if (p_hdcp->hdcp_type == HDCP_VER_HDCP2X) {
-			if (p_hdcp->csm_valid)
-				dptx_hdcptx_send_csm_msg(p_hdcp);
-		} else {
-			dptx_hdcptx_update_state(p_hdcp, HDCP_STAT_SUCCESS);
-		}
-	} else {
-		if (p_hdcp->hdcp_type == HDCP_VER_HDCP1X) {
-			dptx_hdcptx_update_state(p_hdcp, HDCP_STAT_SUCCESS);
-		} else {
-			if (p_hdcp->csm_valid) {
-				if (p_hdcp->content_type == HDCP_CONTENT_TYPE_1)
-					dptx_hdcptx_update_failures(p_hdcp, HDCP_FAIL_CONTENT_TYPE);
-				else if (p_hdcp->content_type == HDCP_CONTENT_TYPE_0)
-					dptx_hdcptx_update_state(p_hdcp, HDCP_STAT_SUCCESS);
-				else
-					dptx_hdcptx_update_failures(p_hdcp, HDCP_FAIL_CONTENT_TYPE);
-			} else {
-				dptx_hdcptx_update_state(p_hdcp, HDCP_STAT_SUCCESS);
-			}
-		}
-	}
-}
-
-static void dptx_hdcptx_get_ds_bksv_list(struct hdcptx21_core *p_hdcp)
-{
-	if (!p_hdcp) {
-		DPTX_ERROR("NULL private_hdcp struct\n");
-		return;
-	}
-
-	dptx_hdcptx1_ds_bksv_read(p_hdcp->bind_hdcptx_comm, p_hdcp->p_ksv_next, KSV_SIZE);
-	p_hdcp->p_ksv_next += KSV_SIZE;
-}
-
 static void dptx_hdcptx_authenticated_handle(struct hdcptx21_core *p_hdcp)
 {
 	if (!p_hdcp || !p_hdcp->bind_hdcptx_comm) {
@@ -522,241 +374,11 @@ static void dptx_hdcptx_authenticated_handle(struct hdcptx21_core *p_hdcp)
 	}
 
 	DPTX_HDCP_INFO("part 1 done\n");
-	if (p_hdcp->hdcp_type == HDCP_VER_HDCP1X) {
-		dptx_hdcptx_stop_work(&p_hdcp->timer_hdcp_rcv_auth);
-		p_hdcp->ds_auth = true;
-		DPTX_HDCP_INFO("1x AuthDone\n");
-		p_hdcp->fail_type = HDCP_FAIL_NONE;
-		dptx_hdcptx_encryption_update(p_hdcp, true);
-		dptx_hdcptx_topology_update(p_hdcp);
-		dptx_hdcptx_get_ds_bksv_list(p_hdcp);
-		dptx_hdcptx_check_ds_csm_status(p_hdcp);
-	} else if (p_hdcp->hdcp_type == HDCP_VER_HDCP2X) {
-		dptx_hdcptx_stop_work(&p_hdcp->timer_hdcp_rcv_auth);
-		p_hdcp->ds_auth = true;
-		DPTX_HDCP_INFO("2x AuthDone\n");
-		p_hdcp->fail_type = HDCP_FAIL_NONE;
-		dptx_hdcptx_encryption_update(p_hdcp, true);
-		p_hdcp->ds_repeater = false;
-		dptx_hdcptx_topology_update(p_hdcp);
-		dptx_hdcptx_get_ds_rcv_id(p_hdcp);
-		/* ds is hdcp2.2 TV */
-		dptx_hdcptx22_topo_ctrl(p_hdcp->bind_hdcptx_comm,
-			SET_HDCP22_TOPO, 1);
-		dptx_hdcptx_check_ds_csm_status(p_hdcp);
-	}
-}
-
-static bool dptx_hdcptx_process_repeater_fail(struct hdcptx21_core *p_hdcp)
-{
-	if (!p_hdcp) {
-		DPTX_ERROR("NULL private_hdcp struct\n");
-		return false;
-	}
-
-	if (p_hdcp->hdcp_type == HDCP_VER_HDCP1X) {
-		u8 ds_bstatus[2] = {0};
-
-		dptx_hdcptx_get_ds_bksv_list(p_hdcp);
-
-		dptx_hdcptx1_bstatus_get(p_hdcp->bind_hdcptx_comm->bind_hw_comm, ds_bstatus);
-		if ((ds_bstatus[0] & 0x80) || (ds_bstatus[1] & 0x08)) {
-			dptx_hdcptx_update_failures(p_hdcp, HDCP_FAIL_TOPOLOGY);
-			return false;
-		}
-		dptx_hdcptx_update_failures(p_hdcp, HDCP_FAIL_V);
-	} else if (p_hdcp->hdcp_type == HDCP_VER_HDCP2X) {
-		u8 hdcp_topology;
-
-		hdcp_topology = dptx_hdcptx2_topology_get(p_hdcp->bind_hdcptx_comm->bind_hw_comm);
-		if ((hdcp_topology & 0x04) || (hdcp_topology & 0x08)) {
-			dptx_hdcptx_update_failures(p_hdcp, HDCP_FAIL_TOPOLOGY);
-			return false;
-		}
-		dptx_hdcptx_update_failures(p_hdcp, HDCP_FAIL_READY_TO);
-	}
-
-	return true;
-}
-
-static bool dptx_hdcptx_is_topology_correct(struct hdcptx21_core *p_hdcp)
-{
-	u8 max_depth = HDCP1X_MAX_DEPTH;
-	u8 max_device_count;
-
-	if (!p_hdcp || !p_hdcp->bind_hdcptx_comm) {
-		DPTX_ERROR("NULL hdcptx_comm or NULL private_hdcp struct\n");
-		return false;
-	}
-	max_device_count = p_hdcp->bind_hdcptx_comm->hdcp_rpt_en ?
-		HDCP1X_MAX_TX_DEV_RPT : HDCP1X_MAX_TX_DEV_SRC;
-
-	if (p_hdcp->hdcp_type == HDCP_VER_HDCP2X) {
-		max_device_count = HDCP2X_MAX_DEV;
-		max_depth = HDCP2X_MAX_DEPTH;
-	}
-	if (p_hdcp->hdcp_topology.max_devs_exceed || p_hdcp->hdcp_topology.max_cas_exceed)
-		return false;
-
-	return true;
-}
-
-static void dptx_hdcptx_get_ds_rcvid_lists(struct hdcptx21_core *p_hdcp, u8 count)
-{
-	if (!p_hdcp) {
-		DPTX_ERROR("NULL private_hdcp struct\n");
-		return;
-	}
-
-	dptx_hdcptx2_ds_rpt_rcvid_list_read(p_hdcp->bind_hdcptx_comm->bind_hw_comm,
-				p_hdcp->p_ksv_next, count, KSV_SIZE);
-	p_hdcp->p_ksv_next += count * KSV_SIZE;
-}
-
-static void dptx_hdcptx_assemble_ds_ksv_lists(struct hdcptx21_core *p_hdcp)
-{
-	if (!p_hdcp) {
-		DPTX_ERROR("NULL private_hdcp struct\n");
-		return;
-	}
-
-	if (p_hdcp->hdcp_type == HDCP_VER_HDCP1X) {
-		u8 ds_bstatus[2] = {0};
-		u8 ds_count;
-		u8 ds_depth;
-
-		dptx_hdcptx1_bstatus_get(p_hdcp->bind_hdcptx_comm->bind_hw_comm, ds_bstatus);
-		ds_count = ds_bstatus[0] & 0x7F;
-		ds_depth = ds_bstatus[1] & 0x07;
-		dptx_hdcptx1_get_ds_ksvlists(p_hdcp->bind_hdcptx_comm->bind_hw_comm,
-						&p_hdcp->p_ksv_next, ds_count);
-		/*
-		 * include the bksv of downstream repeater, add to the
-		 * ksv list which will report to upstream
-		 */
-		dptx_hdcptx_get_ds_bksv_list(p_hdcp);
-	} else if (p_hdcp->hdcp_type == HDCP_VER_HDCP2X) {
-		u8 dev_cnt = dptx_hdcptx2_rpt_dev_cnt_get(p_hdcp->bind_hdcptx_comm->bind_hw_comm);
-
-		dptx_hdcptx_get_ds_rcvid_lists(p_hdcp, dev_cnt);
-		dptx_hdcptx_get_ds_rcv_id(p_hdcp);
-	}
+	return;
 }
 
 static void dptx_hdcptx_rpt_ready_process(struct hdcptx21_core *p_hdcp, bool ksv_read_status)
 {
-	struct hdcptx_common *hdcp_comm = NULL;
-
-	if (!p_hdcp || !p_hdcp->bind_hdcptx_comm) {
-		DPTX_ERROR("NULL hdcp_comm or NULL private_hdcp struct\n");
-		return;
-	}
-	hdcp_comm = p_hdcp->bind_hdcptx_comm;
-	bool hdcp_rpt_en = hdcp_comm->hdcp_rpt_en;
-
-	dptx_hdcptx_stop_work(&p_hdcp->timer_hdcp_rpt_auth);
-	dptx_hdcptx_stop_work(&p_hdcp->timer_hdcp_rcv_auth);
-	if (!(p_hdcp->hdcp_state == HDCP_STAT_FAILED ||
-	      p_hdcp->hdcp_state == HDCP_STAT_AUTH)) {
-		if (!(p_hdcp->hdcp_state == HDCP_STAT_SUCCESS ||
-		      p_hdcp->hdcp_state == HDCP_STAT_CSM)) {
-			dptx_hdcptx_update_failures(p_hdcp, HDCP_FAIL_UNKNOWN);
-			return;
-		}
-	}
-	if (!ksv_read_status) {
-		dptx_hdcptx_topology_update(p_hdcp);
-		dptx_hdcptx_reset_ksv_fifo(p_hdcp);
-		if (!dptx_hdcptx_process_repeater_fail(p_hdcp))
-			return;
-	} else {
-		dptx_hdcptx_topology_update(p_hdcp);
-		if (dptx_hdcptx_is_topology_correct(p_hdcp)) {
-			dptx_hdcptx_assemble_ds_ksv_lists(p_hdcp);
-			if (p_hdcp->hdcp_type == HDCP_VER_HDCP2X) {
-				/*
-				 * if no hdcp1.x or hdcp2.0 legacy devices
-				 * downstream, then topo 1
-				 */
-				mutex_lock(&p_hdcp->stream_type_mutex);
-				if (p_hdcp->hdcp_topology.ds_hdcp1x_dev == 0 &&
-					p_hdcp->hdcp_topology.ds_hdcp2x_dev == 0) {
-					dptx_hdcptx22_topo_ctrl(p_hdcp->bind_hdcptx_comm,
-						SET_HDCP22_TOPO, 1);
-					/* not care if currently in hdmirx channel or not */
-					/* if (!hdcptx_need_ctrl_by_upstream(hdcp_rpt_en)) { */
-						p_hdcp->csm_message.streamid_type = 1;
-						DPTX_HDCP_INFO("auth with streamid_type = 1\n");
-					/* } */
-				} else {
-					dptx_hdcptx22_topo_ctrl(p_hdcp->bind_hdcptx_comm,
-						SET_HDCP22_TOPO, 0);
-					/*
-					 * customer special process: if 4k output && downstream
-					 * contain non-hdcp2.2 device, then set stream type 1.
-					 * it will cause NTS fail.
-					 */
-					/* if (is_current_4k_format()) */
-						/* p_hdcp->csm_message.streamid_type = 1; */
-					/* else */
-					p_hdcp->csm_message.streamid_type = 0;
-				}
-				/* need to propagate the stream type sent by upstream side */
-				if (dptx_hdcptx_need_ctrl_by_upstream(hdcp_rpt_en)) {
-					if (p_hdcp->saved_upstream_type & 0x10) {
-						p_hdcp->csm_message.streamid_type =
-							p_hdcp->saved_upstream_type & 0xf;
-						p_hdcp->saved_upstream_type &= 0xf;
-						DPTX_HDCP_INFO("force upstream type: %d\n",
-							p_hdcp->csm_message.streamid_type);
-						/* need set to false, so that to re-send */
-						p_hdcp->csm_updated = false;
-						p_hdcp->csm_msg_sent = false;
-					}
-				}
-				if (p_hdcp->csm_msg_sent) {
-					dptx_hdcptx_update_state(p_hdcp, HDCP_STAT_SUCCESS);
-				} else {
-					dptx_hdcptx_update_state(p_hdcp, HDCP_STAT_CSM);
-					if (p_hdcp->csm_valid) {
-						void *hw_comm = hdcp_comm->bind_hw_comm;
-
-						p_hdcp->csm_updated = true;
-						dptx_hdcptx_send_csm_msg(p_hdcp);
-						dptx_hdcptx2_rpt_smng_xfer_start(hw_comm);
-						DPTX_HDCP_INFO("hdcptx2: send stream type: %d\n",
-							p_hdcp->csm_message.streamid_type);
-					}
-				}
-				mutex_unlock(&p_hdcp->stream_type_mutex);
-			}
-		} else {
-			dptx_hdcptx_assemble_ds_ksv_lists(p_hdcp);
-			dptx_hdcptx_update_failures(p_hdcp, HDCP_FAIL_TOPOLOGY);
-			return;
-		}
-	}
-	p_hdcp->rpt_ready = true;
-	DPTX_HDCP_INFO("rpt_ready %d\n", p_hdcp->rpt_ready);
-}
-
-static void dptx_hdcptx_encryption_update(struct hdcptx21_core *p_hdcp, bool en)
-{
-	if (!p_hdcp) {
-		DPTX_ERROR("NULL private_hdcp struct\n");
-		return;
-	}
-
-	if (p_hdcp->ds_auth) {
-		p_hdcp->encryption_enabled = en;
-
-		if (p_hdcp->hdcp_type == HDCP_VER_HDCP1X) {
-			dptx_hdcptx1_encryption_update(p_hdcp->bind_hdcptx_comm->bind_hw_comm, en);
-		} else if (p_hdcp->hdcp_type == HDCP_VER_HDCP2X) {
-			dptx_hdcptx1_encryption_update(p_hdcp->bind_hdcptx_comm->bind_hw_comm, en);
-			dptx_hdcptx2_encryption_update(p_hdcp->bind_hdcptx_comm->bind_hw_comm, en);
-		}
-	}
 }
 
 const char *dptxmsg1_info[] = {
@@ -785,7 +407,7 @@ const char *dptxmsg2_info[] = {
 void dptx_hdcp2x_process_intr(void *hdcptx_instance, u8 int_reg[])
 {
 	struct hdcptx21_core *p_hdcp = (struct hdcptx21_core *)hdcptx_instance;
-	struct hdcptx_common *hdcp_comm = p_hdcp->bind_hdcptx_comm;
+	struct hdcptx_common *hdcptx_comm = p_hdcp->bind_hdcptx_comm;
 	int i;
 	/* 0x803 auth status */
 	u8 cp2tx_intr0_st = int_reg[0];
@@ -796,7 +418,7 @@ void dptx_hdcp2x_process_intr(void *hdcptx_instance, u8 int_reg[])
 	/* 0x806 */
 	/* u8 cp2tx_intr3_st = int_reg[3]; */
 	/* 0x80d */
-	u8 cp2tx_state = dptx_hdcp2x_get_state_st(p_hdcp->bind_hdcptx_comm->bind_hw_comm);
+	u8 cp2tx_state = dptx_hdcp2x_get_state_st(hdcptx_comm->bind_hw_comm);
 	static int smng_times;
 
 	DPTX_DEBUG_HDCP("0x%x 0x%x 0x%x 0x%x 0x%x\n", int_reg[0], int_reg[1],
@@ -811,11 +433,11 @@ void dptx_hdcp2x_process_intr(void *hdcptx_instance, u8 int_reg[])
 			p_hdcp->ds_repeater &&
 			!p_hdcp->csm_updated) {
 			p_hdcp->csm_updated = true;
-			dptx_hdcptx_update_csm(p_hdcp);
-			dptx_hdcptx2_rpt_smng_xfer_start(p_hdcp->bind_hdcptx_comm->bind_hw_comm);
+			/* dptx_hdcptx_update_csm(p_hdcp); */
+			/* dptx_hdcptx2_rpt_smng_xfer_start(hdcptx_comm->bind_hw_comm); */
 		}
 		/* mutex_unlock(&p_hdcp->stream_type_mutex); */
-		if (dptx_hdcptx2_auth_status(p_hdcp->bind_hdcptx_comm->bind_hw_comm)) {
+		if (dptx_hdcptx2_auth_status(hdcptx_comm->bind_hw_comm)) {
 			if (!dptx_hdcptx_query_ds_repeater(p_hdcp)) {
 				dptx_hdcptx_authenticated_handle(p_hdcp);
 				/* ds is receiver case */
@@ -831,8 +453,10 @@ void dptx_hdcp2x_process_intr(void *hdcptx_instance, u8 int_reg[])
 		p_hdcp->fail_reason = HDCP_FAIL_NONE;
 	}
 	if (cp2tx_intr0_st & BIT_CP2TX_INTR0_AUTH_FAIL) {
-		dptx_hdcp2x_auth_stop(p_hdcp);
-		dptx_hdcptx_update_failures(p_hdcp, p_hdcp->ds_repeater);
+		/* dptx_hdcp2x_auth_stop(p_hdcp); */
+		/* dptx_hdcptx_update_failures(p_hdcp, p_hdcp->ds_repeater); */
+		DPTX_WARNING("hdcp2x auth fail!\n");
+		/* dptx20_hdcp2x_reauth(hdcptx_comm->bind_hw_comm); */
 	}
 	if (cp2tx_intr0_st & BIT_CP2TX_INTR0_RPT_READY_CHANGE) {
 		p_hdcp->ds_repeater = true;
@@ -848,8 +472,8 @@ void dptx_hdcp2x_process_intr(void *hdcptx_instance, u8 int_reg[])
 		p_hdcp->csm_updated = false;
 		p_hdcp->hdcp14_second_part_pass = false;
 		/* reset ksv fifo pointer when re-auth */
-		dptx_hdcptx_reset_ksv_fifo(p_hdcp);
-		dptx_hdcp2x_reauth_start(p_hdcp);
+		/* dptx_hdcptx_reset_ksv_fifo(p_hdcp); */
+		/* dptx_hdcp2x_reauth_start(p_hdcp); */
 		/* only needed on customer board for hdcp re-auth filter */
 		/* hdcp_reauth_req = 1; */
 	}
@@ -888,10 +512,11 @@ void dptx_hdcp2x_process_intr(void *hdcptx_instance, u8 int_reg[])
 			/* down stream is a hdcp2.2 repeater */
 			p_hdcp->ds_repeater = true;
 			p_hdcp->ds_auth = true;
-			dptx_hdcptx_encryption_update(p_hdcp, true);
-			dptx_hdcptx_stop_work(&p_hdcp->timer_hdcp_rcv_auth);
-			dptx_hdcptx_schedule_work(p_hdcp->hdcp_wq, &p_hdcp->timer_hdcp_rpt_auth,
-				HDCP_RCVIDLIST_CHECK_TIMER, 0);
+			/* dptx_hdcptx_encryption_update(p_hdcp, true); */
+			/* dptx_hdcptx_stop_work(&p_hdcp->timer_hdcp_rcv_auth); */
+			/* dptx_hdcptx_schedule_work(p_hdcp->hdcp_wq, */
+			/* &p_hdcp->timer_hdcp_rpt_auth, */
+			/* HDCP_RCVIDLIST_CHECK_TIMER, 0); */
 			/* update csm later, after got repeater topo info */
 			/* dptx_hdcptx_check_ds_csm_status(p_hdcp); */
 		} else {
@@ -913,17 +538,18 @@ void dptx_hdcp2x_process_intr(void *hdcptx_instance, u8 int_reg[])
 			if (smng_times < MAX_SMNG_TIMES) {
 				smng_times++;
 				p_hdcp->csm_updated = true;
-				dptx_hdcptx_update_csm(p_hdcp);
-				dptx_hdcptx2_rpt_smng_xfer_start(hdcp_comm->bind_hw_comm);
+				/* dptx_hdcptx_update_csm(p_hdcp); */
+				/* dptx_hdcptx2_rpt_smng_xfer_start(hdcp_comm->bind_hw_comm); */
+				dptx_hdcp2x_rpt_smg_hash_fail_process(hdcptx_comm->bind_hw_comm);
 				DPTX_HDCP_INFO("send smng_times %d\n", smng_times);
 			} else {
 				smng_times = 0;
 				DPTX_HDCP_INFO("hdcptx2: M' hash fail, restart auth\n");
-				schedule_delayed_work(&p_hdcp->req_reauth_wk,
-						msecs_to_jiffies(1000));
+				/* schedule_delayed_work(&p_hdcp->req_reauth_wk, */
+				/* msecs_to_jiffies(1000)); */
 			}
 		} else {
-			schedule_delayed_work(&p_hdcp->req_reauth_wk, 0);
+			/* schedule_delayed_work(&p_hdcp->req_reauth_wk, 0); */
 		}
 	}
 }
@@ -1435,7 +1061,7 @@ static void dptx_hdcptx_notify_rpt_info(struct work_struct *work)
  * operation(plugin bottom half), which already
  * mutexed with above 3 operations
  */
-static void dptx_disable_hdcp(void *hdcptx_instance)
+static void dptx20_disable_hdcp(void *hdcptx_instance)
 {
 	struct hdcptx21_core *p_hdcp = (struct hdcptx21_core *)hdcptx_instance;
 	struct hdcptx_common *hdcp_comm = NULL;
@@ -1504,7 +1130,7 @@ static void dptx_hdcptx_req_reauth_whandler(struct work_struct *work)
 			hdcptx_comm->avmute_op(hdcptx_comm->bind_tx_comm,
 				SET_AVMUTE, AVMUTE_PATH_2);
 		msleep_interruptible(avmute_ms);
-		dptx_disable_hdcp(p_hdcp);
+		dptx20_disable_hdcp(p_hdcp);
 		if (hdcptx_comm->video_mute_op)
 			hdcptx_comm->video_mute_op(hdcptx_comm->bind_hw_comm,
 				1, VIDEO_MUTE_PATH_3);
@@ -1530,7 +1156,7 @@ static void dptx_hdcptx_req_reauth_whandler(struct work_struct *work)
 			hdcptx_comm->avmute_op(hdcptx_comm->bind_tx_comm,
 				SET_AVMUTE, AVMUTE_PATH_2);
 		msleep_interruptible(avmute_ms);
-		dptx_disable_hdcp(p_hdcp);
+		dptx20_disable_hdcp(p_hdcp);
 		if (hdcptx_comm->video_mute_op)
 			hdcptx_comm->video_mute_op(hdcptx_comm->bind_hw_comm,
 				1, VIDEO_MUTE_PATH_3);
@@ -2355,7 +1981,7 @@ static void dptx_hdcp22_uninit(void *hdcptx_instance)
 		return;
 	}
 	dptx_tee_comm_dev_unreg(&p_hdcp->hdcp_misc_dev);
-	dptx_disable_hdcp(p_hdcp);
+	dptx20_disable_hdcp(p_hdcp);
 	destroy_workqueue(p_hdcp->hdcp_wq);
 	kfree(p_hdcp->p_ksv_lists);
 	kfree(p_hdcp);
@@ -2367,7 +1993,7 @@ static struct hdcptx_api dptx_hdcptx_api_init = {
 	.hdcptx22_topo_ctrl = dptx_hdcptx22_topo_ctrl,
 	.hdcptx_reset_param = dptx_hdcptx_reset_param,
 	.hdcptx_enable = dptx_hdcptx_enable,
-	.hdcptx_disable = dptx_disable_hdcp,
+	.hdcptx_disable = dptx20_disable_hdcp,
 	.get_hdcprx_ver = dptx_get_hdcp_rx_ver,
 	.get_hdcptx_mode = dptx_get_hdcptx_mode,
 	.hdcptx_reauth_req = dptx_hdcptx_reauth_request,

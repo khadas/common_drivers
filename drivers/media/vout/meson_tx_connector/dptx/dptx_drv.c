@@ -44,15 +44,17 @@ static void dptx_early_suspend(struct early_suspend *es)
 		tx_comm && tx_comm->base.dev ? dev_name(tx_comm->base.dev) : "");
 	/* disable phy and core output */
 	meson_tx_phy_power_off(tx_comm->base.tx_hw_base->tx_phy);
-	if (tx_comm->hdcptx_comm.hdcptx_api->hdcptx_disable)
-		tx_comm->hdcptx_comm.hdcptx_api->hdcptx_disable(tx_comm->hdcptx_priv);
-	dptx_hw_cntl(tx_comm->base.tx_hw_base, DP_HDCP1X_AUTH_EN, &en, NULL);
+	memset(&tx_comm->base.tx_hw_base->tx_phy_conf, 0,
+		sizeof(tx_comm->base.tx_hw_base->tx_phy_conf));
 	/*
 	 * disable the input/output of vc_id channel
 	 * TODO: for MST, need disable all channel
 	 */
 	en = (0x0 << 0) | (tx_comm->base.sw_fmt_para.vc_id << 4);
 	dptx_hw_cntl(tx_comm->base.tx_hw_base, DP_TRANSMITTER_OUTPUT_EN, &en, NULL);
+	tx_comm->hw_comm->dptx_hw_output_ready = false;
+	dptx_disable_hdcp(tx_comm);
+	tx_comm->ready = false;
 }
 
 static void dptx_late_resume(struct early_suspend *es)

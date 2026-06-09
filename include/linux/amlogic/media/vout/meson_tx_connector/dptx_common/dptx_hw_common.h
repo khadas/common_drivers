@@ -48,13 +48,21 @@ struct dptx_aux;
 struct dptx_aux_msg;
 struct dptx_sdp_buf;
 
+struct hdcp2x_csm {
+	/* seq_num_m value, hdcp2x use only */
+	u32 seq_num_m;
+	/* streamid_type */
+	u16 streamid_type;
+};
+
 /* for hdcp2x */
 struct dptx_hdcp {
 	/* dptx hdcp hw releate */
-	/* 8051 send fifo */
+	/* 8051 send fifo except for smg and rpt_send_ack msg */
 	u8 snd_fifo[MAX_FIFO_SIZE];
 	/* 8051 send fifo specially for stream management msg */
 	u8 snd_fifo_smg[MAX_FIFO_SIZE];
+	/* 8051 send fifo specially for rpt_send_ack msg */
 	u8 rpt_send_ack_fifo[MAX_FIFO_SIZE];
 	u32 snd_fifo_len;
 	u32 smg_fifo_len;
@@ -96,10 +104,10 @@ struct dptx_hdcp {
 	 * no delay by default
 	 */
 	u32 ake_init_delay_ms;
-	/* true: set hdcp type after auth done, false: set hdcp type after ake_init;
-	 * false by default.
+	/* true: set hdcp type after SKE_Send_EKS per CTS spec 1a-01-05
+	 * false: set hdcp type after ake_init;
 	 */
-	bool hdcp_type_pos;
+	bool type_pos_after_ske;
 	/* refer to DP hdcp2.3 spec Figure 3-3 */
 	u8 hdcp_type;
 	/* hdcp encryption delay after auth done, per DP hdcp2.3 spec chapter2.4:
@@ -110,7 +118,9 @@ struct dptx_hdcp {
 	u32 hdcp_enc_delay_ms;
 	bool hdcp_skip_enc;
 	/* enable SW handler for 8051 hdcp22 interrupts */
-	bool enable_8051_handle;
+	bool enable_8051_intr_handle;
+	/* parameters for repeater content stream management */
+	struct hdcp2x_csm csm_msg;
 };
 
 /* hdcp tx 1.x structure */
@@ -224,7 +234,10 @@ struct dptx_hw_common {
 	/* dptx20 hdcp data, TODO, rename struct to dptx20_hdcp_data */
 	struct dptx_hdcp *dp_hdcp;
 	struct dptx_hdcp1x *dptx_hdcp1x_inst;
+	struct delayed_work reauth_work;
 	u32 hdcp_auth_delay_ms;
+	/* HW output ready status for HDCP */
+	bool dptx_hw_output_ready;
 	/* dp reg spinlock */
 	spinlock_t reg_spinlock;
 };

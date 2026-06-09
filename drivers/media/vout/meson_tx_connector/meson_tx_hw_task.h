@@ -19,6 +19,7 @@ enum task_type {
 	IRQ_SEND_FIFO_TASK,
 	HDCP_INTR_TASK,
 	HDCP_AUTH_TASK,
+	HDCP_RPT_TASK,
 	MAX_TASK,
 };
 

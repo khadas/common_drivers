@@ -16,13 +16,18 @@
 #define	MESON_QUIESCENT_REBOOT              10
 #define	MESON_RESCUEPARTY_REBOOT            11
 #define	MESON_KERNEL_PANIC                  12
+#define	MESON_WATCHDOG_REBOOT		    13
 #define	MESON_RECOVERY_QUIESCENT_REBOOT     14
 #define	MESON_FFV_REBOOT                    15
 #define	MESON_FACTORY_MODE_REBOOT           16
 #define	MESON_BIST_MODE_REBOOT              17
+#define	MESON_THERMAL_REBOOT		    18
 #define MESON_AOCPU_WATCHDOG_REBOOT	    19
 #define MESON_RTC_QUIESCENT_REBOOT	    20
 #define	MESON_MAX_REBOOT                    128
+
+/*reboot flag*/
+#define THERMAL_KERNEL	(1U << (3))
 
 struct reboot_reason_str {
 	char *name;

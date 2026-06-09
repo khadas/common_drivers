@@ -55,11 +55,13 @@ static struct reboot_reason_str reboot_reason_name[MESON_MAX_REBOOT] = {
 	[MESON_QUIESCENT_REBOOT] = { .name = "quiescent reboot" },
 	[MESON_RESCUEPARTY_REBOOT] = { .name = "rescueparty reboot" },
 	[MESON_KERNEL_PANIC] = { .name = "kernel panic" },
+	[MESON_WATCHDOG_REBOOT] = { .name = "watchdog reboot" },
 	[MESON_RECOVERY_QUIESCENT_REBOOT] = {
 		.name = "recovery quiescent reboot" },
 	[MESON_FFV_REBOOT] = { .name = "ffv reboot" },
 	[MESON_FACTORY_MODE_REBOOT] = { .name = "factory mode reboot" },
 	[MESON_BIST_MODE_REBOOT] = { .name = "bist mode reboot" },
+	[MESON_THERMAL_REBOOT] = { .name = "thermal kernel reboot" },
 	[MESON_AOCPU_WATCHDOG_REBOOT] = { .name = "aocpu watchdog reboot" },
 	[MESON_RTC_QUIESCENT_REBOOT] = { .name = "rtc quiescent reboot" },
 };

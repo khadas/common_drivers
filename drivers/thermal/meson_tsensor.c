@@ -27,6 +27,8 @@
 #include "thermal_hwmon.h"
 #include <linux/reset.h>
 #include <linux/amlogic/gki_module.h>
+#include <linux/reboot.h>
+#include <linux/amlogic/reboot.h>
 
 /*r1p1 thermal sensor version*/
 #define R1P1_TS_CFG_REG1	(0x1 * 4)
@@ -571,6 +573,15 @@ static int meson_get_temp(struct thermal_zone_device *p, int *temp)
 	return 0;
 }
 
+static void meson_critical(struct thermal_zone_device *tz)
+{
+	struct arm_smccc_res smc_res;
+
+	arm_smccc_smc(0x82000048, 1, THERMAL_KERNEL, 0, 0, 0, 0, 0, &smc_res);
+
+	thermal_zone_device_critical(tz);
+}
+
 static void meson_tsensor_work(struct work_struct *work)
 {
 	struct meson_tsensor_data *data = container_of(work,
@@ -789,7 +800,7 @@ static int meson_map_dt_data(struct platform_device *pdev)
 
 static struct thermal_zone_device_ops meson_sensor_ops = {
 	.get_temp = meson_get_temp,
-
+	.critical = meson_critical,
 };
 
 static int show_tsensor_drvinfo(struct seq_file *s, void *what)

@@ -173,6 +173,9 @@ struct meson8b_dwmac_clk_configs {
 	struct clk_gate		rgmii_tx_en;
 };
 
+extern void realtek_setup_wol(int enable, bool is_shutdown);
+extern bool realtek_wol_enabled(void);
+
 static void meson8b_dwmac_mask_bits(struct meson8b_dwmac *dwmac, u32 reg,
 				    u32 mask, u32 value)
 {
@@ -525,6 +528,21 @@ static bool get_ee_support_powerdown_restore(void)
 	arm_smccc_smc(0x82000079, 0x1003, 0, 0, 0, 0, 0, 0, &res);
 
 	return res.a0 ? 0 : res.a1;
+}
+
+static bool meson8b_phy_wol_enabled(struct phy_device *phydev)
+{
+	struct ethtool_wolinfo wol = { };
+
+	if (realtek_wol_enabled())
+		return true;
+
+	if (!phydev)
+		return false;
+
+	phy_ethtool_get_wol(phydev, &wol);
+
+	return wol.wolopts;
 }
 #endif
 
@@ -931,16 +949,21 @@ static void meson8b_dwmac_shutdown(struct platform_device *pdev)
 	struct net_device *ndev = platform_get_drvdata(pdev);
 	struct stmmac_priv *priv = netdev_priv(ndev);
 	struct meson8b_dwmac *dwmac = get_stmmac_bsp_priv(&pdev->dev);
+	struct phy_device *phydev = ndev->phydev;
 	int ret;
 
+	/* Keep MDC/MDIO available while the PHY is being armed for WOL. */
+	priv->eth_priv.wol_ready = priv->eth_priv.internal_phy == 2 &&
+		phydev && meson8b_phy_wol_enabled(phydev);
+
 	set_wol_notify_bl31(dwmac, false);
-	/* E-PHY & DIS_WOL */
+	/* Preserve the external PHY instead of holding it in reset for WOL. */
 	if (priv->eth_priv.internal_phy == 2)
-		set_wol_notify_bl30(dwmac, 0x2);
+		set_wol_notify_bl30(dwmac, priv->eth_priv.wol_ready ? 0x0 : 0x2);
 	else /* I-PHY & DIS_WOL */
 		set_wol_notify_bl30(dwmac, 0x3);
 
-	dev_info(&pdev->dev, "aml_eth_shutdown\n");
+	dev_info(&pdev->dev, "aml_eth_shutdown: phy_wol=%d\n", priv->eth_priv.wol_ready);
 	ret = stmmac_suspend(priv->device);
 	if (priv->eth_priv.internal_phy != 2) {
 		if (dwmac->data && dwmac->data->suspend)
@@ -948,6 +971,8 @@ static void meson8b_dwmac_shutdown(struct platform_device *pdev)
 	}
 	/* Power down SerDes if persist */
 	amlogic_serdes_suspend(priv);
+
+	realtek_setup_wol(1, 1);
 }
 
 static int dwmac_suspend(struct meson8b_dwmac *dwmac)
@@ -1060,6 +1085,7 @@ static int meson8b_suspend(struct device *dev)
 	struct stmmac_priv *priv = netdev_priv(ndev);
 	struct meson8b_dwmac *dwmac = priv->plat->bsp_priv;
 	struct phy_device *phydev = ndev->phydev;
+	bool phy_wol = meson8b_phy_wol_enabled(phydev);
 	int ret;
 
 	/* Check if EE domain is power off */
@@ -1069,6 +1095,9 @@ static int meson8b_suspend(struct device *dev)
 		priv->eth_priv.wol_switch_from_user = 0;
 		return meson8b_freeze(dev);
 	}
+
+	if (phy_wol && priv->eth_priv.internal_phy == 2)
+		priv->eth_priv.support_gpio_wol = 1;
 
 #if IS_ENABLED(CONFIG_AMLOGIC_WOL)
 	/* Using the new WOL mode (processing MAC frames in BL30) */
@@ -1110,7 +1139,7 @@ static int meson8b_suspend(struct device *dev)
 		return ret;
 	}
 #endif
-	/* wol function ready for old mode, phy must link */
+	/* MAC WOL requires a PHY link; external PHY WOL is handled below. */
 	priv->eth_priv.wol_ready = (bool)(phydev && phydev->link &&
 					 (priv->eth_priv.wol_switch_from_user ||
 					  priv->eth_priv.support_gpio_wol));
@@ -1130,6 +1159,13 @@ static int meson8b_suspend(struct device *dev)
 	} else {
 		set_wol_notify_bl31(dwmac, false);
 		if (priv->eth_priv.internal_phy == 2) {
+			/* Userspace may close the netdev before system suspend.
+			 * phy_stop() clears link and phy_detach() clears ndev->phydev,
+			 * but the external PHY can still be armed for WOL.
+			 */
+			if (phy_wol)
+				priv->eth_priv.wol_ready = true;
+
 			/* E-PHY & EN_WOL */
 			if (priv->eth_priv.wol_ready && priv->eth_priv.support_gpio_wol) {
 				dev_info(dev, "suspend: exphy wol\n");
@@ -1151,6 +1187,8 @@ static int meson8b_suspend(struct device *dev)
 	}
 	/* old WOL mode do not need SerDes, power down it */
 	amlogic_serdes_suspend(priv);
+
+	realtek_setup_wol(1, 0);
 
 	return ret;
 }
@@ -1335,6 +1373,8 @@ static int meson8b_resume(struct device *dev)
 			input_sync(dwmac->input_dev);
 		}
 	}
+
+	realtek_setup_wol(0, 0);
 
 	return ret;
 }

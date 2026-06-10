@@ -319,6 +319,15 @@ void hw_cfg_dpss_mc_intf(struct PRM_DPSS_TOP *prm_top, struct DPSS_MC0_TYPE *prm
 		mv_rmif->pack_mode		= 4;
 		me_logo_rmif->pack_mode	= 0;
 
+		pre_logo_rmif->reverse[0]  = prm_top->frc_rev_mode & 0x1;
+		pre_logo_rmif->reverse[1]  = (prm_top->frc_rev_mode & 0x2) >> 1;
+		cur_logo_rmif->reverse[0]  = prm_top->frc_rev_mode & 0x1;
+		cur_logo_rmif->reverse[1]  = (prm_top->frc_rev_mode & 0x2) >> 1;
+		mv_rmif->reverse[0]  = prm_top->frc_rev_mode & 0x1;
+		mv_rmif->reverse[1]  = (prm_top->frc_rev_mode & 0x2) >> 1;
+		me_logo_rmif->reverse[0]  = prm_top->frc_rev_mode & 0x1;
+		me_logo_rmif->reverse[1]  = (prm_top->frc_rev_mode & 0x2) >> 1;
+
 		pre_logo_rmif->slc_x_st[0] = prm_top->prm_cut_win.win_hbgn_align >> x_scl;
 		pre_logo_rmif->slc_x_ed[0] = prm_top->prm_cut_win.win_hend_align >> x_scl;
 		pre_logo_rmif->slc_y_st[0] = prm_top->prm_cut_win.win_vbgn_align >> y_scl;
@@ -714,6 +723,7 @@ void frc_me_cut(struct PRM_DPSS_TOP *prm_top)
 	u32 me_logo_rmif_bits  = 1;
 
 	u32 frm_hsize;
+	u32 frm_vsize;
 	u32 pre_logo_hsize;
 	u32 cur_logo_hsize;
 	u32 mv_hsize;
@@ -722,6 +732,10 @@ void frc_me_cut(struct PRM_DPSS_TOP *prm_top)
 	u32 mc_out_hend = 0;
 	u32 mc_out_vbgn = 0;
 	u32 mc_out_vend = 0;
+	u32 rev_h_start = 0;
+	u32 rev_h_end = 0;
+	u32 rev_v_start = 0;
+	u32 rev_v_end = 0;
 	u32 tmp_reg_value;
 	struct PRM_INTF_TYPE *pre_logo_rmif;
 	struct PRM_INTF_TYPE *cur_logo_rmif;
@@ -743,6 +757,7 @@ void frc_me_cut(struct PRM_DPSS_TOP *prm_top)
 	me_logo_rmif = &pchip->me_logo_rmif;
 
 	frm_hsize = pps->pps_en ? prm_mc->frm_hsize : prm_top->frm_hsize;
+	frm_vsize = pps->pps_en ? prm_mc->frm_vsize : prm_top->frm_vsize;
 	pre_logo_hsize = frm_hsize >> x_scl;
 	cur_logo_hsize = frm_hsize >> x_scl;
 	mv_hsize	   = pre_logo_hsize >> 2;
@@ -769,15 +784,46 @@ void frc_me_cut(struct PRM_DPSS_TOP *prm_top)
 		mv_rmif->pack_mode		= 4;
 		me_logo_rmif->pack_mode	= 0;
 
-		pre_logo_rmif->slc_x_st[0] = prm_top->prm_cut_win.win_hbgn_align >> x_scl;
-		pre_logo_rmif->slc_x_ed[0] = prm_top->prm_cut_win.win_hend_align >> x_scl;
-		pre_logo_rmif->slc_y_st[0] = prm_top->prm_cut_win.win_vbgn_align >> y_scl;
-		pre_logo_rmif->slc_y_ed[0] = prm_top->prm_cut_win.win_vend_align >> y_scl;
+		if (prm_top->frc_prelg_reverse) {
+			pre_logo_rmif->reverse[0]  = prm_top->frc_rev_mode & 0x1;
+			pre_logo_rmif->reverse[1]  = (prm_top->frc_rev_mode & 0x2) >> 1;
+		}
 
-		cur_logo_rmif->slc_x_st[0] = prm_top->prm_cut_win.win_hbgn_align >> x_scl;
-		cur_logo_rmif->slc_x_ed[0] = prm_top->prm_cut_win.win_hend_align >> x_scl;
-		cur_logo_rmif->slc_y_st[0] = prm_top->prm_cut_win.win_vbgn_align >> y_scl;
-		cur_logo_rmif->slc_y_ed[0] = prm_top->prm_cut_win.win_vend_align >> y_scl;
+		if (prm_top->frc_curlg_reverse) {
+			cur_logo_rmif->reverse[0]  = prm_top->frc_rev_mode & 0x1;
+			cur_logo_rmif->reverse[1]  = (prm_top->frc_rev_mode & 0x2) >> 1;
+		}
+
+		if (prm_top->frc_mv_reverse) {
+			mv_rmif->reverse[0]  = prm_top->frc_rev_mode & 0x1;
+			mv_rmif->reverse[1]  = (prm_top->frc_rev_mode & 0x2) >> 1;
+		}
+
+		if (prm_top->frc_melg_reverse) {
+			me_logo_rmif->reverse[0]  = prm_top->frc_rev_mode & 0x1;
+			me_logo_rmif->reverse[1]  = (prm_top->frc_rev_mode & 0x2) >> 1;
+		}
+
+		if (prm_top->frc_rev_mode == 0) {
+			rev_h_start = prm_top->prm_cut_win.win_hbgn_align;
+			rev_h_end = prm_top->prm_cut_win.win_hend_align;
+			rev_v_start = prm_top->prm_cut_win.win_vbgn_align;
+			rev_v_end = prm_top->prm_cut_win.win_vend_align;
+		} else {  // if (prm_top->frc_rev_mode == 3)
+			rev_h_start = frm_hsize - 1 - prm_top->prm_cut_win.win_hend_align;
+			rev_h_end = frm_hsize - 1 - prm_top->prm_cut_win.win_hbgn_align;
+			rev_v_start = frm_vsize - 1 - prm_top->prm_cut_win.win_vend_align;
+			rev_v_end = frm_vsize - 1 - prm_top->prm_cut_win.win_vbgn_align;
+		}
+
+		pre_logo_rmif->slc_x_st[0] = rev_h_start >> x_scl;
+		pre_logo_rmif->slc_x_ed[0] = rev_h_end >> x_scl;
+		pre_logo_rmif->slc_y_st[0] = rev_v_start >> y_scl;
+		pre_logo_rmif->slc_y_ed[0] = rev_v_end >> y_scl;
+		cur_logo_rmif->slc_x_st[0] = rev_h_start >> x_scl;
+		cur_logo_rmif->slc_x_ed[0] = rev_h_end >> x_scl;
+		cur_logo_rmif->slc_y_st[0] = rev_v_start >> y_scl;
+		cur_logo_rmif->slc_y_ed[0] = rev_v_end >> y_scl;
 
 		mv_rmif->slc_x_st[0] = pre_logo_rmif->slc_x_st[0] >> 2;
 		mv_rmif->slc_x_ed[0] = pre_logo_rmif->slc_x_ed[0] >> 2;

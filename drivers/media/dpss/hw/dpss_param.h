@@ -355,7 +355,13 @@ struct PRM_DPSS_TOP {
 	bool   frc_iplogo_en:1;
 	bool   frc_bbd_en:1;
 	bool   frc_no_alg_ko:1;
-	bool frc_dae_div4:1;
+	bool   frc_dae_div4:1;
+
+	bool   frc_prelg_reverse:1;
+	bool   frc_curlg_reverse:1;
+	bool   frc_mv_reverse:1;
+	bool   frc_melg_reverse:1;
+	bool   frc_me_reverse:1;
 
 	u8   use_inp_big;
 	int            amdv_2_frc_frm;

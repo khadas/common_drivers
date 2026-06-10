@@ -245,6 +245,7 @@
 /*  V4.1.020 compatible dvbs unicable device polarity when blindscan */
 /*  V4.1.021 fix coverity */
 /*  V4.1.022 adapt tuner cxd6866er/si2190 */
+/*  V4.1.023 fix j83b IRC/HRC and dvbc auto qam */
 /****************************************************/
 /****************************************************************/
 /*               AMLDTVDEMOD_VER  Description:                  */
@@ -261,8 +262,8 @@
 /*->The last four digits indicate the release time              */
 /****************************************************************/
 #define KERNEL_4_9_EN		1
-#define AMLDTVDEMOD_VER "V4.1.022"
-#define DTVDEMOD_VER	"2026/06/16 adapt tuner cxd6866er/si2190"
+#define AMLDTVDEMOD_VER "V4.1.023"
+#define DTVDEMOD_VER	"2026/07/14 fix j83b IRC/HRC and dvbc auto qam"
 #define AMLDTVDEMOD_T2_FW_VER "v1059.20250521"
 #define DEMOD_DEVICE_NAME  "dtvdemod"
 

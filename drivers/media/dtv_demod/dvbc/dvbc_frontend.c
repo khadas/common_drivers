@@ -218,7 +218,7 @@ int gxtv_demod_dvbc_init(struct aml_dtvdemod *demod, int mode)
 			dd_hiu_reg_write(dig_clk->demod_clk_ctl, 0x713);
 			dd_hiu_reg_write(dig_clk->demod_clk_ctl_1, 0x709);
 		} else {
-			dd_hiu_reg_write(dig_clk->demod_clk_ctl, 0x502);
+			dd_hiu_reg_write(dig_clk->demod_clk_ctl, 0x502); //167M
 		}
 	}
 
@@ -535,6 +535,10 @@ unsigned int dvbc_auto_fast(struct dvb_frontend *fe, unsigned int *delay, bool r
 
 				demod->fsm_reset = false;
 				demod->auto_qam_index++;
+			} else {
+				eq_state = qam_read_reg(demod, 0x5d) & 0xf;
+				if (eq_state <= 0x01 && demod->auto_times == 0)
+					demod_dvbc_fsm_reset(demod);
 			}
 		}
 	}

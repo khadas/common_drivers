@@ -765,6 +765,18 @@
 		regulator-always-on;
 	};
 
+	vdd_phy_reg: fixed@vdd_phy_reg {
+		vin-supply = <&vdd3v3_ao_reg>;
+		compatible = "regulator-fixed";
+		regulator-name = "VDDPHY_3V3";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpio = <&gpioao 10 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <50000>;
+		regulator-boot-on;
+	};
+
 	vcc5v_ext_reg: fixed@vcc5v_ext_reg {
 		vin-supply = <&vin_12v_standby_reg>;
 		compatible = "regulator-fixed";
@@ -1583,6 +1595,10 @@
 	status = "okay";
 };
 
+&external_phy_a {
+	phy-supply = <&vdd_phy_reg>;
+};
+
 &ethmac_a {
 	pinctrl-0 = <&eth_a_pins>, <&eth_a_rgmii_pins>;
 	pinctrl-1 = <&eth_a_pins_sleep>, <&eth_a_rgmii_pins_sleep>;
@@ -1906,11 +1922,6 @@
 		/*i2s has 4 pins, 8channel, mux output*/
 		Spdif_samesource_Channel_Mask = "i2s_2/3";
 	};
-};
-
-&pdma {
-	pinctrl-names = "pdm_pins";
-	pinctrl-0 = <&pdmin>;
 };
 
 &spdifa {

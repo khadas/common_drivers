@@ -928,7 +928,9 @@ unsigned long __nocfi find_back_trace(void *arg)
 	frame.task = current;
 #else
 #if defined(CONFIG_FUNCTION_GRAPH_TRACER) && IS_BUILTIN(CONFIG_AMLOGIC_PAGE_TRACE)
+#ifndef CONFIG_PREEMPT_RT
 	frame.graph = 0;
+#endif
 #endif
 #endif
 #else

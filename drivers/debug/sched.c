@@ -110,7 +110,7 @@ static inline bool should_honor_rt_sync(struct rq *rq, struct task_struct *p,
 }
 #endif
 
-static void aml_select_rt_nice(void *data, struct task_struct *p,
+static __maybe_unused void aml_select_rt_nice(void *data, struct task_struct *p,
 				int prev_cpu, int sd_flag,
 				int wake_flags, int *new_cpu)
 {
@@ -214,7 +214,7 @@ out_unlock:
 	rcu_read_unlock();
 }
 
-static void aml_check_preempt_wakeup(void *data, struct rq *rq, struct task_struct *p,
+static __maybe_unused void aml_check_preempt_wakeup(void *data, struct rq *rq, struct task_struct *p,
 					bool *preempt, bool *nopreempt, int wake_flags,
 					struct sched_entity *se, struct sched_entity *pse)
 {
@@ -290,7 +290,7 @@ static struct sched_entity *___pick_first_entity(struct cfs_rq *cfs_rq)
 	return __node_2_se(left);
 }
 
-static struct sched_entity *__pick_next_entity(struct sched_entity *se)
+static __maybe_unused struct sched_entity *__pick_next_entity(struct sched_entity *se)
 {
 	struct rb_node *next = rb_next(&se->run_node);
 
@@ -305,7 +305,7 @@ static inline struct sched_entity *parent_entity(struct sched_entity *se)
 		return se->parent;
 }
 
-static int task_interactive_score(struct task_struct *p, unsigned long weight, int ignore_wait)
+static __maybe_unused int task_interactive_score(struct task_struct *p, unsigned long weight, int ignore_wait)
 {
 	int score, weight_score, prio_score, wait_score, util_score;
 	unsigned long delta;
@@ -343,7 +343,7 @@ static int task_interactive_score(struct task_struct *p, unsigned long weight, i
 	return score;
 }
 
-static struct sched_entity *__aml_pick_next_task(struct cfs_rq *cfs_rq, unsigned long weight, int *score, int ignore_wait)
+static __maybe_unused struct sched_entity *__aml_pick_next_task(struct cfs_rq *cfs_rq, unsigned long weight, int *score, int ignore_wait)
 {
 	struct sched_entity *se, *ret;
 	int max_score = 0;
@@ -371,7 +371,7 @@ static struct sched_entity *__aml_pick_next_task(struct cfs_rq *cfs_rq, unsigned
 	return ret;
 }
 
-static void aml_pick_next_task(void *data, struct rq *rq, struct task_struct **p_new, struct task_struct *prev)
+static __maybe_unused void aml_pick_next_task(void *data, struct rq *rq, struct task_struct **p_new, struct task_struct *prev)
 {
 	struct sched_entity *ret, *p;
 	struct sched_entity *se;
@@ -451,7 +451,7 @@ static void __maybe_unused sched_show_task_hook(void *data, struct task_struct *
 		p->rcu_read_lock_nesting);
 }
 
-static void sched_switch_hook(void *data, bool mode, struct task_struct *prev,
+static __maybe_unused void sched_switch_hook(void *data, bool mode, struct task_struct *prev,
 			      struct task_struct *next, unsigned int prev_stat)
 {
 	unsigned long long now;
@@ -463,13 +463,13 @@ static void sched_switch_hook(void *data, bool mode, struct task_struct *prev,
 		SCHED_LAST_SLEEP_TIME(prev) = now; //last sleep time
 }
 
-static void enqueue_task_hook(void *data, struct rq *rq, struct task_struct *p, int flags)
+static __maybe_unused void enqueue_task_hook(void *data, struct rq *rq, struct task_struct *p, int flags)
 {
 	if (p->__state == TASK_WAKING)
 		SCHED_LAST_WAKEUP_TIME(p) = sched_clock(); //last wakeup time
 }
 
-static void tick_entry_hook(void *data, struct rq *rq)
+static __maybe_unused void tick_entry_hook(void *data, struct rq *rq)
 {
 	struct task_struct *p = current;
 
@@ -477,7 +477,7 @@ static void tick_entry_hook(void *data, struct rq *rq)
 }
 #endif
 
-void rebuild_sched_flag(void)
+void __maybe_unused rebuild_sched_flag(void)
 {
 	int cpu, old_flags;
 	struct sched_domain *sd;
@@ -496,19 +496,22 @@ EXPORT_SYMBOL(rebuild_sched_flag);
 
 int aml_sched_init(void)
 {
-#if defined(CONFIG_ANDROID_VENDOR_HOOKS) && defined(CONFIG_FAIR_GROUP_SCHED)
+#if defined(CONFIG_ANDROID_VENDOR_HOOKS) && defined(CONFIG_FAIR_GROUP_SCHED) && !defined(CONFIG_PREEMPT_RT)
 	register_trace_android_rvh_select_task_rq_rt(aml_select_rt_nice, NULL);
 	register_trace_android_rvh_check_preempt_wakeup_fair(aml_check_preempt_wakeup, NULL);
 	register_trace_android_rvh_replace_next_task_fair(aml_pick_next_task, NULL);
 #endif
 
-#ifdef CONFIG_ANDROID_VENDOR_HOOKS
+#if defined(CONFIG_ANDROID_VENDOR_HOOKS) && !defined(CONFIG_PREEMPT_RT)
 	register_trace_sched_switch(sched_switch_hook, NULL);
 	register_trace_android_rvh_enqueue_task(enqueue_task_hook, NULL);
 	register_trace_android_rvh_tick_entry(tick_entry_hook, NULL);
 	register_trace_android_vh_sched_show_task(sched_show_task_hook, NULL);
 #endif
+
+#ifndef CONFIG_PREEMPT_RT
 	rebuild_sched_flag();
+#endif
 
 	return 0;
 }

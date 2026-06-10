@@ -1227,6 +1227,7 @@ int debug_lockup_init(void)
 		info->curr_irq = INVALID_IRQ;
 	}
 #ifdef CONFIG_ANDROID_VENDOR_HOOKS
+#ifndef CONFIG_PREEMPT_RT
 	register_trace_irq_handler_entry(isr_in_hook, NULL);
 	register_trace_irq_handler_exit(isr_out_hook, NULL);
 
@@ -1234,10 +1235,11 @@ int debug_lockup_init(void)
 	register_trace_android_vh_cpu_idle_exit(idle_out_hook, NULL);
 
 	register_trace_android_vh_dump_throttled_rt_tasks(rt_throttle_func, NULL);
-
+#endif
 	register_trace_android_vh_ftrace_format_check(ftrace_format_check_hook, NULL);
-
+#ifndef CONFIG_PREEMPT_RT
 	register_trace_android_rvh_schedule(schedule_hook, NULL);
+#endif
 #endif
 	initialized = 1;
 

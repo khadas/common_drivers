@@ -13,6 +13,9 @@
 #define FRC_BBD_FUNC    0x12
 #define FRC_IPLG_FUNC   0x13
 #define FRC_MELG_FUNC   0x14
+#define FRC_PRE_LG_FUNC 0x15
+#define FRC_CUR_LG_FUNC 0x16
+#define FRC_MV_FUNC     0x17
 
 #define DAE0_FREEZE_CNT    2
 
@@ -53,6 +56,7 @@ void dump_delta_ms(void);
 void dpss_set_mc_link_state(u8 en);
 void dpss_frc_set_memc_enable(u8 function, u8 enable);
 void update_n2m_info_to_fw(enum DPSS_FRC_RATIO frc_ratio);
+void dpss_frc_set_reverse_enable(u8 function, u8 enable);
 void frc_dbg_read_table_value(void);
 void frc_dbg_table_print(struct work_struct *work);
 void get_n2m_value_from_frc_ratio(enum DPSS_FRC_RATIO frc_ratio, u32 *inp_n, u32 *outp_m);
@@ -85,5 +89,6 @@ void dpss_game_reinit_reg_tab(void);
 void update_n2m_info_to_fw(enum DPSS_FRC_RATIO frc_ratio);
 void update_mc_cut_size_to_fw(u16 mc_hsize, u16 mc_vsize,
 			u16 crop_top, u16 crop_left, u16 crop_bottom, u16 crop_right);
+void frc_mc_sub_rmif_info(u32 rmif_id, const char *name);
 
 #endif

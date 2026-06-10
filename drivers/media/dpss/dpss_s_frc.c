@@ -230,30 +230,30 @@ static struct class_attribute frc_class_attrs[] = {
 	__ATTR(debug, 0644, dpss_frc_debug_show, dpss_frc_debug_store),
 	__ATTR(reg, 0644, dpss_frc_reg_show, dpss_frc_reg_store),
 	__ATTR(tool_debug, 0644, dpss_frc_tool_debug_show,
-	       dpss_frc_tool_debug_store),
+			dpss_frc_tool_debug_store),
 	__ATTR(buf, 0644, dpss_frc_buf_show, dpss_frc_buf_store),
 	__ATTR(param, 0644, dpss_frc_param_show, dpss_frc_param_store),
 	__ATTR(other, 0644, dpss_frc_other_show, dpss_frc_other_store),
 	__ATTR(probe, 0664, dpss_frc_probe_dbg_show, dpss_frc_probe_dbg_store),
 	__ATTR(dump_table, 0644, dpss_frc_dump_reg_table_show,
-	       dpss_frc_dump_reg_table_store),
+			dpss_frc_dump_reg_table_store),
 	__ATTR(rdma, 0644, dpss_frc_rdma_show, dpss_frc_rdma_store),
 	__ATTR(game, 0644, dpss_frc_game_show, dpss_frc_game_store),
 	__ATTR(bbd_ctrl_param, 0644, dpss_frc_bbd_ctrl_param_show,
-	       dpss_frc_bbd_ctrl_param_store),
+		dpss_frc_bbd_ctrl_param_store),
 	__ATTR(vp_ctrl_param, 0644, dpss_frc_vp_ctrl_param_show,
-	       dpss_frc_vp_ctrl_param_store),
+			dpss_frc_vp_ctrl_param_store),
 	__ATTR(logo_ctrl_param, 0644, dpss_frc_logo_ctrl_param_show,
-	       dpss_frc_logo_ctrl_param_store),
+			dpss_frc_logo_ctrl_param_store),
 	__ATTR(iplogo_ctrl_param, 0644, dpss_frc_iplogo_ctrl_param_show,
-	       dpss_frc_iplogo_ctrl_param_store),
+			dpss_frc_iplogo_ctrl_param_store),
 	__ATTR(melogo_ctrl_param, 0644, dpss_frc_melogo_ctrl_param_show,
-	       dpss_frc_melogo_ctrl_param_store),
+			dpss_frc_melogo_ctrl_param_store),
 	__ATTR(scene_chg_detect_param, 0644,
-	       dpss_frc_scene_chg_detect_param_show,
-	       dpss_frc_scene_chg_detect_param_store),
+			dpss_frc_scene_chg_detect_param_show,
+			dpss_frc_scene_chg_detect_param_store),
 	__ATTR(fb_ctrl_param, 0644, dpss_frc_fb_ctrl_param_show,
-	       dpss_frc_fb_ctrl_param_store),
+			dpss_frc_fb_ctrl_param_store),
 	__ATTR(me_ctrl_param, 0644, dpss_frc_me_ctrl_param_show,
 	       dpss_frc_me_ctrl_param_store),
 	__ATTR(search_rang_param, 0644, dpss_frc_search_rang_param_show,
@@ -771,6 +771,13 @@ static void frc_drv_initial(struct dpss_dev_s *devp)
 	frc_fw_alg_ctrl->frc_me_en = 1;
 	dbg_st->ctrl_dbg.mc_rdmif_err_reset_en = 1;
 	dbg_st->ctrl_dbg.frc_dae_div4 = 1;
+
+	dbg_st->ctrl_dbg.me_reverse = 1;
+	dbg_st->ctrl_dbg.me_lg_reverse = 0;
+	dbg_st->ctrl_dbg.cur_lg_reverse = 0;
+	dbg_st->ctrl_dbg.pre_lg_reverse = 0;
+	dbg_st->ctrl_dbg.mv_reverse = 0;
+
 	// frc game
 	dly_st->vtotal = 2250;
 	dly_st->vsp_dly = 700;
@@ -1375,6 +1382,13 @@ void init_frc_pre(struct dpss_sub_vf_s *vfs, struct dpss_ch_s *pch)
 	prm_top->mc_lp_mode = state_st->mc_lp_mode;
 	prm_top->use_inp_big = state_st->use_inp_big;
 	prm_top->frc_dae_div4 = dbg_st->ctrl_dbg.frc_dae_div4;
+
+	prm_top->frc_me_reverse = dbg_st->ctrl_dbg.me_reverse;
+	prm_top->frc_melg_reverse = dbg_st->ctrl_dbg.me_lg_reverse;
+	prm_top->frc_curlg_reverse = dbg_st->ctrl_dbg.cur_lg_reverse;
+	prm_top->frc_prelg_reverse = dbg_st->ctrl_dbg.pre_lg_reverse;
+	prm_top->frc_mv_reverse = dbg_st->ctrl_dbg.mv_reverse;
+
 	prm_top->badedit_en = 1; // nr + frc default
 	frc_top->badedit_en = 1; // nr + frc default
 	nr_dpe_dw_cfg(prm_top);
@@ -2415,6 +2429,11 @@ void frc_cut_win_chk_2_step(struct frc_win_s *vpp_win, struct vframe_s *vfm)
 	if (prm_top->dpe_dw_dsy == 2)
 		align_base_v = 16;
 
+	if (state_st->crop_align_h > 0 && (state_st->crop_align_h & 7) == 0)
+		align_base_h = state_st->crop_align_h;
+	if (state_st->crop_align_v > 0 && (state_st->crop_align_v & 7) == 0)
+		align_base_v = state_st->crop_align_v;
+
 	if (frc_win->win_hbgn != vpp_win->x_st || frc_win->win_hend != vpp_win->x_end ||
 		frc_win->win_vbgn != vpp_win->y_st || frc_win->win_vend != vpp_win->y_end) {
 		frc_win->win_hbgn  = vpp_win->x_st;
@@ -2457,6 +2476,8 @@ void frc_cut_win_chk_2_step(struct frc_win_s *vpp_win, struct vframe_s *vfm)
 			win_vend_align = frc_align_up(frc_win->win_vend, align_base_v) - 1;
 			if (win_vend_align > prm_top->frm_vsize)
 				win_vend_align = frc_win->win_vend;
+			if (win_hend_align > prm_top->frm_hsize)
+				win_hend_align = frc_win->win_hend;
 
 			prm_top->prm_cut_win.win_hbgn_align = win_hbgn_align;
 			prm_top->prm_cut_win.win_hend_align = win_hend_align;
@@ -4113,6 +4134,7 @@ void dpss_frc_check_reg_stats(void)
 	u32 mc_tmp_stats, nr_tmp_stats, di_tmp_stats;
 	u32 frc_stats, nr_stats, di_stats;
 	const char *dae_type;
+	struct PRM_DPSS_TOP *prm_top = prm_dpss_top;
 
 	// read basic info
 	frm_size = rd(FRC_INP_SW_FRM_ALIGNED_SIZE);
@@ -4179,6 +4201,13 @@ void dpss_frc_check_reg_stats(void)
 	PR_FRC("mc_size frame\t= [%d, %d], src= [%d, %d]\n",
 		frm_width, frm_height, src_width, src_height);
 
+	// sub mif size
+	PR_FRC("cut_win_align_posi\t= [%d, %d][%d, %d]\n",
+		prm_top->prm_cut_win.win_hbgn_align, prm_top->prm_cut_win.win_vbgn_align,
+		prm_top->prm_cut_win.win_hend_align, prm_top->prm_cut_win.win_vend_align);
+	PR_FRC("cut_win_align_size\t= [%d, %d]\n",
+		prm_top->prm_cut_win.win_hsize_align,
+		prm_top->prm_cut_win.win_vsize_align);
 	// cut info
 	frm_size = rd(DPSS_DPE_MC_WIN_CUT_H);
 	src_size = rd(DPSS_DPE_MC_WIN_CUT_V);
@@ -4191,6 +4220,12 @@ void dpss_frc_check_reg_stats(void)
 		frm_height, src_height, frm_width, src_width);
 	PR_FRC("cut size after mc\t= [%d, %d]\n",
 		frm_width - frm_height + 1, src_width - src_height + 1);
+
+	// mc_sub_mif
+	frc_mc_sub_rmif_info(0, "pre_lg");
+	frc_mc_sub_rmif_info(1, "cur_lg");
+	frc_mc_sub_rmif_info(2, "mv");
+	frc_mc_sub_rmif_info(3, "me_lg");
 
 	// VFCD MC0   MC1 info
 	frc_display_vfcd_info(DPSS_RMIF_MC0, "mc0");
@@ -4247,6 +4282,49 @@ void dpss_frc_set_memc_enable(u8 function, u8 enable)
 		prm_top->frc_iplogo_en = enable;
 		frc_fw_alg_ctrl->iplogo_en = enable;
 		break;
+	default:
+		break;
+	}
+}
+
+void dpss_frc_set_reverse_enable(u8 function, u8 enable)
+{
+	struct PRM_DPSS_TOP *prm_top = prm_dpss_top;
+	struct frc_chip_st *pchip_st = dpss_get_frc_st();
+
+	struct frc_debug_s *dbg_st;
+
+	if (!pchip_st)
+		return;
+
+	dbg_st =  &pchip_st->dbg_st;
+	PR_FRC("%s func:%x, reverse:%d\n",
+			__func__, function, enable);
+	switch (function) {
+	case FRC_ME_FUNC:
+		prm_top->frc_me_reverse = enable;
+		dbg_st->ctrl_dbg.me_reverse = enable;
+		break;
+	case FRC_PRE_LG_FUNC:
+		prm_top->frc_prelg_reverse = enable;
+		dbg_st->ctrl_dbg.pre_lg_reverse = enable;
+
+		break;
+	case FRC_CUR_LG_FUNC:
+		prm_top->frc_curlg_reverse = enable;
+		dbg_st->ctrl_dbg.cur_lg_reverse = enable;
+		break;
+
+	case FRC_MV_FUNC:
+		prm_top->frc_mv_reverse = enable;
+		dbg_st->ctrl_dbg.mv_reverse = enable;
+		break;
+
+	case FRC_MELG_FUNC:
+		prm_top->frc_melg_reverse = enable;
+		dbg_st->ctrl_dbg.me_lg_reverse = enable;
+		break;
+
 	default:
 		break;
 	}
@@ -4972,13 +5050,20 @@ void update_mc_cut_size_to_fw(u16 mc_hsize, u16 mc_vsize,
 	}
 
 	frc_top = &pfw_data->frc_top_type;
+
 	frc_top->mc_hsize = mc_hsize;
 	frc_top->mc_vsize = mc_vsize;
-	frc_top->crop_top = crop_top;
-	frc_top->crop_left = crop_left;
-	frc_top->crop_bottom = crop_bottom;
-	frc_top->crop_right = crop_right;
-
+	if (frc_top->frc_rev_mode == 3) {
+		frc_top->crop_top = crop_bottom;
+		frc_top->crop_left = crop_right;
+		frc_top->crop_bottom = crop_top;
+		frc_top->crop_right = crop_left;
+	} else {
+		frc_top->crop_top = crop_top;
+		frc_top->crop_left = crop_left;
+		frc_top->crop_bottom = crop_bottom;
+		frc_top->crop_right = crop_right;
+	}
 	if (pfw_data->frc_input_cfg)
 		pfw_data->frc_input_cfg(pfw_data);
 }
@@ -5496,3 +5581,23 @@ void dpss_frc_sync_status(u8 working)
 	}
 	pchip_st->frc_en = working;
 }
+
+void frc_mc_sub_rmif_info(u32 rmif_id, const char *name)
+{
+	u32 regs_ofst;
+	u32 x_end, x_start, y_end, y_start;
+
+	regs_ofst = get_mc_sub_regs_ofst(rmif_id);
+
+	// (x_end << 16 | x_start)
+	x_start = rd(VPU_VPSS_RMIF_SCOPE_X + regs_ofst);
+	// (y_end << 16 | y_start)
+	y_start = rd(VPU_VPSS_RMIF_SCOPE_Y + regs_ofst);
+	x_end = (x_start >> 16) & 0x1FFF;
+	x_start = x_start & 0x1FFF;
+	y_end = (y_start >> 16) & 0x1FFF;
+	y_start = y_start & 0x1FFF;
+	PR_FRC("%s_rmif_start [%d, %d], end [%d, %d]\n",
+		name, x_start, y_start, x_end, y_end);
+}
+

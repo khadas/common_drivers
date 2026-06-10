@@ -868,10 +868,15 @@ void hw_cfg_dpss_dae_frc(enum DPSS_WORK_MODE  dae_mode,
 	dae_yuv->bits_mode  = prm_dae->dae_yuv_mif.bits_mode;
 	dae_yuv->pack_mode  = prm_dae->dae_yuv_mif.pack_mode;
 
-	dae_yuv->reverse[0] =  (prm_top->frc_rev_mode & 0x1) |
+	if (prm_top->frc_me_reverse) {
+		dae_yuv->reverse[0] =  (prm_top->frc_rev_mode & 0x1) |
 			(prm_top->comp_setting.vfcd_rev_mode & 0x1);
-	dae_yuv->reverse[1] = ((prm_top->frc_rev_mode & 0x2) >> 1) |
+		dae_yuv->reverse[1] = ((prm_top->frc_rev_mode & 0x2) >> 1) |
 			(prm_top->comp_setting.vfcd_rev_mode & 0x2) >> 1;
+	} else {
+		dae_yuv->reverse[0] = 0;
+		dae_yuv->reverse[1] = 0;
+	}
 	//yu.zong 2024-12-06	dae_yuv_intf.skip_line =0 ;
 	dae_yuv->skip_line = 0;
 	dae_yuv->reg_mode  = 0x0;
@@ -1413,10 +1418,15 @@ void hw_cfg_dpss_dae0_frc(enum DPSS_WORK_MODE  dae_mode,
 	dae_yuv->bits_mode  = prm_dae->dae_yuv_mif.bits_mode;
 	dae_yuv->pack_mode  = prm_dae->dae_yuv_mif.pack_mode;
 
-	dae_yuv->reverse[0] =  (prm_top->frc_rev_mode & 0x1) |
+	if (prm_top->frc_me_reverse) {
+		dae_yuv->reverse[0] =  (prm_top->frc_rev_mode & 0x1) |
 			(prm_top->comp_setting.vfcd_rev_mode & 0x1);
-	dae_yuv->reverse[1] = ((prm_top->frc_rev_mode & 0x2) >> 1) |
+		dae_yuv->reverse[1] = ((prm_top->frc_rev_mode & 0x2) >> 1) |
 			(prm_top->comp_setting.vfcd_rev_mode & 0x2) >> 1;
+	} else {
+		dae_yuv->reverse[0] = 0;
+		dae_yuv->reverse[1] = 0;
+	}
 	dae_yuv->skip_line = 0;
 
 	dae_yuv->mmu_mode_en = prm_top->ds_mif_mmu_mode_en;

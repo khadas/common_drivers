@@ -3180,6 +3180,8 @@ void cfg_mc_sub_rdmif(struct PRM_INTF_TYPE *prm_mif, s32 mif_index,
 	s32 y_end = prm_mif->slc_y_ed[0];
 	s32 bits_mode = prm_mif->bits_mode;
 	s32 pack_mode = prm_mif->pack_mode;
+	u32 rev_x = prm_mif->reverse[0];
+	u32 rev_y = prm_mif->reverse[1];
 
 	if (only_change_addr == 1) {
 		wr(regs_ofst + VPU_VPSS_RMIF_CTRL4, baddr);
@@ -3190,6 +3192,8 @@ void cfg_mc_sub_rdmif(struct PRM_INTF_TYPE *prm_mif, s32 mif_index,
 		wr(regs_ofst + VPU_VPSS_RMIF_SCOPE_Y, (y_end << 16 | y_start));
 		w_reg_bit(regs_ofst + VPU_VPSS_RMIF_CTRL5,
 			  (bits_mode << 3 | pack_mode), 0, 7);
+		w_reg_bit(regs_ofst + VPU_VPSS_RMIF_CTRL1, rev_y << 1 | rev_x, 4, 2);
+
 	}
 	w_reg_bit(regs_ofst + VPU_VPSS_RMIF_CTRL1, prm_mif->burst_len, 8, 2);
 	//burst_len, 2: burst4
@@ -3232,6 +3236,8 @@ void hw_cfg_mc_sub_rdmif(struct PRM_INTF_TYPE *prm_mif, s32 mif_index,
 	s32 y_end = prm_mif->slc_y_ed[0];
 	s32 bits_mode = prm_mif->bits_mode;
 	s32 pack_mode = prm_mif->pack_mode;
+	u32 rev_x = prm_mif->reverse[0];
+	u32 rev_y = prm_mif->reverse[1];
 	u32 tmp_reg_value;
 
 	if (only_change_addr == 1) {
@@ -3246,6 +3252,9 @@ void hw_cfg_mc_sub_rdmif(struct PRM_INTF_TYPE *prm_mif, s32 mif_index,
 		tmp_reg_value = rd(regs_ofst + VPU_VPSS_RMIF_CTRL5);
 		tmp_reg_value = update_reg_val(tmp_reg_value, bits_mode << 3 | pack_mode, 0, 7);
 		DPSS_RDMA_WR_VS(regs_ofst + VPU_VPSS_RMIF_CTRL5, tmp_reg_value);
+		tmp_reg_value = rd(regs_ofst + VPU_VPSS_RMIF_CTRL1);
+		tmp_reg_value = update_reg_val(tmp_reg_value, rev_y << 1 | rev_x, 4, 2);
+		DPSS_RDMA_WR_VS(regs_ofst + VPU_VPSS_RMIF_CTRL1, tmp_reg_value);
 	}
 }
 
@@ -3707,3 +3716,32 @@ void lcevc_update_addr(unsigned int y_addr, unsigned int u_addr) //have shift 4
 	dbg_h2("%s:y=0x%x, u= 0x%x\n", __func__, y_addr, u_addr);
 	cfg_vfcd_rdmif_2ch_update_addr(DPSS_RMIF_DPE2, y_addr, u_addr);
 }
+
+s32 get_mc_sub_regs_ofst(enum dpss_mc_sub_rmif_e mif_index)
+{
+	s32 regs_ofst_sub0 = (0xe000 - 0xc100);	//ary addr change *4
+	s32 regs_ofst_sub1 = (0xe020 - 0xc100);	//ary addr change *4
+	s32 regs_ofst_sub2 = (0xe040 - 0xc100);	//ary addr change *4
+	s32 regs_ofst_sub3 = (0xe060 - 0xc100);	//ary addr change *4
+	s32 regs_ofst;
+
+	switch (mif_index) {
+	case MC_PRE_LOGO:
+		regs_ofst = regs_ofst_sub0;
+		break;
+	case MC_CUR_LOGO:
+		regs_ofst = regs_ofst_sub1;
+		break;
+	case MC_MV:
+		regs_ofst = regs_ofst_sub2;
+		break;
+	case MC_MELOG:
+		regs_ofst = regs_ofst_sub3;
+		break;
+	default:
+		regs_ofst = regs_ofst_sub0;
+		break;
+	}
+	return regs_ofst;
+}
+

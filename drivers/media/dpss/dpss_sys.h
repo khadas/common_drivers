@@ -247,6 +247,11 @@ struct frc_ctrl_dbg_s {
 	unsigned check_reg_status:16;
 	unsigned frc_dae_div4:1;
 	unsigned frc_use_vfcd_addr:1;
+	unsigned me_reverse:1;
+	unsigned pre_lg_reverse:1;
+	unsigned cur_lg_reverse:1;
+	unsigned mv_reverse:1;
+	unsigned me_lg_reverse:1;
 };
 
 enum frc_mc_mtx_csc_e {
@@ -622,6 +627,8 @@ struct frc_state_s {
 	//rev bit0:rev_x bit1:rev_y
 	u8 force_frc_rev_mode;
 	bool reverse_need_update;
+	unsigned int crop_align_h;
+	unsigned int crop_align_v;
 
 	struct buf_s buf_stats;
 	struct proc_s proc_stats;

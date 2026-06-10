@@ -118,6 +118,9 @@ void dpss_frc_status(void)
 	pr_frc(0, "irq_chk_err_cnt\t= %d\n", frc_int_st->irq_chk_err_cnt);
 	pr_frc(0, "src_frm_size\t= [%d, %d]\n", state_st->src_frm_width,
 			state_st->src_frm_height);
+	pr_frc(0, "src_crop_size\t= [%2d, %2d, %2d, %2d]\n",
+			frc_top->crop_top, frc_top->crop_left,
+			frc_top->crop_bottom, frc_top->crop_right);
 //	pr_frc(0, "frc_out isr lost tsk_cnt:%d, err_cnt= (me:%d,mc:%d,vp:%d)\n",
 //	       state_st->out_sts.lost_tsk_cnt, state_st->frc_sts.me_undone_cnt,
 //	       state_st->frc_sts.mc_undone_cnt,
@@ -1922,15 +1925,117 @@ ssize_t dpss_frc_probe_dbg_store(const struct class *class,
 	return count;
 }
 
+static ssize_t dpss_frc_other_if_help(char *buf)
+{
+	ssize_t len = 0;
+	struct frc_chip_st *pchip_st;
+	struct frc_debug_s *dbg_st;
+	struct frc_state_s *state_st;
+
+	pchip_st = dpss_get_frc_st();
+	if (!pchip_st)
+		return 0;
+
+	dbg_st = &pchip_st->dbg_st;
+	state_st = &pchip_st->state_st;
+
+	len +=
+		sprintf(buf + len, "me_reverse\t=%d\n",
+			dbg_st->ctrl_dbg.me_reverse);
+	len +=
+		sprintf(buf + len, "pre_lg_reverse\t=%d\n",
+			dbg_st->ctrl_dbg.pre_lg_reverse);
+	len +=
+		sprintf(buf + len, "cur_lg_reverse\t=%d\n",
+			dbg_st->ctrl_dbg.cur_lg_reverse);
+	len +=
+		sprintf(buf + len, "mv_reverse\t=%d\n",
+			dbg_st->ctrl_dbg.mv_reverse);
+	len +=
+		sprintf(buf + len, "me_lg_reverse\t=%d\n",
+			dbg_st->ctrl_dbg.me_lg_reverse);
+	len +=
+		sprintf(buf + len, "crop_align_h\t=%d\n",
+			state_st->crop_align_h);
+	len +=
+		sprintf(buf + len, "crop_align_v\t=%d\n",
+			state_st->crop_align_v);
+
+	return len;
+}
+
 ssize_t dpss_frc_other_show(const struct class *class, const struct class_attribute *attr,
 			    char *buf)
 {
-	return 0;
+	return dpss_frc_other_if_help(buf);
+}
+
+void dpss_frc_other_if(const char *buf, size_t count)
+{
+	u32 val1;
+	char *buf_orig, *parm[47] = {NULL};
+	struct frc_chip_st *pchip_st;
+	struct frc_state_s *state_st;
+
+	if (!buf)
+		return;
+
+	buf_orig = kstrdup(buf, GFP_KERNEL);
+	if (!buf_orig)
+		return;
+
+	pchip_st = dpss_get_frc_st();
+	if (!pchip_st)
+		return;
+
+	state_st = &pchip_st->state_st;
+	dpss_frc_debug_parse_param(buf_orig, (char **)&parm);
+
+	if (!strcmp(parm[0], "me_reverse")) {
+		if (!parm[1])
+			goto exit;
+		if (kstrtoint(parm[1], 10, &val1) == 0)
+			dpss_frc_set_reverse_enable(FRC_ME_FUNC, (u8)val1);
+	} else if (!strcmp(parm[0], "pre_lg_reverse")) {
+		if (!parm[1])
+			goto exit;
+		if (kstrtoint(parm[1], 10, &val1) == 0)
+			dpss_frc_set_reverse_enable(FRC_PRE_LG_FUNC, (u8)val1);
+	}  else if (!strcmp(parm[0], "cur_lg_reverse")) {
+		if (!parm[1])
+			goto exit;
+		if (kstrtoint(parm[1], 10, &val1) == 0)
+			dpss_frc_set_reverse_enable(FRC_CUR_LG_FUNC, (u8)val1);
+	} else if (!strcmp(parm[0], "me_lg_reverse")) {
+		if (!parm[1])
+			goto exit;
+		if (kstrtoint(parm[1], 10, &val1) == 0)
+			dpss_frc_set_reverse_enable(FRC_MELG_FUNC, (u8)val1);
+	} else if (!strcmp(parm[0], "mv_reverse")) {
+		if (!parm[1])
+			goto exit;
+		if (kstrtoint(parm[1], 10, &val1) == 0)
+			dpss_frc_set_reverse_enable(FRC_MV_FUNC, (u8)val1);
+	} else if (!strcmp(parm[0], "crop_align_h")) {
+		if (!parm[1])
+			goto exit;
+		if (kstrtoint(parm[1], 10, &val1) == 0)
+			state_st->crop_align_h = val1;
+	} else if (!strcmp(parm[0], "crop_align_v")) {
+		if (!parm[1])
+			goto exit;
+		if (kstrtoint(parm[1], 10, &val1) == 0)
+			state_st->crop_align_v = val1;
+	}
+
+exit:
+	kfree(buf_orig);
 }
 
 ssize_t dpss_frc_other_store(const struct class *class, const struct class_attribute *attr,
 			     const char *buf, size_t count)
 {
+	dpss_frc_other_if(buf, count);
 	return count;
 }
 

@@ -140,7 +140,15 @@ enum dpss_mif_e {
 	DPSS_RMIF_MC0 = 60,
 	DPSS_RMIF_MC1 = 61,
 	DPSS_RMIF_VD2 = 62,
-	DPSS_RMIF_NULL = 80
+	DPSS_RMIF_NULL = 80,
+};
+
+enum dpss_mc_sub_rmif_e {
+	MC_PRE_LOGO = 0,
+	MC_CUR_LOGO = 1,
+	MC_MV = 2,
+	MC_MELOG = 3,
+	MC_RMIF_NULL = 8,
 };
 
 void cfg_lcevc_top(u32 lcevc_en,
@@ -209,10 +217,12 @@ void cfg_mc_sub_rdmif(struct PRM_INTF_TYPE *prm_mif, s32 mif_index,
 s32 get_pix_rdmif_regs_ofst(s32 mif_index);
 s32 get_vfcd_regs_ofst(enum dpss_mif_e mif_index);
 void cfg_viu_pix_rdmif_baddr(s32 mif_index, u32 ybaddr, u32 cbbaddr,
-			     u32 crbaddr);
+			u32 crbaddr);
 void cfg_vfcd_rdmif_ext(enum dpss_mif_e mif_index, struct PRM_INTF_TYPE *prm_mif);
 void dpss_dae_wrmif_cfg_brst_len(u32 burst_len);
 void dpss_dae_rdmif_cfg_brst_len(u32 burst_len);
 void hw_cfg_mc_sub_rdmif(struct PRM_INTF_TYPE *prm_mif, s32 mif_index,
-		      s32 only_change_addr);
+			s32 only_change_addr);
+s32 get_mc_sub_regs_ofst(enum dpss_mc_sub_rmif_e mif_index);
+
 #endif

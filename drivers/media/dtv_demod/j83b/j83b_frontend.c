@@ -49,29 +49,30 @@ int dtvdemod_j83b_init(struct aml_dtvdemod *demod)
 {
 	int ret = 0;
 	struct aml_demod_sys sys;
-	struct dtv_frontend_properties *c = &demod->frontend.dtv_property_cache;
 	struct amldtvdemod_device_s *devp = (struct amldtvdemod_device_s *)demod->priv;
 	struct ddemod_dig_clk_addr *dig_clk = &devp->data->dig_clk;
 
 	memset(&sys, 0, sizeof(sys));
 	memset(&demod->demod_status, 0, sizeof(demod->demod_status));
 	demod->demod_status.delsys = SYS_DVBC_ANNEX_B;
+	demod->demod_status.tmp = ADC_MODE;
 	sys.adc_clk = ADC_CLK_24M;
 
-	PR_DBG("%s modulation: %d\n", __func__, c->modulation);
-	if (demod_chip_after_eq(DTVDEMOD_HW_TL1))
-		sys.demod_clk = DEMOD_CLK_250M;
-	else
-		sys.demod_clk = DEMOD_CLK_225M;
+	if (demod_chip_after_eq(DTVDEMOD_HW_TL1)) {
+		demod->demod_status.tmp = CRY_MODE;
+		if (demod_chip_eq(DTVDEMOD_HW_S4) || demod_chip_eq(DTVDEMOD_HW_S4D)) {
+			sys.demod_clk = DEMOD_CLK_250M;
+			dd_hiu_reg_write(dig_clk->demod_clk_ctl, 0x501);//250M
+		} else {
+			sys.demod_clk = DEMOD_CLK_167M;
+			dd_hiu_reg_write(dig_clk->demod_clk_ctl, 0x502); //167M
+		}
+	}
 
 	demod->demod_status.ch_if = DEMOD_5M_IF;
-	demod->demod_status.tmp = ADC_MODE;
 	demod->demod_status.adc_freq = sys.adc_clk;
 	demod->demod_status.clk_freq = sys.demod_clk;
 	demod->last_status = 0;
-
-	if (demod_chip_after_eq(DTVDEMOD_HW_TL1))
-		dd_hiu_reg_write(dig_clk->demod_clk_ctl, 0x501);
 
 	ret = demod_set_sys(demod, &sys);
 
@@ -82,11 +83,9 @@ int dtvdemod_j83b_init(struct aml_dtvdemod *demod)
 int gxtv_demod_j83b_set_frontend(struct dvb_frontend *fe)
 {
 	struct aml_dtvdemod *demod = (struct aml_dtvdemod *)fe->demodulator_priv;
-	struct amldtvdemod_device_s *devp = (struct amldtvdemod_device_s *)demod->priv;
-	struct ddemod_dig_clk_addr *dig_clk = &devp->data->dig_clk;
 	struct dtv_frontend_properties *c = &fe->dtv_property_cache;
 	struct aml_demod_dvbc param_j83b;
-	int nco_rate;
+	int nco_rate = 0;
 	unsigned int tuner_if[3] = {0};
 
 	PR_INFO("%s [id %d]: delsys:%d, freq:%d, symbol_rate:%d, bw:%d, modul:%d, invert:%d\n",
@@ -102,67 +101,61 @@ int gxtv_demod_j83b_set_frontend(struct dvb_frontend *fe)
 
 	tuner_set_params(fe);
 
-	if (c->modulation <= QAM_AUTO && c->modulation != QPSK) {
-		if (demod_chip_after_eq(DTVDEMOD_HW_TL1)) {
-			/* add for j83b 256 qam, livetv and timeshif */
-			demod->demod_status.clk_freq = DEMOD_CLK_167M;
-			nco_rate = (demod->demod_status.adc_freq * 256) /
-					demod->demod_status.clk_freq + 2;
-			PR_ATSC("demod_clk:%d, ADC_CLK:%d, nco_rate:%d\n",
-				demod->demod_status.clk_freq,
-				demod->demod_status.adc_freq, nco_rate);
-			if (demod_chip_eq(DTVDEMOD_HW_S4D) ||
-				demod_chip_eq(DTVDEMOD_HW_S1A)) {
-				front_write_bits(AFIFO_ADC_S4D, nco_rate,
-					AFIFO_NCO_RATE_BIT, AFIFO_NCO_RATE_WID);
-			} else {
-				front_write_bits(AFIFO_ADC, nco_rate,
-					AFIFO_NCO_RATE_BIT, AFIFO_NCO_RATE_WID);
-			}
-			front_write_reg(SFIFO_OUT_LENS, 0x5);
-		}
-
-		/* sys clk = 167M */
-		dd_hiu_reg_write(dig_clk->demod_clk_ctl, 0x502);
-
-		demod_set_mode_ts(demod, SYS_DVBC_ANNEX_B);
+	if (demod_chip_after_eq(DTVDEMOD_HW_TL1)) {
+		/* add for j83b 256 qam, livetv and timeshif */
+		demod->demod_status.clk_freq = DEMOD_CLK_167M;
+		nco_rate = (demod->demod_status.adc_freq * 256) /
+				demod->demod_status.clk_freq + 2;
+		PR_ATSC("demod_clk:%d, ADC_CLK:%d, nco_rate:%d\n",
+			demod->demod_status.clk_freq,
+			demod->demod_status.adc_freq, nco_rate);
 		if (demod_chip_eq(DTVDEMOD_HW_S4D) ||
 			demod_chip_eq(DTVDEMOD_HW_S1A)) {
-			demod_top_write_reg(DEMOD_TOP_REG0, 0x00);
-			demod_top_write_reg(DEMOD_TOP_REGC, 0xcc0011);
-		}
-		param_j83b.ch_freq = c->frequency / 1000;
-		param_j83b.mode = amdemod_qam(c->modulation);
-		if (param_j83b.mode == QAM_MODE_AUTO ||
-			param_j83b.mode == QAM_MODE_256) {
-			param_j83b.symb_rate = 5361;
-			param_j83b.mode = QAM_MODE_256;
-			demod->auto_qam_mode = QAM_MODE_256;
+			front_write_bits(AFIFO_ADC_S4D, nco_rate,
+				AFIFO_NCO_RATE_BIT, AFIFO_NCO_RATE_WID);
 		} else {
-			param_j83b.symb_rate = 5057;
-			demod->auto_qam_mode = param_j83b.mode;
+			front_write_bits(AFIFO_ADC, nco_rate,
+				AFIFO_NCO_RATE_BIT, AFIFO_NCO_RATE_WID);
 		}
-
-		if (fe->ops.tuner_ops.get_if_frequency)
-			fe->ops.tuner_ops.get_if_frequency(fe, tuner_if);
-
-		if (tuner_if[1])
-			demod->demod_status.ch_if = tuner_if[1] / 1000; //KHz
-
-		dvbc_set_ch(demod, &param_j83b, fe);
-
-		if (demod_chip_after_eq(DTVDEMOD_HW_TL1)) {
-			qam_write_reg(demod, 0x7, 0x10f33);
-			set_j83b_filter_reg_v4(demod);
-			qam_write_reg(demod, 0x12, 0x50e1000);
-			qam_write_reg(demod, 0x30, 0x41f2f69);
-		}
-
-		demod_dvbc_store_qam_cfg(demod);
-		demod_dvbc_set_qam(demod, param_j83b.mode, false);
-
-		PR_ATSC("j83b mode: %d\n", param_j83b.mode);
+		front_write_reg(SFIFO_OUT_LENS, 0x5);
 	}
+
+	demod_set_mode_ts(demod, SYS_DVBC_ANNEX_B);
+	if (demod_chip_eq(DTVDEMOD_HW_S4D) ||
+		demod_chip_eq(DTVDEMOD_HW_S1A)) {
+		demod_top_write_reg(DEMOD_TOP_REG0, 0x00);
+		demod_top_write_reg(DEMOD_TOP_REGC, 0xcc0011);
+	}
+
+	param_j83b.ch_freq = c->frequency / 1000;
+	param_j83b.mode = amdemod_qam(c->modulation);
+	if (param_j83b.mode == QAM_MODE_AUTO ||
+		param_j83b.mode == QAM_MODE_256) {
+		param_j83b.symb_rate = 5361;
+		param_j83b.mode = QAM_MODE_256;
+		demod->auto_qam_mode = QAM_MODE_256;
+	} else {
+		param_j83b.symb_rate = 5057;
+		demod->auto_qam_mode = param_j83b.mode;
+	}
+
+	if (fe->ops.tuner_ops.get_if_frequency)
+		fe->ops.tuner_ops.get_if_frequency(fe, tuner_if);
+
+	if (tuner_if[1])
+		demod->demod_status.ch_if = tuner_if[1] / 1000; //KHz
+
+	dvbc_set_ch(demod, &param_j83b, fe);
+
+	if (demod_chip_after_eq(DTVDEMOD_HW_TL1)) {
+		qam_write_reg(demod, 0x7, 0x10f33);
+		set_j83b_filter_reg_v4(demod);
+		qam_write_reg(demod, 0x12, 0x50e1000);
+		qam_write_reg(demod, 0x30, 0x41f2f69);
+	}
+
+	demod_dvbc_store_qam_cfg(demod);
+	demod_dvbc_set_qam(demod, param_j83b.mode, false);
 
 	return 0;
 }
@@ -476,8 +469,6 @@ int j83b_set_frontend_mode(struct dvb_frontend *fe, int mode)
 	struct aml_demod_dvbc param_j83b;
 	int temp_freq = 0;
 
-	PR_INFO("%s [id %d]: freq:%d, mode:%d\n", __func__, demod->id, c->frequency, mode);
-
 	memset(&param_j83b, 0, sizeof(param_j83b));
 	if (mode == 2 && (c->frequency == 79000000 || c->frequency == 85000000))//IRC
 		temp_freq = c->frequency + 2000000;
@@ -486,25 +477,12 @@ int j83b_set_frontend_mode(struct dvb_frontend *fe, int mode)
 	else
 		return -1;
 
+	PR_INFO("%s [id %d]: freq:%d to %d, mode:%d\n", __func__,
+			demod->id, c->frequency, temp_freq, mode);
+
 	c->frequency = temp_freq;
+
 	tuner_set_params(fe);
-	demod_set_mode_ts(demod, SYS_DVBC_ANNEX_B);
-	param_j83b.ch_freq = temp_freq / 1000;
-	param_j83b.mode = amdemod_qam(c->modulation);
-	if (param_j83b.mode == QAM_MODE_AUTO ||
-		param_j83b.mode == QAM_MODE_256) {
-		param_j83b.symb_rate = 5361;
-		param_j83b.mode = QAM_MODE_256;
-		demod->auto_qam_mode = QAM_MODE_256;
-	} else {
-		param_j83b.symb_rate = 5057;
-		demod->auto_qam_mode = param_j83b.mode;
-	}
-
-	dvbc_set_ch(demod, &param_j83b, fe);
-
-	demod_dvbc_store_qam_cfg(demod);
-	demod_dvbc_set_qam(demod, param_j83b.mode, false);
 
 	return 0;
 }
@@ -573,15 +551,7 @@ int gxtv_demod_j83b_tune(struct dvb_frontend *fe, bool re_tune,
 		if (demod_chip_after_eq(DTVDEMOD_HW_TL1))
 			timer_begain(demod, D_TIMER_DETECT);
 
-		if (c->modulation == QPSK) {
-			PR_ATSC("[id %d] modulation QPSK do nothing!", demod->id);
-		} else if (c->modulation <= QAM_AUTO) {
-			PR_ATSC("[id %d] detect modulation j83 first\n", demod->id);
-			j83b_read_status(fe, status, re_tune);
-		} else {
-			PR_ATSC("[id %d] modulation is %d unsupported\n",
-					demod->id, c->modulation);
-		}
+		j83b_read_status(fe, status, re_tune);
 
 		return 0;
 	}
@@ -592,16 +562,14 @@ int gxtv_demod_j83b_tune(struct dvb_frontend *fe, bool re_tune,
 	}
 
 	if (demod_chip_after_eq(DTVDEMOD_HW_TL1)) {
-		if (c->modulation <= QAM_AUTO && c->modulation !=  QPSK) {
-			lastlock = demod->last_lock;
-			j83b_read_status(fe, status, re_tune);
-			if (s_j83b_mode > 0 && *status == FE_TIMEDOUT && lastlock == 0) {
+		lastlock = demod->last_lock;
+		j83b_read_status(fe, status, re_tune);
+		if (s_j83b_mode > 0 && *status == FE_TIMEDOUT && lastlock == 0) {
+			ret = j83b_set_frontend_mode(fe, s_j83b_mode--);
+			if (ret < 0 && s_j83b_mode > 0)
 				ret = j83b_set_frontend_mode(fe, s_j83b_mode--);
-				if (ret < 0 && s_j83b_mode > 0)
-					ret = j83b_set_frontend_mode(fe, s_j83b_mode--);
-				if (ret == 0)
-					j83b_read_status(fe, status, true);
-			}
+			if (ret == 0)
+				j83b_read_status(fe, status, true);
 		}
 	} else {
 		if (c->modulation <= QAM_AUTO && c->modulation != QPSK)

@@ -679,8 +679,8 @@ static void atvdemod_fe_try_analog_format(struct v4l2_frontend *v4l2_fe,
 		int auto_search_std, v4l2_std_id *video_fmt,
 		unsigned int *audio_fmt, unsigned int *soundsys)
 {
-	struct dvb_frontend *fe = &v4l2_fe->fe;
-	struct v4l2_analog_parameters *p = &v4l2_fe->params;
+	struct dvb_frontend *fe = NULL;
+	struct v4l2_analog_parameters *p = NULL;
 	struct analog_parameters params;
 	//struct atv_demod_priv *priv = fe->analog_demod_priv;
 	//unsigned int tuner_id = priv->atvdemod_param.tuner_id;
@@ -692,6 +692,12 @@ static void atvdemod_fe_try_analog_format(struct v4l2_frontend *v4l2_fe,
 	unsigned int broad_std = 0;
 	unsigned int audio = 0;
 	int atv_sts = 0;
+
+	if (!v4l2_fe || !video_fmt || !audio_fmt || !soundsys)
+		return;
+
+	fe = &v4l2_fe->fe;
+	p = &v4l2_fe->params;
 
 	*video_fmt = 0;
 	*audio_fmt = 0;
@@ -756,7 +762,8 @@ static void atvdemod_fe_try_analog_format(struct v4l2_frontend *v4l2_fe,
 					//params.mode = p->afc_range;
 					//params.audmode = p->audmode;
 					//params.std = p->std;
-					//fe->ops.analog_ops.set_params(fe, &params);
+					//if (fe->ops.analog_ops.set_params)
+					//	fe->ops.analog_ops.set_params(fe, &params);
 				//}
 				i = try_vfmt_cnt;
 			}

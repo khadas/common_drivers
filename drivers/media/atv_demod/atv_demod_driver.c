@@ -88,7 +88,8 @@
 /* 2026/03/30 --- V6.02 --- fix scan code test. */
 /* 2026/05/30 --- V6.03 --- fix coverity. */
 /* 2026/06/16 --- V6.04 --- adapt cxd6866er/si2190 tuner */
-#define AMLATVDEMOD_VER "V6.04"
+/* 2026/07/03 --- V6.05 --- fix demod and tuner attach when open fe early */
+#define AMLATVDEMOD_VER "V6.05"
 
 #define ATVDEMOD_ATTR_DEFINE()	\
 	ATVDEMOD_ATTR_ADD(reg_23cf, u32)	\
@@ -627,15 +628,22 @@ static void aml_atvdemod_dt_parse(struct aml_atvdemod_device *pdev)
 int aml_atvdemod_attach_demod(struct aml_atvdemod_device *dev)
 {
 	void *p = NULL;
-	struct v4l2_frontend *v4l2_fe = &dev->v4l2_fe;
-	struct dvb_frontend *fe = &v4l2_fe->fe;
+	struct v4l2_frontend *v4l2_fe = NULL;
+	struct dvb_frontend *fe = NULL;
+
+	if (!dev)
+		return -EFAULT;
+
+	v4l2_fe = &dev->v4l2_fe;
+	fe = &v4l2_fe->fe;
+	dev->analog_attached = false;
 
 	p = aml_atvdemod_attach(fe, v4l2_fe, &dev->i2c_adap, dev->i2c_addr, dev->tuner_id);
 	if (p) {
 		dev->analog_attached = true;
 	} else {
 		pr_err("attach demod error\n");
-		return -1;
+		return -ENOENT;
 	}
 
 	return 0;
@@ -653,28 +661,27 @@ int aml_atvdemod_attach_tuner(struct aml_atvdemod_device *dev)
 
 	fe = &dev->v4l2_fe.fe;
 	priv = fe->analog_demod_priv;
-	if (!priv)
-		return -EFAULT;
+	dev->tuner_attached = false;
 
 	p = dvb_tuner_attach(fe);
 	if (p != NULL) {
-		dev->tuner_attached = true;
 		tuner_id = aml_get_tuner_type(fe->ops.tuner_ops.info.name);
 		if (tuner_id != AM_TUNER_NONE) {
 			dev->tuner_id = tuner_id;
 			priv->atvdemod_param.tuner_id = tuner_id;
+			dev->tuner_attached = true;
 		} else {
 			dev->tuner_id = AM_TUNER_NONE;
 			priv->atvdemod_param.tuner_id = AM_TUNER_NONE;
 
 			pr_err("get tuner type error\n");
 
-			return -1;
+			return -ENXIO;
 		}
 	} else {
 		pr_err("attach tuner error\n");
 
-		return -1;
+		return -ENOENT;
 	}
 
 	return 0;

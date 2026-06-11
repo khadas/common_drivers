@@ -293,6 +293,8 @@ AMLOGIC_COMMON_MODULES = [
     "sound/drivers/snd-aloop.ko",
     "common_drivers/drivers/dma/amlogic-dma.ko",
     "//common_drivers/drivers/dma:amlogic-dma",
+    "common_drivers/drivers/external/hdmirx_switch/i2c_gsv2715.ko",
+    "//common_drivers/drivers/external/hdmirx_switch:i2c_gsv2715",
 ]
 
 AMLOGOC_COMMON_MODULES_REMOVE = (
@@ -422,6 +424,8 @@ AMLOGIC_UPGRADE_COMMON_MODULES = [
     "//common_drivers/drivers/pio:amlogic-pio",
     "common_drivers/sound/soc/codecs/amlogic/amlogic-snd-codec-es8389.ko",
     "//common_drivers/sound/soc:amlogic-snd-codec-es8389",
+    "common_drivers/drivers/external/hdmirx_switch/i2c_gsv2715.ko",
+    "//common_drivers/drivers/external/hdmirx_switch:i2c_gsv2715",
 ]
 
 AMLOGIC_UPGRADE_P_MODULES = [

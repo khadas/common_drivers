@@ -16,6 +16,7 @@ source "$(COMMON_DRIVERS_DIR)/drivers/external/sensor/htu20d/Kconfig"
 source "$(COMMON_DRIVERS_DIR)/drivers/external/sensor/radar/Kconfig"
 source "$(COMMON_DRIVERS_DIR)/drivers/external/sensor/ucs11681/Kconfig"
 source "$(COMMON_DRIVERS_DIR)/drivers/external/video/st7789v3_tft/Kconfig"
+source "$(COMMON_DRIVERS_DIR)/drivers/external/hdmirx_switch/Kconfig"
 endif
 
 endmenu

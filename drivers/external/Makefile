@@ -6,3 +6,4 @@ obj-$(CONFIG_AMLOGIC_EXTERNAL_DRIVER) += sensor/htu20d/
 obj-$(CONFIG_AMLOGIC_EXTERNAL_DRIVER) += sensor/radar/
 obj-$(CONFIG_AMLOGIC_EXTERNAL_DRIVER) += sensor/ucs11681/
 obj-$(CONFIG_AMLOGIC_EXTERNAL_DRIVER) += video/st7789v3_tft/
+obj-$(CONFIG_AMLOGIC_EXTERNAL_DRIVER) += hdmirx_switch/

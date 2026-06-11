@@ -672,6 +672,10 @@ CONFIG_AMLOGIC_MEDIA_VPP=y
 # amlogic-pio ko
 CONFIG_AMLOGIC_PIO=m
 
+# i2c_gsv2715.ko
+CONFIG_HDMIRX_SWITCH_GSV2715=m
+# end compiled by default but are not loaded
+
 # CONFIG_CXD2880_SPI_DRV is not set
 # CONFIG_MEDIA_TUNER_SIMPLE is not set
 # CONFIG_MEDIA_TUNER_TDA18250 is not set

@@ -22,8 +22,10 @@ struct meson_eDP {
 
 	struct meson_panel_dev *eDP_dev;
 	struct drm_property *panel_type_prop;
+	struct drm_property *panel_ready_prop;
 	struct drm_property *OD_level;
 	int panel_type;
+	bool panel_ready;
 
 	/* vrr related */
 	int num_vrr_group;

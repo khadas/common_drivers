@@ -224,6 +224,9 @@ int meson_eDP_atomic_get_property(struct drm_connector *connector,
 	if (property == am_eDP->panel_type_prop) {
 		*val = am_eDP->panel_type;
 		return 0;
+	} else if (property == am_eDP->panel_ready_prop) {
+		*val = am_eDP->panel_ready;
+		return 0;
 	}
 	// } else if (property == am_eDP->panel_type_prop)
 
@@ -245,6 +248,7 @@ void meson_eDP_atomic_print_state(struct drm_printer *p,
 	am_eDP = connector_to_meson_eDP(conn);
 	drm_printf(p, "\tdrm eDP state:\n");
 	drm_printf(p, "\t\t  vrr range :\n");
+	drm_printf(p, "\t\t ready:[%d]\n", am_eDP->panel_ready);
 	for (i = 0; i < am_eDP->num_vrr_group; i++) {
 		group = &am_eDP->groups[i];
 		drm_printf(p, "\t\t %u,%u,%u-%u,%s\n", group->width, group->height,
@@ -323,6 +327,7 @@ static void meson_eDP_encoder_atomic_enable(struct drm_encoder *encoder,
 			meson_vout_notify_mode_change(amcrtc->vout_index,
 				vmode, EVENT_MODE_SET_FINISH);
 			meson_vout_update_mode_name(amcrtc->vout_index, mode->name, "eDP");
+			am_eDP->panel_ready = true;
 		}
 
 		if (vrefresh != meson_crtc_state->brr ||
@@ -352,6 +357,7 @@ static void meson_eDP_encoder_atomic_enable(struct drm_encoder *encoder,
 	meson_vout_notify_mode_change(amcrtc->vout_index,
 		vmode, EVENT_MODE_SET_FINISH);
 	meson_vout_update_mode_name(amcrtc->vout_index, mode->name, "eDP");
+	am_eDP->panel_ready = true;
 
 	DRM_DEBUG("[%d] exit\n", __LINE__);
 }
@@ -359,6 +365,10 @@ static void meson_eDP_encoder_atomic_enable(struct drm_encoder *encoder,
 static void meson_eDP_encoder_atomic_disable(struct drm_encoder *encoder,
 	struct drm_atomic_state *state)
 {
+	struct meson_eDP *am_eDP = encoder_to_meson_eDP(encoder);
+
+	am_eDP->panel_ready = false;
+
 	DRM_DEBUG("[%d] called\n", __LINE__);
 }
 
@@ -577,6 +587,22 @@ int  eDP_wait_hpd_asserted(struct drm_dp_aux *aux, unsigned long wait_us)
 	return readx;
 }
 
+static void meson_lcd_creat_ready_property(struct drm_device *drm_dev,
+						  struct meson_eDP *am_eDP)
+{
+	struct drm_property *prop;
+
+	prop = drm_property_create_range(drm_dev, 0,
+			"ready", -1, INT_MAX);//
+
+	if (prop) {
+		am_eDP->panel_ready_prop = prop;
+		drm_object_attach_property(&am_eDP->base.connector.base, prop, 0);
+	} else {
+		DRM_ERROR("Failed to panel ready property\n");
+	}
+}
+
 int meson_eDP_dev_bind(struct drm_device *drm,
 	int type, struct meson_connector_dev *intf)
 {
@@ -665,6 +691,7 @@ int meson_eDP_dev_bind(struct drm_device *drm,
 	}
 
 	/*prop for userspace to acquire prop*/
+	meson_lcd_creat_ready_property(drm, am_eDP);
 	type_prop = drm_property_create_range(drm, DRM_MODE_PROP_IMMUTABLE,
 		MESON_CONNECTOR_TYPE_PROP_NAME, 0, INT_MAX);
 	if (type_prop) {

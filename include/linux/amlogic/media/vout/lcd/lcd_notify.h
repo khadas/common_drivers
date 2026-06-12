@@ -25,6 +25,7 @@
 #define LCD_PRIORITY_MDSW_POWER_ON       LCD_PRIORITY_POWER_IF_ON
 #define LCD_PRIORITY_MDSW_DATA_OFF       LCD_PRIORITY_POWER_IF_OFF
 #define LCD_PRIORITY_MDSW_DATA_ON        LCD_PRIORITY_POWER_IF_ON
+#define LCD_PRIORITY_BL_UPDATE_PRE       LCD_PRIORITY_POWER_ENCL_OFF
 
 #define LCD_PRIORITY_POWER_ENCL_ACTIVE   LCD_PRIORITY_POWER_ENCL_ON
 #define LCD_PRIORITY_POWER_ENCL_DUMMY    LCD_PRIORITY_POWER_ENCL_OFF
@@ -75,7 +76,9 @@
 #define LCD_VLOCK_PARAM_BIT_VALID      BIT(0)
 #define LCD_EVENT_VLOCK_PARAM          BIT(20)
 
-/* lcd backlight pwm_vs vfreq change occurred */
+/* lcd backlight vfreq and resolution change pre occurred */
+#define LCD_EVENT_BACKLIGHT_UPDATE_PRE BIT(24)
+/* lcd backlight vfreq and resolution change occurred */
 #define LCD_EVENT_BACKLIGHT_UPDATE     BIT(25)
 /* lcd backlight brightness update by global dimming */
 #define LCD_EVENT_BACKLIGHT_GD_DIM     BIT(26)

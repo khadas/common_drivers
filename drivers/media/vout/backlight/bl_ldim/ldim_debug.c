@@ -1395,7 +1395,8 @@ static ssize_t ldim_trig_debug_show(const struct class *class,
 		"line_time_ns = %d\n"
 		"line_total_cnt = %d\n"
 		"lost_frame_cnt = %d\n"
-		"ldc_trig_line_margin = %d\n",
+		"ldc_trig_line_margin = %d\n"
+		"over_total_flag = %d\n",
 		trig_param.spi_tbuf_size,
 		trig_param.spi_tx_clk,
 		trig_param.spi_tx_line_cost,
@@ -1405,7 +1406,8 @@ static ssize_t ldim_trig_debug_show(const struct class *class,
 		trig_param.line_time_ns,
 		trig_param.line_total_cnt,
 		trig_param.lost_frame_cnt,
-		trig_param.ldc_trig_line_margin);
+		trig_param.ldc_trig_line_margin,
+		trig_param.over_total_flag);
 }
 
 static ssize_t ldim_trig_debug_store(const struct class *class,

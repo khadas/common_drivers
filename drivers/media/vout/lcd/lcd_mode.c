@@ -294,6 +294,9 @@ static int lcd_mode_timing_switch_update(struct aml_lcd_drv_s *pdrv)
 		break;
 	}
 
+#ifdef CONFIG_AMLOGIC_BACKLIGHT
+	pdrv->switch_off_event |= BACKLIGHT_EVENT_UPDATE_PRE;
+#endif
 	return 0;
 }
 

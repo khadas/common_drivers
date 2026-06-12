@@ -57,6 +57,7 @@
 
 unsigned char ldim_debug_print;
 unsigned char ldim_print_en;
+unsigned int default_transmit_dly_cnt = 5;
 
 struct ldim_dev_s {
 	struct ldim_drv_data_s *data;
@@ -113,6 +114,10 @@ static struct aml_ldim_driver_s ldim_driver = {
 	.in_vsync_flag = 0,
 	.transmit_div_en = 1,
 	.transmit_div = 0,
+	.transmit_div_status = 0,
+	.bk_fw_sel = 0,
+	.bl_update_pre = 0,
+	.transmit_dly_cnt = 5,
 
 	.init_on_flag = 0,
 	.func_en = 1,
@@ -178,6 +183,7 @@ static struct aml_ldim_driver_s ldim_driver = {
 		.line_total_cnt = 0,
 		.lost_frame_cnt = 0,
 		.ldc_trig_line_margin = 50,
+		.over_total_flag = 0,
 	},
 };
 
@@ -230,12 +236,15 @@ static int ldim_power_on(void)
 		LDIMPR("%s: fw_resume\n", __func__);
 	}
 
+	ldim_trig_line_update(&ldim_driver);
+
 	if (ldim_driver.dev_drv && ldim_driver.dev_drv->power_on)
 		ldim_driver.dev_drv->power_on(&ldim_driver);
 
 	ldim_driver.black_frm_en = 0;
 	ldim_driver.level_update = 1;
 	ldim_driver.state |= LDIM_STATE_POWER_ON;
+	ldim_driver.transmit_dly_cnt = default_transmit_dly_cnt;
 
 	/*init_on_flag should be set behind power_on*/
 	ldim_driver.init_on_flag = 1;
@@ -440,6 +449,13 @@ void ldim_trig_line_update(struct aml_ldim_driver_s *ldim_drv)
 	unsigned int tx_time_ns;
 	unsigned int ldc_trig_line_margin;
 
+	if (!bdrv || !ldim_drv->dev_drv)
+		return;
+
+	bl_display_info_acquire(bdrv, &d_info);
+	ldim_drv->trig_param.line_time_ns = d_info.line_time_ns;
+	ldim_drv->trig_param.line_total_cnt = d_info.v_period;
+
 	spi_tbuf_size = ldim_drv->trig_param.spi_tbuf_size;
 	spi_tx_clk = ldim_drv->trig_param.spi_tx_clk;
 	spi_trig_line = ldim_drv->trig_param.spi_trig_line;
@@ -453,7 +469,7 @@ void ldim_trig_line_update(struct aml_ldim_driver_s *ldim_drv)
 		line_time_ns = d_info.line_time_ns;
 		ldim_drv->trig_param.line_time_ns = line_time_ns;
 		if (line_time_ns == 0) {
-			LDIMERR("%s: line_time_ns is 0\n", __func__);
+			LDIMERR("line_time_ns is 0\n");
 			return;
 		}
 	}
@@ -462,24 +478,39 @@ void ldim_trig_line_update(struct aml_ldim_driver_s *ldim_drv)
 		spi_tx_clk = ldim_drv->dev_drv->spi_conf.spi_info[0].max_speed_hz;
 		ldim_drv->trig_param.spi_tx_clk = spi_tx_clk;
 		if (spi_tx_clk == 0) {
-			LDIMERR("%s: spi_tx_clk is 0\n", __func__);
+			LDIMERR("spi_tx_clk is 0\n");
 			return;
 		}
 	}
 
 	// 9bits(1Byte + 1spi clk)
-	tx_time_ns = bl_do_div((u64)spi_tbuf_size * 9U * 1000000000ULL, spi_tx_clk); //ns
+	if (ldim_drv->dev_drv->spi_conf.rx_en)
+		tx_time_ns = bl_do_div((u64)spi_tbuf_size * 9U * 1000000000ULL, spi_tx_clk); //ns
+	else
+		tx_time_ns = bl_do_div((u64)spi_tbuf_size * 8U * 1000000000ULL, spi_tx_clk); //ns
+
 	tx_time_ns += cs2clk_delay_ns;
 	spi_tx_line_cost = tx_time_ns / line_time_ns;
 	ldc_trig_line = spi_trig_line + spi_tx_line_cost + ldc_trig_line_margin;
-	ldim_drv->trig_param.ldc_trig_line = ldc_trig_line;
-	ldim_drv->trig_param.spi_tx_line_cost = spi_tx_line_cost;
+
+	if (ldc_trig_line > line_total_cnt) {
+		ldim_drv->trig_param.over_total_flag = 1;
+		ldc_trig_line = ldc_trig_line - line_total_cnt;
+	} else {
+		ldim_drv->trig_param.over_total_flag = 0;
+	}
+
 	if (ldim_drv->data->ldc_chip_type == LDC_T6X)
 		ldim_wr_vcbus_bits(0x5d9f, ldc_trig_line, 0, 14);
 		//LDC_REG_INTR_CTRL reg_hw_spi_intr_num
 
-	LDIMPR("%s: ldc_trig_line=%u, spi_trig_line=%u, spi_tx_line_cost=%u\n",
-		__func__, ldc_trig_line, spi_trig_line, spi_tx_line_cost);
+	ldim_drv->trig_param.ldc_trig_line = ldc_trig_line;
+	ldim_drv->trig_param.spi_tx_line_cost = spi_tx_line_cost;
+
+	LDIMPR("line_total_cnt=%u, ldc_trig_line=%u,\n"
+		"spi_trig_line=%u, spi_tx_line_cost=%u, over_total_flag=%u\n",
+		line_total_cnt, ldc_trig_line, spi_trig_line,
+		spi_tx_line_cost, ldim_drv->trig_param.over_total_flag);
 }
 
 void ldim_vs_arithmetic(struct aml_ldim_driver_s *ldim_drv)
@@ -707,18 +738,18 @@ static void ldim_dev_fb_handle(void)
 	}
 }
 
-static unsigned char transmit_div;
-static unsigned char bk_fw_sel;
 static void ldim_dev_transmit_div(void)
 {
 	struct ldim_dev_driver_s *dev_drv = ldim_driver.dev_drv;
 	int fr = vout_frame_rate_measure(1); //1000 multi
 
 	if (ldim_driver.transmit_div || fr > 185000) {
-		transmit_div = 1;
-		if (ldim_driver.fw->param->fw_sel) {
-			bk_fw_sel = ldim_driver.fw->param->fw_sel;
-			ldim_driver.fw->param->fw_sel = 0;
+		ldim_driver.transmit_div_status = 1;
+		if (ldim_config.rgb == 0) {
+			if (ldim_driver.fw->param->fw_sel) {
+				ldim_driver.bk_fw_sel = ldim_driver.fw->param->fw_sel;
+				ldim_driver.fw->param->fw_sel = 0;
+			}
 		}
 		if (ldim_driver.irq_cnt & 0x1) {
 			if (dev_drv->dev_transmit_stop)
@@ -727,9 +758,10 @@ static void ldim_dev_transmit_div(void)
 			if (dev_drv->dev_transmit_start)
 				dev_drv->dev_transmit_start();
 		}
-	} else if (transmit_div) {
-		transmit_div = 0;
-		ldim_driver.fw->param->fw_sel = bk_fw_sel;
+	} else if (ldim_driver.transmit_div_status) {
+		ldim_driver.transmit_div_status = 0;
+		if (ldim_config.rgb == 0)
+			ldim_driver.fw->param->fw_sel = ldim_driver.bk_fw_sel;
 		if (dev_drv->dev_transmit_start)
 			dev_drv->dev_transmit_start();
 	}
@@ -756,7 +788,8 @@ static void ldim_dev_transmit(int update_flag, unsigned int size)
 		return;
 	}
 
-	if (ldim_driver.dev_transmit_bypass || ldim_driver.brightness_bypass) {
+	if (ldim_driver.dev_transmit_bypass || ldim_driver.brightness_bypass ||
+		ldim_driver.bl_update_pre) {
 		if (ldim_driver.state & LDIM_STATE_TRANSMIT_EN) {
 			if (dev_drv->dev_transmit_stop)
 				ret = dev_drv->dev_transmit_stop();
@@ -767,9 +800,11 @@ static void ldim_dev_transmit(int update_flag, unsigned int size)
 			}
 		}
 
+		complete(&ldim_driver.bl_update_pre_done);
 		ldim_driver.state &= ~LDIM_STATE_TRANSMIT_EN;
 		return;
-	} else if ((ldim_driver.state & LDIM_STATE_TRANSMIT_EN) == 0) {
+	} else if (((ldim_driver.state & LDIM_STATE_TRANSMIT_EN) == 0) &&
+		(ldim_driver.transmit_dly_cnt == 0)) {
 		if (dev_drv->dev_transmit_start)
 			ret = dev_drv->dev_transmit_start();
 		if (ret) {
@@ -780,8 +815,18 @@ static void ldim_dev_transmit(int update_flag, unsigned int size)
 		}
 	}
 
-	if (ldim_driver.transmit_div_en)
+	if (ldim_driver.transmit_dly_cnt) {
+		ldim_driver.transmit_dly_cnt--;
+		LDIMPR("transmit_dly_cnt=%d\n", ldim_driver.transmit_dly_cnt);
+	}
+
+	if (ldim_driver.transmit_div_en &&
+		ldim_driver.transmit_dly_cnt == 0)
 		ldim_dev_transmit_div();
+
+	if (ldim_driver.transmit_div_status && (ldim_driver.irq_cnt & 0x1))
+		return;
+
 
 	if (update_flag) {
 		dev_drv->dev_transmit(&ldim_driver, ldim_driver.bl_matrix_cur, size);
@@ -1531,8 +1576,6 @@ int aml_ldim_probe(struct platform_device *pdev)
 	if (ret)
 		return -1;
 
-	transmit_div = 0;
-	bk_fw_sel = 0;
 	fw_pq = NULL;
 	bl_display_info_acquire(bdrv, &d_info);
 	ldim_config.hsize = d_info.h_active;
@@ -1668,6 +1711,7 @@ int aml_ldim_probe(struct platform_device *pdev)
 		}
 	}
 
+	init_completion(&ldim_driver.bl_update_pre_done);
 	ldim_driver.valid_flag = 1;
 
 	if (bdrv->bconf.method != BL_CTRL_LOCAL_DIMMING)

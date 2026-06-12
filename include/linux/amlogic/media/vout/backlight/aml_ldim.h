@@ -204,6 +204,7 @@ struct ldim_spi_trig_param_s {
 	unsigned int line_total_cnt;
 	unsigned int lost_frame_cnt;
 	unsigned int ldc_trig_line_margin;
+	unsigned int over_total_flag;
 };
 
 /*******global API******/
@@ -223,6 +224,11 @@ struct aml_ldim_driver_s {
 	unsigned char in_vsync_flag;
 	unsigned char transmit_div_en;
 	unsigned char transmit_div;
+	unsigned char transmit_div_status;
+	unsigned char bk_fw_sel;
+	unsigned char bl_update_pre;
+	struct completion bl_update_pre_done;
+	unsigned char transmit_dly_cnt;
 
 	unsigned char init_on_flag;
 	unsigned char func_en;

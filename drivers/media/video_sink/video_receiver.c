@@ -88,6 +88,10 @@ static inline struct vframe_s *common_vf_peek(struct video_recv_s *ins)
 	if (!ins || !ins->recv_name || !ins->active)
 		return NULL;
 
+	/* if frc_vf has already been used, return NULL */
+	if (ins->frc_vf_used)
+		return NULL;
+
 	vf = vf_peek(ins->recv_name);
 	if (vf && vf->disp_pts && vf->disp_pts_us64) {
 		vf->pts = vf->disp_pts;
@@ -96,12 +100,8 @@ static inline struct vframe_s *common_vf_peek(struct video_recv_s *ins)
 		vf->disp_pts_us64 = 0;
 	}
 
-	if (!vf) {
+	if (!vf)
 		vf = check_frc_vf(ins);
-		/* if this frc_vf has already been used, return NULL */
-		if (vf == ins->frc_vf_used)
-			vf = NULL;
-	}
 
 	return vf;
 }

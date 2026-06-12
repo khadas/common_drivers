@@ -214,6 +214,7 @@ struct tvafe_cvd2_s {
 	enum tvin_sig_fmt_e manual_fmt;
 	bool cvd2_init_en;
 	bool nonstd_detect_dis;
+	bool chroma_mute_en; /* TG39 displays black-and-white from NTSC-M to PAL-M */
 };
 
 /* ***************************************** */

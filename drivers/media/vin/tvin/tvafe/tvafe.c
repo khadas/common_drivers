@@ -1010,6 +1010,11 @@ enum tvin_sig_fmt_e tvafe_get_fmt(struct tvin_frontend_s *fe, enum tvin_port_typ
 		tvafe_pr_info("%s fmt:%s.\n", __func__,
 			tvin_sig_fmt_str(fmt));
 
+	if (tvafe->cvd2.chroma_mute_en) {
+		set_video_mute(TVAFE_MUTE_SET, false);
+		tvafe->cvd2.chroma_mute_en = false;
+	}
+
 	return fmt;
 }
 

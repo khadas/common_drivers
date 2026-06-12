@@ -318,10 +318,8 @@ int ldim_spi_write_dma_trig(struct spi_device *spi, unsigned char *tbuf,
 	int spi_trig_line, current_line, delta_line, line_left;
 	int line_total_cnt;
 
-	if (!dev_drv || !cdata || !cdata->priv || !spi->controller) {
-		LDIMPR("%s, dev_drv or cdata is null, spi=0x%p\n", __func__, spi);
+	if (!dev_drv || !cdata || !cdata->priv || !spi->controller)
 		return -EIO;
-	}
 
 	priv = cdata->priv;
 	xlen = tlen;
@@ -341,8 +339,10 @@ int ldim_spi_write_dma_trig(struct spi_device *spi, unsigned char *tbuf,
 	    spi->bits_per_word == 64)
 		ldim_spi_buf_byte_swap_64bit(tbuf, tlen, xlen);
 
-	if (!cdata->dmatrig_is_busy) {
-		LDIMERR("%s: cdata->dmatrig_is_busy is null\n", __func__);
+	//Return TRUE if SPI Ready otherwise return the false
+	if (cdata->dmatrig_is_busy && (!cdata->dmatrig_is_busy(spi))) {
+		if (ldim_debug_print & LDIM_DBG_PR_SPI)
+			LDIMERR("cdata->dmatrig_is_busy return busy\n");
 		return -EIO;
 	}
 
@@ -365,8 +365,8 @@ int ldim_spi_write_dma_trig(struct spi_device *spi, unsigned char *tbuf,
 	if (line_left <= SPI_SAFE_LINE_MARGIN) {
 		ldim_drv->trig_param.lost_frame_cnt++;
 		if (ldim_debug_print & LDIM_DBG_PR_SPI)
-			LDIMERR("%s: line_total_cnt=%d, current_line=%d, line_left=%d, delta=%d\n",
-				__func__, line_total_cnt, current_line, line_left, delta_line);
+			LDIMERR("line_total_cnt=%d, current_line=%d, line_left=%d, delta=%d\n",
+				line_total_cnt, current_line, line_left, delta_line);
 		return -1;
 	}
 

@@ -124,6 +124,7 @@ struct ldim_fw_param_s {
 
 /* fw_cmd cmd description */
 #define CMD_PWROFF 0x80000000
+#define CMD_RGB_EN 0x40000000
 
 struct ldim_fw_s {
 	/* header */

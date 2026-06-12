@@ -23,6 +23,10 @@ void aml_bl_off_ctrl(u8 bl_idx);
 u32 aml_bl_off_time_report(u8 bl_idx);
 u32 aml_bl_on_time_report(u8 bl_idx);
 
+#define BACKLIGHT_PRIORITY_BL_UPDATE_PRE      4 //LCD_PRIORITY_POWER_ENCL_OFF
+
+/* lcd backlight vfreq and resolution change pre occurred */
+#define BACKLIGHT_EVENT_UPDATE_PRE BIT(24)
 /* lcd backlight pwm_vs vfreq change occurred */
 #define BACKLIGHT_EVENT_UPDATE     BIT(25)
 /* lcd backlight brightness update by global dimming */

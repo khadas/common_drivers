@@ -19,6 +19,7 @@
 #include <linux/of_platform.h>
 #include <linux/of_address.h>
 #include <linux/amlogic/media/vout/backlight/aml_ldim.h>
+#include <linux/amlogic/media/vout/backlight/backlight.h>
 #include <linux/amlogic/media/vout/backlight/aml_bl.h>
 #include <linux/amlogic/aml_spi.h>
 // #include "../../lcd_common.h"
@@ -803,6 +804,7 @@ static int rgb_ldim_dev_update(struct ldim_dev_driver_s *dev_drv)
 int ldim_dev_rgb_probe(struct aml_ldim_driver_s *ldim_drv)
 {
 	struct ldim_dev_driver_s *dev_drv = ldim_drv->dev_drv;
+	struct aml_bl_drv_s *bdrv = aml_bl_get_driver(0);
 	struct spicc_controller_data *cdata;
 	struct spi_private_data *priv;
 	struct data_pkt_s data_pkt;
@@ -869,6 +871,7 @@ int ldim_dev_rgb_probe(struct aml_ldim_driver_s *ldim_drv)
 		/*packet length*/
 		rgb->rbuf_size = rgb->tbuf_size;
 	}
+
 	LDIMPR("ext_len=%d, tbuf_size=%d\n", rgb->ext_len, rgb->tbuf_size);
 
 	/* for 2nd spi */
@@ -904,6 +907,10 @@ int ldim_dev_rgb_probe(struct aml_ldim_driver_s *ldim_drv)
 		}
 	}
 
+	ldim_drv->trig_param.spi_tbuf_size = rgb->tbuf_size;
+	// update ldc line_n isr for ldim driver
+	ldim_trig_line_update(ldim_drv);
+
 	rgb_ldim_dev_update(dev_drv);
 
 	if (dev_drv->class) {
@@ -915,7 +922,8 @@ int ldim_dev_rgb_probe(struct aml_ldim_driver_s *ldim_drv)
 		}
 	}
 
-	rgb->dev_on_flag = 1; /* default enable in uboot */
+	if (bdrv->state & BL_STATE_BL_ON)
+		rgb->dev_on_flag = 1; /* default enable in uboot */
 
 	LDIMPR("rgb probe ok\n");
 	return 0;

@@ -1208,6 +1208,7 @@ static int bl_lcd_update_notifier(struct notifier_block *nb,
 	unsigned short hactive, vactive;
 #ifdef CONFIG_AMLOGIC_BL_LDIM
 	struct aml_ldim_driver_s *ldim_drv = aml_ldim_get_driver();
+	int val;
 #endif
 
 	/* If we aren't interested in this event, skip it immediately */
@@ -1251,8 +1252,15 @@ static int bl_lcd_update_notifier(struct notifier_block *nb,
 #ifdef CONFIG_AMLOGIC_BL_LDIM
 	case BL_CTRL_LOCAL_DIMMING:
 		if (bl_debug_print_flag & BL_DBG_PR_NORMAL)
-			BLPR(bdrv->index, "%s fr = %d, ha=%d, va=%d",
-				__func__, frame_rate, hactive, vactive);
+			BLPR(bdrv->index, "fr = %d, ha=%d, va=%d",
+				frame_rate, hactive, vactive);
+		val = 1;
+		if (ldim_drv->fw && ldim_drv->fw->fw_cmd && ldim_drv->conf->rgb)
+			ldim_drv->fw->fw_cmd(ldim_drv->fw, CMD_RGB_EN, &val);
+
+		ldim_drv->trig_param.line_time_ns = d_info.line_time_ns;
+		ldim_drv->trig_param.line_total_cnt = d_info.v_period;
+		ldim_trig_line_update(ldim_drv);
 		ldim_drv->vsync_change_flag = (unsigned char)(frame_rate);
 		if (hactive != ldim_drv->conf->hsize ||
 			vactive != ldim_drv->conf->vsize) {
@@ -1261,9 +1269,7 @@ static int bl_lcd_update_notifier(struct notifier_block *nb,
 			ldim_drv->resolution_update = 1;
 		}
 
-		ldim_drv->trig_param.line_time_ns = d_info.line_time_ns;
-		ldim_drv->trig_param.line_total_cnt = d_info.v_period;
-		ldim_trig_line_update(ldim_drv);
+		ldim_drv->bl_update_pre = 0;
 
 		if (ldim_drv->pwm_vs_update)
 			ldim_drv->pwm_vs_update();
@@ -1279,6 +1285,77 @@ static int bl_lcd_update_notifier(struct notifier_block *nb,
 
 static struct notifier_block bl_lcd_update_nb = {
 	.notifier_call = bl_lcd_update_notifier,
+};
+
+static int bl_lcd_update_pre_notifier(struct notifier_block *nb,
+				  unsigned long event, void *data)
+{
+	struct aml_bl_drv_s *bdrv = aml_bl_get_driver(*(u32 *)data);
+	struct b_disp_info d_info;
+	unsigned int frame_rate;
+	unsigned short hactive, vactive;
+#ifdef CONFIG_AMLOGIC_BL_LDIM
+	struct aml_ldim_driver_s *ldim_drv = aml_ldim_get_driver();
+	int ret = 0;
+	int val;
+#endif
+
+	/* If we aren't interested in this event, skip it immediately */
+	if (!(event & BACKLIGHT_EVENT_UPDATE_PRE))
+		return NOTIFY_DONE;
+
+	if (!bdrv)
+		return NOTIFY_DONE;
+
+	if (aml_bl_check_driver(bdrv))
+		return NOTIFY_DONE;
+	if (bdrv->probe_done == 0)
+		return NOTIFY_DONE;
+
+	bl_display_info_acquire(bdrv, &d_info);
+	frame_rate = d_info.frame_rate;
+	hactive = d_info.h_active;
+	vactive = d_info.v_active;
+	if (lcd_debug_print_flag & LCD_DBG_PR_BL_NORMAL)
+		BLPR(bdrv->index, "fr = %d, ha=%d, va=%d====\n",
+			frame_rate, hactive, vactive);
+
+	switch (bdrv->bconf.method) {
+#ifdef CONFIG_AMLOGIC_BL_LDIM
+	case BL_CTRL_LOCAL_DIMMING:
+		val = 0;
+		if (ldim_drv->fw && ldim_drv->fw->fw_cmd && ldim_drv->conf->rgb)
+			ldim_drv->fw->fw_cmd(ldim_drv->fw, CMD_RGB_EN, &val);
+		bl_delay_ms(10);
+		reinit_completion(&ldim_drv->bl_update_pre_done);
+		ldim_drv->bl_update_pre = 1;
+		ret = wait_for_completion_timeout(&ldim_drv->bl_update_pre_done,
+			msecs_to_jiffies(50));
+		if (!ret)
+			BLPR(bdrv->index, "wait bl_update_pre_done timeout!\n");
+
+		ldim_drv->transmit_dly_cnt = 5;
+		ldim_trig_line_update(ldim_drv);
+		ldim_drv->vsync_change_flag = (unsigned char)(frame_rate);
+		if (hactive != ldim_drv->conf->hsize ||
+			vactive != ldim_drv->conf->vsize) {
+			ldim_drv->conf->hsize = hactive;
+			ldim_drv->conf->vsize = vactive;
+			ldim_drv->resolution_update = 1;
+		}
+		break;
+#endif
+
+	default:
+		break;
+	}
+
+	return NOTIFY_OK;
+}
+
+static struct notifier_block bl_lcd_update_pre_nb = {
+	.notifier_call = bl_lcd_update_pre_notifier,
+	.priority = BACKLIGHT_PRIORITY_BL_UPDATE_PRE,
 };
 
 void bl_gd_diming_func(struct aml_bl_drv_s *bdrv, int level)
@@ -1550,6 +1627,9 @@ static void bl_notifier_init(void)
 	ret = aml_bl_notifier_register(&bl_power_ctrl_nb);
 	if (ret)
 		BLERR(0, "register bl_power_ctrl_nb failed\n");
+	ret = aml_bl_notifier_register(&bl_lcd_update_pre_nb);
+	if (ret)
+		BLERR(0, "register bl_lcd_update_pre_nb failed\n");
 	ret = aml_bl_notifier_register(&bl_lcd_update_nb);
 	if (ret)
 		BLERR(0, "register bl_lcd_update_nb failed\n");
@@ -1574,6 +1654,7 @@ static void bl_notifier_remove(void)
 	aml_bl_atomic_notifier_unregister(&bl_bri_dimming_nb);
 	aml_bl_atomic_notifier_unregister(&bl_pwm_switch_nb);
 	aml_bl_notifier_unregister(&bl_lcd_update_nb);
+	aml_bl_notifier_unregister(&bl_lcd_update_pre_nb);
 	aml_bl_notifier_unregister(&bl_power_ctrl_nb);
 }
 

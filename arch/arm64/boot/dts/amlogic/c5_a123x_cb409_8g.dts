@@ -93,7 +93,7 @@
 			size = <0x0 0x3000000>;
 			alignment = <0x0 0x400000>;
 			alloc-ranges = <0x0 0x0 0x0 0xe0000000>;
-			status = "disabled";
+			status = "okay";
 		};
 
 		rtos_reserved:linux,rtos_reserved {

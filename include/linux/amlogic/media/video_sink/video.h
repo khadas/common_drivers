@@ -347,6 +347,7 @@ enum video_mute_owner {
 	PATH_SW_MUTE_SET   = 7,
 	VDIN_MUTE_SET      = 8,
 	FRC_MUTE_SET       = 9,
+	TVAFE_MUTE_SET     = 10,
 	MAX_VIDEO_MUTE_OWNER,
 };
 

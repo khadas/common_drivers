@@ -1856,6 +1856,12 @@
 	uart-has-rtscts;
 };
 
+&uart_AO_E {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&e_ao_uart_pins>;
+};
+
 //&amlogic_codec {
 //	tocodec_inout = <1>;
 //	tdmout_index = <1>;
@@ -1950,4 +1956,15 @@
 
 &jtag {
 	status = "disabled";
+};
+
+&aobus_pinctrl {
+	func-uart-e {
+		e_ao_uart_pins: group-uart-e-pins {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_D, 8, 5)>,
+					<AML_PINMUX(AMLOGIC_GPIO_D, 9, 5)>;
+			drive-strength = <3>;
+			bias-pull-up;
+		};
+	};
 };

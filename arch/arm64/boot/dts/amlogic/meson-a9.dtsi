@@ -727,7 +727,7 @@
 		smmu;
 	};
 
-	jtag {
+	jtag: jtag {
 		compatible = "amlogic, jtag";
 		status = "okay";
 		select = "disable"; /* disable/jtag_a/jtag_b */

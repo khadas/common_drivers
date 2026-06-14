@@ -1103,13 +1103,11 @@
 		hwver = "VIM-5.V10"; /* Will be updated in uboot. */
 	};
 
-	ext_rtc: rtc@51 {
-		compatible = "raystar,rtc-rsm85063";
-		reg = <0x51>;
-		pinctrl-0 = <&rtc_irq_pins>;
-		pinctrl-names = "default";
-		interrupt-parent = <&gpio_ao_intc>;
-		interrupts = <29 IRQ_TYPE_LEVEL_LOW>;
+	khadas-kxtj3@e {
+		compatible = "kionix,kxtj3";
+		reg = <0x0e>;
+		poll-interval = <30>;
+		irq-gpio = <&gpiod 10 IRQ_TYPE_EDGE_RISING>;
 		status = "okay";
 	};
 };

@@ -1817,6 +1817,12 @@
 	status = "okay";
 };
 
+&pwm_j {
+	pinctrl-0 = <&pwm_j_pins1>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
 &pwm_k {
 	pinctrl-0 = <&pwm_k_pins1>;
 	pinctrl-names = "default";

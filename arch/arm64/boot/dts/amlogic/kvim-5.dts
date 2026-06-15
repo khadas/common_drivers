@@ -1111,6 +1111,26 @@
 	};
 };
 
+&i2c2 {
+	status = "okay";
+	pinctrl-0=<&i2c2_pins3>;
+	pinctrl-names="default";
+	clock-frequency = <100000>;
+
+	ft5336: ft5336@38 {
+		compatible = "focaltech,ft5436", "edt,edt-ft5426";
+		reg = <0x38>;
+		interrupt-parent = <&gpio_ao_intc>;
+		interrupts = <8 IRQ_TYPE_LEVEL_LOW>;
+		reset-gpios = <&gpioao 9 GPIO_ACTIVE_LOW>;
+		vcc-supply = <&vdd3v3_ao_reg>;
+		iovcc-supply = <&vdd1v8_ao_reg>;
+		touchscreen-size-x = <1080>;
+		touchscreen-size-y = <1920>;
+		status = "okay";
+	};
+};
+
 &i2c6 {
 	status = "okay";
 	pinctrl-0=<&i2c6_pins2>;

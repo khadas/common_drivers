@@ -173,6 +173,8 @@ struct dptx_hw_common {
 	bool ext_edptx_ctrl_en;
 	/* bit which set to 1 will not trigger intr */
 	u32 edptx_intr_mask;
+	/* hpd intr state for edptx core */
+	u32 edptx_hpd_intr_state;
 	/* for link training debug */
 	u8 force_tps_pattern;
 	/* DP1.4 chapter2.2.3 stream clk and link symbol clk share the same reference clk */

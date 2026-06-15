@@ -26,12 +26,16 @@ EXPORT_SYMBOL(edptx_get_hpd_level);
 
 u16 edptx_get_hpd_event(u8 dp_core_idx)
 {
+	u16 hpd_event = 0;
 	struct dptx_common *tx_comm = dptx_get_edptx_inst(dp_core_idx);
 
-	if (!tx_comm)
+	if (!tx_comm || !tx_comm->hw_comm)
 		return 0;
 
-	return dptx_hw_cntl(tx_comm->base.tx_hw_base, DP_GET_HPD_EVENT_STATE, NULL, NULL);
+	hpd_event = tx_comm->hw_comm->edptx_hpd_intr_state & 0xFFFF;
+	/* clear edptx hpd intr */
+	tx_comm->hw_comm->edptx_hpd_intr_state = 0;
+	return hpd_event;
 }
 EXPORT_SYMBOL(edptx_get_hpd_event);
 

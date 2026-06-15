@@ -50,6 +50,7 @@ void meson_tx_hw_setup_phy(struct meson_tx_hw *tx_hw,
 void meson_tx_hw_setup_clk(struct meson_tx_hw *tx_hw,
 			   struct meson_tx_clk *tx_clk);
 
+bool meson_tx_edid_validate_vic(struct rx_cap *rxcap, u32 vic);
 bool meson_tx_edid_validate_color(struct tx_timing *timing,
 	enum hdmi_colorspace cs, enum hdmi_color_depth cd, struct rx_cap *rx_cap);
 

@@ -17,6 +17,74 @@ static inline u32 link_rate_khz(enum dp_link_rate_e rate)
 	return rate * 27000 * 10;
 };
 
+enum hdmi_vic dptx_get_prefer_vic(struct meson_tx_dev *tx_base, enum hdmi_vic vic)
+{
+	int i = 0;
+	const struct {
+		u32 mode_prefer_vic;
+		u32 mode_alternate_vic;
+	} vic_pairs[] = {
+		{HDMI_7_720x480i60_16x9, HDMI_6_720x480i60_4x3},
+		{HDMI_3_720x480p60_16x9, HDMI_2_720x480p60_4x3},
+		{HDMI_22_720x576i50_16x9, HDMI_21_720x576i50_4x3},
+		{HDMI_18_720x576p50_16x9, HDMI_17_720x576p50_4x3},
+	};
+
+	if (!tx_base) {
+		DPTX_ERROR("[%s]: invalid input param\n", __func__);
+		return HDMI_0_UNKNOWN;
+	}
+
+	for (i = 0; i < ARRAY_SIZE(vic_pairs); i++) {
+		if (vic_pairs[i].mode_alternate_vic == vic ||
+		    vic_pairs[i].mode_prefer_vic == vic) {
+			if (meson_tx_edid_validate_vic(&tx_base->rxcap,
+						       vic_pairs[i].mode_prefer_vic))
+				return vic_pairs[i].mode_prefer_vic;
+			if (meson_tx_edid_validate_vic(&tx_base->rxcap,
+						       vic_pairs[i].mode_alternate_vic))
+				return vic_pairs[i].mode_alternate_vic;
+			return HDMI_0_UNKNOWN;
+		}
+	}
+
+	return vic;
+}
+
+int dptx_update_vic_with_edid(struct meson_tx_dev *tx_base,
+	struct meson_tx_format_para *para)
+{
+	enum hdmi_vic prefer_vic = HDMI_0_UNKNOWN;
+	enum hdmi_vic old_vic = HDMI_0_UNKNOWN;
+	const struct tx_timing *timing = NULL;
+
+	if (!tx_base || !para) {
+		DPTX_ERROR("[%s]: invalid input param\n", __func__);
+		return -EINVAL;
+	}
+
+	old_vic = para->timing.vic;
+	prefer_vic = dptx_get_prefer_vic(tx_base, old_vic);
+	if (prefer_vic == HDMI_0_UNKNOWN || prefer_vic == old_vic)
+		return 0;
+
+	timing = meson_tx_mode_vic_to_timing(prefer_vic);
+	if (!timing || timing->vic == HDMI_0_UNKNOWN) {
+		DPTX_ERROR("%s: get timing for vic %d fail\n", __func__, prefer_vic);
+		return -EINVAL;
+	}
+
+	para->timing.vic = prefer_vic;
+	para->timing.h_pict = timing->h_pict;
+	para->timing.v_pict = timing->v_pict;
+	para->timing.h_pixel = timing->h_pixel;
+	para->timing.v_pixel = timing->v_pixel;
+
+	DPTX_DEBUG_EDID("%s: update vic %d to prefer vic %d\n",
+		__func__, old_vic, prefer_vic);
+	return 0;
+}
+
 /* check timing/refresh_rate and cs/cd support by SOC DPTX */
 static bool dptx_check_tx_cap(struct tx_timing *timing, enum hdmi_colorspace cs,
 	enum hdmi_color_depth cd, struct dptx_cap *tx_cap)
@@ -148,9 +216,6 @@ int dptx_validate_tx_state_fmt_para(struct meson_tx_dev *tx_base,
 	}
 
 	hw_para = &base_state->para.tx_hw_para.dptx_hw_para;
-	/* build HW format param */
-	if (dptx_calc_hw_fmt_para(tx_base, &base_state->para, hw_para))
-		return -EINVAL;
 	is_valid = dptx_validate_fmt_para(tx_base, &base_state->para, hw_para);
 	if (is_valid)
 		return 0;
@@ -167,7 +232,7 @@ int dptx_validate_tx_state_fmt_para(struct meson_tx_dev *tx_base,
 bool dptx_validate_timing_with_basic_cs(struct meson_tx_dev *tx_base, struct tx_timing *timing)
 {
 	struct meson_tx_format_para sw_para;
-	struct dptx_hw_fmt_para hw_para;
+	struct dptx_hw_fmt_para *hw_para;
 	enum hdmi_color_depth cd = COLORDEPTH_24B;
 	enum hdmi_colorspace cs = HDMI_COLORSPACE_RGB;
 	const enum hdmi_quantization_range cr = HDMI_QUANTIZATION_RANGE_FULL;
@@ -188,12 +253,11 @@ bool dptx_validate_timing_with_basic_cs(struct meson_tx_dev *tx_base, struct tx_
 	/* build SW/HW format param */
 	if (meson_tx_format_para_init(tx_base, timing, 0, cs, cd, cr, &sw_para))
 		return false;
-	if (dptx_calc_hw_fmt_para(tx_base, &sw_para, &hw_para))
-		return false;
+	hw_para = &sw_para.tx_hw_para.dptx_hw_para;
 
 	/* step3: validate bandwidth in tx/rx cap */
-	if (!dptx_check_bandwidth_cap((enum number_of_links)hw_para.lane_count,
-		hw_para.link_rate, &tx_base->rxcap, &tx_base->dpcd_cap, tx_base->tx_cap))
+	if (!dptx_check_bandwidth_cap((enum number_of_links)hw_para->lane_count,
+		hw_para->link_rate, &tx_base->rxcap, &tx_base->dpcd_cap, tx_base->tx_cap))
 		return false;
 
 	return true;

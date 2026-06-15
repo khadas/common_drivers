@@ -40,6 +40,7 @@
 #include "hdmi_tx_connector/hdmitx_hdr.h"
 #include "hdmi_tx_connector/hdcp/hdmitx_hdcp.h"
 #include "hdmi_tx_connector/hdmitx_vout.h"
+#include <linux/amlogic/media/vout/meson_tx_audio/meson_tx_audio_ops.h>
 
 #define YUV2RGB  1
 #define RGB2YUV  2

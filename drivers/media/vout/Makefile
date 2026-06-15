@@ -8,6 +8,8 @@ include $(srctree)/$(COMMON_DRIVERS_DIR)/drivers/media/vout/hdmi_tx_connector/Ma
 
 include $(srctree)/$(COMMON_DRIVERS_DIR)/drivers/media/vout/meson_tx_connector/Makefile
 
+include $(srctree)/$(COMMON_DRIVERS_DIR)/drivers/media/vout/meson_tx_audio/Makefile
+
 include $(srctree)/$(COMMON_DRIVERS_DIR)/drivers/media/vout/cvbs/Makefile
 
 include $(srctree)/$(COMMON_DRIVERS_DIR)/drivers/media/vout/vdac/Makefile

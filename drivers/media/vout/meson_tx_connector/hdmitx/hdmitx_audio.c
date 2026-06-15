@@ -12,9 +12,12 @@
 #include <sound/initval.h>
 #include <sound/control.h>
 #include <linux/amlogic/media/vout/meson_tx_connector/hdmitx_common/hdmitx_common.h>
+#include <linux/amlogic/media/vout/meson_tx_audio/meson_tx_audio.h>
+#include <linux/amlogic/media/vout/meson_tx_audio/meson_tx_audio_ops.h>
 #include "hdmitx_log.h"
 #include "hdmitx_audio.h"
 #include "meson_tx_event_mgr.h"
+#include "meson_tx_internal.h"
 
 /* Recommended N and Expected CTS for 32kHz */
 static const struct hdmi_audio_fs_ncts aud_32k_para = {
@@ -656,18 +659,23 @@ void hdmitx_audio_mute_op(struct hdmitx_common *tx_comm, u32 flag, unsigned int 
 	mutex_unlock(&tx_comm->aud_mute_mutex);
 }
 
-#if IS_ENABLED(CONFIG_AMLOGIC_SND_SOC)
-static int hdmitx_audio_notify_callback(struct notifier_block *block,
-	unsigned long cmd, void *para)
+static int hdmitx_set_audio_mode(int id, unsigned long cmd, void *para)
 {
-	struct hdmitx_common *tx_comm = container_of(block,
-		struct hdmitx_common, hdmitx_notifier_nb_a);
-	struct aud_para *tx_aud_param = &tx_comm->cur_audio_param;
+	struct meson_tx_audio *tx_aud;
+	struct hdmitx_common *tx_comm;
+	struct aud_para *tx_aud_param;
 	/* front audio module callback parameters */
 	struct aud_para *aud_param = (struct aud_para *)para;
 	enum hdmi_audio_fs n_rate = aud_samp_rate_map(aud_param->rate);
 	enum hdmi_audio_sampsize n_size = aud_size_map(aud_param->size);
 	u32 arg;
+
+	if (id != CONN_HDMITX_AUDIO)
+		return -1;
+
+	tx_aud = meson_tx_get_audio_tx(id);
+	tx_comm = (struct hdmitx_common *)tx_aud->inst_data;
+	tx_aud_param = &tx_comm->cur_audio_param;
 
 	if (aud_param->prepare) {
 		arg = DISABLE_AUDIO_ACR;
@@ -681,7 +689,6 @@ static int hdmitx_audio_notify_callback(struct notifier_block *block,
 		cmd, n_rate, n_size, aud_param->chs,
 		aud_param->i2s_ch_mask, aud_param->aud_src_if);
 	/* no need check audio parameters changing, update hdmitx audio hw */
-
 	tx_aud_param->rate = n_rate;
 	tx_aud_param->type = cmd;
 	tx_aud_param->size = n_size;
@@ -701,10 +708,67 @@ static int hdmitx_audio_notify_callback(struct notifier_block *block,
 
 	return 0;
 }
-#endif
+
+static void hdmitx_mute_audio(int id, unsigned int flag)
+{
+	struct meson_tx_audio *tx_aud;
+	struct hdmitx_common *tx_comm;
+
+	if (id != CONN_HDMITX_AUDIO)
+		return;
+
+	tx_aud = meson_tx_get_audio_tx(id);
+	tx_comm = (struct hdmitx_common *)tx_aud->inst_data;
+	hdmitx_audio_mute_op(tx_comm, flag, AUDIO_MUTE_PATH_1);
+}
+
+static int hdmitx_get_audio_status(int id)
+{
+	struct meson_tx_audio *tx_aud;
+	struct hdmitx_common *tx_comm;
+
+	if (id != CONN_HDMITX_AUDIO)
+		return -1;
+
+	tx_aud = meson_tx_get_audio_tx(id);
+	tx_comm = (struct hdmitx_common *)tx_aud->inst_data;
+	return !!tx_comm->cur_audio_param.aud_output_en;
+}
+
+static void hdmitx_earc_hpd_process(int id)
+{
+	struct meson_tx_audio *tx_aud;
+	struct hdmitx_common *tx_comm;
+
+	if (id != CONN_HDMITX_AUDIO)
+		return;
+	tx_aud = meson_tx_get_audio_tx(id);
+	tx_comm = (struct hdmitx_common *)tx_aud->inst_data;
+
+	/* read edid by earc*/
+	mutex_lock(&tx_comm->base.set_mode_mutex);
+	hdmitx_common_get_edid(tx_comm);
+	mutex_unlock(&tx_comm->base.set_mode_mutex);
+	HDMITX_INFO("audio read edid by E_ARC\n");
+}
+
+static int get_connector_hpd_st(void *inst_data)
+{
+	struct hdmitx_common *tx_comm = (struct hdmitx_common *)inst_data;
+
+	return meson_tx_hw_cntl(tx_comm->base.tx_hw_base, PLATFORM_GET_HPD_GPI_ST, NULL, NULL);
+}
+
+static struct meson_tx_audio_ops hdmitx_aud_ops = {
+	.set_audio_mode = hdmitx_set_audio_mode,
+	.mute_audio = hdmitx_mute_audio,
+	.get_audio_status = hdmitx_get_audio_status,
+	.earc_hpd_process = hdmitx_earc_hpd_process,
+};
 
 void hdmitx_audio_init(struct hdmitx_common *tx_comm)
 {
+	struct meson_tx_audio *tx_aud = NULL;
 	bool audio_en;
 
 	if (!tx_comm)
@@ -712,6 +776,15 @@ void hdmitx_audio_init(struct hdmitx_common *tx_comm)
 
 	audio_en = hdmitx_hw_cntl(tx_comm->tx_hw,
 			AUDIO_GET_UBOOT_ST, NULL, NULL);
+	tx_aud = kzalloc(sizeof(*tx_aud), GFP_KERNEL);
+	if (!tx_aud) {
+		HDMITX_ERROR("audio: malloc memory failed\n");
+		return;
+	}
+	tx_aud->ops = &hdmitx_aud_ops;
+	tx_comm->base.tx_aud = tx_aud;
+	meson_tx_audio_register(tx_comm->base.tx_aud, tx_comm, CONN_HDMITX_AUDIO);
+	meson_tx_audio_register_hpd(CONN_HDMITX_AUDIO, get_connector_hpd_st);
 #if IS_ENABLED(CONFIG_AMLOGIC_SND_SOC)
 	if (!tx_comm->pxp_mode && audio_en) {
 		struct aud_para *audpara = &tx_comm->cur_audio_param;
@@ -723,8 +796,5 @@ void hdmitx_audio_init(struct hdmitx_common *tx_comm)
 	}
 	/* default audio clock is ON */
 	hdmitx_audio_mute_op(tx_comm, 1, 0);
-	tx_comm->hdmitx_notifier_nb_a.notifier_call = hdmitx_audio_notify_callback;
-	if (!tx_comm->pxp_mode)
-		aout_register_client(&tx_comm->hdmitx_notifier_nb_a);
 #endif
 }

@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+
+#
+# TX_CONNECTOR
+#
+menu "Amlogic Tx Audio Module"
+
+config AMLOGIC_MESON_TX_AUDIO
+	bool "AMLOGIC Tx Audio common"
+	default n
+	help
+	This option is used to configure Amlogic drivers
+        of the tx_connector common software part
+
+endmenu

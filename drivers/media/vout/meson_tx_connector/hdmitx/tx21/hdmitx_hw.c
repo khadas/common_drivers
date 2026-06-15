@@ -40,6 +40,8 @@
 #include "hdmitx_hdcp.h"
 #include "meson_tx_event_mgr.h"
 #include "meson_tx_internal.h"
+#include <linux/amlogic/media/vout/meson_tx_audio/meson_tx_audio_ops.h>
+#include <linux/amlogic/media/vout/meson_tx_audio/meson_tx_audio.h>
 
 #define YUV2RGB  1
 #define RGB2YUV  2
@@ -7368,7 +7370,7 @@ void hdmitx21_sw_debug_func(struct hdmitx_common *tx_comm, const char *buf)
 #endif
 	} else if (strncmp(tmpbuf, "aud_mute", 8) == 0) {
 		ret = kstrtoul(tmpbuf + 8, 10, &value);
-		hdmitx_ext_set_audio_output(value);
+		meson_tx_mute_audio(CONN_HDMITX_AUDIO, value);
 		HDMITX_INFO("aud_mute :%lu\n", value);
 	} else if (strncmp(tmpbuf, "get_output_mute", 15) == 0) {
 		HDMITX_INFO("VPP output mute :%d\n", get_output_mute());

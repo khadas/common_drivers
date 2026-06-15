@@ -50,6 +50,7 @@
 #include "meson_tx_internal.h"
 #include "hdmitx_hdcp.h"
 #include "meson_tx_event_mgr.h"
+#include <linux/amlogic/media/vout/meson_tx_audio/meson_tx_audio_ops.h>
 
 #define HDMI_TX_COUNT 32
 static struct class *hdmitx_class;
@@ -1225,7 +1226,9 @@ static void amhdmitx_remove(struct platform_device *pdev)
 	hdmitx_vout_uninit(tx_comm);
 
 #if IS_ENABLED(CONFIG_AMLOGIC_SND_SOC)
-	aout_unregister_client(&tx_comm->hdmitx_notifier_nb_a);
+	meson_tx_audio_unregister_hpd(CONN_HDMITX_AUDIO);
+	meson_tx_audio_unregister(CONN_HDMITX_AUDIO);
+	kfree(tx_comm->base.tx_aud);
 #endif
 	hdmitx_common_destroy(tx_comm);
 

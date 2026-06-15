@@ -566,8 +566,11 @@ static irqreturn_t dptx_intr_handler(int irq, void *para)
 		return IRQ_HANDLED;
 
 	/* not respond to masked intr if edptx controlled by external drv */
-	if (hw_comm->is_edp && hw_comm->ext_edptx_ctrl_en)
+	if (hw_comm->is_edp && hw_comm->ext_edptx_ctrl_en) {
 		intr_mask |= hw_comm->edptx_intr_mask;
+		/* save edptx hpd intr state in SW flag, as intr state reg is cleared */
+		hw_comm->edptx_hpd_intr_state = intr_state & INTERRUPT_STATE_HPD_EVENT;
+	}
 	tx20_hw->intr_state |= intr_state;
 	/* only handle enabled irq */
 	tx20_hw->intr_state &= ~intr_mask;
@@ -1119,12 +1122,43 @@ static void dptx_hdcp_enable_intr(struct hdcptx_common *hdcptx_comm, bool en)
 	}
 }
 
+static bool dptx_get_output_status(struct dptx_hw_common *hw_comm)
+{
+	u32 link_rate = 0;
+	u32 lane_count = 0;
+	bool dptx_output_en = false;
+	bool apb2_clk_en = dptx20_rd_plt_reg(hw_comm, CLKCTRL_DPTX_CLK_CTRL) & BIT(8);
+
+	if (apb2_clk_en) {
+		link_rate = dptx20_reg_read(hw_comm, CORE_LEVEL, DPTX20_LINK_BW_SET);
+		lane_count = dptx20_reg_read(hw_comm, CORE_LEVEL, DPTX20_LANE_COUNT_SET);
+
+		if (link_rate > 0 && lane_count > 0)
+			dptx_output_en = true;
+		else
+			dptx_output_en = false;
+	} else {
+		dptx_output_en = false;
+	}
+
+	return dptx_output_en;
+}
+
 /* #2.1 dptx task */
 static void dptx_hw_dptx_task_init(struct dptx_common *tx_comm, struct dptx_hw_common *hw_comm)
 {
-	dptx_platform_hw_init(hw_comm);
-	dptx_hw_phy_init(hw_comm->hw_base.tx_phy);
-	dptx_hw_core_init(hw_comm);
+	/* if dptx output is enabled already, not re-init phy/core again
+	 * to prevent abnormal interrupt of output signal
+	 */
+	if (!dptx_get_output_status(hw_comm)) {
+		dptx_platform_hw_init(hw_comm);
+		dptx_hw_phy_init(hw_comm->hw_base.tx_phy);
+		dptx_hw_core_init(hw_comm);
+	} else {
+		/* Set aux channel reply timeout to 400uS */
+		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_AUX_REPLY_TIMEOUT_INTERVAL, 400);
+		hw_comm->hpd_in_filter_ms = 100;
+	}
 	dptx_hw_intr_init(tx_comm, hw_comm);
 }
 
@@ -1152,7 +1186,8 @@ static void dptx_hw_mst_task_init(struct dptx_hw_common *hw_comm)
 static void dptx_hw_task_init(struct dptx_common *tx_comm, struct dptx_hw_common *hw_comm)
 {
 	dptx_hw_dptx_task_init(tx_comm, hw_comm);
-	dptx_hw_hdcp2_task_init(tx_comm);
+	if (!hw_comm->is_edp)
+		dptx_hw_hdcp2_task_init(tx_comm);
 	dptx_hw_mst_task_init(hw_comm);
 }
 

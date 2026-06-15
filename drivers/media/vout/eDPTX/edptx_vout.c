@@ -752,7 +752,7 @@ static u8 edptx_panel_config_load_from_dts(struct edptx_drv_s *edp)
 int edptx_config_load_from_dts(struct edptx_drv_s *edp)
 {
 	const struct device_node *np;
-	unsigned short para[30];
+	u32 para[30];
 	unsigned char i;
 	int ret = 0;
 
@@ -763,7 +763,7 @@ int edptx_config_load_from_dts(struct edptx_drv_s *edp)
 	np = edp->dev->of_node;
 
 	memset(&para[0], 0, 30 * sizeof(unsigned char));
-	ret = of_property_read_u16_array(np, "drive-strength-lut", &para[0], 30);
+	ret = of_property_read_u32_array(np, "drive-strength-lut", &para[0], 30);
 	if (ret) {
 		eDP_ERR(edp, "DPCD level to PHY LUT not set");
 	} else {
@@ -771,7 +771,7 @@ int edptx_config_load_from_dts(struct edptx_drv_s *edp)
 			edp->board_data.driver_strength_lut[i / 10][i % 3] = para[i];
 	}
 
-	ret = of_property_read_u16(np, "edptx_use_external_tx_conn_api", &para[0]);
+	ret = of_property_read_u32(np, "edptx_use_external_tx_conn_api", &para[0]);
 	if (!ret) {
 		edp->board_data.use_ext_tx_conn_api = (u8)para[0];
 		if (edp->board_data.use_ext_tx_conn_api)
@@ -781,7 +781,7 @@ int edptx_config_load_from_dts(struct edptx_drv_s *edp)
 	}
 
 	if (edp->board_data.use_ext_tx_conn_api) {
-		ret = of_property_read_u16_array(np, "edptx_external_tx_conn_api_hw_id",
+		ret = of_property_read_u32_array(np, "edptx_external_tx_conn_api_hw_id",
 						&para[0], eDPTX_MAX_PORT);
 		for (i = 0; i < eDPTX_MAX_PORT; i++)
 			edp->board_data.ext_tx_conn_api_idx[i] = ret ? i : para[i];

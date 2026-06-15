@@ -289,8 +289,7 @@ static int dptx_get_dt_info(struct platform_device *pdev,
 		if (irq_index == -ENXIO) {
 			DPTX_ERROR("%s: hdcp2tx_intr not found\n", __func__);
 			ret = -ENXIO;
-			// TODO temp mark, otherwise no /sys/class/drm/[CARD]
-			//goto regs_region_alloc_fail;
+			goto regs_region_alloc_fail;
 		}
 		hw_comm->hdcp2tx_irq_id = irq_index;
 	} else {

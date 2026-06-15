@@ -87,6 +87,7 @@ static int vrr_disable_cnt = 3;
 static unsigned int vrr_enable_cnt;
 static unsigned int vout_base;
 static unsigned int check_delay_vsync;
+static unsigned int vrr_phase_cnt;
 
 struct vrr_sig_sts frame_sts = {
 	.vrr_support = false,
@@ -391,7 +392,7 @@ bool frame_lock_vrr_lock_status(void)
 	int ret = false;
 
 #ifndef CONFIG_AMLOGIC_ZAPPER_CUT
-	if (aml_vrr_state()/*&& vrr_lcnt_variance <= 5*/)
+	if (aml_vrr_state() && vrr_phase_cnt <= 1)
 		ret = true;
 
 	if (frame_lock_debug & VRR_POLICY_LOCK_STATUS_DEBUG_FLAG)
@@ -931,7 +932,7 @@ void vrr_check_phase_error(struct vframe_s *vf)
 	if (!vf) {
 		if (frame_lock_debug & VRR_POLICY_DEBUG_FLAG)
 			framelock_pr_info("check_phase vf is null, vrr:%d\n",
-				frame_lock_vrr_lock_status());
+				aml_vrr_state());
 		return;
 	}
 
@@ -944,6 +945,12 @@ void vrr_check_phase_error(struct vframe_s *vf)
 				vf->vf_vrr_param.vin_base_fps, vout_base,
 				fr, vrr_skip_frame_cnt);
 	}
+
+	if ((fr <= 47900 && frame_sts.vrr_frame_out_fps_min == 48) ||
+		(fr <= 39900 && frame_sts.vrr_frame_out_fps_min == 40))
+		vrr_phase_cnt++;
+	else
+		vrr_phase_cnt = 0;
 }
 
 bool frame_check_diplays_mode(struct vinfo_s *vinfo)
@@ -1065,7 +1072,7 @@ void vrrlock_process(struct vframe_s *vf,
 			if (frame_sts.vrr_frame_sts != frame_sts.vrr_frame_pre_sts ||
 				vdata.line_dly != vrr_delay_line_pre ||
 				(!frame_sts.vrr_lfc_mode && lfc_mode_pre == 1) ||
-				!frame_lock_vrr_lock_status() || vrr_enable_cnt == 2) {
+				!aml_vrr_state() || vrr_enable_cnt == 2) {
 				if (frame_sts.vrr_frame_sts == FRAMELOCK_VRRLOCK) {
 					vlock_set_sts_by_frame_lock(false);
 					frame_lock_vrr_ctrl(true, &vdata);

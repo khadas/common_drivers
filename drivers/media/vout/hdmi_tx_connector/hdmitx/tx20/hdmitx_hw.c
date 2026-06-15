@@ -53,6 +53,7 @@
 #include "hdmi_tx_connector/hdmitx_infoframe.h"
 #include "hdmi_tx_connector/hdmitx_audio.h"
 #include "hdmi_tx_connector/hdmitx_module.h"
+#include <linux/amlogic/media/vout/meson_tx_audio/meson_tx_audio_ops.h>
 
 #define HDMITX_VIC_MASK			0xff
 

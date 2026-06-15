@@ -438,12 +438,8 @@ struct hdmitx_common {
 	struct aud_para cur_audio_param;
 	/* save the last audio param */
 	struct aud_para hdmiaud_config_data;
-	struct notifier_block hdmitx_notifier_nb_a;
 	/* hdmitx_audio_mute_op need mutex */
 	struct mutex aud_mute_mutex;
-
-	/* 8. earc related */
-	pf_callback earc_hdmitx_hpdst;
 
 	/* 9.hdcp realted */
 	struct hdcptx_common hdcptx_comm;

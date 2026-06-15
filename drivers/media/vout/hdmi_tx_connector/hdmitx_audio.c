@@ -16,6 +16,7 @@
 
 #include "hdmitx_log.h"
 #include "hdmitx_audio.h"
+#include <linux/amlogic/media/vout/meson_tx_audio/meson_tx_audio_ops.h>
 
 /* Recommended N and Expected CTS for 32kHz */
 static const struct hdmi_audio_fs_ncts aud_32k_para = {

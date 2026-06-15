@@ -31,6 +31,7 @@
 #include "meson_tx_hw_task.h"
 #include "hdmitx_packet.h"
 #include "meson_tx_event_mgr.h"
+#include <linux/amlogic/media/vout/meson_tx_audio/meson_tx_audio_ops.h>
 
 static void intr2_sw_handler(struct intr_t *, void *intr_para);
 static void intr5_sw_handler(struct intr_t *, void *intr_para);
@@ -276,11 +277,11 @@ void hdmitx_hpd_irq_top_half_process(struct hdmitx21_dev *hdev, bool hpd)
 {
 	if (hpd) {
 		hdmitx_phy_band_gap_en(hdev);
-		if (hdev->tx_comm.earc_hdmitx_hpdst)
-			hdev->tx_comm.earc_hdmitx_hpdst(true);
+		if (hdev->tx_comm.base.tx_aud && hdev->tx_comm.base.tx_aud->hpd_callback)
+			hdev->tx_comm.base.tx_aud->hpd_callback(true);
 	} else {
-		if (hdev->tx_comm.earc_hdmitx_hpdst)
-			hdev->tx_comm.earc_hdmitx_hpdst(false);
+		if (hdev->tx_comm.base.tx_aud && hdev->tx_comm.base.tx_aud->hpd_callback)
+			hdev->tx_comm.base.tx_aud->hpd_callback(false);
 	}
 }
 

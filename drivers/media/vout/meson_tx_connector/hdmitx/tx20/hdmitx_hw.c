@@ -54,6 +54,7 @@
 #include "hdmitx_module.h"
 #include "meson_tx_hw_task.h"
 #include "meson_tx_event_mgr.h"
+#include <linux/amlogic/media/vout/meson_tx_audio/meson_tx_audio_ops.h>
 
 #define HDMITX_VIC_MASK			0xff
 
@@ -781,11 +782,11 @@ static void hdmitx_hpd_irq_top_half_process(struct hdmitx20_dev *hdev, bool hpd)
 {
 	if (hpd) {
 		hdmitx_phy_band_gap_en(hdev);
-		if (hdev->tx_comm.earc_hdmitx_hpdst)
-			hdev->tx_comm.earc_hdmitx_hpdst(true);
+		if (hdev->tx_comm.base.tx_aud && hdev->tx_comm.base.tx_aud->hpd_callback)
+			hdev->tx_comm.base.tx_aud->hpd_callback(true);
 	} else {
-		if (hdev->tx_comm.earc_hdmitx_hpdst)
-			hdev->tx_comm.earc_hdmitx_hpdst(false);
+		if (hdev->tx_comm.base.tx_aud && hdev->tx_comm.base.tx_aud->hpd_callback)
+			hdev->tx_comm.base.tx_aud->hpd_callback(false);
 	}
 }
 
@@ -2513,7 +2514,8 @@ static void hdmitx_set_phy(struct hdmitx20_dev *hdev)
 	else
 		phy_addr = P_HHI_HDMI_PHY_CNTL0;
 
-	if (hdev->tx_comm.earc_hdmitx_hpdst && chip_id == MESON_CPU_ID_SC2)
+	if (hdev->tx_comm.base.tx_aud && hdev->tx_comm.base.tx_aud->hpd_callback &&
+		chip_id == MESON_CPU_ID_SC2)
 		hd_write_reg(phy_addr, 0x0b4242);
 	else
 		hd_write_reg(phy_addr, 0x0);
@@ -6293,7 +6295,7 @@ static void hdmi_phy_suspend(void)
 		break;
 	}
 
-	if (hdev->tx_comm.earc_hdmitx_hpdst &&
+	if (hdev->tx_comm.base.tx_aud && hdev->tx_comm.base.tx_aud->hpd_callback &&
 			hdev->tx_comm.tx_hw->chip_data->chip_type == MESON_CPU_ID_SC2)
 		hd_write_reg(phy_cntl0, 0x0b4242);
 	else

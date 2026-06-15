@@ -311,12 +311,16 @@ ddk_module(
                 "vout/hdmi_tx_connector/hdcp/hdmitx_hw_hdcp.c",
             ],
         },
+        "CONFIG_AMLOGIC_MESON_TX_AUDIO": {
+            True: [
+                "vout/meson_tx_audio/meson_tx_audio.c",
+            ],
+        },
         "CONFIG_AMLOGIC_TX_CONNECTOR_COMMON_MODERN": {
             True: [
                 "vout/meson_tx_connector/meson_tx_task_mgr_linux.c",
                 "vout/meson_tx_connector/cea861.c",
                 "vout/meson_tx_connector/meson_tx_dev.c",
-                "vout/meson_tx_connector/meson_tx_audio.c",
                 "vout/meson_tx_connector/meson_tx_hw.c",
                 "vout/meson_tx_connector/meson_tx_log.c",
                 "vout/meson_tx_connector/meson_tx_edid_parse.c",

@@ -31,6 +31,7 @@
 #include "hdmitx_hw_core.h"
 #include "hdmi_tx_connector/hdcp/hdmitx_hdcp.h"
 #include "hdmitx_packet.h"
+#include <linux/amlogic/media/vout/meson_tx_audio/meson_tx_audio_ops.h>
 
 static void intr2_sw_handler(struct intr_t *, void *intr_para);
 static void intr5_sw_handler(struct intr_t *, void *intr_para);

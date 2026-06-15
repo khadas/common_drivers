@@ -12,6 +12,10 @@ config AMLOGIC_TX_CONNECTOR_COMMON
 	This option is used to configure Amlogic drivers
         of the tx_connector common software part
 
+config AMLOGIC_MESON_TX_AUDIO
+	depends on AMLOGIC_TX_CONNECTOR_COMMON
+	default y
+
 source "$(COMMON_DRIVERS_DIR)/drivers/media/vout/hdmi_tx_connector/hdmitx/Kconfig"
 source "$(COMMON_DRIVERS_DIR)/drivers/media/vout/hdmi_tx_connector/hdcp/Kconfig"
 

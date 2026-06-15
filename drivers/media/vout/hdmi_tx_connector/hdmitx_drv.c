@@ -48,6 +48,7 @@
 #include "hdmitx_vout.h"
 #include "hdmitx_hdr.h"
 #include "hdmitx_audio.h"
+#include <linux/amlogic/media/vout/meson_tx_audio/meson_tx_audio_ops.h>
 
 #define HDMI_TX_COUNT 32
 static struct class *hdmitx_class;

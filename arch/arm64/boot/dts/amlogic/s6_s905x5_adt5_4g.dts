@@ -185,7 +185,7 @@
 
 		codec_mm_reserved_ext:linux,codec_mm_reserved_ext {
 			compatible = "amlogic, codec-mm-reserved_ext";
-			size = <0x00000000 0x000c00000>;
+			size = <0x0 0x0>;
 			alignment = <0x0 0x100000>;
 			alloc-ranges = <0x0 0x0 0x0 0xe0000000>;
 		};

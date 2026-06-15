@@ -16,8 +16,13 @@ int dptx_create_sysfs(struct meson_tx_dev *tx_dev);
 bool dptx_validate_timing_with_basic_cs(struct meson_tx_dev *tx_base, struct tx_timing *timing);
 int dptx_validate_tx_state_fmt_para(struct meson_tx_dev *tx_base,
 	struct meson_tx_state *base_state);
+int dptx_update_vic_with_edid(struct meson_tx_dev *tx_base,
+	struct meson_tx_format_para *para);
+int dptx_build_hw_format_para(struct meson_tx_dev *tx_base,
+	struct meson_tx_format_para *para);
 int dptx_calc_hw_fmt_para(struct meson_tx_dev *tx_base, struct meson_tx_format_para *sw_para,
 	struct dptx_hw_fmt_para *hw_para);
+enum hdmi_vic dptx_get_prefer_vic(struct meson_tx_dev *tx_base, enum hdmi_vic vic);
 
 struct vinfo_s *dptx_get_current_vinfo(void *data);
 void dptx_update_vinfo(struct dptx_common *tx_comm);

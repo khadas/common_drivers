@@ -331,7 +331,6 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 		const struct tx_timing *match_timing = NULL;
 		struct tx_timing *tmp_timing = NULL;
 		struct meson_tx_format_para *sw_para = NULL;
-		struct dptx_hw_fmt_para *hw_para = NULL;
 		enum hdmi_color_depth cd = COLORDEPTH_24B;
 		enum hdmi_colorspace cs = HDMI_COLORSPACE_RGB;
 		enum hdmi_quantization_range cr = HDMI_QUANTIZATION_RANGE_LIMITED;
@@ -381,16 +380,10 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 			cr = HDMI_QUANTIZATION_RANGE_LIMITED;
 
 		sw_para = &tx_dev->sw_fmt_para;
-		hw_para = &sw_para->tx_hw_para.dptx_hw_para;
 
 		/* build SW/HW format param */
 		if (meson_tx_format_para_init(&tx_comm->base, tmp_timing, 0, cs, cd, cr, sw_para)) {
 			DPTX_ERROR("%s build SW para failed\n", __func__);
-			kfree(tmp_timing);
-			return count;
-		}
-		if (dptx_calc_hw_fmt_para(tx_dev, sw_para, hw_para)) {
-			DPTX_ERROR("%s build HW para failed\n", __func__);
 			kfree(tmp_timing);
 			return count;
 		}

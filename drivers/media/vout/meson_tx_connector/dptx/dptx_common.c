@@ -148,6 +148,7 @@ int dptx_get_mode_list(struct dptx_common *tx_comm, struct tx_timing **timing_li
 	u32 i = 0;
 	int count = 0;
 	enum hdmi_vic vic;
+	enum hdmi_vic prefer_vic = HDMI_0_UNKNOWN;
 	int len = 0;
 	struct tx_timing *dptx_timings = NULL;
 
@@ -189,6 +190,13 @@ int dptx_get_mode_list(struct dptx_common *tx_comm, struct tx_timing **timing_li
 		vic = edid_vics[i];
 		if (vic == HDMI_0_UNKNOWN)
 			continue;
+
+		prefer_vic = dptx_get_prefer_vic(&tx_comm->base, vic);
+		if (prefer_vic != vic) {
+			DPTX_DEBUG_EDID("%s: prefer vic:%d exist, ignore vic:%d\n",
+				__func__, prefer_vic, vic);
+			continue;
+		}
 		edid_timing = meson_tx_mode_vic_to_timing(vic);
 		if (!edid_timing) {
 			DPTX_INFO("%s: vic[%d] not found in edid timing list.\n", __func__, vic);
@@ -620,6 +628,23 @@ int dptx_calc_hw_fmt_para(struct meson_tx_dev *tx_base, struct meson_tx_format_p
 	return 0;
 }
 
+int dptx_build_hw_format_para(struct meson_tx_dev *tx_base,
+	struct meson_tx_format_para *para)
+{
+	int ret = 0;
+
+	if (!tx_base || !para) {
+		DPTX_ERROR("[%s]: invalid input param\n", __func__);
+		return -EINVAL;
+	}
+
+	ret = dptx_update_vic_with_edid(tx_base, para);
+	if (ret < 0)
+		return ret;
+
+	return dptx_calc_hw_fmt_para(tx_base, para, &para->tx_hw_para.dptx_hw_para);
+}
+
 static int dptx_pre_mode_enable(struct meson_tx_dev *tx_dev, struct meson_tx_format_para *para)
 {
 	return dptx_hw_cntl(tx_dev->tx_hw_base, MODE_FLOW_PRE_ENABLE_MODE, para, NULL);
@@ -898,6 +923,7 @@ struct meson_tx_helper_ops dptx_common_helper_ops = {
 	.hpd_plugin		= dptx_hpd_plugin,
 	.hpd_plugout	= dptx_hpd_plugout,
 	.validate_fmt_para	= dptx_validate_tx_state_fmt_para,
+	.build_hw_fmt_para	= dptx_build_hw_format_para,
 	.pre_mode_enable	= dptx_pre_mode_enable,
 	.mode_enable		= dptx_mode_enable,
 	.post_mode_enable	= dptx_post_mode_enable,
@@ -1287,4 +1313,3 @@ int dptx_common_uninit(struct dptx_common *tx_comm)
 	meson_tx_dev_release(&tx_comm->base);
 	return 0;
 }
-

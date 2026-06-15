@@ -465,6 +465,7 @@ static int __maybe_unused host_runtime_suspend(struct device *dev)
 	if (IS_ERR_OR_NULL(host))
 		return -EINVAL;
 
+	host_health_monitor_stop(host);
 	if (strstr(host->misc->name, "mfh"))
 		host_psci_smc(host, SMC_SUBID_MFH_V2_RESET);
 	else if (strstr(host->misc->name, "hifi4dsp")) {
@@ -483,7 +484,8 @@ static int __maybe_unused host_runtime_suspend(struct device *dev)
 	}
 
 	clk_disable_unprepare(host->clk);
-	host_health_monitor_stop(host);
+	host->hang = true;
+	host_set_hang_sts_to_mbox(host);
 	host_logbuff_stop(host);
 	if (strstr(host->misc->name, "hifi4dsp") && host->host_dsp->pm_support_ffv)
 		host_dsp_ffv_wq_stop(host->host_dsp);
@@ -507,6 +509,8 @@ static int __maybe_unused host_runtime_resume(struct device *dev)
 
 	host_boot_prepare(host);
 	host_bootup(host);
+	host->hang = false;
+	host_set_hang_sts_to_mbox(host);
 	host_health_monitor_start(host);
 	host_logbuff_start(host);
 
@@ -532,12 +536,20 @@ static void host_mbox_callback_from_dev(struct mbox_client *cl, void *msg)
 #ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
 static void host_early_suspend(struct early_suspend *h)
 {
-	struct host_module *host = h->param;
+	struct host_module *host;
 	char message[30];
 	unsigned long clk_rate;
 
+	if (!h || !h->param) {
+		pr_err("invalid parameter (h or h->param is NULL)\n");
+		return;
+	}
+	host = h->param;
+
 	if (pm_runtime_suspended(host->dev))
 		return;
+
+	host_health_monitor_stop(host);
 
 	if (pm_runtime_active(host->dev) && host->host_dsp->pm_support_suspend) {
 		pr_debug("early suspend: AP send suspend cmd to dsp...\n");
@@ -562,15 +574,27 @@ static void host_early_suspend(struct early_suspend *h)
 			clk_set_rate(host->clk, SUSPEND_CLK_FREQ);
 		}
 	}
+
+	host->hang = true;
+	host_set_hang_sts_to_mbox(host);
 }
 
 static void host_late_resume(struct early_suspend *h)
 {
-	struct host_module *host = h->param;
+	struct host_module *host;
 	char message[30];
+
+	if (!h || !h->param) {
+		pr_err("invalid parameter (h or h->param is NULL)\n");
+		return;
+	}
+	host = h->param;
 
 	if (pm_runtime_suspended(host->dev))
 		return;
+
+	host->hang = false;
+	host_set_hang_sts_to_mbox(host);
 
 	if (pm_runtime_active(host->dev) && host->host_dsp->pm_support_suspend) {
 		if (clk_set_rate(host->clk, (unsigned long)host->clk_rate * 1000) == 0)
@@ -586,6 +610,8 @@ static void host_late_resume(struct early_suspend *h)
 				       sizeof(message),
 				       MBOX_SYNC);
 	}
+
+	host_health_monitor_start(host);
 }
 
 static void register_host_early_suspend_handler(struct host_module *host)
@@ -604,6 +630,8 @@ static int host_suspend(struct device *dev)
 
 	if (pm_runtime_suspended(dev))
 		return 0;
+
+	host_health_monitor_stop(host);
 
 	if (pm_runtime_active(dev) && host->host_dsp->pm_support_suspend) {
 		if (host->host_dsp->pm_support_ffv)
@@ -624,6 +652,9 @@ static int host_suspend(struct device *dev)
 	} else if (!host->host_dsp->pm_support_always_on)
 		clk_disable_unprepare(host->clk);
 
+	host->hang = true;
+	host_set_hang_sts_to_mbox(host);
+
 	return 0;
 }
 
@@ -635,6 +666,9 @@ static int host_resume(struct device *dev)
 
 	if (pm_runtime_suspended(dev))
 		return 0;
+
+	host->hang = false;
+	host_set_hang_sts_to_mbox(host);
 
 	if (pm_runtime_active(dev) && host->host_dsp->pm_support_suspend) {
 		if (host->host_dsp->pm_support_ffv) {
@@ -665,6 +699,8 @@ static int host_resume(struct device *dev)
 			return ret;
 		}
 	}
+
+	host_health_monitor_start(host);
 
 	return 0;
 }

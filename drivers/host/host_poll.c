@@ -38,20 +38,22 @@ struct ring_buffer *ring_buffer;
 __module_param(health_polling_ms, uint, 0644);
 __module_param(logbuff_polling_ms, uint, 0644);
 
+void host_set_hang_sts_to_mbox(struct host_module *host)
+{
+	if (strstr(host->host_data->name, "dspboota"))
+		mbox_set_dsp_hang_status(host->hang, DSPA_ID);
+	else if (strstr(host->host_data->name, "dspbootb"))
+		mbox_set_dsp_hang_status(host->hang, DSPB_ID);
+}
+
 static bool host_health_hang_check(struct host_module *host)
 {
 	host->cur_cnt = readl(host->health_reg);
 	pr_debug("[%s][%s][%u %u]\n", __func__,
 		 host->host_data->name,
 		 host->pre_cnt, host->cur_cnt);
-	if (host->cur_cnt == host->pre_cnt) {
-		host->hang = 1;
-		if (strstr(host->host_data->name, "dspboota"))
-			mbox_set_dsp_hang_status(host->hang, DSPA_ID);
-		else if (strstr(host->host_data->name, "dspbootb"))
-			mbox_set_dsp_hang_status(host->hang, DSPB_ID);
+	if (host->cur_cnt == host->pre_cnt)
 		return true;
-	}
 
 	host->pre_cnt = host->cur_cnt;
 	return false;
@@ -64,55 +66,60 @@ static void host_health_monitor(struct work_struct *work)
 				struct host_module, host_monitor_work);
 
 	if (host_health_hang_check(host_firm)) {
-		pr_info("[%s][%s_HANG!!!!]\n", __func__, host_firm->host_data->name);
-		snprintf(data, sizeof(data), "ACTION=offline");
-		snprintf(data1, sizeof(data1), "DSPNAME=%s", host_firm->host_data->name);
-		snprintf(data2, sizeof(data2), "DSPID=%d", host_firm->host_data->hostid);
-		kobject_uevent_env(&host_firm->dev->kobj, KOBJ_CHANGE, envp);
-		host_firm->host_dsp->uevent_flag = 0;
+		if (host_firm->host_dsp->uevent_flag) {
+			pr_info("[%s][%s_HANG!!!!]\n", __func__, host_firm->host_data->name);
+			snprintf(data, sizeof(data), "ACTION=offline");
+			snprintf(data1, sizeof(data1), "DSPNAME=%s", host_firm->host_data->name);
+			snprintf(data2, sizeof(data2), "DSPID=%d", host_firm->host_data->hostid);
+			kobject_uevent_env(&host_firm->dev->kobj, KOBJ_CHANGE, envp);
+			host_firm->hang = true;
+			host_firm->host_dsp->uevent_flag = 0;
+			host_set_hang_sts_to_mbox(host_firm);
+		}
 	} else {
 		if (!host_firm->host_dsp->uevent_flag) {
 			snprintf(data, sizeof(data), "ACTION=online");
 			snprintf(data1, sizeof(data1), "DSPNAME=%s", host_firm->host_data->name);
 			snprintf(data2, sizeof(data2), "DSPID=%d", host_firm->host_data->hostid);
 			kobject_uevent_env(&host_firm->dev->kobj, KOBJ_CHANGE, envp);
+			host_firm->hang = false;
 			host_firm->host_dsp->uevent_flag = 1;
-			/**
-			 * If you want to modify the monitor polling time after
-			 * starting DSP Online, you can adjust the
-			 * health_polling_ms setting in dtsi.
-			 */
-			if (host_firm->health_polling_ms)
-				health_polling_ms = host_firm->health_polling_ms;
+			host_set_hang_sts_to_mbox(host_firm);
 		}
-		queue_delayed_work(host_firm->host_wq, &host_firm->host_monitor_work,
-			msecs_to_jiffies(health_polling_ms));
 	}
+	queue_delayed_work(host_firm->host_wq, &host_firm->host_monitor_work,
+		msecs_to_jiffies(health_polling_ms));
 }
 
 void host_health_monitor_start(struct host_module *host)
 {
+	if (host->host_wq)
+		return;
+
 	host->pre_cnt = 0;
 	host->cur_cnt = 0;
-	host->hang = 0;
 
 	if (IS_ERR_OR_NULL(host->health_reg))
 		host->health_reg = NULL;
 
+	/**
+	 * If you want to modify the monitor polling time after
+	 * starting DSP Online, you can adjust the
+	 * health_polling_ms setting in dtsi.
+	 */
+	if (host->health_polling_ms)
+		health_polling_ms = host->health_polling_ms;
+
 	if (host->health_reg) {
+		host->host_wq = create_workqueue("host_wq");
 		if (IS_ERR_OR_NULL(host->host_wq)) {
-			host->host_wq = create_workqueue("host_wq");
+			dev_err(host->dev, "health monitor create work failed\n");
+		} else {
 			INIT_DELAYED_WORK(&host->host_monitor_work, host_health_monitor);
+			queue_delayed_work(host->host_wq, &host->host_monitor_work,
+				   msecs_to_jiffies(health_polling_ms));
 		}
-
-		queue_delayed_work(host->host_wq, &host->host_monitor_work,
-			   msecs_to_jiffies(health_polling_ms));
 	}
-
-	if (strstr(host->host_data->name, "dspboota"))
-		mbox_set_dsp_hang_status(false, DSPA_ID);
-	else if (strstr(host->host_data->name, "dspbootb"))
-		mbox_set_dsp_hang_status(false, DSPB_ID);
 }
 
 void host_health_monitor_stop(struct host_module *host)
@@ -124,10 +131,6 @@ void host_health_monitor_stop(struct host_module *host)
 	flush_workqueue(host->host_wq);
 	destroy_workqueue(host->host_wq);
 	host->host_wq = NULL;
-	if (strstr(host->host_data->name, "dspboota"))
-		mbox_set_dsp_hang_status(true, DSPA_ID);
-	else if (strstr(host->host_data->name, "dspbootb"))
-		mbox_set_dsp_hang_status(true, DSPB_ID);
 }
 
 static u32 get_buff_len(struct ring_buffer *rbuf)

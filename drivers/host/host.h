@@ -233,7 +233,7 @@ struct host_module {
 	struct delayed_work host_logbuff_work;
 	struct workqueue_struct *host_wq;
 	struct workqueue_struct *host_logbuff_wq;
-	u32 hang;
+	bool hang;
 	bool core_reset;
 
 	u32 firmware_load;

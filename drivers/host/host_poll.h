@@ -12,5 +12,6 @@ void host_health_monitor_start(struct host_module *host);
 void host_health_monitor_stop(struct host_module *host);
 int host_logbuff_start(struct host_module *host);
 void host_logbuff_stop(struct host_module *host);
+void host_set_hang_sts_to_mbox(struct host_module *host);
 
 #endif /*_HOST_POLL_H*/

@@ -11,6 +11,7 @@
 #include <drm/amlogic/meson_connector_dev.h>
 
 struct tx_timing;
+struct meson_connector;
 
 struct tx_color_attr {
 	enum hdmi_colorspace colorformat;
@@ -24,7 +25,11 @@ void meson_connector_fill_mode_timing(struct drm_display_mode *mode,
 void meson_drm_mode_build_tx_timing(struct drm_display_mode *mode, struct tx_timing *timing);
 int meson_tx_mode_testattr_ioctl(struct drm_device *dev,
 			void *data, struct drm_file *file_priv);
-void meson_drm_kms_helper_hotplug_event(struct drm_connector *connector);
+void meson_drm_connector_event_init(struct meson_connector *mesonconn);
+void meson_drm_kms_helper_hotplug_event(struct drm_connector *connector,
+					int hpd_state);
+void meson_drm_kms_helper_hdcp_event(struct drm_connector *connector,
+				     int type, int result);
 int meson_dptx_dev_bind(struct drm_device *dr,
 			int type, struct meson_connector_dev *intf);
 int meson_dptx_dev_unbind(struct drm_device *drm,

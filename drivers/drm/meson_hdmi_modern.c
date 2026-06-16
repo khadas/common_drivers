@@ -1391,9 +1391,6 @@ static void meson_hdmitx_hdcp_notify(void *data, int type, int result)
 	struct hdmitx_common *tx_comm = to_hdmitx_common(am_hdmi->hdmitx_dev);
 	struct drm_modeset_lock *mode_lock =
 		&connector->dev->mode_config.connection_mutex;
-	char event_string[64];
-	char *envp[2];
-	struct drm_device *dev = connector->dev;
 
 	drm_modeset_lock(mode_lock, NULL);
 
@@ -1420,18 +1417,7 @@ static void meson_hdmitx_hdcp_notify(void *data, int type, int result)
 		DRM_ERROR("HDCP report unknown result [%d-%d]\n", type, result);
 	}
 
-	/*hdcp uevent*/
-	memset(envp, 0, sizeof(envp));
-	envp[0] = event_string;
-	envp[1] = NULL;
-	snprintf(event_string, sizeof(event_string),
-				"hdmitx hdcp uevent, connector_id=%d,mode=%d,result=%d",
-				 connector->base.id, type, result);
-
-	DRM_DEBUG("hdmitx hdcp uevent, id=%d,mode=%d,result=%d\n",
-			  connector->base.id, type, result);
-
-	kobject_uevent_env(&dev->primary->kdev->kobj, KOBJ_CHANGE, envp);
+	meson_drm_kms_helper_hdcp_event(connector, type, result);
 end:
 	drm_modeset_unlock(mode_lock);
 }
@@ -2458,7 +2444,8 @@ static void meson_hdmitx_hpd_cb(void *data)
 					   CEC_PHYS_ADDR_INVALID);
 	}
 #endif
-	meson_drm_kms_helper_hotplug_event(&am_hdmi->base.connector);
+	meson_drm_kms_helper_hotplug_event(&am_hdmi->base.connector,
+					   meson_tx_get_hpd_state(&tx_comm->base));
 }
 
 int meson_hdmitx_dev_bind(struct drm_device *drm,
@@ -2529,6 +2516,7 @@ int meson_hdmitx_dev_bind(struct drm_device *drm,
 	mesonconn->update = meson_hdmitx_update;
 	mesonconn->connector_type = type;
 	mesonconn->data = tx_dev;
+	meson_drm_connector_event_init(mesonconn);
 	encoder = &am_hdmi->encoder;
 	connector = &am_hdmi->base.connector;
 	intf->conn = connector;

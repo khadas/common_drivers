@@ -239,12 +239,77 @@ out_free_new_state:
 	return ret;
 }
 
-void meson_drm_kms_helper_hotplug_event(struct drm_connector *connector)
+void meson_drm_connector_event_init(struct meson_connector *mesonconn)
+{
+	int i;
+
+	if (!mesonconn)
+		return;
+
+	spin_lock_init(&mesonconn->event_lock);
+	for (i = 0; i < MESON_DRM_CONNECTOR_EVENT_MAX; i++)
+		mesonconn->event_state[i] = MESON_DRM_CONNECTOR_EVENT_INVALID_STATE;
+}
+
+static bool meson_drm_connector_event_is_duplicated
+	(struct drm_connector *connector, enum meson_drm_connector_event_type type,
+	 int state)
+{
+	struct meson_connector *mesonconn = connector_to_meson_connector(connector);
+	unsigned long flags;
+	bool state_is_duplicated;
+
+	if (type >= MESON_DRM_CONNECTOR_EVENT_MAX)
+		return false;
+
+	spin_lock_irqsave(&mesonconn->event_lock, flags);
+	state_is_duplicated = mesonconn->event_state[type] == state;
+	if (!state_is_duplicated)
+		mesonconn->event_state[type] = state;
+	spin_unlock_irqrestore(&mesonconn->event_lock, flags);
+
+	return state_is_duplicated;
+}
+
+static int meson_drm_connector_hdcp_event_state(int type, int result)
+{
+	return (type << 16) | (result & 0xffff);
+}
+
+static const char *meson_drm_connector_hdcp_event_name(struct drm_connector *connector)
+{
+	struct meson_connector *mesonconn = connector_to_meson_connector(connector);
+	int connector_type = mesonconn->connector_type;
+
+	if (connector_type > DRM_MODE_MESON_CONNECTOR_HDMI_START &&
+	    connector_type < DRM_MODE_MESON_CONNECTOR_HDMI_END)
+		return "hdmitx";
+
+	if (connector_type > DRM_MODE_CONNECTOR_MESON_TX_DP_START &&
+	    connector_type < DRM_MODE_CONNECTOR_MESON_TX_DP_END)
+		return "dptx";
+
+	return "tx";
+}
+
+void meson_drm_kms_helper_hotplug_event(struct drm_connector *connector,
+					int hpd_state)
 {
 	char event_string[64];
-	char *envp[] = { event_string, NULL };
+	char *envp[2];
 	struct drm_device *dev = connector->dev;
 
+	if (meson_drm_connector_event_is_duplicated(connector,
+						    MESON_DRM_CONNECTOR_HPD_EVENT,
+						    hpd_state)) {
+		DRM_DEBUG("filter duplicated hotplug event for %s, hpd=%d\n",
+			  connector->name, hpd_state);
+		return;
+	}
+
+	memset(envp, 0, sizeof(envp));
+	envp[0] = event_string;
+	envp[1] = NULL;
 	snprintf(event_string, sizeof(event_string),
 				"HOTPLUG,CONNECTOR=%s,CONNECTOR_ID=%d,CONNECTOR_TYPE=%d",
 				connector->name,
@@ -262,3 +327,33 @@ void meson_drm_kms_helper_hotplug_event(struct drm_connector *connector)
 	drm_client_dev_hotplug(dev);
 }
 
+void meson_drm_kms_helper_hdcp_event(struct drm_connector *connector,
+				     int type, int result)
+{
+	char event_string[64];
+	char *envp[2];
+	struct drm_device *dev = connector->dev;
+	const char *name = meson_drm_connector_hdcp_event_name(connector);
+	int state = meson_drm_connector_hdcp_event_state(type, result);
+
+	if (meson_drm_connector_event_is_duplicated(connector,
+						    MESON_DRM_CONNECTOR_HDCP_EVENT,
+						    state)) {
+		DRM_DEBUG("filter duplicated %s hdcp event, mode=%d,result=%d\n",
+			  name, type, result);
+		return;
+	}
+
+	memset(envp, 0, sizeof(envp));
+	envp[0] = event_string;
+	envp[1] = NULL;
+	snprintf(event_string, sizeof(event_string),
+		 "%s hdcp uevent, connector_id=%d,mode=%d,result=%d",
+		 name, connector->base.id, type, result);
+
+	DRM_DEBUG("%s hdcp uevent, id=%d,mode=%d,result=%d\n",
+		  name, connector->base.id, type, result);
+
+	if (dev->primary && dev->primary->kdev)
+		kobject_uevent_env(&dev->primary->kdev->kobj, KOBJ_CHANGE, envp);
+}

@@ -71,17 +71,13 @@ int dptx_hdcp_stat_monitor_task(void *data)
 	}
 	hw_base = &tx_comm->hw_comm->hw_base;
 
-	auth_stat = hw_base->hw_cntl(hw_base, DP_HDCP_GET_AUTH_RESULT, tx_comm, NULL);
-	tx_comm->hdcptx_comm.hdcp_auth_result = auth_stat;
-	dptx_hdcptx_result_notify_drm(tx_comm, auth_stat);
-
-	//TODO: event and tracer
+	//TODO: tracer
 	while (!kthread_should_stop()) {
 		dptx_authenticated = hw_base->hw_cntl(hw_base, DP_HDCP_GET_AUTH_RESULT,
 					tx_comm, NULL);
 
-		tx_comm->hdcptx_comm.hdcp_auth_result = auth_stat;
-		dptx_hdcptx_result_notify_drm(tx_comm, auth_stat);
+		tx_comm->hdcptx_comm.hdcp_auth_result = dptx_authenticated;
+		dptx_hdcptx_result_notify_drm(tx_comm, dptx_authenticated);
 		if (auth_stat != dptx_authenticated) {
 			auth_stat = dptx_authenticated;
 			DPTX_HDCP_INFO("mode %d, auth: %d\n",

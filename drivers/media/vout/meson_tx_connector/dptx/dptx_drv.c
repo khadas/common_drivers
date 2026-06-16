@@ -515,7 +515,8 @@ static int dptx_probe(struct platform_device *pdev)
 	meson_tx_hw_setup_clk(tx_hw, tx_clk);
 	meson_tx_clk_init(tx_dev, tx_clk);
 
-	dptx_hdcp_init(tx_comm);
+	if (!tx_comm->is_edp)
+		dptx_hdcp_init(tx_comm);
 	dev_set_drvdata(device, tx_comm);
 
 	/* eDP doesn't have typeC connector, so only DPTx needs the notifier */
@@ -586,7 +587,8 @@ static void dptx_remove(struct platform_device *pdev)
 #endif
 	meson_tx_phy_exit(tx_comm->hw_comm->hw_base.tx_phy);
 	dev_set_drvdata(device, NULL);
-	dptx_hdcp_uninit(tx_comm);
+	if (!tx_comm->is_edp)
+		dptx_hdcp_uninit(tx_comm);
 	dptx_common_uninit(tx_comm);
 	tx_comm->base.tx_hw_base->uninit_tx_hw(tx_comm, tx_comm->base.tx_hw_base);
 	plat_data->free_tx_hw(tx_comm->base.tx_hw_base);

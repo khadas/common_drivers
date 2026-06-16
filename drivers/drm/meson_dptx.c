@@ -904,9 +904,6 @@ static void meson_dptx_hdcp_notify(void *data, int type, int result)
 	struct dptx_common *dptx_comm = connector_to_dptx_common(connector);
 	struct drm_modeset_lock *mode_lock =
 		&connector->dev->mode_config.connection_mutex;
-	char event_string[64];
-	char *envp[2];
-	struct drm_device *dev = connector->dev;
 
 	drm_modeset_lock(mode_lock, NULL);
 
@@ -914,13 +911,9 @@ static void meson_dptx_hdcp_notify(void *data, int type, int result)
 		DRM_INFO("HDCP statue changed, need re-run hdcp\n");
 		if (meson_tx_get_hpd_state(&dptx_comm->base))
 			am_dptx->hdcp_rx_type = drm_dptx_common_get_rx_hdcp_cap(dptx_comm);
-		if (!am_dptx->dptx_on)
-			goto end;
 		meson_dptx_update_hdcp(am_dptx, DP_HDCP_KEY_READY);
 		goto end;
 	}
-	if (!am_dptx->dptx_on)
-		goto end;
 
 	am_dptx->hdcp_mode = type;
 	if (0) {
@@ -938,17 +931,7 @@ static void meson_dptx_hdcp_notify(void *data, int type, int result)
 	else
 		DRM_ERROR("HDCP report unknown result [%d-%d]\n", type, result);
 
-	/*hdcp uevent*/
-	memset(envp, 0, sizeof(envp));
-	envp[0] = event_string;
-	envp[1] = NULL;
-	snprintf(event_string, sizeof(event_string),
-				"dptx hdcp uevent, mode=%d,result=%d", type, result);
-
-	DRM_DEBUG("dptx hdcp uevent, mode=%d,result=%d\n", type, result);
-
-	if (dev->primary && dev->primary->kdev)
-		kobject_uevent_env(&dev->primary->kdev->kobj, KOBJ_CHANGE, envp);
+	meson_drm_kms_helper_hdcp_event(connector, type, result);
 end:
 	drm_modeset_unlock(mode_lock);
 }
@@ -1008,7 +991,6 @@ static void meson_dptx_encoder_atomic_enable(struct drm_encoder *encoder,
 	meson_vout_notify_mode_change(amcrtc->vout_index,
 				      meson_crtc_state->vmode, EVENT_MODE_SET_FINISH);
 	meson_vout_update_mode_name(amcrtc->vout_index, mode->name, "dptx");
-	meson_dptx->dptx_on = 1;
 }
 
 static void meson_dptx_encoder_atomic_disable(struct drm_encoder *encoder,
@@ -1023,7 +1005,6 @@ static void meson_dptx_encoder_atomic_disable(struct drm_encoder *encoder,
 
 	old_conn_state = drm_atomic_get_old_connector_state(state, conn);
 	amcrtc = to_am_meson_crtc(old_conn_state->crtc);
-	meson_dptx->dptx_on = 0;
 
 	meson_venc_mode_disable(meson_dptx->venc, meson_dptx->enc_idx, VENC_ENCP);
 	meson_dptx_update_hdcp(meson_dptx, DP_HDCP_STATE_STOP);
@@ -1110,11 +1091,11 @@ static void meson_dptx_hpd_cb(void *data)
 	if (!meson_tx_get_hpd_state(&tx_comm->base)) {
 		drm_modeset_lock(mode_lock, NULL);
 		meson_dptx_update_hdcp(meson_dptx, DP_HDCP_STATE_DISCONNECT);
-		meson_dptx->dptx_on = 0;
 		drm_modeset_unlock(mode_lock);
 	}
 
-	meson_drm_kms_helper_hotplug_event(connector);
+	meson_drm_kms_helper_hotplug_event(connector,
+					   meson_tx_get_hpd_state(&tx_comm->base));
 }
 
 struct meson_range_prop_info {
@@ -1410,6 +1391,7 @@ int meson_dptx_dev_bind(struct drm_device *drm,
 	mesonconn->update = meson_dptx_update;
 	mesonconn->connector_type = type;
 	mesonconn->data = tx_dev;
+	meson_drm_connector_event_init(mesonconn);
 	encoder = &meson_dptx->encoder;
 	connector = &meson_dptx->base.connector;
 	intf->conn = connector;

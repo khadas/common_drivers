@@ -97,6 +97,8 @@ static void lcd_clk_set(struct aml_lcd_drv_s *pdrv)
 	lcd_set_pll(pdrv);
 	if (pdrv->curr_dev->dev_cfg.basic.lcd_type == LCD_MIPI)
 		lcd_set_dsi_phy_clk(pdrv);
+
+	lcd_set_vclk_crt(pdrv);
 }
 
 static void lcd_clk_disable(struct aml_lcd_drv_s *pdrv)
@@ -152,10 +154,6 @@ static void lcd_pll_frac_generate_c3(struct aml_lcd_drv_s *pdrv)
 		cconf->fout = enc_clk;
 		cconf->pll_config[0].pll_fout = pll_fout;
 		cconf->pll_config[0].pll_fvco = pll_fvco;
-		pconf->timing.clk_ctrl &= ~(0x1ffffff);
-		pconf->timing.clk_ctrl |=
-			(cconf->pll_config[0].pll_frac << CLK_CTRL_FRAC) |
-			(cconf->pll_config[0].pll_frac_half_shift << CLK_CTRL_FRAC_SHIFT);
 	}
 }
 
@@ -284,7 +282,6 @@ static struct lcd_clk_data_s lcd_clk_data_c3 = {
 	.pll_hz_get = NULL,
 	.pll_reset = NULL,
 	.clk_set = lcd_clk_set,
-	.vclk_crt_set = lcd_set_vclk_crt,
 	.clk_set_dummy = NULL,
 	.clk_disable = lcd_clk_disable,
 	.mlvds_clk_phase_set = NULL,

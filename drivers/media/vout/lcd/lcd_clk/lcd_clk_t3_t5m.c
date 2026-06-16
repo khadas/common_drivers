@@ -156,116 +156,6 @@ static void lcd_pll_reset(struct aml_lcd_drv_s *pdrv)
 	lcd_ana_setb(ANACTRL_TCON_PLL0_CNTL0 + offset, 0, 29, 1);
 }
 
-static void lcd_set_vclk_crt(struct aml_lcd_drv_s *pdrv)
-{
-	struct lcd_clk_config_s *cconf;
-	unsigned int reg_vid2_clk_div, reg_vid2_clk_ctrl, reg_vid_clk_ctrl2;
-	unsigned int venc_clk_sel_bit = 0xff;
-
-	LCD_DBG_ADV2(pdrv, "%s ent", __func__);
-	cconf = get_lcd_clk_config(pdrv);
-	if (!cconf)
-		return;
-
-	switch (cconf->pll_config[0].pll_id) {
-	case 1:
-		reg_vid2_clk_div = CLKCTRL_VIID_CLK1_DIV;
-		reg_vid2_clk_ctrl = CLKCTRL_VIID_CLK1_CTRL;
-		reg_vid_clk_ctrl2 = CLKCTRL_VID_CLK1_CTRL2;
-		break;
-	case 2:
-		reg_vid2_clk_div = CLKCTRL_VIID_CLK2_DIV;
-		reg_vid2_clk_ctrl = CLKCTRL_VIID_CLK2_CTRL;
-		reg_vid_clk_ctrl2 = CLKCTRL_VID_CLK2_CTRL2;
-		venc_clk_sel_bit = 25;
-		break;
-	case 0:
-	default:
-		reg_vid2_clk_div = CLKCTRL_VIID_CLK0_DIV;
-		reg_vid2_clk_ctrl = CLKCTRL_VIID_CLK0_CTRL;
-		reg_vid_clk_ctrl2 = CLKCTRL_VID_CLK0_CTRL2;
-		venc_clk_sel_bit = 24;
-		break;
-	}
-
-	lcd_clk_write(reg_vid_clk_ctrl2, 0);
-	lcd_clk_write(reg_vid2_clk_ctrl, 0);
-	lcd_clk_write(reg_vid2_clk_div, 0);
-	udelay(5);
-
-	if (lcd_pxp_mode) {
-		/* setup the XD divider value */
-		lcd_clk_setb(reg_vid2_clk_div, cconf->xd, VCLK2_XD, 8);
-		udelay(5);
-
-		/* select vid_pll_clk */
-		lcd_clk_setb(reg_vid2_clk_ctrl, 7, VCLK2_CLK_IN_SEL, 3);
-	} else {
-		if (venc_clk_sel_bit < 0xff)
-			lcd_clk_setb(CLKCTRL_HDMI_VID_PLL_CLK_DIV, 0, venc_clk_sel_bit, 1);
-
-		/* setup the XD divider value */
-		lcd_clk_setb(reg_vid2_clk_div, (cconf->xd - 1), VCLK2_XD, 8);
-		udelay(5);
-
-		/* select vid_pll_clk */
-		lcd_clk_setb(reg_vid2_clk_ctrl, cconf->data->vclk_sel, VCLK2_CLK_IN_SEL, 3);
-	}
-	lcd_clk_setb(reg_vid2_clk_ctrl, 1, VCLK2_EN, 1);
-	udelay(2);
-
-	/* [15:12] encl_clk_sel, select vclk2_div1 */
-	lcd_clk_setb(reg_vid2_clk_div, 8, ENCL_CLK_SEL, 4);
-	/* release vclk2_div_reset and enable vclk2_div */
-	lcd_clk_setb(reg_vid2_clk_div, 1, VCLK2_XD_EN, 2);
-	udelay(5);
-
-	lcd_clk_setb(reg_vid2_clk_ctrl, 1, VCLK2_DIV1_EN, 1);
-	lcd_clk_setb(reg_vid2_clk_ctrl, 1, VCLK2_SOFT_RST, 1);
-	usleep_range(10, 11);
-	lcd_clk_setb(reg_vid2_clk_ctrl, 0, VCLK2_SOFT_RST, 1);
-	udelay(5);
-
-	/* enable CTS_ENCL clk gate */
-	lcd_clk_setb(reg_vid_clk_ctrl2, 1, ENCL_GATE_VCLK, 1);
-}
-
-static void lcd_clk_disable(struct aml_lcd_drv_s *pdrv)
-{
-	struct lcd_clk_config_s *cconf;
-	unsigned int reg_vid_clk_ctrl2, reg_vid2_clk_ctrl, offset;
-
-	cconf = get_lcd_clk_config(pdrv);
-	if (!cconf)
-		return;
-
-	switch (cconf->pll_config[0].pll_id) {
-	case 1:
-		reg_vid_clk_ctrl2 = CLKCTRL_VID_CLK1_CTRL2;
-		reg_vid2_clk_ctrl = CLKCTRL_VIID_CLK1_CTRL;
-		break;
-	case 2:
-		reg_vid_clk_ctrl2 = CLKCTRL_VID_CLK2_CTRL2;
-		reg_vid2_clk_ctrl = CLKCTRL_VIID_CLK2_CTRL;
-		break;
-	case 0:
-	default:
-		reg_vid_clk_ctrl2 = CLKCTRL_VID_CLK0_CTRL2;
-		reg_vid2_clk_ctrl = CLKCTRL_VIID_CLK0_CTRL;
-		break;
-	}
-	offset = cconf->data->pll_data[0]->pll_offset;
-
-	lcd_clk_setb(reg_vid_clk_ctrl2, 0, ENCL_GATE_VCLK, 1);
-
-	/* close vclk2_div gate: [4:0] */
-	lcd_clk_setb(reg_vid2_clk_ctrl, 0, 0, 5);
-	lcd_clk_setb(reg_vid2_clk_ctrl, 0, VCLK2_EN, 1);
-
-	lcd_ana_setb(ANACTRL_TCON_PLL0_CNTL0 + offset, 0, 28, 1);  //disable
-	lcd_ana_setb(ANACTRL_TCON_PLL0_CNTL0 + offset, 1, 29, 1);  //reset
-}
-
 static void lcd_set_pll_t3(struct aml_lcd_drv_s *pdrv)
 {
 	struct lcd_clk_config_s *cconf;
@@ -390,10 +280,122 @@ static void lcd_set_vid_pll_div_t3(struct aml_lcd_drv_s *pdrv)
 	lcd_ana_setb(ANACTRL_VID_PLL_CLK_DIV, 1, 19, 1);
 }
 
+static void lcd_set_vclk_crt(struct aml_lcd_drv_s *pdrv)
+{
+	struct lcd_clk_config_s *cconf;
+	unsigned int reg_vid2_clk_div, reg_vid2_clk_ctrl, reg_vid_clk_ctrl2;
+	unsigned int venc_clk_sel_bit = 0xff;
+
+	LCD_DBG_ADV2(pdrv, "%s ent", __func__);
+	cconf = get_lcd_clk_config(pdrv);
+	if (!cconf)
+		return;
+
+	switch (cconf->pll_config[0].pll_id) {
+	case 1:
+		reg_vid2_clk_div = CLKCTRL_VIID_CLK1_DIV;
+		reg_vid2_clk_ctrl = CLKCTRL_VIID_CLK1_CTRL;
+		reg_vid_clk_ctrl2 = CLKCTRL_VID_CLK1_CTRL2;
+		break;
+	case 2:
+		reg_vid2_clk_div = CLKCTRL_VIID_CLK2_DIV;
+		reg_vid2_clk_ctrl = CLKCTRL_VIID_CLK2_CTRL;
+		reg_vid_clk_ctrl2 = CLKCTRL_VID_CLK2_CTRL2;
+		venc_clk_sel_bit = 25;
+		break;
+	case 0:
+	default:
+		reg_vid2_clk_div = CLKCTRL_VIID_CLK0_DIV;
+		reg_vid2_clk_ctrl = CLKCTRL_VIID_CLK0_CTRL;
+		reg_vid_clk_ctrl2 = CLKCTRL_VID_CLK0_CTRL2;
+		venc_clk_sel_bit = 24;
+		break;
+	}
+
+	lcd_clk_write(reg_vid_clk_ctrl2, 0);
+	lcd_clk_write(reg_vid2_clk_ctrl, 0);
+	lcd_clk_write(reg_vid2_clk_div, 0);
+	udelay(5);
+
+	if (lcd_pxp_mode) {
+		/* setup the XD divider value */
+		lcd_clk_setb(reg_vid2_clk_div, cconf->xd, VCLK2_XD, 8);
+		udelay(5);
+
+		/* select vid_pll_clk */
+		lcd_clk_setb(reg_vid2_clk_ctrl, 7, VCLK2_CLK_IN_SEL, 3);
+	} else {
+		if (venc_clk_sel_bit < 0xff)
+			lcd_clk_setb(CLKCTRL_HDMI_VID_PLL_CLK_DIV, 0, venc_clk_sel_bit, 1);
+
+		/* setup the XD divider value */
+		lcd_clk_setb(reg_vid2_clk_div, (cconf->xd - 1), VCLK2_XD, 8);
+		udelay(5);
+
+		/* select vid_pll_clk */
+		lcd_clk_setb(reg_vid2_clk_ctrl, cconf->data->vclk_sel, VCLK2_CLK_IN_SEL, 3);
+	}
+	lcd_clk_setb(reg_vid2_clk_ctrl, 1, VCLK2_EN, 1);
+	udelay(2);
+
+	/* [15:12] encl_clk_sel, select vclk2_div1 */
+	lcd_clk_setb(reg_vid2_clk_div, 8, ENCL_CLK_SEL, 4);
+	/* release vclk2_div_reset and enable vclk2_div */
+	lcd_clk_setb(reg_vid2_clk_div, 1, VCLK2_XD_EN, 2);
+	udelay(5);
+
+	lcd_clk_setb(reg_vid2_clk_ctrl, 1, VCLK2_DIV1_EN, 1);
+	lcd_clk_setb(reg_vid2_clk_ctrl, 1, VCLK2_SOFT_RST, 1);
+	usleep_range(10, 11);
+	lcd_clk_setb(reg_vid2_clk_ctrl, 0, VCLK2_SOFT_RST, 1);
+	udelay(5);
+
+	/* enable CTS_ENCL clk gate */
+	lcd_clk_setb(reg_vid_clk_ctrl2, 1, ENCL_GATE_VCLK, 1);
+}
+
 static void lcd_clk_set_t3(struct aml_lcd_drv_s *pdrv)
 {
 	lcd_set_pll_t3(pdrv);
 	lcd_set_vid_pll_div_t3(pdrv);
+
+	lcd_set_vclk_crt(pdrv);
+}
+
+static void lcd_clk_disable(struct aml_lcd_drv_s *pdrv)
+{
+	struct lcd_clk_config_s *cconf;
+	unsigned int reg_vid_clk_ctrl2, reg_vid2_clk_ctrl, offset;
+
+	cconf = get_lcd_clk_config(pdrv);
+	if (!cconf)
+		return;
+
+	switch (cconf->pll_config[0].pll_id) {
+	case 1:
+		reg_vid_clk_ctrl2 = CLKCTRL_VID_CLK1_CTRL2;
+		reg_vid2_clk_ctrl = CLKCTRL_VIID_CLK1_CTRL;
+		break;
+	case 2:
+		reg_vid_clk_ctrl2 = CLKCTRL_VID_CLK2_CTRL2;
+		reg_vid2_clk_ctrl = CLKCTRL_VIID_CLK2_CTRL;
+		break;
+	case 0:
+	default:
+		reg_vid_clk_ctrl2 = CLKCTRL_VID_CLK0_CTRL2;
+		reg_vid2_clk_ctrl = CLKCTRL_VIID_CLK0_CTRL;
+		break;
+	}
+	offset = cconf->data->pll_data[0]->pll_offset;
+
+	lcd_clk_setb(reg_vid_clk_ctrl2, 0, ENCL_GATE_VCLK, 1);
+
+	/* close vclk2_div gate: [4:0] */
+	lcd_clk_setb(reg_vid2_clk_ctrl, 0, 0, 5);
+	lcd_clk_setb(reg_vid2_clk_ctrl, 0, VCLK2_EN, 1);
+
+	lcd_ana_setb(ANACTRL_TCON_PLL0_CNTL0 + offset, 0, 28, 1);  //disable
+	lcd_ana_setb(ANACTRL_TCON_PLL0_CNTL0 + offset, 1, 29, 1);  //reset
 }
 
 static int lcd_set_mlvds_clk_phase(struct aml_lcd_drv_s *pdrv)
@@ -537,7 +539,6 @@ static void lcd_prbs_config_clk_t3(struct aml_lcd_drv_s *pdrv, unsigned int lcd_
 		return;
 
 	lcd_clk_set_t3(pdrv);
-	lcd_set_vclk_crt(pdrv);
 
 	LCD_DBG(pdrv, "%s ok", __func__);
 }
@@ -728,23 +729,10 @@ static void lcd_clk_generate_t5m(struct aml_lcd_drv_s *pdrv)
 		bit_rate = pdrv->curr_dev->dev_cfg.timing.bit_rate;
 		done = lcd_clk_generate_p2p_with_tcon_div_t5m(cconf, bit_rate);
 		if (done) {
-			pdrv->curr_dev->dev_cfg.timing.pll_ctrl =
-				(cconf->pll_config[0].pll_od1_sel << PLL_CTRL_OD1) |
-				(cconf->pll_config[0].pll_od2_sel << PLL_CTRL_OD2) |
-				(cconf->pll_config[0].pll_od3_sel << PLL_CTRL_OD3) |
-				(cconf->pll_config[0].pll_n << PLL_CTRL_N)         |
-				(cconf->pll_config[0].pll_m << PLL_CTRL_M);
-			pdrv->curr_dev->dev_cfg.timing.div_ctrl = (cconf->xd << DIV_CTRL_XD);
-			pdrv->curr_dev->dev_cfg.timing.clk_ctrl =
-				(cconf->pll_config[0].pll_frac << CLK_CTRL_FRAC) |
-				(cconf->pll_config[0].pll_frac_half_shift << CLK_CTRL_FRAC_SHIFT);
 			cconf->pll_config[0].done = 1;
 		} else {
-			pdrv->curr_dev->dev_cfg.timing.pll_ctrl = 0;
-			pdrv->curr_dev->dev_cfg.timing.div_ctrl = 0;
-			pdrv->curr_dev->dev_cfg.timing.clk_ctrl = 0;
 			cconf->pll_config[0].done = 0;
-			LCD_ERR(pdrv, "%s: Out of clock range", __func__);
+			LCD_ERR(pdrv, "clk_generate: Out of pll[0] clock range");
 		}
 	} else {
 		cconf->pll_mode &= ~LCD_PLL_MODE_DUAL_PLL;
@@ -812,7 +800,6 @@ static struct lcd_clk_data_s lcd_clk_data_t3_0 = {
 	.pll_hz_get = NULL,
 	.pll_reset = lcd_pll_reset,
 	.clk_set = lcd_clk_set_t3,
-	.vclk_crt_set = lcd_set_vclk_crt,
 	.clk_set_dummy = NULL,
 	.clk_disable = lcd_clk_disable,
 	.mlvds_clk_phase_set = lcd_set_mlvds_clk_phase,
@@ -882,7 +869,6 @@ static struct lcd_clk_data_s lcd_clk_data_t3_1 = {
 	.pll_hz_get = NULL,
 	.pll_reset = lcd_pll_reset,
 	.clk_set = lcd_clk_set_t3,
-	.vclk_crt_set = lcd_set_vclk_crt,
 	.clk_set_dummy = NULL,
 	.clk_disable = lcd_clk_disable,
 	.mlvds_clk_phase_set = lcd_set_mlvds_clk_phase,

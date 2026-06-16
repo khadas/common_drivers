@@ -78,12 +78,6 @@ static void lcd_set_fclk_div(struct aml_lcd_drv_s *pdrv)
 		f_target, cconf->fout, fclk_div_table[min_err_sel_idx][1], min_err_div, min_err);
 }
 
-static void lcd_clk_set_a4(struct aml_lcd_drv_s *pdrv)
-{
-	/* gp0 used by emmc, no permission for gp1, used fix clk */
-	lcd_set_fclk_div(pdrv);
-}
-
 static void lcd_set_vclk_crt_a4(struct aml_lcd_drv_s *pdrv)  /* from c3 */
 {
 	struct lcd_clk_config_s *cconf;
@@ -102,6 +96,14 @@ static void lcd_set_vclk_crt_a4(struct aml_lcd_drv_s *pdrv)  /* from c3 */
 	lcd_clk_setb(CLKCTRL_VOUTENC_CLK_CTRL_A4, (cconf->xd - 1), 16, 7);
 	lcd_clk_setb(CLKCTRL_VOUTENC_CLK_CTRL_A4, cconf->data->vclk_sel, 25, 3);
 	lcd_clk_setb(CLKCTRL_VOUTENC_CLK_CTRL_A4, 1, 24, 1);  /* cts_vout_mclk en */
+}
+
+static void lcd_clk_set_a4(struct aml_lcd_drv_s *pdrv)
+{
+	/* gp0 used by emmc, no permission for gp1, used fix clk */
+	lcd_set_fclk_div(pdrv);
+
+	lcd_set_vclk_crt_a4(pdrv);
 }
 
 static void lcd_clk_disable_a4(struct aml_lcd_drv_s *pdrv)
@@ -160,7 +162,6 @@ static struct lcd_clk_data_s lcd_clk_data_a4 = {
 	.pll_hz_get = NULL,
 	.pll_reset = NULL,
 	.clk_set = lcd_clk_set_a4,
-	.vclk_crt_set = lcd_set_vclk_crt_a4,
 	.clk_set_dummy = NULL,
 	.clk_disable = lcd_clk_disable_a4,
 	.mlvds_clk_phase_set = NULL,

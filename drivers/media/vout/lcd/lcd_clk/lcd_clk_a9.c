@@ -374,6 +374,25 @@ static void lcd_set_vclk_crt_by_path(struct aml_lcd_drv_s *pdrv, u8 path)
 	udelay(2);
 }
 
+static void lcd_set_vclk_crt(struct aml_lcd_drv_s *pdrv)
+{
+	struct lcd_clk_config_s *cconf;
+
+	cconf = get_lcd_clk_config(pdrv);
+	if (!cconf)
+		return;
+
+	lcd_set_vclk_crt_by_path(pdrv, cconf->pll_config[0].pll_id);
+
+	if (pdrv->curr_dev->dev_cfg.basic.lcd_type == LCD_MIPI) {
+		if (pdrv->curr_dev->dev_cfg.control.mipi_cfg.multi_port_cfg & BIT(0)) {
+			lcd_clk_setb(CLKCTRL_VID_CLK_CTRL2_A9, 3, 16, 1);
+			lcd_clk_setb(CLKCTRL_VIID_CLK_DIV_A9, 1, 8, 4); // seltect enc1 clk source
+			lcd_clk_setb(CLKCTRL_VID_CLK_CTRL_A9, 1, 1, 1); // enable div2 gate
+		}
+	}
+}
+
 static void lcd_clk_set_a9(struct aml_lcd_drv_s *pdrv)
 {
 	lcd_set_pll_a9(pdrv);
@@ -392,25 +411,8 @@ static void lcd_clk_set_a9(struct aml_lcd_drv_s *pdrv)
 		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 0x0, 20, 1);
 	}
 	lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 0x0, 25, 1);
-}
 
-static void lcd_set_vclk_crt(struct aml_lcd_drv_s *pdrv)
-{
-	struct lcd_clk_config_s *cconf;
-
-	cconf = get_lcd_clk_config(pdrv);
-	if (!cconf)
-		return;
-
-	lcd_set_vclk_crt_by_path(pdrv, cconf->pll_config[0].pll_id);
-
-	if (pdrv->curr_dev->dev_cfg.basic.lcd_type == LCD_MIPI) {
-		if (pdrv->curr_dev->dev_cfg.control.mipi_cfg.multi_port_cfg & BIT(0)) {
-			lcd_clk_setb(CLKCTRL_VID_CLK_CTRL2_A9, 3, 16, 1);
-			lcd_clk_setb(CLKCTRL_VIID_CLK_DIV_A9, 1, 8, 4); // seltect enc1 clk source
-			lcd_clk_setb(CLKCTRL_VID_CLK_CTRL_A9, 1, 1, 1); // enable div2 gate
-		}
-	}
+	lcd_set_vclk_crt(pdrv);
 }
 
 static void lcd_clk_disable(struct aml_lcd_drv_s *pdrv)
@@ -676,7 +678,6 @@ static struct lcd_clk_data_s lcd_clk_data_a9_0 = {
 	.pll_m_set = NULL,
 	.pll_reset = NULL,
 	.clk_set = lcd_clk_set_a9,
-	.vclk_crt_set = lcd_set_vclk_crt,
 	.clk_disable = lcd_clk_disable,
 	.mlvds_clk_phase_set = NULL,
 	.clk_set_dummy = NULL,
@@ -721,7 +722,6 @@ static struct lcd_clk_data_s lcd_clk_data_a9_1 = {
 	.pll_m_set = NULL,
 	.pll_reset = NULL,
 	.clk_set = lcd_clk_set_a9,
-	.vclk_crt_set = lcd_set_vclk_crt,
 	.clk_disable = lcd_clk_disable,
 	.mlvds_clk_phase_set = NULL,
 	.clk_set_dummy = NULL,

@@ -386,25 +386,6 @@ static void lcd_set_dsi_phy_clk(struct aml_lcd_drv_s *pdrv, u8 port_to_pll)
 	lcd_clk_setb(CLKCTRL_MIPI_DSI_MEAS_CLK_CTRL, 1, meas_bit_offset + 8, 1);
 }
 
-static void lcd_clk_set_t7(struct aml_lcd_drv_s *pdrv)
-{
-	lcd_set_pll_t7(pdrv, 0);
-	lcd_set_phy_dig_div_t7(pdrv, 0);
-	lcd_set_vid_pll_div_t7(pdrv, 0);
-
-	if (pdrv->curr_dev->dev_cfg.basic.lcd_type == LCD_MIPI) {
-		// lcd_set_dsi_meas_clk_t7(pdrv->index);
-		lcd_set_dsi_phy_clk(pdrv, 0);
-
-		if (pdrv->curr_dev->dev_cfg.control.mipi_cfg.multi_port_cfg & BIT(0)) {
-			// lcd_set_pll_t7(pdrv, 1);
-			lcd_set_phy_dig_div_t7(pdrv, 1);
-			lcd_set_vid_pll_div_t7(pdrv, 1);
-			lcd_set_dsi_phy_clk(pdrv, 1);
-		}
-	}
-}
-
 static void lcd_set_vclk_crt_by_path(struct aml_lcd_drv_s *pdrv, u8 path)
 {
 	struct lcd_clk_config_s *cconf = get_lcd_clk_config(pdrv);
@@ -498,6 +479,27 @@ static void lcd_set_vclk_crt(struct aml_lcd_drv_s *pdrv)
 			lcd_clk_setb(CLKCTRL_VID_CLK0_CTRL2, 1, 16, 1);
 		}
 	}
+}
+
+static void lcd_clk_set_t7(struct aml_lcd_drv_s *pdrv)
+{
+	lcd_set_pll_t7(pdrv, 0);
+	lcd_set_phy_dig_div_t7(pdrv, 0);
+	lcd_set_vid_pll_div_t7(pdrv, 0);
+
+	if (pdrv->curr_dev->dev_cfg.basic.lcd_type == LCD_MIPI) {
+		// lcd_set_dsi_meas_clk_t7(pdrv->index);
+		lcd_set_dsi_phy_clk(pdrv, 0);
+
+		if (pdrv->curr_dev->dev_cfg.control.mipi_cfg.multi_port_cfg & BIT(0)) {
+			// lcd_set_pll_t7(pdrv, 1);
+			lcd_set_phy_dig_div_t7(pdrv, 1);
+			lcd_set_vid_pll_div_t7(pdrv, 1);
+			lcd_set_dsi_phy_clk(pdrv, 1);
+		}
+	}
+
+	lcd_set_vclk_crt(pdrv);
 }
 
 static void lcd_clk_disable(struct aml_lcd_drv_s *pdrv)
@@ -641,7 +643,6 @@ static void lcd_prbs_config_clk_t7(struct aml_lcd_drv_s *pdrv, unsigned int lcd_
 		return;
 
 	lcd_clk_set_t7(pdrv);
-	lcd_set_vclk_crt(pdrv);
 
 	LCD_DBG(pdrv, "%s ok", __func__);
 }
@@ -875,7 +876,6 @@ static struct lcd_clk_data_s lcd_clk_data_t7_0 = {
 	.pll_hz_get = NULL,
 	.pll_reset = lcd_pll_reset,
 	.clk_set = lcd_clk_set_t7,
-	.vclk_crt_set = lcd_set_vclk_crt,
 	.clk_set_dummy = NULL,
 	.clk_disable = lcd_clk_disable,
 	.mlvds_clk_phase_set = NULL,
@@ -946,7 +946,6 @@ static struct lcd_clk_data_s lcd_clk_data_t7_1 = {
 	.pll_hz_get = NULL,
 	.pll_reset = lcd_pll_reset,
 	.clk_set = lcd_clk_set_t7,
-	.vclk_crt_set = lcd_set_vclk_crt,
 	.clk_set_dummy = NULL,
 	.clk_disable = lcd_clk_disable,
 	.mlvds_clk_phase_set = NULL,
@@ -1016,7 +1015,6 @@ static struct lcd_clk_data_s lcd_clk_data_t7_2 = {
 	.pll_hz_get = NULL,
 	.pll_reset = lcd_pll_reset,
 	.clk_set = lcd_clk_set_t7,
-	.vclk_crt_set = lcd_set_vclk_crt,
 	.clk_set_dummy = NULL,
 	.clk_disable = lcd_clk_disable,
 	.mlvds_clk_phase_set = NULL,

@@ -426,12 +426,6 @@ static void lcd_set_vid_pll_div_t6w(struct aml_lcd_drv_s *pdrv)
 	lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_VID_PLL_CLK_DIV, 1, 19, 1);
 }
 
-static void lcd_clk_set_t6w(struct aml_lcd_drv_s *pdrv)
-{
-	lcd_set_pll_t6w(pdrv);
-	lcd_set_vid_pll_div_t6w(pdrv);
-}
-
 static void lcd_set_vclk_crt(struct aml_lcd_drv_s *pdrv)
 {
 	struct lcd_clk_config_s *cconf;
@@ -485,6 +479,16 @@ static void lcd_set_vclk_crt(struct aml_lcd_drv_s *pdrv)
 	usleep_range(5, 10);
 	/* enable CTS_ENCL clk gate */
 	lcd_clk_setb(CLKCTRL_VID_CLK0_CTRL2, 1, ENCL_GATE_VCLK, 1);
+}
+
+static void lcd_clk_set_t6w(struct aml_lcd_drv_s *pdrv)
+{
+	if (!lcd_pxp_mode) {
+		lcd_set_pll_t6w(pdrv);
+		lcd_set_vid_pll_div_t6w(pdrv);
+	}
+
+	lcd_set_vclk_crt(pdrv);
 }
 
 static int lcd_set_mlvds_clk_phase_t6w(struct aml_lcd_drv_s *pdrv)
@@ -608,7 +612,6 @@ static void lcd_prbs_config_clk_t6w(struct aml_lcd_drv_s *pdrv, unsigned int lcd
 		return;
 	cconf->data->vclk_sel = 0;
 	lcd_clk_set_t6w(pdrv);
-	lcd_set_vclk_crt(pdrv);
 
 	LCD_DBG(pdrv, "%s ok\n", __func__);
 }
@@ -740,7 +743,6 @@ lcd_prbs_test_err_t3:
 	lcd_vx1_lvds_ctrl_write(pdrv, reg_phy_tx_ctrl1, 0);
 	lcd_clk_generate_parameter(pdrv);
 	lcd_clk_set_t6w(pdrv);
-	lcd_set_vclk_crt(pdrv);
 	lcd_vx1_lvds_ctrl_write(pdrv, reg_phy_tx_ctrl1, 0x3000000);
 	lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL14, 1, 19, 1);
 
@@ -921,7 +923,6 @@ static struct lcd_clk_data_s lcd_clk_data_t6w = {
 	.pll_hz_get = NULL,
 	.pll_reset = lcd_pll_reset,
 	.clk_set = lcd_clk_set_t6w,
-	.vclk_crt_set = lcd_set_vclk_crt,
 	.clk_set_dummy = lcd_clk_set_dummy_t6w,
 	.clk_disable = lcd_clk_disable_t6w,
 	.mlvds_clk_phase_set = lcd_set_mlvds_clk_phase_t6w,

@@ -127,10 +127,10 @@ int hdmitx_hdcp_stat_monitor_task(void *data)
 		hdmitx_set_uevent(tx_comm, TX_HDCP_EVENT, hdmi_authenticated);
 		/* status update, only collect the metric when hdmi is plugged in. */
 		if (tx_comm->base.hpd_state == 1)
-			hdmitx_current_status(tx_comm, auth_stat ?
+			hdmitx_current_status(tx_comm, hdmi_authenticated ?
 				TX_HDCP_AUTH_SUCCESS : TX_HDCP_AUTH_FAILURE);
-		tx_comm->hdcptx_comm.hdcp_auth_result = auth_stat;
-		hdcptx_result_notify_drm(tx_comm, auth_stat);
+		tx_comm->hdcptx_comm.hdcp_auth_result = hdmi_authenticated;
+		hdcptx_result_notify_drm(tx_comm, hdmi_authenticated);
 		if (auth_stat != hdmi_authenticated) {
 			auth_stat = hdmi_authenticated;
 			HDMITX_HDCP_INFO("mode %d, auth: %d\n",

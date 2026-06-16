@@ -9,6 +9,7 @@
 #include <linux/platform_device.h>
 #include <linux/kthread.h>
 #include <linux/of.h>
+#include <linux/spinlock.h>
 #include <drm/drmP.h>
 #include <drm/drm_writeback.h>
 /*CONFIG_AMLOGIC_DRM_EMULATE_FBDEV*/
@@ -34,11 +35,22 @@ struct meson_drm_thread {
 	unsigned int crtc_id;
 };
 
+enum meson_drm_connector_event_type {
+	MESON_DRM_CONNECTOR_HPD_EVENT = 0,
+	MESON_DRM_CONNECTOR_HDCP_EVENT,
+	MESON_DRM_CONNECTOR_EVENT_MAX,
+};
+
+#define MESON_DRM_CONNECTOR_EVENT_INVALID_STATE	(-1)
+
 struct meson_connector {
 	struct drm_connector connector;
 	void *data;
 	struct meson_drm *drm_priv;
 	int connector_type;
+	/* Prevent concurrent events from accessing event_state simultaneously */
+	spinlock_t event_lock;
+	int event_state[MESON_DRM_CONNECTOR_EVENT_MAX];
 	void (*update)(struct drm_connector_state *new_state,
 		struct drm_connector_state *old_state);
 };

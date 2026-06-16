@@ -69,8 +69,6 @@ struct meson_dp_tx {
 	int hdcp_state;
 	int hdcp_rx_type;
 
-	int dptx_on;
-
 	struct meson_tx_venc *venc;
 	struct platform_device *venc_pdev;
 	int dptx_type;

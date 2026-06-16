@@ -164,6 +164,11 @@ static int load_sed_firmware(struct sed *sed_p)
 		dev_err(sed_p->dev, "request_firmware failed !\n");
 		return -EINVAL;
 	}
+	if (!fw->data || fw->size == 0) {
+		dev_err(sed_p->dev, "sed.bin firmware is empty\n");
+		release_firmware(fw);
+		return -EINVAL;
+	}
 	if (fw->size > SED_LOAD_MAX_SIZE)
 		reg_size = SED_LOAD_MAX_SIZE / 4;
 	else
@@ -448,7 +453,7 @@ static int sed_enable_set(struct snd_kcontrol *kcontrol,
 	if (!sed_p)
 		return 0;
 	if (value > 1) {
-		pr_info("invalid value:%d\n", value);
+		dev_err(sed_p->dev, "Invalid value %d\n", value);
 		return 0;
 	}
 	if (!sed_p->sed_enable && value == 0)
@@ -500,6 +505,10 @@ static int sed_pdm_sample_count_set(struct snd_kcontrol *kcontrol,
 	sed_p  = snd_soc_component_get_drvdata(component);
 	if (!sed_p)
 		return 0;
+	if (value > PDM_SET_MAX_SAMPLE_RANGE) {
+		dev_err(sed_p->dev, "Invalid pdm_sample_cnt value %d\n", value);
+		return 0;
+	}
 	sed_p->pdm_sample_cnt = value;
 	if (sed_p->sed_enable)
 		pdm_set_channel_ctrl(sed_p->pdm_sample_cnt, 0);
@@ -538,6 +547,11 @@ static int sed_pdm_sample_train_set(struct snd_kcontrol *kcontrol,
 	sed_p  = snd_soc_component_get_drvdata(component);
 	if (!sed_p)
 		return 0;
+
+	if (value > 1) {
+		dev_err(sed_p->dev, "Invalid pdm train set enable value %d\n", value);
+		return 0;
+	}
 	if (sed_p->sed_enable) {
 		sed_p->pdm_sample_cnt = pdm_auto_train_algorithm(0, value,
 					sed_p->max_sample_cnt);

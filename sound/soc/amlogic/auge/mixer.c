@@ -503,8 +503,10 @@ static int mixer_src_enum_put(struct snd_kcontrol *kcontrol,
 	if (!mixer_p)
 		return 0;
 
-	if (value > 3)
+	if (value > 3) {
 		pr_info("not support mixer source:%d\n", value);
+		return 0;
+	}
 	mixer_p->mixer_output_src = value;
 	if (component->active)
 		snd_pcm_stop_xrun(mixer_substream);

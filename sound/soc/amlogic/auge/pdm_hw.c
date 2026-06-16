@@ -623,7 +623,7 @@ int pdm_auto_train_algorithm(int pdm_id, int enable, int cnt)
 	int count = 0;
 	int sample_count1, sample_count2;
 
-	aml_pdm_update_bits(pdm_id, PDM_CTRL, 1 << 19, enable << 19);
+	aml_pdm_update_bits(pdm_id, PDM_CTRL, 1 << 19, !!enable << 19);
 	if (enable == 0)
 		return 0;
 	pdm_set_channel_ctrl(sample_count, pdm_id);
@@ -662,7 +662,7 @@ int pdm_auto_train_algorithm(int pdm_id, int enable, int cnt)
 			}
 		}
 		pdm_set_channel_ctrl(sample_count++, 0);
-		if (sample_count > 100) {
+		if (sample_count > PDM_SET_MAX_SAMPLE_RANGE) {
 			pr_info("not find the sample range\n");
 			break;
 		}

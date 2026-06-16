@@ -9,6 +9,7 @@
 
 #define PDM_CHANNELS_MAX		8 /* 8ch pdm in */
 #define PDM_LANE_MAX            4 /* 4 data pins, for 8ch maxs*/
+#define PDM_SET_MAX_SAMPLE_RANGE 100 /* pdm_set_channel_ctrl with the sample range*/
 
 struct pdm_info {
 	int bitdepth;

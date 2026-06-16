@@ -104,3 +104,28 @@ ddk_module(
     deps = [
     ]
 )
+
+ddk_module(
+    name = "amlogic-sensors",
+    srcs = glob([
+        "**/*.h",
+    ]),
+    conditional_srcs = {
+        "CONFIG_SENSOR_DEVICE": {
+            True: [
+			"sensors/sensor-i2c.c",
+			"sensors/sensor-dev.c",
+			"sensors/accel/kxtj3.c"
+			],
+        },
+    },
+    hdrs = [
+    ],
+    local_defines = [
+	],
+    out = "amlogic-sensors.ko",
+    kernel_build = kernel_select(),
+    visibility = ["//visibility:public"],
+    deps = [
+    ]
+)

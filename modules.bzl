@@ -273,6 +273,8 @@ AMLOGIC_COMMON_MODULES = [
     "//common_drivers/drivers/input:amlogic-ft5x06",
     "common_drivers/drivers/input/touchscreen/gt9xx/amlogic-gt9xx.ko",
     "//common_drivers/drivers/input:amlogic-gt9xx",
+    "common_drivers/drivers/input/sensors/amlogic-sensors.ko",
+    "//common_drivers/drivers/input:amlogic-sensors",
     "common_drivers/sound/soc/codecs/amlogic/amlogic-snd-codec-ad82128.ko",
     "//common_drivers/sound/soc:amlogic-snd-codec-ad82128",
     "common_drivers/sound/soc/codecs/amlogic/amlogic-snd-codec-ad82584f.ko",

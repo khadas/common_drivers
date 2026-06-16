@@ -16,4 +16,5 @@ source "$(COMMON_DRIVERS_DIR)/drivers/input/meson_pmic6b/Kconfig"
 source "$(COMMON_DRIVERS_DIR)/drivers/input/watchkey/Kconfig"
 source "$(COMMON_DRIVERS_DIR)/drivers/input/misc/Kconfig"
 source "$(COMMON_DRIVERS_DIR)/drivers/input/touchscreen/Kconfig"
+source "$(COMMON_DRIVERS_DIR)/drivers/input/sensors/Kconfig"
 endif

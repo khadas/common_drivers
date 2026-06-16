@@ -1024,6 +1024,8 @@ void demod_config_in(u8 port, u8 wire_type)
 	data &= ~(0x1 << FEC_S2P_SEL);
 	data &= ~(0x1 << FEC_S2P_3WIRE);
 	data &= ~(0x1 << TS_S_OR_P_SEL1);
+	/*when sop valid, if sync data error, will ignore the packet. Set 1 to ignore.*/
+	data |= 1 << IGNORE_SYNC_ERR_PKT;
 
 	pr_dbg("port:%d, wire_type:%d\n", port, wire_type);
 

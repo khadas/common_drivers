@@ -1157,6 +1157,7 @@ static void display_q_uninit(struct videodisplay_dev *dev)
 				__func__,
 				vf->frame_index,
 				repeat_count);
+
 			for (i = 0; i <= repeat_count; i++) {
 				if (vf->flag & VFRAME_FLAG_VIDEO_COMPOSER_DMA) {
 					vd_print(dev->index, PRINT_FENCE,
@@ -1838,6 +1839,47 @@ static struct vframe_s *vd_get_vf_from_buf(struct videodisplay_dev *dev, struct 
 	}
 
 	return vf;
+}
+
+static void vd_video_wait_decode_fence(struct videodisplay_dev *dev, struct vframe_s *vf)
+{
+	struct dma_fence *fence_tmp;
+
+	if (!vf)
+		return;
+
+#if IS_ENABLED(CONFIG_AMLOGIC_DEBUG_ATRACE)
+	ATRACE_COUNTER("videodisplay_wait_Dec_fence_frame_index", vf->frame_index);
+	ATRACE_COUNTER("videodisplay_wait_Dec_fence_frame_index", 0);
+	ATRACE_COUNTER("videodisplay_wait_Dec_fence_timestamp",
+		div_u64(vf->timestamp, 1000000000));
+	ATRACE_COUNTER("videodisplay_wait_Dec_fence_timestamp", 0);
+#endif
+
+	vd_print(dev->index, PRINT_FENCE, "%s: frame_index=%d, timestamp:%lld.\n",
+		__func__,
+		vf->frame_index,
+		div_u64(vf->timestamp, 1000000000));
+
+	fence_tmp = vf->fence;
+	if (fence_tmp) {
+		u64 timestamp = local_clock();
+		s32 ret = dma_fence_wait_timeout(fence_tmp, false, 2000);
+
+		vd_print(dev->index, PRINT_FENCE,
+			 "%s, fence %lx, state: %d, wait cost time: %lld ns\n",
+			 __func__, (ulong)fence_tmp, ret,
+			 local_clock() - timestamp);
+		ret = dma_fence_get_status(fence_tmp);
+		if (ret > 0)
+			vf->dec_fence_status = DEC_FENCE_SUCCESS;
+		else if (ret < 0)
+			vf->dec_fence_status = DEC_FENCE_ERR;
+		else
+			vd_print(dev->index, PRINT_ERROR, "dec error, fence timeout\n");
+	} else {
+		vd_print(dev->index, PRINT_FENCE, "decoder fence is NULL\n");
+	}
 }
 
 static int video_wait_dma_fence(struct videodisplay_dev *dev,
@@ -3201,7 +3243,7 @@ static int videodisplay_drop_frame(struct videodisplay_dev *dev,
 {
 	bool vf_from_vdin = false;
 	bool vf_from_dtv = false;
-	bool is_dec_vf = false;
+	bool is_dec_vf = false, is_v4l_vf = false;
 	bool vdin_need_drop = false;
 	bool dtv_need_drop = false;
 	bool dec_need_drop = false;
@@ -3221,6 +3263,7 @@ static int videodisplay_drop_frame(struct videodisplay_dev *dev,
 		vf_from_dtv = true;
 
 	is_dec_vf = is_valid_mod_type(dmabuf, VF_SRC_DECODER);
+	is_v4l_vf = is_valid_mod_type(dmabuf, VF_PROCESS_V4LVIDEO);
 
 	if (vf_from_vdin && (vd_drop_org_i & 1))
 		vdin_need_drop = true;
@@ -3242,6 +3285,13 @@ static int videodisplay_drop_frame(struct videodisplay_dev *dev,
 	if (dpss_need_drop && (vf->type_ext & VIDTYPE_EXT_DPSS_DROP)) {
 		vd_print(dev->index, PRINT_OTHER,
 			"dpss drop: frame_index %d\n", vf->frame_index);
+		return true;
+	}
+
+	if ((is_dec_vf || is_v4l_vf) &&
+		vf->dec_fence_status == DEC_FENCE_ERR) {
+		vd_print(dev->index, PRINT_OTHER,
+			"error decoder frame, need drop, frame_index %d\n", vf->frame_index);
 		return true;
 	}
 
@@ -3804,6 +3854,9 @@ static void vframe_display(struct videodisplay_dev *dev,
 					dma_buf_put(frame_info->dmabuf[1]);
 				return;
 			}
+
+			vd_video_wait_decode_fence(dev, vf);
+
 			if (videodisplay_drop_frame(dev, vf, frame_info->dmabuf[0])) {
 #ifdef CONFIG_AMLOGIC_MEDIA_PROXY
 				ktime_get_real_ts64(&ts);
@@ -3820,8 +3873,10 @@ static void vframe_display(struct videodisplay_dev *dev,
 				dev->last_file = NULL;
 				return;
 			}
+
 			if (!vf->display_recv_times)
 				vf->display_recv_times = received_frames->display_recv_times;
+
 			vd_prepare->src_frame = vf;
 			vd_prepare->dst_frame = *vf;
 		} else {/*dma buf*/
@@ -4886,20 +4941,6 @@ static struct vframe_s *vd_vf_get(void *op_arg)
 			vf->vc_private->last_disp_count = continue_vsync_count[dev->index];
 			actual_delay_count[dev->index] = vsync_count[dev->index]
 				- vf->vc_private->vsync_index + 1;
-		}
-
-		if (vf->dec_fence_status == DEC_FENCE_SUCCESS) {
-			vd_print(dev->index, PRINT_OTHER,
-				"%s: normal vframe, frame_index:%d fence:%px\n",
-				__func__,
-				vf->frame_index,
-				vf->fence);
-			dma_fence_get(vf->fence);
-		} else if (vf->dec_fence_status == DEC_FENCE_ERR) {
-			vd_print(dev->index, PRINT_OTHER, "error vframe, frame_index:%d\n",
-				vf->frame_index);
-			vd_vf_put(vf, (void *)dev);
-			return NULL;
 		}
 
 		if (dev->enable_pulldown || enable_new_afr_pattern) {

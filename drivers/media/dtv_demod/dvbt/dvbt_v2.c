@@ -618,6 +618,9 @@ void dvbt2_reset(struct aml_dtvdemod *demod, struct dvb_frontend *fe)
 
 void dvbt_reg_initial(unsigned int bw, struct dvb_frontend *fe)
 {
+	struct aml_dtvdemod *demod = (struct aml_dtvdemod *)fe->demodulator_priv;
+	struct amldtvdemod_device_s *devp = (struct amldtvdemod_device_s *)demod->priv;
+
 	/* bandwidth: 1=8M,2=7M,3=6M,4=5M,5=1.7M */
 	int bw_cov, i;
 	enum channel_bw_e bandwidth;
@@ -695,6 +698,14 @@ void dvbt_reg_initial(unsigned int bw, struct dvb_frontend *fe)
 	dvbt_t2_wrb(0x000a, 0x00);
 	dvbt_t2_wrb(0x19, 0x32);
 
+	if (devp->agc_direction) {
+		dvbt_t2_wr_byte_bits(0x26, 1, 4, 1);
+		dvbt_t2_wr_byte_bits(0x26, 1, 7, 1);
+	} else {
+		dvbt_t2_wr_byte_bits(0x26, 0, 4, 1);
+		dvbt_t2_wr_byte_bits(0x26, 0, 7, 1);
+	}
+
 	if (tuner_find_by_name(fe, "r842")) {
 		PR_INFO("set r842 dvbt config\n");
 		dvbt_t2_wrb(0x821, 0x70);
@@ -746,7 +757,11 @@ void dvbt_reg_initial(unsigned int bw, struct dvb_frontend *fe)
 	setsrcgain(calcul_src_gain_m(bandwidth, s_r));
 	settrl(calcul_tr_inominal_rate_m(bandwidth, s_r));
 
-	tmp = (((s_r - if_tuner_freq) * 65536) * 10) / s_r;
+	if (demod->demod_status.ch_if != DEMOD_5M_IF)
+		tmp = (demod->demod_status.ch_if * 65536 * 10) / (s_r * 1000);
+	else
+		tmp = (((s_r - if_tuner_freq) * 65536) * 10) / s_r;
+
 	tmp /= 10;
 
 	/* if ((tmp % 10) > 4) {

@@ -99,32 +99,32 @@ static const char * const ceca_reg_name3[] = {
 
 unsigned int top_reg_tab[AO_REG_DEF_END][cec_reg_group_max] = {
 	/*old, A1 later, */
-	{(0x1d << 2), 0xffff},/*AO_CEC_CLK_CNTL_REG0*/
-	{(0x1e << 2), 0xffff},/*AO_CEC_CLK_CNTL_REG1*/
-	{(0x40 << 2), 0x0},/*AO_CEC_GEN_CNTL*/
-	{(0x41 << 2), 0x4},/*AO_CEC_RW_REG*/
-	{(0x42 << 2), 0x8},/*AO_CEC_INTR_MASKN*/
-	{(0x43 << 2), 0xc},/*AO_CEC_INTR_CLR*/
-	{(0x44 << 2), 0x10},/*AO_CEC_INTR_STAT*/
+	{(0x1d << 2), 0xffff, 0xffff},/*AO_CEC_CLK_CNTL_REG0*/
+	{(0x1e << 2), 0xffff, 0xffff},/*AO_CEC_CLK_CNTL_REG1*/
+	{(0x40 << 2), 0x0, 0x0},/*AO_CEC_GEN_CNTL*/
+	{(0x41 << 2), 0x4, 0x4},/*AO_CEC_RW_REG*/
+	{(0x42 << 2), 0x8, 0x8},/*AO_CEC_INTR_MASKN*/
+	{(0x43 << 2), 0xc, 0xc},/*AO_CEC_INTR_CLR*/
+	{(0x44 << 2), 0x10, 0x10},/*AO_CEC_INTR_STAT*/
 
-	{(0xa0 << 2), 0xffff},/*AO_CECB_CLK_CNTL_REG0*/
-	{(0xa1 << 2), 0xffff},/*AO_CECB_CLK_CNTL_REG1*/
-	{(0xa2 << 2), 0x40},/*AO_CECB_GEN_CNTL*/
-	{(0xa3 << 2), 0x44},/*AO_CECB_RW_REG*/
-	{(0xa4 << 2), 0x48},/*AO_CECB_INTR_MASKN*/
-	{(0xa5 << 2), 0x4c},/*AO_CECB_INTR_CLR*/
-	{(0xa6 << 2), 0x50},/*AO_CECB_INTR_STAT*/
+	{(0xa0 << 2), 0xffff, 0xffff},/*AO_CECB_CLK_CNTL_REG0*/
+	{(0xa1 << 2), 0xffff, 0xffff},/*AO_CECB_CLK_CNTL_REG1*/
+	{(0xa2 << 2), 0x40, 0x40},/*AO_CECB_GEN_CNTL*/
+	{(0xa3 << 2), 0x44, 0x44},/*AO_CECB_RW_REG*/
+	{(0xa4 << 2), 0x48, 0x48},/*AO_CECB_INTR_MASKN*/
+	{(0xa5 << 2), 0x4c, 0x4c},/*AO_CECB_INTR_CLR*/
+	{(0xa6 << 2), 0x50, 0x50},/*AO_CECB_INTR_STAT*/
 
-	{(0x01 << 2), 0xffff},/*AO_RTI_STATUS_REG1*/
-	{(0x04 << 2), 0xffff},/*AO_RTI_PWR_CNTL_REG0*/
-	{(0x1a << 2), 0xffff},/*AO_CRT_CLK_CNTL1*/
-	{(0x25 << 2), 0xffff},/*AO_RTC_ALT_CLK_CNTL0*/
-	{(0x26 << 2), 0xffff},/*AO_RTC_ALT_CLK_CNTL1*/
+	{(0x01 << 2), 0xffff, 0xffff},/*AO_RTI_STATUS_REG1*/
+	{(0x04 << 2), 0xffff, 0xffff},/*AO_RTI_PWR_CNTL_REG0*/
+	{(0x1a << 2), 0xffff, 0xffff},/*AO_CRT_CLK_CNTL1*/
+	{(0x25 << 2), 0xffff, 0xffff},/*AO_RTC_ALT_CLK_CNTL0*/
+	{(0x26 << 2), 0xffff, 0xffff},/*AO_RTC_ALT_CLK_CNTL1*/
 
 	/*AO_DEBUG_REG0 SYSCTRL_STATUS_REG0*/
-	{(0x28 << 2), REG_MASK_PR | (0xa0 << 2)},
+	{(0x28 << 2), REG_MASK_PR | (0xa0 << 2), REG_MASK_PR | (0x37 << 2)},
 	/*AO_DEBUG_REG1 SYSCTRL_STATUS_REG1*/
-	{(0x29 << 2), REG_MASK_PR | (0xa1 << 2)},
+	{(0x29 << 2), REG_MASK_PR | (0xa1 << 2), REG_MASK_PR | (0x38 << 2)},
 	/*AO_GPIO_I*/
 	{(0x0A << 2), 0xffff},
 };

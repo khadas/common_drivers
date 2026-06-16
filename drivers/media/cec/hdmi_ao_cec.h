@@ -284,6 +284,7 @@ struct cec_msg_last {
 enum cec_reg_group {
 	cec_reg_group_old = 0,
 	cec_reg_group_a1,
+	cec_reg_group_a9,
 	cec_reg_group_max,
 };
 

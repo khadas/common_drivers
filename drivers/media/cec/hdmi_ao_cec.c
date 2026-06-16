@@ -2410,7 +2410,7 @@ static const struct cec_platform_data_s cec_a9_data = {
 	.ceca_ver = CECA_NONE,
 	.cecb_ver = CECB_VER_3,
 	.share_io = false,
-	.reg_tab_group = cec_reg_group_a1,
+	.reg_tab_group = cec_reg_group_a9,
 };
 #endif
 

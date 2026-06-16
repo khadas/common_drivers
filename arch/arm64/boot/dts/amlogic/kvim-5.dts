@@ -1388,7 +1388,7 @@
 };
 
 &pcie_phy1 {
-	status = "disabled";
+	status = "okay";
 };
 
 &pcie_phy2 {
@@ -1408,11 +1408,11 @@
 &pcie_b {
 	reset-gpio = <&gpioa 9 GPIO_ACTIVE_HIGH>;
 	/* reset-gpio = <&gpioz 15 GPIO_ACTIVE_HIGH>; // combphy */
-	max-link-speed=<1>;
+	max-link-speed=<3>;
 	phys = <&pcie_phy1>;
 	phy-names = "pcie-phy";
 	iommu-map = <0x0 &smmu 0x0 0x1000>;
-	status = "disabled";
+	status = "okay";
 };
 
 /* SDIO */

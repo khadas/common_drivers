@@ -3735,7 +3735,7 @@
 		status = "disabled";
 		wifi_pwm_tee;
 		irq_trigger_type = "IRQF_TRIGGER_LOW";
-		//wifi_static_buf = <0>;
+		wifi_static_buf = <2>;
 		//pinctrl-0 = <&pwm_k_pins>;
 		//pinctrl-names = "default";
 		pwm_channel1_conf {

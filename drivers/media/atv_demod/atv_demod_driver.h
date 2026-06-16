@@ -24,6 +24,7 @@ struct aml_atvdemod_device {
 
 	unsigned int if_freq;
 	unsigned int if_inv;
+	unsigned int agc_dir;
 	u64 std;
 	unsigned int audmode;
 	unsigned int sound_mode;

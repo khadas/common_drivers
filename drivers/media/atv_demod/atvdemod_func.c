@@ -95,6 +95,7 @@ unsigned int audio_nicam_delay = 100;
 unsigned int audio_atv_ov;
 unsigned int audio_atv_ov_flag;
 unsigned int audio_atv_ov_threshold = 0x10;
+unsigned int agc_target = 0x46;
 
 enum AUDIO_SCAN_ID {
 	ID_PAL_DK = 0,//6.5M
@@ -198,7 +199,8 @@ void atv_dmd_misc(void)
 	atv_dmd_wr_byte(APB_BLOCK_ADDR_VDAGC, 0x45, 0x90); /*zhuangwei*/
 
 	atv_dmd_wr_long(APB_BLOCK_ADDR_VDAGC, 0x44, 0x5c8808c1);/*zhuangwei*/
-	if (tuner_id == AM_TUNER_R840 || tuner_id == AM_TUNER_R842) {
+	if (tuner_id == AM_TUNER_R840 || tuner_id == AM_TUNER_R842 ||
+			tuner_id == AM_TUNER_CXD6866ER) {
 		/*zhuangwei*/
 		if (broad_std == AML_ATV_DEMOD_VIDEO_MODE_PROP_PAL_BG)
 			atv_dmd_wr_long(APB_BLOCK_ADDR_VDAGC, 0x3c, 0x32);
@@ -290,8 +292,8 @@ void atv_dmd_misc(void)
 		atv_dmd_wr_long(APB_BLOCK_ADDR_VDAGC, 0x0c, 0x387c0831);
 		atv_dmd_wr_long(APB_BLOCK_ADDR_CARR_RCVY, 0x24, 0xc020901);
 	} else {
-		if ((tuner_id == AM_TUNER_R840 || tuner_id == AM_TUNER_R842) &&
-		    non_std_en == 4) {
+		if ((tuner_id == AM_TUNER_R840 || tuner_id == AM_TUNER_R842 ||
+				tuner_id == AM_TUNER_CXD6866ER) && non_std_en == 4) {
 			/* Reduce target amplitude and response speed */
 			atv_dmd_wr_long(APB_BLOCK_ADDR_AGC_PWM, 0x08,
 					0x17070200);
@@ -630,6 +632,7 @@ void configure_receiver(int Broadcast_Standard, unsigned int Tuner_IF_Frequency,
 	int gd_coeff[6] = { 0 };
 	int gd_bypass = 0;
 	int tuner_id = amlatvdemod_devp->tuner_id;
+	unsigned long tmp_data = 0;
 
 	if ((Broadcast_Standard == AML_ATV_DEMOD_VIDEO_MODE_PROP_NTSC) ||
 		(Broadcast_Standard == AML_ATV_DEMOD_VIDEO_MODE_PROP_NTSC_J) ||
@@ -1081,7 +1084,8 @@ void configure_receiver(int Broadcast_Standard, unsigned int Tuner_IF_Frequency,
 		atv_dmd_wr_long(APB_BLOCK_ADDR_ADC_SE, 0x0, 0x03180e0f);
 	else
 		atv_dmd_wr_long(APB_BLOCK_ADDR_ADC_SE, 0x0, 0x03150e0f);
-	if (tuner_id == AM_TUNER_R840 || tuner_id == AM_TUNER_R842) {
+	if (tuner_id == AM_TUNER_R840 || tuner_id == AM_TUNER_R842 ||
+			tuner_id == AM_TUNER_CXD6866ER) {
 		/*config pwm for tuner r840*/
 		atv_dmd_wr_byte(APB_BLOCK_ADDR_ADC_SE, 1, 0xf);
 	}
@@ -1348,7 +1352,8 @@ void configure_receiver(int Broadcast_Standard, unsigned int Tuner_IF_Frequency,
 	atv_dmd_wr_long(APB_BLOCK_ADDR_AGC_PWM, 0x04, 0xc8);
 	/*26 dB dynamic range*/
 	atv_dmd_wr_byte(APB_BLOCK_ADDR_AGC_PWM, 0x09, 0xa);
-	if (tuner_id == AM_TUNER_R840 || tuner_id == AM_TUNER_R842) {
+	if (tuner_id == AM_TUNER_R840 || tuner_id == AM_TUNER_R842 ||
+			tuner_id == AM_TUNER_CXD6866ER) {
 		if (atvdemod_agc_new) {
 			atv_dmd_wr_long(APB_BLOCK_ADDR_AGC_PWM, 0x10, 0x11020);
 			/* target: 0x20, kp: 8. */
@@ -1361,6 +1366,15 @@ void configure_receiver(int Broadcast_Standard, unsigned int Tuner_IF_Frequency,
 			atv_dmd_wr_long(APB_BLOCK_ADDR_AGC_PWM, 0x08, 0x46180200);
 			/* atv_dmd_wr_byte(APB_BLOCK_ADDR_ADC_SE,1,0xf);//Kd = 0xf */
 		}
+
+		if (amlatvdemod_devp->agc_dir)
+			atv_dmd_wr_long(APB_BLOCK_ADDR_AGC_PWM, 0x10,
+				atv_dmd_rd_long(APB_BLOCK_ADDR_AGC_PWM, 0x10) | (1 << 20));
+
+		//adjust agc_target
+		tmp_data = atv_dmd_rd_long(APB_BLOCK_ADDR_AGC_PWM, 0x08);
+		atv_dmd_wr_long(APB_BLOCK_ADDR_AGC_PWM, 0x08,
+				(tmp_data & 0xffffff) | ((agc_target & 0xff) << 24));
 	}
 }
 
@@ -2002,12 +2016,14 @@ int atvdemod_init(struct atv_demod_priv *priv)
 	if (amlatvdemod_devp->std != p->param.std ||
 		amlatvdemod_devp->audmode != p->param.audmode ||
 		amlatvdemod_devp->if_freq != p->if_freq ||
+		amlatvdemod_devp->agc_dir != p->agc_dir ||
 		amlatvdemod_devp->if_inv != p->if_inv || force_set) {
 
 		amlatvdemod_devp->std = p->param.std;
 		amlatvdemod_devp->audmode = p->param.audmode;
 		amlatvdemod_devp->if_freq = p->if_freq;
 		amlatvdemod_devp->if_inv = p->if_inv;
+		amlatvdemod_devp->agc_dir = p->agc_dir;
 
 		atv_dmd_set_std(p->param.std, p->param.audmode);
 

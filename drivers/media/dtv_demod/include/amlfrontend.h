@@ -244,6 +244,7 @@
 /*  V4.1.019 fix dvbs unicable/diseqc/lnb cmd and timing */
 /*  V4.1.020 compatible dvbs unicable device polarity when blindscan */
 /*  V4.1.021 fix coverity */
+/*  V4.1.022 adapt tuner cxd6866er/si2190 */
 /****************************************************/
 /****************************************************************/
 /*               AMLDTVDEMOD_VER  Description:                  */
@@ -260,8 +261,8 @@
 /*->The last four digits indicate the release time              */
 /****************************************************************/
 #define KERNEL_4_9_EN		1
-#define AMLDTVDEMOD_VER "V4.1.021"
-#define DTVDEMOD_VER	"2026/06/15 fix coverity"
+#define AMLDTVDEMOD_VER "V4.1.022"
+#define DTVDEMOD_VER	"2026/06/16 adapt tuner cxd6866er/si2190"
 #define AMLDTVDEMOD_T2_FW_VER "v1059.20250521"
 #define DEMOD_DEVICE_NAME  "dtvdemod"
 

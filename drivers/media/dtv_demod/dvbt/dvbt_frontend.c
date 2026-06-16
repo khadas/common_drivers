@@ -822,6 +822,8 @@ int dvbt_set_frontend(struct dvb_frontend *fe)
 	/*struct aml_demod_sts demod_sts;*/
 	struct aml_demod_dvbt param;
 	struct aml_dtvdemod *demod = (struct aml_dtvdemod *)fe->demodulator_priv;
+	struct amldtvdemod_device_s *devp = (struct amldtvdemod_device_s *)demod->priv;
+	unsigned int tuner_if[3] = {0};
 
 	PR_INFO("%s [id %d]: delsys:%d, freq:%d, symbol_rate:%d, bw:%d, modul:%d, invert:%d\n",
 			__func__, demod->id, c->delivery_system, c->frequency, c->symbol_rate,
@@ -838,6 +840,14 @@ int dvbt_set_frontend(struct dvb_frontend *fe)
 	real_para_clear(&demod->real_para);
 
 	tuner_set_params(fe);
+
+	if (fe->ops.tuner_ops.get_if_frequency)
+		fe->ops.tuner_ops.get_if_frequency(fe, tuner_if);
+
+	if (tuner_if[1])
+		demod->demod_status.ch_if = tuner_if[1] / 1000; //KHz
+
+	devp->agc_direction = tuner_if[2];
 
 	dvbt_set_ch(demod, &param, fe);
 	demod->time_start = jiffies_to_msecs(jiffies);

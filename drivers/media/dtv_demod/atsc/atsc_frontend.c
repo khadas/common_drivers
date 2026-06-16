@@ -216,7 +216,7 @@ int gxtv_demod_atsc_set_frontend(struct dvb_frontend *fe)
 	struct aml_demod_atsc param_atsc;
 	union ATSC_DEMOD_REG_0X6A_BITS val_0x6a;
 	/*[0]: spectrum inverse(1),normal(0); [1]:if_frequency*/
-	unsigned int tuner_freq[2] = {0};
+	unsigned int tuner_freq[3] = {0};
 	enum fe_delivery_system delsys = demod->last_delsys;
 
 	PR_INFO("%s [id %d]: delsys:%d, freq:%d, symbol_rate:%d, bw:%d, modul:%d, invert:%d\n",
@@ -244,6 +244,9 @@ int gxtv_demod_atsc_set_frontend(struct dvb_frontend *fe)
 				atsc_write_reg_v4(ATSC_DEMOD_REG_0X56, 0x4);
 			else
 				atsc_write_reg_v4(ATSC_DEMOD_REG_0X56, 0x0);
+
+			if (tuner_freq[2] == 1)
+				atsc_write_reg_bits_v4(0x41, 1, 4, 1);
 
 			if (tuner_find_by_name(fe, "r842")) {
 				/* adjust IF AGC bandwidth, default 0x40208007. */
@@ -306,6 +309,10 @@ int gxtv_demod_atsc_set_frontend(struct dvb_frontend *fe)
 					/* bit[0:27]: 4.57M / 24M * 2^28 */
 					if (demod_chip_after_eq(DTVDEMOD_HW_T6X))
 						front_write_reg(0x27, 0x830bf258);
+				} else if (tuner_find_by_name(fe, "cxd6866er") &&
+						tuner_freq[1] == 3700 * 1000) {
+					demod->demod_status.ch_if = 3700;
+					atsc_write_reg_v4(ATSC_DEMOD_REG_0X54, 0x13bbbb);
 				} else {
 					//5M IF, 2^23 * IF / Fs.
 					atsc_write_reg_v4(ATSC_DEMOD_REG_0X54,

@@ -87,6 +87,7 @@ int gxtv_demod_j83b_set_frontend(struct dvb_frontend *fe)
 	struct dtv_frontend_properties *c = &fe->dtv_property_cache;
 	struct aml_demod_dvbc param_j83b;
 	int nco_rate;
+	unsigned int tuner_if[3] = {0};
 
 	PR_INFO("%s [id %d]: delsys:%d, freq:%d, symbol_rate:%d, bw:%d, modul:%d, invert:%d\n",
 			__func__, demod->id, c->delivery_system, c->frequency, c->symbol_rate,
@@ -141,6 +142,12 @@ int gxtv_demod_j83b_set_frontend(struct dvb_frontend *fe)
 			param_j83b.symb_rate = 5057;
 			demod->auto_qam_mode = param_j83b.mode;
 		}
+
+		if (fe->ops.tuner_ops.get_if_frequency)
+			fe->ops.tuner_ops.get_if_frequency(fe, tuner_if);
+
+		if (tuner_if[1])
+			demod->demod_status.ch_if = tuner_if[1] / 1000; //KHz
 
 		dvbc_set_ch(demod, &param_j83b, fe);
 

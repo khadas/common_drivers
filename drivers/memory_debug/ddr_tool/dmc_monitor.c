@@ -670,6 +670,7 @@ static u64 get_other_dev_mask(void)
 		    strstr(dmc_mon->port[i].port_name, "TEST") ||
 		    strstr(dmc_mon->port[i].port_name, "AMFC") ||
 		    strstr(dmc_mon->port[i].port_name, "MTE") ||
+		    strstr(dmc_mon->port[i].port_name, "SDIO") ||
 		    strstr(dmc_mon->port[i].port_name, "NNA"))
 			continue;
 

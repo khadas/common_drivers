@@ -87,7 +87,8 @@
 /* 2025/11/26 --- V6.01 --- implement module debug parameter */
 /* 2026/03/30 --- V6.02 --- fix scan code test. */
 /* 2026/05/30 --- V6.03 --- fix coverity. */
-#define AMLATVDEMOD_VER "V6.03"
+/* 2026/06/16 --- V6.04 --- adapt cxd6866er/si2190 tuner */
+#define AMLATVDEMOD_VER "V6.04"
 
 #define ATVDEMOD_ATTR_DEFINE()	\
 	ATVDEMOD_ATTR_ADD(reg_23cf, u32)	\
@@ -176,7 +177,8 @@
 	ATVDEMOD_ATTR_ADD(afc_default, int)	\
 	ATVDEMOD_ATTR_ADD(snr_threshold, int)	\
 	ATVDEMOD_ATTR_ADD(snr_val, int)	\
-	ATVDEMOD_ATTR_ADD(tuner_rssi, int)
+	ATVDEMOD_ATTR_ADD(tuner_rssi, int)	\
+	ATVDEMOD_ATTR_ADD(agc_target, u32)
 
 struct aml_atvdemod_device *amlatvdemod_devp;
 
@@ -570,6 +572,8 @@ static ssize_t atvdemod_debug_show(const struct class *class,
 			dev->if_freq);
 	len += sprintf(buff + len, "if_inv:%d\n",
 			dev->if_inv);
+	len += sprintf(buff + len, "agc_dir:%d\n", dev->agc_dir);
+	len += sprintf(buff + len, "agc_target:%#x\n", agc_target);
 	len += sprintf(buff + len, "fre_offset:%d\n",
 			dev->fre_offset);
 	len += sprintf(buff + len, "version:%s\n",
@@ -649,6 +653,9 @@ int aml_atvdemod_attach_tuner(struct aml_atvdemod_device *dev)
 
 	fe = &dev->v4l2_fe.fe;
 	priv = fe->analog_demod_priv;
+	if (!priv)
+		return -EFAULT;
+
 	p = dvb_tuner_attach(fe);
 	if (p != NULL) {
 		dev->tuner_attached = true;

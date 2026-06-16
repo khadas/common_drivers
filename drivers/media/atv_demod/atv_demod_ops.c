@@ -300,7 +300,7 @@ static void atv_demod_set_params(struct dvb_frontend *fe,
 		struct analog_parameters *params)
 {
 	int ret = -1;
-	u32 if_info[2] = { 0, 0 };
+	u32 if_info[3] = {0};
 	struct atv_demod_priv *priv = fe->analog_demod_priv;
 	struct atv_demod_parameters *p = NULL;
 	struct analog_parameters ptuner = { 0 };
@@ -349,6 +349,10 @@ static void atv_demod_set_params(struct dvb_frontend *fe,
 
 	p->if_inv = if_info[0];
 	p->if_freq = if_info[1];
+	p->agc_dir = if_info[2];
+
+	pr_dbg("%s: if_inv %d, if_freq %d, agc_dir %d\n", __func__,
+			p->if_inv, p->if_freq, p->agc_dir);
 
 	atvdemod_init(priv);
 
@@ -733,7 +737,9 @@ static void atvdemod_fe_try_analog_format(struct v4l2_frontend *v4l2_fe,
 					params.mode = p->afc_range;
 					params.audmode = p->audmode;
 					params.std = p->std;
-					fe->ops.analog_ops.set_params(fe, &params);
+					if (fe->ops.analog_ops.set_params)
+						fe->ops.analog_ops.set_params(fe, &params);
+
 					usleep_range(50 * 1000, 50 * 1000 + 100);
 					aml_fe_hook_call_set_mode(DEMOD_IS_PAL);
 				}
@@ -773,8 +779,8 @@ static void atvdemod_fe_try_analog_format(struct v4l2_frontend *v4l2_fe,
 			params.mode = p->afc_range;
 			params.audmode = p->audmode;
 			params.std = p->std;
-
-			fe->ops.analog_ops.set_params(fe, &params);
+			if (fe->ops.analog_ops.set_params)
+				fe->ops.analog_ops.set_params(fe, &params);
 
 			usleep_range(20 * 1000, 20 * 1000 + 100);
 		}

@@ -109,8 +109,8 @@ static void atv_demod_afc_do_work_pre(struct atv_demod_afc *afc)
 
 		if (tuner_id == AM_TUNER_MXL661)
 			usleep_range(30 * 1000, 30 * 1000 + 100);
-		else if (tuner_id == AM_TUNER_R840 ||
-				tuner_id == AM_TUNER_R842)
+		else if (tuner_id == AM_TUNER_R840 || tuner_id == AM_TUNER_R842 ||
+				tuner_id == AM_TUNER_CXD6866ER)
 			usleep_range(40 * 1000, 40 * 1000 + 100);
 		else if (tuner_id == AM_TUNER_ATBM2040 ||
 				tuner_id == AM_TUNER_ATBM253)
@@ -212,8 +212,8 @@ void atv_demod_afc_do_work(struct work_struct *work)
 
 		if (tuner_id == AM_TUNER_MXL661)
 			usleep_range(30 * 1000, 30 * 1000 + 100);
-		else if (tuner_id == AM_TUNER_R840 ||
-				tuner_id == AM_TUNER_R842)
+		else if (tuner_id == AM_TUNER_R840 || tuner_id == AM_TUNER_R842 ||
+				tuner_id == AM_TUNER_CXD6866ER)
 			usleep_range(40 * 1000, 40 * 1000 + 100);
 		else if (tuner_id == AM_TUNER_ATBM2040 ||
 				tuner_id == AM_TUNER_ATBM253)
@@ -247,8 +247,8 @@ void atv_demod_afc_do_work(struct work_struct *work)
 
 			if (tuner_id == AM_TUNER_MXL661)
 				usleep_range(30 * 1000, 30 * 1000 + 100);
-			else if (tuner_id == AM_TUNER_R840 ||
-					tuner_id == AM_TUNER_R842)
+			else if (tuner_id == AM_TUNER_R840 || tuner_id == AM_TUNER_R842 ||
+					tuner_id == AM_TUNER_CXD6866ER)
 				usleep_range(40 * 1000, 40 * 1000 + 100);
 			else if (tuner_id == AM_TUNER_ATBM2040 ||
 					tuner_id == AM_TUNER_ATBM253)
@@ -278,8 +278,8 @@ void atv_demod_afc_do_work(struct work_struct *work)
 
 		if (tuner_id == AM_TUNER_MXL661)
 			usleep_range(30 * 1000, 30 * 1000 + 100);
-		else if (tuner_id == AM_TUNER_R840 ||
-				tuner_id == AM_TUNER_R842)
+		else if (tuner_id == AM_TUNER_R840 || tuner_id == AM_TUNER_R842 ||
+				tuner_id == AM_TUNER_CXD6866ER)
 			usleep_range(40 * 1000, 40 * 1000 + 100);
 		else if (tuner_id == AM_TUNER_ATBM2040 ||
 				tuner_id == AM_TUNER_ATBM253)

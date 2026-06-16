@@ -61,6 +61,7 @@ struct atv_demod_parameters {
 	unsigned int tuner_id;
 	unsigned int if_freq;
 	unsigned int if_inv;
+	unsigned int agc_dir;
 	unsigned int reserved;
 };
 

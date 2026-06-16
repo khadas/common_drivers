@@ -502,22 +502,16 @@ void lcd_set_clk(struct aml_lcd_drv_s *pdrv)
 	if (!cconf || !cconf->data)
 		return;
 
-	if (lcd_pxp_mode) {
-		if (cconf->data->vclk_crt_set)
-			cconf->data->vclk_crt_set(pdrv);
-		return;
-	}
-
 	mutex_lock(&lcd_clk_mutex);
 lcd_set_clk_retry:
 	if (cconf->data->clk_set)
 		cconf->data->clk_set(pdrv);
-	if (cconf->data->vclk_crt_set)
-		cconf->data->vclk_crt_set(pdrv);
-	usleep_range(10000, 10001);
+	if (lcd_pxp_mode)
+		goto lcd_set_clk_end;
+	usleep_range(10000, 10050);
 
 	while (lcd_clk_msr_check(pdrv)) {
-		if (cnt++ >= 5) {
+		if (cnt++ >= 3) {
 			LCD_ERR(pdrv, "%s timeout", __func__);
 			break;
 		}
@@ -532,6 +526,8 @@ lcd_set_clk_retry:
 		lcd_phy_reset(pdrv);
 		lcd_dphy_ctrl_set(pdrv, 1);
 	}
+
+lcd_set_clk_end:
 	mutex_unlock(&lcd_clk_mutex);
 
 	LCD_DBG(pdrv, "set_clk: status:0x%x", pdrv->status);

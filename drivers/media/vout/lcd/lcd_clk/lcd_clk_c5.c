@@ -58,13 +58,6 @@ set_pll_retry:
 	}
 }
 
-static void lcd_clk_set_c5(struct aml_lcd_drv_s *pdrv)
-{
-	/* gp0 used by emmc, no permission for gp1, used fix clk */
-	lcd_set_pll(pdrv);
-	// lcd_set_fclk_div(pdrv);
-}
-
 static void lcd_set_vid_pll_div_c5(struct aml_lcd_drv_s *pdrv)
 {
 	struct lcd_clk_config_s *cconf;
@@ -107,13 +100,21 @@ static void lcd_set_vclk_crt_c5(struct aml_lcd_drv_s *pdrv)  /* from c3 */
 	cconf = get_lcd_clk_config(pdrv);
 	if (!cconf)
 		return;
-	// lcd_set_fclk_div(pdrv);
-	lcd_set_vid_pll_div_c5(pdrv);
 
 	// /* cts_vout_clk */
 	lcd_clk_setb(CLKCTRL_VOUTENC_CLK_CTRL_C5, (cconf->xd - 1), 16, 7);
 	lcd_clk_setb(CLKCTRL_VOUTENC_CLK_CTRL_C5, cconf->data->vclk_sel, 25, 3);
 	lcd_clk_setb(CLKCTRL_VOUTENC_CLK_CTRL_C5, 1, 24, 1);  /* cts_vout_mclk en */
+}
+
+static void lcd_clk_set_c5(struct aml_lcd_drv_s *pdrv)
+{
+	/* gp0 used by emmc, no permission for gp1, used fix clk */
+	lcd_set_pll(pdrv);
+	// lcd_set_fclk_div(pdrv);
+	lcd_set_vid_pll_div_c5(pdrv);
+
+	lcd_set_vclk_crt_c5(pdrv);
 }
 
 static void lcd_clk_disable_c5(struct aml_lcd_drv_s *pdrv)
@@ -258,7 +259,6 @@ static struct lcd_clk_data_s lcd_clk_data_c5 = {
 	.pll_hz_get = NULL,
 	.pll_reset = NULL,
 	.clk_set = lcd_clk_set_c5,
-	.vclk_crt_set = lcd_set_vclk_crt_c5,
 	.clk_disable = lcd_clk_disable_c5,
 	.mlvds_clk_phase_set = NULL,
 	.clk_set_dummy = NULL,

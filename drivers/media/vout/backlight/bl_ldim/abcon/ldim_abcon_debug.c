@@ -68,19 +68,19 @@ static ssize_t abcon_show(const struct class *class, const struct class_attribut
 
 	if (attr && attr->attr.name && !strcmp(attr->attr.name, "abcon_status")) {
 		len = sprintf(buf,
-			"ch_mapping_paddr=0x%llx, ch_mapping=0x%px\n"
-			"ldc_seg_paddr=0x%llx, ldc_seg=0x%px\n"
-			"swduty_paddr=0x%llx, swduty=0x%px\n"
-			"wseg_paddr=0x%llx, wseg=0x%px\n"
-			"rseg_paddr=0x%llx, rseg=0x%px\n"
+			"ch_mapping_paddr=0x%pa, ch_mapping=0x%px\n"
+			"ldc_seg_paddr=0x%pa, ldc_seg=0x%px\n"
+			"swduty_paddr=0x%pa, swduty=0x%px\n"
+			"wseg_paddr=0x%pa, wseg=0x%px\n"
+			"rseg_paddr=0x%pa, rseg=0x%px\n"
 			"act_lane=%d\n"
 			"max_lane_dim=%d\n"
 			"autotrans_ready=%d\n",
-			(u64)abcon_mem.ch_mapping_paddr, abcon_mem.ch_mapping,
-			(u64)abcon_mem.ldc_seg_paddr, abcon_mem.ldc_seg,
-			(u64)abcon_mem.swduty_paddr, abcon_mem.swduty,
-			(u64)abcon_mem.wseg_paddr, abcon_mem.wseg,
-			(u64)abcon_mem.rseg_paddr, abcon_mem.rseg,
+			&abcon_mem.ch_mapping_paddr, abcon_mem.ch_mapping,
+			&abcon_mem.ldc_seg_paddr, abcon_mem.ldc_seg,
+			&abcon_mem.swduty_paddr, abcon_mem.swduty,
+			&abcon_mem.wseg_paddr, abcon_mem.wseg,
+			&abcon_mem.rseg_paddr, abcon_mem.rseg,
 			abcon->act_lane,
 			abcon->max_lane_dim,
 			abcon->autotrans_ready);
@@ -136,7 +136,7 @@ static ssize_t abcon_debug_store(const struct class *class, const struct class_a
 				goto abcon_debug_store_err;
 			abcon_mem.base_paddr = val;
 		}
-		ABCONPR("base_paddr = 0x%llx\n", (u64)abcon_mem.base_paddr);
+		ABCONPR("base_paddr = 0x%pa\n", &abcon_mem.base_paddr);
 	} else if (!strcmp(parm[0], "tx_clk")) {
 		if (parm[1]) {
 			if (kstrtouint(parm[1], 0, &val) < 0)

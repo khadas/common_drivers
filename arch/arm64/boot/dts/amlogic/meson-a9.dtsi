@@ -2621,6 +2621,7 @@
 				status = "disabled";
 
 				external_phy_a: ethernet-phy@0 {
+						compatible = "ethernet-phy-id001c.c916";
 						reg = <0>;
 						max-speed = <1000>;
 

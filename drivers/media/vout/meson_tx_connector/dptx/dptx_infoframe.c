@@ -63,6 +63,24 @@ void dptx_avi_infoframe_set(struct dptx_hw_common *hw_comm, u8 vc_id, struct avi
 	dptx_infoframe_send(hw_comm, vc_id, INFOFRAME_TYPE_AVI, (u8 *)&sdp_info);
 }
 
+/* note that pb[0] is checksum byte, only for test currently */
+void dptx_allm_vsif_rawset(struct dptx_hw_common *hw_comm, u8 vc_id, u8 *hb, u8 *pb)
+{
+	struct dp_sdp sdp_info;
+
+	if (!hb || !pb) {
+		dptx_infoframe_send(hw_comm, vc_id, INFOFRAME_TYPE_VENDOR, NULL);
+		return;
+	}
+
+	memset(&sdp_info, 0, sizeof(sdp_info));
+	dptx_construct_sdp_header(&sdp_info.sdp_header, INFOFRAME_TYPE_VENDOR);
+	sdp_info.data[0] = hb[1];
+	sdp_info.data[1] = hb[2];
+	memcpy(&sdp_info.data[2], pb + 1, AVI_INFOFRAME_SIZE);
+	dptx_infoframe_send(hw_comm, vc_id, INFOFRAME_TYPE_VENDOR, (u8 *)&sdp_info);
+}
+
 /* note that pb[0] is checksum byte */
 void dptx_avi_infoframe_rawset(struct dptx_hw_common *hw_comm, u8 vc_id, u8 *hb, u8 *pb)
 {
@@ -159,6 +177,24 @@ void dptx_audio_infoframe_rawset(struct dptx_hw_common *hw_comm, u8 vc_id, u8 *h
 	dptx_construct_sdp_header(&sdp_info.sdp_header, INFOFRAME_TYPE_AUDIO);
 	memcpy(&sdp_info.data, pb + 1, AUDIO_INFOFRAME_SIZE); /* ignore the checksum */
 	dptx_infoframe_send(hw_comm, vc_id, INFOFRAME_TYPE_AUDIO, (u8 *)&sdp_info);
+}
+
+/* note that pb[0] is checksum byte, only for test currently */
+void dptx_hdr10p_vsif_rawset(struct dptx_hw_common *hw_comm, u8 vc_id, u8 *hb, u8 *pb)
+{
+	struct dp_sdp sdp_info;
+
+	if (!hb || !pb) {
+		dptx_infoframe_send(hw_comm, vc_id, INFOFRAME_TYPE_MPEG_SOURCE, NULL);
+		return;
+	}
+
+	memset(&sdp_info, 0, sizeof(sdp_info));
+	dptx_construct_sdp_header(&sdp_info.sdp_header, INFOFRAME_TYPE_VENDOR);
+	sdp_info.data[0] = hb[1];
+	sdp_info.data[1] = hb[2];
+	memcpy(&sdp_info.data[2], pb + 1, HDR10P_VSIF_SIZE);
+	dptx_infoframe_send(hw_comm, vc_id, INFOFRAME_TYPE_MPEG_SOURCE, (u8 *)&sdp_info);
 }
 
 void dptx_drm_infoframe_set(struct dptx_hw_common *hw_comm, u8 vc_id, struct drm_infoframe *info)

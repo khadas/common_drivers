@@ -799,8 +799,21 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 			&tx_dev->sw_fmt_para.vc_id, NULL);
 	} else if (token && strncmp(token, "sdp_info", 8) == 0) {
 		token = strsep(&cur, delim);
-		if (token && strncmp(token, "vsif", 4) == 0) {
-			DPTX_INFO("not supported currently\n");
+		if (token && strncmp(token, "allm_vsif", 9) == 0) {
+			u8 hb[3] = {0x81, 0x01, 0x05};
+			/* 0x7d is checksum byte, avi payload byte length = 5 */
+			u8 pb[28] = {0x7d, 0xd8, 0x5d, 0xc4, 0x01, 0x02};
+
+			token = strsep(&cur, delim);
+			if (!token || kstrtouint(token, 16, &val) < 0)
+				return count;
+
+			if (val)
+				dptx_allm_vsif_rawset(tx_comm->hw_comm,
+					tx_dev->sw_fmt_para.vc_id, hb, pb);
+			else
+				dptx_allm_vsif_rawset(tx_comm->hw_comm,
+					tx_dev->sw_fmt_para.vc_id, NULL, NULL);
 		} else if (token && strncmp(token, "avi", 3) == 0) {
 			u8 hb[3] = {0x82, 0x02, 0x0d};
 			/* 0xcd is checksum byte, avi payload byte length = 13 */
@@ -869,6 +882,24 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 			else
 				dptx_drm_infoframe_set(tx_comm->hw_comm,
 					tx_dev->sw_fmt_para.vc_id, NULL);
+		} else if (token && strncmp(token, "hdr10p_vsif", 11) == 0) {
+			u8 hb[3] = {0x81, 0x01, 0x1b};
+			/* 0xaf is checksum byte, hdr10+ vsif payload byte length = 27 */
+			u8 pb[28] = {0xaf, 0x8b, 0x84, 0x90, 0x16, 0x01, 0x00,
+				0x00, 0x00, 0x00, 0x00, 0x01, 0x02, 0x03,
+				0x08, 0x30, 0x00, 0x00, 0x40, 0x80, 0xc0,
+				0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40};
+
+			token = strsep(&cur, delim);
+			if (!token || kstrtouint(token, 16, &val) < 0)
+				return count;
+
+			if (val)
+				dptx_hdr10p_vsif_rawset(tx_comm->hw_comm,
+					tx_dev->sw_fmt_para.vc_id, hb, pb);
+			else
+				dptx_hdr10p_vsif_rawset(tx_comm->hw_comm,
+					tx_dev->sw_fmt_para.vc_id, NULL, NULL);
 		}
 		DPTX_INFO("set sdp info test\n");
 	} else if (token && strncmp(token, "hdr", 3) == 0) {

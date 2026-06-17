@@ -89,6 +89,7 @@ enum operation_mode {
 u32 dptx_calc_bpp(enum colorimetry_format color, u8 colordepth);
 u8 dptx_get_color_component_cnt(enum colorimetry_format color);
 u8 dptx_get_mapped_bpc(enum hdmi_color_depth cd);
+void dptx_allm_vsif_rawset(struct dptx_hw_common *hw_comm, u8 vc_id, u8 *hb, u8 *pb);
 void dptx_avi_infoframe_set(struct dptx_hw_common *hw_comm, u8 vc_id, struct avi_infoframe *info);
 void dptx_avi_infoframe_rawset(struct dptx_hw_common *hw_comm, u8 vc_id, u8 *hb, u8 *pb);
 void dptx_spd_infoframe_set(struct dptx_hw_common *hw_comm, u8 vc_id, struct spd_infoframe *info);
@@ -96,6 +97,7 @@ void dptx_spd_infoframe_rawset(struct dptx_hw_common *hw_comm, u8 vc_id, u8 *hb,
 void dptx_audio_infoframe_set(struct dptx_hw_common *hw_comm, u8 vc_id,
 	struct audio_infoframe *info);
 void dptx_audio_infoframe_rawset(struct dptx_hw_common *hw_comm, u8 vc_id, u8 *hb, u8 *pb);
+void dptx_hdr10p_vsif_rawset(struct dptx_hw_common *hw_comm, u8 vc_id, u8 *hb, u8 *pb);
 void dptx_drm_infoframe_set(struct dptx_hw_common *hw_comm, u8 vc_id, struct drm_infoframe *info);
 void dptx_drm_infoframe_rawset(struct dptx_hw_common *hw_comm, u8 vc_id, u8 *hb, u8 *pb);
 void dptx_construct_sdp_header(struct dp_sdp_header *header, enum infoframe_type type);

@@ -2075,9 +2075,9 @@ void irq_pre_vs(void)
 	display_ready = hw_dpss_dpe_info_cfg(prm_top, src0_disp_obuf_rdy);
 	fallback_st = state_st->force_disable_check_fallback ? 0 : state_st->check_fallback;
 
-	if (state_st->enable_mc_cnt != 0) {
+	if (state_st->enable_mc_cnt != 0 && state_st->dae0_light_chg_done) {
 		state_st->enable_mc_cnt--;
-		if (state_st->enable_mc_cnt == dpss_dbg_dae0_byp_cnt)
+		if (state_st->enable_mc_cnt == 10)
 			state_st->trig_pos_chg = false;
 		if (state_st->enable_mc_cnt == 0)
 			state_st->mc_byp_switch_off = true;
@@ -2120,7 +2120,7 @@ void irq_pre_vs(void)
 		if (mc_bypass_st != 3)
 			DBG_WARN("mc not bypass\n");
 		state_st->mc_byp_switch_on = false;
-		state_st->enable_mc_cnt = dpss_dbg_dae0_byp_cnt + 10;
+		state_st->enable_mc_cnt = 20;
 		state_st->need_chg_trig_pos = false;
 		if (pps_out_w) {
 			frc_top->hsize = prm_top->is_pps ? pps_out_w : prm_top->frm_hsize;
@@ -2828,6 +2828,7 @@ void irq_dae0(void)
 		pre_org_hsize = prm_top->org_hsize;
 		pre_org_vsize = prm_top->org_vsize;
 		prm_top->trig_byp_dae0 = false;
+		state_st->dae0_light_chg_done = false;
 		dae0_byp_cnt = dpss_dbg_dae0_byp_cnt;
 
 		//frc_top->fw_pause = 1;
@@ -2842,6 +2843,7 @@ void irq_dae0(void)
 		dbg_h2("trig byp dae0 cnt:%d\n", dae0_byp_cnt);
 		if (!dae0_byp_cnt) {
 			prm_top->frc_me_en = state_st->cur_frc_me_en;
+			state_st->dae0_light_chg_done = true;
 			//frc_top->fw_pause = state_st->cur_fw_pause;
 			dbg_h2("frc_me_en=%d fw_pause=%d\n",
 				prm_top->frc_me_en, frc_top->fw_pause);

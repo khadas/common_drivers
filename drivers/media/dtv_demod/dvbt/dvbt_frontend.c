@@ -865,6 +865,7 @@ int dvbt2_set_frontend(struct dvb_frontend *fe)
 	struct amldtvdemod_device_s *devp = (struct amldtvdemod_device_s *)demod->priv;
 	unsigned int abus_en_dly = 0, top_saved = 0;
 	int retry_count = 2;
+	unsigned int tuner_if[3] = {0};
 
 	PR_INFO("%s [id %d]: delsys:%d, freq:%d, symbol_rate:%d, bw:%d, modul:%d, invert:%d\n",
 			__func__, demod->id, c->delivery_system, c->frequency, c->symbol_rate,
@@ -936,6 +937,14 @@ int dvbt2_set_frontend(struct dvb_frontend *fe)
 	}
 
 	tuner_set_params(fe);
+
+	if (fe->ops.tuner_ops.get_if_frequency)
+		fe->ops.tuner_ops.get_if_frequency(fe, tuner_if);
+
+	if (tuner_if[1])
+		demod->demod_status.ch_if = tuner_if[1] / 1000; //KHz
+
+	devp->agc_direction = tuner_if[2];
 
 	/* wait tuner stable */
 	msleep(30);

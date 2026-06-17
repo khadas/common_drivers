@@ -506,9 +506,13 @@ void dvbc_reg_initial(struct aml_dtvdemod *demod, struct dvb_frontend *fe)
 				qam_read_reg(demod, 0x24) | (0x1 << 17));
 		}
 
+		if (tuner_find_by_name(fe, "cxd6866er"))
+			j83b_agc_target = 0xee;
+
 		if (tuner_find_by_name(fe, "r842") ||
 			tuner_find_by_name(fe, "r836") ||
-			tuner_find_by_name(fe, "r850")) {
+			tuner_find_by_name(fe, "r850") ||
+			tuner_find_by_name(fe, "cxd6866er")) {
 			if (demod->atsc_mode == QAM_64 || demod->atsc_mode == QAM_256 ||
 				demod->atsc_mode == QAM_AUTO)
 				qam_write_reg(demod, 0x25,
@@ -708,6 +712,12 @@ void dvbc_reg_initial(struct aml_dtvdemod *demod, struct dvb_frontend *fe)
 	qam_write_reg(demod, 0x3a, 0x4);
 	/*auto track*/
 	/*dvbc_set_auto_symtrack(demod); */
+	if (demod->demod_status.delsys == SYS_DVBC_ANNEX_B &&
+		tuner_find_by_name(fe, "cxd6866er") && demod->atsc_mode != QAM_64) {
+		qam_write_bits(demod, 0x24, 0x0, 17, 1);
+		qam_write_bits(demod, 0x24, 0x4, 23, 3);
+		qam_write_bits(demod, 0x24, 0x4, 26, 3);
+	}
 }
 
 #ifdef CONFIG_AMLOGIC_DEMOD_SUPPORT_DVBC

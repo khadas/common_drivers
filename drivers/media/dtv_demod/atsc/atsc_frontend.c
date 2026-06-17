@@ -56,6 +56,16 @@ unsigned char atsc_check_fsm = 3;
 unsigned int atsc_t_cfo_quality_limit = 40;
 unsigned int atsc_t_0x50_times_limit = 3;
 
+static unsigned int atsc_0xe3 = 0x5657d;//default 0x564ff;
+MODULE_PARM_DESC(atsc_0xe3, "");
+module_param(atsc_0xe3, uint, 0644);
+
+static bool atsc_top_agc = true;
+module_param(atsc_top_agc, bool, 0644);
+MODULE_PARM_DESC(atsc_top_agc, "");
+
+static bool first_enter_atsc;
+
 void gxtv_demod_atsc_release(struct dvb_frontend *fe)
 {
 }
@@ -167,6 +177,8 @@ int gxtv_demod_atsc_read_signal_strength(struct dvb_frontend *fe,
 		*strength += 8;
 	} else if (tuner_find_by_name(fe, "mxl661")) {
 		*strength += 3;
+	} else if (tuner_find_by_name(fe, "cxd6866er")) {
+		*strength += 7;
 	}
 
 	PR_ATSC("[id %d] strength %d dBm\n", demod->id, *strength);
@@ -218,7 +230,9 @@ int gxtv_demod_atsc_set_frontend(struct dvb_frontend *fe)
 	struct aml_demod_atsc param_atsc;
 	union ATSC_DEMOD_REG_0X6A_BITS val_0x6a;
 	/*[0]: spectrum inverse(1),normal(0); [1]:if_frequency*/
-	unsigned int tuner_freq[3] = {0};
+	unsigned int tuner_freq[3] = { 0, 0, 0 };
+	u64 temp = 0;
+	u32 reg_if = 0;
 	enum fe_delivery_system delsys = demod->last_delsys;
 
 	PR_INFO("%s [id %d]: delsys:%d, freq:%d, symbol_rate:%d, bw:%d, modul:%d, invert:%d\n",
@@ -234,123 +248,127 @@ int gxtv_demod_atsc_set_frontend(struct dvb_frontend *fe)
 
 	tuner_set_params(fe);
 
-	if (c->modulation > QAM_AUTO) {
-		if (fe->ops.tuner_ops.get_if_frequency)
-			fe->ops.tuner_ops.get_if_frequency(fe, tuner_freq);
+	if (fe->ops.tuner_ops.get_if_frequency)
+		fe->ops.tuner_ops.get_if_frequency(fe, tuner_freq);
 
-		if (demod_chip_after_eq(DTVDEMOD_HW_TL1)) {
-			/* bit0~3: AGC bandwidth select */
-			atsc_write_reg_v4(ATSC_DEMOD_REG_0X58, 0x528220d);
-			/*bit 2: invert spectrum, for r842 tuner AGC control*/
-			if (tuner_freq[0] == 1)
-				atsc_write_reg_v4(ATSC_DEMOD_REG_0X56, 0x4);
-			else
-				atsc_write_reg_v4(ATSC_DEMOD_REG_0X56, 0x0);
-
-			if (tuner_freq[2] == 1)
-				atsc_write_reg_bits_v4(0x41, 1, 4, 1);
-
-			if (tuner_find_by_name(fe, "r842")) {
-				/* adjust IF AGC bandwidth, default 0x40208007. */
-				/* for atsc agc speed test >= 85Hz. */
-				atsc_write_reg_v4(ATSC_AGC_REG_0X42, 0x40208003);
-
-				/* agc target */
-				if (demod_chip_after_eq(DTVDEMOD_HW_T5M))
-					atsc_write_reg_bits_v4(ATSC_AGC_REG_0X40,
-						atsc_agc_target ? atsc_agc_target : 0x1f, 0, 8);
-				else
-					atsc_write_reg_bits_v4(ATSC_AGC_REG_0X40,
-						atsc_agc_target ? atsc_agc_target : 0x28, 0, 8);
-			}
-
-			val_0x6a.bits = atsc_read_reg_v4(ATSC_DEMOD_REG_0X6A);
-			val_0x6a.b.peak_thd = 0x6;//Let CCFO Quality over 6
-			atsc_write_reg_v4(ATSC_DEMOD_REG_0X6A, val_0x6a.bits);
-			atsc_write_reg_v4(ATSC_EQ_REG_0XA5, 0x8c);
-			/* bit30: enable CCI */
-			atsc_write_reg_v4(ATSC_EQ_REG_0X92, 0x40000240);
-			if (demod_chip_eq(DTVDEMOD_HW_T6D)) {
-				//improve C/N
-				atsc_write_reg_v4(0xde, 0x8a0a0a0c);
-				atsc_write_reg_v4(0xdf, 0x4449);
-				atsc_write_reg_v4(0xdb, 0x80a0ff40);
-				atsc_write_reg_v4(0xdd, 0x2040600);
-				//dynamic echo
-				atsc_write_reg_v4(0x8a, 0x94000008);
-				//static echo
-				atsc_write_reg_v4(ATSC_EQ_REG_0X93, 0x90f0310);
-			} else if (demod_chip_after_eq(DTVDEMOD_HW_T6W)) {
-				//improve C/N
-				atsc_write_reg_v4(0xde, 0x94a5a9ac);
-				atsc_write_reg_v4(0xdf, 0x446459);
-				atsc_write_reg_v4(0xdb, 0x80a0ff40);
-				atsc_write_reg_v4(0xdd, 0x21a1fff);
-				atsc_write_reg_v4(0xa9, 0x44444);
-				//dynamic echo
-				atsc_write_reg_v4(0x8a, 0x94000008);
-				//static echo
-				atsc_write_reg_v4(ATSC_EQ_REG_0X93, 0x90f0310);
-			} else {
-				//static echo
-				atsc_write_reg_v4(ATSC_EQ_REG_0X93, 0x90f01A0);
-			}
-			/* clk recover confidence control */
-			atsc_write_reg_v4(ATSC_DEMOD_REG_0X5D, 0x14400202);
-			/* CW bin frequency */
-			atsc_write_reg_v4(ATSC_DEMOD_REG_0X61, 0x2ee);
-
-			if (demod->demod_status.adc_freq == ADC_CLK_24M) {
-				if (tuner_find_by_name(fe, "r842") &&
-					tuner_freq[1] == DEMOD_4_57M_IF * 1000) {
-					demod->demod_status.ch_if = DEMOD_4_57M_IF;
-					//4.57M IF, 2^23 * IF / Fs.
-					atsc_write_reg_v4(ATSC_DEMOD_REG_0X54,
-							0x185F92);
-					/* Int ( intermediate_freq / sampling_freq * 2^28 ) */
-					/* bit[0:27]: 4.57M / 24M * 2^28 */
-					if (demod_chip_after_eq(DTVDEMOD_HW_T6X))
-						front_write_reg(0x27, 0x830bf258);
-				} else if (tuner_find_by_name(fe, "cxd6866er") &&
-						tuner_freq[1] == 3700 * 1000) {
-					demod->demod_status.ch_if = 3700;
-					atsc_write_reg_v4(ATSC_DEMOD_REG_0X54, 0x13bbbb);
-				} else {
-					//5M IF, 2^23 * IF / Fs.
-					atsc_write_reg_v4(ATSC_DEMOD_REG_0X54,
-							0x1aaaaa);
-					/* Int ( intermediate_freq / sampling_freq * 2^28 ) */
-					/* bit[0:27]: 5M / 24M * 2^28 */
-					if (demod_chip_after_eq(DTVDEMOD_HW_T6X))
-						front_write_reg(0x27, 0x8caaaaab);
-				}
-
-				atsc_write_reg_v4(ATSC_DEMOD_REG_0X55,
-					0x3ae28d);
-
-				atsc_write_reg_v4(ATSC_DEMOD_REG_0X6E,
-					0x16e3600);
-			}
-
-			/*for timeshift mosaic issue*/
-			atsc_write_reg_v4(0x12, 0x18);
-			atsc_rst();
-			usleep_range(5000, 5001);
-			demod->last_status = 0;
-		} else {
-			/*demod_set_demod_reg(0x507, TXLX_ADC_REG6);*/
-			dd_hiu_reg_write(dig_clk->demod_clk_ctl, 0x507);
-			demod_set_mode_ts(demod, delsys);
-			param_atsc.ch_freq = c->frequency / 1000;
-			param_atsc.mode = c->modulation;
-			atsc_set_ch(demod, &param_atsc);
-
-			/* bit 2: invert spectrum, 0:normal, 1:invert */
-			if (tuner_freq[0] == 1)
-				atsc_write_reg(0x716, atsc_read_reg(0x716) | 0x4);
-			else
-				atsc_write_reg(0x716, atsc_read_reg(0x716) & ~0x4);
+	if (demod_chip_after_eq(DTVDEMOD_HW_TL1)) {
+		if (first_enter_atsc && tuner_find_by_name(fe, "cxd6866er")) {
+			atsc_write_reg_v4(ATSC_DEMOD_REG_0XE3, atsc_0xe3);
+			PR_DBG("set 0xe3: 0x%x\n", atsc_0xe3);
 		}
+
+		/* bit0~3: AGC bandwidth select */
+		atsc_write_reg_v4(ATSC_DEMOD_REG_0X58, 0x528220d);
+		/*bit 2: invert spectrum, for r842 tuner AGC control*/
+		if (tuner_freq[0])
+			atsc_write_reg_v4(ATSC_DEMOD_REG_0X56, 0x4);
+		else
+			atsc_write_reg_v4(ATSC_DEMOD_REG_0X56, 0x0);
+
+		// agc dir
+		if (tuner_freq[2])
+			atsc_write_reg_bits_v4(0x41, 1, 4, 1);
+		else
+			atsc_write_reg_bits_v4(0x41, 0, 4, 1);
+
+		if (tuner_find_by_name(fe, "r842") ||
+			tuner_find_by_name(fe, "cxd6866er")) {
+			/* adjust IF AGC bandwidth, default 0x40208007. */
+			/* for atsc agc speed test >= 85Hz. */
+			atsc_write_reg_v4(ATSC_AGC_REG_0X42, 0x40208003);
+
+			/* agc target */
+			if (demod_chip_after_eq(DTVDEMOD_HW_T5M))
+				atsc_write_reg_bits_v4(ATSC_AGC_REG_0X40,
+					atsc_agc_target ? atsc_agc_target : 0x1f, 0, 8);
+			else
+				atsc_write_reg_bits_v4(ATSC_AGC_REG_0X40,
+					atsc_agc_target ? atsc_agc_target : 0x28, 0, 8);
+		}
+
+		val_0x6a.bits = atsc_read_reg_v4(ATSC_DEMOD_REG_0X6A);
+		val_0x6a.b.peak_thd = 0x6;//Let CCFO Quality over 6
+		atsc_write_reg_v4(ATSC_DEMOD_REG_0X6A, val_0x6a.bits);
+		atsc_write_reg_v4(ATSC_EQ_REG_0XA5, 0x8c);
+		/* bit30: enable CCI */
+		atsc_write_reg_v4(ATSC_EQ_REG_0X92, 0x40000240);
+		if (demod_chip_eq(DTVDEMOD_HW_T6D)) {
+			//improve C/N
+			atsc_write_reg_v4(0xde, 0x8a0a0a0c);
+			atsc_write_reg_v4(0xdf, 0x4449);
+			atsc_write_reg_v4(0xdb, 0x80a0ff40);
+			atsc_write_reg_v4(0xdd, 0x2040600);
+			//dynamic echo
+			atsc_write_reg_v4(0x8a, 0x94000008);
+			//static echo
+			atsc_write_reg_v4(ATSC_EQ_REG_0X93, 0x90f0310);
+		} else if (demod_chip_after_eq(DTVDEMOD_HW_T6W)) {
+			//improve C/N
+			atsc_write_reg_v4(0xde, 0x94a5a9ac);
+			atsc_write_reg_v4(0xdf, 0x446459);
+			atsc_write_reg_v4(0xdb, 0x80a0ff40);
+			atsc_write_reg_v4(0xdd, 0x21a1fff);
+			atsc_write_reg_v4(0xa9, 0x44444);
+			//dynamic echo
+			atsc_write_reg_v4(0x8a, 0x94000008);
+			//static echo
+			atsc_write_reg_v4(ATSC_EQ_REG_0X93, 0x90f0310);
+		} else {
+			//static echo
+			atsc_write_reg_v4(ATSC_EQ_REG_0X93, 0x90f01A0);
+		}
+		/* clk recover confidence control */
+		atsc_write_reg_v4(ATSC_DEMOD_REG_0X5D, 0x14400202);
+		/* CW bin frequency */
+		atsc_write_reg_v4(ATSC_DEMOD_REG_0X61, 0x2ee);
+
+		if (demod->demod_status.adc_freq == ADC_CLK_24M) {
+			if (tuner_freq[1])
+				demod->demod_status.ch_if = tuner_freq[1] / 1000;
+
+			/* IF
+			 * 0x54: IF * 2^23 / 24.
+			 * 0x27[0:27]: IF * 2^28 / 24.
+			 *        0x54,     0x27
+			 * 4.57M: 0x185F92, 0x830bf258
+			 * 3.7M:  0x13bbbb, 0x82777777
+			 * 5M:    0x1aaaaa, 0x83555555
+			 */
+			temp = (u64)demod->demod_status.ch_if * (1ULL << 23);
+			reg_if = div_u64(temp, 24000);
+			atsc_write_reg_v4(ATSC_DEMOD_REG_0X54, reg_if & 0xffffffff);
+
+			if (demod_chip_after_eq(DTVDEMOD_HW_T6X)) {
+				temp = (u64)demod->demod_status.ch_if * (1ULL << 28);
+				reg_if = div_u64(temp, 24000);
+				front_write_reg(0x27, 0x80000000 | (reg_if & 0xffffffff));
+			}
+
+			atsc_write_reg_v4(ATSC_DEMOD_REG_0X55,
+				0x3ae28d);
+
+			atsc_write_reg_v4(ATSC_DEMOD_REG_0X6E,
+				0x16e3600);
+		}
+
+		/*for timeshift mosaic issue*/
+		atsc_write_reg_v4(0x12, 0x18);
+		atsc_rst();
+		usleep_range(5000, 5001);
+		demod->last_status = 0;
+	} else {
+		/*demod_set_demod_reg(0x507, TXLX_ADC_REG6);*/
+		dd_hiu_reg_write(dig_clk->demod_clk_ctl, 0x507);
+		demod_set_mode_ts(demod, delsys);
+		param_atsc.ch_freq = c->frequency / 1000;
+		param_atsc.mode = c->modulation;
+		atsc_set_ch(demod, &param_atsc);
+
+		/* bit 2: invert spectrum, 0:normal, 1:invert */
+		if (tuner_freq[0])
+			atsc_write_reg(0x716, atsc_read_reg(0x716) | 0x4);
+		else
+			atsc_write_reg(0x716, atsc_read_reg(0x716) & ~0x4);
 	}
 
 	if (demod_chip_after_eq(DTVDEMOD_HW_T6X)) {
@@ -688,6 +706,15 @@ finish:
 		PR_INFO("!!  >> %s << !!, freq=%d, time_passed=%d\n", *status == FE_TIMEDOUT ?
 			"UNLOCK" : "LOCK", c->frequency, demod->time_passed);
 		demod->last_status = *status;
+		if (first_enter_atsc && tuner_find_by_name(fe, "cxd6866er")) {
+			if (*status == FE_TIMEDOUT ||
+				(*status == FE_LOCKED &&
+				(atsc_read_reg_v4(0xcf) & 0x8000000) == 0x8000000)) {
+				atsc_write_reg_v4(ATSC_DEMOD_REG_0XE3, 0x5683d);
+				PR_DBG("reset 0xe3: 0x%x\n", 0x5683d);
+				first_enter_atsc = false;
+			}
+		}
 	}
 }
 
@@ -707,6 +734,11 @@ int gxtv_demod_atsc_tune(struct dvb_frontend *fe, bool re_tune,
 	*delay = HZ / 20;
 
 	if (re_tune) {
+		if (atsc_top_agc && first_enter_atsc &&
+			tuner_find_by_name(fe, "cxd6866er") &&
+			demod_chip_after_eq(DTVDEMOD_HW_T6D))
+			demod_enable_frontend_agc(demod, demod->demod_status.delsys, true);
+
 		demod->en_detect = 1; /*fist set*/
 		gxtv_demod_atsc_set_frontend(fe);
 
@@ -765,6 +797,7 @@ int dtvdemod_atsc_init(struct aml_dtvdemod *demod)
 	demod->demod_status.adc_freq = sys.adc_clk;
 	demod->demod_status.clk_freq = sys.demod_clk;
 	demod->last_status = 0;
+	first_enter_atsc = true;
 
 	if (demod_chip_after_eq(DTVDEMOD_HW_TL1))
 		dd_hiu_reg_write(dig_clk->demod_clk_ctl, 0x501);

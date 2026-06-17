@@ -202,6 +202,8 @@ int gxtv_demod_j83b_read_signal_strength(struct dvb_frontend *fe,
 		*strength += 16;
 	else if (tuner_find_by_name(fe, "mxl661"))
 		*strength += 3;
+	else if (tuner_find_by_name(fe, "cxd6866er"))
+		*strength += 5;
 
 	PR_DVBC("[id %d] strength %d dBm\n", demod->id, *strength);
 
@@ -308,6 +310,13 @@ void j83b_switch_qam(struct dvb_frontend *fe, enum qam_md_e qam)
 		qam_write_bits(demod, 0xd, 5361, 0, 16);
 		qam_write_bits(demod, 0x11, 5361, 8, 16);
 	}
+
+	if (tuner_find_by_name(fe, "cxd6866er") && qam == QAM_MODE_64) {
+		qam_write_reg(demod, 0x24, qam_read_reg(demod, 0x24) | (1 << 17));
+		qam_write_reg(demod, 0x24, qam_read_reg(demod, 0x24) & ~(1 << 25));
+		qam_write_reg(demod, 0x24, qam_read_reg(demod, 0x24) & ~(1 << 28));
+	}
+
 	demod_dvbc_set_qam(demod, qam, false);
 	demod_dvbc_fsm_reset(demod);
 }

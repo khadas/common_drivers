@@ -250,6 +250,7 @@
 /*  V4.1.025 fix unicable blindscan progress bar */
 /*  V4.1.026 fix t5d crash on exit because the wrong demod address was used when accessing DDR */
 /*  V4.1.027 fix atsc scan slow */
+/*  V4.1.028 fix atsc/dvbt/t2 IF */
 /****************************************************/
 /****************************************************************/
 /*               AMLDTVDEMOD_VER  Description:                  */
@@ -266,8 +267,8 @@
 /*->The last four digits indicate the release time              */
 /****************************************************************/
 #define KERNEL_4_9_EN		1
-#define AMLDTVDEMOD_VER "V4.1.027"
-#define DTVDEMOD_VER	"2026/08/28 fix atsc scan slow"
+#define AMLDTVDEMOD_VER "V4.1.028"
+#define DTVDEMOD_VER	"2026/08/31 fix atsc/dvbt/t2 IF"
 #define AMLDTVDEMOD_T2_FW_VER "v1059.20250521"
 #define DEMOD_DEVICE_NAME  "dtvdemod"
 

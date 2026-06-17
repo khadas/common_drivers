@@ -4481,6 +4481,8 @@ void demod_enable_frontend_agc(struct aml_dtvdemod *demod,
 			demod->dvbc_sel == 1)
 		//when use DVB-C ch1, adc_iq_exchange = 1.
 		front_write_reg(DEMOD_FRONT_AGC_CFG2, 0x7200a36);
+	else if (delsys == SYS_ATSC || delsys == SYS_ATSCMH)
+		front_write_reg(DEMOD_FRONT_AGC_CFG2, 0x7200a06);
 	else
 		front_write_reg(DEMOD_FRONT_AGC_CFG2, 0x7200a16); //config same as dtmb 0x22
 
@@ -4502,6 +4504,12 @@ void demod_enable_frontend_agc(struct aml_dtvdemod *demod,
 	if (demod_chip_after_eq(DTVDEMOD_HW_T6X) && delsys == SYS_DVBC_ANNEX_A &&
 		!devp->blind_scan_stop)
 		front_write_reg(DEMOD_FRONT_AFIFO_ADC, 0x460100);
+
+	if (delsys == SYS_ATSC || delsys == SYS_ATSCMH) {
+		front_write_bits(DEMOD_FRONT_AFIFO_ADC, 1, 8, 1);
+		//agc target
+		front_write_bits(DEMOD_FRONT_AGC_CFG6, 0x1d, 24, 6);
+	}
 
 	PR_DBGL("frontagc 0x20 %#x 0x21 %#x 0x22 %#x 0x23 %#x 0x26 %#x 0x28 %#x\n",
 			front_read_reg(0x20), front_read_reg(0x21), front_read_reg(0x22),

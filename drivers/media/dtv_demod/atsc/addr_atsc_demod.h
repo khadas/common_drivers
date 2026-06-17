@@ -66,6 +66,7 @@
 #define  ATSC_DEMOD_REG_0X86                  ATSC_DEMOD_ADDR(0x86)
 #define  ATSC_DEMOD_REG_0X87                  ATSC_DEMOD_ADDR(0x87)
 #define  ATSC_DEMOD_REG_0X88                  ATSC_DEMOD_ADDR(0x88)
+#define  ATSC_DEMOD_REG_0XE3                  ATSC_DEMOD_ADDR(0xe3)
 
 /* AGC */
 #define  ATSC_AGC_REG_0X40                  (0x40)

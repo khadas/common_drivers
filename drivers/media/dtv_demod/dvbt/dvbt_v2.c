@@ -148,7 +148,9 @@ struct st_chip_register_t reset368_dvbt2_val[] = {
 void dvbt2_init(struct aml_dtvdemod *demod, struct dvb_frontend *fe)
 {
 	/* bandwidth: 1=8M,2=7M,3=6M,4=5M,5=1.7M */
-	int i;
+	int i = 0;
+	u64 tmp = 0;
+	u32 reg_if = 0;
 	struct amldtvdemod_device_s *devp = (struct amldtvdemod_device_s *)demod->priv;
 
 	dvbt_t2_wrb(0x0004, 0xff);
@@ -195,8 +197,17 @@ void dvbt2_init(struct aml_dtvdemod *demod, struct dvb_frontend *fe)
 	dvbt_t2_wrb(0x80f, 0xff);
 	dvbt_t2_wrb(0x01a, 0x14);
 
-	if (tuner_find_by_name(fe, "r842")) {
-		PR_INFO("set r842 dvbt2 config\n");
+	if (devp->agc_direction) {
+		dvbt_t2_wr_byte_bits(0x26, 1, 4, 1);
+		dvbt_t2_wr_byte_bits(0x26, 1, 7, 1);
+	} else {
+		dvbt_t2_wr_byte_bits(0x26, 0, 4, 1);
+		dvbt_t2_wr_byte_bits(0x26, 0, 7, 1);
+	}
+
+	if (tuner_find_by_name(fe, "r842") ||
+		tuner_find_by_name(fe, "cxd6866er")) {
+		PR_INFO("set agc dvbt2 config\n");
 		dvbt_t2_wrb(0x821, 0x70);
 		dvbt_t2_wrb(0x824, dvbt2_agc_target1);
 		dvbt_t2_wrb(0x825, dvbt2_agc_target2);
@@ -204,6 +215,15 @@ void dvbt2_init(struct aml_dtvdemod *demod, struct dvb_frontend *fe)
 	} else {
 		PR_INFO("set default dvbt2 config\n");
 	}
+
+	//adc 54000KHz.
+	tmp = (u64)demod->demod_status.ch_if * 65536;
+	reg_if = div_u64(tmp, demod->demod_status.adc_freq);
+	PR_INFO("if %d KHz, adc %d KHz, reg_if 0x%x\n",
+		demod->demod_status.ch_if, demod->demod_status.adc_freq, reg_if);
+
+	dvbt_t2_wrb(0x15b0, (reg_if) & 0xff);
+	dvbt_t2_wrb(0x15b1, (reg_if >> 8) & 0xff);
 
 	dvbt_t2_wrb(0x1560, 0x50);
 	dvbt_t2_wrb(0x1561, 0x29);
@@ -624,14 +644,15 @@ void dvbt_reg_initial(unsigned int bw, struct dvb_frontend *fe)
 	/* bandwidth: 1=8M,2=7M,3=6M,4=5M,5=1.7M */
 	int bw_cov, i;
 	enum channel_bw_e bandwidth;
-	unsigned int s_r, if_tuner_freq, tmp;
+	unsigned int s_r = 0;
+	u64 tmp = 0;
+	u32 reg_if = 0;
 	unsigned int temp_bw = 0;
 	int temp_bw1 = 0;
 	int temp_bw2 = 0;
 
 	/* 24M */
 	s_r = 54;
-	if_tuner_freq = 49;
 	demod_top_write_reg(DEMOD_TOP_REGC, 0x11);
 	demod_top_write_reg(DEMOD_TOP_REGC, 0x110011);
 	demod_top_write_reg(DEMOD_TOP_REGC, 0x110010);
@@ -706,8 +727,9 @@ void dvbt_reg_initial(unsigned int bw, struct dvb_frontend *fe)
 		dvbt_t2_wr_byte_bits(0x26, 0, 7, 1);
 	}
 
-	if (tuner_find_by_name(fe, "r842")) {
-		PR_INFO("set r842 dvbt config\n");
+	if (tuner_find_by_name(fe, "r842") ||
+		tuner_find_by_name(fe, "cxd6866er")) {
+		PR_INFO("set agc dvbt config\n");
 		dvbt_t2_wrb(0x821, 0x70);
 		dvbt_t2_wrb(0x824, 0x5e);
 		dvbt_t2_wrb(0x825, 0x10);
@@ -757,13 +779,11 @@ void dvbt_reg_initial(unsigned int bw, struct dvb_frontend *fe)
 	setsrcgain(calcul_src_gain_m(bandwidth, s_r));
 	settrl(calcul_tr_inominal_rate_m(bandwidth, s_r));
 
-	if (demod->demod_status.ch_if != DEMOD_5M_IF)
-		tmp = (demod->demod_status.ch_if * 65536 * 10) / (s_r * 1000);
-	else
-		tmp = (((s_r - if_tuner_freq) * 65536) * 10) / s_r;
-
-	tmp /= 10;
-
+	//adc 54000KHz.
+	tmp = (u64)demod->demod_status.ch_if * 65536;
+	reg_if = div_u64(tmp, demod->demod_status.adc_freq);
+	PR_INFO("if %d KHz, adc %d KHz, reg_if 0x%x\n",
+		demod->demod_status.ch_if, demod->demod_status.adc_freq, reg_if);
 	/* if ((tmp % 10) > 4) {
 	 *	tmp /= 10;
 	 *	tmp += 1;
@@ -773,8 +793,8 @@ void dvbt_reg_initial(unsigned int bw, struct dvb_frontend *fe)
 	 */
 
 	/* 15b0 17b4 */
-	dvbt_t2_wrb(0x15b0, (tmp) & 0xff);
-	dvbt_t2_wrb(0x15b1, (tmp >> 8) & 0xff);
+	dvbt_t2_wrb(0x15b0, (reg_if) & 0xff);
+	dvbt_t2_wrb(0x15b1, (reg_if >> 8) & 0xff);
 	bw_cov = index_bw_1[bandwidth];
 
 	dvbt_t2_wrb(0x1504, iir_tab_coef1[0][bw_cov] & 0xff);

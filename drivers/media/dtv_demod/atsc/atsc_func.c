@@ -739,7 +739,7 @@ void cci_run_new(struct aml_dtvdemod *demod)
 	int if_spec = 0, offset = 0;
 	const unsigned int reg[2] = {0x33, 0x34};
 	struct dvb_frontend *fe = &demod->frontend;
-	unsigned int tuner_freq[2] = {0};
+	unsigned int tuner_freq[3] = {0};
 
 	time[0] = jiffies_to_msecs(jiffies);
 	PR_ATSC("cci_run start\n");
@@ -1067,6 +1067,8 @@ void set_cr_ck_rate_new(struct aml_dtvdemod *demod)
 	union ATSC_DEMOD_REG_0X54_BITS val_0x54;
 	union ATSC_DEMOD_REG_0X55_BITS val_0x55;
 	union ATSC_DEMOD_REG_0X6E_BITS val_0x6e;
+	u64 temp = 0;
+	u32 reg_if = 0x1aaaaa;//5M IF.
 
 	//Read Reg
 	val_0x6a.bits = atsc_read_reg(ATSC_DEMOD_REG_0X6A);
@@ -1078,11 +1080,14 @@ void set_cr_ck_rate_new(struct aml_dtvdemod *demod)
 	//Set Reg
 	val_0x6a.b.peak_thd = 0x6;//Let CCFO Quality over 6
 	val_0xa5.bits = 0x8c;//increase state 2 to state 3
-	if (tuner_find_by_name(&demod->frontend, "r842") &&
-		demod->demod_status.ch_if == DEMOD_4_57M_IF)
-		val_0x54.bits = 0x185F92; //4.57M IF.
-	else
-		val_0x54.bits = 0x1aaaaa; //5M IF.
+	if (demod->demod_status.ch_if) {
+		temp = (u64)demod->demod_status.ch_if * (1ULL << 23);
+		reg_if = div_u64(temp, 24000);
+	}
+
+	val_0x54.bits = reg_if;
+	//val_0x54.bits = 0x185F92; //4.57M IF.
+	//val_0x54.bits = 0x1aaaaa; //5M IF.
 	val_0x55.bits = 0x3ae28d;//24m
 	val_0x6e.bits =	0x16e3600;
 
@@ -1092,6 +1097,17 @@ void set_cr_ck_rate_new(struct aml_dtvdemod *demod)
 	atsc_write_reg(ATSC_DEMOD_REG_0X54, val_0x54.bits);
 	atsc_write_reg(ATSC_DEMOD_REG_0X55, val_0x55.bits);
 	atsc_write_reg(ATSC_DEMOD_REG_0X6E, val_0x6e.bits);
+
+	if (demod_chip_after_eq(DTVDEMOD_HW_T6X)) {
+		if (demod->demod_status.ch_if) {
+			temp = (u64)demod->demod_status.ch_if * (1ULL << 28);
+			reg_if = div_u64(temp, 24000);
+		} else {
+			reg_if = 0x3555555;//5M IF.
+		}
+
+		front_write_reg(0x27, 0x80000000 | (reg_if & 0xffffffff));
+	}
 }
 
 unsigned int cfo_run_new(void)

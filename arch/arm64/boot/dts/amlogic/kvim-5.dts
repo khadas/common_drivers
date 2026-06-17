@@ -6,7 +6,7 @@
 /dts-v1/;
 
 #include "meson-a9.dtsi"
-#include "mesona9-panel.dtsi"
+#include "khadas-panel.dtsi"
 #include "hdr10plus.dtsi"
 #include "mesona9_drm_dual.dtsi"
 #include "mesona9_audio.dtsi"

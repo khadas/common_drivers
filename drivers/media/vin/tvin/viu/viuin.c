@@ -134,6 +134,7 @@ static struct class *viu_class;
 /* txhd2 for keystone dump vdin1 */
 #define VPP_MISC									0x1d26
 /* t6x new add*/
+#define VPP_MISC2		0x1d7a
 #define VPU_VIU2VDIN0_BUF_SIZE	0x2737
 #define VPP_WRBAK_HOLD_CTRL	0x1df4 /* reduction speed */
 /* VPP_WRBAK_HOLD_CTRL (0x1df4) Register Bitfield Definition
@@ -1177,6 +1178,13 @@ static void viuin_sig_property(struct tvin_frontend_s *fe,
 	case TVIN_PORT_VIU1_WB0_POST_BLEND:
 	case TVIN_PORT_VIU2_VD1:
 		prop->color_format = TVIN_YUV444;
+		break;
+	case TVIN_PORT_VIU1_WB0_VD1:
+		if (is_meson_t6x_cpu() &&
+			!rd_bits_viu(VPP_MISC2, 29, 2))
+			prop->color_format = TVIN_RGB444;
+		else
+			prop->color_format = TVIN_YUV444;
 		break;
 	case TVIN_PORT_VIU1:
 	case TVIN_PORT_VIU2:

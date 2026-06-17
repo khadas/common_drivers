@@ -201,7 +201,8 @@ int meson_nand_rsv_isbad(struct mtd_info *mtd, loff_t offs)
 	block = (int)(offs >> chip->bbt_erase_shift);
 	status = nfc->block_status[block];
 
-	return status ? 1 : 0;
+	/* return the bad block status: good, factory bad, use bad */
+	return status;
 }
 
 int meson_nand_rsv_get_device(struct mtd_info *mtd)
@@ -1664,16 +1665,20 @@ int meson_nand_block_isbad(struct mtd_info *mtd, loff_t offs)
 	nanddev_offs_to_pos(nand, offs, &pos);
 	if (nfc->block_status) {
 		block_status = nfc->block_status[pos.eraseblock];
-		if (block_status == NAND_BLOCK_BAD)
+		if (block_status == NAND_BLOCK_BAD) {
 			pr_err("NAND bbt detect Bad block at %llx\n",
 				(u64)offs);
+			return true;
+		}
 
-		if (block_status == NAND_FACTORY_BAD)
+		if (block_status == NAND_FACTORY_BAD) {
 			pr_err("NAND bbt detect factory Bad block at %llx\n",
 				(u64)offs);
+			return true;
+		}
 	}
 	nand_release_device(chip);
-	return block_status;
+	return false;
 }
 
 int meson_nand_block_markbad(struct mtd_info *mtd, loff_t offs)

@@ -34,6 +34,15 @@ static struct meson_rsv_part_t rsv_parts[] = {
 	{"nddr", DEFAULT_NAND_DDR_BLOCK_NUM},
 };
 
+int meson_rsv_bbt_get_block_status(struct mtd_info *mtd, u32 block)
+{
+	struct meson_rsv_ops *rsv_ops = rsv_handler ? &rsv_handler->rsv_ops : NULL;
+	loff_t offset = block << mtd->erasesize_shift;
+
+	return rsv_ops ? rsv_ops->_block_isbad(mtd, offset) : -1;
+}
+EXPORT_SYMBOL(meson_rsv_bbt_get_block_status);
+
 u32 meson_rsv_get_block_cnt(void)
 {
 	return rsv_block_cnt;

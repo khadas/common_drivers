@@ -213,7 +213,8 @@ static int meson_nand_partition_relocate(struct mtd_info *master, u8 nr_parts,
 			do {
 				offset = adjust_offset + start_blk *
 					master->erasesize;
-				if (master->_block_isbad(master, offset) == NAND_FACTORY_BAD) {
+				if (meson_rsv_bbt_get_block_status(master,
+				   (offset >> phys_erase_shift)) == NAND_FACTORY_BAD) {
 					pr_info("%s %d factory bad addr=%llx\n",
 							__func__, __LINE__, (u64)(offset >>
 								phys_erase_shift));

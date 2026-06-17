@@ -132,4 +132,5 @@ char *aml_nand_get_rsv_cmdline(void);
 s32 amlnf_key_read(u8 *buf, u32 len, u32 *actual_length);
 s32 amlnf_key_write(u8 *buf, u32 len, u32 *actual_length);
 int meson_rsv_get_ddrp_page(void);
+int meson_rsv_bbt_get_block_status(struct mtd_info *mtd, u32 block);
 #endif/* __MESON_RSV_H_ */

@@ -74,7 +74,8 @@ int meson_spinand_rsv_isbad(struct mtd_info *mtd, loff_t offs)
 	eraseblock = (int)(offs >> (ffs(mtd->erasesize) - 1));
 	status = meson_spinand->block_status[eraseblock];
 
-	return status ? 1 : 0;
+	/* return the bad block status: good, factory bad, use bad */
+	return status;
 }
 
 int meson_spinand_rsv_get_device(struct mtd_info *mtd)

@@ -39,6 +39,7 @@
 #include "hdmitx_hdr.h"
 #include "hdmitx_vout.h"
 #include "meson_tx_event_mgr.h"
+#include "cea861.h"
 
 /* AUX_PKT_CONF_AVI_Q01 */
 #define RGB_RANGE_DEFAULT   0
@@ -147,7 +148,7 @@ void hdr_work_func(void *para)
 #define GET_HIGH8BIT(a)	(((a) >> 8) & 0xff)
 void hdmitx_set_drm_pkt(void *tx_instance, struct master_display_info_s *data)
 {
-	unsigned char buffer[31] = {0x87, 0x1, 26};
+	unsigned char buffer[31] = {INFOFRAME_TYPE_DRM, 0x1, DRM_INFOFRAME_SIZE};
 	struct hdmitx_common *tx_comm = (struct hdmitx_common *)tx_instance;
 	struct hdmitx_hw_common *tx_hw = NULL;
 	struct meson_tx_hdr *tx_hdr = NULL;
@@ -447,7 +448,7 @@ void hdmitx_set_drm_pkt(void *tx_instance, struct master_display_info_s *data)
 
 void hdmitx_set_hdr10plus_pkt(void *tx_instance, unsigned int flag, struct hdr10plus_para *data)
 {
-	unsigned char buffer[31] = {0x81, 0x01, 0x1b};
+	unsigned char buffer[31] = {INFOFRAME_TYPE_VENDOR, 0x01, HDR10P_VSIF_SIZE};
 	struct hdmitx_common *tx_comm = (struct hdmitx_common *)tx_instance;
 	struct hdmitx_hw_common *tx_hw = NULL;
 	u32 vic = 0;
@@ -595,8 +596,8 @@ void hdmitx_set_vsif_pkt(void *tx_instance, enum eotf_type type,
 				bool signal_sdr)
 {
 	struct dv_vsif_para para = {0};
-	unsigned char buffer1[31] = {0x81, 0x01};
-	unsigned char buffer2[31] = {0x81, 0x01};
+	unsigned char buffer1[31] = {INFOFRAME_TYPE_VENDOR, 0x01};
+	unsigned char buffer2[31] = {INFOFRAME_TYPE_VENDOR, 0x01};
 	unsigned char len = 0;
 	unsigned int vic = 0;
 	unsigned int hdmi_vic_4k_flag = 0;

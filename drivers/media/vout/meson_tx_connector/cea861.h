@@ -12,10 +12,12 @@
 #define INFOFRAME_TYPE_OFFSET 0x80
 
 enum infoframe_type {
+	/* note it used for allm vsif for test currently */
 	INFOFRAME_TYPE_VENDOR = 0x1 | INFOFRAME_TYPE_OFFSET,
 	INFOFRAME_TYPE_AVI = 0x2 | INFOFRAME_TYPE_OFFSET,
 	INFOFRAME_TYPE_SPD = 0x3 | INFOFRAME_TYPE_OFFSET,
 	INFOFRAME_TYPE_AUDIO = 0x4 | INFOFRAME_TYPE_OFFSET,
+	/* note it used for hdr10p vsif for test currently */
 	INFOFRAME_TYPE_MPEG_SOURCE = 0x5 | INFOFRAME_TYPE_OFFSET,
 	/* Note it's used for VSC purpose actually */
 	INFOFRAME_TYPE_NTSC_VBI = 0x6 | INFOFRAME_TYPE_OFFSET,
@@ -33,6 +35,7 @@ enum infoframe_type {
 #define SPD_INFOFRAME_SIZE     25
 #define AUDIO_INFOFRAME_SIZE   10
 #define DRM_INFOFRAME_SIZE     26
+#define HDR10P_VSIF_SIZE       27
 
 /*
  * HDMI 1.3a table 5-14 states that the largest InfoFrame_length is 27,

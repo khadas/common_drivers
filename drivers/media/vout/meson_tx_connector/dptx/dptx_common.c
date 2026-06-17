@@ -354,18 +354,34 @@ bool dptx_common_get_edid_valid_state(struct dptx_common *tx_comm)
 }
 EXPORT_SYMBOL(dptx_common_get_edid_valid_state);
 
-bool dptx_common_edid_check_valid(struct dptx_common *tx_comm)
+bool dptx_common_edid_parse(struct dptx_common *tx_comm)
 {
-	if (!tx_comm) {
-		DPTX_ERROR("[%s]: invalid input param\n", __func__);
+	if (!tx_comm)
 		return false;
-	}
 
 	tx_comm->base.rxcap.edid_parsing = meson_tx_edid_check_valid(&tx_comm->base.rxcap,
 		tx_comm->base.edid_buf);
-	return tx_comm->base.rxcap.edid_parsing;
+	if (tx_comm->base.rxcap.edid_parsing) {
+		meson_tx_edid_parse(&tx_comm->base.rxcap, tx_comm->base.edid_buf,
+			tx_comm->base.edid_parse_mask);
+		meson_tx_edid_audio_parse(&tx_comm->base.rxcap, tx_comm->base.edid_buf);
+	} else {
+		struct rx_cap *prxcap = &tx_comm->base.rxcap;
+
+		/* for DPTX, if no available timing in CTA
+		 * block/displayID, then set default VESA timing
+		 */
+		if (prxcap->VIC_count == 0 &&
+			prxcap->vesa_timing_count == 0 &&
+			prxcap->disp_id_cap.timing_count == 0) {
+			prxcap->VIC_count = 1;
+			prxcap->VIC[0] = HDMI_1_640x480p60_4x3;
+			DPTX_INFO("fallback mode to 640x480p60hz\n");
+		}
+	}
+	return true;
 }
-EXPORT_SYMBOL(dptx_common_edid_check_valid);
+EXPORT_SYMBOL(dptx_common_edid_parse);
 
 int dptx_common_get_hdr_status(struct dptx_common *tx_comm)
 {

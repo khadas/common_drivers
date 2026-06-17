@@ -1219,6 +1219,7 @@ static void frc_state_init(void)
 	state_st->display_buf_info_cnt = 0;
 	state_st->check_light_chg_mc = 0;
 	state_st->need_force_mc_pre = 0;
+	state_st->dae0_light_chg_done = false;
 	if (state_st->force_n2m == 0)
 		memset(&state_st->n2m_status, 0, sizeof(state_st->n2m_status));
 	memset(&state_st->me_pcn_st, 0, sizeof(state_st->me_pcn_st));

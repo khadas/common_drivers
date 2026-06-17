@@ -74,6 +74,7 @@ obj-$(CONFIG_AMLOGIC_YAFFS_FS)		+= yaffs2/
 obj-$(CONFIG_AMLOGIC_MFD_PMIC6B)	+= mfd/
 obj-$(CONFIG_AMLOGIC_AUDIO_BRIDGE)	+= audiobridge/
 obj-$(CONFIG_AMLOGIC_MEDIA_ALGORITHM)	+= algorithm/
+obj-y								+= adla/
 obj-$(CONFIG_AMLOGIC_SOC_TIMESTAMP)	+= timestamp/
 obj-$(CONFIG_AMLOGIC_SECKEY)		+= seckey/
 obj-$(CONFIG_AMLOGIC_USBCAM)		+= dvb_usbci/

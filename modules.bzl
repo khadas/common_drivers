@@ -43,6 +43,8 @@ AMLOGIC_COMMON_MODULES = [
     "drivers/clk/clk-scmi.ko",
     "net/mac80211/mac80211.ko",
     "net/wireless/cfg80211.ko",
+    "common_drivers/drivers/adla/adla_core.ko",
+    "//common_drivers/drivers/adla:adla_core",
     "common_drivers/drivers/amfc/amlogic-soc-amfc.ko",
     "//common_drivers/drivers/amfc:amlogic-soc-amfc",
     "common_drivers/drivers/amfc/aml_erofs/amlogic-soc-erofs.ko",

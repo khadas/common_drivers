@@ -1768,17 +1768,34 @@
 	crg_udc_2: crgudc2@fe340000 {
 		compatible = "amlogic, crg_udc";
 		status = "disable";
-		device_name = "crg_udc_2";
-		reg = <0xfe340000 0x100000>;
-		interrupts = <0 130 IRQ_TYPE_EDGE_RISING>;
-		clock-src = "usb0"; /** clock src */
-		port-speed = <3>; /** 0: default, high, 1: full */
-		phy-reg = <0xfe03a020>;
-		phy-reg-size = <0xa0>;
-		clocks = <&clkc CLKID_SYS_USB>;
-		clock-names = "usb_general";
-		phy-id = <0>;
-	};
+		compatible = "snps,dwc3-meson";
+		maximum-speed = "high-speed";
+		dr_mode = "otg"; /*using role control mode, this must be otg*/
+		phy_type = "utmi";
+		reg = <0xf4000000 0x10000>;
+		interrupts = <GIC_SPI 130 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "dwc_usb3";
+		clocks = <&clkc CLKID_SYS_USB>, <&xtal>, <&xtal>;
+		clock-names = "bus_early", "ref", "suspend";
+		phys = <&u2paport0>;
+		phy-names = "usb2-phy";
+		power-domains = <&pwrdm PDID_C4_U2DRD>;
+		resets = <&reset RESET_U2DRD>;
+		snps,usb2-lpm-disable;
+		//snps,usb3_lpm_capable;
+		snps,usb2-gadget-lpm-disable;
+		snps,has-lpm-erratum;
+		snps,dis_u3_susphy_quirk;
+		snps,dis_u2_susphy_quirk;
+		snps,dis_enblslpm_quirk;
+		snps,rx-thr-num-pkt = /bits/ 8 <2>;
+		snps,rx-max-burst = /bits/ 8 <16>;
+		snps,tx-thr-num-pkt = /bits/ 8 <2>;
+		snps,tx-max-burst = /bits/ 8 <16>;
+		tx-fifo-resize;
+		tx-fifo-max-num = /bits/ 8 <3>;
+		snps,incr-burst-type-adjustment = <4>;
+		usb-role-switch;
 
 	aml_bc: bc@fe0044a0 {
 		compatible = "amlogic, bc";

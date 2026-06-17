@@ -1797,7 +1797,7 @@
 };
 
 &lcd1 {
-	status = "okay";
+	status = "disabled";
 	ports {
 		port {
 			lcd1_to_drm: endpoint@0 {

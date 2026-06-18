@@ -463,19 +463,60 @@ size_t mua_calc_real_dmabuf_size(unsigned int align, unsigned int byte_stride,
 	return size;
 }
 
+static void *paddr_vmap(ulong paddr, u32 size)
+{
+	void *vaddr;
+	struct page **pages = NULL;
+	u32 i, npages, offset = 0;
+	ulong phys, page_start;
+	pgprot_t pgprot;
+
+	if (!PageHighMem(phys_to_page(paddr)))
+		return phys_to_virt(paddr);
+
+	offset = offset_in_page(paddr);
+	npages = DIV_ROUND_UP(size + offset, PAGE_SIZE);
+	pages = kmalloc_array(npages, sizeof(struct page *), GFP_KERNEL);
+	if (!pages)
+		return NULL;
+
+	page_start = paddr - offset;
+	for (i = 0; i < npages; i++) {
+		phys = page_start + i * PAGE_SIZE;
+		pages[i] = pfn_to_page(phys >> PAGE_SHIFT);
+	}
+
+	pgprot = pgprot_writecombine(PAGE_KERNEL);
+	vaddr = vmap(pages, npages, VM_MAP, pgprot);
+	if (!vaddr) {
+		kfree(pages);
+		return NULL;
+	}
+
+	kfree(pages);
+	return vaddr + offset;
+}
+
 static void fill_dummy_data(struct mua_buffer *buffer, void *vaddr)
 {
 	size_t buf_size = 0;
+	void *realloc_vaddr;
 
 	buf_size = mua_calc_real_dmabuf_size(buffer->align,
 			buffer->byte_stride, buffer->height) * 2 / 3;
 	MUA_PRINTK(MUA_INFO, "dummy data: buf_size=%zu\n", buf_size);
 
 	if (!vaddr) {
-		memset(phys_to_virt(buffer->realloc_paddr), 0x15, buf_size);
-		memset(phys_to_virt(buffer->realloc_paddr) + buf_size, 0x80, buf_size / 2);
+		realloc_vaddr = paddr_vmap(buffer->realloc_paddr, buf_size * 3 / 2);
+		if (!realloc_vaddr) {
+			MUA_PRINTK(MUA_ERROR, "paddr_vmap failed\n");
+			return;
+		}
+		memset(realloc_vaddr, 0x15, buf_size);
+		memset(realloc_vaddr + buf_size, 0x80, buf_size / 2);
 		dma_sync_single_for_device(uvmdev, phys_to_dma(uvmdev, buffer->realloc_paddr),
 					buf_size * 3 / 2, DMA_BIDIRECTIONAL);
+		vunmap(realloc_vaddr);
 	} else {
 		memset(vaddr, 0x15, buf_size);
 		memset(vaddr + buf_size, 0x80, buf_size / 2);
@@ -489,7 +530,6 @@ static int ge2d_uvm_fill_pattern(struct mua_buffer *buffer, struct dma_buf *dmab
 	struct uvm_ge2d_info ge2d_info = { 0 };
 	struct vframe_s *vf = NULL;
 	int ret = -1;
-	void *vaddr = NULL;
 
 	vf = mua_dmabuf_get_vframe(dmabuf);
 	if (!vf)
@@ -516,7 +556,7 @@ static int ge2d_uvm_fill_pattern(struct mua_buffer *buffer, struct dma_buf *dmab
 	src_canvas_config[1].bit_depth = 0;
 
 	MUA_PRINTK(MUA_INFO, "ge2d fill dummy data\n");
-	fill_dummy_data(buffer, vaddr);
+	fill_dummy_data(buffer, NULL);
 
 	dst_canvas_config[0] = src_canvas_config[0];
 	dst_canvas_config[0].width = dst_w_stride;
@@ -579,7 +619,6 @@ static int avbcd_uvm_fill_pattern(struct mua_buffer *buffer, struct dma_buf *dma
 	struct dhp_input *in_dhp;
 	struct dhp_output *out_dhp;
 	int ret = -1;
-	void *vaddr = NULL;
 
 	vf = mua_dmabuf_get_vframe(dmabuf);
 	if (!vf)
@@ -664,7 +703,7 @@ static int avbcd_uvm_fill_pattern(struct mua_buffer *buffer, struct dma_buf *dma
 		in->img.crop.top, in->img.crop.left, in->img.crop.bottom, in->img.crop.right);
 
 	MUA_PRINTK(MUA_INFO, "wrapper fill dummy data\n");
-	fill_dummy_data(buffer, vaddr);
+	fill_dummy_data(buffer, NULL);
 
 	/* avbc wrapper interface config output */
 	out->img.bitdep = in->img.bitdep;

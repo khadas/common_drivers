@@ -18,7 +18,6 @@ int AMLOGIC_DHP_PROCESS(struct dhp_output *out,
 			in,
 			flag);
 	}
-	pr_err("no %s!!\n", __func__);
 	return -1;
 }
 EXPORT_SYMBOL(AMLOGIC_DHP_PROCESS);

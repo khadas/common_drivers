@@ -598,6 +598,21 @@ static struct i2c_driver aw35615_driver = {
 	.id_table = aw35615_i2c_device_id,
 };
 
+#ifdef MESON_AW
+int __init meson_typec_aw35615_init(void)
+{
+	AW_LOG("Start driver init version %s\n", AW35615_DRIVER_VERSION);
+
+	return i2c_add_driver(&aw35615_driver);
+}
+
+void __exit meson_typec_aw35615_exit(void)
+{
+	i2c_del_driver(&aw35615_driver);
+	AW_LOG(" Driver deleted\n");
+}
+
+#else
 static int __init aw35615_init(void)
 {
 	AW_LOG("Start driver init version %s\n", AW35615_DRIVER_VERSION);
@@ -620,3 +635,4 @@ module_exit(aw35615_exit);
 MODULE_LICENSE("GPL");
 MODULE_DESCRIPTION("AWINIC AW35615 Driver");
 MODULE_AUTHOR("AWINIC");
+#endif

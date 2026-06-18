@@ -2778,7 +2778,11 @@ void PolicySinkReady(Port_t *port)
 	}
 #ifdef AW_HAVE_AUTOVDM
 	else if (port->PolicyIsDFP && (port->AutoVdmState != AUTO_VDM_DONE)) {
+#ifdef MESON_AW
+		if (port->WaitInSReady == AW_FALSE) {
+#else
 		if (port->WaitInSReady == AW_TRUE) {
+#endif
 			if (TimerExpired(&port->PolicyStateTimer) ||
 				TimerDisabled(&port->PolicyStateTimer)) {
 				TimerDisable(&port->PolicyStateTimer);

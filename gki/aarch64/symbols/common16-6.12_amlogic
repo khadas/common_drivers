@@ -152,7 +152,11 @@
   i3c_master_set_info
   i3c_master_unregister
 
-#typec-aw35615.ko
+#meson-typec-ctrl.ko
+#tcpm_log
+  __tracepoint_android_vh_typec_tcpm_log
+  __traceiter_android_vh_typec_tcpm_log
+#typec-aw35615
   alarm_cancel
   alarm_init
   alarm_start_relative
@@ -179,8 +183,7 @@
   typec_set_orientation
   usb_role_switch_get
   trace_set_clr_event
-
-#tcpci-husb311.ko
+#tcpci-husb311
   i2c_smbus_read_word_data
   regmap_raw_read
   tcpci_get_tcpm_port

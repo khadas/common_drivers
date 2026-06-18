@@ -13,31 +13,29 @@ ccflags-y += \
 	-DAW_HAVE_PD \
 	-DMESON_AW
 
-obj-$(CONFIG_TYPEC_AW35615) += typec-aw35615.o
-
 ccflags-y += -I$(srctree)/drivers/usb/typec/
-# tell define_trace.h where to find the typec-aw35615 trace header
-CFLAGS_typec-aw35615-trace.o := -I$(src)
+# tell define_trace.h where to find the aw35615/typec-aw35615 trace header
+CFLAGS_aw35615/typec-aw35615-trace.o := -I$(src)/aw35615
 
-typec-aw35615-$(CONFIG_TYPEC_AW35615_WHOLE) := \
-	aw35615_driver.o \
-	aw35615_global.o \
-	platform_helpers.o \
-	dfs.o \
-	core.o \
-	PDPolicy.o \
-	timer.o \
-	PDProtocol.o \
-	TypeC.o \
-	Port.o \
-	vendor_info.o \
-	modules/dpm.o \
-	modules/observer.o \
-	vdm/bitfield_translators.o \
-	vdm/vdm.o \
-	vdm/vdm_callbacks.o \
-	vdm/DisplayPort/dp.o \
-	typec-aw35615-dbg.o \
-	typec-aw35615-trace.o
+$(MODULE_NAME)-$(CONFIG_TYPEC_AW35615_WHOLE) += \
+	aw35615/aw35615_driver.o \
+	aw35615/aw35615_global.o \
+	aw35615/platform_helpers.o \
+	aw35615/dfs.o \
+	aw35615/core.o \
+	aw35615/PDPolicy.o \
+	aw35615/timer.o \
+	aw35615/PDProtocol.o \
+	aw35615/TypeC.o \
+	aw35615/Port.o \
+	aw35615/vendor_info.o \
+	aw35615/modules/dpm.o \
+	aw35615/modules/observer.o \
+	aw35615/vdm/bitfield_translators.o \
+	aw35615/vdm/vdm.o \
+	aw35615/vdm/vdm_callbacks.o \
+	aw35615/vdm/DisplayPort/dp.o \
+	aw35615/typec-aw35615-dbg.o \
+	aw35615/typec-aw35615-trace.o
 
-typec-aw35615-$(CONFIG_TYPEC_AW35615_TCPM) := tcpci_aw35615.o
+$(MODULE_NAME)-$(CONFIG_TYPEC_AW35615_TCPM) += aw35615/tcpci_aw35615.o

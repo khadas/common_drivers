@@ -240,11 +240,21 @@ ddk_module(
 )
 
 ddk_module(
-    name = "typec-aw35615",
+    name = "meson-typec-ctrl",
     srcs = glob([
         "**/*.h",
     ]),
     conditional_srcs = {
+        "CONFIG_MESON_TYPEC_CTRL": {
+            True: [
+                "typec/meson-typec-ctrl-core.c",
+            ],
+        },
+        "CONFIG_ANDROID_VENDOR_HOOKS": {
+            True: [
+                "typec/tcpm_log.c",
+            ],
+        },
         "CONFIG_TYPEC_AW35615_WHOLE": {
             True: [
                 "typec/aw35615/aw35615_driver.c",
@@ -273,6 +283,11 @@ ddk_module(
                 "typec/aw35615/tcpci_aw35615.c",
             ],
         },
+        "CONFIG_TYPEC_HUSB311": {
+            True: [
+                "typec/husb311/tcpci_husb311.c",
+            ],
+        },
     },
     hdrs = [
         "//common:drivers/usb/typec/class.h",
@@ -289,6 +304,7 @@ ddk_module(
         "AW_HAVE_DP",
         "AW_HAVE_PD",
         "MESON_AW",
+        "DEBUG",
     ],
     linux_includes = [
         # tell define_trace.h where to find the typec-aw35615 trace header
@@ -298,37 +314,7 @@ ddk_module(
         "typec/aw35615/vdm/DisplayPort",
         "../../../common/drivers/usb/typec",
     ],
-    out = "typec-aw35615.ko",
-    kernel_build = kernel_select(),
-    visibility = ["//visibility:public"],
-    deps = [
-        "//common_drivers/drivers/gki_tool:amlogic-gkitool",
-        "//common_drivers/drivers/i2c/busses:amlogic-i2c",
-        "//common_drivers/drivers/usb:amlogic-usb",
-        "//common_drivers/drivers/usb:typec-mux-meson",
-    ]
-)
-
-ddk_module(
-    name = "tcpci-husb311",
-    srcs = glob([
-        "**/*.h",
-    ]),
-    conditional_srcs = {
-        "CONFIG_TYPEC_HUSB311": {
-            True: [
-                "typec/husb311/tcpci_husb311.c",
-            ],
-        },
-    },
-    hdrs = [
-    ],
-    local_defines = [
-        #"DEBUG",
-    ],
-    linux_includes = [
-    ],
-    out = "tcpci-husb311.ko",
+    out = "meson-typec-ctrl.ko",
     kernel_build = kernel_select(),
     visibility = ["//visibility:public"],
     deps = [

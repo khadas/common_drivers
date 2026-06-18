@@ -1976,8 +1976,19 @@ static struct i2c_driver aw35615_driver = {
 	.remove = aw35615_remove,
 	.id_table = aw35615_i2c_device_id,
 };
-module_i2c_driver(aw35615_driver);
 
-MODULE_AUTHOR("Chaofan Zhang <zhangchaofan@awinic.com>");
-MODULE_DESCRIPTION("Awinic AW35615 Type-C Chip Driver");
-MODULE_LICENSE("GPL");
+int __init meson_typec_tcpci_aw35615_init(void)
+{
+	return i2c_add_driver(&aw35615_driver);
+}
+
+void __exit meson_typec_tcpci_aw35615_exit(void)
+{
+	i2c_del_driver(&aw35615_driver);
+}
+
+//module_i2c_driver(aw35615_driver);
+
+//MODULE_AUTHOR("Chaofan Zhang <zhangchaofan@awinic.com>");
+//MODULE_DESCRIPTION("Awinic AW35615 Type-C Chip Driver");
+//MODULE_LICENSE("GPL");

@@ -2,6 +2,10 @@
 
 obj-$(CONFIG_TYPEC) += mux/
 
-obj-$(CONFIG_TYPEC_AW35615) += aw35615/
-
-obj-$(CONFIG_TYPEC_HUSB311) += husb311/
+MODULE_NAME = meson-typec-ctrl
+ccflags-y += -DDEBUG
+obj-$(CONFIG_MESON_TYPEC_CTRL) +=  $(MODULE_NAME).o
+$(MODULE_NAME)-y := meson-typec-ctrl-core.o
+$(MODULE_NAME)-$(CONFIG_ANDROID_VENDOR_HOOKS) += tcpm_log.o
+include $(srctree)/$(COMMON_DRIVERS_DIR)/drivers/usb/typec/aw35615/Makefile
+include $(srctree)/$(COMMON_DRIVERS_DIR)/drivers/usb/typec/husb311/Makefile

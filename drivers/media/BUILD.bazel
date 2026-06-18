@@ -500,6 +500,7 @@ ddk_module(
                 "vout/lcd/lcd_drm.c",
                 "vout/lcd/lcd_dphy_ctrl.c",
                 "vout/lcd/lcd_math.c",
+                "vout/lcd/lcd_integrate.c",
                 "vout/lcd/lcd_frame_lock.c",
                 "vout/lcd/lcd_venc/lcd_venc_if.c",
                 "vout/lcd/lcd_venc/lcd_venc_dft.c",

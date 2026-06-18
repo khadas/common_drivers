@@ -97,6 +97,37 @@ int lcd_panel_json_init_try_mem(int index, void *mem, int cfg_type)
 	return 0;
 }
 
+struct json_parse_s *lcd_panel_json_parse_buffer(char *input, unsigned int size)
+{
+	struct json_parse_s *jsp = NULL;
+	int ret = -1;
+
+	if (!input || size <= 0)
+		return NULL;
+
+	jsp = kzalloc(sizeof(*jsp), GFP_KERNEL);
+	if (!jsp)
+		return NULL;
+
+	if (json_init(jsp, JSON_STR_MAX, JSON_NODE_MAX) < 0)
+		goto __json_parse_buffer_exit;
+
+	if (!json_parse(jsp, input, size))
+		goto __json_parse_buffer_exit;
+
+	jsp->status = JSON_STATUS_OK;
+	ret = 0;
+
+__json_parse_buffer_exit:
+	if (ret) {
+		json_deinit(jsp);
+		kfree(jsp);
+		jsp = NULL;
+	}
+
+	return jsp;
+}
+
 int lcd_panel_json_init_try_file(int index, void *mem, unsigned int fsize, int cfg_type)
 {
 	struct json_parse_s *jsp;

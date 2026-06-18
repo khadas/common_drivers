@@ -2111,6 +2111,8 @@ int lcd_config_load_from_json(struct aml_lcd_drv_s *pdrv,
 {
 	int ret = -1;
 	struct json_parse_s *jsp;
+	struct json_parse_s *jsp_cfg, *jsp_timing, *jsp_pwr;
+	struct json_parse_s *jsp_phy, *jsp_misc;
 
 	jsp = get_panel_jsp(pdrv->index);
 	if (!json_parse_ok(jsp)) {
@@ -2118,46 +2120,52 @@ int lcd_config_load_from_json(struct aml_lcd_drv_s *pdrv,
 		return -1;
 	}
 
+	jsp_cfg    = lcd_inte_get_jsp_by_type(jsp, LCD_TCON_DATA_BLOCK_TYPE_CFG_JSON);
+	jsp_timing = lcd_inte_get_jsp_by_type(jsp, LCD_TCON_DATA_BLOCK_TYPE_TIMING_JSON);
+	jsp_pwr    = lcd_inte_get_jsp_by_type(jsp, LCD_TCON_DATA_BLOCK_TYPE_PWR_SEQ_JSON);
+	jsp_phy    = lcd_inte_get_jsp_by_type(jsp, LCD_TCON_DATA_BLOCK_TYPE_PHY_JSON);
+	jsp_misc   = lcd_inte_get_jsp_by_type(jsp, LCD_TCON_DATA_BLOCK_TYPE_MISC_JSON);
+
 	/*parse basic*/
-	ret = lcd_panel_parse_basic(jsp, pdrv, dev_p);
+	ret = lcd_panel_parse_basic(jsp_cfg, pdrv, dev_p);
 	if (ret < 0)
 		goto parse_end;
 
 	/*parse timing*/
-	ret = lcd_panel_parse_timing(jsp, pdrv, dev_p);
+	ret = lcd_panel_parse_timing(jsp_timing, pdrv, dev_p);
 	if (ret < 0)
 		goto parse_end;
 
 	/*parse interface*/
-	ret = lcd_panel_parse_interface(jsp, pdrv, dev_p);
+	ret = lcd_panel_parse_interface(jsp_cfg, pdrv, dev_p);
 	if (ret < 0)
 		goto parse_end;
 
 	/*parse phy*/
-	ret = lcd_panel_parse_phy(jsp, pdrv, dev_p);
+	ret = lcd_panel_parse_phy(jsp_phy, pdrv, dev_p);
 	if (ret < 0)
 		goto parse_end;
 
 	/*parse power sequence*/
-	ret = lcd_panel_parse_power(jsp, pdrv, dev_p);
+	ret = lcd_panel_parse_power(jsp_pwr, pdrv, dev_p);
 	if (ret < 0)
 		goto parse_end;
 
 	/*parse vlock*/
-	lcd_panel_parse_vlock(jsp, pdrv, dev_p);
+	lcd_panel_parse_vlock(jsp_misc, pdrv, dev_p);
 
 #ifdef CONFIG_AMLOGIC_LCD_TCON
 	if (dev_p->dev_cfg.basic.lcd_type == LCD_MLVDS ||
 	    dev_p->dev_cfg.basic.lcd_type == LCD_P2P) {
 		/*parse sw_pdf*/
-		lcd_panel_parse_swpdf(jsp, pdrv, dev_p);
+		lcd_panel_parse_swpdf(jsp_misc, pdrv, dev_p);
 
 		/*parse sw_pol,   todo*/
-		lcd_panel_parse_swpol(jsp, pdrv);
+		lcd_panel_parse_swpol(jsp_misc, pdrv);
 	}
 #endif
 	/*parse hdr*/
-	lcd_panel_parse_optical(jsp, pdrv, dev_p);
+	lcd_panel_parse_optical(jsp_misc, pdrv, dev_p);
 
 	//lcd_panel_parse_data(jsp, pdrv);
 
@@ -2168,6 +2176,23 @@ int lcd_config_load_from_json(struct aml_lcd_drv_s *pdrv,
 //#endif
 
 parse_end:
+	if (jsp_cfg != jsp) {
+		json_deinit(jsp_cfg);
+		kfree(jsp_cfg);
+	}
+	if (jsp_timing != jsp) {
+		json_deinit(jsp_timing);
+		kfree(jsp_timing);
+	}
+	if (jsp_pwr != jsp) {
+		json_deinit(jsp_pwr);
+		kfree(jsp_pwr);
+	}
+	if (jsp_phy != jsp) {
+		json_deinit(jsp_phy);
+		kfree(jsp_phy);
+	}
+
 	return ret;
 }
 
@@ -2770,6 +2795,8 @@ int lcd_load_device_config(struct aml_lcd_drv_s *pdrv, struct aml_lcd_device_s *
 {
 	int ret = -1;
 	unsigned char file_type = PANEL_FILE_INVALID;
+
+	lcd_inte_probe(pdrv);
 
 	switch (pdrv->config_load) {
 	case LCD_CONFIG_DTS:

@@ -8,6 +8,7 @@
 #include <linux/of.h>
 #include <linux/platform_device.h>
 #include <linux/amlogic/media/vout/lcd/lcd_vout.h>
+#include <linux/amlogic/media/vout/lcd/lcd_integrate.h>
 #include <linux/amlogic/cpu_version.h>
 #include <linux/amlogic/media/vout/panel_utils/lcd_resman.h>
 // #include "lcd_reg.h"
@@ -28,7 +29,8 @@
 /* 20260306: sw_vrr protect when vmode_switch */
 /* 20260425: update encl dummy clk flow */
 /* 20260901: support different file type for lcd and backlight */
-#define LCD_DRV_VERSION    "20260901"
+/* 20260924: support integrate parser */
+#define LCD_DRV_VERSION    "20260924"
 
 #define CTYPE_MASK           0xf0
 #define CTYPE_RGB            0x00
@@ -166,6 +168,7 @@ void lcd_phy_free_last(struct aml_lcd_drv_s *pdrv, struct aml_lcd_device_s *dev_
 void lcd_phy_free_all(struct aml_lcd_drv_s *pdrv, struct aml_lcd_device_s *dev_p);
 #ifdef CONFIG_AMLOGIC_LCD_TCON
 void lcd_tcon_global_reset(struct aml_lcd_drv_s *pdrv);
+void lcd_tcon_post_init(struct aml_lcd_drv_s *pdrv);
 #endif
 
 /* lcd phy */

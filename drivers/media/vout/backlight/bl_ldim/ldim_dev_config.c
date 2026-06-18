@@ -24,6 +24,7 @@
 #include <linux/amlogic/media/vout/backlight/aml_bl.h>
 #include <linux/amlogic/media/vout/panel_utils/panel_common.h>
 #include <linux/amlogic/media/vout/panel_utils/aml_model.h>
+#include <linux/amlogic/media/vout/lcd/lcd_integrate.h>
 #include <linux/amlogic/aml_spi.h>
 #include "ldim_drv.h"
 #include "ldim_dev_drv.h"
@@ -498,7 +499,8 @@ static int ldim_gpio_name_to_index(struct ldim_dev_driver_s *drv, const char *na
 static int ldim_dev_get_config_from_json(struct ldim_dev_driver_s *dev_drv, phandle pwm_phandle,
 					 void *parse_mem)
 {
-	struct json_parse_s *jsp = get_panel_jsp(0);
+	struct json_parse_s *jsp;
+	struct json_parse_s *jsp_def = get_panel_jsp(0);
 	struct json_s *parent, *child, *child2, *child3;
 	int cnt = 0, i = 0, j = 0, cnt_max, data_cnt;
 	const char *str = NULL;
@@ -512,10 +514,12 @@ static int ldim_dev_get_config_from_json(struct ldim_dev_driver_s *dev_drv, phan
 	struct data_pkt_s *data_pkt;
 	int *p_int;
 
-	if (!json_parse_ok(jsp)) {
+	if (!json_parse_ok(jsp_def)) {
 		LDIMERR("panel 0 json not ready\n");
 		return -1;
 	}
+
+	jsp = lcd_inte_get_jsp_by_type(jsp_def, LCD_TCON_DATA_BLOCK_TYPE_BL_JSON);
 
 	parent = json_path_to_node(jsp, jsp->root, "backlight/ldim_dev");
 	if (!parent) {
@@ -973,6 +977,10 @@ parse_ldim_init_off:
 	}
 
 ldim_dev_get_config_from_json_end:
+	if (jsp != jsp_def) {
+		json_deinit(jsp);
+		kfree(jsp);
+	}
 
 	return 0;
 }

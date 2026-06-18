@@ -59,6 +59,7 @@ int lcd_tcon_reload_pre(struct aml_lcd_drv_s *pdrv);
 void lcd_tcon_disable(struct aml_lcd_drv_s *pdrv);
 void lcd_tcon_dbg_check(struct aml_lcd_drv_s *pdrv, struct lcd_detail_timing_s *ptiming);
 void lcd_tcon_vsync_isr(struct aml_lcd_drv_s *pdrv);
+int lcd_tcon_load_from_inte(struct aml_lcd_drv_s *pdrv);
 
 void lcd_tcon_fw_base_timing_update(struct aml_lcd_drv_s *pdrv);
 

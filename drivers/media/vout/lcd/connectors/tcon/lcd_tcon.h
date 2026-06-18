@@ -209,6 +209,12 @@ struct tcon_mem_map_table_s {
 	unsigned char **data_mem_vaddr;
 	dma_addr_t *data_mem_paddr;
 
+	//data table from integrated bin
+	unsigned int inte_blk_cnt;
+	unsigned int *inte_data_size;
+	unsigned char **inte_data_mem_vaddr;
+	dma_addr_t *inte_data_mem_paddr;
+
 	unsigned int multi_lut_update;
 	unsigned int data_multi_cnt;
 	struct tcon_data_multi_s *data_multi;
@@ -411,7 +417,8 @@ void lcd_tcon_init_data_version_update(struct tcon_core_reg_info_s *core_info,
 void lcd_tcon_data_block_regen_crc(unsigned char *data);
 int lcd_tcon_init_data_update(char *data_buf, struct lcd_detail_timing_s *ptiming);
 int lcd_tcon_data_set(struct aml_lcd_drv_s *pdrv, struct tcon_mem_map_table_s *mm_table);
-int lcd_tcon_data_load(struct aml_lcd_drv_s *pdrv, unsigned char *data_buf, int index);
+int lcd_tcon_data_load(struct aml_lcd_drv_s *pdrv,
+		unsigned char *data_buf, int index, int is_integrated);
 void lcd_tcon_complete_data_load(struct aml_lcd_drv_s *pdrv);
 void lcd_tcon_reg_table_print(struct tcon_core_reg_info_s *core_reg_info);
 void lcd_tcon_reg_readback_print(struct aml_lcd_drv_s *pdrv);

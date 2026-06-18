@@ -18,6 +18,7 @@
 #include <linux/amlogic/media/vout/panel_utils/panel_common.h>
 #include <linux/amlogic/media/vout/panel_utils/aml_model.h>
 #include <linux/amlogic/media/vout/lcd/lcd_notify.h>
+#include <linux/amlogic/media/vout/lcd/lcd_integrate.h>
 #include "lcd_extern.h"
 
 #ifdef CONFIG_OF
@@ -395,28 +396,119 @@ static int lcd_extern_get_init_data_from_panel_param(struct lcd_extern_driver_s 
 	return 0;
 }
 
+static int lcd_extern_inte_mem_data_load(struct lcd_extern_driver_s *edrv,
+					struct lcd_extern_dev_s *edev,
+					unsigned char *addr, int size)
+{
+	struct lcd_inte_block_header_s *header;
+	struct lcd_extern_data_block_extheader_s *extheader;
+	unsigned int crc32, offset;
+	struct lcd_extern_config_s *cfg;
+	unsigned char *init_data;
+	int init_len;
+
+	header = (struct lcd_inte_block_header_s *)addr;
+	extheader = (struct lcd_extern_data_block_extheader_s *)(addr + sizeof(*header));
+
+	crc32 = cal_crc32(0, addr + 4, header->block_size - 4);
+	if (crc32 != header->crc32) {
+		EXTPR("header->block_size=%d\n", header->block_size);
+		EXTERR("crc32 not matched(0x%x-0x%x)\n", crc32, header->crc32);
+		return -1;
+	}
+
+	cfg = &edev->config;
+	cfg->index = edev->dev_index;
+	strscpy(cfg->name, header->name, sizeof(header->name));
+	cfg->index = 0;
+
+	cfg->type = extheader->ext_type;
+	cfg->i2c_addr = extheader->addr[0];
+	cfg->i2c_addr2 = extheader->addr[1];
+	cfg->i2c_addr3 = extheader->addr[2];
+	cfg->i2c_addr4 = extheader->addr[3];
+	cfg->cmd_size = LCD_EXT_CMD_SIZE_DYNAMIC;
+
+	offset = header->header_size + header->ext_header_size;
+	init_data = panel_init_table_load_array("ext_init_on",
+			LCD_EXT_CMD_SIZE_DYNAMIC,
+			(unsigned int *)(addr + offset),
+			extheader->init_on_len,
+			LCD_EXTERN_INIT_OFF_MAX, &init_len);
+	if (!init_data) {
+		EXTERR("[%d]: dev[%d]: init_on err\n", edrv->index, edev->dev_index);
+		return -1;
+	}
+	edev->config.table_init_on_cnt = init_len;
+	edev->config.table_init_on = init_data;
+
+	init_data = panel_init_table_load_array("ext_init_off",
+			LCD_EXT_CMD_SIZE_DYNAMIC,
+			(unsigned int *)(addr + offset +
+			(extheader->init_on_len << 2)),
+			extheader->init_off_len,
+			LCD_EXTERN_INIT_OFF_MAX, &init_len);
+	if (!init_data) {
+		EXTERR("[%d]: dev[%d]: init_off err\n", edrv->index, edev->dev_index);
+		return -1;
+	}
+	edev->config.table_init_off_cnt = init_len;
+	edev->config.table_init_off = init_data;
+
+	edev->config.table_init_loaded = 1;
+	cfg->status = 1;
+	return 0;
+}
+
+static int lcd_extern_inte_data_handler(struct lcd_extern_driver_s *edrv,
+				      struct lcd_extern_dev_s *edev)
+{
+	struct lcd_inte_block_header_s *header;
+	struct lcd_inte_blk_mem_info_s *blk = NULL;
+
+	if (!edrv || !edev)
+		return -1;
+
+	blk = lcd_inte_get_block_by_type(LCD_TCON_DATA_BLOCK_TYPE_EXT);
+	if (!blk || !blk->data_vaddr || blk->data_size <= 0) {
+		LCDPR("%s: no blk info, skip\n", __func__);
+		return -1;
+	}
+	header = (struct lcd_inte_block_header_s *)blk->data_vaddr;
+	return lcd_extern_inte_mem_data_load(edrv, edev,
+		blk->data_vaddr, header->block_size);
+}
+
 static int lcd_extern_get_config_json(struct lcd_extern_driver_s *edrv,
 				struct lcd_extern_dev_s *edev)
 {
 	struct json_s *parent, *child;
 	const char *str = NULL;
 	struct lcd_extern_config_s *cfg;
-	struct json_parse_s *jsp = get_panel_jsp(edrv->index);
+	struct json_parse_s *jsp, *jsp_def = get_panel_jsp(edrv->index);
+	int ret = -1;
 
-	if (!json_parse_ok(jsp)) {
+	if (!json_parse_ok(jsp_def)) {
 		EXTERR("panel%d jsp not ok\n", edrv->index);
 		return -1;
+	}
+
+	jsp = jsp_def;
+	if (lcd_inte_is_valid()) {
+		if (!lcd_extern_inte_data_handler(edrv, edev))
+			return 0;
+		jsp = lcd_inte_get_jsp_by_type(jsp_def, LCD_TCON_DATA_BLOCK_TYPE_EXT_JSON);
 	}
 
 	parent = json_path_to_node(jsp, jsp->root, "/lcd_ext_dev");
 	if (!parent) {
 		EXTERR("find /lcd_extern\n");
-		return -1;
+		goto __ext_get_config_json_exit;
 	}
 	parent = json_get_array_child(jsp, parent, edev->dev_index);
 	if (!parent) {
 		EXTERR("find /lcd_ext_dev[%d]\n", edev->dev_index);
-		return -1;
+		goto __ext_get_config_json_exit;
 	}
 
 	cfg = &edev->config;
@@ -456,7 +548,7 @@ static int lcd_extern_get_config_json(struct lcd_extern_driver_s *edrv,
 		break;
 	default:
 		EXTERR("invalid type\n");
-		return -1;
+		goto __ext_get_config_json_exit;
 	}
 
 /* init data*/
@@ -471,7 +563,13 @@ static int lcd_extern_get_config_json(struct lcd_extern_driver_s *edrv,
 		lcd_dbg_mem_dump(cfg->table_init_off, cfg->table_init_off_cnt);
 	}
 
-	return 0;
+	ret = 0;
+__ext_get_config_json_exit:
+	if (jsp != jsp_def) {
+		json_deinit(jsp);
+		kfree(jsp);
+	}
+	return ret;
 }
 
 static int lcd_extern_get_config_ini(struct lcd_extern_driver_s *edrv,

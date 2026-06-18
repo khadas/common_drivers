@@ -785,9 +785,293 @@ static ssize_t lcd_extern_debug_store(struct device *dev,
 	return count;
 }
 
+static char detect_result[32] = "for tool: detect first\n";
+
+static char *reg_result;
+static DEFINE_MUTEX(reg_lock);
+
+static ssize_t lcd_extern_i2c_detect_store(struct device *dev,
+		struct device_attribute *attr,
+		const char *buf, size_t count)
+{
+	unsigned int val;
+	unsigned char addr;
+	unsigned char reg = 0;
+	struct lcd_extern_i2c_dev_s *i2c_dev;
+	int ret;
+
+	ret = kstrtouint(buf, 16, &val);
+	if (ret)
+		return ret;
+
+	if (val > 0x7f)
+		return -EINVAL;
+
+	addr = (unsigned char)val;
+
+	i2c_dev = lcd_extern_get_i2c_device(addr);
+	if (!i2c_dev)
+		return -EINVAL;
+
+	ret = lcd_extern_i2c_write(i2c_dev->client, &reg, 1);
+
+	if (ret < 0)
+		strscpy(detect_result,
+			"for tool:detection failure\n",
+			sizeof(detect_result));
+	else
+		strscpy(detect_result,
+			"for tool:detection successful\n",
+			sizeof(detect_result));
+
+	return count;
+}
+
+static ssize_t lcd_extern_i2c_detect_show(struct device *dev,
+		struct device_attribute *attr,
+		char *buf)
+{
+	int ret;
+
+	ret = sysfs_emit(buf, "%s", detect_result);
+
+	strscpy(detect_result,
+		"for tool: detect first\n",
+		sizeof(detect_result));
+
+	return ret;
+}
+
+static ssize_t lcd_extern_i2c_reg_store(struct device *dev,
+		struct device_attribute *attr,
+		const char *buf,
+		size_t count)
+{
+	unsigned char addr;
+	unsigned char reg;
+	unsigned int len;
+	struct lcd_extern_i2c_dev_s *i2c_dev;
+	unsigned char *tmp = NULL;
+	unsigned char *wr_buf = NULL;
+	char *buf_orig = NULL;
+	char **parm = NULL;
+	int ret;
+	unsigned int i, pos = 0, size;
+
+	if (!buf)
+		return -EINVAL;
+
+	mutex_lock(&reg_lock);
+
+	kfree(reg_result);
+	reg_result = NULL;
+
+	switch (buf[0]) {
+	case 'r':
+		ret = sscanf(buf, "r %hhx %hhx %u",
+			     &addr, &reg, &len);
+		if (ret != 3) {
+			ret = -EINVAL;
+			goto out;
+		}
+
+		i2c_dev = lcd_extern_get_i2c_device(addr);
+		if (!i2c_dev) {
+			ret = -EINVAL;
+			goto out;
+		}
+
+		tmp = kzalloc(len, GFP_KERNEL);
+		if (!tmp) {
+			ret = -ENOMEM;
+			goto out;
+		}
+
+		ret = lcd_extern_i2c_read(i2c_dev->client,
+					  &reg, 1,
+					  tmp, len);
+
+		if (ret) {
+			reg_result = kstrdup("for tool:error\n",
+					     GFP_KERNEL);
+			if (!reg_result)
+				ret = -ENOMEM;
+			goto out;
+		}
+
+		size = 16 + len * 3;
+
+		reg_result = kzalloc(size, GFP_KERNEL);
+		if (!reg_result) {
+			ret = -ENOMEM;
+			goto out;
+		}
+
+		pos += scnprintf(reg_result + pos,
+				 size - pos,
+				 "for tool:");
+
+		for (i = 0; i < len && pos < size; i++)
+			pos += scnprintf(reg_result + pos,
+					 size - pos,
+					 "%02x%s",
+					 tmp[i],
+					 (i == len - 1) ? "\n" : " ");
+
+		break;
+
+	case 'w':
+		buf_orig = kstrdup(buf, GFP_KERNEL);
+		if (!buf_orig) {
+			ret = -ENOMEM;
+			goto out;
+		}
+
+		parm = kcalloc(256, sizeof(char *), GFP_KERNEL);
+		if (!parm) {
+			ret = -ENOMEM;
+			goto out;
+		}
+
+		ret = lcd_debug_parse_param(buf_orig,
+					    parm,
+					    256);
+
+		if (ret < 4) {
+			ret = -EINVAL;
+			goto out;
+		}
+
+		if (kstrtou8(parm[1], 16, &addr)) {
+			ret = -EINVAL;
+			goto out;
+		}
+
+		if (kstrtou8(parm[2], 16, &reg)) {
+			ret = -EINVAL;
+			goto out;
+		}
+
+		if (kstrtou32(parm[3], 10, &len)) {
+			ret = -EINVAL;
+			goto out;
+		}
+
+		if (ret != len + 4) {
+			ret = -EINVAL;
+			goto out;
+		}
+
+		tmp = kzalloc(len, GFP_KERNEL);
+		if (!tmp) {
+			ret = -ENOMEM;
+			goto out;
+		}
+
+		for (i = 0; i < len; i++) {
+			if (kstrtou8(parm[4 + i], 16, &tmp[i])) {
+				ret = -EINVAL;
+				goto out;
+			}
+		}
+
+		i2c_dev = lcd_extern_get_i2c_device(addr);
+		if (!i2c_dev) {
+			ret = -EINVAL;
+			goto out;
+		}
+
+		/*
+		 * reg + data[]
+		 */
+		wr_buf = kzalloc(len + 1, GFP_KERNEL);
+		if (!wr_buf) {
+			ret = -ENOMEM;
+			goto out;
+		}
+
+		wr_buf[0] = reg;
+		memcpy(&wr_buf[1], tmp, len);
+
+		ret = lcd_extern_i2c_write(i2c_dev->client,
+					   wr_buf,
+					   len + 1);
+
+		if (ret) {
+			reg_result = kstrdup("for tool:error\n",
+					     GFP_KERNEL);
+			if (!reg_result)
+				ret = -ENOMEM;
+			goto out;
+		}
+
+		size = 16 + len * 3;
+
+		reg_result = kzalloc(size, GFP_KERNEL);
+		if (!reg_result) {
+			ret = -ENOMEM;
+			goto out;
+		}
+
+		pos += scnprintf(reg_result + pos,
+				 size - pos,
+				 "for tool:");
+
+		for (i = 0; i < len && pos < size; i++)
+			pos += scnprintf(reg_result + pos,
+					 size - pos,
+					 "%02x%s",
+					 tmp[i],
+					 (i == len - 1) ? "\n" : " ");
+
+		break;
+
+	default:
+		ret = -EINVAL;
+		goto out;
+	}
+
+	ret = count;
+
+out:
+	kfree(tmp);
+	kfree(wr_buf);
+	kfree(buf_orig);
+	kfree(parm);
+
+	mutex_unlock(&reg_lock);
+
+	return ret;
+}
+
+static ssize_t lcd_extern_i2c_reg_show(struct device *dev,
+		struct device_attribute *attr,
+		char *buf)
+{
+	ssize_t ret;
+
+	mutex_lock(&reg_lock);
+
+	if (!reg_result) {
+		ret = sysfs_emit(buf, "for tool:no result\n");
+		goto unlock;
+	}
+
+	ret = sysfs_emit(buf, "%s", reg_result);
+
+	kfree(reg_result);
+	reg_result = NULL;
+
+unlock:
+	mutex_unlock(&reg_lock);
+	return ret;
+}
+
 static struct device_attribute lcd_extern_debug_attrs[] = {
 	__ATTR(info, 0444, lcd_extern_info_show, NULL),
 	__ATTR(debug, 0644, lcd_extern_debug_show, lcd_extern_debug_store),
+	__ATTR(detect, 0644, lcd_extern_i2c_detect_show, lcd_extern_i2c_detect_store),
+	__ATTR(reg, 0644, lcd_extern_i2c_reg_show, lcd_extern_i2c_reg_store),
 };
 
 static int lcd_extern_debug_file_creat(struct lcd_extern_driver_s *edrv)

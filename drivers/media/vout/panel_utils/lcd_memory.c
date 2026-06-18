@@ -39,6 +39,7 @@
 #include <linux/mm.h>
 #include <linux/amlogic/tee.h>
 #include <linux/amlogic/media/vout/lcd/lcd_vout.h>
+#include <linux/amlogic/media/vout/lcd/lcd_integrate.h>
 #include <linux/amlogic/media/vout/panel_utils/lcd_resman.h>
 #include <linux/amlogic/media/vout/panel_utils/aml_model.h>
 #include "panel_utils.h"
@@ -740,6 +741,7 @@ struct lrm_transmit_mem_s {
  */
 static struct lrm_transmit_mem_s lrm_transmit_mems[] = {
 	{.name = "panel_config", .mem = NULL, .size = 0},
+	{.name = INTE_RESV_MEM_NAME, .mem = NULL, .size = 0},
 };
 
 static void lrm_transmit_mem_match_load(struct lcd_rsvd_mem_s *lrm, struct lcd_mem_info_s *info)
@@ -874,6 +876,9 @@ int lrm_update_bootloader(struct lcd_rsvd_mem_s *lrm)
 	 */
 	lrm_transmit_mem_prefetch(lrm);
 	lcd_panel_file_pre_proc();
+#ifdef CONFIG_AMLOGIC_LCD
+	lcd_inte_pre_proc();
+#endif
 
 	/* uboot alloc tail memory free (transmit mems)*/
 	list_for_each_entry_safe_reverse(mem, temp, &lrm->mem_list, list) {

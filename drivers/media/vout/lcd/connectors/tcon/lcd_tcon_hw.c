@@ -1278,89 +1278,123 @@ lcd_tcon_data_common_parse_set_err_size:
 	return -1;
 }
 
-int lcd_tcon_data_set(struct aml_lcd_drv_s *pdrv, struct tcon_mem_map_table_s *mm_table)
+static int lcd_tcon_data_set_single(struct aml_lcd_drv_s *pdrv,
+		struct tcon_mem_map_table_s *mm_table, int is_integrate, int idx, char *str_title)
 {
 	struct lcd_tcon_config_s *tcon_conf = get_lcd_tcon_config();
 	struct lcd_tcon_data_block_header_s *block_header;
+	unsigned int temp_crc32, chk_size;
 	unsigned char *data_buf;
-	unsigned int temp_crc32;
-	unsigned int i, chk_size;
 	phys_addr_t paddr = 0;
-	int ret;
+	int ret = -1;
 
-	if (!mm_table->data_mem_vaddr) {
-		LCD_ERR(NULL, "%s: data_mem error\n", __func__);
+	if (!pdrv || !tcon_conf || !mm_table || idx < 0)
 		return -1;
+
+	if (is_integrate) {
+		if (idx >= mm_table->inte_blk_cnt) {
+			LCDERR("%s: error idx(%d) >= inte_blk_cnt(%d)\n",
+				__func__, idx, mm_table->inte_blk_cnt);
+			return -1;
+		}
+		if (!mm_table->inte_data_mem_vaddr || !mm_table->inte_data_mem_paddr)
+			return -1;
+		data_buf = mm_table->inte_data_mem_vaddr[idx];
+		paddr = mm_table->inte_data_mem_paddr[idx];
+	} else {
+		if (idx >= mm_table->block_cnt) {
+			LCDERR("%s: error idx(%d) >= block_cnt(%d)\n",
+				__func__, idx, mm_table->block_cnt);
+			return -1;
+		}
+		if (!mm_table->data_mem_vaddr || !mm_table->data_mem_paddr)
+			return -1;
+		data_buf = mm_table->data_mem_vaddr[idx];
+		paddr = mm_table->data_mem_paddr[idx];
+	}
+	if (!data_buf || !paddr) {
+		LCDERR("%s: invalid addr\n", __func__);
+		goto __tcon_data_set_single_exit;
+	}
+	block_header = (struct lcd_tcon_data_block_header_s *)data_buf;
+	if (block_header->block_size < sizeof(struct lcd_tcon_data_block_header_s)) {
+		LCDERR("%s: %s block[%d] size 0x%x is invalid\n",
+		       __func__, str_title, idx, block_header->block_size);
+		goto __tcon_data_set_single_exit;
+	}
+
+	chk_size = block_header->block_size - 4;
+	temp_crc32 = cal_CRC32(0, &data_buf[4], chk_size);
+	if (temp_crc32 != block_header->crc32) {
+		LCDERR("%s: %s block[%d] %s: data crc error\n",
+			__func__, str_title, idx, block_header->name);
+		goto __tcon_data_set_single_exit;
+	}
+
+	if (lcd_debug_print_flag & LCD_DBG_PR_NORMAL) {
+		LCDPR("%s: %s block[%d] %s: size=0x%x, type=0x%02x, ctrl=0x%x\n",
+		      __func__, str_title, idx,
+		      block_header->name,
+		      block_header->block_size,
+		      block_header->block_type,
+		      block_header->block_ctrl);
+	}
+
+	if (mm_table->effect_type != 0xff &&
+	    mm_table->effect_type != block_header->block_type)
+		goto __tcon_data_set_single_exit;
+	/* apply data */
+	switch (block_header->block_type) {
+	case LCD_TCON_DATA_BLOCK_TYPE_BASIC_INIT:
+		lcd_tcon_data_init_set(pdrv, data_buf);
+		ret = 0;
+		goto __tcon_data_set_single_exit;
+	case LCD_TCON_DATA_BLOCK_TYPE_OD_LUT:
+		// skip od stage when memory is not ready
+		if (!lcd_tcon_mem_od_is_valid()) {
+			if (lcd_debug_print_flag & LCD_DBG_PR_NORMAL)
+				LCDERR("%s: bypass %s block[%d]: type 0x%x\n",
+					__func__, str_title, idx, block_header->block_type);
+			goto __tcon_data_set_single_exit;
+		}
+		break;
+	case LCD_TCON_DATA_BLOCK_TYPE_DEMURA_LUT:
+	case LCD_TCON_DATA_BLOCK_TYPE_DEMURA_SET:
+		// skip demura stage when memory is not ready
+		if (!lcd_tcon_mem_demura_is_valid()) {
+			if (lcd_debug_print_flag & LCD_DBG_PR_NORMAL)
+				LCDERR("%s: bypass %s block[%d]: type 0x%x\n",
+					__func__, str_title, idx, block_header->block_type);
+			goto __tcon_data_set_single_exit;
+		}
+		break;
+	default:
+		break;
+	}
+
+	ret = lcd_tcon_data_common_parse_set(pdrv, data_buf, paddr, 1, idx);
+	if (ret == 0) {
+		if (tcon_conf && tcon_conf->tcon_lut_post_proc)
+			tcon_conf->tcon_lut_post_proc(pdrv, block_header->block_type);
+	}
+
+__tcon_data_set_single_exit:
+	return ret;
+}
+
+int lcd_tcon_data_set(struct aml_lcd_drv_s *pdrv, struct tcon_mem_map_table_s *mm_table)
+{
+	unsigned int i;
+
+	if (lcd_inte_is_valid()) {
+		for (i = 0; i < mm_table->inte_blk_cnt; i++)
+			lcd_tcon_data_set_single(pdrv, mm_table, 1, i, "inte_data");
 	}
 
 	for (i = 0; i < mm_table->block_cnt; i++) {
 		if (mm_table->effect_id < mm_table->block_cnt && mm_table->effect_id != i)
 			continue;
-		if (!mm_table->data_mem_vaddr[i]) {
-			LCD_ERR(NULL, "%s: data_mem_vaddr[%d] is null\n", __func__, i);
-			continue;
-		}
-		data_buf = mm_table->data_mem_vaddr[i];
-		paddr = mm_table->data_mem_paddr[i];
-		block_header = (struct lcd_tcon_data_block_header_s *)data_buf;
-		if (block_header->block_size < sizeof(struct lcd_tcon_data_block_header_s)) {
-			LCD_ERR(NULL, "%s: block[%d] size 0x%x is invalid\n",
-			       __func__, i, block_header->block_size);
-			continue;
-		}
-		chk_size = block_header->block_size - 4;
-		temp_crc32 = cal_CRC32(0, &data_buf[4], chk_size);
-		if (temp_crc32 != block_header->crc32) {
-			LCD_ERR(NULL, "%s: block[%d] %s: data crc error\n",
-				__func__, i, block_header->name);
-			continue;
-		}
-
-		if (lcd_debug_print_flag & LCD_DBG_PR_NORMAL) {
-			LCDPR("%s: block[%d] %s: size=0x%x, type=0x%02x, ctrl=0x%x\n",
-			      __func__, i,
-			      block_header->name,
-			      block_header->block_size,
-			      block_header->block_type,
-			      block_header->block_ctrl);
-		}
-
-		if (mm_table->effect_type != 0xff &&
-		    mm_table->effect_type != block_header->block_type)
-			continue;
-		/* apply data */
-		switch (block_header->block_type) {
-		case LCD_TCON_DATA_BLOCK_TYPE_BASIC_INIT:
-			lcd_tcon_data_init_set(pdrv, data_buf);
-			continue;
-		case LCD_TCON_DATA_BLOCK_TYPE_OD_LUT:
-			// skip od stage when memory is not ready
-			if (!lcd_tcon_mem_od_is_valid()) {
-				if (lcd_debug_print_flag & LCD_DBG_PR_NORMAL)
-					LCD_ERR(NULL, "%s: bypass block[%d]: type 0x%x\n",
-						__func__, i, block_header->block_type);
-				continue;
-			}
-			break;
-		case LCD_TCON_DATA_BLOCK_TYPE_DEMURA_LUT:
-		case LCD_TCON_DATA_BLOCK_TYPE_DEMURA_SET:
-			// skip demura stage when memory is not ready
-			if (!lcd_tcon_mem_demura_is_valid()) {
-				if (lcd_debug_print_flag & LCD_DBG_PR_NORMAL)
-					LCD_ERR(NULL, "%s: bypass block[%d]: type 0x%x\n",
-						__func__, i, block_header->block_type);
-				continue;
-			}
-			break;
-		default:
-			break;
-		}
-
-		ret = lcd_tcon_data_common_parse_set(pdrv, data_buf, paddr, 1, i);
-		if (ret == 0) {
-			if (tcon_conf && tcon_conf->tcon_lut_post_proc)
-				tcon_conf->tcon_lut_post_proc(pdrv, block_header->block_type);
-		}
+		lcd_tcon_data_set_single(pdrv, mm_table, 0, i, "tcon_data");
 	}
 
 	LCDPR("%s finish\n", __func__);

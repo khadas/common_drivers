@@ -27,6 +27,7 @@
 
 #include <linux/compat.h>
 #include <linux/amlogic/media/vout/lcd/lcd_vout.h>
+#include <linux/amlogic/media/vout/lcd/lcd_integrate.h>
 #include <linux/amlogic/media/vout/panel_utils/lcd_resman.h>
 #include <linux/amlogic/media/vout/panel_utils/aml_model.h>
 #include <linux/sched/clock.h>
@@ -607,15 +608,16 @@ static int bl_gpio_name_to_index(struct aml_bl_drv_s *bdrv, const char *name)
 
 static int bl_config_load_from_json(struct aml_bl_drv_s *bdrv, void *parse_mem)
 {
-	int cnt = 0, cnt2, val, i = 0, j;
-	struct json_parse_s *jsp;
+	int cnt = 0, cnt2, val, i = 0, j, ret = -1;
+	struct json_parse_s *jsp, *jsp_def;
 	struct bl_config_s *bconf = &bdrv->bconf;
 	struct bl_pwm_config_s *bl_pwm, *pwms[4] = {NULL, NULL, NULL, NULL};
 	struct pwm_curve_s *pwm_curve;
 	const char *str = NULL;
 	struct json_s *parent, *child, *child2, *child3;
 
-	jsp = (struct json_parse_s *)parse_mem;
+	jsp_def = (struct json_parse_s *)parse_mem;
+	jsp = lcd_inte_get_jsp_by_type(jsp_def, LCD_TCON_DATA_BLOCK_TYPE_BL_JSON);
 	if (!json_parse_ok(jsp)) {
 		BLERR(bdrv->index, "config_load: json not ready\n");
 		return -1;
@@ -624,14 +626,14 @@ static int bl_config_load_from_json(struct aml_bl_drv_s *bdrv, void *parse_mem)
 	parent = json_get_object_child(jsp, jsp->root, "backlight");
 	if (!parent) {
 		BLERR(bdrv->index, "failed find /backlight\n");
-		return -1;
+		goto __bl_load_from_json_exit;
 	}
 
 //basic
 	child = json_get_object_child(jsp, parent, "basic_info");
 	if (!child) {
 		BLERR(0, "failed find basic_info\n");
-		return -1;
+		goto __bl_load_from_json_exit;
 	}
 
 	str = json_get_obj_str(jsp, child, "name", NULL);
@@ -644,7 +646,7 @@ static int bl_config_load_from_json(struct aml_bl_drv_s *bdrv, void *parse_mem)
 	child = json_get_object_child(jsp, parent, "level_setup");
 	if (!child) {
 		BLERR(0, "failed find level_setup\n");
-		return -1;
+		goto __bl_load_from_json_exit;
 	}
 
 	bconf->level_in_scale = json_get_obj_u32(jsp, child, "in_scale", 255);
@@ -655,7 +657,7 @@ static int bl_config_load_from_json(struct aml_bl_drv_s *bdrv, void *parse_mem)
 	child = json_get_object_child(jsp, parent, "control_method");
 	if (!child) {
 		BLERR(0, "failed find control_method\n");
-		return -1;
+		goto __bl_load_from_json_exit;
 	}
 	bconf->method  = bl_ctrl_method_str2num(json_get_obj_str(jsp, child, "method", NULL));
 	bconf->en_gpio = bl_gpio_name_to_index(bdrv, json_get_obj_str(jsp, child, "en_gpio", NULL));
@@ -684,26 +686,29 @@ static int bl_config_load_from_json(struct aml_bl_drv_s *bdrv, void *parse_mem)
 #ifdef CONFIG_AMLOGIC_BL_LDIM
 		if (bdrv->index == 0) {
 			bconf->ldim_flag = 1;
-			return aml_ldim_get_config_json(jsp);
+			ret = aml_ldim_get_config_json(jsp);
 		} else {
-			return -1;
+			ret = -1;
 		}
+		goto __bl_load_from_json_exit;
 #else
 		BLERR(0, "%s not support ldim\n", __func__);
-		return -1;
+		goto __bl_load_from_json_exit;
 #endif
 	}
 
 //pwms
 	if (bconf->method != BL_CTRL_PWM &&
 	    bconf->method != BL_CTRL_PWM_COMBO &&
-	    bconf->method != BL_CTRL_PWM_ARRAY)
-		return 0;
+	    bconf->method != BL_CTRL_PWM_ARRAY) {
+		ret = 0;
+		goto __bl_load_from_json_exit;
+	}
 
 	child = json_get_object_child(jsp, child, "pwms");
 	if (!child) {
 		BLERR(0, "failed find pwms\n");
-		return -1;
+		goto __bl_load_from_json_exit;
 	}
 	cnt = json_get_array_size(jsp, child);
 	cnt = bl_s32_constraint(cnt, 0, 4);
@@ -715,7 +720,7 @@ static int bl_config_load_from_json(struct aml_bl_drv_s *bdrv, void *parse_mem)
 				kfree(pwms[i]);
 				pwms[i] = NULL;
 			}
-			return -1;
+			goto __bl_load_from_json_exit;
 		}
 		if (bl_debug_print_flag & BL_DBG_PR_NORMAL)
 			BLPR(bdrv->index, "load pwm[%d]", i);
@@ -727,7 +732,7 @@ static int bl_config_load_from_json(struct aml_bl_drv_s *bdrv, void *parse_mem)
 				kfree(pwms[i]);
 				pwms[i] = NULL;
 			}
-			return -1;
+			goto __bl_load_from_json_exit;
 		}
 		if (bl_debug_print_flag & BL_DBG_PR_NORMAL)
 			BLPR(bdrv->index, "malloc bl_pwm[%d] ok", i);
@@ -823,7 +828,13 @@ static int bl_config_load_from_json(struct aml_bl_drv_s *bdrv, void *parse_mem)
 
 	bl_pwm_switch_init(bdrv);
 
-	return 0;
+	ret = 0;
+__bl_load_from_json_exit:
+	if (jsp != jsp_def) {
+		json_deinit(jsp);
+		kfree(jsp);
+	}
+	return ret;
 }
 
 static int bl_str_to_pwm_port(const char *str)

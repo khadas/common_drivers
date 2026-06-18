@@ -1839,7 +1839,7 @@ static inline void lcd_tcon_data_list_remove(struct tcon_data_multi_s *data_mult
 static int lcd_tcon_data_multi_add(struct aml_lcd_drv_s *pdrv,
 				   struct tcon_mem_map_table_s *mm_table,
 				   struct lcd_tcon_data_block_header_s *block_header,
-				   unsigned int index)
+				   unsigned int index, int is_integrated)
 {
 	struct tcon_data_multi_s *data_multi = NULL;
 	struct tcon_data_list_s *data_list;
@@ -1850,13 +1850,6 @@ static int lcd_tcon_data_multi_add(struct aml_lcd_drv_s *pdrv,
 		LCD_ERR(NULL, "%s: data_multi is null\n", __func__);
 		return -1;
 	}
-	if (mm_table->data_multi_cnt > 0) {
-		if ((mm_table->data_multi_cnt + 1) >= mm_table->block_cnt) {
-			LCD_ERR(NULL, "%s: multi block %s invalid\n",
-			       __func__, block_header->name);
-			return -1;
-		}
-	}
 
 	if (lcd_debug_print_flag & LCD_DBG_PR_NORMAL)
 		LCDPR("%s: block[%d]: %s\n", __func__, index, block_header->name);
@@ -1865,8 +1858,13 @@ static int lcd_tcon_data_multi_add(struct aml_lcd_drv_s *pdrv,
 	data_list = kzalloc(sizeof(*data_list), GFP_KERNEL);
 	if (!data_list)
 		return -1;
-	data_list->block_vaddr = mm_table->data_mem_vaddr[index];
-	data_list->block_paddr = mm_table->data_mem_paddr[index];
+	if (is_integrated) {
+		data_list->block_vaddr = mm_table->inte_data_mem_vaddr[index];
+		data_list->block_paddr = mm_table->inte_data_mem_paddr[index];
+	} else {
+		data_list->block_vaddr = mm_table->data_mem_vaddr[index];
+		data_list->block_paddr = mm_table->data_mem_paddr[index];
+	}
 	data_list->next = NULL;
 	data_list->id = index;
 	data_list->block_name = block_header->name;
@@ -2107,7 +2105,8 @@ static void lcd_tcon_update_ufr_cur_info(struct aml_lcd_drv_s *pdrv,
 	}
 }
 
-int lcd_tcon_data_load(struct aml_lcd_drv_s *pdrv, unsigned char *data_buf, int index)
+int lcd_tcon_data_load(struct aml_lcd_drv_s *pdrv,
+		unsigned char *data_buf, int index, int is_integrated)
 {
 	struct lcd_tcon_data_block_header_s *block_header;
 	struct lcd_tcon_init_block_header_s *init_header;
@@ -2116,7 +2115,8 @@ int lcd_tcon_data_load(struct aml_lcd_drv_s *pdrv, unsigned char *data_buf, int 
 	struct tcon_core_reg_info_s core_reg_info;
 	struct lcd_tcon_init_block_ext_header_s ext_header;
 
-	if (!tcon_mm_table.data_size) {
+	if ((is_integrated && !tcon_mm_table.inte_data_size) ||
+			(!is_integrated && !tcon_mm_table.data_size)) {
 		LCD_ERR(NULL, "%s: data_size buf error\n", __func__);
 		return -1;
 	}
@@ -2163,12 +2163,17 @@ int lcd_tcon_data_load(struct aml_lcd_drv_s *pdrv, unsigned char *data_buf, int 
 		tcon_mm_table.lut_valid_flag |= block_header->block_flag;
 	}
 
-	tcon_mm_table.data_size[index] = block_header->block_size;
+	if (is_integrated)
+		tcon_mm_table.inte_data_size[index] = block_header->block_size;
+	else
+		tcon_mm_table.data_size[index] = block_header->block_size;
 
 	/* add data multi list */
 	if (!is_block_type_basic_init(block_header->block_type) &&
-		is_block_ctrl_multi(block_header->block_ctrl))
-		lcd_tcon_data_multi_add(pdrv, &tcon_mm_table, block_header, index);
+		is_block_ctrl_multi(block_header->block_ctrl)) {
+		lcd_tcon_data_multi_add(pdrv, &tcon_mm_table,
+			block_header, index, is_integrated);
+	}
 
 	if (block_header->block_type == LCD_TCON_DATA_BLOCK_TYPE_PDF) {
 		if (!list_empty(&tcon_local_cfg.pdf_data_list)) {
@@ -2263,6 +2268,7 @@ static int lcd_tcon_mm_table_config(void)
 {
 	unsigned char *mem_vaddr;
 	unsigned int cnt, data_size, n, i;
+	struct lcd_inte_mem_info_s *inte = lcd_inte_get();
 
 	tcon_mm_table.effect_id = 0xff;
 	tcon_mm_table.effect_type = 0xff;
@@ -2290,6 +2296,13 @@ static int lcd_tcon_mm_table_config(void)
 	if (!tcon_mm_table.data_size)
 		return -1;
 
+	if (inte && lcd_inte_is_valid()) {
+		cnt += inte->tcon_multi_cnt;
+		if (lcd_debug_print_flag & LCD_DBG_PR_NORMAL) {
+			LCDPR("%s: multi cnt from %d-->%d\n", __func__,
+				tcon_mm_table.block_cnt, cnt);
+		}
+	}
 	tcon_mm_table.data_multi = kcalloc(cnt, sizeof(struct tcon_data_multi_s), GFP_KERNEL);
 	if (!tcon_mm_table.data_multi)
 		return -1;
@@ -3058,6 +3071,160 @@ lcd_tcon_core_reg_check_load_err:
 	return -1;
 }
 
+static int lcd_tcon_inte_mem_data_load(struct aml_lcd_drv_s *pdrv,
+		int idx, unsigned char *buf, int len)
+{
+	struct tcon_mem_map_table_s *mm_table = get_lcd_tcon_mm_table();
+	struct lcd_tcon_data_block_header_s *header;
+	unsigned char *vaddr = NULL;
+	phys_addr_t paddr = 0;
+	unsigned int size = len;
+	int ret = -1;
+	char name[32];
+
+	if (!mm_table)
+		return -1;
+
+	if (lcd_tcon_valid_check())
+		return -1;
+
+	if (!mm_table->inte_data_mem_vaddr ||
+		!mm_table->inte_data_mem_paddr ||
+		!mm_table->inte_data_size) {
+		LCDERR("%s: inte data_mem or size error\n", __func__);
+		return -1;
+	}
+
+	header = (struct lcd_tcon_data_block_header_s *)buf;
+	if (is_block_ctrl_dma(header->block_ctrl)) {
+		sprintf(name, "inte_data_block%d", idx);
+		if (lrm_exist())
+			vaddr = lrm_alloc(size, &paddr, name);
+
+		if (lcd_debug_print_flag)
+			LCDPR("alloc for inte tcon mm_table[%d] form lcd_cma_pool\n"
+				"pa:0x%llx, va:%p, size:0x%x\n",
+				idx, (unsigned long long)paddr, vaddr, size);
+	} else {
+		vaddr = kcalloc(size, sizeof(unsigned char), GFP_KERNEL);
+		paddr = virt_to_phys(vaddr);
+	}
+
+	if (unlikely(!vaddr))
+		goto __tcon_inte_mem_data_load_exit;
+
+	LCDPR("tcon: load inte bin_data[%d]: size: 0x%x\n", idx, size);
+
+	memcpy(vaddr, buf, size);
+	mm_table->inte_data_mem_vaddr[idx] = vaddr;
+	mm_table->inte_data_mem_paddr[idx] = paddr;
+	ret = lcd_tcon_data_load(pdrv, vaddr, idx, 1);
+	if (unlikely(ret))
+		goto __tcon_inte_mem_data_load_exit;
+__tcon_inte_mem_data_load_exit:
+	return ret;
+}
+
+static int tcon_inte_alloc_data_mem(struct lcd_inte_mem_info_s *inte_info)
+{
+	struct tcon_mem_map_table_s *mm_table = get_lcd_tcon_mm_table();
+	unsigned int cnt = 0;
+	int ret = -1;
+
+	if (!mm_table || !inte_info || inte_info->tcon_data_cnt < 0)
+		return -1;
+
+	if (inte_info->tcon_data_cnt == 0)
+		return 0;
+
+	cnt = inte_info->tcon_data_cnt;
+	if (mm_table->version == 0xff)
+		mm_table->version = 2;
+	mm_table->inte_blk_cnt = cnt;
+	mm_table->inte_data_size = kcalloc(cnt,
+			sizeof(unsigned int), GFP_KERNEL);
+	if (!mm_table->inte_data_size) {
+		LCDERR("%s: alloc inte_data_size fail\n", __func__);
+		goto _inte_alloc_data_mem_exit;
+	}
+	mm_table->inte_data_mem_vaddr = kcalloc(cnt,
+			sizeof(unsigned char *), GFP_KERNEL);
+	if (!mm_table->inte_data_mem_vaddr) {
+		LCDERR("%s: alloc inte_data_mem_vaddr fail\n", __func__);
+		goto _inte_alloc_data_mem_exit;
+	}
+	mm_table->inte_data_mem_paddr = kcalloc(cnt,
+			sizeof(dma_addr_t), GFP_KERNEL);
+	if (!mm_table->inte_data_mem_paddr) {
+		LCDERR("%s: alloc inte_data_mem_paddr fail\n", __func__);
+		goto _inte_alloc_data_mem_exit;
+	}
+	ret = 0;
+
+_inte_alloc_data_mem_exit:
+	if (ret) {
+		kfree(mm_table->inte_data_size);
+		kfree(mm_table->inte_data_mem_vaddr);
+		kfree(mm_table->inte_data_mem_paddr);
+		mm_table->inte_data_size = NULL;
+		mm_table->inte_data_mem_vaddr = NULL;
+		mm_table->inte_data_mem_paddr = NULL;
+	}
+	return ret;
+}
+
+int lcd_tcon_load_from_inte(struct aml_lcd_drv_s *pdrv)
+{
+	struct lcd_inte_mem_info_s *inte_info = lcd_inte_get();
+	struct lcd_tcon_data_block_header_s *header;
+	struct lcd_inte_blk_mem_info_s *blk = NULL;
+	int i, data_idx = 0;
+
+	if (!pdrv || !inte_info)
+		return -1;
+
+	if (!lcd_inte_is_valid())
+		return -1;
+
+	//alloc mem data
+	if (tcon_inte_alloc_data_mem(inte_info))
+		return -1;
+
+	//handle bin data
+	for (i = 0; i < inte_info->block_cnt; i++) {
+		blk = &inte_info->blk_tbl[i];
+		if (!blk->data_vaddr || blk->data_size <= 0) {
+			LCDERR("%s: blk[%d] invalid\n", __func__, i);
+			continue;
+		}
+		header = (struct lcd_tcon_data_block_header_s *)blk->data_vaddr;
+		switch (header->block_type) {
+		case LCD_TCON_DATA_BLOCK_TYPE_BASIC_INIT:
+			if (is_block_ctrl_ufr(header->block_ctrl)) {
+				lcd_tcon_inte_mem_data_load(pdrv, data_idx++,
+					blk->data_vaddr, header->block_size);
+			}
+			break;
+		case LCD_TCON_DATA_BLOCK_TYPE_DEMURA_SET:
+		case LCD_TCON_DATA_BLOCK_TYPE_DEMURA_LUT:
+		case LCD_TCON_DATA_BLOCK_TYPE_ACC_LUT:
+		case LCD_TCON_DATA_BLOCK_TYPE_DITHER_LUT:
+		case LCD_TCON_DATA_BLOCK_TYPE_OD_LUT:
+		case LCD_TCON_DATA_BLOCK_TYPE_LOD_LUT:
+		case LCD_TCON_DATA_BLOCK_TYPE_VRR_LUT:
+		case LCD_TCON_DATA_BLOCK_TYPE_VAC:
+		case LCD_TCON_DATA_BLOCK_TYPE_PDF:
+			lcd_tcon_inte_mem_data_load(pdrv, data_idx++,
+				blk->data_vaddr, header->block_size);
+			break;
+		default:
+			break;
+		}
+	}
+
+	return 0;
+}
+
 static int lcd_tcon_load_init_data(struct aml_lcd_drv_s *pdrv)
 {
 	unsigned char *buf;
@@ -3145,6 +3312,14 @@ unsigned int lcd_tcon_get_default_prede_h(void)
 		return 0;
 
 	return lcd_tcon_conf->prede_h_dft;
+}
+
+void lcd_tcon_post_init(struct aml_lcd_drv_s *pdrv)
+{
+	if (!lcd_tcon_load_from_inte(pdrv)) {
+		if (tcon_mm_table.version == 0xff)
+			tcon_mm_table.version = 2;
+	}
 }
 
 static int lcd_tcon_get_config(struct aml_lcd_drv_s *pdrv)
@@ -3861,6 +4036,15 @@ int lcd_tcon_remove(struct aml_lcd_drv_s *pdrv)
 
 			kfree(tcon_mm_table.data_mem_paddr);
 			tcon_mm_table.data_mem_paddr = NULL;
+
+			kfree(tcon_mm_table.inte_data_size);
+			tcon_mm_table.inte_data_size = NULL;
+
+			kfree(tcon_mm_table.inte_data_mem_vaddr);
+			tcon_mm_table.inte_data_mem_vaddr = NULL;
+
+			kfree(tcon_mm_table.inte_data_mem_paddr);
+			tcon_mm_table.inte_data_mem_paddr = NULL;
 		}
 	}
 

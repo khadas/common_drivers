@@ -2071,6 +2071,10 @@ static long lcd_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 				 sizeof(struct aml_lcd_panel_info_s)))
 			ret = -EFAULT;
 		break;
+	case LCD_IOC_GET_INTE_BIN_PATH_INFO:
+	case LCD_IOC_SET_INTE_BIN_DATA_INFO:
+		ret = lcd_inte_ioctl_handler(pdrv, mcd_nr, arg);
+		break;
 	default:
 #ifdef CONFIG_AMLOGIC_LCD_TCON
 		ret = lcd_tcon_ioctl_handler(pdrv, mcd_nr, arg);
@@ -2324,6 +2328,9 @@ void lcd_device_config_post_process(struct aml_lcd_drv_s *pdrv)
 	lcd_clk_config_probe(pdrv);
 	lcd_debug_init_connector(pdrv);
 	lcd_mode_init(pdrv);// after config
+#ifdef CONFIG_AMLOGIC_LCD_TCON
+	lcd_tcon_post_init(pdrv);
+#endif
 	lcd_phy_probe(pdrv);   // after config
 	pdrv->probe_done = 1;
 

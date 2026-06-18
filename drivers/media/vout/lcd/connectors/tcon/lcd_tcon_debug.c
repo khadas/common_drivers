@@ -2104,7 +2104,7 @@ long lcd_tcon_ioctl_handler(struct aml_lcd_drv_s *pdrv, int mcd_nr, unsigned lon
 
 		mm_table->data_mem_vaddr[index] = vaddr;
 		mm_table->data_mem_paddr[index] = paddr;
-		ret = lcd_tcon_data_load(pdrv, vaddr, index);
+		ret = lcd_tcon_data_load(pdrv, vaddr, index, 0);
 		if (unlikely(ret))
 			goto set_tcon_bin_error_break;
 

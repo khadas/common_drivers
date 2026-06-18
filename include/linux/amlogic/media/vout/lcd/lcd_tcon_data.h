@@ -27,6 +27,14 @@
 #define LCD_TCON_DATA_BLOCK_TYPE_VAC            0x11
 #define LCD_TCON_DATA_BLOCK_TYPE_PDF            0x20
 #define LCD_TCON_DATA_BLOCK_TYPE_EXT            0xe0 /* pmu */
+#define LCD_TCON_DATA_BLOCK_TYPE_EXT_JSON       0xe1 /* json: pmu*/
+#define LCD_TCON_DATA_BLOCK_TYPE_CFG_JSON       0xe2 /* json: panel cfg*/
+#define LCD_TCON_DATA_BLOCK_TYPE_TIMING_JSON    0xe3 /* json: timing*/
+#define LCD_TCON_DATA_BLOCK_TYPE_PWR_SEQ_JSON   0xe4 /* json: power sequence*/
+#define LCD_TCON_DATA_BLOCK_TYPE_PHY_JSON       0xe5 /* json: phy*/
+#define LCD_TCON_DATA_BLOCK_TYPE_BL_JSON        0xe6 /* json: backlight*/
+#define LCD_TCON_DATA_BLOCK_TYPE_MISC_JSON      0xef /* json: misc*/
+#define LCD_TCON_DATA_BLOCK_TYPE_INTE           0xfe /* integrated format */
 #define LCD_TCON_DATA_BLOCK_TYPE_MAX            0xff
 #define is_block_type_basic_init(type) ((type) == LCD_TCON_DATA_BLOCK_TYPE_BASIC_INIT)
 

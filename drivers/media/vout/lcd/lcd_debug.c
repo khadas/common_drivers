@@ -1395,6 +1395,9 @@ static ssize_t lcd_debug_store(struct device *dev, struct device_attribute *attr
 		lcd_info_adv_print(pdrv, print_buf, 0);
 		lcd_debug_info_print(print_buf);
 		memset(print_buf, 0, PR_BUF_MAX);
+		lcd_inte_info_print(pdrv, print_buf, 0);
+		lcd_debug_info_print(print_buf);
+		memset(print_buf, 0, PR_BUF_MAX);
 #ifdef CONFIG_AMLOGIC_LCD_TCON
 		lcd_info_tcon_print(pdrv, print_buf, 0);
 #endif

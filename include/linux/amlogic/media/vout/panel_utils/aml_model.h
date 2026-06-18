@@ -61,6 +61,7 @@ int lcd_panel_file_pre_proc(void);
 struct json_parse_s *get_panel_jsp(int index);
 int lcd_panel_json_init_try_mem(int index, void *mem, int cfg_type);
 int lcd_panel_json_init_try_file(int index, void *mem, unsigned int fsize, int cfg_type);
+struct json_parse_s *lcd_panel_json_parse_buffer(char *input, unsigned int size);
 void panel_json_mem_free(void *mem);
 void panel_json_mem_dump(void *mem);
 

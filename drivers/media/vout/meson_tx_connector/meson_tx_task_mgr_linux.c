@@ -3,6 +3,9 @@
  * Copyright (c) 2019 Amlogic, Inc. All rights reserved.
  */
 
+#undef pr_fmt
+#define pr_fmt(fmt) "[meson_tx] " fmt
+
 #include <linux/slab.h>
 #include <linux/printk.h>
 #include <linux/workqueue.h>

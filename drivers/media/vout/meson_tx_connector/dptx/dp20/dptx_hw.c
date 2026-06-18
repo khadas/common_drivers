@@ -3056,7 +3056,7 @@ static void dptx20_link_lane_remap(struct dptx_hw_common *hw_comm, bool flip, u3
 	if (lane_remap >= 0)
 		data32 = lane_remap;
 	dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_LANE_REMAP, data32);
-	pr_info("dptx: lane remap to %#x\n", data32);
+	DPTX_INFO("lane remap to %#x\n", data32);
 	return;
 }
 

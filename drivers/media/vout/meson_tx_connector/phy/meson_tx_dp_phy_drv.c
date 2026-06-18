@@ -1197,8 +1197,6 @@ static int meson_tx_dp_phy_probe(struct platform_device *pdev)
 	int i;
 	struct gpio_desc *desc;
 
-	pr_info(DPPHY_PREFIX "probe\n");
-
 	tx_phy = kzalloc(sizeof(*tx_phy), GFP_KERNEL);
 	if (!tx_phy)
 		return -ENOMEM;
@@ -1206,7 +1204,7 @@ static int meson_tx_dp_phy_probe(struct platform_device *pdev)
 	/* 1. Try to get config from device tree match */
 	data = of_device_get_match_data(&pdev->dev);
 	if (data) {
-		pr_info(DPPHY_PREFIX "probe use dt\n");
+		pr_info(DPPHY_PREFIX "get config from device tree\n");
 	} else {
 		/* 2. Fall back to legacy platform_data */
 		data = dev_get_platdata(&pdev->dev);

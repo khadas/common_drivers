@@ -15,7 +15,6 @@ int meson_tx_phy_init(struct meson_tx_phy *phy)
 	if (phy->ops->init)
 		phy->ops->init(phy);
 
-	pr_info("%s\n", __func__);
 	return 0;
 }
 
@@ -24,7 +23,6 @@ int meson_tx_phy_exit(struct meson_tx_phy *phy)
 	if (phy->ops->exit)
 		phy->ops->exit(phy);
 
-	pr_info("%s\n", __func__);
 	return 0;
 }
 
@@ -33,7 +31,6 @@ int meson_tx_phy_power_on(struct meson_tx_phy *phy)
 	if (phy->ops->power_on)
 		phy->ops->power_on(phy);
 
-	pr_info("%s\n", __func__);
 	return 0;
 }
 
@@ -42,7 +39,6 @@ int meson_tx_phy_power_off(struct meson_tx_phy *phy)
 	if (phy->ops->power_off)
 		phy->ops->power_off(phy);
 
-	pr_info("%s\n", __func__);
 	return 0;
 }
 
@@ -52,7 +48,6 @@ int meson_tx_phy_set_mode(struct meson_tx_phy *phy, enum meson_tx_phy_mode mode,
 	if (phy->ops->set_mode)
 		phy->ops->set_mode(phy, mode, opts);
 
-	pr_info("%s\n", __func__);
 	return 0;
 }
 
@@ -86,7 +81,6 @@ int meson_tx_phy_validate(struct meson_tx_phy *phy, enum meson_tx_phy_mode mode,
 	if (phy->ops->validate)
 		return phy->ops->validate(phy, mode, opts);
 
-	pr_info("%s\n", __func__);
 	return -1;
 }
 
@@ -95,7 +89,6 @@ int meson_tx_phy_calibrate(struct meson_tx_phy *phy)
 	if (phy->ops->calibrate)
 		phy->ops->calibrate(phy);
 
-	pr_info("%s\n", __func__);
 	return 0;
 }
 

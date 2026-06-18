@@ -3,6 +3,8 @@
  * Copyright (c) 2019 Amlogic, Inc. All rights reserved.
  */
 
+#define pr_fmt(fmt) "vout: " fmt
+
 /* Linux Headers */
 #include <linux/version.h>
 #include <linux/kernel.h>

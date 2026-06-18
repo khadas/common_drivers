@@ -2522,6 +2522,10 @@ static void vd_vsync_video_pattern(struct videodisplay_dev *dev, int pattern,
 {
 	int factor1 = 0, factor2 = 0;
 	int pattern_range = 0;
+	int vsync_pts_inc = 16 * 90000 *
+		vsync_pts_inc_scale[dev->index] / vsync_pts_inc_scale_base[dev->index];
+	int vframe_duration = vf->duration * 15;
+	int pattern_diff = 0;
 
 	if (pattern >= MAX_NUM_PATTERNS)
 		return;
@@ -2557,15 +2561,25 @@ static void vd_vsync_video_pattern(struct videodisplay_dev *dev, int pattern,
 		if (dev->pattern[pattern] < pattern_range) {
 			dev->pattern[pattern]++;
 			if (dev->pattern[pattern] == pattern_range) {
-				dev->pattern_enter_cnt++;
 				dev->pattern_detected = pattern;
 				vd_print(dev->index, PRINT_PATTERN,
-					"patten: video %d:%d mode detected\n",
-					factor1, factor2);
+					"patten: video %d:%d mode detected, duration:in:%d out:%d\n",
+					factor1, factor2, vframe_duration, vsync_pts_inc);
+				pattern_diff = abs(vframe_duration -
+					vsync_pts_inc * (factor1 + factor2) / 2);
+				if (pattern_diff <= 15 * factor2)
+					dev->is_pattern_locked = true;
 			}
 		}
 	} else if (dev->pattern[pattern] == pattern_range) {
-		if (pattern == PATTERN_11 &&
+		if (dev->is_pattern_locked) {
+			vd_print(dev->index, PRINT_PATTERN,
+				"patten: video %d:%d mode force unbroken, pre_pat=%d, %d, index=%d, %d\n",
+				factor1, factor2, dev->pre_pat_trace,
+				patten_trace[dev->index],
+				vf->frame_index, dev->last_vf_index);
+			return;
+		} else if (pattern == PATTERN_11 &&
 			patten_trace[dev->index] == 2 &&
 			dev->pre_pat_trace == 1 &&
 			vf->frame_index == dev->last_vf_index + 1) {
@@ -2589,7 +2603,6 @@ static void vd_vsync_video_pattern(struct videodisplay_dev *dev, int pattern,
 			return;
 		}
 		dev->pattern[pattern] = 0;
-		dev->pattern_exit_cnt++;
 		vd_print(dev->index, PRINT_PATTERN,
 			"patten: video %d:%d mode broken, pre_pat=%d, patten =%d, index=%d, %d\n",
 			factor1, factor2, dev->pre_pat_trace, patten_trace[dev->index],
@@ -2668,7 +2681,6 @@ static void vd_vsync_video_pattern_22323(struct videodisplay_dev *dev, struct vf
 		if (dev->pattern[pattern] < pattern_range) {
 			dev->pattern[pattern]++;
 			if (dev->pattern[pattern] == pattern_range) {
-				dev->pattern_enter_cnt++;
 				dev->pattern_detected = pattern;
 				vd_print(dev->index, PRINT_PATTERN,
 					"patten: video 22323 mode detected\n");
@@ -2676,7 +2688,6 @@ static void vd_vsync_video_pattern_22323(struct videodisplay_dev *dev, struct vf
 		}
 	} else if (dev->pattern[pattern] == pattern_range) {
 		dev->pattern[pattern] = 0;
-		dev->pattern_exit_cnt++;
 		vd_print(dev->index, PRINT_PATTERN,
 			"patten: video 22323 mode broken, pre_pat=%d, patten =%d, index=%d, %d\n",
 			dev->pre_pat_trace, patten_trace[dev->index],
@@ -2693,7 +2704,7 @@ static void vd_vsync_video_pattern_13213(struct videodisplay_dev *dev, struct vf
 		vsync_pts_inc_scale[dev->index] / vsync_pts_inc_scale_base[dev->index];
 	int vframe_duration = vf->duration * 15;
 
-	if (vsync_pts_inc * 2 != vframe_duration) {
+	if (abs(vsync_pts_inc * 2 - vframe_duration) >= 30) {
 		vd_print(dev->index, PRINT_PATTERN, "%s: not 13213 condition.\n", __func__);
 		return;
 	}
@@ -2706,8 +2717,10 @@ static void vd_vsync_video_pattern_13213(struct videodisplay_dev *dev, struct vf
 		dev->pattern_detected = PATTERN_22;
 		dev->pattern[PATTERN_22] = PATTERN_22_DETECT_RANGE;
 		dev->pattern_enter_cnt++;
+		dev->is_pattern_locked = true;
 		vd_print(dev->index, PRINT_PATTERN, "%s: video 13213 mode detected\n", __func__);
 	} else {
+		dev->pattern_exit_cnt++;
 		vd_print(dev->index, PRINT_PATTERN, "%s: not 13213 mode.\n", __func__);
 	}
 }
@@ -2719,7 +2732,7 @@ static void vd_vsync_video_pattern_53(struct videodisplay_dev *dev, struct vfram
 		vsync_pts_inc_scale[dev->index] / vsync_pts_inc_scale_base[dev->index];
 	int vframe_duration = vf->duration * 15;
 
-	if (vsync_pts_inc * 4 != vframe_duration) {
+	if (abs(vsync_pts_inc * 4 - vframe_duration) >= 60) {
 		vd_print(dev->index, PRINT_PATTERN, "%s: not 53 condition.\n", __func__);
 		return;
 	}
@@ -2732,8 +2745,10 @@ static void vd_vsync_video_pattern_53(struct videodisplay_dev *dev, struct vfram
 		dev->pattern_detected = PATTERN_44;
 		dev->pattern[PATTERN_44] = PATTERN_44_DETECT_RANGE;
 		dev->pattern_enter_cnt++;
+		dev->is_pattern_locked = true;
 		vd_print(dev->index, PRINT_PATTERN, "%s: video 53 mode detected\n", __func__);
 	} else {
+		dev->pattern_exit_cnt++;
 		vd_print(dev->index, PRINT_PATTERN, "%s: not 53 mode.\n", __func__);
 	}
 }
@@ -2758,6 +2773,7 @@ static void vd_vsync_video_pattern_11120(struct videodisplay_dev *dev, struct vf
 		dev->pattern_detected = PATTERN_11;
 		dev->pattern[PATTERN_11] = PATTERN_11_DETECT_RANGE;
 		dev->pattern_enter_cnt++;
+		dev->is_pattern_locked = true;
 		vd_print(dev->index, PRINT_PATTERN, "%s: video 11 mode detected\n", __func__);
 	} else {
 		vd_print(dev->index, PRINT_PATTERN, "%s: not 11 mode.\n", __func__);
@@ -2820,11 +2836,14 @@ static inline int vd_perform_pulldown(struct videodisplay_dev *dev, struct vfram
 			expected_curr_interval = 2;
 			break;
 		case 2:
+		case 1:
 			expected_prev_interval = 2;
 			expected_curr_interval = 3;
 			break;
 		default:
-			return -1;
+			expected_prev_interval = 3;
+			expected_curr_interval = 2;
+			break;
 		}
 		break;
 	case PATTERN_22:
@@ -5064,6 +5083,7 @@ static int video_display_init(struct videodisplay_dev *dev)
 	dev->cur_hold_count = 0;
 	dev->last_file = NULL;
 	dev->hold_start_vsync = 0;
+	dev->is_pattern_locked = false;
 	dev_array[dev->index] = dev;
 	init_completion(&dev->task_done);
 	for (i = 0; i < MAX_VD_LAYERS; i++)

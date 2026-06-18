@@ -327,7 +327,7 @@ I2C_CONTINUE:
 		} else {
 			/* TODO: currently not consider NACK case */
 			if (ret != to_access) {
-				DPTX_ERROR("%s failed to do AUX cmd 0x%x, ret = %d\n",
+				DPTX_WARNING("%s failed to do AUX cmd 0x%x, ret = %d\n",
 					__func__, msg->request, ret);
 				break;
 			}

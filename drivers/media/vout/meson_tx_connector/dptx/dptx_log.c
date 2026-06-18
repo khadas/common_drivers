@@ -69,6 +69,42 @@ void __dptx_err(const char *format, ...)
 	va_end(args);
 }
 
+void __dptx_core_info(const char *dev_name, const char *format, ...)
+{
+	struct va_format vaf;
+	va_list args;
+	struct meson_tx_log tx_log = {
+		.driver_tag = dev_name,
+		.category = __dptx_debug,
+		.debug = __dptx_debug,
+		.print_level = INFO_LEVEL,
+	};
+
+	va_start(args, format);
+	vaf.fmt = format;
+	vaf.va = &args;
+	__meson_tx_print(&tx_log, &vaf);
+	va_end(args);
+}
+
+void __dptx_core_err(const char *dev_name, const char *format, ...)
+{
+	struct va_format vaf;
+	va_list args;
+	struct meson_tx_log tx_log = {
+		.driver_tag = dev_name,
+		.category = __dptx_debug,
+		.debug = __dptx_debug,
+		.print_level = ERROR_LEVEL,
+	};
+
+	va_start(args, format);
+	vaf.fmt = format;
+	vaf.va = &args;
+	__meson_tx_print(&tx_log, &vaf);
+	va_end(args);
+}
+
 void __dptx_warn(const char *format, ...)
 {
 	struct va_format vaf;

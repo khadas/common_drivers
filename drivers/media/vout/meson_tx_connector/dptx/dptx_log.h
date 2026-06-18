@@ -59,9 +59,17 @@
 #define DPTX_HDCP_INFO(fmt, ...)							\
 	__dptx_info("hdcptx: " fmt, ##__VA_ARGS__)
 
+#define DPTX_CORE_INFO(dev, fmt, ...)							\
+	__dptx_core_info(dev, fmt, ##__VA_ARGS__)
+
+#define DPTX_CORE_ERROR(dev, fmt, ...)							\
+	__dptx_core_err(dev, fmt, ##__VA_ARGS__)
+
 /*DONT USE API directly, use macro define instead.*/
 void __dptx_info(const char *format, ...);
+void __dptx_core_info(const char *dev_name, const char *format, ...);
 void __dptx_err(const char *format, ...);
+void __dptx_core_err(const char *dev_name, const char *format, ...);
 void __dptx_warn(const char *format, ...);
 void __dptx_dbg(enum tx_debug_category category, const char *format, ...);
 

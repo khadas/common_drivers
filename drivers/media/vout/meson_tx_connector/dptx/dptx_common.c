@@ -1210,7 +1210,8 @@ static int dptx_common_task_init(struct dptx_common *tx_comm)
 		ret = tx_task_mgr_setup_task(tx_comm->base.task_mgr,
 			&dptx_common_task_infos[i], tx_comm);
 		if (ret)
-			DPTX_ERROR("%s setup task[%s] failed\n",
+			DPTX_CORE_ERROR(tx_comm->base.tx_log.driver_tag,
+					"%s setup task[%s] failed\n",
 				__func__, dptx_common_task_infos[i].name);
 	}
 	return 0;

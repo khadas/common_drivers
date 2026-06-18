@@ -891,7 +891,7 @@ static int vout_io_open(struct inode *inode, struct file *file)
 	struct vout_cdev_s *vcdev;
 
 	if (vout_debug_print)
-		VOUTPR("vout io__open\n");
+		VOUTPR("io__open\n");
 	vcdev = container_of(inode->i_cdev, struct vout_cdev_s, cdev);
 	file->private_data = vcdev;
 	return 0;
@@ -900,7 +900,7 @@ static int vout_io_open(struct inode *inode, struct file *file)
 static int vout_io_release(struct inode *inode, struct file *file)
 {
 	if (vout_debug_print)
-		VOUTPR("vout io_release\n");
+		VOUTPR("io_release\n");
 	file->private_data = NULL;
 	return 0;
 }

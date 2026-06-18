@@ -12,6 +12,8 @@
 #endif
 #include <linux/of_address.h>
 #include <linux/of_device.h>
+#include <linux/syscore_ops.h>
+#include <linux/suspend.h>
 
 #include "meson-clkc-utils.h"
 #include "clk-pll.h"
@@ -19,6 +21,7 @@
 #include "clk-regmap.h"
 #include "c5.h"
 #include <dt-bindings/clock/amlogic,c5-clkc.h>
+#include <linux/amlogic/pm.h>
 
 static const struct pll_params_table gp0_pll_table[] = {
 	PLL_PARAMS_OD(128, 0, 0), /* DCO = 1536M OD = 0 PLL = 1536M */
@@ -4737,6 +4740,25 @@ static const struct meson_clk_hw_data c5_clks = {
 	.num = ARRAY_SIZE(c5_hw_clks),
 };
 
+static int meson_c5_syscore_suspend(void)
+{
+	if (ee_support_powerdown())
+		return clk_save_context();
+
+	return 0;
+}
+
+static void meson_c5_syscore_resume(void)
+{
+	if (ee_support_powerdown())
+		clk_restore_context();
+}
+
+static struct syscore_ops meson_c5_syscore_ops = {
+	.suspend	= meson_c5_syscore_suspend,
+	.resume		= meson_c5_syscore_resume,
+};
+
 static int meson_c5_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -4808,6 +4830,8 @@ static int meson_c5_probe(struct platform_device *pdev)
 		}
 #endif
 	}
+
+	register_syscore_ops(&meson_c5_syscore_ops);
 
 	return devm_of_clk_add_hw_provider(dev, meson_clk_hw_get,
 					   (void *)data);

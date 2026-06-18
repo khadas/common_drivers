@@ -259,7 +259,7 @@ static int producer_thread_fn(void *user_data)
 {
 	int event = MEDIA_ERRORCODES_PIPELINE_MIN;
 	int i = 0;
-	struct aml_video_user_data data[10] = {0};
+	struct aml_video_user_data data[4] = {0};
 
 	while (!kthread_should_stop()) {
 		msleep(3000);
@@ -303,12 +303,12 @@ static int producer_thread_fn(void *user_data)
 
 static int consumer_thread_fn(void *data)
 {
-	struct aml_video_user_data msg[10] = {0};
+	struct aml_video_user_data msg[4] = {0};
 	int i = 0, num = 0;
 
 	while (!kthread_should_stop()) {
 		msleep(3000);
-		memset(msg, 0, 10 * sizeof(struct aml_video_user_data));
+		memset(msg, 0, 4 * sizeof(struct aml_video_user_data));
 		num = receive_msg_from_mediaproxy(k_dec_cus_session, 2, msg);
 		pr_dbg(2, "get msg num [%d]\n", num);
 

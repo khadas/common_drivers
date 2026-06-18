@@ -3,19 +3,9 @@
 # awinic aw35615 pd controller driver configuration
 #
 
-config TYPEC_AW35615
-	tristate "Awinic Pd"
-	depends on I2C
-	help
-		this option enables support for the AW35615 PD connected
-		through I2C.
-
-		To compile this driver as a module, choose M here: the
-		module will be called typec-aw35615.
-
 choice
     prompt "AW35615 Working Mode"
-    depends on TYPEC_AW35615
+    depends on MESON_TYPEC_CTRL
     default TYPEC_AW35615_WHOLE
 
 config TYPEC_AW35615_WHOLE

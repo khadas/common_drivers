@@ -3,7 +3,6 @@
  * Copyright (c) 2025 Amlogic, Inc. All rights reserved.
  */
 
-#define DEBUG
 #include <linux/gpio/consumer.h>
 #include <linux/i2c.h>
 #include <linux/delay.h>
@@ -498,7 +497,18 @@ static struct i2c_driver husb311_i2c_driver = {
 	.shutdown = husb311_shutdown,
 	.id_table = husb311_id,
 };
-module_i2c_driver(husb311_i2c_driver);
 
-MODULE_DESCRIPTION("Husb311 USB Type-C Port Controller Interface Driver");
-MODULE_LICENSE("GPL v2");
+int __init meson_typec_husb311_init(void)
+{
+	return i2c_add_driver(&husb311_i2c_driver);
+}
+
+void __exit meson_typec_husb311_exit(void)
+{
+	i2c_del_driver(&husb311_i2c_driver);
+}
+
+//module_i2c_driver(husb311_i2c_driver);
+
+//MODULE_DESCRIPTION("Husb311 USB Type-C Port Controller Interface Driver");
+//MODULE_LICENSE("GPL v2");

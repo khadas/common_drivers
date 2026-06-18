@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+#
+# meson typec pd controller driver configuration
+#
+
+source "$(COMMON_DRIVERS_DIR)/drivers/usb/typec/mux/Kconfig"
+
+config MESON_TYPEC_CTRL
+	tristate "Amlogic typec controller package"
+	depends on REGMAP_MMIO
+	help
+	  Driver for the Typec PD Controller.
+	  If compiled as a module, the module will be named typec-mux-meson.
+
+source "$(COMMON_DRIVERS_DIR)/drivers/usb/typec/aw35615/Kconfig"
+source "$(COMMON_DRIVERS_DIR)/drivers/usb/typec/husb311/Kconfig"

@@ -2,5 +2,4 @@
 
 #ccflags-y += -DDEBUG
 
-obj-$(CONFIG_TYPEC_HUSB311) += tcpci-husb311.o
-tcpci-husb311-y += tcpci_husb311.o
+$(MODULE_NAME)-$(CONFIG_TYPEC_HUSB311) += husb311/tcpci_husb311.o

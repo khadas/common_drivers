@@ -1928,8 +1928,10 @@ void stop_usb_host(struct aw35615_chip *chip)
 	kobject_uevent(&chip->dev->kobj, KOBJ_CHANGE);
 	typec_unregister_partner(chip->partner);
 	chip->partner = NULL;
+#ifndef MESON_AW
 	ret = regulator_disable(chip->vbus);
 	chip->is_vbus_present = AW_FALSE;
+#endif
 	extcon_set_state_sync(chip->extcon, EXTCON_USB_HOST, false);
 #ifdef MESON_AW
 	if (chip->role_sw) {
@@ -1953,8 +1955,10 @@ void start_usb_host(struct aw35615_chip *chip)
 	int ret = 0;
 	pr_err("aw35615 - start_usb_host\n");
 
+#ifndef MESON_AW
 	ret = regulator_enable(chip->vbus);
 	chip->is_vbus_present = AW_TRUE;
+#endif
 	typec_set_data_role(chip->typec_port, TYPEC_HOST);
 	typec_set_pwr_role(chip->typec_port, TYPEC_SOURCE);
 	if (!chip->partner) {

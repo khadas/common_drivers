@@ -34,6 +34,15 @@ static struct hdr_reg_s t7_osd_hdr_reg[MESON_MAX_HDRS] = {
 	}
 };
 
+static struct hdr_reg_s a9_osd_hdr_reg[MESON_MAX_HDRS] = {
+	{
+		OSD1_HDR_IN_SIZE,
+	},
+	{
+		OSD3_HDR_IN_SIZE,
+	}
+};
+
 static int hdr_check_state(struct meson_vpu_block *vblk,
 			   struct meson_vpu_block_state *state,
 		struct meson_vpu_sub_pipeline_state *mvps)
@@ -98,6 +107,32 @@ static void t7_hdr_set_state(struct meson_vpu_block *vblk,
 		reg_ops->rdma_write_reg(reg->vpp_osd_in_size, hsize | (vsize << 16));
 	}
 	MESON_DRM_BLOCK("%s set_state called.\n", hdr->base.name);
+}
+
+static void a9_hdr_set_state(struct meson_vpu_block *vblk,
+			  struct meson_vpu_block_state *state,
+			  struct meson_vpu_block_state *old_state,
+			  struct meson_vpu_sub_pipeline_state *mvsps)
+{
+	struct meson_vpu_hdr *hdr = to_hdr_block(vblk);
+	struct hdr_reg_s *reg = hdr->reg;
+	struct rdma_reg_ops *reg_ops = state->sub->reg_ops;
+	u32 hsize = 0;
+	u32 vsize = 0;
+
+	if (vblk->index == HDR1_INDEX) {
+		hsize = mvsps->osdblend_output_width;
+		vsize = mvsps->osdblend_output_height;
+		reg_ops->rdma_write_reg(reg->vpp_osd_in_size, hsize | (vsize << 16));
+	}
+
+	if (vblk->index == HDR2_INDEX) {
+		hsize = mvsps->scaler_param[MESON_OSD3].input_width;
+		vsize = mvsps->scaler_param[MESON_OSD3].input_height;
+		reg_ops->rdma_write_reg(reg->vpp_osd_in_size, hsize | (vsize << 16));
+	}
+	MESON_DRM_BLOCK("%s set_state called input size:%u,%u\n",
+		hdr->base.name, hsize, vsize);
 }
 
 static void hdr_dump_register(struct drm_printer *p, struct meson_vpu_block *vblk)
@@ -202,6 +237,14 @@ static void t7_hdr_init(struct meson_vpu_block *vblk)
 	MESON_DRM_BLOCK("%s hw_init called.\n", hdr->base.name);
 }
 
+static void a9_hdr_init(struct meson_vpu_block *vblk)
+{
+	struct meson_vpu_hdr *hdr = to_hdr_block(vblk);
+
+	hdr->reg = &a9_osd_hdr_reg[vblk->index];
+	MESON_DRM_BLOCK("%s hw_init called.\n", hdr->base.name);
+}
+
 struct meson_vpu_block_ops hdr_ops = {
 	.check_state = hdr_check_state,
 	.update_state = hdr_set_state,
@@ -224,6 +267,14 @@ struct meson_vpu_block_ops t7_hdr_ops = {
 	.enable = hdr_enable,
 	.disable = hdr_disable,
 	.init = t7_hdr_init,
+};
+
+struct meson_vpu_block_ops a9_hdr_ops = {
+	.check_state = hdr_check_state,
+	.update_state = a9_hdr_set_state,
+	.enable = hdr_enable,
+	.disable = hdr_disable,
+	.init = a9_hdr_init,
 };
 
 struct meson_vpu_block_ops s5_hdr_ops = {

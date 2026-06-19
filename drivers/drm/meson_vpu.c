@@ -735,7 +735,7 @@ static const struct meson_vpu_data vpu_a9_data = {
 	.gfcd_ops = &a9_gfcd_ops,
 	.scaler_ops = &a9_scaler_ops,
 	.osdblend_ops = &a9_osdblend_ops,
-	.hdr_ops = &s7d_hdr_ops,
+	.hdr_ops = &a9_hdr_ops,
 	.dv_ops = &db_ops,
 	.postblend_ops = &a9_postblend_ops,
 #ifdef CONFIG_AMLOGIC_VIDEO_DISPLAY

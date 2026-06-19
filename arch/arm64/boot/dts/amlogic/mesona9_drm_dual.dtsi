@@ -390,18 +390,17 @@
 					num_in_links = /bits/ 8  <0x1>;
 					in_links = <0 &osd3_block_path2>;
 					num_out_links = /bits/ 8  <0x1>;
-					out_links = <0 &scaler_osd3_block_path2>;
+					out_links = <0 &hdr2_block_path2>;
 				};
-
 				hdr1_block_path2: block@7 {
 					id = /bits/ 8  <HDR1_BLOCK>;
 					index = /bits/ 8  <0>;
 					block_name = "hdr1_block";
 					type = /bits/ 8  <4>;
 					num_in_links = /bits/ 8  <0x1>;
-					in_links = <0 &scaler_osd1_block_path2>;
+					in_links = <0 &osd_blend_block_path2>;
 					num_out_links = /bits/ 8  <0x1>;
-					out_links = <0 &osd_blend_block_path2>;
+					out_links = <0 &vpp_postblend_block_path2>;
 				};
 				hdr2_block_path2: block@8 {
 					id = /bits/ 8  <HDR2_BLOCK>;
@@ -409,9 +408,9 @@
 					block_name = "hdr2_block";
 					type = /bits/ 8  <4>;
 					num_in_links = /bits/ 8  <0x1>;
-					in_links = <0 &scaler_osd2_block_path2>;
+					in_links = <0 &gfcd2_block_path2>;
 					num_out_links = /bits/ 8  <0x1>;
-					out_links = <1 &osd_blend_block_path2>;
+					out_links = <0 &scaler_osd3_block_path2>;
 				};
 				scaler_osd1_block_path2: block@9 {
 					id = /bits/ 8  <SCALER_OSD1_BLOCK>;
@@ -421,7 +420,7 @@
 					num_in_links = /bits/ 8  <0x1>;
 					in_links = <0 &gfcd_block_path2>;
 					num_out_links = /bits/ 8  <0x1>;
-					out_links = <0 &hdr1_block_path2>;
+					out_links = <0 &osd_blend_block_path2>;
 				};
 				scaler_osd2_block_path2: block@10 {
 					id = /bits/ 8  <SCALER_OSD2_BLOCK>;
@@ -431,7 +430,7 @@
 					num_in_links = /bits/ 8  <0x1>;
 					in_links = <1 &gfcd_block_path2>;
 					num_out_links = /bits/ 8  <0x1>;
-					out_links = <0 &hdr2_block_path2>;
+					out_links = <1 &osd_blend_block_path2>;
 				};
 				scaler_osd3_block_path2: block@11 {
 					id = /bits/ 8  <SCALER_OSD3_BLOCK>;
@@ -439,7 +438,7 @@
 					type = /bits/ 8  <2>;
 					block_name = "scaler_osd3_block";
 					num_in_links = /bits/ 8  <0x1>;
-					in_links = <0 &gfcd2_block_path2>;
+					in_links = <0 &hdr2_block_path2>;
 					num_out_links = /bits/ 8  <0x1>;
 					out_links = <0 &vpp2_postblend_block_path2>;
 				};
@@ -469,21 +468,11 @@
 					block_name = "osd_blend_block";
 					type = /bits/ 8  <3>;
 					num_in_links = /bits/ 8  <0x3>;
-					in_links = <0 &hdr1_block_path2>,
-						<0 &hdr2_block_path2>,
+					in_links = <0 &scaler_osd1_block_path2>,
+						<0 &scaler_osd2_block_path2>,
 						<0 &osd2_blend_block_path2>;
 					num_out_links = /bits/ 8  <0x1>;
-					out_links = <0 &blend_csc_block>;
-				};
-				blend_csc_block_path2: block@21 {
-					id = /bits/ 8  <BLEND_CSC_BLOCK>;
-					index = /bits/ 8  <0>;
-					block_name = "blend_csc_block";
-					type = /bits/ 8  <10>;
-					num_in_links = /bits/ 8  <0x1>;
-					in_links = <0 &osd_blend_block_path2>;
-					num_out_links = /bits/ 8  <0x1>;
-					out_links = <0 &vpp_postblend_block_path2>;
+					out_links = <0 &hdr1_block_path2>;
 				};
 				osd2_blend_block_path2: block@16 {
 					id = /bits/ 8  <OSD2_BLEND_BLOCK>;
@@ -502,7 +491,7 @@
 					block_name = "vpp_postblend_block";
 					type = /bits/ 8  <6>;
 					num_in_links = /bits/ 8  <0x1>;
-					in_links = <0 &blend_csc_block_path2>;
+					in_links = <0 &hdr1_block_path2>;
 					num_out_links = <0x0>;
 				};
 				vpp2_postblend_block_path2: block@18 {
@@ -530,7 +519,7 @@
 					num_in_links = /bits/ 8  <0x0>;
 					num_out_links = /bits/ 8  <0x0>;
 				};
-				video3_block_path2: block@22 {
+				video3_block_path2: block@21 {
 					id = /bits/ 8 <VIDEO3_BLOCK>;
 					index = /bits/ 8  <2>;
 					type = /bits/ 8  <7>;

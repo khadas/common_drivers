@@ -2850,7 +2850,7 @@
 	videodisplay {
 		compatible = "amlogic, videodisplay";
 		dev_name = "videodisplay";
-		status = "disabled";
+		status = "okay";
 	};
 
 	video_composer {

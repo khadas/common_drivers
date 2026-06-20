@@ -1580,7 +1580,7 @@ static int videodisplay_probe(struct platform_device *pdev)
 			videodisplay_instance_num++;
 	}
 
-	if (is_meson_c3_cpu())
+	if (is_meson_c3_cpu() || is_meson_c5_cpu())
 		videodisplay_instance_num = 1;
 	ret = class_register(&videodisplay_class);
 	if (ret < 0) {

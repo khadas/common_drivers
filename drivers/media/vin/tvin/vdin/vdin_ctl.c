@@ -2283,7 +2283,7 @@ void vdin_set_matrix(struct vdin_dev_s *devp)
 			VDIN_PROBE_SEL_BIT, VDIN_PROBE_SEL_WID);
 	}
 
-	if (devp->matrix_pattern_mode)
+	if (devp->matrix_pattern_mode || devp->debug.matrix_pattern_mode)
 		vdin_set_matrix_color(devp);
 }
 

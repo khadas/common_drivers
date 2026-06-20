@@ -245,8 +245,9 @@
 			reusable;
 			/* up to 720p yuv420 8bit and 4 buffers
 			 * 1280x720x1.5x4 = 8 M
+			 * size = <0x0 0x03C00000>;
 			 */
-			size = <0x0 0x03C00000>;
+			size = <0x0 0x0>;
 			alignment = <0x0 0x400000>;
 		};
 
@@ -1829,7 +1830,7 @@
 };
 
 &vdin1 {
-	memory-region = <&vdin1_cma_reserved>;
+	/* memory-region = <&vdin1_cma_reserved>; */
 };
 
 &amlvideo2_1 {

@@ -447,6 +447,21 @@ static void vdin_mif_secure(struct vdin_dev_s *devp, struct vf_entry *vfe)
 #endif
 }
 
+/* refresh vdin0 hdcp from hdmi frontend */
+static void vdin_update_hdcp(struct vdin_dev_s *devp, struct vf_entry *vfe)
+{
+	struct vdin_dev_s *vdin0_devp = vdin_devp[0];
+
+	if (IS_ERR_OR_NULL(vdin0_devp))
+		return;
+
+	if (IS_HDMI_SRC(vdin0_devp->parm.port) &&
+	    (vdin0_devp->flags & VDIN_FLAG_DEC_STARTED))
+		vfe->hdcp_sts = vdin0_devp->prop.hdcp_sts ? 1 : 0;
+	else
+		vfe->hdcp_sts = 0;
+}
+
 static void vdin_timer_func(struct timer_list *t)
 {
 	/*struct vdin_dev_s *devp = (struct vdin_dev_s *)arg;*/
@@ -5111,6 +5126,7 @@ irqreturn_t vdin_v4l2_isr(int irq, void *dev_id)
 	curr_wr_vf->type = last_field_type;
 	curr_wr_vf->type_original = curr_wr_vf->type;
 
+	vdin_update_hdcp(devp, curr_wr_vfe);
 	vdin_mif_secure(devp, curr_wr_vfe);
 	vdin_set_vfe_type(devp, curr_wr_vfe);
 	vdin_set_vframe_prop_info(curr_wr_vf, devp);
@@ -7057,6 +7073,7 @@ static ssize_t vdin_read(struct file *file, char __user *buf,
 	vf_info.vdin1_mif_secure_flag = vfe->mif_secure;
 	vf_info.mif_frame_valid = vfe->mif_frame_valid;
 	vf_info.afbce_frame_valid = vfe->afbce_frame_valid;
+	vf_info.vdin_hdcp_flag = vfe->hdcp_sts;
 	devp->keystone_entry[vf_info.index] = vfe;
 	ret = copy_to_user(buf, (void *)(&vf_info),
 			   sizeof(struct vdin_vf_info));

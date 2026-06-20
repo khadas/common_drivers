@@ -1130,8 +1130,7 @@ static int vdin_dmabuf_attach_vf(struct vdin_dev_s *devp, struct vframe_s *vf)
 	struct vdin_set_canvas_addr_s *cvs;
 
 	if (devp->dtdata->hw_ver != VDIN_HW_A9 || devp->hw_core != VDIN_HW_CORE_LITE ||
-		vf->index >= VDIN_CANVAS_MAX_CNT || !devp->vd1_sts_afbce ||
-		(vdin_sub_mif_on(devp) && !(devp->debug.a9_debug_onoff & BIT(0))))
+		vf->index >= VDIN_CANVAS_MAX_CNT || !devp->vd1_sts_afbce)
 		return 0;
 
 	alloc_if_null = !(devp->flags & VDIN_FLAG_DEC_STARTED);
@@ -1832,12 +1831,16 @@ static void vdin_start_param_init(struct vdin_dev_s *devp)
 	devp->chroma_size = 0;
 	memset(&devp->stats, 0, sizeof(devp->stats));
 	memset(&devp->local_var, 0, sizeof(devp->local_var));
-	devp->afbce_flag = devp->dts_config.afbce_flag_cfg;
 	if (devp->afbce_info)
 		memset(devp->afbce_info, 0, sizeof(struct vdin_afbce_s));
 	devp->vf_mem_size = 0;
-	if (devp->en_vd1_afbce && !devp->vd1_sts_main && devp->vd1_sts_mif)
+	if (devp->vd1_sts_afbce)
+		devp->afbce_flag = 0xf1; //enable afbce
+	else if (!devp->vd1_sts_afbce && devp->vd1_sts_mif)
 		devp->afbce_flag = 0;
+	else
+		devp->afbce_flag = devp->dts_config.afbce_flag_cfg;
+
 	//todo:more parameter initializations will be move here
 	//TBC
 }
@@ -6364,12 +6367,10 @@ static long vdin_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 				vdin_v4l2_param.mode,
 				vdin_v4l2_param.bit_dep, vdin_v4l2_param.secure_memory_en);
 		}
-		if (!devp->en_vd1_afbce ||
-		    (sel_afbce == 0 && !devp->vd1_sts_afbce)) {
+		if (sel_afbce == 0 && !devp->vd1_sts_afbce) {
 			//enable only mif
-			devp->afbce_flag = 0x0;
+			//devp->afbce_flag = 0x0;
 			devp->vd1_sts_mif = true;
-			devp->vd1_sts_main = false;
 
 			if (devp->debug.vdin_dbg_en & VDIN_DBG_VDIN1_DUAL_DISPLAY)
 				pr_info("start:enable mif as main\n");
@@ -6377,7 +6378,6 @@ static long vdin_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			if (sel_afbce == 1 && !devp->vd1_sts_mif) {
 				memset(&devp->vd1_para_io, 0, sizeof(devp->vd1_para_io));
 				devp->vd1_sts_afbce = true;
-				devp->vd1_sts_main = true;
 				devp->vd1_afbce_pause = false;
 				devp->vd1_afbce_pause_io = false;
 				if (devp->debug.vdin_dbg_en & VDIN_DBG_VDIN1_DUAL_DISPLAY)
@@ -6498,31 +6498,29 @@ static long vdin_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		if (devp->debug.vdin_dbg_en & VDIN_DBG_VDIN1_DUAL_DISPLAY)
 			pr_info("io-VDIN_V4L2STOP sel_afbce:%d\n", sel_afbce);
 
-		if (devp->en_vd1_afbce) {
-			if (devp->vd1_sts_main && !sel_afbce && devp->vd1_sts_mif) {
-				//sub mif stop;
-				//step 1: pause mif write:
-				//step 2: wait last mif write end;
-				//step 3: clear memory;
+		if (devp->vd1_sts_afbce && !sel_afbce && devp->vd1_sts_mif) {
+			//sub mif stop;
+			//step 1: pause mif write:
+			//step 2: wait last mif write end;
+			//step 3: clear memory;
 
-				//clear vfm addr:
-				vdin_sub_mif_stop(devp);
-				vdin_sub_mif_mem_free(devp);
+			//clear vfm addr:
+			vdin_sub_mif_stop(devp);
+			vdin_sub_mif_mem_free(devp);
 
-				devp->vd1_sts_mif = false;
-				if (devp->debug.vdin_dbg_en & VDIN_DBG_VDIN1_DUAL_DISPLAY)
-					pr_info("STOP sub mif\n");
-				break;
-			} else if (devp->vd1_sts_main && sel_afbce && devp->vd1_sts_mif) {
-				//stop mif when mif exit, need stop mif first
-				vd1_need_free = true;
-				if (devp->debug.vdin_dbg_en & VDIN_DBG_VDIN1_DUAL_DISPLAY)
-					pr_info("STOP sub mif fist then STOP afbce\n");
-			} else {
-				if (devp->debug.vdin_dbg_en & VDIN_DBG_VDIN1_DUAL_DISPLAY)
-					pr_info("stop: ? %d,%d,%d\n",
-						devp->vd1_sts_main, sel_afbce, devp->vd1_sts_mif);
-			}
+			devp->vd1_sts_mif = false;
+			if (devp->debug.vdin_dbg_en & VDIN_DBG_VDIN1_DUAL_DISPLAY)
+				pr_info("STOP sub mif\n");
+			break;
+		} else if (devp->vd1_sts_afbce && sel_afbce && devp->vd1_sts_mif) {
+			//stop mif when mif exit, need stop mif first
+			vd1_need_free = true;
+			if (devp->debug.vdin_dbg_en & VDIN_DBG_VDIN1_DUAL_DISPLAY)
+				pr_info("STOP sub mif fist then STOP afbce\n");
+		} else {
+			if (devp->debug.vdin_dbg_en & VDIN_DBG_VDIN1_DUAL_DISPLAY)
+				pr_info("stop: ? %d,%d,%d\n",
+					devp->vd1_sts_afbce, sel_afbce, devp->vd1_sts_mif);
 		}
 
 		devp->parm.reserved &= ~PARAM_STATE_HISTGRAM;
@@ -6559,12 +6557,12 @@ static long vdin_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			vdin_sub_mif_mem_free(devp);
 		devp->vd1_sts_mif = false;
 		devp->vd1_sts_afbce = false;
-		devp->vd1_sts_main = false;
 		devp->vd1_sts_sub_mem_act = false;
 		devp->vd1_afbce_pause = 0;
 		devp->vd1_afbce_pause_io = 0;
 		memset(&devp->vd1_para_io, 0, sizeof(devp->vd1_para_io));
 		devp->vd1_para_s_update = 0;
+		devp->afbce_flag = 0x0; //disable afbce
 		break;
 	case TVIN_IOC_G_VDIN_MEM_SIZE:
 		mutex_lock(&devp->fe_lock);
@@ -6604,11 +6602,10 @@ static long vdin_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		}
 
 		if (devp->debug.vdin_dbg_en & VDIN_DBG_VDIN1_DUAL_DISPLAY)
-			pr_info("io-CANVAS_ADDR:%d-%d-%d %d\n", vdin_set_canvas.sel_afbce,
-			devp->en_vd1_afbce, devp->vd1_sts_afbce, devp->vd1_sts_mif);
+			pr_info("io-CANVAS_ADDR:%d-%d %d\n", vdin_set_canvas.sel_afbce,
+			devp->vd1_sts_afbce, devp->vd1_sts_mif);
 
-		if (!devp->en_vd1_afbce ||
-		    (!devp->vd1_sts_afbce && !devp->vd1_sts_mif)) {
+		if ((!devp->vd1_sts_afbce && !devp->vd1_sts_mif)) {
 			// main mem:
 			p_cvs = &vdin_set_canvas_addr[0];
 			set_main = true;
@@ -6678,16 +6675,15 @@ static long vdin_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 #endif
 		}
 		if (devp->debug.vdin_dbg_en & VDIN_DBG_VDIN1_DUAL_DISPLAY)
-			pr_info("set_main=%d,sts_main:%d,%d,%d\n",
+			pr_info("set_main=%d,sts_main:%d,%d\n",
 				set_main,
-				devp->vd1_sts_main,
 				devp->vd1_sts_afbce,
 				devp->vd1_sts_mif);
 		if (set_main) {
 			devp->set_canvas_manual = 1;
 			devp->hv_reverse_en = 1;
 		} else {
-			if (devp->vd1_sts_main)
+			if (devp->vd1_sts_afbce)
 				vdin_sub_mif_vf(devp);
 		}
 		mutex_unlock(&devp->fe_lock);
@@ -8328,13 +8324,11 @@ static int vdin_drv_probe(struct platform_device *pdev)
 		if (ret)
 			devp->dts_config.afbce_flag_cfg = 0;
 
-		if (devp->dts_config.afbce_flag_cfg & 0x1) {
+		if (devp->dts_config.afbce_flag_cfg & 0x1 || devp->dtdata->hw_ver == VDIN_HW_A9) {
 			devp->afbce_info =
 				devm_kzalloc(devp->dev, sizeof(struct vdin_afbce_s), GFP_KERNEL);
 			if (!devp->afbce_info)
 				goto fail_kzalloc_vdev;
-			if (devp->dtdata->hw_ver == VDIN_HW_A9 && devp->index == 1)
-				devp->en_vd1_afbce = true;
 		}
 		devp->afbce_flag = devp->dts_config.afbce_flag_cfg;
 

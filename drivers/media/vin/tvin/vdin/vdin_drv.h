@@ -1348,19 +1348,12 @@ struct vdin_dev_s {
 	bool is_need_re_cfg; /* signal status changed during start_dec */
 	bool re_cfg; /* hdr/dv status changed */
 	unsigned int cur_ufr_mode; /* ufr_mode = 1 means DLG on */
-	bool en_vd1_afbce; //ary -------------
-	bool force_dis_afbce;
 	bool vd1_sts_afbce;
 	bool vd1_sts_mif;
 	bool vd1_sts_sub_mem_act;
-	bool vd1_sts_main;
 	bool vd1_para_s_update; //flg for need update;
-	bool vd1_sub_wait_isr;
 	bool vd1_afbce_pause_io;
 	bool vd1_afbce_pause;
-	unsigned int vd1_state; //0xff: for afbce  bit 0 : active
-	bool vd1_mif_path_en;
-	bool vd1_afbce_path_en;
 	unsigned long mif_mem_start[VDIN_CANVAS_MAX_CNT];
 	struct vdin_sub_para_s vd1_para_io;
 	unsigned int mute_cnt;

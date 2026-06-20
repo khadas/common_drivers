@@ -22,7 +22,7 @@
 
 int video_display_control(int layer_index, int is_enable)
 {
-	return vd_set_enable(layer_index, is_enable);
+	return vd_set_enable(layer_index, is_enable, 0);
 }
 EXPORT_SYMBOL(video_display_control);
 
@@ -63,10 +63,16 @@ int video_display_setframe(int layer_index, struct video_display_frame_info_t *f
 }
 EXPORT_SYMBOL(video_display_setframe);
 
+int mbd_video_display_control(int layer_index, int is_enable)
+{
+	return vd_set_enable(layer_index, is_enable, 1);
+}
+EXPORT_SYMBOL(mbd_video_display_control);
+
 int mbd_video_display_setframe(int layer_index, struct mbd_video_frame_info_t *frame_info,
 			int flags)
 {
-	return 0;
+	return vd_mbd_setframe(layer_index, frame_info);
 }
 EXPORT_SYMBOL(mbd_video_display_setframe);
 

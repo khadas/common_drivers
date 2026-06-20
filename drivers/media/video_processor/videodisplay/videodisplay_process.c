@@ -4753,7 +4753,7 @@ static void vd_vf_put(struct vframe_s *vf, void *op_arg)
 	ATRACE_COUNTER("video_composer_put_vf_timestamp", div_u64(vf->timestamp, 1000000000));
 	ATRACE_COUNTER("video_composer_put_vf_timestamp", 0);
 #endif
-	if (dev->is_drm_enable) {
+	if (dev->is_drm_enable || dev->is_mbd) {
 		if (vf->flag & VFRAME_FLAG_FAKE_FRAME) {
 			vd_print(dev->index, PRINT_OTHER, "put: fake frame\n");
 			return;
@@ -5161,17 +5161,19 @@ static int video_display_uninit(struct videodisplay_dev *dev)
 	video_set_global_output(dev->index, 0);
 	ret = video_display_release_path(dev);
 
-	dev->need_unint_receive_q = true;
+	if (!dev->is_mbd) {
+		dev->need_unint_receive_q = true;
+		/* free buffer */
+		dev->need_free_buffer = true;
+		wake_up_interruptible(&dev->wq);
 
-	/* free buffer */
-	dev->need_free_buffer = true;
-	wake_up_interruptible(&dev->wq);
-
-	time_left = wait_for_completion_timeout(&dev->task_done, msecs_to_jiffies(500));
-	if (!time_left)
-		vd_print(dev->index, PRINT_ERROR, "%s: wait timeout\n", __func__);
-	else if (time_left < 100)
-		vd_print(dev->index, PRINT_ERROR, "%s: wait time %d\n", __func__, time_left);
+		time_left = wait_for_completion_timeout(&dev->task_done, msecs_to_jiffies(500));
+		if (!time_left)
+			vd_print(dev->index, PRINT_ERROR, "%s: wait timeout\n", __func__);
+		else if (time_left < 100)
+			vd_print(dev->index, PRINT_ERROR, "%s: wait time %d\n",
+			__func__, time_left);
+	}
 
 	display_q_uninit(dev);
 
@@ -5234,7 +5236,7 @@ static int get_unused_received_frames_num(struct videodisplay_dev *dev)
 	return i;
 }
 
-static int video_display_open(int index)
+static int video_display_open(int index, bool is_mbd)
 {
 	struct videodisplay_dev *dev;
 	struct videodisplay_port_s *port = videodisplay_get_port(index);
@@ -5273,6 +5275,7 @@ static int video_display_open(int index)
 	dev->need_empty_ready = false;
 	dev->thread_need_stop = false;
 	dev->vframe_dump_flag = 0;
+	dev->is_mbd = is_mbd;
 	mutex_init(&dev->dump_info_yuv.mutex);
 
 	class_dev = port->class_dev;
@@ -5282,20 +5285,23 @@ static int video_display_open(int index)
 	do_gettimeofday(&dev->start_time);
 
 	mutex_unlock(&videodisplay_mutex);
-	dev->kthread = kthread_create(video_display_thread,  dev, dev->port->name);
-	if (IS_ERR(dev->kthread)) {
-		vd_print(index, PRINT_ERROR, "video_display_thread creat failed\n");
-		return -ENOMEM;
+	if (!is_mbd) {
+		dev->kthread = kthread_create(video_display_thread,  dev, dev->port->name);
+		if (IS_ERR(dev->kthread)) {
+			vd_print(index, PRINT_ERROR, "video_display_thread creat failed\n");
+			return -ENOMEM;
+		}
+
+		init_waitqueue_head(&dev->wq);
+		if (sched_setscheduler_nocheck(dev->kthread, SCHED_FIFO, &param))
+			vd_print(index, PRINT_ERROR, "%s: Could not set realtime priority.\n",
+				__func__);
+
+		wake_up_process(dev->kthread);
 	}
 
-	init_waitqueue_head(&dev->wq);
-	init_waitqueue_head(&dev->dump_info_yuv.dump_wq);
-	if (sched_setscheduler_nocheck(dev->kthread, SCHED_FIFO, &param))
-		vd_print(index, PRINT_ERROR, "%s: Could not set realtime priority.\n", __func__);
-
-	wake_up_process(dev->kthread);
-
 	video_timeline_create(dev);
+	init_waitqueue_head(&dev->dump_info_yuv.dump_wq);
 
 	if (dev->index == 0) {
 		layer_cap = video_get_layer_capability();
@@ -5347,7 +5353,7 @@ static int video_display_release(int index)
 	return 0;
 }
 
-int vd_set_enable(int index, u32 val)
+int vd_set_enable(int index, u32 val, bool is_mbd)
 {
 	int ret = 0;
 	struct videodisplay_dev *dev = mdev[index];
@@ -5361,7 +5367,7 @@ int vd_set_enable(int index, u32 val)
 
 	if (!dev) {
 		if (val == VIDEO_COMPOSER_ENABLE_NORMAL) {
-			ret = video_display_open(index);
+			ret = video_display_open(index, is_mbd);
 			if (ret) {
 				vd_print(index, PRINT_ERROR, "%s: open Dev failed.\n", __func__);
 				return -EINVAL;
@@ -5384,7 +5390,8 @@ int vd_set_enable(int index, u32 val)
 		if (val == VIDEO_COMPOSER_ENABLE_NORMAL) {
 			ret = video_display_init(dev);
 		} else if (val == VIDEO_COMPOSER_ENABLE_NONE) {
-			wake_up_interruptible(&dev->wq);
+			if (!is_mbd)
+				wake_up_interruptible(&dev->wq);
 			ret = video_display_uninit(dev);
 			video_display_release(index);
 		}
@@ -5493,6 +5500,114 @@ int vd_set_frames(int index, struct frames_info_t *frames_info)
 		receive_count,
 		kfifo_len(&dev->receive_q));
 	wake_up_interruptible(&dev->wq);
+
+	return 0;
+}
+
+int vd_mbd_setframe(int layer_index, struct mbd_video_frame_info_t *frame_info)
+{
+	struct videodisplay_dev *dev = mdev[layer_index];
+	struct vframe_s *vf = NULL;
+	int ready_count = 0, i = 0;
+	bool is_repeat_vf = false;
+	struct vd_prepare_s *vd_prepare = NULL;
+
+	if (!frame_info) {
+		vd_print(layer_index, PRINT_ERROR, "%s: NULL param.\n", __func__);
+		return -EINVAL;
+	}
+
+	if (!dev)
+		vd_set_enable(layer_index, 1, true);
+	else if (!dev->enable)
+		vd_set_enable(layer_index, 1, true);
+
+	if (!dev)
+		return -1;
+
+	dev->received_count++;
+	vd_print(layer_index, PRINT_OTHER | PRINT_PATTERN,
+		"%s: total receive_count is %lld.\n",
+		__func__, dev->received_count);
+
+	if (dev->last_file == (struct file *)frame_info->buffer_info)
+		is_repeat_vf = true;
+
+	if (is_repeat_vf) {
+		vd_prepare = dev->vd_prepare_last;
+	} else {
+		vd_prepare = vd_prepare_data_q_get(dev);
+		if (!vd_prepare) {
+			vd_print(dev->index, PRINT_ERROR,
+				 "%s: get prepare_data failed.\n",
+				 __func__);
+			return -ENOENT;
+		}
+
+		vd_prepare->src_frame = &vd_prepare->dst_frame;
+		dev->vd_prepare_last = vd_prepare;
+	}
+
+	vf = &vd_prepare->dst_frame;
+	vf->axis[0] = frame_info->dst_x;
+	vf->axis[1] = frame_info->dst_y;
+	vf->axis[2] = frame_info->dst_w + frame_info->dst_x - 1;
+	vf->axis[3] = frame_info->dst_h + frame_info->dst_y - 1;
+	vf->crop[0] = frame_info->crop_y;
+	vf->crop[1] = frame_info->crop_x;
+	vf->crop[2] = frame_info->buffer_h
+			- frame_info->crop_h
+			- frame_info->crop_y;
+	vf->crop[3] = frame_info->buffer_w
+			- frame_info->crop_w
+			- frame_info->crop_x;
+	vf->zorder = frame_info->zorder;
+	vf->disp_pts = 0;
+	vf->flag |= VFRAME_FLAG_VIDEO_COMPOSER | VFRAME_FLAG_VIDEO_COMPOSER_DMA
+		| VFRAME_FLAG_VIDEO_COMPOSER_BYPASS;
+	vf->flag |= VFRAME_FLAG_VIDEO_LINEAR;
+	vf->canvas0Addr = -1;
+	vf->canvas1Addr = -1;
+	for (i = 0; i < 3; i++) {
+		vf->canvas0_config[i].phy_addr = frame_info->buffer_info->phys_addr[i];
+		vf->canvas0_config[i].width = frame_info->stride[i];
+		vf->canvas0_config[i].height = frame_info->buffer_h;
+	}
+
+	vf->plane_num = i;
+	vf->width = frame_info->buffer_w;
+	vf->height = frame_info->buffer_h;
+	vf->type = frame_info->type;
+	vf->bitdepth = BITDEPTH_Y8 | BITDEPTH_U8 | BITDEPTH_V8;
+
+	if (is_repeat_vf) {
+		vf->repeat_count++;
+		vd_print(layer_index, PRINT_OTHER,
+			"%s: repeat frame, repeat_count is %d.\n",
+			__func__, vf->repeat_count);
+		return 0;
+	}
+
+	vf->vc_private = vd_private_q_pop(dev);
+	vf->vc_private->lock_buffer_cb = frame_info->lock_buffer_cb;
+	vf->vc_private->unlock_buffer_cb = frame_info->unlock_buffer_cb;
+	vf->vc_private->lock_buffer_cb((void *)frame_info->buffer_info);
+	dev->last_file = (struct file *)frame_info->buffer_info;
+	vf->file_vf = (struct file *)(frame_info->buffer_info);
+	vf->repeat_count = 0;
+	dev->vd_prepare_last = vd_prepare;
+
+	video_display_push_ready(dev, vf);
+	if (!kfifo_put(&dev->ready_q, (const struct vframe_s *)vf)) {
+		vd_print(layer_index, PRINT_ERROR,
+			"%s: ready_q is full.\n",
+			__func__);
+		return -EAGAIN;
+	}
+	ready_count = kfifo_len(&dev->ready_q);
+	vd_print(layer_index, PRINT_OTHER,
+		"%s: ready_q count is %d.\n",
+		__func__, ready_count);
 
 	return 0;
 }

@@ -31,6 +31,7 @@
 #include <linux/amlogic/media/ge2d/ge2d.h>
 #include <linux/amlogic/media/video_sink/video.h>
 #include <linux/amlogic/media/media_proxy/AmlVideoUserdata.h>
+#include "videodisplay_interface.h"
 
 #define KERNEL_ATRACE_TAG KERNEL_ATRACE_TAG_VIDEO_COMPOSER
 #if IS_ENABLED(CONFIG_AMLOGIC_DEBUG_ATRACE)
@@ -193,8 +194,9 @@ extern struct mediaproxy_info_t vd_mediaproxy_display_info[];
 #endif
 extern u32 vd_print_flag;
 
-int vd_set_enable(int index, u32 val);
+int vd_set_enable(int index, u32 val, bool is_mbd);
 int vd_set_frames(int index, struct frames_info_t *frames_info);
+int vd_mbd_setframe(int layer_index, struct mbd_video_frame_info_t *frame_info);
 void vd_vsync_notify(u8 layer_id, u32 vpp_vsync_pts_inc_scale,
 	u32 vpp_vsync_pts_inc_scale_base);
 void set_debug_flag_val(enum videodisplay_debug_class_type debug_type, int value);

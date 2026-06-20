@@ -246,6 +246,7 @@ struct videodisplay_dev {
 	u32 hold_start_vsync;
 	bool is_pattern_locked;
 	struct aml_video_user_data user_data_msg[MAX_COMPOSER_COUNT];
+	bool is_mbd;
 };
 
 struct videodisplay_port_s *videodisplay_get_port(u32 index);

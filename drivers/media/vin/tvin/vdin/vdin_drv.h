@@ -623,6 +623,7 @@ struct vdin_vf_info {
 	__u8 vdin1_mif_secure_flag;	/* per-frame mif source secure states, vdin1 only */
 	__u8 mif_frame_valid;		/* sub mif path active this frame, vdin1 only */
 	__u8 afbce_frame_valid;		/* afbce path active this frame, vdin1 only */
+	__u8 vdin_hdcp_flag;		/* vdin0 hdcp status */
 };
 
 /* debug control bits for scatter memory */

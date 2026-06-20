@@ -130,6 +130,7 @@ struct vf_entry {
 	__u8 mif_frame_valid;
 	__u8 afbce_frame_valid;
 	__u8 mif_secure;	/* a9 vdin1 mif only */
+	__u8 hdcp_sts;	/* 1-hdcp 0-no_hdcp is used to set mif screencap to a black */
 };
 
 struct vf_pool {

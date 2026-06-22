@@ -519,12 +519,12 @@ static void auto_dump_etb_buf(void)
 	}
 
 	/* 8K */
-	for (i = 0; i < iotm.etb_buf_words_cnt; i += words_per_trace) {
+	for (i = 0; i < iotm.etb_buf_words_cnt / words_per_trace; i++) {
 		for (j = 0; j < words_per_trace; j++) {
 			iotm_trace[j] = readl(iotm.cssys_base + ETB_RRD);
 
 			if (!iotm.timeout_irq_handled)
-				iotm.etb_buf[i + j] = iotm_trace[j];
+				iotm.etb_buf[i * words_per_trace + j] = iotm_trace[j];
 		}
 
 		iotm.ops->print_single_trace(iotm_trace, buf);

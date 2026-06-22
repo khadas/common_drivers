@@ -47,7 +47,7 @@
 		linux,initrd-start = <0x0 0x0 0x0 0x6800000>;
 		linux,initrd-end = <0x0  0x0 0x0  0x7C00000>;
 		bootargs = "console=ttyS0,921600 no_console_suspend earlycon=aml_uart,0xffa1e000
-			debug initcall_debug=0 loglevel=7 storage_async_load_ramdisk=0 ramdisk_size=10240
+			debug initcall_debug=0 loglevel=7 storage_async_load_ramdisk=1 ramdisk_size=10240
 			init=/init root=/dev/ram
 			otg_device=1
 			connector0_type=MIPI-A lcd0=0x0,,mipi_0 outputmode=1024x600p60hz,enabled

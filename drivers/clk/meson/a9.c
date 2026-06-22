@@ -3,6 +3,7 @@
  * Copyright (c) 2025 Amlogic, Inc. All rights reserved.
  */
 
+#include <linux/arm-smccc.h>
 #include <linux/clk-provider.h>
 #include <linux/platform_device.h>
 #include <linux/clk.h>
@@ -12,6 +13,7 @@
 #endif
 #include <linux/of_address.h>
 #include <linux/of_device.h>
+#include <linux/syscore_ops.h>
 
 #include "meson-clkc-utils.h"
 #include "clk-pll.h"
@@ -6217,6 +6219,34 @@ static const struct meson_clk_hw_data a9_clks = {
 	.num = ARRAY_SIZE(a9_hw_clks),
 };
 
+static inline bool ee_support_powerdown_restore(void)
+{
+	struct arm_smccc_res res;
+
+	arm_smccc_smc(0x82000079, 0x1003, 0, 0, 0, 0, 0, 0, &res);
+
+	return res.a0 ? 0 : res.a1;
+}
+
+static int meson_a9_syscore_suspend(void)
+{
+	if (ee_support_powerdown_restore())
+		return clk_save_context();
+
+	return 0;
+}
+
+static void meson_a9_syscore_resume(void)
+{
+	if (ee_support_powerdown_restore())
+		clk_restore_context();
+}
+
+static struct syscore_ops meson_a9_syscore_ops = {
+	.suspend	= meson_a9_syscore_suspend,
+	.resume		= meson_a9_syscore_resume,
+};
+
 static int meson_a9_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -6288,6 +6318,8 @@ static int meson_a9_probe(struct platform_device *pdev)
 		}
 #endif
 	}
+
+	register_syscore_ops(&meson_a9_syscore_ops);
 
 	return devm_of_clk_add_hw_provider(dev, meson_clk_hw_get,
 					   (void *)data);

@@ -102,7 +102,7 @@
 			compatible = "amlogic, meson-fb";
 			size = <0x0 0x800000>;
 			alignment = <0x0 0x400000>;
-			reg = <0x0 0x3f800000 0x0 0x800000>;
+			reg = <0x0 0x7f800000 0x0 0x800000>;
 		};
 
 		lcd_cma_reserved:linux,lcd-reserved {
@@ -114,7 +114,7 @@
 		ldc_mem_reserved:linux,ldc_mem {
 			compatible = "shared-dma-pool";
 			reusable;
-			reg = <0x0 0x50000000 0x0 0x00800000>;
+			reg = <0x0 0x7f000000 0x0 0x00800000>;
 			alignment = <0x0 0x400000>;
 			linux,contiguous-region;
 		 };
@@ -125,7 +125,7 @@
 			/* 1080p TV androidU size 88M */
 			size = <0x0 0x5800000>;
 			alignment = <0x0 0x400000>;
-			alloc-ranges = <0x0 0x0 0x0 0x80000000>;
+			alloc-ranges = <0x0 0x40000000 0x0 0x40000000>;
 		};
 		dmaheap_fb_reserved:heap-fb {
 			compatible = "shared-dma-pool";
@@ -133,7 +133,7 @@
 			/* 1080p TV androidU size 28M */
 			size = <0x0 0x1c00000>;
 			alignment = <0x0 0x400000>;
-			alloc-ranges = <0x0 0x0 0x0 0x80000000>;
+			alloc-ranges = <0x0 0x40000000 0x0 0x40000000>;
 		};
 		dmaheap_secure_reserved:heap-secure {
 			compatible = "shared-dma-pool";
@@ -141,6 +141,7 @@
 			/* 1080p TV secure size 56M, 1 osd layer + 3 framebuffers */
 			size = <0x0 0x0>;
 			alignment = <0x0 0x400000>;
+			alloc-ranges = <0x0 0x40000000 0x0 0x40000000>;
 		};
 
 		/*  vdin0 CMA pool */
@@ -159,7 +160,7 @@
 			reusable;
 			size = <0x0 0xC00000>;
 			alignment = <0x0 0x400000>;
-			alloc-ranges = <0x0 0x00000000 0x0 0x80000000>;
+			alloc-ranges = <0x0 0x40000000 0x0 0x40000000>;
 		};
 
 		codec_mm_cma:linux,codec_mm_cma {
@@ -167,7 +168,7 @@
 			reusable;
 			size = <0x0 0x1ac00000>;
 			alignment = <0x0 0x400000>;
-			alloc-ranges = <0x0 0x0 0x0 0x80000000>;
+			alloc-ranges = <0x0 0x40000000 0x0 0x40000000>;
 			linux,contiguous-region;
 		};
 
@@ -178,6 +179,7 @@
 			alignment = <0x0 0x100000>;
 			//no-map;
 			status = "disabled";
+			alloc-ranges = <0x0 0x40000000 0x0 0x40000000>;
 		};
 
 		secure_vdec_reserved:linux,secure_vdec_reserved {
@@ -185,7 +187,7 @@
 			no-map;
 			size = <0x0 0x1000000>;
 			alignment = <0x0 0x100000>;
-			alloc-ranges = <0x0 0x0 0x0 0x80000000>;
+			alloc-ranges = <0x0 0x40000000 0x0 0x40000000>;
 		};
 
 		/* global autoconfigured region for contiguous allocations */
@@ -195,7 +197,7 @@
 			size = <0x0 0x800000>;
 			alignment = <0x0 0x400000>;
 			linux,cma-default;
-			alloc-ranges = <0x0 0x0 0x0 0x80000000>;
+			alloc-ranges = <0x0 0x40000000 0x0 0x40000000>;
 		};
 	};
 
@@ -636,7 +638,7 @@
 
 &drm_vpu {
 	status = "okay";
-	logo_addr = "0x3f800000";
+	logo_addr = "0x7f800000";
 
 	connectors_dev: port@1 {
 		drm_to_lcd0: endpoint@1 {

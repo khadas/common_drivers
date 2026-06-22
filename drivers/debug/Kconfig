@@ -238,3 +238,11 @@ config AMLOGIC_DEBUG_UART_PHYS
 	hex "Amlogic physical base address of debug UART"
 	default 0xff803000
 	depends on AMLOGIC_DEBUG_EARLY_UART && ARM64
+
+config AMLOGIC_TRACE_GPU_MEM
+	bool "Amlogic support vts for arm"
+	depends on ARM
+	default y
+	select TRACE_GPU_MEM
+	help
+	  Amlogic support vts for arm

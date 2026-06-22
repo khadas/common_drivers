@@ -12611,6 +12611,8 @@ void resume_ve(int vpp_index)
 
 void resume_cm(int vpp_index)
 {
+	int tmp = 0;
+
 	if (chip_type_id == chip_s7 ||
 		chip_type_id == chip_s7d ||
 		!reg_cm_list)
@@ -12624,7 +12626,10 @@ void resume_cm(int vpp_index)
 			RECOVERY_REG_CM_MAX * sizeof(struct am_reg_s))))
 			return;
 
+		tmp = pq_reg_wr_rdma;
+		pq_reg_wr_rdma = 0;
 		am_set_regmap(&amregs_store, vpp_index);
+		pq_reg_wr_rdma = tmp;
 
 //		kfree(reg_cm_list);
 //		reg_cm_list = NULL;

@@ -336,7 +336,7 @@ int v2d_config_dewarp_vframe(struct dewarp_vf_para_s *vframe_para,
 			vf = src_vf;
 		}
 
-		vframe_para->src_vf_width = vf->width;
+		vframe_para->src_vf_width = (vf->width + 0xf) & ~0xf;
 		vframe_para->src_vf_height = vf->height;
 		vframe_para->src_vf_format = v2d_get_dewarp_format(call_index, vf);
 		vframe_para->src_vf_plane_count = 2;
@@ -369,7 +369,7 @@ int v2d_config_dewarp_vframe(struct dewarp_vf_para_s *vframe_para,
 			vframe_para->src_buf_stride0 = pic_info_in->align_w;
 		}
 
-		vframe_para->src_vf_width = pic_info_in->width;
+		vframe_para->src_vf_width = (pic_info_in->width + 0xf) & ~0xf;
 		vframe_para->src_vf_height = pic_info_in->height;
 		vframe_para->src_vf_plane_count = 2;
 		vframe_para->src_buf_addr0 = pic_info_in->addr[0];

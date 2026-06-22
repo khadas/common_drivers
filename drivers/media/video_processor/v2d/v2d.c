@@ -35,7 +35,7 @@
 
 #define V2D_INSTANCE_NUM    2
 #define BUFFER_4K_WIDTH    3840
-#define BUFFER_4K_HEIGHT    2160
+#define BUFFER_4K_HEIGHT    2176
 
 #define BUFFER_2K_WIDTH    2560
 #define BUFFER_2K_HEIGHT    1440
@@ -43,8 +43,8 @@
 #define BUFFER_720_WIDTH    1280
 #define BUFFER_720_HEIGHT    720
 
-#define MIN_DEWARP_WIDTH   960
-#define MIN_DEWARP_HEIGHT    540
+#define SCALER_LIMIT_MAX 5
+#define SCALER_LIMIT_MIN 5
 #define ADDR_VALUE_8G    (0x200000000ULL)
 
 static u32 v2d_instance_num;
@@ -56,6 +56,8 @@ static u32 vicp_shrink_mode = 1; /*0 2x, 1 4x, 2 8x*/
 static u32 lossy_compress_rate;//0: 100% compress; 1: 67% compress; 2: 83% compress
 static u32 manual_buf_width;
 static u32 manual_buf_height;
+static u32 width_scale_limit_max = 960;
+static u32 height_scale_limit_max = 544;
 static u32 total_get_count;
 static u32 total_put_count;
 static u32 print_flag;
@@ -760,6 +762,9 @@ static void init_output_buffer_size(struct v2d_dev *dev,
 				buf_width = BUFFER_4K_HEIGHT;
 				buf_height = BUFFER_4K_WIDTH;
 			}
+		} else if (dev->dev_choice == COMPOSER_WITH_DEWARP) {
+			buf_width = BUFFER_4K_WIDTH;
+			buf_height = BUFFER_4K_HEIGHT;
 		} else {
 			if (dev->work_mode == V2D_MODE_ROTATE) {
 				buf_width = BUFFER_720_WIDTH;
@@ -777,6 +782,7 @@ static void init_output_buffer_size(struct v2d_dev *dev,
 	}
 
 	buf_width = ALIGN(buf_width, 32);
+	buf_height = ALIGN(buf_height, 32);
 
 	dev->buf_width = buf_width;
 	dev->buf_height = buf_height;
@@ -932,6 +938,12 @@ static void set_output_buffer_area(struct v2d_dev *dev, struct frames_info_t *fr
 	u32 dewarp_crop_bottom = 0, dewarp_crop_right = 0;
 	u32 src_w = 0, src_h = 0;
 	u32 dewarp_dst_w = 0, dewarp_dst_h = 0;
+	u32 align_dewarp_w_diff = 0;
+	bool has_afbc = false;
+	u32 src_width = 0;
+	u32 src_height = 0;
+	bool need_scale_limit_max = false;
+	bool need_scale_limit_min = false;
 
 	memcpy(&area_bound, &received_frame->output_axis, sizeof(struct output_axis));
 	v2d_print(dev->index, PRINT_OTHER,
@@ -950,6 +962,7 @@ static void set_output_buffer_area(struct v2d_dev *dev, struct frames_info_t *fr
 		if (src_vf->type & VIDTYPE_COMPRESS) {
 			src_w = src_vf->compWidth;
 			src_h = src_vf->compHeight;
+			has_afbc = true;
 		} else {
 			src_w = src_vf->width;
 			src_h = src_vf->height;
@@ -1006,8 +1019,21 @@ static void set_output_buffer_area(struct v2d_dev *dev, struct frames_info_t *fr
 			received_frame->output_axis.min_top - 1;
 	} else {
 		v2d_print(dev->index, PRINT_DEWARP, "dewarp process out_buffer crop.\n");
+		if (src_vf)
+			align_dewarp_w_diff = ((src_vf->width + 0xf) & ~0xf) - src_vf->width;
+		else
+			align_dewarp_w_diff = ((src_w + 0xf) & ~0xf) - src_w;
+
+		v2d_print(dev->index, PRINT_DEWARP, "align_dewarp_w_diff=%d.\n",
+			align_dewarp_w_diff);
+
 		if (vframe_info_cur->crop_w > 0 || vframe_info_cur->crop_h  > 0) {
 			if (src_vf && is_src_crop_valid(src_vf->src_crop)) {
+				v2d_print(dev->index, PRINT_DEWARP,
+					"src_crop:top left bottom right:%d %d %d %d.\n",
+					src_vf->src_crop.top, src_vf->src_crop.left,
+					src_vf->src_crop.bottom, src_vf->src_crop.right);
+
 				dewarp_crop_top =
 					MAX(vframe_info_cur->crop_y, src_vf->src_crop.top);
 				dewarp_crop_left =
@@ -1025,10 +1051,41 @@ static void set_output_buffer_area(struct v2d_dev *dev, struct frames_info_t *fr
 					- vframe_info_cur->crop_w;
 			}
 
-			dewarp_dst_w = (vframe_info_cur->dst_w * dev->buf_width /
-				dev->vinfo_w + 0xf) & ~0xf;
-			dewarp_dst_h = (vframe_info_cur->dst_h * dev->buf_height /
-				dev->vinfo_h + 0xf) & ~0xf;
+			if (has_afbc)
+				dewarp_crop_right += (src_vf->compWidth / src_vf->width) *
+					align_dewarp_w_diff;
+			else
+				dewarp_crop_right += align_dewarp_w_diff;
+
+			if (src_vf) {
+				src_width = src_vf->width;
+				src_height = src_vf->height;
+			} else {
+				src_width = vframe_info_cur->buffer_w;
+				src_height = vframe_info_cur->buffer_h;
+			}
+
+			if ((src_width / vframe_info_cur->dst_w > SCALER_LIMIT_MAX) ||
+				(src_height / vframe_info_cur->dst_h > SCALER_LIMIT_MAX))
+				need_scale_limit_max = true;
+
+			if ((vframe_info_cur->dst_w / src_width > SCALER_LIMIT_MIN) ||
+				(vframe_info_cur->dst_h / src_height > SCALER_LIMIT_MIN))
+				need_scale_limit_min = true;
+
+			if (need_scale_limit_max && need_scale_limit_min) {
+				dewarp_dst_w = (src_width + 0x1f) & ~0x1f;
+				dewarp_dst_h = (src_height + 0x1f) & ~0x1f;
+			} else if (need_scale_limit_max || need_scale_limit_min) {
+				dewarp_dst_w = width_scale_limit_max;
+				dewarp_dst_h = height_scale_limit_max;
+			} else {
+				dewarp_dst_w = (vframe_info_cur->dst_w + 0xf) & ~0xf;
+				dewarp_dst_h = (vframe_info_cur->dst_h + 0xf) & ~0xf;
+			}
+			v2d_print(dev->index, PRINT_DEWARP, "dewarp_dst_w=%d, dewarp_dst_h=%d.\n",
+				dewarp_dst_w, dewarp_dst_h);
+
 			if (src_w <= 0 || src_h <= 0) {
 				v2d_print(dev->index, PRINT_ERROR,
 					"%s: dewarp_src_w:%d dewarp_src_h:%d.\n",
@@ -1482,6 +1539,11 @@ static int config_dewarp_param(struct v2d_dev *dev,
 	struct dst_buf_t *dst_buf = NULL;
 	struct dewarp_common_para common_para;
 	int out_align_width, out_align_height;
+	u32 src_width = 0;
+	u32 src_height = 0;
+	struct vframe_s *src_vf = NULL;
+	bool need_scale_limit_max = false;
+	bool need_scale_limit_min = false;
 
 	if (!dev || !vframe_info_cur || !v2d_composer_param) {
 		pr_info("%s:input param err\n", __func__);
@@ -1492,9 +1554,10 @@ static int config_dewarp_param(struct v2d_dev *dev,
 
 	dewarp_data = &v2d_composer_param->composer_device_param.dewarp_data;
 	dst_buf = v2d_composer_param->dst_buf;
+	src_vf = v2d_composer_param->input_vf;
 
 	//common_para ensures compatibility with older API functions.
-	common_para.input_para.vframe = v2d_composer_param->input_vf;
+	common_para.input_para.vframe = src_vf;
 	common_para.input_para.call_index = dev->index;
 	common_para.input_para.transform = vframe_info_cur->transform;
 	common_para.input_para.pic_info.format = vframe_info_cur->buffer_format;
@@ -1504,18 +1567,50 @@ static int config_dewarp_param(struct v2d_dev *dev,
 	common_para.input_para.pic_info.align_w = vframe_info_cur->align_w;
 	common_para.input_para.pic_info.align_h = vframe_info_cur->align_h;
 
-	out_align_width = (vframe_info_cur->dst_w * dst_buf->buf_w / dev->vinfo_w + 0xf) & ~0xf;
-	out_align_height = (vframe_info_cur->dst_h * dst_buf->buf_h / dev->vinfo_h + 0xf) & ~0xf;
+	out_align_width = (vframe_info_cur->dst_w + 0xf) & ~0xf;
+	out_align_height = (vframe_info_cur->dst_h + 0xf) & ~0xf;
 
-	common_para.output_para.pic_info.align_w = out_align_width > MIN_DEWARP_WIDTH ?
-		out_align_width : MIN_DEWARP_WIDTH;
-	common_para.output_para.pic_info.align_h = out_align_height > MIN_DEWARP_HEIGHT ?
-		out_align_height : MIN_DEWARP_HEIGHT;
+	if (src_vf) {
+		src_width = src_vf->width;
+		src_height = src_vf->height;
+	} else {
+		src_width = vframe_info_cur->buffer_w;
+		src_height = vframe_info_cur->buffer_h;
+	}
+
+	if ((src_width / vframe_info_cur->dst_w > SCALER_LIMIT_MAX) ||
+		(src_height / vframe_info_cur->dst_h > SCALER_LIMIT_MAX))
+		need_scale_limit_max = true;
+
+	if ((vframe_info_cur->dst_w / src_width > SCALER_LIMIT_MIN) ||
+		(vframe_info_cur->dst_h / src_height > SCALER_LIMIT_MIN))
+		need_scale_limit_min = true;
+
+	if (need_scale_limit_max && need_scale_limit_min) {
+		common_para.output_para.pic_info.align_w = (src_width + 0x1f) & ~0x1f;
+		common_para.output_para.pic_info.align_h = (src_height + 0x1f) & ~0x1f;
+	} else if (need_scale_limit_max || need_scale_limit_min) {
+		common_para.output_para.pic_info.align_w = width_scale_limit_max;
+		common_para.output_para.pic_info.align_h = height_scale_limit_max;
+	} else {
+		common_para.output_para.pic_info.align_w =
+			(vframe_info_cur->dst_w + 0xf) & ~0xf;
+		common_para.output_para.pic_info.align_h =
+			(vframe_info_cur->dst_h + 0xf) & ~0xf;
+	}
+
 	common_para.output_para.pic_info.addr[0] = dst_buf->phy_addr;
 	common_para.input_para.pic_info.is_tvp = v2d_composer_param->is_tvp;
 
 	dst_buf->width = common_para.output_para.pic_info.align_w;
 	dst_buf->height = common_para.output_para.pic_info.align_h;
+
+	v2d_print(dev->index, PRINT_DEWARP,
+		"limit_max:%d limit_min:%d align_w:%d align_h:%d.\n",
+		need_scale_limit_max, need_scale_limit_min,
+		common_para.output_para.pic_info.align_w,
+		common_para.output_para.pic_info.align_h);
+
 	ret = v2d_config_dewarp_vframe(dewarp_data, &common_para);
 	if (ret < 0)
 		v2d_print(dev->index, PRINT_ERROR, "dewarp config err.\n");
@@ -2107,6 +2202,11 @@ static int v2d_set_frames(struct v2d_dev *dev,
 			dev->received_frames[i].input_fence[j],
 			dev->fget_count,
 			total_get_count);
+
+		v2d_print(dev->index, PRINT_OTHER, "crop:x y w h:%d %d %d %d\n",
+			vframe_info_cur->crop_x, vframe_info_cur->crop_y,
+			vframe_info_cur->crop_w, vframe_info_cur->crop_h);
+
 		is_dec_vf = is_valid_mod_type(file_vf->private_data, VF_SRC_DECODER);
 		is_v4l_vf = is_valid_mod_type(file_vf->private_data, VF_PROCESS_V4LVIDEO);
 
@@ -2645,6 +2745,7 @@ static void v2d_do_file_task(struct v2d_dev *dev)
 	}
 	composer_info = output_vf->composer_info;
 	memset(composer_info, 0, sizeof(struct composer_info_t));
+	memset(&v2d_composer_param, 0, sizeof(v2d_composer_param));
 
 	is_tvp = received_frames->is_tvp;
 	count = received_frames->frames_info.frame_count;

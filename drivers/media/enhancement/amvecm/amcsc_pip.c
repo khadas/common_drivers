@@ -3560,6 +3560,1130 @@ void cal_gamut_mapping_wrapper_matrix(enum hdr_type_e source_type,
 	}
 }
 
+void video_post_process_a9(struct vframe_s *vf,
+	enum vpp_matrix_csc_e csc_type,
+	struct vinfo_s *vinfo,
+	enum vd_path_e vd_path,
+	struct vframe_master_display_colour_s *master_info,
+	enum hdr_type_e *source_type, enum vpp_index_e vpp_index)
+{
+	enum hdr_type_e src_format = cur_source_format[vd_path];
+	/*eo clip select: 0->23bit eo; 1->32 bit eo*/
+	unsigned int eo_sel = 1;
+	int s5_silce_mode = 1;//get_s5_slice_mode();
+	enum mtx_csc_e mtx_csc = MATRIX_NULL;
+	struct matrix_s *mtx = NULL;
+	struct matrix_s m = {
+		{0, 0, 0},
+		{
+			{0x0d49, 0x1b4d, 0x1f6b},
+			{0x1f01, 0x0910, 0x1fef},
+			{0x1fdb, 0x1f32, 0x08f3},
+		},
+		{0, 0, 0},
+		1
+	};
+	enum hdr_type_e gamut_src_format = HDRTYPE_SDR;
+
+	pr_csc(128, "[vp_vd]:path/status/src/index=%d/%d/%d/%d, vd1/2:%s/%s, vpp(%d/%d)\n",
+		vd_path, get_hdr_module_status(vd_path, vpp_index),
+		cur_source_format[vd_path], vpp_index,
+		is_video_layer_on(VD1_PATH) ? "on" : "off",
+		is_video_layer_on(VD2_PATH) ? "on" : "off",
+		is_vpp0(VD1_PATH),
+		is_vpp1(VD2_PATH));
+
+	cur_vd_path = vd_path;
+
+	if (get_hdr_module_status(vd_path, vpp_index) == HDR_MODULE_OFF) {
+		if (vd_path == VD1_PATH)
+			hdr_proc_multi_slices(vf, VD1_HDR, HDR_BYPASS,
+				vinfo, NULL, s5_silce_mode, vpp_index);
+		else
+			hdr_proc(vf, get_hdr_module(vd_path), HDR_BYPASS,
+				vinfo, NULL, vpp_index);
+
+		if (vd_path == VD1_PATH)
+			hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+		else if (vd_path == VD2_PATH)
+			hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+
+		src_format = HDRTYPE_NONE;
+	}
+
+	switch (src_format) {
+	case HDRTYPE_PRIMESL:
+#ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT_PRIME_SL
+		if (get_prime_sl_hdr_process_policy(vf) == PRIME_SL_HDR_MODE_2020_TO_709) {
+			gamut_convert_process(vinfo, source_type, vd_path, &m, 8, DEST_NONE);
+			eo_clip_proc(master_info, eo_sel);
+
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, SDR_GMT_CONVERT,
+					vinfo, &m, s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path), HDR_SDR,
+					vinfo, &m, vpp_index);
+
+			if (vd_path == VD1_PATH)
+				hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+			else if (vd_path == VD2_PATH)
+				hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+		} else if (get_prime_sl_hdr_process_policy(vf) == PRIME_SL_HDR_MODE_709_TO_2020) {
+			gamut_src_format = HDRTYPE_HDR10;
+
+			if (sbtm_mode_support_get() && sbtm_mode_get()) {
+				sbtm_convert_process(SBTM_SDR_HDR_PROC,
+					source_type[vd_path], vinfo, &m, 11);
+				mtx = &m;
+			} else  {
+				mtx = NULL;
+			}
+
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, SDR_HDR,
+					vinfo, mtx, s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path), SDR_HDR,
+					vinfo, mtx, vpp_index);
+
+			if (vd_path == VD1_PATH ||
+				(vd_path == VD2_PATH &&
+				is_video_layer_on(VD2_PATH) &&
+				!is_video_layer_on(VD1_PATH))) {
+				if (sbtm_mode_support_get() && sbtm_mode_get()) {
+					sbtm_convert_process(SBTM_OSD_PROC,
+						source_type[vd_path], vinfo, &m, 11);
+					mtx = &m;
+				} else {
+					mtx = NULL;
+				}
+
+				if (vd_path == VD1_PATH)
+					hdr_proc(vf, OSD1_HDR, SDR_HDR, vinfo, mtx, vpp_index);
+				else if (vd_path == VD2_PATH)
+					hdr_proc(vf, OSD2_HDR, SDR_HDR, vinfo, mtx, vpp_index);
+		}
+		} else if (get_prime_sl_hdr_process_policy(vf) == PRIME_SL_HDR_MODE_BYPASS_2020) {
+			if (sbtm_mode_support_get()) {
+				if (sbtm_mode_get())
+					sbtm_convert_process(SBTM_HDR_HDR_PROC,
+						source_type[vd_path], vinfo, &m, 11);
+
+				if (vd_path == VD1_PATH)
+					hdr_proc_multi_slices(vf, VD1_HDR, HDR_HDR,
+						vinfo, &m, s5_silce_mode, vpp_index);
+				else
+					hdr_proc(vf, get_hdr_module(vd_path), HDR_HDR,
+						vinfo, &m, vpp_index);
+
+				if (vd_path == VD1_PATH ||
+					(vd_path == VD2_PATH &&
+					is_video_layer_on(VD2_PATH) &&
+					!is_video_layer_on(VD1_PATH)) ||
+					(vd_path == VD2_PATH && is_vpp1(VD2_PATH))) {
+					if (sbtm_mode_get()) {
+						sbtm_convert_process(SBTM_OSD_PROC,
+							source_type[vd_path], vinfo, &m, 11);
+						mtx = &m;
+					} else {
+						mtx = NULL;
+					}
+
+					if (vd_path == VD1_PATH)
+						hdr_proc(vf, OSD1_HDR, SDR_HDR,
+							vinfo, mtx, vpp_index);
+					else if (vd_path == VD2_PATH)
+						hdr_proc(vf, OSD2_HDR, SDR_HDR,
+							vinfo, mtx, vpp_index);
+				}
+			}  else {
+				gamut_src_format = src_format;
+
+				if (vd_path == VD1_PATH)
+					hdr_proc_multi_slices(vf, VD1_HDR, HDR_BYPASS,
+						vinfo, NULL, s5_silce_mode, vpp_index);
+				else
+					hdr_proc(vf, get_hdr_module(vd_path), HDR_BYPASS,
+						vinfo, NULL, vpp_index);
+
+				if (get_hdr_policy() == 2 &&
+					target_format[vd_path] == BT_BYPASS) {
+					hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+					hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+				} else {
+					if (vd_path == VD1_PATH)
+						hdr_proc(vf, OSD1_HDR, SDR_HDR,
+							vinfo, NULL, vpp_index);
+					else if (vd_path == VD2_PATH)
+						hdr_proc(vf, OSD2_HDR, SDR_HDR,
+							vinfo, NULL, vpp_index);
+				}
+			}
+		} else {
+			gamut_src_format = src_format;
+
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, HDR_BYPASS,
+					vinfo, NULL, s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path), HDR_BYPASS,
+					vinfo, NULL, vpp_index);
+
+			if (get_hdr_policy() == 2 &&
+				target_format[vd_path] == BT_BYPASS) {
+				hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL,
+					vpp_index);
+				hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL,
+					vpp_index);
+			} else if ((vd_path == VD1_PATH && !is_video_layer_on(VD2_PATH)) ||
+				(vd_path == VD2_PATH && !is_video_layer_on(VD1_PATH)) ||
+				(vd_path == VD2_PATH && is_vpp1(VD2_PATH))) {
+				if (vd_path == VD1_PATH)
+					hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+				else if (vd_path == VD2_PATH)
+					hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+			}
+		}
+#endif
+		break;
+	case HDRTYPE_SDR:
+		if (!is_sbtm_on() && vd_path == VD2_PATH &&
+			is_amdv_on() && !support_multi_core1() &&
+			is_amdv_stb_mode()) {
+			hdr_proc(vf, VD2_HDR, SDR_IPT, vinfo, NULL, vpp_index);
+		} else if (sdr_process_mode[vd_path] == PROC_BYPASS) {
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, HDR_BYPASS,
+					vinfo, NULL, s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path), HDR_BYPASS,
+					vinfo, NULL, vpp_index);
+
+			if (get_hdr_policy() == 2 &&
+				target_format[vd_path] == BT_BYPASS) {
+				hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL,
+					vpp_index);
+				hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL,
+					vpp_index);
+			} else if ((vd_path == VD1_PATH && !is_video_layer_on(VD2_PATH)) ||
+				(vd_path == VD2_PATH && !is_video_layer_on(VD1_PATH)) ||
+				(vd_path == VD2_PATH && is_vpp1(VD2_PATH))) {
+				if (vd_path == VD1_PATH)
+					hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+				else if (vd_path == VD2_PATH)
+					hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+			}
+		} else if (sdr_process_mode[vd_path] == PROC_SDR_TO_TRG) {
+			if (gamut_conv_enable)
+				gamut_convert_process(vinfo,
+					source_type, vd_path, &m, 11, DEST_NONE);
+
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR,
+					gamut_conv_enable ? SDR_GMT_CONVERT : HDR_BYPASS,
+					vinfo,
+					gamut_conv_enable ? &m : NULL,
+					s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path),
+					gamut_conv_enable ? SDR_GMT_CONVERT : HDR_BYPASS,
+					vinfo,
+					gamut_conv_enable ? &m : NULL, vpp_index);
+
+			if (get_hdr_policy() == 2 &&
+				target_format[vd_path] == BT_BYPASS) {
+				hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL,
+					vpp_index);
+				hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL,
+					vpp_index);
+			} else if ((vd_path == VD1_PATH && !is_video_layer_on(VD2_PATH)) ||
+				(vd_path == VD2_PATH && !is_video_layer_on(VD1_PATH)) ||
+				(vd_path == VD2_PATH && is_vpp1(VD2_PATH))) {
+				if (vd_path == VD1_PATH)
+					hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+				else if (vd_path == VD2_PATH)
+					hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+			}
+		} else if (sdr_process_mode[vd_path] == PROC_SDR_TO_HDR) {
+			gamut_src_format = HDRTYPE_HDR10;
+
+			if (sbtm_mode_support_get() && sbtm_mode_get()) {
+				sbtm_convert_process(SBTM_SDR_HDR_PROC,
+					source_type[vd_path], vinfo, &m, 11);
+				mtx = &m;
+			} else {
+				mtx = NULL;
+			}
+
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, SDR_HDR,
+					vinfo, mtx, s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path), SDR_HDR,
+					vinfo, mtx, vpp_index);
+
+			if (vd_path == VD1_PATH ||
+				(vd_path == VD2_PATH && is_video_layer_on(VD2_PATH) &&
+				!is_video_layer_on(VD1_PATH)) ||
+				(vd_path == VD2_PATH && is_vpp1(VD2_PATH))) {
+				if (sbtm_mode_support_get() && sbtm_mode_get()) {
+					sbtm_convert_process(SBTM_OSD_PROC,
+						source_type[vd_path], vinfo, &m, 11);
+					mtx = &m;
+				} else {
+					mtx = NULL;
+				}
+
+				if (vd_path == VD1_PATH)
+					hdr_proc(vf, OSD1_HDR, SDR_HDR, vinfo, mtx, vpp_index);
+				else if (vd_path == VD2_PATH)
+					hdr_proc(vf, OSD2_HDR, SDR_HDR, vinfo, mtx, vpp_index);
+			}
+		} else if (sdr_process_mode[vd_path] == PROC_SDR_TO_HLG) {
+			gamut_src_format = HDRTYPE_HLG;
+
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, SDR_HLG,
+					vinfo, NULL, s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path), SDR_HLG,
+					vinfo, NULL, vpp_index);
+
+			if (vd_path == VD1_PATH)
+				hdr_proc(vf, OSD1_HDR, SDR_HLG, vinfo, NULL, vpp_index);
+			else if (vd_path == VD2_PATH)
+				hdr_proc(vf, OSD2_HDR, SDR_HLG, vinfo, NULL, vpp_index);
+		} else if (sdr_process_mode[vd_path] == PROC_SDR_AC_SDR) {
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, SDR_AC_ENH,
+					vinfo, NULL, s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path), SDR_AC_ENH, vinfo, NULL,
+					vpp_index);
+
+			if (get_hdr_policy() == 2 &&
+				target_format[vd_path] == BT_BYPASS) {
+				hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL,
+					vpp_index);
+				hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL,
+					vpp_index);
+			} else if ((vd_path == VD1_PATH && !is_video_layer_on(VD2_PATH)) ||
+				(vd_path == VD2_PATH && !is_video_layer_on(VD1_PATH)) ||
+				(vd_path == VD2_PATH && is_vpp1(VD2_PATH))) {
+				if (vd_path == VD1_PATH)
+					hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+				else if (vd_path == VD2_PATH)
+					hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+			}
+		}
+		break;
+	case HDRTYPE_SDR2020:
+		if (vd_path == VD2_PATH &&
+			is_amdv_on() && !support_multi_core1() &&
+			is_amdv_stb_mode()) {
+			hdr_proc(vf, VD2_HDR, SDR_IPT, vinfo, NULL, vpp_index);
+		} else if (sdr_process_mode[vd_path] == PROC_BYPASS &&
+			target_format[vd_path] == BT2020) {
+			gamut_src_format = src_format;
+
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, HDR_BYPASS,
+					vinfo, NULL, s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path), HDR_BYPASS, vinfo, NULL,
+					vpp_index);
+
+			if (get_hdr_policy() == 2 &&
+				target_format[vd_path] == BT_BYPASS) {
+				hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL,
+					vpp_index);
+				hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL,
+					vpp_index);
+			} else if ((vd_path == VD1_PATH && !is_video_layer_on(VD2_PATH)) ||
+				(vd_path == VD2_PATH && !is_video_layer_on(VD1_PATH)) ||
+				(vd_path == VD2_PATH && is_vpp1(VD2_PATH))) {
+				if (vd_path == VD1_PATH)
+					hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+				else if (vd_path == VD2_PATH)
+					hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+			}
+		} else if (sdr_process_mode[vd_path] == PROC_BYPASS &&
+			target_format[vd_path] == BT709) {
+			gamut_convert_process(vinfo, source_type,
+				vd_path, &m, 11, DEST_NONE);
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR,
+					SDR_GMT_CONVERT,
+					vinfo, &m, s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path),
+					SDR_GMT_CONVERT,
+					vinfo, &m, vpp_index);
+
+			if (get_hdr_policy() == 2 &&
+				target_format[vd_path] == BT_BYPASS) {
+				hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL,
+					vpp_index);
+				hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL,
+					vpp_index);
+			} else if ((vd_path == VD1_PATH && !is_video_layer_on(VD2_PATH)) ||
+				(vd_path == VD2_PATH && !is_video_layer_on(VD1_PATH)) ||
+				(vd_path == VD2_PATH && is_vpp1(VD2_PATH))) {
+				if (vd_path == VD1_PATH)
+					hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+				else if (vd_path == VD2_PATH)
+					hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+			}
+		} else if (sdr_process_mode[vd_path] == PROC_SDR_TO_TRG) {
+			if (gamut_conv_enable)
+				gamut_convert_process(vinfo, source_type,
+					vd_path, &m, 11, DEST_NONE);
+
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR,
+					gamut_conv_enable ? SDR_GMT_CONVERT : HDR_BYPASS,
+					vinfo,
+					gamut_conv_enable ? &m : NULL,
+					s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path),
+					gamut_conv_enable ? SDR_GMT_CONVERT : HDR_BYPASS,
+					vinfo,
+					gamut_conv_enable ? &m : NULL, vpp_index);
+
+			if (get_hdr_policy() == 2 &&
+				target_format[vd_path] == BT_BYPASS) {
+				hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL,
+					vpp_index);
+				hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL,
+					vpp_index);
+			} else if ((vd_path == VD1_PATH && !is_video_layer_on(VD2_PATH)) ||
+				(vd_path == VD2_PATH && !is_video_layer_on(VD1_PATH)) ||
+				(vd_path == VD2_PATH && is_vpp1(VD2_PATH))) {
+				if (vd_path == VD1_PATH)
+					hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+				else if (vd_path == VD2_PATH)
+					hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+			}
+		} else if (sdr_process_mode[vd_path] == PROC_SDR_TO_HDR) {
+			gamut_src_format = HDRTYPE_HDR10;
+
+			if (sbtm_mode_support_get() && sbtm_mode_get()) {
+				sbtm_convert_process(SBTM_SDR_HDR_PROC,
+					source_type[vd_path], vinfo, &m, 11);
+				mtx = &m;
+			} else {
+				gamut_convert_process(vinfo, source_type,
+					vd_path, &m, 11, DEST_HDR10);
+				mtx = &m;
+			}
+
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, SDR_HDR,
+					vinfo, mtx, s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path), SDR_HDR,
+					vinfo, mtx, vpp_index);
+
+			if (vd_path == VD1_PATH ||
+				(vd_path == VD2_PATH && is_video_layer_on(VD2_PATH) &&
+				!is_video_layer_on(VD1_PATH)) ||
+				(vd_path == VD2_PATH && is_vpp1(VD2_PATH))) {
+				if (sbtm_mode_support_get() && sbtm_mode_get()) {
+					sbtm_convert_process(SBTM_OSD_PROC,
+						source_type[vd_path], vinfo, &m, 11);
+					mtx = &m;
+				} else {
+					mtx = NULL;
+				}
+
+				if (vd_path == VD1_PATH)
+					hdr_proc(vf, OSD1_HDR, SDR_HDR, vinfo, mtx, vpp_index);
+				else if (vd_path == VD2_PATH)
+					hdr_proc(vf, OSD2_HDR, SDR_HDR, vinfo, mtx, vpp_index);
+			}
+		} else if (sdr_process_mode[vd_path] == PROC_SDR_TO_HLG) {
+			gamut_src_format = HDRTYPE_HLG;
+
+			gamut_convert_process(vinfo, source_type,
+				vd_path, &m, 11, DEST_HDR10);
+
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, SDR_HLG,
+					vinfo, &m, s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path), SDR_HLG,
+					vinfo, &m, vpp_index);
+
+			if (vd_path == VD1_PATH)
+				hdr_proc(vf, OSD1_HDR, SDR_HLG, vinfo, NULL, vpp_index);
+			else if (vd_path == VD2_PATH)
+				hdr_proc(vf, OSD2_HDR, SDR_HLG, vinfo, NULL, vpp_index);
+		} else if (sdr_process_mode[vd_path] == PROC_SDR_AC_SDR) {
+			gamut_convert_process(vinfo, source_type,
+				vd_path, &m, 11, DEST_NONE);
+
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, SDR_AC_ENH,
+					vinfo, &m, s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path), SDR_AC_ENH,
+					vinfo, &m, vpp_index);
+
+			if (get_hdr_policy() == 2 &&
+				target_format[vd_path] == BT_BYPASS) {
+				hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL,
+					vpp_index);
+				hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL,
+					vpp_index);
+			} else if ((vd_path == VD1_PATH && !is_video_layer_on(VD2_PATH)) ||
+				(vd_path == VD2_PATH && !is_video_layer_on(VD1_PATH)) ||
+				(vd_path == VD2_PATH && is_vpp1(VD2_PATH))) {
+				if (vd_path == VD1_PATH)
+					hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+				else if (vd_path == VD2_PATH)
+					hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+			}
+		}
+		break;
+	case HDRTYPE_HDR10:
+	case HDRTYPE_HDR10_709:
+		if (vd_path == VD2_PATH && is_amdv_on() && is_amdv_stb_mode()) {
+			hdr_proc(vf, VD2_HDR, HDR_IPT, vinfo, NULL, vpp_index);
+		} else if (hdr_process_mode[vd_path] == PROC_BYPASS) {
+			if (sbtm_mode_support_get()) {
+				if (sbtm_mode_get())
+					sbtm_convert_process(SBTM_HDR_HDR_PROC,
+						source_type[vd_path], vinfo, &m, 11);
+
+				if (vd_path == VD1_PATH)
+					hdr_proc_multi_slices(vf, VD1_HDR, HDR_HDR,
+						vinfo, &m, s5_silce_mode, vpp_index);
+				else
+					hdr_proc(vf, get_hdr_module(vd_path), HDR_HDR,
+						vinfo, &m, vpp_index);
+
+				if (vd_path == VD1_PATH ||
+					(vd_path == VD2_PATH &&
+					is_video_layer_on(VD2_PATH) &&
+					!is_video_layer_on(VD1_PATH))) {
+					if (sbtm_mode_get()) {
+						sbtm_convert_process(SBTM_OSD_PROC,
+							source_type[vd_path], vinfo, &m, 11);
+						mtx = &m;
+					} else {
+						mtx = NULL;
+					}
+					hdr_proc(vf, OSD1_HDR, SDR_HDR, vinfo, mtx, vpp_index);
+					hdr_proc(vf, OSD2_HDR, SDR_HDR, vinfo, mtx, vpp_index);
+				}
+			} else {
+				gamut_src_format = src_format;
+
+				if (vd_path == VD1_PATH)
+					hdr_proc_multi_slices(vf, VD1_HDR, HDR_BYPASS,
+						vinfo, NULL, s5_silce_mode, vpp_index);
+				else
+					hdr_proc(vf, get_hdr_module(vd_path), HDR_BYPASS,
+						vinfo, NULL, vpp_index);
+
+				if (get_hdr_policy() == 2 &&
+					target_format[vd_path] == BT_BYPASS) {
+					hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+					hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+				} else {
+					if (vd_path == VD1_PATH)
+						hdr_proc(vf, OSD1_HDR, SDR_HDR,
+							vinfo, NULL, vpp_index);
+					else if (vd_path == VD2_PATH)
+						hdr_proc(vf, OSD2_HDR, SDR_HDR,
+							vinfo, NULL, vpp_index);
+				}
+			}
+		} else if (hdr_process_mode[vd_path] == PROC_HDR_TO_SDR) {
+			gamut_convert_process(vinfo, source_type, vd_path, &m, 8, DEST_NONE);
+			eo_clip_proc(master_info, eo_sel);
+
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, HDR_SDR,
+					vinfo, &m, s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path), HDR_SDR,
+					vinfo, &m, vpp_index);
+
+			if (vd_path == VD1_PATH)
+				hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+			else if (vd_path == VD2_PATH)
+				hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+		} else if (hdr_process_mode[vd_path] == PROC_HDR_TO_HLG) {
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, HDR_HLG, vinfo,
+					NULL, s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path), HDR_HLG, vinfo,
+					NULL, vpp_index);
+
+			if (vd_path == VD1_PATH)
+				hdr_proc(vf, OSD1_HDR, SDR_HLG, vinfo, NULL, vpp_index);
+			else if (vd_path == VD2_PATH)
+				hdr_proc(vf, OSD2_HDR, SDR_HLG, vinfo, NULL, vpp_index);
+		}
+		break;
+	case HDRTYPE_HLG:
+		if (vd_path == VD2_PATH && is_amdv_on() && is_amdv_stb_mode()) {
+			hdr_proc(vf, VD2_HDR, HLG_IPT, vinfo, NULL, vpp_index);
+		} else if (hlg_process_mode[vd_path] == PROC_BYPASS) {
+			gamut_src_format = src_format;
+
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, HDR_BYPASS,
+					vinfo, NULL, s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path), HDR_BYPASS,
+					vinfo, NULL, vpp_index);
+
+			if (get_hdr_policy() == 2 &&
+				target_format[vd_path] == BT_BYPASS) {
+				hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+				hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+			} else {
+				if (vd_path == VD1_PATH)
+					hdr_proc(vf, OSD1_HDR, SDR_HLG, vinfo, NULL, vpp_index);
+				else if (vd_path == VD2_PATH)
+					hdr_proc(vf, OSD2_HDR, SDR_HLG, vinfo, NULL, vpp_index);
+			}
+		} else if (hlg_process_mode[vd_path] == PROC_HLG_TO_SDR) {
+			if (gamut_conv_enable &&
+				chip_type_id > chip_t6d)
+				gamut_convert_process(vinfo, source_type,
+					vd_path, &m, 14, DEST_NONE);
+
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, HLG_SDR,
+					vinfo,
+					(gamut_conv_enable &&
+					chip_type_id > chip_t6d) ? &m : NULL,
+					s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path), HLG_SDR,
+					vinfo, NULL, vpp_index);
+
+			if (vd_path == VD1_PATH)
+				hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+			else if (vd_path == VD2_PATH)
+				hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+		} else if (hlg_process_mode[vd_path] == PROC_HLG_TO_HDR) {
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, HLG_HDR,
+					vinfo, NULL, s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path), HLG_HDR,
+					vinfo, NULL, vpp_index);
+
+			if (vd_path == VD1_PATH)
+				hdr_proc(vf, OSD1_HDR, SDR_HDR, vinfo, NULL, vpp_index);
+			else if (vd_path == VD2_PATH)
+				hdr_proc(vf, OSD2_HDR, SDR_HDR, vinfo, NULL, vpp_index);
+		}
+		break;
+	case HDRTYPE_HDR10PLUS:
+		if (vd_path == VD2_PATH && is_amdv_on() && is_amdv_stb_mode()) {
+			hdr_proc(vf, VD2_HDR, HDR_IPT, vinfo, NULL, vpp_index);
+		} else if (hdr10_plus_process_mode[vd_path] == PROC_BYPASS) {
+			gamut_src_format = src_format;
+
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, HDR_BYPASS,
+					vinfo, NULL, s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path), HDR_BYPASS,
+					vinfo, NULL, vpp_index);
+
+			if (get_hdr_policy() == 2 &&
+				target_format[vd_path] == BT_BYPASS) {
+				hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+				hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+			} else {
+				if (vd_path == VD1_PATH)
+					hdr_proc(vf, OSD1_HDR, SDR_HDR, vinfo, NULL, vpp_index);
+				else if (vd_path == VD2_PATH)
+					hdr_proc(vf, OSD2_HDR, SDR_HDR, vinfo, NULL, vpp_index);
+			}
+		} else if (hdr10_plus_process_mode[vd_path] == PROC_HDRP_TO_HDR) {
+			gamut_src_format = src_format;
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, HDR_BYPASS,
+					vinfo, &m, s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path), HDR_BYPASS,
+					vinfo, &m, vpp_index);
+
+			if (vd_path == VD1_PATH)
+				hdr_proc(vf, OSD1_HDR, SDR_HDR, vinfo, NULL, vpp_index);
+			else if (vd_path == VD2_PATH)
+				hdr_proc(vf, OSD2_HDR, SDR_HDR, vinfo, NULL, vpp_index);
+		} else if (hdr10_plus_process_mode[vd_path] == PROC_HDRP_TO_SDR) {
+			gamut_convert_process(vinfo, source_type, vd_path, &m, 13, DEST_NONE);
+
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, HDR10P_SDR,
+					vinfo, &m, s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path), HDR10P_SDR,
+					vinfo, &m, vpp_index);
+
+			if (vd_path == VD1_PATH)
+				hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+			else if (vd_path == VD2_PATH)
+				hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+		} else if (hdr10_plus_process_mode[vd_path] == PROC_HDRP_TO_HLG) {
+			gamut_src_format = HDRTYPE_HLG;
+
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, HDR_HLG,
+					vinfo, NULL, s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path), HDR_HLG,
+					vinfo, NULL, vpp_index);
+
+			if (vd_path == VD1_PATH)
+				hdr_proc(vf, OSD1_HDR, SDR_HLG, vinfo, NULL, vpp_index);
+			else if (vd_path == VD2_PATH)
+				hdr_proc(vf, OSD2_HDR, SDR_HLG, vinfo, NULL, vpp_index);
+		}
+		break;
+	case HDRTYPE_HLGPLUS:
+		if (vd_path == VD2_PATH && is_amdv_on() && is_amdv_stb_mode()) {
+			hdr_proc(vf, VD2_HDR, HLG_IPT, vinfo, NULL, vpp_index);
+		} else if (hlg_plus_process_mode[vd_path] == PROC_BYPASS) {
+			gamut_src_format = src_format;
+
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, HDR_BYPASS,
+					vinfo, NULL, s5_silce_mode, vpp_index);
+			else if (vd_path == VD2_PATH)
+				hdr_proc(vf, VD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+			else if (vd_path == VD3_PATH)
+				hdr_proc(vf, VD3_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+
+			if (get_hdr_policy() == 2 &&
+				target_format[vd_path] == BT_BYPASS) {
+				hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+				hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+			} else {
+				if (vd_path == VD1_PATH)
+					hdr_proc(vf, OSD1_HDR, SDR_HLG, vinfo, NULL, vpp_index);
+				else if (vd_path == VD2_PATH)
+					hdr_proc(vf, OSD2_HDR, SDR_HLG, vinfo, NULL, vpp_index);
+			}
+		} else if (hlg_plus_process_mode[vd_path] == PROC_HLGP_TO_HDR) {
+			gamut_src_format = HDRTYPE_HDR10;
+
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, HLG_HDR,
+					vinfo, &m, s5_silce_mode, vpp_index);
+			else if (vd_path == VD2_PATH)
+				hdr_proc(vf, VD2_HDR, HLG_HDR, vinfo, &m, vpp_index);
+			else if (vd_path == VD3_PATH)
+				hdr_proc(vf, VD3_HDR, HLG_HDR, vinfo, &m, vpp_index);
+
+			if (vd_path == VD1_PATH)
+				hdr_proc(vf, OSD1_HDR, SDR_HDR, vinfo, NULL, vpp_index);
+			else if (vd_path == VD2_PATH)
+				hdr_proc(vf, OSD2_HDR, SDR_HDR, vinfo, NULL, vpp_index);
+		} else if (hlg_plus_process_mode[vd_path] == PROC_HLGP_TO_SDR) {
+			if (gamut_conv_enable)
+				gamut_convert_process(vinfo, source_type,
+					vd_path, &m, 13, DEST_NONE);
+
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, HLGP_SDR,
+					vinfo,
+					gamut_conv_enable ? &m : NULL,
+					s5_silce_mode, vpp_index);
+			else if (vd_path == VD2_PATH)
+				hdr_proc_ext(vf, VD2_HDR, HLGP_SDR, vinfo, &m, vpp_index);
+			else if (vd_path == VD3_PATH)
+				hdr_proc_ext(vf, VD3_HDR, HLGP_SDR, vinfo, &m, vpp_index);
+
+			if (vd_path == VD1_PATH)
+				hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+			else if (vd_path == VD2_PATH)
+				hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+		} else if (hlg_plus_process_mode[vd_path] == PROC_HLGP_TO_HLG) {
+			gamut_src_format = HDRTYPE_HLG;
+
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, HDR_BYPASS,
+					vinfo, NULL, s5_silce_mode, vpp_index);
+			else if (vd_path == VD2_PATH)
+				hdr_proc(vf, VD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+			else if (vd_path == VD3_PATH)
+				hdr_proc(vf, VD3_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+
+			if (vd_path == VD1_PATH)
+				hdr_proc(vf, OSD1_HDR, SDR_HLG, vinfo, NULL, vpp_index);
+			else if (vd_path == VD2_PATH)
+				hdr_proc(vf, OSD2_HDR, SDR_HLG, vinfo, NULL, vpp_index);
+		}
+		break;
+	case HDRTYPE_CUVA_HDR:
+		if (vd_path == VD2_PATH && is_amdv_on() && is_amdv_stb_mode()) {
+			hdr_proc(vf, VD2_HDR, CUVA_IPT, vinfo, NULL, vpp_index);
+		} else if (cuva_hdr_process_mode[vd_path] == PROC_BYPASS) {
+			gamut_src_format = src_format;
+
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, CUVA_BYPASS,
+					vinfo, NULL, s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path), CUVA_BYPASS,
+					vinfo, NULL, vpp_index);
+
+			if (get_hdr_policy() == 2 &&
+				target_format[vd_path] == BT_BYPASS){
+				hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+				hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+			} else {
+				if (vd_path == VD1_PATH)
+					hdr_proc(vf, OSD1_HDR, SDR_CUVA, vinfo, NULL, vpp_index);
+				else if (vd_path == VD2_PATH)
+					hdr_proc(vf, OSD2_HDR, SDR_CUVA, vinfo, NULL, vpp_index);
+			}
+		} else if (cuva_hdr_process_mode[vd_path] == PROC_CUVA_TO_SDR) {
+			if (gamut_conv_enable)
+				gamut_convert_process(vinfo, source_type,
+					vd_path, &m, 14, DEST_NONE);
+
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, CUVA_SDR,
+					vinfo,
+					gamut_conv_enable ? &m : NULL,
+					s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path), CUVA_SDR,
+					vinfo, NULL, vpp_index);
+
+			if (vd_path == VD1_PATH)
+				hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+			else if (vd_path == VD2_PATH)
+				hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+		} else if (cuva_hdr_process_mode[vd_path] == PROC_CUVA_TO_HDR) {
+			gamut_src_format = HDRTYPE_HDR10;
+
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, CUVA_HDR,
+					vinfo, NULL, s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path), CUVA_HDR,
+					vinfo, NULL, vpp_index);
+
+			if (vd_path == VD1_PATH)
+				hdr_proc(vf, OSD1_HDR, SDR_HDR, vinfo, NULL, vpp_index);
+			else if (vd_path == VD2_PATH)
+				hdr_proc(vf, OSD2_HDR, SDR_HDR, vinfo, NULL, vpp_index);
+		} else if (cuva_hdr_process_mode[vd_path] == PROC_CUVA_TO_HLG) {
+			gamut_src_format = HDRTYPE_HLG;
+
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, CUVA_HLG,
+					vinfo, NULL, s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path), CUVA_HLG,
+					vinfo, NULL, vpp_index);
+
+			if (vd_path == VD1_PATH)
+				hdr_proc(vf, OSD1_HDR, SDR_HLG, vinfo, NULL, vpp_index);
+			else if (vd_path == VD2_PATH)
+				hdr_proc(vf, OSD2_HDR, SDR_HLG, vinfo, NULL, vpp_index);
+		}
+		break;
+	case HDRTYPE_CUVA_HLG:
+		if (vd_path == VD2_PATH && is_amdv_on() && is_amdv_stb_mode()) {
+			hdr_proc(vf, VD2_HDR, CUVA_IPT, vinfo, NULL, vpp_index);
+		} else if (cuva_hlg_process_mode[vd_path] == PROC_BYPASS) {
+			gamut_src_format = src_format;
+
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, CUVA_BYPASS,
+					vinfo, NULL, s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path), CUVA_BYPASS,
+					vinfo, NULL, vpp_index);
+
+			if (get_hdr_policy() == 2 &&
+				target_format[vd_path] == BT_BYPASS){
+				hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+				hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+			} else {
+				if (vd_path == VD1_PATH)
+					hdr_proc(vf, OSD1_HDR, SDR_CUVA, vinfo, NULL, vpp_index);
+				else if (vd_path == VD2_PATH)
+					hdr_proc(vf, OSD2_HDR, SDR_CUVA, vinfo, NULL, vpp_index);
+			}
+		} else if (cuva_hlg_process_mode[vd_path] == PROC_CUVAHLG_TO_SDR) {
+			if (gamut_conv_enable)
+				gamut_convert_process(vinfo, source_type,
+					vd_path, &m, 14, DEST_NONE);
+
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, CUVAHLG_SDR,
+					vinfo,
+					gamut_conv_enable ? &m : NULL,
+					s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path), CUVAHLG_SDR,
+					vinfo, NULL, vpp_index);
+
+			if (vd_path == VD2_PATH)
+				hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+		} else if (cuva_hlg_process_mode[vd_path] == PROC_CUVAHLG_TO_HDR) {
+			gamut_src_format = HDRTYPE_HDR10;
+
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, CUVAHLG_HDR,
+					vinfo, NULL, s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path), CUVAHLG_HDR,
+					vinfo, NULL, vpp_index);
+
+			if (vd_path == VD1_PATH)
+				hdr_proc(vf, OSD1_HDR, SDR_HDR, vinfo, NULL, vpp_index);
+			else if (vd_path == VD2_PATH)
+				hdr_proc(vf, OSD2_HDR, SDR_HDR, vinfo, NULL, vpp_index);
+		} else if (cuva_hlg_process_mode[vd_path] == PROC_CUVAHLG_TO_HLG) {
+			gamut_src_format = HDRTYPE_HLG;
+
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, CUVAHLG_HLG,
+					vinfo, NULL, s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path), CUVAHLG_HLG,
+					vinfo, NULL, vpp_index);
+
+			if (vd_path == VD1_PATH)
+				hdr_proc(vf, OSD1_HDR, SDR_HLG, vinfo, NULL, vpp_index);
+			else if (vd_path == VD2_PATH)
+				hdr_proc(vf, OSD2_HDR, SDR_HLG, vinfo, NULL, vpp_index);
+		} else if (cuva_hlg_process_mode[vd_path] == PROC_CUVAHLG_TO_CUVA) {
+			pr_csc(1, "cuva hlg bypass(cuva hlg to cuva)\n");
+			gamut_src_format = HDRTYPE_CUVA_HDR;
+
+			if (vd_path == VD1_PATH)
+				hdr_proc_multi_slices(vf, VD1_HDR, CUVAHLG_CUVA,
+					vinfo, NULL, s5_silce_mode, vpp_index);
+			else
+				hdr_proc(vf, get_hdr_module(vd_path), CUVAHLG_CUVA,
+					vinfo, NULL, vpp_index);
+
+			if (vd_path == VD1_PATH)
+				hdr_proc(vf, OSD1_HDR, SDR_HLG, vinfo, NULL, vpp_index);
+			else if (vd_path == VD2_PATH)
+				hdr_proc(vf, OSD2_HDR, SDR_CUVA, vinfo, NULL, vpp_index);
+		}
+		break;
+	case HDRTYPE_MVC:
+		hdr_osd_off(vpp_index);
+		hdr_vd1_off(vpp_index);
+		hdr_vd2_off(vpp_index);
+		break;
+	default:
+		break;
+	}
+
+	if (!(vinfo->mode == VMODE_LCD || vinfo->mode == VMODE_eDP ||
+		vinfo->mode == VMODE_DUMMY_ENCP)) {
+		pr_csc(128, "[vp]: no lcd csc_type = %d, mode = %d\n",
+			csc_type, vinfo->mode);
+
+		if (vpp_index == VPP_TOP1) {
+			mtx_setting(VPP1_POST2_MTX, MATRIX_NULL, MTX_OFF);
+		} else if (vpp_index == VPP_TOP2) {
+			mtx_setting(VPP2_POST2_MTX, MATRIX_NULL, MTX_OFF);
+		} else {
+			if (!get_ep_ipt_flag())
+				mtx_setting(POST2_MTX, MATRIX_NULL, MTX_OFF);
+		}
+	} else {
+		pr_csc(128, "[vp]: vpp_index = %d, mode = %d\n", vpp_index, vinfo->mode);
+
+		if ((vf && vf->type & VIDTYPE_RGB_444) &&
+			source_type[vd_path] == HDRTYPE_SDR &&
+			(get_hdr_module_status(vd_path, vpp_index) != HDR_MODULE_OFF)) {
+			pr_csc(128, "[vp]: sdr rgb444 csc_type = %d\n", csc_type);
+
+			VSYNC_WRITE_VPP_REG_BITS_VPP_SEL(VPP_VADJ1_MISC,
+				0, 1, 1, vpp_index);
+			VSYNC_WRITE_VPP_REG_BITS_VPP_SEL(VPP_VADJ2_MISC,
+				0, 1, 1, vpp_index);
+
+			if (!watermark_support) {
+				if (vpp_index == VPP_TOP1)
+					mtx_setting(VPP1_POST2_MTX,
+						MATRIX_YUV709F_RGB, MTX_ON);
+				else if (vpp_index == VPP_TOP2)
+					mtx_setting(VPP2_POST2_MTX,
+						MATRIX_YUV709F_RGB, MTX_ON);
+				else
+					mtx_setting(POST2_MTX,
+						MATRIX_YUV709F_RGB, MTX_ON);
+			} else {
+				mtx_setting(POST2_MTX,
+					MATRIX_YUV709F_RGB, MTX_OFF);
+				mtx_setting(POST_MTX,
+					MATRIX_YUV709F_RGB, MTX_ON);
+			}
+		} else {
+			pr_csc(128, "[vp]: others csc_type = %d\n", csc_type);
+			/*VSYNC_WRITE_VPP_REG_BITS(VPP_VADJ1_MISC, 1, 1, 1);*/
+			/*VSYNC_WRITE_VPP_REG_BITS(VPP_VADJ2_MISC, 1, 1, 1);*/
+			VSYNC_WRITE_VPP_REG_BITS_VPP_SEL(VPP_VADJ1_MISC,
+				0, 1, 1, vpp_index);
+			VSYNC_WRITE_VPP_REG_BITS_VPP_SEL(VPP_VADJ2_MISC,
+				0, 1, 1, vpp_index);
+
+			if ((csc_type == VPP_MATRIX_YUV709F_RGB  ||
+				csc_type == VPP_MATRIX_YUV601F_RGB) &&
+				source_type[vd_path] != HDRTYPE_DOVI)
+				mtx_csc = MATRIX_YUV709F_RGB;
+			else
+				mtx_csc = MATRIX_YUV709_RGB;
+
+			if (!watermark_support) {
+				if (vpp_index == VPP_TOP1)
+					mtx_setting(VPP1_POST2_MTX,
+						mtx_csc, MTX_ON);
+				else if (vpp_index == VPP_TOP2)
+					mtx_setting(VPP2_POST2_MTX,
+						mtx_csc, MTX_ON);
+				else
+					mtx_setting(POST2_MTX,
+						mtx_csc, MTX_ON);
+			} else {
+				mtx_setting(POST2_MTX,
+					mtx_csc, MTX_OFF);
+				mtx_setting(POST_MTX,
+					mtx_csc, MTX_ON);
+			}
+		}
+	}
+
+	if (cur_sdr_process_mode[vd_path] != sdr_process_mode[vd_path]) {
+		if (cur_source_format[vd_path] == HDRTYPE_SDR)
+			pr_csc(1,
+				"[vp]: vd%d: sdr_process_mode %d to %d\n",
+				vd_path + 1,
+				cur_sdr_process_mode[vd_path],
+				sdr_process_mode[vd_path]);
+
+		if (cur_source_format[vd_path] == HDRTYPE_MVC)
+			pr_csc(1,
+				"[vp]: vd%d: mvc_process_mode %d to %d\n",
+				vd_path + 1,
+				cur_sdr_process_mode[vd_path],
+				sdr_process_mode[vd_path]);
+
+		cur_sdr_process_mode[vd_path] = sdr_process_mode[vd_path];
+	}
+
+	if (cur_hdr_process_mode[vd_path] != hdr_process_mode[vd_path]) {
+		if (cur_source_format[vd_path] == HDRTYPE_HDR10)
+			pr_csc(1,
+				"[vp]: vd%d: hdr2020_process_mode %d to %d\n",
+				vd_path + 1,
+				cur_hdr_process_mode[vd_path],
+				hdr_process_mode[vd_path]);
+
+		cur_hdr_process_mode[vd_path] = hdr_process_mode[vd_path];
+	}
+
+	if (cur_hdr_process_mode[vd_path] != hdr_process_mode[vd_path]) {
+		if (cur_source_format[vd_path] == HDRTYPE_HDR10_709)
+			pr_csc(1,
+				"[vp]: vd%d: hdr709_process_mode %d to %d\n",
+				vd_path + 1,
+				cur_hdr_process_mode[vd_path],
+				hdr_process_mode[vd_path]);
+
+		cur_hdr_process_mode[vd_path] = hdr_process_mode[vd_path];
+	}
+
+	if (cur_hlg_process_mode[vd_path] != hlg_process_mode[vd_path]) {
+		if (cur_source_format[vd_path] == HDRTYPE_HLG)
+			pr_csc(1,
+				"[vp]: vd%d: hlg_process_mode %d to %d\n",
+				vd_path + 1,
+				cur_hlg_process_mode[vd_path],
+				hlg_process_mode[vd_path]);
+
+		cur_hlg_process_mode[vd_path] = hlg_process_mode[vd_path];
+	}
+
+	if (cur_hdr10_plus_process_mode[vd_path] !=
+		hdr10_plus_process_mode[vd_path]) {
+		if (cur_source_format[vd_path] == HDRTYPE_HDR10PLUS)
+			pr_csc(1,
+				"[vp]: vd%d: hdr10_plus_process_mode %d to %d\n",
+				vd_path + 1,
+				cur_hdr10_plus_process_mode[vd_path],
+				hdr10_plus_process_mode[vd_path]);
+
+		cur_hdr10_plus_process_mode[vd_path] =
+			hdr10_plus_process_mode[vd_path];
+	}
+
+	if (cur_hlg_plus_process_mode[vd_path]
+		!= hlg_plus_process_mode[vd_path]) {
+		if (cur_source_format[vd_path] == HDRTYPE_HLGPLUS)
+			pr_csc(1,
+				"[vp]: vd%d: hlg_plus_process_mode %d to %d\n",
+				vd_path + 1,
+				cur_hlg_plus_process_mode[vd_path],
+				hlg_plus_process_mode[vd_path]);
+
+		cur_hlg_plus_process_mode[vd_path] =
+			hlg_plus_process_mode[vd_path];
+	}
+
+	if (cur_cuva_hdr_process_mode[vd_path] !=
+		cuva_hdr_process_mode[vd_path]) {
+		if (cur_source_format[vd_path] == HDRTYPE_CUVA_HDR)
+			pr_csc(1,
+				"[vp]: vd%d: cuva_hdr_process_mode %d to %d\n",
+				vd_path + 1,
+				cur_cuva_hdr_process_mode[vd_path],
+				cuva_hdr_process_mode[vd_path]);
+
+		cur_cuva_hdr_process_mode[vd_path] =
+			cuva_hdr_process_mode[vd_path];
+	}
+
+	if (cur_cuva_hlg_process_mode[vd_path] !=
+		cuva_hlg_process_mode[vd_path]) {
+		if (cur_source_format[vd_path] == HDRTYPE_CUVA_HLG)
+			pr_csc(1,
+				"[vp]: vd%d: cuva_hlg_process_mode %d to %d\n",
+				vd_path + 1,
+				cur_cuva_hlg_process_mode[vd_path],
+				cuva_hlg_process_mode[vd_path]);
+
+		cur_cuva_hlg_process_mode[vd_path] =
+			cuva_hlg_process_mode[vd_path];
+	}
+
+	if (cur_csc_type[vd_path] != csc_type) {
+		pr_csc(1, "[vp]: vd%d: csc from 0x%x to 0x%x.\n",
+			vd_path + 1, cur_csc_type[vd_path], csc_type);
+
+		if (csc_type == VPP_MATRIX_BT2020YUV_BT2020RGB &&
+			vd_path == VD1_PATH)
+			hdr_first_frame_flag_update();
+
+		cur_csc_type[vd_path] = csc_type;
+	}
+}
+
 void video_post_process(struct vframe_s *vf,
 			enum vpp_matrix_csc_e csc_type,
 			struct vinfo_s *vinfo,
@@ -3567,6 +4691,12 @@ void video_post_process(struct vframe_s *vf,
 			struct vframe_master_display_colour_s *master_info,
 			enum hdr_type_e *source_type, enum vpp_index_e vpp_index)
 {
+	if (chip_type_id == chip_a9) {
+		video_post_process_a9(vf, csc_type, vinfo, vd_path,
+			master_info, source_type, vpp_index);
+		return;
+	}
+
 	enum hdr_type_e src_format = cur_source_format[vd_path];
 	/*eo clip select: 0->23bit eo; 1->32 bit eo*/
 	unsigned int eo_sel = 0;
@@ -3585,6 +4715,7 @@ void video_post_process(struct vframe_s *vf,
 	};
 	enum hdr_type_e gamut_src_format = HDRTYPE_SDR;
 	int bypass_gamut_wrapper = 0;
+
 	pr_csc(32, "%d  %s: vd_path=%d is vpp(%d %d) vpp_index = %d\n",
 		__LINE__,
 		__func__,
@@ -4767,3 +5898,4 @@ mode_change:
 	}
 }
 #endif
+

@@ -6966,10 +6966,11 @@ void di_disable_plink_notify(bool async)
 			/* need two vsync */
 			vsync_time = vsync_time + 1;
 			sleep_time = vsync_time >> 1;
+			sleep_time = sleep_time / 5;
 		}
 		while (vd_layer[0].need_disable_plink &&
 		    !atomic_read(&vd_layer[0].disable_plink_done) &&
-		    skip_cycle < 20) {
+		    skip_cycle < 100) {
 			skip_cycle++;
 			usleep_range(sleep_time * 1000, (sleep_time + 1) * 1000);
 		}

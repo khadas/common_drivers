@@ -1191,12 +1191,6 @@ static int calc_src_crop_fixed(int rect_x, int rect_y, int rect_w, int rect_h,
 	int src_w_crop = (win_crop_w * scale_x) >> FP_SHIFT;
 	int src_h_crop = (win_crop_h * scale_y) >> FP_SHIFT;
 
-	// Step5: area protect
-	if (src_x < 0)
-		src_x = 0;
-	if (src_y < 0)
-		src_y = 0;
-
 	if (src_x + src_w_crop > src_w)
 		src_w_crop = src_w - src_x;
 
@@ -3883,34 +3877,6 @@ int amlvideo2_ge2d_pre_process(struct vframe_s *vf,
 	if (vf->flag & VFRAME_FLAG_VIDEO_SECURE) {
 		is_tvp = true;
 		amlvideo2_secure_aipq_flag = 1;
-	}
-
-	if (node->crop_info.capture_crop_enable == 1 && node->vid == 0) {
-		if (node->crop_info.source_top_crop > 0 &&
-			node->crop_info.source_top_crop < fh->vinfo_data.height)
-			src_top = node->crop_info.source_top_crop;
-		else
-			src_top = 0;
-
-		if (node->crop_info.source_left_crop > 0 &&
-			node->crop_info.source_left_crop < fh->vinfo_data.width)
-			src_left = node->crop_info.source_left_crop;
-		else
-			src_left = 0;
-
-		if (node->crop_info.source_width_crop > 0 &&
-			(node->crop_info.source_width_crop <
-			 (fh->vinfo_data.width - src_left)))
-			src_width = node->crop_info.source_width_crop;
-		else
-			src_width = fh->vinfo_data.width - src_left;
-
-		if (node->crop_info.source_height_crop > 0 &&
-			(node->crop_info.source_height_crop <
-			 (fh->vinfo_data.height - src_top)))
-			src_height = node->crop_info.source_height_crop;
-		else
-			src_height = fh->vinfo_data.height - src_top;
 	}
 
 	//amlvideo2.0 screencap, ioctl crop is relative to vinfo

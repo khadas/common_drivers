@@ -16,6 +16,8 @@
 #include "./dsi_ctrl/dsi_ctrl.h"
 #include "../lcd_connector.h"
 #include <linux/amlogic/media/vout/panel_utils/aml_model.h>
+#include <linux/pm_runtime.h>
+#include <linux/pm_domain.h>
 
 char *dsi_op_mode_table[] = {"Video", "Command"};
 
@@ -726,4 +728,75 @@ int lcd_dsi_interrupt_ctrl(struct aml_lcd_drv_s *pdrv, u8 en)
 	// [    0] dwc_edpite interrupt
 
 	return 0;
+}
+
+void lcd_dsi_power_domain_regist(struct aml_lcd_drv_s *pdrv)
+{
+	int ret;
+	struct device_link *link;
+	struct dsi_config_s *dsi_cfg = &pdrv->curr_dev->dev_cfg.control.mipi_cfg;
+
+	switch (pdrv->data->chip_type) {
+	case LCD_CHIP_C5:
+	// case LCD_CHIP_A9:
+		if (IS_ERR_OR_NULL(dsi_cfg->dsi0_control_pm))
+			dsi_cfg->dsi0_control_pm =
+				dev_pm_domain_attach_by_name(pdrv->dev, "mipi_dsi0");
+		if (IS_ERR_OR_NULL(dsi_cfg->dsi0_control_pm)) {
+			LCD_ERR(pdrv, "Failed to attach mipi_dsi0 pd");
+			return;
+		}
+		link = device_link_add(&pdrv->pdev->dev, dsi_cfg->dsi0_control_pm,
+								DL_FLAG_AUTOREMOVE_CONSUMER);
+		if (!link) {
+			LCD_ERR(pdrv, "Failed to link mipi_dsi0 pd");
+			return;
+		}
+		pm_runtime_enable(dsi_cfg->dsi0_control_pm);
+		pm_runtime_set_autosuspend_delay(dsi_cfg->dsi0_control_pm, 3000);
+		pm_runtime_use_autosuspend(dsi_cfg->dsi0_control_pm);
+
+		ret = pm_runtime_get_sync(dsi_cfg->dsi0_control_pm);
+		if (ret < 0) {
+			LCD_ERR(pdrv, "mipi_dsi0 pd sync failed: %d", ret);
+			pm_runtime_put_noidle(dsi_cfg->dsi0_control_pm);
+		}
+		break;
+	default:
+		break;
+	}
+}
+
+void lcd_dsi_power_domain_set(struct aml_lcd_drv_s *pdrv, u8 sta)
+{
+	int ret;
+	struct dsi_config_s *dsi_cfg = &pdrv->curr_dev->dev_cfg.control.mipi_cfg;
+
+	//if (pdrv->data->chip_type == LCD_CHIP_T7) {
+	//if (0) {
+	//mipi_dsi_init_t7(pdrv->index);
+	//pwr_ctrl_psci_smc(PM_MIPI_DSI0, 1);
+	//pwr_ctrl_psci_smc(PM_MIPI_DSI1, 1);
+
+	switch (pdrv->data->chip_type) {
+	case LCD_CHIP_C5:
+	case LCD_CHIP_A9:
+		if (IS_ERR(dsi_cfg->dsi0_control_pm)) {
+			LCD_ERR(pdrv, "mipi_dsi0 pd not regist");
+			return;
+		}
+		if (sta) {
+			// pm_runtime_enable(dsi_cfg->dsi0_control_pm);
+			ret = pm_runtime_get_sync(dsi_cfg->dsi0_control_pm);
+			if (ret)
+				LCD_ERR(pdrv, "mipi_dsi0 pd sync failed: %d", ret);
+		} else {
+			pm_runtime_put_noidle(dsi_cfg->dsi0_control_pm);
+			pm_runtime_mark_last_busy(dsi_cfg->dsi0_control_pm);
+			pm_runtime_put_autosuspend(dsi_cfg->dsi0_control_pm);
+		}
+		break;
+	default:
+		break;
+	}
 }

@@ -23,6 +23,7 @@
 #include <linux/debugfs.h>
 #include <linux/ctype.h>
 #include <linux/sort.h>
+#include <linux/clk.h>
 
 #include <base.h>
 #include <linux/amlogic/gki_module.h>
@@ -705,15 +706,23 @@ static void clear_bandwidth_statistics(void)
 
 	/* clear flag and start statistics */
 	raw_spin_lock_irqsave(&aml_db->lock, flags);
+	aml_db->last_poll_time = 0;
+	aml_db->poll_time = 0;
+	memset(&aml_db->cur_sample, 0, sizeof(struct ddr_bandwidth_sample));
 	memset(&aml_db->max_sample, 0, sizeof(struct ddr_bandwidth_sample));
-	memset(aml_db->usage_stat, 0, 10 * sizeof(int));
+	memset(&aml_db->prev_sample, 0, sizeof(struct ddr_bandwidth_sample));
 	memset(&aml_db->avg, 0, sizeof(struct ddr_avg_bandwidth));
+	memset(aml_db->usage_stat, 0, 10 * sizeof(int));
 	if (dmc_is_asymmetry(aml_db)) {
 		for (i = 0; i < get_ddr_number(); i++) {
+			memset(&aml_db->data_extern[i].cur_sample, 0,
+							sizeof(struct ddr_bandwidth_sample));
 			memset(&aml_db->data_extern[i].max_sample, 0,
 							sizeof(struct ddr_bandwidth_sample));
-			memset(aml_db->data_extern[i].usage_stat, 0, 10 * sizeof(int));
+			memset(&aml_db->data_extern[i].prev_sample, 0,
+							sizeof(struct ddr_bandwidth_sample));
 			memset(&aml_db->data_extern[i].avg, 0, sizeof(struct ddr_avg_bandwidth));
+			memset(aml_db->data_extern[i].usage_stat, 0, 10 * sizeof(int));
 		}
 	}
 	raw_spin_unlock_irqrestore(&aml_db->lock, flags);
@@ -1187,8 +1196,6 @@ static ssize_t mode_store(const struct class *class,
 			aml_db->mode = val;
 			ddr_poll_cancel();
 		}
-		aml_db->cur_sample.total_usage = 0;
-		aml_db->cur_sample.total_bandwidth = 0;
 		aml_db->busy = 0;
 		clear_bandwidth_statistics();
 	}
@@ -3402,6 +3409,28 @@ static void debugfs_init(void)
 #endif
 }
 
+static struct clk *mdc_vpu_clk;
+static void ddr_bw_clk_init(struct device *dev)
+{
+	mdc_vpu_clk = devm_clk_get(dev, NULL);
+
+	if (IS_ERR(mdc_vpu_clk))
+		mdc_vpu_clk = NULL;
+}
+
+static int ddr_bw_clk_handle(bool is_en)
+{
+	if (!mdc_vpu_clk)
+		return 0;
+
+	if (is_en)
+		return clk_prepare_enable(mdc_vpu_clk);
+
+	clk_disable_unprepare(mdc_vpu_clk);
+
+	return 0;
+}
+
 /*
  * ddr_bandwidth_probe only executes before the init process starts
  * to run, so add __ref to indicate it is okay to call __init function
@@ -3555,6 +3584,9 @@ static int __init ddr_bandwidth_probe(struct platform_device *pdev)
 	if (!aml_db->ops->config_port)
 		return -EINVAL;
 
+	ddr_bw_clk_init(&pdev->dev);
+	ddr_bw_clk_handle(1);
+
 	aml_db->ost.levels.cur_level = init_ots_level;
 	if (aml_db->ops && aml_db->ops->outstanding_init)
 		aml_db->ops->outstanding_init(aml_db);
@@ -3600,6 +3632,7 @@ static void ddr_bandwidth_remove(struct platform_device *pdev)
 			iounmap(aml_db->ddr_reg[i]);
 		iounmap(aml_db->pll_reg);
 		aml_db = NULL;
+		ddr_bw_clk_handle(0);
 	}
 }
 
@@ -3779,9 +3812,38 @@ static const struct of_device_id aml_ddr_bandwidth_dt_match[] = {
 };
 #endif
 
+static int ddr_bw_suspend(struct device *dev)
+{
+	if (!aml_db)
+		return 0;
+
+	aml_db->mode = 0;
+
+	if (ddr_is_poll(aml_db))
+		ddr_poll_cancel();
+
+	clear_bandwidth_statistics();
+
+	return ddr_bw_clk_handle(0);
+}
+
+static int ddr_bw_resume(struct device *dev)
+{
+	if (!aml_db)
+		return 0;
+
+	return ddr_bw_clk_handle(1);
+}
+
+static const struct dev_pm_ops ddr_bw_dev_pm_ops = {
+	SYSTEM_SLEEP_PM_OPS(ddr_bw_suspend, ddr_bw_resume)
+	RUNTIME_PM_OPS(ddr_bw_suspend, ddr_bw_resume, NULL)
+};
+
 static struct platform_driver ddr_bandwidth_driver = {
 	.driver = {
 		.name = "amlogic,ddr-bandwidth",
+		.pm = pm_ptr(&ddr_bw_dev_pm_ops),
 		.owner = THIS_MODULE,
 	},
 	.remove = ddr_bandwidth_remove,

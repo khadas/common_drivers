@@ -5,12 +5,12 @@ RAMDISK_MODULES_LOAD_LIST=(
 	amlogic-soc-sym_helper.ko
 	amlogic-gkitool
 	user_fault
-	amlogic-memory-debug
 	amlogic-secmon
 	aml_cma.ko
 	clk-scmi.ko
 	amlogic-clk
 	amlogic-aoclk
+	amlogic-memory-debug
 	amlogic-gpio
 	amlogic-pinctrl
 	amlogic-mailbox

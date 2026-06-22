@@ -1094,12 +1094,6 @@ static void dsi_host_on_pre(struct aml_lcd_drv_s *pdrv)
 	u8 port_mask, i;
 	struct dsi_config_s *dconf = &pdrv->curr_dev->dev_cfg.control.mipi_cfg;
 
-	//if (pdrv->data->chip_type == LCD_CHIP_T7) {
-		//mipi_dsi_init_t7(pdrv->index);
-		//pwr_ctrl_psci_smc(PM_MIPI_DSI0, 1);
-		//pwr_ctrl_psci_smc(PM_MIPI_DSI1, 1);
-	//}
-
 	port_mask = BIT(0);
 	if (pdrv->data->chip_type == LCD_CHIP_T7) {
 		if (dconf->multi_port_cfg & BIT(0))

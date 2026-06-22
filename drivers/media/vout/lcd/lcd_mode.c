@@ -1313,6 +1313,7 @@ int lcd_mode_init(struct aml_lcd_drv_s *pdrv)
 		lcd_dsi_if_bind(pdrv);
 		lcd_dsi_post_config_load(pdrv);
 		lcd_dsi_interrupt_ctrl(pdrv, 1);
+		lcd_dsi_power_domain_regist(pdrv);
 		break;
 #endif
 	default:

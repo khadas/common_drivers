@@ -51,6 +51,8 @@
 #include <linux/amlogic/gki_module.h>
 #include <linux/amlogic/media/vout/panel_utils/lcd_resman.h>
 #include <linux/amlogic/media/vout/panel_utils/panel_common.h>
+#include <linux/pm_runtime.h>
+#include <linux/pm_domain.h>
 
 #define LCD_CDEV_NAME  "lcd"
 
@@ -2892,6 +2894,10 @@ static int lcd_probe(struct platform_device *pdev)
 	ret = lcd_ioremap(pdrv, pdev);
 	if (ret)
 		goto lcd_probe_err_1;
+
+	// detach first power domain mounted by system
+	if (pdrv->pdev->dev.pm_domain)
+		dev_pm_domain_detach(&pdrv->pdev->dev, false);
 
 	spin_lock_init(&pdrv->sw_vrr.set_lock);
 	spin_lock_init(&pdrv->isr_lock);

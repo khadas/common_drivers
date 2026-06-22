@@ -194,6 +194,7 @@ void lcd_connector_driver_init(struct aml_lcd_drv_s *pdrv)
 #endif
 #ifdef CONFIG_AMLOGIC_LCD_MIPI_DSI
 	case LCD_MIPI:
+		lcd_dsi_power_domain_set(pdrv, 1);
 		lcd_phy_set(pdrv, LCD_PHY_ON);
 		lcd_mipi_dphy_set(pdrv, 1);
 		lcd_dsi_tx_ctrl(pdrv, 1);
@@ -254,6 +255,7 @@ void lcd_connector_driver_disable(struct aml_lcd_drv_s *pdrv)
 		lcd_dsi_tx_ctrl(pdrv, 0);
 		lcd_phy_set(pdrv, LCD_PHY_OFF);
 		lcd_mipi_dphy_set(pdrv, 0);
+		lcd_dsi_power_domain_set(pdrv, 0);
 		break;
 #endif
 #ifdef CONFIG_AMLOGIC_LCD_TCON

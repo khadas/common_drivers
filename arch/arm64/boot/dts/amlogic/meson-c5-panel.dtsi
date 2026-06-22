@@ -13,6 +13,8 @@
 		fr_auto_policy = <0>; /* 0=disable, 1=enable */
 		// clocks = <&clkc CLKID_MIPI_DSI_MEAS>;
 		// clock-names = "dsi_meas";
+		power-domains = <&pwrdm PDID_C5_DSI>;
+		power-domain-names = "mipi_dsi0";
 		reg = <0x0 0xfe01e000 0x0 0x400>, <0x0 0xfe01c000 0x0 0x60>; /*dsi host, dsi dphy*/
 		interrupts = <0 81 1>, <0 86 1>;
 		interrupt-names = "vsync","dsi_intr";

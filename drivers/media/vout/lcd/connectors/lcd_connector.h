@@ -113,6 +113,8 @@ unsigned char lcd_dsi_read(struct aml_lcd_drv_s *pdrv, u8 *payload, u8 *rd_data,
 /* @lcd_addons/dsi_check_panel.c */
 int mipi_dsi_check_state(struct aml_lcd_drv_s *pdrv, u8 reg, u8 cnt);
 int lcd_dsi_interrupt_ctrl(struct aml_lcd_drv_s *pdrv, u8 en);
+void lcd_dsi_power_domain_regist(struct aml_lcd_drv_s *pdrv);
+void lcd_dsi_power_domain_set(struct aml_lcd_drv_s *pdrv, u8 sta);
 #endif
 
 #endif

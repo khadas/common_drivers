@@ -477,6 +477,9 @@ struct dsi_config_s {
 
 	unsigned char dsi_rd_n;
 	struct dsi_dphy_s dphy;
+
+	struct device *dsi0_control_pm;
+	struct device *dsi1_control_pm;
 };
 
 struct mlvds_config_s {

@@ -4272,8 +4272,8 @@ static void dev_get_vinfo(struct videodisplay_dev *dev)
 
 static bool is_repeat_vf(struct vframe_s *vf, int layer_index)
 {
-	if (!vf || layer_index > 2) {
-		vd_print(layer_index, PRINT_ERROR, "error:layer_index=%d\n", layer_index);
+	if (!vf || layer_index < 0 || layer_index >= MAX_VD_LAYERS) {
+		pr_info("check repeat: error:layer_index=%d\n", layer_index);
 		return false;
 	}
 
@@ -4289,54 +4289,58 @@ void vd_vpp_toggle_cur_vf(struct vframe_s *vf, int layer_index)
 {
 	struct timeval time2;
 	u64 vpp_toggle_time = 0;
-	bool is_dpss_hardware = false;
 	u64 vsync;
+#ifndef CONFIG_AMLOGIC_MEDIA_DPSS
 	u32 frc_delay = 0;
+#endif
 	u64 total_cost;
 
 	if (vd_print_flag) {
-		if (!vf || layer_index > 2) {
-			vd_print(layer_index, PRINT_OTHER, "err: layer_index=%d\n", layer_index);
+		if (!vf || layer_index < 0 || layer_index >= MAX_VD_LAYERS) {
+			pr_info("display module: error:layer_index=%d\n", layer_index);
 			return;
 		}
-
-#ifdef CONFIG_AMLOGIC_MEDIA_DPSS
-		is_dpss_hardware = true;
-#endif
 
 		if (is_repeat_vf(vf, layer_index)) {
-			if (is_dpss_hardware)
-				vd_print(layer_index, PRINT_OTHER,
-					"display module: frame_index=%d, total_cost:%lld",
-					vf->frame_index, last_vframe_param[layer_index].total_cost);
-			else
-				vd_print(layer_index, PRINT_OTHER,
-					"display module: frame_index=%d, total_cost:%lld, frc_delay=%d",
-					vf->frame_index,
-					last_vframe_param[layer_index].total_cost, frc_delay);
+#ifdef CONFIG_AMLOGIC_MEDIA_DPSS
+			vd_print(layer_index, PRINT_OTHER,
+				"display module: frame_index=%d, total_cost:%lld",
+				vf->frame_index, last_vframe_param[layer_index].total_cost);
+#else
+			vd_print(layer_index, PRINT_OTHER,
+				"display module: frame_index=%d, total_cost:%lld, frc_delay=%d",
+				vf->frame_index,
+				last_vframe_param[layer_index].total_cost, frc_delay);
+#endif
 			return;
 		}
+
+		if (!vsync_pts_inc_scale_base[layer_index]) {
+			vd_print(layer_index, PRINT_OTHER,
+				"display module: invalid vsync scale base\n");
+			return;
+		}
+
+		vsync = div64_u64(1000ULL * vsync_pts_inc_scale[layer_index],
+			vsync_pts_inc_scale_base[layer_index]);
+		do_gettimeofday(&time2);
+		vpp_toggle_time = (u64)time2.tv_sec * 1000 + time2.tv_usec / 1000;
+
+#ifdef CONFIG_AMLOGIC_MEDIA_DPSS
+		total_cost = vpp_toggle_time - vf->display_recv_times + vsync;
+		vd_print(layer_index, PRINT_OTHER,
+			"display module: frame_index=%d, total_cost:%lld",
+			vf->frame_index, total_cost);
+#else
 
 #ifdef CONFIG_AMLOGIC_MEDIA_FRC
 		frc_delay = frc_get_video_latency();
 #endif
-
-		vsync = 1000 * vsync_pts_inc_scale[layer_index] /
-			vsync_pts_inc_scale_base[layer_index];
-		do_gettimeofday(&time2);
-		vpp_toggle_time = (u64)time2.tv_sec * 1000 + time2.tv_usec / 1000;
-
-		if (is_dpss_hardware) {
-			total_cost = vpp_toggle_time - vf->display_recv_times + vsync;
-			vd_print(layer_index, PRINT_OTHER,
-				"display module: frame_index=%d, total_cost:%lld",
-				vf->frame_index, total_cost);
-		} else {
-			total_cost = vpp_toggle_time - vf->display_recv_times + vsync + frc_delay;
-			vd_print(layer_index, PRINT_OTHER,
-				"display module: frame_index=%d, total_cost:%lld, frc_delay=%d",
-				vf->frame_index, total_cost, frc_delay);
-		}
+		total_cost = vpp_toggle_time - vf->display_recv_times + vsync + frc_delay;
+		vd_print(layer_index, PRINT_OTHER,
+			"display module: frame_index=%d, total_cost:%lld, frc_delay=%d",
+			vf->frame_index, total_cost, frc_delay);
+#endif
 		vf->display_recv_times = 0;
 		last_vframe_param[layer_index].frame_index = vf->frame_index;
 		last_vframe_param[layer_index].compHeadAddr = vf->compHeadAddr;

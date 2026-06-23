@@ -177,6 +177,8 @@ extern unsigned int dpss_force_nr_debug;
 extern unsigned int pq_update;
 extern unsigned int nr_aepe_buf_num_dbg;
 extern unsigned int dpss_force_pq;
+extern unsigned int dpss_ic_def;
+extern unsigned int dpss_ic;
 #ifdef USE_ONE_DATA
 extern struct PRM_DPSS_TOP *prm_dpss_top;
 extern struct PRM_DPSS_DAE *prm_dpss_dae;

@@ -1465,7 +1465,7 @@ int dpss_probe(struct platform_device *pdev)
 	}
 	pdata = (struct dpss_data_s *)devp->data_l;
 	pdata->mdata = match->data;
-
+	dpss_ic = pdata->mdata->ic_id;
 	dbg_s0("name: %s:id[%d]\n", pdata->mdata->name, pdata->mdata->ic_id);
 
 	ret = of_reserved_mem_device_init(&pdev->dev);

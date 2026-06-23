@@ -45,6 +45,9 @@
 #include <linux/amlogic/media/vout/vout_notify.h>
 
 //unsigned int g_dpss_tst_case;
+unsigned int dpss_ic;	//force g_dpss_tst_case
+module_param_named(dpss_ic, dpss_ic, uint, 0664);
+
 unsigned int dpss_dbg_tst_case;	//force g_dpss_tst_case
 module_param_named(dpss_dbg_tst_case, dpss_dbg_tst_case, uint, 0664);
 

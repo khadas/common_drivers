@@ -3076,12 +3076,12 @@ static int t6w_top2_set(struct prm_dolby_top *prm_dolby,
 			if (is_aml_t6w())
 				VSYNC_WR_TOP2_BITS(T6W_VPU_DOLBY_WRAP_CTRL, 1, 31, 1);
 			else if (is_aml_t6x())
-				VSYNC_WR_TOP2_BITS(T6X_VPU_DOLBY_WRAP_CTRL, 1, 27, 1);
+				VSYNC_WR_TOP2_BITS(T6X_VPU_DOLBY_WRAP_CTRL, 1, 31, 1);
 		} else {
 			if (is_aml_t6w())
 				VSYNC_WR_TOP2_BITS(T6W_VPU_DOLBY_WRAP_CTRL, 0, 31, 1);
 			else if (is_aml_t6x())
-				VSYNC_WR_TOP2_BITS(T6X_VPU_DOLBY_WRAP_CTRL, 0, 27, 1);
+				VSYNC_WR_TOP2_BITS(T6X_VPU_DOLBY_WRAP_CTRL, 0, 31, 1);
 		}
 		last_top2_bys_mode = ((test_dv & DEBUG_FORCE_BYPASS_TOP2) || prm_dolby->byps_mode);
 	}

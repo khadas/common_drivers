@@ -1550,6 +1550,7 @@ static int osd_check_state(struct meson_vpu_block *vblk,
 	mvos->process_unit = plane_info->process_unit;
 	mvos->osd_dimm.dimm_value = plane_info->osd_dimm.dimm_value;
 	mvos->osd_dimm.dimm_ctrl = plane_info->osd_dimm.dimm_ctrl;
+	mvos->need_flush = plane_info->need_flush;
 
 	return 0;
 }
@@ -1729,7 +1730,7 @@ static void osd_set_state(struct meson_vpu_block *vblk,
 		hold_line = am_drm_param.osd_hold_line;
 
 	afbc_en = mvos->afbc_en ? 1 : 0;
-	flush_reg = osd_check_config(mvos, old_mvos);
+	flush_reg = !!(osd_check_config(mvos, old_mvos) || mvos->need_flush);
 	MESON_DRM_BLOCK("flush_reg-%d index-%d\n", flush_reg, vblk->index);
 	status = &pipe->subs[crtc_index]->status[vblk->index];
 	status->phy_addr = mvos->phy_addr;
@@ -1918,7 +1919,7 @@ static void a9_osd_set_state(struct meson_vpu_block *vblk,
 		hold_line = am_drm_param.osd_hold_line;
 
 	afbc_en = mvos->afbc_en ? 1 : 0;
-	flush_reg = osd_check_config(mvos, old_mvos);
+	flush_reg = !!(osd_check_config(mvos, old_mvos) || mvos->need_flush);
 	MESON_DRM_BLOCK("flush_reg-%d index-%d\n", flush_reg, vblk->index);
 	status = &pipe->subs[crtc_index]->status[vblk->index];
 	status->phy_addr = mvos->phy_addr;

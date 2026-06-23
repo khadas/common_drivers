@@ -1514,7 +1514,7 @@
 
 	rng {
 		compatible = "amlogic,meson-rng";
-		status = "disabled"; /* disabled as default */
+		status = "okay";
 		#address-cells = <1>;
 		#size-cells = <1>;
 		reg = <0xfe440788 0x0c>;

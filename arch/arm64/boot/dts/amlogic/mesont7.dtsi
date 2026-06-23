@@ -2621,9 +2621,12 @@
 		hdmitx-gpios-hpd = <&gpio GPIOW_15 0>;
 		hdmitx-gpios-scl = <&gpio GPIOW_14 0>;
 		hdmitx-gpios-sda = <&gpio GPIOW_13 0>;
+		/* refer to t7_irq_source.xlsx */
 		interrupts = <0 204 4
-			0 197 1>;
-		interrupt-names = "hdmitx_hpd", "hdmitx_vsync";
+			0 197 1
+			0 194 1
+			0 82 1>;
+		interrupt-names = "hdmitx_hpd", "viu1_vsync", "viu2_vsync", "viu3_vsync";
 		enc_idx = <0>;
 		reg =	<0x0 0xff000000 0x0 0x40000>,
 			<0x0 0xfe380000 0x0 0x10000>,

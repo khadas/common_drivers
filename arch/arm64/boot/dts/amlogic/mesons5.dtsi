@@ -1876,11 +1876,14 @@
 		hdmitx-gpios-hpd = <&gpio GPIOH_2 0>;
 		hdmitx-gpios-scl = <&gpio GPIOH_1 0>;
 		hdmitx-gpios-sda = <&gpio GPIOH_0 0>;
+		/* refer to s5_irq_source.xlsx */
 		interrupts = <0 80 4
 			0 115 1>;
-		interrupt-names = "hdmitx_hpd", "hdmitx_vsync";
-		tx_max_frl_rate = <5>; /* max FRL_10G4L */
-		max_refresh_rate = <120>; /* the max fresh_rate of S5 is upto 120hz */
+		interrupt-names = "hdmitx_hpd", "viu1_vsync";
+		/* max FRL_10G4L */
+		tx_max_frl_rate = <5>;
+		/* the max fresh_rate of S5 is upto 120hz */
+		max_refresh_rate = <120>;
 		reg =	<0x0 0xff800000 0x0 0x40000>,
 			<0x0 0xfe3a0000 0x0 0x10000>,
 			<0x0 0xfe390000 0x0 0x10000>,

@@ -1306,11 +1306,13 @@
 		hdmitx-gpios-hpd = <&gpio GPIOH_2 GPIO_ACTIVE_HIGH>;
 		hdmitx-gpios-scl = <&gpio GPIOH_1 GPIO_ACTIVE_HIGH>;
 		hdmitx-gpios-sda = <&gpio GPIOH_0 GPIO_ACTIVE_HIGH>;
+		/* refer to s6_irq_source.xlsx */
 		interrupts = <GIC_SPI 204 IRQ_TYPE_LEVEL_HIGH
 			GIC_SPI 197 IRQ_TYPE_LEVEL_HIGH>;
-		interrupt-names = "hdmitx_hpd", "hdmitx_vsync";
+		interrupt-names = "hdmitx_hpd", "viu1_vsync";
 		enc_idx = <0>;
-		max_refresh_rate = <120>; /* the max fresh_rate of S6 is upto 120hz */
+		/* the max fresh_rate of S6 is upto 120hz */
+		max_refresh_rate = <120>;
 		reg =	<0x0 0xff000000 0x0 0x40000>,
 			<0x0 0xfe310000 0x0 0x10000>,
 			<0x0 0xfe300000 0x0 0x10000>,

@@ -1184,7 +1184,7 @@
 		/* refer to sc2-system-registers.docx */
 		interrupts = <0 204 4
 			0 197 1>;
-		interrupt-names = "hdmitx_hpd", "hdmitx_vsync";
+		interrupt-names = "hdmitx_hpd", "viu1_vsync";
 		/* refer to hdmi_tx_module.h */
 		ic_type = <15>;
 		hdmi_rext = <1300>; /* HDMI Rext resistor uses 1.3k ohm, not 1.5k */

@@ -1210,7 +1210,7 @@
 		hdmitx-gpios-sda = <&gpio GPIOH_0 0>;
 		interrupts = <0 204 4
 			0 197 1>;
-		interrupt-names = "hdmitx_hpd", "hdmitx_vsync";
+		interrupt-names = "hdmitx_hpd", "viu1_vsync";
 		max_refresh_rate = <120>; /* the max fresh_rate of S7D is upto 120hz */
 		reg =	<0xff000000 0x40000>,
 			<0xfe310000 0x10000>,

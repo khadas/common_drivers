@@ -1912,6 +1912,13 @@ int vbi_release_memory(void)
 {
 	struct vbi_dev_s *vbi_dev = vbi_dev_local;
 
+	if (!vbi_dev)
+		return -1;
+
+	vbi_dev->slicer_enable = false;
+	vbi_dev->vbi_start = false;
+	cancel_work_sync(&vbi_dev->slicer_work);
+
 	if (vbi_mem_flag == VBI_MEM_MALLOC && vbi_dev->pac_addr_start) {
 		kfree(vbi_dev->pac_addr_start);
 		vbi_dev->pac_addr_start = NULL;
@@ -1949,8 +1956,9 @@ static int vbi_open(struct inode *inode, struct file *file)
 	vbi_dev->slicer_enable = false;
 	vbi_dev->vbi_start = false;
 	/* request irq */
-	ret = request_irq(vbi_dev->vs_irq, vbi_isr, IRQF_SHARED,
-		vbi_dev->irq_name, (void *)vbi_dev);
+	if (vbi_dev->irq_free_status == 0)
+		ret = request_irq(vbi_dev->vs_irq, vbi_isr, IRQF_SHARED,
+			vbi_dev->irq_name, (void *)vbi_dev);
 	vbi_dev->irq_free_status = 1;
 	if (ret < 0)
 		tvafe_pr_err("%s: request_irq fail\n", __func__);

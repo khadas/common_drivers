@@ -17,8 +17,9 @@
 /* 20251120: vbi don't set memory when vbi disable */
 /* 20260415: enable cc of pal-m */
 /* 20260529: Add protection when releasing VBI memory */
+/* 20260715: fix vbi crash */
 
-#define VBI_DRV_VER    "20260529: Add protection when releasing VBI memory"
+#define VBI_DRV_VER    "20260715: fix vbi crash"
 
 /* *************************************************** */
 /* *** macro definitions ***************************** */

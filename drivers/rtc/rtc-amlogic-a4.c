@@ -369,8 +369,13 @@ static int aml_rtc_probe(struct platform_device *pdev)
 		goto err_clk;
 	}
 
+#ifndef CONFIG_PREEMPT_RT
 	ret = devm_request_irq(dev, rtc->irq, aml_rtc_handler,
 			       IRQF_ONESHOT, "aml-rtc alarm", rtc);
+#else
+	ret = devm_request_threaded_irq(dev, rtc->irq, NULL, aml_rtc_handler,
+			       IRQF_ONESHOT, "aml-rtc alarm", rtc);
+#endif
 	if (ret) {
 		dev_err_probe(dev, ret, "IRQ%d request failed, ret = %d\n",
 			      rtc->irq, ret);

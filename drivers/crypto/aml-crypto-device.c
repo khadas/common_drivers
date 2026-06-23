@@ -2682,8 +2682,13 @@ static int aml_crypto_dev_probe(struct platform_device *pdev)
 	}
 #if !USE_BUSY_POLLING
 	init_completion(&crypto_dd->done);
+#ifndef CONFIG_PREEMPT_RT
 	err = devm_request_irq(dev, crypto_dd->irq, aml_crypto_dev_irq,
 			       IRQF_SHARED, "aml-crypto-dev", crypto_dd);
+#else
+	err = devm_request_threaded_irq(dev, crypto_dd->irq, NULL, aml_crypto_dev_irq,
+			       IRQF_SHARED | IRQF_ONESHOT, "aml-crypto-dev", crypto_dd);
+#endif
 	if (err) {
 		dev_err(dev, "unable to request crypto device irq.\n");
 		err = -EINVAL;

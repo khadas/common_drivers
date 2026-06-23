@@ -781,7 +781,12 @@ static int meson_i2c_probe(struct platform_device *pdev)
 			dev_err(&pdev->dev, "can't find IRQ\n");
 			return irq;
 		}
+#ifndef CONFIG_PREEMPT_RT
 		ret = devm_request_irq(&pdev->dev, irq, meson_i2c_irq, 0, NULL, i2c);
+#else
+		ret = devm_request_threaded_irq(&pdev->dev, irq, NULL, meson_i2c_irq,
+						IRQF_ONESHOT, NULL, i2c);
+#endif
 		if (ret < 0) {
 			dev_err(&pdev->dev, "can't request IRQ\n");
 			return ret;

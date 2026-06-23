@@ -587,8 +587,13 @@ static int meson_gxbb_wdt_probe(struct platform_device *pdev)
 	 */
 	irq = platform_get_irq_optional(pdev, 0);
 	if (irq > 0) {
+#ifndef CONFIG_PREEMPT_RT
 		ret = devm_request_irq(&pdev->dev, irq, meson_gxbb_wdt_interrupt,
 				       IRQF_SHARED, DRIVER_NAME, data);
+#else
+		ret = devm_request_threaded_irq(&pdev->dev, irq, NULL, meson_gxbb_wdt_interrupt,
+					IRQF_SHARED | IRQF_ONESHOT, DRIVER_NAME, data);
+#endif
 		if (ret < 0) {
 			dev_err(&pdev->dev, "irq request failed (%d)\n", ret);
 			return ret;

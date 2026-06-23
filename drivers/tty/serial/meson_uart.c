@@ -541,11 +541,17 @@ static int meson_uart_request_port(struct uart_port *port)
 	writel_relaxed(readl_relaxed(port->membase + AML_UART_CONTROL) | AML_UART_INV_RTS,
 			port->membase + AML_UART_CONTROL);
 
+#ifndef CONFIG_PREEMPT_RT
 	ret = devm_request_irq(port->dev, port->irq, meson_uart_interrupt,
 			       IRQF_SHARED, port->name, port);
 
 	meson_uart_set_irq_affinity(port);
-
+#else
+	ret = devm_request_threaded_irq(port->dev, port->irq, NULL,
+					meson_uart_interrupt,
+					IRQF_ONESHOT | IRQF_SHARED,
+					meson_uart_type(port), port);
+#endif
 	return ret;
 
 }

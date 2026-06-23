@@ -2201,9 +2201,26 @@ static int meson_plane_atomic_check(struct drm_plane *plane,
 		old_plane_info = &old_mvps->plane_info[osd_plane->plane_index];
 		plane_info->status_changed =
 				plane_info->enable != old_plane_info->enable;
+
+		if (old_plane_info->src_x != plane_info->src_x ||
+				old_plane_info->src_y != plane_info->src_y ||
+				old_plane_info->src_w != plane_info->src_w ||
+				old_plane_info->src_h != plane_info->src_h ||
+				old_plane_info->phy_addr != plane_info->phy_addr ||
+				old_plane_info->pixel_format != plane_info->pixel_format ||
+				old_plane_info->global_alpha != plane_info->global_alpha ||
+				old_plane_info->crtc_index != plane_info->crtc_index ||
+				old_plane_info->rotation != plane_info->rotation ||
+				old_plane_info->afbc_en != plane_info->afbc_en) {
+			plane_info->need_flush = true;
+		} else {
+			plane_info->need_flush = false;
+		}
+
 	} else {
 		DRM_DEBUG_DRIVER("old_mvps is NULL\n");
 		plane_info->status_changed = 1;
+		plane_info->need_flush = true;
 	}
 
 	ret = meson_plane_fb_check(plane, state, plane_info);

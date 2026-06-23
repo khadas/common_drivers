@@ -287,6 +287,7 @@ struct meson_vpu_osd_layer_info {
 	 */
 	int clock;		/* in kHz */
 	struct osd_dimm_info osd_dimm;
+	bool need_flush;
 };
 
 enum osd_mif_acc_mode {
@@ -359,6 +360,7 @@ struct meson_vpu_osd_state {
 	int sec_en;
 	u32 *palette_arry;
 	struct osd_dimm_info osd_dimm;
+	bool need_flush;
 };
 
 enum video_frame_flag {

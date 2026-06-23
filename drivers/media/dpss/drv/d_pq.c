@@ -175,6 +175,12 @@ int dpss_db_data_version(void)
 	return version;
 }
 
+unsigned int dpss_ic_version(void)
+{
+	dpss_ic_def = dpss_ic;
+	return dpss_ic_def;
+}
+
 void dpss_me_size_update(u8 ch)
 {
 	dinr_pq_data[ch].me_width = me_width_init;
@@ -1462,6 +1468,7 @@ static struct dpss_class_debug_s dpss_debugfs_class_files[] = {
 	{"me_en", &dpss_me_en, 1, 0},
 	{"di_debug", &dpss_di_debug, 1, 0},
 	{"force_nr_debug", &dpss_force_nr_debug, 1, 0},
+	{"dpss_ic_def", &dpss_ic_def, 1, 0},
 };
 
 static struct dpss_class_debug_s *search_class_param(char *name)
@@ -1504,6 +1511,7 @@ ssize_t dpss_pq_en_show(const struct class *device,
 	len += sprintf(buf + len, "me_en=%d\n", dpss_me_en);
 	len += sprintf(buf + len, "di_debug=%d\n", dpss_di_debug);
 	len += sprintf(buf + len, "force_nr_debug=%d\n", dpss_force_nr_debug);
+	len += sprintf(buf + len, "dpss_ic_def=%d\n", dpss_ic_def);
 	return len;
 }
 

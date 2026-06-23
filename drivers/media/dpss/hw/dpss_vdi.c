@@ -23,6 +23,8 @@ unsigned int dpss_lcevc_en;
 unsigned int dpss_di_debug = 1;
 unsigned int dpss_force_nr_debug;//i mode open nr debugs
 unsigned int dpss_force_pq;//force enable nr debugs
+unsigned int dpss_ic_def = 0x10;
+
 static u32 diout_slc_xbgn[4];
 static u32 diout_slc_hsize[4];
 static u32 diout_slc_xend[4];

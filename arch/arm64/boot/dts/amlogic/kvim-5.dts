@@ -1777,7 +1777,7 @@
 };
 
 &eDPTX0 {
-	status = "okay";
+	status = "disabled";
 	ports {
 		port {
 			#address-cells = <1>;
@@ -1791,7 +1791,7 @@
 };
 
 &dptx {
-	status = "okay";
+	status = "disabled";
 	pxp_mode = <0>;
 	enc_idx = <1>;
 	clk_source_idx = <1>;
@@ -1808,7 +1808,7 @@
 };
 
 &dptx_core {
-	status = "okay";
+	status = "disabled";
 	pxp_mode = <0>;
 };
 

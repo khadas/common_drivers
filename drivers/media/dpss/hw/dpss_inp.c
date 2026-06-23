@@ -90,8 +90,8 @@ static void _cfg_dpss_inp(struct PRM_DPSS_TOP *prm_top,
 	u32 det_vsize = (frm_vsize + (1 << me_dsy) - 1) >> me_dsy;
 	//  u32 me_blk_hsize = (me_hsize+3)>>2;
 	//  u32 me_blk_vsize = (me_vsize+3)>>2;
-	u32 hsize_m1 = me_hsize - 1;
-	u32 vsize_m1 = me_vsize - 1;
+	u32 hsize_m1 = org_me_hsize - 1;
+	u32 vsize_m1 = org_me_vsize - 1;
 	u32 x_fmt = src_fmt == YUV444 ? 1 : 0;
 	u32 y_fmt = src_fmt == YUV420 ? 0 : 1;
 	u32 nr_4k1k_vds_en;
@@ -102,14 +102,14 @@ static void _cfg_dpss_inp(struct PRM_DPSS_TOP *prm_top,
 				src_fmt = prm_top->nro_fs_fmt.src_fmt;
 				src_plan = prm_top->nro_fs_fmt.src_plan;
 				src_bit = prm_top->nro_fs_fmt.src_bit;
-				org_me_hsize = frm_hsize;
-				org_me_vsize = frm_vsize;
+				org_me_hsize = org_hsize;
+				org_me_vsize = org_vsize;
 				me_hsize = frm_hsize;
 				me_vsize = frm_vsize;
 				det_hsize = frm_hsize;
 				det_vsize = frm_vsize;
-				hsize_m1 = me_hsize - 1;
-				vsize_m1 = me_vsize - 1;
+				hsize_m1 = org_me_hsize - 1;
+				vsize_m1 = org_me_vsize - 1;
 				w_reg_bit(DPSS_SRC_RADDR_SEL, 2, 4, 2);
 				dbg_h2("%s use_inp_big frm_hsize=%d vsize=%d\n",
 					__func__, frm_hsize, frm_vsize);
@@ -140,7 +140,7 @@ static void _cfg_dpss_inp(struct PRM_DPSS_TOP *prm_top,
 	inp_yuv_rdmif->slc_x_st[0] = 0;
 	inp_yuv_rdmif->slc_x_ed[0] = hsize_m1;
 	inp_yuv_rdmif->slc_y_st[0] = 0;
-	inp_yuv_rdmif->slc_y_ed[0] = nr_4k1k_vds_en ? (me_vsize * 2 - 1) : vsize_m1;
+	inp_yuv_rdmif->slc_y_ed[0] = nr_4k1k_vds_en ? org_me_vsize * 2 - 1 : vsize_m1;
 	inp_yuv_rdmif->reverse[0] = 0;
 	inp_yuv_rdmif->reverse[1] = 0;
 	inp_yuv_rdmif->reg_mode = nr_4k1k_vds_en ? 0x1 : 0x0;

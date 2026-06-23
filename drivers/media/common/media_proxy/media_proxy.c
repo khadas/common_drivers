@@ -3,7 +3,7 @@
  * Copyright (c) 2019 Amlogic, Inc. All rights reserved.
  */
 
-//#define DEBUG
+#define DEBUG
 #include "media_proxy.h"
 #include <linux/version.h>
 #include <linux/delay.h>
@@ -764,27 +764,37 @@ static int mediaproxy_get_buf(struct mediaproxy_session *session, unsigned long 
 		return -EFAULT;
 
 	user_argp.message_type = msg.message_type;
-	size = user_argp.data.buf_info.size > msg.data.buf_info.size ?
-		msg.data.buf_info.size : user_argp.data.buf_info.size;
-	user_argp.data.buf_info.size = msg.data.buf_info.size;
-	void *ptr = msg.data.buf_info.ptr;
 
-	unsigned long data_ptr = 0l;
+	/*
+	 * Only MEDIA_VIDEO_CC_INFO carries a kernel vmalloc buffer in
+	 * buf_info.ptr. For any other message type buf_info.ptr is just
+	 * overlapping union data (not a vmalloc object), so never read
+	 * from it or vfree it.
+	 */
+	if (msg.message_type == MEDIA_VIDEO_CC_INFO) {
+		size = user_argp.data.buf_info.size > msg.data.buf_info.size ?
+			msg.data.buf_info.size : user_argp.data.buf_info.size;
+		user_argp.data.buf_info.size = msg.data.buf_info.size;
+		void *ptr = msg.data.buf_info.ptr;
 
-	if (is32)
-		data_ptr = (unsigned long)compat_ptr(user_argp.data.buf_info.ptr);
-	else
-		data_ptr = (unsigned long)(user_argp.data.buf_info.ptr);
+		unsigned long data_ptr = 0l;
 
-	if (ptr)
-		ret = copy_to_user((void *)(unsigned long)data_ptr,
-						(void *)ptr, size);
-	if (ret)
-		result = -EINVAL;
+		if (is32)
+			data_ptr = (unsigned long)compat_ptr(user_argp.data.buf_info.ptr);
+		else
+			data_ptr = (unsigned long)(user_argp.data.buf_info.ptr);
+
+		if (ptr)
+			ret = copy_to_user((void *)(unsigned long)data_ptr,
+							(void *)ptr, size);
+		if (ret)
+			result = -EINVAL;
+
+		vfree(ptr);
+	}
 
 	if (copy_to_user((void *)arg, &user_argp, sizeof(user_argp)))
 		result = -EINVAL;
-	vfree(ptr);
 	return result;
 }
 
@@ -995,10 +1005,15 @@ static int copy_data_between_kfifo(void)
 						c_vdec_id == p_vdec_id))
 						continue;
 
-					if (kfifo_is_full(&mediaproxy->c_fifo[j]->msg_kfifo))
-						pr_err("session c_fifo[%d],copy buf error\n", j);
-					kfifo_in(&mediaproxy->c_fifo[j]->msg_kfifo,
-						&msg, data_copied);
+					if (kfifo_is_full(&mediaproxy->c_fifo[j]->msg_kfifo)) {
+						pr_err("c_fifo[%d],full fifo drop cc buf\n", j);
+						break;     /* copied stays false -> freed below */
+					}
+					if (kfifo_in(&mediaproxy->c_fifo[j]->msg_kfifo,
+						&msg, data_copied) != data_copied) {
+						pr_err("c_fifo[%d],kfifo_in failed,drop cc\n", j);
+						break;     /* copied stays false -> freed below */
+					}
 					copied = true;
 					wake_up_interruptible(&mediaproxy->c_fifo[j]->rw_queue);
 					break;

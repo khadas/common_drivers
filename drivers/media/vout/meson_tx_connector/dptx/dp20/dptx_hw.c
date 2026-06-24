@@ -3671,11 +3671,6 @@ static void _dptx_audio_init(struct dptx_hw_common *hw_comm, u8 vc_id)
 		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SRCX_SECONDARY_STREAM_ENABLE), 0);
 	dptx20_reg_write(hw_comm, CORE_LEVEL,
 		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SRCX_SECONDARY_STREAM_ENABLE), 1);
-	dptx20_reg_write(hw_comm, CORE_LEVEL,
-		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_AUDIO_ENABLE), 1); // mute
-
-	/* for dptx source0 audio  */
-	dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_SECX_AUDIO_ENABLE, 0x7f9);
 }
 
 static void _config_spdif_for(struct dptx_hw_common *hw_comm, u8 vc_id)
@@ -3792,30 +3787,27 @@ static void _dptx_infoframe_write_packet(struct dptx_hw_common *hw_comm, u8 vc_i
 		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INFOFRAME_RATE), BIT(4));
 }
 
-static void dptx_hard_code_for_aud(struct dptx_hw_common *hw_comm)
+static void dptx_config_for_aud(struct dptx_hw_common *hw_comm, u8 vc_id)
 {
-	void __iomem *reg_base;
-
-	reg_base = ioremap(0xffae0000, 0x1000);
-	if (!reg_base) {
-		DPTX_INFO("ioremap error\n");
-		return;
-	}
-
-	DPTX_INFO("test aud hard code 0\n");
 	/* spdif output */
-	writel(0xc0000008, reg_base + 0x75c);
-	writel(0xc0000008, reg_base + 0x760);
-	DPTX_INFO("test aud hard code 1\n");
-	dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_SECX_TIMESTAMP_INTERVAL, 0x411b);
-	dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_SECX_AUDIO_CLOCK_MODE, 0);
-	dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_SECX_CS_SOURCE_FORMAT, 0);
-	dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_SECX_CS_CATEGORY_CODE, 0x1);
-	dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_SECX_CS_LENGTH_ORIG_FREQ, 0xb);
-	dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_SECX_AUDIO_FIFO_LAST, 0);
-	dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_SECX_AUDIO_ENABLE, 0x7f9);
-	dptx20_reg_write(hw_comm, CORE_LEVEL, 0x9f0, 0x108001);
-	dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_SECX_INPUT_SELECT, 0x3);
+	dptx20_reg_write(hw_comm, CORE_LEVEL,
+			dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_TIMESTAMP_INTERVAL), 0x411b);
+	dptx20_reg_write(hw_comm, CORE_LEVEL,
+			dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_AUDIO_CLOCK_MODE), 0);
+	dptx20_reg_write(hw_comm, CORE_LEVEL,
+			dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_CS_SOURCE_FORMAT), 0);
+	dptx20_reg_write(hw_comm, CORE_LEVEL,
+			dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_CS_CATEGORY_CODE), 0x1);
+	dptx20_reg_write(hw_comm, CORE_LEVEL,
+			dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_CS_LENGTH_ORIG_FREQ), 0xb);
+	dptx20_reg_write(hw_comm, CORE_LEVEL,
+			dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_AUDIO_FIFO_LAST), 0);
+	dptx20_reg_write(hw_comm, CORE_LEVEL,
+			dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_AUDIO_ENABLE), 0x7f9);
+	dptx20_reg_write(hw_comm, CORE_LEVEL,
+			dptx20_hw_calc_mst_reg(vc_id, DPTX20_SRCX_AUDIN_CTRL), 0x108001);
+	dptx20_reg_write(hw_comm, CORE_LEVEL,
+			dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INPUT_SELECT), 0x3);
 
 	/* i2s output */
 	/* dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_SECX_TIMESTAMP_INTERVAL, 0x411b);
@@ -3837,7 +3829,7 @@ static void dptx_audio_init(struct dptx_hw_common *hw_comm, struct meson_tx_form
 	_dptx_audio_setup(hw_comm, para->vc_id);
 	_dptx_audio_set_timing(hw_comm, para->vc_id);
 	_dptx_infoframe_write_packet(hw_comm, para->vc_id);
-	dptx_hard_code_for_aud(hw_comm);
+	dptx_config_for_aud(hw_comm, para->vc_id);
 	_dptx_audio_init(hw_comm, para->vc_id);
 	DPTX_INFO("dptx: audio init done\n");
 }

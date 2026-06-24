@@ -80,6 +80,10 @@ struct am_meson_crtc_state {
 	u32 valid_brr;
 	u32 vrr_type;
 	u32 game_rate;
+
+	/* target vblank cnt */
+	u64 target_vblank_cnt;
+
 	/*brr mode string*/
 	char brr_mode[DRM_DISPLAY_MODE_LEN];
 	/*for nonblock commit, one commit do not wait flip done for preceding commits*/
@@ -133,9 +137,13 @@ struct am_meson_crtc {
 	struct drm_property *vrr_type_property;
 	struct drm_property *game_rate_property;
 
+	/* target vblank */
+	struct drm_property *target_vblk_property;
+
 	/*debug*/
 	int dump_enable;
 	int blank_enable;
+	int target_vblank_disable;
 	int dump_counts;
 	int dump_index;
 	char osddump_path[64];

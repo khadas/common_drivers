@@ -1734,6 +1734,75 @@ static ssize_t crtc_rdma_table_switch_store(struct file *filp,
 	return count;
 }
 
+static ssize_t crtc_target_vblank_disable_show(struct file *filp, struct kobject *kobj,
+			 struct bin_attribute *attr, char *buf, loff_t off,
+			 size_t count)
+{
+	struct device *dev = kobj_to_dev(kobj);
+	struct drm_minor *minor = dev_get_drvdata(dev);
+	struct drm_crtc *crtc;
+	struct am_meson_crtc *amc;
+	int crtc_index = *(int *)attr->private;
+	int pos = 0;
+
+	if (!minor || !minor->dev)
+		return -EINVAL;
+
+	crtc = drm_crtc_from_index(minor->dev, crtc_index);
+	if (!crtc)
+		return -EINVAL;
+
+	amc = to_am_meson_crtc(crtc);
+
+	if (off > 0)
+		return 0;
+
+	pos += snprintf(buf + pos, PAGE_SIZE - pos,
+		"echo 1 > target_vblank_disable disable target_vblank on crtc-%d\n",
+		crtc_index);
+	pos += snprintf(buf + pos, PAGE_SIZE - pos,
+		"echo 0 > target_vblank_disable enable target_vblank on crtc-%d\n",
+		crtc_index);
+	pos += snprintf(buf + pos, PAGE_SIZE - pos,
+		"The feature on crtc-%d is %d\n", crtc_index, !amc->target_vblank_disable);
+
+	return pos;
+}
+
+static ssize_t crtc_target_vblank_disable_store(struct file *filp, struct kobject *kobj,
+			 struct bin_attribute *attr, char *buf, loff_t off,
+			 size_t count)
+{
+	struct device *dev = kobj_to_dev(kobj);
+	struct drm_minor *minor = dev_get_drvdata(dev);
+	struct drm_crtc *crtc;
+	struct am_meson_crtc *amc;
+	int crtc_index = *(int *)attr->private;
+
+	if (!minor || !minor->dev)
+		return -EINVAL;
+
+	crtc = drm_crtc_from_index(minor->dev, crtc_index);
+	if (!crtc)
+		return -EINVAL;
+
+	amc = to_am_meson_crtc(crtc);
+
+	if (buf[0] != '0' && buf[0] != '1')
+		return -EINVAL;
+
+	if (buf[0] == '1') {
+		amc->target_vblank_disable = 1;
+		DRM_INFO("crtc-%d disabled target_vblank feature\n", crtc_index);
+	} else if (buf[0] == '0') {
+		amc->target_vblank_disable = 0;
+		DRM_INFO("crtc-%d enabled target_vblank feature\n", crtc_index);
+	} else {
+		return -EINVAL;
+	}
+
+	return count;
+}
 static ssize_t video_resize_src_show(struct file *filp, struct kobject *kobj,
 			 struct bin_attribute *attr, char *buf, loff_t off,
 			 size_t count)
@@ -2593,6 +2662,13 @@ static struct bin_attribute crtc0_attr[] = {
 		.read = crtc_rdma_table_switch_show,
 		.write = crtc_rdma_table_switch_store,
 	},
+	{
+		.attr.name = "target_vblank_disable",
+		.attr.mode = 0664,
+		.private = &crtc_index[0],
+		.read = crtc_target_vblank_disable_show,
+		.write = crtc_target_vblank_disable_store,
+	},
 };
 
 static struct bin_attribute *crtc0_bin_attrs[] = {
@@ -2600,6 +2676,7 @@ static struct bin_attribute *crtc0_bin_attrs[] = {
 	&crtc0_attr[1],
 	&crtc0_attr[2],
 	&crtc0_attr[3],
+	&crtc0_attr[4],
 	NULL,
 };
 
@@ -2632,6 +2709,13 @@ static struct bin_attribute crtc1_attr[] = {
 		.read = crtc_rdma_table_switch_show,
 		.write = crtc_rdma_table_switch_store,
 	},
+	{
+		.attr.name = "target_vblank_disable",
+		.attr.mode = 0664,
+		.private = &crtc_index[1],
+		.read = crtc_target_vblank_disable_show,
+		.write = crtc_target_vblank_disable_store,
+	},
 };
 
 static struct bin_attribute *crtc1_bin_attrs[] = {
@@ -2639,6 +2723,7 @@ static struct bin_attribute *crtc1_bin_attrs[] = {
 	&crtc1_attr[1],
 	&crtc1_attr[2],
 	&crtc1_attr[3],
+	&crtc1_attr[4],
 	NULL,
 };
 
@@ -2671,6 +2756,13 @@ static struct bin_attribute crtc2_attr[] = {
 		.read = crtc_rdma_table_switch_show,
 		.write = crtc_rdma_table_switch_store,
 	},
+	{
+		.attr.name = "target_vblank_disable",
+		.attr.mode = 0664,
+		.private = &crtc_index[2],
+		.read = crtc_target_vblank_disable_show,
+		.write = crtc_target_vblank_disable_store,
+	},
 };
 
 static struct bin_attribute *crtc2_bin_attrs[] = {
@@ -2678,6 +2770,7 @@ static struct bin_attribute *crtc2_bin_attrs[] = {
 	&crtc2_attr[1],
 	&crtc2_attr[2],
 	&crtc2_attr[3],
+	&crtc2_attr[4],
 	NULL,
 };
 

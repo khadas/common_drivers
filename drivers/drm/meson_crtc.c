@@ -102,6 +102,7 @@ static struct drm_crtc_state *meson_crtc_duplicate_state(struct drm_crtc *crtc)
 	new_state->crtc_bgcolor_flag = cur_state->crtc_bgcolor_flag;
 	new_state->crtc_bgcolor = cur_state->crtc_bgcolor;
 	new_state->outfence_ctrl = cur_state->outfence_ctrl;
+	new_state->target_vblank_cnt = 0;
 	new_state->viu_mux = VIU_MUX_INVALID;
 	/*reset dynamic info.*/
 
@@ -322,6 +323,9 @@ static int meson_crtc_atomic_get_property(struct drm_crtc *crtc,
 	} else if (property == meson_crtc->outfence_ctrl_property) {
 		*val = crtc_state->outfence_ctrl;
 		return 0;
+	} else if (property == meson_crtc->target_vblk_property) {
+		*val = crtc_state->target_vblank_cnt;
+		return 0;
 	}
 
 	return ret;
@@ -371,6 +375,9 @@ static int meson_crtc_atomic_set_property(struct drm_crtc *crtc,
 	} else if (property == meson_crtc->outfence_ctrl_property) {
 		crtc_state->outfence_ctrl = val;
 		return 0;
+	} else if (property == meson_crtc->target_vblk_property) {
+		crtc_state->target_vblank_cnt = val;
+		return 0;
 	}
 
 	return ret;
@@ -417,6 +424,7 @@ static void meson_crtc_atomic_print_state(struct drm_printer *p,
 	drm_printf(p, "\t\tforce_output=%d\n", cstate->force_output_type);
 	drm_printf(p, "\t\tuboot_mode_init=%u\n", cstate->uboot_mode_init);
 	drm_printf(p, "\t\toutfence_ctrl=%u\n", cstate->outfence_ctrl);
+	drm_printf(p, "\t\ttarget_vblank_cnt=%llu\n", cstate->target_vblank_cnt);
 	drm_printf(p, "\t\tcrtc_hdr_policy:[%u,%u]\n",
 		cstate->crtc_hdr_process_policy,
 		cstate->crtc_eotf_type);
@@ -881,6 +889,53 @@ static void meson_drm_crtc_arm_vblank_event(struct drm_crtc *crtc,
 	list_add_tail(&e->base.link, &dev->vblank_event_list);
 }
 
+static int meson_crtc_wait_target_vblank(struct drm_crtc *crtc, u64 target)
+{
+	u64 current_vblk;
+	unsigned long start;
+	int ret;
+
+	if (!target)
+		return -EINVAL;
+
+	ret = drm_crtc_vblank_get(crtc);
+	if (ret) {
+		DRM_ERROR("crtc vblank get error!\n");
+		return ret;
+	}
+
+	start = jiffies;
+
+	current_vblk = drm_crtc_vblank_count(crtc);
+#if IS_ENABLED(CONFIG_AMLOGIC_DEBUG_ATRACE)
+	ATRACE_COUNTER("current_vblk", current_vblk);
+#endif
+
+	/* Wait until the (target - 1)th vblank comes then configure RDMA */
+	while (current_vblk < target - 1) {
+		if (time_after(jiffies,
+			       start + msecs_to_jiffies(1000))) {
+			DRM_ERROR("%s: wait target vblank timeout, current=%llu target=%llu\n",
+				  crtc->name, current_vblk, target);
+			ret = -ETIMEDOUT;
+			goto out;
+		}
+
+		drm_crtc_wait_one_vblank(crtc);
+
+		current_vblk = drm_crtc_vblank_count(crtc);
+#if IS_ENABLED(CONFIG_AMLOGIC_DEBUG_ATRACE)
+		ATRACE_COUNTER("current_vblk", current_vblk);
+#endif
+	}
+
+	ret = 0;
+
+out:
+	drm_crtc_vblank_put(crtc);
+	return ret;
+}
+
 static void am_meson_crtc_atomic_flush(struct drm_crtc *crtc,
 	struct drm_atomic_state *old_atomic_state)
 {
@@ -952,6 +1007,8 @@ static void am_meson_crtc_atomic_flush(struct drm_crtc *crtc,
 #endif
 	meson_commit_reenter_inc(pipeline->priv, crtc_index, NONBLOCK_MODE);
 	if (!meson_crtc_state->uboot_mode_init) {
+		u64 target_vblank_cnt = meson_crtc_state->target_vblank_cnt;
+
 		/*
 		 * C5 does not have a scanout pos register, so there is
 		 * no need to determine when a register is written.
@@ -959,14 +1016,51 @@ static void am_meson_crtc_atomic_flush(struct drm_crtc *crtc,
 		if (amcrtc->pipeline->priv->vpu_data->enc_method != ENC_METHOD_NULL)
 			vpu_pipeline_prepare_update(amcrtc->pipeline,
 				crtc->mode.vdisplay, drm_mode_vrefresh(&crtc->mode), crtc_index);
+		#if IS_ENABLED(CONFIG_AMLOGIC_DEBUG_ATRACE)
 		ATRACE_BEGIN("crtc_update");
+		#endif
 		vpu_osd_pipeline_update(sub_pipe, old_atomic_state);
+
+		#if IS_ENABLED(CONFIG_AMLOGIC_DEBUG_ATRACE)
+		ATRACE_END();
+
+		ATRACE_BEGIN("crtc_update_config");
+		#endif
+		if (!amcrtc->target_vblank_disable &&
+			target_vblank_cnt >= drm_crtc_vblank_count(crtc) + 2) {
+			int ret = 0;
+
+			#if IS_ENABLED(CONFIG_AMLOGIC_DEBUG_ATRACE)
+			ATRACE_COUNTER("target_vblk", target_vblank_cnt);
+			#endif
+			ret = meson_crtc_wait_target_vblank(crtc, target_vblank_cnt);
+
+			if (ret)
+				DRM_DEBUG("wait target vblank %llu error:%d\n",
+						target_vblank_cnt, ret);
+			else
+				/* wait 1ms in case the CRTC gets an inaccurate vblank count. */
+				usleep_range(1000, 1100);
+
+			#if IS_ENABLED(CONFIG_AMLOGIC_DEBUG_ATRACE)
+			{
+				u64 current_vblk_cnt = drm_crtc_accurate_vblank_count(crtc);
+
+				ATRACE_COUNTER("current_vblk", current_vblk_cnt);
+			}
+			#endif
+		}
+
 		spin_lock_irqsave(&crtc->dev->event_lock, flags);
 		vpu_pipeline_finish_update(pipeline, crtc_index);
 		spin_unlock_irqrestore(&crtc->dev->event_lock, flags);
+
+		#if IS_ENABLED(CONFIG_AMLOGIC_DEBUG_ATRACE)
 		ATRACE_END();
+		#endif
 	}
 	meson_commit_reenter_dec(pipeline->priv, crtc_index, NONBLOCK_MODE);
+
 #if IS_ENABLED(CONFIG_AMLOGIC_DEBUG_ATRACE)
 	ATRACE_END();
 #endif
@@ -1354,6 +1448,21 @@ static void meson_crtc_init_game_rate_property(struct drm_device *drm_dev,
 	}
 }
 
+static void meson_crtc_init_target_vblk_property(struct drm_device *drm_dev,
+						  struct am_meson_crtc *amcrtc)
+{
+	struct drm_property *prop;
+
+	prop = drm_property_create_range(drm_dev, 0, "TARGET_VBLK_CNT",
+					0, U64_MAX);
+	if (prop) {
+		amcrtc->target_vblk_property = prop;
+		drm_object_attach_property(&amcrtc->base.base, prop, 0);
+	} else {
+		DRM_ERROR("Failed to init target_vblk_cnt property\n");
+	}
+}
+
 struct am_meson_crtc *meson_crtc_bind(struct meson_drm *priv, int idx)
 {
 	struct am_meson_crtc *amcrtc;
@@ -1446,6 +1555,7 @@ struct am_meson_crtc *meson_crtc_bind(struct meson_drm *priv, int idx)
 	meson_crtc_init_vrr_type_property(priv->drm, amcrtc);
 	meson_crtc_init_game_rate_property(priv->drm, amcrtc);
 	meson_crtc_init_outfence_ctrl_property(priv->drm, amcrtc);
+	meson_crtc_init_target_vblk_property(priv->drm, amcrtc);
 
 	priv->crtcs[priv->num_crtcs++] = amcrtc;
 

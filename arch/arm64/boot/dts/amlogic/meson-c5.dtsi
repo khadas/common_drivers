@@ -1388,6 +1388,7 @@
 				clocks = <&clkc CLKID_AO_PWM_A>;
 				clock-names = "clkin0";
 				tee_id = <0>;
+				power-domains = <&pwrdm PDID_C5_AO_PWM_A>;
 				status = "disabled";
 			};
 
@@ -1398,6 +1399,7 @@
 				clocks = <&clkc CLKID_AO_PWM_B>;
 				clock-names = "clkin0";
 				tee_id = <1>;
+				power-domains = <&pwrdm PDID_C5_AO_PWM_B>;
 				status = "disabled";
 			};
 

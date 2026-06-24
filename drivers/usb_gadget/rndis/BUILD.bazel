@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0
+
+exports_files(["f_rndis_aml.c"])
+
+filegroup(
+    name = "m_k_files",
+    srcs = [],
+    visibility = ["//visibility:public"],
+)

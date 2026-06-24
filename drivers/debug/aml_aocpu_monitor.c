@@ -8,99 +8,154 @@
 #include <linux/platform_device.h>
 #include <linux/of.h>
 #include <linux/slab.h>
-#include <linux/io.h>
-#include <linux/of_device.h>
-#include <linux/mm.h>
 #include <linux/amlogic/gki_module.h>
 #include <linux/timer.h>
-#include <linux/hardirq.h>
-#include <asm/arch_timer.h>
 #include <linux/amlogic/aml_mbox.h>
 #include <linux/of_platform.h>
 #include <linux/amlogic/aml_aocpu_monitor.h>
 
-static struct aocpu_work_data *aocpu_data;
-static struct mbox_chan *mbox_chan;
-
-static int send_message_to_aocpu(unsigned int *cmd, unsigned int size)
+static int send_message_to_aocpu(struct mbox_chan *chan, unsigned int *cmd, unsigned int size)
 {
-	unsigned int msg;
+	unsigned int msg = 0;
 
-	aml_mbox_transfer_data(mbox_chan, MBOX_CMD_SEND_ARM_ALIVE_MSG,
+	aml_mbox_transfer_data(chan, MBOX_CMD_SEND_ARM_ALIVE_MSG,
 				cmd, size, &msg, sizeof(msg), MBOX_SYNC);
 
-	if (msg == 1)
-		return 0;
-	else
-		return -1;
+	return (msg == 1) ? 0 : -EIO;
+}
+
+static int enable_aocpu_monitor_func(struct aocpu_work_data *data)
+{
+	if (!data)
+		return -EINVAL;
+
+	data->alive_check_cmd[0] = ARM_ALIVE_CHECK_EN;
+	data->alive_check_cmd[1] = 0;
+
+	if (send_message_to_aocpu(data->mbox_chan, data->alive_check_cmd,
+				sizeof(data->alive_check_cmd)) < 0) {
+		pr_err("fail to enable aocpu monitor!\n");
+			return -EIO;
+	}
+
+	data->alive_check_cmd[0] = ARM_ALIVE_CHECK_TIMESET;
+	data->alive_check_cmd[1] = AOCPU_TIMEOUT;
+	send_message_to_aocpu(data->mbox_chan, data->alive_check_cmd,
+				sizeof(data->alive_check_cmd));
+
+	data->enabled = true;
+	pr_info("enable aocpu monitor!\n");
+
+	return 0;
 }
 
 static void do_aocpu_ping_work(struct kthread_work *work)
 {
 	struct aocpu_work_data *data = container_of(work, struct aocpu_work_data, monitor_work);
 
-	if (!data->enabled) {
-		data->alive_check_cmd[0] = ARM_ALIVE_CHECK_EN;
-		data->alive_check_cmd[1] = 0;
-
-		if (send_message_to_aocpu(data->alive_check_cmd,
-					  sizeof(data->alive_check_cmd)) < 0)
-			goto FAIL;
-
-		data->alive_check_cmd[0] = ARM_ALIVE_CHECK_TIMESET;
-		data->alive_check_cmd[1] = AOCPU_TIMEOUT;
-		send_message_to_aocpu(data->alive_check_cmd, sizeof(data->alive_check_cmd));
-
-		data->enabled = true;
-		pr_info("enable aocpu monitor!\n");
-	} else {
+	if (data->enabled) {
 		data->alive_check_cmd[0] = ARM_ALIVE_CHECK_TICK;
 		data->alive_check_cmd[1] = 0;
-		send_message_to_aocpu(data->alive_check_cmd, sizeof(data->alive_check_cmd));
+		send_message_to_aocpu(data->mbox_chan, data->alive_check_cmd,
+					sizeof(data->alive_check_cmd));
 	}
-
-	return;
-
-FAIL:
-	del_timer_sync(&aocpu_data->aocpu_timer);
-	pr_info("fail to enable aocpu monitor!\n");
 }
 
 static void aocpu_timer_work(struct timer_list *timer)
 {
-	struct aocpu_work_data *data = container_of(timer, struct aocpu_work_data, aocpu_timer);
+	struct aocpu_work_data *data = from_timer(data, timer, aocpu_timer);
 
-	kthread_queue_work(&data->monitor_worker, &data->monitor_work);
-	mod_timer(&data->aocpu_timer, jiffies + msecs_to_jiffies(AOCPU_TIMEOUT * 200));
+	if (data->enabled) {
+		kthread_queue_work(&data->monitor_worker, &data->monitor_work);
+		mod_timer(&data->aocpu_timer, jiffies + msecs_to_jiffies(4000));
+	}
 }
 
-static int __ref aocpu_monitor_probe(struct platform_device *pdev)
+static int aocpu_monitor_probe(struct platform_device *pdev)
 {
-	mbox_chan = aml_mbox_request_channel_byidx(&pdev->dev, 0);
+	struct aocpu_work_data *data;
+	struct mbox_chan *chan;
+	int ret;
 
-	if (IS_ERR_OR_NULL(mbox_chan))
-		return PTR_ERR(mbox_chan);
+	chan = aml_mbox_request_channel_byidx(&pdev->dev, 0);
 
-	aocpu_data = kzalloc(sizeof(*aocpu_data), GFP_KERNEL);
-	if (!aocpu_data)
+	if (IS_ERR_OR_NULL(chan))
+		return PTR_ERR(chan);
+
+	data = devm_kzalloc(&pdev->dev, sizeof(*data), GFP_KERNEL);
+	if (!data)
 		return -ENOMEM;
 
-	kthread_init_worker(&aocpu_data->monitor_worker);
-	aocpu_data->monitor_task = kthread_run(kthread_worker_fn,
-					&aocpu_data->monitor_worker, "aocpu_monitor_thread");
+	data->mbox_chan = chan;
+	platform_set_drvdata(pdev, data);
 
-	if (!IS_ERR(aocpu_data->monitor_task)) {
+	kthread_init_worker(&data->monitor_worker);
+	data->monitor_task = kthread_run(kthread_worker_fn,
+					&data->monitor_worker, "aocpu_monitor_thread");
+
+	if (IS_ERR(data->monitor_task))
+		return PTR_ERR(data->monitor_task);
+
+	{
 		struct sched_param param = { .sched_priority = MAX_RT_PRIO - 99 };
 
-		sched_setscheduler(aocpu_data->monitor_task, SCHED_FIFO, &param);
+		sched_setscheduler(data->monitor_task, SCHED_FIFO, &param);
 	}
 
-	kthread_init_work(&aocpu_data->monitor_work, do_aocpu_ping_work);
-	timer_setup(&aocpu_data->aocpu_timer, aocpu_timer_work, 0);
-	mod_timer(&aocpu_data->aocpu_timer, jiffies + msecs_to_jiffies(AOCPU_TIMEOUT * 200));
+	kthread_init_work(&data->monitor_work, do_aocpu_ping_work);
+	timer_setup(&data->aocpu_timer, aocpu_timer_work, 0);
+
+	ret = enable_aocpu_monitor_func(data);
+	if (ret) {
+		timer_shutdown_sync(&data->aocpu_timer);
+		kthread_stop(data->monitor_task);
+		return ret;
+	}
+
+	mod_timer(&data->aocpu_timer, jiffies + msecs_to_jiffies(250));
 
 	return 0;
 }
+
+static int aocpu_monitor_suspend(struct device *dev)
+{
+	struct aocpu_work_data *data = dev_get_drvdata(dev);
+
+	if (data && data->enabled) {
+		timer_shutdown_sync(&data->aocpu_timer);
+		kthread_cancel_work_sync(&data->monitor_work);
+		data->enabled = false;
+
+		data->alive_check_cmd[0] = ARM_ALIVE_CHECK_DIS;
+		data->alive_check_cmd[1] = 0;
+		if (send_message_to_aocpu(data->mbox_chan, data->alive_check_cmd,
+					sizeof(data->alive_check_cmd)) < 0)
+			dev_err(dev, "fail to stop bl30 timer\n");
+	}
+
+	return 0;
+}
+
+static int aocpu_monitor_resume(struct device *dev)
+{
+	struct aocpu_work_data *data = dev_get_drvdata(dev);
+
+	if (data && !data->enabled) {
+		if (!enable_aocpu_monitor_func(data)) {
+			timer_setup(&data->aocpu_timer, aocpu_timer_work, 0);
+			mod_timer(&data->aocpu_timer, jiffies + msecs_to_jiffies(250));
+		} else {
+			dev_err(dev, "fail to enable aocpu monitor on resume\n");
+		}
+	}
+
+	return 0;
+}
+
+static const struct dev_pm_ops aocpu_monitor_dev_pm_ops = {
+	SYSTEM_SLEEP_PM_OPS(aocpu_monitor_suspend, aocpu_monitor_resume)
+//	RUNTIME_PM_OPS(aocpu_monitor_suspend, aocpu_monitor_resume, NULL)
+};
 
 #ifdef CONFIG_OF
 static const struct of_device_id aocpu_monitor_match[] = {
@@ -114,6 +169,7 @@ static const struct of_device_id aocpu_monitor_match[] = {
 static struct platform_driver aocpu_monitor_driver = {
 	.driver = {
 		.name  = "aocpu_monitor",
+		.pm = pm_ptr(&aocpu_monitor_dev_pm_ops),
 		.owner = THIS_MODULE,
 	#ifdef CONFIG_OF
 		.of_match_table = aocpu_monitor_match,

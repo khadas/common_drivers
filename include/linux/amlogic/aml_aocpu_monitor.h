@@ -17,12 +17,13 @@
 #define AOCPU_TIMEOUT 20
 
 struct aocpu_work_data {
+	struct mbox_chan *mbox_chan;
 	unsigned int alive_check_cmd[2];
 	struct timer_list aocpu_timer;
 	struct kthread_worker monitor_worker;
 	struct task_struct *monitor_task;
 	struct kthread_work monitor_work;
-	bool enabled;
+	bool enabled; /* true: monitor is active, false: inactive */
 };
 
 #if IS_ENABLED(CONFIG_AMLOGIC_DEBUG_AOCPU_MONITOR)

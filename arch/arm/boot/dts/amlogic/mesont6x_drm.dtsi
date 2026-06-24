@@ -42,7 +42,7 @@
 		osd_ver = /bits/ 8 <OSD_V7>;
 		/* OSD1&OSD2 with afbc, OSD3 has no afbc */
 		osd_afbc_mask = <3>;
-		creat_rdma_table = <1>;
+		creat_rdma_table = <0>;
 		vfm_mode = <1>; /** 0:drm mode 1:composer mode */
 		memory-region = <&logo_reserved>;
 		vpu_block_select = <&vpu_blocks_path2>;

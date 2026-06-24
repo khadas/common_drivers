@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config AMLOGIC_USB_GADGET
+	tristate "Amlogic USB Gadget Support"
+	depends on USB_COMMON
+	depends on NLS
+	help
+	  Amlogic USB Gadget Driver
+
+if AMLOGIC_USB_GADGET
+
+config AMLOGIC_USB_GADGET_RNDIS
+	tristate "Amlogic USB Gadget RNDIS Support"
+	depends on USB_CONFIGFS
+	depends on NET
+	select USB_U_ETHER
+	select USB_F_RNDIS
+	help
+	  Amlogic USB Gadget Driver for RNDIS protocol
+
+endif # AMLOGIC_USB_GADGET

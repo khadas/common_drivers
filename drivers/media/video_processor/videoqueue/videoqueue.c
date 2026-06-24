@@ -37,7 +37,7 @@
 #else
 #include <linux/amlogic/media/amdolbyvision/dolby_vision_ext.h>
 #endif
-#ifdef CONFIG_AMLOGIC_DPSS_PROCESS
+#ifdef CONFIG_AMLOGIC_MEDIA_DPSS
 #include <linux/amlogic/media/dpss/dpss_frc.h>
 #endif
 #include <linux/amlogic/media/di/di_interface.h>

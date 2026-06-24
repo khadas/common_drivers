@@ -85,7 +85,7 @@
 			#clock-cells = <1>;
 			reg = <0x0 0xFFAE0000 0x0 0xb0>, <0x0 0xFFAE1000 0x0 0x20>;
 			reg-names = "audio_bus", "audio_vad_top";
-			//power-domains = <&pwrdm PDID_C4_AUDIO_TOP>;
+			power-domains = <&pwrdm PDID_C5_AUDIO_TOP>;
 			status = "okay";
 		};
 		audiobus: audiobus@ffae0000 {
@@ -334,6 +334,7 @@
 		interrupt-names ="irq_wakeup", "sed_err_irq";
 		mic-src = <&pdma>;
 		use_vad_toddr = <1>;
+		sed_suspend_type =<1>;
 		sed_clk_measure_id = <98>;
 	};
 };

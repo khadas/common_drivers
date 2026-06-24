@@ -2909,7 +2909,7 @@
 			#size-cells=<2>;
 			ranges;
 
-			// power-domains = <&pwrdm PDID_C5_AUDIO_TOP>;
+			power-domains = <&pwrdm PDID_C5_AUDIO_TOP>;
 			clocks = <&clkc CLKID_HIFI_PLL>;
 			clock-names = "clk_srcpll";
 			interrupts = <

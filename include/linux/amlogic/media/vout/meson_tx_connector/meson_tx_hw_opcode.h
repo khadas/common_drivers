@@ -38,6 +38,9 @@ enum cmd_ddc_aux {
 	DDC_SCDC_LN2_LN3_LTP,
 };
 
+#define SET_SCDC_DIV40_SCRAMB 1
+#define CLEAR_SCDC_DIV40_SCRAMB 0
+
 #define PIN_MUX 0x1
 
 /* 0x11 HDCP */

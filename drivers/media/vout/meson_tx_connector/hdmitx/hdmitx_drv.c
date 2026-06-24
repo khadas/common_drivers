@@ -144,6 +144,12 @@ static struct amhdmitx_data_s amhdmitx_data_s6 = {
 	.chip_name = "s6",
 	.hdmitx_ops = &hdmitx21_ops,
 };
+
+static struct amhdmitx_data_s amhdmitx_data_a9 = {
+	.chip_type = MESON_CPU_ID_A9,
+	.chip_name = "a9",
+	.hdmitx_ops = &hdmitx21_ops,
+};
 #endif
 
 static const struct of_device_id meson_amhdmitx_of_match[] = {
@@ -193,6 +199,10 @@ static const struct of_device_id meson_amhdmitx_of_match[] = {
 	{
 		.compatible	 = "amlogic, amhdmitx-s6",
 		.data = &amhdmitx_data_s6,
+	},
+	{
+		.compatible	 = "amlogic, amhdmitx-a9",
+		.data = &amhdmitx_data_a9,
 	},
 #endif
 	{},
@@ -459,15 +469,33 @@ static int amhdmitx_get_dt_info(struct platform_device *pdev, struct hdmitx_comm
 		/* Get reg information */
 		ret = hw_comm->chip_data->hdmitx_ops->init_reg_map(pdev);
 		if (ret < 0)
-			HDMITX_ERROR("ERROR: hdmitx io_remap fail!\n");
+			HDMITX_ERROR("hdmitx io_remap fail!\n");
+
 		ret = of_property_read_u32(pdev->dev.of_node,
 					   "enc_idx", &val);
 		if (!ret && val == 2)
 			tx_comm->enc_idx = 2;
+		else if (!ret && val == 1)
+			tx_comm->enc_idx = 1;
 		else
 			tx_comm->enc_idx = 0;
-
 		HDMITX_INFO("enc_idx %d\n", tx_comm->enc_idx);
+
+		ret = of_property_read_u32(pdev->dev.of_node,
+					   "drm_modeset_flag", &val);
+		if (!ret && val == 1)
+			tx_comm->drm_modeset_flag = 1;
+		else
+			tx_comm->drm_modeset_flag = 0;
+		HDMITX_INFO("drm_modeset_flag %d\n", tx_comm->drm_modeset_flag);
+
+		ret = of_property_read_u32(pdev->dev.of_node,
+					   "clk_source_idx", &val);
+		if (!ret && val == 1)
+			tx_comm->clk_source_idx = 1;
+		else
+			tx_comm->clk_source_idx = 0;
+		HDMITX_INFO("clk_source_idx %d\n", tx_comm->clk_source_idx);
 	}
 #else
 	hdmi_pdata = pdev->dev.platform_data;
@@ -480,16 +508,40 @@ static int amhdmitx_get_dt_info(struct platform_device *pdev, struct hdmitx_comm
 #endif
 	tx_comm->irq_hpd = platform_get_irq_byname(pdev, "hdmitx_hpd");
 	if (tx_comm->irq_hpd == -ENXIO) {
-		HDMITX_ERROR("%s: ERROR: hdmitx hpd irq No not found\n",
+		HDMITX_ERROR("%s: hdmitx hpd irq No not found\n",
 			__func__);
 			return -ENXIO;
 	}
 	HDMITX_DEBUG("hpd irq = %d\n", tx_comm->irq_hpd);
 
-	tx_comm->irq_hdmitx_vsync = platform_get_irq_byname(pdev, "hdmitx_vsync");
-	if (tx_comm->irq_hdmitx_vsync == -ENXIO) {
-		HDMITX_ERROR("%s: ERROR: hdmitx vsync irq No not found\n", __func__);
-		return -ENXIO;
+	/*
+	 * When configured as different VENCs, the corresponding vsync interrupt
+	 * needs to be registered.
+	 *
+	 * viu1->venc0->enc_idx0->viu1_vsync
+	 * viu2->venc1->enc_idx1->viu2_vsync
+	 * viu3->venc2->enc_idx2->viu3_vsync
+	 */
+	if (tx_comm->enc_idx == 2) {
+		tx_comm->irq_hdmitx_vsync = platform_get_irq_byname(pdev, "viu3_vsync");
+		if (tx_comm->irq_hdmitx_vsync == -ENXIO) {
+			HDMITX_ERROR("%s: hdmitx vsync3 irq No not found\n", __func__);
+			return -ENXIO;
+		}
+	} else if (tx_comm->enc_idx == 1) {
+		tx_comm->irq_hdmitx_vsync = platform_get_irq_byname(pdev, "viu2_vsync");
+		if (tx_comm->irq_hdmitx_vsync == -ENXIO) {
+			HDMITX_ERROR("%s: hdmitx vsync2 irq No not found\n", __func__);
+			return -ENXIO;
+		}
+	} else if (tx_comm->enc_idx == 0) {
+		tx_comm->irq_hdmitx_vsync = platform_get_irq_byname(pdev, "viu1_vsync");
+		if (tx_comm->irq_hdmitx_vsync == -ENXIO) {
+			HDMITX_ERROR("%s: hdmitx vsync1 irq No not found\n", __func__);
+			return -ENXIO;
+		}
+	} else {
+		HDMITX_ERROR("%s: hdmitx enc_idx is an invalid value\n", __func__);
 	}
 
 	ret = of_property_read_u32(pdev->dev.of_node, "arc_rx_en", &val);
@@ -1130,6 +1182,14 @@ void hdmitx_common_sw_debug_func(struct hdmitx_common *tx_comm, const char *buf)
 		ret = kstrtoul(tmpbuf + 10, 10, &value);
 		tx_comm->force_frac_mode = value & 0x3;
 		HDMITX_INFO("set force_frac_mode: 0x%x\n", tx_comm->force_frac_mode);
+	} else if (strncmp(tmpbuf, "venc", 4) == 0) {
+		ret = kstrtoul(tmpbuf + 4, 10, &value);
+		tx_comm->enc_idx = value;
+		HDMITX_INFO("set venc index: %d\n", tx_comm->enc_idx);
+	} else if (strncmp(tmpbuf, "drm_modeset_flag", 16) == 0) {
+		ret = kstrtoul(tmpbuf + 16, 10, &value);
+		tx_comm->drm_modeset_flag = !!value;
+		HDMITX_INFO("set drm_modeset_flag: %d\n", tx_comm->drm_modeset_flag);
 	}
 }
 

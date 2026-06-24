@@ -431,6 +431,7 @@ ddk_module(
                 "vout/meson_tx_connector/hdmitx/tx21/hdmitx_hw_s1a.c",
                 "vout/meson_tx_connector/hdmitx/tx21/hdmitx_hw_s7d.c",
                 "vout/meson_tx_connector/hdmitx/tx21/hdmitx_hw_s6.c",
+                "vout/meson_tx_connector/hdmitx/tx21/hdmitx_hw_a9.c",
                 "vout/meson_tx_connector/hdmitx/tx21/hdmitx_interrupts.c",
                 "vout/meson_tx_connector/hdmitx/tx21/hdmitx_frl_training.c",
             ],

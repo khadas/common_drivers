@@ -385,6 +385,8 @@ struct hdmitx_common {
 	bool ready;
 	/* if hdmitx is in early suspend state. */
 	bool suspend_flag;
+	/* set the flag 1, don't check suspend_flag when mode setting. */
+	bool drm_modeset_flag;
 	/*current format para.*/
 	/* TODO: remove, it's moved to struct meson_tx_dev */
 	struct meson_tx_format_para fmt_para;
@@ -483,6 +485,7 @@ struct hdmitx_common {
 	u32 hdmi_repeater;
 	/* enc index: for non-ott product*/
 	u32 enc_idx;
+	int clk_source_idx;
 	/*soc limitation config*/
 	u32 res_1080p;
 	/* efuse ctrl state

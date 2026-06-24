@@ -225,8 +225,12 @@ void meson_tx_tracer_destroy(struct meson_tx_tracer *tracer)
 }
 
 /* start of uevent and notifier */
-static const unsigned int meson_tx_extcon_cable[] = {
+static const unsigned int meson_hdmitx_extcon_cable[] = {
 	EXTCON_DISP_HDMI,
+	EXTCON_NONE,
+};
+
+static const unsigned int meson_dptx_extcon_cable[] = {
 	EXTCON_DISP_DP,
 	EXTCON_NONE,
 };
@@ -308,10 +312,18 @@ struct meson_tx_event_mgr *meson_tx_event_mgr_create(struct meson_tx_dev *tx_dev
 
 	/*extcon event*/
 	instance->log = &tx_dev->tx_log;
-	instance->tx_extcon = devm_extcon_dev_allocate(tx_dev->pdev,
-						       meson_tx_extcon_cable);
 	instance->attached_extcon_dev = tx_dev->pdev;
 	instance->conn_type = tx_dev->conn_dev.connector_type;
+
+	if (instance->conn_type > DRM_MODE_MESON_CONNECTOR_HDMI_START &&
+		instance->conn_type < DRM_MODE_MESON_CONNECTOR_HDMI_END)
+		instance->tx_extcon = devm_extcon_dev_allocate(tx_dev->pdev,
+				meson_hdmitx_extcon_cable);
+	else if (instance->conn_type > DRM_MODE_CONNECTOR_MESON_TX_DP_START &&
+		instance->conn_type < DRM_MODE_CONNECTOR_MESON_TX_DP_END)
+		instance->tx_extcon = devm_extcon_dev_allocate(tx_dev->pdev,
+				meson_dptx_extcon_cable);
+
 	if (IS_ERR(instance->tx_extcon)) {
 		TX_ERROR(instance->log, "%s[%d] tx_extcon allocated failed\n",
 			__func__, __LINE__);
@@ -372,12 +384,12 @@ int meson_tx_event_mgr_set_uevent_state(struct meson_tx_event_mgr *event_mgr,
 	if (!event_mgr)
 		return 0;
 
-	/* currently DP share the HDMI extcon id */
-	if ((event_mgr->conn_type > DRM_MODE_MESON_CONNECTOR_HDMI_START &&
-		event_mgr->conn_type < DRM_MODE_MESON_CONNECTOR_HDMI_END) ||
-	   (event_mgr->conn_type > DRM_MODE_CONNECTOR_MESON_TX_DP_START &&
-		event_mgr->conn_type < DRM_MODE_CONNECTOR_MESON_TX_DP_END))
+	if (event_mgr->conn_type > DRM_MODE_MESON_CONNECTOR_HDMI_START &&
+		event_mgr->conn_type < DRM_MODE_MESON_CONNECTOR_HDMI_END)
 		extcon_id = EXTCON_DISP_HDMI;
+	else if (event_mgr->conn_type > DRM_MODE_CONNECTOR_MESON_TX_DP_START &&
+		event_mgr->conn_type < DRM_MODE_CONNECTOR_MESON_TX_DP_END)
+		extcon_id = EXTCON_DISP_DP;
 	else
 		extcon_id = EXTCON_NONE;
 
@@ -416,12 +428,12 @@ int meson_tx_event_mgr_send_uevent(struct meson_tx_event_mgr *uevent_mgr,
 	if (!uevent_mgr)
 		return 0;
 
-	/* currently DP share the HDMI extcon id */
-	if ((uevent_mgr->conn_type > DRM_MODE_MESON_CONNECTOR_HDMI_START &&
-		uevent_mgr->conn_type < DRM_MODE_MESON_CONNECTOR_HDMI_END) ||
-	   (uevent_mgr->conn_type > DRM_MODE_CONNECTOR_MESON_TX_DP_START &&
-		uevent_mgr->conn_type < DRM_MODE_CONNECTOR_MESON_TX_DP_END))
+	if (uevent_mgr->conn_type > DRM_MODE_MESON_CONNECTOR_HDMI_START &&
+		uevent_mgr->conn_type < DRM_MODE_MESON_CONNECTOR_HDMI_END)
 		extcon_id = EXTCON_DISP_HDMI;
+	else if (uevent_mgr->conn_type > DRM_MODE_CONNECTOR_MESON_TX_DP_START &&
+		uevent_mgr->conn_type < DRM_MODE_CONNECTOR_MESON_TX_DP_END)
+		extcon_id = EXTCON_DISP_DP;
 	else
 		extcon_id = EXTCON_NONE;
 

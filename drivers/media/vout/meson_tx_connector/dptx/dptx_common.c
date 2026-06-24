@@ -1226,6 +1226,12 @@ int dptx_common_init(struct dptx_common *tx_comm, struct dptx_hw_common *hw_comm
 		DPTX_ERROR("%s: invalid input pointer\n", __func__);
 		return -EINVAL;
 	}
+	/* init connector_type */
+	tx_comm->base.conn_dev.connector_type =
+		(tx_comm->is_edp ? DRM_MODE_CONNECTOR_MESON_TX_EDP_A :
+		DRM_MODE_CONNECTOR_MESON_TX_DP_A)
+		+ tx_comm->enc_idx;
+
 	/* meson_tx_dev common init */
 	meson_tx_dev_init(tx_dev, &hw_comm->hw_base, &dptx_common_helper_ops);
 	mutex_init(&tx_dev->set_mode_mutex);
@@ -1254,11 +1260,6 @@ int dptx_common_init(struct dptx_common *tx_comm, struct dptx_hw_common *hw_comm
 	hw_comm->ext_edptx_ctrl_en = tx_comm->ext_edptx_drv_en;
 	hw_comm->hw_base.lane_remap = -1;
 
-	/* init connector_type */
-	tx_comm->base.conn_dev.connector_type =
-		(tx_comm->is_edp ? DRM_MODE_CONNECTOR_MESON_TX_EDP_A :
-		DRM_MODE_CONNECTOR_MESON_TX_DP_A)
-		+ tx_comm->enc_idx;
 	/* dptx vout init */
 	dptx_vout_init(tx_comm);
 	/* dptx common event/task init */

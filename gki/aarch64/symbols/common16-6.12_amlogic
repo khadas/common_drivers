@@ -260,3 +260,6 @@
   _bcd2bin
   _bin2bcd
   of_clk_src_simple_get
+
+#amlogic-debug-iotrace.ko
+  kthread_cancel_work_sync

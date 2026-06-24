@@ -961,7 +961,9 @@ static int queue_input_to_dpss(struct dpss_process_dev *dev, struct vframe_s *vf
 {
 	struct dpss_in_buf_t *dpss_in_buf = NULL;
 	struct pp_info_t *pp_info;
+#ifdef CONFIG_AMLOGIC_MEDIA_DPSS
 	int ret = 1;
+#endif
 	struct timeval begin_time;
 	struct timeval end_time;
 	int cost_time;
@@ -1074,13 +1076,14 @@ static int queue_input_to_dpss(struct dpss_process_dev *dev, struct vframe_s *vf
 		pp_info->src_file);
 #ifdef CONFIG_AMLOGIC_MEDIA_DPSS
 	ret = dpss_empty_input_buffer(dev->dpss_index, &dpss_in_buf->vf);
-#endif
 	if (ret != 0) {
 		pp_info->queued = false;
 		dp_print(dev->index, PRINT_ERROR,
 			"%s err: ret=%d, dpss_index=%d\n", __func__, ret, dev->dpss_index);
 		return ret;
 	}
+#endif
+
 	do_gettimeofday(&begin_time);
 
 	if (continue_dump_num) {
@@ -1560,7 +1563,9 @@ static enum DPSS_ERRORTYPE dp_fill_output_done(void *arg, struct vframe_s *vf)
 	struct dma_buf *dmabuf;
 	struct file_private_data *private_data = NULL;
 	int dpss_out_index;
+#ifdef CONFIG_AMLOGIC_MEDIA_DPSS
 	enum DPSS_ERRORTYPE ret = DPSS_ERR_UNDEFINED;
+#endif
 	struct pp_info_t *pp_info;
 	struct dpss_out_vf_info dpss_out_info;
 
@@ -1621,9 +1626,10 @@ static enum DPSS_ERRORTYPE dp_fill_output_done(void *arg, struct vframe_s *vf)
 	memset(&dpss_out_info, 0, sizeof(struct dpss_out_vf_info));
 #ifdef CONFIG_AMLOGIC_MEDIA_DPSS
 	ret = dpss_get_vf_info(vf, &dpss_out_info);
-#endif
 	if (ret != 0)
 		dp_print(dev->index, PRINT_OTHER, "dpss_get_vf_info err %d\n", ret);
+#endif
+
 	dp_print(dev->index, PRINT_OTHER, "idx_m idx_s (%d,%d)\n",
 		dpss_out_info.idx_m, dpss_out_info.idx_s);
 
@@ -2430,11 +2436,11 @@ static int dpss_process_uninit(struct dpss_process_dev *dev)
 	if (dev->dpss_index >= 0) {
 #ifdef CONFIG_AMLOGIC_MEDIA_DPSS
 		ret = dpss_destroy_instance(dev->dpss_index);
-#endif
 		if (ret != 0)
 			dp_print(dev->index, PRINT_ERROR,
 				  "destroy dpss fail, dpss_index=%d\n",
 				  dev->dpss_index);
+#endif
 		dev->dpss_index = -1;
 	}
 #ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT_DOLBYVISION
@@ -2520,7 +2526,9 @@ static bool check_need_do_dpss(struct dpss_process_dev *dev, struct vframe_s *vf
 	bool need_do_dpss = true;
 	bool is_qms_case = false;
 	bool need_dpss_rotate = false;
+#ifdef CONFIG_AMLOGIC_MEDIA_DPSS
 	char do_dpss_type = 1;
+#endif
 	int used_vf_with = 0, used_vf_height = 0;
 	int inp_std_duration;
 	bool is_i_src = false;
@@ -2546,12 +2554,12 @@ static bool check_need_do_dpss(struct dpss_process_dev *dev, struct vframe_s *vf
 	inp_std_duration = find_standard_duration(dev, vf->duration);
 #ifdef CONFIG_AMLOGIC_MEDIA_DPSS
 	do_dpss_type = dpss_is_bypass(&dev->dpss_parm, vf);
-#endif
 	if (do_dpss_type) {
 		dp_print(dev->index, PRINT_OTHER,
 			"need bypass due to dpss, reason=%d.\n", do_dpss_type);
 		return false;
 	}
+#endif
 
 	if (vf->type & VIDTYPE_COMPRESS) {
 		used_vf_with = vf->compWidth;
@@ -2786,6 +2794,7 @@ static int dpss_process_set_frame(struct dpss_process_dev *dev, struct frame_inf
 	struct timeval time1;
 	int ret = 0;
 	bool nr_switch = false, is_special_i = false;
+	bool game_frc = false;
 
 	if (!dev || !frame_info) {
 		pr_err("%s: param is invalid.\n", __func__);
@@ -2978,10 +2987,11 @@ static int dpss_process_set_frame(struct dpss_process_dev *dev, struct frame_inf
 
 	/*need check game mode switch*/
 #ifdef CONFIG_AMLOGIC_MEDIA_DPSS
-	if (check_need_do_game_frc(&dev->dpss_parm, vf) && !dev->cur_is_frcgame) {
+	game_frc = check_need_do_game_frc(&dev->dpss_parm, vf);
+	if (game_frc && !dev->cur_is_frcgame) {
 		dp_print(dev->index, PRINT_ERROR, "need up layer reinit to game.\n");
 		game_switch = true;
-	} else if (!check_need_do_game_frc(&dev->dpss_parm, vf) && dev->cur_is_frcgame) {
+	} else if (!game_frc && dev->cur_is_frcgame) {
 		dp_print(dev->index, PRINT_ERROR, "need up layer reinit to other.\n");
 		game_switch = true;
 	} else {
@@ -3019,18 +3029,16 @@ static int dpss_process_set_frame(struct dpss_process_dev *dev, struct frame_inf
 #ifdef CONFIG_AMLOGIC_MEDIA_DPSS
 	if (dpss_get_state(dev->dpss_index, DPSS_STATE_BUF, NULL, &dpss_state) != 0)
 		dp_print(dev->index, PRINT_OTHER, "get buf state failed.\n");
-#endif
 	if (dpss_state.buf_status != DPSS_BUF_STATE_READY) {
 		dp_print(dev->index, PRINT_OTHER, "dpss buf not ready.\n");
-#ifdef CONFIG_AMLOGIC_MEDIA_DPSS
 		if (is_dtv_src && (get_src_signal_format(vf) == VFRAME_SIGNAL_FMT_SDR))
 			vf->dpss_flg |= DPSS_FLG_OUT_DONE | DPSS_FLG_FORCE_DPSS_DONE;
 		else
-#endif
 			vf->type_ext |= VIDTYPE_EXT_DPSS_DROP;
 		display_original_frame(dev, frame_info, file_vf, vf);
 		return 0;
 	}
+#endif
 
 	if (dev->dpss_parm.dps_work_mode == DPSS_WORK_MODE_FRC) {
 		if (dpss_state.game_mode && !dpss_state.game_frc_locked) {
@@ -3042,8 +3050,7 @@ static int dpss_process_set_frame(struct dpss_process_dev *dev, struct frame_inf
 	}
 
 	//VD1 switch to DPSS
-	if (dev->index == 0 && dev->last_frame_vd1_toggle &&
-		!check_need_do_game_frc(&dev->dpss_parm, vf)) {
+	if (dev->index == 0 && dev->last_frame_vd1_toggle && !game_frc) {
 		dp_print(dev->index, PRINT_OTHER, "vd1 switch to dpss\n");
 		hdr_path_switch_to_dpss(1);
 		dev->need_check_hdr_state = true;
@@ -3092,7 +3099,7 @@ static int dpss_process_set_frame(struct dpss_process_dev *dev, struct frame_inf
 		}
 	}
 
-	if (check_need_do_game_frc(&dev->dpss_parm, vf))
+	if (game_frc)
 		dev->cur_is_frcgame = true;
 	else
 		dev->cur_is_frcgame = false;

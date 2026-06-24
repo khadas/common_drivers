@@ -67,6 +67,7 @@ static struct reboot_reason_str reboot_reason_name[MESON_MAX_REBOOT] = {
 	[MESON_AOCPU_WATCHDOG_REBOOT] = { .name = "aocpu watchdog reboot" },
 	[MESON_RTC_QUIESCENT_REBOOT] = { .name = "rtc quiescent reboot" },
 	[MESON_FASTBOOT_UPDATE_REBOOT] = { .name = "fastboot update reboot" },
+	[MESON_TEST_REBOOT] = { .name = "test reboot" },
 };
 
 #if IS_ENABLED(CONFIG_AMLOGIC_DEBUG)
@@ -188,6 +189,8 @@ static u32 parse_reason(const char *cmd)
 			reboot_reason = MESON_BIST_MODE_REBOOT;
 		else if (strcmp(cmd, "fastboot_update") == 0)
 			reboot_reason = MESON_FASTBOOT_UPDATE_REBOOT;
+		else if (strcmp(cmd, "reboot_test") == 0)
+			reboot_reason = MESON_TEST_REBOOT;
 	} else {
 		if (kernel_panic) {
 			if (strcmp(kernel_panic, "kernel_panic") == 0)

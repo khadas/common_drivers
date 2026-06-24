@@ -20,7 +20,7 @@
 #ifdef CONFIG_AMLOGIC_MEDIA_FRC
 #include <linux/amlogic/media/frc/frc_common.h>
 #endif
-#ifdef CONFIG_AMLOGIC_DPSS_PROCESS
+#ifdef CONFIG_AMLOGIC_MEDIA_DPSS
 #include <linux/amlogic/media/dpss/dpss_frc.h>
 #endif
 #include <linux/amlogic/media/codec_mm/codec_mm.h>

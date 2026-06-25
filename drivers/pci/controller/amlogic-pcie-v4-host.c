@@ -587,6 +587,8 @@ static struct pci_ops amlogic_pci_ops = {
 	.write = pci_generic_config_write,
 };
 
+static int amlogic_pcie_allocate_domains(struct dw_pcie_rp *pp);
+
 static int amlogic_pcie_start_link(struct dw_pcie *pci)
 {
 	struct amlogic_pcie *aml_pcie = to_amlogic_pcie(pci);
@@ -594,6 +596,9 @@ static int amlogic_pcie_start_link(struct dw_pcie *pci)
 	u32 tmp, val, smlh_up = 0, ltssm_up = 0, rdlh_up = 0, cnt = 0;
 	u8 offset;
 	ktime_t start, end;
+	struct dw_pcie_rp *pp = &pci->pp;
+
+	amlogic_pcie_allocate_domains(pp);
 
 	amlogic_pcie_ltssm_enable(aml_pcie);
 
@@ -719,6 +724,110 @@ static int amlogic_pcie_host_init(struct dw_pcie_rp *pp)
 
 	amlogic_set_max_payload(aml_pcie, MAX_PAYLOAD_SIZE);
 	amlogic_set_max_rd_req_size(aml_pcie, MAX_READ_REQ_SIZE);
+
+	return 0;
+}
+
+static void amlogic_msi_ack_irq(struct irq_data *d)
+{
+	irq_chip_ack_parent(d);
+}
+
+static void amlogic_msi_mask_irq(struct irq_data *d)
+{
+	pci_msi_mask_irq(d);
+	irq_chip_mask_parent(d);
+}
+
+static void amlogic_msi_unmask_irq(struct irq_data *d)
+{
+	pci_msi_unmask_irq(d);
+	irq_chip_unmask_parent(d);
+}
+
+static struct irq_chip amlogic_pcie_msi_irq_chip = {
+	.name = "PCI-MSI",
+	.irq_ack = amlogic_msi_ack_irq,
+	.irq_mask = amlogic_msi_mask_irq,
+	.irq_unmask = amlogic_msi_unmask_irq,
+};
+
+static struct msi_domain_info amlogic_pcie_msi_domain_info = {
+	.flags	= MSI_FLAG_USE_DEF_DOM_OPS | MSI_FLAG_USE_DEF_CHIP_OPS |
+		  MSI_FLAG_NO_AFFINITY | MSI_FLAG_PCI_MSIX |
+		  MSI_FLAG_MULTI_PCI_MSI,
+	.chip	= &amlogic_pcie_msi_irq_chip,
+};
+
+static int amlogic_pcie_irq_domain_alloc(struct irq_domain *domain,
+					 unsigned int virq, unsigned int nr_irqs,
+					 void *args)
+{
+	struct dw_pcie_rp *pp = domain->host_data;
+	unsigned long flags;
+	u32 i;
+	int bit;
+
+	raw_spin_lock_irqsave(&pp->lock, flags);
+
+	bit = bitmap_find_free_region(pp->msi_irq_in_use, pp->num_vectors,
+				      order_base_2(nr_irqs));
+
+	raw_spin_unlock_irqrestore(&pp->lock, flags);
+
+	if (bit < 0)
+		return -ENOSPC;
+
+	for (i = 0; i < nr_irqs; i++)
+		irq_domain_set_info(domain, virq + i, bit + i,
+				    pp->msi_irq_chip,
+				    pp, handle_level_irq,
+				    NULL, NULL);
+	return 0;
+}
+
+static void amlogic_pcie_irq_domain_free(struct irq_domain *domain,
+					 unsigned int virq, unsigned int nr_irqs)
+{
+	struct irq_data *d = irq_domain_get_irq_data(domain, virq);
+	struct dw_pcie_rp *pp = domain->host_data;
+	unsigned long flags;
+
+	raw_spin_lock_irqsave(&pp->lock, flags);
+
+	bitmap_release_region(pp->msi_irq_in_use, d->hwirq,
+			      order_base_2(nr_irqs));
+
+	raw_spin_unlock_irqrestore(&pp->lock, flags);
+}
+
+static const struct irq_domain_ops amlogic_pcie_msi_domain_ops = {
+	.alloc	= amlogic_pcie_irq_domain_alloc,
+	.free	= amlogic_pcie_irq_domain_free,
+};
+
+static int amlogic_pcie_allocate_domains(struct dw_pcie_rp *pp)
+{
+	struct dw_pcie *pci = to_dw_pcie_from_pp(pp);
+	struct fwnode_handle *fwnode = of_node_to_fwnode(pci->dev->of_node);
+
+	pp->irq_domain = irq_domain_create_linear(fwnode, pp->num_vectors,
+						  &amlogic_pcie_msi_domain_ops, pp);
+	if (!pp->irq_domain) {
+		dev_err(pci->dev, "Failed to create IRQ domain\n");
+		return -ENOMEM;
+	}
+
+	irq_domain_update_bus_token(pp->irq_domain, DOMAIN_BUS_NEXUS);
+
+	pp->msi_domain = pci_msi_create_irq_domain(fwnode,
+						   &amlogic_pcie_msi_domain_info,
+						   pp->irq_domain);
+	if (!pp->msi_domain) {
+		dev_err(pci->dev, "Failed to create MSI domain\n");
+		irq_domain_remove(pp->irq_domain);
+		return -ENOMEM;
+	}
 
 	return 0;
 }

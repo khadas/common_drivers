@@ -3880,71 +3880,71 @@ static const struct mmc_host_ops meson_mmc_ops = {
 	.hs400_prepare_ddr = aml_read_tuning_para,
 };
 
-static int mmc_clktest_show(struct seq_file *s, void *data)
+static ssize_t clktest_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
 {
-	struct mmc_host	*host = s->private;
+	struct mmc_host	*host = dev_get_drvdata(dev);
 	int count = 0;
 
 	mmc_claim_host(host);
 	count = emmc_clktest(host);
 	mmc_release_host(host);
 
-	seq_puts(s, "mmc clktest done\n");
-	return 0;
+	return scnprintf(buf, PAGE_SIZE, "mmc clktest done\n");
 }
-DEFINE_SHOW_ATTRIBUTE(mmc_clktest);
+static DEVICE_ATTR_RO(clktest);
 
-static int mmc_eyetest_show(struct seq_file *s, void *data)
+static ssize_t eyetest_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
 {
-	struct mmc_host	*host = s->private;
+	struct mmc_host	*host = dev_get_drvdata(dev);
 
 	mmc_claim_host(host);
 	update_all_line_eyetest(host);
 	mmc_release_host(host);
 
-	seq_puts(s, "mmc eyetest done\n");
-	return 0;
+	return scnprintf(buf, PAGE_SIZE, "mmc eyetest done\n");
 }
-DEFINE_SHOW_ATTRIBUTE(mmc_eyetest);
+static DEVICE_ATTR_RO(eyetest);
 
-static int mmc_tx_win_show(struct seq_file *s, void *data)
+static ssize_t tx_win_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
 {
-	struct mmc_host	*host = s->private;
+	struct mmc_host	*host = dev_get_drvdata(dev);
 
 	mmc_claim_host(host);
 	scan_emmc_tx_win(host);
 	mmc_release_host(host);
 
-	seq_puts(s, "mmc tx win done\n");
-	return 0;
+	return scnprintf(buf, PAGE_SIZE, "mmc tx win done\n");
 }
-DEFINE_SHOW_ATTRIBUTE(mmc_tx_win);
+static DEVICE_ATTR_RO(tx_win);
 
-static int mmc_cmd_rx_win_show(struct seq_file *s, void *data)
+static ssize_t cmd_rx_win_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
 {
-	struct mmc_host	*host = s->private;
+	struct mmc_host	*host = dev_get_drvdata(dev);
 
 	mmc_claim_host(host);
 	scan_emmc_cmd_win(host, 0, NULL);
 	mmc_release_host(host);
 
-	seq_puts(s, "mmc cmd rx win done\n");
-	return 0;
+	return scnprintf(buf, PAGE_SIZE, "mmc cmd rx win done\n");
 }
-DEFINE_SHOW_ATTRIBUTE(mmc_cmd_rx_win);
+static DEVICE_ATTR_RO(cmd_rx_win);
 
-static int mmc_eyetestlog_show(struct seq_file *s, void *data)
+static ssize_t eyetestlog_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
 {
-	struct mmc_host	*host = s->private;
+	struct mmc_host	*host = dev_get_drvdata(dev);
 
 	mmc_claim_host(host);
 	emmc_eyetestlog(host);
 	mmc_release_host(host);
 
-	seq_puts(s, "mmc eyetestlog done\n");
-	return 0;
+	return scnprintf(buf, PAGE_SIZE, "mmc eyetestlog done\n");
 }
-DEFINE_SHOW_ATTRIBUTE(mmc_eyetestlog);
+static DEVICE_ATTR_RO(eyetestlog);
 
 /* To provide Total Write Size which is cumulative written data
  * size from Host to e-MMC. The unit is MByte.
@@ -3952,89 +3952,95 @@ DEFINE_SHOW_ATTRIBUTE(mmc_eyetestlog);
  * The Total Write Size counts total blocks written by Write Multiple
  * Block(CMD25). The other CMDs such as CMD24 or CMDQ are not counted.
  */
-static int write_size_get(void *data, u64 *val)
+static ssize_t write_size_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
 {
-	struct mmc_host *mmc = data;
-	unsigned char *buf = NULL;
+	struct mmc_host *mmc = dev_get_drvdata(dev);
+	unsigned char *buf_k = NULL;
 	u32 err;
+	u64 val;
 
-	buf = kmalloc(512, GFP_KERNEL);
-	if (!buf)
+	buf_k = kmalloc(512, GFP_KERNEL);
+	if (!buf_k)
 		return -ENOMEM;
 
 	mmc_claim_host(mmc);
-	err = single_read_scan(mmc, MMC_GEN_CMD, buf, 512, 1, 0x42535491);
-	if (err || buf[0] != 0x91 || buf[1] != 0x50) {
+	err = single_read_scan(mmc, MMC_GEN_CMD, buf_k, 512, 1, 0x42535491);
+	if (err || buf_k[0] != 0x91 || buf_k[1] != 0x50) {
 		pr_err("%s: read error", __func__);
+		mmc_release_host(mmc);
+		kfree(buf_k);
 		return -EINVAL;
 	}
 	mmc_release_host(mmc);
 
-	*val = buf[19] << 0
-		| (u64)buf[18] << 8
-		| (u64)buf[17] << 16
-		| (u64)buf[16] << 24;
-	kfree(buf);
-	return 0;
+	val = buf_k[19] << 0
+		| (u64)buf_k[18] << 8
+		| (u64)buf_k[17] << 16
+		| (u64)buf_k[16] << 24;
+	kfree(buf_k);
+
+	return scnprintf(buf, PAGE_SIZE, "%llu\n", val);
 }
-DEFINE_DEBUGFS_ATTRIBUTE(fops_write_size, write_size_get,
-			 NULL, "%llu\n");
+static DEVICE_ATTR_RO(write_size);
 
 /* Check the average erase count including average value of erase
  * count in TLC area and average value of erase count in pseudo
  * SLC area.
  */
-static int erase_count_show(struct seq_file *s, void *data)
+static ssize_t erase_count_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
 {
-	struct mmc_host	*mmc = s->private;
-	unsigned char *buf = NULL;
+	struct mmc_host	*mmc = dev_get_drvdata(dev);
+	unsigned char *buf_k = NULL;
 	u32 err, tlc, slc;
 
-	buf = kmalloc(512, GFP_KERNEL);
-	if (!buf)
+	buf_k = kmalloc(512, GFP_KERNEL);
+	if (!buf_k)
 		return -ENOMEM;
 
 	mmc_claim_host(mmc);
-	err = single_read_scan(mmc, MMC_GEN_CMD, buf, 512, 1, 0x42535493);
-	if (err || buf[0] != 0x93 || buf[1] != 0x50) {
+	err = single_read_scan(mmc, MMC_GEN_CMD, buf_k, 512, 1, 0x42535493);
+	if (err || buf_k[0] != 0x93 || buf_k[1] != 0x50) {
 		pr_err("%s: read error", __func__);
+		mmc_release_host(mmc);
+		kfree(buf_k);
 		return -EINVAL;
 	}
 
 	mmc_release_host(mmc);
-	tlc = buf[27] << 0
-		| (u32)buf[26] << 8
-		| (u32)buf[25] << 16
-		| (u32)buf[24] << 24;
+	tlc = buf_k[27] << 0
+		| (u32)buf_k[26] << 8
+		| (u32)buf_k[25] << 16
+		| (u32)buf_k[24] << 24;
 
-	slc = buf[43] << 0
-		| (u32)buf[42] << 8
-		| (u32)buf[41] << 16
-		| (u32)buf[40] << 24;
+	slc = buf_k[43] << 0
+		| (u32)buf_k[42] << 8
+		| (u32)buf_k[41] << 16
+		| (u32)buf_k[40] << 24;
+	kfree(buf_k);
 
-	seq_printf(s, "tlc: 0x%x slc: 0x%x", tlc, slc);
-	seq_putc(s, '\n');
-	kfree(buf);
-	return 0;
+	return sprintf(buf, "tlc: 0x%08x slc: 0x%08x\n", tlc, slc);
 }
-DEFINE_SHOW_ATTRIBUTE(erase_count);
+static DEVICE_ATTR_RO(erase_count);
 
-static int mmc_rw_info_start_show(struct seq_file *s, void *data)
+static ssize_t rw_info_start_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
 {
-	struct mmc_host	*mmc = s->private;
+	struct mmc_host	*mmc = dev_get_drvdata(dev);
 	struct meson_host *host = mmc_priv(mmc);
 
 	host->mmc_stat_debug = 1;
 	memset(&host->mmc_stat, 0, sizeof(struct mmc_stat_t));
 
-	seq_puts(s, "mmc rw info start ....\n");
-	return 0;
+	return scnprintf(buf, PAGE_SIZE, "mmc rw info start ....\n");
 }
-DEFINE_SHOW_ATTRIBUTE(mmc_rw_info_start);
+static DEVICE_ATTR_RO(rw_info_start);
 
-static int mmc_rw_info_end_show(struct seq_file *s, void *data)
+static ssize_t rw_info_end_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
 {
-	struct mmc_host	*mmc = s->private;
+	struct mmc_host	*mmc = dev_get_drvdata(dev);
 	struct meson_host *host = mmc_priv(mmc);
 
 	host->mmc_stat_debug = 0;
@@ -4048,10 +4054,19 @@ static int mmc_rw_info_end_show(struct seq_file *s, void *data)
 	pr_info("total write data: %llu(byte)\n",
 		host->mmc_stat.w_total_cnt);
 
-	seq_puts(s, "mmc rw info end done.\n");
-	return 0;
+	return scnprintf(buf, PAGE_SIZE, "mmc rw info end done.\n");
 }
-DEFINE_SHOW_ATTRIBUTE(mmc_rw_info_end);
+static DEVICE_ATTR_RO(rw_info_end);
+
+static ssize_t clock_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct mmc_host	*mmc = dev_get_drvdata(dev);
+
+	return scnprintf(buf, PAGE_SIZE, "[%s]actual clock:%u(HZ)\n",
+			mmc_hostname(mmc), mmc->actual_clock);
+}
+static DEVICE_ATTR_RO(clock);
 
 static int card_proc_show(struct seq_file *m, void *v)
 {
@@ -4143,6 +4158,7 @@ static int meson_mmc_probe(struct platform_device *pdev)
 	struct mmc_host *mmc;
 	int ret;
 	u32 cali_blk_cnt;
+	char name[32] = {};
 
 	mmc = mmc_alloc_host(sizeof(struct meson_host), &pdev->dev);
 	if (!mmc)
@@ -4434,32 +4450,54 @@ static int meson_mmc_probe(struct platform_device *pdev)
 		schedule_delayed_work(&host->dtbkey, 50);
 	}
 
-#if IS_ENABLED(CONFIG_DEBUG_FS)
-	if (mmc->debugfs_root && aml_card_type_mmc(host)) {
-		host->debugfs_root = debugfs_create_dir(dev_name(&pdev->dev), mmc->debugfs_root);
-		if (IS_ERR_OR_NULL(host->debugfs_root))
-			pr_err("mmc debugfs creat failed\n");
-
-		debugfs_create_file("clktest", 0400, host->debugfs_root, mmc,
-				&mmc_clktest_fops);
-		debugfs_create_file("eyetest", 0400, host->debugfs_root, mmc,
-				&mmc_eyetest_fops);
-		debugfs_create_file("eyetestlog", 0400, host->debugfs_root, mmc,
-				&mmc_eyetestlog_fops);
-		debugfs_create_file("tx_win", 0400, host->debugfs_root, mmc,
-				&mmc_tx_win_fops);
-		debugfs_create_file("cmd_rx_win", 0400, host->debugfs_root, mmc,
-				&mmc_cmd_rx_win_fops);
-		debugfs_create_file("write_size", 0400, host->debugfs_root, mmc,
-				&fops_write_size);
-		debugfs_create_file("erase_count", 0400, host->debugfs_root,
-				mmc, &erase_count_fops);
-		debugfs_create_file("rw_info_start", 0400, host->debugfs_root,
-				mmc, &mmc_rw_info_start_fops);
-		debugfs_create_file("rw_info_end", 0400, host->debugfs_root,
-				mmc, &mmc_rw_info_end_fops);
+	snprintf(name, sizeof(name), "aml_mmc%d", mmc->index);
+	host->aml_mmc_class = class_create(name);
+	if (ret) {
+		pr_info("[%s] can't create aml_mmc_class file .\n", __func__);
+		return PTR_ERR(host->aml_mmc_class);
 	}
-#endif
+
+	host->aml_mmc_dev = device_create(host->aml_mmc_class,
+			&pdev->dev, 0, mmc, "host%d", mmc->index);
+	if (IS_ERR(host->aml_mmc_dev)) {
+		pr_err("[%s] Failed to create device mmc dev\n", __func__);
+		return PTR_ERR(host->aml_mmc_dev);
+	}
+
+	dev_set_drvdata(host->aml_mmc_dev, mmc);
+
+	ret = device_create_file(host->aml_mmc_dev, &dev_attr_clktest);
+	if (ret)
+		dev_err(&pdev->dev, "Failed to create clktest\n");
+	ret = device_create_file(host->aml_mmc_dev, &dev_attr_eyetest);
+	if (ret)
+		dev_err(&pdev->dev, "Failed to create eyetest\n");
+	ret = device_create_file(host->aml_mmc_dev, &dev_attr_clock);
+	if (ret)
+		dev_err(&pdev->dev, "Failed to create mmc clk\n");
+	if (aml_card_type_mmc(host)) {
+		ret = device_create_file(host->aml_mmc_dev, &dev_attr_tx_win);
+		if (ret)
+			dev_err(&pdev->dev, "Failed to create tx_win\n");
+		ret = device_create_file(host->aml_mmc_dev, &dev_attr_cmd_rx_win);
+		if (ret)
+			dev_err(&pdev->dev, "Failed to create cmd_rx_win\n");
+		ret = device_create_file(host->aml_mmc_dev, &dev_attr_write_size);
+		if (ret)
+			dev_err(&pdev->dev, "Failed to create write size\n");
+		ret = device_create_file(host->aml_mmc_dev, &dev_attr_erase_count);
+		if (ret)
+			dev_err(&pdev->dev, "Failed to create erase count\n");
+		ret = device_create_file(host->aml_mmc_dev,
+				&dev_attr_rw_info_start);
+		if (ret)
+			dev_err(&pdev->dev, "Failed to create rw attr\n");
+		ret = device_create_file(host->aml_mmc_dev,
+				&dev_attr_rw_info_end);
+		if (ret)
+			dev_err(&pdev->dev, "Failed to create rw attr\n");
+	}
+
 	if (device_property_read_u32(host->dev, "cali_blk_cnt", &cali_blk_cnt) < 0)
 		cali_blk_cnt = CALI_BLK_CNT;
 	host->blk_test = devm_kzalloc(host->dev,
@@ -4510,6 +4548,19 @@ static void meson_mmc_remove(struct platform_device *pdev)
 	if (!host->dram_access_quirk)
 		dma_free_coherent(host->dev, host->bounce_buf_size,
 				  host->bounce_buf, host->bounce_dma_addr);
+
+	device_remove_file(host->aml_mmc_dev, &dev_attr_rw_info_end);
+	device_remove_file(host->aml_mmc_dev, &dev_attr_rw_info_start);
+	device_remove_file(host->aml_mmc_dev, &dev_attr_erase_count);
+	device_remove_file(host->aml_mmc_dev, &dev_attr_write_size);
+	device_remove_file(host->aml_mmc_dev, &dev_attr_cmd_rx_win);
+	device_remove_file(host->aml_mmc_dev, &dev_attr_tx_win);
+	device_remove_file(host->aml_mmc_dev, &dev_attr_eyetestlog);
+	device_remove_file(host->aml_mmc_dev, &dev_attr_clktest);
+	device_remove_file(host->aml_mmc_dev, &dev_attr_clock);
+	device_destroy(host->aml_mmc_class, 0);
+	class_destroy(host->aml_mmc_class);
+	host->aml_mmc_class = NULL;
 
 	clk_disable_unprepare(host->mmc_clk);
 	clk_disable_unprepare(host->core_clk);

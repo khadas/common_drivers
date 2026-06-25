@@ -31,6 +31,7 @@ struct	es8389_private {
 	int dmic;
 	u8 mclk_src;
 	enum snd_soc_bias_level bias_level;
+	bool headphone_mute;
 };
 
 static bool es8389_volatile_register(struct device *dev,
@@ -182,6 +183,35 @@ static const struct snd_kcontrol_new es8389_adc_mixer_controls[] = {
 	SOC_DAPM_SINGLE("DACR ADCR Mixer", ES8389_ADC_RESET_REG31, 6, 1, 0),
 };
 
+static int Headphone_mute_get(struct snd_kcontrol *kcontrol,
+			  struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
+	struct es8389_private *es8389 = snd_soc_component_get_drvdata(component);
+
+	ucontrol->value.integer.value[0] = es8389->headphone_mute;
+	return 0;
+}
+
+static int Headphone_mute_set(struct snd_kcontrol *kcontrol,
+			  struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
+	struct es8389_private *es8389 = snd_soc_component_get_drvdata(component);
+	int value = ucontrol->value.integer.value[0];
+
+	if (value) {
+		regmap_update_bits(es8389->regmap, ES8389_DAC_REG40, 0x03, 0x03);
+	} else {
+		regmap_write(es8389->regmap, ES8389_CSM_JUMP_REG10, 0xE4);
+		regmap_write(es8389->regmap, ES8389_ADC_EN_REG64, 0x8F);
+		regmap_update_bits(es8389->regmap, ES8389_DAC_REG40, 0x03, 0x00);
+	}
+
+	es8389->headphone_mute = value;
+	return 0;
+}
+
 static const struct snd_kcontrol_new es8389_snd_controls[] = {
 	SOC_SINGLE_TLV("ADCL Capture Volume", ES8389_ADCL_VOL_REG27, 0, 0xFF, 0, adc_vol_tlv),
 	SOC_SINGLE_TLV("ADCR Capture Volume", ES8389_ADCR_VOL_REG28, 0, 0xFF, 0, adc_vol_tlv),
@@ -211,6 +241,8 @@ static const struct snd_kcontrol_new es8389_snd_controls[] = {
 
 	SOC_SINGLE("ADCL CF TO ADCR", ES8389_ADC_MODE_REG23, 4, 1, 0),
 	SOC_SINGLE("ADCR CF TO ADCL", ES8389_ADC_MODE_REG23, 5, 1, 0),
+
+	SOC_SINGLE_BOOL_EXT("Headphone mute", 0, Headphone_mute_get, Headphone_mute_set),
 };
 
 static const struct snd_soc_dapm_widget es8389_dapm_widgets[] = {
@@ -703,9 +735,9 @@ static int es8389_mute(struct snd_soc_dai *dai, int mute, int direction)
 		regmap_write(es8389->regmap, ES8389_CSM_JUMP_REG10, 0xE4);
 		regmap_write(es8389->regmap, ES8389_ADC_EN_REG64, 0x8F);
 		if (direction == SNDRV_PCM_STREAM_PLAYBACK) {
-			regmap_update_bits(es8389->regmap, ES8389_DAC_REG40,
+			if (!es8389->headphone_mute)
+				regmap_update_bits(es8389->regmap, ES8389_DAC_REG40,
 						0x03, 0x00);
-
 		} else {
 			regmap_update_bits(es8389->regmap, ES8389_ADC_REG20,
 						0x03, 0x00);
@@ -829,6 +861,9 @@ static void es8389_init(struct snd_soc_component *codec)
 
 	regmap_update_bits(es8389->regmap, ES8389_ADC_REG20, 0x03, 0x03);
 	regmap_update_bits(es8389->regmap, ES8389_DAC_REG40, 0x03, 0x03);
+	/* -6dB, 500mVrms */
+	regmap_update_bits(es8389->regmap, ES8389_DACL_VOL_REG46, 0xFF, 0xB3);
+	regmap_update_bits(es8389->regmap, ES8389_DACR_VOL_REG47, 0xFF, 0xB3);
 
 	//es8389_set_bias_level(codec, SND_SOC_BIAS_STANDBY);
 }

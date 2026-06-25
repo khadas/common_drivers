@@ -308,6 +308,10 @@ const struct regmap_config meson_sar_adc_regmap_config_g12a = {
 	.val_bits = 32,
 	.reg_stride = 4,
 	.max_register = MESON_SAR_ADC_CHNL67,
+#if IS_ENABLED(CONFIG_PREEMPT_RT)
+	.fast_io = true,
+	.use_raw_spinlock = true,
+#endif
 };
 
 #ifndef CONFIG_AMLOGIC_REMOVE_OLD

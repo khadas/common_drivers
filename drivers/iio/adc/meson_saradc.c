@@ -192,6 +192,10 @@ const struct regmap_config meson_sar_adc_regmap_config = {
 	.reg_bits = 8,
 	.val_bits = 32,
 	.reg_stride = 4,
+#if IS_ENABLED(CONFIG_PREEMPT_RT)
+	.fast_io = true,
+	.use_raw_spinlock = true,
+#endif
 };
 
 static bool meson_sar_adc_pm_runtime_supported(struct iio_dev *indio_dev)

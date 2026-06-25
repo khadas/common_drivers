@@ -631,6 +631,10 @@ static const struct regmap_config amlogic_saradc_regmap_config = {
 	.reg_bits = 32,
 	.val_bits = 32,
 	.reg_stride = 4,
+#if IS_ENABLED(CONFIG_PREEMPT_RT)
+	.fast_io = true,
+	.use_raw_spinlock = true,
+#endif
 };
 
 static const struct of_device_id amlogic_saradc_of_match[] = {

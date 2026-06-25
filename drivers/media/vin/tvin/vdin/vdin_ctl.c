@@ -1846,31 +1846,28 @@ void vdin_change_matrix_hdr_a9(struct vdin_dev_s *devp, u32 matrix_csc)
 //		wr_bits(offset, VDIN_MATRIX_CTRL, 0,
 //			VDIN_MATRIX_COEF_INDEX_BIT, VDIN_MATRIX_COEF_INDEX_WID);
 
-		wr(offset,
-		   VDIN1_A9_HDR2_MATRIXI_PRE_OFFSET0_1, matrix_tbl->pre_offset0_1);
-		wr(offset,
-		   VDIN1_A9_HDR2_MATRIXI_PRE_OFFSET2, matrix_tbl->pre_offset2);
-		wr(offset, VDIN1_A9_HDR2_MATRIXI_COEF00_01, matrix_tbl->coef00_01);
-		wr(offset, VDIN1_A9_HDR2_MATRIXI_COEF02_10, matrix_tbl->coef02_10);
-		wr(offset, VDIN1_A9_HDR2_MATRIXI_COEF11_12, matrix_tbl->coef11_12);
-		wr(offset, VDIN1_A9_HDR2_MATRIXI_COEF20_21, matrix_tbl->coef20_21);
-		wr(offset, VDIN1_A9_HDR2_MATRIXI_COEF22, matrix_tbl->coef22);
-		wr(offset, VDIN1_A9_HDR2_MATRIXI_OFFSET0_1,
-		   matrix_tbl->post_offset0_1);
-		wr(offset, VDIN1_A9_HDR2_MATRIXI_OFFSET2, matrix_tbl->post_offset2);
-		wr_bits(offset, VDIN1_A9_HDR2_MATRIXI_EN_CTRL, 1, 0, 1);
-		wr_bits(offset, VDIN1_A9_HDR2_CTRL, 1, 13, 1);
+		wr(0, VDIN1_A9_HDR2_MATRIXI_PRE_OFFSET0_1, matrix_tbl->pre_offset0_1);
+		wr(0, VDIN1_A9_HDR2_MATRIXI_PRE_OFFSET2, matrix_tbl->pre_offset2);
+		wr(0, VDIN1_A9_HDR2_MATRIXI_COEF00_01, matrix_tbl->coef00_01);
+		wr(0, VDIN1_A9_HDR2_MATRIXI_COEF02_10, matrix_tbl->coef02_10);
+		wr(0, VDIN1_A9_HDR2_MATRIXI_COEF11_12, matrix_tbl->coef11_12);
+		wr(0, VDIN1_A9_HDR2_MATRIXI_COEF20_21, matrix_tbl->coef20_21);
+		wr(0, VDIN1_A9_HDR2_MATRIXI_COEF22, matrix_tbl->coef22);
+		wr(0, VDIN1_A9_HDR2_MATRIXI_OFFSET0_1, matrix_tbl->post_offset0_1);
+		wr(0, VDIN1_A9_HDR2_MATRIXI_OFFSET2, matrix_tbl->post_offset2);
+		wr_bits(0, VDIN1_A9_HDR2_MATRIXI_EN_CTRL, 1, 0, 1);
+		wr_bits(0, VDIN1_A9_HDR2_CTRL, 1, 13, 1);
 		if (vdin_is_convert_to_rgb(devp->format_convert)) {
-			wr_bits(offset, VDIN1_A9_HDR2_MATRIXO_EN_CTRL, 0, 0, 1);
-			wr_bits(offset, VDIN1_A9_HDR2_CTRL, 1, 17, 1);
+			wr_bits(0, VDIN1_A9_HDR2_MATRIXO_EN_CTRL, 0, 0, 1);
+			wr_bits(0, VDIN1_A9_HDR2_CTRL, 1, 17, 1);
 		} else if (vdin_is_convert_to_yuv(devp->format_convert)) {
-			wr_bits(offset, VDIN1_A9_HDR2_MATRIXO_EN_CTRL, 1, 0, 1);
-			wr_bits(offset, VDIN1_A9_HDR2_CTRL, 0, 17, 1);
+			wr_bits(0, VDIN1_A9_HDR2_MATRIXO_EN_CTRL, 1, 0, 1);
+			wr_bits(0, VDIN1_A9_HDR2_CTRL, 0, 17, 1);
 		}
 		if (vdin_is_rgb_input(devp->prop.color_format))
-			wr_bits(offset, VDIN1_A9_HDR2_CTRL, 0, 4, 1);
+			wr_bits(0, VDIN1_A9_HDR2_CTRL, 0, 4, 1);
 		else
-			wr_bits(offset, VDIN1_A9_HDR2_CTRL, 1, 4, 1);
+			wr_bits(0, VDIN1_A9_HDR2_CTRL, 1, 4, 1);
 //		wr_bits(offset, VDIN_MATRIX_CTRL, 0,
 //			VDIN_MATRIX0_BYPASS_BIT, VDIN_MATRIX0_BYPASS_WID);
 //		wr_bits(offset, VDIN_MATRIX_CTRL, 1,

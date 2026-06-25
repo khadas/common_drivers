@@ -759,6 +759,7 @@ struct vdin_debug_s {
 	bool force_bypass_tunnel;
 	bool force_descramble;
 	bool force_fmt_for_dct;
+	bool force_cfmt;
 	bool conversion;
 	bool ip_pat_en;
 	bool invalid_input_en;

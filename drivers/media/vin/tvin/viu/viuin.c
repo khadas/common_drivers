@@ -171,6 +171,10 @@ static unsigned short open_cnt;
 
 static unsigned int viu_dbg_en;
 
+struct viu_debug_s {
+	bool force_cfmt;
+};
+
 struct viuin_s {
 	unsigned int flag;
 	struct device *dev;
@@ -181,6 +185,7 @@ struct viuin_s {
 	struct tvin_frontend_s frontend;
 	struct vdin_parm_s parm;
 	unsigned int enc_info_addr;
+	struct viu_debug_s debug;
 };
 
 static inline u32 rd_viu(u32 reg)
@@ -836,23 +841,20 @@ void viu_parse_param(char *buf_orig, char **parm)
 	}
 }
 
+static void viu_dump_state(struct viuin_s *devp)
+{
+	pr_info("vsync_enter_line curr:%d max:%d min_thr:%d max_thr:%d\n",
+		vsync_enter_line_curr, vsync_enter_line_max,
+		vsync_enter_line_min_threshold, vsync_enter_line_max_threshold);
+	pr_info("viu_dbg_en: %d\n", viu_dbg_en);
+	pr_info("force_cfmt: %d\n", devp->debug.force_cfmt);
+}
+
 static ssize_t viu_param_show(struct device *dev,
 			       struct device_attribute *attr,
 			       char *buf)
 {
-	int len = 0;
-	struct viuin_s *devp;
-
-	devp = dev_get_drvdata(dev);
-
-	len += sprintf(buf + len, "vsync_enter_line_curr = %d\n",
-		       vsync_enter_line_curr);
-	len += sprintf(buf + len, "vsync_enter_line_max = %d\n",
-		       vsync_enter_line_max);
-	len += sprintf(buf + len, "vsync_enter_line_max_threshold = %d\n",
-		       vsync_enter_line_max_threshold);
-	len += sprintf(buf + len, "vsync_enter_line_min_threshold = %d\n",
-		       vsync_enter_line_min_threshold);
+	ssize_t len = 0;
 
 	return len;
 }
@@ -864,6 +866,7 @@ static ssize_t viu_param_store(struct device *dev,
 	char *buf_orig, *parm[47] = {NULL};
 	long val = 0;
 	struct viuin_s *devp;
+	int err = 0;
 
 	devp = dev_get_drvdata(dev);
 
@@ -874,44 +877,55 @@ static ssize_t viu_param_store(struct device *dev,
 
 	if (!strcmp(parm[0], "vsync_enter_line_curr")) {
 		if (!parm[1]) {
-			pr_err("miss parameters .\n");
+			err = -1;
+			goto error;
 		} else if (kstrtoul(parm[1], 0, &val) == 0) {
 			vsync_enter_line_curr = val;
-			pr_info("vsync_enter_line_curr: %d\n", vsync_enter_line_curr);
 		}
 	} else if (!strcmp(parm[0], "vsync_enter_line_max_threshold")) {
 		if (!parm[1]) {
-			pr_err("miss parameters .\n");
+			err = -2;
+			goto error;
 		} else if (kstrtoul(parm[1], 0, &val) == 0) {
 			vsync_enter_line_max_threshold = val;
-			pr_info("vsync_enter_line_max_threshold: %d\n",
-				vsync_enter_line_max_threshold);
 		}
 	} else if (!strcmp(parm[0], "vsync_enter_line_min_threshold")) {
 		if (!parm[1]) {
-			pr_err("miss parameters .\n");
+			err = -3;
+			goto error;
 		} else if (kstrtoul(parm[1], 0, &val) == 0) {
 			vsync_enter_line_min_threshold = val;
-			pr_info("vsync_enter_line_min_threshold: %d\n",
-				vsync_enter_line_min_threshold);
 		}
 	} else if (!strcmp(parm[0], "vsync_enter_line_max")) {
 		if (!parm[1]) {
-			pr_err("miss parameters .\n");
+			err = -4;
+			goto error;
 		} else if (kstrtoul(parm[1], 0, &val) == 0) {
 			vsync_enter_line_max = val;
-			pr_info("vsync_enter_line_max: %d\n", vsync_enter_line_max);
 		}
 	} else if (!strcmp(parm[0], "viu_dbg_en")) {
 		if (!parm[1]) {
-			pr_err("miss parameters .\n");
+			err = -5;
+			goto error;
 		} else if (kstrtoul(parm[1], 0, &val) == 0) {
 			viu_dbg_en = val;
-			pr_info("viu_dbg_en: %d\n", viu_dbg_en);
 		}
+	} else if (!strcmp(parm[0], "force_cfmt")) {
+		if (!parm[1]) {
+			err = -6;
+			goto error;
+		} else if (kstrtoul(parm[1], 0, &val) == 0) {
+			devp->debug.force_cfmt = val;
+		}
+	} else if (!strcmp(parm[0], "state")) {
+		viu_dump_state(devp);
 	}
 
 	return len;
+error:
+	pr_err("viu set param error: %d\n", err);
+	return len;
+
 }
 static DEVICE_ATTR_RW(viu_param);
 
@@ -1286,7 +1300,8 @@ static void viuin_sig_property(struct tvin_frontend_s *fe,
 		prop->color_format = devp->parm.cfmt;
 		break;
 	}
-
+	if (devp->debug.force_cfmt)
+		prop->color_format = devp->parm.cfmt;
 	prop->dest_cfmt = devp->parm.dfmt;
 	prop->decimation_ratio = 0;
 }

@@ -958,7 +958,7 @@
 };
 
 &i2c3 {
-	status = "okay";
+	status = "disabled";
 	pinctrl-names="default", "sleep";
 	pinctrl-0=<&i2c3_pins4>;
 	pinctrl-1=<&i2c3_pins4_sleep>;
@@ -1166,7 +1166,7 @@
 };
 
 &i2c6 {
-	status = "okay";
+	status = "disabled";
 	pinctrl-0=<&i2c6_pins2>;
 	pinctrl-names="default";
 	clock-frequency = <400000>;
@@ -1662,7 +1662,7 @@
 };
 
 &ir {
-	status = "okay";
+	status = "disabled";
 	pinctrl-0 = <&remote_pins>;
 	pinctrl-names = "default";
 	map = <&custom_maps_linux>;
@@ -1892,7 +1892,7 @@
 &pwm_j {
 	pinctrl-0 = <&pwm_j_pins1>;
 	pinctrl-names = "default";
-	status = "okay";
+	status = "disabled";
 };
 
 &pwm_k {
@@ -1907,7 +1907,7 @@
 };
 
 &uart_AO_E {
-	status = "okay";
+	status = "disabled";
 	pinctrl-names = "default";
 	pinctrl-0 = <&e_ao_uart_pins>;
 };
@@ -1981,20 +1981,19 @@
 };
 
 &spdifa {
-
-		pinctrl-names = "spdif_pins",
-			"spdif_pins_mute";
-		pinctrl-0 = <&spdifout_a>;
-		pinctrl-1 = <&spdifout_a_mute>;
-		/*
-		 * 0: tdmout_a;
-		 * 1: tdmout_b;
-		 * 2: tdmout_c;
-		 * 3: spdifout;
-		 * 4: spdifout_b;
-		 * 5: earc;
-		 */
-		samesource_sel = <5>;
+//	pinctrl-names = "spdif_pins",
+//		"spdif_pins_mute";
+//	pinctrl-0 = <&spdifout_a>;
+//	pinctrl-1 = <&spdifout_a_mute>;
+	/*
+	 * 0: tdmout_a;
+	 * 1: tdmout_b;
+	 * 2: tdmout_c;
+	 * 3: spdifout;
+	 * 4: spdifout_b;
+	 * 5: earc;
+	 */
+	samesource_sel = <5>;
 };
 
 &vddgpu {

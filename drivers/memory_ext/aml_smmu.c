@@ -54,7 +54,6 @@
 #include <linux/proc_fs.h>
 
 #include "arm-smmu-v3.h"
-
 /* An SMMUv3 instance */
 /* come from drivers/iommu/arm/arm-smmu-v3/arm-smmu-v3.h */
 struct aml_smmu_device {
@@ -99,62 +98,40 @@ struct aml_smmu_device {
 	struct mutex			streams_mutex;
 };
 
-struct aml_iommu_group {
-	struct kobject kobj;
-	struct kobject *devices_kobj;
-	struct list_head devices;
-	struct xarray pasid_array;
-	struct mutex mutex;
-	void *iommu_data;
-	void (*iommu_data_release)(void *iommu_data);
-	char *name;
-	int id;
-	struct iommu_domain *default_domain;
-	struct iommu_domain *blocking_domain;
-	struct iommu_domain *domain;
-	struct list_head entry;
-	unsigned int owner_cnt;
-	void *owner;
-};
-
-struct aml_iommu_group *aml_global_group;
 static const struct dma_map_ops aml_pcie_dma_ops;
 
 static struct iommu_device *aml_smmu_add_device(struct device *dev)
 {
-	return 0;
+	dev->dma_ops = &aml_pcie_dma_ops;
+	if (!dev->dma_mask) {
+		dev->dma_mask = &dev->coherent_dma_mask;
+		dev->coherent_dma_mask = DMA_BIT_MASK(64);
+		if (dev->bus_dma_limit)
+			dev->coherent_dma_mask = min(dev->coherent_dma_mask, dev->bus_dma_limit);
+	}
+
+	return ERR_PTR(-ENODEV);
 }
 
 static int aml_smmu_of_xlate(struct device *dev, const struct of_phandle_args *args)
 {
-	dev->iommu_group = (struct iommu_group *)aml_global_group;
 #ifdef CONFIG_ARCH_HAS_DMA_OPS
 	dev->dma_ops = &aml_pcie_dma_ops;
 #endif
 
-	return 0;
+	if (!dev->dma_mask) {
+		dev->dma_mask = &dev->coherent_dma_mask;
+		dev->coherent_dma_mask = DMA_BIT_MASK(64);
+		if (dev->bus_dma_limit)
+			dev->coherent_dma_mask = min(dev->coherent_dma_mask, dev->bus_dma_limit);
+	}
+
+	return -ENODEV;
 }
 
 static struct iommu_group *aml_smmu_device_group(struct device *dev)
 {
-	struct aml_iommu_group *group;
-
-	/*
-	 * We don't support devices sharing stream IDs other than PCI RID
-	 * aliases, since the necessary ID-to-device lookup becomes rather
-	 * impractical given a potential sparse 32-bit stream ID space.
-	 */
-	/*
-	 *if (dev_is_pci(dev))
-	 *	group = pci_device_group(dev);
-	 *else
-	 *	group = generic_device_group(dev);
-	 */
-	group = kzalloc(sizeof(*group), GFP_KERNEL);
-	if (!group)
-		return ERR_PTR(-ENOMEM);
-
-	return (struct iommu_group *)group;
+	return ERR_PTR(-ENODEV);
 }
 
 static int aml_smmu_attach_dev(struct iommu_domain *domain, struct device *dev)
@@ -266,10 +243,6 @@ pgprot_t (*aml_dma_pgprot)(struct device *dev, pgprot_t prot, unsigned long attr
 unsigned long aml_max_pfn;
 
 u64 aml_zone_dma_limit __ro_after_init = DMA_BIT_MASK(24);
-
-static struct kprobe kp_iommu_probe_device = {
-	.symbol_name	= "iommu_probe_device",
-};
 
 /*
  * We need to save away the original address corresponding to a mapped entry
@@ -1164,11 +1137,6 @@ static int aml_smmu_device_dt_probe(struct platform_device *pdev,
 	return ret;
 }
 
-void set_dma_ops_hook(void *data, struct device *dev)
-{
-	set_dma_ops(dev, &aml_pcie_dma_ops);
-}
-
 static void *get_symbol_addr(const char *symbol_name)
 {
 	struct kprobe kp = {
@@ -1185,25 +1153,6 @@ static void *get_symbol_addr(const char *symbol_name)
 	unregister_kprobe(&kp);
 
 	return kp.addr;
-}
-
-const struct iommu_ops *aml_iommu_probe_device(struct fwnode_handle *fwnode)
-{
-	return 0;
-}
-
-static int __nocfi __kprobes iommu_probe_device_handler_post(struct kprobe *p, struct pt_regs *regs)
-{
-	struct device *dev = (struct device *)regs->regs[0];
-
-	if (dev->iommu_group == (struct iommu_group *)aml_global_group) {
-		instruction_pointer_set(regs, (unsigned long)aml_iommu_probe_device);
-
-		//no need continue do single-step
-		return 1;
-	} else {
-		return 0;
-	}
 }
 
 static unsigned long get_max_pfn(void)
@@ -1227,142 +1176,12 @@ static unsigned long get_max_pfn(void)
 
 static struct reserved_mem *g_rmem1;
 
-static int __nocfi aml_smmu_symbol_init(void *data)
-{
-	int ret;
-	resource_size_t ioaddr;
-	struct aml_smmu_device *smmu;
-	struct platform_device *pdev = (struct platform_device *)data;
-	struct device *dev = &pdev->dev;
-	struct reserved_mem *rmem = NULL;
-	struct device_node *mem_node;
-	u32 handle;
-
-	smmu = devm_kzalloc(dev, sizeof(*smmu), GFP_KERNEL);
-	if (!smmu) {
-		dev_err(dev, "failed to allocate amlogic smmu\n");
-		return -ENOMEM;
-	}
-
-	smmu->dev = dev;
-
-	aml_dma_common_free_remap = (void (*)(void *cpu_addr,
-				size_t size))get_symbol_addr("dma_common_free_remap");
-	aml_set_memory_encrypted = (int (*)(unsigned long addr,
-				int numpages))get_symbol_addr("set_memory_encrypted");
-#ifdef CONFIG_DMA_DIRECT_REMAP
-	aml_dma_common_contiguous_remap = (void * (*)(struct page *page, size_t size,
-		pgprot_t prot, const void *caller))get_symbol_addr("dma_common_contiguous_remap");
-#endif
-	aml_arch_dma_prep_coherent = (void (*)(struct page *page,
-				size_t size))get_symbol_addr("arch_dma_prep_coherent");
-	aml_dma_alloc_from_contiguous = (struct page * (*)(struct device *dev, size_t count,
-		unsigned int align, bool no_warn))get_symbol_addr("dma_alloc_from_contiguous");
-	aml_arch_sync_dma_for_device = (void (*)(phys_addr_t paddr, size_t size,
-		enum dma_data_direction dir))get_symbol_addr("arch_sync_dma_for_device");
-	aml_arch_sync_dma_for_cpu = (void (*)(phys_addr_t paddr, size_t size,
-		enum dma_data_direction dir))get_symbol_addr("arch_sync_dma_for_cpu");
-	_aml_dma_direct_free = (void (*)(struct device *dev, size_t size, void *cpu_addr,
-		dma_addr_t dma_addr, unsigned long attrs))get_symbol_addr("dma_direct_free");
-	_aml_dma_direct_alloc = (void *(*)(struct device *dev, size_t size, dma_addr_t *dma_handle,
-		gfp_t gfp, unsigned long attrs))get_symbol_addr("dma_direct_alloc");
-	aml_dma_mmap_from_dev_coherent = (int (*)(struct device *dev, struct vm_area_struct *vma,
-		void *vaddr, size_t size, int *ret))get_symbol_addr("dma_mmap_from_dev_coherent");
-#ifdef CONFIG_MMU
-	aml_dma_pgprot = (pgprot_t (*)(struct device *dev, pgprot_t prot,
-				unsigned long attrs))get_symbol_addr("dma_pgprot");
-#endif
-
-	kp_iommu_probe_device.pre_handler = iommu_probe_device_handler_post;
-	ret = register_kprobe(&kp_iommu_probe_device);
-	if (ret < 0) {
-		pr_err("register_kprobe device failed, returned %d\n", ret);
-		return ret;
-	}
-
-	aml_max_pfn = get_max_pfn();
-	pr_info("aml_max_pfn: %lx\n", aml_max_pfn);
-
-	/* Record our private device structure */
-	platform_set_drvdata(pdev, smmu);
-
-	ret = iommu_device_sysfs_add(&smmu->iommu, dev, NULL,
-				     "smmu3.%pa", &ioaddr);
-	if (ret)
-		return ret;
-
-	ret = iommu_device_register(&smmu->iommu, &aml_smmu_ops, dev);
-	if (ret) {
-		dev_err(dev, "Failed to register iommu\n");
-		return ret;
-	}
-
-	ret = of_reserved_mem_device_init(dev);
-	if (ret) {
-		dev_err(dev, "reserve memory init fail:%d\n", ret);
-		return ret;
-	}
-
-	mem_node = of_parse_phandle(dev->of_node, "memory-region", 0);
-	if (!mem_node) {
-		dev_err(dev, "parse memory region failed.\n");
-		return -1;
-	}
-
-	ret = of_property_read_u64(mem_node, "swiotlb-size", &aml_swiotlb_size);
-	if (ret) {
-		dev_err(dev, "Failed to parse swiotlb-size: %d\n", ret);
-		return -1;
-	}
-	ret = of_property_read_u64(mem_node, "atomic-size", &atomic_pool_size);
-	if (ret) {
-		dev_err(dev, "Failed to parse atomic-size: %d\n", ret);
-		return -1;
-	}
-	pr_info("aml_swiotlb_size = %lluKB, atomic_pool_size = %lluKB\n",
-		aml_swiotlb_size / SZ_1K, atomic_pool_size / SZ_1K);
-	rmem = of_reserved_mem_lookup(mem_node);
-	of_node_put(mem_node);
-
-	if (rmem) {
-		if (aml_swiotlb_size + atomic_pool_size > rmem->size) {
-			dev_err(dev, "cma pool config error. %llu\n", rmem->size);
-			return -1;
-		}
-
-		dev_info(dev, "tee protect memory: %lu MiB at 0x%lx\n",
-				(unsigned long)rmem->size / SZ_1M, (unsigned long)rmem->base);
-		ret = tee_protect_mem(TEE_MEM_TYPE_PCIE, 0,
-				rmem->base, rmem->size, &handle);
-		if (ret) {
-			dev_err(dev, "pcie tee mem protect fail: 0x%x\n", ret);
-			return -1;
-		}
-	} else {
-		dev_err(dev, "Can't get reserve memory region\n");
-		return -1;
-	}
-
-	g_rmem1 = rmem;
-	pcie_swiotlb_init(dev);
-	aml_dma_atomic_pool_init(dev);
-
-	aml_global_group = kzalloc(sizeof(*aml_global_group), GFP_KERNEL);
-	if (!aml_global_group)
-		return -1;
-	mutex_init(&aml_global_group->mutex);
-	aml_global_group->default_domain = kzalloc(sizeof(*aml_global_group->default_domain),
-						GFP_KERNEL);
-
-	return 0;
-}
-
 static int d_smmu_show(struct seq_file *m, void *arg)
 {
 	char *buf = kzalloc(256, GFP_KERNEL);
 
 	if (!buf)
-		return -1;
+		return -EINVAL;
 
 	/* update only once */
 	sprintf(buf, "total %lu (slots), used %lu (slots), max: %lu\n",
@@ -1391,6 +1210,30 @@ static int __nocfi aml_smmu_device_probe(struct platform_device *pdev)
 	int ret;
 	struct device *dev = &pdev->dev;
 	struct proc_dir_entry *d_smmu;
+	struct aml_smmu_device *smmu;
+	resource_size_t ioaddr = 0;
+	struct reserved_mem *rmem = NULL;
+	struct device_node *mem_node;
+	u32 handle;
+
+	smmu = devm_kzalloc(dev, sizeof(*smmu), GFP_KERNEL);
+	if (!smmu)
+		return -ENOMEM;
+
+	smmu->dev = dev;
+
+	/* Record our private device structure */
+	platform_set_drvdata(pdev, smmu);
+
+	ret = iommu_device_sysfs_add(&smmu->iommu, dev, NULL, "smmu3.%pa", &ioaddr);
+	if (ret)
+		return ret;
+
+	ret = iommu_device_register(&smmu->iommu, &aml_smmu_ops, dev);
+	if (ret) {
+		dev_err(dev, "Failed to register iommu\n");
+		return ret;
+	}
 
 	if (dev->of_node) {
 		ret = aml_smmu_device_dt_probe(pdev, NULL);
@@ -1402,12 +1245,90 @@ static int __nocfi aml_smmu_device_probe(struct platform_device *pdev)
 			return ret;
 	}
 
-	kthread_run(aml_smmu_symbol_init, (void *)pdev, "AML_CMA_TASK");
+	aml_dma_common_free_remap = (void (*)(void *cpu_addr,
+				size_t size))get_symbol_addr("dma_common_free_remap");
+	aml_set_memory_encrypted = (int (*)(unsigned long addr,
+				int numpages))get_symbol_addr("set_memory_encrypted");
+#ifdef CONFIG_DMA_DIRECT_REMAP
+	aml_dma_common_contiguous_remap = (void * (*)(struct page *page, size_t size,
+		pgprot_t prot, const void *caller))get_symbol_addr("dma_common_contiguous_remap");
+#endif
+	aml_arch_dma_prep_coherent = (void (*)(struct page *page,
+				size_t size))get_symbol_addr("arch_dma_prep_coherent");
+	aml_dma_alloc_from_contiguous = (struct page * (*)(struct device *dev, size_t count,
+		unsigned int align, bool no_warn))get_symbol_addr("dma_alloc_from_contiguous");
+	aml_arch_sync_dma_for_device = (void (*)(phys_addr_t paddr, size_t size,
+		enum dma_data_direction dir))get_symbol_addr("arch_sync_dma_for_device");
+	aml_arch_sync_dma_for_cpu = (void (*)(phys_addr_t paddr, size_t size,
+		enum dma_data_direction dir))get_symbol_addr("arch_sync_dma_for_cpu");
+	_aml_dma_direct_free = (void (*)(struct device *dev, size_t size, void *cpu_addr,
+		dma_addr_t dma_addr, unsigned long attrs))get_symbol_addr("dma_direct_free");
+	_aml_dma_direct_alloc = (void *(*)(struct device *dev, size_t size, dma_addr_t *dma_handle,
+		gfp_t gfp, unsigned long attrs))get_symbol_addr("dma_direct_alloc");
+	aml_dma_mmap_from_dev_coherent = (int (*)(struct device *dev, struct vm_area_struct *vma,
+		void *vaddr, size_t size, int *ret))get_symbol_addr("dma_mmap_from_dev_coherent");
+#ifdef CONFIG_MMU
+	aml_dma_pgprot = (pgprot_t (*)(struct device *dev, pgprot_t prot,
+				unsigned long attrs))get_symbol_addr("dma_pgprot");
+#endif
+	ret = of_reserved_mem_device_init(dev);
+	if (ret) {
+		dev_err(dev, "reserve memory init fail:%d\n", ret);
+		return ret;
+	}
+
+	mem_node = of_parse_phandle(dev->of_node, "memory-region", 0);
+	if (!mem_node) {
+		dev_err(dev, "parse memory region failed.\n");
+		return -EINVAL;
+	}
+
+	ret = of_property_read_u64(mem_node, "swiotlb-size", &aml_swiotlb_size);
+	if (ret) {
+		dev_err(dev, "Failed to parse swiotlb-size: %d\n", ret);
+		return -EINVAL;
+	}
+	ret = of_property_read_u64(mem_node, "atomic-size", &atomic_pool_size);
+	if (ret) {
+		dev_err(dev, "Failed to parse atomic-size: %d\n", ret);
+		return -EINVAL;
+	}
+	dev_info(dev, "aml_swiotlb_size = %lluKB, atomic_pool_size = %lluKB\n",
+		 aml_swiotlb_size / SZ_1K, atomic_pool_size / SZ_1K);
+
+	rmem = of_reserved_mem_lookup(mem_node);
+	of_node_put(mem_node);
+
+	if (rmem) {
+		if (aml_swiotlb_size + atomic_pool_size > rmem->size) {
+			dev_err(dev, "cma pool config error. %llu\n", rmem->size);
+			return -EINVAL;
+		}
+
+		dev_info(dev, "tee protect memory: %lu MiB at 0x%lx\n",
+				(unsigned long)rmem->size / SZ_1M, (unsigned long)rmem->base);
+		ret = tee_protect_mem(TEE_MEM_TYPE_PCIE, 0,
+				rmem->base, rmem->size, &handle);
+		if (ret) {
+			dev_err(dev, "pcie tee mem protect fail: 0x%x\n", ret);
+			return -EINVAL;
+		}
+	} else {
+		dev_err(dev, "Can't get reserve memory region\n");
+		return -EINVAL;
+	}
+
+	aml_max_pfn = get_max_pfn();
+	dev_info(dev, "aml_max_pfn: %lx\n", aml_max_pfn);
+
+	g_rmem1 = rmem;
+	pcie_swiotlb_init(dev);
+	aml_dma_atomic_pool_init(dev);
 
 	d_smmu = proc_create("smmu_debug", 0444, NULL, &d_smmu_ops);
 	if (IS_ERR_OR_NULL(d_smmu)) {
 		pr_err("%s, create proc failed\n", __func__);
-		return -1;
+		return -EINVAL;
 	}
 
 	return 0;
@@ -1433,11 +1354,11 @@ static int aml_smmu_device_resume_noirq(struct device *dev)
 					g_rmem1->base, g_rmem1->size, &handle);
 		if (ret) {
 			dev_err(dev, "pcie tee mem protect fail: 0x%x\n", ret);
-			return -1;
+			return -EINVAL;
 			}
 	} else {
 		dev_err(dev, "Can't get reserve memory region\n");
-		return -1;
+		return -EINVAL;
 	}
 
 	return 0;

@@ -244,6 +244,8 @@
 
 #amlogic-pcie.ko
   __devm_reset_control_bulk_get
+  handle_level_irq
+  irq_domain_update_bus_token
 
 #amlogic-thermal.ko
   thermal_zone_device_priv

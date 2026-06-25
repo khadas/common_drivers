@@ -361,6 +361,7 @@ static void cal_ddr_usage_single(struct ddr_bandwidth *db)
 		if (unlikely(mul >= mbw[i])) {
 			/* sample may overflow if irq tick changed, ignore it */
 			pr_emerg("dmc%d, bandwidth:%lld large than max :%lld\n", i, mul, mbw[i]);
+			return;
 		}
 		db->data_extern[i].cur_sample.total_bandwidth = mul;
 		mul *= 10000ULL;

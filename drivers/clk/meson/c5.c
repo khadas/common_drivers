@@ -3696,7 +3696,8 @@ static struct clk_regmap hcodec_0 = {
 			&hcodec_0_div.hw,
 		},
 		.num_parents = 1,
-		.flags = CLK_SET_RATE_PARENT | CLK_SET_RATE_GATE,
+		.flags = CLK_SET_RATE_PARENT | CLK_SET_RATE_GATE |
+			 CLK_IGNORE_UNUSED,
 	},
 };
 
@@ -3743,7 +3744,8 @@ static struct clk_regmap hcodec_1 = {
 			&hcodec_1_div.hw,
 		},
 		.num_parents = 1,
-		.flags = CLK_SET_RATE_PARENT | CLK_SET_RATE_GATE,
+		.flags = CLK_SET_RATE_PARENT | CLK_SET_RATE_GATE |
+			 CLK_IGNORE_UNUSED,
 	},
 };
 
@@ -3763,7 +3765,14 @@ static struct clk_regmap hcodec = {
 		.ops = &clk_regmap_mux_ops,
 		.parent_data = hcodec_parent_data,
 		.num_parents = ARRAY_SIZE(hcodec_parent_data),
-		.flags = CLK_SET_RATE_PARENT | CLK_OPS_PARENT_ENABLE,
+		/**
+		 * no glitch clk buildin loading, clk_disable_unused
+		 * will check CLK_OPS_PARENT_ENABLE, and then turn off
+		 * its parent clk. The CLK_IGNORE_UNUSED flag is
+		 * ineffective; need to remove CLK_OPS_PARENT_ENABLE for
+		 * it to work.
+		 */
+		.flags = CLK_SET_RATE_PARENT,
 	},
 };
 

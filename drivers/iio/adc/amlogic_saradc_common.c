@@ -20,6 +20,10 @@ static const struct regmap_config amlogic_saradc_common_regmap_config = {
 	.reg_bits = 32,
 	.val_bits = 32,
 	.reg_stride = 4,
+#if IS_ENABLED(CONFIG_PREEMPT_RT)
+	.fast_io = true,
+	.use_raw_spinlock = true,
+#endif
 };
 
 static int amlogic_saradc_common_probe(struct platform_device *pdev)

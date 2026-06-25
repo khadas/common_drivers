@@ -69,13 +69,17 @@ struct amlogic_pdd_priv {
 	int ctrl_value;
 	enum amlogic_pdd_state state;
 	/* Used to protect the state variable */
-	spinlock_t lock;
+	raw_spinlock_t lock;
 };
 
 static const struct regmap_config amlogic_pdd_regmap_config = {
 	.reg_bits = 32,
 	.val_bits = 32,
 	.reg_stride = 4,
+#if IS_ENABLED(CONFIG_PREEMPT_RT)
+	.fast_io = true,
+	.use_raw_spinlock = true,
+#endif
 };
 
 static const struct of_device_id amlogic_pdd_of_match[] = {
@@ -342,14 +346,14 @@ static int amlogic_pdd_state_step(struct amlogic_pdd_priv *priv,
 	unsigned long flags;
 	enum amlogic_pdd_state state;
 
-	spin_lock_irqsave(&priv->lock, flags);
+	raw_spin_lock_irqsave(&priv->lock, flags);
 	state = (priv->state + 1) % STATE_MAX;
 	if (next_state != state) {
-		spin_unlock_irqrestore(&priv->lock, flags);
+		raw_spin_unlock_irqrestore(&priv->lock, flags);
 		return -EBUSY;
 	}
 	priv->state = state;
-	spin_unlock_irqrestore(&priv->lock, flags);
+	raw_spin_unlock_irqrestore(&priv->lock, flags);
 
 	return 0;
 }
@@ -504,7 +508,7 @@ static int amlogic_pdd_probe(struct platform_device *pdev)
 	}
 
 	priv->state = STATE_IDLE;
-	spin_lock_init(&priv->lock);
+	raw_spin_lock_init(&priv->lock);
 
 	clk_prepare_enable(priv->clk_core);
 

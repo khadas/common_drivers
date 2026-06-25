@@ -4200,9 +4200,10 @@ static int dpss_process_probe(struct platform_device *pdev)
 		goto error1;
 	}
 
-	of_property_read_u32(pdev->dev.of_node, "di_backend_support_en", &di_backend_support);
-	if (di_backend_support)
-		set_di_proc_enable(1);
+	if (of_property_read_u32(pdev->dev.of_node, "di_backend_support_en", &di_backend_support)) {
+		if (di_backend_support)
+			set_di_proc_enable(1);
+	}
 
 	for (st = &ports[0], i = 0;
 	     i < dpss_process_instance_num; i++, st++) {

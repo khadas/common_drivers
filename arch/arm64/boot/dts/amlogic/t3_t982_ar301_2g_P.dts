@@ -1394,7 +1394,6 @@
 
 &aml_bt {
 	status = "okay";
-	bt_en-gpios = <&gpio  GPIOC_11  GPIO_ACTIVE_HIGH>;
 };
 
 &spicc0 {	//for TCON

@@ -832,7 +832,6 @@
 &aml_bt {
 	status = "okay";
 	hostwake-gpios = <&gpio       GPIOP_1       GPIO_ACTIVE_HIGH>;
-	bt_en-gpios = <&gpio       GPIOX_6       GPIO_ACTIVE_HIGH>;
 	reset-gpios = <&gpio       GPIOX_16       GPIO_ACTIVE_HIGH>;
 };
 

@@ -1494,7 +1494,6 @@
 
 &aml_bt {
 	status = "okay";
-	bt_en-gpios = <&gpio  GPIOC_11  GPIO_ACTIVE_HIGH>;
 	power_down_disable = <1>;
 };
 

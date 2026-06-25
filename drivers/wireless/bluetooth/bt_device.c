@@ -48,6 +48,7 @@ static struct early_suspend bt_early_suspend;
 #define POWER_EVENT_EN      2
 #define KEY_NETFLIX (133)
 //#define CONTROL_POWER_EN_LINUX
+#define BT_WAKEUP_DETECT_FUNC     0
 
 struct bt_dev_runtime_data {
 	struct rfkill *bt_rfk;
@@ -62,6 +63,13 @@ static struct class *bt_addr_class;
 static int btwake_evt;
 static int btpower_evt;
 static u32 cus_wakeup_key = KEY_NETFLIX;
+
+#if BT_WAKEUP_DETECT_FUNC
+static int btirq_flag;
+static int flag_n;
+static int flag_p;
+static int cnt;
+#endif
 
 #if defined(CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND) && defined(CONFIG_AMLOGIC_GX_SUSPEND)
 #ifndef CONFIG_AMLOGIC_BT_WAKE_NOT_REPORT
@@ -244,20 +252,48 @@ static void bt_device_off(struct bt_dev_data *pdata)
 	}
 }
 
-static void bt_device_init(struct bt_dev_data *pdata)
+static int bt_device_init(struct bt_dev_data *pdata)
 {
+	int ret = 0;
 	btpower_evt = 0;
 
-	if (pdata->gpio_reset > 0)
-		gpio_request(pdata->gpio_reset, BT_RFKILL);
+	if (pdata->gpio_reset > 0) {
+		ret = gpio_request(pdata->gpio_reset, BT_RFKILL);
+		if (ret) {
+			pr_err("req gpio_reset fail %d\n", ret);
+			goto err;
+		}
+	}
 
-	if (pdata->gpio_en > 0)
-		gpio_request(pdata->gpio_en, BT_RFKILL);
-
+	if (pdata->gpio_en > 0) {
+		ret = gpio_request(pdata->gpio_en, BT_RFKILL);
+		if (ret) {
+			pr_err("req gpio_en fail %d\n", ret);
+			goto err_free_reset_io;
+		}
+	}
+#if BT_WAKEUP_DETECT_FUNC
 	if (pdata->gpio_btwakeup > 0) {
-		gpio_request(pdata->gpio_btwakeup, BT_RFKILL);
+		ret = gpio_request(pdata->gpio_btwakeup, BT_RFKILL);
+		if (ret) {
+			pr_err("req gpio_btwakeup fail %d\n", ret);
+			goto err_free_en_io;
+		}
 		gpio_direction_input(pdata->gpio_btwakeup);
 	}
+#endif
+
+	return 0;
+#if BT_WAKEUP_DETECT_FUNC
+err_free_en_io:
+	if (pdata->gpio_en > 0)
+		gpio_free(pdata->gpio_en);
+#endif
+err_free_reset_io:
+	if (pdata->gpio_reset > 0)
+		gpio_free(pdata->gpio_reset);
+err:
+	return ret;
 }
 
 static void bt_device_deinit(struct bt_dev_data *pdata)
@@ -267,8 +303,12 @@ static void bt_device_deinit(struct bt_dev_data *pdata)
 
 	if (pdata->gpio_en > 0)
 		gpio_free(pdata->gpio_en);
-
+#if BT_WAKEUP_DETECT_FUNC
+	if (pdata->gpio_btwakeup > 0)
+		gpio_free(pdata->gpio_btwakeup);
+#endif
 	btpower_evt = 0;
+
 }
 
 static void bt_device_on(struct bt_dev_data *pdata, unsigned long down_time, unsigned long up_time)
@@ -293,6 +333,76 @@ static void bt_device_on(struct bt_dev_data *pdata, unsigned long down_time, uns
 		}
 	}
 }
+
+#if BT_WAKEUP_DETECT_FUNC
+static irqreturn_t bt_interrupt(int irq, void *dev_id)
+{
+	struct bt_dev_data *pdata = (struct bt_dev_data *)dev_id;
+
+	if (btirq_flag == 1) {
+		schedule_work(&pdata->btwakeup_work);
+		pr_debug("freeze: test BT IRQ\n");
+	}
+
+	return IRQ_HANDLED;
+}
+
+static enum hrtimer_restart btwakeup_timer_handler(struct hrtimer *timer)
+{
+	struct bt_dev_data *pdata  = container_of(timer,
+			struct bt_dev_data, timer);
+
+	if  (!gpio_get_value(pdata->gpio_btwakeup) && cnt  < 5)
+		cnt++;
+	if (cnt >= 5 && cnt < 15) {
+		if (gpio_get_value(pdata->gpio_btwakeup))
+			flag_p++;
+		else if (!gpio_get_value(pdata->gpio_btwakeup))
+			flag_n++;
+		cnt++;
+	}
+	pr_debug("%s power: %d,netflix:%d\n", __func__, flag_p, flag_n);
+	if (flag_p >= 7) {
+		pr_info("%s power: %d\n", __func__, flag_p);
+		btwake_evt = 2;
+		cnt = 0;
+		flag_p = 0;
+		btirq_flag = 0;
+		input_event(pdata->input_dev,
+			EV_KEY, KEY_POWER, 1);
+		input_sync(pdata->input_dev);
+		input_event(pdata->input_dev,
+			EV_KEY, KEY_POWER, 0);
+		input_sync(pdata->input_dev);
+	} else if (flag_n >= 7) {
+		pr_info("%s netflix: %d\n", __func__, flag_n);
+		btwake_evt = 2;
+		cnt = 0;
+		flag_n = 0;
+		btirq_flag = 0;
+		input_event(pdata->input_dev, EV_KEY, 133, 1);
+		input_sync(pdata->input_dev);
+		input_event(pdata->input_dev, EV_KEY, 133, 0);
+		input_sync(pdata->input_dev);
+	}
+	if (btwake_evt != 2 && cnt != 0)
+		hrtimer_start(&pdata->timer,
+			ktime_set(0, 20 * 1000000), HRTIMER_MODE_REL);
+	return HRTIMER_NORESTART;
+}
+
+static void get_btwakeup_irq_work(struct work_struct *work)
+{
+	struct bt_dev_data *pdata  = container_of(work,
+		struct bt_dev_data, btwakeup_work);
+
+	if (btwake_evt == 2)
+		return;
+	pr_debug("%s btwake_evt = %d", __func__, btwake_evt);
+	hrtimer_start(&pdata->timer,
+			ktime_set(0, 100 * 1000000), HRTIMER_MODE_REL);
+}
+#endif
 
 static int bt_set_block(void *data, bool blocked)
 {
@@ -340,6 +450,12 @@ static void bt_lateresume(struct early_suspend *h)
 static int bt_suspend(struct platform_device *pdev,
 		      pm_message_t state)
 {
+#if BT_WAKEUP_DETECT_FUNC
+	struct bt_dev_runtime_data *prdata = platform_get_drvdata(pdev);
+
+	disable_irq(prdata->pdata->irqno_wakeup);
+#endif
+
 	btwake_evt = 0;
 
 	pr_debug("bt suspend\n");
@@ -349,6 +465,11 @@ static int bt_suspend(struct platform_device *pdev,
 
 static int bt_resume(struct platform_device *pdev)
 {
+#if BT_WAKEUP_DETECT_FUNC
+	struct bt_dev_runtime_data *prdata = platform_get_drvdata(pdev);
+
+	enable_irq(prdata->pdata->irqno_wakeup);
+#endif
 	btwake_evt = 0;
 
 	pr_debug("bt resume\n");
@@ -362,6 +483,9 @@ static int bt_resume(struct platform_device *pdev)
 	case RTC_WAKEUP:
 	case AUTO_WAKEUP:
 		btwake_evt = 1;
+#if BT_WAKEUP_DETECT_FUNC
+		btirq_flag = 1;
+#endif
 		break;
 #ifndef CONFIG_AMLOGIC_BT_WAKE_NOT_REPORT
 	case BT_WAKEUP:
@@ -444,6 +568,18 @@ static int bt_probe(struct platform_device *pdev)
 							(pdev->dev.of_node,
 							"bt_en-gpios", 0);
 		}
+#if BT_WAKEUP_DETECT_FUNC
+		ret = of_property_read_string(pdev->dev.of_node,
+					      "btwakeup-gpios", &str);
+		if (ret) {
+			pr_debug("not get btwakeup-gpios\n");
+			pdata->gpio_btwakeup = 0;
+		} else {
+			pdata->gpio_btwakeup = of_get_named_gpio
+							(pdev->dev.of_node,
+							"btwakeup-gpios", 0);
+		}
+#endif
 
 		prop = of_get_property(pdev->dev.of_node,
 				       "power_low_level", NULL);
@@ -488,7 +624,11 @@ static int bt_probe(struct platform_device *pdev)
 	bt_addr_class = class_create("bt_addr");
 	ret = class_create_file(bt_addr_class, &class_attr_value);
 
-	bt_device_init(pdata);
+	ret = bt_device_init(pdata);
+	if (ret) {
+		pr_err("Failed bt_device_init %d\n", ret);
+		goto err_res;
+	}
 
 	/* default to bluetooth off */
 	/* rfkill_switch_all(RFKILL_TYPE_BLUETOOTH, 1); */
@@ -544,6 +684,32 @@ static int bt_probe(struct platform_device *pdev)
 	register_early_suspend(&bt_early_suspend);
 #endif
 
+#if BT_WAKEUP_DETECT_FUNC
+	/*1.Set BT_WAKE_HOST to the input state;*/
+	/*2.Get interrupt number(irqno_wakeup).*/
+	if (pdata->gpio_btwakeup > 0) {
+		pdata->irqno_wakeup = gpio_to_irq(pdata->gpio_btwakeup);
+
+		/*Register interrupt service function*/
+		ret = request_irq(pdata->irqno_wakeup, bt_interrupt,
+			IRQF_TRIGGER_FALLING, "bt-irq", (void *)pdata);
+		if (ret < 0)
+			pr_err("request_irq error ret=%d\n", ret);
+
+		//disable_irq(pdata->irqno_wakeup);
+
+		ret = device_init_wakeup(&pdev->dev, 1);
+		if (ret)
+			pr_err("device_init_wakeup failed: %d\n", ret);
+		/*Wake up the interrupt*/
+		ret = dev_pm_set_wake_irq(&pdev->dev, pdata->irqno_wakeup);
+		if (ret)
+			pr_err("dev_pm_set_wake_irq failed: %d\n", ret);
+
+		INIT_WORK(&pdata->btwakeup_work, get_btwakeup_irq_work);
+	}
+#endif
+
 	//input
 	input_dev = input_allocate_device();
 	if (!input_dev) {
@@ -572,6 +738,10 @@ static int bt_probe(struct platform_device *pdev)
 		return -EINVAL;
 	}
 	pdata->input_dev = input_dev;
+#if BT_WAKEUP_DETECT_FUNC
+	hrtimer_init(&pdata->timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+	pdata->timer.function = btwakeup_timer_handler;
+#endif
 
 	return 0;
 

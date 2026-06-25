@@ -2006,6 +2006,17 @@
 	status = "disabled";
 };
 
+&periphs_pinctrl {
+	func-spisg-c {
+		spisg_c_3wire_pins_m: group-spisg-c-3wire-pins-m {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_M, 0, 5)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_M, 2, 5)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_M, 3, 5)>;
+			drive-strength-microamp = <3000>;
+		};
+	};
+};
+
 &aobus_pinctrl {
 	func-uart-e {
 		e_ao_uart_pins: group-uart-e-pins {

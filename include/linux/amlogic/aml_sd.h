@@ -193,7 +193,8 @@ struct meson_host {
 	int flags;
 	spinlock_t lock; /* lock for claim and bus ops */
 	bool sd_clk_sample;
-	struct dentry *debugfs_root;
+	struct class *aml_mmc_class;
+	struct device *aml_mmc_dev;
 	struct clk *src_clk;
 	unsigned int vendor_id;
 	struct mmc_stat_t mmc_stat;

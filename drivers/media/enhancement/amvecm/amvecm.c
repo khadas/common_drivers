@@ -12655,8 +12655,8 @@ void resume_cm(int vpp_index)
 
 		am_set_regmap(&amregs_store, vpp_index);
 
-		kfree(reg_cm_list);
-		reg_cm_list = NULL;
+//		kfree(reg_cm_list);
+//		reg_cm_list = NULL;
 		pr_amvecm_dbg("amvecm: resume cm\n");
 
 		if (cm_en)
@@ -12980,6 +12980,9 @@ void resume_recovery_process(int vpp_index)
 		resume_wb(vpp_index);
 		resume_vadj2(vpp_index);
 		resume_lut3d(vpp_index);
+
+		kfree(reg_cm_list);
+		reg_cm_list = NULL;
 
 		if ((get_cpu_type() == MESON_CPU_MAJOR_ID_T7 ||
 			chip_type_id == chip_a9) ||

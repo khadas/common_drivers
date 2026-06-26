@@ -6763,7 +6763,7 @@ void rpt_edid_multi_vdb_extraction(unsigned char *p_dest_edid, unsigned char *p_
 				splice_data_blk_to_edid(p_dest_tmp, &vdb_dest[0], VIDEO_TAG);
 			}
 			memcpy(p_dest_edid, p_dest_tmp, EDID_SIZE);
-			return;
+			goto malloc_free;
 		}
 		//capture all vdb block
 		ret = rx_get_cea_tag_offset(p_dest_tmp, VIDEO_TAG);

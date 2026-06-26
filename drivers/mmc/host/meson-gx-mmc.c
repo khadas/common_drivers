@@ -1290,31 +1290,29 @@ tuning:
 		pr_info("%s: tuning failed, reduce freq and retuning\n",
 			mmc_hostname(mmc));
 		goto tuning;
-	} else if ((best_sz < clk_div) &&
-			(clk_div <= AML_FIXED_ADJ_MAX) &&
-			(clk_div >= AML_FIXED_ADJ_MIN) &&
-			!all_flag) {
-		adj_delay_find = _find_fixed_adj_valid_win(mmc,
-				opcode, fixed_adj_map, clk_div);
-	} else if (best_sz == clk_div) {
-		all_flag = true;
-		dly = readl(host->regs + SD_EMMC_DELAY1);
-		d1_dly = (dly >> 0x6) & 0x3F;
-		pr_debug("%s() d1_dly %d, window start %d, size %d\n",
-			__func__, d1_dly, best_s, best_sz);
-		if (++d1_dly > 0x3F) {
-			pr_err("%s: tuning failed\n",
-				mmc_hostname(mmc));
-			return -1;
+	} else if (MMC_HOST_VERSION(host) != MMC_HOST_V8) {
+		if (best_sz < clk_div && clk_div <= AML_FIXED_ADJ_MAX &&
+		    clk_div >= AML_FIXED_ADJ_MIN && !all_flag) {
+			adj_delay_find = _find_fixed_adj_valid_win(mmc, opcode, fixed_adj_map,
+								   clk_div);
+		} else if (best_sz == clk_div) {
+			all_flag = true;
+			dly = readl(host->regs + SD_EMMC_DELAY1);
+			d1_dly = (dly >> 0x6) & 0x3F;
+			pr_debug("%s() d1_dly %d, window start %d, size %d\n",
+				 __func__, d1_dly, best_s, best_sz);
+			if (++d1_dly > 0x3F) {
+				pr_err("%s: tuning failed\n", mmc_hostname(mmc));
+				return -1;
+			}
+			dly &= ~(0x3F << 6);
+			dly |= d1_dly << 6;
+			writel(dly, host->regs + SD_EMMC_DELAY1);
+			goto tuning;
+		} else {
+			pr_debug("%s: best_s = %d, best_sz = %d\n", mmc_hostname(mmc), best_s,
+				 best_sz);
 		}
-		dly &= ~(0x3F << 6);
-		dly |= d1_dly << 6;
-		writel(dly, host->regs + SD_EMMC_DELAY1);
-		goto tuning;
-	} else {
-		pr_debug("%s: best_s = %d, best_sz = %d\n",
-				mmc_hostname(mmc),
-				best_s, best_sz);
 	}
 
 	if (adj_delay_find == 0xff) {
@@ -1691,10 +1689,8 @@ static void meson_mmc_set_ios(struct mmc_host *mmc, struct mmc_ios *ios)
 	case MMC_POWER_ON:
 		if (!IS_ERR(mmc->supply.vqmmc) && !host->vqmmc_enabled) {
 			int ret = regulator_enable(mmc->supply.vqmmc);
-
 			if (ret < 0)
-				dev_err(host->dev,
-					"failed to enable vqmmc regulator\n");
+				dev_err(host->dev, "failed to enable vqmmc regulator\n");
 			else
 				host->vqmmc_enabled = true;
 		}
@@ -4632,19 +4628,16 @@ static int meson_mmc_suspend(struct device *dev)
 	 * so the SDIO controller needs to save the register
 	 * values from before standby in order to wake up.
 	 */
-	if (aml_card_type_sdio(host)) {
+	if (aml_card_type_sdio(host))
 		for (i = 0; i < 20; i++)
 			host->reg_bak[i] = readl(host->regs + (i * 4));
 
-		host->pins_sleep =
-			pinctrl_lookup_state(host->pinctrl, "sleep");
-		if (IS_ERR(host->pins_sleep)) {
-			ret = PTR_ERR(host->pins_sleep);
-			pr_err("[%s]%s: not config sleep pin\n",
-				__func__, dev_name(host->dev));
-		} else {
-			pinctrl_select_state(host->pinctrl, host->pins_sleep);
-		}
+	host->pins_sleep = pinctrl_lookup_state(host->pinctrl, "sleep");
+	if (IS_ERR(host->pins_sleep)) {
+		ret = PTR_ERR(host->pins_sleep);
+		pr_err("[%s]%s: not config sleep pin\n", __func__, dev_name(host->dev));
+	} else {
+		pinctrl_select_state(host->pinctrl, host->pins_sleep);
 	}
 
 	return ret;
@@ -4663,8 +4656,11 @@ static int meson_mmc_resume(struct device *dev)
 		return ret;
 
 	reg = readl(host->regs + SD_EMMC_CLOCK);
-	if (!(reg & CLK_DIV_MASK))
-		writel(reg | (0x3c & CLK_DIV_MASK), host->regs + SD_EMMC_CLOCK);
+	if (!(reg & CLK_DIV_MASK)) {
+		reg |= CLK_ALWAYS_ON(host);
+		reg |= (0x3c & CLK_DIV_MASK);
+		writel(reg, host->regs + SD_EMMC_CLOCK);
+	}
 
 	if (aml_card_type_sdio(host))
 		ret = clk_set_rate(host->mmc_clk, host->mmc->f_max);
@@ -4691,12 +4687,18 @@ static int meson_mmc_resume(struct device *dev)
 	if (aml_card_type_sdio(host)) {
 		for (i = 0; i < 20; i++)
 			writel(host->reg_bak[i], (host->regs + (i * 4)));
-		pinctrl_select_state(host->pinctrl, host->pins_default);
-		pr_info("[%s]%s,pinmux:0x%x,clktree:0x%x\n",
-			__func__, dev_name(host->dev),
-			readl(host->pin_mux_base),
-			readl(host->clk_tree_base));
 	}
+
+	ret = pinctrl_select_state(host->pinctrl, host->pins_default);
+	if (ret)
+		dev_err(dev, "failed to set pinctrl, ret = %d\n", ret);
+	pr_info("[%s]%s: pinmux:0x%x, clktree:0x%x\n", __func__, dev_name(host->dev),
+		readl(host->pin_mux_base), readl(host->clk_tree_base));
+
+#ifdef CONFIG_ARCH_DMA_ADDR_T_64BIT
+	if (host->flags & AML_MMC_64BIT_DMA)
+		writel(BUS64, host->regs + SD_EMMC_ADDR64);
+#endif
 
 	return ret;
 }

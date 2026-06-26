@@ -89,6 +89,7 @@
 #define DISPLAY_ID_TYPE_VII_YUV420                   BIT(1)
 
 struct rx_cap;
+struct seq_file;
 
 struct displayid_header {
 	u8 rev;

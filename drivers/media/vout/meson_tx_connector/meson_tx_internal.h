@@ -26,6 +26,7 @@ struct meson_tx_helper_ops {
 struct meson_tx_plat_data {
 	struct meson_tx_hw *(*alloc_tx_hw)(void);
 	void (*free_tx_hw)(struct meson_tx_hw *tx_hw);
+	const void *connector_ops;
 	u32 is_edp;
 };
 

@@ -13,4 +13,5 @@ $(MEDIA_MODULE_NAME)-$(CONFIG_AMLOGIC_DPTX) += \
 	vout/meson_tx_connector/dptx/dp20/dptx_hdcp.o \
 	vout/meson_tx_connector/dptx/dp20/dptx_hdcp_hw.o \
 	vout/meson_tx_connector/dptx/dp20/dptx_hdcp22_interrupts.o \
+	vout/meson_tx_connector/dptx/dp20/dptx20_dump.o \
 	vout/meson_tx_connector/dptx/dp20/dptx_hdcp1x.o

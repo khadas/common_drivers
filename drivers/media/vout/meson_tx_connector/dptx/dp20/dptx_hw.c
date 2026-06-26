@@ -1152,8 +1152,17 @@ static void dptx_hw_dptx_task_init(struct dptx_common *tx_comm, struct dptx_hw_c
 	 */
 	if (!dptx_get_output_status(hw_comm)) {
 		dptx_platform_hw_init(hw_comm);
-		dptx_hw_phy_init(hw_comm->hw_base.tx_phy);
-		dptx_hw_core_init(hw_comm);
+		/* if edp controlled by external panel driver,
+		 * skip core init except for aux reply timeout config
+		 */
+		if (hw_comm->is_edp && hw_comm->ext_edptx_ctrl_en) {
+			/* Set aux channel reply timeout to 400uS */
+			dptx20_reg_write(hw_comm, CORE_LEVEL,
+				DPTX20_AUX_REPLY_TIMEOUT_INTERVAL, 400);
+		} else {
+			dptx_hw_phy_init(hw_comm->hw_base.tx_phy);
+			dptx_hw_core_init(hw_comm);
+		}
 	} else {
 		/* Set aux channel reply timeout to 400uS */
 		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_AUX_REPLY_TIMEOUT_INTERVAL, 400);

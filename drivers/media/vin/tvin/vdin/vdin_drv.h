@@ -607,6 +607,7 @@ struct vdin_set_canvas_addr_s {
 	unsigned long vfmem_start;
 	int fd;
 	int index;
+	struct file_private_data *uvm_private_data; /* vdin_vf_init bind */
 };
 extern struct vdin_set_canvas_addr_s vdin_set_canvas_addr[VDIN_CANVAS_MAX_CNT];
 extern struct vdin_set_canvas_addr_s vdin_set_canvas_addr_sub[VDIN_CANVAS_MAX_CNT];

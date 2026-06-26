@@ -42,6 +42,7 @@
 #include "video_hw.h"
 #include "video_hw_s5.h"
 #include "vpp_post_s5.h"
+#include "vpp_regs_s5.h"
 #include "video_reg_common.h"
 #include "video_uevent.h"
 #include "video_safa_reg.h"
@@ -20054,6 +20055,8 @@ int init_conflict_reg_table(u32 *conflict_item)
 	conflict_item[vd_reg_cnt++] = vsr_reg->safa_pps_sr_422_en;
 	if (video_is_meson_t6w_cpu())
 		conflict_item[vd_reg_cnt++] = VPU_AXIRD_PATH_CTRL;
+	else if (video_is_meson_s5_cpu())
+		conflict_item[vd_reg_cnt++] = S5_SRSHARP1_NN_POST_TOP;
 
 	return vd_reg_cnt;
 }

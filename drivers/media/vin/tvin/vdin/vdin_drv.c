@@ -1121,48 +1121,75 @@ static void vdin_handle_game_mode_chg(struct vdin_dev_s *devp)
 			devp->vinfo_std_duration);
 }
 
-static int vdin_dmabuf_attach_vf(struct vdin_dev_s *devp, struct vframe_s *vf)
+/* vdin_dmabuf_attach_vf */
+static bool vdin_uvm_attach_active(struct vdin_dev_s *devp, struct vframe_s *vf)
 {
-	bool alloc_if_null = NULL;
-	int ret = 0;
-	struct file_private_data *private_data = NULL;
-	struct dma_buf *dmabuf = NULL;
+	if (!devp || !vf)
+		return false;
+
+	return devp->dtdata->hw_ver == VDIN_HW_A9 &&
+	       devp->hw_core == VDIN_HW_CORE_LITE &&
+	       vf->index < VDIN_CANVAS_MAX_CNT &&
+	       devp->vd1_sts_afbce;
+}
+
+static void vdin_uvm_sync_vf(struct vdin_dev_s *devp, struct vframe_s *vf)
+{
 	struct vdin_set_canvas_addr_s *cvs;
+	struct file_private_data *private_data;
 
-	if (devp->dtdata->hw_ver != VDIN_HW_A9 || devp->hw_core != VDIN_HW_CORE_LITE ||
-		vf->index >= VDIN_CANVAS_MAX_CNT || !devp->vd1_sts_afbce)
-		return 0;
+	if (!vdin_uvm_attach_active(devp, vf))
+		return;
 
-	alloc_if_null = !(devp->flags & VDIN_FLAG_DEC_STARTED);
 	cvs = &vdin_set_canvas_addr[vf->index];
-	dmabuf = cvs->dma_buffer;
-	if (!dmabuf) {
-		ret = -1;
-		goto error;
-	}
-
-	if (!dmabuf_is_uvm(dmabuf)) {
-		ret = -2;
-		goto error;
-	}
-	if (devp->debug.vdin_isr_monitor & VDIN_ISR_MONITOR_BUFFER)
-		pr_info("uvm_attch_vf%d,irq:%d,s_type:%#x %#x,depth:%#x,alloc_if_null:%d\n",
-			vf->index, vf->frame_irq_cnt, vf->source_type,
-			vf->type, vf->bitdepth, alloc_if_null);
-
-	private_data = v4lvideo_get_file_private_data(dmabuf->file, alloc_if_null);
+	private_data = cvs->uvm_private_data;
 	if (!private_data) {
-		ret = -3;
-		goto error;
+		if (devp->debug.vdin_isr_monitor & VDIN_ISR_MONITOR_BUFFER)
+			pr_info("private_data null\n");
+		return;
 	}
 
 	private_data->vf = *vf;
 	private_data->vf_p = vf;
+}
 
-	return 0;
+static void vdin_uvm_bind_vf(struct vdin_dev_s *devp, struct vframe_s *vf)
+{
+	struct vdin_set_canvas_addr_s *cvs;
+	struct file_private_data *private_data;
+	int ret = 0;
+
+	if (!vdin_uvm_attach_active(devp, vf))
+		return;
+
+	cvs = &vdin_set_canvas_addr[vf->index];
+	if (!cvs->dma_buffer)
+		return;
+
+	if (!dmabuf_is_uvm(cvs->dma_buffer)) {
+		ret = -1;
+		goto error;
+	}
+
+	if (!cvs->uvm_private_data) {
+		private_data = v4lvideo_get_file_private_data(cvs->dma_buffer->file, 1);
+		if (!private_data) {
+			ret = -2;
+			goto error;
+		}
+		cvs->uvm_private_data = private_data;
+	}
+
+	if (devp->debug.vdin_isr_monitor & VDIN_ISR_MONITOR_BUFFER)
+		pr_info("uvm_bind_vf%d,s_type:%#x %#x,depth:%#x\n",
+			vf->index, vf->source_type, vf->type, vf->bitdepth);
+
+	vdin_uvm_sync_vf(devp, vf);
+
+	return;
 error:
 	pr_info("dma buffer attach vf failed,ret=%d\n", ret);
-	return ret;
+	return;
 }
 
 /*
@@ -1340,7 +1367,7 @@ static void vdin_vf_init(struct vdin_dev_s *devp)
 			vdin_set_hdmi_channel_id(devp, vf);
 		vdin_set_source_bitdepth(devp, vf);
 		vdin_set_lossy_param(devp, vf);
-		vdin_dmabuf_attach_vf(devp, vf);
+		vdin_uvm_bind_vf(devp, vf);
 		/* init slave vframe */
 		slave	= vf_get_slave(p, i);
 		if (!slave)
@@ -3637,7 +3664,7 @@ int vdin_vframe_put_and_recycle(struct vdin_dev_s *devp, struct vf_entry *vfe,
 	vdin_vf_disp_mode_update(vfe, devp->vfp);
 	vdin_update_vf_flag(devp, vfe);
 	vfe->vf.duration = devp->cur_duration;
-	vdin_dmabuf_attach_vf(devp, &vfe->vf);
+	vdin_uvm_sync_vf(devp, &vfe->vf);
 
 	/*force recycle one frame*/
 	if (devp->frame_cnt < devp->vdin_drop_num || devp->vdin_irq_flag ||

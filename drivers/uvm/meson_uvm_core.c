@@ -112,6 +112,8 @@ static struct sg_table
 	bool gpu_access = false;
 	bool skip_realloc = false;
 	int ret = 0;
+	size_t map_size;
+	dma_addr_t dma_addr;
 
 	if (!attachment || !attachment->dev)
 		goto err_out;
@@ -168,50 +170,59 @@ static struct sg_table
 
 	if (!sgt)
 		goto err_out;
+
+	map_size = handle->size;
+	UVM_PRINTK(UVM_DBG, "%s called1 %d, size[dmabuf:%zu,handle:%zu,get_sgt_size[%d]]\n",
+		   __func__, __LINE__, dmabuf->size, handle->size, get_sgt_size(sgt));
 	if (ua->flags & BIT(UVM_SECURE_ALLOC)) {
 		if (validate_sgt(sgt) != 0)
 			goto err_out;
 		if (dma_map_sgtable(attachment->dev, sgt, direction, DMA_ATTR_SKIP_CPU_SYNC))
 			return ERR_PTR(-ENOMEM);
-	} else {
-		if (ua->flags & BIT(UVM_FAKE_ALLOC)) {
-			dma_map_page(attachment->dev, sg_page(sgt->sgl), 0,
-			     UVM_FAKE_SIZE, direction);
-		} else {
-			if (validate_sgt(sgt) != 0)
-				goto err_out;
-			UVM_PRINTK(UVM_INFO, "uvm1 size[dmabuf:%zu,handle:%zu,sgt:%d]\n",
-				dmabuf->size, handle->size, get_sgt_size(sgt));
-			if (ua->flags & BIT(UVM_IMM_ALLOC) && !gpu_access &&
-			    handle->size != get_sgt_size(sgt)) {
-				/* omx2 and v4l2 will check the dma->size with sgt size
-				 * we sync the fake size to sgt after map and sync done,
-				 * so we need to double check the sgt size before map
-				 */
-				sg_set_page(sgt->sgl, sg_page(sgt->sgl), handle->size, 0);
-#ifdef CONFIG_NEED_SG_DMA_LENGTH
-				sgt->sgl->dma_length = handle->size;
-#endif
-			}
-			if (!dma_map_sg(attachment->dev, sgt->sgl, sgt->nents, direction))
-				return ERR_PTR(-ENOMEM);
+	} else if (ua->flags & BIT(UVM_FAKE_ALLOC)) {
+		dma_addr = dma_map_page(attachment->dev, sg_page(sgt->sgl), 0,
+					UVM_FAKE_SIZE, direction);
+		if (dma_mapping_error(attachment->dev, dma_addr)) {
+			UVM_PRINTK(UVM_ERROR, "dma_map_page failed for fake alloc\n");
+			return ERR_PTR(-ENOMEM);
 		}
 		dma_sync_sg_for_device(attachment->dev, sgt->sgl, sgt->nents, DMA_BIDIRECTIONAL);
+	} else {
+		if (validate_sgt(sgt) != 0)
+			goto err_out;
+		UVM_PRINTK(UVM_DBG, "%s %d, size[dmabuf:%zu,handle:%zu,map_size:%zu]\n",
+		   __func__, __LINE__, dmabuf->size, handle->size, map_size);
+		if (ua->flags & BIT(UVM_IMM_ALLOC) && !gpu_access) {
+			dma_addr = dma_map_page(attachment->dev, sg_page(sgt->sgl), 0,
+							map_size, direction);
+			if (dma_mapping_error(attachment->dev, dma_addr)) {
+				UVM_PRINTK(UVM_ERROR, "dma_map_page call failed.\n");
+				return ERR_PTR(-ENOMEM);
+			}
+			dma_sync_single_for_device(attachment->dev, dma_addr,
+						map_size, direction);
+			if (dmabuf->size != get_sgt_size(sgt)) {
+				sg_dma_len(sgt->sgl) = dmabuf->size;
+				sg_set_page(sgt->sgl, sg_page(sgt->sgl), dmabuf->size, 0);
+				#ifdef CONFIG_NEED_SG_DMA_LENGTH
+					sgt->sgl->dma_length = dmabuf->size;
+				#endif
+			}
+		} else {
+			if (!dma_map_sg(attachment->dev, sgt->sgl, sgt->nents,
+				direction)) {
+				UVM_PRINTK(UVM_ERROR, "dma_map_sg call failed.\n");
+				return ERR_PTR(-ENOMEM);
+			}
+			dma_sync_sg_for_device(attachment->dev,
+								sgt->sgl,
+								sgt->nents,
+								DMA_BIDIRECTIONAL);
+		}
 	}
-	if (ua->flags & BIT(UVM_IMM_ALLOC) && !gpu_access &&
-	    dmabuf->size != get_sgt_size(sgt)) {
-		/* omx2 and v4l2 will check the dma->size with sgt size
-		 * so we sync the fake size to sgt after map and sync done
-		 */
-		UVM_PRINTK(UVM_INFO, "sync fake size[%zu,%zu] for omx2 and v4l2\n",
-			dmabuf->size, handle->size);
-		sg_set_page(sgt->sgl, sg_page(sgt->sgl), dmabuf->size, 0);
-#ifdef CONFIG_NEED_SG_DMA_LENGTH
-		sgt->sgl->dma_length = dmabuf->size;
-#endif
-		UVM_PRINTK(UVM_INFO, "uvm2 get_sgt_size[%d][%d][%d]\n",
-			sgt->sgl->length, sg_dma_len(sgt->sgl), get_sgt_size(sgt));
-	}
+	UVM_PRINTK(UVM_DBG, "sgt->sgl->length=%u, sg_dma_len=%u, get_sgt_size=%d\n",
+		sgt->sgl->length, sg_dma_len(sgt->sgl), get_sgt_size(sgt));
+
 	return sgt;
 
 err_out:
@@ -250,28 +261,22 @@ static void meson_uvm_unmap_dma_buf(struct dma_buf_attachment *attachment,
 		UVM_PRINTK(UVM_ERROR, "uvm unmap skip, sgt have free\n");
 		return;
 	}
-	UVM_PRINTK(UVM_INFO, "size[dmabuf:%zu,handle:%zu,sgt:%d] gpu_access:%d\n",
-		dmabuf->size, handle->size, get_sgt_size(sgt), gpu_access);
-	if (dmabuf->size != handle->size &&
-	    handle->size != get_sgt_size(sgt) &&
-	    ua->flags & BIT(UVM_IMM_ALLOC) && !gpu_access) {
-		/* omx2 and v4l2 will check the dma->size with sgt size
-		 * we sync the fake size to sgt after map,
-		 * so we need to check and correct the sgt size before unmap
-		 */
-		sg_set_page(sgt->sgl, sg_page(sgt->sgl), handle->size, 0);
-#ifdef CONFIG_NEED_SG_DMA_LENGTH
-		sgt->sgl->dma_length = handle->size;
-#endif
-	}
+	UVM_PRINTK(UVM_DBG, "size[dmabuf:%zu,handle:%zu, mapped_len:%u,get_sgt_size(sgt):%u]\n",
+		   dmabuf->size, handle->size,
+		   sg_dma_len(sgt->sgl), get_sgt_size(sgt));
+
 	if (ua->flags & BIT(UVM_SECURE_ALLOC)) {
 		dma_unmap_sgtable(attachment->dev, sgt, direction, DMA_ATTR_SKIP_CPU_SYNC);
+	} else if (ua->flags & BIT(UVM_FAKE_ALLOC)) {
+		dma_unmap_page(attachment->dev, sg_dma_address(sgt->sgl),
+			       UVM_FAKE_SIZE, direction);
 	} else {
-		if (ua->flags & BIT(UVM_FAKE_ALLOC))
-			dma_unmap_page(attachment->dev, sgt->sgl->dma_address,
-				       UVM_FAKE_SIZE, direction);
-		else
+		if (ua->flags & BIT(UVM_IMM_ALLOC) && !gpu_access) {
+			dma_unmap_page(attachment->dev, sg_dma_address(sgt->sgl),
+			       handle->size, direction);
+		} else {
 			dma_unmap_sg(attachment->dev, sgt->sgl, sgt->nents, direction);
+		}
 	}
 
 err_out:

@@ -3577,6 +3577,7 @@ void rx_get_global_variable(const char *buf)
 	pr_var(force_low_rate, i++);
 	pr_var(vga_level_low, i++);
 	pr_var(vga_level_default, i++);
+	pr_var(hdcp_reauth_max, i++);
 	pr_var(rx[E_PORT0].var.clk_stable_cnt, i++);
 	pr_var(rx[E_PORT1].var.clk_stable_cnt, i++);
 	pr_var(rx[E_PORT2].var.clk_stable_cnt, i++);
@@ -4082,6 +4083,9 @@ int rx_set_global_variable(const char *buf, int size)
 	if (set_pr_var(tmpbuf, var_to_str(vga_level_default),
 		&vga_level_default, value))
 		return pr_var(vga_level_default, index);
+	if (set_pr_var(tmpbuf, var_to_str(hdcp_reauth_max),
+		&hdcp_reauth_max, value))
+		return pr_var(hdcp_reauth_max, index);
 	//fsm var
 	if (set_pr_var(tmpbuf, var_to_str(rx[E_PORT0].var.dbg_ve),
 		&rx[E_PORT0].var.dbg_ve, value))

@@ -103,7 +103,8 @@ int hdcp22_on;
 int edid_auto_debug;
 int secure_debug;
 int audio_dump;
-int hdcp_reauth_max = 2;
+int hdcp_reauth_max = 15;
+
 MODULE_PARM_DESC(hdcp22_on, "\n hdcp22_on\n");
 module_param(hdcp22_on, int, 0664);
 

@@ -698,13 +698,11 @@ int meson_tx_dp_dump_regs(void *phy, struct seq_file *s)
 {
 	u32 reg;
 	struct meson_tx_phy *tx_phy = (struct meson_tx_phy *)phy;
-	const char *msg_bar = "=====================";
 	const char *info = NULL;
 
 	if (!s)
 		return -1;
 
-	seq_printf(s, "%s start dump dp status %s\n", msg_bar, msg_bar);
 	seq_puts(s, "usb pd notify status:\n");
 	switch (tx_phy->usb_dp_state.flip) {
 	case TYPEC_ORIENTATION_NORMAL:
@@ -745,14 +743,12 @@ int meson_tx_dp_dump_regs(void *phy, struct seq_file *s)
 		break;
 	}
 	seq_printf(s, "        Pin Assignment: %s\n", info);
-	seq_puts(s, "AUX CTRL %s\n");
 	reg = DP_RG_AUX;
-	seq_printf(s, "  [0x%08x] = 0x%08x\n", reg, dptx_phy_usbdp_read(tx_phy, reg));
+	seq_printf(s, "DP_RG_AUX[0x%08x] = 0x%08x\n", reg, dptx_phy_usbdp_read(tx_phy, reg));
 	reg = ANACTRL_USBCDP_CTRL;
-	seq_printf(s, "[0x%08x] = 0x%08x\n", reg, dptx_phy_ana_read(tx_phy, reg));
+	seq_printf(s, "USBCDP_CTRL[0x%08x] = 0x%08x\n", reg, dptx_phy_ana_read(tx_phy, reg));
 	for (reg = DP_RG_USBCDP_PLL0_CNTL0; reg < USBCDPRX_LANE2_RO0 + 1; reg += 4)
 		seq_printf(s, "[0x%08x] = 0x%08x\n", reg, dptx_phy_usbdp_read(tx_phy, reg));
-	seq_printf(s, "%s  end dump dp status  %s\n", msg_bar, msg_bar);
 
 	return 0;
 }

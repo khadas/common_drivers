@@ -143,6 +143,8 @@ struct dptx_common {
 	/* contenttype:0/off 1/game, 2/graphics, 3/photo, 4/cinema */
 	u32 ct_mode;
 	u32 hdr_priority;
+	struct proc_dir_entry *dptx_proc_dbgfs;
+	struct proc_dir_entry *dptx_proc_dump;
 };
 
 #define to_dptx_common(x)	container_of(x, struct dptx_common, base)

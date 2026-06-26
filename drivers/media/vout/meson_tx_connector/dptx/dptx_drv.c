@@ -24,6 +24,7 @@
 #include "dptx_hw_opcode.h"
 #include "dp20/dptx_hdcp_hw.h"
 #include "meson_tx_hw_task.h"
+#include "dptx_dump.h"
 
 #define DEVICE_NAME_DP "dptx"
 #define DPTX_DEV_COUNT 2
@@ -531,6 +532,9 @@ static int dptx_probe(struct platform_device *pdev)
 
 	DPTX_CORE_INFO(tx_dev->tx_log.driver_tag,
 			"%s for dev_index[%d]\n", __func__, tx_comm->dev_idx);
+	ret = dptx_common_procfs_init(tx_comm);
+	DPTX_CORE_INFO(tx_dev->tx_log.driver_tag, "create procfs %s\n",
+		       ret >= 0 ? "successfully" : "failed");
 	return 0;
 
 meson_tx_probe_clk_fail:
@@ -558,7 +562,7 @@ static void dptx_remove(struct platform_device *pdev)
 
 	if (!tx_comm)
 		return;
-
+	dptx_common_procfs_destroy(tx_comm);
 	meson_tx_dpphy_unregister_notify(&tx_comm->dpphy_to_core_nb);
 	component_del(device, &dptx_bind_ops);
 

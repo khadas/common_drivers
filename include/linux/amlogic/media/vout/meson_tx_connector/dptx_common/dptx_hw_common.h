@@ -185,6 +185,11 @@ struct dptx_hw_common {
 	struct dptx_hdcp1x *dptx_hdcp1x_inst;
 };
 
+struct dptx_ops {
+	struct dptx_dbg_files_s *(*get_dbg_files)(void);
+	int (*get_dbg_files_count)(void);
+};
+
 #define to_dptx_hw_common(x)	container_of(x, struct dptx_hw_common, hw_base)
 
 int dptx_hw_cntl(struct meson_tx_hw *tx_hw, u32 cmd,

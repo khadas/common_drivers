@@ -336,6 +336,7 @@ ddk_module(
                 "vout/meson_tx_connector/dptx/dptx_drv.c",
                 "vout/meson_tx_connector/dptx/dptx_log.c",
                 "vout/meson_tx_connector/dptx/dptx_sysfs.c",
+                "vout/meson_tx_connector/dptx/dptx_dump.c",
                 "vout/meson_tx_connector/dptx/dptx_common.c",
                 "vout/meson_tx_connector/dptx/dptx_aux_helper.c",
                 "vout/meson_tx_connector/dptx/dptx_check_valid.c",
@@ -361,6 +362,7 @@ ddk_module(
                 "vout/meson_tx_connector/dptx/dp20/dptx_hdcp_hw.c",
                 "vout/meson_tx_connector/dptx/dp20/dptx_hdcp22_interrupts.c",
                 "vout/meson_tx_connector/dptx/dp20/dptx_hdcp1x.c",
+                "vout/meson_tx_connector/dptx/dp20/dptx20_dump.c",
             ],
         },
         "CONFIG_AMLOGIC_HDMITX_DRIVER_MODERN": {

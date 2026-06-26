@@ -19,6 +19,7 @@ $(MEDIA_MODULE_NAME)-$(CONFIG_AMLOGIC_DPTX) += \
 						vout/meson_tx_connector/dptx/dptx_sysfs.o \
 						vout/meson_tx_connector/dptx/dptx_vout.o \
 						vout/meson_tx_connector/dptx/dptx_hdr.o \
+						vout/meson_tx_connector/dptx/dptx_dump.o \
 						vout/meson_tx_connector/dptx/edptx_core_api.o
 
 

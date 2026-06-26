@@ -341,7 +341,7 @@ static void clk_regmap_mux_restore_context(struct clk_hw *hw)
 		clk_hw_set_parent(hw, clk_hw_get_parent_by_index(hw, !idx));
 		clk_hw_set_parent(hw, clk_hw_get_parent_by_index(hw, idx));
 	} else {
-		clk_regmap_mux_set_parent(hw, mux->saved_parent);
+		clk_regmap_mux_set_parent(hw, idx);
 	}
 }
 

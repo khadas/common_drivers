@@ -191,15 +191,7 @@
 		codec_mm_cma:linux,codec_mm_cma {
 			compatible = "shared-dma-pool";
 			reusable;
-			/*
-			 * Scenario: CTS P010 case
-			 * Total size: 548M
-			 * Note:
-			 *  setting to 496M if scatter_alloc_mode is 0.
-			 *  setting to 444M if scatter_alloc_mode is 1.
-			 * Loopback display add 204m, total size 648M.
-			 */
-			size = <0x0 0x28800000>;
+			size = <0x0 0x32000000>;
 			alignment = <0x0 0x400000>;
 			alloc-ranges = <0x0 0x0 0x0 0xffffffff>;
 			linux,contiguous-region;

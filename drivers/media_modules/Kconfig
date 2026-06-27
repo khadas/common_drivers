@@ -1,0 +1,163 @@
+# SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+#
+# Amlogic media codec modules
+#
+
+menu "Amlogic media codec modules"
+	depends on AMLOGIC_MEDIA_ENABLE
+
+choice
+	bool "Amlogic media modules DOS register layout"
+	default AMLOGIC_MEDIA_MODULES_DOS_REGISTERS_V3 if AMLOGIC_PINCTRL_MESON_A9
+	default AMLOGIC_MEDIA_MODULES_DOS_REGISTERS_V1
+
+config AMLOGIC_MEDIA_MODULES_DOS_REGISTERS_V1
+	bool "Use DOS register layout v1"
+
+config AMLOGIC_MEDIA_MODULES_DOS_REGISTERS_V3
+	bool "Use DOS register layout v3"
+	help
+	  Select this for A9/A311Y3 and newer SoCs whose media decoder
+	  registers use the DOS_REGISTERS_V3 layout.
+
+config AMLOGIC_MEDIA_MODULES_DOS_REGISTERS_V2
+	bool "Use DOS register layout v2"
+	help
+	  Select this for SoCs whose media decoder registers use the
+	  DOS_REGISTERS_V2 layout.
+
+endchoice
+
+config AMLOGIC_MEDIA_VDEC_MPEG2_MULTI
+	tristate "Amlogic multi MPEG1/2 decoder"
+	default m
+
+config AMLOGIC_MEDIA_VDEC_MPEG4_MULTI
+	tristate "Amlogic multi MPEG4 decoder"
+	default m
+
+config AMLOGIC_MEDIA_VDEC_VC1
+	tristate "Amlogic VC1 decoder"
+	default m
+
+config AMLOGIC_MEDIA_VDEC_VC1_MULTI
+	tristate "Amlogic multi VC1 decoder"
+	default m
+
+config AMLOGIC_MEDIA_VDEC_H264_MULTI
+	tristate "Amlogic multi H264 decoder"
+	default m
+
+config AMLOGIC_MEDIA_VDEC_H264_MVC
+	tristate "Amlogic H264 MVC decoder"
+	default m
+
+config AMLOGIC_MEDIA_VDEC_H265
+	tristate "Amlogic H265 decoder"
+	default m
+
+config AMLOGIC_MEDIA_VDEC_H265_FB
+	tristate "Amlogic H265 framebuffer decoder"
+	default m
+
+config AMLOGIC_MEDIA_VDEC_H266
+	tristate "Amlogic H266/VVC decoder"
+	default m
+
+config AMLOGIC_MEDIA_VDEC_VP9
+	tristate "Amlogic VP9 decoder"
+	default m
+
+config AMLOGIC_MEDIA_VDEC_VP9_FB
+	tristate "Amlogic VP9 framebuffer decoder"
+	default m
+
+config AMLOGIC_MEDIA_VDEC_MJPEG_MULTI
+	tristate "Amlogic multi MJPEG decoder"
+	default m
+
+config AMLOGIC_MEDIA_VDEC_AVS_MULTI
+	tristate "Amlogic multi AVS decoder"
+	default m
+
+config AMLOGIC_MEDIA_VDEC_AVS2
+	tristate "Amlogic AVS2 decoder"
+	default m
+
+config AMLOGIC_MEDIA_VDEC_AVS2_FB
+	tristate "Amlogic AVS2 framebuffer decoder"
+	default m
+
+config AMLOGIC_MEDIA_VDEC_AVS3
+	tristate "Amlogic AVS3 decoder"
+	default m
+
+config AMLOGIC_MEDIA_VDEC_AV1
+	tristate "Amlogic AV1 decoder"
+	default m
+
+config AMLOGIC_MEDIA_VDEC_AV1_FB
+	tristate "Amlogic AV1 framebuffer decoder"
+	default m
+
+config AMLOGIC_MEDIA_VDEC_AV1_T5D
+	tristate "Amlogic AV1 T5D decoder"
+	default m
+
+config AMLOGIC_MEDIA_VDEC_AVBCD
+	tristate "Amlogic AVBCD decoder"
+	default m
+
+config AMLOGIC_MEDIA_V4L_DEC
+	tristate "Amlogic V4L2 video decoder"
+	default m
+
+config AMLOGIC_MEDIA_V4L_SOFTWARE_PARSER
+	bool "Amlogic V4L2 software parser"
+	default n
+	depends on AMLOGIC_MEDIA_V4L_DEC
+
+config AMLOGIC_MEDIA_VENC_H264
+	tristate "Amlogic H264 encoder"
+	default m
+
+config AMLOGIC_MEDIA_VENC_H265
+	tristate "Amlogic H265 encoder"
+	default m
+
+config AMLOGIC_MEDIA_VENC_MULTI
+	tristate "Amlogic multi encoder"
+	default m
+
+config AMLOGIC_MEDIA_VENC_JPEG
+	tristate "Amlogic JPEG encoder"
+	default m
+
+config AMLOGIC_MEDIA_VENC_MEMALLOC
+	tristate "Amlogic encoder memalloc"
+	default m
+
+config AMLOGIC_MEDIA_VENC_COMMON
+	tristate "Amlogic encoder common support"
+	default m
+
+config AMLOGIC_MEDIA_VENC_VCENC
+	tristate "Amlogic VC8000 encoder"
+	default m
+
+config AMLOGIC_MEDIA_DHP
+	tristate "Amlogic DHP frame provider"
+	default n
+	depends on AMLOGIC_MEDIA_WRAPPER
+
+config AMLOGIC_HW_DEMUX
+	tristate "Amlogic hardware demux"
+	default n
+	depends on AMLOGIC_DVB_CORE
+
+config AMLOGIC_DVB
+	bool "Amlogic legacy DVB CI support in media modules"
+	default n
+	depends on AMLOGIC_DVB_CONFIG
+
+endmenu

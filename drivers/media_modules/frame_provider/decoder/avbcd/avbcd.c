@@ -1,0 +1,12275 @@
+/*
+ * Copyright (C) 2017 Amlogic, Inc. All rights reserved.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License for
+ * more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with this program; if not, write to the Free Software Foundation, Inc.,
+ * 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
+ *
+ * Description:
+ */
+
+
+#define DEBUG
+#include <linux/kernel.h>
+#include <linux/module.h>
+#include <linux/types.h>
+#include <linux/errno.h>
+#include <linux/interrupt.h>
+#include <linux/semaphore.h>
+#include <linux/delay.h>
+#include <linux/timer.h>
+#include <linux/kfifo.h>
+#include <linux/kthread.h>
+#include <linux/completion.h>
+#include <linux/platform_device.h>
+#include <linux/amlogic/media/vfm/vframe.h>
+#include <linux/amlogic/media/utils/amstream.h>
+#include <linux/amlogic/media/utils/vformat.h>
+#include <linux/amlogic/media/frame_sync/ptsserv.h>
+#include <linux/amlogic/media/canvas/canvas.h>
+#include <linux/amlogic/media/vfm/vframe.h>
+#include <linux/amlogic/media/vfm/vframe_provider.h>
+#include <linux/amlogic/media/vfm/vframe_receiver.h>
+#include <linux/amlogic/media/codec_mm/codec_mm.h>
+#include <linux/sched/clock.h>
+#include <linux/dma-mapping.h>
+#include <linux/version.h>
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0)
+#include <linux/dma-map-ops.h>
+#else
+#include <linux/dma-contiguous.h>
+#endif
+#include <linux/slab.h>
+#include <linux/mm.h>
+#include <linux/timer.h>
+#include <uapi/linux/tee.h>
+#include <media/v4l2-mem2mem.h>
+#include <linux/amlogic/media/utils/am_com.h>
+
+#include "../../../common/chips/decoder_cpu_ver_info.h"
+#include "../../../stream_input/amports/amports_priv.h"
+#include "../utils/decoder_mmu_box.h"
+#include "../utils/decoder_bmmu_box.h"
+#include "../utils/config_parser.h"
+#include "../utils/firmware.h"
+#include "../utils/vdec_v4l2_buffer_ops.h"
+#include "../utils/decoder_dma_alloc.h"
+
+#include "../utils/vdec.h"
+#include "../utils/amvdec.h"
+#include <linux/amlogic/media/video_sink/video.h>
+#include <linux/amlogic/media/codec_mm/configs.h>
+#include "../utils/vdec_feature.h"
+#include "../../../media_sync/pts_server/pts_server_core.h"
+#include "../../decoder/utils/vdec_profile.h"
+
+#ifdef DDK_DEFINE
+#include "media_extra.h"
+#endif
+
+#define P010_ENABLE
+
+#define OW_TRIPLE_WRITE
+
+#define DYN_CACHE
+
+#define LPF_SPCC_ENABLE
+/*
+to enable DV of frame mode
+#define DOLBY_META_SUPPORT in ucode
+*/
+#define HEVC_8K_LFTOFFSET_FIX
+#define SUPPORT_LONG_TERM_RPS
+
+#define CONSTRAIN_MAX_BUF_NUM
+
+#define SWAP_HEVC_UCODE
+#define DETREFILL_ENABLE
+
+#define AGAIN_HAS_THRESHOLD
+
+#define HEVC_PIC_STRUCT_SUPPORT
+#define MULTI_INSTANCE_SUPPORT
+#define USE_UNINIT_SEMA
+
+			/* .buf_size = 0x100000*16,
+			//4k2k , 0x100000 per buffer */
+			/* 4096x2304 , 0x120000 per buffer */
+#define MPRED_8K_MV_BUF_SIZE		(0x120000*4)
+#define MPRED_4K_MV_BUF_SIZE		(0x120000)
+#define MPRED_MV_BUF_SIZE		(0x3fc00)
+
+#define MMU_COMPRESS_HEADER_SIZE_1080P  0x10000
+#define MMU_COMPRESS_HEADER_SIZE_4K  0x48000
+#define MMU_COMPRESS_HEADER_SIZE_8K  0x120000
+#define DB_NUM 20
+
+#define MAX_FRAME_4K_NUM 0x1200
+#define MAX_FRAME_8K_NUM ((MAX_FRAME_4K_NUM) * 4)
+
+#define AVBCD_MMU_MAP_BUFFER       HEVC_ASSIST_SCRATCH_7
+
+#define SWAP_HEVC_OFFSET (3 * 0x1000)
+
+#define SEND_LMEM_WITH_RPM
+#define SUPPORT_10BIT
+#define H265_10B_MMU_DW
+#define USE_NV21_EXTRA_BUF
+
+#ifndef STAT_KTHREAD
+#define STAT_KTHREAD 0x40
+#endif
+
+#ifdef MULTI_INSTANCE_SUPPORT
+#define MULTI_DRIVER_NAME "ammvdec_avbcd"
+#endif
+#define DRIVER_NAME "amvdec_avbcd"
+
+#define PUT_INTERVAL        (HZ/100)
+#define ERROR_SYSTEM_RESET_COUNT   200
+
+#define PTS_NORMAL                0
+#define PTS_NONE_REF_USE_DURATION 1
+
+#define PTS_MODE_SWITCHING_THRESHOLD           3
+#define PTS_MODE_SWITCHING_RECOVERY_THRESHOLD 3
+
+#define DUR2PTS(x) ((x)*90/96)
+
+#define MAX_SIZE_8K (8192 * 4608)
+#define MAX_SIZE_4K (4096 * 2304)
+#define MAX_SIZE_2K (1920 * 1088)
+
+#define IS_8K_SIZE(w, h)  (((w) * (h)) > MAX_SIZE_4K)
+#define IS_4K_SIZE(w, h)  (((w) * (h)) > (1920*1088))
+
+#define SEI_UserDataITU_T_T35	4
+#define SEI_AlternativeTransferCharacteristics 147
+#define INVALID_IDX -1  /* Invalid buffer index.*/
+
+#define PIC_NUM 2
+#define MMU_PAGE_NUM 3060
+
+static struct semaphore avbcd_sema;
+
+struct hevc_state_s;
+static int hevc_debug(struct hevc_state_s *hevc,
+	int debug_flag, const char *fmt, ...);
+static int hevc_print_cont(struct hevc_state_s *hevc,
+	int debug_flag, const char *fmt, ...);
+static int avbcd_vf_states(struct vframe_states *states, void *);
+static struct vframe_s *avbcd_vf_get(void *);
+static void avbcd_vf_put(struct vframe_s *, void *);
+static int avbcd_event_cb(int type, void *data, void *private_data);
+
+#ifdef MULTI_INSTANCE_SUPPORT
+static int avbcd_stop(struct hevc_state_s *hevc);
+static s32 avbcd_init(struct vdec_s *vdec);
+static unsigned long run_ready(struct vdec_s *vdec, unsigned long mask);
+static void reset_process_time(struct hevc_state_s *hevc);
+static void start_process_time(struct hevc_state_s *hevc);
+static void restart_process_time(struct hevc_state_s *hevc);
+static void timeout_process(struct hevc_state_s *hevc);
+#else
+static s32 avbcd_init(struct hevc_state_s *hevc);
+#endif
+static void avbcd_prot_init(struct hevc_state_s *hevc);
+static int avbcd_local_init(struct hevc_state_s *hevc);
+static void avbcd_check_timer_func(struct timer_list *timer);
+static void config_decode_mode(struct hevc_state_s *hevc);
+static void avbcd_work_implement(struct hevc_state_s *hevc,
+	struct vdec_s *vdec,int from);
+static int avbcd_prepare_buffers(struct hevc_state_s *hevc);
+
+
+#define PROVIDER_NAME   "decoder.avbcd"
+#define MULTI_INSTANCE_PROVIDER_NAME    "vdec.avbcd"
+
+static const struct vframe_operations_s avbcd_vf_provider = {
+	.get = avbcd_vf_get,
+	.put = avbcd_vf_put,
+	.event_cb = avbcd_event_cb,
+	.vf_states = avbcd_vf_states,
+};
+
+static struct vframe_provider_s avbcd_vf_prov;
+
+//0.3.42-g8104942
+#define UCODE_SWAP_VERSION 3
+#define UCODE_SWAP_SUBMIT_COUNT 42
+
+
+static u32 enable_swap = 1;
+static u32 bit_depth_luma;
+static u32 bit_depth_chroma;
+static u32 video_signal_type;
+static int start_decode_buf_level = 0x8000;
+static unsigned int decode_timeout_val = 200;
+
+static u32 run_ready_min_buf_num = 2;
+static u32 disable_ip_mode;
+static u32 print_lcu_error = 1;
+/*data_resend_policy:
+	bit 0, stream base resend data when decoding buf empty
+*/
+static u32 data_resend_policy = 1;
+static int poc_num_margin = 1000;
+static int poc_error_limit = 30;
+
+static u32 dirty_again_threshold = 100;
+static u32 dirty_buffersize_threshold = 0x800000;
+static u32 save_buffer = 1;
+static u32 efficiency_mode;
+
+#define VIDEO_SIGNAL_TYPE_AVAILABLE_MASK	0x20000000
+
+#ifdef SUPPORT_10BIT
+#define LOSLESS_COMPRESS_MODE
+/* DOUBLE_WRITE_MODE is enabled only when NV21 8 bit output is needed */
+/* double_write_mode:
+ *	0, no double write;
+ *	1, 1:1 ratio;
+ *	2, (1/4):(1/4) ratio;
+ *	3, (1/4):(1/4) ratio, with both compressed frame included
+ *	4, (1/2):(1/2) ratio;
+ *	5, (1/2):(1/2) ratio, with both compressed frame included
+ *	8, (1/8):(1/8) ratio,  from t7
+ *	0x10, double write only
+ *	0x100, if > 1080p,use mode 4,else use mode 1;
+ *	0x200, if > 1080p,use mode 2,else use mode 1;
+ *	0x300, if > 720p, use mode 4, else use mode 1;
+ *	0x1000,if > 1080p,use mode 3, else if > 960*540, use mode 4, else use mode 1;
+ *	0x10000, double write p010 enable
+ */
+static u32 double_write_mode;
+
+/* triple_write_mode:
+ * 0, no triple write;
+ * 1, 1:1 ratio;
+ * 2, (1/4):(1/4) ratio;
+ * 3, (1/4):(1/4) ratio, with both compressed frame included
+ * 4, (1/2):(1/2) ratio;
+ * 5, (1/2):(1/2) ratio, with both compressed frame included
+ * 8, (1/8):(1/8) ratio
+ * 0x10000, triple write p010 enable
+ */
+static u32 triple_write_mode;
+
+static u32 mem_map_mode; /* 0:linear 1:32x32 2:64x32 ; m8baby test1902 */
+static u32 enable_mem_saving = 1;
+static u32 workaround_enable;
+static u32 force_w_h;
+#endif
+static u32 force_fps;
+static u32 pts_unstable;
+#define AVBCD_DEBUG_BUFMGR                   0x01
+#define AVBCD_DEBUG_BUFMGR_MORE              0x02
+#define AVBCD_DEBUG_DETAIL                   0x04
+#define AVBCD_DEBUG_REG                      0x08
+#define AVBCD_DEBUG_MAN_SEARCH_NAL           0x10
+#define AVBCD_DEBUG_MAN_SKIP_NAL             0x20
+#define AVBCD_DEBUG_DISPLAY_CUR_FRAME        0x40
+#define AVBCD_DEBUG_FORCE_CLK                0x80
+#define AVBCD_DEBUG_SEND_PARAM_WITH_REG      0x100
+#define AVBCD_DEBUG_NO_DISPLAY               0x200
+#define AVBCD_DEBUG_DISCARD_NAL              0x400
+#define AVBCD_DEBUG_OUT_PTS                  0x800
+#define AVBCD_DEBUG_DUMP_PIC_LIST            0x1000
+#define AVBCD_DEBUG_PRINT_SEI		     0x2000
+#define AVBCD_DEBUG_PIC_STRUCT               0x4000
+#define AVBCD_DEBUG_HAS_AUX_IN_SLICE         0x8000
+#define AVBCD_DEBUG_DIS_LOC_ERROR_PROC       0x10000
+#define AVBCD_DEBUG_DIS_SYS_ERROR_PROC       0x20000
+#define AVBCD_NO_CHANG_DEBUG_FLAG_IN_CODE    0x40000
+#define AVBCD_DEBUG_TRIG_SLICE_SEGMENT_PROC  0x80000
+#define AVBCD_DEBUG_HW_RESET                 0x100000
+#define AVBCD_CFG_CANVAS_IN_DECODE           0x200000
+#define AVBCD_DEBUG_NO_EOS_SEARCH_DONE       0x800000
+#define AVBCD_DEBUG_NOT_USE_LAST_DISPBUF     0x1000000
+#define AVBCD_DEBUG_IGNORE_CONFORMANCE_WINDOW	0x2000000
+#define AVBCD_DEBUG_WAIT_DECODE_DONE_WHEN_STOP   0x4000000
+#ifdef MULTI_INSTANCE_SUPPORT
+#define PRINT_FLAG_ERROR		0x0
+#define IGNORE_PARAM_FROM_CONFIG	0x08000000
+#define PRINT_FRAMEBASE_DATA		0x10000000
+#define PRINT_FLAG_VDEC_STATUS		0x20000000
+#define PRINT_FLAG_VDEC_DETAIL		0x40000000
+#define PRINT_FLAG_V4L_DETAIL		0x80000000
+#endif
+
+#define BUF_POOL_SIZE	32
+#define MAX_BUF_NUM 24
+#define MAX_REF_PIC_NUM 24
+#define MAX_REF_ACTIVE  16
+
+#ifdef MV_USE_FIXED_BUF
+#define BMMU_MAX_BUFFERS (BUF_POOL_SIZE * 2 + 1)
+#define VF_BUFFER_IDX(n)	(n)
+#define BMMU_WORKSPACE_ID	(BUF_POOL_SIZE)
+#define MMU_COPY_IDX(n)		(BUF_POOL_SIZE + n + 1)
+#else
+#define BMMU_MAX_BUFFERS (BUF_POOL_SIZE * 3 + 1)
+#define VF_BUFFER_IDX(n)	(n)
+#define BMMU_WORKSPACE_ID	(BUF_POOL_SIZE)
+#define MV_BUFFER_IDX(n) (BUF_POOL_SIZE + 1 + n)
+#define MMU_COPY_IDX(n)	(BUF_POOL_SIZE * 2 + n + 1)
+#endif
+
+#define HEVC_ERROR_FRAME_DISPLAY 0
+#define HEVC_ERROR_FRAME_DROP 2
+
+#define HEVC_PRINT_BUF		512
+
+const u32 h265_version = 201602101;
+static u32 debug_mask = 0xffffffff;
+static u32 log_mask;
+static u32 debug;
+static u32 radr;
+static u32 rval;
+static u32 dbg_cmd;
+static u32 dump_nal;
+static u32 dbg_skip_decode_index;
+/*
+ * bit 0~3, for HEVCD_IPP_AXIIF_CONFIG endian config
+ * bit 8~23, for HEVC_SAO_CTRL1 endian config
+ */
+static u32 endian;
+#define HEVC_CONFIG_BIG_ENDIAN     ((0x880 << 8) | 0x8)
+#define HEVC_CONFIG_LITTLE_ENDIAN  ((0xff0 << 8) | 0xf)
+#define HEVC_CONFIG_P010_LE        (0x77007)
+
+
+#ifdef ERROR_HANDLE_DEBUG
+static u32 dbg_nal_skip_flag;
+		/* bit[0], skip vps; bit[1], skip sps; bit[2], skip pps */
+static u32 dbg_nal_skip_count;
+#endif
+/*for debug*/
+static u32 force_bufspec;
+
+/*
+	udebug_flag:
+	bit 0, enable ucode print
+	bit 1, enable ucode detail print
+	bit [31:16] not 0, pos to dump lmem
+		bit 2, pop bits to lmem
+		bit [11:8], pre-pop bits for alignment (when bit 2 is 1)
+*/
+static u32 udebug_flag;
+/*
+	when udebug_flag[1:0] is not 0
+	udebug_pause_pos not 0,
+		pause position
+*/
+static u32 udebug_pause_pos;
+/*
+	when udebug_flag[1:0] is not 0
+	and udebug_pause_pos is not 0,
+		pause only when DEBUG_REG2 is equal to this val
+*/
+static u32 udebug_pause_val;
+
+static u32 udebug_pause_decode_idx;
+
+static u32 decode_pic_begin;
+static uint slice_parse_begin;
+static u32 step;
+static bool is_reset;
+
+#ifdef CONSTRAIN_MAX_BUF_NUM
+static u32 run_ready_max_vf_only_num;
+static u32 run_ready_display_q_num;
+	/*0: not check
+	  0xff: work_pic_num
+	  */
+static u32 run_ready_max_buf_num = 0xff;
+#endif
+
+static u32 dynamic_buf_num_margin = 6;
+static u32 interlace_filed_margin = 6;
+
+static u32 buf_alloc_width;
+static u32 buf_alloc_height;
+
+static u32 max_buf_num = 16;
+static u32 buf_alloc_size;
+/*static u32 re_config_pic_flag;*/
+/*
+ *bit[0]: 0,
+ *bit[1]: 0, always release cma buffer when stop
+ *bit[1]: 1, never release cma buffer when stop
+ *bit[0]: 1, when stop, release cma buffer if blackout is 1;
+ *do not release cma buffer is blackout is not 1
+ *
+ *bit[2]: 0, when start decoding, check current displayed buffer
+ *	 (only for buffer decoded by h265) if blackout is 0
+ *	 1, do not check current displayed buffer
+ *
+ *bit[3]: 1, if blackout is not 1, do not release current
+ *			displayed cma buffer always.
+ */
+/* set to 1 for fast play;
+ *	set to 8 for other case of "keep last frame"
+ */
+static u32 buffer_mode = 1;
+
+/* buffer_mode_dbg: debug only*/
+static u32 buffer_mode_dbg = 0xffff0000;
+/**/
+/*
+ *bit[1:0]PB_skip_mode: 0, start decoding at begin;
+ *1, start decoding after first I;
+ *2, only decode and display none error picture;
+ *3, start decoding and display after IDR,etc
+ *bit[31:16] PB_skip_count_after_decoding (decoding but not display),
+ *only for mode 0 and 1.
+ */
+static u32 nal_skip_policy = 2;
+
+/*
+ *bit 0, 1: only display I picture;
+ *bit 1, 1: only decode I picture;
+ */
+static u32 i_only_flag;
+static u32 skip_nal_count = 500;
+/*
+bit 0, fast output first I picture
+*/
+static u32 fast_output_enable = 1;
+
+static u32 frmbase_cont_bitlevel = 0;//0x60;
+static u32 frmbase_multi_slice = 1;
+
+/*
+use_cma: 1, use both reserver memory and cma for buffers
+2, only use cma for buffers
+*/
+static u32 use_cma = 2;
+
+#define AUX_BUF_ALIGN(adr) ((adr + 0xf) & (~0xf))
+/*
+static u32 prefix_aux_buf_size = (16 * 1024);
+static u32 suffix_aux_buf_size;
+*/
+static u32 prefix_aux_buf_size = (12 * 1024);
+static u32 suffix_aux_buf_size = (12 * 1024);
+
+static u32 max_decoding_time;
+
+/*
+ error_handle_mode
+ 1: Use a default allocated buffer as the reference frame.
+ 2: Use the closest frame to the current frame as the reference frame.
+ 3: Use the current frame as a reference.
+ */
+static u32 error_handle_mode = 2;
+
+/*
+ lcu_percentage_threshold:
+   0: All Error Frame will be discard.
+ 100: All Error Frame will be display.
+ */
+static u32 lcu_percentage_threshold = 0;
+
+/*
+ *error handling
+ */
+/*error_handle_policy:
+ *bit 0: 0, auto skip error_skip_nal_count nals before error recovery;
+ *1, skip error_skip_nal_count nals before error recovery;
+ *bit 1 (valid only when bit0 == 1):
+ *1, wait vps/sps/pps after error recovery;
+ *bit 2 (valid only when bit0 == 0):
+ *0, auto search after error recovery (hevc_recover() called);
+ *1, manual search after error recovery
+ *(change to auto search after get IDR: WRITE_VREG(NAL_SEARCH_CTL, 0x2))
+ *
+ *bit 4: 0, set error_mark after reset/recover
+ *	1, do not set error_mark after reset/recover
+ *
+ *bit 5: 0, check total lcu for every picture
+ *	1, do not check total lcu
+ *
+ *bit 6: 0, do not check head error
+ *	1, check head error
+ *
+ *bit 7: 0, allow to print over decode
+ *       1, NOT allow to print over decode
+ *
+ *bit 8: 0, use interlace policy
+ *       1, NOT use interlace policy
+ *bit 9: 0, discard dirty data on playback start
+ *       1, do not discard dirty data on playback start
+ *bit 10:0, when ucode always returns again, it supports discarding data
+ *		 1, When ucode always returns again, it does not support discarding data
+ */
+
+static u32 error_handle_policy;
+static u32 error_skip_nal_count = 6;
+static u32 error_handle_threshold = 30;
+static u32 error_handle_nal_skip_threshold = 10;
+static u32 error_handle_system_threshold = 30;
+static u32 interlace_enable = 1;
+static u32 fr_hint_status;
+
+/*
+ *parser_sei_enable:
+ *  bit 0, sei;
+ *  bit 1, sei_suffix (fill aux buf)
+ *  bit 2, fill sei to aux buf (when bit 0 is 1)
+ *  bit 8, debug flag
+ */
+static u32 parser_sei_enable;
+static u32 parser_dolby_vision_enable = 1;
+/* this is only for h265 mmu enable */
+
+static u32 mmu_enable = 1;
+static u32 mmu_enable_force;
+static u32 work_buf_size;
+static unsigned int force_disp_pic_index;
+static unsigned int disp_vframe_valve_level;
+static int pre_decode_buf_level = 0x1000;
+static unsigned int pic_list_debug;
+#ifdef HEVC_8K_LFTOFFSET_FIX
+/* performance_profile: bit 0, multi slice in ucode
+*/
+static unsigned int performance_profile = 1;
+#endif
+#ifdef MULTI_INSTANCE_SUPPORT
+static unsigned int max_decode_instance_num = MAX_INSTANCE_MUN;
+static unsigned int decode_frame_count[MAX_INSTANCE_MUN];
+static unsigned int display_frame_count[MAX_INSTANCE_MUN];
+static unsigned int max_process_time[MAX_INSTANCE_MUN];
+static unsigned int max_get_frame_interval[MAX_INSTANCE_MUN];
+static unsigned int run_count[MAX_INSTANCE_MUN];
+static unsigned int input_empty[MAX_INSTANCE_MUN];
+static unsigned int not_run_ready[MAX_INSTANCE_MUN];
+static bool ref_frame_mark_flag[MAX_INSTANCE_MUN];
+static DEFINE_PER_CPU(unsigned char, avbcd_print_buf)[HEVC_PRINT_BUF];
+
+#ifdef CONFIG_AMLOGIC_MEDIA_MULTI_DEC
+static unsigned char get_idx(struct hevc_state_s *hevc);
+#endif
+#endif
+
+/*
+ *The parameter sps_max_dec_pic_buffering_minus1_0+1
+ *in SPS is the minimum DPB size required for stream
+ *(note: this parameter does not include the frame
+ *currently being decoded) +1 (decoding the current
+ *frame) +1 (decoding the current frame will only
+ *update reference frame information, such as reference
+ *relation, when the next frame is decoded)
+ */
+static u32 detect_stuck_buffer_margin = 3;
+
+
+#ifdef CONFIG_AMLOGIC_MEDIA_MULTI_DEC
+#define get_dbg_flag(hevc) ((debug_mask & (1 << hevc->index)) ? debug : 0)
+#define get_dbg_flag2(hevc) ((debug_mask & (1 << get_idx(hevc))) ? debug : 0)
+#define is_log_enable(hevc) ((log_mask & (1 << hevc->index)) ? 1 : 0)
+#else
+#define get_dbg_flag(hevc) debug
+#define get_dbg_flag2(hevc) debug
+#define is_log_enable(hevc) (log_mask ? 1 : 0)
+#define get_valid_double_write_mode(hevc) double_write_mode
+#define get_buf_alloc_width(hevc) buf_alloc_width
+#define get_buf_alloc_height(hevc) buf_alloc_height
+#define get_dynamic_buf_num_margin(hevc) dynamic_buf_num_margin
+#endif
+#define get_buffer_mode(hevc) buffer_mode
+#define hevc_print(hevc, flag, fmt, args...)					\
+	do {									\
+		if (hevc == NULL ||    \
+			(flag == 0) || \
+			((debug_mask & \
+			(1 << hevc->index)) \
+		&& (debug & flag))) { \
+			hevc_debug(hevc, flag, fmt, ##args);	\
+			} \
+	} while (0)
+
+
+static DEFINE_SPINLOCK(h265_lock);
+struct task_struct *avbcd_task = NULL;
+#undef DEBUG_REG
+#ifdef DEBUG_REG
+void WRITE_VREG_DBG(unsigned adr, unsigned val)
+{
+	if (debug & AVBCD_DEBUG_REG)
+		pr_info("%s(%x, %x)\n", __func__, adr, val);
+	WRITE_VREG(adr, val);
+}
+
+#undef WRITE_VREG
+#define WRITE_VREG WRITE_VREG_DBG
+#endif
+
+#ifdef CONFIG_AMLOGIC_MEDIA_VIDEO
+extern u32 trickmode_i;
+#else
+u32 trickmode_i;
+#endif
+
+static DEFINE_MUTEX(avbcd_mutex);
+
+static DEFINE_MUTEX(vh265_log_mutex);
+
+static u32 without_display_mode;
+
+static u32 mv_buf_dynamic_alloc;
+
+/**************************************************
+ *
+ *h265 buffer management include
+ *
+ ***************************************************
+ */
+enum NalUnitType {
+	NAL_UNIT_CODED_SLICE_TRAIL_N = 0,	/* 0 */
+	NAL_UNIT_CODED_SLICE_TRAIL_R,	/* 1 */
+
+	NAL_UNIT_CODED_SLICE_TSA_N,	/* 2 */
+	/* Current name in the spec: TSA_R */
+	NAL_UNIT_CODED_SLICE_TLA,	/* 3 */
+
+	NAL_UNIT_CODED_SLICE_STSA_N,	/* 4 */
+	NAL_UNIT_CODED_SLICE_STSA_R,	/* 5 */
+
+	NAL_UNIT_CODED_SLICE_RADL_N,	/* 6 */
+	/* Current name in the spec: RADL_R */
+	NAL_UNIT_CODED_SLICE_DLP,	/* 7 */
+
+	NAL_UNIT_CODED_SLICE_RASL_N,	/* 8 */
+	/* Current name in the spec: RASL_R */
+	NAL_UNIT_CODED_SLICE_TFD,	/* 9 */
+
+	NAL_UNIT_RESERVED_10,
+	NAL_UNIT_RESERVED_11,
+	NAL_UNIT_RESERVED_12,
+	NAL_UNIT_RESERVED_13,
+	NAL_UNIT_RESERVED_14,
+	NAL_UNIT_RESERVED_15,
+
+	/* Current name in the spec: BLA_W_LP */
+	NAL_UNIT_CODED_SLICE_BLA,	/* 16 */
+	/* Current name in the spec: BLA_W_DLP */
+	NAL_UNIT_CODED_SLICE_BLANT,	/* 17 */
+	NAL_UNIT_CODED_SLICE_BLA_N_LP,	/* 18 */
+	/* Current name in the spec: IDR_W_DLP */
+	NAL_UNIT_CODED_SLICE_IDR,	/* 19 */
+	NAL_UNIT_CODED_SLICE_IDR_N_LP,	/* 20 */
+	NAL_UNIT_CODED_SLICE_CRA,	/* 21 */
+	NAL_UNIT_RESERVED_22,
+	NAL_UNIT_RESERVED_23,
+
+	NAL_UNIT_RESERVED_24,
+	NAL_UNIT_RESERVED_25,
+	NAL_UNIT_RESERVED_26,
+	NAL_UNIT_RESERVED_27,
+	NAL_UNIT_RESERVED_28,
+	NAL_UNIT_RESERVED_29,
+	NAL_UNIT_RESERVED_30,
+	NAL_UNIT_RESERVED_31,
+
+	NAL_UNIT_VPS,		/* 32 */
+	NAL_UNIT_SPS,		/* 33 */
+	NAL_UNIT_PPS,		/* 34 */
+	NAL_UNIT_ACCESS_UNIT_DELIMITER,	/* 35 */
+	NAL_UNIT_EOS,		/* 36 */
+	NAL_UNIT_EOB,		/* 37 */
+	NAL_UNIT_FILLER_DATA,	/* 38 */
+	NAL_UNIT_SEI,		/* 39 Prefix SEI */
+	NAL_UNIT_SEI_SUFFIX,	/* 40 Suffix SEI */
+	NAL_UNIT_RESERVED_41,
+	NAL_UNIT_RESERVED_42,
+	NAL_UNIT_RESERVED_43,
+	NAL_UNIT_RESERVED_44,
+	NAL_UNIT_RESERVED_45,
+	NAL_UNIT_RESERVED_46,
+	NAL_UNIT_RESERVED_47,
+	NAL_UNIT_UNSPECIFIED_48,
+	NAL_UNIT_UNSPECIFIED_49,
+	NAL_UNIT_UNSPECIFIED_50,
+	NAL_UNIT_UNSPECIFIED_51,
+	NAL_UNIT_UNSPECIFIED_52,
+	NAL_UNIT_UNSPECIFIED_53,
+	NAL_UNIT_UNSPECIFIED_54,
+	NAL_UNIT_UNSPECIFIED_55,
+	NAL_UNIT_UNSPECIFIED_56,
+	NAL_UNIT_UNSPECIFIED_57,
+	NAL_UNIT_UNSPECIFIED_58,
+	NAL_UNIT_UNSPECIFIED_59,
+	NAL_UNIT_UNSPECIFIED_60,
+	NAL_UNIT_UNSPECIFIED_61,
+	NAL_UNIT_UNSPECIFIED_62,
+	NAL_UNIT_UNSPECIFIED_63,
+	NAL_UNIT_INVALID,
+};
+
+/* --------------------------------------------------- */
+/* Amrisc Software Interrupt */
+/* --------------------------------------------------- */
+#define AMRISC_STREAM_EMPTY_REQ 0x01
+#define AMRISC_PARSER_REQ       0x02
+#define AMRISC_MAIN_REQ         0x04
+
+/* --------------------------------------------------- */
+/* HEVC_DEC_STATUS define */
+/* --------------------------------------------------- */
+#define HEVC_DEC_IDLE                        0x0
+#define HEVC_NAL_UNIT_VPS                    0x1
+#define HEVC_NAL_UNIT_SPS                    0x2
+#define HEVC_NAL_UNIT_PPS                    0x3
+#define HEVC_NAL_UNIT_CODED_SLICE_SEGMENT    0x4
+#define HEVC_CODED_SLICE_SEGMENT_DAT         0x5
+#define HEVC_SLICE_DECODING                  0x6
+#define HEVC_NAL_UNIT_SEI                    0x7
+#define HEVC_SLICE_SEGMENT_DONE              0x8
+#define HEVC_NAL_SEARCH_DONE                 0x9
+#define HEVC_DECPIC_DATA_DONE                0xa
+#define HEVC_DECPIC_DATA_ERROR               0xb
+#define HEVC_SEI_DAT                         0xc
+#define HEVC_SEI_DAT_DONE                    0xd
+#define HEVC_NAL_DECODE_DONE				0xe
+#define HEVC_OVER_DECODE					0xf
+
+#define HEVC_DATA_REQUEST           0x12
+
+#define HEVC_DECODE_BUFEMPTY        0x20
+#define HEVC_DECODE_TIMEOUT         0x21
+#define HEVC_SEARCH_BUFEMPTY        0x22
+#define HEVC_DECODE_OVER_SIZE       0x23
+#define HEVC_DECODE_BUFEMPTY2       0x24
+#define HEVC_DECODE_PARAMS_ERR		0x25
+
+#define HEVC_FIND_NEXT_PIC_NAL				0x50
+#define HEVC_FIND_NEXT_DVEL_NAL				0x51
+
+#define HEVC_DUMP_LMEM				0x30
+
+#define HEVC_4k2k_60HZ_NOT_SUPPORT	0x80
+#define HEVC_DISCARD_NAL         0xf0
+#define HEVC_ACTION_DEC_CONT     0xfd
+#define HEVC_ACTION_ERROR        0xfe
+#define HEVC_ACTION_DONE         0xff
+
+/* --------------------------------------------------- */
+/* Include "parser_cmd.h" */
+/* --------------------------------------------------- */
+#define PARSER_CMD_SKIP_CFG_0 0x0000090b
+
+#define PARSER_CMD_SKIP_CFG_1 0x1b14140f
+
+#define PARSER_CMD_SKIP_CFG_2 0x001b1910
+
+#define PARSER_CMD_NUMBER 37
+
+#define   MCRCC_ENABLE
+#define INVALID_POC 0x80000000
+
+#define HEVC_DEC_STATUS_REG       HEVC_ASSIST_SCRATCH_0
+#define HEVC_RPM_BUFFER           HEVC_ASSIST_SCRATCH_1
+#define HEVC_SHORT_TERM_RPS       HEVC_ASSIST_SCRATCH_2
+#define HEVC_VPS_BUFFER           HEVC_ASSIST_SCRATCH_3
+#define HEVC_SPS_BUFFER           HEVC_ASSIST_SCRATCH_4
+#define HEVC_PPS_BUFFER           HEVC_ASSIST_SCRATCH_5
+#define HEVC_SAO_UP               HEVC_ASSIST_SCRATCH_6
+#define HEVC_STREAM_SWAP_BUFFER   HEVC_ASSIST_SCRATCH_7
+#define HEVC_STREAM_SWAP_BUFFER2  HEVC_ASSIST_SCRATCH_8
+#define HEVC_sao_mem_unit         HEVC_ASSIST_SCRATCH_9
+#define HEVC_SAO_ABV              HEVC_ASSIST_SCRATCH_A
+#define HEVC_sao_vb_size          HEVC_ASSIST_SCRATCH_B
+#define HEVC_SAO_VB               HEVC_ASSIST_SCRATCH_C
+#define HEVC_SCALELUT             HEVC_ASSIST_SCRATCH_D
+#define HEVC_WAIT_FLAG            HEVC_ASSIST_SCRATCH_E
+#define RPM_CMD_REG               HEVC_ASSIST_SCRATCH_F
+#define LMEM_DUMP_ADR             HEVC_ASSIST_SCRATCH_F
+#ifdef ENABLE_SWAP_TEST
+#define HEVC_STREAM_SWAP_TEST     HEVC_ASSIST_SCRATCH_L
+#endif
+
+#define HEVC_DECODE_SIZE        HEVC_ASSIST_SCRATCH_N
+#define HEVC_DECODE_COUNT       HEVC_ASSIST_SCRATCH_G
+	/*do not define ENABLE_SWAP_TEST*/
+#define HEVC_AUX_ADR			HEVC_ASSIST_SCRATCH_L
+#define HEVC_AUX_DATA_SIZE		HEVC_ASSIST_SCRATCH_M
+
+#define DEBUG_REG1              HEVC_ASSIST_SCRATCH_G
+#define DEBUG_REG2              HEVC_ASSIST_SCRATCH_H
+
+/*
+ *ucode parser/search control
+ *bit 0:  0, header auto parse; 1, header manual parse
+ *bit 1:  0, auto skip for noneseamless stream; 1, no skip
+ *bit [3:2]: valid when bit1==0;
+ *0, auto skip nal before first vps/sps/pps/idr;
+ *1, auto skip nal before first vps/sps/pps
+ *2, auto skip nal before first  vps/sps/pps,
+ *	and not decode until the first I slice (with slice address of 0)
+ *
+ *3, auto skip before first I slice (nal_type >=16 && nal_type<=21)
+ *bit [15:4] nal skip count (valid when bit0 == 1 (manual mode) )
+ *bit [16]: for NAL_UNIT_EOS when bit0 is 0:
+ *	0, send SEARCH_DONE to arm ;  1, do not send SEARCH_DONE to arm
+ *bit [17]: for NAL_SEI when bit0 is 0:
+ *	0, do not parse/fetch SEI in ucode;
+ *	1, parse/fetch SEI in ucode
+ *bit [18]: for NAL_SEI_SUFFIX when bit0 is 0:
+ *	0, do not fetch NAL_SEI_SUFFIX to aux buf;
+ *	1, fetch NAL_SEL_SUFFIX data to aux buf
+ *bit [19]:
+ *	0, parse NAL_SEI in ucode
+ *	1, fetch NAL_SEI to aux buf
+ *bit [20]: for DOLBY_VISION_META
+ *	0, do not fetch DOLBY_VISION_META to aux buf
+ *	1, fetch DOLBY_VISION_META to aux buf
+ *bit [21] efficiency mode
+ *	1: open efficiency mode
+ *	0: close efficiency mode
+ *bit [22] is support rdma
+ *	1: no support rdma
+ *	0: support rdma
+ *bit [23] ucode check multi slice info
+ *	1: no check multi slice info
+ *	0: check multi slice info
+ */
+#define NAL_SEARCH_CTL            HEVC_ASSIST_SCRATCH_I
+	/*read only*/
+#define CUR_NAL_UNIT_TYPE       HEVC_ASSIST_SCRATCH_J
+	/*
+	[23 :16] decoder tile cnt
+	[15 : 8] rps_set_id
+	[ 7 : 0] start_decoding_flag
+	*/
+#define HEVC_DECODE_INFO       HEVC_ASSIST_SCRATCH_1
+	/*set before start decoder*/
+#define HEVC_DECODE_MODE		HEVC_ASSIST_SCRATCH_J
+#define HEVC_DECODE_MODE2		HEVC_ASSIST_SCRATCH_H
+/*
+bit [0]: enable ucode print
+bit [1]: enable ucode detail print
+bit [2]: pop bits to lmem
+bit [11:8]: pre-pop bits for alignment (when bit 2 is 1)
+bit [15]: avbcd mode depth, 0 indicate 8bit;1 indicate 10bit
+bit [31:16]: not 0, pos to dump lmem
+*/
+#define DECODE_STOP_POS         HEVC_ASSIST_SCRATCH_K
+
+#define DECODE_MODE_SINGLE					0x0
+#define DECODE_MODE_MULTI_FRAMEBASE			0x1
+#define DECODE_MODE_MULTI_STREAMBASE		0x2
+#define DECODE_MODE_MULTI_DVBAL				0x3
+#define DECODE_MODE_MULTI_DVENL				0x4
+
+#define EE_ASSIST_MBOX0_IRQ_REG    0x3f70
+#define EE_ASSIST_MBOX0_CLR_REG    0x3f71
+#define EE_ASSIST_MBOX0_MASK       0x3f72
+
+#define MAX_INT 0x7FFFFFFF
+
+#define RPM_BEGIN                                              0x100
+#define modification_list_cur                                  0x148
+#define RPM_END                                                0x180
+#define RPM_VALID_E                                            0x178
+
+#ifdef SUPPORT_LONG_TERM_RPS
+
+#define RPS_END  0x8000
+#define RPS_LT_BIT 		14
+#define RPS_USED_BIT        13
+#define RPS_SIGN_BIT        12
+#else
+#define RPS_END		0x8000
+#define RPS_USED_BIT        14
+#define RPS_SIGN_BIT        13
+#endif
+/* MISC_FLAG0 */
+#define PCM_LOOP_FILTER_DISABLED_FLAG_BIT       0
+#define PCM_ENABLE_FLAG_BIT             1
+#define LOOP_FILER_ACROSS_TILES_ENABLED_FLAG_BIT    2
+#define PPS_LOOP_FILTER_ACROSS_SLICES_ENABLED_FLAG_BIT  3
+#define DEBLOCKING_FILTER_OVERRIDE_ENABLED_FLAG_BIT 4
+#define PPS_DEBLOCKING_FILTER_DISABLED_FLAG_BIT     5
+#define DEBLOCKING_FILTER_OVERRIDE_FLAG_BIT     6
+#define SLICE_DEBLOCKING_FILTER_DISABLED_FLAG_BIT   7
+#define SLICE_SAO_LUMA_FLAG_BIT             8
+#define SLICE_SAO_CHROMA_FLAG_BIT           9
+#define SLICE_LOOP_FILTER_ACROSS_SLICES_ENABLED_FLAG_BIT 10
+
+union param_u {
+	struct {
+		unsigned short data[RPM_END - RPM_BEGIN];
+	} l;
+	struct {
+		/* from ucode lmem, do not change this struct */
+		unsigned short CUR_RPS[0x10];
+		unsigned short num_ref_idx_l0_active;
+		unsigned short num_ref_idx_l1_active;
+		unsigned short slice_type;
+		unsigned short slice_temporal_mvp_enable_flag;
+		unsigned short dependent_slice_segment_flag;
+		unsigned short slice_segment_address;
+		unsigned short num_title_rows_minus1;
+		unsigned short pic_width_in_luma_samples;
+		unsigned short pic_height_in_luma_samples;
+		unsigned short log2_min_coding_block_size_minus3;
+		unsigned short log2_diff_max_min_coding_block_size;
+		unsigned short log2_max_pic_order_cnt_lsb_minus4;
+		unsigned short POClsb;
+		unsigned short collocated_from_l0_flag;
+		unsigned short collocated_ref_idx;
+		unsigned short log2_parallel_merge_level;
+		unsigned short five_minus_max_num_merge_cand;
+		unsigned short sps_num_reorder_pics_0;
+		unsigned short modification_flag;
+		unsigned short tiles_enabled_flag;
+		unsigned short num_tile_columns_minus1;
+		unsigned short num_tile_rows_minus1;
+		unsigned short tile_width[12];
+		unsigned short tile_height[8];
+		unsigned short misc_flag0;
+		unsigned short pps_beta_offset_div2;
+		unsigned short pps_tc_offset_div2;
+		unsigned short slice_beta_offset_div2;
+		unsigned short slice_tc_offset_div2;
+		unsigned short pps_cb_qp_offset;
+		unsigned short pps_cr_qp_offset;
+		unsigned short first_slice_segment_in_pic_flag;
+		unsigned short m_temporalId;
+		unsigned short m_nalUnitType;
+
+		unsigned short vui_num_units_in_tick_hi;
+		unsigned short vui_num_units_in_tick_lo;
+		unsigned short vui_time_scale_hi;
+		unsigned short vui_time_scale_lo;
+		unsigned short bit_depth;
+		unsigned short profile_etc;
+		unsigned short sei_frame_field_info;
+		unsigned short video_signal_type;
+		unsigned short modification_list[0x20];
+		unsigned short conformance_window_flag;
+		unsigned short conf_win_left_offset;
+		unsigned short conf_win_right_offset;
+		unsigned short conf_win_top_offset;
+		unsigned short conf_win_bottom_offset;
+		unsigned short chroma_format_idc;
+		unsigned short color_description;
+		unsigned short aspect_ratio_idc;
+		unsigned short sar_width;
+		unsigned short sar_height;
+		unsigned short sps_max_dec_pic_buffering_minus1_0;
+	} p;
+};
+
+#define RPM_BUF_SIZE (0x80*2)
+/* non mmu mode lmem size : 0x400, mmu mode : 0x500*/
+#define LMEM_BUF_SIZE (0x600 * 2)
+
+struct buff_s {
+	dos_addr_t buf_start;
+	u32 buf_size;
+	dos_addr_t buf_end;
+};
+
+struct BuffInfo_s {
+	u32 max_width;
+	u32 max_height;
+	dos_addr_t start_adr;
+	dos_addr_t end_adr;
+	struct buff_s ipp;
+	struct buff_s sao_abv;
+	struct buff_s sao_vb;
+	struct buff_s short_term_rps;
+	struct buff_s vps;
+	struct buff_s sps;
+	struct buff_s pps;
+	struct buff_s sao_up;
+	struct buff_s swap_buf;
+	struct buff_s swap_buf2;
+	struct buff_s scalelut;
+	struct buff_s dblk_para;
+	struct buff_s dblk_data;
+	struct buff_s dblk_data2;
+	struct buff_s mmu_vbh;
+	struct buff_s cm_header;
+#ifdef H265_10B_MMU_DW
+	struct buff_s mmu_vbh_dw;
+	struct buff_s cm_header_dw;
+#endif
+	struct buff_s mpred_above;
+#ifdef MV_USE_FIXED_BUF
+	struct buff_s mpred_mv;
+#endif
+	struct buff_s rpm;
+	struct buff_s lmem;
+};
+
+/*mmu_vbh buf is used by HEVC_SAO_MMU_VH0_ADDR, HEVC_SAO_MMU_VH1_ADDR*/
+#define VBH_BUF_SIZE_1080P 0x3000
+#define VBH_BUF_SIZE_4K 0x5000
+#define VBH_BUF_SIZE_8K 0xa000
+#define VBH_BUF_SIZE(bufspec) (bufspec->mmu_vbh.buf_size >> 1)
+	/*mmu_vbh_dw buf is used by HEVC_SAO_MMU_VH0_ADDR2,HEVC_SAO_MMU_VH1_ADDR2,
+		HEVC_DW_VH0_ADDDR, HEVC_DW_VH1_ADDDR*/
+#define DW_VBH_BUF_SIZE_1080P (VBH_BUF_SIZE_1080P << 1)
+#define DW_VBH_BUF_SIZE_4K (VBH_BUF_SIZE_4K << 1)
+#define DW_VBH_BUF_SIZE_8K (VBH_BUF_SIZE_8K << 1)
+#define DW_VBH_BUF_SIZE(bufspec) (bufspec->mmu_vbh_dw.buf_size >> 2)
+
+/* necessary 4K page size align for t7/t3 decoder and after */
+#define WORKBUF_ALIGN(addr) (ALIGN(addr, PAGE_SIZE))
+
+#define WORK_BUF_SPEC_NUM 6
+static struct BuffInfo_s amavbcd_workbuff_spec[WORK_BUF_SPEC_NUM] = {
+	{
+		/* 8M bytes */
+		.max_width = 1920,
+		.max_height = 1088,
+		.ipp = {
+			/* IPP work space calculation :
+			 *   4096 * (Y+CbCr+Flags) = 12k, round to 16k
+			 */
+			.buf_size = 0x4000,
+		},
+		.sao_abv = {
+			.buf_size = 0x30000,
+		},
+		.sao_vb = {
+			.buf_size = 0x30000,
+		},
+		.short_term_rps = {
+			/* SHORT_TERM_RPS - Max 64 set, 16 entry every set,
+			 *   total 64x16x2 = 2048 bytes (0x800)
+			 */
+			.buf_size = 0x800,
+		},
+		.vps = {
+			/* VPS STORE AREA - Max 16 VPS, each has 0x80 bytes,
+			 *   total 0x0800 bytes
+			 */
+			.buf_size = 0x800,
+		},
+		.sps = {
+			/* SPS STORE AREA - Max 16 SPS, each has 0x80 bytes,
+			 *   total 0x0800 bytes
+			 */
+			.buf_size = 0x800,
+		},
+		.pps = {
+			/* PPS STORE AREA - Max 64 PPS, each has 0x80 bytes,
+			 *   total 0x2000 bytes
+			 */
+			.buf_size = 0x2000,
+		},
+		.sao_up = {
+			/* SAO UP STORE AREA - Max 640(10240/16) LCU,
+			 *   each has 16 bytes total 0x2800 bytes
+			 */
+			.buf_size = 0x2800,
+		},
+		.swap_buf = {
+			/* 256cyclex64bit = 2K bytes 0x800
+			 *   (only 144 cycles valid)
+			 */
+			.buf_size = 0x800,
+		},
+		.swap_buf2 = {
+			.buf_size = 0x800,
+		},
+		.scalelut = {
+			/* support up to 32 SCALELUT 1024x32 =
+			 *   32Kbytes (0x8000)
+			 */
+			.buf_size = 0x8000,
+		},
+		.dblk_para = {
+#ifdef SUPPORT_10BIT
+			.buf_size = 0x40000,
+#else
+			/* DBLK -> Max 256(4096/16) LCU, each para
+			 *512bytes(total:0x20000), data 1024bytes(total:0x40000)
+			 */
+			.buf_size = 0x20000,
+#endif
+		},
+		.dblk_data = {
+			.buf_size = 0x40000,
+		},
+		.dblk_data2 = {
+			.buf_size = 0x80000 * 2,
+		}, /*dblk data for adapter*/
+		.mmu_vbh = {
+			.buf_size = 0x5000, /*2*16*2304/4, 4K*/
+		},
+		.mpred_above = {
+			.buf_size = 0x8000,
+		},
+#ifdef MV_USE_FIXED_BUF
+		.mpred_mv = {/* 1080p, 0x40000 per buffer */
+			.buf_size = 0x40000 * MAX_REF_PIC_NUM,
+		},
+#endif
+		.rpm = {
+			.buf_size = RPM_BUF_SIZE,
+		},
+		.lmem = {
+			.buf_size = 0x500 * 2,
+		}
+	},
+	{
+		.max_width = 4096,
+		.max_height = 2048,
+		.ipp = {
+			/* IPP work space calculation :
+			 *   4096 * (Y+CbCr+Flags) = 12k, round to 16k
+			 */
+			.buf_size = 0x4000,
+		},
+		.sao_abv = {
+			.buf_size = 0x30000,
+		},
+		.sao_vb = {
+			.buf_size = 0x30000,
+		},
+		.short_term_rps = {
+			/* SHORT_TERM_RPS - Max 64 set, 16 entry every set,
+			 *   total 64x16x2 = 2048 bytes (0x800)
+			 */
+			.buf_size = 0x800,
+		},
+		.vps = {
+			/* VPS STORE AREA - Max 16 VPS, each has 0x80 bytes,
+			 *   total 0x0800 bytes
+			 */
+			.buf_size = 0x800,
+		},
+		.sps = {
+			/* SPS STORE AREA - Max 16 SPS, each has 0x80 bytes,
+			 *   total 0x0800 bytes
+			 */
+			.buf_size = 0x800,
+		},
+		.pps = {
+			/* PPS STORE AREA - Max 64 PPS, each has 0x80 bytes,
+			 *   total 0x2000 bytes
+			 */
+			.buf_size = 0x2000,
+		},
+		.sao_up = {
+			/* SAO UP STORE AREA - Max 640(10240/16) LCU,
+			 *   each has 16 bytes total 0x2800 bytes
+			 */
+			.buf_size = 0x2800,
+		},
+		.swap_buf = {
+			/* 256cyclex64bit = 2K bytes 0x800
+			 *   (only 144 cycles valid)
+			 */
+			.buf_size = 0x800,
+		},
+		.swap_buf2 = {
+			.buf_size = 0x800,
+		},
+		.scalelut = {
+			/* support up to 32 SCALELUT 1024x32 = 32Kbytes
+			 *   (0x8000)
+			 */
+			.buf_size = 0x8000,
+		},
+		.dblk_para = {
+			/* DBLK -> Max 256(4096/16) LCU, each para
+			 *   512bytes(total:0x20000),
+			 *   data 1024bytes(total:0x40000)
+			 */
+			.buf_size = 0x20000,
+		},
+		.dblk_data = {
+			.buf_size = 0x80000,
+		},
+		.dblk_data2 = {
+			.buf_size = 0x80000,
+		}, /*dblk data for adapter*/
+		.mmu_vbh = {
+			.buf_size = 0x5000, /*2*16*2304/4, 4K*/
+		},
+		.mpred_above = {
+			.buf_size = 0x8000,
+		},
+#ifdef MV_USE_FIXED_BUF
+		.mpred_mv = {
+			/* .buf_size = 0x100000*16,
+			//4k2k , 0x100000 per buffer */
+			/* 4096x2304 , 0x120000 per buffer */
+			.buf_size = MPRED_4K_MV_BUF_SIZE * MAX_REF_PIC_NUM,
+		},
+#endif
+		.rpm = {
+			.buf_size = RPM_BUF_SIZE,
+		},
+		.lmem = {
+			.buf_size = 0x500 * 2,
+		}
+	},
+
+	{
+		.max_width = 4096*2,
+		.max_height = 2048*2,
+		.ipp = {
+			// IPP work space calculation : 4096 * (Y+CbCr+Flags) = 12k, round to 16k
+			.buf_size = 0x4000*2,
+		},
+		.sao_abv = {
+			.buf_size = 0x30000*2,
+		},
+		.sao_vb = {
+			.buf_size = 0x30000*2,
+		},
+		.short_term_rps = {
+			// SHORT_TERM_RPS - Max 64 set, 16 entry every set, total 64x16x2 = 2048 bytes (0x800)
+			.buf_size = 0x800,
+		},
+		.vps = {
+			// VPS STORE AREA - Max 16 VPS, each has 0x80 bytes, total 0x0800 bytes
+			.buf_size = 0x800,
+		},
+		.sps = {
+			// SPS STORE AREA - Max 16 SPS, each has 0x80 bytes, total 0x0800 bytes
+			.buf_size = 0x800,
+		},
+		.pps = {
+			// PPS STORE AREA - Max 64 PPS, each has 0x80 bytes, total 0x2000 bytes
+			.buf_size = 0x2000,
+		},
+		.sao_up = {
+			// SAO UP STORE AREA - Max 640(10240/16) LCU, each has 16 bytes total 0x2800 bytes
+			.buf_size = 0x2800*2,
+		},
+		.swap_buf = {
+			// 256cyclex64bit = 2K bytes 0x800 (only 144 cycles valid)
+			.buf_size = 0x800,
+		},
+		.swap_buf2 = {
+			.buf_size = 0x800,
+		},
+		.scalelut = {
+			// support up to 32 SCALELUT 1024x32 = 32Kbytes (0x8000)
+			.buf_size = 0x8000*2,
+		},
+		.dblk_para  = {.buf_size = 0x40000*2, }, // dblk parameter
+		.dblk_data  = {.buf_size = 0x80000*2, }, // dblk data for left/top
+		.dblk_data2 = {.buf_size = 0x80000*2, }, // dblk data for adapter
+		.mmu_vbh = {
+			.buf_size = 0x5000*2, //2*16*2304/4, 4K
+		},
+		.mpred_above = {
+			.buf_size = 0x8000*2,
+		},
+#ifdef MV_USE_FIXED_BUF
+		.mpred_mv = {
+			.buf_size = MPRED_8K_MV_BUF_SIZE * MAX_REF_PIC_NUM, //4k2k , 0x120000 per buffer
+		},
+#endif
+		.rpm = {
+			.buf_size = RPM_BUF_SIZE,
+		},
+		.lmem = {
+			.buf_size = 0x500 * 2,
+		},
+	},
+	{
+		/* 8M bytes */
+		.max_width		= 1920,
+		.max_height		= 1088,
+		.ipp			= {.buf_size = 0x1e00}, //IPP work space calculation : 4096 * (Y+CbCr+Flags) = 12k, round to 16k
+		.sao_abv		= {.buf_size = 0}, //0x30000,
+		.sao_vb			= {.buf_size = 0}, //0x30000,
+		.short_term_rps		= {.buf_size = 0x800}, //SHORT_TERM_RPS - Max 64 set, 16 entry every set,total 64x16x2 = 2048 bytes (0x800)
+		.vps			= {.buf_size = 0x800}, //VPS STORE AREA - Max 16 VPS, each has 0x80 bytes, total 0x0800 bytes
+		.sps			= {.buf_size = 0x800}, //SPS STORE AREA - Max 16 SPS, each has 0x80 bytes, total 0x0800 bytes
+		.pps			= {.buf_size = 0x2000}, //PPS STORE AREA - Max 64 PPS, each has 0x80 bytes, total 0x2000 bytes
+		.sao_up			= {.buf_size = 0}, //0x2800, SAO UP STORE AREA - Max 640(10240/16) LCU, each has 16 bytes total 0x2800 bytes
+		.swap_buf		= {.buf_size = 0x800}, //256cyclex64bit = 2K bytes 0x800 (only 144 cycles valid)
+		.swap_buf2		= {.buf_size = 0x800},
+		.scalelut		= {.buf_size = 0x8000}, //support up to 32 SCALELUT 1024x32 = 32Kbytes (0x8000)
+		.dblk_para		= {.buf_size = 0x18100}, // dblk parameter addr_offset_lft(8k?32:16)*4096 + (ctu_numb_y+1)*256 = 16*4096+(2048/16+1)*256=0x18100
+		.dblk_data		= {.buf_size = 0x80800}, // dblk data for left/top addr_offset_lft(64)*4096 + (ctu_numb_y+1)*2048 = 64*4096+(2048/16+1)*2048= 0x80800
+		.dblk_data2		= {.buf_size = 0x40800}, // dblk data for adapter addr_offset_lft(0)*4096 + (ctu_numb_y+1)*2048 = 0*4096+(2048/16+1)*2048= 0x40800
+		.mmu_vbh		= {.buf_size = VBH_BUF_SIZE_1080P}, //2*16*2304/4, 4K
+#ifdef H265_10B_MMU_DW
+		.mmu_vbh_dw		= {.buf_size = DW_VBH_BUF_SIZE_1080P}, //VBH_BUF_SIZE * VBH_BUF_COUNT, //2*16*2304/4, 4K
+#ifdef USE_FIXED_MMU_DW_HEADER
+		.cm_header_dw		= {.buf_size = MMU_COMPRESS_HEADER_SIZE_1080P * DB_NUM}, // 0x44000 = ((1088*2*1024*4)/32/4)*(32/8)
+#endif
+#endif
+		.mpred_above		= {.buf_size = 0x2000}, //(pic_width/64)*16*16 byte = 2048/64*16*16=0x2000
+#ifdef MV_USE_FIXED_BUF
+		.mpred_mv		= {.buf_size = MPRED_MV_BUF_SIZE * MAX_REF_PIC_NUM}, //s1080p, 0x40000 per buffer */
+#endif
+		.rpm			= {.buf_size = RPM_BUF_SIZE},
+		.lmem			= {.buf_size = 0x500 * 2},
+	},
+	{
+		.max_width		= 4096,
+		.max_height		= 2048,
+		.ipp			= {.buf_size = 0x4000}, //IPP work space calculation : 4096 * (Y+CbCr+Flags) = 12k, round to 16k
+		.sao_abv		= {.buf_size = 0}, //0x30000,
+		.sao_vb			= {.buf_size = 0}, //0x30000,
+		.short_term_rps		= {.buf_size = 0x800}, //SHORT_TERM_RPS - Max 64 set, 16 entry every set, total 64x16x2 = 2048 bytes (0x800)
+		.vps			= {.buf_size = 0x800}, // VPS STORE AREA - Max 16 VPS, each has 0x80 bytes, total 0x0800 bytes
+		.sps			= {.buf_size = 0x800}, // SPS STORE AREA - Max 16 SPS, each has 0x80 bytes, total 0x0800 bytes
+		.pps			= {.buf_size = 0x2000},// PPS STORE AREA - Max 64 PPS, each has 0x80 bytes, total 0x2000 bytes
+		.sao_up			= {.buf_size = 0}, //0x2800 //SAO UP STORE AREA - Max 640(10240/16) LCU, each has 16 bytes total 0x2800 bytes
+		.swap_buf		= {.buf_size = 0x800}, // 256cyclex64bit = 2K bytes 0x800 (only 144 cycles valid)
+		.swap_buf2		= {.buf_size = 0x800},
+		.scalelut		= {.buf_size = 0x8000}, // support up to 32 SCALELUT 1024x32 = 32Kbytes = (0x8000)
+		.dblk_para		= {.buf_size = 0x20100}, // dblk parameter addr_offset_lft(8k?32:16)*4096 + (ctu_numb_y+1)*256 = 16*4096+(4096/16+1)*256=0x20100
+		.dblk_data		= {.buf_size = 0xc0800}, // dblk data for left/top addr_offset_lft(64)*4096 + (ctu_numb_y+1)*2048 = 64*4096+(4096/16+1)*2048= 0xc0800
+		.dblk_data2		= {.buf_size = 0x80800}, // dblk data for adapter addr_offset_lft(0)*4096 + (ctu_numb_y+1)*2048 = 0*4096+(4096/16+1)*2048= 0x80800
+		.mmu_vbh		= {.buf_size = VBH_BUF_SIZE_4K}, /*2*16*2304/4, 4K*/
+#ifdef H265_10B_MMU_DW
+		.mmu_vbh_dw		= {.buf_size = DW_VBH_BUF_SIZE_4K}, //VBH_BUF_SIZE * VBH_BUF_COUNT, //2*16*(more than 2304)/4, 4K
+#ifdef USE_FIXED_MMU_DW_HEADER
+		.cm_header_dw		= {.buf_size = MMU_COMPRESS_HEADER_SIZE_4K * DB_NUM}, // 0x44000 = ((1088*2*1024*4)/32/4)*(32/8)
+#endif
+#endif
+		.mpred_above		= {.buf_size = 0x4000},
+#ifdef MV_USE_FIXED_BUF
+		.mpred_mv		= {.buf_size = MPRED_4K_MV_BUF_SIZE * MAX_REF_PIC_NUM}, //.buf_size = 0x100000*16, 4k2k , 0x100000 per buffer  4096x2304 , 0x120000 per buffer
+#endif
+		.rpm			= {.buf_size = RPM_BUF_SIZE},
+		.lmem			= {.buf_size = 0x500 * 2},
+	},
+	{
+		.max_width		= 4096*2,
+		.max_height		= 2048*2,
+		.ipp			= {.buf_size = 0x4000*2}, // IPP work space calculation : 4096 * (Y+CbCr+Flags) = 12k, round to 16k
+		.sao_abv		= {.buf_size = 0}, //0x30000*2,
+		.sao_vb			= {.buf_size = 0}, //0x30000*2,
+		.short_term_rps		= {.buf_size = 0x800}, // SHORT_TERM_RPS - Max 64 set, 16 entry every set, total 64x16x2 = 2048 bytes (0x800)
+		.vps			= {.buf_size = 0x800}, //VPS STORE AREA - Max 16 VPS, each has 0x80 bytes, total 0x0800 bytes
+		.sps			= {.buf_size = 0x800}, // SPS STORE AREA - Max 16 SPS, each has 0x80 bytes, total 0x0800 bytes
+		.pps			= {.buf_size = 0x2000}, // PPS STORE AREA - Max 64 PPS, each has 0x80 bytes, total 0x2000 bytes
+		.sao_up			= {.buf_size = 0}, //0x2800*2, SAO UP STORE AREA - Max 640(10240/16) LCU, each has 16 bytes total 0x2800 bytes
+		.swap_buf		= {.buf_size = 0x800}, // 256cyclex64bit = 2K bytes 0x800 (only 144 cycles valid)
+		.swap_buf2		= {.buf_size = 0x800},
+		.scalelut		= {.buf_size = 0x8000}, //0x8000*2, support up to 32 SCALELUT 1024x32 = 32Kbytes (0x8000)
+		.dblk_para		= {.buf_size = 0x40100}, // dblk parameter addr_offset_lft(8k?32:16)*4096 + (ctu_numb_y+1)*256 = 32*4096+(8192/16+1)*256=0x40100
+		.dblk_data		= {.buf_size = 0x140800}, // dblk data for left/top addr_offset_lft(64)*4096 + (ctu_numb_y+1)*2048 = 64*4096+(8192/16+1)*2048= 0x140800
+		.dblk_data2		= {.buf_size = 0x100800}, // dblk data for adapter addr_offset_lft(0)*4096 + (ctu_numb_y+1)*2048 = 0*4096+(8192/16+1)*2048= 0x100800
+		.mmu_vbh		= {.buf_size = VBH_BUF_SIZE_8K}, //2*16*2304/4, 4K
+#ifdef H265_10B_MMU_DW
+		.mmu_vbh_dw		= {.buf_size = DW_VBH_BUF_SIZE_8K}, //VBH_BUF_SIZE * VBH_BUF_COUNT, //2*16*2304/4, 4K
+#ifdef USE_FIXED_MMU_DW_HEADER
+		.cm_header_dw		= {.buf_size = MMU_COMPRESS_HEADER_SIZE_8K * DB_NUM}, // 0x44000 = ((1088*2*1024*4)/32/4)*(32/8)
+#endif
+#endif
+		.mpred_above		= {.buf_size = 0x8000}, //(pic_width/64)*16*16 byte 8192/64*16*16=0x8000
+#ifdef MV_USE_FIXED_BUF
+		.mpred_mv		= {.buf_size = MPRED_8K_MV_BUF_SIZE * MAX_REF_PIC_NUM}, //4k2k , 0x120000 per buffer
+#endif
+		.rpm			= {.buf_size = RPM_BUF_SIZE},
+		.lmem			= {.buf_size = 0x500 * 2},
+	}
+};
+
+enum SliceType {
+	B_SLICE,
+	P_SLICE,
+	I_SLICE
+};
+
+/*USE_BUF_BLOCK*/
+struct BUF_s {
+	dos_addr_t	start_adr;
+	u32	size;
+	u32	luma_size;
+	dos_addr_t	header_addr;
+	u32 	header_size;
+	int	used_flag;
+	dos_addr_t	v4l_ref_buf_addr;
+	dos_addr_t	chroma_addr;
+	u32	chroma_size;
+	int	used_pic_index;
+} /*BUF_t */;
+
+#define EACH_SLICE_LEN 16
+#define SLICE_NUM_LEVEL_IDC_4_x		75
+#define SLICE_NUM_LEVEL_IDC_5_x		200
+#define SLICE_NUM_LEVEL_IDC_6_x		600
+
+struct PIC_s {
+	int index;
+	int scatter_alloc;
+	int BUF_index;
+	int mv_buf_index;
+	int POC;
+	int decode_idx;
+	int slice_type;
+	int RefNum_L0;
+	int RefNum_L1;
+	int num_reorder_pic;
+	unsigned int stream_offset;
+	unsigned char referenced;
+	unsigned char output_mark;
+	unsigned char recon_mark;
+	unsigned char output_ready;
+	unsigned char nodisp_mark;
+	unsigned char error_mark;
+	unsigned char dis_mark;
+	int slice_idx;
+	int *m_aiRefPOCListData;
+	int **m_aiRefPOCList0;
+	int **m_aiRefPOCList1;
+#ifdef SUPPORT_LONG_TERM_RPS
+	unsigned char long_term_ref;
+#endif
+	/*buffer */
+	dos_addr_t header_adr;
+	char *aux_data_buf;
+	int aux_data_size;
+	dos_addr_t cma_alloc_addr;
+	struct page *alloc_pages;
+	dos_addr_t mpred_mv_wr_start_addr;
+	int mv_size;
+	dos_addr_t mc_y_adr;
+	dos_addr_t mc_u_v_adr;
+
+#ifdef SUPPORT_10BIT
+	/*unsigned int comp_body_size;*/
+	dos_addr_t dw_y_adr;
+	dos_addr_t dw_u_v_adr;
+#endif
+#ifdef USE_NV21_EXTRA_BUF
+	unsigned int ext_y_adr;		//mc_y_4bit_adr
+	unsigned int ext_uv_adr;	//mc_u_v_4bit_adr
+#endif
+	u32	luma_size;
+	u32	chroma_size;
+
+	int mc_canvas_y;
+	int mc_canvas_u_v;
+	int width;
+	int height;
+	int crop_w;
+	int crop_h;
+
+	int y_canvas_index;
+	int uv_canvas_index;
+#ifdef MULTI_INSTANCE_SUPPORT
+	struct canvas_config_s canvas_config[2];
+#endif
+#ifdef SUPPORT_10BIT
+	int mem_saving_mode;
+	u32 bit_depth_luma;
+	u32 bit_depth_chroma;
+#endif
+#ifdef LOSLESS_COMPRESS_MODE
+	unsigned int losless_comp_body_size;
+#endif
+#ifdef H265_10B_MMU_DW
+	u32 header_dw_adr;
+#endif
+	unsigned char pic_struct;
+	int vf_ref;
+
+	u32 pts;
+	u64 pts64;
+	u64 timestamp;
+
+	u32 aspect_ratio_idc;
+	u32 sar_width;
+	u32 sar_height;
+	u32 double_write_mode;
+	u32 video_signal_type;
+	unsigned short conformance_window_flag;
+	unsigned short conf_win_left_offset;
+	unsigned short conf_win_right_offset;
+	unsigned short conf_win_top_offset;
+	unsigned short conf_win_bottom_offset;
+	unsigned short chroma_format_idc;
+
+	/* picture qos information*/
+	int max_qp;
+	int avg_qp;
+	int min_qp;
+	int max_skip;
+	int avg_skip;
+	int min_skip;
+	int max_mv;
+	int min_mv;
+	int avg_mv;
+
+	u32 hw_decode_time;
+	u32 frame_size; // For frame base mode
+	bool ip_mode;
+	u32 hdr10p_data_size;
+	char *hdr10p_data_buf;
+	bool show_frame;
+#ifdef OW_TRIPLE_WRITE
+	dos_addr_t tw_y_adr;
+	dos_addr_t tw_u_v_adr;
+	//int tw_y_canvas_index;
+	//int tw_uv_canvas_index;
+	struct canvas_config_s tw_canvas_config[2];
+	u32 triple_write_mode;
+#endif
+	u32 sei_present_flag;
+	u32 tile_cnt;
+	u32 lcu_cnt;
+	int need_mmu_copy;
+	ulong mmu_copy_header_adr;
+	int decoder_tile_cnt;
+	bool drop_flag;
+	u32 used_4k_num;
+	u32 cur_mmu_4k_number;
+	unsigned long mmu_copy_buf_start;
+	u32 mmu_copy_buf_size;
+} /*PIC_t */;
+
+#define MAX_TILE_COL_NUM    10
+#define MAX_TILE_ROW_NUM   20
+struct tile_s {
+	int width;
+	int height;
+	int start_cu_x;
+	int start_cu_y;
+
+	dos_addr_t sao_vb_start_addr;
+	dos_addr_t sao_abv_start_addr;
+};
+
+#define SEI_MASTER_DISPLAY_COLOR_MASK 0x00000001
+#define SEI_CONTENT_LIGHT_LEVEL_MASK  0x00000002
+#define SEI_HDR10PLUS_MASK			  0x00000004
+#define SEI_HDR_CUVA_MASK	      0x00000008
+#define SEI_HDR_FMM_MASK	      0x00000010
+
+#define VF_POOL_SIZE        32
+
+#ifdef MULTI_INSTANCE_SUPPORT
+#define DEC_RESULT_NONE             0
+#define DEC_RESULT_DONE             1
+#define DEC_RESULT_AGAIN            2
+#define DEC_RESULT_CONFIG_PARAM     3
+#define DEC_RESULT_ERROR            4
+#define DEC_INIT_PICLIST			5
+#define DEC_UNINIT_PICLIST			6
+#define DEC_RESULT_GET_DATA         7
+#define DEC_RESULT_GET_DATA_RETRY   8
+#define DEC_RESULT_EOS              9
+#define DEC_RESULT_FORCE_EXIT       10
+#define DEC_RESULT_FREE_CANVAS      11
+#define DEC_RESULT_ERROR_DATA      	12
+#define DEC_RESULT_UNFINISH	        14
+#define DEC_RESULT_DV_DONE          15
+
+static void avbcd_work(struct work_struct *work);
+static void avbcd_timeout_work(struct work_struct *work);
+static void avbcd_notify_work(struct work_struct *work);
+
+#endif
+
+struct debug_log_s {
+	struct list_head list;
+	uint8_t data; /*will alloc more size*/
+};
+
+struct avbcd_csd_main_info_t {
+	u32 frame_width;
+	u32 frame_height;
+	u32 crop_width;
+	u32 crop_height;
+};
+
+struct hevc_state_s {
+#ifdef MULTI_INSTANCE_SUPPORT
+	struct platform_device *platform_dev;
+	void (*vdec_cb)(struct vdec_s *, void *, int);
+	void *vdec_cb_arg;
+	struct vframe_chunk_s *chunk;
+	int dec_result;
+	u32 timeout_processing;
+	struct work_struct work;
+	struct work_struct timeout_work;
+	struct work_struct notify_work;
+	struct work_struct set_clk_work;
+	/* timeout handle */
+	unsigned long int start_process_time;
+	unsigned int last_lcu_idx;
+	unsigned int decode_timeout_count;
+	unsigned int timeout_num;
+	unsigned char start_parser_type;
+	/*start_decoding_flag:
+	vps/pps/sps/idr info from ucode*/
+	unsigned char start_decoding_flag;
+	unsigned char rps_set_id;
+	unsigned char eos;
+	int pic_decoded_lcu_idx;
+	u8 over_decode;
+	u8 empty_flag;
+#endif
+	struct vframe_s vframe_dummy;
+	char *provider_name;
+	int index;
+	struct device *cma_dev;
+	unsigned char m_ins_flag;
+	unsigned char dolby_enhance_flag;
+	dos_addr_t buf_start;
+	u32 buf_size;
+	u32 mv_buf_size;
+	u32 curr_pic_offset;
+	struct BuffInfo_s work_space_buf_store;
+	struct BuffInfo_s *work_space_buf;
+
+	u8 aux_data_dirty;
+	u32 prefix_aux_size;
+	u32 suffix_aux_size;
+	void *aux_addr;
+	void *rpm_addr;
+	void *lmem_addr;
+	dma_addr_t aux_phy_addr;
+	dma_addr_t rpm_phy_addr;
+	dma_addr_t lmem_phy_addr;
+
+	unsigned int pic_list_init_flag;
+	unsigned int use_cma_flag;
+
+	unsigned short *rpm_ptr;
+	unsigned short *lmem_ptr;
+	unsigned short *debug_ptr;
+	int debug_ptr_size;
+	int pic_w;
+	int pic_h;
+	int lcu_x_num;
+	int lcu_y_num;
+	int lcu_total;
+	int lcu_size;
+	int lcu_size_log2;
+	int lcu_x_num_pre;
+	int lcu_y_num_pre;
+	int first_pic_after_recover;
+	u32 sar_width;
+	u32 sar_height;
+
+	int num_tile_col;
+	int num_tile_row;
+	int tile_enabled;
+	int tile_x;
+	int tile_y;
+	int tile_y_x;
+	int tile_start_lcu_x;
+	int tile_start_lcu_y;
+	int tile_width_lcu;
+	int tile_height_lcu;
+
+	int slice_type;
+	unsigned int slice_addr;
+	unsigned int slice_segment_addr;
+
+	unsigned char interlace_flag;
+	unsigned char curr_pic_struct;
+	unsigned char frame_field_info_present_flag;
+
+	unsigned short sps_num_reorder_pics_0;
+	unsigned short misc_flag0;
+	int m_temporalId;
+	int m_nalUnitType;
+	int TMVPFlag;
+	int isNextSliceSegment;
+	int LDCFlag;
+	int m_pocRandomAccess;
+	int plevel;
+	int MaxNumMergeCand;
+
+	int first_output_poc;
+	int new_pic;
+	int new_tile;
+	int curr_POC;
+	int iPrevPOC;
+#ifdef MULTI_INSTANCE_SUPPORT
+	int decoded_poc;
+	struct PIC_s *decoding_pic;
+#endif
+	int iPrevTid0POC;
+	int list_no;
+	int RefNum_L0;
+	int RefNum_L1;
+	int ColFromL0Flag;
+	int LongTerm_Curr;
+	int LongTerm_Col;
+	int Col_POC;
+	int LongTerm_Ref;
+#ifdef MULTI_INSTANCE_SUPPORT
+	int m_pocRandomAccess_bak;
+	int curr_POC_bak;
+	int iPrevPOC_bak;
+	int iPrevTid0POC_bak;
+	unsigned char start_parser_type_bak;
+	unsigned char start_decoding_flag_bak;
+	unsigned char rps_set_id_bak;
+	int pic_decoded_lcu_idx_bak;
+	int decode_idx_bak;
+#endif
+	struct PIC_s *cur_pic;
+	struct PIC_s *col_pic;
+	int skip_flag;
+	int decode_idx;
+	int slice_idx;
+	unsigned char have_vps;
+	unsigned char have_sps;
+	unsigned char have_pps;
+	unsigned char have_valid_start_slice;
+	unsigned char wait_buf;
+	unsigned char error_flag;
+	unsigned int error_skip_nal_count;
+	long used_4k_num;
+
+	unsigned char
+	ignore_bufmgr_error;	/* bit 0, for decoding;
+			bit 1, for displaying
+			bit 1 must be set if bit 0 is 1*/
+	int PB_skip_mode;
+	int PB_skip_count_after_decoding;
+#ifdef SUPPORT_10BIT
+	int mem_saving_mode;
+#endif
+#ifdef LOSLESS_COMPRESS_MODE
+	unsigned int losless_comp_body_size;
+#endif
+	int pts_mode;
+	int last_lookup_pts;
+	int last_pts;
+	u64 last_lookup_pts_us64;
+	u64 last_pts_us64;
+	u32 shift_byte_count_lo;
+	u32 shift_byte_count_hi;
+	int pts_mode_switching_count;
+	int pts_mode_recovery_count;
+
+	int pic_num;
+
+	union param_u param;
+
+	struct tile_s m_tile[MAX_TILE_ROW_NUM][MAX_TILE_COL_NUM];
+
+	struct timer_list timer;
+	struct BUF_s m_BUF[BUF_POOL_SIZE];
+	struct BUF_s m_mv_BUF[MAX_REF_PIC_NUM];
+	struct PIC_s *m_PIC[MAX_REF_PIC_NUM];
+
+	DECLARE_KFIFO(newframe_q, struct vframe_s *, VF_POOL_SIZE);
+	DECLARE_KFIFO(display_q, struct vframe_s *, VF_POOL_SIZE);
+	DECLARE_KFIFO(pending_q, struct vframe_s *, VF_POOL_SIZE);
+	struct vframe_s vfpool[VF_POOL_SIZE];
+
+	u32 stat;
+	u32 frame_width;
+	u32 frame_height;
+	u32 frame_dur;
+	u32 frame_ar;
+	u32 bit_depth_luma;
+	u32 bit_depth_chroma;
+	u32 video_signal_type;
+	u32 video_signal_type_debug;
+	u32 saved_resolution;
+	bool get_frame_dur;
+	u32 error_watchdog_count;
+	u32 error_skip_nal_wt_cnt;
+	u32 error_system_watchdog_count;
+#ifdef DEBUG_PTS
+	unsigned long pts_missed;
+	unsigned long pts_hit;
+#endif
+	struct dec_sysinfo avbcd_amstream_dec_info;
+	unsigned char init_flag;
+	unsigned char first_sc_checked;
+	unsigned char uninit_list;
+	u32 start_decoding_time;
+
+	int show_frame_num;
+#ifdef USE_UNINIT_SEMA
+	struct semaphore avbcd_uninit_done_sema;
+#endif
+	int fatal_error;
+
+	u32 sei_hdr10_flag;
+	void *frame_mmu_map_addr;
+	dma_addr_t frame_mmu_map_phy_addr;
+	unsigned int mmu_mc_buf_start;
+	unsigned int mmu_mc_buf_end;
+	unsigned int mmu_mc_start_4k_adr;
+	void *mmu_box;
+	void *bmmu_box;
+	int mmu_enable;
+#ifdef H265_10B_MMU_DW
+	void *frame_dw_mmu_map_addr;
+	dma_addr_t frame_dw_mmu_map_phy_addr;
+	void *mmu_box_dw;
+	int dw_mmu_enable;
+#endif
+
+	unsigned int dec_status;
+
+	/* data for SEI_MASTER_DISPLAY_COLOR */
+	unsigned int primaries[3][2];
+	unsigned int white_point[2];
+	unsigned int luminance[2];
+	/* data for SEI_CONTENT_LIGHT_LEVEL */
+	unsigned int content_light_level[2];
+	/* data for Alternative_Transfer_Characteristics*/
+	unsigned int preferred_transfer_characteristics;
+	struct PIC_s *pic_transfer;
+
+	struct PIC_s *pre_top_pic;
+	struct PIC_s *pre_bot_pic;
+
+#ifdef MULTI_INSTANCE_SUPPORT
+	int double_write_mode;
+	int dynamic_buf_num_margin;
+	int interlace_filed_margin;
+	int start_action;
+	int save_buffer_mode;
+#endif
+	u32 i_only;
+	struct list_head log_list;
+	u32 ucode_pause_pos;
+	u32 start_shift_bytes;
+
+	u32 vf_pre_count;
+	atomic_t vf_get_count;
+	atomic_t vf_put_count;
+#ifdef SWAP_HEVC_UCODE
+	dma_addr_t mc_dma_handle;
+	void *mc_cpu_addr;
+	int swap_size;
+	ulong swap_addr;
+#endif
+#ifdef DETREFILL_ENABLE
+	dma_addr_t detbuf_adr;
+	u16 *detbuf_adr_virt;
+	u8 delrefill_check;
+#endif
+	u8 head_error_flag;
+	int valve_count;
+	struct firmware_s *fw;
+	int max_pic_w;
+	int max_pic_h;
+#ifdef AGAIN_HAS_THRESHOLD
+	u8 next_again_flag;
+	u32 pre_parser_wr_ptr;
+#endif
+	u32 ratio_control;
+	u32 first_pic_flag;
+	u32 decode_size;
+	struct mutex chunks_mutex;
+	int need_cache_size;
+	u64 sc_start_time;
+	u32 skip_nal_count;
+	bool is_swap;
+	bool is_4k;
+
+	int frameinfo_enable;
+	struct vframe_qos_s vframe_qos;
+	bool is_used_v4l;
+	void *v4l2_ctx;
+	bool v4l_params_parsed;
+	u32 mem_map_mode;
+	u32 performance_profile;
+	struct vdec_info *gvs;
+	bool ip_mode;
+	u32 kpi_first_i_coming;
+	u32 kpi_first_i_decoded;
+	int sidebind_type;
+	int sidebind_channel_id;
+	u32 pre_parser_video_rp;
+	u32 pre_parser_video_wp;
+	u32 poc_error_count;
+	u32 timeout_flag;
+	ulong timeout;
+	bool discard_dv_data;
+	bool enable_fence;
+	int fence_usage;
+	int buffer_wrap[MAX_REF_PIC_NUM];
+	int low_latency_flag;
+	u32 metadata_config_flag;
+	int last_width;
+	int last_height;
+	int used_buf_num;
+	u32 dirty_shift_flag;
+	u32 endian;
+	ulong fb_token;
+	int dec_again_cnt;
+	struct mutex fence_mutex;
+	dma_addr_t rdma_phy_adr;
+	unsigned *rdma_adr;
+	struct trace_decoder_name trace;
+	int nal_skip_policy;
+	bool high_bandwidth_flag;
+	bool res_change;
+
+	char *hdr10p_data_buf[BUF_POOL_SIZE];
+	int crop_w;
+	int crop_h;
+	bool enable_ucode_swap;
+	int slice_count;
+	ulong aux_mem_handle;
+	ulong rpm_mem_handle;
+	ulong lmem_phy_handle;
+	ulong frame_mmu_map_handle;
+	ulong frame_dw_mmu_map_handle;
+	ulong mc_cpu_handle;
+	ulong det_buf_handle;
+	ulong rdma_mem_handle;
+#ifdef OW_TRIPLE_WRITE
+	int triple_write_mode;
+#endif
+	u32 avbc_mode;
+	u32 stride;
+	u32 crop_top;
+	u32 crop_bottom;
+	u32 crop_left;
+	u32 crop_right;
+	u32 data_size;
+	u32 data_offset;
+	u32 data_invalid;
+	u32 consume_byte;
+	u32 multi_frame_flag;
+	char *aux_data_buf[BUF_POOL_SIZE];
+	u8 head_pre_parsed;
+	u8 try_parsing;
+	vdec_spinlock_t tlock;
+	bool mmu_clear_flag;
+	struct avbcd_csd_main_info_t old_csd_info;
+	u32 old_csd_info_check_count;
+	u32 tile_lcu[MAX_TILE_ROW_NUM * MAX_TILE_COL_NUM];
+	bool mmu_copy_disable;
+	u32 error_handle_mode;
+	u32 lcu_percentage_threshold;
+	struct completion complete;
+	u32 data_size_bak;
+	u32 data_offset_bak;
+	enum  FenceModeBufStatus fence_mode_buf_status;
+	struct timeval start;
+	struct timeval end;
+	u32 count;
+	uint32_t ASSIST_MBOX0_IRQ_REG;
+	uint32_t ASSIST_MBOX0_CLR_REG;
+	uint32_t ASSIST_MBOX0_MASK;
+	uint32_t backend_ASSIST_MBOX0_IRQ_REG;
+	uint32_t backend_ASSIST_MBOX0_CLR_REG;
+	uint32_t backend_ASSIST_MBOX0_MASK;
+} /*hevc_stru_t */;
+
+struct hevc_RPS_s {
+	int num_neg;
+	int num_pos;
+	int RefPicSetStCurr0[16];
+	int RefPicSetStCurr1[16];
+#ifdef SUPPORT_LONG_TERM_RPS
+	int num_lt;
+	int RefPicSetLtCurr[16];
+#endif
+};
+
+static void init_buff_spec(struct hevc_state_s *hevc,
+	struct BuffInfo_s *buf_spec)
+{
+	buf_spec->ipp.buf_start =
+		WORKBUF_ALIGN(buf_spec->start_adr);
+	buf_spec->sao_abv.buf_start =
+		WORKBUF_ALIGN(buf_spec->ipp.buf_start + buf_spec->ipp.buf_size);
+	buf_spec->sao_vb.buf_start =
+		WORKBUF_ALIGN(buf_spec->sao_abv.buf_start + buf_spec->sao_abv.buf_size);
+	buf_spec->short_term_rps.buf_start =
+		WORKBUF_ALIGN(buf_spec->sao_vb.buf_start + buf_spec->sao_vb.buf_size);
+	buf_spec->vps.buf_start =
+		WORKBUF_ALIGN(buf_spec->short_term_rps.buf_start + buf_spec->short_term_rps.buf_size);
+	buf_spec->sps.buf_start =
+		WORKBUF_ALIGN(buf_spec->vps.buf_start + buf_spec->vps.buf_size);
+	buf_spec->pps.buf_start =
+		WORKBUF_ALIGN(buf_spec->sps.buf_start + buf_spec->sps.buf_size);
+	buf_spec->sao_up.buf_start =
+		WORKBUF_ALIGN(buf_spec->pps.buf_start + buf_spec->pps.buf_size);
+	buf_spec->swap_buf.buf_start =
+		WORKBUF_ALIGN(buf_spec->sao_up.buf_start + buf_spec->sao_up.buf_size);
+	buf_spec->swap_buf2.buf_start =
+		WORKBUF_ALIGN(buf_spec->swap_buf.buf_start + buf_spec->swap_buf.buf_size);
+	buf_spec->scalelut.buf_start =
+		WORKBUF_ALIGN(buf_spec->swap_buf2.buf_start + buf_spec->swap_buf2.buf_size);
+	buf_spec->dblk_para.buf_start =
+		WORKBUF_ALIGN(buf_spec->scalelut.buf_start + buf_spec->scalelut.buf_size);
+	buf_spec->dblk_data.buf_start =
+		WORKBUF_ALIGN(buf_spec->dblk_para.buf_start + buf_spec->dblk_para.buf_size);
+	buf_spec->dblk_data2.buf_start =
+		WORKBUF_ALIGN(buf_spec->dblk_data.buf_start + buf_spec->dblk_data.buf_size);
+	buf_spec->mmu_vbh.buf_start  =
+		WORKBUF_ALIGN(buf_spec->dblk_data2.buf_start + buf_spec->dblk_data2.buf_size);
+#ifdef H265_10B_MMU_DW
+	if (get_cpu_major_id() == AM_MESON_CPU_MAJOR_ID_S1A) {
+		buf_spec->mpred_above.buf_start =
+			WORKBUF_ALIGN(buf_spec->mmu_vbh.buf_start + buf_spec->mmu_vbh.buf_size);
+	} else {
+		buf_spec->mmu_vbh_dw.buf_start =
+			WORKBUF_ALIGN(buf_spec->mmu_vbh.buf_start + buf_spec->mmu_vbh.buf_size);
+		buf_spec->cm_header_dw.buf_start =
+			WORKBUF_ALIGN(buf_spec->mmu_vbh_dw.buf_start + buf_spec->mmu_vbh_dw.buf_size);
+		buf_spec->mpred_above.buf_start =
+			WORKBUF_ALIGN(buf_spec->cm_header_dw.buf_start + buf_spec->cm_header_dw.buf_size);
+	}
+#endif
+#ifdef MV_USE_FIXED_BUF
+	buf_spec->mpred_mv.buf_start =
+		WORKBUF_ALIGN(buf_spec->mpred_above.buf_start + buf_spec->mpred_above.buf_size);
+	buf_spec->rpm.buf_start =
+		WORKBUF_ALIGN(buf_spec->mpred_mv.buf_start + buf_spec->mpred_mv.buf_size);
+#else
+	buf_spec->rpm.buf_start =
+		WORKBUF_ALIGN(buf_spec->mpred_above.buf_start + buf_spec->mpred_above.buf_size);
+#endif
+	buf_spec->lmem.buf_start =
+		WORKBUF_ALIGN(buf_spec->rpm.buf_start + buf_spec->rpm.buf_size);
+	buf_spec->end_adr =
+		WORKBUF_ALIGN(buf_spec->lmem.buf_start + buf_spec->lmem.buf_size);
+
+	if (hevc && get_dbg_flag2(hevc)) {
+		hevc_print(hevc, 0,
+			"%s workspace (%x %x) size = %x\n", __func__,
+			buf_spec->start_adr, buf_spec->end_adr,
+			buf_spec->end_adr - buf_spec->start_adr);
+
+		hevc_print(hevc, 0,
+			"ipp.buf_start             :%x\n",
+			buf_spec->ipp.buf_start);
+		hevc_print(hevc, 0,
+			"sao_abv.buf_start          :%x\n",
+			buf_spec->sao_abv.buf_start);
+		hevc_print(hevc, 0,
+			"sao_vb.buf_start          :%x\n",
+			buf_spec->sao_vb.buf_start);
+		hevc_print(hevc, 0,
+			"short_term_rps.buf_start  :%x\n",
+			buf_spec->short_term_rps.buf_start);
+		hevc_print(hevc, 0,
+			"vps.buf_start             :%x\n",
+			buf_spec->vps.buf_start);
+		hevc_print(hevc, 0,
+			"sps.buf_start             :%x\n",
+			buf_spec->sps.buf_start);
+		hevc_print(hevc, 0,
+			"pps.buf_start             :%x\n",
+			buf_spec->pps.buf_start);
+		hevc_print(hevc, 0,
+			"sao_up.buf_start          :%x\n",
+			buf_spec->sao_up.buf_start);
+		hevc_print(hevc, 0,
+			"swap_buf.buf_start        :%x\n",
+			buf_spec->swap_buf.buf_start);
+		hevc_print(hevc, 0,
+			"swap_buf2.buf_start       :%x\n",
+			buf_spec->swap_buf2.buf_start);
+		hevc_print(hevc, 0,
+			"scalelut.buf_start        :%x\n",
+			buf_spec->scalelut.buf_start);
+		hevc_print(hevc, 0,
+			"dblk_para.buf_start       :%x\n",
+			buf_spec->dblk_para.buf_start);
+		hevc_print(hevc, 0,
+			"dblk_data.buf_start       :%x\n",
+			buf_spec->dblk_data.buf_start);
+		hevc_print(hevc, 0,
+			"dblk_data2.buf_start       :%x\n",
+			buf_spec->dblk_data2.buf_start);
+#ifdef H265_10B_MMU_DW
+		hevc_print(hevc, 0,
+			"mmu_vbh_dw.buf_start       :%x\n",
+			buf_spec->mmu_vbh_dw.buf_start);
+		hevc_print(hevc, 0,
+			"cm_header_dw.buf_start     :%x\n",
+			buf_spec->cm_header_dw.buf_start);
+#endif
+		hevc_print(hevc, 0,
+			"mpred_above.buf_start     :%x\n",
+			buf_spec->mpred_above.buf_start);
+#ifdef MV_USE_FIXED_BUF
+		hevc_print(hevc, 0,
+			"mpred_mv.buf_start        :%x\n",
+			  buf_spec->mpred_mv.buf_start);
+#endif
+		if ((get_dbg_flag2(hevc) & AVBCD_DEBUG_SEND_PARAM_WITH_REG) == 0) {
+			hevc_print(hevc, 0, "rpm.buf_start             :%x\n", buf_spec->rpm.buf_start);
+		}
+	}
+
+}
+
+#define TIMEOUT_INIT 0
+#define TIMEOUT_PROC 1
+#define TIMEOUT_DONE 2
+
+extern u32 register_debug;
+
+void set_reg_debug(int val) {
+	register_debug = val;
+}
+
+static inline bool is_avbcd_only(struct vdec_s *vdec)
+{
+	if (vdec->avbc_mode & AVBCD_HARDWARE_STANDARD_MODE)
+		return true;
+	return false;
+}
+
+static inline ulong avbcd_timeout_lock(struct hevc_state_s *hevc)
+{
+	ulong flags;
+
+	vdec_spin_lock_irqsave(&hevc->tlock, flags);
+
+	return flags;
+}
+
+static inline void avbcd_timeout_unlock(struct hevc_state_s *hevc, ulong flags)
+{
+	vdec_spin_unlock_irqrestore(&hevc->tlock, flags);
+}
+
+
+#ifdef AGAIN_HAS_THRESHOLD
+static u32 again_threshold;
+#endif
+#ifdef SEND_LMEM_WITH_RPM
+#define get_lmem_params(hevc, ladr) \
+	hevc->lmem_ptr[ladr - (ladr & 0x3) + 3 - (ladr & 0x3)]
+
+static int get_frame_mmu_map_size(void)
+{
+	enum AM_MESON_CPU_MAJOR_ID cpu_major_id = get_cpu_major_id();
+
+	if ((cpu_major_id >= AM_MESON_CPU_MAJOR_ID_SM1) &&
+		(cpu_major_id != AM_MESON_CPU_MAJOR_ID_TXHD2))
+		return (MAX_FRAME_8K_NUM * 4);
+
+	return (MAX_FRAME_4K_NUM * 4);
+}
+
+static enum ResResult is_oversize(int w, int h)
+{
+	enum ResResult ret = RES_RET_NORMAL;
+
+	ret = format_resolution_fatal_error(VFORMAT_HEVC, w, h);
+	if (ret != RES_RET_NORMAL)
+		return ret;
+
+	if (w < 64 || h < 64)
+		return RES_RET_ABNORMAL;
+
+	return ret;
+}
+
+static int is_crop_valid(struct hevc_state_s *hevc, int w, int h, u32 *p_crop_width, u32 *p_crop_height)
+{
+	int crop_w, crop_h, crop_l, crop_t, crop_r, crop_b;
+
+	if (hevc->param.p.conformance_window_flag &&
+		(get_dbg_flag(hevc) &
+			AVBCD_DEBUG_IGNORE_CONFORMANCE_WINDOW) == 0) {
+		unsigned int SubWidthC, SubHeightC;
+
+		switch (hevc->param.p.chroma_format_idc) {
+		case 1:
+			SubWidthC = 2;
+			SubHeightC = 2;
+			break;
+		case 2:
+			SubWidthC = 2;
+			SubHeightC = 1;
+			break;
+		default:
+			SubWidthC = 1;
+			SubHeightC = 1;
+			break;
+		}
+
+		crop_l = SubWidthC * hevc->param.p.conf_win_left_offset;
+		crop_t = SubHeightC * hevc->param.p.conf_win_top_offset;
+		crop_r = SubWidthC * hevc->param.p.conf_win_right_offset;
+		crop_b = SubWidthC * hevc->param.p.conf_win_bottom_offset;
+
+		*p_crop_width = crop_w = crop_l + crop_r;
+		*p_crop_height = crop_h = crop_t + crop_b;
+
+		if (crop_l < 0 || crop_t < 0 || crop_r < 0 || crop_b < 0 ||
+			w <= crop_w || h <= crop_h) {
+			hevc_print(hevc, 0,
+				"%s, invalid crop, crop_l:%d, crop_t:%d, crop_r:%d, crop_b:%d, w:%d, h:%d\n", __func__, crop_l, crop_t, crop_r, crop_b, w, h);
+			return false;
+		}
+	}
+	return true;
+}
+
+static enum ResResult is_csd_valid(struct hevc_state_s *hevc, int w, int h) {
+	int over_size = RES_RET_NORMAL;
+	int crop_valid = 0;
+	struct avbcd_csd_main_info_t curr_info;
+	curr_info.frame_width = w;
+	curr_info.frame_height = h;
+	over_size = is_oversize(curr_info.frame_width, curr_info.frame_height);
+
+	crop_valid = is_crop_valid(hevc, w, h, &curr_info.crop_width, &curr_info.crop_height);
+	if (!crop_valid)
+		return RES_RET_ABNORMAL;
+
+	if (over_size == RES_RET_NORMAL)
+		return RES_RET_NORMAL;
+
+	if (over_size == RES_RET_OVERSIZE) {
+		if (hevc->old_csd_info_check_count == 0) {
+			hevc->old_csd_info_check_count++;
+			memcpy(&hevc->old_csd_info, &curr_info, sizeof(struct avbcd_csd_main_info_t));
+		} else {
+			if (!memcmp(&hevc->old_csd_info, &curr_info, sizeof(struct avbcd_csd_main_info_t)))
+				hevc->old_csd_info_check_count++;
+			else {
+				hevc->old_csd_info_check_count = 1; // reset to 0+1
+				memcpy(&hevc->old_csd_info, &curr_info, sizeof(struct avbcd_csd_main_info_t));
+			}
+		}
+
+		if (hevc->old_csd_info_check_count >= 3)
+			return RES_RET_OVERSIZE;
+
+		return RES_RET_ABNORMAL;
+	}
+
+	return RES_RET_ABNORMAL;
+}
+
+static inline bool is_10bit_depth(struct hevc_state_s *hevc)
+{
+	if (hevc->bit_depth_luma == 8 && hevc->bit_depth_chroma == 8)
+		return false;
+	else
+		return true;
+}
+
+void check_head_error(struct hevc_state_s *hevc)
+{
+#define pcm_enabled_flag                                  0x040
+#define pcm_sample_bit_depth_luma                         0x041
+#define pcm_sample_bit_depth_chroma                       0x042
+	hevc->head_error_flag = 0;
+	if ((error_handle_policy & 0x40) == 0)
+		return;
+	if (get_lmem_params(hevc, pcm_enabled_flag)) {
+		uint16_t pcm_depth_luma = get_lmem_params(
+			hevc, pcm_sample_bit_depth_luma);
+		uint16_t pcm_sample_chroma = get_lmem_params(
+			hevc, pcm_sample_bit_depth_chroma);
+		if (pcm_depth_luma >
+			hevc->bit_depth_luma ||
+			pcm_sample_chroma >
+			hevc->bit_depth_chroma) {
+			hevc_print(hevc, 0,
+				"error, pcm bit depth %d, %d is greater than normal bit depth %d, %d\n",
+				pcm_depth_luma,
+				pcm_sample_chroma,
+				hevc->bit_depth_luma,
+				hevc->bit_depth_chroma);
+			hevc->head_error_flag = 1;
+		}
+	}
+}
+#endif
+
+int find_near_pic_index(struct hevc_state_s *hevc, struct PIC_s* cur_pic);
+
+static int check_pic_decoded_lcu(struct hevc_state_s *hevc, struct PIC_s* cur_pic)
+{
+	int lcu_total = hevc->lcu_x_num * hevc->lcu_y_num - 1;
+	int decoder_lcu = cur_pic->lcu_cnt;
+
+	if ((cur_pic->tile_cnt > 1) && (decoder_lcu < lcu_total)
+		&& ((cur_pic->decoder_tile_cnt + 1) < cur_pic->tile_cnt)) {
+		int pic_width_cu = (hevc->pic_w + hevc->lcu_size - 1) >> hevc->lcu_size_log2;
+		int lcu_x = (decoder_lcu + 1) % pic_width_cu;
+		int lcu_y = (decoder_lcu + 1) / pic_width_cu;
+		int tile_i = cur_pic->decoder_tile_cnt % hevc->num_tile_col;
+		int tile_j = cur_pic->decoder_tile_cnt / hevc->num_tile_col;
+		int tile_x = lcu_x - hevc->m_tile[tile_j][tile_i].start_cu_x;
+		int tile_y = lcu_y - hevc->m_tile[tile_j][tile_i].start_cu_y;
+
+		if (cur_pic->decoder_tile_cnt >= 1)
+			decoder_lcu = hevc->tile_lcu[cur_pic->decoder_tile_cnt - 1] - 1
+				+ hevc->m_tile[tile_j][tile_i].width * tile_y + tile_x;
+		else
+			decoder_lcu = hevc->m_tile[tile_j][tile_i].width * tile_y + tile_x;
+
+		hevc_print(hevc, AVBCD_DEBUG_BUFMGR,
+			"x %d y %d decoder_lcu(%d), lcu_cnt %d decoder_tile_cnt %d\n",
+			tile_x, tile_y, decoder_lcu, cur_pic->lcu_cnt, cur_pic->decoder_tile_cnt);
+	}
+
+	if (decoder_lcu < (lcu_total * (100 - hevc->lcu_percentage_threshold) / 100)) {
+		hevc_print(hevc, AVBCD_DEBUG_BUFMGR,
+			"%s:poc %d decoded_lcu %d drop flag is true\n",
+			__func__, cur_pic->POC, decoder_lcu);
+		return 1;
+	}
+
+	return 0;
+}
+
+#ifdef SUPPORT_10BIT
+/* Losless compression body buffer size 4K per 64x32 (jt) */
+static int compute_losless_comp_body_size(struct hevc_state_s *hevc,
+	int width, int height, int mem_saving_mode)
+{
+	int width_x64;
+	int     height_x32;
+	int     bsize;
+
+	width_x64 = width + 63;
+	width_x64 >>= 6;
+
+	height_x32 = height + 31;
+	height_x32 >>= 5;
+	if (mem_saving_mode == 1 && hevc->mmu_enable)
+		bsize = 3200 * width_x64 * height_x32;
+	else if (mem_saving_mode == 1)
+		bsize = 3072 * width_x64 * height_x32;
+	else
+		bsize = 4096 * width_x64 * height_x32;
+
+	return  bsize;
+}
+
+/* Losless compression header buffer size 32bytes per 128x64 (jt) */
+static int compute_losless_comp_header_size(int width, int height)
+{
+	int     width_x128;
+	int     height_x64;
+	int     hsize;
+
+	width_x128 = width + 127;
+	width_x128 >>= 7;
+
+	height_x64 = height + 63;
+	height_x64 >>= 6;
+
+	hsize = 32 * width_x128 * height_x64;
+
+	return  hsize;
+}
+#endif
+
+static int add_log(struct hevc_state_s *hevc,
+	const char *fmt, ...)
+{
+#define HEVC_LOG_BUF		196
+	struct debug_log_s *log_item;
+	unsigned char buf[HEVC_LOG_BUF];
+	int len = 0;
+	va_list args;
+	mutex_lock(&vh265_log_mutex);
+	va_start(args, fmt);
+	len = sprintf(buf, "<%ld>   <%05d> ", jiffies, hevc->decode_idx);
+	len += vsnprintf(buf + len, HEVC_LOG_BUF - len, fmt, args);
+	va_end(args);
+	log_item = kmalloc(sizeof(struct debug_log_s) + len, GFP_KERNEL);
+	if (log_item) {
+		INIT_LIST_HEAD(&log_item->list);
+		strcpy(&log_item->data, buf);
+		list_add_tail(&log_item->list, &hevc->log_list);
+	}
+	mutex_unlock(&vh265_log_mutex);
+	return 0;
+}
+
+static void dump_log(struct hevc_state_s *hevc)
+{
+	int i = 0;
+	struct debug_log_s *log_item, *tmp;
+	mutex_lock(&vh265_log_mutex);
+	list_for_each_entry_safe(log_item, tmp, &hevc->log_list, list) {
+		hevc_print(hevc, 0,
+			"[LOG%04d]%s\n",
+			i++,
+			&log_item->data);
+		list_del(&log_item->list);
+		kfree(log_item);
+	}
+	mutex_unlock(&vh265_log_mutex);
+}
+
+static unsigned char is_skip_decoding(struct hevc_state_s *hevc,
+		struct PIC_s *pic)
+{
+	if (pic->error_mark
+		&& ((hevc->ignore_bufmgr_error & 0x1) == 0))
+		return 1;
+	return 0;
+}
+
+#ifdef CONFIG_AMLOGIC_MEDIA_MULTI_DEC
+static int get_valid_double_write_mode(struct hevc_state_s *hevc)
+{
+	u32 dw = hevc->double_write_mode & 0x7fffffff;
+
+	if (dw & 0x20) {
+		if ((get_cpu_major_id() < AM_MESON_CPU_MAJOR_ID_T3)
+			&& ((dw & 0xf) == 2 || (dw & 0xf) == 3)) {
+			pr_info("MMU double write 1:4 not supported !!!\n");
+			dw = 0;
+		}
+	}
+	return dw;
+}
+
+static int get_dynamic_buf_num_margin(struct hevc_state_s *hevc)
+{
+	return (hevc->m_ins_flag &&
+		((dynamic_buf_num_margin & 0x80000000) == 0)) ?
+		hevc->dynamic_buf_num_margin :
+		(dynamic_buf_num_margin & 0x7fffffff);
+}
+
+static int get_interlace_filed_margin(struct hevc_state_s *hevc)
+{
+	return (hevc->m_ins_flag &&
+		((interlace_filed_margin & 0x80000000) == 0)) ?
+		hevc->interlace_filed_margin :
+		(interlace_filed_margin & 0x7fffffff);
+}
+
+#endif
+
+static int get_double_write_mode(struct hevc_state_s *hevc)
+{
+	u32 valid_dw_mode = get_valid_double_write_mode(hevc) & 0xffff;
+	int w = hevc->pic_w;
+	int h = hevc->pic_h;
+	u32 dw = 0x1; /*1:1*/
+
+	switch (valid_dw_mode) {
+	case 0x100:
+		if (w * h > 1920 * 1088)
+			dw = 0x4; /*1:2*/
+		break;
+	case 0x200:
+		if (w * h > 1920 * 1088)
+			dw = 0x2; /*1:4*/
+		break;
+	case 0x300:
+		if (w * h > 1280 * 768)
+			dw = 0x4; /*1:2*/
+		break;
+	case 0x1000:
+		if (w * h > 1920 * 1088)
+			dw = 3;
+		else if (w * h > 960 * 576)
+			dw = 5;
+		else
+			dw = 1;
+		break;
+	default:
+		dw = valid_dw_mode;
+		break;
+	}
+	return dw;
+}
+
+
+#ifdef OW_TRIPLE_WRITE
+static int get_triple_write_mode(struct hevc_state_s *hevc)
+{
+	int tw = ((triple_write_mode & 0x80000000) == 0) ?
+		hevc->triple_write_mode : (triple_write_mode & 0x7fffffff);
+
+	return (tw & 0xffff);
+}
+#endif
+
+#ifdef P010_ENABLE
+static __inline__ bool is_dw_p010(struct hevc_state_s *hevc)
+{
+	int a = (double_write_mode & 0x80000000) ? (double_write_mode & 0x10000) : 0;
+
+	return ((hevc->double_write_mode & 0x10000) || a);
+}
+
+static __inline__ bool is_tw_p010(struct hevc_state_s *hevc)
+{
+	int a = (triple_write_mode & 0x80000000) ? (triple_write_mode & 0x10000) : 0;
+
+	return ((hevc->triple_write_mode & 0x10000) || a);
+}
+
+#else
+
+static __inline__ bool is_dw_p010(struct hevc_state_s *hevc)
+{
+	return 0;
+}
+
+static __inline__ bool is_tw_p010(struct hevc_state_s *hevc)
+{
+	return 0;
+}
+#endif
+
+#ifdef CONFIG_AMLOGIC_MEDIA_MULTI_DEC
+static unsigned char get_idx(struct hevc_state_s *hevc)
+{
+	return hevc->index;
+}
+#endif
+
+#undef pr_info
+#define pr_info pr_cont
+static int hevc_debug(struct hevc_state_s *hevc,
+	int flag, const char *fmt, ...)
+{
+	unsigned char *buf = get_cpu_var(avbcd_print_buf);
+	int len = 0;
+#ifdef CONFIG_AMLOGIC_MEDIA_MULTI_DEC
+	if (hevc == NULL ||
+		(flag == 0) ||
+		((debug_mask &
+		(1 << hevc->index))
+		&& (debug & flag))) {
+#endif
+		va_list args;
+
+		va_start(args, fmt);
+		if (hevc)
+			len = sprintf(buf, "[%d]", hevc->index);
+		vsnprintf(buf + len, HEVC_PRINT_BUF - len, fmt, args);
+		va_end(args);
+
+		if (flag == 0)
+			pr_debug("%s", buf);
+		else
+			pr_info("%s", buf);
+#ifdef CONFIG_AMLOGIC_MEDIA_MULTI_DEC
+	}
+#endif
+	put_cpu_var(avbcd_print_buf);
+
+	return 0;
+}
+
+static int hevc_print_cont(struct hevc_state_s *hevc,
+	int flag, const char *fmt, ...)
+{
+	unsigned char *buf = get_cpu_var(avbcd_print_buf);
+	int len = 0;
+#ifdef CONFIG_AMLOGIC_MEDIA_MULTI_DEC
+	if (hevc == NULL ||
+		(flag == 0) ||
+		((debug_mask &
+		(1 << hevc->index))
+		&& (debug & flag))) {
+#endif
+		va_list args;
+
+		va_start(args, fmt);
+		vsnprintf(buf + len, HEVC_PRINT_BUF - len, fmt, args);
+		va_end(args);
+
+		pr_info("%s", buf);
+#ifdef CONFIG_AMLOGIC_MEDIA_MULTI_DEC
+	}
+#endif
+	put_cpu_var(avbcd_print_buf);
+
+	return 0;
+}
+
+static void put_mv_buf(struct hevc_state_s *hevc,
+	struct PIC_s *pic);
+static void set_canvas(struct hevc_state_s *hevc, struct PIC_s *pic);
+
+static void release_pic_mmu_buf(struct hevc_state_s *hevc, struct PIC_s *pic);
+
+#ifdef MULTI_INSTANCE_SUPPORT
+static void backup_decode_state(struct hevc_state_s *hevc)
+{
+	hevc->m_pocRandomAccess_bak = hevc->m_pocRandomAccess;
+	hevc->curr_POC_bak = hevc->curr_POC;
+	hevc->iPrevPOC_bak = hevc->iPrevPOC;
+	hevc->iPrevTid0POC_bak = hevc->iPrevTid0POC;
+	hevc->start_parser_type_bak = hevc->start_parser_type;
+	hevc->start_decoding_flag_bak = hevc->start_decoding_flag;
+	hevc->rps_set_id_bak = hevc->rps_set_id;
+	hevc->pic_decoded_lcu_idx_bak = hevc->pic_decoded_lcu_idx;
+	hevc->decode_idx_bak = hevc->decode_idx;
+
+}
+
+static void restore_decode_state(struct hevc_state_s *hevc)
+{
+	struct vdec_s *vdec = hw_to_vdec(hevc);
+	if (!vdec_has_more_input(vdec)) {
+		hevc->pic_decoded_lcu_idx =
+			READ_VREG(HEVC_PARSER_LCU_START) & 0xffffff;
+		return;
+	}
+	if (!save_buffer || !hevc->head_pre_parsed) {
+		hevc_print(hevc, PRINT_FLAG_VDEC_STATUS,
+		"%s: discard pic index 0x%x\n",
+		__func__, hevc->decoding_pic ?
+		hevc->decoding_pic->index : 0xff);
+		if (hevc->decoding_pic) {
+			hevc->decoding_pic->error_mark = 0;
+			hevc->decoding_pic->output_ready = 0;
+			hevc->decoding_pic->show_frame = false;
+			hevc->decoding_pic->output_mark = 0;
+			hevc->decoding_pic->referenced = 0;
+			hevc->decoding_pic->POC = INVALID_POC;
+			put_mv_buf(hevc, hevc->decoding_pic);
+			hevc->decoding_pic = NULL;
+		}
+	}
+
+	hevc->decode_idx = hevc->decode_idx_bak;
+	hevc->m_pocRandomAccess = hevc->m_pocRandomAccess_bak;
+	hevc->curr_POC = hevc->curr_POC_bak;
+	hevc->iPrevPOC = hevc->iPrevPOC_bak;
+	hevc->iPrevTid0POC = hevc->iPrevTid0POC_bak;
+	hevc->start_parser_type = hevc->start_parser_type_bak;
+	hevc->start_decoding_flag = hevc->start_decoding_flag_bak;
+	hevc->rps_set_id = hevc->rps_set_id_bak;
+	hevc->pic_decoded_lcu_idx = hevc->pic_decoded_lcu_idx_bak;
+
+	if (hevc->pic_list_init_flag == 1)
+		hevc->pic_list_init_flag = 0;
+
+	hevc->slice_idx = 0;
+	hevc->used_4k_num = -1;
+}
+#endif
+
+static void hevc_init_stru(struct hevc_state_s *hevc,
+		struct BuffInfo_s *buf_spec_i)
+{
+	int i;
+	INIT_LIST_HEAD(&hevc->log_list);
+	hevc->work_space_buf = buf_spec_i;
+	hevc->prefix_aux_size = 0;
+	hevc->suffix_aux_size = 0;
+	hevc->aux_addr = NULL;
+	hevc->rpm_addr = NULL;
+	hevc->lmem_addr = NULL;
+
+	hevc->curr_POC = INVALID_POC;
+
+	hevc->pic_list_init_flag = 0;
+	hevc->use_cma_flag = 0;
+	hevc->decode_idx = 0;
+	hevc->slice_idx = 0;
+	hevc->new_pic = 0;
+	hevc->new_tile = 0;
+	hevc->iPrevPOC = 0;
+	hevc->list_no = 0;
+
+	hevc->m_pocRandomAccess = MAX_INT;
+	hevc->tile_enabled = 0;
+	hevc->tile_x = 0;
+	hevc->tile_y = 0;
+	hevc->iPrevTid0POC = 0;
+	hevc->slice_addr = 0;
+	hevc->slice_segment_addr = 0;
+	hevc->skip_flag = 0;
+	hevc->misc_flag0 = 0;
+
+	hevc->cur_pic = NULL;
+	hevc->col_pic = NULL;
+	hevc->wait_buf = 0;
+	hevc->error_flag = 0;
+	hevc->head_error_flag = 0;
+	hevc->error_skip_nal_count = 0;
+	hevc->have_vps = 0;
+	hevc->have_sps = 0;
+	hevc->have_pps = 0;
+	hevc->have_valid_start_slice = 0;
+
+	hevc->pts_mode = PTS_NORMAL;
+	hevc->last_pts = 0;
+	hevc->last_lookup_pts = 0;
+	hevc->last_pts_us64 = 0;
+	hevc->last_lookup_pts_us64 = 0;
+	hevc->pts_mode_switching_count = 0;
+	hevc->pts_mode_recovery_count = 0;
+
+	hevc->PB_skip_mode = hevc->nal_skip_policy & 0x3;
+	hevc->PB_skip_count_after_decoding = (hevc->nal_skip_policy >> 16) & 0xffff;
+	if (hevc->PB_skip_mode == 0)
+		hevc->ignore_bufmgr_error = 0x1;
+	else
+		hevc->ignore_bufmgr_error = 0x0;
+
+	for (i = 0; i < MAX_REF_PIC_NUM; i++) {
+		hevc->m_mv_BUF[i].used_flag = 0;
+		hevc->m_mv_BUF[i].used_pic_index = -1;
+	}
+	hevc->pic_num = 0;
+	hevc->lcu_x_num_pre = 0;
+	hevc->lcu_y_num_pre = 0;
+	hevc->first_pic_after_recover = 0;
+
+	hevc->pre_top_pic = NULL;
+	hevc->pre_bot_pic = NULL;
+
+	hevc->sei_hdr10_flag = 0;
+	hevc->valve_count = 0;
+	hevc->first_pic_flag = 0;
+#ifdef MULTI_INSTANCE_SUPPORT
+	hevc->decoded_poc = INVALID_POC;
+	hevc->start_process_time = 0;
+	hevc->last_lcu_idx = 0;
+	hevc->decode_timeout_count = 0;
+	hevc->timeout_num = 0;
+	hevc->eos = 0;
+	hevc->pic_decoded_lcu_idx = -1;
+	hevc->over_decode = 0;
+	hevc->used_4k_num = -1;
+	hevc->start_decoding_flag = 0;
+	hevc->rps_set_id = 0;
+	backup_decode_state(hevc);
+#endif
+#ifdef DETREFILL_ENABLE
+	hevc->detbuf_adr = 0;
+	hevc->detbuf_adr_virt = NULL;
+#endif
+}
+
+static int avbcd_alloc_mmu(struct hevc_state_s *hevc,
+			struct PIC_s *new_pic,	unsigned short bit_depth,
+			unsigned int *mmu_index_adr);
+#ifdef H265_10B_MMU_DW
+static int avbcd_alloc_mmu_dw(struct hevc_state_s *hevc, struct PIC_s *new_pic,
+		unsigned short bit_depth, unsigned int *mmu_index_adr);
+#endif
+
+#ifdef DETREFILL_ENABLE
+#define DETREFILL_BUF_SIZE (4 * 0x4000)
+static int init_detrefill_buf(struct hevc_state_s *hevc)
+{
+	if (hevc->detbuf_adr_virt)
+		return 0;
+
+	hevc->detbuf_adr_virt =
+		(void *)decoder_dma_alloc_coherent(&hevc->det_buf_handle,
+			DETREFILL_BUF_SIZE, &hevc->detbuf_adr,
+			"H.265_DET_BUF");
+
+	if (hevc->detbuf_adr_virt == NULL) {
+		pr_err("%s: failed to alloc ETREFILL_BUF\n", __func__);
+		return -1;
+	}
+	return 0;
+}
+
+static void uninit_detrefill_buf(struct hevc_state_s *hevc)
+{
+	if (hevc->detbuf_adr_virt) {
+		decoder_dma_free_coherent(hevc->det_buf_handle,
+			DETREFILL_BUF_SIZE, hevc->detbuf_adr_virt,
+			hevc->detbuf_adr);
+
+		hevc->detbuf_adr_virt = NULL;
+		hevc->detbuf_adr = 0;
+	}
+}
+
+/*
+ * convert uncompressed frame buffer data from/to ddr
+ */
+static void convUnc8x4blk(uint16_t* blk8x4Luma,
+	uint16_t* blk8x4Cb, uint16_t* blk8x4Cr, uint16_t* cmBodyBuf, int32_t direction)
+{
+	if (direction == 0) {
+		blk8x4Luma[3 + 0 * 8] = ((cmBodyBuf[0] >> 0)) & 0x3ff;
+		blk8x4Luma[3 + 1 * 8] = ((cmBodyBuf[1] << 6)
+			| (cmBodyBuf[0] >> 10)) & 0x3ff;
+		blk8x4Luma[3 + 2 * 8] = ((cmBodyBuf[1] >> 4)) & 0x3ff;
+		blk8x4Luma[3 + 3 * 8] = ((cmBodyBuf[2] << 2)
+			| (cmBodyBuf[1] >> 14)) & 0x3ff;
+		blk8x4Luma[7 + 0 * 8] = ((cmBodyBuf[3] << 8)
+			| (cmBodyBuf[2] >> 8)) & 0x3ff;
+		blk8x4Luma[7 + 1 * 8] = ((cmBodyBuf[3] >> 2)) & 0x3ff;
+		blk8x4Luma[7 + 2 * 8] = ((cmBodyBuf[4] << 4)
+			| (cmBodyBuf[3] >> 12)) & 0x3ff;
+		blk8x4Luma[7 + 3 * 8] = ((cmBodyBuf[4] >> 6)) & 0x3ff;
+		blk8x4Cb  [0 + 0 * 4] = ((cmBodyBuf[5] >> 0)) & 0x3ff;
+		blk8x4Cr  [0 + 0 * 4] = ((cmBodyBuf[6]	<< 6)
+			| (cmBodyBuf[5] >> 10)) & 0x3ff;
+		blk8x4Cb  [0 + 1 * 4] = ((cmBodyBuf[6] >> 4)) & 0x3ff;
+		blk8x4Cr  [0 + 1 * 4] = ((cmBodyBuf[7] << 2)
+			| (cmBodyBuf[6] >> 14)) & 0x3ff;
+
+		blk8x4Luma[0 + 0 * 8] = ((cmBodyBuf[0 + 8] >> 0)) & 0x3ff;
+		blk8x4Luma[1 + 0 * 8] = ((cmBodyBuf[1 + 8] << 6) |
+			(cmBodyBuf[0 + 8] >> 10)) & 0x3ff;
+		blk8x4Luma[2 + 0 * 8] = ((cmBodyBuf[1 + 8] >> 4)) & 0x3ff;
+		blk8x4Luma[0 + 1 * 8] = ((cmBodyBuf[2 + 8] << 2) |
+			(cmBodyBuf[1 + 8] >> 14)) & 0x3ff;
+		blk8x4Luma[1 + 1 * 8] = ((cmBodyBuf[3 + 8] << 8) |
+			(cmBodyBuf[2 + 8] >> 8)) & 0x3ff;
+		blk8x4Luma[2 + 1 * 8] = ((cmBodyBuf[3 + 8] >> 2)) & 0x3ff;
+		blk8x4Luma[0 + 2 * 8] = ((cmBodyBuf[4 + 8] << 4) |
+			(cmBodyBuf[3 + 8] >> 12)) & 0x3ff;
+		blk8x4Luma[1 + 2 * 8] = ((cmBodyBuf[4 + 8] >> 6)) & 0x3ff;
+		blk8x4Luma[2 + 2 * 8] = ((cmBodyBuf[5 + 8] >> 0)) & 0x3ff;
+		blk8x4Luma[0 + 3 * 8] = ((cmBodyBuf[6 + 8] << 6) |
+			(cmBodyBuf[5 + 8] >> 10)) & 0x3ff;
+		blk8x4Luma[1 + 3 * 8] = ((cmBodyBuf[6 + 8] >> 4)) & 0x3ff;
+		blk8x4Luma[2 + 3 * 8] = ((cmBodyBuf[7 + 8] << 2) |
+			(cmBodyBuf[6 + 8] >> 14)) & 0x3ff;
+
+		blk8x4Luma[4 + 0 * 8] = ((cmBodyBuf[0 + 16] >> 0)) & 0x3ff;
+		blk8x4Luma[5 + 0 * 8] = ((cmBodyBuf[1 + 16] << 6) |
+			(cmBodyBuf[0 + 16] >> 10)) & 0x3ff;
+		blk8x4Luma[6 + 0 * 8] = ((cmBodyBuf[1 + 16] >> 4)) & 0x3ff;
+		blk8x4Luma[4 + 1 * 8] = ((cmBodyBuf[2 + 16] << 2) |
+			(cmBodyBuf[1 + 16] >> 14)) & 0x3ff;
+		blk8x4Luma[5 + 1 * 8] = ((cmBodyBuf[3 + 16] << 8) |
+			(cmBodyBuf[2 + 16] >> 8)) & 0x3ff;
+		blk8x4Luma[6 + 1 * 8] = ((cmBodyBuf[3 + 16] >> 2)) & 0x3ff;
+		blk8x4Luma[4 + 2 * 8] = ((cmBodyBuf[4 + 16] << 4) |
+			(cmBodyBuf[3 + 16] >> 12)) & 0x3ff;
+		blk8x4Luma[5 + 2 * 8] = ((cmBodyBuf[4 + 16] >> 6)) & 0x3ff;
+		blk8x4Luma[6 + 2 * 8] = ((cmBodyBuf[5 + 16] >> 0)) & 0x3ff;
+		blk8x4Luma[4 + 3 * 8] = ((cmBodyBuf[6 + 16] << 6) |
+			(cmBodyBuf[5 + 16] >> 10)) & 0x3ff;
+		blk8x4Luma[5 + 3 * 8] = ((cmBodyBuf[6 + 16] >> 4)) & 0x3ff;
+		blk8x4Luma[6 + 3 * 8] = ((cmBodyBuf[7 + 16] << 2) |
+			(cmBodyBuf[6 + 16] >> 14)) & 0x3ff;
+
+		blk8x4Cb[1 + 0 * 4] = ((cmBodyBuf[0 + 24] >> 0)) & 0x3ff;
+		blk8x4Cr[1 + 0 * 4] = ((cmBodyBuf[1 + 24] << 6) |
+			(cmBodyBuf[0 + 24] >> 10)) & 0x3ff;
+		blk8x4Cb[2 + 0 * 4] = ((cmBodyBuf[1 + 24] >> 4)) & 0x3ff;
+		blk8x4Cr[2 + 0 * 4] = ((cmBodyBuf[2 + 24] << 2) |
+			(cmBodyBuf[1 + 24] >> 14)) & 0x3ff;
+		blk8x4Cb[3 + 0 * 4] = ((cmBodyBuf[3 + 24] << 8) |
+			(cmBodyBuf[2 + 24] >> 8)) & 0x3ff;
+		blk8x4Cr[3 + 0 * 4] = ((cmBodyBuf[3 + 24] >> 2)) & 0x3ff;
+		blk8x4Cb[1 + 1 * 4] = ((cmBodyBuf[4 + 24] << 4) |
+			(cmBodyBuf[3 + 24] >> 12)) & 0x3ff;
+		blk8x4Cr[1 + 1 * 4] = ((cmBodyBuf[4 + 24] >> 6)) & 0x3ff;
+		blk8x4Cb[2 + 1 * 4] = ((cmBodyBuf[5 + 24] >> 0)) & 0x3ff;
+		blk8x4Cr[2 + 1 * 4] = ((cmBodyBuf[6 + 24] << 6) |
+			(cmBodyBuf[5 + 24] >> 10)) & 0x3ff;
+		blk8x4Cb[3 + 1 * 4] = ((cmBodyBuf[6 + 24] >> 4)) & 0x3ff;
+		blk8x4Cr[3 + 1 * 4] = ((cmBodyBuf[7 + 24] << 2) |
+			(cmBodyBuf[6 + 24] >> 14)) & 0x3ff;
+	} else {
+		cmBodyBuf[0 + 8 * 0] = (blk8x4Luma[3 + 1 * 8] << 10) |
+			blk8x4Luma[3 + 0 * 8];
+		cmBodyBuf[1 + 8 * 0] = (blk8x4Luma[3 + 3 * 8] << 14) |
+			(blk8x4Luma[3 + 2 * 8] << 4) | (blk8x4Luma[3 + 1 * 8] >> 6);
+		cmBodyBuf[2 + 8 * 0] = (blk8x4Luma[7 + 0 * 8] << 8) |
+			(blk8x4Luma[3 + 3 * 8] >> 2);
+		cmBodyBuf[3 + 8 * 0] = (blk8x4Luma[7 + 2 * 8] << 12) |
+			(blk8x4Luma[7 + 1 * 8] << 2) | (blk8x4Luma[7 + 0 * 8] >>8);
+		cmBodyBuf[4 + 8 * 0] = (blk8x4Luma[7 + 3 * 8] << 6) |
+			(blk8x4Luma[7 + 2 * 8] >>4);
+		cmBodyBuf[5 + 8 * 0] = (blk8x4Cr[0 + 0 * 4] << 10) |
+			blk8x4Cb[0 + 0 * 4];
+		cmBodyBuf[6 + 8 * 0] = (blk8x4Cr[0 + 1 * 4] << 14) |
+			(blk8x4Cb[0 + 1 * 4] << 4)   | (blk8x4Cr[0 + 0 * 4] >> 6);
+		cmBodyBuf[7 + 8 * 0] = (0<< 8) | (blk8x4Cr[0 + 1 * 4] >> 2);
+
+		cmBodyBuf[0 + 8 * 1] = (blk8x4Luma[1 + 0 * 8] << 10) |
+			blk8x4Luma[0 + 0 * 8];
+		cmBodyBuf[1 + 8 * 1] = (blk8x4Luma[0 + 1 * 8] << 14) |
+			(blk8x4Luma[2 + 0 * 8] << 4) | (blk8x4Luma[1 + 0 * 8] >> 6);
+		cmBodyBuf[2 + 8 * 1] = (blk8x4Luma[1 + 1 * 8] << 8) |
+			(blk8x4Luma[0 + 1 * 8] >> 2);
+		cmBodyBuf[3 + 8 * 1] = (blk8x4Luma[0 + 2 * 8] << 12) |
+			(blk8x4Luma[2 + 1 * 8] << 2) | (blk8x4Luma[1 + 1 * 8] >>8);
+		cmBodyBuf[4 + 8 * 1] = (blk8x4Luma[1 + 2 * 8] << 6) |
+			(blk8x4Luma[0 + 2 * 8] >>4);
+		cmBodyBuf[5 + 8 * 1] = (blk8x4Luma[0 + 3 * 8] << 10) |
+			blk8x4Luma[2 + 2 * 8];
+		cmBodyBuf[6 + 8 * 1] = (blk8x4Luma[2 + 3 * 8] << 14) |
+			(blk8x4Luma[1 + 3 * 8] << 4) | (blk8x4Luma[0 + 3 * 8] >> 6);
+		cmBodyBuf[7 + 8 * 1] = (0<< 8) | (blk8x4Luma[2 + 3 * 8] >> 2);
+
+		cmBodyBuf[0 + 8 * 2] = (blk8x4Luma[5 + 0 * 8] << 10) |
+			blk8x4Luma[4 + 0 * 8];
+		cmBodyBuf[1 + 8 * 2] = (blk8x4Luma[4 + 1 * 8] << 14) |
+			(blk8x4Luma[6 + 0 * 8] << 4) | (blk8x4Luma[5 + 0 * 8] >> 6);
+		cmBodyBuf[2 + 8 * 2] = (blk8x4Luma[5 + 1 * 8] << 8) |
+			(blk8x4Luma[4 + 1 * 8] >> 2);
+		cmBodyBuf[3 + 8 * 2] = (blk8x4Luma[4 + 2 * 8] << 12) |
+			(blk8x4Luma[6 + 1 * 8] << 2) | (blk8x4Luma[5 + 1 * 8] >>8);
+		cmBodyBuf[4 + 8 * 2] = (blk8x4Luma[5 + 2 * 8] << 6) |
+			(blk8x4Luma[4 + 2 * 8] >>4);
+		cmBodyBuf[5 + 8 * 2] = (blk8x4Luma[4 + 3 * 8] << 10) |
+			blk8x4Luma[6 + 2 * 8];
+		cmBodyBuf[6 + 8 * 2] = (blk8x4Luma[6 + 3 * 8] << 14) |
+			(blk8x4Luma[5 + 3 * 8] << 4) | (blk8x4Luma[4 + 3 * 8] >> 6);
+		cmBodyBuf[7 + 8 * 2] = (0<< 8) | (blk8x4Luma[6 + 3 * 8] >> 2);
+
+		cmBodyBuf[0 + 8 * 3] = (blk8x4Cr[1 + 0 * 4] << 10) |
+			blk8x4Cb[1 + 0 * 4];
+		cmBodyBuf[1 + 8 * 3] = (blk8x4Cr[2 + 0 * 4] << 14) |
+			(blk8x4Cb[2 + 0 * 4] << 4) | (blk8x4Cr[1 + 0 * 4] >> 6);
+		cmBodyBuf[2 + 8 * 3] = (blk8x4Cb[3 + 0 * 4] << 8) |
+			(blk8x4Cr[2 + 0 * 4] >> 2);
+		cmBodyBuf[3 + 8 * 3] = (blk8x4Cb[1 + 1 * 4] << 12) |
+			(blk8x4Cr[3 + 0 * 4] << 2) | (blk8x4Cb[3 + 0 * 4] >>8);
+		cmBodyBuf[4 + 8 * 3] = (blk8x4Cr[1 + 1 * 4] << 6) |
+			(blk8x4Cb[1 + 1 * 4] >>4);
+		cmBodyBuf[5 + 8 * 3] = (blk8x4Cr[2 + 1 * 4] << 10) |
+			blk8x4Cb[2 + 1 * 4];
+		cmBodyBuf[6 + 8 * 3] = (blk8x4Cr[3 + 1 * 4] << 14) |
+			(blk8x4Cb[3 + 1 * 4] << 4) | (blk8x4Cr[2 + 1 * 4] >> 6);
+		cmBodyBuf[7 + 8 * 3] = (0 << 8) | (blk8x4Cr[3 + 1 * 4] >> 2);
+	}
+}
+
+static void corrRefillWithAmrisc (
+	struct hevc_state_s *hevc,
+	uint32_t  cmHeaderBaseAddr,
+	uint32_t  picWidth,
+	uint32_t  ctuPosition)
+{
+	int32_t i;
+	uint16_t ctux = (ctuPosition>>16) & 0xffff;
+	uint16_t ctuy = (ctuPosition>> 0) & 0xffff;
+	int32_t aboveCtuAvailable = (ctuy) ? 1 : 0;
+
+	uint16_t *cmBodyBuf = NULL;
+
+	uint32_t pic_width_x64_pre = picWidth + 0x3f;
+	uint32_t pic_width_x64 = pic_width_x64_pre >> 6;
+	uint32_t stride64x64 = pic_width_x64 * 128;
+	uint32_t addr_offset64x64_abv = stride64x64 *
+		(aboveCtuAvailable ? ctuy - 1 : ctuy) + 128 * ctux;
+	uint32_t addr_offset64x64_cur = stride64x64*ctuy + 128 * ctux;
+	uint32_t cmHeaderAddrAbv = cmHeaderBaseAddr + addr_offset64x64_abv;
+	uint32_t cmHeaderAddrCur = cmHeaderBaseAddr + addr_offset64x64_cur;
+	unsigned int tmpData32;
+
+	uint16_t blkBuf0Y[32];
+	uint16_t blkBuf0Cb[8];
+	uint16_t blkBuf0Cr[8];
+	uint16_t blkBuf1Y[32];
+	uint16_t blkBuf1Cb[8];
+	uint16_t blkBuf1Cr[8];
+	int32_t  blkBufCnt = 0;
+
+	int32_t blkIdx;
+
+	cmBodyBuf = vzalloc(sizeof(uint16_t) * 32 * 18);
+	if (!cmBodyBuf)
+		return;
+
+	WRITE_VREG(HEVC_SAO_CTRL10, cmHeaderAddrAbv);
+	WRITE_VREG(HEVC_SAO_CTRL11, cmHeaderAddrCur);
+	WRITE_VREG(HEVC_SAO_DBG_MODE0, hevc->detbuf_adr);
+	WRITE_VREG(HEVC_SAO_DBG_MODE1, 2);
+
+	for (i = 0; i < 32 * 18; i++)
+		cmBodyBuf[i] = 0;
+
+	hevc_print(hevc, AVBCD_DEBUG_BUFMGR_MORE, "%s, %d\n", __func__, __LINE__);
+	do {
+		tmpData32 = READ_VREG(HEVC_SAO_DBG_MODE1);
+	} while (tmpData32);
+	hevc_print(hevc, AVBCD_DEBUG_BUFMGR_MORE, "%s, %d\n", __func__, __LINE__);
+
+	hevc_print(hevc, AVBCD_DEBUG_DETAIL, "cmBodyBuf from detbuf:\n");
+	for (i = 0; i < 32 * 18; i++) {
+		cmBodyBuf[i] = hevc->detbuf_adr_virt[i];
+		if (get_dbg_flag(hevc) & AVBCD_DEBUG_DETAIL) {
+			if ((i & 0xf) == 0)
+				hevc_print_cont(hevc, 0, "\n");
+			hevc_print_cont(hevc, 0, "%02x ", cmBodyBuf[i]);
+		}
+	}
+	hevc_print_cont(hevc, AVBCD_DEBUG_DETAIL, "\n");
+
+	for (i = 0; i < 32; i++)
+		blkBuf0Y[i] = 0;
+	for (i = 0; i < 8; i++)
+		blkBuf0Cb[i] = 0;
+	for (i = 0; i < 8; i++)
+		blkBuf0Cr[i] = 0;
+	for (i = 0; i < 32; i++)
+		blkBuf1Y[i] = 0;
+	for (i = 0; i < 8; i++)
+		blkBuf1Cb[i] = 0;
+	for (i = 0; i < 8; i++)
+		blkBuf1Cr[i] = 0;
+
+	for (blkIdx = 0; blkIdx < 18; blkIdx++) {
+		int32_t   inAboveCtu = (blkIdx<2) ? 1 : 0;
+		int32_t   restoreEnable = (blkIdx>0) ? 1 : 0;
+		uint16_t* blkY = (blkBufCnt==0) ? blkBuf0Y : blkBuf1Y ;
+		uint16_t* blkCb = (blkBufCnt==0) ? blkBuf0Cb : blkBuf1Cb;
+		uint16_t* blkCr = (blkBufCnt==0) ? blkBuf0Cr : blkBuf1Cr;
+		uint16_t* cmBodyBufNow = cmBodyBuf + (blkIdx * 32);
+
+		if (!aboveCtuAvailable && inAboveCtu)
+			continue;
+
+		/* detRefillBuf --> 8x4block*/
+		convUnc8x4blk(blkY, blkCb, blkCr, cmBodyBufNow, 0);
+
+		if (restoreEnable) {
+			blkY[3 + 0 * 8] = blkY[2 + 0 * 8] + 2;
+			blkY[4 + 0 * 8] = blkY[1 + 0 * 8] + 3;
+			blkY[5 + 0 * 8] = blkY[0 + 0 * 8] + 1;
+			blkY[6 + 0 * 8] = blkY[0 + 0 * 8] + 2;
+			blkY[7 + 0 * 8] = blkY[1 + 0 * 8] + 2;
+			blkY[3 + 1 * 8] = blkY[2 + 1 * 8] + 1;
+			blkY[4 + 1 * 8] = blkY[1 + 1 * 8] + 2;
+			blkY[5 + 1 * 8] = blkY[0 + 1 * 8] + 2;
+			blkY[6 + 1 * 8] = blkY[0 + 1 * 8] + 2;
+			blkY[7 + 1 * 8] = blkY[1 + 1 * 8] + 3;
+			blkY[3 + 2 * 8] = blkY[2 + 2 * 8] + 3;
+			blkY[4 + 2 * 8] = blkY[1 + 2 * 8] + 1;
+			blkY[5 + 2 * 8] = blkY[0 + 2 * 8] + 3;
+			blkY[6 + 2 * 8] = blkY[0 + 2 * 8] + 3;
+			blkY[7 + 2 * 8] = blkY[1 + 2 * 8] + 3;
+			blkY[3 + 3 * 8] = blkY[2 + 3 * 8] + 0;
+			blkY[4 + 3 * 8] = blkY[1 + 3 * 8] + 0;
+			blkY[5 + 3 * 8] = blkY[0 + 3 * 8] + 1;
+			blkY[6 + 3 * 8] = blkY[0 + 3 * 8] + 2;
+			blkY[7 + 3 * 8] = blkY[1 + 3 * 8] + 1;
+			blkCb[1 + 0 * 4] = blkCb[0 + 0 * 4];
+			blkCb[2 + 0 * 4] = blkCb[0 + 0 * 4];
+			blkCb[3 + 0 * 4] = blkCb[0 + 0 * 4];
+			blkCb[1 + 1 * 4] = blkCb[0 + 1 * 4];
+			blkCb[2 + 1 * 4] = blkCb[0 + 1 * 4];
+			blkCb[3 + 1 * 4] = blkCb[0 + 1 * 4];
+			blkCr[1 + 0 * 4] = blkCr[0 + 0 * 4];
+			blkCr[2 + 0 * 4] = blkCr[0 + 0 * 4];
+			blkCr[3 + 0 * 4] = blkCr[0 + 0 * 4];
+			blkCr[1 + 1 * 4] = blkCr[0 + 1 * 4];
+			blkCr[2 + 1 * 4] = blkCr[0 + 1 * 4];
+			blkCr[3 + 1 * 4] = blkCr[0 + 1 * 4];
+
+			/*Store data back to DDR*/
+			convUnc8x4blk(blkY, blkCb, blkCr, cmBodyBufNow, 1);
+		}
+
+		blkBufCnt = (blkBufCnt==1) ? 0 : blkBufCnt + 1;
+	}
+
+	hevc_print(hevc, AVBCD_DEBUG_DETAIL, "cmBodyBuf to detbuf:\n");
+	for (i = 0; i < 32 * 18; i++) {
+		hevc->detbuf_adr_virt[i] = cmBodyBuf[i];
+		if (get_dbg_flag(hevc) & AVBCD_DEBUG_DETAIL) {
+			if ((i & 0xf) == 0)
+				hevc_print_cont(hevc, 0, "\n");
+			hevc_print_cont(hevc, 0, "%02x ", cmBodyBuf[i]);
+		}
+	}
+	hevc_print_cont(hevc, AVBCD_DEBUG_DETAIL, "\n");
+
+	WRITE_VREG(HEVC_SAO_DBG_MODE1, 3);
+	hevc_print(hevc, AVBCD_DEBUG_BUFMGR_MORE, "%s, %d\n", __func__, __LINE__);
+	do {
+		tmpData32 = READ_VREG(HEVC_SAO_DBG_MODE1);
+	} while (tmpData32);
+	hevc_print(hevc, AVBCD_DEBUG_BUFMGR_MORE, "%s, %d\n", __func__, __LINE__);
+	vfree(cmBodyBuf);
+}
+
+static void delrefill(struct hevc_state_s *hevc)
+{
+	/*
+	 * corrRefill
+	 */
+	/*HEVC_SAO_DBG_MODE0: picGlobalVariable
+	[31:30]error number
+	[29:20]error2([9:7]tilex[6:0]ctuy)
+	[19:10]error1 [9:0]error0*/
+	uint32_t detResult = READ_VREG(HEVC_ASSIST_SCRATCH_3);
+	uint32_t errorIdx;
+	uint32_t errorNum = (detResult>>30);
+
+	if (detResult) {
+		hevc_print(hevc, AVBCD_DEBUG_BUFMGR,
+			"[corrRefillWithAmrisc] detResult=%08x\n", detResult);
+		for (errorIdx = 0; errorIdx < errorNum; errorIdx++) {
+			uint32_t errorPos = errorIdx * 10;
+			uint32_t errorResult = (detResult >> errorPos) & 0x3ff;
+			uint32_t tilex = (errorResult >> 7) - 1;
+			uint16_t ctux = hevc->m_tile[0][tilex].start_cu_x
+				+ hevc->m_tile[0][tilex].width - 1;
+			uint16_t ctuy = (uint16_t)(errorResult & 0x7f);
+			uint32_t ctuPosition = (ctux<< 16) + ctuy;
+			hevc_print(hevc, AVBCD_DEBUG_BUFMGR,
+				"Idx:%d tilex:%d ctu(%d(0x%x), %d(0x%x))\n",
+				errorIdx,tilex,ctux,ctux, ctuy,ctuy);
+			corrRefillWithAmrisc(
+				hevc,
+				(uint32_t)hevc->cur_pic->header_adr,
+				hevc->pic_w,
+				ctuPosition);
+		}
+
+		WRITE_VREG(HEVC_ASSIST_SCRATCH_3, 0); /*clear status*/
+		WRITE_VREG(HEVC_SAO_DBG_MODE0, 0);
+		WRITE_VREG(HEVC_SAO_DBG_MODE1, 1);
+	}
+}
+#endif
+
+static void get_rpm_param(union param_u *params)
+{
+	int i;
+	unsigned int data32;
+
+	for (i = 0; i < 128; i++) {
+		do {
+			data32 = READ_VREG(RPM_CMD_REG);
+		} while ((data32 & 0x10000) == 0);
+		params->l.data[i] = data32 & 0xffff;
+		WRITE_VREG(RPM_CMD_REG, 0);
+	}
+}
+
+static struct PIC_s *get_pic_by_POC(struct hevc_state_s *hevc, int POC)
+{
+	int i;
+	struct PIC_s *pic;
+	struct PIC_s *ret_pic = NULL;
+	if (POC == INVALID_POC)
+		return NULL;
+	for (i = 0; i < MAX_REF_PIC_NUM; i++) {
+		pic = hevc->m_PIC[i];
+		if (pic == NULL || pic->index == -1 ||
+			pic->BUF_index == -1)
+			continue;
+		if (pic->POC == POC) {
+			if (ret_pic == NULL)
+				ret_pic = pic;
+			else {
+				if (pic->decode_idx > ret_pic->decode_idx)
+					ret_pic = pic;
+			}
+		}
+	}
+	return ret_pic;
+}
+
+static struct PIC_s *get_ref_pic_by_POC(struct hevc_state_s *hevc, int POC)
+{
+	int i;
+	struct PIC_s *pic;
+	struct PIC_s *ret_pic = NULL;
+
+	for (i = 0; i < MAX_REF_PIC_NUM; i++) {
+		pic = hevc->m_PIC[i];
+		if (pic == NULL || pic->index == -1 ||
+			pic->BUF_index == -1)
+			continue;
+		/*Add width and height of ref picture detection,
+			resolved incorrectly referenced frame.*/
+		if ((pic->POC == POC) && (pic->referenced) &&
+			(hevc->pic_w == pic->width) &&
+			(hevc->pic_h == pic->height)) {
+			if (ret_pic == NULL)
+				ret_pic = pic;
+			else {
+				if (pic->decode_idx > ret_pic->decode_idx)
+					ret_pic = pic;
+			}
+		}
+	}
+
+	return ret_pic;
+}
+
+static unsigned int log2i(unsigned int val)
+{
+	unsigned int ret = -1;
+
+	while (val != 0) {
+		val >>= 1;
+		ret++;
+	}
+	return ret;
+}
+
+static int init_buf_spec(struct hevc_state_s *hevc);
+
+
+static void uninit_mmu_buffers(struct hevc_state_s *hevc)
+{
+	if (hevc->mmu_box) {
+		decoder_mmu_box_free(hevc->mmu_box);
+		hevc->mmu_box = NULL;
+	}
+#ifdef H265_10B_MMU_DW
+	if (hevc->mmu_box_dw) {
+		decoder_mmu_box_free(hevc->mmu_box_dw);
+		hevc->mmu_box_dw = NULL;
+	}
+#endif
+	if (hevc->bmmu_box) {
+		/* release workspace */
+		decoder_bmmu_box_free_idx(hevc->bmmu_box,
+			BMMU_WORKSPACE_ID);
+		decoder_bmmu_box_free(hevc->bmmu_box);
+		hevc->bmmu_box = NULL;
+	}
+}
+
+/* return in MB */
+static int hevc_max_mmu_buf_size(int max_w, int max_h)
+{
+	int buf_size = 64;
+
+	if ((max_w * max_h) > 0 &&
+		(max_w * max_h) <= 1920*1088) {
+		buf_size = 24;
+	}
+	return buf_size;
+}
+
+static int init_mmu_buffers(struct hevc_state_s *hevc, int bmmu_flag)
+{
+	struct vdec_s *vdec = hw_to_vdec(hevc);
+	int tvp_flag = vdec_secure(vdec) ?
+		CODEC_MM_FLAGS_TVP : 0;
+	int buf_size = hevc_max_mmu_buf_size(hevc->max_pic_w,
+			hevc->max_pic_h);
+
+	if (get_dbg_flag(hevc)) {
+		hevc_print(hevc, 0, "%s max_w %d max_h %d\n",
+			__func__, hevc->max_pic_w, hevc->max_pic_h);
+	}
+
+	hevc->need_cache_size = buf_size * SZ_1M;
+	hevc->sc_start_time = get_jiffies_64();
+	if (hevc->mmu_enable) {
+		hevc->mmu_box = decoder_mmu_box_alloc_box(DRIVER_NAME,
+			vdec->resman_ssid,
+			MAX_REF_PIC_NUM,
+			buf_size * SZ_1M,
+			tvp_flag);
+		if (!hevc->mmu_box) {
+			pr_err("h265 alloc mmu box failed!!\n");
+			return -1;
+		}
+#ifdef H265_10B_MMU_DW
+		if (hevc->dw_mmu_enable) {
+			hevc->mmu_box_dw = decoder_mmu_box_alloc_box(DRIVER_NAME,
+				vdec->resman_ssid,
+				MAX_REF_PIC_NUM,
+				buf_size * SZ_1M,
+				tvp_flag
+				);
+			if (!hevc->mmu_box_dw)
+				goto dw_mmu_box_failed;
+		}
+#endif
+	}
+	if (bmmu_flag)
+		return 0;
+
+	hevc->bmmu_box = decoder_bmmu_box_alloc_box(DRIVER_NAME,
+			hevc->index,
+			BMMU_MAX_BUFFERS,
+			PAGE_SHIFT,
+			CODEC_MM_FLAGS_CMA_CLEAR |
+			CODEC_MM_FLAGS_FOR_VDECODER |
+			tvp_flag,
+			BMMU_ALLOC_FLAGS_WAITCLEAR);
+	if (!hevc->bmmu_box)
+		goto bmmu_box_failed;
+
+	return 0;
+bmmu_box_failed:
+#ifdef H265_10B_MMU_DW
+	if (hevc->mmu_box_dw)
+		decoder_mmu_box_free(hevc->mmu_box_dw);
+	hevc->mmu_box_dw = NULL;
+dw_mmu_box_failed:
+#endif
+	if (hevc->mmu_box) {
+		decoder_mmu_box_free(hevc->mmu_box);
+	}
+	hevc->mmu_box = NULL;
+	pr_err("h265 %s failed!!\n", __func__);
+	return -1;
+}
+
+struct buf_stru_s
+{
+	int lcu_total;
+	int mc_buffer_size_h;
+	int mc_buffer_size_u_v_h;
+};
+
+#ifndef MV_USE_FIXED_BUF
+static void dealloc_mv_bufs(struct hevc_state_s *hevc)
+{
+	int i;
+	for (i = 0; i < MAX_REF_PIC_NUM; i++) {
+		if (hevc->m_mv_BUF[i].start_adr) {
+			if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR)
+				hevc_print(hevc, 0,
+				"dealloc mv buf(%d) adr 0x%p size 0x%x used_flag %d\n",
+				i, hevc->m_mv_BUF[i].start_adr,
+				hevc->m_mv_BUF[i].size,
+				hevc->m_mv_BUF[i].used_flag);
+			decoder_bmmu_box_free_idx(
+				hevc->bmmu_box,
+				MV_BUFFER_IDX(i));
+			hevc->m_mv_BUF[i].start_adr = 0;
+			hevc->m_mv_BUF[i].size = 0;
+			hevc->m_mv_BUF[i].used_flag = 0;
+			hevc->m_mv_BUF[i].used_pic_index = -1;
+		}
+	}
+	for (i = 0; i < MAX_REF_PIC_NUM; i++) {
+		if (hevc->m_PIC[i] != NULL)
+			hevc->m_PIC[i]->mv_buf_index = -1;
+	}
+}
+
+static int alloc_mv_buf(struct hevc_state_s *hevc, int i)
+{
+	int ret = 0;
+
+	if (hevc->avbc_mode)
+		return 0;
+
+	/*get_cma_alloc_ref();*/ /*DEBUG_TMP*/
+	if (decoder_bmmu_box_alloc_buf_phy(hevc->bmmu_box,
+		MV_BUFFER_IDX(i),
+		hevc->mv_buf_size,
+		DRIVER_NAME,
+		&hevc->m_mv_BUF[i].start_adr) < 0) {
+		hevc->m_mv_BUF[i].start_adr = 0;
+		ret = -1;
+	} else {
+		hevc->m_mv_BUF[i].size = hevc->mv_buf_size;
+		ret = 0;
+		if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR) {
+			hevc_print(hevc, 0,
+				"MV Buffer %d: start_adr %p size %x\n",
+				i,
+				(void *)hevc->m_mv_BUF[i].start_adr,
+				hevc->m_mv_BUF[i].size);
+		}
+		if (!vdec_secure(hw_to_vdec(hevc)) && (hevc->m_mv_BUF[i].start_adr)) {
+			void *mem_start_virt;
+			mem_start_virt = codec_mm_phys_to_virt(hevc->m_mv_BUF[i].start_adr);
+			if (mem_start_virt) {
+					memset(mem_start_virt, 0, hevc->m_mv_BUF[i].size);
+					codec_mm_dma_flush(mem_start_virt,
+							hevc->m_mv_BUF[i].size, DMA_TO_DEVICE);
+			} else {
+					mem_start_virt = codec_mm_vmap(hevc->m_mv_BUF[i].start_adr,
+							hevc->m_mv_BUF[i].size);
+					if (mem_start_virt) {
+							memset(mem_start_virt, 0, hevc->m_mv_BUF[i].size);
+							codec_mm_dma_flush(mem_start_virt,
+									hevc->m_mv_BUF[i].size,
+									DMA_TO_DEVICE);
+							codec_mm_unmap_phyaddr(mem_start_virt);
+					} else {
+							/*not virt for tvp playing,
+							may need clear on ucode.*/
+							pr_err("ref %s	mem_start_virt failed\n", __func__);
+					}
+			}
+		}
+		hevc->m_mv_BUF[i].used_flag = 0;
+		hevc->m_mv_BUF[i].used_pic_index = -1;
+	}
+	return ret;
+}
+#endif
+
+static void put_mv_buf(struct hevc_state_s *hevc,
+	struct PIC_s *pic)
+{
+#ifndef MV_USE_FIXED_BUF
+	int i = pic->mv_buf_index;
+	if (i < 0 || i >= MAX_REF_PIC_NUM) {
+		hevc_print(hevc, AVBCD_DEBUG_BUFMGR_MORE,
+			"%s: index %d beyond range\n", __func__, i);
+		return;
+	}
+	if (mv_buf_dynamic_alloc) {
+		hevc_print(hevc, AVBCD_DEBUG_BUFMGR_MORE,
+			"%s(%d)\n", __func__, i);
+
+		decoder_bmmu_box_free_idx(
+			hevc->bmmu_box,
+			MV_BUFFER_IDX(i));
+		hevc->m_mv_BUF[i].start_adr = 0;
+		hevc->m_mv_BUF[i].size = 0;
+		hevc->m_mv_BUF[i].used_flag = 0;
+		pic->mv_buf_index = -1;
+		return;
+	}
+
+	hevc_print(hevc, AVBCD_DEBUG_BUFMGR,
+		"%s(%d): used_flag(%d)\n",
+		__func__, i,
+		hevc->m_mv_BUF[i].used_flag);
+
+	if (hevc->m_mv_BUF[i].start_adr &&
+		hevc->m_mv_BUF[i].used_flag) {
+		hevc->m_mv_BUF[i].used_flag = 0;
+		hevc->m_mv_BUF[i].used_pic_index = -1;
+	}
+	pic->mv_buf_index = -1;
+#endif
+}
+
+static int get_mv_buf(struct hevc_state_s *hevc, struct PIC_s *pic)
+{
+#ifdef MV_USE_FIXED_BUF
+	if (pic && pic->index >= 0) {
+		int mv_size;
+		int w = ALIGN(pic->width, 64);
+		int h = ALIGN(pic->height, 64);
+		if (IS_8K_SIZE(w, h))
+			mv_size = MPRED_8K_MV_BUF_SIZE;
+		else if (IS_4K_SIZE(w, h))
+			mv_size = MPRED_4K_MV_BUF_SIZE; /*0x120000*/
+		else
+			mv_size = MPRED_MV_BUF_SIZE;
+
+		pic->mpred_mv_wr_start_addr =
+			hevc->work_space_buf->mpred_mv.buf_start
+			+ (pic->index * mv_size);
+		pic->mv_size = mv_size;
+	}
+	return 0;
+#else
+	int i, w, h;
+	int ret = -1;
+	int new_size;
+
+	if (hevc->avbc_mode) {
+		for (i = 0; i < PIC_NUM; i++) {
+			hevc->m_mv_BUF[i].used_flag = 1;
+			hevc->m_PIC[i]->mv_buf_index = i;
+			hevc->m_mv_BUF[i].used_pic_index = hevc->m_PIC[i]->index;
+			hevc->m_PIC[i]->mv_size = hevc->m_mv_BUF[i].size;
+			hevc->m_PIC[i]->mpred_mv_wr_start_addr = hevc->m_mv_BUF[i].start_adr;
+			hevc_print(hevc, AVBCD_DEBUG_BUFMGR,
+				"%s => %d (0x%x, 0x%x) size (0x%x, 0x%x), used_pic_index %d, mv_buf_index %d\n",
+				__func__, i,
+				hevc->m_PIC[i]->mpred_mv_wr_start_addr, hevc->m_mv_BUF[i].start_adr,
+				hevc->m_PIC[i]->mv_size, hevc->m_mv_BUF[i].size,
+				hevc->m_mv_BUF[i].used_pic_index, hevc->m_PIC[i]->mv_buf_index);
+		}
+
+		return 0;
+	}
+
+	if (pic != NULL) {
+		w = ALIGN(pic->width, 64);
+		h = ALIGN(pic->height, 64);
+	} else {
+		hevc_print(hevc, 0, "%s : pic is null\n", __func__);
+		return 0;
+	}
+
+	if (mv_buf_dynamic_alloc) {
+		int MV_MEM_UNIT =
+			hevc->lcu_size_log2 == 6 ? 0x200 : hevc->lcu_size_log2 ==
+			5 ? 0x80 : 0x20;
+		int extended_pic_width = (pic->width + hevc->lcu_size -1)
+				& (~(hevc->lcu_size - 1));
+		int extended_pic_height = (pic->height + hevc->lcu_size -1)
+				& (~(hevc->lcu_size - 1));
+		int lcu_x_num = extended_pic_width >> hevc->lcu_size_log2;
+		int lcu_y_num = extended_pic_height >> hevc->lcu_size_log2;
+		new_size =  lcu_x_num * lcu_y_num * MV_MEM_UNIT;
+		hevc->mv_buf_size = (new_size + 0xffff) & (~0xffff);
+	} else {
+		if (IS_8K_SIZE(w, h))
+			new_size = MPRED_8K_MV_BUF_SIZE;
+		else if (IS_4K_SIZE(w, h))
+			new_size = MPRED_4K_MV_BUF_SIZE; /*0x120000*/
+		else
+			new_size = MPRED_MV_BUF_SIZE;
+
+		if (new_size != hevc->mv_buf_size) {
+			dealloc_mv_bufs(hevc);
+			hevc->mv_buf_size = new_size;
+		}
+
+		if (pic->mv_buf_index != -1) {
+			hevc_print(hevc, AVBCD_DEBUG_BUFMGR, "%s : warning, mv buff:%d hasn't been released\n",
+				__func__, pic->mv_buf_index);
+			put_mv_buf(hevc, pic);
+		}
+
+		for (i = 0; i < MAX_REF_PIC_NUM; i++) {
+			if (hevc->m_mv_BUF[i].start_adr &&
+				hevc->m_mv_BUF[i].used_flag == 0) {
+				hevc->m_mv_BUF[i].used_flag = 1;
+				ret = i;
+				break;
+			}
+		}
+	}
+
+	if (ret < 0) {
+		for (i = 0; i < MAX_REF_PIC_NUM; i++) {
+			if (hevc->m_mv_BUF[i].start_adr == 0) {
+				if (alloc_mv_buf(hevc, i) >= 0) {
+					hevc->m_mv_BUF[i].used_flag = 1;
+					ret = i;
+				}
+				break;
+			}
+		}
+	}
+
+	if (ret >= 0) {
+		pic->mv_buf_index = ret;
+		hevc->m_mv_BUF[ret].used_pic_index = pic->index;
+		pic->mv_size = hevc->m_mv_BUF[ret].size;
+		pic->mpred_mv_wr_start_addr = hevc->m_mv_BUF[ret].start_adr;
+		hevc_print(hevc, AVBCD_DEBUG_BUFMGR,
+			"%s => %d (0x%x) size 0x%x\n",
+			__func__, ret,
+			pic->mpred_mv_wr_start_addr,
+			pic->mv_size);
+	} else {
+		hevc_print(hevc, 0,
+			"%s: Error, mv buf is not enough\n", __func__);
+	}
+	return ret;
+
+#endif
+}
+
+static int hevc_get_header_size(int w, int h)
+{
+	w = ALIGN(w, 64);
+	h = ALIGN(h, 64);
+
+	if ((get_cpu_major_id() >= AM_MESON_CPU_MAJOR_ID_SM1) &&
+			(IS_8K_SIZE(w, h)))
+		return MMU_COMPRESS_HEADER_SIZE_8K;
+	else if (IS_4K_SIZE(w, h))
+		return MMU_COMPRESS_HEADER_SIZE_4K;
+	else
+		return MMU_COMPRESS_HEADER_SIZE_1080P;
+}
+
+static u32 calc_buffer_u_v_h_size(u32 w, u32 h, u32 ratio, u32 lcu_size)
+{
+	int pic_width_dw = w / ratio;
+	int pic_height_dw = h / ratio;
+
+	int pic_width_lcu_dw = (pic_width_dw % lcu_size) ?
+		(pic_width_dw / lcu_size + 1)  : (pic_width_dw / lcu_size);
+	int pic_height_lcu_dw = (pic_height_dw % lcu_size) ?
+		(pic_height_dw / lcu_size + 1) : (pic_height_dw / lcu_size);
+
+	int lcu_total_dw = pic_width_lcu_dw * pic_height_lcu_dw;
+	int mc_buffer_size_u_v = (lcu_total_dw * lcu_size * lcu_size) >> 1;	// div 2
+
+	return ((mc_buffer_size_u_v + 0xfff) >> 12);
+}
+
+static int cal_current_buf_size(struct hevc_state_s *hevc,
+	struct buf_stru_s *buf_stru)
+{
+	int buf_size;
+	int pic_width = hevc->pic_w;
+	int pic_height = hevc->pic_h;
+	int lcu_size = hevc->lcu_size;
+	int pic_width_lcu = (pic_width % lcu_size) ? pic_width / lcu_size +
+				 1 : pic_width / lcu_size;
+	int pic_height_lcu = (pic_height % lcu_size) ? pic_height / lcu_size +
+				 1 : pic_height / lcu_size;
+	/*SUPPORT_10BIT*/
+	int losless_comp_header_size = compute_losless_comp_header_size
+		(pic_width, pic_height);
+		/*always alloc buf for 10bit*/
+	int losless_comp_body_size = compute_losless_comp_body_size
+		(hevc, pic_width, pic_height, 0);
+	int mc_buffer_size = losless_comp_header_size
+		+ losless_comp_body_size;
+	int mc_buffer_size_h = (mc_buffer_size + 0xfff) >> 12;
+	int mc_buffer_size_u_v_h = 0;
+
+	int dw_mode = get_double_write_mode(hevc);
+#ifdef OW_TRIPLE_WRITE
+	int tw_mode = get_triple_write_mode(hevc);
+#endif
+
+	if (hevc->mmu_enable) {
+		buf_size = hevc_get_header_size(hevc->pic_w, hevc->pic_h);
+	} else
+		buf_size = 0;
+#ifdef H265_10B_MMU_DW
+	if (hevc->dw_mmu_enable) {
+		buf_size <<= 1;
+	}
+#endif
+	if (dw_mode && ((dw_mode & 0x20) == 0)) {
+		mc_buffer_size_u_v_h = calc_buffer_u_v_h_size(pic_width,
+			pic_height, get_double_write_ratio(dw_mode), lcu_size);
+
+			/*64k alignment*/
+		buf_size += ((mc_buffer_size_u_v_h << 12) * 3);
+#ifdef P010_ENABLE
+		if (is_dw_p010(hevc)) { 	//double size mem for p010 mode
+			buf_size += ((mc_buffer_size_u_v_h << 12) * 3);
+		}
+#endif
+	}
+
+	if (get_cpu_major_id() == AM_MESON_CPU_MAJOR_ID_S1A && is_10bit_depth(hevc)) {
+		buf_size += (mc_buffer_size_u_v_h << 12) * 3 / 2;	//s1a ext buf
+	} else {
+#ifdef OW_TRIPLE_WRITE
+		if (tw_mode) {
+			mc_buffer_size_u_v_h = calc_buffer_u_v_h_size(pic_width,
+				pic_height, get_double_write_ratio(tw_mode), lcu_size);
+
+			buf_size += ((mc_buffer_size_u_v_h << 12) * 3);
+			if (is_tw_p010(hevc)) {
+				buf_size += ((mc_buffer_size_u_v_h << 12) * 3);
+			}
+		}
+#endif
+
+		if ((!hevc->mmu_enable) &&
+			((dw_mode & 0x10) == 0)) {
+			/* use compress mode without mmu,
+			need buf for compress decoding*/
+			buf_size += (mc_buffer_size_h << (16 + is_dw_p010(hevc)));
+		}
+	}
+
+	if (buf_stru) {
+		buf_stru->lcu_total = pic_width_lcu * pic_height_lcu;
+		buf_stru->mc_buffer_size_h = mc_buffer_size_h;
+		buf_stru->mc_buffer_size_u_v_h = mc_buffer_size_u_v_h;
+	}
+
+	hevc_print(hevc, PRINT_FLAG_V4L_DETAIL,"pic width: %d, pic height: %d, headr: %d, body: %d, size h: %d, size uvh: %d, buf size: %x\n",
+		pic_width, pic_height, losless_comp_header_size,
+		losless_comp_body_size, mc_buffer_size_h,
+		mc_buffer_size_u_v_h, buf_size);
+
+	return buf_size;
+}
+
+static int cal_avbcd_buf_size(struct hevc_state_s *hevc)
+{
+	struct vdec_s *vdec = hw_to_vdec(hevc);
+	u32 buf_size;
+	u32 pic_width = vdec->avbc_info.avbc_width;
+	u32 pic_height = vdec->avbc_info.avbc_height;
+	u32 align_w = vdec->avbc_info.align_w;
+	u32 align_h = vdec->avbc_info.align_h;
+	u32 coded_width = ALIGN(pic_width, align_w);
+	u32 coded_height = ALIGN(pic_height, align_h);
+	u32 bitdepth = vdec->avbc_info.bitdepth_dst;
+
+	hevc->stride = bitdepth == 10 ? coded_width * 2 : coded_width;
+	buf_size = hevc->stride * coded_height * 3 / 2;
+
+	hevc_print(hevc, PRINT_FLAG_V4L_DETAIL,"pic wxh: (%d, %d), coded wxh: (%d, %d), buf size: %d, stride: %d, bitdepth: %d\n",
+		pic_width, pic_height, coded_width, coded_height, buf_size, hevc->stride, bitdepth);
+
+	return buf_size;
+}
+
+static int alloc_buf(struct hevc_state_s *hevc)
+{
+	int i;
+	int ret = -1;
+	int buf_size = hevc->avbc_mode ? cal_avbcd_buf_size(hevc) :
+				cal_current_buf_size(hevc, NULL);
+	struct vdec_s *vdec = hw_to_vdec(hevc);
+
+	if (hevc->avbc_mode)
+		return 0;
+
+	if (hevc->fatal_error & DECODER_FATAL_ERROR_NO_MEM)
+		return ret;
+
+	for (i = 0; i < BUF_POOL_SIZE; i++) {
+		if (hevc->m_BUF[i].start_adr == 0)
+			break;
+	}
+	if (hevc->avbc_mode && hevc->m_BUF[1].start_adr)
+		return 0;
+	if (i < BUF_POOL_SIZE) {
+		if (buf_size > 0) {
+			ret = decoder_bmmu_box_alloc_buf_phy
+				(hevc->bmmu_box,
+				VF_BUFFER_IDX(i), buf_size,
+				DRIVER_NAME,
+				&hevc->m_BUF[i].start_adr);
+			if (ret < 0) {
+				hevc->m_BUF[i].start_adr = 0;
+				if (i <= 8) {
+					hevc->fatal_error |= DECODER_FATAL_ERROR_NO_MEM;
+					hevc_print(hevc, PRINT_FLAG_ERROR,
+						"%s[%d], size: %d, no mem fatal err\n",
+						__func__, i, buf_size);
+				}
+			}
+
+			if (ret >= 0) {
+				if (hevc->enable_fence) {
+					vdec_fence_buffer_count_increase((ulong)vdec->sync);
+					INIT_LIST_HEAD(&vdec->sync->release_callback[VF_BUFFER_IDX(i)].node);
+					decoder_bmmu_box_add_callback_func(hevc->bmmu_box, VF_BUFFER_IDX(i), (void *)&vdec->sync->release_callback[VF_BUFFER_IDX(i)]);
+				}
+				hevc->m_BUF[i].size = buf_size;
+				hevc->m_BUF[i].used_flag = 0;
+				ret = 0;
+				if (vdec->vdata == NULL ||
+					atomic_read(&vdec->vdata->use_flag) == 0) {
+					vdec->vdata = vdec_data_get();
+				}
+
+				if (vdec->vdata != NULL) {
+					int index = 0;
+					struct vdec_data_buf_s data_buf = {0};
+
+					data_buf.alloc_policy = ALLOC_AUX_BUF;
+					data_buf.aux_buf_size = AUX_DATA_SIZE1;
+					data_buf.alloc_policy |= ALLOC_HDR10P_BUF;
+					data_buf.hdr10p_buf_size = HDR10P_BUF_SIZE;
+
+					index = vdec_data_get_index((ulong)vdec->vdata, &data_buf);
+					if (index >= 0) {
+						hevc->aux_data_buf[i] = vdec->vdata->data[index].aux_data_buf;
+						hevc->hdr10p_data_buf[i] = vdec->vdata->data[index].hdr10p_data_buf;
+						vdec_data_buffer_count_increase((ulong)vdec->vdata, index, i);
+						INIT_LIST_HEAD(&vdec->vdata->release_callback[i].node);
+						decoder_bmmu_box_add_callback_func(hevc->bmmu_box, VF_BUFFER_IDX(i), (void *)&vdec->vdata->release_callback[i]);
+					} else {
+						hevc_print(hevc, 0, "vdec data is full\n");
+					}
+				}
+				if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR) {
+					hevc_print(hevc, 0,
+						"Buffer %d: start_adr %p size %x\n",
+						i,
+						(void *)hevc->m_BUF[i].start_adr,
+						hevc->m_BUF[i].size);
+				}
+				/*flush the buffer make sure no cache dirty*/
+				if (!vdec_secure(hw_to_vdec(hevc)) && (hevc->m_BUF[i].start_adr)) {
+					void *mem_start_virt;
+					mem_start_virt =
+					codec_mm_phys_to_virt(hevc->m_BUF[i].start_adr);
+					if (mem_start_virt) {
+						memset(mem_start_virt, 0, hevc->m_BUF[i].size);
+						codec_mm_dma_flush(mem_start_virt,
+						hevc->m_BUF[i].size, DMA_TO_DEVICE);
+					} else {
+						codec_mm_memset(hevc->m_BUF[i].start_adr,
+							0, hevc->m_BUF[i].size);
+					}
+				}
+			}
+		} else
+			ret = 0;
+	}
+
+	if (ret >= 0) {
+		if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR) {
+			hevc_print(hevc, 0,
+				"alloc buf(%d) for %d/%d size 0x%x) => %lx\n",
+				i, hevc->pic_w, hevc->pic_h,
+				buf_size,
+				hevc->m_BUF[i].start_adr);
+		}
+	} else {
+		if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR) {
+			hevc_print(hevc, 0,
+				"alloc buf(%d) for %d/%d size 0x%x) => Fail!!!\n",
+				i, hevc->pic_w, hevc->pic_h,
+				buf_size);
+		}
+	}
+	return ret;
+}
+
+static void set_buf_unused(struct hevc_state_s *hevc, int i)
+{
+	if (i >= 0 && i < BUF_POOL_SIZE)
+		hevc->m_BUF[i].used_flag = 0;
+}
+
+static void dealloc_unused_buf(struct hevc_state_s *hevc)
+{
+	int i;
+	for (i = 0; i < BUF_POOL_SIZE; i++) {
+		if (hevc->m_BUF[i].start_adr &&
+			hevc->m_BUF[i].used_flag == 0) {
+			if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR) {
+				hevc_print(hevc, 0,
+					"dealloc buf(%d) adr 0x%x size 0x%x\n",
+					i, hevc->m_BUF[i].start_adr,
+					hevc->m_BUF[i].size);
+			}
+			decoder_bmmu_box_free_idx(
+				hevc->bmmu_box,
+				VF_BUFFER_IDX(i));
+			hevc->m_BUF[i].start_adr = 0;
+			hevc->m_BUF[i].header_addr = 0;
+			hevc->m_BUF[i].size = 0;
+		}
+	}
+}
+
+static void dealloc_pic_buf(struct hevc_state_s *hevc,
+	struct PIC_s *pic)
+{
+	int i = pic->BUF_index;
+	pic->BUF_index = -1;
+	if (i >= 0 &&
+		i < BUF_POOL_SIZE &&
+		hevc->m_BUF[i].start_adr) {
+		if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR) {
+			hevc_print(hevc, 0,
+				"dealloc buf(%d) adr 0x%p size 0x%x\n",
+				i, hevc->m_BUF[i].start_adr,
+				hevc->m_BUF[i].size);
+		}
+		decoder_bmmu_box_free_idx(
+			hevc->bmmu_box,
+			VF_BUFFER_IDX(i));
+		hevc->m_BUF[i].used_flag = 0;
+		hevc->m_BUF[i].start_adr = 0;
+		hevc->m_BUF[i].header_addr = 0;
+		hevc->m_BUF[i].size = 0;
+	}
+}
+
+static int get_work_pic_num(struct hevc_state_s *hevc)
+{
+	int used_buf_num = PIC_NUM;
+
+	return used_buf_num;
+}
+
+static int get_alloc_pic_count(struct hevc_state_s *hevc)
+{
+	int alloc_pic_count = 0;
+	int i;
+	struct PIC_s *pic;
+	for (i = 0; i < MAX_REF_PIC_NUM; i++) {
+		pic = hevc->m_PIC[i];
+		if (pic && pic->index >= 0)
+			alloc_pic_count++;
+	}
+	return alloc_pic_count;
+}
+
+static int config_pic(struct hevc_state_s *hevc, struct PIC_s *pic)
+{
+	int ret = -1;
+	int i;
+	dos_addr_t y_adr = 0;
+	struct buf_stru_s buf_stru;
+	int buf_size = hevc->avbc_mode ? cal_avbcd_buf_size(hevc) :
+				cal_current_buf_size(hevc, &buf_stru);
+	int dw_mode = get_double_write_mode(hevc);
+#ifdef OW_TRIPLE_WRITE
+	int tw_mode = get_triple_write_mode(hevc);
+#endif
+	u32 dw_uv_size;
+	struct vdec_s *vdec = hw_to_vdec(hevc);
+
+	if (hevc->m_nalUnitType == NAL_UNIT_CODED_SLICE_IDR
+				|| hevc->m_nalUnitType == NAL_UNIT_CODED_SLICE_IDR_N_LP)
+		i = 0;
+	else
+		i = 1;
+
+	hevc_print(hevc, AVBCD_DEBUG_BUFMGR,
+			"i %d, start_adr %lx, used_flag %d, buf_size %d, m_BUF[i].size %d\n",
+			i, hevc->m_BUF[i].start_adr,
+			hevc->m_BUF[i].used_flag,
+			buf_size,
+			hevc->m_BUF[i].size);
+
+	if (vdec->vdata != NULL) {
+		pic->hdr10p_data_buf = hevc->hdr10p_data_buf[i];
+		pic->aux_data_buf = hevc->aux_data_buf[i];
+	}
+
+	if (hevc->mmu_enable) {
+		pic->header_adr = hevc->m_BUF[i].start_adr;
+		y_adr = hevc->m_BUF[i].start_adr +
+			hevc_get_header_size(hevc->pic_w, hevc->pic_h);
+	} else
+		y_adr = hevc->m_BUF[i].start_adr;
+
+#ifdef H265_10B_MMU_DW
+	if (hevc->dw_mmu_enable) {
+#ifdef USE_FIXED_MMU_DW_HEADER
+		pic->header_dw_adr = hevc->work_space_buf->cm_header_dw.buf_start +
+			(i * hevc_get_header_size(hevc->pic_w, hevc->pic_h));
+#else
+		pic->header_dw_adr = y_adr;
+		y_adr = pic->header_dw_adr +
+			hevc_get_header_size(hevc->pic_w, hevc->pic_h);
+#endif
+		hevc_print(hevc, AVBCD_DEBUG_BUFMGR,
+			"MMU header_dw_adr %d: %x\n", pic->header_dw_adr);
+	}
+#endif
+
+	pic->POC = INVALID_POC;
+	/*ensure get_pic_by_POC()
+	not get the buffer not decoded*/
+	pic->BUF_index = i;
+	dw_uv_size = buf_stru.mc_buffer_size_u_v_h << (12 + is_dw_p010(hevc));
+	if (get_cpu_major_id() != AM_MESON_CPU_MAJOR_ID_S1A) {
+		if ((!hevc->mmu_enable) && ((dw_mode & 0x10) == 0)) {
+			pic->mc_y_adr = y_adr;
+			y_adr += (buf_stru.mc_buffer_size_h << (12 + is_dw_p010(hevc)));
+		}
+	}
+
+	pic->mc_canvas_y = pic->index;
+	pic->mc_canvas_u_v = pic->index;
+	if (dw_mode & 0x10) {
+		pic->mc_y_adr = y_adr;
+		pic->mc_u_v_adr = y_adr + (dw_uv_size << 1);
+		pic->mc_canvas_y = (pic->index << 1);
+		pic->mc_canvas_u_v = (pic->index << 1) + 1;
+
+		pic->dw_y_adr = pic->mc_y_adr;
+		pic->dw_u_v_adr = pic->mc_u_v_adr;
+
+		if (get_cpu_major_id() == AM_MESON_CPU_MAJOR_ID_S1A && is_10bit_depth(hevc)) {
+			pic->ext_y_adr = pic->dw_u_v_adr + (buf_stru.mc_buffer_size_u_v_h << 12);
+			pic->ext_uv_adr = pic->ext_y_adr + (buf_stru.mc_buffer_size_u_v_h << 12);
+		}
+	} else if (dw_mode && (dw_mode & 0x20) == 0) {
+		pic->dw_y_adr = y_adr;
+		pic->dw_u_v_adr = pic->dw_y_adr + (dw_uv_size << 1);
+		if (hevc->avbc_mode && i) {
+			pic->dw_y_adr = vdec->avbc_info.avbc_y_addr;
+			pic->dw_u_v_adr = pic->dw_y_adr + hevc->stride * ALIGN(hevc->pic_h, 64);
+		}
+	}
+#ifdef OW_TRIPLE_WRITE
+	if (tw_mode) {
+		if (dw_mode) {
+			pic->tw_y_adr = pic->dw_u_v_adr + dw_uv_size;  //base dw buf addr
+		} else {
+			pic->tw_y_adr = y_adr;  //base no dw buf addr
+		}
+		pic->tw_u_v_adr = pic->tw_y_adr +
+			(buf_stru.mc_buffer_size_u_v_h << (12 + is_tw_p010(hevc) + 1));
+	}
+#endif
+
+	if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR) {
+		hevc_print(hevc, 0,
+		"%s index %d BUF_index %d mc_y_adr %x mc_uv_adr %x\n",
+			__func__, pic->index, pic->BUF_index, pic->mc_y_adr, pic->mc_u_v_adr);
+		if (hevc->mmu_enable && dw_mode)
+			hevc_print(hevc, 0, "%s, double write y adr %x, uv adr %x\n",
+				__func__, pic->dw_y_adr, pic->dw_u_v_adr);
+		if (tw_mode)
+			hevc_print(hevc, 0, "%s, tw y_addr %x, uv_addr %x\n",
+				__func__, pic->tw_y_adr, pic->tw_u_v_adr);
+	}
+	ret = 0;
+
+	return ret;
+}
+
+static int get_support_slice_num(void)
+{
+	int level_idc = get_codec_support_level(VFORMAT_HEVC);
+
+	if (level_idc < 50)
+		return SLICE_NUM_LEVEL_IDC_4_x;
+	else if (level_idc < 60)
+		return SLICE_NUM_LEVEL_IDC_5_x;
+	else
+		return SLICE_NUM_LEVEL_IDC_6_x;
+}
+
+static void pic_init(struct PIC_s *pic)
+{
+	int slice_num = get_support_slice_num();
+	int *m_aiRefPOCListData = pic->m_aiRefPOCListData;
+	int **m_aiRefPOCList0 = pic->m_aiRefPOCList0;
+	int **m_aiRefPOCList1 = pic->m_aiRefPOCList1;
+	char *aux_data = pic->aux_data_buf;
+
+	memset(pic, 0, sizeof(struct PIC_s));
+	memset(m_aiRefPOCListData, 0, sizeof(int) * EACH_SLICE_LEN * slice_num * 2);
+
+	pic->m_aiRefPOCListData = m_aiRefPOCListData;
+	pic->m_aiRefPOCList0 = m_aiRefPOCList0;
+	pic->m_aiRefPOCList1 = m_aiRefPOCList1;
+	pic->aux_data_buf = aux_data;
+}
+
+static void pic_free(struct PIC_s *pic)
+{
+	aml_media_mem_free(pic->m_aiRefPOCList0);
+	aml_media_mem_free(pic->m_aiRefPOCList1);
+	aml_media_mem_free(pic->m_aiRefPOCListData);
+	aml_media_mem_free(pic);
+}
+
+static struct PIC_s *pic_alloc(void)
+{
+	struct PIC_s *pic;
+	int index;
+	int slice_num = get_support_slice_num();
+	int list_size = sizeof(int *) * slice_num;
+	int data_size = sizeof(int) * EACH_SLICE_LEN * slice_num * 2;
+
+	pic = aml_media_mem_alloc(sizeof(struct PIC_s), GFP_KERNEL);
+	if (!pic)
+		goto error;
+	pic->m_aiRefPOCList0 = aml_media_mem_alloc(list_size, GFP_KERNEL);
+	if (!pic->m_aiRefPOCList0)
+		goto error;
+	pic->m_aiRefPOCList1 = aml_media_mem_alloc(list_size, GFP_KERNEL);
+	if (!pic->m_aiRefPOCList1)
+		goto error;
+	pic->m_aiRefPOCListData = aml_media_mem_alloc(data_size, GFP_KERNEL);
+	if (!pic->m_aiRefPOCListData)
+		goto error;
+
+	for (index = 0; index < slice_num; index++) {
+		pic->m_aiRefPOCList0[index] =
+				&pic->m_aiRefPOCListData[index * EACH_SLICE_LEN];
+		pic->m_aiRefPOCList1[index] =
+				&pic->m_aiRefPOCListData[(slice_num + index) * EACH_SLICE_LEN];
+	}
+
+	return pic;
+
+error:
+	pic_free(pic);
+	return NULL;
+}
+
+static void init_avbcd_pic(struct hevc_state_s *hevc)
+{
+	struct vdec_s *vdec = hw_to_vdec(hevc);
+
+	struct PIC_s *pic = hevc->m_PIC[0];
+
+	if (!pic) {
+		pic = pic_alloc();
+		if (!pic) {
+			hevc_print(hevc, 0,
+				"%s: alloc pic fail!!!\n", __func__);
+			return;
+		}
+		hevc->m_PIC[0] = pic;
+	}
+	pic_init(pic);
+
+	pic->index = 0;
+	pic->BUF_index = -1;
+	pic->mv_buf_index = -1;
+	if (vdec->parallel_dec == 1) {
+		pic->y_canvas_index = -1;
+		pic->uv_canvas_index = -1;
+	}
+
+	pic->width = hevc->pic_w;
+	pic->height = hevc->pic_h;
+	pic->POC = INVALID_POC;
+}
+
+static void init_pic_list(struct hevc_state_s *hevc)
+{
+	int i;
+	struct vdec_s *vdec = hw_to_vdec(hevc);
+
+	for (i = 0; i < PIC_NUM; i++) {
+		struct PIC_s *pic = hevc->m_PIC[i];
+
+		pic->index = i;
+		pic->BUF_index = -1;
+		pic->mv_buf_index = -1;
+		if (vdec->parallel_dec == 1) {
+			pic->y_canvas_index = -1;
+			pic->uv_canvas_index = -1;
+		}
+
+		pic->width = hevc->pic_w;
+		pic->height = hevc->pic_h;
+		pic->double_write_mode = get_double_write_mode(hevc);
+#ifdef OW_TRIPLE_WRITE
+		pic->triple_write_mode = get_triple_write_mode(hevc);
+#endif
+		pic->POC = INVALID_POC;
+	}
+}
+
+static void uninit_pic_list(struct hevc_state_s *hevc)
+{
+	struct vdec_s *vdec = hw_to_vdec(hevc);
+	int i;
+#ifndef MV_USE_FIXED_BUF
+	dealloc_mv_bufs(hevc);
+#endif
+	for (i = 0; i < MAX_REF_PIC_NUM; i++) {
+		struct PIC_s *pic = hevc->m_PIC[i];
+
+		if (pic) {
+			if (vdec->parallel_dec == 1) {
+				vdec->free_canvas_ex(pic->y_canvas_index, vdec->id);
+				vdec->free_canvas_ex(pic->uv_canvas_index, vdec->id);
+#if 0 //def OW_TRIPLE_WRITE
+				vdec->free_canvas_ex(pic->tw_y_canvas_index, vdec->id);
+				vdec->free_canvas_ex(pic->tw_uv_canvas_index, vdec->id);
+#endif
+			}
+			if (pic->mmu_copy_buf_start && hevc->bmmu_box) {
+				decoder_bmmu_box_free_idx(hevc->bmmu_box,
+					MMU_COPY_IDX(pic->index));
+				pic->mmu_copy_buf_start = 0;
+			}
+
+			pic_free(pic);
+			hevc->m_PIC[i] = NULL;
+		}
+	}
+}
+
+#ifdef LOSLESS_COMPRESS_MODE
+static void init_decode_head_hw(struct hevc_state_s *hevc)
+{
+
+	struct BuffInfo_s *buf_spec = hevc->work_space_buf;
+	unsigned int data32 = 0;
+
+	int losless_comp_header_size =
+		compute_losless_comp_header_size(hevc->pic_w,
+			 hevc->pic_h);
+	int losless_comp_body_size = compute_losless_comp_body_size(hevc,
+		hevc->pic_w, hevc->pic_h, hevc->mem_saving_mode);
+
+	hevc->losless_comp_body_size = losless_comp_body_size;
+
+
+	if (hevc->mmu_enable) {
+		WRITE_VREG(HEVCD_MPP_DECOMP_CTL1, (0x1 << 4));
+		WRITE_VREG(HEVCD_MPP_DECOMP_CTL2, 0x0);
+	} else {
+		if (hevc->mem_saving_mode == 1)
+			WRITE_VREG(HEVCD_MPP_DECOMP_CTL1,
+				(1 << 3) | ((workaround_enable & 2) ? 1 : 0));
+		else
+			WRITE_VREG(HEVCD_MPP_DECOMP_CTL1, ((workaround_enable & 2) ? 1 : 0));
+		WRITE_VREG(HEVCD_MPP_DECOMP_CTL2, (losless_comp_body_size >> 5));
+	}
+	WRITE_VREG(HEVC_CM_BODY_LENGTH, losless_comp_body_size);
+	WRITE_VREG(HEVC_CM_HEADER_OFFSET, losless_comp_body_size);
+	WRITE_VREG(HEVC_CM_HEADER_LENGTH, losless_comp_header_size);
+
+	if (hevc->mmu_enable) {
+		WRITE_VREG(HEVC_SAO_MMU_VH0_ADDR, buf_spec->mmu_vbh.buf_start);
+		WRITE_VREG(HEVC_SAO_MMU_VH1_ADDR,
+			buf_spec->mmu_vbh.buf_start +
+			VBH_BUF_SIZE(buf_spec));
+		data32 = READ_VREG(HEVC_SAO_CTRL9);
+		data32 |= 0x1;
+		WRITE_VREG(HEVC_SAO_CTRL9, data32);
+
+		/* use HEVC_CM_HEADER_START_ADDR */
+		data32 = READ_VREG(HEVC_SAO_CTRL5);
+		data32 |= (1<<10);
+		WRITE_VREG(HEVC_SAO_CTRL5, data32);
+	}
+#ifdef H265_10B_MMU_DW
+	if (hevc->dw_mmu_enable) {
+		u32 data_tmp;
+		data_tmp = READ_VREG(HEVC_SAO_CTRL9);
+		data_tmp |= (1 << 10);
+		WRITE_VREG(HEVC_SAO_CTRL9, data_tmp);
+
+		WRITE_VREG(HEVC_CM_BODY_LENGTH2,
+			losless_comp_body_size);
+		WRITE_VREG(HEVC_CM_HEADER_OFFSET2,
+			losless_comp_body_size);
+		WRITE_VREG(HEVC_CM_HEADER_LENGTH2,
+			losless_comp_header_size);
+
+		WRITE_VREG(HEVC_SAO_MMU_VH0_ADDR2,
+			buf_spec->mmu_vbh_dw.buf_start);
+		WRITE_VREG(HEVC_SAO_MMU_VH1_ADDR2,
+			buf_spec->mmu_vbh_dw.buf_start + DW_VBH_BUF_SIZE(buf_spec));
+		WRITE_VREG(HEVC_DW_VH0_ADDDR,
+			buf_spec->mmu_vbh_dw.buf_start + (2 * DW_VBH_BUF_SIZE(buf_spec)));
+		WRITE_VREG(HEVC_DW_VH1_ADDDR,
+			buf_spec->mmu_vbh_dw.buf_start + (3 * DW_VBH_BUF_SIZE(buf_spec)));
+		/* use HEVC_CM_HEADER_START_ADDR */
+		data32 |= (1 << 15);
+	} else
+		data32 &= ~(1 << 15);
+	WRITE_VREG(HEVC_SAO_CTRL5, data32);
+#endif
+	if (!hevc->m_ins_flag)
+		hevc_print(hevc, 0,
+			"%s: (%d, %d) body_size 0x%x header_size 0x%x\n",
+			__func__, hevc->pic_w, hevc->pic_h,
+			losless_comp_body_size, losless_comp_header_size);
+
+}
+#endif
+
+static void init_pic_list_hw(struct hevc_state_s *hevc)
+{
+	int i;
+	int cur_pic_num = MAX_REF_PIC_NUM;
+	int dw_mode = get_double_write_mode(hevc);
+	if (get_cpu_major_id() >= AM_MESON_CPU_MAJOR_ID_GXL) {
+		WRITE_VREG(HEVCD_MPP_ANC2AXI_TBL_CONF_ADDR,
+			(0x1 << 1) | (0x1 << 2));
+#ifdef USE_NV21_EXTRA_BUF
+		if (get_cpu_major_id() == AM_MESON_CPU_MAJOR_ID_S1A && is_10bit_depth(hevc)) {
+			WRITE_VREG(HEVCD_MPP_ANC2AXI_TBL_CONF_ADDR_EXTRA,
+				(0x1 << 1) | (0x1 << 2));
+		}
+#endif
+	}
+	else
+		WRITE_VREG(HEVCD_MPP_ANC2AXI_TBL_CONF_ADDR, 0x0);
+
+	for (i = 0; i < MAX_REF_PIC_NUM; i++) {
+		if (hevc->m_PIC[i] == NULL ||
+			hevc->m_PIC[i]->index == -1) {
+			cur_pic_num = i;
+			break;
+		}
+		if (get_cpu_major_id() >= AM_MESON_CPU_MAJOR_ID_GXL) {
+			if (hevc->mmu_enable && ((dw_mode & 0x10) == 0))
+				WRITE_VREG(HEVCD_MPP_ANC2AXI_TBL_DATA,
+					hevc->m_PIC[i]->header_adr>>5);
+			else
+				WRITE_VREG(HEVCD_MPP_ANC2AXI_TBL_DATA,
+					hevc->m_PIC[i]->mc_y_adr >> 5);
+		} else
+			WRITE_VREG(HEVCD_MPP_ANC2AXI_TBL_CMD_ADDR,
+				hevc->m_PIC[i]->mc_y_adr |
+				(hevc->m_PIC[i]->mc_canvas_y << 8) | 0x1);
+
+		if (dw_mode & 0x10) {
+			if (get_cpu_major_id() >= AM_MESON_CPU_MAJOR_ID_GXL) {
+					WRITE_VREG(HEVCD_MPP_ANC2AXI_TBL_DATA,
+					hevc->m_PIC[i]->mc_u_v_adr >> 5);
+				}
+			else
+				WRITE_VREG(HEVCD_MPP_ANC2AXI_TBL_CMD_ADDR,
+					hevc->m_PIC[i]->mc_u_v_adr |
+					(hevc->m_PIC[i]->mc_canvas_u_v << 8)
+					| 0x1);
+		}
+#ifdef USE_NV21_EXTRA_BUF
+		if (get_cpu_major_id() == AM_MESON_CPU_MAJOR_ID_S1A && is_10bit_depth(hevc)) {
+			WRITE_VREG(HEVCD_MPP_ANC2AXI_TBL_DATA_EXTRA,
+				hevc->m_PIC[i]->ext_y_adr >> 5);
+			WRITE_VREG(HEVCD_MPP_ANC2AXI_TBL_DATA_EXTRA,
+				hevc->m_PIC[i]->ext_uv_adr >> 5);
+		}
+#endif
+	}
+	if (cur_pic_num == 0)
+		return;
+
+	WRITE_VREG(HEVCD_MPP_ANC2AXI_TBL_CONF_ADDR, 0x1);
+#ifdef USE_NV21_EXTRA_BUF
+	if (get_cpu_major_id() == AM_MESON_CPU_MAJOR_ID_S1A && is_10bit_depth(hevc))
+		WRITE_VREG(HEVCD_MPP_ANC2AXI_TBL_CONF_ADDR_EXTRA, 0x1);
+#endif
+
+	/* Zero out canvas registers in IPP -- avoid simulation X */
+	WRITE_VREG(HEVCD_MPP_ANC_CANVAS_ACCCONFIG_ADDR, (0 << 8) | (0 << 1) | 1);
+	for (i = 0; i < 32; i++)
+		WRITE_VREG(HEVCD_MPP_ANC_CANVAS_DATA_ADDR, 0);
+
+#ifdef LOSLESS_COMPRESS_MODE
+	if ((dw_mode & 0x10) == 0)
+		init_decode_head_hw(hevc);
+#endif
+
+}
+
+static void dump_pic_list(struct hevc_state_s *hevc)
+{
+	int i;
+	struct PIC_s *pic;
+	PR_INIT(256);
+
+	hevc_print(hevc, 0,
+		"pic_list_init_flag is %d\r\n", hevc->pic_list_init_flag);
+	for (i = 0; i < MAX_REF_PIC_NUM; i++) {
+		pic = hevc->m_PIC[i];
+		if (pic == NULL || pic->index == -1)
+			continue;
+		PR_FILL("index %d buf_idx %d mv_idx %d decode_idx:%d,	POC:%d,	referenced:%d (LT %d),	",
+			pic->index, pic->BUF_index,
+#ifndef MV_USE_FIXED_BUF
+		pic->mv_buf_index,
+#else
+		 -1,
+#endif
+		 pic->decode_idx, pic->POC, pic->referenced
+#ifdef SUPPORT_LONG_TERM_RPS
+		 , pic->long_term_ref
+#else
+		 , 0
+#endif
+		 );
+		PR_FILL("num_reorder_pic:%d, output_mark:%d, error_mark:%d w/h %d,%d",
+			pic->num_reorder_pic, pic->output_mark, pic->error_mark,
+			pic->width, pic->height);
+		PR_FILL("output_ready:%d, mv_wr_start %lx vf_ref %d\n",
+			pic->output_ready, pic->mpred_mv_wr_start_addr,
+			pic->vf_ref);
+		PR_INFO(hevc->index);
+	}
+}
+
+static int config_mc_buffer(struct hevc_state_s *hevc, struct PIC_s *cur_pic)
+{
+	int i;
+	struct PIC_s *pic;
+
+	if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR)
+		hevc_print(hevc, 0, "config_mc_buffer entered .....\n");
+	if (cur_pic->slice_type != 2) {	/* P and B pic */
+		WRITE_VREG(HEVCD_MPP_ANC_CANVAS_ACCCONFIG_ADDR, (0 << 8) | (0 << 1) | 1);
+		for (i = 0; i < cur_pic->RefNum_L0; i++) {
+			pic = get_pic_by_POC(hevc,
+				cur_pic->m_aiRefPOCList0[cur_pic->slice_idx][i]);
+			if (pic) {
+				if ((pic->width != hevc->pic_w) ||
+					(pic->height != hevc->pic_h)) {
+					hevc_print(hevc, 0,
+						"%s: Wrong reference pic (poc %d) width/height %d/%d\n",
+						__func__, pic->POC, pic->width, pic->height);
+					cur_pic->error_mark = 1;
+				}
+				if (pic->error_mark && (ref_frame_mark_flag[hevc->index]))
+					cur_pic->error_mark = 1;
+				WRITE_VREG(HEVCD_MPP_ANC_CANVAS_DATA_ADDR,
+					(pic->mc_canvas_u_v << 16) | (pic->mc_canvas_u_v << 8) | pic->mc_canvas_y);
+				if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR) {
+					hevc_print_cont(hevc, 0,
+						"refid %x mc_canvas_u_v %x", i, pic->mc_canvas_u_v);
+					hevc_print_cont(hevc, 0, " mc_canvas_y %x\n", pic->mc_canvas_y);
+				}
+			} else
+				cur_pic->error_mark = 1;
+
+			if (pic == NULL || pic->error_mark) {
+				hevc_print(hevc, AVBCD_DEBUG_BUFMGR, "Error %s, %dth poc (%d) %s",
+					__func__, i, cur_pic->m_aiRefPOCList0[cur_pic->slice_idx][i],
+					pic ? "has error\n" : "not in list0\n");
+			}
+		}
+	}
+	if (cur_pic->slice_type == 0) {	/* B pic */
+		if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR)
+			hevc_print(hevc, 0, "config_mc_buffer RefNum_L1\n");
+		WRITE_VREG(HEVCD_MPP_ANC_CANVAS_ACCCONFIG_ADDR,
+			(16 << 8) | (0 << 1) | 1);
+
+		for (i = 0; i < cur_pic->RefNum_L1; i++) {
+			pic = get_pic_by_POC(hevc,
+				cur_pic->m_aiRefPOCList1[cur_pic->slice_idx][i]);
+			if (pic) {
+				if ((pic->width != hevc->pic_w) ||
+					(pic->height != hevc->pic_h)) {
+					hevc_print(hevc, 0,
+						"%s: Wrong reference pic (poc %d) width/height %d/%d\n",
+						__func__, pic->POC, pic->width, pic->height);
+					cur_pic->error_mark = 1;
+				}
+
+				if (pic->error_mark && (ref_frame_mark_flag[hevc->index]))
+					cur_pic->error_mark = 1;
+				WRITE_VREG(HEVCD_MPP_ANC_CANVAS_DATA_ADDR,
+					(pic->mc_canvas_u_v << 16) | (pic->mc_canvas_u_v << 8) | pic->mc_canvas_y);
+				if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR) {
+					hevc_print_cont(hevc, 0,
+						"refid %x mc_canvas_u_v %x", i, pic->mc_canvas_u_v);
+					hevc_print_cont(hevc, 0, " mc_canvas_y %x\n", pic->mc_canvas_y);
+				}
+			} else
+				cur_pic->error_mark = 1;
+
+			if (pic == NULL || pic->error_mark) {
+				hevc_print(hevc, AVBCD_DEBUG_BUFMGR, "Error %s, %dth poc (%d) %s",
+					__func__, i, cur_pic->m_aiRefPOCList1[cur_pic->slice_idx][i],
+					pic ? "has error\n" : "not in list1\n");
+			}
+		}
+	}
+	return 0;
+}
+
+#ifdef SUPPORT_LONG_TERM_RPS
+static unsigned char is_ref_long_term(struct hevc_state_s *hevc, int poc)
+{
+	int ii;
+	struct PIC_s *pic;
+	for (ii = 0; ii < MAX_REF_PIC_NUM; ii++) {
+		pic = hevc->m_PIC[ii];
+		if (pic == NULL ||
+			pic->index == -1 ||
+			pic->BUF_index == -1
+			)
+			continue;
+
+		if (pic->referenced && pic->POC == poc
+			&& pic->long_term_ref)
+			return 1;
+	}
+	return 0;
+}
+
+#endif
+
+static int read_ref_pic_set(struct hevc_state_s *hevc, union param_u *params, int poc, struct hevc_RPS_s *rps_data)
+{
+	int i;
+	int total_num = 0;
+	rps_data->num_neg = 0;
+	rps_data->num_pos = 0;
+#ifdef SUPPORT_LONG_TERM_RPS
+	rps_data->num_lt = 0;
+#endif
+
+	for (i = 0; i < 16; i++) {
+		rps_data->RefPicSetStCurr0[i] = 0;
+		rps_data->RefPicSetStCurr1[i] = 0;
+	}
+
+	for (i = 0; i < 16; i++) {
+#ifdef SUPPORT_LONG_TERM_RPS
+		if (params->p.CUR_RPS[i] == RPS_END)
+			break;
+#else
+		if (params->p.CUR_RPS[i] & 0x8000)
+			break;
+#endif
+		if ((params->p.CUR_RPS[i] >> RPS_USED_BIT) & 1) {
+			int delt =
+				params->p.CUR_RPS[i] &
+				((1 << (RPS_USED_BIT - 1)) - 1);
+
+			if ((params->p.CUR_RPS[i] >> (RPS_USED_BIT - 1)) & 1) {
+#ifdef SUPPORT_LONG_TERM_RPS
+				if ((params->p.CUR_RPS[i] >> RPS_LT_BIT) & 1) {
+					rps_data->RefPicSetLtCurr[rps_data->num_lt] =
+						poc - ((1 << (RPS_USED_BIT - 1)) -
+									delt);
+					rps_data->num_lt++;
+					continue;
+				}
+#endif
+				rps_data->RefPicSetStCurr0[rps_data->num_neg] =
+					poc - ((1 << (RPS_USED_BIT - 1)) -
+								delt);
+				rps_data->num_neg++;
+			} else {
+#ifdef SUPPORT_LONG_TERM_RPS
+				if ((params->p.CUR_RPS[i] >> RPS_LT_BIT) & 1) {
+					rps_data->RefPicSetLtCurr[rps_data->num_lt] = poc + delt;
+					rps_data->num_lt++;
+					continue;
+				}
+#endif
+				rps_data->RefPicSetStCurr1[rps_data->num_pos] = poc + delt;
+				rps_data->num_pos++;
+			}
+		}
+	}
+#ifdef SUPPORT_LONG_TERM_RPS
+	total_num = rps_data->num_neg + rps_data->num_pos + rps_data->num_lt;
+#else
+	total_num = rps_data->num_neg + rps_data->num_pos;
+#endif
+	return total_num;
+}
+
+static void apply_ref_pic_set(struct hevc_state_s *hevc, int cur_poc,
+							  union param_u *params)
+{
+	int ii, i;
+	int poc_tmp;
+	struct PIC_s *pic;
+	unsigned char is_referenced;
+
+	if (pic_list_debug & 0x2) {
+		pr_err("cur poc %d\n", cur_poc);
+	}
+	for (ii = 0; ii < MAX_REF_PIC_NUM; ii++) {
+		pic = hevc->m_PIC[ii];
+		if (pic == NULL ||
+			pic->index == -1 ||
+			pic->BUF_index == -1)
+			continue;
+
+#ifdef SUPPORT_LONG_TERM_RPS
+		pic->long_term_ref = 0;
+#endif
+		if ((pic->referenced == 0 || pic->POC == cur_poc))
+			continue;
+		is_referenced = 0;
+
+		for (i = 0; i < 16; i++) {
+			int delt;
+#ifdef SUPPORT_LONG_TERM_RPS
+			if (params->p.CUR_RPS[i] == RPS_END)
+				break;
+#else
+			if (params->p.CUR_RPS[i] & 0x8000)
+				break;
+#endif
+			delt = params->p.CUR_RPS[i] & ((1 << (RPS_USED_BIT - 1)) - 1);
+			if (params->p.CUR_RPS[i] & (1 << (RPS_USED_BIT - 1))) {
+				poc_tmp = cur_poc - ((1 << (RPS_USED_BIT - 1)) - delt);
+			} else
+				poc_tmp = cur_poc + delt;
+			if (poc_tmp == pic->POC) {
+#ifdef SUPPORT_LONG_TERM_RPS
+				if (params->p.CUR_RPS[i] & (1 << (RPS_LT_BIT)))
+					pic->long_term_ref = 1;
+				if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR_MORE)
+					hevc_print(hevc, 0, "%d: CUR_RPS 0x%x, LT %d\n",
+						i, params->p.CUR_RPS[i],
+						pic->long_term_ref);
+#endif
+				is_referenced = 1;
+				break;
+			}
+		}
+		if (is_referenced == 0) {
+			pic->referenced = 0;
+			put_mv_buf(hevc, pic);
+			if (pic_list_debug & 0x2) {
+				pr_err("set poc %d reference to 0\n", pic->POC);
+			}
+		}
+	}
+}
+
+static int ref_pic_error_handle(struct hevc_state_s *hevc)
+{
+	struct PIC_s *pic = hevc->cur_pic;
+	int i = 0;
+	int index = 0;
+	struct PIC_s *tmp_pic = NULL;
+	int l0_num = 0;
+	int l1_num = 0;
+	u32 f_diff = 0xffffffff;
+	u32 b_diff = 0xffffffff;
+	int f_index = 0;
+	int b_index = 0;
+	PR_INIT(128);
+
+	if (pic == NULL)
+		return 0;
+
+	if ((hevc->PB_skip_mode != 0) || (pic->slice_type == I_SLICE))
+		return 0;
+
+	if (hevc->error_handle_mode == 2) {
+		for (i = 0; i < MAX_REF_PIC_NUM; i++) {
+			tmp_pic = hevc->m_PIC[i];
+			if ((tmp_pic == NULL)
+				|| (tmp_pic->index == -1)
+				|| (tmp_pic->BUF_index == -1))
+				continue;
+
+			if ((tmp_pic->POC < pic->POC)
+				&& ((pic->POC - tmp_pic->POC) < f_diff)) {
+				f_diff = pic->POC - tmp_pic->POC;
+				f_index = i;
+			}
+
+			if ((pic->POC < tmp_pic->POC)
+				&& ((tmp_pic->POC - pic->POC) < b_diff)) {
+				b_diff = tmp_pic->POC - pic->POC;
+				b_index = i;
+			}
+		}
+	}
+
+	for (i = 0; i < pic->RefNum_L0; i++) {
+		tmp_pic = get_ref_pic_by_POC(hevc, pic->m_aiRefPOCList0[pic->slice_idx][i]);
+		if (tmp_pic == NULL) {
+			pic->error_mark = 1;
+			if (hevc->error_handle_mode == 1) {
+				l0_num++;
+				hevc_print(hevc, AVBCD_DEBUG_BUFMGR, "ref0 POC(%d) is not present\n",
+					pic->m_aiRefPOCList0[pic->slice_idx][i]);
+			} else if (hevc->error_handle_mode == 2) {
+				if (f_diff != 0xffffffff) {
+					index = f_index;
+				} else if (b_diff != 0xffffffff) {
+					index = b_index;
+				} else {
+					index = pic->index;
+				}
+
+				hevc_print(hevc, AVBCD_DEBUG_BUFMGR, "ref0 POC(%d) is not exist, replace it with POC(%d)\n",
+					pic->m_aiRefPOCList0[pic->slice_idx][i], hevc->m_PIC[index]->POC);
+				pic->m_aiRefPOCList0[pic->slice_idx][i] = hevc->m_PIC[index]->POC;
+			} else if (hevc->error_handle_mode == 3) {
+				index = pic->index;
+
+				hevc_print(hevc, AVBCD_DEBUG_BUFMGR, "ref0 POC(%d) is not exist, replace it cur_pic's with POC(%d)\n",
+					pic->m_aiRefPOCList0[pic->slice_idx][i], hevc->m_PIC[index]->POC);
+				pic->m_aiRefPOCList0[pic->slice_idx][i] = hevc->m_PIC[index]->POC;
+			}
+		}
+	}
+
+	for (i = 0; i < pic->RefNum_L1; i++) {
+		tmp_pic = get_ref_pic_by_POC(hevc, pic->m_aiRefPOCList1[pic->slice_idx][i]);
+		if (tmp_pic == NULL) {
+			pic->error_mark = 1;
+			if (hevc->error_handle_mode == 1) {
+				l1_num++;
+				hevc_print(hevc, AVBCD_DEBUG_BUFMGR, "ref1 POC(%d) is not present\n",
+					pic->m_aiRefPOCList1[pic->slice_idx][i]);
+			} else if (hevc->error_handle_mode == 2) {
+				if (b_diff != 0xffffffff) {
+					index = b_index;
+				} else if (f_diff != 0xffffffff) {
+					index = f_index;
+				} else {
+					index = pic->index;
+				}
+
+				hevc_print(hevc, AVBCD_DEBUG_BUFMGR, "ref1 POC(%d) is not exist, replace it with POC(%d)\n",
+					pic->m_aiRefPOCList1[pic->slice_idx][i], hevc->m_PIC[index]->POC);
+				pic->m_aiRefPOCList1[pic->slice_idx][i] = hevc->m_PIC[index]->POC;
+			} else if (hevc->error_handle_mode == 3) {
+				index = pic->index;
+
+				hevc_print(hevc, AVBCD_DEBUG_BUFMGR, "ref1 POC(%d) is not exist, replace it with cur_poc's POC(%d)\n",
+					pic->m_aiRefPOCList1[pic->slice_idx][i], hevc->m_PIC[index]->POC);
+				pic->m_aiRefPOCList1[pic->slice_idx][i] = hevc->m_PIC[index]->POC;
+			}
+		}
+	}
+
+	hevc_print(hevc, AVBCD_DEBUG_BUFMGR, "ref0 POC:");
+	for (i = 0; i < pic->RefNum_L0; i++) {
+		if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR) {
+			PR_FILL("%d ", pic->m_aiRefPOCList0[pic->slice_idx][i]);
+		}
+	}
+	if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR)
+		PR_INFO(hevc->index);
+
+	if (pic->slice_type == B_SLICE) {
+		hevc_print(hevc, AVBCD_DEBUG_BUFMGR, "ref1 POC:");
+		for (i = 0; i < pic->RefNum_L1; i++) {
+			if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR) {
+				PR_FILL("%d ", pic->m_aiRefPOCList1[pic->slice_idx][i]);
+			}
+		}
+		if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR)
+			PR_INFO(hevc->index);
+	}
+
+	return 0;
+}
+
+static int set_ref_pic_list(struct hevc_state_s *hevc, union param_u *params, struct hevc_RPS_s *rps_data)
+{
+	struct PIC_s *pic = hevc->cur_pic;
+	int i, rIdx;
+	int num_neg = rps_data->num_neg;
+	int num_pos = rps_data->num_pos;
+	int total_num;
+	int num_ref_idx_l0_active = (params->p.num_ref_idx_l0_active >
+		MAX_REF_ACTIVE) ? MAX_REF_ACTIVE :
+		params->p.num_ref_idx_l0_active;
+	int num_ref_idx_l1_active = (params->p.num_ref_idx_l1_active >
+		MAX_REF_ACTIVE) ? MAX_REF_ACTIVE :
+		params->p.num_ref_idx_l1_active;
+
+	int RefPicSetStCurr0[16];
+	int RefPicSetStCurr1[16];
+#ifdef SUPPORT_LONG_TERM_RPS
+	int num_lt = rps_data->num_lt;
+	int RefPicSetLtCurr[16];
+#endif
+
+	for (i = 0; i < 16; i++) {
+		RefPicSetStCurr0[i] = rps_data->RefPicSetStCurr0[i];
+		RefPicSetStCurr1[i] = rps_data->RefPicSetStCurr1[i];
+#ifdef SUPPORT_LONG_TERM_RPS
+		RefPicSetLtCurr[i] = rps_data->RefPicSetLtCurr[i];
+#endif
+		pic->m_aiRefPOCList0[pic->slice_idx][i] = 0;
+		pic->m_aiRefPOCList1[pic->slice_idx][i] = 0;
+	}
+#ifdef SUPPORT_LONG_TERM_RPS
+	total_num = num_neg + num_pos + num_lt;
+#else
+	total_num = num_neg + num_pos;
+#endif
+
+	if (total_num > params->p.sps_max_dec_pic_buffering_minus1_0)
+		params->p.sps_max_dec_pic_buffering_minus1_0 = total_num;
+
+	if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR) {
+		hevc_print(hevc, AVBCD_DEBUG_BUFMGR,
+			"%s: curpoc %d slice_type %d, total %d ",
+			 __func__, pic->POC, params->p.slice_type, total_num);
+#ifdef SUPPORT_LONG_TERM_RPS
+		hevc_print_cont(hevc, 0,
+			"num_neg %d num_lt %d num_list0 %d num_list1 %d\n",
+			num_neg, num_lt, num_ref_idx_l0_active, num_ref_idx_l1_active);
+#else
+		hevc_print_cont(hevc, 0,
+			"num_neg %d num_list0 %d num_list1 %d\n",
+			num_neg, num_ref_idx_l0_active, num_ref_idx_l1_active);
+#endif
+
+	}
+
+	if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR) {
+		hevc_print(hevc, AVBCD_DEBUG_BUFMGR, "HEVC Stream buf start ");
+		hevc_print_cont(hevc, 0,
+			"%x end %x wr %x rd %x lev %x ctl %x intctl %x\n",
+			READ_VREG(HEVC_STREAM_START_ADDR),
+			READ_VREG(HEVC_STREAM_END_ADDR),
+			READ_VREG(HEVC_STREAM_WR_PTR),
+			READ_VREG(HEVC_STREAM_RD_PTR),
+			READ_VREG(HEVC_STREAM_LEVEL),
+			READ_VREG(HEVC_STREAM_FIFO_CTL),
+			READ_VREG(HEVC_PARSER_INT_CONTROL));
+	}
+
+	if (total_num > 0) {
+		if (params->p.modification_flag & 0x1) {
+			hevc_print(hevc, AVBCD_DEBUG_BUFMGR, "ref0 POC (modification):");
+			for (rIdx = 0; rIdx < num_ref_idx_l0_active; rIdx++) {
+				u32 cIdx = params->p.modification_list[rIdx];
+
+				/* max array size 16 */
+				if (cIdx >= (num_neg + num_pos)) {
+					if (cIdx - num_neg - num_pos > 15) {
+						goto set_ref_err;
+					}
+				} else {
+					if (cIdx >= num_neg) {
+						if (cIdx - num_neg > 15) {
+							goto set_ref_err;
+						}
+					} else if (cIdx > 15) {
+						goto set_ref_err;
+					}
+				}
+
+				pic->m_aiRefPOCList0[pic->slice_idx][rIdx] =
+#ifdef SUPPORT_LONG_TERM_RPS
+					cIdx >= (num_neg + num_pos) ?
+						RefPicSetLtCurr[cIdx - num_neg - num_pos] :
+#endif
+					(cIdx >= num_neg ? RefPicSetStCurr1[cIdx - num_neg] :
+					RefPicSetStCurr0[cIdx]);
+				if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR) {
+					hevc_print_cont(hevc, 0, "%d ",
+						pic->m_aiRefPOCList0[pic->slice_idx][rIdx]);
+				}
+			}
+		} else {
+			hevc_print(hevc, AVBCD_DEBUG_BUFMGR, "ref0 POC:");
+			for (rIdx = 0; rIdx < num_ref_idx_l0_active; rIdx++) {
+				int cIdx = rIdx % total_num;
+
+				pic->m_aiRefPOCList0[pic->slice_idx][rIdx] =
+#ifdef SUPPORT_LONG_TERM_RPS
+					cIdx >= (num_neg + num_pos) ?
+						RefPicSetLtCurr[cIdx - num_neg - num_pos] :
+#endif
+					(cIdx >= num_neg ? RefPicSetStCurr1[cIdx - num_neg] :
+					RefPicSetStCurr0[cIdx]);
+				if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR) {
+					hevc_print_cont(hevc, 0, "%d ",
+						pic->m_aiRefPOCList0[pic->slice_idx][rIdx]);
+				}
+			}
+		}
+		if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR)
+			hevc_print_cont(hevc, 0, "\n");
+		if (params->p.slice_type == B_SLICE) {
+			if (params->p.modification_flag & 0x2) {
+				hevc_print(hevc, AVBCD_DEBUG_BUFMGR,
+					"ref1 POC (modification):");
+				for (rIdx = 0; rIdx < num_ref_idx_l1_active;
+					 rIdx++) {
+					u32 cIdx;
+
+					if (params->p.modification_flag & 0x1) {
+						cIdx =
+							params->p.modification_list[num_ref_idx_l0_active + rIdx];
+					} else {
+						cIdx = params->p.modification_list[rIdx];
+					}
+
+					/* max array size 16 */
+					if (cIdx >= (num_neg + num_pos)) {
+						if (cIdx - num_neg - num_pos > 15) {
+							goto set_ref_err;
+						}
+					} else {
+						if (cIdx >= num_neg) {
+							if (cIdx - num_neg > 15) {
+								goto set_ref_err;
+							}
+						} else if (cIdx > 15) {
+							goto set_ref_err;
+						}
+					}
+					pic->m_aiRefPOCList1[pic->slice_idx][rIdx] =
+#ifdef SUPPORT_LONG_TERM_RPS
+					cIdx >= (num_neg + num_pos) ?
+						RefPicSetLtCurr[cIdx - num_neg - num_pos] :
+#endif
+						(cIdx >= num_pos ?
+						RefPicSetStCurr0[cIdx -	num_pos] : RefPicSetStCurr1[cIdx]);
+					if (get_dbg_flag(hevc) &
+						AVBCD_DEBUG_BUFMGR) {
+						hevc_print_cont(hevc, 0, "%d ",
+							pic->m_aiRefPOCList1[pic->slice_idx][rIdx]);
+					}
+				}
+			} else {
+				hevc_print(hevc, AVBCD_DEBUG_BUFMGR, "ref1 POC:");
+				for (rIdx = 0; rIdx < num_ref_idx_l1_active;
+					 rIdx++) {
+					int cIdx = rIdx % total_num;
+
+					pic->m_aiRefPOCList1[pic->slice_idx][rIdx] =
+#ifdef SUPPORT_LONG_TERM_RPS
+					cIdx >= (num_neg + num_pos) ?
+						RefPicSetLtCurr[cIdx - num_neg - num_pos] :
+#endif
+						(cIdx >= num_pos ? RefPicSetStCurr0[cIdx - num_pos]
+						: RefPicSetStCurr1[cIdx]);
+					if (get_dbg_flag(hevc) &
+						AVBCD_DEBUG_BUFMGR) {
+						hevc_print_cont(hevc, 0, "%d ",
+							pic->m_aiRefPOCList1[pic->slice_idx][rIdx]);
+					}
+				}
+			}
+			if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR)
+				hevc_print_cont(hevc, 0, "\n");
+		}
+	}
+	/*set m_PIC */
+	pic->slice_type = (params->p.slice_type == I_SLICE) ? 2 :
+		(params->p.slice_type == P_SLICE) ? 1 :
+		(params->p.slice_type == B_SLICE) ? 0 : 3;
+	pic->RefNum_L0 = num_ref_idx_l0_active;
+	pic->RefNum_L1 = num_ref_idx_l1_active;
+
+	return 0;
+set_ref_err:
+	pic->error_mark = 1;
+	return -1;
+}
+
+static void update_tile_info(struct hevc_state_s *hevc, int pic_width_cu,
+		int pic_height_cu, int sao_mem_unit,
+		union param_u *params)
+{
+	int i, j, k = 0;
+	int start_cu_x, start_cu_y;
+	int sao_vb_size = (sao_mem_unit + (2 << 4)) * pic_height_cu;
+	int sao_abv_size = sao_mem_unit * pic_width_cu;
+#ifdef DETREFILL_ENABLE
+	if (hevc->is_swap && get_cpu_major_id() <= AM_MESON_CPU_MAJOR_ID_GXM) {
+		int tmpRefillLcuSize = 1 <<
+			(params->p.log2_min_coding_block_size_minus3 +
+			3 + params->p.log2_diff_max_min_coding_block_size);
+		hevc_print(hevc, AVBCD_DEBUG_BUFMGR_MORE,
+			"%x, %x, %x, %x\n",
+			params->p.slice_segment_address,
+			params->p.bit_depth,
+			params->p.tiles_enabled_flag,
+			tmpRefillLcuSize);
+		if (params->p.slice_segment_address == 0 &&
+			params->p.bit_depth != 0 &&
+			(params->p.tiles_enabled_flag & 1) &&
+			tmpRefillLcuSize == 64)
+			hevc->delrefill_check = 1;
+		else
+			hevc->delrefill_check = 0;
+	}
+#endif
+
+	hevc->tile_enabled = params->p.tiles_enabled_flag & 1;
+	if (params->p.tiles_enabled_flag & 1) {
+		hevc->num_tile_col = params->p.num_tile_columns_minus1 + 1;
+		hevc->num_tile_row = params->p.num_tile_rows_minus1 + 1;
+
+		if (hevc->num_tile_row > MAX_TILE_ROW_NUM
+			|| hevc->num_tile_row <= 0) {
+			hevc->num_tile_row = 1;
+			hevc_print(hevc, 0,
+				"%s: num_tile_rows_minus1 (%d) error!!\n",
+				__func__, params->p.num_tile_rows_minus1);
+		}
+		if (hevc->num_tile_col > MAX_TILE_COL_NUM
+			|| hevc->num_tile_col <= 0) {
+			hevc->num_tile_col = 1;
+			hevc_print(hevc, 0,
+				"%s: num_tile_columns_minus1 (%d) error!!\n",
+				__func__, params->p.num_tile_columns_minus1);
+		}
+		if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR) {
+			hevc_print(hevc, AVBCD_DEBUG_BUFMGR,
+				"%s pic_w_cu %d pic_h_cu %d tile_enabled ",
+				__func__, pic_width_cu, pic_height_cu);
+			hevc_print_cont(hevc, 0,
+				"num_tile_col %d num_tile_row %d:\n",
+				hevc->num_tile_col, hevc->num_tile_row);
+		}
+
+		start_cu_y = 0;
+		for (i = 0; i < hevc->num_tile_row; i++) {
+			start_cu_x = 0;
+			for (j = 0; j < hevc->num_tile_col; j++) {
+				if (params->p.tiles_enabled_flag & 2) { /* uniform flag */
+					hevc->m_tile[i][j].width = (j + 1) * pic_width_cu / hevc->num_tile_col
+						- j * pic_width_cu / hevc->num_tile_col;
+					hevc->m_tile[i][j].height = (i + 1) * pic_height_cu / hevc->num_tile_row
+						- i * pic_height_cu / hevc->num_tile_row;
+				} else {
+					if (j == (hevc->num_tile_col - 1)) {
+						hevc->m_tile[i][j].width = pic_width_cu - start_cu_x;
+					} else {
+						hevc->m_tile[i][j].width = params->p.tile_width[j];
+					}
+
+					if (i == (hevc->num_tile_row - 1)) {
+						hevc->m_tile[i][j].height = pic_height_cu - start_cu_y;
+					} else {
+						hevc->m_tile[i][j].height = params->p.tile_height[i];
+					}
+				}
+
+				hevc->m_tile[i][j].start_cu_x = start_cu_x;
+				hevc->m_tile[i][j].start_cu_y = start_cu_y;
+				hevc->m_tile[i][j].sao_vb_start_addr =
+					hevc->work_space_buf->sao_vb.buf_start + j * sao_vb_size;
+				hevc->m_tile[i][j].sao_abv_start_addr =
+					hevc->work_space_buf->sao_abv.buf_start + i * sao_abv_size;
+				start_cu_x += hevc->m_tile[i][j].width;
+
+				if (get_dbg_flag(hevc) &
+					AVBCD_DEBUG_BUFMGR) {
+					hevc_print_cont(hevc, 0,
+						"{y=%d, x=%d w %d h %d ",
+						i, j, hevc->m_tile[i][j].width,
+						hevc->m_tile[i][j].height);
+					hevc_print_cont(hevc, 0,
+						"start_x %d start_y %d ",
+						hevc->m_tile[i][j].start_cu_x,
+						hevc->m_tile[i][j].start_cu_y);
+					hevc_print_cont(hevc, 0,
+						"sao_vb_start 0x%x ",
+						hevc->m_tile[i][j].sao_vb_start_addr);
+					hevc_print_cont(hevc, 0,
+						"sao_abv_start 0x%x}\n",
+						hevc->m_tile[i][j].sao_abv_start_addr);
+				}
+			}
+			start_cu_y += hevc->m_tile[i][0].height;
+		}
+	} else {
+		hevc->num_tile_col = 1;
+		hevc->num_tile_row = 1;
+		hevc->m_tile[0][0].width = pic_width_cu;
+		hevc->m_tile[0][0].height = pic_height_cu;
+		hevc->m_tile[0][0].start_cu_x = 0;
+		hevc->m_tile[0][0].start_cu_y = 0;
+		hevc->m_tile[0][0].sao_vb_start_addr =
+			hevc->work_space_buf->sao_vb.buf_start;
+		hevc->m_tile[0][0].sao_abv_start_addr =
+			hevc->work_space_buf->sao_abv.buf_start;
+	}
+
+	for (i = 0; i < hevc->num_tile_row; i++) {
+		for (j = 0; j < hevc->num_tile_col; j++) {
+			if (k == 0)
+				hevc->tile_lcu[k] = hevc->m_tile[i][j].width * hevc->m_tile[i][j].height;
+			else
+				hevc->tile_lcu[k] = hevc->tile_lcu[k - 1] +
+					hevc->m_tile[i][j].width * hevc->m_tile[i][j].height;
+			if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR) {
+				hevc_print(hevc, 0, "%s hevc->tile_lcu[%d] = %d\n",
+					__func__, k, hevc->tile_lcu[k]);
+			}
+			k++;
+		}
+	}
+}
+
+static int get_tile_index(struct hevc_state_s *hevc, int cu_adr,
+						  int pic_width_lcu)
+{
+	int cu_x;
+	int cu_y;
+	int tile_x = 0;
+	int tile_y = 0;
+	int i;
+
+	if (pic_width_lcu == 0) {
+		if (get_dbg_flag(hevc)) {
+			hevc_print(hevc, 0,
+				"%s Error, pic_width_lcu is 0, pic_w %d, pic_h %d\n",
+				__func__, hevc->pic_w, hevc->pic_h);
+		}
+		return -1;
+	}
+	cu_x = cu_adr % pic_width_lcu;
+	cu_y = cu_adr / pic_width_lcu;
+	if (hevc->tile_enabled) {
+		for (i = 0; i < hevc->num_tile_col; i++) {
+			if (cu_x >= hevc->m_tile[0][i].start_cu_x)
+				tile_x = i;
+			else
+				break;
+		}
+		for (i = 0; i < hevc->num_tile_row; i++) {
+			if (cu_y >= hevc->m_tile[i][0].start_cu_y)
+				tile_y = i;
+			else
+				break;
+		}
+	}
+	return (tile_x) | (tile_y << 8);
+}
+
+static void hevc_config_work_space_hw(struct hevc_state_s *hevc)
+{
+	struct BuffInfo_s *buf_spec = hevc->work_space_buf;
+
+	if (get_dbg_flag(hevc))
+		hevc_print(hevc, AVBCD_DEBUG_BUFMGR_MORE,
+			"%s %x %x %x %x %x %x %x %x %x %x %x %x %x\n",
+			__func__,
+			buf_spec->ipp.buf_start,
+			buf_spec->start_adr,
+			buf_spec->short_term_rps.buf_start,
+			buf_spec->vps.buf_start,
+			buf_spec->sps.buf_start,
+			buf_spec->pps.buf_start,
+			buf_spec->sao_up.buf_start,
+			buf_spec->swap_buf.buf_start,
+			buf_spec->swap_buf2.buf_start,
+			buf_spec->scalelut.buf_start,
+			buf_spec->dblk_para.buf_start,
+			buf_spec->dblk_data.buf_start,
+			buf_spec->dblk_data2.buf_start);
+	WRITE_VREG(HEVCD_IPP_LINEBUFF_BASE, buf_spec->ipp.buf_start);
+	if ((get_dbg_flag(hevc) & AVBCD_DEBUG_SEND_PARAM_WITH_REG) == 0)
+		WRITE_VREG(HEVC_RPM_BUFFER, (u32)hevc->rpm_phy_addr);
+	WRITE_VREG(HEVC_SHORT_TERM_RPS, buf_spec->short_term_rps.buf_start);
+	WRITE_VREG(HEVC_VPS_BUFFER, buf_spec->vps.buf_start);
+	WRITE_VREG(HEVC_SPS_BUFFER, buf_spec->sps.buf_start);
+	WRITE_VREG(HEVC_PPS_BUFFER, buf_spec->pps.buf_start);
+	//WRITE_VREG(HEVC_SAO_UP, buf_spec->sao_up.buf_start);
+	if (hevc->mmu_enable) {
+		if (get_cpu_major_id() >= AM_MESON_CPU_MAJOR_ID_G12A) {
+			WRITE_VREG(HEVC_ASSIST_MMU_MAP_ADDR, hevc->frame_mmu_map_phy_addr);
+			hevc_print(hevc, AVBCD_DEBUG_BUFMGR_MORE,
+				"write HEVC_ASSIST_MMU_MAP_ADDR\n");
+		} else
+			WRITE_VREG(AVBCD_MMU_MAP_BUFFER, hevc->frame_mmu_map_phy_addr);
+	}
+	// config mmu map to 0 on s1a ?
+	WRITE_VREG(HEVC_SCALELUT, buf_spec->scalelut.buf_start);
+#ifdef HEVC_8K_LFTOFFSET_FIX
+	if ((get_cpu_major_id() >= AM_MESON_CPU_MAJOR_ID_SM1) &&
+		(get_cpu_major_id() != AM_MESON_CPU_MAJOR_ID_TXHD2) &&
+		(get_cpu_major_id() != AM_MESON_CPU_MAJOR_ID_S1A) &&
+		(get_cpu_major_id() != AM_MESON_CPU_MAJOR_ID_T6W) &&
+		(get_cpu_major_id() < AM_MESON_CPU_MAJOR_ID_S6)) {
+		if (buf_spec->max_width <= 4096 && buf_spec->max_height <= 2304)
+			WRITE_VREG(HEVC_DBLK_CFG3, 0x4010);
+		else
+			WRITE_VREG(HEVC_DBLK_CFG3, 0x8020); //0x808020 ?
+		hevc_print(hevc, AVBCD_DEBUG_BUFMGR_MORE,
+			"write HEVC_DBLK_CFG3 to %x\n", READ_VREG(HEVC_DBLK_CFG3));
+	}
+#endif
+#ifdef H265_10B_MMU_DW
+	if (hevc->dw_mmu_enable) {
+		WRITE_VREG(HEVC_SAO_MMU_DMA_CTRL2, hevc->frame_dw_mmu_map_phy_addr);
+	}
+#endif
+	/* cfg_p_addr */
+	WRITE_VREG(HEVC_DBLK_CFG4, buf_spec->dblk_para.buf_start);
+	/* cfg_d_addr */
+	WRITE_VREG(HEVC_DBLK_CFG5, buf_spec->dblk_data.buf_start);
+
+	WRITE_VREG(HEVC_DBLK_CFGE, buf_spec->dblk_data2.buf_start);
+
+	WRITE_VREG(LMEM_DUMP_ADR, (u32)hevc->lmem_phy_addr);
+
+	hevc_prefix_config(PREFIX_ADDR(hevc->lmem_phy_addr),
+			PREFIX_ADDR(hevc->buf_start));
+}
+
+static void parser_cmd_write(void)
+{
+	u32 i;
+	const unsigned short parser_cmd[PARSER_CMD_NUMBER] = {
+		0x0401, 0x8401, 0x0800, 0x0402, 0x9002, 0x1423,
+		0x8CC3, 0x1423, 0x8804, 0x9825, 0x0800, 0x04FE,
+		0x8406, 0x8411, 0x1800, 0x8408, 0x8409, 0x8C2A,
+		0x9C2B, 0x1C00, 0x840F, 0x8407, 0x8000, 0x8408,
+		0x2000, 0xA800, 0x8410, 0x04DE, 0x840C, 0x840D,
+		0xAC00, 0xA000, 0x08C0, 0x08E0, 0xA40E, 0xFC00,
+		0x7C00
+	};
+
+	if (!is_need_send_parser_cmd())
+		return;
+
+	/* Send parser_cmd */
+	WRITE_VREG(HEVC_PARSER_CMD_WRITE, (1 << 16) | (0 << 0));
+
+	for (i = 0; i < PARSER_CMD_NUMBER; i++)
+		WRITE_VREG(HEVC_PARSER_CMD_WRITE, parser_cmd[i]);
+
+	WRITE_VREG(HEVC_PARSER_CMD_SKIP_0, PARSER_CMD_SKIP_CFG_0);
+	WRITE_VREG(HEVC_PARSER_CMD_SKIP_1, PARSER_CMD_SKIP_CFG_1);
+	WRITE_VREG(HEVC_PARSER_CMD_SKIP_2, PARSER_CMD_SKIP_CFG_2);
+}
+
+static void hevc_init_decoder_hw(struct hevc_state_s *hevc,
+	int decode_pic_begin, int decode_pic_num)
+{
+	unsigned int data32;
+	int i;
+
+	/* reset iqit to start mem init again */
+	WRITE_VREG(DOS_SW_RESET3, (1 << 14));
+	CLEAR_VREG_MASK(HEVC_CABAC_CONTROL, 1);
+	CLEAR_VREG_MASK(HEVC_PARSER_CORE_CONTROL, 1);
+
+	if (!efficiency_mode) {
+		WRITE_VREG(HEVC_SHIFT_STARTCODE, 0x00000100);
+		WRITE_VREG(HEVC_SHIFT_EMULATECODE, 0x00000300);
+
+		data32 = READ_VREG(HEVC_PARSER_INT_CONTROL);
+		data32 &= 0x03ffffff;
+		data32 = data32 | (3 << 29) | (2 << 26) | (1 << 24)
+				 |	/* stream_buffer_empty_int_amrisc_enable */
+				 (1 << 22) |	/* stream_fifo_empty_int_amrisc_enable*/
+				 (1 << 7) |	/* dec_done_int_cpu_enable */
+				 (1 << 4) |	/* startcode_found_int_cpu_enable */
+				 (0 << 3) |	/* startcode_found_int_amrisc_enable */
+				 (1 << 0);	/* parser_int_enable */
+
+		WRITE_VREG(HEVC_PARSER_INT_CONTROL, data32);
+
+		data32 = READ_VREG(HEVC_SHIFT_STATUS);
+		data32 = data32 | (1 << 1) |	/* emulation_check_on */
+				 (1 << 0);		/* startcode_check_on */
+
+		WRITE_VREG(HEVC_SHIFT_STATUS, data32);
+
+		WRITE_VREG(HEVC_SHIFT_CONTROL, (3 << 6) |/* sft_valid_wr_position */
+				   (2 << 4) |	/* emulate_code_length_sub_1 */
+				   (2 << 1) |	/* start_code_length_sub_1 */
+				   (1 << 0));	/* stream_shift_enable */
+		WRITE_VREG(HEVC_CABAC_CONTROL, (1 << 0));	/* cabac_enable */
+
+		WRITE_VREG(HEVC_PARSER_IF_CONTROL,
+					/* (1 << 8) | // sao_sw_pred_enable */
+					(1 << 5) |	/* parser_sao_if_en */
+					(1 << 2) |	/* parser_mpred_if_en */
+					(1 << 0));	/* parser_scaler_if_en */
+	}
+
+	/* hevc_parser_core_clk_en */
+	if ((get_cpu_major_id() != AM_MESON_CPU_MAJOR_ID_T6W) &&
+		(get_cpu_major_id() < AM_MESON_CPU_MAJOR_ID_S6)) {
+		WRITE_VREG(HEVC_PARSER_CORE_CONTROL, (1 << 0));
+	}
+	WRITE_VREG(HEVC_DEC_STATUS_REG, 0);
+
+	/* Initial IQIT_SCALELUT memory -- just to avoid X in simulation */
+	if (is_rdma_enable()) {
+		rdma_back_end_work(hevc->rdma_phy_adr, RDMA_SIZE);
+	} else {
+		if (!efficiency_mode) {
+			WRITE_VREG(HEVC_IQIT_SCALELUT_WR_ADDR, 0);/*cfg_p_addr*/
+			for (i = 0; i < 1024; i++)
+				WRITE_VREG(HEVC_IQIT_SCALELUT_DATA, 0);
+		}
+	}
+
+#ifdef ENABLE_SWAP_TEST
+	WRITE_VREG(HEVC_STREAM_SWAP_TEST, 100);
+#endif
+
+	WRITE_VREG(HEVC_DECODE_SIZE, 0);
+	if (is_vcpu_clk_set())
+		WRITE_VREG(HEVC_DECODE_COUNT, 0);
+
+	parser_cmd_write();
+
+	/* Changed to Start MPRED in microcode */
+
+	WRITE_VREG(HEVCD_IPP_TOP_CNTL, (0 << 1) |	/* enable ipp */
+			   (1 << 0));/* software reset ipp and mpp */
+
+	WRITE_VREG(HEVCD_IPP_TOP_CNTL, (1 << 1) |	/* enable ipp */
+			   (0 << 0));	/* software reset ipp and mpp */
+
+	if (get_double_write_mode(hevc) & 0x10) {
+		if (is_dw_p010(hevc)) {
+			/* Enable P010 reference read mode for MC. bit[27:24] 8:msb */
+			//pr_info("HEVCD_MPP_DECOMP_CTL1 config 0x%x\n", (0x1 << 31) | (1 << 24) | (((hevc->endian >> 12) & 0xff) << 16));
+			WRITE_VREG(HEVCD_MPP_DECOMP_CTL1,
+				(0x1 << 31) | (8 << 24) | (((hevc->endian >> 12) & 0xff) << 16));
+
+		} else {
+			/* Enable NV21 reference read mode for MC */
+			WRITE_VREG(HEVCD_MPP_DECOMP_CTL1, 0x1 << 31);
+		}
+	}
+}
+
+#ifdef CONFIG_HEVC_CLK_FORCED_ON
+static void config_hevc_clk_forced_on(void)
+{
+	unsigned int rdata32;
+	/* IQIT */
+	rdata32 = READ_VREG(HEVC_IQIT_CLK_RST_CTRL);
+	WRITE_VREG(HEVC_IQIT_CLK_RST_CTRL, rdata32 | (0x1 << 2));
+
+	/* DBLK */
+	rdata32 = READ_VREG(HEVC_DBLK_CFG0);
+	WRITE_VREG(HEVC_DBLK_CFG0, rdata32 | (0x1 << 2));
+
+	/* SAO */
+	rdata32 = READ_VREG(HEVC_SAO_CTRL1);
+	WRITE_VREG(HEVC_SAO_CTRL1, rdata32 | (0x1 << 2));
+
+	/* MPRED */
+	rdata32 = READ_VREG(HEVC_MPRED_CTRL1);
+	WRITE_VREG(HEVC_MPRED_CTRL1, rdata32 | (0x1 << 24));
+
+	/* PARSER */
+	rdata32 = READ_VREG(HEVC_STREAM_CONTROL);
+	WRITE_VREG(HEVC_STREAM_CONTROL, rdata32 | (0x1 << 15));
+	rdata32 = READ_VREG(HEVC_SHIFT_CONTROL);
+	WRITE_VREG(HEVC_SHIFT_CONTROL, rdata32 | (0x1 << 15));
+	rdata32 = READ_VREG(HEVC_CABAC_CONTROL);
+	WRITE_VREG(HEVC_CABAC_CONTROL, rdata32 | (0x1 << 13));
+	rdata32 = READ_VREG(HEVC_PARSER_CORE_CONTROL);
+	WRITE_VREG(HEVC_PARSER_CORE_CONTROL, rdata32 | (0x1 << 15));
+	rdata32 = READ_VREG(HEVC_PARSER_INT_CONTROL);
+	WRITE_VREG(HEVC_PARSER_INT_CONTROL, rdata32 | (0x1 << 15));
+	rdata32 = READ_VREG(HEVC_PARSER_IF_CONTROL);
+	WRITE_VREG(HEVC_PARSER_IF_CONTROL,
+			   rdata32 | (0x3 << 5) | (0x3 << 2) | (0x3 << 0));
+
+	/* IPP */
+	rdata32 = READ_VREG(HEVCD_IPP_DYNCLKGATE_CONFIG);
+	WRITE_VREG(HEVCD_IPP_DYNCLKGATE_CONFIG, rdata32 | 0xffffffff);
+
+	/* MCRCC */
+	rdata32 = READ_VREG(HEVCD_MCRCC_CTL1);
+	WRITE_VREG(HEVCD_MCRCC_CTL1, rdata32 | (0x1 << 3));
+}
+#endif
+
+#ifdef MCRCC_ENABLE
+static void config_mcrcc_axi_hw(struct hevc_state_s *hevc, int slice_type)
+{
+	unsigned int rdata32;
+	unsigned int rdata32_2;
+	int l0_cnt = 0;
+	int l1_cnt = 0x7fff;
+
+	if (get_double_write_mode(hevc) & 0x10) {
+		l0_cnt = hevc->cur_pic->RefNum_L0;
+		l1_cnt = hevc->cur_pic->RefNum_L1;
+	}
+
+	WRITE_VREG(HEVCD_MCRCC_CTL1, 0x2);	/* reset mcrcc */
+
+	if (slice_type == 2) {	/* I-PIC */
+		/* remove reset -- disables clock */
+		WRITE_VREG(HEVCD_MCRCC_CTL1, 0x0);
+		return;
+	}
+
+#if 0
+	if (hevc->new_pic) {
+		mcrcc_get_hitrate();
+		decomp_get_hitrate();
+		decomp_get_comprate();
+
+		mcrcc_perfcount_reset();
+		decomp_perfcount_reset();
+	}
+#endif
+
+	if (slice_type == 0) {	/* B-PIC */
+		/* Programm canvas0 */
+		WRITE_VREG(HEVCD_MPP_ANC_CANVAS_ACCCONFIG_ADDR,
+				   (0 << 8) | (0 << 1) | 0);
+		rdata32 = READ_VREG(HEVCD_MPP_ANC_CANVAS_DATA_ADDR);
+		rdata32 = rdata32 & 0xffff;
+		rdata32 = rdata32 | (rdata32 << 16);
+		WRITE_VREG(HEVCD_MCRCC_CTL2, rdata32);
+
+		/* Programm canvas1 */
+		WRITE_VREG(HEVCD_MPP_ANC_CANVAS_ACCCONFIG_ADDR,
+				   (16 << 8) | (1 << 1) | 0);
+		rdata32_2 = READ_VREG(HEVCD_MPP_ANC_CANVAS_DATA_ADDR);
+		rdata32_2 = rdata32_2 & 0xffff;
+		rdata32_2 = rdata32_2 | (rdata32_2 << 16);
+		if (rdata32 == rdata32_2 && l1_cnt > 1) {
+			rdata32_2 = READ_VREG(HEVCD_MPP_ANC_CANVAS_DATA_ADDR);
+			rdata32_2 = rdata32_2 & 0xffff;
+			rdata32_2 = rdata32_2 | (rdata32_2 << 16);
+		}
+		WRITE_VREG(HEVCD_MCRCC_CTL3, rdata32_2);
+	} else {		/* P-PIC */
+		WRITE_VREG(HEVCD_MPP_ANC_CANVAS_ACCCONFIG_ADDR,
+				   (0 << 8) | (1 << 1) | 0);
+		rdata32 = READ_VREG(HEVCD_MPP_ANC_CANVAS_DATA_ADDR);
+		rdata32 = rdata32 & 0xffff;
+		rdata32 = rdata32 | (rdata32 << 16);
+		WRITE_VREG(HEVCD_MCRCC_CTL2, rdata32);
+
+		if (l0_cnt == 1) {
+			WRITE_VREG(HEVCD_MCRCC_CTL3, rdata32);
+		} else {
+			/* Programm canvas1 */
+			rdata32 = READ_VREG(HEVCD_MPP_ANC_CANVAS_DATA_ADDR);
+			rdata32 = rdata32 & 0xffff;
+			rdata32 = rdata32 | (rdata32 << 16);
+			WRITE_VREG(HEVCD_MCRCC_CTL3, rdata32);
+		}
+	}
+	/* enable mcrcc progressive-mode */
+	WRITE_VREG(HEVCD_MCRCC_CTL1, 0xff0);
+}
+#endif
+
+static void config_title_hw(struct hevc_state_s *hevc, int sao_vb_size,
+							int sao_mem_unit)
+{
+	WRITE_VREG(HEVC_sao_mem_unit, sao_mem_unit);
+	WRITE_VREG(HEVC_SAO_ABV, hevc->work_space_buf->sao_abv.buf_start);
+	WRITE_VREG(HEVC_sao_vb_size, sao_vb_size);
+	WRITE_VREG(HEVC_SAO_VB, hevc->work_space_buf->sao_vb.buf_start);
+}
+
+static void config_mpred_hw(struct hevc_state_s *hevc)
+{
+	int i;
+	unsigned int data32;
+	struct PIC_s *cur_pic = hevc->cur_pic;
+	struct PIC_s *col_pic = hevc->col_pic;
+	int AMVP_MAX_NUM_CANDS_MEM = 3;
+	int AMVP_MAX_NUM_CANDS = 2;
+	int NUM_CHROMA_MODE = 5;
+	int DM_CHROMA_IDX = 36;
+	int above_ptr_ctrl = 0;
+	int buffer_linear = 1;
+	int cu_size_log2 = 3;
+
+	int mpred_mv_rd_start_addr;
+	//int mpred_curr_lcu_x;
+	//int mpred_curr_lcu_y;
+	int mpred_above_buf_start;
+	int mpred_mv_rd_ptr;
+	int mpred_mv_rd_ptr_p1;
+	int mpred_mv_rd_end_addr;
+	int MV_MEM_UNIT;
+	int mpred_mv_wr_ptr;
+	int *ref_poc_L0, *ref_poc_L1;
+
+	int above_en;
+	int mv_wr_en;
+	int mv_rd_en;
+	int col_isIntra;
+
+	if (hevc->slice_type != 2) {
+		above_en = 1;
+		mv_wr_en = 1;
+		mv_rd_en = 1;
+		col_isIntra = 0;
+	} else {
+		above_en = 1;
+		mv_wr_en = 1;
+		mv_rd_en = 0;
+		col_isIntra = 0;
+	}
+
+	if (col_pic == NULL) {
+		mpred_mv_rd_start_addr = cur_pic->mpred_mv_wr_start_addr;
+		col_isIntra = 1;
+	} else
+		mpred_mv_rd_start_addr = col_pic->mpred_mv_wr_start_addr;
+
+	MV_MEM_UNIT =
+		hevc->lcu_size_log2 == 6 ? 0x200 : hevc->lcu_size_log2 ==
+		5 ? 0x80 : 0x20;
+	mpred_mv_rd_ptr =
+		mpred_mv_rd_start_addr + (hevc->slice_addr * MV_MEM_UNIT);
+
+	mpred_mv_rd_ptr_p1 = mpred_mv_rd_ptr + MV_MEM_UNIT;
+	if (col_pic == NULL)
+		mpred_mv_rd_end_addr = mpred_mv_rd_start_addr + cur_pic->mv_size;
+	else
+		mpred_mv_rd_end_addr = mpred_mv_rd_start_addr + col_pic->mv_size;
+
+	mpred_above_buf_start = hevc->work_space_buf->mpred_above.buf_start;
+
+	mpred_mv_wr_ptr = cur_pic->mpred_mv_wr_start_addr +
+		(hevc->slice_addr * MV_MEM_UNIT);
+
+	if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR) {
+		hevc_print(hevc, 0,
+			"cur pic index %d, col_isIntra %d\n", cur_pic->index, col_isIntra);
+	}
+
+	WRITE_VREG(HEVC_MPRED_MV_WR_START_ADDR, cur_pic->mpred_mv_wr_start_addr);
+	WRITE_VREG(HEVC_MPRED_MV_RD_START_ADDR, mpred_mv_rd_start_addr);
+
+	data32 = ((hevc->lcu_x_num - hevc->tile_width_lcu) * MV_MEM_UNIT);
+	WRITE_VREG(HEVC_MPRED_MV_WR_ROW_JUMP, data32);
+	WRITE_VREG(HEVC_MPRED_MV_RD_ROW_JUMP, data32);
+
+	data32 = READ_VREG(HEVC_MPRED_CTRL0);
+	data32 = ((hevc->slice_type & 3) |
+			  (hevc->new_pic & 1) << 2 |
+			  (hevc->new_tile & 1) << 3 |
+			  (hevc->isNextSliceSegment  & 1)<< 4 |
+			  (hevc->TMVPFlag  & 1)<< 5 |
+			  (hevc->LDCFlag & 1) << 6 |
+			  (hevc->ColFromL0Flag & 1)<< 7 |
+			  (above_ptr_ctrl & 1)<< 8 |
+			  (above_en  & 1) << 9 |
+			  (mv_wr_en & 1) << 10 |
+			  (mv_rd_en  & 1)<< 11 |
+			  (col_isIntra & 1)<< 12 |
+			  (buffer_linear & 1)<< 13 |
+			  (hevc->LongTerm_Curr & 1) << 14 |
+			  (hevc->LongTerm_Col & 1) << 15 |
+			  (hevc->lcu_size_log2 & 0xf) << 16 |
+			  (cu_size_log2  & 0xf) << 20 | (hevc->plevel & 0x7) << 24);
+	data32 &=  ~(1<< 28);
+	WRITE_VREG(HEVC_MPRED_CTRL0, data32);
+
+	data32 = READ_VREG(HEVC_MPRED_CTRL1);
+	data32 = (hevc->MaxNumMergeCand |
+			AMVP_MAX_NUM_CANDS << 4 |
+			AMVP_MAX_NUM_CANDS_MEM << 8 |
+			NUM_CHROMA_MODE << 12 | DM_CHROMA_IDX << 16);
+	WRITE_VREG(HEVC_MPRED_CTRL1, data32);
+
+	data32 = (hevc->pic_w | hevc->pic_h << 16);
+	WRITE_VREG(HEVC_MPRED_PIC_SIZE, data32);
+
+	data32 = ((hevc->lcu_x_num - 1) | (hevc->lcu_y_num - 1) << 16);
+	WRITE_VREG(HEVC_MPRED_PIC_SIZE_LCU, data32);
+
+	data32 = (hevc->tile_start_lcu_x | hevc->tile_start_lcu_y << 16);
+	WRITE_VREG(HEVC_MPRED_TILE_START, data32);
+
+	data32 = (hevc->tile_width_lcu | hevc->tile_height_lcu << 16);
+	WRITE_VREG(HEVC_MPRED_TILE_SIZE_LCU, data32);
+
+	data32 = (hevc->RefNum_L0 | hevc->RefNum_L1 << 8 | 0);
+	WRITE_VREG(HEVC_MPRED_REF_NUM, data32);
+
+#ifdef SUPPORT_LONG_TERM_RPS
+	data32 = 0;
+	for (i = 0; i < hevc->RefNum_L0; i++) {
+		if (is_ref_long_term(hevc,
+			cur_pic->m_aiRefPOCList0[cur_pic->slice_idx][i]))
+			data32 = data32 | (1 << i);
+	}
+	for (i = 0; i < hevc->RefNum_L1; i++) {
+		if (is_ref_long_term(hevc,
+			cur_pic->m_aiRefPOCList1[cur_pic->slice_idx][i]))
+			data32 = data32 | (1 << (i + 16));
+	}
+	if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR) {
+		hevc_print(hevc, 0, "LongTerm_Ref 0x%x\n", data32);
+	}
+#else
+	data32 = hevc->LongTerm_Ref;
+#endif
+	WRITE_VREG(HEVC_MPRED_LT_REF, data32);
+
+	data32 = 0;
+	for (i = 0; i < hevc->RefNum_L0; i++)
+		data32 = data32 | (1 << i);
+	WRITE_VREG(HEVC_MPRED_REF_EN_L0, data32);
+
+	data32 = 0;
+	for (i = 0; i < hevc->RefNum_L1; i++)
+		data32 = data32 | (1 << i);
+	WRITE_VREG(HEVC_MPRED_REF_EN_L1, data32);
+
+	WRITE_VREG(HEVC_MPRED_CUR_POC, hevc->curr_POC);
+	if (col_pic != NULL)
+		WRITE_VREG(HEVC_MPRED_COL_POC, hevc->Col_POC);
+
+	/* below MPRED Ref_POC_xx_Lx registers must follow Ref_POC_xx_L0 ->
+	 *   Ref_POC_xx_L1 in pair write order!!!
+	 */
+	ref_poc_L0 = cur_pic->m_aiRefPOCList0[cur_pic->slice_idx];
+	ref_poc_L1 = cur_pic->m_aiRefPOCList1[cur_pic->slice_idx];
+
+	WRITE_VREG(HEVC_MPRED_L0_REF00_POC, ref_poc_L0[0]);
+	WRITE_VREG(HEVC_MPRED_L1_REF00_POC, ref_poc_L1[0]);
+
+	WRITE_VREG(HEVC_MPRED_L0_REF01_POC, ref_poc_L0[1]);
+	WRITE_VREG(HEVC_MPRED_L1_REF01_POC, ref_poc_L1[1]);
+
+	WRITE_VREG(HEVC_MPRED_L0_REF02_POC, ref_poc_L0[2]);
+	WRITE_VREG(HEVC_MPRED_L1_REF02_POC, ref_poc_L1[2]);
+
+	WRITE_VREG(HEVC_MPRED_L0_REF03_POC, ref_poc_L0[3]);
+	WRITE_VREG(HEVC_MPRED_L1_REF03_POC, ref_poc_L1[3]);
+
+	WRITE_VREG(HEVC_MPRED_L0_REF04_POC, ref_poc_L0[4]);
+	WRITE_VREG(HEVC_MPRED_L1_REF04_POC, ref_poc_L1[4]);
+
+	WRITE_VREG(HEVC_MPRED_L0_REF05_POC, ref_poc_L0[5]);
+	WRITE_VREG(HEVC_MPRED_L1_REF05_POC, ref_poc_L1[5]);
+
+	WRITE_VREG(HEVC_MPRED_L0_REF06_POC, ref_poc_L0[6]);
+	WRITE_VREG(HEVC_MPRED_L1_REF06_POC, ref_poc_L1[6]);
+
+	WRITE_VREG(HEVC_MPRED_L0_REF07_POC, ref_poc_L0[7]);
+	WRITE_VREG(HEVC_MPRED_L1_REF07_POC, ref_poc_L1[7]);
+
+	WRITE_VREG(HEVC_MPRED_L0_REF08_POC, ref_poc_L0[8]);
+	WRITE_VREG(HEVC_MPRED_L1_REF08_POC, ref_poc_L1[8]);
+
+	WRITE_VREG(HEVC_MPRED_L0_REF09_POC, ref_poc_L0[9]);
+	WRITE_VREG(HEVC_MPRED_L1_REF09_POC, ref_poc_L1[9]);
+
+	WRITE_VREG(HEVC_MPRED_L0_REF10_POC, ref_poc_L0[10]);
+	WRITE_VREG(HEVC_MPRED_L1_REF10_POC, ref_poc_L1[10]);
+
+	WRITE_VREG(HEVC_MPRED_L0_REF11_POC, ref_poc_L0[11]);
+	WRITE_VREG(HEVC_MPRED_L1_REF11_POC, ref_poc_L1[11]);
+
+	WRITE_VREG(HEVC_MPRED_L0_REF12_POC, ref_poc_L0[12]);
+	WRITE_VREG(HEVC_MPRED_L1_REF12_POC, ref_poc_L1[12]);
+
+	WRITE_VREG(HEVC_MPRED_L0_REF13_POC, ref_poc_L0[13]);
+	WRITE_VREG(HEVC_MPRED_L1_REF13_POC, ref_poc_L1[13]);
+
+	WRITE_VREG(HEVC_MPRED_L0_REF14_POC, ref_poc_L0[14]);
+	WRITE_VREG(HEVC_MPRED_L1_REF14_POC, ref_poc_L1[14]);
+
+	WRITE_VREG(HEVC_MPRED_L0_REF15_POC, ref_poc_L0[15]);
+	WRITE_VREG(HEVC_MPRED_L1_REF15_POC, ref_poc_L1[15]);
+
+	if (hevc->new_pic) {
+		WRITE_VREG(HEVC_MPRED_ABV_START_ADDR, mpred_above_buf_start);
+		WRITE_VREG(HEVC_MPRED_MV_WPTR, mpred_mv_wr_ptr);
+		/* WRITE_VREG(HEVC_MPRED_MV_RPTR,mpred_mv_rd_ptr); */
+		WRITE_VREG(HEVC_MPRED_MV_RPTR, mpred_mv_rd_start_addr);
+	} else if (!hevc->isNextSliceSegment) {
+		/* WRITE_VREG(HEVC_MPRED_MV_RPTR,mpred_mv_rd_ptr_p1); */
+		WRITE_VREG(HEVC_MPRED_MV_RPTR, mpred_mv_rd_ptr);
+	}
+
+	WRITE_VREG(HEVC_MPRED_MV_RD_END_ADDR, mpred_mv_rd_end_addr);
+}
+
+static void config_sao_hw(struct hevc_state_s *hevc, union param_u *params)
+{
+	unsigned int data32, data32_2;
+	int misc_flag0 = hevc->misc_flag0;
+	int slice_deblocking_filter_disabled_flag = 0;
+
+	int mc_buffer_size_u_v =
+		(hevc->lcu_total * hevc->lcu_size * hevc->lcu_size) >> 1;
+	int mc_buffer_size_u_v_h = (mc_buffer_size_u_v + 0xffff) >> 16;
+	struct PIC_s *cur_pic = hevc->cur_pic;
+	int dw_mode = get_double_write_mode(hevc);
+#ifdef OW_TRIPLE_WRITE
+	int tw_mode = get_triple_write_mode(hevc);
+#endif
+
+	data32 = READ_VREG(HEVC_SAO_CTRL0);
+	data32 &= (~0xf);
+	data32 |= hevc->lcu_size_log2;
+	WRITE_VREG(HEVC_SAO_CTRL0, data32);
+
+	data32 = (hevc->pic_w | hevc->pic_h << 16);
+	WRITE_VREG(HEVC_SAO_PIC_SIZE, data32);
+
+	data32 = ((hevc->lcu_x_num - 1) | (hevc->lcu_y_num - 1) << 16);
+	WRITE_VREG(HEVC_SAO_PIC_SIZE_LCU, data32);
+
+	if (hevc->new_pic) {
+		WRITE_VREG(HEVC_SAO_Y_START_ADDR, 0xffffffff);
+#ifdef OW_TRIPLE_WRITE
+		if (is_support_triple_write())
+			WRITE_VREG(HEVC_SAO_Y_START_ADDR3, 0xffffffff);
+#endif
+	}
+#ifdef LOSLESS_COMPRESS_MODE
+/*SUPPORT_10BIT*/
+	if ((get_cpu_major_id() != AM_MESON_CPU_MAJOR_ID_S1A) &&
+		((dw_mode & 0x10) == 0)) {
+
+		if ((get_cpu_major_id() >= AM_MESON_CPU_MAJOR_ID_T7) &&
+			(get_cpu_major_id() != AM_MESON_CPU_MAJOR_ID_TXHD2))
+			WRITE_VREG(HEVC_SAO_CTRL26, 0);
+
+		data32 = READ_VREG(HEVC_SAO_CTRL5);
+		data32 &= (~(0xff << 16));
+		if (((dw_mode & 0xf) == 8) ||
+			((dw_mode & 0xf) == 9)) {
+			data32 |= (0xff << 16);
+			WRITE_VREG(HEVC_SAO_CTRL5, data32);
+			WRITE_VREG(HEVC_SAO_CTRL26, 0xf);
+		} else {
+			if ((dw_mode & 0xf) == 2 ||
+				(dw_mode & 0xf) == 3)
+				data32 |= (0xff<<16);
+			else if ((dw_mode & 0xf) == 4 ||
+				(dw_mode & 0xf) == 5)
+				data32 |= (0x33<<16);
+
+			if (hevc->mem_saving_mode == 1)
+				data32 |= (1 << 9);
+			else
+				data32 &= ~(1 << 9);
+			if (workaround_enable & 1)
+				data32 |= (1 << 7);
+			WRITE_VREG(HEVC_SAO_CTRL5, data32);
+		}
+	} else if (dw_mode & 0x10) {
+		/*[23:22] dw_v1_ctrl
+		 *[21:20] dw_v0_ctrl
+		 *[19:18] dw_h1_ctrl
+		 *[17:16] dw_h0_ctrl
+		 */
+		data32 = READ_VREG(HEVC_SAO_CTRL5);
+		/*set them all 0 for H265_NV21 (no down-scale)*/
+		data32 &= ~(0xff << 16);
+		WRITE_VREG(HEVC_SAO_CTRL5, data32);
+	}
+	data32 = cur_pic->mc_y_adr;
+	if (dw_mode && ((dw_mode & 0x20) == 0))
+		WRITE_VREG(HEVC_SAO_Y_START_ADDR, cur_pic->dw_y_adr);
+
+#ifdef OW_TRIPLE_WRITE
+	if (tw_mode)
+		WRITE_VREG(HEVC_SAO_Y_START_ADDR3, cur_pic->tw_y_adr);
+#endif
+
+	if ((dw_mode & 0x10) == 0)
+		WRITE_VREG(HEVC_CM_BODY_START_ADDR, data32);
+
+	if (hevc->mmu_enable)
+		WRITE_VREG(HEVC_CM_HEADER_START_ADDR, cur_pic->header_adr);
+#ifdef H265_10B_MMU_DW
+	if (hevc->dw_mmu_enable) {
+		WRITE_VREG(HEVC_SAO_Y_START_ADDR, 0);
+		WRITE_VREG(HEVC_SAO_C_START_ADDR, 0);
+		WRITE_VREG(HEVC_CM_HEADER_START_ADDR2, cur_pic->header_dw_adr);
+	}
+#endif
+#else
+	data32 = cur_pic->mc_y_adr;
+	WRITE_VREG(HEVC_SAO_Y_START_ADDR, data32);
+#ifdef OW_TRIPLE_WRITE
+	if (tw_mode)
+		WRITE_VREG(HEVC_SAO_Y_START_ADDR3, data32);
+#endif
+#endif  /* LOSLESS_COMPRESS_MODE */
+
+	data32 = mc_buffer_size_u_v_h << (16 + 1 + is_dw_p010(hevc));
+	WRITE_VREG(HEVC_SAO_Y_LENGTH, data32);
+
+#ifdef OW_TRIPLE_WRITE
+	if (tw_mode) {
+		data32 = mc_buffer_size_u_v_h << (16 + 1 + is_tw_p010(hevc));
+		WRITE_VREG(HEVC_SAO_Y_LENGTH3, data32);
+	}
+#endif
+
+#ifdef LOSLESS_COMPRESS_MODE
+/*SUPPORT_10BIT*/
+	if (dw_mode && ((dw_mode & 0x20) == 0))
+		WRITE_VREG(HEVC_SAO_C_START_ADDR, cur_pic->dw_u_v_adr);
+#ifdef OW_TRIPLE_WRITE
+	if (tw_mode)
+		WRITE_VREG(HEVC_SAO_C_START_ADDR3, cur_pic->tw_u_v_adr);
+#endif
+
+#else
+	data32 = cur_pic->mc_u_v_adr;
+	WRITE_VREG(HEVC_SAO_C_START_ADDR, data32);
+#ifdef OW_TRIPLE_WRITE
+	if (tw_mode)
+		WRITE_VREG(HEVC_SAO_C_START_ADDR3, data32);
+#endif
+#endif	/* LOSLESS_COMPRESS_MODE */
+
+	data32 = mc_buffer_size_u_v_h << (16 + is_dw_p010(hevc));
+	WRITE_VREG(HEVC_SAO_C_LENGTH, data32);
+
+#ifdef OW_TRIPLE_WRITE
+	if (tw_mode) {
+		data32 = mc_buffer_size_u_v_h << (16 + is_tw_p010(hevc));
+		WRITE_VREG(HEVC_SAO_C_LENGTH3 ,data32);
+
+		if (debug & AVBCD_DEBUG_REG) {
+			hevc_print(hevc, 0,"triple write SAO_Y_ADDR3 %x, SAO_Y_LENGTH3 %x, SAO_C_ADDR3 %x, SAO_C_LENGTH3 %x\n",
+				READ_VREG(HEVC_SAO_Y_START_ADDR3), READ_VREG(HEVC_SAO_Y_LENGTH3),
+				READ_VREG(HEVC_SAO_C_START_ADDR3), READ_VREG(HEVC_SAO_C_LENGTH3));
+		}
+	}
+#endif
+
+#ifdef LOSLESS_COMPRESS_MODE
+/*SUPPORT_10BIT*/
+	if (dw_mode && ((dw_mode & 0x20) == 0)) {
+		WRITE_VREG(HEVC_SAO_Y_WPTR, cur_pic->dw_y_adr);
+		WRITE_VREG(HEVC_SAO_C_WPTR, cur_pic->dw_u_v_adr);
+	}
+#else
+	/* multi tile to do... */
+	data32 = cur_pic->mc_y_adr;
+	WRITE_VREG(HEVC_SAO_Y_WPTR, data32);
+
+	data32 = cur_pic->mc_u_v_adr;
+	WRITE_VREG(HEVC_SAO_C_WPTR, data32);
+#endif
+
+#ifdef USE_NV21_EXTRA_BUF
+	if (get_cpu_major_id() == AM_MESON_CPU_MAJOR_ID_S1A && is_10bit_depth(hevc)) {
+		WRITE_VREG(HEVC_SAO_Y2_START_ADDR, cur_pic->ext_y_adr);
+		WRITE_VREG(HEVC_SAO_Y2_LENGTH, mc_buffer_size_u_v_h << 16);
+		WRITE_VREG(HEVC_SAO_C2_START_ADDR, cur_pic->ext_uv_adr);
+		WRITE_VREG(HEVC_SAO_C2_LENGTH, mc_buffer_size_u_v_h << 15);
+	}
+#endif
+	/* DBLK CONFIG HERE */
+	if (hevc->new_pic) {
+		if (get_cpu_major_id() >= AM_MESON_CPU_MAJOR_ID_G12A) {
+			if ((get_cpu_major_id() >= AM_MESON_CPU_MAJOR_ID_SM1) &&
+				(get_cpu_major_id() != AM_MESON_CPU_MAJOR_ID_TXHD2))
+				data32 = (0xff << 8) | (0x0  << 0);
+			else
+				data32 = (0x57 << 8) |  /* 1st/2nd write both enable*/
+					(0x0  << 0);   /* h265 video format*/
+
+			if (hevc->pic_w >= 1280)
+				data32 |= (0x1 << 4); /*dblk pipeline mode=1 for performance*/
+
+			if (get_cpu_major_id() != AM_MESON_CPU_MAJOR_ID_S1A) {
+				data32 &= (~0x300); /*[8]:first write enable (compress)  [9]:double write enable (uncompress)*/
+				if (dw_mode == 0)
+					data32 |= (0x1 << 8); /*enable first write*/
+				else if (dw_mode == 0x10)
+					data32 |= (0x1 << 9); /*double write only*/
+				else
+					data32 |= ((0x1 << 8)  |(0x1 << 9));
+			}
+			WRITE_VREG(HEVC_DBLK_CFGB, data32);
+			hevc_print(hevc, AVBCD_DEBUG_BUFMGR_MORE,
+				"[DBLK DEBUG] HEVC1 CFGB : 0x%x\n", data32);
+		}
+		data32 = (hevc->pic_w | hevc->pic_h << 16);
+		WRITE_VREG(HEVC_DBLK_CFG2, data32);
+
+		if ((misc_flag0 >> PCM_ENABLE_FLAG_BIT) & 0x1) {
+			data32 =((misc_flag0 >> PCM_LOOP_FILTER_DISABLED_FLAG_BIT) & 0x1) << 3;
+		} else
+			data32 = 0;
+		data32 |=
+			(((params->p.pps_cb_qp_offset & 0x1f) << 4) |
+			 ((params->p.pps_cr_qp_offset
+			   & 0x1f) << 9));
+		data32 |= (hevc->lcu_size == 64) ? 0 : ((hevc->lcu_size == 32) ? 1 : 2);
+		if ((get_cpu_major_id() == AM_MESON_CPU_MAJOR_ID_T6W) ||
+			(get_cpu_major_id() >= AM_MESON_CPU_MAJOR_ID_S6))
+			data32 |= (0x3 << 20);
+		else
+			data32 |= (hevc->pic_w <= 64) ? (1 << 20) : 0;
+		WRITE_VREG(HEVC_DBLK_CFG1, data32);
+
+		if ((get_cpu_major_id() >= AM_MESON_CPU_MAJOR_ID_G12A) &&
+			(get_cpu_major_id() != AM_MESON_CPU_MAJOR_ID_T6W) &&
+			(get_cpu_major_id() < AM_MESON_CPU_MAJOR_ID_S6)) {
+				data32 = 1 << 28; /* Debug only: sts1 chooses dblk_main*/
+				WRITE_VREG(HEVC_DBLK_STS1 + 4, data32); /* 0x3510 */
+				hevc_print(hevc, AVBCD_DEBUG_BUFMGR_MORE,
+					"[DBLK DEBUG] HEVC1 STS1 : 0x%x\n",
+					data32);
+		}
+	}
+
+	/* m8baby test1902 */
+	data32 = READ_VREG(HEVC_SAO_CTRL1);
+	data32 &= (~0x3000);
+	/* [13:12] axi_aformat, 0-Linear, 1-32x32, 2-64x32 */
+	data32 |= (hevc->mem_map_mode << 12);
+	data32 &= (~0xff0);
+#ifdef H265_10B_MMU_DW
+	if (hevc->dw_mmu_enable == 0)
+		data32 |= ((hevc->endian >> 8) & 0xfff);
+#else
+	data32 |= ((hevc->endian >> 8) & 0xfff);	/* data32 |= 0x670; Big-Endian per 64-bit */
+#endif
+	data32 &= (~0x3); /*[1]:dw_disable [0]:cm_disable*/
+	if (dw_mode == 0)
+		data32 |= 0x2; /*disable double write*/
+	else if (dw_mode & 0x10)
+		data32 |= 0x1; /*disable cm*/
+
+	data32 &= (~(3 << 14));
+	if (is_hevc_align32(hevc->mem_map_mode)) {
+		data32 |= (1 << 14);
+	} else {
+		data32 |= (2 << 14);
+	}
+	/*
+	*  [31:24] ar_fifo1_axi_thread
+	*  [23:16] ar_fifo0_axi_thread
+	*  [15:14] axi_linealign, 0-16bytes, 1-32bytes, 2-64bytes
+	*  [13:12] axi_aformat, 0-Linear, 1-32x32, 2-64x32
+	*  [11:08] axi_lendian_C
+	*  [07:04] axi_lendian_Y
+	*  [3]     reserved
+	*  [2]     clk_forceon
+	*  [1]     dw_disable:disable double write output
+	*  [0]     cm_disable:disable compress output
+	*/
+	WRITE_VREG(HEVC_SAO_CTRL1, data32);
+
+#ifdef P010_ENABLE
+	if (is_support_p010_mode()) {
+		data32 = READ_VREG(HEVC_SAO_CTRL3);
+		if (is_dw_p010(hevc)) {
+			WRITE_VREG_BITS(HEVC_SAO_CTRL8, 8, 24, 4);  /*[24:27] set 4'b1000, shift 10bit data to MSB*/
+			data32 |= (1 << 1);
+		} else {
+			data32 &= ~(1 << 1);
+		}
+		WRITE_VREG(HEVC_SAO_CTRL3, data32);
+	}
+#endif
+
+#ifdef OW_TRIPLE_WRITE
+	if (tw_mode) {
+		data32 = READ_VREG(HEVC_SAO_CTRL31);
+		data32 &= ~0xfff;
+		if ((tw_mode == 2) || (tw_mode == 3)) {
+			data32 |= ((0xf << 6) | 0xf);	//1:4
+		} else if ((tw_mode == 4) || (tw_mode == 5)) {
+			data32 |= ((0x3 << 6) | 0x3);	//1:2
+		} else if ((tw_mode == 8) || (tw_mode == 9)) {
+			data32 |= ((0x3f << 6) | 0x3f);
+		}
+		WRITE_VREG(HEVC_SAO_CTRL31, data32);
+
+		data32 = READ_VREG(HEVC_SAO_CTRL32);
+		data32 &= (~0xfff); /* clr endian, blkmod and align */
+		data32 |= ((hevc->endian >> 12) & 0xff);
+		data32 |= ((hevc->mem_map_mode & 0x3) << 8);
+		/* Linear_LineAlignment 00:16byte 01:32byte 10:64byte */
+		data32 |= (2 << 10);
+		WRITE_VREG(HEVC_SAO_CTRL32, data32);
+
+		data32 = READ_VREG(HEVC_SAO_CTRL3);
+		data32 |= (1 << 2);
+#ifdef P010_ENABLE
+		if (is_tw_p010(hevc)) {
+			WRITE_VREG_BITS(HEVC_SAO_CTRL8, 0x8, 28, 4);  /*[28:31] set 4'b1000, shift 10bit data to MSB*/
+			data32 |= (1 << 3);
+		} else {
+			data32 &= ~(1 << 3);
+		}
+#endif
+		WRITE_VREG(HEVC_SAO_CTRL3, data32);
+
+		if (debug & AVBCD_DEBUG_REG) {
+			hevc_print(hevc, 0, "HEVC_SAO_CTRL3 %x, HEVC_SAO_CTRL31 %x, HEVC_SAO_CTRL32 %x\n",
+				READ_VREG(HEVC_SAO_CTRL3), READ_VREG(HEVC_SAO_CTRL31), READ_VREG(HEVC_SAO_CTRL32));
+		}
+	}
+#endif
+
+	data32 = READ_VREG(HEVCD_IPP_AXIIF_CONFIG);
+	data32 &= (~0x30);
+	/* [5:4]    -- address_format 00:linear 01:32x32 10:64x32 */
+	data32 |= (hevc->mem_map_mode << 4);
+	data32 &= (~0xF);
+	data32 |= (hevc->endian & 0xf);  /* valid only when double write only */
+
+	data32 &= (~(3 << 8));
+	if (is_hevc_align32(hevc->mem_map_mode)) {
+		data32 |= (1 << 8);
+	} else {
+		data32 |= (2 << 8);
+	}
+
+	//if (!vdec->avbc_info.format || vdec->avbc_info.format == AML_PIX_FMT_NV12)
+	SET_VREG_MASK(HEVCD_IPP_AXIIF_CONFIG, 1 << 12);
+	/*
+	* [3:0]   little_endian
+	* [5:4]   address_format 00:linear 01:32x32 10:64x32
+	* [7:6]   reserved
+	* [9:8]   Linear_LineAlignment 00:16byte 01:32byte 10:64byte
+	* [11:10] reserved
+	* [12]    CbCr_byte_swap
+	* [31:13] reserved
+	*/
+	if (dw_mode & 0x10) {
+		if ((get_cpu_major_id() == AM_MESON_CPU_MAJOR_ID_S1A) ||
+			(get_cpu_major_id() == AM_MESON_CPU_MAJOR_ID_T6W) ||
+			(get_cpu_major_id() >= AM_MESON_CPU_MAJOR_ID_S6)) {
+			data32 &= ~(0x3ff << 13);
+			data32 |= ((hevc->endian & 0x1f) << 13) | ((hevc->endian & 0x1f) << 18);
+		}
+	}
+	WRITE_VREG(HEVCD_IPP_AXIIF_CONFIG, data32);
+
+	hevc_print_cont(hevc, AVBCD_DEBUG_BUFMGR, "HEVCD_IPP_AXIIF_CONFIG 0x%x\n", data32);
+
+	data32 = 0;
+	data32_2 = READ_VREG(HEVC_SAO_CTRL0);
+	data32_2 &= (~0x300);
+
+	if (hevc->tile_enabled) {
+		data32 |=
+			((misc_flag0 >> LOOP_FILER_ACROSS_TILES_ENABLED_FLAG_BIT) & 0x1) << 0;
+		data32_2 |=
+			((misc_flag0 >> LOOP_FILER_ACROSS_TILES_ENABLED_FLAG_BIT) & 0x1) << 8;
+	}
+	slice_deblocking_filter_disabled_flag = (misc_flag0 >>
+			SLICE_DEBLOCKING_FILTER_DISABLED_FLAG_BIT) & 0x1;
+	if ((misc_flag0 & (1 << DEBLOCKING_FILTER_OVERRIDE_ENABLED_FLAG_BIT))
+		&& (misc_flag0 & (1 << DEBLOCKING_FILTER_OVERRIDE_FLAG_BIT))) {
+		data32 |= slice_deblocking_filter_disabled_flag << 2;
+		if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR)
+			hevc_print_cont(hevc, 0, "(1,%x)", data32);
+		if (!slice_deblocking_filter_disabled_flag) {
+			data32 |= (params->p.slice_beta_offset_div2 & 0xf) << 3;
+			data32 |= (params->p.slice_tc_offset_div2 & 0xf) << 7;
+			if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR)
+				hevc_print_cont(hevc, 0, "(2,%x)", data32);
+		}
+	} else {
+		data32 |=
+			((misc_flag0 >> PPS_DEBLOCKING_FILTER_DISABLED_FLAG_BIT) & 0x1) << 2;
+		if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR)
+			hevc_print_cont(hevc, 0, "(3,%x)", data32);
+		if (((misc_flag0 >> PPS_DEBLOCKING_FILTER_DISABLED_FLAG_BIT) & 0x1) == 0) {
+			data32 |= (params->p.pps_beta_offset_div2 & 0xf) << 3;
+			data32 |= (params->p.pps_tc_offset_div2 & 0xf) << 7;
+			if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR)
+				hevc_print_cont(hevc, 0, "(4,%x)", data32);
+		}
+	}
+	if ((misc_flag0 & (1 << PPS_LOOP_FILTER_ACROSS_SLICES_ENABLED_FLAG_BIT))
+		&& ((misc_flag0 & (1 << SLICE_SAO_LUMA_FLAG_BIT))
+			|| (misc_flag0 & (1 << SLICE_SAO_CHROMA_FLAG_BIT))
+			|| (!slice_deblocking_filter_disabled_flag))) {
+		data32 |=
+			((misc_flag0 >> SLICE_LOOP_FILTER_ACROSS_SLICES_ENABLED_FLAG_BIT) & 0x1) << 1;
+		data32_2 |=
+			((misc_flag0 >> SLICE_LOOP_FILTER_ACROSS_SLICES_ENABLED_FLAG_BIT) & 0x1) << 9;
+		if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR)
+			hevc_print_cont(hevc, 0, "(5,%x)\n", data32);
+	} else {
+		data32 |=
+			((misc_flag0 >> PPS_LOOP_FILTER_ACROSS_SLICES_ENABLED_FLAG_BIT) & 0x1) << 1;
+		data32_2 |=
+			((misc_flag0 >> PPS_LOOP_FILTER_ACROSS_SLICES_ENABLED_FLAG_BIT) & 0x1) << 9;
+		if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR)
+			hevc_print_cont(hevc, 0, "(6,%x)\n", data32);
+	}
+	WRITE_VREG(HEVC_DBLK_CFG9, data32);
+	WRITE_VREG(HEVC_SAO_CTRL0, data32_2);
+}
+
+static void config_avbcd(struct hevc_state_s *hevc)
+{
+	unsigned int data32;
+	int nv21_data32 = 0;
+	int mb_width;
+	struct vdec_s *vdec = hw_to_vdec(hevc);
+	struct PIC_s *cur_pic = hevc->cur_pic;
+	int dw_mode = hevc->double_write_mode;
+
+	mb_width = (hevc->pic_w + 15) / 16;
+
+	hevc->lcu_size_log2 = 0x6;
+
+	data32 = READ_VREG(HEVC_SAO_CTRL0);
+	data32 &= (~0xf);
+	data32 |= hevc->lcu_size_log2;
+	WRITE_VREG(HEVC_SAO_CTRL0, data32);
+
+	data32 = (hevc->pic_w | hevc->pic_h << 16);
+	WRITE_VREG(HEVC_SAO_PIC_SIZE, data32);
+
+	data32 = ((hevc->lcu_x_num - 1) | (hevc->lcu_y_num - 1) << 16);
+	WRITE_VREG(HEVC_SAO_PIC_SIZE_LCU, data32);
+
+	WRITE_VREG(HEVC_SAO_Y_START_ADDR, 0xffffffff);
+
+#ifdef LOSLESS_COMPRESS_MODE
+/*SUPPORT_10BIT*/
+	if ((get_cpu_major_id() != AM_MESON_CPU_MAJOR_ID_S1A) &&
+		((dw_mode & 0x10) == 0)) {
+
+		if ((get_cpu_major_id() >= AM_MESON_CPU_MAJOR_ID_T7) &&
+			(get_cpu_major_id() != AM_MESON_CPU_MAJOR_ID_TXHD2))
+			WRITE_VREG(HEVC_SAO_CTRL26, 0);
+
+		data32 = READ_VREG(HEVC_SAO_CTRL5);
+		data32 &= (~(0xff << 16));
+		if (((dw_mode & 0xf) == 8) ||
+			((dw_mode & 0xf) == 9)) {
+			data32 |= (0xff << 16);
+			WRITE_VREG(HEVC_SAO_CTRL5, data32);
+			WRITE_VREG(HEVC_SAO_CTRL26, 0xf);
+		} else {
+			if ((dw_mode & 0xf) == 2 ||
+				(dw_mode & 0xf) == 3)
+				data32 |= (0xff<<16);
+			else if ((dw_mode & 0xf) == 4 ||
+				(dw_mode & 0xf) == 5)
+				data32 |= (0x33<<16);
+
+			if (hevc->mem_saving_mode == 1)
+				data32 |= (1 << 9);
+			else
+				data32 &= ~(1 << 9);
+			if (workaround_enable & 1)
+				data32 |= (1 << 7);
+			WRITE_VREG(HEVC_SAO_CTRL5, data32);
+		}
+	} else if (dw_mode & 0x10) {
+		/*[23:22] dw_v1_ctrl
+		 *[21:20] dw_v0_ctrl
+		 *[19:18] dw_h1_ctrl
+		 *[17:16] dw_h0_ctrl
+		 */
+		data32 = READ_VREG(HEVC_SAO_CTRL5);
+		/*set them all 0 for H265_NV21 (no down-scale)*/
+		data32 &= ~(0xff << 16);
+		WRITE_VREG(HEVC_SAO_CTRL5, data32);
+	}
+	data32 = cur_pic->mc_y_adr;
+	if (dw_mode && ((dw_mode & 0x20) == 0))
+		WRITE_VREG(HEVC_SAO_Y_START_ADDR, cur_pic->dw_y_adr);
+
+	if ((dw_mode & 0x10) == 0)
+		WRITE_VREG(HEVC_CM_BODY_START_ADDR, data32);
+
+	if (hevc->mmu_enable)
+		WRITE_VREG(HEVC_CM_HEADER_START_ADDR, cur_pic->header_adr);
+#else
+	data32 = cur_pic->mc_y_adr;
+	WRITE_VREG(HEVC_SAO_Y_START_ADDR, data32);
+#endif  /* LOSLESS_COMPRESS_MODE */
+
+	data32 = hevc->stride * ALIGN(hevc->pic_h, 64);
+	WRITE_VREG(HEVC_SAO_Y_LENGTH, data32);
+
+#ifdef LOSLESS_COMPRESS_MODE
+/*SUPPORT_10BIT*/
+	if (dw_mode && ((dw_mode & 0x20) == 0))
+		WRITE_VREG(HEVC_SAO_C_START_ADDR, cur_pic->dw_u_v_adr);
+#else
+	data32 = cur_pic->mc_u_v_adr;
+	WRITE_VREG(HEVC_SAO_C_START_ADDR, data32);
+#endif	/* LOSLESS_COMPRESS_MODE */
+
+	data32 = hevc->stride * ALIGN(hevc->pic_h, 64) / 2;
+	WRITE_VREG(HEVC_SAO_C_LENGTH, data32);
+
+#ifdef LOSLESS_COMPRESS_MODE
+/*SUPPORT_10BIT*/
+	if (dw_mode && ((dw_mode & 0x20) == 0)) {
+		WRITE_VREG(HEVC_SAO_Y_WPTR, cur_pic->dw_y_adr);
+		WRITE_VREG(HEVC_SAO_C_WPTR, cur_pic->dw_u_v_adr);
+	}
+#else
+	/* multi tile to do... */
+	data32 = cur_pic->mc_y_adr;
+	WRITE_VREG(HEVC_SAO_Y_WPTR, data32);
+
+	data32 = cur_pic->mc_u_v_adr;
+	WRITE_VREG(HEVC_SAO_C_WPTR, data32);
+#endif
+
+	data32 = (hevc->pic_w | hevc->pic_h << 16);
+	WRITE_VREG(HEVC_DBLK_CFG2, data32);
+
+	if (vdec->avbc_info.bitdepth_src == 10)
+		WRITE_VREG(HEVC_DBLK_CFG1, 0xa << 16);
+
+	/* m8baby test1902 */
+	data32 = READ_VREG(HEVC_SAO_CTRL1);
+	data32 &= (~0x3000);
+	/* [13:12] axi_aformat, 0-Linear, 1-32x32, 2-64x32 */
+	data32 |= (hevc->mem_map_mode << 12);
+	data32 &= (~0xff0);
+#ifdef H265_10B_MMU_DW
+	if (hevc->dw_mmu_enable == 0)
+		data32 |= ((hevc->endian >> 8) & 0xfff);
+#else
+	data32 |= ((hevc->endian >> 8) & 0xfff);	/* data32 |= 0x670; Big-Endian per 64-bit */
+#endif
+	data32 &= (~0x3); /*[1]:dw_disable [0]:cm_disable*/
+	if (dw_mode == 0)
+		data32 |= 0x2; /*disable double write*/
+	else if (dw_mode & 0x10)
+		data32 |= 0x1; /*disable cm*/
+
+	data32 &= (~(3 << 14));
+	if (is_hevc_align32(hevc->mem_map_mode)) {
+		data32 |= (1 << 14);
+	} else {
+		data32 |= (2 << 14);
+	}
+	/*
+	*  [31:24] ar_fifo1_axi_thread
+	*  [23:16] ar_fifo0_axi_thread
+	*  [15:14] axi_linealign, 0-16bytes, 1-32bytes, 2-64bytes
+	*  [13:12] axi_aformat, 0-Linear, 1-32x32, 2-64x32
+	*  [11:08] axi_lendian_C
+	*  [07:04] axi_lendian_Y
+	*  [3]     reserved
+	*  [2]     clk_forceon
+	*  [1]     dw_disable:disable double write output
+	*  [0]     cm_disable:disable compress output
+	*/
+	WRITE_VREG(HEVC_SAO_CTRL1, data32);
+
+#ifdef P010_ENABLE
+	if (is_support_p010_mode()) {
+		data32 = READ_VREG(HEVC_SAO_CTRL3);
+		if (is_dw_p010(hevc)) {
+			WRITE_VREG_BITS(HEVC_SAO_CTRL8, 8, 24, 4);  /*[24:27] set 4'b1000, shift 10bit data to MSB*/
+			data32 |= (1 << 1);
+		} else {
+			data32 &= ~(1 << 1);
+		}
+		WRITE_VREG(HEVC_SAO_CTRL3, data32);
+	}
+#endif
+
+	data32 = READ_VREG(HEVCD_IPP_AXIIF_CONFIG);
+	data32 &= (~0x30);
+	/* [5:4]    -- address_format 00:linear 01:32x32 10:64x32 */
+	data32 |= (hevc->mem_map_mode << 4);
+	data32 &= (~0xF);
+	data32 |= (hevc->endian & 0xf);  /* valid only when double write only */
+
+	data32 &= (~(3 << 8));
+	if (is_hevc_align32(hevc->mem_map_mode)) {
+		data32 |= (1 << 8);
+	} else {
+		data32 |= (2 << 8);
+	}
+
+	SET_VREG_MASK(HEVCD_IPP_AXIIF_CONFIG, 1 << 12);
+	/*
+	* [3:0]   little_endian
+	* [5:4]   address_format 00:linear 01:32x32 10:64x32
+	* [7:6]   reserved
+	* [9:8]   Linear_LineAlignment 00:16byte 01:32byte 10:64byte
+	* [11:10] reserved
+	* [12]    CbCr_byte_swap
+	* [31:13] reserved
+	*/
+	if (dw_mode & 0x10) {
+		if ((get_cpu_major_id() == AM_MESON_CPU_MAJOR_ID_S1A) ||
+			(get_cpu_major_id() >= AM_MESON_CPU_MAJOR_ID_S6)) {
+			data32 &= ~(0x3ff << 13);
+			data32 |= ((hevc->endian & 0x1f) << 13) | ((hevc->endian & 0x1f) << 18);
+		}
+	}
+	WRITE_VREG(HEVCD_IPP_AXIIF_CONFIG, data32);
+
+	hevc_print_cont(hevc, AVBCD_DEBUG_BUFMGR, "HEVCD_IPP_AXIIF_CONFIG 0x%x\n", data32);
+
+#if defined(DOS_REGISTERS_V2) || defined(DOS_REGISTERS_V3)
+	WRITE_VREG(HEVC_SAO_PIC_DONE_RESET, 1);//pic_done_reset
+	WRITE_VREG(HEVC_SAO_PIC_DONE_RESET, 0);
+#endif
+	WRITE_VREG(HEVC_SAO_TILE_START, 0);
+
+	WRITE_VREG(HEVC_SAO_TILE_SIZE_LCU, hevc->lcu_y_num << 16 | hevc->lcu_x_num);//set tile size
+	WRITE_VREG(HEVC_SAO_CTRL0, (READ_VREG(HEVC_SAO_CTRL0) & 0xfffffff0) | 0x6);//lcu size 64
+	WRITE_VREG(HEVC_SAO_CTRL12, 1 << 30);
+	WRITE_VREG(HEVC_SAO_CTRL28, READ_VREG(HEVC_SAO_CTRL28) | 0x20000000);//ow:shif0 mode
+	WRITE_VREG(HEVC_SAO_CTRL1, (READ_VREG(HEVC_SAO_CTRL1) & 0xfffffffc) | 1);//cm_en:0 dw_en:1
+	WRITE_VREG(HEVC_SAO_INT_STATUS, 1<<31); //set slice en
+	WRITE_VREG(HEVC_SAO_INT_STATUS, 0);
+
+	WRITE_VREG(HEVCD_IPP_TOP_FRMCONFIG, hevc->pic_h<<16 | hevc->pic_w);
+	WRITE_VREG(HEVCD_MCR_FIXSIZE_CFG, ((1 << 15) | mb_width << 4));
+#if defined(DOS_REGISTERS_V2) || defined(DOS_REGISTERS_V3)
+	if (get_cpu_major_id() >= AM_MESON_CPU_MAJOR_ID_T6X) {
+		WRITE_VREG(HEVCD_MCR_DCM_FRM_REQ, 0x1);//mcr dcm frm req mode
+		WRITE_VREG(HEVC_LPF_DCM_FRM_REQ, (16 << 11) | (1 << 9) | 0);  //bit11: dcm_frm_req_blk_max = 16, max performance
+	} else {
+	WRITE_VREG(HEVC_LPF_DCM_FRM_REQ, (1<<9)| (1<<8) | 0);//dcm frm req mode
+	}
+#endif
+	while ((nv21_data32 &(1<<22) ) == 0) {
+		nv21_data32 = READ_VREG(HEVC_SAO_INT_EN);
+	}
+#if defined(DOS_REGISTERS_V2) || defined(DOS_REGISTERS_V3)
+	WRITE_VREG(HEVC_LPF_DCM_FRM_REQ, 0);
+#if defined(DOS_REGISTERS_V3) //remove when register defined in v2
+	if (get_cpu_major_id() >= AM_MESON_CPU_MAJOR_ID_T6X)
+		WRITE_VREG(HEVCD_MCR_DCM_FRM_REQ, 0x0);
+#endif
+#endif
+	WRITE_VREG(HEVC_SAO_CTRL12, 0);
+}
+
+static void pic_list_process(struct hevc_state_s *hevc)
+{
+	int work_pic_num = get_work_pic_num(hevc);
+	int alloc_pic_count = 0;
+	int i;
+	struct PIC_s *pic;
+
+	if (hevc->avbc_mode)
+		return;
+
+	for (i = 0; i < MAX_REF_PIC_NUM; i++) {
+		pic = hevc->m_PIC[i];
+		if (pic == NULL || pic->index == -1)
+			continue;
+		alloc_pic_count++;
+		if (pic->output_mark == 0 && pic->referenced == 0
+			&& pic->output_ready == 0
+			&& (pic->width != hevc->pic_w
+			|| pic->height != hevc->pic_h)) {
+			set_buf_unused(hevc, pic->BUF_index);
+			pic->BUF_index = -1;
+			if (alloc_pic_count > work_pic_num) {
+				pic->width = 0;
+				pic->height = 0;
+				ATRACE_COUNTER(hevc->trace.decode_header_memory_time_name, TRACE_HEADER_MEMORY_START);
+				release_pic_mmu_buf(hevc, pic);
+				ATRACE_COUNTER(hevc->trace.decode_header_memory_time_name, TRACE_HEADER_MEMORY_END);
+				pic->index = -1;
+			} else {
+				pic->width = hevc->pic_w;
+				pic->height = hevc->pic_h;
+			}
+		}
+	}
+	if (alloc_pic_count < work_pic_num) {
+		int new_count = alloc_pic_count;
+		for (i = 0; i < MAX_REF_PIC_NUM; i++) {
+			pic = hevc->m_PIC[i];
+			if (new_count < work_pic_num && pic == NULL) {
+				pic = pic_alloc();
+				if (pic == NULL) {
+					hevc_print(hevc, 0,
+						"%s: alloc pic %d fail!!!\n",
+						__func__, i);
+					break;
+				}
+				hevc->m_PIC[i] = pic;
+				pic_init(pic);
+				pic->index = -1;
+			}
+
+			if (pic && pic->index == -1) {
+				pic->index = i;
+				pic->BUF_index = -1;
+				pic->width = hevc->pic_w;
+				pic->height = hevc->pic_h;
+				new_count++;
+				if (new_count >= work_pic_num)
+					break;
+			}
+		}
+
+	}
+
+	dealloc_unused_buf(hevc);
+	if (get_alloc_pic_count(hevc)
+		!= alloc_pic_count) {
+		hevc_print_cont(hevc, 0,
+			"%s: work_pic_num is %d, Change alloc_pic_count from %d to %d\n",
+			__func__,
+			work_pic_num,
+			alloc_pic_count,
+			get_alloc_pic_count(hevc));
+	}
+}
+
+static struct PIC_s *get_new_pic(struct hevc_state_s *hevc,
+		union param_u *rpm_param)
+{
+	struct vdec_s *vdec = hw_to_vdec(hevc);
+	struct PIC_s *new_pic = NULL;
+	int i;
+	int ret;
+
+	if (hevc->avbc_mode) {
+		if (hevc->m_nalUnitType == NAL_UNIT_CODED_SLICE_IDR
+				|| hevc->m_nalUnitType ==NAL_UNIT_CODED_SLICE_IDR_N_LP)
+			i = 0;
+		else
+			i = 1;
+		new_pic = hevc->m_PIC[i];
+	}
+
+	if (new_pic == NULL)
+		return NULL;
+
+	if (new_pic->BUF_index < 0 || hevc->avbc_mode) {
+		if (alloc_buf(hevc) < 0)
+			return NULL;
+		else {
+			if (config_pic(hevc, new_pic) < 0) {
+				dealloc_pic_buf(hevc, new_pic);
+				return NULL;
+			}
+		}
+		new_pic->width = hevc->pic_w;
+		new_pic->height = hevc->pic_h;
+		set_canvas(hevc, new_pic);
+
+		init_pic_list_hw(hevc);
+	}
+
+	if (new_pic) {
+		new_pic->double_write_mode = get_double_write_mode(hevc);
+#ifdef OW_TRIPLE_WRITE
+		new_pic->triple_write_mode = get_triple_write_mode(hevc);
+		if ((new_pic->double_write_mode) || (new_pic->triple_write_mode))
+#else
+		if (new_pic->double_write_mode)
+#endif
+			set_canvas(hevc, new_pic);
+
+		if (get_mv_buf(hevc, new_pic) < 0)
+			return NULL;
+		if (hevc->mmu_enable && (!hevc->avbc_mode ||
+			(hevc->avbc_mode && i < 2))) {
+			ret = avbcd_alloc_mmu(hevc, new_pic,
+				rpm_param->p.bit_depth,
+				hevc->frame_mmu_map_addr);
+			if (ret != 0) {
+				put_mv_buf(hevc, new_pic);
+				hevc_print(hevc, 0,
+					"can't alloc need mmu1,idx %d ret =%d\n",
+					new_pic->decode_idx,
+					ret);
+				return NULL;
+			}
+		}
+#ifdef H265_10B_MMU_DW
+		if (hevc->dw_mmu_enable) {
+			ret = avbcd_alloc_mmu_dw(hevc, new_pic,
+				rpm_param->p.bit_depth,
+				hevc->frame_dw_mmu_map_addr);
+			if (ret != 0) {
+				put_mv_buf(hevc, new_pic);
+				hevc_print(hevc, 0,
+				"can't alloc need mmu_dw_1,idx %d ret =%d\n",
+				new_pic->decode_idx,
+				ret);
+				return NULL;
+			}
+		}
+#endif
+		new_pic->referenced = 1;
+		new_pic->decode_idx = hevc->decode_idx;
+		new_pic->slice_idx = 0;
+		new_pic->referenced = 1;
+		new_pic->output_mark = 0;
+		new_pic->recon_mark = 0;
+		new_pic->error_mark = 0;
+		new_pic->dis_mark = 0;
+		new_pic->nodisp_mark = 0;
+		new_pic->sei_present_flag = 0;
+		/* new_pic->output_ready = 0; */
+		new_pic->num_reorder_pic = rpm_param->p.sps_num_reorder_pics_0;
+		new_pic->ip_mode = (!new_pic->num_reorder_pic &&
+								!(vdec->slave || vdec->master) &&
+								!disable_ip_mode) ? true : false;
+		new_pic->losless_comp_body_size = hevc->losless_comp_body_size;
+		new_pic->POC = hevc->curr_POC;
+
+		new_pic->decoder_tile_cnt = 0;
+		new_pic->need_mmu_copy = 0;
+		new_pic->lcu_cnt = 0;
+		new_pic->drop_flag = false;
+		new_pic->used_4k_num = 0;
+
+		/*Update new GOP IDR poc*/
+		if (hevc->m_nalUnitType == NAL_UNIT_CODED_SLICE_IDR
+			|| hevc->m_nalUnitType == NAL_UNIT_CODED_SLICE_IDR_N_LP)
+			hevc->first_output_poc = new_pic->POC;
+		new_pic->pic_struct = hevc->curr_pic_struct;
+		new_pic->mem_saving_mode = hevc->mem_saving_mode;
+		new_pic->bit_depth_luma = hevc->bit_depth_luma;
+		new_pic->bit_depth_chroma = hevc->bit_depth_chroma;
+		if (hevc->preferred_transfer_characteristics)
+			new_pic->video_signal_type = (hevc->video_signal_type & 0xffff00ff) |
+									(hevc->preferred_transfer_characteristics << 8);
+		else
+			new_pic->video_signal_type = hevc->video_signal_type;
+
+		new_pic->conformance_window_flag =
+			hevc->param.p.conformance_window_flag;
+		new_pic->conf_win_left_offset =
+			hevc->param.p.conf_win_left_offset;
+		new_pic->conf_win_right_offset =
+			hevc->param.p.conf_win_right_offset;
+		new_pic->conf_win_top_offset =
+			hevc->param.p.conf_win_top_offset;
+		new_pic->conf_win_bottom_offset =
+			hevc->param.p.conf_win_bottom_offset;
+		new_pic->chroma_format_idc =
+				hevc->param.p.chroma_format_idc;
+
+		if (hevc->chunk) {
+			new_pic->pts = hevc->chunk->pts;
+			new_pic->pts64 = hevc->chunk->pts64;
+		}
+
+		hevc_print(hevc, AVBCD_DEBUG_BUFMGR_MORE,
+			"%s: addr 0x%x, index %d, buf_idx %d, decode_idx %d, POC %d bit_depth %d\n",
+			__func__, new_pic->dw_y_adr, new_pic->index,
+			new_pic->BUF_index, new_pic->decode_idx,
+			new_pic->POC,
+			rpm_param->p.bit_depth);
+	}
+	if (pic_list_debug & 0x1) {
+		dump_pic_list(hevc);
+		pr_err("\n*******************************************\n");
+	}
+
+	return new_pic;
+}
+
+static int recycle_mmu_buf_tail(struct hevc_state_s *hevc,
+		bool check_dma)
+{
+	u32 used_4k_num = hevc->used_4k_num;
+
+	if (hevc->cur_pic == NULL)
+		return 0;
+
+	if ((hevc->cur_pic->need_mmu_copy) &&
+		(hevc->cur_pic->used_4k_num == 0))
+		return 0;
+
+	if (hevc->cur_pic->used_4k_num)
+		used_4k_num = hevc->cur_pic->used_4k_num;
+
+	hevc_print(hevc,
+			AVBCD_DEBUG_BUFMGR_MORE,
+			"%s pic index %d scatter_alloc %d page_start %d\n",
+			"decoder_mmu_box_free_idx_tail",
+			hevc->cur_pic->index,
+			hevc->cur_pic->scatter_alloc,
+			used_4k_num);
+
+	if (check_dma)
+		hevc_mmu_dma_check(hw_to_vdec(hevc));
+
+	decoder_mmu_box_free_idx_tail(
+			hevc->mmu_box,
+			hevc->cur_pic->index,
+			used_4k_num);
+
+#ifdef H265_10B_MMU_DW
+	if (hevc->dw_mmu_enable) {
+		used_4k_num = READ_VREG(HEVC_SAO_MMU_STATUS2) >> 16;
+
+		hevc_print(hevc, AVBCD_DEBUG_BUFMGR_MORE,
+			"DW decoder_mmu_box_free_idx_tail used_4k_num %d\n", used_4k_num);
+		decoder_mmu_box_free_idx_tail(hevc->mmu_box_dw,
+			hevc->cur_pic->index, used_4k_num);
+	}
+#endif
+
+	hevc->cur_pic->scatter_alloc = 2;
+	hevc->used_4k_num = -1;
+	return 0;
+}
+
+static void clear_referenced_flag(struct hevc_state_s *hevc)
+{
+	int i;
+	struct PIC_s *pic;
+	for (i = 0; i < MAX_REF_PIC_NUM; i++) {
+		pic = hevc->m_PIC[i];
+		if (pic == NULL || pic->index == -1)
+			continue;
+		if (pic->referenced) {
+			pic->referenced = 0;
+			put_mv_buf(hevc, pic);
+		}
+	}
+}
+
+static inline void hevc_pre_pic(struct hevc_state_s *hevc,
+			struct PIC_s *pic)
+{
+	int decoded_poc = hevc->iPrevPOC;
+#ifdef MULTI_INSTANCE_SUPPORT
+	if (hevc->m_ins_flag) {
+		decoded_poc = hevc->decoded_poc;
+		hevc->decoded_poc = INVALID_POC;
+	}
+#endif
+	if (hevc->m_nalUnitType != NAL_UNIT_CODED_SLICE_IDR
+			&& hevc->m_nalUnitType !=
+			NAL_UNIT_CODED_SLICE_IDR_N_LP && hevc->res_change != true) {
+
+		pic = get_pic_by_POC(hevc, decoded_poc);
+		if (pic && (pic->POC != INVALID_POC)) {
+			struct vdec_s *vdec = hw_to_vdec(hevc);
+
+			/*PB skip control */
+			if (pic->error_mark == 0
+					&& hevc->PB_skip_mode == 1) {
+				/* start decoding after
+				 *   first I
+				 */
+				hevc->ignore_bufmgr_error |= 0x1;
+			}
+			if (hevc->ignore_bufmgr_error & 1) {
+				if (hevc->PB_skip_count_after_decoding > 0) {
+					hevc->PB_skip_count_after_decoding--;
+				} else {
+					/* start displaying */
+					hevc->ignore_bufmgr_error |= 0x2;
+				}
+			}
+			if (hevc->mmu_enable
+				&& ((hevc->double_write_mode & 0x10) == 0)) {
+				if (!hevc->m_ins_flag) {
+					hevc->used_4k_num = READ_VREG(HEVC_SAO_MMU_STATUS) >> 16;
+				}
+			}
+			if (!pic->ip_mode)
+				pic->output_mark = 1;
+			pic->recon_mark = 1;
+			pic->dis_mark = 1;
+			if (vdec->mvfrm) {
+				pic->frame_size = vdec->mvfrm->frame_size;
+				pic->hw_decode_time = (u32)vdec->mvfrm->hw_decode_time;
+			}
+		}
+		if (hevc->avbc_mode)
+			return;
+	} else {
+		if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR) {
+			if (hevc->m_nalUnitType == NAL_UNIT_CODED_SLICE_IDR
+				|| hevc->m_nalUnitType ==NAL_UNIT_CODED_SLICE_IDR_N_LP)
+				hevc_print(hevc, AVBCD_DEBUG_BUFMGR, "[BM] current pic is IDR, ");
+			else
+				hevc_print(hevc, AVBCD_DEBUG_BUFMGR, "[BM] res change, ");
+			hevc_print(hevc, AVBCD_DEBUG_BUFMGR, "clear referenced flag of all buffers\n");
+		}
+		if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR_MORE)
+			dump_pic_list(hevc);
+		if (hevc->vf_pre_count == 1 &&
+				hevc->first_pic_flag == 1) {
+			hevc->first_pic_flag = 2;
+			pic = NULL;
+		}
+		else
+			pic = get_pic_by_POC(hevc, decoded_poc);
+
+		clear_referenced_flag(hevc);
+		hevc->res_change = false;
+	}
+
+}
+
+static void check_pic_decoded_error(struct hevc_state_s *hevc,
+	int decoded_lcu)
+{
+	int current_lcu_idx = decoded_lcu;
+	struct PIC_s *pic = hevc->cur_pic;
+
+	if (decoded_lcu < 0)
+		return;
+
+	if (pic) {
+		pic->lcu_cnt = decoded_lcu;
+		pic->decoder_tile_cnt =
+			(READ_VREG(HEVC_DECODE_INFO) >> 16) & 0xff;
+	}
+
+	if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR) {
+		hevc_print(hevc, 0,
+			"cur lcu idx = %d, (total %d)\n",
+			current_lcu_idx, hevc->lcu_total);
+	}
+
+	if ((hevc->PB_skip_mode == 0)
+		&& (hevc->mmu_enable)
+		&& is_mmu_copy_enable()
+		&& pic
+		&& (pic->need_mmu_copy == 0)
+		&& pic->lcu_cnt <
+		(hevc->lcu_x_num * hevc->lcu_y_num - 1)
+		&& ((pic->tile_cnt == 1) ||
+		(pic->decoder_tile_cnt < pic->tile_cnt))) {
+		struct PIC_s* tmp_pic = NULL;
+		int index = find_near_pic_index(hevc, pic);
+
+		if (index != -1)
+			tmp_pic = hevc->m_PIC[index];
+
+		if (tmp_pic != NULL) {
+			pic->need_mmu_copy = 1;
+			pic->mmu_copy_header_adr = tmp_pic->header_adr;
+
+			hevc_print(hevc, PRINT_FLAG_VDEC_DETAIL,
+				"CUR_POC(%d) mmu copy POC(%d), lcu_cnt %d decoder_tile_cnt %d\n",
+				pic->POC, tmp_pic->POC, pic->lcu_cnt, pic->decoder_tile_cnt);
+		}
+	}
+
+	if (hevc->cur_pic && hevc->head_error_flag) {
+		hevc->cur_pic->error_mark = 1;
+		hevc_print(hevc, 0,
+			"head has error, set error_mark\n");
+	}
+
+	if ((error_handle_policy & 0x80) == 0) {
+		if (hevc->over_decode && hevc->cur_pic) {
+			hevc_print(hevc, 0,
+				"over decode, set error_mark\n");
+			hevc->cur_pic->error_mark = 1;
+		}
+	}
+
+	if (hevc->lcu_percentage_threshold && (pic)) {
+		pic->drop_flag = check_pic_decoded_lcu(hevc, pic);
+
+		if (pic->drop_flag) {
+			pic->need_mmu_copy = 0;
+		}
+	}
+}
+
+/* only when we decoded one field or one frame,
+we can call this function to get qos info*/
+static void get_picture_qos_info(struct hevc_state_s *hevc)
+{
+	struct PIC_s *picture = hevc->cur_pic;
+
+	if (!hevc->cur_pic)
+		return;
+
+	if (get_cpu_major_id() < AM_MESON_CPU_MAJOR_ID_G12A) {
+		unsigned char a[3];
+		unsigned char i, j, t;
+		unsigned long  data;
+
+		data = READ_VREG(HEVC_MV_INFO);
+		if (picture->slice_type == I_SLICE)
+			data = 0;
+		a[0] = data & 0xff;
+		a[1] = (data >> 8) & 0xff;
+		a[2] = (data >> 16) & 0xff;
+
+		for (i = 0; i < 3; i++)
+			for (j = i+1; j < 3; j++) {
+				if (a[j] < a[i]) {
+					t = a[j];
+					a[j] = a[i];
+					a[i] = t;
+				} else if (a[j] == a[i]) {
+					a[i]++;
+					t = a[j];
+					a[j] = a[i];
+					a[i] = t;
+				}
+			}
+		picture->max_mv = a[2];
+		picture->avg_mv = a[1];
+		picture->min_mv = a[0];
+
+		data = READ_VREG(HEVC_QP_INFO);
+		a[0] = data & 0x1f;
+		a[1] = (data >> 8) & 0x3f;
+		a[2] = (data >> 16) & 0x7f;
+
+		for (i = 0; i < 3; i++)
+			for (j = i+1; j < 3; j++) {
+				if (a[j] < a[i]) {
+					t = a[j];
+					a[j] = a[i];
+					a[i] = t;
+				} else if (a[j] == a[i]) {
+					a[i]++;
+					t = a[j];
+					a[j] = a[i];
+					a[i] = t;
+				}
+			}
+		picture->max_qp = a[2];
+		picture->avg_qp = a[1];
+		picture->min_qp = a[0];
+
+		data = READ_VREG(HEVC_SKIP_INFO);
+		a[0] = data & 0x1f;
+		a[1] = (data >> 8) & 0x3f;
+		a[2] = (data >> 16) & 0x7f;
+
+		for (i = 0; i < 3; i++)
+			for (j = i+1; j < 3; j++) {
+				if (a[j] < a[i]) {
+					t = a[j];
+					a[j] = a[i];
+					a[i] = t;
+				} else if (a[j] == a[i]) {
+					a[i]++;
+					t = a[j];
+					a[j] = a[i];
+					a[i] = t;
+				}
+			}
+		picture->max_skip = a[2];
+		picture->avg_skip = a[1];
+		picture->min_skip = a[0];
+	} else {
+		uint32_t blk88_y_count;
+		uint32_t blk88_c_count;
+		uint32_t blk22_mv_count;
+		uint32_t rdata32;
+		int32_t mv_hi;
+		int32_t mv_lo;
+		uint32_t rdata32_l;
+		uint32_t mvx_L0_hi;
+		uint32_t mvy_L0_hi;
+		uint32_t mvx_L1_hi;
+		uint32_t mvy_L1_hi;
+		int64_t value;
+		uint64_t temp_value;
+
+		picture->max_mv = 0;
+		picture->avg_mv = 0;
+		picture->min_mv = 0;
+
+		picture->max_skip = 0;
+		picture->avg_skip = 0;
+		picture->min_skip = 0;
+
+		picture->max_qp = 0;
+		picture->avg_qp = 0;
+		picture->min_qp = 0;
+
+		/* set rd_idx to 0 */
+	    WRITE_VREG(HEVC_PIC_QUALITY_CTRL, 0);
+
+	    blk88_y_count = READ_VREG(HEVC_PIC_QUALITY_DATA);
+	    if (blk88_y_count == 0) {
+			/* reset all counts */
+			WRITE_VREG(HEVC_PIC_QUALITY_CTRL, (1<<8));
+			return;
+	    }
+		/* qp_y_sum */
+	    rdata32 = READ_VREG(HEVC_PIC_QUALITY_DATA);
+
+		picture->avg_qp = rdata32/blk88_y_count;
+		/* intra_y_count */
+	    rdata32 = READ_VREG(HEVC_PIC_QUALITY_DATA);
+
+		/* skipped_y_count */
+	    rdata32 = READ_VREG(HEVC_PIC_QUALITY_DATA);
+
+		picture->avg_skip = rdata32*100/blk88_y_count;
+		/* coeff_non_zero_y_count */
+	    rdata32 = READ_VREG(HEVC_PIC_QUALITY_DATA);
+
+		/* blk66_c_count */
+	    blk88_c_count = READ_VREG(HEVC_PIC_QUALITY_DATA);
+	    if (blk88_c_count == 0) {
+			/* reset all counts */
+			WRITE_VREG(HEVC_PIC_QUALITY_CTRL, (1<<8));
+			return;
+	    }
+		/* qp_c_sum */
+	    rdata32 = READ_VREG(HEVC_PIC_QUALITY_DATA);
+
+		/* intra_c_count */
+	    rdata32 = READ_VREG(HEVC_PIC_QUALITY_DATA);
+
+		/* skipped_cu_c_count */
+	    rdata32 = READ_VREG(HEVC_PIC_QUALITY_DATA);
+
+		/* coeff_non_zero_c_count */
+	    rdata32 = READ_VREG(HEVC_PIC_QUALITY_DATA);
+
+		/* 1'h0, qp_c_max[6:0], 1'h0, qp_c_min[6:0],
+		1'h0, qp_y_max[6:0], 1'h0, qp_y_min[6:0] */
+	    rdata32 = READ_VREG(HEVC_PIC_QUALITY_DATA);
+
+		picture->min_qp = (rdata32>>0)&0xff;
+
+		picture->max_qp = (rdata32>>8)&0xff;
+
+		/* blk22_mv_count */
+	    blk22_mv_count = READ_VREG(HEVC_PIC_QUALITY_DATA);
+	    if (blk22_mv_count == 0) {
+			/* reset all counts */
+			WRITE_VREG(HEVC_PIC_QUALITY_CTRL, (1<<8));
+			return;
+	    }
+		/* mvy_L1_count[39:32], mvx_L1_count[39:32],
+		mvy_L0_count[39:32], mvx_L0_count[39:32] */
+	    rdata32 = READ_VREG(HEVC_PIC_QUALITY_DATA);
+	    /* should all be 0x00 or 0xff */
+	    mvx_L0_hi = ((rdata32>>0)&0xff);
+	    mvy_L0_hi = ((rdata32>>8)&0xff);
+	    mvx_L1_hi = ((rdata32>>16)&0xff);
+	    mvy_L1_hi = ((rdata32>>24)&0xff);
+
+		/* mvx_L0_count[31:0] */
+	    rdata32_l = READ_VREG(HEVC_PIC_QUALITY_DATA);
+		temp_value = mvx_L0_hi;
+		temp_value = (temp_value << 32) | rdata32_l;
+
+		if (mvx_L0_hi & 0x80)
+			value = 0xFFFFFFF000000000 | temp_value;
+		else
+			value = temp_value;
+		 value = div_s64(value, blk22_mv_count);
+
+		picture->avg_mv = value;
+
+		/* mvy_L0_count[31:0] */
+	    rdata32_l = READ_VREG(HEVC_PIC_QUALITY_DATA);
+		temp_value = mvy_L0_hi;
+		temp_value = (temp_value << 32) | rdata32_l;
+
+		if (mvy_L0_hi & 0x80)
+			value = 0xFFFFFFF000000000 | temp_value;
+		else
+			value = temp_value;
+
+		/* mvx_L1_count[31:0] */
+	    rdata32_l = READ_VREG(HEVC_PIC_QUALITY_DATA);
+		temp_value = mvx_L1_hi;
+		temp_value = (temp_value << 32) | rdata32_l;
+		if (mvx_L1_hi & 0x80)
+			value = 0xFFFFFFF000000000 | temp_value;
+		else
+			value = temp_value;
+
+		/* mvy_L1_count[31:0] */
+	    rdata32_l = READ_VREG(HEVC_PIC_QUALITY_DATA);
+		temp_value = mvy_L1_hi;
+		temp_value = (temp_value << 32) | rdata32_l;
+		if (mvy_L1_hi & 0x80)
+			value = 0xFFFFFFF000000000 | temp_value;
+		else
+			value = temp_value;
+
+		/* {mvx_L0_max, mvx_L0_min} // format : {sign, abs[14:0]}  */
+	    rdata32 = READ_VREG(HEVC_PIC_QUALITY_DATA);
+	    mv_hi = (rdata32>>16)&0xffff;
+	    if (mv_hi & 0x8000)
+			mv_hi = 0x8000 - mv_hi;
+
+		picture->max_mv = mv_hi;
+
+	    mv_lo = (rdata32>>0)&0xffff;
+	    if (mv_lo & 0x8000)
+			mv_lo = 0x8000 - mv_lo;
+
+		picture->min_mv = mv_lo;
+
+	    rdata32 = READ_VREG(HEVC_PIC_QUALITY_CTRL);
+
+		/* reset all counts */
+	    WRITE_VREG(HEVC_PIC_QUALITY_CTRL, (1<<8));
+	}
+}
+
+static int check_ref_pic_drop_flag(struct hevc_state_s *hevc)
+{
+	int i = 0;
+	struct PIC_s *pic = NULL;
+	struct PIC_s *cur_pic = hevc->cur_pic;
+
+	if (hevc->lcu_percentage_threshold == 0)
+		return 0;
+
+	if (cur_pic->slice_type != 2) {	/* P and B pic */
+		for (i = 0; i < cur_pic->RefNum_L0; i++) {
+			pic = get_pic_by_POC(hevc,
+				cur_pic->m_aiRefPOCList0[cur_pic->slice_idx][i]);
+			if (pic == NULL) {
+				cur_pic->drop_flag = true;
+				return 1;
+			} else if (pic->drop_flag) {
+				cur_pic->drop_flag = true;
+				return 1;
+			}
+		}
+	}
+
+	if (cur_pic->slice_type == 0) {	/* B pic */
+		for (i = 0; i < cur_pic->RefNum_L1; i++) {
+			pic = get_pic_by_POC(hevc,
+				cur_pic->m_aiRefPOCList1[cur_pic->slice_idx][i]);
+			if (pic == NULL) {
+				cur_pic->drop_flag = true;
+				return 1;
+			} else if (pic->drop_flag) {
+				cur_pic->drop_flag = true;
+				return 1;
+			}
+		}
+	}
+
+	return 0;
+}
+
+static int hevc_slice_segment_header_process(struct hevc_state_s *hevc,
+		union param_u *rpm_param,
+		int decode_pic_begin)
+{
+	struct vdec_s *vdec = hw_to_vdec(hevc);
+	int i;
+	int lcu_x_num_div;
+	int lcu_y_num_div;
+	int Col_ref;
+	int dbg_skip_flag = 0;
+	int ret_is_csd_valid = 0;
+	int ret;
+	int ref_total_num;
+	struct hevc_RPS_s rps_data;
+
+	memset(&rps_data, 0, sizeof(struct hevc_RPS_s));
+
+	if (hevc->wait_buf == 0) {
+		hevc->sps_num_reorder_pics_0 =
+			rpm_param->p.sps_num_reorder_pics_0;
+		hevc->ip_mode = (!hevc->sps_num_reorder_pics_0 &&
+							!(vdec->slave || vdec->master) &&
+							!disable_ip_mode) ? true : false;
+		hevc->m_temporalId = rpm_param->p.m_temporalId;
+		hevc->m_nalUnitType = rpm_param->p.m_nalUnitType;
+		hevc->interlace_flag =
+			(rpm_param->p.profile_etc >> 2) & 0x1;
+		hevc->curr_pic_struct =
+			(rpm_param->p.sei_frame_field_info >> 3) & 0xf;
+		hevc->frame_field_info_present_flag =
+			(rpm_param->p.sei_frame_field_info >> 8) & 0x1;
+
+		if (hevc->frame_field_info_present_flag) {
+			if (hevc->curr_pic_struct == 0
+				|| hevc->curr_pic_struct == 7
+				|| hevc->curr_pic_struct == 8)
+				hevc->interlace_flag = 0;
+		}
+
+		hevc_print(hevc, AVBCD_DEBUG_PIC_STRUCT,
+			"frame_field_info_present_flag = %d curr_pic_struct = %d interlace_flag = %d\n",
+			hevc->frame_field_info_present_flag,
+			hevc->curr_pic_struct,
+			hevc->interlace_flag);
+
+		/* if (interlace_enable == 0 || hevc->m_ins_flag) */
+		if (interlace_enable == 0)
+			hevc->interlace_flag = 0;
+		if (interlace_enable & 0x100)
+			hevc->interlace_flag = interlace_enable & 0x1;
+		if (hevc->interlace_flag == 0)
+			hevc->curr_pic_struct = 0;
+
+		hevc->misc_flag0 = rpm_param->p.misc_flag0;
+		if (rpm_param->p.first_slice_segment_in_pic_flag == 0) {
+			hevc->slice_segment_addr =
+				rpm_param->p.slice_segment_address;
+			if (!rpm_param->p.dependent_slice_segment_flag)
+				hevc->slice_addr = hevc->slice_segment_addr;
+		} else {
+			hevc->slice_segment_addr = 0;
+			hevc->slice_addr = 0;
+		}
+
+		hevc->iPrevPOC = hevc->curr_POC;
+		hevc->slice_type = (rpm_param->p.slice_type == I_SLICE) ? 2 :
+			(rpm_param->p.slice_type == P_SLICE) ? 1 :
+			(rpm_param->p.slice_type == B_SLICE) ? 0 : 3;
+
+		hevc->TMVPFlag = rpm_param->p.slice_temporal_mvp_enable_flag;
+		hevc->isNextSliceSegment = rpm_param->p.dependent_slice_segment_flag ? 1 : 0;
+		ret_is_csd_valid = is_csd_valid(hevc, rpm_param->p.pic_width_in_luma_samples, rpm_param->p.pic_height_in_luma_samples);
+		if (ret_is_csd_valid != RES_RET_NORMAL) {
+			hevc_print(hevc, 0, "%s, unsupported size : %u x %u. ret:%d\n",
+				__func__, rpm_param->p.pic_width_in_luma_samples, rpm_param->p.pic_height_in_luma_samples, ret_is_csd_valid);
+			if (ret_is_csd_valid == RES_RET_OVERSIZE)
+				hevc->fatal_error |= DECODER_FATAL_ERROR_SIZE_OVERFLOW;
+			if ((!hevc->m_ins_flag) &&
+				((debug &
+				AVBCD_NO_CHANG_DEBUG_FLAG_IN_CODE) == 0))
+				debug |= (AVBCD_DEBUG_DIS_LOC_ERROR_PROC |
+				AVBCD_DEBUG_DIS_SYS_ERROR_PROC);
+			return 3;
+		}
+
+		hevc_print(hevc, PRINT_FLAG_VDEC_STATUS,
+					"%s pic_w %d pic_width_in_luma_samples %d\n", __func__, hevc->pic_w, rpm_param->p.pic_width_in_luma_samples);
+
+		if (hevc->pic_w != rpm_param->p.pic_width_in_luma_samples
+			|| hevc->pic_h != rpm_param->p.pic_height_in_luma_samples) {
+			hevc_print(hevc, 0,
+				"Pic Width/Height Change (%d,%d)=>(%d,%d), interlace %d\n",
+				hevc->pic_w, hevc->pic_h,
+				rpm_param->p.pic_width_in_luma_samples,
+				rpm_param->p.pic_height_in_luma_samples,
+				hevc->interlace_flag);
+
+			hevc->pic_w = rpm_param->p.pic_width_in_luma_samples;
+			hevc->pic_h = rpm_param->p.pic_height_in_luma_samples;
+			hevc->frame_width = hevc->pic_w;
+			hevc->frame_height = hevc->pic_h;
+			hevc->res_change = true;
+#ifdef LOSLESS_COMPRESS_MODE
+			if ((get_double_write_mode(hevc) & 0x10) == 0)
+				init_decode_head_hw(hevc);
+#endif
+		}
+
+		if (hevc->bit_depth_chroma > 10 ||
+			hevc->bit_depth_luma > 10) {
+			hevc_print(hevc, 0, "unsupport bitdepth : %u,%u\n",
+				hevc->bit_depth_chroma,
+				hevc->bit_depth_luma);
+			if (!hevc->m_ins_flag)
+				debug |= (AVBCD_DEBUG_DIS_LOC_ERROR_PROC |
+				AVBCD_DEBUG_DIS_SYS_ERROR_PROC);
+			hevc->fatal_error |= DECODER_FATAL_ERROR_SIZE_OVERFLOW;
+			return 4;
+		}
+
+		/* it will cause divide 0 error */
+		if (hevc->pic_w == 0 || hevc->pic_h == 0) {
+			if (get_dbg_flag(hevc)) {
+				hevc_print(hevc, 0,
+					"Fatal Error, pic_w = %d, pic_h = %d\n",
+					hevc->pic_w, hevc->pic_h);
+			}
+			return 3;
+		}
+		pic_list_process(hevc);
+
+		hevc->lcu_size_log2 = (rpm_param->p.log2_min_coding_block_size_minus3 +
+					3 + rpm_param->p.log2_diff_max_min_coding_block_size);
+		hevc->lcu_size = 1 << hevc->lcu_size_log2;
+		if ((hevc->lcu_size == 0) || (hevc->lcu_size > 64)) {
+			hevc_print(hevc, 0,
+				"Error, lcu_size = %d (%d,%d), w %d, h %d\n",
+				hevc->lcu_size,
+				rpm_param->p.log2_min_coding_block_size_minus3,
+				rpm_param->p.log2_diff_max_min_coding_block_size,
+				hevc->pic_w, hevc->pic_h);
+			return 3;
+		}
+		lcu_x_num_div = (hevc->pic_w >> hevc->lcu_size_log2);
+		lcu_y_num_div = (hevc->pic_h >> hevc->lcu_size_log2);
+		hevc->lcu_x_num =
+			((hevc->pic_w % hevc->lcu_size) == 0) ?
+			lcu_x_num_div : lcu_x_num_div + 1;
+		hevc->lcu_y_num =
+			((hevc->pic_h % hevc->lcu_size) == 0) ?
+			lcu_y_num_div : lcu_y_num_div + 1;
+		hevc->lcu_total = hevc->lcu_x_num * hevc->lcu_y_num;
+
+		if (hevc->m_nalUnitType == NAL_UNIT_CODED_SLICE_IDR
+			|| hevc->m_nalUnitType ==
+			NAL_UNIT_CODED_SLICE_IDR_N_LP) {
+			hevc->curr_POC = 0;
+			if ((hevc->m_temporalId - 1) == 0)
+				hevc->iPrevTid0POC = hevc->curr_POC;
+		} else {
+			int iMaxPOClsb = 1 << (rpm_param->p.log2_max_pic_order_cnt_lsb_minus4 + 4);
+			int iPrevPOClsb;
+			int iPrevPOCmsb;
+			int iPOCmsb;
+			int iPOClsb = rpm_param->p.POClsb;
+
+			if (iMaxPOClsb == 0) {
+				hevc_print(hevc, 0, "error iMaxPOClsb is 0\n");
+				return 3;
+			}
+
+			iPrevPOClsb = hevc->iPrevTid0POC % iMaxPOClsb;
+			iPrevPOCmsb = hevc->iPrevTid0POC - iPrevPOClsb;
+
+			if ((iPOClsb < iPrevPOClsb)
+				&& ((iPrevPOClsb - iPOClsb) >= (iMaxPOClsb >> 1)))
+				iPOCmsb = iPrevPOCmsb + iMaxPOClsb;
+			else if ((iPOClsb > iPrevPOClsb)
+					 && ((iPOClsb - iPrevPOClsb) > (iMaxPOClsb >> 1)))
+				iPOCmsb = iPrevPOCmsb - iMaxPOClsb;
+			else
+				iPOCmsb = iPrevPOCmsb;
+			if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR) {
+				hevc_print(hevc, 0,
+					"iPrePOC%d iMaxPOClsb%d iPOCmsb%d iPOClsb%d\n",
+					hevc->iPrevTid0POC, iMaxPOClsb, iPOCmsb, iPOClsb);
+			}
+			if (hevc->m_nalUnitType == NAL_UNIT_CODED_SLICE_BLA
+				|| hevc->m_nalUnitType ==
+				NAL_UNIT_CODED_SLICE_BLANT
+				|| hevc->m_nalUnitType ==
+				NAL_UNIT_CODED_SLICE_BLA_N_LP) {
+				/* For BLA picture types, POCmsb is set to 0. */
+				iPOCmsb = 0;
+			}
+			hevc->curr_POC = (iPOCmsb + iPOClsb);
+			if ((hevc->m_temporalId - 1) == 0)
+				hevc->iPrevTid0POC = hevc->curr_POC;
+			else {
+				if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR) {
+					hevc_print(hevc, 0,
+						"m_temporalID is %d\n",
+						hevc->m_temporalId);
+				}
+			}
+		}
+
+		ref_total_num = read_ref_pic_set(hevc, &hevc->param, hevc->curr_POC, &rps_data);
+		if (ref_total_num > hevc->param.p.sps_max_dec_pic_buffering_minus1_0)
+			hevc->param.p.sps_max_dec_pic_buffering_minus1_0 = ref_total_num;
+
+		hevc->RefNum_L0 = (rpm_param->p.num_ref_idx_l0_active >
+			 MAX_REF_ACTIVE) ? MAX_REF_ACTIVE : rpm_param->p.num_ref_idx_l0_active;
+		hevc->RefNum_L1 = (rpm_param->p.num_ref_idx_l1_active >
+			 MAX_REF_ACTIVE) ? MAX_REF_ACTIVE : rpm_param->p.num_ref_idx_l1_active;
+
+		/* skip RASL pictures after CRA/BLA pictures */
+		if (hevc->m_pocRandomAccess == MAX_INT) {/* first picture */
+			if (hevc->m_nalUnitType == NAL_UNIT_CODED_SLICE_CRA ||
+				hevc->m_nalUnitType == NAL_UNIT_CODED_SLICE_BLA
+				|| hevc->m_nalUnitType ==
+				NAL_UNIT_CODED_SLICE_BLANT
+				|| hevc->m_nalUnitType ==
+				NAL_UNIT_CODED_SLICE_BLA_N_LP)
+				hevc->m_pocRandomAccess = hevc->curr_POC;
+			else
+				hevc->m_pocRandomAccess = -MAX_INT;
+		} else if (hevc->m_nalUnitType == NAL_UNIT_CODED_SLICE_BLA
+				   || hevc->m_nalUnitType ==
+				   NAL_UNIT_CODED_SLICE_BLANT
+				   || hevc->m_nalUnitType ==
+				   NAL_UNIT_CODED_SLICE_BLA_N_LP)
+			hevc->m_pocRandomAccess = hevc->curr_POC;
+		else if ((hevc->curr_POC < hevc->m_pocRandomAccess) &&
+				(hevc->nal_skip_policy >= 3) &&
+				 (hevc->m_nalUnitType ==
+				  NAL_UNIT_CODED_SLICE_RASL_N ||
+				  hevc->m_nalUnitType ==
+				  NAL_UNIT_CODED_SLICE_TFD)) {	/* skip */
+			if (get_dbg_flag(hevc)) {
+				hevc_print(hevc, 0,
+					"RASL picture with POC %d < %d ",
+					hevc->curr_POC, hevc->m_pocRandomAccess);
+				hevc_print(hevc, 0,"RandomAccess point POC), skip it\n");
+			}
+			return 1;
+		}
+
+		WRITE_VREG(HEVC_WAIT_FLAG, READ_VREG(HEVC_WAIT_FLAG) | 0x2);
+		hevc->skip_flag = 0;
+
+		if (rpm_param->p.slice_segment_address == 0) {
+			struct PIC_s *pic = NULL;
+
+			hevc->new_pic = 1;
+			if (vdec_stream_based(vdec) && ((READ_VREG(HEVC_PARSER_LCU_START) & 0xffffff) != 0)) {
+				if (hevc->cur_pic)
+					hevc->cur_pic->error_mark = 1;
+			}
+			if (use_cma == 0) {
+				if (hevc->pic_list_init_flag == 0) {
+					init_pic_list(hevc);
+					init_pic_list_hw(hevc);
+					init_buf_spec(hevc);
+					hevc->pic_list_init_flag = 3;
+				}
+			}
+			hevc->first_pic_after_recover = 0;
+			if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR_MORE)
+				dump_pic_list(hevc);
+			/* prev pic */
+			hevc_pre_pic(hevc, pic);
+			/*
+			 *update referenced of old pictures
+			 *(cur_pic->referenced is 1 and not updated)
+			 */
+			apply_ref_pic_set(hevc, hevc->curr_POC,
+							  rpm_param);
+
+			/* new pic */
+			hevc->cur_pic = get_new_pic(hevc, rpm_param);
+			if (hevc->cur_pic == NULL) {
+				if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR_MORE)
+					dump_pic_list(hevc);
+				if (save_buffer && hevc->try_parsing) {
+					hevc->head_pre_parsed = 1;
+					hevc->try_parsing = 0;
+					hevc_print(hevc, PRINT_FLAG_VDEC_STATUS,
+					"Try parsing done!run again!\n");
+				}
+				hevc->wait_buf = 1;
+				return -1;
+			}
+#ifdef MULTI_INSTANCE_SUPPORT
+			hevc->decoding_pic = hevc->cur_pic;
+			if (!hevc->m_ins_flag)
+				hevc->over_decode = 0;
+#endif
+		} else {
+			if (hevc->pic_list_init_flag != 3
+				|| hevc->cur_pic == NULL) {
+				/* make it dec from the first slice segment */
+				return 3;
+			}
+			hevc->cur_pic->slice_idx++;
+			hevc->new_pic = 0;
+		}
+	} else {
+		ref_total_num = read_ref_pic_set(hevc, &hevc->param, hevc->curr_POC, &rps_data);
+		if (ref_total_num > hevc->param.p.sps_max_dec_pic_buffering_minus1_0)
+			hevc->param.p.sps_max_dec_pic_buffering_minus1_0 = ref_total_num;
+
+		if (hevc->wait_buf == 1) {
+			pic_list_process(hevc);
+			hevc->cur_pic = get_new_pic(hevc, rpm_param);
+			if (hevc->cur_pic == NULL)
+				return -1;
+
+			if (!hevc->m_ins_flag)
+				hevc->over_decode = 0;
+
+			hevc->wait_buf = 0;
+		} else if (hevc->wait_buf == 2) {
+			hevc->wait_buf = 0;
+		}
+		if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR_MORE)
+			dump_pic_list(hevc);
+	}
+
+	if (hevc->new_pic) {
+		/*SUPPORT_10BIT*/
+		int sao_mem_unit = (hevc->lcu_size == 16 ? 9 :
+				hevc->lcu_size == 32 ? 14 : 24) << 4;
+		int pic_height_cu = (hevc->pic_h + hevc->lcu_size - 1) >> hevc->lcu_size_log2;
+		int pic_width_cu = (hevc->pic_w + hevc->lcu_size - 1) >> hevc->lcu_size_log2;
+		int sao_vb_size = (sao_mem_unit + (2 << 4)) * pic_height_cu;
+
+		/* int sao_abv_size = sao_mem_unit*pic_width_cu; */
+		if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR) {
+			hevc_print(hevc, 0,
+				"==>%s dec idx %d, struct %d interlace %d pic idx %d\n",
+				__func__,
+				hevc->decode_idx,
+				hevc->curr_pic_struct,
+				hevc->interlace_flag,
+				hevc->cur_pic->index);
+		}
+		if (dbg_skip_decode_index != 0 &&
+			hevc->decode_idx == dbg_skip_decode_index)
+			dbg_skip_flag = 1;
+
+		hevc->decode_idx++;
+		update_tile_info(hevc, pic_width_cu, pic_height_cu,
+						 sao_mem_unit, rpm_param);
+
+		config_title_hw(hevc, sao_vb_size, sao_mem_unit);
+	}
+
+	if (hevc->iPrevPOC != hevc->curr_POC) {
+		hevc->new_tile = 1;
+		hevc->tile_x = 0;
+		hevc->tile_y = 0;
+		hevc->tile_y_x = 0;
+		if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR) {
+			hevc_print(hevc, 0,
+				"new_tile (new_pic) tile_x=%d, tile_y=%d\n",
+				hevc->tile_x, hevc->tile_y);
+		}
+	} else if (hevc->tile_enabled) {
+		if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR) {
+			hevc_print(hevc, 0,
+				"slice_segment_address is %d\n",
+				rpm_param->p.slice_segment_address);
+		}
+		hevc->tile_y_x =
+			get_tile_index(hevc, rpm_param->p.slice_segment_address,
+				(hevc->pic_w + hevc->lcu_size - 1) >> hevc->lcu_size_log2);
+		if ((hevc->tile_y_x != (hevc->tile_x | (hevc->tile_y << 8)))
+			&& (hevc->tile_y_x != -1)) {
+			hevc->new_tile = 1;
+			hevc->tile_x = hevc->tile_y_x & 0xff;
+			hevc->tile_y = (hevc->tile_y_x >> 8) & 0xff;
+			if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR) {
+				hevc_print(hevc, 0,
+					"new_tile seg adr %d tile_x=%d, tile_y=%d\n",
+					rpm_param->p.slice_segment_address,
+					hevc->tile_x, hevc->tile_y);
+			}
+		} else
+			hevc->new_tile = 0;
+	} else
+		hevc->new_tile = 0;
+
+	if ((hevc->tile_x > (MAX_TILE_COL_NUM - 1))
+	|| (hevc->tile_y > (MAX_TILE_ROW_NUM - 1)))
+		hevc->new_tile = 0;
+
+	if (hevc->new_tile) {
+		hevc->tile_start_lcu_x =
+			hevc->m_tile[hevc->tile_y][hevc->tile_x].start_cu_x;
+		hevc->tile_start_lcu_y =
+			hevc->m_tile[hevc->tile_y][hevc->tile_x].start_cu_y;
+		hevc->tile_width_lcu =
+		    hevc->m_tile[hevc->tile_y][hevc->tile_x].width;
+		hevc->tile_height_lcu =
+			hevc->m_tile[hevc->tile_y][hevc->tile_x].height;
+	}
+
+	if (hevc->cur_pic->slice_idx >= get_support_slice_num()) {
+		hevc_print(hevc, 0,
+			"slice_idx %d invalid\n", hevc->cur_pic->slice_idx);
+		return 3;
+	}
+
+	ret = set_ref_pic_list(hevc, rpm_param, &rps_data);
+	if (ret < 0) {
+		hevc_print(hevc, 0, "set_ref_pic_list error %d\n", ret);
+		return 3;
+	}
+
+	Col_ref = rpm_param->p.collocated_ref_idx;
+
+	hevc->LDCFlag = 0;
+	if (rpm_param->p.slice_type != I_SLICE) {
+		hevc->LDCFlag = 1;
+		for (i = 0; (i < hevc->RefNum_L0) && hevc->LDCFlag; i++) {
+			if (hevc->cur_pic->m_aiRefPOCList0[hevc->cur_pic->slice_idx][i] >
+				hevc->curr_POC)
+				hevc->LDCFlag = 0;
+		}
+		if (rpm_param->p.slice_type == B_SLICE) {
+			for (i = 0; (i < hevc->RefNum_L1)
+					&& hevc->LDCFlag; i++) {
+				if (hevc->cur_pic->m_aiRefPOCList1[hevc->cur_pic->slice_idx][i] >
+					hevc->curr_POC)
+					hevc->LDCFlag = 0;
+			}
+		}
+	}
+
+	hevc->ColFromL0Flag = rpm_param->p.collocated_from_l0_flag;
+
+	hevc->plevel = rpm_param->p.log2_parallel_merge_level;
+	hevc->MaxNumMergeCand = 5 - rpm_param->p.five_minus_max_num_merge_cand;
+	if ((hevc->MaxNumMergeCand > 5) || (hevc->MaxNumMergeCand < 1)) {
+		hevc_print(hevc, AVBCD_DEBUG_BUFMGR, "five_minus_max_num_merge_cand(%d) is Error\n",
+			rpm_param->p.five_minus_max_num_merge_cand);
+		if (hevc->nal_skip_policy == 0) {
+			hevc->MaxNumMergeCand = 5;
+		} else {
+			return 5;
+		}
+	}
+
+	hevc->LongTerm_Curr = 0;	/* to do ... */
+	hevc->LongTerm_Col = 0;	/* to do ... */
+
+	hevc->list_no = 0;
+	if (rpm_param->p.slice_type == B_SLICE)
+		hevc->list_no = 1 - hevc->ColFromL0Flag;
+	if (hevc->list_no == 0) {
+		if (Col_ref < hevc->RefNum_L0) {
+			hevc->Col_POC =
+				hevc->cur_pic->m_aiRefPOCList0[hevc->cur_pic->slice_idx][Col_ref];
+		} else
+			hevc->Col_POC = INVALID_POC;
+	} else {
+		if (Col_ref < hevc->RefNum_L1) {
+			hevc->Col_POC =
+				hevc->cur_pic->m_aiRefPOCList1[hevc->cur_pic->slice_idx][Col_ref];
+		} else
+			hevc->Col_POC = INVALID_POC;
+	}
+
+	hevc_print(hevc, AVBCD_DEBUG_BUFMGR, "Col_ref %d, Col_POC %d\n", Col_ref, hevc->Col_POC);
+
+	ref_pic_error_handle(hevc);
+
+	hevc->LongTerm_Ref = 0;	/* to do ... */
+
+	if (hevc->slice_type != 2) {
+		if (hevc->Col_POC != INVALID_POC) {
+			hevc->col_pic = get_ref_pic_by_POC(hevc, hevc->Col_POC);
+			hevc_print(hevc, AVBCD_DEBUG_BUFMGR, "error_mark %d, dis_mark %d\n", hevc->col_pic->error_mark, hevc->col_pic->dis_mark);
+			if (hevc->col_pic == NULL) {
+				hevc->cur_pic->error_mark = 1;
+				if (get_dbg_flag(hevc)) {
+					hevc_print(hevc, 0, "WRONG,fail to get the pic Col_POC\n");
+				}
+				if (is_log_enable(hevc))
+					add_log(hevc, "WRONG,fail to get the pic Col_POC");
+			} else if (hevc->col_pic->error_mark || hevc->col_pic->dis_mark == 0) {
+				hevc->col_pic->error_mark = 1;
+				hevc->cur_pic->error_mark = 1;
+				if (get_dbg_flag(hevc)) {
+					hevc_print(hevc, 0, "WRONG, Col_POC error_mark is 1\n");
+				}
+				if (is_log_enable(hevc))
+					add_log(hevc, "WRONG, Col_POC error_mark is 1");
+			} else {
+				if ((hevc->col_pic->width
+					!= hevc->pic_w) ||
+					(hevc->col_pic->height
+					!= hevc->pic_h)) {
+					hevc_print(hevc, 0,
+						"Wrong reference pic (poc %d) width/height %d/%d\n",
+						hevc->col_pic->POC,
+						hevc->col_pic->width,
+						hevc->col_pic->height);
+					hevc->cur_pic->error_mark = 1;
+				}
+			}
+
+			if (is_skip_decoding(hevc, hevc->cur_pic)) {
+				return 2;
+			}
+		}
+	}			/*  */
+
+	if (hevc->col_pic != NULL) {
+		hevc_print(hevc, AVBCD_DEBUG_BUFMGR,
+			"hevc->col_pic->index %d, hevc->col_pic->poc %d, Col_POC %d\n",
+			hevc->col_pic->index, hevc->col_pic->POC, hevc->Col_POC);
+	}
+
+#ifdef BUFFER_MGR_ONLY
+	return 0xf;
+#else
+	if ((decode_pic_begin > 0 && hevc->decode_idx <= decode_pic_begin)
+		|| (dbg_skip_flag))
+		return 0xf;
+#endif
+	ATRACE_COUNTER(hevc->trace.decode_header_memory_time_name, TRACE_HEADER_REGISTER_START);
+	config_mc_buffer(hevc, hevc->cur_pic);
+
+	if (is_skip_decoding(hevc, hevc->cur_pic) &&
+		(hevc->lcu_percentage_threshold == 0)) {
+		if (get_dbg_flag(hevc))
+			hevc_print(hevc, 0,
+				"Discard this picture index %d\n",
+				hevc->cur_pic->index);
+		return 2;
+	}
+
+	if (check_ref_pic_drop_flag(hevc)) {
+		hevc_print(hevc, AVBCD_DEBUG_BUFMGR,
+			"Drop_flag is 1, Discard this picture\n");
+		return 5;
+	}
+
+#ifdef MCRCC_ENABLE
+	config_mcrcc_axi_hw(hevc, hevc->cur_pic->slice_type);
+#endif
+	if (!hevc->tile_width_lcu || !hevc->tile_height_lcu)
+		return -1;
+	config_mpred_hw(hevc);
+
+	config_sao_hw(hevc, rpm_param);
+	ATRACE_COUNTER(hevc->trace.decode_header_memory_time_name, TRACE_HEADER_REGISTER_END);
+	if ((hevc->slice_type != 2) && (hevc->i_only & 0x2))
+		return 0xf;
+
+	return 0;
+}
+
+/* return page number */
+static int hevc_mmu_page_num(struct hevc_state_s *hevc,
+		int w, int h, int save_mode)
+{
+	int picture_size;
+	int page_num;
+	int max_frame_num;
+
+	picture_size = compute_losless_comp_body_size(hevc, w,
+				h, save_mode);
+	page_num = ((picture_size + PAGE_SIZE - 1) >> PAGE_SHIFT);
+
+	if ((get_cpu_major_id() >= AM_MESON_CPU_MAJOR_ID_SM1) &&
+		(get_cpu_major_id() != AM_MESON_CPU_MAJOR_ID_TXHD2))
+		max_frame_num = MAX_FRAME_8K_NUM;
+	else
+		max_frame_num = MAX_FRAME_4K_NUM;
+
+	if (page_num > max_frame_num) {
+		hevc_print(hevc, 0, "over max !! 0x%x width %d height %d\n",
+			page_num, w, h);
+		return -1;
+	}
+	return page_num;
+}
+
+static int avbcd_alloc_mmu(struct hevc_state_s *hevc, struct PIC_s *new_pic,
+		unsigned short bit_depth, unsigned int *mmu_index_adr) {
+	int bit_depth_10 = (bit_depth != 0x00);
+	int cur_mmu_4k_number;
+	int ret;
+
+	if (hevc->avbc_mode)
+		return 0;
+
+	if (get_double_write_mode(hevc) == 0x10)
+		return 0;
+
+	cur_mmu_4k_number = hevc_mmu_page_num(hevc, new_pic->width,
+			new_pic->height, !bit_depth_10);
+	if (cur_mmu_4k_number < 0)
+		return -1;
+
+	ATRACE_COUNTER(hevc->trace.decode_header_memory_time_name, TRACE_HEADER_MEMORY_START);
+	ret = decoder_mmu_box_alloc_idx(
+			hevc->mmu_box,
+			new_pic->index,
+			cur_mmu_4k_number,
+			mmu_index_adr);
+	ATRACE_COUNTER(hevc->trace.decode_header_memory_time_name, TRACE_HEADER_MEMORY_END);
+
+	new_pic->scatter_alloc = 1;
+	new_pic->cur_mmu_4k_number = cur_mmu_4k_number;
+
+	hevc_print(hevc, AVBCD_DEBUG_BUFMGR_MORE,
+		"%s pic index %d page count(%d) ret =%d\n",
+		__func__, new_pic->index,
+		cur_mmu_4k_number, ret);
+	return ret;
+}
+#ifdef H265_10B_MMU_DW
+static int avbcd_alloc_mmu_dw(struct hevc_state_s *hevc, struct PIC_s *new_pic,
+		unsigned short bit_depth, unsigned int *mmu_index_adr) {
+	int bit_depth_10 = (bit_depth != 0x00);
+	int cur_mmu_4k_number;
+	int ret;
+
+	if (!hevc->mmu_box_dw) {
+		hevc_print(hevc, 0,
+			"%s, error no mmu box dw!\n", __func__);
+		return -1;
+	}
+
+	if (get_double_write_mode(hevc) == 0x10)
+		return 0;
+
+	cur_mmu_4k_number = hevc_mmu_page_num(hevc, new_pic->width,
+			new_pic->height, !bit_depth_10);
+	if (cur_mmu_4k_number < 0)
+		return -1;
+
+	ret = decoder_mmu_box_alloc_idx(
+			hevc->mmu_box_dw,
+			new_pic->index,
+			cur_mmu_4k_number,
+			mmu_index_adr);
+
+	hevc_print(hevc, AVBCD_DEBUG_BUFMGR_MORE,
+		"%s pic index %d page count(%d) ret =%d\n",
+		__func__, new_pic->index,
+		cur_mmu_4k_number, ret);
+	return ret;
+}
+#endif
+
+static void release_pic_mmu_buf(struct hevc_state_s *hevc,
+	struct PIC_s *pic)
+{
+	hevc_print(hevc, AVBCD_DEBUG_BUFMGR_MORE,
+	"%s pic index %d scatter_alloc %d\n",
+	__func__, pic->index,
+	pic->scatter_alloc);
+
+	if (hevc->mmu_enable
+		&& !(hevc->double_write_mode & 0x10)
+		&& pic->scatter_alloc) {
+		decoder_mmu_box_free_idx(hevc->mmu_box, pic->index);
+	}
+#ifdef H265_10B_MMU_DW
+	if (hevc->dw_mmu_enable)
+		decoder_mmu_box_free_idx(hevc->mmu_box_dw, pic->index);
+#endif
+	pic->scatter_alloc = 0;
+}
+
+/*
+ *************************************************
+ *
+ *avbcd buffer management end
+ *
+ **************************************************
+ */
+static struct hevc_state_s *gHevc;
+
+static void hevc_local_uninit(struct hevc_state_s *hevc)
+{
+	hevc->rpm_ptr = NULL;
+	hevc->lmem_ptr = NULL;
+
+#ifdef SWAP_HEVC_UCODE
+	if (hevc->is_swap) {
+		if (hevc->mc_cpu_addr != NULL) {
+			decoder_dma_free_coherent(hevc->mc_cpu_handle,
+				hevc->swap_size, hevc->mc_cpu_addr,
+				hevc->mc_dma_handle);
+				hevc->mc_cpu_addr = NULL;
+		}
+
+	}
+#endif
+#ifdef DETREFILL_ENABLE
+	if (hevc->is_swap && get_cpu_major_id() <= AM_MESON_CPU_MAJOR_ID_GXM)
+		uninit_detrefill_buf(hevc);
+#endif
+	if (hevc->aux_addr) {
+		decoder_dma_free_coherent(hevc->aux_mem_handle,
+				hevc->prefix_aux_size + hevc->suffix_aux_size, hevc->aux_addr,
+				hevc->aux_phy_addr);
+		hevc->aux_addr = NULL;
+	}
+	if (hevc->rpm_addr) {
+		decoder_dma_free_coherent(hevc->rpm_mem_handle,
+				RPM_BUF_SIZE, hevc->rpm_addr,
+					hevc->rpm_phy_addr);
+		hevc->rpm_addr = NULL;
+	}
+	if (hevc->lmem_addr) {
+		decoder_dma_free_coherent(hevc->lmem_phy_handle,
+				LMEM_BUF_SIZE, hevc->lmem_addr,
+					hevc->lmem_phy_addr);
+		hevc->lmem_addr = NULL;
+	}
+
+	if (hevc->mmu_enable && hevc->frame_mmu_map_addr) {
+		if (hevc->frame_mmu_map_phy_addr)
+			decoder_dma_free_coherent(hevc->frame_mmu_map_handle,
+				get_frame_mmu_map_size(), hevc->frame_mmu_map_addr,
+					hevc->frame_mmu_map_phy_addr);
+
+		hevc->frame_mmu_map_addr = NULL;
+	}
+#ifdef H265_10B_MMU_DW
+	if (hevc->dw_mmu_enable && hevc->frame_dw_mmu_map_addr) {
+		if (hevc->frame_dw_mmu_map_phy_addr)
+			decoder_dma_free_coherent(hevc->frame_dw_mmu_map_handle,
+				get_frame_mmu_map_size(), hevc->frame_dw_mmu_map_addr,
+					hevc->frame_dw_mmu_map_phy_addr);
+
+		hevc->frame_dw_mmu_map_addr = NULL;
+	}
+#endif
+	if (hevc->pic_transfer) {
+		vfree(hevc->pic_transfer->aux_data_buf);
+		hevc->pic_transfer->aux_data_buf = NULL;
+		pic_free(hevc->pic_transfer);
+		hevc->pic_transfer = NULL;
+	}
+}
+
+static int hevc_local_init(struct hevc_state_s *hevc)
+{
+	int ret = -1;
+	struct BuffInfo_s *cur_buf_info = NULL;
+	enum AM_MESON_CPU_MAJOR_ID cpu_major_id = get_cpu_major_id();
+
+	memset(&hevc->param, 0, sizeof(union param_u));
+
+	cur_buf_info = &hevc->work_space_buf_store;
+
+	if (force_bufspec) {
+		memcpy(cur_buf_info, &amavbcd_workbuff_spec[force_bufspec & 0xf],
+		sizeof(struct BuffInfo_s));
+		pr_info("force buffer spec %d\n", force_bufspec & 0xf);
+	} else {
+		if ((cpu_major_id <= AM_MESON_CPU_MAJOR_ID_TM2 && !is_cpu_tm2_revb()) ||
+			(cpu_major_id == AM_MESON_CPU_MAJOR_ID_TXHD2) ||
+			(cpu_major_id == AM_MESON_CPU_MAJOR_ID_S1A)) {
+			if (hevc_is_support_4k()) {
+				if ((cpu_major_id >= AM_MESON_CPU_MAJOR_ID_SM1) &&
+					(cpu_major_id != AM_MESON_CPU_MAJOR_ID_TXHD2))
+					memcpy(cur_buf_info, &amavbcd_workbuff_spec[2],	/* 4k */
+					sizeof(struct BuffInfo_s));
+				else
+					memcpy(cur_buf_info, &amavbcd_workbuff_spec[1],	/* 4k */
+					sizeof(struct BuffInfo_s));
+			} else {
+				memcpy(cur_buf_info, &amavbcd_workbuff_spec[0],	/* 1080p */
+				sizeof(struct BuffInfo_s));
+			}
+		} else { //get_cpu_major_id() > AM_MESON_CPU_MAJOR_ID_TM2 || is_cpu_tm2_revb()
+			if (hevc_is_support_4k()) {
+				memcpy(cur_buf_info, &amavbcd_workbuff_spec[5],	/* 4k */
+				sizeof(struct BuffInfo_s));
+			} else {
+				memcpy(cur_buf_info, &amavbcd_workbuff_spec[3],	/* 1080p */
+				sizeof(struct BuffInfo_s));
+			}
+		}
+	}
+
+	cur_buf_info->start_adr = hevc->buf_start;
+	init_buff_spec(hevc, cur_buf_info);
+
+	hevc_init_stru(hevc, cur_buf_info);
+
+	hevc->bit_depth_luma = 8;
+	hevc->bit_depth_chroma = 8;
+	hevc->video_signal_type = 0;
+	hevc->video_signal_type_debug = 0;
+	bit_depth_luma = hevc->bit_depth_luma;
+	bit_depth_chroma = hevc->bit_depth_chroma;
+	video_signal_type = hevc->video_signal_type;
+
+	if ((get_dbg_flag(hevc) & AVBCD_DEBUG_SEND_PARAM_WITH_REG) == 0) {
+		hevc->rpm_addr = decoder_dma_alloc_coherent(&hevc->rpm_mem_handle,
+				RPM_BUF_SIZE, &hevc->rpm_phy_addr, "AVBCD_PRM_BUF");
+		if (hevc->rpm_addr == NULL) {
+			pr_err("%s: failed to alloc rpm buffer\n", __func__);
+			return -1;
+		}
+		hevc->rpm_ptr = hevc->rpm_addr;
+	}
+
+	if (prefix_aux_buf_size > 0 ||
+		suffix_aux_buf_size > 0) {
+		u32 aux_buf_size;
+
+		hevc->prefix_aux_size = AUX_BUF_ALIGN(prefix_aux_buf_size);
+		hevc->suffix_aux_size = AUX_BUF_ALIGN(suffix_aux_buf_size);
+		aux_buf_size = hevc->prefix_aux_size + hevc->suffix_aux_size;
+		hevc->aux_addr = decoder_dma_alloc_coherent(&hevc->aux_mem_handle,
+				aux_buf_size, &hevc->aux_phy_addr, "AVBCD_AUX_BUF");
+		if (hevc->aux_addr == NULL) {
+			pr_err("%s: failed to alloc aux buffer\n", __func__);
+			return -1;
+		}
+		if (!hevc->pic_transfer) {
+			hevc->pic_transfer = pic_alloc();
+			if (!hevc->pic_transfer) {
+				pr_err("%s: failed to alloc for pic_transfer\n", __func__);
+				return -1;
+			}
+			hevc->pic_transfer->aux_data_buf = vzalloc(hevc->prefix_aux_size);
+			if (!hevc->pic_transfer->aux_data_buf) {
+				pr_err("%s: failed to alloc for aux\n", __func__);
+				vfree(hevc->pic_transfer);
+				return -1;
+			}
+		}
+	}
+
+	hevc->lmem_addr = decoder_dma_alloc_coherent(&hevc->lmem_phy_handle,
+				LMEM_BUF_SIZE, &hevc->lmem_phy_addr, "AVBCD_LMEM_BUF");
+	if (hevc->lmem_addr == NULL) {
+		pr_err("%s: failed to alloc lmem buffer\n", __func__);
+		return -1;
+	}
+	hevc->lmem_ptr = hevc->lmem_addr;
+
+	if (hevc->mmu_enable) {
+		hevc->frame_mmu_map_addr =
+				decoder_dma_alloc_coherent(&hevc->frame_mmu_map_handle,
+				get_frame_mmu_map_size(),
+				&hevc->frame_mmu_map_phy_addr, "AVBCD_MMU_MAP");
+		if (hevc->frame_mmu_map_addr == NULL) {
+			pr_err("%s: failed to alloc count_buffer\n", __func__);
+			return -1;
+		}
+		memset(hevc->frame_mmu_map_addr, 0, get_frame_mmu_map_size());
+	}
+#ifdef H265_10B_MMU_DW
+	if (hevc->dw_mmu_enable) {
+		hevc->frame_dw_mmu_map_addr =
+				decoder_dma_alloc_coherent(&hevc->frame_dw_mmu_map_handle,
+				get_frame_mmu_map_size(),
+				&hevc->frame_dw_mmu_map_phy_addr, "AVBCD_DWMMU_MAP");
+		if (hevc->frame_dw_mmu_map_addr == NULL) {
+			pr_err("%s: failed to alloc count_buffer\n", __func__);
+			return -1;
+		}
+		memset(hevc->frame_dw_mmu_map_addr, 0, get_frame_mmu_map_size());
+	}
+#endif
+	ret = 0;
+	return ret;
+}
+
+/*
+ *******************************************
+ *  Mailbox command
+ *******************************************
+ */
+#define CMD_FINISHED               0
+#define CMD_ALLOC_VIEW             1
+#define CMD_FRAME_DISPLAY          3
+#define CMD_DEBUG                  10
+
+
+#define DECODE_BUFFER_NUM_MAX    32
+#define DISPLAY_BUFFER_NUM       6
+
+#define video_domain_addr(adr) (adr&0x7fffffff)
+#define DECODER_WORK_SPACE_SIZE 0x800000
+
+#define spec2canvas(x)  \
+	(((x)->uv_canvas_index << 16) | \
+	 ((x)->uv_canvas_index << 8)  | \
+	 ((x)->y_canvas_index << 0))
+
+
+static void set_canvas(struct hevc_state_s *hevc, struct PIC_s *pic)
+{
+	struct vdec_s *vdec = hw_to_vdec(hevc);
+	int canvas_w = ALIGN(pic->width, 64)/4;
+	int canvas_h = ALIGN(pic->height, 32)/4;
+	int blkmode = hevc->mem_map_mode;
+	u32 canvas_endian = 7;
+
+	if (get_cpu_major_id() == AM_MESON_CPU_MAJOR_ID_S1A)
+		canvas_endian = 8;
+
+	/*CANVAS_BLKMODE_64X32*/
+#ifdef SUPPORT_10BIT
+	if (pic->double_write_mode &&
+		((pic->double_write_mode & 0x20) == 0)) {
+		canvas_w = pic->width /
+			get_double_write_ratio(pic->double_write_mode & 0xf);
+		canvas_h = pic->height /
+			get_double_write_ratio(pic->double_write_mode & 0xf);
+
+		if (is_hevc_align32(hevc->mem_map_mode)) {
+			canvas_w = ALIGN(canvas_w, 32);
+		} else {
+			canvas_w = ALIGN(canvas_w, 64);
+		}
+		canvas_h = ALIGN(canvas_h, 32);
+
+		if (vdec->parallel_dec == 1) {
+			if (pic->y_canvas_index == -1)
+				pic->y_canvas_index = vdec->get_canvas_ex(CORE_MASK_HEVC, vdec->id);
+			if (pic->uv_canvas_index == -1)
+				pic->uv_canvas_index = vdec->get_canvas_ex(CORE_MASK_HEVC, vdec->id);
+		} else {
+			pic->y_canvas_index = 128 + pic->index * 2;
+			pic->uv_canvas_index = 128 + pic->index * 2 + 1;
+		}
+
+		config_cav_lut_ex(pic->y_canvas_index,
+			pic->dw_y_adr, canvas_w, canvas_h,
+			CANVAS_ADDR_NOWRAP, blkmode, canvas_endian, VDEC_HEVC);
+		config_cav_lut_ex(pic->uv_canvas_index, pic->dw_u_v_adr,
+			canvas_w, canvas_h,
+			CANVAS_ADDR_NOWRAP, blkmode, canvas_endian, VDEC_HEVC);
+#ifdef MULTI_INSTANCE_SUPPORT
+		pic->canvas_config[0].phy_addr   = pic->dw_y_adr;
+		pic->canvas_config[0].width      = canvas_w;
+		pic->canvas_config[0].height     = canvas_h;
+		pic->canvas_config[0].block_mode = blkmode;
+		pic->canvas_config[0].endian     = canvas_endian;
+		pic->canvas_config[0].bit_depth  = is_dw_p010(hevc);
+
+		pic->canvas_config[1].phy_addr   = pic->dw_u_v_adr;
+		pic->canvas_config[1].width      = canvas_w;
+		pic->canvas_config[1].height     = canvas_h;
+		pic->canvas_config[1].block_mode = blkmode;
+		pic->canvas_config[1].endian     = canvas_endian;
+		pic->canvas_config[1].bit_depth   = is_dw_p010(hevc);
+
+		ATRACE_COUNTER(hevc->trace.set_canvas0_addr, pic->canvas_config[0].phy_addr);
+		hevc_print(hevc, AVBCD_DEBUG_PIC_STRUCT,"%s(canvas0 addr:0x%x)\n",
+			__func__, pic->canvas_config[0].phy_addr);
+#else
+		ATRACE_COUNTER(hevc->trace.set_canvas0_addr, spec2canvas(pic));
+		hevc_print(hevc, AVBCD_DEBUG_PIC_STRUCT,"%s(canvas0 addr:0x%x)\n",
+			__func__, spec2canvas(pic));
+#endif
+	} else {
+		if (!hevc->mmu_enable) {
+			/* to change after 10bit VPU is ready ... */
+			if (vdec->parallel_dec == 1) {
+				if (pic->y_canvas_index == -1)
+					pic->y_canvas_index = vdec->get_canvas_ex(CORE_MASK_HEVC, vdec->id);
+				pic->uv_canvas_index = pic->y_canvas_index;
+			} else {
+				pic->y_canvas_index = 128 + pic->index;
+				pic->uv_canvas_index = 128 + pic->index;
+			}
+
+			config_cav_lut_ex(pic->y_canvas_index,
+				pic->mc_y_adr, canvas_w, canvas_h,
+				CANVAS_ADDR_NOWRAP, blkmode, canvas_endian, VDEC_HEVC);
+			config_cav_lut_ex(pic->uv_canvas_index, pic->mc_u_v_adr,
+				canvas_w, canvas_h,
+				CANVAS_ADDR_NOWRAP, blkmode, canvas_endian, VDEC_HEVC);
+		}
+		ATRACE_COUNTER(hevc->trace.set_canvas0_addr, spec2canvas(pic));
+		hevc_print(hevc, AVBCD_DEBUG_PIC_STRUCT,"%s(canvas0 addr:0x%x)\n",
+			__func__, spec2canvas(pic));
+	}
+#else
+	if (vdec->parallel_dec == 1) {
+		if (pic->y_canvas_index == -1)
+			pic->y_canvas_index = vdec->get_canvas_ex(CORE_MASK_HEVC, vdec->id);
+		if (pic->uv_canvas_index == -1)
+			pic->uv_canvas_index = vdec->get_canvas_ex(CORE_MASK_HEVC, vdec->id);
+	} else {
+		pic->y_canvas_index = 128 + pic->index * 2;
+		pic->uv_canvas_index = 128 + pic->index * 2 + 1;
+	}
+
+
+	config_cav_lut_ex(pic->y_canvas_index, pic->mc_y_adr, canvas_w, canvas_h,
+		CANVAS_ADDR_NOWRAP, blkmode, canvas_endian, VDEC_HEVC);
+	config_cav_lut_ex(pic->uv_canvas_index, pic->mc_u_v_adr,
+		canvas_w, canvas_h,
+		CANVAS_ADDR_NOWRAP, blkmode, canvas_endian, VDEC_HEVC);
+
+	ATRACE_COUNTER(hevc->trace.set_canvas0_addr, spec2canvas(pic));
+	hevc_print(hevc, AVBCD_DEBUG_PIC_STRUCT,"%s(canvas0 addr:0x%x)\n",
+		__func__, spec2canvas(pic));
+#endif
+
+#ifdef OW_TRIPLE_WRITE
+	if (pic->triple_write_mode) {
+		canvas_w = pic->width /
+			get_double_write_ratio(pic->triple_write_mode & 0xf);	//same ratio with double write
+		canvas_h = pic->height /
+			get_double_write_ratio(pic->triple_write_mode & 0xf);
+
+		canvas_w = ALIGN(canvas_w, 64);
+		canvas_h = ALIGN(canvas_h, 32);
+
+		pic->tw_canvas_config[0].phy_addr	= pic->tw_y_adr;
+		pic->tw_canvas_config[0].width		= canvas_w;
+		pic->tw_canvas_config[0].height 	= canvas_h;
+		pic->tw_canvas_config[0].block_mode = blkmode;
+		pic->tw_canvas_config[0].endian 	= canvas_endian;
+		pic->tw_canvas_config[0].bit_depth	= is_tw_p010(hevc);
+
+		pic->tw_canvas_config[1].phy_addr	= pic->tw_u_v_adr;
+		pic->tw_canvas_config[1].width		= canvas_w;
+		pic->tw_canvas_config[1].height 	= canvas_h;
+		pic->tw_canvas_config[1].block_mode = blkmode;
+		pic->tw_canvas_config[1].endian 	= canvas_endian;
+		pic->tw_canvas_config[1].bit_depth	= is_tw_p010(hevc);
+
+		ATRACE_COUNTER(hevc->trace.set_canvas0_addr, pic->tw_canvas_config[0].phy_addr);
+		hevc_print(hevc, AVBCD_DEBUG_PIC_STRUCT,"%s(tw_canvas0 addr:0x%x)\n",
+			__func__, pic->tw_canvas_config[0].phy_addr);
+
+	}
+#endif
+}
+
+static int init_buf_spec(struct hevc_state_s *hevc)
+{
+	int pic_width = hevc->pic_w;
+	int pic_height = hevc->pic_h;
+
+	hevc_print(hevc, 0,
+		"%s %d %d\n", __func__, pic_width, pic_height);
+
+	if (hevc->frame_width == 0 || hevc->frame_height == 0) {
+		hevc->frame_width = pic_width;
+		hevc->frame_height = pic_height;
+
+	}
+
+	return 0;
+}
+
+static int avbcd_vf_states(struct vframe_states *states, void *op_arg)
+{
+	return 0;
+}
+
+static struct vframe_s *avbcd_vf_get(void *op_arg)
+{
+	return NULL;
+}
+
+static void avbcd_vf_put(struct vframe_s *vf, void *op_arg)
+{
+}
+
+static int avbcd_event_cb(int type, void *data, void *op_arg)
+{
+	return 0;
+}
+
+static void read_decode_info(struct hevc_state_s *hevc)
+{
+	uint32_t decode_info =
+		READ_HREG(HEVC_DECODE_INFO);
+	hevc->start_decoding_flag |=
+		(decode_info & 0xff);
+	hevc->rps_set_id = (decode_info >> 8) & 0xff;
+}
+
+static int hevc_skip_nal(struct hevc_state_s *hevc)
+{
+	if ((hevc->pic_h == 96) && (hevc->pic_w  == 160) &&
+		(get_double_write_mode(hevc) == 0x10)) {
+		if (get_cpu_major_id() <= AM_MESON_CPU_MAJOR_ID_TXLX) {
+			if (hevc->skip_nal_count < skip_nal_count)
+				return 1;
+		} else {
+			if (hevc->skip_nal_count < 1)
+				return 1;
+		}
+	}
+	return 0;
+}
+
+static irqreturn_t avbcd_isr_thread_fn(int irq, void *data)
+{
+	struct hevc_state_s *hevc = (struct hevc_state_s *) data;
+	unsigned int dec_status = hevc->dec_status;
+	int i, ret;
+	struct vdec_s *vdec = hw_to_vdec(hevc);
+
+	if (dec_status == HEVC_SLICE_SEGMENT_DONE) {
+		ATRACE_COUNTER(hevc->trace.decode_time_name, DECODER_ISR_THREAD_HEAD_START);
+	}
+	else if (dec_status == HEVC_DECPIC_DATA_DONE) {
+		ATRACE_COUNTER(hevc->trace.decode_time_name, DECODER_ISR_THREAD_PIC_DONE_START);
+	}
+
+	if (hevc->eos)
+		return IRQ_HANDLED;
+
+	if (dec_status == HEVC_DECPIC_DATA_DONE) {
+		ulong time_use;
+		do_gettimeofday(&hevc->end);
+		time_use = (hevc->end.tv_sec - hevc->start.tv_sec) * 1000 * 1000 +
+				(hevc->end.tv_usec - hevc->start.tv_usec);
+		hevc_print(hevc, AVBCD_DEBUG_BUFMGR,
+					"%s time_use:%lu us\n", __func__, time_use);
+		if (efficiency_mode) {
+			if (!wait_for_completion_timeout(&hevc->complete, msecs_to_jiffies(34)))
+				hevc_print(hevc, 0, "!!!wait for completion timeout %d\n", __LINE__);
+		}
+		if (hevc->m_ins_flag) {
+			struct PIC_s *pic;
+			int decoded_poc;
+
+			if (vdec->mvfrm)
+				vdec->mvfrm->hw_decode_time =
+				local_clock() - vdec->mvfrm->hw_decode_start;
+#ifdef DETREFILL_ENABLE
+			if (hevc->is_swap &&
+				get_cpu_major_id() <= AM_MESON_CPU_MAJOR_ID_GXM) {
+				if (hevc->detbuf_adr_virt && hevc->delrefill_check
+					&& READ_VREG(HEVC_SAO_DBG_MODE0))
+					hevc->delrefill_check = 2;
+			}
+#endif
+			hevc->empty_flag = 0;
+			vdec_profile(vdec, VDEC_PROFILE_DECODED_FRAME, CORE_MASK_HEVC);
+			if (vdec->master == NULL && vdec->slave == NULL &&
+				hevc->empty_flag == 0) {
+				hevc->over_decode = (READ_VREG(HEVC_SHIFT_STATUS) >> 15) & 0x1;
+				if (hevc->over_decode)
+					hevc_print(hevc, 0, "!!!Over decode %d\n", __LINE__);
+			}
+
+			if (input_frame_based(hw_to_vdec(hevc)) &&
+				(dec_status == HEVC_DECPIC_DATA_DONE) &&
+				(hevc->cur_pic != NULL) &&
+				(READ_VREG(HEVC_SHIFT_BYTE_COUNT) >
+				(hevc->decode_size + 8 + get_hevc_stream_extra_shift_bytes()))) {
+				hevc_print(hevc, PRINT_FLAG_VDEC_STATUS,
+					"shift_byte(%d) is over(%d), set cur_pic error_mark\n",
+					READ_VREG(HEVC_SHIFT_BYTE_COUNT),
+					hevc->decode_size + 8 + get_hevc_stream_extra_shift_bytes());
+				hevc->cur_pic->error_mark = 1;
+			}
+
+			read_decode_info(hevc);
+			get_picture_qos_info(hevc);
+			if ((input_frame_based(hw_to_vdec(hevc)) && hevc->discard_dv_data) ||
+				(input_stream_based(hw_to_vdec(hevc)) && !vdec_dual(vdec)))
+				hevc->decoding_pic = NULL;
+#ifdef DETREFILL_ENABLE
+			if (hevc->is_swap &&
+				get_cpu_major_id() <= AM_MESON_CPU_MAJOR_ID_GXM)
+				if (hevc->delrefill_check != 2)
+#endif
+
+			amhevc_stop();
+			hevc->decoded_poc = hevc->curr_POC;
+
+			hevc->data_size = 0;
+			hevc->data_offset = 0;
+			hevc->dec_result = DEC_RESULT_DONE;
+			if ((!input_stream_based(vdec) &&
+					hevc->vf_pre_count == 0) || hevc->ip_mode ||
+					(!input_stream_based(vdec) && (hevc->interlace_flag) &&
+					hevc->vf_pre_count < 2)) {
+				decoded_poc = hevc->curr_POC;
+				pic = get_pic_by_POC(hevc, decoded_poc);
+				if (pic && (pic->POC != INVALID_POC)) {
+					/*PB skip control */
+					if (pic->error_mark == 0
+							&& hevc->PB_skip_mode == 1) {
+						/* start decoding after
+						 *   first I
+						 */
+						hevc->ignore_bufmgr_error |= 0x1;
+					}
+					if (hevc->ignore_bufmgr_error & 1) {
+						if (hevc->PB_skip_count_after_decoding > 0) {
+							hevc->PB_skip_count_after_decoding--;
+						} else {
+							/* start displaying */
+							hevc->ignore_bufmgr_error |= 0x2;
+						}
+					}
+					if (hevc->mmu_enable
+							&& ((hevc->double_write_mode & 0x10) == 0)) {
+						if (!hevc->m_ins_flag) {
+							hevc->used_4k_num =
+								READ_VREG(HEVC_SAO_MMU_STATUS) >> 16;
+							if ((!is_skip_decoding(hevc, pic)) &&
+								(hevc->used_4k_num >= 0) &&
+								(hevc->cur_pic->scatter_alloc
+								== 1))
+								recycle_mmu_buf_tail(hevc, false);
+						}
+					}
+
+					pic->output_mark = 1;
+					pic->recon_mark = 1;
+					if (vdec->mvfrm) {
+						pic->frame_size =
+							vdec->mvfrm->frame_size;
+						pic->hw_decode_time =
+						(u32)vdec->mvfrm->hw_decode_time;
+					}
+				}
+				/*Detects the first frame whether has an over decode error*/
+				if (vdec->master == NULL && vdec->slave == NULL &&
+					hevc->empty_flag == 0) {
+					hevc->over_decode =
+						(READ_VREG(HEVC_SHIFT_STATUS) >> 15) & 0x1;
+					if (hevc->over_decode)
+						hevc_print(hevc, 0, "!!!Over decode %d\n", __LINE__);
+				}
+
+				if (hevc->dec_result == DEC_RESULT_UNFINISH) {
+					if (hevc->cur_pic != NULL &&
+						(READ_VREG(HEVC_PARSER_LCU_START) & 0xffffff) == 0
+						&& (hevc->lcu_x_num * hevc->lcu_y_num != 1))
+						hevc->cur_pic->error_mark = 1;
+
+					ATRACE_COUNTER(hevc->trace.decode_time_name, DECODER_ISR_THREAD_EDN);
+					vdec_schedule_work(&hevc->work);
+					return IRQ_HANDLED;
+				} else if ((frmbase_multi_slice != 1) || (hevc->slice_count != 0)) {
+					check_pic_decoded_error(hevc,
+						READ_VREG(HEVC_PARSER_LCU_START) & 0xffffff);
+
+					if (hevc->cur_pic != NULL &&
+						(READ_VREG(HEVC_PARSER_LCU_START) & 0xffffff) == 0
+						&& (hevc->lcu_x_num * hevc->lcu_y_num != 1))
+						hevc->cur_pic->error_mark = 1;
+				}
+			}
+			ATRACE_COUNTER(hevc->trace.decode_time_name, DECODER_ISR_THREAD_EDN);
+
+			if (hevc->avbc_mode && vdec->pic0_done) {
+				amhevc_stop();
+				hevc->m_PIC[1]->output_mark = 0;
+				hevc->m_PIC[1]->referenced = 0;
+				hevc->m_PIC[1]->output_ready = 0;
+				hevc->m_PIC[1]->vf_ref = 0;
+				hevc_print(hevc, AVBCD_DEBUG_BUFMGR,
+                                                        "avbcd_count: %d, CRC3(%x), CRC2(%x), CRC3(%x), CRC0(%x)\n",
+                                                        hevc->count,
+                                                        READ_VREG(HEVC_SAO_CRC_3),
+                                                        READ_VREG(HEVC_SAO_CRC_2),
+                                                        READ_VREG(HEVC_SAO_CRC_1),
+                                                        READ_VREG(HEVC_SAO_CRC));
+				hevc->count++;
+				hevc_print(hevc, AVBCD_DEBUG_BUFMGR,
+					"%s pic done! stat %d\n", __func__, hevc->stat);
+				do_gettimeofday(&hevc->start);
+
+				if (hevc->stat & STAT_VDEC_RUN) {
+					amhevc_stop();
+					hevc->stat &= ~STAT_VDEC_RUN;
+				}
+
+				if (hevc->stat & STAT_TIMER_ARM) {
+					del_timer_sync(&hevc->timer);
+					hevc->stat &= ~STAT_TIMER_ARM;
+				}
+			} else
+				avbcd_work_implement(hevc, vdec, 0);
+
+			vdec->pic_end = 1;
+		}
+
+		return IRQ_HANDLED;
+	} else if (dec_status == HEVC_SLICE_SEGMENT_DONE) {
+		if (efficiency_mode &&
+			hevc->slice_count != 0) {
+			if (!wait_for_completion_timeout(&hevc->complete, msecs_to_jiffies(34)))
+				hevc_print(hevc, 0, "!!!wait for completion timeout %d\n", __LINE__);
+		}
+#ifdef MULTI_INSTANCE_SUPPORT
+		if (hevc->m_ins_flag) {
+			read_decode_info(hevc);
+		}
+#endif
+		if (hevc->start_decoding_time > 0) {
+			u32 process_time = 1000*
+				(jiffies - hevc->start_decoding_time)/HZ;
+			if (process_time > max_decoding_time)
+				max_decoding_time = process_time;
+		}
+
+		hevc->error_watchdog_count = 0;
+		if (hevc->pic_list_init_flag == 2) {
+			hevc->pic_list_init_flag = 3;
+			hevc_print(hevc, 0, "set pic_list_init_flag to 3\n");
+			if (hevc->kpi_first_i_coming == 0) {
+				hevc->kpi_first_i_coming = 1;
+				pr_debug("[vdec_kpi][%s] First I frame coming.\n", __func__);
+			}
+		} else if (hevc->wait_buf == 0) {
+			u32 vui_time_scale;
+			u32 vui_num_units_in_tick;
+			unsigned char reconfig_flag = 0;
+
+			if (get_dbg_flag(hevc) & AVBCD_DEBUG_SEND_PARAM_WITH_REG)
+				get_rpm_param(&hevc->param);
+			else {
+				ATRACE_COUNTER(hevc->trace.decode_header_memory_time_name, TRACE_HEADER_RPM_START);
+				if (efficiency_mode) {
+					memcpy(hevc->param.l.data, hevc->rpm_ptr,
+						(RPM_VALID_E - RPM_BEGIN) * sizeof(hevc->rpm_ptr[0]));
+				} else {
+					for (i = 0; i < (RPM_VALID_E - RPM_BEGIN); i += 4) {
+						int ii;
+
+						for (ii = 0; ii < 4; ii++) {
+							hevc->param.l.data[i + ii] = hevc->rpm_ptr[i + 3 - ii];
+						}
+					}
+				}
+				ATRACE_COUNTER(hevc->trace.decode_header_memory_time_name, TRACE_HEADER_RPM_END);
+#ifdef SEND_LMEM_WITH_RPM
+				check_head_error(hevc);
+#endif
+			}
+			if (get_dbg_flag(hevc) & AVBCD_DEBUG_REG) {
+				hevc_print(hevc, 0, "rpm_param: (%d)\n", hevc->slice_idx);
+				hevc->slice_idx++;
+				for (i = 0; i < (RPM_VALID_E - RPM_BEGIN); i++) {
+					hevc_print_cont(hevc, 0, "%04x ", hevc->param.l.data[i]);
+					if (((i + 1) & 0xf) == 0)
+						hevc_print_cont(hevc, 0, "\n");
+				}
+
+				hevc_print(hevc, 0,
+					"vui_timing_info: %x, %x, %x, %x\n",
+					hevc->param.p.vui_num_units_in_tick_hi,
+					hevc->param.p.vui_num_units_in_tick_lo,
+					hevc->param.p.vui_time_scale_hi,
+					hevc->param.p.vui_time_scale_lo);
+				hevc_print(hevc, 0,
+					"margin/interlace_margin = %d / %d, sps_max_dec_pic_buffering_minus1_0 = %d, sps_num_reorder_pics_0 = %d\n",
+					get_dynamic_buf_num_margin(hevc), get_interlace_filed_margin(hevc),
+					hevc->param.p.sps_max_dec_pic_buffering_minus1_0,
+					hevc->param.p.sps_num_reorder_pics_0);
+			}
+
+			if (hevc->param.p.m_nalUnitType == NAL_UNIT_CODED_SLICE_IDR
+				|| hevc->param.p.m_nalUnitType == NAL_UNIT_CODED_SLICE_IDR_N_LP
+				|| hevc->param.p.m_nalUnitType == NAL_UNIT_CODED_SLICE_CRA)
+				hevc->preferred_transfer_characteristics = 0;
+
+			vui_time_scale =
+				(u32)(hevc->param.p.vui_time_scale_hi << 16) |
+				hevc->param.p.vui_time_scale_lo;
+			vui_num_units_in_tick =
+				(u32)(hevc->param.p.vui_num_units_in_tick_hi << 16) |
+				hevc->param.p.vui_num_units_in_tick_lo;
+			if (hevc->bit_depth_luma !=
+				((hevc->param.p.bit_depth & 0xf) + 8)) {
+				reconfig_flag = 1;
+				hevc_print(hevc, 0, "Bit depth luma = %d\n",
+					(hevc->param.p.bit_depth & 0xf) + 8);
+			}
+
+				hevc_print(hevc, AVBCD_DEBUG_REG, "hevc->param.p.bit_depth %d\n", hevc->param.p.bit_depth);
+			if (hevc->bit_depth_chroma !=
+				(((hevc->param.p.bit_depth >> 4) & 0xf) + 8)) {
+				reconfig_flag = 1;
+				hevc_print(hevc, AVBCD_DEBUG_REG, "Bit depth chroma = %d\n",
+					((hevc->param.p.bit_depth >> 4) &
+					0xf) + 8);
+			}
+			hevc->bit_depth_luma =
+				(hevc->param.p.bit_depth & 0xf) + 8;
+			hevc->bit_depth_chroma =
+				((hevc->param.p.bit_depth >> 4) & 0xf) + 8;
+			bit_depth_luma = hevc->bit_depth_luma;
+			bit_depth_chroma = hevc->bit_depth_chroma;
+#ifdef SUPPORT_10BIT
+			if (hevc->bit_depth_luma == 8 &&
+				hevc->bit_depth_chroma == 8 &&
+				enable_mem_saving)
+				hevc->mem_saving_mode = 1;
+			else
+				hevc->mem_saving_mode = 0;
+#endif
+			if (reconfig_flag &&
+				(get_double_write_mode(hevc) & 0x10) == 0)
+				init_decode_head_hw(hevc);
+
+			if ((vui_time_scale != 0)
+				&& (vui_num_units_in_tick != 0)) {
+				hevc->frame_dur =
+					div_u64(96000ULL *
+						vui_num_units_in_tick,
+						vui_time_scale);
+					if (hevc->get_frame_dur != true)
+						vdec_schedule_work(
+						&hevc->notify_work);
+
+				hevc->get_frame_dur = true;
+				//hevc->gvs->frame_dur = hevc->frame_dur;
+			}
+
+			if (hevc->video_signal_type !=
+				((hevc->param.p.video_signal_type << 16)
+				| hevc->param.p.color_description)) {
+				u32 v = hevc->param.p.video_signal_type;
+				u32 c = hevc->param.p.color_description;
+				hevc->video_signal_type = (v << 16) | c;
+				video_signal_type = hevc->video_signal_type;
+			}
+
+			if (use_cma &&
+				(hevc->param.p.slice_segment_address == 0)
+				&& (hevc->pic_list_init_flag == 0)) {
+				int log = hevc->param.p.log2_min_coding_block_size_minus3;
+				int log_s = hevc->param.p.log2_diff_max_min_coding_block_size;
+				int ret_is_csd_valid = 0;
+
+				hevc->pic_w = hevc->param.p.pic_width_in_luma_samples;
+				hevc->pic_h = hevc->param.p.pic_height_in_luma_samples;
+				hevc->lcu_size = 1 << (log + 3 + log_s);
+				hevc->lcu_size_log2 = log2i(hevc->lcu_size);
+				hevc->crop_w = hevc->pic_w;
+				hevc->crop_h = hevc->pic_h;
+
+				ret_is_csd_valid = is_csd_valid(hevc, hevc->pic_w, hevc->pic_h);
+				if (performance_profile &&((ret_is_csd_valid == RES_RET_NORMAL)
+					&& IS_8K_SIZE(hevc->pic_w,hevc->pic_h)))
+					hevc->performance_profile = 1;
+				else
+					hevc->performance_profile = 0;
+				hevc_print(hevc, 0, "hevc->performance_profile %d\n", hevc->performance_profile);
+				if (hevc->pic_w == 0 || hevc->pic_h == 0
+					|| hevc->lcu_size == 0
+					|| ret_is_csd_valid != RES_RET_NORMAL
+					||  hevc_skip_nal(hevc)) {
+					if (ret_is_csd_valid != RES_RET_NORMAL)
+						hevc_print(hevc, 0, "%s, unsupported size : %u x %u. ret:%d\n",
+							__func__, hevc->pic_w, hevc->pic_h, ret_is_csd_valid);
+					if (ret_is_csd_valid == RES_RET_OVERSIZE)
+						hevc->fatal_error |= DECODER_FATAL_ERROR_SIZE_OVERFLOW;
+					/* skip search next start code */
+					WRITE_VREG(HEVC_WAIT_FLAG, READ_VREG(HEVC_WAIT_FLAG) & (~0x2));
+					if  ((hevc->pic_h == 96) && (hevc->pic_w  == 160))
+						hevc->skip_nal_count++;
+					hevc->skip_flag = 1;
+					WRITE_VREG(HEVC_DEC_STATUS_REG,	HEVC_ACTION_DONE);
+					/* Interrupt Amrisc to execute */
+					WRITE_VREG(HEVC_MCPU_INTR_REQ,	AMRISC_MAIN_REQ);
+#ifdef MULTI_INSTANCE_SUPPORT
+					if (hevc->m_ins_flag)
+						start_process_time(hevc);
+#endif
+				} else {
+					hevc->sps_num_reorder_pics_0 =
+					hevc->param.p.sps_num_reorder_pics_0;
+					hevc->ip_mode = hevc->low_latency_flag ? true :
+							(!hevc->sps_num_reorder_pics_0 &&
+							!(vdec->slave || vdec->master) &&
+							!disable_ip_mode) ? true : false;
+					hevc->pic_list_init_flag = 1;
+#ifdef MULTI_INSTANCE_SUPPORT
+					if (hevc->m_ins_flag) {
+						vdec_schedule_work(&hevc->work);
+					} else
+#endif
+						up(&avbcd_sema);
+					hevc_print(hevc, 0, "set pic_list_init_flag 1\n");
+				}
+				ATRACE_COUNTER(hevc->trace.decode_time_name, DECODER_ISR_THREAD_HEAD_END);
+				return IRQ_HANDLED;
+			}
+
+		}
+		ret = hevc_slice_segment_header_process(hevc,
+				&hevc->param, decode_pic_begin);
+		if (ret < 0) {
+#ifdef MULTI_INSTANCE_SUPPORT
+			if (hevc->m_ins_flag) {
+				hevc->wait_buf = 0;
+				hevc->dec_result = DEC_RESULT_AGAIN;
+				amhevc_stop();
+				restore_decode_state(hevc);
+				vdec_schedule_work(&hevc->work);
+				return IRQ_HANDLED;
+			}
+#else
+			;
+#endif
+		} else if (ret == 0) {
+			if ((hevc->new_pic) && (hevc->cur_pic)) {
+				if (hevc->param.p.slice_type == I_SLICE) {
+					if ((hevc->PB_skip_mode == 0)
+						&& !(IS_8K_SIZE(hevc->param.p.pic_width_in_luma_samples,
+							hevc->param.p.pic_height_in_luma_samples))
+						&& (hevc->mmu_copy_disable == false))
+						vdec_set_mmu_copy_flag(true);
+					else
+						vdec_set_mmu_copy_flag(false);
+				}
+
+				if (hevc->chunk != NULL) {
+					hevc->curr_pic_offset += hevc->chunk->size;
+				} else {
+					hevc->cur_pic->stream_offset = READ_VREG(HEVC_SHIFT_BYTE_COUNT);
+					hevc->curr_pic_offset = hevc->cur_pic->stream_offset;
+				}
+				vdec_count_info(hevc->gvs, 2, hevc->curr_pic_offset);
+				hevc_print(hevc, AVBCD_DEBUG_OUT_PTS,
+					"read stream_offset = 0x%x\n",
+					hevc->cur_pic->stream_offset);
+				hevc->cur_pic->aspect_ratio_idc =
+					hevc->param.p.aspect_ratio_idc;
+				hevc->cur_pic->sar_width = hevc->param.p.sar_width;
+				hevc->cur_pic->sar_height = hevc->param.p.sar_height;
+				hevc->cur_pic->tile_cnt = hevc->num_tile_col * hevc->num_tile_row;
+			}
+
+			WRITE_VREG(HEVC_DEC_STATUS_REG,
+				HEVC_CODED_SLICE_SEGMENT_DAT);
+			/* Interrupt Amrisc to execute */
+			WRITE_VREG(HEVC_MCPU_INTR_REQ, AMRISC_MAIN_REQ);
+
+			hevc->start_decoding_time = jiffies;
+#ifdef MULTI_INSTANCE_SUPPORT
+			if (hevc->m_ins_flag)
+				start_process_time(hevc);
+#endif
+			if ((hevc->new_pic) && (hevc->cur_pic != NULL)) {
+				hevc->slice_count++;
+			}
+#ifdef MULTI_INSTANCE_SUPPORT
+
+			if (hevc->avbc_mode && !vdec->pic0_done) {
+				hevc->cur_pic->dis_mark = 1;
+				vdec->pic_end = 1;
+				hevc_print(hevc, AVBCD_DEBUG_BUFMGR,
+					"%s pic0 done!\n", __func__);
+				amhevc_stop();
+			}
+		} else if (hevc->m_ins_flag) {
+			hevc_print(hevc, PRINT_FLAG_VDEC_STATUS,
+				"%s, bufmgr ret %d skip, DEC_RESULT_DONE\n",
+				__func__, ret);
+			hevc->decoded_poc = INVALID_POC;
+			hevc->decoding_pic = NULL;
+			hevc->dec_result = DEC_RESULT_DONE;
+			if ((hevc->new_pic) && (hevc->cur_pic != NULL)) {
+				hevc->slice_count++;
+				hevc->gvs->drop_frame_count++;
+				if (hevc->cur_pic->slice_type == I_SLICE) {
+					hevc->gvs->i_lost_frames++;
+				} else if (hevc->cur_pic->slice_type == P_SLICE) {
+					hevc->gvs->p_lost_frames++;
+				} else if (hevc->cur_pic->slice_type == B_SLICE) {
+					hevc->gvs->b_lost_frames++;
+				}
+			}
+			amhevc_stop();
+			vdec_schedule_work(&hevc->work);
+			return IRQ_HANDLED;
+#endif
+		} else {
+			/* skip, search next start code */
+			hevc->gvs->drop_frame_count++;
+			if (hevc->cur_pic->slice_type == I_SLICE) {
+				hevc->gvs->i_lost_frames++;
+			} else if (hevc->cur_pic->slice_type == P_SLICE) {
+				hevc->gvs->p_lost_frames++;
+			} else if (hevc->cur_pic->slice_type == B_SLICE) {
+				hevc->gvs->b_lost_frames++;
+			}
+			WRITE_VREG(HEVC_WAIT_FLAG, READ_VREG(HEVC_WAIT_FLAG) & (~0x2));
+				hevc->skip_flag = 1;
+			WRITE_VREG(HEVC_DEC_STATUS_REG,	HEVC_ACTION_DONE);
+			/* Interrupt Amrisc to execute */
+			WRITE_VREG(HEVC_MCPU_INTR_REQ, AMRISC_MAIN_REQ);
+		}
+		if (save_buffer) {
+			hevc->head_pre_parsed = 0;
+			hevc->try_parsing = 0;
+		}
+
+		vdec_profile(hw_to_vdec(hevc), VDEC_PROFILE_DECODER_START, CORE_MASK_HEVC);
+		ATRACE_COUNTER(hevc->trace.decode_time_name, DECODER_ISR_THREAD_HEAD_END);
+	}
+
+	return IRQ_HANDLED;
+}
+
+static void wait_hevc_search_done(struct hevc_state_s *hevc)
+{
+	int count = 0;
+	WRITE_VREG(HEVC_SHIFT_STATUS, 0);
+	while (READ_VREG(HEVC_STREAM_CONTROL) & 0x2) {
+		msleep(20);
+		count++;
+		if (count > 100) {
+			hevc_print(hevc, 0, "%s timeout\n", __func__);
+			break;
+		}
+	}
+}
+static irqreturn_t avbcd_isr(int irq, void *data)
+{
+	int i, temp;
+	unsigned int dec_status;
+	struct hevc_state_s *hevc = (struct hevc_state_s *)data;
+	u32 debug_tag;
+	ulong flags;
+
+	flags = avbcd_timeout_lock(hevc);
+	WRITE_VREG(HEVC_ASSIST_MBOX0_CLR_REG, 1);
+
+	if (hevc->m_ins_flag)
+		reset_process_time(hevc);
+
+	if (hevc->timeout_flag) {
+		avbcd_timeout_unlock(hevc, flags);
+		return IRQ_HANDLED;
+	}
+	avbcd_timeout_unlock(hevc, flags);
+
+	dec_status = READ_VREG(HEVC_DEC_STATUS_REG);
+
+	if (dec_status == HEVC_SLICE_SEGMENT_DONE) {
+		ATRACE_COUNTER(hevc->trace.decode_time_name, DECODER_ISR_HEAD_DONE);
+		vdec_profile(hw_to_vdec(hevc), VDEC_PROFILE_DECODER_HEADER_END, CORE_MASK_HEVC);
+	}
+	else if (dec_status == HEVC_DECPIC_DATA_DONE) {
+		ATRACE_COUNTER(hevc->trace.decode_time_name, DECODER_ISR_PIC_DONE);
+		vdec_profile(hw_to_vdec(hevc), VDEC_PROFILE_DECODER_PIC_END, CORE_MASK_HEVC);
+	}
+
+	if (hevc->init_flag == 0) {
+		start_process_time(hevc);
+		return IRQ_HANDLED;
+	}
+
+	hevc->dec_status = dec_status;
+	if (is_log_enable(hevc))
+		add_log(hevc,
+			"isr: status = 0x%x dec info 0x%x lcu 0x%x shiftbyte 0x%x shiftstatus 0x%x",
+			dec_status, READ_HREG(HEVC_DECODE_INFO),
+			READ_VREG(HEVC_MPRED_CURR_LCU),
+			READ_VREG(HEVC_SHIFT_BYTE_COUNT),
+			READ_VREG(HEVC_SHIFT_STATUS));
+
+	if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR)
+		hevc_print(hevc, 0,
+			"avbcd isr dec status = 0x%x dec info 0x%x shiftbyte 0x%x shiftstatus 0x%x\n",
+			dec_status, READ_HREG(HEVC_DECODE_INFO),
+			READ_VREG(HEVC_SHIFT_BYTE_COUNT),
+			READ_VREG(HEVC_SHIFT_STATUS));
+
+	debug_tag = READ_HREG(DEBUG_REG1);
+	if (debug_tag & 0x10000) {
+		hevc_print(hevc, 0,
+			"LMEM<tag %x>:\n", READ_HREG(DEBUG_REG1));
+
+		if (hevc->mmu_enable)
+			temp = 0x500;
+		else
+			temp = 0x400;
+		for (i = 0; i < temp; i += 4) {
+			int ii;
+			if ((i & 0xf) == 0)
+				hevc_print_cont(hevc, 0, "%03x: ", i);
+			for (ii = 0; ii < 4; ii++) {
+				hevc_print_cont(hevc, 0, "%04x ", hevc->lmem_ptr[i + 3 - ii]);
+			}
+			if (((i + ii) & 0xf) == 0)
+				hevc_print_cont(hevc, 0, "\n");
+		}
+
+		if (((udebug_pause_pos & 0xffff)
+			== (debug_tag & 0xffff)) &&
+			(udebug_pause_decode_idx == 0 ||
+			udebug_pause_decode_idx == hevc->decode_idx) &&
+			(udebug_pause_val == 0 ||
+			udebug_pause_val == READ_HREG(DEBUG_REG2))) {
+			udebug_pause_pos &= 0xffff;
+			hevc->ucode_pause_pos = udebug_pause_pos;
+		}
+		else if (debug_tag & 0x20000)
+			hevc->ucode_pause_pos = 0xffffffff;
+		if (!hevc->ucode_pause_pos) {
+			start_process_time(hevc);
+			WRITE_HREG(DEBUG_REG1, 0);
+		}
+	} else if (debug_tag != 0) {
+		hevc_print(hevc, 0,
+			"dbg%x: %x l/w/r %x %x %x\n", READ_HREG(DEBUG_REG1),
+			READ_HREG(DEBUG_REG2),
+			READ_VREG(HEVC_STREAM_LEVEL),
+			READ_VREG(HEVC_STREAM_WR_PTR),
+			READ_VREG(HEVC_STREAM_RD_PTR));
+		if (((udebug_pause_pos & 0xffff)
+			== (debug_tag & 0xffff)) &&
+			(udebug_pause_decode_idx == 0 ||
+			udebug_pause_decode_idx == hevc->decode_idx) &&
+			(udebug_pause_val == 0 ||
+			udebug_pause_val == READ_HREG(DEBUG_REG2))) {
+			udebug_pause_pos &= 0xffff;
+			hevc->ucode_pause_pos = udebug_pause_pos;
+		}
+		if (!hevc->ucode_pause_pos) {
+			start_process_time(hevc);
+			WRITE_HREG(DEBUG_REG1, 0);
+		}
+		return IRQ_HANDLED;
+	}
+
+
+	if (hevc->pic_list_init_flag == 1)
+		return IRQ_HANDLED;
+
+	if (!hevc->m_ins_flag) {
+		if (dec_status == HEVC_OVER_DECODE) {
+			hevc->over_decode = 1;
+			hevc_print(hevc, 0, "isr: over decode\n");
+			WRITE_VREG(HEVC_DEC_STATUS_REG, 0);
+			return IRQ_HANDLED;
+		}
+	}
+
+	ATRACE_COUNTER(hevc->trace.decode_time_name, DECODER_ISR_END);
+	return IRQ_WAKE_THREAD;
+}
+
+static void avbcd_set_clk(struct work_struct *work)
+{
+	struct hevc_state_s *hevc = container_of(work,
+		struct hevc_state_s, set_clk_work);
+
+		int fps = 96000 / hevc->frame_dur;
+
+		if (hevc_source_changed(VFORMAT_HEVC,
+			hevc->frame_width, hevc->frame_height, fps) > 0)
+			hevc->saved_resolution = hevc->frame_width *
+			hevc->frame_height * fps;
+}
+
+static void avbcd_check_timer_func(struct timer_list *timer)
+{
+	struct hevc_state_s *hevc = container_of(timer,
+		 struct hevc_state_s, timer);
+	unsigned char empty_flag;
+	unsigned int buf_level;
+
+	enum receiver_start_e state = RECEIVER_INACTIVE;
+
+	if (hevc->init_flag == 0) {
+		if (hevc->stat & STAT_TIMER_ARM) {
+			mod_timer(&hevc->timer, jiffies + PUT_INTERVAL);
+		}
+		return;
+	}
+#ifdef MULTI_INSTANCE_SUPPORT
+
+	if (hevc->m_ins_flag) {
+		ulong flags;
+
+		flags = avbcd_timeout_lock(hevc);
+		if (((get_dbg_flag(hevc) &
+			AVBCD_DEBUG_DIS_LOC_ERROR_PROC) == 0) &&
+			(decode_timeout_val > 0) &&
+			(hevc->start_process_time > 0) &&
+			((1000 * (jiffies - hevc->start_process_time) / HZ)
+				> decode_timeout_val)) {
+			u32 dec_status = READ_VREG(HEVC_DEC_STATUS_REG);
+			int current_lcu_idx = READ_VREG(HEVC_PARSER_LCU_START) & 0xffffff;
+			if (dec_status == HEVC_CODED_SLICE_SEGMENT_DAT) {
+				if (hevc->last_lcu_idx == current_lcu_idx) {
+					if (hevc->decode_timeout_count > 0)
+						hevc->decode_timeout_count--;
+					if (hevc->decode_timeout_count == 0)
+						hevc->timeout_flag = TIMEOUT_PROC;
+				} else
+					restart_process_time(hevc);
+				hevc->last_lcu_idx = current_lcu_idx;
+			} else {
+				if ((dec_status != HEVC_SLICE_SEGMENT_DONE) &&
+					(dec_status != HEVC_DECPIC_DATA_DONE)) {
+					hevc->pic_decoded_lcu_idx = current_lcu_idx;
+					hevc->timeout_flag = TIMEOUT_PROC;
+				}
+			}
+		}
+
+		avbcd_timeout_unlock(hevc, flags);
+
+		if (hevc->timeout_flag == TIMEOUT_PROC) {
+			timeout_process(hevc);
+			hevc->timeout_flag = TIMEOUT_DONE;
+		}
+	} else {
+#endif
+	if (hevc->m_ins_flag == 0 &&
+		vf_get_receiver(hevc->provider_name)) {
+		state = vf_notify_receiver(hevc->provider_name,
+				VFRAME_EVENT_PROVIDER_QUREY_STATE,
+				NULL);
+		if ((state == RECEIVER_STATE_NULL)
+			|| (state == RECEIVER_STATE_NONE))
+			state = RECEIVER_INACTIVE;
+	} else
+		state = RECEIVER_INACTIVE;
+
+	empty_flag = (READ_VREG(HEVC_PARSER_INT_STATUS) >> 6) & 0x1;
+	/* error watchdog */
+	if (hevc->m_ins_flag == 0 &&
+		(empty_flag == 0)
+		&& (hevc->pic_list_init_flag == 0
+			|| hevc->pic_list_init_flag == 3)) {
+		/* decoder has input */
+		if ((get_dbg_flag(hevc) &
+			AVBCD_DEBUG_DIS_LOC_ERROR_PROC) == 0) {
+
+			buf_level = READ_VREG(HEVC_STREAM_LEVEL);
+			/* receiver has no buffer to recycle */
+			if ((state == RECEIVER_INACTIVE) &&
+				(kfifo_is_empty(&hevc->display_q) &&
+				 buf_level > 0x200)) {
+				if (hevc->error_flag == 0) {
+					hevc->error_watchdog_count++;
+					if (hevc->error_watchdog_count ==
+						error_handle_threshold) {
+						hevc_print(hevc, 0,
+							"AVBCD dec err local reset.\n");
+						hevc->error_flag = 1;
+						hevc->error_watchdog_count = 0;
+						hevc->error_skip_nal_wt_cnt = 0;
+						hevc->error_system_watchdog_count++;
+						WRITE_VREG(hevc->ASSIST_MBOX0_IRQ_REG, 0x1);
+					}
+				} else if (hevc->error_flag == 2) {
+					int th = error_handle_nal_skip_threshold;
+					hevc->error_skip_nal_wt_cnt++;
+					if (hevc->error_skip_nal_wt_cnt == th) {
+						hevc->error_flag = 3;
+						hevc->error_watchdog_count = 0;
+						hevc->error_skip_nal_wt_cnt = 0;
+						WRITE_VREG(hevc->ASSIST_MBOX0_IRQ_REG, 0x1);
+					}
+				}
+			}
+		}
+
+		if ((get_dbg_flag(hevc)
+			& AVBCD_DEBUG_DIS_SYS_ERROR_PROC) == 0)
+			/* receiver has no buffer to recycle */
+			if ((state == RECEIVER_INACTIVE) &&
+				(kfifo_is_empty(&hevc->display_q))
+			   ) {	/* no buffer to recycle */
+				if ((get_dbg_flag(hevc) &
+					AVBCD_DEBUG_DIS_LOC_ERROR_PROC) != 0)
+					hevc->error_system_watchdog_count++;
+				if (hevc->error_system_watchdog_count ==
+					error_handle_system_threshold) {
+					/* and it lasts for a while */
+					hevc_print(hevc, 0,
+						"AVBCD dec fatal error watchdog.\n");
+						hevc->error_system_watchdog_count = 0;
+					hevc->fatal_error |= DECODER_FATAL_ERROR_UNKNOWN;
+				}
+			}
+	} else {
+		hevc->error_watchdog_count = 0;
+		hevc->error_system_watchdog_count = 0;
+	}
+#ifdef MULTI_INSTANCE_SUPPORT
+	}
+#endif
+	if ((hevc->ucode_pause_pos != 0) &&
+		(hevc->ucode_pause_pos != 0xffffffff) &&
+		udebug_pause_pos != hevc->ucode_pause_pos) {
+		hevc->ucode_pause_pos = 0;
+		WRITE_HREG(DEBUG_REG1, 0);
+	}
+
+	if (get_dbg_flag(hevc) & AVBCD_DEBUG_DUMP_PIC_LIST) {
+		dump_pic_list(hevc);
+		debug &= ~AVBCD_DEBUG_DUMP_PIC_LIST;
+	}
+	if (get_dbg_flag(hevc) & AVBCD_DEBUG_TRIG_SLICE_SEGMENT_PROC) {
+		WRITE_VREG(hevc->ASSIST_MBOX0_IRQ_REG, 0x1);
+		debug &= ~AVBCD_DEBUG_TRIG_SLICE_SEGMENT_PROC;
+	}
+
+	if (get_dbg_flag(hevc) & AVBCD_DEBUG_HW_RESET) {
+		hevc->error_skip_nal_count = error_skip_nal_count;
+		WRITE_VREG(HEVC_DEC_STATUS_REG, HEVC_ACTION_DONE);
+
+		debug &= ~AVBCD_DEBUG_HW_RESET;
+	}
+
+#ifdef ERROR_HANDLE_DEBUG
+	if ((dbg_nal_skip_count > 0) && ((dbg_nal_skip_count & 0x10000) != 0)) {
+		hevc->error_skip_nal_count = dbg_nal_skip_count & 0xffff;
+		dbg_nal_skip_count &= ~0x10000;
+		WRITE_VREG(HEVC_DEC_STATUS_REG, HEVC_ACTION_DONE);
+	}
+#endif
+
+	if (radr != 0) {
+#ifdef SUPPORT_LONG_TERM_RPS
+		if ((radr >> 24) != 0) {
+			int count = radr >> 24;
+			int adr = radr & 0xffffff;
+			int i;
+			for (i = 0; i < count; i++)
+				pr_info("READ_VREG(%x)=%x\n", adr+i, READ_VREG(adr+i));
+		} else
+#endif
+		if (rval != 0) {
+			WRITE_VREG(radr, rval);
+			pr_info("WRITE_VREG(%x,%x)\n", radr, rval);
+		} else
+			pr_info("READ_VREG(%x)=%x\n", radr, READ_VREG(radr));
+		rval = 0;
+		radr = 0;
+	}
+
+	/*don't changed at start.*/
+	if (hevc->m_ins_flag == 0 &&
+		hevc->get_frame_dur && hevc->show_frame_num > 60 &&
+		hevc->frame_dur > 0 && hevc->saved_resolution !=
+			hevc->frame_width * hevc->frame_height * (96000 / hevc->frame_dur))
+		vdec_schedule_work(&hevc->set_clk_work);
+
+	mod_timer(timer, jiffies + PUT_INTERVAL);
+}
+
+static int avbcd_task_handle(void *data)
+{
+	int ret = 0;
+	struct hevc_state_s *hevc = (struct hevc_state_s *)data;
+
+	set_user_nice(current, -10);
+	while (1) {
+		if (use_cma == 0) {
+			hevc_print(hevc, 0,
+				"ERROR: use_cma can not be changed dynamically\n");
+		}
+		ret = down_interruptible(&avbcd_sema);
+		if ((hevc->init_flag != 0) && (hevc->pic_list_init_flag == 1)) {
+			init_pic_list(hevc);
+			init_pic_list_hw(hevc);
+			init_buf_spec(hevc);
+			hevc->pic_list_init_flag = 2;
+			hevc_print(hevc, 0, "set pic_list_init_flag to 2\n");
+			WRITE_VREG(hevc->ASSIST_MBOX0_IRQ_REG, 0x1);
+		}
+
+		if (hevc->uninit_list) {
+			/*USE_BUF_BLOCK*/
+			uninit_pic_list(hevc);
+			hevc_print(hevc, 0, "uninit list\n");
+			hevc->uninit_list = 0;
+#ifdef USE_UNINIT_SEMA
+			if (use_cma) {
+				up(&hevc->avbcd_uninit_done_sema);
+				while (!kthread_should_stop())
+					msleep(1);
+				break;
+			}
+#endif
+		}
+	}
+
+	return 0;
+}
+
+void avbcd_free_cmabuf(void)
+{
+	struct hevc_state_s *hevc = gHevc;
+
+	mutex_lock(&avbcd_mutex);
+
+	if (hevc->init_flag) {
+		mutex_unlock(&avbcd_mutex);
+		return;
+	}
+
+	mutex_unlock(&avbcd_mutex);
+}
+
+int avbcd_dec_status(struct vdec_s *vdec, struct vdec_info *vstatus)
+{
+	struct hevc_state_s *hevc =
+		(struct hevc_state_s *)vdec->private;
+
+	struct vdec_info_statistic_s *vstatistic = container_of(
+		vstatus, struct vdec_info_statistic_s, vstatus);
+	if (!hevc || !vstatistic) {
+		pr_info("param invalid!\n");
+		return -1;
+	}
+
+	vstatus->frame_width = hevc->crop_w;
+	/* for hevc interlace for disp height x2 */
+	vstatus->frame_height =
+		(hevc->crop_h << hevc->interlace_flag);
+	if (hevc->frame_dur != 0)
+		vstatus->frame_rate = ((96000 * 10 / hevc->frame_dur) % 10) < 5 ?
+				96000 / hevc->frame_dur : (96000 / hevc->frame_dur +1);
+	else
+		vstatus->frame_rate = -1;
+	vstatus->error_count = hevc->gvs->error_frame_count;
+	if (vdec->input_underrun)
+		vstatus->status = hevc->stat | hevc->fatal_error | DECODER_ES_INPUT_UNDERRUN;
+	else
+		vstatus->status = hevc->stat | hevc->fatal_error;
+	vstatus->dw = hevc->double_write_mode;
+	vstatus->margin_num = hevc->interlace_flag ?
+						get_interlace_filed_margin(hevc) :
+						get_dynamic_buf_num_margin(hevc);
+	vstatus->dpb_num = get_work_pic_num(hevc) - vstatus->margin_num;
+	vstatus->filed_flag = hevc->interlace_flag;
+	vstatus->bit_depth = hevc->bit_depth_luma;
+	if (!hevc_is_support_4k() &&
+		(IS_4K_SIZE(vstatus->frame_width, vstatus->frame_height)) &&
+		((vstatus->frame_width <= 4096 && vstatus->frame_height <= 2304) ||
+		(vstatus->frame_width <= 2304 && vstatus->frame_height <= 4096))) {
+		pr_info("%s, unsupported size : %u x %u.\n", __func__, vstatus->frame_width, vstatus->frame_height);
+		vstatus->status |= DECODER_FATAL_ERROR_SIZE_OVERFLOW;
+	}
+
+	vstatus->bit_rate = hevc->gvs->bit_rate;
+	vstatus->frame_dur = hevc->frame_dur;
+	if (hevc->gvs) {
+		vstatus->bit_rate = hevc->gvs->bit_rate;
+		vstatus->frame_data = hevc->gvs->frame_data;
+		vstatus->total_data = hevc->gvs->total_data;
+		vstatus->frame_count = hevc->gvs->frame_count;
+		vstatus->error_frame_count = hevc->gvs->error_frame_count;
+		vstatus->drop_frame_count = hevc->gvs->drop_frame_count;
+		vstatus->i_decoded_frames = hevc->gvs->i_decoded_frames;
+		vstatus->i_lost_frames = hevc->gvs->i_lost_frames;
+		vstatus->i_concealed_frames = hevc->gvs->i_concealed_frames;
+		vstatus->p_decoded_frames = hevc->gvs->p_decoded_frames;
+		vstatus->p_lost_frames = hevc->gvs->p_lost_frames;
+		vstatus->p_concealed_frames = hevc->gvs->p_concealed_frames;
+		vstatus->b_decoded_frames = hevc->gvs->b_decoded_frames;
+		vstatus->b_lost_frames = hevc->gvs->b_lost_frames;
+		vstatus->b_concealed_frames = hevc->gvs->b_concealed_frames;
+		vstatus->samp_cnt = hevc->gvs->samp_cnt;
+		vstatus->offset = hevc->gvs->offset;
+	}
+
+	vstatistic->aspect_ratio.sar_width = hevc->sar_width;
+	vstatistic->aspect_ratio.sar_height = hevc->sar_height;
+	vstatistic->aspect_ratio.dar_width = -1;
+	vstatistic->aspect_ratio.dar_height = -1;
+	vstatistic->ext_info_valid = 1;
+
+	snprintf(vstatus->vdec_name, sizeof(vstatus->vdec_name), "%s", DRIVER_NAME);
+	vstatus->ratio_control = hevc->ratio_control;
+	return 0;
+}
+
+static int avbcd_vdec_info_init(struct hevc_state_s  *hevc)
+{
+	hevc->gvs = kzalloc(sizeof(struct vdec_info), GFP_KERNEL);
+	if (NULL == hevc->gvs) {
+		pr_info("the struct of vdec status malloc failed.\n");
+		return -ENOMEM;
+	}
+	vdec_set_vframe_comm(hw_to_vdec(hevc), DRIVER_NAME);
+	return 0;
+}
+
+static void config_decode_mode(struct hevc_state_s *hevc)
+{
+	unsigned decode_mode;
+
+#ifdef HEVC_8K_LFTOFFSET_FIX
+	if (hevc->performance_profile)
+		WRITE_VREG(NAL_SEARCH_CTL,
+			READ_VREG(NAL_SEARCH_CTL) | (1 << 23));
+#endif
+	if (!hevc->m_ins_flag)
+		decode_mode = DECODE_MODE_SINGLE;
+	else if (vdec_frame_based(hw_to_vdec(hevc)))
+		decode_mode =
+			DECODE_MODE_MULTI_FRAMEBASE;
+	else
+		decode_mode =
+			DECODE_MODE_MULTI_STREAMBASE;
+
+	if (hevc->m_ins_flag)
+		decode_mode |=
+			(hevc->start_decoding_flag << 16);
+	/* set MBX0 interrupt flag */
+	decode_mode |= (0x80 << 24);
+	WRITE_VREG(HEVC_DECODE_MODE, decode_mode);
+	WRITE_VREG(HEVC_DECODE_MODE2,
+		hevc->rps_set_id);
+}
+
+static void avbcd_prot_init(struct hevc_state_s *hevc)
+{
+	/* H265_DECODE_INIT(); */
+
+	hevc_config_work_space_hw(hevc);
+
+	hevc_init_decoder_hw(hevc, 0, 0xffffffff);
+
+#ifdef DYN_CACHE
+	if (is_use_ipp_dyn_cache()) {
+		WRITE_VREG(HEVCD_IPP_DYN_CACHE, 0x2b);
+	}
+#endif
+
+	//WRITE_VREG(HEVC_WAIT_FLAG, 1);
+
+	/* WRITE_VREG(P_HEVC_MPSR, 1); */
+
+	/* clear mailbox interrupt */
+	WRITE_VREG(HEVC_ASSIST_MBOX0_CLR_REG, 1);
+
+	/* enable mailbox interrupt */
+	WRITE_VREG(HEVC_ASSIST_MBOX0_MASK, 1);
+
+	/* disable PSCALE for hardware sharing */
+	WRITE_VREG(HEVC_PSCALE_CTRL, 0);
+
+	WRITE_VREG(DEBUG_REG1, 0x0 | (dump_nal << 8));
+
+	if ((get_dbg_flag(hevc) &
+		(AVBCD_DEBUG_MAN_SKIP_NAL |
+		AVBCD_DEBUG_MAN_SEARCH_NAL))) {
+		WRITE_VREG(NAL_SEARCH_CTL, 0x1);	/* manual parser NAL */
+	} else {
+		/* check vps/sps/pps/i-slice in ucode */
+		unsigned ctl_val = 0x8;
+		if (hevc->PB_skip_mode == 0)
+			ctl_val = 0x4;	/* check vps/sps/pps only in ucode */
+		else if (hevc->PB_skip_mode == 3)
+			ctl_val = 0x0;	/* check vps/sps/pps/idr in ucode */
+		WRITE_VREG(NAL_SEARCH_CTL, ctl_val);
+	}
+	if (get_dbg_flag(hevc) & AVBCD_DEBUG_NO_EOS_SEARCH_DONE)
+		WRITE_VREG(NAL_SEARCH_CTL, READ_VREG(NAL_SEARCH_CTL) | 0x10000);
+
+	WRITE_VREG(NAL_SEARCH_CTL,
+		READ_VREG(NAL_SEARCH_CTL)
+		| ((parser_sei_enable & 0x7) << 17));
+
+	WRITE_VREG(NAL_SEARCH_CTL,
+		READ_VREG(NAL_SEARCH_CTL) |
+		((parser_dolby_vision_enable & 0x1) << 20));
+
+	WRITE_VREG(DECODE_STOP_POS, udebug_flag);
+
+	config_decode_mode(hevc);
+#ifdef SWAP_HEVC_UCODE
+	if (!fw_tee_enabled() && hevc->is_swap) {
+		WRITE_VREG(HEVC_STREAM_SWAP_BUFFER2, hevc->mc_dma_handle);
+		/*pr_info("write swap buffer %x\n", (u32)(hevc->mc_dma_handle));*/
+	}
+#endif
+#ifdef DETREFILL_ENABLE
+	if (hevc->is_swap &&
+		get_cpu_major_id() <= AM_MESON_CPU_MAJOR_ID_GXM) {
+		WRITE_VREG(HEVC_SAO_DBG_MODE0, 0);
+		WRITE_VREG(HEVC_SAO_DBG_MODE1, 0);
+	}
+#endif
+
+	if (is_rdma_enable()) {
+		WRITE_VREG(NAL_SEARCH_CTL, (READ_VREG(NAL_SEARCH_CTL) & (~(1<<22))));
+	} else {
+		if (efficiency_mode)
+			WRITE_VREG(NAL_SEARCH_CTL, (READ_VREG(NAL_SEARCH_CTL) | (1<<22)));
+		else {
+			WRITE_VREG(NAL_SEARCH_CTL, (READ_VREG(NAL_SEARCH_CTL) & (~(1<<22))));
+		}
+	}
+}
+
+static int avbcd_local_init(struct hevc_state_s *hevc)
+{
+	int i;
+	int ret = -1;
+	struct vdec_s *vdec = hw_to_vdec(hevc);
+
+#ifdef DEBUG_PTS
+	hevc->pts_missed = 0;
+	hevc->pts_hit = 0;
+#endif
+	hevc->saved_resolution = 0;
+	hevc->get_frame_dur = false;
+	hevc->frame_width = hevc->avbcd_amstream_dec_info.width;
+	hevc->frame_height = hevc->avbcd_amstream_dec_info.height;
+	hevc->dec_again_cnt = 0;
+
+	if (hevc->max_pic_w && hevc->max_pic_h) {
+		hevc->is_4k = !(hevc->max_pic_w && hevc->max_pic_h) ||
+			((hevc->max_pic_w * hevc->max_pic_h) >
+			1920 * 1088) ? true : false;
+	} else {
+		hevc->is_4k = !(hevc->frame_width && hevc->frame_height) ||
+			((hevc->frame_width * hevc->frame_height) >
+			1920 * 1088) ? true : false;
+	}
+
+	hevc->frame_dur =
+		(hevc->avbcd_amstream_dec_info.rate == 0) ?
+		3600 : hevc->avbcd_amstream_dec_info.rate;
+	if (hevc->frame_width && hevc->frame_height)
+		hevc->frame_ar = hevc->frame_height * 0x100 / hevc->frame_width;
+
+	if (i_only_flag)
+		hevc->i_only = i_only_flag & 0xff;
+	else if ((unsigned long) hevc->avbcd_amstream_dec_info.param & 0x08)
+		hevc->i_only = 0x7;
+	else
+		hevc->i_only = 0x0;
+	hevc->error_watchdog_count = 0;
+	hevc->sei_hdr10_flag = 0;
+	hevc->res_change = false;
+	if (vdec->sys_info)
+		pts_unstable = ((unsigned long)vdec->sys_info->param & 0x40) >> 6;
+	hevc_print(hevc, PRINT_FLAG_VDEC_DETAIL,
+		"AVBCD:pts_unstable=%d\n", pts_unstable);
+/*
+ *TODO:FOR VERSION
+ */
+	hevc_print(hevc, PRINT_FLAG_VDEC_DETAIL,
+		"AVBCD: ver (%d,%d) decinfo: %dx%d rate=%d\n", h265_version,
+		0, hevc->frame_width, hevc->frame_height, hevc->frame_dur);
+
+	if (hevc->frame_dur == 0)
+		hevc->frame_dur = 96000 / 24;
+
+	INIT_KFIFO(hevc->display_q);
+	INIT_KFIFO(hevc->newframe_q);
+	INIT_KFIFO(hevc->pending_q);
+
+	for (i = 0; i < VF_POOL_SIZE; i++) {
+		const struct vframe_s *vf = &hevc->vfpool[i];
+
+		hevc->vfpool[i].index = -1;
+		kfifo_put(&hevc->newframe_q, vf);
+	}
+
+	ret = hevc_local_init(hevc);
+
+	return ret;
+}
+
+static s32 avbcd_init(struct vdec_s *vdec)
+{
+	struct hevc_state_s *hevc = (struct hevc_state_s *)vdec->private;
+
+	int ret, size = -1;
+	int fw_size = 0x1000 * 16;
+	struct firmware_s *fw = NULL;
+
+	timer_setup(&hevc->timer, avbcd_check_timer_func, 0);
+
+	hevc->stat |= STAT_TIMER_INIT;
+
+	if (hevc->m_ins_flag) {
+#ifdef USE_UNINIT_SEMA
+		sema_init(&hevc->avbcd_uninit_done_sema, 0);
+#endif
+		INIT_WORK(&hevc->work, avbcd_work);
+		INIT_WORK(&hevc->timeout_work, avbcd_timeout_work);
+	}
+
+	if (avbcd_local_init(hevc) < 0)
+		return -EBUSY;
+
+	mutex_init(&hevc->chunks_mutex);
+	INIT_WORK(&hevc->notify_work, avbcd_notify_work);
+	INIT_WORK(&hevc->set_clk_work, avbcd_set_clk);
+
+	if (get_decoder_firmware_version() &&
+		(get_decoder_firmware_version() <= UCODE_SWAP_VERSION) &&
+		(get_decoder_firmware_submit_count() < UCODE_SWAP_SUBMIT_COUNT)) {
+		hevc->enable_ucode_swap = false;
+		if ((get_cpu_major_id() <= AM_MESON_CPU_MAJOR_ID_GXM) && (!hevc->is_4k)) {
+			hevc->enable_ucode_swap = true;
+		}
+	} else {
+		if (enable_swap)
+			hevc->enable_ucode_swap = true;
+		else
+			hevc->enable_ucode_swap = false;
+	}
+
+	hevc_print(hevc, PRINT_FLAG_VDEC_DETAIL,"ucode version %d.%d, swap enable %d\n",
+		get_decoder_firmware_version(), get_decoder_firmware_submit_count(),
+		hevc->enable_ucode_swap);
+
+	fw = fw_firmware_s_creat(fw_size);
+	if (!fw)
+		return -ENOMEM;
+
+	if (hevc->mmu_enable) {
+		if (hevc->enable_ucode_swap) {
+			size = get_firmware_data(VIDEO_DEC_HEVC_MMU_SWAP, fw->data);
+			if (size < 0) {
+				pr_info("hevc can not get swap fw code\n");
+				size = get_firmware_data(VIDEO_DEC_HEVC_MMU, fw->data);
+				hevc->enable_ucode_swap = false;
+				hevc->is_swap = false;
+			} else if (size)
+				hevc->is_swap = true;	//local fw swap
+		} else {
+			size = get_firmware_data(VIDEO_DEC_HEVC_MMU, fw->data);
+		}
+	} else {
+		size = get_firmware_data(VIDEO_DEC_HEVC, fw->data);
+		if (size)
+			hevc->is_swap = true;	//local fw swap
+	}
+	if (size < 0) {
+		pr_err("get firmware fail.\n");
+		vfree(fw);
+		return -1;
+	}
+
+	fw->len = size;
+
+#ifdef SWAP_HEVC_UCODE
+	if (!fw_tee_enabled() && hevc->is_swap) {
+		hevc->swap_size = (4 * (4 * SZ_1K)); /*max 4 swap code, each 0x400*/
+		hevc->mc_cpu_addr =
+			decoder_dma_alloc_coherent(&hevc->mc_cpu_handle,
+				hevc->swap_size,
+				&hevc->mc_dma_handle, "AVBCD_MC_CPU_BUF");
+		if (!hevc->mc_cpu_addr) {
+			amhevc_disable();
+			pr_info("avbcd mmu swap ucode loaded fail.\n");
+			vfree(fw);
+			return -ENOMEM;
+		}
+
+		memcpy((u8 *) hevc->mc_cpu_addr, fw->data + SWAP_HEVC_OFFSET,
+			hevc->swap_size);
+
+		hevc_print(hevc, 0,
+			"vh265 mmu ucode swap loaded %x\n", hevc->mc_dma_handle);
+	}
+#endif
+
+#ifdef MULTI_INSTANCE_SUPPORT
+	if (hevc->m_ins_flag) {
+		hevc->timer.expires = jiffies + PUT_INTERVAL;
+
+		hevc->fw = fw;
+		hevc->init_flag = 1;
+
+		return 0;
+	}
+#endif
+	amhevc_enable();
+
+	if (hevc->mmu_enable) {
+		if (hevc->enable_ucode_swap) {
+			ret = amhevc_loadmc_ex(vdec, "hevc_mmu_swap", fw->data);
+			if (ret < 0)
+				ret = amhevc_loadmc_ex(vdec, "h265_mmu", fw->data);
+			else
+				hevc->is_swap = true;
+		} else {
+			ret = amhevc_loadmc_ex(vdec, "h265_mmu", fw->data);
+		}
+	} else {
+		ret = amhevc_loadmc_ex(vdec, NULL, fw->data);
+		hevc->is_swap = true;
+	}
+	if (ret < 0) {
+		amhevc_disable();
+		vfree(fw);
+		pr_err("AVBCD: the %s fw loading failed, err: %x\n",
+			fw_tee_enabled() ? "TEE" : "local", ret);
+		return -EBUSY;
+	}
+
+	vfree(fw);
+
+	hevc->stat |= STAT_MC_LOAD;
+
+#ifdef DETREFILL_ENABLE
+	if (hevc->is_swap && get_cpu_major_id() <= AM_MESON_CPU_MAJOR_ID_GXM)
+		init_detrefill_buf(hevc);
+#endif
+	/* enable AMRISC side protocol */
+	avbcd_prot_init(hevc);
+
+	if (vdec_request_threaded_irq(VDEC_IRQ_0, avbcd_isr,
+		avbcd_isr_thread_fn,
+		IRQF_ONESHOT,/*run thread on this irq disabled*/
+		"avbcd-irq", (void *)hevc)) {
+		hevc_print(hevc, 0, "avbcd irq register error.\n");
+		amhevc_disable();
+		return -ENOENT;
+	}
+
+	hevc->stat |= STAT_ISR_REG;
+	hevc->provider_name = PROVIDER_NAME;
+
+#ifdef MULTI_INSTANCE_SUPPORT
+	vf_provider_init(&avbcd_vf_prov, hevc->provider_name,
+				&avbcd_vf_provider, vdec);
+	vf_reg_provider(&avbcd_vf_prov);
+	vf_notify_receiver(hevc->provider_name, VFRAME_EVENT_PROVIDER_START,
+				NULL);
+	if (hevc->frame_dur != 0) {
+		if (!is_reset) {
+			vf_notify_receiver(hevc->provider_name,
+					VFRAME_EVENT_PROVIDER_FR_HINT,
+					(void *)
+					((unsigned long)hevc->frame_dur));
+			fr_hint_status = VDEC_HINTED;
+		}
+	} else
+		fr_hint_status = VDEC_NEED_HINT;
+#else
+	vf_provider_init(&avbcd_vf_prov, PROVIDER_NAME, &avbcd_vf_provider,
+					 hevc);
+	vf_reg_provider(&avbcd_vf_prov);
+	vf_notify_receiver(PROVIDER_NAME, VFRAME_EVENT_PROVIDER_START, NULL);
+	if (hevc->frame_dur != 0) {
+		vf_notify_receiver(PROVIDER_NAME,
+				VFRAME_EVENT_PROVIDER_FR_HINT,
+				(void *)
+				((unsigned long)hevc->frame_dur));
+		fr_hint_status = VDEC_HINTED;
+	} else
+		fr_hint_status = VDEC_NEED_HINT;
+#endif
+	hevc->stat |= STAT_VF_HOOK;
+
+	hevc->timer.expires = jiffies + PUT_INTERVAL;
+
+	add_timer(&hevc->timer);
+
+	hevc->stat |= STAT_TIMER_ARM;
+
+	if (use_cma) {
+#ifdef USE_UNINIT_SEMA
+		sema_init(&hevc->avbcd_uninit_done_sema, 0);
+#endif
+		if (avbcd_task == NULL) {
+			sema_init(&avbcd_sema, 1);
+			avbcd_task =
+				kthread_run(avbcd_task_handle, hevc,
+						"kthread_avbcd");
+		}
+	}
+
+#ifdef SWAP_HEVC_UCODE
+	if (!fw_tee_enabled() && hevc->is_swap) {
+		WRITE_VREG(HEVC_STREAM_SWAP_BUFFER2, hevc->mc_dma_handle);
+	}
+#endif
+
+	amhevc_start();
+
+	WRITE_VREG(HEVC_SHIFT_BYTE_COUNT, 0);
+
+	hevc->stat |= STAT_VDEC_RUN;
+	hevc->init_flag = 1;
+	error_handle_threshold = 30;
+
+	return 0;
+}
+
+#ifdef MULTI_INSTANCE_SUPPORT
+static void reset_process_time(struct hevc_state_s *hevc)
+{
+	if (hevc->start_process_time) {
+		unsigned int process_time =
+			1000 * (jiffies - hevc->start_process_time) / HZ;
+		hevc->start_process_time = 0;
+		if (process_time > max_process_time[hevc->index])
+			max_process_time[hevc->index] = process_time;
+	}
+}
+
+static void start_process_time(struct hevc_state_s *hevc)
+{
+	hevc->start_process_time = jiffies;
+	hevc->decode_timeout_count = 2;
+	hevc->last_lcu_idx = 0;
+}
+
+static void restart_process_time(struct hevc_state_s *hevc)
+{
+	hevc->start_process_time = jiffies;
+	hevc->decode_timeout_count = 2;
+}
+
+static void timeout_process(struct hevc_state_s *hevc)
+{
+	hevc_print(hevc, 0, "%s decoder timeout HEVC_MPC_E=0x%x\n",
+		__func__, READ_VREG(HEVC_MPC_E));
+
+	reset_process_time(hevc);
+
+	hevc->timeout_num++;
+	amhevc_stop();
+	read_decode_info(hevc);
+
+	/*The current decoded frame is marked
+		error when the decode timeout*/
+	if ((hevc->slice_count != 0) &&
+		(hevc->cur_pic != NULL)) {
+		hevc->cur_pic->error_mark = 1;
+		vdec_count_info(hevc->gvs, 2, hevc->cur_pic->stream_offset);
+		hevc->pic_decoded_lcu_idx = READ_VREG(HEVC_PARSER_LCU_START) & 0xffffff;
+		check_pic_decoded_error(hevc, hevc->pic_decoded_lcu_idx);
+	}
+
+	hevc->decoded_poc = hevc->curr_POC;
+	hevc->decoding_pic = NULL;
+	hevc->dec_result = DEC_RESULT_DONE;
+
+	vdec_schedule_work(&hevc->timeout_work);
+}
+
+#ifdef CONSTRAIN_MAX_BUF_NUM
+static int get_vf_ref_only_buf_count(struct hevc_state_s *hevc)
+{
+	struct PIC_s *pic;
+	int i;
+	int count = 0;
+	for (i = 0; i < MAX_REF_PIC_NUM; i++) {
+		pic = hevc->m_PIC[i];
+		if (pic == NULL || pic->index == -1)
+			continue;
+		if (pic->output_mark == 0 && pic->referenced == 0
+			&& pic->output_ready == 1)
+			count++;
+	}
+
+	return count;
+}
+
+static int get_used_buf_count(struct hevc_state_s *hevc)
+{
+	struct PIC_s *pic;
+	int i;
+	int count = 0;
+	for (i = 0; i < MAX_REF_PIC_NUM; i++) {
+		pic = hevc->m_PIC[i];
+		if (pic == NULL || pic->index == -1)
+			continue;
+		if (pic->output_mark != 0 || pic->referenced != 0
+			|| pic->output_ready != 0)
+			count++;
+	}
+
+	return count;
+}
+#endif
+
+static bool is_available_buffer(struct hevc_state_s *hevc)
+{
+	struct aml_vcodec_ctx *ctx =
+		(struct aml_vcodec_ctx *)(hevc->v4l2_ctx);
+	struct PIC_s *pic = NULL;
+	int i, free_count = 0;
+
+	if (ctx->cap_pool.dec < hevc->used_buf_num) {
+		free_count = v4l2_m2m_num_dst_bufs_ready(ctx->m2m_ctx);
+		if (free_count &&
+			!ctx->fb_ops.query(&ctx->fb_ops, &hevc->fb_token)) {
+			return false;
+		}
+	}
+
+	for (i = 0; i < hevc->used_buf_num; i++) {
+		pic = hevc->m_PIC[i];
+		if (pic == NULL ||
+			pic->index == -1 ||
+			pic->BUF_index == -1)
+			continue;
+
+		if (pic->output_mark == 0 &&
+			pic->referenced == 0 &&
+			pic->output_ready == 0 &&
+			pic->cma_alloc_addr) {
+			free_count++;
+		}
+	}
+
+	return free_count < run_ready_min_buf_num ? 0 : 1;
+}
+
+static unsigned char is_new_pic_available(struct hevc_state_s *hevc)
+{
+	struct PIC_s *new_pic = NULL;
+	struct PIC_s *pic;
+	/* recycle un-used pic */
+	int i;
+	int ref_pic = 0;
+	unsigned long flags;
+	/*return 1 if pic_list is not initialized yet*/
+	if (hevc->pic_list_init_flag != 3)
+		return 1;
+	spin_lock_irqsave(&h265_lock, flags);
+	for (i = 0; i < MAX_REF_PIC_NUM; i++) {
+		pic = hevc->m_PIC[i];
+		if (pic == NULL || pic->index == -1)
+			continue;
+		if (pic->referenced == 1)
+			ref_pic++;
+		if (pic->output_mark == 0 && pic->referenced == 0
+			&& pic->output_ready == 0
+			&& pic->vf_ref == 0
+			) {
+			if (new_pic) {
+				if (pic->POC < new_pic->POC)
+					new_pic = pic;
+			} else
+				new_pic = pic;
+		}
+	}
+	if (new_pic == NULL) {
+		int decode_count = 0;
+		int nb_flush = 0;
+
+		for (i = 0; i < MAX_REF_PIC_NUM; i++) {
+			pic = hevc->m_PIC[i];
+			if (pic == NULL || pic->index == -1)
+				continue;
+			if (pic->output_ready == 0)
+				decode_count++;
+		}
+		nb_flush = hevc->param.p.sps_max_dec_pic_buffering_minus1_0 +
+			(save_buffer ? (detect_stuck_buffer_margin - 1) : detect_stuck_buffer_margin);
+	}
+	spin_unlock_irqrestore(&h265_lock, flags);
+	if (save_buffer && new_pic == NULL &&
+		!hevc->head_pre_parsed) {
+		hevc->try_parsing = 1;
+		hevc_print(hevc, PRINT_FLAG_VDEC_DETAIL,
+				"Try pre parse head!\n");
+		return 1;
+	}
+
+	return (new_pic != NULL) ? 1 : 0;
+}
+
+static int avbcd_stop(struct hevc_state_s *hevc)
+{
+	if (hevc->stat & STAT_TIMER_ARM) {
+		del_timer_sync(&hevc->timer);
+		hevc->stat &= ~STAT_TIMER_ARM;
+	}
+	if (hevc->stat & STAT_VDEC_RUN) {
+		amhevc_stop();
+		hevc->stat &= ~STAT_VDEC_RUN;
+	}
+	if (hevc->stat & STAT_ISR_REG) {
+		vdec_free_irq(VDEC_IRQ_0, (void *)hevc);
+		hevc->stat &= ~STAT_ISR_REG;
+	}
+
+	if (hevc->stat & STAT_VF_HOOK) {
+		if (fr_hint_status == VDEC_HINTED)
+			vf_notify_receiver(hevc->provider_name,
+					VFRAME_EVENT_PROVIDER_FR_END_HINT,
+					NULL);
+		fr_hint_status = VDEC_NO_NEED_HINT;
+		vf_unreg_provider(&avbcd_vf_prov);
+		hevc->stat &= ~STAT_VF_HOOK;
+	}
+
+	hevc_local_uninit(hevc);
+
+	if (use_cma) {
+		hevc->uninit_list = 1;
+		reset_process_time(hevc);
+		hevc->dec_result = DEC_RESULT_FREE_CANVAS;
+		vdec_schedule_work(&hevc->work);
+		flush_work(&hevc->work);
+#ifdef USE_UNINIT_SEMA
+		if (hevc->init_flag) {
+			down(&hevc->avbcd_uninit_done_sema);
+		}
+#else
+		while (hevc->uninit_list)	/* wait uninit complete */
+			msleep(20);
+#endif
+	}
+	hevc->init_flag = 0;
+	hevc->first_sc_checked = 0;
+	cancel_work_sync(&hevc->notify_work);
+	cancel_work_sync(&hevc->set_clk_work);
+	cancel_work_sync(&hevc->timeout_work);
+	cancel_work_sync(&hevc->work);
+	set_buf_unused(hevc, 0);
+	set_buf_unused(hevc, 1);
+	dealloc_unused_buf(hevc);
+	uninit_mmu_buffers(hevc);
+
+	if (hevc->gvs)
+		kfree(hevc->gvs);
+	hevc->gvs = NULL;
+
+	vfree(hevc->fw);
+	hevc->fw = NULL;
+
+	dump_log(hevc);
+	return 0;
+}
+
+static unsigned char get_data_check_sum
+	(struct hevc_state_s *hevc, int size)
+{
+	int jj;
+	int sum = 0;
+	u8 *data = NULL;
+
+	if (!hevc->chunk->block->is_mapped)
+		data = codec_mm_vmap(hevc->chunk->block->start +
+			hevc->data_offset, size);
+	else
+		data = ((u8 *)hevc->chunk->block->start_virt) +
+			hevc->data_offset;
+
+	for (jj = 0; jj < size; jj++)
+		sum += data[jj];
+
+	hevc_print(hevc, PRINT_FLAG_VDEC_STATUS,
+		"%s: size 0x%x sum 0x%x %02x %02x %02x %02x %02x %02x .. %02x %02x %02x %02x\n",
+		__func__, size, sum,
+		data[0], data[1], data[2], data[3],
+		data[4], data[5], data[size - 4],
+		data[size - 3], data[size - 2],
+		data[size - 1]);
+
+	if (!hevc->chunk->block->is_mapped)
+		codec_mm_unmap_phyaddr(data);
+
+	return sum;
+}
+
+static void avbcd_notify_work(struct work_struct *work)
+{
+	struct hevc_state_s *hevc =
+		container_of(work, struct hevc_state_s, notify_work);
+	struct vdec_s *vdec = hw_to_vdec(hevc);
+
+#ifdef MULTI_INSTANCE_SUPPORT
+	if (vdec->fr_hint_state == VDEC_NEED_HINT) {
+		vf_notify_receiver(hevc->provider_name,
+			VFRAME_EVENT_PROVIDER_FR_HINT,
+			(void *)((unsigned long)hevc->frame_dur));
+		vdec->fr_hint_state = VDEC_HINTED;
+	} else if (fr_hint_status == VDEC_NEED_HINT) {
+		vf_notify_receiver(hevc->provider_name,
+			VFRAME_EVENT_PROVIDER_FR_HINT,
+			(void *)((unsigned long)hevc->frame_dur));
+		fr_hint_status = VDEC_HINTED;
+	}
+#else
+	if (fr_hint_status == VDEC_NEED_HINT)
+		vf_notify_receiver(PROVIDER_NAME,
+					VFRAME_EVENT_PROVIDER_FR_HINT,
+					(void *)
+					((unsigned long)hevc->frame_dur));
+		fr_hint_status = VDEC_HINTED;
+	}
+#endif
+
+	return;
+}
+
+int find_near_pic_index(struct hevc_state_s *hevc, struct PIC_s* cur_pic)
+{
+	int i = 0;
+	int index = -1;
+	struct PIC_s *tmp_pic = NULL;
+	u32 f_diff = 0xffffffff;
+	u32 b_diff = 0xffffffff;
+	u32 max_diff = 0;
+	int f_index = -1;
+	int b_index = -1;
+	int max_index = -1;
+
+	if (cur_pic == NULL)
+		return -1;
+
+	if (hevc->PB_skip_mode != 0)
+		return -1;
+
+	for (i = 0; i < MAX_REF_PIC_NUM; i++) {
+		tmp_pic = hevc->m_PIC[i];
+		if ((tmp_pic == NULL)
+			|| (tmp_pic->index == -1)
+			|| (tmp_pic->BUF_index == -1))
+			continue;
+
+		if ((tmp_pic->POC < cur_pic->POC)
+			&& ((cur_pic->POC - tmp_pic->POC) < f_diff)) {
+			f_diff = cur_pic->POC - tmp_pic->POC;
+			f_index = i;
+		}
+
+		if ((cur_pic->POC < tmp_pic->POC)
+			&& ((tmp_pic->POC - cur_pic->POC) < b_diff)) {
+			b_diff = tmp_pic->POC - cur_pic->POC;
+			b_index = i;
+		}
+
+		if ((cur_pic->POC < tmp_pic->POC)
+			&& ((tmp_pic->POC - cur_pic->POC) > max_diff)) {
+			max_diff = tmp_pic->POC - cur_pic->POC;
+			max_index = i;
+		}
+	}
+
+	if ((cur_pic->slice_type == 2) &&
+		((cur_pic->POC < hevc->iPrevPOC) && (hevc->iPrevPOC != INVALID_POC))) {
+		index = max_index;
+	} else if (f_diff <= b_diff) {
+		index = f_index;
+	} else {
+		index = b_index;
+	}
+
+	return index;
+}
+
+void get_mmu_copy_map(struct hevc_state_s* hevc, struct PIC_s* pic, u32 page_num)
+{
+	int i = 0;
+	u32 *map = (u32 *)hevc->frame_mmu_map_addr;
+	u32 first_page = 0;
+	u32 buffer_size = 0;
+	int ret = 0;
+	u32 start_time, end_time;
+
+	buffer_size = page_num * PAGE_SIZE;
+	if (buffer_size > pic->mmu_copy_buf_size) {
+		start_time = div64_u64(local_clock(), 1000);
+		if (pic->mmu_copy_buf_start && hevc->bmmu_box) {
+			decoder_bmmu_box_free_idx(hevc->bmmu_box, MMU_COPY_IDX(pic->index));
+			pic->mmu_copy_buf_size = 0;
+		}
+
+		ret = decoder_bmmu_box_alloc_buf_phy(hevc->bmmu_box, MMU_COPY_IDX(pic->index),
+			buffer_size, DRIVER_NAME, &pic->mmu_copy_buf_start);
+		if (ret < 0) {
+			pic->mmu_copy_buf_start = 0;
+			pic->need_mmu_copy = 0;
+			hevc_print(hevc, 0,
+				"%s, size: %d, no mem fatal err\n",
+				__func__, buffer_size);
+			return ;
+		}
+		pic->mmu_copy_buf_size = buffer_size;
+
+		end_time = div64_u64(local_clock(), 1000);
+
+		hevc_print(hevc, PRINT_FLAG_VDEC_STATUS,
+			"%s, buffer_size: %d, cost time = %d\n",
+			__func__, buffer_size, end_time - start_time);
+	}
+
+	if (pic->mmu_copy_buf_start) {
+		first_page = pic->mmu_copy_buf_start >> PAGE_SHIFT;
+	} else {
+		pic->need_mmu_copy = 0;
+		hevc_print(hevc, 0,
+			"%s, pic->mmu_copy_buf_start is 0\n", __func__);
+		return ;
+	}
+
+	for (i = 0; i < page_num - 1; i++) {
+		map[i] = (pic->mmu_copy_buf_start + i * PAGE_SIZE) >> PAGE_SHIFT;
+
+		if (map[i] > 0x100000) {
+			if (pic->mmu_copy_buf_start && hevc->bmmu_box) {
+				decoder_bmmu_box_free_idx(hevc->bmmu_box, MMU_COPY_IDX(pic->index));
+				pic->mmu_copy_buf_start = 0;
+			}
+			pic->need_mmu_copy = 0;
+			hevc_print(hevc, 0,
+				"%s, map[%d]: %d is over 4G\n",
+				__func__, i, map[i]);
+			return ;
+		}
+	}
+
+	for (i = page_num - 1; i < get_frame_mmu_map_size() / 4; i++) {
+		map[i] = first_page;
+	}
+}
+
+static void error_handle_mmu_copy(struct hevc_state_s *hevc, struct PIC_s* pic)
+{
+	struct mmu_copy_params params;
+	struct mmu_copy_params params2;
+	int x_location = 0;
+	int y_location = 0;
+	unsigned int mmu_copy_4k_num = 0;
+	u16 bit_depth = hevc->param.p.bit_depth;
+	u32 page_num = 0;
+	int tile_x = pic->decoder_tile_cnt % hevc->num_tile_col;
+	int tile_y = pic->decoder_tile_cnt / hevc->num_tile_col;
+
+	if ((pic->tile_cnt == 1) || (pic->decoder_tile_cnt < 1)) {
+		int lcu_y = pic->lcu_cnt / hevc->lcu_x_num;
+
+		if ((pic->tile_cnt == 1) && (lcu_y > 1)) {
+			y_location = (lcu_y * hevc->lcu_size - 8) >> 3 << 3;
+		}
+
+		hevc_print(hevc, PRINT_FLAG_VDEC_STATUS,
+			"lcu_cnt %d, lcu_x_num %d, lcu_size %d\n",
+			pic->lcu_cnt, hevc->lcu_x_num, hevc->lcu_size);
+
+		params.pic_w = hevc->pic_w;
+		params.pic_h = hevc->pic_h;
+		params.x_location = x_location;
+		params.y_location = y_location;
+		params.err_width = ALIGN((hevc->pic_w - x_location), 64);
+		params.err_height = ALIGN((hevc->pic_h - y_location), 8);
+
+		hevc_print(hevc, PRINT_FLAG_VDEC_STATUS,
+			"Pic Size(%d, %d), Copy start pos(%d, %d), Copy Size(%d, %d)\n",
+			params.pic_w, params.pic_h, params.x_location,
+			params.y_location, params.err_width, params.err_height);
+
+		page_num = hevc_mmu_page_num(hevc, params.err_width, params.err_height, bit_depth == 0);
+	} else {
+		x_location = hevc->m_tile[tile_y][tile_x].start_cu_x * hevc->lcu_size;
+		y_location = hevc->m_tile[tile_y][tile_x].start_cu_y * hevc->lcu_size;
+
+		if (x_location > 8)
+			x_location = (x_location - 8) >> 6 << 6;
+		else
+			x_location = 0;
+
+		if (y_location > 8)
+			y_location = (y_location - 8) >> 3 << 3;
+		else
+			y_location = 0;
+
+		hevc_print(hevc, PRINT_FLAG_VDEC_STATUS,
+			"tile_x %d tile_y %d, decoder_tile_cnt %d, num_tile_col %d lcu_size %d\n",
+			tile_x, tile_y, pic->decoder_tile_cnt,
+			hevc->num_tile_col, hevc->lcu_size);
+
+		params.pic_w = hevc->pic_w;
+		params.pic_h = hevc->pic_h;
+		params.x_location = x_location;
+		params.y_location = y_location;
+		params.err_width = ALIGN((hevc->pic_w - x_location), 64);
+		params.err_height = ALIGN((hevc->pic_h - y_location), 8);
+
+		hevc_print(hevc, PRINT_FLAG_VDEC_STATUS,
+			"Pic Size(%d, %d), Copy start pos(%d, %d), Copy Size1(%d, %d)\n",
+			params.pic_w, params.pic_h, params.x_location,
+			params.y_location, params.err_width, params.err_height);
+
+		page_num = hevc_mmu_page_num(hevc, params.err_width, params.err_height, bit_depth == 0);
+
+		if ((tile_x != 0) && (tile_y + 1 != hevc->num_tile_row)) {
+			tile_y += 1;
+
+			y_location = hevc->m_tile[tile_y][0].start_cu_y * hevc->lcu_size;
+
+			if (y_location > 8)
+				y_location = (y_location - 8) >> 3 << 3;
+			else
+				y_location = 0;
+
+			params2.pic_w = hevc->pic_w;
+			params2.pic_h = hevc->pic_h;
+			params2.x_location = 0;
+			params2.y_location = y_location;
+			params2.err_width = x_location;
+			params2.err_height = ALIGN((hevc->pic_h - y_location), 8);
+
+			hevc_print(hevc, PRINT_FLAG_VDEC_STATUS,
+				"Pic Size(%d, %d), Copy start pos(%d, %d), Copy Size2(%d, %d)\n",
+				params2.pic_w, params2.pic_h, params2.x_location,
+				params2.y_location, params2.err_width, params2.err_height);
+
+			page_num += hevc_mmu_page_num(hevc, params2.err_width, params2.err_height, bit_depth == 0);
+		}
+	}
+
+	get_mmu_copy_map(hevc, pic, page_num);
+	if (pic->need_mmu_copy == 0)
+		return ;
+
+	params.mmu_copy_map_phy_addr = hevc->frame_mmu_map_phy_addr;
+	params.mmu_copy_err_header_adr = pic->header_adr;
+	params.mmu_copy_pre_header_adr = pic->mmu_copy_header_adr;
+
+	params2.mmu_copy_map_phy_addr = hevc->frame_mmu_map_phy_addr;
+	params2.mmu_copy_err_header_adr = pic->header_adr;
+	params2.mmu_copy_pre_header_adr = pic->mmu_copy_header_adr;
+
+	if ((pic->tile_cnt == 1) || (pic->decoder_tile_cnt < 1)) {
+		mmu_copy_work(params);
+	} else {
+		mmu_copy_work(params);
+
+		mmu_copy_4k_num = READ_VREG(HEVC_SAO_MMU_STATUS) >> 16;
+
+		if (mmu_copy_4k_num > page_num) {
+			pic->need_mmu_copy = 0;
+			return ;
+		}
+
+		memmove(hevc->frame_mmu_map_addr,
+			hevc->frame_mmu_map_addr + mmu_copy_4k_num * 4,
+			(page_num - mmu_copy_4k_num) * 4);
+
+		if ((tile_x != 0) && (tile_y + 1 != hevc->num_tile_row)) {
+			mmu_copy_work(params2);
+		}
+	}
+	pic->need_mmu_copy = 0;
+}
+
+static int avbcd_prepare_buffers(struct hevc_state_s *hevc)
+{
+	int i;
+	int ret;
+	u32 buf_size = MMU_COMPRESS_HEADER_SIZE_4K;
+
+	for (i = 0; i < PIC_NUM; i++) {
+		struct PIC_s *pic = hevc->m_PIC[i];
+
+		if (!pic) {
+			pic = pic_alloc();
+			if (!pic) {
+				hevc_print(hevc, 0,
+					"%s: alloc pic %d fail!!!\n", __func__, i);
+				break;
+			}
+			hevc->m_PIC[i] = pic;
+			pic_init(pic);
+		}
+		pic->index = i;
+	}
+
+	/* prepare avbc header buffer */
+	for (i = 0; i < PIC_NUM; i++) {
+		ret = decoder_bmmu_box_alloc_buf_phy
+			(hevc->bmmu_box,
+			VF_BUFFER_IDX(i), buf_size,
+			DRIVER_NAME,
+			&hevc->m_BUF[i].start_adr);
+		if (ret < 0) {
+			hevc->m_BUF[i].start_adr = 0;
+			hevc->fatal_error |= DECODER_FATAL_ERROR_NO_MEM;
+			hevc_print(hevc, PRINT_FLAG_ERROR,
+				"%s[%d], size: %d, no mem fatal err\n",
+				__func__, i, buf_size);
+
+			return ret;
+		}
+
+		if (ret >= 0) {
+			hevc->m_BUF[i].size = buf_size;
+			hevc->m_BUF[i].used_flag = 1;
+			ret = 0;
+			if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR) {
+				hevc_print(hevc, 0,
+					"Alloc Buffer %d: start_adr 0x%x size %d\n",
+					i,
+					hevc->m_BUF[i].start_adr,
+					hevc->m_BUF[i].size);
+			}
+			/*flush the buffer make sure no cache dirty*/
+			if (!vdec_secure(hw_to_vdec(hevc)) && (hevc->m_BUF[i].start_adr)) {
+				void *mem_start_virt;
+				mem_start_virt =
+				codec_mm_phys_to_virt(hevc->m_BUF[i].start_adr);
+				if (mem_start_virt) {
+					memset(mem_start_virt, 0, hevc->m_BUF[i].size);
+					codec_mm_dma_flush(mem_start_virt,
+					hevc->m_BUF[i].size, DMA_TO_DEVICE);
+				} else {
+					codec_mm_memset(hevc->m_BUF[i].start_adr,
+						0, hevc->m_BUF[i].size);
+				}
+			}
+		}
+	}
+
+	/* prepare mv buffer */
+	for (i = 0; i < PIC_NUM; i++) {
+		hevc->mv_buf_size = MPRED_4K_MV_BUF_SIZE;
+		if (decoder_bmmu_box_alloc_buf_phy(hevc->bmmu_box,
+			MV_BUFFER_IDX(i),
+			hevc->mv_buf_size,
+			DRIVER_NAME,
+			&hevc->m_mv_BUF[i].start_adr) < 0) {
+			hevc->m_mv_BUF[i].start_adr = 0;
+			ret = -1;
+
+			return ret;
+		} else {
+			hevc->m_mv_BUF[i].size = hevc->mv_buf_size;
+			ret = 0;
+			if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR) {
+				hevc_print(hevc, 0,
+					"MV Buffer %d: start_adr %p size %x\n",
+					i,
+					(void *)hevc->m_mv_BUF[i].start_adr,
+					hevc->m_mv_BUF[i].size);
+			}
+			if (!vdec_secure(hw_to_vdec(hevc)) && (hevc->m_mv_BUF[i].start_adr)) {
+				void *mem_start_virt;
+				mem_start_virt = codec_mm_phys_to_virt(hevc->m_mv_BUF[i].start_adr);
+				if (mem_start_virt) {
+					memset(mem_start_virt, 0, hevc->m_mv_BUF[i].size);
+					codec_mm_dma_flush(mem_start_virt,
+							hevc->m_mv_BUF[i].size, DMA_TO_DEVICE);
+			} else {
+					mem_start_virt = codec_mm_vmap(hevc->m_mv_BUF[i].start_adr,
+							hevc->m_mv_BUF[i].size);
+					if (mem_start_virt) {
+							memset(mem_start_virt, 0, hevc->m_mv_BUF[i].size);
+							codec_mm_dma_flush(mem_start_virt,
+									hevc->m_mv_BUF[i].size,
+									DMA_TO_DEVICE);
+							codec_mm_unmap_phyaddr(mem_start_virt);
+					} else {
+							/*not virt for tvp playing,
+							may need clear on ucode.*/
+							pr_err("ref %s	mem_start_virt failed\n", __func__);
+					}
+				}
+			}
+			hevc->m_mv_BUF[i].used_flag = 1;
+
+			hevc->m_PIC[i]->mv_buf_index = i;
+			hevc->m_mv_BUF[i].used_pic_index = hevc->m_PIC[i]->index;
+			hevc->m_PIC[i]->mv_size = hevc->m_mv_BUF[i].size;
+			hevc->m_PIC[i]->mpred_mv_wr_start_addr = hevc->m_mv_BUF[i].start_adr;
+			hevc_print(hevc, AVBCD_DEBUG_BUFMGR,
+				"%s => %d (0x%x) size 0x%x\n",
+				__func__, i,
+				hevc->m_PIC[i]->mpred_mv_wr_start_addr,
+				hevc->m_PIC[i]->mv_size);
+		}
+	}
+
+	/* prepare avbc body buffer */
+	{
+		int cur_mmu_4k_number = MMU_PAGE_NUM;
+
+		ATRACE_COUNTER(hevc->trace.decode_header_memory_time_name, TRACE_HEADER_MEMORY_START);
+		ret = decoder_mmu_box_alloc_idx(
+				hevc->mmu_box,
+				hevc->m_PIC[0]->index,
+				cur_mmu_4k_number,
+				hevc->frame_mmu_map_addr);
+		ATRACE_COUNTER(hevc->trace.decode_header_memory_time_name, TRACE_HEADER_MEMORY_END);
+
+		hevc->m_PIC[0]->scatter_alloc = 1;
+		hevc->m_PIC[0]->cur_mmu_4k_number = cur_mmu_4k_number;
+
+		hevc->m_PIC[1]->scatter_alloc = 1;
+		hevc->m_PIC[1]->cur_mmu_4k_number = cur_mmu_4k_number;
+
+		hevc_print(hevc, AVBCD_DEBUG_BUFMGR,
+			"%s pic index %d page count(%d) ret =%d\n",
+			__func__, hevc->m_PIC[0]->index,
+				cur_mmu_4k_number, ret);
+	}
+
+	return ret;
+}
+
+static void avbcd_work_implement(struct hevc_state_s *hevc,
+	struct vdec_s *vdec,int from)
+{
+	if ((hevc->dec_result == DEC_RESULT_DONE)
+		|| (hevc->dec_result == DEC_RESULT_DV_DONE)) {
+		ATRACE_COUNTER(hevc->trace.decode_time_name, DECODER_WORKER_START);
+	} else if (hevc->dec_result == DEC_RESULT_AGAIN) {
+		ATRACE_COUNTER(hevc->trace.decode_time_name, DECODER_WORKER_AGAIN);
+		vdec_profile(hw_to_vdec(hevc), VDEC_PROFILE_EVENT_AGAIN, CORE_MASK_HEVC);
+	}
+	if (input_stream_based(hw_to_vdec(hevc))
+			&& (vdec->slave || vdec->master)
+			&& (hevc->dec_result != DEC_RESULT_DV_DONE)
+			&& (hevc->dec_result != DEC_RESULT_AGAIN)) {
+		hevc->start_parser_type = 0;
+	}
+
+	if (hevc->dec_result == DEC_RESULT_FREE_CANVAS) {
+		/*USE_BUF_BLOCK*/
+		uninit_pic_list(hevc);
+		hevc->uninit_list = 0;
+#ifdef USE_UNINIT_SEMA
+		up(&hevc->avbcd_uninit_done_sema);
+#endif
+		return;
+	}
+
+	/* finished decoding one frame or error,
+	 * notify vdec core to switch context
+	 */
+	if (hevc->pic_list_init_flag == 1
+		&& (hevc->dec_result != DEC_RESULT_FORCE_EXIT)
+		&& !hevc->mmu_clear_flag) {
+		hevc->pic_list_init_flag = 2;
+		init_pic_list(hevc);
+		init_pic_list_hw(hevc);
+		init_buf_spec(hevc);
+		hevc_print(hevc, 0, "set pic_list_init_flag to 2\n");
+
+		WRITE_VREG(hevc->ASSIST_MBOX0_IRQ_REG, 0x1);
+		return;
+	}
+
+	hevc_print(hevc, PRINT_FLAG_VDEC_DETAIL,
+		"%s dec_result %d %x %x %x\n",
+		__func__,
+		hevc->dec_result,
+		READ_VREG(HEVC_STREAM_LEVEL),
+		READ_VREG(HEVC_STREAM_WR_PTR),
+		READ_VREG(HEVC_STREAM_RD_PTR));
+
+	if ((hevc->dec_result == DEC_RESULT_DONE)
+		|| (hevc->dec_result == DEC_RESULT_DV_DONE)) {
+		/* if (!hevc->ctx_valid)
+			hevc->ctx_valid = 1; */
+			int i;
+		hevc->dec_again_cnt = 0;
+		decode_frame_count[hevc->index]++;
+
+#ifdef DETREFILL_ENABLE
+		if (hevc->is_swap &&
+			get_cpu_major_id() <= AM_MESON_CPU_MAJOR_ID_GXM) {
+			if (hevc->delrefill_check == 2) {
+				delrefill(hevc);
+				amhevc_stop();
+			}
+		}
+#endif
+
+		hevc->pic_decoded_lcu_idx = READ_VREG(HEVC_PARSER_LCU_START) & 0xffffff;
+		check_pic_decoded_error(hevc, hevc->pic_decoded_lcu_idx);
+
+		if (hevc->mmu_enable && ((hevc->double_write_mode & 0x10) == 0)) {
+			hevc->used_4k_num =
+				READ_VREG(HEVC_SAO_MMU_STATUS) >> 16;
+		}
+
+		if (vdec->master == NULL && vdec->slave == NULL &&
+			hevc->empty_flag == 0) {
+			hevc->over_decode =
+				(READ_VREG(HEVC_SHIFT_STATUS) >> 15) & 0x1;
+			if (hevc->over_decode)
+				hevc_print(hevc, 0,
+					"!!!Over decode\n");
+		}
+
+		if (is_log_enable(hevc))
+			add_log(hevc,
+				"%s dec_result %d lcu %d used_mmu %d shiftbyte 0x%x decbytes 0x%x",
+				__func__,
+				hevc->dec_result,
+				hevc->pic_decoded_lcu_idx,
+				hevc->used_4k_num,
+				READ_VREG(HEVC_SHIFT_BYTE_COUNT),
+				READ_VREG(HEVC_SHIFT_BYTE_COUNT) -
+				hevc->start_shift_bytes
+				);
+
+		hevc_print(hevc, PRINT_FLAG_VDEC_STATUS,
+			"%s dec_result %d (%x %x %x) lcu %d used_mmu %d shiftbyte 0x%x decbytes 0x%x\n",
+			__func__,
+			hevc->dec_result,
+			READ_VREG(HEVC_STREAM_LEVEL),
+			READ_VREG(HEVC_STREAM_WR_PTR),
+			READ_VREG(HEVC_STREAM_RD_PTR),
+			hevc->pic_decoded_lcu_idx,
+			hevc->used_4k_num,
+			READ_VREG(HEVC_SHIFT_BYTE_COUNT),
+			READ_VREG(HEVC_SHIFT_BYTE_COUNT) -
+			hevc->start_shift_bytes
+			);
+
+		hevc->used_4k_num = -1;
+
+		if ((hevc->cur_pic != NULL) && (hevc->cur_pic->error_mark)) {
+			hevc->gvs->error_frame_count++;
+			if (hevc->cur_pic->slice_type == I_SLICE) {
+				hevc->gvs->i_concealed_frames++;
+			} else if (hevc->cur_pic->slice_type == P_SLICE) {
+				hevc->gvs->p_concealed_frames++;
+			} else if (hevc->cur_pic->slice_type == B_SLICE) {
+				hevc->gvs->b_concealed_frames++;
+			}
+		}
+
+		hevc->gvs->frame_count += hevc->slice_count;
+		if ((hevc->slice_count != 0) && (hevc->cur_pic != NULL)) {
+			if (hevc->cur_pic->slice_type == I_SLICE) {
+				hevc->gvs->i_decoded_frames++;
+			} else if (hevc->cur_pic->slice_type == P_SLICE) {
+				hevc->gvs->p_decoded_frames++;
+			} else if (hevc->cur_pic->slice_type == B_SLICE) {
+				hevc->gvs->b_decoded_frames++;
+			}
+		}
+
+		if ((error_handle_policy & 0x100) == 0 && hevc->cur_pic) {
+			for (i = 0; i < MAX_REF_PIC_NUM; i++) {
+				struct PIC_s *pic;
+				pic = hevc->m_PIC[i];
+				if (!pic || pic->index == -1)
+					continue;
+				if ((hevc->cur_pic->POC + poc_num_margin < pic->POC) && (pic->referenced == 0) &&
+					(pic->output_mark == 1) && (pic->output_ready == 0)) {
+					hevc->poc_error_count++;
+					break;
+				}
+			}
+			if (i == MAX_REF_PIC_NUM)
+				hevc->poc_error_count = 0;
+			if (hevc->poc_error_count >= poc_error_limit) {
+				for (i = 0; i < MAX_REF_PIC_NUM; i++) {
+					struct PIC_s *pic;
+					pic = hevc->m_PIC[i];
+					if (!pic || pic->index == -1)
+						continue;
+					if ((hevc->cur_pic->POC + poc_num_margin < pic->POC) && (pic->referenced == 0) &&
+						(pic->output_mark == 1) && (pic->output_ready == 0)) {
+						pic->output_mark = 0;
+						hevc_print(hevc, 0, "DPB poc error, remove error frame\n");
+					}
+				}
+			}
+		}
+		hevc->shift_byte_count_lo
+			= READ_VREG(HEVC_SHIFT_BYTE_COUNT);
+
+		mutex_lock(&hevc->chunks_mutex);
+		vdec_vframe_dirty(hw_to_vdec(hevc), hevc->chunk);
+		if (hevc->dec_status == HEVC_DECPIC_DATA_DONE)
+			vdec_code_rate(vdec, READ_VREG(HEVC_SHIFT_BYTE_COUNT) - hevc->start_shift_bytes);
+		hevc->chunk = NULL;
+		mutex_unlock(&hevc->chunks_mutex);
+	} else if (hevc->dec_result == DEC_RESULT_AGAIN) {
+		/*
+			stream base: stream buf empty or timeout
+			frame base: vdec_prepare_input fail
+		*/
+		if (!vdec_has_more_input(vdec)) {
+			hevc->dec_result = DEC_RESULT_EOS;
+			vdec_schedule_work(&hevc->work);
+			return;
+		}
+
+		if (hevc->multi_frame_flag) {
+			hevc->dec_result = DEC_RESULT_UNFINISH;
+			hevc->data_size = hevc->data_size_bak;
+			hevc->data_offset = hevc->data_offset_bak;
+			hevc_print(hevc, PRINT_FLAG_VDEC_STATUS,
+				"AGAIN, set unfinsh\n");
+		}
+
+		if (input_stream_based(vdec)) {
+			vdec_set_input_underrun(vdec, true);
+			hevc_print(hevc, PRINT_FLAG_VDEC_STATUS,
+				"%s: set input underrun status to true\n", __func__);
+		}
+
+#ifdef AGAIN_HAS_THRESHOLD
+		hevc->next_again_flag = 1;
+#endif
+		hevc->mmu_clear_flag = false;
+	} else if (hevc->dec_result == DEC_RESULT_FORCE_EXIT) {
+		hevc_print(hevc, PRINT_FLAG_VDEC_STATUS,
+			"%s: force exit\n",
+			__func__);
+		if (hevc->stat & STAT_VDEC_RUN) {
+			amhevc_stop();
+			hevc->stat &= ~STAT_VDEC_RUN;
+		}
+		if (hevc->stat & STAT_ISR_REG) {
+			WRITE_VREG(HEVC_ASSIST_MBOX0_MASK, 0);
+			vdec_free_irq(VDEC_IRQ_0, (void *)hevc);
+			hevc->stat &= ~STAT_ISR_REG;
+		}
+		hevc_print(hevc, 0, "%s: force exit end\n",
+			__func__);
+	} else if (hevc->dec_result == DEC_RESULT_ERROR_DATA) {
+		hevc_print(hevc, PRINT_FLAG_VDEC_STATUS,
+			"%s dec_result %d (%x %x %x) lcu %d used_mmu %d shiftbyte 0x%x decbytes 0x%x\n",
+			__func__,
+			hevc->dec_result,
+			READ_VREG(HEVC_STREAM_LEVEL),
+			READ_VREG(HEVC_STREAM_WR_PTR),
+			READ_VREG(HEVC_STREAM_RD_PTR),
+			hevc->pic_decoded_lcu_idx,
+			hevc->used_4k_num,
+			READ_VREG(HEVC_SHIFT_BYTE_COUNT),
+			READ_VREG(HEVC_SHIFT_BYTE_COUNT) -
+			hevc->start_shift_bytes);
+		mutex_lock(&hevc->chunks_mutex);
+		vdec_vframe_dirty(hw_to_vdec(hevc), hevc->chunk);
+		hevc->chunk = NULL;
+		mutex_unlock(&hevc->chunks_mutex);
+	}
+
+	if (hevc->stat & STAT_VDEC_RUN) {
+		amhevc_stop();
+		hevc->stat &= ~STAT_VDEC_RUN;
+	}
+
+	if (hevc->stat & STAT_TIMER_ARM) {
+		del_timer_sync(&hevc->timer);
+		hevc->stat &= ~STAT_TIMER_ARM;
+	}
+	ATRACE_COUNTER(hevc->trace.decode_work_time_name, TRACE_WORK_WAIT_SEARCH_DONE_START);
+	wait_hevc_search_done(hevc);
+	ATRACE_COUNTER(hevc->trace.decode_work_time_name, TRACE_WORK_WAIT_SEARCH_DONE_END);
+
+	if (hevc->cur_pic
+		&& (hevc->PB_skip_mode == 0)) {
+		if ((hevc->cur_pic->mmu_copy_buf_start) &&
+			((!is_mmu_copy_enable()) || is_mmu_copy_dynamic_alloc_buffer())) {
+			if (hevc->bmmu_box)
+				decoder_bmmu_box_free_idx(hevc->bmmu_box,
+					MMU_COPY_IDX(hevc->cur_pic->index));
+			hevc->cur_pic->mmu_copy_buf_start = 0;
+			hevc->cur_pic->mmu_copy_buf_size = 0;
+		}
+
+		if (hevc->cur_pic->need_mmu_copy) {
+			hevc->cur_pic->used_4k_num = READ_VREG(HEVC_SAO_MMU_STATUS) >> 16;
+			recycle_mmu_buf_tail(hevc, hevc->m_ins_flag);
+			error_handle_mmu_copy(hevc, hevc->cur_pic);
+		}
+	}
+
+	if (from == 1) {
+		/* This is a timeout work */
+		if (work_pending(&hevc->work)) {
+			/*
+			 * The avbcd_work arrives at the last second,
+			 * give it a chance to handle the scenario.
+			 */
+			return;
+			//cancel_work_sync(&hevc->work);//reserved for future consideration
+		}
+	}
+	if ((hevc->dec_result == DEC_RESULT_DONE)
+		|| (hevc->dec_result == DEC_RESULT_DV_DONE)) {
+		ATRACE_COUNTER(hevc->trace.decode_time_name, DECODER_WORKER_END);
+	}
+
+	if (get_dbg_flag(hevc) & AVBCD_DEBUG_DETAIL) {
+		hevc_print(hevc, 0, "%s:frame_count %d, drop_frame_count %d, error_frame_count %d\n",
+			__func__, hevc->gvs->frame_count, hevc->gvs->drop_frame_count, hevc->gvs->error_frame_count);
+		hevc_print(hevc, 0, "i decoded_frames %d, lost_frames %d, concealed_frames %d\n",
+			hevc->gvs->i_decoded_frames, hevc->gvs->i_lost_frames, hevc->gvs->i_concealed_frames);
+		hevc_print(hevc, 0, "p decoded_frames %d, lost_frames %d, concealed_frames %d\n",
+			hevc->gvs->p_decoded_frames, hevc->gvs->p_lost_frames, hevc->gvs->p_concealed_frames);
+		hevc_print(hevc, 0, "b decoded_frames %d, lost_frames %d, concealed_frames %d\n",
+			hevc->gvs->b_decoded_frames, hevc->gvs->b_lost_frames, hevc->gvs->b_concealed_frames);
+	}
+
+	hevc->timeout_flag = TIMEOUT_INIT;
+
+	/* mark itself has all HW resource released and input released */
+	if (vdec->parallel_dec == 1)
+		vdec_core_finish_run(vdec, CORE_MASK_HEVC);
+	else
+		vdec_core_finish_run(vdec, CORE_MASK_VDEC_1 | CORE_MASK_HEVC);
+
+	if (hevc->is_used_v4l) {
+		struct aml_vcodec_ctx *ctx =
+			(struct aml_vcodec_ctx *)(hevc->v4l2_ctx);
+
+		if (ctx->param_sets_from_ucode &&
+			!hevc->v4l_params_parsed)
+			vdec_v4l_write_frame_sync(ctx);
+	}
+
+	if (from == 1)
+		hevc->timeout_processing = 0;
+
+	if (hevc->vdec_cb)
+		hevc->vdec_cb(hw_to_vdec(hevc), hevc->vdec_cb_arg, CORE_MASK_HEVC);
+}
+
+static void avbcd_work(struct work_struct *work)
+{
+	struct hevc_state_s *hevc = container_of(work,
+			struct hevc_state_s, work);
+	struct vdec_s *vdec = hw_to_vdec(hevc);
+
+	avbcd_work_implement(hevc, vdec, 0);
+}
+
+static void avbcd_timeout_work(struct work_struct *work)
+{
+	struct hevc_state_s *hevc = container_of(work,
+		struct hevc_state_s, timeout_work);
+	struct vdec_s *vdec = hw_to_vdec(hevc);
+
+	hevc->timeout_processing = 1;
+	avbcd_work_implement(hevc, vdec, 1);
+}
+
+
+static int avbcd_hw_ctx_restore(struct hevc_state_s *hevc)
+{
+	/* new to do ... */
+	avbcd_prot_init(hevc);
+	return 0;
+}
+static unsigned long run_ready(struct vdec_s *vdec, unsigned long mask)
+{
+	struct hevc_state_s *hevc =
+		(struct hevc_state_s *)vdec->private;
+	int tvp = vdec_secure(hw_to_vdec(hevc)) ?
+		CODEC_MM_FLAGS_TVP : 0;
+	bool ret = 0;
+	if (step == 0x12)
+		return 0;
+	else if (step == 0x11)
+		step = 0x12;
+
+	if (hevc->fatal_error & DECODER_FATAL_ERROR_NO_MEM)
+		return 0;
+
+	if (hevc->eos)
+		return 0;
+	if (hevc->timeout_processing &&
+	    (work_pending(&hevc->work) ||
+	    work_busy(&hevc->work) ||
+	    work_busy(&hevc->timeout_work) ||
+	    work_pending(&hevc->timeout_work))) {
+		hevc_print(hevc, PRINT_FLAG_VDEC_STATUS,
+			   "AVBCD work pending,not ready for run.\n");
+		return 0;
+	}
+	hevc->timeout_processing = 0;
+	if (!hevc->first_sc_checked && hevc->mmu_enable) {
+		int size;
+		void * mmu_box;
+
+		if (hevc->is_used_v4l) {
+			struct aml_vcodec_ctx *ctx =
+				(struct aml_vcodec_ctx *)(hevc->v4l2_ctx);
+			mmu_box = ctx->mmu_box;
+		} else
+			mmu_box = hevc->mmu_box;
+
+		size = decoder_mmu_box_sc_check(mmu_box, tvp);
+		hevc->first_sc_checked =1;
+		hevc_print(hevc, PRINT_FLAG_VDEC_DETAIL,
+			"AVBCD cached=%d  need_size=%d speed= %lld ms\n",
+			size, (hevc->need_cache_size >> PAGE_SHIFT),
+			(get_jiffies_64() - hevc->sc_start_time) * (1000/HZ));
+	}
+	if (vdec_stream_based(vdec) && (hevc->init_flag == 0)
+			&& pre_decode_buf_level != 0) {
+			u32 rp, wp, level;
+
+			rp = STBUF_READ(&vdec->vbuf, get_rp);
+			wp = STBUF_READ(&vdec->vbuf, get_wp);
+			if (wp < rp)
+				level = vdec->input.size + wp - rp;
+			else
+				level = wp - rp;
+
+			if (level < pre_decode_buf_level)
+				return PRE_LEVEL_NOT_ENOUGH;
+	}
+
+#ifdef AGAIN_HAS_THRESHOLD
+	if (hevc->next_again_flag &&
+		(!vdec_frame_based(vdec))) {
+		u32 parser_wr_ptr =
+			STBUF_READ(&vdec->vbuf, get_wp);
+		if (parser_wr_ptr >= hevc->pre_parser_wr_ptr &&
+			(parser_wr_ptr - hevc->pre_parser_wr_ptr) <
+			again_threshold) {
+			int r = vdec_sync_input(vdec);
+			hevc_print(hevc,
+				PRINT_FLAG_VDEC_DETAIL, "%s buf level:%x\n",  __func__, r);
+			return 0;
+		}
+	}
+#endif
+
+	if (disp_vframe_valve_level &&
+		kfifo_len(&hevc->display_q) >=
+		disp_vframe_valve_level) {
+		hevc->valve_count--;
+		if (hevc->valve_count <= 0)
+			hevc->valve_count = 2;
+		else
+			return 0;
+	}
+
+	ret = is_new_pic_available(hevc);
+	if (!ret) {
+		hevc_print(hevc,
+		PRINT_FLAG_VDEC_DETAIL, "%s=>%d\r\n",
+		__func__, ret);
+	}
+
+#ifdef CONSTRAIN_MAX_BUF_NUM
+	if (hevc->pic_list_init_flag == 3 && !hevc->is_used_v4l) {
+		if (run_ready_max_vf_only_num > 0 &&
+			get_vf_ref_only_buf_count(hevc) >=
+			run_ready_max_vf_only_num
+			)
+			ret = 0;
+		if (run_ready_display_q_num > 0 &&
+			kfifo_len(&hevc->display_q) >=
+			run_ready_display_q_num)
+			ret = 0;
+
+		if (run_ready_max_buf_num &&
+			get_used_buf_count(hevc) >=
+			run_ready_max_buf_num)
+			ret = 0;
+	}
+#endif
+
+	if (hevc->is_used_v4l) {
+		struct aml_vcodec_ctx *ctx =
+			(struct aml_vcodec_ctx *)(hevc->v4l2_ctx);
+
+		if (ctx->param_sets_from_ucode) {
+			if (hevc->v4l_params_parsed) {
+				if (ctx->cap_pool.dec < hevc->used_buf_num) {
+					if (is_available_buffer(hevc))
+						ret = 1;
+					else
+						ret = 0;
+				}
+			} else {
+				if (ctx->v4l_resolution_change)
+					ret = 0;
+			}
+		} else if (!ctx->v4l_codec_dpb_ready) {
+			if (v4l2_m2m_num_dst_bufs_ready(ctx->m2m_ctx) <
+				run_ready_min_buf_num)
+				ret = 0;
+		}
+	}
+
+	if (ret)
+		not_run_ready[hevc->index] = 0;
+	else
+		not_run_ready[hevc->index]++;
+	if (vdec->parallel_dec == 1)
+		return ret ? (CORE_MASK_HEVC) : 0;
+	else
+		return ret ? (CORE_MASK_VDEC_1 | CORE_MASK_HEVC) : 0;
+}
+
+static void avbcd_hardware_decompress(struct vdec_s *vdec)
+{
+	struct hevc_state_s *hevc = (struct hevc_state_s *)vdec->private;
+	ulong time_use;
+	u32 align_w = vdec->avbc_info.align_w;
+	u32 align_h = vdec->avbc_info.align_h;
+	u32 coded_width = ALIGN(vdec->avbc_info.avbc_width, align_w);
+	u32 coded_height = ALIGN(vdec->avbc_info.avbc_height, align_h);
+	u32 bitdepth = vdec->avbc_info.bitdepth_dst;
+
+	hevc->pic_h = vdec->avbc_info.avbc_height;
+	hevc->pic_w = vdec->avbc_info.avbc_width;
+	hevc->stride = bitdepth == 10 ? coded_width * 2 : coded_width;
+
+	set_reg_debug(0);
+	do_gettimeofday(&hevc->start);
+	if (vdec->avbc_info.bitdepth_src == 10) {
+		/* Enable P010 reference read mode for MC */
+		WRITE_VREG(HEVCD_MPP_DECOMP_CTL1,
+			(0x1 << 31) | (1 << 24) | (((hevc->endian >> 12) & 0xff) << 16));
+		WRITE_VREG(HEVCD_IPP_BITDEPTH_CONFIG, 0xa);
+		WRITE_VREG(HEVCD_IPP_TOP_LCUCONFIG, 64);
+		SET_VREG_MASK(HEVCD_MPP_DECOMP_CTL3 ,  (0x2 << 30));
+	}
+	init_avbcd_pic(hevc);
+	hevc->cur_pic = hevc->m_PIC[0];
+	hevc->cur_pic->header_adr = vdec->avbc_info.avbc_header_addr;
+	init_pic_list_hw(hevc);
+	hevc->cur_pic->dw_y_adr = vdec->avbc_info.avbc_y_addr;
+	hevc->cur_pic->dw_u_v_adr = hevc->cur_pic->dw_y_adr + hevc->stride * coded_height;
+	hevc->lcu_x_num = (vdec->avbc_info.avbc_width + 63 ) >> 6 ;
+	hevc->lcu_y_num = (vdec->avbc_info.avbc_height + 63 ) >> 6 ;
+
+	hevc_print(hevc, AVBCD_DEBUG_BUFMGR,
+		"is_dw_p010(%d), header_addr(0x%x), addr(y:0x%x, uv:0x%x), wxh(%dx%d), align(%dx%d), bitdepth(%d), stride %d\n",
+		is_dw_p010(hevc),
+		vdec->avbc_info.avbc_header_addr,
+		vdec->avbc_info.avbc_y_addr,
+		hevc->cur_pic->dw_u_v_adr,
+		vdec->avbc_info.avbc_width,
+		vdec->avbc_info.avbc_height,
+		align_w,
+		align_h,
+		bitdepth,
+		hevc->stride);
+
+	if (!vdec_secure(hw_to_vdec(hevc)) && (vdec->avbc_info.avbc_y_addr)) {
+		void *y_vaddr_virt;
+		y_vaddr_virt = codec_mm_vmap(vdec->avbc_info.avbc_y_addr, hevc->stride * coded_height * 3 / 2);
+		if (y_vaddr_virt) {
+			codec_mm_dma_flush(y_vaddr_virt, hevc->stride * coded_height * 3 / 2, DMA_FROM_DEVICE);
+			codec_mm_unmap_phyaddr(y_vaddr_virt);
+		}
+	}
+
+	config_avbcd(hevc);
+
+	do_gettimeofday(&hevc->end);
+	time_use = (hevc->end.tv_sec - hevc->start.tv_sec) * 1000 * 1000 +
+			(hevc->end.tv_usec - hevc->start.tv_usec);
+	hevc_print(hevc, AVBCD_DEBUG_BUFMGR,
+				"%s time_use:%lu us\n", __func__, time_use);
+	set_reg_debug(0);
+
+	hevc_print(hevc, AVBCD_DEBUG_BUFMGR,
+		"avbcd_count: %d, CRC3(%x), CRC2(%x), CRC1(%x), CRC0(%x)\n",
+		hevc->count,
+		READ_VREG(HEVC_SAO_CRC_3),
+		READ_VREG(HEVC_SAO_CRC_2),
+		READ_VREG(HEVC_SAO_CRC_1),
+		READ_VREG(HEVC_SAO_CRC));
+	hevc->count++;
+
+	if (hevc->stat & STAT_VDEC_RUN) {
+		amhevc_stop();
+		hevc->stat &= ~STAT_VDEC_RUN;
+	}
+
+	if (hevc->stat & STAT_TIMER_ARM) {
+		del_timer_sync(&hevc->timer);
+		hevc->stat &= ~STAT_TIMER_ARM;
+	}
+}
+
+static void run(struct vdec_s *vdec, unsigned long mask,
+	void (*callback)(struct vdec_s *, void *, int), void *arg)
+{
+	struct hevc_state_s *hevc = (struct hevc_state_s *)vdec->private;
+	int r, loadr = 0;
+	unsigned char check_sum = 0;
+	u32 bit_depth;
+
+	run_count[hevc->index]++;
+	hevc->vdec_cb_arg = arg;
+	hevc->vdec_cb = callback;
+	hevc->aux_data_dirty = 1;
+	if (i_only_flag)
+		hevc->i_only = i_only_flag & 0xff;
+	ATRACE_COUNTER(hevc->trace.decode_time_name, DECODER_RUN_START);
+	hevc_reset_core(vdec);
+	if (is_vdec_hevc_combine())
+		WRITE_VREG(HEVC_CORE_ENABLE, 1);
+
+	hevc->fence_mode_buf_status = FENCE_MODE_BUF_IDLE;
+	if (!is_avbcd_only(vdec)) {
+#ifdef AGAIN_HAS_THRESHOLD
+		if (vdec_stream_based(vdec)) {
+			hevc->pre_parser_wr_ptr =
+				STBUF_READ(&vdec->vbuf, get_wp);
+			hevc->next_again_flag = 0;
+		}
+#endif
+
+		ATRACE_COUNTER(hevc->trace.decode_run_time_name, TRACE_RUN_LOADING_FW_START);
+		if (vdec->mc_loaded) {
+			/* firmware have load before,
+			 * and not changes to another.
+			 * ignore reload.
+			 */
+			if (fw_tee_enabled() && hevc->is_swap)
+				WRITE_VREG(HEVC_STREAM_SWAP_BUFFER2, hevc->swap_addr);
+		} else {
+			if (hevc->mmu_enable) {
+				if (hevc->enable_ucode_swap) {
+					loadr = amhevc_vdec_loadmc_ex(VFORMAT_HEVC, vdec,
+							"hevc_mmu_swap", hevc->fw->data);
+					if (loadr < 0) {
+						loadr = amhevc_vdec_loadmc_ex(VFORMAT_HEVC, vdec,
+							"h265_mmu", hevc->fw->data);
+						hevc->enable_ucode_swap = false;
+					} else
+						hevc->is_swap = true;
+				} else {
+					loadr = amhevc_vdec_loadmc_ex(VFORMAT_HEVC, vdec,
+							"h265_mmu", hevc->fw->data);
+				}
+			} else {
+				loadr = amhevc_vdec_loadmc_ex(VFORMAT_HEVC, vdec,
+						NULL, hevc->fw->data);
+				hevc->is_swap = true;
+			}
+			if (loadr < 0) {
+				amhevc_disable();
+				hevc_print(hevc, 0, "AVBCD: the %s fw loading failed, err: %x\n",
+					fw_tee_enabled() ? "TEE" : "local", loadr);
+				hevc->dec_result = DEC_RESULT_FORCE_EXIT;
+				vdec_schedule_work(&hevc->work);
+				return;
+			}
+
+			if (fw_tee_enabled() && hevc->is_swap)
+				hevc->swap_addr = READ_VREG(HEVC_STREAM_SWAP_BUFFER2);
+#ifdef DETREFILL_ENABLE
+			if (hevc->is_swap && get_cpu_major_id() <= AM_MESON_CPU_MAJOR_ID_GXM)
+				init_detrefill_buf(hevc);
+#endif
+			vdec->mc_loaded = 1;
+			vdec->mc_type = VFORMAT_HEVC;
+		}
+		ATRACE_COUNTER(hevc->trace.decode_run_time_name, TRACE_RUN_LOADING_FW_END);
+
+		if ((vdec_frame_based(vdec)) &&
+			(hevc->dec_result == DEC_RESULT_UNFINISH)) {
+			u32 res_byte = hevc->data_size - hevc->consume_byte;
+
+			hevc->data_offset_bak = hevc->data_offset;
+			hevc->data_size_bak = hevc->data_size;
+			hevc_print(hevc, PRINT_FLAG_VDEC_DETAIL,
+				"%s before, consume 0x%x, size 0x%x, offset 0x%x, res 0x%x\n", __func__,
+				hevc->consume_byte, hevc->data_size, hevc->data_offset + hevc->consume_byte, res_byte);
+
+			hevc->data_invalid = vdec_offset_prepare_input(vdec, hevc->consume_byte, hevc->data_offset, hevc->data_size);
+			hevc->data_offset -= (hevc->data_invalid - hevc->consume_byte);
+			hevc->data_size += (hevc->data_invalid - hevc->consume_byte);
+			r = hevc->data_size;
+			if ((r < 0) || (hevc->chunk == NULL)) {
+				input_empty[hevc->index]++;
+				hevc->dec_result = DEC_RESULT_AGAIN;
+				hevc_print(hevc, PRINT_FLAG_VDEC_DETAIL,
+					"%s: Insufficient data, r %d, hevc->chunk %p\n", __func__, r, hevc->chunk);
+
+				vdec_schedule_work(&hevc->work);
+				return;
+			}
+			hevc->multi_frame_flag = 1;
+			WRITE_VREG(HEVC_WAIT_FLAG, hevc->data_invalid);
+
+			hevc_print(hevc, PRINT_FLAG_VDEC_DETAIL,
+				"%s after, consume 0x%x, size 0x%x, offset 0x%x, invalid 0x%x, res 0x%x\n", __func__,
+				hevc->consume_byte, hevc->data_size, hevc->data_offset, hevc->data_invalid, res_byte);
+		} else {
+			r = vdec_prepare_input(vdec, &hevc->chunk);
+			if (r < 0) {
+				input_empty[hevc->index]++;
+				hevc->dec_result = DEC_RESULT_AGAIN;
+				hevc_print(hevc, PRINT_FLAG_VDEC_DETAIL,
+					"AVBCD: Insufficient data\n");
+
+				vdec_schedule_work(&hevc->work);
+				return;
+			}
+			if ((vdec_frame_based(vdec)) &&
+				(hevc->chunk != NULL)) {
+				hevc->data_offset = hevc->chunk->offset;
+				hevc->data_size = r;
+			}
+			hevc->multi_frame_flag = 0;
+			WRITE_VREG(HEVC_WAIT_FLAG, 0);
+		}
+
+		input_empty[hevc->index] = 0;
+		if (vdec_frame_based(vdec) &&
+			((get_dbg_flag(hevc) & PRINT_FLAG_VDEC_STATUS)
+			|| is_log_enable(hevc)) &&
+			!vdec_secure(vdec))
+			check_sum = get_data_check_sum(hevc, r);
+
+		if (is_log_enable(hevc))
+			add_log(hevc,
+				"%s: size 0x%x sum 0x%x shiftbyte 0x%x",
+				__func__, r,
+				check_sum,
+				READ_VREG(HEVC_SHIFT_BYTE_COUNT)
+				);
+		if ((hevc->dirty_shift_flag == 1) && !(vdec->input.swap_valid)) {
+			WRITE_VREG(HEVC_SHIFT_BYTE_COUNT, vdec->input.stream_cookie);
+		}
+		hevc->start_shift_bytes = READ_VREG(HEVC_SHIFT_BYTE_COUNT);
+
+		hevc_print(hevc, PRINT_FLAG_VDEC_STATUS,
+			"%s: size 0x%x sum 0x%x (%x %x %x %x %x) byte count %x\n",
+			__func__, r,
+			check_sum,
+			READ_VREG(HEVC_STREAM_LEVEL),
+			READ_VREG(HEVC_STREAM_WR_PTR),
+			READ_VREG(HEVC_STREAM_RD_PTR),
+			STBUF_READ(&vdec->vbuf, get_rp),
+			STBUF_READ(&vdec->vbuf, get_wp),
+			hevc->start_shift_bytes
+			);
+		if ((get_dbg_flag(hevc) & PRINT_FRAMEBASE_DATA) &&
+			input_frame_based(vdec) &&
+			!vdec_secure(vdec)) {
+			int jj;
+			u8 *data = NULL;
+			if (!hevc->chunk->block->is_mapped)
+				data = codec_mm_vmap(hevc->chunk->block->start +
+					hevc->data_offset, r);
+			else
+				data = ((u8 *)hevc->chunk->block->start_virt)
+					+ hevc->data_offset;
+
+			for (jj = 0; jj < r; jj++) {
+				if ((jj & 0xf) == 0)
+					hevc_print(hevc, PRINT_FRAMEBASE_DATA,
+						"%06x:", jj);
+				hevc_print_cont(hevc, PRINT_FRAMEBASE_DATA,
+					"%02x ", data[jj]);
+				if (((jj + 1) & 0xf) == 0)
+					hevc_print_cont(hevc, PRINT_FRAMEBASE_DATA,
+						"\n");
+			}
+
+			if (!hevc->chunk->block->is_mapped)
+				codec_mm_unmap_phyaddr(data);
+		}
+	}
+	hevc->dec_result = DEC_RESULT_NONE;
+
+	if (hevc->avbc_mode && !is_avbcd_only(vdec)) {
+		u32 pic_size = vdec->avbc_info.avbc_height << 16 | vdec->avbc_info.avbc_width;
+
+		bit_depth = READ_VREG(HEVCD_IPP_BITDEPTH_CONFIG);
+		WRITE_VREG(HEVC_PARSER_PICTURE_SIZE, pic_size);
+
+		if (vdec->avbc_info.bitdepth_src == 10 && vdec->avbc_info.bitdepth_dst == 8) {
+			bit_depth |= 0x1A;
+			hevc->double_write_mode &= ~(1 << 16);
+			hevc->endian = HEVC_CONFIG_LITTLE_ENDIAN;
+		} else if (vdec->avbc_info.bitdepth_src == 8 && vdec->avbc_info.bitdepth_dst == 8) {
+			bit_depth &= 0xFFFFFFF0;
+			bit_depth |= 0x10;
+			hevc->double_write_mode &= ~(1 << 16);
+			hevc->endian = HEVC_CONFIG_LITTLE_ENDIAN;
+		} else if (vdec->avbc_info.bitdepth_src == 10 && vdec->avbc_info.bitdepth_dst == 10) {
+			bit_depth |= 0x1A;
+			hevc->double_write_mode |= (1 << 16);
+			hevc->endian = HEVC_CONFIG_P010_LE;
+		}
+		WRITE_VREG(HEVCD_IPP_BITDEPTH_CONFIG, bit_depth);
+		if ((bit_depth & 0x1f) == 0x1A)
+			bit_depth = 1;
+		else
+			bit_depth = 0;
+		hevc_print(hevc, AVBCD_DEBUG_BUFMGR, "%s:HEVC_PARSER_PICTURE_SIZE(0x%x), HEVCD_IPP_BITDEPTH_CONFIG(0x%x), pic_size(0x%x), bit_depth (0x%x), pic0_done(%d), wxh(%d x %d)\n",
+				__func__,
+				READ_VREG(HEVC_PARSER_PICTURE_SIZE),
+				READ_VREG(HEVCD_IPP_BITDEPTH_CONFIG),
+				pic_size,
+				bit_depth,
+				vdec->pic0_done,
+				vdec->avbc_info.avbc_width,
+				vdec->avbc_info.avbc_height);
+	} else if (vdec->avbc_mode & AVBCD_HARDWARE_STANDARD_MODE) {
+		if (vdec->avbc_info.bitdepth_dst == 10) {
+			hevc->double_write_mode |= (1 << 16);
+			hevc->endian = HEVC_CONFIG_P010_LE;
+		}
+	}
+
+	hevc_print(hevc, AVBCD_DEBUG_BUFMGR, "%s double_write_mode 0x%x, endian 0x%x\n",
+		__func__, hevc->double_write_mode, hevc->endian);
+	if (vdec->pic0_done) {
+		hevc->m_PIC[0]->header_adr = vdec->avbc_info.avbc_header_addr;
+		hevc_print(hevc, AVBCD_DEBUG_BUFMGR, "%s: head addr 0x%x \n",
+				__func__, vdec->avbc_info.avbc_header_addr);
+	}
+
+	ATRACE_COUNTER(hevc->trace.decode_run_time_name, TRACE_RUN_LOADING_RESTORE_START);
+
+	if (get_cpu_major_id() == AM_MESON_CPU_MAJOR_ID_S7) //disable OW module auto cg on HEVC top for S7
+		SET_VREG_MASK(HEVC_SAO_CTRL11, (1 << 28));
+
+	if (avbcd_hw_ctx_restore(hevc) < 0) {
+		vdec_schedule_work(&hevc->work);
+		return;
+	}
+
+	WRITE_VREG(HEVC_SAO_CRC, 0);
+	WRITE_VREG(HEVC_SAO_CRC_1, 0);
+	WRITE_VREG(HEVC_SAO_CRC_2, 0);
+	WRITE_VREG(HEVC_SAO_CRC_3, 0);
+
+	if (!is_avbcd_only(vdec)) {
+		WRITE_VREG(NAL_SEARCH_CTL, (READ_VREG(NAL_SEARCH_CTL) & (~(1 << 21))) | (1 << 26));
+		WRITE_VREG(DECODE_STOP_POS, (READ_VREG(DECODE_STOP_POS) & (~(1 << 15))) | (bit_depth << 15));
+		hevc_print(hevc, AVBCD_DEBUG_BUFMGR, "%s NAL_SEARCH_CTL(%x), DECODE_STOP_POS(%x)\n",
+					__func__, READ_VREG(NAL_SEARCH_CTL), READ_VREG(DECODE_STOP_POS));
+
+		ATRACE_COUNTER(hevc->trace.decode_run_time_name, TRACE_RUN_LOADING_RESTORE_END);
+
+		vdec_enable_input(vdec);
+
+		WRITE_VREG(HEVC_DEC_STATUS_REG, HEVC_ACTION_DONE);
+
+		if (vdec_frame_based(vdec)) {
+			WRITE_VREG(HEVC_SHIFT_BYTE_COUNT, 0);
+			r = hevc->data_size +
+				(hevc->data_offset & (VDEC_FIFO_ALIGN - 1));
+			hevc->decode_size = r;
+			if (vdec->mvfrm)
+				vdec->mvfrm->frame_size = hevc->data_size;
+		}
+		WRITE_VREG(HEVC_DECODE_SIZE, r);
+		if (is_vcpu_clk_set())
+			WRITE_VREG(HEVC_DECODE_COUNT, hevc->decode_idx);
+	}
+	hevc->init_flag = 1;
+
+	if (hevc->pic_list_init_flag == 3)
+		init_pic_list_hw(hevc);
+	if (get_dbg_flag(hevc) & AVBCD_DEBUG_BUFMGR_MORE)
+		dump_pic_list(hevc);
+	backup_decode_state(hevc);
+
+	hevc->timeout_flag = TIMEOUT_INIT;
+	start_process_time(hevc);
+	mod_timer(&hevc->timer, jiffies);
+	hevc->stat |= STAT_TIMER_ARM;
+	hevc->stat |= STAT_ISR_REG;
+	if (vdec->mvfrm)
+		vdec->mvfrm->hw_decode_start = local_clock();
+
+	if (is_avbcd_only(vdec)) {
+		avbcd_hardware_decompress(vdec);
+	} else {
+		amhevc_start();
+		vdec_profile(hw_to_vdec(hevc), VDEC_PROFILE_DECODER_START, CORE_MASK_HEVC);
+		hevc->stat |= STAT_VDEC_RUN;
+		hevc->slice_count = 0;
+		ATRACE_COUNTER(hevc->trace.decode_time_name, DECODER_RUN_END);
+	}
+}
+
+static void aml_free_canvas(struct vdec_s *vdec)
+{
+	int i;
+	struct hevc_state_s *hevc =
+		(struct hevc_state_s *)vdec->private;
+
+	for (i = 0; i < MAX_REF_PIC_NUM; i++) {
+		struct PIC_s *pic = hevc->m_PIC[i];
+
+		if (pic) {
+			if (vdec->parallel_dec == 1) {
+				vdec->free_canvas_ex(pic->y_canvas_index, vdec->id);
+				vdec->free_canvas_ex(pic->uv_canvas_index, vdec->id);
+			}
+		}
+		hevc->buffer_wrap[i] = i;
+	}
+}
+
+static void reset(struct vdec_s *vdec)
+{
+	struct hevc_state_s *hevc =
+		(struct hevc_state_s *)vdec->private;
+	int i;
+
+	cancel_work_sync(&hevc->work);
+	cancel_work_sync(&hevc->notify_work);
+	if (hevc->stat & STAT_VDEC_RUN) {
+		amhevc_stop();
+		hevc->stat &= ~STAT_VDEC_RUN;
+	}
+
+	if (hevc->stat & STAT_TIMER_ARM) {
+		del_timer_sync(&hevc->timer);
+		hevc->stat &= ~STAT_TIMER_ARM;
+	}
+	hevc->dec_result = DEC_RESULT_NONE;
+	hevc->timeout_flag = TIMEOUT_INIT;
+	reset_process_time(hevc);
+	hevc->pic_list_init_flag = 0;
+	//dealloc_mv_bufs(hevc);
+	aml_free_canvas(vdec);
+	hevc_local_uninit(hevc);
+	if (avbcd_local_init(hevc) < 0)
+		pr_debug(" %s local init fail\n", __func__);
+	for (i = 0; i < BUF_POOL_SIZE; i++) {
+		hevc->m_BUF[i].start_adr = 0;
+	}
+
+	hevc->dec_result = DEC_RESULT_NONE;
+	hevc->count = 0;
+
+	hevc_print(hevc, PRINT_FLAG_VDEC_DETAIL, "%s\r\n", __func__);
+}
+
+static irqreturn_t avbcd_irq_cb(struct vdec_s *vdec, int irq)
+{
+	struct hevc_state_s *hevc =
+		(struct hevc_state_s *)vdec->private;
+
+	return avbcd_isr(0, hevc);
+}
+
+static irqreturn_t avbcd_threaded_irq_cb(struct vdec_s *vdec, int irq)
+{
+	struct hevc_state_s *hevc =
+		(struct hevc_state_s *)vdec->private;
+
+	return avbcd_isr_thread_fn(0, hevc);
+}
+#endif
+
+/****************************************/
+#ifdef CONFIG_PM
+static int avbcd_suspend(struct device *dev)
+{
+	amhevc_suspend(to_platform_device(dev), dev->power.power_state);
+	return 0;
+}
+
+static int avbcd_resume(struct device *dev)
+{
+	amhevc_resume(to_platform_device(dev));
+	return 0;
+}
+
+static const struct dev_pm_ops avbcd_pm_ops = {
+	SET_SYSTEM_SLEEP_PM_OPS(avbcd_suspend, avbcd_resume)
+};
+#endif
+
+#ifdef MULTI_INSTANCE_SUPPORT
+static void avbcd_dump_state(struct vdec_s *vdec)
+{
+	int i;
+	struct hevc_state_s *hevc =
+		(struct hevc_state_s *)vdec->private;
+	hevc_print(hevc, 0,
+		"====== %s\n", __func__);
+
+	hevc_print(hevc, 0,
+		"width/height (%d/%d), reorder_pic_num %d ip_mode %d buf count(bufspec size) %d, video_signal_type 0x%x, is_swap %d i_only 0x%x\n",
+		hevc->frame_width,
+		hevc->frame_height,
+		hevc->sps_num_reorder_pics_0,
+		hevc->ip_mode,
+		get_work_pic_num(hevc),
+		hevc->video_signal_type_debug,
+		hevc->is_swap,
+		hevc->i_only
+		);
+
+	hevc_print(hevc, 0,
+		"is_framebase(%d), eos %d, dec_result 0x%x dec_frm %d disp_frm %d run %d not_run_ready %d input_empty %d error_frame_count %d drop_frame_count %d\n",
+		input_frame_based(vdec),
+		hevc->eos,
+		hevc->dec_result,
+		decode_frame_count[hevc->index],
+		display_frame_count[hevc->index],
+		run_count[hevc->index],
+		not_run_ready[hevc->index],
+		input_empty[hevc->index],
+		hevc->gvs->error_frame_count,
+		hevc->gvs->drop_frame_count
+		);
+
+	if (hevc->is_used_v4l && vf_get_receiver(vdec->vf_provider_name)) {
+		enum receiver_start_e state =
+		vf_notify_receiver(vdec->vf_provider_name,
+			VFRAME_EVENT_PROVIDER_QUREY_STATE,
+			NULL);
+		hevc_print(hevc, 0,
+			"\nreceiver(%s) state %d\n",
+			vdec->vf_provider_name,
+			state);
+	}
+
+	hevc_print(hevc, 0,
+	"%s, newq(%d/%d), dispq(%d/%d), vf prepare/get/put (%d/%d/%d), pic_list_init_flag(%d), is_new_pic_available(%d), use count(%d) pic_num(%d)\n",
+	__func__,
+	kfifo_len(&hevc->newframe_q),
+	VF_POOL_SIZE,
+	kfifo_len(&hevc->display_q),
+	VF_POOL_SIZE,
+	hevc->vf_pre_count,
+	hevc->vf_get_count,
+	hevc->vf_put_count,
+	hevc->pic_list_init_flag,
+	is_new_pic_available(hevc),
+	get_used_buf_count(hevc),
+	get_work_pic_num(hevc));
+
+	dump_pic_list(hevc);
+
+	for (i = 0; i < BUF_POOL_SIZE; i++) {
+		hevc_print(hevc, 0,
+			"Buf(%d) start_adr 0x%x header_addr 0x%x size 0x%x used %d\n",
+			i,
+			hevc->m_BUF[i].start_adr,
+			hevc->m_BUF[i].header_addr,
+			hevc->m_BUF[i].size,
+			hevc->m_BUF[i].used_flag);
+	}
+
+	for (i = 0; i < MAX_REF_PIC_NUM; i++) {
+		hevc_print(hevc, 0,
+			"mv_Buf(%d) start_adr 0x%x size 0x%x used %d used_pic_index %d\n",
+			i,
+			hevc->m_mv_BUF[i].start_adr,
+			hevc->m_mv_BUF[i].size,
+			hevc->m_mv_BUF[i].used_flag,
+			hevc->m_mv_BUF[i].used_pic_index);
+	}
+
+	hevc_print(hevc, 0,
+		"HEVC_DEC_STATUS_REG=0x%x\n",
+		READ_VREG(HEVC_DEC_STATUS_REG));
+	hevc_print(hevc, 0,
+		"HEVC_MPC_E=0x%x\n",
+		READ_VREG(HEVC_MPC_E));
+	hevc_print(hevc, 0,
+		"HEVC_DECODE_MODE=0x%x\n",
+		READ_VREG(HEVC_DECODE_MODE));
+	hevc_print(hevc, 0,
+		"HEVC_DECODE_MODE2=0x%x\n",
+		READ_VREG(HEVC_DECODE_MODE2));
+	hevc_print(hevc, 0,
+		"NAL_SEARCH_CTL=0x%x\n",
+		READ_VREG(NAL_SEARCH_CTL));
+	hevc_print(hevc, 0,
+		"HEVC_PARSER_LCU_START=0x%x\n",
+		READ_VREG(HEVC_PARSER_LCU_START));
+	hevc_print(hevc, 0,
+		"HEVC_DECODE_SIZE=0x%x\n",
+		READ_VREG(HEVC_DECODE_SIZE));
+	hevc_print(hevc, 0,
+		"HEVC_SHIFT_BYTE_COUNT=0x%x\n",
+		READ_VREG(HEVC_SHIFT_BYTE_COUNT));
+	hevc_print(hevc, 0,
+		"HEVC_STREAM_START_ADDR=0x%x\n",
+		READ_VREG(HEVC_STREAM_START_ADDR));
+	hevc_print(hevc, 0,
+		"HEVC_STREAM_END_ADDR=0x%x\n",
+		READ_VREG(HEVC_STREAM_END_ADDR));
+	hevc_print(hevc, 0,
+		"HEVC_STREAM_LEVEL=0x%x\n",
+		READ_VREG(HEVC_STREAM_LEVEL));
+	hevc_print(hevc, 0,
+		"HEVC_STREAM_WR_PTR=0x%x\n",
+		READ_VREG(HEVC_STREAM_WR_PTR));
+	hevc_print(hevc, 0,
+		"HEVC_STREAM_RD_PTR=0x%x\n",
+		READ_VREG(HEVC_STREAM_RD_PTR));
+	hevc_print(hevc, 0,
+		"PARSER_VIDEO_RP=0x%x\n",
+		STBUF_READ(&vdec->vbuf, get_rp));
+	hevc_print(hevc, 0,
+		"PARSER_VIDEO_WP=0x%x\n",
+		STBUF_READ(&vdec->vbuf, get_wp));
+
+	if (input_frame_based(vdec) &&
+		(get_dbg_flag(hevc) & PRINT_FRAMEBASE_DATA)
+		) {
+		int jj;
+		if (hevc->chunk && hevc->chunk->block &&
+			hevc->data_size > 0) {
+			u8 *data = NULL;
+			if (!hevc->chunk->block->is_mapped)
+				data = codec_mm_vmap(hevc->chunk->block->start +
+					hevc->data_offset, hevc->data_size);
+			else
+				data = ((u8 *)hevc->chunk->block->start_virt)
+					+ hevc->data_offset;
+			hevc_print(hevc, 0,
+				"frame data size 0x%x\n",
+				hevc->data_size);
+			for (jj = 0; jj < hevc->data_size; jj++) {
+				if ((jj & 0xf) == 0)
+					hevc_print(hevc,
+					PRINT_FRAMEBASE_DATA,
+						"%06x:", jj);
+				hevc_print_cont(hevc,
+				PRINT_FRAMEBASE_DATA,
+					"%02x ", data[jj]);
+				if (((jj + 1) & 0xf) == 0)
+					hevc_print_cont(hevc,
+					PRINT_FRAMEBASE_DATA,
+						"\n");
+			}
+
+			if (!hevc->chunk->block->is_mapped)
+				codec_mm_unmap_phyaddr(data);
+		}
+	}
+
+}
+
+static void config_hevc_irq_num(struct hevc_state_s *hevc)
+{
+	if ((get_cpu_major_id() == AM_MESON_CPU_MAJOR_ID_S5) ||
+		(get_cpu_major_id() == AM_MESON_CPU_MAJOR_ID_T3X)) {
+		hevc->ASSIST_MBOX0_IRQ_REG = EE_ASSIST_MBOX0_IRQ_REG;
+		hevc->ASSIST_MBOX0_CLR_REG = EE_ASSIST_MBOX0_CLR_REG;
+		hevc->ASSIST_MBOX0_MASK    = EE_ASSIST_MBOX0_MASK;
+		hevc->backend_ASSIST_MBOX0_IRQ_REG = HEVC_ASSIST_MBOX0_IRQ_REG;
+		hevc->backend_ASSIST_MBOX0_CLR_REG = HEVC_ASSIST_MBOX0_CLR_REG;
+		hevc->backend_ASSIST_MBOX0_MASK    = HEVC_ASSIST_MBOX0_MASK;
+	} else {
+		hevc->ASSIST_MBOX0_IRQ_REG = HEVC_ASSIST_MBOX0_IRQ_REG;
+		hevc->ASSIST_MBOX0_CLR_REG = HEVC_ASSIST_MBOX0_CLR_REG;
+		hevc->ASSIST_MBOX0_MASK    = HEVC_ASSIST_MBOX0_MASK;
+		hevc->backend_ASSIST_MBOX0_IRQ_REG = EE_ASSIST_MBOX0_IRQ_REG;
+		hevc->backend_ASSIST_MBOX0_CLR_REG = EE_ASSIST_MBOX0_CLR_REG;
+		hevc->backend_ASSIST_MBOX0_MASK    = EE_ASSIST_MBOX0_MASK;
+	}
+}
+
+static int ammvdec_avbcd_probe(struct platform_device *pdev)
+{
+	struct vdec_s *pdata = *(struct vdec_s **)pdev->dev.platform_data;
+	struct hevc_state_s *hevc = NULL;
+	int ret;
+	int i;
+#ifdef CONFIG_AMLOGIC_MEDIA_MULTI_DEC
+	int config_val;
+#endif
+	static struct vframe_operations_s vf_tmp_ops;
+
+	if (pdata == NULL) {
+		pr_info("\nammvdec_avbcd memory resource undefined.\n");
+		return -EFAULT;
+	}
+
+	hevc = vmalloc(sizeof(struct hevc_state_s));
+	if (hevc == NULL) {
+		pr_info("\nammvdec_avbcd device data allocation failed\n");
+		return -ENOMEM;
+	}
+	memset(hevc, 0, sizeof(struct hevc_state_s));
+	vdec_spin_lock_init(&hevc->tlock);
+
+	if (!pdata->avbc_mode) {
+		/* the ctx from v4l2 driver. */
+		hevc->v4l2_ctx = pdata->private;
+	} else {
+		pdata->run_avbc = run;
+		pdata->avbc_irq_handler = avbcd_irq_cb;
+		pdata->avbc_threaded_irq_handler = avbcd_threaded_irq_cb;
+		hevc->avbc_mode = pdata->avbc_mode;
+	}
+
+	pdata->private = hevc;
+	pdata->dec_status = avbcd_dec_status;
+	pdata->run_ready = run_ready;
+	pdata->run = run;
+	pdata->reset = reset;
+	pdata->irq_handler = avbcd_irq_cb;
+	pdata->threaded_irq_handler = avbcd_threaded_irq_cb;
+	pdata->dump_state = avbcd_dump_state;
+
+	hevc->index = pdev->id;
+	hevc->m_ins_flag = 1;
+	config_hevc_irq_num(hevc);
+
+	if (is_rdma_enable()) {
+		hevc->rdma_adr = decoder_dma_alloc_coherent(&hevc->rdma_mem_handle,
+			RDMA_SIZE, &hevc->rdma_phy_adr, "AVBCD_RDMA_BUF");
+		for (i = 0; i < SCALELUT_DATA_WRITE_NUM; i++) {
+			hevc->rdma_adr[i * 4] = HEVC_IQIT_SCALELUT_WR_ADDR & 0xfff;
+			hevc->rdma_adr[i * 4 + 1] = i;
+			hevc->rdma_adr[i * 4 + 2] = HEVC_IQIT_SCALELUT_DATA & 0xfff;
+			hevc->rdma_adr[i * 4 + 3] = 0;
+			if (i == SCALELUT_DATA_WRITE_NUM - 1) {
+				hevc->rdma_adr[i * 4 + 2] = (HEVC_IQIT_SCALELUT_DATA & 0xfff) | 0x20000;
+			}
+		}
+	}
+	snprintf(hevc->trace.vdec_name, sizeof(hevc->trace.vdec_name),
+		"avbcd-%d", hevc->index);
+	snprintf(hevc->trace.pts_name, sizeof(hevc->trace.pts_name),
+		"%s-pts", hevc->trace.vdec_name);
+	snprintf(hevc->trace.vf_get_name, sizeof(hevc->trace.vf_get_name),
+		"%s-vf_get", hevc->trace.vdec_name);
+	snprintf(hevc->trace.vf_put_name, sizeof(hevc->trace.vf_put_name),
+		"%s-vf_put", hevc->trace.vdec_name);
+	snprintf(hevc->trace.set_canvas0_addr, sizeof(hevc->trace.set_canvas0_addr),
+		"%s-set_canvas0_addr", hevc->trace.vdec_name);
+	snprintf(hevc->trace.get_canvas0_addr, sizeof(hevc->trace.get_canvas0_addr),
+		"%s-get_canvas0_addr", hevc->trace.vdec_name);
+	snprintf(hevc->trace.put_canvas0_addr, sizeof(hevc->trace.put_canvas0_addr),
+		"%s-put_canvas0_addr", hevc->trace.vdec_name);
+	snprintf(hevc->trace.new_q_name, sizeof(hevc->trace.new_q_name),
+		"%s-newframe_q", hevc->trace.vdec_name);
+	snprintf(hevc->trace.disp_q_name, sizeof(hevc->trace.disp_q_name),
+		"%s-dispframe_q", hevc->trace.vdec_name);
+	snprintf(hevc->trace.decode_time_name, sizeof(hevc->trace.decode_time_name),
+		"decoder_time%d", pdev->id);
+	snprintf(hevc->trace.decode_run_time_name, sizeof(hevc->trace.decode_run_time_name),
+		"decoder_run_time%d", pdev->id);
+	snprintf(hevc->trace.decode_header_memory_time_name, sizeof(hevc->trace.decode_header_memory_time_name),
+		"decoder_header_time%d", pdev->id);
+	snprintf(hevc->trace.decode_work_time_name, sizeof(hevc->trace.decode_work_time_name),
+		"decoder_work_time%d", pdev->id);
+
+	if (pdata->use_vfm_path) {
+		snprintf(pdata->vf_provider_name,
+		VDEC_PROVIDER_NAME_SIZE,
+			VFM_DEC_PROVIDER_NAME);
+		hevc->frameinfo_enable = 1;
+	} else
+		snprintf(pdata->vf_provider_name, VDEC_PROVIDER_NAME_SIZE,
+			MULTI_INSTANCE_PROVIDER_NAME ".%02x", pdev->id & 0xff);
+
+	hevc->provider_name = pdata->vf_provider_name;
+	platform_set_drvdata(pdev, pdata);
+
+	hevc->platform_dev = pdev;
+	hevc->error_handle_mode = error_handle_mode;
+	hevc->lcu_percentage_threshold = lcu_percentage_threshold;
+	init_completion(&hevc->complete);
+
+	if (((get_dbg_flag(hevc) & IGNORE_PARAM_FROM_CONFIG) == 0) &&
+			pdata->config_len) {
+#ifdef CONFIG_AMLOGIC_MEDIA_MULTI_DEC
+		/*use ptr config for double_write_mode, etc*/
+		hevc_print(hevc, 0, "pdata->config=%s\n", pdata->config);
+
+		if (get_config_int(pdata->config, "hevc_double_write_mode",
+				&config_val) == 0)
+			hevc->double_write_mode = config_val;
+		else
+			hevc->double_write_mode = double_write_mode;
+#ifdef OW_TRIPLE_WRITE
+		if (get_config_int(pdata->config, "hevc_triple_write_mode",
+			&config_val) == 0)
+			hevc->triple_write_mode = config_val;
+		else
+			hevc->triple_write_mode = triple_write_mode;
+#endif
+		if (get_config_int(pdata->config, "save_buffer_mode",
+				&config_val) == 0)
+			hevc->save_buffer_mode = config_val;
+		else
+			hevc->save_buffer_mode = 0;
+
+		/*use ptr config for max_pic_w, etc*/
+		if (get_config_int(pdata->config, "hevc_buf_width",
+				&config_val) == 0) {
+				hevc->max_pic_w = config_val;
+		}
+		if (get_config_int(pdata->config, "hevc_buf_height",
+				&config_val) == 0) {
+				hevc->max_pic_h = config_val;
+		}
+		if (get_config_int(pdata->config, "sidebind_type",
+				&config_val) == 0)
+			hevc->sidebind_type = config_val;
+
+		if (get_config_int(pdata->config, "sidebind_channel_id",
+				&config_val) == 0)
+			hevc->sidebind_channel_id = config_val;
+
+		if (get_config_int(pdata->config,
+			"parm_v4l_codec_enable",
+			&config_val) == 0)
+			hevc->is_used_v4l = config_val;
+
+		if (get_config_int(pdata->config,
+			"parm_buffer_margin",
+			&config_val) == 0)
+			hevc->dynamic_buf_num_margin = config_val;
+
+		if (get_config_int(pdata->config,
+			"parm_interlace_filed_margin",
+			&config_val) == 0)
+			hevc->interlace_filed_margin = config_val;
+
+		if (get_config_int(pdata->config,
+			"parm_v4l_canvas_mem_mode",
+			&config_val) == 0)
+			hevc->mem_map_mode = config_val;
+
+		if (get_config_int(pdata->config, "negative_dv",
+			&config_val) == 0) {
+			hevc->discard_dv_data = config_val;
+			if (hevc->discard_dv_data)
+			    hevc_print(hevc, PRINT_FLAG_VDEC_DETAIL, "discard dv data\n");
+		}
+
+		if (get_config_int(pdata->config, "parm_metadata_config_flag",
+			&config_val) == 0) {
+			hevc->high_bandwidth_flag = config_val & VDEC_CFG_FLAG_HIGH_BANDWIDTH;
+			if (hevc->high_bandwidth_flag)
+				hevc_print(hevc, 0, "high bandwidth\n");
+		}
+
+		if (get_config_int(pdata->config,
+			"parm_enable_fence",
+			&config_val) == 0)
+			hevc->enable_fence = config_val;
+
+		if (get_config_int(pdata->config,
+			"parm_fence_usage",
+			&config_val) == 0)
+			hevc->fence_usage = config_val;
+
+		if (get_config_int(pdata->config,
+			"parm_v4l_low_latency_mode",
+			&config_val) == 0)
+			hevc->low_latency_flag = config_val;
+
+		if (get_config_int(pdata->config,
+			"parm_v4l_metadata_config_flag",
+			&config_val) == 0) {
+			hevc->metadata_config_flag = config_val;
+			hevc->discard_dv_data = hevc->metadata_config_flag & VDEC_CFG_FLAG_DV_NEGATIVE;
+		}
+
+		if (get_config_int(pdata->config,
+			"mmu_copy_disable", &config_val) == 0) {
+			hevc->mmu_copy_disable = config_val;
+			hevc_print(hevc, 0, "mmu_copy_disable: %d\n", config_val);
+		}
+
+		if (get_config_int(pdata->config,
+			"error_handle_info", &config_val) == 0) {
+			hevc->lcu_percentage_threshold = config_val & 0xff;
+		}
+
+		if (get_config_int(pdata->config,
+			"api_error_policy", &config_val) == 0) {
+			if (config_val == 0) {
+				hevc->nal_skip_policy = HEVC_ERROR_FRAME_DISPLAY;
+				hevc_print(hevc, 0, "Error Frame Display\n");
+			} else if (config_val == 1) {
+				hevc->nal_skip_policy = HEVC_ERROR_FRAME_DROP;
+			} else {
+				hevc->nal_skip_policy = nal_skip_policy;
+			}
+		} else {
+			hevc->nal_skip_policy  = nal_skip_policy;
+		}
+#endif
+	} else {
+		if (pdata->sys_info)
+			hevc->avbcd_amstream_dec_info = *pdata->sys_info;
+		else {
+			hevc->avbcd_amstream_dec_info.width = 0;
+			hevc->avbcd_amstream_dec_info.height = 0;
+			hevc->avbcd_amstream_dec_info.rate = 30;
+		}
+		hevc->double_write_mode = double_write_mode;
+		if (hevc->avbc_mode)
+			hevc->double_write_mode = 1;
+		hevc->nal_skip_policy  = nal_skip_policy;
+	}
+
+	if (nal_skip_policy & 0x80000000)
+		hevc->nal_skip_policy = nal_skip_policy & 0x7fffffff;
+
+	if (lcu_percentage_threshold)
+		hevc->lcu_percentage_threshold = lcu_percentage_threshold;
+
+	hevc->lcu_percentage_threshold = hevc->lcu_percentage_threshold % 101;
+	if (hevc->lcu_percentage_threshold > 20) {
+		hevc->nal_skip_policy &= ~(1 << 1);
+	}
+
+	hevc_print(hevc, 0,
+		"Correction: policy 0x%x mode %d lcu_percentage_threshold %d\n",
+		hevc->nal_skip_policy, hevc->error_handle_mode, hevc->lcu_percentage_threshold);
+
+	memcpy(&vf_tmp_ops, &avbcd_vf_provider, sizeof(struct vframe_operations_s));
+	if (without_display_mode == 1) {
+		vf_tmp_ops.get = NULL;
+	}
+	vf_provider_init(&pdata->vframe_provider, pdata->vf_provider_name,
+		&vf_tmp_ops, pdata);
+
+	if (hevc->dynamic_buf_num_margin == 0) {
+		if (hevc->save_buffer_mode && dynamic_buf_num_margin > 2)
+			hevc->dynamic_buf_num_margin = dynamic_buf_num_margin -2;
+		else
+			hevc->dynamic_buf_num_margin = dynamic_buf_num_margin;
+	}
+
+	if (hevc->interlace_filed_margin == 0)
+		hevc->interlace_filed_margin = interlace_filed_margin;
+
+	hevc->mem_map_mode = mem_map_mode;
+
+	hevc->endian = HEVC_CONFIG_LITTLE_ENDIAN;
+	//if (is_support_vdec_canvas())
+		//hevc->endian = HEVC_CONFIG_BIG_ENDIAN;
+	if (get_cpu_major_id() == AM_MESON_CPU_MAJOR_ID_S1A)
+		hevc->endian = 0;
+
+	if ((get_cpu_major_id() == AM_MESON_CPU_MAJOR_ID_T5) &&
+			(hevc->double_write_mode == 3))
+		hevc->double_write_mode = 0x1000;
+
+	/* get valid double write from node */
+	if (double_write_mode && !hevc->avbc_mode)
+		hevc->double_write_mode = get_double_write_mode(hevc);
+
+#ifdef OW_TRIPLE_WRITE
+	if (triple_write_mode)
+		hevc->triple_write_mode = get_triple_write_mode(hevc);
+
+	if (!is_support_triple_write() && get_triple_write_mode(hevc)) {
+		triple_write_mode = 0;
+		hevc->triple_write_mode = 0;
+		pr_err("%s warn: unsupport tw, disabled\n", __func__);
+	}
+#endif
+#ifdef P010_ENABLE
+	if (!is_support_p010_mode()) {
+		if (is_dw_p010(hevc)) {
+			double_write_mode &= ~(1 << 16);
+			hevc->double_write_mode &= ~(1 << 16);
+			pr_err("%s warn: disable dw p010\n", __func__);
+		}
+#ifdef OW_TRIPLE_WRITE
+		if (is_tw_p010(hevc)) {
+			triple_write_mode &= ~(1 << 16);
+			hevc->triple_write_mode &= ~(1 << 16);
+			pr_err("%s warn: disable tw p010\n", __func__);
+		}
+	}
+#endif
+	if (is_dw_p010(hevc) || is_tw_p010(hevc))
+		hevc->endian = HEVC_CONFIG_P010_LE;
+#endif
+
+	if (endian)
+		hevc->endian = endian;
+
+	if (mmu_enable_force) {
+		hevc->mmu_enable = 1;
+	} else {
+		if ((get_cpu_major_id() < AM_MESON_CPU_MAJOR_ID_GXL) ||
+			(hevc->double_write_mode & 0x10))
+			hevc->mmu_enable = 0;
+		else
+			hevc->mmu_enable = 1;
+	}
+#ifdef H265_10B_MMU_DW
+	if ((get_cpu_major_id() >= AM_MESON_CPU_MAJOR_ID_T5D) &&
+		(get_cpu_major_id() != AM_MESON_CPU_MAJOR_ID_TXHD2)) {
+		hevc->dw_mmu_enable =
+			get_double_write_mode(hevc) & 0x20 ? 1 : 0;
+	} else {
+		hevc->dw_mmu_enable = 0;
+	}
+#endif
+
+	if (get_cpu_major_id() == AM_MESON_CPU_MAJOR_ID_S1A) {
+		hevc->mmu_enable = 0;
+		hevc->dw_mmu_enable = 0;
+		hevc->double_write_mode = 0x10;
+	}
+
+	if (init_mmu_buffers(hevc, 0) < 0) {
+		hevc_print(hevc, 0,
+			"\n avbcd mmu init failed!\n");
+		mutex_unlock(&avbcd_mutex);
+		/* devm_kfree(&pdev->dev, (void *)hevc);*/
+		if (hevc)
+			vfree((void *)hevc);
+		pdata->dec_status = NULL;
+		return -EFAULT;
+	}
+
+	ret = decoder_bmmu_box_alloc_buf_phy(hevc->bmmu_box,
+			BMMU_WORKSPACE_ID, work_buf_size,
+			DRIVER_NAME, &hevc->buf_start);
+	if (ret < 0) {
+		uninit_mmu_buffers(hevc);
+		/* devm_kfree(&pdev->dev, (void *)hevc); */
+		if (hevc)
+			vfree((void *)hevc);
+		pdata->dec_status = NULL;
+		mutex_unlock(&avbcd_mutex);
+		return ret;
+	}
+	hevc->buf_size = work_buf_size;
+	if ((get_cpu_major_id() >= AM_MESON_CPU_MAJOR_ID_GXTVBB) &&
+		(parser_sei_enable & 0x100) == 0)
+		parser_sei_enable = 7;
+	hevc->init_flag = 0;
+	hevc->first_sc_checked = 0;
+	hevc->uninit_list = 0;
+	hevc->fatal_error = 0;
+	hevc->show_frame_num = 0;
+
+	/*
+	 *hevc->mc_buf_spec.buf_end = pdata->mem_end + 1;
+	 *for (i = 0; i < WORK_BUF_SPEC_NUM; i++)
+	 *	amavbcd_workbuff_spec[i].start_adr = pdata->mem_start;
+	 */
+	if (get_dbg_flag(hevc)) {
+		hevc_print(hevc, 0,
+			"===H.265 decoder mem resource 0x%lx size 0x%x\n",
+			   hevc->buf_start, hevc->buf_size);
+	}
+
+	hevc_print(hevc, PRINT_FLAG_VDEC_DETAIL,
+		"dynamic_buf_num_margin=%d\n",
+		hevc->dynamic_buf_num_margin);
+	hevc_print(hevc, PRINT_FLAG_VDEC_DETAIL,
+		"double_write_mode=%d triple_write_mode= %d endian 0x%x\n",
+		hevc->double_write_mode, hevc->triple_write_mode, hevc->endian);
+
+	hevc->cma_dev = pdata->cma_dev;
+	avbcd_vdec_info_init(hevc);
+
+	if (avbcd_init(pdata) < 0) {
+		hevc_print(hevc, 0,
+			"\namvdec_avbcd init failed.\n");
+		hevc_local_uninit(hevc);
+		if (hevc->gvs)
+			kfree(hevc->gvs);
+		hevc->gvs = NULL;
+		uninit_mmu_buffers(hevc);
+		/* devm_kfree(&pdev->dev, (void *)hevc); */
+		if (hevc)
+			vfree((void *)hevc);
+		pdata->dec_status = NULL;
+		return -ENODEV;
+	}
+
+	vdec_set_prepare_level(pdata, start_decode_buf_level);
+
+	avbcd_prepare_buffers(hevc);
+
+	/*set the max clk for smooth playing...*/
+	hevc_source_changed(VFORMAT_HEVC,
+			3840, 2160, 60);
+	if (pdata->parallel_dec == 1)
+		vdec_core_request(pdata, CORE_MASK_HEVC);
+	else
+		vdec_core_request(pdata, CORE_MASK_VDEC_1 | CORE_MASK_HEVC
+					| CORE_MASK_COMBINE);
+
+	mutex_init(&hevc->fence_mutex);
+
+	return 0;
+}
+
+static KV_INT_TO_VOID ammvdec_avbcd_remove(struct platform_device *pdev)
+{
+	struct hevc_state_s *hevc =
+		(struct hevc_state_s *)
+		(((struct vdec_s *)(platform_get_drvdata(pdev)))->private);
+	struct vdec_s *vdec;
+
+	if (hevc == NULL)
+		return KV_RET_x_TO_VOID(0);
+	vdec = hw_to_vdec(hevc);
+
+	//pr_err("%s [pid=%d,tgid=%d]\n", __func__, current->pid, current->tgid);
+	if (get_dbg_flag(hevc))
+		hevc_print(hevc, 0, "%s\r\n", __func__);
+
+	avbcd_stop(hevc);
+
+	/* vdec_source_changed(VFORMAT_H264, 0, 0, 0); */
+	if (vdec->parallel_dec == 1)
+		vdec_core_release(hw_to_vdec(hevc), CORE_MASK_HEVC);
+	else
+		vdec_core_release(hw_to_vdec(hevc), CORE_MASK_HEVC);
+
+	vdec_set_status(hw_to_vdec(hevc), VDEC_STATUS_DISCONNECTED);
+	if (is_rdma_enable())
+		decoder_dma_free_coherent(hevc->rdma_mem_handle,
+			RDMA_SIZE, hevc->rdma_adr, hevc->rdma_phy_adr);
+	vfree((void *)hevc);
+
+	return KV_RET_x_TO_VOID(0);
+}
+
+static struct platform_driver ammvdec_avbcd_driver = {
+	.probe = ammvdec_avbcd_probe,
+	.remove = ammvdec_avbcd_remove,
+	.driver = {
+		.name = MULTI_DRIVER_NAME,
+#ifdef CONFIG_PM
+		.pm = &avbcd_pm_ops,
+#endif
+	}
+};
+#endif
+
+#ifndef PXP_DEBUG
+static struct mconfig avbcd_configs[] = {
+	MC_PU32("use_cma", &use_cma),
+	MC_PU32("bit_depth_luma", &bit_depth_luma),
+	MC_PU32("bit_depth_chroma", &bit_depth_chroma),
+	MC_PU32("video_signal_type", &video_signal_type),
+#ifdef ERROR_HANDLE_DEBUG
+	MC_PU32("dbg_nal_skip_flag", &dbg_nal_skip_flag),
+	MC_PU32("dbg_nal_skip_count", &dbg_nal_skip_count),
+#endif
+	MC_PU32("radr", &radr),
+	MC_PU32("rval", &rval),
+	MC_PU32("dbg_cmd", &dbg_cmd),
+	MC_PU32("dbg_skip_decode_index", &dbg_skip_decode_index),
+	MC_PU32("endian", &endian),
+	MC_PU32("step", &step),
+	MC_PU32("udebug_flag", &udebug_flag),
+	MC_PU32("decode_pic_begin", &decode_pic_begin),
+	MC_PU32("slice_parse_begin", &slice_parse_begin),
+	MC_PU32("nal_skip_policy", &nal_skip_policy),
+	MC_PU32("i_only_flag", &i_only_flag),
+	MC_PU32("error_handle_policy", &error_handle_policy),
+	MC_PU32("error_handle_threshold", &error_handle_threshold),
+	MC_PU32("error_handle_nal_skip_threshold",
+		&error_handle_nal_skip_threshold),
+	MC_PU32("error_handle_system_threshold",
+		&error_handle_system_threshold),
+	MC_PU32("error_skip_nal_count", &error_skip_nal_count),
+	MC_PU32("debug", &debug),
+	MC_PU32("debug_mask", &debug_mask),
+	MC_PU32("buffer_mode", &buffer_mode),
+	MC_PU32("double_write_mode", &double_write_mode),
+	MC_PU32("buf_alloc_width", &buf_alloc_width),
+	MC_PU32("buf_alloc_height", &buf_alloc_height),
+	MC_PU32("dynamic_buf_num_margin", &dynamic_buf_num_margin),
+	MC_PU32("max_buf_num", &max_buf_num),
+	MC_PU32("buf_alloc_size", &buf_alloc_size),
+	MC_PU32("buffer_mode_dbg", &buffer_mode_dbg),
+	MC_PU32("mem_map_mode", &mem_map_mode),
+	MC_PU32("enable_mem_saving", &enable_mem_saving),
+	MC_PU32("force_w_h", &force_w_h),
+	MC_PU32("force_fps", &force_fps),
+	MC_PU32("max_decoding_time", &max_decoding_time),
+	MC_PU32("prefix_aux_buf_size", &prefix_aux_buf_size),
+	MC_PU32("suffix_aux_buf_size", &suffix_aux_buf_size),
+	MC_PU32("interlace_enable", &interlace_enable),
+	MC_PU32("pts_unstable", &pts_unstable),
+	MC_PU32("parser_sei_enable", &parser_sei_enable),
+	MC_PU32("start_decode_buf_level", &start_decode_buf_level),
+	MC_PU32("decode_timeout_val", &decode_timeout_val),
+	MC_PU32("parser_dolby_vision_enable", &parser_dolby_vision_enable),
+};
+
+static struct mconfig_node decoder_avbcd_node;
+
+static void set_debug_flag(const char *module, int debug_flags)
+{
+	debug = debug_flags;
+}
+#endif
+
+static int __init amvdec_avbcd_driver_init_module(void)
+{
+	struct BuffInfo_s *p_buf_info;
+	enum AM_MESON_CPU_MAJOR_ID cpu_major_id = get_cpu_major_id();
+
+	if ((cpu_major_id <= AM_MESON_CPU_MAJOR_ID_TM2 && !is_cpu_tm2_revb()) ||
+		(cpu_major_id == AM_MESON_CPU_MAJOR_ID_TXHD2) ||
+		(cpu_major_id == AM_MESON_CPU_MAJOR_ID_S1A)) {
+		if (hevc_is_support_4k()) {
+			if ((cpu_major_id >= AM_MESON_CPU_MAJOR_ID_SM1) &&
+				(cpu_major_id != AM_MESON_CPU_MAJOR_ID_TXHD2))
+				p_buf_info = &amavbcd_workbuff_spec[2];
+			else
+				p_buf_info = &amavbcd_workbuff_spec[1];
+		} else
+			p_buf_info = &amavbcd_workbuff_spec[0];
+	} else {
+		if (hevc_is_support_4k() && (cpu_major_id != AM_MESON_CPU_MAJOR_ID_T6W))
+			p_buf_info = &amavbcd_workbuff_spec[5];
+		else
+			p_buf_info = &amavbcd_workbuff_spec[3];
+	}
+#ifndef PXP_DEBUG
+	register_set_debug_flag_func(DEBUG_AMVDEC_H265, set_debug_flag);
+#endif
+	init_buff_spec(NULL, p_buf_info);
+	work_buf_size =
+		(p_buf_info->end_adr - p_buf_info->start_adr
+		 + 0xffff) & (~0xffff);
+
+	if (debug & PRINT_FLAG_VDEC_DETAIL)
+		pr_info("amvdec_avbcd module init\n");
+
+	error_handle_policy = 0;
+
+#ifdef ERROR_HANDLE_DEBUG
+	dbg_nal_skip_flag = 0;
+	dbg_nal_skip_count = 0;
+#endif
+	udebug_flag = 0;
+	decode_pic_begin = 0;
+	slice_parse_begin = 0;
+	step = 0;
+	buf_alloc_size = 0;
+
+#ifdef MULTI_INSTANCE_SUPPORT
+	if (platform_driver_register(&ammvdec_avbcd_driver))
+		pr_err("failed to register ammvdec_avbcd driver\n");
+
+#endif
+	if ((codec_mm_get_total_size() < 80 * SZ_1M) &&
+		(get_cpu_major_id() != AM_MESON_CPU_MAJOR_ID_S1A)) {
+		pr_info("amvdec_avbcd default mmu enabled.\n");
+		mmu_enable = 1;
+	}
+#ifndef PXP_DEBUG
+	vcodec_profile_register_v2("hevc", VFORMAT_HEVC, 0);
+	INIT_REG_NODE_CONFIGS("media.decoder", &decoder_avbcd_node,
+		"h265", avbcd_configs, CONFIG_FOR_RW);
+	vcodec_feature_register(VFORMAT_HEVC, 0);
+#endif
+	memset(ref_frame_mark_flag, 1 , sizeof(ref_frame_mark_flag));
+
+	return 0;
+}
+
+static void __exit amvdec_avbcd_driver_remove_module(void)
+{
+	pr_debug("amvdec_avbcd module remove.\n");
+
+	platform_driver_unregister(&ammvdec_avbcd_driver);
+}
+
+/****************************************/
+/*
+ *module_param(stat, uint, 0664);
+ *MODULE_PARM_DESC(stat, "\n amvdec_h265 stat\n");
+ */
+module_param(use_cma, uint, 0664);
+MODULE_PARM_DESC(use_cma, "\n amvdec_h265 use_cma\n");
+
+module_param(bit_depth_luma, uint, 0664);
+MODULE_PARM_DESC(bit_depth_luma, "\n amvdec_h265 bit_depth_luma\n");
+
+module_param(bit_depth_chroma, uint, 0664);
+MODULE_PARM_DESC(bit_depth_chroma, "\n amvdec_h265 bit_depth_chroma\n");
+
+module_param(video_signal_type, uint, 0664);
+MODULE_PARM_DESC(video_signal_type, "\n amvdec_h265 video_signal_type\n");
+
+#ifdef ERROR_HANDLE_DEBUG
+module_param(dbg_nal_skip_flag, uint, 0664);
+MODULE_PARM_DESC(dbg_nal_skip_flag, "\n amvdec_h265 dbg_nal_skip_flag\n");
+
+module_param(dbg_nal_skip_count, uint, 0664);
+MODULE_PARM_DESC(dbg_nal_skip_count, "\n amvdec_h265 dbg_nal_skip_count\n");
+#endif
+
+module_param(radr, uint, 0664);
+MODULE_PARM_DESC(radr, "\n radr\n");
+
+module_param(rval, uint, 0664);
+MODULE_PARM_DESC(rval, "\n rval\n");
+
+module_param(dbg_cmd, uint, 0664);
+MODULE_PARM_DESC(dbg_cmd, "\n dbg_cmd\n");
+
+module_param(dump_nal, uint, 0664);
+MODULE_PARM_DESC(dump_nal, "\n dump_nal\n");
+
+module_param(dbg_skip_decode_index, uint, 0664);
+MODULE_PARM_DESC(dbg_skip_decode_index, "\n dbg_skip_decode_index\n");
+
+module_param(save_buffer, uint, 0664);
+MODULE_PARM_DESC(save_buffer, "\n save_buffer\n");
+
+module_param(endian, uint, 0664);
+MODULE_PARM_DESC(endian, "\n rval\n");
+
+module_param(step, uint, 0664);
+MODULE_PARM_DESC(step, "\n amvdec_h265 step\n");
+
+module_param(decode_pic_begin, uint, 0664);
+MODULE_PARM_DESC(decode_pic_begin, "\n amvdec_h265 decode_pic_begin\n");
+
+module_param(slice_parse_begin, uint, 0664);
+MODULE_PARM_DESC(slice_parse_begin, "\n amvdec_h265 slice_parse_begin\n");
+
+module_param(nal_skip_policy, uint, 0664);
+MODULE_PARM_DESC(nal_skip_policy, "\n amvdec_h265 nal_skip_policy\n");
+
+module_param(i_only_flag, uint, 0664);
+MODULE_PARM_DESC(i_only_flag, "\n amvdec_h265 i_only_flag\n");
+
+module_param(fast_output_enable, uint, 0664);
+MODULE_PARM_DESC(fast_output_enable, "\n amvdec_h265 fast_output_enable\n");
+
+module_param(error_handle_policy, uint, 0664);
+MODULE_PARM_DESC(error_handle_policy, "\n amvdec_h265 error_handle_policy\n");
+
+module_param(error_handle_threshold, uint, 0664);
+MODULE_PARM_DESC(error_handle_threshold,
+		"\n amvdec_h265 error_handle_threshold\n");
+
+module_param(error_handle_nal_skip_threshold, uint, 0664);
+MODULE_PARM_DESC(error_handle_nal_skip_threshold,
+		"\n amvdec_h265 error_handle_nal_skip_threshold\n");
+
+module_param(error_handle_system_threshold, uint, 0664);
+MODULE_PARM_DESC(error_handle_system_threshold,
+		"\n amvdec_h265 error_handle_system_threshold\n");
+
+module_param(error_skip_nal_count, uint, 0664);
+MODULE_PARM_DESC(error_skip_nal_count,
+				 "\n amvdec_h265 error_skip_nal_count\n");
+
+module_param(skip_nal_count, uint, 0664);
+MODULE_PARM_DESC(skip_nal_count, "\n skip_nal_count\n");
+
+module_param(debug, uint, 0664);
+MODULE_PARM_DESC(debug, "\n amvdec_h265 debug\n");
+
+module_param(debug_mask, uint, 0664);
+MODULE_PARM_DESC(debug_mask, "\n amvdec_h265 debug mask\n");
+
+module_param(log_mask, uint, 0664);
+MODULE_PARM_DESC(log_mask, "\n amvdec_h265 log_mask\n");
+
+module_param(buffer_mode, uint, 0664);
+MODULE_PARM_DESC(buffer_mode, "\n buffer_mode\n");
+
+module_param(double_write_mode, uint, 0664);
+MODULE_PARM_DESC(double_write_mode, "\n double_write_mode\n");
+
+#ifdef OW_TRIPLE_WRITE
+module_param(triple_write_mode, uint, 0664);
+MODULE_PARM_DESC(triple_write_mode, "\n triple_write_mode\n");
+#endif
+
+module_param(buf_alloc_width, uint, 0664);
+MODULE_PARM_DESC(buf_alloc_width, "\n buf_alloc_width\n");
+
+module_param(buf_alloc_height, uint, 0664);
+MODULE_PARM_DESC(buf_alloc_height, "\n buf_alloc_height\n");
+
+module_param(dynamic_buf_num_margin, uint, 0664);
+MODULE_PARM_DESC(dynamic_buf_num_margin, "\n dynamic_buf_num_margin\n");
+
+module_param(interlace_filed_margin, uint, 0664);
+MODULE_PARM_DESC(interlace_filed_margin, "\n ammvdec_h264 interlace_filed_margin\n");
+
+module_param(max_buf_num, uint, 0664);
+MODULE_PARM_DESC(max_buf_num, "\n max_buf_num\n");
+
+module_param(buf_alloc_size, uint, 0664);
+MODULE_PARM_DESC(buf_alloc_size, "\n buf_alloc_size\n");
+
+#ifdef CONSTRAIN_MAX_BUF_NUM
+module_param(run_ready_max_vf_only_num, uint, 0664);
+MODULE_PARM_DESC(run_ready_max_vf_only_num, "\n run_ready_max_vf_only_num\n");
+
+module_param(run_ready_display_q_num, uint, 0664);
+MODULE_PARM_DESC(run_ready_display_q_num, "\n run_ready_display_q_num\n");
+
+module_param(run_ready_max_buf_num, uint, 0664);
+MODULE_PARM_DESC(run_ready_max_buf_num, "\n run_ready_max_buf_num\n");
+#endif
+
+module_param(buffer_mode_dbg, uint, 0664);
+MODULE_PARM_DESC(buffer_mode_dbg, "\n buffer_mode_dbg\n");
+
+module_param(mem_map_mode, uint, 0664);
+MODULE_PARM_DESC(mem_map_mode, "\n mem_map_mode\n");
+
+module_param(enable_mem_saving, uint, 0664);
+MODULE_PARM_DESC(enable_mem_saving, "\n enable_mem_saving\n");
+
+module_param(force_w_h, uint, 0664);
+MODULE_PARM_DESC(force_w_h, "\n force_w_h\n");
+
+module_param(force_fps, uint, 0664);
+MODULE_PARM_DESC(force_fps, "\n force_fps\n");
+
+module_param(max_decoding_time, uint, 0664);
+MODULE_PARM_DESC(max_decoding_time, "\n max_decoding_time\n");
+
+module_param(prefix_aux_buf_size, uint, 0664);
+MODULE_PARM_DESC(prefix_aux_buf_size, "\n prefix_aux_buf_size\n");
+
+module_param(suffix_aux_buf_size, uint, 0664);
+MODULE_PARM_DESC(suffix_aux_buf_size, "\n suffix_aux_buf_size\n");
+
+module_param(interlace_enable, uint, 0664);
+MODULE_PARM_DESC(interlace_enable, "\n interlace_enable\n");
+module_param(pts_unstable, uint, 0664);
+MODULE_PARM_DESC(pts_unstable, "\n amvdec_h265 pts_unstable\n");
+module_param(parser_sei_enable, uint, 0664);
+MODULE_PARM_DESC(parser_sei_enable, "\n parser_sei_enable\n");
+
+module_param(parser_dolby_vision_enable, uint, 0664);
+MODULE_PARM_DESC(parser_dolby_vision_enable,
+	"\n parser_dolby_vision_enable\n");
+
+module_param(mmu_enable, uint, 0664);
+MODULE_PARM_DESC(mmu_enable, "\n mmu_enable\n");
+
+module_param(mmu_enable_force, uint, 0664);
+MODULE_PARM_DESC(mmu_enable_force, "\n mmu_enable_force\n");
+
+#ifdef MULTI_INSTANCE_SUPPORT
+module_param(start_decode_buf_level, int, 0664);
+MODULE_PARM_DESC(start_decode_buf_level,
+		"\n h265 start_decode_buf_level\n");
+
+module_param(decode_timeout_val, uint, 0664);
+MODULE_PARM_DESC(decode_timeout_val,
+	"\n h265 decode_timeout_val\n");
+
+module_param(print_lcu_error, uint, 0664);
+MODULE_PARM_DESC(print_lcu_error,
+	"\n h265 print_lcu_error\n");
+
+module_param(data_resend_policy, uint, 0664);
+MODULE_PARM_DESC(data_resend_policy,
+	"\n h265 data_resend_policy\n");
+
+module_param(poc_num_margin, int, 0664);
+MODULE_PARM_DESC(poc_num_margin,
+	"\n h265 poc_num_margin\n");
+
+module_param(poc_error_limit, int, 0664);
+MODULE_PARM_DESC(poc_error_limit,
+	"\n h265 poc_error_limit\n");
+
+module_param_array(decode_frame_count, uint,
+	&max_decode_instance_num, 0664);
+
+module_param_array(display_frame_count, uint,
+	&max_decode_instance_num, 0664);
+
+module_param_array(max_process_time, uint,
+	&max_decode_instance_num, 0664);
+
+module_param_array(max_get_frame_interval,
+	uint, &max_decode_instance_num, 0664);
+
+module_param_array(run_count, uint,
+	&max_decode_instance_num, 0664);
+
+module_param_array(input_empty, uint,
+	&max_decode_instance_num, 0664);
+
+module_param_array(not_run_ready, uint,
+	&max_decode_instance_num, 0664);
+
+module_param_array(ref_frame_mark_flag, bool,
+	&max_decode_instance_num, 0664);
+
+#endif
+
+module_param(error_handle_mode, uint, 0664);
+MODULE_PARM_DESC(error_handle_mode,
+				"\n amvdec_h265 error_handle_mode\n");
+
+module_param(lcu_percentage_threshold, uint, 0664);
+MODULE_PARM_DESC(lcu_percentage_threshold,
+				"\n amvdec_h265 lcu_percentage_threshold\n");
+
+#ifdef AGAIN_HAS_THRESHOLD
+module_param(again_threshold, uint, 0664);
+MODULE_PARM_DESC(again_threshold, "\n again_threshold\n");
+#endif
+
+module_param(force_disp_pic_index, int, 0664);
+MODULE_PARM_DESC(force_disp_pic_index,
+	"\n amvdec_h265 force_disp_pic_index\n");
+
+module_param(frmbase_cont_bitlevel, uint, 0664);
+MODULE_PARM_DESC(frmbase_cont_bitlevel,	"\n frmbase_cont_bitlevel\n");
+
+module_param(force_bufspec, uint, 0664);
+MODULE_PARM_DESC(force_bufspec, "\n amvdec_h265 force_bufspec\n");
+
+module_param(udebug_flag, uint, 0664);
+MODULE_PARM_DESC(udebug_flag, "\n amvdec_h265 udebug_flag\n");
+
+module_param(udebug_pause_pos, uint, 0664);
+MODULE_PARM_DESC(udebug_pause_pos, "\n udebug_pause_pos\n");
+
+module_param(enable_swap, uint, 0664);
+MODULE_PARM_DESC(enable_swap, "\n enable_swap\n");
+
+module_param(udebug_pause_val, uint, 0664);
+MODULE_PARM_DESC(udebug_pause_val, "\n udebug_pause_val\n");
+
+module_param(pre_decode_buf_level, int, 0664);
+MODULE_PARM_DESC(pre_decode_buf_level, "\n ammvdec_h264 pre_decode_buf_level\n");
+
+module_param(udebug_pause_decode_idx, uint, 0664);
+MODULE_PARM_DESC(udebug_pause_decode_idx, "\n udebug_pause_decode_idx\n");
+
+module_param(disp_vframe_valve_level, uint, 0664);
+MODULE_PARM_DESC(disp_vframe_valve_level, "\n disp_vframe_valve_level\n");
+
+module_param(pic_list_debug, uint, 0664);
+MODULE_PARM_DESC(pic_list_debug, "\n pic_list_debug\n");
+
+module_param(without_display_mode, uint, 0664);
+MODULE_PARM_DESC(without_display_mode, "\n amvdec_h265 without_display_mode\n");
+
+#ifdef HEVC_8K_LFTOFFSET_FIX
+module_param(performance_profile, uint, 0664);
+MODULE_PARM_DESC(performance_profile, "\n amvdec_h265 performance_profile\n");
+#endif
+module_param(disable_ip_mode, uint, 0664);
+MODULE_PARM_DESC(disable_ip_mode, "\n amvdec_h265 disable ip_mode\n");
+
+module_param(dirty_again_threshold, uint, 0664);
+MODULE_PARM_DESC(dirty_again_threshold, "\n dirty_again_threshold\n");
+
+module_param(dirty_buffersize_threshold, uint, 0664);
+MODULE_PARM_DESC(dirty_buffersize_threshold, "\n dirty_buffersize_threshold\n");
+
+module_param(mv_buf_dynamic_alloc, uint, 0664);
+MODULE_PARM_DESC(mv_buf_dynamic_alloc, "\n mv_buf_dynamic_alloc\n");
+
+module_param(detect_stuck_buffer_margin, uint, 0664);
+MODULE_PARM_DESC(detect_stuck_buffer_margin, "\n detect_stuck_buffer_margin\n");
+
+module_param(frmbase_multi_slice, uint, 0664);
+MODULE_PARM_DESC(frmbase_multi_slice,	"\n amvdec_h265 frmbase_multi_slice\n");
+
+module_param(efficiency_mode, uint, 0664);
+MODULE_PARM_DESC(efficiency_mode, "\n  efficiency_mode\n");
+
+module_init(amvdec_avbcd_driver_init_module);
+module_exit(amvdec_avbcd_driver_remove_module);
+
+MODULE_DESCRIPTION("AMLOGIC h265 Video Decoder Driver");
+MODULE_LICENSE("GPL");
+MODULE_AUTHOR("Tim Yao <tim.yao@amlogic.com>");

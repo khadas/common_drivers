@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+
+subdir-ccflags-y += -I$(srctree)/$(COMMON_DRIVERS_DIR)/drivers/media_modules/include
+subdir-ccflags-y += -I$(srctree)/$(COMMON_DRIVERS_DIR)/drivers/media_modules/common/media_utils
+subdir-ccflags-y += -Wno-parentheses-equality
+subdir-ccflags-y += -Wno-pointer-bool-conversion
+subdir-ccflags-y += -Wno-unused-const-variable
+subdir-ccflags-y += -Wno-typedef-redefinition
+subdir-ccflags-y += -Wno-logical-not-parentheses
+subdir-ccflags-y += -Wno-sometimes-uninitialized
+subdir-ccflags-y += -Wno-frame-larger-than
+subdir-ccflags-y += -Wno-error=extra
+subdir-ccflags-$(CONFIG_AMLOGIC_MEDIA_MODULES_DOS_REGISTERS_V2) += -DDOS_REGISTERS_V2
+subdir-ccflags-$(CONFIG_AMLOGIC_MEDIA_MODULES_DOS_REGISTERS_V3) += -DDOS_REGISTERS_V3
+
+include $(src)/Makefile

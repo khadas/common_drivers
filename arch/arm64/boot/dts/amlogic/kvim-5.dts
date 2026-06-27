@@ -751,6 +751,18 @@
 		regulator-always-on;
 	};
 
+	vdd_phy_reg: fixed@vdd_phy_reg {
+		vin-supply = <&vdd3v3_ao_reg>;
+		compatible = "regulator-fixed";
+		regulator-name = "VDDPHY_3V3";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpio = <&gpioao 10 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <50000>;
+		regulator-boot-on;
+	};
+
 	vcc5v_ext_reg: fixed@vcc5v_ext_reg {
 		vin-supply = <&vin_12v_standby_reg>;
 		compatible = "regulator-fixed";
@@ -1544,6 +1556,10 @@
 /* MAC_A 1G exphy setting */
 &ext_mdio_a {
 	status = "okay";
+};
+
+&external_phy_a {
+	phy-supply = <&vdd_phy_reg>;
 };
 
 &ethmac_a {

@@ -29,6 +29,7 @@ extern u32 demo_enable;
 extern u32 fgrain_en;
 extern u32 debug_reg_en;
 extern u32 enhance_sec_en;
+extern u32 force_use_dw;
 
 /* *********************************************************************** */
 /* ************************* enum definitions **************************.*/

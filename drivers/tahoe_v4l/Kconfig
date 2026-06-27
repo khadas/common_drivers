@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-2.0
+
+config AMLOGIC_TAHOE
+	tristate "Amlogic Tahoe video encoder"
+	depends on AMLOGIC_MEDIA_MODULE
+	depends on COMMON_CLK
+	depends on RESET_CONTROLLER
+	depends on MEDIA_SUPPORT
+	depends on VIDEO_DEV
+	select V4L2_MEM2MEM_DEV
+	select VIDEOBUF2_DMA_CONTIG
+	default m if AMLOGIC_PINCTRL_MESON_A9
+	help
+	  Amlogic Tahoe video encoder driver.

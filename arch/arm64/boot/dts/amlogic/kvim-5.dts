@@ -496,6 +496,20 @@
 	};
 	/* Audio Related end */
 
+	gpiomem@fe004000 {
+		compatible = "amlogic, gpiomem";
+		reg = <0x0 0xfe004000 0x0 0x1000>;
+		dev_name = "gpiomem";
+		status = "okay";
+	};
+
+	gpiomem-ao@ffa04000 {
+		compatible = "amlogic, gpiomem";
+		reg = <0x0 0xffa04000 0x0 0x1000>;
+		dev_name = "gpiomem-ao";
+		status = "okay";
+	};
+
 	dvb-extern {
 		compatible = "amlogic, dvb-extern";
 		dev_name = "dvb-extern";

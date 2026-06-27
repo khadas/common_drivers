@@ -299,10 +299,6 @@
 	auge_sound {
 		compatible = "amlogic, auge-sound-card";
 		aml-audio-card,name = "AML-AUGESOUND";
-		/* headphone insert det */
-		hp-det-gpios = <&gpiod 10 GPIO_ACTIVE_HIGH>;
-		interrupts = <GIC_SPI 91 IRQ_TYPE_EDGE_RISING>;
-		interrupt-names = "audio_exception64";
 
 		aml-audio-card,dai-link@0 {
 			format = "dsp_b";
@@ -341,6 +337,7 @@
 			//bitclock-inversion;
 			//frame-inversion;
 			/* master mode */
+			multi_codec_overlay = <1>;
 			bitclock-master = <&tdmb>;
 			frame-master = <&tdmb>;
 			/* slave mode */
@@ -357,8 +354,8 @@
 				system-clock-frequency = <12288000>;
 			};
 			tdmbcodec: codec {
-				prefix-names = "AMP", "AMP1";
-				sound-dai = <&ad82120b_68 &ad82120b_6c &es8939_10 &dummy_codec>;
+				prefix-names = "AMP";
+				sound-dai = <&es8316 &dummy_codec>;
 			};
 		};
 
@@ -952,25 +949,15 @@
 	pinctrl-0=<&i2c3_pins4>;
 	pinctrl-1=<&i2c3_pins4_sleep>;
 	clock-frequency = <300000>;
-	ad82120b_68: ad82120b@68 {
-		compatible = "ESMT,ad82120b";
-		#sound-dai-cells = <0>;
-		reset_pin-gpios = <&gpioa 13 GPIO_ACTIVE_HIGH>;
-		reg = <0x68>;
-		status = "okay";
-	};
-	ad82120b_6c: ad82120b@6c {
-		compatible = "ESMT,ad82120b";
-		#sound-dai-cells = <0>;
-		//reset_pin-gpios = <&gpioa 12 GPIO_ACTIVE_HIGH>;
-		reg = <0x6c>;
-		status = "okay";
-	};
-	es8939_10: es8939@10 {
-		compatible = "everest,es8389";
-		#sound-dai-cells = <0>;
-		reg = <0x10>;
-		status = "okay";
+
+	es8316: es8316@10 {
+	    compatible = "everest,es8316";
+	    #sound-dai-cells = <0>;
+	    reg = <0x10>;
+	    status = "okay";
+	    hp-det-gpios = <&gpioy 5 GPIO_ACTIVE_LOW>;
+	    pinctrl-names = "default";
+	    pinctrl-0 = <&hp_det_pins>;
 	};
 };
 
@@ -1264,6 +1251,15 @@
 //		pinctrl-0 = <&spdif_out_a_h4_pins>;
 //		pinctrl-1 = <&spdif_out_a_h4_mute_pins>;
 //};
+
+&periphs_pinctrl {
+	func-hp-det {
+		hp_det_pins: hp-det-pins {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_Y, 5, 0)>;
+			bias-disable;
+		};
+	};
+}; /* end of periphs_pinctrl */
 
 &typec_mux {
 	status = "okay";
@@ -1748,10 +1744,6 @@
 	status = "okay";
 };
 
-&pwm_j {
-	status = "okay";
-};
-
 &backlight {
 	status = "okay";
 	pinctrl-0 = <&pwm_i_pins1>; /* GPIOY_1*/
@@ -1811,7 +1803,7 @@
 &pwm_j {
 	pinctrl-0 = <&pwm_j_pins1>;
 	pinctrl-names = "default";
-	status = "okay";
+	status = "disabled";
 };
 
 &uart_A {

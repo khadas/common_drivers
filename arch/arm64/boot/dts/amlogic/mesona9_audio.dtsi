@@ -509,7 +509,7 @@
 	tdm_d3_pins: tdm_d3_pin {
 		mux {
 			groups = "tdm_d3";
-			function = "tdmoutb_lane1";
+			function = "tdminb_lane0";
 		};
 	};
 

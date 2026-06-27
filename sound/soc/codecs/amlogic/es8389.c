@@ -1,521 +1,519 @@
-// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /*
- * Copyright (c) 2025 Amlogic, Inc. All rights reserved.
+ * es8316.c -- es8316 ALSA SoC audio driver
+ * Copyright Everest Semiconductor Co.,Ltd
+ *
+ * Author: David Yang <yangxiaohua@everest-semi.com>
+ *
+ * Based on es8316.c
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 as
+ * published by the Free Software Foundation.
  */
 
 #include <linux/clk.h>
 #include <linux/module.h>
-#include <linux/kernel.h>
+#include <linux/moduleparam.h>
+#include <linux/init.h>
 #include <linux/delay.h>
+#include <linux/pm.h>
 #include <linux/i2c.h>
-#include <linux/regmap.h>
+#include <linux/spi/spi.h>
+#include <linux/platform_device.h>
+#include <linux/slab.h>
+#include <linux/gpio/consumer.h>
 #include <sound/core.h>
 #include <sound/pcm.h>
 #include <sound/pcm_params.h>
 #include <sound/tlv.h>
 #include <sound/soc.h>
+#include <sound/soc-dapm.h>
+#include <sound/initval.h>
+#include <linux/proc_fs.h>
 
+#include <linux/interrupt.h>
+#include <linux/irq.h>
+#include <linux/regmap.h>
 #include "es8389.h"
+//#include <linux/amlogic/media/vout/hdmi_tx_ext.h>
+
+#include <linux/amlogic/aml_gpio_consumer.h>
+#include <linux/pm.h>
+#include <linux/regulator/consumer.h>
+#include <linux/clk-provider.h>
+#include <linux/clk.h>
+#define INVALID_GPIO -1
+#define GPIO_LOW  0
+#define GPIO_HIGH 1
+#define es8316_DEF_VOL			0x1e
+
+struct es8316_priv *es8316_use;
+static struct snd_soc_component *es8316_component;
+
+static const struct reg_default es8316_reg_defaults[] = {
+	{0x00, 0x03}, {0x01, 0x03}, {0x02, 0x00}, {0x03, 0x20},
+	{0x04, 0x11}, {0x05, 0x00}, {0x06, 0x11}, {0x07, 0x00},
+	{0x08, 0x00}, {0x09, 0x01}, {0x0a, 0x00}, {0x0b, 0x00},
+	{0x0c, 0xf8}, {0x0d, 0x3f}, {0x0e, 0x00}, {0x0f, 0x00},
+	{0x10, 0x01}, {0x11, 0xfc}, {0x12, 0x28}, {0x13, 0x00},
+	{0x14, 0x00}, {0x15, 0x33}, {0x16, 0x00}, {0x17, 0x00},
+	{0x18, 0x88}, {0x19, 0x06}, {0x1a, 0x22}, {0x1b, 0x03},
+	{0x1c, 0x0f}, {0x1d, 0x00}, {0x1e, 0x80}, {0x1f, 0x80},
+	{0x20, 0x00}, {0x21, 0x00}, {0x22, 0xc0}, {0x23, 0x00},
+	{0x24, 0x01}, {0x25, 0x08}, {0x26, 0x10}, {0x27, 0xc0},
+	{0x28, 0x00}, {0x29, 0x1c}, {0x2a, 0x00}, {0x2b, 0xb0},
+	{0x2c, 0x32}, {0x2d, 0x03}, {0x2e, 0x00}, {0x2f, 0x11},
+	{0x30, 0x10}, {0x31, 0x00}, {0x32, 0x00}, {0x33, 0xc0},
+	{0x34, 0xc0}, {0x35, 0x1f}, {0x36, 0xf7}, {0x37, 0xfd},
+	{0x38, 0xff}, {0x39, 0x1f}, {0x3a, 0xf7}, {0x3b, 0xfd},
+	{0x3c, 0xff}, {0x3d, 0x1f}, {0x3e, 0xf7}, {0x3f, 0xfd},
+	{0x40, 0xff}, {0x41, 0x1f}, {0x42, 0xf7}, {0x43, 0xfd},
+	{0x44, 0xff}, {0x45, 0x1f}, {0x46, 0xf7}, {0x47, 0xfd},
+	{0x48, 0xff}, {0x49, 0x1f}, {0x4a, 0xf7}, {0x4b, 0xfd},
+	{0x4c, 0xff}, {0x4d, 0x00}, {0x4e, 0x00}, {0x4f, 0xff},
+	{0x50, 0x00}, {0x51, 0x00}, {0x52, 0x00}, {0x53, 0x00},
+};
 
 /* codec private data */
-
-struct	es8389_private {
-	struct snd_soc_component *component;
+struct es8316_priv {
 	struct regmap *regmap;
-	struct clk *mclk;
+	unsigned int dmic_amic;
 	unsigned int sysclk;
-	int mastermode;
+	struct snd_pcm_hw_constraint_list *sysclk_constraints;
+//	struct clk *mclk;
+	int debounce_time;
+	struct delayed_work work;
 
-	u8 adc_slot;
-	u8 dac_slot;
-	int dmic;
-	u8 mclk_src;
-	enum snd_soc_bias_level bias_level;
-	bool headphone_mute;
+	//int spk_ctl_gpio;
+	//int spk_mute_gpio;
+	struct gpio_desc *hp_det_gpiod;
+	int hp_det_irq;
+	bool muted;
+	bool hp_inserted;
+	bool spk_active_level;
+
+	int pwr_count;
 };
 
-static bool es8389_volatile_register(struct device *dev,
-			unsigned int reg)
+
+
+/*
+ * es8316_reset
+ * write value 0xff to reg0x00, the chip will be in reset mode
+ * then, writer 0x00 to reg0x00, unreset the chip
+ */
+static int es8316_reset(struct snd_soc_component *component)
 {
-	if (reg  <= 0xff)
-		return true;
-	else
-		return false;
+	snd_soc_component_write(component, ES8316_RESET_REG00, 0x3F);
+	usleep_range(5000, 5500);
+	return snd_soc_component_write(component, ES8316_RESET_REG00, 0x03);
 }
 
-static const DECLARE_TLV_DB_SCALE(dac_vol_tlv, -9550, 50, 0);
-static const DECLARE_TLV_DB_SCALE(adc_vol_tlv, -9550, 50, 0);
-static const DECLARE_TLV_DB_SCALE(pga_vol_tlv, 0, 300, 0);
-static const DECLARE_TLV_DB_SCALE(mix_vol_tlv, -9500, 100, 0);
-static const DECLARE_TLV_DB_SCALE(alc_target_tlv, -3200, 200, 0);
-static const DECLARE_TLV_DB_SCALE(alc_max_level, -3200, 200, 0);
-
-static const char *const alc[] = {
-	"ALC OFF",
-	"ADCR ALC ON",
-	"ADCL ALC ON",
-	"ADCL & ADCL ALC ON",
-};
-
-static const char *const ramprate[] = {
-	"0.125db/1	LRCK",
-	"0.125db/4	LRCK",
-	"0.125db/8	LRCK",
-	"0.125db/16  LRCK",
-	"0.125db/32  LRCK",
-	"0.125db/64  LRCK",
-	"0.125db/128  LRCK",
-	"0.125db/256  LRCK",
-	"0.125db/512  LRCK",
-	"0.125db/1024  LRCK",
-	"0.125db/2048  LRCK",
-	"0.125db/4096  LRCK",
-	"0.125db/8192  LRCK",
-	"0.125db/16384	LRCK",
-	"0.125db/32768	LRCK",
-	"0.125db/65536	LRCK",
-};
-
-static const char *const winsize[] = {
-	"2 LRCK",
-	"4	LRCK",
-	"8	LRCK",
-	"16  LRCK",
-	"32  LRCK",
-	"64  LRCK",
-	"128  LRCK",
-	"256  LRCK",
-	"512  LRCK",
-	"1024  LRCK",
-	"2048  LRCK",
-	"4096  LRCK",
-	"8192  LRCK",
-	"16384	LRCK",
-	"32768	LRCK",
-	"65536	LRCK",
-};
-
-static const struct soc_enum alc_enable =
-	SOC_ENUM_SINGLE(ES8389_ALC_ON_REG2B, 5, 4, alc);
-static const struct soc_enum alc_ramprate =
-	SOC_ENUM_SINGLE(ES8389_ALC_CTL_REG29, 4, 16, ramprate);
-static const struct soc_enum alc_winsize =
-	SOC_ENUM_SINGLE(ES8389_ALC_CTL_REG29, 0, 16, winsize);
-
-static const char *const es8389_outl_mux_txt[] = {
-	"normal",
-	"DAC2 channel to DAC1 channel",
-};
-
-static const char *const es8389_outr_mux_txt[] = {
-	"normal",
-	"DAC1 channel to DAC2 channel",
-};
-
-static const char *const es8389_dmic_mux_txt[] = {
-	"AMIC",
-	"DMIC",
-};
-
-static const char *const es8389_pga1_texts[] = {
-	"DifferentialL", "Line 1P", "Line 2P"
-};
-
-static const char *const es8389_pga2_texts[] = {
-	"DifferentialR", "Line 2N", "Line 1N"
-};
-
-static const unsigned int es8389_out_mux_values[] = {
-	0, 1
-};
-
-static const unsigned int es8389_dmic_mux_values[] = {
-	0, 3
-};
-
-static const unsigned int es8389_pga_values[] = {
-	1, 5, 6
-};
-
-static const struct soc_enum es8389_outl_mux_enum =
-	SOC_VALUE_ENUM_SINGLE(ES8389_DAC_MIX_REG44, 5, 1,
-			ARRAY_SIZE(es8389_outl_mux_txt), es8389_outl_mux_txt,
-			es8389_out_mux_values);
-
-static const struct snd_kcontrol_new es8389_outl_mux_controls =
-	SOC_DAPM_ENUM("OUTL MUX", es8389_outl_mux_enum);
-
-static const struct soc_enum es8389_outr_mux_enum =
-	SOC_VALUE_ENUM_SINGLE(ES8389_DAC_MIX_REG44, 4, 1,
-			ARRAY_SIZE(es8389_outr_mux_txt), es8389_outr_mux_txt,
-			es8389_out_mux_values);
-
-static const struct snd_kcontrol_new es8389_outr_mux_controls =
-	SOC_DAPM_ENUM("OUTR MUX", es8389_outr_mux_enum);
-
-static const struct soc_enum es8389_dmic_mux_enum =
-	SOC_VALUE_ENUM_SINGLE(ES8389_DMIC_EN_REG6D, 6, 3,
-			ARRAY_SIZE(es8389_dmic_mux_txt), es8389_dmic_mux_txt,
-			es8389_dmic_mux_values);
-
-static const struct soc_enum es8389_pga_enum[] = {
-	SOC_VALUE_ENUM_SINGLE(ES8389_MIC1_GAIN_REG72, 4, 7,
-			ARRAY_SIZE(es8389_pga1_texts), es8389_pga1_texts,
-			es8389_pga_values),
-	SOC_VALUE_ENUM_SINGLE(ES8389_MIC2_GAIN_REG73, 4, 7,
-			ARRAY_SIZE(es8389_pga2_texts), es8389_pga2_texts,
-			es8389_pga_values),
-};
-
-static const struct snd_kcontrol_new es8389_dmic_mux_controls =
-	SOC_DAPM_ENUM("ADC MUX", es8389_dmic_mux_enum);
-
-static const struct snd_kcontrol_new es8389_left_mixer_controls[] = {
-	SOC_DAPM_SINGLE("DACR DACL Mixer", ES8389_DAC_MIX_REG44, 3, 1, 0),
-};
-
-static const struct snd_kcontrol_new es8389_right_mixer_controls[] = {
-	SOC_DAPM_SINGLE("DACL DACR Mixer", ES8389_DAC_MIX_REG44, 2, 1, 0),
-};
-
-static const struct snd_kcontrol_new es8389_adc_mixer_controls[] = {
-	SOC_DAPM_SINGLE("DACL ADCL Mixer", ES8389_ADC_RESET_REG31, 7, 1, 0),
-	SOC_DAPM_SINGLE("DACR ADCR Mixer", ES8389_ADC_RESET_REG31, 6, 1, 0),
-};
-
-static int Headphone_mute_get(struct snd_kcontrol *kcontrol,
-			  struct snd_ctl_elem_value *ucontrol)
+static void es8316_enable_spk(struct es8316_priv *es8316, bool enable)
 {
-	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
-	struct es8389_private *es8389 = snd_soc_component_get_drvdata(component);
+	/*bool level;
 
-	ucontrol->value.integer.value[0] = es8389->headphone_mute;
-	return 0;
+	level = enable ? es8316->spk_active_level : !es8316->spk_active_level;
+	printk("es8316 spk_ctl_gpio %d\n",level);
+	gpio_set_value(es8316->spk_ctl_gpio, level);
+	level = !level;
+	printk("es8316 spk_mute_gpio %d\n",level);
+	gpio_set_value(es8316->spk_mute_gpio, level);*/
 }
 
-static int Headphone_mute_set(struct snd_kcontrol *kcontrol,
-			  struct snd_ctl_elem_value *ucontrol)
-{
-	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
-	struct es8389_private *es8389 = snd_soc_component_get_drvdata(component);
-	int value = ucontrol->value.integer.value[0];
+static const DECLARE_TLV_DB_SCALE(dac_vol_tlv, -9600, 50, 1);
+static const DECLARE_TLV_DB_SCALE(adc_vol_tlv, -9600, 50, 1);
+static const DECLARE_TLV_DB_SCALE(hpmixer_gain_tlv, -1200, 150, 0);
+static const DECLARE_TLV_DB_SCALE(mic_bst_tlv, 0, 1200, 0);
 
-	if (value) {
-		regmap_update_bits(es8389->regmap, ES8389_DAC_REG40, 0x03, 0x03);
-	} else {
-		regmap_write(es8389->regmap, ES8389_CSM_JUMP_REG10, 0xE4);
-		regmap_write(es8389->regmap, ES8389_ADC_EN_REG64, 0x8F);
-		regmap_update_bits(es8389->regmap, ES8389_DAC_REG40, 0x03, 0x00);
-	}
-
-	es8389->headphone_mute = value;
-	return 0;
-}
-
-static const struct snd_kcontrol_new es8389_snd_controls[] = {
-	SOC_SINGLE_TLV("ADCL Capture Volume", ES8389_ADCL_VOL_REG27, 0, 0xFF, 0, adc_vol_tlv),
-	SOC_SINGLE_TLV("ADCR Capture Volume", ES8389_ADCR_VOL_REG28, 0, 0xFF, 0, adc_vol_tlv),
-	SOC_SINGLE_TLV("ADCL PGA Volume", ES8389_MIC1_GAIN_REG72, 0, 0x0E, 0, pga_vol_tlv),
-	SOC_SINGLE_TLV("ADCR PGA Volume", ES8389_MIC2_GAIN_REG73, 0, 0x0E, 0, pga_vol_tlv),
-
-	SOC_ENUM("PGA1 Select", es8389_pga_enum[0]),
-	SOC_ENUM("PGA2 Select", es8389_pga_enum[1]),
-	SOC_ENUM("ALC Capture Switch", alc_enable),
-	SOC_SINGLE_TLV("ALC Capture Target Level", ES8389_ALC_TARGET_REG2C,
-			0, 0x0f, 0, alc_target_tlv),
-	SOC_SINGLE_TLV("ALC Capture Max Gain", ES8389_ALC_GAIN_REG2D,
-			0, 0x0f, 0, alc_max_level),
-	SOC_ENUM("ADC Ramp Rate", alc_ramprate),
-	SOC_ENUM("ALC Capture Winsize", alc_winsize),
-	SOC_DOUBLE("ADC OSR Volume ON", ES8389_ADC_MUTE_REG2F, 6, 7, 1, 0),
-	SOC_SINGLE_TLV("ADC OSR Volume", ES8389_OSR_VOL_REG26, 0, 0xFF, 0, adc_vol_tlv),
-	SOC_DOUBLE("ADC OUTPUT Invert", ES8389_ADC_HPF2_REG25, 5, 6, 1, 0),
-
-	SOC_SINGLE_TLV("DACL Playback Volume", ES8389_DACL_VOL_REG46, 0, 0xFF, 0, dac_vol_tlv),
-	SOC_SINGLE_TLV("DACR Playback Volume", ES8389_DACR_VOL_REG47, 0, 0xFF, 0, dac_vol_tlv),
-	SOC_DOUBLE("DAC OUTPUT Invert", ES8389_DAC_INV_REG45, 5, 6, 1, 0),
-	SOC_SINGLE_TLV("ADC2DAC Mixer Volume", ES8389_MIX_VOL_REG48, 0, 0x7F, 0, mix_vol_tlv),
-
-	SOC_SINGLE("Mix ADCR And DACR to DACR", ES8389_DAC_MIX_REG44, 0, 1, 0),
-	SOC_SINGLE("Mix ADCL And DACL to DACL", ES8389_DAC_MIX_REG44, 1, 1, 0),
-
-	SOC_SINGLE("ADCL CF TO ADCR", ES8389_ADC_MODE_REG23, 4, 1, 0),
-	SOC_SINGLE("ADCR CF TO ADCL", ES8389_ADC_MODE_REG23, 5, 1, 0),
-
-	SOC_SINGLE_BOOL_EXT("Headphone mute", 0, Headphone_mute_get, Headphone_mute_set),
+static unsigned int linin_pga_tlv[] = {
+	TLV_DB_RANGE_HEAD(12),
+	0, 0, TLV_DB_SCALE_ITEM(0, 0, 0),
+	1, 1, TLV_DB_SCALE_ITEM(300, 0, 0),
+	2, 2, TLV_DB_SCALE_ITEM(600, 0, 0),
+	3, 3, TLV_DB_SCALE_ITEM(900, 0, 0),
+	4, 4, TLV_DB_SCALE_ITEM(1200, 0, 0),
+	5, 5, TLV_DB_SCALE_ITEM(1500, 0, 0),
+	6, 6, TLV_DB_SCALE_ITEM(1800, 0, 0),
+	7, 7, TLV_DB_SCALE_ITEM(2100, 0, 0),
+	8, 8, TLV_DB_SCALE_ITEM(2400, 0, 0),
 };
 
-static const struct snd_soc_dapm_widget es8389_dapm_widgets[] = {
-	/*Input Side*/
-	SND_SOC_DAPM_INPUT("INPUT1"),
-	SND_SOC_DAPM_INPUT("INPUT2"),
+static unsigned int hpout_vol_tlv[] = {
+	TLV_DB_RANGE_HEAD(1),
+	0, 3, TLV_DB_SCALE_ITEM(-4800, 1200, 0),
+};
+
+static const char *const alc_func_txt[] = { "Off", "On" };
+
+static const struct soc_enum alc_func =
+	SOC_ENUM_SINGLE(ES8316_ADC_ALC1_REG29, 6, 2, alc_func_txt);
+
+static const char *const ng_type_txt[] = {
+	"Constant PGA Gain", "Mute ADC Output" };
+
+static const struct soc_enum ng_type =
+	SOC_ENUM_SINGLE(ES8316_ADC_ALC6_REG2E, 6, 2, ng_type_txt);
+
+static const char *const adcpol_txt[] = { "Normal", "Invert" };
+
+static const struct soc_enum adcpol =
+	SOC_ENUM_SINGLE(ES8316_ADC_MUTE_REG26, 1, 2, adcpol_txt);
+
+static const char *const dacpol_txt[] = {
+	"Normal", "R Invert", "L Invert", "L + R Invert" };
+
+static const struct soc_enum dacpol =
+	SOC_ENUM_SINGLE(ES8316_DAC_SET1_REG30, 0, 4, dacpol_txt);
+
+static const struct snd_kcontrol_new es8316_snd_controls[] = {
+	/* HP OUT VOLUME */
+	SOC_DOUBLE_TLV("HP Playback Volume", ES8316_CPHP_ICAL_VOL_REG18,
+		       4, 0, 0, 1, hpout_vol_tlv),
+	/* HPMIXER VOLUME Control */
+	SOC_DOUBLE_TLV("HPMixer Gain", ES8316_HPMIX_VOL_REG16,
+		       0, 4, 7, 0, hpmixer_gain_tlv),
+
+	/* DAC Digital controls */
+	SOC_DOUBLE_R_TLV("DAC Playback Volume", ES8316_DAC_VOLL_REG33,
+			 ES8316_DAC_VOLR_REG34, 0, 0xC0, 1, dac_vol_tlv),
+
+	SOC_SINGLE("Enable DAC Soft Ramp", ES8316_DAC_SET1_REG30, 4, 1, 1),
+	SOC_SINGLE("DAC Soft Ramp Rate", ES8316_DAC_SET1_REG30, 2, 4, 0),
+
+	SOC_ENUM("Playback Polarity", dacpol),
+	SOC_SINGLE("DAC Notch Filter", ES8316_DAC_SET2_REG31, 6, 1, 0),
+	SOC_SINGLE("DAC Double Fs Mode", ES8316_DAC_SET2_REG31, 7, 1, 0),
+	SOC_SINGLE("DAC Volume Control-LeR", ES8316_DAC_SET2_REG31, 2, 1, 0),
+	SOC_SINGLE("DAC Stereo Enhancement", ES8316_DAC_SET3_REG32, 0, 7, 0),
+
+	/* +20dB D2SE PGA Control */
+	SOC_SINGLE_TLV("MIC Boost", ES8316_ADC_D2SEPGA_REG24,
+		       0, 1, 0, mic_bst_tlv),
+	/* 0-+24dB Lineinput PGA Control */
+	SOC_SINGLE_TLV("Input PGA", ES8316_ADC_PGAGAIN_REG23,
+		       4, 8, 0, linin_pga_tlv),
+
+	/* ADC Digital  Control */
+	SOC_SINGLE_TLV("ADC Capture Volume", ES8316_ADC_VOLUME_REG27,
+		       0, 0xC0, 1, adc_vol_tlv),
+	SOC_SINGLE("ADC Soft Ramp", ES8316_ADC_MUTE_REG26, 4, 1, 0),
+	SOC_ENUM("Capture Polarity", adcpol),
+	SOC_SINGLE("ADC Double FS Mode", ES8316_ADC_DMIC_REG25, 4, 1, 0),
+	/* ADC ALC  Control */
+	SOC_SINGLE("ALC Capture Target Volume",
+		   ES8316_ADC_ALC3_REG2B, 4, 10, 0),
+	SOC_SINGLE("ALC Capture Max PGA", ES8316_ADC_ALC1_REG29, 0, 28, 0),
+	SOC_SINGLE("ALC Capture Min PGA", ES8316_ADC_ALC2_REG2A, 0, 28, 0),
+	SOC_ENUM("ALC Capture Function", alc_func),
+	SOC_SINGLE("ALC Capture Hold Time", ES8316_ADC_ALC3_REG2B, 0, 10, 0),
+	SOC_SINGLE("ALC Capture Decay Time", ES8316_ADC_ALC4_REG2C, 4, 10, 0),
+	SOC_SINGLE("ALC Capture Attack Time", ES8316_ADC_ALC4_REG2C, 0, 10, 0),
+	SOC_SINGLE("ALC Capture NG Threshold", ES8316_ADC_ALC6_REG2E, 0, 31, 0),
+	SOC_ENUM("ALC Capture NG Type", ng_type),
+	SOC_SINGLE("ALC Capture NG Switch", ES8316_ADC_ALC6_REG2E, 5, 1, 0),
+};
+
+/* Analog Input MUX */
+static const char * const es8316_analog_in_txt[] = {
+	"lin1-rin1",
+	"lin2-rin2",
+	"lin1-rin1 with 20db Boost",
+	"lin2-rin2 with 20db Boost"
+};
+
+static const unsigned int es8316_analog_in_values[] = { 0, 1, 2, 3 };
+
+static const struct soc_enum es8316_analog_input_enum =
+	SOC_VALUE_ENUM_SINGLE(ES8316_ADC_PDN_LINSEL_REG22, 4, 3,
+			      ARRAY_SIZE(es8316_analog_in_txt),
+			      es8316_analog_in_txt,
+			      es8316_analog_in_values);
+
+static const struct snd_kcontrol_new es8316_analog_in_mux_controls =
+	SOC_DAPM_ENUM("Route", es8316_analog_input_enum);
+
+/* Dmic MUX */
+static const char * const es8316_dmic_txt[] = {
+	"dmic disable",
+	"dmic data at high level",
+	"dmic data at low level",
+};
+
+static const unsigned int es8316_dmic_values[] = { 0, 1, 2 };
+
+static const struct soc_enum es8316_dmic_src_enum =
+	SOC_VALUE_ENUM_SINGLE(ES8316_ADC_DMIC_REG25, 0, 3,
+			      ARRAY_SIZE(es8316_dmic_txt),
+			      es8316_dmic_txt,
+			      es8316_dmic_values);
+
+static const struct snd_kcontrol_new es8316_dmic_src_controls =
+	SOC_DAPM_ENUM("Route", es8316_dmic_src_enum);
+
+/* hp mixer mux */
+static const char *const es8316_hpmux_texts[] = {
+	"lin1-rin1",
+	"lin2-rin2",
+	"lin-rin with Boost",
+	"lin-rin with Boost and PGA"
+};
+
+static const unsigned int es8316_hpmux_values[] = { 0, 1, 2, 3 };
+
+static const struct soc_enum es8316_left_hpmux_enum =
+	SOC_VALUE_ENUM_SINGLE(ES8316_HPMIX_SEL_REG13, 4, 7,
+			      ARRAY_SIZE(es8316_hpmux_texts),
+			      es8316_hpmux_texts,
+			      es8316_hpmux_values);
+
+static const struct snd_kcontrol_new es8316_left_hpmux_controls =
+	SOC_DAPM_ENUM("Route", es8316_left_hpmux_enum);
+
+static const struct soc_enum es8316_right_hpmux_enum =
+	SOC_VALUE_ENUM_SINGLE(ES8316_HPMIX_SEL_REG13, 0, 7,
+			      ARRAY_SIZE(es8316_hpmux_texts),
+			      es8316_hpmux_texts,
+			      es8316_hpmux_values);
+
+static const struct snd_kcontrol_new es8316_right_hpmux_controls =
+	SOC_DAPM_ENUM("Route", es8316_right_hpmux_enum);
+
+/* headphone Output Mixer */
+static const struct snd_kcontrol_new es8316_out_left_mix[] = {
+	SOC_DAPM_SINGLE("LLIN Switch", ES8316_HPMIX_SWITCH_REG14,
+			6, 1, 0),
+	SOC_DAPM_SINGLE("Left DAC Switch", ES8316_HPMIX_SWITCH_REG14,
+			7, 1, 0),
+};
+
+static const struct snd_kcontrol_new es8316_out_right_mix[] = {
+	SOC_DAPM_SINGLE("RLIN Switch", ES8316_HPMIX_SWITCH_REG14,
+			2, 1, 0),
+	SOC_DAPM_SINGLE("Right DAC Switch", ES8316_HPMIX_SWITCH_REG14,
+			3, 1, 0),
+};
+
+/* DAC data source mux */
+static const char * const es8316_dacsrc_texts[] = {
+	"LDATA TO LDAC, RDATA TO RDAC",
+	"LDATA TO LDAC, LDATA TO RDAC",
+	"RDATA TO LDAC, RDATA TO RDAC",
+	"RDATA TO LDAC, LDATA TO RDAC",
+};
+
+static const unsigned int es8316_dacsrc_values[] = { 0, 1, 2, 3 };
+
+static const struct soc_enum es8316_dacsrc_mux_enum =
+	SOC_VALUE_ENUM_SINGLE(ES8316_DAC_SET1_REG30, 6, 4,
+			      ARRAY_SIZE(es8316_dacsrc_texts),
+			      es8316_dacsrc_texts,
+			      es8316_dacsrc_values);
+static const struct snd_kcontrol_new es8316_dacsrc_mux_controls =
+	SOC_DAPM_ENUM("Route", es8316_dacsrc_mux_enum);
+
+static const struct snd_soc_dapm_widget es8316_dapm_widgets[] = {
+	/* Input Lines */
 	SND_SOC_DAPM_INPUT("DMIC"),
-	SND_SOC_DAPM_PGA("PGAL", SND_SOC_NOPM, 4, 0, NULL, 0),
-	SND_SOC_DAPM_PGA("PGAR", SND_SOC_NOPM, 4, 0, NULL, 0),
+	SND_SOC_DAPM_INPUT("MIC1"),
+	SND_SOC_DAPM_INPUT("MIC2"),
 
-	/*ADCs*/
-	SND_SOC_DAPM_ADC("ADCL", NULL, SND_SOC_NOPM, 0, 0),
-	SND_SOC_DAPM_ADC("ADCR", NULL, SND_SOC_NOPM, 0, 0),
+	SND_SOC_DAPM_MICBIAS("micbias", SND_SOC_NOPM,
+			     0, 0),
+	/* Input MUX */
+	SND_SOC_DAPM_MUX("Differential Mux", SND_SOC_NOPM, 0, 0,
+			 &es8316_analog_in_mux_controls),
 
-	/* Audio Interface */
-	SND_SOC_DAPM_AIF_OUT("I2S OUT", "I2S Capture", 0, SND_SOC_NOPM, 0, 0),
-	SND_SOC_DAPM_AIF_IN("I2S IN", "I2S Playback", 0, SND_SOC_NOPM, 0, 0),
+	SND_SOC_DAPM_PGA("Line input PGA", ES8316_ADC_PDN_LINSEL_REG22,
+			 7, 1, NULL, 0),
 
-	/*DACs*/
-	SND_SOC_DAPM_DAC("DACL", NULL, SND_SOC_NOPM, 0, 0),
-	SND_SOC_DAPM_DAC("DACR", NULL, SND_SOC_NOPM, 0, 0),
+	/* ADCs */
+	SND_SOC_DAPM_ADC("Mono ADC", NULL, ES8316_ADC_PDN_LINSEL_REG22, 6, 1),
 
-	/*Output Side*/
-	SND_SOC_DAPM_OUTPUT("HPOL"),
-	SND_SOC_DAPM_OUTPUT("HPOR"),
+	/* Dmic MUX */
+	SND_SOC_DAPM_MUX("Digital Mic Mux", SND_SOC_NOPM, 0, 0,
+			 &es8316_dmic_src_controls),
 
 	/* Digital Interface */
-	SND_SOC_DAPM_PGA("IF DAC", SND_SOC_NOPM, 0, 0, NULL, 0),
-	SND_SOC_DAPM_PGA("IF DACL1", SND_SOC_NOPM, 0, 0, NULL, 0),
-	SND_SOC_DAPM_PGA("IF DACR1", SND_SOC_NOPM, 0, 0, NULL, 0),
-	SND_SOC_DAPM_PGA("IF DACL2", SND_SOC_NOPM, 0, 0, NULL, 0),
-	SND_SOC_DAPM_PGA("IF DACR2", SND_SOC_NOPM, 0, 0, NULL, 0),
-	SND_SOC_DAPM_PGA("IF DACL3", SND_SOC_NOPM, 0, 0, NULL, 0),
-	SND_SOC_DAPM_PGA("IF DACR3", SND_SOC_NOPM, 0, 0, NULL, 0),
+	SND_SOC_DAPM_AIF_OUT("I2S OUT", "I2S1 Capture",  1,
+			     ES8316_SDP_ADCFMT_REG0A, 6, 0),
 
-	/* Digital Interface Select */
-	SND_SOC_DAPM_MIXER("IF DACL Mixer", SND_SOC_NOPM, 0, 0,
-			   &es8389_left_mixer_controls[0],
-			   ARRAY_SIZE(es8389_left_mixer_controls)),
-	SND_SOC_DAPM_MIXER("IF DACR Mixer", SND_SOC_NOPM, 0, 0,
-			   &es8389_right_mixer_controls[0],
-			   ARRAY_SIZE(es8389_right_mixer_controls)),
+	SND_SOC_DAPM_AIF_IN("I2S IN", "I2S1 Playback", 0,
+			    SND_SOC_NOPM, 0, 0),
 
-	SND_SOC_DAPM_MIXER("ADC Mixer", SND_SOC_NOPM, 0, 0,
-			   &es8389_adc_mixer_controls[0],
-			   ARRAY_SIZE(es8389_adc_mixer_controls)),
-	SND_SOC_DAPM_MUX("ADC MUX", SND_SOC_NOPM, 0, 0, &es8389_dmic_mux_controls),
+	/*  DACs DATA SRC MUX */
+	SND_SOC_DAPM_MUX("DAC SRC Mux", SND_SOC_NOPM, 0, 0,
+			 &es8316_dacsrc_mux_controls),
+	/*  DACs  */
+	SND_SOC_DAPM_DAC("Right DAC", NULL, ES8316_DAC_PDN_REG2F, 0, 1),
+	SND_SOC_DAPM_DAC("Left DAC", NULL, ES8316_DAC_PDN_REG2F, 4, 1),
 
-	SND_SOC_DAPM_MUX("OUTL MUX", SND_SOC_NOPM, 0, 0, &es8389_outl_mux_controls),
-	SND_SOC_DAPM_MUX("OUTR MUX", SND_SOC_NOPM, 0, 0, &es8389_outr_mux_controls),
+	/* Headphone Output Side */
+	/* hpmux for hp mixer */
+	SND_SOC_DAPM_MUX("Left Hp mux", SND_SOC_NOPM, 0, 0,
+			 &es8316_left_hpmux_controls),
+	SND_SOC_DAPM_MUX("Right Hp mux", SND_SOC_NOPM, 0, 0,
+			 &es8316_right_hpmux_controls),
+	/* Output mixer  */
+	SND_SOC_DAPM_MIXER("Left Hp mixer", ES8316_HPMIX_PDN_REG15,
+			   4, 1, &es8316_out_left_mix[0],
+			   ARRAY_SIZE(es8316_out_left_mix)),
+	SND_SOC_DAPM_MIXER("Right Hp mixer", ES8316_HPMIX_PDN_REG15,
+			   0, 1, &es8316_out_right_mix[0],
+			   ARRAY_SIZE(es8316_out_right_mix)),
+	SND_SOC_DAPM_MIXER("Left Hp mixer", SND_SOC_NOPM,
+			   4, 1, &es8316_out_left_mix[0],
+			   ARRAY_SIZE(es8316_out_left_mix)),
+	SND_SOC_DAPM_MIXER("Right Hp mixer", SND_SOC_NOPM,
+			   0, 1, &es8316_out_right_mix[0],
+			   ARRAY_SIZE(es8316_out_right_mix)),
+
+	/* Output charge pump */
+
+	SND_SOC_DAPM_PGA("HPCP L", SND_SOC_NOPM,
+			 0, 0, NULL, 0),
+	SND_SOC_DAPM_PGA("HPCP R", SND_SOC_NOPM,
+			 0, 0, NULL, 0),
+
+	SND_SOC_DAPM_PGA("HPCP L", ES8316_CPHP_OUTEN_REG17,
+			 6, 0, NULL, 0),
+	SND_SOC_DAPM_PGA("HPCP R", ES8316_CPHP_OUTEN_REG17,
+			 2, 0, NULL, 0),
+
+	/* Output Driver */
+	SND_SOC_DAPM_PGA("HPVOL L", SND_SOC_NOPM,
+			 0, 0, NULL, 0),
+	SND_SOC_DAPM_PGA("HPVOL R", SND_SOC_NOPM,
+			 0, 0, NULL, 0),
+
+	/* Output Driver */
+	SND_SOC_DAPM_PGA("HPVOL L", ES8316_CPHP_OUTEN_REG17,
+			 5, 0, NULL, 0),
+	SND_SOC_DAPM_PGA("HPVOL R", ES8316_CPHP_OUTEN_REG17,
+			 1, 0, NULL, 0),
+	/* Output Lines */
+	SND_SOC_DAPM_OUTPUT("HPOL"),
+	SND_SOC_DAPM_OUTPUT("HPOR"),
 };
 
-static const struct snd_soc_dapm_route es8389_dapm_routes[] = {
-	{"PGAL", NULL, "INPUT1"},
-	{"PGAR", NULL, "INPUT2"},
+static const struct snd_soc_dapm_route es8316_dapm_routes[] = {
+	/*
+	 * record route map
+	 */
+	{"MIC1", NULL, "micbias"},
+	{"MIC2", NULL, "micbias"},
+	{"DMIC", NULL, "micbias"},
 
-	{"ADCL", NULL, "PGAL"},
-	{"ADCR", NULL, "PGAR"},
+	{"Differential Mux", "lin1-rin1", "MIC1"},
+	{"Differential Mux", "lin2-rin2", "MIC2"},
+	{"Line input PGA", NULL, "Differential Mux"},
 
-	{"ADC Mixer", "DACL ADCL Mixer", "DACL"},
-	{"ADC Mixer", "DACR ADCR Mixer", "DACR"},
-	{"ADC Mixer", NULL, "ADCL"},
-	{"ADC Mixer", NULL, "ADCR"},
+	{"Mono ADC", NULL, "Line input PGA"},
 
-	{"ADC MUX", "AMIC", "ADC Mixer"},
-	{"ADC MUX", "DMIC", "DMIC"},
+	{"Digital Mic Mux", "dmic disable", "Mono ADC"},
+	{"Digital Mic Mux", "dmic data at high level", "DMIC"},
+	{"Digital Mic Mux", "dmic data at low level", "DMIC"},
 
-	{"I2S OUT", NULL, "ADC MUX"},
+	{"I2S OUT", NULL, "Digital Mic Mux"},
+	/*
+	 * playback route map
+	 */
+	{"DAC SRC Mux", "LDATA TO LDAC, RDATA TO RDAC", "I2S IN"},
+	{"DAC SRC Mux", "LDATA TO LDAC, LDATA TO RDAC", "I2S IN"},
+	{"DAC SRC Mux", "RDATA TO LDAC, RDATA TO RDAC", "I2S IN"},
+	{"DAC SRC Mux", "RDATA TO LDAC, LDATA TO RDAC", "I2S IN"},
 
-	{"DACL", NULL, "I2S IN"},
-	{"DACR", NULL, "I2S IN"},
+	{"Left DAC", NULL, "DAC SRC Mux"},
+	{"Right DAC", NULL, "DAC SRC Mux"},
 
-	{"IF DACL1", NULL, "DACL"},
-	{"IF DACR1", NULL, "DACR"},
-	{"IF DACL2", NULL, "DACL"},
-	{"IF DACR2", NULL, "DACR"},
-	{"IF DACL3", NULL, "DACL"},
-	{"IF DACR3", NULL, "DACR"},
+	{"Left Hp mux", "lin1-rin1", "MIC1"},
+	{"Left Hp mux", "lin2-rin2", "MIC2"},
+	{"Left Hp mux", "lin-rin with Boost", "Differential Mux"},
+	{"Left Hp mux", "lin-rin with Boost and PGA", "Line input PGA"},
 
-	{"IF DACL Mixer", NULL, "IF DACL2"},
-	{"IF DACL Mixer", "DACR DACL Mixer", "IF DACR1"},
-	{"IF DACR Mixer", NULL, "IF DACR2"},
-	{"IF DACR Mixer", "DACL DACR Mixer", "IF DACL1"},
+	{"Right Hp mux", "lin1-rin1", "MIC1"},
+	{"Right Hp mux", "lin2-rin2", "MIC2"},
+	{"Right Hp mux", "lin-rin with Boost", "Differential Mux"},
+	{"Right Hp mux", "lin-rin with Boost and PGA", "Line input PGA"},
 
-	{"OUTL MUX", "normal", "IF DACL Mixer"},
-	{"OUTL MUX", "DAC2 channel to DAC1 channel", "IF DACR Mixer"},
-	{"OUTR MUX", "normal", "IF DACR Mixer"},
-	{"OUTR MUX", "DAC1 channel to DAC2 channel", "IF DACL Mixer"},
+	{"Left Hp mixer", "LLIN Switch", "Left Hp mux"},
+	{"Left Hp mixer", "Left DAC Switch", "Left DAC"},
 
-	{"HPOL", NULL, "OUTL MUX"},
-	{"HPOR", NULL, "OUTR MUX"},
+	{"Right Hp mixer", "RLIN Switch", "Right Hp mux"},
+	{"Right Hp mixer", "Right DAC Switch", "Right DAC"},
 
+	{"HPCP L", NULL, "Left Hp mixer"},
+	{"HPCP R", NULL, "Right Hp mixer"},
+
+	{"HPVOL L", NULL, "HPCP L"},
+	{"HPVOL R", NULL, "HPCP R"},
+
+	{"HPOL", NULL, "HPVOL L"},
+	{"HPOR", NULL, "HPVOL R"},
 };
 
 struct _coeff_div {
-	u16 fs;
-	u32 mclk;
-	u32 rate;
-	u8 Reg0x04;
-	u8 Reg0x05;
-	u8 Reg0x06;
-	u8 Reg0x07;
-	u8 Reg0x08;
-	u8 Reg0x09;
-	u8 Reg0x0A;
-	u8 Reg0x0F;
-	u8 Reg0x11;
-	u8 Reg0x21;
-	u8 Reg0x22;
-	u8 Reg0x26;
-	u8 Reg0x30;
-	u8 Reg0x41;
-	u8 Reg0x42;
-	u8 Reg0x43;
-	u8 Reg0xF0;
-	u8 Reg0xF1;
-	u8 Reg0x16;
-	u8 Reg0x18;
-	u8 Reg0x19;
+	u32 mclk;       /*mclk frequency*/
+	u32 rate;       /*sample rate*/
+	u8 div;         /*adcclk and dacclk divider*/
+	u8 lrck_h;      /*adclrck divider and daclrck divider*/
+	u8 lrck_l;
+	u8 sr;          /*sclk divider*/
+	u8 osr;         /*adc osr*/
 };
 
 /* codec hifi mclk clock divider coefficients */
-static const struct _coeff_div	coeff_div[] = {
-	{32, 256000, 8000, 0x00, 0x57, 0x84, 0xD0, 0x03, 0xC1, 0xB0, 0x00, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0xFF, 0x7F, 0x01, 0x12, 0x00, 0x09, 0x19, 0x07},
-	{36, 288000, 8000, 0x00, 0x55, 0x84, 0xD0, 0x01, 0xC1, 0x90, 0x00, 0x00,
-		0x23, 0x8F, 0xB7, 0xC0, 0x1F, 0x8F, 0x01, 0x12, 0x00, 0x09, 0x19, 0x07},
-	{48, 384000, 8000, 0x02, 0x5F, 0x04, 0xC0, 0x03, 0xC1, 0xB0, 0x00, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0xFF, 0x7F, 0x01, 0x12, 0x00, 0x09, 0x19, 0x07},
-	{64, 512000, 8000, 0x00, 0x4D, 0x24, 0xC0, 0x03, 0xD1, 0xB0, 0x00, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0xFF, 0x7F, 0x01, 0x12, 0x00, 0x09, 0x19, 0x07},
-	{72, 576000, 8000, 0x00, 0x45, 0x24, 0xC0, 0x01, 0xD1, 0x90, 0x00, 0x00,
-		0x23, 0x8F, 0xB7, 0xC0, 0x1F, 0x8F, 0x01, 0x12, 0x00, 0x09, 0x19, 0x07},
-	{96, 768000, 8000, 0x02, 0x57, 0x84, 0xD0, 0x03, 0xC1, 0xB0, 0x00, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0xFF, 0x7F, 0x01, 0x12, 0x00, 0x09, 0x19, 0x07},
-	{128, 1024000, 8000, 0x00, 0x45, 0x04, 0xD0, 0x03, 0xC1, 0xB0, 0x00, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0xFF, 0x7F, 0x01, 0x12, 0x00, 0x09, 0x19, 0x07},
-	{192, 1536000, 8000, 0x02, 0x4D, 0x24, 0xC0, 0x03, 0xD1, 0xB0, 0x00, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0xFF, 0x7F, 0x01, 0x12, 0x00, 0x09, 0x19, 0x07},
-	{256, 2048000, 8000, 0x01, 0x45, 0x04, 0xD0, 0x03, 0xC1, 0xB0, 0x00, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0xFF, 0x7F, 0x01, 0x12, 0x00, 0x09, 0x19, 0x07},
-	{288, 2304000, 8000, 0x01, 0x51, 0x00, 0xC0, 0x01, 0xC1, 0x90, 0x00, 0x00,
-		0x23, 0x8F, 0xB7, 0xC0, 0x1F, 0x8F, 0x01, 0x12, 0x00, 0x09, 0x19, 0x07},
-	{384, 3072000, 8000, 0x02, 0x45, 0x04, 0xD0, 0x03, 0xC1, 0xB0, 0x00, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0xFF, 0x7F, 0x01, 0x12, 0x00, 0x09, 0x19, 0x07},
-	{512, 4096000, 8000, 0x00, 0x41, 0x04, 0xE0, 0x00, 0xD1, 0xB0, 0x00, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0xFF, 0x7F, 0x01, 0x12, 0x00, 0x09, 0x19, 0x07},
-	{768, 6144000, 8000, 0x05, 0x45, 0x04, 0xD0, 0x03, 0xC1, 0xB0, 0x00, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0xFF, 0x7F, 0x01, 0x12, 0x00, 0x09, 0x19, 0x07},
-	{1024, 8192000, 8000, 0x01, 0x41, 0x06, 0xE0, 0x00, 0xD1, 0xB0, 0x00, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0xFF, 0x7F, 0x01, 0x12, 0x00, 0x09, 0x19, 0x07},
-	{1536, 12288000, 8000, 0x02, 0x41, 0x04, 0xE0, 0x00, 0xD1, 0xB0, 0x40, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0xFF, 0x7F, 0x01, 0x12, 0x00, 0x09, 0x19, 0x07},
-	{1625, 13000000, 8000, 0x40, 0x6E, 0x05, 0xC8, 0x01, 0xC2, 0x90, 0x40, 0x00,
-		0x18, 0x95, 0xD0, 0xC0, 0x63, 0x95, 0x00, 0x12, 0x00, 0x09, 0x19, 0x07},
-	{2048, 16384000, 8000, 0x03, 0x44, 0x01, 0xC0, 0x00, 0xD2, 0x80, 0x40, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0xFF, 0x7F, 0x01, 0x12, 0x00, 0x09, 0x19, 0x07},
-	{2304, 18432000, 8000, 0x11, 0x45, 0x25, 0xF0, 0x00, 0xD1, 0xB0, 0x40, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0xFF, 0x7F, 0x01, 0x12, 0x00, 0x09, 0x19, 0x07},
-	{3072, 24576000, 8000, 0x05, 0x44, 0x01, 0xC0, 0x00, 0xD2, 0x80, 0x40, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0xFF, 0x7F, 0x01, 0x12, 0x00, 0x09, 0x19, 0x07},
-	{32, 512000, 16000, 0x00, 0x55, 0x84, 0xD0, 0x01, 0xC1, 0x90, 0x00, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0xFF, 0x7F, 0x00, 0x12, 0x00, 0x12, 0x31, 0x0E},
-	{36, 576000, 16000, 0x00, 0x55, 0x84, 0xD0, 0x01, 0xC1, 0x90, 0x00, 0x00,
-		0x23, 0x8F, 0xB7, 0xC0, 0x1F, 0x8F, 0x01, 0x12, 0x00, 0x12, 0x31, 0x0E},
-	{48, 768000, 16000, 0x02, 0x57, 0x04, 0xC0, 0x01, 0xC1, 0x90, 0x00, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0xFF, 0x7F, 0x00, 0x12, 0x00, 0x12, 0x31, 0x0E},
-	{50, 800000, 16000, 0x00, 0x7E, 0x01, 0xD9, 0x00, 0xC2, 0x80, 0x00, 0x00,
-		0x18, 0x95, 0xD0, 0xC0, 0xC7, 0x95, 0x00, 0x12, 0x00, 0x12, 0x31, 0x0E},
-	{64, 1024000, 16000, 0x00, 0x45, 0x24, 0xC0, 0x01, 0xD1, 0x90, 0x00, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0xFF, 0x7F, 0x00, 0x12, 0x00, 0x12, 0x31, 0x0E},
-	{72, 1152000, 16000, 0x00, 0x45, 0x24, 0xC0, 0x01, 0xD1, 0x90, 0x00, 0x00,
-		0x23, 0x8F, 0xB7, 0xC0, 0x1F, 0x8F, 0x01, 0x12, 0x00, 0x12, 0x31, 0x0E},
-	{96, 1536000, 16000, 0x02, 0x55, 0x84, 0xD0, 0x01, 0xC1, 0x90, 0x00, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0xFF, 0x7F, 0x00, 0x12, 0x00, 0x12, 0x31, 0x0E},
-	{128, 2048000, 16000, 0x00, 0x51, 0x04, 0xD0, 0x01, 0xC1, 0x90, 0x00, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0xFF, 0x7F, 0x00, 0x12, 0x00, 0x12, 0x31, 0x0E},
-	{144, 2304000, 16000, 0x00, 0x51, 0x00, 0xC0, 0x01, 0xC1, 0x90, 0x00, 0x00,
-		0x23, 0x8F, 0xB7, 0xC0, 0x1F, 0x8F, 0x01, 0x12, 0x00, 0x12, 0x31, 0x0E},
-	{192, 3072000, 16000, 0x02, 0x65, 0x25, 0xE0, 0x00, 0xE1, 0x90, 0x00, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0xFF, 0x7F, 0x00, 0x12, 0x00, 0x12, 0x31, 0x0E},
-	{256, 4096000, 16000, 0x00, 0x41, 0x04, 0xC0, 0x01, 0xD1, 0x90, 0x00, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0xFF, 0x7F, 0x00, 0x12, 0x00, 0x12, 0x31, 0x0E},
-	{300, 4800000, 16000, 0x02, 0x66, 0x01, 0xD9, 0x00, 0xC2, 0x80, 0x00, 0x00,
-		0x18, 0x95, 0xD0, 0xC0, 0xC7, 0x95, 0x00, 0x12, 0x00, 0x12, 0x31, 0x0E},
-	{384, 6144000, 16000, 0x02, 0x51, 0x04, 0xD0, 0x01, 0xC1, 0x90, 0x00, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0xFF, 0x7F, 0x00, 0x12, 0x00, 0x12, 0x31, 0x0E},
-	{512, 8192000, 16000, 0x01, 0x41, 0x04, 0xC0, 0x01, 0xD1, 0x90, 0x00, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0xFF, 0x7F, 0x00, 0x12, 0x00, 0x12, 0x31, 0x0E},
-	{750, 12000000, 16000, 0x0E, 0x7E, 0x01, 0xC9, 0x00, 0xC2, 0x80, 0x40, 0x00,
-		0x18, 0x95, 0xD0, 0xC0, 0xC7, 0x95, 0x00, 0x12, 0x00, 0x12, 0x31, 0x0E},
-	{768, 12288000, 16000, 0x02, 0x41, 0x04, 0xC0, 0x01, 0xD1, 0x90, 0x40, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0xFF, 0x7F, 0x00, 0x12, 0x00, 0x12, 0x31, 0x0E},
-	{1024, 16384000, 16000, 0x03, 0x41, 0x04, 0xC0, 0x01, 0xD1, 0x90, 0x40, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0xFF, 0x7F, 0x00, 0x12, 0x00, 0x12, 0x31, 0x0E},
-	{1152, 18432000, 16000, 0x08, 0x51, 0x04, 0xD0, 0x01, 0xC1, 0x90, 0x40, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0xFF, 0x7F, 0x00, 0x12, 0x00, 0x12, 0x31, 0x0E},
-	{1200, 19200000, 16000, 0x0B, 0x66, 0x01, 0xD9, 0x00, 0xC2, 0x80, 0x40, 0x00,
-		0x18, 0x95, 0xD0, 0xC0, 0xC7, 0x95, 0x00, 0x12, 0x00, 0x12, 0x31, 0x0E},
-	{1500, 24000000, 16000, 0x0E, 0x26, 0x01, 0xD9, 0x00, 0xC2, 0x80, 0xC0, 0x00,
-		0x18, 0x95, 0xD0, 0xC0, 0xC7, 0x95, 0x00, 0x12, 0x00, 0x12, 0x31, 0x0E},
-	{1536, 24576000, 16000, 0x05, 0x41, 0x04, 0xC0, 0x01, 0xD1, 0x90, 0xC0, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0xFF, 0x7F, 0x00, 0x12, 0x00, 0x12, 0x31, 0x0E},
-	{1625, 26000000, 16000, 0x40, 0x6E, 0x05, 0xC8, 0x01, 0xC2, 0x90, 0xC0, 0x00,
-		0x18, 0x95, 0xD0, 0xC0, 0x63, 0x95, 0x00, 0x12, 0x00, 0x12, 0x31, 0x0E},
-	{800, 19200000, 24000, 0x07, 0x66, 0x01, 0xD9, 0x00, 0xC2, 0x80, 0x40, 0x00,
-		0x18, 0x95, 0xD0, 0xC0, 0xC7, 0x95, 0x00, 0x12, 0x00, 0x1A, 0x49, 0x14},
-	{600, 19200000, 32000, 0x05, 0x46, 0x01, 0xD8, 0x10, 0xD2, 0x80, 0x40, 0x00,
-		0x18, 0x95, 0xD0, 0xC0, 0x63, 0x95, 0x00, 0x12, 0x00, 0x23, 0x61, 0x1B},
-	{32, 1411200, 44100, 0x00, 0x45, 0xA4, 0xD0, 0x10, 0xD1, 0x80, 0x00, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0x7F, 0x7F, 0x00, 0x12, 0x00, 0x35, 0x91, 0x28},
-	{64, 2822400, 44100, 0x00, 0x51, 0x00, 0xC0, 0x10, 0xC1, 0x80, 0x00, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0x7F, 0x7F, 0x00, 0x12, 0x00, 0x35, 0x91, 0x28},
-	{128, 5644800, 44100, 0x00, 0x41, 0x04, 0xD0, 0x10, 0xD1, 0x80, 0x00, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0x7F, 0x7F, 0x00, 0x12, 0x00, 0x35, 0x91, 0x28},
-	{256, 11289600, 44100, 0x01, 0x41, 0x04, 0xD0, 0x10, 0xD1, 0x80, 0x40, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0x7F, 0x7F, 0x00, 0x12, 0x00, 0x35, 0x91, 0x28},
-	{512, 22579200, 44100, 0x03, 0x41, 0x04, 0xD0, 0x10, 0xD1, 0x80, 0xC0, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0x7F, 0x7F, 0x00, 0x12, 0x00, 0x35, 0x91, 0x28},
-	{32, 1536000, 48000, 0x00, 0x45, 0xA4, 0xD0, 0x10, 0xD1, 0x80, 0x00, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0x7F, 0x7F, 0x00, 0x12, 0x00, 0x35, 0x91, 0x28},
-	{48, 2304000, 48000, 0x02, 0x55, 0x04, 0xC0, 0x10, 0xC1, 0x80, 0x00, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0x7F, 0x7F, 0x00, 0x12, 0x00, 0x35, 0x91, 0x28},
-	{50, 2400000, 48000, 0x00, 0x76, 0x01, 0xC8, 0x10, 0xC2, 0x80, 0x00, 0x00,
-		0x18, 0x95, 0xD0, 0xC0, 0x63, 0x95, 0x00, 0x12, 0x00, 0x35, 0x91, 0x28},
-	{64, 3072000, 48000, 0x00, 0x51, 0x04, 0xC0, 0x10, 0xC1, 0x80, 0x00, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0x7F, 0x7F, 0x00, 0x12, 0x00, 0x35, 0x91, 0x28},
-	{100, 4800000, 48000, 0x00, 0x46, 0x01, 0xD8, 0x10, 0xD2, 0x80, 0x00, 0x00,
-		0x18, 0x95, 0xD0, 0xC0, 0x63, 0x95, 0x00, 0x12, 0x00, 0x35, 0x91, 0x28},
-	{125, 6000000, 48000, 0x04, 0x6E, 0x05, 0xC8, 0x10, 0xC2, 0x80, 0x00, 0x01,
-		0x18, 0x95, 0xD0, 0xC0, 0x63, 0x95, 0x00, 0x12, 0x00, 0x35, 0x91, 0x28},
-	{128, 6144000, 48000, 0x00, 0x41, 0x04, 0xD0, 0x10, 0xD1, 0x80, 0x00, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0x7F, 0x7F, 0x00, 0x12, 0x00, 0x35, 0x91, 0x28},
-	{200, 9600000, 48000, 0x01, 0x46, 0x01, 0xD8, 0x10, 0xD2, 0x80, 0x00, 0x00,
-		0x18, 0x95, 0xD0, 0xC0, 0x63, 0x95, 0x00, 0x12, 0x00, 0x35, 0x91, 0x28},
-	{250, 12000000, 48000, 0x04, 0x76, 0x01, 0xC8, 0x10, 0xC2, 0x80, 0x40, 0x00,
-		0x18, 0x95, 0xD0, 0xC0, 0x63, 0x95, 0x00, 0x12, 0x00, 0x35, 0x91, 0x28},
-	{256, 12288000, 48000, 0x01, 0x41, 0x04, 0xD0, 0x10, 0xD1, 0x80, 0x40, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0x7F, 0x7F, 0x00, 0x12, 0x00, 0x35, 0x91, 0x28},
-	{384, 18432000, 48000, 0x02, 0x41, 0x04, 0xD0, 0x10, 0xD1, 0x80, 0x40, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0x7F, 0x7F, 0x00, 0x12, 0x00, 0x35, 0x91, 0x28},
-	{400, 19200000, 48000, 0x03, 0x46, 0x01, 0xD8, 0x10, 0xD2, 0x80, 0x40, 0x00,
-		0x18, 0x95, 0xD0, 0xC0, 0x63, 0x95, 0x00, 0x12, 0x00, 0x35, 0x91, 0x28},
-	{500, 24000000, 48000, 0x04, 0x46, 0x01, 0xD8, 0x10, 0xD2, 0x80, 0xC0, 0x00,
-		0x18, 0x95, 0xD0, 0xC0, 0x63, 0x95, 0x00, 0x12, 0x00, 0x35, 0x91, 0x28},
-	{512, 24576000, 48000, 0x03, 0x41, 0x04, 0xD0, 0x10, 0xD1, 0x80, 0xC0, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0x7F, 0x7F, 0x00, 0x12, 0x00, 0x35, 0x91, 0x28},
-	{800, 38400000, 48000, 0x18, 0x45, 0x04, 0xC0, 0x10, 0xC1, 0x80, 0xC0, 0x00,
-		0x1F, 0x7F, 0xBF, 0xC0, 0x7F, 0x7F, 0x00, 0x12, 0x00, 0x35, 0x91, 0x28},
-	{128, 11289600, 88200, 0x00, 0x50, 0x00, 0xC0, 0x10, 0xC1, 0x80, 0x40, 0x00,
-		0x9F, 0x7F, 0xBF, 0xC0, 0x7F, 0x7F, 0x80, 0x12, 0xC0, 0x32, 0x89, 0x25},
-	{64, 6144000, 96000, 0x00, 0x41, 0x00, 0xD0, 0x10, 0xD1, 0x80, 0x00, 0x00,
-		0x9F, 0x7F, 0xBF, 0xC0, 0x7F, 0x7F, 0x80, 0x12, 0xC0, 0x35, 0x91, 0x28},
-	{128, 12288000, 96000, 0x00, 0x50, 0x00, 0xC0, 0x10, 0xC1, 0x80, 0xC0, 0x00,
-		0x9F, 0x7F, 0xBF, 0xC0, 0x7F, 0x7F, 0x80, 0x12, 0xC0, 0x35, 0x91, 0x28},
-	{256, 24576000, 96000, 0x00, 0x40, 0x00, 0xC0, 0x10, 0xC1, 0x80, 0xC0, 0x00,
-		0x9F, 0x7F, 0xBF, 0xC0, 0x7F, 0x7F, 0x80, 0x12, 0xC0, 0x35, 0x91, 0x28},
-	{128, 24576000, 192000, 0x00, 0x50, 0x00, 0xC0, 0x18, 0xC1, 0x81, 0xC0, 0x00,
-		0x8F, 0x7F, 0xEF, 0xC0, 0x3F, 0x7F, 0x80, 0x12, 0xC0, 0x3F, 0xF9, 0x3F},
+static const struct _coeff_div coeff_div[] = {
+	/* 8k */
+	{ 12288000, 8000, 6, 0x06, 0x00, 21, 32 },
+	{ 11289600, 8000, 6, 0x05, 0x83, 20, 29 },
+	{ 18432000, 8000, 9, 0x09, 0x00, 27, 32 },
+	{ 16934400, 8000, 8, 0x08, 0x44, 25, 33 },
+	{ 12000000, 8000, 7, 0x05, 0xdc, 21, 25 },
+	{ 19200000, 8000, 12, 0x09, 0x60, 27, 25 },
 
-	{50, 400000, 8000, 0x00, 0x75, 0x05, 0xC8, 0x01, 0xC1, 0x90, 0x10, 0x00,
-		0x18, 0xC7, 0xD0, 0xC0, 0x8F, 0xC7, 0x01, 0x12, 0x00, 0x09, 0x19, 0x07},
-	{600, 4800000, 8000, 0x05, 0x65, 0x25, 0xF9, 0x00, 0xD1, 0x90, 0x10, 0x00,
-		0x18, 0xC7, 0xD0, 0xC0, 0x8F, 0xC7, 0x01, 0x12, 0x00, 0x09, 0x19, 0x07},
-	{1500, 12000000, 8000, 0x0E, 0x25, 0x25, 0xE8, 0x00, 0xD1, 0x90, 0x40, 0x00,
-		0x31, 0xC7, 0xC5, 0x00, 0x8F, 0xC7, 0x01, 0x12, 0x00, 0x09, 0x19, 0x07},
-	{2400, 19200000, 8000, 0x0B, 0x01, 0x00, 0xD0, 0x00, 0xD1, 0x80, 0x90, 0x00,
-		0x31, 0xC7, 0xC5, 0x00, 0xC7, 0xC7, 0x00, 0x12, 0x00, 0x09, 0x19, 0x07},
-	{3000, 24000000, 8000, 0x0E, 0x24, 0x05, 0xD0, 0x00, 0xC2, 0x80, 0xC0, 0x00,
-		0x31, 0xC7, 0xC5, 0x00, 0x8F, 0xC7, 0x01, 0x12, 0x00, 0x09, 0x19, 0x07},
-	{3250, 26000000, 8000, 0x40, 0x05, 0xA4, 0xC0, 0x00, 0xD1, 0x80, 0xD0, 0x00,
-		0x31, 0xC7, 0xC5, 0x00, 0xC7, 0xC7, 0x00, 0x12, 0x00, 0x09, 0x19, 0x07},
+	/* 11.025k */
+	{ 11289600, 11025, 4, 0x04, 0x00, 16, 32 },
+	{ 16934400, 11025, 6, 0x06, 0x00, 21, 32 },
+	{ 12000000, 11025, 4, 0x04, 0x40, 17, 34 },
 
+	/* 16k */
+	{ 12288000, 16000, 3, 0x03, 0x00, 12, 32 },
+	{ 18432000, 16000, 5, 0x04, 0x80, 18, 25 },
+	{ 12000000, 16000, 3, 0x02, 0xee, 12, 31 },
+	{ 19200000, 16000, 6, 0x04, 0xb0, 18, 25 },
+
+	/* 22.05k */
+	{ 11289600, 22050, 2, 0x02, 0x00, 8, 32 },
+	{ 16934400, 22050, 3, 0x03, 0x00, 12, 32 },
+	{ 12000000, 22050, 2, 0x02, 0x20, 8, 34 },
+
+	/* 32k */
+	{ 12288000, 32000, 1, 0x01, 0x80, 6, 48 },
+	{ 18432000, 32000, 2, 0x02, 0x40, 9, 32 },
+	{ 12000000, 32000, 1, 0x01, 0x77, 6, 31 },
+	{ 19200000, 32000, 3, 0x02, 0x58, 10, 25 },
+
+	/* 44.1k */
+	{ 11289600, 44100, 1, 0x01, 0x00, 4, 32 },
+	{ 16934400, 44100, 1, 0x01, 0x80, 6, 32 },
+	{ 12000000, 44100, 1, 0x01, 0x10, 4, 34 },
+
+	/* 48k */
+	{ 12288000, 48000, 1, 0x01, 0x00, 4, 32 },
+	{ 18432000, 48000, 1, 0x01, 0x80, 6, 32 },
+	{ 12000000, 48000, 1, 0x00, 0xfa, 4, 31 },
+	{ 19200000, 48000, 2, 0x01, 0x90, 6, 25 },
+
+	/* 88.2k */
+	{ 11289600, 88200, 1, 0x00, 0x80, 2, 32 },
+	{ 16934400, 88200, 1, 0x00, 0xc0, 3, 48 },
+	{ 12000000, 88200, 1, 0x00, 0x88, 2, 34 },
+
+	/* 96k */
+	{ 12288000, 96000, 1, 0x00, 0x80, 2, 32 },
+	{ 18432000, 96000, 1, 0x00, 0xc0, 3, 48 },
+	{ 12000000, 96000, 1, 0x00, 0x7d, 1, 31 },
+	{ 19200000, 96000, 1, 0x00, 0xc8, 3, 25 },
 };
 
 static inline int get_coeff(int mclk, int rate)
@@ -523,534 +521,805 @@ static inline int get_coeff(int mclk, int rate)
 	int i;
 
 	for (i = 0; i < ARRAY_SIZE(coeff_div); i++) {
-		if (coeff_div[i].rate == rate &&  coeff_div[i].mclk == mclk)
+		if (coeff_div[i].rate == rate && coeff_div[i].mclk == mclk)
 			return i;
 	}
+
 	return -EINVAL;
 }
 
+/* The set of rates we can generate from the above for each SYSCLK */
+
+static unsigned int rates_12288[] = {
+	8000, 12000, 16000, 24000, 24000, 32000, 48000, 96000,
+};
+
+static struct snd_pcm_hw_constraint_list constraints_12288 = {
+	.count	= ARRAY_SIZE(rates_12288),
+	.list	= rates_12288,
+};
+
+static unsigned int rates_112896[] = {
+	8000, 11025, 22050, 44100,
+};
+
+static struct snd_pcm_hw_constraint_list constraints_112896 = {
+	.count	= ARRAY_SIZE(rates_112896),
+	.list	= rates_112896,
+};
+
+static unsigned int rates_12[] = {
+	8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000,
+	48000, 88235, 96000,
+};
+
+static struct snd_pcm_hw_constraint_list constraints_12 = {
+	.count	= ARRAY_SIZE(rates_12),
+	.list	= rates_12,
+};
+
 /*
- * if PLL not be used, use internal clk1 for mclk,otherwise, use internal clk2 for PLL source.
+ * Note that this should be called from init rather than from hw_params.
  */
-static int es8389_set_dai_sysclk(struct snd_soc_dai *dai,
-			int clk_id, unsigned int freq, int dir)
+static int es8316_set_dai_sysclk(struct snd_soc_dai *codec_dai,
+				 int clk_id, unsigned int freq, int dir)
 {
-	struct snd_soc_component *codec = dai->component;
-	struct es8389_private *es8389 = snd_soc_component_get_drvdata(codec);
+	struct snd_soc_component *component = codec_dai->component;
+	struct es8316_priv *es8316 = snd_soc_component_get_drvdata(component);
 
-	es8389->sysclk = freq;
-
-	return 0;
+	switch (freq) {
+	case 11289600:
+	case 18432000:
+	case 22579200:
+	case 36864000:
+		es8316->sysclk_constraints = &constraints_112896;
+		es8316->sysclk = freq;
+		return 0;
+	case 12288000:
+	case 19200000:
+	case 16934400:
+	case 24576000:
+	case 33868800:
+		es8316->sysclk_constraints = &constraints_12288;
+		es8316->sysclk = freq;
+		return 0;
+	case 12000000:
+	case 24000000:
+		es8316->sysclk_constraints = &constraints_12;
+		es8316->sysclk = freq;
+		return 0;
+	default:
+	    es8316->sysclk_constraints = &constraints_12288;
+	    es8316->sysclk = 12288000;
+		return 0;
+	}
 }
 
-static int es8389_set_dai_fmt(struct snd_soc_dai *codec_dai, unsigned int fmt)
+static int es8316_set_dai_fmt(struct snd_soc_dai *codec_dai,
+			      unsigned int fmt)
 {
-	struct snd_soc_component *codec = codec_dai->component;
-	struct es8389_private *es8389 = snd_soc_component_get_drvdata(codec);
-	u8 state = 0;
+	struct snd_soc_component *component = codec_dai->component;
+	u8 iface = 0;
+	u8 adciface = 0;
+	u8 daciface = 0;
 
-	dev_dbg(codec->dev, "Enter into %s()\n", __func__);
+	iface    = snd_soc_component_read(component, ES8316_IFACE);
+	adciface = snd_soc_component_read(component, ES8316_ADC_IFACE);
+	daciface = snd_soc_component_read(component, ES8316_DAC_IFACE);
 
+	/* set master/slave audio interface */
 	switch (fmt & SND_SOC_DAIFMT_MASTER_MASK) {
 	case SND_SOC_DAIFMT_CBM_CFM:
-		regmap_update_bits(es8389->regmap, ES8389_MASTER_MODE_REG01,
-					ES8389_MASTER_MODE_EN, ES8389_MASTER_MODE_EN);
-		es8389->mastermode = 1;
+		iface |= 0x80;
 		break;
 	case SND_SOC_DAIFMT_CBS_CFS:
-		es8389->mastermode = 0;
+		iface &= 0x7F;
 		break;
 	default:
 		return -EINVAL;
 	}
+
+	/* interface format */
 
 	switch (fmt & SND_SOC_DAIFMT_FORMAT_MASK) {
 	case SND_SOC_DAIFMT_I2S:
-		state |= ES8389_DAIFMT_I2S;
+		adciface &= 0xFC;
+		daciface &= 0xFC;
 		break;
 	case SND_SOC_DAIFMT_RIGHT_J:
-		dev_err(codec->dev, "Codec driver does not support right justified\n");
 		return -EINVAL;
 	case SND_SOC_DAIFMT_LEFT_J:
-		state |= ES8389_DAIFMT_LEFT_J;
+		adciface &= 0xFC;
+		daciface &= 0xFC;
+		adciface |= 0x01;
+		daciface |= 0x01;
 		break;
 	case SND_SOC_DAIFMT_DSP_A:
-		state |= ES8389_DAIFMT_DSP_A;
+		adciface &= 0xDC;
+		daciface &= 0xDC;
+		adciface |= 0x03;
+		daciface |= 0x03;
 		break;
 	case SND_SOC_DAIFMT_DSP_B:
-		state |= ES8389_DAIFMT_DSP_B;
+		adciface &= 0xDC;
+		daciface &= 0xDC;
+		adciface |= 0x23;
+		daciface |= 0x23;
 		break;
 	default:
-		break;
+		return -EINVAL;
 	}
-	regmap_update_bits(es8389->regmap, ES8389_ADC_REG20, ES8389_DAIFMT_MASK, state);
-	regmap_update_bits(es8389->regmap, ES8389_DAC_REG40, ES8389_DAIFMT_MASK, state);
 
-		/* clock inversion */
+	/* clock inversion */
 	switch (fmt & SND_SOC_DAIFMT_INV_MASK) {
 	case SND_SOC_DAIFMT_NB_NF:
+		iface    &= 0xDF;
+		adciface &= 0xDF;
+		daciface &= 0xDF;
 		break;
 	case SND_SOC_DAIFMT_IB_IF:
+		iface    |= 0x20;
+		adciface |= 0x20;
+		daciface |= 0x20;
 		break;
 	case SND_SOC_DAIFMT_IB_NF:
+		iface    |= 0x20;
+		adciface &= 0xDF;
+		daciface &= 0xDF;
 		break;
 	case SND_SOC_DAIFMT_NB_IF:
+		iface    &= 0xDF;
+		adciface |= 0x20;
+		daciface |= 0x20;
 		break;
 	default:
-		break;
+		return -EINVAL;
+	}
+	snd_soc_component_write(component, ES8316_IFACE, iface);
+	snd_soc_component_write(component, ES8316_ADC_IFACE, adciface);
+	snd_soc_component_write(component, ES8316_DAC_IFACE, daciface);
+	return 0;
+}
+
+static int es8316_pcm_startup(struct snd_pcm_substream *substream,
+			      struct snd_soc_dai *dai)
+{
+	struct snd_soc_component *component = dai->component;
+	struct es8316_priv *es8316 = snd_soc_component_get_drvdata(component);
+	bool playback = (substream->stream == SNDRV_PCM_STREAM_PLAYBACK);
+
+	snd_soc_component_write(component, ES8316_RESET_REG00, 0xC0);
+	snd_soc_component_write(component, ES8316_SYS_PDN_REG0D, 0x00);
+	/* es8316: both playback and capture need dac mclk */
+	snd_soc_component_update_bits(component, ES8316_CLKMGR_CLKSW_REG01,
+			    ES8316_CLKMGR_MCLK_DIV_MASK |
+			    ES8316_CLKMGR_DAC_MCLK_MASK,
+			    ES8316_CLKMGR_MCLK_DIV_NML |
+			    ES8316_CLKMGR_DAC_MCLK_EN);
+	//es8316->pwr_count++;
+
+	if (playback) {
+		snd_soc_component_write(component, ES8316_SYS_LP1_REG0E, 0x3F);
+		snd_soc_component_write(component, ES8316_SYS_LP2_REG0F, 0x1F);
+		snd_soc_component_write(component, ES8316_HPMIX_SWITCH_REG14, 0x88);
+		snd_soc_component_write(component, ES8316_HPMIX_PDN_REG15, 0x00);
+		snd_soc_component_write(component, ES8316_HPMIX_VOL_REG16, 0xBB);
+		snd_soc_component_write(component, ES8316_CPHP_PDN2_REG1A, 0x10);
+		snd_soc_component_write(component, ES8316_CPHP_LDOCTL_REG1B, 0x30);
+		snd_soc_component_write(component, ES8316_CPHP_PDN1_REG19, 0x02);
+		snd_soc_component_write(component, ES8316_DAC_PDN_REG2F, 0x00);
+		snd_soc_component_write(component, ES8316_CPHP_OUTEN_REG17, 0x66);
+		snd_soc_component_update_bits(component, ES8316_CLKMGR_CLKSW_REG01,
+				    ES8316_CLKMGR_DAC_MCLK_MASK |
+				    ES8316_CLKMGR_DAC_ANALOG_MASK,
+				    ES8316_CLKMGR_DAC_MCLK_EN |
+				    ES8316_CLKMGR_DAC_ANALOG_EN);
+		msleep(50);
+	} else {
+		if (es8316->hp_inserted)
+			snd_soc_component_update_bits(component, ES8316_ADC_PDN_LINSEL_REG22, 0xF0, 0x00);
+		else
+			snd_soc_component_update_bits(component, ES8316_ADC_PDN_LINSEL_REG22, 0xF0, 0x20);
+		snd_soc_component_update_bits(component, ES8316_CLKMGR_CLKSW_REG01,
+				    ES8316_CLKMGR_ADC_MCLK_MASK |
+				    ES8316_CLKMGR_ADC_ANALOG_MASK,
+				    ES8316_CLKMGR_ADC_MCLK_EN |
+				    ES8316_CLKMGR_ADC_ANALOG_EN);
 	}
 
 	return 0;
 }
 
-static int es8389_pcm_hw_params(struct snd_pcm_substream *substream,
-			struct snd_pcm_hw_params *params,
-			struct snd_soc_dai *dai)
+static void es8316_pcm_shutdown(struct snd_pcm_substream *substream,
+				struct snd_soc_dai *dai)
 {
-	struct snd_soc_component *codec = dai->component;
-	struct es8389_private *es8389 = snd_soc_component_get_drvdata(codec);
-	int coeff;
-	u8 state = 0;
+	//struct snd_soc_pcm_runtime *rtd = substream->private_data;
+	//struct snd_soc_component *component = rtd->component;
+	struct snd_soc_component *component = dai->component;
+	struct es8316_priv *es8316 = snd_soc_component_get_drvdata(component);
+	bool playback = (substream->stream == SNDRV_PCM_STREAM_PLAYBACK);
+return;
+
+	if (playback) {
+		snd_soc_component_write(component, ES8316_CPHP_OUTEN_REG17, 0x00);
+		snd_soc_component_write(component, ES8316_DAC_PDN_REG2F, 0x11);
+		snd_soc_component_write(component, ES8316_CPHP_LDOCTL_REG1B, 0x03);
+		snd_soc_component_write(component, ES8316_CPHP_PDN2_REG1A, 0x22);
+		snd_soc_component_write(component, ES8316_CPHP_PDN1_REG19, 0x06);
+		snd_soc_component_write(component, ES8316_HPMIX_SWITCH_REG14, 0x00);
+		snd_soc_component_write(component, ES8316_HPMIX_PDN_REG15, 0x33);
+		snd_soc_component_write(component, ES8316_HPMIX_VOL_REG16, 0x00);
+		snd_soc_component_write(component, ES8316_SYS_PDN_REG0D, 0x00);
+		snd_soc_component_write(component, ES8316_SYS_LP1_REG0E, 0xFF);
+		snd_soc_component_write(component, ES8316_SYS_LP2_REG0F, 0xFF);
+		snd_soc_component_update_bits(component, ES8316_CLKMGR_CLKSW_REG01,
+				    ES8316_CLKMGR_DAC_ANALOG_MASK,
+				    ES8316_CLKMGR_DAC_ANALOG_DIS);
+	} else {
+		if (es8316->hp_inserted)
+			snd_soc_component_write(component, ES8316_ADC_PDN_LINSEL_REG22, 0xd0);
+		else
+			snd_soc_component_write(component, ES8316_ADC_PDN_LINSEL_REG22, 0xc0);
+		snd_soc_component_update_bits(component, ES8316_CLKMGR_CLKSW_REG01,
+				    ES8316_CLKMGR_ADC_MCLK_MASK |
+				    ES8316_CLKMGR_ADC_ANALOG_MASK,
+				    ES8316_CLKMGR_ADC_MCLK_DIS |
+				    ES8316_CLKMGR_ADC_ANALOG_DIS);
+	}
+
+	if (--es8316->pwr_count == 0) {
+		if (!es8316->hp_inserted)
+			snd_soc_component_write(component, ES8316_SYS_PDN_REG0D, 0x3F);
+		snd_soc_component_write(component, ES8316_CLKMGR_CLKSW_REG01, 0xF3);
+	}
+}
+
+static int es8316_pcm_hw_params(struct snd_pcm_substream *substream,
+				struct snd_pcm_hw_params *params,
+				struct snd_soc_dai *dai)
+{
+	struct snd_soc_component *component = dai->component;
+	int val = 0;
 
 	switch (params_format(params)) {
 	case SNDRV_PCM_FORMAT_S16_LE:
-		state |= ES8389_S16_LE;
+		val = ES8316_DACWL_16;
 		break;
 	case SNDRV_PCM_FORMAT_S20_3LE:
-		state |= ES8389_S20_3_LE;
-		break;
-	case SNDRV_PCM_FORMAT_S18_3LE:
-		state |= ES8389_S18_LE;
+		val = ES8316_DACWL_20;
 		break;
 	case SNDRV_PCM_FORMAT_S24_LE:
-		state |= ES8389_S24_LE;
+		val = ES8316_DACWL_24;
 		break;
 	case SNDRV_PCM_FORMAT_S32_LE:
-		state |= ES8389_S32_LE;
+		val = ES8316_DACWL_32;
 		break;
 	default:
-			return -EINVAL;
+		val = ES8316_DACWL_16;
+		break;
 	}
 
-	regmap_update_bits(es8389->regmap, ES8389_ADC_REG20, ES8389_DATA_LEN_MASK, state);
-	regmap_update_bits(es8389->regmap, ES8389_DAC_REG40, ES8389_DATA_LEN_MASK, state);
-
-	if (es8389->mclk_src == ES8389_SCLK_PIN) {
-		regmap_update_bits(es8389->regmap, ES8389_MASTER_CLK_REG02,
-					ES8389_MCLK_SOURCE, es8389->mclk_src);
-		es8389->sysclk =
-			params_channels(params) * params_width(params) * params_rate(params);
-	}
-
-	coeff = get_coeff(es8389->sysclk, params_rate(params));
-	if (coeff >= 0) {
-		regmap_write(es8389->regmap, ES8389_CLK_DIV1_REG04, coeff_div[coeff].Reg0x04);
-		regmap_write(es8389->regmap, ES8389_CLK_MUL_REG05, coeff_div[coeff].Reg0x05);
-		regmap_write(es8389->regmap, ES8389_CLK_MUX1_REG06, coeff_div[coeff].Reg0x06);
-		regmap_write(es8389->regmap, ES8389_CLK_MUX2_REG07, coeff_div[coeff].Reg0x07);
-		regmap_write(es8389->regmap, ES8389_CLK_CTL1_REG08, coeff_div[coeff].Reg0x08);
-		regmap_write(es8389->regmap, ES8389_CLK_CTL2_REG09, coeff_div[coeff].Reg0x09);
-		regmap_write(es8389->regmap, ES8389_CLK_CTL3_REG0A, coeff_div[coeff].Reg0x0A);
-		regmap_update_bits(es8389->regmap, ES8389_OSC_CLK_REG0F,
-						0xC0, coeff_div[coeff].Reg0x0F);
-		regmap_write(es8389->regmap, ES8389_CLK_DIV2_REG11, coeff_div[coeff].Reg0x11);
-		regmap_write(es8389->regmap, ES8389_ADC_REG21, coeff_div[coeff].Reg0x21);
-		regmap_write(es8389->regmap, ES8389_ADC_REG22, coeff_div[coeff].Reg0x22);
-		regmap_write(es8389->regmap, ES8389_OSR_VOL_REG26, coeff_div[coeff].Reg0x26);
-		regmap_update_bits(es8389->regmap, ES8389_SYSTEM_REG30,
-						0xC0, coeff_div[coeff].Reg0x30);
-		regmap_write(es8389->regmap, ES8389_DAC_REG41, coeff_div[coeff].Reg0x41);
-		regmap_write(es8389->regmap, ES8389_DAC_REG42, coeff_div[coeff].Reg0x42);
-		regmap_update_bits(es8389->regmap, ES8389_DAC_REG43,
-						0x81, coeff_div[coeff].Reg0x43);
-		regmap_update_bits(es8389->regmap, ES8389_CHIP_MISC_REGF0,
-						0x72, coeff_div[coeff].Reg0xF0);
-		regmap_write(es8389->regmap, ES8389_CSM_STATE1_REGF1, coeff_div[coeff].Reg0xF1);
-		regmap_write(es8389->regmap, ES8389_SYSTEM_REG16, coeff_div[coeff].Reg0x16);
-		regmap_write(es8389->regmap, ES8389_SYSTEM_REG18, coeff_div[coeff].Reg0x18);
-		regmap_write(es8389->regmap, ES8389_SYSTEM_REG19, coeff_div[coeff].Reg0x19);
-	} else {
-		dev_warn(codec->dev, "Clock coefficients do not match");
-	}
+	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
+		snd_soc_component_update_bits(component, ES8316_SDP_DACFMT_REG0B,
+				    ES8316_DACWL_MASK, val);
+	else
+		snd_soc_component_update_bits(component, ES8316_SDP_ADCFMT_REG0A,
+				    ES8316_ADCWL_MASK, val);
 
 	return 0;
 }
 
-static int es8389_set_bias_level(struct snd_soc_component *codec,
-			enum snd_soc_bias_level level)
+static int es8316_mute(struct snd_soc_dai *dai, int mute, int direction)
 {
-	struct es8389_private *es8389 = snd_soc_component_get_drvdata(codec);
+	struct snd_soc_component *component = dai->component;
+	struct es8316_priv *es8316 = snd_soc_component_get_drvdata(component);
+//printk("hlm mute=%d\n", mute);
+	es8316->muted = mute;
+	if (mute) {
+		es8316_enable_spk(es8316, false);
+		msleep(100);
+		snd_soc_component_update_bits(dai->component, ES8316_DAC_SET1_REG30, 0x20, 0x20);
+	} else /*if (dai->playback_active)*/ {
+		snd_soc_component_update_bits(dai->component, ES8316_DAC_SET1_REG30, 0x20, 0);
+		msleep(130);
+		if (!es8316->hp_inserted)
+			es8316_enable_spk(es8316, true);
+	}
+	return 0;
+}
 
+static int es8316_set_bias_level(struct snd_soc_component *component,
+				 enum snd_soc_bias_level level)
+{
+	struct es8316_priv *es8316 = snd_soc_component_get_drvdata(component);
+	//int ret;
 	switch (level) {
 	case SND_SOC_BIAS_ON:
-		regmap_update_bits(es8389->regmap, ES8389_HPSW_REG69, 0x20, 0x20);
-		regmap_write(es8389->regmap, ES8389_ANA_CTL1_REG61, 0xD9);
-		regmap_write(es8389->regmap, ES8389_ADC_EN_REG64, 0x8F);
-		regmap_write(es8389->regmap, ES8389_CSM_JUMP_REG10, 0xE4);
-		regmap_write(es8389->regmap, ES8389_RESET_REG00, 0x01);
-		regmap_write(es8389->regmap, ES8389_CLK_OFF1_REG03, 0xC3);
-		regmap_update_bits(es8389->regmap, ES8389_ADC_HPF1_REG24, 0x0f, 0x0a);
-		regmap_update_bits(es8389->regmap, ES8389_ADC_HPF2_REG25, 0x0f, 0x0a);
-		usleep_range(70000, 72000);
-		regmap_write(es8389->regmap, ES8389_DAC_RESET_REG4D, 0X00);
 		break;
+
 	case SND_SOC_BIAS_PREPARE:
+		/*if (IS_ERR(es8316->mclk))
+			break;
 
+		if (snd_soc_component_get_bias_level(component) == SND_SOC_BIAS_ON) {
+			clk_disable_unprepare(es8316->mclk);
+		} else {
+			ret = clk_prepare_enable(es8316->mclk);
+			if (ret)
+				return ret;
+		}*/
 		break;
+
 	case SND_SOC_BIAS_STANDBY:
-
-		regmap_update_bits(es8389->regmap, ES8389_ADC_HPF1_REG24, 0x0f, 0x04);
-		regmap_update_bits(es8389->regmap, ES8389_ADC_HPF2_REG25, 0x0f, 0x04);
-		regmap_write(es8389->regmap, ES8389_CSM_JUMP_REG10, 0xD4);
-		usleep_range(70000, 72000);
-		regmap_write(es8389->regmap, ES8389_ANA_CTL1_REG61, 0x59);
-		regmap_write(es8389->regmap, ES8389_ADC_EN_REG64, 0x00);
-		regmap_write(es8389->regmap, ES8389_CLK_OFF1_REG03, 0x00);
-		regmap_write(es8389->regmap, ES8389_RESET_REG00, 0x3E);
-		regmap_update_bits(es8389->regmap, ES8389_DAC_INV_REG45, 0x80, 0x80);
-		usleep_range(8000, 8500);
-		regmap_update_bits(es8389->regmap, ES8389_DAC_INV_REG45, 0x80, 0x00);
 		break;
+
 	case SND_SOC_BIAS_OFF:
-
+		snd_soc_component_write(component, ES8316_CPHP_OUTEN_REG17, 0x00);
+		snd_soc_component_write(component, ES8316_DAC_PDN_REG2F, 0x11);
+		snd_soc_component_write(component, ES8316_CPHP_LDOCTL_REG1B, 0x03);
+		snd_soc_component_write(component, ES8316_CPHP_PDN2_REG1A, 0x22);
+		snd_soc_component_write(component, ES8316_CPHP_PDN1_REG19, 0x06);
+		snd_soc_component_write(component, ES8316_HPMIX_SWITCH_REG14, 0x00);
+		snd_soc_component_write(component, ES8316_HPMIX_PDN_REG15, 0x33);
+		snd_soc_component_write(component, ES8316_HPMIX_VOL_REG16, 0x00);
+		if (es8316->hp_inserted)
+			snd_soc_component_write(component, ES8316_ADC_PDN_LINSEL_REG22, 0xd0);
+		else
+			snd_soc_component_write(component, ES8316_ADC_PDN_LINSEL_REG22, 0xc0);
+		if (!es8316->hp_inserted)
+			snd_soc_component_write(component, ES8316_SYS_PDN_REG0D, 0x3F);
+		snd_soc_component_write(component, ES8316_SYS_LP1_REG0E, 0x3F);
+		snd_soc_component_write(component, ES8316_SYS_LP2_REG0F, 0x1F);
+		snd_soc_component_write(component, ES8316_RESET_REG00, 0x00);
 		break;
 	}
-	return 0;
-}
-
-static int es8389_mute(struct snd_soc_dai *dai, int mute, int direction)
-{
-	struct snd_soc_component *codec = dai->component;
-	struct es8389_private *es8389 = snd_soc_component_get_drvdata(codec);
-
-	if (mute) {
-		if (direction == SNDRV_PCM_STREAM_PLAYBACK) {
-			regmap_update_bits(es8389->regmap, ES8389_DAC_REG40,
-						0x03, 0x03);
-		} else {
-			regmap_update_bits(es8389->regmap, ES8389_ADC_REG20,
-						0x03, 0x03);
-		}
-	} else {
-		regmap_write(es8389->regmap, ES8389_CSM_JUMP_REG10, 0xE4);
-		regmap_write(es8389->regmap, ES8389_ADC_EN_REG64, 0x8F);
-		if (direction == SNDRV_PCM_STREAM_PLAYBACK) {
-			if (!es8389->headphone_mute)
-				regmap_update_bits(es8389->regmap, ES8389_DAC_REG40,
-						0x03, 0x00);
-		} else {
-			regmap_update_bits(es8389->regmap, ES8389_ADC_REG20,
-						0x03, 0x00);
-		}
-	}
 
 	return 0;
 }
 
-#define es8389_RATES SNDRV_PCM_RATE_8000_96000
+#define es8316_RATES SNDRV_PCM_RATE_8000_96000
 
-#define es8389_FORMATS (SNDRV_PCM_FMTBIT_S16_LE | SNDRV_PCM_FMTBIT_S20_3LE |\
-		SNDRV_PCM_FMTBIT_S24_LE | SNDRV_PCM_FMTBIT_S24_3LE | SNDRV_PCM_FMTBIT_S32_LE)
+#define es8316_FORMATS (SNDRV_PCM_FMTBIT_S16_LE | SNDRV_PCM_FMTBIT_S20_3LE |\
+	SNDRV_PCM_FMTBIT_S24_LE | SNDRV_PCM_FMTBIT_S32_LE)
 
-static const struct snd_soc_dai_ops es8389_ops = {
-	.hw_params = es8389_pcm_hw_params,
-	.set_fmt = es8389_set_dai_fmt,
-	.set_sysclk = es8389_set_dai_sysclk,
-	.mute_stream = es8389_mute,
+static struct snd_soc_dai_ops es8316_ops = {
+	.startup = es8316_pcm_startup,
+	.hw_params = es8316_pcm_hw_params,
+	.set_fmt = es8316_set_dai_fmt,
+	.set_sysclk = es8316_set_dai_sysclk,
+	.mute_stream = es8316_mute,
+	.shutdown = es8316_pcm_shutdown,
 };
 
-static struct snd_soc_dai_driver es8389_dai = {
-	.name = "ES8389 HiFi",
+static struct snd_soc_dai_driver es8316_dai = {
+	.name = "ES8316-HiFi",
 	.playback = {
 		.stream_name = "Playback",
 		.channels_min = 1,
 		.channels_max = 2,
-		.rates = es8389_RATES,
-		.formats = es8389_FORMATS,
+		.rates = es8316_RATES,
+		.formats = es8316_FORMATS,
 	},
 	.capture = {
 		.stream_name = "Capture",
 		.channels_min = 1,
 		.channels_max = 2,
-		.rates = es8389_RATES,
-		.formats = es8389_FORMATS,
+		.rates = es8316_RATES,
+		.formats = es8316_FORMATS,
 	},
-	.ops = &es8389_ops,
-	.symmetric_rate = 1,
+	.ops = &es8316_ops,
 };
 
-static void es8389_init(struct snd_soc_component *codec)
+static int es8316_init_regs(struct snd_soc_component *component)
 {
-	struct es8389_private *es8389 = snd_soc_component_get_drvdata(codec);
+	struct es8316_priv *es8316 = snd_soc_component_get_drvdata(component);
 
-	regmap_write(es8389->regmap, ES8389_ISO_CTL_REGF3, 0x00);
-	regmap_write(es8389->regmap, ES8389_RESET_REG00, 0x7E);
-	regmap_write(es8389->regmap, ES8389_ISO_CTL_REGF3, 0x38);
-	regmap_write(es8389->regmap, ES8389_ADC_HPF1_REG24, 0x64);
-	regmap_write(es8389->regmap, ES8389_ADC_HPF2_REG25, 0x04);
-	regmap_write(es8389->regmap, ES8389_DAC_INV_REG45, 0x03);
-
-	regmap_write(es8389->regmap, ES8389_VMID_REG60, 0x2A);
-	regmap_write(es8389->regmap, ES8389_ANA_CTL1_REG61, 0xC9);
-	regmap_write(es8389->regmap, ES8389_ANA_VSEL_REG62, 0x4F);
-	regmap_write(es8389->regmap, ES8389_ANA_CTL2_REG63, 0x06);
-	regmap_write(es8389->regmap, ES8389_LOW_POWER1_REG6B, 0x00);
-	regmap_write(es8389->regmap, ES8389_DMIC_EN_REG6D, 0x16);
-
-	regmap_write(es8389->regmap, ES8389_PGA_SW_REG6E, 0xAA);
-	regmap_write(es8389->regmap, ES8389_MOD_SW1_REG6F, 0x66);
-	regmap_write(es8389->regmap, ES8389_MOD_SW2_REG70, 0x99);
-	regmap_write(es8389->regmap, ES8389_ADC_MODE_REG23, (0x00 | ES8389_TDM_MODE));
-
-	if (es8389->dmic == 1) {
-		regmap_update_bits(es8389->regmap, ES8389_DMIC_EN_REG6D, 0xC0, 0xC0);
-		regmap_update_bits(es8389->regmap, ES8389_ADC_MODE_REG23, 0x03, 0x03);
-	} else {
-		regmap_update_bits(es8389->regmap, ES8389_DMIC_EN_REG6D, 0xC0, 0x00);
-		regmap_update_bits(es8389->regmap, ES8389_ADC_MODE_REG23, 0x03, 0x00);
-	}
-
-	regmap_write(es8389->regmap, ES8389_MIC1_GAIN_REG72, 0x10);
-	regmap_write(es8389->regmap, ES8389_MIC2_GAIN_REG73, 0x10);
-	regmap_write(es8389->regmap, ES8389_CSM_JUMP_REG10, 0xC4);
-	regmap_write(es8389->regmap, ES8389_MASTER_MODE_REG01, 0x08);
-	regmap_write(es8389->regmap, ES8389_CSM_STATE1_REGF1, 0x00);
-	regmap_write(es8389->regmap, ES8389_SYSTEM_REG12, 0x01);
-	regmap_write(es8389->regmap, ES8389_SYSTEM_REG13, 0x01);
-	regmap_write(es8389->regmap, ES8389_SYSTEM_REG14, 0x01);
-	regmap_write(es8389->regmap, ES8389_SYSTEM_REG15, 0x01);
-	regmap_write(es8389->regmap, ES8389_SYSTEM_REG16, 0x35);
-	regmap_write(es8389->regmap, ES8389_SYSTEM_REG17, 0x09);
-	regmap_write(es8389->regmap, ES8389_SYSTEM_REG18, 0x91);
-	regmap_write(es8389->regmap, ES8389_SYSTEM_REG19, 0x28);
-	regmap_write(es8389->regmap, ES8389_SYSTEM_REG1A, 0x01);
-	regmap_write(es8389->regmap, ES8389_SYSTEM_REG1B, 0x01);
-	regmap_write(es8389->regmap, ES8389_SYSTEM_REG1C, 0x11);
-
-	regmap_write(es8389->regmap, ES8389_CHIP_MISC_REGF0, 0x13);
-	regmap_write(es8389->regmap, ES8389_MASTER_CLK_REG02, 0x00);
-	regmap_write(es8389->regmap, ES8389_CLK_DIV1_REG04, 0x00);
-	regmap_write(es8389->regmap, ES8389_CLK_MUL_REG05, 0x10);
-	regmap_write(es8389->regmap, ES8389_CLK_MUX1_REG06, 0x00);
-	regmap_write(es8389->regmap, ES8389_CLK_MUX2_REG07, 0xC0);
-	regmap_write(es8389->regmap, ES8389_CLK_CTL1_REG08, 0x00);
-	regmap_write(es8389->regmap, ES8389_CLK_CTL2_REG09, 0xC0);
-	regmap_write(es8389->regmap, ES8389_CLK_CTL3_REG0A, 0x80);
-	regmap_write(es8389->regmap, ES8389_SCLK_DIV_REG0B, 0x04);
-	regmap_write(es8389->regmap, ES8389_LRCK_DIV1_REG0C, 0x01);
-	regmap_write(es8389->regmap, ES8389_LRCK_DIV2_REG0D, 0x00);
-	regmap_write(es8389->regmap, ES8389_OSC_CLK_REG0F, 0x00);
-	regmap_write(es8389->regmap, ES8389_ADC_REG21, 0x1F);
-	regmap_write(es8389->regmap, ES8389_ADC_REG22, 0x7F);
-	regmap_write(es8389->regmap, ES8389_ADC_MUTE_REG2F, 0xC0);
-	regmap_write(es8389->regmap, ES8389_SYSTEM_REG30, 0xF4);
-	regmap_write(es8389->regmap, ES8389_DAC_REG41, 0x7F);
-	regmap_write(es8389->regmap, ES8389_DAC_REG42, 0x7F);
-	regmap_write(es8389->regmap, ES8389_DAC_REG43, 0x10);
-	regmap_write(es8389->regmap, ES8389_DAC_RAMP_REG49, 0x0F);
-	regmap_write(es8389->regmap, ES8389_SYSTEM_REG4C, 0xC0);
-	regmap_write(es8389->regmap, ES8389_RESET_REG00, 0x00);
-	regmap_write(es8389->regmap, ES8389_CLK_OFF1_REG03, 0xC1);
-	regmap_write(es8389->regmap, ES8389_RESET_REG00, 0x01);
-	regmap_write(es8389->regmap, ES8389_DAC_RESET_REG4D, 0x02);
-
-	regmap_update_bits(es8389->regmap, ES8389_PTDM_SLOT_REG2A,
-					ES8389_TDM_SLOT, (es8389->adc_slot << 4));
-	regmap_update_bits(es8389->regmap, ES8389_DAC_RAMP_REG49,
-					ES8389_TDM_SLOT, (es8389->dac_slot << 4));
-
-	regmap_update_bits(es8389->regmap, ES8389_ADC_REG20, 0x03, 0x03);
-	regmap_update_bits(es8389->regmap, ES8389_DAC_REG40, 0x03, 0x03);
-	/* -6dB, 500mVrms */
-	regmap_update_bits(es8389->regmap, ES8389_DACL_VOL_REG46, 0xFF, 0xB3);
-	regmap_update_bits(es8389->regmap, ES8389_DACR_VOL_REG47, 0xFF, 0xB3);
-
-	//es8389_set_bias_level(codec, SND_SOC_BIAS_STANDBY);
-}
-
-static int es8389_suspend(struct snd_soc_component *codec)
-{
-	struct es8389_private *es8389 = snd_soc_component_get_drvdata(codec);
-
-	es8389_set_bias_level(codec, SND_SOC_BIAS_STANDBY);
-	regcache_cache_only(es8389->regmap, true);
-	regcache_mark_dirty(es8389->regmap);
-
-	return 0;
-}
-
-static int es8389_resume(struct snd_soc_component *codec)
-{
-	struct es8389_private *es8389 = snd_soc_component_get_drvdata(codec);
-	unsigned int regv;
-
-	regcache_cache_only(es8389->regmap, false);
-	regcache_cache_bypass(es8389->regmap, true);
-	regmap_read(es8389->regmap, ES8389_RESET_REG00, &regv);
-	regcache_cache_bypass(es8389->regmap, false);
-
-	if (regv == 0xff)
-		es8389_init(codec);
+	snd_soc_component_write(component, ES8316_RESET_REG00, 0x3f);
+	usleep_range(5000, 5500);
+	snd_soc_component_write(component, ES8316_RESET_REG00, 0x00);
+	snd_soc_component_write(component, ES8316_SYS_VMIDSEL_REG0C, 0xFF);
+	msleep(30);
+	snd_soc_component_write(component, ES8316_CLKMGR_CLKSEL_REG02, 0x08);
+	snd_soc_component_write(component, ES8316_CLKMGR_ADCOSR_REG03, 0x20);
+	snd_soc_component_write(component, ES8316_CLKMGR_ADCDIV1_REG04, 0x11);
+	snd_soc_component_write(component, ES8316_CLKMGR_ADCDIV2_REG05, 0x00);
+	snd_soc_component_write(component, ES8316_CLKMGR_DACDIV1_REG06, 0x11);
+	snd_soc_component_write(component, ES8316_CLKMGR_DACDIV2_REG07, 0x00);
+	snd_soc_component_write(component, ES8316_CLKMGR_CPDIV_REG08, 0x00);
+	snd_soc_component_write(component, ES8316_SDP_MS_BCKDIV_REG09, 0x04);
+	snd_soc_component_write(component, ES8316_CLKMGR_CLKSW_REG01, 0x7F);
+	snd_soc_component_write(component, ES8316_CAL_TYPE_REG1C, 0x0F);
+	snd_soc_component_write(component, ES8316_CAL_HPLIV_REG1E, 0x90);
+	snd_soc_component_write(component, ES8316_CAL_HPRIV_REG1F, 0x90);
+	snd_soc_component_write(component, ES8316_ADC_VOLUME_REG27, 0x00);
+	if (es8316->hp_inserted)
+		snd_soc_component_write(component, ES8316_ADC_PDN_LINSEL_REG22, 0xd0);
 	else
-		es8389_set_bias_level(codec, SND_SOC_BIAS_ON);
-
-	regcache_sync(es8389->regmap);
-
+		snd_soc_component_write(component, ES8316_ADC_PDN_LINSEL_REG22, 0xc0);
+	snd_soc_component_write(component, ES8316_ADC_D2SEPGA_REG24, 0x00);
+	snd_soc_component_write(component, ES8316_ADC_DMIC_REG25, 0x08);
+	snd_soc_component_write(component, ES8316_DAC_SET2_REG31, 0x20);
+	snd_soc_component_write(component, ES8316_DAC_SET3_REG32, 0x00);
+	snd_soc_component_write(component, ES8316_DAC_VOLL_REG33, 0x0f);//0x0
+	snd_soc_component_write(component, ES8316_DAC_VOLR_REG34, 0x0f);//0x0
+	snd_soc_component_write(component, ES8316_SDP_ADCFMT_REG0A, 0x00);
+	snd_soc_component_write(component, ES8316_SDP_DACFMT_REG0B, 0x00);
+	snd_soc_component_write(component, ES8316_SYS_VMIDLOW_REG10, 0x11);
+	snd_soc_component_write(component, ES8316_SYS_VSEL_REG11, 0xFC);
+	snd_soc_component_write(component, ES8316_SYS_REF_REG12, 0x28);
+	snd_soc_component_write(component, ES8316_SYS_LP1_REG0E, 0x04);
+	snd_soc_component_write(component, ES8316_SYS_LP2_REG0F, 0x0C);
+	snd_soc_component_write(component, ES8316_DAC_PDN_REG2F, 0x11);
+	snd_soc_component_write(component, ES8316_HPMIX_SEL_REG13, 0x00);
+	snd_soc_component_write(component, ES8316_HPMIX_SWITCH_REG14, 0x88);
+	snd_soc_component_write(component, ES8316_HPMIX_PDN_REG15, 0x00);
+	snd_soc_component_write(component, ES8316_HPMIX_VOL_REG16, 0xBB);
+	snd_soc_component_write(component, ES8316_CPHP_PDN2_REG1A, 0x10);
+	snd_soc_component_write(component, ES8316_CPHP_LDOCTL_REG1B, 0x30);
+	snd_soc_component_write(component, ES8316_CPHP_PDN1_REG19, 0x02);
+	snd_soc_component_write(component, ES8316_CPHP_ICAL_VOL_REG18, 0x00);
+	snd_soc_component_write(component, ES8316_GPIO_SEL_REG4D, 0x00);
+	snd_soc_component_write(component, ES8316_GPIO_DEBUNCE_INT_REG4E, 0x02);
+	snd_soc_component_write(component, ES8316_TESTMODE_REG50, 0xA0);
+	snd_soc_component_write(component, ES8316_TEST1_REG51, 0x00);
+	snd_soc_component_write(component, ES8316_TEST2_REG52, 0x00);
+	snd_soc_component_write(component, ES8316_SYS_PDN_REG0D, 0x00);
+	snd_soc_component_write(component, ES8316_RESET_REG00, 0xC0);
+	msleep(50);
+	snd_soc_component_write(component, ES8316_ADC_PGAGAIN_REG23, 0x60);
+	snd_soc_component_write(component, ES8316_ADC_D2SEPGA_REG24, 0x01);
+	/* adc ds mode, HPF enable */
+	snd_soc_component_write(component, ES8316_ADC_DMIC_REG25, 0x08);
+	snd_soc_component_write(component, ES8316_ADC_ALC1_REG29, 0xcd);
+	snd_soc_component_write(component, ES8316_ADC_ALC2_REG2A, 0x08);
+	snd_soc_component_write(component, ES8316_ADC_ALC3_REG2B, 0xa0);
+	snd_soc_component_write(component, ES8316_ADC_ALC4_REG2C, 0x05);
+	snd_soc_component_write(component, ES8316_ADC_ALC5_REG2D, 0x06);
+	snd_soc_component_write(component, ES8316_ADC_ALC6_REG2E, 0x61);
 	return 0;
 }
 
-static int es8389_probe(struct snd_soc_component *codec)
+static int es8316_suspend(struct snd_soc_component *component)
 {
+	return 0;
+}
+
+static int es8316_resume(struct snd_soc_component *component)
+{
+	struct es8316_priv *es8316 = snd_soc_component_get_drvdata(component);
+	int ret;
+
+	es8316_reset(component); /* UPDATED BY DAVID,15-3-5 */
+	ret = snd_soc_component_read(component, ES8316_CLKMGR_ADCDIV2_REG05);
+	if (!ret) {
+		es8316_init_regs(component);
+		snd_soc_component_write(component, ES8316_GPIO_SEL_REG4D, 0x00);
+		/* max debance time, enable interrupt, low active */
+		snd_soc_component_write(component, ES8316_GPIO_DEBUNCE_INT_REG4E, 0xf3);
+		/* es8316_set_bias_level(component, SND_SOC_BIAS_OFF); */
+		snd_soc_component_write(component, ES8316_CPHP_OUTEN_REG17, 0x00);
+		snd_soc_component_write(component, ES8316_DAC_PDN_REG2F, 0x11);
+		snd_soc_component_write(component, ES8316_CPHP_LDOCTL_REG1B, 0x03);
+		snd_soc_component_write(component, ES8316_CPHP_PDN2_REG1A, 0x22);
+		snd_soc_component_write(component, ES8316_CPHP_PDN1_REG19, 0x06);
+		snd_soc_component_write(component, ES8316_HPMIX_SWITCH_REG14, 0x00);
+		snd_soc_component_write(component, ES8316_HPMIX_PDN_REG15, 0x33);
+		snd_soc_component_write(component, ES8316_HPMIX_VOL_REG16, 0x00);
+		if (!es8316->hp_inserted)
+			snd_soc_component_write(component, ES8316_SYS_PDN_REG0D, 0x3F);
+		snd_soc_component_write(component, ES8316_SYS_LP1_REG0E, 0xFF);
+		snd_soc_component_write(component, ES8316_SYS_LP2_REG0F, 0xFF);
+		snd_soc_component_write(component, ES8316_CLKMGR_CLKSW_REG01, 0xF3);
+		if (es8316->hp_inserted)
+			snd_soc_component_write(component, ES8316_ADC_PDN_LINSEL_REG22, 0xd0);
+		else
+			snd_soc_component_write(component, ES8316_ADC_PDN_LINSEL_REG22, 0xc0);
+	}
+	return 0;
+}
+
+static irqreturn_t es8316_irq_handler(int irq, void *data)
+{
+	struct es8316_priv *es8316 = data;
+
+	queue_delayed_work(system_power_efficient_wq, &es8316->work,
+			   msecs_to_jiffies(es8316->debounce_time));
+
+	return IRQ_HANDLED;
+}
+
+/*
+ * Call from rk_headset_irq_hook_adc.c
+ *
+ * Enable micbias for HOOK detection and disable external Amplifier
+ * when jack insertion.
+ */
+int es8316_headset_detect(int jack_insert)
+{
+	struct es8316_priv *es8316;
+
+	if (!es8316_component)
+		return -1;
+
+	es8316 = snd_soc_component_get_drvdata(es8316_component);
+
+	es8316->hp_inserted = jack_insert;
+
+	/*enable micbias and disable PA*/
+	if (jack_insert) {
+		snd_soc_component_update_bits(es8316_component,
+				    ES8316_SYS_PDN_REG0D, 0x3f, 0);
+		es8316_enable_spk(es8316, false);
+	}
+
+	return 0;
+}
+EXPORT_SYMBOL(es8316_headset_detect);
+
+static void hp_work(struct work_struct *work)
+{
+	struct es8316_priv *es8316;
+	int enable, raw_val;
+
+	es8316 = container_of(work, struct es8316_priv, work.work);
+	if (!es8316->hp_det_gpiod)
+		return;
+	raw_val = gpiod_get_raw_value_cansleep(es8316->hp_det_gpiod);
+	enable = gpiod_get_value_cansleep(es8316->hp_det_gpiod);
+	pr_info("es8316 hp_work: raw=%d, logical=%d\n", raw_val, enable);
+
+	es8316->hp_inserted = enable ? true : false;
+	if (!es8316->muted) {
+		if (es8316->hp_inserted)
+			es8316_enable_spk(es8316, false);
+		else
+			es8316_enable_spk(es8316, true);
+	}
+}
+
+
+
+static int es8316_probe(struct snd_soc_component *component)
+{
+	struct es8316_priv *es8316 = snd_soc_component_get_drvdata(component);
 	int ret = 0;
-	struct es8389_private *es8389 = snd_soc_component_get_drvdata(codec);
+	//printk("%s %d\n",__func__,__LINE__);
+	es8316_component = component;
 
-	ret = device_property_read_u8(codec->dev, "everest,mclk-src", &es8389->mclk_src);
-	if (ret != 0) {
-		dev_dbg(codec->dev, "mclk-src return %d", ret);
-		es8389->mclk_src = ES8389_MCLK_SOURCE;
+	/*es8316->mclk = devm_clk_get(component->dev, "mclk");
+	if (PTR_ERR(es8316->mclk) == -EPROBE_DEFER)
+		return -EPROBE_DEFER;
+	ret = clk_prepare_enable(es8316->mclk);
+	if (ret)
+		return ret;*/
+	//printk("%s %d\n",__func__,__LINE__);
+	ret = snd_soc_component_read(component, ES8316_CLKMGR_ADCDIV2_REG05);
+	//printk("%s %d\n",__func__,__LINE__);
+	if (!ret) {
+		es8316_reset(component); /* UPDATED BY DAVID,15-3-5 */
+		ret = snd_soc_component_read(component, ES8316_CLKMGR_ADCDIV2_REG05);
+	//printk("%s %d\n",__func__,__LINE__);
+		if (!ret) {
+			es8316_init_regs(component);
+			snd_soc_component_write(component, ES8316_GPIO_SEL_REG4D, 0x00);
+			/* max debance time, enable interrupt, low active */
+			snd_soc_component_write(component,
+				      ES8316_GPIO_DEBUNCE_INT_REG4E, 0xf3);
+			printk("%s %d\n",__func__,__LINE__);
+			/* es8316_set_bias_level(component, SND_SOC_BIAS_OFF); */
+			snd_soc_component_write(component, ES8316_CPHP_OUTEN_REG17, 0x00);
+			snd_soc_component_write(component, ES8316_DAC_PDN_REG2F, 0x11);
+			snd_soc_component_write(component, ES8316_CPHP_LDOCTL_REG1B, 0x03);
+			snd_soc_component_write(component, ES8316_CPHP_PDN2_REG1A, 0x22);
+			snd_soc_component_write(component, ES8316_CPHP_PDN1_REG19, 0x06);
+			snd_soc_component_write(component, ES8316_HPMIX_SWITCH_REG14, 0x00);
+			snd_soc_component_write(component, ES8316_HPMIX_PDN_REG15, 0x33);
+			snd_soc_component_write(component, ES8316_HPMIX_VOL_REG16, 0x00);
+			if (!es8316->hp_inserted)
+				snd_soc_component_write(component, ES8316_SYS_PDN_REG0D,
+					      0x3F);
+			snd_soc_component_write(component, ES8316_SYS_LP1_REG0E, 0xFF);
+			snd_soc_component_write(component, ES8316_SYS_LP2_REG0F, 0xFF);
+			snd_soc_component_write(component, ES8316_CLKMGR_CLKSW_REG01, 0xF3);
+			if (es8316->hp_inserted)
+				snd_soc_component_write(component, ES8316_ADC_PDN_LINSEL_REG22, 0xd0);
+			else
+				snd_soc_component_write(component, ES8316_ADC_PDN_LINSEL_REG22, 0xc0);
+		}
 	}
-
-	ret = device_property_read_u8(codec->dev, "everest,adc-slot", &es8389->adc_slot);
-	if (ret != 0) {
-		dev_dbg(codec->dev, "adc-slot return %d", ret);
-		es8389->adc_slot = 0x00;
-	}
-
-	ret = device_property_read_u8(codec->dev, "everest,dac-slot", &es8389->dac_slot);
-	if (ret != 0) {
-		dev_dbg(codec->dev, "dac-slot return %d", ret);
-		es8389->dac_slot = 0x00;
-	}
-
-	es8389->dmic = device_property_read_bool(codec->dev,
-			"everest,dmic-enabled");
-	dev_dbg(codec->dev, "dmic-enabled %x", es8389->dmic);
-
-	es8389_init(codec);
-
-	return 0;
-}
-
-static void es8389_remove(struct snd_soc_component *codec)
-{
-	struct es8389_private *es8389 = snd_soc_component_get_drvdata(codec);
-
-	regmap_write(es8389->regmap, ES8389_MASTER_MODE_REG01, 0x28);
-	regmap_write(es8389->regmap, ES8389_HPSW_REG69, 0x00);
-	regmap_write(es8389->regmap, ES8389_VMID_REG60, 0x00);
-	regmap_write(es8389->regmap, ES8389_RESET_REG00, 0x00);
-	regmap_write(es8389->regmap, ES8389_CSM_JUMP_REG10, 0xCC);
-	usleep_range(500000, 550000); //500MS
-	regmap_write(es8389->regmap, ES8389_CSM_JUMP_REG10, 0x00);
-	regmap_write(es8389->regmap, ES8389_ANA_CTL1_REG61, 0x08);
-	regmap_write(es8389->regmap, ES8389_ISO_CTL_REGF3, 0xC1);
-	regmap_write(es8389->regmap, ES8389_PULL_DOWN_REGF2, 0x00);
-}
-
-static const struct snd_soc_component_driver soc_codec_dev_es8389 = {
-	.probe = es8389_probe,
-	.remove = es8389_remove,
-	.suspend = es8389_suspend,
-	.resume = es8389_resume,
-	.set_bias_level = es8389_set_bias_level,
-
-	.controls = es8389_snd_controls,
-	.num_controls = ARRAY_SIZE(es8389_snd_controls),
-	.dapm_widgets = es8389_dapm_widgets,
-	.num_dapm_widgets = ARRAY_SIZE(es8389_dapm_widgets),
-	.dapm_routes = es8389_dapm_routes,
-	.num_dapm_routes = ARRAY_SIZE(es8389_dapm_routes),
-	//.idle_bias_on = 1,
-	//.use_pmdown_time = 1,
-};
-
-static const struct regmap_config es8389_regmap = {
-	.reg_bits = 8,
-	.val_bits = 8,
-
-	.max_register = ES8389_MAX_REGISTER,
-
-	.volatile_reg = es8389_volatile_register,
-	.cache_type = REGCACHE_RBTREE,
-};
-
-#ifdef CONFIG_OF
-static const struct of_device_id es8389_if_dt_ids[] = {
-	{ .compatible = "everest,es8389", },
-	{ }
-};
-MODULE_DEVICE_TABLE(of, es8389_if_dt_ids);
-#endif
-
-static void es8389_i2c_shutdown(struct i2c_client *i2c)
-{
-	struct snd_soc_component *component;
-	struct es8389_private *es8389;
-
-	es8389 = i2c_get_clientdata(i2c);
-	component = es8389->component;
-	dev_dbg(component->dev, "Enter into %s\n", __func__);
-
-	regmap_write(es8389->regmap, ES8389_MASTER_MODE_REG01, 0x28);
-	regmap_write(es8389->regmap, ES8389_HPSW_REG69, 0x00);
-	regmap_write(es8389->regmap, ES8389_VMID_REG60, 0x00);
-	regmap_write(es8389->regmap, ES8389_RESET_REG00, 0x00);
-	regmap_write(es8389->regmap, ES8389_CSM_JUMP_REG10, 0xCC);
-	usleep_range(500000, 550000); //500MS
-	regmap_write(es8389->regmap, ES8389_CSM_JUMP_REG10, 0x00);
-	regmap_write(es8389->regmap, ES8389_ANA_CTL1_REG61, 0x08);
-	regmap_write(es8389->regmap, ES8389_ISO_CTL_REGF3, 0xC1);
-	regmap_write(es8389->regmap, ES8389_PULL_DOWN_REGF2, 0x00);
-}
-
-static int es8389_i2c_probe(struct i2c_client *i2c_client)
-{
-	struct es8389_private *es8389;
-	int ret = -1;
-	//unsigned int val;
-
-	es8389 = devm_kzalloc(&i2c_client->dev,
-			sizeof(*es8389), GFP_KERNEL);
-	if (!es8389)
-		return -ENOMEM;
-
-	i2c_set_clientdata(i2c_client, es8389);
-	es8389->regmap = devm_regmap_init_i2c(i2c_client, &es8389_regmap);
-	if (IS_ERR(es8389->regmap)) {
-		ret = PTR_ERR(es8389->regmap);
-		dev_err(&i2c_client->dev, "regmap_init() failed: %d\n", ret);
-		return ret;
-	}
-
-	ret =  devm_snd_soc_register_component(&i2c_client->dev,
-			&soc_codec_dev_es8389,
-			&es8389_dai,
-			1);
-	if (ret < 0) {
-		kfree(es8389);
-		return ret;
-	}
+	printk("%s %d\n",__func__,__LINE__);
 	return ret;
 }
 
-static const struct i2c_device_id es8389_i2c_id[] = {
-	{"es8389", 0 },
+static void es8316_remove(struct snd_soc_component *component)
+{
+	es8316_set_bias_level(component, SND_SOC_BIAS_OFF);
+}
+
+static const struct regmap_range es8316_volatile_ranges[] = {
+	regmap_reg_range(ES8316_GPIO_FLAG, ES8316_GPIO_FLAG),
+};
+
+static const struct regmap_access_table es8316_volatile_table = {
+	.yes_ranges	= es8316_volatile_ranges,
+	.n_yes_ranges	= ARRAY_SIZE(es8316_volatile_ranges),
+};
+
+const struct regmap_config es8316_regmap_config = {
+	.reg_bits	= 8,
+	.val_bits	= 8,
+	.max_register	= ES8316_TEST3_REG53,
+	.cache_type	= REGCACHE_NONE,
+	.reg_defaults = es8316_reg_defaults,
+	.volatile_table	= &es8316_volatile_table,
+	.num_reg_defaults = ARRAY_SIZE(es8316_reg_defaults),
+};
+
+static struct snd_soc_component_driver soc_component_dev_es8316 = {
+	.probe =	es8316_probe,
+	.remove =	es8316_remove,
+	.suspend =	es8316_suspend,
+	.resume =	es8316_resume,
+	.set_bias_level = es8316_set_bias_level,
+	.controls = es8316_snd_controls,
+	.num_controls = ARRAY_SIZE(es8316_snd_controls),
+	.dapm_widgets = es8316_dapm_widgets,
+	.num_dapm_widgets = ARRAY_SIZE(es8316_dapm_widgets),
+	.dapm_routes = es8316_dapm_routes,
+	.num_dapm_routes = ARRAY_SIZE(es8316_dapm_routes),
+};
+
+
+
+static ssize_t show_hp_inserted(const struct class *cls,
+             const struct class_attribute *attr, char *buf)
+{
+	struct es8316_priv *es8316;
+
+	if (!es8316_component)
+		return -1;
+
+	es8316 = snd_soc_component_get_drvdata(es8316_component);
+	return sprintf(buf, "%d\n", es8316_use->hp_inserted);
+}
+
+static struct class_attribute es8316_class_attrs[] = {
+    __ATTR(hp_inserted, 0644, show_hp_inserted, NULL),
+};
+
+static void create_es8316_attrs(void) {
+	int i;
+	struct class *es8316_class;
+
+	es8316_class = class_create("es8316");
+	if (IS_ERR(es8316_class)) {
+		pr_err("create es8316_class debug class fail\n");
+
+		return;
+	}
+	for (i = 0; i < ARRAY_SIZE(es8316_class_attrs); i++) {
+		if (class_create_file(es8316_class, &es8316_class_attrs[i]))
+			pr_err("create es8316 attribute %s fail\n",es8316_class_attrs[i].attr.name);
+	}
+}
+
+static int es8316_i2c_probe(struct i2c_client *i2c)
+{
+	struct es8316_priv *es8316;
+	int ret = -1;
+	int error = -1;
+	int hp_det_value;
+
+	es8316 = devm_kzalloc(&i2c->dev, sizeof(struct es8316_priv),
+			      GFP_KERNEL);
+	if (es8316 == NULL)
+		return -ENOMEM;
+
+	i2c_set_clientdata(i2c, es8316);
+
+	es8316->debounce_time = 200;
+	es8316->pwr_count = 0;
+	es8316->hp_inserted = false;
+	es8316->muted = true;
+	es8316->hp_det_gpiod = NULL;
+	es8316->regmap = devm_regmap_init_i2c(i2c, &es8316_regmap_config);
+	if (IS_ERR(es8316->regmap)) {
+		ret = PTR_ERR(es8316->regmap);
+		dev_err(&i2c->dev, "Failed to init regmap: %d\n", ret);
+		return ret;
+	}
+
+	error = regmap_read(es8316->regmap, ES8316_TEST1_REG51, &ret);
+	printk("es8316_i2c_probe error=%d\n",error);
+	if (error)
+		return error;
+
+	/* hp-det-gpios from DTS: gpiod API handles ACTIVE_LOW inversion automatically */
+	es8316->hp_det_gpiod = devm_gpiod_get(&i2c->dev, "hp-det", GPIOD_IN);
+	if (IS_ERR(es8316->hp_det_gpiod)) {
+		dev_info(&i2c->dev, "Can not get hp-det-gpios, err=%ld\n",
+			 PTR_ERR(es8316->hp_det_gpiod));
+		es8316->hp_det_gpiod = NULL;
+	} else {
+		INIT_DELAYED_WORK(&es8316->work, hp_work);
+		es8316->hp_det_irq = gpiod_to_irq(es8316->hp_det_gpiod);
+		if (es8316->hp_det_irq < 0) {
+			dev_err(&i2c->dev, "gpiod_to_irq failed: %d\n", es8316->hp_det_irq);
+			return es8316->hp_det_irq;
+		}
+		ret = devm_request_threaded_irq(&i2c->dev, es8316->hp_det_irq, NULL,
+						es8316_irq_handler,
+						IRQF_TRIGGER_FALLING |
+						IRQF_TRIGGER_RISING |
+						IRQF_ONESHOT,
+						"es8316_interrupt", es8316);
+		if (ret < 0) {
+			dev_err(&i2c->dev, "request_irq failed: %d\n", ret);
+			return ret;
+		}
+		/* Read initial GPIO state: ACTIVE_LOW in DTS, so gpiod_get_value_cansleep
+		 * returns 1 when GPIOY_5 is low (= headphone inserted) */
+		hp_det_value = gpiod_get_value_cansleep(es8316->hp_det_gpiod);
+		pr_info("es8316 initial: raw=%d, logical=%d\n",
+			gpiod_get_raw_value_cansleep(es8316->hp_det_gpiod), hp_det_value);
+		es8316->hp_inserted = hp_det_value ? true : false;
+		pr_info("es8316 hp_det_irq=%d, hp_inserted=%d\n",
+			es8316->hp_det_irq, es8316->hp_inserted);
+	}
+
+	ret = snd_soc_register_component(&i2c->dev,
+				     &soc_component_dev_es8316,
+				     &es8316_dai, 1);
+
+	create_es8316_attrs();
+	es8316_use = es8316;
+	printk("es8316_i2c_probe ok\n");
+	return ret;
+}
+
+static  void es8316_i2c_remove(struct i2c_client *client)
+{
+	snd_soc_unregister_component(&client->dev);
+}
+
+static void es8316_i2c_shutdown(struct i2c_client *client)
+{
+	struct es8316_priv *es8316 = i2c_get_clientdata(client);
+
+	if (es8316_component != NULL) {
+		es8316_enable_spk(es8316, false);
+		msleep(20);
+		es8316_set_bias_level(es8316_component, SND_SOC_BIAS_OFF);
+	}
+}
+
+static const struct i2c_device_id es8316_i2c_id[] = {
+	{"es8316", 0},
+	{"10ES8316:00", 0},
+	{"10ES8316", 0},
 	{ }
 };
-MODULE_DEVICE_TABLE(i2c, es8389_i2c_id);
 
-static struct i2c_driver es8389_i2c_driver = {
-	.driver = {
-		.name	= "es8389",
-		.owner	= THIS_MODULE,
-		.of_match_table = of_match_ptr(es8389_if_dt_ids),
-	},
-	.shutdown = es8389_i2c_shutdown,
-	.probe = es8389_i2c_probe,
-	.id_table = es8389_i2c_id,
+static const struct of_device_id es8316_of_match[] = {
+	{ .compatible = "everest,es8316", },
+	{ }
 };
-module_i2c_driver(es8389_i2c_driver);
+MODULE_DEVICE_TABLE(of, es8316_of_match);
 
-MODULE_DESCRIPTION("ASoC es8389 driver");
-MODULE_AUTHOR("Michael Zhang <zhangyi@everest-semi.com>");
+static struct i2c_driver es8316_i2c_driver = {
+	.driver = {
+		.name		= "es8316",
+		.of_match_table = es8316_of_match,
+		.owner = THIS_MODULE,
+	},
+	.probe    = es8316_i2c_probe,
+	.remove   = es8316_i2c_remove,
+	.shutdown = es8316_i2c_shutdown,
+	.id_table = es8316_i2c_id,
+};
+
+module_i2c_driver(es8316_i2c_driver);
+
+MODULE_DESCRIPTION("ASoC es8316 driver");
+MODULE_AUTHOR("Will <will@everset-semi.com>");
 MODULE_LICENSE("GPL");

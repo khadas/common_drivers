@@ -54,6 +54,7 @@ RAMDISK_MODULES_LOAD_LIST=(
 	amlogic-soc-erofs.ko
 	amlogic-audio-utils.ko
 	amlogic-env.ko
+	amlogic-snd-codec-es8389.ko
 )
 
 VENDOR_MODULES_LOAD_FIRST_LIST=(

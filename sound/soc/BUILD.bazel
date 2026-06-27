@@ -470,6 +470,10 @@ ddk_module(
     kernel_build = kernel_select(),
     visibility = ["//visibility:public"],
     deps = [
+        # es8389.c 调用 aml_register_hp_state_get / aml_unregister_hp_state_get,
+        # 二者由 amlogic-snd-soc(amlogic/auge/jack_detect.c) EXPORT_SYMBOL 提供。
+        # 此处缺 deps 会导致 modpost undefined。
+        "//common_drivers/sound/soc:amlogic-snd-soc",
     ],
 )
 

@@ -768,7 +768,7 @@ static int aml_snd_soc_of_get_dai_link_codecs(struct device *dev,
 
 	dai_link->num_codecs = success_codec;
 
-	if (dai_link->num_codecs < 2) {
+	if (dai_link->num_codecs < 1) {
 		ret = -517;
 		pr_err("multi_codec num_codecs:%d error\n", dai_link->num_codecs);
 		goto err;

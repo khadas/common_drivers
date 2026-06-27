@@ -1,126 +1,160 @@
-/* SPDX-License-Identifier: (GPL-2.0+ OR MIT) */
 /*
- * Copyright (c) 2019 Amlogic, Inc. All rights reserved.
+ * Copyright Everest Semiconductor Co.,Ltd
+ *
+ * Author: David Yang <yangxiaohua@everest-semi.com>
+ *
+ * Based on ES8323.h
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 as
+ * published by the Free Software Foundation.
+ *
  */
 
 #ifndef _ES8389_H
 #define _ES8389_H
 
-#define ES8389_RESET_REG00			0x00  /*reset digital,csm,clock manager etc.*/
+/* ES8316 register space */
+/*
+* RESET Control
+*/
+#define ES8316_RESET_REG00             0x00
+/*
+* Clock Managerment
+*/
+#define ES8316_CLKMGR_CLKSW_REG01      0x01
+#define ES8316_CLKMGR_CLKSEL_REG02     0x02
+#define ES8316_CLKMGR_ADCOSR_REG03     0x03
+#define ES8316_CLKMGR_ADCDIV1_REG04    0x04
+#define ES8316_CLKMGR_ADCDIV2_REG05    0x05
+#define ES8316_CLKMGR_DACDIV1_REG06    0x06
+#define ES8316_CLKMGR_DACDIV2_REG07    0x07
+#define ES8316_CLKMGR_CPDIV_REG08      0x08
+/*
+* SDP Control
+*/
+#define ES8316_SDP_MS_BCKDIV_REG09     0x09
+#define ES8316_SDP_ADCFMT_REG0A        0x0a
+#define ES8316_SDP_DACFMT_REG0B        0x0b
+/*
+* System Control
+*/
+#define ES8316_SYS_VMIDSEL_REG0C       0x0c
+#define ES8316_SYS_PDN_REG0D           0x0d
+#define ES8316_SYS_LP1_REG0E           0x0e
+#define ES8316_SYS_LP2_REG0F           0x0f
+#define ES8316_SYS_VMIDLOW_REG10       0x10
+#define ES8316_SYS_VSEL_REG11          0x11
+#define ES8316_SYS_REF_REG12           0x12
+/*
+* HP Mixer
+*/
+#define ES8316_HPMIX_SEL_REG13         0x13
+#define ES8316_HPMIX_SWITCH_REG14      0x14
+#define ES8316_HPMIX_PDN_REG15         0x15
+#define ES8316_HPMIX_VOL_REG16         0x16
+/*
+* Charge Pump Headphone driver
+*/
+#define ES8316_CPHP_OUTEN_REG17        0x17
+#define ES8316_CPHP_ICAL_VOL_REG18     0x18
+#define ES8316_CPHP_PDN1_REG19         0x19
+#define ES8316_CPHP_PDN2_REG1A         0x1a
+#define ES8316_CPHP_LDOCTL_REG1B       0x1b
+/*
+* Calibration
+*/
+#define ES8316_CAL_TYPE_REG1C         0x1c
+#define ES8316_CAL_SET_REG1D          0x1d
+#define ES8316_CAL_HPLIV_REG1E        0x1e
+#define ES8316_CAL_HPRIV_REG1F        0x1f
+#define ES8316_CAL_HPLMV_REG20        0x20
+#define ES8316_CAL_HPRMV_REG21        0x21
+/*
+* ADC Control
+*/
+#define ES8316_ADC_PDN_LINSEL_REG22   0x22
+#define ES8316_ADC_PGAGAIN_REG23      0x23
+#define ES8316_ADC_D2SEPGA_REG24      0x24
+#define ES8316_ADC_DMIC_REG25         0x25
+#define ES8316_ADC_MUTE_REG26         0x26
+#define ES8316_ADC_VOLUME_REG27       0x27
+#define ES8316_ADC_ALC1_REG29         0x29
+#define ES8316_ADC_ALC2_REG2A         0x2a
+#define ES8316_ADC_ALC3_REG2B         0x2b
+#define ES8316_ADC_ALC4_REG2C         0x2c
+#define ES8316_ADC_ALC5_REG2D         0x2d
+#define ES8316_ADC_ALC6_REG2E         0x2e
+/*
+* DAC Control
+*/
+#define ES8316_DAC_PDN_REG2F          0x2f
+#define ES8316_DAC_SET1_REG30         0x30
+#define ES8316_DAC_SET2_REG31         0x31
+#define ES8316_DAC_SET3_REG32         0x32
+#define ES8316_DAC_VOLL_REG33         0x33
+#define ES8316_DAC_VOLR_REG34         0x34
+/*
+* GPIO
+*/
+#define ES8316_GPIO_SEL_REG4D         0x4D
+#define ES8316_GPIO_DEBUNCE_INT_REG4E 0x4E
+#define ES8316_GPIO_FLAG              0x4F
+/*
+* TEST MODE
+*/
+#define ES8316_TESTMODE_REG50         0x50
+#define ES8316_TEST1_REG51            0x51
+#define ES8316_TEST2_REG52            0x52
+#define ES8316_TEST3_REG53            0x53
 
-#define ES8389_MASTER_MODE_REG01		0x01
-#define ES8389_MASTER_CLK_REG02			0x02
-#define ES8389_CLK_OFF1_REG03			0x03
-#define ES8389_CLK_DIV1_REG04			0x04
-#define ES8389_CLK_MUL_REG05			0x05
-#define ES8389_CLK_MUX1_REG06			0x06
-#define ES8389_CLK_MUX2_REG07			0x07
-#define ES8389_CLK_CTL1_REG08			0x08
-#define ES8389_CLK_CTL2_REG09			0x09
-#define ES8389_CLK_CTL3_REG0A			0x0A
-#define ES8389_SCLK_DIV_REG0B			0x0B
-#define ES8389_LRCK_DIV1_REG0C			0x0C
-#define ES8389_LRCK_DIV2_REG0D			0x0D
-#define ES8389_CLK_OFF2_REG0E			0x0E
-#define ES8389_OSC_CLK_REG0F			0x0F
-#define ES8389_CSM_JUMP_REG10			0x10
-#define ES8389_CLK_DIV2_REG11			0x11
-#define ES8389_SYSTEM_REG12			0x12
-#define ES8389_SYSTEM_REG13			0x13
-#define ES8389_SYSTEM_REG14			0x14
-#define ES8389_SYSTEM_REG15			0x15
-#define ES8389_SYSTEM_REG16			0x16
-#define ES8389_SYSTEM_REG17			0x17
-#define ES8389_SYSTEM_REG18			0x18
-#define ES8389_SYSTEM_REG19			0x19
-#define ES8389_SYSTEM_REG1A			0x1A
-#define ES8389_SYSTEM_REG1B			0x1B
-#define ES8389_SYSTEM_REG1C			0x1C
-#define ES8389_ADC_REG20			0x20
-#define ES8389_ADC_REG21			0x21
-#define ES8389_ADC_REG22			0x22
-#define ES8389_ADC_MODE_REG23			0x23
-#define ES8389_ADC_HPF1_REG24			0x24
-#define ES8389_ADC_HPF2_REG25			0x25
-#define ES8389_OSR_VOL_REG26			0x26
-#define ES8389_ADCL_VOL_REG27			0x27
-#define ES8389_ADCR_VOL_REG28			0x28
-#define ES8389_ALC_CTL_REG29			0x29
-#define ES8389_PTDM_SLOT_REG2A			0x2A
-#define ES8389_ALC_ON_REG2B			0x2B
-#define ES8389_ALC_TARGET_REG2C			0x2C
-#define ES8389_ALC_GAIN_REG2D			0x2D
-#define ES8389_SYSTEM_REG2E			0x2E
-#define ES8389_ADC_MUTE_REG2F			0x2F
-#define ES8389_SYSTEM_REG30			0x30
-#define ES8389_ADC_RESET_REG31			0x31
-#define ES8389_DAC_REG40			0x40
-#define ES8389_DAC_REG41			0x41
-#define ES8389_DAC_REG42			0x42
-#define ES8389_DAC_REG43			0x43
-#define ES8389_DAC_MIX_REG44			0x44
-#define ES8389_DAC_INV_REG45			0x45
-#define ES8389_DACL_VOL_REG46			0x46
-#define ES8389_DACR_VOL_REG47			0x47
-#define ES8389_MIX_VOL_REG48			0x48
-#define ES8389_DAC_RAMP_REG49			0x49
-#define ES8389_SYSTEM_REG4C			0x4C
-#define ES8389_DAC_RESET_REG4D			0x4D
-#define ES8389_VMID_REG60			0x60
-#define ES8389_ANA_CTL1_REG61			0x61
-#define ES8389_ANA_VSEL_REG62			0x62
-#define ES8389_ANA_CTL2_REG63			0x63
-#define ES8389_ADC_EN_REG64			0x64
-#define ES8389_HPSW_REG69			0x69
-#define ES8389_LOW_POWER1_REG6B			0x6B
-#define ES8389_LOW_POWER2_REG6C			0x6C
-#define ES8389_DMIC_EN_REG6D			0x6D
-#define ES8389_PGA_SW_REG6E			0x6E
-#define ES8389_MOD_SW1_REG6F			0x6F
-#define ES8389_MOD_SW2_REG70			0x70
-#define ES8389_MOD_SW3_REG71			0x71
-#define ES8389_MIC1_GAIN_REG72			0x72
-#define ES8389_MIC2_GAIN_REG73			0x73
+#define ES8316_IFACE            ES8316_SDP_MS_BCKDIV_REG09
+#define ES8316_ADC_IFACE        ES8316_SDP_ADCFMT_REG0A
+#define ES8316_DAC_IFACE        ES8316_SDP_DACFMT_REG0B
 
-#define ES8389_CHIP_MISC_REGF0			0xF0
-#define ES8389_CSM_STATE1_REGF1			0xF1
-#define ES8389_PULL_DOWN_REGF2			0xF2
-#define ES8389_ISO_CTL_REGF3			0xF3
-#define ES8389_CSM_STATE2_REGF4			0xF4
+#define ES8316_REGNUM      84
 
-#define ES8389_CHIP_ID0_REGFD			0xFD
-#define ES8389_CHIP_ID1_REGFE			0xFE
+/* REGISTER 0X01 CLOCK MANAGER */
+#define ES8316_CLKMGR_MCLK_DIV_MASK	(0X1<<7)
+#define ES8316_CLKMGR_MCLK_DIV_NML	(0X0<<7)
+#define ES8316_CLKMGR_MCLK_DIV_1	(0X1<<7)
+#define ES8316_CLKMGR_ADC_MCLK_MASK	(0X1<<3)
+#define ES8316_CLKMGR_ADC_MCLK_EN	(0X1<<3)
+#define ES8316_CLKMGR_ADC_MCLK_DIS	(0X0<<3)
+#define ES8316_CLKMGR_DAC_MCLK_MASK	(0X1<<2)
+#define ES8316_CLKMGR_DAC_MCLK_EN	(0X1<<2)
+#define ES8316_CLKMGR_DAC_MCLK_DIS	(0X0<<2)
+#define ES8316_CLKMGR_ADC_ANALOG_MASK	(0X1<<1)
+#define ES8316_CLKMGR_ADC_ANALOG_EN	(0X1<<1)
+#define ES8316_CLKMGR_ADC_ANALOG_DIS	(0X0<<1)
+#define ES8316_CLKMGR_DAC_ANALOG_MASK	(0X1<<0)
+#define ES8316_CLKMGR_DAC_ANALOG_EN	(0X1<<0)
+#define ES8316_CLKMGR_DAC_ANALOG_DIS	(0X0<<0)
 
-#define ES8389_MAX_REGISTER			0xFF
+/* REGISTER 0X0A */
+#define ES8316_ADCWL_MASK	(0x7 << 2)
+#define ES8316_ADCWL_32		(0x4 << 2)
+#define ES8316_ADCWL_24		(0x0 << 2)
+#define ES8316_ADCWL_20		(0x1 << 2)
+#define ES8316_ADCWL_18		(0x2 << 2)
+#define ES8316_ADCWL_16		(0x3 << 2)
+#define ES8316_ADCFMT_MASK	(0x3 << 0)
+#define ES8316_ADCFMT_I2S	(0x0 << 0)
+#define ES8316_ADCWL_LEFT	(0x1 << 0)
+#define ES8316_ADCWL_RIGHT	(0x2 << 0)
+#define ES8316_ADCWL_PCM	(0x3 << 0)
 
-#define ES8389_MASTER_MODE_EN	BIT(0)
-
-#define ES8389_TDM_OFF     (0 << 0)
-#define ES8389_STDM_ON     BIT(7)
-#define ES8389_PTDM_ON     BIT(6)
-
-#define ES8389_TDM_MODE     ES8389_TDM_OFF
-#define ES8389_TDM_SLOT     (0x70 << 0)
-
-#define ES8389_MCLK_SOURCE      ES8389_MCLK_PIN
-#define ES8389_MCLK_PIN      (0 << 6)
-#define ES8389_SCLK_PIN      BIT(6)
-
-/* ES8389_FMT */
-#define ES8389_S24_LE	(0 << 5)
-#define ES8389_S20_3_LE	BIT(5)
-#define ES8389_S18_LE	(2 << 5)
-#define ES8389_S16_LE	(3 << 5)
-#define ES8389_S32_LE	(4 << 5)
-#define ES8389_DATA_LEN_MASK	(7 << 5)
-
-#define ES8389_DAIFMT_MASK	(7 << 2)
-#define ES8389_DAIFMT_I2S	0
-#define ES8389_DAIFMT_LEFT_J	BIT(2)
-#define ES8389_DAIFMT_DSP_A	BIT(3)
-#define ES8389_DAIFMT_DSP_B	(3 << 3)
-
-#define ES8389_STATE_ON         (13 << 0)
-#define ES8389_STATE_STANDBY    (7 << 0)
+/* REGISTER 0X0B */
+#define ES8316_DACWL_MASK	(0x7 << 2)
+#define ES8316_DACWL_32		(0x4 << 2)
+#define ES8316_DACWL_24		(0x0 << 2)
+#define ES8316_DACWL_20		(0x1 << 2)
+#define ES8316_DACWL_18		(0x2 << 2)
+#define ES8316_DACWL_16		(0x3 << 2)
+#define ES8316_DACFMT_MASK	(0x3 << 0)
+#define ES8316_DACFMT_I2S	(0x0 << 0)
+#define ES8316_DACWL_LEFT	(0x1 << 0)
+#define ES8316_DACWL_RIGHT	(0x2 << 0)
+#define ES8316_DACWL_PCM	(0x3 << 0)
 
 #endif

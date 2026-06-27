@@ -232,43 +232,12 @@ static int is_mcu_fan_control_supported(void)
 	// 2. Khadas VIM2 V13 and later
 	// 3. Khadas VIM3 V11 and later
 	// 4. Khadas VIM4 V11 and later
-	if (g_mcu_data->board == KHADAS_BOARD_VIM1) {
-		if (g_mcu_data->hwver >= KHADAS_BOARD_HWVER_V13)
-			return 1;
-		else
-			return 0;
-	} else if (g_mcu_data->board == KHADAS_BOARD_VIM2) {
-		if (g_mcu_data->hwver > KHADAS_BOARD_HWVER_V12)
-			return 1;
-		else
-			return 0;
-	} else if (g_mcu_data->board == KHADAS_BOARD_VIM3) {
-		if (g_mcu_data->hwver >= KHADAS_BOARD_HWVER_V11)
-			return 1;
-		else
-			return 0;
-	} else if (g_mcu_data->board == KHADAS_BOARD_VIM4) {
-		if (g_mcu_data->hwver >= KHADAS_BOARD_HWVER_V11)
-			return 1;
-		else
-			return 0;
-	} else {
-		return 0;
-	}
+	return 1;
 }
 
 static int is_mcu_redled_control_supported(void)
 {
-	// MCU Red LED control is supported for:
-	// 1. Khadas VIM4 V11 and later
-	if (g_mcu_data->board == KHADAS_BOARD_VIM4) {
-		if (g_mcu_data->hwver >= KHADAS_BOARD_HWVER_V11)
-			return 1;
-		else
-			return 0;
-	} else {
-		return 0;
-	}
+	return 1;
 }
 
 static void mcu_redled_set(int mode)
@@ -298,38 +267,20 @@ static void mcu_fan_level_set(struct mcu_fan_data *fan_data, int level)
 
 		g_mcu_data->fan_data.level = level;
 
-		if (g_mcu_data->board == KHADAS_BOARD_VIM4) {
-			if (level == 0)
-				data = MCU_FAN_SPEED_OFF;
-			else if (level == 1)
-				data = MCU_FAN_SPEED_LOW_V2;
-			else if (level == 2)
-				data = MCU_FAN_SPEED_MID_V2;
-			else if (level == 3)
-				data = MCU_FAN_SPEED_HIGH_V2;
-			ret = mcu_i2c_write_regs(g_mcu_data->client,
-					MCU_CMD_FAN_STATUS_CTRL_REGv2,
-					&data, 1);
-			if (ret < 0) {
-				pr_debug("write fan control err\n");
-				return;
-			}
-		} else {
-			if (level == 0)
-				data = MCU_FAN_SPEED_OFF;
-			else if (level == 1)
-				data = MCU_FAN_SPEED_LOW;
-			else if (level == 2)
-				data = MCU_FAN_SPEED_MID;
-			else if (level == 3)
-				data = MCU_FAN_SPEED_HIGH;
-			ret = mcu_i2c_write_regs(g_mcu_data->client,
-					MCU_CMD_FAN_STATUS_CTRL_REG,
-					&data, 1);
-			if (ret < 0) {
-				pr_debug("write fan control err\n");
-				return;
-			}
+		if (level == 0)
+			data = MCU_FAN_SPEED_OFF;
+		else if (level == 1)
+			data = MCU_FAN_SPEED_LOW_V2;
+		else if (level == 2)
+			data = MCU_FAN_SPEED_MID_V2;
+		else if (level == 3)
+			data = MCU_FAN_SPEED_HIGH_V2;
+		ret = mcu_i2c_write_regs(g_mcu_data->client,
+				MCU_CMD_FAN_STATUS_CTRL_REGv2,
+				&data, 1);
+		if (ret < 0) {
+			pr_debug("write fan control err\n");
+			return;
 		}
 	}
 }
@@ -340,12 +291,7 @@ static void fan_work_func(struct work_struct *_work)
 	if (is_mcu_fan_control_supported()) {
 		int temp = -EINVAL;
 		struct mcu_fan_data *fan_data = &g_mcu_data->fan_data;
-
-		if (g_mcu_data->board == KHADAS_BOARD_VIM3 ||
-				g_mcu_data->board == KHADAS_BOARD_VIM4)
-			temp = meson_get_temperature();
-		else
-			temp = fan_data->trig_temp_level0;
+		temp = meson_get_temperature();
 
 		if (temp != -EINVAL) {
 			if (temp < fan_data->trig_temp_level0)
@@ -471,14 +417,9 @@ static ssize_t store_fan_level(const struct class *cls, const struct class_attri
 static ssize_t show_fan_temp(const struct class *cls,
 			 const struct class_attribute *attr, char *buf)
 {
-	struct mcu_fan_data *fan_data = &g_mcu_data->fan_data;
 	int temp = -EINVAL;
 
-	if (g_mcu_data->board == KHADAS_BOARD_VIM3 ||
-			g_mcu_data->board == KHADAS_BOARD_VIM4)
-		temp = meson_get_temperature();
-	else
-		temp = fan_data->trig_temp_level0;
+	temp = meson_get_temperature();
 
 	return sprintf(buf,
 			"cpu_temp:%d\nFan trigger temperature: level0:%d level1:%d level2:%d\n",
@@ -491,12 +432,7 @@ void fan_level_set(struct mcu_data *ug_mcu_data)
 {
 	struct mcu_fan_data *fan_data = &g_mcu_data->fan_data;
 	int temp = -EINVAL;
-
-	if (ug_mcu_data->board == KHADAS_BOARD_VIM3 ||
-			ug_mcu_data->board == KHADAS_BOARD_VIM4)
-		temp = meson_get_temperature();
-	else
-		temp = fan_data->trig_temp_level0;
+	temp = meson_get_temperature();
 
 	if (temp != -EINVAL) {
 		if (temp < ug_mcu_data->fan_data.trig_temp_level0)

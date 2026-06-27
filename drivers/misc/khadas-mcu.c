@@ -154,10 +154,10 @@ void HexToAscii(unsigned char *pHex, unsigned char *pAscii, int nLen)
     }
 }
 
-//extern void realtek_enable_wol(int enable, bool suspend);
+extern void realtek_enable_wol(int enable, bool suspend);
 void mcu_enable_wol(int enable, bool suspend)
 {
-	//realtek_enable_wol(enable, suspend);
+	realtek_enable_wol(enable, suspend);
 }
 static int i2c_master_reg8_send(const struct i2c_client *client,
 		const char reg, const char *buf, int count)

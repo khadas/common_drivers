@@ -161,7 +161,8 @@ struct meson8b_dwmac_clk_configs {
 	struct clk_fixed_factor	fixed_div2;
 	struct clk_gate		rgmii_tx_en;
 };
-
+extern void realtek_setup_wol(int enable, bool is_shutdown);
+extern bool realtek_wol_enabled(void);
 static void meson8b_dwmac_mask_bits(struct meson8b_dwmac *dwmac, u32 reg,
 				    u32 mask, u32 value)
 {
@@ -506,6 +507,16 @@ static bool get_ee_support_powerdown_restore(void)
 	arm_smccc_smc(0x82000079, 0x1003, 0, 0, 0, 0, 0, 0, &res);
 
 	return res.a0 ? 0 : res.a1;
+}
+static bool meson8b_phy_wol_enabled(struct phy_device *phydev)
+{
+	struct ethtool_wolinfo wol = { };
+	if (realtek_wol_enabled())
+		return true;
+	if (!phydev)
+		return false;
+	phy_ethtool_get_wol(phydev, &wol);
+	return wol.wolopts;
 }
 #endif
 
@@ -923,6 +934,7 @@ static void meson8b_dwmac_shutdown(struct platform_device *pdev)
 	}
 	/* Power down SerDes if persist */
 	amlogic_serdes_suspend(priv);
+	realtek_setup_wol(1, 1);
 }
 
 static int dwmac_suspend(struct meson8b_dwmac *dwmac)
@@ -1035,6 +1047,7 @@ static int meson8b_suspend(struct device *dev)
 	struct stmmac_priv *priv = netdev_priv(ndev);
 	struct meson8b_dwmac *dwmac = priv->plat->bsp_priv;
 	struct phy_device *phydev = ndev->phydev;
+	bool phy_wol = meson8b_phy_wol_enabled(phydev);
 	int ret;
 
 	/* Check if EE domain is power off */
@@ -1045,6 +1058,8 @@ static int meson8b_suspend(struct device *dev)
 		return meson8b_freeze(dev);
 	}
 
+    if (phy_wol && priv->eth_priv.internal_phy == 2)
+            priv->eth_priv.support_gpio_wol = 1;
 #if IS_ENABLED(CONFIG_AMLOGIC_WOL)
 	/* Using the new WOL mode (processing MAC frames in BL30) */
 	if (dwmac->wol_en) {
@@ -1104,7 +1119,10 @@ static int meson8b_suspend(struct device *dev)
 		dwmac->without_reset = 1;
 	} else {
 		set_wol_notify_bl31(dwmac, false);
-		if (priv->eth_priv.internal_phy == 2) {
+        pr_info("suspend: phy_wol=%d support_gpio_wol=%d internal_phy=%d\n",
+                phy_wol, priv->eth_priv.support_gpio_wol,
+                priv->eth_priv.internal_phy);
+		if (!phy_wol && priv->eth_priv.internal_phy == 2) {
 			/* E-PHY & EN_WOL */
 			if (priv->eth_priv.wol_ready && priv->eth_priv.support_gpio_wol) {
 				pr_info("suspend: exphy wol\n");
@@ -1126,7 +1144,7 @@ static int meson8b_suspend(struct device *dev)
 	}
 	/* old WOL mode do not need SerDes, power down it */
 	amlogic_serdes_suspend(priv);
-
+	realtek_setup_wol(1, 0);
 	return ret;
 }
 
@@ -1167,7 +1185,6 @@ static int meson8b_restore(struct device *dev)
 
 	priv->amlogic_task_action = 100;
 	stmmac_trigger_amlogic_task(priv);
-
 	return ret;
 }
 
@@ -1301,7 +1318,7 @@ static int meson8b_resume(struct device *dev)
 			input_sync(dwmac->input_dev);
 		}
 	}
-
+	realtek_setup_wol(0, 0);
 	return ret;
 }
 

@@ -2332,6 +2332,9 @@ int vicp_process_config(struct vicp_data_config_s *data_config,
 			need_use_dw = true;
 		}
 
+		if (force_use_dw)
+			need_use_dw = true;
+
 		if (data_config->input_data.data_vf->type & VIDTYPE_COMPRESS)
 			is_fbc_exist = true;
 
@@ -2366,7 +2369,7 @@ int vicp_process_config(struct vicp_data_config_s *data_config,
 				temp_compress_param.compress_mode = LOSSY_COMPRESS_MODE_OFF;
 			}
 		} else {
-			vicp_print(VICP_INFO, "%s: use dw vframe.\n", __func__);
+			vicp_print(VICP_INFO, "%s: use YUV frame.\n", __func__);
 			if (data_config->input_data.data_vf->width != 0 &&
 				data_config->input_data.data_vf->height != 0) {
 				vicp_print(VICP_INFO, "%s: use src_vf.\n", __func__);

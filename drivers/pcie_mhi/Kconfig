@@ -1,0 +1,6 @@
+menu "PCIe MHI support"
+
+source "$(COMMON_DRIVERS_DIR)/drivers/pcie_mhi/controllers/Kconfig"
+source "$(COMMON_DRIVERS_DIR)/drivers/pcie_mhi/devices/Kconfig"
+
+endmenu

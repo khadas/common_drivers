@@ -481,7 +481,8 @@ u32 set_vpu_module_security(struct vpu_secure_ins *ins,
 		break;
 	}
 
-	if (version < VPU_SEC_V4 || version == VPU_SEC_V5) {
+	if (version < VPU_SEC_V4 || version == VPU_SEC_V5 ||
+		version == VPU_SEC_V6) {
 		vpp_top_en = osd_secure_en[vpp_index] ||
 			     video_secure_en[vpp_index];
 		if (vpp_index == 0) {
@@ -526,8 +527,8 @@ u32 set_vpu_module_security(struct vpu_secure_ins *ins,
 	}
 
 	if (log_level & 2)
-		pr_info("module=%d ,vpu secure bit 0x%x\n",
-			module, value);
+		pr_info("module=%d ,vpu secure bit 0x%x, vpp_index:%d\n",
+			module, value, vpp_index);
 
 	secure_cfg = value_save[VPP_TOP] |
 			value_save[VPP_TOP_1] |

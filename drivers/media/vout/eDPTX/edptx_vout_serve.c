@@ -29,6 +29,10 @@
 #include <drm/amlogic/meson_connector_dev.h>
 #include "./edptx_common.h"
 #include <linux/sched/clock.h>
+#ifdef CONFIG_AMLOGIC_BACKLIGHT
+// #include <linux/amlogic/media/vout/backlight/aml_bl.h>
+#include <linux/amlogic/media/vout/backlight/backlight.h>
+#endif
 
 /* **************************************************
  * vout server api
@@ -229,11 +233,16 @@ static void edptx_vout_set_bl_brightness(int brightness, void *data)
 
 	if (!edp)
 		return;
+
+#ifdef CONFIG_AMLOGIC_BACKLIGHT
+	aml_bl_set_level_brightness(edp->idx, brightness);
+#endif
 }
 
 static int edptx_vout_get_bl_brightness(void *data)
 {
 	struct edptx_drv_s *edp = (struct edptx_drv_s *)data;
+	int ret = 0;
 
 	if (!edp)
 		return 0;
@@ -241,7 +250,11 @@ static int edptx_vout_get_bl_brightness(void *data)
 	if ((edp->status & eDPTX_STA_DISP_ON) == 0)
 		return 1;
 
-	return 1;
+#ifdef CONFIG_AMLOGIC_BACKLIGHT
+	ret = aml_bl_get_level_brightness(edp->idx);
+#endif
+
+	return ret;
 }
 
 static int edptx_early_suspend(void *data)

@@ -36,7 +36,7 @@ static const struct backlight_ops aml_edptx_bl_wrapper_ops = {
 
 void edptx_bl_wrapper_regist(struct edptx_drv_s *edp)
 {
-	struct backlight_device *bldev;
+	struct backlight_device *bldev = NULL;
 	struct backlight_properties props;
 	char bl_name[16];
 	// int ret;
@@ -49,9 +49,10 @@ void edptx_bl_wrapper_regist(struct edptx_drv_s *edp)
 	props.max_brightness = 100;
 	props.brightness = 80;
 
+#ifdef CONFIG_BACKLIGHT_CLASS_DEVICE
 	bldev = devm_backlight_device_register(&edp->pdev->dev, bl_name, &edp->pdev->dev,
 						edp, &aml_edptx_bl_wrapper_ops, &props);
-
+#endif
 	if (IS_ERR(bldev)) {
 		eDP_ERR(edp, "failed to register backlight wrapper");
 		// ret = PTR_ERR(bldev);

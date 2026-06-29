@@ -19101,8 +19101,9 @@ void video_secure_set(u8 vpp_index)
 	u32 secure_enable = 0;
 	u32 fg_secure_enable = 0;
 	u32 video_enable = 0;
-	static bool disable_update[4] = {true, true, true, true};
+	static bool disable_update[VPP_MAX] = {true, true, true, true};
 	struct video_layer_s *layer = NULL;
+	u32 real_vpp = (vpp_index == PRE_VSYNC) ? VPP0 : vpp_index;
 
 	for (i = 0; i < MAX_VD_LAYERS; i++) {
 		if (cur_dev->display_module == T6W_DISPLAY_MODULE &&
@@ -19116,7 +19117,7 @@ void video_secure_set(u8 vpp_index)
 		}
 
 		/* layer is NULL or vpp_index does not match, skip */
-		if (!layer/* || layer->vpp_index != vpp_index*/)
+		if (!layer || layer->vpp_index != real_vpp)
 			continue;
 		if (layer->dispbuf &&
 		    (layer->dispbuf->flag & VFRAME_FLAG_VIDEO_SECURE))

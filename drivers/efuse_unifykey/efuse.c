@@ -516,6 +516,7 @@ ssize_t efuse_user_attr_read(char *name, char *buf)
 exit:
 	return ret;
 }
+EXPORT_SYMBOL(efuse_user_attr_read);
 
 static ssize_t userdata_show(const struct class *class,
 			const struct class_attribute *attr,

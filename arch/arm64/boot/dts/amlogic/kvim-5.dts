@@ -1345,6 +1345,10 @@
 
 &usbphyb {
 	status = "okay";
+	u2p@fe4cc000 {
+		gpio-vbus-power = "GPIOB_13";
+		gpios = <&gpiob 13 GPIO_ACTIVE_HIGH>;
+	};
 };
 
 &usbphyc {

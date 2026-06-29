@@ -175,12 +175,6 @@ enum aif_data_byte4 {
 	AIF_32CH    = 0xFF,
 };
 
-enum iec_audio_type {
-	TYPE_PCM,
-	TYPE_NONPCM,
-	TYPE_OBA,
-};
-
 /* channel layout for LPCM, multi-channel LPCM, Compressed Audio */
 enum iec_audio_layout {
 	/* layout for LPCM */

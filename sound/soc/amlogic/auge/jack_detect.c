@@ -1,0 +1,228 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * Copyright (c) 2019 Amlogic, Inc. All rights reserved.
+ */
+#include <linux/module.h>
+#include <linux/device.h>
+#include <linux/of.h>
+#include <linux/string.h>
+#include <sound/soc.h>
+#include <linux/amlogic/gpiolib.h>
+#include "jack_detect.h"
+#include "card.h"
+
+const struct jack_init_cfg jack_init_table[] = {
+	// HP
+	{
+		.type_id = JACK_IDX_HP,
+		.dt_gpio = "hp-det",
+		.pin_name = "Headphones",
+		.gpio_name = "Headphone detection",
+		.jack_mask = SND_JACK_HEADPHONE,
+	},
+	// MIC
+	{
+		.type_id = JACK_IDX_MIC,
+		.dt_gpio = "mic-det",
+		.pin_name = "Mic",
+		.gpio_name = "Mic detection",
+		.jack_mask = SND_JACK_MICROPHONE,
+	},
+	// HEADSET
+	{
+		.type_id = JACK_IDX_HEADSET,
+		.dt_gpio = "hs-det",
+		.pin_name = "Headset",
+		.gpio_name = "Headset detection",
+		.jack_mask = SND_JACK_HEADSET,
+	},
+};
+
+static void jack_audio_start_timer(struct aml_card_data *card_data, unsigned long delay)
+{
+	if (!timer_pending(&card_data->timer)) {
+		card_data->timer.expires = jiffies + delay;
+		add_timer(&card_data->timer);
+	}
+}
+
+static void jack_audio_stop_timer(struct aml_card_data *card_data)
+{
+	if (!timer_pending(&card_data->timer))
+		del_timer_sync(&card_data->timer);
+	cancel_work_sync(&card_data->work);
+}
+
+static void jack_timer_func(struct timer_list *t)
+{
+	struct aml_card_data *card_data = from_timer(card_data, t, timer);
+	unsigned long delay = msecs_to_jiffies(150);
+
+	schedule_work(&card_data->work);
+	mod_timer(&card_data->timer, jiffies + delay);
+}
+
+static int jack_audio_dev_detect(struct jack_dev_item *dev_item)
+{
+	int loop_num = 0;
+	int change_cnt = 0;
+	int cur_state;
+
+	if (!dev_item->det_enable || IS_ERR_OR_NULL(dev_item->gpio_desc))
+		return -EINVAL;
+
+	cur_state = gpiod_get_value_cansleep(dev_item->gpio_desc);
+	if (cur_state < 0)
+		return -EIO;
+
+	dev_item->cur_state = cur_state;
+	if (dev_item->last_state != dev_item->cur_state) {
+		while (loop_num < 5) {
+			dev_item->cur_state = gpiod_get_value_cansleep(dev_item->gpio_desc);
+			if (dev_item->last_state != dev_item->cur_state)
+				change_cnt++;
+			else
+				change_cnt = 0;
+
+			msleep_interruptible(50);
+			loop_num++;
+		}
+		if (change_cnt >= 5) {
+			dev_item->last_state = dev_item->cur_state;
+			dev_item->det_status = dev_item->last_state;
+		}
+		return dev_item->det_status;
+	}
+	return -EINVAL;
+}
+
+static void jack_work_func(struct work_struct *work)
+{
+	struct aml_card_data *card_data = container_of(work, struct aml_card_data, work);
+	struct jack_dev_item *dev_item;
+	int flag, i;
+
+	for (i = 0; i < JACK_DEV_NUM_MAX; i++) {
+		dev_item = &card_data->jack_devs[i];
+		if (!dev_item->det_enable)
+			continue;
+
+		flag = jack_audio_dev_detect(dev_item);
+		if (flag < 0)
+			continue;
+
+		if (flag > 0)
+			flag = dev_item->jack_mask;
+
+		if (dev_item->detect_flag != flag) {
+			pr_info("find jack detect from %d to %d, device mask: 0x%x\n",
+					dev_item->detect_flag, flag, dev_item->jack_mask);
+			dev_item->detect_flag = flag;
+			if (!IS_ERR(&dev_item->jack.jack))
+				snd_soc_jack_report(&dev_item->jack.jack,
+					flag, dev_item->jack_mask);
+		}
+	}
+}
+
+static int aml_card_init_jack(struct snd_soc_card *card,
+				struct aml_jack *sjack,
+				const struct jack_init_cfg *init_cfg,
+				const char *prefix)
+{
+	struct aml_card_data *priv = aml_card_to_priv(card);
+	struct device *dev = card->dev;
+	struct gpio_desc *det;
+	struct jack_dev_item *dev_item;
+	int idx = init_cfg->type_id;
+	int ret;
+
+	dev_item = &priv->jack_devs[idx];
+	dev_item->det_enable = 0;
+
+	det = devm_gpiod_get(dev, init_cfg->dt_gpio, GPIOD_ASIS);
+	if (IS_ERR(det))
+		return PTR_ERR(det);
+
+	sjack->pin.pin = init_cfg->pin_name;
+	sjack->pin.mask = init_cfg->jack_mask;
+	sjack->gpio.name = init_cfg->gpio_name;
+	sjack->gpio.report = init_cfg->jack_mask;
+	sjack->gpio.desc = det;
+	sjack->gpio.invert = gpiod_is_active_low(det);
+	sjack->gpio.debounce_time = 150;
+
+	ret = gpiod_direction_input(det);
+	if (ret) {
+		dev_err(dev, "Failed to set %s GPIO to input: %d\n", init_cfg->gpio_name, ret);
+		return ret;
+	}
+
+	ret = gpiod_set_pull(det, GPIOD_PULL_DIS);
+	if (ret) {
+		dev_err(dev, "set %s gpiod pull failed, ret %d, disable detect\n",
+				init_cfg->gpio_name, ret);
+		return ret;
+	}
+
+	ret = snd_soc_card_jack_new(card, init_cfg->pin_name, init_cfg->jack_mask, &sjack->jack);
+	if (ret) {
+		dev_err(dev, "Failed to create %s jack: %d\n", init_cfg->pin_name, ret);
+		return ret;
+	}
+
+	dev_item->det_enable = 1;
+	dev_item->jack_mask = init_cfg->jack_mask;
+	dev_item->gpio_desc = det;
+	dev_item->cur_state = -1;
+	dev_item->last_state = -1;
+	dev_item->det_status = -1;
+	dev_item->detect_flag = -1;
+
+	pr_info("find %s pin success!\n", init_cfg->pin_name);
+	return 0;
+}
+
+int aml_card_init_all_jacks(struct snd_soc_card *card, const char *prefix)
+{
+	struct aml_card_data *priv = snd_soc_card_get_drvdata(card);
+	int i, ret;
+
+	for (i = 0; i < JACK_DEV_NUM_MAX; i++) {
+		const struct jack_init_cfg *cfg = &jack_init_table[i];
+		struct aml_jack *sjack = &priv->jack_devs[i].jack;
+
+		ret = aml_card_init_jack(card, sjack, cfg, prefix);
+		if (ret) {
+			pr_debug("[snd-soc]: %s init failed, ret=%d\n", cfg->pin_name, ret);
+			continue;
+		}
+	}
+	return 0;
+}
+
+void aml_card_cleanup_jacks(struct snd_soc_card *card)
+{
+	struct aml_card_data *priv = snd_soc_card_get_drvdata(card);
+
+	jack_audio_stop_timer(priv);
+
+	for (int i = 0; i < JACK_DEV_NUM_MAX; i++) {
+		struct jack_dev_item *dev_item = &priv->jack_devs[i];
+		struct aml_jack *sjack = &priv->jack_devs[i].jack;
+
+		if (!IS_ERR(sjack->gpio.desc))
+			snd_soc_jack_free_gpios(&sjack->jack, 1, &sjack->gpio);
+		dev_item->det_enable = 0;
+	}
+}
+
+void aml_card_jack_detect(struct snd_soc_card *card)
+{
+	struct aml_card_data *priv = snd_soc_card_get_drvdata(card);
+
+	timer_setup(&priv->timer, jack_timer_func, 0);
+	INIT_WORK(&priv->work, jack_work_func);
+	jack_audio_start_timer(priv, msecs_to_jiffies(2500));
+}
+

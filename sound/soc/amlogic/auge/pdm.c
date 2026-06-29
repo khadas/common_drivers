@@ -1008,7 +1008,7 @@ static void aml_pdm_dai_shutdown(struct snd_pcm_substream *substream,
 		pdm_force_sysclk_to_oscin(false, id, p_pdm->chipinfo->vad_top);
 		vad_set_lowerpower_mode(false);
 	}
-	if (!p_pdm->start_clk_enable) {
+	if (!p_pdm->start_clk_enable && p_pdm->clk_on) {
 		/* disable clock and gate */
 		p_pdm->clk_on = false;
 		if (__clk_is_enabled(p_pdm->clk_pdm_dclk))

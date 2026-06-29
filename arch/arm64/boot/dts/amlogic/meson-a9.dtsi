@@ -3141,6 +3141,8 @@
 		wb_en = <0>;/*1:enable ;0:disable*/
 		/*0: 709/601  1: bt2020*/
 		tx_op_color_primary = <0>;
+		clocks = <&clkc CLKID_VID_LOCK>;
+		clock-names = "vid_lock";
 	};
 
 	aml_primesl {
@@ -3287,6 +3289,24 @@
 		reg = <0x0 0xff654000 0x0 0x2000/* afe reg base */
 			0x0 0xfe008000 0x0 0x2000/* hiu base */
 			>;
+	};
+
+	vrr0: vrr0 {
+		compatible = "amlogic, vrr-a9";
+		status = "okay";
+		index = <0>;
+		line_delay = <600>;
+		interrupts = <0 197 1>;
+		interrupt-names = "vsync";
+	};
+
+	vrr1: vrr1 {
+		compatible = "amlogic, vrr-a9";
+		status = "okay";
+		index = <1>;
+		line_delay = <600>;
+		interrupts = <0 197 1>;
+		interrupt-names = "vsync";
 	};
 
 	ir: ir@8000 {

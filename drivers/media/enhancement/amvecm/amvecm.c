@@ -11977,7 +11977,10 @@ void vlock_clk_config(struct amvecm_dev_s *devp, struct device *dev)
 
 	vlock_reg_config(dev);
 	/*need set clock tree */
-	devp->vlock_clk = devm_clk_get(dev, "cts_vid_lock_clk");
+	if (chip_type_id == chip_a9)
+		devp->vlock_clk = devm_clk_get(dev, "vid_lock");
+	else
+		devp->vlock_clk = devm_clk_get(dev, "cts_vid_lock_clk");
 	if (!IS_ERR(devp->vlock_clk)) {
 		clk_set_rate(devp->vlock_clk, 24000000);
 		if (clk_prepare_enable(devp->vlock_clk) < 0)

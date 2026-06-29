@@ -45,6 +45,7 @@ enum vrr_chip_e {
 	VRR_CHIP_T3X = 4,
 	VRR_CHIP_T6W = 5,
 	VRR_CHIP_T6X = 6,
+	VRR_CHIP_A9 = 7,
 	VRR_CHIP_MAX,
 };
 

@@ -1704,6 +1704,15 @@ static struct vrr_data_s vrr_data_t6x = {
 	.sw_vspin = vrr_set_venc_vspin,
 };
 
+static struct vrr_data_s vrr_data_a9 = {
+	.chip_type = VRR_CHIP_A9,
+	.chip_name = "a9",
+	.drv_max = 2,
+	.offset = {0x0, 0x600},
+
+	.sw_vspin = vrr_set_venc_vspin,
+};
+
 static const struct of_device_id vrr_dt_match_table[] = {
 	{
 		.compatible = "amlogic, vrr-t7",
@@ -1732,6 +1741,10 @@ static const struct of_device_id vrr_dt_match_table[] = {
 	{
 		.compatible = "amlogic, vrr-t6x",
 		.data = &vrr_data_t6x,
+	},
+	{
+		.compatible = "amlogic, vrr-a9",
+		.data = &vrr_data_a9,
 	},
 	{}
 };

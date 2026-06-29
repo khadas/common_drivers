@@ -2071,6 +2071,7 @@ void set_hdr_matrix(enum hdr_module_sel module_sel,
 
 	unsigned int addr_offset_vd1 = 0;
 	unsigned int addr_offset_vd2 = 0;
+	unsigned int addr_offset_vdin1 = 0;
 	int pre_offset[3] = {0, 0, 0};
 	int pos_offset[3] = {0, 0, 0};
 	int c_gain_offset[2] = {0, 0};
@@ -2103,6 +2104,7 @@ void set_hdr_matrix(enum hdr_module_sel module_sel,
 		addr_offset_vd1 = 0x2a00;
 		addr_offset_vd2 = 0x2a30;
 		addr_offset_osd1 = 0xa0;
+		addr_offset_vdin1 = 0x12a0;
 	}
 
 	if (vpp_index == VPP_TOP1 &&
@@ -2548,57 +2550,57 @@ void set_hdr_matrix(enum hdr_module_sel module_sel,
 		vpp_sel = 0xff;
 		/* hdr_clk_gate = VDIN0_HDR2_CLK_GATE; */
 	} else if (module_sel == VDIN1_HDR) {
-		MATRIXI_COEF00_01 = VDIN1_HDR2_MATRIXI_COEF00_01;
-		MATRIXI_COEF00_01 = VDIN1_HDR2_MATRIXI_COEF00_01;
-		MATRIXI_COEF02_10 = VDIN1_HDR2_MATRIXI_COEF02_10;
-		MATRIXI_COEF11_12 = VDIN1_HDR2_MATRIXI_COEF11_12;
-		MATRIXI_COEF20_21 = VDIN1_HDR2_MATRIXI_COEF20_21;
-		MATRIXI_COEF22 = VDIN1_HDR2_MATRIXI_COEF22;
-		MATRIXI_COEF30_31 = VDIN1_HDR2_MATRIXI_COEF30_31;
-		MATRIXI_COEF32_40 = VDIN1_HDR2_MATRIXI_COEF32_40;
-		MATRIXI_COEF41_42 = VDIN1_HDR2_MATRIXI_COEF41_42;
-		MATRIXI_OFFSET0_1 = VDIN1_HDR2_MATRIXI_OFFSET0_1;
-		MATRIXI_OFFSET2 = VDIN1_HDR2_MATRIXI_OFFSET2;
-		MATRIXI_PRE_OFFSET0_1 = VDIN1_HDR2_MATRIXI_PRE_OFFSET0_1;
-		MATRIXI_PRE_OFFSET2 = VDIN1_HDR2_MATRIXI_PRE_OFFSET2;
-		MATRIXI_CLIP = VDIN1_HDR2_MATRIXI_CLIP;
-		MATRIXI_EN_CTRL = VDIN1_HDR2_MATRIXI_EN_CTRL;
+		MATRIXI_COEF00_01 = VDIN1_HDR2_MATRIXI_COEF00_01 + addr_offset_vdin1;
+		MATRIXI_COEF00_01 = VDIN1_HDR2_MATRIXI_COEF00_01 + addr_offset_vdin1;
+		MATRIXI_COEF02_10 = VDIN1_HDR2_MATRIXI_COEF02_10 + addr_offset_vdin1;
+		MATRIXI_COEF11_12 = VDIN1_HDR2_MATRIXI_COEF11_12 + addr_offset_vdin1;
+		MATRIXI_COEF20_21 = VDIN1_HDR2_MATRIXI_COEF20_21 + addr_offset_vdin1;
+		MATRIXI_COEF22 = VDIN1_HDR2_MATRIXI_COEF22 + addr_offset_vdin1;
+		MATRIXI_COEF30_31 = VDIN1_HDR2_MATRIXI_COEF30_31 + addr_offset_vdin1;
+		MATRIXI_COEF32_40 = VDIN1_HDR2_MATRIXI_COEF32_40 + addr_offset_vdin1;
+		MATRIXI_COEF41_42 = VDIN1_HDR2_MATRIXI_COEF41_42 + addr_offset_vdin1;
+		MATRIXI_OFFSET0_1 = VDIN1_HDR2_MATRIXI_OFFSET0_1 + addr_offset_vdin1;
+		MATRIXI_OFFSET2 = VDIN1_HDR2_MATRIXI_OFFSET2 + addr_offset_vdin1;
+		MATRIXI_PRE_OFFSET0_1 = VDIN1_HDR2_MATRIXI_PRE_OFFSET0_1 + addr_offset_vdin1;
+		MATRIXI_PRE_OFFSET2 = VDIN1_HDR2_MATRIXI_PRE_OFFSET2 + addr_offset_vdin1;
+		MATRIXI_CLIP = VDIN1_HDR2_MATRIXI_CLIP + addr_offset_vdin1;
+		MATRIXI_EN_CTRL = VDIN1_HDR2_MATRIXI_EN_CTRL + addr_offset_vdin1;
 
-		MATRIXO_COEF00_01 = VDIN1_HDR2_MATRIXO_COEF00_01;
-		MATRIXO_COEF00_01 = VDIN1_HDR2_MATRIXO_COEF00_01;
-		MATRIXO_COEF02_10 = VDIN1_HDR2_MATRIXO_COEF02_10;
-		MATRIXO_COEF11_12 = VDIN1_HDR2_MATRIXO_COEF11_12;
-		MATRIXO_COEF20_21 = VDIN1_HDR2_MATRIXO_COEF20_21;
-		MATRIXO_COEF22 = VDIN1_HDR2_MATRIXO_COEF22;
-		MATRIXO_COEF30_31 = VDIN1_HDR2_MATRIXO_COEF30_31;
-		MATRIXO_COEF32_40 = VDIN1_HDR2_MATRIXO_COEF32_40;
-		MATRIXO_COEF41_42 = VDIN1_HDR2_MATRIXO_COEF41_42;
-		MATRIXO_OFFSET0_1 = VDIN1_HDR2_MATRIXO_OFFSET0_1;
-		MATRIXO_OFFSET2 = VDIN1_HDR2_MATRIXO_OFFSET2;
-		MATRIXO_PRE_OFFSET0_1 = VDIN1_HDR2_MATRIXO_PRE_OFFSET0_1;
-		MATRIXO_PRE_OFFSET2 = VDIN1_HDR2_MATRIXO_PRE_OFFSET2;
-		MATRIXO_CLIP = VDIN1_HDR2_MATRIXO_CLIP;
-		MATRIXO_EN_CTRL = VDIN1_HDR2_MATRIXO_EN_CTRL;
+		MATRIXO_COEF00_01 = VDIN1_HDR2_MATRIXO_COEF00_01 + addr_offset_vdin1;
+		MATRIXO_COEF00_01 = VDIN1_HDR2_MATRIXO_COEF00_01 + addr_offset_vdin1;
+		MATRIXO_COEF02_10 = VDIN1_HDR2_MATRIXO_COEF02_10 + addr_offset_vdin1;
+		MATRIXO_COEF11_12 = VDIN1_HDR2_MATRIXO_COEF11_12 + addr_offset_vdin1;
+		MATRIXO_COEF20_21 = VDIN1_HDR2_MATRIXO_COEF20_21 + addr_offset_vdin1;
+		MATRIXO_COEF22 = VDIN1_HDR2_MATRIXO_COEF22 + addr_offset_vdin1;
+		MATRIXO_COEF30_31 = VDIN1_HDR2_MATRIXO_COEF30_31 + addr_offset_vdin1;
+		MATRIXO_COEF32_40 = VDIN1_HDR2_MATRIXO_COEF32_40 + addr_offset_vdin1;
+		MATRIXO_COEF41_42 = VDIN1_HDR2_MATRIXO_COEF41_42 + addr_offset_vdin1;
+		MATRIXO_OFFSET0_1 = VDIN1_HDR2_MATRIXO_OFFSET0_1 + addr_offset_vdin1;
+		MATRIXO_OFFSET2 = VDIN1_HDR2_MATRIXO_OFFSET2 + addr_offset_vdin1;
+		MATRIXO_PRE_OFFSET0_1 = VDIN1_HDR2_MATRIXO_PRE_OFFSET0_1 + addr_offset_vdin1;
+		MATRIXO_PRE_OFFSET2 = VDIN1_HDR2_MATRIXO_PRE_OFFSET2 + addr_offset_vdin1;
+		MATRIXO_CLIP = VDIN1_HDR2_MATRIXO_CLIP + addr_offset_vdin1;
+		MATRIXO_EN_CTRL = VDIN1_HDR2_MATRIXO_EN_CTRL + addr_offset_vdin1;
 
-		CGAIN_OFFT = VDIN1_HDR2_CGAIN_OFFT;
-		CGAIN_COEF0 = VDIN1_HDR2_CGAIN_COEF0;
-		CGAIN_COEF1 = VDIN1_HDR2_CGAIN_COEF1;
-		ADPS_CTRL = VDIN1_HDR2_ADPS_CTRL;
-		ADPS_ALPHA0 = VDIN1_HDR2_ADPS_ALPHA0;
-		ADPS_ALPHA1 = VDIN1_HDR2_ADPS_ALPHA1;
-		ADPS_BETA0 = VDIN1_HDR2_ADPS_BETA0;
-		ADPS_BETA1 = VDIN1_HDR2_ADPS_BETA1;
-		ADPS_BETA2 = VDIN1_HDR2_ADPS_BETA2;
-		ADPS_COEF0 = VDIN1_HDR2_ADPS_COEF0;
-		ADPS_COEF1 = VDIN1_HDR2_ADPS_COEF1;
-		GMUT_CTRL = VDIN1_HDR2_GMUT_CTRL;
-		GMUT_COEF0 = VDIN1_HDR2_GMUT_COEF0;
-		GMUT_COEF1 = VDIN1_HDR2_GMUT_COEF1;
-		GMUT_COEF2 = VDIN1_HDR2_GMUT_COEF2;
-		GMUT_COEF3 = VDIN1_HDR2_GMUT_COEF3;
-		GMUT_COEF4 = VDIN1_HDR2_GMUT_COEF4;
+		CGAIN_OFFT = VDIN1_HDR2_CGAIN_OFFT + addr_offset_vdin1;
+		CGAIN_COEF0 = VDIN1_HDR2_CGAIN_COEF0 + addr_offset_vdin1;
+		CGAIN_COEF1 = VDIN1_HDR2_CGAIN_COEF1 + addr_offset_vdin1;
+		ADPS_CTRL = VDIN1_HDR2_ADPS_CTRL + addr_offset_vdin1;
+		ADPS_ALPHA0 = VDIN1_HDR2_ADPS_ALPHA0 + addr_offset_vdin1;
+		ADPS_ALPHA1 = VDIN1_HDR2_ADPS_ALPHA1 + addr_offset_vdin1;
+		ADPS_BETA0 = VDIN1_HDR2_ADPS_BETA0 + addr_offset_vdin1;
+		ADPS_BETA1 = VDIN1_HDR2_ADPS_BETA1 + addr_offset_vdin1;
+		ADPS_BETA2 = VDIN1_HDR2_ADPS_BETA2 + addr_offset_vdin1;
+		ADPS_COEF0 = VDIN1_HDR2_ADPS_COEF0 + addr_offset_vdin1;
+		ADPS_COEF1 = VDIN1_HDR2_ADPS_COEF1 + addr_offset_vdin1;
+		GMUT_CTRL = VDIN1_HDR2_GMUT_CTRL + addr_offset_vdin1;
+		GMUT_COEF0 = VDIN1_HDR2_GMUT_COEF0 + addr_offset_vdin1;
+		GMUT_COEF1 = VDIN1_HDR2_GMUT_COEF1 + addr_offset_vdin1;
+		GMUT_COEF2 = VDIN1_HDR2_GMUT_COEF2 + addr_offset_vdin1;
+		GMUT_COEF3 = VDIN1_HDR2_GMUT_COEF3 + addr_offset_vdin1;
+		GMUT_COEF4 = VDIN1_HDR2_GMUT_COEF4 + addr_offset_vdin1;
 
-		hdr_ctrl = VDIN1_HDR2_CTRL;
+		hdr_ctrl = VDIN1_HDR2_CTRL + addr_offset_vdin1;
 		vpp_sel = 0xff;
 		/* hdr_clk_gate = VDIN1_HDR2_CLK_GATE; */
 	}
@@ -3406,6 +3408,7 @@ void set_eotf_lut(enum hdr_module_sel module_sel,
 	unsigned int addr_offset_osd1 = 0;
 	unsigned int addr_offset_vd1 = 0;
 	unsigned int addr_offset_vd2 = 0;
+	unsigned int addr_offset_vdin1 = 0;
 	unsigned int lut_size = HDR2_EOTF_LUT_SIZE;
 
 	if (chip_type_id == chip_s7d ||
@@ -3432,6 +3435,7 @@ void set_eotf_lut(enum hdr_module_sel module_sel,
 		addr_offset_vd2 = 0x2a30;
 		addr_offset_osd1 = 0xa0;
 		lut_size = HDR2_EOTF_LUT_SIZE_NEW;
+		addr_offset_vdin1 = 0x12a0;
 	}
 
 	if (vpp_index == VPP_TOP1 &&
@@ -3479,9 +3483,9 @@ void set_eotf_lut(enum hdr_module_sel module_sel,
 		hdr_ctrl = VDIN0_HDR2_CTRL;
 		vpp_sel = 0xff;
 	} else if (module_sel == VDIN1_HDR) {
-		eotf_lut_addr_port = VDIN1_EOTF_LUT_ADDR_PORT;
-		eotf_lut_data_port = VDIN1_EOTF_LUT_DATA_PORT;
-		hdr_ctrl = VDIN1_HDR2_CTRL;
+		eotf_lut_addr_port = VDIN1_EOTF_LUT_ADDR_PORT + addr_offset_vdin1;
+		eotf_lut_data_port = VDIN1_EOTF_LUT_DATA_PORT + addr_offset_vdin1;
+		hdr_ctrl = VDIN1_HDR2_CTRL + addr_offset_vdin1;
 		vpp_sel = 0xff;
 	}
 
@@ -3518,6 +3522,7 @@ void set_ootf_lut(enum hdr_module_sel module_sel,
 	unsigned int addr_offset_osd1 = 0;
 	unsigned int addr_offset_vd1 = 0;
 	unsigned int addr_offset_vd2 = 0;
+	unsigned int addr_offset_vdin1 = 0;
 
 	if (chip_type_id == chip_s7d ||
 		chip_type_id == chip_s6)
@@ -3540,6 +3545,7 @@ void set_ootf_lut(enum hdr_module_sel module_sel,
 		addr_offset_vd1 = 0x2a00;
 		addr_offset_vd2 = 0x2a30;
 		addr_offset_osd1 = 0xa0;
+		addr_offset_vdin1 = 0x12a0;
 	}
 
 	if (vpp_index == VPP_TOP1 &&
@@ -3588,9 +3594,9 @@ void set_ootf_lut(enum hdr_module_sel module_sel,
 		hdr_ctrl = VDIN0_HDR2_CTRL;
 		vpp_sel = 0xff;
 	} else if (module_sel == VDIN1_HDR) {
-		ootf_lut_addr_port = VDIN1_OGAIN_LUT_ADDR_PORT;
-		ootf_lut_data_port = VDIN1_OGAIN_LUT_DATA_PORT;
-		hdr_ctrl = VDIN1_HDR2_CTRL;
+		ootf_lut_addr_port = VDIN1_OGAIN_LUT_ADDR_PORT + addr_offset_vdin1;
+		ootf_lut_data_port = VDIN1_OGAIN_LUT_DATA_PORT + addr_offset_vdin1;
+		hdr_ctrl = VDIN1_HDR2_CTRL + addr_offset_vdin1;
 		vpp_sel = 0xff;
 	}
 
@@ -3630,6 +3636,7 @@ void set_oetf_lut(enum hdr_module_sel module_sel,
 	unsigned int addr_offset_osd1 = 0;
 	unsigned int addr_offset_vd1 = 0;
 	unsigned int addr_offset_vd2 = 0;
+	unsigned int addr_offset_vdin1 = 0;
 
 	if (chip_type_id == chip_s7d ||
 		chip_type_id == chip_s6)
@@ -3652,6 +3659,7 @@ void set_oetf_lut(enum hdr_module_sel module_sel,
 		addr_offset_vd1 = 0x2a00;
 		addr_offset_vd2 = 0x2a30;
 		addr_offset_osd1 = 0xa0;
+		addr_offset_vdin1 = 0x12a0;
 	}
 
 	if (vpp_index == VPP_TOP1 &&
@@ -3700,9 +3708,9 @@ void set_oetf_lut(enum hdr_module_sel module_sel,
 		hdr_ctrl = VDIN0_HDR2_CTRL;
 		vpp_sel = 0xff;
 	} else if (module_sel == VDIN1_HDR) {
-		oetf_lut_addr_port = VDIN1_OETF_LUT_ADDR_PORT;
-		oetf_lut_data_port = VDIN1_OETF_LUT_DATA_PORT;
-		hdr_ctrl = VDIN1_HDR2_CTRL;
+		oetf_lut_addr_port = VDIN1_OETF_LUT_ADDR_PORT + addr_offset_vdin1;
+		oetf_lut_data_port = VDIN1_OETF_LUT_DATA_PORT + addr_offset_vdin1;
+		hdr_ctrl = VDIN1_HDR2_CTRL + addr_offset_vdin1;
 		vpp_sel = 0xff;
 	}
 
@@ -3749,6 +3757,7 @@ void set_oetf_lut_by_type(enum hdr_module_sel module_sel,
 	unsigned int addr_offset_osd1 = 0;
 	unsigned int addr_offset_vd1 = 0;
 	unsigned int addr_offset_vd2 = 0;
+	unsigned int addr_offset_vdin1 = 0;
 
 	if (chip_type_id == chip_s7d ||
 		chip_type_id == chip_s6)
@@ -3771,6 +3780,7 @@ void set_oetf_lut_by_type(enum hdr_module_sel module_sel,
 		addr_offset_vd1 = 0x2a00;
 		addr_offset_vd2 = 0x2a30;
 		addr_offset_osd1 = 0xa0;
+		addr_offset_vdin1 = 0x12a0;
 	}
 
 	if (vpp_index == VPP_TOP1 &&
@@ -3811,8 +3821,8 @@ void set_oetf_lut_by_type(enum hdr_module_sel module_sel,
 		oetf_lut_data_port = VDIN0_OETF_LUT_DATA_PORT;
 		vpp_sel = 0xff;
 	} else if (module_sel == VDIN1_HDR) {
-		oetf_lut_addr_port = VDIN1_OETF_LUT_ADDR_PORT;
-		oetf_lut_data_port = VDIN1_OETF_LUT_DATA_PORT;
+		oetf_lut_addr_port = VDIN1_OETF_LUT_ADDR_PORT + addr_offset_vdin1;
+		oetf_lut_data_port = VDIN1_OETF_LUT_DATA_PORT + addr_offset_vdin1;
 		vpp_sel = 0xff;
 	}
 
@@ -3858,6 +3868,7 @@ void set_c_gain(enum hdr_module_sel module_sel,
 	unsigned int addr_offset_osd1 = 0;
 	unsigned int addr_offset_vd1 = 0;
 	unsigned int addr_offset_vd2 = 0;
+	unsigned int addr_offset_vdin1 = 0;
 
 	if (chip_type_id == chip_s7d ||
 		chip_type_id == chip_s6)
@@ -3880,6 +3891,7 @@ void set_c_gain(enum hdr_module_sel module_sel,
 		addr_offset_vd1 = 0x2a00;
 		addr_offset_vd2 = 0x2a30;
 		addr_offset_osd1 = 0xa0;
+		addr_offset_vdin1 = 0x12a0;
 	}
 
 	if (vpp_index == VPP_TOP1 &&
@@ -3936,10 +3948,10 @@ void set_c_gain(enum hdr_module_sel module_sel,
 		cgain_coef1 = VDIN0_HDR2_CGAIN_COEF1;
 		vpp_sel = 0xff;
 	} else if (module_sel == VDIN1_HDR) {
-		cgain_lut_addr_port = VDIN1_CGAIN_LUT_ADDR_PORT;
-		cgain_lut_data_port = VDIN1_CGAIN_LUT_DATA_PORT;
-		hdr_ctrl = VDIN1_HDR2_CTRL;
-		cgain_coef1 = VDIN1_HDR2_CGAIN_COEF1;
+		cgain_lut_addr_port = VDIN1_CGAIN_LUT_ADDR_PORT + addr_offset_vdin1;
+		cgain_lut_data_port = VDIN1_CGAIN_LUT_DATA_PORT + addr_offset_vdin1;
+		hdr_ctrl = VDIN1_HDR2_CTRL + addr_offset_vdin1;
+		cgain_coef1 = VDIN1_HDR2_CGAIN_COEF1 + addr_offset_vdin1;
 		vpp_sel = 0xff;
 	}
 
@@ -4051,6 +4063,7 @@ void set_ootf_lut_1(enum hdr_module_sel module_sel,
 	unsigned int ootf_lut1_addr_port = 0;
 	unsigned int ootf_lut1_data_port = 0;
 	unsigned int hdr_adps_ctrl = 0;
+	unsigned int addr_offset_vdin1 = 0;
 
 	if (chip_type_id == chip_s7d)
 		addr_offset_osd2 = 0x500;
@@ -4072,6 +4085,7 @@ void set_ootf_lut_1(enum hdr_module_sel module_sel,
 		addr_offset_vd1 = 0x2a00;
 		addr_offset_vd2 = 0x2a30;
 		addr_offset_osd1 = 0xa0;
+		addr_offset_vdin1 = 0x12a0;
 	}
 
 	if (vpp_index == VPP_TOP1 &&
@@ -4129,9 +4143,9 @@ void set_ootf_lut_1(enum hdr_module_sel module_sel,
 		hdr_ctrl = VDIN0_HDR2_CTRL;
 		vpp_sel = 0xff;
 	} else if (module_sel == VDIN1_HDR) {
-		ootf_lut_addr_port = VDIN1_OGAIN_LUT_ADDR_PORT;
-		ootf_lut_data_port = VDIN1_OGAIN_LUT_DATA_PORT;
-		hdr_ctrl = VDIN1_HDR2_CTRL;
+		ootf_lut_addr_port = VDIN1_OGAIN_LUT_ADDR_PORT + addr_offset_vdin1;
+		ootf_lut_data_port = VDIN1_OGAIN_LUT_DATA_PORT + addr_offset_vdin1;
+		hdr_ctrl = VDIN1_HDR2_CTRL + addr_offset_vdin1;
 		vpp_sel = 0xff;
 	}
 

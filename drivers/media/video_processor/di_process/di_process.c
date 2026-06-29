@@ -1313,7 +1313,7 @@ static int di_process_init(struct di_process_dev *dev)
 	dev->di_module_bypass = false;
 	dev->first_out = false;
 	dev->q_dummy_frame_done = false;
-	dev->last_frame_bypass = false;
+	dev->last_frame_bypass = true;
 	dev->cur_is_i = false;
 	dev->last_buf_mgr = NULL;
 	dev->last_file = NULL;
@@ -1513,6 +1513,11 @@ static bool check_need_do_di(struct di_process_dev *dev, struct vframe_s *vf)
 	/*low latency mode no need do di*/
 	if (vf->fence) {
 		dp_print(dev->index, PRINT_OTHER, "low latency mode,no need do di.\n");
+		need_do_di = false;
+	}
+
+	if (dev->index >= 1 && !(vf->type & VIDTYPE_INTERLACE)) {
+		dp_print(dev->index, PRINT_OTHER, "pip p source, no need do di.\n");
 		need_do_di = false;
 	}
 

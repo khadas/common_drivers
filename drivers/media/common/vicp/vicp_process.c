@@ -2881,8 +2881,8 @@ int  vicp_process(struct vicp_data_config_s *data_config)
 		vicp_print(VICP_ERROR, "vicp task failed.\n");
 
 	vicp_process_reset();
-	mutex_unlock(&vicp_mutex);
 	vicp_runtime_pwr(0);
+	mutex_unlock(&vicp_mutex);
 
 	return  0;
 }

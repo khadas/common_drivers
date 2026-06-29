@@ -649,6 +649,7 @@ static void choose_v2d_device(struct v2d_dev *dev,
 	int count = 0;
 	int i = 0;
 	bool video_need_rotate = false;
+	bool check_use_vicp = true;
 
 	if (IS_ERR_OR_NULL(dev) || IS_ERR_OR_NULL(received_frames)) {
 		v2d_print(dev->index, PRINT_ERROR, "%s: invalid param.\n", __func__);
@@ -656,6 +657,11 @@ static void choose_v2d_device(struct v2d_dev *dev,
 		return;
 	}
 
+	if (input_vf && (input_vf->height >= 2560 || input_vf->compHeight >= 2560)) {
+		v2d_print(dev->index, PRINT_OTHER, "%s: height is too big %d %d.\n",
+			__func__, input_vf->height, input_vf->compHeight);
+		check_use_vicp = false;
+	}
 	frame_transform = received_frames->frames_info.input_buffer[0].transform;
 	count = received_frames->frames_info.frame_count;
 
@@ -694,7 +700,7 @@ static void choose_v2d_device(struct v2d_dev *dev,
 	if (v2d_dev_choice == COMPOSER_WITH_DEFAULT) {
 		if (check_dewarp_status(input_vf, count, dev->work_mode, dev->index))
 			dev->dev_choice = COMPOSER_WITH_DEWARP;
-		else if (check_vicp_status(input_vf, dev->work_mode, dev->index))
+		else if (check_vicp_status(input_vf, dev->work_mode, dev->index) && check_use_vicp)
 			dev->dev_choice = COMPOSER_WITH_VICP;
 		else
 			dev->dev_choice = COMPOSER_WITH_GE2D;
@@ -703,7 +709,7 @@ static void choose_v2d_device(struct v2d_dev *dev,
 			check_dewarp_status(input_vf, count, dev->work_mode, dev->index))
 			dev->dev_choice = COMPOSER_WITH_DEWARP;
 		else if (v2d_dev_choice == COMPOSER_WITH_VICP &&
-			check_vicp_status(input_vf, dev->work_mode, dev->index))
+			check_vicp_status(input_vf, dev->work_mode, dev->index) && check_use_vicp)
 			dev->dev_choice = COMPOSER_WITH_VICP;
 		else
 			dev->dev_choice = COMPOSER_WITH_GE2D;
@@ -996,6 +1002,10 @@ static void set_output_buffer_area(struct v2d_dev *dev, struct frames_info_t *fr
 			frames_info->out_buffer.crop_x = 0;
 			frames_info->out_buffer.crop_h = src_w;
 			frames_info->out_buffer.crop_w = src_h;
+			frames_info->out_buffer.dst_x = vframe_info_cur->dst_x;
+			frames_info->out_buffer.dst_y = vframe_info_cur->dst_y;
+			frames_info->out_buffer.dst_w = vframe_info_cur->dst_w;
+			frames_info->out_buffer.dst_h = vframe_info_cur->dst_h;
 		} else {
 			out_crop[0] = area_bound.min_top * dev->buf_width / dev->vinfo_w;
 			out_crop[1] = area_bound.min_left * dev->buf_height / dev->vinfo_h;
@@ -1009,14 +1019,13 @@ static void set_output_buffer_area(struct v2d_dev *dev, struct frames_info_t *fr
 				out_crop[0];
 			frames_info->out_buffer.crop_w = dev->buf_width - out_crop[3] -
 				out_crop[1];
+			frames_info->out_buffer.dst_x = received_frame->output_axis.min_left;
+			frames_info->out_buffer.dst_y = received_frame->output_axis.min_top;
+			frames_info->out_buffer.dst_w = received_frame->output_axis.max_right -
+				received_frame->output_axis.min_left - 1;
+			frames_info->out_buffer.dst_h = received_frame->output_axis.max_bottom -
+				received_frame->output_axis.min_top - 1;
 		}
-
-		frames_info->out_buffer.dst_x = received_frame->output_axis.min_left;
-		frames_info->out_buffer.dst_y = received_frame->output_axis.min_top;
-		frames_info->out_buffer.dst_w = received_frame->output_axis.max_right -
-			received_frame->output_axis.min_left - 1;
-		frames_info->out_buffer.dst_h = received_frame->output_axis.max_bottom -
-			received_frame->output_axis.min_top - 1;
 	} else {
 		v2d_print(dev->index, PRINT_DEWARP, "dewarp process out_buffer crop.\n");
 		if (src_vf)

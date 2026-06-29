@@ -14,7 +14,6 @@
 #include <linux/string.h>
 #include <linux/timer.h>
 #include <linux/workqueue.h>
-#include <linux/extcon-provider.h>
 #include <sound/jack.h>
 #include <sound/soc.h>
 #include <sound/soc-dai.h>
@@ -24,6 +23,7 @@
 #include <linux/amlogic/pm.h>
 #endif
 #include "card.h"
+#include "jack_detect.h"
 
 #include "effects.h"
 #include "iomap.h"
@@ -92,143 +92,6 @@ static const char * const audio_output[] = {
 };
 #endif
 
-/*the same as "AUDIO HAL FORMAT" in audiohal*/
-enum audio_hal_format {
-	TYPE_PCM = 0,
-	TYPE_DTS_EXPRESS = 1,
-	TYPE_AC3 = 2,
-	TYPE_DTS = 3,
-	TYPE_EAC3 = 4,
-	TYPE_DTS_HD = 5,
-	TYPE_MULTI_PCM = 6,
-	TYPE_TRUE_HD = 7,
-	TYPE_DTS_HD_MA = 8,
-	TYPE_PCM_HIGH_SR = 9,
-	TYPE_AC4 = 10,
-	TYPE_MAT = 11,
-	TYPE_DDP_ATMOS = 12,
-	TYPE_TRUE_HD_ATMOS = 13,
-	TYPE_MAT_ATMOS = 14,
-	TYPE_AC4_ATMOS = 15,
-	TYPE_DTS_HP = 16,
-	TYPE_DDP_ATMOS_PROMPT_ON_ATMOS = 17,
-	TYPE_TRUE_HD_ATMOS_PROMPT_ON_ATMOS = 18,
-	TYPE_MAT_ATMOS_PROMPT_ON_ATMOS = 19,
-	TYPE_AC4_ATMOS_PROMPT_ON_ATMOS = 20,
-	TYPE_AAC  = 21,
-	TYPE_HEAAC = 22,
-	TYPE_DTSX = 23,
-	TYPE_MPEGH = 24,
-	TYPE_MPEGH_ASI_UPDATE = 25,
-	TYPE_MPEGH_CLOSE = 26,
-	TYPE_NOT_SUPPORT = 27,
-};
-
-#ifdef CONFIG_AMLOGIC_AUDIO_CUT
-enum audio_digital_mode {
-	AML_HAL_PCM = 0,
-	AML_HAL_DD = 1,
-	AML_HAL_AUTO = 2,
-	AML_HAL_BYPASS = 3,
-	AML_HAL_DDP = 4,
-};
-
-enum audio_output_select {
-	CVBS_OUTPUT = 0,
-	HDMI_OUTPUT = 1,
-	SPDIF_OUTPUT = 2,
-};
-
-#endif
-
-struct aml_jack {
-	struct snd_soc_jack jack;
-	struct snd_soc_jack_pin pin;
-	struct snd_soc_jack_gpio gpio;
-};
-
-struct aml_card_data {
-	struct snd_soc_card snd_card;
-	struct aml_dai_props {
-		/* sync with android audio hal,
-		 * dai link is used for which output,
-		 */
-		const char *suffix_name;
-
-		struct aml_dai cpu_dai;
-		struct aml_dai codec_dai;
-		struct snd_soc_dai_link_component cpus;   /* single cpu */
-		struct snd_soc_dai_link_component codecs; /* single codec */
-		struct snd_soc_dai_link_component platforms;
-		unsigned int mclk_fs;
-	} *dai_props;
-	unsigned int mclk_fs;
-	struct aml_jack hp_jack;
-	struct aml_jack mic_jack;
-	struct snd_soc_dai_link *dai_link;
-	struct gpio_desc *spk_mute;
-	bool spk_mute_flag;
-	struct gpio_desc *avout_mute_desc;
-	struct timer_list timer;
-	struct work_struct work;
-	struct work_struct init_work;
-	int hp_last_state;
-	int hp_cur_state;
-	int hp_det_status;
-	int hp_detect_flag;
-	bool hp_det_enable;
-	unsigned long hp_det_flags;
-	int micphone_last_state;
-	int micphone_cur_state;
-	int micphone_det_status;
-	int mic_detect_flag;
-	bool mic_det_enable;
-	bool av_mute_enable;
-	int irq_exception64;
-	enum audio_hal_format hal_fmt;
-	/* for I2S to HDMI output audio type */
-	enum aud_codec_types hdmi_audio_type;
-	enum hdmitx_src hdmitx_src;
-	int i2s_to_hdmitx_mask;
-
-#ifdef CONFIG_AMLOGIC_DPTX
-	enum aud_codec_types dp_audio_type;
-	enum hdmitx_src dp_tx_src;
-	int i2s_to_dp_tx_mask;
-#endif
-	int ai_sort_ret;
-#ifdef CONFIG_AMLOGIC_AUDIO_CUT
-	enum audio_digital_mode dgt_mod;
-	int drc_control;
-	enum audio_output_select output_sel;
-#endif
-	struct task_struct *thread;
-	int gpio_set_flag;
-	int multi_codec;
-	wait_queue_head_t wq;
-	int suspend_flag;
-	bool spk_mute_enable;
-	int hp_mute_flag;
-#ifdef CONFIG_AMLOGIC_MODIFY
-	struct notifier_block notifier;
-#endif
-};
-
-#define aml_priv_to_dev(priv) ((priv)->snd_card.dev)
-#define aml_priv_to_link(priv, i) ((priv)->snd_card.dai_link + (i))
-#define aml_priv_to_props(priv, i) ((priv)->dai_props + (i))
-#define aml_card_to_priv(card) \
-	(container_of(card, struct aml_card_data, snd_card))
-
-#define DAI	"sound-dai"
-#define CELL	"#sound-dai-cells"
-#define PREFIX	"aml-audio-card,"
-
-#define aml_card_init_hp(card, sjack, prefix)\
-	aml_card_init_jack(card, sjack, 1, prefix)
-#define aml_card_init_mic(card, sjack, prefix)\
-	aml_card_init_jack(card, sjack, 0, prefix)
-
 enum hdmitx_src get_hdmitx_audio_src(struct snd_soc_card *card)
 {
 	struct aml_card_data *priv = aml_card_to_priv(card);
@@ -272,19 +135,6 @@ int get_dptx_i2s_mask(struct snd_soc_card *card)
 	return priv->i2s_to_dp_tx_mask;
 }
 #endif
-
-static const unsigned int headphone_cable[] = {
-	EXTCON_JACK_HEADPHONE,
-	EXTCON_NONE,
-};
-
-static const unsigned int microphone_cable[] = {
-	EXTCON_JACK_MICROPHONE,
-	EXTCON_NONE,
-};
-
-struct extcon_dev *audio_extcon_headphone;
-struct extcon_dev *audio_extcon_microphone;
 
 static const struct soc_enum audio_hal_format_enum =
 	SOC_ENUM_SINGLE(SND_SOC_NOPM, 0, ARRAY_SIZE(audio_format),
@@ -802,269 +652,8 @@ static const struct snd_kcontrol_new snd_user_controls[] = {
 			aml_audio_hal_ai_sort_set_int),
 };
 
-static void jack_audio_start_timer(struct aml_card_data *card_data,
-				  unsigned long delay)
-{
-	card_data->timer.expires = jiffies + delay;
-	add_timer(&card_data->timer);
-}
-
-static void jack_audio_stop_timer(struct aml_card_data *card_data)
-{
-	del_timer_sync(&card_data->timer);
-	cancel_work_sync(&card_data->work);
-}
-
-static void jack_timer_func(struct timer_list *t)
-{
-	struct aml_card_data *card_data = from_timer(card_data, t, timer);
-	unsigned long delay = msecs_to_jiffies(150);
-
-	schedule_work(&card_data->work);
-	mod_timer(&card_data->timer, jiffies + delay);
-}
-
-static int jack_audio_hp_detect(struct aml_card_data *card_data)
-{
-	int loop_num = 0;
-	int change_cnt = 0;
-
-	card_data->hp_cur_state =
-		gpiod_get_value_cansleep(card_data->hp_jack.gpio.desc);
-	if (card_data->hp_last_state != card_data->hp_cur_state) {
-		while (loop_num < 5) {
-			card_data->hp_cur_state =
-				gpiod_get_value_cansleep(card_data->hp_jack.gpio.desc);
-
-			if (card_data->hp_last_state != card_data->hp_cur_state)
-				change_cnt++;
-			else
-				change_cnt = 0;
-
-			msleep_interruptible(50);
-			loop_num = loop_num + 1;
-		}
-		if (change_cnt >= 5) {
-			card_data->hp_last_state = card_data->hp_cur_state;
-			card_data->hp_det_status = card_data->hp_last_state;
-		}
-		return card_data->hp_det_status;
-	}
-	return -1;
-}
-
-static int jack_audio_micphone_detect(struct aml_card_data *card_data)
-{
-	int loop_num = 0;
-	int change_cnt = 0;
-
-	card_data->micphone_cur_state =
-		gpiod_get_value_cansleep(card_data->mic_jack.gpio.desc);
-	if (card_data->micphone_last_state != card_data->micphone_cur_state) {
-		while (loop_num < 5) {
-			card_data->micphone_cur_state =
-				gpiod_get_value_cansleep(card_data->mic_jack.gpio.desc);
-			if (card_data->micphone_last_state !=
-				card_data->micphone_cur_state)
-				change_cnt++;
-			else
-				change_cnt = 0;
-
-			msleep_interruptible(50);
-			loop_num = loop_num + 1;
-		}
-		if (change_cnt >= 5) {
-			card_data->micphone_last_state =
-				card_data->micphone_cur_state;
-			card_data->micphone_det_status =
-				card_data->micphone_last_state;
-		}
-		return card_data->micphone_det_status;
-	}
-	return -1;
-}
-
-static void jack_work_func(struct work_struct *work)
-{
-	struct aml_card_data *card_data = NULL;
-	int status = SND_JACK_HEADPHONE;
-	int flag = 0;
-
-	card_data = container_of(work, struct aml_card_data, work);
-
-	if (card_data->hp_det_enable == 1) {
-		flag = jack_audio_hp_detect(card_data);
-		if (flag == -1)
-			return;
-
-		if (card_data->hp_detect_flag != flag) {
-			card_data->hp_detect_flag = flag;
-			if (flag) {
-				extcon_set_state_sync(audio_extcon_headphone,
-					EXTCON_JACK_HEADPHONE, 1);
-				snd_soc_jack_report(&card_data->hp_jack.jack,
-					1, SND_JACK_HEADPHONE);
-			} else {
-				extcon_set_state_sync(audio_extcon_headphone,
-					EXTCON_JACK_HEADPHONE, 0);
-				snd_soc_jack_report(&card_data->hp_jack.jack,
-					0, SND_JACK_HEADPHONE);
-			}
-		}
-	}
-	if (card_data->mic_det_enable == 1) {
-		flag = jack_audio_micphone_detect(card_data);
-		if (flag == -1)
-			return;
-		if (card_data->mic_detect_flag != flag) {
-			card_data->mic_detect_flag = flag;
-
-			if (flag) {
-				extcon_set_state_sync(audio_extcon_microphone,
-					EXTCON_JACK_MICROPHONE, 1);
-				snd_soc_jack_report(&card_data->mic_jack.jack,
-					status, SND_JACK_MICROPHONE);
-				audio_send_uevent(card_data->snd_card.dev,
-					MICROPHONE_DETECTION_EVENT, 1);
-			} else {
-				extcon_set_state_sync(audio_extcon_microphone,
-					EXTCON_JACK_MICROPHONE, 0);
-				snd_soc_jack_report(&card_data->mic_jack.jack,
-					0, SND_JACK_MICROPHONE);
-				audio_send_uevent(card_data->snd_card.dev,
-					MICROPHONE_DETECTION_EVENT, 0);
-			}
-		}
-	}
-}
-
-static int aml_card_init_jack(struct snd_soc_card *card,
-				      struct aml_jack *sjack,
-				      int is_hp, char *prefix)
-{
-	struct aml_card_data *priv = aml_card_to_priv(card);
-	struct device *dev = card->dev;
-	char *pin_name;
-	char *gpio_name;
-	int mask;
-	struct gpio_desc *det;
-
-	if (is_hp) {
-		pin_name	= "Headphones";
-		gpio_name	= "Headphone detection";
-		mask		= SND_JACK_HEADPHONE;
-
-		det = devm_gpiod_get(dev, "hp-det", GPIOD_ASIS);
-		if (IS_ERR(det)) {
-			priv->hp_det_enable = 0;
-			return -1;
-		}
-		priv->hp_det_enable = 1;
-		pr_info("find headphone detection pin success! hp_det_flags:%ld\n",
-				priv->hp_det_flags);
-	} else {
-		pin_name	= "Mic Jack";
-		gpio_name	= "Mic detection";
-		mask		= SND_JACK_MICROPHONE;
-
-		det = devm_gpiod_get(dev, "mic-det", GPIOD_ASIS);
-		if (IS_ERR(det)) {
-			priv->mic_det_enable = 0;
-			return -1;
-		}
-		priv->mic_det_enable = 1;
-	}
-
-	if (!IS_ERR(det)) {
-		int state;
-
-		sjack->pin.pin		= pin_name;
-		sjack->pin.mask		= mask;
-
-		sjack->gpio.name	= gpio_name;
-		sjack->gpio.report	= mask;
-		sjack->gpio.desc	= det;
-		sjack->gpio.invert	= gpiod_is_active_low(det);
-		sjack->gpio.debounce_time = 150;
-
-		gpiod_direction_input(det);
-		state = gpiod_set_pull(det, GPIOD_PULL_DIS);
-		if (state)
-			pr_err("set gpiod pull failed, ret %d\n", state);
-
-		snd_soc_card_jack_new(card, pin_name, mask,
-					 &sjack->jack);
-	} else {
-		pr_info("detect gpio is invalid\n");
-	}
-
-	return 0;
-}
-
-static void audio_jack_detect(struct aml_card_data *card_data)
-{
-	timer_setup(&card_data->timer, jack_timer_func, 0);
-
-	INIT_WORK(&card_data->work, jack_work_func);
-	jack_audio_start_timer(card_data,
-			msecs_to_jiffies(2500));
-}
-
-static void audio_extcon_register(struct aml_card_data *priv,
-	struct device *dev)
-{
-	struct extcon_dev *edev;
-	int ret;
-
-	if (priv->hp_det_enable == 1) {
-		/*audio extcon headphone*/
-		edev = devm_extcon_dev_allocate(dev, headphone_cable);
-		if (IS_ERR(edev)) {
-			pr_info("failed to allocate audio extcon headphone\n");
-			return;
-		}
-		/*
-		 * edev->dev.parent = dev;
-		 * edev->name = "audio_extcon_headphone";
-		 * dev_set_name(&edev->dev, "headphone");
-		 */
-		ret = devm_extcon_dev_register(dev, edev);
-		if (ret < 0) {
-			pr_info("failed to register audio extcon headphone\n");
-			return;
-		}
-		audio_extcon_headphone = edev;
-	}
-	if (priv->mic_det_enable == 1) {
-		/*audio extcon microphone*/
-		edev = devm_extcon_dev_allocate(dev, microphone_cable);
-		if (IS_ERR(edev)) {
-			pr_info("failed to allocate audio extcon microphone\n");
-			return;
-		}
-
-		/*
-		 * edev->dev.parent = dev;
-		 * edev->name = "audio_extcon_microphone";
-		 * dev_set_name(&edev->dev, "microphone");
-		 */
-		ret = devm_extcon_dev_register(dev, edev);
-		if (ret < 0) {
-			pr_info("failed to register audio extcon microphone\n");
-			return;
-		}
-		audio_extcon_microphone = edev;
-	}
-}
-
-static void aml_card_remove_jack(struct aml_jack *sjack)
-{
-	if (IS_ERR(sjack->gpio.desc))
-		snd_soc_jack_free_gpios(&sjack->jack, 1, &sjack->gpio);
-}
-
 static int aml_card_hw_params(struct snd_pcm_substream *substream,
-				      struct snd_pcm_hw_params *params)
+				struct snd_pcm_hw_params *params)
 {
 	struct snd_soc_pcm_runtime *rtd = substream->private_data;
 	struct snd_soc_dai *sdai;
@@ -1110,9 +699,9 @@ static int aml_card_dai_init(struct snd_soc_pcm_runtime *rtd)
 	struct snd_soc_dai *sdai;
 	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
 	struct aml_dai_props *dai_props = aml_priv_to_props(priv, rtd->num);
-	static int hp_mic_detect_cnt;
 	bool idle_clk = false;
 	int ret, i;
+	static bool detect_status;
 
 	/* enable dai-link mclk when CONTINUOUS clk setted */
 	idle_clk = !!(rtd->dai_link->dai_fmt & SND_SOC_DAIFMT_CONT);
@@ -1126,10 +715,9 @@ static int aml_card_dai_init(struct snd_soc_pcm_runtime *rtd)
 	if (ret < 0)
 		return ret;
 
-	if (hp_mic_detect_cnt == 0) {
-		aml_card_init_hp(rtd->card, &priv->hp_jack, PREFIX);
-		aml_card_init_mic(rtd->card, &priv->mic_jack, PREFIX);
-		hp_mic_detect_cnt = 1;
+	if (!detect_status) {
+		aml_card_init_all_jacks(&priv->snd_card, PREFIX);
+		detect_status = true;
 	}
 
 	return 0;
@@ -1916,13 +1504,12 @@ static int aml_card_probe(struct platform_device *pdev)
 #ifndef CONFIG_AMLOGIC_AUDIO_CUT
 	card_add_effects_init(&priv->snd_card);
 #endif
-	if (priv->hp_det_enable == 1 || priv->mic_det_enable == 1) {
-		priv->hp_detect_flag = -1;
-		priv->hp_last_state = -1;
-		priv->mic_detect_flag = -1;
-		priv->micphone_last_state = -1;
-		audio_jack_detect(priv);
-		audio_extcon_register(priv, dev);
+
+	for (int i = 0; i < JACK_DEV_NUM_MAX; i++) {
+		if (priv->jack_devs[i].det_enable) {
+			aml_card_jack_detect(&priv->snd_card);
+			break;
+		}
 	}
 
 	snd_soc_add_card_controls(&priv->snd_card, snd_user_controls,
@@ -1973,17 +1560,16 @@ static void aml_card_remove(struct platform_device *pdev)
 	struct snd_soc_card *card = platform_get_drvdata(pdev);
 	struct aml_card_data *priv = snd_soc_card_get_drvdata(card);
 
+	aml_card_cleanup_jacks(card);
+
 	if (priv->thread) {
 		kthread_stop(priv->thread);
 		priv->thread = NULL;
 	}
 
-	aml_card_remove_jack(&priv->hp_jack);
-	aml_card_remove_jack(&priv->mic_jack);
-	jack_audio_stop_timer(priv);
-
 	if (priv->irq_exception64 > 0)
 		free_irq(priv->irq_exception64, NULL);
+
 	aml_card_clean_reference(card);
 }
 

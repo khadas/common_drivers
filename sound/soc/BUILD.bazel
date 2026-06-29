@@ -579,6 +579,7 @@ ddk_module(
                 "amlogic/auge/mixer.c",
                 "amlogic/auge/mixer_hw.c",
                 "amlogic/auge/card.c",
+                "amlogic/auge/jack_detect.c",
                 "amlogic/auge/pcpd_monitor.c",
                 "amlogic/common/iec_info.c",
                 "amlogic/common/misc.c",

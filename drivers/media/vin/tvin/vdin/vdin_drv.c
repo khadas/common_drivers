@@ -660,7 +660,7 @@ void game_frc_set_lcd_mute(struct vdin_dev_s *devp)
 	lcd_mute_set(pdrv, 1);
 	vdin_game_frc_hrtimer.function = vdin_game_frc_timer_callback;
 	if (!devp->game_frc_mute_time)
-		devp->game_frc_mute_time = 600;
+		devp->game_frc_mute_time = 1100;
 	hrtimer_start(&vdin_game_frc_hrtimer,
 		ms_to_ktime(devp->game_frc_mute_time), HRTIMER_MODE_REL);
 #endif

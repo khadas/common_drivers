@@ -235,8 +235,6 @@ void lcd_set_venc(struct aml_lcd_drv_s *pdrv)
 
 void lcd_set_venc_timing(struct aml_lcd_drv_s *pdrv)
 {
-	u32 index = pdrv->index;
-
 	if (!lcd_venc_op.venc_set_timing)
 		return;
 
@@ -245,6 +243,8 @@ void lcd_set_venc_timing(struct aml_lcd_drv_s *pdrv)
 	lcd_act_timing_dbg_print(pdrv);
 
 #ifdef CONFIG_AMLOGIC_BACKLIGHT
+	u32 index = pdrv->index;
+
 	aml_bl_notifier_call_chain(BACKLIGHT_EVENT_UPDATE, (void *)(&index));
 #endif
 }
@@ -267,8 +267,6 @@ void lcd_set_venc_dummy(struct aml_lcd_drv_s *pdrv, int flag)
 
 void lcd_venc_fr_change(struct aml_lcd_drv_s *pdrv)
 {
-	u32 index = pdrv->index;
-
 	if (!lcd_venc_op.venc_fr_change) {
 		LCD_ERR(pdrv, "venc_fr_change: invalid");
 		return;
@@ -282,6 +280,8 @@ void lcd_venc_fr_change(struct aml_lcd_drv_s *pdrv)
 		pdrv->curr_dev->dev_cfg.timing.act_timing.v_period);
 
 #ifdef CONFIG_AMLOGIC_BACKLIGHT
+	u32 index = pdrv->index;
+
 	aml_bl_notifier_call_chain(BACKLIGHT_EVENT_UPDATE, (void *)(&index));
 #endif
 }

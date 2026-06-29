@@ -3257,16 +3257,22 @@ static int lcd_boot_str_setup(unsigned char idx, char *str)
 	//	break;
 	case PANEL_INIT_LEVEL_PWR_OFF:
 		boot_ctrl->if_state = 0;
+#ifdef CONFIG_AMLOGIC_BACKLIGHT
 		aml_bl_set_bl_state(idx, 0);
+#endif
 		break;
 	case PANEL_INIT_LEVEL_KERNEL_ON:
 		boot_ctrl->if_state = 0;
+#ifdef CONFIG_AMLOGIC_BACKLIGHT
 		aml_bl_set_bl_state(idx, 0);
+#endif
 		break;
 	case PANEL_INIT_LEVEL_NORMAL:
 	default:
 		boot_ctrl->if_state = 1;
+#ifdef CONFIG_AMLOGIC_BACKLIGHT
 		aml_bl_set_bl_state(idx, 1);
+#endif
 		break;
 	}
 
@@ -3312,7 +3318,9 @@ static int lcd_debug_ctrl_setup(char *str)
 	debug_ctrl->debug_lcd_mode = (data32 >> 30) & 0x3;
 	lcd_debug_print_flag = debug_ctrl->debug_print_flag;
 
+#ifdef CONFIG_AMLOGIC_BACKLIGHT
 	aml_bl_debug_print_set(lcd_debug_print_flag);
+#endif
 
 	return 1;
 }

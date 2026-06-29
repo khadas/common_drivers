@@ -837,8 +837,9 @@ static int edptx_config_probe(struct edptx_drv_s *edp, struct platform_device *p
 		edptx_drv_check_HPD(edp);
 
 		edptx_timing_config_restore(edp);
-
+#ifdef CONFIG_AMLOGIC_BACKLIGHT
 		aml_bl_set_bl_state(edp->idx, 1);
+#endif
 	}
 
 	//lcd_vrr_dev_register(edp);

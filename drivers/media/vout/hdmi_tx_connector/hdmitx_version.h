@@ -7,29 +7,29 @@
 #define __HDMITX_VERSION_H__
 
 /*arch version*/
-#define HDMITX_MAJOR_VERSION		101
+#define HDMITX_MAJOR_VERSION            102
 /*sub module version*/
-#define HDMITX_COMMON_VERSION		03
-#define HDMITX_HW_COMM_VERSION		03
-#define HDMITX_VIDEO_VERSION		03
-#define HDMITX_AUDIO_VERSION		02
-#define HDMITX_EDID_VERSION			02
-#define HDMITX_HDCP_VERSION			01
-#define HDMITX_HDR_VERSION			03
-#define HDMITX_QMS_VERSION		    01
-#define HDMITX_FRL_VERSION		    01
-#define HDMITX_BLACKLIST_VERSION	01
-#define HDMITX_EVENT_VERSION	    02
-#define HDMITX_SYSFS_VERSION	    03
-#define HDMITX_TRACER_VERSION	    01
-#define HDMITX_DRV_VERSION		    01
-#define HDMITX_PACKET_VERSION	    01
+#define HDMITX_COMMON_VERSION           04
+#define HDMITX_HW_COMM_VERSION          03
+#define HDMITX_VIDEO_VERSION            04
+#define HDMITX_AUDIO_VERSION            02
+#define HDMITX_EDID_VERSION             03
+#define HDMITX_HDCP_VERSION             01
+#define HDMITX_HDR_VERSION              03
+#define HDMITX_QMS_VERSION              02
+#define HDMITX_FRL_VERSION              02
+#define HDMITX_BLACKLIST_VERSION        02
+#define HDMITX_EVENT_VERSION            02
+#define HDMITX_SYSFS_VERSION            04
+#define HDMITX_TRACER_VERSION           02
+#define HDMITX_DRV_VERSION              02
+#define HDMITX_PACKET_VERSION           01
 
 /*tx main version*/
-#define HDMITX_TX20_VERSION			03
-#define HDMITX_TX21_VERSION			04
+#define HDMITX_TX20_VERSION             04
+#define HDMITX_TX21_VERSION             05
 /*change history*/
-#define CHANGE_VERSION				20251103
+#define CHANGE_VERSION                  20260629
 
 #define _TO_STRING(x) #x
 #define HDMITX_VER_STR(x) _TO_STRING(x)

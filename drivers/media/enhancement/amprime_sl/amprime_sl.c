@@ -398,6 +398,28 @@ int get_prime_sl_output_curve(void)
 	return prime_sl_output_curve;
 }
 
+static int arr_brihgt[PRIMESL_BRIGHTNESS_CNT] = {
+	100, 150, 250, 400, 550, 700, 850, 1000, 1250, 1500,
+	1750, 2000, 2500, 3000, 3500, 4000, 5000, 10000
+};
+
+int _cv_to_brightness(int cv)
+{
+	int i;
+	static const int arr_cv[PRIMESL_BRIGHTNESS_CNT] = {
+		32, 51, 74, 96, 111, 122, 131, 138, 149, 157,
+		164, 170, 181, 189, 196, 202, 213, 244
+	};
+	/* 100, 151, 247, 400, 554, 707,859, 992, 1266, 1491,*/
+	/*1739, 1984, 2532, 2982, 3473, 3962, 5036, 9870*/
+
+	for (i = 0; i < PRIMESL_BRIGHTNESS_CNT; i++) {
+		if (arr_cv[i] >= cv)
+			return arr_brihgt[i];
+	}
+	return arr_brihgt[PRIMESL_BRIGHTNESS_CNT - 1];
+}
+
 int get_prime_sl_display_brightness(void)
 {
 	const struct vinfo_s *vinfo;
@@ -406,7 +428,12 @@ int get_prime_sl_display_brightness(void)
 	if (prime_sl_certification_mode)
 		return prime_sl_display_brightness;
 	if (vinfo && vinfo->hdr_info.lumi_max && is_prime_sl_stb_mode()) {
-		prime_sl_display_brightness = vinfo->hdr_info.lumi_max;
+		if (is_meson_a9() && vinfo->hdr_info.lumi_max > 255)
+			prime_sl_display_brightness = vinfo->hdr_info.lumi_max;
+		else
+			prime_sl_display_brightness = _cv_to_brightness(vinfo->hdr_info.lumi_max);
+		pr_sl(0x80, "display_brightness %d, lumi_max %d\n",
+			prime_sl_display_brightness, vinfo->hdr_info.lumi_max);
 	} else {
 		if (sink_support_hdr(vinfo))
 			prime_sl_display_brightness = 1000;
@@ -1662,6 +1689,12 @@ int ampsl_load_file(char *fw_name, void **dst_buf)
 
 	if (fw->size <= 0) {
 		pr_sl(1, "size error, wrong firmware or no enough mem.\n");
+		ret = -ENOMEM;
+		goto release;
+	}
+
+	if (!fw->data) {
+		pr_sl(1, "data buffer is NULL.\n");
 		ret = -ENOMEM;
 		goto release;
 	}

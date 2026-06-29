@@ -939,6 +939,10 @@ int meson_aml_u2phy_parse(struct device *dev, struct meson_uphy_instance *instan
 			return -ENODEV;
 	}
 
+	printk("nick debug: setup vbus to 0 \n");
+	gpiod_set_value(aml_u2phy->usb_gpio_desc, 0);
+	usleep_range(50000, 60000);
+
 	/* Assume that all phy node represent _only_ one hw port.
 	 * FIXME: What if the phy controller cfg regs and phy config regs are
 	 * not one-to-one maps?

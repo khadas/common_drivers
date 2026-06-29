@@ -650,6 +650,8 @@ static void choose_v2d_device(struct v2d_dev *dev,
 	int i = 0;
 	bool video_need_rotate = false;
 	bool check_use_vicp = true;
+	u32 src_h = 0;
+	u32 dst_h = 0;
 
 	if (IS_ERR_OR_NULL(dev) || IS_ERR_OR_NULL(received_frames)) {
 		v2d_print(dev->index, PRINT_ERROR, "%s: invalid param.\n", __func__);
@@ -697,6 +699,20 @@ static void choose_v2d_device(struct v2d_dev *dev,
 			dev->work_mode = V2D_MODE_COMPOSER;
 	}
 
+	if (count == 1 && dev->work_mode == V2D_MODE_ROTATE && input_vf) {
+		if (input_vf->type & VIDTYPE_COMPRESS)
+			src_h = input_vf->compHeight;
+		else
+			src_h = input_vf->height;
+
+		dst_h = received_frames->frames_info.input_buffer[0].dst_h;
+		if (src_h > 0 && dst_h > 0 && (dst_h * 10 < src_h * 7)) {
+			v2d_print(dev->index, PRINT_OTHER,
+				"%s: dst_h(%d) is less than 70%% of src_h(%d), disable VICP.\n",
+				__func__, dst_h, src_h);
+			check_use_vicp = false;
+		}
+	}
 	if (v2d_dev_choice == COMPOSER_WITH_DEFAULT) {
 		if (check_dewarp_status(input_vf, count, dev->work_mode, dev->index))
 			dev->dev_choice = COMPOSER_WITH_DEWARP;
@@ -2245,6 +2261,8 @@ static int v2d_set_frames(struct v2d_dev *dev,
 			dev->received_frames[i].frames_info.frame_count = frames_info->frame_count;
 			dev->received_frames[i].frames_info.input_buffer[0].transform =
 					frames_info->input_buffer[0].transform;
+			dev->received_frames[i].frames_info.input_buffer[0].dst_h =
+					frames_info->input_buffer[0].dst_h;
 			choose_v2d_device(dev, &dev->received_frames[i], src_vf);
 			init_output_buffer_size(dev, &dev->received_frames[i]);
 		}

@@ -1121,6 +1121,35 @@ error_snd_soc_component_update_reg:
 	return ret;
 }
 
+static inline int get_volume_index(int vol)
+{
+	int index;
+
+	index = vol;
+
+	if (index < AD82120B_VOLUME_MIN)
+		index = AD82120B_VOLUME_MIN;
+
+	if (index > AD82120B_VOLUME_MAX)
+		index = AD82120B_VOLUME_MAX;
+
+	return index;
+}
+
+static void ad82120b_set_volume(struct snd_soc_component *component, int vol)
+{
+	unsigned int index;
+	u32 volume_hex;
+	u8 byte;
+
+	index = get_volume_index(vol);
+	volume_hex = ad82120b_volume[index];
+
+	byte = (volume_hex & 0xFF);
+
+	snd_soc_component_write(component, AD82120B_VOLUME_CTRL_REG, byte);
+}
+
 static int ad82120b_codec_probe(struct snd_soc_component *component)
 {
 	struct ad82120b_data *ad82120b = snd_soc_component_get_drvdata(component);
@@ -1196,7 +1225,8 @@ static int ad82120b_codec_probe(struct snd_soc_component *component)
 		regmap_read(ad82120b->regmap, A1CF4, &ram_ll8_data);
 	}
 #endif
-
+	ad82120b->vol = 190;
+	ad82120b_set_volume(component, ad82120b->vol);
 	return 0;
 
 error_snd_soc_component_update_bits:
@@ -1295,35 +1325,6 @@ static int ad82120b_mute(struct snd_soc_component *component, int mute)
 	}
 
 	return 0;
-}
-
-static inline int get_volume_index(int vol)
-{
-	int index;
-
-	index = vol;
-
-	if (index < AD82120B_VOLUME_MIN)
-		index = AD82120B_VOLUME_MIN;
-
-	if (index > AD82120B_VOLUME_MAX)
-		index = AD82120B_VOLUME_MAX;
-
-	return index;
-}
-
-static void ad82120b_set_volume(struct snd_soc_component *component, int vol)
-{
-	unsigned int index;
-	u32 volume_hex;
-	u8 byte;
-
-	index = get_volume_index(vol);
-	volume_hex = ad82120b_volume[index];
-
-	byte = (volume_hex & 0xFF);
-
-	snd_soc_component_write(component, AD82120B_VOLUME_CTRL_REG, byte);
 }
 
 #ifdef CONFIG_PM

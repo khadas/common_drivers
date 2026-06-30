@@ -72,7 +72,8 @@
 
 /* 00003h MAX_DOWNSPREAD
  *      0 MAX_DOWNSPREAD
- *          0 = No down-spread  1 = Up to 0.5% down-spread
+ *          0 = No down-spread
+ *          1 = Up to 0.5% down-spread
  *      6 NO_AUX_TRANSACTION_LINK_TRAINING
  *          0 = DPTX shall issue AUX transactions to conduct Link Training
  *          1 = AUX transactions are not needed when the link configuration is already known
@@ -95,6 +96,10 @@
  *      7 18V_DP_PWR_CAP
  */
 #define DP_NORP                                0x004
+#define DP_NOPR_MASK                           BIT(0)
+#define DP_5V_DP_PWR_CAP                       BIT(5)
+#define DP_12V_DP_PWR_CAP                      BIT(6)
+#define DP_18V_DP_PWR_CAP                      BIT(7)
 
 /* 00005h DOWN_STREAM_PORT_PRESENT
  *      0 DFP_PRESENT

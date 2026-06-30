@@ -10,7 +10,7 @@ KBUILD_CFLAGS += -D__DISABLE_TRACE_MMIO__
 ccflags-y += -I$(srctree)/fs/pstore/
 ccflags-y += -I$(srctree)/kernel/sched/
 ccflags-y += -I$(srctree)/mm/
-ccflags-y += "-DGKI_CONFIG=\"$(srctree)/$(COMMON_DRIVERS_DIR)/arch/arm64/configs/amlogic_gki.fragment\""
+ccflags-y += "-DGKI_CONFIG=\"$(objtree)/$(KCONFIG_CONFIG)\""
 
 obj-$(CONFIG_AMLOGIC_DEBUG) = $(MODULE_NAME).o
 $(MODULE_NAME)-y = main.o lockup.o sched.o kprobes.o

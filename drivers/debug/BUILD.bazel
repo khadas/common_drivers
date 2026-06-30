@@ -89,7 +89,6 @@ ddk_module(
         },
     },
     hdrs = [
-        "//common_drivers:arch/arm64/configs/amlogic_gki.fragment",
         "//common:mm/cma.h",
         "//common:kernel/sched/sched.h",
         "//common:kernel/sched/cpupri.h",
@@ -105,7 +104,7 @@ ddk_module(
     ],
     local_defines = [
         "pr_fmt(fmt)=\"[debug]: \" fmt",
-        "GKI_CONFIG=\"../../arch/arm64/configs/amlogic_gki.fragment\"",
+        "GKI_CONFIG=\"../../bazel-out/k8-fastbuild/bin/common_drivers/amlogic_config/out_dir/.config\"",
     ],
     out = "amlogic-debug.ko",
     kernel_build = kernel_select(),

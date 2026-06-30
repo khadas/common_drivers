@@ -2367,8 +2367,10 @@ void nr_only_int(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs,
 	if (light_chg && dpss_frc_get_enable()) {
 		prm_top->trig_byp_dae0 = true;
 		prm_top->trig_byp_mc = true;
+		prm_top->reset_path = false;
 		dbg_h2("%s trig byp dae0 and mc\n", __func__);
-	} else {
+	} else { // not light chg case
+		dpss_h_val_init(pch);
 		prm_top->reset_path = true;
 		dbg_h2("%s do reset path\n", __func__);
 	}
@@ -2378,8 +2380,6 @@ void nr_only_int(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs,
 	else
 		prm_top->is_hdmi_src = false;
 
-	if (!light_chg)
-		dpss_h_val_init(pch);
 	if (dpss_slt_mode) {
 		dbg_dpss_reset1(0);
 		dpss_crc_init();

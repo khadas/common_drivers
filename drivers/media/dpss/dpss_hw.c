@@ -95,8 +95,6 @@ u32 dpss_dae_frm_cnt_src1;
 u32 dpss_dae_frm_cnt_src2;
 
 bool frc_vpp_link_obuf_rdy;
-static bool prev_is_vd1_link;
-static bool prev_is_vd1_link_valid;
 
 u32 src0_pre_idx_cnt;
 u32 dpe_pre_phs0_flg;
@@ -2273,7 +2271,6 @@ void irq_display(void)
 	u64 timestamp = sched_clock();
 	struct PRM_DPSS_TOP *prm_top = prm_dpss_top;
 	struct frc_interrupt_s *frc_int_st;
-	bool is_vd1_link;
 
 	pchip_st = dpss_get_frc_st();
 
@@ -2323,13 +2320,6 @@ void irq_display(void)
 	if (frc_ocnt_status)
 		dpss_disp0_frm_cnt++;
 
-	is_vd1_link = is_vd1_link_state();
-	if (prev_is_vd1_link_valid && prev_is_vd1_link && !is_vd1_link) {
-		prm_top->reset_path = true;
-		dbg_h2("%s vd1 link->off reset path\n", __func__);
-	}
-	prev_is_vd1_link = is_vd1_link;
-	prev_is_vd1_link_valid = true;
 	if (state_st->src_chg) {
 		cfg_dpss_mc_ini(prm_top, 1);
 		state_st->src_chg = 0;

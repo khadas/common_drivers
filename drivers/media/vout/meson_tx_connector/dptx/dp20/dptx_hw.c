@@ -2510,7 +2510,6 @@ static int dptx_validate_mode(struct dptx_hw_common *tx_hw, struct tx_timing *ti
 
 static int dptx20_enable_mode(struct dptx_hw_common *hw_comm, struct meson_tx_format_para *para)
 {
-	u8 hdmi_if_idx = 0;
 	u8 venc_idx = 0;
 	/* enable pixel clk & phy clk */
 	u32 clk_mask = PIXEL_CLK_MASK | PHY_CLK_MASK;
@@ -2525,13 +2524,7 @@ static int dptx20_enable_mode(struct dptx_hw_common *hw_comm, struct meson_tx_fo
 		return -EINVAL;
 	}
 	meson_tx_clk_set(tx_clk, clk_mask);
-	hdmi_if_idx = (tx_clk->tx_clk_cfg.clk_div_path >> 4) & 0x1;
 	venc_idx = tx_clk->tx_clk_cfg.clk_div_path & 0x1;
-	if (venc_idx >= 2) {
-		DPTX_ERROR("%s invalid venc_idx: %d\n", __func__, venc_idx);
-		/* set default venc path */
-		venc_idx = 0;
-	}
 	/* venc config, skip here as it will be done in drm side */
 	if (hw_comm->is_edp_core) {
 		if (venc_idx == 0) {
@@ -2556,7 +2549,8 @@ static int dptx20_enable_mode(struct dptx_hw_common *hw_comm, struct meson_tx_fo
 			/* hdmitx1_enable */
 			dptx20_set_plt_reg_bits(hw_comm, VPU_DISP_VIU1_CTRL, 1, 29, 1);
 		}
-		dptx20_vpu_fmt_config(hw_comm, para, venc_idx, hdmi_if_idx);
+		// assume hdmi_if_idx == enc_idx
+		dptx20_vpu_fmt_config(hw_comm, para, venc_idx, venc_idx);
 	}
 	dptx20_hw_core_config(hw_comm, para);
 	DPTX_INFO("%s %px done\n", __func__, hw_comm);
@@ -2815,55 +2809,50 @@ static int dptx20_hw_cntl_platform(struct meson_tx_hw *tx_hw, u32 cmd,
 
 	switch (cmd) {
 	case PLATFORM_VID_CLK_PARAM_BUILD:
-		if (!input_argv) {
-			DPTX_ERROR("%s cmd[0x%x] null input arg\n", __func__, cmd);
+		if (!input_argv || !output_struct) {
+			DPTX_ERROR("%s cmd[0x%x] null args\n", __func__, cmd);
 			ret = -1;
 		} else {
-			struct meson_tx_format_para *fmt_para =
-				(struct meson_tx_format_para *)input_argv;
-			struct meson_tx_clk *tx_clk = tx_hw->tx_clk;
+			struct meson_tx_clk_data *clk_cfg = output_struct;
+			struct meson_tx_format_para *fmt_para = input_argv;
 
-			if (!tx_clk) {
-				ret = -1;
-				break;
-			}
-			tx_clk->tx_clk_cfg.clk_div_path = fmt_para->vid_clk_path;
-			tx_clk->tx_clk_cfg.clk_type = CLK_DPTX;
+			clk_cfg->clk_div_path = fmt_para->vid_clk_path;
+			clk_cfg->clk_type = CLK_DPTX;
 			/* for DPTX/eDPTX, note that vco_clk need to be multiplied by
 			 * pll_div(5 or 10) later according to pll application note.
 			 * clk_to_crt_video/venc_clk equals pixel clk or twice pixel clk(y420).
 			 */
-			tx_clk->tx_clk_cfg.pixel_vco_clk = fmt_para->timing.pixel_freq;
+			clk_cfg->pixel_vco_clk = fmt_para->timing.pixel_freq;
 
 			/* only for A9 PXP, force clk output from PLL top to 594000Khz,
 			 * and then output to clk_to_crt_video
 			 */
 			/* if (tx_hw->pxp_mode) */
-				/* tx_clk->tx_clk_cfg.clk_to_crt_video = 594000; */
+				/* clk_cfg->clk_to_crt_video = 594000; */
 			/* else */
-			tx_clk->tx_clk_cfg.clk_to_crt_video = fmt_para->timing.pixel_freq;
+			clk_cfg->clk_to_crt_video = fmt_para->timing.pixel_freq;
 			if (fmt_para->cs == HDMI_COLORSPACE_YUV420)
-				tx_clk->tx_clk_cfg.pixel_clk = fmt_para->timing.pixel_freq / 2;
+				clk_cfg->pixel_clk = fmt_para->timing.pixel_freq / 2;
 			else
-				tx_clk->tx_clk_cfg.pixel_clk = fmt_para->timing.pixel_freq;
-			tx_clk->tx_clk_cfg.venc_clk = fmt_para->timing.pixel_freq;
+				clk_cfg->pixel_clk = fmt_para->timing.pixel_freq;
+			clk_cfg->venc_clk = fmt_para->timing.pixel_freq;
 
 			switch (fmt_para->tx_hw_para.dptx_hw_para.link_rate) {
 			case DPTX_LINK_RATE_1P62GHZ:
-				tx_clk->tx_clk_cfg.phy_clk = 1620000;
+				clk_cfg->phy_clk = 1620000;
 				break;
 			case DPTX_LINK_RATE_2P70GHZ:
-				tx_clk->tx_clk_cfg.phy_clk = 2700000;
+				clk_cfg->phy_clk = 2700000;
 				break;
 			case DPTX_LINK_RATE_5P40GHZ:
-				tx_clk->tx_clk_cfg.phy_clk = 5400000;
+				clk_cfg->phy_clk = 5400000;
 				break;
 			case DPTX_LINK_RATE_8P10GHZ:
-				tx_clk->tx_clk_cfg.phy_clk = 8100000;
+				clk_cfg->phy_clk = 8100000;
 				break;
 			default:
 				DPTX_ERROR("%s invalid link rate, force 1.62Ghz\n", __func__);
-				tx_clk->tx_clk_cfg.phy_clk = 1620000;
+				clk_cfg->phy_clk = 1620000;
 				break;
 			}
 		}

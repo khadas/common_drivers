@@ -1743,6 +1743,7 @@
 	status = "disabled";
 	pxp_mode = <0>;
 	enc_idx = <0>;
+	clk_source_idx = <0>;
 };
 
 &dptx_core {

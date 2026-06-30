@@ -323,22 +323,24 @@ static const struct proc_ops dump_clkmsr_pops = {
 static int dump_dptx_basic_config_show(struct seq_file *s, void *p)
 {
 	struct dptx_common *tx_comm = s->private;
+	struct meson_tx_dev *tx_dev;
 	u8 *conf;
 	struct tx_timing *timing = NULL;
 
 	if (!tx_comm)
 		return -EINVAL;
 
+	tx_dev = &tx_comm->base;
 	seq_puts(s, "\n--------DPTx basic config information--------\n");
-	seq_printf(s, "hpd: %d\n", tx_comm->base.hpd_state);
+	seq_printf(s, "hpd: %d\n", tx_dev->hpd_state);
 	seq_printf(s, "is_edp: %d\n", tx_comm->is_edp_core);
-	seq_printf(s, "ready: %d\n", tx_comm->base.ready);
-	seq_printf(s, "suspend_flag: %d\n", tx_comm->base.suspend_flag);
+	seq_printf(s, "ready: %d\n", tx_dev->ready);
+	seq_printf(s, "suspend_flag: %d\n", tx_dev->suspend_flag);
 
 	seq_puts(s, "\n******dp video config******\n");
-	seq_printf(s, "display_mode: %s\n", tx_comm->base.sw_fmt_para.name);
+	seq_printf(s, "display_mode: %s\n", tx_dev->sw_fmt_para.name);
 	seq_puts(s, "attr:");
-	switch (tx_comm->base.sw_fmt_para.cs) {
+	switch (tx_dev->sw_fmt_para.cs) {
 	case HDMI_COLORSPACE_RGB:
 		conf = "RGB";
 		break;
@@ -357,7 +359,7 @@ static int dump_dptx_basic_config_show(struct seq_file *s, void *p)
 	}
 	seq_printf(s, "%s,", conf);
 
-	switch (tx_comm->base.sw_fmt_para.cd) {
+	switch (tx_dev->sw_fmt_para.cd) {
 	case COLORDEPTH_18B:
 		conf = "6bit";
 		break;
@@ -389,7 +391,7 @@ static int dump_dptx_basic_config_show(struct seq_file *s, void *p)
 		seq_puts(s, "SDR");
 	seq_puts(s, "\n");
 
-	timing = &tx_comm->base.sw_fmt_para.timing;
+	timing = &tx_dev->sw_fmt_para.timing;
 	seq_puts(s, "\n***current timing param***\n");
 	seq_printf(s, "vic: %d\n", timing->vic);
 	if (timing->name)
@@ -433,8 +435,9 @@ static int dump_dptx_basic_config_show(struct seq_file *s, void *p)
 	seq_puts(s, "\n");
 
 	seq_puts(s, "\n***dts_config_data***\n");
-	seq_printf(s, "pxp_mode: %d\n\r", tx_comm->base.pxp_mode);
-	seq_printf(s, "enc_idx: %d\n", tx_comm->enc_idx);
+	seq_printf(s, "pxp_mode: %d\n\r", tx_dev->pxp_mode);
+	seq_printf(s, "enc_idx: %d\n", tx_dev->enc_idx);
+	seq_printf(s, "clk_idx: %d\n", tx_dev->clk_idx);
 	seq_printf(s, "dev_idx: %d\n", tx_comm->dev_idx);
 	return 0;
 }

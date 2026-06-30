@@ -170,7 +170,7 @@ int dump_hdmitx_basic_config(struct seq_file *s, void *p)
 	seq_puts(s, "***current timing param***\n");
 	seq_printf(s, "vic: %d\n", timing->vic);
 	seq_printf(s, "name: %s\n", timing->name);
-	seq_printf(s, "enc_idx: %d\n", tx_comm->enc_idx);
+	seq_printf(s, "enc_idx: %d\n", tx_comm->base.enc_idx);
 	if (timing->sname)
 		seq_printf(s, "sname: %s\n", timing->sname);
 	seq_printf(s, "pi_mode: %c\n", timing->pi_mode ? 'P' : 'I');
@@ -379,7 +379,7 @@ int dump_hdmitx_basic_config(struct seq_file *s, void *p)
 	seq_printf(s, "cedst_en: %d, rxsense_policy: %d\n\r",
 		tx_comm->cedst_en, tx_comm->rxsense_policy);
 	seq_printf(s, "hdr_8bit_en: %d, enc_idx: %d arc_rx_en: %d\n\r",
-		tx_comm->hdr_state->hdr_8bit_en, tx_comm->enc_idx, tx_comm->arc_rx_en);
+		tx_comm->hdr_state->hdr_8bit_en, tx_comm->base.enc_idx, tx_comm->arc_rx_en);
 
 	seq_printf(s, "hdmitx already_used_state = %d\n\r",
 		tx_comm->base.already_used_state);

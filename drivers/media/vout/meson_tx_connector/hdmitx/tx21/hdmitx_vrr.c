@@ -1395,7 +1395,7 @@ void hdmitx_register_vrr(struct hdmitx21_dev *hdev)
 	else
 		vrr->enable = 1;
 	strncpy(vrr->name, name, VRR_NAME_LEN_MAX);
-	ret = aml_vrr_register_device(vrr, hdev->tx_comm.enc_idx);
+	ret = aml_vrr_register_device(vrr, hdev->tx_comm.base.enc_idx);
 }
 
 static void hdmitx_vrr_game_handler(struct hdmitx21_dev *hdev)

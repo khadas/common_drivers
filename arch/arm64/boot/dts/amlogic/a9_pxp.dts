@@ -1335,6 +1335,7 @@
 	status = "okay";
 	pxp_mode = <1>;
 	enc_idx = <0>;
+	clk_source_idx = <0>;
 	ports {
 		port {
 			#address-cells = <1>;

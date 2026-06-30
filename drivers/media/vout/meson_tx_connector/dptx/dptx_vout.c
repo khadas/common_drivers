@@ -124,7 +124,7 @@ static int calc_vinfo_from_dp_timing(struct dptx_common *tx_comm,
 	/* 1080i use the ENCP, not ENCI */
 	if (timing->name && strstr(timing->name, "1080i"))
 		tx_vinfo->viu_mux = VIU_MUX_ENCP;
-	tx_vinfo->viu_mux |= tx_comm->enc_idx << 4;
+	tx_vinfo->viu_mux |= tx_comm->base.enc_idx << 4;
 
 	return 0;
 }
@@ -199,7 +199,7 @@ static unsigned int dptx_get_viu_mux(char *_mode, void *data)
 	}
 
 	/* The A9 chip only supports ENCP */
-	viu_mux = VIU_MUX_ENCP | (tx_comm->enc_idx << 4);
+	viu_mux = VIU_MUX_ENCP | (tx_comm->base.enc_idx << 4);
 
 	DPTX_INFO("%s mode: %s, viu_mux: %d\n", __func__, _mode, viu_mux);
 	return viu_mux;

@@ -1786,6 +1786,7 @@
 	status = "disabled";
 	pxp_mode = <0>;
 	enc_idx = <1>;
+	clk_source_idx = <1>;
 };
 
 &dptx_core {

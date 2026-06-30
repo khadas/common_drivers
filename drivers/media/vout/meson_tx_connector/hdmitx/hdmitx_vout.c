@@ -130,7 +130,7 @@ static int calc_vinfo_from_hdmi_timing(struct hdmitx_common *tx_comm,
 	/* 1080i use the ENCP, not ENCI */
 	if (timing->name && strstr(timing->name, "1080i"))
 		tx_vinfo->viu_mux = VIU_MUX_ENCP;
-	tx_vinfo->viu_mux |= tx_comm->enc_idx << 4;
+	tx_vinfo->viu_mux |= tx_comm->base.enc_idx << 4;
 
 	return 0;
 }
@@ -244,7 +244,7 @@ struct vinfo_s *hdmitx_get_current_vinfo(void *data)
 	}
 
 	tx_comm->hdmitx_vinfo.connector_type = DRM_MODE_CONNECTOR_MESON_HDMIA_A
-		+ tx_comm->enc_idx;
+		+ tx_comm->base.enc_idx;
 	/* update hdr_info and dv_info */
 	hdmitx_set_hdr_priority(tx_comm, tx_comm->hdr_priority,
 			&tx_comm->hdmitx_vinfo.hdr_info,
@@ -314,7 +314,7 @@ static unsigned int hdmitx_get_viu_mux(char *_mode, void *data)
 		/* 1080i use the ENCP, not ENCI */
 		if (timing->name && strstr(timing->name, "1080i"))
 			viu_mux = VIU_MUX_ENCP;
-		viu_mux |= tx_comm->enc_idx << 4;
+		viu_mux |= tx_comm->base.enc_idx << 4;
 		return viu_mux;
 	}
 

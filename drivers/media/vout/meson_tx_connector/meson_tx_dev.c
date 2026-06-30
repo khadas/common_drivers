@@ -702,8 +702,7 @@ out:
 }
 EXPORT_SYMBOL(meson_tx_validate_mode);
 
-int meson_tx_build_clk_param(struct meson_tx_dev *tx_dev,
-	struct meson_tx_format_para *para, u32 enc_idx, u32 hdmi_if_idx)
+int meson_tx_build_clk_param(struct meson_tx_dev *tx_dev, struct meson_tx_format_para *para)
 {
 	struct meson_tx_log *tx_log = meson_get_tx_log(tx_dev);
 
@@ -711,8 +710,8 @@ int meson_tx_build_clk_param(struct meson_tx_dev *tx_dev,
 		TX_ERROR(tx_log, "[%s]: invalid input param\n", __func__);
 		return -EINVAL;
 	}
-	para->vid_clk_path = hdmi_if_idx << 4 | enc_idx;
-	para->vc_id = hdmi_if_idx;
+	para->vc_id = tx_dev->enc_idx;
+	para->vid_clk_path = tx_dev->clk_idx << 4 | tx_dev->enc_idx;
 	TX_INFO(tx_log, "set video source channel: %d\n", para->vc_id);
 	meson_tx_hw_cntl(tx_dev->tx_hw_base, PLATFORM_VID_CLK_PARAM_BUILD,
 		para, &tx_dev->tx_hw_base->tx_clk->tx_clk_cfg);

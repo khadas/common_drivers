@@ -373,8 +373,7 @@ static void meson_edp_encoder_atomic_enable(struct drm_encoder *encoder,
 	meson_vout_notify_mode_change(amcrtc->vout_index,
 				      meson_crtc_state->vmode, EVENT_MODE_SET_START);
 	/* assume hdmi_if_index = venc_idx by default */
-	meson_tx_build_clk_param(tx_dev, &dptx_conn_state->base_state.para,
-		meson_dptx->enc_idx, meson_dptx->enc_idx);
+	meson_tx_build_clk_param(tx_dev, &dptx_conn_state->base_state.para);
 	meson_tx_do_mode_setting(tx_dev, &dptx_conn_state->base_state,
 				 &old_dptx_conn_state->base_state);
 	meson_venc_mode_set(meson_dptx->venc, meson_dptx->enc_idx, VENC_ENCL,

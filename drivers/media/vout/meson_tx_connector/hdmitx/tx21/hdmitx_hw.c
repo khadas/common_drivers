@@ -1547,17 +1547,17 @@ static void set_vid_clk_div(u32 div)
 	struct hdmitx21_dev *hdev = get_hdmitx21_device();
 
 	if (hdev->tx_comm.tx_hw->chip_data->chip_type == MESON_CPU_ID_A9) {
-		if (hdev->tx_comm.enc_idx == 1 && hdev->tx_comm.clk_source_idx == 1) {
+		if (hdev->tx_comm.base.enc_idx == 1 && hdev->tx_comm.base.clk_idx == 1) {
 			/* enc1 clk sel div1, use v2 clk config */
 			hd21_set_reg_bits(CLKCTRL_VIID_CLK0_DIV_A9, 8, 8, 4);
 			hd21_set_reg_bits(CLKCTRL_VIID_CLK0_DIV_A9, 0, 0, 1);
 			/* enc1 clk gate */
 			hd21_set_reg_bits(CLKCTRL_VID_CLK0_CTRL2_A9, 1, 11, 1);
-		} else if (hdev->tx_comm.enc_idx == 1 && hdev->tx_comm.clk_source_idx == 0) {
+		} else if (hdev->tx_comm.base.enc_idx == 1 && hdev->tx_comm.base.clk_idx == 0) {
 			/* enc1 clk sel div1, use v0 clk config */
 			hd21_set_reg_bits(CLKCTRL_VIID_CLK0_DIV_A9, 0, 8, 4);
 			hd21_set_reg_bits(CLKCTRL_VID_CLK0_CTRL2_A9, 1, 11, 1);
-		} else if (hdev->tx_comm.enc_idx == 0 && hdev->tx_comm.clk_source_idx == 1) {
+		} else if (hdev->tx_comm.base.enc_idx == 0 && hdev->tx_comm.base.clk_idx == 1) {
 			/* enc0 clk sel div1, use v2 clk config*/
 			hd21_set_reg_bits(CLKCTRL_VIID_CLK0_DIV_A9, 8, 12, 4);
 			/* enc0 clk gate */
@@ -1568,7 +1568,7 @@ static void set_vid_clk_div(u32 div)
 			/* enc0 clk gate */
 			hd21_set_reg_bits(CLKCTRL_VID_CLK0_CTRL2_A9, 1, 10, 1);
 		}
-		if (hdev->tx_comm.clk_source_idx == 1) {
+		if (hdev->tx_comm.base.clk_idx == 1) {
 			/* select vid_pll_clk_pre */
 			hd21_set_reg_bits(CLKCTRL_VIID_CLK0_CTRL_A9, 0, 16, 3);
 			/* for clk div */
@@ -1608,7 +1608,7 @@ static void set_hdmi_tx_pixel_div(u32 div)
 	u32 hdmi_clk_ctrl0;
 
 	if (hdev->tx_comm.tx_hw->chip_data->chip_type == MESON_CPU_ID_A9) {
-		if (hdev->tx_comm.clk_source_idx == 1)
+		if (hdev->tx_comm.base.clk_idx == 1)
 			vid_clk_ctrl0 = CLKCTRL_VIID_CLK0_CTRL_A9;
 		else
 			vid_clk_ctrl0 = CLKCTRL_VID_CLK0_CTRL_A9;
@@ -1635,10 +1635,10 @@ static void set_hdmi_tx_pixel_div(u32 div)
 		if (hdev->tx_comm.fmt_para.cs == HDMI_COLORSPACE_YUV420) {
 			hd21_set_reg_bits(vid_clk_ctrl0, 1, 1, 1);
 			hd21_set_reg_bits(hdmi_clk_ctrl0,
-				hdev->tx_comm.clk_source_idx == 1 ? 9 : 1, 16, 4);
+				hdev->tx_comm.base.clk_idx == 1 ? 9 : 1, 16, 4);
 		} else {
 			hd21_set_reg_bits(hdmi_clk_ctrl0,
-				hdev->tx_comm.clk_source_idx == 1 ? 8 : 0, 16, 4);
+				hdev->tx_comm.base.clk_idx == 1 ? 8 : 0, 16, 4);
 		}
 	}
 }
@@ -1651,7 +1651,7 @@ static void set_encp_div(struct hdmitx21_dev *hdev)
 {
 	switch (hdev->tx_comm.tx_hw->chip_data->chip_type) {
 	case MESON_CPU_ID_A9:
-		if (hdev->tx_comm.clk_source_idx == 1) {
+		if (hdev->tx_comm.base.clk_idx == 1) {
 			hd21_set_reg_bits(CLKCTRL_VIID_CLK0_CTRL_A9, 1, 19, 1);
 			hd21_set_reg_bits(CLKCTRL_VIID_CLK0_CTRL_A9, 1, 0, 1);
 		} else {
@@ -1721,7 +1721,7 @@ static void set_hdmitx_fe_clk(void)
 	hd21_set_reg_bits(vid_clk_cntl2, 1, 9, 1);
 
 	if (hdev->tx_comm.tx_hw->chip_data->chip_type == MESON_CPU_ID_A9) {
-		hd21_set_reg_bits(hdmi_clk_cntl, hdev->tx_comm.clk_source_idx == 1 ? 8 : 0, 20, 4);
+		hd21_set_reg_bits(hdmi_clk_cntl, hdev->tx_comm.base.clk_idx == 1 ? 8 : 0, 20, 4);
 	} else {
 		/* divider same as encp */
 		tmp = (hd21_read_reg(vid_clk_div) >> 24) & 0xf;
@@ -2205,11 +2205,11 @@ static int hdmitx_set_dispmode(struct hdmitx_hw_common *tx_hw, struct meson_tx_f
 	hdmitx_phy_pre_init(hdev);
 	_hdmitx21_set_clk(hdev);
 
-	if (hdev->tx_comm.enc_idx == 2) {
+	if (hdev->tx_comm.base.enc_idx == 2) {
 		set_hdmitx_enc_idx(2);
 		hd21_set_reg_bits(VPU_DISP_VIU2_CTRL, 1, 29, 1);
 		//hd21_set_reg_bits(VPU_VIU_VENC_MUX_CTRL, 2, 2, 2);
-	} else if (hdev->tx_comm.enc_idx == 1) {
+	} else if (hdev->tx_comm.base.enc_idx == 1) {
 		set_hdmitx_enc_idx(1);
 	}
 
@@ -2220,10 +2220,12 @@ static int hdmitx_set_dispmode(struct hdmitx_hw_common *tx_hw, struct meson_tx_f
 	/* turn off venc0/1 */
 	switch (hdev->tx_comm.tx_hw->chip_data->chip_type) {
 	case MESON_CPU_ID_S5:
-		hd21_set_reg_bits(VPU_HDMI_SETTING, 0, (hdev->tx_comm.enc_idx == 0) ? 0 : 1, 1);
+		hd21_set_reg_bits(VPU_HDMI_SETTING, 0,
+			(hdev->tx_comm.base.enc_idx == 0) ? 0 : 1, 1);
 		break;
 	case MESON_CPU_ID_A9:
-		hd21_set_reg_bits(VPU_HDMI_SETTING_A9, 0, (hdev->tx_comm.enc_idx == 0) ? 0 : 1, 1);
+		hd21_set_reg_bits(VPU_HDMI_SETTING_A9, 0,
+			(hdev->tx_comm.base.enc_idx == 0) ? 0 : 1, 1);
 		break;
 	default:
 		break;
@@ -2232,7 +2234,7 @@ static int hdmitx_set_dispmode(struct hdmitx_hw_common *tx_hw, struct meson_tx_f
 	/* dsc program step8.3: Program VPU/HDMI setting. */
 	/* below crt_video_encp* is ENC for T7 */
 	if (hdev->tx_comm.tx_hw->chip_data->chip_type == MESON_CPU_ID_T7) {
-		if (hdev->tx_comm.enc_idx == 0)
+		if (hdev->tx_comm.base.enc_idx == 0)
 			enable_crt_video_encp(1, 0);
 		else
 			enable_crt_video_encp2(1, 0);
@@ -2242,7 +2244,7 @@ static int hdmitx_set_dispmode(struct hdmitx_hw_common *tx_hw, struct meson_tx_f
 	if (hdev->tx_comm.tx_hw->chip_data->chip_type != MESON_CPU_ID_A9)
 		enable_crt_video_hdmi(1,
 					(TX_INPUT_COLOR_FORMAT == HDMI_COLORSPACE_YUV420) ? 1 : 0,
-					hdev->tx_comm.enc_idx);
+					hdev->tx_comm.base.enc_idx);
 	if (hdev->tx_comm.fmt_para.tx_hw_para.hdmitx_hw_para.dsc_en)
 		hdmitx_mux_gp2_pll(hdev);
 	// configure GCP
@@ -2262,7 +2264,7 @@ static int hdmitx_set_dispmode(struct hdmitx_hw_common *tx_hw, struct meson_tx_f
 	// Enable viu vsync interrupt, enable hdmitx interrupt, enable htx_hdcp22 interrupt
 	// --------------------------------------------------------
 	hd21_write_reg(VPU_VENC_CTRL, 1);
-	if (hdev->tx_comm.enc_idx == 2) {
+	if (hdev->tx_comm.base.enc_idx == 2) {
 		// Enable VENC2 to HDMITX path
 		hd21_set_reg_bits(SYSCTRL_VPU_SECURE_REG0, 1, 16, 1);
 	}
@@ -2277,14 +2279,14 @@ static int hdmitx_set_dispmode(struct hdmitx_hw_common *tx_hw, struct meson_tx_f
 		hdev->tx_comm.tx_hw->chip_data->chip_type != MESON_CPU_ID_A9) {
 		/* sel enci timming */
 		hd21_write_reg(VPU_VENC_CTRL, 0);
-		hdmitx_set_tv_enci_new(hdev, hdev->tx_comm.enc_idx, vic, 1);
+		hdmitx_set_tv_enci_new(hdev, hdev->tx_comm.base.enc_idx, vic, 1);
 		/* for s1a, s7 */
 		hdmitx_enable_enci_clk(hdev);
 	} else {
 		/* A9 not have enci, use encp to configure the output interlaced format */
 		/* sel encp timming */
 		hd21_write_reg(VPU_VENC_CTRL, 1);
-		hdmitx_set_tv_encp_new(hdev, hdev->tx_comm.enc_idx, vic, 1);
+		hdmitx_set_tv_encp_new(hdev, hdev->tx_comm.base.enc_idx, vic, 1);
 		hdmitx_enable_encp_clk(hdev);
 	}
 
@@ -2400,7 +2402,8 @@ static int hdmitx_set_dispmode(struct hdmitx_hw_common *tx_hw, struct meson_tx_f
 		 * 1: set enc0 to hdmi
 		 * 2: set enc1 to hdmi
 		 */
-		hd21_set_reg_bits(VPU_HDMI_SETTING_A9, 1, (hdev->tx_comm.enc_idx == 0) ? 0 : 1, 1);
+		hd21_set_reg_bits(VPU_HDMI_SETTING_A9, 1,
+			(hdev->tx_comm.base.enc_idx == 0) ? 0 : 1, 1);
 		break;
 	default:
 		break;
@@ -3752,7 +3755,7 @@ static void hdmitx_debug(struct hdmitx_hw_common *tx_hw, const char *buf)
 		ret = kstrtoul(tmpbuf + 4, 10, &value);
 		HDMITX_INFO("venc :%d\n", !!value);
 		hd21_set_reg_bits(VPU_HDMI_SETTING, !!value,
-			(hdev->tx_comm.enc_idx == 0) ? 0 : 1, 1);
+			(hdev->tx_comm.base.enc_idx == 0) ? 0 : 1, 1);
 		usleep_range(1000, 1005);
 		hdmitx21_venc_en(!!value, 1);
 	} else if (strncmp(tmpbuf, "dsc_mux", 7) == 0) {
@@ -5291,7 +5294,7 @@ static int hdmitx21_hw_cntl_vrr(struct hdmitx_hw_common *tx_hw, u32 cmd,
 			break;
 		arg = *((u32 *)input_argv);
 		if (arg == 0)
-			hdmitx_unregister_vrr(tx_comm->enc_idx);
+			hdmitx_unregister_vrr(tx_comm->base.enc_idx);
 		else
 			hdmitx_register_vrr(hdev);
 #endif
@@ -7089,7 +7092,7 @@ static void vpu_hdmi_setting_config(struct hdmitx21_dev *hdev)
 			data32 |= ((para->cs == HDMI_COLORSPACE_YUV420 ? 2 : 1) << 28);
 		break;
 	case MESON_CPU_ID_T7:
-		if (hdev->tx_comm.enc_idx == 0)
+		if (hdev->tx_comm.base.enc_idx == 0)
 			data32 |= (1 << 0);
 		else
 			data32 |= (1 << 1);

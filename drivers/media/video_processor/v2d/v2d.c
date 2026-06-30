@@ -650,6 +650,7 @@ static void choose_v2d_device(struct v2d_dev *dev,
 	int i = 0;
 	bool video_need_rotate = false;
 	bool check_use_vicp = true;
+	bool check_use_dewarp = true;
 	u32 src_h = 0;
 	u32 dst_h = 0;
 
@@ -699,6 +700,12 @@ static void choose_v2d_device(struct v2d_dev *dev,
 			dev->work_mode = V2D_MODE_COMPOSER;
 	}
 
+	if (input_vf && (input_vf->type & VIDTYPE_INTERLACE)) {
+		v2d_print(dev->index, PRINT_ERROR, "%s: I source, ge2d process.\n", __func__);
+		check_use_dewarp = false;
+		check_use_vicp = false;
+	}
+
 	if (count == 1 && dev->work_mode == V2D_MODE_ROTATE && input_vf) {
 		if (input_vf->type & VIDTYPE_COMPRESS)
 			src_h = input_vf->compHeight;
@@ -714,7 +721,8 @@ static void choose_v2d_device(struct v2d_dev *dev,
 		}
 	}
 	if (v2d_dev_choice == COMPOSER_WITH_DEFAULT) {
-		if (check_dewarp_status(input_vf, count, dev->work_mode, dev->index))
+		if (check_use_dewarp &&
+			check_dewarp_status(input_vf, count, dev->work_mode, dev->index))
 			dev->dev_choice = COMPOSER_WITH_DEWARP;
 		else if (check_vicp_status(input_vf, dev->work_mode, dev->index) && check_use_vicp)
 			dev->dev_choice = COMPOSER_WITH_VICP;

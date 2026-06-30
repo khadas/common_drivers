@@ -1516,8 +1516,8 @@ static bool check_need_do_di(struct di_process_dev *dev, struct vframe_s *vf)
 		need_do_di = false;
 	}
 
-	if (dev->index >= 1 && !(vf->type & VIDTYPE_INTERLACE)) {
-		dp_print(dev->index, PRINT_OTHER, "pip p source, no need do di.\n");
+	if (is_meson_a9_cpu()  && !(vf->type & VIDTYPE_INTERLACE)) {
+		dp_print(dev->index, PRINT_OTHER, "a9 p source, no need do di.\n");
 		need_do_di = false;
 	}
 
@@ -1851,7 +1851,12 @@ static int di_process_set_frame(struct di_process_dev *dev, struct frame_info_t 
 		private_data->vf.frame_index = vf->frame_index;
 		private_data->vf.index_disp = vf->index_disp;
 		private_data->vf.type_original = vf->type_original;
+		private_data->vf.type = vf->type_original;
 		private_data->vf.source_type = vf->source_type;
+		private_data->vf.width = vf->width;
+		private_data->vf.height = vf->height;
+		private_data->vf.compWidth = vf->compWidth;
+		private_data->vf.compHeight = vf->compHeight;
 		private_data->file = file_vf;
 		frame_index = vf->frame_index;
 

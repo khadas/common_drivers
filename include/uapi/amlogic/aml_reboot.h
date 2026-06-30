@@ -11,5 +11,6 @@
 #define REBOOT_MAGIC 'r'
 #define REBOOT_SET _IOR(REBOOT_MAGIC, 1, int)
 #define REBOOT_GET _IOW(REBOOT_MAGIC, 2, int)
+#define REBOOT_FASTBOOT_UPDATE _IOW(REBOOT_MAGIC, 3, int)
 
 #endif

@@ -66,6 +66,7 @@ static struct reboot_reason_str reboot_reason_name[MESON_MAX_REBOOT] = {
 	[MESON_THERMAL_REBOOT] = { .name = "thermal kernel reboot" },
 	[MESON_AOCPU_WATCHDOG_REBOOT] = { .name = "aocpu watchdog reboot" },
 	[MESON_RTC_QUIESCENT_REBOOT] = { .name = "rtc quiescent reboot" },
+	[MESON_FASTBOOT_UPDATE_REBOOT] = { .name = "fastboot update reboot" },
 };
 
 #if IS_ENABLED(CONFIG_AMLOGIC_DEBUG)
@@ -185,6 +186,8 @@ static u32 parse_reason(const char *cmd)
 			reboot_reason = MESON_FACTORY_MODE_REBOOT;
 		else if (strcmp(cmd, "Diagnostic") == 0)
 			reboot_reason = MESON_BIST_MODE_REBOOT;
+		else if (strcmp(cmd, "fastboot_update") == 0)
+			reboot_reason = MESON_FASTBOOT_UPDATE_REBOOT;
 	} else {
 		if (kernel_panic) {
 			if (strcmp(kernel_panic, "kernel_panic") == 0)
@@ -344,6 +347,11 @@ static long reboot_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 			return -EFAULT;
 		if (support_reboot_reason_ext)
 			arm_smccc_smc(0x82000048, 1, val, 0, 0, 0, 0, 0, &smc_res);
+		break;
+	case REBOOT_FASTBOOT_UPDATE:
+		meson_common_restart('f', "fastboot_update");
+		if (copy_to_user((int __user *)arg, &ret, sizeof(int)))
+			return -EFAULT;
 		break;
 	default:
 		return -ENOTTY;

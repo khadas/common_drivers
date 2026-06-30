@@ -24,6 +24,7 @@
 #define	MESON_THERMAL_REBOOT		    18
 #define MESON_AOCPU_WATCHDOG_REBOOT	    19
 #define MESON_RTC_QUIESCENT_REBOOT	    20
+#define MESON_FASTBOOT_UPDATE_REBOOT	    21
 #define	MESON_MAX_REBOOT                    128
 
 /*reboot flag*/

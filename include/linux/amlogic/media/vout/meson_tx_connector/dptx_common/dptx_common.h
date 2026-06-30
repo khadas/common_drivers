@@ -127,8 +127,7 @@ struct dptx_common {
 	struct dptx_hw_fmt_para hw_fmt_para;
 	/* link/sink status get after irq_hpd or hotplug */
 	unsigned char link_sink_status[6];
-	/* enc index: dp/edp device */
-	u32 enc_idx;
+
 #ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
 	struct early_suspend es;
 	bool es_registered;

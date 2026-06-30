@@ -404,12 +404,13 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 			return count;
 		/*
 		 * step2.2 build clk path
-		 * bit[3:0]: venc_idx, bit[7:4]: hdmi_if_idx
+		 * bit[3:0]: venc_idx, bit[7:4]: vclk_idx
 		 */
-		meson_tx_build_clk_param(tx_dev, &tx_dev->sw_fmt_para,
-			val & 0xF, (val >> 4) & 0xF);
-		DPTX_INFO("%s build clk_path: enc_idx: %x, hdmi_if_idx: %x\n",
-			__func__, val & 0xF, (val >> 4) & 0xF);
+		tx_dev->sw_fmt_para.vid_clk_path = val;
+		tx_dev->sw_fmt_para.vc_id = val & 0x0f;
+		meson_tx_hw_cntl(tx_dev->tx_hw_base, PLATFORM_VID_CLK_PARAM_BUILD,
+			&tx_dev->sw_fmt_para, &tx_dev->tx_hw_base->tx_clk->tx_clk_cfg);
+		DPTX_INFO("%s build clk_path: %#02x\n", __func__, val);
 	} else if (token && strncmp(token, "pre_enable", 10) == 0) {
 		/* step3: dptx_pre_mode_enable */
 		if (tx_dev->ops->pre_mode_enable)

@@ -1518,7 +1518,7 @@ int dptx_common_init(struct dptx_common *tx_comm, struct dptx_hw_common *hw_comm
 	tx_comm->base.conn_dev.connector_type =
 		((tx_comm->is_edp_core || tx_comm->edp_usage) ? DRM_MODE_CONNECTOR_MESON_TX_EDP_A :
 		DRM_MODE_CONNECTOR_MESON_TX_DP_A)
-		+ tx_comm->enc_idx;
+		+ tx_comm->base.enc_idx;
 
 	tx_dev->tx_log.debug = __dptx_debug;
 	/* meson_tx_dev common init */
@@ -1529,8 +1529,8 @@ int dptx_common_init(struct dptx_common *tx_comm, struct dptx_hw_common *hw_comm
 	spin_lock_init(&tx_comm->edid_spinlock);
 	/* parse rx cap in both EDID and displayID */
 	tx_dev->edid_parse_mask = 0x3;
-	tx_comm->base.tx_vinfo.vout_device = &dptx_vdev;
-	tx_comm->base.tx_vinfo.vout_device->tx_instance = tx_comm;
+	tx_dev->tx_vinfo.vout_device = &dptx_vdev;
+	tx_dev->tx_vinfo.vout_device->tx_instance = tx_comm;
 	/* init the timers' mutex */
 	dptx_timer_init(hw_comm);
 	/* dptx aux init */

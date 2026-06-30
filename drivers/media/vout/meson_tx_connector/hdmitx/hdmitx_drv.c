@@ -499,12 +499,12 @@ static int amhdmitx_get_dt_info(struct platform_device *pdev, struct hdmitx_comm
 		ret = of_property_read_u32(pdev->dev.of_node,
 					   "enc_idx", &val);
 		if (!ret && val == 2)
-			tx_comm->enc_idx = 2;
+			tx_comm->base.enc_idx = 2;
 		else if (!ret && val == 1)
-			tx_comm->enc_idx = 1;
+			tx_comm->base.enc_idx = 1;
 		else
-			tx_comm->enc_idx = 0;
-		HDMITX_INFO("enc_idx %d\n", tx_comm->enc_idx);
+			tx_comm->base.enc_idx = 0;
+		HDMITX_INFO("enc_idx %d\n", tx_comm->base.enc_idx);
 
 		ret = of_property_read_u32(pdev->dev.of_node,
 					   "drm_modeset_flag", &val);
@@ -517,10 +517,10 @@ static int amhdmitx_get_dt_info(struct platform_device *pdev, struct hdmitx_comm
 		ret = of_property_read_u32(pdev->dev.of_node,
 					   "clk_source_idx", &val);
 		if (!ret && val == 1)
-			tx_comm->clk_source_idx = 1;
+			tx_comm->base.clk_idx = 1;
 		else
-			tx_comm->clk_source_idx = 0;
-		HDMITX_INFO("clk_source_idx %d\n", tx_comm->clk_source_idx);
+			tx_comm->base.clk_idx = 0;
+		HDMITX_INFO("clk_source_idx %d\n", tx_comm->base.clk_idx);
 	}
 #else
 	hdmi_pdata = pdev->dev.platform_data;
@@ -547,19 +547,19 @@ static int amhdmitx_get_dt_info(struct platform_device *pdev, struct hdmitx_comm
 	 * viu2->venc1->enc_idx1->viu2_vsync
 	 * viu3->venc2->enc_idx2->viu3_vsync
 	 */
-	if (tx_comm->enc_idx == 2) {
+	if (tx_comm->base.enc_idx == 2) {
 		tx_comm->irq_hdmitx_vsync = platform_get_irq_byname(pdev, "viu3_vsync");
 		if (tx_comm->irq_hdmitx_vsync == -ENXIO) {
 			HDMITX_ERROR("%s: hdmitx vsync3 irq No not found\n", __func__);
 			return -ENXIO;
 		}
-	} else if (tx_comm->enc_idx == 1) {
+	} else if (tx_comm->base.enc_idx == 1) {
 		tx_comm->irq_hdmitx_vsync = platform_get_irq_byname(pdev, "viu2_vsync");
 		if (tx_comm->irq_hdmitx_vsync == -ENXIO) {
 			HDMITX_ERROR("%s: hdmitx vsync2 irq No not found\n", __func__);
 			return -ENXIO;
 		}
-	} else if (tx_comm->enc_idx == 0) {
+	} else if (tx_comm->base.enc_idx == 0) {
 		tx_comm->irq_hdmitx_vsync = platform_get_irq_byname(pdev, "viu1_vsync");
 		if (tx_comm->irq_hdmitx_vsync == -ENXIO) {
 			HDMITX_ERROR("%s: hdmitx vsync1 irq No not found\n", __func__);
@@ -720,16 +720,19 @@ static int meson_hdmitx_bind(struct device *dev,
 	int drm_hdmitx_id;
 	struct hdmitx_common *tx_common = dev_get_drvdata(dev);
 	struct meson_drm_bound_data *bound_data = data;
+	struct meson_tx_dev *tx_dev = NULL;
 
 	if (!tx_common) {
 		HDMITX_ERROR("no drvdata\n");
 		return -EINVAL;
 	}
+
+	tx_dev = &tx_common->base;
 	if (bound_data->connector_component_bind) {
 		drm_hdmitx_id = bound_data->connector_component_bind
 			(bound_data->drm,
-			DRM_MODE_CONNECTOR_MESON_HDMIA_A + tx_common->enc_idx,
-			&tx_common->base.conn_dev);
+			DRM_MODE_CONNECTOR_MESON_HDMIA_A + tx_dev->enc_idx,
+			&tx_dev->conn_dev);
 		HDMITX_DEBUG("%s hdmi [%d]\n", __func__, drm_hdmitx_id);
 		tx_common->drm_hdmitx_id = drm_hdmitx_id;
 	} else {
@@ -744,15 +747,18 @@ static void meson_hdmitx_unbind(struct device *dev,
 {
 	struct hdmitx_common *tx_common = dev_get_drvdata(dev);
 	struct meson_drm_bound_data *bound_data = data;
+	struct meson_tx_dev *tx_dev = NULL;
 
 	if (!tx_common) {
 		HDMITX_ERROR("no drvdata\n");
 		return;
 	}
+
+	tx_dev = &tx_common->base;
 	if (bound_data->connector_component_unbind) {
 		bound_data->connector_component_unbind(bound_data->drm,
-			DRM_MODE_CONNECTOR_MESON_HDMIA_A + tx_common->enc_idx,
-			&tx_common->base.conn_dev);
+			DRM_MODE_CONNECTOR_MESON_HDMIA_A + tx_dev->enc_idx,
+			&tx_dev->conn_dev);
 		HDMITX_INFO("%s success\n", __func__);
 	} else {
 		HDMITX_ERROR("no unbind func.\n");
@@ -794,6 +800,7 @@ static int amhdmitx_probe(struct platform_device *pdev)
 	struct hdmitx_common *tx_comm;
 	struct hdmitx_hw_common *hw_comm;
 	struct amhdmitx_data_s *chip_data;
+	struct meson_tx_dev *tx_dev;
 	const struct of_device_id *match;
 	bool hpd_state;
 
@@ -813,16 +820,17 @@ static int amhdmitx_probe(struct platform_device *pdev)
 	tx_comm = chip_data->hdmitx_ops->alloc_instance(device);
 	if (!tx_comm)
 		return -ENOMEM;
+	tx_dev = &tx_comm->base;
 	hw_comm = tx_comm->tx_hw;
 	hw_comm->chip_data = chip_data;
-	tx_comm->base.tx_hw_base = &hw_comm->tx_hw_base;
+	tx_dev->tx_hw_base = &hw_comm->tx_hw_base;
 	dev_set_drvdata(device, tx_comm);
 
 	/* init tx_common */
-	tx_comm->base.pdev = device;
-	tx_comm->base.conn_dev.connector_type = DRM_MODE_CONNECTOR_MESON_HDMIA_A
-		+ tx_comm->enc_idx;
-	meson_tx_dev_init(&tx_comm->base, &hw_comm->tx_hw_base, &hdmitx_common_helper_ops);
+	tx_dev->pdev = device;
+	tx_dev->conn_dev.connector_type = DRM_MODE_CONNECTOR_MESON_HDMIA_A
+		+ tx_dev->enc_idx;
+	meson_tx_dev_init(tx_dev, &hw_comm->tx_hw_base, &hdmitx_common_helper_ops);
 	hdmitx_common_init(tx_comm, hw_comm);
 	/* note that dts config will override the default config when init */
 	ret = amhdmitx_get_dt_info(pdev, tx_comm);
@@ -856,9 +864,9 @@ static int amhdmitx_probe(struct platform_device *pdev)
 		return r;
 	}
 	tx_comm->hdtx_dev = dev;
-	tx_comm->base.pdev = dev;
+	tx_dev->pdev = dev;
 	/* set kobj for event_mgr before use uevent api */
-	meson_tx_event_mgr_set_uevent_dev(tx_comm->base.event_mgr, tx_comm->base.pdev, "hdmi");
+	meson_tx_event_mgr_set_uevent_dev(tx_dev->event_mgr, tx_dev->pdev, "hdmi");
 	/* platform related functions */
 	tx_comm->reboot_nb.notifier_call = hdmitx_reboot_notifier;
 	register_reboot_notifier(&tx_comm->reboot_nb);
@@ -874,15 +882,15 @@ static int amhdmitx_probe(struct platform_device *pdev)
 	hdmitx_set_uevent(tx_comm, TX_HDCPPWR_EVENT, HDMI_WAKEUP);
 	/* reset EDID/vinfo */
 	if (!tx_comm->forced_edid) {
-		meson_tx_edid_buffer_clear(tx_comm->base.edid_buf, sizeof(tx_comm->base.edid_buf));
-		meson_tx_clear_rx_cap(&tx_comm->base.rxcap);
+		meson_tx_edid_buffer_clear(tx_dev->edid_buf, sizeof(tx_dev->edid_buf));
+		meson_tx_clear_rx_cap(&tx_dev->rxcap);
 	}
 	/*
 	 * hpd process of bootup stage, need to be done in probe
 	 * as other client modules may need the hpd/edid info.
 	 * use mutex to prevent hpd irq bottom half concurrency.
 	 */
-	mutex_lock(&tx_comm->base.set_mode_mutex);
+	mutex_lock(&tx_dev->set_mode_mutex);
 	/* enable irq firstly before any hpd handler to prevent missing irq. */
 	hw_comm->setup_irq(hw_comm);
 	/* actions in top half of plug intr */
@@ -891,11 +899,11 @@ static int amhdmitx_probe(struct platform_device *pdev)
 	hdmitx_hw_cntl(hw_comm, MODE_FLOW_HPD_IRQ_TOP_HALF, (void *)&hpd_state, NULL);
 	/* actions in bottom half of plug intr */
 	if (hpd_state) {
-		tx_comm->base.parse_edid_by_tx_cfg = true;
-		meson_tx_plugin_unlocked(&tx_comm->base);
-		tx_comm->base.parse_edid_by_tx_cfg = false;
+		tx_dev->parse_edid_by_tx_cfg = true;
+		meson_tx_plugin_unlocked(tx_dev);
+		tx_dev->parse_edid_by_tx_cfg = false;
 	} else {
-		meson_tx_plugout_unlocked(&tx_comm->base);
+		meson_tx_plugout_unlocked(tx_dev);
 	}
 	/*
 	 * When Sink-led output, the Color Space read from AVI Packet is RGB,
@@ -914,9 +922,9 @@ static int amhdmitx_probe(struct platform_device *pdev)
 		hdmitx_bootup_post_process(tx_comm);
 
 	/* after unlock, now can take actions of bottom half of hpd irq */
-	mutex_unlock(&tx_comm->base.set_mode_mutex);
+	mutex_unlock(&tx_dev->set_mode_mutex);
 	/* notify to drm hdmi */
-	meson_tx_fire_drm_hpd_cb_unlocked(&tx_comm->base);
+	meson_tx_fire_drm_hpd_cb_unlocked(tx_dev);
 
 	/* everything is ready, create sysfs here */
 	hdmitx_sysfs_common_create(dev, tx_comm, hw_comm);
@@ -1209,8 +1217,8 @@ void hdmitx_common_sw_debug_func(struct hdmitx_common *tx_comm, const char *buf)
 		HDMITX_INFO("set force_frac_mode: 0x%x\n", tx_comm->force_frac_mode);
 	} else if (strncmp(tmpbuf, "venc", 4) == 0) {
 		ret = kstrtoul(tmpbuf + 4, 10, &value);
-		tx_comm->enc_idx = value;
-		HDMITX_INFO("set venc index: %d\n", tx_comm->enc_idx);
+		tx_comm->base.enc_idx = value;
+		HDMITX_INFO("set venc index: %d\n", tx_comm->base.enc_idx);
 	} else if (strncmp(tmpbuf, "drm_modeset_flag", 16) == 0) {
 		ret = kstrtoul(tmpbuf + 16, 10, &value);
 		tx_comm->drm_modeset_flag = !!value;

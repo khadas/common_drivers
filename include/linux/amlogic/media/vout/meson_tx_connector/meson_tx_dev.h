@@ -58,6 +58,9 @@ struct meson_tx_dev {
 	/* if hdmitx is in suspend state. */
 	bool suspend_flag;
 
+	u8 enc_idx; // 0: venc0, 1: venc1
+	u8 clk_idx; // 0: V0 crt_vid_divider, 1: V2 crt_vid_divider
+
 	/*
 	 * if HDMI plugin even once time, then set 1
 	 * if never hdmi plugin, then keep as 0
@@ -141,8 +144,7 @@ int meson_tx_format_para_init(struct meson_tx_dev *tx_dev, struct tx_timing *tim
 	u32 frac_mode, enum hdmi_colorspace cs,
 	enum hdmi_color_depth cd, enum hdmi_quantization_range cr,
 	struct meson_tx_format_para *para);
-int meson_tx_build_clk_param(struct meson_tx_dev *tx_dev,
-	struct meson_tx_format_para *para, u32 enc_idx, u32 hdmi_if_idx);
+int meson_tx_build_clk_param(struct meson_tx_dev *tx_dev, struct meson_tx_format_para *para);
 
 int meson_tx_do_mode_setting(struct meson_tx_dev *tx_dev,
 				  struct meson_tx_state *new_state,

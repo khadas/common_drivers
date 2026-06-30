@@ -129,19 +129,25 @@ static int dptx_bind_drm(struct device *dev, struct device *master,
 	int drm_dptx_id, type;
 	struct dptx_common *tx_common = dev_get_drvdata(dev);
 	struct meson_drm_bound_data *bound_data = data;
+	struct meson_tx_dev *tx_dev = NULL;
+
+	if (!tx_common) {
+		DPTX_ERROR("no drvdata\n");
+		return -1;
+	}
 
 	/* external edptx driver enabled, use external edptx driver bind ops */
 	if ((tx_common->is_edp_core || tx_common->edp_usage) && tx_common->ext_edptx_drv_en)
 		return -1;
 
+	tx_dev = &tx_common->base;
 	type = ((tx_common->is_edp_core || tx_common->edp_usage) ?
 		DRM_MODE_CONNECTOR_MESON_TX_EDP_A :
-		DRM_MODE_CONNECTOR_MESON_TX_DP_A) + tx_common->enc_idx;
+		DRM_MODE_CONNECTOR_MESON_TX_DP_A) + tx_dev->enc_idx;
 
 	if (bound_data->connector_component_bind) {
 		drm_dptx_id = bound_data->connector_component_bind
-			(bound_data->drm, type,
-			&tx_common->base.conn_dev);
+			(bound_data->drm, type, &tx_dev->conn_dev);
 		DPTX_INFO("%s dp [%d]\n", __func__, drm_dptx_id);
 		tx_common->drm_dptx_id = drm_dptx_id;
 	} else {
@@ -157,17 +163,23 @@ static void dptx_unbind_drm(struct device *dev, struct device *master,
 	int type;
 	struct dptx_common *tx_common = dev_get_drvdata(dev);
 	struct meson_drm_bound_data *bound_data = data;
+	struct meson_tx_dev *tx_dev = NULL;
+
+	if (!tx_common) {
+		DPTX_ERROR("no drvdata\n");
+		return;
+	}
 
 	/* external edptx driver enabled, use external edptx driver unbind ops */
 	if ((tx_common->is_edp_core || tx_common->edp_usage) && tx_common->ext_edptx_drv_en)
 		return;
 
+	tx_dev = &tx_common->base;
 	type = ((tx_common->is_edp_core || tx_common->edp_usage) ?
 		DRM_MODE_CONNECTOR_MESON_TX_EDP_A :
-		DRM_MODE_CONNECTOR_MESON_TX_DP_A) + tx_common->enc_idx;
+		DRM_MODE_CONNECTOR_MESON_TX_DP_A) + tx_dev->enc_idx;
 	if (bound_data->connector_component_unbind) {
-		bound_data->connector_component_unbind(bound_data->drm, type,
-			&tx_common->base.conn_dev);
+		bound_data->connector_component_unbind(bound_data->drm, type, &tx_dev->conn_dev);
 		DPTX_INFO("%s success\n", __func__);
 	} else {
 		DPTX_INFO("no unbind func.\n");
@@ -180,174 +192,123 @@ static const struct component_ops dptx_bind_ops = {
 	.unbind	= dptx_unbind_drm,
 };
 
+static u32 get_dt_node_u32(struct device_node *np, const char *name, u32 fallback)
+{
+	u32 val;
+
+	if (of_property_read_u32(np, name, &val))
+		return fallback;
+
+	return val;
+}
+
 static int dptx_get_dt_info(struct platform_device *pdev,
 	struct dptx_common *tx_comm, struct dptx_hw_common *hw_comm)
 {
-	int ret;
-	u32 dev_index = 0;
 	u32 irq_index;
-	u32 val = 0;
-	u32 i;
-	struct resource res;
-	struct device_node *np = pdev->dev.of_node;
+	struct device_node *np = NULL;
 	struct dptx_cap *tx_cap = NULL;
+	struct reg_map *regions = NULL;
 	struct meson_tx_dev *tx_dev = NULL;
+	const char *driver_tag = NULL;
 
 	if (!tx_comm || !hw_comm)
 		return -1;
 
-	tx_dev = &tx_comm->base;
-	if (!pdev->dev.of_node)
+	if (!pdev || !pdev->dev.of_node)
 		return -1;
-	ret = of_property_read_u32(pdev->dev.of_node, "dev_index", &dev_index);
-	if (ret) {
-		DPTX_CORE_INFO(tx_dev->tx_log.driver_tag,
-				"%s: no index exist, default to 0\n", __func__);
-		tx_comm->dev_idx = 0;
-	} else {
-		if (dev_index >= DPTX_DEV_COUNT) {
-			DPTX_CORE_ERROR(tx_dev->tx_log.driver_tag,
-					"%s: index %d exceed maximum count\n", __func__, dev_index);
-			return -1;
-		}
 
-		tx_comm->dev_idx = dev_index;
+	np = pdev->dev.of_node;
+	tx_dev = &tx_comm->base;
+	driver_tag = tx_dev->tx_log.driver_tag;
+
+	tx_comm->dev_idx = get_dt_node_u32(np, "dev_index", 0);
+	if (tx_comm->dev_idx >= DPTX_DEV_COUNT) {
+		DPTX_CORE_ERROR(driver_tag,
+			"%s: index %d exceed maximum count\n", __func__, tx_comm->dev_idx);
+		return -1;
 	}
 	hw_comm->dev_idx = tx_comm->dev_idx;
 
-	/* get tx capability from dts */
-	tx_cap = kzalloc(sizeof(*tx_cap), GFP_KERNEL);
-	if (!tx_cap)
-		return -ENOMEM;
-	tx_comm->base.tx_cap = tx_cap;
-	ret = of_property_read_u32(pdev->dev.of_node, "max_link_rate", &val);
-	if (ret) {
-		DPTX_CORE_INFO(tx_dev->tx_log.driver_tag,
-				"%s: no max_link_rate, default to 5400000\n", __func__);
-		tx_cap->max_link_rate = 54000000;
-	} else {
-		tx_cap->max_link_rate = val;
-	}
-	ret = of_property_read_u32(pdev->dev.of_node, "max_lane_count", &val);
-	if (ret) {
-		DPTX_CORE_INFO(tx_dev->tx_log.driver_tag,
-				"%s: no max_lane_count, default to 4\n", __func__);
-		tx_cap->max_lane_count = 4;
-	} else {
-		tx_cap->max_lane_count = val;
-	}
-	ret = of_property_read_u32(pdev->dev.of_node, "max_fresh_rate", &val);
-	if (ret) {
-		DPTX_CORE_INFO(tx_dev->tx_log.driver_tag,
-				"%s: no max_fresh_rate, default to 60\n", __func__);
-		tx_cap->max_fresh_rate = 60;
-	} else {
-		tx_cap->max_fresh_rate = val;
-	}
-	ret = of_property_read_u32(pdev->dev.of_node, "max_h_active", &val);
-	if (ret) {
-		DPTX_CORE_INFO(tx_dev->tx_log.driver_tag,
-				"%s: no max_h_active, default to 3840\n", __func__);
-		tx_cap->max_h_active = 3840;
-	} else {
-		tx_cap->max_h_active = val;
-	}
-	ret = of_property_read_u32(pdev->dev.of_node, "max_v_active", &val);
-	if (ret) {
-		DPTX_CORE_INFO(tx_dev->tx_log.driver_tag,
-				"%s: no max_v_active, default to 2160\n", __func__);
-		tx_cap->max_v_active = 2160;
-	} else {
-		tx_cap->max_v_active = val;
-	}
-	ret = of_property_read_u32(pdev->dev.of_node, "pxp_mode", &val);
-	if (ret)
-		tx_comm->base.pxp_mode = 0;
-	else
-		tx_comm->base.pxp_mode = !!val;
-	hw_comm->hw_base.pxp_mode = tx_comm->base.pxp_mode;
-	DPTX_CORE_INFO(tx_dev->tx_log.driver_tag,
-			"%s: pxp_mode:%d\n", __func__, tx_comm->base.pxp_mode);
+	tx_dev->pxp_mode = !!get_dt_node_u32(np, "pxp_mode", 0);
+	hw_comm->hw_base.pxp_mode = tx_dev->pxp_mode;
+	DPTX_CORE_INFO(driver_tag, "%s: pxp_mode:%d\n", __func__, tx_dev->pxp_mode);
 
-	ret = of_property_read_u32(pdev->dev.of_node, "edp_usage", &val);
-	if (ret)
-		tx_comm->edp_usage = 0;
-	else
-		tx_comm->edp_usage = !!val;
+	tx_comm->edp_usage = !!get_dt_node_u32(np, "edp_usage", 0);
 
 	/* edptx core control by external edptx drv by default */
-	ret = of_property_read_u32(pdev->dev.of_node, "ext_edptx_en", &val);
-	if (ret)
-		tx_comm->ext_edptx_drv_en = 1;
-	else
-		tx_comm->ext_edptx_drv_en = !!val;
+	tx_comm->ext_edptx_drv_en = !!get_dt_node_u32(np, "ext_edptx_en", 1);
 
-	ret = of_property_read_u32(pdev->dev.of_node, "enc_idx", &val);
-	if (!ret && val == 2)
-		tx_comm->enc_idx = 2;
-	else if (!ret && val == 1)
-		tx_comm->enc_idx = 1;
-	else
-		tx_comm->enc_idx = 0;
-	DPTX_CORE_INFO(tx_dev->tx_log.driver_tag, "enc_idx %d\n", tx_comm->enc_idx);
-
-	hw_comm->hw_base.regs_region = kzalloc(sizeof(*hw_comm->hw_base.regs_region) * REG_IDX_MAX,
-		GFP_KERNEL);
-	if (!hw_comm->hw_base.regs_region) {
-		DPTX_CORE_ERROR(tx_dev->tx_log.driver_tag, "cannot alloc memory for regs_region\n");
-		ret = -ENOMEM;
-		goto regs_region_alloc_fail;
-	}
-	/* get the core, vpu, ana, ... etc address from dts */
-	for (i = 0; i < REG_IDX_MAX; i++) {
-		if (of_address_to_resource(np, i, &res)) {
-			DPTX_CORE_ERROR(tx_dev->tx_log.driver_tag, "not get regbase index %d\n", i);
-			ret = -ENODEV;
-			goto regs_region_alloc_fail;
-		}
-		hw_comm->hw_base.regs_region[i].phy_addr = res.start;
-		hw_comm->hw_base.regs_region[i].size = resource_size(&res);
-		hw_comm->hw_base.regs_region[i].p = devm_ioremap(&pdev->dev, res.start,
-					     resource_size(&res));
-		if (IS_ERR(hw_comm->hw_base.regs_region[i].p)) {
-			ret = -ENOMEM;
-			goto regs_region_alloc_fail;
-		}
-	}
+	tx_dev->enc_idx = get_dt_node_u32(np, "enc_idx", 0);
+	DPTX_CORE_INFO(driver_tag, "%s: enc_idx %d\n", __func__, tx_dev->enc_idx);
+	tx_dev->clk_idx = get_dt_node_u32(np, "clk_source_idx", 0);
+	DPTX_CORE_INFO(driver_tag, "%s: clk_idx %d\n", __func__, tx_dev->clk_idx);
 
 	if (tx_comm->is_edp_core == 0) {
 		irq_index = platform_get_irq_byname(pdev, "apb_dp_int");
 		if (irq_index == -ENXIO) {
-			DPTX_CORE_ERROR(tx_dev->tx_log.driver_tag,
-					"%s: apb_dp_int not found\n", __func__);
-			ret = -ENXIO;
-			goto regs_region_alloc_fail;
+			DPTX_CORE_ERROR(driver_tag, "%s: apb_dp_int not found\n", __func__);
+			return -ENXIO;
 		}
 		hw_comm->dptx_irq_id = irq_index;
 		irq_index = platform_get_irq_byname(pdev, "hdcp2tx_intr");
 		if (irq_index == -ENXIO) {
-			DPTX_CORE_ERROR(tx_dev->tx_log.driver_tag,
-					"%s: hdcp2tx_intr not found\n", __func__);
-			ret = -ENXIO;
-			goto regs_region_alloc_fail;
+			DPTX_CORE_ERROR(driver_tag, "%s: hdcp2tx_intr not found\n", __func__);
+			return -ENXIO;
+			// TODO temp mark, otherwise no /sys/class/drm/[CARD]
 		}
 		hw_comm->hdcp2tx_irq_id = irq_index;
 	} else {
 		irq_index = platform_get_irq_byname(pdev, "apb_int_edptx");
 		if (irq_index == -ENXIO) {
-			DPTX_CORE_ERROR(tx_dev->tx_log.driver_tag,
-					"%s: apb_int_edptx not found\n", __func__);
-			ret = -ENXIO;
-			goto regs_region_alloc_fail;
+			DPTX_CORE_ERROR(driver_tag, "%s: apb_int_edptx not found\n", __func__);
+			return -ENXIO;
 		}
 		hw_comm->dptx_irq_id = irq_index;
 	}
+
+	// to simplify the error handling, put memory allocation at last
+	regions = kzalloc(sizeof(*regions) * REG_IDX_MAX, GFP_KERNEL);
+	if (!regions)
+		return -ENOMEM;
+
+	/* get the core, vpu, ana, ... etc address from dts */
+	for (int i = 0; i < REG_IDX_MAX; i++) {
+		struct resource res;
+		struct reg_map *reg_map = &regions[i];
+
+		if (of_address_to_resource(np, i, &res)) {
+			DPTX_CORE_ERROR(driver_tag, "get regbase %d failed\n", i);
+			kfree(regions);
+			return -ENODEV;
+		}
+
+		reg_map->phy_addr = res.start;
+		reg_map->size = resource_size(&res);
+		reg_map->p = devm_ioremap(&pdev->dev, res.start, resource_size(&res));
+		if (IS_ERR(reg_map->p)) {
+			DPTX_CORE_ERROR(driver_tag, "ioremap regbase %d failed\n", i);
+			kfree(regions);
+			return -ENOMEM;
+		}
+
+		DPTX_DEBUG(driver_tag, "Mapped Addr: 0x%x\n", res.start);
+	}
+	hw_comm->hw_base.regs_region = regions;
+
+	tx_cap = kzalloc(sizeof(*tx_cap), GFP_KERNEL);
+	if (!tx_cap) {
+		kfree(regions);
+		return -ENOMEM;
+	}
+	tx_cap->max_link_rate = get_dt_node_u32(np, "max_link_rate", 54000000);
+	tx_cap->max_lane_count = get_dt_node_u32(np, "max_lane_count", 4);
+	tx_cap->max_fresh_rate = get_dt_node_u32(np, "max_fresh_rate", 60);
+	tx_cap->max_h_active = get_dt_node_u32(np, "max_h_active", 3840);
+	tx_cap->max_v_active = get_dt_node_u32(np, "max_v_active", 2160);
+	tx_dev->tx_cap = tx_cap;
+
 	return 0;
-
-regs_region_alloc_fail:
-	kfree(tx_cap);
-
-	return ret;
 }
 
 static struct meson_tx_phy *meson_tx_probe_phy(struct device *dev, struct meson_tx_hw *tx_hw)
@@ -481,7 +442,7 @@ static int dptx_probe(struct platform_device *pdev)
 	struct meson_tx_clk *tx_clk;
 
 	/* get config from device tree match */
-	plat_data = of_device_get_match_data(&pdev->dev);
+	plat_data = of_device_get_match_data(device);
 	if (!plat_data)
 		return -ENOMEM;
 

@@ -255,3 +255,8 @@
   input_mt_report_slot_state
   regulator_get
   sysfs_notify
+
+#it8563.ko
+  _bcd2bin
+  _bin2bcd
+  of_clk_src_simple_get

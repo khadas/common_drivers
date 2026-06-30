@@ -86,31 +86,35 @@ int dptx_update_vic_with_edid(struct meson_tx_dev *tx_base,
 }
 
 /* check timing/refresh_rate and cs/cd support by SOC DPTX */
-static bool dptx_check_tx_cap(struct tx_timing *timing, enum hdmi_colorspace cs,
-	enum hdmi_color_depth cd, struct dptx_cap *tx_cap)
+static bool dptx_check_tx_cap(struct meson_tx_hw *tx_hw, struct meson_tx_format_para *para,
+				struct dptx_cap *tx_cap)
 {
-	if (!timing || !tx_cap) {
+	struct tx_timing *timing = NULL;
+
+	if (!tx_hw || !para || !tx_cap) {
 		DPTX_ERROR("[%s]: invalid input param\n", __func__);
 		return false;
 	}
 
-	/* step1: check timing cap of DPTX connector:
+	timing = &para->timing;
+	/* step1: check color space/depth cap of DPTX connector:
+	 * color space support: 444, rgb, 422, 420
+	 * color depth support: 6bit, 8bit, 10bit, 12bit
+	 */
+	if (para->cs != HDMI_COLORSPACE_RGB && para->cs != HDMI_COLORSPACE_YUV444 &&
+		para->cs != HDMI_COLORSPACE_YUV422 && para->cs != HDMI_COLORSPACE_YUV420)
+		return false;
+	if (para->cd != COLORDEPTH_18B && para->cd != COLORDEPTH_24B &&
+		para->cd != COLORDEPTH_30B && para->cd != COLORDEPTH_36B)
+		return false;
+
+	/* step2: check timing cap of DPTX connector:
 	 * 1.check if there's any limitation of timing
 	 * 2.check refresh rate is within cap of DPTX
 	 */
-	if (timing->v_sync > tx_cap->max_fresh_rate)
-		return false;
-	if (timing->h_active > tx_cap->max_h_active)
-		return false;
-	if (timing->v_active > tx_cap->max_v_active)
+	if (dptx_hw_cntl(tx_hw, PLATFORM_VALIDATE_CHECK, timing, &tx_cap->max_fresh_rate) != 0)
 		return false;
 
-	/* step2: check if cs/cd under specific timing is
-	 * supported by SOC dptx.
-	 * currently treat cs/cd is supported by default,
-	 * add limitation check if necessary
-	 */
-	/* TODO: check if link rate/lane count supported by SOC */
 	return true;
 }
 
@@ -190,7 +194,7 @@ static bool dptx_validate_fmt_para(struct meson_tx_dev *tx_base,
 		return false;
 
 	/* step2: validate timing + cs/cd in tx_cap. */
-	if (!dptx_check_tx_cap(timing, sw_para->cs, sw_para->cd, tx_base->tx_cap))
+	if (!dptx_check_tx_cap(tx_base->tx_hw_base, sw_para, tx_base->tx_cap))
 		return false;
 
 	/* step3: validate bandwidth in tx/rx cap */
@@ -246,14 +250,14 @@ bool dptx_validate_timing_with_basic_cs(struct meson_tx_dev *tx_base, struct tx_
 	if (!meson_tx_edid_validate_color(timing, cs, cd, &tx_base->rxcap))
 		return false;
 
-	/* step2: validate timing + cs/cd in tx_cap */
-	if (!dptx_check_tx_cap(timing, cs, cd, tx_base->tx_cap))
-		return false;
-
 	/* build SW/HW format param */
 	if (meson_tx_format_para_init(tx_base, timing, 0, cs, cd, cr, &sw_para))
 		return false;
 	hw_para = &sw_para.tx_hw_para.dptx_hw_para;
+
+	/* step2: validate timing + cs/cd in tx_cap */
+	if (!dptx_check_tx_cap(tx_base->tx_hw_base, &sw_para, tx_base->tx_cap))
+		return false;
 
 	/* step3: validate bandwidth in tx/rx cap */
 	if (!dptx_check_bandwidth_cap((enum number_of_links)hw_para->lane_count,

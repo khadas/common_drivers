@@ -469,6 +469,7 @@ static int dptx_probe(struct platform_device *pdev)
 	tx_comm->base.pdev = device;
 	tx_comm->hw_comm = to_dptx_hw_common(tx_hw);
 	tx_hw->lane_remap = -1;
+	tx_comm->hw_comm->chip_type = plat_data->chip_type;
 	/* init dev_name */
 	tx_dev = &tx_comm->base;
 	tx_dev->tx_log.driver_tag = dev_name(&pdev->dev);
@@ -617,12 +618,14 @@ static struct meson_tx_plat_data dptx_plat_data_a9 = {
 	.alloc_tx_hw	= dptx20_alloc_tx_hw,
 	.free_tx_hw		= dptx20_free_tx_hw,
 	.is_edp			= 0,
+	.chip_type		= MESON_DP_CHIP_ID_A9,
 };
 
 static struct meson_tx_plat_data edp_plat_data_a9 = {
 	.alloc_tx_hw	= dptx20_alloc_tx_hw,
 	.free_tx_hw		= dptx20_free_tx_hw,
 	.is_edp			= 1,
+	.chip_type		= MESON_DP_CHIP_ID_A9,
 };
 
 static const struct of_device_id dptx_of_match[] = {

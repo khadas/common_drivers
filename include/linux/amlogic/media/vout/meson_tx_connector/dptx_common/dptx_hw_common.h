@@ -29,6 +29,12 @@
 /* RXCAP */
 #define RXCAP_REPEATER		BIT(0)
 
+/* chip type */
+enum meson_tx_dp_chip {
+	MESON_DP_CHIP_ID_A9,
+	MESON_DP_CHIP_ID_A10,
+};
+
 struct dptx_timer_manager {
 	u32 timers_num;
 	struct dptx_timer_handler *handlers;
@@ -132,6 +138,7 @@ struct dptx_hdcp1x {
 
 struct dptx_hw_common {
 	struct meson_tx_hw hw_base;
+	enum meson_tx_dp_chip chip_type;
 	/* for debug hdcp */
 	struct work_struct work_dptx_hdcp;
 

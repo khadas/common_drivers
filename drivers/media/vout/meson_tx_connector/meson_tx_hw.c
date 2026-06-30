@@ -28,3 +28,22 @@ void meson_tx_hw_setup_clk(struct meson_tx_hw *tx_hw,
 	tx_hw->tx_clk = tx_clk;
 }
 
+bool soc_resolution_limited(const struct tx_timing *timing, u32 res_v)
+{
+	if (!timing)
+		return false;
+
+	if (timing->v_active > res_v)
+		return false;
+	return true;
+}
+
+bool soc_fresh_rate_limited(const struct tx_timing *timing, u32 vsync)
+{
+	if (!timing)
+		return false;
+
+	if (timing->v_freq / 1000 > vsync)
+		return false;
+	return true;
+}

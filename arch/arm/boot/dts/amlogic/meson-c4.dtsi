@@ -1625,7 +1625,7 @@
 	freertos: freertos {
 		compatible = "amlogic,freertos";
 		status = "disabled";
-		irqs_rsv = <32 177>;
+		irqs_rsv = <32 64 68 177>;
 	};
 
 	aml_dma: aml_dma@fe440400 {

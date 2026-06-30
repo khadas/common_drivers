@@ -1189,26 +1189,6 @@ static bool hdmitx_uboot_audio_en(void)
 	return (data & 1) == 1;
 }
 
-static bool soc_resolution_limited(const struct tx_timing *timing, u32 res_v)
-{
-	if (!timing)
-		return 0;
-
-	if (timing->v_active > res_v)
-		return 0;
-	return 1;
-}
-
-static bool soc_fresh_rate_limited(const struct tx_timing *timing, u32 vsync)
-{
-	if (!timing)
-		return 0;
-
-	if (timing->v_freq / 1000 > vsync)
-		return 0;
-	return 1;
-}
-
 /* VIC is supported by SOC/IP level */
 static int hdmitx_validate_mode(struct hdmitx_hw_common *tx_hw, u32 vic, u32 max_refresh_rate)
 {

@@ -10,6 +10,8 @@
 #include <linux/amlogic/media/vout/meson_tx_connector/phy/meson_tx_phy_core.h>
 #include <linux/amlogic/media/vout/meson_tx_connector/clk/meson_tx_clk.h>
 
+struct tx_timing;
+
 struct reg_map {
 	u32 phy_addr;
 	u32 size;
@@ -49,5 +51,8 @@ struct meson_tx_hw {
 
 	bool pxp_mode;
 };
+
+bool soc_resolution_limited(const struct tx_timing *timing, u32 res_v);
+bool soc_fresh_rate_limited(const struct tx_timing *timing, u32 vsync);
 
 #endif

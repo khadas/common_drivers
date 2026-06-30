@@ -2529,6 +2529,28 @@ static void set_dptx_enc_idx(unsigned int val)
 	arm_smccc_smc(0x820000ab, 9, 1, !!val, 0, 0, 0, 0, &res);
 }
 
+/* VIC is supported by SOC/IP level */
+static int dptx_validate_mode(struct dptx_hw_common *tx_hw, struct tx_timing *timing,
+		u32 max_refresh_rate)
+{
+	int ret = 0;
+
+	if (!tx_hw || !timing)
+		return -EINVAL;
+
+	/* add more chip type and check the limitation, and vesa mode need check */
+	switch (tx_hw->chip_type) {
+	case MESON_DP_CHIP_ID_A9:
+	default:
+		ret = (soc_resolution_limited(timing, 2160) &&
+		       soc_fresh_rate_limited(timing, 60)) ||
+		      (soc_resolution_limited(timing, 1080) &&
+		       soc_fresh_rate_limited(timing, max_refresh_rate));
+		break;
+	}
+	return (ret == 1) ? 0 : -EINVAL;
+}
+
 static int dptx20_enable_mode(struct dptx_hw_common *hw_comm, struct meson_tx_format_para *para)
 {
 	u8 hdmi_if_idx = 0;
@@ -2812,6 +2834,8 @@ static int dptx20_hw_cntl_platform(struct meson_tx_hw *tx_hw, u32 cmd,
 {
 	struct dptx_hw_common *hw_comm = to_dptx_hw_common(tx_hw);
 	int ret = 0;
+	u32  max_fresh_rate;
+	struct tx_timing *timing;
 
 	if (!tx_hw)
 		return -1;
@@ -2882,6 +2906,14 @@ static int dptx20_hw_cntl_platform(struct meson_tx_hw *tx_hw, u32 cmd,
 		ret = dptx20_reg_read(hw_comm, CORE_LEVEL, DPTX20_HPD_INPUT_STATE);
 		*(int *)output_struct = ret;
 		break;
+	case PLATFORM_VALIDATE_CHECK:
+		if (!input_argv || !output_struct) {
+			DPTX_ERROR("cmd[0x%x] null input arg\n", cmd);
+			return -1;
+		}
+		timing = (struct tx_timing *)input_argv;
+		max_fresh_rate = *(u32 *)(output_struct);
+		return dptx_validate_mode(hw_comm, timing, max_fresh_rate);
 	default:
 		break;
 	}

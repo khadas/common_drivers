@@ -9,6 +9,7 @@
 #include <linux/platform_device.h>
 #include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_dev.h>
 #include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_hw.h>
+#include <linux/amlogic/media/vout/meson_tx_connector/dptx_common/dptx_hw_common.h>
 #include <linux/amlogic/media/vout/vout_notify.h>
 
 struct meson_tx_helper_ops {
@@ -28,6 +29,7 @@ struct meson_tx_plat_data {
 	void (*free_tx_hw)(struct meson_tx_hw *tx_hw);
 	const void *connector_ops;
 	u32 is_edp;
+	enum meson_tx_dp_chip chip_type;
 };
 
 struct meson_tx_log *meson_get_tx_log(struct meson_tx_dev *tx_dev);

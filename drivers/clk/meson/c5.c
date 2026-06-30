@@ -291,7 +291,8 @@ static struct clk_regmap mclk_pll = {
 		.init_count = ARRAY_SIZE(mclk_pll_init_regs),
 		.flags = CLK_MESON_PLL_POWER_OF_TWO |
 			 CLK_MESON_PLL_FIXED_EN0P5 |
-			 CLK_MESON_PLL_RSTN | CLK_MESON_PLL_L_RSTN,
+			 CLK_MESON_PLL_RSTN | CLK_MESON_PLL_L_RSTN |
+			 CLK_MESON_PLL_NOINIT_ENABLED,
 	},
 	.hw.init = &(struct clk_init_data) {
 		.name = "mclk_pll",

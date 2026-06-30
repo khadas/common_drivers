@@ -1372,10 +1372,6 @@
 
 &usbphyc {
 	status = "okay";
-	u2p@fe4ac000 {
-		gpio-vbus-power = "GPIOD_17";
-		gpios = <&gpiod 17 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
-	};
 };
 
 &usbphyd {

@@ -8,6 +8,10 @@
 #include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_edid.h>
 #include <linux/amlogic/clk_measure.h>
 #include "dptx_dump.h"
+#include "dptx_aux_helper.h"
+#include "dpcd_reg.h"
+
+#define DPCD_PARSE_BUF_SIZE 4096
 
 /* dump VENC registers */
 static int dump_regs_show(struct seq_file *s, void *p)
@@ -232,8 +236,15 @@ static const struct proc_ops dump_dprx_edid_parsing_pops = {
 /* dump dprx DPCD data */
 static int dump_dprx_dpcd_show(struct seq_file *s, void *p)
 {
-	seq_puts(s, "\n--------DPRx Raw DPCD data--------\n");
-	/* Add more contents here */
+	struct dptx_common *tx_comm = s->private;
+	int cnt = 0;
+
+	if (!tx_comm)
+		return -EINVAL;
+
+	seq_puts(s, "\n--------DPRx Raw DPCD Data--------\n");
+	for (cnt = 0; cnt < ARRAY_SIZE(tx_comm->base.dpcd_buf); cnt++)
+		seq_printf(s, "aux[%d] = 0x%x\n", cnt, tx_comm->base.dpcd_buf[cnt]);
 
 	return 0;
 }
@@ -249,12 +260,417 @@ static const struct proc_ops dump_dprx_dpcd_pops = {
 	.proc_release = single_release,
 };
 
+/*
+ * DPCD Register descriptor
+ * @addr: dpcd reg addr
+ * @name: dpcd reg name
+ * @min_rev: Supports the initial DPCD version of this register (e.g., 0x12 represents 1.2).
+ * @max_rev: Supports the end of the DPCD version for this register (0xFF represents unlimited).
+ * @decode: The decoding function receives the dpcd raw data pointer, the current register value,
+ * and the output buffer
+ */
+struct dpcd_reg_desc {
+	u16 addr;
+	const char *name;
+	u8 min_rev;
+	u8 max_rev;
+	const char *(*decode)(const u8 *dpcd, u8 value, char *buf, size_t len);
+};
+
+/* Get the version string based on dpcd[0] */
+static const char *dpcd_version_str(u8 rev)
+{
+	switch (rev) {
+	case DP_DPCD_REV_10:
+		return "1.0";
+	case DP_DPCD_REV_11:
+		return "1.1";
+	case DP_DPCD_REV_12:
+		return "1.2";
+	case DP_DPCD_REV_13:
+		return "1.3";
+	case DP_DPCD_REV_14:
+		return "1.4";
+	default:
+		return "Unknown";
+	}
+}
+
+/* 0x000: DPCD_REV */
+static const char *decode_dpcd_rev(const u8 *dpcd, u8 value, char *buf, size_t len)
+{
+	snprintf(buf, len, "DPCD %s", dpcd_version_str(value));
+	return buf;
+}
+
+/* 0x001: MAX_LINK_RATE */
+static const char *decode_max_link_rate(const u8 *dpcd, u8 value, char *buf, size_t len)
+{
+	u8 rev = dpcd[DP_DPCD_REV];
+
+	switch (value) {
+	case DP_LINK_BW_1_62:
+		snprintf(buf, len, "1.62 Gbps (RBR)");
+		break;
+	case DP_LINK_BW_2_7:
+		snprintf(buf, len, "2.70 Gbps (HBR)");
+		break;
+	case DP_LINK_BW_5_4:
+		snprintf(buf, len, "5.40 Gbps (HBR2)");
+		break;
+	case DP_LINK_BW_8_1:
+		/* HBR3 is only valid in DPCD version 1.3 and above */
+		if (rev >= DP_DPCD_REV_13)
+			snprintf(buf, len, "8.10 Gbps (HBR3)");
+		else
+			snprintf(buf, len, "Reserved (0x%02x) for DPCD %s",
+					value, dpcd_version_str(rev));
+		break;
+	case DP_LINK_RATE_TABLE:
+		snprintf(buf, len, "eDP Rate Table (eDP only)");
+		break;
+	default:
+		snprintf(buf, len, "Unknown (0x%02x)", value);
+		break;
+	}
+	return buf;
+}
+
+/* 0x002: MAX_LANE_COUNT */
+static const char *decode_max_lane_count(const u8 *dpcd, u8 value, char *buf, size_t len)
+{
+	u8 lane_count = value & DP_MAX_LANE_COUNT_MASK;
+	bool enhanced = !!(value & DP_ENHANCED_FRAME_CAP);
+	/* DPCD 1.2+ */
+	bool tps3 = !!(value & DP_TPS3_SUPPORTED);
+	u8 rev = dpcd[DP_DPCD_REV];
+
+	snprintf(buf, len, "%d lanes%s%s",
+			lane_count,
+			enhanced ? ", Enhanced Framing" : "",
+			(rev >= DP_DPCD_REV_12 && tps3) ? ", TPS3 supported" : "");
+	return buf;
+}
+
+/* 0x003: DP_MAX_DOWNSPREAD */
+static const char *decode_max_downspread(const u8 *dpcd, u8 value, char *buf, size_t len)
+{
+	bool supported = !!(value & DP_SUP_MAX_DOWNSPREAD);
+	bool tps4 = !!(value & DP_TPS4_SUPPORTED);
+
+	snprintf(buf, len, "0.005 Downspread %s%s",
+			supported ? "Supported" : "Not Supported",
+			tps4 ? ", TPS4 supported" : "");
+	return buf;
+}
+
+/* 0x004: DP_NORP */
+static const char *decode_norp(const u8 *dpcd, u8 value, char *buf, size_t len)
+{
+	u8 num_rec_ports = value & DP_NOPR_MASK;
+	bool dp_5v_pwr_cap = !!(value & DP_5V_DP_PWR_CAP);
+	bool dp_12v_pwr_cap = !!(value & DP_12V_DP_PWR_CAP);
+	bool dp_18v_pwr_cap = !!(value & DP_18V_DP_PWR_CAP);
+
+	snprintf(buf, len, "Number of Receiver Ports%s%s%s%s", num_rec_ports ? ">=2" : "=1",
+			dp_5v_pwr_cap ? ", SUPPORT_5V_PWR_CAP" : "",
+			dp_12v_pwr_cap ? ", SUPPORT_12V_PWR_CAP" : "",
+			dp_18v_pwr_cap ? ", SUPPORT 18V_PWR_CAP" : "");
+	return buf;
+}
+
+/* 0x005: DP_DOWNSTREAMPORT_PRESENT */
+static const char *decode_downstream_port_present(const u8 *dpcd, u8 value, char *buf, size_t len)
+{
+	bool present = !!(value & DP_DWN_STRM_PORT_PRESENT);
+	u8 port_type = (value & DP_DWN_STRM_PORT_TYPE_MASK);
+	bool format_conversion = !!(value & DP_FORMAT_CONVERSION);
+	bool dfp_cap = !!(value & DP_DETAILED_CAP_INFO_AVAILABLE);
+	const char *type_str;
+
+	switch (port_type) {
+	case DP_DWN_STRM_PORT_TYPE_DP:
+		type_str = "DP";
+		break;
+	case DP_DWN_STRM_PORT_TYPE_ANALOG:
+		type_str = "Analog/VGA/DVI-I";
+		break;
+	case DP_DWN_STRM_PORT_TYPE_TMDS:
+		type_str = "DVI/HDMI/DP++";
+		break;
+	case DP_DWN_STRM_PORT_TYPE_OTHER:
+		type_str = "Others";
+		break;
+	default:
+		type_str = "Unknown";
+		break;
+	}
+
+	snprintf(buf, len, "Present=%d, Type=%s, Format_Conversion=%d, %s",
+			present, type_str, format_conversion,
+			dfp_cap ? "DFP Cap 4 bytes per port" : "DFP Cap 1 bytes per port");
+	return buf;
+}
+
+/* 0x006: DP_MAIN_LINK_CHANNEL_CODING */
+static const char *decode_main_link_channel_coding(const u8 *dpcd, u8 value, char *buf, size_t len)
+{
+	bool support = !!(value & DP_MAIN_LINK_CHANNEL_CODING);
+
+	snprintf(buf, len, "ANSI 8B/10B %s ", support ? "Supported" : "Not Supported");
+	return buf;
+}
+
+/* 0x007: DP_DOWN_STREAM_PORT_COUNT */
+static const char *decode_downstream_port_count(const u8 *dpcd, u8 value, char *buf, size_t len)
+{
+	u8 count = value & DP_PORT_COUNT_MASK;
+	bool oui_supported = !!(value & DP_OUI_SUPPORT);
+
+	snprintf(buf, len, "Port Count=%d, OUI=%d", count, oui_supported);
+	return buf;
+}
+
+/* 0x008: DP_RECEIVE_PORT_0_CAP_0 */
+static const char *decode_receive_port0_cap0(const u8 *dpcd, u8 value, char *buf, size_t len)
+{
+	bool local_edid = !!(value & DP_LOCAL_EDID_PRESENT);
+	bool associated = !!(value & DP_ASSOCIATED_TO_PRECEDING_PORT);
+
+	snprintf(buf, len, "Local EDID=%d, Associated=%d", local_edid, associated);
+	return buf;
+}
+
+/* 0x009: DP_RECEIVE_PORT_0_CAP_1 */
+static const char *decode_receive_port0_cap1(const u8 *dpcd, u8 value, char *buf, size_t len)
+{
+	snprintf(buf, len, "Buffer Size (0x%02X)", (value + 1) * 32);
+	return buf;
+}
+
+/* 0x00A: DP_RECEIVE_PORT_1_CAP_0 */
+static const char *decode_receive_port1_cap0(const u8 *dpcd, u8 value, char *buf, size_t len)
+{
+	snprintf(buf, len, "Reserved (0x%02X)", value);
+	return buf;
+}
+
+/* 0x00B: DP_RECEIVE_PORT_1_CAP_1 */
+static const char *decode_receive_port1_cap1(const u8 *dpcd, u8 value, char *buf, size_t len)
+{
+	snprintf(buf, len, "Reserved (0x%02X)", value);
+	return buf;
+}
+
+/* 0x00C: DP_I2C_SPEED_CAP */
+static const char *decode_i2c_speed_cap(const u8 *dpcd, u8 value, char *buf, size_t len)
+{
+	const char *cap_str;
+
+	switch (value) {
+	case DP_I2C_SPEED_1K:
+		cap_str = "1Kbps";
+		break;
+	case DP_I2C_SPEED_5K:
+		cap_str = "5Kbps";
+		break;
+	case DP_I2C_SPEED_10K:
+		cap_str = "10Kbps";
+		break;
+	case DP_I2C_SPEED_100K:
+		cap_str = "100Kbps";
+		break;
+	case DP_I2C_SPEED_400K:
+		cap_str = "400Kbps";
+		break;
+	case DP_I2C_SPEED_1M:
+		cap_str = "1Mbps";
+		break;
+	default:
+		cap_str = "Reserved";
+		break;
+	}
+	snprintf(buf, len, "I2C Speed Capability: %s", cap_str);
+	return buf;
+}
+
+/* 0x00D: DP_EDID_CONFIGURATION */
+static const char *decode_edid_configuration(const u8 *dpcd, u8 value, char *buf, size_t len)
+{
+	snprintf(buf, len, "Reserved (0x%02X)", value);
+	return buf;
+}
+
+/* 0x00E: DP_TRAINING_AUX_RD_INTERVAL */
+static const char *decode_training_aux_rd_interval(const u8 *dpcd, u8 value, char *buf, size_t len)
+{
+	u8 interval = value & DP_TRAINING_AUX_RD_MASK;
+	bool extended = !!(value & DP_EXTENDED_RECEIVER_CAP_FIELD_PRESENT);
+
+	snprintf(buf, len, "Interval=%d us, Extended Cap=%d",
+			interval, extended);
+	return buf;
+}
+
+/* 0x00F: DP_ADAPTER_CAP */
+static const char *decode_adapter_cap(const u8 *dpcd, u8 value, char *buf, size_t len)
+{
+	bool force_load = !!(value & DP_FORCE_LOAD_SENSE_CAP);
+	bool alternate_i2c = !!(value & DP_ALTERNATE_I2C_PATTERN_CAP);
+
+	snprintf(buf, len, "Force Load Sense=%d, Alternate I2C=%d",
+			force_load, alternate_i2c);
+	return buf;
+}
+
+/* 0x021: DP_MSTM_CAP */
+static const char *decode_mstm_cap(const u8 *dpcd, u8 value, char *buf, size_t len)
+{
+	bool mst = !!(value & DP_MST_CAP);
+
+	snprintf(buf, len, "MST Support=%d", mst);
+	return buf;
+}
+
+/* 0x080: DP_DOWNSTREAM_PORT_0 */
+static const char *decode_dfp0_cap(const u8 *dpcd, u8 value, char *buf, size_t len)
+{
+	u8 dfpx_type = value & DP_DS_PORT_TYPE_MASK;
+	bool dpfx_hpd = !!(value & DP_DS_PORT_HPD);
+	const char *type_str;
+
+	switch (dfpx_type) {
+	case DP_DS_PORT_TYPE_DP:
+		type_str = "DisplayPort";
+		break;
+	case DP_DS_PORT_TYPE_VGA:
+		type_str = "Analog VGA";
+		break;
+	case DP_DS_PORT_TYPE_DVI:
+		type_str = "DVI";
+		break;
+	case DP_DS_PORT_TYPE_HDMI:
+		type_str = "HDMI";
+		break;
+	case DP_DS_PORT_TYPE_NON_EDID:
+		type_str = "Others";
+		break;
+	case DP_DS_PORT_TYPE_WIRELESS:
+		type_str = "Wireless";
+		break;
+	default:
+		type_str = "Reserved";
+		break;
+	}
+
+	snprintf(buf, len, "DFPX_Type is %s, %s", type_str,
+			dpfx_hpd ? "DFP is HPD-aware" : "DFP is not HPD-aware");
+	return buf;
+}
+
+static const struct dpcd_reg_desc dpcd_regs[] = {
+	/* Receiver Capability (0x000 - 0x00F) */
+	{ DP_DPCD_REV, "DPCD_REV", 0x10, 0xFF, decode_dpcd_rev },
+	{ DP_MAX_LINK_RATE, "MAX_LINK_RATE", 0x10, 0xFF, decode_max_link_rate },
+	{ DP_MAX_LANE_COUNT, "MAX_LANE_COUNT", 0x10, 0xFF, decode_max_lane_count },
+	{ DP_MAX_DOWNSPREAD, "MAX_DOWNSPREAD", 0x10, 0xFF, decode_max_downspread },
+	{ DP_NORP, "NORP", 0x10, 0xFF, decode_norp },
+	{ DP_DOWNSTREAMPORT_PRESENT, "DOWNSTREAM_PORT_PRESENT", 0x10, 0xFF,
+			decode_downstream_port_present },
+	{ DP_MAIN_LINK_CHANNEL_CODING, "MAIN_LINK_CHANNEL_CODING", 0x10, 0xFF,
+			decode_main_link_channel_coding },
+	{ DP_DOWN_STREAM_PORT_COUNT, "DOWN_STREAM_PORT_COUNT", 0x10, 0xFF,
+			decode_downstream_port_count },
+	{ DP_RECEIVE_PORT_0_CAP_0, "RECEIVE_PORT0_CAP0", 0x10, 0xFF,
+			decode_receive_port0_cap0 },
+	{ DP_RECEIVE_PORT_0_BUFFER_SIZE, "RECEIVE_PORT0_CAP1", 0x10, 0xFF,
+			decode_receive_port0_cap1 },
+	{ DP_RECEIVE_PORT_1_CAP_0, "RECEIVE_PORT1_CAP0", 0x10, 0xFF,
+			decode_receive_port1_cap0 },
+	{ DP_RECEIVE_PORT_1_BUFFER_SIZE, "RECEIVE_PORT1_CAP1", 0x10, 0xFF,
+			decode_receive_port1_cap1 },
+	{ DP_I2C_SPEED_CAP, "I2C_SPEED_CAP", 0x10, 0xFF, decode_i2c_speed_cap },
+	{ DP_EDP_CONFIGURATION_CAP, "EDID_CONFIGURATION", 0x10, 0xFF,
+			decode_edid_configuration },
+	{ DP_TRAINING_AUX_RD_INTERVAL, "TRAINING_AUX_RD_INTERVAL", 0x10, 0xFF,
+			decode_training_aux_rd_interval },
+	{ DP_ADAPTER_CAP, "ADAPTER_CAP", 0x10, 0xFF, decode_adapter_cap },
+	/* Receiver Capability (0x021) */
+	{ DP_MSTM_CAP, "MSTM_CAP", 0x10, 0xFF, decode_mstm_cap },
+	/* Receiver Capability (0x080) */
+	{ DP_DOWNSTREAM_PORT_0, "DP_DOWNSTREAM_PORT_0", 0x10, 0xFF, decode_dfp0_cap },
+};
+
+static int dpcd_parse_to_buf(const u8 *dpcd, size_t size, char *buf, size_t buf_len)
+{
+	const struct dpcd_reg_desc *desc;
+	const char *str;
+	u8 rev;
+	int total = 0;
+	int i;
+
+	if (!dpcd || !buf || !buf_len || size < 1)
+		return -EINVAL;
+
+	rev = dpcd[DP_DPCD_REV];
+	total += snprintf(buf + total, buf_len - total,
+					"======= DPCD Dump (Version %s, rev=0x%02X) =======\n",
+					dpcd_version_str(rev), rev);
+
+	/* Ensure have at least 64 bytes remaining for the final line and safety margin */
+	for (i = 0; i < ARRAY_SIZE(dpcd_regs) && total < (int)buf_len - 64; i++) {
+		char decode_buf[256];
+
+		desc = &dpcd_regs[i];
+		if (rev < desc->min_rev || rev > desc->max_rev)
+			continue;
+		/* Check if register address is within buffer range */
+		if (desc->addr >= size) {
+			total += snprintf(buf + total, buf_len - total,
+					"0x%04X  %-24s  <out of range>\n",
+					desc->addr, desc->name);
+			continue;
+		}
+
+		if (desc->decode) {
+			str = desc->decode(dpcd, dpcd[desc->addr], decode_buf, sizeof(decode_buf));
+		} else {
+			snprintf(decode_buf, sizeof(decode_buf), "0x%02X", dpcd[desc->addr]);
+			str = decode_buf;
+		}
+
+		total += snprintf(buf + total, buf_len - total,
+				"0x%04X  %-24s  0x%02X  %s\n",
+				desc->addr, desc->name, dpcd[desc->addr], str);
+	}
+
+	total += snprintf(buf + total, buf_len - total,
+			"=================================================\n");
+	return total;
+}
+
 /* dump the parse of DPCD data*/
 static int dump_dprx_dpcd_parsing_show(struct seq_file *s, void *p)
 {
-	seq_puts(s, "\n--------DPRx DPCD parsing--------\n");
-	/* Add more contents here */
+	char *buf = NULL;
+	int len = DPCD_PARSE_BUF_SIZE;
+	struct dptx_common *tx_comm = s->private;
+	int ret;
 
+	if (!tx_comm)
+		return -EINVAL;
+
+	buf = kzalloc(len, GFP_KERNEL);
+	if (!buf)
+		return -ENOMEM;
+
+	seq_puts(s, "\n--------DPRx DPCD parsing--------\n");
+
+	ret = dpcd_parse_to_buf(tx_comm->base.dpcd_buf, sizeof(tx_comm->base.dpcd_buf), buf, len);
+	if (ret > 0)
+		seq_printf(s, "%s", buf);
+
+	kfree(buf);
 	return 0;
 }
 

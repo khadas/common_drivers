@@ -422,6 +422,36 @@ void vdin_sct_worker(struct work_struct *work)
 		pr_info("vdin sct worker: q_cnt:%d, run:%d\n",
 			devp->msct_top.que_work_cnt, devp->msct_top.worker_run_cnt);
 
+	//free redundancy memory of captured vf.
+	//do not free redundancy pages in game mode,free all pages of these in wr_list.
+	next_wr_vfe = provider_vf_peek(devp->vfp);
+	vfe = vf_get_master(devp->vfp, devp->msct_top.last_frame_idx);
+	if (vfe && next_wr_vfe && vfe->vf.index != next_wr_vfe->vf.index) {
+		if (!(devp->debug.dbg_sct_ctl & DBG_SCT_CTL_NO_FREE_TAIL)) {
+			idx = devp->msct_top.last_frame_idx;
+			if (devp->debug.sct_print_ctl & SCT_PRINT_CTL_WORKER)
+				pr_info("vdin%d sct vf:%d, afbc:%d, status:%d, id:%d %d, cmp:%d\n",
+					devp->index, vfe->vf.index,
+					vfe->vf.afbce_num, vfe->sct_stat,
+					devp->msct_top.cur_frame_idx,
+					devp->msct_top.last_frame_idx,
+					devp->msct_top.sct_stat[idx].compressed_page_cnt);
+			//free tail
+			if (vfe->vf.index != devp->af_num) {
+				vdin_sct_free_tail(devp, vfe->vf.index,
+					devp->msct_top.sct_stat[idx].compressed_page_cnt);
+				vfe->sct_stat = VFRAME_SCT_STATE_FREE_TAIL;
+			}
+		}
+		if (devp->debug.sct_print_ctl & SCT_PRINT_CTL_WORKER)
+			pr_info("vdin sct exit vf_id:%d, status:%d %d\n",
+				vfe->vf.index, vfe->sct_stat, vfe->status);
+	} else {
+		if (devp->debug.sct_print_ctl & SCT_PRINT_CTL_WARN)
+			pr_info("vdin sct no top vfe!!!\n");
+	}
+	//free redundancy memory of captured vf end
+
 	//alloc memory for the next vfe.
 	next_wr_vfe = provider_vf_peek(devp->vfp);
 	if (next_wr_vfe) {
@@ -459,35 +489,6 @@ void vdin_sct_worker(struct work_struct *work)
 				devp->msct_top.que_work_cnt, devp->msct_top.worker_run_cnt);
 	}
 	//alloc the next vfe memory end
-
-	//free redundancy memory of captured vf.
-	//do not free redundancy pages in game mode,free all pages of these in wr_list.
-	vfe = vf_get_master(devp->vfp, devp->msct_top.last_frame_idx);
-	if (vfe && next_wr_vfe && vfe->vf.index != next_wr_vfe->vf.index) {
-		if (!(devp->debug.dbg_sct_ctl & DBG_SCT_CTL_NO_FREE_TAIL)) {
-			idx = devp->msct_top.last_frame_idx;
-			if (devp->debug.sct_print_ctl & SCT_PRINT_CTL_WORKER)
-				pr_info("vdin%d sct vf:%d, afbc:%d, status:%d, id:%d %d, cmp:%d\n",
-					devp->index, vfe->vf.index,
-					vfe->vf.afbce_num, vfe->sct_stat,
-					devp->msct_top.cur_frame_idx,
-					devp->msct_top.last_frame_idx,
-					devp->msct_top.sct_stat[idx].compressed_page_cnt);
-			//free tail
-			if (vfe->vf.index != devp->af_num) {
-				vdin_sct_free_tail(devp, vfe->vf.index,
-					devp->msct_top.sct_stat[idx].compressed_page_cnt);
-				vfe->sct_stat = VFRAME_SCT_STATE_FREE_TAIL;
-			}
-		}
-		if (devp->debug.sct_print_ctl & SCT_PRINT_CTL_WORKER)
-			pr_info("vdin sct exit vf_id:%d, status:%d %d\n",
-				vfe->vf.index, vfe->sct_stat, vfe->status);
-	} else {
-		if (devp->debug.sct_print_ctl & SCT_PRINT_CTL_WARN)
-			pr_info("vdin sct no top vfe!!!\n");
-	}
-	//free redundancy memory of captured vf end
 	return;
 error:
 	pr_err("vdin sct worker error:%d", err);

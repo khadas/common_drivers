@@ -67,7 +67,6 @@ int frc_delay_dbg; // for avsync debug
 
 #define N2M_LIST                     29
 #define FRAME_LIST                   27
-#define DPSS_FRC_RESET_PATH_SKIP_CNT 5
 #define TRICK_DETECT_WIN             20
 
 //hdr_flag
@@ -1404,7 +1403,6 @@ void init_frc_pre(struct dpss_sub_vf_s *vfs, struct dpss_ch_s *pch)
 
 	prm_top->trig_byp_dae0 = false;
 	prm_top->trig_byp_mc = false;
-	prm_top->reset_path = true;
 	state_st->mc_byp_switch_on = false;
 	state_st->mc_byp_switch_off = false;
 	state_st->mc_ini_rdma_done = false;
@@ -5097,7 +5095,6 @@ static struct dpss_frc_vf_s frc_vf_s[DPSS_DPS_NUB];
 static struct vframe_s get_frc_vf_s[DPSS_DPS_NUB];
 static unsigned int inp_vfm_cnt;
 static struct frc_vf_ctrl_s frc_vf_ctrl;
-static unsigned int reset_path_skip_cnt;
 
 static inline void frc_vf_ctrl_reset(void)
 {
@@ -5170,32 +5167,26 @@ struct vframe_s *frc_get_vfm(void)
 	struct vframe_s *vfm = NULL;
 	u32 cur_idx, ro_disp_info_0, seq_id;
 	bool reuse_last = false;
+	u32 abnormal_flag = 0;
 	struct PRM_DPSS_TOP *prm_top = prm_dpss_top;
-
-	if (!inp_vfm_cnt)
-		return NULL;
 
 	pchip_st = dpss_get_frc_st();
 	if (!pchip_st)
 		return NULL;
-	if (pchip_st->chip < ID_T6W || !(dpss_light_chg & C_BIT0) ||
-			is_vd1_link_state() || prm_top->is_i)
-		return NULL;
-
-	if (reset_path_skip_cnt) {
-		reset_path_skip_cnt--;
-		return NULL;
-	}
-
-	if (prm_top->reset_path) { //for skip count
-		prm_top->reset_path = false;
-		reset_path_skip_cnt = DPSS_FRC_RESET_PATH_SKIP_CNT;
-		return NULL;
-	}
+	if (!inp_vfm_cnt)
+		abnormal_flag = 1;
+	else if (pchip_st->chip < ID_T6W || !(dpss_light_chg & C_BIT0))
+		abnormal_flag = 2;
+	else if (is_vd1_link_state())
+		abnormal_flag = 3;
+	else if (prm_top->is_i)
+		abnormal_flag = 4;
 
 	state_st = &pchip_st->state_st;
 	if (state_st->force_not_send_frc_vf)
-		return NULL;
+		abnormal_flag = 5;
+	if (abnormal_flag)
+		goto exit;
 	ro_disp_info_0 = rd(FRC_DPSS_DISP_BUFF_INFO_0);
 	cur_idx = state_st->mc_disp_st.wr_cur_idx;
 
@@ -5213,6 +5204,10 @@ struct vframe_s *frc_get_vfm(void)
 		vfm->compWidth, vfm->compHeight, vfm);
 
 	return vfm;
+
+exit:
+	dbg_f2("frc put NULL:%d\n", abnormal_flag);
+	return NULL;
 }
 
 struct vframe_s *get_vfm_from_frc(void)

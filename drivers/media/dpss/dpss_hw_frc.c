@@ -1017,7 +1017,7 @@ static bool check_mc_cur_is_res_change(u32 pre_id, u32 cur_id)
 	u32 chg_id;
 	struct PRM_DPSS_TOP *prm_top = prm_dpss_top;
 
-	if (prm_top->is_i || prm_top->trig_byp_mc)
+	if (prm_top->is_i || !prm_top->trig_byp_mc)
 		return ret;
 
 	chg_id = (prm_top->idx_done + 1) % DPSS_DPS_NUB;

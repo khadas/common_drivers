@@ -2764,13 +2764,14 @@ static void v2d_do_file_task(struct v2d_dev *dev)
 		v2d_print(dev->index, PRINT_OTHER, "%s:bypass consider later\n", __func__);
 	start_time = ktime_to_ns(ktime_get());
 	output_vf = &private_data->vf;
-	memset(output_vf, 0, sizeof(struct vframe_s));
-
 	if (!output_vf->composer_info) {
 		output_vf->composer_info = kmalloc(sizeof(*output_vf->composer_info), GFP_KERNEL);
 		v2d_print(dev->index, PRINT_OTHER, "%s:alloc composer_info for new vf\n", __func__);
 	}
 	composer_info = output_vf->composer_info;
+	memset(output_vf, 0, sizeof(struct vframe_s));
+
+	output_vf->composer_info = composer_info;
 	memset(composer_info, 0, sizeof(struct composer_info_t));
 	memset(&v2d_composer_param, 0, sizeof(v2d_composer_param));
 

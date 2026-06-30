@@ -1117,6 +1117,17 @@
 			16 15 14 13 12 11 10 0F 0E 0D 0C 0B 0A 09 08 07
 			06 05 04 03 02 01 00 FF 2E 01];
 	};
+
+	ext_rtc: rtc@51 {
+		compatible = "nxp,it8563";
+		reg = <0x51>;
+		pinctrl-0 = <&rtc_irq_pins>;
+		pinctrl-names = "default";
+		interrupt-parent = <&gpio_ao_intc>;
+		interrupts = <29 IRQ_TYPE_LEVEL_LOW>;
+		wakeup-source;
+		status = "okay";
+	};
 };
 
 &i2c6 {

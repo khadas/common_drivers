@@ -454,6 +454,8 @@ CONFIG_AMLOGIC_RTC_DRV_MESON_VRTC=y
 CONFIG_AMLOGIC_MESON_RTC=y
 # using upstream rtc driver
 CONFIG_RTC_DRV_AMLOGIC_A4=y
+# external rtc module
+CONFIG_AMLOGIC_RTC_IT8563=y
 
 # amlogic-irblaster.ko
 CONFIG_AMLOGIC_IRBLASTER=m

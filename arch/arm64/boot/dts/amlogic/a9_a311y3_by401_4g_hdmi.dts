@@ -1054,9 +1054,9 @@
 };
 
 &i2c0 {
-	status = "disabled";
+	status = "okay";
 	pinctrl-names="default";
-	pinctrl-0=<&i2c0_pins4>;
+	pinctrl-0=<&i2c0_pins3>;
 	clock-frequency = <300000>; /* default 100k */
 	sy602x_54: sy602x_54@2a {
 		compatible = "silergy,sy602x";
@@ -1105,6 +1105,17 @@
 			g_io_number = <13>;
 			b_io_number = <6>;
 		};
+	};
+
+	ext_rtc: rtc@51 {
+		compatible = "nxp,it8563";
+		reg = <0x51>;
+		pinctrl-0 = <&rtc_irq_pins>;
+		pinctrl-names = "default";
+		interrupt-parent = <&gpio_ao_intc>;
+		interrupts = <29 IRQ_TYPE_LEVEL_LOW>;
+		wakeup-source;
+		status = "okay";
 	};
 };
 

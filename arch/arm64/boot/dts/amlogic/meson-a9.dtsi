@@ -5208,6 +5208,14 @@
 		};
 	};
 
+	func-rtc-irq {
+		rtc_irq_pins: group-rtc-irq-pins {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_D, 16, 0)>;
+			bias-pull-up;
+			input-enable;
+		};
+	};
+
 	func-uart-b {
 		b_ao_uart_pins: group-uart-b-pins {
 			pinmux = <AML_PINMUX(AMLOGIC_GPIO_D, 0, 1)>,

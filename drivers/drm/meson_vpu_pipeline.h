@@ -1097,6 +1097,7 @@ extern struct meson_vpu_block_ops a9_gfcd_ops;
 extern struct meson_vpu_block_ops a9_scaler_ops;
 extern struct meson_vpu_block_ops a9_postblend_ops;
 extern struct meson_vpu_block_ops a9_osdblend_ops;
+extern struct meson_vpu_block_ops a9_hdr_ops;
 
 extern u32 s5_reg_table_cached[VPU_CACHED_REG_TABLE_SIZE];
 extern u32 s7_reg_table_cached[VPU_CACHED_REG_TABLE_SIZE];

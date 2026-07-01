@@ -1182,7 +1182,7 @@ void dpss_val_user(struct dpss_ch_s *pch,
 			}
 		}
 	}
-	dbg_i0("%s:tst case:%d\n", __func__, pch->c.case_id);
+	dbg_s0("%s:tst case:%d\n", __func__, pch->c.case_id);
 
 	case_id = pch->c.case_id;
 	//dpss_en_dct = 1;  // nr+frc

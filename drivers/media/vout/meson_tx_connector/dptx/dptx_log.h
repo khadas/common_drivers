@@ -38,8 +38,8 @@
 #define DPTX_DEBUG_REG(fmt, ...)						\
 	__dptx_dbg(REG_LOG, fmt, ##__VA_ARGS__)
 
-#define DPTX_DEBUG_DPCD(fmt, ...)						\
-	__dptx_dbg(DPCD_LOG, fmt, ##__VA_ARGS__)
+#define DPTX_DEBUG_AUX(fmt, ...)						\
+	__dptx_dbg(AUX_LOG, fmt, ##__VA_ARGS__)
 
 #define DPTX_DEBUG_VINFO(fmt, ...)					\
 	__dptx_dbg(VINFO_LOG, fmt, ##__VA_ARGS__)

@@ -41,7 +41,7 @@ int drm_dptx_common_register_hdcp_notify(struct dptx_common *tx_comm,
 	}
 
 	if (tx_comm->hdcptx_comm.tx_hdcp_cb.hdcp_notify)
-		DPTX_ERROR("register hdcp notify again!?\n");
+		DPTX_ERROR("register hdcp notify again\n");
 
 	tx_comm->hdcptx_comm.tx_hdcp_cb.hdcp_notify = cb->hdcp_notify;
 	tx_comm->hdcptx_comm.tx_hdcp_cb.data = cb->data;

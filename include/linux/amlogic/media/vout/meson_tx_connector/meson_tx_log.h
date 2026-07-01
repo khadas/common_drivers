@@ -25,7 +25,7 @@ enum tx_debug_category {
 	HPD_LOG = 0x800,
 	DSC_LOG = 0x1000,
 	QMS_LOG = 0x2000,
-	DPCD_LOG = 0x4000,
+	AUX_LOG = 0x4000,
 };
 
 enum tx_print_level {

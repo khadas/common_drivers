@@ -810,8 +810,6 @@ static void dptx_hw_set_phy_preemph(struct meson_tx_hw *tx_hw,
 /* #1.1 init phy instance */
 static int dptx_phy_inst_data_init(struct meson_tx_hw *tx_hw)
 {
-	/* related to dptx phy implementation */
-	DPTX_INFO("TODO %s\n", __func__);
 	return 0;
 }
 

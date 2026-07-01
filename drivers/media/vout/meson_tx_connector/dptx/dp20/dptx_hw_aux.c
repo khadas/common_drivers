@@ -151,7 +151,7 @@ static ssize_t dptx_aux_cmd_submit(struct dptx_hw_common *tx_comm, u8 cmd, u16 a
 		stat = wait_for_completion_timeout(&tx20_hw->aux_completion,
 			msecs_to_jiffies(tx_comm->tx_aux->aux_timeout_ms));
 		if (stat == 0) {
-			DPTX_DEBUG("aux wait timeout\n");
+			DPTX_DEBUG_AUX("aux wait timeout\n");
 			aux_status = DPTX_AUX_STATUS_REPLY_TIMEOUT;
 		} else {
 			/*
@@ -193,7 +193,7 @@ static ssize_t dptx_aux_cmd_submit(struct dptx_hw_common *tx_comm, u8 cmd, u16 a
 					fifo_rd_size = size;
 				} else if (fifo_rd_size == 1) {
 					fifo_rd_size = reply_cnt[0];
-					DPTX_INFO("%s I2C write ACK with reply count: %d\n",
+					DPTX_DEBUG_AUX("%s I2C write ACK with reply count: %d\n",
 						__func__, fifo_rd_size);
 				} else {
 					DPTX_ERROR("%s I2C write ACK with error reply count: %d\n",
@@ -234,10 +234,10 @@ static ssize_t dptx_aux_cmd_submit(struct dptx_hw_common *tx_comm, u8 cmd, u16 a
 				(cmd == (DP_AUX_I2C_WRITE | DP_AUX_I2C_MOT))) {
 				fifo_rd_size = dptx_aux_fifo_read(tx_comm, reply_cnt);
 				if (fifo_rd_size == 0) {
-					DPTX_INFO("%s I2C NACK slave addr?\n", __func__);
+					DPTX_DEBUG_AUX("%s I2C NACK slave addr\n", __func__);
 				} else if (fifo_rd_size == 1) {
 					fifo_rd_size = reply_cnt[0];
-					DPTX_INFO("%s write NACK with reply count: %d\n",
+					DPTX_DEBUG_AUX("%s write NACK with reply count: %d\n",
 						__func__, fifo_rd_size);
 				} else {
 					DPTX_ERROR("%s write NACK with error reply count: %d\n",
@@ -250,7 +250,7 @@ static ssize_t dptx_aux_cmd_submit(struct dptx_hw_common *tx_comm, u8 cmd, u16 a
 				fifo_rd_size = -1;
 			} else {
 				/* should not happen */
-				DPTX_INFO("%s NACK should not happen with Native AUX read\n",
+				DPTX_DEBUG_AUX("%s NACK should not happen with Native AUX read\n",
 					__func__);
 				fifo_rd_size = 0;
 			}
@@ -302,7 +302,7 @@ ssize_t dptx_aux_xfer(struct dptx_hw_common *tx_comm, struct dptx_aux_msg *msg)
 I2C_CONTINUE:
 		ret = dptx_aux_cmd_submit(tx_comm, msg->request, msg->address + accessed_bytes,
 			msg->buffer + accessed_bytes, to_access, &msg->reply);
-		DPTX_DEBUG("%s to_access_bytes: 0x%x, cur_accessed_bytes: 0x%x\n",
+		DPTX_DEBUG_AUX("%s to_access_bytes: 0x%x, cur_accessed_bytes: 0x%x\n",
 			__func__, to_access, ret);
 
 		if (msg->request == DP_AUX_I2C_READ ||
@@ -314,20 +314,20 @@ I2C_CONTINUE:
 				if (tmp_cnt < to_access) {
 					goto I2C_CONTINUE;
 				} else if (tmp_cnt > to_access) {
-					DPTX_ERROR("%s cmd 0x%x failed, access exceed(%d > %d)\n",
+					DPTX_DEBUG_AUX("%s cmd 0x%x fail access exceed(%d > %d)\n",
 						__func__, msg->request, tmp_cnt, to_access);
 					break;
 				}
 				/* continue next read if tmp_cnt == to_access */
 			} else if (ret < 0) {
-				DPTX_ERROR("%s failed to do I2C_AUX cmd 0x%x, ret = %d\n",
+				DPTX_DEBUG_AUX("%s failed to do I2C_AUX cmd 0x%x, ret = %d\n",
 					__func__, msg->request, ret);
 				break;
 			}
 		} else {
 			/* TODO: currently not consider NACK case */
 			if (ret != to_access) {
-				DPTX_WARNING("%s failed to do AUX cmd 0x%x, ret = %d\n",
+				DPTX_DEBUG_AUX("%s failed to do AUX cmd 0x%x, ret = %d\n",
 					__func__, msg->request, ret);
 				break;
 			}

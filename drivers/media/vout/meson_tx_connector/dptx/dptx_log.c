@@ -29,7 +29,9 @@ MODULE_PARM_DESC(dptx_debug, "Enable debug output, where each bit enables a debu
 "\t\tBit 9 (0x200)  will enable VINFO messages (dptx vinfo)\n"
 "\t\tBit 10 (0x400)  will enable EVENT messages (dptx event)\n"
 "\t\tBit 11 (0x800)  will enable HPD messages (dptx HPD)\n"
-"\t\tBit 12 (0x1000)  will enable DSC messages (dptx DSC)");
+"\t\tBit 12 (0x1000)  will enable DSC messages (dptx DSC)\n"
+"\t\tBit 13 (0x2000)  will enable VRR messages (dptx VRR)\n"
+"\t\tBit 14 (0x4000)  will enable AUX messages (dptx AUX)");
 
 module_param_named(dptx_debug, __dptx_debug, int, 0600);
 

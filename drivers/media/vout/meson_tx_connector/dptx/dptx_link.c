@@ -217,7 +217,7 @@ static bool dptx_dpcd_rd_training_status(struct link_train_t *lt)
 		DPTX_ERROR("%s dpcd read failed: %d\n", __func__, ret);
 	} else {
 		for (i = 0; i < DP_LINK_STATUS_SIZE; i++)
-			DPTX_INFO("DPCD[0x%x] = 0x%x", DP_LANE0_1_STATUS + i, lc->dpcd[i]);
+			DPTX_DEBUG_AUX("DPCD[0x%x] = 0x%x", DP_LANE0_1_STATUS + i, lc->dpcd[i]);
 	}
 	return ret;
 }
@@ -772,7 +772,7 @@ static enum link_status_e dptx_train_fsm(struct link_train_t *lt)
 	struct dptx_link_cfg *lc = lt->link_cfg;
 	enum link_pattern_e pattern = LINK_PATTERN_OFF;
 
-	DPTX_INFO("train state: %d", lt->link_st);
+	DPTX_DEBUG_AUX("train state: %d", lt->link_st);
 	switch (lt->link_st) {
 	case LINK_ST_INIT:
 		link_training_prepare(lt);

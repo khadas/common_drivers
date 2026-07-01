@@ -588,7 +588,7 @@ int dptx_calc_hw_fmt_para(struct meson_tx_dev *tx_base, struct meson_tx_format_p
 		rate = DPTX_LINK_RATE_8P10GHZ;
 		count = DPTX_LANE_COUNT_4;
 	} else {
-		DPTX_ERROR("Too high bandwidth %d %s cs %d cd %d\n", bandwidth, sw_para->name,
+		DPTX_DEBUG_VINFO("Too high bandwidth %d %s cs %d cd %d\n", bandwidth, sw_para->name,
 			sw_para->cs, sw_para->cd);
 		return -1;
 	}
@@ -605,12 +605,12 @@ int dptx_calc_hw_fmt_para(struct meson_tx_dev *tx_base, struct meson_tx_format_p
 		rate = DPTX_LINK_RATE_5P40GHZ;
 		count = DPTX_LANE_COUNT_1;
 	} else {
-		DPTX_ERROR("Only 1 lane, high bandwidth %d %s cs %d cd %d\n", bandwidth,
+		DPTX_DEBUG_VINFO("Only 1 lane, high bandwidth %d %s cs %d cd %d\n", bandwidth,
 			   sw_para->name, sw_para->cs, sw_para->cd);
 		return -1;
 	}
 
-	DPTX_INFO("bandwidth: %s cs %d cd %d bandwidth %dkHz Rate %d Count %d\n",
+	DPTX_DEBUG_VINFO("bandwidth: %s cs %d cd %d bandwidth %dkHz Rate %d Count %d\n",
 		sw_para->name, sw_para->cs, sw_para->cd, bandwidth, rate, count);
 
 	/* use force link rate and lane count if it's enabled */
@@ -625,7 +625,7 @@ int dptx_calc_hw_fmt_para(struct meson_tx_dev *tx_base, struct meson_tx_format_p
 	else
 		hw_para->lane_count = count;
 
-	DPTX_INFO("finial use bandwidth %dkHz Rate %d Count %d\n",
+	DPTX_DEBUG_VINFO("finial use bandwidth %dkHz Rate %d Count %d\n",
 		bandwidth, hw_para->link_rate, hw_para->lane_count);
 
 	return 0;
@@ -771,11 +771,11 @@ unsigned int dptx_common_set_hdcp_mode(struct dptx_common *tx_comm, u8 hdcp_mode
 	struct meson_tx_hw *tx_hw = NULL;
 	u8 en;
 
-	DPTX_INFO("set hdcp_mode: %d, hdcp_state:%d\n", hdcp_mode, hdcp_state);
 	if (!tx_comm) {
 		DPTX_ERROR("NULL tx_comm instance\n");
 		return -EINVAL;
 	}
+	DPTX_INFO("set hdcp_mode: %d, hdcp_state:%d\n", hdcp_mode, hdcp_state);
 	tx_hw = &tx_comm->hw_comm->hw_base;
 
 	if ((hdcp_mode & HDCP_MODE22) && (hdcp_mode & HDCP_MODE14))
@@ -854,17 +854,17 @@ static void dptx_phy_automated_test(struct dptx_common *tx_comm)
 	phy_conf = &tx_hw_base->tx_phy_conf;
 	dptx_aux_read_dpcd(tx_comm->tx_aux, DP_TEST_REQUEST, dpcd_buf218, sizeof(dpcd_buf218));
 	dump_raw_dpcd(dpcd_buf218, sizeof(dpcd_buf218), DP_TEST_REQUEST);
-	DPTX_INFO("TEST_REQUEST: %#x\n", dpcd_buf218[0]);
+	DPTX_DEBUG_AUX("TEST_REQUEST: %#x\n", dpcd_buf218[0]);
 
 	if (!(dpcd_buf218[0] & (DP_TEST_LINK_TRAINING | DP_TEST_LINK_PHY_TEST_PATTERN))) {
 		dpcd_tmp = DP_TEST_NAK;
 		dptx_aux_write_dpcd(tx_comm->tx_aux, DP_TEST_RESPONSE, &dpcd_tmp, 1);
-		pr_info("DP_TEST_NAK\n");
+		DPTX_DEBUG_AUX("DP_TEST_NAK\n");
 		return;
 	}
 	dpcd_tmp = DP_TEST_ACK;
 	dptx_aux_write_dpcd(tx_comm->tx_aux, DP_TEST_RESPONSE, &dpcd_tmp, 1);
-	pr_info("DP_TEST_ACK\n");
+	DPTX_DEBUG_AUX("DP_TEST_ACK\n");
 
 	lr = dpcd_buf218[DP_TEST_LINK_RATE - DP_TEST_REQUEST];
 	lc = dpcd_buf218[DP_TEST_LANE_COUNT - DP_TEST_REQUEST] & 0x1f;
@@ -875,13 +875,13 @@ static void dptx_phy_automated_test(struct dptx_common *tx_comm)
 	meson_tx_phy_set_mode(tx_hw_base->tx_phy, PHY_DP, phy_conf);
 
 	if (dpcd_buf218[0] & DP_TEST_LINK_TRAINING) {
-		pr_info("DP_TEST_LINK_TRAINING\n");
+		DPTX_DEBUG_AUX("DP_TEST_LINK_TRAINING\n");
 		if (dptx_link_training(tx_comm->link_train) != 0)
 			DPTX_ERROR("link training failed during dp test\n");
 	}
 
 	if (dpcd_buf218[0] & DP_TEST_LINK_PHY_TEST_PATTERN) {
-		pr_info("DP_TEST_LINK_PHY_TEST_PATTERN\n");
+		DPTX_DEBUG_AUX("DP_TEST_LINK_PHY_TEST_PATTERN\n");
 		dptx_aux_read_dpcd(tx_comm->tx_aux, DP_PHY_TEST_PATTERN, dpcd_buf248,
 				   sizeof(dpcd_buf248));
 		dptx_aux_read_dpcd(tx_comm->tx_aux, DP_TEST_80BIT_CUSTOM_PATTERN_7_0, dpcd_buf250,
@@ -899,7 +899,7 @@ static void dptx_phy_automated_test(struct dptx_common *tx_comm)
 		if (temp & DP_TEST_80BIT_AUX_CH_CAP_SUP) {
 			u32 cust_80bit[3];
 
-			pr_info("DP_TEST_80BIT_AUX_CH_CAP_SUP\n");
+			DPTX_DEBUG_AUX("DP_TEST_80BIT_AUX_CH_CAP_SUP\n");
 			cust_80bit[0] = dpcd_buf250[3] | dpcd_buf250[2] | dpcd_buf250[1] |
 					dpcd_buf250[0];
 			cust_80bit[1] = dpcd_buf250[7] | dpcd_buf250[6] | dpcd_buf250[5] |
@@ -1074,25 +1074,25 @@ static void dptx_irq_hpd_process(void *para)
 
 	/* DEVICE_SERVICE_IRQ_VECTOR: 00201h */
 	if (link_sink_status_buf[1] & BIT(4)) {
-		DPTX_INFO("%s DOWN_REP_MSG_RDY, TODO for MST\n", __func__);
 		/* TODO for MST
 		 * per chapter 2.11.4.1.3 of dp1.4a, the Sideband DOWN_REP_MSG is read from
 		 * the MST DP RX DOWN_REP DPCD locations. The DPTX device shall clear the
 		 * DOWN_REP_MSG_RDY bit to 0 when reading of the message is complete
 		 */
+		DPTX_DEBUG_AUX("hpd irq for MST DOWN_REP_MSG_RDY\n");
 	}
 	if (link_sink_status_buf[1] & BIT(5)) {
-		DPTX_INFO("%s UP_REQ_MSG_RDY, TODO for MST\n", __func__);
 		/* TODO for MST
 		 * per chapter 2.11.4.1.4 of dp1.4a, the Sideband UP_REQ_MSG is read from
 		 * the MST DP RX UP_REQ DPCD locations. The MST DPTX device shall clear the
 		 * UP_REQ_MSG_RDY bit to 0 when reading of the message is complete.
 		 */
+		DPTX_DEBUG_AUX("hpd irq for MST UP_REQ_MSG_RDY\n");
 	}
 
 	/* DEVICE_SERVICE_IRQ_VECTOR: 00201h */
 	if (link_sink_status_buf[1] & BIT(6))
-		DPTX_INFO("%s sink Device-specific IRQ, ignore\n", __func__);
+		DPTX_DEBUG_AUX("%s sink Device-specific IRQ, ignore\n", __func__);
 
 	/* LANE_ALIGN_STATUS_UPDATED 0x00204h
 	 * refer to chapter 5.3.3.1 of dp1.4a spec and Table 2-163
@@ -1114,7 +1114,7 @@ static void dptx_irq_hpd_process(void *para)
 			DPTX_ERROR("dpcd read lane status failed: %d\n", __func__, ret);
 		} else {
 			for (i = 0; i < sizeof(rx_lane_st); i++)
-				DPTX_INFO("DPCD[0x%05x] = 0x%x", DP_LANE0_1_STATUS + i,
+				DPTX_DEBUG("DPCD[0x%05x] = 0x%x", DP_LANE0_1_STATUS + i,
 					  rx_lane_st[i]);
 		}
 		/* re-training */
@@ -1137,12 +1137,12 @@ static void dptx_irq_hpd_process(void *para)
 
 	if (dprx_esi_buf[2] & BIT(2)) {
 		/* Table 2-170 of dp1.4a spec */
-		DPTX_INFO("%s CEC-Tunneling-over-AUX status changed.\n", __func__);
+		DPTX_DEBUG_AUX("%s CEC-Tunneling-over-AUX status changed.\n", __func__);
 	}
 
 	/* LINK_SERVICE_IRQ_VECTOR_ESI0: 02005h */
 	if (dprx_esi_buf[3] & BIT(0)) {
-		DPTX_INFO("%s RX_CAP_CHANGED: TODO\n", __func__);
+		DPTX_INFO("hpd irq for RX_CAP_CHANGED\n");
 		/*
 		 * refer to Table 2-170, Upstream device shall read the Receiver
 		 * Capability filed(00000h throuth 000ffh)
@@ -1174,38 +1174,40 @@ static void dptx_irq_hpd_process(void *para)
 		}
 	}
 	if (dprx_esi_buf[3] & BIT(2)) {
-		DPTX_INFO("%s STREAM_STATUS_CHANGED: TODO\n", __func__);
 		/*
+		 * TODO
 		 * per Table 2-170, Upstream Source device shall
 		 * re-check the Stream Status with the
 		 * QUERY_STREAM_ENCRYPTION_STATUS message.
 		 */
+		DPTX_DEBUG_AUX("hpd irq for STREAM_STATUS_CHANGED\n");
 	}
 	if (dprx_esi_buf[3] & BIT(3)) {
-		DPTX_INFO("%s HDMI_LINK_STATUS_CHANGED: TODO\n", __func__);
 		/*
+		 * TODO
 		 * per Table 2-170, Upstream DP device shall read
 		 * the DP-to-HDMI protocol converter's downstream
 		 * HDMI link status registers.
 		 */
+		DPTX_DEBUG_AUX("hpd irq for HDMI_LINK_STATUS_CHANGED\n");
 	}
 	if (dprx_esi_buf[3] & BIT(4)) {
-		DPTX_INFO("%s CONNECTED_OFF_ENTRY_REQUESTED\n", __func__);
-		/* per Table 2-170, write 1 to l clear this bit in DPRX */
+		/* TODO, per Table 2-170, write 1 to l clear this bit in DPRX */
+		DPTX_DEBUG_AUX("hpd irq for CONNECTED_OFF_ENTRY_REQUESTED\n");
 	}
 
 	/* DSC_STATUS: 0020Fh and 02011h */
 	if (dprx_esi_buf[13] & BIT(0)) {
-		DPTX_INFO("%s RC Buffer Under-run, TODO for DSC\n", __func__);
-		/* per Table 2-163, Sticky until cleared by a write of 1 */
+		/* TODO, per Table 2-163, Sticky until cleared by a write of 1 */
+		DPTX_DEBUG_AUX("hpd irq for DSC RC Buffer Under-run\n");
 	}
 	if (dprx_esi_buf[13] & BIT(1)) {
-		DPTX_INFO("%s RC Buffer Overflow, TODO for DSC\n", __func__);
-		/* per Table 2-163, Sticky until cleared by a write of 1 */
+		/* TODO, per Table 2-163, Sticky until cleared by a write of 1 */
+		DPTX_DEBUG_AUX("hpd irq for DSC RC Buffer Overflow\n");
 	}
 	if (dprx_esi_buf[13] & BIT(2)) {
-		DPTX_INFO("%s Chunk Length mismatch with PPS, TODO for DSC\n", __func__);
-		/* per Table 2-163, Sticky until cleared by a write of 1 */
+		/* TODO, per Table 2-163, Sticky until cleared by a write of 1 */
+		DPTX_DEBUG_AUX("hpd irq for DSC Chunk Length mismatch with PPS\n");
 	}
 }
 

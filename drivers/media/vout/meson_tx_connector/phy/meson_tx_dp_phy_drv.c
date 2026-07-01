@@ -20,7 +20,9 @@
 #include <linux/amlogic/clk_measure.h>
 #include "meson_tx_dp_phy_register.h"
 
-#define DPPHY_PREFIX "[dptx] phy "
+#undef pr_fmt
+#define pr_fmt(fmt) "[dptx] phy " fmt
+
 #define DEVICE_NAME "tx_phy"
 
 static inline void dptx_phy_notify_hpd_plugin(struct meson_tx_phy *tx_phy);
@@ -168,7 +170,7 @@ static void dptx_phy_disable(void *data)
 	 * [5] upctx_sel_dc_mode: TX dc output enable
 	 * [20] upctx_low_amp_en: TX output swing amplitude contrl
 	 */
-	pr_info(DPPHY_PREFIX "disable phy\n");
+	pr_info("disable phy\n");
 	dptx_phy_usbdp_write(tx_phy, USBCDPTX_LANE0_CFG0, BIT(5) | BIT(20));
 	dptx_phy_usbdp_write(tx_phy, USBCDPTX_LANE1_CFG0, BIT(5) | BIT(20));
 	dptx_phy_usbdp_write(tx_phy, USBCDPTX_LANE2_CFG0, BIT(5) | BIT(20));
@@ -233,7 +235,7 @@ static int meson_tx_dp_phy_set_aux_gpio(void *data, u32 gpio1, u32 gpio2)
 {
 	struct meson_tx_phy *tx_phy = (struct meson_tx_phy *)data;
 
-	pr_info(DPPHY_PREFIX "aux gpio1 %d gpio2 %d\n", gpio1, gpio2);
+	pr_info("aux gpio1 %d gpio2 %d\n", gpio1, gpio2);
 	switch (gpio1) {
 	case 0 ... 1:
 		gpiod_direction_output(tx_phy->aux_gpio[0], gpio1);
@@ -261,7 +263,7 @@ static void dptx_phy_usbdp_waitplllock(struct meson_tx_phy *tx_phy, u32 st_reg, 
 		if (lock_st)
 			return;
 	}
-	pr_info(DPPHY_PREFIX "pll %#x[%d] lock timeout\n", st_reg, __ffs(lock_bit));
+	pr_info("pll %#x[%d] lock timeout\n", st_reg, __ffs(lock_bit));
 }
 
 static void bypass_phy_to_normal_path(struct meson_tx_phy *tx_phy)
@@ -326,10 +328,10 @@ static int meson_tx_dp_phy_set_mode(void *data, enum meson_tx_phy_mode mode,
 	dptx_phy_usbdp_write(tx_phy, DATA_MUX_CFG0, data32);
 	dptx_phy_usbdp_write(tx_phy, DATA_MUX_CFG1, 0x5000);
 
-	pr_info(DPPHY_PREFIX "alt_mux %d linkrate %d lanecount %d\n",
+	pr_info("alt_mux %d linkrate %d lanecount %d\n",
 		alt_mux, opts->dp_ops.link_rate, opts->dp_ops.lanes);
 	if (!opts->dp_ops.link_rate || !opts->dp_ops.lanes) {
-		pr_info(DPPHY_PREFIX "need check parameters, use fixed lc=1 lr=6\n");
+		pr_info("need check parameters, use fixed lc=1 lr=6\n");
 		opts->dp_ops.link_rate = 1620;
 		opts->dp_ops.lanes = 1;
 	}
@@ -412,7 +414,7 @@ static int meson_tx_dp_phy_set_mode(void *data, enum meson_tx_phy_mode mode,
 		break;
 	/* usb_only */
 	default:
-		pr_info(DPPHY_PREFIX "for usb case\n");
+		pr_info("for usb case\n");
 		break;
 	}
 
@@ -424,7 +426,6 @@ static int meson_tx_dp_phy_set_mode(void *data, enum meson_tx_phy_mode mode,
 	 */
 
 	/* PLL for A9, pll pre */
-	pr_info(DPPHY_PREFIX "A9 PLL addr = %x\n", DP_RG_USBCDP_PLL0_CNTL0);
 	if (opts->dp_ops.link_rate == 1620) {
 		dptx_phy_usbdp_write(tx_phy, DP_RG_USBCDP_PLL0_CNTL0, 0x016855e9);
 		dptx_phy_usbdp_write(tx_phy, DP_RG_USBCDP_PLL0_CNTL1, 0x0009e665);
@@ -540,8 +541,8 @@ static int meson_tx_dp_phy_set_mode(void *data, enum meson_tx_phy_mode mode,
 	dptx_phy_usbdp_write(tx_phy, DATA_MUX_CFG1, 0xff00); // enable pll gate
 	bypass_phy_to_normal_path(tx_phy);
 	dptx_phy_usbdp_write(tx_phy, DATA_MUX_CFG1, 0xf000); // switch to original path
-	pr_info(DPPHY_PREFIX "[%d] %lld %s\n", 144, meson_clk_measure(144), "dptx_lnk_clk");
-	pr_info(DPPHY_PREFIX "set mode done\n");
+	pr_info("[%d] %lld %s\n", 144, meson_clk_measure(144), "dptx_lnk_clk");
+	pr_info("set mode done\n");
 	return 0;
 }
 
@@ -587,7 +588,7 @@ static void dptx_phy_set_prem_vswing(void *data, u32 reg, u32 lane, u32 vswing, 
 	struct meson_tx_phy *tx_phy = (struct meson_tx_phy *)data;
 	u32 data32;
 
-	pr_info(DPPHY_PREFIX "train lane %d vswing %d pre %d\n", lane, vswing, pre);
+	pr_debug("train lane %d vswing %d pre %d\n", lane, vswing, pre);
 	if (!data || (pre > 2 || vswing > 2) || (vswing == 2 && pre == 2))
 		return;
 
@@ -774,13 +775,13 @@ static int meson_tx_dp_prbs_test(void *phy)
 	u32 data32    = 0;
 	struct meson_tx_phy *tx_phy = (struct meson_tx_phy *)phy;
 
-	pr_info(DPPHY_PREFIX "wait pll1_0 lock...\n");
+	pr_debug("wait pll1_0 lock...\n");
 	data32 = dptx_phy_usbdp_read(tx_phy, USBCDP_PLL_REG0);
 	while (!((data32 >> 1) & 0x1)) {
 		usleep_range(10, 12);
 		data32 = dptx_phy_usbdp_read(tx_phy, USBCDP_PLL_REG0);
 	}
-	pr_info(DPPHY_PREFIX "pll1_0 locked Now !!!\n");
+	pr_debug("pll1_0 locked Now !!!\n");
 
 	/* rx1 use pll1_0 */
 	/* bit[1] = 1,rx1 use pll1_0 */
@@ -824,7 +825,7 @@ static int meson_tx_dp_prbs_test(void *phy)
 	dptx_phy_usbdp_write(tx_phy, DP_IDLE_RX_CFG0, data32);
 
 	/* TX0 -> RX1,   TX2->RX2; tx loopback en */
-	pr_info(DPPHY_PREFIX "TX0->RX1 TX2->RX2 PRBS TEST\n");
+	pr_info("TX0->RX1 TX2->RX2 PRBS TEST\n");
 
 	/* bit9 loopback en */
 	dptx_phy_usbdp_setbits(tx_phy, USBCDPTX_LANE0_CFG0, BIT(9), BIT(9));
@@ -868,28 +869,28 @@ static int meson_tx_dp_prbs_test(void *phy)
 	prbs_stat = (prbs_ana0 >> 22) & 0xf;
 
 	if (prbs_stat != 0x5) {
-		pr_info(DPPHY_PREFIX "Error: Prbs result check Fail\n");
-		pr_info(DPPHY_PREFIX "Prbs result = %x\n", prbs_stat);
+		pr_info("Error: Prbs result check Fail\n");
+		pr_info("Prbs result = %x\n", prbs_stat);
 	} else {
-		pr_info(DPPHY_PREFIX "Prbs result check Pass\n");
+		pr_debug("Prbs result check Pass\n");
 	}
 
 	if (prbs_ana0 & 0x3fffff) {
-		pr_info(DPPHY_PREFIX "Error: Prbs0 ber check Fail\n");
-		pr_info(DPPHY_PREFIX "Prbs0 ber = %x\n", prbs_ana0 & 0x3fffff);
+		pr_info("Error: Prbs0 ber check Fail\n");
+		pr_info("Prbs0 ber = %x\n", prbs_ana0 & 0x3fffff);
 	} else {
-		pr_info(DPPHY_PREFIX "Prbs0 ber check Pass\n");
+		pr_debug("Prbs0 ber check Pass\n");
 	}
 
 	if (prbs_ana1 & 0x3fffff) {
-		pr_info(DPPHY_PREFIX "Error: Prbs1 ber check Fail\n");
-		pr_info(DPPHY_PREFIX "Prbs2 ber = %x\n", prbs_ana0 & 0x3fffff);
+		pr_info("Error: Prbs1 ber check Fail\n");
+		pr_info("Prbs2 ber = %x\n", prbs_ana0 & 0x3fffff);
 	} else {
-		pr_info(DPPHY_PREFIX "Prbs1 ber check Pass\n");
+		pr_debug("Prbs1 ber check Pass\n");
 	}
 
 	/* TX1 -> RX1, TX3->RX2; tx loopback en */
-	pr_info(DPPHY_PREFIX "TX1->RX1 TX3->RX2 PRBS TEST\n");
+	pr_info("TX1->RX1 TX3->RX2 PRBS TEST\n");
 
 	/* bit9 loopback en */
 	dptx_phy_usbdp_setbits(tx_phy, USBCDPTX_LANE0_CFG0, BIT(9), 0);
@@ -915,24 +916,24 @@ static int meson_tx_dp_prbs_test(void *phy)
 	prbs_stat = (prbs_ana0 >> 22) & 0xf;
 
 	if (prbs_stat != 0x5) {
-		pr_info(DPPHY_PREFIX "Error: Prbs result check Fail\n");
-		pr_info(DPPHY_PREFIX "Prbs result = %x\n", prbs_stat);
+		pr_info("Error: Prbs result check Fail\n");
+		pr_info("Prbs result = %x\n", prbs_stat);
 	} else {
-		pr_info(DPPHY_PREFIX "Prbs result check Pass\n");
+		pr_debug("Prbs result check Pass\n");
 	}
 
 	if (prbs_ana0 & 0x3fffff) {
-		pr_info(DPPHY_PREFIX "Error: Prbs0 ber check Fail\n");
-		pr_info(DPPHY_PREFIX "Prbs0 ber = %x\n", prbs_ana0 & 0x3fffff);
+		pr_info("Error: Prbs0 ber check Fail\n");
+		pr_info("Prbs0 ber = %x\n", prbs_ana0 & 0x3fffff);
 	} else {
-		pr_info(DPPHY_PREFIX "Prbs0 ber check Pass\n");
+		pr_debug("Prbs0 ber check Pass\n");
 	}
 
 	if (prbs_ana1 & 0x3fffff) {
-		pr_info(DPPHY_PREFIX "Error: Prbs1 ber check Fail\n");
-		pr_info(DPPHY_PREFIX "Prbs2 ber = %x\n", prbs_ana0 & 0x3fffff);
+		pr_info("Error: Prbs1 ber check Fail\n");
+		pr_info("Prbs2 ber = %x\n", prbs_ana0 & 0x3fffff);
 	} else {
-		pr_info(DPPHY_PREFIX "Prbs1 ber check Pass\n");
+		pr_debug("Prbs1 ber check Pass\n");
 	}
 
 	return 0;
@@ -1117,13 +1118,13 @@ static int usb_to_dptx_notifier(struct notifier_block *nb,
 	u32 state = 0;
 	struct typec_displayport_data *dp_data = NULL;
 
-	pr_info(DPPHY_PREFIX "notify from usb: action = %lu\n", action);
+	pr_info("notify from usb: action = %lu\n", action);
 	switch (action) {
 	case TYPEC_MESON_ORIENT:
 	/* any USB typec device attached, then notify TYPEC_MESON_ORIENT */
 		tx_phy->usb_dp_state.flip = *(enum typec_orientation *)data;
 		state = tx_phy->usb_dp_state.flip;
-		pr_info(DPPHY_PREFIX "orient = %d\n", state);
+		pr_info("orient = %d\n", state);
 		/* USB device detached, will notify ORIENTATION_NONE */
 		switch (state) {
 		case TYPEC_ORIENTATION_NORMAL:
@@ -1155,7 +1156,7 @@ static int usb_to_dptx_notifier(struct notifier_block *nb,
 	 */
 		tx_phy->usb_dp_state.pin_state = *(unsigned long *)data;
 		state = tx_phy->usb_dp_state.pin_state;
-		pr_info(DPPHY_PREFIX "pin state = %d\n", state);
+		pr_info("pin state = %d\n", state);
 		if (state == TYPEC_DP_STATE_C || state == TYPEC_DP_STATE_D ||
 			state == TYPEC_DP_STATE_E) {
 			dptx_phy_notify_lane_remap(tx_phy);
@@ -1164,9 +1165,9 @@ static int usb_to_dptx_notifier(struct notifier_block *nb,
 	case TYPEC_MESON_DP_STATE_DATA:
 		tx_phy->usb_dp_state.dp_state_data = *(struct typec_displayport_data *)data;
 		dp_data = &tx_phy->usb_dp_state.dp_state_data;
-		pr_info(DPPHY_PREFIX "dp_status = 0x%x dp_conf = 0x%x\n", dp_data->status,
+		pr_info("dp_status = 0x%x dp_conf = 0x%x\n", dp_data->status,
 			dp_data->conf);
-		pr_info(DPPHY_PREFIX "%s connected\n", typec_dp_get_devices_connect_st(tx_phy));
+		pr_info("%s connected\n", typec_dp_get_devices_connect_st(tx_phy));
 		if (!typec_dp_sink_device_is_connected(tx_phy)) {
 			dptx_phy_notify_hpd_plugin(tx_phy);
 			break;
@@ -1204,12 +1205,12 @@ static int meson_tx_dp_phy_probe(struct platform_device *pdev)
 	/* 1. Try to get config from device tree match */
 	data = of_device_get_match_data(&pdev->dev);
 	if (data) {
-		pr_info(DPPHY_PREFIX "get config from device tree\n");
+		pr_info("get config from device tree\n");
 	} else {
 		/* 2. Fall back to legacy platform_data */
 		data = dev_get_platdata(&pdev->dev);
 		if (data) {
-			pr_info(DPPHY_PREFIX "use legacy platform_data\n");
+			pr_info("use legacy platform_data\n");
 		} else {
 			pr_err("[dptx] phy No config found in DT or platform_data\n");
 			return -EINVAL;
@@ -1241,7 +1242,7 @@ static void meson_tx_phy_remove(struct platform_device *pdev)
 {
 	struct device *device = &pdev->dev;
 
-	pr_info(DPPHY_PREFIX "remove %s\n", dev_name(device));
+	pr_info("remove %s\n", dev_name(device));
 }
 
 static const struct meson_tx_phy_data normal_phy_data = {

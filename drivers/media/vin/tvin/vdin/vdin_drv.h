@@ -1348,9 +1348,8 @@ struct vdin_dev_s {
 	bool is_need_re_cfg; /* signal status changed during start_dec */
 	bool re_cfg; /* hdr/dv status changed */
 	unsigned int cur_ufr_mode; /* ufr_mode = 1 means DLG on */
-	bool vd1_sts_afbce;
-	bool vd1_sts_mif;
-	bool vd1_sts_sub_mem_act;
+	bool vd1_sts_afbce; /*a9 dual_4k display vdin1 afbce enable */
+	bool vd1_sts_mif; /*a9 dual_4k display vdin1 mif enable */
 	bool vd1_para_s_update; //flg for need update;
 	bool vd1_afbce_pause_io;
 	bool vd1_afbce_pause;

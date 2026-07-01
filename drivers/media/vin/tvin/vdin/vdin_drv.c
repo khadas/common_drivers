@@ -6399,7 +6399,6 @@ static long vdin_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 					VDIN_YUV444_8BIT_PER_PIXEL_BYTE;
 				devp->canvas_w = roundup(devp->canvas_active_w,
 							 devp->canvas_align);
-				devp->vd1_sts_sub_mem_act = true;
 				devp->vd1_para_s_update = true;
 				devp->vd1_sts_mif = true;
 				if (devp->debug.vdin_dbg_en & VDIN_DBG_VDIN1_DUAL_DISPLAY)
@@ -6557,7 +6556,6 @@ static long vdin_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			vdin_sub_mif_mem_free(devp);
 		devp->vd1_sts_mif = false;
 		devp->vd1_sts_afbce = false;
-		devp->vd1_sts_sub_mem_act = false;
 		devp->vd1_afbce_pause = 0;
 		devp->vd1_afbce_pause_io = 0;
 		memset(&devp->vd1_para_io, 0, sizeof(devp->vd1_para_io));

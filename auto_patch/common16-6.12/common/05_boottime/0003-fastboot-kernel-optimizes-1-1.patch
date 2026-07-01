@@ -1,0 +1,694 @@
+From cf17f7c1e27b61c8ec0818d6f8308cd771a02c6b Mon Sep 17 00:00:00 2001
+From: yao zhang1 <yao.zhang1@amlogic.com>
+Date: Fri, 3 Jul 2026 18:45:18 +0800
+Subject: [PATCH] fastboot: kernel optimizes [1/1]
+
+PD#SWPL-209894
+
+Problem:
+1,c4/c5 need fastboot
+2,amfc decompress ramfs.
+3,rootf reserved conflicts with initrd reserved
+
+Solution:
+1,kernel configs trim.
+2,optimization modules.
+3,amfc decompress ramfs.
+4,c5 add free rootfs_reserved.
+5,check whether the rootf reserved conflicts with other reserved
+
+Verify:
+c4/c5 board
+
+Change-Id: Ifa29787e25f7c67813b8b0b7a28c0707869ca2c2
+Signed-off-by: yao zhang1 <yao.zhang1@amlogic.com>
+---
+ arch/arm/Kconfig                           |   4 +-
+ drivers/clk/clk-fixed-rate.c               |   8 +
+ drivers/clk/clk-scmi.c                     |  13 ++
+ drivers/cpuidle/cpuidle-psci-domain.c      |   4 +
+ drivers/firmware/arm_scmi/driver.c         |   4 +
+ drivers/firmware/arm_scmi/transports/smc.c |  13 ++
+ drivers/of/platform.c                      |  43 ++++-
+ drivers/ptp/Kconfig                        |   2 +-
+ drivers/scsi/Kconfig                       |   2 +-
+ fs/inode.c                                 |   4 +
+ fs/locks.c                                 |   4 +
+ fs/sysctls.c                               |   5 +-
+ init/Kconfig.gki                           |   4 +-
+ init/initramfs.c                           | 189 +++++++++++++++++++++
+ kernel/sched/features.h                    |   4 +
+ kernel/signal.c                            |   4 +
+ kernel/umh.c                               |   4 +
+ mm/slab.h                                  |   2 +-
+ mm/slub.c                                  |   4 +-
+ net/ipv4/inet_fragment.c                   |   4 +
+ security/keys/sysctl.c                     |   4 +
+ 21 files changed, 314 insertions(+), 11 deletions(-)
+
+diff --git a/arch/arm/Kconfig b/arch/arm/Kconfig
+index 6d490518b766..7014d96b40d1 100644
+--- a/arch/arm/Kconfig
++++ b/arch/arm/Kconfig
+@@ -57,8 +57,8 @@ config ARM
+ 	select DMA_DECLARE_COHERENT
+ 	select DMA_GLOBAL_POOL if !MMU
+ 	select DMA_NONCOHERENT_MMAP if MMU
+-	select EDAC_SUPPORT
+-	select EDAC_ATOMIC_SCRUB
++	select EDAC_SUPPORT if !AMLOGIC_LINUX_S_OPTIMIZE
++	select EDAC_ATOMIC_SCRUB if !AMLOGIC_LINUX_S_OPTIMIZE
+ 	select GENERIC_ALLOCATOR
+ 	select GENERIC_ARCH_TOPOLOGY if ARM_CPU_TOPOLOGY
+ 	select GENERIC_ATOMIC64 if CPU_V7M || CPU_V6 || !CPU_32v6K || !AEABI
+diff --git a/drivers/clk/clk-fixed-rate.c b/drivers/clk/clk-fixed-rate.c
+index 6b4f76b9c4da..5c2a3eac617a 100644
+--- a/drivers/clk/clk-fixed-rate.c
++++ b/drivers/clk/clk-fixed-rate.c
+@@ -234,5 +234,13 @@ static struct platform_driver of_fixed_clk_driver = {
+ 	.probe = of_fixed_clk_probe,
+ 	.remove = of_fixed_clk_remove,
+ };
++#if IS_ENABLED(CONFIG_AMLOGIC_LINUX_S_OPTIMIZE)
++static int __init of_fixed_clk_init(void)
++{
++	return platform_driver_register(&of_fixed_clk_driver);
++}
++subsys_initcall_sync(of_fixed_clk_init);
++#else
+ builtin_platform_driver(of_fixed_clk_driver);
+ #endif
++#endif
+diff --git a/drivers/clk/clk-scmi.c b/drivers/clk/clk-scmi.c
+index 7b7ea36333a6..2fe3275a0adf 100644
+--- a/drivers/clk/clk-scmi.c
++++ b/drivers/clk/clk-scmi.c
+@@ -513,7 +513,20 @@ static struct scmi_driver scmi_clocks_driver = {
+ 	.probe = scmi_clocks_probe,
+ 	.id_table = scmi_id_table,
+ };
++#if IS_ENABLED(CONFIG_AMLOGIC_LINUX_S_OPTIMIZE)
++static int __init scmi_clocks_driver_init(void)
++{
++	return scmi_register(&scmi_clocks_driver);
++}
++subsys_initcall_sync(scmi_clocks_driver_init);
++static void __exit scmi_clocks_driver_exit(void)
++{
++	scmi_unregister(&scmi_clocks_driver);
++}
++module_exit(scmi_clocks_driver_exit);
++#else
+ module_scmi_driver(scmi_clocks_driver);
++#endif
+ 
+ MODULE_AUTHOR("Sudeep Holla <sudeep.holla@arm.com>");
+ MODULE_DESCRIPTION("ARM SCMI clock driver");
+diff --git a/drivers/cpuidle/cpuidle-psci-domain.c b/drivers/cpuidle/cpuidle-psci-domain.c
+index 146f97068022..4128f2370c95 100644
+--- a/drivers/cpuidle/cpuidle-psci-domain.c
++++ b/drivers/cpuidle/cpuidle-psci-domain.c
+@@ -202,4 +202,8 @@ static int __init psci_idle_init_domains(void)
+ {
+ 	return platform_driver_register(&psci_cpuidle_domain_driver);
+ }
++#if IS_ENABLED(CONFIG_AMLOGIC_LINUX_S_OPTIMIZE)
++subsys_initcall(psci_idle_init_domains);
++#else
+ core_initcall(psci_idle_init_domains);
++#endif
+diff --git a/drivers/firmware/arm_scmi/driver.c b/drivers/firmware/arm_scmi/driver.c
+index 79866f3b6b3e..a924ed5200ad 100644
+--- a/drivers/firmware/arm_scmi/driver.c
++++ b/drivers/firmware/arm_scmi/driver.c
+@@ -3368,7 +3368,11 @@ static int __init scmi_driver_init(void)
+ 
+ 	return platform_driver_register(&scmi_driver);
+ }
++#if IS_ENABLED(CONFIG_AMLOGIC_LINUX_S_OPTIMIZE)
++subsys_initcall(scmi_driver_init);
++#else
+ module_init(scmi_driver_init);
++#endif
+ 
+ static void __exit scmi_driver_exit(void)
+ {
+diff --git a/drivers/firmware/arm_scmi/transports/smc.c b/drivers/firmware/arm_scmi/transports/smc.c
+index 2f0e981e7599..fb8f21837cda 100644
+--- a/drivers/firmware/arm_scmi/transports/smc.c
++++ b/drivers/firmware/arm_scmi/transports/smc.c
+@@ -304,7 +304,20 @@ static const struct of_device_id scmi_of_match[] = {
+ 
+ DEFINE_SCMI_TRANSPORT_DRIVER(scmi_smc, scmi_smc_driver, scmi_smc_desc,
+ 			     scmi_of_match, core);
++#if IS_ENABLED(CONFIG_AMLOGIC_LINUX_S_OPTIMIZE)
++static int __init scmi_smc_driver_init(void)
++{
++    return platform_driver_register(&scmi_smc_driver);
++}
++subsys_initcall(scmi_smc_driver_init);
++static void __exit scmi_smc_driver_exit(void)
++{
++    platform_driver_unregister(&scmi_smc_driver);
++}
++module_exit(scmi_smc_driver_exit)
++#else
+ module_platform_driver(scmi_smc_driver);
++#endif
+ 
+ MODULE_AUTHOR("Peng Fan <peng.fan@nxp.com>");
+ MODULE_AUTHOR("Nikunj Kela <quic_nkela@quicinc.com>");
+diff --git a/drivers/of/platform.c b/drivers/of/platform.c
+index 11124e965f65..b0d63f227243 100644
+--- a/drivers/of/platform.c
++++ b/drivers/of/platform.c
+@@ -24,6 +24,12 @@
+ 
+ #include "of_private.h"
+ 
++#if IS_ENABLED(CONFIG_AMLOGIC_LINUX_S_OPTIMIZE)
++static struct device_node *g_root;
++static struct device_node *g_child;
++static struct delayed_work of_platform_work;
++#endif
++
+ const struct of_device_id of_default_bus_match_table[] = {
+ 	{ .compatible = "simple-bus", },
+ 	{ .compatible = "simple-mfd", },
+@@ -432,6 +438,22 @@ int of_platform_bus_probe(struct device_node *root,
+ }
+ EXPORT_SYMBOL(of_platform_bus_probe);
+ 
++#if IS_ENABLED(CONFIG_AMLOGIC_LINUX_S_OPTIMIZE)
++static void of_platform_populate_for_soc_work_func(struct work_struct *work)
++{
++	device_links_supplier_sync_state_pause();
++
++	of_platform_bus_create(g_child, of_default_bus_match_table, NULL, NULL, true);
++	pr_debug("child->name = %s, matches->name = %s, matches->compatible = %s\n",
++				g_child->name, of_default_bus_match_table->name, of_default_bus_match_table->compatible);
++
++	device_links_supplier_sync_state_resume();
++
++	of_node_set_flag(g_root, OF_POPULATED_BUS);
++
++	of_node_put(g_root);
++}
++#endif
+ /**
+  * of_platform_populate() - Populate platform_devices from device tree data
+  * @root: parent of the first level to probe or NULL for the root of the tree
+@@ -467,6 +489,15 @@ int of_platform_populate(struct device_node *root,
+ 
+ 	device_links_supplier_sync_state_pause();
+ 	for_each_child_of_node_scoped(root, child) {
++#if IS_ENABLED(CONFIG_AMLOGIC_LINUX_S_OPTIMIZE)
++		//if (child && matches) {
++		//	if (!strcmp(child->name, "soc") && !strcmp(matches->compatible, "simple-bus")) {
++		//		g_child = child;
++		//		g_root = root;
++		//		continue;
++		//	}
++		//}
++#endif
+ 		rc = of_platform_bus_create(child, matches, lookup, parent, true);
+ 		if (rc)
+ 			break;
+@@ -504,6 +535,9 @@ static int __init of_platform_default_populate_init(void)
+ {
+ 	struct device_node *node;
+ 
++#if IS_ENABLED(CONFIG_AMLOGIC_LINUX_S_OPTIMIZE)
++	INIT_DELAYED_WORK(&of_platform_work, of_platform_populate_for_soc_work_func);
++#endif
+ 	device_links_supplier_sync_state_pause();
+ 
+ 	if (IS_ENABLED(CONFIG_PPC)) {
+@@ -593,11 +627,18 @@ static int __init of_platform_default_populate_init(void)
+ 
+ 		/* Populate everything else. */
+ 		of_platform_default_populate(NULL, NULL, NULL);
++#if IS_ENABLED(CONFIG_AMLOGIC_LINUX_S_OPTIMIZE)
++		//queue_delayed_work(system_unbound_wq, &of_platform_work,
++		//		   msecs_to_jiffies(10));
++#endif
+ 	}
+-
+ 	return 0;
+ }
++#if IS_ENABLED(CONFIG_AMLOGIC_LINUX_S_OPTIMIZE)
++postcore_initcall(of_platform_default_populate_init);
++#else
+ arch_initcall_sync(of_platform_default_populate_init);
++#endif
+ 
+ static int __init of_platform_sync_state_init(void)
+ {
+diff --git a/drivers/ptp/Kconfig b/drivers/ptp/Kconfig
+index 604541dcb320..b993bc0d766e 100644
+--- a/drivers/ptp/Kconfig
++++ b/drivers/ptp/Kconfig
+@@ -29,7 +29,7 @@ config PTP_1588_CLOCK
+ 
+ config PTP_1588_CLOCK_OPTIONAL
+ 	tristate
+-	default y if PTP_1588_CLOCK=n
++	default y if PTP_1588_CLOCK=n && !AMLOGIC_LINUX_S_OPTIMIZE
+ 	default PTP_1588_CLOCK
+ 	help
+ 	  Drivers that can optionally use the PTP_1588_CLOCK framework
+diff --git a/drivers/scsi/Kconfig b/drivers/scsi/Kconfig
+index 37c24ffea65c..8a6fb5a34395 100644
+--- a/drivers/scsi/Kconfig
++++ b/drivers/scsi/Kconfig
+@@ -3,7 +3,7 @@ menu "SCSI device support"
+ 
+ config SCSI_MOD
+ 	tristate
+-	default y if SCSI=n || SCSI=y
++	default y if (SCSI=n || SCSI=y) && !AMLOGIC_LINUX_S_OPTIMIZE
+ 	default m if SCSI=m
+ 	depends on BLOCK
+ 
+diff --git a/fs/inode.c b/fs/inode.c
+index 0e9447a58d35..b7e6d9799d20 100644
+--- a/fs/inode.c
++++ b/fs/inode.c
+@@ -141,8 +141,12 @@ static int __init init_fs_inode_sysctls(void)
+ 	register_sysctl_init("fs", inodes_sysctls);
+ 	return 0;
+ }
++#if IS_ENABLED(CONFIG_AMLOGIC_LINUX_S_OPTIMIZE)
++arch_initcall(init_fs_inode_sysctls);
++#else
+ early_initcall(init_fs_inode_sysctls);
+ #endif
++#endif
+ 
+ static int no_open(struct inode *inode, struct file *file)
+ {
+diff --git a/fs/locks.c b/fs/locks.c
+index b4a17f735604..8b4677afc9f4 100644
+--- a/fs/locks.c
++++ b/fs/locks.c
+@@ -121,7 +121,11 @@ static int __init init_fs_locks_sysctls(void)
+ 	register_sysctl_init("fs", locks_sysctls);
+ 	return 0;
+ }
++#if IS_ENABLED(CONFIG_AMLOGIC_LINUX_S_OPTIMIZE)
++arch_initcall(init_fs_locks_sysctls);
++#else
+ early_initcall(init_fs_locks_sysctls);
++#endif
+ #endif /* CONFIG_SYSCTL */
+ 
+ /*
+diff --git a/fs/sysctls.c b/fs/sysctls.c
+index 8dbde9a802fa..86e5945c9e89 100644
+--- a/fs/sysctls.c
++++ b/fs/sysctls.c
+@@ -33,5 +33,8 @@ static int __init init_fs_sysctls(void)
+ 	register_sysctl_init("fs", fs_shared_sysctls);
+ 	return 0;
+ }
+-
++#if IS_ENABLED(CONFIG_AMLOGIC_LINUX_S_OPTIMIZE)
++arch_initcall(init_fs_sysctls);
++#else
+ early_initcall(init_fs_sysctls);
++#endif
+diff --git a/init/Kconfig.gki b/init/Kconfig.gki
+index 8c52f750bc87..26fafc36d6ca 100644
+--- a/init/Kconfig.gki
++++ b/init/Kconfig.gki
+@@ -28,8 +28,8 @@ config GKI_HIDDEN_REGMAP_CONFIGS
+ 	bool "Hidden Regmap configs needed for GKI"
+ 	select REGMAP_IRQ
+ 	select REGMAP_MMIO
+-	select REGMAP_SPMI
+-	select SPMI
++	select REGMAP_SPMI if !AMLOGIC_LINUX_S_OPTIMIZE
++	select SPMI if !AMLOGIC_LINUX_S_OPTIMIZE
+ 	help
+ 	  Dummy config option used to enable hidden regmap configs.
+ 	  These are normally selected implicitly when a module
+diff --git a/init/initramfs.c b/init/initramfs.c
+index b2f7583bb1f5..7fdfad9b8873 100644
+--- a/init/initramfs.c
++++ b/init/initramfs.c
+@@ -19,6 +19,17 @@
+ #include <linux/umh.h>
+ #include <linux/security.h>
+ 
++#ifdef CONFIG_AMLOGIC_FREERTOS_C4
++#include <linux/amlogic/amfc.h>
++#include <linux/of_reserved_mem.h>
++#include <linux/of_fdt.h>
++#include <linux/of_address.h>
++#include <asm/sections.h>
++#include <linux/kernel.h>
++#include <linux/byteorder/generic.h>
++#include <linux/libfdt.h>
++#endif /* CONFIG_AMLOGIC_FREERTOS_C4 */
++
+ #include "do_mounts.h"
+ 
+ static __initdata bool csum_present;
+@@ -703,8 +714,127 @@ static void __init populate_initrd_image(char *err)
+ }
+ #endif /* CONFIG_BLK_DEV_RAM */
+ 
++#ifdef CONFIG_AMLOGIC_FREERTOS_C4
++static bool storage_async_load_ramdisk __initdata;
++static int __init storage_async_load_ramdisk_setup(char *str)
++{
++	return kstrtobool(str, &storage_async_load_ramdisk) == 0;
++}
++__setup("storage_async_load_ramdisk=", storage_async_load_ramdisk_setup);
++
++#define NFC_INFO_BUF	(0xf3c23800 + 1024)		// SOC relative!!!
++#define ECC_COMPLETE	BIT(31)
++
++void __iomem *nfc_dma_saved_status;
++
++struct amfc_bin_hdr {
++	unsigned int magic;
++	u32 total_sz;
++	u32 comp_sz;
++};
++
++#define AMFC_BIN_HDR	0x54535a40
++
++static int __init free_rootfs_memory(void)
++{
++	struct device_node *rootfs_reserved;
++	struct reserved_mem *rmem;
++	phys_addr_t dtb_phys = 0, dtb_end = 0;
++	uint32_t dtb_size = 0;
++
++	rootfs_reserved = of_find_compatible_node(NULL, NULL, "amlogic, aml_rootfs_memory");
++	if (!rootfs_reserved) {
++		pr_err("rootfs_reserved device node find error\n");
++		return 1;
++	}
++
++	rmem = of_reserved_mem_lookup(rootfs_reserved);
++	if (!rmem) {
++		pr_err("%s no such reserved mem\n", (char *)rootfs_reserved->name);
++		return 1;
++	}
++
++	if (!rmem->base || !rmem->size) {
++		pr_err("%s unexpected reserved memory\n", (char *)rootfs_reserved->name);
++		return 1;
++	}
++
++	pr_info("Rootfs reserved: 0x%llx, 0x%llx\n",
++			(unsigned long long)rmem->base,
++			(unsigned long long)(rmem->base + rmem->size));
++
++	if (initial_boot_params) {
++		const struct fdt_header *fdt = (const struct fdt_header *)initial_boot_params;
++		dtb_size = be32_to_cpu(fdt->totalsize);
++		dtb_phys = virt_to_phys(initial_boot_params);
++		dtb_end = dtb_phys + dtb_size;
++		pr_err("dtb reserved: 0x%llx, 0x%llx\n",
++				(unsigned long long)dtb_phys,
++				(unsigned long long)dtb_end);
++	} else {
++		pr_warn("initial_boot_params is NULL, cannot check DTB location\n");
++	}
++
++	extern phys_addr_t phys_initrd_start;
++	extern unsigned long phys_initrd_size;
++
++	if (phys_initrd_start && phys_initrd_size) {
++		phys_addr_t initrd_phys_start = phys_initrd_start;
++		phys_addr_t initrd_phys_end = phys_initrd_start + phys_initrd_size;
++		pr_err("Initrd reserved: 0x%llx, 0x%llx\n",
++				(unsigned long long)initrd_phys_start,
++				(unsigned long long)initrd_phys_end);
++
++		if (rmem->base < initrd_phys_end && rmem->base + rmem->size > initrd_phys_start) {
++			pr_err("rootfs reserved overlaps initrd [0x%llx, 0x%llx)\n",
++			(unsigned long long)initrd_phys_start,
++			(unsigned long long)initrd_phys_end);
++			dump_stack();
++		}
++	} else {
++		pr_err("Could not read initrd start end addr, skip overlap check.\n");
++	}
++
++	extern char _text[], _end[];
++	phys_addr_t kstart = virt_to_phys(_text);
++	phys_addr_t kend = virt_to_phys(_end);
++	pr_info("kernel image 0x%llx, 0x%llx\n",
++			(unsigned long long)kstart, (unsigned long long)kend);
++
++	if (rmem->base < kend && rmem->base + rmem->size > kstart)  {
++		pr_err("ERROR: rootfs reserved overlaps kernel image [0x%llx, 0x%llx), ABORT!\n",
++			(unsigned long long)kstart, (unsigned long long)kend);
++			dump_stack();
++	}
++
++	if (dtb_phys && dtb_end) {
++		if (rmem->base < dtb_end && rmem->base + rmem->size > dtb_phys) {
++			pr_err("rootfs reserved overlaps  dtb reserved[0x%llx, 0x%llx)\n",
++				(unsigned long long)dtb_phys, (unsigned long long)dtb_end);
++			dump_stack();
++		}
++	}
++	free_reserved_area(__va(rmem->base),
++			   __va(PAGE_ALIGN(rmem->base + rmem->size)),
++			   0,
++			   "free_aml_rootfs_memory");
++	return 0;
++}
++#endif /* CONFIG_AMLOGIC_FREERTOS_C4 */
++
++#ifdef CONFIG_AMLOGIC_FREERTOS_C4
++static void __init do_populate_rootfs(void)
++#else
+ static void __init do_populate_rootfs(void *unused, async_cookie_t cookie)
++#endif
+ {
++#ifdef CONFIG_AMLOGIC_FREERTOS_C4
++	struct amfc_bin_hdr *amfc_hdr;
++	unsigned long amfc_bin_start;
++	unsigned long amfc_bin_vir_start;
++	ktime_t start_time;
++#endif /* CONFIG_AMLOGIC_FREERTOS_C4 */
++
+ 	/* Load the built in initramfs */
+ 	char *err = unpack_to_rootfs(__initramfs_start, __initramfs_size);
+ 	if (err)
+@@ -718,6 +848,49 @@ static void __init do_populate_rootfs(void *unused, async_cookie_t cookie)
+ 	else
+ 		printk(KERN_INFO "Unpacking initramfs...\n");
+ 
++#ifdef CONFIG_AMLOGIC_FREERTOS_C4
++	if (!storage_async_load_ramdisk) {
++		pr_err("storage no async load ramdisk ...\n");
++		goto async_load_timeout;
++	}
++
++	start_time = ktime_get();
++	nfc_dma_saved_status = ioremap(NFC_INFO_BUF, 64);
++	do {
++		if (ktime_us_delta(ktime_get(), start_time) > 1000000) {
++			pr_info("timeout<1s> for async loading initrd ...\n");
++			goto async_load_timeout;
++		}
++	} while (!(readl(nfc_dma_saved_status) & ECC_COMPLETE));
++
++async_load_timeout:
++	pr_info("asyc loading time = %lld\n",
++	       ktime_us_delta(ktime_get(), start_time));
++
++	/*check amfc bin header.*/
++	amfc_bin_start = 0x1080000 - 0x40;
++	amfc_bin_vir_start = (unsigned long)phys_to_virt(amfc_bin_start);
++	amfc_hdr = (struct amfc_bin_hdr *)amfc_bin_vir_start;
++
++	if (amfc_hdr->magic == AMFC_BIN_HDR) {
++		while (amfc_probe_done() == 0) {
++			if (ktime_us_delta(ktime_get(), start_time) > 1000000) {
++				pr_err("timeout<1s> for wait amfc probe done...\n");
++				return;
++			}
++		}
++		if (amfc_decompress((void *)(amfc_bin_vir_start + sizeof(*amfc_hdr)),
++			(void *)initrd_start,
++			amfc_hdr->comp_sz,
++			amfc_hdr->total_sz, 0) < 0) {
++			pr_err("amfc decompress failed.\n");
++			goto done;
++		}
++	} else {
++		pr_err("not a amfc compress bin.\n");
++	}
++#endif /* CONFIG_AMLOGIC_FREERTOS_C4 */
++
+ 	err = unpack_to_rootfs((char *)initrd_start, initrd_end - initrd_start);
+ 	if (err) {
+ #ifdef CONFIG_BLK_DEV_RAM
+@@ -746,13 +919,22 @@ static void __init do_populate_rootfs(void *unused, async_cookie_t cookie)
+ 	initrd_end = 0;
+ 
+ 	init_flush_fput();
++#ifdef CONFIG_AMLOGIC_FREERTOS_C4
++	if (free_rootfs_memory())
++		pr_err("Failed to free rootfs memory\n");
++#endif
+ }
+ 
++#ifndef CONFIG_AMLOGIC_FREERTOS_C4
+ static ASYNC_DOMAIN_EXCLUSIVE(initramfs_domain);
+ static async_cookie_t initramfs_cookie;
++#endif
+ 
+ void wait_for_initramfs(void)
+ {
++#ifdef CONFIG_AMLOGIC_FREERTOS_C4
++	return;
++#else
+ 	if (!initramfs_cookie) {
+ 		/*
+ 		 * Something before rootfs_initcall wants to access
+@@ -764,16 +946,23 @@ void wait_for_initramfs(void)
+ 		return;
+ 	}
+ 	async_synchronize_cookie_domain(initramfs_cookie + 1, &initramfs_domain);
++#endif
+ }
+ EXPORT_SYMBOL_GPL(wait_for_initramfs);
+ 
+ static int __init populate_rootfs(void)
+ {
++#ifdef CONFIG_AMLOGIC_FREERTOS_C4
++	do_populate_rootfs();
++	usermodehelper_enable();
++	return 0;
++#else
+ 	initramfs_cookie = async_schedule_domain(do_populate_rootfs, NULL,
+ 						 &initramfs_domain);
+ 	usermodehelper_enable();
+ 	if (!initramfs_async)
+ 		wait_for_initramfs();
+ 	return 0;
++#endif
+ }
+ rootfs_initcall(populate_rootfs);
+diff --git a/kernel/sched/features.h b/kernel/sched/features.h
+index 050d7503064e..8b367ff20261 100644
+--- a/kernel/sched/features.h
++++ b/kernel/sched/features.h
+@@ -55,7 +55,11 @@ SCHED_FEAT(CACHE_HOT_BUDDY, true)
+  *
+  * DELAY_ZERO clips the lag on dequeue (or wakeup) to 0.
+  */
++#if IS_ENABLED(CONFIG_AMLOGIC_LINUX_S_OPTIMIZE)
++SCHED_FEAT(DELAY_DEQUEUE, false)
++#else
+ SCHED_FEAT(DELAY_DEQUEUE, true)
++#endif
+ SCHED_FEAT(DELAY_ZERO, true)
+ 
+ /*
+diff --git a/kernel/signal.c b/kernel/signal.c
+index 410a82dc36c7..7500d6fea7cc 100644
+--- a/kernel/signal.c
++++ b/kernel/signal.c
+@@ -4894,7 +4894,11 @@ static int __init init_signal_sysctls(void)
+ 	register_sysctl_init("debug", signal_debug_table);
+ 	return 0;
+ }
++#if IS_ENABLED(CONFIG_AMLOGIC_LINUX_S_OPTIMIZE)
++arch_initcall(init_signal_sysctls);
++#else
+ early_initcall(init_signal_sysctls);
++#endif
+ #endif /* CONFIG_SYSCTL */
+ 
+ void __init signals_init(void)
+diff --git a/kernel/umh.c b/kernel/umh.c
+index ff1f13a27d29..2d10db8ae0cc 100644
+--- a/kernel/umh.c
++++ b/kernel/umh.c
+@@ -567,5 +567,9 @@ static int __init init_umh_sysctls(void)
+ 	register_sysctl_init("kernel/usermodehelper", usermodehelper_table);
+ 	return 0;
+ }
++#if IS_ENABLED(CONFIG_AMLOGIC_LINUX_S_OPTIMIZE)
++arch_initcall(init_umh_sysctls);
++#else
+ early_initcall(init_umh_sysctls);
++#endif
+ #endif /* CONFIG_SYSCTL */
+diff --git a/mm/slab.h b/mm/slab.h
+index def244431873..36b281181009 100644
+--- a/mm/slab.h
++++ b/mm/slab.h
+@@ -322,7 +322,7 @@ struct kmem_cache {
+ };
+ 
+ #if defined(CONFIG_SYSFS) && !defined(CONFIG_SLUB_TINY)
+-#ifndef CONFIG_AMLOGIC_TXHD2_REMOVE
++#if !defined(CONFIG_AMLOGIC_TXHD2_REMOVE) && !defined(CONFIG_AMLOGIC_LINUX_S_OPTIMIZE)
+ #define SLAB_SUPPORTS_SYSFS 1
+ #endif
+ void sysfs_slab_unlink(struct kmem_cache *s);
+diff --git a/mm/slub.c b/mm/slub.c
+index d583e075f66c..1479826d67f8 100644
+--- a/mm/slub.c
++++ b/mm/slub.c
+@@ -3496,7 +3496,7 @@ static inline int node_match(struct slab *slab, int node)
+ }
+ 
+ #ifdef CONFIG_SLUB_DEBUG
+-#ifndef CONFIG_AMLOGIC_TXHD2_REMOVE
++#if !defined(CONFIG_AMLOGIC_TXHD2_REMOVE) && !defined(CONFIG_AMLOGIC_LINUX_S_OPTIMIZE)
+ static int count_free(struct slab *slab)
+ {
+ 	return slab->objects - slab->inuse;
+@@ -3567,7 +3567,7 @@ static inline bool free_debug_processing(struct kmem_cache *s,
+ #endif /* CONFIG_SLUB_DEBUG */
+ 
+ #if defined(CONFIG_SLUB_DEBUG) || defined(SLAB_SUPPORTS_SYSFS)
+-#ifndef CONFIG_AMLOGIC_TXHD2_REMOVE
++#if !defined(CONFIG_AMLOGIC_TXHD2_REMOVE) && !defined(CONFIG_AMLOGIC_LINUX_S_OPTIMIZE)
+ static unsigned long count_partial(struct kmem_cache_node *n,
+ 					int (*get_count)(struct slab *))
+ {
+diff --git a/net/ipv4/inet_fragment.c b/net/ipv4/inet_fragment.c
+index d179a2c84222..16a3b348ec5e 100644
+--- a/net/ipv4/inet_fragment.c
++++ b/net/ipv4/inet_fragment.c
+@@ -217,7 +217,11 @@ static int __init inet_frag_wq_init(void)
+ 	return 0;
+ }
+ 
++#if IS_ENABLED(CONFIG_AMLOGIC_LINUX_S_OPTIMIZE)
++core_initcall(inet_frag_wq_init);
++#else
+ pure_initcall(inet_frag_wq_init);
++#endif
+ 
+ void fqdir_exit(struct fqdir *fqdir)
+ {
+diff --git a/security/keys/sysctl.c b/security/keys/sysctl.c
+index 91f000eef3ad..8ff2d61abcc4 100644
+--- a/security/keys/sysctl.c
++++ b/security/keys/sysctl.c
+@@ -73,4 +73,8 @@ static int __init init_security_keys_sysctls(void)
+ 	register_sysctl_init("kernel/keys", key_sysctls);
+ 	return 0;
+ }
++#if IS_ENABLED(CONFIG_AMLOGIC_LINUX_S_OPTIMIZE)
++arch_initcall(init_security_keys_sysctls);
++#else
+ early_initcall(init_security_keys_sysctls);
++#endif
+-- 
+2.46.0
+

@@ -216,6 +216,7 @@ struct pq_ctrl_s pq_cfg_cur;
 #define RECOVERY_REG_LC_MAX 69
 #define RECOVERY_REG_VE_MAX 12
 #define RECOVERY_REG_MTX_MAX 14
+#define RECOVERY_REG_OSD_SR_MAX 149
 
 bool resume_mtx_flag;
 bool suspend_drv_flag;
@@ -227,6 +228,7 @@ struct am_reg_s *reg_cm_list;
 struct am_reg_s *reg_ve_list;
 struct am_reg_s *reg_matrix_list;
 struct am_reg_s *reg_vsr_list;
+struct am_reg_s *reg_osd_sr_list;
 
 #endif
 /*demo final gain */
@@ -12560,6 +12562,39 @@ void suspend_vsr_sharpness(void)
 	}
 }
 
+void suspend_osd_sr(void)
+{
+	int i;
+	unsigned int reg;
+	int addr_offset = 0;
+
+	if (chip_type_id != chip_t6w &&
+		chip_type_id != chip_t6x)
+		return;
+
+	if (chip_type_id == chip_t6w ||
+		chip_type_id == chip_t6x)
+		addr_offset = 0x2900;
+
+	reg_osd_sr_list = kcalloc(RECOVERY_REG_OSD_SR_MAX,
+		sizeof(struct am_reg_s), GFP_KERNEL);
+	if (!reg_osd_sr_list)
+		return;
+
+	reg = OSD_SR_MISC - addr_offset;
+
+	for (i = 0; i < RECOVERY_REG_OSD_SR_MAX; i++) {
+		reg_osd_sr_list[i].addr = reg + i;
+		reg_osd_sr_list[i].type = REG_TYPE_VCBUS;
+		reg_osd_sr_list[i].mask = 0xffffffff;
+		reg_osd_sr_list[i].val = READ_VPP_REG(reg_osd_sr_list[i].addr);
+//		pr_amvecm_dbg("amvecm: osd sr reg:0x%x=0x%08x\n",
+//			reg_osd_sr_list[i].addr, reg_osd_sr_list[i].val);
+	}
+
+	pr_amvecm_dbg("amvecm: suspend osd sr\n");
+}
+
 void resume_mtx_t7(void)
 {
 	unsigned int start_idx = RECOVERY_REG_MTX_MAX;
@@ -12926,6 +12961,30 @@ static void resume_gamut_wrapper(void)
 	}
 }
 
+void resume_osd_sr(int vpp_index)
+{
+	int len = RECOVERY_REG_OSD_SR_MAX;
+
+	if (chip_type_id != chip_t6w &&
+		chip_type_id != chip_t6x)
+		return;
+
+	if (!reg_osd_sr_list)
+		return;
+
+	amregs_store.length = len;
+
+	if (!(memcpy(amregs_store.am_reg, reg_osd_sr_list,
+		len * sizeof(struct am_reg_s))))
+		return;
+
+	am_set_regmap(&amregs_store, vpp_index);
+
+	kfree(reg_osd_sr_list);
+	reg_osd_sr_list = NULL;
+	pr_amvecm_dbg("amvecm: resume osd sr\n");
+}
+
 void resume_recovery_process(int vpp_index)
 {
 	struct vinfo_s *vinfo = get_current_vinfo();
@@ -13003,6 +13062,7 @@ void resume_recovery_process(int vpp_index)
 		resume_wb(vpp_index);
 		resume_vadj2(vpp_index);
 		resume_lut3d(vpp_index);
+		resume_osd_sr(vpp_index);
 
 		kfree(reg_cm_list);
 		reg_cm_list = NULL;
@@ -19164,6 +19224,7 @@ static int amvecm_drv_suspend(struct device *dev)
 				suspend_lc();
 			suspend_ve();
 			suspend_matrix();
+			suspend_osd_sr();
 		}
 	}
 

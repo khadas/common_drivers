@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * Copyright (c) 2019 Amlogic, Inc. All rights reserved.
+ */
+
+/dts-v1/;
+
+#include "a5_a113x2_av401_1g.dts"
+
+/ {
+	amlogic-dt-id = "a5_a113x2_av401_1g_slcnand";
+};
+
+&sd_emmc_c {
+	status = "disabled";
+};
+
+&mtd_nand {
+	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	pinctrl-names = "nand_norb_mod","nand_cs_only";
+	pinctrl-0 = <&all_nand_pins>;
+	pinctrl-1 = <&nand_cs_pins>;
+	bl_mode = <2>;
+	fip_copies = <4>;
+	fip_size = <0x200000>;
+	ship_bad_block = <1>;
+	disa_irq_flag = <1>;
+	bl2ex_8_copies;
+	nand@0 {
+		reg = <0>;
+		#address-cells = <1>;
+		#size-cells = <1>;
+		nand-ecc-maximize;
+
+		partitions {
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "bootloader";
+				reg = <0x0 0x00000000>;
+			};
+			partition@1 {
+				label = "bl2e";
+				reg = <0x0 0x00000000>;
+			};
+			partition@2 {
+				label = "bl2x";
+				reg = <0x0 0x00000000>;
+			};
+			partition@3 {
+				label = "ddrfip";
+				reg = <0x0 0x00000000>;
+			};
+			partition@4 {
+				label = "devfip";
+				reg = <0x0 0x00000000>;
+			};
+			partition@5 {
+				label = "misc";
+				reg = <0x0 0x00200000>;
+			};
+			partition@6 {
+				label = "recovery";
+				reg = <0x0 0x1800000>;
+			};
+			partition@7 {
+				label = "factory";
+				reg = <0x0 0x01000000>;
+			};
+			partition@8 {
+				label = "boot";
+				reg = <0x0 0x02000000>;
+			};
+			partition@9 {
+				label = "system";
+				reg = <0x0 0x08000000>;
+			};
+			partition@10 {
+				label = "data";
+				reg = <0x0 0xffffffff>;
+			};
+		};
+	};
+};

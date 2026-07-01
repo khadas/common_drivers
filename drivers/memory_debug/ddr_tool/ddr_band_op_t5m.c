@@ -152,7 +152,7 @@ static void t5m_dmc_bandwidth_init(struct ddr_bandwidth *db)
 	/* set timer trigger clock_cnt */
 	for (i = 0; i < db->dmc_number; i++) {
 		io = db->ddr_reg[i];
-		writel(db->clock_count, io + DMC_MON_TIMER);
+		writel(db->data_extern[i].clock_count, io + DMC_MON_TIMER);
 	}
 	t5m_dmc_bandwidth_enable(db);
 

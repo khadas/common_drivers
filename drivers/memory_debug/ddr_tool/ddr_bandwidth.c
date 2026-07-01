@@ -292,7 +292,6 @@ static void cal_ddr_usage_single(struct ddr_bandwidth *db)
 	static unsigned long freq[MAX_DMC_NUM];
 	static u64 mbw[MAX_DMC_NUM];
 
-	cnt  = db->clock_count;
 	for (i = 0; i < get_ddr_number(); i++) {
 		/* mbw = (ddr_freq * 2 * (data_bus_width/8)) */
 		if (unlikely(freq[i] != db->data_extern[i].ddr_freq)) {
@@ -308,6 +307,7 @@ static void cal_ddr_usage_single(struct ddr_bandwidth *db)
 		mul  = db->data_extern[i].dg.all_grant;
 		mul *= db->data_extern[i].dmc_freq;
 		mul /= 1024;
+		cnt  = db->data_extern[i].clock_count;
 		do_div(mul, cnt);
 		if (unlikely(mul >= mbw[i])) {
 			/* sample may overflow if irq tick changed, ignore it */
@@ -323,6 +323,7 @@ static void cal_ddr_usage_single(struct ddr_bandwidth *db)
 			mul  =  db->data_extern[i].dg.channel_grant[j];
 			mul *= db->data_extern[i].dmc_freq;
 			mul /= 1024;
+			cnt  = db->data_extern[i].clock_count;
 			do_div(mul, cnt);
 			db->data_extern[i].cur_sample.bandwidth[j] = mul;
 		}
@@ -1178,6 +1179,7 @@ static ssize_t sampling_freq_store(const struct class *class,
 {
 	long freq;
 	long val;
+	int i;
 
 	if (kstrtoul(buf, 10, &freq)) {
 		pr_info("invalid input:%s\n", buf);
@@ -1188,6 +1190,10 @@ static ssize_t sampling_freq_store(const struct class *class,
 	aml_db->threshold /= (aml_db->clock_count / 10000);
 	aml_db->threshold *= (val / 10000);
 	aml_db->clock_count = val;
+	if (dmc_is_asymmetry(aml_db)) {
+		for (i = 0; i < aml_db->dmc_number; i++)
+			aml_db->data_extern[i].clock_count = aml_db->data_extern[i].dmc_freq / freq;
+	}
 	if (aml_db->ops && aml_db->ops->init)
 		aml_db->ops->init(aml_db);
 	return count;
@@ -3393,7 +3399,7 @@ static int __init ddr_bandwidth_probe(struct platform_device *pdev)
 	struct subsys_private *sp;
 	struct kobject *ssr_kobj;
 #endif
-	int r = 0, i, count;
+	int r = 0, i, count, clk_cnt;
 #ifdef CONFIG_OF
 	struct device_node *node = pdev->dev.of_node;
 	/*struct pinctrl *p;*/
@@ -3526,6 +3532,12 @@ static int __init ddr_bandwidth_probe(struct platform_device *pdev)
 
 	raw_spin_lock_init(&aml_db->lock);
 	aml_db->clock_count = aml_db->ops->get_freq(aml_db) / DEFAULT_SAMPLING_FREQ; // 1000hz
+	if (dmc_is_asymmetry(aml_db)) {
+		for (i = 0; i < aml_db->dmc_number; i++) {
+			clk_cnt = aml_db->data_extern[i].dmc_freq / DEFAULT_SAMPLING_FREQ;
+			aml_db->data_extern[i].clock_count = clk_cnt;
+		}
+	}
 	aml_db->ddr_poll_ns = 1000000000 / DEFAULT_SAMPLING_FREQ;	// 1ms
 	aml_db->mode = MODE_DISABLE;
 	aml_db->threshold = DEFAULT_THRESHOLD * aml_db->bytes_per_cycle *

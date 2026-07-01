@@ -1,0 +1,152 @@
+From 241e9bb45e06d056c14a6608c41aeba1b2f28520 Mon Sep 17 00:00:00 2001
+From: Hanjie Lin <hanjie.lin@amlogic.com>
+Date: Wed, 1 Jul 2026 22:10:20 +0800
+Subject: [PATCH] PREEMPT_RT: optimize tick time and fork task on big core
+ [1/1]
+
+PD#SWPL-272988
+
+Problem:
+N/A
+
+Solution:
+optimize tick time and fork task on big core
+
+Verify:
+on A9
+
+Change-Id: I0d87410f4726cf13bc3fb9933d390e68fe411e9b
+Signed-off-by: Lei Zhang <lei.zhang@amlogic.com>
+---
+ drivers/watchdog/watchdog_dev.c | 20 ++++++++++++++++++++
+ kernel/sched/deadline.c         |  2 ++
+ kernel/sched/fair.c             | 14 ++++++++++++++
+ kernel/time/tick-sched.c        |  7 +++++++
+ 4 files changed, 43 insertions(+)
+
+diff --git a/drivers/watchdog/watchdog_dev.c b/drivers/watchdog/watchdog_dev.c
+index 4190cb800cc4..cffd65df92b1 100644
+--- a/drivers/watchdog/watchdog_dev.c
++++ b/drivers/watchdog/watchdog_dev.c
+@@ -134,8 +134,13 @@ static inline void watchdog_update_worker(struct watchdog_device *wdd)
+ 		ktime_t t = watchdog_next_keepalive(wdd);
+
+ 		if (t > 0)
++#ifdef CONFIG_PREEMPT_RT
++			hrtimer_start(&wd_data->timer, t,
++				      HRTIMER_MODE_REL);
++#else
+ 			hrtimer_start(&wd_data->timer, t,
+ 				      HRTIMER_MODE_REL_HARD);
++#endif
+ 	} else {
+ 		hrtimer_cancel(&wd_data->timer);
+ 	}
+@@ -152,9 +157,15 @@ static int __watchdog_ping(struct watchdog_device *wdd)
+ 	now = ktime_get();
+ 
+ 	if (ktime_after(earliest_keepalive, now)) {
++#ifdef CONFIG_PREEMPT_RT
++		hrtimer_start(&wd_data->timer,
++			      ktime_sub(earliest_keepalive, now),
++			      HRTIMER_MODE_REL);
++#else
+ 		hrtimer_start(&wd_data->timer,
+ 			      ktime_sub(earliest_keepalive, now),
+ 			      HRTIMER_MODE_REL_HARD);
++#endif
+ 		return 0;
+ 	}
+
+@@ -1051,7 +1062,11 @@ static int watchdog_cdev_register(struct watchdog_device *wdd)
+ 	}
+ 
+ 	kthread_init_work(&wd_data->work, watchdog_ping_work);
++#ifdef CONFIG_PREEMPT_RT
++	hrtimer_init(&wd_data->timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
++#else
+ 	hrtimer_init(&wd_data->timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL_HARD);
++#endif
+ 	wd_data->timer.function = watchdog_timer_expired;
+ 	watchdog_hrtimer_pretimeout_init(wdd);
+
+@@ -1100,8 +1115,13 @@ static int watchdog_cdev_register(struct watchdog_device *wdd)
+ 		__module_get(wdd->ops->owner);
+ 		get_device(&wd_data->dev);
+ 		if (handle_boot_enabled)
++#ifdef CONFIG_PREEMPT_RT
++			hrtimer_start(&wd_data->timer, 0,
++				      HRTIMER_MODE_REL);
++#else
+ 			hrtimer_start(&wd_data->timer, 0,
+ 				      HRTIMER_MODE_REL_HARD);
++#endif
+ 		else
+ 			pr_info("watchdog%d running and kernel based pre-userspace handler disabled\n",
+ 				wdd->id);
+diff --git a/kernel/sched/deadline.c b/kernel/sched/deadline.c
+index 7c4dd5714e43..f59d34f1bc09 100644
+--- a/kernel/sched/deadline.c
++++ b/kernel/sched/deadline.c
+@@ -1829,6 +1829,7 @@ void dl_server_update(struct sched_dl_entity *dl_se, s64 delta_exec)
+  */
+ void dl_server_start(struct sched_dl_entity *dl_se)
+ {
++#ifndef CONFIG_PREEMPT_RT
+ 	struct rq *rq = dl_se->rq;
+
+ 	/*
+@@ -1857,6 +1858,7 @@ void dl_server_start(struct sched_dl_entity *dl_se)
+ 	enqueue_dl_entity(dl_se, ENQUEUE_WAKEUP);
+ 	if (!dl_task(dl_se->rq->curr) || dl_entity_preempt(dl_se, &rq->curr->dl))
+ 		resched_curr(dl_se->rq);
++#endif
+ }
+
+ void dl_server_stop(struct sched_dl_entity *dl_se)
+diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
+index 36677c19c594..d8cd7423edaa 100644
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -8728,6 +8728,20 @@ select_task_rq_fair(struct task_struct *p, int prev_cpu, int wake_flags)
+ 	int target_cpu = -1;
+ 	/* SD_flags and WF_flags share the first nibble */
+ 	int sd_flag = wake_flags & 0xF;
++#ifdef CONFIG_PREEMPT_RT
++	static int big_cpu = 6;
++
++	//prefer big cpus for fork task
++	if (wake_flags & WF_FORK) {
++		if (cpumask_test_cpu(big_cpu, p->cpus_ptr)) {
++			int tmp_cpu = big_cpu;
++
++			//switch big cpus
++			big_cpu = big_cpu == 6 ? 7 : 6;
++			return tmp_cpu;
++		}
++	}
++#endif
+
+ 	if (trace_android_rvh_select_task_rq_fair_enabled() &&
+ 	    !(sd_flag & SD_BALANCE_FORK))
+diff --git a/kernel/time/tick-sched.c b/kernel/time/tick-sched.c
+index ed59a40bbf60..aab1b4f7a331 100644
+--- a/kernel/time/tick-sched.c
++++ b/kernel/time/tick-sched.c
+@@ -232,6 +232,13 @@ static void tick_sched_do_timer(struct tick_sched *ts, ktime_t now)
+ 	if (tick_cpu == cpu) {
+ 		tick_do_update_jiffies64(now);
+ 		trace_android_vh_jiffies_update(NULL);
++
++#ifdef CONFIG_PREEMPT_RT
++		if (tick_cpu != 7) {
++			WRITE_ONCE(tick_do_timer_cpu, 7);
++			pr_info("set tick_cpu=7\n");
++		}
++#endif
+ 	}
+
+ 	/*
+--
+2.54.0
+

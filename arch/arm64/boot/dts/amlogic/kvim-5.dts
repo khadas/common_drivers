@@ -48,6 +48,10 @@
 		spi6 = &spiao_d;
 		i3c0 = &i3c0;
 		i3c1 = &i3c1;
+		tsensor0 = &cpu_tsensor;
+		tsensor1 = &core_tsensor;
+		tsensor2 = &p_tsensor;
+		tsensor3 = &dos_tsensor;
 		ethernet0 = &ethmac_a;
 		ethernet1 = &ethmac_b;
 		rtc0 = &pcf85063a_rtc;

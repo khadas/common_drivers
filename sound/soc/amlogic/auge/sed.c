@@ -924,7 +924,7 @@ static int aml_dai_sed_set_fmt(struct snd_soc_dai *dai,
 	struct sed *p_sed = snd_soc_dai_get_drvdata(dai);
 
 	if (p_sed->mic_source == TDM_MIC)
-		aml_tdm_set_fmt(p_sed->mic_src, fmt, 1);
+		aml_tdm_set_fmt(p_sed->mic_src, snd_soc_daifmt_clock_provider_flipped(fmt), 1);
 	return 0;
 }
 

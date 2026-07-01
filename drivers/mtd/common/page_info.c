@@ -5,6 +5,7 @@
 
 #include "page_info.h"
 #include <linux/mtd/nand.h>
+#include  <linux/amlogic/aml_storage.h>
 //#include <linux/amlogic/aml_spi_nand.h>
 
 struct boot_info *page_info;
@@ -486,17 +487,35 @@ bool page_info_is_page(struct mtd_info *mtd, int page)
 	bool is_info_page = 0;
 	int pages_per_copy = get_bl2_pages_per_copy(mtd);
 	int bl2_copy_number = get_bl2_copy_number(mtd);
+	/* For PAGE_INFO_V1 platform like a5, the page info is placed immediately
+	 * after the bl2 firmware, so we need to determine the bl2 firmware size.
+	 */
+	u32 bl2_size = meson_nand_get_bl2size();
 
 	if (!pages_per_copy) {
 		page_info_ver = get_page_info_version();
-		if (page_info_ver == PAGE_INFO_V1)
-			is_info_page =
-			unlikely(((page % 128) == 31) && (page < NAND_BOOT_MAX_PAGES));
-		else if (page_info_ver == PAGE_INFO_V2 || page_info_ver == PAGE_INFO_V3)
+		if (page_info_ver == PAGE_INFO_V1) {
+			if (bl2_size)
+				is_info_page = unlikely(((page % 128) == (bl2_size / 2048)) &&
+						(page < NAND_BOOT_MAX_PAGES));
+			else
+				is_info_page =
+				unlikely(((page % 128) == 31) && (page < NAND_BOOT_MAX_PAGES));
+		} else if (page_info_ver == PAGE_INFO_V2 || page_info_ver == PAGE_INFO_V3) {
 			is_info_page = unlikely(!(page % 128) && (page < NAND_BOOT_MAX_PAGES));
+		}
 	} else {
-		if (page < pages_per_copy * bl2_copy_number)
-			is_info_page = unlikely(!(page % pages_per_copy));
+		if (page < pages_per_copy * bl2_copy_number) {
+			if (page_info_ver == PAGE_INFO_V1) {
+				if (bl2_size)
+					is_info_page =
+					unlikely((page % pages_per_copy) == bl2_size / 2048);
+				else
+					is_info_page = unlikely(((page % pages_per_copy) == 31));
+			} else {
+				is_info_page = unlikely(!(page % pages_per_copy));
+			}
+		}
 	}
 
 	return is_info_page;

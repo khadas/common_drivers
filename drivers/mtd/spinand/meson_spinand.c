@@ -179,6 +179,7 @@ static int meson_spinand_parse_dt(struct mtd_info *mtd)
 	u32 bl_mode = NAND_FIPMODE_ADVANCE, fip_copies = 0, fip_size = 0;
 	struct device_node *np = mtd_get_of_node(mtd);
 	s32 page_info_adjust_bbtlen = -1;
+	u32 bl2_size;
 
 	if (!np) {
 		pr_err("%s %d: can't get np\n", __func__, __LINE__);
@@ -199,6 +200,13 @@ static int meson_spinand_parse_dt(struct mtd_info *mtd)
 	    &page_info_adjust_bbtlen) == 0)
 		meson_nand_set_page_info_bbtlen(page_info_adjust_bbtlen);
 
+	/* For PAGE_INFO_V1 platform like a5, the page info is placed immediately
+	 * after the bl2 firmware, so we need to determine the bl2 firmware size.
+	 */
+	if (of_property_read_u32(np, "bl2_size", &bl2_size))
+		bl2_size = 0;
+
+	meson_nand_set_bl2size(bl2_size);
 	meson_nand_set_bootloader_mode(bl_mode);
 	meson_nand_set_fipsize(fip_size);
 	meson_nand_set_fipcopies(fip_copies);

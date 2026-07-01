@@ -1292,6 +1292,7 @@
 		bl_mode = <1>;
 		fip_copies = <4>;
 		fip_size = <0x200000>;
+		bl2_size = <0x29800>;
 
 		partitions {
 			#address-cells = <1>;

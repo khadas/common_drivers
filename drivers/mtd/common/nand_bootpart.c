@@ -10,6 +10,7 @@
 #include <linux/amlogic/gki_module.h>
 #include <linux/amlogic/aml_rsv.h>
 
+static u32 bl2size;
 static u32 fipsize;
 static u32 fipcopies;
 static u32 bootloader_mode;
@@ -158,6 +159,23 @@ int aml_nand_param_check_and_layout_init(struct mtd_info *mtd)
 	return ret;
 }
 EXPORT_SYMBOL_GPL(aml_nand_param_check_and_layout_init);
+
+void meson_nand_set_bl2size(u32 bl2_size)
+{
+	if (bl2size)
+		pr_warn("WARNING !!! fip size %x would overwrite to 0x%x\n",
+			  bl2size, bl2_size);
+	bl2size = bl2_size;
+
+	pr_info("bl2size 0x%x\n", bl2size);
+}
+EXPORT_SYMBOL_GPL(meson_nand_set_bl2size);
+
+u32 meson_nand_get_bl2size(void)
+{
+	return bl2size;
+}
+EXPORT_SYMBOL_GPL(meson_nand_get_bl2size);
 
 void meson_nand_set_fipsize(u32 fip_size)
 {

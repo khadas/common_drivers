@@ -80,6 +80,8 @@ struct storage_startup_parameter {
 
 extern struct storage_startup_parameter g_ssp;
 int aml_nand_param_check_and_layout_init(struct mtd_info *mtd);
+void meson_nand_set_bl2size(u32 bl2_size);
+u32 meson_nand_get_bl2size(void);
 void meson_nand_set_fipsize(u32 fip_size);
 u32 meson_nand_get_fipsize(void);
 void meson_nand_set_fipcopies(u32 fip_copies);

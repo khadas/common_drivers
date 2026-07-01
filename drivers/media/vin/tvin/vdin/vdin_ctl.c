@@ -3257,8 +3257,7 @@ void vdin_mute_vpp(struct vdin_dev_s *devp, bool en)
 
 bool vdin_sub_mif_on(struct vdin_dev_s *devp)
 {
-	return devp->vd1_sts_mif && devp->vd1_para_io.sw &&
-		devp->vd1_sts_sub_mem_act;
+	return (devp->vd1_sts_mif || devp->vd1_para_io.sw);
 }
 
 void vdin_sub_mif_mem_free(struct vdin_dev_s *devp)
@@ -3272,7 +3271,6 @@ void vdin_sub_mif_mem_free(struct vdin_dev_s *devp)
 	if (!p)
 		return;
 
-	devp->vd1_sts_sub_mem_act = false;
 	p_cvs = &vdin_set_canvas_addr_sub[0];
 	for (i = 0; i < p->size; ++i) {
 		master = vf_get_master(p, i);

@@ -1145,7 +1145,8 @@ static int loopback_dai_set_fmt(struct snd_soc_dai *dai,
 		case DATAIN_TDMC:
 		case DATAIN_TDMD:
 			if (p_loopback->mic_src)
-				aml_tdm_set_fmt(p_loopback->mic_src, fmt, 1);
+				aml_tdm_set_fmt(p_loopback->mic_src,
+						snd_soc_daifmt_clock_provider_flipped(fmt), 1);
 		break;
 		case DATAIN_SPDIF:
 		break;

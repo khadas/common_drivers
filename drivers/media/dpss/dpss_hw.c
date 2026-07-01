@@ -3231,8 +3231,7 @@ void irq_dpe1(void)
 //	if (dpss_int == IRQ_MODE_CASE_0_SRC0_NR_DI) {	//case 0
 	if (prm_top->case_id == TST_CASE_IDX_0000 ||
 	    prm_top->case_id == TST_CASE_IDX_0102 ||
-	    prm_top->case_id == TST_CASE_IDX_0107 ||
-	    prm_top->case_id == TST_CASE_IDX_0157) {
+	    prm_top->case_id == TST_CASE_IDX_0107) {
 		hw_dpss_patch_for_bitmatch(dpss_inp_frm_cnt,
 					   dpss_dae_frm_cnt_src0,
 					   dpss_dae_frm_cnt_src1,

@@ -963,107 +963,6 @@
 	pinctrl-0=<&i2c3_pins4>;
 	pinctrl-1=<&i2c3_pins4_sleep>;
 	clock-frequency = <300000>;
-	usbca0: aw35615@22 {
-		compatible = "awinic,aw35615";
-		reg = <0x22>;
-		awinic,int_n = <&gpiod 15 GPIO_ACTIVE_HIGH>;
-		gpios = <&gpioa 17 GPIO_ACTIVE_HIGH>;
-		aw35615,port_id = <0>;
-		aw35615,vbus_name = "otg-vbus"; /*otg vbus regulator name*/
-		aw35615,snk_pdo_size = <1>; /* set sink pdo num*/
-		aw35615,snk_pdo_vol = <5000>; /* set sink pdo voltage mV*/
-		aw35615,snk_pdo_cur = <2000>; /* set sink pdo current mA*/
-		aw35615,snk_pps_size = <0>; /* set sink pps num*/
-		aw35615,snk_pps_vol = <0>; /* set sink pps voltage mV*/
-		aw35615,snk_pps_cur = <0>; /* set sink pps current mA*/
-		aw35615,src_pdo_size = <1>; /* set source pdo num*/
-		aw35615,src_pdo_vol = <5000>; /* set source pdo voltage mV*/
-		aw35615,src_pdo_cur = <1000>; /* set source pdo current mA*/
-		aw35615,src_pps_size = <0>; /* set sink pps num*/
-		aw35615,src_pps_vol = <0>; /* set sink pps voltage mV*/
-		aw35615,src_pps_cur = <0>; /* set sink pps current mA*/
-		aw35615,snk_tog_time = <0x36>; /* set toggle sink time */
-		aw35615,src_tog_time = <0x36>; /* set toggle source time */
-		aw35615,cc1_ov_th = <0x7>; /* set cc1 ov threshold */
-		aw35615,cc2_ov_th = <0x7>; /* set cc2 ov threshold */
-		aw35615,lpd_tim_set = <0x4>; /* set the LPD sensitivity */
-		status = "okay";
-
-		usb_cona: connector {
-			compatible = "usb-c-connector";
-			label = "USB-C";
-			ports {
-				#address-cells = <1>;
-				#size-cells = <0>;
-				data-role = "dual";
-				power-role = "dual";
-				try-power-role = "sink";
-
-				port@0 {
-					reg = <0>;
-					usbca0_mux: endpoint {
-						remote-endpoint = <&usbdp_phy0_muxa>;
-					};
-				};
-
-				port@1 {
-					reg = <1>;
-
-					usbca0_role_sw: endpoint {
-						remote-endpoint = <&usb3_0_role_switcha>;
-					};
-				};
-			};
-		};
-	};
-	usbc0: husb311@4e {
-		compatible = "hynetek,husb311";
-		reg = <0x4e>;
-		interrupt-parent = <&gpio_ao_intc>;
-		interrupts = <28 IRQ_TYPE_LEVEL_LOW>; //GPIOD_15
-		pinctrl-names = "default";
-		pinctrl-0 = <&husb311_int>;
-		gpios = <&gpioa 17 GPIO_ACTIVE_HIGH>;
-		//vbus-supply = <&type_c_5v_reg>;
-		status = "okay";
-		usb_con: connector {
-			compatible = "usb-c-connector";
-			label = "USB-C";
-			data-role = "dual";
-			power-role = "dual";
-			try-power-role = "sink";
-			op-sink-microwatt = <1000000>;
-			sink-pdos =
-				<PDO_FIXED(5000, 3000, PDO_FIXED_USB_COMM)>;
-			source-pdos =
-				<PDO_FIXED(5000, 1000, PDO_FIXED_USB_COMM)>;
-			altmodes {
-				#address-cells = <1>;
-				#size-cells = <0>;
-				altmode@0 {
-					reg = <0>;
-					svid = /bits/ 16 <0xff01>;
-					vdo = <0xffffffff>;
-				};
-			};
-			ports {
-				#address-cells = <1>;
-				#size-cells = <0>;
-				port@0 {
-					reg = <0>;
-					usbc0_role_sw: endpoint {
-						remote-endpoint = <&usb3_0_role_switch>;
-					};
-				};
-				port@1 {
-					reg = <1>;
-					usbc0_mux: endpoint {
-						remote-endpoint = <&usbdp_phy0_mux>;
-					};
-				};
-			};
-		};
-	};
 };
 
 &i2c4 {
@@ -1108,6 +1007,111 @@
 		poll-interval = <30>;
 		irq-gpio = <&gpiod 10 IRQ_TYPE_EDGE_RISING>;
 		status = "okay";
+	};
+
+	usbca0: aw35615@22 {
+		compatible = "awinic,aw35615";
+		reg = <0x22>;
+		awinic,int_n = <&gpiod 15 GPIO_ACTIVE_HIGH>;
+		gpios = <&gpioa 17 GPIO_ACTIVE_HIGH>;
+		aw35615,port_id = <0>;
+		aw35615,vbus_name = "otg-vbus"; /*otg vbus regulator name*/
+		aw35615,snk_pdo_size = <1>; /* set sink pdo num*/
+		aw35615,snk_pdo_vol = <5000 9000 12000>; /* set sink pdo voltage mV*/
+		aw35615,snk_pdo_cur = <3000 2000 1500>; /* set sink pdo current mA*/
+		aw35615,snk_pps_size = <0>; /* set sink pps num*/
+		aw35615,snk_pps_vol = <0>; /* set sink pps voltage mV*/
+		aw35615,snk_pps_cur = <0>; /* set sink pps current mA*/
+		aw35615,src_pdo_size = <1>; /* set source pdo num*/
+		aw35615,src_pdo_vol = <5000>; /* set source pdo voltage mV*/
+		aw35615,src_pdo_cur = <1000>; /* set source pdo current mA*/
+		aw35615,src_pps_size = <0>; /* set sink pps num*/
+		aw35615,src_pps_vol = <0>; /* set sink pps voltage mV*/
+		aw35615,src_pps_cur = <0>; /* set sink pps current mA*/
+		aw35615,snk_tog_time = <0x36>; /* set toggle sink time */
+		aw35615,src_tog_time = <0x36>; /* set toggle source time */
+		aw35615,cc1_ov_th = <0x7>; /* set cc1 ov threshold */
+		aw35615,cc2_ov_th = <0x7>; /* set cc2 ov threshold */
+		aw35615,lpd_tim_set = <0x4>; /* set the LPD sensitivity */
+		status = "disabled";
+
+		usb_cona: connector {
+			compatible = "usb-c-connector";
+			label = "USB-C";
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+				data-role = "dual";
+				power-role = "dual";
+				try-power-role = "sink";
+
+				port@0 {
+					reg = <0>;
+					usbca0_mux: endpoint {
+						remote-endpoint = <&usbdp_phy0_muxa>;
+					};
+				};
+
+				port@1 {
+					reg = <1>;
+
+					usbca0_role_sw: endpoint {
+						remote-endpoint = <&usb3_0_role_switcha>;
+					};
+				};
+			};
+		};
+	};
+
+	usbc0: husb311@4e {
+		compatible = "hynetek,husb311";
+		reg = <0x4e>;
+		interrupt-parent = <&gpio_ao_intc>;
+		interrupts = <28 IRQ_TYPE_LEVEL_LOW>; //GPIOD_15
+		pinctrl-names = "default";
+		pinctrl-0 = <&husb311_int>;
+		gpios = <&gpioa 7 GPIO_ACTIVE_HIGH>;
+		//vbus-supply = <&type_c_5v_reg>;
+		status = "okay";
+		usb_con: connector {
+			compatible = "usb-c-connector";
+			label = "USB-C";
+			data-role = "dual";
+			power-role = "dual";
+			try-power-role = "sink";
+			op-sink-microwatt = <1000000>;
+			sink-pdos =
+				<PDO_FIXED(5000, 3000, PDO_FIXED_USB_COMM)>,
+				<PDO_FIXED(9000, 2000, PDO_FIXED_USB_COMM)>,
+				<PDO_FIXED(12000, 2000, PDO_FIXED_USB_COMM)>;
+			source-pdos =
+				<PDO_FIXED(5000, 1000, PDO_FIXED_USB_COMM)>;
+			altmodes {
+				#address-cells = <1>;
+				#size-cells = <0>;
+				altmode@0 {
+					reg = <0>;
+					svid = /bits/ 16 <0xff01>;
+					vdo = <0xffffffff>;
+				};
+			};
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+				port@0 {
+					reg = <0>;
+					usbc0_role_sw: endpoint {
+						remote-endpoint = <&usb3_0_role_switch>;
+					};
+				};
+				port@1 {
+					reg = <1>;
+					usbc0_mux: endpoint {
+						remote-endpoint = <&usbdp_phy0_mux>;
+					};
+				};
+			};
+		};
 	};
 };
 

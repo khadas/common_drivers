@@ -38,6 +38,7 @@ ddk_module(
             True: [
                 "ddr_tool/ddr_bandwidth.c",
                 "ddr_tool/ddr_priority.c",
+                "ddr_tool/ddr_band_pmu.c",
             ],
         },
         "CONFIG_AMLOGIC_DDR_BANDWIDTH_GXL": {

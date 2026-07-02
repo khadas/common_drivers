@@ -34,6 +34,7 @@
 #define PLL_IS_SEC		BIT(1)
 
 #include "ddr_port.h"
+#include "ddr_band_pmu.h"
 /*
  * register offset for chips before g12
  */
@@ -347,6 +348,7 @@ struct ddr_bandwidth {
 	unsigned long dmc_freq;
 	unsigned long ddr_poll_ns;
 	raw_spinlock_t lock;		/* lock for usage statistics */
+	raw_spinlock_t pmu_lock;	/* lock for cur_sample */
 	unsigned long last_poll_time;
 	unsigned long poll_time;
 	unsigned int poll_cpu;
@@ -375,6 +377,7 @@ struct ddr_bandwidth {
 	struct mdc_device mdc;
 	struct ddr_axi_sts axi_sts;
 	struct ddr_port_map *port_map_table;
+	struct ddr_bw_pmu *pmu;
 };
 
 unsigned int ddr_get_ch_set_num(int ch);

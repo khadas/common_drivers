@@ -31,6 +31,8 @@
 #include "ddr_bandwidth.h"
 #include "dmc.h"
 
+#include "ddr_band_pmu.h"
+
 #define PXP_DEBUG	1
 #if PXP_DEBUG
 static unsigned long pxp_debug_dmc_freq, pxp_debug_ddr_freq;
@@ -286,7 +288,7 @@ static void cal_ddr_usage_single(struct ddr_bandwidth *db)
 {
 	u64 mul; /* avoid overflow */
 	int i, j;
-	unsigned long cnt;
+	unsigned long cnt, pmu_flags;
 	char label[] = "ddr_bw  total (MB/S)";
 	char chann_names[] = "ddr_bw0 ch 0 (MB/S)";
 	static unsigned long freq[MAX_DMC_NUM];
@@ -314,6 +316,8 @@ static void cal_ddr_usage_single(struct ddr_bandwidth *db)
 			pr_emerg("dmc%d, bandwidth:%lld large than max :%lld\n", i, mul, mbw[i]);
 			return;
 		}
+
+		raw_spin_lock_irqsave(&db->pmu_lock, pmu_flags);
 		db->data_extern[i].cur_sample.total_bandwidth = mul;
 		mul *= 10000ULL;
 		do_div(mul, mbw[i]);
@@ -327,6 +331,7 @@ static void cal_ddr_usage_single(struct ddr_bandwidth *db)
 			do_div(mul, cnt);
 			db->data_extern[i].cur_sample.bandwidth[j] = mul;
 		}
+		raw_spin_unlock_irqrestore(&db->pmu_lock, pmu_flags);
 
 		label[6] = '0' + i;
 		chann_names[6] = '0' + i;
@@ -420,7 +425,7 @@ static u64 get_theoretic_bandwidth(struct ddr_bandwidth *db)
 static void cal_ddr_usage(struct ddr_bandwidth *db, struct ddr_grant *dg)
 {
 	u64 mul, mul_tmp, mbw; /* avoid overflow */
-	unsigned long cnt, flags;
+	unsigned long cnt, flags, pmu_flags;
 	int i;
 	char chann_names[] = "ddr_bw ch 0 (MB/S)";
 	static int err_count;
@@ -498,6 +503,8 @@ static void cal_ddr_usage(struct ddr_bandwidth *db, struct ddr_grant *dg)
 		pr_info("bandwidth:%lld large than max :%lld\n", mul, mbw);
 		return;
 	}
+
+	raw_spin_lock_irqsave(&db->pmu_lock, pmu_flags);
 	db->cur_sample.total_bandwidth = mul;
 	mul *= 10000ULL;
 	do_div(mul, mbw);
@@ -515,6 +522,7 @@ static void cal_ddr_usage(struct ddr_bandwidth *db, struct ddr_grant *dg)
 		}
 		db->cur_sample.bandwidth[i] = mul;
 	}
+	raw_spin_unlock_irqrestore(&db->pmu_lock, pmu_flags);
 
 	ATRACE_COUNTER("ddr_bw total (MB/S)", db->cur_sample.total_bandwidth / 1000);
 	for (i = 0; i < db->channels; i++) {
@@ -3570,6 +3578,7 @@ static int __init ddr_bandwidth_probe(struct platform_device *pdev)
 		aml_db->ops->chip_init(aml_db);
 
 	raw_spin_lock_init(&aml_db->lock);
+	raw_spin_lock_init(&aml_db->pmu_lock);
 	aml_db->clock_count = aml_db->ops->get_freq(aml_db) / DEFAULT_SAMPLING_FREQ; // 1000hz
 	if (dmc_is_asymmetry(aml_db)) {
 		for (i = 0; i < aml_db->dmc_number; i++) {
@@ -3616,6 +3625,8 @@ static int __init ddr_bandwidth_probe(struct platform_device *pdev)
 
 	ddr_axi_sts_init();
 
+	ddr_bw_pmu_init(aml_db);
+
 	return 0;
 }
 
@@ -3624,6 +3635,7 @@ static void ddr_bandwidth_remove(struct platform_device *pdev)
 	if (aml_db) {
 		int i;
 
+		ddr_bw_pmu_release(aml_db);
 		ddr_axi_sts_free();
 		class_destroy(&aml_ddr_class);
 		free_irq(aml_db->irq_num, aml_db);
@@ -3871,6 +3883,7 @@ int __init ddr_bandwidth_init(void)
 
 void ddr_bandwidth_exit(void)
 {
+	ddr_bw_pmu_release(aml_db);
 	debugfs_remove(aml_db->debugfs);
 	platform_driver_unregister(&ddr_bandwidth_driver);
 	ddr_hrtimer_cancel();

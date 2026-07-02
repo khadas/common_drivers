@@ -30,6 +30,17 @@ config AMLOGIC_DDR_SSR
 		If open it, this driver will export interface
 		to set ddr ssr.
 
+config AMLOGIC_DDR_BANDWIDTH_PMU
+	bool "Meson ddr bandwidth for PMU"
+	default AMLOGIC_DDR_BANDWIDTH
+	depends on AMLOGIC_DDR_BANDWIDTH
+	depends on PERF_EVENTS
+	help
+		This config enables ddr bandwidth measure for GXL.
+		If open it, this driver will export interface
+		to get ddr total bandwidth, it can be used for
+		ddr DVFS/devfreq system.
+
 config AMLOGIC_DDR_BANDWIDTH_GXL
 	bool "Meson ddr bandwidth for GXL"
 	default n

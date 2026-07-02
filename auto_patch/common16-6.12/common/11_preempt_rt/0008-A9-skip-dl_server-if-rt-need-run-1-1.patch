@@ -1,0 +1,41 @@
+From 30dae1e54686e50d2469afd6104b1939eb1baeaa Mon Sep 17 00:00:00 2001
+From: Lei Zhang <lei.zhang@amlogic.com>
+Date: Thu, 2 Jul 2026 18:32:35 +0800
+Subject: [PATCH] PREEMPT_RT: skip dl_server if rt need run [1/1]
+
+PD#SWPL-272988
+
+Problem:
+normal task as dl_server, run earlier than rt task
+
+Solution:
+skip dl_server if rt need run
+
+Verify:
+on A9
+
+Change-Id: I3cb604805580d2cb1d8ac5d8ebc1d51e60def8bc
+Signed-off-by: Lei Zhang <lei.zhang@amlogic.com>
+---
+ kernel/sched/deadline.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/kernel/sched/deadline.c b/kernel/sched/deadline.c
+index 7c4dd5714e43..7f622c813d81 100644
+--- a/kernel/sched/deadline.c
++++ b/kernel/sched/deadline.c
+@@ -2640,6 +2640,11 @@ static struct task_struct *__pick_task_dl(struct rq *rq)
+ 	WARN_ON_ONCE(!dl_se);
+
+ 	if (dl_server(dl_se)) {
++#ifdef CONFIG_PREEMPT_RT
++		if (rq->rt.rt_nr_running > 0)
++			return NULL;
++#endif
++
+ 		p = dl_se->server_pick_task(dl_se);
+ 		if (!p) {
+ 			dl_server_stop(dl_se);
+--
+2.54.0
+

@@ -4074,11 +4074,11 @@ static int write_force_by_bus(unsigned int bus, int value, int rw, int dmc)
 	start = (dmc < 0) ? 0 : dmc;
 	end   = (dmc < 0) ? aml_db->dmc_number : dmc + 1;
 
-	if ((rw < 0 || rw == 0) && reg_val >= force_max_prio(f->r_nbits)) {
+	if ((rw < 0 || rw == 0) && reg_val > force_max_prio(f->r_nbits)) {
 		pr_info("val %x over max %x\n", reg_val, force_max_prio(f->r_nbits));
 		return -EINVAL;
 	}
-	if ((rw < 0 || rw == 1) && reg_val >= force_max_prio(f->w_nbits)) {
+	if ((rw < 0 || rw == 1) && reg_val > force_max_prio(f->w_nbits)) {
 		pr_info("val %x over max %x\n", reg_val, force_max_prio(f->w_nbits));
 		return -EINVAL;
 	}
@@ -4123,11 +4123,11 @@ static int write_max_by_bus(unsigned int bus, int value, int rw, int dmc)
 	start = (dmc < 0) ? 0 : dmc;
 	end   = (dmc < 0) ? aml_db->dmc_number : dmc + 1;
 
-	if ((rw < 0 || rw == 0) && val >= (1U << f->r_nbits)) {
+	if ((rw < 0 || rw == 0) && val > (1U << f->r_nbits)) {
 		pr_info("val %x over max %x\n", val, (u32)(1U << f->r_nbits));
 		return -EINVAL;
 	}
-	if ((rw < 0 || rw == 1) && val >= (1U << f->w_nbits)) {
+	if ((rw < 0 || rw == 1) && val > (1U << f->w_nbits)) {
 		pr_info("val %x over max %x\n", val, (u32)(1U << f->w_nbits));
 		return -EINVAL;
 	}

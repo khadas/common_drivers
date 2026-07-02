@@ -1095,13 +1095,6 @@ static const char *typec_dp_get_devices_connect_st(struct meson_tx_phy *tx_phy)
 	return msg[tx_phy->usb_dp_state.dp_state_data.status & 0x3];
 }
 
-static bool typec_dp_sink_device_is_connected(struct meson_tx_phy *tx_phy)
-{
-	if (!tx_phy)
-		return 0;
-	return ((tx_phy->usb_dp_state.dp_state_data.status & 0x3) >= 2);
-}
-
 /*
  * 1. when USB plugs, CC will detect the orient
  * 2. then enumerate the DP altmode, and get the pin assignment
@@ -1123,24 +1116,17 @@ static int usb_to_dptx_notifier(struct notifier_block *nb,
 		pr_info("orient = %d\n", state);
 		/* USB device detached, will notify ORIENTATION_NONE */
 		switch (state) {
-		case TYPEC_ORIENTATION_NORMAL:
-			meson_tx_dp_phy_set_aux_gpio(tx_phy, 0, 1);
-			dptx_aux_phy_output_enable(tx_phy, 0, 1);
-			break;
-		case TYPEC_ORIENTATION_REVERSE:
-			meson_tx_dp_phy_set_aux_gpio(tx_phy, 1, 0);
-			dptx_aux_phy_output_enable(tx_phy, 1, 1);
-			break;
 		case TYPEC_ORIENTATION_NONE:
-		default:
-			meson_tx_dp_phy_set_aux_gpio(tx_phy, 2, 2);
-			dptx_aux_phy_output_enable(tx_phy, 0, 0);
 			dp_data = &tx_phy->usb_dp_state.dp_state_data;
 			/* when the last config is DP sink, then notify plugout */
 			if (DP_CONF_CURRENTLY(dp_data->conf) == DP_CONF_UFP_U_AS_UFP_D) {
+				meson_tx_dp_phy_set_aux_gpio(tx_phy, 2, 2);
+				dptx_aux_phy_output_enable(tx_phy, 0, 0);
 				dptx_phy_notify_hpd_plugout(tx_phy);
 				dp_data->conf = 0;
 			}
+			break;
+		default:
 			break;
 		}
 		break;
@@ -1155,6 +1141,23 @@ static int usb_to_dptx_notifier(struct notifier_block *nb,
 		pr_info("pin state = %d\n", state);
 		if (state == TYPEC_DP_STATE_C || state == TYPEC_DP_STATE_D ||
 			state == TYPEC_DP_STATE_E) {
+			u32 flip;
+
+			flip = tx_phy->usb_dp_state.flip;
+			pr_info("orient = %d\n", state);
+			/* USB device detached, will notify ORIENTATION_NONE */
+			switch (flip) {
+			case TYPEC_ORIENTATION_NORMAL:
+				meson_tx_dp_phy_set_aux_gpio(tx_phy, 0, 1);
+				dptx_aux_phy_output_enable(tx_phy, 0, 1);
+				break;
+			case TYPEC_ORIENTATION_REVERSE:
+				meson_tx_dp_phy_set_aux_gpio(tx_phy, 1, 0);
+				dptx_aux_phy_output_enable(tx_phy, 1, 1);
+				break;
+			default:
+				break;
+			}
 			dptx_phy_notify_lane_remap(tx_phy);
 		}
 		break;
@@ -1164,10 +1167,6 @@ static int usb_to_dptx_notifier(struct notifier_block *nb,
 		pr_info("dp_status = 0x%x dp_conf = 0x%x\n", dp_data->status,
 			dp_data->conf);
 		pr_info("%s connected\n", typec_dp_get_devices_connect_st(tx_phy));
-		if (!typec_dp_sink_device_is_connected(tx_phy)) {
-			dptx_phy_notify_hpd_plugin(tx_phy);
-			break;
-		}
 		if (typec_dp_get_hpd_irq_state(tx_phy)) {
 			dptx_phy_notify_hpd_irq(tx_phy);
 			break;

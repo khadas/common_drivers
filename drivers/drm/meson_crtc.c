@@ -179,17 +179,18 @@ static const struct dma_fence_ops meson_crtc_fence_ops = {
 	.get_timeline_name = meson_crtc_fence_get_timeline_name,
 };
 
-struct dma_fence *meson_crtc_create_fence(spinlock_t *lock,
+static struct dma_fence *meson_crtc_create_fence(spinlock_t *lock,
 		struct drm_crtc *crtc)
 {
 	struct dma_fence *fence;
+	struct am_meson_crtc *amcrtc = to_am_meson_crtc(crtc);
 
 	fence = kzalloc(sizeof(*fence), GFP_KERNEL);
 	if (!fence)
 		return NULL;
 
 	dma_fence_init(fence, &meson_crtc_fence_ops, lock,
-		       crtc->fence_context, ++crtc->fence_seqno);
+		       amcrtc->present_context, ++amcrtc->present_seqno);
 
 	return fence;
 }
@@ -220,7 +221,7 @@ int meson_crtc_creat_present_fence_ioctl(struct drm_device *dev,
 		return -EEXIST;
 	}
 
-	fence = meson_crtc_create_fence(&pre_fence->lock, crtc);
+	fence = meson_crtc_create_fence(&amcrtc->present_fence_lock, crtc);
 	if (!fence)
 		return -ENOMEM;
 
@@ -1415,9 +1416,11 @@ struct am_meson_crtc *meson_crtc_bind(struct meson_drm *priv, int idx)
 	amcrtc->rdma_table_enable = rdma_tbl[idx].flag;
 	atomic_set(&amcrtc->commit_num, 0);
 	mutex_init(&amcrtc->commit_mutex);
-	spin_lock_init(&amcrtc->present_fence.lock);
-	crtc->fence_context = dma_fence_context_alloc(1);
-	crtc->fence_seqno = 0;
+
+	spin_lock_init(&amcrtc->present_fence_lock);
+	amcrtc->present_context = dma_fence_context_alloc(1);
+	amcrtc->present_seqno = 0;
+
 	meson_crtc_init_hdr_policy_property(priv->drm, amcrtc);
 	meson_crtc_init_dv_enable_property(priv->drm, amcrtc);
 	meson_crtc_init_brr_update_property(priv->drm, amcrtc);

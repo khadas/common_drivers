@@ -17,6 +17,7 @@
 #include <linux/vmalloc.h>
 #include <linux/debugfs.h>
 #include <linux/module.h>
+#include <linux/mm.h>
 #include <linux/dma-buf.h>
 #include <linux/pagemap.h>
 #include <linux/amlogic/ion.h>
@@ -463,7 +464,7 @@ size_t mua_calc_real_dmabuf_size(unsigned int align, unsigned int byte_stride,
 	return size;
 }
 
-static void *paddr_vmap(ulong paddr, u32 size)
+static void *realloc_paddr_vmap(ulong paddr, u32 size)
 {
 	void *vaddr;
 	struct page **pages = NULL;
@@ -488,13 +489,19 @@ static void *paddr_vmap(ulong paddr, u32 size)
 
 	pgprot = pgprot_writecombine(PAGE_KERNEL);
 	vaddr = vmap(pages, npages, VM_MAP, pgprot);
-	if (!vaddr) {
-		kfree(pages);
-		return NULL;
-	}
-
 	kfree(pages);
+	if (!vaddr)
+		return NULL;
+
 	return vaddr + offset;
+}
+
+static void realloc_paddr_vunmap(u8 *vaddr)
+{
+	void *addr = (void *)(PAGE_MASK & (ulong)vaddr);
+
+	if (is_vmalloc_or_module_addr(vaddr))
+		vunmap(addr);
 }
 
 static void fill_dummy_data(struct mua_buffer *buffer, void *vaddr)
@@ -507,16 +514,16 @@ static void fill_dummy_data(struct mua_buffer *buffer, void *vaddr)
 	MUA_PRINTK(MUA_INFO, "dummy data: buf_size=%zu\n", buf_size);
 
 	if (!vaddr) {
-		realloc_vaddr = paddr_vmap(buffer->realloc_paddr, buf_size * 3 / 2);
+		realloc_vaddr = realloc_paddr_vmap(buffer->realloc_paddr, buf_size * 3 / 2);
 		if (!realloc_vaddr) {
-			MUA_PRINTK(MUA_ERROR, "paddr_vmap failed\n");
+			MUA_PRINTK(MUA_ERROR, "realloc_paddr_vmap failed\n");
 			return;
 		}
 		memset(realloc_vaddr, 0x15, buf_size);
 		memset(realloc_vaddr + buf_size, 0x80, buf_size / 2);
 		dma_sync_single_for_device(uvmdev, phys_to_dma(uvmdev, buffer->realloc_paddr),
 					buf_size * 3 / 2, DMA_BIDIRECTIONAL);
-		vunmap(realloc_vaddr);
+		realloc_paddr_vunmap(realloc_vaddr);
 	} else {
 		memset(vaddr, 0x15, buf_size);
 		memset(vaddr + buf_size, 0x80, buf_size / 2);

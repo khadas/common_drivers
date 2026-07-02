@@ -110,8 +110,17 @@ struct dptx_common {
 
 	/* instance index */
 	u32 dev_idx;
-	u32 is_edp;
-	/* use external edptx driver to control HW core */
+	/* true: eDP dedicated core, false: DP dedicated core */
+	u32 is_edp_core;
+	/* true: dp_core used for eDP, false: dp_core used for DP.
+	 * for edp_core, this flag will be true.
+	 */
+	bool edp_usage;
+	/* use external edptx driver to control HW core
+	 * only valid when is_edp_core or edp_usage is true.
+	 * true: dp_core/edp_core used by external edptx driver;
+	 * false: dp_core/edp_core used by dptx driver
+	 */
 	bool ext_edptx_drv_en;
 
 	struct dptx_aux *tx_aux;

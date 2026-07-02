@@ -715,6 +715,39 @@ static int dptx_hw_fmt_para_to_phy_conf(struct dptx_hw_fmt_para *hw_para,
 	return 0;
 }
 
+/* only used by edp panel set dp combo phy when dp core is used for eDP */
+int edptx_set_phy_mode(struct dptx_common *tx_comm, u8 link_rate, u8 lane_count)
+{
+	int ret = 0;
+	struct meson_tx_phy *tx_phy = tx_comm->base.tx_hw_base->tx_phy;
+	struct meson_tx_phy_cfg_opts tx_phy_conf;
+
+	if (!tx_comm->edp_usage)
+		return -EINVAL;
+
+	if (!tx_comm->is_edp_core) {
+		/* only for dp comb phy, use default ssc/flip/pin_state */
+		memset(&tx_phy_conf, 0,	sizeof(tx_phy_conf));
+
+		tx_phy_conf.dp_ops.link_rate = link_rate * 270;
+		tx_phy_conf.dp_ops.lanes = lane_count;
+		tx_phy_conf.dp_ops.ssc = 0;
+
+		tx_phy->usb_dp_state.flip = TYPEC_ORIENTATION_NORMAL;
+		tx_phy->usb_dp_state.pin_state = TYPEC_DP_STATE_E;
+
+		/* check the parameters of tx_hw_base->tx_phy_conf is valid or not */
+		ret = meson_tx_phy_validate(tx_phy, PHY_DP, &tx_phy_conf);
+		if (ret < 0)
+			return -EINVAL;
+
+		meson_tx_phy_set_mode(tx_phy, PHY_DP, &tx_phy_conf);
+	} else {
+		DPTX_WARNING("should use edptx combo phy!\n");
+	}
+	return 0;
+}
+
 static int dptx_mode_enable(struct meson_tx_dev *tx_dev, struct meson_tx_format_para *para)
 {
 	struct dptx_common *tx_comm = NULL;
@@ -739,25 +772,28 @@ static int dptx_mode_enable(struct meson_tx_dev *tx_dev, struct meson_tx_format_
 	tx_hw_base = tx_dev->tx_hw_base;
 
 mode_enable_retry:
-	memset(&tx_dev->tx_hw_base->tx_phy_conf, 0, sizeof(tx_dev->tx_hw_base->tx_phy_conf));
-	dptx_hw_fmt_para_to_phy_conf(&tx_dev->sw_fmt_para.tx_hw_para.dptx_hw_para,
-				     &tx_hw_base->tx_phy_conf);
+	if (tx_hw_base->tx_phy) {
+		memset(&tx_dev->tx_hw_base->tx_phy_conf, 0,
+			sizeof(tx_dev->tx_hw_base->tx_phy_conf));
+		dptx_hw_fmt_para_to_phy_conf(&tx_dev->sw_fmt_para.tx_hw_para.dptx_hw_para,
+			&tx_hw_base->tx_phy_conf);
 
-	/* check the parameters of tx_hw_base->tx_phy_conf is valid or not */
-	ret = meson_tx_phy_validate(tx_hw_base->tx_phy, PHY_DP, &tx_hw_base->tx_phy_conf);
-	if (ret < 0) {
-		DPTX_ERROR("Need check the phy parameters\n");
-		dump_stack();
-		return -EINVAL;
+		/* check the parameters of tx_hw_base->tx_phy_conf is valid or not */
+		ret = meson_tx_phy_validate(tx_hw_base->tx_phy, PHY_DP, &tx_hw_base->tx_phy_conf);
+		if (ret < 0) {
+			DPTX_ERROR("Need check the phy parameters\n");
+			dump_stack();
+			return -EINVAL;
+		}
+		ops = &tx_hw_base->tx_phy_conf;
+		ssc_en = !!(tx_dev->dpcd_buf[DP_MAX_DOWNSPREAD] & DP_SUP_MAX_DOWNSPREAD);
+		if (tx_hw_base->tx_phy_conf.force_ssc)
+			ssc_en = ops->dp_ops.ssc;
+		ops->dp_ops.ssc = ssc_en;
+		pr_info("dptx %s[%d] lr %d lc %d ssc %d\n", __func__, __LINE__,
+			ops->dp_ops.link_rate, ops->dp_ops.lanes, ssc_en);
+		meson_tx_phy_set_mode(tx_hw_base->tx_phy, PHY_DP, &tx_hw_base->tx_phy_conf);
 	}
-	ops = &tx_hw_base->tx_phy_conf;
-	ssc_en = !!(tx_dev->dpcd_buf[DP_MAX_DOWNSPREAD] & DP_SUP_MAX_DOWNSPREAD);
-	if (tx_hw_base->tx_phy_conf.force_ssc)
-		ssc_en = ops->dp_ops.ssc;
-	ops->dp_ops.ssc = ssc_en;
-	pr_info("dptx %s[%d] lr %d lc %d ssc %d\n", __func__, __LINE__,
-		ops->dp_ops.link_rate, ops->dp_ops.lanes, ssc_en);
-	meson_tx_phy_set_mode(tx_hw_base->tx_phy, PHY_DP, &tx_hw_base->tx_phy_conf);
 
 	for (i = 0; i <= tx_comm->link_train->lt_retry_cnt; i++) {
 		ret = dptx_link_training(tx_comm->link_train);
@@ -1480,7 +1516,7 @@ int dptx_common_init(struct dptx_common *tx_comm, struct dptx_hw_common *hw_comm
 	}
 	/* init connector_type */
 	tx_comm->base.conn_dev.connector_type =
-		(tx_comm->is_edp ? DRM_MODE_CONNECTOR_MESON_TX_EDP_A :
+		((tx_comm->is_edp_core || tx_comm->edp_usage) ? DRM_MODE_CONNECTOR_MESON_TX_EDP_A :
 		DRM_MODE_CONNECTOR_MESON_TX_DP_A)
 		+ tx_comm->enc_idx;
 
@@ -1509,7 +1545,8 @@ int dptx_common_init(struct dptx_common *tx_comm, struct dptx_hw_common *hw_comm
 	tx_comm->link_train = dptx_link_train_init(tx_comm);
 	if (!tx_comm->link_train)
 		return -ENOMEM;
-	hw_comm->is_edp = tx_comm->is_edp;
+	hw_comm->is_edp_core = tx_comm->is_edp_core;
+	hw_comm->edp_usage = tx_comm->edp_usage;
 	hw_comm->ext_edptx_ctrl_en = tx_comm->ext_edptx_drv_en;
 	hw_comm->hw_base.lane_remap = -1;
 

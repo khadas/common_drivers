@@ -28,7 +28,7 @@ int dptx_common_procfs_init(struct dptx_common *tx_comm)
 	if (!tx_comm)
 		return -ENOENT;
 
-	tx_comm->dptx_proc_dbgfs = proc_mkdir(tx_comm->is_edp ? "edptx" : "dptx", NULL);
+	tx_comm->dptx_proc_dbgfs = proc_mkdir(tx_comm->is_edp_core ? "edptx" : "dptx", NULL);
 	if (!tx_comm->dptx_proc_dbgfs)
 		return -EINVAL;
 
@@ -59,5 +59,5 @@ void dptx_common_procfs_destroy(struct dptx_common *tx_comm)
 	for (i = 0; i < count; i++)
 		remove_proc_entry(dbg_files[i].name, tx_comm->dptx_proc_dbgfs);
 
-	remove_proc_entry(tx_comm->is_edp ? "edptx" : "dptx", NULL);
+	remove_proc_entry(tx_comm->is_edp_core ? "edptx" : "dptx", NULL);
 }

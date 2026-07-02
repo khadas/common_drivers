@@ -219,8 +219,13 @@ struct dptx_hw_common {
 	struct dptx_timer_manager *timer_manager;
 	struct dptx_sdp_buf *sdp_buf;
 
-	u32 is_edp;
-	/* use external edptx driver to control HW core */
+	/* true: eDP dedicated core, false: DP dedicated core */
+	u32 is_edp_core;
+	/* true: dp_core used for eDP, false: dp_core used for DP.
+	 * for edp_core, this flag will be true.
+	 */
+	bool edp_usage;
+	/* use external edptx driver to control HW edp/dp core */
 	bool ext_edptx_ctrl_en;
 	/* bit which set to 1 will not trigger intr */
 	u32 edptx_intr_mask;

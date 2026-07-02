@@ -531,7 +531,7 @@ static irqreturn_t dptx_intr_handler(int irq, void *para)
 		return IRQ_HANDLED;
 
 	/* not respond to masked intr if edptx controlled by external drv */
-	if (hw_comm->is_edp && hw_comm->ext_edptx_ctrl_en) {
+	if ((hw_comm->is_edp_core || hw_comm->edp_usage) && hw_comm->ext_edptx_ctrl_en) {
 		intr_mask |= hw_comm->edptx_intr_mask;
 		/* save edptx hpd intr state in SW flag, as intr state reg is cleared */
 		hw_comm->edptx_hpd_intr_state = intr_state & INTERRUPT_STATE_HPD_EVENT;
@@ -637,8 +637,7 @@ static int dptx_setup_irq(struct dptx_common *tx_comm)
 		return -1;
 	ret = request_irq(hw_comm->dptx_irq_id, &dptx_intr_handler,
 		IRQF_SHARED, intr_name[hw_comm->dev_idx], (void *)hw_comm);
-
-	if (!hw_comm->is_edp)
+	if (!hw_comm->is_edp_core && !hw_comm->edp_usage)
 		ret = request_irq(hw_comm->hdcp2tx_irq_id, &dptx_hdcp22_intr_top_handler,
 			IRQF_SHARED, hdcp_intr_name[hw_comm->dev_idx], (void *)tx_comm);
 
@@ -651,7 +650,7 @@ static void dptx_free_irq(struct dptx_common *tx_comm)
 		return;
 
 	free_irq(tx_comm->hw_comm->dptx_irq_id, (void *)tx_comm->hw_comm);
-	if (!tx_comm->hw_comm->is_edp)
+	if (!tx_comm->hw_comm->is_edp_core && !tx_comm->hw_comm->edp_usage)
 		free_irq(tx_comm->hw_comm->hdcp2tx_irq_id, (void *)tx_comm);
 }
 
@@ -959,7 +958,7 @@ static void dptx_platform_hw_init(struct dptx_hw_common *hw_comm)
 	dptx20_set_plt_reg_bits(hw_comm, CLKCTRL_DPTX_CLK_CTRL, 0x1, 0x8, 0x1);
 
 	/* mem_pd */
-	if (hw_comm->is_edp)
+	if (hw_comm->is_edp_core)
 		dptx20_set_plt_reg_bits(hw_comm, PWRCTRL_MEM_PD21, 0x0, 0x0, 18);
 	else
 		dptx20_set_plt_reg_bits(hw_comm, PWRCTRL_MEM_PD13, 0x0, 0x8, 18);
@@ -1049,7 +1048,7 @@ static void dptx_hw_intr_init(struct dptx_common *tx_comm, struct dptx_hw_common
 	/* for eDPTX, only enable aux irq, disable other irq by default,
 	 * left it control by external edptx driver
 	 */
-	if (hw_comm->is_edp && hw_comm->ext_edptx_ctrl_en) {
+	if ((hw_comm->is_edp_core || hw_comm->edp_usage) && hw_comm->ext_edptx_ctrl_en) {
 		if (tx20_hw->aux_block_mode)
 			intr_mask = 0xFFFFFFFF;
 		else
@@ -1113,15 +1112,15 @@ static void dptx_hw_dptx_task_init(struct dptx_common *tx_comm, struct dptx_hw_c
 	 */
 	if (!dptx_get_output_status(hw_comm)) {
 		dptx_platform_hw_init(hw_comm);
+		dptx_hw_phy_init(hw_comm->hw_base.tx_phy);
 		/* if edp controlled by external panel driver,
 		 * skip core init except for aux reply timeout config
 		 */
-		if (hw_comm->is_edp && hw_comm->ext_edptx_ctrl_en) {
+		if ((hw_comm->is_edp_core || hw_comm->edp_usage) && hw_comm->ext_edptx_ctrl_en) {
 			/* Set aux channel reply timeout to 400uS */
 			dptx20_reg_write(hw_comm, CORE_LEVEL,
 				DPTX20_AUX_REPLY_TIMEOUT_INTERVAL, 400);
 		} else {
-			dptx_hw_phy_init(hw_comm->hw_base.tx_phy);
 			dptx_hw_core_init(hw_comm);
 		}
 	} else {
@@ -1772,7 +1771,7 @@ static int dptx20_hw_set_vid_mode(struct dptx_hw_common *hw_comm,
 	 * set 0x864 sync polarity to timing.v_pol/timing.h_pol to bypass
 	 * positive sync polarity and reverse negative sync polarity to core
 	 */
-	if (hw_comm->is_edp)
+	if (hw_comm->is_edp_core)
 		sync_polarity = input_odd_even_filed_pol << 3 |
 			input_de_pol << 2 | 0 << 1 | 0;
 	else
@@ -1882,7 +1881,7 @@ static int dptx20_hw_core_config(struct dptx_hw_common *hw_comm, struct meson_tx
 	/* info position */
 	dptx20_set_info_pos(hw_comm, para->vc_id, 0, NULL);
 	/* config swap yuv to uvy/uyz... */
-	if (hw_comm->is_edp) {
+	if (hw_comm->is_edp_core || hw_comm->edp_usage) {
 		if (para->cs == HDMI_COLORSPACE_RGB)
 			comp_swap = 0;
 		else if (para->cs == HDMI_COLORSPACE_YUV444)
@@ -2534,7 +2533,7 @@ static int dptx20_enable_mode(struct dptx_hw_common *hw_comm, struct meson_tx_fo
 		venc_idx = 0;
 	}
 	/* venc config, skip here as it will be done in drm side */
-	if (hw_comm->is_edp) {
+	if (hw_comm->is_edp_core) {
 		if (venc_idx == 0) {
 			/* disp_if_unit0 dsi_edp output enable */
 			dptx20_set_plt_reg_bits(hw_comm, VPU_DISP_VIU0_CTRL, 1, 28, 1);
@@ -2661,7 +2660,7 @@ static int dptx20_hw_cntl_hdcp(struct meson_tx_hw *tx_hw, u32 cmd,
 		tx_comm->hdcptx_comm.task_hdcp = kthread_run(dptx_hdcp_stat_monitor_task,
 				tx_comm, "kthread_hdcp_dp");
 
-		if (!hw_comm->is_edp)
+		if (!hw_comm->is_edp_core && !hw_comm->edp_usage)
 			dptx_hw_hdcp2_task_init(tx_comm);
 		break;
 	case DP_HDCP_UNINIT:
@@ -3278,7 +3277,7 @@ static int dptx20_hw_cntl_core_misc(struct meson_tx_hw *tx_hw, u32 cmd,
 		 * bit[7:4]: input video source: 0~3
 		 */
 		value = *(u8 *)input_argv;
-		if (hw_comm->is_edp && hw_comm->ext_edptx_ctrl_en) {
+		if ((hw_comm->is_edp_core || hw_comm->edp_usage) && hw_comm->ext_edptx_ctrl_en) {
 			dptx20_reg_write(hw_comm, CORE_LEVEL,
 				dptx20_hw_calc_mst_reg(value >> 0x4,
 				DPTX20_SRCX_VIDEO_STREAM_ENABLE), !!(value & 0xf));

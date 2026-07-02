@@ -12,7 +12,7 @@
 
 int meson_tx_phy_init(struct meson_tx_phy *phy)
 {
-	if (phy->ops->init)
+	if (phy && phy->ops && phy->ops->init)
 		phy->ops->init(phy);
 
 	return 0;
@@ -20,7 +20,7 @@ int meson_tx_phy_init(struct meson_tx_phy *phy)
 
 int meson_tx_phy_exit(struct meson_tx_phy *phy)
 {
-	if (phy->ops->exit)
+	if (phy && phy->ops && phy->ops->exit)
 		phy->ops->exit(phy);
 
 	return 0;
@@ -28,7 +28,7 @@ int meson_tx_phy_exit(struct meson_tx_phy *phy)
 
 int meson_tx_phy_power_on(struct meson_tx_phy *phy)
 {
-	if (phy->ops->power_on)
+	if (phy && phy->ops && phy->ops->power_on)
 		phy->ops->power_on(phy);
 
 	return 0;
@@ -36,7 +36,7 @@ int meson_tx_phy_power_on(struct meson_tx_phy *phy)
 
 int meson_tx_phy_power_off(struct meson_tx_phy *phy)
 {
-	if (phy->ops->power_off)
+	if (phy && phy->ops && phy->ops->power_off)
 		phy->ops->power_off(phy);
 
 	return 0;
@@ -45,7 +45,7 @@ int meson_tx_phy_power_off(struct meson_tx_phy *phy)
 int meson_tx_phy_set_mode(struct meson_tx_phy *phy, enum meson_tx_phy_mode mode,
 	struct meson_tx_phy_cfg_opts *opts)
 {
-	if (phy->ops->set_mode)
+	if (phy && phy->ops && phy->ops->set_mode)
 		phy->ops->set_mode(phy, mode, opts);
 
 	return 0;
@@ -53,7 +53,7 @@ int meson_tx_phy_set_mode(struct meson_tx_phy *phy, enum meson_tx_phy_mode mode,
 
 int meson_tx_phy_set_aux_gpio(struct meson_tx_phy *phy, u32 gpio1, u32 gpio2)
 {
-	if (phy->ops->set_aux_gpio)
+	if (phy && phy->ops && phy->ops->set_aux_gpio)
 		phy->ops->set_aux_gpio(phy, gpio1, gpio2);
 
 	return 0;
@@ -61,7 +61,7 @@ int meson_tx_phy_set_aux_gpio(struct meson_tx_phy *phy, u32 gpio1, u32 gpio2)
 
 int meson_tx_phy_configure(struct meson_tx_phy *phy, struct meson_tx_phy_cfg_opts *opts)
 {
-	if (phy->ops->configure)
+	if (phy && phy->ops && phy->ops->configure)
 		phy->ops->configure(phy, opts);
 
 	return 0;
@@ -78,7 +78,7 @@ int meson_tx_phy_toggle(struct meson_tx_phy *phy)
 int meson_tx_phy_validate(struct meson_tx_phy *phy, enum meson_tx_phy_mode mode,
 			struct meson_tx_phy_cfg_opts *opts)
 {
-	if (phy->ops->validate)
+	if (phy && phy->ops && phy->ops->validate)
 		return phy->ops->validate(phy, mode, opts);
 
 	return -1;
@@ -94,7 +94,7 @@ int meson_tx_phy_calibrate(struct meson_tx_phy *phy)
 
 int meson_tx_phy_dump_reg(struct meson_tx_phy *phy, struct seq_file *s)
 {
-	if (phy->ops->dump_reg)
+	if (phy && phy->ops && phy->ops->dump_reg)
 		phy->ops->dump_reg(phy, s);
 
 	return 0;

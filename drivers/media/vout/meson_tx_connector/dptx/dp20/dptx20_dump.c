@@ -316,7 +316,7 @@ static int dump_dptx_basic_config_show(struct seq_file *s, void *p)
 
 	seq_puts(s, "\n--------DPTx basic config information--------\n");
 	seq_printf(s, "hpd: %d\n", tx_comm->base.hpd_state);
-	seq_printf(s, "is_edp: %d\n", tx_comm->is_edp);
+	seq_printf(s, "is_edp: %d\n", tx_comm->is_edp_core);
 	seq_printf(s, "ready: %d\n", tx_comm->base.ready);
 	seq_printf(s, "suspend_flag: %d\n", tx_comm->base.suspend_flag);
 

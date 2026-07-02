@@ -2583,8 +2583,15 @@
 		status = "disabled";
 		tx_phy = <&tx_phy>;
 		tx_clk = <&dptx_clk>;
-		dev_index = <0>;
 		power-domains = <&pwrdm PDID_A9_DP>;
+		/* for dp core, index should be 1 when dual eDP usage */
+		dev_index = <1>;
+		/* 0: used for dp, 1: used for edp */
+		edp_usage = <0>;
+		/* 0: when edp_usage = 1, core controlled by dptx drv
+		 * 1: when edp_usage = 1, core controlled by external edp panel drv
+		 */
+		ext_edptx_en = <0>;
 		interrupts = <GIC_SPI 285 IRQ_TYPE_LEVEL_HIGH
 			GIC_SPI 286 IRQ_TYPE_LEVEL_HIGH>;
 		interrupt-names = "apb_dp_int", "hdcp2tx_intr";
@@ -2622,10 +2629,16 @@
 		compatible = "amlogic, dptx-core-a9";
 		dev_name = "dptx_core";
 		status = "disabled";
-		tx_phy = <&tx_phy>;
 		tx_clk = <&dptx_clk>;
-		dev_index = <1>;
 		power-domains = <&pwrdm PDID_A9_EDPTX>;
+		/* for edp core, index should be 0 when dual eDP usage */
+		dev_index = <0>;
+		/* 0: used for dp, 1: used for edp */
+		edp_usage = <1>;
+		/* 0: when edp_usage = 1, core controlled by dptx drv
+		 * 1: when edp_usage = 1, core controlled by external edp panel drv
+		 */
+		ext_edptx_en = <1>;
 		interrupts = <0 287 4>;
 		interrupt-names = "apb_int_edptx";
 

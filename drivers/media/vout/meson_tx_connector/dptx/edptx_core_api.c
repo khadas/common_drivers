@@ -175,7 +175,15 @@ EXPORT_SYMBOL(edptx_set_msa);
 
 void edptx_set_phy_config_to_core(u8 dp_core_idx, u8 use_preset)
 {
-	DPTX_INFO("should use combo phy for edptx!\n");
+	struct dptx_common *tx_comm = dptx_get_edptx_inst(dp_core_idx);
+	/* TODO: below parameters should be set by edp panel */
+	u8 link_rate = 0x6;
+	u8 lane_count = 0x4;
+
+	if (!tx_comm)
+		return;
+
+	edptx_set_phy_mode(tx_comm, link_rate, lane_count);
 }
 EXPORT_SYMBOL(edptx_set_phy_config_to_core);
 

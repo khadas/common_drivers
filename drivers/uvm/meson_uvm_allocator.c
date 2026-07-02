@@ -789,12 +789,10 @@ void meson_uvm_fill_pattern(struct mua_buffer *buffer, struct dma_buf *dmabuf, v
 	val_data.byte_stride = buffer->byte_stride;
 	val_data.width = buffer->width;
 	val_data.height = ALIGN(buffer->height, buffer->align);
-	val_data.size = buffer->idmabuf[1]->size;
 	val_data.phy_addr[0] = buffer->realloc_paddr;
 	MUA_PRINTK(MUA_INFO,
-		"v4l copy: width=%d height=%d byte_stride=%d align=%d size=%zu\n",
-		buffer->width, buffer->height,
-		buffer->byte_stride, buffer->align, buffer->idmabuf[1]->size);
+		"v4l copy: width=%d height=%d byte_stride=%d align=%d\n",
+		buffer->width, buffer->height, buffer->byte_stride, buffer->align);
 
 	mutex_lock(&soft_decode_mutex);
 	AMLOGIC_V4LVIDEO_data_copy(&val_data, dmabuf, buffer->align);

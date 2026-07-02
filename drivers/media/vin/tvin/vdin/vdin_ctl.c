@@ -1359,8 +1359,8 @@ void vdin_set_top(struct vdin_dev_s *devp, unsigned int offset,
 		if (devp->v_active >= 4320) {
 			wr_bits(0, VPU_VDIN_HDMI0_CTRL1_T6X, 0, 30, 1);
 		} else {
-			wr_bits(0, VPU_VDIN_HDMI0_CTRL1_T6X, devp->pre_prop.up_sample_en, 30, 1);
-			wr_bits(0, VPU_VDIN_HDMI0_CTRL1_T6X, devp->pre_prop.up_sample_en, 29, 1);
+			wr_bits(0, VPU_VDIN_HDMI0_CTRL1_T6X, devp->prop.up_sample_en, 30, 1);
+			wr_bits(0, VPU_VDIN_HDMI0_CTRL1_T6X, devp->prop.up_sample_en, 29, 1);
 		}
 	}
 }

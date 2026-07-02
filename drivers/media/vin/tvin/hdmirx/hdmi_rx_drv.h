@@ -448,6 +448,7 @@ struct rx_var_param {
 	 */
 	bool special_422_dev;
 	u8 over_eotf;
+	int earc_hpd_wait_cnt;
 };
 
 struct rx_aml_phy {

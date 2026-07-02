@@ -94,6 +94,7 @@ static int valid_m_fast_max = 30;
 static int unnormal_wait_max = 200;
 static int wait_no_sig_max = 600;
 static int fpll_stable_max = 150;
+static int earc_hpd_time_max = 300;
 static int reset_pcs_en;
 static int force_avi_stable;
 u32 vrr_func_en = 0xff;
@@ -3057,6 +3058,7 @@ static void signal_status_init(u8 port)
 	rx[port].aud_info.aud_packet_received = 0;
 	rx[port].aud_sr_stable_cnt = 0;
 	rx[port].aud_sr_unstable_cnt = 0;
+	rx[port].var.earc_hpd_wait_cnt = 0;
 	//rx_aud_pll_ctl(0);
 	rx_set_eq_run_state(E_EQ_START, port);
 	rx[port].err_rec_mode = ERR_REC_EQ_RETRY;
@@ -3570,6 +3572,7 @@ void rx_get_global_variable(const char *buf)
 	pr_var(pix_limit, i++);
 	pr_var(ch_lock_unstable_max, i++);
 	pr_var(ch_lock_stable_max, i++);
+	pr_var(earc_hpd_time_max, i++);
 	pr_var(valid_m_unstable_max, i++);
 	pr_var(valid_m_stable_max, i++);
 	pr_var(valid_m_slow_max, i++);
@@ -4055,6 +4058,9 @@ int rx_set_global_variable(const char *buf, int size)
 	if (set_pr_var(tmpbuf, var_to_str(ch_lock_stable_max),
 		&ch_lock_stable_max, value))
 		return pr_var(ch_lock_stable_max, index);
+	if (set_pr_var(tmpbuf, var_to_str(earc_hpd_time_max),
+		&earc_hpd_time_max, value))
+		return pr_var(earc_hpd_time_max, index);
 	if (set_pr_var(tmpbuf, var_to_str(valid_m_unstable_max),
 		&valid_m_unstable_max, value))
 		return pr_var(valid_m_unstable_max, index);
@@ -6484,8 +6490,13 @@ void rx_port2_main_state_machine(void)
 		if (!(is_earc_hpd_low() && rx_info.main_port == rx_info.arc_port &&
 			rx_info.arc_port == E_PORT2))
 			rx_set_cur_hpd(0, "machine hpd low", port);
+		if (rx_get_cur_hpd_sts(port) != 0 && rx_info.main_port == rx_info.arc_port) {
+			if (++rx[port].var.earc_hpd_wait_cnt < earc_hpd_time_max)
+				break;
+		}
 		hdmi_rx_cor_reset(port);
 		//set_scdc_cfg(1, 0, port);
+		rx[port].var.earc_hpd_wait_cnt = 0;
 		rx[port].state = FSM_INIT;
 		break;
 	case FSM_INIT:

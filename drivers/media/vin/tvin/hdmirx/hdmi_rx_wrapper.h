@@ -93,7 +93,8 @@
 /* 2026.04.07 fix pip port color unnormal */
 /* 2026.05.06 Remove unnecessary mute when no AVI */
 /* 2026.05.26 fix do not do hdcp reauth when hdcp err */
-#define RX_WRAPPER_VER "ver.2026/05/26"
+/* 2026.07.24 fix earc hpd pull down too short */
+#define RX_WRAPPER_VER "ver.2026/07/24"
 
 struct freq_ref_s {
 	bool interlace;

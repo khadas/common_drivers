@@ -104,6 +104,7 @@ int edid_auto_debug;
 int secure_debug;
 int audio_dump;
 int hdcp_reauth_max = 15;
+bool earc_set_hpd_flag;
 
 MODULE_PARM_DESC(hdcp22_on, "\n hdcp22_on\n");
 module_param(hdcp22_on, int, 0664);
@@ -3363,14 +3364,19 @@ void earc_hpd_handler(struct work_struct *work)
 	if (rx_info.chip_id != CHIP_ID_T6X)
 		return;
 	rx_set_port_hpd(dd->port, dd->val);
+	earc_set_hpd_flag = false;
 }
 
 void aml_earc_set_hpd(u8 port, u8 val)
 {
 	if (rx_info.chip_id != CHIP_ID_T6X)
 		return;
+	if (earc_set_hpd_flag)
+		return;
+
 	earc_hpd.port = port;
 	earc_hpd.val = val;
+	earc_set_hpd_flag = true;
 	queue_work(system_highpri_wq, &earc_hpd.w_hpd);
 }
 
@@ -6513,6 +6519,7 @@ void rx_earc_hpd_handler(struct work_struct *work)
 {
 	if (rx_info.chip_id >= CHIP_ID_T6X) {
 		rx_pr("earc call hpd\n");
+		rx[rx_info.arc_port].var.hpd_low_cnt = 0;
 		rx_set_ext_state(rx_info.arc_port, FSM_HPD_LOW);
 	} else {
 		earc_hpd_low_flag = true;

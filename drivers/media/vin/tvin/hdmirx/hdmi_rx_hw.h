@@ -3517,6 +3517,7 @@ extern int delay_dbg;
 extern int delay_dbg1;
 extern bool earc_hpd_low_flag;
 extern struct earc_hpd_work_data earc_hpd;
+extern bool earc_set_hpd_flag;
 
 void hdmirx_set_vp_mapping(enum colorspace_e cs, u8 port);
 void rx_get_best_eq_setting(u8 port);

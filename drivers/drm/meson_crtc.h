@@ -51,8 +51,6 @@ struct am_meson_crtc_present_fence {
 	u32 fd;
 	struct dma_fence *fence;
 	struct sync_file *sync_file;
-	/* lock to protect process context and interrupt context */
-	spinlock_t lock;
 };
 
 struct am_meson_crtc_state {
@@ -158,6 +156,11 @@ struct am_meson_crtc {
 		bool in_vblank_irq, int *vpos, int *hpos,
 		ktime_t *stime, ktime_t *etime,
 		const struct drm_display_mode *mode);
+
+	/* spinlock to protect the fences in the fence_context */
+	spinlock_t present_fence_lock;
+	u64 present_context;
+	u64 present_seqno;
 };
 
 #define to_am_meson_crtc(x) container_of(x, \

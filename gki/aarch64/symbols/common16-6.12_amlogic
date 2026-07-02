@@ -70,6 +70,9 @@
   pinctrl_get
   pinctrl_put
 
+#aml_uvm.ko
+  is_vmalloc_or_module_addr
+
 #amlogic-rtc.ko
   regmap_test_bits
   rtc_read_alarm

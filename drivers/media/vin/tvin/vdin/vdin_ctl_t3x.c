@@ -653,7 +653,7 @@ void vdin_set_top_t3x(struct vdin_dev_s *devp, enum tvin_port_e port,
 				VPU_VDIN_HDMI0_CTRL1, 0, 30, 1);
 		else
 			wr_bits(devp->index * VPU_VDIN_HDMI_CTRL_REG_OFFSET,
-				VPU_VDIN_HDMI0_CTRL1, devp->pre_prop.up_sample_en, 30, 1);
+				VPU_VDIN_HDMI0_CTRL1, devp->prop.up_sample_en, 30, 1);
 	}
 	vdin_set_scl_mode_t3x(devp, devp->dv_hw5.hw5_ctl & BIT0);
 }

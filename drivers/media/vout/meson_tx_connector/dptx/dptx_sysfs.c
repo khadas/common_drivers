@@ -412,9 +412,9 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 			__func__, val & 0xF, (val >> 4) & 0xF);
 	} else if (token && strncmp(token, "pre_enable", 10) == 0) {
 		/* step3: dptx_pre_mode_enable */
-		dptx_hw_cntl(tx_dev->tx_hw_base, MODE_FLOW_PRE_ENABLE_MODE,
-			&tx_dev->sw_fmt_para, NULL);
-		DPTX_INFO("%s dptx_pre_mode_enable\n", __func__);
+		if (tx_dev->ops->pre_mode_enable)
+			ret = tx_dev->ops->pre_mode_enable(tx_dev, &tx_dev->sw_fmt_para);
+		DPTX_INFO("dptx_pre_mode_enable, ret: %d\n", ret);
 	} else if (token && strncmp(token, "force_pattern", 13) == 0) {
 		token = strsep(&cur, delim);
 		if (!token || kstrtouint(token, 16, &val) < 0)
@@ -600,8 +600,9 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 		DPTX_INFO("%s set vid_clk_sync_mode: %d\n", __func__, !!val);
 	} else if (token && strncmp(token, "video_mode_set", 14) == 0) {
 		/* step5: set VPU format & CORE */
-		dptx_hw_cntl(tx_dev->tx_hw_base, MODE_FLOW_ENABLE_MODE, &tx_dev->sw_fmt_para, NULL);
-		DPTX_INFO("%s dptx_mode_enable\n", __func__);
+		if (tx_dev->ops->mode_enable)
+			ret = tx_dev->ops->mode_enable(tx_dev, &tx_dev->sw_fmt_para);
+		DPTX_INFO("dptx_mode_enable, ret: %d\n", ret);
 	} else if (token && strncmp(token, "clkmsr", 6) == 0) {
 		dptx_get_clk();
 	} else if (token && strncmp(token, "aux", 3) == 0) {

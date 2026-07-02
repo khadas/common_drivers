@@ -120,12 +120,12 @@ static int dptx_bind_drm(struct device *dev, struct device *master,
 	struct meson_drm_bound_data *bound_data = data;
 
 	/* external edptx driver enabled, use external edptx driver bind ops */
-	if (tx_common->is_edp && tx_common->ext_edptx_drv_en)
+	if ((tx_common->is_edp_core || tx_common->edp_usage) && tx_common->ext_edptx_drv_en)
 		return -1;
 
-	type = (tx_common->is_edp ? DRM_MODE_CONNECTOR_MESON_TX_EDP_A :
-		DRM_MODE_CONNECTOR_MESON_TX_DP_A)
-		+ tx_common->enc_idx;
+	type = ((tx_common->is_edp_core || tx_common->edp_usage) ?
+		DRM_MODE_CONNECTOR_MESON_TX_EDP_A :
+		DRM_MODE_CONNECTOR_MESON_TX_DP_A) + tx_common->enc_idx;
 
 	if (bound_data->connector_component_bind) {
 		drm_dptx_id = bound_data->connector_component_bind
@@ -148,10 +148,12 @@ static void dptx_unbind_drm(struct device *dev, struct device *master,
 	struct meson_drm_bound_data *bound_data = data;
 
 	/* external edptx driver enabled, use external edptx driver unbind ops */
-	if (tx_common->is_edp && tx_common->ext_edptx_drv_en)
+	if ((tx_common->is_edp_core || tx_common->edp_usage) && tx_common->ext_edptx_drv_en)
 		return;
 
-	type = tx_common->is_edp ? DRM_MODE_CONNECTOR_eDP : DRM_MODE_CONNECTOR_DisplayPort;
+	type = ((tx_common->is_edp_core || tx_common->edp_usage) ?
+		DRM_MODE_CONNECTOR_MESON_TX_EDP_A :
+		DRM_MODE_CONNECTOR_MESON_TX_DP_A) + tx_common->enc_idx;
 	if (bound_data->connector_component_unbind) {
 		bound_data->connector_component_unbind(bound_data->drm, type,
 			&tx_common->base.conn_dev);
@@ -256,6 +258,12 @@ static int dptx_get_dt_info(struct platform_device *pdev,
 	DPTX_CORE_INFO(tx_dev->tx_log.driver_tag,
 			"%s: pxp_mode:%d\n", __func__, tx_comm->base.pxp_mode);
 
+	ret = of_property_read_u32(pdev->dev.of_node, "edp_usage", &val);
+	if (ret)
+		tx_comm->edp_usage = 0;
+	else
+		tx_comm->edp_usage = !!val;
+
 	/* edptx core control by external edptx drv by default */
 	ret = of_property_read_u32(pdev->dev.of_node, "ext_edptx_en", &val);
 	if (ret)
@@ -296,7 +304,7 @@ static int dptx_get_dt_info(struct platform_device *pdev,
 		}
 	}
 
-	if (tx_comm->is_edp == 0) {
+	if (tx_comm->is_edp_core == 0) {
 		irq_index = platform_get_irq_byname(pdev, "apb_dp_int");
 		if (irq_index == -ENXIO) {
 			DPTX_CORE_ERROR(tx_dev->tx_log.driver_tag,
@@ -475,7 +483,7 @@ static int dptx_probe(struct platform_device *pdev)
 		ret = -ENOMEM;
 		goto dptx_common_alloc_fail;
 	}
-	tx_comm->is_edp	= plat_data->is_edp;
+	tx_comm->is_edp_core = plat_data->is_edp_core;
 	tx_comm->base.pdev = device;
 	tx_comm->hw_comm = to_dptx_hw_common(tx_hw);
 	tx_hw->lane_remap = -1;
@@ -494,18 +502,16 @@ static int dptx_probe(struct platform_device *pdev)
 	if (ret < 0)
 		goto dptx_common_init_fail;
 
-	ret = tx_hw->init_tx_hw(tx_comm, tx_hw);
-	if (ret < 0)
-		goto dptx_init_tx_hw_fail;
-
 	/* dptx probe phy */
-	tx_phy = meson_tx_probe_phy(device, tx_hw);
-	if (!tx_phy) {
-		ret = -ENODEV;
-		goto meson_tx_probe_phy_fail;
+	if (!tx_comm->is_edp_core) {
+		tx_phy = meson_tx_probe_phy(device, tx_hw);
+		if (!tx_phy) {
+			ret = -ENODEV;
+			goto meson_tx_probe_phy_fail;
+		}
+		/* dptx tx hw setup tx_phy */
+		meson_tx_hw_setup_phy(tx_hw, tx_phy);
 	}
-	/* dptx tx hw setup tx_phy */
-	meson_tx_hw_setup_phy(tx_hw, tx_phy);
 
 	tx_clk = meson_tx_probe_clk(device);
 	if (!tx_clk) {
@@ -515,12 +521,15 @@ static int dptx_probe(struct platform_device *pdev)
 	meson_tx_hw_setup_clk(tx_hw, tx_clk);
 	meson_tx_clk_init(tx_dev, tx_clk);
 
-	if (!tx_comm->is_edp)
+	ret = tx_hw->init_tx_hw(tx_comm, tx_hw);
+	if (ret < 0)
+		goto dptx_init_tx_hw_fail;
+	if (!tx_comm->is_edp_core)
 		dptx_hdcp_init(tx_comm);
 	dev_set_drvdata(device, tx_comm);
 
 	/* eDP doesn't have typeC connector, so only DPTx needs the notifier */
-	if (!tx_comm->is_edp) {
+	if (!tx_comm->is_edp_core) {
 		tx_comm->dpphy_to_core_nb.notifier_call = dpphy_to_core_notifier;
 		meson_tx_dpphy_register_notify(&tx_comm->dpphy_to_core_nb);
 	}
@@ -529,7 +538,8 @@ static int dptx_probe(struct platform_device *pdev)
 	 * so a global handle cannot be used for registration here.
 	 */
 #ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
-	if (!tx_comm->is_edp || !tx_comm->hw_comm->ext_edptx_ctrl_en) {
+	if ((!tx_comm->is_edp_core && !tx_comm->edp_usage) ||
+		!tx_comm->hw_comm->ext_edptx_ctrl_en) {
 		tx_comm->es.level = EARLY_SUSPEND_LEVEL_BLANK_SCREEN - 10;
 		tx_comm->es.suspend = dptx_early_suspend;
 		tx_comm->es.resume  = dptx_late_resume;
@@ -550,10 +560,10 @@ static int dptx_probe(struct platform_device *pdev)
 		       ret >= 0 ? "successfully" : "failed");
 	return 0;
 
+dptx_init_tx_hw_fail:
+	tx_hw->uninit_tx_hw(tx_comm, tx_hw);
 meson_tx_probe_clk_fail:
 meson_tx_probe_phy_fail:
-	tx_comm->base.tx_hw_base->uninit_tx_hw(tx_comm, tx_comm->base.tx_hw_base);
-dptx_init_tx_hw_fail:
 	dptx_common_uninit(tx_comm);
 dptx_common_init_fail:
 dptx_get_dt_info_fail:
@@ -587,7 +597,7 @@ static void dptx_remove(struct platform_device *pdev)
 #endif
 	meson_tx_phy_exit(tx_comm->hw_comm->hw_base.tx_phy);
 	dev_set_drvdata(device, NULL);
-	if (!tx_comm->is_edp)
+	if (!tx_comm->is_edp_core)
 		dptx_hdcp_uninit(tx_comm);
 	dptx_common_uninit(tx_comm);
 	tx_comm->base.tx_hw_base->uninit_tx_hw(tx_comm, tx_comm->base.tx_hw_base);
@@ -613,12 +623,15 @@ struct dptx_common *dptx_get_edptx_inst(u8 idx)
 		return NULL;
 
 	/* find the edptx with index in instance list */
-	if (global_tx_comm[idx] && global_tx_comm[idx]->is_edp)
+	if (global_tx_comm[idx] &&
+		(global_tx_comm[idx]->is_edp_core ||
+		 global_tx_comm[idx]->edp_usage))
 		return global_tx_comm[idx];
 
 	/* find the first edptx in instance list */
 	for (i = 0; i < DPTX_DEV_COUNT; i++) {
-		if (global_tx_comm[i] && global_tx_comm[i]->is_edp) {
+		if (global_tx_comm[i] && (global_tx_comm[i]->is_edp_core ||
+			global_tx_comm[i]->edp_usage)) {
 			tx_comm	= global_tx_comm[i];
 			break;
 		}
@@ -630,14 +643,14 @@ struct dptx_common *dptx_get_edptx_inst(u8 idx)
 static struct meson_tx_plat_data dptx_plat_data_a9 = {
 	.alloc_tx_hw	= dptx20_alloc_tx_hw,
 	.free_tx_hw		= dptx20_free_tx_hw,
-	.is_edp			= 0,
+	.is_edp_core		= 0,
 	.chip_type		= MESON_DP_CHIP_ID_A9,
 };
 
 static struct meson_tx_plat_data edp_plat_data_a9 = {
 	.alloc_tx_hw	= dptx20_alloc_tx_hw,
 	.free_tx_hw		= dptx20_free_tx_hw,
-	.is_edp			= 1,
+	.is_edp_core		= 1,
 	.chip_type		= MESON_DP_CHIP_ID_A9,
 };
 

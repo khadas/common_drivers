@@ -28,7 +28,7 @@ struct meson_tx_plat_data {
 	struct meson_tx_hw *(*alloc_tx_hw)(void);
 	void (*free_tx_hw)(struct meson_tx_hw *tx_hw);
 	const void *connector_ops;
-	u32 is_edp;
+	u32 is_edp_core;
 	enum meson_tx_dp_chip chip_type;
 };
 

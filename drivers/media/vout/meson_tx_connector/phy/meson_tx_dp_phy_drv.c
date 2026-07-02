@@ -31,6 +31,8 @@ static inline void dptx_phy_notify_hpd_irq(struct meson_tx_phy *tx_phy);
 static inline void dptx_phy_notify_lane_remap(struct meson_tx_phy *tx_phy);
 static const char *typec_dp_get_devices_connect_st(struct meson_tx_phy *tx_phy);
 static void dptx_phy_set_prem_vswing(void *data, u32 reg, u32 lane, u32 vswing, u32 pre);
+static int meson_tx_dp_phy_set_aux_gpio(void *data, u32 gpio1, u32 gpio2);
+static void dptx_aux_phy_output_enable(struct meson_tx_phy *tx_phy, bool orient, bool en);
 
 static void dptx_phy_usbdp_write(struct meson_tx_phy *tx_phy, u32 offset, u32 val)
 {
@@ -158,6 +160,17 @@ static bool typec_dp_get_hpd_irq_state(struct meson_tx_phy *tx_phy)
 
 static int meson_tx_dp_phy_init(void *data)
 {
+	struct meson_tx_phy *tx_phy = (struct meson_tx_phy *)data;
+
+	if (!tx_phy)
+		return -EINVAL;
+	/* default flip and pin state */
+	tx_phy->usb_dp_state.flip = TYPEC_ORIENTATION_NORMAL;
+	meson_tx_dp_phy_set_aux_gpio(tx_phy, 0, 1);
+	dptx_aux_phy_output_enable(tx_phy, 0, 1);
+
+	tx_phy->usb_dp_state.pin_state = TYPEC_DP_STATE_E;
+	dptx_phy_notify_lane_remap(tx_phy);
 	return 0;
 }
 

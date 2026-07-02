@@ -660,7 +660,7 @@ static void secam_cfr_fun_op(int top,
 }
 
 void secam_cfr_adjust_op(unsigned int sig_fmt, unsigned int frame_type,
-		const struct reg_acc *op)
+	bool off_cfr, const struct reg_acc *op)
 {
 	int pq_temp = Rd(NR4_TOP_CTRL);
 	if (!op) {
@@ -670,6 +670,8 @@ void secam_cfr_adjust_op(unsigned int sig_fmt, unsigned int frame_type,
 	if (sig_fmt == TVIN_SIG_FMT_CVBS_SECAM && secam_cfr_en) {
 		secam_cfr_fun_op((frame_type & VIDTYPE_TYPEMASK) ==
 			      VIDTYPE_INTERLACE_TOP, op);
+		if (off_cfr)
+			op->bwr(NR4_TOP_CTRL, 0, 12, 1);
 	} else {
 		if (cpu_after_eq(MESON_CPU_MAJOR_ID_TXLX)) {
 			pq_temp &= ~(1 << 12);
@@ -2644,9 +2646,9 @@ static void adaptive_cue_adjust(unsigned int frame_diff,
 }
 
 static void secam_cfr_adjust(unsigned int sig_fmt,
-			 unsigned int frame_type)
+			 unsigned int frame_type, bool off_cfr)
 {
-	secam_cfr_adjust_op(sig_fmt, frame_type, &dio_pre_regset);
+	secam_cfr_adjust_op(sig_fmt, frame_type, off_cfr, &dio_pre_regset);
 }
 
 static const struct nr_op_s di_ops_nr = {

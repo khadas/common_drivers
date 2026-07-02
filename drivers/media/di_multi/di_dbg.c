@@ -3389,6 +3389,7 @@ static struct di_class_debug_s di_debugfs_class_files[] = {
 #ifdef T6D_420_10
 	{"ON_420_10", &ON_420_10, 1, 0},
 #endif
+	{"cnt_offcfr", &cnt_offcfr, 1, 0},
 	{"nv_21_10bit", &nv_21_10bit, 1, 0},
 	{"invert_top_bot", &invert_top_bot, 1, 0},
 	{"frame_count", &frame_count, 1, 0},

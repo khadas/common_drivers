@@ -2147,6 +2147,7 @@ struct di_ch_s {
 	bool en_tb; //
 	unsigned char tb_owner;	//
 	bool	tb_busy;//
+	bool off_cfr;
 #ifdef CONFIG_AMLOGIC_MEDIA_THERMAL1
 	bool record_8bit_flag;
 	bool record_10bit_flag;

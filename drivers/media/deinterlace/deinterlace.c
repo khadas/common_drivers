@@ -3545,7 +3545,7 @@ static void pre_de_process(void)
 #ifdef CONFIG_AMLOGIC_MEDIA_TVIN
 	/*patch for SECAM signal format from vlsi-feijun for all IC*/
 	di_nr_opl()->secam_cfr_adjust(di_pre_stru.di_inp_buf->vframe->sig_fmt,
-			 di_pre_stru.di_inp_buf->vframe->type);
+			 di_pre_stru.di_inp_buf->vframe->type, NULL);
 #endif
 
 	/* set interrupt mask for pre module.

@@ -27,6 +27,7 @@ extern unsigned int dim_afbc_skip_en;
 extern unsigned int afbc_skip_pps_w, afbc_skip_pps_h;
 extern unsigned int s4dw_buf_h;
 
+extern unsigned int cnt_offcfr;
 extern int dim_post_num;
 extern int dim_slt_mode;
 extern unsigned int dimmcen_mode;

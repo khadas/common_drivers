@@ -3902,7 +3902,7 @@ void dim_pre_de_process(unsigned int channel)
 	#ifndef TMP_MASK_FOR_T7
 	/*patch for SECAM signal format from vlsi-feijun for all IC*/
 	get_ops_nr()->secam_cfr_adjust(ppre->di_inp_buf->vframe->sig_fmt,
-				       ppre->di_inp_buf->vframe->type);
+				       ppre->di_inp_buf->vframe->type, NULL);
 	#endif
 	/* set interrupt mask for pre module.
 	 * we need to only leave one mask open

@@ -100,7 +100,7 @@ struct nr_op_s {
 	void (*adaptive_cue_adjust)(unsigned int frame_diff,
 				    unsigned int field_diff);
 	void (*secam_cfr_adjust)(unsigned int sig_fmt,
-				 unsigned int frame_type);
+				 unsigned int frame_type, bool off_cfr);
 	int (*module_para)(struct seq_file *seq);
 
 };
@@ -126,6 +126,7 @@ struct nr_opr_s {
 				const struct reg_acc *op);
 	void (*secam_cfr_adjust)(unsigned int sig_fmt,
 				 unsigned int frame_type,
+				bool off_cfr,
 				const struct reg_acc *op);
 	int (*module_para)(struct seq_file *seq);
 };

@@ -114,6 +114,9 @@ int ON_420_10;
 int nv_21_10bit;
 
 unsigned int dump_di;
+
+unsigned int cnt_offcfr = 2;
+
 static bool fg_bypass;
 
 #undef module_param
@@ -4031,6 +4034,7 @@ void dim_pre_de_process(unsigned int channel)
 	}
 	if (ppre->is_disable_nr)
 		dimh_nr_disable_set(true);
+
 	if (DIM_IS_IC_EF(SC2)) {
 		sc2_pre_cfg = &get_hw_pre()->pre_top_cfg;
 		if (sc2_pre_cfg->d32 != ppre->pre_top_cfg.d32) {
@@ -4068,7 +4072,8 @@ void dim_pre_de_process(unsigned int channel)
 	#ifndef TMP_MASK_FOR_T7
 	/*patch for SECAM signal format from vlsi-feijun for all IC*/
 	get_ops_nr()->secam_cfr_adjust(ppre->di_inp_buf->vframe->sig_fmt,
-				       ppre->di_inp_buf->vframe->type);
+				       ppre->di_inp_buf->vframe->type,
+				       pch->off_cfr);
 	#endif
 	/* set interrupt mask for pre module.
 	 * we need to only leave one mask open
@@ -4385,7 +4390,6 @@ void dim_pre_de_done_buf_config(unsigned int channel, bool flg_timeout)
 		dim_tr_ops.pre_ready(ppre->di_wr_buf->vframe->index_disp);
 		ATRACE_COUNTER("dim_pre_ready", 0);
 		ATRACE_COUNTER("dim_post_ready", 1);
-
 		ppre->di_wr_buf->flg_nr = 1;
 		if (ppre->pre_throw_flag > 0) {
 			ppre->di_wr_buf->throw_flag = 1;
@@ -5720,6 +5724,13 @@ unsigned char dim_pre_de_buf_config(unsigned int channel)
 			return 10;
 		vframe = &nins->c.vfm_cp;
 		vframe->type_original = vframe->type;
+		if (ppre->in_seq < cnt_offcfr) {
+			pch->off_cfr = 1;
+			dim_print("off cfr\n");
+		} else {
+			pch->off_cfr = 0;
+			dim_print("on cfr\n");
+		}
 		dbg_link("i-p:P:vf %d,0x%lx,0x%lx\n", vframe->type,
 					vframe->canvas0_config[0].phy_addr,
 					vframe->canvas0_config[1].phy_addr);

@@ -119,7 +119,8 @@
 //2026.03.06 add eq eye monitor
 //2026.06.05 use delay work to set hpd
 //2026.06.15 add hpd low time for special pc.
-#define RX_DRV_VER "ver.2026/06/15"
+//2026.07.22 Optimising boot log
+#define RX_DRV_VER "ver.2026/07/22"
 
 
 /*print type*/

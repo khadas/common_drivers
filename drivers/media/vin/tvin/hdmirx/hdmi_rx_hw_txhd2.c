@@ -624,7 +624,8 @@ void aml_phy_offset_cal_txhd2(void)
 	/* PHY */
 	u32 data32;
 
-	rx_pr("ofst task start\n");
+	if (log_level & PHY_LOG)
+		rx_pr("ofst task start\n");
 	hdmirx_wr_amlphy(TXHD2_HDMIRX20PHY_DCHD_EQ, 0x70080050);
 	usleep_range(10, 20);
 	hdmirx_wr_amlphy(TXHD2_HDMIRX20PHY_DCHD_CDR, 0x04008013);

@@ -504,11 +504,13 @@ int rx_init_irq(struct platform_device *pdev, struct hdmirx_dev_s *hdevp)
 	int i;
 	int res = 0;
 	int ret[4] = {0};
+	u8 phy_num;
 
 	irqreturn_t (*irq_handler[4])(int, void*) = {
 		irq0_handler, irq1_handler, irq2_handler, irq3_handler};
 
-	for (i = 0; i < 4; i++) {
+	phy_num = (rx_info.chip_id >= CHIP_ID_T3X && rx_info.chip_id != CHIP_ID_A9) ? 4 : 1;
+	for (i = 0; i < phy_num; i++) {
 		res = platform_get_irq(pdev, i);
 		ret[i] = res ? 0 : -ENXIO;
 		if (!res)
@@ -516,9 +518,10 @@ int rx_init_irq(struct platform_device *pdev, struct hdmirx_dev_s *hdevp)
 		hdevp->irq[i] = res;
 		snprintf(hdevp->irq_name[i], sizeof(hdevp->irq_name[i]),
 			"hdmirx%d-irq", i);
-		if (request_irq(hdevp->irq[i], irq_handler[i],
-			IRQF_SHARED, hdevp->irq_name[i], (void *)&rx))
-			rx_pr(__func__, "RX IRQ request");
+		res = request_irq(hdevp->irq[i], irq_handler[i],
+			IRQF_SHARED, hdevp->irq_name[i], (void *)&rx);
+		if (res)
+			rx_pr("init irq err:%d\n", res);
 	}
 	return ret[0];
 }
@@ -2502,7 +2505,6 @@ static long hdmirx_ioctl(struct file *file, unsigned int cmd,
 			return -EINVAL;
 		mutex_lock(&devp->rx_lock);
 		rx22_status = is_rx22_binary_needed();
-		rx_pr("check rx22=%d\n", rx22_status);
 		if (copy_to_user(argp, &rx22_status, sizeof(unsigned int))) {
 			pr_err("rx22 check err\n");
 			ret = -EFAULT;
@@ -3444,7 +3446,8 @@ static ssize_t qms_func_ctrl_store(struct device *dev,
 		return -EINVAL;
 
 	qms_func_en = tmp;
-	rx_pr("set qms_func_en to: %d\n", qms_func_en);
+	if (log_level & VIDEO_LOG)
+		rx_pr("set qms_func_en to: %d\n", qms_func_en);
 	return count;
 }
 

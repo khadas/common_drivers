@@ -1518,6 +1518,10 @@ int frc_buf_mapping_tab_init(struct frc_dev_s *devp)
 	vmap_offset_end = chip <= ID_T3 ? devp->buf.norm_hme_data_buf_paddr[0] :
 						devp->buf.norm_memv_buf_paddr[0];
 	cma_vaddr = frc_buf_vmap(cma_paddr, vmap_offset_end);
+	if (!cma_vaddr) {
+		pr_frc(0, "frc_buf_vmap failed\n");
+		return -1;
+	}
 	pr_frc(0, "map: paddr=0x%lx, vaddr=0x%lx, link tab size=0x%x (%d)\n",
 		(ulong)cma_paddr, (ulong)cma_vaddr, link_tab_all_size, link_tab_all_size);
 

@@ -19,9 +19,6 @@
 #include "dptx_hw_opcode.h"
 #include "dptx_infoframe.h"
 
-/* For each MSTn, there are 56 SDP buffers for the Infoframe packets */
-#define BUFFER_MAX_NUM             56
-
 void sdp_info_buffer_write(struct dptx_hw_common *hw_comm, u8 vc_id, u8 sel, u8 *data)
 {
 	int i;
@@ -29,10 +26,13 @@ void sdp_info_buffer_write(struct dptx_hw_common *hw_comm, u8 vc_id, u8 sel, u8 
 	u32 reg;
 	u32 val;
 
-	if (!hw_comm || sel >= BUFFER_MAX_NUM)
+	if (!hw_comm || sel >= SDP_BUFFER_MAX_NUM)
 		return;
 
 	spin_lock_irqsave(&hw_comm->sdp_lock, flags);
+	// backup sdp pkt data into sdp_buf buffer
+	if (hw_comm->sdp_buf)
+		memcpy(&hw_comm->sdp_buf->vc[vc_id].sdp[sel], data, DP_INFOFRAME_TOTAL_SZ);
 
 	reg = dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INFOFRAME_SELECT);
 	/* buf selection */
@@ -51,7 +51,7 @@ void sdp_info_buffer_write(struct dptx_hw_common *hw_comm, u8 vc_id, u8 sel, u8 
 			val = dptx20_reg_read(hw_comm, CORE_LEVEL, reg);
 			val &= ~(1 << sel);
 			dptx20_reg_write(hw_comm, CORE_LEVEL, reg, val);
-		} else if (sel >= 32 && sel < BUFFER_MAX_NUM) {
+		} else if (sel >= 32 && sel < SDP_BUFFER_MAX_NUM) {
 			sel = sel - 32;
 			reg = dptx20_hw_calc_mst_reg(vc_id, TR_DPTX_SECX_INFOFRAME_RATE1);
 			val = dptx20_reg_read(hw_comm, CORE_LEVEL, reg);
@@ -94,7 +94,7 @@ void sdp_info_buffer_write(struct dptx_hw_common *hw_comm, u8 vc_id, u8 sel, u8 
 		val = dptx20_reg_read(hw_comm, CORE_LEVEL, reg);
 		val |= 1 << sel;
 		dptx20_reg_write(hw_comm, CORE_LEVEL, reg, val);
-	} else if (sel >= 32 && sel < BUFFER_MAX_NUM) {
+	} else if (sel >= 32 && sel < SDP_BUFFER_MAX_NUM) {
 		sel = sel - 32;
 		reg = dptx20_hw_calc_mst_reg(vc_id, TR_DPTX_SECX_INFOFRAME_RATE1);
 		val = dptx20_reg_read(hw_comm, CORE_LEVEL, reg);
@@ -115,22 +115,17 @@ void sdp_info_buffer_write(struct dptx_hw_common *hw_comm, u8 vc_id, u8 sel, u8 
 
 static int sdp_info_buffer_read(struct dptx_hw_common *hw_comm, u8 vc_id, u8 sel, u8 *data)
 {
-	int i;
 	unsigned long flags;
-	u32 reg;
 
 	if (!hw_comm || !data)
 		return -1;
 
 	spin_lock_irqsave(&hw_comm->sdp_lock, flags);
-	reg = dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INFOFRAME_SELECT);
-	dptx20_reg_write(hw_comm, CORE_LEVEL, reg, sel); // buf selection
-	for (i = 0; i < DP_INFOFRAME_TOTAL_SZ; i++) {
-		reg = dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INFOFRAME_DATA);
-		data[i] = dptx20_reg_read(hw_comm, CORE_LEVEL, reg);
-	}
+	if (hw_comm->sdp_buf)
+		memcpy(data, &hw_comm->sdp_buf->vc[vc_id].sdp[sel], DP_INFOFRAME_TOTAL_SZ);
 	spin_unlock_irqrestore(&hw_comm->sdp_lock, flags);
-	return 31; /* fixed value */
+
+	return DP_INFOFRAME_TOTAL_SZ; /* fixed value */
 }
 
 /*
@@ -145,19 +140,28 @@ static int sdp_info_buffer_read(struct dptx_hw_common *hw_comm, u8 vc_id, u8 sel
 int dptx_vsc_pkt_for_pixel_enc(struct dptx_hw_common *hw_comm,
 	struct meson_tx_format_para *para, u8 sdp_sel)
 {
-	int i;
 	u32 pix_enc  = 0;
 	u32 bit_depth = 0;
 	u8 vc_id = 0;
 	enum colorimetry_format color_mode = COLORIMETRY_FORMAT_MAX;
 	u8 bpc = 0;
 	unsigned long flags;
+	u8 data[DP_INFOFRAME_TOTAL_SZ] = {
+		[0] = 0x00, // Packet ID
+		[1] = 0x07, // Packet Type: VSC
+		[2] = 0x05, // Version 0x5 = 3D + PSR2  + Pixel Encoding
+		[3] = 0x13, // Data Bytes length
+		[4] = 0x01, // DB0 Stereo interface
+		[5 ... 19] = 0x00, // DB1~DB15 set 0, modify for PSR2 in the future
+		[20] = 0x00, // DB16 for color format
+		[21] = 0x00, // DB17 for bit depth
+		[22] = 0x03, // DB18 for content type
+		[23 ... 31] = 0x00, // DB19~DB31 set 0
+	};
 
 	if (!hw_comm || !para)
 		return -EINVAL;
 
-	spin_lock_irqsave(&hw_comm->sdp_lock, flags);
-	vc_id = para->vc_id;
 	color_mode = (enum colorimetry_format)para->cs;
 	bpc =  dptx_get_mapped_bpc(para->cd);
 
@@ -234,45 +238,25 @@ int dptx_vsc_pkt_for_pixel_enc(struct dptx_hw_common *hw_comm,
 		break;
 	}
 
+	data[20] = pix_enc;
+	data[21] = 0x80 | bit_depth;
+
+	vc_id = para->vc_id;
+
+	spin_lock_irqsave(&hw_comm->sdp_lock, flags);
+	if (hw_comm->sdp_buf)
+		memcpy(&hw_comm->sdp_buf->vc[vc_id].sdp[sdp_sel], data, sizeof(data));
+	dptx20_reg_write(hw_comm, CORE_LEVEL,
+		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INFOFRAME_SELECT), sdp_sel);
+	/* DB19~DB31 set 0 */
+	for (int i = 0; i < sizeof(data); i++) {
+		u32 reg = dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INFOFRAME_DATA);
+
+		dptx20_reg_write(hw_comm, CORE_LEVEL, reg, data[i]);
+	}
 	/* enable SDP */
 	dptx20_reg_write(hw_comm, CORE_LEVEL,
 		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SRCX_SECONDARY_STREAM_ENABLE), 0x1);
-	dptx20_reg_write(hw_comm, CORE_LEVEL,
-		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INFOFRAME_SELECT), sdp_sel);
-	/* Packet ID */
-	dptx20_reg_write(hw_comm, CORE_LEVEL,
-		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INFOFRAME_DATA), 0x00);
-	/* Packet Type: VSC */
-	dptx20_reg_write(hw_comm, CORE_LEVEL,
-		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INFOFRAME_DATA), 0x07);
-	/* Version 0x5 = 3D + PSR2  + Pixel Encoding */
-	dptx20_reg_write(hw_comm, CORE_LEVEL,
-		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INFOFRAME_DATA), 0x05);
-	/* Data Bytes length */
-	dptx20_reg_write(hw_comm, CORE_LEVEL,
-		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INFOFRAME_DATA), 0x13);
-	/* DB0 Stero interface */
-	dptx20_reg_write(hw_comm, CORE_LEVEL,
-		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INFOFRAME_DATA), 0x01);
-	/* DB1~DB15 set 0, modify for PSR2 in the future */
-	for (i = 0; i < 15; i++) {
-		dptx20_reg_write(hw_comm, CORE_LEVEL,
-			dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INFOFRAME_DATA), 0x00);
-	}
-	/* DB16 for color format */
-	dptx20_reg_write(hw_comm, CORE_LEVEL,
-		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INFOFRAME_DATA), pix_enc);
-	/* DB17 for bit depth */
-	dptx20_reg_write(hw_comm, CORE_LEVEL,
-		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INFOFRAME_DATA), 0x80 | bit_depth);
-	/* DB18 for content type */
-	dptx20_reg_write(hw_comm, CORE_LEVEL,
-		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INFOFRAME_DATA), 0x03);
-	/* DB19~DB31 set 0 */
-	for (i = 0; i < 13; i++) {
-		dptx20_reg_write(hw_comm, CORE_LEVEL,
-			dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INFOFRAME_DATA), 0x00);
-	}
 	/* send every frame */
 	dptx20_reg_write(hw_comm, CORE_LEVEL,
 		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INFOFRAME_RATE), 1 << sdp_sel);
@@ -342,7 +326,7 @@ void dptx_dump_infoframe_packets(struct dptx_hw_common *hw_comm, u8 vc_id)
 	int i, j;
 	u8 body[DP_INFOFRAME_TOTAL_SZ] = {0};
 
-	for (i = 0; i < BUFFER_MAX_NUM; i++) {
+	for (i = 0; i < SDP_BUFFER_MAX_NUM; i++) {
 		memset(body, 0, sizeof(body));
 		sdp_info_buffer_read(hw_comm, vc_id, i, body);
 		DPTX_INFO("dump dp[%d] infoframe[%d]\n", vc_id, i);

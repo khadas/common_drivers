@@ -3888,9 +3888,10 @@ static bool _mm_codec_alloc(const char *owner, size_t count,
 	} else {
 		flags |= CODEC_MM_FLAGS_RESERVED | CODEC_MM_FLAGS_CMA;
 	}
-
+#ifdef HIS_CODE
 	if (!(cma_mode & C_BIT0) && !istvp)
 		flags = CODEC_MM_FLAGS_CMA_FIRST;
+#endif
 	if (cma_mode & C_BIT1)
 		flags |= CODEC_MM_FLAGS_FOR_TRY_PREALLOC;
 	o->addr = codec_mm_alloc_for_dma(owner, count, 0, flags);
@@ -3922,9 +3923,10 @@ static bool _mm_codec_alloc_hd(const char *owner, size_t count,
 	} else {
 		flags |= CODEC_MM_FLAGS_RESERVED | CODEC_MM_FLAGS_CMA;
 	}
-
+#ifdef HIS_CODE
 	if (!(cma_mode & C_BIT0) && !istvp)
 		flags = CODEC_MM_FLAGS_CMA_FIRST;
+#endif
 	if (cma_mode & C_BIT1)
 		flags |= CODEC_MM_FLAGS_FOR_TRY_PREALLOC;
 

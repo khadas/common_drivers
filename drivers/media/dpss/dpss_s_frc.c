@@ -3252,6 +3252,7 @@ void frc_unreg_clear_state(u32 ch)
 	state_st->src0_disp_obuf_rdy = 0;
 	state_st->frc_en = false;
 	dpss_inp_frm_cnt = 0;
+	dpss_dae_frm_cnt_src0 = 0;
 	memset(&state_st->frc_int_st, 0, sizeof(state_st->frc_int_st));
 
 	if (game_st->game_n2m || game_st->game_film) {
@@ -5497,7 +5498,8 @@ void vdin_game_frc_notify(struct game_frc_s *frc_data)
 	game_st = &pchip_st->game_st;
 	frc_top = &pfw_data->frc_top_type;
 
-	if (!frc_data->vdin_stop_dec && dpss_dbg_off_vrr_in_vdin) {
+	if (!frc_data->vdin_stop_dec && game_st->vrr_enabled &&
+		dpss_dbg_off_vrr_in_vdin) {
 		dbg_h0("vdin stop dec\n");
 		game_st->mc_need_byp_en = true; // byp mc and dis mc link
 		w_reg_bit(FRC_MC_HW_CTRL0, 0, 4, 1); // dis olap mode

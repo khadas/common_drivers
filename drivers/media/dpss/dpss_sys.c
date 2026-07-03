@@ -1388,6 +1388,7 @@ static void dpss_late_resume(struct early_suspend *h)
 	}
 
 	dpss_irq_set_affinity_hint(dpss_pdev);
+	dpss_frc_sync_status(1);
 
 	dbg_s1("cur dpe clk :0x%lx\n", clk_get_rate(dpss_pdev->vpu_clk_dpe));
 };

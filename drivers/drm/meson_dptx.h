@@ -86,6 +86,7 @@ struct meson_dp_tx {
 	struct drm_property *update_attr_prop;
 	struct drm_property *avmute_prop;
 	struct drm_property *ready_prop;
+	struct drm_property *frac_rate_policy_prop;
 	/*
 	 * Whether the current edid is valid
 	 * 0:edid is invalid

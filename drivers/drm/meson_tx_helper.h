@@ -23,6 +23,10 @@ int colordepth_to_bitdepth(enum hdmi_color_depth color_depth);
 void meson_connector_fill_mode_timing(struct drm_display_mode *mode,
 				const struct tx_timing *timing, bool edid_vic);
 void meson_drm_mode_build_tx_timing(struct drm_display_mode *mode, struct tx_timing *timing);
+unsigned int meson_tx_cea_mode_alternate_clock(const struct drm_display_mode *cea_mode);
+void meson_tx_add_alter_mode(struct drm_connector *connector,
+			     struct drm_display_mode *mode);
+bool meson_tx_is_alter_mode(struct drm_display_mode *mode);
 int meson_tx_mode_testattr_ioctl(struct drm_device *dev,
 			void *data, struct drm_file *file_priv);
 void meson_drm_connector_event_init(struct meson_connector *mesonconn);

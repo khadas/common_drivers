@@ -3,8 +3,11 @@
  * Copyright (c) 2019 Amlogic, Inc. All rights reserved.
  */
 
+#include <drm/drm_connector.h>
+#include <drm/drm_edid.h>
 #include <drm/drm_modes.h>
 #include <drm/drm_print.h>
+#include <drm/drm_probe_helper.h>
 
 #include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_mode.h>
 #include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_dev.h>
@@ -169,6 +172,110 @@ void meson_drm_mode_build_tx_timing(struct drm_display_mode *mode,
 	DRM_DEBUG("%d %d %d %d %d %d %d %d\n",
 		timing->h_active, timing->h_front, timing->h_sync, timing->h_total,
 		timing->v_active, timing->v_front, timing->v_sync, timing->v_total);
+}
+
+/* Calculate the alternate clock for CEA modes, such as 60Hz and 59.94Hz. */
+unsigned int meson_tx_cea_mode_alternate_clock(const struct drm_display_mode *cea_mode)
+{
+	unsigned int clock;
+
+	if (!cea_mode)
+		return 0;
+
+	clock = cea_mode->clock;
+	if (drm_mode_vrefresh(cea_mode) % 6 != 0)
+		return clock;
+
+	/*
+	 * edid_cea_modes contains the 59.94Hz
+	 * variant for 240 and 480 line modes,
+	 * and the 60Hz variant otherwise.
+	 */
+	clock = DIV_ROUND_CLOSEST(clock * 1000, 1001);
+
+	return clock;
+}
+
+void meson_tx_add_alter_mode(struct drm_connector *connector,
+			     struct drm_display_mode *mode)
+{
+	struct drm_display_mode *newmode;
+	struct drm_device *dev;
+	unsigned int clock2;
+	int vrefresh;
+
+	if (!connector || !mode)
+		return;
+
+	clock2 = meson_tx_cea_mode_alternate_clock(mode);
+	if (mode->clock == clock2)
+		return;
+
+	dev = connector->dev;
+	newmode = drm_mode_duplicate(dev, mode);
+	if (!newmode)
+		return;
+
+	newmode->clock = clock2;
+	vrefresh = drm_mode_vrefresh(newmode);
+	if (vrefresh < 1) {
+		drm_mode_destroy(dev, newmode);
+		return;
+	}
+
+	if (mode->vdisplay == 2160 && mode->hdisplay == 4096) {
+		snprintf(newmode->name, DRM_DISPLAY_MODE_LEN, "smpte%dhz",
+			 vrefresh - 1);
+	} else {
+		char *resolution_end = strrchr(newmode->name, 'p') ?:
+			strrchr(newmode->name, 'i');
+
+		if (resolution_end) {
+			size_t remaining = DRM_DISPLAY_MODE_LEN -
+				(resolution_end - newmode->name) - 1;
+
+			snprintf(resolution_end + 1, remaining, "%dhz",
+				 vrefresh - 1);
+		}
+	}
+
+	drm_mode_probed_add(connector, newmode);
+}
+
+bool meson_tx_is_alter_mode(struct drm_display_mode *mode)
+{
+	const struct tx_timing *timing;
+	struct drm_display_mode vic_mode = {0};
+	u8 vic;
+
+	if (!mode)
+		return false;
+
+	mode->hskew = 0;
+	vic = drm_match_cea_mode(mode);
+	if (!vic) {
+		DRM_ERROR("Invalid Modeline " DRM_MODE_FMT "\n", DRM_MODE_ARG(mode));
+		return false;
+	}
+
+	timing = meson_tx_mode_vic_to_timing(vic);
+	if (!timing) {
+		DRM_ERROR("Get timing by vic [%d] failed.\n", vic);
+		return false;
+	}
+
+	meson_connector_fill_mode_timing(&vic_mode, timing, false);
+	DRM_DEBUG_KMS("vic-%d, name-%s, %s\n", vic, mode->name, vic_mode.name);
+
+	if (drm_mode_vrefresh(mode) % 6 == 0 &&
+	    meson_tx_cea_mode_alternate_clock(&vic_mode) == mode->clock) {
+		strncpy(mode->name, vic_mode.name, DRM_DISPLAY_MODE_LEN);
+		DRM_DEBUG_KMS("match alternate clock, vic-%d, name-%s\n",
+			      vic, mode->name);
+		return true;
+	}
+
+	return false;
 }
 
 int meson_tx_mode_testattr_ioctl(struct drm_device *dev,

@@ -3290,6 +3290,11 @@ static int dptx20_hw_cntl_core_misc(struct meson_tx_hw *tx_hw, u32 cmd,
 		} else {
 			dptx20_hw_src_vid_enable(hw_comm, value >> 0x4, !!(value & 0xf));
 		}
+		// shall clear the sdp buffer when disable the video stream
+		if (!(value & 0xf) && hw_comm->sdp_buf) {
+			memset(&hw_comm->sdp_buf->vc[value >> 4], 0x00,
+				sizeof(hw_comm->sdp_buf->vc[0]));
+		}
 		break;
 	default:
 		break;

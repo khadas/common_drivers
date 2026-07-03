@@ -36,6 +36,7 @@ struct dptx_timer_manager {
 
 struct dptx_aux;
 struct dptx_aux_msg;
+struct dptx_sdp_buf;
 
 struct dptx_hdcp {
 	/* dptx hdcp hw releate */
@@ -167,6 +168,7 @@ struct dptx_hw_common {
 	 */
 	ssize_t (*aux_transfer)(struct dptx_hw_common *tx_comm, struct dptx_aux_msg *msg);
 	struct dptx_timer_manager *timer_manager;
+	struct dptx_sdp_buf *sdp_buf;
 
 	u32 is_edp;
 	/* use external edptx driver to control HW core */

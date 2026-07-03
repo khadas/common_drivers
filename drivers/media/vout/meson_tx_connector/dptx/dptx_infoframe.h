@@ -10,6 +10,9 @@
 #include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_format_para.h>
 #include "cea861.h"
 
+/* For each MSTn, there are 56 SDP buffers for the Infoframe packets */
+#define  SDP_BUFFER_MAX_NUM 56
+
 struct dp_sdp_header {
 	u8 HB0;
 	u8 HB1;
@@ -21,6 +24,12 @@ struct dp_sdp {
 	struct dp_sdp_header sdp_header;
 	u8 data[DP_INFOFRAME_DB_MAX_SZ];
 } __packed;
+
+struct dptx_sdp_buf {
+	struct {
+		struct dp_sdp sdp[SDP_BUFFER_MAX_NUM];
+	} vc[2];
+};
 
 /* convert struct aux_pkt_sdp_param to pointer for AUX_PKT_SET_SDP and AUX_PKT_SET_SDP */
 struct aux_pkt_sdp_param {

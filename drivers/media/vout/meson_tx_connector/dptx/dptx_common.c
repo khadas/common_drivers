@@ -1314,6 +1314,10 @@ int dptx_common_init(struct dptx_common *tx_comm, struct dptx_hw_common *hw_comm
 	if (ret < 0)
 		return ret;
 
+	hw_comm->sdp_buf = kzalloc(sizeof(*hw_comm->sdp_buf), GFP_KERNEL);
+	if (!hw_comm->sdp_buf)
+		return -ENOMEM;
+
 	return 0;
 }
 
@@ -1322,6 +1326,7 @@ int dptx_common_uninit(struct dptx_common *tx_comm)
 	if (!tx_comm)
 		return -EINVAL;
 
+	kfree(tx_comm->hw_comm->sdp_buf);
 	dptx_vout_uninit(tx_comm);
 	dptx_link_train_uninit(tx_comm->link_train);
 	kfree(tx_comm->base.tx_cap);

@@ -1688,8 +1688,11 @@ void aw_InitChipData(struct aw35615_chip *chip)
 
 	chip->queued = AW_FALSE;
 
+#ifdef MESON_AW
+	chip->highpri_wq = alloc_workqueue("AWINIC WQ", WQ_UNBOUND, 1);
+#else
 	chip->highpri_wq = alloc_workqueue("AWINIC WQ", WQ_HIGHPRI | WQ_UNBOUND, 1);
-
+#endif
 	if (chip->highpri_wq == NULL) {
 		pr_err("%s - Unable to allocate new work queue!\n", __func__);
 		return;
@@ -1802,7 +1805,10 @@ static irqreturn_t _aw_isr_intn(AW_S32 irq, void *dev_id)
 			__func__);
 		//AW_LOG("queue sm_worker.\n");
 #endif
-		queue_work(chip->highpri_wq, &chip->sm_worker);
+		if (chip->highpri_wq)
+			queue_work(chip->highpri_wq, &chip->sm_worker);
+		else
+			pr_err("AWINIC  %s - highpri_wq is NULL!\n", __func__);
 	}
 
 	return IRQ_HANDLED;

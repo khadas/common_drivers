@@ -24,6 +24,7 @@
 
 void StateMachineTypeC(Port_t *port)
 {
+#ifndef MESON_AW
 	struct sched_param sch_param = {.sched_priority = MAX_RT_PRIO - 2};
 	int ret = 0;
 
@@ -31,6 +32,7 @@ void StateMachineTypeC(Port_t *port)
 	if (ret != 0) {
 		AW_LOG("sched_setscheduler() error!\n");
 	}
+#endif
 
 	do {
 #ifdef MESON_AW

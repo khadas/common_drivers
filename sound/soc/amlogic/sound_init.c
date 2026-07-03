@@ -43,8 +43,10 @@ static int __init sound_soc_init(void)
 	call_sub_init(audio_clocks_init);
 	call_sub_init(audio_controller_init);
 	call_sub_init(audio_ddr_init);
-#ifndef CONFIG_AMLOGIC_AUDIO_CUT
 	call_sub_init(pcpd_monitor_init);
+	call_sub_init(audio_pinctrl_init);
+	call_sub_init(tdm_init);
+#ifndef CONFIG_AMLOGIC_AUDIO_CUT
 	call_sub_init(earc_init);
 	call_sub_init(effect_platform_init);
 	call_sub_init(extn_init);
@@ -54,12 +56,10 @@ static int __init sound_soc_init(void)
 	call_sub_init(resample_drv_init);
 #endif
 	call_sub_init(spdif_init);
-	call_sub_init(audio_pinctrl_init);
 #ifndef CONFIG_AMLOGIC_AUDIO_CUT
 	call_sub_init(sm1_audio_pinctrl_init);
 	call_sub_init(g12a_audio_pinctrl_init);
 #endif
-	call_sub_init(tdm_init);
 
 #ifndef CONFIG_AMLOGIC_AUDIO_CUT
 	call_sub_init(aud_sram_init);
@@ -91,8 +91,6 @@ static __exit void sound_soc_exit(void)
 	call_sub_exit(mixer_exit);
 	call_sub_exit(aud_sram_exit);
 #endif
-	call_sub_exit(tdm_exit);
-	call_sub_exit(audio_pinctrl_exit);
 #ifndef CONFIG_AMLOGIC_AUDIO_CUT
 	call_sub_exit(sm1_audio_pinctrl_exit);
 	call_sub_exit(g12a_audio_pinctrl_exit);
@@ -106,8 +104,10 @@ static __exit void sound_soc_exit(void)
 	call_sub_exit(extn_exit);
 	call_sub_exit(effect_platform_exit);
 	call_sub_exit(earc_exit);
-	call_sub_exit(pcpd_monitor_exit);
 #endif
+	call_sub_exit(tdm_exit);
+	call_sub_exit(audio_pinctrl_exit);
+	call_sub_exit(pcpd_monitor_exit);
 	call_sub_exit(audio_ddr_exit);
 
 	call_sub_exit(audio_controller_exit);

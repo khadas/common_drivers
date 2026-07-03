@@ -45,9 +45,10 @@
 // dpss:20260520 remove VFCD address usage from FRC
 // dpss:20260521 light chg protect
 // dpss:20260610 add trick play
-// 20260615 reverse with crop
+// dpss:20260615 reverse with crop
+// dpss:20260623 modify inp rdmif size
 
-#define DPSS_FRC_FW_VER			"20260623 modify inp rdmif size"
+#define DPSS_FRC_FW_VER			"20260703 fixed some flow bug"
 #define DPSS_FRC_KERDRV_VER                  1000
 
 //#define DPSS_FRC_DEVNO		1

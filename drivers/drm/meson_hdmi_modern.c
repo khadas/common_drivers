@@ -46,9 +46,6 @@
 #define HDMITX_ATTR_LEN_MAX	16
 #define HDMITX_MAX_BPC	12
 
-/* confirm whether the current mode is integer mode or frac mode */
-static bool meson_hdmitx_is_alter_mode(struct drm_display_mode *mode);
-
 /*for hw limitation, limit to 1080p/720p for recovery ui.*/
 static bool hdmitx_set_smaller_pref = true;
 
@@ -256,72 +253,6 @@ static int meson_hdmitx_decide_color_attr
 	return 0;
 }
 
-/*
- * Calculate the alternate clock for the CEA mode
- * (60Hz vs. 59.94Hz etc.)
- */
-static unsigned int
-cea_mode_alternate_clock(const struct drm_display_mode *cea_mode)
-{
-	unsigned int clock = cea_mode->clock;
-
-	if (drm_mode_vrefresh(cea_mode) % 6 != 0)
-		return clock;
-
-	/*
-	 * edid_cea_modes contains the 59.94Hz
-	 * variant for 240 and 480 line modes,
-	 * and the 60Hz variant otherwise.
-	 */
-	clock = DIV_ROUND_CLOSEST(clock * 1000, 1001);
-
-	return clock;
-}
-
-static void meson_hdmitx_add_alter_mode(struct drm_connector *connector,
-			 struct drm_display_mode *mode)
-{
-	struct drm_display_mode *newmode;
-	unsigned int clock1, clock2;
-	struct drm_device *dev = connector->dev;
-
-	clock1 = mode->clock;
-	clock2 = cea_mode_alternate_clock(mode);
-
-	if (clock1 == clock2)
-		return;
-
-	newmode = drm_mode_duplicate(dev, mode);
-	if (!newmode)
-		return;
-
-	newmode->clock = clock2;
-	if (mode->vdisplay == 2160 && mode->hdisplay == 4096)
-		sprintf(newmode->name, "smpte%dhz",
-			drm_mode_vrefresh(newmode) - 1);
-	else
-		sprintf(newmode->name, "%d%s%dhz", mode->vdisplay,
-			mode->flags & DRM_MODE_FLAG_INTERLACE ? "i" : "p",
-			drm_mode_vrefresh(newmode) - 1);
-
-	drm_mode_probed_add(connector, newmode);
-}
-
-static void meson_hdmitx_convert_timing_para(int vic,
-					     struct drm_display_mode *mode,
-					     bool edid_vic)
-{
-	const struct tx_timing *timing;
-
-	timing = meson_tx_mode_vic_to_timing(vic);
-	if (!timing) {
-		DRM_ERROR("Get timing by vic [%d] failed.\n", vic);
-		return;
-	}
-
-	meson_connector_fill_mode_timing(mode, timing, edid_vic);
-}
-
 static int meson_hdmitx_mode_probed_add(int count, struct tx_timing *timings,
 	struct drm_connector *connector, bool edid_vic)
 {
@@ -382,7 +313,7 @@ static int meson_hdmitx_mode_probed_add(int count, struct tx_timing *timings,
 		}
 
 		drm_mode_probed_add(connector, mode);
-		meson_hdmitx_add_alter_mode(connector, mode);
+		meson_tx_add_alter_mode(connector, mode);
 
 		DRM_DEBUG("add mode [%s] [%d]\n", mode->name, mode->hskew);
 	}
@@ -1856,7 +1787,7 @@ void meson_hdmitx_encoder_atomic_enable(struct drm_encoder *encoder,
 		return;
 	}
 
-	is_alter = meson_hdmitx_is_alter_mode(mode);
+	is_alter = meson_tx_is_alter_mode(mode);
 	if (is_alter)
 		vrr_info.frac_mode = true;
 	else
@@ -2047,29 +1978,6 @@ static int meson_hdmitx_encoder_autoselect_attr(struct drm_encoder *encoder,
 	return ret;
 }
 
-static bool meson_hdmitx_is_alter_mode(struct drm_display_mode *mode)
-{
-	u8 vic;
-	struct drm_display_mode vic_mode = {0};
-
-	mode->hskew = 0;
-	vic = drm_match_cea_mode(mode);
-	if (vic) {
-		meson_hdmitx_convert_timing_para(vic, &vic_mode, false);
-		DRM_INFO("vic-%d, name-%s, %s\n", vic, mode->name, vic_mode.name);
-
-		if (drm_mode_vrefresh(mode) % 6 == 0 &&
-		    cea_mode_alternate_clock(&vic_mode) == mode->clock) {
-			strncpy(mode->name, vic_mode.name, DRM_DISPLAY_MODE_LEN);
-			return true;
-		}
-		return false;
-	}
-
-	DRM_ERROR("Invalid Modeline " DRM_MODE_FMT "\n", DRM_MODE_ARG(mode));
-	return false;
-}
-
 static int meson_hdmitx_encoder_atomic_check(struct drm_encoder *encoder,
 					     struct drm_crtc_state *crtc_state,
 					     struct drm_connector_state *conn_state)
@@ -2094,7 +2002,7 @@ static int meson_hdmitx_encoder_atomic_check(struct drm_encoder *encoder,
 	if (strstr(modename, "dummy") || !meson_tx_get_hpd_state(&common->base))
 		return 0;
 
-	is_alter = meson_hdmitx_is_alter_mode(adj_mode);
+	is_alter = meson_tx_is_alter_mode(adj_mode);
 	if (is_alter) {
 		hdmitx_state->hcs.para.frac_mode = true;
 		meson_crtc_state->frac = 1;

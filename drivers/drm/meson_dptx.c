@@ -59,6 +59,7 @@ static int meson_dptx_mode_probed_add(int count, struct tx_timing *timings,
 		meson_connector_fill_mode_timing(mode, timing, false);
 
 		drm_mode_probed_add(connector, mode);
+		meson_tx_add_alter_mode(connector, mode);
 		DRM_DEBUG("add mode [%s]\n", mode->name);
 	}
 
@@ -165,11 +166,17 @@ static int meson_dptx_atomic_check(struct drm_connector *connector,
 	meson_crtc_state = to_am_meson_crtc_state(new_crtc_state);
 
 	if (state->allow_modeset && new_crtc_state) {
-		DRM_DEBUG("update[%d]\n",
-			new_state->update);
+		DRM_DEBUG("update[%d], frac_mode[%d %d]\n",
+			new_state->update,
+			curr_state->base_state.para.frac_mode,
+			new_state->base_state.para.frac_mode);
 
 		if (new_state->update)
 			new_crtc_state->connectors_changed = true;
+
+		if (new_state->base_state.para.frac_mode !=
+		    curr_state->base_state.para.frac_mode)
+			new_crtc_state->mode_changed = true;
 	}
 	DRM_DEBUG("%px %px\n", curr_state, new_state);
 
@@ -325,6 +332,8 @@ static int meson_dptx_connector_atomic_set_property
 		dptx_state->avmute = val;
 	else if (property == meson_dptx->hdr_priority_prop)
 		tx_state->hdr_priority = val;
+	else if (property == meson_dptx->frac_rate_policy_prop)
+		DRM_DEBUG("frac rate property was not used\n");
 	else
 		return -EINVAL;
 
@@ -364,6 +373,8 @@ static int meson_dptx_connector_atomic_get_property
 		*val = get_hdr_info_rx(tx_comm);
 	else if (property == meson_dptx->ready_prop)
 		*val = dptx_common_get_ready_state(tx_comm);
+	else if (property == meson_dptx->frac_rate_policy_prop)
+		*val = tx_comm->base.sw_fmt_para.frac_mode;
 	else if (property == meson_dptx->update_attr_prop)
 		*val = 0;
 	else if (property == meson_dptx->avmute_prop)
@@ -449,6 +460,7 @@ struct drm_connector_state *meson_dptx_atomic_duplicate_state
 	tx_state = &new_state->base_state;
 	curr_tx_state = &curr_state->base_state;
 	tx_state->sequence_id = curr_tx_state->sequence_id;
+	tx_state->para.frac_mode = curr_tx_state->para.frac_mode;
 	new_state->update = false;
 	new_state->color_attr_para.colorformat = curr_state->color_attr_para.colorformat;
 	new_state->color_attr_para.bitdepth = curr_state->color_attr_para.bitdepth;
@@ -497,6 +509,7 @@ static void meson_dptx_atomic_print_state(struct drm_printer *p,
 	drm_printf(p, "\t\t dptx_hdr_status:[%d]\n", dptx_common_get_hdr_status(tx_comm));
 	drm_printf(p, "\t\t sink_type:[%d]\n", get_sink_type(tx_comm));
 	drm_printf(p, "\t\t contenttype_cap:[%d]\n", dptx_common_get_content_types(tx_comm));
+	drm_printf(p, "\t\t frac_rate_policy:[%d]\n", tx_state->para.frac_mode);
 
 }
 
@@ -1022,7 +1035,7 @@ static int meson_dptx_encoder_atomic_check(struct drm_encoder *encoder,
 					     struct drm_connector_state *conn_state)
 {
 	int ret = 0;
-	int frac_mode = 0;
+	bool is_alter;
 	struct tx_timing *timing;
 	struct dptx_common *dptx_comm = connector_to_dptx_common(conn_state->connector);
 	struct am_meson_crtc_state *meson_crtc_state =
@@ -1035,6 +1048,15 @@ static int meson_dptx_encoder_atomic_check(struct drm_encoder *encoder,
 
 	dptx_state = to_dptx_connector_state(conn_state);
 
+	is_alter = meson_tx_is_alter_mode(adj_mode);
+	if (is_alter) {
+		tx_state->para.frac_mode = true;
+		meson_crtc_state->frac = 1;
+	} else {
+		tx_state->para.frac_mode = false;
+		meson_crtc_state->frac = 0;
+	}
+
 	timing = kzalloc(sizeof(*timing), GFP_KERNEL);
 	if (!timing)
 		return -ENOMEM;
@@ -1042,7 +1064,7 @@ static int meson_dptx_encoder_atomic_check(struct drm_encoder *encoder,
 	meson_drm_mode_build_tx_timing(adj_mode, timing);
 
 	meson_tx_format_para_init(&dptx_comm->base, timing,
-				  frac_mode, attr->colorformat,
+				  tx_state->para.frac_mode, attr->colorformat,
 				  bitdepth_to_colordepth(attr->bitdepth), 0, &tx_state->para);
 	ret = meson_tx_validate_mode(&dptx_comm->base, tx_state);
 	if (!ret)
@@ -1115,6 +1137,7 @@ static struct meson_range_prop_info range_props[] = {
 	{0, 0, 1, 0, "UPDATE"},
 	{0, 0, 1, 0, "MESON_DRM_DPTX_PROP_AVMUTE"},
 	{0, 0, 1, 0, "ready"},
+	{0, 0, 1, 0, "FRAC_RATE_POLICY"},
 	{0, 0, 1, 0, "edid_valid"},
 	{0, 0, 8, 0, "sink_type"},
 };

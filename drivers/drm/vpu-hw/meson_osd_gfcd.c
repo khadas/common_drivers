@@ -140,6 +140,10 @@ static void gfcd_set_surfaces(struct meson_vpu_block *vblk,
 	reg_ops = state->sub->reg_ops;
 
 	for (i = gfcd->start_surface; i <= gfcd->end_surface; i++) {
+		/* default value for each surface */
+		blk_mode = 0;
+		alpha_replace = 0;
+
 		plane_info = &mvsps->plane_info[i];
 		reg = &gfcd->reg[i];
 		gfcd_en = (plane_info->process_unit == GFCD_AFBC ||

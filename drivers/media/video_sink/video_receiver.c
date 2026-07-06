@@ -100,7 +100,11 @@ static inline struct vframe_s *common_vf_peek(struct video_recv_s *ins)
 		vf->disp_pts_us64 = 0;
 	}
 
-	if (!vf)
+	if (glayer_info[0].display_path_id == ins->path_id &&
+	    vf && !IS_FRC_LINK(vf->type_ext))
+		ins->frc_vf_skip = true;
+
+	if (!vf && !ins->frc_vf_skip)
 		vf = check_frc_vf(ins);
 
 	return vf;
@@ -146,7 +150,7 @@ static inline struct vframe_s *common_vf_get(struct video_recv_s *ins)
 		pre_process_for_3d(vf);
 	}
 
-	if (!vf) {
+	if (!vf && !ins->frc_vf_skip) {
 		vf = check_frc_vf(ins);
 		/* set this frc_vf as used */
 		if (vf && vf != ins->frc_vf_used)
@@ -978,6 +982,7 @@ static struct vframe_s *recv_common_dequeue_frame(struct video_recv_s *ins,
 	}
 	ins->last_switch_state = ins->switch_vf;
 	ins->frc_vf_used = NULL;
+	ins->frc_vf_skip = false;
 	if (debug_flag & DEBUG_FLAG_PRINT_FRAME_DETAIL)
 		pr_info("toggle_vf:%p vc_vf:%p\n", toggle_vf, ins->cur_buf);
 	return toggle_vf;

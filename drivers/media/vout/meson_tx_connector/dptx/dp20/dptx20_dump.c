@@ -10,6 +10,8 @@
 #include "dptx_dump.h"
 #include "dptx_aux_helper.h"
 #include "dpcd_reg.h"
+#include "dptx20_reg.h"
+#include "dptx_hw.h"
 
 #define DPCD_PARSE_BUF_SIZE 4096
 
@@ -75,11 +77,71 @@ static const struct proc_ops dump_dptxpkt_pops = {
 	.proc_release = single_release,
 };
 
-/* dump DPTX HW registers */
+static void dump_core(struct seq_file *s, u32 start, u32 end)
+{
+	u32 value = 0;
+	struct dptx_common *tx_comm = s->private;
+
+	if (!tx_comm || !tx_comm->hw_comm) {
+		seq_puts(s, "tx_comm or hw_comm is NULL\n");
+		return;
+	}
+
+	for (; start <= end; start += 4) {
+		value = dptx20_reg_read(tx_comm->hw_comm, CORE_LEVEL, start);
+		seq_printf(s, "[0x%08x] = 0x%08x\n", start, value);
+	}
+}
+
+/*
+ * Dump DPTX HW registers
+ *
+ * Link Configuration Registers (0x000 - 0x038)
+ * Transmitter Core Control Registers (0x080 - 0x0c0)
+ * Aux Channel Interface Registers (0x100 - 0x160)
+ * PHY Configuration and Status Registers (0x280)
+ * HDCP Configuration Registers (0x400 - 0x4f4)
+ * Multistream Transport Registers (0x500 - 0x52c)
+ * DSC Support Settings Registers (0x700 - 0x714)
+ * SST/MST Source 0 Settings Registers (0x800 - 0x814)
+ * Main Stream Attributes Registers (0x820 - 0x894)
+ * SST/MST Source 0 Secondary Channel Registers (0x900 - 0x988)
+ * SST/MST Source 0 eDP CRC (0x990 - 0x99c)
+ * SST/MST Source 0 Panel Self-Refresh (0x9a0 - 0x9ac)
+ * SST/MST Source 0 Panel Self-Refresh 2 (0x9b0 - 0x9f4)
+ * MST Source 1 (0xa00 - 0xbf4)
+ */
 static int dump_dptxreg_show(struct seq_file *s, void *p)
 {
 	seq_puts(s, "\n--------DPTx Regs dump--------\n");
-	/* Add more contents here */
+	/* 0x000 - 0x038 */
+	dump_core(s, DPTX20_LINK_BW_SET, DPTX20_CUSTOM_80BIT_PATTERN_79_64);
+	/* 0x080 */
+	dump_core(s, DPTX20_TRANSMITTER_ENABLE, DPTX20_TRANSMITTER_ENABLE);
+	/* 0x090 - 0x09c */
+	dump_core(s, DPTX20_SOFT_RESET, DPTX20_HPD_OVER);
+	/* 0x0c0 */
+	dump_core(s, DPTX20_FORCE_SCRAMBLER_RESET, DPTX20_FORCE_SCRAMBLER_RESET);
+	/* 0x0f8 - 0x160 */
+	dump_core(s, DPTX20_CORE_FEATURES, DPTX20_LPM_TIMER);
+	/* 0x280 */
+	dump_core(s, DPTX20_PHY_STATUS, DPTX20_PHY_STATUS);
+	/* 0x400 - 0x4f4 */
+	dump_core(s, DPTX20_HDCP_ENABLE, DPTX20_HDCP_CONTENT_CONFIG);
+	/* 0x500 - 0x52c */
+	dump_core(s, DPTX20_CORE_FEATURES, DPTX20_MST_LANE_CT_ENABLE);
+	/* 0x700 - 0x714 */
+	dump_core(s, DPTX20_DSC_COMPRESSION_ENABLE, DPTX20_DSC_PPS_SDP_CONTROL);
+	/* 0x800 - 0x894 dp only */
+	dump_core(s, DPTX20_SRCX_VIDEO_STREAM_ENABLE, TR_DPTX_SRCX_VID_INTR_TH);
+	/* 0x900 - 0x9f4 dp only */
+	dump_core(s, DPTX20_SECX_AUDIO_ENABLE, DPTX20_SRCX_EDP_CRC_COUNT);
+	/* 0xa00 - 0xa94 dp bds */
+	dump_core(s, DPTX20_SRCX_VIDEO_STREAM_ENABLE + DPTX20_MST_SRC1,
+			TR_DPTX_SRCX_VID_INTR_TH + DPTX20_MST_SRC1);
+	/* 0xb00 - 0xbf4 dp bds */
+	dump_core(s, DPTX20_SECX_AUDIO_ENABLE + DPTX20_MST_SRC1,
+			DPTX20_SRCX_EDP_CRC_COUNT + DPTX20_MST_SRC1);
 
 	return 0;
 }

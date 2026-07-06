@@ -19343,6 +19343,7 @@ static int amvecm_drv_thaw(struct device *dev)
 		chip_type_id == chip_c5 ||
 		chip_type_id == chip_t6x) {
 		if (suspend_drv_status_get()) {
+			resume_cm(0);
 			vecm_latch_flag2 |= FLAG_RESUME_RECOVERY;
 			resume_mtx_flag_set(true);
 		}
@@ -19381,6 +19382,7 @@ static int amvecm_drv_restore(struct device *dev)
 		chip_type_id == chip_c5 ||
 		chip_type_id == chip_t6x) {
 		if (suspend_drv_status_get()) {
+			resume_cm(0);
 			vecm_latch_flag2 |= FLAG_RESUME_RECOVERY;
 			resume_mtx_flag_set(true);
 		}

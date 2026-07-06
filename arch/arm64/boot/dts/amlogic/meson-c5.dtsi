@@ -4746,6 +4746,28 @@
 		};
 	};
 
+	emmc_sleep_pins: emmc_all_pins_sleep {
+		mux-0 {
+			groups = "GPIOB_0",
+				 "GPIOB_1",
+				 "GPIOB_2",
+				 "GPIOB_3",
+				 "GPIOB_4",
+				 "GPIOB_5",
+				 "GPIOB_6",
+				 "GPIOB_7",
+				 "GPIOB_8",
+				 "GPIOB_10";
+			function = "gpio_periphs";
+			input-enable;
+		};
+		mux-1 {
+			groups = "GPIOB_11";
+			function = "gpio_periphs";
+			input-enable;
+		};
+	};
+
 	all_nand_pins: all_nand_pins {
 	mux {
 			groups = "emmc_nand_d0",
@@ -4792,6 +4814,19 @@
 			function = "sdcard";
 			bias-pull-up;
 			drive-strength-microamp = <3000>;
+		};
+	};
+
+	sdcard_sleep_pins: sdcard_sleep_pins {
+		mux {
+			groups = "GPIOC_0",
+				 "GPIOC_1",
+				 "GPIOC_2",
+				 "GPIOC_3",
+				 "GPIOC_4",
+				 "GPIOC_5";
+			function = "gpio_periphs";
+			input-enable;
 		};
 	};
 
@@ -4874,6 +4909,19 @@
 			function = "sdio";
 			bias-pull-up;
 			drive-strength-microamp = <3000>;
+		};
+	};
+
+	sdio_sleep_pins: sdio_sleep_pins {
+		mux {
+			groups = "GPIOX_0",
+				 "GPIOX_1",
+				 "GPIOX_2",
+				 "GPIOX_3",
+				 "GPIOX_4",
+				 "GPIOX_5";
+			function = "gpio_periphs";
+			input-enable;
 		};
 	};
 

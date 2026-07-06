@@ -911,7 +911,7 @@ const struct meson_drm_format_info *__meson_drm_afbc_format_info(u32 format)
 const struct meson_drm_format_info *__meson_drm_gfcd_format_info(u32 format)
 {
 	static const struct meson_drm_format_info formats[] = {
-		{ .format = DRM_FORMAT_RGBA8888,
+		{ .format = DRM_FORMAT_ABGR8888,
 			.gfcd_hw_blkmode_afbc = GFCD_AFBC_BLOCK_MODE_RGBA8888,
 			.gfcd_hw_blkmode_afrc = GFCD_AFRC_BLOCK_MODE_RGBA8888,
 			.alpha_replace = 0 },
@@ -1378,13 +1378,19 @@ static void osd_afbc_config_linear(struct meson_vpu_block *vblk,
 
 	if (!osd->no_afbc_ctrl)
 		osd_mali_unpack_enable(vblk, reg_ops, reg, afbc_en);
-	if (pixel_format == DRM_FORMAT_RGBA1010102 ||
-	    pixel_format == DRM_FORMAT_ARGB2101010 ||
-	    pixel_format == DRM_FORMAT_ABGR2101010 ||
-	    pixel_format == DRM_FORMAT_BGRA1010102)
-		osd_endian_mode(vblk, reg_ops, reg, afbc_en);
-	else
-		osd_endian_mode(vblk, reg_ops, reg, !afbc_en);
+
+	if (osd->no_afbc_ctrl) { /* no mali afbc block */
+		osd_endian_mode(vblk, reg_ops, reg, true);
+	} else { /* mali afbc block exists, and check if it is enabled */
+		if (pixel_format == DRM_FORMAT_RGBA1010102 ||
+			 pixel_format == DRM_FORMAT_ARGB2101010 ||
+			 pixel_format == DRM_FORMAT_ABGR2101010 ||
+			 pixel_format == DRM_FORMAT_BGRA1010102) {
+			osd_endian_mode(vblk, reg_ops, reg, afbc_en);
+		} else {
+			osd_endian_mode(vblk, reg_ops, reg, !afbc_en);
+		}
+	}
 
 	osd_mem_mode(vblk, reg_ops, reg, 1);
 }

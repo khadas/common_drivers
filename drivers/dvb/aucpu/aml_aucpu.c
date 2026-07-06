@@ -260,7 +260,9 @@ static s32 alloc_local_dma_buf(struct device *dev,
 	dma_addr_t dma_addr = 0;
 
 	required = roundup(size, PAGE_SIZE);
-	buf->base = (ulong)kzalloc(required, GFP_KERNEL | GFP_DMA);
+	//buf->base = (ulong)kzalloc(required, GFP_KERNEL | GFP_DMA32);
+	buf->base = (ulong)alloc_pages_exact(required, GFP_KERNEL | GFP_DMA32 | __GFP_ZERO);
+	aucpu_pr(LOG_DEBUG, "buf->base=0x%lx required=0x%x\n", buf->base, required);
 	if (buf->base == 0)
 		return -ENOMEM;
 
@@ -268,11 +270,13 @@ static s32 alloc_local_dma_buf(struct device *dev,
 	dma_addr = dma_map_single(dev, (void *)buf->base, buf->size, dir);
 	if (dma_mapping_error(dev, dma_addr)) {
 		aucpu_pr(LOG_ERROR, "error dma addr 0x%lx\n", (ulong)dma_addr);
-		kfree((void *)buf->base);
+		//kfree((void *)buf->base);
+		free_pages_exact((void *)buf->base, buf->size);
 		buf->size = 0;
 		return -EINVAL;
 	}
 	buf->phys_addr = (ulong)dma_addr;
+	aucpu_pr(LOG_DEBUG, "buf->phys_addr=0x%lx\n", buf->phys_addr);
 	return 0;
 }
 
@@ -384,19 +388,22 @@ static void uninit_Aucpu_local_buf(struct device *dev)
 	if (pctx->dbg_buf.base) {
 		dma_unmap_single(dev, pctx->dbg_buf.phys_addr,
 				 pctx->dbg_buf.size, DMA_FROM_DEVICE);
-		kfree((void *)pctx->dbg_buf.base);
+		//kfree((void *)pctx->dbg_buf.base);
+		free_pages_exact((void *)pctx->dbg_buf.base, pctx->dbg_buf.size);
 		pctx->dbg_buf.base = 0;
 	}
 	if (pctx->t_rpt_buf.base) {
 		dma_unmap_single(dev, pctx->t_rpt_buf.phys_addr,
 				 pctx->t_rpt_buf.size, DMA_FROM_DEVICE);
-		kfree((void *)pctx->t_rpt_buf.base);
+		//kfree((void *)pctx->t_rpt_buf.base);
+		free_pages_exact((void *)pctx->t_rpt_buf.base, pctx->t_rpt_buf.size);
 		pctx->t_rpt_buf.base = 0;
 	}
 	if (pctx->t_upd_buf.base) {
 		dma_unmap_single(dev, pctx->t_upd_buf.phys_addr,
 				 pctx->t_upd_buf.size, DMA_TO_DEVICE);
-		kfree((void *)pctx->t_upd_buf.base);
+		//kfree((void *)pctx->t_upd_buf.base);
+		free_pages_exact((void *)pctx->t_upd_buf.base, pctx->t_upd_buf.size);
 		pctx->t_upd_buf.base = 0;
 	}
 }

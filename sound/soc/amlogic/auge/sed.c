@@ -480,6 +480,10 @@ static int sed_enable_set(struct snd_kcontrol *kcontrol,
 	}
 	if (!sed_p->sed_enable && value == 0)
 		return 0;
+
+	if (sed_p->sed_enable == value)
+		return 0;
+
 	sed_p->sed_enable = value;
 	if (sed_p->sed_enable) {
 		sed_clk_enable(sed_p);
@@ -531,6 +535,10 @@ static int sed_pdm_sample_count_set(struct snd_kcontrol *kcontrol,
 		dev_err(sed_p->dev, "Invalid pdm_sample_cnt value %d\n", value);
 		return 0;
 	}
+
+	if (sed_p->pdm_sample_cnt == value)
+		return 0;
+
 	sed_p->pdm_sample_cnt = value;
 	if (sed_p->sed_enable)
 		pdm_set_channel_ctrl(sed_p->pdm_sample_cnt, 0);
@@ -561,6 +569,7 @@ static int sed_pdm_sample_train_set(struct snd_kcontrol *kcontrol,
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
 	unsigned int value = ucontrol->value.enumerated.item[0];
 	struct sed *sed_p;
+	int old_cnt;
 
 	if (!component) {
 		pr_err("%s: component is null\n", __func__);
@@ -574,9 +583,13 @@ static int sed_pdm_sample_train_set(struct snd_kcontrol *kcontrol,
 		dev_err(sed_p->dev, "Invalid pdm train set enable value %d\n", value);
 		return 0;
 	}
+	old_cnt = sed_p->pdm_sample_cnt;
 	if (sed_p->sed_enable) {
 		sed_p->pdm_sample_cnt = pdm_auto_train_algorithm(0, value,
 					sed_p->max_sample_cnt);
+		if (old_cnt == sed_p->pdm_sample_cnt)
+			return 0;
+
 		pdm_set_channel_ctrl(sed_p->pdm_sample_cnt, 0);
 	}
 	return 0;
@@ -626,6 +639,9 @@ static int sed_mic_rate_set(struct snd_kcontrol *kcontrol,
 		return 0;
 	if (value > 2)
 		pr_err("%s: Invalid value %d\n", __func__, value);
+	if (sed_p->mic_rate == value)
+		return 0;
+
 	sed_p->mic_rate = value;
 
 	if (sed_p->mic_rate == MIC_16K)
@@ -682,6 +698,9 @@ static int sed_mic_suspend_type_set(struct snd_kcontrol *kcontrol,
 
 	if (value > 2)
 		pr_err("%s: Invalid value %d\n", __func__, value);
+	if (sed_p->suspend_type == value)
+		return 0;
+
 	sed_p->suspend_type = value;
 
 	return 0;
@@ -729,6 +748,9 @@ static int sed_mic_source_type_set(struct snd_kcontrol *kcontrol,
 		return 0;
 	if (value > 2)
 		pr_err("%s: Invalid value %d\n", __func__, value);
+	if (sed_p->sed_source == value)
+		return 0;
+
 	sed_p->sed_source = value;
 	if (sed_p->sed_source == 0) {
 		sed_p->mic_src = sed_p->pdm_src;
@@ -764,6 +786,7 @@ static int sed_channel_set_enum(struct snd_kcontrol *kcontrol,
 {
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
 	struct sed *sed_p;
+	unsigned int value = ucontrol->value.enumerated.item[0];
 
 	if (!component) {
 		pr_err("%s: component is null\n", __func__);
@@ -774,7 +797,10 @@ static int sed_channel_set_enum(struct snd_kcontrol *kcontrol,
 	if (!sed_p)
 		return 0;
 
-	sed_p->channel = ucontrol->value.enumerated.item[0];
+	if (sed_p->channel == value)
+		return 0;
+
+	sed_p->channel = value;
 
 	return 0;
 }

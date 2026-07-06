@@ -8,6 +8,8 @@
 
 #include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_log.h>
 
+extern unsigned int __dptx_debug;
+
 #define DPTX_ERROR(fmt, ...)							\
 	__dptx_err(fmt, ##__VA_ARGS__)
 

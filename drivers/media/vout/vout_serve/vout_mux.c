@@ -64,7 +64,7 @@ static void vout_meas_ctrl_init_dft(struct platform_device *pdev, struct vout_mu
 	clk_set_rate(vdata->msr_clk, vdin_meas_clk_val);
 	clk_prepare_enable(vdata->msr_clk);
 	clk_msr_val = clk_get_rate(vdata->msr_clk);
-	VOUTPR("%s: vdin_meas_clk %dHZ\n", __func__, clk_msr_val);
+	VOUTDBG("%s: vdin_meas_clk %dHZ\n", __func__, clk_msr_val);
 
 	vout_vcbus_write(VPP_VDO_MEAS_CTRL, 0);
 	vout_vdo_meas_init = 1;
@@ -647,7 +647,7 @@ static int vout_mux_probe(struct platform_device *pdev)
 	if (vout_mux_data->msr_ctrl_init)
 		vout_mux_data->msr_ctrl_init(pdev, vout_mux_data);
 
-	VOUTPR("%s OK\n", __func__);
+	VOUTDBG("vout mux probe OK\n");
 
 	return 0;
 }

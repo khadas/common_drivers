@@ -1088,10 +1088,10 @@ __setup("vout2=", get_vout2_init_mode);
 
 static int get_connector1_type(char *str)
 {
-	if (str)
+	if (str && *str) {
 		sprintf(connector1_type, "%s", str);
-
-	VOUTPR("connector1_type: %s\n", connector1_type);
+		VOUTPR("connector1_type: %s\n", connector1_type);
+	}
 	return 1;
 }
 

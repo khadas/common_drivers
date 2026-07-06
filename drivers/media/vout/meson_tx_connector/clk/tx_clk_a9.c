@@ -31,7 +31,8 @@ static void tx_vid_pll_pix_div_set(struct meson_tx_clk *tx_clk, u8 pll_idx, u8 d
 	if (!tx_clk)
 		return;
 	if (div > 128) {
-		pr_err("meson_tx_clk pixel pll div(%d) not supported\n", div);
+		TX_ERROR(&tx_clk->tx_dev->tx_log, "meson_tx_clk pixel pll div(%d) not supported\n",
+					div);
 		return;
 	}
 
@@ -39,7 +40,7 @@ static void tx_vid_pll_pix_div_set(struct meson_tx_clk *tx_clk, u8 pll_idx, u8 d
 	 * ANACTRL_TCON_PLL2_CNTLx(pixel_pll0) is same as ANACTRL_TCON_PLL3_CNTLx(pixel_pll1)
 	 */
 	if (pll_idx > 1) {
-		pr_err("%d exceed a9 pixel pll index(0/1)\n", pll_idx);
+		TX_ERROR(&tx_clk->tx_dev->tx_log, "%d exceed a9 pixel pll index(0/1)\n", pll_idx);
 		return;
 	} else if (pll_idx == 1) {
 		pll_ctrl0_reg = ANACTRL_TCON_PLL3_CNTL0;
@@ -87,8 +88,10 @@ static void tx_vid_pll_pix_div_set(struct meson_tx_clk *tx_clk, u8 pll_idx, u8 d
 		div = 1;
 	}
 
-	tx_clk_set_reg_bits(tx_clk->reg_io_base[ANACTRL_REG], pll_ctrl0_reg, pll_od1, 19, 3);
-	tx_clk_set_reg_bits(tx_clk->reg_io_base[ANACTRL_REG], pll_ctrl0_reg, pll_od2, 22, 2);
+	tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[ANACTRL_REG],
+					pll_ctrl0_reg, pll_od1, 19, 3);
+	tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[ANACTRL_REG],
+					pll_ctrl0_reg, pll_od2, 22, 2);
 }
 
 static int wait_for_pll_lock(struct meson_tx_clk *tx_clk, u32 st_reg, u8 lock_bit, u32 loop_cnt)
@@ -101,8 +104,9 @@ static int wait_for_pll_lock(struct meson_tx_clk *tx_clk, u32 st_reg, u8 lock_bi
 
 	while (cnt > 0) {
 		usleep_range(50, 60);
-		st = (tx_clk_read_reg(tx_clk->reg_io_base[ANACTRL_REG], st_reg) >> lock_bit) & 0x1;
-		if (st == 0x1)
+		st = (tx_clk_read_reg(tx_clk, tx_clk->reg_io_base[ANACTRL_REG], st_reg) >> lock_bit)
+				& BIT(0);
+		if (st)
 			break;
 		cnt--;
 	}
@@ -110,7 +114,8 @@ static int wait_for_pll_lock(struct meson_tx_clk *tx_clk, u32 st_reg, u8 lock_bi
 		return -1;
 
 	if (cnt < loop_cnt)
-		pr_info("warning: pll[0x%x] lock retry %d times\n", st_reg, loop_cnt - cnt);
+		TX_INFO(&tx_clk->tx_dev->tx_log, "warning: pll[0x%x] lock retry %d times\n",
+				st_reg, loop_cnt - cnt);
 
 	return 0;
 }
@@ -136,7 +141,8 @@ static int tx_clk_set_tcon_pll(struct meson_tx_clk *tx_clk, u8 pll_idx,  u32 clk
 	if (!tx_clk)
 		return -1;
 	if (clk_feq < PIXEL_PLL_VCO_MIN || clk_feq > PIXEL_PLL_VCO_MAX) {
-		pr_err("meson_tx_clk/a9: pixel clk_feq %d is out of VCO range (%d ~ %d)\n",
+		TX_ERROR(&tx_clk->tx_dev->tx_log,
+			"meson_tx_clk/a9: pixel clk_feq %d is out of VCO range (%d ~ %d)\n",
 			clk_feq, PIXEL_PLL_VCO_MIN, PIXEL_PLL_VCO_MAX);
 		return -1;
 	}
@@ -145,7 +151,7 @@ static int tx_clk_set_tcon_pll(struct meson_tx_clk *tx_clk, u8 pll_idx,  u32 clk
 	 * ANACTRL_TCON_PLL2_CNTLx(pixel_pll0) is same as ANACTRL_TCON_PLL3_CNTLx(pixel_pll1)
 	 */
 	if (pll_idx > 1) {
-		pr_err("%d exceed a9 pixel pll index(0/1)\n", pll_idx);
+		TX_ERROR(&tx_clk->tx_dev->tx_log, "%d exceed a9 pixel pll index(0/1)\n", pll_idx);
 		return -1;
 	} else if (pll_idx == 1) {
 		pll_ctrl0_reg = ANACTRL_TCON_PLL3_CNTL0;
@@ -190,14 +196,14 @@ static int tx_clk_set_tcon_pll(struct meson_tx_clk *tx_clk, u8 pll_idx,  u32 clk
 		(0x1 << 13) |
 		(0x0 << 9) |
 		(pll_m << 0);
-	tx_clk_write_reg(tx_clk->reg_io_base[ANACTRL_REG], pll_ctrl0_reg, tmp);
+	tx_clk_write_reg(tx_clk, tx_clk->reg_io_base[ANACTRL_REG], pll_ctrl0_reg, tmp);
 
 	tmp = (0x1 << 28) |
 		(0x0 << 26) |
 		(0x5 << 22) |
 		(0x1 << 19) |
 		(pll_frac << 0);
-	tx_clk_write_reg(tx_clk->reg_io_base[ANACTRL_REG], pll_ctrl1_reg, tmp);
+	tx_clk_write_reg(tx_clk, tx_clk->reg_io_base[ANACTRL_REG], pll_ctrl1_reg, tmp);
 
 	tmp = (0x1 << 31) |
 		(0x1 << 30) |
@@ -216,22 +222,23 @@ static int tx_clk_set_tcon_pll(struct meson_tx_clk *tx_clk, u8 pll_idx,  u32 clk
 		(0x1 << 5) |
 		(0x1 << 4) |
 		(0 << 0);
-	tx_clk_write_reg(tx_clk->reg_io_base[ANACTRL_REG], pll_ctrl2_reg, tmp);
+	tx_clk_write_reg(tx_clk, tx_clk->reg_io_base[ANACTRL_REG], pll_ctrl2_reg, tmp);
 
 	usleep_range(8, 12);
 	/* [28] pll enable */
-	tx_clk_set_reg_bits(tx_clk->reg_io_base[ANACTRL_REG], pll_ctrl0_reg, 1, 28, 1);
+	tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[ANACTRL_REG], pll_ctrl0_reg, 1, 28, 1);
 	usleep_range(8, 12);
 	/* [29] pll reset_n for sdm_div release reset */
-	tx_clk_set_reg_bits(tx_clk->reg_io_base[ANACTRL_REG], pll_ctrl0_reg, 1, 29, 1);
+	tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[ANACTRL_REG], pll_ctrl0_reg, 1, 29, 1);
 	usleep_range(45, 55);
 	/* [30] pll lock reset_n */
-	tx_clk_set_reg_bits(tx_clk->reg_io_base[ANACTRL_REG], pll_ctrl0_reg, 1, 30, 1);
+	tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[ANACTRL_REG], pll_ctrl0_reg, 1, 30, 1);
 	usleep_range(75, 85);
 
 	/* bit31 lock bit, retry lock loop cnt: 10 */
 	if (wait_for_pll_lock(tx_clk, pll_sts_reg, 31, 10) < 0)
-		pr_err("meson_tx_connector: video pixel_pll%d unlock!\n", pll_idx);
+		TX_ERROR(&tx_clk->tx_dev->tx_log, "meson_tx_connector: video pixel_pll%d unlock!\n",
+				pll_idx);
 	return 0;
 }
 
@@ -251,12 +258,13 @@ static int tx_pixel_pll_set_a9(struct meson_tx_clk *tx_clk,
 	u32 vco_clk_tmp = vco_clk;
 
 	if (!tx_clk) {
-		pr_err("%s NULL tx_clk\n", __func__);
+		pr_err("tx pixel pll set NULL tx_clk\n");
 		return -EINVAL;
 	}
 
-	pr_info("clk_type: %d, pixel_pll_idx: %d, vco_clk: %d, crt_video_clk: %d\n",
-		clk_type, pll_idx, vco_clk, clk_to_crt_video);
+	TX_INFO(&tx_clk->tx_dev->tx_log,
+			"clk_type: %d, pixel_pll_idx: %d, vco_clk: %d, crt_video_clk: %d\n",
+			clk_type, pll_idx, vco_clk, clk_to_crt_video);
 
 	div = DIV_ROUND_CLOSEST_ULL(vco_clk_tmp, clk_to_crt_video);
 
@@ -273,14 +281,14 @@ static int tx_pixel_pll_set_a9(struct meson_tx_clk *tx_clk,
 	} while (div <= 128);
 
 	if (div > 128) {
-		pr_err("divider(%d) for pixel pll OD abnormal!\n", div);
+		TX_ERROR(&tx_clk->tx_dev->tx_log, "divider(%d) for pixel pll OD abnormal!\n", div);
 		return -1;
 	}
 	if (clk_type == CLK_DPTX) {
 		tx_clk_set_tcon_pll(tx_clk, pll_idx, vco_clk_tmp);
 		tx_vid_pll_pix_div_set(tx_clk, pll_idx, div);
 	} else {
-		pr_err("only for dptx PLL!\n");
+		TX_ERROR(&tx_clk->tx_dev->tx_log, "only for dptx PLL!\n");
 	}
 	return 0;
 }
@@ -292,7 +300,7 @@ static int tx_pixel_pll_disable_a9(struct meson_tx_clk *tx_clk, enum tx_clk_type
 	u32 pll_idx = 0;
 
 	if (!tx_clk) {
-		pr_err("%s NULL tx_clk\n", __func__);
+		pr_err("tx pixel pll disable NULL tx_clk\n");
 		return -EINVAL;
 	}
 
@@ -304,7 +312,7 @@ static int tx_pixel_pll_disable_a9(struct meson_tx_clk *tx_clk, enum tx_clk_type
 	pll_idx = clk_cfg->clk_div_path & BIT(0);
 
 	if (pll_idx > 1) {
-		pr_err("%d exceed a9 pixel pll index(0/1)\n", pll_idx);
+		TX_ERROR(&tx_clk->tx_dev->tx_log, "%d exceed a9 pixel pll index(0/1)\n", pll_idx);
 		return -1;
 	} else if (pll_idx == 1) {
 		pll_ctrl0_reg = ANACTRL_TCON_PLL3_CNTL0;
@@ -313,7 +321,7 @@ static int tx_pixel_pll_disable_a9(struct meson_tx_clk *tx_clk, enum tx_clk_type
 	}
 
 	/* disable pll & set reset pll */
-	tx_clk_set_reg_bits(tx_clk->reg_io_base[ANACTRL_REG], pll_ctrl0_reg, 0, 28, 3);
+	tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[ANACTRL_REG], pll_ctrl0_reg, 0, 28, 3);
 	return 0;
 }
 
@@ -330,21 +338,20 @@ static int tx_phy_clk_set_a9(struct meson_tx_clk *tx_clk, enum tx_clk_type clk_t
 			     u32 clk_todig_phy)
 {
 	if (!tx_clk) {
-		pr_err("%s NULL tx_clk\n", __func__);
+		pr_err("tx phy clk set NULL tx_clk\n");
 		return -EINVAL;
 	}
-	pr_info("%s TODO\n", __func__);
+
 	return 0;
 }
 
 static int tx_phy_clk_disable_a9(struct meson_tx_clk *tx_clk, enum tx_clk_type clk_type)
 {
 	if (!tx_clk) {
-		pr_err("%s NULL tx_clk\n", __func__);
+		pr_err("tx phy clk disable NULL tx_clk\n");
 		return -EINVAL;
 	}
 
-	pr_info("%s TODO\n", __func__);
 	return 0;
 }
 
@@ -381,11 +388,11 @@ static int tx_crt_video_clk_set_a9(struct meson_tx_clk *tx_clk,
 	u8 clk_div = 1;
 
 	if (!tx_clk) {
-		pr_err("%s NULL tx_clk\n", __func__);
+		pr_err("crt video clk set NULL tx_clk\n");
 		return -EINVAL;
 	}
 	if (crt_video_clk_out == 0) {
-		pr_err("%s crt_video_clk_out invalid\n", __func__);
+		TX_ERROR(&tx_clk->tx_dev->tx_log, "crt_video_clk_out invalid\n");
 		return -EINVAL;
 	}
 
@@ -397,19 +404,19 @@ static int tx_crt_video_clk_set_a9(struct meson_tx_clk *tx_clk,
 		clk_src = 1;
 		/* path/div set for V1 */
 		/* bit[19]: disable clk_div0 */
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG],
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG],
 			CLKCTRL_VID_CLK_CTRL, 0, 19, 1);
 		/* bit[18:16]: cntl_clk_in_sel */
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG],
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG],
 			CLKCTRL_VID_CLK_CTRL, clk_src, 16, 3);
 		/* bit[7:0]: cntl_xd0 */
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG],
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG],
 			CLKCTRL_VID_CLK_DIV, clk_div - 1, 0, 8);
 		/* bit[19]: enable clk_div0 */
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG],
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG],
 			CLKCTRL_VID_CLK_CTRL, 1, 19, 1);
 		/* bit[0]: enable v1 div1 */
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG],
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG],
 			CLKCTRL_VID_CLK_CTRL, 1, 0, 1);
 	} else if (vclk_sel == 1) {
 		/* step1: set crt_video_clk source and divider */
@@ -417,22 +424,22 @@ static int tx_crt_video_clk_set_a9(struct meson_tx_clk *tx_clk,
 		clk_src = 3;
 		/* path/div set for V2 */
 		/* bit[19]: disable clk_div0 */
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG],
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG],
 			CLKCTRL_VIID_CLK_CTRL, 0, 19, 1);
 		/* bit[18:16]: cntl_clk_in_sel */
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG],
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG],
 			CLKCTRL_VIID_CLK_CTRL, clk_src, 16, 3);
 		/* bit[7:0]: cntl_xd0 */
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG],
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG],
 			CLKCTRL_VIID_CLK_DIV, clk_div - 1, 0, 8);
 		/* bit[19]: enable clk_div0 */
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG],
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG],
 			CLKCTRL_VIID_CLK_CTRL, 1, 19, 1);
 		/* v2 div1 enable */
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG],
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG],
 			CLKCTRL_VIID_CLK_CTRL, 1, 0, 1);
 	} else {
-		pr_err("%s invalid vclk_sel(%d)\n", __func__, vclk_sel);
+		TX_ERROR(&tx_clk->tx_dev->tx_log, "invalid vclk_sel(%d)\n", vclk_sel);
 		return -EINVAL;
 	}
 	return 0;
@@ -442,28 +449,28 @@ static int tx_crt_video_clk_set_a9(struct meson_tx_clk *tx_clk,
 static int tx_crt_video_clk_disable_a9(struct meson_tx_clk *tx_clk, u8 vclk_sel)
 {
 	if (!tx_clk) {
-		pr_err("%s NULL tx_clk\n", __func__);
+		pr_err("crt video clk disable NULL tx_clk\n");
 		return -EINVAL;
 	}
 
 	if (vclk_sel == 0) {
 		/* path/div set for V1 */
 		/* bit[19]: disable clk_div0 */
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG],
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG],
 			CLKCTRL_VID_CLK_CTRL, 0, 19, 1);
 		/* bit[0]: v1 div1 disable */
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG],
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG],
 			CLKCTRL_VID_CLK_CTRL, 0, 0, 1);
 	} else if (vclk_sel == 1) {
 		/* path/div set for V2 */
 		/* bit[19]: disable clk_div0 */
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG],
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG],
 			CLKCTRL_VIID_CLK_CTRL, 0, 19, 1);
 		/* bit[0]: v2 div1 disable */
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG],
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG],
 			CLKCTRL_VIID_CLK_CTRL, 0, 0, 1);
 	} else {
-		pr_err("%s invalid vclk_sel(%d)\n", __func__, vclk_sel);
+		TX_ERROR(&tx_clk->tx_dev->tx_log, " invalid vclk_sel(%d)\n", vclk_sel);
 		return -EINVAL;
 	}
 	return 0;
@@ -482,12 +489,12 @@ static int tx_venc_clk_set_a9(struct meson_tx_clk *tx_clk,
 	u8 vclk_sel = clk_div_path & BIT(0);
 
 	if (!tx_clk) {
-		pr_err("%s NULL tx_clk\n", __func__);
+		pr_err("venc clk set NULL tx_clk\n");
 		return -EINVAL;
 	}
 
 	if (venc_clk == 0) {
-		pr_err("%s venc_clk invalid\n", __func__);
+		TX_ERROR(&tx_clk->tx_dev->tx_log, "venc_clk invalid\n");
 		return -EINVAL;
 	}
 
@@ -502,24 +509,25 @@ static int tx_venc_clk_set_a9(struct meson_tx_clk *tx_clk,
 		venc_clk_div_offset = 0;
 		break;
 	default:
-		pr_err("%s crt_video_clk_out(%d)/venc_clk(%d) ratio invalid\n",
-			__func__, crt_video_clk_out, venc_clk);
+		TX_ERROR(&tx_clk->tx_dev->tx_log,
+				"crt_video_clk_out(%d)/venc_clk(%d) ratio invalid\n",
+				crt_video_clk_out, venc_clk);
 		return -EINVAL;
 	}
 
 	if (vclk_sel == 0) {
 		/* V1 enc0 sel div1 */
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG],
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG],
 			CLKCTRL_VIID_CLK_DIV, venc_clk_div_offset, 12, 4);
 		/* bit[10] enable enc0 */
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG],
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG],
 			CLKCTRL_VID_CLK_CTRL2, 1, 10, 1);
 	} else if (vclk_sel == 1) {
 		/* V2 enc1 sel div1 */
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG],
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG],
 			CLKCTRL_VIID_CLK_DIV, 8 + venc_clk_div_offset, 8, 4);
 		/* [11] enable enc1 */
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG],
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG],
 			CLKCTRL_VID_CLK_CTRL2, 1, 11, 1);
 	}
 
@@ -540,12 +548,12 @@ static int tx_pixel_clk_set_a9(struct meson_tx_clk *tx_clk,
 	u8 pixel_clk_div_offset = 0;
 
 	if (!tx_clk) {
-		pr_err("%s NULL tx_clk\n", __func__);
+		pr_err("pixel clk set NULL tx_clk\n");
 		return -EINVAL;
 	}
 
 	if (pixel_clk == 0) {
-		pr_err("%s pixel clk invalid\n", __func__);
+		TX_ERROR(&tx_clk->tx_dev->tx_log, "pixel_clk invalid\n");
 		return -EINVAL;
 	}
 
@@ -560,37 +568,38 @@ static int tx_pixel_clk_set_a9(struct meson_tx_clk *tx_clk,
 		pixel_clk_div_offset = 0;
 		break;
 	default:
-		pr_err("%s crt_video_clk_out(%d)/pixel_clk(%d) ratio invalid\n",
-			__func__, crt_video_clk_out, pixel_clk);
+		TX_ERROR(&tx_clk->tx_dev->tx_log,
+				"crt_video_clk_out(%d)/pixel_clk(%d) ratio invalid\n",
+				crt_video_clk_out, pixel_clk);
 		return -EINVAL;
 	}
 
 	/* crt_video_clk to hdmi_if */
 	if (hdmi_if_idx == 0) {
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG], CLKCTRL_HDMI_CLK_CTRL,
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG], CLKCTRL_HDMI_CLK_CTRL,
 			vclk_sel == 0 ? 0 + pixel_clk_div_offset : 8 + pixel_clk_div_offset, 16, 4);
 		/* fe0 sel div0 always */
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG],
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG],
 			CLKCTRL_HDMI_CLK_CTRL,
 			vclk_sel == 0 ? 0 : 8, 20, 4);
 		/* bit[5] enable pix0 */
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG],
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG],
 			CLKCTRL_VID_CLK_CTRL2, 1, 5, 1);
 		/* [9] enable fe0 */
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG],
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG],
 			CLKCTRL_VID_CLK_CTRL2, 1, 9, 1);
 	} else if (hdmi_if_idx == 1) {
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG], CLKCTRL_HDMI_CLK_CTRL,
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG], CLKCTRL_HDMI_CLK_CTRL,
 			vclk_sel == 0 ? 0 + pixel_clk_div_offset : 8 + pixel_clk_div_offset, 24, 4);
 		/* fe0 sel div0 always */
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG],
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG],
 			CLKCTRL_HDMI_CLK_CTRL,
 			vclk_sel == 0 ? 0 : 8, 28, 4);
 		/* bit[5] enable pix0 */
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG],
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG],
 			CLKCTRL_VID_CLK_CTRL2, 1, 12, 1);
 		/* [9] enable fe0 */
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG],
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG],
 			CLKCTRL_VID_CLK_CTRL2, 1, 13, 1);
 	}
 
@@ -601,18 +610,18 @@ static int tx_pixel_clk_set_a9(struct meson_tx_clk *tx_clk,
 static int tx_venc_clk_gate_a9(struct meson_tx_clk *tx_clk, u8 venc_idx, bool en)
 {
 	if (!tx_clk) {
-		pr_err("%s NULL tx_clk\n", __func__);
+		pr_err("venc clk gate NULL tx_clk\n");
 		return -EINVAL;
 	}
 
 	if (venc_idx == 0)
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG],
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG],
 			CLKCTRL_VID_CLK_CTRL2, en, 10, 1);
 	else if (venc_idx == 1)
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG],
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG],
 			CLKCTRL_VID_CLK_CTRL2, en, 11, 1);
 	else
-		pr_err("%s invalid venc_idx: %d\n", __func__, venc_idx);
+		TX_ERROR(&tx_clk->tx_dev->tx_log, "invalid venc_idx: %d\n", venc_idx);
 
 	return 0;
 }
@@ -621,26 +630,26 @@ static int tx_venc_clk_gate_a9(struct meson_tx_clk *tx_clk, u8 venc_idx, bool en
 static int tx_pixel_clk_gate_a9(struct meson_tx_clk *tx_clk, u8 hdmi_if_idx, bool en)
 {
 	if (!tx_clk) {
-		pr_err("%s NULL tx_clk\n", __func__);
+		pr_err("pixel clk gate NULL tx_clk\n");
 		return -EINVAL;
 	}
 
 	if (hdmi_if_idx == 0) {
 		/* bit[5] enable pix0 */
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG],
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG],
 			CLKCTRL_VID_CLK_CTRL2, en, 5, 1);
 		/* bit[9] enable fe0 */
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG],
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG],
 			CLKCTRL_VID_CLK_CTRL2, en, 9, 1);
 	} else if (hdmi_if_idx == 1) {
 		/* bit[12] enable pix1 */
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG],
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG],
 			CLKCTRL_VID_CLK_CTRL2, en, 12, 1);
 		/* bit[13] enable fe1 */
-		tx_clk_set_reg_bits(tx_clk->reg_io_base[CLKCTRL_REG],
+		tx_clk_set_reg_bits(tx_clk, tx_clk->reg_io_base[CLKCTRL_REG],
 			CLKCTRL_VID_CLK_CTRL2, en, 13, 1);
 	} else {
-		pr_err("%s invalid hdmi_if_idx: %d\n", __func__, hdmi_if_idx);
+		TX_ERROR(&tx_clk->tx_dev->tx_log, "invalid hdmi_if_idx: %d\n", hdmi_if_idx);
 	}
 
 	return 0;
@@ -653,7 +662,7 @@ int tx_bulk_clk_set_a9(struct meson_tx_clk *tx_clk, u32 clk_mask)
 	u8 venc_idx = 0;
 
 	if (!tx_clk) {
-		pr_err("%s NULL tx_clk\n", __func__);
+		pr_err("bulk clk set NULL tx_clk\n");
 		return -EINVAL;
 	}
 
@@ -696,7 +705,7 @@ int tx_bulk_clk_disable_a9(struct meson_tx_clk *tx_clk, u32 clk_mask)
 	struct meson_tx_clk_data *clk_cfg = NULL;
 
 	if (!tx_clk) {
-		pr_err("%s NULL tx_clk\n", __func__);
+		pr_err("bulk clk disable NULL tx_clk\n");
 		return -EINVAL;
 	}
 

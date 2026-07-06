@@ -505,6 +505,7 @@ static int dptx_probe(struct platform_device *pdev)
 		goto meson_tx_probe_clk_fail;
 	}
 	meson_tx_hw_setup_clk(tx_hw, tx_clk);
+	meson_tx_clk_init(tx_dev, tx_clk);
 
 	dptx_hdcp_init(tx_comm);
 	dev_set_drvdata(device, tx_comm);

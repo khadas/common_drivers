@@ -9,6 +9,7 @@
 #include <linux/types.h>
 #include <linux/mutex_types.h>
 #include <linux/kernel.h>
+#include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_dev.h>
 
 #define PIXEL_PLL_MASK BIT(0)
 #define PIXEL_CLK_MASK BIT(1)
@@ -54,6 +55,7 @@ struct meson_tx_clk {
 	struct mutex clk_set_mutex;
 	const struct meson_tx_clk_ops *tx_clk_ops;
 	struct meson_tx_clk_data tx_clk_cfg;
+	struct meson_tx_dev *tx_dev;
 };
 
 struct meson_tx_clk_ops {
@@ -63,5 +65,6 @@ struct meson_tx_clk_ops {
 
 int meson_tx_clk_set(struct meson_tx_clk *tx_clk, u32 clk_mask);
 int meson_tx_clk_disable(struct meson_tx_clk *tx_clk, u32 clk_mask);
+void meson_tx_clk_init(struct meson_tx_dev *tx_dev, struct meson_tx_clk *tx_clk);
 
 #endif

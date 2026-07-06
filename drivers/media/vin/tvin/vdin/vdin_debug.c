@@ -5565,13 +5565,8 @@ static ssize_t dts_config_store(struct device *dev,
 		}
 	} else if (!strcmp(parm[0], "game_mode_switch_frames")) {
 		if (parm[1] && (kstrtouint(parm[1], 0, &temp) == 0)) {
+			devp->debug.switch_frames = temp;
 			devp->dts_config.game_mode_switch_frames = temp;
-		} else {
-			err = -EINVAL;
-			goto error;
-		}
-	} else if (!strcmp(parm[0], "game_mode_phlock_switch_frames")) {
-		if (parm[1] && (kstrtouint(parm[1], 0, &temp) == 0)) {
 			devp->dts_config.game_mode_phlock_switch_frames = temp;
 		} else {
 			err = -EINVAL;

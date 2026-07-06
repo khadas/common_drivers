@@ -1721,10 +1721,10 @@
 	enc_idx = <0>;
 };
 
-//&edptx {
-//	status = "disabled";
-//	pxp_mode = <0>;
-//};
+&dptx_core {
+	status = "okay";
+	pxp_mode = <0>;
+};
 
 &lcd {
 	status = "okay";

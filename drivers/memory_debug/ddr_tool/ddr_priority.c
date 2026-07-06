@@ -3170,8 +3170,8 @@ static struct demod_priority demod_t6x __initdata = {
 
 static struct demux_priority demux_t6x __initdata = {
 	.port_id = 36,
-	.allow_access = 0,
-	.reg = ((0x0434 << 2) + 0xfe444000),
+	.allow_access = 1,
+	.reg = ((0x042e << 2) + 0xfe444000),
 	.w_bit_s = 18,
 	.r_bit_s = 16,
 	.w_width = 0x3,

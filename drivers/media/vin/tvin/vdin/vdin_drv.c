@@ -115,7 +115,7 @@ struct vdin_set_canvas_addr_s vdin_set_canvas_addr[VDIN_CANVAS_MAX_CNT];
 struct vdin_set_canvas_addr_s vdin_set_canvas_addr_sub[VDIN_CANVAS_MAX_CNT];
 static DECLARE_WAIT_QUEUE_HEAD(vframe_waitq);
 
-static int phase_lock_flag;
+static unsigned int phase_lock_flag;
 
 unsigned int max_ignore_frame_cnt = 2;
 unsigned int skip_frame_debug;
@@ -985,6 +985,8 @@ static bool vdin_is_vlock_locked(struct vdin_dev_s *devp)
 
 static void vdin_game_mode_transfer(struct vdin_dev_s *devp)
 {
+	unsigned int steps = 0;
+
 	if (!devp->game_mode || devp->vdin_function_sel & VDIN_GAME_NOT_TANSFER)
 		return;
 
@@ -994,10 +996,13 @@ static void vdin_game_mode_transfer(struct vdin_dev_s *devp)
 	if (cpu_after_eq(MESON_CPU_MAJOR_ID_TL1)) {
 		if (devp->game_mode & VDIN_GAME_MODE_SWITCH_EN) {
 			vdin_game_mode_dynamic_check(devp);
-			/* phase unlock state, wait ph lock*/
-			/* make sure phase lock for next few frames */
+			/* make sure phase lock(5s) */
+			if (devp->prop.fps && devp->parm.info.fps) /* vrr case */
+				steps = max(1U, devp->parm.info.fps / devp->prop.fps);
+			else
+				steps = 1;
 			if (vdin_is_vlock_locked(devp))
-				phase_lock_flag++;
+				phase_lock_flag += steps;
 			else
 				phase_lock_flag = 0;
 			if ((phase_lock_flag >= devp->dts_config.game_mode_phlock_switch_frames &&
@@ -1039,9 +1044,9 @@ static void vdin_game_mode_transfer(struct vdin_dev_s *devp)
 				}
 				phase_lock_flag = 0;
 				if (devp->debug.vdin_isr_monitor & VDIN_ISR_MONITOR_GAME)
-					pr_info("switch to game mode 0x%x, frame_cnt=%d in fps:%d out fps:%d\n",
-						devp->game_mode,
-						devp->frame_cnt, devp->vdin_std_duration,
+					pr_info("game 0x%x, lock:%d,%d. fps:%d %d\n",
+						devp->game_mode, phase_lock_flag, steps,
+						devp->vdin_std_duration,
 						devp->vinfo_std_duration);
 			}
 		} else {
@@ -1851,6 +1856,16 @@ static void vdin_start_param_init(struct vdin_dev_s *devp)
 	devp->frame_cnt = 0;
 	devp->put_frame_cnt = 0;
 	phase_lock_flag = 0;
+	/* vrr lock default:5 seconds */
+	devp->dts_config.game_mode_switch_frames = devp->parm.info.fps ?
+		devp->parm.info.fps * 5 : 10;
+	/* vlock default:60 times */
+	devp->dts_config.game_mode_phlock_switch_frames = 60;
+	if (devp->debug.switch_frames) {
+		devp->dts_config.game_mode_switch_frames = devp->debug.switch_frames;
+		devp->dts_config.game_mode_phlock_switch_frames = devp->debug.switch_frames;
+	}
+
 	devp->ignore_frames = max_ignore_frame_cnt;
 	if (devp->parm.info.fps)
 		devp->vs_time_stamp = devp->msr_clk_val / devp->parm.info.fps;
@@ -8126,8 +8141,6 @@ static void vdin_get_dts_config(struct vdin_dev_s *devp,
 	devp->dts_config.vdin_get_prop_in_sm_en = true;
 	devp->dts_config.canvas_config_mode = 2;
 	devp->dts_config.viu_hw_irq = 1;
-	devp->dts_config.game_mode_switch_frames = 300;
-	devp->dts_config.game_mode_phlock_switch_frames = 300;
 	devp->dts_config.vdin_vrr_switch_cnt = 3;
 	devp->dts_config.sct_cache_size = 192;
 	devp->dts_config.vdin_re_config = (RE_CONFIG_DV_EN | RE_CONFIG_HDR_EN);

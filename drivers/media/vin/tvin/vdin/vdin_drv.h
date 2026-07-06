@@ -792,6 +792,7 @@ struct vdin_debug_s {
 	bool a9_debug_onoff;//todo dbg_set
 	unsigned int vdin_stop_mif_cnt;
 	unsigned int dbg_fr_drop_ctl;
+	unsigned int switch_frames;
 };
 
 struct vdin_dv_s {
@@ -887,7 +888,7 @@ struct vdin_dts_config_s {
 	bool vdin_get_prop_in_sm_en;
 	bool viu_hw_irq;
 	int game_mode_switch_frames;
-	int game_mode_phlock_switch_frames; /*min num is 5 by 1080p60hz input test*/
+	int game_mode_phlock_switch_frames;
 	unsigned int vdin_vrr_switch_cnt;
 	int sct_cache_size;
 	u32 vdin_re_config;

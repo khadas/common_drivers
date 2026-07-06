@@ -1668,12 +1668,14 @@ int meson_nand_block_isbad(struct mtd_info *mtd, loff_t offs)
 		if (block_status == NAND_BLOCK_BAD) {
 			pr_err("NAND bbt detect Bad block at %llx\n",
 				(u64)offs);
+			nand_release_device(chip);
 			return true;
 		}
 
 		if (block_status == NAND_FACTORY_BAD) {
 			pr_err("NAND bbt detect factory Bad block at %llx\n",
 				(u64)offs);
+			nand_release_device(chip);
 			return true;
 		}
 	}

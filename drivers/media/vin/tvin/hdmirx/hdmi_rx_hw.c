@@ -3381,12 +3381,9 @@ int rx_set_port_hpd(u8 port_id, bool val)
 	if (port_id < rx_info.port_num) {
 		if (val != hdmirx_rd_bits_top_common(TOP_HPD_PWR5V, _BIT(port_id))) {
 			rx_pr("set_port_hpd, port:%d, val:%d\n", port_id, val);
-		} else if (port_id == rx_info.arc_port &&
-			rx[port_id].state == FSM_HPD_HIGH) {
-			/* rx sense was set to 0 when plugout for power consumption,
-			 * need to set to 1 in ths state HPD_HIGH,otherwise there's no cable clk
-			 */
+		} else if (val) {
 			rx_set_term_value(port_id, 1);
+			rx_pr("earc ---------!!!!, port:%d, val:%d\n", port_id, val);
 			return -1;
 		} else {
 			return -1;

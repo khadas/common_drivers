@@ -74,8 +74,7 @@ void aml_bl_set_bl_state(u8 bl_idx, u8 state)
 	if (bl_idx >= BL_MAX_DRV)
 		return;
 	BLPR(bl_idx, "%s set %u", __func__, state);
-	if (state)
-		bl_boot_state[bl_idx] = 1;
+	bl_boot_state[bl_idx] = state;
 }
 
 static int aml_bl_check_driver(struct aml_bl_drv_s *bdrv)

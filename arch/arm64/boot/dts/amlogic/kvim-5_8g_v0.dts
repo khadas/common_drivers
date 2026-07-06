@@ -1815,6 +1815,9 @@
 			};
 		};
 	};
+	dsi_0 {
+		backlight_index = <0x0>;
+	};
 };
 
 &lcd1 {

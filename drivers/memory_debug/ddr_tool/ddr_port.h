@@ -329,6 +329,7 @@ struct bus_dev_priority {
 
 struct demod_priority {
 	unsigned char port_id;
+	unsigned char bus_id;
 	unsigned char allow_access;
 	unsigned int reg_base;
 	unsigned int mode_reg1;
@@ -350,9 +351,10 @@ struct demod_priority {
 };
 
 struct demux_priority {
-	unsigned int reg;
-	unsigned char allow_access;
 	unsigned char port_id;
+	unsigned char bus_id;
+	unsigned char allow_access;
+	unsigned int reg;
 	unsigned char w_bit_s;
 	unsigned char r_bit_s;
 	unsigned char w_width;
@@ -367,21 +369,23 @@ struct audio_id_name_reg {
 };
 
 struct audio_priority {
-	unsigned int reg_base;
+	unsigned char port_id;
+	unsigned char bus_id;
 	unsigned char allow_access;
+	unsigned int reg_base;
 	unsigned int num;
 	struct audio_id_name_reg audio_x[4];
 	unsigned int reg;
-	unsigned char port_id;
 	unsigned char w_bit_s[4];
 	unsigned char r_bit_s[4];
 	unsigned char width;
 };
 
 struct bcon_priority {
-	unsigned int reg;
-	unsigned char allow_access;
 	unsigned char port_id;
+	unsigned char bus_id;
+	unsigned char allow_access;
+	unsigned int reg;
 	unsigned char auto_bit;
 	unsigned char urgent_bit;
 	unsigned char low_level_s;
@@ -395,9 +399,10 @@ struct id_name {
 };
 
 struct hevc_hcodec_priority {
-	unsigned int reg_base;
-	unsigned char allow_access;
 	unsigned char port_id;
+	unsigned char bus_id;
+	unsigned char allow_access;
+	unsigned int reg_base;
 
 	unsigned char def_w_bit_s;
 	unsigned char def_r_bit_s;

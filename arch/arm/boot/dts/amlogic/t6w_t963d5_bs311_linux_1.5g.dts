@@ -11,7 +11,7 @@
 #include "firmware_ab.dtsi"
 #include "mesont6w-panel.dtsi"
 #include "mesont6w_audio.dtsi"
-
+#include "meson-ir-map-linux.dtsi"
 / {
 	amlogic-dt-id = "t6w_t963d5_bs311-1.5g";
 	compatible = "t6w_t963d5_bs311-1.5g";
@@ -964,6 +964,8 @@
 	status = "okay";
 	pinctrl-names = "default";
 	pinctrl-0 = <&remote_pins>;
+	/*For linux platforms, use custom_maps_linux to override the default custom_maps in the IR*/
+	map = <&custom_maps_linux>;
 };
 
 &dcon_led {

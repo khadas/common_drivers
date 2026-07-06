@@ -1465,6 +1465,7 @@ int dptx_common_init(struct dptx_common *tx_comm, struct dptx_hw_common *hw_comm
 		DRM_MODE_CONNECTOR_MESON_TX_DP_A)
 		+ tx_comm->enc_idx;
 
+	tx_dev->tx_log.debug = __dptx_debug;
 	/* meson_tx_dev common init */
 	meson_tx_dev_init(tx_dev, &hw_comm->hw_base, &dptx_common_helper_ops);
 	mutex_init(&tx_dev->set_mode_mutex);

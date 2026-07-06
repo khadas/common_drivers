@@ -1315,12 +1315,12 @@ static void vout_init_mode_parse(char *str)
 	/* detect uboot display */
 	if (strncmp(str, "en", 2) == 0) { /* enable */
 		uboot_display = 1;
-		VOUTPR("%s: %d\n", str, uboot_display);
+		VOUTPR("vout1: %s: %d\n", str, uboot_display);
 		return;
 	}
 	if (strncmp(str, "dis", 3) == 0) { /* disable */
 		uboot_display = 0;
-		VOUTPR("%s: %d\n", str, uboot_display);
+		VOUTPR("vout1: %s: %d\n", str, uboot_display);
 		return;
 	}
 	if (strncmp(str, "frac", 4) == 0) { /* frac */
@@ -1348,7 +1348,7 @@ static void vout_init_mode_parse(char *str)
 	 */
 	snprintf(vout_mode_uboot, VMODE_NAME_LEN_MAX, "%s", str);
 	vout_trim_string(vout_mode_uboot);
-	VOUTPR("%s\n", vout_mode_uboot);
+	VOUTPR("vout1: %s\n", vout_mode_uboot);
 }
 
 int get_vout_init_mode(char *str)
@@ -1386,10 +1386,10 @@ __setup("vout=", get_vout_init_mode);
 
 static int get_connector0_type(char *str)
 {
-	if (str)
+	if (str && *str) {
 		sprintf(connector0_type, "%s", str);
-
-	VOUTPR("connector0_type: %s\n", connector0_type);
+		VOUTPR("connector0_type: %s\n", connector0_type);
+	}
 	return 1;
 }
 

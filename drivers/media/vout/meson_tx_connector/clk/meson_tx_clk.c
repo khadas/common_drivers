@@ -50,46 +50,46 @@ static void __iomem *paddr_map_vaddr(void __iomem *base, u32 addr_offset)
 	return (void __iomem *)(base + addr_offset);
 }
 
-u32 tx_clk_read_reg(void __iomem *base, u32 addr_offset)
+u32 tx_clk_read_reg(struct meson_tx_clk *tx_clk, void __iomem *base, u32 addr_offset)
 {
 	u32 val;
 
 	val = readl(paddr_map_vaddr(base, addr_offset));
-	pr_debug("clk_reg Rd32[0x%08x] 0x%08x\n", addr_offset, val);
+	TX_DEBUG(&tx_clk->tx_dev->tx_log, "clk_reg Rd32[0x%08x] 0x%08x\n", addr_offset, val);
 	return val;
 }
 
-void tx_clk_write_reg(void __iomem *base, u32 addr, u32 val)
+void tx_clk_write_reg(struct meson_tx_clk *tx_clk, void __iomem *base, u32 addr, u32 val)
 {
 	u32 rval;
 
 	writel(val, paddr_map_vaddr(base, addr));
 	rval = readl(paddr_map_vaddr(base, addr));
 	if (val != rval)
-		pr_err("clk_reg Wr32[0x%08x] 0x%08x != Rd32 0x%08x\n",
+		TX_ERROR(&tx_clk->tx_dev->tx_log, "clk_reg Wr32[0x%08x] 0x%08x != Rd32 0x%08x\n",
 			addr, val, rval);
 	else
-		pr_debug("clk_reg Wr32[0x%08x] 0x%08x\n", addr, val);
+		TX_DEBUG(&tx_clk->tx_dev->tx_log, "clk_reg Wr32[0x%08x] 0x%08x\n", addr, val);
 }
 
-void tx_clk_set_reg_bits(void __iomem *base, u32 addr, u32 value, u32 offset, u32 len)
+void tx_clk_set_reg_bits(struct meson_tx_clk *tx_clk, void __iomem *base, u32 addr,
+				u32 value, u32 offset, u32 len)
 {
 	u32 data32 = 0;
 
-	data32 = tx_clk_read_reg(base, addr);
+	data32 = tx_clk_read_reg(tx_clk, base, addr);
 	data32 &= ~(((1 << len) - 1) << offset);
 	data32 |= (value & ((1 << len) - 1)) << offset;
-	tx_clk_write_reg(base, addr, data32);
+	tx_clk_write_reg(tx_clk, base, addr, data32);
 }
 
 int meson_tx_clk_set(struct meson_tx_clk *tx_clk, u32 clk_mask)
 {
 	if (!tx_clk || !tx_clk->tx_clk_ops) {
-		pr_err("%s invalid clk param\n", __func__);
+		pr_err("invalid meson clk set param\n");
 		return -EINVAL;
 	}
 
-	pr_info("%s", __func__);
 	mutex_lock(&tx_clk->clk_set_mutex);
 	if (tx_clk->tx_clk_ops->tx_clk_set)
 		tx_clk->tx_clk_ops->tx_clk_set(tx_clk, clk_mask);
@@ -100,16 +100,24 @@ int meson_tx_clk_set(struct meson_tx_clk *tx_clk, u32 clk_mask)
 int meson_tx_clk_disable(struct meson_tx_clk *tx_clk, u32 clk_mask)
 {
 	if (!tx_clk || !tx_clk->tx_clk_ops) {
-		pr_err("%s invalid clk param\n", __func__);
+		pr_err("invalid meson clk disable param\n");
 		return -EINVAL;
 	}
 
-	pr_info("%s", __func__);
 	mutex_lock(&tx_clk->clk_set_mutex);
 	if (tx_clk->tx_clk_ops->tx_clk_disable)
 		tx_clk->tx_clk_ops->tx_clk_disable(tx_clk, clk_mask);
 	mutex_unlock(&tx_clk->clk_set_mutex);
 	return 0;
+}
+
+void meson_tx_clk_init(struct meson_tx_dev *tx_dev, struct meson_tx_clk *tx_clk)
+{
+	if (!tx_dev || !tx_clk) {
+		pr_err("tx_clk_init fail!!!\n");
+		return;
+	}
+	tx_clk->tx_dev = tx_dev;
 }
 
 static int meson_tx_clk_probe(struct platform_device *pdev)
@@ -136,10 +144,11 @@ static int meson_tx_clk_probe(struct platform_device *pdev)
 
 	dev_set_drvdata(&pdev->dev, tx_clk);
 
-	pr_info("%s %px\n", __func__, tx_clk);
+	pr_info("meson tx clk probe done\n");
 	return 0;
 
 reg_map_err:
+	pr_err("meson tx clk probe fail\n");
 	kfree(tx_clk);
 	return ret;
 }

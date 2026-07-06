@@ -11,9 +11,10 @@
 
 int tx_bulk_clk_set_a9(struct meson_tx_clk *tx_clk, u32 clk_mask);
 int tx_bulk_clk_disable_a9(struct meson_tx_clk *tx_clk, u32 clk_mask);
-u32 tx_clk_read_reg(void __iomem *base, u32 addr_offset);
-void tx_clk_write_reg(void __iomem *base, u32 addr, u32 val);
-void tx_clk_set_reg_bits(void __iomem *base, u32 addr, u32 value, u32 offset, u32 len);
+u32 tx_clk_read_reg(struct meson_tx_clk *tx_clk, void __iomem *base, u32 addr_offset);
+void tx_clk_write_reg(struct meson_tx_clk *tx_clk, void __iomem *base, u32 addr, u32 val);
+void tx_clk_set_reg_bits(struct meson_tx_clk *tx_clk, void __iomem *base, u32 addr,
+				u32 value, u32 offset, u32 len);
 
 #endif
 

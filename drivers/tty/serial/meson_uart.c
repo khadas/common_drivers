@@ -769,11 +769,22 @@ static int meson_uart_freeze(struct device *dev)
 {
 	struct platform_device *pdev;
 	struct uart_port *port;
+	u32 val;
 
 	pdev = to_platform_device(dev);
 	port = platform_get_drvdata(pdev);
 
 	pinctrl_pm_select_sleep_state(dev);
+
+	val = readl_relaxed(port->membase + AML_UART_CONTROL);
+	/* if rts/cts is open, pull up rts pin
+	 * when in suspend
+	 */
+	if (!(val & AML_UART_TWO_WIRE_EN)) {
+		dev_info(&pdev->dev, "pull up rts");
+		val |= AML_UART_INV_RTS;
+		writel_relaxed(val, port->membase + AML_UART_CONTROL);
+	}
 
 	reg_ctrl[port->line] = readl_relaxed(port->membase + AML_UART_CONTROL);
 	reg_misc[port->line] = readl_relaxed(port->membase + AML_UART_MISC);
@@ -782,6 +793,9 @@ static int meson_uart_freeze(struct device *dev)
 	pr_debug("%s, reg_ctrl[%d] = 0x%x\n", __func__, port->line, reg_ctrl[port->line]);
 	pr_debug("%s, reg_misc[%d] = 0x%x\n", __func__, port->line, reg_misc[port->line]);
 	pr_debug("%s, reg_reg5[%d] = 0x%x\n", __func__, port->line, reg_reg5[port->line]);
+
+	if (port->line != 0)
+		uart_suspend_port(&meson_uart_driver, port);
 
 	return 0;
 }
@@ -795,6 +809,7 @@ static int meson_uart_restore(struct device *dev)
 {
 	struct platform_device *pdev;
 	struct uart_port *port;
+	u32 val;
 
 	pdev = to_platform_device(dev);
 	port = platform_get_drvdata(pdev);
@@ -813,6 +828,15 @@ static int meson_uart_restore(struct device *dev)
 	pr_debug("%s, reg_ctrl[%d] = 0x%x\n", __func__, port->line, reg_ctrl[port->line]);
 	pr_debug("%s, reg_misc[%d] = 0x%x\n", __func__, port->line, reg_misc[port->line]);
 	pr_debug("%s, reg_reg5[%d] = 0x%x\n", __func__, port->line, reg_reg5[port->line]);
+
+	val = readl_relaxed(port->membase + AML_UART_CONTROL);
+	if (!(val & AML_UART_TWO_WIRE_EN)) {
+		val &= ~AML_UART_INV_RTS;
+		writel_relaxed(val, port->membase + AML_UART_CONTROL);
+	}
+
+	if (port->line != 0)
+		uart_resume_port(&meson_uart_driver, port);
 
 	return 0;
 }
@@ -1018,9 +1042,9 @@ static  struct platform_driver meson_uart_platform_driver = {
 	.suspend	= meson_uart_suspend,
 	.resume		= meson_uart_resume,
 	.driver = {
-		   .owner = THIS_MODULE,
-		   .name = "meson_uart",
-		   .of_match_table = meson_uart_dt_match,
+		.owner = THIS_MODULE,
+		.name = "meson_uart",
+		.of_match_table = meson_uart_dt_match,
 		.pm = &meson_uart_pm,
 	},
 };

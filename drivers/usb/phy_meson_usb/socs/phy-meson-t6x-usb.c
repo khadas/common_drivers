@@ -242,6 +242,24 @@ int meson_aml_u2phy_t6x_init_clks(struct amlogic_usb_v2 *mphy)
 {
 	int ret = 0;
 
+	if (!mphy->sw_hsp) {
+		/* T6X usb drd controller still needs 250m clk in usb2.0 device mode. */
+		if (mphy->pipe_clk_sel != -1U && mphy->phy_clk_sel_reg_off != -1U) {
+			int i = mphy->clk_num;
+
+			while (i--) {
+				if (strstr(mphy->clks[i].id, "usb_clk_250m"))
+					break;
+			}
+
+			if (!i) {
+				dev_err(mphy->dev, "no usb_clk_250m.");
+				return -ENODEV;
+			}
+		}
+		goto set_defaults;
+	}
+
 	if  (meson_u2phy_t6x_hsp(mphy)) {
 		mphy->portspeed = MESON_USB_SPEED_HIGH_PLUS;
 		mphy->clk_mux = 0;
@@ -271,20 +289,6 @@ int meson_aml_u2phy_t6x_init_clks(struct amlogic_usb_v2 *mphy)
 	/* Normal HS mode. */
 	case 0:
 		mphy->clk_num = 1;
-		/* T6X usb drd controller still needs 250m clk in usb2.0 device mode. */
-		if (mphy->pipe_clk_sel != -1U && mphy->phy_clk_sel_reg_off != -1U) {
-			int i = mphy->clk_num;
-
-			while (i--) {
-				if (strstr(mphy->clks[i].id, "usb_clk_250m"))
-					break;
-			}
-
-			if (!i) {
-				dev_err(mphy->dev, "no usb_clk_250m.");
-				return -ENODEV;
-			}
-		}
 		break;
 	/* HSP mode.*/
 	/* 48M phy digital clk src. */
@@ -300,6 +304,8 @@ int meson_aml_u2phy_t6x_init_clks(struct amlogic_usb_v2 *mphy)
 		dev_err(mphy->dev, "don't support clk mux: %d.\n", mphy->clk_mux);
 		return -EINVAL;
 	}
+
+set_defaults:
 
 	ret = of_clk_set_defaults(mphy->dev->of_node, false);
 	if (ret < 0)

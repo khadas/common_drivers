@@ -2115,7 +2115,7 @@
 								0x0
 								0x7>;
 				/* Enable fake usb_250m pipe clk for crg in device mode. */
-				phy-clk-sel-reg = <0x9c>;
+				phy-clk-sel-reg-off = <0x9c>;
 				pipe-clk-sel = <0x2000>;
 				/* misnamed, is CLKID_SYS_USB_U3DRD */
 				clocks = <&clkc CLKID_SYS_USB_U2H>,

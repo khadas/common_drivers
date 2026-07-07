@@ -6072,8 +6072,15 @@ int vdin_scaling_adjust(struct vdin_dev_s *devp)
 	unsigned short		scaling4w;
 	unsigned short		scaling4h;
 
-	if (devp->index == 0)
+	if (devp->hw_core == VDIN_HW_CORE_NORMAL) {
+		if (vdin_is_afbce_enabled(devp) && (devp->v_active % 4)) {
+			devp->prop.scaling4h = rounddown(devp->v_active, 4);
+			if (devp->debug.vdin_dbg_en)
+				pr_info("vdin%d,v_active:%d, scaling4h=%d\n", devp->index,
+					devp->v_active, devp->prop.scaling4h);
+		}
 		return 0;
+	}
 
 	scaling4w = rounddown(devp->prop.scaling4w, devp->canvas_align);
 	if (devp->prop.scaling4w != scaling4w) {

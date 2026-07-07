@@ -3636,7 +3636,7 @@
 		clock-names = "fclk_div5", "cts_vdin_meas_clk";
 		vdin_id = <0>;
 		tv_bit_mode = <0x235>;
-		afbce_bit_mode = <0x11>;
+		afbce_bit_mode = <0x31>;
 		chk_wr_done_en;
 		/* urgent_en; */
 		double_write_en;

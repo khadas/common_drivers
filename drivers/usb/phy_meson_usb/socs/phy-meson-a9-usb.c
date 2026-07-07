@@ -127,6 +127,13 @@ static void meson_u2phy_a9_cali_misc(struct amlogic_usb_v2 *mphy)
 		val = readl(cfg + 0x60);
 		val = (val & ~GENMASK_U32(6, 5)) | (0x1 << 5);
 		writel(val, cfg + 0x60);
+	} else if (mphy->portspeed == MESON_USB_SPEED_HIGH) {
+		/* reg32_20 <13> orw_usb2_edgedrv_en default 1'b0.
+		 * <15:14>: orw_usb2_edgedrv_trim_1_0 default 2'b0.
+		 */
+		val = readl(cfg + 0x50);
+		val = (val & ~GENMASK_U32(15, 14)) | (0x1 << 14) | BIT(13);
+		writel(val, cfg + 0x50);
 	}
 }
 

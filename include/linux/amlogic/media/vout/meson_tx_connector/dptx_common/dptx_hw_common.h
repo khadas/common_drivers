@@ -225,6 +225,8 @@ struct dptx_hw_common {
 	struct dptx_hdcp *dp_hdcp;
 	struct dptx_hdcp1x *dptx_hdcp1x_inst;
 	u32 hdcp_auth_delay_ms;
+	/* dp reg spinlock */
+	spinlock_t reg_spinlock;
 };
 
 struct dptx_ops {

@@ -37,6 +37,7 @@
 #ifdef CONFIG_KASAN
 #include <kasan/kasan.h>
 #endif
+#include <linux/amlogic/gki_module.h>
 
 #define DEBUG_PAGE_TRACE	0
 
@@ -259,7 +260,6 @@ static inline bool page_trace_invalid(struct page_trace *trace)
 	return trace->order == IP_INVALID;
 }
 
-#if IS_BUILTIN(CONFIG_AMLOGIC_PAGE_TRACE)
 static int early_page_trace_param(char *buf)
 {
 	if (!buf)
@@ -275,7 +275,7 @@ static int early_page_trace_param(char *buf)
 	return 0;
 }
 
-early_param("page_trace", early_page_trace_param);
+__setup("page_trace", early_page_trace_param);
 
 static int early_page_trace_step(char *buf)
 {
@@ -288,8 +288,7 @@ static int early_page_trace_step(char *buf)
 	return 0;
 }
 
-early_param("page_trace_step", early_page_trace_step);
-#endif
+__setup("page_trace_step", early_page_trace_step);
 
 #if DEBUG_PAGE_TRACE
 static inline bool range_ok(struct page_trace *trace)
@@ -2139,7 +2138,7 @@ static int __init page_trace_module_init(void)
 	}
 	if (IS_ERR_OR_NULL(d_pagetrace) || IS_ERR_OR_NULL(d_profile_default_cma)) {
 		pr_err("%s, create pagetrace failed\n", __func__);
-		return -1;
+		return 0;
 	}
 	d_pagetrace = proc_create("mem_hardware", 0444,
 				NULL, &hardware_proc_ops);
@@ -2153,7 +2152,7 @@ static int __init page_trace_module_init(void)
 	ret = register_kprobe(&kp_lookup_off);
 	if (ret < 0) {
 		pr_err("register_kprobe failed, returned %d\n", ret);
-		return ret;
+		return 0;
 	}
 	pr_debug("kprobe lookup offset at %px\n", kp_lookup_off.addr);
 
@@ -2164,7 +2163,7 @@ static int __init page_trace_module_init(void)
 	ret = register_kprobe(&kp_lookup_name);
 	if (ret < 0) {
 		pr_err("register_kprobe failed, returned %d\n", ret);
-		return ret;
+		return 0;
 	}
 	pr_debug("kprobe lookup offset at %px\n", kp_lookup_name.addr);
 
@@ -2175,7 +2174,7 @@ static int __init page_trace_module_init(void)
 #if (CONFIG_AMLOGIC_KERNEL_VERSION >= 14515) && !defined(CONFIG_ARM64)
 	if (symbol_fix()) {
 		pr_info("%s, %d\n", __func__, __LINE__);
-		return -EINVAL;
+		return 0;
 	}
 #endif
 
@@ -2194,7 +2193,7 @@ static int __init page_trace_module_init(void)
 #endif
 
 	if (!aml_trace_buffer)
-		return -ENOMEM;
+		return 0;
 
 #if IS_MODULE(CONFIG_AMLOGIC_PAGE_TRACE)
 	ret = register_trace_mm_page_alloc(page_alloc_callback, NULL);

@@ -4,6 +4,7 @@ RAMDISK_MODULES_LOAD_LIST=(
 	amlogic-hwspinlock
 	amlogic-soc-sym_helper.ko
 	amlogic-gkitool
+	amlogic-debug
 	user_fault
 	amlogic-secmon
 	aml_cma.ko

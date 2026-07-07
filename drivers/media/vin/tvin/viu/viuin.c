@@ -262,9 +262,14 @@ void viuin_select_loopback_path(void)
 	wr_viu(VPU_VIU_VDIN_IF_MUX_CTRL_T3X, 0x8080808);
 	/* sel TVIN_PORT_VIU1_WB0_VPP */
 	wr_bits_viu(VPP_WR_BAK_CTRL, 6, 0, 4);
-	wr_bits_viu(VPP_WR_BAK_CTRL, 0xff, 16, 8);
 	if (is_meson_t6x_cpu()) {
 		wr_bits_viu(VPP_WR_BAK_CTRL, 1, 11, 1);
+		if (rd_bits_viu(VPP_MISC, 27, 1)) {
+			wr_bits_viu(VPP_WR_BAK_CTRL, 0xff, 16, 8);
+			wr_bits_viu(VPP_WR_BAK_CTRL, 0, 28, 1);
+		} else {
+			wr_bits_viu(VPP_WR_BAK_CTRL, 0x00, 16, 8);
+		}
 		if (vinfo) {
 			vinfo_total_size = (unsigned long)vinfo->width
 						* vinfo->height
@@ -281,6 +286,8 @@ void viuin_select_loopback_path(void)
 		} else {
 			pr_err("%s() vinfo is null!!", __func__);
 		}
+	} else {
+		wr_bits_viu(VPP_WR_BAK_CTRL, 0xff, 16, 8);
 	}
 	wr_bits_viu(WR_BACK_MISC_CTRL, 1, 0, 1);/*vd0 hsync*/
 	wr_bits_viu(WR_BACK_MISC_CTRL, 0, 1, 1);/*vd1 hsync*/

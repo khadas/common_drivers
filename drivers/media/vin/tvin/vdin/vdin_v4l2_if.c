@@ -635,7 +635,8 @@ static int vdin_vidioc_dqbuf(struct file *file, void *priv,
 
 	ret = vb2_ioctl_dqbuf(file, priv, p);
 	if (ret) {
-		if (devp->parm.info.status == TVIN_SIG_STATUS_NOSIG)
+		if (devp->parm.info.status == TVIN_SIG_STATUS_NOSIG &&
+			devp->hw_core != VDIN_HW_CORE_LITE)
 			ret = -ENODEV;
 		goto error;
 	}
@@ -1374,7 +1375,6 @@ static int vdin_vidioc_s_input(struct file *file, void *priv, unsigned int i)
 	devp->v4l2_port_cur = devp->v4l2_port[i];
 	devp->unstable_flag = false;
 
-	devp->work_mode = VDIN_WORK_MD_V4L;
 	devp->afbce_flag = 0;
 
 #ifdef CONFIG_AMLOGIC_MEDIA_TVIN_HDMI
@@ -1625,6 +1625,7 @@ static int vdin_v4l2_open(struct file *file)
 	dprintk(0, "vdin%d v4l2 open ok\n", devp->index);
 	/*dump_stack();*/
 	devp->afbce_flag_backup = devp->afbce_flag;
+	devp->work_mode = VDIN_WORK_MD_V4L;
 
 	v4l2_fh_open(file);
 

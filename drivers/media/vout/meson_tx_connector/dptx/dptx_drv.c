@@ -399,7 +399,7 @@ static int dpphy_to_core_notifier(struct notifier_block *nb,
 	struct meson_hw_event_ops *event_ops = tx_comm->hw_comm->hw_base.event_ops;
 	u32 args = 0;
 	u32 flip = 0;
-	u32 pin_state = 0;
+	u32 pin_d = 0;
 	struct typec_dp_state usb_dp_state = {0};
 
 	switch (action) {
@@ -428,9 +428,9 @@ static int dpphy_to_core_notifier(struct notifier_block *nb,
 		usb_dp_state = *(struct typec_dp_state *)data;
 		if (usb_dp_state.flip == TYPEC_ORIENTATION_REVERSE)
 			flip = 1;
-		if (usb_dp_state.pin_state == TYPEC_DP_STATE_E)
-			pin_state = 2;
-		args = (flip << 8) | (pin_state & 0xf);
+		if (usb_dp_state.pin_state == TYPEC_DP_STATE_D)
+			pin_d = 1;
+		args = (flip << 8) | (pin_d & 0xf);
 		dptx_hw_cntl(tx_comm->base.tx_hw_base, DP_LINK_LANE_REMAP, (void *)&args, NULL);
 		break;
 	default:

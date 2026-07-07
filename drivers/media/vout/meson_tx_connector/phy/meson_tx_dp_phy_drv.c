@@ -185,6 +185,9 @@ static void dptx_phy_disable(void *data)
 	dptx_phy_usbdp_write(tx_phy, DP_RG_USBCDP_PLL1_0_CNTL0, 0);
 	dptx_phy_usbdp_write(tx_phy, DP_RG_USBCDP_PLL1_0_CNTL1, 0);
 	dptx_phy_usbdp_write(tx_phy, DP_RG_USBCDP_PLL1_0_CNTL2, 0);
+	dptx_phy_usbdp_write(tx_phy, DP_RG_USBCDP_PLL1_1_CNTL0, 0);
+	dptx_phy_usbdp_write(tx_phy, DP_RG_USBCDP_PLL1_1_CNTL1, 0);
+	dptx_phy_usbdp_write(tx_phy, DP_RG_USBCDP_PLL1_1_CNTL2, 0);
 }
 
 static int meson_tx_dp_phy_exit(void *data)
@@ -256,14 +259,14 @@ static int meson_tx_dp_phy_set_aux_gpio(void *data, u32 gpio1, u32 gpio2)
 static void dptx_phy_usbdp_waitplllock(struct meson_tx_phy *tx_phy, u32 st_reg, u32 lock_bit)
 {
 	unsigned long lock_timeout = jiffies + msecs_to_jiffies(100);
-	u32 lock_st;
+	u32 lock_st = 0;
 
 	while (time_before(jiffies, lock_timeout)) {
 		lock_st = dptx_phy_usbdp_read(tx_phy, USBCDP_PLL_REG0) & lock_bit;
 		if (lock_st)
-			return;
+			break;
 	}
-	pr_info("pll %#x[%d] lock timeout\n", st_reg, __ffs(lock_bit));
+	pr_info("pll %#x[%d] %s\n", st_reg, __ffs(lock_bit), lock_st ? "locked" : "lock timeout");
 }
 
 static void bypass_phy_to_normal_path(struct meson_tx_phy *tx_phy)
@@ -275,6 +278,97 @@ static void bypass_phy_to_normal_path(struct meson_tx_phy *tx_phy)
 		phy_val = dptx_phy_usbdp_read(tx_phy, BYPASS_LANE0_CFG0 + i * 4);
 		dptx_phy_usbdp_write(tx_phy, USBCDPTX_LANE0_CFG0 + i * 4, phy_val);
 	}
+}
+
+/*
+ * when work under DP only mode, here needs to configure pll0
+ */
+static int dptx_phy_set_pll0(struct meson_tx_phy *tx_phy, const u32 link_rate)
+{
+	if (!tx_phy)
+		return -1;
+	if (link_rate != 1620 && link_rate != 2700 && link_rate != 5400)
+		return -1;
+
+	if (link_rate == 1620) {
+		dptx_phy_usbdp_write(tx_phy, DP_RG_USBCDP_PLL0_CNTL0, 0x016855e9);
+		dptx_phy_usbdp_write(tx_phy, DP_RG_USBCDP_PLL0_CNTL1, 0x0009e665);
+		/* enable bias_en */
+		dptx_phy_usbdp_setbits(tx_phy, DP_RG_USBCDP_PLL0_CNTL0, BIT(2), BIT(2));
+		dptx_phy_usbdp_setbits(tx_phy, DP_RG_USBCDP_PLL0_CNTL1, BIT(27), BIT(27));
+		/* rstn and lock_en */
+		dptx_phy_usbdp_setbits(tx_phy, DP_RG_USBCDP_PLL0_CNTL0, GENMASK(27, 26),
+				       GENMASK(27, 26));
+		dptx_phy_usbdp_waitplllock(tx_phy, USBCDP_PLL_REG0, BIT(0));
+	} else { /* for 2.7G or 5.4G */
+		dptx_phy_usbdp_write(tx_phy, DP_RG_USBCDP_PLL0_CNTL0, 0x01f455e9);
+		dptx_phy_usbdp_write(tx_phy, DP_RG_USBCDP_PLL0_CNTL1, 0x0009e7e5);
+		/* enable bias_en */
+		dptx_phy_usbdp_setbits(tx_phy, DP_RG_USBCDP_PLL0_CNTL0, BIT(2), BIT(2));
+		dptx_phy_usbdp_setbits(tx_phy, DP_RG_USBCDP_PLL0_CNTL1, BIT(27), BIT(27));
+		/* rstn and lock_en */
+		dptx_phy_usbdp_setbits(tx_phy, DP_RG_USBCDP_PLL0_CNTL0, GENMASK(27, 26),
+				       GENMASK(27, 26));
+		dptx_phy_usbdp_waitplllock(tx_phy, USBCDP_PLL_REG0, BIT(0));
+	}
+	return 0;
+}
+
+/*
+ * when work under DP + USB combo mode, needs to configure pll1_0 or pll1_1(depends on
+ * the flip status)
+ */
+static int dptx_phy_set_pll1(struct meson_tx_phy *tx_phy, const u32 pll1_base,
+			     const u32 link_rate, const u32 ssc)
+{
+	u32 pll1_cntl0_addr = pll1_base;
+	u32 pll1_cntl1_addr = pll1_base + 4;
+	u32 pll1_cntl2_addr = pll1_base + 8;
+	u32 pll1_cntl1_val = 0x1842a360;
+	u32 lock_bit = BIT(1);
+	u32 pin_d = 0;
+
+	if (!tx_phy)
+		return -1;
+	if (link_rate != 1620 && link_rate != 2700 && link_rate != 5400)
+		return -1;
+
+	if (tx_phy->usb_dp_state.pin_state == TYPEC_DP_STATE_D && link_rate == 1620)
+		pin_d = 1;
+	if (link_rate == 1620)
+		pll1_cntl1_val = pin_d ? 0x1842b0e0 : 0x1842a240;
+	if (pll1_base == DP_RG_USBCDP_PLL1_1_CNTL0)
+		lock_bit = BIT(2);
+
+	dptx_phy_usbdp_write(tx_phy, pll1_cntl0_addr, 0x40000071);
+	dptx_phy_usbdp_write(tx_phy, pll1_cntl1_addr, pll1_cntl1_val);
+	dptx_phy_usbdp_write(tx_phy, pll1_cntl2_addr, pin_d ? 0x40 : 0x50);
+	usleep_range(10, 12);
+	dptx_phy_usbdp_setbits(tx_phy, pll1_cntl0_addr, GENMASK(3, 2),
+				GENMASK(3, 2));
+	dptx_phy_usbdp_setbits(tx_phy, pll1_cntl2_addr, BIT(13), BIT(13));
+	if (pin_d)
+		dptx_phy_usbdp_setbits(tx_phy, pll1_cntl2_addr, BIT(4), BIT(4));
+	dptx_phy_usbdp_setbits(tx_phy, pll1_cntl2_addr, BIT(14), BIT(14));
+	if (pin_d)
+		dptx_phy_usbdp_setbits(tx_phy, pll1_cntl2_addr, BIT(4), 0);
+	if (ssc) {
+		/* 4500ppm 31k */
+		dptx_phy_usbdp_setbits(tx_phy, pll1_cntl2_addr, BIT(13), BIT(13));
+		dptx_phy_usbdp_setbits(tx_phy, pll1_cntl2_addr, BIT(15), BIT(15));
+		dptx_phy_usbdp_setbits(tx_phy, pll1_cntl2_addr, GENMASK(31, 16),
+					0x2330 << 16);
+		/* for usb3 dp5.4G 2.7G, update to 0x4800007d; for dp 1.62G, 0x4c00007d */
+		if (link_rate == 1620)
+			dptx_phy_usbdp_setbits(tx_phy, pll1_cntl0_addr,
+						GENMASK(28, 26), 3 << 26);
+		else
+			dptx_phy_usbdp_setbits(tx_phy, pll1_cntl0_addr,
+						GENMASK(28, 26), 2 << 26);
+	}
+	dptx_phy_usbdp_setbits(tx_phy, pll1_cntl1_addr, BIT(19), BIT(19));
+	dptx_phy_usbdp_waitplllock(tx_phy, USBCDP_PLL_REG0, lock_bit);
+	return 0;
 }
 
 static int dptx_phy_clk_sel = -1;
@@ -295,11 +389,12 @@ static int meson_tx_dp_phy_set_mode(void *data, enum meson_tx_phy_mode mode,
 	u32 pll1_1_m    = 0;
 	u32 pll1_1_frac = 0;
 	u32 alt_mux_dec = 0;
-	u32 u3dp_sel    = 2;
 	u32 flip = 0;
 	u32 data32 = 0;
 	// CE: DP only,   E: dp + usb   0/1: dp only; 2: dp 2lane
 	u32 alt_mux = 0;
+	u32 temp = 0;
+	u32 pll1_base = DP_RG_USBCDP_PLL1_0_CNTL0;
 
 	if (!data || mode != PHY_DP || !opts)
 		return -1;
@@ -323,10 +418,7 @@ static int meson_tx_dp_phy_set_mode(void *data, enum meson_tx_phy_mode mode,
 	default:
 		break;
 	}
-	/* TODO, below should be controlled by USB PD and need remove later */
-	dptx_phy_ana_write(tx_phy, ANACTRL_USBCDP_CTRL, 0x138);
 	dptx_phy_usbdp_write(tx_phy, DATA_MUX_CFG0, data32);
-	dptx_phy_usbdp_write(tx_phy, DATA_MUX_CFG1, 0x5000);
 
 	pr_info("alt_mux %d linkrate %d lanecount %d\n",
 		alt_mux, opts->dp_ops.link_rate, opts->dp_ops.lanes);
@@ -338,12 +430,13 @@ static int meson_tx_dp_phy_set_mode(void *data, enum meson_tx_phy_mode mode,
 	if (tx_phy->usb_dp_state.flip == TYPEC_ORIENTATION_REVERSE)
 		flip = 1;
 	/* below value needs fine tune */
-	if (tx_phy->usb_dp_state.pin_state == TYPEC_DP_STATE_E)
+	if (tx_phy->usb_dp_state.pin_state == TYPEC_DP_STATE_E ||
+	    tx_phy->usb_dp_state.pin_state == TYPEC_DP_STATE_C)
+		alt_mux = 0;
+	else if (tx_phy->usb_dp_state.pin_state == TYPEC_DP_STATE_D)
 		alt_mux = 2;
-	if (tx_phy->usb_dp_state.pin_state == TYPEC_DP_STATE_D)
-		alt_mux = 1;
-	if (tx_phy->usb_dp_state.pin_state == TYPEC_DP_STATE_C)
-		alt_mux = 3;
+	pr_info("alt_mux %d flip %d linkrate %d lanecount %d\n",
+		alt_mux, flip, opts->dp_ops.link_rate, opts->dp_ops.lanes);
 	/* PLL for A9 */
 	/* bit[15] is div 2 */
 	switch (opts->dp_ops.link_rate) {
@@ -376,35 +469,13 @@ static int meson_tx_dp_phy_set_mode(void *data, enum meson_tx_phy_mode mode,
 	 *          3 = dp(pll1_1) + usb(pll1_0)
 	 */
 	switch (alt_mux) {
-	case 0: /* dp_only pll1_0 */
-		pll1_0_en   = 1;
-		pll1_0_m    = pll_dp_m;
-		pll1_0_frac = pll_dp_frac;
-		alt_mux_dec = 0x38;
-		break;
-	case 1:/* dp_only pll1_1 */
-		pll1_1_en   = 1;
-		pll1_1_m    = pll_dp_m;
-		pll1_1_frac = pll_dp_frac;
-		alt_mux_dec = 0x34;
-		break;
 	case 2: /* dp(pll1_0) + usb(pll1_1) */
-		u3dp_sel = 3;
 		if (flip == 1) {
-			pll1_0_en   = 1;
 			/* DP */
+			pll1_0_en   = 1;
 			pll1_0_m    = pll_dp_m;
 			pll1_0_frac = pll_dp_frac;
-			pll1_1_en   = 1;
-			/* USB */
-			pll1_1_m    = 50;
-			pll1_1_frac = 0;
-			alt_mux_dec = 0x10;
 		} else {
-			/* USB */
-			pll1_0_en   = 1;
-			pll1_0_m    = 50;
-			pll1_0_frac = 0;
 			/* DP */
 			pll1_1_en   = 1;
 			pll1_1_m    = pll_dp_m;
@@ -413,10 +484,33 @@ static int meson_tx_dp_phy_set_mode(void *data, enum meson_tx_phy_mode mode,
 		}
 		break;
 	/* usb_only */
+	case 0: /* dp_only pll1_0 */
 	default:
 		pr_info("for usb case\n");
 		break;
 	}
+
+	/* TODO, below should be controlled by USB PD and need remove later */
+	if (tx_phy->usb_dp_state.pin_state == TYPEC_DP_STATE_E ||
+	    tx_phy->usb_dp_state.pin_state == TYPEC_DP_STATE_C)
+		data32 = (2 << 7) | /* DP only, mode = 2 */
+			 (0x38);    /* alt = 111000 */
+	if (tx_phy->usb_dp_state.pin_state == TYPEC_DP_STATE_D) {
+		if (tx_phy->usb_dp_state.flip == TYPEC_ORIENTATION_NORMAL)
+			data32 = (3 << 7) | /* DP + usb, mode = 3 */
+				 (0 << 6) | /* flip = 0 */
+				 (0x20);    /* alt = 100000 */
+		else
+			data32 = (3 << 7) | /* DP + usb, mode = 3 */
+				 (1 << 6) | /* flip = 1 */
+				 (0x10);    /* alt = 010000 */
+	}
+	temp = dptx_phy_ana_read(tx_phy, ANACTRL_USBCDP_CTRL);
+	if (data32 != temp) {
+		pr_info("USBCDP_CTRL is %#x, should be %#x\n", temp, data32);
+		dptx_phy_ana_write(tx_phy, ANACTRL_USBCDP_CTRL, data32);
+	}
+	dptx_phy_usbdp_write(tx_phy, DATA_MUX_CFG1, 0x5000);
 
 	/*
 	 * typec_dp ctrl, this will be controlled by USB PD driver
@@ -424,78 +518,13 @@ static int meson_tx_dp_phy_set_mode(void *data, enum meson_tx_phy_mode mode,
 	 *				   ((flip & 0x1) << 6) |
 	 *				   ((alt_mux_dec & 0x3f) << 0));
 	 */
-
 	/* PLL for A9, pll pre */
-	if (opts->dp_ops.link_rate == 1620) {
-		dptx_phy_usbdp_write(tx_phy, DP_RG_USBCDP_PLL0_CNTL0, 0x016855e9);
-		dptx_phy_usbdp_write(tx_phy, DP_RG_USBCDP_PLL0_CNTL1, 0x0009e665);
-		/* enable bias_en */
-		dptx_phy_usbdp_setbits(tx_phy, DP_RG_USBCDP_PLL0_CNTL0, BIT(2), BIT(2));
-		dptx_phy_usbdp_setbits(tx_phy, DP_RG_USBCDP_PLL0_CNTL1, BIT(27), BIT(27));
-		/* rstn and lock_en */
-		dptx_phy_usbdp_setbits(tx_phy, DP_RG_USBCDP_PLL0_CNTL0, GENMASK(27, 26),
-				       GENMASK(27, 26));
-		dptx_phy_usbdp_waitplllock(tx_phy, USBCDP_PLL_REG0, BIT(0));
-	} else { /* for 2.7G or 5.4G */
-		dptx_phy_usbdp_write(tx_phy, DP_RG_USBCDP_PLL0_CNTL0, 0x01f455e9);
-		dptx_phy_usbdp_write(tx_phy, DP_RG_USBCDP_PLL0_CNTL1, 0x0009e7e5);
-		/* enable bias_en */
-		dptx_phy_usbdp_setbits(tx_phy, DP_RG_USBCDP_PLL0_CNTL0, BIT(2), BIT(2));
-		dptx_phy_usbdp_setbits(tx_phy, DP_RG_USBCDP_PLL0_CNTL1, BIT(27), BIT(27));
-		/* rstn and lock_en */
-		dptx_phy_usbdp_setbits(tx_phy, DP_RG_USBCDP_PLL0_CNTL0, GENMASK(27, 26),
-				       GENMASK(27, 26));
-		dptx_phy_usbdp_waitplllock(tx_phy, USBCDP_PLL_REG0, BIT(0));
-	}
+	if (tx_phy->usb_dp_state.pin_state != TYPEC_DP_STATE_D)
+		dptx_phy_set_pll0(tx_phy, opts->dp_ops.link_rate);
 	usleep_range(100, 120);
-	/* pll1_0 */
-	if (pll1_0_en == 1) {
-		u32 pll1_0_cntl1 = 0x1842a360;
-
-		if (opts->dp_ops.link_rate == 1620)
-			pll1_0_cntl1 = 0x1842a240;
-
-		dptx_phy_usbdp_write(tx_phy, DP_RG_USBCDP_PLL1_0_CNTL0, 0x40000071);
-		dptx_phy_usbdp_write(tx_phy, DP_RG_USBCDP_PLL1_0_CNTL1, pll1_0_cntl1);
-		dptx_phy_usbdp_write(tx_phy, DP_RG_USBCDP_PLL1_0_CNTL2, 0x00000050);
-		usleep_range(10, 12);
-		dptx_phy_usbdp_setbits(tx_phy, DP_RG_USBCDP_PLL1_0_CNTL0, GENMASK(3, 2),
-				       GENMASK(3, 2));
-		dptx_phy_usbdp_write(tx_phy, DP_RG_USBCDP_PLL1_0_CNTL2, 0x00002050);
-		dptx_phy_usbdp_setbits(tx_phy, DP_RG_USBCDP_PLL1_0_CNTL2, BIT(14), BIT(14));
-		if (opts->dp_ops.ssc) {
-			/* 4500ppm 31k */
-			dptx_phy_usbdp_setbits(tx_phy, DP_RG_USBCDP_PLL1_0_CNTL2, BIT(13), BIT(13));
-			dptx_phy_usbdp_setbits(tx_phy, DP_RG_USBCDP_PLL1_0_CNTL2, BIT(15), BIT(15));
-			dptx_phy_usbdp_setbits(tx_phy, DP_RG_USBCDP_PLL1_0_CNTL2, GENMASK(31, 16),
-					       0x2330 << 16);
-			/* for usb3 dp5.4G 2.7G, update to 0x4800007d; for dp 1.62G, 0x4c00007d */
-			if (opts->dp_ops.link_rate == 1620)
-				dptx_phy_usbdp_setbits(tx_phy, DP_RG_USBCDP_PLL1_0_CNTL0,
-						       GENMASK(28, 26), 3 << 26);
-			else
-				dptx_phy_usbdp_setbits(tx_phy, DP_RG_USBCDP_PLL1_0_CNTL0,
-						       GENMASK(28, 26), 2 << 26);
-		}
-		dptx_phy_usbdp_setbits(tx_phy, DP_RG_USBCDP_PLL1_0_CNTL1, BIT(19), BIT(19));
-		dptx_phy_usbdp_waitplllock(tx_phy, USBCDP_PLL_REG0, BIT(1));
-	}
-
-	/* pll1_1 */
-	if (pll1_1_en == 1) {
-		dptx_phy_usbdp_write(tx_phy, DP_RG_USBCDP_PLL1_1_CNTL0,
-			(0x40000071 & 0xFC00007F) | (pll1_1_frac << 7));
-		dptx_phy_usbdp_write(tx_phy, DP_RG_USBCDP_PLL1_1_CNTL1,
-			(0x1842a360 & 0xFFFFE00F) | (pll1_1_m << 4));
-		dptx_phy_usbdp_write(tx_phy, DP_RG_USBCDP_PLL1_1_CNTL2, 0x00000040);
-		usleep_range(10, 12);
-		dptx_phy_usbdp_write(tx_phy, DP_RG_USBCDP_PLL1_1_CNTL0,
-			(0x4000007d & 0xFC00007F) | (pll1_1_frac << 7));
-		dptx_phy_usbdp_write(tx_phy, DP_RG_USBCDP_PLL1_1_CNTL2, 0x00002050);
-		dptx_phy_usbdp_write(tx_phy, DP_RG_USBCDP_PLL1_1_CNTL2, 0x00006050);
-		dptx_phy_usbdp_write(tx_phy, DP_RG_USBCDP_PLL1_1_CNTL1,
-			(0x184aa360 & 0xFFFFE00F) | (pll1_1_m << 4));
-	}
+	if (pll1_1_en == 1)
+		pll1_base = DP_RG_USBCDP_PLL1_1_CNTL0;
+	dptx_phy_set_pll1(tx_phy, pll1_base, opts->dp_ops.link_rate, opts->dp_ops.ssc);
 
 	/* initial value for bypass phy */
 	data32 = dptx_get_upctx_efuse(tx_phy);
@@ -681,7 +710,7 @@ static int meson_tx_dp_phy_validate(void *phy, enum meson_tx_phy_mode mode,
 	for (i = 0; i < 3; i++) {
 		if (opts->dp_ops.voltage[i] > 3)
 			return -1;
-		if (opts->dp_ops.pre[i] > 2)
+		if (opts->dp_ops.pre[i] > 3)
 			return -1;
 		if (opts->dp_ops.pre[i] == 3 && opts->dp_ops.voltage[i] >= 1)
 			return -1;
@@ -692,6 +721,22 @@ static int meson_tx_dp_phy_validate(void *phy, enum meson_tx_phy_mode mode,
 	}
 
 	return 0;
+}
+
+static char *msg_pin_state(u32 st)
+{
+	static char *msg_pin_c = "C";
+	static char *msg_pin_d = "D";
+	static char *msg_pin_e = "E";
+
+	if (st == TYPEC_DP_STATE_C)
+		return msg_pin_c;
+	else if (st == TYPEC_DP_STATE_D)
+		return msg_pin_d;
+	else if (st == TYPEC_DP_STATE_E)
+		return msg_pin_e;
+	else
+		return "invalid";
 }
 
 int meson_tx_dp_dump_regs(void *phy, struct seq_file *s)
@@ -717,7 +762,7 @@ int meson_tx_dp_dump_regs(void *phy, struct seq_file *s)
 		break;
 	}
 	seq_printf(s, "    Typec orientation: %s\n", info);
-	seq_printf(s, "    Pin State: 0x%x\n", tx_phy->usb_dp_state.pin_state);
+	seq_printf(s, "    Pin State: %s\n", msg_pin_state(tx_phy->usb_dp_state.pin_state));
 	seq_printf(s, "    Status Update command VDO content: 0x%x\n",
 		tx_phy->usb_dp_state.dp_state_data.status);
 	seq_printf(s, "         %s connected\n", typec_dp_get_devices_connect_st(tx_phy));
@@ -1138,7 +1183,7 @@ static int usb_to_dptx_notifier(struct notifier_block *nb,
 	 */
 		tx_phy->usb_dp_state.pin_state = *(unsigned long *)data;
 		state = tx_phy->usb_dp_state.pin_state;
-		pr_info("pin state = %d\n", state);
+		pr_info("pin state: %s\n", msg_pin_state(state));
 		if (state == TYPEC_DP_STATE_C || state == TYPEC_DP_STATE_D ||
 			state == TYPEC_DP_STATE_E) {
 			u32 flip;

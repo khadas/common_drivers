@@ -3124,14 +3124,21 @@ static void hw_timer_start(struct dptx_hw_common *hw_comm, enum timer_hw_type hw
 	}
 }
 
-/* remap dptx lanes according to flip and alt_mux status */
-static void dptx20_link_lane_remap(struct dptx_hw_common *hw_comm, bool flip, u32 alt_mux)
+/*
+ * remap dptx lanes according to flip and alt_mux status
+ *         lane3[7:6] lane2[5:4] lane1[3:2] lane0[1:0]
+ * Normal        11         10         01         00   (or all 0 as default w/o remap_en)
+ * Flipped(C/E)  00         01         10         11
+ * Flipped(D)    11         10         01         00
+ * Bit8 is Remap enable control
+ */
+static void dptx20_link_lane_remap(struct dptx_hw_common *hw_comm, bool flip, u32 pin_d)
 {
 	u32 data32 = 0;
 	s32 lane_remap = hw_comm->hw_base.lane_remap;
 
 	if (flip)
-		data32 = 0x11b;
+		data32 = pin_d ? 0x1e4 : 0x11b;
 	if (lane_remap >= 0)
 		data32 = lane_remap;
 	dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_LANE_REMAP, data32);

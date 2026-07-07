@@ -14500,10 +14500,19 @@ static int amdolby_vision_process_v2_stb
 		/*read crc for slt test*/
 		if (VSYNC_RD_DV_REG(AMDV_CORE3_CRC_CTRL) == 0)
 			VSYNC_WR_DV_REG(AMDV_CORE3_CRC_CTRL, 1);
-		if (debug_dolby & 0x8)
-			pr_info("read crc %x %x, %x\n", READ_VPP_DV_REG(AMDV_CORE3_OUTPUT_CSC_CRC),
-			READ_VPP_DV_REG(0x1db2),/*vpp crc*/
-			READ_VPP_DV_REG(0x1a0c));
+		if (debug_dolby & 0x8) {
+			if (is_aml_a9())
+				pr_info("read crc %x %x, %x %x\n",
+				READ_VPP_DV_REG(AMDV_CORE3_OUTPUT_CSC_CRC),
+				READ_VPP_DV_REG(0x1db2),/*vpp crc*/
+				READ_VPP_DV_REG(0x1a73),
+				READ_VPP_DV_REG(0x1a76));
+			else
+				pr_info("read crc %x %x, %x\n",
+				READ_VPP_DV_REG(AMDV_CORE3_OUTPUT_CSC_CRC),
+				READ_VPP_DV_REG(0x1db2),/*vpp crc*/
+				READ_VPP_DV_REG(0x1a0c));
+		}
 
 		/*for slt, for toggle each vsync*/
 		if (vf)
@@ -19382,6 +19391,13 @@ static ssize_t  amdolby_vision_crc_show(const struct class *cla,
 	return sprintf(buf, "%s\n", cur_crc);
 }
 
+static ssize_t  amdolby_vision_efuse_mode_show(const struct class *cla,
+		const struct class_attribute *attr, char *buf)
+{
+	pr_info("get efuse mode %d\n", efuse_mode);
+	return sprintf(buf, "%d\n", efuse_mode);
+}
+
 static ssize_t amdolby_vision_enable_multi_core1_show
 	(const struct class *cla,
 	 const struct class_attribute *attr, char *buf)
@@ -20224,6 +20240,9 @@ static struct class_attribute amdolby_vision_class_attrs[] = {
 	       amdolby_vision_gd_rf_adjust_store),
 	__ATTR(cur_crc, 0644,
 	       amdolby_vision_crc_show,
+	       NULL),
+	__ATTR(efuse_mode, 0644,
+	       amdolby_vision_efuse_mode_show,
 	       NULL),
 	__ATTR(force_disable_dv_backlight, 0644,
 	       amdolby_vision_force_disable_bl_show,

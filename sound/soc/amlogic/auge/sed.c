@@ -419,6 +419,15 @@ static void sed_init(struct sed *p_sed, int enable)
 {
 	unsigned int source = 4;
 
+	if (!enable) {
+		if (p_sed->mic_source == PDM_MIC)
+			pdm_enable(false, 0);
+		else if (p_sed->mic_source == TDM_MIC)
+			aml_tdm_trigger(p_sed->mic_src,
+				SNDRV_PCM_STREAM_CAPTURE, false);
+		return;
+	}
+
 	if (p_sed->mic_source == PDM_MIC)
 		source = 4;
 	else if (p_sed->mic_source == TDM_MIC)
@@ -583,6 +592,10 @@ static int sed_pdm_sample_train_set(struct snd_kcontrol *kcontrol,
 		dev_err(sed_p->dev, "Invalid pdm train set enable value %d\n", value);
 		return 0;
 	}
+
+	if (!sed_p->sed_enable)
+		return 0;
+
 	old_cnt = sed_p->pdm_sample_cnt;
 	if (sed_p->sed_enable) {
 		sed_p->pdm_sample_cnt = pdm_auto_train_algorithm(0, value,

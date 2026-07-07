@@ -3054,7 +3054,7 @@ static bool pulldown_support_vf(struct videodisplay_dev *dev, u32 duration_val)
 	} else if (vsync_pts_inc_scale[dev->index] == 1001 &&
 		vsync_pts_inc_scale_base[dev->index] == 60000) {
 		/*59.94hz for 23.976, 29.97*/
-		if (duration == 4004 || duration == 3203)
+		if (duration == 4004 || duration == 3203 || duration == 1601)
 			support = true;
 	} else if (vsync_pts_inc_scale[dev->index] == 1 &&
 		vsync_pts_inc_scale_base[dev->index] == 60) {
@@ -3063,7 +3063,9 @@ static bool pulldown_support_vf(struct videodisplay_dev *dev, u32 duration_val)
 			duration == 4000 ||
 			duration == 3840 ||  /*22323 patten for projector, that vout always 60*/
 			duration == 3203 ||
-			duration == 3200)
+			duration == 3200 ||
+			duration == 1601 ||
+			duration == 1600)
 			support = true;
 	} else if (vsync_pts_inc_scale[dev->index] == 1 &&
 		vsync_pts_inc_scale_base[dev->index] == 100) {

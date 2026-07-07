@@ -19,11 +19,13 @@
 int dptx20_reg_write(struct dptx_hw_common *tx_comm, u32 io_type, u32 offset, u32 value)
 {
 	struct arm_smccc_res res;
+	unsigned long flags;
 
 	if (io_type != CORE_LEVEL) {
 		DPTX_ERROR("%s check reg 0x%x\n", __func__, offset);
 		return -1;
 	}
+	spin_lock_irqsave(&tx_comm->reg_spinlock, flags);
 	DPTX_DEBUG_REG("%s offset = 0x%x, value = 0x%x\n", __func__, offset, value);
 	if (offset >= DP_CP2TX_CTRL_0_IVCTX && offset <= DP_HDCP2X_DEBUG_STAT16_IVCTX)
 		arm_smccc_smc(DPTX_HDCP_IOOPR, HDCP22_REG_WRITE,
@@ -31,6 +33,7 @@ int dptx20_reg_write(struct dptx_hw_common *tx_comm, u32 io_type, u32 offset, u3
 	else
 		writel(value, tx_comm->hw_base.regs_region[DPTX_COR_REG_IDX].p + offset);
 
+	spin_unlock_irqrestore(&tx_comm->reg_spinlock, flags);
 	return 0;
 }
 
@@ -38,12 +41,13 @@ u32 dptx20_reg_read(struct dptx_hw_common *tx_comm, u32 io_type, u32 offset)
 {
 	u32 data;
 	struct arm_smccc_res res;
+	unsigned long flags;
 
 	if (io_type != CORE_LEVEL) {
 		DPTX_ERROR("%s check reg 0x%x\n", __func__, offset);
 		return 0;
 	}
-
+	spin_lock_irqsave(&tx_comm->reg_spinlock, flags);
 	if (offset >= DP_CP2TX_CTRL_0_IVCTX && offset <= DP_HDCP2X_DEBUG_STAT16_IVCTX) {
 		arm_smccc_smc(DPTX_HDCP_IOOPR, HDCP22_REG_READ,
 			(unsigned long)offset, 8, 0, 0, 0, 0, &res);
@@ -53,6 +57,7 @@ u32 dptx20_reg_read(struct dptx_hw_common *tx_comm, u32 io_type, u32 offset)
 	}
 	DPTX_DEBUG_REG("%s offset = 0x%x, value = 0x%x\n", __func__, offset, data);
 
+	spin_unlock_irqrestore(&tx_comm->reg_spinlock, flags);
 	return data;
 }
 

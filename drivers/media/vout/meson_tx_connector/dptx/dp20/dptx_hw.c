@@ -1167,8 +1167,6 @@ static void dptx_hw_mst_task_init(struct dptx_hw_common *hw_comm)
 static void dptx_hw_task_init(struct dptx_common *tx_comm, struct dptx_hw_common *hw_comm)
 {
 	dptx_hw_dptx_task_init(tx_comm, hw_comm);
-	if (!hw_comm->is_edp)
-		dptx_hw_hdcp2_task_init(tx_comm);
 	dptx_hw_mst_task_init(hw_comm);
 }
 
@@ -1188,6 +1186,8 @@ static int dptx20_hw_init(struct dptx_common *tx_comm, struct meson_tx_hw *tx_hw
 	DPTX_INFO("%s\n", __func__);
 	hw_comm = to_dptx_hw_common(tx_hw);
 	hw_comm->aux_transfer = dptx_aux_xfer;
+	/* init dp reg spinlock */
+	spin_lock_init(&hw_comm->reg_spinlock);
 	/* dptx20 device event/task init */
 	ret = dptx20_task_init(tx_comm);
 	if (ret < 0)
@@ -2758,6 +2758,9 @@ static int dptx20_hw_cntl_hdcp(struct meson_tx_hw *tx_hw, u32 cmd,
 		hw_comm->dptx_hdcp1x_inst = dptx20_hdcp1x_init(tx_comm->hw_comm);
 		tx_comm->hdcptx_comm.task_hdcp = kthread_run(dptx_hdcp_stat_monitor_task,
 				tx_comm, "kthread_hdcp_dp");
+
+		if (!hw_comm->is_edp)
+			dptx_hw_hdcp2_task_init(tx_comm);
 		break;
 	case DP_HDCP_UNINIT:
 		if (!input_argv) {

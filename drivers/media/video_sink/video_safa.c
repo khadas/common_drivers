@@ -724,6 +724,8 @@ static void set_cfg_pi_safa(struct vsr_setting_s *vsr)
 	/*asf need safa enable postsc */
 	if (vsr->vsr_top.asf_mode_en)
 		vsr_safa->postsc_en = 1;
+	if (pre_hsize != hsize_out || pre_vsize != vsize_out)
+		vsr_safa->postsc_en = 1;
 	if (g_postsc_en != 0xff)
 		vsr_safa->postsc_en = g_postsc_en;
 	if (g_preh_rate != 0xff)

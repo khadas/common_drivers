@@ -302,7 +302,13 @@ static int it8563_rtc_read_alarm(struct device *dev, struct rtc_wkalrm *tm)
 	tm->time.tm_min = bcd2bin(buf[0] & 0x7F);
 	tm->time.tm_hour = bcd2bin(buf[1] & 0x3F);
 	tm->time.tm_mday = bcd2bin(buf[2] & 0x3F);
-	tm->time.tm_wday = bcd2bin(buf[3] & 0x7);
+	/**
+	 * bcd2bin() conversion gives a CONSTANT_EXPRESSION_RESULT error,
+	 * the result of (buf[3] & 7) >> 4 is always 0. The valid bits for
+	 * alarm weekday are bit0 to bit2, so actually it donot need to
+	 * do bcd to bin conversion, it can just readed directly.
+	 */
+	tm->time.tm_wday = buf[3] & 0x7;
 
 	err = it8563_get_alarm_mode(client, &tm->enabled, &tm->pending);
 	if (err < 0)

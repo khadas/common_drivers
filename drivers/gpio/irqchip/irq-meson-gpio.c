@@ -486,6 +486,7 @@ struct meson_gpio_irq_controller {
 	u32 *shadow;
 	int shadow_size;
 	bool level_high_to_gic;
+	bool save_register;
 #endif
 	raw_spinlock_t lock;		//
 };
@@ -996,6 +997,10 @@ static int meson_gpio_irq_parse_dt(struct device_node *node,
 	ret = of_property_read_bool(node, "amlogic,level-high-to-gic");
 	if (ret)
 		ctl->level_high_to_gic = true;
+
+	ret = of_property_read_bool(node, "amlogic,save-register");
+	if (ret)
+		ctl->save_register = true;
 #endif
 
 	ctl->params->ops.gpio_irq_init(ctl);
@@ -1133,9 +1138,31 @@ static int meson_gpio_irq_freeze(struct device *dev)
 	return 0;
 }
 
+static int meson_gpio_irq_suspend(struct device *dev)
+{
+	struct meson_gpio_irq_controller *ctl = dev_get_drvdata(dev);
+
+	if (ctl->save_register)
+		meson_gpio_irq_freeze(dev);
+
+	return 0;
+}
+
+static int meson_gpio_irq_resume(struct device *dev)
+{
+	struct meson_gpio_irq_controller *ctl = dev_get_drvdata(dev);
+
+	if (ctl->save_register)
+		meson_gpio_irq_restore(dev);
+
+	return 0;
+}
+
 static const struct dev_pm_ops meson_gpio_irq_pm_ops = {
 	.freeze = meson_gpio_irq_freeze,
 	.restore = meson_gpio_irq_restore,
+	.suspend = meson_gpio_irq_suspend,
+	.resume = meson_gpio_irq_resume,
 };
 #endif /* CONFIG_AMLOGIC_MODIFY */
 

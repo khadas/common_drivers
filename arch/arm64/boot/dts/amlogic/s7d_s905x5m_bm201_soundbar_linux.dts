@@ -1133,6 +1133,7 @@
 	phy-handle = <&internal_ephy>;
 	phy-mode = "rmii";
 	keep-alive = <1>;
+	amlogic,wol-enable;
 };
 
 &ir {

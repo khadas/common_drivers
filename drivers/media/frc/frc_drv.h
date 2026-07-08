@@ -133,8 +133,9 @@
 // frc_20241104 frc coverity
 // frc_20241108 frc add vpp low latency support
 // frc_20250925 adjust clock to resident mode
+// frc_20260630 config buf address which no used
 
-#define FRC_FW_VER			"2026-0630 config buf address which no used"
+#define FRC_FW_VER			"2026-0701 frc disable when sec chg"
 #define FRC_KERDRV_VER		3500
 
 #define FRC_DEVNO	1

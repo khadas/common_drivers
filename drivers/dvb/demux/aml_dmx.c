@@ -3693,7 +3693,7 @@ static ssize_t adjust_mem_store(const struct class *class,
 	} else if (!strncmp(buf, "es", 2)) {
 		ret = sscanf(buf, "es %d %d %d", &dmx_id, &pid, &mem_size);
 		dprint("es dmx:%d pid:%d, mem_size:%d\n", dmx_id, pid, mem_size);
-		if (ret == 2) {
+		if (ret == 3) {
 			if (mem_size == 0)
 				del_adjust_mem_item(dmx_id, ES_FORMAT, pid);
 			else
@@ -3702,7 +3702,7 @@ static ssize_t adjust_mem_store(const struct class *class,
 	} else if (!strncmp(buf, "pes", 3)) {
 		ret = sscanf(buf, "pes %d %d %d", &dmx_id, &pid, &mem_size);
 		dprint("pes dmx:%d pid:0x%0x, mem_size:0x%0x\n", dmx_id, pid, mem_size);
-		if (ret == 2) {
+		if (ret == 3) {
 			if (mem_size == 0)
 				del_adjust_mem_item(dmx_id, PES_FORMAT, pid);
 			else
@@ -3711,7 +3711,7 @@ static ssize_t adjust_mem_store(const struct class *class,
 	} else if (!strncmp(buf, "section", 7)) {
 		ret = sscanf(buf, "section %d %d %d", &dmx_id, &pid, &mem_size);
 		dprint("section dmx:%d pid:0x%0x, mem_size:0x%0x\n", dmx_id, pid, mem_size);
-		if (ret == 2) {
+		if (ret == 3) {
 			if (mem_size == 0) {
 				del_adjust_mem_item(dmx_id, SECTION_FORMAT, pid);
 			} else {

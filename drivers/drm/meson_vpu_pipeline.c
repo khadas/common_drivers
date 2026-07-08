@@ -509,18 +509,23 @@ static void video_pipeline_planes_calc(struct meson_vpu_pipeline *pipe,
 				     struct meson_video_sub_pipeline_state *mvsps)
 {
 	u8 i;
+	struct am_video_plane *video_plane;
+	struct meson_vpu_video *mvv;
+	struct meson_drm *priv = pipe->priv;
 
 	mvsps->num_plane_video = 0;
 	mvsps->enable_blocks = 0;
 
-	for (i = 0; i < pipe->num_video; i++) {
+	for (i = 0; i < priv->num_video_planes; i++) {
 		if (mvsps->video_plane_info[i].enable &&
 			mvsps->index == mvsps->video_plane_info[i].crtc_index) {
+			video_plane = priv->video_planes[i];
+			mvv = meson_get_master_video_group(&video_plane->base);
 			mvsps->enable_blocks |=
-				BIT(pipe->video[i]->base.id);
+				BIT(mvv->base.id);
 			mvsps->num_plane_video++;
 			DRM_DEBUG("video[%d]-id=%d\n", i,
-				  pipe->video[i]->base.id);
+				  mvv->base.id);
 		}
 	}
 
@@ -544,14 +549,14 @@ int vpu_pipeline_osd_check(struct meson_vpu_sub_pipeline *sub_pipeline,
 }
 
 int video_pipeline_block_check(struct meson_video_sub_pipeline *video_pipe,
-		       struct drm_atomic_state *state, int plane_index)
+		       struct drm_atomic_state *state, struct meson_vpu_video *mvv)
 {
 	struct meson_video_sub_pipeline_state *mvps;
 
 	mvps = meson_video_pipeline_get_state(video_pipe, state);
 
 	video_pipeline_planes_calc(video_pipe->pipe, mvps);
-	video_pipeline_check_block(mvps, state, plane_index);
+	video_pipeline_check_block(mvps, state, mvv);
 	DRM_DEBUG("check done--num_video=%d.\n", mvps->num_plane_video);
 
 	return 0;
@@ -600,7 +605,7 @@ void vpu_pipeline_detect_reset(struct meson_vpu_sub_pipeline *sub_pipeline)
 
 		mvbs = priv_to_block_state(mvb->obj.state);
 		if ((affected_blocks & BIT(id)) && mvb->ops->detect_reset) {
-			DRM_DEBUG("detect reset, block %s: mvbs new-%p\n",
+			DRM_DEBUG("detect reset, block %s: mvbs new-%px\n",
 					mvb->name, mvbs);
 			mvb->ops->detect_reset(mvb, mvbs);
 		}
@@ -858,14 +863,12 @@ int vpu_pipeline_osd_update(struct meson_vpu_sub_pipeline *sub_pipeline,
 //end of async update func implement
 
 int video_pipeline_block_update(struct meson_video_sub_pipeline *sub_pipeline,
-			struct drm_atomic_state *old_state, int plane_index)
+			struct drm_atomic_state *old_state, struct meson_vpu_video *mvv)
 {
 	int crtc_index;
 	struct meson_vpu_block *mvb;
 	struct meson_vpu_block_state *mvbs, *old_mvbs;
 	struct meson_video_sub_pipeline_state *old_mvsps, *new_mvsps;
-	struct meson_vpu_pipeline *pipeline = sub_pipeline->pipe;
-	struct meson_vpu_video *mvv = pipeline->video[plane_index];
 	unsigned long affected_blocks = 0;
 
 	crtc_index = sub_pipeline->index;
@@ -881,7 +884,7 @@ int video_pipeline_block_update(struct meson_video_sub_pipeline *sub_pipeline,
 			mvb->ops->enable(mvb, mvbs);
 			mvb->ops->update_video_state(mvb, mvbs, old_mvbs, new_mvsps);
 		} else {
-			mvb->ops->disable_video(mvb, sub_pipeline);
+			mvb->ops->disable_video(mvb, sub_pipeline, old_mvbs);
 		}
 	}
 
@@ -910,7 +913,7 @@ int vpu_osd_pipeline_update(struct meson_vpu_sub_pipeline *sub_pipeline,
 	amcrtc = pipeline->priv->crtcs[crtc_index];
 	new_mvsps->global_afbc = 0;
 
-	DRM_DEBUG("old_enable_blocks: 0x%llx - %p, new_enable_blocks: 0x%llx - %p.\n",
+	DRM_DEBUG("old_enable_blocks: 0x%llx - %px, new_enable_blocks: 0x%llx - %px.\n",
 		  old_mvsps->enable_blocks, old_mvsps,
 		  new_mvsps->enable_blocks, new_mvsps);
 
@@ -937,13 +940,13 @@ int vpu_osd_pipeline_update(struct meson_vpu_sub_pipeline *sub_pipeline,
 		old_mvbs = meson_vpu_block_get_old_state(mvb, old_state);
 
 		if (new_mvsps->enable_blocks & BIT(id)) {
-			DRM_DEBUG("Enable block %s: mvbs new-%p, old-%p\n",
+			DRM_DEBUG("Enable block %s: mvbs new-%px, old-%px\n",
 				mvb->name, mvbs, old_mvbs);
 
 			mvb->ops->update_state(mvb, mvbs, old_mvbs, new_mvsps);
 			mvb->ops->enable(mvb, mvbs);
 		} else {
-			DRM_DEBUG("Disable block %s: mvbs new-%p, old-%p\n",
+			DRM_DEBUG("Disable block %s: mvbs new-%px, old-%px\n",
 				mvb->name, mvbs, old_mvbs);
 
 			mvb->ops->disable(mvb, sub_pipeline);

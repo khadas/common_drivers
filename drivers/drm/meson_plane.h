@@ -149,6 +149,8 @@ struct am_video_plane {
 	/*video exted*/
 	struct drm_rect adjust_src;
 	struct drm_rect adjust_dst;
+
+	struct meson_vpu_video_node *node;
 };
 
 struct meson_video_plane_fence_info {
@@ -177,6 +179,7 @@ struct meson_plane_supported_formats {
 	struct am_meson_video_plane_state, base)
 
 int am_meson_plane_create(struct meson_drm *priv);
+struct meson_vpu_video *meson_get_master_video_group(struct drm_plane *plane);
 
 /*For async commit on kernel 4.9, and can be reused on kernel 5.4.*/
 int meson_video_plane_async_check(struct drm_plane *plane,

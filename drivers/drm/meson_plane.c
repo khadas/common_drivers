@@ -733,6 +733,37 @@ meson_video_plane_position_calc(struct meson_vpu_video_layer_info *plane_info,
 		plane_info->enable, orig_w, orig_h, crop_w, crop_h);
 }
 
+struct meson_vpu_video *meson_get_master_video_group(struct drm_plane *plane)
+{
+	struct meson_vpu_video *mvv;
+	struct meson_video_slice *slice;
+	struct am_video_plane *video_plane = to_am_video_plane(plane);
+	struct meson_vpu_video_node *node = video_plane->node;
+
+	if (node->type == MESON_VIDEO_NODE_GROUP) {
+		mvv = container_of(node, struct meson_vpu_video, node);
+	} else {
+		slice = (struct meson_video_slice *)node->priv;
+		mvv = slice->group;
+	}
+
+	return mvv;
+}
+
+static bool meson_is_first_video_slice(struct drm_plane *plane)
+{
+	struct meson_video_slice *slice;
+	struct am_video_plane *video_plane = to_am_video_plane(plane);
+	struct meson_vpu_video_node *node = video_plane->node;
+
+	if (node->type == MESON_VIDEO_NODE_SLICE) {
+		slice = (struct meson_video_slice *)node->priv;
+		return slice->slice_index == 0 ? true : false;
+	} else {
+		return true;
+	}
+}
+
 static int meson_plane_fb_check(struct drm_plane *plane,
 				struct drm_plane_state *new_state,
 				struct meson_vpu_osd_layer_info *plane_info)
@@ -755,7 +786,7 @@ static int meson_plane_fb_check(struct drm_plane *plane,
 		return -EINVAL;
 	}
 
-	DRM_DEBUG_DRIVER("meson_fb[id:%d,ref:%d]=0x%p\n",
+	DRM_DEBUG_DRIVER("meson_fb[id:%d,ref:%d]=0x%px\n",
 		  meson_fb->base.base.id,
 		  kref_read(&meson_fb->base.base.refcount), meson_fb);
 	if (meson_fb->logo && meson_fb->logo->alloc_flag &&
@@ -862,7 +893,7 @@ static int meson_video_plane_fb_check(struct drm_plane *plane,
 		return -EINVAL;
 	}
 
-	DRM_DEBUG_DRIVER("meson_fb[id:%d,ref:%d]=0x%p\n",
+	DRM_DEBUG_DRIVER("meson_fb[id:%d,ref:%d]=0x%px\n",
 		  meson_fb->base.base.id,
 		  kref_read(&meson_fb->base.base.refcount), meson_fb);
 	if (meson_fb->bufp[0]) {
@@ -1044,16 +1075,12 @@ static int meson_video_plane_get_fb_info(struct drm_plane *plane,
 	return 0;
 }
 
-static bool meson_video_plane_is_repeat_frame(struct meson_vpu_video *mvv)
+static bool meson_video_plane_is_repeat_frame(struct meson_vpu_slice_state *mvss)
 {
-	struct meson_vpu_block *mvb = &mvv->base;
-	struct meson_vpu_block_state *mvbs = priv_to_block_state(mvb->obj.state);
-	struct meson_vpu_video_state *mvvs = to_video_state(mvbs);
-
-	if (mvvs->repeat_frame)
+	if (mvss->repeat_frame)
 		MESON_DRM_FENCE("video repeat frame!\n");
 
-	return mvvs->repeat_frame;
+	return mvss->repeat_frame;
 }
 
 static const char *am_meson_video_fence_get_driver_name(struct dma_fence *fence)
@@ -1141,7 +1168,7 @@ static s32 __user *get_release_fence_for_video(struct am_meson_video_plane_state
 
 static int meson_video_prepare_fence(struct drm_plane *plane,
 					  struct drm_plane_state *state,
-				struct meson_vpu_video *mvv)
+				struct meson_vpu_slice_state *mvss)
 {
 	struct am_video_plane *video_plane = to_am_video_plane(plane);
 	struct dma_fence *fence = NULL;
@@ -1162,7 +1189,7 @@ static int meson_video_prepare_fence(struct drm_plane *plane,
 	if (!fence)
 		return -ENOMEM;
 
-	mvv->fence = fence;
+	mvss->release_fence = fence;
 
 	if (fence_ptr) {
 		fence_state->fd = get_unused_fd_flags(O_CLOEXEC);
@@ -1206,7 +1233,7 @@ err_put_fence:
 
 static int meson_video_prepare_repeat_fence(struct drm_plane *plane,
 					  struct drm_plane_state *state,
-				struct meson_vpu_video *mvv)
+				struct meson_vpu_slice_state *mvss)
 {
 	struct am_video_plane *video_plane = to_am_video_plane(plane);
 	struct drm_video_release_fence_state *fence_state;
@@ -1214,8 +1241,8 @@ static int meson_video_prepare_repeat_fence(struct drm_plane *plane,
 	int ret = 0;
 	s32 __user *fence_ptr;
 
-	if (!mvv->fence) {
-		WARN_ON(!mvv->fence);
+	if (!mvss->release_fence) {
+		WARN_ON(!mvss->release_fence);
 		return -EFAULT;
 	}
 
@@ -1237,7 +1264,7 @@ static int meson_video_prepare_repeat_fence(struct drm_plane *plane,
 			goto err_put_fence;
 		}
 
-		fence_state->sync_file = sync_file_create(mvv->fence);
+		fence_state->sync_file = sync_file_create(mvss->release_fence);
 		if (!fence_state->sync_file) {
 			ret = -ENOMEM;
 			goto err_put_fd;
@@ -1246,7 +1273,7 @@ static int meson_video_prepare_repeat_fence(struct drm_plane *plane,
 		fd_install(fence_state->fd, fence_state->sync_file->file);
 
 		MESON_DRM_FENCE("repeat fence(%px) seq:(%llx,%llx),plane_index%d\n",
-		mvv->fence, video_plane->context, video_plane->seqno,
+		mvss->release_fence, video_plane->context, video_plane->seqno,
 		video_plane->plane_index);
 
 		return 0;
@@ -1254,7 +1281,7 @@ static int meson_video_prepare_repeat_fence(struct drm_plane *plane,
 err_put_fd:
 		put_unused_fd(fence_state->fd);
 err_put_fence:
-		dma_fence_put(mvv->fence);
+		dma_fence_put(mvss->release_fence);
 	}
 
 	return ret;
@@ -1279,7 +1306,7 @@ static s32 __user *get_present_fence_for_video(struct am_meson_video_plane_state
 
 static int meson_video_prepare_present_fence(struct drm_plane *plane,
 					  struct drm_plane_state *state,
-				struct meson_vpu_video *mvv)
+				struct meson_vpu_slice_state *mvss)
 {
 	struct am_video_plane *video_plane = to_am_video_plane(plane);
 	struct dma_fence *fence = NULL;
@@ -1322,7 +1349,7 @@ static int meson_video_prepare_present_fence(struct drm_plane *plane,
 		}
 
 		fd_install(fence_state->fd, fence_state->sync_file->file);
-		mvv->present_fence = fence;
+		mvss->present_fence = fence;
 
 		MESON_DRM_FENCE("fence(%px), fd(%d), plane_index%d\n",
 			fence, fence_state->fd, video_plane->plane_index);
@@ -1424,9 +1451,9 @@ static int meson_video_plane_atomic_get_property(struct drm_plane *plane,
 {
 	struct am_video_plane *video_plane = to_am_video_plane(plane);
 	struct am_meson_video_plane_state *plane_state;
-	struct meson_vpu_pipeline *ppl = video_plane->pipeline;
-	struct meson_vpu_video *mvv = ppl->video[video_plane->plane_index];
+	struct meson_vpu_video *mvv;
 
+	mvv = meson_get_master_video_group(plane);
 	plane_state = to_am_meson_video_plane_state(state);
 
 	if (property == video_plane->signal_fmt_property) {
@@ -2148,40 +2175,68 @@ static void meson_plane_atomic_update(struct drm_plane *plane,
 static void meson_video_plane_atomic_update(struct drm_plane *plane,
 				      struct drm_atomic_state *old_atomic_state)
 {
-	int video_index, crtc_index;
+	int i, num_slice, crtc_index, plane_index;
 	struct meson_video_sub_pipeline *mvsp;
-	struct am_video_plane *video_plane = to_am_video_plane(plane);
+	struct am_video_plane *slice_video;
+	struct drm_plane *slice_plane;
 	struct drm_crtc *crtc = plane->state->crtc;
 	struct am_meson_crtc *amcrtc = to_am_meson_crtc(crtc);
 	struct meson_vpu_pipeline *pipeline = amcrtc->priv->pipeline;
 	struct drm_plane_state *new_plane_state;
 	struct drm_crtc_state *new_crtc_state;
-	struct meson_vpu_video *mvv = pipeline->video[video_plane->plane_index];
-	bool repeat_frame = false;
+	struct meson_vpu_video_state *mvvs;
+	struct meson_vpu_block_state *mvbs;
+	struct meson_vpu_slice_state *mvss;
+	struct meson_vpu_video *mvv = meson_get_master_video_group(plane);
 
 	crtc_index = crtc->index;
-	video_index = video_plane->plane_index;
 	mvsp = &pipeline->video_subs[crtc_index];
-	new_plane_state = drm_atomic_get_new_plane_state(old_atomic_state, plane);
-	new_crtc_state = drm_atomic_get_new_crtc_state(old_atomic_state, crtc);
-	repeat_frame = meson_video_plane_is_repeat_frame(mvv);
-
-	if (new_plane_state && new_crtc_state && repeat_frame &&
-		new_crtc_state->mode_changed) {
-		DRM_DEBUG_DRIVER("skip mode change repeat video frame\n");
+	mvbs = meson_vpu_block_get_new_state(&mvv->base, old_atomic_state);
+	if (!mvbs)
 		return;
+
+	mvvs = to_video_state(mvbs);
+
+	new_crtc_state = drm_atomic_get_new_crtc_state(old_atomic_state, crtc);
+
+	if (!meson_is_first_video_slice(plane))
+		return;
+
+	num_slice = mvv->slice_mode ? mvvs->num_of_video : 1;
+
+	for (i = 0; i < num_slice; i++) {
+		mvss = &mvvs->slices[i];
+		if (new_crtc_state && new_crtc_state->mode_changed &&
+			meson_video_plane_is_repeat_frame(mvss)) {
+			DRM_DEBUG_DRIVER("skip mode change repeat video frame\n");
+			continue;
+		}
+		if (mvv->slice_mode)
+			plane_index = mvv->slices[i].node.plane_index;
+		else
+			plane_index = mvv->node.plane_index;
+
+		slice_video = pipeline->priv->video_planes[plane_index];
+		slice_plane = &slice_video->base;
+		new_plane_state = drm_atomic_get_new_plane_state(old_atomic_state, slice_plane);
+		if (!new_plane_state)
+			continue;
+		DRM_DEBUG_DRIVER("video new_plane_state %px\n", new_plane_state);
+		if (num_slice > 1 &&
+			meson_is_first_video_slice(slice_plane))
+			meson_video_prepare_present_fence(slice_plane, new_plane_state,
+								  mvss);
+		else if (num_slice == 1 && !meson_video_plane_is_repeat_frame(mvss))
+			meson_video_prepare_present_fence(slice_plane, new_plane_state,
+								  mvss);
+
+		if (!meson_video_plane_is_repeat_frame(mvss))
+			meson_video_prepare_fence(slice_plane, new_plane_state, mvss);
+		else
+			meson_video_prepare_repeat_fence(slice_plane, new_plane_state, mvss);
 	}
 
-	DRM_DEBUG_DRIVER("video plane atomic_update new_plane_state %p\n", new_plane_state);
-	if (new_plane_state && !repeat_frame) {
-		meson_video_prepare_fence(plane, new_plane_state, mvv);
-		meson_video_prepare_present_fence(plane, new_plane_state, mvv);
-	}
-
-	if (new_plane_state && repeat_frame)
-		meson_video_prepare_repeat_fence(plane, new_plane_state, mvv);
-
-	video_pipeline_block_update(mvsp, old_atomic_state, video_index);
+	video_pipeline_block_update(mvsp, old_atomic_state, mvv);
 }
 
 #if defined(CONFIG_AMLOGIC_MEDIA_ENHANCEMENT_DOLBYVISION) ||\
@@ -2320,8 +2375,8 @@ static int meson_plane_atomic_check(struct drm_plane *plane,
 	plane_state = to_am_meson_plane_state(state);
 	plane_info->sec_en = plane_state->sec_en;
 
-	MESON_DRM_STATE("osd%d (\"%s\" pid=%d]) state(0x%p)\n"
-		"mvps:0x%p phy:0x%llx src[%d %d %d %d] dst[%d %d %d %d]\n",
+	MESON_DRM_STATE("osd%d (\"%s\" pid=%d]) state(0x%px)\n"
+		"mvps:0x%px phy:0x%llx src[%d %d %d %d] dst[%d %d %d %d]\n",
 		plane_info->plane_index, current->comm, task_pid_nr(current),
 		atomic_state, mvps, plane_info->phy_addr,
 		plane_info->src_x, plane_info->src_y, plane_info->src_w, plane_info->src_h,
@@ -2352,6 +2407,7 @@ static int meson_video_plane_atomic_check(struct drm_plane *plane,
 	struct meson_drm *drv = video_plane->drv;
 	struct drm_plane_state *state;
 	struct am_meson_video_plane_state *plane_state;
+	struct meson_vpu_video *mvv = meson_get_master_video_group(plane);
 	int ret, crtc_index;
 
 	state = drm_atomic_get_new_plane_state(atomic_state, plane);
@@ -2407,7 +2463,7 @@ static int meson_video_plane_atomic_check(struct drm_plane *plane,
 		plane_info->enable = 0;
 		plane_info->dmabuf[0] = NULL;
 		plane_info->dmabuf[1] = NULL;
-		video_pipeline_block_check(mvsp, atomic_state, video_plane->plane_index);
+		video_pipeline_block_check(mvsp, atomic_state, mvv);
 		DRM_DEBUG_DRIVER("plane%d fb is NULL,disable the plane!\n",
 			  plane_info->plane_index);
 		return 0;
@@ -2440,6 +2496,10 @@ static int meson_video_plane_atomic_check(struct drm_plane *plane,
 		} else {
 			plane_info->status_changed = 0;
 		}
+		if (plane_info->dmabuf[0] != old_plane_info->dmabuf[0])
+			plane_info->repeat_frame = 0;
+		else
+			plane_info->repeat_frame = 1;
 	} else {
 		DRM_DEBUG_DRIVER("old_mvps is NULL\n");
 		plane_info->status_changed = 1;
@@ -2449,7 +2509,7 @@ static int meson_video_plane_atomic_check(struct drm_plane *plane,
 		DRM_DEBUG_DRIVER("fb is invalid, disable plane, src_w=%d, ret=%d\n",
 			plane_info->src_w, ret);
 		plane_info->enable = 0;
-		video_pipeline_block_check(mvsp, atomic_state, video_plane->plane_index);
+		video_pipeline_block_check(mvsp, atomic_state, mvv);
 		return ret;
 	}
 
@@ -2457,10 +2517,10 @@ static int meson_video_plane_atomic_check(struct drm_plane *plane,
 	drv->pipeline->video_crtc_index[video_plane->plane_index] = crtc_index;
 	plane_info->enable = 1;
 
-	video_pipeline_block_check(mvsp, atomic_state, video_plane->plane_index);
+	video_pipeline_block_check(mvsp, atomic_state, mvv);
 
-	MESON_DRM_STATE("video%d (\"%s\" pid=%d]) state:0x%p\n"
-		"mvps:0x%p dmabuf:0x%px src[%d %d %d %d] dst[%d %d %d %d]\n",
+	MESON_DRM_STATE("video%d (\"%s\" pid=%d]) state:0x%px\n"
+		"mvps:0x%px dmabuf:0x%px src[%d %d %d %d] dst[%d %d %d %d]\n",
 		plane_info->plane_index, current->comm, task_pid_nr(current),
 		atomic_state, mvps, plane_info->dmabuf[0],
 		plane_info->src_x, plane_info->src_y, plane_info->src_w, plane_info->src_h,
@@ -2531,8 +2591,9 @@ static void meson_plane_atomic_disable(struct drm_plane *plane,
 static void meson_video_plane_atomic_disable(struct drm_plane *plane,
 					     struct drm_atomic_state *old_atomic_state)
 {
-	int video_index, crtc_index;
+	int crtc_index;
 	struct meson_video_sub_pipeline *sub_pipe;
+	struct meson_vpu_video *mvv = meson_get_master_video_group(plane);
 	struct am_video_plane *video_plane = to_am_video_plane(plane);
 	struct meson_vpu_pipeline *pipeline = video_plane->pipeline;
 	unsigned long pos_crtcs = plane->possible_crtcs;
@@ -2541,10 +2602,12 @@ static void meson_video_plane_atomic_disable(struct drm_plane *plane,
 	if (crtc_index >= MESON_MAX_CRTC)
 		crtc_index = 0;
 
-	video_index = video_plane->plane_index;
+	if (!meson_is_first_video_slice(plane))
+		return;
+
 	sub_pipe = &pipeline->video_subs[crtc_index];
-	DRM_DEBUG_DRIVER("video %d, crtc %d.\n", video_index, crtc_index);
-	video_pipeline_block_update(sub_pipe, old_atomic_state, video_index);
+	DRM_DEBUG_DRIVER("video %d, crtc %d.\n", plane->index, crtc_index);
+	video_pipeline_block_update(sub_pipe, old_atomic_state, mvv);
 }
 
 /*add async check & atomic funs*/
@@ -2578,7 +2641,7 @@ int meson_osd_plane_async_check(struct drm_plane *plane,
 
 	plane_info = &mvps->plane_info[osd_plane->plane_index];
 	if ((plane_info->enable && !new_state->fb) || !plane_info->enable) {
-		DRM_ERROR("osd plane visible state changed, enable=%d,fb=%p\n",
+		DRM_ERROR("osd plane visible state changed, enable=%d,fb=%px\n",
 			plane_info->enable, new_state->fb);
 		return -EINVAL;
 	}
@@ -2627,7 +2690,7 @@ int meson_video_plane_async_check(struct drm_plane *plane,
 
 	plane_info = &mvps->video_plane_info[video_plane->plane_index];
 	if ((plane_info->enable && !new_state->fb) || !plane_info->enable) {
-		DRM_ERROR("vide plane visible state changed, enable=%d,fb=%p\n",
+		DRM_ERROR("vide plane visible state changed, enable=%d,fb=%px\n",
 			plane_info->enable, new_state->fb);
 		return -EINVAL;
 	}
@@ -2657,7 +2720,7 @@ void meson_osd_plane_async_update(struct drm_plane *plane,
 
 	new_state = drm_atomic_get_new_plane_state(state, plane);
 	if (!new_state || !new_state->state) {
-		DRM_ERROR("atomic state is NULL![%p]\n", new_state);
+		DRM_ERROR("atomic state is NULL![%px]\n", new_state);
 		return;
 	}
 
@@ -2666,7 +2729,7 @@ void meson_osd_plane_async_update(struct drm_plane *plane,
 	crtc_index = amcrtc->crtc_index;
 	sub_pipe = pipeline->subs[crtc_index];
 
-	DRM_DEBUG_DRIVER("plane_index-%d, crtc_index=%d, fb=%p, src=%dx%d, dst=%dx%d\n",
+	DRM_DEBUG_DRIVER("plane_index-%d, crtc_index=%d, fb=%px, src=%dx%d, dst=%dx%d\n",
 		osd_plane->plane_index, crtc_index, new_state->fb,
 		new_state->src_x, new_state->src_y,
 		new_state->crtc_x, new_state->crtc_y);
@@ -2761,10 +2824,15 @@ void meson_video_plane_async_update(struct drm_plane *plane,
 	struct am_meson_crtc *amcrtc = NULL;
 	struct meson_vpu_pipeline *pipeline = video_plane->pipeline;
 	struct meson_vpu_video *mvv;
-	int crtc_index = 0;
+	struct meson_vpu_video_state *mvvs;
+	struct meson_vpu_block_state *mvbs;
+	struct meson_vpu_slice_state *mvss;
+	struct am_video_plane *slice_video;
+	struct drm_plane *slice_plane;
+	int num_slice, crtc_index = 0;
 	struct drm_plane_state *old_plane_state;
 	struct drm_plane_state *new_state;
-	int i;
+	int i, plane_index;
 	struct drm_private_obj *obj;
 	struct drm_private_state *old_obj_state, *new_obj_state;
 	unsigned long flags;
@@ -2788,18 +2856,18 @@ void meson_video_plane_async_update(struct drm_plane *plane,
 		return;
 	}
 
-	DRM_DEBUG_DRIVER("plane_index-%d, crtc-%p\n",
-		video_plane->plane_index, new_state->crtc);
+	DRM_DEBUG_DRIVER("plane_index-%d, crtc-%px\n",
+		plane->index, new_state->crtc);
 	if (new_state->crtc) {
 		amcrtc = to_am_meson_crtc(new_state->crtc);
 		crtc_index = amcrtc->crtc_index;
 	}
 
 	sub_pipe = &pipeline->video_subs[crtc_index];
-	mvv = pipeline->video[video_plane->plane_index];
+	mvv = meson_get_master_video_group(plane);
 
-	DRM_DEBUG_DRIVER("plane_index=%d,crtc=%p,crtc_index=%d,fb=%p,src=%dx%d,dst=%dx%d\n",
-		video_plane->plane_index, new_state->crtc,
+	DRM_DEBUG_DRIVER("plane_index=%d,crtc=%px,crtc_index=%d,fb=%px,src=%dx%d,dst=%dx%d\n",
+		plane->index, new_state->crtc,
 		crtc_index, new_state->fb,
 		new_state->src_x, new_state->src_y,
 		new_state->crtc_x, new_state->crtc_y);
@@ -2823,6 +2891,12 @@ void meson_video_plane_async_update(struct drm_plane *plane,
 	}
 	swap(plane->state->fb, new_state->fb);
 
+	mvbs = meson_vpu_block_get_new_state(&mvv->base, state);
+	mvvs = to_video_state(mvbs);
+
+	if (!meson_is_first_video_slice(plane))
+		return;
+
 	for_each_oldnew_private_obj_in_state(state, obj, old_obj_state, new_obj_state, i) {
 		if (obj != &sub_pipe->obj && obj !=  &mvv->base.obj)
 			continue;
@@ -2834,19 +2908,35 @@ void meson_video_plane_async_update(struct drm_plane *plane,
 		obj->state = new_obj_state;
 	}
 
-	if (new_state && !meson_video_plane_is_repeat_frame(mvv)) {
-		meson_video_prepare_fence(plane, new_state, mvv);
-		meson_video_prepare_present_fence(plane, new_state, mvv);
+	num_slice = mvv->slice_mode ? mvvs->num_of_video : 1;
+	for (i = 0; i < num_slice; i++) {
+		mvss = &mvvs->slices[i];
+		if (mvv->slice_mode)
+			plane_index = mvv->slices[i].node.plane_index;
+		else
+			plane_index = mvv->node.plane_index;
+
+		slice_video = pipeline->priv->video_planes[plane_index];
+		slice_plane = &slice_video->base;
+		new_state = drm_atomic_get_new_plane_state(state, slice_plane);
+		if (!new_state)
+			continue;
+
+		if (num_slice > 1 || !meson_video_plane_is_repeat_frame(mvss))
+			meson_video_prepare_present_fence(slice_plane, new_state,
+								  mvss);
+
+		if (!meson_video_plane_is_repeat_frame(mvss))
+			meson_video_prepare_fence(slice_plane, new_state, mvss);
+		else
+			meson_video_prepare_repeat_fence(slice_plane, new_state, mvss);
 	}
 
-	if (new_state && meson_video_plane_is_repeat_frame(mvv))
-		meson_video_prepare_repeat_fence(plane, new_state, mvv);
-
-	video_pipeline_block_update(sub_pipe, new_state->state, video_plane->plane_index);
+	video_pipeline_block_update(sub_pipe, state, mvv);
 
 	for_each_new_crtc_in_state(state, crtc, crtc_state, i) {
 		spin_lock_irqsave(&crtc->dev->event_lock, flags);
-		DRM_DEBUG_VBL("add event to list, event=%p, crct=%d!\n",
+		DRM_DEBUG_VBL("add event to list, event=%px, crct=%d!\n",
 			crtc_state->event, drm_crtc_vblank_get(crtc));
 		if (crtc_state->event) {
 			if (drm_crtc_vblank_get(crtc) == 0)
@@ -3430,13 +3520,16 @@ static struct am_osd_plane *am_osd_plane_create(struct meson_drm *priv,
 }
 
 static struct am_video_plane *am_video_plane_create(struct meson_drm *priv,
-						    int i, u32 crtc_mask)
+						    struct meson_vpu_video_node *node,
+						    u32 crtc_mask, u32 video_index)
 {
 	struct am_video_plane *video_plane;
+	struct meson_video_slice *slice;
+	struct meson_vpu_video *mvv;
 	struct drm_plane *plane;
 	const u32 *formats_group;
 	int num_formats;
-	char plane_name[8];
+	char plane_name[16];
 	u32 zpos, min_zpos, max_zpos;
 	const char *const_plane_name;
 	struct drm_rect adjust_rect = {-1, -1, -1, -1};
@@ -3458,7 +3551,8 @@ static struct am_video_plane *am_video_plane_create(struct meson_drm *priv,
 	max_zpos = VIDEO_PLANE_END_ZORDER;
 
 	video_plane->drv = priv;
-	video_plane->plane_index = i;
+	video_plane->plane_index = video_index;
+	node->plane_index = video_index;
 
 	video_plane->plane_type = VIDEO_PLANE;
 	video_plane->pipeline = priv->pipeline;
@@ -3467,7 +3561,15 @@ static struct am_video_plane *am_video_plane_create(struct meson_drm *priv,
 	zpos = video_plane->plane_index + min_zpos;
 
 	plane = &video_plane->base;
-	sprintf(plane_name, "video%d", i);
+	if (node->type == MESON_VIDEO_NODE_SLICE) {
+		slice = (struct meson_video_slice *)node->priv;
+		sprintf(plane_name, "video%d-%d", slice->group->base.index, slice->slice_index);
+	} else {
+		mvv = container_of(node, struct meson_vpu_video, node);
+		sprintf(plane_name, "video%d", mvv->base.index);
+	}
+	video_plane->node = node;
+
 	const_plane_name = plane_name;
 
 	if (!priv->vpu_data->video_formats) {
@@ -3510,7 +3612,7 @@ static struct am_video_plane *am_video_plane_create(struct meson_drm *priv,
 	spin_lock_init(&video_plane->fence_lock);
 	spin_lock_init(&video_plane->present_fence_lock);
 
-	DRM_INFO("video plane %d create done\n", i);
+	DRM_INFO("%s create done\n", plane_name);
 	return video_plane;
 }
 
@@ -3531,11 +3633,14 @@ int am_meson_plane_create(struct meson_drm *priv)
 {
 	struct am_osd_plane *plane;
 	struct am_video_plane *video_plane;
+	struct meson_vpu_video *video_group;
+	struct meson_video_slice *slice;
 	struct meson_vpu_pipeline *pipeline = priv->pipeline;
 	struct meson_of_conf *conf = &priv->of_conf;
 	enum drm_plane_type type[MESON_MAX_OSD];
-	int i, osd_index, video_index;
-	u32 num_osd_plane = 0;
+	int i, j, osd_index, group_index;
+	u32 num_osd_plane = 0, video_index = 0;
+	bool slice_mode;
 
 	memset(priv->osd_planes, 0, sizeof(struct am_osd_plane *) * MESON_MAX_OSD);
 	memset(priv->video_planes, 0, sizeof(struct am_video_plane *) * MESON_MAX_VIDEO);
@@ -3569,15 +3674,49 @@ int am_meson_plane_create(struct meson_drm *priv)
 
 	/*video plane: init after osd to provide osd id at first.*/
 	for (i = 0; i < pipeline->num_video; i++) {
-		video_index = pipeline->video[i]->base.index;
-		video_plane = am_video_plane_create(priv, video_index,
-						    conf->crtcmask_video[i]);
-		if (!video_plane)
-			return -ENOMEM;
+		video_group = pipeline->video[i];
+		group_index = video_group->base.index;
+		slice_mode = video_get_layer_capability() & (MOSAIC_MODE_V2 | MOSAIC_MODE);
 
-		priv->video_planes[i] = video_plane;
-		priv->num_planes++;
+		/* only VD1 has mosaic mode */
+		if (!group_index && slice_mode) {
+			video_group->slice_mode = true;
+			video_group->num_slice = 4;
+		}
+
+		if (!video_group->slice_mode) {
+			video_group->node.type = MESON_VIDEO_NODE_GROUP;
+			video_group->node.priv = video_group;
+
+			video_plane = am_video_plane_create(priv, &video_group->node,
+						    conf->crtcmask_video[i], video_index);
+			if (!video_plane)
+				return -ENOMEM;
+
+			priv->video_planes[video_index] = video_plane;
+			video_index++;
+			priv->num_planes++;
+			continue;
+		}
+
+		for (j = 0; j < video_group->num_slice; j++) {
+			slice = &video_group->slices[j];
+			slice->slice_index = j;
+			slice->group = video_group;
+			slice->node.type = MESON_VIDEO_NODE_SLICE;
+			slice->node.priv = slice;
+
+			video_plane = am_video_plane_create(priv, &slice->node,
+							conf->crtcmask_video[i], video_index);
+			if (!video_plane)
+				return -ENOMEM;
+
+			priv->video_planes[video_index] = video_plane;
+			video_index++;
+			priv->num_planes++;
+		}
 	}
+	priv->num_video_planes = video_index;
 
 	DRM_INFO("%u osd and %u video plane are created\n", num_osd_plane,
 			priv->num_planes - num_osd_plane);

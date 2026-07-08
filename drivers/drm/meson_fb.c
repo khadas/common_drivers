@@ -26,7 +26,7 @@ void am_meson_fb_destroy(struct drm_framebuffer *fb)
 	if (meson_fb->logo && meson_fb->logo->alloc_flag)
 		am_meson_free_logo_memory();
 
-	DRM_DEBUG("meson_fb=0x%p,\n", meson_fb);
+	DRM_DEBUG("meson_fb=0x%px,\n", meson_fb);
 	kfree(meson_fb);
 }
 
@@ -76,7 +76,7 @@ am_meson_fb_alloc(struct drm_device *dev,
 			ret);
 		goto err_free_fb;
 	}
-	DRM_DEBUG("meson_fb[id:%d,ref:%d]=0x%p,meson_fb->bufp[0]=0x%p\n",
+	DRM_DEBUG("meson_fb[id:%d,ref:%d]=0x%px,meson_fb->bufp[0]=0x%px\n",
 		 meson_fb->base.base.id,
 		 kref_read(&meson_fb->base.base.refcount),
 		 meson_fb, meson_fb->bufp[0]);
@@ -124,7 +124,7 @@ struct drm_framebuffer *am_meson_fb_create(struct drm_device *dev,
 		kfree(meson_fb);
 		return ERR_PTR(ret);
 	}
-	DRM_DEBUG("meson_fb[id:%d,ref:%d]=0x%px,meson_fb->bufp[%d-0]=0x%p\n",
+	DRM_DEBUG("meson_fb[id:%d,ref:%d]=0x%px,meson_fb->bufp[%d-0]=0x%px\n",
 		  meson_fb->base.base.id,
 		  kref_read(&meson_fb->base.base.refcount),
 		  meson_fb, i, meson_fb->bufp[0]);

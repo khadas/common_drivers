@@ -16,6 +16,9 @@
 #include "meson_vpu_util.h"
 #include "meson_plane.h"
 #include "meson_drm_rdma.h"
+#ifdef CONFIG_AMLOGIC_VIDEO_DISPLAY
+#include <video_processor/videodisplay/videodisplay_interface.h>
+#endif
 #ifdef CONFIG_AMLOGIC_MEDIA_SECURITY
 #include <linux/amlogic/media/vpu_secure/vpu_secure.h>
 #endif
@@ -27,7 +30,7 @@
 #define MESON_OSD5 4
 #define MESON_VIU2_OSD1 3
 #define MESON_MAX_OSDS 5
-#define MESON_MAX_VIDEOS 3
+#define MESON_MAX_VIDEOS 5
 #define MESON_MAX_OSD_BLEND 3
 #define MESON_MAX_OSD_TO_VPP 2
 #define MESON_MAX_SCALERS 5
@@ -57,6 +60,8 @@
 #define MAX_CANVAS_FIFO_NUM  4
 
 #define MAX_REFRESH_RATE 288
+
+#define VIDEO_MAX_SLICE  4
 
 /*
  *according to reg description,scale down limit shold be 4bits=16
@@ -160,7 +165,8 @@ struct meson_vpu_block_ops {
 	void (*disable)(struct meson_vpu_block *vblk,
 			    struct meson_vpu_sub_pipeline *sub_pipeline);
 	void (*disable_video)(struct meson_vpu_block *vblk,
-			    struct meson_video_sub_pipeline *sub_pipeline);
+			    struct meson_video_sub_pipeline *sub_pipeline,
+			    struct meson_vpu_block_state *old_mvbs);
 	void (*dump_register)(struct drm_printer *p, struct meson_vpu_block *vblk);
 	void (*init)(struct meson_vpu_block *vblk);
 	void (*init_register)(struct meson_vpu_block *vblk,
@@ -412,6 +418,8 @@ struct meson_vpu_video_layer_info {
 	struct vframe_s *vf;
 	struct dma_buf *dmabuf[DRM_FORMAT_MAX_PLANES];
 	struct dma_fence *in_fence;
+	struct dma_fence *release_fence;
+	struct dma_fence *present_fence;
 	bool is_uvm;
 	u32 status_changed;
 	int sec_en;
@@ -423,8 +431,25 @@ struct meson_vpu_video_layer_info {
 struct meson_vpu_disable_work {
 	struct work_struct work;
 	struct meson_vpu_video *video;
-	struct dma_buf *dmabuf[DRM_FORMAT_MAX_PLANES];
+	struct meson_vpu_video_state *mvvs;
 	u32 idx;
+};
+
+enum meson_video_node_type {
+	MESON_VIDEO_NODE_GROUP,
+	MESON_VIDEO_NODE_SLICE,
+};
+
+struct meson_vpu_video_node {
+	enum meson_video_node_type type;
+	u32 plane_index;
+	void *priv;
+};
+
+struct meson_video_slice {
+	u32 slice_index;
+	struct meson_vpu_video_node node;
+	struct meson_vpu_video *group;
 };
 
 struct meson_vpu_video {
@@ -439,7 +464,6 @@ struct meson_vpu_video {
 	u32 video_path_reg;
 	bool video_enabled;
 	struct dma_fence *fence;
-	struct dma_buf *dmabuf[DRM_FORMAT_MAX_PLANES];
 	struct dma_fence *present_fence;
 	struct list_head vfm_node[MESON_MAX_VIDEO];
 	struct meson_vpu_disable_work worker;
@@ -462,22 +486,16 @@ struct meson_vpu_video {
 	u32 src_max_size;
 
 	u64 frame_cnt;
+
+	u32 num_slice;
+	bool slice_mode;
+	struct meson_video_slice slices[VIDEO_MAX_SLICE];
+	struct video_display_frame_info_t vf_infos[VIDEO_MAX_SLICE];
+	struct meson_vpu_video_node node;
 };
 
-struct meson_vpu_video_state {
-	struct meson_vpu_block_state base;
-
-	u32 index;
-	u32 enable;
-	u32 color_key_enable;
-	u32 dimm_enable;
-	u32 mode_3d_enable;
-
+struct meson_vpu_slice_state {
 	u32 crtc_index;
-	u32 color_key;
-	u32 alpha;
-	u32 global_alpha;
-	u32 dimm_color;
 	u64 phy_addr[2];
 	u32 pixel_format;
 	u32 zorder;
@@ -492,22 +510,27 @@ struct meson_vpu_video_state {
 	int dst_y;
 	u32 fb_w;
 	u32 fb_h;
-	int s_mode;
-	int r_mode;
 	u32 plane_index;
 	u32 fb_size[2];
 	u32 pixel_blend;
-	u32 afbc_en;
 	u32 repeat_frame;
 	u32 rotation;
 	struct vframe_s *vf;
 	struct dma_buf *dmabuf[DRM_FORMAT_MAX_PLANES];
 	struct dma_fence *in_fence;
+	struct dma_fence *release_fence;
+	struct dma_fence *present_fence;
 	bool is_uvm;
 	int sec_en;
 	u32 signal_fmt;
 	u32 frame_flag;
 	struct vframe_master_display_colour_s video_hdr_metadata;
+};
+
+struct meson_vpu_video_state {
+	struct meson_vpu_block_state base;
+	struct meson_vpu_slice_state slices[VIDEO_MAX_SLICE];
+	int num_of_video;
 };
 
 struct meson_vpu_afbc {
@@ -903,9 +926,9 @@ struct meson_video_sub_pipeline_state {
 		struct meson_video_sub_pipeline_state, obj)
 
 int video_pipeline_block_check(struct meson_video_sub_pipeline *pipeline,
-		       struct drm_atomic_state *state, int plane_index);
+		       struct drm_atomic_state *state, struct meson_vpu_video *mvv);
 int video_pipeline_block_update(struct meson_video_sub_pipeline *pipeline,
-			struct drm_atomic_state *old_state, int plane_index);
+			struct drm_atomic_state *old_state, struct meson_vpu_video *mvv);
 int vpu_pipeline_osd_check(struct meson_vpu_sub_pipeline *sub_pipeline,
 		       struct drm_atomic_state *state);
 int vpu_pipeline_osd_update(struct meson_vpu_sub_pipeline *sub_pipeline,
@@ -965,7 +988,7 @@ int vpu_pipeline_check_osdblend(u32 *out_port, int num_planes,
 				struct meson_vpu_sub_pipeline_state *mvps,
 					struct drm_atomic_state *state);
 int video_pipeline_check_block(struct meson_video_sub_pipeline_state *mvps,
-				   struct drm_atomic_state *state, int plane_index);
+				   struct drm_atomic_state *state, struct meson_vpu_video *mvv);
 void vpu_pipeline_check_finish_reg(int crtc_index, struct meson_drm *priv);
 void vpu_pipeline_detect_reset(struct meson_vpu_sub_pipeline *sub_pipeline);
 void vpu_pipeline_detect_status(struct meson_vpu_sub_pipeline *sub_pipeline);

@@ -780,7 +780,7 @@ int g12a_check_pipeline_path(int *combination, int num_planes,
 }
 
 int video_pipeline_check_block(struct meson_video_sub_pipeline_state *mvps,
-				   struct drm_atomic_state *state, int plane_index)
+				   struct drm_atomic_state *state, struct meson_vpu_video *mvv)
 {
 	int ret = 0;
 	struct meson_vpu_block *block;
@@ -788,10 +788,7 @@ int video_pipeline_check_block(struct meson_video_sub_pipeline_state *mvps,
 
 	MESON_DRM_TRAVERSE("mvps (%p), atomic-state(%p)\n", mvps, state);
 
-	if (!(mvps->index == mvps->video_plane_info[plane_index].crtc_index))
-		return -EINVAL;
-
-	block = &mvps->pipe->video[plane_index]->base;
+	block = &mvv->base;
 	if (block->ops && block->ops->check_video_state) {
 		mvbs = meson_vpu_block_get_state(block, state);
 		ret = block->ops->check_video_state(block,

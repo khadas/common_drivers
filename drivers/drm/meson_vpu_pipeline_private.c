@@ -84,6 +84,8 @@ meson_vpu_video_atomic_duplicate_state(struct drm_private_obj *obj)
 {
 	struct meson_vpu_block *mvb;
 	struct meson_vpu_video_state *state;
+	struct meson_vpu_block_state *mvbs = priv_to_block_state(obj->state);
+	struct meson_vpu_video_state *cur_state = to_video_state(mvbs);
 
 	mvb = priv_to_block(obj);
 
@@ -93,6 +95,7 @@ meson_vpu_video_atomic_duplicate_state(struct drm_private_obj *obj)
 
 	state->base.pblk = mvb;
 
+	memcpy(state, cur_state, sizeof(struct meson_vpu_video_state));
 	__drm_atomic_helper_private_obj_duplicate_state(obj, &state->base.obj);
 	vpu_pipeline_state_set(mvb, &state->base);
 

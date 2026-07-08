@@ -27,7 +27,7 @@
 
 #define MESON_MAX_CRTC		3
 #define MESON_MAX_OSD		5
-#define MESON_MAX_VIDEO		3
+#define MESON_MAX_VIDEO		5
 
 struct meson_drm_thread {
 	struct kthread_worker worker;
@@ -156,6 +156,7 @@ struct meson_drm {
 
 	u32 num_planes;
 	struct am_osd_plane *osd_planes[MESON_MAX_OSD];
+	u32 num_video_planes;
 	struct am_video_plane *video_planes[MESON_MAX_VIDEO];
 
 	/* During a vsync of pan display, an async commit already ran */

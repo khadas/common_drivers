@@ -50,7 +50,7 @@ static u32 video_bpp_get(u32 pixel_format)
 	return bpp;
 }
 
-static void video_vfm_convert_to_vfminfo(struct meson_vpu_video_state *mvvs,
+static void video_vfm_convert_to_vfminfo(struct meson_vpu_slice_state *mvvs,
 	struct video_display_frame_info_t *vf_info)
 {
 	vf_info->dmabuf[0] = mvvs->dmabuf[0];
@@ -191,88 +191,99 @@ void video_dummy_data_set(u64 crtc_bgcolor, bool crtc_bgcolor_flag)
 	set_post_blend_dummy_data(vpp_index, 1 << 24 | y << 16 | u << 8 | v, alpha);
 }
 
+static void meson_vpu_update_video_info(struct meson_vpu_video_layer_info *plane_info,
+					struct meson_vpu_slice_state *mvss)
+{
+	MESON_DRM_BLOCK("dmabuf-[%px %px], plane_info->dmabuf-[%px %px]\n",
+			mvss->dmabuf[0], mvss->dmabuf[1],
+			plane_info->dmabuf[0], plane_info->dmabuf[1]);
+
+	mvss->src_x = plane_info->src_x;
+	mvss->src_y = plane_info->src_y;
+	mvss->src_w = plane_info->src_w;
+	mvss->src_h = plane_info->src_h;
+	mvss->dst_x = plane_info->dst_x;
+	mvss->dst_y = plane_info->dst_y;
+	mvss->dst_w = plane_info->dst_w;
+	mvss->dst_h = plane_info->dst_h;
+	mvss->fb_w = plane_info->fb_w;
+	mvss->fb_h = plane_info->fb_h;
+	mvss->byte_stride = plane_info->byte_stride;
+	mvss->plane_index = plane_info->plane_index;
+	mvss->phy_addr[0] = plane_info->phy_addr[0];
+	mvss->phy_addr[1] = plane_info->phy_addr[1];
+	mvss->zorder = plane_info->zorder;
+	mvss->pixel_format = plane_info->pixel_format;
+	mvss->fb_size[0] = plane_info->fb_size[0];
+	mvss->fb_size[1] = plane_info->fb_size[1];
+	mvss->vf = plane_info->vf;
+	mvss->is_uvm = plane_info->is_uvm;
+	if (mvss->dmabuf[0] != plane_info->dmabuf[0] &&
+		plane_info->dmabuf[0]) {
+		mvss->dmabuf[0] = plane_info->dmabuf[0];
+		mvss->dmabuf[1] = plane_info->dmabuf[1];
+	}
+	mvss->crtc_index = plane_info->crtc_index;
+	mvss->rotation = plane_info->rotation;
+	mvss->signal_fmt = video_signal_fmt_cov(plane_info->signal_fmt);
+	mvss->frame_flag = plane_info->frame_flag;
+	mvss->in_fence = plane_info->in_fence;
+	mvss->repeat_frame = plane_info->repeat_frame;
+	mvss->present_fence = plane_info->present_fence;
+	memcpy(&mvss->video_hdr_metadata, &plane_info->video_hdr_metadata,
+		       sizeof(plane_info->video_hdr_metadata));
+}
+
 static int video_check_state(struct meson_vpu_block *vblk,
 			     struct meson_vpu_block_state *state,
-		struct meson_video_sub_pipeline_state *mvps)
+			     struct meson_video_sub_pipeline_state *mvps)
 {
+	int i, index, num_of_video = 0;
 	struct meson_vpu_video_layer_info *plane_info;
+	struct meson_vpu_slice_state *slice_state;
 	struct meson_vpu_video *video = to_video_block(vblk);
 	struct meson_vpu_video_state *mvvs = to_video_state(state);
-	struct meson_vpu_block_state *old_mvbs = priv_to_block_state(vblk->obj.state);
-	struct meson_vpu_video_state *old_mvvs = to_video_state(old_mvbs);
 
 	if (state->checked) {
 		MESON_DRM_BLOCK("have checked done!\n");
 		return 0;
 	}
 
-	state->checked = true;
-
-	if (!mvvs || mvvs->plane_index >= MESON_MAX_VIDEO) {
-		DRM_INFO("mvvs is NULL or plane_index invalid, mvvs = %p!\n", mvvs);
+	if (!mvvs) {
+		DRM_INFO("mvvs is NULL or plane_index invalid, mvvs = %px!\n", mvvs);
 		return -1;
 	}
 	MESON_DRM_BLOCK("%s check_state called.\n", video->base.name);
-	plane_info = &mvps->video_plane_info[vblk->index];
-	mvvs->src_x = plane_info->src_x;
-	mvvs->src_y = plane_info->src_y;
-	mvvs->src_w = plane_info->src_w;
-	mvvs->src_h = plane_info->src_h;
-	mvvs->dst_x = plane_info->dst_x;
-	mvvs->dst_y = plane_info->dst_y;
-	mvvs->dst_w = plane_info->dst_w;
-	mvvs->dst_h = plane_info->dst_h;
-	mvvs->fb_w = plane_info->fb_w;
-	mvvs->fb_h = plane_info->fb_h;
-	mvvs->byte_stride = plane_info->byte_stride;
-	mvvs->plane_index = plane_info->plane_index;
-	mvvs->phy_addr[0] = plane_info->phy_addr[0];
-	mvvs->phy_addr[1] = plane_info->phy_addr[1];
-	mvvs->zorder = plane_info->zorder;
-	mvvs->pixel_format = plane_info->pixel_format;
-	mvvs->fb_size[0] = plane_info->fb_size[0];
-	mvvs->fb_size[1] = plane_info->fb_size[1];
-	mvvs->vf = plane_info->vf;
-	mvvs->is_uvm = plane_info->is_uvm;
-	mvvs->dmabuf[0] = plane_info->dmabuf[0];
-	mvvs->dmabuf[1] = plane_info->dmabuf[1];
-	mvvs->crtc_index = plane_info->crtc_index;
-	mvvs->rotation = plane_info->rotation;
-	mvvs->signal_fmt = video_signal_fmt_cov(plane_info->signal_fmt);
-	mvvs->frame_flag = plane_info->frame_flag;
-	mvvs->in_fence = plane_info->in_fence;
-	memcpy(&mvvs->video_hdr_metadata, &plane_info->video_hdr_metadata,
-		       sizeof(plane_info->video_hdr_metadata));
+	if (video->slice_mode) {
+		for (i = 0; i < video->num_slice; i++) {
+			slice_state = &mvvs->slices[i];
+			index = video->slices[i].node.plane_index;
+			if (index < 0 || index >= MESON_MAX_VIDEOS) {
+				DRM_ERROR("invalid plane_index %d\n", index);
+				return -EINVAL;
+			}
+			plane_info = &mvps->video_plane_info[index];
+			if (plane_info->enable)
+				num_of_video++;
 
-	MESON_DRM_BLOCK("video->dmabuf-[%px %px], plane_info->dmabuf-[%px %px]\n",
-		video->dmabuf[0], video->dmabuf[1],
-		plane_info->dmabuf[0], plane_info->dmabuf[1]);
-	if (video->dmabuf[0] != plane_info->dmabuf[0] && plane_info->dmabuf[0]) {
-		video->dmabuf[0] = plane_info->dmabuf[0];
-		video->dmabuf[1] = plane_info->dmabuf[1];
+			meson_vpu_update_video_info(plane_info, slice_state);
+		}
+		mvvs->num_of_video = num_of_video;
+	} else {
+		slice_state = &mvvs->slices[0];
+		index = video->node.plane_index;
+		plane_info = &mvps->video_plane_info[index];
+		meson_vpu_update_video_info(plane_info, slice_state);
+		mvvs->num_of_video = 1;
 	}
 
-	MESON_DRM_BLOCK("mvvs->dmabuf-[%px %px], old_mvvs->dmabuf-[%px %px]\n",
-		mvvs->dmabuf[0], mvvs->dmabuf[1], old_mvvs->dmabuf[0], old_mvvs->dmabuf[1]);
-	if (mvvs->dmabuf[0] != old_mvvs->dmabuf[0])
-		mvvs->repeat_frame = 0;
-	else
-		mvvs->repeat_frame = 1;
-
-	if (mvvs->repeat_frame == 1)
-		MESON_DRM_FENCE("check,video repeat frame! dma_buf-[%px %px]\n",
-		mvvs->dmabuf[0], mvvs->dmabuf[1]);
 	return 0;
 }
 
-static void video_set_state(struct meson_vpu_block *vblk,
-			    struct meson_vpu_block_state *state,
-			    struct meson_vpu_block_state *old_state,
-			    struct meson_video_sub_pipeline_state *mvsps)
+static void video_set_state_for_uvm(struct meson_vpu_block *vblk,
+				    struct meson_vpu_slice_state *mvss,
+				    struct video_display_frame_info_t *vf_info)
 {
-	struct meson_vpu_video *video = to_video_block(vblk);
-	struct meson_vpu_video_state *mvvs = to_video_state(state);
-	struct video_display_frame_info_t vf_info;
 	int ret;
 	struct vframe_s *vf = NULL, *dec_vf = NULL, *vfp = NULL;
 	u32 pixel_format, src_h, byte_stride, pic_w, pic_h, fb_h;
@@ -280,236 +291,296 @@ static void video_set_state(struct meson_vpu_block *vblk,
 	u64 phy_addr, phy_addr2 = 0;
 	u32 bpp;
 	bool is_process_drm_vf = false;
+	struct meson_vpu_video *video = to_video_block(vblk);
 
 	MESON_DRM_BLOCK("IN, fb[%dx%d], src[(%d,%d),%dx%d], dst[(%d,%d),%dx%d]\n",
-		mvvs->fb_w, mvvs->fb_h,
-		mvvs->src_x, mvvs->src_y, mvvs->src_w, mvvs->src_h,
-		mvvs->dst_x, mvvs->dst_y, mvvs->dst_w, mvvs->dst_h);
+			mvss->fb_w, mvss->fb_h, mvss->src_x, mvss->src_y,
+			mvss->src_w, mvss->src_h, mvss->dst_x, mvss->dst_y,
+			mvss->dst_w, mvss->dst_h);
 
-	if (!vblk || !mvvs->dmabuf[0]) {
-		DRM_ERROR("set_state break for NULL.vblk %p, dmabuf[0] %px\n",
-			vblk, mvvs->dmabuf[0]);
+	if (!vblk || !mvss->dmabuf[0]) {
+		DRM_DEBUG("set_state break for NULL.vblk %px, dmabuf[0] %px\n",
+			  vblk, mvss->dmabuf[0]);
 		return;
 	}
 
-	memset(&vf_info, 0, sizeof(vf_info));
-	src_h = mvvs->src_h;
-	byte_stride = mvvs->byte_stride;
-	fb_h = mvvs->fb_h;
-	phy_addr = mvvs->phy_addr[0];
-	phy_addr2 = mvvs->phy_addr[1];
-	pixel_format = mvvs->pixel_format;
+	memset(vf_info, 0, sizeof(*vf_info));
+	src_h = mvss->src_h;
+	byte_stride = mvss->byte_stride;
+	fb_h = mvss->fb_h;
+	phy_addr = mvss->phy_addr[0];
+	phy_addr2 = mvss->phy_addr[1];
+	pixel_format = mvss->pixel_format;
 
-	MESON_DRM_BLOCK("is_uvm[%d], vf[%px], pixel_format[0x%x]\n",
-		mvvs->is_uvm, mvvs->vf, mvvs->pixel_format);
-	if (mvvs->is_uvm && mvvs->vf) {
-		dec_vf = mvvs->vf;
-		vf = mvvs->vf;
-		MESON_DRM_BLOCK("dec vf, flag[0x%x], type[0x%x], comp[%u, %u][%u, %u]\n",
-			  dec_vf->flag, dec_vf->type,
-			  dec_vf->compWidth, dec_vf->compHeight,
-			  dec_vf->width, dec_vf->height);
-		if (mvvs->vf->vf_ext && (vf->flag & VFRAME_FLAG_CONTAIN_POST_FRAME)) {
-			vf = mvvs->vf->vf_ext;
-			MESON_DRM_BLOCK("DI vf, flag[0x%x], type[0x%x], comp[%u, %u][%u, %u]\n",
-				  vf->flag, vf->type,
-				  vf->compWidth, vf->compHeight,
-				  vf->width, vf->height);
-		}
-		vf->axis[0] = mvvs->dst_x;
-		vf->axis[1] = mvvs->dst_y;
-		vf->axis[2] = mvvs->dst_x + mvvs->dst_w - 1;
-		vf->axis[3] = mvvs->dst_y + mvvs->dst_h - 1;
-		vf->crop[0] = mvvs->src_y;/*crop top*/
-		vf->crop[1] = mvvs->src_x;/*crop left*/
-
-		is_process_drm_vf = is_valid_mod_type(mvvs->dmabuf[0], PROCESS_DRM);
-		if (!is_process_drm_vf) {
-			new_src_w = mvvs->src_w;
-			new_src_h = mvvs->src_h;
-			if (vf->type & VIDTYPE_COMPRESS) {
-				pic_w = vf->compWidth;
-				pic_h = vf->compHeight;
-			} else {
-				pic_w = vf->width;
-				pic_h = vf->height;
-			}
-		} else {
-			bpp = video_bpp_get(mvvs->pixel_format);
-			new_src_w = mvvs->src_w;
-			new_src_h = mvvs->src_h;
-			pic_w = mvvs->byte_stride * 8 / bpp;
-			pic_h = mvvs->fb_h;
-
-			/* overlay dec vframe parameters*/
-			if (drm_rotation_90_or_270(mvvs->rotation))
-				vf->ratio_control = 0;
-
-			vf->type &= (~VIDTYPE_COMPRESS);
-			vf->compWidth = 0;
-			vf->compHeight = 0;
-			vf->width = pic_w;
-			vf->height = pic_h;
-			vf->flag |= VFRAME_FLAG_VIDEO_LINEAR;
-			vf->plane_num = 1;
-			vf->canvas0Addr = -1;
-			vf->canvas0_config[0].phy_addr = phy_addr;
-			vf->canvas0_config[0].width = byte_stride;
-			vf->canvas0_config[0].height = pic_h;
-			vf->canvas0_config[0].endian = 0;
-			vf->canvas1Addr = -1;
-
-			if (pixel_format == DRM_FORMAT_NV12 ||
-				pixel_format == DRM_FORMAT_NV21) {
-				if (!phy_addr2)
-					phy_addr2 = phy_addr + byte_stride * src_h;
-				vf->plane_num = 2;
-				vf->canvas0_config[1].phy_addr = phy_addr2;
-				vf->canvas0_config[1].width = byte_stride;
-				vf->canvas0_config[1].height = pic_h / 2;
-				dec_vf->canvas0_config[1].block_mode =
-					CANVAS_BLKMODE_LINEAR;
-				/*big endian default support*/
-				vf->canvas0_config[1].endian = 0;
-				vf->plane_num = 2;
-			}
-			vf->type = video_type_get(pixel_format);
-			vf->bitdepth = BITDEPTH_Y8 | BITDEPTH_U8 | BITDEPTH_V8;
-			MESON_DRM_BLOCK("rotation overlay, rotation:%d\n", mvvs->rotation);
-		}
-
-		if ((pic_w == 0 || pic_h == 0) && dec_vf->vf_ext) {
-			vfp = dec_vf->vf_ext;
-			pic_w = vfp->width;
-			pic_h = vfp->height;
-			MESON_DRM_BLOCK("vf_ext:pic_w = %d, pic_h = %d\n", pic_w, pic_h);
-		}
-
-		vf_info.release_fence = video->fence;
-		vf_info.dmabuf[0] = mvvs->dmabuf[0];
-		vf_info.dmabuf[1] = mvvs->dmabuf[1];
-		vf_info.dst_x = mvvs->dst_x;
-		vf_info.dst_y = mvvs->dst_y;
-		vf_info.dst_w = mvvs->dst_w;
-		vf_info.dst_h = mvvs->dst_h;
-		vf_info.crop_x = vf->crop[1];
-		vf_info.crop_y = vf->crop[0];
-		vf_info.crop_w = new_src_w;
-		vf_info.crop_h = new_src_h;
-		vf_info.buffer_w = pic_w;
-		vf_info.buffer_h = pic_h;
-		vf_info.zorder = mvvs->zorder;
-		vf_info.rotation = mvvs->rotation;
-		vf_info.input_fence = mvvs->in_fence;
-		vf_info.reserved[0] = 0;
-		vf_info.phy_addr[0] = mvvs->phy_addr[0];
-		vf_info.phy_addr[1] = mvvs->phy_addr[1];
-		vf_info.private_flag = mvvs->frame_flag;
-
-		if (mvvs->repeat_frame) {
-			dma_fence_get(vf_info.release_fence);
-		} else {
-			/*
-			 * The present fence indicates the buff's on-screen time.
-			 * For repeat frames, since the buff has already been
-			 * displayed on the screen in the previous frame,
-			 * DRM does not process it.
-			 */
-			vf_info.present_fence = video->present_fence;
-			dma_resv_lock(vf_info.dmabuf[0]->resv, NULL);
-
-			ret = dma_resv_reserve_fences(vf_info.dmabuf[0]->resv, 1);
-			if (!ret && vf_info.release_fence)
-				dma_resv_add_fence(vf_info.dmabuf[0]->resv, vf_info.release_fence,
-							DMA_RESV_USAGE_WRITE);
-
-			dma_resv_unlock(vf_info.dmabuf[0]->resv);
-			video->frame_cnt++;
-		}
-
-		MESON_DRM_FENCE("dmabuf(%px-%px), in-%px, release_fence(%px-%d)\n",
-				vf_info.dmabuf[0], vf_info.dmabuf[1], vf_info.input_fence,
-				vf_info.release_fence,
-				vf_info.release_fence ?
-				kref_read(&vf_info.release_fence->refcount) : -1);
-
-		MESON_DRM_BLOCK("vf-info dst:%u,%u,%ux%u, crop:%u,%u,%ux%u, buffer:%ux%u\n",
-				vf_info.dst_x, vf_info.dst_y, vf_info.dst_w, vf_info.dst_h,
-				vf_info.crop_x, vf_info.crop_y, vf_info.crop_w, vf_info.crop_h,
-				vf_info.buffer_w, vf_info.buffer_h);
-
-#ifdef CONFIG_AMLOGIC_VIDEO_DISPLAY
-		video_display_setframe(vblk->index, &vf_info, 0);
-#endif
-	} else {
-		vf_info.release_fence = video->fence;
-		video_vfm_convert_to_vfminfo(mvvs, &vf_info);
-		vf_info.phy_addr[0] = mvvs->phy_addr[0];
-		if (pixel_format == DRM_FORMAT_NV12 ||
-			pixel_format == DRM_FORMAT_NV21 ||
-			pixel_format == DRM_FORMAT_NV16 ||
-			pixel_format == DRM_FORMAT_NV61) {
-			if (!mvvs->phy_addr[1])
-				vf_info.phy_addr[1] = phy_addr + byte_stride * fb_h;
-			else
-				vf_info.phy_addr[1] = mvvs->phy_addr[1];
-		}
-
-		vf_info.type = video_type_get(pixel_format);
-		vf_info.bitdepth = video_bitdepth_get(pixel_format);
-		vf_info.input_fence = mvvs->in_fence;
-		memcpy(&vf_info.video_hdr_metadata, &mvvs->video_hdr_metadata,
-				sizeof(mvvs->video_hdr_metadata));
-		if (mvvs->repeat_frame) {
-			dma_fence_get(vf_info.release_fence);
-		} else {
-			/*
-			 * The present fence indicates the buff's on-screen time.
-			 * For repeat frames, since the buff has already been
-			 * displayed on the screen in the previous frame,
-			 * DRM does not process it.
-			 */
-			vf_info.present_fence = video->present_fence;
-			dma_resv_lock(vf_info.dmabuf[0]->resv, NULL);
-
-			ret = dma_resv_reserve_fences(vf_info.dmabuf[0]->resv, 1);
-			if (!ret && vf_info.release_fence)
-				dma_resv_add_fence(vf_info.dmabuf[0]->resv, vf_info.release_fence,
-							DMA_RESV_USAGE_WRITE);
-
-			dma_resv_unlock(vf_info.dmabuf[0]->resv);
-			video->frame_cnt++;
-		}
-		MESON_DRM_FENCE("dmabuf(%px-%px), in-%px, release_fence(%px-%d)\n",
-				vf_info.dmabuf[0], vf_info.dmabuf[1], vf_info.input_fence,
-				vf_info.release_fence,
-				vf_info.release_fence ?
-				kref_read(&vf_info.release_fence->refcount) : -1);
-
-		MESON_DRM_BLOCK("vf-info dst:%u,%u,%ux%u,crop:%u,%u,%ux%u,buffer:%ux%u\n",
-			vf_info.dst_x, vf_info.dst_y, vf_info.dst_w, vf_info.dst_h,
-			vf_info.crop_x, vf_info.crop_y, vf_info.crop_w, vf_info.crop_h,
-			vf_info.buffer_w, vf_info.buffer_h);
-#ifdef CONFIG_AMLOGIC_VIDEO_DISPLAY
-		video_display_setframe(vblk->index, &vf_info, 0);
-#endif
+	dec_vf = mvss->vf;
+	vf = mvss->vf;
+	MESON_DRM_BLOCK("dec vf, flag[0x%x], type[0x%x], comp[%u, %u][%u, %u]\n",
+			dec_vf->flag, dec_vf->type,
+			dec_vf->compWidth, dec_vf->compHeight,
+			dec_vf->width, dec_vf->height);
+	if (mvss->vf->vf_ext && (vf->flag & VFRAME_FLAG_CONTAIN_POST_FRAME)) {
+		vf = mvss->vf->vf_ext;
+		MESON_DRM_BLOCK("DI vf, flag[0x%x], type[0x%x], comp[%u, %u][%u, %u]\n",
+				vf->flag, vf->type,
+				vf->compWidth, vf->compHeight,
+				vf->width, vf->height);
 	}
 
-	MESON_DRM_STATE("video%d (\"%s\" pid=%d]) state(0x%p)\n"
-		"mvps:0x%p dmabuf:0x%px src[%d %d %d %d] dst[%d %d %d %d]\n",
-		vblk->index, current->comm, task_pid_nr(current),
-		old_state ? old_state->obj.state : state->obj.state, mvsps, mvvs->dmabuf[0],
-		mvvs->src_x, mvvs->src_y, mvvs->src_w, mvvs->src_h,
-		mvvs->dst_x, mvvs->dst_y, mvvs->dst_w, mvvs->dst_h);
+	vf->axis[0] = mvss->dst_x;
+	vf->axis[1] = mvss->dst_y;
+	vf->axis[2] = mvss->dst_x + mvss->dst_w - 1;
+	vf->axis[3] = mvss->dst_y + mvss->dst_h - 1;
+	vf->crop[0] = mvss->src_y;/*crop top*/
+	vf->crop[1] = mvss->src_x;/*crop left*/
+
+	is_process_drm_vf = is_valid_mod_type(mvss->dmabuf[0], PROCESS_DRM);
+	if (!is_process_drm_vf) {
+		new_src_w = mvss->src_w;
+		new_src_h = mvss->src_h;
+		if (vf->type & VIDTYPE_COMPRESS) {
+			pic_w = vf->compWidth;
+			pic_h = vf->compHeight;
+		} else {
+			pic_w = vf->width;
+			pic_h = vf->height;
+		}
+	} else {
+		bpp = video_bpp_get(mvss->pixel_format);
+		new_src_w = mvss->src_w;
+		new_src_h = mvss->src_h;
+		pic_w = mvss->byte_stride * 8 / bpp;
+		pic_h = mvss->fb_h;
+
+		/* overlay dec vframe parameters*/
+		if (drm_rotation_90_or_270(mvss->rotation))
+			vf->ratio_control = 0;
+
+		vf->type &= (~VIDTYPE_COMPRESS);
+		vf->compWidth = 0;
+		vf->compHeight = 0;
+		vf->width = pic_w;
+		vf->height = pic_h;
+		vf->flag |= VFRAME_FLAG_VIDEO_LINEAR;
+		vf->plane_num = 1;
+		vf->canvas0Addr = -1;
+		vf->canvas0_config[0].phy_addr = phy_addr;
+		vf->canvas0_config[0].width = byte_stride;
+		vf->canvas0_config[0].height = pic_h;
+		vf->canvas0_config[0].endian = 0;
+		vf->canvas1Addr = -1;
+
+		if (pixel_format == DRM_FORMAT_NV12 ||
+			pixel_format == DRM_FORMAT_NV21) {
+			if (!phy_addr2)
+				phy_addr2 = phy_addr + byte_stride * src_h;
+			vf->plane_num = 2;
+			vf->canvas0_config[1].phy_addr = phy_addr2;
+			vf->canvas0_config[1].width = byte_stride;
+			vf->canvas0_config[1].height = pic_h / 2;
+			dec_vf->canvas0_config[1].block_mode =
+						CANVAS_BLKMODE_LINEAR;
+			/*big endian default support*/
+			vf->canvas0_config[1].endian = 0;
+			vf->plane_num = 2;
+		}
+		vf->type = video_type_get(pixel_format);
+		vf->bitdepth = BITDEPTH_Y8 | BITDEPTH_U8 | BITDEPTH_V8;
+		MESON_DRM_BLOCK("rotation overlay, rotation:%d\n", mvss->rotation);
+	}
+
+	if ((pic_w == 0 || pic_h == 0) && dec_vf->vf_ext) {
+		vfp = dec_vf->vf_ext;
+		pic_w = vfp->width;
+		pic_h = vfp->height;
+		MESON_DRM_BLOCK("vf_ext:pic_w = %d, pic_h = %d\n", pic_w, pic_h);
+	}
+
+	vf_info->release_fence = mvss->release_fence;
+	vf_info->present_fence = mvss->present_fence;
+	vf_info->dmabuf[0] = mvss->dmabuf[0];
+	vf_info->dmabuf[1] = mvss->dmabuf[1];
+	vf_info->dst_x = mvss->dst_x;
+	vf_info->dst_y = mvss->dst_y;
+	vf_info->dst_w = mvss->dst_w;
+	vf_info->dst_h = mvss->dst_h;
+	vf_info->crop_x = vf->crop[1];
+	vf_info->crop_y = vf->crop[0];
+	vf_info->crop_w = new_src_w;
+	vf_info->crop_h = new_src_h;
+	vf_info->buffer_w = pic_w;
+	vf_info->buffer_h = pic_h;
+	vf_info->zorder = mvss->zorder;
+	vf_info->rotation = mvss->rotation;
+	vf_info->input_fence = mvss->in_fence;
+	vf_info->reserved[0] = 0;
+	vf_info->phy_addr[0] = mvss->phy_addr[0];
+	vf_info->phy_addr[1] = mvss->phy_addr[1];
+	vf_info->private_flag = mvss->frame_flag;
+
+	if (mvss->repeat_frame) {
+		dma_fence_get(vf_info->release_fence);
+	} else {
+		/*
+		 * The present fence indicates the buff's on-screen time.
+		 * For repeat frames, since the buff has already been
+		 * displayed on the screen in the previous frame,
+		 * DRM does not process it.
+		 */
+		vf_info->present_fence = mvss->present_fence;
+		dma_resv_lock(vf_info->dmabuf[0]->resv, NULL);
+
+		ret = dma_resv_reserve_fences(vf_info->dmabuf[0]->resv, 1);
+		if (!ret && vf_info->release_fence)
+			dma_resv_add_fence(vf_info->dmabuf[0]->resv, vf_info->release_fence,
+					   DMA_RESV_USAGE_WRITE);
+		dma_resv_unlock(vf_info->dmabuf[0]->resv);
+		video->frame_cnt++;
+	}
+
+	MESON_DRM_FENCE("dmabuf(%px-%px), in-%px, %px, release_fence(%px-%d)\n",
+			vf_info->dmabuf[0], vf_info->dmabuf[1], vf_info->input_fence,
+			vf_info->present_fence,
+			vf_info->release_fence,
+			vf_info->release_fence ?
+			kref_read(&vf_info->release_fence->refcount) : -1);
+
+	MESON_DRM_BLOCK("vf-info dst:%u,%u,%ux%u, crop:%u,%u,%ux%u, buffer:%ux%u\n",
+			vf_info->dst_x, vf_info->dst_y, vf_info->dst_w, vf_info->dst_h,
+			vf_info->crop_x, vf_info->crop_y, vf_info->crop_w, vf_info->crop_h,
+			vf_info->buffer_w, vf_info->buffer_h);
+}
+
+static void video_set_state_for_non_uvm(struct meson_vpu_block *vblk,
+				struct meson_vpu_slice_state *mvss,
+				struct video_display_frame_info_t *vf_info)
+{
+	struct meson_vpu_video *video = to_video_block(vblk);
+	int ret;
+	u32 pixel_format, src_h, byte_stride, fb_h;
+	u64 phy_addr, phy_addr2 = 0;
+
+	MESON_DRM_BLOCK("IN, fb[%dx%d], src[(%d,%d),%dx%d], dst[(%d,%d),%dx%d]\n",
+			mvss->fb_w, mvss->fb_h,
+			mvss->src_x, mvss->src_y, mvss->src_w, mvss->src_h,
+			mvss->dst_x, mvss->dst_y, mvss->dst_w, mvss->dst_h);
+
+	if (!vblk || !mvss->dmabuf[0]) {
+		DRM_DEBUG("set_state break for NULL.vblk %px, dmabuf[0] %px\n",
+			  vblk, mvss->dmabuf[0]);
+		return;
+	}
+
+	memset(vf_info, 0, sizeof(*vf_info));
+	src_h = mvss->src_h;
+	byte_stride = mvss->byte_stride;
+	fb_h = mvss->fb_h;
+	phy_addr = mvss->phy_addr[0];
+	phy_addr2 = mvss->phy_addr[1];
+	pixel_format = mvss->pixel_format;
+
+	MESON_DRM_BLOCK("is_uvm[%d], vf[%px], pixel_format[0x%x]\n",
+			mvss->is_uvm, mvss->vf, mvss->pixel_format);
+
+	vf_info->release_fence = mvss->release_fence;
+	video_vfm_convert_to_vfminfo(mvss, vf_info);
+	vf_info->phy_addr[0] = mvss->phy_addr[0];
+	if (pixel_format == DRM_FORMAT_NV12 ||
+		pixel_format == DRM_FORMAT_NV21 ||
+		pixel_format == DRM_FORMAT_NV16 ||
+		pixel_format == DRM_FORMAT_NV61) {
+		if (!mvss->phy_addr[1])
+			vf_info->phy_addr[1] = phy_addr + byte_stride * fb_h;
+		else
+			vf_info->phy_addr[1] = mvss->phy_addr[1];
+		}
+
+		vf_info->type = video_type_get(pixel_format);
+		vf_info->bitdepth = video_bitdepth_get(pixel_format);
+		vf_info->input_fence = mvss->in_fence;
+		memcpy(&vf_info->video_hdr_metadata, &mvss->video_hdr_metadata,
+				sizeof(mvss->video_hdr_metadata));
+		if (mvss->repeat_frame) {
+			dma_fence_get(vf_info->release_fence);
+		} else {
+			/*
+			 * The present fence indicates the buff's on-screen time.
+			 * For repeat frames, since the buff has already been
+			 * displayed on the screen in the previous frame,
+			 * DRM does not process it.
+			 */
+			vf_info->present_fence = mvss->present_fence;
+			dma_resv_lock(vf_info->dmabuf[0]->resv, NULL);
+
+			ret = dma_resv_reserve_fences(vf_info->dmabuf[0]->resv, 1);
+			if (!ret && vf_info->release_fence)
+				dma_resv_add_fence(vf_info->dmabuf[0]->resv, vf_info->release_fence,
+								DMA_RESV_USAGE_WRITE);
+			dma_resv_unlock(vf_info->dmabuf[0]->resv);
+			video->frame_cnt++;
+		}
+		MESON_DRM_FENCE("dmabuf(%px-%px), in-%px, release_fence(%px-%d)\n",
+				vf_info->dmabuf[0], vf_info->dmabuf[1], vf_info->input_fence,
+				vf_info->release_fence,
+				vf_info->release_fence ?
+				kref_read(&vf_info->release_fence->refcount) : -1);
+
+		MESON_DRM_BLOCK("vf-info dst:%u,%u,%ux%u,crop:%u,%u,%ux%u,buffer:%ux%u\n",
+				vf_info->dst_x, vf_info->dst_y, vf_info->dst_w, vf_info->dst_h,
+				vf_info->crop_x, vf_info->crop_y, vf_info->crop_w, vf_info->crop_h,
+				vf_info->buffer_w, vf_info->buffer_h);
+}
+
+static void video_set_state(struct meson_vpu_block *vblk,
+			    struct meson_vpu_block_state *state,
+			    struct meson_vpu_block_state *old_state,
+			    struct meson_video_sub_pipeline_state *mvsps)
+{
+	int i, num_frame;
+	struct video_display_frame_info_t *vf_info;
+	struct meson_vpu_video *video = to_video_block(vblk);
+	struct meson_vpu_video_state *mvvs = to_video_state(state);
+	struct meson_vpu_slice_state *mvss = &mvvs->slices[0];
+	struct video_display_frame_info_t *info_para[VIDEO_MAX_SLICE] = {0};
+
+	num_frame = video->slice_mode ? mvvs->num_of_video : 1;
+	if (num_frame <= 0 || num_frame > VIDEO_MAX_SLICE)
+		return;
+
+	memset(video->vf_infos, 0, sizeof(video->vf_infos));
+	for (i = 0; i < num_frame; i++) {
+		mvss = &mvvs->slices[i];
+		vf_info = &video->vf_infos[i];
+		info_para[i] = vf_info;
+		if (mvss->is_uvm && mvss->vf)
+			video_set_state_for_uvm(vblk, mvss, vf_info);
+		else
+			video_set_state_for_non_uvm(vblk, mvss, vf_info);
+	}
+
+#ifdef CONFIG_AMLOGIC_VIDEO_DISPLAY
+	if (video->slice_mode && mvvs->num_of_video == VIDEO_MAX_SLICE)
+		video_display_set_multiframe(vblk->index, info_para, num_frame, 0);
+	else
+		video_display_setframe(vblk->index, info_para[0], 0);
+#endif
+
+	MESON_DRM_STATE("video%d %d, (\"%s\" pid=%d]) state(0x%px)\n"
+			"mvps:0x%px dma:0x%px [%d %d %d %d] [%d %d %d %d]\n",
+			vblk->index, mvvs->num_of_video, current->comm, task_pid_nr(current),
+			old_state ? old_state->obj.state : state->obj.state,
+			mvsps, mvss->dmabuf[0], mvss->src_x, mvss->src_y,
+			mvss->src_w, mvss->src_h, mvss->dst_x, mvss->dst_y,
+			mvss->dst_w, mvss->dst_h);
 
 	MESON_DRM_BLOCK("plane_index=%d,HW-video=%d,stride=%d,rotate=%d,zorder=%d,\n"
-		"signal_fmt=%d,frame_flag=%u\n",
-		  mvvs->plane_index, vblk->index, mvvs->byte_stride,
-		  mvvs->rotation, mvvs->zorder, mvvs->signal_fmt, mvvs->frame_flag);
-	MESON_DRM_BLOCK("phy_addr=(0x%llx,0x%llx),phy_addr2=(0x%llx,0x%llx),\n"
-		"repeat_frame=%d,frame_cnt=%llu\n",
-		  phy_addr, vf_info.phy_addr[0], phy_addr2, vf_info.phy_addr[1],
-		  mvvs->repeat_frame, video->frame_cnt);
+			"signal_fmt=%d,frame_flag=%u\n",
+			mvss->plane_index, vblk->index, mvss->byte_stride,
+			mvss->rotation, mvss->zorder, mvss->signal_fmt,
+			mvss->frame_flag);
+	MESON_DRM_BLOCK("phy_addr=(0x%llx),phy_addr2=(0x%llx),\n"
+			"repeat_frame=%d,frame_cnt=%llu\n",
+			info_para[0]->phy_addr[0], info_para[0]->phy_addr[1],
+			mvss->repeat_frame, video->frame_cnt);
 	MESON_DRM_BLOCK("%s set_state done.\n", video->base.name);
 }
 
@@ -536,22 +607,31 @@ static void video_hw_enable(struct meson_vpu_block *vblk,
 
 static void video_disable_work_func(struct work_struct *works)
 {
+	int i, num_frame;
+	struct meson_vpu_slice_state *mvss;
 	struct meson_vpu_disable_work *worker = container_of(works,
 		struct meson_vpu_disable_work, work);
+	struct meson_vpu_video_state *mvvs = worker->mvvs;
 
 #ifdef CONFIG_AMLOGIC_VIDEO_DISPLAY
 		video_display_control(worker->idx, 0);
 #endif
 
-	if (worker->dmabuf[0])
-		dma_buf_put(worker->dmabuf[0]);
+	num_frame = mvvs->num_of_video;
+	for (i = 0; i < num_frame; i++) {
+		mvss = &mvvs->slices[i];
+		if (mvss->dmabuf[0]) {
+			dma_buf_put(mvss->dmabuf[0]);
+			mvss->dmabuf[0] = NULL;
+		}
+		if (mvss->dmabuf[1]) {
+			dma_buf_put(mvss->dmabuf[1]);
+			mvss->dmabuf[1] = NULL;
+		}
+	}
 
-	if (worker->dmabuf[1])
-		dma_buf_put(worker->dmabuf[1]);
 	worker->video->video_enabled = 0;
 	DRM_INFO("%s worker disable done.\n", worker->video->base.name);
-	worker->dmabuf[0] = NULL;
-	worker->dmabuf[1] = NULL;
 }
 
 static int video_disable_thread_func(void *data)
@@ -572,9 +652,13 @@ static int video_disable_thread_func(void *data)
 }
 
 static void video_hw_disable(struct meson_vpu_block *vblk,
-			     struct meson_video_sub_pipeline *sub_pipeline)
+			     struct meson_video_sub_pipeline *sub_pipeline,
+			     struct meson_vpu_block_state *old_mvbs)
 {
+	int i, num_frame;
+	struct meson_vpu_slice_state *mvss;
 	struct meson_vpu_video *video = to_video_block(vblk);
+	struct meson_vpu_video_state *mvvs = to_video_state(old_mvbs);
 	struct meson_vpu_disable_work *worker = &video->worker;
 	struct meson_drm *priv;
 
@@ -583,43 +667,52 @@ static void video_hw_disable(struct meson_vpu_block *vblk,
 		return;
 	}
 
-	DRM_INFO("dmabuf(%px %px),release_fence(%px),present_fence(%px),\n"
+	num_frame = mvvs->num_of_video;
+	for (i = 0; i < num_frame; i++) {
+		mvss = &mvvs->slices[i];
+		if (mvss->dmabuf[0])
+			get_dma_buf(mvss->dmabuf[0]);
+		if (mvss->dmabuf[1])
+			get_dma_buf(mvss->dmabuf[1]);
+
+		DRM_INFO("dmabuf(%px %px), release_fence(%px),present_fence(%px),\n"
 		"video_name(%s),frame_cnt(%llu)\n",
-		video->dmabuf[0], video->dmabuf[1], video->fence,
+		mvss->dmabuf[0], mvss->dmabuf[1],
+		video->fence,
 		video->present_fence, video->base.name, video->frame_cnt);
+	}
+
 	video->frame_cnt = 0;
 	priv = video->base.pipeline->priv;
-
-	if (video->dmabuf[0])
-		get_dma_buf(video->dmabuf[0]);
-
-	if (video->dmabuf[1])
-		get_dma_buf(video->dmabuf[1]);
 
 	if (video->disable_thread && priv->of_conf.disable_thread_en) {
 		worker->idx = vblk->index;
 		worker->video = video;
-		worker->dmabuf[0] = video->dmabuf[0];
-		worker->dmabuf[1] = video->dmabuf[1];
+		worker->mvvs = mvvs;
 		atomic_set(&video->work_pending, 1);
 		wake_up(&video->disable_wq);
 	} else {
 #ifdef CONFIG_AMLOGIC_VIDEO_DISPLAY
 		video_display_control(vblk->index, 0);
 #endif
-		if (video->dmabuf[0])
-			dma_buf_put(video->dmabuf[0]);
+		for (i = 0; i < num_frame; i++) {
+			mvss = &mvvs->slices[i];
+			if (mvss->dmabuf[0]) {
+				dma_buf_put(mvss->dmabuf[0]);
+				mvss->dmabuf[0] = NULL;
+			}
+			if (mvss->dmabuf[1]) {
+				dma_buf_put(mvss->dmabuf[1]);
+				mvss->dmabuf[1] = NULL;
+			}
+		}
 
-		if (video->dmabuf[1])
-			dma_buf_put(video->dmabuf[1]);
 		video->video_enabled = 0;
 		DRM_INFO("%s disable done.\n", video->base.name);
 	}
 
 	video->fence = NULL;
 	video->present_fence = NULL;
-	video->dmabuf[0] = NULL;
-	video->dmabuf[1] = NULL;
 	priv->disable_video_plane = 1;
 
 	MESON_DRM_BLOCK("%s disable done.\n", video->base.name);
@@ -641,6 +734,8 @@ static void video_hw_init(struct meson_vpu_block *vblk)
 	}
 
 	video->video_cap = video_get_layer_capability();
+	if (vblk->index)
+		video->video_cap &= ~(MOSAIC_MODE | MOSAIC_MODE_V2);
 
 	get_video_src_min_buffer(vblk->index, &w, &h);
 	video->src_min_size = w << 16 | h;

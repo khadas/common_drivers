@@ -3841,8 +3841,8 @@
 
 	i2c4_pins2_sleep:i2c4_pins2_sleep {
 		mux {
-			groups = "GPIOH_20",
-				"GPIOH_21";
+			groups = "GPIOH_28",
+				"GPIOH_29";
 			function = "gpio_periphs";
 			input-enable;
 		};

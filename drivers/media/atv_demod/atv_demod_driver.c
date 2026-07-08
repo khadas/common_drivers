@@ -89,7 +89,8 @@
 /* 2026/05/30 --- V6.03 --- fix coverity. */
 /* 2026/06/16 --- V6.04 --- adapt cxd6866er/si2190 tuner */
 /* 2026/07/03 --- V6.05 --- fix demod and tuner attach when open fe early */
-#define AMLATVDEMOD_VER "V6.05"
+/* 2026/07/08 --- V6.06 --- fix r842 cvbsout level. */
+#define AMLATVDEMOD_VER "V6.06"
 
 #define ATVDEMOD_ATTR_DEFINE()	\
 	ATVDEMOD_ATTR_ADD(reg_23cf, u32)	\

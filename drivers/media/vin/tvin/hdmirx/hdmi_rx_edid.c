@@ -65,7 +65,6 @@ u8 cta_flag[4] = {0};
 
 static u_char tmp_sad_len;
 static u_char tmp_sad[30];
-bool sad_set_hpd;
 /* if free space is not enough in edid to do
  * data blk splice, then remove the last dtd(s)
  */
@@ -78,6 +77,7 @@ u32 earc_cap_ds_update_hpd_en = 1;
 
 unsigned int edid_select;
 unsigned int edid_reset_max = 500;
+bool sad_set_hpd;
 
 /* hdmi1.4 edid */
 static unsigned char edid_dbg[512] = {
@@ -1456,7 +1456,7 @@ bool rx_edid_set_aud_sad(u_char *sad, u_char len)
 	}
 set_flag:
 	for (i = 0; i < rx_info.port_num; ++i)
-		rx[i].hpd_cntl |= AUD_CNTL_HPD;
+		hdmirx_hpd_ctl_set(i, AUD_CNTL_HPD);
 	return true;
 }
 EXPORT_SYMBOL(rx_edid_set_aud_sad);

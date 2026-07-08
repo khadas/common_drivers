@@ -4532,11 +4532,8 @@ void hdmirx_open_main_port_fast(u8 port)
 			UPSTREAM_ACTIVE);
 	}
 	aml_phy_switch_port(port);
-	if (sad_set_hpd) {
-		rx_send_hpd_pulse(port);
-		sad_set_hpd = false;
-	}
 	sm_pause = fsmst;
+
 	rx_pr("%s:%d\n", __func__, port);
 }
 
@@ -8284,6 +8281,7 @@ void dump_video_status(u8 port)
 		  hdmirx_hw_get_fmt(port),
 		  rx[port].cur.hw_vic,
 		  rx[port].pre.sw_vic);
+	rx_pr("hpd_cntl:%d\n", rx[port].hpd_cntl);
 	dump_pktinfo_status(port);
 }
 
@@ -8957,8 +8955,13 @@ void rx_hpd_monitor(void)
 			rx[i].var.hpd_low_cnt++;
 		else
 			rx[i].var.hpd_high_cnt++;
-		if (rx_info.chip_id >= CHIP_ID_T3X)
+		if (rx_info.chip_id >= CHIP_ID_T3X) {
+			if (sad_set_hpd)
+				rx_send_hpd_pulse(i);
+			if (i == rx_info.port_num - 1)
+				sad_set_hpd = false;
 			continue;
+		}
 		if (!hdmi_cec_en && !hpd_low_cec_off)
 			continue;
 		if (rx_info.main_port_open && i == rx_info.main_port) {

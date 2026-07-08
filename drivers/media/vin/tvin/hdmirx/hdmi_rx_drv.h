@@ -120,7 +120,8 @@
 //2026.06.05 use delay work to set hpd
 //2026.06.15 add hpd low time for special pc.
 //2026.07.22 Optimising boot log
-#define RX_DRV_VER "ver.2026/07/22"
+//2026.07.30 Fix long delay on initial HDMI entry
+#define RX_DRV_VER "ver.2026/07/30"
 
 
 /*print type*/
@@ -1332,6 +1333,7 @@ extern unsigned int pwr_sts;
 extern int pre_port;
 void hotplug_wait_query(void);
 void rx_send_hpd_pulse(u8 port);
+void hdmirx_hpd_ctl_set(u8 port, enum hpd_control_e hpd_cntl);
 
 /* irq */
 void rx_irq_en(u8 enable, u8 port);

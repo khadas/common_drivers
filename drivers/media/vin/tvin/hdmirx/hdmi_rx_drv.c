@@ -1343,11 +1343,32 @@ int hdmirx_set_cec_cfg(u32 cfg)
 		break;
 	}
 	for (i = 0; i < rx_info.port_num; ++i)
-		rx[i].hpd_cntl |= CEC_CNTL_HPD;
+		hdmirx_hpd_ctl_set(i, CEC_CNTL_HPD);
+
 	rx_info.boot_flag = false;
 	return 0;
 }
 EXPORT_SYMBOL(hdmirx_set_cec_cfg);
+
+void hdmirx_hpd_ctl_set(u8 port, enum hpd_control_e hpd_cntl)
+{
+	if (port >= rx_info.port_num)
+		return;
+
+	if (hpd_cntl & rx[port].hpd_cntl)
+		return;
+
+	rx[port].hpd_cntl |= hpd_cntl;
+	rx_pr("set hpd ctl-%d\n", hpd_cntl);
+	if (rx_info.chip_id < CHIP_ID_T3X)
+		return;
+
+	if (rx[port].hpd_cntl == EDID_UPDATE_READY) {
+		rx_send_hpd_pulse(port);
+		// Avoid re-driving HPD low on first port open after power-up
+		sad_set_hpd = false;
+	}
+}
 
 /*
  * hdmirx_get_base_fps - get base framerate by vic
@@ -2451,7 +2472,7 @@ static long hdmirx_ioctl(struct file *file, unsigned int cmd,
 		if (!rx_info.main_port_open) {
 			rx_set_cur_hpd(0, "ioc update edid", port_idx);
 			hdmi_rx_top_edid_update(port_idx);
-			rx[port_idx].hpd_cntl |= EDID_CNTL_HPD;
+			hdmirx_hpd_ctl_set(port_idx, EDID_CNTL_HPD);
 			rx_set_ext_state(port_idx, FSM_INIT);
 			port_hpd_rst_flag |= (1 << port_idx);
 		} else {
@@ -2472,7 +2493,7 @@ static long hdmirx_ioctl(struct file *file, unsigned int cmd,
 				hdmirx_scdc_reset(port_idx);
 			}
 		}
-		rx[port_idx].hpd_cntl |= EDID_CNTL_HPD;
+		hdmirx_hpd_ctl_set(port_idx, EDID_CNTL_HPD);
 		//rx_info.edid_update_done |= _BIT(port_idx);
 		mutex_unlock(&devp->rx_lock);
 		break;
@@ -3193,7 +3214,7 @@ static ssize_t cec_store(struct device *dev,
 			rx_force_hpd_rxsense_cfg(1);
 	}
 	for (i = 0; i < rx_info.port_num; ++i)
-		rx[i].hpd_cntl |= CEC_CNTL_HPD;
+		hdmirx_hpd_ctl_set(i, CEC_CNTL_HPD);
 	rx_info.boot_flag = false;
 	tv_auto_power_on = (val >> 4) & 0xF;
 	rx_pr("cec sts = %d\n", val);

@@ -7565,10 +7565,10 @@ void aml_phy_power_off(void)
 		aml_phy_power_off_txhd2();
 		break;
 	case PHY_VER_T6D:
-		aml_phy_power_off_t6d();
+		aml_phy_power_off_t6d(false);
 		break;
 	case PHY_VER_T6W:
-		aml_phy_power_off_t6w();
+		aml_phy_power_off_t6w(false);
 		break;
 	case PHY_VER_T6X:
 		aml_phy_power_off_t6x(E_PORT0);
@@ -9236,7 +9236,7 @@ void rx_power_consumption_cntl(u8 tmp_5v_sts)
 		tmp_5v_sts &= (~rx_info.disable_port_num);
 		if (!tmp_5v_sts) {
 			if (!rx_is_power_off_t6d()) {
-				aml_phy_power_off_t6d();
+				aml_phy_power_off_t6d(true);
 				rx_info.aml_phy.pre_int = 1;
 				rx_info.aml_phy.pre_int_en = 1;
 			}
@@ -9246,7 +9246,7 @@ void rx_power_consumption_cntl(u8 tmp_5v_sts)
 		tmp_5v_sts &= (~rx_info.disable_port_num);
 		if (!tmp_5v_sts) {
 			if (!rx_is_power_off_t6w()) {
-				aml_phy_power_off_t6w();
+				aml_phy_power_off_t6w(true);
 				rx_info.aml_phy.pre_int = 1;
 				rx_info.aml_phy.pre_int_en = 1;
 			}

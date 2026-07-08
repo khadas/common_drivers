@@ -975,7 +975,7 @@ static enum link_status_e dptx_train_fsm(struct link_train_t *lt)
 	return lt->link_st;
 }
 
-int dptx_link_training(struct link_train_t *link_train)
+int dptx_aux_link_training(struct link_train_t *link_train)
 {
 	ulong train_timeout;
 	enum link_status_e st = LINK_ST_TRAINING_FAIL;

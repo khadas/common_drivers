@@ -199,7 +199,8 @@ struct link_train_t {
  *   0: successful
  *   -EAGAIN: may try again
  */
-int dptx_link_training(struct link_train_t *link_train);
+int dptx_link_training(struct dptx_common *tx_comm);
+int dptx_aux_link_training(struct link_train_t *link_train);
 struct link_train_t *dptx_link_train_init(struct dptx_common *tx_comm);
 int dptx_link_train_uninit(struct link_train_t *link_train);
 int dptx_update_link_fmt_para(struct dptx_common *tx_comm, struct meson_tx_format_para *para);

@@ -1297,7 +1297,9 @@ void frc_input_vframe_handle(struct frc_dev_s *devp, struct vframe_s *vf,
 	 * bug, frc on sec to no_sec or no_sec to sec
 	 */
 	if (devp->in_sts.secure_mode != devp->buf.secured &&
-		devp->buf.cma_mem_alloced && devp->frc_sts.state == FRC_STATE_ENABLE) {
+		devp->buf.cma_mem_alloced &&
+		(devp->frc_sts.state == FRC_STATE_ENABLE ||
+		 devp->frc_sts.new_state == FRC_STATE_ENABLE)) {
 		no_input = true;
 		schedule_work(&devp->frc_secure_work);
 		pr_frc(2, "secure chg reopen\n");

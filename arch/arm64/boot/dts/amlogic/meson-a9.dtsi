@@ -2819,6 +2819,7 @@
 		tx_phy = <&tx_phy>;
 		tx_clk = <&dptx_clk>;
 		dev_index = <0>;
+		power-domains = <&pwrdm PDID_A9_DP>;
 		interrupts = <GIC_SPI 285 IRQ_TYPE_LEVEL_HIGH
 			GIC_SPI 286 IRQ_TYPE_LEVEL_HIGH>;
 		interrupt-names = "apb_dp_int", "hdcp2tx_intr";
@@ -2859,6 +2860,7 @@
 		tx_phy = <&tx_phy>;
 		tx_clk = <&dptx_clk>;
 		dev_index = <1>;
+		power-domains = <&pwrdm PDID_A9_EDPTX>;
 		interrupts = <0 287 4>;
 		interrupt-names = "apb_int_edptx";
 
@@ -2894,7 +2896,7 @@
 		compatible = "amlogic, amhdmitx-a9";
 		dev_name = "amhdmitx";
 		status = "disabled";
-		//power-domains = <&pwrdm PDID_T7_VI_CLK2>;
+		power-domains = <&pwrdm PDID_A9_VPU_HDMI>;
 		vend-data = <&vend_data>;
 		pinctrl-names="hdmitx_hpd", "hdmitx_ddc";
 		pinctrl-0=<&hdmitx_hpd>;

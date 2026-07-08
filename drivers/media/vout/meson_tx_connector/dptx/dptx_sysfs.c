@@ -425,7 +425,7 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 		DPTX_INFO("%s force training pattern: 0x%x\n", __func__, val);
 	} else if (token && strncmp(token, "link_train", 10) == 0) {
 		/* step4: link training */
-		ret = dptx_link_training(tx_comm->link_train);
+		ret = dptx_link_training(tx_comm);
 		if (ret == 0) {
 			dptx_update_link_fmt_para(tx_comm, &tx_dev->sw_fmt_para);
 			DPTX_INFO("%s update link rate:0x%x, lane count:0x%x\n",

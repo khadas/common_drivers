@@ -61,6 +61,22 @@ void dptx_disable_hdcp(struct dptx_common *tx_comm)
 	dptx_hw_cntl(tx_comm->base.tx_hw_base, DP_HDCP1X_AUTH_EN, &en, NULL);
 }
 
+static void dptx_read_edid_data_with_retry(struct dptx_aux *tx_aux, u8 *edid_buf, int len)
+{
+	int i;
+	int ret = 0;
+
+	for (i = 0; i < EDID_READ_MAX_RETRY; i++) {
+		ret = dptx_aux_read_edid_data(tx_aux, edid_buf, len);
+		if (ret < 0)
+			DPTX_INFO("read edid failed\n");
+		else
+			break;
+	}
+	if (ret >= 0)
+		meson_tx_edid_raw_data_print(edid_buf);
+}
+
 /*
  * Per dp1.4a spec chapter 5.1.4:
  * The Source device shall respond to Hot Plug event/Hot Re-plug
@@ -76,7 +92,6 @@ int dptx_hpd_plugin(struct meson_tx_dev *tx_dev)
 {
 	struct dptx_common *tx_comm = to_dptx_common(tx_dev);
 	int ret = 0;
-	int i;
 	u8 hpd_over;
 
 	DPTX_INFO("%s %px\n", __func__, tx_dev);
@@ -102,14 +117,10 @@ int dptx_hpd_plugin(struct meson_tx_dev *tx_dev)
 		DPTX_INFO("read dpcd cap failed\n");
 	else
 		dptx_cap_parse(tx_dev->dpcd_buf, &tx_dev->dpcd_cap);
-	for (i = 0; i < EDID_READ_MAX_RETRY; i++) {
-		ret = dptx_aux_read_edid_data(tx_comm->tx_aux, tx_dev->edid_buf,
-			sizeof(tx_dev->edid_buf));
-		if (ret < 0)
-			DPTX_INFO("read edid failed\n");
-		else
-			break;
-	}
+
+	dptx_read_edid_data_with_retry(tx_comm->tx_aux, tx_dev->edid_buf,
+				       sizeof(tx_dev->edid_buf));
+
 	return 0;
 }
 
@@ -732,6 +743,57 @@ static int dptx_hw_fmt_para_to_phy_conf(struct dptx_hw_fmt_para *hw_para,
 	return 0;
 }
 
+/*
+ * The full link training contains two parts:
+ *   1. the related pll/phy setting
+ *   2. the aux dpcd interaction
+ */
+int dptx_link_training(struct dptx_common *tx_comm)
+{
+	int ret = -EINVAL;
+	struct meson_tx_dev *tx_dev;
+	struct meson_tx_hw *tx_hw_base;
+	u8 i = 0;
+	u32 ssc_en = 0;
+	struct meson_tx_phy_cfg_opts *ops;
+
+	if (WARN_ON(!tx_comm))
+		return ret;
+
+	tx_dev = &tx_comm->base;
+	tx_hw_base = tx_dev->tx_hw_base;
+
+	/* eDP has its phy setting, here is only for dptx phy configure */
+	if (tx_hw_base->tx_phy) {
+		memset(&tx_dev->tx_hw_base->tx_phy_conf, 0,
+			sizeof(tx_dev->tx_hw_base->tx_phy_conf));
+		dptx_hw_fmt_para_to_phy_conf(&tx_dev->sw_fmt_para.tx_hw_para.dptx_hw_para,
+			&tx_hw_base->tx_phy_conf);
+
+		/* check the parameters of tx_hw_base->tx_phy_conf is valid or not */
+		ret = meson_tx_phy_validate(tx_hw_base->tx_phy, PHY_DP, &tx_hw_base->tx_phy_conf);
+		if (ret < 0) {
+			DPTX_ERROR("Need check the phy parameters\n");
+			dump_stack();
+			return -EINVAL;
+		}
+		ops = &tx_hw_base->tx_phy_conf;
+		ssc_en = !!(tx_dev->dpcd_buf[DP_MAX_DOWNSPREAD] & DP_SUP_MAX_DOWNSPREAD);
+		if (tx_hw_base->tx_phy_conf.force_ssc)
+			ssc_en = ops->dp_ops.ssc;
+		ops->dp_ops.ssc = ssc_en;
+		pr_info("dptx %s[%d] lr %d lc %d ssc %d\n", __func__, __LINE__,
+			ops->dp_ops.link_rate, ops->dp_ops.lanes, ssc_en);
+		meson_tx_phy_set_mode(tx_hw_base->tx_phy, PHY_DP, &tx_hw_base->tx_phy_conf);
+	}
+	for (i = 0; i <= tx_comm->link_train->lt_retry_cnt; i++) {
+		ret = dptx_aux_link_training(tx_comm->link_train);
+		if (ret == 0)
+			break;
+	}
+	return ret;
+}
+
 /* only used by edp panel set dp combo phy when dp core is used for eDP */
 int edptx_set_phy_mode(struct dptx_common *tx_comm, u8 link_rate, u8 lane_count)
 {
@@ -770,10 +832,8 @@ static int dptx_mode_enable(struct meson_tx_dev *tx_dev, struct meson_tx_format_
 	struct dptx_common *tx_comm = NULL;
 	struct meson_tx_clk *tx_clk = NULL;
 	int ret = -EINVAL;
-	u8 i = 0, j = 0, k = 0;
+	u8 j = 0, k = 0;
 	struct meson_tx_hw *tx_hw_base;
-	struct meson_tx_phy_cfg_opts *ops;
-	u32 ssc_en = 0;
 	/* retry mode set for M42DE in case sink_status(205h) not in sync */
 	u8 sink_status_retry_max = 10;
 	u8 dptx_mode_enable_retry_max = 10;
@@ -789,49 +849,19 @@ static int dptx_mode_enable(struct meson_tx_dev *tx_dev, struct meson_tx_format_
 	tx_hw_base = tx_dev->tx_hw_base;
 
 mode_enable_retry:
-	if (tx_hw_base->tx_phy) {
-		memset(&tx_dev->tx_hw_base->tx_phy_conf, 0,
-			sizeof(tx_dev->tx_hw_base->tx_phy_conf));
-		dptx_hw_fmt_para_to_phy_conf(&tx_dev->sw_fmt_para.tx_hw_para.dptx_hw_para,
-			&tx_hw_base->tx_phy_conf);
-
-		/* check the parameters of tx_hw_base->tx_phy_conf is valid or not */
-		ret = meson_tx_phy_validate(tx_hw_base->tx_phy, PHY_DP, &tx_hw_base->tx_phy_conf);
-		if (ret < 0) {
-			DPTX_ERROR("Need check the phy parameters\n");
-			dump_stack();
-			return -EINVAL;
-		}
-		ops = &tx_hw_base->tx_phy_conf;
-		ssc_en = !!(tx_dev->dpcd_buf[DP_MAX_DOWNSPREAD] & DP_SUP_MAX_DOWNSPREAD);
-		if (tx_hw_base->tx_phy_conf.force_ssc)
-			ssc_en = ops->dp_ops.ssc;
-		ops->dp_ops.ssc = ssc_en;
-		pr_info("dptx %s[%d] lr %d lc %d ssc %d\n", __func__, __LINE__,
-			ops->dp_ops.link_rate, ops->dp_ops.lanes, ssc_en);
-		meson_tx_phy_set_mode(tx_hw_base->tx_phy, PHY_DP, &tx_hw_base->tx_phy_conf);
-	}
-
-	for (i = 0; i <= tx_comm->link_train->lt_retry_cnt; i++) {
-		ret = dptx_link_training(tx_comm->link_train);
-		if (ret == 0)
-			break;
-	}
+	ret = dptx_link_training(tx_comm);
 	if (ret != 0) {
 		/* ignore link training fail under pxp mode */
-		if (!tx_comm->base.pxp_mode) {
-			DPTX_ERROR("%s link training failed, abort mode set\n", __func__);
-			return ret;
-		}
+		DPTX_ERROR("%s link training failed\n", __func__);
 	} else {
 		/* update the link rate/lane count as they may be
 		 * changed after link training
 		 */
 		dptx_update_link_fmt_para(tx_comm, para);
-		DPTX_INFO("%s update link rate:0x%x, lane count:0x%x\n",
-			__func__, para->tx_hw_para.dptx_hw_para.link_rate,
-			para->tx_hw_para.dptx_hw_para.lane_count);
 	}
+	DPTX_INFO("%s update link rate:0x%x, lane count:0x%x\n",
+		__func__, para->tx_hw_para.dptx_hw_para.link_rate,
+		para->tx_hw_para.dptx_hw_para.lane_count);
 
 	dptx_hw_cntl(tx_dev->tx_hw_base, MODE_FLOW_ENABLE_MODE, para, NULL);
 	/* switch video and need set audio */
@@ -862,10 +892,14 @@ mode_enable_retry:
 			goto mode_enable_retry;
 		}
 	}
-	if (k >= dptx_mode_enable_retry_max) {
+	/*
+	 * In the DPTx mode setting, the link training may failed by Branch devices intentionally.
+	 * After the legacy devices attached, and generate the hpd_irq, then training success.
+	 * So here must ignore the return -1 and keep the remaining complete setup process.
+	 */
+	if (k >= dptx_mode_enable_retry_max)
 		DPTX_ERROR("sink status not in sync, mode enable fail!\n");
-		return -1;
-	}
+		/* return -1; */
 	return 0;
 }
 
@@ -1025,7 +1059,7 @@ static void dptx_phy_automated_test(struct dptx_common *tx_comm)
 
 	if (dpcd_buf218[0] & DP_TEST_LINK_TRAINING) {
 		DPTX_DEBUG_AUX("DP_TEST_LINK_TRAINING\n");
-		if (dptx_link_training(tx_comm->link_train) != 0)
+		if (dptx_link_training(tx_comm) != 0)
 			DPTX_ERROR("link training failed during dp test\n");
 	}
 
@@ -1107,6 +1141,9 @@ static void dptx_irq_hpd_process(void *para)
 	/* hdcp1.x */
 	u8 bstatus = 0;
 	struct meson_hw_event_ops *event_ops = NULL;
+	u8 dfp_present = 0;
+	u8 is_tmds_dfp = 0;
+	u8 dfp_count = 0;
 
 	if (!tx_comm || !tx_comm->hw_comm) {
 		DPTX_ERROR("irq_hpd: NULL tx_comm/hw_comm pointer\n");
@@ -1235,7 +1272,7 @@ static void dptx_irq_hpd_process(void *para)
 	}
 
 	/* DEVICE_SERVICE_IRQ_VECTOR: 00201h */
-	if (link_sink_status_buf[1] & BIT(4)) {
+	if (link_sink_status_buf[1] & DP_DOWN_REP_MSG_RDY) {
 		/* TODO for MST
 		 * per chapter 2.11.4.1.3 of dp1.4a, the Sideband DOWN_REP_MSG is read from
 		 * the MST DP RX DOWN_REP DPCD locations. The DPTX device shall clear the
@@ -1243,7 +1280,7 @@ static void dptx_irq_hpd_process(void *para)
 		 */
 		DPTX_DEBUG_AUX("hpd irq for MST DOWN_REP_MSG_RDY\n");
 	}
-	if (link_sink_status_buf[1] & BIT(5)) {
+	if (link_sink_status_buf[1] & DP_UP_REQ_MSG_RDY) {
 		/* TODO for MST
 		 * per chapter 2.11.4.1.4 of dp1.4a, the Sideband UP_REQ_MSG is read from
 		 * the MST DP RX UP_REQ DPCD locations. The MST DPTX device shall clear the
@@ -1253,19 +1290,37 @@ static void dptx_irq_hpd_process(void *para)
 	}
 
 	/* DEVICE_SERVICE_IRQ_VECTOR: 00201h */
-	if (link_sink_status_buf[1] & BIT(6))
+	if (link_sink_status_buf[1] & DP_SINK_SPECIFIC_IRQ)
 		DPTX_DEBUG_AUX("%s sink Device-specific IRQ, ignore\n", __func__);
 
 	/* LANE_ALIGN_STATUS_UPDATED 0x00204h
 	 * refer to chapter 5.3.3.1 of dp1.4a spec and Table 2-163
 	 */
-	if (link_sink_status_buf[4] & BIT(6)) {
+	if (link_sink_status_buf[4] & DP_DOWNSTREAM_PORT_STATUS_CHANGED) {
+		unsigned char *dpcd_buf = tx_comm->base.dpcd_buf;
+		struct meson_tx_dev *tx_dev = &tx_comm->base;
+
 		/* SINK_COUNT: 0x00200h, bit7,5:0 */
-		sink_count = (link_sink_status_buf[2] >> 7) << 6 |
-			(link_sink_status_buf[2] & 0x3f);
-		DPTX_INFO("%s DOWNSTREAM_PORT_STATUS_CHANGED to: %d\n", __func__, sink_count);
+		sink_count = (link_sink_status_buf[0] >> 7) << 6 |
+			(link_sink_status_buf[0] & 0x3f);
+		dfp_present = dpcd_buf[DP_DOWNSTREAMPORT_PRESENT] & DP_DWN_STRM_PORT_PRESENT;
+		if (!(dpcd_buf[DP_DOWNSTREAMPORT_PRESENT] & DP_DETAILED_CAP_INFO_AVAILABLE)) {
+			is_tmds_dfp = dpcd_buf[DP_DOWNSTREAMPORT_PRESENT] &
+				      DP_DWN_STRM_PORT_TYPE_MASK;
+			if (is_tmds_dfp == DP_DWN_STRM_PORT_TYPE_TMDS)
+				is_tmds_dfp = 1;
+			else
+				is_tmds_dfp = 0;
+		}
+		dfp_count = dpcd_buf[DP_DOWN_STREAM_PORT_COUNT] & DP_PORT_COUNT_MASK;
+		if (sink_count == 1 && dfp_present && is_tmds_dfp && dfp_count) {
+			dptx_read_edid_data_with_retry(tx_comm->tx_aux, tx_dev->edid_buf,
+						       sizeof(tx_dev->edid_buf));
+		}
+
+		DPTX_INFO("DOWNSTREAM_PORT_STATUS_CHANGED\n");
 	}
-	if (link_sink_status_buf[4] & BIT(7)) {
+	if (link_sink_status_buf[4] & DP_LINK_STATUS_UPDATED) {
 		u8 rx_lane_st[6] = {0};
 		int i;
 
@@ -1279,17 +1334,19 @@ static void dptx_irq_hpd_process(void *para)
 				DPTX_DEBUG_AUX("DPCD[0x%05x] = 0x%x", DP_LANE0_1_STATUS + i,
 					  rx_lane_st[i]);
 		}
-
 		/* 205h: Sink device is in synchronization. */
+		if (sink_count == 1 && dfp_present && is_tmds_dfp && dfp_count)
+			goto next;
+
 		if (rx_lane_st[3] & DP_RECEIVE_PORT_0_STATUS)
 			return;
-
-		dptx_disable_hdcp(tx_comm);
+next:
 		/* disable hdcp->re-training->enable hdcp */
+		dptx_disable_hdcp(tx_comm);
 		/* if rx loses training, then need re-training */
 		if ((((rx_lane_st[0] & DP_CHANNEL_EQ_BITS)) != DP_CHANNEL_EQ_BITS) ||
 		    ((rx_lane_st[2] & DP_INTERLANE_ALIGN_DONE) != DP_INTERLANE_ALIGN_DONE)) {
-			ret = dptx_link_training(tx_comm->link_train);
+			ret = dptx_link_training(tx_comm);
 			if (ret != 0)
 				DPTX_ERROR("irq_hpd: link retraining failed\n");
 		} else {

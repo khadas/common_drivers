@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: GPL-2-only
+#
+# Out-of-tree build for control.ko (tuning_drv). Invoke from this directory:
+#   make -f Makefile.extern
+#   make -f Makefile.extern clean
+#
+# Adjust ARCH / CROSS_COMPILE / KDIR to match your kernel build environment.
+
+ARCH=arm
+CROSS_COMPILE=/mnt/fileroot/yao.zhou/ipc_c4/c4_regular_2/toolchain/gcc/linux-x86/aarch64/gcc-arm-13.2-Rel1-x86_64-aarch64-none-linux-gnu/arm-none-linux-gnueabihf/bin/arm-none-linux-gnueabihf-
+KDIR=/mnt/fileroot/yao.zhou/ipc_c4/c4_regular_2/platform/kernel/aml-6.12
+
+# This directory is the kernel module tree (see Makefile: obj-m += control.o).
+define build_module_func
+	make ARCH=$(ARCH) CROSS_COMPILE=$(CROSS_COMPILE) -C $(KDIR) M=$(CURDIR) modules
+endef
+
+define clean_module_func
+	make ARCH=$(ARCH) CROSS_COMPILE=$(CROSS_COMPILE) -C $(KDIR) M=$(CURDIR) clean
+endef
+
+.PHONY: clean default all
+
+default: all
+
+all:
+	$(call build_module_func)
+
+clean:
+	$(call clean_module_func)

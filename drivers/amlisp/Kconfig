@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+
+config AMLOGIC_AMLISP_A9
+	tristate "Amlogic A9 ISP5 driver"
+	depends on AMLOGIC_PINCTRL_MESON_A9 || COMPILE_TEST
+	depends on I2C && OF
+	depends on MEDIA_SUPPORT && VIDEO_DEV && MEDIA_CONTROLLER
+	select VIDEO_V4L2_SUBDEV_API if AMLOGIC_BREAK_GKI
+	select V4L2_FWNODE if AMLOGIC_BREAK_GKI
+	select V4L2_ASYNC if AMLOGIC_BREAK_GKI
+	select VIDEOBUF2_DMA_CONTIG if AMLOGIC_BREAK_GKI
+	select VIDEOBUF2_VMALLOC if AMLOGIC_BREAK_GKI
+	select VIDEOBUF2_V4L2 if AMLOGIC_BREAK_GKI
+	default m if AMLOGIC_PINCTRL_MESON_A9
+	help
+	  Enable the Amlogic ISP5 camera pipeline used by A9/A311Y3
+	  platforms. This builds the CSI2, adapter, ISP5, and supported
+	  sensor modules imported from the Yocto arm-isp-6.12 driver.

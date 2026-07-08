@@ -47,6 +47,7 @@ obj-y					+= dvb_ci/
 obj-$(CONFIG_AMLOGIC_MEDIA_ENABLE)	+= media/
 obj-$(CONFIG_AMLOGIC_MEDIA_MODULE)	+= media_modules/
 obj-$(CONFIG_AMLOGIC_TAHOE)		+= tahoe_v4l/
+obj-$(CONFIG_AMLOGIC_AMLISP_A9)		+= amlisp/
 obj-$(CONFIG_AMLOGIC_WATERMARK)		+= aml_watermark/
 obj-$(CONFIG_AMLOGIC_TRUSTED_KEYS)	+= aml_trusted_keys/
 obj-$(CONFIG_AMLOGIC_AMFC)		+= amfc/

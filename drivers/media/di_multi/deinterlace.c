@@ -101,6 +101,7 @@ int dim_trig_fg;
 
 int dim_trig_delay = 1;
 unsigned int di_reverse;
+unsigned int di_mcdi_multi = 1;
 
 bool di_rev;
 module_param_named(di_rev, di_rev, bool, 0664);
@@ -2166,16 +2167,18 @@ static int di_cnt_i_buf(struct di_ch_s *pch, int width, int height)
 	insert_size = insert_line * nr_canvas_width;
 
 	di_buf_size	= nr_size;
-	if (mc_mem_alloc) {
-		di_buf_size += mtn_size +
-				count_size +
-				mv_size +
-				mc_size;
-		//one_idat_size = mc_size;
-	} else {
-		di_buf_size += mtn_size +
-				count_size;
-		//one_idat_size = 0;
+	if (!DIM_IS_IC(SC2) && !DIM_IS_IC(S7D)) {
+		if (mc_mem_alloc) {
+			di_buf_size += mtn_size +
+					count_size +
+					mv_size +
+					mc_size;
+			//one_idat_size = mc_size;
+		} else {
+			di_buf_size += mtn_size +
+					count_size;
+			//one_idat_size = 0;
+		}
 	}
 	mm->cfg.afbct_local_max_size = di_cnt_pre_afbct(pch);
 	mm->cfg.ibuf_hsize	= width;
@@ -2217,6 +2220,9 @@ static int di_cnt_i_buf(struct di_ch_s *pch, int width, int height)
 	mm->cfg.afbci_size = afbc_info_size;
 	mm->cfg.afbct_size = afbc_tab_size;
 	mm->cfg.pre_inser_size = insert_size;
+	mm->cfg.mtn_size_test = mtn_size + count_size + mv_size + mc_size;
+	mm->cfg.mtn_size_test = roundup(mm->cfg.mtn_size_test, PAGE_SIZE);
+	mm->cfg.size_mtn_page = mm->cfg.mtn_size_test >> PAGE_SHIFT;
 
 #ifdef CFG_BUF_ALLOC_SP
 	mm->cfg.size_idat_one	= one_idat_size;
@@ -2247,6 +2253,7 @@ static int di_cnt_i_buf(struct di_ch_s *pch, int width, int height)
 	dbg_mem2("\t%-15s:0x%x\n", "dw_size", mm->cfg.dw_size);
 	dbg_mem2("\t%-15s:0x%x\n", "size_local", mm->cfg.size_local);
 	dbg_mem2("\t%-15s:0x%x\n", "size_page", mm->cfg.size_local_page);
+	dbg_mem2("\t%-15s:0x%x\n", "mtn_page", mm->cfg.size_mtn_page);
 	dbg_mem2("\t%-15s:0x%x\n", "afbct_local_max_size",
 		 mm->cfg.afbct_local_max_size);
 	dbg_mem2("\t%-15s:0x%x\n", "size_idat_one", mm->cfg.size_idat_one);
@@ -2264,6 +2271,7 @@ static int di_cnt_i_buf(struct di_ch_s *pch, int width, int height)
 		 mm->cfg.canvas_height_mc);
 
 	/* cfg i/p buf flg */
+	mm->cfg.ibuf_flg.b.page1 = mm->cfg.size_mtn_page;
 	mm->cfg.ibuf_flg.b.page = mm->cfg.size_local_page;
 	mm->cfg.ibuf_flg.b.is_i = 1;
 	if (mm->cfg.afbci_size)
@@ -8381,15 +8389,24 @@ int dim_post_process(void *arg, unsigned int zoom_start_x_lines,
 #endif
 	union hw_sc2_ctr_pst_s *sc2_post_cfg;
 	union hw_sc2_ctr_pst_s *sc2_post_cfg_set;
-	unsigned int tmp;
+	unsigned int tmp, ch;
 	unsigned int dbg_r;
+	unsigned int active_channels = 0;
 
 	struct di_ch_s *pch;
 	dbg_reg("%s:start.\n", __func__);
 	dimp_inc(edi_mp_post_cnt);
 	if (ppost->vscale_skip_flag)
 		return 0;
+	if (di_mcdi_multi && (DIM_IS_IC(SC2) || DIM_IS_IC(S7D))) {
+		for (ch = 0; ch < DI_CHANNEL_NUB; ch++) {
+			if (get_init_flag(ch))
+				active_channels++;
+		}
 
+		dimmcen_mode = (active_channels > 1) ? 0 : 1;
+	}
+	dbg_reg("%s:start %d.\n", __func__, active_channels);
 	dim_mp_update_post();
 	get_vscale_skip_count(zoom_start_x_lines);
 

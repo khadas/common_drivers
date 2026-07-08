@@ -48,6 +48,7 @@ extern unsigned int autonr_en;
 extern unsigned int nr4ne_en;
 extern unsigned int nr_ctrl_reg;
 extern int dim_trig_delay;
+extern unsigned int di_mcdi_multi;
 extern unsigned int insert_line;
 extern unsigned int cfg_vf;
 //extern unsigned int di_stop_reg_addr;

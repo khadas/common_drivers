@@ -3540,7 +3540,8 @@ static struct di_class_debug_s di_debugfs_class_files[] = {
 	#endif
 	{"dim_dbg_o_b", &dim_dbg_o_b, 1, 0},
 	{"di_reverse", &di_reverse, 1, 0},
-	{"dump_di", &dump_di, 1, 0}
+	{"dump_di", &dump_di, 1, 0},
+	{"di_mcdi_multi", &di_mcdi_multi, 1, 0}
 };
 
 static struct di_class_debug_s *search_class_param(char *name)

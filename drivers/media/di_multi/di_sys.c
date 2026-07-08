@@ -616,7 +616,7 @@ void blk_polling(unsigned int ch, struct mtsk_cmd_s *cmd)
 	bool flg_release, flg_alloc = false;
 	unsigned int length;
 	struct div2_mm_s *mm;
-	unsigned int size_p;
+	unsigned int size_p, size_p1;
 	enum EDI_TOP_STATE chst;
 	u64 timer_st, timer_end, diff; //debug only
 
@@ -628,6 +628,7 @@ void blk_polling(unsigned int ch, struct mtsk_cmd_s *cmd)
 	pbufq = &pch->blk_qb;
 	mm = dim_mm_get(ch);
 	size_p = cmd->flg.b.page;
+	size_p1  = cmd->flg.b.page1;
 	switch (cmd->cmd) {
 	case ECMD_BLK_RELEASE_ALL:
 		dbg_mem2("%s:ch[%d] release all\n", __func__, ch);
@@ -685,13 +686,25 @@ void blk_polling(unsigned int ch, struct mtsk_cmd_s *cmd)
 			blk_buf = (struct dim_mm_blk_s *)pbufq->pbuf[index].qbc;
 			/* hf */
 			dim_mng_hf_release_all(pch, blk_buf);
-
+			size_p1  = blk_buf->flg.b.page1;
+			dbg_mem2("blk r:%d:st[0x%lx] size_p[0x%x],[0x%x],%d,%d\n",
+					 blk_buf->header.index,
+					 blk_buf->mem_start,
+					 blk_buf->flg.b.page, blk_buf->flg.b.page1,
+					 ch, blk_buf->flg.b.is_i);
 			/* hf end */
 			ret = dim_mm_release(cfgg(MEM_FLAG),
 					     blk_buf->pages,
 					     //blk_buf->size_page,
 					     blk_buf->flg.b.page,
 					     blk_buf->mem_handle);
+			if (size_p1 && (DIM_IS_IC(SC2) || DIM_IS_IC(S7D))) {
+				ret = dim_mm_release(cfgg(MEM_FLAG),
+						     blk_buf->pages1,
+						     //blk_buf->size_page,
+						     blk_buf->flg.b.page1,
+						     blk_buf->mem_handle1);
+			}
 			if (ret) {
 				dbg_mem2("blk r:%d:st[0x%lx] size_p[0x%x]\n",
 					 blk_buf->header.index,
@@ -702,7 +715,9 @@ void blk_polling(unsigned int ch, struct mtsk_cmd_s *cmd)
 				else
 					mm->sts.num_post--;
 				blk_buf->pages		= NULL;
+				blk_buf->pages1		= NULL;
 				blk_buf->mem_start	= 0;
+				blk_buf->mem_start1	= 0;
 				//blk_buf->size_page	= 0;
 				blk_buf->flg_alloc	= false;
 				blk_buf->flg.d32	= 0;
@@ -767,12 +782,19 @@ void blk_polling(unsigned int ch, struct mtsk_cmd_s *cmd)
 			/* hf */
 			dim_mng_hf_release(pch, blk_buf);
 			/* hf end */
-
+			size_p1  = blk_buf->flg.b.page1;
 			ret = dim_mm_release(cfgg(MEM_FLAG),
 					     blk_buf->pages,
 					     //blk_buf->size_page,
 					     blk_buf->flg.b.page,
 					     blk_buf->mem_handle);
+			if (size_p1 && (DIM_IS_IC(SC2) || DIM_IS_IC(S7D))) {
+				ret = dim_mm_release(cfgg(MEM_FLAG),
+						     blk_buf->pages1,
+						     //blk_buf->size_page,
+						     blk_buf->flg.b.page1,
+						     blk_buf->mem_handle1);
+			}
 			if (ret) {
 				dbg_mem2("blk r:%d:st[0x%lx] size_p[0x%x]\n",
 					 blk_buf->header.index,
@@ -783,7 +805,9 @@ void blk_polling(unsigned int ch, struct mtsk_cmd_s *cmd)
 				else
 					mm->sts.num_post--;
 				blk_buf->pages		= NULL;
+				blk_buf->pages1		= NULL;
 				blk_buf->mem_start	= 0;
+				blk_buf->mem_start1	= 0;
 				//blk_buf->size_page	= 0;
 				blk_buf->flg_alloc	= false;
 				blk_buf->flg.d32	= 0;
@@ -814,8 +838,8 @@ void blk_polling(unsigned int ch, struct mtsk_cmd_s *cmd)
 		/* alloc */
 		chst = dip_chst_get(ch);
 		dbg_timer(ch, EDBG_TIMER_MEM_1);
-		dbg_mem2("%s:ch[%d] alloc:nub[%d],size[0x%x],top_sts[%d],block[%d]\n",
-			 __func__, ch, cmd->nub, size_p, chst, cmd->block_mode);
+		dbg_mem2("%s:ch[%d] alloc:nub[%d],size[0x%x],size1[0x%x],top_sts[%d],block[%d]\n",
+			 __func__, ch, cmd->nub, size_p, size_p1, chst, cmd->block_mode);
 		cnt = 0;
 		for (i = 0; i < cmd->nub; i++) {
 			if (qbuf_is_empty(pbufq, QBF_BLK_Q_IDLE))
@@ -859,13 +883,40 @@ void blk_polling(unsigned int ch, struct mtsk_cmd_s *cmd)
 			blk_buf->sct		= NULL;
 			blk_buf->sct_keep	= DIM_KEEP_NONE;
 			blk_buf->pat_buf	= NULL;
+
+			if (size_p1 && (DIM_IS_IC(SC2) || DIM_IS_IC(S7D))) {
+				omm.flg = 0;
+				timer_st = cur_to_msecs();//dbg
+				aret = dim_mm_alloc(cfgg(MEM_FLAG),
+						    size_p1,
+						    &omm,
+						    0);
+				timer_end = cur_to_msecs();//dbg
+				diff = timer_end - timer_st;
+				dbg_mem2("a:a%d:%ums\n", i, (unsigned int)diff);
+				if (!aret) {
+					PR_ERR("2:%s: alloc failed %d fail.\n",
+					       __func__,
+						blk_buf->header.index);
+					/* back blk_buf */
+					qbuf_in(pbufq, QBF_BLK_Q_IDLE,
+						blk_buf->header.index);
+					break;
+				}
+
+				blk_buf->mem_start1	= omm.addr;
+				blk_buf->pages1		= omm.ppage;
+				blk_buf->mem_handle1	= omm.mem_handle;
+			}
 			if (blk_buf->flg.b.is_i)
 				mm->sts.num_local++;
 			else
 				mm->sts.num_post++;
-			dbg_mem2("blk a:%d:st[0x%lx] size_p[0x%x]\n",
+			dbg_mem2("blk a:%d %d:st[0x%lx],[0x%lx] size_p[0x%x],size_p1[0x%x]\n",
+				 blk_buf->flg.b.is_i,
 				 blk_buf->header.index,
-				 blk_buf->mem_start, size_p);
+				 blk_buf->mem_start,
+				 blk_buf->mem_start1, size_p, size_p1);
 			/*alloc hf */
 			if (cmd->hf_need && !blk_buf->flg_hf) {
 				dim_mng_hf_alloc(pch, blk_buf, mm->cfg.size_buf_hf);
@@ -1372,9 +1423,11 @@ static void dim_buf_set_addr(unsigned int ch, struct di_buf_s *buf_p)
 		} else {
 			buf_p->afbc_crc = 0;
 		}
-
-		buf_p->mtn_adr = buf_p->nr_adr +
-			mm->cfg.nr_size;
+		if (DIM_IS_IC(SC2) || DIM_IS_IC(S7D))
+			buf_p->mtn_adr = buf_p->adr_start1;
+		else
+			buf_p->mtn_adr = buf_p->nr_adr +
+				mm->cfg.nr_size;
 		buf_p->cnt_adr = buf_p->mtn_adr +
 			mm->cfg.mtn_size;
 		/*if (dim_get_mcmem_alloc()) {*/
@@ -1400,6 +1453,7 @@ static void dim_buf_set_addr(unsigned int ch, struct di_buf_s *buf_p)
 		//----------------------------
 
 		dim_mcinfo_v_alloc(buf_p, mm->cfg.mcinfo_size);
+		buf_p->mtn_size = mm->cfg.mtn_size;
 		//dim_mcinfo_v_alloc(buf_p, mm->cfg.mcinfo_size);
 
 		//buf_p->insert_adr = buf_p->mcinfo_adr + mm->cfg.mcinfo_size;
@@ -1756,6 +1810,7 @@ bool mem_cfg_2local(struct di_ch_s *pch)
 		//di_buf->afbc_adr = blk_buf->mem_start;
 		//di_buf->afbct_adr = blk_buf->mem_start;
 		di_buf->adr_start = blk_buf->mem_start;
+		di_buf->adr_start1 = blk_buf->mem_start1;
 		di_buf->buf_is_i = 1;
 		di_buf->flg_null = 0;
 		dim_buf_set_addr(ch, di_buf);
@@ -1854,6 +1909,7 @@ bool mem_cfg_2pst(struct di_ch_s *pch)
 		//di_buf->afbc_adr = blk_buf->mem_start;
 		//di_buf->afbct_adr = blk_buf->mem_start;
 		di_buf->adr_start = blk_buf->mem_start;
+		di_buf->adr_start1 = blk_buf->mem_start1;
 		di_buf->buf_is_i = 0;
 		di_buf->flg_null = 0;
 		dim_buf_set_addr(ch, di_buf);
@@ -2089,6 +2145,7 @@ bool mem_cfg(struct di_ch_s *pch)
 		//di_buf->afbc_adr = blk_buf->mem_start;
 		//di_buf->afbct_adr = blk_buf->mem_start;
 		di_buf->adr_start = blk_buf->mem_start;
+		di_buf->adr_start1 = blk_buf->mem_start1;
 		di_buf->buf_is_i = 1;
 		di_buf->flg_null = 0;
 		dim_buf_set_addr(ch, di_buf);
@@ -2128,6 +2185,7 @@ bool mem_cfg(struct di_ch_s *pch)
 			//di_buf->afbc_adr = blk_buf->mem_start;
 			//di_buf->afbct_adr = blk_buf->mem_start;
 			di_buf->adr_start = blk_buf->mem_start;
+			di_buf->adr_start1 = blk_buf->mem_start1;
 			di_buf->buf_is_i = 0;
 			di_buf->flg_null = 0;
 			dim_buf_set_addr(ch, di_buf);
@@ -2258,6 +2316,7 @@ bool mem_cfg_realloc(struct di_ch_s *pch) /*temp for re-alloc mem*/
 		//di_buf->afbc_adr = blk_buf->mem_start;
 		//di_buf->afbct_adr = blk_buf->mem_start;
 		di_buf->adr_start = blk_buf->mem_start;
+		di_buf->adr_start1 = blk_buf->mem_start1;
 		di_buf->buf_is_i = 1;
 		di_buf->flg_null = 0;
 		dbg_mem2("cfg:buf t[%d]ind[%d]:blk[%d][0x%lx]\n",
@@ -2303,6 +2362,7 @@ bool mem_cfg_realloc(struct di_ch_s *pch) /*temp for re-alloc mem*/
 			//di_buf->afbc_adr = blk_buf->mem_start;
 			//di_buf->afbct_adr = blk_buf->mem_start;
 			di_buf->adr_start	= blk_buf->mem_start;
+			di_buf->adr_start1 = blk_buf->mem_start1;
 			di_buf->buf_is_i = 0;
 			di_buf->flg_null = 0;
 			//crash: msleep(200);

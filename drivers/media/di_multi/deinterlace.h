@@ -283,6 +283,7 @@ struct di_buf_s {
 	/*below for type of VFRAME_TYPE_LOCAL */
 	struct dim_mm_blk_s *blk_buf; /* tmp */
 	unsigned int nr_size;
+	unsigned int mtn_size;
 	unsigned int tab_size;
 	unsigned long nr_adr;
 #ifdef T6D_420_10
@@ -302,6 +303,7 @@ struct di_buf_s {
 	int mcvec_canvas_idx;
 	unsigned int afbc_crc;
 	unsigned long adr_start; /*2020-10-04*/
+	unsigned long adr_start1;
 	unsigned long afbc_adr;
 	unsigned long afbct_adr;
 	unsigned long dw_adr;

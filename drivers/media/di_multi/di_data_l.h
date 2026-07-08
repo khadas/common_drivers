@@ -921,7 +921,8 @@ struct blk_flg_s {
 		unsigned int dw		: 1;
 		//2020-10-04 unsigned int rev1	: 4;
 		unsigned int typ	: 4;
-		unsigned int page: 24;
+		unsigned int page1: 12;
+		unsigned int page: 12;
 		} b;
 	};
 };
@@ -1400,6 +1401,7 @@ struct di_mm_cfg_s {
 
 	unsigned int size_local;
 	unsigned int size_post;
+	unsigned int size_mtn_page;
 	unsigned int size_local_page;/*2020 for blk*/
 	unsigned int size_post_page;/*2020 for blk*/
 	unsigned int nr_size;
@@ -1408,6 +1410,7 @@ struct di_mm_cfg_s {
 	unsigned int mcinfo_size;
 	unsigned int mv_size;
 	unsigned int mtn_size;
+	unsigned int mtn_size_test;
 	unsigned int di_size;	/* no afbc info size */
 	unsigned int afbci_size;	/* afbc info size */
 	unsigned int afbct_size;
@@ -1755,8 +1758,10 @@ struct dim_mm_blk_s {
 	struct qs_buf_s	header;
 
 	unsigned long	mem_start;
+	unsigned long	mem_start1;
 //	unsigned int	size_page; /*size >> page_shift */
 	struct page	*pages;
+	struct page	*pages1;
 	struct blk_flg_s flg;
 	bool	flg_alloc; /* alloc or release*/
 	unsigned int	reg_cnt;
@@ -1770,6 +1775,7 @@ struct dim_mm_blk_s {
 	bool	flg_hf;
 	atomic_t	p_ref_mem;
 	struct codec_mm_s *mem_handle;
+	struct codec_mm_s *mem_handle1;
 };
 
 /*que buf block end*/

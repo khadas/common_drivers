@@ -6418,6 +6418,8 @@ void dim_secure_pre_en(unsigned char ch)
 	if (get_datal()->ch_data[ch].is_tvp == 2) {
 		if (DIM_IS_IC_EF(SC2)) {
 			DIM_DI_WR(DI_PRE_SEC_IN, 0x3F);//secure
+			if (DIM_IS_IC(SC2) || DIM_IS_IC(S7D))
+				DIM_DI_WR(DI_PRE_SEC_IN, 0x27);
 		} else {
 		#if IS_ENABLED(CONFIG_AMLOGIC_TEE)
 			tee_config_device_state(16, 1);
@@ -6433,7 +6435,7 @@ void dim_secure_pre_en(unsigned char ch)
 		if (IS_IC_SUPPORT(DECONTOUR))
 			DIM_DI_WR_REG_BITS(DI_VPU_SECURE_REG, 0x1, 8, 1);
 		get_datal()->is_secure_pre = 2;
-		//dbg_mem2("%s:tvp3 pre SECURE:%d\n", __func__, ch);
+		dbg_mem2("%s:tvp3 pre SECURE:%d\n", __func__, ch);
 	} else {
 		if (DIM_IS_IC_EF(SC2)) {
 			DIM_DI_WR(DI_PRE_SEC_IN, 0x0);
@@ -6452,7 +6454,7 @@ void dim_secure_pre_en(unsigned char ch)
 		if (IS_IC_SUPPORT(DECONTOUR))
 			DIM_DI_WR_REG_BITS(DI_VPU_SECURE_REG, 0x0, 8, 1);
 		get_datal()->is_secure_pre = 1;
-		//dbg_mem2("%s:tvp3 pre NOSECURE:%d\n", __func__, ch);
+		dbg_mem2("%s:tvp3 pre NOSECURE:%d\n", __func__, ch);
 	}
 }
 
@@ -6474,13 +6476,15 @@ void dim_secure_pst_en(unsigned char ch)
 	if (get_datal()->ch_data[ch].is_tvp == 2) {
 		if (DIM_IS_IC_EF(SC2)) {
 			DIM_DI_WR(DI_POST_SEC_IN, 0x1F);//secure
+			if (DIM_IS_IC(SC2) || DIM_IS_IC(S7D))
+				DIM_DI_WR(DI_POST_SEC_IN, 0x17);
 		} else {
 		#if IS_ENABLED(CONFIG_AMLOGIC_TEE)
 			tee_config_device_state(17, 1);
 		#endif
 		}
 		get_datal()->is_secure_pst = 2;
-		//dbg_mem2("%s:tvp4 PST SECURE:%d\n", __func__, ch);
+		dbg_mem2("%s:tvp4 PST SECURE:%d\n", __func__, ch);
 	} else {
 		if (DIM_IS_IC_EF(SC2)) {
 			DIM_DI_WR(DI_POST_SEC_IN, 0x0);
@@ -6490,7 +6494,7 @@ void dim_secure_pst_en(unsigned char ch)
 		#endif
 		}
 		get_datal()->is_secure_pst = 1;
-		//dbg_mem2("%s:tvp4 pST NOSECURE:%d\n", __func__, ch);
+		dbg_mem2("%s:tvp4 pST NOSECURE:%d\n", __func__, ch);
 	}
 }
 

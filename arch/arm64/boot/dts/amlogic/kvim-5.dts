@@ -1196,11 +1196,11 @@
 	pinctrl-names="default";
 	clock-frequency = <400000>;
 
-	amllens_2: lens2@c {
+	amllens_0: lens2@c {
 		compatible = "giantec,gt9769","dw, dw9714";
 		reg = <0x0c>;
 	};
-	amlsens_2: sensor2@1a {
+	amlsens_0: sensor0@1a {
 		compatible = "amlogic, sensor-a9", "sony,imx290", "sony,imx415",
 				"ov,ov5640", "max,max96712",
 				"ovti,ov13855", "ovti,ov51a40", "ovti,ov08a10",
@@ -1209,25 +1209,25 @@
 				"galaxycore,gc05a3", "galaxycore,gc13a0", "galaxycore,gc02m1";
 		reg = <0x1a>;
 		clock-frequency = <37125000>;
-		index = <2>;
+		index = <0>;
 		status = "okay";
-		lens-focus = <&amllens_2>;
+		lens-focus = <&amllens_0>;
 
 		clocks = <&clkc CLKID_MCLK_PLL>,
 				<&clkc CLKID_MCLK_0_PRE>,
 				<&clkc CLKID_MCLK_0>;
 		clock-names = "mclk_pll", "mclk_pre", "xclk";
-		assigned-clocks = <&clkc CLKID_MCLK1_0>;
+		assigned-clocks = <&clkc CLKID_MCLK_0>;
 		assigned-clock-rates = <24000000>;
 
 		pwdn-gpios = <&gpiom 5 GPIO_ACTIVE_HIGH>;
 		reset-gpios = <&gpiom 4 GPIO_ACTIVE_HIGH>;
 
 		port {
-			amlsens_2_out: endpoint {
+			amlsens_0_out: endpoint {
 				data-lanes = <2 3 4 5>;
 				link-frequencies = /bits/ 64 <222750000 148500000>;
-				remote-endpoint = <&csi2_2_in>;
+				remote-endpoint = <&csi2_0_in>;
 			};
 		};
 	};
@@ -1239,6 +1239,7 @@
 	ports {
 		port@0 {
 			csi2_0_in: endpoint {
+				remote-endpoint = <&amlsens_0_out>;
 				clock-lanes = <0>;
 				data-lanes = <2 3 4 5>;
 			};
@@ -1247,12 +1248,11 @@
 };
 
 &csi2_2 {
-	status = "okay";
+	status = "disabled";
 
 	ports {
 		port@0 {
 			csi2_2_in: endpoint {
-				remote-endpoint = <&amlsens_2_out>;
 				clock-lanes = <0>;
 				data-lanes = <2 3 4 5>;
 			};

@@ -254,7 +254,10 @@ void atv_dmd_misc(void)
 	} else {
 		/*zhuangwei 0xdafa0000*/
 		atv_dmd_wr_long(APB_BLOCK_ADDR_DAC_UPS, 0x04, 0xc8fa0000);
-		atv_dmd_wr_long(APB_BLOCK_ADDR_DAC_UPS, 0x00, 0x764000);
+		if (atvdemod_agc_new && tuner_id == AM_TUNER_R842)
+			atv_dmd_wr_long(APB_BLOCK_ADDR_DAC_UPS, 0x00, 0x684000);
+		else
+			atv_dmd_wr_long(APB_BLOCK_ADDR_DAC_UPS, 0x00, 0x764000);
 	}
 	/*zhuangwei*/
 	atv_dmd_wr_long(APB_BLOCK_ADDR_DAC_UPS_24M, 0x04, 0xdafa0000);

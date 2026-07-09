@@ -1978,16 +1978,14 @@
 	clock-names = "mclk", "clk_srcpll", "clk_src_cd", "mclk_pad";
 	dai-tdm-lane-slot-mask-in = <1 1>;
 	dai-tdm-lane-slot-mask-out = <1 1>;
-	pinctrl-names = "tdm_pins","tdm_gpio";
-	pinctrl-0 = <
-			&mclk_1_pad
-			&tdmb_pin
-			&tdm_d2_pins
-			&tdm_d3_pins
-			&tdm_d5_pins
-			&tdm_d6_pins
-			&tdmb_clk_pins>;
-	pinctrl-1 = <&tdmout_b_gpio>;
+//	pinctrl-names = "tdm_pins","tdm_gpio";
+//	pinctrl-0 = <
+//			&mclk_1_pad
+//			&tdmb_pin
+//			&tdm_d2_pins
+//			&tdm_d3_pins
+//			&tdmb_clk_pins>;
+//	pinctrl-1 = <&tdmout_b_gpio>;
 	samesource_sel = <3>;
 	Channel_Mask {
 		/*i2s has 4 pins, 8channel, mux output*/

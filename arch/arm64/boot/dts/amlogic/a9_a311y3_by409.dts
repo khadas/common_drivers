@@ -987,6 +987,18 @@
 	};
 };
 
+&i3c0 {
+	status = "disabled";
+	pinctrl-names="default";
+	pinctrl-0=<&i3c0_ao_pins2>;
+};
+
+&i3c1 {
+	status = "disabled";
+	pinctrl-names="default";
+	pinctrl-0=<&i3c1_pins1>;
+};
+
 &i2c3 {
 	status = "okay";
 	pinctrl-names="default", "sleep";

@@ -1541,9 +1541,11 @@
 				interrupts = <GIC_SPI 153 IRQ_TYPE_LEVEL_HIGH>;
 				#address-cells = <3>;
 				#size-cells = <0>;
-				clocks = <&clkc CLKID_SYS_I2C_M_I>,
+				clocks = <&clkc CLKID_SYS_I3C>,
 					 <&clkc CLKID_I3C>;
 				clock-names = "pclk", "fast_clk";
+				assigned-clocks = <&clkc CLKID_I3C>;
+				assigned-clock-rates = <50000000>;
 				status = "disabled";
 			};
 
@@ -1838,7 +1840,7 @@
 				interrupts = <GIC_SPI 72 IRQ_TYPE_LEVEL_HIGH>;
 				#address-cells = <3>;
 				#size-cells = <0>;
-				clocks = <&clkc CLKID_SYS_I2C_M_I>;
+				clocks = <&ao_clkc CLKID_AO_SYS_I3C>;
 				clock-names = "fast_clk";
 				status = "disabled";
 			};

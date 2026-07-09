@@ -229,10 +229,14 @@ static int dptx_module_disable(enum vmode_e cur_vmod, void *data)
 	/* clear vinfo */
 	dptx_reset_vinfo(&tx_comm->base.tx_vinfo);
 	/* clear hdr packet */
-	dptx_drm_infoframe_set(tx_comm->hw_comm, 0, NULL);
+	dptx_drm_infoframe_set(tx_comm->hw_comm, tx_dev->sw_fmt_para.vc_id, NULL);
+	tx_comm->hdr_transfer_feature = T_UNKNOWN;
+	tx_comm->hdr_color_feature = C_UNKNOWN;
+
 	tx_comm->hw_comm->dptx_hw_output_ready = false;
 	dptx_disable_hdcp(tx_comm);
 	tx_comm->ready = false;
+
 	return 0;
 }
 #endif

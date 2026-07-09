@@ -117,7 +117,10 @@ int dptx_hpd_plugout(struct meson_tx_dev *tx_dev)
 	en = (0x0 << 0) | (tx_dev->sw_fmt_para.vc_id << 4);
 	dptx_hw_cntl(tx_dev->tx_hw_base, DP_TRANSMITTER_OUTPUT_EN, &en, NULL);
 	/* clear hdr packet */
-	//dptx_drm_infoframe_set(tx_comm->hw_comm, 0, NULL);
+	dptx_drm_infoframe_set(tx_comm->hw_comm, tx_dev->sw_fmt_para.vc_id, NULL);
+	tx_comm->hdr_transfer_feature = T_UNKNOWN;
+	tx_comm->hdr_color_feature = C_UNKNOWN;
+
 	tx_comm->hw_comm->dptx_hw_output_ready = false;
 	dptx_disable_hdcp(tx_comm);
 	tx_comm->ready = false;

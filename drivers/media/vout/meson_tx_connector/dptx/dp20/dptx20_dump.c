@@ -10,16 +10,75 @@
 #include "dptx_dump.h"
 #include "dptx_aux_helper.h"
 #include "dpcd_reg.h"
+#include "cea861.h"
+#include "dptx_infoframe.h"
 #include "dptx20_reg.h"
 #include "dptx_hw.h"
+#include "dptx20_platform_reg.h"
+#include "dptx_hw_opcode.h"
 
 #define DPCD_PARSE_BUF_SIZE 4096
+
+static u32 dptx_phy_addr(struct dptx_hw_common *hw_comm, u32 addr)
+{
+	u32 index;
+	u32 offset;
+
+	index = addr >> BASE_REG_OFFSET;
+	offset = addr & (((1 << BASE_REG_OFFSET) - 1));
+
+	return (hw_comm->hw_base.regs_region[index].phy_addr + offset);
+}
+
+static void dump32(struct seq_file *s, u32 start, u32 end)
+{
+	u32 value = 0;
+	struct dptx_common *tx_comm = s->private;
+
+	if (!tx_comm || !tx_comm->hw_comm) {
+		seq_puts(s, "tx_comm or hw_comm is NULL\n");
+		return;
+	}
+
+	for (; start <= end; start += 4) {
+		value = dptx20_rd_plt_reg(tx_comm->hw_comm, start);
+		seq_printf(s, "[0x%08x] = 0x%08x\n",
+				dptx_phy_addr(tx_comm->hw_comm, start), value);
+	}
+}
 
 /* dump VENC registers */
 static int dump_regs_show(struct seq_file *s, void *p)
 {
 	seq_puts(s, "\n--------Bus Regs dump--------\n");
-	/* Add more contents here */
+	/*
+	 * PWR_CTRL
+	 * 0xFE00C000 + (0x001d << 2) = 0xFE00C074
+	 * 0xFE00C000 + (0x0025 << 2) = 0xFE00C094
+	 */
+	dump32(s, PWRCTRL_MEM_PD13, PWRCTRL_MEM_PD13);
+	dump32(s, PWRCTRL_MEM_PD21, PWRCTRL_MEM_PD21);
+
+	/*
+	 * CLK_CTRL
+	 * 0xFE000000 + (0x0030 << 2) - 0xFE000000 + (0x0038 << 2)
+	 */
+	dump32(s, CLKCTRL_VID_CLK_CTRL, CLKCTRL_HDMI_CLK_CTRL);
+	/* 0xFE000000 + (0x00de << 2) = 0xFE000378 */
+	dump32(s, CLKCTRL_DPTX_CLK_CTRL, CLKCTRL_DPTX_CLK_CTRL);
+
+	/*
+	 * VPU_CTRL
+	 * 0xFF500000 + (0x271a << 2) = 0xFF509c68
+	 */
+	dump32(s, VPU_VIU_VENC_MUX_CTRL, VPU_VIU_VENC_MUX_CTRL);
+	/* 0xFF500000 + (0x2786 << 2) - 0xFF500000 + (0x282d << 2) */
+	dump32(s, VPU_DISP_VIU0_CTRL, VPU_HDMI_MATRIX_EN_CTRL);
+	/*
+	 * PAD_CTRL
+	 * 0xFE004000 + (0x000b << 2) = 0xFE00402c
+	 */
+	dump32(s, PADCTRL_PIN_MUX_REGB, PADCTRL_PIN_MUX_REGB);
 	return 0;
 }
 
@@ -60,8 +119,31 @@ static const struct proc_ops dump_dp_phy_pll_reg_pops = {
 /* SPD buffer is WO type, parse the SW packets */
 static int dump_dptxpkt_show(struct seq_file *s, void *p)
 {
+	struct dptx_common *tx_comm = s->private;
+	int i, j;
+	u8 vc_id = tx_comm->base.sw_fmt_para.vc_id;
+	u8 body[DP_INFOFRAME_TOTAL_SZ] = {0};
+
 	seq_puts(s, "\n--------DPTx packet information--------\n");
-	/* Add more contents here */
+	seq_puts(s, "infoframe[0]-vsif\n");
+	seq_puts(s, "infoframe[1]-avi infoframe\n");
+	seq_puts(s, "infoframe[2]-spd infoframe\n");
+	seq_puts(s, "infoframe[3]-hdr10plus vsif\n");
+	seq_puts(s, "infoframe[4]-audio infoframe\n");
+	seq_puts(s, "infoframe[5]-vsc\n");
+	seq_puts(s, "infoframe[6]-drm infoframe\n\n");
+	for (i = 0; i < SDP_BUFFER_MAX_NUM; i++) {
+		seq_printf(s, "dump dp vc_id[%d] infoframe[%d]\n", vc_id, i);
+		if (tx_comm->hw_comm->sdp_buf) {
+			memcpy(body, &tx_comm->hw_comm->sdp_buf->vc[vc_id].sdp[i],
+					DP_INFOFRAME_TOTAL_SZ);
+			for (j = 0; j < DP_INFOFRAME_TOTAL_SZ; j += 9)
+				seq_printf(s, "%02x%02x%02x%02x%02x%02x%02x%02x%02x\n",
+						body[j + 0], body[j + 1], body[j + 2],
+						body[j + 3], body[j + 4], body[j + 5],
+						body[j + 6], body[j + 7], body[j + 8]);
+		}
+	}
 
 	return 0;
 }
@@ -129,7 +211,7 @@ static int dump_dptxreg_show(struct seq_file *s, void *p)
 	/* 0x400 - 0x4f4 */
 	dump_core(s, DPTX20_HDCP_ENABLE, DPTX20_HDCP_CONTENT_CONFIG);
 	/* 0x500 - 0x52c */
-	dump_core(s, DPTX20_CORE_FEATURES, DPTX20_MST_LANE_CT_ENABLE);
+	dump_core(s, DPTX20_MST_ENABLE, DPTX20_MST_LANE_CT_ENABLE);
 	/* 0x700 - 0x714 */
 	dump_core(s, DPTX20_DSC_COMPRESSION_ENABLE, DPTX20_DSC_PPS_SDP_CONTROL);
 	/* 0x800 - 0x894 dp only */
@@ -225,9 +307,120 @@ static const struct proc_ops dump_clkmsr_pops = {
 /* dump dptx basic config */
 static int dump_dptx_basic_config_show(struct seq_file *s, void *p)
 {
-	seq_puts(s, "\n--------DPTx basic config information--------\n");
-	/* Add more contents here */
+	struct dptx_common *tx_comm = s->private;
+	u8 *conf;
+	struct tx_timing *timing = NULL;
 
+	if (!tx_comm)
+		return -EINVAL;
+
+	seq_puts(s, "\n--------DPTx basic config information--------\n");
+	seq_printf(s, "hpd: %d\n", tx_comm->base.hpd_state);
+	seq_printf(s, "is_edp: %d\n", tx_comm->is_edp);
+	seq_printf(s, "ready: %d\n", tx_comm->base.ready);
+	seq_printf(s, "suspend_flag: %d\n", tx_comm->base.suspend_flag);
+
+	seq_puts(s, "\n******dp video config******\n");
+	seq_printf(s, "display_mode: %s\n", tx_comm->base.sw_fmt_para.name);
+	seq_puts(s, "attr:");
+	switch (tx_comm->base.sw_fmt_para.cs) {
+	case HDMI_COLORSPACE_RGB:
+		conf = "RGB";
+		break;
+	case HDMI_COLORSPACE_YUV422:
+		conf = "422";
+		break;
+	case HDMI_COLORSPACE_YUV444:
+		conf = "444";
+		break;
+	case HDMI_COLORSPACE_YUV420:
+		conf = "420";
+		break;
+	default:
+		conf = "reserved";
+		break;
+	}
+	seq_printf(s, "%s,", conf);
+
+	switch (tx_comm->base.sw_fmt_para.cd) {
+	case COLORDEPTH_18B:
+		conf = "6bit";
+		break;
+	case COLORDEPTH_24B:
+		conf = "8bit";
+		break;
+	case COLORDEPTH_30B:
+		conf = "10bit";
+		break;
+	case COLORDEPTH_36B:
+		conf = "12bit";
+		break;
+	case COLORDEPTH_42B:
+		conf = "14bit";
+		break;
+	case COLORDEPTH_48B:
+		conf = "16bit";
+		break;
+	default:
+		conf = "reserved";
+		break;
+	}
+	seq_printf(s, "%s\n", conf);
+	seq_puts(s, "hdr_status:");
+	if (tx_comm->hdr_transfer_feature == T_SMPTE_ST_2084 &&
+			tx_comm->hdr_color_feature == C_BT2020)
+		seq_puts(s, "Display_HDR");
+	else
+		seq_puts(s, "SDR");
+	seq_puts(s, "\n");
+
+	timing = &tx_comm->base.sw_fmt_para.timing;
+	seq_puts(s, "\n***current timing param***\n");
+	seq_printf(s, "vic: %d\n", timing->vic);
+	if (timing->name)
+		seq_printf(s, "name: %s\n", timing->name);
+	if (timing->sname)
+		seq_printf(s, "sname: %s\n", timing->sname);
+	seq_printf(s, "pi_mode: %c\n", timing->pi_mode ? 'P' : 'I');
+	seq_printf(s, "h/v_freq: %d/%d\n", timing->h_freq, timing->v_freq);
+	seq_printf(s, "pixel_freq: %d\n", timing->pixel_freq);
+	seq_printf(s, "h_total: %d\n", timing->h_total);
+	seq_printf(s, "h_blank: %d\n", timing->h_blank);
+	seq_printf(s, "h_front: %d\n", timing->h_front);
+	seq_printf(s, "h_sync: %d\n", timing->h_sync);
+	seq_printf(s, "h_back: %d\n", timing->h_back);
+	seq_printf(s, "h_active: %d\n", timing->h_active);
+	seq_printf(s, "v_total: %d\n", timing->v_total);
+	seq_printf(s, "v_blank: %d\n", timing->v_blank);
+	seq_printf(s, "v_front: %d\n", timing->v_front);
+	seq_printf(s, "v_sync: %d\n", timing->v_sync);
+	seq_printf(s, "v_back: %d\n", timing->v_back);
+	seq_printf(s, "v_active: %d\n", timing->v_active);
+	seq_printf(s, "v_sync_ln: %d\n", timing->v_sync_ln);
+	seq_printf(s, "h/v_pol: %d/%d\n", timing->h_pol, timing->v_pol);
+	seq_printf(s, "h/v_pict: %d/%d\n", timing->h_pict, timing->v_pict);
+	seq_printf(s, "h/v_pixel: %d/%d\n", timing->h_pixel, timing->v_pixel);
+
+	seq_puts(s, "\n******hdcp******\n");
+	seq_printf(s, "dw_hdcp22_cap = %d\n", tx_comm->hdcptx_comm.dw_hdcp22_cap);
+	seq_puts(s, "hdcp mode: ");
+	switch (tx_comm->hdcptx_comm.hdcp_mode) {
+	case 1:
+		seq_puts(s, "14");
+		break;
+	case 2:
+		seq_puts(s, "22");
+		break;
+	default:
+		seq_puts(s, "off");
+		break;
+	}
+	seq_puts(s, "\n");
+
+	seq_puts(s, "\n***dts_config_data***\n");
+	seq_printf(s, "pxp_mode: %d\n\r", tx_comm->base.pxp_mode);
+	seq_printf(s, "enc_idx: %d\n", tx_comm->enc_idx);
+	seq_printf(s, "dev_idx: %d\n", tx_comm->dev_idx);
 	return 0;
 }
 

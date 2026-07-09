@@ -25,6 +25,7 @@
 #include "dp20/dptx_hdcp_hw.h"
 #include "meson_tx_hw_task.h"
 #include "dptx_dump.h"
+#include "dptx_infoframe.h"
 
 #define DEVICE_NAME_DP "dptx"
 #define DPTX_DEV_COUNT 2
@@ -52,6 +53,13 @@ static void dptx_early_suspend(struct early_suspend *es)
 	 */
 	en = (0x0 << 0) | (tx_comm->base.sw_fmt_para.vc_id << 4);
 	dptx_hw_cntl(tx_comm->base.tx_hw_base, DP_TRANSMITTER_OUTPUT_EN, &en, NULL);
+	/* clear vinfo */
+	dptx_reset_vinfo(&tx_comm->base.tx_vinfo);
+	/* clear hdr packet */
+	dptx_drm_infoframe_set(tx_comm->hw_comm, tx_comm->base.sw_fmt_para.vc_id, NULL);
+	tx_comm->hdr_transfer_feature = T_UNKNOWN;
+	tx_comm->hdr_color_feature = C_UNKNOWN;
+
 	tx_comm->hw_comm->dptx_hw_output_ready = false;
 	dptx_disable_hdcp(tx_comm);
 	tx_comm->ready = false;

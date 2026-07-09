@@ -3,6 +3,7 @@
  * Copyright (c) 2019 Amlogic, Inc. All rights reserved.
  */
 
+#include <linux/of.h>
 #include <linux/jiffies.h>
 #include <linux/input.h>
 #include "meson_ir_main.h"
@@ -47,7 +48,9 @@ void meson_ir_common_input_set_capability(struct input_dev *input_device)
 int meson_ir_common_input_init(void)
 {
 	int ret;
+	u32 value;
 	struct input_dev *input_device;
+	struct device_node *map_0;
 
 	spin_lock_init(&common_input_data.input_lock);
 
@@ -61,9 +64,28 @@ int meson_ir_common_input_init(void)
 	input_device->rep[REP_PERIOD] = 0xffffffff; /*close input repeat*/
 
 	input_device->id.bustype = BUS_ISA;
-	input_device->id.vendor  = 0x0001;
-	input_device->id.product = 0x0001;
-	input_device->id.version = 0x0100;
+
+	map_0 = of_find_node_by_path("/custom_maps/map_0");
+	if (!map_0) {
+		input_device->id.vendor  = 0x0001;
+		input_device->id.product = 0x0001;
+		input_device->id.version = 0x0100;
+	} else {
+		ret = of_property_read_u32(map_0, "vendor", &value);
+		if (ret)
+			value = 0x0001;
+		input_device->id.vendor = value;
+
+		ret = of_property_read_u32(map_0, "product", &value);
+		if (ret)
+			value = 0x0001;
+		input_device->id.product = value;
+
+		ret = of_property_read_u32(map_0, "version", &value);
+		if (ret)
+			value = 0x0100;
+		input_device->id.version = value;
+	}
 
 	ret = input_register_device(input_device);
 	if (ret < 0) {

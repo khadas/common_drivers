@@ -313,13 +313,17 @@ void tsout_config_temi_table(u32 temi_entry, u32 pcr_pid, u32 sid, u32 buffer_id
 
 	data.data = 0;
 
-	if (status != -1) {
+	if (status == 0) {
 		data.data = 0;
 		data.b.pcr_pid = pcr_pid;
 		data.b.sid = sid;
 		data.b.valid = 1;
 		data.b.buffer_id = buffer_id;
 		data.b.ext = 1;
+	} else if (status == 1) {
+		data.data = READ_CBUS_REG(TS_OUTPUT_PCR_TAB(temi_entry));
+		data.b.buffer_id = 0;
+		data.b.ext = 0;
 	}
 	WRITE_CBUS_REG(TS_OUTPUT_PCR_TAB(temi_entry), data.data);
 	pr_dbg("temi table, data:0x%0x\n", data.data);
@@ -1112,6 +1116,7 @@ void sc2_dump_register(void)
 	unsigned int hi_data = 0;
 	union PID_CFG_FIELD ts_cfg;
 	union PID_DATA_FIELD ts_data;
+	union PCR_TEMI_TAB_FIELD pcrdata;
 
 	dprint_i("demod:\n");
 	for (i = 0; i < 4; i++) {
@@ -1232,6 +1237,29 @@ void sc2_dump_register(void)
 		} else {
 			lo_data = READ_CBUS_REG(TS_DMA_RCH_PTR_LOW(i));
 			dprint_i("rch_ptr:0x%0x\n", lo_data);
+		}
+	}
+	dprint_i("\nwdma:\n");
+	for (i = 0; i < 128; i++) {
+		if (wdma_get_active(i)) {
+			data = READ_CBUS_REG(TS_DMA_WCH_WR_LEN(i));
+			if (get_dmx_version() >= 6)
+				dprint_i("wdma chan id:%d, wr_len:0x%0x, addr l:0x%0x, h:0x%0x\n",
+					i, data, READ_CBUS_REG(TS_DMA_WCH_PTR_LOW(i)),
+					READ_CBUS_REG(TS_DMA_WCH_PTR_HIGH(i)));
+			else
+				dprint_i("wdma chan id:%d, wr_len:0x%0x, addr0x%0x\n",
+					i, data, READ_CBUS_REG(TS_DMA_WCH_PTR_LOW(i)));
+		}
+	}
+	dprint_i("\npcr&temi:\n");
+	for (i = 0; i < 16; i++) {
+		pcrdata.data = READ_CBUS_REG(TS_OUTPUT_PCR_TAB(i));
+		if (pcrdata.b.valid) {
+			dprint_i("pcr_pid:%d\n", pcrdata.b.pcr_pid);
+			dprint_i("sid:%d\n", pcrdata.b.sid);
+			dprint_i("buffer_id:%d\n", pcrdata.b.buffer_id);
+			dprint_i("ext:%d\n", pcrdata.b.ext);
 		}
 	}
 }

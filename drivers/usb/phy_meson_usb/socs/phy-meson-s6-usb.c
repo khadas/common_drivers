@@ -218,6 +218,20 @@ static void  meson_u3phy_s6_trim(struct aml_usb3_phy *phy)
 static void  meson_u3phy_s6_txrx_cali(struct aml_usb3_phy *phy)
 {
 	/* rx cali.*/
+	/* reg_misc<11:9> squelch voltage threshold(sq_vh) 3'b011 -> 3'b001.
+	 * For compatibility with long rx lane channel.
+	 */
+	meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0x00,
+					GENMASK_U32(11, 9), 0x1 << 9);
+	/* rx_cfg8 <24> upcrx_sqh_en bypass en */
+	meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0x20,
+					BIT(24), BIT(24));
+	/* trigger rx_cfg10 <9> upcrx_sqh_en. */
+	meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0x28,
+					BIT(9), 0);
+	usleep_range(300, 500);
+	meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0x28,
+					BIT(9), BIT(9));
 	meson_aml_u3phy_write_reg32(phy, 0x240014A4, phy->ctrl_reg + 0x10);
 
 	/* tx cali.*/

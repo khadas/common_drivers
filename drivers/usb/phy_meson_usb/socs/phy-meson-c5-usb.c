@@ -178,9 +178,92 @@ static struct meson_uphy_ops meson_u2phy_c5_ops = {
 	.set_mode = meson_u2phy_c5_set_mode,
 };
 
+static void  meson_u3phy_c5_trim(struct aml_usb3_phy *phy)
+{
+	u32 raw = meson_aml_u3phy_read_reg32(phy, phy->trim_reg);
+	u32 val = 0;
+
+	if (!(raw & BIT(6))) {
+		dev_err(phy->dev, "No TX termination impedance trim? Skip.\n");
+	} else {
+		/* software force value, need to set upctx_pdio_main en in tx_cfg0. */
+		meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0xbc,
+				BIT(14), BIT(14));
+		/* TX termination impedance trim: upctx_pdio_main. */
+		val = (raw & GENMASK_U32(2, 0)) >> 0;
+		meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0xc0,
+			GENMASK_U32(28, 26), val << 26);
+
+		/* software force value, need to set upctx_puio_main en in tx_cfg0. */
+		meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0xbc,
+			BIT(17), BIT(17));
+		/* TX termination impedance trim: upctx_puio_main */
+		val = (raw & GENMASK_U32(5, 3)) >> 3;
+		meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0xc0,
+			GENMASK_U32(25, 23), val << 23);
+	}
+
+	if (!(raw & BIT(12))) {
+		dev_err(phy->dev, "No TX amplitude trim? Skip.\n");
+	} else {
+		/* The upctx_boost_en should not be set in RXdetect.
+		 * Don't use bypass reg or the upctx_boost_en field in the
+		 * bypass reg will overwrite upctx_boost_en in all ltssm states.
+		 * The bypass setting are enabled by enable bits in the tx_cfg0,
+		 * so don't set upctx_boost_en en in tx_cfg0 to avoid overwriting.
+		 */
+//		meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0xbc,
+//				BIT(1), BIT(1));
+		/* TX amplitude trim: upctx_boost_en. */
+		meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0xc8,
+			BIT(0), BIT(0));
+		meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0xd0,
+			BIT(0), BIT(0));
+		meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0xd8,
+			BIT(0), BIT(0));
+		meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0xe0,
+			BIT(0), BIT(0));
+		meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0xe8,
+			BIT(0), BIT(0));
+		meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0xf8,
+			BIT(0), BIT(0));
+
+		/* software force value, need to set upctx_boost_ctrl en in tx_cfg0. */
+		meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0xbc,
+			BIT(0), BIT(0));
+		/* TX amplitude trim: upctx_boost_ctrl. 0xc0 [4:0] */
+		val = (raw & GENMASK_U32(11, 7)) >> 7;
+		meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0xc0,
+			GENMASK_U32(4, 0), val  << 0);
+	}
+
+	if (!(raw & BIT(17))) {
+		dev_err(phy->dev, "No RX termination impedance trim? Skip.\n");
+	} else {
+		/* RX impedance trim: rterm_cal_cn field of reg_dcha_afe   */
+		val = (raw & GENMASK_U32(16, 13)) >> 13;
+		meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0x4,
+			GENMASK_U32(7, 4), val << 4);
+	}
+}
+
 static void  meson_u3phy_c5_txrx_cali(struct aml_usb3_phy *phy)
 {
-		/* RX */
+	/* RX */
+	/* reg_misc<11:9> squelch voltage threshold(sq_vh) 3'b011 -> 3'b001.
+	 * For compatibility with long rx lane channel.
+	 */
+	meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0x00,
+					GENMASK_U32(11, 9), 0x1 << 9);
+	/* rx_cfg8 <24> upcrx_sqh_en bypass en */
+	meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0x20,
+					BIT(24), BIT(24));
+	/* trigger rx_cfg10 <9> upcrx_sqh_en. */
+	meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0x28,
+					BIT(9), 0);
+	usleep_range(300, 500);
+	meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0x28,
+					BIT(9), BIT(9));
 	/* reg_dcha_dfe<13:9> dfe_tap_en -> 0x10*/
 	meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0x08,
 					GENMASK(13, 9), 0x1 << 9);
@@ -224,7 +307,7 @@ static void  meson_u3phy_c5_txrx_cali(struct aml_usb3_phy *phy)
 }
 
 static struct meson_aml_u3phy_priv meson_u3phy_c5_priv = {
-	.trim = NULL,
+	.trim = meson_u3phy_c5_trim,
 	.txrx_cali = meson_u3phy_c5_txrx_cali,
 };
 

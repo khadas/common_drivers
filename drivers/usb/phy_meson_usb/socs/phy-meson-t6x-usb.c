@@ -338,6 +338,21 @@ int meson_aml_u2phy_t6x_parse(struct device *dev, struct meson_uphy_instance *in
 
 static void  meson_u3phy_t6x_txrx_cali(struct aml_usb3_phy *phy)
 {
+	/* reg_misc<11:9> squelch voltage threshold(sq_vh) 3'b011 -> 3'b001.
+	 * For compatibility with long rx lane channel.
+	 */
+	meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0x00,
+					GENMASK_U32(11, 9), 0x1 << 9);
+	/* rx_cfg8 <24> upcrx_sqh_en bypass en */
+	meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0x20,
+					BIT(24), BIT(24));
+	/* trigger rx_cfg10 <9> upcrx_sqh_en. */
+	meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0x28,
+					BIT(9), 0);
+	usleep_range(300, 500);
+	meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0x28,
+					BIT(9), BIT(9));
+
 #define PI_DOUBLEDGE_SAMPLING_CLK_SELECT BIT(21)
 #define PI_CAP_VAL_CTRL ((u32)GENMASK(27, 26))
 	meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0x08,

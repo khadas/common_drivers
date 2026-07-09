@@ -25,7 +25,7 @@ enum {
 };
 
 #define MESON_SPICC_HW_IF
-
+#define CONFIG_SPI_PING_PONG
 #define CONTROLLER_SPICC	1
 #define CONTROLLER_SPISG	2
 
@@ -85,6 +85,10 @@ struct spicc_controller_data {
 	int (*dirspi_dma_trig)(struct spi_device *spi,
 			       dma_addr_t tx_dma,
 			       dma_addr_t rx_dma,
+#ifdef CONFIG_SPI_PING_PONG
+			       dma_addr_t tx_dma_pong,
+			       dma_addr_t rx_dma_pong,
+#endif
 			       int len,
 			       u8 src);
 	int (*dirspi_dma_trig_start)(struct spi_device *spi);
@@ -92,6 +96,9 @@ struct spicc_controller_data {
 	int (*dirspi_dma_trig_release)(struct spi_device *spi);
 	int (*dirspi_busy_proc)(struct spi_device *spi);
 	bool (*dmatrig_is_busy)(struct spi_device *spi);
+#ifdef CONFIG_SPI_PING_PONG
+	u32 (*dmatrig_ping_or_pong)(struct spi_device *spi);
+#endif
 };
 
 static inline bool is_spicc_capable(struct spicc_controller_data *cdata, unsigned int cap_type)
@@ -290,6 +297,12 @@ struct spicc_device {
 	dma_addr_t			dirspi_desc_paddr;
 	int				dirspi_desc_len;
 	int				dirspi_status;
+#ifdef CONFIG_SPI_PING_PONG
+	struct spicc_descriptor	*dirspi_desc_pong;
+	dma_addr_t	dirspi_desc_paddr_pong;
+	atomic_t ping_or_pong;
+	bool en_ping_pong;
+#endif
 #define DIRSPI_STA_IDLE		0
 #define DIRSPI_STA_READY	1
 #define DIRSPI_STA_RUNNING	2

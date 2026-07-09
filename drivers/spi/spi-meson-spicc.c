@@ -344,6 +344,10 @@ static int dirspi_xfer(struct spi_device *spi,
 static int dirspi_dma_trig(struct spi_device *spi,
 			   dma_addr_t tx_dma,
 			   dma_addr_t rx_dma,
+#ifdef CONFIG_SPI_PING_PONG
+			   dma_addr_t tx_dma_pong,
+			   dma_addr_t rx_dma_pong,
+#endif
 			   int len,
 			   u8 src);
 static int dirspi_dma_trig_start(struct spi_device *spi);
@@ -1857,6 +1861,10 @@ static int spicc_dma_trig_release(struct meson_spicc_device *spicc)
 static int dirspi_dma_trig(struct spi_device *spi,
 			   dma_addr_t tx_dma,
 			   dma_addr_t rx_dma,
+#ifdef CONFIG_SPI_PING_PONG
+			   dma_addr_t tx_dma_pong,
+			   dma_addr_t rx_dma_pong,
+#endif
 			   int len,
 			   u8 src)
 {

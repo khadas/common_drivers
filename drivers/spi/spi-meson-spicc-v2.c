@@ -145,12 +145,19 @@ static int dirspi_sync(struct spi_device *spi,
 static int dirspi_dma_trig(struct spi_device *spi,
 			   dma_addr_t tx_dma,
 			   dma_addr_t rx_dma,
+#ifdef CONFIG_SPI_PING_PONG
+			   dma_addr_t tx_dma_pong,
+			   dma_addr_t rx_dma_pong,
+#endif
 			   int len,
 			   u8 src);
 static int dirspi_dma_trig_start(struct spi_device *spi);
 static int dirspi_dma_trig_stop(struct spi_device *spi);
 static int dirspi_dma_trig_release(struct spi_device *spi);
 static bool dmatrig_is_busy(struct spi_device *spi);
+#ifdef CONFIG_SPI_PING_PONG
+static u32 dmatrig_ping_or_pong(struct spi_device *spi);
+#endif
 #endif
 
 static inline int spicc_sem_down_read(struct spicc_device *spicc)
@@ -749,6 +756,33 @@ static void spicc_desc_pending(struct spicc_device *spicc,
 	spicc_writel(spicc, desc_h, SPICC_REG_DESC_LIST_H);
 }
 
+#ifdef CONFIG_SPI_PING_PONG
+static void meson_spicc_ping_pong_switch(struct spicc_device *spicc)
+{
+	u32 desc_l, desc_h;
+	dma_addr_t desc_paddr;
+
+	if (atomic_read(&spicc->ping_or_pong)) {
+		desc_paddr = spicc->dirspi_desc_paddr_pong;
+		atomic_set(&spicc->ping_or_pong, 0);
+	} else {
+		desc_paddr = spicc->dirspi_desc_paddr;
+		atomic_set(&spicc->ping_or_pong, 1);
+	}
+
+#ifdef	CONFIG_ARCH_DMA_ADDR_T_64BIT
+	desc_l = (u64)desc_paddr & 0xffffffff;
+	desc_h = (u64)desc_paddr >> 32;
+#else
+	desc_l = desc_paddr & 0xffffffff;
+	desc_h = 0;
+#endif
+
+	spicc_writel(spicc, desc_l, SPICC_REG_DESC_LIST_L);
+	spicc_writel(spicc, desc_h, SPICC_REG_DESC_LIST_H);
+}
+#endif
+
 static irqreturn_t meson_spicc_irq(int irq, void *data)
 {
 	struct spicc_device *spicc = (void *)data;
@@ -776,6 +810,11 @@ static irqreturn_t meson_spicc_irq(int irq, void *data)
 		complete(&spicc->completion);
 #endif
 	}
+
+#ifdef CONFIG_SPI_PING_PONG
+	if (spicc->en_ping_pong)
+		meson_spicc_ping_pong_switch(spicc);
+#endif
 
 	spin_unlock_irqrestore(&spicc->lock, flags);
 
@@ -965,6 +1004,9 @@ static int meson_spicc_setup(struct spi_device *spi)
 		cdata->dirspi_dma_trig_stop = dirspi_dma_trig_stop;
 		cdata->dirspi_dma_trig_release = dirspi_dma_trig_release;
 		cdata->dmatrig_is_busy = dmatrig_is_busy;
+#ifdef CONFIG_SPI_PING_PONG
+		cdata->dmatrig_ping_or_pong = dmatrig_ping_or_pong;
+#endif
 		if (cdata->use_dirspi)
 			spicc_set_speed(spicc, spi->max_speed_hz);
 		if (cdata->pclk_rate && cdata->pclk_rate != spicc->pclk_rate) {
@@ -1226,6 +1268,10 @@ static int spicc_dma_trig_release(struct spicc_device *spicc)
 static int dirspi_dma_trig(struct spi_device *spi,
 			   dma_addr_t tx_dma,
 			   dma_addr_t rx_dma,
+#ifdef CONFIG_SPI_PING_PONG
+			   dma_addr_t tx_dma_pong,
+			   dma_addr_t rx_dma_pong,
+#endif
 			   int len,
 			   u8 src)
 {
@@ -1234,6 +1280,9 @@ static int dirspi_dma_trig(struct spi_device *spi,
 	struct spicc_controller_data *cdata;
 	struct spi_transfer xfer;
 	struct spicc_descriptor *desc;
+#ifdef CONFIG_SPI_PING_PONG
+	struct spicc_descriptor *desc_pong;
+#endif
 	bool is_desc_cs_hold;
 	u32 in_sel, delay = TRIG_DELAY_MIN;
 	u8 idx;
@@ -1293,7 +1342,20 @@ static int dirspi_dma_trig(struct spi_device *spi,
 	meson_spicc_config_cs_hold(spicc, is_desc_cs_hold, desc, &spicc->cs_hold);
 	meson_spicc_dump(spicc, spicc->dirspi_desc, NULL, desc_num);
 
+#ifdef CONFIG_SPI_PING_PONG
+	if (spicc->en_ping_pong) {
+		memcpy(spicc->dirspi_desc_pong, spicc->dirspi_desc,
+				(desc_num + 1) * sizeof(struct spicc_descriptor));
+		desc_pong = spicc->dirspi_desc_pong;
+		desc_pong->tx_paddr = tx_dma_pong;
+		desc_pong->rx_paddr = rx_dma_pong;
+		spicc_desc_pending(spicc, spicc->dirspi_desc_paddr, desc_num, true, true);
+	} else {
+		spicc_desc_pending(spicc, spicc->dirspi_desc_paddr, desc_num, true, false);
+	}
+#else
 	spicc_desc_pending(spicc, spicc->dirspi_desc_paddr, desc_num, true, false);
+#endif
 
 	if (!IS_ERR_OR_NULL(spicc->trig_reg)) {
 		in_sel = spicc->trig_in_selects[src - DMA_TRIG_PWM];
@@ -1361,6 +1423,17 @@ static bool dmatrig_is_busy(struct spi_device *spi)
 
 	return false;
 }
+
+#ifdef CONFIG_SPI_PING_PONG
+static u32 dmatrig_ping_or_pong(struct spi_device *spi)
+{
+	struct spicc_device *spicc;
+
+	spicc = spi_controller_get_devdata(spi->controller);
+
+	return atomic_read(&spicc->ping_or_pong);
+}
+#endif
 #endif	/* end of MESON_SPICC_HW_IF */
 
 #ifdef CONFIG_SPICC_TEST
@@ -1492,6 +1565,9 @@ static int meson_spicc_probe(struct platform_device *pdev)
 		goto out_controller;
 	}
 
+	if (of_property_read_bool(pdev->dev.of_node, "ping-pong"))
+		spicc->en_ping_pong = true;
+
 	spicc->sys_clk = devm_clk_get(&pdev->dev, "sys");
 	if (IS_ERR_OR_NULL(spicc->sys_clk))
 		dev_warn(&pdev->dev, "no sys clock\n");
@@ -1571,6 +1647,15 @@ static int meson_spicc_probe(struct platform_device *pdev)
 					spicc->dirspi_desc_len,
 					&spicc->dirspi_desc_paddr,
 					GFP_KERNEL | GFP_DMA);
+#ifdef CONFIG_SPI_PING_PONG
+	if (spicc->en_ping_pong) {
+		atomic_set(&spicc->ping_or_pong, 1);
+		spicc->dirspi_desc_pong = dma_alloc_coherent(&pdev->dev,
+						spicc->dirspi_desc_len,
+						&spicc->dirspi_desc_paddr_pong,
+						GFP_KERNEL | GFP_DMA);
+	}
+#endif
 #endif
 
 #ifdef CONFIG_SPICC_TEST

@@ -3266,6 +3266,83 @@
 		};
 	};/*thermal zone end*/
 
+	ddr_control: ddr_control {
+		compatible = "amlogic, ddr-control";
+		reg = <0 0xfe036c14 0 0x4>,
+		      <0 0xfe036ca8 0 0x4>;
+		reg-names = "type-addr",
+			    "freq-addr";
+		type-mask = <8 8>;
+		freq-mask = <0 16>;
+		version = "v1";
+		status = "okay";
+		lpddr4 {
+			particle = <LPDDR4_PARTICLE>;
+			particle-flag = <DDR_TYPE_FLAG>;
+			condition-type = <DDR_THERMAL>;
+			freq-divisor = <1 4>;
+			zone-name = "soc_thermal";
+			caddr = <0xfe0364b4>,
+				<0xfe0365b4>;
+			caddr-mask = <0 16>,
+				     <0 16>;
+			cstep-val = <85000 90000 95000 100000>,
+				    <105000 110000 115000 120000>;
+			caddr-val = <3900 1950>,
+				    <3120 1560>,
+				    <2437 1219>,
+				    <2437 1219>,
+				    <1950 975>,
+				    <1560 780>,
+				    <1218 609>,
+				    <975  488>;
+		};
+
+		lpddr4x {
+			particle = <LPDDR4X_PARTICLE>;
+			particle-flag = <DDR_TYPE_FLAG>;
+			condition-type = <DDR_THERMAL>;
+			freq-divisor = <1 4>;
+			zone-name = "soc_thermal";
+			caddr = <0xfe0364b4>,
+				<0xfe0365b4>;
+			caddr-mask = <0 16>,
+				     <0 16>;
+			cstep-val = <85000 90000 95000 100000>,
+				    <105000 110000 115000 120000>;
+			caddr-val = <3900 1950>,
+				    <3120 1560>,
+				    <2437 1219>,
+				    <2437 1219>,
+				    <1950 975>,
+				    <1560 780>,
+				    <1218 609>,
+				    <975  488>;
+		};
+
+		lpddr5 {
+			particle = <LPDDR5_PARTICLE>;
+			particle-flag = <DDR_TYPE_FLAG>;
+			condition-type = <DDR_THERMAL>;
+			freq-divisor = <1 1>;
+			zone-name = "soc_thermal";
+			caddr = <0xfe0364b4>,
+				<0xfe0365b4>;
+			caddr-mask = <0 16>,
+				     <0 16>;
+			cstep-val = <85000 90000 95000 100000>,
+				    <105000 110000 115000 120000>;
+			caddr-val = <3900 1950>,
+				    <3120 1560>,
+				    <2437 1219>,
+				    <2437 1219>,
+				    <1950 975>,
+				    <1560 780>,
+				    <1218 609>,
+				    <975  488>;
+		};
+	};
+
 	ion_dev {
 		compatible = "amlogic, ion_dev";
 		memory-region = <&ion_cma_reserved

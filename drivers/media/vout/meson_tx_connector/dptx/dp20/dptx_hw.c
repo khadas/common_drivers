@@ -1262,8 +1262,7 @@ static void dptx20_hw_set_vsc_colorimetry(struct dptx_hw_common *hw_comm,
 	/* override colorimetry */
 	if (para->cs == HDMI_COLORSPACE_YUV420)
 		data |= 0x2 << 3;
-	else
-		data |= (para->cs & 0x3) << 3;
+
 	if (para->tx_hw_para.dptx_hw_para.dsc_en)
 		data |= 0x5 << 3;
 	/* override enable */
@@ -2919,11 +2918,11 @@ static int dptx20_hw_cntl_aux_pkt(struct meson_tx_hw *tx_hw, u32 cmd,
 			para->colorimetry = DPTX_COLORIMETRY_BT2020_RGB;
 		else
 			para->colorimetry = DPTX_COLORIMETRY_BT2020_YCC;
-		DPTX_DEBUG_PACKET("colorimetry = 0x%x, vc_id = %d\n",
-				para->colorimetry, para->vc_id);
-		//dptx20_hw_set_msa(hw_comm, para->vc_id, para);
-		//dptx20_hw_set_vsc_colorimetry(hw_comm, para->vc_id, para);
-		//dptx_vsc_pkt_for_pixel_enc(hw_comm, para, (INFOFRAME_TYPE_NTSC_VBI & 0x7) - 1);
+		DPTX_DEBUG_PACKET("colorimetry = 0x%x, vc_id = %d, cs = %d, cd = %d\n",
+				para->colorimetry, para->vc_id, para->cs, para->cd);
+		dptx20_hw_set_msa(hw_comm, para->vc_id, para);
+		dptx20_hw_set_vsc_colorimetry(hw_comm, para->vc_id, para);
+		dptx_vsc_pkt_for_pixel_enc(hw_comm, para, (INFOFRAME_TYPE_NTSC_VBI & 0x7) - 1);
 		break;
 	/* To disable DPTX HDR, need to clear BT2020 */
 	case AUX_PKT_CLR_BT2020:
@@ -2932,11 +2931,11 @@ static int dptx20_hw_cntl_aux_pkt(struct meson_tx_hw *tx_hw, u32 cmd,
 			para->colorimetry = DPTX_COLORIMETRY_DEFAULT;
 		else
 			para->colorimetry = DPTX_COLORIMETRY_BT709_YCC;
-		DPTX_DEBUG_PACKET("colorimetry = 0x%x, vc_id = %d\n",
-				para->colorimetry, para->vc_id);
-		//dptx20_hw_set_msa(hw_comm, para->vc_id, para);
-		//dptx20_hw_set_vsc_colorimetry(hw_comm, para->vc_id, para);
-		//dptx_vsc_pkt_for_pixel_enc(hw_comm, para, (INFOFRAME_TYPE_NTSC_VBI & 0x7) - 1);
+		DPTX_DEBUG_PACKET("colorimetry = 0x%x, vc_id = %d, cs = %d, cd = %d\n",
+				para->colorimetry, para->vc_id, para->cs, para->cd);
+		dptx20_hw_set_msa(hw_comm, para->vc_id, para);
+		dptx20_hw_set_vsc_colorimetry(hw_comm, para->vc_id, para);
+		dptx_vsc_pkt_for_pixel_enc(hw_comm, para, (INFOFRAME_TYPE_NTSC_VBI & 0x7) - 1);
 		break;
 	case AUX_PKT_CONFIG_AVMUTE:
 		arg = *((u32 *)input_argv);

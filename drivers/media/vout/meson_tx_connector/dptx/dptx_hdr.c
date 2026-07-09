@@ -38,7 +38,7 @@
 #include "dptx_hdr.h"
 
 /* Need to be called in edid_spinlock */
-static void dptx_set_sdr_pkt(struct dptx_common *tx_comm, struct drm_infoframe *info)
+static void dptx_set_sdr_pkt(struct dptx_common *tx_comm, u8 vc_id, struct drm_infoframe *info)
 {
 	struct dptx_hw_common *hw_comm = NULL;
 
@@ -58,11 +58,11 @@ static void dptx_set_sdr_pkt(struct dptx_common *tx_comm, struct drm_infoframe *
 		if (tx_comm->base.rxcap.hdr_info.hdr_support & 0x1) {
 			/* edid supports SDR */
 			DPTX_INFO("hdr: [%s]: send zero drm pkt\n", __func__);
-			dptx_drm_infoframe_set(hw_comm, 0, info);
+			dptx_drm_infoframe_set(hw_comm, vc_id, info);
 		} else {
 			/* edid does not support SDR */
 			DPTX_INFO("hdr: [%s]: disabled drm pkt\n", __func__);
-			dptx_drm_infoframe_set(hw_comm, 0, NULL);
+			dptx_drm_infoframe_set(hw_comm, vc_id, NULL);
 		}
 	}
 }
@@ -134,8 +134,8 @@ void dptx_set_drm_pkt(void *tx_instance, struct master_display_info_s *data)
 	}
 
 	if (!data || !tx_comm->base.rxcap.hdr_info.hdr_support) {
-		dptx_drm_infoframe_set(hw_comm, 0, NULL);
-		dptx_hw_cntl(tx_comm->base.tx_hw_base, AUX_PKT_CLR_BT2020, (void *)&para, NULL);
+		dptx_drm_infoframe_set(hw_comm, para->vc_id, NULL);
+		dptx_hw_cntl(tx_comm->base.tx_hw_base, AUX_PKT_CLR_BT2020, para, NULL);
 		tx_comm->hdr_transfer_feature = T_UNKNOWN;
 		tx_comm->hdr_color_feature = C_UNKNOWN;
 		tx_comm->colormetry = 0;
@@ -196,35 +196,35 @@ void dptx_set_drm_pkt(void *tx_instance, struct master_display_info_s *data)
 	case SDR_WITH_BT709:
 		info.eotf = EOTF_TRADITIONAL_GAMMA_SDR;
 		tx_comm->colormetry = 0;
-		dptx_set_sdr_pkt(tx_comm, &info);
-		dptx_hw_cntl(tx_comm->base.tx_hw_base, AUX_PKT_CLR_BT2020, (void *)&para, NULL);
+		dptx_set_sdr_pkt(tx_comm, para->vc_id, &info);
+		dptx_hw_cntl(tx_comm->base.tx_hw_base, AUX_PKT_CLR_BT2020, para, NULL);
 		break;
 	case HDR10_WITH_BT2020:
 		/* standard HDR SMPTE ST 2084 */
 		info.eotf = EOTF_SMPTE_ST2084;
-		dptx_drm_infoframe_set(hw_comm, 0, &info);
-		dptx_hw_cntl(tx_comm->base.tx_hw_base, AUX_PKT_SET_BT2020, (void *)&para, NULL);
+		dptx_drm_infoframe_set(hw_comm, para->vc_id, &info);
+		dptx_hw_cntl(tx_comm->base.tx_hw_base, AUX_PKT_SET_BT2020, para, NULL);
 		break;
 	case HDR10_WITH_BT709:
 		/* non standard SMPTE ST 2084 */
 		info.eotf = EOTF_SMPTE_ST2084;
-		dptx_drm_infoframe_set(hw_comm, 0, &info);
-		dptx_hw_cntl(tx_comm->base.tx_hw_base, AUX_PKT_CLR_BT2020, (void *)&para, NULL);
+		dptx_drm_infoframe_set(hw_comm, para->vc_id, &info);
+		dptx_hw_cntl(tx_comm->base.tx_hw_base, AUX_PKT_CLR_BT2020, para, NULL);
 		break;
 	case HLG_WITH_BT2020:
 		/* HLG */
 		info.eotf = EOTF_BT_2100_HLG;
-		dptx_drm_infoframe_set(hw_comm, 0, &info);
-		dptx_hw_cntl(tx_comm->base.tx_hw_base, AUX_PKT_SET_BT2020, (void *)&para, NULL);
+		dptx_drm_infoframe_set(hw_comm, para->vc_id, &info);
+		dptx_hw_cntl(tx_comm->base.tx_hw_base, AUX_PKT_SET_BT2020, para, NULL);
 		break;
 	case SDR_WITH_BT2020:
-		dptx_drm_infoframe_set(hw_comm, 0, NULL);
-		dptx_hw_cntl(tx_comm->base.tx_hw_base, AUX_PKT_SET_BT2020, (void *)&para, NULL);
+		dptx_drm_infoframe_set(hw_comm, para->vc_id, NULL);
+		dptx_hw_cntl(tx_comm->base.tx_hw_base, AUX_PKT_SET_BT2020, para, NULL);
 		break;
 	default:
 		/* other case */
-		dptx_drm_infoframe_set(hw_comm, 0, NULL);
-		dptx_hw_cntl(tx_comm->base.tx_hw_base, AUX_PKT_CLR_BT2020, (void *)&para, NULL);
+		dptx_drm_infoframe_set(hw_comm, para->vc_id, NULL);
+		dptx_hw_cntl(tx_comm->base.tx_hw_base, AUX_PKT_CLR_BT2020, para, NULL);
 		break;
 	}
 
@@ -251,7 +251,7 @@ void dptx_disable_tx_packet(void *tx_instance, union tx_packet *data)
 {
 	struct dptx_common *tx_comm = (struct dptx_common *)tx_instance;
 
-	if (!tx_comm || !data)
+	if (!tx_comm)
 		return;
 
 	switch (data->any.type) {

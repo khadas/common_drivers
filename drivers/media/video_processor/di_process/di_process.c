@@ -2524,7 +2524,8 @@ static int di_process_probe(struct platform_device *pdev)
 		pr_err("Can't allocate major for di_process device\n");
 		goto error1;
 	}
-	if (of_property_read_u32(pdev->dev.of_node, "di_backend_support_en", &di_backend_support)) {
+	if (!of_property_read_u32(pdev->dev.of_node, "di_backend_support_en",
+				&di_backend_support)) {
 		if (di_backend_support)
 			set_di_proc_enable(1);
 	}

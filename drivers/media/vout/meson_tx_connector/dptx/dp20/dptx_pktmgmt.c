@@ -30,9 +30,6 @@ void sdp_info_buffer_write(struct dptx_hw_common *hw_comm, u8 vc_id, u8 sel, u8 
 		return;
 
 	spin_lock_irqsave(&hw_comm->sdp_lock, flags);
-	// backup sdp pkt data into sdp_buf buffer
-	if (hw_comm->sdp_buf)
-		memcpy(&hw_comm->sdp_buf->vc[vc_id].sdp[sel], data, DP_INFOFRAME_TOTAL_SZ);
 
 	reg = dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INFOFRAME_SELECT);
 	/* buf selection */

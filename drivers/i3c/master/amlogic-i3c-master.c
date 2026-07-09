@@ -157,6 +157,11 @@
 #define			AO_CLK_SLOW_DIV_CTRL	(0x300)
 #define			AO_FCLK_DIV_CTRL		(0x304)
 #define			AO_DEBUG_MODIFY			(0x308)
+
+#define AO_CLK_DIV_CNT					(4)
+#define NO_PM_RUNTIME
+// #define MANU_SET_CLOCK_RATE
+#define MANU_CLOCK_RATE					50000000
 #endif
 /*
  * SVC_I3C_QUIRK_FIFO_EMPTY:
@@ -717,22 +722,32 @@ static int svc_i3c_master_set_speed(struct i3c_master_controller *m,
 {
 	struct svc_i3c_master *master = to_svc_i3c_master(m);
 	struct i3c_bus *bus = i3c_master_get_bus(&master->base);
-	u32 ppbaud, odbaud, odhpp, mconfig;
+	u32 ppbaud, odbaud, odhpp, mconfig, ao_fdiv;
 	unsigned long fclk_rate;
-	int ret;
+	int ret = 0;
 
+#ifndef NO_PM_RUNTIME
 	ret = pm_runtime_resume_and_get(master->dev);
 	if (ret < 0) {
 		dev_err(master->dev, "<%s> Cannot get runtime PM.\n", __func__);
 		return ret;
 	}
+#endif
 
 	switch (speed) {
 	case I3C_OPEN_DRAIN_SLOW_SPEED:
 		fclk_rate = clk_get_rate(master->fclk);
 #ifdef CONFIG_AMLOGIC_MODIFY
-	if (svc_has_quirk(master, SVC_I3C_QUIRK_AO))
-		fclk_rate /= 8;
+	if (svc_has_quirk(master, SVC_I3C_QUIRK_AO)) {
+		fclk_rate /= AO_CLK_DIV_CNT;
+		ao_fdiv = readl(master->regs + AO_FCLK_DIV_CTRL);
+		ao_fdiv &= ~GENMASK(7, 0);
+		ao_fdiv |= (AO_CLK_DIV_CNT - 1);
+		writel(ao_fdiv, master->regs + AO_FCLK_DIV_CTRL);
+	}
+#ifdef MANU_SET_CLOCK_RATE
+		fclk_rate = MANU_CLOCK_RATE;
+#endif
 #endif
 		if (!fclk_rate) {
 			ret = -EINVAL;
@@ -758,8 +773,9 @@ static int svc_i3c_master_set_speed(struct i3c_master_controller *m,
 	}
 
 rpm_out:
+#ifndef NO_PM_RUNTIME
 	pm_runtime_put_autosuspend(master->dev);
-
+#endif
 	return ret;
 }
 
@@ -771,9 +787,10 @@ static int svc_i3c_master_bus_init(struct i3c_master_controller *m)
 	unsigned long fclk_rate, fclk_period_ns;
 	unsigned long i2c_period_ns, i2c_scl_rate, i3c_scl_rate;
 	unsigned int high_period_ns, od_low_period_ns;
-	u32 ppbaud, pplow, odhpp, odbaud, odstop, i2cbaud, reg;
+	u32 ppbaud, pplow, odhpp, odbaud, odstop, i2cbaud, reg, ao_fdiv;
 	int ret;
 
+#ifndef NO_PM_RUNTIME
 	ret = pm_runtime_resume_and_get(master->dev);
 	if (ret < 0) {
 		dev_err(master->dev,
@@ -781,12 +798,20 @@ static int svc_i3c_master_bus_init(struct i3c_master_controller *m)
 			__func__, ret);
 		return ret;
 	}
-
+#endif
 	/* Timings derivation */
 	fclk_rate = clk_get_rate(master->fclk);
 #ifdef CONFIG_AMLOGIC_MODIFY
-	if (svc_has_quirk(master, SVC_I3C_QUIRK_AO))
-		fclk_rate /= 8;
+	if (svc_has_quirk(master, SVC_I3C_QUIRK_AO)) {
+		fclk_rate /= AO_CLK_DIV_CNT;
+		ao_fdiv = readl(master->regs + AO_FCLK_DIV_CTRL);
+		ao_fdiv &= ~GENMASK(7, 0);
+		ao_fdiv |= (AO_CLK_DIV_CNT - 1);
+		writel(ao_fdiv, master->regs + AO_FCLK_DIV_CTRL);
+	}
+#ifdef MANU_SET_CLOCK_RATE
+		fclk_rate = MANU_CLOCK_RATE;
+#endif
 #endif
 	if (!fclk_rate) {
 		ret = -EINVAL;
@@ -856,7 +881,11 @@ static int svc_i3c_master_bus_init(struct i3c_master_controller *m)
 	      SVC_I3C_MCONFIG_PPLOW(pplow) |
 	      SVC_I3C_MCONFIG_ODBAUD(odbaud) |
 	      SVC_I3C_MCONFIG_ODHPP(odhpp) |
+#ifdef CONFIG_AMLOGIC_MODIFY
+	      SVC_I3C_MCONFIG_SKEW(1) |
+#else
 	      SVC_I3C_MCONFIG_SKEW(0) |
+#endif
 	      SVC_I3C_MCONFIG_I2CBAUD(i2cbaud);
 	writel(reg, master->regs + SVC_I3C_MCONFIG);
 
@@ -878,28 +907,31 @@ static int svc_i3c_master_bus_init(struct i3c_master_controller *m)
 		goto rpm_out;
 
 rpm_out:
+#ifndef NO_PM_RUNTIME
 	pm_runtime_put_autosuspend(master->dev);
-
+#endif
 	return ret;
 }
 
 static void svc_i3c_master_bus_cleanup(struct i3c_master_controller *m)
 {
 	struct svc_i3c_master *master = to_svc_i3c_master(m);
-	int ret;
+#ifndef NO_PM_RUNTIME
+	int ret = 0;
 
 	ret = pm_runtime_resume_and_get(master->dev);
 	if (ret < 0) {
 		dev_err(master->dev, "<%s> Cannot get runtime PM.\n", __func__);
 		return;
 	}
-
+#endif
 	svc_i3c_master_disable_interrupts(master);
 
 	/* Disable master */
 	writel(0, master->regs + SVC_I3C_MCONFIG);
-
+#ifndef NO_PM_RUNTIME
 	pm_runtime_put_autosuspend(master->dev);
+#endif
 }
 
 static int svc_i3c_master_reserve_slot(struct svc_i3c_master *master)
@@ -1253,12 +1285,13 @@ static int svc_i3c_master_do_daa(struct i3c_master_controller *m)
 	unsigned int dev_nb;
 	int ret, i;
 
+#ifndef NO_PM_RUNTIME
 	ret = pm_runtime_resume_and_get(master->dev);
 	if (ret < 0) {
 		dev_err(master->dev, "<%s> Cannot get runtime PM.\n", __func__);
 		return ret;
 	}
-
+#endif
 	spin_lock_irqsave(&master->xferqueue.lock, flags);
 
 	if (svc_has_daa_corrupt(master))
@@ -1295,17 +1328,24 @@ static int svc_i3c_master_do_daa(struct i3c_master_controller *m)
 	 * B. i3c_master_add_i3c_dev_locked() can reset DAA if a failure occurs while
 	 * retrieving device information.
 	 */
-	for (i = 0; i < dev_nb; i++)
+	for (i = 0; i < dev_nb; i++) {
+#ifdef CONFIG_AMLOGIC_MODIFY
+		ret = i3c_master_add_i3c_dev_locked(m, addrs[i]);
+		if (ret)
+			dev_info(master->dev, "fail add dev at id: %d ret:%d\n", i, ret);
+#else
 		i3c_master_add_i3c_dev_locked(m, addrs[i]);
-
+#endif
+	}
 	/* Configure IBI auto-rules */
 	ret = svc_i3c_update_ibirules(master);
 	if (ret)
 		dev_err(master->dev, "Cannot handle such a list of devices");
 
 rpm_out:
+#ifndef NO_PM_RUNTIME
 	pm_runtime_put_autosuspend(master->dev);
-
+#endif
 	return ret;
 }
 
@@ -1625,6 +1665,7 @@ static void svc_i3c_master_enqueue_xfer(struct svc_i3c_master *master,
 					struct svc_i3c_xfer *xfer)
 {
 	unsigned long flags;
+#ifndef NO_PM_RUNTIME
 	int ret;
 
 	ret = pm_runtime_resume_and_get(master->dev);
@@ -1632,7 +1673,7 @@ static void svc_i3c_master_enqueue_xfer(struct svc_i3c_master *master,
 		dev_err(master->dev, "<%s> Cannot get runtime PM.\n", __func__);
 		return;
 	}
-
+#endif
 	init_completion(&xfer->comp);
 	spin_lock_irqsave(&master->xferqueue.lock, flags);
 	if (master->xferqueue.cur) {
@@ -1642,8 +1683,9 @@ static void svc_i3c_master_enqueue_xfer(struct svc_i3c_master *master,
 		svc_i3c_master_start_xfer_locked(master);
 	}
 	spin_unlock_irqrestore(&master->xferqueue.lock, flags);
-
+#ifndef NO_PM_RUNTIME
 	pm_runtime_put_autosuspend(master->dev);
+#endif
 }
 
 static bool
@@ -1931,6 +1973,7 @@ static int svc_i3c_master_enable_ibi(struct i3c_dev_desc *dev)
 {
 	struct i3c_master_controller *m = i3c_dev_get_master(dev);
 	struct svc_i3c_master *master = to_svc_i3c_master(m);
+#ifndef NO_PM_RUNTIME
 	int ret;
 
 	ret = pm_runtime_resume_and_get(master->dev);
@@ -1938,7 +1981,7 @@ static int svc_i3c_master_enable_ibi(struct i3c_dev_desc *dev)
 		dev_err(master->dev, "<%s> Cannot get runtime PM.\n", __func__);
 		return ret;
 	}
-
+#endif
 	master->enabled_events++;
 	svc_i3c_master_enable_interrupts(master, SVC_I3C_MINT_SLVSTART);
 
@@ -1956,15 +1999,16 @@ static int svc_i3c_master_disable_ibi(struct i3c_dev_desc *dev)
 		svc_i3c_master_disable_interrupts(master);
 
 	ret = i3c_master_disec_locked(m, dev->info.dyn_addr, I3C_CCC_EVENT_SIR);
-
+#ifndef NO_PM_RUNTIME
 	pm_runtime_put_autosuspend(master->dev);
-
+#endif
 	return ret;
 }
 
 static int svc_i3c_master_enable_hotjoin(struct i3c_master_controller *m)
 {
 	struct svc_i3c_master *master = to_svc_i3c_master(m);
+#ifndef NO_PM_RUNTIME
 	int ret;
 
 	ret = pm_runtime_resume_and_get(master->dev);
@@ -1972,7 +2016,7 @@ static int svc_i3c_master_enable_hotjoin(struct i3c_master_controller *m)
 		dev_err(master->dev, "<%s> Cannot get runtime PM.\n", __func__);
 		return ret;
 	}
-
+#endif
 	master->enabled_events |= SVC_I3C_EVENT_HOTJOIN;
 
 	svc_i3c_master_enable_interrupts(master, SVC_I3C_MINT_SLVSTART);
@@ -1988,9 +2032,9 @@ static int svc_i3c_master_disable_hotjoin(struct i3c_master_controller *m)
 
 	if (!master->enabled_events)
 		svc_i3c_master_disable_interrupts(master);
-
+#ifndef NO_PM_RUNTIME
 	pm_runtime_put_autosuspend(master->dev);
-
+#endif
 	return 0;
 }
 
@@ -2093,13 +2137,13 @@ static int svc_i3c_master_probe(struct platform_device *pdev)
 	}
 
 	platform_set_drvdata(pdev, master);
-
+#ifndef NO_PM_RUNTIME
 	pm_runtime_set_autosuspend_delay(&pdev->dev, SVC_I3C_PM_TIMEOUT_MS);
 	pm_runtime_use_autosuspend(&pdev->dev);
 	pm_runtime_get_noresume(&pdev->dev);
 	pm_runtime_set_active(&pdev->dev);
 	pm_runtime_enable(&pdev->dev);
-
+#endif
 	svc_i3c_master_reset(master);
 
 	/* Register the master */
@@ -2107,17 +2151,19 @@ static int svc_i3c_master_probe(struct platform_device *pdev)
 				  &svc_i3c_master_ops, false);
 	if (ret)
 		goto rpm_disable;
-
+#ifndef NO_PM_RUNTIME
 	pm_runtime_put_autosuspend(&pdev->dev);
+#endif
 
 	return 0;
 
 rpm_disable:
+#ifndef NO_PM_RUNTIME
 	pm_runtime_dont_use_autosuspend(&pdev->dev);
 	pm_runtime_put_noidle(&pdev->dev);
 	pm_runtime_disable(&pdev->dev);
 	pm_runtime_set_suspended(&pdev->dev);
-
+#endif
 err_disable_clks:
 	clk_bulk_disable_unprepare(master->num_clks, master->clks);
 
@@ -2130,11 +2176,13 @@ static void svc_i3c_master_remove(struct platform_device *pdev)
 
 	cancel_work_sync(&master->hj_work);
 	i3c_master_unregister(&master->base);
-
+#ifndef NO_PM_RUNTIME
 	pm_runtime_dont_use_autosuspend(&pdev->dev);
 	pm_runtime_disable(&pdev->dev);
+#endif
 }
 
+#ifndef NO_PM_RUNTIME
 static void svc_i3c_save_regs(struct svc_i3c_master *master)
 {
 	master->saved_regs.mconfig = readl(master->regs + SVC_I3C_MCONFIG);
@@ -2151,6 +2199,7 @@ static void svc_i3c_restore_regs(struct svc_i3c_master *master)
 		       master->regs + SVC_I3C_MDYNADDR);
 	}
 }
+
 
 static int __maybe_unused svc_i3c_runtime_suspend(struct device *dev)
 {
@@ -2184,6 +2233,7 @@ static const struct dev_pm_ops svc_i3c_pm_ops = {
 	SET_RUNTIME_PM_OPS(svc_i3c_runtime_suspend,
 			   svc_i3c_runtime_resume, NULL)
 };
+#endif
 
 static const struct svc_i3c_drvdata npcm845_drvdata = {
 	.quirks = SVC_I3C_QUIRK_FIFO_EMPTY |
@@ -2214,7 +2264,9 @@ static struct platform_driver svc_i3c_master = {
 	.driver = {
 		.name = "silvaco-i3c-master",
 		.of_match_table = svc_i3c_master_of_match_tbl,
+#ifndef NO_PM_RUNTIME
 		.pm = &svc_i3c_pm_ops,
+#endif
 	},
 };
 module_platform_driver(svc_i3c_master);

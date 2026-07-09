@@ -307,7 +307,7 @@
 		compatible = "amlogic, auge-sound-card";
 		aml-audio-card,name = "AML-AUGESOUND";
 		/* headset (headphone + mic) insert det */
-		hs-det-gpios = <&gpiod 10 GPIO_ACTIVE_HIGH>;
+	//	hs-det-gpios = <&gpiod 10 GPIO_ACTIVE_HIGH>;
 	//	interrupts = <GIC_SPI 91 IRQ_TYPE_EDGE_RISING>;
 	//	interrupt-names = "audio_exception64";
 

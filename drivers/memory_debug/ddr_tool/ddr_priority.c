@@ -2481,6 +2481,10 @@ static struct vpu_urgent vpu0_wr1_urgent_t6x[] __initdata = {
 };
 
 static struct vpu_urgent vpu0_wr2_urgent_t6x[] __initdata = {
+	{ .id = 0x05, .level = 0x00000000, .addr = 0x0,    .sec = 0, .ur_bit_s = 0xff, .ur_bit_w = 0 },	// Force 0 priority
+};
+
+static struct vpu_urgent vpu0_wr3_urgent_t6x[] __initdata = {
 	{ .id = 0x06, .level = 0x00000000, .addr = (0x5d98 << 2), .sec = 0, .ur_bit_s = 0,    .ur_bit_w = 3 },
 	{ .id = 0x16, .level = 0x00000010, .addr = (0x5d98 << 2), .sec = 0, .ur_bit_s = 2,    .ur_bit_w = 3 },
 	{ .id = 0x26, .level = 0x00000020, .addr = (0x5d98 << 2), .sec = 0, .ur_bit_s = 4,    .ur_bit_w = 3 },
@@ -2489,10 +2493,6 @@ static struct vpu_urgent vpu0_wr2_urgent_t6x[] __initdata = {
 	{ .id = 0x56, .level = 0x00000003, .addr = (0x460e << 2), .sec = 0, .ur_bit_s = 16,   .ur_bit_w = 1 },
 	{ .id = 0x66, .level = 0x00000013, .addr = (0x460d << 2), .sec = 0, .ur_bit_s = 31,   .ur_bit_w = 1 },
 	{ .id = 0x76, .level = 0x00000023, .addr = (0x465a << 2), .sec = 0, .ur_bit_s = 16,   .ur_bit_w = 1 },
-};
-
-static struct vpu_urgent vpu0_wr3_urgent_t6x[] __initdata = {
-	{ .id = 0x05, .level = 0x00000000, .addr = 0x0,    .sec = 0, .ur_bit_s = 0xff, .ur_bit_w = 0 },	// Force 0 priority
 };
 
 static struct vpu_top_map vpu_top_map_axi0_wr_t6x[] __initdata = {

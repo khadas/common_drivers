@@ -973,9 +973,25 @@ static const struct proc_ops dump_cts_enc_clk_pops = {
 
 static int dump_frl_status_show(struct seq_file *s, void *p)
 {
-	enum scdc_addr scdc_reg;
+	const u8 *scdc_reg;
+	static const u8 scdc_array[] = {
+		SCDC_SINK_VER,
+		SCDC_SOURCE_VER,
+		SCDC_UPDATE_0, SCDC_UPDATE_1,
+		SCDC_TMDS_CFG, SCDC_TMDS_SCRAMBLER_ST,
+		SCDC_CONFIG_0, SCDC_CONFIG_1,
+		SCDC_SOURCE_TEST_CONFIG,
+		SCDC_STATUS_FLAGS_0, SCDC_STATUS_FLAGS_1, SCDC_STATUS_FLAGS_2,
+		SCDC_CH0_ERRCNT_0, SCDC_CH0_ERRCNT_1,
+		SCDC_CH1_ERRCNT_0, SCDC_CH1_ERRCNT_1,
+		SCDC_CH2_ERRCNT_0, SCDC_CH2_ERRCNT_1,
+		SCDC_CHKSUM_OF_CED,
+		SCDC_LN3_ERRCNT_0, SCDC_LN3_ERRCNT_1,
+		SCDC_RS_CORRECTION_CNT_0, SCDC_RS_CORRECTION_CNT_1,
+	};
 	u8 val;
 	struct hdmitx_common *tx_comm = s->private;
+	enum frl_rate_enum frl_rate = tx_comm->fmt_para.tx_hw_para.hdmitx_hw_para.frl_rate;
 	static const char * const rate_string[] = {
 		[FRL_NONE] = "TMDS",
 		[FRL_3G3L] = "FRL_3G3L",
@@ -989,9 +1005,7 @@ static int dump_frl_status_show(struct seq_file *s, void *p)
 
 	seq_puts(s, "\n--------frl status--------\n");
 	seq_printf(s, "FRL rate: %s\n",
-		tx_comm->fmt_para.tx_hw_para.hdmitx_hw_para.frl_rate < FRL_RATE_MAX ?
-		rate_string[tx_comm->fmt_para.tx_hw_para.hdmitx_hw_para.frl_rate] :
-		rate_string[FRL_RATE_MAX]);
+		frl_rate < FRL_RATE_MAX ? rate_string[frl_rate] : rate_string[FRL_RATE_MAX]);
 	val = hdmitx21_rd_reg(INTR5_SW_TPI_IVCTX);
 	seq_printf(s, "INTR5_SW_TPI[0x%x] 0x%x\n", INTR5_SW_TPI_IVCTX, val);
 	hdmitx21_wr_reg(INTR5_SW_TPI_IVCTX, val);
@@ -1001,31 +1015,41 @@ static int dump_frl_status_show(struct seq_file *s, void *p)
 	val = hdmitx21_rd_reg(INTR5_SW_TPI_IVCTX);
 	seq_printf(s, "INTR5_SW_TPI[0x%x] 0x%x\n", INTR5_SW_TPI_IVCTX, val);
 	hdmitx21_wr_reg(INTR5_SW_TPI_IVCTX, val);
+
+	if (tx_comm->base.rxcap.scdc_present) {
+		seq_puts(s, "SCDC present: yes\n");
+	} else {
+		seq_puts(s, "SCDC present: no\n");
+		return 0;
+	}
 
 	/* clear SCDC_UPDATE_0 firstly */
 	scdc21_rd_sink(SCDC_UPDATE_0, &val);
 	scdc21_wr_sink(SCDC_UPDATE_0, val);
-	for (scdc_reg = SCDC_SINK_VER; scdc_reg < 0x100; scdc_reg++) {
-		if (scdc_reg >= SCDC_CH0_ERRCNT_0 && scdc_reg <= SCDC_RS_CORRECTION_CNT_1) {
+	for (scdc_reg = &scdc_array[0]; scdc_reg < &scdc_array[sizeof(scdc_array)]; scdc_reg++) {
+		if (*scdc_reg >= SCDC_CH0_ERRCNT_0 && *scdc_reg <= SCDC_RS_CORRECTION_CNT_1) {
 			u8 len = 7;
 			u8 val[9] = {0};
 			u8 i;
 
-			if (tx_comm->fmt_para.tx_hw_para.hdmitx_hw_para.frl_rate >= FRL_6G4L)
+			if (frl_rate >= FRL_6G4L)
 				len = 9;
 
 			scdc21_sequential_rd_sink(SCDC_CH0_ERRCNT_0, val, len);
 			for (i = 0; i < len; i++)
-				seq_printf(s, "SCDC[0x%02x] 0x%02x\n", scdc_reg + i, val[i]);
+				seq_printf(s, "SCDC[0x%02x] 0x%02x\n", *scdc_reg + i, val[i]);
 
-			scdc21_sequential_rd_sink(SCDC_RS_CORRECTION_CNT_0, val, 2);
-			scdc_reg = SCDC_RS_CORRECTION_CNT_0;
-			for (i = 0; i < 2; i++)
-				seq_printf(s, "SCDC[0x%02x] 0x%02x\n", scdc_reg + i, val[i]);
-			scdc_reg = SCDC_RS_CORRECTION_CNT_1;
+			if (frl_rate != FRL_NONE) {
+				scdc21_sequential_rd_sink(SCDC_RS_CORRECTION_CNT_0, val, 2);
+				seq_printf(s, "SCDC[0x%02x] 0x%02x\n", *scdc_reg + 0, val[0]);
+				seq_printf(s, "SCDC[0x%02x] 0x%02x\n", *scdc_reg + 1, val[1]);
+			}
+
+			while (*scdc_reg < SCDC_RS_CORRECTION_CNT_1)
+				scdc_reg++;
 		} else {
-			scdc21_rd_sink(scdc_reg, &val);
-			seq_printf(s, "SCDC[0x%02x] 0x%02x\n", scdc_reg, val);
+			scdc21_rd_sink(*scdc_reg, &val);
+			seq_printf(s, "SCDC[0x%02x] 0x%02x\n", *scdc_reg, val);
 		}
 	}
 

@@ -5323,4 +5323,17 @@
 
 };
 
+// update ir device vid
+&map_0{
+	vendor = <0x1B8E>;      //AMLOGIC USB: DNL_VENDORID
+};
+
+&map_1{
+	vendor = <0x1B8E>;      //AMLOGIC USB: DNL_VENDORID
+};
+
+&map_2{
+	vendor = <0x1B8E>;      //AMLOGIC USB: DNL_VENDORID
+};
+
 #include "mesona9_cpufreq.dtsi"

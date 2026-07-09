@@ -901,12 +901,20 @@ static int _dmx_ts_feed_set(struct dmx_ts_feed *ts_feed, u16 pid, int ts_type,
 	    pes_type == DMX_PES_PCR1 ||
 	    pes_type == DMX_PES_PCR2 || pes_type == DMX_PES_PCR3) {
 		pr_dbg("%s PCR\n", __func__);
+		pcr_num = pcr_type_to_index(pes_type);
+		if (demux->pcr_index[pcr_num] != 0xffff) {
+			dprint("pcr type %d exist, invalid parameter\n", pes_type);
+			mutex_unlock(demux->pmutex);
+			return -EINVAL;
+		}
+
 		if (is_temi == 1) {
 			is_temi_and_pcr = 1;
 			type = OTHER_TYPE;
 			format = TEMI_FORMAT;
 			feed->type = OTHER_TYPE;
 			feed->format = TEMI_FORMAT;
+
 			feed->ts_out_elem = ts_output_find_temi_pcr(sid, pid, &pcr_index,
 									&feed->temi_index);
 			pr_dbg("%s %d index=%d temi_index=%d\n", __func__, __LINE__, pcr_index,
@@ -927,7 +935,6 @@ static int _dmx_ts_feed_set(struct dmx_ts_feed *ts_feed, u16 pid, int ts_type,
 						feed->cb_id = cb_id;
 				}
 
-				pcr_num = pcr_type_to_index(pes_type);
 				demux->pcr_index[pcr_num] = pcr_index;
 				feed->type = OTHER_TYPE;
 
@@ -974,7 +981,6 @@ static int _dmx_ts_feed_set(struct dmx_ts_feed *ts_feed, u16 pid, int ts_type,
 				return -ENOMEM;
 			}
 
-			pcr_num = pcr_type_to_index(pes_type);
 			demux->pcr_index[pcr_num] = feed->temi_index;
 
 			feed->type = OTHER_TYPE;
@@ -984,7 +990,6 @@ static int _dmx_ts_feed_set(struct dmx_ts_feed *ts_feed, u16 pid, int ts_type,
 			feed->ts_out_elem = ts_output_find_temi_pcr(sid, pid, &pcr_index, NULL);
 			pr_dbg("%s %d index=%d\n", __func__, __LINE__, pcr_index);
 			if (pcr_index < MAX_PCR_NUM) {
-				pcr_num = pcr_type_to_index(pes_type);
 				demux->pcr_index[pcr_num] = pcr_index;
 
 				feed->ts_out_elem = NULL;
@@ -1002,7 +1007,6 @@ static int _dmx_ts_feed_set(struct dmx_ts_feed *ts_feed, u16 pid, int ts_type,
 				return -EXFULL;
 			}
 
-			pcr_num = pcr_type_to_index(pes_type);
 			demux->pcr_index[pcr_num] = pcr_index;
 
 			ts_output_set_pcr(sid, pcr_index, pid);
@@ -1924,7 +1928,7 @@ static int _dmx_release_ts_feed(struct dmx_demux *dmx,
 			ts_output_set_pcr(sid, pcr_index, -1);
 			jiffies_pcr_record[pcr_index].last_pcr = 0;
 			jiffies_pcr_record[pcr_index].last_time = 0;
-			demux->pcr_index[pcr_num] = -1;
+			demux->pcr_index[pcr_num] = 0xffff;
 		}
 		break;
 	default:

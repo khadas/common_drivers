@@ -3426,12 +3426,18 @@ int ts_output_free_pcr_temi_entry(int index, int type)
 
 	pr_dbg("%s %d index=%d turn_on=%d\n", __func__, __LINE__, index, pcr_table[index].turn_on);
 
-	pcr_table[index].ref -= 1;
-	if (type == PCR_TYPE)
-		pcr_table[index].pcr_total -= 1;
-	else if (type == TEMI_TYPE)
-		pcr_table[index].temi_total -= 1;
-
+	if (type & PCR_TYPE) {
+		if (pcr_table[index].pcr_total > 0)
+			pcr_table[index].pcr_total -= 1;
+		if (pcr_table[index].ref > 0)
+			pcr_table[index].ref -= 1;
+	}
+	if (type & TEMI_TYPE) {
+		if (pcr_table[index].temi_total > 0)
+			pcr_table[index].temi_total -= 1;
+		if (pcr_table[index].ref > 0)
+			pcr_table[index].ref -= 1;
+	}
 	if (pcr_table[index].ref <= 0) {
 		pcr_table[index].turn_on = 0;
 		pcr_table[index].type = 0;
@@ -3456,6 +3462,10 @@ static int ts_output_set_temi(int index, int pid, int sid, void *pout)
 			pcr_table[index].sid = -1;
 			pcr_table[index].pout = NULL;
 			tsout_config_temi_table(index, -1, -1, -1, -1);
+		} else if (pcr_table[index].temi_total <= 0) {
+			/*close temi register*/
+			pcr_table[index].pout = NULL;
+			tsout_config_temi_table(index, -1, -1, -1, 1);
 		}
 	} else {
 		pcr_table[index].pcr_pid = pid;
@@ -3490,9 +3500,6 @@ void *ts_output_find_temi_pcr(int sid, int pid, int *pcr_index, int *temi_index)
 					pcr_table[index].type = PCR_TEMI_TYPE;
 				*temi_index = index;
 			}
-
-			if (pcr_index && temi_index)
-				pcr_table[index].type = PCR_TEMI_TYPE;
 
 			return pcr_table[index].pout;
 		}
@@ -3544,10 +3551,9 @@ int ts_output_add_remove_temi_pid(struct out_elem *pout, int index)
 {
 	int ret = 0;
 
-	ret = ts_output_set_temi(index, -1, -1, NULL);
-
 	ts_output_free_pcr_temi_entry(index, TEMI_TYPE);
 
+	ret = ts_output_set_temi(index, -1, -1, NULL);
 	if (pout->ref <= 1)
 		pout->enable = 0;
 
@@ -4549,8 +4555,9 @@ int ts_output_dump_info(char *buf)
 		if (pcr_table[i].turn_on == 0 || pcr_table[i].pcr_total <= 0)
 			continue;
 
-		r = sprintf(buf, "%d sid:0x%0x pcr pid:0x%0x ref=%d\n", count,
-			pcr_table[i].stream_id, pcr_table[i].pcr_pid, pcr_table[i].pcr_total);
+		r = sprintf(buf, "%d sid:0x%0x pcr pid:0x%0x ref=%d pcr_total=%d\n", count,
+			pcr_table[i].stream_id, pcr_table[i].pcr_pid,
+			pcr_table[i].ref, pcr_table[i].pcr_total);
 		buf += r;
 		total += r;
 
@@ -4575,8 +4582,9 @@ int ts_output_dump_info(char *buf)
 			pr_dbg("%s line:%d i:%d\n", __func__, __LINE__, i);
 			continue;
 		}
-		r = sprintf(buf, "%d sid:0x%0x temi pid:0x%0x, ref=%d ", count,
-			pcr_table[i].stream_id, pcr_table[i].pcr_pid, pcr_table[i].temi_total);
+		r = sprintf(buf, "%d sid:0x%0x temi pid:0x%0x, ref=%d temi_total=%d ", count,
+			pcr_table[i].stream_id, pcr_table[i].pcr_pid,
+			pcr_table[i].ref, pcr_table[i].temi_total);
 
 		buf += r;
 		total += r;
@@ -5402,3 +5410,4 @@ int ts_output_dump_cas_sync(char *buf)
 	}
 	return total;
 }
+

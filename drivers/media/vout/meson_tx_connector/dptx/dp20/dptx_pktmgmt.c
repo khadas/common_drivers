@@ -30,9 +30,6 @@ void sdp_info_buffer_write(struct dptx_hw_common *hw_comm, u8 vc_id, u8 sel, u8 
 		return;
 
 	spin_lock_irqsave(&hw_comm->sdp_lock, flags);
-	// backup sdp pkt data into sdp_buf buffer
-	if (hw_comm->sdp_buf)
-		memcpy(&hw_comm->sdp_buf->vc[vc_id].sdp[sel], data, DP_INFOFRAME_TOTAL_SZ);
 
 	reg = dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INFOFRAME_SELECT);
 	/* buf selection */
@@ -63,6 +60,9 @@ void sdp_info_buffer_write(struct dptx_hw_common *hw_comm, u8 vc_id, u8 sel, u8 
 			dptx20_reg_write(hw_comm, CORE_LEVEL, reg, val);
 		}
 
+		if (hw_comm->sdp_buf)
+			memset(&hw_comm->sdp_buf->vc[vc_id].sdp[sel], 0x00, DP_INFOFRAME_TOTAL_SZ);
+
 		for (i = 0; i < DP_INFOFRAME_TOTAL_SZ; i++) {
 			reg = dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INFOFRAME_DATA);
 			dptx20_reg_write(hw_comm, CORE_LEVEL, reg, 0);
@@ -71,6 +71,10 @@ void sdp_info_buffer_write(struct dptx_hw_common *hw_comm, u8 vc_id, u8 sel, u8 
 		spin_unlock_irqrestore(&hw_comm->sdp_lock, flags);
 		return;
 	}
+
+	// backup sdp pkt data into sdp_buf buffer
+	if (hw_comm->sdp_buf)
+		memcpy(&hw_comm->sdp_buf->vc[vc_id].sdp[sel], data, DP_INFOFRAME_TOTAL_SZ);
 
 	for (i = 0; i < DP_INFOFRAME_TOTAL_SZ; i++) {
 		reg = dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INFOFRAME_DATA);

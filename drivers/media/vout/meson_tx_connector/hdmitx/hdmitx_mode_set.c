@@ -113,10 +113,12 @@ static int hdmitx_common_post_enable_mode(struct hdmitx_common *tx_comm,
 
 	/*
 	 * need set audio mode again when set video mode, so send the event
-	 * to audio hal to reset alsa and set audio mode
+	 * to audio hal to reset alsa and set audio mode;
+	 * meson tx connector ivcx don't send anymore
 	 */
-	meson_tx_event_mgr_send_uevent(tx_comm->base.event_mgr,
-		TX_VMODE_AUDIO_EVENT, true, true);
+	if (tx_comm->tx_hw->chip_data->chip_type < MESON_CPU_ID_T7)
+		meson_tx_event_mgr_send_uevent(tx_comm->base.event_mgr,
+			TX_VMODE_AUDIO_EVENT, true, true);
 
 	return 0;
 }

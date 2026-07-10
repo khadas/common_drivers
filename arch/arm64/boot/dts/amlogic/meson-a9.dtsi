@@ -413,7 +413,7 @@
 		compatible = "amlogic,adap0";
 		reg = <0x0 0xff55b000 0x0 0xe4>;
 		reg-names = "adap";
-		power-domains = <&pwrdm PWRC_A9_OPP_ID>;
+		power-domains = <&pwrdm PWRC_A9_ISP_ID>;
 		clocks = <&clkc CLKID_ISP>;
 		clock-names = "isp";
 		assigned-clocks = <&clkc CLKID_ISP>;
@@ -444,7 +444,7 @@
 		compatible = "amlogic,adap1";
 		reg = <0x0 0xff55b400 0x0 0xe4>;
 		reg-names = "adap";
-		power-domains = <&pwrdm PWRC_A9_OPP_ID>;
+		power-domains = <&pwrdm PWRC_A9_ISP_ID>;
 		clocks = <&clkc CLKID_ISP>;
 		clock-names = "isp";
 		assigned-clocks = <&clkc CLKID_ISP>;
@@ -475,7 +475,7 @@
 		compatible = "amlogic,adap2";
 		reg = <0x0 0xff55f000 0x0 0xe4>;
 		reg-names = "adap";
-		power-domains = <&pwrdm PWRC_A9_OPP_ID>;
+		power-domains = <&pwrdm PWRC_A9_ISP_ID>;
 		clocks = <&clkc CLKID_ISP>;
 		clock-names = "isp";
 		assigned-clocks = <&clkc CLKID_ISP>;
@@ -506,7 +506,7 @@
 		compatible = "amlogic,adap3";
 		reg = <0x0 0xff55f400 0x0 0xe4>;
 		reg-names = "adap";
-		power-domains = <&pwrdm PWRC_A9_OPP_ID>;
+		power-domains = <&pwrdm PWRC_A9_ISP_ID>;
 		clocks = <&clkc CLKID_ISP>;
 		clock-names = "isp";
 		assigned-clocks = <&clkc CLKID_ISP>;
@@ -551,7 +551,8 @@
 	isp_virt0: isp-virt0 {
 		compatible = "amlogic,isp-virt0";
 		isp = <&isp>;
-		power-domains = <&pwrdm PWRC_A9_CVE_ID>;
+		power-domains = <&pwrdm PWRC_A9_ISP_ID>, <&pwrdm PWRC_A9_OPP_ID>;
+		power-domain-names = "isp-pd", "opp-pd";
 		clocks = <&clkc CLKID_DEWARPA>, <&clkc CLKID_ISP>;
 		clock-names = "dewarp", "isp";
 		assigned-clocks = <&clkc CLKID_DEWARPA>, <&clkc CLKID_ISP>;
@@ -568,7 +569,8 @@
 	isp_virt1: isp-virt1 {
 		compatible = "amlogic,isp-virt1";
 		isp = <&isp>;
-		power-domains = <&pwrdm PWRC_A9_CVE_ID>;
+		power-domains = <&pwrdm PWRC_A9_ISP_ID>, <&pwrdm PWRC_A9_OPP_ID>;
+		power-domain-names = "isp-pd", "opp-pd";
 		clocks = <&clkc CLKID_DEWARPA>, <&clkc CLKID_ISP>;
 		clock-names = "dewarp", "isp";
 		assigned-clocks = <&clkc CLKID_DEWARPA>, <&clkc CLKID_ISP>;
@@ -585,7 +587,8 @@
 	isp_virt2: isp-virt2 {
 		compatible = "amlogic,isp-virt2";
 		isp = <&isp>;
-		power-domains = <&pwrdm PWRC_A9_CVE_ID>;
+		power-domains = <&pwrdm PWRC_A9_ISP_ID>, <&pwrdm PWRC_A9_OPP_ID>;
+		power-domain-names = "isp-pd", "opp-pd";
 		clocks = <&clkc CLKID_DEWARPA>, <&clkc CLKID_ISP>;
 		clock-names = "dewarp", "isp";
 		assigned-clocks = <&clkc CLKID_DEWARPA>, <&clkc CLKID_ISP>;
@@ -602,7 +605,8 @@
 	isp_virt3: isp-virt3 {
 		compatible = "amlogic,isp-virt3";
 		isp = <&isp>;
-		power-domains = <&pwrdm PWRC_A9_CVE_ID>;
+		power-domains = <&pwrdm PWRC_A9_ISP_ID>, <&pwrdm PWRC_A9_OPP_ID>;
+		power-domain-names = "isp-pd", "opp-pd";
 		clocks = <&clkc CLKID_DEWARPA>, <&clkc CLKID_ISP>;
 		clock-names = "dewarp", "isp";
 		assigned-clocks = <&clkc CLKID_DEWARPA>, <&clkc CLKID_ISP>;

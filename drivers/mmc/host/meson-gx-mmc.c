@@ -4683,6 +4683,10 @@ static int meson_mmc_resume(struct device *dev)
 	       host->regs + SD_EMMC_STATUS);
 	writel(IRQ_CRC_ERR | IRQ_TIMEOUTS | IRQ_END_OF_CHAIN,
 	       host->regs + SD_EMMC_IRQ_EN);
+#ifdef CONFIG_ARCH_DMA_ADDR_T_64BIT
+	if (host->flags & AML_MMC_64BIT_DMA)
+		writel(BUS64, host->regs + SD_EMMC_ADDR64);
+#endif
 
 	if (aml_card_type_sdio(host)) {
 		for (i = 0; i < 20; i++)

@@ -45,7 +45,6 @@ struct b_disp_info {
 	u32 line_time_ns;
 	u16 current_line;
 	u16 encl_frm_cnt;
-	u16 max_line;
 	u16 display_status;
 	u16 boot_init_level;
 	u16 boot_bl_state;

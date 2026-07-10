@@ -1003,11 +1003,11 @@ void lcd_lvds_dphy_set(struct aml_lcd_drv_s *pdrv, unsigned char on_off)
 			lcd_lane_map_set(pdrv);
 		} else {
 			if (pdrv->index) {
-				lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_LVDS_TX_PHY_CNTL0, 0, 3, 1);
-				lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_LVDS_TX_PHY_CNTL1, 0, 2, 2);
+				lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_LVDS_TX_PHY_CNTL0_A9, 0, 3, 1);
+				lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_LVDS_TX_PHY_CNTL1_A9, 0, 2, 2);
 			} else {
-				lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_LVDS_TX_PHY_CNTL0, 1, 0, 1);
-				lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_LVDS_TX_PHY_CNTL1, 0, 0, 2);
+				lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_LVDS_TX_PHY_CNTL0_A9, 1, 0, 1);
+				lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_LVDS_TX_PHY_CNTL1_A9, 0, 0, 2);
 			}
 		}
 		break;
@@ -1194,8 +1194,8 @@ void lcd_vbyone_dphy_set(struct aml_lcd_drv_s *pdrv, unsigned char on_off)
 			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_LVDS_TX_PHY_CNTL2_A9, 0x55555, 0, 20);
 			lcd_lane_map_set(pdrv);
 		} else {
-			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_LVDS_TX_PHY_CNTL0, 0, 0, 1);
-			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_LVDS_TX_PHY_CNTL1, 0, 0, 2);
+			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_LVDS_TX_PHY_CNTL0_A9, 0, 0, 1);
+			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_LVDS_TX_PHY_CNTL1_A9, 0, 0, 2);
 		}
 		break;
 	default:
@@ -1639,6 +1639,25 @@ void lcd_dphy_set_data(struct aml_lcd_drv_s *pdrv, int data)
 		default:
 			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_LVDS_TX_PHY_CNTL1, 0, 26, 4);
 			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_LVDS_TX_PHY_CNTL1, 0, 30, 2);
+			break;
+		}
+		break;
+	case LCD_CHIP_A9:
+		switch (data) {
+		case 0:
+			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_LVDS_TX_PHY_CNTL1_A9, 0x3, 4, 4);
+			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_LVDS_TX_PHY_CNTL1_A9, 0, 8, 1);
+			break;
+		case 1:
+			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_LVDS_TX_PHY_CNTL1_A9, 0xc, 4, 4);
+			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_LVDS_TX_PHY_CNTL1_A9, 0, 8, 1);
+			break;
+		case 2:
+			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_LVDS_TX_PHY_CNTL1_A9, 0, 4, 4);
+			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_LVDS_TX_PHY_CNTL1_A9, 1, 8, 1);
+			break;
+		default:
+			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_LVDS_TX_PHY_CNTL1_A9, 0, 4, 5);
 			break;
 		}
 		break;

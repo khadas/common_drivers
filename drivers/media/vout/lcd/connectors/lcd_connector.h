@@ -24,8 +24,6 @@ void lcd_lvds_disable(struct aml_lcd_drv_s *pdrv);
 /* vbyone */
 void lcd_vbyone_enable(struct aml_lcd_drv_s *pdrv);
 void lcd_vbyone_disable(struct aml_lcd_drv_s *pdrv);
-void lcd_vbyone_wait_timing_stable(struct aml_lcd_drv_s *pdrv);
-void lcd_vbyone_cdr_training_hold(struct aml_lcd_drv_s *pdrv, int flag);
 void lcd_vbyone_wait_hpd(struct aml_lcd_drv_s *pdrv);
 void lcd_vbyone_power_on_wait_stable(struct aml_lcd_drv_s *pdrv);
 void lcd_vbyone_wait_stable(struct aml_lcd_drv_s *pdrv);

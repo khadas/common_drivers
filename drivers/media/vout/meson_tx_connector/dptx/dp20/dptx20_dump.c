@@ -162,24 +162,34 @@ struct dp_clkmsr {
 	const char *name;
 };
 
+/* all the name match with meson-clk-msr/measure_summary */
 static const struct dp_clkmsr clkmsr_a9[] = {
 	{0, "cts_sys_clk"},
 	{1, "cts_axi_clk"},
 	{49, "hdmi_vx1_pix_clk"},
 	{50, "vid_pll_div_clk_out"},
 	{51, "cts_enc0_if_clk"},
-	{52, "cts_enc1_clk"},
-	{53, "cts_enc0_clk"},
+	{52, "enc1"},
+	{53, "enc0"},
 	{56, "vid_pll1_div_clk_out"},
-	{61, "cts_vpu_clk"},
-	{62, "cts_vpu_clkb"},
-	{63, "cts_vpu_clkb_tmp"},
-	{66, "cts_vapbclk"},
+	{59, "hdmitx_pixel"},
+	{61, "vpu"},
+	{62, "vpu_clkb"},
+	{63, "vpu_clkb_tmp"},
+	{66, "vapb"},
+	{83, "hdmitx1_pixel"},
+	{84, "hdmitx1_fe"},
+	{88, "htx_aes_clk"},
 	{117, "aux_clk_o"},
-	{130, "cts_dptx_apb2_clk"},
-	{131, "cts_dptx_aud_clk"},
+	{130, "dptx_apb2"},
+	{131, "dptx_aud"},
+	{132, "audio_todptx_bclk"},
+	{133, "audio_txhdmitx_bclk"},
+	{134, "audio_txhdmitx_mclk"},
+	{135, "audio_txhdmitx_spdif_clk"},
 	{138, "pixel0_pll_clkout"},
 	{139, "pixel1_pll_clkout"},
+	{142, "audio_todptx_spdif_clk"},
 	{143, "audio_todptx_mclk"},
 	{144, "dptx_lnk_clk"},
 	{145, "edptx_lnk_clk_tx"},
@@ -747,6 +757,342 @@ static const struct proc_ops dump_dprx_dpcd_parsing_pops = {
 	.proc_release = single_release,
 };
 
+static int decode_dptx_hw(struct seq_file *s, struct dptx_hw_status_st *hw_st)
+{
+	u32 value = 0;
+	struct dptx_common *tx_comm = s->private;
+
+	value = dptx20_reg_read(tx_comm->hw_comm, CORE_LEVEL, hw_st->hw_reg_addr);
+	seq_printf(s, "[0x%03x]=0x%08x %s\n", hw_st->hw_reg_addr, value, hw_st->hw_reg_name + 7);
+	hw_st->decode_dptx_reg(s, value);
+	seq_puts(s, "\n");
+
+	return 0;
+}
+
+static void decode_dptx_bw_set(struct seq_file *s, u32 reg_val)
+{
+	char *msg;
+
+	switch (reg_val) {
+	case 0x06:
+		msg = "1.62";
+		break;
+	case 0x0A:
+		msg = "2.7";
+		break;
+	case 0x14:
+		msg = "5.4";
+		break;
+	case 0x1E:
+		msg = "8.1";
+		break;
+	default:
+		msg = "";
+		break;
+	}
+	seq_printf(s, "  %sGpbs\n", msg);
+}
+
+static void decode_dptx_lane_count_set(struct seq_file *s, u32 reg_val)
+{
+	char *msg;
+
+	switch (reg_val) {
+	case 1:
+		msg = "1";
+		break;
+	case 2:
+		msg = "2";
+		break;
+	case 4:
+		msg = "4";
+		break;
+	default:
+		msg = "";
+		break;
+	}
+	seq_printf(s, "  %s lane%s\n", msg, reg_val > 1 ? "s" : "");
+}
+
+static void decode_dptx_lane_remap(struct seq_file *s, u32 reg_val)
+{
+	if (reg_val == 0) {
+		seq_puts(s, "  direct mapping\n");
+		return;
+	}
+	if (reg_val & BIT(19))
+		seq_puts(s, "  invert lane3\n");
+	if (reg_val & BIT(18))
+		seq_puts(s, "  invert lane2\n");
+	if (reg_val & BIT(17))
+		seq_puts(s, "  invert lane1\n");
+	if (reg_val & BIT(16))
+		seq_puts(s, "  invert lane0\n");
+	if (reg_val & BIT(8)) {
+		seq_puts(s, "  remap enable\n");
+		seq_printf(s, "  internal lane%lu to PHY lane3\n", (reg_val & GENMASK(7, 6)) >> 6);
+		seq_printf(s, "  internal lane%lu to PHY lane2\n", (reg_val & GENMASK(5, 4)) >> 4);
+		seq_printf(s, "  internal lane%lu to PHY lane1\n", (reg_val & GENMASK(3, 2)) >> 2);
+		seq_printf(s, "  internal lane%lu to PHY lane0\n", (reg_val & GENMASK(1, 0)) >> 0);
+	}
+}
+
+static void decode_dptx_transmit_en(struct seq_file *s, u32 reg_val)
+{
+	seq_printf(s, "  output enable: %d\n", reg_val);
+}
+
+static void decode_dptx_hpd_over(struct seq_file *s, u32 reg_val)
+{
+	seq_printf(s, "  hpd_over: %d\n", !!(reg_val & BIT(1)));
+	if (reg_val & BIT(1))
+		seq_printf(s, "  hpd_force: %d\n", !!(reg_val & BIT(0)));
+}
+
+static void decode_dptx_hpd_input_st(struct seq_file *s, u32 reg_val)
+{
+	seq_printf(s, "  hpd_input: %d\n", !!(reg_val & BIT(0)));
+}
+
+static void decode_dptx_mst_en(struct seq_file *s, u32 reg_val)
+{
+	seq_printf(s, "  mst enable: %d\n", !!(reg_val & BIT(0)));
+}
+
+static void decode_dptx_mst_active(struct seq_file *s, u32 reg_val)
+{
+	if (reg_val & GENMASK(3, 0)) {
+		seq_puts(s, "  input stream ");
+		if (reg_val & BIT(3))
+			seq_puts(s, "3");
+		if (reg_val & BIT(2))
+			seq_puts(s, "2");
+		if (reg_val & BIT(1))
+			seq_puts(s, "1");
+		if (reg_val & BIT(0))
+			seq_puts(s, "-");
+		seq_puts(s, " active\n");
+	}
+}
+
+static void decode_dptx_vstream_en(struct seq_file *s, u32 reg_val)
+{
+	seq_printf(s, "  video stream enable: %d\n", !!(reg_val & BIT(0)));
+}
+
+static void decode_dptx_secstream_en(struct seq_file *s, u32 reg_val)
+{
+	seq_printf(s, "  secondary packets enable: %d\n", !!(reg_val & BIT(0)));
+}
+
+static void decode_dptx_src_input_st(struct seq_file *s, u32 reg_val)
+{
+	seq_printf(s, "  oddeven: %d\n", !!(reg_val & BIT(3)));
+	seq_printf(s, "  display en: %d\n", !!(reg_val & BIT(2)));
+	seq_printf(s, "  hsync: %d\n", !!(reg_val & BIT(1)));
+	seq_printf(s, "  vsync: %d\n", !!(reg_val & BIT(0)));
+}
+
+static void decode_dptx_msa_htotal(struct seq_file *s, u32 reg_val)
+{
+	seq_printf(s, "  MSA htotal: %d\n", reg_val);
+}
+
+static void decode_dptx_msa_vtotal(struct seq_file *s, u32 reg_val)
+{
+	seq_printf(s, "  MSA vtotal: %d\n", reg_val);
+}
+
+static void decode_dptx_msa_pol(struct seq_file *s, u32 reg_val)
+{
+	seq_printf(s, "  MSA vsync pol: %d\n", !!(reg_val & BIT(1)));
+	seq_printf(s, "  MSA hsync pol: %d\n", !!(reg_val & BIT(0)));
+}
+
+static void decode_dptx_msa_hsw(struct seq_file *s, u32 reg_val)
+{
+	seq_printf(s, "  MSA hsync width: %d\n", reg_val);
+}
+
+static void decode_dptx_msa_vsw(struct seq_file *s, u32 reg_val)
+{
+	seq_printf(s, "  MSA vsync width: %d\n", reg_val);
+}
+
+static void decode_dptx_msa_hres(struct seq_file *s, u32 reg_val)
+{
+	seq_printf(s, "  MSA hactive: %d\n", reg_val);
+}
+
+static void decode_dptx_msa_vres(struct seq_file *s, u32 reg_val)
+{
+	seq_printf(s, "  MSA vactive: %d\n", reg_val);
+}
+
+static void decode_dptx_msa_hstart(struct seq_file *s, u32 reg_val)
+{
+	seq_printf(s, "  MSA hsync+hback: %d\n", reg_val);
+}
+
+static void decode_dptx_msa_vstart(struct seq_file *s, u32 reg_val)
+{
+	seq_printf(s, "  MSA vsync+vback: %d\n", reg_val);
+}
+
+static void decode_dptx_tu_config(struct seq_file *s, u32 reg_val)
+{
+	seq_printf(s, "  frac_symbols: 0x%lx\n", (reg_val & GENMASK(27, 24)) >> 24);
+	seq_printf(s, "  symbols per tu: 0x%lx\n", (reg_val & GENMASK(22, 16)) >> 16);
+	seq_printf(s, "  transfer unit size: 0x%lx\n", (reg_val & GENMASK(6, 2)) >> 2);
+}
+
+static void decode_dptx_usr_ctrl(struct seq_file *s, u32 reg_val)
+{
+	seq_printf(s, "  error status toggle: %d\n", !!(reg_val & BIT(3)));
+	seq_printf(s, "  bypass no video delay: %d\n", !!(reg_val & BIT(2)));
+	seq_printf(s, "  user stream enable no vsync: %d\n", !!(reg_val & BIT(1)));
+	seq_printf(s, "  user spare mode enable: %d\n", !!(reg_val & BIT(0)));
+}
+
+static void decode_dptx_fifo_st(struct seq_file *s, u32 reg_val)
+{
+	seq_printf(s, "  fifo overflow: %d\n", !!(reg_val & BIT(1)));
+	seq_printf(s, "  fifo error: %d\n", !!(reg_val & BIT(0)));
+}
+
+static void decode_dptx_framing_st(struct seq_file *s, u32 reg_val)
+{
+	seq_printf(s, "  data underflow: %d\n", !!(reg_val & BIT(1)));
+	seq_printf(s, "  vbi timing error: %d\n", !!(reg_val & BIT(0)));
+}
+
+static void decode_dptx_audio_en(struct seq_file *s, u32 reg_val)
+{
+	seq_printf(s, "  audio mute: %d\n", !!(reg_val & BIT(1)));
+	seq_printf(s, "  audio packet enable: %d\n", !!(reg_val & BIT(0)));
+}
+
+static void decode_dptx_audio_input_sel(struct seq_file *s, u32 reg_val)
+{
+	char *msg;
+
+	switch (reg_val & GENMASK(1, 0)) {
+	case 0:
+		msg = "i2s";
+		break;
+	case 1:
+		msg = "dma";
+		break;
+	case 2:
+		msg = "apb host write";
+		break;
+	case 3:
+	default:
+		msg = "spdif";
+		break;
+	}
+
+	seq_printf(s, "  audio source select: %s\n", msg);
+}
+
+static void decode_dptx_audio_fifo_overflow(struct seq_file *s, u32 reg_val)
+{
+	seq_printf(s, "  audio fifo overflow: %d\n", !!(reg_val & BIT(0)));
+}
+
+static void decode_dptx_packet_count(struct seq_file *s, u32 reg_val)
+{
+	seq_printf(s, "  count of secondary packets: %d\n", reg_val);
+}
+
+static void decode_dptx_spdif_st(struct seq_file *s, u32 reg_val)
+{
+	seq_printf(s, "  SPDIF input lane 3 status: %d\n", !!(reg_val & BIT(3)));
+	seq_printf(s, "  SPDIF input lane 2 status: %d\n", !!(reg_val & BIT(2)));
+	seq_printf(s, "  SPDIF input lane 1 status: %d\n", !!(reg_val & BIT(1)));
+	seq_printf(s, "  SPDIF input lane 0 status: %d\n", !!(reg_val & BIT(0)));
+}
+
+static int dump_dptx_hw_status_show(struct seq_file *s, void *p)
+{
+	int i;
+	struct dptx_common *tx_comm = s->private;
+	struct dptx_hw_status_st hw_st[] = {
+		{REG_ADDR_STR(DPTX20_LINK_BW_SET), decode_dptx_bw_set},
+		{REG_ADDR_STR(DPTX20_LANE_COUNT_SET), decode_dptx_lane_count_set},
+		{REG_ADDR_STR(DPTX20_LANE_REMAP), decode_dptx_lane_remap},
+		{REG_ADDR_STR(DPTX20_TRANSMITTER_ENABLE), decode_dptx_transmit_en},
+		{REG_ADDR_STR(DPTX20_HPD_OVER), decode_dptx_hpd_over},
+		{REG_ADDR_STR(DPTX20_HPD_INPUT_STATE), decode_dptx_hpd_input_st},
+		{REG_ADDR_STR(DPTX20_MST_ENABLE), decode_dptx_mst_en},
+		{REG_ADDR_STR(DPTX20_MST_ACTIVE), decode_dptx_mst_active},
+		{REG_ADDR_STR(DPTX20_SRCX_VIDEO_STREAM_ENABLE), decode_dptx_vstream_en},
+		{REG_ADDR_STR(DPTX20_SRCX_SECONDARY_STREAM_ENABLE), decode_dptx_secstream_en},
+		{REG_ADDR_STR(DPTX20_SRCX_INPUT_STATUS), decode_dptx_src_input_st},
+		{REG_ADDR_STR(DPTX20_SRCX_MAIN_STREAM_HTOTAL), decode_dptx_msa_htotal},
+		{REG_ADDR_STR(DPTX20_SRCX_MAIN_STREAM_VTOTAL), decode_dptx_msa_vtotal},
+		{REG_ADDR_STR(DPTX20_SRCX_MAIN_STREAM_POLARITY), decode_dptx_msa_pol},
+		{REG_ADDR_STR(DPTX20_SRCX_MAIN_STREAM_HSWIDTH), decode_dptx_msa_hsw},
+		{REG_ADDR_STR(DPTX20_SRCX_MAIN_STREAM_VSWIDTH), decode_dptx_msa_vsw},
+		{REG_ADDR_STR(DPTX20_SRCX_MAIN_STREAM_HRES), decode_dptx_msa_hres},
+		{REG_ADDR_STR(DPTX20_SRCX_MAIN_STREAM_VRES), decode_dptx_msa_vres},
+		{REG_ADDR_STR(DPTX20_SRCX_MAIN_STREAM_HSTART), decode_dptx_msa_hstart},
+		{REG_ADDR_STR(DPTX20_SRCX_MAIN_STREAM_VSTART), decode_dptx_msa_vstart},
+		{REG_ADDR_STR(DPTX20_SRCX_TU_CONFIG), decode_dptx_tu_config},
+		{REG_ADDR_STR(DPTX20_SRCX_USER_SYNC_POLARITY), decode_dptx_src_input_st},
+		{REG_ADDR_STR(DPTX20_SRCX_USER_CONTROL), decode_dptx_usr_ctrl},
+		{REG_ADDR_STR(DPTX20_SRCX_USER_FIFO_STATUS), decode_dptx_fifo_st},
+		{REG_ADDR_STR(DPTX20_SRCX_FRAMING_STATUS), decode_dptx_framing_st},
+		{REG_ADDR_STR(DPTX20_SECX_AUDIO_ENABLE), decode_dptx_audio_en},
+		{REG_ADDR_STR(DPTX20_SECX_INPUT_SELECT), decode_dptx_audio_input_sel},
+		{REG_ADDR_STR(DPTX20_SECX_AUDIO_FIFO_OVERFLOW), decode_dptx_audio_fifo_overflow},
+		{REG_ADDR_STR(DPTX20_SECX_PACKET_COUNT), decode_dptx_packet_count},
+		{REG_ADDR_STR(DPTX20_SECX_SPDIF_STATUS_READBACK), decode_dptx_spdif_st},
+		{REG_ADDR2_STR(DPTX20_SRCX_VIDEO_STREAM_ENABLE), decode_dptx_vstream_en},
+		{REG_ADDR2_STR(DPTX20_SRCX_SECONDARY_STREAM_ENABLE), decode_dptx_secstream_en},
+		{REG_ADDR2_STR(DPTX20_SRCX_INPUT_STATUS), decode_dptx_src_input_st},
+		{REG_ADDR2_STR(DPTX20_SRCX_MAIN_STREAM_HTOTAL), decode_dptx_msa_htotal},
+		{REG_ADDR2_STR(DPTX20_SRCX_MAIN_STREAM_VTOTAL), decode_dptx_msa_vtotal},
+		{REG_ADDR2_STR(DPTX20_SRCX_MAIN_STREAM_POLARITY), decode_dptx_msa_pol},
+		{REG_ADDR2_STR(DPTX20_SRCX_MAIN_STREAM_HSWIDTH), decode_dptx_msa_hsw},
+		{REG_ADDR2_STR(DPTX20_SRCX_MAIN_STREAM_VSWIDTH), decode_dptx_msa_vsw},
+		{REG_ADDR2_STR(DPTX20_SRCX_MAIN_STREAM_HRES), decode_dptx_msa_hres},
+		{REG_ADDR2_STR(DPTX20_SRCX_MAIN_STREAM_VRES), decode_dptx_msa_vres},
+		{REG_ADDR2_STR(DPTX20_SRCX_MAIN_STREAM_HSTART), decode_dptx_msa_hstart},
+		{REG_ADDR2_STR(DPTX20_SRCX_MAIN_STREAM_VSTART), decode_dptx_msa_vstart},
+		{REG_ADDR2_STR(DPTX20_SRCX_TU_CONFIG), decode_dptx_tu_config},
+		{REG_ADDR2_STR(DPTX20_SRCX_USER_SYNC_POLARITY), decode_dptx_src_input_st},
+		{REG_ADDR2_STR(DPTX20_SRCX_USER_CONTROL), decode_dptx_usr_ctrl},
+		{REG_ADDR2_STR(DPTX20_SRCX_USER_FIFO_STATUS), decode_dptx_fifo_st},
+		{REG_ADDR2_STR(DPTX20_SRCX_FRAMING_STATUS), decode_dptx_framing_st},
+		{REG_ADDR2_STR(DPTX20_SECX_AUDIO_ENABLE), decode_dptx_audio_en},
+		{REG_ADDR2_STR(DPTX20_SECX_INPUT_SELECT), decode_dptx_audio_input_sel},
+		{REG_ADDR2_STR(DPTX20_SECX_AUDIO_FIFO_OVERFLOW), decode_dptx_audio_fifo_overflow},
+		{REG_ADDR2_STR(DPTX20_SECX_PACKET_COUNT), decode_dptx_packet_count},
+		{REG_ADDR2_STR(DPTX20_SECX_SPDIF_STATUS_READBACK), decode_dptx_spdif_st},
+
+	};
+
+	if (WARN_ON(!tx_comm) || WARN_ON(!tx_comm->hw_comm))
+		return -EINVAL;
+
+	for (i = 0; i < ARRAY_SIZE(hw_st); i++)
+		decode_dptx_hw(s, &hw_st[i]);
+
+	return 0;
+}
+
+static int dump_dptx_hw_status_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, dump_dptx_hw_status_show, inode->i_private);
+}
+
+static const struct proc_ops dump_dptx_hw_status_pops = {
+	.proc_open = dump_dptx_hw_status_open,
+	.proc_read = seq_read,
+	.proc_release = single_release,
+};
 /* dump all above dptx status */
 static int dptx_dump_show(struct seq_file *s, void *v)
 {
@@ -760,6 +1106,7 @@ static int dptx_dump_show(struct seq_file *s, void *v)
 	dump_dprx_edid_parsing_show(s, v);
 	dump_dprx_dpcd_show(s, v);
 	dump_dprx_dpcd_parsing_show(s, v);
+	dump_dptx_hw_status_show(s, v);
 	return 0;
 }
 
@@ -785,6 +1132,7 @@ static struct dptx_dbg_files_s dptx_dbg_files[] = {
 	{"edid_parsing", S_IFREG | 0444, &dump_dprx_edid_parsing_pops},
 	{"rawdpcd", S_IFREG | 0444, &dump_dprx_dpcd_pops},
 	{"dpcd_parsing", S_IFREG | 0444, &dump_dprx_dpcd_parsing_pops},
+	{"hw_status", S_IFREG | 0444, &dump_dptx_hw_status_pops},
 	{"dptx_dump", S_IFREG | 0444, &dump_dptx_pops},
 };
 

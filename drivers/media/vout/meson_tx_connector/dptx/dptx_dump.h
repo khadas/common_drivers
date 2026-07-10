@@ -20,6 +20,17 @@ struct dptx_dbg_files_s {
 	const struct proc_ops *pops;
 };
 
+struct dptx_hw_status_st {
+	struct {
+		u32 hw_reg_addr;
+		const char *hw_reg_name;
+	};
+	void (*decode_dptx_reg)(struct seq_file *s, u32 reg_val);
+};
+
+#define REG_ADDR_STR(addr) {(addr), #addr}
+#define REG_ADDR2_STR(addr) {((addr) + DPTX20_MST_SRC1), #addr}
+
 /* common api */
 int dump_dptx_basic_config(struct seq_file *s, void *p);
 int dprx_info_show(struct seq_file *s, void *v);

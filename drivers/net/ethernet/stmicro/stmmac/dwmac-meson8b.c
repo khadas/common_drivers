@@ -149,6 +149,7 @@ struct meson8b_dwmac {
 	void __iomem			*ee_reset_base;
 	int				eth_reset_bit;
 	unsigned int			mc_val;
+	unsigned int			cali_val;
 	unsigned int			phy_mii_clk_sel;
 	int				without_reset;
 #endif
@@ -494,6 +495,18 @@ static void set_wol_notify_bl30(struct meson8b_dwmac *dwmac, u32 enable_bl30)
 	scpi_set_ethernet_wol(enable_bl30);
 	#endif
 }
+
+/* true: EE domain powerdown. Indicating that wol is not necessary and need restore.
+ * false: EE domain not powerdown or not supported.
+ */
+static bool get_ee_support_powerdown_restore(void)
+{
+	struct arm_smccc_res res;
+
+	arm_smccc_smc(0x82000079, 0x1003, 0, 0, 0, 0, 0, 0, &res);
+
+	return res.a0 ? 0 : res.a1;
+}
 #endif
 
 static int aml_custom_setting(struct platform_device *pdev, struct meson8b_dwmac *dwmac)
@@ -579,6 +592,7 @@ static int aml_custom_setting(struct platform_device *pdev, struct meson8b_dwmac
 		writel(cali_val, dwmac->regs + PRG_ETH1);
 	}
 	dwmac->mc_val = readl(dwmac->regs + PRG_ETH0);
+	dwmac->cali_val = readl(dwmac->regs + PRG_ETH1);
 
 	return 0;
 }
@@ -999,6 +1013,23 @@ static void dwmac_resume(struct meson8b_dwmac *dwmac)
 	writel(0x0, priv->eth_priv.phy_analog_config_addr + 0x4);
 }
 
+static int meson8b_freeze(struct device *dev)
+{
+	struct net_device *ndev = dev_get_drvdata(dev);
+	struct stmmac_priv *priv = netdev_priv(ndev);
+	struct phy_device *phydev = ndev->phydev;
+	int ret;
+
+	if (phydev)
+		phydev->irq_suspended = 0;
+	ret = stmmac_suspend(dev);
+
+	/* Power down SerDes if persist */
+	amlogic_serdes_suspend(priv);
+
+	return ret;
+}
+
 static int meson8b_suspend(struct device *dev)
 {
 	struct net_device *ndev = dev_get_drvdata(dev);
@@ -1006,6 +1037,14 @@ static int meson8b_suspend(struct device *dev)
 	struct meson8b_dwmac *dwmac = priv->plat->bsp_priv;
 	struct phy_device *phydev = ndev->phydev;
 	int ret;
+
+	/* Check if EE domain is power off */
+	if (get_ee_support_powerdown_restore()) {
+		pr_info("eth: Ultra-Low Power suspend\n");
+		priv->eth_priv.support_gpio_wol = 0;
+		priv->eth_priv.wol_switch_from_user = 0;
+		return meson8b_freeze(dev);
+	}
 
 #if IS_ENABLED(CONFIG_AMLOGIC_WOL)
 	/* Using the new WOL mode (processing MAC frames in BL30) */
@@ -1096,10 +1135,14 @@ static int meson8b_restore(struct device *dev)
 	else
 		writel(0x4be04, dwmac->regs + PRG_ETH0);
 
+	if (dwmac->cali_val)
+		writel(dwmac->cali_val, dwmac->regs + PRG_ETH1);
+
 	if (dwmac->phy_mii_clk_sel)
 		writel(dwmac->phy_mii_clk_sel, dwmac->regs + PRG_ETH_TX_GLITCH_FIX);
 
-	g12a_resume_enable_internal_mdio(priv->eth_priv.mdio_dev);
+	if (priv->eth_priv.mdio_dev)
+		g12a_resume_enable_internal_mdio(priv->eth_priv.mdio_dev);
 	/*our phy not support wol by now*/
 	if (phydev)
 		phydev->irq_suspended = 0;
@@ -1110,7 +1153,8 @@ static int meson8b_restore(struct device *dev)
 		return ret;
 
 	ret = stmmac_resume(dev);
-	if (phydev)
+	/* Only for Internal PHY */
+	if (phydev && priv->eth_priv.internal_phy != 2)
 		gxl_resume_internal_registers(phydev);
 
 	priv->amlogic_task_action = 100;
@@ -1126,6 +1170,12 @@ static int meson8b_resume(struct device *dev)
 	struct meson8b_dwmac *dwmac = priv->plat->bsp_priv;
 	struct phy_device *phydev = ndev->phydev;
 	int ret;
+
+	/* Check if EE domain is power off */
+	if (get_ee_support_powerdown_restore()) {
+		pr_info("eth: Ultra-Low Power resume restore\n");
+		return meson8b_restore(dev);
+	}
 
 #if IS_ENABLED(CONFIG_AMLOGIC_WOL)
 	/* Using the new WOL mode (processing MAC frames in BL30) */
@@ -1264,23 +1314,6 @@ static void meson8b_dwmac_remove(struct platform_device *pdev)
 }
 
 #ifdef CONFIG_HIBERNATION
-static int meson8b_freeze(struct device *dev)
-{
-	struct net_device *ndev = dev_get_drvdata(dev);
-	struct stmmac_priv *priv = netdev_priv(ndev);
-	struct phy_device *phydev = ndev->phydev;
-	int ret;
-
-	if (phydev)
-		phydev->irq_suspended = 0;
-	ret = stmmac_suspend(dev);
-
-	/* Power down SerDes if persist */
-	amlogic_serdes_suspend(priv);
-
-	return ret;
-}
-
 static int meson8b_thaw(struct device *dev)
 {
 	return 0;

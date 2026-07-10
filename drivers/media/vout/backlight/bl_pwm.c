@@ -638,7 +638,7 @@ void bl_pwm_config_init(struct bl_pwm_config_s *bl_pwm)
 	switch (bl_pwm->pwm_port) {
 	case BL_PWM_VS:
 		bl_display_info_acquire(bdrv, &d_info);
-		bl_pwm->pwm_cnt = d_info.max_line;
+		bl_pwm->pwm_cnt = d_info.v_period;
 		break;
 	default:
 		/* for pwm api: pwm_period */

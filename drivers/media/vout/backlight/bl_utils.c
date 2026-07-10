@@ -75,11 +75,11 @@ void bl_display_info_acquire_from_lcd(struct aml_bl_drv_s *bdrv, struct b_disp_i
 	if (pdrv) {
 		disp_info->h_active = pdrv->curr_dev->dev_cfg.timing.act_timing.h_active;
 		disp_info->v_active = pdrv->curr_dev->dev_cfg.timing.act_timing.v_active;
+		disp_info->v_period =  pdrv->curr_dev->dev_cfg.timing.act_timing.v_period;
 		disp_info->frame_rate = pdrv->curr_dev->dev_cfg.timing.act_timing.frame_rate;
 		disp_info->line_time_ns = pdrv->curr_dev->dev_cfg.timing.act_timing.line_time_ns;
 		disp_info->current_line = aml_lcd_get_encl_line_cnt(bdrv->index & 0xf);
 		disp_info->encl_frm_cnt = aml_lcd_get_encl_frm_cnt(bdrv->index & 0xf);
-		disp_info->max_line = aml_lcd_get_max_line_cnt(bdrv->index & 0xf);
 		disp_info->display_status = pdrv->status;
 	}
 }
@@ -94,11 +94,11 @@ void bl_display_info_acquire_from_edp(struct aml_bl_drv_s *bdrv, struct b_disp_i
 	if (edp) {
 		disp_info->h_active = edp->act_timing.h_act;
 		disp_info->v_active = edp->act_timing.v_act;
+		disp_info->v_period = edp->act_timing.v_period;
 		disp_info->frame_rate = edp->act_timing.fr1000 / 1000;
 		disp_info->line_time_ns = 1000;
 		disp_info->current_line = 0;
 		disp_info->encl_frm_cnt = 1000;
-		disp_info->max_line = edp->act_timing.v_period;
 		disp_info->display_status = edp->status & 0x10 ? 0x3 : 0x0;
 	}
 }

@@ -348,16 +348,21 @@ struct vbyone_config_s {
 
 struct vbyone_ctrl_regs_s {
 	unsigned int reg_status;
-	unsigned char hpd_bit;
+	unsigned int bit_hpd;
 	unsigned int reg_insig_ctrl;
 	unsigned int reg_filter_l;
 	unsigned int reg_filter_h;
 	unsigned int reg_holder_l;
 	unsigned int reg_holder_h;
+	unsigned int bit_holder_cdr;
 	unsigned int reg_ctrl_l;
 	unsigned int reg_intr_ctrl;
 	unsigned int reg_intr_state;
+	unsigned int mask_intr_tim_err;
+	unsigned int bit_intr_de_err;
 	unsigned int reg_intr_unmask;
+	unsigned int reg_reset;
+	unsigned int val_rst;
 };
 
 /* mipi-dsi config */

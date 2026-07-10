@@ -332,7 +332,8 @@ static void freertos_do_finish(int bootup)
 		 */
 		for_each_present_cpu(cpu) {
 			if (rtosinfo->cpumask & (1 << cpu)) {
-#if IS_ENABLED(CONFIG_AMLOGIC_FREERTOS_NOFITIER) && IS_ENABLED(CONFIG_AMLOGIC_FREERTOS_C3)
+#if IS_ENABLED(CONFIG_AMLOGIC_FREERTOS_NOFITIER) && \
+	(IS_ENABLED(CONFIG_AMLOGIC_FREERTOS_C3) || IS_ENABLED(CONFIG_AMLOGIC_FREERTOS_C4))
 				call_freertos_notifiers(1, NULL);
 #endif
 				if (!cpu_online(cpu)) {

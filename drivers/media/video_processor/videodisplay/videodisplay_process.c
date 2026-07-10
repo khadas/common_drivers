@@ -873,7 +873,7 @@ static void video_timeline_update(struct videodisplay_dev *dev, struct vframe_s 
 		dev->drop_frame_count = 0;
 		break;
 	case VC_FENCE_RELEASED:
-		vd_print(dev->index, PRINT_PERFORMANCE | PRINT_FENCE,
+		vd_print(dev->index, PRINT_FENCE,
 			 "put: frame_index: %d, err frame already put fence\n", vf->frame_index);
 		break;
 	case VC_FENCE_NORMAL:
@@ -883,7 +883,7 @@ static void video_timeline_update(struct videodisplay_dev *dev, struct vframe_s 
 		break;
 	case VC_FENCE_WAIT:
 		dev->drop_frame_count += repeat_count + 1;
-		vd_print(dev->index, PRINT_PERFORMANCE | PRINT_FENCE,
+		vd_print(dev->index, PRINT_FENCE,
 			 "put: drop repeat_count=%d\n", repeat_count);
 		break;
 	default:
@@ -981,45 +981,6 @@ static void video_composer_uninit_buffer(struct videodisplay_dev *dev)
 
 	INIT_KFIFO(dev->free_q);
 	kfifo_reset(&dev->free_q);
-}
-
-static struct file_private_data *vc_get_file_private(struct videodisplay_dev *dev,
-						      struct file *file_vf)
-{
-	struct file_private_data *file_private_data;
-	struct uvm_hook_mod *uhmod;
-#ifdef CONFIG_AMLOGIC_V4L_VIDEO3
-	bool is_v4lvideo_fd = false;
-#endif
-
-	if (!file_vf) {
-		vd_print(dev->index, PRINT_ERROR, "get_file_private_data fail\n");
-		return NULL;
-	}
-#ifdef CONFIG_AMLOGIC_V4L_VIDEO3
-	if (is_v4lvideo_buf_file(file_vf))
-		is_v4lvideo_fd = true;
-
-	if (is_v4lvideo_fd) {
-		file_private_data = (struct file_private_data *)(file_vf->private_data);
-		return file_private_data;
-	}
-#endif
-
-	uhmod = uvm_get_hook_mod((struct dma_buf *)(file_vf->private_data), VF_PROCESS_V4LVIDEO);
-	if (!uhmod) {
-		vd_print(dev->index, PRINT_ERROR, "dma file file_private_data is NULL\n");
-		return NULL;
-	}
-
-	if (IS_ERR_VALUE(uhmod) || !uhmod->arg) {
-		vd_print(dev->index, PRINT_ERROR, "dma file file_private_data is NULL\n");
-		return NULL;
-	}
-	file_private_data = uhmod->arg;
-	uvm_put_hook_mod((struct dma_buf *)(file_vf->private_data), VF_PROCESS_V4LVIDEO);
-
-	return file_private_data;
 }
 
 static void vd_private_q_init(struct videodisplay_dev *dev)
@@ -1135,16 +1096,15 @@ static void display_q_uninit(struct videodisplay_dev *dev)
 						continue;
 
 					file_vf = vf->vc_private->mosaic_vf[i]->file_vf;
-					if (file_vf) {
-						fput(file_vf);
-						total_put_count++;
-						dev->fput_count++;
-					} else {
-						vd_print(dev->index, PRINT_ERROR,
-							"%s error: i=%d fput fail\n",
-							__func__,
-							i);
-					}
+					if (file_vf)
+						dma_buf_put((struct dma_buf *)file_vf);
+					file_vf_ext = vf->vc_private->mosaic_vf[i]->file_vf_ext;
+					if (file_vf_ext)
+						dma_buf_put((struct dma_buf *)file_vf_ext);
+					dma_fence_signal(vd_prepare->release_fence[i]);
+					dma_fence_put(vd_prepare->release_fence[i]);
+					total_put_count++;
+					dev->fput_count++;
 				}
 
 				continue;
@@ -1180,12 +1140,12 @@ static void display_q_uninit(struct videodisplay_dev *dev)
 					vd_print(dev->index, PRINT_FENCE,
 						"%s: release_fence = %px\n",
 						__func__,
-						vd_prepare->release_fence);
+						vd_prepare->release_fence[0]);
 					dma_buf_put((struct dma_buf *)file_vf);
 					if (file_vf_ext)
 						dma_buf_put((struct dma_buf *)file_vf_ext);
-					dma_fence_signal(vd_prepare->release_fence);
-					dma_fence_put(vd_prepare->release_fence);
+					dma_fence_signal(vd_prepare->release_fence[0]);
+					dma_fence_put(vd_prepare->release_fence[0]);
 				}
 
 				dev->fput_count++;
@@ -1290,12 +1250,12 @@ static void ready_q_uninit(struct videodisplay_dev *dev)
 					vd_print(dev->index, PRINT_FENCE,
 						"%s: release_fence = %px\n",
 						__func__,
-						vd_prepare->release_fence);
+						vd_prepare->release_fence[0]);
 					dma_buf_put((struct dma_buf *)file_vf);
 					if (vf->file_vf_ext)
 						dma_buf_put((struct dma_buf *)vf->file_vf_ext);
-					dma_fence_put(vd_prepare->release_fence);
-					dma_fence_signal(vd_prepare->release_fence);
+					dma_fence_put(vd_prepare->release_fence[0]);
+					dma_fence_signal(vd_prepare->release_fence[0]);
 				}
 
 				dev->fput_count++;
@@ -1320,6 +1280,7 @@ static void vd_prepare_data_q_put(struct videodisplay_dev *dev,
 static struct vd_prepare_s *vd_prepare_data_q_get(struct videodisplay_dev *dev)
 {
 	struct vd_prepare_s *vd_prepare = NULL;
+	int i = 0;
 
 	if (!kfifo_get(&dev->vc_prepare_data_q, &vd_prepare)) {
 		vd_print(dev->index, PRINT_ERROR, "%s: get vc_prepare_data failed\n", __func__);
@@ -1327,7 +1288,8 @@ static struct vd_prepare_s *vd_prepare_data_q_get(struct videodisplay_dev *dev)
 	} else {
 		vd_prepare->src_frame = NULL;
 		memset(&vd_prepare->dst_frame, 0, sizeof(struct vframe_s));
-		vd_prepare->release_fence = NULL;
+		for (i = 0; i < 4; i++)
+			vd_prepare->release_fence[i] = NULL;
 	}
 
 	return vd_prepare;
@@ -1669,127 +1631,6 @@ static struct vframe_s *get_dst_vframe_buffer(struct videodisplay_dev *dev)
 	return dst_vf;
 }
 
-static bool vf_is_pre_link(struct vframe_s *vf)
-{
-#ifdef CONFIG_AMLOGIC_MEDIA_DEINTERLACE
-	if (vf && pvpp_check_vf(vf) > 0 && vf->vf_ext)
-		return true;
-#endif
-	return false;
-}
-
-static struct vframe_s *get_vf_from_file(struct videodisplay_dev *dev,
-					 struct file *file_vf, bool need_dw)
-{
-	struct vframe_s *vf = NULL;
-	struct vframe_s *di_vf = NULL;
-	bool is_dec_vf = false;
-	struct file_private_data *file_private_data = NULL;
-	bool enable_prelink = false;
-	bool dec_is_i = false;
-	struct uvm_hook_mod *uhmod = NULL;
-	struct dma_buf *dmabuf = NULL;
-	struct vframe_s *dma_di_vf = NULL;
-	bool dma_has_di_vf = false;
-
-	if (IS_ERR_OR_NULL(dev) || IS_ERR_OR_NULL(file_vf)) {
-		vd_print(dev->index, PRINT_ERROR,
-			"%s: invalid param.\n",
-			__func__);
-		return vf;
-	}
-
-	is_dec_vf = is_valid_mod_type(file_vf->private_data, VF_SRC_DECODER);
-
-	if (is_dec_vf) {
-		vd_print(dev->index, PRINT_OTHER, "vf is from decoder\n");
-		vf =
-		dmabuf_get_vframe((struct dma_buf *)(file_vf->private_data));
-		if (!vf) {
-			vd_print(dev->index, PRINT_ERROR, "vf is NULL.\n");
-			return vf;
-		}
-
-		di_vf = vf->vf_ext;
-		vd_print(dev->index, PRINT_OTHER,
-			"vframe_type = 0x%x, vframe_flag = 0x%x.\n",
-			vf->type,
-			vf->flag);
-		dec_is_i = vf->type & VIDTYPE_INTERLACE;
-
-		dmabuf = (struct dma_buf *)(file_vf->private_data);
-		uhmod = uvm_get_hook_mod(dmabuf, VF_PROCESS_DI);
-		if (!IS_ERR_OR_NULL(uhmod)) {
-			dma_has_di_vf = true;
-			dma_di_vf = (struct vframe_s *)uhmod->arg;
-		}
-
-		if (di_vf && (vf->flag & VFRAME_FLAG_CONTAIN_POST_FRAME)) {
-			vd_print(dev->index, PRINT_OTHER,
-				"dma_has_di_vf=%d, dma_di_vf=%px\n",
-				dma_has_di_vf, dma_di_vf);
-			if (!(dma_has_di_vf && di_vf == dma_di_vf)) {
-				vd_print(dev->index, PRINT_ERROR,
-					"di vf err: file_vf=%px, dmabuf=%px, uhmod=%px, vf=%px\n",
-					file_vf, dmabuf, uhmod, vf);
-				vd_print(dev->index, PRINT_ERROR,
-					"di_vf=%px, dma_di_vf=%px, frame_index=%d\n",
-					di_vf, dma_di_vf, vf->frame_index);
-				di_vf = NULL;
-			}
-		}
-
-		if (di_vf && (vf->flag & VFRAME_FLAG_CONTAIN_POST_FRAME)) {
-#ifdef CONFIG_AMLOGIC_MEDIA_DEINTERLACE
-			enable_prelink = dim_get_pre_link();
-#endif
-			vd_print(dev->index, PRINT_OTHER,
-				"di_vf->type = 0x%x, di_vf->org = 0x%x, enable_prelink = %d\n",
-				di_vf->type,
-				di_vf->type_original,
-				enable_prelink);
-			if (!need_dw ||
-			    (need_dw && di_vf->width != 0 &&
-				di_vf->canvas0_config[0].phy_addr != 0 &&
-				((!dec_is_i && !enable_prelink) || dec_is_i))) {
-				vd_print(dev->index, PRINT_OTHER,
-					"use di vf\n");
-				/* link uvm vf into di_vf->vf_ext */
-				if (!di_vf->vf_ext)
-					di_vf->vf_ext = vf;
-				/* link uvm vf into vf->uvm_vf */
-				di_vf->uvm_vf = vf;
-				vf = di_vf;
-			}
-		}
-		if (vf->frame_index == 0 && vf->index_disp != 0)
-			vf->frame_index = vf->index_disp;
-
-		if (dma_has_di_vf)
-			uvm_put_hook_mod(dmabuf, VF_PROCESS_DI);
-		dmabuf_put_vframe((struct dma_buf *)(file_vf->private_data));
-
-	} else {
-		vd_print(dev->index, PRINT_OTHER, "vf is from v4lvideo\n");
-		file_private_data = vc_get_file_private(dev, file_vf);
-		if (!file_private_data) {
-			vd_print(dev->index, PRINT_ERROR,
-				 "invalid fd: no uvm, no v4lvideo!!\n");
-		} else {
-			vf = &file_private_data->vf;
-			if (need_dw && (vf->flag & VFRAME_FLAG_DOUBLE_FRAM) && vf->vf_ext) {
-				if (vf->width == 0 ||
-					vf->canvas0_config[0].phy_addr == 0 ||
-					vf_is_pre_link(vf)) {
-					vf = vf->vf_ext;
-					vd_print(dev->index, PRINT_OTHER, "use dec vf.\n");
-				}
-			}
-		}
-	}
-	return vf;
-}
-
 static struct vframe_s *vd_get_vf_from_buf(struct videodisplay_dev *dev, struct dma_buf *buf)
 {
 	struct vframe_s *vf = NULL;
@@ -1941,15 +1782,19 @@ static void vframe_do_mosaic_22(struct videodisplay_dev *dev,
 	struct vframe_s *mosaic_vf = NULL;
 	struct vframe_s *vf_ext = NULL;
 	struct frames_info_t *frames_info = NULL;
-	struct file *file_vf = NULL;
-	int i;
+	int i, ready_count;
 	bool is_dec_vf = false, is_v4l_vf = false;
 	struct video_composer_private *vc_private;
 	struct frame_info_t *frame_info = NULL;
-	u32 pic_w;
-	u32 pic_h;
+	u32 pic_w, pic_h;
 
 	if (IS_ERR_OR_NULL(dev) || IS_ERR_OR_NULL(received_frames)) {
+		vd_print(dev->index, PRINT_ERROR, "%s: invalid param.\n", __func__);
+		return;
+	}
+
+	frames_info = &received_frames->frames_info;
+	if (!frames_info || frames_info->frame_count != 4) {
 		vd_print(dev->index, PRINT_ERROR, "%s: invalid param.\n", __func__);
 		return;
 	}
@@ -1963,11 +1808,6 @@ static void vframe_do_mosaic_22(struct videodisplay_dev *dev,
 	vf = &vd_prepare->dst_frame;
 	memset(vf, 0, sizeof(struct vframe_s));
 
-	if (!kfifo_get(&dev->receive_q, &received_frames)) {
-		vd_print(dev->index, PRINT_ERROR, "com: get failed\n");
-		return;
-	}
-
 	vc_private = vd_private_q_pop(dev);
 	if (!vc_private) {
 		vd_print(dev->index, PRINT_ERROR, "%s: get vc_private failed.\n", __func__);
@@ -1977,29 +1817,32 @@ static void vframe_do_mosaic_22(struct videodisplay_dev *dev,
 	vc_private->flag |= VC_FLAG_MOSAIC_22;
 	vf->vc_private = vc_private;
 
-	frames_info = &received_frames->frames_info;
-
 	for (i = 0; i < 4; i++) {
 		frame_info = &frames_info->frame_info[i];
+		if (i > 0) {
+			if (video_wait_dma_fence(dev, frame_info->input_fence) == 0)
+				continue;
+		}
+
+		get_dma_buf(frame_info->dmabuf[0]);
+		if (frame_info->dmabuf[1])
+			get_dma_buf(frame_info->dmabuf[1]);
+
 		scr_vf = NULL;
-		file_vf = received_frames->file_vf[i];
-		is_dec_vf = is_valid_mod_type(file_vf->private_data, VF_SRC_DECODER);
-		is_v4l_vf = is_valid_mod_type(file_vf->private_data, VF_PROCESS_V4LVIDEO);
+		is_dec_vf = is_valid_mod_type(frame_info->dmabuf[0], VF_SRC_DECODER);
+		is_v4l_vf = is_valid_mod_type(frame_info->dmabuf[0], VF_PROCESS_V4LVIDEO);
 
 		if (is_dec_vf || is_v4l_vf) {
-			vd_print(dev->index, PRINT_OTHER, "%s dma buffer is vf\n", __func__);
-			scr_vf = get_vf_from_file(dev, file_vf, false);
-			if (!scr_vf) {
-				vd_print(dev->index, PRINT_ERROR, "get vf NULL\n");
-				continue;
-			}
-		} else {
-			vd_print(dev->index, PRINT_ERROR, "%s dma buffer not vf\n", __func__);
+			vd_print(dev->index, PRINT_MOSAIC, "%s standard vf.\n", __func__);
+			scr_vf = vd_get_vf_from_buf(dev, frame_info->dmabuf[0]);
 		}
 
 		if (!scr_vf) {
 			vd_print(dev->index, PRINT_ERROR, "%s:no vf\n", __func__);
-			return;
+			dma_buf_put(frame_info->dmabuf[0]);
+			if (frame_info->dmabuf[1])
+				dma_buf_put(frame_info->dmabuf[1]);
+			continue;
 		}
 		vc_private->mosaic_src_vf[i] = scr_vf;
 		vc_private->mosaic_dst_vf[i] = *scr_vf;
@@ -2025,7 +1868,8 @@ static void vframe_do_mosaic_22(struct videodisplay_dev *dev,
 		mosaic_vf->crop[3] = pic_w - frame_info->crop_w - frame_info->crop_x;
 
 		mosaic_vf->zorder = frame_info->zorder;
-		mosaic_vf->file_vf = file_vf;
+		mosaic_vf->file_vf = (struct file *)frame_info->dmabuf[0];
+		mosaic_vf->file_vf_ext = (struct file *)frame_info->dmabuf[1];
 
 		if (mosaic_vf->flag & VFRAME_FLAG_DOUBLE_FRAM) {
 			vf_ext = mosaic_vf->vf_ext;
@@ -2045,7 +1889,11 @@ static void vframe_do_mosaic_22(struct videodisplay_dev *dev,
 				vd_print(dev->index, PRINT_ERROR, "vf_ext is null\n");
 			}
 		}
+
+		vd_prepare->release_fence[i] = frame_info->release_fence;
 	}
+
+	vf->vc_private->present_fence = frames_info->frame_info[0].present_fence;
 
 	vf->flag |= VFRAME_FLAG_VIDEO_COMPOSER
 		| VFRAME_FLAG_VIDEO_COMPOSER_BYPASS;
@@ -2073,8 +1921,7 @@ static void vframe_do_mosaic_22(struct videodisplay_dev *dev,
 	vf->width = dev->vinfo_w;
 	vf->height = dev->vinfo_h;
 
-	vd_print(dev->index, PRINT_DEWARP,
-			 "composer:vf_w: %d, vf_h: %d\n", vf->width, vf->height);
+	vd_print(dev->index, PRINT_MOSAIC, "mosaic: vf_w: %d, vf_h: %d\n", vf->width, vf->height);
 
 	vf->canvas0_config[0].phy_addr = 0;
 	vf->canvas0_config[0].width = dev->vinfo_w;
@@ -2094,6 +1941,10 @@ static void vframe_do_mosaic_22(struct videodisplay_dev *dev,
 	if (!kfifo_put(&dev->ready_q, (const struct vframe_s *)vf))
 		vd_print(dev->index, PRINT_ERROR, "ready_q is full\n");
 
+	ready_count = kfifo_len(&dev->ready_q);
+	vd_print(dev->index, PRINT_QUEUE_STATUS,
+		"%s: ready_q count is %d.\n",
+		__func__, ready_count);
 	atomic_set(&received_frames->on_use, false);
 	dev->last_file = NULL;
 }
@@ -2135,20 +1986,6 @@ static void empty_ready_queue(struct videodisplay_dev *dev)
 	}
 }
 
-static bool check_vf_has_afbc(struct videodisplay_dev *dev, struct file *file_vf)
-{
-	struct vframe_s *vf = NULL;
-
-	vf = get_vf_from_file(dev, file_vf, false);
-	if (!vf)
-		return false;
-
-	if (vf->type & VIDTYPE_COMPRESS)
-		return true;
-
-	return false;
-}
-
 static bool check_mosaic_22(struct videodisplay_dev *dev,
 				struct received_frames_t *received_frames)
 {
@@ -2158,6 +1995,7 @@ static bool check_mosaic_22(struct videodisplay_dev *dev,
 	int i = 0;
 	struct frames_info_t *f = &received_frames->frames_info;
 	struct frame_info_t *frame_info;
+	struct vframe_s *vf = NULL;
 	int half_w;
 	int half_h;
 
@@ -2179,26 +2017,32 @@ static bool check_mosaic_22(struct videodisplay_dev *dev,
 	if (dev->vinfo_w == 0 || dev->vinfo_h == 0)
 		return false;
 
+	if (get_cpu_type() == MESON_CPU_MAJOR_ID_T6X && f->frame_count == 4 && dev->index == 0) {
+		vd_print(dev->index, PRINT_MOSAIC, "T6X check mosaic ok.\n");
+		return true;
+	}
+
 	half_w = dev->vinfo_w >> 1;
 	half_h = dev->vinfo_h >> 1;
 
+	/*check all w h <= 1/2 vinfo*/
 	for (i = 0; i < 4; i++) {
 		frame_info = &f->frame_info[i];
-		vd_print(dev->index, PRINT_AXIS,
+		vd_print(dev->index, PRINT_MOSAIC,
 			"check mosaic: i=%d: %d %d %d %d\n",
 			i,
 			frame_info->dst_x,
 			frame_info->dst_y,
 			frame_info->dst_w,
 			frame_info->dst_h);
-	}
-
-	/*check all w h <= 1/2 vinfo*/
-	for (i = 0; i < 4; i++) {
-		if (f->frame_info[i].dst_w > half_w || f->frame_info[i].dst_h > half_h)
+		if (frame_info->dst_w > half_w || frame_info->dst_h > half_h)
 			return false;
-		if (!check_vf_has_afbc(dev, received_frames->file_vf[i])) {
-			vd_print(dev->index, PRINT_AXIS, "vf has no afbc\n");
+
+		vf = vd_get_vf_from_buf(dev, frame_info->dmabuf[0]);
+		if (vf && vf->type & VIDTYPE_COMPRESS) {
+			vd_print(dev->index, PRINT_MOSAIC, "vf has afbc\n");
+		} else {
+			vd_print(dev->index, PRINT_MOSAIC, "vf has no afbc\n");
 			return false;
 		}
 	}
@@ -2242,7 +2086,7 @@ static bool check_mosaic_22(struct videodisplay_dev *dev,
 	if ((frame_info->dst_x - half_w) % 8 != 0)
 		return false;
 
-	vd_print(dev->index, PRINT_AXIS, "check mosaic ok\n");
+	vd_print(dev->index, PRINT_MOSAIC, "check mosaic ok\n");
 
 	return true;
 }
@@ -2333,14 +2177,14 @@ static bool set_vf_lcevc_data(struct videodisplay_dev *dev,
 		| VFRAME_FLAG_VIDEO_COMPOSER_BYPASS;
 
 	if (lcevc_data->frame_type == LCEVC_RESIDUAL_Y10BIT_PACKED) {
-		vd_print(dev->index, PRINT_INDEX_DISP, "get Residual data type: Y10bitPacked\n");
+		vd_print(dev->index, PRINT_LCEVC, "get Residual data type: Y10bitPacked\n");
 		enhance_vf->type = VIDTYPE_VIU_FIELD
 			| VIDTYPE_VIU_444
 			| VIDTYPE_VIU_SINGLE_PLANE;
 		enhance_vf->type_ext |= VIDTYPE_EXT_LUMA_ONLY;
 		enhance_vf->bitdepth = BITDEPTH_Y10;
 	} else if (lcevc_data->frame_type == LCEVC_RESIDUAL_UYVY10BIT_PACKED) {
-		vd_print(dev->index, PRINT_INDEX_DISP, "get Residual data type: UYVY10bitPacked\n");
+		vd_print(dev->index, PRINT_LCEVC, "get Residual data type: UYVY10bitPacked\n");
 		enhance_vf->type = VIDTYPE_VIU_FIELD |
 			VIDTYPE_VIU_422 |
 			VIDTYPE_VIU_SINGLE_PLANE;
@@ -2349,7 +2193,7 @@ static bool set_vf_lcevc_data(struct videodisplay_dev *dev,
 			BITDEPTH_V10 |
 			FULL_PACK_422_MODE;
 	} else {
-		vd_print(dev->index, PRINT_INDEX_DISP,
+		vd_print(dev->index, PRINT_LCEVC,
 			"get unknown Residual data type: %d\n",
 			lcevc_data->frame_type);
 		return false;
@@ -2357,15 +2201,15 @@ static bool set_vf_lcevc_data(struct videodisplay_dev *dev,
 
 	memcpy(&enhance_vf->scaler_coeff, &lcevc_data->upsample_kernel, sizeof(struct vf_lcevc_t));
 	len = enhance_vf->scaler_coeff.len;
-	vd_print(dev->index, PRINT_INDEX_DISP, "task: coeff len:%d", len);
+	vd_print(dev->index, PRINT_LCEVC, "task: coeff len:%d", len);
 	for (i = 0; i < len; i++) {
-		vd_print(dev->index, PRINT_INDEX_DISP,
+		vd_print(dev->index, PRINT_LCEVC,
 				"task: coeff[%d] %d %d\n",
 				i,
 				enhance_vf->scaler_coeff.k[0][i],
 				enhance_vf->scaler_coeff.k[1][i]);
 	}
-	vd_print(dev->index, PRINT_INDEX_DISP,
+	vd_print(dev->index, PRINT_LCEVC,
 		"task: enhance_vf width:%d, height:%d, enhance_vf yuv addr:%px\n",
 		enhance_vf->width,
 		enhance_vf->height,
@@ -2385,6 +2229,23 @@ static bool detect_vf_usage(struct videodisplay_dev *dev,
 	struct frame_info_t *frame_info = NULL;
 	bool is_dec_vf = false, is_v4l_vf = false;
 
+	frames_info = &received_frames->frames_info;
+	num = frames_info->layer_index;
+	frame_info = &frames_info->frame_info[num];
+
+	detect_vf_type(frame_info, &is_dec_vf, &is_v4l_vf);
+	if (is_dec_vf || is_v4l_vf) {
+		vf = vd_get_vf_from_buf(dev, frame_info->dmabuf[0]);
+		if (!vf) {
+			vd_print(dev->index, PRINT_ERROR, "get NULL vf!!\n");
+			return false;
+		}
+		if (dev->last_vf_from_dpss && !(vf->dpss_flg & 0x40))
+			vf->dpss_flg |= 0x08;
+		else if (!(vf->dpss_flg & 0x08))
+			vf->dpss_flg |= 0x10;
+	}
+
 	count = received_frames->frames_info.frame_count;
 	if (count == 1) {
 		if ((dev->index == 0 && force_composer) || (dev->index == 1 && force_composer_pip))
@@ -2399,6 +2260,40 @@ static bool detect_vf_usage(struct videodisplay_dev *dev,
 		} else {
 			dev->need_rotate = false;
 		}
+
+		if (vf && (vf->type & VIDTYPE_DI_PW || vf->di_flag & DI_FLAG_DI_PVPPLINK)) {
+			vd_print(dev->index, PRINT_OTHER, "di_vf=%px type_ext=%x.\n",
+				vf, vf->type_ext);
+			if (vf->type_ext & VIDTYPE_EXT_DI_DO_ROTATE) {
+				*need_composer_ptr = false;
+				dev->need_rotate = false;
+				vd_print(dev->index, PRINT_OTHER, "di already do rotate.\n");
+			}
+		}
+
+		if (dev->output_duration >= 240 && dev->vinfo_w > 1920 && !*need_composer_ptr) {
+			if (vf && (vf->flag & VFRAME_FLAG_GAME_MODE)) {
+				vd_print(dev->index, PRINT_OTHER, "game mode no need scalerdown\n");
+				return true;
+			}
+			vd_print(dev->index, PRINT_AXIS, "fps > 240, need composer.\n");
+			if (is_dec_vf || is_v4l_vf) {
+				vd_print(dev->index, PRINT_OTHER,
+					"%s vf_height:%d vf_com_height:%d\n",
+					__func__,
+					vf->height,
+					vf->compHeight);
+				if (vf->height > 1088 || vf->compHeight > 1088)
+					*need_composer_ptr = true;
+			} else {
+				vd_print(dev->index, PRINT_OTHER,
+					"%s: frame_info->height:%d.\n",
+					 __func__,
+					 frame_info->buffer_h);
+				if (frame_info->buffer_h > 1088)
+					*need_composer_ptr = true;
+			}
+		}
 	} else {
 		dev->need_rotate = false;
 		if (check_mosaic_22(dev, received_frames)) {
@@ -2406,60 +2301,15 @@ static bool detect_vf_usage(struct videodisplay_dev *dev,
 			*mosaic_22_ptr = true;
 		} else {
 			*need_composer_ptr = true;
+			*mosaic_22_ptr = false;
 		}
 	}
 
-	frames_info = &received_frames->frames_info;
-	num = frames_info->layer_index;
-	frame_info = &frames_info->frame_info[num];
-	detect_vf_type(frame_info, &is_dec_vf, &is_v4l_vf);
-	if (is_dec_vf || is_v4l_vf) {
-		vf = vd_get_vf_from_buf(dev, frame_info->dmabuf[0]);
-		if (!vf) {
-			vd_print(dev->index, PRINT_ERROR, "get NULL vf!!\n");
-			return false;
-		}
-		if (dev->last_vf_from_dpss && !(vf->dpss_flg & 0x40))
-			vf->dpss_flg |= 0x08;
-		else if (!(vf->dpss_flg & 0x08))
-			vf->dpss_flg |= 0x10;
-	}
-	if (vf && (vf->type & VIDTYPE_DI_PW || vf->di_flag & DI_FLAG_DI_PVPPLINK)) {
-		vd_print(dev->index, PRINT_OTHER, "di_vf=%px type_ext=%x.\n", vf, vf->type_ext);
-		if (vf->type_ext & VIDTYPE_EXT_DI_DO_ROTATE && count == 1) {
-			*need_composer_ptr = false;
-			dev->need_rotate = false;
-			vd_print(dev->index, PRINT_OTHER, "di already do rotate, vc needn't do.\n");
-		}
-	}
-	if (dev->output_duration >= 240 && dev->vinfo_w > 1920 && !*need_composer_ptr) {
-		if (vf && (vf->flag & VFRAME_FLAG_GAME_MODE)) {
-			vd_print(dev->index, PRINT_OTHER, "game mode no need force composer.\n");
-			return true;
-		}
-		vd_print(dev->index, PRINT_AXIS, "fps > 240, need composer.\n");
-		if (is_dec_vf || is_v4l_vf) {
-			vd_print(dev->index, PRINT_OTHER,
-				"%s vf_height:%d vf_com_height:%d\n",
-				__func__,
-				vf->height,
-				vf->compHeight);
-			if (vf->height > 1088 || vf->compHeight > 1088)
-				*need_composer_ptr = true;
-		} else {
-			vd_print(dev->index, PRINT_OTHER,
-				"%s: frame_info->height:%d.\n",
-				 __func__,
-				 frame_info->buffer_h);
-			if (frame_info->buffer_h > 1088)
-				*need_composer_ptr = true;
-		}
-	}
-
-	if (!vd_composer_en) {
-		*need_composer_ptr = false;
+	if (vd_composer_en) {
+		*need_composer_ptr = true;
 		*mosaic_22_ptr = false;
 	}
+
 	return true;
 }
 
@@ -3636,14 +3486,14 @@ static void video_wait_aiface_ready(struct videodisplay_dev *dev,
 			aiface_info->nn_status == NN_START_DOING)) {
 			usleep_range(2000, 3000);
 			wait_count++;
-			vd_print(dev->index, PRINT_PATTERN | PRINT_AIFACE,
+			vd_print(dev->index, PRINT_AIFACE,
 				"aiface wait count %d, frame_index=%d, nn_status=%d\n",
 				wait_count, frame_index, aiface_info->nn_status);
 		} else {
 			break;
 		}
 	}
-	vd_print(dev->index, PRINT_PATTERN | PRINT_AIFACE,
+	vd_print(dev->index, PRINT_AIFACE,
 		 "aiface wait %dms, frame_index=%d, nn_status=%d\n",
 		 2 * wait_count, frame_index, aiface_info->nn_status);
 }
@@ -3927,7 +3777,7 @@ static void vframe_display(struct videodisplay_dev *dev,
 			dev->drop_org_i_count = 0;
 			vd_prepare->src_frame = &vd_prepare->dst_frame;
 		}
-		vd_prepare->release_fence = frame_info->release_fence;
+		vd_prepare->release_fence[0] = frame_info->release_fence;
 		dev->vd_prepare_last = vd_prepare;
 	}
 
@@ -4040,7 +3890,7 @@ static void vframe_display(struct videodisplay_dev *dev,
 		vf->repeat_count++;
 		ready_count = kfifo_len(&dev->ready_q);
 		atomic_set(&received_frames->on_use, false);
-		vd_print(dev->index, PRINT_OTHER,
+		vd_print(dev->index, PRINT_INFO,
 			"%s: repeat frame, repeat_count is %d, ready_q count is %d.\n",
 			__func__,
 			vf->repeat_count,
@@ -4051,7 +3901,7 @@ static void vframe_display(struct videodisplay_dev *dev,
 	/* copy to uvm vf */
 	vf_ext = vf->uvm_vf;
 	if (vf_ext) {
-		vd_print(dev->index, PRINT_OTHER, "%s: config vf_ext.\n", __func__);
+		vd_print(dev->index, PRINT_AXIS, "%s: config vf_ext.\n", __func__);
 		vf_ext->axis[0] = vf->axis[0];
 		vf_ext->axis[1] = vf->axis[1];
 		vf_ext->axis[2] = vf->axis[2];
@@ -4235,7 +4085,7 @@ static void vframe_display(struct videodisplay_dev *dev,
 	}
 
 	ready_count = kfifo_len(&dev->ready_q);
-	vd_print(dev->index, PRINT_OTHER, "%s: ready_q count is %d.\n", __func__, ready_count);
+	vd_print(dev->index, PRINT_INFO, "%s: ready_q count is %d.\n", __func__, ready_count);
 	atomic_set(&received_frames->on_use, false);
 
 	if ((low_latency_en || (is_dec_vf && vf->flag & VFRAME_FLAG_GAME_MODE)) && dev->index == 0)
@@ -4249,6 +4099,7 @@ static void video_display_task(struct videodisplay_dev *dev)
 	struct received_frames_t *received_frames = NULL;
 	bool need_composer = false;
 	bool do_mosaic_22 = false;
+	int i = 0;
 
 	if (!kfifo_peek(&dev->receive_q, &received_frames)) {
 		vd_print(dev->index, PRINT_ERROR, "%s: receive_q is NULL.\n", __func__);
@@ -4265,22 +4116,26 @@ static void video_display_task(struct videodisplay_dev *dev)
 		return;
 	}
 
-	vd_print(dev->index, PRINT_OTHER,
-		"%s:frames_num=%lld, is_drm=%d, is_tvp=%d.\n",
+	vd_print(dev->index, PRINT_INFO,
+		"%s:count:%d, drm:%d, tvp:%d.\n",
 		__func__,
-		received_frames->frames_num,
+		received_frames->frames_info.frame_count,
 		received_frames->is_drm,
 		received_frames->is_tvp);
+
+	for (i = 0; i < received_frames->frames_info.frame_count; i++)
+		vd_print(dev->index, PRINT_INFO,
+			"%s:dmabuf:%px %px, fence:input %px, release:%px, present:%px.\n",
+			__func__,
+			received_frames->frames_info.frame_info[i].dmabuf[0],
+			received_frames->frames_info.frame_info[i].dmabuf[1],
+			received_frames->frames_info.frame_info[i].input_fence,
+			received_frames->frames_info.frame_info[i].release_fence,
+			received_frames->frames_info.frame_info[i].present_fence);
+
 	dev->is_drm_enable = received_frames->is_drm;
 	num = received_frames->frames_info.layer_index;
 	fence_file = received_frames->frames_info.frame_info[num].input_fence;
-	vd_print(dev->index, PRINT_OTHER,
-		"%s:dmabuf:%px %px, input_fence:%px, release_fence:%px.\n",
-		__func__,
-		received_frames->frames_info.frame_info[num].dmabuf[0],
-		received_frames->frames_info.frame_info[num].dmabuf[1],
-		received_frames->frames_info.frame_info[num].input_fence,
-		received_frames->frames_info.frame_info[num].release_fence);
 
 	if (video_wait_dma_fence(dev, fence_file) == 0)
 		return;
@@ -4290,12 +4145,16 @@ static void video_display_task(struct videodisplay_dev *dev)
 		return;
 	}
 
-	if (do_mosaic_22)
+	if (do_mosaic_22) {
+		vd_print(dev->index, PRINT_INFO, "task: do mosaic.\n");
 		vframe_do_mosaic_22(dev, received_frames);
-	else if (need_composer)
+	} else if (need_composer) {
+		vd_print(dev->index, PRINT_INFO, "task: do composer.\n");
 		vframe_composer(dev, received_frames);
-	else
+	} else {
+		vd_print(dev->index, PRINT_INFO, "task: do display.\n");
 		vframe_display(dev, received_frames);
+	}
 }
 
 static void video_display_wait_event(struct videodisplay_dev *dev)
@@ -4522,6 +4381,7 @@ static struct vframe_s *vd_vf_peek(void *op_arg)
 	time2 = vsync_time[dev->index];
 
 	if (kfifo_peek(&dev->ready_q, &vf)) {
+		vd_print(dev->index, PRINT_INFO, "peek: check need peek.\n");
 		frc_delay = get_playback_delay_duration();
 		if (dev->last_frc_delay != frc_delay &&
 			mediasync_callback &&
@@ -4559,7 +4419,7 @@ static struct vframe_s *vd_vf_peek(void *op_arg)
 
 		if (vf->vc_private && total_delay_vsync > 0) {
 			vsync_index = vf->vc_private->vsync_index;
-			vd_print(dev->index, PRINT_OTHER,
+			vd_print(dev->index, PRINT_INFO,
 				"peek: vsync_index =%d, delay_count=%d, vsync_count=%d\n",
 				vsync_index, total_delay_vsync,
 				vsync_count[dev->index]);
@@ -4568,7 +4428,7 @@ static struct vframe_s *vd_vf_peek(void *op_arg)
 				vsync_index < vsync_count[dev->index])
 				return NULL;
 		} else {
-			vd_print(dev->index, PRINT_OTHER, "peek: vf->vc_private is NULL\n");
+			vd_print(dev->index, PRINT_INFO, "peek: vf->vc_private is NULL\n");
 		}
 
 		if ((vf->flag & VFRAME_FLAG_GAME_MODE) && vd_vf_is_tvin(vf) &&
@@ -4633,7 +4493,7 @@ static struct vframe_s *vd_vf_peek(void *op_arg)
 		if (get_count[dev->index] > 0 &&
 			!(vf->flag & VFRAME_FLAG_GAME_MODE)) {
 			interval_time = abs(time_vsync - vf->pts_us64);
-			vd_print(dev->index, PRINT_PERFORMANCE,
+			vd_print(dev->index, PRINT_FENCE,
 				 "time_vsync=%lld, vf->pts_us64=%lld\n",
 				 time_vsync, vf->pts_us64);
 			//TODO
@@ -4733,18 +4593,20 @@ static struct vframe_s *vd_vf_peek(void *op_arg)
 
 		return videocomposer_vf_peek(op_arg);
 	} else {
+		vd_print(dev->index, PRINT_INFO, "peek: ready_q is empty.\n");
 		return NULL;
 	}
 }
 
 static void vd_vf_put(struct vframe_s *vf, void *op_arg)
 {
-	struct file *file_vf;
+	struct file *file_vf[4] = {NULL};
+	struct file *file_vf_ext[4] = {NULL};
 	struct vframe_s *display_vf = vf;
 	struct videodisplay_dev *dev = (struct videodisplay_dev *)op_arg;
-	struct vd_prepare_s *vd_prepare_tmp;
+	struct vd_prepare_s *vd_prepare = NULL;
 	struct mbp_buffer_info_t *mpb_buf = NULL;
-	bool enable_prelink = false;
+	bool enable_prelink = false, is_mosaic_22 = false;
 	int i, repeat_count;
 #ifdef CONFIG_AMLOGIC_MEDIA_PROXY
 	struct timespec64 ts;
@@ -4774,7 +4636,7 @@ static void vd_vf_put(struct vframe_s *vf, void *op_arg)
 		vf->rendered = display_vf->rendered;
 	}
 
-	vd_print(dev->index, PRINT_OTHER,
+	vd_print(dev->index, PRINT_INFO,
 		"%s: prelink_en=%d, vf=%px(%px), frame_index=%d, vf_type=0x%x, vf_flag=0x%x, dpss_flg:%x, vf->timestamp: %lld.\n",
 		__func__,
 		enable_prelink,
@@ -4815,32 +4677,30 @@ static void vd_vf_put(struct vframe_s *vf, void *op_arg)
 	ATRACE_COUNTER("video_composer_put_vf_timestamp", div_u64(vf->timestamp, 1000000000));
 	ATRACE_COUNTER("video_composer_put_vf_timestamp", 0);
 #endif
+	is_mosaic_22 = vf->type_ext & VIDTYPE_EXT_MOSAIC_22;
+
 	if (dev->is_drm_enable || dev->is_mbd) {
 		if (vf->flag & VFRAME_FLAG_FAKE_FRAME) {
 			vd_print(dev->index, PRINT_OTHER, "put: fake frame\n");
 			return;
 		}
 
-		vd_prepare_tmp = container_of(vf, struct vd_prepare_s, dst_frame);
-		if (IS_ERR_OR_NULL(vd_prepare_tmp)) {
+		vd_prepare = container_of(vf, struct vd_prepare_s, dst_frame);
+		if (IS_ERR_OR_NULL(vd_prepare)) {
 			vd_print(dev->index, PRINT_ERROR, "%s: prepare is NULL.\n", __func__);
 			return;
 		}
 
-		file_vf = vf->file_vf;
-		if (!file_vf)
-			vd_print(dev->index, PRINT_ERROR, "put: file error!!!\n");
-
 		vf_pop_display_q(dev, display_vf);
 
 		if (vf->type_ext & VIDTYPE_EXT_LCEVC) {
-			vd_print(dev->index, PRINT_OTHER, "put enhance vf:%px\n", vf->enhance_vf);
+			vd_print(dev->index, PRINT_LCEVC, "put enhance vf:%px\n", vf->enhance_vf);
 			if (!kfifo_put(&dev->free_q, vf->enhance_vf))
 				vd_print(dev->index, PRINT_ERROR, "put free_q is full\n");
 		}
 
 		if (vf->flag & VFRAME_FLAG_VIDEO_COMPOSER_DMA) {
-			mpb_buf = (struct mbp_buffer_info_t *)file_vf;
+			mpb_buf = (struct mbp_buffer_info_t *)vf->file_vf;
 			if (mpb_buf && vf->vc_private) {
 				vf->vc_private->unlock_buffer_cb(mpb_buf);
 				vd_private_q_recycle(dev, vf->vc_private);
@@ -4850,36 +4710,77 @@ static void vd_vf_put(struct vframe_s *vf, void *op_arg)
 			} else {
 				vd_print(dev->index, PRINT_ERROR, "put dma buffer failed.\n");
 			}
+		} else if (is_mosaic_22) {
+			vd_print(dev->index, PRINT_FENCE | PRINT_MOSAIC,
+				"%s: frame_index=%d, mosaic mode.\n",
+				__func__,
+				vf->frame_index);
+
+			if (!vf->vc_private) {
+				vd_print(dev->index, PRINT_ERROR, "mosaic no private.\n");
+				return;
+			}
+
+			for (i = 0; i < 4; i++) {
+				if (!vf->vc_private->mosaic_vf[i]) {
+					vd_print(dev->index, PRINT_ERROR, "mosaic_vf is NULL.\n");
+					break;
+				}
+
+				file_vf[i] = vf->vc_private->mosaic_vf[i]->file_vf;
+				file_vf_ext[i] = vf->vc_private->mosaic_vf[i]->file_vf_ext;
+			}
+
+			vd_private_q_recycle(dev, vf->vc_private);
+			vf->vc_private = NULL;
+
+			for (i = 0; i < 4; i++) {
+				vd_print(dev->index, PRINT_MOSAIC, "put file: %px %px.\n",
+					file_vf[i], file_vf_ext[i]);
+				if (file_vf[i])
+					dma_buf_put((struct dma_buf *)file_vf[i]);
+				if (file_vf_ext[i])
+					dma_buf_put((struct dma_buf *)file_vf_ext[i]);
+
+				vd_print(dev->index, PRINT_MOSAIC, "put fence: %px %px.\n",
+					vd_prepare->release_fence[i],
+					vd_prepare->release_fence[i]);
+				if (vd_prepare->release_fence[i])
+					dma_fence_signal(vd_prepare->release_fence[i]);
+				if (vd_prepare->release_fence[i])
+					dma_fence_put(vd_prepare->release_fence[i]);
+				total_put_count++;
+				dev->fput_count++;
+			}
 		} else {
-			vd_print(dev->index, PRINT_FENCE | PRINT_PATTERN,
+			vd_print(dev->index, PRINT_FENCE | PRINT_INFO,
 				"%s: frame_index=%d, release_fence = %px, repeat_count=%d.\n",
 				__func__,
 				vf->frame_index,
-				vd_prepare_tmp->release_fence,
+				vd_prepare->release_fence[0],
 				repeat_count);
 			if (vf->vc_private) {
 				vd_private_q_recycle(dev, vf->vc_private);
 				vf->vc_private = NULL;
 			}
 			for (i = 0; i <= repeat_count; i++) {
-				dma_buf_put((struct dma_buf *)file_vf);
+				dma_buf_put((struct dma_buf *)vf->file_vf);
 				if (vf->file_vf_ext)
 					dma_buf_put((struct dma_buf *)vf->file_vf_ext);
-				dma_fence_signal(vd_prepare_tmp->release_fence);
-				dma_fence_put(vd_prepare_tmp->release_fence);
+				dma_fence_signal(vd_prepare->release_fence[0]);
+				dma_fence_put(vd_prepare->release_fence[0]);
 				dev->fput_count++;
 				total_put_count++;
 			}
 		}
-
 		//all the vframe param used must beforce fence release
-		vd_prepare_data_q_put(dev, vd_prepare_tmp);
+		vd_prepare_data_q_put(dev, vd_prepare);
 	} else {
 		vf_pop_display_q(dev, display_vf);
 		videocomposer_vf_put(vf, op_arg);
 	}
 
-	vd_print(dev->index, PRINT_FENCE, "put end, put_count=%lld.\n", dev->fput_count);
+	vd_print(dev->index, PRINT_INFO, "put end, put_count=%lld.\n", dev->fput_count);
 }
 
 static struct vframe_s *vd_vf_get(void *op_arg)
@@ -4899,6 +4800,8 @@ static struct vframe_s *vd_vf_get(void *op_arg)
 			vd_print(dev->index, PRINT_ERROR, "%s: vf is NULL.", __func__);
 			return NULL;
 		}
+
+		vd_print(dev->index, PRINT_INFO, "get: check need get vf from ready_q.\n");
 
 		if (vf->flag & VFRAME_FLAG_FAKE_FRAME) {
 			vd_print(dev->index, PRINT_OTHER, "%s: fake vf.", __func__);
@@ -4949,7 +4852,7 @@ static struct vframe_s *vd_vf_get(void *op_arg)
 			}
 		}
 
-		vd_print(dev->index, PRINT_OTHER | PRINT_PATTERN,
+		vd_print(dev->index, PRINT_INFO,
 			 "get:frame_index=%d, index_disp=%d, get=%d, total_get=%lld, vsync =%d, diff=%d, duration=%d, signal_type=0x%x.\n",
 			 vf->frame_index,
 			 vf->index_disp,
@@ -4995,7 +4898,7 @@ static struct vframe_s *vd_vf_get(void *op_arg)
 			 "get:crop: %d %d %d %d, axis: %d %d %d %d.\n",
 			 vf->crop[0], vf->crop[1], vf->crop[2], vf->crop[3],
 			 vf->axis[0], vf->axis[1], vf->axis[2], vf->axis[3]);
-		vd_print(dev->index, PRINT_DEWARP,
+		vd_print(dev->index, PRINT_OTHER,
 			 "get:canvas_w: %d, canvas_h: %d\n",
 			  vf->canvas0_config[0].width, vf->canvas0_config[0].height);
 
@@ -5035,6 +4938,7 @@ static struct vframe_s *vd_vf_get(void *op_arg)
 			allow_vpp_to_get = 0;
 		return vf;
 	} else {
+		vd_print(dev->index, PRINT_INFO, "get: ready_q no vf.\n");
 		return NULL;
 	}
 }
@@ -5367,7 +5271,7 @@ static int video_display_open(int index, bool is_mbd)
 
 	if (dev->index == 0) {
 		layer_cap = video_get_layer_capability();
-		if (layer_cap & MOSAIC_MODE)
+		if (layer_cap & MOSAIC_MODE || layer_cap & MOSAIC_MODE_V2)
 			dev->support_mosaic = true;
 	}
 
@@ -5439,11 +5343,11 @@ int vd_set_enable(int index, u32 val, bool is_mbd)
 			dev->enable = VIDEO_COMPOSER_ENABLE_NORMAL;
 			ret = video_display_init(dev);
 		} else {
-			vd_print(index, PRINT_OTHER, "%s: not enable, no need set.\n", __func__);
+			vd_print(index, PRINT_INFO, "%s: not enable, no need set.\n", __func__);
 		}
 	} else {
 		if (dev->enable == val) {
-			vd_print(index, PRINT_OTHER, "%s: no need set again.\n", __func__);
+			vd_print(index, PRINT_INFO, "%s: no need set again.\n", __func__);
 			return ret;
 		}
 
@@ -5471,7 +5375,6 @@ int vd_set_frames(int index, struct frames_info_t *frames_info)
 	int num = 0;
 	struct timeval time1, time2;
 	u64 time_us64;
-	int i = 0;
 
 	if (IS_ERR_OR_NULL(frames_info) || IS_ERR_OR_NULL(dev)) {
 		vd_print(index, PRINT_ERROR, "%s: frame_info is NULL.\n", __func__);
@@ -5479,23 +5382,18 @@ int vd_set_frames(int index, struct frames_info_t *frames_info)
 	}
 
 	vd_print(dev->index, PRINT_AXIS, "********src frame param********.\n");
-
-	vd_print(dev->index, PRINT_AXIS,
-		"%s: count:%d, index:%d, z:%d, dmabuf:%px %px, input_fence:%px, release_fence:%px.\n",
+	vd_print(dev->index, PRINT_INFO,
+		"%s: count:%d, index:%d, z:%d, .\n",
 		__func__,
 		frames_info->frame_count,
 		frames_info->layer_index,
-		frames_info->disp_zorder,
-		frames_info->frame_info[index].dmabuf[0],
-		frames_info->frame_info[index].dmabuf[1],
-		frames_info->frame_info[index].input_fence,
-		frames_info->frame_info[index].release_fence);
+		frames_info->disp_zorder);
 
 	vd_print(dev->index, PRINT_AXIS,
-		"%s: buf: addr0:0x%llx, addr1:0x%llx, stride:%d, w:%d, h:%d.\n",
+		"%s: buf: addr0:%px, addr1:%px, stride:%d, w:%d, h:%d.\n",
 		__func__,
-		frames_info->frame_info[index].phy_addr[0],
-		frames_info->frame_info[index].phy_addr[1],
+		frames_info->frame_info[index].dmabuf[0],
+		frames_info->frame_info[index].dmabuf[1],
 		frames_info->frame_info[index].byte_stride,
 		frames_info->frame_info[index].buffer_w,
 		frames_info->frame_info[index].buffer_h);
@@ -5535,17 +5433,10 @@ int vd_set_frames(int index, struct frames_info_t *frames_info)
 	do_gettimeofday(&time2);
 	time_us64 = (u64)1000000 * (time2.tv_sec - time1.tv_sec) + time2.tv_usec - time1.tv_usec;
 
-	dev->received_frames[num].display_recv_times =
-		(u64)time2.tv_sec * 1000 + time2.tv_usec / 1000;
+	dev->received_frames[num].display_recv_times = (u64)time2.tv_sec * 1000 +
+		time2.tv_usec / 1000;
 	dev->received_frames[num].is_drm = true;
-	dev->received_frames[num].frames_num = frames_info->frame_count;
 	dev->received_frames[num].time_us64 = time_us64;
-	for (i = 0; i < frames_info->frame_count; i++) {
-		dev->received_frames[num].file_vf[i] = NULL;
-		dev->received_frames[num].fence_file[i] = NULL;
-		dev->received_frames[num].phy_addr[i] = 0;
-	}
-
 	dev->received_frames[num].frames_info = *frames_info;
 	dev->received_frames[num].vsync_index = vsync_count[index];
 	dev->received_frames[num].is_tvp = false;
@@ -5556,7 +5447,7 @@ int vd_set_frames(int index, struct frames_info_t *frames_info)
 	if (!kfifo_put(&dev->receive_q, &dev->received_frames[num]))
 		vd_print(dev->index, PRINT_ERROR, "%s: put to receive_q fail.\n", __func__);
 
-	vd_print(dev->index, PRINT_OTHER,
+	vd_print(dev->index, PRINT_INFO,
 		"%s: receive_count=%d, receive_q len is %d.\n",
 		__func__,
 		receive_count,

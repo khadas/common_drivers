@@ -71,6 +71,58 @@ int video_display_setframe(int layer_index, struct video_display_frame_info_t *f
 }
 EXPORT_SYMBOL(video_display_setframe);
 
+int video_display_set_multiframe(int layer_index,
+			struct video_display_frame_info_t **frame_info,
+			int num_frame,
+			int flags)
+{
+	int i = 0;
+	struct videodisplay_dev *dev = mdev_get_by_index(layer_index);
+	struct frames_info_t *frames_info;
+
+	if (!dev) {
+		pr_info("videodisplay_setframe: get dev NULL!\n");
+		return -EINVAL;
+	}
+
+	frames_info = &dev->input_frames_info;
+	memset(frames_info, 0, sizeof(*frames_info));
+
+	frames_info->frame_count = num_frame;
+	frames_info->layer_index = layer_index;
+	frames_info->disp_zorder = frame_info[0]->zorder;
+
+	for (i = 0; i < frames_info->frame_count; i++) {
+		frames_info->frame_info[i].dmabuf[0] = frame_info[i]->dmabuf[0];
+		frames_info->frame_info[i].dmabuf[1] = frame_info[i]->dmabuf[1];
+		frames_info->frame_info[i].input_fence = frame_info[i]->input_fence;
+		frames_info->frame_info[i].release_fence = frame_info[i]->release_fence;
+		frames_info->frame_info[i].present_fence = frame_info[i]->present_fence;
+		frames_info->frame_info[i].phy_addr[0] = frame_info[i]->phy_addr[0];
+		frames_info->frame_info[i].phy_addr[1] = frame_info[i]->phy_addr[1];
+		frames_info->frame_info[i].byte_stride = frame_info[i]->byte_stride;
+		frames_info->frame_info[i].buffer_w = frame_info[i]->buffer_w;
+		frames_info->frame_info[i].buffer_h = frame_info[i]->buffer_h;
+		frames_info->frame_info[i].dst_x = frame_info[i]->dst_x;
+		frames_info->frame_info[i].dst_y = frame_info[i]->dst_y;
+		frames_info->frame_info[i].dst_w = frame_info[i]->dst_w;
+		frames_info->frame_info[i].dst_h = frame_info[i]->dst_h;
+		frames_info->frame_info[i].crop_x = frame_info[i]->crop_x;
+		frames_info->frame_info[i].crop_y = frame_info[i]->crop_y;
+		frames_info->frame_info[i].crop_w = frame_info[i]->crop_w;
+		frames_info->frame_info[i].crop_h = frame_info[i]->crop_h;
+		frames_info->frame_info[i].zorder = frame_info[i]->zorder;
+		frames_info->frame_info[i].signal_fmt = frame_info[i]->signal_fmt;
+		frames_info->frame_info[i].type = frame_info[i]->type;
+		frames_info->frame_info[i].bitdepth = frame_info[i]->bitdepth;
+		frames_info->frame_info[i].rotation = frame_info[i]->rotation;
+		frames_info->frame_info[i].private_flag = frame_info[i]->private_flag;
+	}
+
+	return vd_set_frames(layer_index, frames_info);
+}
+EXPORT_SYMBOL(video_display_set_multiframe);
+
 int mbd_video_display_control(int layer_index, int is_enable)
 {
 	return vd_set_enable(layer_index, is_enable, 1);

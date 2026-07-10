@@ -110,13 +110,9 @@ struct videodisplay_port_s {
 struct received_frames_t {
 	atomic_t on_use;
 	struct frames_info_t frames_info;
-	unsigned long long frames_num;
-	struct file *file_vf[MAX_COMPOSER_COUNT];
-	unsigned long phy_addr[MAX_COMPOSER_COUNT];
 	u64 time_us64;
 	u64 display_recv_times;
 	bool is_tvp;
-	struct file *fence_file[MAX_COMPOSER_COUNT];
 	bool is_drm;
 	u32 vsync_index;
 };
@@ -124,7 +120,7 @@ struct received_frames_t {
 struct vd_prepare_s {
 	struct vframe_s *src_frame;
 	struct vframe_s dst_frame;
-	void *release_fence;
+	void *release_fence[4];
 };
 
 struct capability_info_t {

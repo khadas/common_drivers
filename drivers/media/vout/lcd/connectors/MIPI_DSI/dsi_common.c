@@ -747,7 +747,7 @@ void lcd_dsi_power_domain_regist(struct aml_lcd_drv_s *pdrv)
 			return;
 		}
 		link = device_link_add(&pdrv->pdev->dev, dsi_cfg->dsi0_control_pm,
-								DL_FLAG_AUTOREMOVE_CONSUMER);
+								DL_FLAG_STATELESS);
 		if (!link) {
 			LCD_ERR(pdrv, "Failed to link mipi_dsi0 pd");
 			return;

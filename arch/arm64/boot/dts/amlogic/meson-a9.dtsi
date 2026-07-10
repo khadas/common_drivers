@@ -5039,6 +5039,34 @@
 			drive-strength-microamp = <3000>;
 			bias-disable;
 		};
+
+		eth_a_mdio_pins_sleep: group-eth-a-mdio-pins-sleep {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_Z, 0, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_Z, 1, 0)>;
+			input-enable;
+		};
+
+		eth_a_pins_sleep: group-eth-a-pins-sleep {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_Z, 0, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_Z, 1, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_Z, 2, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_Z, 3, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_Z, 4, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_Z, 5, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_Z, 9, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_Z, 10, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_Z, 11, 0)>;
+			input-enable;
+		};
+
+		eth_a_rgmii_pins_sleep: group-eth-a-rgmii-pins-sleep {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_Z, 6, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_Z, 7, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_Z, 8, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_Z, 12, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_Z, 13, 0)>;
+			input-enable;
+		};
 	};
 
 	func-eth-b {
@@ -5064,6 +5092,28 @@
 				 <AML_PINMUX(AMLOGIC_GPIO_A, 13, 7)>;
 			drive-strength-microamp = <3000>;
 			bias-disable;
+		};
+
+		eth_b_pins_sleep: group-eth-b-pins-sleep {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_A, 0, 7)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_A, 1, 7)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_A, 2, 7)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_A, 3, 7)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_A, 4, 7)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_A, 5, 7)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_A, 9, 7)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_A, 10, 7)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_A, 11, 7)>;
+			input-enable;
+		};
+
+		eth_b_rgmii_pins_sleep: group-eth-b-rgmii-pins-sleep {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_A, 6, 7)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_A, 7, 7)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_A, 8, 7)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_A, 12, 7)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_A, 13, 7)>;
+			input-enable;
 		};
 	};
 

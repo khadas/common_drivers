@@ -1631,7 +1631,8 @@
 
 &ethmac_a {
 	pinctrl-0 = <&eth_a_pins>, <&eth_a_rgmii_pins>;
-	pinctrl-names = "default";
+	pinctrl-1 = <&eth_a_pins_sleep>, <&eth_a_rgmii_pins_sleep>;
+	pinctrl-names = "default", "sleep";
 	status = "okay";
 	phy-mode = "rgmii";
 	phy-handle = <&external_phy_a>;
@@ -1649,7 +1650,8 @@
 
 &ethmac_b {
 	pinctrl-0 = <&eth_b_pins>, <&eth_b_rgmii_pins>;
-	pinctrl-names = "default";
+	pinctrl-1 = <&eth_b_pins_sleep>, <&eth_b_rgmii_pins_sleep>;
+	pinctrl-names = "default", "sleep";
 	status = "disabled";
 	phy-mode = "rgmii";
 	phy-handle = <&external_phy_b>;

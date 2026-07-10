@@ -285,12 +285,12 @@ EXPORT_SYMBOL(pvpp_display);
 
 int pvpp_check_vf(struct vframe_s *vfm)
 {
-	if (is_meson_t6w_cpu() || is_meson_t6x_cpu())
+	if (is_meson_t6w_cpu() || is_meson_t6x_cpu() || is_meson_c5_cpu())
 		return -1;
 	if (dil_api && dil_api->pvpp_link_check_vf)
 		return dil_api->pvpp_link_check_vf(vfm);
-	PR_ERR("%s:not attach\n", __func__);
-	return -1;
+	else
+		return -1;
 }
 EXPORT_SYMBOL(pvpp_check_vf);
 

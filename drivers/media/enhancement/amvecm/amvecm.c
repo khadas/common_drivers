@@ -16974,9 +16974,14 @@ void hdr_hist_config_int(void)
 		chip_type_id == chip_t6x)
 		WRITE_VPP_REG(DOLBY_HDR2_HIST_SLC_X_ST_ED_0, 0x20000eff);
 
-	if (chip_type_id == chip_a9)
+	if (chip_type_id == chip_a9) {
 		WRITE_VPP_REG(VD1_HDR2_HIST_SLC_X_ST_ED_0 + addr_offset_vd1,
 			0x20000eff);
+		WRITE_VPP_REG(VD2_HDR2_HIST_SLC_X_ST_ED_0 + addr_offset_vd2,
+			0x20000eff);
+		WRITE_VPP_REG(VD3_HDR2_HIST_SLC_X_ST_ED_0,
+			0x20000eff);
+	}
 
 	if (chip_type_id != chip_t3x) {
 		WRITE_VPP_REG(VD1_HDR2_HIST_CTRL + addr_offset_vd1, default_val);

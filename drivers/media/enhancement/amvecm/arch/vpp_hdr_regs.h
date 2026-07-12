@@ -272,6 +272,20 @@ extern struct am_regs_s r_lut_hdr_sdr_level3;
 #define VD3_HDR2_HIST_V_START_END          0x596f
 #define VD3_OGAIN_LUT1_ADDR_PORT           0x5970
 #define VD3_OGAIN_LUT1_DATA_PORT           0x5971
+#define VD3_HDR2_CGAIN_VIVID               0x5972
+#define VD3_HDR2_GMUT_COMP0                0x5973
+#define VD3_HDR2_GMUT_COMP1                0x5974
+#define VD3_HDR2_GMUT_COMP2                0x5975
+#define VD3_HDR2_GMUT_COMP3                0x5976
+#define VD3_HDR2_GMUT_COMP4                0x5977
+#define VD3_HDR2_GMUT_COMP5                0x5978
+#define VD3_HDR2_GMUT_COMP6                0x5979
+#define VD3_HDR2_GMUT_COMP7                0x597a
+#define VD3_HDR2_GMUT_COMP8                0x597b
+#define VD3_HDR2_HIST_SLC_X_ST_ED_0        0x597c
+#define VD3_HDR2_HIST_SLC_X_ST_ED_1        0x597d
+#define VD3_HDR2_HIST_SLC_X_ST_ED_2        0x597e
+#define VD3_HDR2_HIST_SLC_X_ST_ED_3        0x597f
 
 // end of vd3 part for t7
 // osd1 hdr

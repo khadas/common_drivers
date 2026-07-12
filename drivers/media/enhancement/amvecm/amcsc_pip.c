@@ -1217,8 +1217,9 @@ int hdr_policy_process(struct vinfo_s *vinfo,
 					target_format[vd_path] = BT2100_IPT;
 				}
 			}
-		} else if (vd_path == VD2_PATH &&
-			   is_video_layer_on(VD1_PATH)) {
+		} else if ((vd_path == VD2_PATH ||
+			vd_path == VD3_PATH) &&
+			is_video_layer_on(VD1_PATH)) {
 			/* vd1 on and vd2 follow vd1 output */
 			if (target_format[VD1_PATH] == BT2020_HLG ||
 				   target_format[VD1_PATH] == BT2020_HLG_DYNAMIC) {
@@ -1452,8 +1453,9 @@ int hdr_policy_process(struct vinfo_s *vinfo,
 					target_format[vd_path] = BT2100_IPT;
 				}
 			}
-		} else if (vd_path == VD2_PATH &&
-					is_video_layer_on(VD1_PATH)) {
+		} else if ((vd_path == VD2_PATH ||
+			vd_path == VD3_PATH) &&
+			is_video_layer_on(VD1_PATH)) {
 			/* vd1 on and vd2 follow vd1 output */
 			if (target_format[VD1_PATH] == BT2020_HLG ||
 				target_format[VD1_PATH] == BT2020_HLG_DYNAMIC) {
@@ -3616,11 +3618,12 @@ void video_post_process_a9(struct vframe_s *vf,
 	};
 	enum hdr_type_e gamut_src_format = HDRTYPE_SDR;
 
-	pr_csc(128, "[vp_vd]:path/status/src/index=%d/%d/%d/%d, vd1/2:%s/%s, vpp(%d/%d)\n",
+	pr_csc(128, "[vp_vd]:path/status/src/index=%d/%d/%d/%d, vd1/2/3:%s/%s/%s, vpp(%d/%d)\n",
 		vd_path, get_hdr_module_status(vd_path, vpp_index),
 		cur_source_format[vd_path], vpp_index,
 		is_video_layer_on(VD1_PATH) ? "on" : "off",
 		is_video_layer_on(VD2_PATH) ? "on" : "off",
+		is_video_layer_on(VD3_PATH) ? "on" : "off",
 		is_vpp0(VD1_PATH),
 		is_vpp1(VD2_PATH));
 

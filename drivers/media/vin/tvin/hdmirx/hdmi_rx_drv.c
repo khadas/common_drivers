@@ -4910,7 +4910,7 @@ static int hdmirx_probe(struct platform_device *pdev)
 		"aud_compose_type",
 		&rpt_edid_selection);
 	if (ret) {
-		rpt_edid_selection = use_edid_repeater;
+		rpt_edid_selection = use_edid_def;
 		rx_sprintf(&boot_info_num,
 		"not find aud_compose_type, soundbar by default.");
 	}

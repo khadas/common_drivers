@@ -29,6 +29,7 @@
 #include "pdm_hw_coeff.h"
 #include "vad_hw_coeff.h"
 #include "regs.h"
+#include "vad_open_userspace_bridge.h"
 
 #define DEV_NAME	"vad_open"
 #define DMA_BUFFER_BYTES_MAX (96 * 1024)
@@ -36,6 +37,10 @@
 
 /* #define __VAD_DUMP_DATA__ */
 #define VAD_DUMP_FILE_NAME "/data/vaddump.pcm"
+
+/* vad_freeze_thread for capture pdm data */
+/* for kernel checksum or capture for userspace checksum */
+static bool use_vad_cap_thread;
 
 static const char * const iomap_name[] = {
 	"pdm_bus",
@@ -121,6 +126,7 @@ struct vad_open {
 	struct file *fp;
 	loff_t pos;
 #endif
+	bool always_on;
 };
 
 static int aml_snd_read(u32 base_type, unsigned int reg, unsigned int *val)
@@ -358,6 +364,12 @@ static irqreturn_t vad_fs_isr(int irq, void *data)
 
 	} else {
 		p_vadopen->vad_fs_count++;
+	}
+
+	// flag for vad_freeze_thread always active
+	if (p_vadopen->always_on) {
+		p_vadopen->wake_up_flag = true;
+		wake_up_process(p_vadopen->thread);
 	}
 
 	return IRQ_HANDLED;
@@ -842,8 +854,32 @@ void aml_vad_pdm_fifo_reset(void)
 		0x1 << 16);
 }
 
+static struct vad_open *s_vad_open;
+
+static struct vad_open *get_vad_open(void)
+{
+	struct vad_open *p_vad_open;
+
+	p_vad_open = s_vad_open;
+
+	if (!p_vad_open) {
+		pr_debug("Not init vad_open\n");
+		return NULL;
+	}
+
+	return p_vad_open;
+}
+
 static void vad_deinit(struct vad_open *p_vadopen)
 {
+	if (!p_vadopen)
+		return;
+
+	if (!use_vad_cap_thread) {
+		pr_info("vad open deinit when donot use cap thread\n");
+		return;
+	}
+
 	/* free irq */
 	free_irq(p_vadopen->irq_wakeup, p_vadopen);
 	free_irq(p_vadopen->irq_fs, p_vadopen);
@@ -865,7 +901,14 @@ static void vad_deinit(struct vad_open *p_vadopen)
 	aml_vad_pdm_enable(false);
 	vad_toddr_enable(false, p_vadopen->ch_num);
 	aml_vad_set_enable(false);
-	pr_info("vad open module deinit success\n");
+	s_vad_open = NULL;
+
+	/* clear pdm sys clock */
+	aml_vad_audiobus_write(EE_AUDIO_CLK_PDMIN_CTRL1, 0);
+	/* clear pdm dclk clock */
+	aml_vad_audiobus_write(EE_AUDIO_CLK_PDMIN_CTRL0, 0);
+
+	pr_info("vad open deinit success\n");
 }
 
 static void vad_input_device_init(struct vad_open *p_vadopen)
@@ -882,10 +925,14 @@ static void vad_input_device_init(struct vad_open *p_vadopen)
 	set_bit(KEY_POWER, p_vadopen->input_device->keybit);
 }
 
-static void vad_key_report(struct vad_open *p_vadopen)
+/* handle vad voice check success */
+void vad_open_key_report(void)
 {
+	struct vad_open *p_vadopen = get_vad_open();
+
 	if (!p_vadopen)
 		return;
+	pr_info("Vad coldboot wake up success,TV starting!\n");
 
 	input_event(p_vadopen->input_device, EV_KEY, KEY_POWER, 1);
 	input_sync(p_vadopen->input_device);
@@ -893,14 +940,43 @@ static void vad_key_report(struct vad_open *p_vadopen)
 	input_sync(p_vadopen->input_device);
 }
 
+#ifdef VAD_COLD_USER_SPACE_CHECKSUM
+// handle power key process after vad first wakeup
+void vad_open_handle_powerkey_wakeup(void)
+{
+	struct vad_open *p_vadopen = get_vad_open();
+
+	if (!p_vadopen)
+		return;
+
+	pr_info("Vad coldboot check power key is on,TV starting!\n");
+	input_event(p_vadopen->input_device, EV_KEY, KEY_POWER, 1);
+	input_sync(p_vadopen->input_device);
+	input_event(p_vadopen->input_device, EV_KEY, KEY_POWER, 0);
+	input_sync(p_vadopen->input_device);
+}
+#endif
+
+void vad_open_release_resource(void)
+{
+	struct vad_open *p_vad_open = get_vad_open();
+
+	if (!p_vad_open)
+		return;
+
+	vad_deinit(p_vad_open);
+}
+
+#ifndef VAD_COLD_USER_SPACE_CHECKSUM
 static void vad_notify_user_space(struct vad_open *p_vadopen)
 {
 	pr_info("Notify to wake up user space\n");
 
 	pm_wakeup_hard_event(p_vadopen->dev);
 	p_vadopen->addr = 0;
-	vad_key_report(p_vadopen);
+	vad_open_key_report();
 }
+#endif
 
 /* transfer audio data to algorithm
  * 0: no wake word found
@@ -919,9 +995,12 @@ static int vad_transfer_data_to_algorithm(struct vad_open *p_vadopen,
 #if (defined CONFIG_VAD_WAKEUP_ASR)
 	/* Do check by algorithm */
 	if (count % 50 == 0)
-		pr_info("jian frames %d\n", frames);
+		pr_info("vad_open feed debug frames %d\n", frames);
 	ret = aml_asr_feed(buf, frames);
 #endif
+
+	ret = aml_asr_write_data(buf, frames);
+
 	count++;
 	return ret;
 }
@@ -1005,12 +1084,14 @@ static int vad_engine_check(struct vad_open *p_vadopen, bool init)
 		p_vadopen->last_cur_addr = p_vadopen->curr_addr;
 		if (p_vadopen->curr_addr < start || p_vadopen->curr_addr > end ||
 			p_vadopen->last_addr < start || p_vadopen->last_addr > end) {
+			/*
 			pr_info("%s line:%d, start:%x,end:%x, addr:%x, curr_addr=%x, last_addr:%x\n",
 				__func__, __LINE__,
 				start,
 				end,
 				p_vadopen->addr,
 				p_vadopen->curr_addr, p_vadopen->last_addr);
+			*/
 			p_vadopen->addr = p_vadopen->curr_addr;
 			return 0;
 		}
@@ -1093,6 +1174,58 @@ static int vad_engine_check(struct vad_open *p_vadopen, bool init)
 	return ret;
 }
 
+#ifdef VAD_COLD_USER_SPACE_CHECKSUM
+/* capture thread for one stage userspace checksum */
+
+/* capture thread for providing mic data for vadservice without vad wwe detect */
+/* this thread can start recording at an earlier time when ac boot.*/
+static int vad_freeze_thread(void *data)
+{
+	struct vad_open *p_vadopen = data;
+	bool init = true;
+
+	if (!p_vadopen)
+		return 0;
+
+	current->flags |= PF_NOFREEZE;
+
+	dev_info(p_vadopen->dev, "vad_open: capture thread start\n");
+
+	for (;;) {
+		if (p_vadopen->vad_fs_count > p_vadopen->wakeup_timeout_fs_count &&
+			!p_vadopen->wake_up_flag) {
+			dev_info(p_vadopen->dev, "vad: thread entry schedule\n");
+			set_current_state(TASK_INTERRUPTIBLE);
+			if (!kthread_should_stop())
+				schedule();
+			set_current_state(TASK_RUNNING);
+			dev_info(p_vadopen->dev, "vad: thread wake up\n");
+		}
+		if (kthread_should_stop()) {
+			pr_info("%s line:%d stop\n", __func__, __LINE__);
+			break;
+		}
+
+		if (!p_vadopen || !p_vadopen->en) {
+			schedule();
+			continue;
+		}
+
+		/* use asr to save mic data but not check */
+		vad_engine_check(p_vadopen, init);
+
+		init = false;
+		/* can't use sleep as cpd is idle, timer is invalid */
+		if (!kthread_should_stop())
+			schedule();
+	}
+
+	dev_info(p_vadopen->dev, "vad: freeze thread exit\n");
+	return 0;
+}
+
+#else
+/* capture thread for kernel space checksum */
 static int vad_freeze_thread(void *data)
 {
 	struct vad_open *p_vadopen = data;
@@ -1140,12 +1273,15 @@ static int vad_freeze_thread(void *data)
 	dev_info(p_vadopen->dev, "vad: freeze thread exit\n");
 	return 0;
 }
+#endif
 
+#ifndef VAD_COLD_USER_SPACE_CHECKSUM
 static void pm_work_func(struct work_struct *p_work)
 {
 	if (pm_suspend(1))
 		pr_err("suspend freeze failed\n");
 }
+#endif
 
 static void deinit_work_func(struct work_struct *p_work)
 {
@@ -1183,9 +1319,11 @@ static int vad_open_probe(struct platform_device *pdev)
 
 	int i;
 	int ret = 0;
+	 // init vad cap thread flag
+	use_vad_cap_thread = false;
 
 	if (!vad_mode) {
-		pr_info("vad not set enable\n");
+		pr_info("vad_open not set enable\n");
 		return 0;
 	}
 
@@ -1195,7 +1333,7 @@ static int vad_open_probe(struct platform_device *pdev)
 
 	p_vadopen->dev = dev;
 
-	p_vadopen->ch_num = 1;
+	p_vadopen->ch_num = 2;
 	p_vadopen->bit_depth = 16;
 	p_vadopen->rate = 16000;
 
@@ -1204,6 +1342,7 @@ static int vad_open_probe(struct platform_device *pdev)
 		child = of_get_child_by_name(np, iomap_name[i]);
 		if (child) {
 			if (of_address_to_resource(child, 0, &res)) {
+				ret = -1;
 				pr_err("%s could not get resource", __func__);
 				break;
 			}
@@ -1227,6 +1366,12 @@ static int vad_open_probe(struct platform_device *pdev)
 	}
 
 	device_init_wakeup(dev, 1);
+
+	// only do necessary init and skip cap thread related
+	if (!use_vad_cap_thread) {
+		pr_info("vad_open do not use vad capture thread\n");
+		goto necessary_init;
+	}
 
 	/* pinmux */
 	p_vadopen->pdm_pins = devm_pinctrl_get_select(&pdev->dev, "pdm_pins");
@@ -1408,13 +1553,36 @@ static int vad_open_probe(struct platform_device *pdev)
 	aml_vad_pdm_enable(true);
 	p_vadopen->en = true;
 
+#ifdef VAD_COLD_USER_SPACE_CHECKSUM
+	p_vadopen->always_on = true; //default false
+#else
 	//freeze system
 	INIT_WORK(&p_vadopen->work, pm_work_func);
 	schedule_work(&p_vadopen->work);
+#endif
 
-	dev_err(dev, "vad open success\n");
+necessary_init:
+	// init global vad_open param
+	s_vad_open = p_vadopen;
+
+	// userspace message bridge module init
+	if (vad_open_userspace_message_module_init())
+		dev_err(p_vadopen->dev, "vad_open_userspace_message_module_init error\n");
+
+	// userspace data bridge module init
+	if (vad_open_userspace_data_module_init())
+		dev_err(p_vadopen->dev, "vad_open_userspace_data_module_init error\n");
+
+	dev_info(dev, "vad open probe success\n");
 
 	return 0;
+}
+
+static void vad_open_remove(struct platform_device *pdev)
+{
+	// userspace message/data bridge module init
+	vad_open_userspace_message_module_exit();
+	vad_open_userspace_data_module_exit();
 }
 
 static const struct of_device_id vad_open_dt_match[] = {
@@ -1424,6 +1592,7 @@ static const struct of_device_id vad_open_dt_match[] = {
 
 static  struct platform_driver vad_open_platform_driver = {
 	.probe		= vad_open_probe,
+	.remove		= vad_open_remove,
 	.driver		= {
 		.owner		    = THIS_MODULE,
 		.name		    = DEV_NAME,

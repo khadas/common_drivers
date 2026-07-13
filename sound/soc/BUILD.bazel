@@ -482,6 +482,7 @@ ddk_module(
         "CONFIG_AMLOGIC_SND_SOC_AUGE_VAD": {
             True: [
                 "amlogic/auge/vad/vad_open.c",
+                "amlogic/auge/vad/vad_open_userspace_bridge.c",
             ],
         },
     },
@@ -574,6 +575,7 @@ ddk_module(
                 "amlogic/auge/vad.c",
                 "amlogic/auge/vad_hw.c",
                 "amlogic/auge/vad_dev.c",
+                "amlogic/auge/vad_userspace_bridge.c",
                 "amlogic/auge/earc.c",
                 "amlogic/auge/earc_hw.c",
                 "amlogic/auge/mixer.c",

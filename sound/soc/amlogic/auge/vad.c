@@ -44,6 +44,7 @@
 #include "aud_sram.h"
 #include <linux/vmalloc.h>
 #include "sound_init.h"
+#include "vad_userspace_bridge.h"
 #define DRV_NAME "VAD"
 
 #define DMA_BUFFER_BYTES_MAX (96 * 1024)
@@ -148,7 +149,7 @@ static struct vad *get_vad(void)
 	return p_vad;
 }
 
-static void vad_key_report(void)
+void vad_key_report(void)
 {
 	struct vad *p_vad = get_vad();
 
@@ -1392,6 +1393,9 @@ static int vad_platform_probe(struct platform_device *pdev)
 		return -ENOMEM;
 	dev_dbg(p_vad->dev, "vmalloc vad_whole_buf(s) success\n");
 
+	if (vad_second_engine_module_init())
+		dev_err(p_vad->dev, "vad_second_engine_module_init error\n");
+
 	return 0;
 }
 
@@ -1439,6 +1443,7 @@ static void vad_platform_remove(struct platform_device *pdev)
 	/* free buffer */
 	snd_dma_free_pages(&p_vad->dma_buffer);
 	vfree(p_vad->vad_whole_buf);
+	vad_second_engine_module_exit();
 }
 
 static void vad_platform_shutdown(struct platform_device *pdev)

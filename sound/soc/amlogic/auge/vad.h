@@ -32,5 +32,5 @@ void vad_set_toddr_info(struct toddr *to);
 void vad_set_trunk_data_readable(bool en);
 int card_add_vad_kcontrols(struct snd_soc_card *card);
 void vad_set_lowerpower_mode(bool islowpower);
-
+void vad_key_report(void);
 #endif

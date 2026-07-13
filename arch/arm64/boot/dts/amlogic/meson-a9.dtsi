@@ -1338,7 +1338,6 @@
 				status = "disabled";
 			};
 
-/*
 			spisg_e: spi@50100 {
 				compatible = "amlogic,meson-t6x-spicc-v2";
 				reg = <0x0 0x50100 0x0 0x38>;
@@ -1352,7 +1351,7 @@
 				#size-cells = <0>;
 				status = "disabled";
 			};
-*/
+/*
 			spisg_e: spi@50100 {
 				compatible = "amlogic,t6x-spisg";
 				reg = <0x0 0x50100 0x0 0x38>;
@@ -1363,6 +1362,7 @@
 				#address-cells = <1>;
 				#size-cells = <0>;
 			};
+*/
 
 			spisg_f: spi@50200 {
 				compatible = "amlogic,meson-t6x-spicc-v2";

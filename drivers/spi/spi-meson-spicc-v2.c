@@ -110,12 +110,10 @@ struct spicc_sg_link {
 #define SPICC_SG_LEN_MAX		0x1000000
 #define SPICC_SG_TX_LEN_MAX		SPICC_SG_LEN_MAX
 #define SPICC_SG_RX_LEN_MAX		SPICC_SG_LEN_MAX
-
-#ifdef CONFIG_ARM64_SPICC
-	u64			addr;
-	u32			addr_rsv;
-#else
 	u32			addr;
+#ifdef CONFIG_ARCH_DMA_ADDR_T_64BIT
+	u32			addr_h;
+	u32			rsv2;
 #endif
 };
 
@@ -314,6 +312,9 @@ static void meson_spicc_dump(struct spicc_device *spicc,
 			pr_info("\t\tring = %d\n", ccsg->ring);
 			pr_info("\t\tlen = %d\n", ccsg->len);
 			pr_info("\t\taddr = 0x%08x\n", ccsg->addr);
+#ifdef CONFIG_ARCH_DMA_ADDR_T_64BIT
+			pr_info("\t\taddr_h = 0x%08x\n", ccsg->addr_h);
+#endif
 			ccsg++;
 		}
 
@@ -328,6 +329,9 @@ static void meson_spicc_dump(struct spicc_device *spicc,
 			pr_info("\t\tring = %d\n", ccsg->ring);
 			pr_info("\t\tlen = %d\n", ccsg->len);
 			pr_info("\t\taddr = 0x%08x\n", ccsg->addr);
+#ifdef CONFIG_ARCH_DMA_ADDR_T_64BIT
+			pr_info("\t\taddr_h = 0x%08x\n", ccsg->addr_h);
+#endif
 			ccsg++;
 		}
 		exdesc++;
@@ -517,10 +521,9 @@ static void spicc_sg_xlate(struct sg_table *sgt, struct spicc_sg_link *ccsg)
 		ccsg->eoc = sg_is_last(sg) ? 1 : 0;
 		ccsg->ring = 0;
 		ccsg->len = sg_dma_len(sg);
-#ifdef CONFIG_ARM64_SPICC
-		ccsg->addr = sg_dma_address(sg);
-#else
-		ccsg->addr = (u32)sg_dma_address(sg);
+		ccsg->addr = lower_32_bits(sg_dma_address(sg));
+#ifdef CONFIG_ARCH_DMA_ADDR_T_64BIT
+		ccsg->addr_h = upper_32_bits(sg_dma_address(sg));
 #endif
 		ccsg++;
 	}
@@ -1520,6 +1523,16 @@ static int meson_spicc_probe(struct platform_device *pdev)
 	spicc->cfg_spi.d32 = 0;
 	spicc->cfg_start.d32 = 0;
 	spicc->cfg_bus.d32 = 0;
+
+#ifdef CONFIG_ARCH_DMA_ADDR_T_64BIT
+	spicc->cfg_spi.b.bus64_en = 1;
+	ret = dma_set_mask(&pdev->dev, DMA_BIT_MASK(36));
+	if (!ret)
+		ret = dma_set_coherent_mask(&pdev->dev, DMA_BIT_MASK(36));
+	dev_warn(&pdev->dev, "set dma mask %s\n", ret ? "failed" : "success");
+	if (ret)
+		goto out_clk;
+#endif
 
 	spicc->cfg_spi.b.flash_wp_pin_en = 1;
 	spicc->cfg_spi.b.flash_hold_pin_en = 1;

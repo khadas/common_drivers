@@ -56,9 +56,16 @@ void (*aml_si_swapinfo)(struct sysinfo *val);
 
 #define FILENAME_LEN 256
 
+#ifdef CONFIG_KPROBES
 static struct kprobe kp_si_swapinfo = {
 	.symbol_name = "si_swapinfo",
 };
+#else
+extern int (*aml_cma_alloc_begin)(void *data, struct cma *cma, unsigned long count);
+extern int (*aml_cma_alloc_end)(void *data, struct cma *cma, unsigned long count);
+extern int (*aml_handle_mm_fault_begin)(void *data, struct vm_area_struct *vma, unsigned long address);
+extern int (*aml_handle_mm_fault_end)(void *data, struct vm_area_struct *vma, unsigned long address);
+#endif
 
 static const char *parse_name(struct vm_area_struct *vma, char *buf)
 {
@@ -92,6 +99,7 @@ static const char *parse_name(struct vm_area_struct *vma, char *buf)
 	return "";
 }
 
+#ifdef CONFIG_KPROBES
 static int handle_mm_fault_begin(struct kretprobe_instance *ri, struct pt_regs *regs)
 {
 	unsigned long long *start_time = (unsigned long long *)ri->data;
@@ -105,6 +113,13 @@ static int handle_mm_fault_begin(struct kretprobe_instance *ri, struct pt_regs *
 #ifdef CONFIG_ARM
 	struct vm_area_struct *vma = (struct vm_area_struct *)regs->ARM_r0;
 	unsigned long address = (unsigned long)regs->ARM_r1;
+#endif
+#else
+static int handle_mm_fault_begin(void *data, struct vm_area_struct *vma, unsigned long address)
+{
+	unsigned long long *start_time = (unsigned long long *)data;
+	char buf[512];
+	char filename[FILENAME_LEN];
 #endif
 	if (!get_atrace_tag_enabled(KERNEL_ATRACE_TAG))
 		return 0;
@@ -121,12 +136,19 @@ static int handle_mm_fault_begin(struct kretprobe_instance *ri, struct pt_regs *
 	return 0;
 }
 
+#ifdef CONFIG_KPROBES
 static int handle_mm_fault_end(struct kretprobe_instance *ri, struct pt_regs *regs)
+#else
+static int handle_mm_fault_end(void *data, struct vm_area_struct *vma, unsigned long address)
+#endif
 {
 	unsigned long long delta;
 	char buf[256];
-
+#ifdef CONFIG_KPROBES
 	delta = sched_clock() - *(unsigned long long *)ri->data;
+#else
+	delta = sched_clock() - *(unsigned long long *)data;
+#endif
 	if (delta > long_fault_thresh) {
 		pr_err("%s/%d long_fault:%lluns\n", current->comm, current->pid, delta);
 
@@ -139,6 +161,7 @@ static int handle_mm_fault_end(struct kretprobe_instance *ri, struct pt_regs *re
 	return 0;
 }
 
+#ifdef CONFIG_KPROBES
 static struct kretprobe krp_handle_mm_fault = {
 	.kp.symbol_name		= "handle_mm_fault",
 	.entry_handler		= handle_mm_fault_begin,
@@ -146,6 +169,7 @@ static struct kretprobe krp_handle_mm_fault = {
 	.data_size		= sizeof(unsigned long long),
 	.maxactive		= 100,
 };
+#endif
 
 static void aml_android_vh_alloc_pages_entry(void *data, gfp_t *gfp, unsigned int order,
 		int preferred_nid, nodemask_t *nodemask)
@@ -172,6 +196,7 @@ static void aml_mm_page_alloc(void *data, struct page *page, unsigned int order,
 }
 
 #ifdef CONFIG_AMLOGIC_CMA
+#ifdef CONFIG_KPROBES
 struct cma_alloc_data {
 	unsigned long long start_time;
 	unsigned long count;
@@ -233,6 +258,47 @@ static struct kretprobe krp_cma_alloc = {
 	.data_size		= sizeof(struct cma_alloc_data),
 	.maxactive		= 100,
 };
+
+#else //disable kprobes
+static int cma_alloc_begin(void *data, struct cma *cma, unsigned long count)
+{
+	unsigned long long *start_time = (unsigned long long *)data;
+	char buf[256];
+
+	if (!get_atrace_tag_enabled(KERNEL_ATRACE_TAG))
+		return 0;
+
+	*start_time = sched_clock();
+
+	sprintf(buf, "cma_alloc:%s,count:%lu", cma->name, count);
+	ATRACE_BEGIN_TASK(buf);
+
+	return 0;
+}
+
+static int cma_alloc_end(void *data, struct cma *cma, unsigned long count)
+{
+	unsigned long long delta;
+	char buf[256];
+
+	if (!get_atrace_tag_enabled(KERNEL_ATRACE_TAG))
+		return 0;
+
+	delta = sched_clock() - *(unsigned long long *)data;
+
+	if (delta > long_cma_alloc_thresh) {
+		pr_err("%s/%d long_cma_alloc:%lluns\n", current->comm, current->pid, delta);
+
+		if (long_cma_alloc_dump)
+			dump_stack();
+	}
+
+	sprintf(buf, "cma_alloc_time:%llu,count:%lu", delta, count);
+	ATRACE_END_NAME_TASK(buf);
+
+	return 0;
+}
+#endif
 #else
 /* called in aml_cma.ko */
 void cma_alloc_trace_start(char *name, unsigned long count)
@@ -343,7 +409,7 @@ int atrace_mem_init(void)
 		return 0;
 
 	initialized = 1;
-
+#ifdef CONFIG_KPROBES
 	ret = register_kretprobe(&krp_handle_mm_fault);
 	if (ret < 0)
 		pr_err("register_kretprobe:krp_handle_mm_fault failed, %d\n", ret);
@@ -352,7 +418,11 @@ int atrace_mem_init(void)
 	if (ret < 0)
 		pr_err("register_kprobe:kp_si_swapinfo failed, %d\n", ret);
 	aml_si_swapinfo = (void (*)(struct sysinfo *val))kp_si_swapinfo.addr;
-
+#else
+	aml_si_swapinfo = (void (*)(struct sysinfo *val))kallsyms_lookup_name("si_swapinfo");
+	aml_handle_mm_fault_begin = handle_mm_fault_begin;
+	aml_handle_mm_fault_end = handle_mm_fault_end;
+#endif
 	ret = register_trace_mm_page_alloc(aml_mm_page_alloc, NULL);
 	if (ret < 0)
 		pr_err("register_trace_mm_page_alloc failed, %d\n", ret);
@@ -362,9 +432,14 @@ int atrace_mem_init(void)
 		pr_err("register_trace_android_vh_alloc_pages_entry failed, %d\n", ret);
 
 #ifdef CONFIG_AMLOGIC_CMA
+#ifdef CONFIG_KPROBES
 	ret = register_kretprobe(&krp_cma_alloc);
 	if (ret < 0)
 		pr_err("register_kretprobe:krp_cma_alloc failed, %d\n", ret);
+#else
+	aml_cma_alloc_begin = cma_alloc_begin;
+	aml_cma_alloc_end = cma_alloc_end;
+#endif
 #endif
 
 	INIT_DELAYED_WORK(&trace_meminfo_work, trace_meminfo);

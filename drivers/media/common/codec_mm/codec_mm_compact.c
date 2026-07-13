@@ -86,6 +86,7 @@ int (*aml_compact_alloc_f)(unsigned long start, unsigned long end,
 
 static void *get_symbol_addr(const char *symbol_name)
 {
+#ifdef CONFIG_KPROBES
 	struct kprobe kp = {
 		.symbol_name = symbol_name,
 	};
@@ -100,6 +101,9 @@ static void *get_symbol_addr(const char *symbol_name)
 	unregister_kprobe(&kp);
 
 	return kp.addr;
+#else
+	return (void *)kallsyms_lookup_name(symbol_name);
+#endif
 }
 #endif
 

@@ -22,6 +22,7 @@
 
 static unsigned char *bounce_buffer[NR_CPUS] = {};
 
+#ifdef CONFIG_KPROBES
 static int __nocfi __kprobes
 zstd_init_compress_ctx_pre_handler(struct kprobe *p, struct pt_regs *regs)
 {
@@ -195,10 +196,112 @@ static struct kprobe kp_zstd_decompress_pages = {
 	.symbol_name = "zstd_decompress_pages",
 	.pre_handler = zstd_decompress_pages_pre_handler,
 };
+#else
+extern int (*aml_zstd_decompress_pages_begin)(struct decompress_io_ctx *dic);
+extern int (*aml_zstd_compress_pages)(struct compress_ctx *cc);
+static int __nocfi
+zstd_compress_pages_pre_handler(struct compress_ctx *cc)
+{
+	int src_size = cc->rlen;
+	int dst_size = src_size - PAGE_SIZE - COMPRESS_HEADER_SIZE;
+	int ret;
+	int ret1 = 0, i = 0, off = 0, cpu = smp_processor_id(), remain = src_size;
+	unsigned long flags;
+	int err;
+	struct amfc *amfc = get_amfc_instance();
+
+	/* compress 4K by 4K for S7D */
+	local_irq_save(flags);
+	while (src_size > 0) {
+		ret = amfc_compress(cc->rbuf + i * PAGE_SIZE,
+				    bounce_buffer[cpu] + off, PAGE_SIZE,
+				    remain - off);
+		if (ret < 0) {
+			ret1 = ret;
+			break;
+		}
+		off += ret;
+		src_size -= PAGE_SIZE;
+		i++;
+		pr_debug("%s, src_size:%d, ret:%d, off:%d, remain:%d\n",
+			__func__, src_size, ret, off, remain - off);
+		if ((src_size == PAGE_SIZE) && (cc->rlen - off < PAGE_SIZE)) {
+			ret1 = -AMFC_ENC_DST_SIZE_OVF;
+			break;
+		}
+	}
+	pr_debug("%s, src_size:%d, ret:%d %d, off:%d, remain:%d\n",
+		__func__, src_size, ret, ret1, off, remain - off);
+	if (ret1 < 0) {
+		local_irq_restore(flags);
+		if (ret1 == -AMFC_ENC_DST_SIZE_OVF) {
+			err = -EAGAIN;
+			goto error;
+		}
+		printk_ratelimited("%sF2FS-fs (%s): %s ZSTD_compressStream failed, ret: %d\n",
+				KERN_ERR, F2FS_I_SB(cc->inode)->sb->s_id,
+				__func__, ret);
+
+		err = ret1;
+		goto error;
+	}
+	if (off > dst_size) {
+		local_irq_restore(flags);
+		err = -EAGAIN;
+		goto error;
+	}
+	pr_debug("%s, src_size:%d, ret:%d %d, off:%d, remain:%d\n",
+		__func__, src_size, ret, ret1, off, remain - off);
+	memcpy(cc->cbuf->cdata, bounce_buffer[cpu], off);
+	local_irq_restore(flags);
+	/* replace ZSTD tag to compressed size for store */
+	*((unsigned int *)cc->cbuf) = off;
+	cc->clen = off;
+	amfc->f2fs_enc_in  += cc->rlen;
+	amfc->f2fs_enc_out += PAGE_ALIGN(cc->clen);
+
+	return 0;
+
+error:
+	amfc->f2fs_enc_fail++;
+	return err;
+}
+
+static int __nocfi
+zstd_decompress_pages_pre_handler(struct decompress_io_ctx *dic)
+{
+	int ret;
+	struct compress_data c;
+	struct amfc *amfc = get_amfc_instance();
+
+	/* back up */
+	memcpy(&c, dic->cbuf, sizeof(c));
+	memset(dic->cbuf, 0, sizeof(c));
+	ret = amfc_decompress(dic->cbuf, dic->rbuf,
+			      dic->clen + sizeof(c), dic->rlen, 0);
+	pr_debug("%s, src:%px, dst:%px, ssize:%zu, dsize:%zu, ret:%d\n",
+		__func__, dic->cbuf, dic->rbuf, dic->clen, dic->rlen, ret);
+	// restore
+	memcpy(dic->cbuf, &c, sizeof(c));
+	if (ret != dic->rlen || ret < 0) {
+		printk_ratelimited("%s ZSTD invalid rlen:%zu, expected:%lu, ret:%d",
+				__func__, dic->rlen,
+				PAGE_SIZE << dic->log_cluster_size, ret);
+
+		amfc->f2fs_dec_fail++;
+
+		return -EIO;
+	}
+	amfc->f2fs_dec_in  += PAGE_ALIGN(dic->clen);
+	amfc->f2fs_dec_out += dic->rlen;
+
+	return 0;
+}
+#endif
 
 int hook_f2fs(void)
 {
-	int fail = 0, ret = 0;
+	int ret = 0;
 	int cpu;
 	int size;
 
@@ -217,7 +320,8 @@ int hook_f2fs(void)
 				__func__, bounce_buffer[cpu], cpu);
 		}
 	}
-
+#ifdef CONFIG_KPROBES
+	int fail = 0;
 	ret = register_kprobe(&kp_zstd_init_compress_ctx);
 	if (ret)
 		fail |= (1 << 0);
@@ -241,5 +345,9 @@ int hook_f2fs(void)
 		pr_err("%s, hook function failed:%x\n", __func__, fail);
 		return -ENODEV;
 	}
+#else
+	aml_zstd_decompress_pages_begin = zstd_decompress_pages_pre_handler;
+	aml_zstd_compress_pages = zstd_compress_pages_pre_handler;
+#endif
 	return ret;
 }

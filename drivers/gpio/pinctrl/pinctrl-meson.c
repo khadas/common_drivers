@@ -1014,8 +1014,10 @@ EXPORT_SYMBOL(meson_a1_parse_dt_extra);
 
 static LIST_HEAD(pc_list);
 static DEFINE_MUTEX(list_lock);
+
 static void *get_symbol_addr(const char *symbol_name)
 {
+#ifdef CONFIG_KPROBES
 	struct kprobe kp = {
 		.symbol_name = symbol_name,
 	};
@@ -1030,6 +1032,9 @@ static void *get_symbol_addr(const char *symbol_name)
 	unregister_kprobe(&kp);
 
 	return kp.addr;
+#else
+	return (void *)kallsyms_lookup_name(symbol_name);
+#endif
 }
 
 struct regmap_mmio_context {

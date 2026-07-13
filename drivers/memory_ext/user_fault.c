@@ -84,6 +84,10 @@
 #endif
 #endif
 
+#ifndef CONFIG_KPROBES
+extern void (*aml_show_regs_begin)(struct pt_regs *param_regs);
+#endif
+
 static int show_kernel_data_valid(unsigned long reg)
 {
 	struct page *page;
@@ -613,13 +617,14 @@ done:
 struct mm_struct *aml_init_mm;
 
 pte_t * (*aml__pte_offset_map)(pmd_t *pmd, unsigned long addr, pmd_t *pmdvalp);
-
+#ifdef CONFIG_KPROBES
 unsigned long (*aml_syms_lookup)(const char *name);
 
 /* For each probe you need to allocate a kprobe structure */
 static struct kprobe kp_lookup_name = {
 	.symbol_name	= "kallsyms_lookup_name",
 };
+#endif
 #endif
 
 long __nocfi get_user_pfn(struct mm_struct *mm, unsigned long addr)
@@ -918,6 +923,19 @@ void show_extra_reg_data(struct pt_regs *regs)
 }
 
 #if IS_MODULE(CONFIG_AMLOGIC_USER_FAULT)
+
+static void __show_regs_alloc_free(struct pt_regs *regs)
+{
+	int i;
+
+	/* check for x0 - x30 only */
+	for (i = 0; i < 31; i++) {
+		pr_alert("Register r%d information:", i);
+		mem_dump_obj((void *)regs->regs[i]);
+	}
+}
+
+#ifdef CONFIG_KPROBES
 static void *get_symbol_addr(const char *symbol_name)
 {
 	struct kprobe kp = {
@@ -976,17 +994,6 @@ static struct kretprobe unhandled_signal_krp = {
 	.data_size = sizeof(int),
 };
 
-static void __show_regs_alloc_free(struct pt_regs *regs)
-{
-	int i;
-
-	/* check for x0 - x30 only */
-	for (i = 0; i < 31; i++) {
-		pr_alert("Register r%d information:", i);
-		mem_dump_obj((void *)regs->regs[i]);
-	}
-}
-
 static void __kprobes show_regs_handler_post(struct kprobe *p,
 				struct pt_regs *param_regs, unsigned long flags)
 {
@@ -1013,6 +1020,24 @@ static void __kprobes bad_el0_sync_handler_post(struct kprobe *p,
 
 	show_all_pfn(current, regs);
 }
+#else
+static void show_regs_handler_post(struct pt_regs *regs)
+{
+	u64 lr, sp;
+
+	if (compat_user_mode(regs)) {
+		lr = regs->compat_lr;
+		sp = regs->compat_sp;
+	} else {
+		lr = regs->regs[30];
+		sp = regs->sp;
+	}
+
+	show_user_fault_info(regs, lr, sp);
+	show_extra_reg_data(regs);
+	__show_regs_alloc_free(regs);
+}
+#endif //CONFIG_KPROBES
 
 #ifdef CONFIG_ARM64
 static struct mm_struct *get_faked_init_mm(void)
@@ -1038,6 +1063,7 @@ static struct mm_struct *get_faked_init_mm(void)
 
 static int __nocfi user_fault_register_kprobe(void *data)
 {
+#ifdef CONFIG_KPROBES
 	int ret;
 
 	ret = register_kprobe(&kp_lookup_name);
@@ -1081,6 +1107,18 @@ static int __nocfi user_fault_register_kprobe(void *data)
 		pr_err("register kretprobe 'unhandled_signal' failed, returned %d\n", ret);
 		return ret;
 	}
+#else
+#ifdef CONFIG_ARM64
+	aml_init_mm = get_faked_init_mm();
+#else
+	aml_init_mm = (struct mm_struct *)kallsyms_lookup_name("init_mm");
+	pr_debug("aml_init_mm: %px\n", aml_init_mm);
+#endif
+
+	aml__pte_offset_map = (pte_t * (*)(pmd_t *pmd, unsigned long addr,
+				pmd_t *pmdvalp))kallsyms_lookup_name("__pte_offset_map");
+	aml_show_regs_begin = show_regs_handler_post;
+#endif
 
 	return 0;
 }
@@ -1094,9 +1132,11 @@ static int __init user_fault_module_init(void)
 
 static void __exit user_fault_module_exit(void)
 {
+#ifdef CONFIG_KPROBES
 	unregister_kprobe(&kp_lookup_name);
 	unregister_kprobe(&kp_show_regs);
 	unregister_kprobe(&kp_bad_el0_sync);
+#endif
 }
 
 module_init(user_fault_module_init);

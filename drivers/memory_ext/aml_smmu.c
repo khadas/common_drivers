@@ -1139,6 +1139,7 @@ static int aml_smmu_device_dt_probe(struct platform_device *pdev,
 
 static void *get_symbol_addr(const char *symbol_name)
 {
+#ifdef CONFIG_KPROBES
 	struct kprobe kp = {
 		.symbol_name = symbol_name,
 	};
@@ -1153,6 +1154,9 @@ static void *get_symbol_addr(const char *symbol_name)
 	unregister_kprobe(&kp);
 
 	return kp.addr;
+#else
+	return (void *)kallsyms_lookup_name(symbol_name);
+#endif
 }
 
 static unsigned long get_max_pfn(void)

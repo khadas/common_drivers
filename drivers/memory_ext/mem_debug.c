@@ -552,6 +552,7 @@ static void __maybe_unused unmap_folio_hook(void *data,
 
 static void *get_symbol_addr(const char *symbol_name)
 {
+#ifdef CONFIG_KPROBES
 	struct kprobe kp = {
 		.symbol_name = symbol_name,
 	};
@@ -566,6 +567,9 @@ static void *get_symbol_addr(const char *symbol_name)
 	unregister_kprobe(&kp);
 
 	return kp.addr;
+#else
+	return (void *)kallsyms_lookup_name(symbol_name);
+#endif
 }
 
 static void __maybe_unused wakeup_kswapd_hook(void *data, gfp_t gfp, unsigned int order,

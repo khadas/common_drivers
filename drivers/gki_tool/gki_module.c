@@ -216,6 +216,7 @@ static int ramoops_io_en_gki_setup(char *buf)
 }
 __setup("ramoops_io_en=", ramoops_io_en_gki_setup);
 
+#ifdef CONFIG_KPROBES
 static struct kprobe do_free_init_kp = {
 	.symbol_name = "do_free_init",
 };
@@ -245,6 +246,7 @@ static void mod_free_func(struct work_struct *work)
 	// free module init_layout memory, w->func = do_free_init
 	schedule_work(w);
 }
+#endif
 
 static int key_value_set(const char *val, const struct kernel_param *kp)
 {
@@ -385,8 +387,8 @@ EXPORT_SYMBOL(key_value_param_ops);
 
 int module_debug_init(void)
 {
+#ifdef CONFIG_KPROBES
 	int ret;
-
 	if (ramoops_io_en) {
 		do_free_init_kp.pre_handler = do_free_init_hook;
 		ret = register_kprobe(&do_free_init_kp);
@@ -401,6 +403,6 @@ int module_debug_init(void)
 		// trigger free module init_layout memory work
 		queue_delayed_work(system_unbound_wq, &mod_free_work, 60 * HZ);
 	}
-
+#endif
 	return 0;
 }

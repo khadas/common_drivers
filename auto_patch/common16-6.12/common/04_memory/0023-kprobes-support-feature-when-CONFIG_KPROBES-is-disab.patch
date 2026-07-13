@@ -1,0 +1,265 @@
+From 48c826d5f01f4be1536910c190994a46d3050964 Mon Sep 17 00:00:00 2001
+From: "biao.sun" <biao.sun@amlogic.com>
+Date: Wed, 29 Jul 2026 10:51:30 +0000
+Subject: [PATCH] kprobes: support feature when CONFIG_KPROBES is disabled.
+ [1/1]
+
+PD#SWPL-276284
+
+Problem:
+some features depend on CONFIG_KPROBES.
+
+Solution:
+some features depend on CONFIG_KPROBES.
+
+Verify:
+s4.
+
+Change-Id: I3dee1b59b07c7d3a78e38cb66851bcb3a4b86043
+Signed-off-by: biao.sun <biao.sun@amlogic.com>
+---
+ arch/arm64/kernel/process.c | 10 +++++++++-
+ fs/f2fs/compress.c          | 28 ++++++++++++++++++++++++++++
+ kernel/kallsyms.c           |  4 +++-
+ kernel/module/main.c        | 11 ++++++++++-
+ mm/cma.c                    | 18 ++++++++++++++++++
+ mm/memory.c                 | 19 +++++++++++++++++--
+ 6 files changed, 85 insertions(+), 5 deletions(-)
+
+diff --git a/arch/arm64/kernel/process.c b/arch/arm64/kernel/process.c
+index 5e7a8e9ac885..eedc4bcaaff2 100644
+--- a/arch/arm64/kernel/process.c
++++ b/arch/arm64/kernel/process.c
+@@ -75,6 +75,11 @@ EXPORT_SYMBOL(__stack_chk_guard);
+ void (*pm_power_off)(void);
+ EXPORT_SYMBOL_GPL(pm_power_off);
+
++#if IS_MODULE(CONFIG_AMLOGIC_USER_FAULT) && !defined(CONFIG_KPROBES)
++void (*aml_show_regs_begin)(struct pt_regs *param_regs);
++EXPORT_SYMBOL_GPL(aml_show_regs_begin);
++#endif
++
+ #ifdef CONFIG_HOTPLUG_CPU
+ void __noreturn arch_cpu_idle_dead(void)
+ {
+@@ -222,7 +227,10 @@ void __show_regs(struct pt_regs *regs)
+ #ifdef CONFIG_AMLOGIC_USER_FAULT
+ 	show_user_fault_info(regs, lr, sp);
+ #endif /* CONFIG_AMLOGIC_USER_FAULT */
+-
++#if IS_MODULE(CONFIG_AMLOGIC_USER_FAULT) && !defined(CONFIG_KPROBES)
++	if (aml_show_regs_begin)
++		aml_show_regs_begin(regs);
++#endif
+ 	show_regs_print_info(KERN_DEFAULT);
+ 	print_pstate(regs);
+
+diff --git a/fs/f2fs/compress.c b/fs/f2fs/compress.c
+index c8b4f98841e6..3228ae240c96 100644
+--- a/fs/f2fs/compress.c
++++ b/fs/f2fs/compress.c
+@@ -23,6 +23,13 @@
+ static struct kmem_cache *cic_entry_slab;
+ static struct kmem_cache *dic_entry_slab;
+
++#if defined(CONFIG_AMLOGIC_F2FS) && !defined(CONFIG_KPROBES)
++int (*aml_zstd_decompress_pages_begin)(struct decompress_io_ctx *dic);
++EXPORT_SYMBOL_GPL(aml_zstd_decompress_pages_begin);
++int (*aml_zstd_compress_pages)(struct compress_ctx *cc);
++EXPORT_SYMBOL_GPL(aml_zstd_compress_pages);
++#endif
++
+ static void *page_array_alloc(struct f2fs_sb_info *sbi, int nr)
+ {
+ 	unsigned int size = sizeof(struct page *) * nr;
+@@ -326,6 +333,10 @@ static const struct f2fs_compress_ops f2fs_lz4_ops = {
+ #ifdef CONFIG_F2FS_FS_ZSTD
+ static int zstd_init_compress_ctx(struct compress_ctx *cc)
+ {
++#if defined(CONFIG_AMLOGIC_F2FS) && !defined(CONFIG_KPROBES)
++	cc->clen = cc->rlen - PAGE_SIZE - COMPRESS_HEADER_SIZE;
++	return 0;
++#endif
+ 	zstd_parameters params;
+ 	zstd_cstream *stream;
+ 	void *workspace;
+@@ -360,6 +371,9 @@ static int zstd_init_compress_ctx(struct compress_ctx *cc)
+
+ static void zstd_destroy_compress_ctx(struct compress_ctx *cc)
+ {
++#if defined(CONFIG_AMLOGIC_F2FS) && !defined(CONFIG_KPROBES)
++	return;
++#endif
+ 	vfree(cc->private);
+ 	cc->private = NULL;
+ 	cc->private2 = NULL;
+@@ -367,6 +381,10 @@ static void zstd_destroy_compress_ctx(struct compress_ctx *cc)
+
+ static int zstd_compress_pages(struct compress_ctx *cc)
+ {
++#if defined(CONFIG_AMLOGIC_F2FS) && !defined(CONFIG_KPROBES)
++	if (aml_zstd_compress_pages)
++		return aml_zstd_compress_pages(cc);
++#endif
+ 	zstd_cstream *stream = cc->private2;
+ 	zstd_in_buffer inbuf;
+ 	zstd_out_buffer outbuf;
+@@ -411,6 +429,9 @@ static int zstd_compress_pages(struct compress_ctx *cc)
+
+ static int zstd_init_decompress_ctx(struct decompress_io_ctx *dic)
+ {
++#if defined(CONFIG_AMLOGIC_F2FS) && !defined(CONFIG_KPROBES)
++	return 0;
++#endif
+ 	zstd_dstream *stream;
+ 	void *workspace;
+ 	unsigned int workspace_size;
+@@ -439,6 +460,9 @@ static int zstd_init_decompress_ctx(struct decompress_io_ctx *dic)
+
+ static void zstd_destroy_decompress_ctx(struct decompress_io_ctx *dic)
+ {
++#if defined(CONFIG_AMLOGIC_F2FS) && !defined(CONFIG_KPROBES)
++	return;
++#endif
+ 	vfree(dic->private);
+ 	dic->private = NULL;
+ 	dic->private2 = NULL;
+@@ -446,6 +470,10 @@ static void zstd_destroy_decompress_ctx(struct decompress_io_ctx *dic)
+
+ static int zstd_decompress_pages(struct decompress_io_ctx *dic)
+ {
++#if defined(CONFIG_AMLOGIC_F2FS) && !defined(CONFIG_KPROBES)
++	if (aml_zstd_decompress_pages_begin)
++		return aml_zstd_decompress_pages_begin(dic);
++#endif
+ 	zstd_dstream *stream = dic->private2;
+ 	zstd_in_buffer inbuf;
+ 	zstd_out_buffer outbuf;
+diff --git a/kernel/kallsyms.c b/kernel/kallsyms.c
+index 9e4bf061bb83..c926709046b6 100644
+--- a/kernel/kallsyms.c
++++ b/kernel/kallsyms.c
+@@ -245,7 +245,9 @@ unsigned long kallsyms_lookup_name(const char *name)
+
+ 	return module_kallsyms_lookup_name(name);
+ }
+-
++#ifndef CONFIG_KPROBES
++EXPORT_SYMBOL_GPL(kallsyms_lookup_name);
++#endif
+ /*
+  * Iterate over all symbols in vmlinux.  For symbols from modules use
+  * module_kallsyms_on_each_symbol instead.
+diff --git a/kernel/module/main.c b/kernel/module/main.c
+index 5f042675977f..692f5a8a3652 100644
+--- a/kernel/module/main.c
++++ b/kernel/module/main.c
+@@ -78,6 +78,10 @@
+ DEFINE_MUTEX(module_mutex);
+ LIST_HEAD(modules);
+
++#if IS_ENABLED(CONFIG_AMLOGIC_GKI_TOOL) && !defined(CONFIG_KPROBES)
++static struct delayed_work mod_free_work;
++#endif
++
+ /* Work queue for freeing init sections in success case */
+ static void do_free_init(struct work_struct *w);
+ static DECLARE_WORK(init_free_wq, do_free_init);
+@@ -3070,7 +3074,12 @@ static noinline int do_init_module(struct module *mod)
+ 	 * flush_module_init_free_work().
+ 	 */
+ 	if (llist_add(&freeinit->node, &init_free_list))
+-		schedule_work(&init_free_wq);
++#ifdef CONFIG_KPROBES
++		schedule_work(&init_free_wq);
++#elif IS_ENABLED(CONFIG_AMLOGIC_GKI_TOOL)
++		INIT_DELAYED_WORK(&mod_free_work, do_free_init);
++	queue_delayed_work(system_unbound_wq, &mod_free_work, 60 * HZ);
++#endif
+
+ 	mutex_unlock(&module_mutex);
+ 	wake_up_all(&module_wq);
+diff --git a/mm/cma.c b/mm/cma.c
+index fc1af30b52b0..67765d72864a 100644
+--- a/mm/cma.c
++++ b/mm/cma.c
+@@ -53,6 +53,13 @@
+ #include <trace/hooks/mm.h>
+ #endif
+
++#if defined(CONFIG_AMLOGIC_CMA) && defined(CONFIG_AMLOGIC_DEBUG_ATRACE) && !defined(CONFIG_KPROBES)
++int (*aml_cma_alloc_begin)(void *data, struct cma *cma, unsigned long count);
++EXPORT_SYMBOL_GPL(aml_cma_alloc_begin);
++int (*aml_cma_alloc_end)(void *data, struct cma *cma, unsigned long count);
++EXPORT_SYMBOL_GPL(aml_cma_alloc_end);
++#endif
++
+ EXPORT_TRACEPOINT_SYMBOL_GPL(cma_alloc_start);
+ EXPORT_TRACEPOINT_SYMBOL_GPL(cma_alloc_finish);
+ EXPORT_TRACEPOINT_SYMBOL_GPL(cma_alloc_busy_retry);
+@@ -661,7 +668,18 @@ EXPORT_SYMBOL_GPL(__cma_alloc);
+ struct page *cma_alloc(struct cma *cma, unsigned long count,
+ 		       unsigned int align, bool no_warn)
+ {
++#if defined(CONFIG_AMLOGIC_CMA) && defined(CONFIG_AMLOGIC_DEBUG_ATRACE) && !defined(CONFIG_KPROBES)
++	unsigned long long time;
++	struct page *page;
++	if (aml_cma_alloc_begin)
++		aml_cma_alloc_begin(&time, cma, count);
++	page = __cma_alloc(cma, count, align, GFP_KERNEL | (no_warn ? __GFP_NOWARN : 0));
++	if (aml_cma_alloc_end)
++		aml_cma_alloc_end(&time, cma, count);
++	return page;
++#else
+ 	return __cma_alloc(cma, count, align, GFP_KERNEL | (no_warn ? __GFP_NOWARN : 0));
++#endif
+ }
+ EXPORT_SYMBOL_GPL(cma_alloc);
+
+diff --git a/mm/memory.c b/mm/memory.c
+index 1aa389de22bb..aee8254fcf24 100644
+--- a/mm/memory.c
++++ b/mm/memory.c
+@@ -105,6 +105,14 @@
+ #warning Unfortunate NUMA and NUMA Balancing config, growing page-frame for last_cpupid.
+ #endif
+
++#if defined(CONFIG_AMLOGIC_DEBUG_ATRACE) && !defined(CONFIG_KPROBES)
++int (*aml_handle_mm_fault_begin)(void *data, struct vm_area_struct *vma, unsigned long address);
++EXPORT_SYMBOL_GPL(aml_handle_mm_fault_begin);
++
++int (*aml_handle_mm_fault_end)(void *data, struct vm_area_struct *vma, unsigned long address);
++EXPORT_SYMBOL_GPL(aml_handle_mm_fault_end);
++#endif
++
+ #ifndef CONFIG_NUMA
+ unsigned long max_mapnr;
+ EXPORT_SYMBOL(max_mapnr);
+@@ -6227,7 +6235,11 @@ vm_fault_t handle_mm_fault(struct vm_area_struct *vma, unsigned long address,
+ 	struct mm_struct *mm = vma->vm_mm;
+ 	vm_fault_t ret;
+ 	bool is_droppable;
+-
++#if defined(CONFIG_AMLOGIC_DEBUG_ATRACE) && !defined(CONFIG_KPROBES)
++	unsigned long long start_time;
++	if (aml_handle_mm_fault_begin)
++		aml_handle_mm_fault_begin(&start_time, vma, address);
++#endif
+ 	__set_current_state(TASK_RUNNING);
+
+ 	ret = sanitize_fault_flags(vma, &flags);
+@@ -6282,7 +6294,10 @@ vm_fault_t handle_mm_fault(struct vm_area_struct *vma, unsigned long address,
+ 	}
+ out:
+ 	mm_account_fault(mm, regs, address, flags, ret);
+-
++#if defined(CONFIG_AMLOGIC_DEBUG_ATRACE) && !defined(CONFIG_KPROBES)
++	if (aml_handle_mm_fault_end)
++		aml_handle_mm_fault_end(&start_time, vma, address);
++#endif
+ 	return ret;
+ }
+ EXPORT_SYMBOL_GPL(handle_mm_fault);
+--
+2.49.0
+

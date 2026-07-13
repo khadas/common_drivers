@@ -1434,3 +1434,19 @@
 	/*0: 709/601  1: bt2020*/
 	tx_op_color_primary = <0>;
 };
+
+&pswitch_on {
+	temperature = <90000>;
+};
+
+&pcontrol {
+	temperature = <100000>;
+};
+
+&c_switch_on {
+	temperature = <90000>;
+};
+
+&c_control {
+	temperature = <100000>;
+};

@@ -467,3 +467,66 @@ void meson_drm_kms_helper_hdcp_event(struct drm_connector *connector,
 	if (dev->primary && dev->primary->kdev)
 		kobject_uevent_env(&dev->primary->kdev->kobj, KOBJ_CHANGE, envp);
 }
+
+static bool meson_is_modern_tx_connector(struct drm_connector *connector)
+{
+	if (!connector)
+		return false;
+
+	switch (connector->connector_type) {
+#if IS_ENABLED(CONFIG_AMLOGIC_HDMITX_MODERN) || IS_ENABLED(CONFIG_AMLOGIC_HDMITX21_MODERN)
+	case DRM_MODE_CONNECTOR_HDMIA:
+	case DRM_MODE_CONNECTOR_HDMIB:
+		return true;
+#endif
+
+#if IS_ENABLED(CONFIG_AMLOGIC_DRM_DP) || IS_ENABLED(CONFIG_AMLOGIC_DRM_EDP)
+	case DRM_MODE_CONNECTOR_DisplayPort:
+	case DRM_MODE_CONNECTOR_eDP:
+		return true;
+#endif
+
+	default:
+		return false;
+	}
+}
+
+/**
+ * meson_drm_tx_early_suspend - Dispatch early suspend to a modern TX connector
+ * @connector: DRM connector to process
+ * @meson_conn: Meson connector holding the TX device
+ *
+ * Return: true if the TX callback was invoked, regardless of its result;
+ * false if no TX callback was invoked and the caller may use vout instead.
+ */
+bool meson_drm_tx_early_suspend(struct drm_connector *connector,
+				struct meson_connector *meson_conn)
+{
+	if (!connector || !meson_conn)
+		return false;
+
+	if (!meson_is_modern_tx_connector(connector))
+		return false;
+
+	return meson_tx_early_suspend(meson_conn->data);
+}
+
+/**
+ * meson_drm_tx_late_resume - Dispatch late resume to a modern TX connector
+ * @connector: DRM connector to process
+ * @meson_conn: Meson connector holding the TX device
+ *
+ * Return: true if the TX callback was invoked, regardless of its result;
+ * false if no TX callback was invoked and the caller may use vout instead.
+ */
+bool meson_drm_tx_late_resume(struct drm_connector *connector,
+				struct meson_connector *meson_conn)
+{
+	if (!connector || !meson_conn)
+		return false;
+
+	if (!meson_is_modern_tx_connector(connector))
+		return false;
+
+	return meson_tx_late_resume(meson_conn->data);
+}

@@ -54,4 +54,24 @@ int meson_edp_dev_bind(struct drm_device *drm,
 int meson_edp_dev_unbind(struct drm_device *drm,
 			 int type, struct meson_connector_dev *intf);
 
+#if IS_ENABLED(CONFIG_AMLOGIC_DRM_DP) || IS_ENABLED(CONFIG_AMLOGIC_DRM_EDP) || \
+	!IS_ENABLED(CONFIG_AMLOGIC_DRM_CUT_HDMI_MODERN)
+bool meson_drm_tx_early_suspend(struct drm_connector *connector,
+				struct meson_connector *meson_conn);
+bool meson_drm_tx_late_resume(struct drm_connector *connector,
+				struct meson_connector *meson_conn);
+#else
+static inline bool meson_drm_tx_early_suspend(struct drm_connector *connector,
+					struct meson_connector *meson_conn)
+{
+	return false;
+}
+
+static inline bool meson_drm_tx_late_resume(struct drm_connector *connector,
+				      struct meson_connector *meson_conn)
+{
+	return false;
+}
+#endif
+
 #endif

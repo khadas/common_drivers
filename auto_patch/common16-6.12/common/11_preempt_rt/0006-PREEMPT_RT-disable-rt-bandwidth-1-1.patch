@@ -1,0 +1,41 @@
+From 440fadfccae71b9deda186f1342fd9f435275af5 Mon Sep 17 00:00:00 2001
+From: Lei Zhang <lei.zhang@amlogic.com>
+Date: Tue, 14 Jul 2026 19:45:24 +0800
+Subject: [PATCH] PREEMPT_RT: disable rt bandwidth [1/1]
+
+PD#SWPL-272988
+
+Problem:
+N/A
+
+Solution:
+disable rt bandwidth for preempt_rt
+
+Verify:
+on A9
+
+Change-Id: I767773674514c9fd7d6c162aff6f5be28f4ad9b3
+Signed-off-by: Lei Zhang <lei.zhang@amlogic.com>
+---
+ kernel/sched/rt.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/kernel/sched/rt.c b/kernel/sched/rt.c
+index 5e4263893d8c..dcb93b6c00be 100644
+--- a/kernel/sched/rt.c
++++ b/kernel/sched/rt.c
+@@ -21,7 +21,11 @@ int sysctl_sched_rt_period = 1000000;
+  * part of the period that we allow rt tasks to run in us.
+  * default: 0.95s
+  */
++#ifdef CONFIG_PREEMPT_RT
++int sysctl_sched_rt_runtime = -1;
++#else
+ int sysctl_sched_rt_runtime = 950000;
++#endif
+
+ #ifdef CONFIG_SYSCTL
+ static int sysctl_sched_rr_timeslice = (MSEC_PER_SEC * RR_TIMESLICE) / HZ;
+--
+2.54.0
+

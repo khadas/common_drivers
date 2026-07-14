@@ -1,0 +1,38 @@
+From 52c27d9adfa92e32b7e5580b4ba815d01cdbe9ef Mon Sep 17 00:00:00 2001
+From: Lei Zhang <lei.zhang@amlogic.com>
+Date: Tue, 14 Jul 2026 19:32:13 +0800
+Subject: [PATCH] PREEMPT_RT: disable feature HAVE_RT_PUSH_IPI [1/1]
+
+PD#SWPL-272988
+
+Problem:
+HAVE_RT_PUSH_IPI cause ipi storm when rt balance
+
+Solution:
+disable HAVE_RT_PUSH_IPI feature on PREEMPT_RT
+
+Verify:
+on A9
+
+Change-Id: Iad76055051ca0c2f6ff8c1063d101b8eb575c68c
+Signed-off-by: Lei Zhang <lei.zhang@amlogic.com>
+---
+ kernel/sched/sched.h | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/kernel/sched/sched.h b/kernel/sched/sched.h
+index 03fd6c93c485..82f7818b4e64 100644
+--- a/kernel/sched/sched.h
++++ b/kernel/sched/sched.h
+@@ -857,7 +857,7 @@ static inline int rt_bandwidth_enabled(void)
+ }
+
+ /* RT IPI pull logic requires IRQ_WORK */
+-#if defined(CONFIG_IRQ_WORK) && defined(CONFIG_SMP)
++#if defined(CONFIG_IRQ_WORK) && defined(CONFIG_SMP) && !defined(CONFIG_PREEMPT_RT)
+ # define HAVE_RT_PUSH_IPI
+ #endif
+
+--
+2.54.0
+

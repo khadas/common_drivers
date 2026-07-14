@@ -1235,7 +1235,7 @@ error_snd_soc_component_update_bits:
 //probe_fail:
 	//regulator_bulk_disable(ARRAY_SIZE(ad82120b->supplies),
 			       //ad82120b->supplies);
-	return ret;
+	return 0;
 }
 
 static void ad82120b_codec_remove(struct snd_soc_component *component)

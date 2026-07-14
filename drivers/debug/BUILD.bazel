@@ -51,7 +51,6 @@ ddk_module(
                    "main.c",
                    "lockup.c",
                    "sched.c",
-                   "kprobes.c",
             ],
         },
         "CONFIG_AMLOGIC_UBOOT_LOG": {

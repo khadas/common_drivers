@@ -1,0 +1,37 @@
+From 127abd6203de9c50e562a22b9da449941ac3878e Mon Sep 17 00:00:00 2001
+From: Lei Zhang <lei.zhang@amlogic.com>
+Date: Tue, 14 Jul 2026 19:57:14 +0800
+Subject: [PATCH] PREEMPT_RT: default HZ 1000 [1/1]
+
+PD#SWPL-272988
+
+Problem:
+N/A
+
+Solution:
+default HZ 1000 for preempt_rt
+
+Verify:
+on A9
+
+Change-Id: Ic09c8539ead064d5629aa83d87ba5dee41589bc9
+Signed-off-by: Lei Zhang <lei.zhang@amlogic.com>
+---
+ kernel/Kconfig.hz | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/kernel/Kconfig.hz b/kernel/Kconfig.hz
+index 38ef6d06888e..d6eecc577f26 100644
+--- a/kernel/Kconfig.hz
++++ b/kernel/Kconfig.hz
+@@ -5,6 +5,7 @@
+
+ choice
+ 	prompt "Timer frequency"
++	default HZ_1000 if PREEMPT_RT
+ 	default HZ_250
+ 	help
+ 	 Allows the configuration of the timer frequency. It is customary
+--
+2.54.0
+

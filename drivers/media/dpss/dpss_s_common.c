@@ -1394,7 +1394,17 @@ void dpss_reg_val(struct dpss_ch_s *pch)
 	}
 	if (dpss_dbg_secure)
 		pch->d->is_secure = true;
-	dbg_i0("is_secure:%d\n", pch->d->is_secure);
+	//dbg_i0("secure:%d\n", pch->d->is_secure);
+	pch->c.en_bypass = false;
+	pch->c.o_afrc_mode = 0;
+	if (!pch->c.parm.di_parm.is_interlace &&
+	    (pch->c.parm.di_parm.output_format & DPSS_OUTPUT_BYPASS ||
+	     nr_bypass_test & C_BIT8))
+		pch->c.en_bypass = true;
+
+	if (pch->c.parm.di_parm.output_format & DPSS_OUTPUT_AFRC_YUV420_10 ||
+	    pch->c.en_bypass)
+		pch->c.o_afrc_mode = 1; //yuv420 10
 
 	cfg_num_in = dpss_cfg_num_in(pch->c.ch);
 	cfg_num_o = dpss_cfg_num_out(pch->c.ch);
@@ -1402,7 +1412,11 @@ void dpss_reg_val(struct dpss_ch_s *pch)
 	if (pch->c.parm.dps_work_mode != DPSS_WORK_MODE_FRC) {
 		pch->c.in_b_nub = DPSS_HW_LOOP_IN_OUT_BUF_NUB;
 		pch->c.o_b_nub = DPSS_HW_LOOP_IN_OUT_BUF_NUB;
-
+		if (pch->c.en_bypass ||
+		    pch->c.parm.di_parm.output_format & DPSS_OUTPUT_BUF_DEC) {
+			pch->c.in_b_nub = DPSS_HW_LOOP_IN_OUT_BUF_NUB - 1;
+			pch->c.o_b_nub = DPSS_HW_LOOP_IN_OUT_BUF_NUB - 1;
+		}
 		if (cfg_num_in && cfg_num_in < DPSS_HW_LOOP_IN_OUT_BUF_NUB)
 			pch->c.in_b_nub = cfg_num_in;
 		if (cfg_num_o && cfg_num_o < DPSS_HW_LOOP_IN_OUT_BUF_NUB)
@@ -1411,7 +1425,10 @@ void dpss_reg_val(struct dpss_ch_s *pch)
 		pch->c.in_b_nub = DPSS_HW_LOOP_IN_OUT_BUF_NUB;//buf num from vdin
 		pch->c.o_b_nub = DPSS_HW_LOOP_IN_OUT_BUF_NUB;
 	}
-	dbg_i0("in_b_nub=%d o = %d\n", pch->c.in_b_nub, pch->c.o_b_nub);
+	dbg_s0("ch[%d]:b_nub=%d,%d,%d,%d,secure=%d\n", pch->c.ch,
+		pch->c.in_b_nub, pch->c.o_b_nub,
+		pch->c.en_bypass, pch->c.o_afrc_mode,
+		pch->d->is_secure);
 
 	pch->c.cnt_in = 0;
 	pch->c.cnt_proce = 0;
@@ -2231,6 +2248,10 @@ module_param_named(dpss_dbg_o_bitd, dpss_dbg_o_bitd, uint, 0664);
 unsigned int dpss_o_42210;
 module_param_named(dpss_o_42210, dpss_o_42210, uint, 0664);
 
+/************************************
+ * bit 0: for ori;
+ * bit 4: show dw
+ ************************************/
 unsigned int dpss_o_dw;
 module_param_named(dpss_o_dw, dpss_o_dw, uint, 0664);
 
@@ -2818,7 +2839,22 @@ void out_put_vf(struct dpss_ch_s *pch, unsigned int idx, bool output_last)
 		blk = &pch->c.blk_r_dw[b_idx];
 		vfm->mem_dw_handle = blk->c.b.blk_m.mem_handle;
 	} else if ((dpss_en_afbc & C_BIT1) || (pch->c.o_afbc & C_BIT1)) {
-		vfm->type = VIDTYPE_COMPRESS | VIDTYPE_SCATTER | VIDTYPE_VIU_422;
+		vfm->bitdepth &= ~(BITDEPTH_MASK);
+		vfm->bitdepth &= ~(FULL_PACK_422_MODE);
+
+		if (pch->c.o_afrc_mode) { //yuv420 10bit
+			vfm->type = VIDTYPE_COMPRESS | VIDTYPE_SCATTER | VIDTYPE_VIU_NV21;
+			vfm->bitdepth |=	(BITDEPTH_Y10	|
+					BITDEPTH_U10	|
+					BITDEPTH_V10);
+		} else { //yuv422 10 bit
+			vfm->type = VIDTYPE_COMPRESS | VIDTYPE_SCATTER | VIDTYPE_VIU_422;
+			vfm->bitdepth |=	(BITDEPTH_Y10	|
+					BITDEPTH_U10	|
+					BITDEPTH_V10	|
+					FULL_PACK_422_MODE);
+		}
+
 		vfm->type_ext |= VIDTYPE_EXT_AFRC_COMPRESS;
 		vfm->compWidth = vfm->width;
 		vfm->compHeight = vfm->height;
@@ -2883,6 +2919,35 @@ void out_put_vf(struct dpss_ch_s *pch, unsigned int idx, bool output_last)
 			cvs->height = vfm->height;
 			dbg_i2("%s:wh=%d %d, xy=%d %d\n", __func__, vfm->width,
 				vfm->height, prm_top->dpe_dw_dsx, prm_top->dpe_dw_dsy);
+		} else if (prm_top->out_mode == OUT_YUV420_NV21 ||
+			   prm_top->out_mode == OUT_YUV420_NV12) {
+			vfm->canvas0Addr = (u32)-1;
+			vfm->width = vfm->width >> prm_top->dpe_dw_dsx;
+			vfm->height = vfm->height >> prm_top->dpe_dw_dsy;
+
+			vfm->bitdepth_dw = BITDEPTH_Y8 | BITDEPTH_U8 | BITDEPTH_V8;
+			if (prm_top->out_mode == OUT_YUV420_NV21)
+				vfm->type_dw = VIDTYPE_VIU_NV21 | VIDTYPE_VIU_FIELD; //
+			else
+				vfm->type_dw = VIDTYPE_VIU_NV12 | VIDTYPE_VIU_FIELD; //
+
+			cvs = &vfm->canvas0_config[0];
+			cvs->bit_depth = 8;
+			cvs->block_mode = 0;
+			cvs->endian = 0;
+			cvs->phy_addr = pch->c.addr_dw[b_idx];
+			cvs->width = vfm->width;
+			cvs->height = vfm->height;
+
+			cvs = &vfm->canvas0_config[1];
+			cvs->bit_depth = 8;
+			cvs->block_mode = 0;
+			cvs->endian = 0;
+			cvs->phy_addr = pch->c.addr_dwuv[b_idx];
+			cvs->width = vfm->width;
+			cvs->height = vfm->height >> 1;
+			dbg_i2("%s:wh=%d %d, xy=%d %d\n", __func__, vfm->width,
+				vfm->height, prm_top->dpe_dw_dsx, prm_top->dpe_dw_dsy);
 		}
 		//mem_handle
 		//table
@@ -2925,8 +2990,9 @@ void out_put_vf(struct dpss_ch_s *pch, unsigned int idx, bool output_last)
 		vfm->enhance_vf = NULL;
 		dbg_i2("%s:clear type_ext\n", __func__);
 	}
-	if (prm_top->out_mode == OUT_YUV420_NV12 ||
-		prm_top->out_mode == OUT_YUV420_NV21) {
+	if (!(pch->c.o_afbc & C_BIT1) &&
+	    (prm_top->out_mode == OUT_YUV420_NV12 ||
+		prm_top->out_mode == OUT_YUV420_NV21)) {
 		vfm->canvas0Addr = (u32)-1;
 		cvs = &vfm->canvas0_config[0];
 		cvs->bit_depth = 8;
@@ -2966,7 +3032,7 @@ void out_put_vf(struct dpss_ch_s *pch, unsigned int idx, bool output_last)
 		cvs->height = vfm->height;
 		cvs->block_mode = 0;
 		cvs->endian = 0;
-		if (dpss_o_dw == 1) {
+		if (dpss_o_dw & C_BIT4) {
 			cvs->phy_addr = pch->c.addr_dw[b_idx];
 			if (vfm->type & VIDTYPE_COMPRESS) {
 				vfm->width = vfm->compWidth >> prm_top->dpe_dw_dsx;
@@ -3379,6 +3445,7 @@ void dpss_buf_s_count_hd(bool hd, struct dpss_buf_sml_s *sml_i, struct dpss_ch_s
 	unsigned char num_nr_wrpt;
 	unsigned char num_dpe_ro;
 	unsigned char num_nr_me_ro;
+	unsigned int size_dw_y;
 	struct frc_chip_st *pchip_st = NULL;
 
 #ifdef _HIS_CODE_
@@ -3430,8 +3497,16 @@ void dpss_buf_s_count_hd(bool hd, struct dpss_buf_sml_s *sml_i, struct dpss_ch_s
 	dbg_m1("%s:canvas_width %d\n", __func__, canvas_width);
 	//size_dw fmt = 422 10 bit h * v
 	m_size = roundup(h * 10 * 2 / 8, 128) * v;
+	size_dw_y = m_size >> 1;
+	if (pch->c.en_bypass ||
+	    pch->c.parm.di_parm.output_format & DPSS_OUTPUT_AFRC_YUV420_10) {
+		//size_dw fmt = 420 8 bit:
+		size_dw_y = roundup(h, 128) * v;
+		m_size = size_dw_y * 3 / 2;
+	}
 	//sml_i->size_dw = roundup(m_size, canvas_align_width);
 	sml_i->size_dw = roundup(m_size, PAGE_SIZE); //09-16
+	sml_i->size_dw_y = size_dw_y;
 	//------------------------
 	//size_mix  h * v * 1 * 8 / 8
 
@@ -3644,6 +3719,12 @@ void dpss_buf_s_count_hd(bool hd, struct dpss_buf_sml_s *sml_i, struct dpss_ch_s
 	if (!pch->c.en_dw)
 		sml_i->size_ts_dw = 0;
 
+	if (pch->c.en_bypass)
+		sml_i->size_t_nr_s = sml_i->size_ts_ro1 +
+			sml_i->size_ts_ro2	+
+			sml_i->size_ts_grad_h	+
+			sml_i->size_ts_grad_v;
+
 	sml_i->size_t_nr_s = roundup(sml_i->size_t_nr_s, PAGE_SIZE);
 
 	if (pch->c.en_frc) {
@@ -3803,6 +3884,7 @@ void dpss_buf_infor_4k(struct dpss_ch_s *pch)
 	struct dpss_dd_s *dd;
 	unsigned int w = 3840, h = 2160;
 //	struct dpss_mm_p_cnt_out_s tmp_info;
+	unsigned int type;
 
 	dd = dpss_get_dd();
 
@@ -3810,8 +3892,11 @@ void dpss_buf_infor_4k(struct dpss_ch_s *pch)
 	//before dpss_buf_s_count_hd
 	dpss_afbc_info_cnt(w, h, &dd->fd_afbc_info);
 
+	type = 1;
+	if (pch->c.o_afrc_mode) //yuv420
+		type = 2;
 	afrc_info_cnt(w, h,
-			dd->afrc_bs_y, dd->afrc_bs_c, 1, &dd->fd_afrc_info);
+			dd->afrc_bs_y, dd->afrc_bs_c, type, &dd->fd_afrc_info);
 
 	dpss_buf_s_count_hd(true, &dd->uhd_sml_info, pch);
 
@@ -4150,7 +4235,7 @@ static void dpss_buf_alloc(struct dpss_ch_s *pch)
 	nr_dpe_pps_para(pch, pch->c.parm.di_parm.width,
 		pch->c.parm.di_parm.height, false);
 
-	if (dpss_nr_debug == 1 || dpss_en_afbc_force & C_BIT2)
+	if (dpss_nr_debug == 1 || dpss_en_afbc_force & C_BIT7)
 		need_afrc = false;
 
 	if (pch->d->is_secure) //
@@ -4489,27 +4574,38 @@ static void dpss_buf_alloc(struct dpss_ch_s *pch)
 
 			b_mix = b_addr; //begin for nr
 		}
+		if (pch->c.en_bypass) {//change ?
+			b_mv = b_mix;
+			b_alp = b_mix;
+			b_mtn = b_mix;
+			b_blk_info = b_mix;
+			b_dmsq = b_mix;
+			b_ro1 = b_dmsq/* + sml_info->size_ts_dmsq*/;
+			b_ro2 = b_ro1 + sml_info->size_ts_ro1;
+			b_dct_graid = b_mix;
+			b_dct_y = b_mix;
+			b_dct_c = b_mix;
+			b_tfbc = b_mix;
+			b_grad_h = b_ro2 + sml_info->size_ts_ro2;
+			//b_tfbc + sml_info->size_ts_tfbc;
+			b_grad_v = b_grad_h + sml_info->size_ts_grad_h;
+		} else {
+			b_mv = b_mix + sml_info->size_ts_mix;
+			b_alp = b_mv + sml_info->size_ts_mv;
+			b_mtn = b_alp + sml_info->size_ts_alp;
+			b_blk_info = b_mtn + sml_info->size_ts_mtn;
+			b_dmsq = b_blk_info + sml_info->size_ts_blk_info;
+			b_ro1 = b_dmsq + sml_info->size_ts_dmsq;
+			b_ro2 = b_ro1 + sml_info->size_ts_ro1;
+			b_dct_graid = b_ro2 + sml_info->size_ts_ro2;
+			b_dct_y = b_dct_graid + sml_info->size_ts_dct_grid;
+			b_dct_c = b_dct_y + sml_info->size_ts_dct_y;
 
-		b_mv = b_mix + sml_info->size_ts_mix;
-		b_alp = b_mv + sml_info->size_ts_mv;
-		b_mtn = b_alp + sml_info->size_ts_alp;
-		b_blk_info = b_mtn + sml_info->size_ts_mtn;
-		b_dmsq = b_blk_info + sml_info->size_ts_blk_info;
-		b_ro1 = b_dmsq + sml_info->size_ts_dmsq;
-		b_ro2 = b_ro1 + sml_info->size_ts_ro1;
-		b_dct_graid = b_ro2 + sml_info->size_ts_ro2;
-		b_dct_y = b_dct_graid + sml_info->size_ts_dct_grid;
-		b_dct_c = b_dct_y + sml_info->size_ts_dct_y;
-#ifdef _HIS_CODE_
-		b_afbc = b_dct_c + sml_info->size_ts_dct_c;
-		b_tfbc = b_afbc + sml_info->size_ts_afbc_tab +
-			sml_info->size_ts_afrc_tab_c;
-#else
-		b_tfbc = b_dct_c + sml_info->size_ts_dct_c;
-#endif
-		b_grad_h = b_tfbc + sml_info->size_ts_tfbc;
-		b_grad_v = b_grad_h + sml_info->size_ts_grad_h;
+			b_tfbc = b_dct_c + sml_info->size_ts_dct_c;
 
+			b_grad_h = b_tfbc + sml_info->size_ts_tfbc;
+			b_grad_v = b_grad_h + sml_info->size_ts_grad_h;
+		}
 		for (i = 0; i < DPSS_SML_NUB; i++) {
 			pch->c.addr_sml[i][DPPS_SML_BUF_IDX_MIX] =
 			    b_mix + i * sml_info->size_mix;
@@ -4635,7 +4731,8 @@ static void dpss_buf_alloc(struct dpss_ch_s *pch)
 				pch->c.blk_dw[i] = blk;
 				pch->c.addr_dw[i] = blk->c.b.blk_m.mem_start;
 				pch->c.addr_dwuv[i] =
-				    pch->c.addr_dw[i] + sml_info->size_dw / 2;
+				    pch->c.addr_dw[i] + sml_info->size_dw_y;
+				//sml_info->size_dw / 2;
 				pch->c.alloc_cnt_blk_dw++;
 			} else {
 				pch->d->mem_err |= C_BIT2;

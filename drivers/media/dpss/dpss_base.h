@@ -522,6 +522,7 @@ struct dpss_blk_s {		//blk_s
 struct dpss_buf_sml_s {		//c_cfg_sml_s
 	//unsigned int size_nr;
 	unsigned int size_dw;
+	unsigned int size_dw_y;
 	unsigned int size_mix;
 //	unsigned int size_mix_c;	//use this as frc mix buffer
 	unsigned int size_mv;

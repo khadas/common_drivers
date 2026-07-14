@@ -52,7 +52,9 @@ enum nr_output_format {
 	DPSS_OUTPUT_422 = 0,
 	DPSS_OUTPUT_NV12 = 1,
 	DPSS_OUTPUT_NV21 = 2,	/* ref to DIM_OUT_FORMAT_FIX_MASK */
-	DPSS_OUTPUT_BYPASS	= 0x10000000, /*22-06-24*/
+	DPSS_OUTPUT_AFRC_YUV420_10	= 0x00100,
+	DPSS_OUTPUT_BUF_DEC		= 0x01000, //default buf num - 1
+	DPSS_OUTPUT_BYPASS	= 0x10000000, /*26-0707 for nr bypass mode*/
 	DPSS_OUTPUT_TVP		= 0x20000000, /*21-03-02*/
 	DPSS_OUTPUT_LINEAR	= 0x40000000,
 	/*1:di output must linear, 0: determined by di,may be linear or block*/

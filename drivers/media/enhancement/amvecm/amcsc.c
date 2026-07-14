@@ -11696,6 +11696,7 @@ struct hdr_path_mux_sel_s h_p_s = {
 	.dh_p = NO_PROC,
 	.fst_frame = 0,
 	.pre_frm_type = SRC_NULL,
+	.pre_src = SRC_NO,
 };
 
 const char *pm_str[3] = {
@@ -11754,6 +11755,7 @@ void vd1_dpss_switch_proc(struct vframe_s *vf,
 		p->frm_src = NULL_FRM;
 		p->dh_p = NO_PROC;
 		p->pre_frm_type = SRC_NULL;
+		p->pre_src = SRC_NO;
 
 		if (p->mute_cnt) {
 			set_video_mute(PATH_SW_MUTE_SET, false);
@@ -11803,6 +11805,15 @@ void vd1_dpss_switch_proc(struct vframe_s *vf,
 		p->pre_frm_type = SRC_AMDV;
 	else
 		p->pre_frm_type = SRC_HDR;
+
+	if (!is_dd_frame && pvf->source_type != VFRAME_SOURCE_TYPE_HWC &&
+		p->pre_src == SRC_HWC)
+		src_chg = 1;
+
+	if (pvf->source_type == VFRAME_SOURCE_TYPE_HWC)
+		p->pre_src = SRC_HWC;
+	else
+		p->pre_src = SRC_STD;
 
 	pr_log(0x800, "frm_src:%s,nfs;%s,pre_pm:%s,pm:%s,ndp:%s,dp_bps=%d,\n"
 		"dp_flg:0x%x,dd_frm=%d,frm_idx=%d\n",
@@ -12007,6 +12018,7 @@ void update_link_state(struct vframe_s *vf,
 		p->dh_p = NO_PROC;
 		p->fst_frame = 0;
 		p->pre_frm_type = SRC_NULL;
+		p->pre_src = SRC_NO;
 
 		if (p->mute_cnt) {
 			set_video_mute(PATH_SW_MUTE_SET, false);

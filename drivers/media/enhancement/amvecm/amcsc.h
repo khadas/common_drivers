@@ -491,6 +491,12 @@ enum frm_src_type_e {
 	SRC_AMDV
 };
 
+enum src_e {
+	SRC_NO = 0,
+	SRC_STD,
+	SRC_HWC
+};
+
 struct hdr_path_mux_sel_s {
 	enum path_mux_e path_mux;
 	enum path_mux_e pre_path_mux;
@@ -503,6 +509,7 @@ struct hdr_path_mux_sel_s {
 
 	unsigned int fst_frame;
 	enum frm_src_type_e pre_frm_type;
+	enum src_e pre_src;
 };
 
 extern const char *pm_str[3];

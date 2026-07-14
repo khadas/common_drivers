@@ -121,6 +121,14 @@ struct clk_regmap_mux_data {
 	u8		saved_parent;
 };
 
+/**
+ * some no-glitch mux clks enabled earlier, and when buildin loads,
+ * can't set the CLK_OPS_PARENT_ENABLE flag, otherwise clk_disable_unused()
+ * will turn them off. need to add a new mux flag to make sure the
+ * clk state restores properly.
+ */
+#define CLK_MUX_OPS_PARENT_ENABLE		BIT(6)
+
 static inline struct clk_regmap_mux_data *
 clk_get_regmap_mux_data(struct clk_regmap *clk)
 {

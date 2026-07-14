@@ -254,6 +254,10 @@ static const struct reg_sequence mclk_pll_init_regs[] = {
 	{ .reg = ANACTRL_CSIPLL_CTRL4, .def = 0xd616d616 }
 };
 
+static struct reg_sequence mclk_pll_save_regs[] = {
+	{ .reg = ANACTRL_CSIPLL_CTRL3 }
+};
+
 static struct clk_regmap mclk_pll = {
 	.data = &(struct meson_clk_pll_data) {
 		.en = {
@@ -289,6 +293,8 @@ static struct clk_regmap mclk_pll = {
 		.range = &mclk_pll_range,
 		.init_regs = mclk_pll_init_regs,
 		.init_count = ARRAY_SIZE(mclk_pll_init_regs),
+		.save_regs = mclk_pll_save_regs,
+		.save_reg_count = ARRAY_SIZE(mclk_pll_save_regs),
 		.flags = CLK_MESON_PLL_POWER_OF_TWO |
 			 CLK_MESON_PLL_FIXED_EN0P5 |
 			 CLK_MESON_PLL_RSTN | CLK_MESON_PLL_L_RSTN |
@@ -315,6 +321,10 @@ static const struct reg_sequence mclk1_pll_init_regs[] = {
 	{ .reg = ANACTRL_CSIPLL_CTRL7, .def = 0x60000100 },
 	{ .reg = ANACTRL_CSIPLL_CTRL8, .def = 0x02000200 },
 	{ .reg = ANACTRL_CSIPLL_CTRL9, .def = 0xd616d616 }
+};
+
+static struct reg_sequence mclk1_pll_save_regs[] = {
+	{ .reg = ANACTRL_CSIPLL_CTRL8 }
 };
 
 static struct clk_regmap mclk1_pll = {
@@ -352,6 +362,8 @@ static struct clk_regmap mclk1_pll = {
 		.range = &mclk1_pll_range,
 		.init_regs = mclk1_pll_init_regs,
 		.init_count = ARRAY_SIZE(mclk1_pll_init_regs),
+		.save_regs = mclk1_pll_save_regs,
+		.save_reg_count = ARRAY_SIZE(mclk1_pll_save_regs),
 		.flags = CLK_MESON_PLL_POWER_OF_TWO |
 			 CLK_MESON_PLL_FIXED_EN0P5 |
 			 CLK_MESON_PLL_RSTN | CLK_MESON_PLL_L_RSTN,
@@ -3273,6 +3285,7 @@ static struct clk_regmap vapb = {
 		.offset = CLKCTRL_VAPBCLK_CTRL,
 		.mask = 0x1,
 		.shift = 31,
+		.flags = CLK_MUX_OPS_PARENT_ENABLE,
 	},
 	.hw.init = &(struct clk_init_data) {
 		.name = "vapb",
@@ -3760,6 +3773,7 @@ static struct clk_regmap hcodec = {
 		.offset = CLKCTRL_HCODEC_CLK_CTRL,
 		.mask = 0x1,
 		.shift = 31,
+		.flags = CLK_MUX_OPS_PARENT_ENABLE,
 	},
 	.hw.init = &(struct clk_init_data) {
 		.name = "hcodec",

@@ -6,6 +6,7 @@
 
 #include <linux/module.h>
 #include <linux/amlogic/arm-smccc.h>
+#include <linux/clk.h>
 #include "clk-regmap.h"
 
 static int clk_regmap_check_is_satisfied(struct clk_hw *hw)
@@ -333,11 +334,31 @@ static void clk_regmap_mux_restore_context(struct clk_hw *hw)
 	struct clk_regmap *clk = to_clk_regmap(hw);
 	struct clk_regmap_mux_data *mux = clk_get_regmap_mux_data(clk);
 	u8 idx = mux->saved_parent;
+	struct clk_hw *parent, *old_parent;
 
 	if (mux->smc_id)
 		return;
 
-	if (clk_hw_get_parent_by_index(hw, idx) && (clk_hw_get_flags(hw) & CLK_OPS_PARENT_ENABLE)) {
+	/**
+	 * some a/b channel clks are configured early, and need to make sure
+	 * they aren't disabled when clk driver buildin loads, which is why we
+	 * can't add CLK_OPS_PARENT_ENABLE flag.
+	 * during suspend, we need to save and restore their respective states,
+	 * so we added CLK_MUX_OPS_PARENT_ENABLE flag to handle that.
+	 */
+	if (mux->flags & CLK_MUX_OPS_PARENT_ENABLE) {
+		parent = clk_hw_get_parent_by_index(hw, idx);
+		old_parent = clk_hw_get_parent_by_index(hw, clk_regmap_mux_get_parent(hw));
+		if (!parent || !old_parent)
+			return;
+
+		clk_prepare_enable(parent->clk);
+		clk_prepare_enable(old_parent->clk);
+		clk_regmap_mux_set_parent(hw, idx);
+		clk_disable_unprepare(old_parent->clk);
+		clk_disable_unprepare(parent->clk);
+	} else if (clk_hw_get_parent_by_index(hw, idx) &&
+		   (clk_hw_get_flags(hw) & CLK_OPS_PARENT_ENABLE)) {
 		clk_hw_set_parent(hw, clk_hw_get_parent_by_index(hw, !idx));
 		clk_hw_set_parent(hw, clk_hw_get_parent_by_index(hw, idx));
 	} else {

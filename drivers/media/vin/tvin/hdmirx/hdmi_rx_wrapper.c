@@ -192,7 +192,8 @@ u32 vsync_err_cnt_max = 10;
 static int esd_phy_rst_max;
 static int frl_rst_max = 8;
 static int valid_m_rst_max = 16;
-static int detect_time_min = 150;
+//A9 use 50
+static int detect_time_min = 50;
 static int detect_time_min_frl = 100;
 static int cec_dev_info;
 struct rx_info_s rx_info;
@@ -3183,6 +3184,8 @@ int rx_get_hpd_wait(u8 port)
 {
 	int ret = hpd_wait_dbg;
 
+	if (hpd_wait_dbg)
+		return hpd_wait_dbg;
 	if (rx[port].sup_frl)
 		ret += HPD_WAIT_21;
 	else if (rx[port].edid_size == 256) {
@@ -3529,6 +3532,7 @@ void rx_get_global_variable(const char *buf)
 	pr_var(dbg_cs, i++);
 	pr_var(dbg_pkt, i++);
 	pr_var(rpt_edid_selection, i++);
+	pr_var(rpt_only_mode, i++);
 	pr_var(frl_rate_wait_max, i++);
 	pr_var(frl_scrambler_en, i++);
 	pr_var(frl_sync_cnt, i++);
@@ -3937,6 +3941,9 @@ int rx_set_global_variable(const char *buf, int size)
 	if (set_pr_var(tmpbuf, var_to_str(rpt_edid_selection),
 	    &rpt_edid_selection, value))
 		return pr_var(rpt_edid_selection, index);
+	if (set_pr_var(tmpbuf, var_to_str(rpt_only_mode),
+	    &rpt_only_mode, value))
+		return pr_var(rpt_only_mode, index);
 	if (set_pr_var(tmpbuf, var_to_str(frl_rate_wait_max),
 	    &frl_rate_wait_max, value))
 		return pr_var(frl_rate_wait_max, index);
@@ -4790,6 +4797,8 @@ void rx_5v_monitor(void)
 					rx_clr_edid_type(i);
 					rx_edid_reset(i);
 					hdmirx_scdc_reset(i);
+					//if (hdmirx_repeat_support())
+						//hdmitx_reauth_request(UPSTREAM_INACTIVE);
 					if (rx_info.chip_id == CHIP_ID_T6X) {
 						hdmi_rx_frl_rate_update(i, FRL_12G_4LANE);
 						frl_update_edid_en[i] = 0;
@@ -4800,6 +4809,8 @@ void rx_5v_monitor(void)
 						rx[i].edid_type.cfg == EDID_AUTO20)
 						rx[i].edid_type.need_update = true;
 				} else {
+					//if (hdmirx_repeat_support())
+						//hdmitx_reauth_request(UPSTREAM_ACTIVE);
 					rx_info.aml_phy_21.pre_int_21[i] = 1;
 				}
 			} else {
@@ -5095,7 +5106,7 @@ void rx_main_state_machine(void)
 				rx[port].clk.cable_clk = 0;
 				rx[port].var.esd_phy_rst_cnt++;
 			} else {
-				if (port != rx_info.arc_port &&
+				if (rx_info.main_port_open &&
 					rx[port].ddc_filter_en) {
 					rx[port].state = FSM_HPD_LOW;
 					rx_pr("port%d clk-unstable-rest\n", port);
@@ -8934,11 +8945,6 @@ void hdmirx_timer(void)
 			// no need hdcp22_decrypt
 			//hdcp22_decrypt_monitor(port);
 			rx_ext_state_monitor(port);
-		}
-		if (log_level == 0x1231) {
-			rx_pr("hpd_ctl = %d", rx[E_PORT0].hpd_cntl);
-			rx[E_PORT0].hpd_cntl = EDID_UPDATE_READY;
-			log_level = 1;
 		}
 		if (rx[E_PORT0].hpd_cntl == EDID_UPDATE_READY)
 			rx_port0_main_state_machine();

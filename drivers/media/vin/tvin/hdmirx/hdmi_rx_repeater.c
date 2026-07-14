@@ -120,10 +120,12 @@ int rx_hdmi_tx_notify_handler(struct notifier_block *nb,
 		rx_set_cur_hpd(0, "tx plug", rx_info.main_port);
 		if (!rx_info.main_port_open)
 			port_hpd_rst_flag = 0xf;
-		//if (hdmirx_repeat_support())
-		if (rx_info.chip_id == CHIP_ID_T7 ||
-			rx_info.chip_id == CHIP_ID_A9)
+		if ((rx_info.chip_id == CHIP_ID_T7 ||
+			rx_info.chip_id == CHIP_ID_A9) &&
+			hdmirx_repeat_support()) {
 			rx[rx_info.main_port].hdcp.repeat = true;
+			hdcp_init_t7(rx_info.main_port);
+		}
 		hdmi_rx_top_edid_update(rx_info.main_port);
 		fsm_restart(rx_info.main_port);
 		ret = NOTIFY_OK;
@@ -141,8 +143,9 @@ int rx_hdmi_tx_notify_handler(struct notifier_block *nb,
 			rx_update_tx_edid_with_audio_block(NULL, NULL);
 			for (i = 0; i < rx_info.port_num; ++i)
 				hdmi_rx_top_edid_update(i);
-			if (rx_info.chip_id == CHIP_ID_T7 ||
-				rx_info.chip_id == CHIP_ID_A9)
+			if ((rx_info.chip_id == CHIP_ID_T7 ||
+				rx_info.chip_id == CHIP_ID_A9) &&
+				hdmirx_repeat_support())
 				hdcp_init_t7(rx_info.main_port);
 		}
 		//rx_irq_en(0, rx_info.main_port);

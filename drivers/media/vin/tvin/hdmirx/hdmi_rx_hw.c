@@ -5166,7 +5166,7 @@ void hdmirx_hw_probe(void)
 		//packet_init();
 		if (rx_info.chip_id != CHIP_ID_TXHD)
 			hdmirx_20_init();
-		}
+	}
 	rx_emp_to_ddr_init(port);
 	if (rx_info.chip_id == CHIP_ID_T3X)
 		rx_emp1_to_ddr_init(port);

@@ -1710,15 +1710,17 @@ static int vidioc_open(struct file *file)
 	struct v4lvideo_dev *dev = video_drvdata(file);
 	int i;
 
-	if (dev->fd_num > 0) {
-		v4l_print(dev->inst, PRINT_ERROR, "%s:  invalid param", __func__);
+	v4l_print(dev->inst, PRINT_ERROR, "vidioc open\n");
+	mutex_lock(&dev->mutex_opened);
+	if (dev->fd_num) {
+		v4l_print(dev->inst, PRINT_ERROR, "%s: already opened.\n", __func__);
+		mutex_unlock(&dev->mutex_opened);
 		return -EBUSY;
 	}
 
-	v4l_print(dev->inst, PRINT_ERROR, "vidioc_open\n");
-
-	dev->fd_num++;
+	dev->fd_num = 1;
 	dev->vf_wait_cnt = 0;
+	mutex_unlock(&dev->mutex_opened);
 
 	v4l2q_init(&dev->input_queue,
 		   V4LVIDEO_POOL_SIZE,
@@ -1750,7 +1752,16 @@ static int vidioc_close(struct file *file)
 	int i;
 	u32 inst_id = dev->inst;
 
-	v4l_print(dev->inst, PRINT_ERROR, "vidioc_close!!!!\n");
+	v4l_print(dev->inst, PRINT_ERROR, "vidioc close!!!!\n");
+	mutex_lock(&dev->mutex_opened);
+	if (!dev->fd_num) {
+		v4l_print(dev->inst, PRINT_ERROR, "%s: not opened.\n", __func__);
+		mutex_unlock(&dev->mutex_opened);
+		return -EBUSY;
+	}
+	dev->fd_num = 0;
+	mutex_unlock(&dev->mutex_opened);
+
 	if (dev->mapped)
 		v4lvideo_release_map_force(dev);
 
@@ -1760,9 +1771,6 @@ static int vidioc_close(struct file *file)
 			dev->v4lvideo_file[i].free_before_unreg = false;
 		}
 	}
-
-	if (dev->fd_num > 0)
-		dev->fd_num--;
 
 	mutex_lock(&dev->mutex_opened);
 	dev->opened = false;

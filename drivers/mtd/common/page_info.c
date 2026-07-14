@@ -492,8 +492,9 @@ bool page_info_is_page(struct mtd_info *mtd, int page)
 	 */
 	u32 bl2_size = meson_nand_get_bl2size();
 
+	page_info_ver = get_page_info_version();
+
 	if (!pages_per_copy) {
-		page_info_ver = get_page_info_version();
 		if (page_info_ver == PAGE_INFO_V1) {
 			if (bl2_size)
 				is_info_page = unlikely(((page % 128) == (bl2_size / 2048)) &&

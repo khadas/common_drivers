@@ -22,6 +22,8 @@ struct meson_tx_helper_ops {
 	int (*pre_mode_enable)(struct meson_tx_dev *tx_base, struct meson_tx_format_para *para);
 	int (*mode_enable)(struct meson_tx_dev *tx_base, struct meson_tx_format_para *para);
 	int (*post_mode_enable)(struct meson_tx_dev *tx_base, struct meson_tx_format_para *para);
+	int (*early_suspend)(void *tx_dev);
+	int (*late_resume)(void *tx_dev);
 };
 
 struct meson_tx_plat_data {

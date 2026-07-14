@@ -416,14 +416,19 @@ static void meson_drm_early_suspend(struct early_suspend *es)
 		if (connector->connector_type == DRM_MODE_CONNECTOR_WRITEBACK)
 			continue;
 
-		/*
-		 * Only suspend the connector which is currently
-		 * attached to a CRTC.
-		 */
-		if (!connector->state || !connector->state->crtc)
+		if (!connector->state)
 			continue;
 
 		meson_conn = connector_to_meson_connector(connector);
+
+		if (meson_drm_tx_early_suspend(connector, meson_conn))
+			continue;
+
+		/* Legacy HDMI must also handle PM while routed to dummy. */
+		if (!connector->state->crtc &&
+		    connector->connector_type != DRM_MODE_CONNECTOR_HDMIA &&
+		    connector->connector_type != DRM_MODE_CONNECTOR_HDMIB)
+			continue;
 
 		p_server = meson_conn->vout_server;
 		if (!p_server) {
@@ -456,14 +461,19 @@ static void meson_drm_late_resume(struct early_suspend *es)
 		if (connector->connector_type == DRM_MODE_CONNECTOR_WRITEBACK)
 			continue;
 
-		/*
-		 * Only resume the connector which is currently
-		 * attached to a CRTC.
-		 */
-		if (!connector->state || !connector->state->crtc)
+		if (!connector->state)
 			continue;
 
 		meson_conn = connector_to_meson_connector(connector);
+
+		if (meson_drm_tx_late_resume(connector, meson_conn))
+			continue;
+
+		/* Legacy HDMI must also handle PM while routed to dummy. */
+		if (!connector->state->crtc &&
+		    connector->connector_type != DRM_MODE_CONNECTOR_HDMIA &&
+		    connector->connector_type != DRM_MODE_CONNECTOR_HDMIB)
+			continue;
 
 		p_server = meson_conn->vout_server;
 		if (!p_server) {
@@ -646,6 +656,11 @@ static void am_meson_drm_unbind(struct device *dev)
 			drm_thread->thread = NULL;
 		}
 	}
+
+#ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
+	unregister_early_suspend(&early_suspend);
+	early_suspend_flag = 0;
+#endif
 
 	meson_drm_sysfs_unregister(drm);
 	drm_dev_unregister(drm);

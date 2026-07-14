@@ -1194,6 +1194,10 @@ struct meson_tx_helper_ops dptx_common_helper_ops = {
 	.pre_mode_enable	= dptx_pre_mode_enable,
 	.mode_enable		= dptx_mode_enable,
 	.post_mode_enable	= dptx_post_mode_enable,
+#ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
+	.early_suspend = dptx_early_suspend,
+	.late_resume = dptx_late_resume,
+#endif
 };
 
 /* check lanes status with different 1, 2, or 4 lanes */

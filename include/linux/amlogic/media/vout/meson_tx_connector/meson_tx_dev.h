@@ -136,6 +136,8 @@ struct parse_cr {
 void meson_tx_fire_drm_hpd_cb_unlocked(struct meson_tx_dev *tx_base);
 
 /* for drm */
+bool meson_tx_early_suspend(struct meson_tx_dev *tx_dev);
+bool meson_tx_late_resume(struct meson_tx_dev *tx_dev);
 int meson_tx_register_hpd_cb(struct meson_tx_dev *tx_base, struct connector_hpd_cb *hpd_cb);
 int meson_tx_get_hpd_state(struct meson_tx_dev *tx_base);
 u64 meson_tx_get_hpd_hw_sequence_id(struct meson_tx_dev *tx_base);

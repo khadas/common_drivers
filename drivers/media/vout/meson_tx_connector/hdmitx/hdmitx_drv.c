@@ -792,6 +792,10 @@ struct meson_tx_helper_ops hdmitx_common_helper_ops = {
 	.hpd_plugout	= hdmitx_hpd_plugout_handler,
 	.validate_fmt_para	= hdmitx_validate_tx_state_fmt_para,
 	.build_hw_fmt_para	= hdmitx_build_hw_format_para,
+#ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
+	.early_suspend = hdmitx_early_suspend,
+	.late_resume = hdmitx_late_resume,
+#endif
 };
 
 static int amhdmitx_probe(struct platform_device *pdev)

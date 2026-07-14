@@ -788,3 +788,49 @@ bool meson_tx_is_deepsuspend(struct meson_tx_dev *tx_dev)
 	return tx_dev && tx_dev->suspend_flag;
 }
 EXPORT_SYMBOL(meson_tx_is_deepsuspend);
+
+/**
+ * meson_tx_early_suspend - Invoke the TX early suspend callback
+ * @tx_dev: TX device to process
+ *
+ * Return: true if the callback was invoked, regardless of its result;
+ * false if no callback was invoked and the caller may use vout instead.
+ */
+bool meson_tx_early_suspend(struct meson_tx_dev *tx_dev)
+{
+	int ret;
+
+	if (!tx_dev || !tx_dev->ops || !tx_dev->ops->early_suspend)
+		return false;
+
+	ret = tx_dev->ops->early_suspend(tx_dev);
+	if (ret)
+		TX_ERROR(meson_get_tx_log(tx_dev), "early_suspend failed: %d\n", ret);
+
+	/* Skip vout fallback even on failure to avoid invoking the callback twice. */
+	return true;
+}
+EXPORT_SYMBOL(meson_tx_early_suspend);
+
+/**
+ * meson_tx_late_resume - Invoke the TX late resume callback
+ * @tx_dev: TX device to process
+ *
+ * Return: true if the callback was invoked, regardless of its result;
+ * false if no callback was invoked and the caller may use vout instead.
+ */
+bool meson_tx_late_resume(struct meson_tx_dev *tx_dev)
+{
+	int ret;
+
+	if (!tx_dev || !tx_dev->ops || !tx_dev->ops->late_resume)
+		return false;
+
+	ret = tx_dev->ops->late_resume(tx_dev);
+	if (ret)
+		TX_ERROR(meson_get_tx_log(tx_dev), "late_resume failed: %d\n", ret);
+
+	/* Skip vout fallback even on failure to avoid invoking the callback twice. */
+	return true;
+}
+EXPORT_SYMBOL(meson_tx_late_resume);

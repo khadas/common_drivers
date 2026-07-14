@@ -252,6 +252,36 @@ int _meson_venc_bist_mode_set(struct regmap *regmap, enum venc_type enc_type,
 		regmap_update_bits(regmap, VENC_VIDEO_TST_CB + encl_offset, BIT(9), 0);
 		return 0;
 	}
+	if (bist_type == VENC_BIST_PTTN_WINDOW) {
+		u32 startx, starty, endx, endy;
+
+		starty = v_active * 2 / 10; // 2/10 border
+		startx = h_active * 3 / 10; // 3/10 border
+		endy   = v_active * 6 / 10; // 4/10 border
+		endx   = h_active * 5 / 10; // 5/10 border
+
+		regmap_write(regmap, VENC_VIDEO_TST_MDSEL + encl_offset, 6);
+		regmap_update_bits(regmap, reg_rgbin_ctrl, BIT(1), BIT(1));
+		// we shall set BIT7 to enable axis config latch
+		regmap_update_bits(regmap, VENC_VIDEO_TST_EN + encl_offset, BIT(7), BIT(7));
+		regmap_write(regmap, VENC_VIDEO_TST_VDCNT_STSET + encl_offset, 2);
+		regmap_write(regmap, VENC_VIDEO_TST_CLRBAR_WIDTH + encl_offset, starty);
+		regmap_write(regmap, VENC_VIDEO_TST_CLRBAR_STRT + encl_offset, startx);
+		regmap_write(regmap, VENC_VIDEO_TST_Y + encl_offset, 0x3ff);
+		regmap_write(regmap, VENC_VIDEO_TST_CB + encl_offset, 0x3ff);
+		regmap_write(regmap, VENC_VIDEO_TST_CR + encl_offset, 0x0);
+		regmap_write(regmap, VENC_VIDEO_TST_VDCNT_STSET + encl_offset, 2);
+		regmap_write(regmap, VENC_VIDEO_TST_VDCNT_STSET + encl_offset, 3);
+		regmap_write(regmap, VENC_VIDEO_TST_CLRBAR_WIDTH + encl_offset, endy);
+		regmap_write(regmap, VENC_VIDEO_TST_CLRBAR_STRT + encl_offset, endx);
+		regmap_write(regmap, VENC_VIDEO_TST_Y + encl_offset, 0);
+		regmap_write(regmap, VENC_VIDEO_TST_CB + encl_offset, 0x3ff);
+		regmap_write(regmap, VENC_VIDEO_TST_CR + encl_offset, 0x3ff);
+		regmap_write(regmap, VENC_VIDEO_TST_VDCNT_STSET + encl_offset, 3);
+		regmap_write(regmap, VENC_VIDEO_TST_VDCNT_STSET + encl_offset, 0);
+		regmap_write(regmap, VENC_VIDEO_TST_CLRBAR_WIDTH + encl_offset, h_active);
+		regmap_write(regmap, VENC_VIDEO_TST_CLRBAR_STRT + encl_offset, v_active);
+	}
 
 	return 0;
 }

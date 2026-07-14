@@ -515,6 +515,7 @@ static void help_bist_mode_show(struct drm_printer *p)
 		[VENC_BIST_PTTN_COLORBAR] = "colorbar",
 		[VENC_BIST_PTTN_CROSSING] = "crossing",
 		[VENC_BIST_PTTN_GRAY] = "gray",
+		[VENC_BIST_PTTN_WINDOW] = "window",
 	};
 
 	if (!p)

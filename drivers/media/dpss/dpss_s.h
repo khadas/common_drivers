@@ -495,7 +495,8 @@ struct dpss_ch_c_s1 {
 	unsigned char in_state[DPSS_HW_LOOP_IN_OUT_BUF_NUB];
 	//4 bit for one buffer  0: free, 1: rd for process, 2. dpss done
 	unsigned char o_state[DPSS_HW_LOOP_IN_OUT_BUF_NUB];
-	unsigned char o_afbc; //1: for afbce, 2: for afrc; 07-07
+	unsigned char o_afbc; //1: for afbce, 2: for afrc;
+	unsigned char o_afrc_mode; //0: YUV422 10 BIT : 1: yuv420 10 bit
 	//4 bit for one buffer
 //      unsigned int o_crr;
 	unsigned int cnt_dpe_rd_cp;
@@ -607,6 +608,7 @@ struct dpss_ch_c_s1 {
 	bool en_tfbc;
 	bool en_dw;
 	bool en_frc;
+	bool en_bypass; //bypass mode
 	unsigned char num_lc; //
 	unsigned char num_aepe;
 	unsigned char num_nr_wrpt;

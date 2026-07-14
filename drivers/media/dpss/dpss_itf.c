@@ -755,7 +755,7 @@ int _create_instance(bool fix, int index, struct dpss_init_parm *parm)
 				pch->c.o_afbc = 1;
 			else if (dpss_en_afbc_force & C_BIT1)
 				pch->c.o_afbc = 2;
-			else  if (dpss_en_afbc_force & C_BIT2)
+			else  if (dpss_en_afbc_force & C_BIT7)
 				pch->c.o_afbc = 0;
 		} else if ((dpss_en_afbc_force & 0xff00) &&
 				ch == 1) {
@@ -763,7 +763,7 @@ int _create_instance(bool fix, int index, struct dpss_init_parm *parm)
 				pch->c.o_afbc = 1;
 			else if (dpss_en_afbc_force & C_BIT9)
 				pch->c.o_afbc = 2;
-			else if (dpss_en_afbc_force & C_BIT10)
+			else if (dpss_en_afbc_force & C_BIT15)
 				pch->c.o_afbc = 0;
 		}
 	}
@@ -783,10 +783,10 @@ int _create_instance(bool fix, int index, struct dpss_init_parm *parm)
 
 	dpss_api_reg(pch);
 	mutex_unlock(&pch->c.ch_lock);
-	dbg_ins0("%s:ch[%d],tmode[0x%x],out[0x%x] o_afbc=%d\n", "ins:create",
+	dbg_ins0("%s:ch[%d],tmode[0x%x],out[0x%x] i=%d\n", "ins:create",
 		ch, parm->dps_work_mode,
 		parm->di_parm.output_format,
-		pch->c.o_afbc);
+		pch->c.parm.di_parm.is_interlace);
 	if (parm->dps_work_mode != DPSS_WORK_MODE_FRC &&
 				fix == 0 &&
 				!pch->d->di_front) // not for frc only case

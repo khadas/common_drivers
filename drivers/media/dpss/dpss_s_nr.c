@@ -102,7 +102,8 @@ unsigned int dpss_en_afbc_force;
 //bit 0 ~ 7 for src0// bit 8 ~ 15 for src 1
 //bit 0: 1: force afbce;
 //bit 1: 1: force afbrc;
-//bit 2: 1: force mif;
+//	bit 2: 1 : for yuv420 10 bit //add 2026-07-06
+//bit 7: 1: force mif;
 
 module_param_named(dpss_en_afbc_force, dpss_en_afbc_force, uint, 0664);
 
@@ -135,6 +136,11 @@ module_param_named(dpss_en_lcevc, dpss_en_lcevc, uint, 0664);
 unsigned int dpss_o_42210_2p;
 module_param_named(dpss_o_42210_2p, dpss_o_42210_2p, uint, 0664);
 
+/* [7:0] for nr copy mode, used dv pl
+ * [8] : for little mem mode: dct bypass, dae/dpe bypass,
+ *	out use afrc yuv420 10bit,
+ *	mem cut down
+ */
 unsigned int nr_bypass_test;
 module_param_named(nr_bypass_test, nr_bypass_test, uint, 0664);
 
@@ -144,7 +150,11 @@ module_param_named(auto_alig_en, auto_alig_en, uint, 0664);
 unsigned int auto_alig_en_i = 1;
 module_param_named(auto_alig_en_i, auto_alig_en_i, uint, 0664);
 
-unsigned int dpss_o_mode = 3;
+/*************************************************
+ * [3:0] : default out_mode
+ * [4]: dbg out_mode: force nv21 8 bit
+ *************************************************/
+unsigned int dpss_o_mode = 3; //OUT_YUV422_2_PLANE
 module_param_named(dpss_o_mode, dpss_o_mode, uint, 0664);
 
 bool nr_4k1k_en;
@@ -494,8 +504,12 @@ static void _prm_top_init_light(struct dpss_ch_s *pch, struct PRM_DPSS_TOP *prm_
 		prm_top->nro_fs_fmt =
 		    fmt_cfg(YUV420, PLANAR_X1, BIT_008, CMPR_AFBC, IS_PSRC);
 	} else if ((dpss_en_afbc & C_BIT1) || (pch->c.o_afbc & C_BIT1)) {
-		prm_top->nro_fs_fmt	= fmt_cfg(YUV422, PLANAR_X2, BIT_010, CMPR_AFRC, IS_PSRC);
-
+		if (pch->c.o_afrc_mode)
+			prm_top->nro_fs_fmt = fmt_cfg(YUV420, PLANAR_X2, BIT_010,
+							CMPR_AFRC, IS_PSRC);
+		else
+			prm_top->nro_fs_fmt = fmt_cfg(YUV422, PLANAR_X2, BIT_010,
+							CMPR_AFRC, IS_PSRC);
 	} else {
 		if (prm_top->out_mode == OUT_YUV422_1_PLANE)
 			prm_top->nro_fs_fmt = fmt_cfg(YUV422, PLANAR_X1,
@@ -2422,18 +2436,21 @@ void nr_only_int(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs,
 		pch->c.o_afbc = 0;
 
 	if ((dpss_en_afbc_force & 0xff) && pch->c.ch == 0) {
-		if (dpss_en_afbc_force & C_BIT0)
+		if (dpss_en_afbc_force & C_BIT0) {
 			pch->c.o_afbc = 1;
-		else if (dpss_en_afbc_force & C_BIT1)
+		} else if (dpss_en_afbc_force & C_BIT1) {
 			pch->c.o_afbc = 2;
-		else
+			if (dpss_en_afbc_force & C_BIT2)
+				pch->c.o_afrc_mode = 1; //yuv420 10
+		} else {
 			pch->c.o_afbc = 0;
+		}
 	} else if ((dpss_en_afbc_force & 0xff00) && pch->c.ch == 1) {
 		if (dpss_en_afbc_force & C_BIT8)
 			pch->c.o_afbc = 1;
 		else if (dpss_en_afbc_force & C_BIT9)
 			pch->c.o_afbc = 2;
-		else if (dpss_en_afbc_force & C_BIT10)
+		else if (dpss_en_afbc_force & C_BIT15)
 			pch->c.o_afbc = 0;
 	}
 
@@ -2618,9 +2635,9 @@ void nr_only_int(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs,
 	} else {
 		prm_top->out_mode = OUT_YUV422_1_PLANE;
 	}
-	if (dpss_o_mode)
-		prm_top->out_mode = dpss_o_mode;
-	if (dpss_o_dw == 1)
+	if (dpss_o_mode & 0xf)
+		prm_top->out_mode = dpss_o_mode & 0xf;
+	if (dpss_o_dw & C_BIT0)
 		prm_top->out_mode = OUT_YUV422_1_PLANE;
 
 	if (pch->d->di_front) {
@@ -2629,20 +2646,26 @@ void nr_only_int(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs,
 		else
 			prm_top->out_mode = OUT_YUV420_NV21;
 	}
+	if ((pch->c.o_afbc & C_BIT1) &&
+	     (pch->c.parm.di_parm.output_format & DPSS_OUTPUT_AFRC_YUV420_10 ||
+	      pch->c.en_bypass ||
+	      dpss_o_mode & C_BIT4)) {
+		prm_top->out_mode = OUT_YUV420_NV21; //
+	}
 	dbg_h2("%s:is_afbcd:%d %d,vfs->type=0x%x %d\n", __func__,
 			pch->d->is_afbcd,
 			pch->d->is_10bit, vfs->type,
 			prm_top->out_mode);
 //------
 	pch->d->nr_cp_mode = false;
-	if (nr_bypass_test && !pch->c.ch) { //dv_pl
+	if ((nr_bypass_test & 0xff) && !pch->c.ch) { //dv_pl
 		if (!pch->d->is_i) {
 			pch->d->nr_cp_mode = true;
 		} else {
 			pch->d->nr_cp_mode = false;
 			DBG_WARN("input is i, can't enable dd cp mode\n");
 		}
-	} else if (nr_bypass_test && pch->c.ch) {
+	} else if ((nr_bypass_test & 0xff) && pch->c.ch) {
 		if (pch->d->is_i) {
 			pch->d->nr_cp_mode = true;
 		} else {
@@ -2964,7 +2987,12 @@ void nr_only_int(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs,
 		dpss_en_dct = 0;
 	else
 		dpss_en_dct = 1;
-	if (dpss_dct_force & C_BIT31) {
+
+	if (pch->c.en_bypass) {
+		dpss_en_dct = 0;
+		prm_top->dae_nr_mode = DAE_BYPS_MODE;
+		prm_top->dpe_nr_mode = DPE_NR_BYPS;
+	} else if (dpss_dct_force & C_BIT31) {
 		if (dpss_dct_force & C_BIT8)
 			dpss_en_dct = 1;
 		else if (dpss_dct_force & C_BIT9)

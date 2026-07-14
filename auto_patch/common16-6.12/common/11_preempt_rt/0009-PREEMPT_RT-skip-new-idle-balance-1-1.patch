@@ -1,0 +1,40 @@
+From 418b2a666fe207118e76404443cc0da5b4abb8ed Mon Sep 17 00:00:00 2001
+From: Lei Zhang <lei.zhang@amlogic.com>
+Date: Tue, 14 Jul 2026 20:15:30 +0800
+Subject: [PATCH] PREEMPT_RT: skip new idle balance [1/1]
+
+PD#SWPL-272988
+
+Problem:
+N/A
+
+Solution:
+skip new idle balance for preempt_rt
+
+Verify:
+on A9
+
+Change-Id: I1935e45fc8368f4eb13cf13f02861003f50997a3
+Signed-off-by: Lei Zhang <lei.zhang@amlogic.com>
+---
+ kernel/sched/fair.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
+index 36677c19c594..f4ed3ad7afa2 100644
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -13024,6 +13024,10 @@ static int sched_balance_newidle(struct rq *this_rq, struct rq_flags *rf)
+ 	int pulled_task = 0;
+ 	int done = 0;
+
++#ifdef CONFIG_PREEMPT_RT
++	return 0;
++#endif
++
+ 	trace_android_rvh_sched_newidle_balance(this_rq, rf, &pulled_task, &done);
+ 	if (done)
+ 		return pulled_task;
+--
+2.54.0
+

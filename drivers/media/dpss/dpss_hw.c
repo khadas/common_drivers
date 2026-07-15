@@ -2087,13 +2087,13 @@ void irq_pre_vs(void)
 		dbg_h2("enable mc\n");
 	}
 
-	if (display_ready && frc_top->fw_pause == 0 &&
+	if (display_ready && frc_top->fw_pause == 0 && frc_top->memc_enable &&
 		pfw_data->pre_vsync_irq_handler && (dpss_dbg_irq_ko & C_BIT0))
 		pfw_data->pre_vsync_irq_handler(pfw_data);
 
 	if (state_st->mc_bypass && state_st->have_update_vfcd &&
 		!state_st->mc_bypass_always && frc_top->memc_enable &&
-		state_st->enable_mc_cnt == 0) {
+		state_st->enable_mc_cnt == 0 && state_st->dae0_mv_valid) {
 		if (state_st->mc_bypass_cnt) {
 			state_st->mc_bypass_cnt--;
 		} else if (fallback_st == 0 || fallback_st == 3) {
@@ -2331,7 +2331,7 @@ void irq_display(void)
 			state_st->mc_disp_st.wr_cur_idx);
 	}
 
-	if (frc_top->fw_pause == 0 && (dpss_dbg_irq_ko & C_BIT4)) {
+	if (frc_top->fw_pause == 0 && (dpss_dbg_irq_ko & C_BIT4) && frc_top->memc_enable) {
 		if (pfw_data->vsync_irq_handler)
 			pfw_data->vsync_irq_handler(pfw_data);
 	}
@@ -2383,6 +2383,7 @@ void irq_inp(void)
 	u8 inp_start_sel;
 	struct PRM_DPSS_TOP *prm_top = prm_dpss_top;
 	u64 timestamp = sched_clock();
+	bool enable_fw = true;
 
 	pfw_data = (struct dpss_frc_fw_data_s *)dpss_get_fw_data();
 	if (!pfw_data)
@@ -2432,6 +2433,10 @@ void irq_inp(void)
 	ro_dae_ibuf = rd(DPSS_FRC_DAE_BUF_STATUS) & 0xff;
 
 	inp_start_sel = (rd(FRC_REG_INP_FRM_CTRL) >> 4) & 0x1;
+
+	if ((prm_top->dae_nr_mode == DAE_BYPS_MODE && !frc_top->memc_enable) ||
+		frc_top->fw_pause || !(dpss_dbg_irq_ko & C_BIT8))
+		enable_fw = false;
 
 	unsigned int badedit_en = prm_top->badedit_en;
 	unsigned int inp_film_phs;
@@ -2485,8 +2490,7 @@ void irq_inp(void)
 					inp_film_phs, badedit_en);
 			config_dae_loop_tab(prm_top->frc_ratio,
 						inp_film_mode, 1);
-			if (frc_top->fw_pause == 0 && pfw_data->inp_irq_handler &&
-				(dpss_dbg_irq_ko & C_BIT8)) {
+			if (pfw_data->inp_irq_handler && enable_fw) {
 				inp_ofrm_vld = pfw_data->inp_irq_handler(pfw_data);
 			}
 			if (prm_top->inp_done_int == 1 &&
@@ -2528,8 +2532,7 @@ void irq_inp(void)
 				inp_ofrm_vld = config_inp_loop_tab(inp_film_mode, inp_film_phs, 0);
 				config_dae_loop_tab(prm_top->frc_ratio, inp_film_mode, 1);
 			}
-			if (frc_top->fw_pause == 0 && pfw_data->inp_irq_handler &&
-				(dpss_dbg_irq_ko & C_BIT8)) {
+			if (pfw_data->inp_irq_handler && enable_fw) {
 				inp_ofrm_vld = pfw_data->inp_irq_handler(pfw_data);
 			}
 			if (prm_top->inp_done_int == 1 &&
@@ -2563,14 +2566,17 @@ void irq_inp(void)
 	dpss_inp_reg_monitor();
 	dbg_h2("inp_ibuf:%d, dae_ibuf:%d, sw_int_cnt:%d\n",
 		ro_inp_ibuf, ro_dae_ibuf, dpss_inp_frm_cnt);
-	dbg_h2("glb_mot:%8d, glb_mot_film:%8d, film_mode:%2d, inp_ofrm_vld:%d\n",
-		ro_fd_glb_mot_all, ro_fd_glb_mot_all_film, inp_film_mode, inp_ofrm_vld);
+	dbg_h2("glb_mot:%8d,glb_mot_film:%8d,film_mode:%2d,inp_ofrm_vld:%d,enable_fw=%d\n",
+		ro_fd_glb_mot_all, ro_fd_glb_mot_all_film, inp_film_mode, inp_ofrm_vld, enable_fw);
 
 	dpss_inp_frm_cnt++;
 
 	if (prm_top->dpss_mode != DPSS_FRC_MODE) {
 		if (prm_top->is_i && dpss_inp_frm_cnt == 2) {
 			inp_ofrm_vld = 0;
+			w_reg_bit(FRC_AUTO_MODE_INP_OFRM_WREN, inp_ofrm_vld, 0, 1);
+		} else if (!frc_top->memc_enable) {
+			inp_ofrm_vld = 1;
 			w_reg_bit(FRC_AUTO_MODE_INP_OFRM_WREN, inp_ofrm_vld, 0, 1);
 		}
 		if (inp_start_sel != 1)
@@ -2723,6 +2729,7 @@ void irq_dae0(void)
 	u32 phs_swth;
 	u32 start_mode;
 	u8 display_inp_idx;
+	bool dae0_bypass = false;
 	static u16 pre_org_hsize;
 	static u16 pre_org_vsize;
 	static u16 dae0_byp_cnt;
@@ -2762,6 +2769,9 @@ void irq_dae0(void)
 		dae0_game();
 		return;
 	}
+
+	if (!frc_top->memc_enable && state_st->dae0_byp_for_ui_dbg)
+		dae0_bypass = true;
 
 	if (!state_st->dae_ready && frc_int_st->dae0_int_cnt >= 3)
 		state_st->dae_ready = true;
@@ -2806,10 +2816,6 @@ void irq_dae0(void)
 				state_st->mc_link_available = true;
 		}
 	}
-	dbg_h2("phs_swth=%d,pre_fid = %d,cur_fid = %d,nxt_fid= %d\n",
-	       phs_swth, pre_fid, cur_fid, nxt_fid);
-	dbg_h2("dae_film_mode:%d,bypass_mode:%d,sw_dae_cnt:%d\n",
-		dae_film_mode, state_st->dae0_bypass_mode, frc_int_st->dae0_int_cnt);
 	dpss_dae_frm_cnt_src0++;
 	prm_top->frame_count = dpss_dae_frm_cnt_src0;
 
@@ -2851,26 +2857,52 @@ void irq_dae0(void)
 	else
 		prm_top->frc_no_alg_ko = 1;
 
-	if (prm_top->dpss_mode != DPSS_FRC_MODE)
-		if (prm_top->frc_me_en == 1 && state_st->dae0_bypass_mode != 2)
+	if (prm_top->dpss_mode != DPSS_FRC_MODE) {
+		if (state_st->first_excu_dae0) {
 			hw_cfg_dpss_dae0_frc(DAE_FRC_MODE, prm_top, prm_dae);
-		else
+			state_st->first_excu_dae0--;
+			state_st->dae0_mode = DAE_FRC_MODE;
+		} else if (prm_top->frc_me_en == 1 &&
+			state_st->dae0_bypass_mode != 2 && !dae0_bypass) {
+			hw_cfg_dpss_dae0_frc(DAE_FRC_MODE, prm_top, prm_dae);
+			state_st->dae0_mode = DAE_FRC_MODE;
+		} else {
 			hw_cfg_dpss_dae0_frc(DAE_BYPS_MODE, prm_top, prm_dae);
-	else // FRC_ONLY_CASE
+			state_st->dae0_mode = DAE_BYPS_MODE;
+		}
+	} else {// FRC_ONLY_CASE
 		hw_cfg_dpss_dae_frc(DAE_FRC_MODE, prm_top, prm_dae);
+		state_st->dae0_mode = DAE_FRC_MODE;
+	}
 
-	if (!pfw_data->dae_irq_handler || frc_top->fw_pause == 1)
+	if (state_st->dae0_mode == DAE_BYPS_MODE) {
+		state_st->dae0_mv_valid = false;
+		state_st->dae0_mv_mix_cnt = 0;
+	} else if (!state_st->dae0_mv_valid &&
+		state_st->dae0_mv_mix_cnt < DAE0_FRM_DELAY_NUM &&
+		phs_swth) {
+		state_st->dae0_mv_mix_cnt++;
+	}
+	if (!state_st->dae0_mv_valid &&
+		state_st->dae0_mv_mix_cnt >= DAE0_FRM_DELAY_NUM) {
+		state_st->dae0_mv_valid = true;
+	}
+
+	if (!pfw_data->dae_irq_handler || frc_top->fw_pause == 1 ||
+		!(dpss_dbg_irq_ko & C_BIT12) || !frc_top->memc_enable)
 		prm_top->fw_en = 0;
 	else
 		prm_top->fw_en = 1;
+	if (!frc_top->memc_enable)
+		dae_film_mode = DPSS_VIDEO;
 	hw_config_dae_loop_tab(prm_top->frc_ratio, dae_film_mode, 0);
 	//tmpseg = 0xA0A00000;
 	//tmpseg |= ((rd(FRC_REG_FILM_PHS_1) >> 8) & 0xff) << 16;
 	//wr(FRC_MC_SEVEN_FLAG_NUM13_NUM14_NUM15_NUM16, tmpseg);
 
-	if (frc_top->fw_pause == 0 && pfw_data->dae_irq_handler && (dpss_dbg_irq_ko & C_BIT12)) {
+	if (prm_top->fw_en)
 		pfw_data->dae_irq_handler(pfw_data);
-	}
+
 	// hw_config_dae_loop_tab(prm_dpss_top.frc_ratio, dae_film_mode, 0);
 
 	if (state_st->dae_ready) {
@@ -2878,6 +2910,13 @@ void irq_dae0(void)
 		hw_update_display_info(&display_buf_q.data[display_inp_idx]);
 		display_buf_q.inp_idx = (display_buf_q.inp_idx + 1) % DPSS_QUEEN_NUM;
 	}
+
+	dbg_h2("phs_swth=%d,pcn_fid=[%d,%d,%d],mv_valid=%d,mv_mix_cnt=%d\n",
+		phs_swth, pre_fid, cur_fid, nxt_fid,
+		state_st->dae0_mv_valid, state_st->dae0_mv_mix_cnt);
+	dbg_h2("dae_film_mode:%d,bypass_mode:%d,sw_dae_cnt:%d,dae_byp=%d,fw_en=%d\n",
+		dae_film_mode, state_st->dae0_bypass_mode, frc_int_st->dae0_int_cnt,
+		state_st->dae0_mode == DAE_BYPS_MODE ? 1 : 0, prm_top->fw_en);
 
 	//don't add  logic after triggle function,add by fxj
 	start_mode = rd(VPU_DAE_WRAP_CTRL) & 0x1;

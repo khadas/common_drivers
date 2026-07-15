@@ -607,6 +607,13 @@ struct frc_state_s {
 	u8  trick_play_expect;
 	u32 trick_play_abnormal_level;
 
+	//dae
+	bool dae0_byp_for_ui_dbg;
+	bool dae0_mv_valid;
+	u8 dae0_mv_mix_cnt;
+	u8 first_excu_dae0;
+	u8 dae0_mode;
+
 	unsigned int put_frame_cnt;
 	enum compress_fmt_s compr_sel;
 	unsigned int pre_idx;

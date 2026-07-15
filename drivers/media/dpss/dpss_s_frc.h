@@ -18,6 +18,7 @@
 #define FRC_MV_FUNC     0x17
 
 #define DAE0_FREEZE_CNT    2
+#define DAE0_FRM_DELAY_NUM 3
 
 #define DPSS_NO_MIRROR  0
 #define DPSS_H_MIRROR   1

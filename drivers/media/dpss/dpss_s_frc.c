@@ -760,6 +760,8 @@ static void frc_drv_initial(struct dpss_dev_s *devp)
 	state_st->frc_off_delay_vs_cnt = 1;
 	state_st->trick_play_abnormal_level = 5;
 	state_st->trick_play_check_opt = false;
+	state_st->dae0_byp_for_ui_dbg = true;
+	state_st->first_excu_dae0 = 3;
 	frc_top->memc_enable = 2;
 	frc_top->frc_memc_level = 10;
 	frc_top->frc_deblur_level = 10;
@@ -1221,11 +1223,14 @@ static void frc_state_init(void)
 	state_st->mc_link_available = false;
 	state_st->phs_swth = false;
 	state_st->dae0_available_cnt = 0;
+	state_st->dae0_mv_valid = false;
+	state_st->dae0_mv_mix_cnt = 0;
 	state_st->disable_mc_link_intf = false;
 	state_st->display_buf_info_cnt = 0;
 	state_st->check_light_chg_mc = 0;
 	state_st->need_force_mc_pre = 0;
 	state_st->dae0_light_chg_done = false;
+	state_st->first_excu_dae0 = 3;
 	if (state_st->force_n2m == 0)
 		memset(&state_st->n2m_status, 0, sizeof(state_st->n2m_status));
 	memset(&state_st->me_pcn_st, 0, sizeof(state_st->me_pcn_st));
@@ -1293,6 +1298,7 @@ void init_frc_pre_light(struct vframe_s *vf)
 
 	state_st = &pchip_st->state_st;
 	state_st->dae0_bypass_mode = 1;
+	state_st->dae0_mode = DAE_FRC_MODE;
 	state_st->reverse_need_update = false;
 	state_st->trick_play_expect = 0;
 

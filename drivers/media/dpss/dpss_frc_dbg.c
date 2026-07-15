@@ -219,6 +219,9 @@ static ssize_t dpss_frc_debug_if_help(char *buf)
 		sprintf(buf + len, "ui_frc_state_sel\t=%d\n",
 			dbg_st->ctrl_dbg.ui_frc_state_sel);
 	len +=
+		sprintf(buf + len, "ui_dae0_byp\t=%d\n",
+			state_st->dae0_byp_for_ui_dbg);
+	len +=
 		sprintf(buf + len, "dbg_vfcd_hold_line\t=%d\n",
 			pchip_st->dbg_vfcd_holdline);
 	len +=
@@ -452,6 +455,11 @@ static void dpss_frc_debug_if(const char *buf, size_t count)
 			goto exit;
 		if (kstrtoint(parm[1], 10, &val1) == 0)
 			dbg_st->ctrl_dbg.ui_frc_state_sel = val1;
+	} else if (!strcmp(parm[0], "ui_dae0_byp")) {
+		if (!parm[1])
+			goto exit;
+		if (kstrtoint(parm[1], 10, &val1) == 0)
+			state_st->dae0_byp_for_ui_dbg = val1;
 	} else if (!strcmp(parm[0], "vfcd_hold_line")) {
 		if (!parm[1])
 			goto exit;

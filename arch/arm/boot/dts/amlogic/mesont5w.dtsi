@@ -1533,7 +1533,7 @@
 						&clkc CLKID_HIFI_PLL
 						&clkc CLKID_MPLL1>;
 				clock-names = "mclk", "clk_srcpll", "clk_src_cd";
-				pinctrl-names = "tdm_pins","tdmout_a_gpio";
+				pinctrl-names = "tdm_pins","tdm_gpio";
 				pinctrl-0 =
 					<&tdm_b_pins
 					&tdm_d0_pins

@@ -503,7 +503,7 @@
 		clocks = <&clkaudio CLKID_AUDIO2_MCLK_VAD
 				&clkc CLKID_HIFI_PLL>;
 		clock-names = "mclk","clk_srcpll";
-		//pinctrl-names = "tdm_pins", "tdmout_a_gpio";
+		//pinctrl-names = "tdm_pins", "tdm_gpio";
 		//pinctrl-0 = <
 		//	&tdmin_c_pins
 		//	&tdm_d0_pins

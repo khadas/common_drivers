@@ -149,11 +149,11 @@ static u32 dmabuf_manage_secure_negotiated_version(void);
 static int dmabuf_manage_release_es_data(struct dmabuf_manage_block *block);
 
 static struct list_head pool_list;
-static u32 g_channel_count;
 static int dev_no;
 static struct device *dmabuf_manage_dev;
 static DEFINE_MUTEX(g_secure_pool_mutex);
 #if IS_ENABLED(CONFIG_AMLOGIC_OPTEE)
+static u32 g_channel_count;
 static struct tee_context *g_secmem_context;
 struct tee_ioctl_open_session_arg g_secmem_session;
 struct tee_shm *g_shm_pool;
@@ -2638,11 +2638,13 @@ u64 dmabuf_manage_secure_block_alloc(u32 id_high, u32 id_low, u32 size,
 				block->addr = addr;
 				block->size = size;
 				block->phyaddr = phyaddr;
+#if IS_ENABLED(CONFIG_AMLOGIC_OPTEE)
 				if (pool->version >= SECURE_HEAP_GEN_POOL_VERSION) {
 					block->channel = channel;
 					if (channel)
 						channel->block_count++;
 				}
+#endif
 				list_add_tail(&block->node, &pool->block_node);
 			} else {
 				pr_error("No Memory for secure block\n");

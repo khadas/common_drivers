@@ -8,6 +8,7 @@
 #include <linux/kernel.h>
 #include <linux/irqreturn.h>
 #include <linux/interrupt.h>
+#include <linux/delay.h>
 #include <linux/amlogic/media/vout/meson_tx_connector/dptx_common/dptx_hw_common.h>
 #include "meson_tx_task_mgr.h"
 #include "dptx_log.h"
@@ -16,6 +17,8 @@
 #include "dptx_hw.h"
 #include "dptx20_reg.h"
 
+#define AUX_NO_REPLY_DELAY_MIN 3200
+#define AUX_NO_REPLY_DELAY_MAX 3300
 /*
  * Function: dptx_aux_fifo_read
  *
@@ -302,6 +305,14 @@ ssize_t dptx_aux_xfer(struct dptx_hw_common *tx_comm, struct dptx_aux_msg *msg)
 I2C_CONTINUE:
 		ret = dptx_aux_cmd_submit(tx_comm, msg->request, msg->address + accessed_bytes,
 			msg->buffer + accessed_bytes, to_access, &msg->reply);
+		if (ret == -ETIMEDOUT) {
+			/*
+			 * In the test 4.2.1.1, Source DUT Retry on No-Reply during AUX Read after
+			 * HPD Plug Event. When the AUX RX reply is timeout, needs extra time to
+			 * start next request.
+			 */
+			usleep_range(AUX_NO_REPLY_DELAY_MIN, AUX_NO_REPLY_DELAY_MAX);
+		}
 		DPTX_DEBUG_AUX("%s to_access_bytes: 0x%x, cur_accessed_bytes: 0x%x\n",
 			__func__, to_access, ret);
 

@@ -472,7 +472,7 @@ static const struct hdmi_audio_fs_ncts *all_aud_paras[] = {
  * for 8bit mode, use param cd for ACR_N of
  * deep color mode
  */
-u32 hdmitx_hw_get_audio_n_paras(enum hdmi_audio_fs fs,
+u32 hdmitx_hw_get_audio_n_paras(enum meson_audio_fs fs,
 				  enum hdmi_color_depth cd,
 				  u32 tmds_clk)
 {
@@ -541,28 +541,6 @@ u32 hdmitx_hw_get_audio_n_paras(enum hdmi_audio_fs fs,
 	return n * N_multiples;
 }
 
-static struct rate_map_fs map_fs[] = {
-	{0, FS_REFER_TO_STREAM},
-	{32000, FS_32K},
-	{44100, FS_44K1},
-	{48000, FS_48K},
-	{88200, FS_88K2},
-	{96000, FS_96K},
-	{176400, FS_176K4},
-	{192000, FS_192K},
-};
-
-static enum hdmi_audio_fs aud_samp_rate_map(u32 rate)
-{
-	int i = 0;
-
-	for (i = 0; i < ARRAY_SIZE(map_fs); i++) {
-		if (map_fs[i].rate == rate)
-			return map_fs[i].fs;
-	}
-	return FS_MAX;
-}
-
 static u8 *aud_type_string[] = {
 	"CT_REFER_TO_STREAM",
 	"CT_PCM",
@@ -581,26 +559,6 @@ static u8 *aud_type_string[] = {
 	"CT_WMA",
 	"CT_MAX",
 };
-
-static struct size_map aud_size_map_ss[] = {
-	{0,	 SS_REFER_TO_STREAM},
-	{16,	SS_16BITS},
-	{20,	SS_20BITS},
-	{24,	SS_24BITS},
-	/* for hdmitx, max is 24bits */
-	{32,	SS_24BITS},
-};
-
-static enum hdmi_audio_sampsize aud_size_map(u32 bits)
-{
-	int i;
-
-	for (i = 0; i < ARRAY_SIZE(aud_size_map_ss); i++) {
-		if (bits == aud_size_map_ss[i].sample_bits)
-			return aud_size_map_ss[i].ss;
-	}
-	return SS_MAX;
-}
 
 static void hdmitx_set_i2s_mask(struct aud_para *tx_aud_param, char ch_num, char ch_msk)
 {
@@ -666,8 +624,8 @@ static int hdmitx_set_audio_mode(int id, unsigned long cmd, void *para)
 	struct aud_para *tx_aud_param;
 	/* front audio module callback parameters */
 	struct aud_para *aud_param = (struct aud_para *)para;
-	enum hdmi_audio_fs n_rate = aud_samp_rate_map(aud_param->rate);
-	enum hdmi_audio_sampsize n_size = aud_size_map(aud_param->size);
+	enum meson_audio_fs n_rate = aud_samp_rate_map(aud_param->rate);
+	enum meson_audio_sampsize n_size = aud_size_map(aud_param->size);
 	u32 arg;
 
 	if (id != CONN_HDMITX_AUDIO)

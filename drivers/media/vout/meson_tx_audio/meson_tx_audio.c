@@ -18,6 +18,28 @@
 static LIST_HEAD(tx_conn_list);
 static DEFINE_MUTEX(tx_conn_mutex);
 
+enum meson_audio_sampsize aud_size_map(u32 bits)
+{
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(aud_size_map_ss); i++) {
+		if (bits == aud_size_map_ss[i].sample_bits)
+			return aud_size_map_ss[i].ss;
+	}
+	return SS_MAX;
+}
+
+enum meson_audio_fs aud_samp_rate_map(u32 rate)
+{
+	int i = 0;
+
+	for (i = 0; i < ARRAY_SIZE(map_fs); i++) {
+		if (map_fs[i].rate == rate)
+			return map_fs[i].fs;
+	}
+	return FS_MAX;
+}
+
 /*
  * For better compliance of hdmi_tx_connector, we use the macro
  * CONFIG_AMLOGIC_HDMITX_DRIVER and if the id equals to CONN_HDMITX_AUDIO,

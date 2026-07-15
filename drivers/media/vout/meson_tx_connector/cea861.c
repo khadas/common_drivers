@@ -5,7 +5,7 @@
 
 #include <linux/kernel.h>
 #include <linux/bug.h>
-#include "cea861.h"
+#include <linux/amlogic/media/vout/meson_tx_connector/cea861.h>
 
 static u8 infoframe_checksum(const u8 *ptr, size_t size)
 {

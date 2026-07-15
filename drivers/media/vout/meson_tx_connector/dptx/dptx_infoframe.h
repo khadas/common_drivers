@@ -8,7 +8,7 @@
 
 #include <linux/amlogic/media/vout/meson_tx_connector/dptx_common/dptx_common.h>
 #include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_format_para.h>
-#include "cea861.h"
+#include <linux/amlogic/media/vout/meson_tx_connector/cea861.h>
 
 /* For each MSTn, there are 56 SDP buffers for the Infoframe packets */
 #define  SDP_BUFFER_MAX_NUM 56

@@ -10,7 +10,7 @@
 #include "dptx_dump.h"
 #include "dptx_aux_helper.h"
 #include "dpcd_reg.h"
-#include "cea861.h"
+#include <linux/amlogic/media/vout/meson_tx_connector/cea861.h>
 #include "dptx_infoframe.h"
 #include "dptx20_reg.h"
 #include "dptx_hw.h"

@@ -8,7 +8,10 @@
 
 #include <linux/amlogic/media/vout/meson_tx_connector/dptx_common/dptx_hw_common.h>
 #include <linux/completion.h>
-#include "cea861.h"
+#include <linux/amlogic/media/vout/meson_tx_connector/cea861.h>
+
+#define AUD_MUTE 0
+#define AUD_UNMUTE 1
 
 enum hw_io_type {
 	TOP_LEVEL,
@@ -109,4 +112,9 @@ void dptx_dump_infoframe_packets(struct dptx_hw_common *hw_comm, u8 vc_id);
 int dptx_vsc_pkt_for_pixel_enc(struct dptx_hw_common *hw_comm,
 	struct meson_tx_format_para *para);
 void sdp_info_buffer_write(struct dptx_hw_common *hw_comm, u8 vc_id, u8 sel, u8 *data);
+
+void dptx_audio_mute(struct dptx_hw_common *hw_comm, bool flag);
+void dptx_audio_set_mode(struct dptx_hw_common *hw_comm);
+bool dptx_uboot_audio_en(struct dptx_hw_common *hw_comm);
+
 #endif

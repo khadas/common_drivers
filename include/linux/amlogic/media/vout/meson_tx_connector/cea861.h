@@ -275,8 +275,10 @@ enum audio_sample_size {
 enum audio_sample_frequency {
 	AUDIO_SAMPLE_FREQUENCY_STREAM,
 	AUDIO_SAMPLE_FREQUENCY_32000,
+	AUDIO_SAMPLE_FREQUENCY_384000,
 	AUDIO_SAMPLE_FREQUENCY_44100,
 	AUDIO_SAMPLE_FREQUENCY_48000,
+	AUDIO_SAMPLE_FREQUENCY_768000,
 	AUDIO_SAMPLE_FREQUENCY_88200,
 	AUDIO_SAMPLE_FREQUENCY_96000,
 	AUDIO_SAMPLE_FREQUENCY_176400,
@@ -317,7 +319,6 @@ struct audio_infoframe {
 	unsigned char channel_allocation;
 	unsigned char level_shift_value;
 	bool downmix_inhibit;
-
 };
 
 int audio_infoframe_init(struct audio_infoframe *frame);

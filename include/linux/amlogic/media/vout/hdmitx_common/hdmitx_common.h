@@ -25,6 +25,7 @@
 #include <linux/amlogic/media/vout/dsc.h>
 #include <linux/amlogic/media/vrr/vrr.h>
 #include <linux/amlogic/media/vout/hdcptx_tee_comm_if.h>
+#include <linux/amlogic/media/vout/meson_tx_audio/meson_tx_audio.h>
 
 #define HDMITX20 20
 #define HDMITX21 21

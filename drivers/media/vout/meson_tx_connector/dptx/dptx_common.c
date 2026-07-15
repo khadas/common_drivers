@@ -9,6 +9,7 @@
 #include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_hw_opcode.h>
 #include <linux/amlogic/media/vout/meson_tx_connector/dptx_common/dptx_common.h>
 #include <linux/amlogic/media/vout/meson_tx_connector/dptx_common/dptx_hw_common.h>
+#include <linux/amlogic/media/vout/meson_tx_connector/dptx_common/dptx_audio.h>
 #include <linux/delay.h>
 
 #include "dptx_infoframe.h"
@@ -834,6 +835,8 @@ mode_enable_retry:
 	}
 
 	dptx_hw_cntl(tx_dev->tx_hw_base, MODE_FLOW_ENABLE_MODE, para, NULL);
+	/* switch video and need set audio */
+	dptx_set_audio(tx_comm);
 
 	for (j = 0; j < sink_status_retry_max; j++) {
 		ret = dptx_aux_read_dpcd(tx_comm->tx_aux, DP_SINK_COUNT,

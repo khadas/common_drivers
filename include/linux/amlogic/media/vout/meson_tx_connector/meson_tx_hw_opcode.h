@@ -176,6 +176,7 @@ enum cmd_aux_aud {
 	AUDIO_PREPARE,
 	AUDIO_MUTE_OP,
 	AUDIO_GET_UBOOT_ST,
+	AUDIO_SET_MODE,
 };
 
 #define ENABLE_AUDIO_ACR  1

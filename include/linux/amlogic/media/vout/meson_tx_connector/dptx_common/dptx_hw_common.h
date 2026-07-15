@@ -8,6 +8,7 @@
 
 #include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_hw.h>
 #include <linux/amlogic/media/vout/meson_tx_connector/dptx_common/dptx_common.h>
+#include <linux/amlogic/media/vout/meson_tx_connector/dptx_common/dptx_audio.h>
 
 #define MAX_FIFO_SIZE      600
 
@@ -37,6 +38,12 @@
 enum meson_tx_dp_chip {
 	MESON_DP_CHIP_ID_A9,
 	MESON_DP_CHIP_ID_A10,
+};
+
+/* dptx audio mute mode */
+enum aud_mute_mode {
+	ALL_MUTE,
+	PAYLOAD_MUTE,
 };
 
 struct dptx_timer_manager {
@@ -181,6 +188,28 @@ struct dptx_hdcp1x {
 	struct dptx_hw_common *bind_hw_comm;
 };
 
+struct dptx_audio_config {
+	/* need to get the current timing information for SDP window calculation */
+	const struct tx_timing *timing;
+	/* index of the selected audio source */
+	int vc_id;
+	/* configured link rate */
+	u32 link_rate;
+	/* selected sample rate */
+	u32 sample_rate;
+	/* number of audio channels requested */
+	u32 number_of_channels;
+	/* selected clock mode */
+	u32 clock_mode;
+	u32 maud;
+	u32 naud;
+	u32 ats_interval;
+	enum meson_audio_type type;
+	enum dptx_audio_interface audio_interface;
+	/* AES/IEC958 channel status bits */
+	unsigned char status[24];
+};
+
 struct dptx_hw_common {
 	struct meson_tx_hw hw_base;
 	enum meson_tx_dp_chip chip_type;
@@ -245,6 +274,17 @@ struct dptx_hw_common {
 	bool dptx_hw_output_ready;
 	/* dp reg spinlock */
 	spinlock_t reg_spinlock;
+
+	/*
+	 * Firstly aud_conf will be built in dptx_build_hw_format_para(), such as link
+	 * rate, video format. Then after audio mode setting, built the aud_conf again,
+	 * such as audio sample rate, audio interface, ... etc.
+	 * and this will be used for audio hw setting
+	 */
+	struct dptx_audio_config *aud_conf;
+	enum aud_mute_mode mute_mode;
+	/* mutex for audio */
+	struct mutex aud_mutex;
 };
 
 struct dptx_ops {

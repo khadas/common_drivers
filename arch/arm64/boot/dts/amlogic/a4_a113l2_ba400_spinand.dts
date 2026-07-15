@@ -508,13 +508,13 @@
 		clocks = <&clkaudio CLKID_AUDIO2_MCLK_VAD
 				&clkc CLKID_HIFI_PLL>;
 		clock-names = "mclk","clk_srcpll";
-		pinctrl-names = "tdm_pins", "tdm_gpio";
-		pinctrl-0 = <
-			&tdmin_c_pins
-			&tdm_d0_pins
-			&tdm_d1_pins
-			&tdmc_clk_pins>;
-		pinctrl-1 = <&tdmin_c_gpio>;
+		//pinctrl-names = "tdm_pins", "tdm_gpio";
+		//pinctrl-0 = <
+		//	&tdmin_c_pins
+		//	&tdm_d0_pins
+		//	&tdm_d1_pins
+		//	&tdmc_clk_pins>;
+		//pinctrl-1 = <&tdmin_c_gpio>;
 		tdm5v-supply = <&vcc5v_reg>;
 		//tdm3v3-supply = <&vddio3v3_reg>;
 		/* enable control gain */

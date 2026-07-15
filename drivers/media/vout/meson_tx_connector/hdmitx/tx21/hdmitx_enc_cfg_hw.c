@@ -106,7 +106,14 @@ static void config_tv_enc_calc(struct hdmitx21_dev *hdev, enum hdmi_vic vic)
 	hd21_write_reg(ENCP_DE_H_BEGIN, de_h_begin);
 	hd21_write_reg(ENCP_DE_H_END, de_h_end);
 	hd21_write_reg(ENCP_DE_V_BEGIN_EVEN, de_v_begin);
-	hd21_write_reg(ENCP_DE_V_END_EVEN, de_v_end);
+	/*
+	 * The counting range is 0 ~ vtotal-1. When v_front_porch <= vsync start,
+	 * the vactive_end needs to be processed according to vactive_end % vtotal.
+	 */
+	if (tp->v_front <= vsync_st)
+		hd21_write_reg(ENCP_DE_V_END_EVEN, de_v_end % tp->v_total);
+	else
+		hd21_write_reg(ENCP_DE_V_END_EVEN, de_v_end);
 
 	// set mode
 	// Enable Hsync and equalization pulse switch in center; bit[14] cfg_de_v = 1

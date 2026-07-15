@@ -481,6 +481,8 @@ static void edid_established_timings(struct rx_cap *prxcap, u8 *data)
 
 	if (data[0] & (1 << 0))
 		store_vesa_idx(prxcap, HDMIV_800x600p60hz);
+	if (data[0] & (1 << 5))
+		store_vesa_idx(prxcap, HDMIV_640x480p60hz);
 	if (data[1] & (1 << 3))
 		store_vesa_idx(prxcap, HDMIV_1024x768p60hz);
 }

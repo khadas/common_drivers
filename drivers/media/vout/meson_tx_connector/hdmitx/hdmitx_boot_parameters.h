@@ -12,15 +12,17 @@
 #define INIT_FLAG_NOT_LOAD 0x80
 
 struct hdmitx_boot_param {
-	char	edid_chksum[11];
-	char	color_attr[16];
-	u32		fraction_refresh_rate;
-	u32		hdr_mask;
-	u8		init_state;
-	bool	config_csc;
-	int	edid_check;
+	char edid_chksum[11];
+	char color_attr[16];
+	u32 fraction_refresh_rate;
+	u32 hdr_mask;
+	u8 init_state;
+	bool config_csc;
+	int edid_check;
 	u8 dsc_policy;
 	u8 scan_info;
+	/* save uboot hdmi mode name */
+	char output_mode[20];
 };
 
 struct hdmitx_boot_param *get_hdmitx_boot_params(void);

@@ -217,4 +217,6 @@ int codec_mm_unregister_freeze_notifier(struct notifier_block *nb);
 void codec_mm_unapply_pre_compact_size(void);
 void codec_mm_apply_pre_compact_size(void);
 
+bool codec_mm_is_secure_mem(unsigned long phy_addr, size_t size);
+
 #endif

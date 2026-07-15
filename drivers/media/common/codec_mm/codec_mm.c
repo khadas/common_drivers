@@ -734,6 +734,47 @@ void *codec_mm_search_mem_by_phy(unsigned long phy_addr)
 	return NULL;
 }
 
+bool codec_mm_is_secure_mem(unsigned long phy_addr, size_t size)
+{
+	struct codec_mm_mgt_s *mgt = get_mem_mgt();
+	struct codec_mm_s *mem;
+	unsigned long flags;
+	int i;
+
+	if (!secure_mem_ctrl) {
+		struct extpool_mgt_s *tvp_pool = &mgt->tvp_pool;
+
+		mutex_lock(&tvp_pool->pool_lock);
+		for (i = 0; i < tvp_pool->slot_num; i++) {
+			if (tvp_pool->mm[i] &&
+			    phy_addr >= tvp_pool->mm[i]->phy_addr &&
+			    phy_addr + size <=
+			    tvp_pool->mm[i]->phy_addr + tvp_pool->mm[i]->buffer_size) {
+				mutex_unlock(&tvp_pool->pool_lock);
+				return true;
+			}
+		}
+		mutex_unlock(&tvp_pool->pool_lock);
+	} else {
+		spin_lock_irqsave(&mgt->lock, flags);
+		list_for_each_entry(mem, &mgt->mem_list, list) {
+			if (!(mem->flags & CODEC_MM_FLAGS_TVP))
+				continue;
+			if (mem->flags & CODEC_MM_FLAGS_FOR_LOCAL_MGR)
+				continue;
+			if (phy_addr >= mem->phy_addr &&
+			    phy_addr + size <= mem->phy_addr + mem->buffer_size) {
+				spin_unlock_irqrestore(&mgt->lock, flags);
+				return true;
+			}
+		}
+		spin_unlock_irqrestore(&mgt->lock, flags);
+	}
+
+	return false;
+}
+EXPORT_SYMBOL(codec_mm_is_secure_mem);
+
 static u8 *__codec_mm_vmap(ulong addr, u32 size, bool is_cache)
 {
 	u8 *vaddr = NULL;

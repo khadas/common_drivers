@@ -39,7 +39,10 @@ struct meson_tx_state {
 
 struct meson_tx_dev {
 	struct meson_connector_dev conn_dev;
+	/* meson use for different instance */
 	struct meson_tx_audio *tx_aud;
+	/* save audio para of audio transfer to meson */
+	struct aud_para *aud_param;
 	/* connector device */
 	struct device *pdev;
 	/* drm connector kdev */

@@ -3,6 +3,7 @@
  * Copyright (c) 2019 Amlogic, Inc. All rights reserved.
  */
 
+#include <linux/amlogic/media/vout/meson_tx_audio/meson_tx_audio.h>
 #include "hdmi_tx_connector/hdmitx_dump.h"
 #include "hdmi_tx_connector/hdmitx_module.h"
 

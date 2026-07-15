@@ -10,6 +10,7 @@
 
 #include <linux/amlogic/media/vout/vinfo.h>
 #include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_mode.h>
+#include <linux/amlogic/media/vout/meson_tx_connector/cea861.h>
 
 /*
  * hdmi frl rate, from hdmi spec

@@ -15,6 +15,7 @@
 #include <linux/amlogic/media/vout/meson_tx_connector/hdmitx_common/hdmitx_types.h>
 #include <linux/amlogic/media/vout/meson_tx_connector/hdmitx_common/hdmitx_format_para.h>
 #include <linux/amlogic/media/vout/hdmitx_common/hdmitx.h>
+#include <linux/amlogic/media/vout/meson_tx_audio/meson_tx_audio.h>
 
 struct reg_map;
 

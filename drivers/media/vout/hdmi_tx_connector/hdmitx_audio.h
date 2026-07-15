@@ -17,11 +17,6 @@
 #define AUDIO_MUTE_PATH_3        0x2000000 //mute by stream type 1
 #define AUDIO_MUTE_PATH_4        0x1000000 //mute by rx request auth
 
-struct size_map {
-	unsigned int sample_bits;
-	enum hdmi_audio_sampsize ss;
-};
-
 struct hdmi_audio_fs_ncts {
 	struct {
 		u32 tmds_clk;
@@ -37,12 +32,7 @@ struct hdmi_audio_fs_ncts {
 	u32 def_n;
 };
 
-struct rate_map_fs {
-	unsigned int rate;
-	enum hdmi_audio_fs fs;
-};
-
-u32 hdmitx_hw_get_audio_n_paras(enum hdmi_audio_fs fs, enum hdmi_color_depth cd, u32 tmds_clk);
+u32 hdmitx_hw_get_audio_n_paras(enum meson_audio_fs fs, enum hdmi_color_depth cd, u32 tmds_clk);
 void hdmitx_audio_mute_op(struct hdmitx_common *tx_comm, u32 flag, unsigned int path);
 void hdmitx_audio_init(struct hdmitx_common *tx_comm);
 

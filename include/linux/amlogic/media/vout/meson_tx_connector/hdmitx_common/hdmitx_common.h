@@ -22,6 +22,7 @@
 #include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_edid.h>
 #include <linux/amlogic/media/vout/meson_tx_connector/hdmitx_common/hdmitx_types.h>
 #include <linux/amlogic/media/vout/hdmitx_common/hdmitx.h>
+#include <linux/amlogic/media/vout/meson_tx_audio/meson_tx_audio.h>
 #include <linux/amlogic/media/vout/dsc.h>
 #include <linux/amlogic/media/vrr/vrr.h>
 #include <linux/amlogic/media/vout/hdcptx_tee_comm_if.h>

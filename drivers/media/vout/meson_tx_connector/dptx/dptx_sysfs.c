@@ -1105,6 +1105,14 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 			return count;
 		tx_comm->hw_comm->dp_hdcp->enable_8051_intr_handle = !!val;
 		DPTX_INFO("set enable_8051_intr_handle as: %d\n", val);
+	} else if (token && strncmp(token, "mute_mode", 9) == 0) {
+		token = strsep(&cur, delim);
+		if (!token || kstrtouint(token, 10, &val) < 0)
+			return count;
+		if (val != ALL_MUTE && val != PAYLOAD_MUTE)
+			return count;
+		tx_comm->hw_comm->mute_mode = val;
+		DPTX_INFO("audio mute_mode: %d\n", val);
 	}
 	return count;
 }

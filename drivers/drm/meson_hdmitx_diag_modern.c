@@ -360,7 +360,7 @@ static const char *hdmi_spd_sdi_get_name(enum hdmi_spd_sdi sdi)
 	return "Reserved";
 }
 
-static const char *hdmitx_get_audio_type(enum hdmi_audio_type coding_type)
+static const char *hdmitx_get_audio_type(enum meson_audio_type coding_type)
 {
 	switch (coding_type) {
 	case CT_REFER_TO_STREAM:
@@ -432,7 +432,7 @@ static void hdmitx_basic_diag_info(struct hdmi_diagnosis_info *diagnosis_info,
 	unsigned char hpd = 0;
 	unsigned char rxsense = 0;
 	enum hdmi_hdr_status hdr_status = SDR;
-	enum hdmi_audio_type coding_type = CT_REFER_TO_STREAM;
+	enum meson_audio_type coding_type = CT_REFER_TO_STREAM;
 	u32 brr = 0, qms_en = 0;
 
 	resolution = hdmitx_common_get_resolution(tx_comm);

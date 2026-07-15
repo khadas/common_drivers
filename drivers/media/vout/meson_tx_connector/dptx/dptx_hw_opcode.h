@@ -7,7 +7,7 @@
 #define __DPTX_HW_OPCODE_H
 
 #include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_hw_opcode.h>
-#include "cea861.h"
+#include <linux/amlogic/media/vout/meson_tx_connector/cea861.h>
 
 /* special offset for DPTX */
 #define CMD_DPTX_OFFSET				(0x1 << 20)

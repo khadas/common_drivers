@@ -39,7 +39,7 @@
 #include "hdmitx_hdr.h"
 #include "hdmitx_vout.h"
 #include "meson_tx_event_mgr.h"
-#include "cea861.h"
+#include <linux/amlogic/media/vout/meson_tx_connector/cea861.h>
 
 /* AUX_PKT_CONF_AVI_Q01 */
 #define RGB_RANGE_DEFAULT   0

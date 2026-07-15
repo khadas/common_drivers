@@ -15,6 +15,7 @@
 #include <linux/notifier.h>
 #include <linux/amlogic/media/vout/meson_tx_connector/dptx_common/dptx_common.h>
 #include <linux/amlogic/media/vout/meson_tx_connector/dptx_common/dptx_hw_common.h>
+#include <linux/amlogic/media/vout/meson_tx_connector/dptx_common/dptx_audio.h>
 #include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_log.h>
 #include <drm/amlogic/meson_drm_bind.h>
 
@@ -526,8 +527,10 @@ static int dptx_probe(struct platform_device *pdev)
 	ret = tx_hw->init_tx_hw(tx_comm, tx_hw);
 	if (ret < 0)
 		goto dptx_init_tx_hw_fail;
-	if (!tx_comm->is_edp_core)
+	if (!tx_comm->is_edp_core) {
 		dptx_hdcp_init(tx_comm);
+		dptx_audio_init(tx_comm);
+	}
 	dev_set_drvdata(device, tx_comm);
 
 	/* eDP doesn't have typeC connector, so only DPTx needs the notifier */

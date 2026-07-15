@@ -3021,7 +3021,7 @@ static void set_aud_info_pkt(struct aud_para *audio_param)
 	hdmi_audio_infoframe_set(info);
 }
 
-u32 hdmi21_get_frl_aud_n_paras(enum hdmi_audio_fs fs,
+u32 hdmi21_get_frl_aud_n_paras(enum meson_audio_fs fs,
 			       u32 frl_rate)
 {
 	u32 base32k_n = 6048;

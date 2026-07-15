@@ -17,6 +17,7 @@ RAMDISK_MODULES_LOAD_LIST=(
 	amlogic-mailbox
 	amlogic-pwm
 	amlogic-regulator.ko
+	gpio-regulator.ko
 	amlogic-reset
 	amlogic-power
 	amlogic-cpuinfo

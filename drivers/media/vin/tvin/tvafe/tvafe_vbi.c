@@ -1474,7 +1474,7 @@ static int vbi_slicer_free(struct vbi_dev_s *vbi_dev,
 		spin_lock_irq(&vbi_dev->lock);
 		vbi_slicer->buffer.data = NULL;
 		spin_unlock_irq(&vbi_dev->lock);
-		vfree(mem);
+		kfree(mem);
 	}
 
 	vbi_slicer_state_set(vbi_dev, VBI_STATE_FREE);
@@ -1491,7 +1491,7 @@ static void vbi_ringbuffer_init(struct vbi_ringbuffer_s *rbuf,
 	void *tmp_data = data;
 
 	if (!data)
-		tmp_data = vzalloc(len * sizeof(struct vbi_data_s));
+		tmp_data = kzalloc(len * sizeof(struct vbi_data_s), GFP_KERNEL);
 	spin_lock_irq(&dev->lock);
 	rbuf->data = tmp_data;
 	rbuf->size = len * sizeof(struct vbi_data_s);
@@ -1527,7 +1527,7 @@ static int vbi_set_buffer_size(struct vbi_dev_s *dev,
 		return -EBUSY;
 	}
 
-	newmem = vzalloc(size);
+	newmem = kzalloc(size, GFP_KERNEL);
 	if (!newmem)
 		return -ENOMEM;
 
@@ -1541,7 +1541,7 @@ static int vbi_set_buffer_size(struct vbi_dev_s *dev,
 	vbi_ringbuffer_flush(buf);
 	spin_unlock_irq(&dev->lock);
 
-	vfree(oldmem);
+	kfree(oldmem);
 
 	return 0;
 }
@@ -1558,7 +1558,7 @@ static int vbi_slicer_start(struct vbi_dev_s *dev)
 		vbi_slicer_stop(vbi_slicer);
 
 	if (!vbi_slicer->buffer.data) {
-		mem = vzalloc(vbi_slicer->buffer.size);
+		mem = kzalloc(vbi_slicer->buffer.size, GFP_KERNEL);
 		spin_lock_irq(&dev->lock);
 		vbi_slicer->buffer.data = mem;
 		spin_unlock_irq(&dev->lock);
@@ -2683,7 +2683,7 @@ static int vbi_probe(struct platform_device *pdev)
 
 	vbi_dev->vs_delay = VBI_VS_DELAY;
 
-	vbi_dev->slicer = vzalloc(sizeof(*vbi_dev->slicer));
+	vbi_dev->slicer = kzalloc(sizeof(*vbi_dev->slicer), GFP_KERNEL);
 	if (!vbi_dev->slicer) {
 		ret = -ENOMEM;
 		goto fail_alloc_mem;
@@ -2714,7 +2714,7 @@ static int vbi_probe(struct platform_device *pdev)
 
 fail_get_resource_irq:
 fail_alloc_mem:
-	tvafe_pr_err(": vzalloc error!!!\n");
+	tvafe_pr_err(": kzalloc error!!!\n");
 fail_create_dbg_file:
 	device_destroy(vbi_clsp, MKDEV(MAJOR(vbi_id), 0));
 fail_create_device:
@@ -2745,7 +2745,7 @@ static void vbi_remove(struct platform_device *pdev)
 		if (vbi_mem_flag == VBI_MEM_RESERVED)
 			iounmap(vbi_dev->pac_addr_start);
 	}
-	vfree(vbi_dev->slicer);
+	kfree(vbi_dev->slicer);
 	device_destroy(vbi_clsp, MKDEV(MAJOR(vbi_id), 0));
 	cdev_del(&vbi_dev->cdev);
 	kfree(vbi_dev);

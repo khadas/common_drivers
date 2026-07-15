@@ -21,6 +21,8 @@ static struct hdmitx_boot_param tx_params = {
 	 * the kernel default configuration is underscan
 	 */
 	.scan_info = HDMI_SCAN_MODE_UNDERSCAN,
+	/* if uboot does not obtain the hdmi mode, the default output mode is NULL */
+	.output_mode = "NULL",
 };
 
 struct hdmitx_boot_param *get_hdmitx_boot_params(void)
@@ -134,6 +136,7 @@ static int parse_hdmitx_boot_para(char *s)
 
 	if (!s) {
 		memset(tx_params.color_attr, 0, sizeof(tx_params.color_attr));
+		memset(tx_params.output_mode, 0, sizeof(tx_params.output_mode));
 		tx_params.init_state = 0;
 		return -EINVAL;
 	}
@@ -146,8 +149,14 @@ static int parse_hdmitx_boot_para(char *s)
 		token = next_token_ex(separator, s, size, offset,
 				      &token_len, &token_offset);
 		if (token) {
+			/* get the mode name of hdmitx under uboot */
+			if (strstr(token, "hz"))
+				strncpy(tx_params.output_mode, token,
+						token_len > sizeof(tx_params.output_mode) - 1 ?
+						sizeof(tx_params.output_mode) - 1 : token_len);
+
 			if (token_len == 3 &&
-			    strncmp(token, "off", token_len) == 0) {
+				strncmp(token, "off", token_len) == 0) {
 				tx_params.init_state |= INIT_FLAG_NOT_LOAD;
 			}
 
@@ -169,8 +178,8 @@ static int parse_hdmitx_boot_para(char *s)
 		offset = token_offset;
 	} while (token);
 
-	HDMITX_DEBUG("hdmitx_param:[color_attr]=[%s]\n",
-		tx_params.color_attr);
+	HDMITX_DEBUG("hdmitx_param: [output_mode] = [%s] [color_attr] = [%s]\n",
+		tx_params.output_mode, tx_params.color_attr);
 	HDMITX_DEBUG("hdmitx_param:[init_state]=[%x]\n",
 		tx_params.init_state);
 

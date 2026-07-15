@@ -431,6 +431,8 @@ struct hdmitx_common {
 	 */
 	bool skip_phy_setting;
 	u8 scan_info;
+	/* for vesa mode only */
+	char output_mode[20];
 
 	/* 7. audio mode related */
 	struct aud_para cur_audio_param;

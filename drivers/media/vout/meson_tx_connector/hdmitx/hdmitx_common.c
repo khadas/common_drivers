@@ -236,6 +236,8 @@ int hdmitx_common_init(struct hdmitx_common *tx_comm, struct hdmitx_hw_common *h
 	hdmitx_format_para_reset(para);
 	para->frac_mode = boot_param->fraction_refresh_rate;
 	hdmitx_parse_color_attr(boot_param->color_attr, &para->cs, &para->cd, &para->cr);
+	/* get the mode name of hdmitx under uboot */
+	memcpy(tx_comm->output_mode, boot_param->output_mode, sizeof(tx_comm->output_mode));
 
 	tx_comm->base.ready = false;
 	tx_comm->hdcptx_comm.ready = 0;
@@ -515,6 +517,7 @@ int hdmitx_common_init_bootup_format_para(struct hdmitx_common *tx_comm,
 	struct hdmitx_boot_param *boot_param = get_hdmitx_boot_params();
 	enum hdmi_tf_type amdv_type;
 	bool dsc_en = false;
+	const struct tx_timing *timing = NULL;
 
 	if (!tx_comm || !para || !tx_comm->tx_hw) {
 		HDMITX_ERROR("[%s]: invalid input param\n", __func__);
@@ -522,9 +525,17 @@ int hdmitx_common_init_bootup_format_para(struct hdmitx_common *tx_comm,
 	}
 	tx_hw = tx_comm->tx_hw;
 	if (hdmitx_hw_cntl(tx_hw, CORE_MISC_GET_OUTPUT_ST, NULL, NULL)) {
-		/* TODO: it has not consider VESA mode witch HW VIC = 0 */
+		/*
+		 * VESA mode witch HW VIC = 0, you need to get timing->vic based on output_mode,
+		 * and then assign it to para->tx_hw_para.hdmitx_hw_para.vic
+		 */
 		para->tx_hw_para.hdmitx_hw_para.vic =
 			hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_VIC, NULL, NULL);
+		if (para->tx_hw_para.hdmitx_hw_para.vic == HDMI_0_UNKNOWN) {
+			timing = meson_tx_mode_match_timing_name(tx_comm->output_mode);
+			if (timing)
+				para->tx_hw_para.hdmitx_hw_para.vic = timing->vic;
+		}
 		para->cs = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_CS, NULL, NULL);
 		para->cd = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_GCP_CD, NULL, NULL);
 		/*

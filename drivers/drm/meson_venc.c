@@ -343,7 +343,14 @@ static void config_tv_encp_calc(struct regmap *regmap, struct meson_tx_format_pa
 	regmap_write(regmap, ENCP_DE_H_BEGIN, de_h_begin);
 	regmap_write(regmap, ENCP_DE_H_END, de_h_end);
 	regmap_write(regmap, ENCP_DE_V_BEGIN_EVEN, de_v_begin);
-	regmap_write(regmap, ENCP_DE_V_END_EVEN, de_v_end);
+	/*
+	 * The counting range is 0 ~ vtotal-1. When v_front_porch <= vsync start,
+	 * the vactive_end needs to be processed according to vactive_end % vtotal.
+	 */
+	if (tp->v_front <= vsync_st)
+		regmap_write(regmap, ENCP_DE_V_END_EVEN, de_v_end % tp->v_total);
+	else
+		regmap_write(regmap, ENCP_DE_V_END_EVEN, de_v_end);
 
 	// set mode
 	// Enable Hsync and equalization pulse switch in center; bit[14] cfg_de_v = 1

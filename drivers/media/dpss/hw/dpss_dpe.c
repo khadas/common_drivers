@@ -3973,6 +3973,7 @@ static void cfg_dpe_secure(unsigned int dpe_mode,
 			//frc: to-do
 			set = 3;
 		}
+		w_reg_bit(DPSS_DPE_INTF_AFBCD1, 0, 10, 1);
 	} else {
 		if (dpe_mode == DPE_NR_MODE ||
 		    dpe_mode == DPE_NR_BYPS ||
@@ -3993,6 +3994,7 @@ static void cfg_dpe_secure(unsigned int dpe_mode,
 			//frc: to-do
 			set = 13;
 		}
+		w_reg_bit(DPSS_DPE_INTF_AFBCD1, 1, 10, 1);
 	}
 	dbg_h2("%s:frc %d\n", __func__, set);
 }

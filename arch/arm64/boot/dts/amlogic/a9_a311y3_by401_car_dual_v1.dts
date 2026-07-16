@@ -10,6 +10,7 @@
 #include "hdr10plus.dtsi"
 #include "mesona9_drm_dual.dtsi"
 #include "mesona9_audio.dtsi"
+#include "mesona9_pwm_regulator_V1.dtsi"
 #include "firmware_ab.dtsi"
 / {
 	amlogic-dt-id = "a9_a311y3_by401_car_dual-v1";

@@ -37,6 +37,7 @@ struct video_recv_s {
 	struct vframe_s *toggle_vf;
 	struct vframe_s *frc_vf_used;
 	bool frc_vf_skip;
+	bool vc_vf_skip;
 	DECLARE_KFIFO(put_q, struct vframe_s *, RECEIVER_BUFFER_POOL_SIZE);
 
 	bool switch_vf;

@@ -492,6 +492,9 @@ static void lt_eq_dshift_lr(struct link_train_t *lt)
 		break;
 	default:
 		pattern = LINK_PATTERN_2;
+		/* if RX supports tps3, prefer to use tps3  */
+		if (lc->tps3_support)
+			pattern = LINK_PATTERN_3;
 		break;
 	}
 	dptx_hw_cntl(&tx_comm->hw_comm->hw_base, LINKCONF_SET_TRAIN_PATTERN,
@@ -714,6 +717,9 @@ static void dptx_training_chan_eq_init(struct link_train_t *lt)
 		break;
 	default:
 		pattern = LINK_PATTERN_2;
+		/* if RX supports tps3, prefer to use tps3  */
+		if (lc->tps3_support)
+			pattern = LINK_PATTERN_3;
 		break;
 	}
 	DPTX_INFO("train pattern = TPS%x\n", pattern & 0x7);

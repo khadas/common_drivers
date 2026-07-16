@@ -142,25 +142,24 @@ out:
 }
 EXPORT_SYMBOL(meson_reg_shadow_update_bits);
 
-u32 meson_reg_shadow_read(struct meson_reg_shadow *ctx, u32 offset)
+u32 meson_reg_shadow_read(struct meson_reg_shadow *ctx,
+			  u32 offset,
+			  u32 hw_val)
 {
 	struct meson_reg_entry *entry;
 	unsigned long flags;
-	u32 val = 0;
+	u32 val = hw_val;
 
-	if (WARN_ON(!ctx))
-		return 0;
+	if (!ctx)
+		return hw_val;
 
 	spin_lock_irqsave(&ctx->lock, flags);
 
 	entry = meson_find_reg(ctx, offset);
-	if (entry)
+	if (entry && entry->valid)
 		val = entry->next;
-	else
-		WARN_ON(1);
 
 	spin_unlock_irqrestore(&ctx->lock, flags);
-
 	return val;
 }
 EXPORT_SYMBOL(meson_reg_shadow_read);

@@ -14,7 +14,8 @@ struct meson_reg_shadow;
 u32 meson_reg_shadow_update_bits(struct meson_reg_shadow *ctx,
 					u32 offset, u32 hw_val, u32 mask, u32 val);
 
-u32 meson_reg_shadow_read(struct meson_reg_shadow *ctx, u32 offset);
+u32 meson_reg_shadow_read(struct meson_reg_shadow *ctx,
+					u32 offset, u32 hw_val);
 struct meson_reg_shadow *meson_reg_shadow_get(void);
 
 #endif

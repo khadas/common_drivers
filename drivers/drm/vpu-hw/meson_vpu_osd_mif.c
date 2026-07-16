@@ -1146,7 +1146,6 @@ void a9_osd_in_out_cfg(struct meson_vpu_block *vblk,
 {
 		int val = flag ? 3 : 0;
 		int reg_val;
-		u32 mask, field_val;
 		struct meson_reg_shadow *ctx;
 
 		ctx = meson_reg_shadow_get();
@@ -1154,13 +1153,23 @@ void a9_osd_in_out_cfg(struct meson_vpu_block *vblk,
 		switch (osd_index) {
 		case MESON_OSD1:
 			reg_val = meson_drm_read_reg(VIU_OSD1_PATH_CTRL);
-			mask = GENMASK(27, 26);
-			field_val = (val << 26) & mask;
+			/*
+			 * Retrieves the latest value from the software shadow.
+			 * If the shadow has not yet been initialized,
+			 * it uses the hardware read value reg_val.
+			 */
+			reg_val = meson_reg_shadow_read(ctx,
+				VIU_OSD1_PATH_CTRL,
+				reg_val);
+
+			/* bit[27:26] remains unchanged, no register update required */
+			if (FIELD_GET(GENMASK(27, 26), reg_val) == val)
+				break;
 			reg_val = meson_reg_shadow_update_bits(ctx,
 						VIU_OSD1_PATH_CTRL,
 						reg_val,
-						mask,
-						field_val);
+						GENMASK(27, 26),
+						FIELD_PREP(GENMASK(27, 26), val));
 			reg_ops->rdma_write_reg(VIU_OSD1_PATH_CTRL, reg_val);
 			break;
 		case MESON_OSD2:

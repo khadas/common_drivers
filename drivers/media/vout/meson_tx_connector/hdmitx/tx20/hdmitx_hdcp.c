@@ -308,7 +308,7 @@ static void hdmitx20_set_hdcp_mode(struct hdmitx_common *tx_comm)
 	 * EDID may read fail as hdcp may also access DDC simultaneously.
 	 */
 	mutex_lock(&tx_comm->base.set_mode_mutex);
-	if (!tx_comm->ready) {
+	if (!tx_comm->base.ready) {
 		HDMITX_INFO("hdmi signal not ready, should not set hdcp mode %d\n",
 			tx_comm->hdcptx_comm.hdcptx_start_type);
 		mutex_unlock(&tx_comm->base.set_mode_mutex);

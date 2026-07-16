@@ -96,7 +96,7 @@ static void hdmitx_cedst_process(void *para)
 	if (!tx_comm->base.rxcap.scdc_present)
 		return;
 
-	if (!tx_comm->ready) {
+	if (!tx_comm->base.ready) {
 		HDMITX_INFO("signal disabled, cancel ced process\n");
 		return;
 	}
@@ -237,7 +237,7 @@ int hdmitx_common_init(struct hdmitx_common *tx_comm, struct hdmitx_hw_common *h
 	para->frac_mode = boot_param->fraction_refresh_rate;
 	hdmitx_parse_color_attr(boot_param->color_attr, &para->cs, &para->cd, &para->cr);
 
-	tx_comm->ready = 0;
+	tx_comm->base.ready = false;
 	tx_comm->hdcptx_comm.ready = 0;
 	if (hw_comm->chip_data->chip_type < MESON_CPU_ID_T7)
 		tx_comm->hdcptx_comm.hdcp_user = 1;
@@ -625,7 +625,7 @@ bool hdmitx_common_get_ready_state(struct hdmitx_common *tx_comm)
 		HDMITX_ERROR("[%s]: invalid input param\n", __func__);
 		return false;
 	}
-	return tx_comm->ready;
+	return tx_comm->base.ready;
 }
 EXPORT_SYMBOL(hdmitx_common_get_ready_state);
 

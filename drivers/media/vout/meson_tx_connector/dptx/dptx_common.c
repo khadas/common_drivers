@@ -123,7 +123,7 @@ int dptx_hpd_plugout(struct meson_tx_dev *tx_dev)
 
 	tx_comm->hw_comm->dptx_hw_output_ready = false;
 	dptx_disable_hdcp(tx_comm);
-	tx_comm->ready = false;
+	tx_comm->base.ready = false;
 	return 0;
 }
 
@@ -437,7 +437,7 @@ bool dptx_common_get_ready_state(struct dptx_common *tx_comm)
 		DPTX_ERROR("[%s]: invalid input param\n", __func__);
 		return false;
 	}
-	return tx_comm->ready;
+	return tx_comm->base.ready;
 }
 EXPORT_SYMBOL(dptx_common_get_ready_state);
 
@@ -812,7 +812,7 @@ static int dptx_post_mode_enable(struct meson_tx_dev *tx_dev, struct meson_tx_fo
 	 * attach vinfo, if hdr_cap and dv_cap change, the HDR/DV module will
 	 * call the packet sending function, need to set ready flag to 1 first
 	 */
-	tx_comm->ready = true;
+	tx_comm->base.ready = true;
 	tx_comm->hw_comm->dptx_hw_output_ready = true;
 	event_ops->queue_event(event_ops->data, HDCP_AUTH_TASK,
 		tx_comm->hw_comm->hdcp_auth_delay_ms);
@@ -1483,7 +1483,7 @@ int dptx_common_init(struct dptx_common *tx_comm, struct dptx_hw_common *hw_comm
 	dptx_timer_init(hw_comm);
 	/* dptx aux init */
 	tx_comm->tx_aux = dptx_aux_init(hw_comm);
-	tx_comm->ready = 0;
+	tx_comm->base.ready = false;
 	tx_comm->hdcptx_comm.hdcp_user = 0;
 	if (!tx_comm->tx_aux)
 		return -ENOMEM;

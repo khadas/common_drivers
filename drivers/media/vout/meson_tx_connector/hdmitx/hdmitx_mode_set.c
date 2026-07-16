@@ -33,7 +33,7 @@ static int hdmitx_common_pre_enable_mode(struct hdmitx_common *tx_comm,
 		return -EINVAL;
 	}
 	mutex_lock(&tx_comm->base.valid_mode_mutex);
-	if (tx_comm->ready)
+	if (tx_comm->base.ready)
 		HDMITX_ERROR("Should run disable_mode before enable new mode.\n");
 
 	if (tx_comm->base.hpd_state == 0 || tx_comm->suspend_flag) {
@@ -97,7 +97,7 @@ static int hdmitx_common_post_enable_mode(struct hdmitx_common *tx_comm,
 	 * attach vinfo, if hdr_cap and dv_cap change, the HDR/DV module will
 	 * call the packet sending function, need to set ready flag to 1 first
 	 */
-	tx_comm->ready = 1;
+	tx_comm->base.ready = true;
 	tx_comm->hdcptx_comm.ready = 1;
 	hdmitx_update_vinfo(tx_comm);
 	if (para->tx_hw_para.hdmitx_hw_para.tmds_clk && tx_comm->cedst_en) {
@@ -317,7 +317,7 @@ void hdmitx_common_output_disable(struct hdmitx_common *tx_comm,
 		tx_task_mgr_cancel_task(tx_comm->base.task_mgr, CEDST_TASK, true);
 
 	/* step7: SW: clear status */
-	tx_comm->ready = 0;
+	tx_comm->base.ready = false;
 	tx_comm->hdcptx_comm.ready = 0;
 }
 
@@ -486,10 +486,10 @@ void hdmitx_bootup_post_process(struct hdmitx_common *tx_comm)
 		HDMITX_ERROR("%s NULL tx_comm pointer\n", __func__);
 		return;
 	}
-	tx_comm->ready = hdmitx_check_bootup_output_ready(tx_comm);
-	tx_comm->hdcptx_comm.ready = tx_comm->ready;
+	tx_comm->base.ready = hdmitx_check_bootup_output_ready(tx_comm);
+	tx_comm->hdcptx_comm.ready = tx_comm->base.ready;
 
-	if (tx_comm->ready) {
+	if (tx_comm->base.ready) {
 		if (tx_comm->tx_hw->chip_data->chip_type == MESON_CPU_ID_S5)
 			frl_rate = hdmitx_hw_cntl(tx_comm->tx_hw, FRL_GET_MODE, NULL, NULL);
 		/* if current mode is TMDS/nonFRL, then resend_div40 */

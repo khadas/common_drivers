@@ -68,7 +68,7 @@ static int meson_tx_post_enable_mode(struct meson_tx_dev *tx_dev,
 	 * attach vinfo, if hdr_cap and dv_cap change, the HDR/DV module will
 	 * call the packet sending function, need to set ready flag to 1 first
 	 */
-	tx_dev->ready = 1;
+	tx_dev->ready = true;
 
 	if (tx_dev->ops->post_mode_enable)
 		tx_dev->ops->post_mode_enable(tx_dev, para);

@@ -381,8 +381,6 @@ struct hdmitx_common {
 	bool edid_parse_dbg;
 
 	/* 6. video mode set related */
-	/* indicate hdmitx output ready, sw/hw mode setting done */
-	bool ready;
 	/* if hdmitx is in early suspend state. */
 	bool suspend_flag;
 	/* set the flag 1, don't check suspend_flag when mode setting. */

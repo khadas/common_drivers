@@ -144,7 +144,7 @@ void dptx_set_drm_pkt(void *tx_instance, struct master_display_info_s *data)
 		return;
 	}
 
-	//if (tx_comm->base.ready == 0) {
+	//if (!tx_comm->base.ready) {
 		//spin_unlock_irqrestore(&tx_comm->edid_spinlock, flags);
 		//return;
 	//}

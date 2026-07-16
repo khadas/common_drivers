@@ -1304,7 +1304,7 @@ static int hdmitx21_status_check(void *data)
 
 	while (1) {
 		msleep_interruptible(1000);
-		if (!h21_dev->tx_comm.ready)
+		if (!h21_dev->tx_comm.base.ready)
 			continue;
 		/* skip FRL mode */
 		if (hdmitx21_hw_cntl(hw_comm, FRL_GET_MODE, NULL, NULL))
@@ -7944,9 +7944,9 @@ static void drm_hdmitx_hdcp_enable(struct hdmitx_common *tx_comm, int hdcp_type)
 	mutex_lock(&tx_comm->base.set_mode_mutex);
 	hdcptx_comm->hdcp_mode = hdcp_type;
 	HDMITX_HDCP_INFO("%s: %d\n", __func__, hdcp_type);
-	if (!tx_comm->ready || !tx_comm->base.hpd_state) {
+	if (!tx_comm->base.ready || !tx_comm->base.hpd_state) {
 		HDMITX_ERROR("%s hdmitx ready:%d. hpd: %d, skip hdcp auth\n",
-			__func__, tx_comm->ready, tx_comm->base.hpd_state);
+			__func__, tx_comm->base.ready, tx_comm->base.hpd_state);
 		mutex_unlock(&tx_comm->base.set_mode_mutex);
 		return;
 	}

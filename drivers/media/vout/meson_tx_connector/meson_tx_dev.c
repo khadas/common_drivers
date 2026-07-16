@@ -698,7 +698,7 @@ EXPORT_SYMBOL(meson_tx_build_clk_param);
 
 int meson_tx_notify_hpd_status(struct meson_tx_dev *tx_dev, bool force_uevent)
 {
-	if (!tx_dev)
+	if (!tx_dev || !tx_dev->event_mgr)
 		return -EINVAL;
 	if (!tx_dev->suspend_flag) {
 		/* notify to userspace by uevent */

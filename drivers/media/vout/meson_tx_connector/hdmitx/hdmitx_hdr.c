@@ -208,7 +208,7 @@ void hdmitx_set_drm_pkt(void *tx_instance, struct master_display_info_s *data)
 		return;
 	}
 
-	if (tx_comm->ready == 0) {
+	if (!tx_comm->base.ready) {
 		spin_unlock_irqrestore(&tx_comm->edid_spinlock, flags);
 		return;
 	}
@@ -478,7 +478,7 @@ void hdmitx_set_hdr10plus_pkt(void *tx_instance, unsigned int flag, struct hdr10
 		memset(&tx_hdr->hdr10p_config_data, 0, sizeof(struct hdr10plus_para));
 
 	/* if ready is 0, only can clear pkt */
-	if (tx_comm->ready == 0)
+	if (!tx_comm->base.ready)
 		return;
 
 	/* save vic to AVI when send HDR10P_VSIF */
@@ -630,7 +630,7 @@ void hdmitx_set_vsif_pkt(void *tx_instance, enum eotf_type type,
 	spin_lock_irqsave(&tx_comm->edid_spinlock, flags);
 	vic = tx_comm->fmt_para.tx_hw_para.hdmitx_hw_para.vic;
 	/* if ready is 0, only can clear pkt */
-	if (tx_comm->ready == 0 && type != EOTF_T_NULL) {
+	if (!tx_comm->base.ready && type != EOTF_T_NULL) {
 		spin_unlock_irqrestore(&tx_comm->edid_spinlock, flags);
 		return;
 	}

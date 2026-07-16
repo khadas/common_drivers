@@ -62,7 +62,7 @@ static void dptx_early_suspend(struct early_suspend *es)
 
 	tx_comm->hw_comm->dptx_hw_output_ready = false;
 	dptx_disable_hdcp(tx_comm);
-	tx_comm->ready = false;
+	tx_comm->base.ready = false;
 }
 
 static void dptx_late_resume(struct early_suspend *es)

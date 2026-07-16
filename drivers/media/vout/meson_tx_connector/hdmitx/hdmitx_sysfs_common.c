@@ -1311,7 +1311,7 @@ static ssize_t ready_show(struct device *dev,
 	struct hdmitx_common *tx_comm = dev_get_drvdata(dev);
 
 	pos += snprintf(buf + pos, PAGE_SIZE, "%d\r\n",
-		tx_comm->ready);
+		tx_comm->base.ready);
 	return pos;
 }
 
@@ -1895,7 +1895,7 @@ static ssize_t hdcp22_top_reset_store(struct device *dev,
 
 	mutex_lock(&tx_comm->base.set_mode_mutex);
 	/* should not reset hdcp2.2 after hdcp2.2 auth start */
-	if (tx_comm->ready) {
+	if (tx_comm->base.ready) {
 		mutex_unlock(&tx_comm->base.set_mode_mutex);
 		return count;
 	}

@@ -186,6 +186,9 @@ struct meson_tx_tracer *meson_tx_tracer_create(struct meson_tx_event_mgr *event_
 {
 	struct meson_tx_tracer *instance = kzalloc(sizeof(*instance), GFP_KERNEL);
 
+	if (!event_mgr)
+		goto instance_fail;
+
 	if (!instance) {
 		TX_ERROR(event_mgr->log, "%s FAIL\n", __func__);
 		goto instance_fail;
@@ -316,13 +319,17 @@ struct meson_tx_event_mgr *meson_tx_event_mgr_create(struct meson_tx_dev *tx_dev
 	instance->conn_type = tx_dev->conn_dev.connector_type;
 
 	if (instance->conn_type > DRM_MODE_MESON_CONNECTOR_HDMI_START &&
-		instance->conn_type < DRM_MODE_MESON_CONNECTOR_HDMI_END)
+		instance->conn_type < DRM_MODE_MESON_CONNECTOR_HDMI_END) {
 		instance->tx_extcon = devm_extcon_dev_allocate(tx_dev->pdev,
 				meson_hdmitx_extcon_cable);
-	else if (instance->conn_type > DRM_MODE_CONNECTOR_MESON_TX_DP_START &&
-		instance->conn_type < DRM_MODE_CONNECTOR_MESON_TX_DP_END)
+	} else if (instance->conn_type > DRM_MODE_CONNECTOR_MESON_TX_DP_START &&
+		instance->conn_type < DRM_MODE_CONNECTOR_MESON_TX_DP_END) {
 		instance->tx_extcon = devm_extcon_dev_allocate(tx_dev->pdev,
 				meson_dptx_extcon_cable);
+	} else {
+		TX_INFO(instance->log, "register extcon uevent only for hdmitx/dptx\n");
+		return NULL;
+	}
 
 	if (IS_ERR(instance->tx_extcon)) {
 		TX_ERROR(instance->log, "%s[%d] tx_extcon allocated failed\n",
@@ -347,6 +354,9 @@ struct meson_tx_event_mgr *meson_tx_event_mgr_create(struct meson_tx_dev *tx_dev
 void meson_tx_event_mgr_set_uevent_dev(struct meson_tx_event_mgr *event_mgr,
 					struct device *dev, const char *uevent_prefix)
 {
+	if (!event_mgr)
+		return;
+
 	/*uevent*/
 	event_mgr->kobj = &dev->kobj;
 	event_mgr->dev_name = uevent_prefix;

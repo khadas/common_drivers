@@ -235,8 +235,8 @@ static int dptx_module_disable(enum vmode_e cur_vmod, void *data)
 
 	tx_comm->hw_comm->dptx_hw_output_ready = false;
 	dptx_disable_hdcp(tx_comm);
-	tx_comm->ready = false;
 
+	tx_dev->ready = false;
 	return 0;
 }
 #endif

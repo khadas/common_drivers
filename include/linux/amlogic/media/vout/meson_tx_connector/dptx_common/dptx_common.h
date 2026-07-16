@@ -136,8 +136,6 @@ struct dptx_common {
 	u32 colormetry;
 	/* edid hdr/dv cap lock, hdr/dv handle in irq, need spinlock */
 	spinlock_t edid_spinlock;
-	/* indicate dptx output ready, sw/hw mode setting done */
-	bool ready;
 	/* debug & log */
 	struct dp_debug_param debug_param;
 	/* contenttype:0/off 1/game, 2/graphics, 3/photo, 4/cinema */

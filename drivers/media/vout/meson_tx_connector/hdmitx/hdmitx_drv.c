@@ -666,7 +666,7 @@ static int hdmitx_reboot_notifier(struct notifier_block *nb,
 	}
 	hdmitx_common_avmute_locked(tx_comm, SET_AVMUTE, AVMUTE_PATH_HDMITX);
 	hdmitx_hw_cntl(tx_comm->tx_hw, PLATFORM_PHY_OP, (void *)&arg, NULL);
-	tx_comm->ready = 0;
+	tx_comm->base.ready = false;
 	tx_comm->hdcptx_comm.ready = 0;
 
 	/* disable frl/dsc/vrr */

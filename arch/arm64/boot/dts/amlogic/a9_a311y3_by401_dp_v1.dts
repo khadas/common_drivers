@@ -10,6 +10,7 @@
 #include "hdr10plus.dtsi"
 #include "mesona9_drm.dtsi"
 #include "mesona9_audio.dtsi"
+#include "mesona9_pwm_regulator_V1.dtsi"
 #include "firmware_ab.dtsi"
 #include <dt-bindings/usb/pd.h>
 / {

@@ -1597,14 +1597,14 @@ void rx_dump_pll_param_a9(void)
 	rx_pr("tmds clock = %d\n", rx[port].clk.tmds_clk);
 	rx_pr("clk rate = %s\n", clk_rate ? "40" : "10");
 	if (!clk_rate) {
-		if (rx[port].clk.tmds_clk >= 25.175 * MHz &&
-			rx[port].clk.tmds_clk <= 33.75 * MHz)
+		if (rx[port].clk.tmds_clk >= 25175 * KHz &&
+			rx[port].clk.tmds_clk <= 33750 * KHz)
 			m_n_val = 160;
-		else if (rx[port].clk.tmds_clk >= 37.7625 * MHz &&
-			rx[port].clk.tmds_clk <= 74.25 * MHz)
+		else if (rx[port].clk.tmds_clk >= 37762500 &&
+			rx[port].clk.tmds_clk <= 74250 * KHz)
 			m_n_val = 80;
-		else if (rx[port].clk.tmds_clk >= 74.5 * MHz &&
-			rx[port].clk.tmds_clk <= 148.5 * MHz)
+		else if (rx[port].clk.tmds_clk >= 74500 * KHz &&
+			rx[port].clk.tmds_clk <= 148500 * KHz)
 			m_n_val = 40;
 		else if (rx[port].clk.tmds_clk >= 149 * MHz &&
 			rx[port].clk.tmds_clk <= 297 * MHz)

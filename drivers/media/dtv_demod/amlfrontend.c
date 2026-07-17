@@ -2037,7 +2037,7 @@ static int is_not_active(struct dvb_frontend *fe)
 	enum fe_delivery_system ldelsys = demod->last_delsys;
 
 	if (!get_dtvpll_init_flag()) {
-		PR_INFO("[id %d] dtvpll uninit\n", demod->id);
+		PR_DBG("[id %d] dtvpll uninit\n", demod->id);
 
 		return 1;
 	}

@@ -6875,6 +6875,7 @@ static long amvecm_ioctl(struct file *file,
 	kfree(ble_whe);
 	kfree(db_aicolor_param);
 	kfree(panel_pri);
+	kfree(gamut_wrapper_data);
 #endif
 	return ret;
 }

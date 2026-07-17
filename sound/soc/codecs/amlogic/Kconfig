@@ -322,4 +322,15 @@ config AMLOIC_SND_SOC_ES8389
 	  Select this if your ES8389 is connected via an I2C bus.
 	  Enable Support for ES8389 CODEC.
 	  Select this if your ES8389 is connected via an I2C bus.
+
+config AMLOIC_SND_SOC_ES8316
+	tristate "ES8316"
+	depends on AMLOGIC_SND_SOC_CODECS
+	depends on I2C
+	default n
+	  help
+	  Enable Support for ES8316 CODEC.
+	  Select this if your ES8316 is connected via an I2C bus.
+	  Enable Support for ES8316 CODEC.
+	  Select this if your ES8316 is connected via an I2C bus.
 #endif #AMLOGIC_SND_SOC_CODECS

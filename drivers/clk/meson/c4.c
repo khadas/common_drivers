@@ -2008,7 +2008,7 @@ static struct clk_regmap tahoe = {
 			&tahoe_div.hw,
 		},
 		.num_parents = 1,
-		.flags = CLK_SET_RATE_PARENT,
+		.flags = CLK_SET_RATE_PARENT | CLK_IGNORE_UNUSED,
 	},
 };
 

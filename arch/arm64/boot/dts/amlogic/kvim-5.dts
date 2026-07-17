@@ -981,6 +981,16 @@
 	pinctrl-0=<&i2c3_pins4>;
 	pinctrl-1=<&i2c3_pins4_sleep>;
 	clock-frequency = <300000>;
+
+	es8316: es8316@10 {
+		compatible = "everest,es8316";
+		#sound-dai-cells = <0>;
+		reg = <0x10>;
+		status = "disabled";
+		hp-det-gpios = <&gpioy 5 GPIO_ACTIVE_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&hp_det_pins>;
+	};
 };
 
 &i2c4 {
@@ -2046,6 +2056,13 @@
 				<AML_PINMUX(AMLOGIC_GPIO_X, 2, 2)>,
 				<AML_PINMUX(AMLOGIC_GPIO_X, 3, 2)>,
 				<AML_PINMUX(AMLOGIC_GPIO_X, 4, 2)>;
+		};
+	};
+
+	func-gpio-periphs {
+		hp_det_pins: hp-det-pins {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_Y, 5, 0)>;
+			bias-disable;
 		};
 	};
 };

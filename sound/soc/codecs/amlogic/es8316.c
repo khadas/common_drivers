@@ -45,6 +45,10 @@
 #define GPIO_LOW  0
 #define GPIO_HIGH 1
 #define es8316_DEF_VOL			0x1e
+#define ES8316_ADC_POWER_MASK		0xc0
+#define ES8316_ADC_INPUT_MASK		0x30
+#define ES8316_ADC_INPUT_LIN1_BOOST	0x20
+#define ES8316_ADC_INPUT_LIN2_BOOST	0x30
 
 struct es8316_priv *es8316_use;
 static struct snd_soc_component *es8316_component;
@@ -118,6 +122,21 @@ static void es8316_enable_spk(struct es8316_priv *es8316, bool enable)
 	level = !level;
 	printk("es8316 spk_mute_gpio %d\n",level);
 	gpio_set_value(es8316->spk_mute_gpio, level);*/
+}
+
+static unsigned int es8316_capture_input(struct es8316_priv *es8316)
+{
+	return es8316->hp_inserted ? ES8316_ADC_INPUT_LIN2_BOOST :
+				     ES8316_ADC_INPUT_LIN1_BOOST;
+}
+
+static void es8316_select_capture_input(struct snd_soc_component *component)
+{
+	struct es8316_priv *es8316 = snd_soc_component_get_drvdata(component);
+
+	snd_soc_component_update_bits(component, ES8316_ADC_PDN_LINSEL_REG22,
+				      ES8316_ADC_INPUT_MASK,
+				      es8316_capture_input(es8316));
 }
 
 static const DECLARE_TLV_DB_SCALE(dac_vol_tlv, -9600, 50, 1);
@@ -685,7 +704,6 @@ static int es8316_pcm_startup(struct snd_pcm_substream *substream,
 			      struct snd_soc_dai *dai)
 {
 	struct snd_soc_component *component = dai->component;
-	struct es8316_priv *es8316 = snd_soc_component_get_drvdata(component);
 	bool playback = (substream->stream == SNDRV_PCM_STREAM_PLAYBACK);
 
 	snd_soc_component_write(component, ES8316_RESET_REG00, 0xC0);
@@ -716,10 +734,9 @@ static int es8316_pcm_startup(struct snd_pcm_substream *substream,
 				    ES8316_CLKMGR_DAC_ANALOG_EN);
 		msleep(50);
 	} else {
-		if (es8316->hp_inserted)
-			snd_soc_component_update_bits(component, ES8316_ADC_PDN_LINSEL_REG22, 0xF0, 0x00);
-		else
-			snd_soc_component_update_bits(component, ES8316_ADC_PDN_LINSEL_REG22, 0xF0, 0x20);
+		es8316_select_capture_input(component);
+		snd_soc_component_update_bits(component, ES8316_ADC_PDN_LINSEL_REG22,
+				    ES8316_ADC_POWER_MASK, 0x00);
 		snd_soc_component_update_bits(component, ES8316_CLKMGR_CLKSW_REG01,
 				    ES8316_CLKMGR_ADC_MCLK_MASK |
 				    ES8316_CLKMGR_ADC_ANALOG_MASK,
@@ -756,10 +773,10 @@ return;
 				    ES8316_CLKMGR_DAC_ANALOG_MASK,
 				    ES8316_CLKMGR_DAC_ANALOG_DIS);
 	} else {
-		if (es8316->hp_inserted)
-			snd_soc_component_write(component, ES8316_ADC_PDN_LINSEL_REG22, 0xd0);
-		else
-			snd_soc_component_write(component, ES8316_ADC_PDN_LINSEL_REG22, 0xc0);
+		es8316_select_capture_input(component);
+		snd_soc_component_update_bits(component, ES8316_ADC_PDN_LINSEL_REG22,
+				    ES8316_ADC_POWER_MASK,
+				    ES8316_ADC_POWER_MASK);
 		snd_soc_component_update_bits(component, ES8316_CLKMGR_CLKSW_REG01,
 				    ES8316_CLKMGR_ADC_MCLK_MASK |
 				    ES8316_CLKMGR_ADC_ANALOG_MASK,
@@ -862,10 +879,10 @@ static int es8316_set_bias_level(struct snd_soc_component *component,
 		snd_soc_component_write(component, ES8316_HPMIX_SWITCH_REG14, 0x00);
 		snd_soc_component_write(component, ES8316_HPMIX_PDN_REG15, 0x33);
 		snd_soc_component_write(component, ES8316_HPMIX_VOL_REG16, 0x00);
-		if (es8316->hp_inserted)
-			snd_soc_component_write(component, ES8316_ADC_PDN_LINSEL_REG22, 0xd0);
-		else
-			snd_soc_component_write(component, ES8316_ADC_PDN_LINSEL_REG22, 0xc0);
+		es8316_select_capture_input(component);
+		snd_soc_component_update_bits(component, ES8316_ADC_PDN_LINSEL_REG22,
+				    ES8316_ADC_POWER_MASK,
+				    ES8316_ADC_POWER_MASK);
 		if (!es8316->hp_inserted)
 			snd_soc_component_write(component, ES8316_SYS_PDN_REG0D, 0x3F);
 		snd_soc_component_write(component, ES8316_SYS_LP1_REG0E, 0x3F);
@@ -932,10 +949,9 @@ static int es8316_init_regs(struct snd_soc_component *component)
 	snd_soc_component_write(component, ES8316_CAL_HPLIV_REG1E, 0x90);
 	snd_soc_component_write(component, ES8316_CAL_HPRIV_REG1F, 0x90);
 	snd_soc_component_write(component, ES8316_ADC_VOLUME_REG27, 0x00);
-	if (es8316->hp_inserted)
-		snd_soc_component_write(component, ES8316_ADC_PDN_LINSEL_REG22, 0xd0);
-	else
-		snd_soc_component_write(component, ES8316_ADC_PDN_LINSEL_REG22, 0xc0);
+	snd_soc_component_write(component, ES8316_ADC_PDN_LINSEL_REG22,
+				ES8316_ADC_POWER_MASK |
+				es8316_capture_input(es8316));
 	snd_soc_component_write(component, ES8316_ADC_D2SEPGA_REG24, 0x00);
 	snd_soc_component_write(component, ES8316_ADC_DMIC_REG25, 0x08);
 	snd_soc_component_write(component, ES8316_DAC_SET2_REG31, 0x20);
@@ -1010,10 +1026,10 @@ static int es8316_resume(struct snd_soc_component *component)
 		snd_soc_component_write(component, ES8316_SYS_LP1_REG0E, 0xFF);
 		snd_soc_component_write(component, ES8316_SYS_LP2_REG0F, 0xFF);
 		snd_soc_component_write(component, ES8316_CLKMGR_CLKSW_REG01, 0xF3);
-		if (es8316->hp_inserted)
-			snd_soc_component_write(component, ES8316_ADC_PDN_LINSEL_REG22, 0xd0);
-		else
-			snd_soc_component_write(component, ES8316_ADC_PDN_LINSEL_REG22, 0xc0);
+		es8316_select_capture_input(component);
+		snd_soc_component_update_bits(component, ES8316_ADC_PDN_LINSEL_REG22,
+				      ES8316_ADC_POWER_MASK,
+				      ES8316_ADC_POWER_MASK);
 	}
 	return 0;
 }
@@ -1044,6 +1060,7 @@ int es8316_headset_detect(int jack_insert)
 	es8316 = snd_soc_component_get_drvdata(es8316_component);
 
 	es8316->hp_inserted = jack_insert;
+	es8316_select_capture_input(es8316_component);
 
 	/*enable micbias and disable PA*/
 	if (jack_insert) {
@@ -1069,6 +1086,8 @@ static void hp_work(struct work_struct *work)
 	pr_info("es8316 hp_work: raw=%d, logical=%d\n", raw_val, enable);
 
 	es8316->hp_inserted = enable ? true : false;
+	if (es8316_component)
+		es8316_select_capture_input(es8316_component);
 	if (!es8316->muted) {
 		if (es8316->hp_inserted)
 			es8316_enable_spk(es8316, false);
@@ -1121,10 +1140,10 @@ static int es8316_probe(struct snd_soc_component *component)
 			snd_soc_component_write(component, ES8316_SYS_LP1_REG0E, 0xFF);
 			snd_soc_component_write(component, ES8316_SYS_LP2_REG0F, 0xFF);
 			snd_soc_component_write(component, ES8316_CLKMGR_CLKSW_REG01, 0xF3);
-			if (es8316->hp_inserted)
-				snd_soc_component_write(component, ES8316_ADC_PDN_LINSEL_REG22, 0xd0);
-			else
-				snd_soc_component_write(component, ES8316_ADC_PDN_LINSEL_REG22, 0xc0);
+			es8316_select_capture_input(component);
+			snd_soc_component_update_bits(component, ES8316_ADC_PDN_LINSEL_REG22,
+					      ES8316_ADC_POWER_MASK,
+					      ES8316_ADC_POWER_MASK);
 		}
 	}
 	printk("%s %d\n",__func__,__LINE__);

@@ -307,8 +307,8 @@
 		interrupt-names = "audio_exception64";
 
 		aml-audio-card,dai-link@0 {
-			format = "dsp_b";
-			mclk-fs = <512>;
+			format = "i2s";
+			mclk-fs = <256>;
 			//continuous-clock;
 			//bitclock-inversion;
 			//frame-inversion;
@@ -329,11 +329,11 @@
 				dai-tdm-slot-rx-mask =
 							<1 1>;
 				dai-tdm-slot-num = <2>;
-				dai-tdm-slot-width = <16>;
-				system-clock-frequency = <256000>;
+				dai-tdm-slot-width = <32>;
+				system-clock-frequency = <12288000>;
 			};
 			tdmacodec: codec {
-				sound-dai = <&dummy_codec>;
+				sound-dai = <&acodec &dummy_codec>;
 			};
 		};
 
@@ -361,7 +361,7 @@
 			};
 			tdmbcodec: codec {
 				prefix-names = "AMP";
-				sound-dai = <&ad82120b &acodec>;
+				sound-dai = <&ad82120b &dummy_codec>;
 			};
 		};
 
@@ -1034,6 +1034,27 @@
 	//hostwake-gpios = <&gpio  GPIOD_13  GPIO_ACTIVE_HIGH>;
 	btwakeup-gpios = <&gpio    GPIOD_8 GPIO_ACTIVE_HIGH>;
 	power_down_disable = <1>;
+};
+
+&tdma {
+	/*
+	 * 0: tdmout_a;
+	 * 1: tdmout_b;
+	 * 2: tdmout_c;
+	 * 3: spdifout;
+	 * 4: spdifout_b;
+	 */
+	samesource_sel = <3>;
+	Channel_Mask {
+		/*i2s has 4 pins, 8channel, mux output*/
+		Spdif_samesource_Channel_Mask = "i2s_2/3";
+	};
+};
+
+&acodec {
+	tdmout_index = <0>;
+	tdmin_index = <1>;
+	dat0_ch_sel = <0>;
 };
 
 &tdmb {

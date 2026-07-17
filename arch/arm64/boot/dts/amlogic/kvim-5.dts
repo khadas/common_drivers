@@ -1315,6 +1315,12 @@
 	};
 };
 
+&tdm_d3_pins {
+	mux {
+		function = "tdminb_lane0";
+	};
+};
+
 &tdmb_pin {
 	pinmux = <AML_PINMUX(AMLOGIC_GPIO_A, 1, 1)>,
 		<AML_PINMUX(AMLOGIC_GPIO_A, 2, 1)>,

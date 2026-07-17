@@ -178,10 +178,11 @@ static int dvbt_read_status(struct dvb_frontend *fe, enum fe_status *status, int
 		demod->last_lock = -1;
 		demod->last_status = *status;
 		real_para_clear(&demod->real_para);
-		*is_signal = -1;
-		PR_INFO("%s: [id %d] not dvbt signal, unlock\n",
+		if (*is_signal != -1)
+			PR_INFO("%s: [id %d] not dvbt signal, unlock\n",
 				__func__, demod->id);
 
+		*is_signal = -1;
 		return 0;
 	}
 

@@ -247,6 +247,7 @@
 /*  V4.1.022 adapt tuner cxd6866er/si2190 */
 /*  V4.1.023 fix j83b IRC/HRC and dvbc auto qam */
 /*  V4.1.024 optimizing CCI performance for ISDB-T(T6D default enable)/DTMB(T6W default disable) */
+/*  V4.1.025 fix unicable blindscan progress bar */
 /****************************************************/
 /****************************************************************/
 /*               AMLDTVDEMOD_VER  Description:                  */
@@ -263,8 +264,8 @@
 /*->The last four digits indicate the release time              */
 /****************************************************************/
 #define KERNEL_4_9_EN		1
-#define AMLDTVDEMOD_VER "V4.1.024"
-#define DTVDEMOD_VER	"2026/07/20 optimizing CCI performance for ISDB-T(T6D enebale)/DTMB(T6W disable)"
+#define AMLDTVDEMOD_VER "V4.1.025"
+#define DTVDEMOD_VER	"2026/07/21 fix unicable blindscan progress bar"
 #define AMLDTVDEMOD_T2_FW_VER "v1059.20250521"
 #define DEMOD_DEVICE_NAME  "dtvdemod"
 

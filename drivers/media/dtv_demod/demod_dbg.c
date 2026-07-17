@@ -150,7 +150,8 @@ unsigned char testbus_test_mode;
 	DEMOD_ATTR_ADD(BLIND_TUNER_BW_ON, bool)	\
 	DEMOD_ATTR_ADD(BLIND_TUNER_BW_RANGE, uint)	\
 	DEMOD_ATTR_ADD(diseqc_out_invert, uint)	\
-	DEMOD_ATTR_ADD(dvbs_agc_target, unchar)
+	DEMOD_ATTR_ADD(dvbs_agc_target, unchar) \
+	DEMOD_ATTR_ADD(en_spectrum_detect, unchar)
 #endif
 
 #ifdef CONFIG_AMLOGIC_DEMOD_SUPPORT_J83B

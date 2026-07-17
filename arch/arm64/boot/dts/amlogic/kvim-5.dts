@@ -1933,10 +1933,11 @@
 //	tdmout_index = <1>;
 //};
 
-//&pdma {
-//		pinctrl-names = "pdm_pins";
-//		pinctrl-0 = <&pdmin>;
-//};
+&pdma {
+	pinctrl-names = "pdm_pins";
+	pinctrl-0 = <&pdmin_x>;
+	lane-mask-in = <0 1 1 1>;
+};
 
 &amlvecm {
 	compatible = "amlogic, vecm-a9";
@@ -2030,6 +2031,15 @@
 				 <AML_PINMUX(AMLOGIC_GPIO_M, 2, 5)>,
 				 <AML_PINMUX(AMLOGIC_GPIO_M, 3, 5)>;
 			drive-strength-microamp = <3000>;
+		};
+	};
+
+	func-audio {
+		pdmin_x: group-aduio-pdmin-x-pins {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_X, 1, 2)>,
+				<AML_PINMUX(AMLOGIC_GPIO_X, 2, 2)>,
+				<AML_PINMUX(AMLOGIC_GPIO_X, 3, 2)>,
+				<AML_PINMUX(AMLOGIC_GPIO_X, 4, 2)>;
 		};
 	};
 };

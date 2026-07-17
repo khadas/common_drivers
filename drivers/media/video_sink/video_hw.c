@@ -2350,7 +2350,7 @@ static void vfcd_compress_disable(struct video_layer_s *layer)
 		0, 16, 2);
 	//disable read from ddr
 	rdma_wr_bits(vd_vfcd_reg->vfcd_top_ctrl2,
-		0x0, 31, 0);
+		0x0, 31, 1);
 }
 
 static void vfcd_compress_enable(struct video_layer_s *layer)
@@ -2372,8 +2372,9 @@ static void vfcd_compress_enable(struct video_layer_s *layer)
 	rdma_wr_bits(vd_vfcd_reg->vfcd_top_ctrl0,
 		afbc_vd_sel, 16, 2);
 	//enable read from ddr
-	rdma_wr_bits(vd_vfcd_reg->vfcd_top_ctrl2,
-		0x1, 31, 0);
+	if (layer->enabled)
+		rdma_wr_bits(vd_vfcd_reg->vfcd_top_ctrl2,
+			0x1, 31, 1);
 }
 
 static void get_combine_fmt_mode(u32 plane, u32 fmt, u32 bit,
@@ -2819,8 +2820,9 @@ static void viu_pix_rdmif(struct video_layer_s *layer,
 	rdma_wr_bits(vd_mif_reg->vfcd_top_ctrl2,
 		0x2a, 4, 6);
 	//enable read from ddr
-	rdma_wr_bits(vd_mif_reg->vfcd_top_ctrl2,
-		0x1, 31, 0);
+	if (layer->enabled)
+		rdma_wr_bits(vd_mif_reg->vfcd_top_ctrl2,
+			0x1, 31, 1);
 	rdma_wr_bits(vd_vfcd_reg->vfcd_mmu_ctrl, 0, 0, 1);
 
 	if (is_mvc) {

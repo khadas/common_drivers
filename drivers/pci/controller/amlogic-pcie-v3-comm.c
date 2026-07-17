@@ -1157,12 +1157,27 @@ static int amlogic_pcie_get_reset_gpio(struct amlogic_pcie *amlogic)
 		if (!amlogic->is_rc)
 			return 0;
 
-		ret = devm_gpio_request_one(dev, amlogic->reset_gpio,
-					    GPIOF_OUT_INIT_LOW,
-					    "pcie_perst");
-		if (ret) {
-			dev_err(dev, "unable to get reset gpio\n");
-			return ret;
+		if (amlogic->gpio_type == 1) {
+			ret = devm_gpio_request_one(dev, amlogic->reset_gpio,
+						    GPIOF_IN,
+						    "pcie_perst");
+			if (ret) {
+				dev_err(dev, "unable to get reset gpio\n");
+				return ret;
+			}
+
+			ret = gpio_direction_output(amlogic->reset_gpio, 0);
+			if (ret)
+				return ret;
+		} else {
+			ret = devm_gpio_request_one(dev, amlogic->reset_gpio,
+						    GPIOF_OUT_INIT_LOW,
+						    "pcie_perst");
+			if (ret) {
+				dev_err(dev, "unable to get reset gpio\n");
+				return ret;
+			}
+			gpio_set_value_cansleep(amlogic->reset_gpio, 0);
 		}
 	} else {
 		dev_err(dev, "failed to get reset-gpio\n");
@@ -1171,14 +1186,14 @@ static int amlogic_pcie_get_reset_gpio(struct amlogic_pcie *amlogic)
 	return 0;
 }
 
-static int amlogic_pcie_set_reset_gpio(struct amlogic_pcie *amlogic)
+static int amlogic_pcie_set_reset_gpio(struct amlogic_pcie *amlogic, int flag)
 {
 	struct device *dev = amlogic->dev;
 	int ret = 0;
 
 	if (!amlogic->do_reset_gpio) {
 		dev_info(dev, "GPIO no need reset for W2 when resume\n");
-		usleep_range(9000, 10000);
+		usleep_range(500, 900);
 		return 0;
 	}
 
@@ -1192,18 +1207,24 @@ static int amlogic_pcie_set_reset_gpio(struct amlogic_pcie *amlogic)
 			ret = gpio_direction_output(amlogic->reset_gpio, 0);
 			if (ret)
 				return ret;
-			usleep_range(90000, 110000);
-			ret = gpio_direction_input(amlogic->reset_gpio);
-			if (ret)
-				return ret;
+
+			if (flag) {
+				usleep_range(90000, 110000);
+				ret = gpio_direction_input(amlogic->reset_gpio);
+				if (ret)
+					return ret;
+			}
 		}
 	} else {
 		dev_info(dev, "normal gpio\n");
 		if (gpio_is_valid(amlogic->reset_gpio)) {
 			dev_info(dev, "GPIO normal: assert reset\n");
 			gpio_set_value_cansleep(amlogic->reset_gpio, 0);
-			usleep_range(90000, 110000);
-			gpio_set_value_cansleep(amlogic->reset_gpio, 1);
+
+			if (flag) {
+				usleep_range(90000, 110000);
+				gpio_set_value_cansleep(amlogic->reset_gpio, 1);
+			}
 		}
 	}
 
@@ -1424,7 +1445,7 @@ bool amlogic_pcie_link_up(struct amlogic_pcie *amlogic)
 			dev_dbg(dev, "speed no okay\n");
 
 		cnt++;
-		udelay(1);
+		usleep_range(1, 3);
 	} while (!ltssm_linkup);
 
 	end = ktime_get();
@@ -1854,7 +1875,7 @@ int amlogic_pcie_init_port(struct amlogic_pcie *amlogic)
 			dev_err(dev, "Set pcie parameter link_speed is ERR\n");
 	}
 
-	if (amlogic_pcie_set_reset_gpio(amlogic))
+	if (amlogic_pcie_set_reset_gpio(amlogic, 1))
 		dev_err(dev, "Set pcie reset gpio faile\n");
 
 	if (!amlogic_pcie_link_up(amlogic))
@@ -1949,6 +1970,9 @@ void amlogic_pcie_deinit_phys(struct amlogic_pcie *amlogic)
 	switch (amlogic->phy_type) {
 	case AMLOGIC_PHY:
 		dev_dbg(dev, " pcie deinit AMLOGIC_PHY\n");
+		if (amlogic_pcie_set_reset_gpio(amlogic, 0))
+			dev_err(dev, "suspend set pcie reset gpio faile\n");
+
 		val = readl(amlogic->rst_base + RESETCTRL1_OFFSET);
 		val &= ~(BIT(amlogic->amlphy_rst_bit) |
 			 BIT(amlogic->pcie_a_rst_bit) |

@@ -33,7 +33,7 @@
 		stdout-path = "serial0:115200n8";
 		linux,initrd-start = <0x0 0x1780000>;
 		linux,initrd-end = <0x0 0x2200000>;
-		bootargs = "console=ttyS0,921600  earlycon=aml_uart,0xfe07a000
+		bootargs = "pd_ignore_unused console=ttyS0,921600  earlycon=aml_uart,0xfe07a000
 			debug initcall_debug=0 loglevel=7
 			module_blacklist=amlogic_wireless
 			ramdisk_size=10752 storage_async_load_ramdisk=1
@@ -123,19 +123,19 @@
 		rtos_reserved:linux,rtos_reserved {
 			compatible = "amlogic, aml_rtos_memory";
 			status = "okay";
-			size = <0x1F00000>;
+			size = <0x1C00000>;
 			alignment = <0x100000>;
-			reg = <0x2200000 0x1F00000>;
+			reg = <0x2200000 0x1C00000>;
 		};
 
 		autocap_reserved:linux,autocap_reserved {
 			compatible = "amlogic, aml_autocap_memory";
 			status = "okay";
-			reg = <0x6B00000 0xC00000>;
-			venc_bsb_addr = <0x0>;
-			venc_bsb_size = <0x0>;
-			fastboot_buf_addr = <0xB700000>;
+			reg = <0x3E00000 0x4600000>;
+			fastboot_buf_addr = <0x13800000>;
 			fastboot_buf_size = <0x4000000>;
+			venc_bsb_addr = <0x6600000 0x7000000 0x7A00000>;
+			venc_bsb_size = <0xA00000 0xA00000 0xA00000>;
 		};
 
 		dsp_fw_reserved:linux,dsp_fw {
@@ -177,7 +177,6 @@
 		pmz_cma_a1_reserved:anonymous {
 			compatible = "shared-dma-pool";
 			no-map;
-			size = <0xC800000>;
 			alignment = <0x100000>;
 			reg = <0x013800000 0xC800000>;
 			status = "okay";
@@ -222,9 +221,9 @@
 		linux,cma {
 			compatible = "shared-dma-pool";
 			reusable;
-			size = <0x800000>;
+			size = <0x1000000>;
 			alignment = <0x400000>;
-			alloc-ranges = <0x6000000 0x800000>;
+			alloc-ranges = <0x9000000 0x1000000>;
 			linux,cma-default;
 		};
 	};
@@ -247,6 +246,11 @@
 		pmz-allocator = "priv";
 	};
 
+	pmz_a2_dev {
+		compatible = "amlogic, pmz_dev";
+		memory-region = <&pmz_cma_a2_reserved>;
+		pmz-allocator = "priv";
+	};
 /* Audio Related start */
 	auge_sound {
 		compatible = "amlogic, auge-sound-card";

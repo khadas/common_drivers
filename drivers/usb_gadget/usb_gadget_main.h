@@ -15,7 +15,7 @@ static inline int __init amlogic_usb_gadget_rndis_init(void)
 	return -1;
 }
 
-static inline void __exit amlogic_usb_gadget_rndis_exit(void);
+static inline void __exit amlogic_usb_gadget_rndis_exit(void)
 {
 }
 #endif

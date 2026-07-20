@@ -48,3 +48,24 @@ ddk_module(
         "//common_drivers/drivers/gki_tool:amlogic-gkitool",
     ],
 )
+
+ddk_module(
+    name = "amlogic-tps3851-wdt",
+    srcs = glob([
+        "**/*.h",
+    ]),
+    conditional_srcs = {
+        "CONFIG_TPS3851_WATCHDOG": {
+            True: ["tps3851_wdt.c"],
+        },
+    },
+    hdrs = [
+    ],
+    local_defines = ["pr_fmt(fmt)=\"[tps3851-watchdog]: \" fmt"],
+    out = "amlogic-tps3851-wdt.ko",
+    kernel_build = kernel_select(),
+    visibility = ["//visibility:public"],
+    deps = [
+        "//common_drivers/drivers/gki_tool:amlogic-gkitool",
+    ],
+)

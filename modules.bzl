@@ -261,6 +261,8 @@ AMLOGIC_COMMON_MODULES = [
     "//common_drivers/drivers/usb:meson-typec-ctrl",
     "common_drivers/drivers/watchdog/amlogic-watchdog.ko",
     "//common_drivers/drivers/watchdog:amlogic-watchdog",
+    "common_drivers/drivers/watchdog/amlogic-tps3851-wdt.ko",
+    "//common_drivers/drivers/watchdog:amlogic-tps3851-wdt",
     "common_drivers/drivers/wireless/amlogic-wireless.ko",
     "//common_drivers/drivers/wireless:amlogic-wireless",
     "common_drivers/drivers/seckey/amlogic-seckey.ko",

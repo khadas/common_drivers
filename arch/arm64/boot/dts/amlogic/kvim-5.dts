@@ -708,6 +708,13 @@
 		detect_mode = <0>;
 	};
 
+	tps3851_wdt {
+		compatible = "linux,wdt-tps3851";
+		status = "okay";
+		hw_margin_ms = <500>;
+		hw-gpios = <&gpiod 17 GPIO_ACTIVE_HIGH>;
+	};
+
 	vin_12v_standby_reg: fixed@vin_12v_reg {
 		compatible = "regulator-fixed";
 		regulator-name = "VMIN_12V_STANDBY";

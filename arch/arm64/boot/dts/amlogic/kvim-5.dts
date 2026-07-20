@@ -1844,6 +1844,12 @@
 	uart-has-rtscts;
 };
 
+&uart_AO_E {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&e_ao_uart_pins_no_cts_rts>;
+};
+
 //&amlogic_codec {
 //	tocodec_inout = <1>;
 //	tdmout_index = <1>;

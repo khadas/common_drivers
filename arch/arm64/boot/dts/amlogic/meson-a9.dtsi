@@ -5343,6 +5343,12 @@
 			drive-strength = <3>;
 			bias-pull-up;
 		};
+		e_ao_uart_pins_no_cts_rts: group-uart-e_no_cts_rts-pins {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_D, 8, 5)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_D, 9, 5)>;
+			drive-strength = <3>;
+			bias-pull-up;
+		};
 	};
 
 	/* from mesona9_aduio.dtsi */

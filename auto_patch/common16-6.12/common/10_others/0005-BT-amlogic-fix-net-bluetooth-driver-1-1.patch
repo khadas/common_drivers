@@ -1,4 +1,4 @@
-From 6d74e25040c64c31bfb41b3789b7751685148efc Mon Sep 17 00:00:00 2001
+From 851441e313f894233e8e5a499a7bcdb175c5fed0 Mon Sep 17 00:00:00 2001
 From: "lei.chen" <lei.chen@amlogic.com>
 Date: Tue, 15 Aug 2023 11:15:35 +0800
 Subject: [PATCH] BT: amlogic fix net/bluetooth driver [1/1]
@@ -17,21 +17,24 @@ Solution:
 3.filter hci bt fw log
 4.add CONFIG_AMLOGIC_LINUX_BT_SMP
 5.add CONFIG_AMLOGIC_LINUX_BT_SUPPORT_WAKEUP
+6.fix connection security issues caused by not
+initiating authentication
 
 Verify:
-T5W T3X
+ok
 
 Change-Id: Id900189d0a1b66b4c42cf0ca2eb6a9e479b9440c
 Signed-off-by: lei.chen <lei.chen@amlogic.com>
 Signed-off-by: Zhu Lv <zhu.lv@amlogic.com>
 ---
- net/bluetooth/hci_core.c |  7 +++++++
- net/bluetooth/hci_sync.c | 18 ++++++++++++++++++
- net/bluetooth/smp.c      |  8 ++++++++
- 3 files changed, 33 insertions(+)
+ net/bluetooth/hci_core.c   |  7 +++++++
+ net/bluetooth/hci_sync.c   | 18 ++++++++++++++++++
+ net/bluetooth/l2cap_core.c |  9 ++++++++-
+ net/bluetooth/smp.c        |  8 ++++++++
+ 4 files changed, 41 insertions(+), 1 deletion(-)
 
 diff --git a/net/bluetooth/hci_core.c b/net/bluetooth/hci_core.c
-index 3369dc105000..e137cf5a4bb1 100644
+index c452e82e346f..1551924e4abf 100644
 --- a/net/bluetooth/hci_core.c
 +++ b/net/bluetooth/hci_core.c
 @@ -4062,7 +4062,14 @@ static void hci_rx_work(struct work_struct *work)
@@ -111,8 +114,28 @@ index f79b38603205..9ab4a042097e 100644
  	cp.min_ce_len = cpu_to_le16(0x0000);
  	cp.max_ce_len = cpu_to_le16(0x0000);
  
+diff --git a/net/bluetooth/l2cap_core.c b/net/bluetooth/l2cap_core.c
+index 41197f9fdf98..72e9a561b58c 100644
+--- a/net/bluetooth/l2cap_core.c
++++ b/net/bluetooth/l2cap_core.c
+@@ -1429,7 +1429,14 @@ static bool l2cap_check_enc_key_size(struct hci_conn *hcon,
+ 	/* On FIPS security level, key size must be 16 bytes */
+ 	if (chan->sec_level == BT_SECURITY_FIPS)
+ 		min_key_size = 16;
+-
++#if IS_ENABLED(CONFIG_AMLOGIC_LINUX_BT)
++	if (test_bit(HCI_CONN_ENCRYPT, &hcon->flags) &&
++		hcon->state == BT_CONNECTED &&
++		!hcon->enc_key_size) {    // SRS-XB12
++		BT_INFO("aml ignore check enc_key_size:%u", hcon->enc_key_size);
++		return true;
++	}
++#endif
+ 	return (!test_bit(HCI_CONN_ENCRYPT, &hcon->flags) ||
+ 		hcon->enc_key_size >= min_key_size);
+ }
 diff --git a/net/bluetooth/smp.c b/net/bluetooth/smp.c
-index a31971fe2fd7..b565d8313d01 100644
+index 3a33fd06e6a4..d9c7cab18bb6 100644
 --- a/net/bluetooth/smp.c
 +++ b/net/bluetooth/smp.c
 @@ -884,6 +884,13 @@ static int tk_request(struct l2cap_conn *conn, u8 remote_oob, u8 auth,

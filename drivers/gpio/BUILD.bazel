@@ -563,12 +563,14 @@ ddk_module(
         },
     },
     hdrs = [
+        "//common:drivers/gpio/gpiolib.h",
         "//common:drivers/pinctrl/core.h",
         "//common:drivers/pinctrl/pinctrl-utils.h",
         "//common:drivers/pinctrl/pinconf.h",
     ],
     linux_includes = [
         "../../../common/drivers/pinctrl/meson",
+        "../../../common/drivers/gpio",
     ],
     local_defines = ["pr_fmt(fmt)=\"[pinctrl-a4]: \" fmt"],
     out = "amlogic-pinctrl-a4.ko",

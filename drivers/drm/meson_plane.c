@@ -1588,7 +1588,7 @@ int meson_async_atomic_plane_set_property(struct drm_plane *plane,
 		if (put_user(-1, fence_ptr))
 			return -EFAULT;
 		set_release_fence_for_video(plane_state, fence_ptr);
-	} else if (property == video_plane->video_hdr_metadata_property) {
+	} else if (video_plane && property == video_plane->video_hdr_metadata_property) {
 		struct drm_property_blob *blob = NULL;
 
 		if (val) {

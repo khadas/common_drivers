@@ -1383,7 +1383,8 @@ struct codec_mm_s *codec_mm_alloc(const char *owner, int size,
 		}
 	}
 
-	if ((memflags & CODEC_MM_FLAGS_FROM_MASK) == 0)
+	if (((memflags & CODEC_MM_FLAGS_FROM_MASK) == 0) &&
+		(!(memflags & CODEC_MM_FLAGS_FOR_LOCAL_MGR)))
 		memflags |= CODEC_MM_FLAGS_DMA;
 
 	mem->start_alloc_time = codec_mm_get_current_us();

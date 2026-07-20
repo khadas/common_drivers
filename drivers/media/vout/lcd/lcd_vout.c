@@ -953,14 +953,8 @@ static void lcd_power_if_off(struct aml_lcd_drv_s *pdrv)
 	lcd_power_ctrl(pdrv, 0);
 }
 
-void lcd_power_if_early_on(struct aml_lcd_drv_s *pdrv)
+static void lcd_power_if_ctrl_on(struct aml_lcd_drv_s *pdrv)
 {
-	if ((pdrv->status & LCD_CTRL_RESUME_EARLY) == 0 ||
-		!is_screenon_resume_method())
-		return;
-
-	if (pdrv->status & LCD_CTRL_BL_PRE_ON)
-		pdrv->status |= LCD_STATUS_BL_PRE_ON;
 	if (pdrv->status & LCD_CTRL_RESUME_DRCT) {
 		LCD_PR(pdrv, "directly if_early_on, status=0x%x", pdrv->status);
 		/*if resource is not ready, call lcd_queue_work instead*/
@@ -977,6 +971,17 @@ void lcd_power_if_early_on(struct aml_lcd_drv_s *pdrv)
 		LCD_PR(pdrv, "workqueue if_early_on, status=0x%x", pdrv->status);
 		lcd_queue_delayed_work(&pdrv->late_resume_dly_work, 0);
 	}
+}
+
+void lcd_power_if_early_on(struct aml_lcd_drv_s *pdrv)
+{
+	if ((pdrv->status & LCD_CTRL_RESUME_EARLY) == 0 ||
+		!is_screenon_resume_method())
+		return;
+
+	if (pdrv->status & LCD_CTRL_BL_PRE_ON)
+		pdrv->status |= LCD_STATUS_BL_PRE_ON;
+	lcd_power_if_ctrl_on(pdrv);
 }
 
 void lcd_power_screen_black(struct aml_lcd_drv_s *pdrv)
@@ -3061,7 +3066,7 @@ static int lcd_thaw(struct device *dev)
 	mutex_lock(&lcd_power_mutex);
 	pdrv->status |= LCD_CTRL_PREPARE;
 	aml_lcd_notifier_call_chain(LCD_EVENT_PREPARE, (void *)pdrv);
-	lcd_power_if_early_on(pdrv);
+	lcd_power_if_ctrl_on(pdrv);
 	LCD_PR(pdrv, "lcd_thaw done: status=0x%x", pdrv->status);
 	mutex_unlock(&lcd_power_mutex);
 
@@ -3107,7 +3112,7 @@ static int lcd_restore(struct device *dev)
 	mutex_lock(&lcd_power_mutex);
 	pdrv->status |= LCD_CTRL_PREPARE;
 	aml_lcd_notifier_call_chain(LCD_EVENT_PREPARE, (void *)pdrv);
-	lcd_power_if_early_on(pdrv);
+	lcd_power_if_ctrl_on(pdrv);
 	LCD_PR(pdrv, "lcd_restore done: status=0x%x", pdrv->status);
 	mutex_unlock(&lcd_power_mutex);
 

@@ -5351,11 +5351,10 @@
 	/* from mesona9_aduio.dtsi */
 	func-audio {
 		pdmin: group-aduio-pdmin-pins {
-			pinmux = <AML_PINMUX(AMLOGIC_GPIO_AO, 6, 1)>,
-				 <AML_PINMUX(AMLOGIC_GPIO_AO, 7, 1)>,
-				 <AML_PINMUX(AMLOGIC_GPIO_AO, 8, 1)>,
-				 <AML_PINMUX(AMLOGIC_GPIO_AO, 9, 1)>,
-				 <AML_PINMUX(AMLOGIC_GPIO_AO, 10, 1)>;
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_X, 1, 2)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_X, 2, 2)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_X, 3, 2)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_X, 4, 2)>;
 		};
 
 		spdifout_a: group-aduio-spdifout-a-pins {

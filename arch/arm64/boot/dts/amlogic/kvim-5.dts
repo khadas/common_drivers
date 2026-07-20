@@ -1885,6 +1885,7 @@
 &pdma {
 	pinctrl-names = "pdm_pins";
 	pinctrl-0 = <&pdmin>;
+	lane-mask-in = <0 1 1 1>;
 };
 
 &spdifa {

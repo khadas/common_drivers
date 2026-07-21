@@ -2089,7 +2089,7 @@
 		clocks = <&clkc CLKID_DEWARP>;
 		clock-names = "clk_gate";
 		clk-rate = <800000000>;
-		//power-domains = <&pwrdm PDID_C3_GDC_WRAP>;
+		power-domains = <&pwrdm PDID_C4_OPP>;
 	};
 
 	freertos: freertos {

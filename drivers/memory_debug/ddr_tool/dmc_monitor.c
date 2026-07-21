@@ -48,7 +48,7 @@
 #include "dmc_trace.h"
 
 // #define DEBUG
-#define DMC_VERSION		"1.11.5"
+#define DMC_VERSION		"1.11.6"
 
 #define IRQ_CHECK		0
 #define IRQ_CLEAR		1
@@ -765,6 +765,30 @@ void dmc_output_violation(struct dmc_monitor *mon, void *data)
 		dmc_mon->ops->handle_irq(mon, data, IRQ_CLEAR);
 }
 
+static bool is_reserved_ignore(unsigned long addr)
+{
+	struct page *page;
+
+	if (dmc_mon->rmem &&
+		addr >= dmc_mon->rmem->base && addr < dmc_mon->rmem->base + dmc_mon->rmem->size)
+		return false;
+
+	if (!pfn_valid(__phys_to_pfn(addr)))
+		return false;
+
+	page = phys_to_page(addr);
+
+	if (!PageReserved(page))
+		return false;
+
+#ifdef CONFIG_CMA
+	if (is_migrate_cma_page(page))
+		return false;
+#endif
+
+	return true;
+}
+
 int dmc_violation_ignore(char *title, void *data, unsigned long vio_bit)
 {
 	int i, is_ignore = 0;
@@ -788,6 +812,16 @@ int dmc_violation_ignore(char *title, void *data, unsigned long vio_bit)
 			mon_comm->migratetype == MIGRATE_ISOLATE) && !mon_comm->mapping) {
 		if (dmc_mon->debug & DMC_DEBUG_CMA) {
 			sprintf(title, "%s", "_cma");
+		} else {
+			is_ignore = 1;
+			goto dmc_ignore;
+		}
+	}
+
+	/* ignore reserved but not dmc_reserved */
+	if (is_reserved_ignore(mon_comm->addr)) {
+		if (dmc_mon->debug & DMC_DEBUG_RESERVED) {
+			sprintf(title, "%s", "_rsv");
 		} else {
 			is_ignore = 1;
 			goto dmc_ignore;
@@ -913,6 +947,7 @@ static void dmc_enabled_reserved_memory(struct platform_device *pdev, struct dmc
 	struct reserved_mem *rmem;
 
 	dmc_original_debug = mon->debug;
+	mon->rmem = NULL;
 
 	node = of_parse_phandle(pdev->dev.of_node, "memory-region", 0);
 	if (!node)
@@ -929,6 +964,7 @@ static void dmc_enabled_reserved_memory(struct platform_device *pdev, struct dmc
 
 	mon->addr_start = rmem->base;
 	mon->addr_end = rmem->base + rmem->size - 1;
+	mon->rmem = rmem;
 
 	if (dmc_dev_is_byte(mon)) {
 		mon->device = 0x0102;
@@ -1493,6 +1529,11 @@ static ssize_t debug_store(const struct class *class,
 			dmc_mon->debug |= DMC_DEBUG_SEC_DUMP;
 		else
 			dmc_mon->debug &= ~DMC_DEBUG_SEC_DUMP;
+	} else if (strstr(string, "rsv") == string) {
+		if (val)
+			dmc_mon->debug |= DMC_DEBUG_RESERVED;
+		else
+			dmc_mon->debug &= ~DMC_DEBUG_RESERVED;
 	} else {
 		pr_info("invalid param name:%s\n", buf);
 		return count;
@@ -1536,6 +1577,8 @@ static ssize_t debug_show(const struct class *class,
 			dmc_mon->debug & DMC_DEBUG_FREE_IGNORE ? 1 : 0);
 	s += sprintf(buf + s, "sec_dump: dump stack when sec vio check :%d\n",
 			dmc_mon->debug & DMC_DEBUG_SEC_DUMP ? 1 : 0);
+	s += sprintf(buf + s, "rsv:     reserved memory access show :%d\n",
+			dmc_mon->debug & DMC_DEBUG_RESERVED ? 1 : 0);
 
 	return s;
 }

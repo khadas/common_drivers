@@ -45,6 +45,7 @@
 #define DMC_DEBUG_VALUE		BIT(7)
 #define DMC_DEBUG_FREE_IGNORE	BIT(8)
 #define DMC_DEBUG_SEC_DUMP	BIT(9)
+#define DMC_DEBUG_RESERVED	BIT(10)
 
 enum dmc_mode_type {
 	DMC_MODE_RESERVED = 0x0,
@@ -129,6 +130,7 @@ struct dmc_monitor {
 	struct ddr_port_desc *port;
 	struct sub_dev_desc *sub_dev;
 	struct dmc_mon_ops   *ops;
+	struct reserved_mem *rmem;
 };
 
 void dmc_monitor_disable(void);

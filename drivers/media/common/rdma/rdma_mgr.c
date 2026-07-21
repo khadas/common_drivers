@@ -4626,6 +4626,7 @@ static int __init rdma_probe(struct platform_device *pdev)
 static int rdma_suspend(struct device *dev)
 {
 	set_rdma_channel_enable(0);
+	clear_rdma_channel();
 	return 0;
 }
 

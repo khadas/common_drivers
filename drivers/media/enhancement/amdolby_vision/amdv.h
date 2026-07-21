@@ -946,6 +946,7 @@ extern int debug_disable_aoi;
 extern bool update_aoi_info;
 extern int debug_dma_start_line;
 extern unsigned int debug_vpotch;
+extern unsigned int debug_total;
 extern int copy_core1a;
 extern int core2_sel;
 extern bool force_bypass_from_prebld_to_vadj1;
@@ -1387,7 +1388,7 @@ void apply_stb_core_settings(dma_addr_t dma_paddr,
 				    unsigned int mask, bool reset_core1a,
 				    bool reset_core1b, u32 frame_size,
 				    u32 frame_size_1, u8 pps_state);
-void adjust_vpotch(u32 graphics_w, u32 graphics_h);
+void adjust_vpotch(u32 graphics_w, u32 graphics_h, u32 h_size, u32 v_size);
 void adjust_vpotch_tv(void);
 void video_effect_bypass(int bypass);
 void enable_amdv(int enable);

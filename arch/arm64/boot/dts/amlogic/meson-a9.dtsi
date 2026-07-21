@@ -242,7 +242,7 @@
 			<0x0 0xffa8005c 0x0 0x4>; /*SYSCTRL_STICKY_REG7*/
 //		deep_mode = <SYSTEM_SUSPEND_EE_PWR_DOWN>;
 		/*deep_mode supports custom configuration */
-		deep_mode = <(DEFINE(DDR, NORMAL) | DEFINE(EE_PWR_DN, OFF))>;
+		deep_mode = <(DEFINE(DDR, SELFREFRESH) | DEFINE(EE_PWR_DN, OFF))>;
 	};
 
 	cpu_info {

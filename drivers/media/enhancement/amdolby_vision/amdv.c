@@ -16567,7 +16567,7 @@ int register_dv_functions(const struct dolby_vision_func_s *func)
 		else
 			amdv_run_mode_delay = RUN_MODE_DELAY;
 
-		adjust_vpotch(osd_graphic_width[OSD1_INDEX], osd_graphic_height[OSD1_INDEX]);
+		adjust_vpotch(osd_graphic_width[OSD1_INDEX], osd_graphic_height[OSD1_INDEX], 0, 0);
 		adjust_vpotch_tv();
 
 		if ((is_aml_tm2_stbmode() || is_aml_t7_stbmode()) &&
@@ -17789,6 +17789,11 @@ static ssize_t amdolby_vision_debug_store
 			return -EINVAL;
 		debug_vpotch = val;
 		pr_info("set debug_vpotch %d\n", debug_vpotch);
+	} else if (!strcmp(parm[0], "debug_total")) {
+		if (kstrtoul(parm[1], 16, &val) < 0)
+			return -EINVAL;
+		debug_total = val;
+		pr_info("set debug_total %d\n", debug_total);
 	} else if (!strcmp(parm[0], "force_runmode")) {
 		if (kstrtoul(parm[1], 10, &val) < 0)
 			return -EINVAL;

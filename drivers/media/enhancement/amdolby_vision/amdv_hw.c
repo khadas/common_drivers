@@ -55,8 +55,8 @@ static unsigned int copy_core1a_to_core1b;
 
 static unsigned int htotal_add = 0x140;
 unsigned int vtotal_add = 0x40;
-static unsigned int htotal = 0x230;
-static unsigned int vtotal = 0x5a;
+static unsigned int htotal = 0x80;
+static unsigned int vtotal = 0x40;
 static unsigned int vsize_add;
 static unsigned int vwidth = 0x8;
 static unsigned int hwidth = 0x8;
@@ -64,6 +64,7 @@ static unsigned int vpotch = 0x10;
 static unsigned int vpotch_core1b = 0x10;
 static unsigned int hpotch = 0x8;
 unsigned int debug_vpotch = 0xFFFF;/*bit0-7 core1a or tvcore, bit8-15 core1b*/
+unsigned int debug_total;/*bit0-15 htotal, bit15-31 vtotal*/
 static unsigned int g_htotal_add = 0x40;
 
 static unsigned int g_vtotal_add = 0x80;
@@ -159,7 +160,7 @@ bool get_force_bypass_from_prebld_to_vadj1(void)
 }
 EXPORT_SYMBOL(get_force_bypass_from_prebld_to_vadj1);
 
-void adjust_vpotch(u32 graphics_w, u32 graphics_h)
+void adjust_vpotch(u32 graphics_w, u32 graphics_h, u32 h_size, u32 v_size)
 {
 	const struct vinfo_s *vinfo = get_current_vinfo();
 	int sync_duration_num = 60;
@@ -324,6 +325,17 @@ void adjust_vpotch(u32 graphics_w, u32 graphics_h)
 			g_vpotch = 0x20;
 		}
 		g_vwidth = 0x10;
+	}
+
+	if (debug_total) {
+		htotal = debug_total & 0xFFFF;
+		vtotal = (debug_total >> 16) & 0xFFFF;
+	} else if (h_size && h_size < 480) {
+		htotal = 0x230;
+		vtotal = 0x5a;
+	} else {
+		htotal = 0x80;
+		vtotal = 0x40;
 	}
 
 	if (debug_vpotch != 0xFFFF) {
@@ -3651,7 +3663,7 @@ void apply_stb_core_settings(dma_addr_t dma_paddr,
 		graphics_w[1] = dv_cert_graphic_width;
 		graphics_h[1] = dv_cert_graphic_height;
 	}
-	adjust_vpotch(graphics_w[0], graphics_h[0]);
+	adjust_vpotch(graphics_w[0], graphics_h[0], h_size[0], v_size[0]);
 	if (mask & 1) {
 		if (is_aml_txlx_stbmode()) {
 			stb_dv_core1_set

@@ -243,7 +243,6 @@ function handle_lunch_patch()
 {
 	echo "Auto Patch lunch's patch Start"
 
-	auto_release_patch
 	auto_patch ${PATCHES_PATH}/tools
 
 	echo

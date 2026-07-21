@@ -15,6 +15,8 @@
 
 #include "phy-aml-hsgmii.h"
 
+#define HSG_UPCTX_SEL_PDR_POST			BIT(19)
+
 #define HSG_UPCTX_BOOST_EN			BIT(22)
 #define HSG_UPCTX_BOOST_CTRL_MASK		GENMASK(4, 0)
 #define HSG_UPCTX_BOOST_CTRL_SHIFT		0
@@ -243,6 +245,15 @@ static int amlogic_hsgmii_phy_trim(struct phy *phy)
 		regmap_write(data->regmap, AML_PHY_HSG_RX_CFG1,
 				val | (otp_val << HSG_DCHA_AFE_UPCRX_SHIFT));
 	}
+
+	/* Hardware fix config: disable upctx_boost and de_emph */
+	regmap_read(data->regmap, AML_PHY_HSG_TX_CFG0, &val);
+	val &= ~(HSG_UPCTX_BOOST_EN | HSG_UPCTX_SEL_PDR_POST);
+	regmap_write(data->regmap, AML_PHY_HSG_TX_CFG0, val);
+
+	regmap_read(data->regmap, AML_PHY_HSG_TX_CFG1, &val);
+	val &= ~(HSG_UPCTX_BOOST_EN | HSG_UPCTX_SEL_PDR_POST);
+	regmap_write(data->regmap, AML_PHY_HSG_TX_CFG1, val);
 
 	return 0;
 }
@@ -591,6 +602,10 @@ static ssize_t status_show(struct device *dev,
 	HSG_PRINT_FIELDS(__F_3(tx_cfg2,
 			       upctx_pdio_main, upctx_puio_main, upctx_boost_ctrl),
 	);
+	len += snprintf(buf + len, PAGE_SIZE - len, "upctx_sel_pdr_post(1G mode): %s\n",
+			(stats->tx_cfg1 & HSG_UPCTX_SEL_PDR_POST) ? "Y" : "N");
+	len += snprintf(buf + len, PAGE_SIZE - len, "upctx_sel_pdr_post(2.5G mode): %s\n",
+			(stats->tx_cfg0 & HSG_UPCTX_SEL_PDR_POST) ? "Y" : "N");
 
 	/* INIT CTRL */
 	HSG_PRINT_REG(init_ctrl, INIT_CTRL);

@@ -5031,9 +5031,8 @@ static s64 meson_measure_id(struct meson_msr_id *clk_msr_id,
 
 	spin_unlock_irqrestore(&measure_lock, flags);
 
-	if (val >= MSR_VAL_MASK) {
+	if (val >= MSR_VAL_MASK)
 		return -EINVAL;
-	}
 
 	return DIV_ROUND_CLOSEST_ULL((val & MSR_VAL_MASK) * 1000000ULL,
 				     duration);

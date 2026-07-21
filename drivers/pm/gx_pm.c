@@ -943,6 +943,7 @@ static void gx_pm_syscore_shutdown(void)
 		writel_relaxed(val, exit_reg);
 	}
 
+	set_deep_mode();
 }
 
 static void gx_pm_syscore_resume(void)

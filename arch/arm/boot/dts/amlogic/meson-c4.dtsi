@@ -1620,6 +1620,7 @@
 		clocks = <&clkc CLKID_DEWARP>, <&clkc CLKID_CVE_ARB>, <&clkc CLKID_ISP>;
 		clock-names = "clk_gate", "cve_arb", "isp_clk";
 		clk-rate = <800000000>;
+		power-domains = <&pwrdm PDID_C4_OPP>;
 	};
 
 	freertos: freertos {

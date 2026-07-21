@@ -3792,7 +3792,7 @@
 		clocks = <&clkc CLKID_DEWARPA>, <&clkc CLKID_VGE>;
 		clock-names = "clk_gate", "cve_arb";
 		clk-rate = <800000000>;
-		//power-domains = <&pwrdm PDID_S6_DEWARP>;
+		power-domains = <&pwrdm PDID_A9_OPP>;
 		//assigned-clocks = <&clkc CLKID_DEWARPA>;
 		//assigned-clock-rates = <800000000>;
 	};

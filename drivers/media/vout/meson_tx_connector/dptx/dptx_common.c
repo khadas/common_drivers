@@ -75,9 +75,17 @@ int dptx_hpd_plugin(struct meson_tx_dev *tx_dev)
 	struct dptx_common *tx_comm = to_dptx_common(tx_dev);
 	int ret = 0;
 	int i;
+	u8 hpd_over;
 
 	DPTX_INFO("%s %px\n", __func__, tx_dev);
 
+	/*
+	 * bit[1] hpd_over enable
+	 * bit[0] write 0/1 value to hpd
+	 */
+	hpd_over = BIT(0) | BIT(1);
+	/* set hpd_over for bl31/bl32 get hpd status */
+	dptx_hw_cntl(tx_dev->tx_hw_base, DP_HPD_OVER, &hpd_over, NULL);
 	ret = dptx_aux_read_dpcd(tx_comm->tx_aux, DP_SINK_COUNT,
 			tx_comm->link_sink_status,
 			sizeof(tx_comm->link_sink_status));
@@ -104,9 +112,17 @@ int dptx_hpd_plugin(struct meson_tx_dev *tx_dev)
 int dptx_hpd_plugout(struct meson_tx_dev *tx_dev)
 {
 	u8 en = 0;
+	u8 hpd_over;
 	struct dptx_common *tx_comm = container_of(tx_dev, struct dptx_common, base);
 
 	DPTX_INFO("%s %px\n", __func__, tx_dev);
+	/*
+	 * bit[1] hpd_over enable
+	 * bit[0] write 0/1 value to hpd
+	 */
+	hpd_over = BIT(1);
+	/* set hpd_over for bl31/bl32 get hpd status */
+	dptx_hw_cntl(tx_dev->tx_hw_base, DP_HPD_OVER, &hpd_over, NULL);
 	/* DP V1.4a chapter5.1.4, disable the Main-Link as a power-saving measure */
 	meson_tx_phy_power_off(tx_dev->tx_hw_base->tx_phy);
 	memset(&tx_dev->tx_hw_base->tx_phy_conf, 0, sizeof(tx_dev->tx_hw_base->tx_phy_conf));

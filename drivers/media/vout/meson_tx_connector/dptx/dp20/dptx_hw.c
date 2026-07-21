@@ -1058,10 +1058,9 @@ static void dptx_hw_intr_init(struct dptx_common *tx_comm, struct dptx_hw_common
 				INTERRUPT_MASK_REPLY_RECEIVED_EVENT));
 		hw_comm->edptx_intr_mask = intr_mask;
 	} else {
-		/* for DPTX, only enable HPD/IRQ_HPD/send_fifo, and aux irq if non-block mode */
+		/* for DPTX, only enable IRQ_HPD/send_fifo, and aux irq if non-block mode */
 		intr_mask = 0xFFFFFFFF &
-			(~(INTERRUPT_MASK_HPD_EVENT |
-			INTERRUPT_MASK_HPD_IRQ_EVENT |
+			(~(INTERRUPT_MASK_HPD_IRQ_EVENT |
 			INTERRUPT_MASK_SEND_FIFO_EVENT));
 		if (!tx20_hw->aux_block_mode) {
 			intr_mask &= (~(INTERRUPT_MASK_REPLY_RECEIVED_EVENT |

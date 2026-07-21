@@ -85,7 +85,7 @@ static unsigned int dma_start_line = 0x400;
 int debug_dma_start_line;
 bool disable_aoi;
 int debug_disable_aoi;
-/*0: ori aoi info; 1:ori aoi crop info; 2:update aoi info*/
+/*0: ori aoi axis; 1:ori aoi crop info; 2:update aoi axis*/
 u32 aoi_info[3][4];/*top,left,bottom,right*/
 bool update_aoi_info;
 

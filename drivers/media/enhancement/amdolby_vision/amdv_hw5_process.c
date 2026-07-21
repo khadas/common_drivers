@@ -3300,6 +3300,184 @@ static inline bool is_valid_py_id(u32 py_id)
 	return valid;
 }
 
+/*roi axis will be wrong when real size != vframe size*/
+/*In some cases, from full screen to small window, the L5 metadata of the stream does*/
+/*not change, and the AOI area does not change, lead to the display to be incomplete*/
+/*step1:if disp size smaller than stream source size,  update AOI info*/
+/*step2:update AOI info according to vd1 crop*/
+void update_aoi_flag_hw5(struct vframe_s *vf, u32 display_size)
+{
+	int tmp_h;
+	int tmp_v;
+	int h_ratio = 1;
+	int v_ratio = 1;
+	int disp_h;
+	int disp_v;
+	struct vd_proc_info_t *p_vd;
+	int h;
+	int v;
+
+	if (!tv_hw5_setting)
+		return;
+
+	/*get ori roi axis from ko,it's wrong when controlpath h/v size != vframe size*/
+	aoi_info[0][0] = (tv_hw5_setting->top2_reg[89]) & 0xffff;/*top*/
+	aoi_info[0][2] = (tv_hw5_setting->top2_reg[89] >> 16) & 0xffff;/*bottom*/
+	aoi_info[0][1] = (tv_hw5_setting->top2_reg[94]) & 0xffff;/*left*/
+	aoi_info[0][3] = (tv_hw5_setting->top2_reg[94] >> 16) & 0xffff;/*right*/
+
+	if (debug_dolby & 0x400000)
+		pr_info("ori ROI axis: top %d,bottom %d,left %d,right %d\n",
+			aoi_info[0][0], aoi_info[0][2],
+			aoi_info[0][1], aoi_info[0][3]);
+
+	if (debug_v_aoi != 0xFFFFFFFF) {
+		aoi_info[0][0] = debug_v_aoi & 0xffff;
+		aoi_info[0][2] = (debug_v_aoi & 0xffff0000) >> 16;
+		if (debug_dolby & 0x400000)
+			pr_info("debug ROI axis: top %d, bottom %d\n",
+				aoi_info[0][0], aoi_info[0][2]);
+	}
+
+	if (debug_h_aoi != 0xFFFFFFFF) {
+		aoi_info[0][1] = debug_h_aoi & 0xffff;
+		aoi_info[0][3] = (debug_h_aoi & 0xffff0000) >> 16;
+		if (debug_dolby & 0x400000)
+			pr_info("debug ROI axis: left %d,right %d\n",
+				aoi_info[0][1], aoi_info[0][3]);
+	}
+	/*step1:init*/
+	aoi_info[2][0] = aoi_info[0][0];
+	aoi_info[2][1] = aoi_info[0][1];
+	aoi_info[2][2] = aoi_info[0][2];
+	aoi_info[2][3] = aoi_info[0][3];
+
+	/*step2:check if need update*/
+	/*get controlpath size*/
+	h = tv_hw5_setting->top2_reg[281] & 0xfff;
+	v = (tv_hw5_setting->top2_reg[281] >> 16) & 0xfff;
+	if (h == 0 || v == 0) {
+		h = tv_hw5_setting->top2.video_width;
+		v = tv_hw5_setting->top2.video_height;
+	}
+
+	if (vf->type & VIDTYPE_COMPRESS) {
+		if (is_src_crop_valid(vf->src_crop)) {
+			tmp_h = vf->compWidth -
+				vf->src_crop.left - vf->src_crop.right;
+			tmp_v = vf->compHeight -
+				vf->src_crop.top - vf->src_crop.bottom;
+		} else {
+			tmp_h = vf->compWidth;
+			tmp_v = vf->compHeight;
+		}
+	} else {
+		tmp_h = vf->width;
+		tmp_v = vf->height;
+	}
+
+	if (debug_dolby & 0x400000)
+		pr_info("display_size: %d,%d; cp size %d %d;vframe size %d %d\n",
+			(display_size >> 16) & 0xffff, display_size & 0xffff,
+			h, v, tmp_h, tmp_v);
+
+	if (tmp_h != ((display_size >> 16) & 0xffff) ||
+		tmp_v != (display_size & 0xffff)) {
+		disp_h = (display_size >> 16) & 0xffff;
+		disp_v = display_size & 0xffff;
+		if (debug_dolby & 1)
+			pr_dv_dbg
+			("disp size != vf src size:%d %d->%d %d\n",
+			 tmp_h, tmp_v,
+			 (display_size >> 16) & 0xffff,
+			 display_size & 0xffff);
+
+		aoi_info[1][0] = aoi_info[0][0];
+		aoi_info[1][1] = aoi_info[0][1];
+		aoi_info[1][2] = v - 1 > aoi_info[0][2] ? v - 1 - aoi_info[0][2] : 0;
+		aoi_info[1][3] = h - 1 > aoi_info[0][3] ? h - 1 - aoi_info[0][3] : 0;
+
+		if (disp_h)
+			h_ratio = tmp_h / disp_h;
+		if (disp_v)
+			v_ratio = tmp_v / disp_v;
+
+		if (debug_dolby & 1)
+			pr_dv_dbg
+			("ROI size:top %d,bottom %d,left %d,right %d,ratio %d %d\n",
+			 aoi_info[1][0], aoi_info[1][2],
+			 aoi_info[1][1], aoi_info[1][3],
+			 h_ratio, v_ratio);
+
+		if ((h_ratio >= 1 || v_ratio >= 1) &&
+			(aoi_info[1][0] || aoi_info[1][1] || aoi_info[1][2] || aoi_info[1][3])) {
+			/*step-1, update roi according to ratio*/
+			if (tmp_h > disp_h) {
+				aoi_info[2][1] = aoi_info[1][1] * disp_h / tmp_h;
+				aoi_info[2][3] = aoi_info[1][3] * disp_h / tmp_h;
+			} else {
+				aoi_info[2][1] = aoi_info[1][1];
+				aoi_info[2][3] = aoi_info[1][3];
+			}
+			if (tmp_v > disp_v) {
+				aoi_info[2][0] = aoi_info[1][0] * disp_v / tmp_v;
+				aoi_info[2][2] = aoi_info[1][2] * disp_v / tmp_v;
+			} else {
+				aoi_info[2][0] = aoi_info[1][0];
+				aoi_info[2][2] = aoi_info[1][2];
+			}
+			if (debug_dolby & 1)
+				pr_dv_dbg("1-update ROI size: t %d,b %d,l %d,r %d\n",
+						aoi_info[2][0], aoi_info[2][2],
+						aoi_info[2][1], aoi_info[2][3]);
+
+			/*step2: update roi according to vd1_crop*/
+			/*compare with vd1_crop,aoi_info=aoi_info>vd1_crop?aoi_info-vd1_crop:0*/
+			p_vd = get_vd_proc_amdv_info();
+			if (!is_amdv_dpss_path() &&
+				p_vd && ((p_vd->vd1_crop_top || p_vd->vd1_crop_bottom ||
+				p_vd->vd1_crop_left || p_vd->vd1_crop_right))) {
+				if (debug_dolby & 1)
+					pr_dv_dbg("vd1 crop: t %d,b %d,l %d,r %d\n",
+						p_vd->vd1_crop_top, p_vd->vd1_crop_bottom,
+						p_vd->vd1_crop_left, p_vd->vd1_crop_right);
+
+				aoi_info[2][0] = aoi_info[2][0] > p_vd->vd1_crop_top ?
+					aoi_info[2][0] - p_vd->vd1_crop_top : 0;
+				aoi_info[2][1] = aoi_info[2][1] > p_vd->vd1_crop_left ?
+					aoi_info[2][1] - p_vd->vd1_crop_left : 0;
+				aoi_info[2][2] = aoi_info[2][2] > p_vd->vd1_crop_bottom ?
+					aoi_info[2][2] - p_vd->vd1_crop_bottom : 0;
+				aoi_info[2][3] = aoi_info[2][3] > p_vd->vd1_crop_right ?
+					aoi_info[2][3] - p_vd->vd1_crop_right : 0;
+
+				if (debug_dolby & 1)
+					pr_dv_dbg("2-update ROI size: t %d,b %d,l %d,r %d\n",
+						aoi_info[2][0], aoi_info[2][2],
+						aoi_info[2][1], aoi_info[2][3]);
+			}
+
+			aoi_info[2][2] = v - 1 > aoi_info[2][2] ?
+				v - 1 - aoi_info[2][2] : v - 1;
+			aoi_info[2][3] = h - 1 > aoi_info[2][3] ?
+				h - 1 - aoi_info[2][3] : h - 1;
+
+			if (debug_dolby & 1)
+				pr_dv_dbg("final ROI axis: t %d,b %d,l %d,r %d\n",
+						aoi_info[2][0], aoi_info[2][2],
+						aoi_info[2][1], aoi_info[2][3]);
+			disable_aoi = false;
+			update_aoi_info = true;
+		} else {
+			disable_aoi = true;
+			update_aoi_info = false;
+		}
+	} else {
+		disable_aoi = false;
+		update_aoi_info = false;
+	}
+}
+
 /*only process top1, no policy*/
 int amdolby_vision_process_hw5_top1(struct vframe_s *vf_top1,
 		u32 display_size)
@@ -3438,6 +3616,7 @@ int amdolby_vision_process_hw5(struct vframe_s *vf_top1,
 	u32 tmp3;
 	u32 tmp4;
 	u32 tmp5;
+	u32 tmp_real_size;
 
 	if (!is_aml_tvmode())
 		return -1;
@@ -3694,8 +3873,13 @@ int amdolby_vision_process_hw5(struct vframe_s *vf_top1,
 		v_size = v_ori;
 		top2_info.run_mode_count = 1 + amdv_run_mode_delay;
 	} else {
-		//if (vf && vf != last_vf && tv_hw5_setting)
-			//update_aoi_flag(vf, display_size);
+		if (vf && vf != last_vf && tv_hw5_setting) {
+			if (is_amdv_dpss_path())
+				tmp_real_size = h_size << 16 | v_size;
+			else
+				tmp_real_size = display_size;
+			update_aoi_flag_hw5(vf, tmp_real_size);
+		}
 		last_vf = vf;
 	}
 

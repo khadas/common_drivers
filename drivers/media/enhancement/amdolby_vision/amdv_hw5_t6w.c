@@ -1442,6 +1442,7 @@ static void dolby5_corep_ini(struct prm_dolby_top *prm_dolby, bool reset, bool f
 	}
 }
 
+/*process ROI based on slice*/
 bool process_aoi(u32 core2_slice_num,
 					bool core2_slc_mode,
 					u32 core2_v,
@@ -1494,37 +1495,28 @@ bool process_aoi(u32 core2_slice_num,
 	roi_r[1][1] = core2_h_slc_s1[1] - 1;
 	roi_r[1][2] = core2_h_slc_s1[2] - 1;
 	roi_r[1][3] = core2_h_slc_s1[3] - 1;
-	if (tv_hw5_setting && debug_disable_aoi == 0) {
-		/*get ori size*/
-		roi[0] = (tv_hw5_setting->top2_reg[89]) & 0xffff;/*top*/
-		roi[1] = (tv_hw5_setting->top2_reg[89] >> 16) & 0xffff;/*bottom*/
-		roi[2] = (tv_hw5_setting->top2_reg[94]) & 0xffff;/*left*/
-		roi[3] = (tv_hw5_setting->top2_reg[94] >> 16) & 0xffff;/*right*/
 
-		if (debug_dolby & 0x400000)
-			pr_info("ori-roi: top %d,bottom %d,left %d,right %d\n",
-				roi[0], roi[1], roi[2], roi[3]);
+	if (debug_dolby & 0x400000)
+		pr_info("ROI axis:t %d,b %d,l %d,r %d. %d %d %d,0x%llx 0x%llx,0x%llx\n",
+			aoi_info[2][0], aoi_info[2][2], aoi_info[2][1], aoi_info[2][3],
+			debug_disable_aoi, disable_aoi, update_aoi_info,
+			tv_hw5_setting->top2_reg[89],
+			tv_hw5_setting->top2_reg[94],
+			tv_hw5_setting->top2_reg[281]);
 
-		if (debug_h_aoi != 0xFFFFFFFF) {
-			roi[2] = debug_h_aoi & 0xffff;
-			roi[3] = (debug_h_aoi & 0xffff0000) >> 16;
-			need_update_roi = true;
-			if (debug_dolby & 0x400000)
-				pr_info("debug-roi: left %d,right %d\n",
-					roi[2], roi[3]);
-		}
-		if (debug_v_aoi != 0xFFFFFFFF) {
-			roi[0] = debug_v_aoi & 0xffff;
-			roi[1] = (debug_v_aoi & 0xffff0000) >> 16;
-			need_update_roi = true;
-			if (debug_dolby & 0x400000)
-				pr_info("debug-roi: top %d, bottom %d\n",
-					roi[0], roi[1]);
-		}
-		/*always update slice roi value in slice/2ppc mode*/
-		if ((core2_slice_num || core2_slc_mode)/* &&*/
-			/*(roi[2] != 0 || roi[3] != core2_h - 1 ||*/
-			/*roi[2] != last_roi[2] || roi[3] != last_roi[3])*/) {
+	/*always update slice roi value in slice/2ppc mode*/
+	if (core2_slice_num || core2_slc_mode)
+		need_update_roi = true;
+
+	if (tv_hw5_setting && debug_disable_aoi == 0 && disable_aoi == 0) {
+		/*roi axis*/
+		roi[0] = aoi_info[2][0];/*top*/
+		roi[1] = aoi_info[2][2];/*bottom*/
+		roi[2] = aoi_info[2][1];//*left*/
+		roi[3] = aoi_info[2][3];//*right*/
+
+		if ((roi[2] != 0 || roi[3] != core2_h ||
+			roi[2] != last_roi[2] || roi[3] != last_roi[3])) {
 			need_update_roi = true;
 		}
 		roi_l[0][0] = roi[2];/*default value*/
@@ -1547,7 +1539,7 @@ bool process_aoi(u32 core2_slice_num,
 		last_roi[2] = roi[2];
 		last_roi[3] = roi[3];
 	}
-	if (need_update_roi) {
+	if (need_update_roi || update_aoi_info) {
 		if (core2_slc_mode == 0) {/*1ppc*/
 			if (core2_slice_num == 2) {
 				/*left*/

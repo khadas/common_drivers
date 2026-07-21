@@ -1463,6 +1463,7 @@ int amdv_policy_process(struct vframe_s *vf, int *mode, enum signal_format_enum 
 int is_graphics_output_off(void);
 void update_aoi_flag(struct vframe_s *vf, u32 display_size);
 void handle_aoi(u32 hsize, u32 vsize);
+void update_aoi_flag_hw5(struct vframe_s *vf, u32 display_size);
 void dump_tv_setting
 	(void *p_setting,
 	 int frame_cnt, int debug_flag);

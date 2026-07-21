@@ -1383,6 +1383,16 @@ void set_rdma_channel_enable(u8 rdma_en)
 }
 EXPORT_SYMBOL(set_rdma_channel_enable);
 
+void clear_rdma_channel(void)
+{
+	int i;
+
+	for (i = 0; i < RDMA_NUM; i++) {
+		if (vsync_rdma_handle[i] > 0)
+			rdma_clear(vsync_rdma_handle[i]);
+	}
+}
+
 void force_config_once(void)
 {
 	int i;

@@ -6810,10 +6810,14 @@ static long amvecm_ioctl(struct file *file,
 			sizeof(enum eotf_type_e))) {
 			ret = -EFAULT;
 		} else {
+			pr_amvecm_dbg("AMVECM_IOC_S_EOTF_TYPE %d->%d\n",
+				eo_curve_type, eo_type);
 			if (eo_curve_type != eo_type) {
 				set_eotf_type(eo_type);
 				vecm_latch_flag |= FLAG_HDR_OOTF_LATCH;
 				eo_curve_type = eo_type;
+				if (!dpss_mode)
+					force_toggle();
 			}
 		}
 		break;

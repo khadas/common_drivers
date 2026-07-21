@@ -269,7 +269,6 @@ static const struct pll_params_table t6w_gp2_pll_table[] = {
 	{ /* sentinel */  }
 };
 
-
 static const struct reg_sequence t6w_gp0_init_regs[] = {
 	{ .reg = ANACTRL_GP0PLL_CTRL1,	.def = 0x09900322 },
 	{ .reg = ANACTRL_GP0PLL_CTRL2,	.def = 0x0 }, /* frac = 0 as default */
@@ -522,7 +521,6 @@ static struct clk_regmap t6w_hifi_pll = {
 		.num_parents = 1,
 	},
 };
-
 
 static const struct reg_sequence t6w_hifi1_init_regs[] = {
 	{ .reg = ANACTRL_HIFI1PLL_CTRL0,	.def = 0x02520000 },

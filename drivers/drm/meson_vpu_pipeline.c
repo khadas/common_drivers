@@ -1236,6 +1236,11 @@ void vpu_pipeline_prepare_update(struct meson_vpu_pipeline *pipeline,
 	vsync_active_begin = vpu_pipeline_get_active_begin_line(pipeline, crtc_index);
 	vpu_pipeline_read_scanout_pos(pipeline, &cur_line, &cur_col, crtc_index);
 	line_threshold = vdisplay * time * vrefresh / 1000;
+
+	/* if refresh is higher than 200, skip prepare */
+	if (line_threshold > vdisplay * flush_time / 5)
+		return;
+
 	wait_cnt = 0;
 	while (cur_line >= vdisplay + vsync_active_begin - line_threshold ||
 			cur_line <= vsync_active_begin) {

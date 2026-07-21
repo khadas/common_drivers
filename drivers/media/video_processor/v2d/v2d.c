@@ -989,6 +989,14 @@ static void set_output_buffer_area(struct v2d_dev *dev, struct frames_info_t *fr
 		return;
 
 	if (src_vf) {
+		v2d_print(dev->index, PRINT_AXIS,
+			"src_crop: magic_code=%d, %d %d %d %d\n",
+			src_vf->src_crop.magic_code,
+			src_vf->src_crop.top,
+			src_vf->src_crop.left,
+			src_vf->src_crop.bottom,
+			src_vf->src_crop.right);
+
 		if (src_vf->type & VIDTYPE_COMPRESS) {
 			src_w = src_vf->compWidth;
 			src_h = src_vf->compHeight;
@@ -1022,10 +1030,19 @@ static void set_output_buffer_area(struct v2d_dev *dev, struct frames_info_t *fr
 			received_frame->output_axis.min_top + 1;
 	} else if (dev->dev_choice == COMPOSER_WITH_VICP) {
 		if (dev->work_mode == V2D_MODE_ROTATE) {
-			frames_info->out_buffer.crop_y = 0;
-			frames_info->out_buffer.crop_x = 0;
-			frames_info->out_buffer.crop_h = src_w;
-			frames_info->out_buffer.crop_w = src_h;
+			if (src_vf && is_src_crop_valid(src_vf->src_crop) && has_afbc) {
+				frames_info->out_buffer.crop_y = src_vf->src_crop.top;
+				frames_info->out_buffer.crop_x = src_vf->src_crop.left;
+				frames_info->out_buffer.crop_h = src_w - src_vf->src_crop.left
+					- src_vf->src_crop.right;
+				frames_info->out_buffer.crop_w = src_h - src_vf->src_crop.top
+					- src_vf->src_crop.bottom;
+			} else {
+				frames_info->out_buffer.crop_y = 0;
+				frames_info->out_buffer.crop_x = 0;
+				frames_info->out_buffer.crop_h = src_w;
+				frames_info->out_buffer.crop_w = src_h;
+			}
 			frames_info->out_buffer.dst_x = vframe_info_cur->dst_x;
 			frames_info->out_buffer.dst_y = vframe_info_cur->dst_y;
 			frames_info->out_buffer.dst_w = vframe_info_cur->dst_w;
@@ -1062,11 +1079,6 @@ static void set_output_buffer_area(struct v2d_dev *dev, struct frames_info_t *fr
 
 		if (vframe_info_cur->crop_w > 0 || vframe_info_cur->crop_h  > 0) {
 			if (src_vf && is_src_crop_valid(src_vf->src_crop)) {
-				v2d_print(dev->index, PRINT_DEWARP,
-					"src_crop:top left bottom right:%d %d %d %d.\n",
-					src_vf->src_crop.top, src_vf->src_crop.left,
-					src_vf->src_crop.bottom, src_vf->src_crop.right);
-
 				dewarp_crop_top =
 					MAX(vframe_info_cur->crop_y, src_vf->src_crop.top);
 				dewarp_crop_left =
@@ -2254,11 +2266,15 @@ static int v2d_set_frames(struct v2d_dev *dev,
 					is_tvp = true;
 			}
 			v2d_print(dev->index, PRINT_OTHER,
-				"%s:frame_index:%d, vframe_type = 0x%x, vframe_flag = 0x%x.\n",
+				"%s:frame_index:%d,type=0x%x,flag=0x%x,compWidth=%d,compHeight=%d,width=%d,height=%d.\n",
 				__func__,
 				src_vf->frame_index,
 				src_vf->type,
-				src_vf->flag);
+				src_vf->flag,
+				src_vf->compWidth,
+				src_vf->compHeight,
+				src_vf->width,
+				src_vf->height);
 		} else {
 			dev->received_frames[i].phy_addr[j] =
 				get_dma_phy_addr(frames_info->input_buffer[j].fd, dev->index);
@@ -2956,6 +2972,7 @@ static void v2d_do_file_task(struct v2d_dev *dev)
 		output_vf->src_fmt = input_vf->src_fmt;
 		output_vf->signal_type = input_vf->signal_type;
 		output_vf->source_type = input_vf->source_type;
+		output_vf->frame_index = input_vf->frame_index;
 
 		if (input_vf->flag & VFRAME_FLAG_PC_MODE)
 			output_vf->flag |= VFRAME_FLAG_PC_MODE;

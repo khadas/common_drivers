@@ -3900,6 +3900,20 @@ static void vframe_display(struct videodisplay_dev *dev,
 
 	vf = &vd_prepare->dst_frame;
 
+	vd_print(dev->index, PRINT_AXIS, "frame info: w:%d h:%d.\n",
+		frame_info->buffer_w,
+		frame_info->buffer_h);
+	vd_print(dev->index, PRINT_AXIS, "frame info: axis:%d %d %d %d.\n",
+		frame_info->dst_x,
+		frame_info->dst_y,
+		frame_info->dst_w,
+		frame_info->dst_h);
+	vd_print(dev->index, PRINT_AXIS, "frame info:crop t,l,b,r: %d %d %d %d.\n",
+		frame_info->crop_y,
+		frame_info->crop_x,
+		frame_info->crop_h,
+		frame_info->crop_w);
+
 	vf->axis[0] = frame_info->dst_x;
 	vf->axis[1] = frame_info->dst_y;
 	vf->axis[2] = frame_info->dst_w + frame_info->dst_x - 1;
@@ -3945,12 +3959,6 @@ static void vframe_display(struct videodisplay_dev *dev,
 		"org crop: %d %d %d %d\n", vf->crop[0], vf->crop[1], vf->crop[2], vf->crop[3]);
 	vd_print(dev->index, PRINT_AXIS,
 		"org w h: %d %d %d %d\n", vf->width, vf->height, vf->compWidth, vf->compHeight);
-	vd_print(dev->index, PRINT_AXIS,
-		"frame buffer: w:%d h:%d\n", frame_info->buffer_w, frame_info->buffer_h);
-	vd_print(dev->index, PRINT_AXIS,
-		"frame buffer: dst:%d %d %d %d\n", frame_info->dst_x, frame_info->dst_y,
-		frame_info->dst_w, frame_info->dst_h);
-
 	/*current all vf from non-tunnel, if vf from vt, should not reset vf->crop*/
 	if (is_src_crop_valid(vf->src_crop)) {
 		vd_print(dev->index, PRINT_AXIS,
@@ -4092,18 +4100,6 @@ static void vframe_display(struct videodisplay_dev *dev,
 
 	vd_print(dev->index, PRINT_AXIS, "=========dst frame info:==========\n");
 	vd_print(dev->index, PRINT_AXIS, "frame_index=%d.\n", vf->frame_index);
-	vd_print(dev->index, PRINT_AXIS,
-		 "frame aixs x,y,w,h: %d %d %d %d\n",
-		 frame_info->dst_x,
-		 frame_info->dst_y,
-		 frame_info->dst_w,
-		 frame_info->dst_h);
-	vd_print(dev->index, PRINT_AXIS,
-		 "frame crop t,l,b,r: %d %d %d %d\n",
-		 frame_info->crop_y,
-		 frame_info->crop_x,
-		 frame_info->crop_h,
-		 frame_info->crop_w);
 	vd_print(dev->index, PRINT_AXIS,
 		 "axis: %d %d %d %d, crop: %d %d %d %d\n",
 		 vf->axis[0],
@@ -5463,14 +5459,14 @@ int vd_set_frames(int index, struct frames_info_t *frames_info)
 		frames_info->frame_info[index].buffer_h);
 
 	vd_print(dev->index, PRINT_AXIS,
-		"%s: axix: x:%d, y:%d,  w:%d, h:%d.\n",
+		"%s: axix: x:%d, y:%d, w:%d, h:%d.\n",
 		__func__,
 		frames_info->frame_info[index].dst_x,
 		frames_info->frame_info[index].dst_y,
 		frames_info->frame_info[index].dst_w,
 		frames_info->frame_info[index].dst_h);
 	vd_print(dev->index, PRINT_AXIS,
-		"%s: crop: x:%d, y:%d,	w:%d, h:%d.\n",
+		"%s: crop: x:%d, y:%d, w:%d, h:%d.\n",
 		__func__,
 		frames_info->frame_info[index].crop_x,
 		frames_info->frame_info[index].crop_y,

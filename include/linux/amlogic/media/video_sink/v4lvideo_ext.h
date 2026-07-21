@@ -25,6 +25,8 @@ void v4lvideo_dec_count_decrease(void);
 
 void v4lvideo_release_map(int inst);
 
+void v4lvideo_dec_bypass_dpss(void);
+
 struct metadata {
 	char *p_md;
 	char *p_comp;

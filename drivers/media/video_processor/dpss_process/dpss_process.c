@@ -95,6 +95,9 @@ static u32 rotate_dump_flag;
 static u32 dpss_rotate_en = 1;
 static u32 hdr_state_flag; /*0:normal 1:need send flag to force pq unmute*/
 static u32 low_memory_ctl;
+static bool is_dec_set_bypass_mode;
+static atomic_t dpss_instance_count = ATOMIC_INIT(0);
+
 static DEFINE_MUTEX(dpss_process_mutex);
 static DEFINE_MUTEX(play_speed_mutex);
 static struct display_speed_t display_speed[DPSSPR_POOL_SIZE];
@@ -174,6 +177,12 @@ void dpss_direct_mode_ctrl(bool on)
 	is_dec_set_direct_mode = on;
 }
 EXPORT_SYMBOL(dpss_direct_mode_ctrl);
+
+void dpss_bypass_mode_set(void)
+{
+	is_dec_set_bypass_mode = true;
+}
+EXPORT_SYMBOL(dpss_bypass_mode_set);
 
 static struct file_private_data *dp_get_file_private(struct dpss_process_dev *dev,
 						      struct file *file_vf)
@@ -2430,6 +2439,7 @@ static int dpss_process_init(struct dpss_process_dev *dev)
 	dev->sync_id = 0;
 	dev->trick_play_en = false;
 	atomic_set(&input_eos_enabled, 0);
+	atomic_inc(&dpss_instance_count);
 	dev->rotate_en = false;
 	dev->ge2d_para.context = NULL;
 	dev->ge2d_para.count = 0;
@@ -2465,9 +2475,14 @@ static int dpss_process_uninit(struct dpss_process_dev *dev)
 
 	dp_print(dev->index, PRINT_OTHER, "%s: index = %d.\n", __func__, dev->index);
 	dev->inited = false;
+	atomic_dec(&dpss_instance_count);
 
 	dpss_out_q_uninit(dev);
 
+	if (is_dec_set_bypass_mode && atomic_read(&dpss_instance_count) == 0) {
+		dp_print(dev->index, PRINT_OTHER, "dpss instance exit, clear bypass flag.\n");
+		is_dec_set_bypass_mode = 0;
+	}
 	if (is_dual_channel_enabled) {
 		dp_print(dev->index, PRINT_OTHER, "exit need change direct mode to 0.\n");
 		is_dual_channel_enabled = 0;
@@ -2917,7 +2932,8 @@ static int dpss_process_set_frame(struct dpss_process_dev *dev, struct frame_inf
 		vf->duration = 1600;
 	}
 
-	if (!check_need_do_dpss(dev, vf, frame_info->transform) || force_num_to_vd1) {
+	if (!check_need_do_dpss(dev, vf, frame_info->transform) || force_num_to_vd1 ||
+		is_dec_set_bypass_mode) {
 		dev->is_start_with_dpss = false;
 		dev->should_on_vd1 = 1;
 		if (force_num_to_vd1 > 0)

@@ -162,6 +162,15 @@ void v4lvideo_dec_count_decrease(void)
 }
 EXPORT_SYMBOL(v4lvideo_dec_count_decrease);
 
+void v4lvideo_dec_bypass_dpss(void)
+{
+#ifdef CONFIG_AMLOGIC_DPSS_PROCESS
+	pr_info("v4lvideo: dpss bypass mode set\n");
+	dpss_bypass_mode_set();
+#endif
+}
+EXPORT_SYMBOL(v4lvideo_dec_bypass_dpss);
+
 static inline u64 dur2pts(u32 duration)
 {
 	u32 ret;

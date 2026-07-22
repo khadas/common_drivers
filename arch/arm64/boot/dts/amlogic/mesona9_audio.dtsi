@@ -203,7 +203,6 @@
 		 * 3: spdifout;
 		 * 4: spdifout_b;
 		 */
-		samesource_sel = <3>;
 		status = "okay";
 
 		Channel_Mask {
@@ -302,16 +301,7 @@
 		interrupts =
 				<GIC_SPI 267 IRQ_TYPE_EDGE_RISING>;
 		interrupt-names = "irq_spdifin";
-		/*
-		 * 0: tdmout_a;
-		 * 1: tdmout_b;
-		 * 2: tdmout_c;
-		 * 3: spdifout;
-		 * 4: spdifout_b;
-		 * 5: earc;
-		 */
 		spdif_soft_mute = <1>;
-		samesource_sel = <5>;
 		src-clk-freq = <491520000>;
 		/*spdif clk tuning enable*/
 		clk_tuning_enable = <1>;

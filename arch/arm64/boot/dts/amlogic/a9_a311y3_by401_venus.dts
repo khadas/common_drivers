@@ -1271,6 +1271,14 @@
 		&tdm_d0_pins
 		&tdm_d1_pins
 		&tdma_clk_pins>;
+	/*
+	 * 0: tdmout_a;
+	 * 1: tdmout_b;
+	 * 2: tdmout_c;
+	 * 3: spdifout;
+	 * 4: spdifout_b;
+	 */
+	samesource_sel = <3>;
 };
 
 &pinctrl_audio {
@@ -1868,4 +1876,13 @@
 			"spdif_pins_mute";
 		pinctrl-0 = <&spdifout_a>;
 		pinctrl-1 = <&spdifout_a_mute>;
+		/*
+		 * 0: tdmout_a;
+		 * 1: tdmout_b;
+		 * 2: tdmout_c;
+		 * 3: spdifout;
+		 * 4: spdifout_b;
+		 * 5: earc;
+		 */
+		samesource_sel = <5>;
 };

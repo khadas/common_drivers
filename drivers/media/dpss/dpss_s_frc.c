@@ -1219,8 +1219,6 @@ static void frc_state_init(void)
 	state_st->mc_link_available = false;
 	state_st->phs_swth = false;
 	state_st->dae0_available_cnt = 0;
-	state_st->fast_pat_set_n2m = false;
-	state_st->fast_pat_set_phase0 = false;
 	state_st->disable_mc_link_intf = false;
 	state_st->display_buf_info_cnt = 0;
 	state_st->check_light_chg_mc = 0;
@@ -1294,7 +1292,6 @@ void init_frc_pre_light(struct vframe_s *vf)
 	state_st = &pchip_st->state_st;
 	state_st->dae0_bypass_mode = 1;
 	state_st->reverse_need_update = false;
-	state_st->trick_play_en = false;
 	state_st->trick_play_expect = 0;
 
 	pchip_st->mc_pix_rmif.uv_swap = false;
@@ -3279,8 +3276,11 @@ void frc_reg_update_state(u32 ch)
 		return;
 	state_st = &pchip_st->state_st;
 
-	pchip_st->state_st.dpss_reg = 1;
-	pchip_st->state_st.is_first_frame = 1;
+	state_st->dpss_reg = 1;
+	state_st->is_first_frame = 1;
+	state_st->fast_pat_set_n2m = false;
+	state_st->fast_pat_set_phase0 = false;
+	state_st->trick_play_en = false;
 	dpss_frc_rdma_reg();
 }
 

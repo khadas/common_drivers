@@ -84,7 +84,6 @@
 #define SARADC_CHANNEL_MAX			8
 #define SARADC_MAX_FIFO_SIZE			16
 #define SARADC_TIMEOUT				100	/* Millisecond */
-#define SARADC_SOFT_AVG_NUM			8
 
 #define SARADC_DEFAULT_CLOCK_FREQUENCY		1200000
 #define SARADC_DEFAULT_TEST_CHANNEL		7
@@ -132,6 +131,7 @@ struct amlogic_saradc_priv {
 	u8 workaround;
 	struct reset_control *resets;
 	bool hw_dis;
+	u8 soft_avg_num;
 };
 
 static const char * const test_voltage[] = {
@@ -317,14 +317,14 @@ static int amlogic_saradc_get_sample(struct iio_dev *indio_dev,
 	if (!priv->workaround || !en_avg)
 		return amlogic_saradc_get_sample_once(indio_dev, chan, val, en_avg);
 
-	for (count = 0; count < SARADC_SOFT_AVG_NUM; count++) {
+	for (count = 0; count < priv->soft_avg_num; count++) {
 		ret = amlogic_saradc_get_sample_once(indio_dev, chan, &tmp, false);
 		if (ret < 0)
 			return ret;
 		sum += tmp;
 	}
 
-	*val = sum / SARADC_SOFT_AVG_NUM;
+	*val = sum / priv->soft_avg_num;
 
 	return ret;
 }
@@ -773,9 +773,11 @@ static int amlogic_saradc_probe(struct platform_device *pdev)
 			return dev_err_probe(dev, PTR_ERR(priv->resets), "failed to get resets\n");
 		dev_info(dev, "Apply S7D workaround\n");
 		priv->workaround = WORKAROUND_ID_S7D;
+		priv->soft_avg_num = 8;
 	} else if (of_device_is_compatible(np, "amlogic,a9-saradc")) {
 		dev_info(dev, "Apply A9 workaround\n");
 		priv->workaround = WORKAROUND_ID_A9;
+		priv->soft_avg_num = 4;
 	}
 
 	ret = amlogic_saradc_init(indio_dev);

@@ -676,6 +676,22 @@ bool dmabuf_uvm_realloc(struct dma_buf *dmabuf)
 }
 EXPORT_SYMBOL(dmabuf_uvm_realloc);
 
+bool dmabuf_uvm_updated(struct dma_buf *dmabuf)
+{
+	struct uvm_handle *handle;
+
+	if (IS_ERR_OR_NULL(dmabuf) || !dmabuf_is_uvm(dmabuf))
+		return false;
+
+	handle = dmabuf->priv;
+
+	if (handle->ua->flags & BIT(UVM_BUFFER_UPDATE))
+		return true;
+	else
+		return false;
+}
+EXPORT_SYMBOL(dmabuf_uvm_updated);
+
 struct uvm_buf_obj *dmabuf_get_uvm_buf_obj(struct dma_buf *dmabuf)
 {
 	struct uvm_handle *handle;

@@ -2563,7 +2563,6 @@ void vdin_stop_dec(struct vdin_dev_s *devp)
 #endif
 	vdin_hw_close(devp);
 	vdin_measure_clk_ctl(devp, false);
-	vdin_set_default_regmap(devp);
 	/*only for vdin0*/
 	if (devp->dts_config.urgent_en && devp->hw_core == VDIN_HW_CORE_NORMAL)
 		vdin_urgent_patch_resume(devp->addr_offset);

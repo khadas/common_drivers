@@ -1412,13 +1412,14 @@ static void _bufferid_free_desc_mem(struct chan_id *pchan)
 	pchan->sec_size = 0;
 }
 
+#define ES_TABLE_MAX_SLOT  64
+
 static int _bufferid_alloc_chan_w_for_es(struct bufferid_attr *attr, struct chan_id **pchan,
 					 struct chan_id **pchan1)
 {
 	int i = 0;
 
-#define ES_BUFF_ID_END  63
-	for (i = ES_BUFF_ID_END; i >= 0; i--) {
+	for (i = 0; i < ES_TABLE_MAX_SLOT; i++) {
 		struct chan_id *pchan_tmp = &chan_id_table_w[i];
 		struct chan_id *pchan1_tmp = &chan_id_table_w[i + 64];
 
@@ -1435,20 +1436,25 @@ static int _bufferid_alloc_chan_w_for_es(struct bufferid_attr *attr, struct chan
 			break;
 		}
 	}
-	if (i >= 0) {
-		dprint("find bufferid %d & %d for es\n", i, i + 64);
-		return 0;
+	if (i >= ES_TABLE_MAX_SLOT) {
+		dprint("can't find bufferid for es\n");
+		return -1;
 	}
-	dprint("can't find bufferid for es\n");
-	return -1;
+	dprint("find bufferid %d & %d for es\n", i, i + 64);
+	return 0;
 }
 
 static int _bufferid_alloc_chan_w_for_ts(struct bufferid_attr *attr, struct chan_id **pchan)
 {
 	int i = 0;
 	struct chan_id *pchan_tmp;
+	int max_entry = 0;
 
-	for (i = 0; i < W_MAX_MEM_CHAN_NUM; i++) {
+	if (attr->use_for_es_table)
+		max_entry = ES_TABLE_MAX_SLOT - 1;
+	else
+		max_entry = W_MAX_MEM_CHAN_NUM - 1;
+	for (i = max_entry; i >= 0; i--) {
 		pchan_tmp = &chan_id_table_w[i];
 		if (pchan_tmp->used == 0) {
 			pchan_tmp->used = 1;
@@ -1456,8 +1462,10 @@ static int _bufferid_alloc_chan_w_for_ts(struct bufferid_attr *attr, struct chan
 			break;
 		}
 	}
-	if (i == W_MAX_MEM_CHAN_NUM)
+	if (i < 0) {
+		dprint("can't find bufferid for ts\n");
 		return -1;
+	}
 	*pchan = pchan_tmp;
 	return 0;
 }

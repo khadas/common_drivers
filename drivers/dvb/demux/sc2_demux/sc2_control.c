@@ -1117,6 +1117,7 @@ void sc2_dump_register(void)
 	union PID_CFG_FIELD ts_cfg;
 	union PID_DATA_FIELD ts_data;
 	union PCR_TEMI_TAB_FIELD pcrdata;
+	union ES_TAB_FIELD es_data;
 
 	dprint_i("demod:\n");
 	for (i = 0; i < 4; i++) {
@@ -1205,6 +1206,22 @@ void sc2_dump_register(void)
 		if (ts_cfg.b.on_off)
 			dprint_i("pid entry:%d, pid:0x%0x, mask:0x%0x\n",
 				 i, ts_data.b.pid, ts_data.b.pid_mask);
+	}
+	dprint_i("\nes_table:\n");
+	for (i = 0; i < 64; i++) {
+		es_data.data = 0;
+		es_data.data = READ_CBUS_REG(TS_OUTPUT_ES_TAB(i));
+		if (es_data.b.on_off == EST_OFF)
+			continue;
+		if (es_data.b.on_off == EST_SAVE_ES)
+			dprint_i("wdma_id:%d, sid:0x%0x, pid:0x%0x,format:es\n",
+				i, es_data.b.sid, es_data.b.pid);
+		else if (es_data.b.on_off == EST_SAVE_PES)
+			dprint_i("wdma_id:%d, sid:0x%0x, pid:0x%0x,format:pes\n",
+				i, es_data.b.sid, es_data.b.pid);
+		else
+			dprint_i("wdma_id:%d, sid:0x%0x, pid:0x%0x,format:ts\n",
+				i, es_data.b.sid, es_data.b.pid);
 	}
 
 	dprint_i("\nrdma:\n");

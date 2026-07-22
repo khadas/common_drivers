@@ -2648,9 +2648,6 @@ static int emmc_test_bus(struct mmc_host *mmc)
 	if (err)
 		goto _out;
 
-	if (aml_card_type_mmc(host))
-		mmc_pattern_check(mmc);
-
 	if (device_property_read_u32(dev, "cali_blk_cnt", &cali_blk_cnt) < 0)
 		cali_blk_cnt = CALI_BLK_CNT;
 	err = aml_sd_emmc_cali_v3(mmc, MMC_READ_MULTIPLE_BLOCK,

@@ -36,6 +36,7 @@ struct {
 	TAG_INFO(DRM),
 	TAG_INFO(MEMORY),
 	TAG_INFO(PIPE_KPI),
+	TAG_INFO(GPU),
 	{ NULL, 0 }
 };
 

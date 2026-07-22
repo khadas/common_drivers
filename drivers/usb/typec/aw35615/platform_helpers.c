@@ -1734,9 +1734,15 @@ AW_S32 aw_EnableInterrupts(struct aw35615_chip *chip)
 	 * Trigger is active-low, don't handle concurrent interrupts.
 	 * devm_* allocation/free handled by system
 	 */
+#ifndef CONFIG_PREEMPT_RT
 	ret = devm_request_threaded_irq(&chip->client->dev, chip->gpio_IntN_irq,
 			_aw_isr_intn, NULL, IRQF_ONESHOT | IRQF_TRIGGER_FALLING,
 			AW_DT_INTERRUPT_INTN, chip);
+#else
+	ret = devm_request_threaded_irq(&chip->client->dev, chip->gpio_IntN_irq,
+			NULL, _aw_isr_intn, IRQF_ONESHOT | IRQF_TRIGGER_FALLING,
+			AW_DT_INTERRUPT_INTN, chip);
+#endif
 	if (ret) {
 		dev_err(&chip->client->dev,
 		"%s - Error: Unable to request threaded IRQ for INT_N GPIO! Error code: %d\n",

@@ -219,7 +219,7 @@ static bool dptx_dpcd_rd_training_status(struct link_train_t *lt)
 		for (i = 0; i < DP_LINK_STATUS_SIZE; i++)
 			DPTX_DEBUG_AUX("DPCD[0x%x] = 0x%x", DP_LANE0_1_STATUS + i, lc->dpcd[i]);
 	}
-	return ret;
+	return (ret < 0) ? false : true;
 }
 
 /*
@@ -563,7 +563,7 @@ static enum link_status_e lt_check_cr_dshift(struct link_train_t *lt)
 	struct dptx_link_cfg *lc = lt->link_cfg;
 	enum link_status_e ret = LINK_ST_CR_UPDATE;
 
-	if (lc->curr.vswing == DPTX_PHY_VSWING_1200 ||
+	if (lc->curr.vswing == DPTX_PHY_VSWING_800 ||
 	    lc->sec_test_count == LINK_CR_SEC_CT - 1)
 		ret = LINK_ST_CR_DOWNSHIFT;
 	if (lc->test.vswing == lc->curr.vswing &&

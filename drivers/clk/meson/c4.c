@@ -227,6 +227,7 @@ static struct clk_regmap mclk_pll = {
 		.init_count = ARRAY_SIZE(mclk_pll_init_regs),
 		.save_regs = mclk_pll_save_regs,
 		.save_reg_count = ARRAY_SIZE(mclk_pll_save_regs),
+		.flags = CLK_MESON_PLL_NOINIT_ENABLED,
 	},
 	.hw.init = &(struct clk_init_data) {
 		.name = "mclk_pll",
@@ -235,6 +236,7 @@ static struct clk_regmap mclk_pll = {
 			.fw_name = "xtal",
 		},
 		.num_parents = 1,
+		.flags = CLK_IGNORE_UNUSED,
 	},
 };
 
@@ -502,7 +504,7 @@ static struct clk_regmap mclk0 = {
 			&mclk0_div.hw,
 		},
 		.num_parents = 1,
-		.flags = CLK_SET_RATE_PARENT,
+		.flags = CLK_SET_RATE_PARENT | CLK_IGNORE_UNUSED,
 	},
 };
 
@@ -556,7 +558,7 @@ static struct clk_regmap mclk1 = {
 			&mclk1_div.hw,
 		},
 		.num_parents = 1,
-		.flags = CLK_SET_RATE_PARENT,
+		.flags = CLK_SET_RATE_PARENT | CLK_IGNORE_UNUSED,
 	},
 };
 
@@ -2182,7 +2184,7 @@ static struct clk_regmap ge2d = {
 			&ge2d_div.hw,
 		},
 		.num_parents = 1,
-		.flags = CLK_SET_RATE_PARENT,
+		.flags = CLK_SET_RATE_PARENT | CLK_IGNORE_UNUSED,
 	},
 };
 
@@ -2240,7 +2242,7 @@ static struct clk_regmap dewarp = {
 			&dewarp_div.hw,
 		},
 		.num_parents = 1,
-		.flags = CLK_SET_RATE_PARENT,
+		.flags = CLK_SET_RATE_PARENT | CLK_IGNORE_UNUSED,
 	},
 };
 
@@ -2298,7 +2300,7 @@ static struct clk_regmap isp = {
 			&isp_div.hw,
 		},
 		.num_parents = 1,
-		.flags = CLK_SET_RATE_PARENT,
+		.flags = CLK_SET_RATE_PARENT | CLK_IGNORE_UNUSED,
 	},
 };
 
@@ -2356,7 +2358,7 @@ static struct clk_regmap csi_phy = {
 			&csi_phy_div.hw,
 		},
 		.num_parents = 1,
-		.flags = CLK_SET_RATE_PARENT,
+		.flags = CLK_SET_RATE_PARENT | CLK_IGNORE_UNUSED,
 	},
 };
 

@@ -874,6 +874,10 @@ static enum link_status_e dptx_train_fsm(struct link_train_t *lt)
 				lt->link_st = LINK_ST_CR_INIT;
 				DPTX_INFO("%s max swing reached, downshift lc\n", __func__);
 			} else {
+				/* Set TP=0 to stop training pattern per DP spec on CR failure */
+				pattern = LINK_PATTERN_OFF;
+				dptx_hw_cntl(&tx_comm->hw_comm->hw_base, LINKCONF_SET_TRAIN_PATTERN,
+					(void *)&pattern, NULL);
 				DPTX_INFO("max swing reached, no LANEx_CR_DONE bits set\n");
 				lt->link_st = LINK_ST_TRAINING_FAIL;
 			}

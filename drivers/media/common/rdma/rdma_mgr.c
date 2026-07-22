@@ -1931,6 +1931,7 @@ int rdma_write_reg(int handle, u32 adr, u32 val)
 		part_conflict_check = false;
 	if (ins->rdma_table_size == 0)
 		return -1;
+#ifndef CONFIG_PREEMPT_RT
 #ifdef CONFIG_AMLOGIC_MEDIA_VIDEO
 	if (get_rdma_handle(VSYNC_RDMA) == handle) {
 		u8 cur_cpuid = smp_processor_id();
@@ -1957,6 +1958,7 @@ int rdma_write_reg(int handle, u32 adr, u32 val)
 			handle, current->comm, ins->rdma_item_count, adr, val);
 		}
 	}
+#endif
 #endif
 	if (adr == 0) {
 		pr_info("rdma_write(%d)(%s) write zero addr = %x, count:%d\n",
@@ -2285,6 +2287,8 @@ int rdma_part_write_reg(int tbl_index, int handle, u32 adr, u32 val)
 	}
 	struct rdma_partition_ins_s *part_ins = &info->rdma_part_ins[vpp_index][tbl_index];
 	u32 rdma_tbl_count = part_ins->rdma_item_count;
+
+#ifndef CONFIG_PREEMPT_RT
 #ifdef CONFIG_AMLOGIC_MEDIA_VIDEO
 	u8 cur_cpuid = smp_processor_id();
 
@@ -2305,6 +2309,7 @@ int rdma_part_write_reg(int tbl_index, int handle, u32 adr, u32 val)
 		pr_info("%s(table_idx:%d)(%d)(%s) %d(%x)<=%x\n", __func__,
 			tbl_index, handle, current->comm, rdma_tbl_count, adr, val);
 	}
+#endif
 #endif
 	/*
 	 *only video use partition table can use this debug function

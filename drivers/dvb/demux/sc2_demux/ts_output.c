@@ -3232,6 +3232,8 @@ struct out_elem *ts_output_open(int sid, u8 dmx_id, u8 format,
 			attr.is_es = 1;
 			ret = SC2_bufferid_alloc(&attr, &pout->pchan, &pout->pchan1);
 		} else {
+			if (format == SECTION_FORMAT)
+				attr.use_for_es_table = 1;
 			ret = SC2_bufferid_alloc(&attr, &pout->pchan, NULL);
 		}
 		if (ret != 0) {

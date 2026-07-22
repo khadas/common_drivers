@@ -79,6 +79,7 @@ struct bufferid_attr {
 	u8 is_es;
 	u8 is_multi_buf;
 	u8 req_id;
+	u8 use_for_es_table;
 	enum bufferid_mode mode;
 	int format;
 };

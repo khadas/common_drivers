@@ -107,18 +107,19 @@ static void *get_symbol_addr(const char *symbol_name)
 }
 #endif
 
-void codec_mm_set_compact_size(void)
+void codec_mm_apply_pre_compact_size(void)
 {
 	if (pre_compact_size)
 		compact_size = pre_compact_size;
 }
-EXPORT_SYMBOL(codec_mm_set_compact_size);
+EXPORT_SYMBOL(codec_mm_apply_pre_compact_size);
 
-void codec_mm_reset_compact_size(void)
+void codec_mm_unapply_pre_compact_size(void)
 {
-	compact_size = COMPACT_DEFAULT_SIZE;
+	if (pre_compact_size)
+		compact_size = COMPACT_DEFAULT_SIZE;
 }
-EXPORT_SYMBOL(codec_mm_reset_compact_size);
+EXPORT_SYMBOL(codec_mm_unapply_pre_compact_size);
 
 static struct cma_compact_ctrl *get_compact_ctrl(void)
 {

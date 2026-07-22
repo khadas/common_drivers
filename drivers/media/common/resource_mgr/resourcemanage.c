@@ -1376,7 +1376,7 @@ static bool resman_codec_mm_acquire(struct resman_session *sess,
 		ret = true;
 
 		if (!codec_mm_inst_count) {
-			codec_mm_set_compact_size();
+			codec_mm_apply_pre_compact_size();
 			dprintk(4, "acquire resman_user_count is %d\n", codec_mm_inst_count);
 		}
 	}
@@ -1408,7 +1408,7 @@ static void resman_codec_mm_release(struct resman_session *sess,
 		atomic_read(&resource->d.codec_mm.counter_nonsecure);
 
 	if (!codec_mm_inst_count) {
-		codec_mm_reset_compact_size();
+		codec_mm_unapply_pre_compact_size();
 		dprintk(4, "release resman_user_count is %d\n", codec_mm_inst_count);
 	}
 }

@@ -2065,9 +2065,9 @@ static int dptx20_hw_cntl_linkconf(struct dptx_hw_common *hw_comm, u32 cmd,
 			/* currently only support up to level 2 */
 			if (phy->vswing == DPTX_PHY_VSWING_800)
 				vs |= DP_TRAIN_MAX_SWING_REACHED;
-			if (phy->preemp == DPTX_PHY_PREEMP_6DB)
-				pe |= DP_TRAIN_MAX_PRE_EMPHASIS_REACHED;
 			dpcd[0] = (pe << 3) | vs;
+			if (phy->preemp == DPTX_PHY_PREEMP_6DB)
+				dpcd[0] |= DP_TRAIN_MAX_PRE_EMPHASIS_REACHED;
 			dpcd[1] = dpcd[0];
 			dpcd[2] = dpcd[0];
 			dpcd[3] = dpcd[0];

@@ -173,3 +173,9 @@ void lut_dma_reg_set_bits(u32 reg,
 		vpp_index = VPP_MAX;
 	rdma_func[vpp_index].rdma_wr_bits(reg, value, start, len);
 }
+
+void lut_dma_reg_write_vcbus(u32 reg, u32 val)
+{
+	_aml_write_vcbus(reg, val);
+}
+

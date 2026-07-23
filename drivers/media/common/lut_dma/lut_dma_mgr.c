@@ -493,6 +493,16 @@ int lut_dma_enable(u32 dma_dir, u32 channel, u8 vpp_index)
 	return 0;
 }
 
+static void lut_dma_clear(u32 channel)
+{
+	u32 i, base_addr = 0;
+
+	for (i = 0; i < DMA_BUF_NUM; i++) {
+		base_addr = VPU_DMA_RDMIF0_BADR0 + (channel * 4) + i;
+		lut_dma_reg_write_vcbus(base_addr, 0);
+	}
+}
+
 void lut_dma_disable(u32 dma_dir, u32 channel, u8 vpp_index)
 {
 	int mode = 0, channel_index = 0;
@@ -514,6 +524,7 @@ void lut_dma_disable(u32 dma_dir, u32 channel, u8 vpp_index)
 			lut_dma_reg_set_bits(VPU_DMA_RDMIF0_CTRL +
 					     channel_index,
 					     0, 16, 8, vpp_index);
+			lut_dma_clear(channel_index);
 			info->ins[channel].enable = 0;
 		}
 	}
@@ -888,7 +899,7 @@ int lut_dma_register(struct lut_dma_set_t *lut_dma_set)
 					table_size;
 				info->ins[channel].wr_size[i] = 0;
 			}
-
+			lut_dma_clear(channel);
 			mutex_unlock(lock);
 			return channel;
 		}

@@ -33,5 +33,6 @@ void lut_dma_reg_set_bits(u32 reg,
 			  const u32 start,
 			  const u32 len,
 			  u8 vpp_index);
+void lut_dma_reg_write_vcbus(u32 reg, u32 val);
 void set_lut_rdma_func_handler(void);
 #endif

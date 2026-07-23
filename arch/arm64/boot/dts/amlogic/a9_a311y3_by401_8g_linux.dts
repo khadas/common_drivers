@@ -1891,7 +1891,7 @@
 };
 
 &aml_wifi{
-	status = "disabled";
+	status = "okay";
 	interrupt-gpios = <&gpiox  6  GPIO_ACTIVE_HIGH>;
 	power_on-gpios = <&gpioao  11  GPIO_ACTIVE_HIGH>;
 };

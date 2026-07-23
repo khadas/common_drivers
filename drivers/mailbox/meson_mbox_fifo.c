@@ -562,6 +562,7 @@ static int mbox_fifo_parse_dt(struct platform_device *pdev, struct aml_chan_priv
 	void __iomem *mbox_fclr_base;
 	void __iomem *mbox_fsts_base;
 	void __iomem *mbox_irq_base;
+	void __iomem *aocpu_sts_reg;
 	struct aml_mbox_chan *aml_chan;
 	struct device *dev = &pdev->dev;
 	unsigned int memidx = 0;
@@ -635,10 +636,17 @@ static int mbox_fifo_parse_dt(struct platform_device *pdev, struct aml_chan_priv
 		return PTR_ERR(aml_chan);
 
 	if (of_property_read_bool(dev->of_node, "aocpu-hang-detect")) {
-		err = of_property_read_u32(dev->of_node,
-				"aocpu-sts-mboxid", &aocpu_sts_mboxid);
-		if (err)
-			return -ENXIO;
+		if (of_property_read_bool(dev->of_node, "aocpu-sts-reg-sysctrl")) {
+			aocpu_sts_reg = devm_platform_ioremap_resource(pdev, memidx++);
+			if (IS_ERR(aocpu_sts_reg))
+				return PTR_ERR(aocpu_sts_reg);
+		} else {
+			err = of_property_read_u32(dev->of_node,
+					"aocpu-sts-mboxid", &aocpu_sts_mboxid);
+			if (err)
+				return -ENXIO;
+			aocpu_sts_reg = mbox_rd_base + PAYLOAD_OFFSET(aocpu_sts_mboxid);
+		}
 
 		err = of_property_read_u32(dev->of_node,
 				"aocpu-health-polling-ms", &health_polling_ms);
@@ -648,7 +656,7 @@ static int mbox_fifo_parse_dt(struct platform_device *pdev, struct aml_chan_priv
 
 		priv->aocpu_hang_detect = true;
 		priv->health_polling_ms = health_polling_ms;
-		priv->aocpu_health_reg = mbox_rd_base + PAYLOAD_OFFSET(aocpu_sts_mboxid);
+		priv->aocpu_health_reg = aocpu_sts_reg;
 	} else {
 		priv->aocpu_hang_detect = false;
 		priv->health_polling_ms = 0;

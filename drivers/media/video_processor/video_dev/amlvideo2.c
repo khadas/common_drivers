@@ -1166,7 +1166,7 @@ static int calc_src_crop_fixed(int rect_x, int rect_y, int rect_w, int rect_h,
 	if (win_w <= 0 || win_h <= 0)
 		return -1;
 
-	// Step1: rect ∩ window
+	// Step1: rect window
 	int crop_x1 = MAX(rect_x, win_x1);
 	int crop_y1 = MAX(rect_y, win_y1);
 	int crop_x2 = MIN(rect_x + rect_w, win_x2);
@@ -5307,7 +5307,8 @@ static void amlvideo2_sleep(struct amlvideo2_fh *fh)
 	struct amlvideo2_node *node = fh->node;
 	/* struct amlvideo2_node_dmaqueue *dma_q = &node->vidq; */
 
-	if (is_black_frame[node->vid] && fh->is_streamed_on && node->screencap_type == 0) {
+	if (is_black_frame[node->vid] &&
+		fh->is_streamed_on && (node->screencap_type == 0 || node->vid == 0)) {
 		if (amlvideo2_thread_tick_black(fh) < 0)
 			schedule_timeout_interruptible(1);
 	} else {
@@ -5368,6 +5369,7 @@ static int amlvideo2_thread(void *data)
 	struct amlvideo2_node *node = fh->node;
 	struct sched_param param = {.sched_priority = MAX_RT_PRIO - 1};
 	bool video_enable;
+	struct video_input_info video_input_parms;
 	int ret = 0;
 
 	sched_setscheduler_nocheck(current, SCHED_FIFO, &param);
@@ -5421,11 +5423,14 @@ static int amlvideo2_thread(void *data)
 		}
 
 		if ((get_video_enabled(0) &&
+			(get_video_input_info(&video_input_parms) == 0) &&
 			(node->porttype == TVIN_PORT_VIU1_VIDEO ||
 			node->porttype == TVIN_PORT_VIU1_WB0_VD1)) ||
 			(get_video_enabled(1) &&
 			node->porttype == TVIN_PORT_VIU2_VD1))
 			video_enable = true;
+		else
+			video_enable = false;
 
 		if (node->vid == 1) {
 			if (video_enable && is_black_frame[1] && node->screencap_type == 0) {
@@ -6641,15 +6646,15 @@ static int vidioc_streamon(struct file *file, void *priv, enum v4l2_buf_type i)
 	struct video_input_info video_input_parms;
 	const struct vinfo_s *vinfo;
 #ifdef CONFIG_AMLOGIC_MEDIA_TVIN
-		struct vdin_v4l2_ops_s *vops = &node->vops;
-		struct vdin_parm_s para;
-		int angle;
-		int axis[4];
+	struct vdin_v4l2_ops_s *vops = &node->vops;
+	struct vdin_parm_s para;
+	int angle;
+	int axis[4];
 
-		if (node->qctl_regs[0] == 0)
-			node->qctl_regs[0] = amlvideo2_angle;
+	if (node->qctl_regs[0] == 0)
+		node->qctl_regs[0] = amlvideo2_angle;
 
-		angle = node->qctl_regs[0];
+	angle = node->qctl_regs[0];
 #endif
 
 	vinfo = amlvideo2_get_vinfo(node);
@@ -6670,7 +6675,14 @@ static int vidioc_streamon(struct file *file, void *priv, enum v4l2_buf_type i)
 		return ret;
 	}
 
-	if ((!get_video_enabled(0) &&
+	ret = get_video_input_info(&video_input_parms); /*only video and point 7*/
+	if (amlvideo2_dbg_en)
+		pr_info("ret=%d, width=%d,height=%d\n", ret,
+			video_input_parms.width,
+			video_input_parms.height);
+
+	if (((!get_video_enabled(0) ||
+		ret < 0) &&
 		(node->porttype == TVIN_PORT_VIU1_VIDEO ||
 		node->porttype == TVIN_PORT_VIU1_WB0_VD1)) ||
 		(!get_video_enabled(1) &&
@@ -6687,7 +6699,6 @@ static int vidioc_streamon(struct file *file, void *priv, enum v4l2_buf_type i)
 	if (is_black_frame[node->vid])
 		goto start;
 
-	get_video_input_info(&video_input_parms); /*only video and point 7*/
 	memset(&node->display_info, 0, sizeof(struct vdisplay_info_s));
 #ifdef CONFIG_AMLOGIC_MEDIA_TVIN
 	if (!node->start_vdin_flag ||
@@ -6947,7 +6958,8 @@ static int start_send_normal_frame(struct amlvideo2_fh *fh)
 	vinfo = amlvideo2_get_vinfo(node);
 #endif
 
-	get_video_input_info(&video_input_parms); /*only video and point 7*/
+	ret = get_video_input_info(&video_input_parms); /*only video and point 7*/
+
 	memset(&node->display_info, 0, sizeof(struct vdisplay_info_s));
 #ifdef CONFIG_AMLOGIC_MEDIA_TVIN
 	if (!node->start_vdin_flag ||
@@ -7004,8 +7016,8 @@ static int start_send_normal_frame(struct amlvideo2_fh *fh)
 			node->r_type, node->p_type);
 		pr_info("vinfo->w=%d, vinfo->h=%d, vinfo->field_height=%d.\n",
 			vinfo->width, vinfo->height, vinfo->field_height);
-		pr_info("video_w=%d, video_h=%d.\n",
-			video_input_parms.width, video_input_parms.height);
+		pr_info("video_w=%d, video_h=%d, ret=%d.\n",
+			video_input_parms.width, video_input_parms.height, ret);
 	}
 #endif
 

@@ -1420,21 +1420,25 @@ void set_video_zorder_ext(int layer_index, int zorder)
 	}
 }
 
-void  get_video_input_info(struct video_input_info *input_info)
+int get_video_input_info(struct video_input_info *input_info)
 {
 	struct vpp_frame_par_s *cur_frame_par;
 
 	cur_frame_par = get_cur_frame_par(&vd_layer[0]);
 	if (!cur_frame_par)
-		return;
-	input_info->height = cur_frame_par->video_input_h;
-	input_info->width = cur_frame_par->video_input_w;
+		return -EINVAL;
+	input_info->height = cur_frame_par->video_input_h /
+			(vd_layer[0].nr_pps_v_scaler_rate + 1);
+	input_info->width = cur_frame_par->video_input_w /
+			(vd_layer[0].nr_pps_h_scaler_rate + 1);
 	input_info->crop_top = cur_frame_par->crop_top;
 	input_info->crop_bottom = cur_frame_par->crop_bottom;
 	input_info->crop_left = cur_frame_par->crop_left;
 	input_info->crop_right = cur_frame_par->crop_right;
 	input_info->vscale_skip_count = cur_frame_par->vscale_skip_count;
 	input_info->hscale_skip_count = cur_frame_par->hscale_skip_count;
+
+	return 0;
 }
 
 bool is_crop_from_vf(struct vframe_s *vf)

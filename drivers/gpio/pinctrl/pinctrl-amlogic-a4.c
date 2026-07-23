@@ -1309,9 +1309,14 @@ static void gpiolib_dbg_show(struct seq_file *s, struct gpio_device *gdev)
 	bool                    is_out;
 	bool                    is_irq;
 	bool                    active_low;
+	unsigned long		flags;
 
 	for (i = 0; i < gdev->ngpio; i++, gpio++, gdesc++) {
-		if (!test_bit(FLAG_REQUESTED, &gdesc->flags)) {
+		if (!gdesc)
+			return;
+
+		flags = READ_ONCE(gdesc->flags);
+		if (!(flags & BIT(FLAG_REQUESTED))) {
 			if (gdesc->name) {
 				seq_printf(s, " gpio-%-3d (%-20.20s)\n",
 					 gpio, gdesc->name);
@@ -1320,9 +1325,9 @@ static void gpiolib_dbg_show(struct seq_file *s, struct gpio_device *gdev)
 		}
 
 		gpiod_get_direction(gdesc);
-		is_out = test_bit(FLAG_IS_OUT, &gdesc->flags);
-		is_irq = test_bit(FLAG_USED_AS_IRQ, &gdesc->flags);
-		active_low = test_bit(FLAG_ACTIVE_LOW, &gdesc->flags);
+		is_out = BIT(FLAG_IS_OUT) & flags;
+		is_irq = BIT(FLAG_USED_AS_IRQ) & flags;
+		active_low = BIT(FLAG_ACTIVE_LOW) & flags;
 		seq_printf(s, " gpio-%-3d (%-20.20s|%-20.20s) %s %s %s%s",
 			 gpio, gdesc->name ? gdesc->name : "", gdesc->label->str,
 			 is_out ? "out" : "in ",

@@ -309,6 +309,22 @@ static void hdmitx_pin_mux(struct platform_device *pdev, struct hdmitx_common *t
 		HDMITX_ERROR("failed to select hdmitx_ddc pin mux\n");
 }
 
+static void amhdmitx_get_dt_enc_idx(struct platform_device *pdev,
+				    struct hdmitx_common *tx_comm)
+{
+#ifdef CONFIG_OF
+	u32 val;
+	int ret;
+
+	ret = of_property_read_u32(pdev->dev.of_node, "enc_idx", &val);
+	if (!ret && val <= 2)
+		tx_comm->enc_idx = val;
+	else
+		tx_comm->enc_idx = 0;
+#endif
+	HDMITX_INFO("enc_idx %d\n", tx_comm->enc_idx);
+}
+
 static int amhdmitx_get_dt_info(struct platform_device *pdev, struct hdmitx_common *tx_comm)
 {
 	struct pinctrl *pin;
@@ -495,16 +511,6 @@ static int amhdmitx_get_dt_info(struct platform_device *pdev, struct hdmitx_comm
 		ret = hw_comm->chip_data->hdmitx_ops->init_reg_map(pdev);
 		if (ret < 0)
 			HDMITX_ERROR("hdmitx io_remap fail!\n");
-
-		ret = of_property_read_u32(pdev->dev.of_node,
-					   "enc_idx", &val);
-		if (!ret && val == 2)
-			tx_comm->base.enc_idx = 2;
-		else if (!ret && val == 1)
-			tx_comm->base.enc_idx = 1;
-		else
-			tx_comm->base.enc_idx = 0;
-		HDMITX_INFO("enc_idx %d\n", tx_comm->base.enc_idx);
 
 		ret = of_property_read_u32(pdev->dev.of_node,
 					   "drm_modeset_flag", &val);
@@ -828,6 +834,8 @@ static int amhdmitx_probe(struct platform_device *pdev)
 
 	/* init tx_common */
 	tx_dev->pdev = device;
+	/* connector type is required when meson_tx_dev_init creates event_mgr */
+	amhdmitx_get_dt_enc_idx(pdev, tx_comm);
 	tx_dev->conn_dev.connector_type = DRM_MODE_CONNECTOR_MESON_HDMIA_A
 		+ tx_dev->enc_idx;
 	meson_tx_dev_init(tx_dev, &hw_comm->tx_hw_base, &hdmitx_common_helper_ops);

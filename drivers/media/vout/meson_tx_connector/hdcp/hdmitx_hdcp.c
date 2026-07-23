@@ -36,9 +36,6 @@
 
 #include <linux/amlogic/media/vout/meson_tx_connector/hdmitx_common/hdmitx_common.h>
 
-#define TEE_HDCP_IOC_START _IOW('P', 0, int)
-#define TEE_HDCP_IOC_VALIDATE_KEY _IOWR('P', 0x1, int)
-
 /* notify delay in ms, for debug */
 static int notify_delay_ms = 1;
 
@@ -2299,7 +2296,7 @@ static int hdmitx_validate_hdcp_key(struct hdcptx_common *hdcptx_comm, int hdcp_
 	hw_comm = (struct hdmitx_hw_common *)hdcptx_comm->bind_hw_comm;
 	if (hdcp_type == HDCP_VER_HDCP2X) {
 		/* consider hdcp2.2 key always valid if key length match */
-		if (hdcptx22_topo_ctrl(hdcptx_comm, GET_HDCP22_TOPO, 0))
+		if (get_hdcptx_lstore(hdcptx_comm, HDCP_VER_HDCP2X))
 			ret = 1;
 	} else if (hdcp_type == HDCP_VER_HDCP1X) {
 		if (get_hdcptx_lstore(hdcptx_comm, HDCP_VER_HDCP1X)) {
@@ -2552,86 +2549,43 @@ static void hdcptx_debug_func(void *hdcptx_instance, const char *buf)
 	}
 }
 
-static int hdcp_communicate_open(struct inode *inode, struct file *file)
+static void hdmitx21_hdcptx_key_load_response(void *inst_data)
 {
-	struct hdcptx21_core *p_hdcp = container_of(file->private_data,
-		struct hdcptx21_core, hdcp_misc_dev);
-
-	file->private_data = p_hdcp;
-	return 0;
-}
-
-static int hdcp_communicate_release(struct inode *inode, struct file *file)
-{
-	file->private_data = NULL;
-	return 0;
-}
-
-static long hdcp_communicate_ioctl(struct file *file,
-	unsigned int cmd,
-	unsigned long arg)
-{
-	int ret;
 	u8 hdcp_key_store = 0;
-	int key_valid;
-	int hdcp_key = 0;
-	struct hdcptx21_core *p_hdcp = file->private_data;
-	void __user *argp = (void __user *)arg;
-	void *cb_data;
+	struct hdcptx_common *hdcptx_comm = (struct hdcptx_common *)inst_data;
 
-	if (!p_hdcp || !p_hdcp->bind_hdcptx_comm) {
-		HDMITX_ERROR("%s NULL p_hdcp instance\n", __func__);
-		return -EINVAL;
+	if (!hdcptx_comm)
+		return;
+
+	if (get_hdcptx_lstore(hdcptx_comm, HDCP_VER_HDCP2X))
+		hdcp_key_store |= BIT(1);
+	if (get_hdcptx_lstore(hdcptx_comm, HDCP_VER_HDCP1X))
+		hdcp_key_store |= BIT(0);
+	HDMITX_HDCP_INFO("tee load hdcp key ready: 0x%x\n", hdcp_key_store);
+	/* notify hdcp key load ready to drm side */
+	if (hdcptx_comm->tx_hdcp_cb.hdcp_notify) {
+		hdcptx_comm->tx_hdcp_cb.hdcp_notify(hdcptx_comm->tx_hdcp_cb.data,
+			HDCP_KEY_UPDATE, HDCP_AUTH_UNKNOWN);
+		HDMITX_DEBUG_HDCP("notify hdcp key load done to drm\n");
 	}
-
-	cb_data = p_hdcp->bind_hdcptx_comm->tx_hdcp_cb.data;
-
-	switch (cmd) {
-	case TEE_HDCP_IOC_START:
-		/* notify by TEE, hdcp key ready */
-		ret = 0;
-		if (get_hdcptx_lstore(p_hdcp->bind_hdcptx_comm, HDCP_VER_HDCP2X))
-			hdcp_key_store |= BIT(1);
-		if (get_hdcptx_lstore(p_hdcp->bind_hdcptx_comm, HDCP_VER_HDCP1X))
-			hdcp_key_store |= BIT(0);
-		HDMITX_HDCP_INFO("tee load hdcp key ready: 0x%x\n", hdcp_key_store);
-		/* notify hdcp key load ready to drm side */
-		if (p_hdcp->bind_hdcptx_comm->tx_hdcp_cb.hdcp_notify) {
-			p_hdcp->bind_hdcptx_comm->tx_hdcp_cb.hdcp_notify(cb_data,
-				HDCP_KEY_UPDATE, HDCP_AUTH_UNKNOWN);
-			HDMITX_DEBUG("notify hdcp key load done to drm\n");
-		}
-		break;
-	case TEE_HDCP_IOC_VALIDATE_KEY:
-		if (copy_from_user(&hdcp_key, argp, _IOC_SIZE(cmd)))
-			return -EINVAL;
-		/* 14/1: hdcp1.4 key, 22/2: hdcp2.2 key */
-		if (hdcp_key == 14 || hdcp_key == 1)
-			key_valid = hdmitx_validate_hdcp_key(p_hdcp->bind_hdcptx_comm, 0x1);
-		else if (hdcp_key == 22 || hdcp_key == 2)
-			key_valid = hdmitx_validate_hdcp_key(p_hdcp->bind_hdcptx_comm, 0x2);
-		else
-			key_valid = 0;
-		HDMITX_HDCP_INFO("%ul key valid:%d\n", arg, key_valid);
-		ret = copy_to_user((void __user *)arg, (void *)&key_valid, sizeof(key_valid));
-		if (ret != 0)
-			ret = -EFAULT;
-		break;
-	default:
-		ret = -EPERM;
-		break;
-	}
-	return ret;
 }
 
-static const struct file_operations hdcp_comm_file_operations = {
-	.owner = THIS_MODULE,
-	.open = hdcp_communicate_open,
-	.release = hdcp_communicate_release,
-	.unlocked_ioctl = hdcp_communicate_ioctl,
-#ifdef CONFIG_COMPAT
-	.compat_ioctl = hdcp_communicate_ioctl,
-#endif
+static int hdmitx21_hdcptx_key_validate(void *inst_data, u32 key_type)
+{
+	struct hdcptx_common *hdcptx_comm = (struct hdcptx_common *)inst_data;
+
+	if (key_type != 1 && key_type != 2)
+		return 0;
+
+	return hdmitx_validate_hdcp_key(hdcptx_comm, key_type);
+}
+
+static struct hdcptx_tee_comm_ops hdcptx_tee_ops = {
+	.hdcptx_key_load_response = hdmitx21_hdcptx_key_load_response,
+	.hdcptx_key_validate = hdmitx21_hdcptx_key_validate,
+	.hdcptx_daemon_load_response = NULL,
+	.hdcptx_daemon_get_hdcp_state = NULL,
+	.hdcptx_daemon_poll_hdcp = NULL,
 };
 
 static void hdmitx21_hdcp_uninit(void *hdcptx_instance);
@@ -2724,7 +2678,10 @@ void *hdmitx21_hdcp_init(void *hdcp_data)
 	INIT_DELAYED_WORK(&p_hdcp->work_up_hdcp_timeout, hdmitx_up_hdcp_timeout_handler);
 	mutex_init(&p_hdcp->stream_type_mutex);
 
-	tee_comm_dev_reg(&p_hdcp->hdcp_misc_dev, &hdcp_comm_file_operations);
+	hdcptx_comm->hdcptx_tee_dev.ops = &hdcptx_tee_ops;
+	hdcptx_comm->hdcptx_tee_dev.inst_data = hdcptx_comm;
+	hdcptx_comm->hdcptx_tee_dev.id = hdcptx_comm->connector_id;
+	hdcptx_tee_comm_inst_reg(&hdcptx_comm->hdcptx_tee_dev);
 
 	return (void *)p_hdcp;
 }
@@ -2737,7 +2694,8 @@ static void hdmitx21_hdcp_uninit(void *hdcptx_instance)
 		HDMITX_ERROR("NULL p_hdcp or NULL hdcptx_comm instance\n");
 		return;
 	}
-	tee_comm_dev_unreg(&p_hdcp->hdcp_misc_dev);
+
+	hdcptx_tee_comm_inst_unreg(&p_hdcp->bind_hdcptx_comm->hdcptx_tee_dev);
 	hdmitx21_disable_hdcp(p_hdcp);
 	destroy_workqueue(p_hdcp->hdcp_wq);
 	kfree(p_hdcp->p_ksv_lists);

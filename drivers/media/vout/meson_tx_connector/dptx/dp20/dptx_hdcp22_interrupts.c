@@ -23,9 +23,6 @@ unsigned long dptx_hdcp_reauth_dbg = 1;
 /* notify delay in ms, for debug */
 static int notify_delay_ms = 1;
 
-#define TEE_HDCP_IOC_START _IOW('P', 0, int)
-#define TEE_HDCP_IOC_VALIDATE_KEY _IOWR('P', 0x1, int)
-
 static void dptx_enable_hdcp(struct hdcptx21_core *p_hdcp);
 static void dptx_hdcptx_reset(struct hdcptx21_core *p_hdcp);
 static void dptx_hdcptx_reset_ksv_fifo(struct hdcptx21_core *p_hdcp);
@@ -55,22 +52,6 @@ static const char * const dptx_fail_string[] = {
 	[HDCP_FAIL_HASH] = "hash",
 	[HDCP_FAIL_UNKNOWN] = "unknown",
 };
-
-/* below code same as meson_tx_connector/hdcp/hdmitx_hdcp.c */
-static int dptx_hdcp_communicate_open(struct inode *inode, struct file *file)
-{
-	struct hdcptx_common *hdcptx_comm = container_of(file->private_data,
-		struct hdcptx_common, hdcp_misc_dev);
-
-	file->private_data = hdcptx_comm;
-	return 0;
-}
-
-static int dptx_hdcp_communicate_release(struct inode *inode, struct file *file)
-{
-	file->private_data = NULL;
-	return 0;
-}
 
 void dptx_rst_stream_type(struct hdcptx21_core *p_hdcp)
 {
@@ -117,122 +98,34 @@ static void dptx_hdcptx_update_csm(struct hdcptx21_core *p_hdcp)
 	dptx_hdcp2x_validate_csm_msg(p_hdcp);
 }
 
-static int dptx_validate_hdcp_key(struct hdcptx_common *hdcptx_comm, int hdcp_type)
+static void dptx_hdcptx_key_load_response(void *inst_data)
 {
-	int ret = 0;
-	int set_mode_ret = 0;
-	u32 hdcp14_gate_status = 0;
-
-	if (!hdcptx_comm) {
-		DPTX_ERROR("NULL hdcp_comm instance\n");
-		return 0;
-	}
-
-	if (hdcp_type == HDCP_VER_HDCP2X) {
-		/* consider hdcp2.2 key always valid if key length match */
-		if (dptx_hdcptx22_topo_ctrl(hdcptx_comm, GET_HDCP22_TOPO, 0))
-			ret = 1;
-	} else if (hdcp_type == HDCP_VER_HDCP1X) {
-		if (dptx_get_hdcptx_lstore(hdcptx_comm, HDCP_VER_HDCP1X)) {
-			/* enable tmds clk */
-			if (hdcptx_comm->tmds_enable)
-				set_mode_ret = hdcptx_comm->tmds_enable(hdcptx_comm->bind_tx_comm);
-			if (set_mode_ret < 0)
-				return -1;
-			/* enable hdcp1.4 gate if gate is disabled */
-			if (hdcptx_comm->chip_type >= MESON_CPU_ID_S7) {
-				/* hdcp14_gate_status = */
-					/* dptx_get_gate_status(hdcptx_comm->bind_hw_comm) & */
-					/* BIT_HDMITX_TOP_CLK_GATE_HDCP1X; */
-				/* if (!hdcp14_gate_status) */
-					/* dptx_ctrl_hdcp_gate(hdcptx_comm, 1, true); */
-			}
-			/* load key into HW for crc check */
-			ret = dptx_hdcptx1_load_key();
-			/* recover disable tmds clk */
-			if (set_mode_ret == 0) {
-				if (hdcptx_comm->tmds_disable)
-					hdcptx_comm->tmds_disable(hdcptx_comm->bind_tx_comm);
-			}
-			/* recover hdcp1.4 gate status */
-			//todo chip type
-			if (hdcptx_comm->chip_type >= MESON_CPU_ID_S7) {
-				if (!hdcp14_gate_status)
-					dptx_ctrl_hdcp_gate(hdcptx_comm, 1, false);
-			}
-		}
-	}
-	return ret;
-}
-
-static long dptx_hdcp_communicate_ioctl(struct file *file,
-	unsigned int cmd,
-	unsigned long arg)
-{
-	int ret;
 	u8 hdcp_key_store = 0;
-	int key_valid;
-	int hdcp_key = 0;
-	struct hdcptx21_core *p_hdcp = file->private_data;
-	void __user *argp = (void __user *)arg;
-	void *cb_data;
-	struct hdcptx_common *hdcp_comm = NULL;
+	void *cb_data = NULL;
+	struct hdcptx_common *hdcptx_comm = (struct hdcptx_common *)inst_data;
 
-	if (!p_hdcp || !p_hdcp->bind_hdcptx_comm) {
-		DPTX_ERROR("NULL p_hdcp instance\n");
-		return -EINVAL;
+	if (!hdcptx_comm)
+		return;
+	cb_data = hdcptx_comm->tx_hdcp_cb.data;
+	if (dptx_get_hdcptx_lstore(hdcptx_comm, HDCP_VER_HDCP2X))
+		hdcp_key_store |= BIT(1);
+	if (dptx_get_hdcptx_lstore(hdcptx_comm, HDCP_VER_HDCP1X))
+		hdcp_key_store |= BIT(0);
+	DPTX_HDCP_INFO("tee load hdcp key ready: 0x%x\n", hdcp_key_store);
+	/*  notify hdcp key load ready to drm side */
+	if (hdcptx_comm->tx_hdcp_cb.hdcp_notify) {
+		hdcptx_comm->tx_hdcp_cb.hdcp_notify(cb_data,
+			HDCP_KEY_UPDATE, HDCP_AUTH_UNKNOWN);
+		DPTX_DEBUG("notify hdcp key load done to drm\n");
 	}
-
-	cb_data = p_hdcp->bind_hdcptx_comm->tx_hdcp_cb.data;
-	hdcp_comm = p_hdcp->bind_hdcptx_comm;
-
-	switch (cmd) {
-	case TEE_HDCP_IOC_START:
-		/* notify by TEE, hdcp key ready */
-		ret = 0;
-		if (dptx_get_hdcptx_lstore(hdcp_comm, HDCP_VER_HDCP2X))
-			hdcp_key_store |= BIT(1);
-		if (dptx_get_hdcptx_lstore(hdcp_comm, HDCP_VER_HDCP1X))
-			hdcp_key_store |= BIT(0);
-		DPTX_HDCP_INFO("tee load hdcp key ready: 0x%x\n", hdcp_key_store);
-		/*  notify hdcp key load ready to drm side */
-		if (hdcp_comm->tx_hdcp_cb.hdcp_notify) {
-			hdcp_comm->tx_hdcp_cb.hdcp_notify(cb_data,
-				HDCP_KEY_UPDATE, HDCP_AUTH_UNKNOWN);
-			DPTX_DEBUG("notify hdcp key load done to drm\n");
-		}
-		break;
-	case TEE_HDCP_IOC_VALIDATE_KEY:
-		if (copy_from_user(&hdcp_key, argp, _IOC_SIZE(cmd)))
-			return -EINVAL;
-		/* 14/1: hdcp1.4 key, 22/2: hdcp2.2 key */
-		if (hdcp_key == 14 || hdcp_key == 1)
-			key_valid = dptx_validate_hdcp_key(hdcp_comm, 0x1);
-		else if (hdcp_key == 22 || hdcp_key == 2)
-			key_valid = dptx_validate_hdcp_key(hdcp_comm, 0x2);
-		else
-			key_valid = 0;
-		DPTX_HDCP_INFO("%ul key valid:%d\n", arg, key_valid);
-		ret = copy_to_user((void __user *)arg, (void *)&key_valid, sizeof(key_valid));
-		if (ret != 0)
-			ret = -EFAULT;
-		break;
-	default:
-		ret = -EPERM;
-		break;
-	}
-
-	return ret;
 }
 
-static const struct file_operations dptx_hdcp_comm_file_operations = {
-	.owner = THIS_MODULE,
-	.open = dptx_hdcp_communicate_open,
-	.release = dptx_hdcp_communicate_release,
-	.unlocked_ioctl = dptx_hdcp_communicate_ioctl,
-#ifdef CONFIG_COMPAT
-	.compat_ioctl = dptx_hdcp_communicate_ioctl,
-#endif
+static struct hdcptx_tee_comm_ops hdcptx_tee_ops = {
+	.hdcptx_key_load_response = dptx_hdcptx_key_load_response,
+	.hdcptx_key_validate = NULL,
+	.hdcptx_daemon_load_response = NULL,
+	.hdcptx_daemon_get_hdcp_state = NULL,
+	.hdcptx_daemon_poll_hdcp = NULL,
 };
 
 static void dptx_init_hdcp_works(struct hdcp_work *work,
@@ -1704,24 +1597,6 @@ static void dptx_hdcptx_up_hdcp_timeout_handler(struct work_struct *work)
 	}
 }
 
-void dptx_tee_comm_dev_reg(struct miscdevice *hdcp_misc_dev, const struct file_operations *fops)
-{
-	/* TODO: enable later */
-	/* int ret; */
-
-	/* if (!hdcp_misc_dev || !fops) { */
-	/* DPTX_ERROR("null hdcp communicate device or file ops\n"); */
-	/* return; */
-	/* } */
-	/* hdcp_misc_dev->minor = MISC_DYNAMIC_MINOR; */
-	/* hdcp_misc_dev->name = "tee_comm_hdcp"; */
-	/* hdcp_misc_dev->fops = fops; */
-
-	/* ret = misc_register(hdcp_misc_dev); */
-	/* if (ret < 0) */
-	/* DPTX_ERROR("misc_register fail\n"); */
-}
-
 static void dptx_hdcptx_debug_func(void *hdcptx_instance, const char *buf)
 {
 	struct hdcptx21_core *p_hdcp = (struct hdcptx21_core *)hdcptx_instance;
@@ -1808,9 +1683,6 @@ static void dptx_hdcptx_debug_func(void *hdcptx_instance, const char *buf)
 		ret = kstrtoul(buf + 10, 10, &value);
 		DPTX_INFO("hdcp_delay :%d\n", value);
 		hdcptx_comm->hdcp_debug_delay = value;
-	} else if (strncmp(buf, "load_14key", 10) == 0) {
-		DPTX_INFO("hdcp1.4 key load result: %d\n",
-			dptx_validate_hdcp_key(hdcptx_comm, 0x1));
 	}
 }
 
@@ -1836,11 +1708,6 @@ static void dptx_hdcptx_reset_param(void *hdcptx_instance)
 	if (p_hdcp->bind_hdcptx_comm->audio_mute_op)
 		p_hdcp->bind_hdcptx_comm->audio_mute_op(p_hdcp->bind_hdcptx_comm->bind_tx_comm,
 			1, AUDIO_MUTE_PATH_3);
-}
-
-void dptx_tee_comm_dev_unreg(struct miscdevice *hdcp_misc_dev)
-{
-	misc_deregister(hdcp_misc_dev);
 }
 
 static void dptx_hdcptx_enable(void *hdcptx_instance, int hdcp_type, unsigned long delay)
@@ -1980,7 +1847,7 @@ static void dptx_hdcp22_uninit(void *hdcptx_instance)
 		DPTX_ERROR("NULL p_hdcp or NULL hdcptx_comm instance\n");
 		return;
 	}
-	dptx_tee_comm_dev_unreg(&p_hdcp->hdcp_misc_dev);
+	hdcptx_tee_comm_inst_unreg(&p_hdcp->bind_hdcptx_comm->hdcptx_tee_dev);
 	dptx20_disable_hdcp(p_hdcp);
 	destroy_workqueue(p_hdcp->hdcp_wq);
 	kfree(p_hdcp->p_ksv_lists);
@@ -2000,8 +1867,9 @@ static struct hdcptx_api dptx_hdcptx_api_init = {
 	.hdcptx_uninit = dptx_hdcp22_uninit,
 	.hdcptx_debug = dptx_hdcptx_debug_func,
 	.hdcptx14_get_bksv = dptx_hdcptx1_ds_bksv_read,
-	.hdcptx_validate_key = dptx_validate_hdcp_key,
 	.hdcptx14_load_key_pre = dptx_hdcp14_loadkey_pre,
+	/* no validate key api requirement on DPTX */
+	.hdcptx_validate_key = NULL,
 };
 
 void *dptx20_hdcp2x_init(void *hdcp_data)
@@ -2074,7 +1942,10 @@ void *dptx20_hdcp2x_init(void *hdcp_data)
 	INIT_DELAYED_WORK(&p_hdcp->work_up_hdcp_timeout, dptx_hdcptx_up_hdcp_timeout_handler);
 	mutex_init(&p_hdcp->stream_type_mutex);
 
-	dptx_tee_comm_dev_reg(&p_hdcp->hdcp_misc_dev, &dptx_hdcp_comm_file_operations);
+	hdcptx_comm->hdcptx_tee_dev.ops = &hdcptx_tee_ops;
+	hdcptx_comm->hdcptx_tee_dev.inst_data = hdcptx_comm;
+	hdcptx_comm->hdcptx_tee_dev.id = hdcptx_comm->connector_id;
+	hdcptx_tee_comm_inst_reg(&hdcptx_comm->hdcptx_tee_dev);
 
 	return (void *)p_hdcp;
 }

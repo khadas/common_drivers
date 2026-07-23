@@ -16,6 +16,10 @@ config AMLOGIC_MESON_TX_AUDIO
 	depends on AMLOGIC_TX_CONNECTOR_COMMON
 	default y
 
+config AMLOGIC_HDCPTX_TEE_COMM_IF
+	depends on AMLOGIC_TX_CONNECTOR_COMMON
+        default y
+
 source "$(COMMON_DRIVERS_DIR)/drivers/media/vout/hdmi_tx_connector/hdmitx/Kconfig"
 source "$(COMMON_DRIVERS_DIR)/drivers/media/vout/hdmi_tx_connector/hdcp/Kconfig"
 

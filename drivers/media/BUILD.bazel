@@ -447,6 +447,11 @@ ddk_module(
                 "vout/meson_tx_connector/hdcp/hdmitx_hw_hdcp.c",
             ],
         },
+        "CONFIG_AMLOGIC_HDCPTX_TEE_COMM_IF": {
+            True: [
+                "vout/hdcptx_tee_comm_if/hdcptx_tee_comm_if.c",
+            ],
+        },
         "CONFIG_AMLOGIC_CVBS_OUTPUT": {
             True: [
                 "vout/cvbs/cvbs_out.c",

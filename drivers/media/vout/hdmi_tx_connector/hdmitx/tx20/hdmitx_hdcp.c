@@ -548,101 +548,68 @@ static void drm_hdmitx_hdcp_enable(struct hdmitx_common *tx_comm, int hdcp_type)
 		 __func__, p_hdcp->hdcp_report, p_hdcp->hdcp_execute_type);
 }
 
-static long hdcp_comm_ioctl(struct file *file,
-	unsigned int cmd,
-	unsigned long arg)
+static void hdmitx20_hdcptx_key_load_response(void *inst_data)
 {
-	int ret;
-	unsigned int out_size;
-	struct hdcptx_common *hdcptx_comm = file->private_data;
-	struct hdmitx_common *tx_comm;
-	struct hdcptx20_core_priv *p_hdcp;
+	struct hdmitx_common *tx_comm = (struct hdmitx_common *)inst_data;
 
-	if (!hdcptx_comm) {
-		HDMITX_ERROR("%s NULL hdcptx_comm instance\n", __func__);
-		return -EINVAL;
+	if (!tx_comm)
+		return;
+
+	/* notify by TEE, hdcp key ready, echo 2 > hdcp_mode */
+	if (hdcptx_get_key_store(tx_comm) & 0x2) {
+		/*
+		 * when bootup, if hdcp22 init after hdcp14 auth,
+		 * hdcp path will switch to hdcp22. need to delay
+		 * hdcp auth to cover this issue.
+		 */
+		drm_tx_hdcp22_init(tx_comm);
 	}
-	tx_comm = container_of(hdcptx_comm, struct hdmitx_common, hdcptx_comm);
-	if (!tx_comm || !tx_comm->hdcptx_priv) {
-		HDMITX_ERROR("%s NULL tx_comm or NULL hdcp_private instance\n", __func__);
-		return -EINVAL;
-	}
+	HDMITX_INFO("hdcp key load ready\n");
+}
+
+static void hdmitx20_hdcptx_daemon_load_response(void *inst_data)
+{
+	struct hdcptx20_core_priv *p_hdcp = NULL;
+	struct hdmitx_common *tx_comm = (struct hdmitx_common *)inst_data;
+
+	if (!tx_comm)
+		return;
+	p_hdcp = (struct hdcptx20_core_priv *)tx_comm->hdcptx_priv;
+	if (!p_hdcp)
+		return;
+
+	/* hdcp_tx22 load ready (after TEE key ready) */
+	HDMITX_INFO("IOC_LOAD_END %d, %d\n",
+		 p_hdcp->hdcp_report, p_hdcp->hdcp_poll_report);
+	if (p_hdcp->hdcp22_daemon_state == HDCP22_DAEMON_TIMEOUT)
+		HDMITX_WARNING("hdcp22 key load late than TIMEOUT.\n");
+	p_hdcp->hdcp22_daemon_state = HDCP22_DAEMON_DONE;
+	p_hdcp->hdcp_poll_report = p_hdcp->hdcp_report;
+}
+
+static int hdmitx20_hdcptx_daemon_get_hdcp_state(void *inst_data)
+{
+	struct hdcptx20_core_priv *p_hdcp = NULL;
+	struct hdmitx_common *tx_comm = (struct hdmitx_common *)inst_data;
+
+	if (!tx_comm  || !tx_comm->hdcptx_priv)
+		return 0;
 	p_hdcp = (struct hdcptx20_core_priv *)tx_comm->hdcptx_priv;
 
-	switch (cmd) {
-	case TEE_HDCP_IOC_START:
-		/* notify by TEE, hdcp key ready, echo 2 > hdcp_mode */
-		ret = 0;
-		if (hdcptx_get_key_store(tx_comm) & 0x2) {
-			/*
-			 * when bootup, if hdcp22 init after hdcp14 auth,
-			 * hdcp path will switch to hdcp22. need to delay
-			 * hdcp auth to cover this issue.
-			 */
-			drm_tx_hdcp22_init(tx_comm);
-		}
-		HDMITX_INFO("hdcp key load ready\n");
-		break;
-	case HDCP_DAEMON_IOC_LOAD_END:
-		/* hdcp_tx22 load ready (after TEE key ready) */
-		HDMITX_INFO("IOC_LOAD_END %d, %d\n",
-			 p_hdcp->hdcp_report, p_hdcp->hdcp_poll_report);
-		if (p_hdcp->hdcp22_daemon_state == HDCP22_DAEMON_TIMEOUT)
-			HDMITX_INFO("hdcp22 key load late than TIMEOUT.\n");
-		p_hdcp->hdcp22_daemon_state = HDCP22_DAEMON_DONE;
-		p_hdcp->hdcp_poll_report = p_hdcp->hdcp_report;
-		ret = 0;
-		break;
-	case HDCP_DAEMON_IOC_REPORT:
-		ret = copy_to_user((void __user *)arg,
-				       (void *)&p_hdcp->hdcp_report,
-				       sizeof(p_hdcp->hdcp_report));
-		if (ret != 0) {
-			out_size = sizeof(p_hdcp->hdcp_report);
-			HDMITX_INFO("out_size: %u, left_size: %u\n",
-				 out_size, ret);
-			ret = -1;
-		}
-		break;
-	default:
-		ret = -EPERM;
-	}
-	return ret;
+	return p_hdcp->hdcp_report;
 }
 
-static int hdcp_communicate_open(struct inode *inode, struct file *file)
-{
-	struct hdcptx_common *hdcptx_comm = container_of(file->private_data,
-		struct hdcptx_common, hdcp_misc_dev);
-
-	file->private_data = hdcptx_comm;
-	return 0;
-}
-
-static int hdcp_communicate_release(struct inode *inode, struct file *file)
-{
-	file->private_data = NULL;
-	return 0;
-}
-
-static unsigned int hdcp_comm_poll(struct file *file, poll_table *wait)
+static unsigned int hdmitx20_hdcptx_poll(void *inst_data, struct file *file, poll_table *wait)
 {
 	unsigned int mask = 0;
-	struct hdcptx_common *hdcptx_comm = file->private_data;
-	struct hdmitx_common *tx_comm;
-	struct hdcptx20_core_priv *p_hdcp;
+	struct hdcptx20_core_priv *p_hdcp = NULL;
+	struct hdmitx_common *tx_comm = (struct hdmitx_common *)inst_data;
 
-	if (!hdcptx_comm) {
-		HDMITX_ERROR("%s NULL hdcptx_comm instance\n", __func__);
-		return -EINVAL;
-	}
-	tx_comm = container_of(hdcptx_comm, struct hdmitx_common, hdcptx_comm);
 	if (!tx_comm || !tx_comm->hdcptx_priv) {
-		HDMITX_ERROR("%s NULL tx_comm or NULL hdcp_private instance\n", __func__);
-		return -EINVAL;
+		HDMITX_ERROR("NULL hdcptx_comm instance\n");
+		return 0;
 	}
 	p_hdcp = (struct hdcptx20_core_priv *)tx_comm->hdcptx_priv;
-
 	HDMITX_INFO("hdcp_poll %d, %d\n", p_hdcp->hdcp_report, p_hdcp->hdcp_poll_report);
 	poll_wait(file, &p_hdcp->hdcp_comm_queue, wait);
 	if (p_hdcp->hdcp_report != p_hdcp->hdcp_poll_report) {
@@ -652,15 +619,12 @@ static unsigned int hdcp_comm_poll(struct file *file, poll_table *wait)
 	return mask;
 }
 
-static const struct file_operations hdcp_comm_file_operations = {
-	.owner = THIS_MODULE,
-	.open = hdcp_communicate_open,
-	.release = hdcp_communicate_release,
-	.unlocked_ioctl = hdcp_comm_ioctl,
-#ifdef CONFIG_COMPAT
-	.compat_ioctl = hdcp_comm_ioctl,
-#endif
-	.poll = hdcp_comm_poll,
+static struct hdcptx_tee_comm_ops hdcptx_tee_ops = {
+	.hdcptx_key_load_response = hdmitx20_hdcptx_key_load_response,
+	.hdcptx_key_validate = NULL,
+	.hdcptx_daemon_load_response = hdmitx20_hdcptx_daemon_load_response,
+	.hdcptx_daemon_get_hdcp_state = hdmitx20_hdcptx_daemon_get_hdcp_state,
+	.hdcptx_daemon_poll_hdcp = hdmitx20_hdcptx_poll,
 };
 
 static void drm_hdcptx_key_notify(struct work_struct *work)
@@ -874,7 +838,10 @@ int hdmitx20_hdcp_init(struct hdmitx20_dev *hdev)
 		p_hdcp->daemon_load_timer.expires = jiffies + TIMER_CHECK;
 		add_timer(&p_hdcp->daemon_load_timer);
 
-		tee_comm_dev_reg(&tx_comm->hdcptx_comm.hdcp_misc_dev, &hdcp_comm_file_operations);
+		tx_comm->hdcptx_comm.hdcptx_tee_dev.ops = &hdcptx_tee_ops;
+		tx_comm->hdcptx_comm.hdcptx_tee_dev.inst_data = tx_comm;
+		tx_comm->hdcptx_comm.hdcptx_tee_dev.id = tx_comm->drm_hdmitx_id;
+		hdcptx_tee_comm_inst_reg(&tx_comm->hdcptx_comm.hdcptx_tee_dev);
 		tx_comm->hdcptx_priv = p_hdcp;
 	}
 	if (!tx_comm->hdmitx_file_dbgfs)
@@ -915,7 +882,7 @@ void hdmitx20_hdcp_uninit(struct hdmitx20_dev *hdev)
 		if (p_hdcp) {
 			del_timer_sync(&p_hdcp->daemon_load_timer);
 			cancel_delayed_work(&p_hdcp->notify_work);
-			tee_comm_dev_unreg(&tx_comm->hdcptx_comm.hdcp_misc_dev);
+			hdcptx_tee_comm_inst_unreg(&tx_comm->hdcptx_comm.hdcptx_tee_dev);
 			kfree(p_hdcp);
 		}
 		tx_comm->hdcptx_priv = NULL;

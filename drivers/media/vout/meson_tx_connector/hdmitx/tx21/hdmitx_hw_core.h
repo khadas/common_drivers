@@ -252,8 +252,6 @@ void scdc_tx_frl_get_rx_rate(struct hdmitx_hw_common *hw_comm, u8 *data);
 /* 3. hdcp related */
 /* hdcp platform related */
 int hdmitx_hdcp_stat_monitor_task(void *data);
-void tee_comm_dev_reg(struct miscdevice *hdcp_misc_dev, const struct file_operations *fops);
-void tee_comm_dev_unreg(struct miscdevice *hdcp_misc_dev);
 void hdcp_enable_intr(bool en);
 
 /* hdcp mute related */

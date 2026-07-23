@@ -136,10 +136,9 @@ const struct dev_pm_ops dptx_pm = {
 static int dptx_bind_drm(struct device *dev, struct device *master,
 			   void *data)
 {
-	int drm_dptx_id, type;
+	int ret = 0;
 	struct dptx_common *tx_common = dev_get_drvdata(dev);
 	struct meson_drm_bound_data *bound_data = data;
-	struct meson_tx_dev *tx_dev = NULL;
 
 	if (!tx_common) {
 		DPTX_ERROR("no drvdata\n");
@@ -150,16 +149,10 @@ static int dptx_bind_drm(struct device *dev, struct device *master,
 	if ((tx_common->is_edp_core || tx_common->edp_usage) && tx_common->ext_edptx_drv_en)
 		return -1;
 
-	tx_dev = &tx_common->base;
-	type = ((tx_common->is_edp_core || tx_common->edp_usage) ?
-		DRM_MODE_CONNECTOR_MESON_TX_EDP_A :
-		DRM_MODE_CONNECTOR_MESON_TX_DP_A) + tx_dev->enc_idx;
-
 	if (bound_data->connector_component_bind) {
-		drm_dptx_id = bound_data->connector_component_bind
-			(bound_data->drm, type, &tx_dev->conn_dev);
-		DPTX_INFO("%s dp [%d]\n", __func__, drm_dptx_id);
-		tx_common->drm_dptx_id = drm_dptx_id;
+		ret = bound_data->connector_component_bind(bound_data->drm,
+			tx_common->drm_dptx_id, &tx_common->base.conn_dev);
+		DPTX_INFO("bind dptx_id[%d] result: %d\n", tx_common->drm_dptx_id, ret);
 	} else {
 		DPTX_INFO("no bind func from drm.\n");
 	}
@@ -170,10 +163,8 @@ static int dptx_bind_drm(struct device *dev, struct device *master,
 static void dptx_unbind_drm(struct device *dev, struct device *master,
 			      void *data)
 {
-	int type;
 	struct dptx_common *tx_common = dev_get_drvdata(dev);
 	struct meson_drm_bound_data *bound_data = data;
-	struct meson_tx_dev *tx_dev = NULL;
 
 	if (!tx_common) {
 		DPTX_ERROR("no drvdata\n");
@@ -184,12 +175,9 @@ static void dptx_unbind_drm(struct device *dev, struct device *master,
 	if ((tx_common->is_edp_core || tx_common->edp_usage) && tx_common->ext_edptx_drv_en)
 		return;
 
-	tx_dev = &tx_common->base;
-	type = ((tx_common->is_edp_core || tx_common->edp_usage) ?
-		DRM_MODE_CONNECTOR_MESON_TX_EDP_A :
-		DRM_MODE_CONNECTOR_MESON_TX_DP_A) + tx_dev->enc_idx;
 	if (bound_data->connector_component_unbind) {
-		bound_data->connector_component_unbind(bound_data->drm, type, &tx_dev->conn_dev);
+		bound_data->connector_component_unbind(bound_data->drm, tx_common->drm_dptx_id,
+			&tx_common->base.conn_dev);
 		DPTX_INFO("%s success\n", __func__);
 	} else {
 		DPTX_INFO("no unbind func.\n");

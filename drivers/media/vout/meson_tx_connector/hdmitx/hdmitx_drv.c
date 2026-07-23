@@ -723,24 +723,19 @@ static struct early_suspend hdmitx_early_suspend_handler = {
 static int meson_hdmitx_bind(struct device *dev,
 			      struct device *master, void *data)
 {
-	int drm_hdmitx_id;
+	int ret = 0;
 	struct hdmitx_common *tx_common = dev_get_drvdata(dev);
 	struct meson_drm_bound_data *bound_data = data;
-	struct meson_tx_dev *tx_dev = NULL;
 
 	if (!tx_common) {
 		HDMITX_ERROR("no drvdata\n");
 		return -EINVAL;
 	}
 
-	tx_dev = &tx_common->base;
 	if (bound_data->connector_component_bind) {
-		drm_hdmitx_id = bound_data->connector_component_bind
-			(bound_data->drm,
-			DRM_MODE_CONNECTOR_MESON_HDMIA_A + tx_dev->enc_idx,
-			&tx_dev->conn_dev);
-		HDMITX_DEBUG("%s hdmi [%d]\n", __func__, drm_hdmitx_id);
-		tx_common->drm_hdmitx_id = drm_hdmitx_id;
+		ret = bound_data->connector_component_bind(bound_data->drm,
+			tx_common->drm_hdmitx_id, &tx_common->base.conn_dev);
+		HDMITX_DEBUG("bind hdmi_id[%d] result: %d\n", tx_common->drm_hdmitx_id, ret);
 	} else {
 		HDMITX_ERROR("no bind func from drm.\n");
 	}
@@ -753,18 +748,14 @@ static void meson_hdmitx_unbind(struct device *dev,
 {
 	struct hdmitx_common *tx_common = dev_get_drvdata(dev);
 	struct meson_drm_bound_data *bound_data = data;
-	struct meson_tx_dev *tx_dev = NULL;
 
 	if (!tx_common) {
 		HDMITX_ERROR("no drvdata\n");
 		return;
 	}
-
-	tx_dev = &tx_common->base;
 	if (bound_data->connector_component_unbind) {
 		bound_data->connector_component_unbind(bound_data->drm,
-			DRM_MODE_CONNECTOR_MESON_HDMIA_A + tx_dev->enc_idx,
-			&tx_dev->conn_dev);
+			tx_common->drm_hdmitx_id, &tx_common->base.conn_dev);
 		HDMITX_INFO("%s success\n", __func__);
 	} else {
 		HDMITX_ERROR("no unbind func.\n");

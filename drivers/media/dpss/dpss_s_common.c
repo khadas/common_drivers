@@ -2048,10 +2048,11 @@ void dpss_h_parser_nr(struct dpss_ch_s *pch)
 					dbg_f0("link off to disable frc\n");
 					if ((dpss_reset_ctrl & 0xF0) == 0x10)
 						w_reg_bit(FRC_REG_INPUT_SIZE, 0, 30, 1);
-					usleep_range(5000, 9000);
-					//msleep(4);
-					dbg_f0("wait 4ms, read frc_reg =%#x\n",
+					if (dpss_frc_get_enable()) {
+						usleep_range(5000, 9000);
+						dbg_f0("wait 4ms, read frc_reg =%#x\n",
 							rd(FRC_REG_INPUT_SIZE));
+					}
 					break;
 				}
 				now = ktime_get();

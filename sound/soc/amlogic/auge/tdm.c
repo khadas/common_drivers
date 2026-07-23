@@ -3264,19 +3264,6 @@ static int aml_tdm_platform_probe(struct platform_device *pdev)
 		if (ret)
 			dev_warn(dev, "can't set tdm parent clock\n");
 	}
-
-	/* clk tree style after SM1, instead of legacy prop */
-	p_tdm->mclk2pad = devm_clk_get(&pdev->dev, "mclk_pad");
-	if (!IS_ERR(p_tdm->mclk2pad)) {
-		ret = clk_set_parent(p_tdm->mclk2pad, p_tdm->mclk);
-		if (ret) {
-			dev_err(&pdev->dev, "Can't set tdm mclk_pad parent\n");
-			return -EINVAL;
-		}
-		if (p_tdm->syssrc_clk_rate > 0)
-			clk_set_rate(p_tdm->clk, p_tdm->syssrc_clk_rate);
-		clk_prepare_enable(p_tdm->mclk2pad);
-	}
 	p_tdm->clk_gate = devm_clk_get(&pdev->dev, "gate_in");
 	if (!IS_ERR(p_tdm->clk_gate))
 		clk_prepare_enable(p_tdm->clk_gate);
@@ -3325,6 +3312,19 @@ static int aml_tdm_platform_probe(struct platform_device *pdev)
 	/*set default clk for output*/
 	if (p_tdm->start_clk_enable == 1)
 		aml_set_default_tdm_clk(p_tdm);
+
+	/* clk tree style after SM1, instead of legacy prop */
+	p_tdm->mclk2pad = devm_clk_get(&pdev->dev, "mclk_pad");
+	if (!IS_ERR(p_tdm->mclk2pad)) {
+		ret = clk_set_parent(p_tdm->mclk2pad, p_tdm->mclk);
+		if (ret) {
+			dev_err(&pdev->dev, "Can't set tdm mclk_pad parent\n");
+			return -EINVAL;
+		}
+		if (p_tdm->syssrc_clk_rate > 0)
+			clk_set_rate(p_tdm->clk, p_tdm->syssrc_clk_rate);
+		clk_prepare_enable(p_tdm->mclk2pad);
+	}
 
 	p_tdm->dev = dev;
 	dev_set_drvdata(dev, p_tdm);

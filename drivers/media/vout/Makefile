@@ -10,6 +10,8 @@ include $(srctree)/$(COMMON_DRIVERS_DIR)/drivers/media/vout/meson_tx_connector/M
 
 include $(srctree)/$(COMMON_DRIVERS_DIR)/drivers/media/vout/meson_tx_audio/Makefile
 
+include $(srctree)/$(COMMON_DRIVERS_DIR)/drivers/media/vout/hdcptx_tee_comm_if/Makefile
+
 include $(srctree)/$(COMMON_DRIVERS_DIR)/drivers/media/vout/cvbs/Makefile
 
 include $(srctree)/$(COMMON_DRIVERS_DIR)/drivers/media/vout/vdac/Makefile

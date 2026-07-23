@@ -61,6 +61,20 @@ static inline int amrdma_init(void)
 }
 #endif
 
+#ifdef CONFIG_AMLOGIC_HDCPTX_TEE_COMM_IF
+int hdcptx_tee_comm_if_init(void);
+void hdcptx_tee_comm_if_exit(void);
+#else
+static inline int hdcptx_tee_comm_if_init(void)
+{
+	return 0;
+}
+
+static inline void hdcptx_tee_comm_if_exit(void)
+{
+}
+#endif
+
 #if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21) || \
 	defined(CONFIG_AMLOGIC_HDMITX_MODERN))
 int amhdmitx_init(void);

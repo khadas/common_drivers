@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+
+#
+# Amlogic Hdcptx_TEE Communicate Interface configuration
+#
+menu "Amlogic Hdcptx_TEE Communicate Interface Module"
+
+config AMLOGIC_HDCPTX_TEE_COMM_IF
+	bool "AMLOGIC HDCPTX TEE Communicate Interface"
+	default n
+	help
+	This option is used to configure Amlogic
+        hdcptx communicate interface with TEE
+
+endmenu

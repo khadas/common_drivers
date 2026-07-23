@@ -230,8 +230,6 @@ void scdc_tx_frl_get_rx_rate(u8 *data);
 /* 3. hdcp related */
 /* hdcp platform related */
 int hdmitx_hdcp_stat_monitor_task(void *data);
-void tee_comm_dev_reg(struct miscdevice *hdcp_misc_dev, const struct file_operations *fops);
-void tee_comm_dev_unreg(struct miscdevice *hdcp_misc_dev);
 void drm_hdmitx_start_hdcp_handler(struct work_struct *work);
 void hdmitx_start_hdcp_handler(struct work_struct *work);
 void hdmitx_up_hdcp_timeout_handler(struct work_struct *work);

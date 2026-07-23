@@ -1543,6 +1543,7 @@ int dptx_common_init(struct dptx_common *tx_comm, struct dptx_hw_common *hw_comm
 		((tx_comm->is_edp_core || tx_comm->edp_usage) ? DRM_MODE_CONNECTOR_MESON_TX_EDP_A :
 		DRM_MODE_CONNECTOR_MESON_TX_DP_A)
 		+ tx_comm->base.enc_idx;
+	tx_comm->drm_dptx_id = tx_comm->base.conn_dev.connector_type;
 
 	tx_dev->tx_log.debug = __dptx_debug;
 	/* meson_tx_dev common init */

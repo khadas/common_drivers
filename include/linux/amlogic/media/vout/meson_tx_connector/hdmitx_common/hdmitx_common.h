@@ -24,6 +24,7 @@
 #include <linux/amlogic/media/vout/hdmitx_common/hdmitx.h>
 #include <linux/amlogic/media/vout/dsc.h>
 #include <linux/amlogic/media/vrr/vrr.h>
+#include <linux/amlogic/media/vout/hdcptx_tee_comm_if.h>
 
 #define HDMITX20 20
 #define HDMITX21 21
@@ -99,10 +100,10 @@ enum hdcp_fallback_status {
 };
 
 struct hdcptx_common {
-	/* device which communicate with hdcp_tx22 daemon and tee_hdcp
-	 * note: should not move its position in struct
-	 */
-	struct miscdevice hdcp_misc_dev;
+	/* device which communicate with hdcp_tx22 daemon and tee_hdcp */
+	struct hdcptx_tee_comm_dev hdcptx_tee_dev;
+	/* hdcptx instance bound connector ID */
+	u32 connector_id;
 
 	/* current hdcp mode, 2: hdcp2.2, 1: hdcp1.4, 8: hdcp off */
 	u8 hdcp_mode;

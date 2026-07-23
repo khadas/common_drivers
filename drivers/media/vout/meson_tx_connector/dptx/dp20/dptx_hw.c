@@ -2634,6 +2634,7 @@ static int dptx20_hw_cntl_hdcp(struct meson_tx_hw *tx_hw, u32 cmd,
 		hdcptx_comm = &tx_comm->hdcptx_comm;
 
 		/* init hdcp22 instance */
+		hdcptx_comm->connector_id = tx_comm->drm_dptx_id;
 		tx_comm->hdcptx_priv = dptx20_hdcp2x_init(&tx_comm->hdcptx_comm);
 		if (!tx_comm->hdcptx_priv) {
 			DPTX_ERROR("HDCP init hdcp22 stack init fail\n", __func__, cmd);

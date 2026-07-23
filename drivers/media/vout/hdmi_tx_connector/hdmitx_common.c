@@ -228,11 +228,12 @@ int hdmitx_common_post_init(struct hdmitx_common *tx_comm, struct hdmitx_hw_comm
 	int ret = 0;
 
 	if (!tx_comm || !hw_comm) {
-		HDMITX_ERROR("post init faile\n");
+		HDMITX_ERROR("post init failed\n");
 		return -EINVAL;
 	}
 
 	hdmitx_vout_init(tx_comm, hw_comm);
+	tx_comm->drm_hdmitx_id = DRM_MODE_CONNECTOR_MESON_HDMIA_A + tx_comm->enc_idx;
 
 	return ret;
 }

@@ -10,24 +10,6 @@
 #include <drm/amlogic/meson_connector_dev.h>
 
 /* linux/drm hdcp usage only start */
-
-/* ioctl numbers */
-enum {
-	TEE_HDCP_START,
-	/*
-	 * TEE_HDCP_END not used, but should not change position
-	 * as the later ioctl commands are used
-	 */
-	TEE_HDCP_END,
-	HDCP_DAEMON_LOAD_END,
-	HDCP_DAEMON_REPORT,
-};
-
-#define TEE_HDCP_IOC_START    _IOW('P', TEE_HDCP_START, int)
-#define TEE_HDCP_IOC_END    _IOW('P', TEE_HDCP_END, int)
-#define HDCP_DAEMON_IOC_LOAD_END    _IOW('P', HDCP_DAEMON_LOAD_END, int)
-#define HDCP_DAEMON_IOC_REPORT    _IOR('P', HDCP_DAEMON_REPORT, int)
-
 enum {
 	HDCP_TX22_DISCONNECT = 0,
 	HDCP_TX22_START,
@@ -69,8 +51,6 @@ bool is_hdcp22_stop_state(struct hdmitx_common *tx_comm);
 bool drm_hdcp_tx22_daemon_ready(struct hdmitx_common *tx_comm);
 unsigned int hdcptx_get_key_store(struct hdmitx_common *tx_comm);
 unsigned int hdcptx_get_rx_version(struct hdmitx_common *tx_comm);
-void tee_comm_dev_reg(struct miscdevice *hdcp_misc_dev, const struct file_operations *fops);
-void tee_comm_dev_unreg(struct miscdevice *hdcp_misc_dev);
 
 /* linux/drm hdcp usage only end */
 

@@ -45,6 +45,7 @@ static int __init media_main_init(void)
 	call_sub_init(dsc_enc_init);
 	call_sub_init(amcanvas_init);
 	call_sub_init(amrdma_init);
+	call_sub_init(hdcptx_tee_comm_if_init);
 	call_sub_init(meson_tx_phy_drv_init);
 	call_sub_init(meson_tx_clk_drv_init);
 	call_sub_init(amhdmitx_init);
@@ -143,6 +144,7 @@ static void __exit media_main_exit(void)
 	meson_videotunnel_exit();
 	vdetect_exit();
 	msync_exit();
+	hdcptx_tee_comm_if_exit();
 }
 MODULE_IMPORT_NS(DMA_BUF);
 module_init(media_main_init);

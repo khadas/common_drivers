@@ -313,28 +313,6 @@ int drm_hdmitx_common_get_dw_hdcp_topo_info(struct hdmitx_common *tx_comm)
 EXPORT_SYMBOL(drm_hdmitx_common_get_dw_hdcp_topo_info);
 /* use drm end */
 
-void tee_comm_dev_reg(struct miscdevice *hdcp_misc_dev, const struct file_operations *fops)
-{
-	int ret;
-
-	if (!hdcp_misc_dev || !fops) {
-		HDMITX_ERROR("null hdcp communicate device or file ops\n");
-		return;
-	}
-	hdcp_misc_dev->minor = MISC_DYNAMIC_MINOR;
-	hdcp_misc_dev->name = "tee_comm_hdcp";
-	hdcp_misc_dev->fops = fops;
-
-	ret = misc_register(hdcp_misc_dev);
-	if (ret < 0)
-		HDMITX_ERROR("%s misc_register fail\n", __func__);
-}
-
-void tee_comm_dev_unreg(struct miscdevice *hdcp_misc_dev)
-{
-	misc_deregister(hdcp_misc_dev);
-}
-
 void hdmitx_set_hdcp_mode(struct hdmitx_common *tx_comm)
 {
 	if (tx_comm && tx_comm->hdcptx_comm.set_hdcp_mode)

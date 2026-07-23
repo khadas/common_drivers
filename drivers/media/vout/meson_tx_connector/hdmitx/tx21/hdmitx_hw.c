@@ -1432,6 +1432,7 @@ static void hdmitx21_private_data_init(struct hdmitx21_dev *h21_dev)
 	tx_comm->hdcptx_comm.bind_tx_comm = (void *)tx_comm;
 	tx_comm->hdcptx_comm.event_mgr = (void *)tx_comm->base.event_mgr;
 	tx_comm->hdcptx_comm.chip_type = tx_comm->tx_hw->chip_data->chip_type;
+	tx_comm->hdcptx_comm.connector_id = tx_comm->drm_hdmitx_id;
 	hdcptx_21_ctrl_ops_init(&tx_comm->hdcptx_comm);
 	tx_comm->hdcptx_priv =
 		tx_comm->tx_hw->chip_data->hdmitx_ops->hdcp_init(&tx_comm->hdcptx_comm);

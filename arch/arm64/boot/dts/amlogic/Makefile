@@ -188,6 +188,7 @@ dtb-y += t6x_t966d5_bu309_4g.dtb
 dtb-y += t6x_t966d5_bu309_5g.dtb
 dtb-y += t6x_t966d5_bu301_linux.dtb
 dtb-y += t6x_t966d5_bu301_2g_linux.dtb
+dtb-y += t6x_t966d5_bu309_4g_linux.dtb
 dtb-y += s6_a311y2_bq230.dtb
 dtb-y += s6_a311y2_bq230_4g.dtb
 dtb-y += s6_a311y2_bq230_16g.dtb

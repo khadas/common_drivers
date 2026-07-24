@@ -522,7 +522,7 @@ static ssize_t suspend_reason_show(const struct class *class,
 	unsigned int len;
 	unsigned int val;
 
-	suspend_reason = get_resume_reason();
+	suspend_reason = get_resume_method();
 	val = get_resume_value();
 	len = sprintf(buf, "%d\nreg val:0x%x\n", suspend_reason, val);
 
@@ -1084,6 +1084,7 @@ static int pm_platform_resume(struct device *dev)
 static int pm_platform_suspend(struct device *dev)
 {
 	deep_suspend = 1;
+
 	if (early_suspend_debug)
 		pr_info("%s: set deep_suspend flag as 1\n", __func__);
 	return 0;

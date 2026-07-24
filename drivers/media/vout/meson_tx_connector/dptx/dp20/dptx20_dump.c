@@ -123,6 +123,9 @@ static int dump_dptxpkt_show(struct seq_file *s, void *p)
 	int i, j;
 	u8 vc_id = tx_comm->base.sw_fmt_para.vc_id;
 	u8 body[DP_INFOFRAME_TOTAL_SZ] = {0};
+	bool pkt_enable = false;
+	u32 reg;
+	u32 val;
 
 	seq_puts(s, "\n--------DPTx packet information--------\n");
 	seq_puts(s, "infoframe[0]-vsif\n");
@@ -133,7 +136,18 @@ static int dump_dptxpkt_show(struct seq_file *s, void *p)
 	seq_puts(s, "infoframe[5]-vsc\n");
 	seq_puts(s, "infoframe[6]-drm infoframe\n\n");
 	for (i = 0; i < SDP_BUFFER_MAX_NUM; i++) {
-		seq_printf(s, "dump dp vc_id[%d] infoframe[%d]\n", vc_id, i);
+		/* get hardware packet enable status bit */
+		if (i < DP_REG_BIT_WIDTH) {
+			reg = dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INFOFRAME_ENABLE);
+			val = dptx20_reg_read(tx_comm->hw_comm, CORE_LEVEL, reg);
+			pkt_enable = !!(val & BIT(i));
+		} else {
+			reg = dptx20_hw_calc_mst_reg(vc_id, TR_DPTX_SECX_INFOFRAME_ENABLE1);
+			val = dptx20_reg_read(tx_comm->hw_comm, CORE_LEVEL, reg);
+			pkt_enable = !!(val & BIT(i - DP_REG_BIT_WIDTH));
+		}
+		seq_printf(s, "dump dp vc_id[%d] infoframe[%d] %s\n", vc_id, i,
+				pkt_enable ? "enable" : "disable");
 		if (tx_comm->hw_comm->sdp_buf) {
 			memcpy(body, &tx_comm->hw_comm->sdp_buf->vc[vc_id].sdp[i],
 					DP_INFOFRAME_TOTAL_SZ);

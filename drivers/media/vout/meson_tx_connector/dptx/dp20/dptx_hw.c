@@ -1829,7 +1829,7 @@ static int dptx20_hw_set_vid_mode(struct dptx_hw_common *hw_comm,
 
 	/* use INFOFRAME_TYPE_NTSC_VBI SDP SRAM to send Y420/BT2020 colorimetry SDP */
 	if (para->cs == HDMI_COLORSPACE_YUV420 || para->colorimetry > 1)
-		dptx_vsc_pkt_for_pixel_enc(hw_comm, para, (INFOFRAME_TYPE_NTSC_VBI & 0x7) - 1);
+		dptx_vsc_pkt_for_pixel_enc(hw_comm, para);
 	/* config intr_vid position, active + 5 */
 	dptx20_reg_write(hw_comm, CORE_LEVEL,
 		dptx20_hw_calc_mst_reg(vc_id, TR_DPTX_SRCX_VID_INTR_TH),
@@ -2920,7 +2920,7 @@ static int dptx20_hw_cntl_aux_pkt(struct meson_tx_hw *tx_hw, u32 cmd,
 				para->colorimetry, para->vc_id, para->cs, para->cd);
 		dptx20_hw_set_msa(hw_comm, para->vc_id, para);
 		dptx20_hw_set_vsc_colorimetry(hw_comm, para->vc_id, para);
-		dptx_vsc_pkt_for_pixel_enc(hw_comm, para, (INFOFRAME_TYPE_NTSC_VBI & 0x7) - 1);
+		dptx_vsc_pkt_for_pixel_enc(hw_comm, para);
 		break;
 	/* To disable DPTX HDR, need to clear BT2020 */
 	case AUX_PKT_CLR_BT2020:
@@ -2933,7 +2933,7 @@ static int dptx20_hw_cntl_aux_pkt(struct meson_tx_hw *tx_hw, u32 cmd,
 				para->colorimetry, para->vc_id, para->cs, para->cd);
 		dptx20_hw_set_msa(hw_comm, para->vc_id, para);
 		dptx20_hw_set_vsc_colorimetry(hw_comm, para->vc_id, para);
-		dptx_vsc_pkt_for_pixel_enc(hw_comm, para, (INFOFRAME_TYPE_NTSC_VBI & 0x7) - 1);
+		dptx_vsc_pkt_for_pixel_enc(hw_comm, para);
 		break;
 	case AUX_PKT_CONFIG_AVMUTE:
 		arg = *((u32 *)input_argv);

@@ -1208,11 +1208,16 @@ static void frc_state_init(void)
 	state_st->is_dos = true;
 	state_st->check_fallback = 0;
 	state_st->enable_last_drop = false;
+	state_st->enable_seek_drop = false;
+	state_st->seek_drop_work = false;
 	state_st->mc_last_idx = 0xff;
 	state_st->vpp_display_frame = 0xff;
 	state_st->is_pause_state_last_frmae = false;
+	state_st->mc_seek_idx = 0xff;
+	state_st->is_seek_work_last_frmae = false;
 	state_st->need_drop_dd = false;
 	state_st->is_seek_bar = false;
+	state_st->is_eos_flag = false;
 	state_st->dae_ready = false;
 	state_st->dpe_ready = false;
 	state_st->mc_last_ready = false;
@@ -3994,7 +3999,8 @@ void dpss_h_update_frc(struct vframe_s *vfm)
 			is_dos, is_4k2k, src_w, src_h, state_st->mc_bypass_always);
 	}
 
-	if (vfm->type_ext & VIDTYPE_EXT_DPSS_EOS && !state_st->need_drop_dd) {
+	if (vfm->type_ext & VIDTYPE_EXT_DPSS_EOS && !state_st->need_drop_dd &&
+			!state_st->is_seek_bar) {
 		state_st->need_drop_dd = true;
 		dbg_f2("need_drop_dd=%d\n", state_st->need_drop_dd);
 	} else if (!(vfm->type_ext & VIDTYPE_EXT_DPSS_EOS) && state_st->need_drop_dd) {
@@ -4004,6 +4010,8 @@ void dpss_h_update_frc(struct vframe_s *vfm)
 
 	if (state_st->is_seek_bar && !(vfm->type_ext & VIDTYPE_EXT_DPSS_EOS))
 		state_st->is_seek_bar = false;
+	if (state_st->is_eos_flag && !(vfm->type_ext & VIDTYPE_EXT_DPSS_EOS))
+		state_st->is_eos_flag = false;
 
 	frc_top->hdr_flag = (u8)frc_set_hdr_flag(vfm);
 	dbg_f2("hdr_flag=%d\n", frc_top->hdr_flag);
@@ -5331,7 +5339,8 @@ void update_frc_state(void)
 }
 
 //call function only eos
-void get_eos_from_dp(bool en)
+// 1:eos   2:seek
+void get_eos_from_dp(int eos_sel)
 {
 	struct frc_chip_st *pchip_st = dpss_get_frc_st();
 	struct frc_state_s *state_st;
@@ -5341,13 +5350,16 @@ void get_eos_from_dp(bool en)
 
 	state_st = &pchip_st->state_st;
 
-	if (en && !state_st->is_seek_bar)
+	if (eos_sel == 1 && !state_st->is_eos_flag)
+		state_st->is_eos_flag = true;
+	else
+		state_st->is_eos_flag = false;
+	if (eos_sel == 2 && !state_st->is_seek_bar)
 		state_st->is_seek_bar = true;
 	else
 		state_st->is_seek_bar = false;
-	dbg_f2("is_seek_bar=%d\n", state_st->is_seek_bar);
-	dbg_h2("update frc state done, compr_sel:%d\n",
-		 state_st->compr_sel);
+	dbg_f2("is_seek_bar=%d,is_eos_flag=%d\n",
+		state_st->is_seek_bar, state_st->is_eos_flag);
 }
 
 void mc_res_switch_begin(bool need_update_res_swth)

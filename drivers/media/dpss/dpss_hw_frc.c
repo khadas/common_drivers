@@ -1097,6 +1097,8 @@ bool hw_dpss_dpe_info_cfg(struct PRM_DPSS_TOP *prm_top, bool obuf_rdy)
 
 	if (!obuf_rdy &&
 		(state_st->force_disable_check_fallback || state_st->check_fallback != 1)) {
+		if (state_st->enable_seek_drop)
+			state_st->seek_drop_work = true;
 		if (!state_st->enable_last_drop)
 			return false;
 		is_pause_state = true;
@@ -1109,7 +1111,7 @@ bool hw_dpss_dpe_info_cfg(struct PRM_DPSS_TOP *prm_top, bool obuf_rdy)
 	if (data32 >= DPSS_QUEEN_NUM || data32 == display_buf_q.inp_idx) {
 		pr_frc(2, "display_buf_q: mc_idx=%d, inp_idx=%d, enable_drop=%d\n",
 				data32, display_buf_q.inp_idx, state_st->enable_last_drop);
-		if (!state_st->enable_last_drop &&
+		if (!state_st->enable_last_drop && !state_st->enable_seek_drop &&
 			(state_st->force_disable_check_fallback || state_st->check_fallback != 1))
 			return false;
 		display_queue_use_last(&display_buf_q, 2);
@@ -1168,7 +1170,34 @@ bool hw_dpss_dpe_info_cfg(struct PRM_DPSS_TOP *prm_top, bool obuf_rdy)
 	if (display_buf_q.disp_idx == display_buf_q.mc_idx)
 		state_st->mc_last_ready = false;
 
-	pr_frc(1, "is_pause_state=%d, %d\n", is_pause_state, state_st->is_pause_state_last_frmae);
+	if (is_pause_state || state_st->check_fallback == 1) {
+		state_st->seek_drop_work = false;
+		state_st->is_pause_state_last_frmae = false;
+	}
+
+	pr_frc(1, "is_pause_st=%d,%d,is_seek_st=%d,%d,%d\n",
+		is_pause_state, state_st->is_pause_state_last_frmae,
+		state_st->enable_seek_drop, state_st->seek_drop_work,
+		state_st->is_seek_work_last_frmae);
+
+	if (state_st->seek_drop_work) {
+		if (!state_st->is_seek_work_last_frmae) {
+			tmp_idx = display_buf_q.inp_idx == 0 ?
+						DPSS_QUEEN_NUM - 1 : display_buf_q.inp_idx - 1;
+			dpe_pre_pixl_buf = display_buf_q.data[tmp_idx].n;
+			dpe_cur_pixl_buf = dpe_pre_pixl_buf;
+			state_st->mc_last_idx = dpe_pre_pixl_buf;
+			dpe_intp_phs = 0;
+			state_st->is_seek_work_last_frmae = true;
+		} else if (state_st->is_seek_work_last_frmae) {
+			if (dpe_pre_pixl_buf != state_st->mc_last_idx)
+				return false;
+			state_st->seek_drop_work = false;
+			state_st->is_seek_work_last_frmae = false;
+		}
+	} else {
+		state_st->is_seek_work_last_frmae = false;
+	}
 
 	if (is_pause_state) {
 		tmp_idx = display_buf_q.inp_idx == 0 ?
@@ -1245,6 +1274,8 @@ bool hw_dpss_dpe_info_cfg(struct PRM_DPSS_TOP *prm_top, bool obuf_rdy)
 		 mc_mif_reg_mode && dpe_intp_phs <= 64 ? dpe_cur_pixl_buf : dpe_pre_pixl_buf;
 	u32 dpe_pixl_buf_idx1 =
 		mc_mif_reg_mode && dpe_intp_phs <= 64 ? dpe_pre_pixl_buf : dpe_cur_pixl_buf;
+	dpe_pixl_buf_idx0 %= 16;//coverity
+	dpe_pixl_buf_idx1 %= 16;
 
 	bool src0_nrdi_frc_en = (rd(DPSS_TOP_FUNC_CTRL) >> 5) & 0x1;
 	bool nr_aapps_4k1k_en;

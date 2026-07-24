@@ -2063,12 +2063,17 @@ void irq_pre_vs(void)
 	src0_disp_obuf_rdy = disp_obuf_trigger(FRC_DST_DONE);
 	state_st->src0_disp_obuf_rdy = src0_disp_obuf_rdy;
 	frc_ocnt_status = src0_disp_obuf_rdy;
-	if ((state_st->need_drop_dd || state_st->is_seek_bar) && state_st->dpe_ready)
+	if ((state_st->need_drop_dd || state_st->is_eos_flag) && state_st->dpe_ready)
 		state_st->enable_last_drop = true;
 	else
 		state_st->enable_last_drop = false;
 	if (state_st->force_disable_drop_last || prm_top->trig_byp_mc)
 		state_st->enable_last_drop = false;
+
+	if (state_st->is_seek_bar && state_st->dpe_ready)
+		state_st->enable_seek_drop = true;
+	else
+		state_st->enable_seek_drop = false;
 
 	display_ready = hw_dpss_dpe_info_cfg(prm_top, src0_disp_obuf_rdy);
 	fallback_st = state_st->force_disable_check_fallback ? 0 : state_st->check_fallback;

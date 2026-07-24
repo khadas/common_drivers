@@ -626,11 +626,16 @@ struct frc_state_s {
 	unsigned int phs_swth_cnt;
 
 	bool enable_last_drop; //drop last frame
+	bool enable_seek_drop; //seek drop frame
+	bool seek_drop_work;
 	bool need_drop_dd;
 	bool is_seek_bar;
+	bool is_eos_flag;
 	bool force_disable_drop_last;
 	bool is_pause_state_last_frmae;
+	bool is_seek_work_last_frmae;
 	u8 mc_last_idx;
+	u8 mc_seek_idx;
 
 	//rev bit0:rev_x bit1:rev_y
 	u8 force_frc_rev_mode;

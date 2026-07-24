@@ -70,6 +70,7 @@ static u32 force_height;
 static int dpss_bypass = -1;
 static u32 work_mode_ctl;
 static u32 work_mode_ctl_pip;
+static u32 nr_out_fmt_ctl;
 static int continue_dump_num;
 static u32 continue_dump_top_num;
 static u32 continue_dump_bottom_num;
@@ -2260,6 +2261,7 @@ static void connect_to_dpss(struct dpss_process_dev *dev, struct vframe_s *vf, i
 {
 	int max_width = 0, max_height = 0;
 	int input_duration = 0;
+	bool is_tvin_src = false;
 
 	if (!dev || !vf) {
 		pr_err("%s: NULL param.\n", __func__);
@@ -2309,6 +2311,20 @@ static void connect_to_dpss(struct dpss_process_dev *dev, struct vframe_s *vf, i
 		dev->dpss_parm.di_parm.output_format |= DPSS_OUTPUT_TVP;
 		dev->dpss_is_tvp = true;
 	}
+
+	is_tvin_src =
+		(vf->source_type == VFRAME_SOURCE_TYPE_HDMI) ||
+		(vf->source_type == VFRAME_SOURCE_TYPE_CVBS) ||
+		(vf->source_type == VFRAME_SOURCE_TYPE_TUNER);
+
+	if (!is_tvin_src && !dev->cur_is_i) {
+		dp_print(dev->index, PRINT_OTHER, "%s: nr output 420_10 for decoder..\n", __func__);
+		dev->dpss_parm.di_parm.output_format |= DPSS_OUTPUT_AFRC_YUV420_10;
+	}
+
+	if (nr_out_fmt_ctl)
+		dev->dpss_parm.di_parm.output_format = nr_out_fmt_ctl;
+
 	dev->dpss_parm.di_parm.width = max_width;
 	dev->dpss_parm.di_parm.height = max_height;
 	if (rotate == 3) {
@@ -4140,6 +4156,32 @@ static ssize_t is_seek_flag_store(const struct class *cla,
 	return count;
 }
 
+static ssize_t nr_out_fmt_ctl_show(const struct class *class,
+	const struct class_attribute *attr, char *buf)
+{
+	int len = 0;
+
+	len = sprintf(buf + len, "nr_out_fmt_ctl is 0x%x.\n", nr_out_fmt_ctl);
+
+	return len;
+}
+
+static ssize_t nr_out_fmt_ctl_store(const struct class *cla,
+	const struct class_attribute *attr, const char *buf, size_t count)
+{
+	long tmp;
+	int ret;
+
+	ret = kstrtol(buf, 0, &tmp);
+	if (ret != 0) {
+		pr_info("ERROR converting %s to long int!\n", buf);
+		return ret;
+	}
+
+	nr_out_fmt_ctl = tmp;
+	return count;
+}
+
 static CLASS_ATTR_RW(print_flag);
 static CLASS_ATTR_RO(total_get_count);
 static CLASS_ATTR_RO(total_put_count);
@@ -4168,6 +4210,7 @@ static CLASS_ATTR_RW(display_scaling_factor);
 static CLASS_ATTR_RW(rotate_dump_flag);
 static CLASS_ATTR_RW(dpss_rotate_en);
 static CLASS_ATTR_RW(is_seek_flag);
+static CLASS_ATTR_RW(nr_out_fmt_ctl);
 
 static struct attribute *dpss_process_class_attrs[] = {
 	&class_attr_print_flag.attr,
@@ -4198,6 +4241,7 @@ static struct attribute *dpss_process_class_attrs[] = {
 	&class_attr_rotate_dump_flag.attr,
 	&class_attr_dpss_rotate_en.attr,
 	&class_attr_is_seek_flag.attr,
+	&class_attr_nr_out_fmt_ctl.attr,
 	NULL
 };
 

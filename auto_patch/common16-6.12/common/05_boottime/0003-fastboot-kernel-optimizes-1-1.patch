@@ -1,4 +1,4 @@
-From 1eb330c4f5d9edea8ce85c201d96bc25546f1458 Mon Sep 17 00:00:00 2001
+From c9b47139ab8958171cf6f5d6c3c8af310afe32b6 Mon Sep 17 00:00:00 2001
 From: yao zhang1 <yao.zhang1@amlogic.com>
 Date: Fri, 3 Jul 2026 18:45:18 +0800
 Subject: [PATCH] fastboot: kernel optimizes [1/1]
@@ -10,6 +10,7 @@ Problem:
 2,amfc decompress ramfs.
 3,rootf reserved conflicts with initrd reserved
 4,Support to load rootfs with no block for eMMC and SPINOR.
+5,reclaim_list_global will preemptoff for a long time
 
 Solution:
 1,kernel configs trim.
@@ -18,6 +19,8 @@ Solution:
 4,c5 add free rootfs_reserved.
 5,check whether the rootf reserved conflicts with other reserved
 6,Load rootfs with no block for eMMC and SPINOR.
+7,The reclaim_list_global checks if count >= 32 and then resched CPU.
+8,Reduce lazy_max_pages
 
 Verify:
 c4/c5 board
@@ -40,14 +43,14 @@ Signed-off-by: jinbiao <jinbiao.ou@amlogic.com>
  fs/sysctls.c                               |   5 +-
  init/Kconfig.gki                           |   4 +-
  init/initramfs.c                           | 220 +++++++++++++++++++++
- kernel/sched/features.h                    |   4 +
  kernel/signal.c                            |   4 +
  kernel/umh.c                               |   4 +
  mm/slab.h                                  |   2 +-
  mm/slub.c                                  |   4 +-
+ mm/vmalloc.c                               |  20 ++
  net/ipv4/inet_fragment.c                   |   4 +
  security/keys/sysctl.c                     |   4 +
- 21 files changed, 345 insertions(+), 11 deletions(-)
+ 21 files changed, 361 insertions(+), 11 deletions(-)
 
 diff --git a/arch/arm/Kconfig b/arch/arm/Kconfig
 index 6d490518b766..7014d96b40d1 100644
@@ -613,22 +616,6 @@ index b2f7583bb1f5..c1896397457d 100644
 +#endif
  }
  rootfs_initcall(populate_rootfs);
-diff --git a/kernel/sched/features.h b/kernel/sched/features.h
-index 050d7503064e..8b367ff20261 100644
---- a/kernel/sched/features.h
-+++ b/kernel/sched/features.h
-@@ -55,7 +55,11 @@ SCHED_FEAT(CACHE_HOT_BUDDY, true)
-  *
-  * DELAY_ZERO clips the lag on dequeue (or wakeup) to 0.
-  */
-+#if IS_ENABLED(CONFIG_AMLOGIC_LINUX_S_OPTIMIZE)
-+SCHED_FEAT(DELAY_DEQUEUE, false)
-+#else
- SCHED_FEAT(DELAY_DEQUEUE, true)
-+#endif
- SCHED_FEAT(DELAY_ZERO, true)
- 
- /*
 diff --git a/kernel/signal.c b/kernel/signal.c
 index 410a82dc36c7..7500d6fea7cc 100644
 --- a/kernel/signal.c
@@ -694,6 +681,53 @@ index d583e075f66c..1479826d67f8 100644
  static unsigned long count_partial(struct kmem_cache_node *n,
  					int (*get_count)(struct slab *))
  {
+diff --git a/mm/vmalloc.c b/mm/vmalloc.c
+index 95bf14f3915f..d339d588b6c0 100644
+--- a/mm/vmalloc.c
++++ b/mm/vmalloc.c
+@@ -2113,7 +2113,11 @@ static unsigned long lazy_max_pages(void)
+ 
+ 	log = fls(num_online_cpus());
+ 
++#if IS_ENABLED(CONFIG_AMLOGIC_LINUX_S_OPTIMIZE)
++	return log * (8UL * 1024 * 1024 / PAGE_SIZE);
++#else
+ 	return log * (32UL * 1024 * 1024 / PAGE_SIZE);
++#endif
+ }
+ 
+ static atomic_long_t vmap_lazy_nr = ATOMIC_LONG_INIT(0);
+@@ -2133,14 +2137,30 @@ static void
+ reclaim_list_global(struct list_head *head)
+ {
+ 	struct vmap_area *va, *n;
++#if IS_ENABLED(CONFIG_AMLOGIC_LINUX_S_OPTIMIZE)
++	int count = 0;
++#endif
+ 
+ 	if (list_empty(head))
+ 		return;
+ 
+ 	spin_lock(&free_vmap_area_lock);
++#if IS_ENABLED(CONFIG_AMLOGIC_LINUX_S_OPTIMIZE)
++	list_for_each_entry_safe(va, n, head, list) {
++#else
+ 	list_for_each_entry_safe(va, n, head, list)
++#endif
+ 		merge_or_add_vmap_area_augment(va,
+ 			&free_vmap_area_root, &free_vmap_area_list);
++#if IS_ENABLED(CONFIG_AMLOGIC_LINUX_S_OPTIMIZE)
++		if (++count >= 32) {
++			count = 0;
++			spin_unlock(&free_vmap_area_lock);
++			cond_resched();
++			spin_lock(&free_vmap_area_lock);
++		}
++	}
++#endif
+ 	spin_unlock(&free_vmap_area_lock);
+ }
+ 
 diff --git a/net/ipv4/inet_fragment.c b/net/ipv4/inet_fragment.c
 index d179a2c84222..16a3b348ec5e 100644
 --- a/net/ipv4/inet_fragment.c
@@ -724,5 +758,5 @@ index 91f000eef3ad..8ff2d61abcc4 100644
  early_initcall(init_security_keys_sysctls);
 +#endif
 -- 
-2.47.1
+2.46.0
 

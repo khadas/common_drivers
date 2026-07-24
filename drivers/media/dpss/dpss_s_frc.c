@@ -337,7 +337,7 @@ module_param_named(dpss_reset_ctrl, dpss_reset_ctrl, uint, 0664);
 unsigned int dpss_ds_ctrl = 2;
 module_param_named(dpss_ds_ctrl, dpss_ds_ctrl, uint, 0664);
 
-unsigned int dae_wrpt_full_num = DPSS_HW_LOOP_IN_OUT_BUF_NUB;
+unsigned int dae_wrpt_full_num = 3;  //DPSS_HW_LOOP_IN_OUT_BUF_NUB;
 module_param_named(dae_wrpt_full_num, dae_wrpt_full_num, uint, 0664);
 
 //extern void dpss_val_2_top(struct PRM_DPSS_TOP *prm_top, struct dpss_user_para_s *prm_user);

@@ -3634,31 +3634,32 @@ void dpss_buf_s_count_hd(bool hd, struct dpss_buf_sml_s *sml_i, struct dpss_ch_s
 	    roundup(sml_i->size_frc_inp_mbuf0, PAGE_SIZE);
 	sml_i->size_ts_frc_inp_mbuf1 =
 	    roundup(sml_i->size_frc_inp_mbuf1, PAGE_SIZE);
+	//sml_i->size_ts_frc_me_mbuf =
+	//    roundup(sml_i->size_frc_me_mbuf * DPSS_SML_NUB, PAGE_SIZE);
 	sml_i->size_ts_frc_me_mbuf =
-	    roundup(sml_i->size_frc_me_mbuf * DPSS_SML_NUB, PAGE_SIZE);
+	    roundup(sml_i->size_frc_me_mbuf * 3, PAGE_SIZE);
 	sml_i->size_ts_frc_me_nc_uni_mv =
-	    roundup(sml_i->size_frc_me_nc_uni_mv * 4, PAGE_SIZE);
+	    roundup(sml_i->size_frc_me_nc_uni_mv * 3, PAGE_SIZE); // 4
 	sml_i->size_ts_frc_me_cn_uni_mv =
-	    roundup(sml_i->size_frc_me_cn_uni_mv * 4, PAGE_SIZE);
+	    roundup(sml_i->size_frc_me_cn_uni_mv * 2, PAGE_SIZE); // 4
 	sml_i->size_ts_frc_me_pc_phs_mv =
-	    roundup(sml_i->size_frc_me_pc_phs_mv * 4, PAGE_SIZE);
+	    roundup(sml_i->size_frc_me_pc_phs_mv * 1, PAGE_SIZE); // 4
 	sml_i->size_ts_frc_logo_iir =
 	    roundup(sml_i->size_frc_logo_iir * 2, PAGE_SIZE);
 	sml_i->size_ts_frc_logo_ssc =
 	    roundup(sml_i->size_frc_logo_ssc * 2, PAGE_SIZE);
 	sml_i->size_ts_frc_blk_logo =
-	    roundup(sml_i->size_frc_blk_logo * DPSS_SML_NUB, PAGE_SIZE);
+	    roundup(sml_i->size_frc_blk_logo * 8, PAGE_SIZE);  // DPSS_SML_NUB
 	sml_i->size_ts_frc_pix_logo =
-	    roundup(sml_i->size_frc_pix_logo * DPSS_SML_NUB, PAGE_SIZE);
+	    roundup(sml_i->size_frc_pix_logo * 8, PAGE_SIZE);
 	sml_i->size_ts_frc_vp_mc_mv =
-	    roundup(sml_i->size_frc_vp_mc_mv * DPSS_SML_NUB, PAGE_SIZE);
+	    roundup(sml_i->size_frc_vp_mc_mv * 8, PAGE_SIZE);
 	sml_i->size_ts_frc_vp_mc_logo =
-	    roundup(sml_i->size_frc_vp_mc_logo * DPSS_SML_NUB, PAGE_SIZE);
+	    roundup(sml_i->size_frc_vp_mc_logo * 8, PAGE_SIZE);
 	sml_i->size_ts_frc_mero =
 	    roundup(sml_i->size_frc_mer0 * 8, PAGE_SIZE);
 
 	dbg_m1("\tsize_ts_frc_me_mbuf:0x%8x\n", sml_i->size_ts_frc_me_mbuf);
-	dbg_m1("\tsize_ts_ro1:0x%8x\n", sml_i->size_ts_ro1);
 	dbg_m1("\tsize_ts_frc_me_nc_uni_mv:0x%8x\n",
 	       sml_i->size_ts_frc_me_nc_uni_mv);
 	dbg_m1("\tsize_ts_frc_me_cn_uni_mv:0x%8x\n",

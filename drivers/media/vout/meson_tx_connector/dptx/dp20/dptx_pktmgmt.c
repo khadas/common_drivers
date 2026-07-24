@@ -39,7 +39,7 @@ void sdp_info_buffer_write(struct dptx_hw_common *hw_comm, u8 vc_id, u8 sel, u8 
 	dptx20_reg_write(hw_comm, CORE_LEVEL, reg, vc_id);
 
 	if (!data) {
-		if (sel <= 31) {
+		if (sel < DP_REG_BIT_WIDTH) {
 			reg = dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INFOFRAME_RATE);
 			val = dptx20_reg_read(hw_comm, CORE_LEVEL, reg);
 			val &= ~(1 << sel);
@@ -48,8 +48,8 @@ void sdp_info_buffer_write(struct dptx_hw_common *hw_comm, u8 vc_id, u8 sel, u8 
 			val = dptx20_reg_read(hw_comm, CORE_LEVEL, reg);
 			val &= ~(1 << sel);
 			dptx20_reg_write(hw_comm, CORE_LEVEL, reg, val);
-		} else if (sel >= 32 && sel < SDP_BUFFER_MAX_NUM) {
-			sel = sel - 32;
+		} else if (sel >= DP_REG_BIT_WIDTH && sel < SDP_BUFFER_MAX_NUM) {
+			sel = sel - DP_REG_BIT_WIDTH;
 			reg = dptx20_hw_calc_mst_reg(vc_id, TR_DPTX_SECX_INFOFRAME_RATE1);
 			val = dptx20_reg_read(hw_comm, CORE_LEVEL, reg);
 			val &= ~(1 << sel);
@@ -81,7 +81,7 @@ void sdp_info_buffer_write(struct dptx_hw_common *hw_comm, u8 vc_id, u8 sel, u8 
 		dptx20_reg_write(hw_comm, CORE_LEVEL, reg, data[i]);
 	}
 
-	if (sel <= 31) {
+	if (sel < DP_REG_BIT_WIDTH) {
 		reg = dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INFOFRAME_RATE);
 		val = dptx20_reg_read(hw_comm, CORE_LEVEL, reg);
 		val |= 1 << sel;
@@ -91,8 +91,8 @@ void sdp_info_buffer_write(struct dptx_hw_common *hw_comm, u8 vc_id, u8 sel, u8 
 		val = dptx20_reg_read(hw_comm, CORE_LEVEL, reg);
 		val |= 1 << sel;
 		dptx20_reg_write(hw_comm, CORE_LEVEL, reg, val);
-	} else if (sel >= 32 && sel < SDP_BUFFER_MAX_NUM) {
-		sel = sel - 32;
+	} else if (sel >= DP_REG_BIT_WIDTH && sel < SDP_BUFFER_MAX_NUM) {
+		sel = sel - DP_REG_BIT_WIDTH;
 		reg = dptx20_hw_calc_mst_reg(vc_id, TR_DPTX_SECX_INFOFRAME_RATE1);
 		val = dptx20_reg_read(hw_comm, CORE_LEVEL, reg);
 		val |= 1 << sel;
@@ -125,6 +125,55 @@ static int sdp_info_buffer_read(struct dptx_hw_common *hw_comm, u8 vc_id, u8 sel
 	return DP_INFOFRAME_TOTAL_SZ; /* fixed value */
 }
 
+static int sdp_infoframe_wrrd(struct dptx_hw_common *hw_comm, u8 vc_id, u8 wr,
+	enum infoframe_type info_type, u8 *body)
+{
+	u8 sel;
+
+	if (info_type < INFOFRAME_TYPE_VENDOR || info_type > INFOFRAME_TYPE_DRM) {
+		DPTX_ERROR("wrong infoframe type 0x%x\n", info_type);
+		return -1;
+	}
+
+	switch (info_type) {
+	case INFOFRAME_TYPE_VENDOR:
+		sel = 0;
+		break;
+	case INFOFRAME_TYPE_AVI:
+		sel = 1;
+		break;
+	case INFOFRAME_TYPE_SPD:
+		sel = 2;
+		break;
+	case INFOFRAME_TYPE_MPEG_SOURCE:
+		sel = 3;
+		break;
+	case INFOFRAME_TYPE_AUDIO:
+		sel = 4;
+		break;
+	case INFOFRAME_TYPE_NTSC_VBI:
+		sel = 5;
+		break;
+	case INFOFRAME_TYPE_DRM:
+	default:
+		sel = 6;
+		break;
+	}
+
+	if (wr) {
+		sdp_info_buffer_write(hw_comm, vc_id, sel, body);
+		return 0;
+	} else {
+		return sdp_info_buffer_read(hw_comm, vc_id, sel, body);
+	}
+}
+
+void dptx_hw_infoframe_send(struct dptx_hw_common *hw_comm, u8 vc_id,
+		enum infoframe_type info_type, u8 *body)
+{
+	sdp_infoframe_wrrd(hw_comm, vc_id, 1, info_type, body);
+}
+
 /*
  * Function: dptx_vsc_sdp_for_pixel_enc
  *
@@ -135,14 +184,12 @@ static int sdp_info_buffer_read(struct dptx_hw_common *hw_comm, u8 vc_id, u8 sel
  * refer to DP1.4 spec chapter2.2.5.6 for details
  */
 int dptx_vsc_pkt_for_pixel_enc(struct dptx_hw_common *hw_comm,
-	struct meson_tx_format_para *para, u8 sdp_sel)
+	struct meson_tx_format_para *para)
 {
 	u32 pix_enc  = 0;
 	u32 bit_depth = 0;
-	u8 vc_id = 0;
 	enum colorimetry_format color_mode = COLORIMETRY_FORMAT_MAX;
 	u8 bpc = 0;
-	unsigned long flags;
 	u8 data[DP_INFOFRAME_TOTAL_SZ] = {
 		[0] = 0x00, // Packet ID
 		[1] = 0x07, // Packet Type: VSC
@@ -238,82 +285,13 @@ int dptx_vsc_pkt_for_pixel_enc(struct dptx_hw_common *hw_comm,
 	data[20] = pix_enc;
 	data[21] = 0x80 | bit_depth;
 
-	vc_id = para->vc_id;
-
-	spin_lock_irqsave(&hw_comm->sdp_lock, flags);
-	if (hw_comm->sdp_buf)
-		memcpy(&hw_comm->sdp_buf->vc[vc_id].sdp[sdp_sel], data, sizeof(data));
-	dptx20_reg_write(hw_comm, CORE_LEVEL,
-		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INFOFRAME_SELECT), sdp_sel);
-	/* DB19~DB31 set 0 */
-	for (int i = 0; i < sizeof(data); i++) {
-		u32 reg = dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INFOFRAME_DATA);
-
-		dptx20_reg_write(hw_comm, CORE_LEVEL, reg, data[i]);
-	}
-	/* enable SDP */
-	dptx20_reg_write(hw_comm, CORE_LEVEL,
-		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SRCX_SECONDARY_STREAM_ENABLE), 0x1);
-	/* send every frame */
-	dptx20_reg_write(hw_comm, CORE_LEVEL,
-		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INFOFRAME_RATE), 1 << sdp_sel);
-	/* enable all packets */
-	dptx20_reg_write(hw_comm, CORE_LEVEL,
-		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INFOFRAME_ENABLE), 1 << sdp_sel);
-	spin_unlock_irqrestore(&hw_comm->sdp_lock, flags);
+	dptx_hw_infoframe_send(hw_comm, para->vc_id, INFOFRAME_TYPE_NTSC_VBI, data);
 
 	return 0;
 }
 
-static int sdp_infoframe_wrrd(struct dptx_hw_common *hw_comm, u8 vc_id, u8 wr,
-	enum infoframe_type info_type, u8 *body)
-{
-	u8 sel;
-
-	if (info_type < INFOFRAME_TYPE_VENDOR || info_type > INFOFRAME_TYPE_DRM) {
-		DPTX_ERROR("wrong infoframe type 0x%x\n", info_type);
-		return -1;
-	}
-
-	switch (info_type) {
-	case INFOFRAME_TYPE_VENDOR:
-		sel = 0;
-		break;
-	case INFOFRAME_TYPE_AVI:
-		sel = 1;
-		break;
-	case INFOFRAME_TYPE_SPD:
-		sel = 2;
-		break;
-	case INFOFRAME_TYPE_MPEG_SOURCE:
-		sel = 3;
-		break;
-	case INFOFRAME_TYPE_AUDIO:
-		sel = 4;
-		break;
-	case INFOFRAME_TYPE_NTSC_VBI:
-		sel = 5;
-		break;
-	case INFOFRAME_TYPE_DRM:
-	default:
-		sel = 6;
-		break;
-	}
-
-	if (wr) {
-		sdp_info_buffer_write(hw_comm, vc_id, sel, body);
-		return 0;
-	} else {
-		return sdp_info_buffer_read(hw_comm, vc_id, sel, body);
-	}
-}
-
-void dptx_hw_infoframe_send(struct dptx_hw_common *hw_comm, u8 vc_id, u16 info_type, u8 *body)
-{
-	sdp_infoframe_wrrd(hw_comm, vc_id, 1, info_type, body);
-}
-
-int dptx_hw_infoframe_raw_get(struct dptx_hw_common *hw_comm, u8 vc_id, u16 info_type, u8 *body)
+int dptx_hw_infoframe_raw_get(struct dptx_hw_common *hw_comm, u8 vc_id,
+		enum infoframe_type info_type, u8 *body)
 {
 	return sdp_infoframe_wrrd(hw_comm, vc_id, 0, info_type, body);
 }

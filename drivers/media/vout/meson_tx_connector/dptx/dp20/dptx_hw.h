@@ -8,6 +8,7 @@
 
 #include <linux/amlogic/media/vout/meson_tx_connector/dptx_common/dptx_hw_common.h>
 #include <linux/completion.h>
+#include "cea861.h"
 
 enum hw_io_type {
 	TOP_LEVEL,
@@ -34,6 +35,7 @@ struct dptx20_hw {
 #define to_dptx20_hw(x) container_of(x, struct dptx20_hw, hw_comm)
 
 #define DP_AUX_XFER_TIMEOUT 50 /* unit: ms */
+#define DP_REG_BIT_WIDTH    32
 
 /* aux transmitter status */
 enum dptx_aux_status_t {
@@ -98,12 +100,14 @@ void dptx_isr_enable(struct dptx_hw_common *tx_comm, u32 flags);
 
 void dptx_hw_get_mnvid_clock(struct dptx_hw_common *hw_comm, u8 video_num,
 	u32 *pixel_clock, u32 *link_clock);
-void dptx_hw_infoframe_send(struct dptx_hw_common *hw_comm, u8 vc_id, u16 info_type, u8 *body);
-int dptx_hw_infoframe_raw_get(struct dptx_hw_common *hw_comm, u8 vc_id, u16 info_type, u8 *body);
+void dptx_hw_infoframe_send(struct dptx_hw_common *hw_comm, u8 vc_id,
+		enum infoframe_type info_type, u8 *body);
+int dptx_hw_infoframe_raw_get(struct dptx_hw_common *hw_comm, u8 vc_id,
+		enum infoframe_type info_type, u8 *body);
 int dptx_avi_infoframe_config(struct dptx_hw_common *tx_comm, u32 avi_cmd, u8 val);
 
 void dptx_dump_infoframe_packets(struct dptx_hw_common *hw_comm, u8 vc_id);
 int dptx_vsc_pkt_for_pixel_enc(struct dptx_hw_common *hw_comm,
-	struct meson_tx_format_para *para, u8 sdp_sel);
+	struct meson_tx_format_para *para);
 void sdp_info_buffer_write(struct dptx_hw_common *hw_comm, u8 vc_id, u8 sel, u8 *data);
 #endif

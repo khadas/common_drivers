@@ -5029,6 +5029,38 @@ int dpss_frc_get_video_latency_new(u32 input_fps, u32 output_fps)
 }
 EXPORT_SYMBOL(dpss_frc_get_video_latency_new);
 
+//dpss_frc_get_video_latency_new1 used for tunnel avsync strategy called by videodisplay
+int dpss_frc_get_video_latency_new1(u32 input_fps, u32 output_fps)
+{
+	struct dpss_frc_fw_data_s *pfw_data;
+	struct dpss_frc_top_type_s *frc_top;
+	int delay_time = -1, delta_ms = 0;/*ms*/
+
+	pfw_data = (struct dpss_frc_fw_data_s *)dpss_get_fw_data();
+	if (!pfw_data)
+		return -1;
+	frc_top = &pfw_data->frc_top_type;
+
+	if (frc_top->memc_enable != 1) {
+		delay_time = 0;
+		// dbg_f2("delay_time=0, memc_enable:%d", frc_top->memc_enable);
+	} else if (input_fps != 0 && output_fps != 0) {
+		delta_ms = get_delta_ms(input_fps, output_fps);
+		//delay_time = (20 * 100 * 100 / frm_rate) / 100 +
+		//		(5 * 100 * 100 / output_fps) / 100;
+		delay_time = (20 * 100 * 100 / input_fps) / 100 +
+				(15 * 100 * 100 / output_fps) / 100; // rdma_8buf
+		delay_time += delta_ms;
+	} else {
+		delay_time = 50;
+	}
+
+	dbg_f2("delay_time = %dms delta_ms:%d input_hz:%d vout_hz:%d\n",
+		 delay_time, delta_ms, input_fps, output_fps);
+	return delay_time;
+}
+EXPORT_SYMBOL(dpss_frc_get_video_latency_new1);
+
 int dpss_frc_tell_alg_vendor(u8 vendor_info)
 {
 	struct dpss_frc_fw_data_s *pfw_data;

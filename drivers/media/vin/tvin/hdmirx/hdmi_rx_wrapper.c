@@ -333,6 +333,7 @@ void hdmirx_phy_var_init(void)
 			rx_info.aml_phy_21.eq_stg2 = 0x8;
 			rx_info.aml_phy_21.eq_pole = 0x8;
 			rx_info.aml_phy_21.buf_gain = 0x8;
+			rx_info.aml_phy_21.long_cable_tap1_th = 5;
 			rx_info.aml_phy_21.cdr_fr_en = 0;//0x1f4
 			if (rx_info.phy_ver == PHY_VER_T6X)
 				rx_info.aml_phy_21.eq_hold = 0x4;
@@ -3663,6 +3664,7 @@ void rx_get_global_variable(const char *buf)
 	pr_var(rx_info.aml_phy_21.eq_stg2, i++);
 	pr_var(rx_info.aml_phy_21.eq_pole, i++);
 	pr_var(rx_info.aml_phy_21.buf_gain, i++);
+	pr_var(rx_info.aml_phy_21.long_cable_tap1_th, i++);
 	pr_var(rx_info.aml_phy_21.cdr_fr_en, i++);
 	pr_var(rx_info.aml_phy_21.eq_hold, i++);
 	pr_var(rx_info.aml_phy_21.eq_retry, i++);
@@ -4335,6 +4337,9 @@ int rx_set_global_variable(const char *buf, int size)
 	if (set_pr_var(tmpbuf, var_to_str(rx_info.aml_phy_21.buf_gain),
 		&rx_info.aml_phy_21.buf_gain, value))
 		return pr_var(rx_info.aml_phy_21.buf_gain, index);
+	if (set_pr_var(tmpbuf, var_to_str(rx_info.aml_phy_21.long_cable_tap1_th),
+		&rx_info.aml_phy_21.long_cable_tap1_th, value))
+		return pr_var(rx_info.aml_phy_21.long_cable_tap1_th, index);
 	if (set_pr_var(tmpbuf, var_to_str(rx_info.aml_phy_21.cdr_fr_en),
 		&rx_info.aml_phy_21.cdr_fr_en, value))
 		return pr_var(rx_info.aml_phy_21.cdr_fr_en, index);

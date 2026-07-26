@@ -514,6 +514,8 @@ struct rx_aml_phy {
 	int eye_height_min;
 	int tap0_err_check_en;
 	int buf_gain;
+	/* FRL 8G4L long-cable patch: DFE tap1 threshold */
+	int long_cable_tap1_th;
 	/* bit[3:0]:pll bw,bit[4:7]:phy bw, bit'8 enable bit */
 	u32 force_bw;
 	int eq_sslms_en;

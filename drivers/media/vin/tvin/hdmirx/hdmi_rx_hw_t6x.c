@@ -2044,6 +2044,74 @@ void rx_21_dfe_en_t6x(u8 port)
 		rx_pr("dfe en\n");
 }
 
+/*
+ * FRL 8G4L long-cable patch:
+ * If any lane reports EQ boost1 saturated (== 31) and DFE tap1 > threshold,
+ * treat the cable as long/lossy and update the 2.1 PHY AFE settings from
+ * rx_info.aml_phy_21.eq_stg2 / eq_pole / buf_gain (only when < 8):
+ *   eq_stg2 -> BUF_BST  [30:28]
+ *   buf_gain -> BUF_GAIN [26:24]
+ *   eq_pole  -> LEQ_POLE [22:20]
+ */
+static void rx_21_8g_long_cable_patch_t6x(u8 port)
+{
+	u32 eq_boost0, eq_boost1, eq_boost2, eq_boost3;
+	u32 tap1_0, tap1_1, tap1_2, tap1_3;
+	u32 data32, new_val;
+	u32 tap1_th = rx_info.aml_phy_21.long_cable_tap1_th;
+	bool long_cable = false;
+
+	if (rx[port].var.frl_rate != FRL_8G_4LANE)
+		return;
+
+	rx_21_eq_get_val_t6x(&eq_boost0, &eq_boost1, &eq_boost2, &eq_boost3, port);
+
+	/* DFE tap1 status: MUX_DFE_OFST_EYE = 0x1 */
+	hdmirx_wr_bits_amlphy_t6x(T6X_HDMIRX21PHY_DCHD_CDR, MUX_EYE_EN, 0x0, port);
+	hdmirx_wr_bits_amlphy_t6x(T6X_HDMIRX21PHY_DCHD_EQ, MUX_BLOCK_SEL, 0x0, port);
+	hdmirx_wr_bits_amlphy_t6x(T6X_HDMIRX21PHY_DCHD_CDR, MUX_DFE_OFST_EYE, 0x1, port);
+	usleep_range(100, 110);
+	data32 = hdmirx_rd_amlphy_t6x(T6X_HDMIRX21PHY_DCH_STAT, port);
+	tap1_0 = data32 & 0x3f;
+	tap1_1 = (data32 >> 8) & 0x3f;
+	tap1_2 = (data32 >> 16) & 0x3f;
+	tap1_3 = (data32 >> 24) & 0x3f;
+
+	if ((eq_boost0 == 31 && tap1_0 > tap1_th) &&
+	    (eq_boost1 == 31 && tap1_1 > tap1_th) &&
+	    (eq_boost2 == 31 && tap1_2 > tap1_th) &&
+	    (eq_boost3 == 31 && tap1_3 > tap1_th))
+		long_cable = true;
+
+	if (log_level & PHY_LOG)
+		rx_pr("long-cable:th=%d, eq_boost1=[%d,%d,%d,%d], tap1=[%d,%d,%d,%d]\n",
+		      tap1_th, eq_boost0, eq_boost1, eq_boost2, eq_boost3,
+		      tap1_0, tap1_1, tap1_2, tap1_3);
+
+	if (long_cable) {
+		new_val = hdmirx_rd_amlphy_t6x(T6X_HDMIRX21PHY_DCHA_AFE, port);
+
+		/*
+		 * value == 8 means use the long-cable patch defaults
+		 * encoded in 0x7070ffff:
+		 *   eq_stg2=8 -> BUF_BST  = 7 ([30:28])
+		 *   buf_gain=8 -> BUF_GAIN = 0 ([26:24])
+		 *   eq_pole=8  -> LEQ_POLE = 7 ([22:20])
+		 * value < 8 is already applied by the normal param path,
+		 * so keep it unchanged here.
+		 */
+		if (rx_info.aml_phy_21.eq_stg2 == 8)
+			new_val = (new_val & ~(0x7 << 28)) | (0x7 << 28);
+		if (rx_info.aml_phy_21.buf_gain == 8)
+			new_val = (new_val & ~(0x7 << 24)) | (0x0 << 24);
+		if (rx_info.aml_phy_21.eq_pole == 8)
+			new_val = (new_val & ~(0x7 << 20)) | (0x7 << 20);
+
+		hdmirx_wr_amlphy_t6x(T6X_HDMIRX21PHY_DCHA_AFE, new_val, port);
+		rx_pr("port %d FRL 8G4L long cable patch: DCHA_AFE=0x%08x\n", port, new_val);
+	}
+}
+
 static int convert_signed_value(u32 raw_val, u8 sign_bit_idx)
 {
 	u32 sign_mask = 1 << sign_bit_idx;
@@ -2188,6 +2256,8 @@ void rx_21_eq_cfg_t6x(int f_rate, u8 port)
 	rx_21_eq_retry_t6x(port);
 	if (rx_info.aml_phy_21.dfe_en)
 		rx_21_dfe_en_t6x(port);
+	//usleep_range(5000, 5100);
+	rx_21_8g_long_cable_patch_t6x(port);
 	if (rx[port].var.frl_rate == FRL_10G_4LANE &&
 		rx_info.aml_phy_21.eq_adp_chk_en)
 		rx_21_eq_adjust(port);

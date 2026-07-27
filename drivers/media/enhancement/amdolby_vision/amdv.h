@@ -1114,6 +1114,8 @@ extern u32 rgb2yuv_offset1;
 extern u32 rgb2yuv_offset2;
 extern u32 postblend_w;
 extern u32 postblend_h;
+extern bool update_pq_from_tool;
+extern struct work_struct dv_read_work;
 /************/
 extern enum signal_format_enum g_dst_format;
 

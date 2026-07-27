@@ -47,6 +47,7 @@
 #include <linux/amlogic/iomap.h>
 #include <linux/poll.h>
 #include <linux/workqueue.h>
+#include <linux/interrupt.h>
 #include "amdv.h"
 #include "amdv_regs_s5.h"
 #include "amdv_regs_hw5.h"
@@ -676,6 +677,12 @@ bool device_disable_pd;
 bool ignore_gd_over_vsif = true;/*hdmi case103,ko hard code backlt_ctrl_md to 0 in set_vsif_params*/
 
 u16 cur_render_vf_backlight = 0xFFFF;
+struct work_struct dv_read_work;
+
+void dv_read_file_work(struct work_struct *work)
+{
+	load_dv_pq_config_data("dv_config.bin", "Amlogic_dv.cfg");
+}
 
 bool is_aml_gxm(void)
 {
@@ -17612,6 +17619,7 @@ static const char *amdolby_vision_debug_usage_str = {
 	"echo postblend_w value > /sys/class/amdolby_vision/debug;\n"
 	"echo postblend_h value > /sys/class/amdolby_vision/debug;\n"
 	"echo alloc_mem value > /sys/class/amdolby_vision/debug;\n"
+	"echo update_pq_from_tool value > /sys/class/amdolby_vision/debug;\n"
 };
 
 static ssize_t  amdolby_vision_debug_show
@@ -18234,10 +18242,14 @@ static ssize_t amdolby_vision_debug_store
 			amdv_mem_alloc_control(module_amdv, 1);
 		else
 			amdv_mem_alloc_control(module_amdv, 0);
+	} else if (!strcmp(parm[0], "update_pq_from_tool")) {
+		if (kstrtoul(parm[1], 10, &val) < 0)
+			return -EINVAL;
+		update_pq_from_tool = val;
+		pr_info("set update_pq_from_tool %d\n", update_pq_from_tool);
 	} else {
 		pr_info("unsupport cmd\n");
 	}
-
 	kfree(buf_orig);
 	return count;
 }
@@ -20603,6 +20615,7 @@ static int amdolby_vision_probe(struct platform_device *pdev)
 		dma_lut_init();
 	if (is_aml_t6w() || is_aml_t6x())
 		init_prm_dolby(NULL);
+	INIT_WORK(&dv_read_work, dv_read_file_work);
 	return 0;
 
 fail_create_device:
@@ -20759,6 +20772,7 @@ static void amdolby_vision_remove(struct platform_device *pdev)
 	cdev_del(&devp->cdev);
 	class_destroy(devp->clsp);
 	unregister_chrdev_region(devp->devno, 1);
+	cancel_work_sync(&dv_read_work);
 	pr_d_log(1, "amdv remove\n");
 	return;
 }

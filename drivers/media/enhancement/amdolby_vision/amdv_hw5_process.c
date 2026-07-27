@@ -58,6 +58,8 @@ u32 hw5_reg_from_file;
 
 u32 force_update_top2 = true;/*must update DOLBY5_CORE2_REG_BASE0+2,3,4*/
 
+bool update_pq_from_tool;
+
 struct dv5_top1_vd_info top1_vd_info;
 struct vframe_s *vf_tmp;
 static u32 last_vf_valid_crc_top1;
@@ -3631,6 +3633,11 @@ int amdolby_vision_process_hw5(struct vframe_s *vf_top1,
 	if (!amdv_check_mem() && (vf_top1 || vf_top2)) {
 		pr_dv_dbg("amdv no mem!\n");
 		return -1;
+	}
+
+	if (update_pq_from_tool) {
+		update_pq_from_tool = false;
+		schedule_work(&dv_read_work);
 	}
 
 	if (is_amdv_dpss_path()) {

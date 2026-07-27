@@ -1784,6 +1784,14 @@
 			&tdm_d6_pins
 			&tdmb_clk_pins>;
 	pinctrl-1 = <&tdmout_b_gpio>;
+	/*
+	 * 0: tdmout_a;
+	 * 1: tdmout_b;
+	 * 2: tdmout_c;
+	 * 3: spdifout;
+	 * 4: spdifout_b;
+	 */
+	samesource_sel = <3>;
 	Channel_Mask {
 		/*i2s has 4 pins, 8channel, mux output*/
 		Spdif_samesource_Channel_Mask = "i2s_0/1";

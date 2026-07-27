@@ -668,7 +668,7 @@ static int aml_card_hw_params(struct snd_pcm_substream *substream,
 		mclk_fs = priv->mclk_fs;
 	else if (dai_props->mclk_fs)
 		mclk_fs = dai_props->mclk_fs;
-
+	mclk = mclk_fs *  params_rate(params);
 	if (mclk_fs) {
 		for_each_rtd_codec_dais(rtd, i, sdai) {
 			ret = snd_soc_dai_set_sysclk(sdai, 0, mclk, SND_SOC_CLOCK_IN);

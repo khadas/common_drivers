@@ -305,8 +305,7 @@
 		interrupt-names = "audio_exception64";
 
 		aml-audio-card,dai-link@0 {
-			format = "i2s";
-			mclk-fs = <256>;
+			format = "dsp_b";
 			//continuous-clock;
 			//bitclock-inversion;
 			//frame-inversion;
@@ -327,8 +326,8 @@
 				dai-tdm-slot-rx-mask =
 							<1 1>;
 				dai-tdm-slot-num = <2>;
-				dai-tdm-slot-width = <32>;
-				system-clock-frequency = <12288000>;
+				dai-tdm-slot-width = <16>;
+				system-clock-frequency = <256000>;
 			};
 			tdmacodec: codec {
 				sound-dai = <&es8939_10 &dummy_codec>;
@@ -1284,11 +1283,20 @@
 };
 
 &tdma {
-	pinctrl-names = "tdm_pins";
+	pinctrl-names = "tdm_pins","tdm_gpio","switch_tdm_pins";
 	pinctrl-0 = <&bt_pcm_gpio_x_pins
 		&tdm_d0_pins
 		&tdm_d1_pins
 		&tdma_clk_pins>;
+	pinctrl-1 = <&bt_gpio_x_pins>;
+	pinctrl-2 = <&tdm_d6_pins>;
+	clocks = <&clkaudio CLKID_AUDIO_MCLK_A
+				&clkc CLKID_HIFI_PLL
+				&clkc CLKID_HIFI1_PLL
+				&clkaudio CLKID_AUDIO_MCLK_B>;
+	clock-names = "mclk", "clk_srcpll", "clk_src_cd", "switch_mclk";
+	switch_clk_sel = <1>;
+	dynamic_format = <1>;
 	/*
 	 * 0: tdmout_a;
 	 * 1: tdmout_b;
@@ -1310,7 +1318,7 @@
 	tdm_d1_pins: tdm_d1_pin {
 		mux {
 			groups = "tdm_d1";
-			function = "tdmina_lane1";
+			function = "tdmina_lane0";
 		};
 	};
 
@@ -1941,7 +1949,6 @@
 			&tdm_d2_pins
 			&tdm_d3_pins
 			&tdm_d5_pins
-			&tdm_d6_pins
 			&tdmb_clk_pins>;
 	pinctrl-1 = <&tdmout_b_gpio>;
 };

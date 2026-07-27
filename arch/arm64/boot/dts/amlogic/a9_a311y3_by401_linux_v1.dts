@@ -296,9 +296,9 @@
 	auge_sound {
 		compatible = "amlogic, auge-sound-card";
 		aml-audio-card,name = "AML-AUGESOUND";
-		/* headphone insert det */
-		hp-det-gpios = <&gpiod 10 GPIO_ACTIVE_HIGH>;
-	//	interrupts = <GIC_SPI 149 IRQ_TYPE_EDGE_RISING>;
+		/* headset (headphone + mic) insert det */
+		hs-det-gpios = <&gpiod 10 GPIO_ACTIVE_HIGH>;
+	//	interrupts = <GIC_SPI 91 IRQ_TYPE_EDGE_RISING>;
 	//	interrupt-names = "audio_exception64";
 
 		aml-audio-card,dai-link@0 {
@@ -1899,6 +1899,11 @@
 			&tdm_d6_pins
 			&tdmb_clk_pins>;
 	pinctrl-1 = <&tdmout_b_gpio>;
+	samesource_sel = <3>;
+	Channel_Mask {
+		/*i2s has 4 pins, 8channel, mux output*/
+		Spdif_samesource_Channel_Mask = "i2s_2/3";
+	};
 };
 
 &pdma {
@@ -1912,4 +1917,13 @@
 			"spdif_pins_mute";
 		pinctrl-0 = <&spdifout_a>;
 		pinctrl-1 = <&spdifout_a_mute>;
+		/*
+		 * 0: tdmout_a;
+		 * 1: tdmout_b;
+		 * 2: tdmout_c;
+		 * 3: spdifout;
+		 * 4: spdifout_b;
+		 * 5: earc;
+		 */
+		samesource_sel = <5>;
 };

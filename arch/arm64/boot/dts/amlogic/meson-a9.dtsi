@@ -5031,6 +5031,12 @@
 				 <AML_PINMUX(AMLOGIC_GPIO_X, 9, 1)>,
 				 <AML_PINMUX(AMLOGIC_GPIO_X, 10, 1)>;
 		};
+		bt_gpio_x_pins: group-bt-gpio-pins {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_X, 7, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_X, 8, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_X, 9, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_X, 10, 0)>;
+		};
 	};
 };
 

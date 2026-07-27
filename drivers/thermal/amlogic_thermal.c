@@ -11,6 +11,7 @@
 #include <linux/of.h>
 #include <linux/of_address.h>
 #include <linux/platform_device.h>
+#include <linux/amlogic/arm-smccc.h>
 #include <linux/regmap.h>
 #include <linux/thermal.h>
 #include "cpucore_cooling.h"
@@ -65,7 +66,8 @@
 
 #define TSENSOR_CALIB_OFFSET	1
 #define TSENSOR_CALIB_SHIFT	4
-#define TSENSOR_HW_RESET_VALUE	110000
+#define TSENSOR_HW_RESET_DEFAULT_TEMP	110000
+#define SM_THERMAL_CALIB_READ	0x82000047
 
 /**
  * struct amlogic_thermal_soc_calib_data
@@ -88,12 +90,15 @@ struct amlogic_thermal_soc_calib_data {
  * @u_efuse_off: register offset to read fused calibration value
  * @calibration_parameters: calibration parameters structure pointer
  * @regmap_config: regmap config for the device
+ * @use_sm: read data from secure monitor instead of efuse
  * This structure is required for configuration of amlogic thermal driver.
  */
 struct amlogic_thermal_data {
 	int u_efuse_off;
 	const struct amlogic_thermal_soc_calib_data *calibration_parameters;
 	const struct regmap_config *regmap_config;
+	bool use_sm;
+	bool has_sysclk;
 };
 
 struct amlogic_thermal {
@@ -102,9 +107,11 @@ struct amlogic_thermal {
 	struct regmap *regmap;
 	struct regmap *sec_ao_map;
 	struct clk *clk;
+	struct clk *sysclk;
 	struct thermal_zone_device *tzd;
 	u32 trim_info;
-	u32 reset_temp;
+	u32 temp_code;
+	u32 tsensor_id;
 };
 
 /*
@@ -117,7 +124,7 @@ static int amlogic_thermal_code_to_millicelsius(struct amlogic_thermal *pdata,
 	const struct amlogic_thermal_soc_calib_data *param =
 					pdata->data->calibration_parameters;
 	int temp;
-	s64 factor, Uptat, uefuse;
+	s64 factor, uptat, uefuse;
 
 	uefuse = pdata->trim_info & TSENSOR_TRIM_SIGN_MASK ?
 			     ~(pdata->trim_info & TSENSOR_TRIM_TEMP_MASK) + 1 :
@@ -126,18 +133,22 @@ static int amlogic_thermal_code_to_millicelsius(struct amlogic_thermal *pdata,
 	factor = (s64)param->n * temp_code;
 	factor = div_s64(factor, 100);
 
-	Uptat = (s64)temp_code * param->m;
-	Uptat = div_s64(Uptat, 100);
-	Uptat = Uptat * BIT(16);
-	Uptat = div_s64(Uptat, BIT(16) + factor);
+	uptat = (s64)temp_code * param->m;
+	uptat = div_s64(uptat, 100);
+	uptat = uptat * BIT(16);
+	uptat = div_s64(uptat, BIT(16) + factor);
 
-	temp = (Uptat + uefuse) * param->A;
+	temp = (uptat + uefuse) * param->A;
 	temp = div_s64(temp, BIT(16));
 	temp = (temp - param->B) * 100;
 
 	return temp;
 }
 
+/*
+ * Calculate a temperature code from a temperature value .
+ * The unit of the temperature is degree milliCelsius.
+ */
 static u32 amlogic_thermal_millicelsius_to_code(struct amlogic_thermal *pdata, int millicelsius)
 {
 	const struct amlogic_thermal_soc_calib_data *param =
@@ -152,38 +163,29 @@ static u32 amlogic_thermal_millicelsius_to_code(struct amlogic_thermal *pdata, i
 	factor = param->B + div_s64(millicelsius, 100);
 	factor = BIT(16) * factor;
 	factor = div_s64(factor, param->A);
-	factor = factor - (uefuse & TSENSOR_TRIM_TEMP_MASK);
+	factor = factor - uefuse;
 
 	uptat = param->n * factor;
 	uptat = div_s64(uptat, BIT(16));
 	uptat = param->m - uptat;
 
 	factor = factor * 100;
-	factor = div_s64(factor, uptat);
+	if (!uptat)
+		factor = TSENSOR_TEMP_MASK << 0x4;
+	else
+		factor = div_s64(factor, uptat);
 
 	temp_code = ((factor >> 0x4) & TSENSOR_TEMP_MASK) + TSENSOR_TEMP_CAL;
 
 	return temp_code;
 }
 
-static int amlogic_thermal_initialize(struct amlogic_thermal *pdata)
+static void amlogic_tsensor_setup_hw_reset(struct amlogic_thermal *data)
 {
-	int ret = 0;
-	int ver;
-
-	regmap_read(pdata->sec_ao_map, pdata->data->u_efuse_off,
-		    &pdata->trim_info);
-
-	ver = TSENSOR_TRIM_VERSION(pdata->trim_info);
-
-	if ((ver & TSENSOR_TRIM_CALIB_VALID_MASK) == 0) {
-		ret = -EINVAL;
-		dev_err(&pdata->pdev->dev,
-			"tsensor thermal calibration not supported: 0x%x!\n",
-			ver);
-	}
-
-	return ret;
+	regmap_update_bits(data->regmap, TSENSOR_CFG_REG2, TSENSOR_CFG_REG2_REBOOT_CODE,
+			   data->temp_code << 0x4);
+	regmap_update_bits(data->regmap, TSENSOR_CFG_REG2,
+			   TSENSOR_CFG_REG2_ENABLE, TSENSOR_CFG_REG2_ENABLE);
 }
 
 static int amlogic_thermal_enable(struct amlogic_thermal *data)
@@ -207,17 +209,6 @@ static void amlogic_thermal_disable(struct amlogic_thermal *data)
 	clk_disable_unprepare(data->clk);
 }
 
-static void amlogic_tsensor_hw_reset(struct amlogic_thermal *data)
-{
-	u32 temp_code;
-
-	temp_code = amlogic_thermal_millicelsius_to_code(data, data->reset_temp);
-	regmap_update_bits(data->regmap, TSENSOR_CFG_REG2, TSENSOR_CFG_REG2_REBOOT_CODE,
-			   temp_code << 0x4);
-	regmap_update_bits(data->regmap, TSENSOR_CFG_REG2,
-			   TSENSOR_CFG_REG2_ENABLE, TSENSOR_CFG_REG2_ENABLE);
-}
-
 static int amlogic_thermal_get_temp(struct thermal_zone_device *tz, int *temp)
 {
 	unsigned int tval;
@@ -230,6 +221,70 @@ static int amlogic_thermal_get_temp(struct thermal_zone_device *tz, int *temp)
 	*temp =
 	   amlogic_thermal_code_to_millicelsius(pdata,
 						tval & TSENSOR_READ_TEMP_MASK);
+
+	return 0;
+}
+
+static int meson_sm_get_thermal_calib(u32 *trim_info, u32 tsensor_id)
+{
+	struct arm_smccc_res res;
+
+	arm_smccc_smc(SM_THERMAL_CALIB_READ, tsensor_id, 0, 0, 0, 0, 0, 0, &res);
+
+	*trim_info = res.a0;
+
+	return 0;
+}
+
+static int amlogic_thermal_probe_sm(struct platform_device *pdev,
+				    struct amlogic_thermal *pdata)
+{
+	struct device *dev = &pdev->dev;
+	struct of_phandle_args ph_args;
+	int ret;
+
+	ret = of_parse_phandle_with_fixed_args(pdev->dev.of_node,
+					       "amlogic,secure-monitor",
+					       1, 0, &ph_args);
+	if (ret)
+		return ret;
+
+	if (!ph_args.np) {
+		dev_err(dev, "Failed to parse secure monitor phandle\n");
+		return -ENODEV;
+	}
+	of_node_put(ph_args.np);
+	pdata->tsensor_id = ph_args.args[0];
+
+	return meson_sm_get_thermal_calib(&pdata->trim_info,
+					  pdata->tsensor_id);
+}
+
+static int amlogic_thermal_probe_syscon(struct platform_device *pdev,
+					struct amlogic_thermal *pdata)
+{
+	struct device *dev = &pdev->dev;
+	int ver;
+
+	pdata->sec_ao_map =
+		syscon_regmap_lookup_by_phandle(pdev->dev.of_node,
+						"amlogic,ao-secure");
+	if (IS_ERR(pdata->sec_ao_map)) {
+		dev_err(dev, "syscon regmap lookup failed.\n");
+		return PTR_ERR(pdata->sec_ao_map);
+	}
+
+	regmap_read(pdata->sec_ao_map, pdata->data->u_efuse_off,
+		    &pdata->trim_info);
+
+	ver = TSENSOR_TRIM_VERSION(pdata->trim_info);
+
+	if ((ver & TSENSOR_TRIM_CALIB_VALID_MASK) == 0) {
+		dev_err(&pdata->pdev->dev,
+			"tsensor thermal calibration not supported: 0x%x!\n",
+			ver);
+		return -EINVAL;
+	}
 
 	return 0;
 }
@@ -277,28 +332,17 @@ static const struct amlogic_thermal_data amlogic_thermal_a1_cpu_param = {
 	.regmap_config = &amlogic_thermal_regmap_config_g12a,
 };
 
-static const struct amlogic_thermal_data amlogic_thermal_a9_cpu_param = {
-	.u_efuse_off = 0x0,
-	.calibration_parameters = &amlogic_thermal_a9,
-	.regmap_config = &amlogic_thermal_regmap_config_g12a,
+static const struct amlogic_thermal_data amlogic_thermal_a9_param = {
+	.use_sm			= true,
+	.has_sysclk		= true,
+	.calibration_parameters	= &amlogic_thermal_a9,
+	.regmap_config		= &amlogic_thermal_regmap_config_g12a,
 };
 
-static const struct amlogic_thermal_data amlogic_thermal_a9_core_param = {
-	.u_efuse_off = 0x4,
-	.calibration_parameters = &amlogic_thermal_a9,
-	.regmap_config = &amlogic_thermal_regmap_config_g12a,
-};
-
-static const struct amlogic_thermal_data amlogic_thermal_a9_pll_param = {
-	.u_efuse_off = 0x8,
-	.calibration_parameters = &amlogic_thermal_a9,
-	.regmap_config = &amlogic_thermal_regmap_config_g12a,
-};
-
-static const struct amlogic_thermal_data amlogic_thermal_a9_dos_param = {
-	.u_efuse_off = 0xc,
-	.calibration_parameters = &amlogic_thermal_a9,
-	.regmap_config = &amlogic_thermal_regmap_config_g12a,
+static const struct amlogic_thermal_data amlogic_thermal_t7_param = {
+	.use_sm			= true,
+	.calibration_parameters	= &amlogic_thermal_g12a,
+	.regmap_config		= &amlogic_thermal_regmap_config_g12a,
 };
 
 static const struct of_device_id of_amlogic_thermal_match[] = {
@@ -315,20 +359,12 @@ static const struct of_device_id of_amlogic_thermal_match[] = {
 		.data = &amlogic_thermal_a1_cpu_param,
 	},
 	{
-		.compatible = "amlogic,a9-cpu-thermal",
-		.data = &amlogic_thermal_a9_cpu_param,
+		.compatible = "amlogic,a9-thermal",
+		.data = &amlogic_thermal_a9_param,
 	},
 	{
-		.compatible = "amlogic,a9-core-thermal",
-		.data = &amlogic_thermal_a9_core_param,
-	},
-	{
-		.compatible = "amlogic,a9-pll-thermal",
-		.data = &amlogic_thermal_a9_pll_param,
-	},
-	{
-		.compatible = "amlogic,a9-dos-thermal",
-		.data = &amlogic_thermal_a9_dos_param,
+		.compatible = "amlogic,t7-thermal",
+		.data = &amlogic_thermal_t7_param,
 	},
 	{ /* sentinel */ }
 };
@@ -340,6 +376,7 @@ static int amlogic_thermal_probe(struct platform_device *pdev)
 	struct device *dev = &pdev->dev;
 	void __iomem *base;
 	int ret;
+	u32 reset_temp;
 
 	pdata = devm_kzalloc(dev, sizeof(*pdata), GFP_KERNEL);
 	if (!pdata)
@@ -358,22 +395,30 @@ static int amlogic_thermal_probe(struct platform_device *pdev)
 	if (IS_ERR(pdata->regmap))
 		return PTR_ERR(pdata->regmap);
 
-	pdata->clk = devm_clk_get(dev, NULL);
-	if (IS_ERR(pdata->clk))
-		return dev_err_probe(dev, PTR_ERR(pdata->clk), "failed to get clock\n");
-
-	pdata->sec_ao_map = syscon_regmap_lookup_by_phandle
-		(pdev->dev.of_node, "amlogic,ao-secure");
-	if (IS_ERR(pdata->sec_ao_map)) {
-		dev_err(dev, "syscon regmap lookup failed.\n");
-		return PTR_ERR(pdata->sec_ao_map);
+	if (pdata->data->has_sysclk) {
+		pdata->clk = devm_clk_get(dev, "core");
+		if (IS_ERR(pdata->clk))
+			return dev_err_probe(dev, PTR_ERR(pdata->clk), "failed to get core clk\n");
+		pdata->sysclk = devm_clk_get_enabled(dev, "pclk");
+		if (IS_ERR(pdata->sysclk))
+			return dev_err_probe(dev, PTR_ERR(pdata->sysclk), "failed to get pclk\n");
+	} else {
+		pdata->clk = devm_clk_get(dev, NULL);
+		if (IS_ERR(pdata->clk))
+			return dev_err_probe(dev, PTR_ERR(pdata->clk), "failed to get clock\n");
 	}
 
-	if (of_property_read_u32(pdev->dev.of_node, "reset-temp",
-				 &pdata->reset_temp)) {
-		dev_err(dev, "missing reset temp and will using default.\n");
-		pdata->reset_temp = TSENSOR_HW_RESET_VALUE;
+	if (of_property_read_u32(pdev->dev.of_node, "amlogic,hw-reset-temp", &reset_temp)) {
+		dev_dbg(dev, "using default hardware reset temperature\n");
+		reset_temp = TSENSOR_HW_RESET_DEFAULT_TEMP;
 	}
+
+	if (pdata->data->use_sm)
+		ret = amlogic_thermal_probe_sm(pdev, pdata);
+	else
+		ret = amlogic_thermal_probe_syscon(pdev, pdata);
+	if (ret)
+		return ret;
 
 	pdata->tzd = devm_thermal_of_zone_register(&pdev->dev,
 						   0,
@@ -387,12 +432,11 @@ static int amlogic_thermal_probe(struct platform_device *pdev)
 
 	devm_thermal_add_hwmon_sysfs(&pdev->dev, pdata->tzd);
 
-	ret = amlogic_thermal_initialize(pdata);
-	if (ret)
-		return ret;
+	pdata->temp_code = amlogic_thermal_millicelsius_to_code(pdata, reset_temp);
+
+	amlogic_tsensor_setup_hw_reset(pdata);
 
 	ret = amlogic_thermal_enable(pdata);
-	amlogic_tsensor_hw_reset(pdata);
 
 	return ret;
 }
@@ -402,6 +446,8 @@ static void amlogic_thermal_remove(struct platform_device *pdev)
 	struct amlogic_thermal *data = platform_get_drvdata(pdev);
 
 	amlogic_thermal_disable(data);
+	if (data->data->has_sysclk)
+		clk_disable_unprepare(data->sysclk);
 }
 
 static int amlogic_thermal_suspend(struct device *dev)
@@ -409,6 +455,8 @@ static int amlogic_thermal_suspend(struct device *dev)
 	struct amlogic_thermal *data = dev_get_drvdata(dev);
 
 	amlogic_thermal_disable(data);
+	if (data->data->has_sysclk)
+		clk_disable_unprepare(data->sysclk);
 
 	return 0;
 }
@@ -417,7 +465,9 @@ static int amlogic_thermal_resume(struct device *dev)
 {
 	struct amlogic_thermal *data = dev_get_drvdata(dev);
 
-	amlogic_tsensor_hw_reset(data);
+	if (data->data->has_sysclk)
+		clk_prepare_enable(data->sysclk);
+	amlogic_tsensor_setup_hw_reset(data);
 	return amlogic_thermal_enable(data);
 }
 
@@ -432,10 +482,9 @@ struct platform_driver amlogic_thermal_driver = {
 		.of_match_table = of_amlogic_thermal_match,
 	},
 	.probe = amlogic_thermal_probe,
-	.remove_new = amlogic_thermal_remove,
+	.remove = amlogic_thermal_remove,
 };
 
 MODULE_AUTHOR("Guillaume La Roque <glaroque@baylibre.com>");
 MODULE_DESCRIPTION("Amlogic thermal driver");
 MODULE_LICENSE("GPL v2");
-

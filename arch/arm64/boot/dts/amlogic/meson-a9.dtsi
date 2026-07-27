@@ -1321,11 +1321,6 @@
 				reg=<0x0 0x10220 0x0 0x4>;
 			};
 
-			secao_tsens: ao-secure@10354 {
-				compatible = "amlogic,meson-gx-ao-secure", "syscon";
-				reg=<0x0 0x10354 0x0 0x10>;
-			};
-
 			dma: dma@3a0000 {
 				compatible = "amlogic,a9-dma";
 				reg = <0 0x3a0000 0 0x4000>;
@@ -3130,46 +3125,50 @@
 	};
 
 	cpu_tsensor: cpu_tsensor@fe028000 {
-		compatible = "amlogic,a9-cpu-thermal";
+		compatible = "amlogic,a9-thermal";
 		status = "okay";
 		reg = <0x0 0xfe028000 0x0 0x50>;
-		clocks = <&clkc CLKID_TS>;
-		clock-names = "ts_comp";
-		reset-temp = <110000>;
-		amlogic,ao-secure = <&secao_tsens>;
+		clocks = <&clkc CLKID_TS>,
+			 <&clkc CLKID_SYS_TS_A55>;
+		clock-names = "core", "pclk";
+		amlogic,hw-reset-temp = <110000>;
+		amlogic,secure-monitor = <&sm 1>;
 		#thermal-sensor-cells = <0>;
 	};
 
 	core_tsensor: core_tsensor@fe022000 {
-		compatible = "amlogic,a9-core-thermal";
+		compatible = "amlogic,a9-thermal";
 		status = "okay";
 		reg = <0x0 0xfe022000 0x0 0x50>;
-		clocks = <&clkc CLKID_TS>;
-		clock-names = "ts_comp";
-		reset-temp = <110000>;
-		amlogic,ao-secure = <&secao_tsens>;
+		clocks = <&clkc CLKID_TS>,
+			 <&clkc CLKID_SYS_TS_CORE>;
+		clock-names = "core", "pclk";
+		amlogic,hw-reset-temp = <110000>;
+		amlogic,secure-monitor = <&sm 2>;
 		#thermal-sensor-cells = <0>;
 	};
 
 	p_tsensor: p_tsensor@fe020000 {
-		compatible = "amlogic,a9-pll-thermal";
+		compatible = "amlogic,a9-thermal";
 		status = "okay";
 		reg = <0x0 0xfe020000 0x0 0x50>;
-		clocks = <&clkc CLKID_TS>;
-		clock-names = "ts_comp";
-		reset-temp = <110000>;
-		amlogic,ao-secure = <&secao_tsens>;
+		clocks = <&clkc CLKID_TS>,
+			 <&clkc CLKID_SYS_TS_PLL>;
+		clock-names = "core", "pclk";
+		amlogic,hw-reset-temp = <110000>;
+		amlogic,secure-monitor = <&sm 3>;
 		#thermal-sensor-cells = <0>;
 	};
 
 	dos_tsensor: dos_tsensor@fe02a000 {
-		compatible = "amlogic,a9-dos-thermal";
+		compatible = "amlogic,a9-thermal";
 		status = "okay";
 		reg = <0x0 0xfe02a000 0x0 0x50>;
-		clocks = <&clkc CLKID_TS>;
-		clock-names = "ts_comp";
-		reset-temp = <110000>;
-		amlogic,ao-secure = <&secao_tsens>;
+		clocks = <&clkc CLKID_TS>,
+			 <&clkc CLKID_SYS_TS_DOS>;
+		clock-names = "core", "pclk";
+		amlogic,hw-reset-temp = <110000>;
+		amlogic,secure-monitor = <&sm 4>;
 		#thermal-sensor-cells = <0>;
 	};
 

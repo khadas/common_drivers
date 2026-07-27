@@ -85,6 +85,7 @@ static void dump_pcm_setting(struct pcm_setting *setting)
 #define SRC_LENGTH (32)
 struct aml_tdm {
 	struct pcm_setting setting;
+	struct pcm_setting switch_setting;
 	struct pinctrl *pin_ctl;
 	struct aml_audio_controller *actrl;
 	struct device *dev;
@@ -94,6 +95,7 @@ struct aml_tdm {
 	struct clk *clk_src_cd;
 	struct clk *clk_gate;
 	struct clk *mclk;
+	struct clk *back_up_mclk;
 	/* mclk mux out to pad */
 	struct clk *mclk2pad;
 	struct clk *samesrc_srcpll;
@@ -150,6 +152,13 @@ struct aml_tdm {
 	int mixer_lane;
 	struct snd_pcm_substream *substream[2];
 	bool tdm_out_sw_mute;
+	int dynamic_format;
+	int bt_mute;
+	struct clk *switch_mclk;
+	int switch_clk_sel;
+	int mclk_enable[2];
+	int switch_i2s;
+	int tdmout_device;
 };
 
 #define to_aml_tdm(x)   container_of(x, struct aml_tdm, clk_nb)
@@ -735,6 +744,25 @@ int aml_tdm_hw_setting_init(struct aml_tdm *p_tdm,
 		return -EINVAL;
 
 	setting = &p_tdm->setting;
+	if (p_tdm->dynamic_format) {
+		/*i2s format*/
+		if (channels >= 2) {
+			setting->tx_mask = 0x3;
+			setting->rx_mask = 0x3;
+			setting->slots = 2;
+			setting->slot_width = 32;
+		} else {
+			setting->tx_mask = p_tdm->switch_setting.tx_mask;
+			setting->rx_mask = p_tdm->switch_setting.rx_mask;
+			setting->slots = p_tdm->switch_setting.slots;
+			setting->slot_width = p_tdm->switch_setting.slot_width;
+		}
+		aml_tdm_set_slot_in(p_tdm->actrl,
+			p_tdm->id, p_tdm->id, setting->slot_width,
+			p_tdm->chipinfo->use_vadtop);
+		aml_tdm_set_slot_out(p_tdm->actrl,
+			p_tdm->id, setting->slots, setting->slot_width);
+	}
 	ret = pcm_setting_init(setting, rate, channels);
 	if (ret)
 		return ret;
@@ -772,6 +800,7 @@ int aml_tdm_hw_setting_init(struct aml_tdm *p_tdm,
 			pr_err("Can't enable mclk: %d\n", ret);
 			return ret;
 		}
+		p_tdm->mclk_enable[stream] = true;
 	}
 
 	return 0;
@@ -789,10 +818,9 @@ void aml_tdm_hw_setting_free(struct aml_tdm *p_tdm, int stream)
 			stream, p_tdm->id, i, 0,
 			p_tdm->chipinfo->use_vadtop);
 
-	/* disable clock and gate */
-	if (!p_tdm->contns_clk && !IS_ERR(p_tdm->mclk)) {
-		pr_debug("%s(), disable mclk for tdm-%d", __func__, p_tdm->id);
+	if (!p_tdm->contns_clk && !IS_ERR(p_tdm->mclk) && p_tdm->mclk_enable[stream]) {
 		clk_disable_unprepare(p_tdm->mclk);
+		p_tdm->mclk_enable[stream] = false;
 	}
 }
 
@@ -1197,28 +1225,52 @@ static const struct snd_kcontrol_new snd_tdm_clk_controls[] = {
 				tdm_clk_ppm_set)
 };
 
-static const struct snd_kcontrol_new snd_tdm_a_controls[] = {
-	/*TDMOUT_A gain, enable data * gain*/
-	SOC_SINGLE_EXT("TDMOUT_A GAIN",
-				0, 0, 255, 0,
-				tdmout_gain_get,
-				tdmout_gain_set),
-	SOC_SINGLE_BOOL_EXT("TDMOUT_A Mute",
-				0,
-				tdmout_get_mute_enum,
-				tdmout_set_mute_enum),
-#ifdef CONFIG_AMLOGIC_AUDIO_CUT
-	SOC_SINGLE_EXT("TDMOUT_A Software Gain",
-				0, 0, 100, 0,
-				tdmout_softgain_get,
-				tdmout_softgain_set),
-#endif
+static int tdm_set_function_pins(struct aml_tdm *p_tdm, bool on)
+{
+	struct pinctrl_state *ps = NULL;
+	int ret = 0;
 
-	SOC_SINGLE_EXT("TDMOUT_A Mixer Enable",
-				0, 0, 1, 0,
-				tdmout_mixer_enable_get,
-				tdmout_mixer_enable_set),
-};
+	if (IS_ERR_OR_NULL(p_tdm->pin_ctl))
+		return 0;
+	if (on)
+		ps = pinctrl_lookup_state(p_tdm->pin_ctl, "tdm_pins");
+	else
+		ps = pinctrl_lookup_state(p_tdm->pin_ctl, "tdm_gpio");
+
+	if (IS_ERR_OR_NULL(ps))
+		return 0;
+	ret = pinctrl_select_state(p_tdm->pin_ctl, ps);
+	if (ret)
+		dev_err(p_tdm->dev, "failed set pdm function: %d\n", on);
+
+	return 0;
+}
+
+static int Bt_pcm_get_mute_enum(struct snd_kcontrol *kcontrol,
+				struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_dai *cpu_dai = snd_kcontrol_chip(kcontrol);
+	struct aml_tdm *p_tdm = snd_soc_dai_get_drvdata(cpu_dai);
+
+	ucontrol->value.enumerated.item[0] = p_tdm->bt_mute;
+
+	return 0;
+}
+
+static int Bt_pcm_set_mute_enum(struct snd_kcontrol *kcontrol,
+				struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_dai *cpu_dai = snd_kcontrol_chip(kcontrol);
+	struct aml_tdm *p_tdm = snd_soc_dai_get_drvdata(cpu_dai);
+	int value = ucontrol->value.enumerated.item[0];
+
+	p_tdm->bt_mute = ucontrol->value.enumerated.item[0];
+	if (value)
+		tdm_set_function_pins(p_tdm, false);
+	else
+		tdm_set_function_pins(p_tdm, true);
+	return 0;
+}
 
 static const char * const tdmin_source_text[] = {
 	"tdmin_a", "tdmin_b", "tdmin_c", "tdmin_d", "NULL",
@@ -1229,6 +1281,14 @@ static const char * const tdmin_source_text[] = {
 static const struct soc_enum tdmin_source_enum =
 	SOC_ENUM_SINGLE(SND_SOC_NOPM, 0, ARRAY_SIZE(tdmin_source_text),
 		tdmin_source_text);
+
+static const char * const tdmout_source_text[] = {
+	"BT", "HP", "NULL"
+};
+
+static const struct soc_enum tdmout_source_enum =
+	SOC_ENUM_SINGLE(SND_SOC_NOPM, 0, ARRAY_SIZE(tdmout_source_text),
+		tdmout_source_text);
 
 static int tdmin_src_enum_get(struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
@@ -1268,6 +1328,40 @@ static int tdmin_src_enum_put(struct snd_kcontrol *kcontrol,
 
 	if (p)
 		strncpy(p, tdmin_source_text[value],	SRC_LENGTH - 1);
+
+	return 0;
+}
+
+static int tdmout_src_enum_get(struct snd_kcontrol *kcontrol,
+	struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_dai *cpu_dai = snd_kcontrol_chip(kcontrol);
+	struct aml_tdm *p_tdm;
+
+	if (!cpu_dai)
+		return 0;
+	p_tdm = snd_soc_dai_get_drvdata(cpu_dai);
+	if (!p_tdm)
+		return 0;
+
+	ucontrol->value.enumerated.item[0] = p_tdm->tdmout_device;
+
+	return 0;
+}
+
+static int tdmout_src_enum_put(struct snd_kcontrol *kcontrol,
+	struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_dai *cpu_dai = snd_kcontrol_chip(kcontrol);
+	struct aml_tdm *p_tdm;
+	int value = ucontrol->value.enumerated.item[0];
+
+	if (!cpu_dai)
+		return 0;
+	p_tdm = snd_soc_dai_get_drvdata(cpu_dai);
+	if (!p_tdm)
+		return 0;
+	p_tdm->tdmout_device = value;
 
 	return 0;
 }
@@ -1417,28 +1511,7 @@ static int tdm_port_pcpd_timeout_get(struct snd_kcontrol *kcontrol,
 }
 #endif
 
-static int tdm_set_function_pins(struct aml_tdm *p_tdm, bool on)
-{
-	struct pinctrl_state *ps = NULL;
-	int ret = 0;
 
-	if (IS_ERR_OR_NULL(p_tdm->pin_ctl))
-		return 0;
-
-	if (on)
-		ps = pinctrl_lookup_state(p_tdm->pin_ctl, "tdm_pins");
-	else
-		ps = pinctrl_lookup_state(p_tdm->pin_ctl, "tdm_gpio");
-
-	if (IS_ERR_OR_NULL(ps))
-		return 0;
-
-	ret = pinctrl_select_state(p_tdm->pin_ctl, ps);
-	if (ret)
-		dev_err(p_tdm->dev, "failed set pdm function: %d\n", on);
-
-	return 0;
-}
 
 static const char *const mixer_src_texts[] = {"Lane0", "Lane1", "Lane2", "Lane3", "ALL"};
 
@@ -1485,6 +1558,43 @@ static int aml_mixer_lane_source_sel_set_enum
 	p_tdm->mixer_lane = val;
 	return 0;
 }
+
+static const struct snd_kcontrol_new snd_tdm_a_controls[] = {
+	/*TDMOUT_A gain, enable data * gain*/
+	SOC_SINGLE_EXT("TDMOUT_A GAIN",
+				0, 0, 255, 0,
+				tdmout_gain_get,
+				tdmout_gain_set),
+	SOC_SINGLE_BOOL_EXT("TDMOUT_A Mute",
+				0,
+				tdmout_get_mute_enum,
+				tdmout_set_mute_enum),
+#ifdef CONFIG_AMLOGIC_AUDIO_CUT
+	SOC_SINGLE_EXT("TDMOUT_A Software Gain",
+				0, 0, 100, 0,
+				tdmout_softgain_get,
+				tdmout_softgain_set),
+#endif
+	SOC_SINGLE_EXT("TDMOUT_A Mixer Enable",
+				0, 0, 1, 0,
+				tdmout_mixer_enable_get,
+				tdmout_mixer_enable_set),
+
+	SOC_SINGLE_BOOL_EXT("BT PCM Mute",
+				0,
+				Bt_pcm_get_mute_enum,
+				Bt_pcm_set_mute_enum),
+	SOC_ENUM_EXT("TDMIN_A source select",
+				tdmin_source_enum,
+				tdmin_src_enum_get,
+				tdmin_src_enum_put),
+
+	SOC_ENUM_EXT("TDMOUTA Output Device",
+				tdmout_source_enum,
+				tdmout_src_enum_get,
+				tdmout_src_enum_put),
+
+};
 
 static const struct snd_kcontrol_new snd_tdm_b_controls[] = {
 	/*TDMOUT_B gain, enable data * gain*/
@@ -2161,7 +2271,7 @@ static int dp_i2s_audio_params(struct aml_tdm *p_tdm, struct snd_pcm_substream *
 			runtime->rate, bit_depth, 0, 0);
 		set_aud_param_ch_status(&chsts, &aud_param);
 #ifdef CONFIG_AMLOGIC_MESON_TX_AUDIO
-		meson_tx_set_audio_mode(CONN_HDMITX_AUDIO, event_type, &aud_param);
+		meson_tx_set_audio_mode(CONN_DPTX_AUDIO_0, event_type, &aud_param);
 #endif
 	}
 	return 0;
@@ -2500,13 +2610,73 @@ static int aml_soc_tdm_trigger(struct snd_soc_component *component,
 	return 0;
 }
 
+static int tdmin_data_pin_set(struct pinctrl *p, const char *name)
+{
+	struct pinctrl_state *ps;
+	int ret;
+
+	ps = pinctrl_lookup_state(p, name);
+
+	if (IS_ERR_OR_NULL(ps))
+		return 0;
+
+	ret = pinctrl_select_state(p, ps);
+	if (ret < 0)
+		pr_err("switch pin set error\n");
+
+	return ret;
+}
+
+#ifndef AENOTSUPP
+#define AENOTSUPP 524
+#endif
+
 static int aml_dai_tdm_hw_params(struct snd_pcm_substream *substream,
 		struct snd_pcm_hw_params *params, struct snd_soc_dai *cpu_dai)
 {
 	struct aml_tdm *p_tdm = snd_soc_dai_get_drvdata(cpu_dai);
 	unsigned int rate = params_rate(params);
 	unsigned int channels = params_channels(params);
+	struct snd_soc_pcm_runtime *rtd = substream->private_data;
+	struct snd_soc_dai *sdai;
+	int ret = 0, i = 0;
 
+	/*don't config mclk_fs in dai link index for dynamic format*/
+	if (p_tdm->dynamic_format) {
+		int pcm_fmt;
+
+		if (channels >= 2 || p_tdm->tdmout_device == 1) {
+			pcm_fmt = SND_SOC_DAIFMT_CBS_CFS | SND_SOC_DAIFMT_I2S
+					| SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_CONT;
+			if (p_tdm->switch_mclk) {
+				p_tdm->mclk = p_tdm->switch_mclk;
+				p_tdm->clk_sel = p_tdm->switch_clk_sel;
+				p_tdm->switch_i2s = 1;
+			}
+			for_each_rtd_codec_dais(rtd, i, sdai) {
+				ret = snd_soc_dai_set_sysclk(sdai, 0, 256 * rate, SND_SOC_CLOCK_IN);
+				if (ret && ret != -AENOTSUPP) {
+					dev_err(p_tdm->dev, "codec sysclk fail, ret = %d", ret);
+					return ret;
+				}
+				ret = snd_soc_dai_set_fmt(sdai, pcm_fmt);
+				if (ret && ret != -AENOTSUPP) {
+					dev_err(p_tdm->dev, "codec soc dai set fmt failed\n");
+					return ret;
+				}
+			}
+			tdmin_data_pin_set(p_tdm->pin_ctl, "switch_tdm_pins");
+		} else {
+			of_property_read_u32(p_tdm->dev->of_node, "dai-tdm-clk-sel",
+			&p_tdm->clk_sel);
+			tdm_set_function_pins(p_tdm, true);
+			pcm_fmt = p_tdm->switch_setting.fmt;
+			p_tdm->switch_i2s = 0;
+			if (p_tdm->switch_mclk)
+				p_tdm->mclk = p_tdm->back_up_mclk;
+		}
+		aml_tdm_set_fmt(p_tdm, pcm_fmt, 1);
+	}
 	return aml_tdm_hw_setting_init(p_tdm, rate, channels, substream->stream);
 }
 
@@ -2539,6 +2709,9 @@ static int aml_dai_tdm_hw_free(struct snd_pcm_substream *substream,
 static int aml_dai_set_tdm_fmt(struct snd_soc_dai *cpu_dai, unsigned int fmt)
 {
 	struct aml_tdm *p_tdm = snd_soc_dai_get_drvdata(cpu_dai);
+
+	if (p_tdm->dynamic_format)
+		p_tdm->switch_setting.fmt = snd_soc_daifmt_clock_provider_flipped(fmt);
 
 	return aml_tdm_set_fmt(p_tdm, snd_soc_daifmt_clock_provider_flipped(fmt),
 		snd_soc_dai_stream_active(cpu_dai, SNDRV_PCM_STREAM_CAPTURE));
@@ -2607,6 +2780,10 @@ static int aml_dai_set_tdm_slot(struct snd_soc_dai *cpu_dai,
 	p_tdm->setting.rx_mask = rx_mask;
 	p_tdm->setting.slots = slots;
 	p_tdm->setting.slot_width = slot_width;
+	p_tdm->switch_setting.tx_mask = tx_mask;
+	p_tdm->switch_setting.rx_mask = rx_mask;
+	p_tdm->switch_setting.slots = slots;
+	p_tdm->switch_setting.slot_width = slot_width;
 
 	if (in_lanes > 0 && in_lanes <= LANE_MAX3)
 		aml_tdm_set_slot_in(p_tdm->actrl,
@@ -3268,6 +3445,21 @@ static int aml_tdm_platform_probe(struct platform_device *pdev)
 			clk_set_rate(p_tdm->clk, p_tdm->syssrc_clk_rate);
 		clk_prepare_enable(p_tdm->mclk2pad);
 	}
+	ret = of_property_read_u32(node, "dynamic_format", &p_tdm->dynamic_format);
+	if (ret < 0)
+		p_tdm->dynamic_format = 0;
+
+	if (p_tdm->dynamic_format) {
+		p_tdm->switch_mclk = devm_clk_get(&pdev->dev, "switch_mclk");
+		if (IS_ERR(p_tdm->switch_mclk)) {
+			dev_err(&pdev->dev, "Can't retrieve switch mclk\n");
+			return PTR_ERR(p_tdm->switch_mclk);
+		}
+		ret = of_property_read_u32(node, "switch_clk_sel", &p_tdm->switch_clk_sel);
+		if (ret < 0)
+			p_tdm->switch_clk_sel = 1;
+		p_tdm->back_up_mclk = p_tdm->mclk;
+	}
 
 	p_tdm->dev = dev;
 	dev_set_drvdata(dev, p_tdm);
@@ -3424,12 +3616,14 @@ static int aml_tdm_platform_resume(struct device *dev)
 		if (ret)
 			dev_err(&pdev->dev, "regulator tdm3v3 enable failed:   %d\n", ret);
 	}
-
-	/*set default clk for output*/
-	if (p_tdm->start_clk_enable == 1)
-		aml_set_default_tdm_clk(p_tdm);
-
-	tdm_set_function_pins(p_tdm, true);
+	if (p_tdm->dynamic_format && p_tdm->bt_mute)
+		tdm_set_function_pins(p_tdm, false);
+	else
+		tdm_set_function_pins(p_tdm, true);
+	if (p_tdm->setting.fmt)
+		aml_tdm_set_fmt(p_tdm, p_tdm->setting.fmt, 1);
+	if (p_tdm->switch_i2s)
+		tdmin_data_pin_set(p_tdm->pin_ctl, "switch_tdm_pins");
 	pr_info("%s tdm:(%d)\n", __func__, p_tdm->id);
 	return 0;
 }

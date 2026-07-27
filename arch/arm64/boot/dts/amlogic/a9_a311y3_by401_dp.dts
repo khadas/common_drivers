@@ -300,8 +300,8 @@
 		interrupt-names = "audio_exception64";
 
 		aml-audio-card,dai-link@0 {
-			format = "i2s";
-			mclk-fs = <256>;
+			format = "dsp_b";
+			mclk-fs = <512>;
 			//continuous-clock;
 			//bitclock-inversion;
 			//frame-inversion;
@@ -322,11 +322,11 @@
 				dai-tdm-slot-rx-mask =
 							<1 1>;
 				dai-tdm-slot-num = <2>;
-				dai-tdm-slot-width = <32>;
-				system-clock-frequency = <12288000>;
+				dai-tdm-slot-width = <16>;
+				system-clock-frequency = <256000>;
 			};
 			tdmacodec: codec {
-				sound-dai = <&es8939_10 &dummy_codec>;
+				sound-dai = <&dummy_codec>;
 			};
 		};
 
@@ -354,7 +354,7 @@
 			};
 			tdmbcodec: codec {
 				prefix-names = "AMP", "AMP1";
-				sound-dai = <&ad82120b_68 &ad82120b_6c &dummy_codec>;
+				sound-dai = <&ad82120b_68 &ad82120b_6c &es8939_10 &dummy_codec>;
 			};
 		};
 
@@ -1269,21 +1269,13 @@
 	status = "okay";
 };
 
-&tdma {
+//&tdma {
 //	pinctrl-names = "tdm_pins";
 //	pinctrl-0 = <&bt_pcm_gpio_x_pins
 //		&tdm_d1_pins
 //		&tdm_d0_pins
 //		&tdma_clk_pins>;
-	/*
-	 * 0: tdmout_a;
-	 * 1: tdmout_b;
-	 * 2: tdmout_c;
-	 * 3: spdifout;
-	 * 4: spdifout_b;
-	 */
-	samesource_sel = <3>;
-};
+//};
 
 //&tdmc {
 //	pinctrl-names = "tdm_pins";
@@ -1825,13 +1817,4 @@
 			"spdif_pins_mute";
 		pinctrl-0 = <&spdifout_a>;
 		pinctrl-1 = <&spdifout_a_mute>;
-		/*
-		 * 0: tdmout_a;
-		 * 1: tdmout_b;
-		 * 2: tdmout_c;
-		 * 3: spdifout;
-		 * 4: spdifout_b;
-		 * 5: earc;
-		 */
-		samesource_sel = <5>;
 };

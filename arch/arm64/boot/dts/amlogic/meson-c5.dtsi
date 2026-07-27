@@ -2262,8 +2262,8 @@
 			&clkc CLKID_HCODEC>;
 		clock-names = "clk_dos",
 			"clk_jpeg_enc";
-		interrupts = <0x00 0x57 0x01>;
-		interrupt-names = "mailbox_0";
+		interrupts = <0x00 0x59 0x01>;
+		interrupt-names = "mailbox_2";
 	};
 	tahoe {
 		compatible = "amlogic, tahoe";

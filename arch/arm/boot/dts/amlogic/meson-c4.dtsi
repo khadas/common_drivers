@@ -1477,8 +1477,8 @@
 			&clkc CLKID_HCODEC>;
 		clock-names = "clk_dos",
 			"clk_jpeg_enc";
-		interrupts = <GIC_SPI 96 IRQ_TYPE_EDGE_RISING>;
-		interrupt-names = "mailbox_0";
+		interrupts = <GIC_SPI 98 IRQ_TYPE_EDGE_RISING>;
+		interrupt-names = "mailbox_2";
 	};
 
 	tahoe_enc {

@@ -1864,7 +1864,8 @@ static int aml_tdm_prepare(struct snd_soc_component *component, struct snd_pcm_s
 			aml_audio_reset(p_tdm->chipinfo->out_reset_reg_offset,
 				p_tdm->chipinfo->out_reset_reg_shift,
 				p_tdm->chipinfo->use_vadtop);
-			if (p_tdm->samesource_sel != SHAREBUFFER_NONE)
+			if (p_tdm->samesource_sel != SHAREBUFFER_NONE &&
+				runtime->rate >= SHAREBUFFER_MIN_RATE)
 				tdm_sharebuffer_reset(p_tdm, runtime->channels);
 #ifndef CONFIG_AMLOGIC_AUDIO_CUT
 			if (p_tdm->mixer_en)
@@ -2238,7 +2239,8 @@ static int aml_dai_tdm_prepare(struct snd_pcm_substream *substream,
 		 *  case, we still config spdif module
 		 *  TODO FIXME, consider 8 ch i2s, 2 ch spdif case even hdmitx 8 ch.
 		 */
-		if (p_tdm->samesource_sel != SHAREBUFFER_NONE)
+		if (p_tdm->samesource_sel != SHAREBUFFER_NONE &&
+				runtime->rate >= SHAREBUFFER_MIN_RATE)
 			tdm_sharebuffer_prepare(substream, p_tdm);
 
 		/* i2s source to hdmix */
@@ -2429,7 +2431,8 @@ static int aml_soc_tdm_trigger(struct snd_soc_component *component,
 			aml_tdm_enable(p_tdm->actrl,
 				substream->stream, p_tdm->id, true, p_tdm->tdm_fade_out_enable,
 				p_tdm->chipinfo->use_vadtop);
-			if (p_tdm->samesource_sel != SHAREBUFFER_NONE)
+			if (p_tdm->samesource_sel != SHAREBUFFER_NONE &&
+				runtime->rate >= SHAREBUFFER_MIN_RATE)
 				tdm_sharebuffer_trigger(p_tdm, runtime->channels, cmd);
 
 			p_tdm->tdmout_last_delay = TDMOUT_DEFAULT_DELAY;
@@ -2453,7 +2456,8 @@ static int aml_soc_tdm_trigger(struct snd_soc_component *component,
 							false, i);
 				}
 			}
-			if (p_tdm->samesource_sel != SHAREBUFFER_NONE)
+			if (p_tdm->samesource_sel != SHAREBUFFER_NONE &&
+				runtime->rate >= SHAREBUFFER_MIN_RATE)
 				tdm_sharebuffer_mute(p_tdm, false);
 		} else {
 			dev_dbg(substream->pcm->card->dev,
@@ -2502,7 +2506,8 @@ static int aml_soc_tdm_trigger(struct snd_soc_component *component,
 			if (!p_tdm->tdm_fade_out_enable)
 				aml_tdmout_enable_gain(p_tdm->id, true,
 						p_tdm->chipinfo->gain_ver);
-			if (p_tdm->samesource_sel != SHAREBUFFER_NONE)
+			if (p_tdm->samesource_sel != SHAREBUFFER_NONE &&
+				runtime->rate >= SHAREBUFFER_MIN_RATE)
 				tdm_sharebuffer_mute(p_tdm, true);
 #ifndef CONFIG_AMLOGIC_AUDIO_CUT
 			aml_aed_top_enable(p_tdm->fddr, false);
@@ -2516,7 +2521,8 @@ static int aml_soc_tdm_trigger(struct snd_soc_component *component,
 			aml_tdm_enable(p_tdm->actrl,
 				substream->stream, p_tdm->id, false, p_tdm->tdm_fade_out_enable,
 				p_tdm->chipinfo->use_vadtop);
-			if (p_tdm->samesource_sel != SHAREBUFFER_NONE)
+			if (p_tdm->samesource_sel != SHAREBUFFER_NONE &&
+				runtime->rate >= SHAREBUFFER_MIN_RATE)
 				tdm_sharebuffer_trigger(p_tdm, runtime->channels, cmd);
 
 			if (p_tdm->chipinfo->async_fifo)
@@ -2565,6 +2571,7 @@ static int aml_dai_tdm_hw_free(struct snd_pcm_substream *substream,
 				struct snd_soc_dai *cpu_dai)
 {
 	struct aml_tdm *p_tdm = snd_soc_dai_get_drvdata(cpu_dai);
+	struct snd_pcm_runtime *runtime = substream->runtime;
 
 #ifndef CONFIG_AMLOGIC_AUDIO_CUT
 	/* Disable channel number for VAD */
@@ -2576,7 +2583,8 @@ static int aml_dai_tdm_hw_free(struct snd_pcm_substream *substream,
 #endif
 	/* share buffer free */
 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
-		if (p_tdm->samesource_sel != SHAREBUFFER_NONE)
+		if (p_tdm->samesource_sel != SHAREBUFFER_NONE &&
+				runtime->rate >= SHAREBUFFER_MIN_RATE)
 			tdm_sharebuffer_free(p_tdm, substream);
 	}
 

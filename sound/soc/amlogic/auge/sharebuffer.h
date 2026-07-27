@@ -20,6 +20,7 @@ enum sharebuffer_srcs {
 	SHAREBUFFER_SRC_NUM = 6
 };
 
+#define SHAREBUFFER_MIN_RATE (32000)
 struct samesource_info {
 	int channels;
 	int rate;

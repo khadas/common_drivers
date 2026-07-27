@@ -293,7 +293,8 @@ static enum vmode_e hdmitx_validate_vmode(char *_mode, unsigned int frac, void *
 
 static unsigned int hdmitx_get_viu_mux(char *_mode, void *data)
 {
-	struct hdmitx_common *tx_comm = (struct hdmitx_common *)data;
+	struct meson_tx_dev *tx_dev = (struct meson_tx_dev *)data;
+	struct hdmitx_common *tx_comm = tx_dev_to_hdmitx_common(tx_dev);
 	const struct tx_timing *timing = 0;
 	char conv_name[32] = {0};
 	char *mode = _mode;

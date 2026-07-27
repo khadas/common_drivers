@@ -410,11 +410,6 @@ unsigned int dpss_sub_vf_check(struct dpss_ch_s *pch,
 	sub_vf_2_vinfo(vinf_c, vfms);
 	ret = dpss_is_vinfo_chg(vinf_c, vinf_l, true);
 
-	if (ret == 1)
-		pch->d->need_dis_light_chg = true;
-	else if (ret != 0)
-		pch->d->need_dis_light_chg = false;
-
 	if (VFM_IS_I_SRC(vfms->type))
 		pch->d->is_i = 1;
 	else
@@ -458,7 +453,7 @@ static unsigned int dpss_is_vinfo_chg(struct dpss_vinfo_s *v1,	/* new */
 	unsigned int ret = 0;
 
 	if (((v1->dpss_flg ^ v2->dpss_flg) & (DPSS_FLG_NEED_SKIP | DPSS_FLG_USE_DW)) != 0) {
-		ret = 1; //small win memc case not run light chg, tmp
+		ret = 1; //small win memc case run light chg
 	} else if (v1->src_type != v2->src_type ||
 	    !D_COM_M(DPSS_VFM_T_MASK_CHANGE, v1->vtype, v2->vtype) ||
 	    v1->v != v2->v ||
@@ -2038,7 +2033,6 @@ void dpss_h_parser_nr(struct dpss_ch_s *pch)
 		     pch->d->nr_reset &&
 		     !VFM_IS_I_SRC(vfm->type) &&
 			 !VFM_IS_HDMI_SRC(vfm->source_type) &&
-			!pch->d->need_dis_light_chg &&
 			dpss_frc_get_enable())
 			light_chg = true;
 

@@ -839,7 +839,7 @@ static void meson_spicc_split_xfer_dma_release
 	    !xfer->len || spicc->data->has_word_mode_ctrl)
 		return;
 
-	if (rx_success && xfer->rx_buf)
+	if (rx_success && xfer->rx_buf && orig_xfer->rx_buf)
 		meson_spicc_memcpy_swap64(orig_xfer->rx_buf,
 				xfer->rx_buf,
 				xfer->len,

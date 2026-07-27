@@ -98,7 +98,7 @@ static void spi_mem_add_op_stats(struct spi_statistics __percpu *pcpu_stats,
 				 const struct spi_mem_op *op, int exec_op_ret)
 {
 	struct spi_statistics *stats;
-	u64 len, l2len;
+	u64 len, l2len = 0;
 
 	get_cpu();
 	stats = this_cpu_ptr(pcpu_stats);
@@ -115,7 +115,8 @@ static void spi_mem_add_op_stats(struct spi_statistics __percpu *pcpu_stats,
 	len = op->cmd.nbytes + op->addr.nbytes;
 	len += op->dummy.nbytes + op->data.nbytes;
 	u64_stats_add(&stats->bytes, len);
-	l2len = min(fls(len), SPI_STATISTICS_HISTO_SIZE) - 1;
+	if (len != 0)
+		l2len = min(fls(len), SPI_STATISTICS_HISTO_SIZE) - 1;
 	u64_stats_inc(&stats->transfer_bytes_histo[l2len]);
 
 	/* Only account for data bytes as transferred bytes. */

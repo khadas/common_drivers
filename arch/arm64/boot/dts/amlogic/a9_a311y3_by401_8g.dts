@@ -1867,13 +1867,13 @@
 };
 
 &aml_wifi{
-	status = "disabled";
+	status = "okay";
 	interrupt-gpios = <&gpiox 6  GPIO_ACTIVE_HIGH>;
 	power_on-gpios = <&gpioao 11  GPIO_ACTIVE_HIGH>;
 };
 
 &aml_bt {
-	status = "disabled";
+	status = "okay";
 	reset-gpios = <&gpioao 12 GPIO_ACTIVE_HIGH>;
 	btwakeup-gpios = <&gpiox 16 GPIO_ACTIVE_HIGH>;
 	hostwake-gpios = <&gpiox 17 GPIO_ACTIVE_HIGH>;

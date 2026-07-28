@@ -348,6 +348,7 @@ static void msync_update_mode(void)
 static int msync_notify_callback(struct notifier_block *block,
 		unsigned long cmd, void *para)
 {
+#ifndef CONFIG_PREEMPT_RT
 	switch (cmd) {
 	case VOUT_EVENT_MODE_CHANGE:
 		msync_update_mode();
@@ -355,6 +356,7 @@ static int msync_notify_callback(struct notifier_block *block,
 	default:
 		break;
 	}
+#endif
 	return 0;
 }
 

@@ -164,6 +164,7 @@ inline bool is_tunnel_mode(const char *receiver_name);
 
 void post_vsync_process(void);
 void pre_vsync_process(void);
+void rt_post_vsync_process(void);
 
 bool force_switch_to_2slice(void);
 

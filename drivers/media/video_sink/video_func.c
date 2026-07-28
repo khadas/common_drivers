@@ -5879,6 +5879,20 @@ pre_exit_1:
 }
 #endif
 
+#ifdef CONFIG_PREEMPT_RT
+void rt_post_vsync_process(void)
+{
+	const struct vinfo_s *vinfo = get_current_vinfo();
+
+	misc_early_proc();
+	if (first_irq)
+		goto LATE_PROC1;
+	vpp_blend_update(vinfo, VPP0);
+LATE_PROC1:
+	misc_late_proc();
+}
+#endif
+
 void post_vsync_process(void)
 {
 	unsigned char frame_par_di_set = 0;

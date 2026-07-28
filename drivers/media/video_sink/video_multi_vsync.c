@@ -213,6 +213,49 @@ static void pip_swap_frame(u8 vpp_index, struct vframe_s *vf,
 }
 #define MAX_LOG_CNT 10
 
+#ifdef CONFIG_PREEMPT_RT
+irqreturn_t rt_vsync_isr_viux(u8 vpp_index, const struct vinfo_s *info)
+{
+	u8 vpp_id = 0;
+
+	vpp_id = vpp_index - 1;
+
+	if (video_suspend && video_suspend_cycle >= 1) {
+		if (log_out)
+			if (debug_flag & DEBUG_FLAG_BASIC_INFO)
+				pr_info("video suspend, vsync exit\n");
+		log_out = 0;
+		return IRQ_HANDLED;
+	}
+	if (debug_flag & DEBUG_FLAG_VSYNC_DONONE)
+		return IRQ_HANDLED;
+
+#ifdef CONFIG_AMLOGIC_MEDIA_VSYNC_RDMA
+	if (is_vsync_vppx_rdma_enable(vpp_index) || cur_dev->latch_enable) {
+		vd_layer_vpp[vpp_id].cur_canvas_id = vd_layer_vpp[vpp_id].next_canvas_id;
+	} else {
+		if (rdma_enable_vppx_pre[vpp_id])
+			goto exit;
+		vd_layer_vpp[vpp_id].cur_canvas_id = 0;
+		vd_layer_vpp[vpp_id].next_canvas_id = 1;
+	}
+#endif
+
+exit:
+	vppx_blend_update(info, vpp_index);
+	vsync_cnt[vpp_index]++;
+
+#ifdef CONFIG_AMLOGIC_MEDIA_VSYNC_RDMA
+	vsync_rdma_vppx_process(vpp_index);
+	rdma_enable_vppx_pre[vpp_id] = is_vsync_vppx_rdma_enable(vpp_index);
+#endif
+
+	if (video_suspend)
+		video_suspend_cycle++;
+	return IRQ_HANDLED;
+}
+#endif
+
 irqreturn_t vsync_isr_viux(u8 vpp_index, const struct vinfo_s *info)
 {
 	int hold_line;
@@ -510,7 +553,11 @@ irqreturn_t vsync_isr_viu2(int irq, void *dev_id)
 #endif
 	if (!info)
 		return IRQ_HANDLED;
+#ifdef CONFIG_PREEMPT_RT
+	ret = rt_vsync_isr_viux(VPP1, info);
+#else
 	ret = vsync_isr_viux(VPP1, info);
+#endif
 	atomic_set(&video_inirq_flag_vpp[0], 0);
 	return ret;
 }

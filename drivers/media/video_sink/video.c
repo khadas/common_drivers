@@ -5620,7 +5620,11 @@ static irqreturn_t vsync_isr_in(int irq, void *dev_id)
 		return IRQ_HANDLED;
 	if (cur_dev->display_module == C3_DISPLAY_MODULE)
 		irq_clr_c5();
+#ifndef CONFIG_PREEMPT_RT
 	post_vsync_process();
+#else
+	rt_post_vsync_process();
+#endif
 	return IRQ_HANDLED;
 }
 
@@ -15441,6 +15445,7 @@ struct vframe_s *get_cur_dispbuf(void)
 int vout_notify_callback(struct notifier_block *block, unsigned long cmd,
 			 void *para)
 {
+#ifndef CONFIG_PREEMPT_RT
 	const struct vinfo_s *info;
 	ulong flags;
 
@@ -15479,6 +15484,7 @@ int vout_notify_callback(struct notifier_block *block, unsigned long cmd,
 	case VOUT_EVENT_OSD_DISP_AXIS:
 		break;
 	}
+#endif
 	return 0;
 }
 
@@ -18011,8 +18017,10 @@ static int amvideom_probe(struct platform_device *pdev)
 		for (j = 0; j < SCENES_VALUE; j++)
 			vpp_scenes[i].pq_values[j] = vpp_pq_data[i][j];
 	}
+#ifndef CONFIG_PREEMPT_RT
 #ifndef CONFIG_AMLOGIC_ZAPPER_CUT
 	video_lowlatency_init(pdev);
+#endif
 #endif
 	return ret;
 }

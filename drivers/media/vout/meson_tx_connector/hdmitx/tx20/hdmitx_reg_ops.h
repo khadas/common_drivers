@@ -24,6 +24,8 @@
 //#include <linux/amlogic/iomap.h>
 #include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_hw.h>
 
+struct hdmitx_hw_common;
+
 enum map_addr_idx_e {
 	/* VPU */
 	VPU_REG_IDX = 0,
@@ -103,6 +105,5 @@ bool hdmitx_get_bit(unsigned int addr, unsigned int bit_nr);
 void hdmitx_set_reg_bits(unsigned int addr, unsigned int value,
 				unsigned int offset, unsigned int len);
 
-int hdmitx20_init_reg_map(struct platform_device *pdev);
-
+int hdmitx20_init_reg_map(struct platform_device *pdev, struct hdmitx_hw_common *hw_comm);
 #endif

@@ -8,8 +8,10 @@
 
 void scdc21_config(struct hdmitx21_dev *hdev)
 {
+	struct hdmitx_hw_common *hw_comm = &hdev->hw_comm;
+
 	/* TMDS 1/40 & Scramble */
-	scdc21_wr_sink(SCDC_TMDS_CFG,
+	scdc21_wr_sink(hw_comm, SCDC_TMDS_CFG,
 		hdev->tx_comm.fmt_para.tx_hw_para.hdmitx_hw_para.tmds_clk_div40 ? 0x3 : 0);
 }
 
@@ -22,16 +24,17 @@ static int scdc_ced_cnt(struct hdmitx21_dev *hdev)
 	u8 chksum;
 	u8 len;
 	int i;
+	struct hdmitx_hw_common *hw_comm = &hdev->hw_comm;
 
 	memset(raw, 0, sizeof(raw));
 	memset(ced, 0, sizeof(struct ced_cnt));
-	frl_rate = hdmitx_hw_cntl(&hdev->hw_comm, FRL_GET_MODE, NULL, NULL);
+	frl_rate = hdmitx_hw_cntl(hw_comm, FRL_GET_MODE, NULL, NULL);
 
 	chksum = 0;
 	len = 7; /* 0x50 ~ 0x56 */
 	if (frl_rate >= FRL_6G4L)
 		len = 9; /* 0x50 ~ 0x58 */
-	scdc21_sequential_rd_sink(SCDC_CH0_ERRCNT_0, &raw[0], len);
+	scdc21_sequential_rd_sink(hw_comm, SCDC_CH0_ERRCNT_0, &raw[0], len);
 	for (i = 0; i < len; i++)
 		chksum += raw[i];
 
@@ -67,8 +70,9 @@ static int scdc_rsed_cnt(struct hdmitx21_dev *hdev)
 {
 	struct ced_cnt *ced = &hdev->tx_comm.ced_cnt;
 	u8 raw[2] = {0};
+	struct hdmitx_hw_common *hw_comm = &hdev->hw_comm;
 
-	scdc21_sequential_rd_sink(SCDC_RS_CORRECTION_CNT_0, &raw[0], 2);
+	scdc21_sequential_rd_sink(hw_comm, SCDC_RS_CORRECTION_CNT_0, &raw[0], 2);
 
 	ced->rs_c_cnt = raw[0] + ((raw[1] & 0x7f) << 8);
 	ced->rs_c_valid = (raw[1] >> 7) & 0x1;
@@ -87,11 +91,12 @@ int scdc21_status_flags(struct hdmitx21_dev *hdev)
 	u8 st = 0;
 	u8 locked_st = 0;
 	enum frl_rate_enum frl_rate;
+	struct hdmitx_hw_common *hw_comm = &hdev->hw_comm;
 
 	frl_rate = hdmitx_hw_cntl(&hdev->hw_comm, FRL_GET_MODE, NULL, NULL);
-	scdc21_rd_sink(SCDC_UPDATE_0, &st);
+	scdc21_rd_sink(hw_comm, SCDC_UPDATE_0, &st);
 	if (st & STATUS_UPDATE) {
-		scdc21_rd_sink(SCDC_STATUS_FLAGS_0, &locked_st);
+		scdc21_rd_sink(hw_comm, SCDC_STATUS_FLAGS_0, &locked_st);
 		hdev->tx_comm.ch_locked_st.clock_detected = locked_st & BIT(0);
 		hdev->tx_comm.ch_locked_st.ch0_locked = !!(locked_st & BIT(1));
 		hdev->tx_comm.ch_locked_st.ch1_locked = !!(locked_st & BIT(2));
@@ -103,7 +108,8 @@ int scdc21_status_flags(struct hdmitx21_dev *hdev)
 	if (st & RSED_UPDATE)
 		scdc_rsed_cnt(hdev);
 	if (st & (STATUS_UPDATE | CED_UPDATE | RSED_UPDATE))
-		scdc21_wr_sink(SCDC_UPDATE_0, st & (STATUS_UPDATE | CED_UPDATE | RSED_UPDATE));
+		scdc21_wr_sink(hw_comm, SCDC_UPDATE_0,
+			       st & (STATUS_UPDATE | CED_UPDATE | RSED_UPDATE));
 	if (st & STATUS_UPDATE) {
 		if (!frl_rate && !hdev->tx_comm.ch_locked_st.clock_detected)
 			HDMITX_INFO("ced: clock undetected\n");
@@ -120,82 +126,82 @@ int scdc21_status_flags(struct hdmitx21_dev *hdev)
 	return st & (STATUS_UPDATE | CED_UPDATE | RSED_UPDATE);
 }
 
-u16 scdc_tx_ltp0123_get(void)
+u16 scdc_tx_ltp0123_get(struct hdmitx_hw_common *hw_comm)
 {
 	u8 data;
 	u16 ltp;
 
-	scdc21_rd_sink(SCDC_STATUS_FLAGS_1, &data);
+	scdc21_rd_sink(hw_comm, SCDC_STATUS_FLAGS_1, &data);
 	ltp = data;
-	scdc21_rd_sink(SCDC_STATUS_FLAGS_2, &data);
+	scdc21_rd_sink(hw_comm, SCDC_STATUS_FLAGS_2, &data);
 	ltp |= data << 8;
 
 	return ltp;
 }
 
-bool scdc_tx_frl_cfg1_set(u8 cfg1)
+bool scdc_tx_frl_cfg1_set(struct hdmitx_hw_common *hw_comm, u8 cfg1)
 {
-	scdc21_wr_sink(SCDC_CONFIG_1, cfg1);
+	scdc21_wr_sink(hw_comm, SCDC_CONFIG_1, cfg1);
 
 	return true;
 }
 
-void scdc_tx_frl_get_rx_rate(u8 *data)
+void scdc_tx_frl_get_rx_rate(struct hdmitx_hw_common *hw_comm, u8 *data)
 {
 	if (!data)
 		return;
-	scdc21_rd_sink(SCDC_CONFIG_1, data);
+	scdc21_rd_sink(hw_comm, SCDC_CONFIG_1, data);
 	*data = *data & 0xf;
 }
 
-u8 scdc_tx_update_flags_get(void)
+u8 scdc_tx_update_flags_get(struct hdmitx_hw_common *hw_comm)
 {
 	u8 data;
 
-	scdc21_rd_sink(SCDC_UPDATE_0, &data);
+	scdc21_rd_sink(hw_comm, SCDC_UPDATE_0, &data);
 	if (data && (data & HDMI20_UPDATE_FLAGS)) {
 		/* clear the flags after reading */
-		scdc21_wr_sink(SCDC_UPDATE_0, HDMI20_UPDATE_FLAGS & data);
+		scdc21_wr_sink(hw_comm, SCDC_UPDATE_0, HDMI20_UPDATE_FLAGS & data);
 	}
 
 	return data;
 }
 
-bool scdc_tx_update_flags_set(u8 update_flags)
+bool scdc_tx_update_flags_set(struct hdmitx_hw_common *hw_comm, u8 update_flags)
 {
 	u8 data;
 
 	data = update_flags & HDMI21_UPDATE_FLAGS;
-	scdc21_wr_sink(SCDC_UPDATE_0, data);
+	scdc21_wr_sink(hw_comm, SCDC_UPDATE_0, data);
 
 	return true;
 }
 
-u8 scdc_tx_flt_ready_status_get(void)
+u8 scdc_tx_flt_ready_status_get(struct hdmitx_hw_common *hw_comm)
 {
 	u8 data;
 
-	scdc21_rd_sink(SCDC_STATUS_FLAGS_0, &data);
+	scdc21_rd_sink(hw_comm, SCDC_STATUS_FLAGS_0, &data);
 	return !!(data & FLT_READY);
 }
 
-u8 scdc_tx_sink_version_get(void)
+u8 scdc_tx_sink_version_get(struct hdmitx_hw_common *hw_comm)
 {
 	u8 data;
 
-	scdc21_rd_sink(SCDC_SINK_VER, &data);
+	scdc21_rd_sink(hw_comm, SCDC_SINK_VER, &data);
 	return data;
 }
 
-void scdc_tx_source_version_set(u8 src_ver)
+void scdc_tx_source_version_set(struct hdmitx_hw_common *hw_comm, u8 src_ver)
 {
-	scdc21_wr_sink(SCDC_SOURCE_VER, src_ver);
+	scdc21_wr_sink(hw_comm, SCDC_SOURCE_VER, src_ver);
 }
 
-u8 scdc_tx_source_test_cfg_get(void)
+u8 scdc_tx_source_test_cfg_get(struct hdmitx_hw_common *hw_comm)
 {
 	u8 data;
 
-	scdc21_rd_sink(SCDC_SOURCE_TEST_CONFIG, &data);
+	scdc21_rd_sink(hw_comm, SCDC_SOURCE_TEST_CONFIG, &data);
 	return data;
 }

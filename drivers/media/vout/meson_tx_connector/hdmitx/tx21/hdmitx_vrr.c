@@ -990,7 +990,8 @@ static void vrr_init_qms_para(struct hdmitx_common *tx_comm, struct tx_vrr_param
 }
 
 /* when exit game-vrr or qms-vrr, the MD of EMP will be set as 0 */
-static void hdmi_vrr_disable_emp_packet(struct tx_vrr_params *para, enum vrr_type vrr_mode)
+static void hdmi_vrr_disable_emp_packet(struct hdmitx_hw_common *hw_comm,
+					struct tx_vrr_params *para, enum vrr_type vrr_mode)
 {
 	struct emp_packet_st *vrr_pkt;
 
@@ -1015,7 +1016,7 @@ static void hdmi_vrr_disable_emp_packet(struct tx_vrr_params *para, enum vrr_typ
 	hdmi_emp_frame_set_member(vrr_pkt, CONF_ORG_ID, 1);
 	hdmi_emp_frame_set_member(vrr_pkt, CONF_DATA_SET_TAG, 1);
 	hdmi_emp_frame_set_member(vrr_pkt, CONF_DATA_SET_LENGTH, 0);
-	hdmi_emp_infoframe_set(EMP_TYPE_VRR_GAME, vrr_pkt);
+	hdmi_emp_infoframe_set(hw_comm, EMP_TYPE_VRR_GAME, vrr_pkt);
 }
 
 static void vrr_init_para(struct hdmitx_common *tx_comm, struct tx_vrr_params *para)
@@ -1050,7 +1051,7 @@ static u16 calc_cur_vtotal(const struct mvrr_const_val *mvrr, u32 frame_cnt)
 	return vtotal;
 }
 
-static u16 calc_vtotal_with_mdelta(struct tx_vrr_params *vrr)
+static u16 calc_vtotal_with_mdelta(struct hdmitx_hw_common *hw_comm, struct tx_vrr_params *vrr)
 {
 	u32 vtotal_target;
 	u32 vtotal_cur;
@@ -1060,7 +1061,7 @@ static u16 calc_vtotal_with_mdelta(struct tx_vrr_params *vrr)
 	if (!vrr || !vrr->mconst_val)
 		return 0;
 
-	vtotal_cur = hdmitx_vrr_get_maxlncnt();
+	vtotal_cur = hdmitx_vrr_get_maxlncnt(hw_comm);
 	delta = vrr->mdelta_limit;
 	vtotal_target = vrr->mconst_val->vtotal_fixed;
 	if (vtotal_cur < vtotal_target)
@@ -1073,10 +1074,11 @@ static u16 calc_vtotal_with_mdelta(struct tx_vrr_params *vrr)
 	return val;
 }
 
-static void vrr_cur_vtotal_debug(u32 frame_cnt, bool m_const, u32 vt_target)
+static void vrr_cur_vtotal_debug(struct hdmitx_hw_common *hw_comm, u32 frame_cnt, bool m_const,
+				 u32 vt_target)
 {
 	u32 dist;
-	u32 vt_cur = hdmitx_vrr_get_maxlncnt();
+	u32 vt_cur = hdmitx_vrr_get_maxlncnt(hw_comm);
 	static bool m_const_pre;
 	static u32 vtotal_pre;
 	bool trigger = 0;
@@ -1229,6 +1231,7 @@ int hdmitx_set_vrr_rate(struct hdmitx_hw_common *tx_hw, int _rate, void *data)
 {
 	struct hdmitx21_dev *hdev = get_hdmitx21_device();
 	struct hdmitx_common *tx_comm = &hdev->tx_comm;
+	struct hdmitx_hw_common *hw_comm = &hdev->hw_comm;
 	struct rx_cap *prxcap = &hdev->tx_comm.base.rxcap;
 	struct vrr_conf_para para;
 	enum TARGET_FRAME_RATE tfr = TFR_QMSVRR_INACTIVE;
@@ -1265,9 +1268,9 @@ int hdmitx_set_vrr_rate(struct hdmitx_hw_common *tx_hw, int _rate, void *data)
 		 */
 		tx_comm->hdmitx_vinfo.brr_duration = 0;
 		memset(&vrr_para.vrr_para_tmp, 0, sizeof(vrr_para.vrr_para_tmp));
-		hdmi_vrr_disable_emp_packet(&vrr_para, hdev->vrr_mode);
+		hdmi_vrr_disable_emp_packet(hw_comm, &vrr_para, hdev->vrr_mode);
 		hdev->vrr_mode = T_VRR_NONE;
-		hdmitx_vrr_set_maxlncnt(fmt_para->timing.v_total);
+		hdmitx_vrr_set_maxlncnt(hw_comm, fmt_para->timing.v_total);
 		HDMITX_INFO("qms: disable EMP packet\n");
 		return 0;
 	}
@@ -1405,6 +1408,7 @@ static void hdmitx_vrr_game_handler(struct hdmitx21_dev *hdev)
 	struct vrr_conf_para *conf = &vrr->conf_params;
 	const struct tx_timing *timing = NULL;
 	u32 vtotal_tmp = 0;
+	struct hdmitx_hw_common *hw_comm = &hdev->hw_comm;
 
 	timing = meson_tx_mode_vic_to_timing(conf->brr_vic);
 	if (!timing) {
@@ -1417,10 +1421,10 @@ static void hdmitx_vrr_game_handler(struct hdmitx21_dev *hdev)
 	vrr->game_val.vtotal_fixed = vtotal_tmp;
 	HDMITX_DEBUG_QMS("game-vrr vtotal = %d\n", vrr->game_val.vtotal_fixed);
 
-	hdmi_emp_infoframe_set(EMP_TYPE_VRR_GAME, &vrr->emp_vrr_pkt);
+	hdmi_emp_infoframe_set(hw_comm, EMP_TYPE_VRR_GAME, &vrr->emp_vrr_pkt);
 	if (vrr->game_val.vtotal_fixed)
-		hdmitx_vrr_set_maxlncnt(vrr->game_val.vtotal_fixed);
-	vrr_cur_vtotal_debug(vrr->frame_cnt, m_const, vrr->game_val.vtotal_fixed);
+		hdmitx_vrr_set_maxlncnt(hw_comm, vrr->game_val.vtotal_fixed);
+	vrr_cur_vtotal_debug(hw_comm, vrr->frame_cnt, m_const, vrr->game_val.vtotal_fixed);
 	vrr->frame_cnt++;
 }
 
@@ -1429,6 +1433,7 @@ irqreturn_t hdmitx_vrr_vsync_handler(struct hdmitx21_dev *hdev)
 	static bool m_const;
 	struct tx_vrr_params *vrr = &vrr_para;
 	struct hdmitx_common *tx_comm = &hdev->tx_comm;
+	struct hdmitx_hw_common *hw_comm = &hdev->hw_comm;
 	u16 vtotal_tmp = 0;
 
 	if (!vrr->conf_params.vrr_enabled)
@@ -1458,8 +1463,9 @@ irqreturn_t hdmitx_vrr_vsync_handler(struct hdmitx21_dev *hdev)
 		m_const = 0;
 		hdmi_emp_frame_set_member(&vrr->emp_vrr_pkt, CONF_M_CONST,
 			m_const);
-		hdmi_emp_infoframe_set(EMP_TYPE_VRR_QMS, &vrr->emp_vrr_pkt);
-		vrr_cur_vtotal_debug(vrr->frame_cnt, m_const, vrr->mconst_val->vtotal_fixed);
+		hdmi_emp_infoframe_set(hw_comm, EMP_TYPE_VRR_QMS, &vrr->emp_vrr_pkt);
+		vrr_cur_vtotal_debug(hw_comm, vrr->frame_cnt, m_const,
+				     vrr->mconst_val->vtotal_fixed);
 		return IRQ_HANDLED;
 	}
 
@@ -1470,16 +1476,16 @@ irqreturn_t hdmitx_vrr_vsync_handler(struct hdmitx21_dev *hdev)
 		vtotal_tmp = calc_cur_vtotal(vrr->mconst_val, vrr->frame_cnt);
 	} else {
 		if (vrr->conf_params.mdelta_bit)
-			vtotal_tmp = calc_vtotal_with_mdelta(vrr);
+			vtotal_tmp = calc_vtotal_with_mdelta(hw_comm, vrr);
 	}
 
 	if (vtotal_tmp == vrr->mconst_val->vtotal_fixed)
 		m_const = 1;
 
 	hdmi_emp_frame_set_member(&vrr->emp_vrr_pkt, CONF_M_CONST, m_const);
-	hdmi_emp_infoframe_set(EMP_TYPE_VRR_GAME, &vrr->emp_vrr_pkt);
-	hdmitx_vrr_set_maxlncnt(vtotal_tmp);
-	vrr_cur_vtotal_debug(vrr->frame_cnt, m_const, vrr->mconst_val->vtotal_fixed);
+	hdmi_emp_infoframe_set(hw_comm, EMP_TYPE_VRR_GAME, &vrr->emp_vrr_pkt);
+	hdmitx_vrr_set_maxlncnt(hw_comm, vtotal_tmp);
+	vrr_cur_vtotal_debug(hw_comm, vrr->frame_cnt, m_const, vrr->mconst_val->vtotal_fixed);
 	/* the frame count will add 1 at end */
 	if (m_const == 1)
 		vrr->frame_cnt++;

@@ -26,16 +26,16 @@
 #include "hdmitx_hw_core.h"
 #include "hdmitx_hdcp.h"
 
-static void hdcptx2_smng_auto(bool en);
+static void hdcptx2_smng_auto(struct hdmitx_hw_common *hw_comm, bool en);
 
-void hdmitx_hdcp14_loadkey_pre(void)
+void hdmitx_hdcp14_loadkey_pre(struct hdcptx_common *hdcptx_comm)
 {
 	struct arm_smccc_res res;
 
 	arm_smccc_smc(HDCPTX_IOOPR, HDCP14_LOADKEY_PRE, 0, 0, 0, 0, 0, 0, &res);
 }
 
-static bool hdmitx_ddc_bus_wait_free(void)
+static bool hdmitx_ddc_bus_wait_free(struct hdmitx_hw_common *hw_comm)
 {
 	u8 tmo1 = 10;
 	u8 tmo2 = 2;
@@ -43,24 +43,24 @@ static bool hdmitx_ddc_bus_wait_free(void)
 	while (tmo2--) {
 		tmo1 = 10;
 		while (tmo1--) {
-			if (!hdmi_ddc_busy_check())
+			if (!hdmi_ddc_busy_check(hw_comm))
 				return true;
 			usleep_range(1000, 2000);
 		}
-		hdmi_ddc_error_reset();
+		hdmi_ddc_error_reset(hw_comm);
 		usleep_range(1000, 2000);
 	}
 	return false;
 }
 
-bool hdcptx_ddc_check_busy(void)
+bool hdcptx_ddc_check_busy(struct hdmitx_hw_common *hw_comm)
 {
 	enum ddc_err_t error = DDC_ERR_NONE;
 	u8 time_out_ms = 7;
 
 	usleep_range(2000, 3000);
 	do {
-		if (!hdmitx_ddc_bus_wait_free()) {
+		if (!hdmitx_ddc_bus_wait_free(hw_comm)) {
 			error = DDC_ERR_BUSY;
 			time_out_ms--;
 			if (!time_out_ms)
@@ -73,7 +73,7 @@ bool hdcptx_ddc_check_busy(void)
 	return true;
 }
 
-bool hdcptx1_load_key(void)
+bool hdcptx1_load_key(struct hdmitx_hw_common *hw_comm)
 {
 	struct arm_smccc_res res;
 
@@ -138,118 +138,134 @@ bool hdcptx22_topo_ctrl(struct hdcptx_common *hdcptx_comm, int cmd, int topo_typ
 	return false;
 }
 
-void hdcptx_init_reg(void)
+void hdcptx_init_reg(struct hdmitx_hw_common *hw_comm)
 {
-	hdmitx21_set_bit(HDCP_CTRL_IVCTX, BIT(2), false);
-	hdmitx21_set_bit(HDCP_CTRL_IVCTX, BIT(2), true);
-	hdmitx21_wr_reg(CP2TX_TP1_IVCTX, 0x92);
-	hdmitx21_wr_reg(TPI_MISC_IVCTX, 1);
-	hdmitx21_set_bit(CP2TX_CTRL_2_IVCTX, BIT_CP2TX_CTRL_2_RI_SEQNUMM_AUTO, false);
-	hdmitx21_wr_reg(RI_128_COMP_IVCTX, 0);
-	hdcptx2_smng_auto(false);
+	hdmitx21_set_bit(hw_comm, HDCP_CTRL_IVCTX, BIT(2), false);
+	hdmitx21_set_bit(hw_comm, HDCP_CTRL_IVCTX, BIT(2), true);
+	hdmitx21_wr_reg(hw_comm, CP2TX_TP1_IVCTX, 0x92);
+	hdmitx21_wr_reg(hw_comm, TPI_MISC_IVCTX, 1);
+	hdmitx21_set_bit(hw_comm, CP2TX_CTRL_2_IVCTX, BIT_CP2TX_CTRL_2_RI_SEQNUMM_AUTO, false);
+	hdmitx21_wr_reg(hw_comm, RI_128_COMP_IVCTX, 0);
+	hdcptx2_smng_auto(hw_comm, false);
 }
 
-u8 hdcptx1_ds_cap_status_get(void)
+u8 hdcptx1_ds_cap_status_get(struct hdmitx_hw_common *hw_comm)
 {
-	return hdmitx21_rd_reg(TPI_COPP_DATA1_IVCTX);
+	return hdmitx21_rd_reg(hw_comm, TPI_COPP_DATA1_IVCTX);
 }
 
-u16 hdcptx1_get_prime_ri(void)
+u16 hdcptx1_get_prime_ri(struct hdcptx_common *hdcptx_comm)
 {
-	return hdmitx21_rd_reg(RI_1_IVCTX) + (hdmitx21_rd_reg(RI_2_IVCTX) << 8);
+	struct hdmitx_hw_common *hw_comm;
+
+	hw_comm = (struct hdmitx_hw_common *)hdcptx_comm->bind_hw_comm;
+	return hdmitx21_rd_reg(hw_comm, RI_1_IVCTX) + (hdmitx21_rd_reg(hw_comm, RI_2_IVCTX) << 8);
 }
 
-void hdcptx1_ds_aksv_read(u8 *p_aksv, u8 ksv_bytes)
+void hdcptx1_ds_aksv_read(struct hdcptx_common *hdcptx_comm, u8 *p_aksv, u8 ksv_bytes)
 {
-	hdmitx21_seq_rd_reg(AKSV_1_IVCTX, p_aksv, ksv_bytes);
+	struct hdmitx_hw_common *hw_comm;
+
+	hw_comm = (struct hdmitx_hw_common *)hdcptx_comm->bind_hw_comm;
+	hdmitx21_seq_rd_reg(hw_comm, AKSV_1_IVCTX, p_aksv, ksv_bytes);
 }
 
 void hdcptx1_ds_bksv_read(struct hdcptx_common *hdcptx_comm, u8 *p_bksv, u8 ksv_bytes)
 {
-	hdmitx21_seq_rd_reg(TPI_WR_BKSV_1_IVCTX, p_bksv, ksv_bytes);
+	struct hdmitx_hw_common *hw_comm;
+
+	hw_comm = (struct hdmitx_hw_common *)hdcptx_comm->bind_hw_comm;
+	hdmitx21_seq_rd_reg(hw_comm, TPI_WR_BKSV_1_IVCTX, p_bksv, ksv_bytes);
 }
 
-void hdcptx1_ds_an_read(u8 *p_an, u8 an_bytes)
+void hdcptx1_ds_an_read(struct hdcptx_common *hdcptx_comm, u8 *p_an, u8 an_bytes)
 {
-	hdmitx21_seq_rd_reg(AN1_IVCTX, p_an, an_bytes);
+	struct hdmitx_hw_common *hw_comm;
+
+	hw_comm = (struct hdmitx_hw_common *)hdcptx_comm->bind_hw_comm;
+	hdmitx21_seq_rd_reg(hw_comm, AN1_IVCTX, p_an, an_bytes);
 }
 
-u8 hdcptx1_ksv_v_get(void)
+u8 hdcptx1_ksv_v_get(struct hdmitx_hw_common *hw_comm)
 {
-	return hdmitx21_rd_reg(TPI_KSV_V_IVCTX);
+	return hdmitx21_rd_reg(hw_comm, TPI_KSV_V_IVCTX);
 }
 
-void hdcptx1_protection_enable(bool en)
+void hdcptx1_protection_enable(struct hdmitx_hw_common *hw_comm, bool en)
 {
 	if (en) {
-		hdmitx21_set_bit(TPI_COPP_DATA2_IVCTX, BIT_TPI_COPP_DATA2_CANCEL_PROT_EN, false);
-		hdmitx21_set_bit(TPI_COPP_DATA2_IVCTX, (BIT_TPI_COPP_DATA2_COPP_PROTLEVEL |
+		hdmitx21_set_bit(hw_comm, TPI_COPP_DATA2_IVCTX,
+				 BIT_TPI_COPP_DATA2_CANCEL_PROT_EN, false);
+		hdmitx21_set_bit(hw_comm, TPI_COPP_DATA2_IVCTX, (BIT_TPI_COPP_DATA2_COPP_PROTLEVEL |
 			BIT_TPI_COPP_DATA2_DOUBLE_RI_CHECK |
 			BIT_TPI_COPP_DATA2_INTER_RI_CHECK_EN |
 			BIT_TPI_COPP_DATA2_KSV_FORWARD), true);
 	} else {
-		hdmitx21_set_bit(TPI_COPP_DATA2_IVCTX, (BIT_TPI_COPP_DATA2_COPP_PROTLEVEL |
+		hdmitx21_set_bit(hw_comm, TPI_COPP_DATA2_IVCTX, (BIT_TPI_COPP_DATA2_COPP_PROTLEVEL |
 			BIT_TPI_COPP_DATA2_DOUBLE_RI_CHECK |
 			BIT_TPI_COPP_DATA2_INTER_RI_CHECK_EN |
 			BIT_TPI_COPP_DATA2_KSV_FORWARD), false);
-			hdmitx21_set_bit(TPI_COPP_DATA2_IVCTX,
+			hdmitx21_set_bit(hw_comm, TPI_COPP_DATA2_IVCTX,
 				BIT_TPI_COPP_DATA2_CANCEL_PROT_EN, true);
 	}
 }
 
-void hdcptx1_intermed_ri_check_enable(bool en)
+void hdcptx1_intermed_ri_check_enable(struct hdmitx_hw_common *hw_comm, bool en)
 {
-	hdmitx21_set_bit(TPI_COPP_DATA2_IVCTX, BIT_TPI_COPP_DATA2_INTER_RI_CHECK_EN, en);
+	hdmitx21_set_bit(hw_comm, TPI_COPP_DATA2_IVCTX, BIT_TPI_COPP_DATA2_INTER_RI_CHECK_EN, en);
 }
 
-void hdcptx1_encryption_update(bool en)
+void hdcptx1_encryption_update(struct hdmitx_hw_common *hw_comm, bool en)
 {
-	hdmitx21_set_bit(TPI_COPP_DATA2_IVCTX, BIT_TPI_COPP_DATA2_INTR_ENCRYPTION, !en);
+	hdmitx21_set_bit(hw_comm, TPI_COPP_DATA2_IVCTX, BIT_TPI_COPP_DATA2_INTR_ENCRYPTION, !en);
 }
 
-void hdcptx1_auth_start(void)
+void hdcptx1_auth_start(struct hdmitx_hw_common *hw_comm)
 {
-	hdmitx21_set_bit(LM_DDC_IVCTX, BIT_LM_DDC_SWTPIEN_B7, true);
-	hdmitx21_set_bit(TPI_COPP_DATA2_IVCTX, BIT_TPI_COPP_DATA2_CANCEL_PROT_EN, false);
-	hdmitx21_set_bit(TPI_COPP_DATA2_IVCTX,
+	hdmitx21_set_bit(hw_comm, LM_DDC_IVCTX, BIT_LM_DDC_SWTPIEN_B7, true);
+	hdmitx21_set_bit(hw_comm, TPI_COPP_DATA2_IVCTX, BIT_TPI_COPP_DATA2_CANCEL_PROT_EN, false);
+	hdmitx21_set_bit(hw_comm, TPI_COPP_DATA2_IVCTX,
 		(BIT_TPI_COPP_DATA2_TPI_HDCP_PREP_EN |
 		BIT_TPI_COPP_DATA2_DOUBLE_RI_CHECK |
 		BIT_TPI_COPP_DATA2_INTER_RI_CHECK_EN |
 		/* BIT_TPI_COPP_DATA2_KSV_FORWARD | */
 		BIT_TPI_COPP_DATA2_COPP_PROTLEVEL), true);
-	hdmitx21_set_bit(LM_DDC_IVCTX, BIT_LM_DDC_SWTPIEN_B7, false);
+	hdmitx21_set_bit(hw_comm, LM_DDC_IVCTX, BIT_LM_DDC_SWTPIEN_B7, false);
 }
 
-void hdcptx1_auth_stop(void)
+void hdcptx1_auth_stop(struct hdmitx_hw_common *hw_comm)
 {
-	hdmitx21_set_bit(TPI_COPP_DATA2_IVCTX,
+	hdmitx21_set_bit(hw_comm, TPI_COPP_DATA2_IVCTX,
 		(BIT_TPI_COPP_DATA2_TPI_HDCP_PREP_EN | BIT_TPI_COPP_DATA2_COPP_PROTLEVEL), false);
 }
 
-u8 hdcptx1_copp_status_get(void)
+u8 hdcptx1_copp_status_get(struct hdmitx_hw_common *hw_comm)
 {
-	return hdmitx21_rd_reg(TPI_COPP_DATA1_IVCTX);
+	return hdmitx21_rd_reg(hw_comm, TPI_COPP_DATA1_IVCTX);
 }
 
-void hdcptx1_bcaps_get(u8 *p_bcaps_status)
+void hdcptx1_bcaps_get(struct hdmitx_hw_common *hw_comm, u8 *p_bcaps_status)
 {
-	*p_bcaps_status = hdmitx21_rd_reg(TPI_DS_BCAPS_IVCTX);
+	*p_bcaps_status = hdmitx21_rd_reg(hw_comm, TPI_DS_BCAPS_IVCTX);
 }
 
-bool hdcptx1_ds_rptr_capability(void)
+bool hdcptx1_ds_rptr_capability(struct hdmitx_hw_common *hw_comm)
 {
-	if (hdmitx21_rd_reg(TPI_COPP_DATA1_IVCTX) & BIT_TPI_COPP_DATA1_HDCP_REP)
+	if (hdmitx21_rd_reg(hw_comm, TPI_COPP_DATA1_IVCTX) & BIT_TPI_COPP_DATA1_HDCP_REP)
 		return true;
 	else
 		return false;
 }
 
-void hdcptx1_bstatus_get(u8 *p_ds_bstatus)
+void hdcptx1_bstatus_get(struct hdcptx_common *hdcptx_comm, u8 *p_ds_bstatus)
 {
-	hdmitx21_seq_rd_reg(TPI_BSTATUS1_IVCTX, p_ds_bstatus, 2);
+	struct hdmitx_hw_common *hw_comm;
+
+	hw_comm = (struct hdmitx_hw_common *)hdcptx_comm->bind_hw_comm;
+	hdmitx21_seq_rd_reg(hw_comm, TPI_BSTATUS1_IVCTX, p_ds_bstatus, 2);
 }
 
-void hdcptx1_get_ds_ksvlists(u8 **p_ksv, u8 count)
+void hdcptx1_get_ds_ksvlists(struct hdmitx_hw_common *hw_comm, u8 **p_ksv, u8 count)
 {
 	u16 bytes_to_read = 0;
 	u16 fifo_byte_counter = 0;
@@ -264,7 +280,7 @@ void hdcptx1_get_ds_ksvlists(u8 **p_ksv, u8 count)
 	u32 fifo_byte;
 
 	/* Clear hash done interrupt */
-	hdmitx21_set_bit(INTR2_SW_TPI_IVCTX, BIT_INTR2_SW_HASH_DONE_B6, true);
+	hdmitx21_set_bit(hw_comm, INTR2_SW_TPI_IVCTX, BIT_INTR2_SW_HASH_DONE_B6, true);
 
 	fifo_byte_counter = count * KSV_SIZE;
 	while ((fifo_byte_counter != 0) && time_out--) {
@@ -272,70 +288,70 @@ void hdcptx1_get_ds_ksvlists(u8 **p_ksv, u8 count)
 			/* get ds bksv list from fifo */
 			/* hdmitx21_fifo_read(TPI_KSV_FIFO_FORW_IVCTX, *p_ksv, bytes_to_read); */
 			for (i = 0; i < bytes_to_read; i++) {
-				fifo_byte = hdmitx21_rd_reg(TPI_KSV_FIFO_FORW_IVCTX);
+				fifo_byte = hdmitx21_rd_reg(hw_comm, TPI_KSV_FIFO_FORW_IVCTX);
 				(*p_ksv)[i] = fifo_byte & 0xff;
-				hdmitx21_wr_reg(TPI_KSV_FIFO_FORW_IVCTX, fifo_byte);
+				hdmitx21_wr_reg(hw_comm, TPI_KSV_FIFO_FORW_IVCTX, fifo_byte);
 				/* printk("%02x\n", (*p_ksv)[i]); */
 			}
 			temp = temp + bytes_to_read;
 			if ((temp % 64) == 0) {
 				temp = 0;
 				/* wait for hash done interrupt */
-				while ((hdmitx21_rd_reg(INTR2_SW_TPI_IVCTX) & BIT(6)) == 0)
+				while ((hdmitx21_rd_reg(hw_comm, INTR2_SW_TPI_IVCTX) & BIT(6)) == 0)
 					;
 				/* clear hash done interrupt */
-				hdmitx21_set_bit(INTR2_SW_TPI_IVCTX,
+				hdmitx21_set_bit(hw_comm, INTR2_SW_TPI_IVCTX,
 					BIT_INTR2_SW_HASH_DONE_B6, true);
 			}
 			*p_ksv += bytes_to_read;
 			fifo_byte_counter -= bytes_to_read;
 		}
-		fifo_status = hdmitx21_rd_reg(TPI_KSV_FIFO_STAT_IVCTX);
+		fifo_status = hdmitx21_rd_reg(hw_comm, TPI_KSV_FIFO_STAT_IVCTX);
 		bytes_to_read = fifo_status & BIT_TPI_KSV_FIFO_STAT_BYTES;
 		/* printk("ksv_fifo_status: 0x%x\n", fifo_status); */
 		mdelay(1);
 	}
 }
 
-bool hdcptx2_ds_rptr_capability(void)
+bool hdcptx2_ds_rptr_capability(struct hdmitx_hw_common *hw_comm)
 {
-	if (hdmitx21_rd_reg(CP2TX_GEN_STATUS_IVCTX) & BIT_CP2TX_GEN_STATUS_RO_REPEATER)
+	if (hdmitx21_rd_reg(hw_comm, CP2TX_GEN_STATUS_IVCTX) & BIT_CP2TX_GEN_STATUS_RO_REPEATER)
 		return true;
 	else
 		return false;
 }
 
-void hdcptx2_encryption_update(bool en)
+void hdcptx2_encryption_update(struct hdmitx_hw_common *hw_comm, bool en)
 {
-	hdmitx21_set_bit(HDCP2X_CTL_0_IVCTX, BIT_HDCP2X_CTL_0_ENCRYPT_EN, en);
+	hdmitx21_set_bit(hw_comm, HDCP2X_CTL_0_IVCTX, BIT_HDCP2X_CTL_0_ENCRYPT_EN, en);
 }
 
-void hdcptx2_csm_send(struct hdcp_csm_t *csm_msg)
+void hdcptx2_csm_send(struct hdmitx_hw_common *hw_comm, struct hdcp_csm_t *csm_msg)
 {
-	hdmitx21_wr_reg(CP2TX_RPT_SMNG_K_IVCTX, 1);
-	hdmitx21_wr_reg(CP2TX_SEQ_NUM_M_0_IVCTX, (u8)(csm_msg->seq_num_m & 0xFF));
-	hdmitx21_wr_reg(CP2TX_SEQ_NUM_M_1_IVCTX, (u8)((csm_msg->seq_num_m >> 8) & 0xff));
-	hdmitx21_wr_reg(CP2TX_SEQ_NUM_M_2_IVCTX, (u8)((csm_msg->seq_num_m >> 16) & 0xff));
-	hdmitx21_wr_reg(CP2TX_TX_CTRL_0_IVCTX, BIT_CP2TX_TX_CTRL_0_RI_RPT_SMNG_WR_START);
-	hdmitx21_wr_reg(CP2TX_TX_CTRL_0_IVCTX, 0x00);
-	hdmitx21_wr_reg(CP2TX_TX_RPT_SMNG_IN_IVCTX, (u8)(csm_msg->streamid_type >> 8));
-	hdmitx21_wr_reg(CP2TX_TX_CTRL_0_IVCTX, BIT_CP2TX_TX_CTRL_0_RI_RPT_SMNG_WR);
-	hdmitx21_wr_reg(CP2TX_TX_CTRL_0_IVCTX, 0);
-	hdmitx21_wr_reg(CP2TX_TX_RPT_SMNG_IN_IVCTX, (u8)(csm_msg->streamid_type));
-	hdmitx21_wr_reg(CP2TX_TX_CTRL_0_IVCTX, BIT_CP2TX_TX_CTRL_0_RI_RPT_SMNG_WR);
-	hdmitx21_wr_reg(CP2TX_TX_CTRL_0_IVCTX, 0);
+	hdmitx21_wr_reg(hw_comm, CP2TX_RPT_SMNG_K_IVCTX, 1);
+	hdmitx21_wr_reg(hw_comm, CP2TX_SEQ_NUM_M_0_IVCTX, (u8)(csm_msg->seq_num_m & 0xFF));
+	hdmitx21_wr_reg(hw_comm, CP2TX_SEQ_NUM_M_1_IVCTX, (u8)((csm_msg->seq_num_m >> 8) & 0xff));
+	hdmitx21_wr_reg(hw_comm, CP2TX_SEQ_NUM_M_2_IVCTX, (u8)((csm_msg->seq_num_m >> 16) & 0xff));
+	hdmitx21_wr_reg(hw_comm, CP2TX_TX_CTRL_0_IVCTX, BIT_CP2TX_TX_CTRL_0_RI_RPT_SMNG_WR_START);
+	hdmitx21_wr_reg(hw_comm, CP2TX_TX_CTRL_0_IVCTX, 0x00);
+	hdmitx21_wr_reg(hw_comm, CP2TX_TX_RPT_SMNG_IN_IVCTX, (u8)(csm_msg->streamid_type >> 8));
+	hdmitx21_wr_reg(hw_comm, CP2TX_TX_CTRL_0_IVCTX, BIT_CP2TX_TX_CTRL_0_RI_RPT_SMNG_WR);
+	hdmitx21_wr_reg(hw_comm, CP2TX_TX_CTRL_0_IVCTX, 0);
+	hdmitx21_wr_reg(hw_comm, CP2TX_TX_RPT_SMNG_IN_IVCTX, (u8)(csm_msg->streamid_type));
+	hdmitx21_wr_reg(hw_comm, CP2TX_TX_CTRL_0_IVCTX, BIT_CP2TX_TX_CTRL_0_RI_RPT_SMNG_WR);
+	hdmitx21_wr_reg(hw_comm, CP2TX_TX_CTRL_0_IVCTX, 0);
 }
 
-void hdcptx2_rpt_smng_xfer_start(void)
+void hdcptx2_rpt_smng_xfer_start(struct hdmitx_hw_common *hw_comm)
 {
-	hdmitx21_wr_reg(CP2TX_TX_CTRL_0_IVCTX, BIT_CP2TX_TX_CTRL_0_RI_RPT_SMNG_XFER_START);
-	hdmitx21_wr_reg(CP2TX_TX_CTRL_0_IVCTX, 0);
+	hdmitx21_wr_reg(hw_comm, CP2TX_TX_CTRL_0_IVCTX, BIT_CP2TX_TX_CTRL_0_RI_RPT_SMNG_XFER_START);
+	hdmitx21_wr_reg(hw_comm, CP2TX_TX_CTRL_0_IVCTX, 0);
 }
 
-bool hdcptx2_auth_status(void)
+bool hdcptx2_auth_status(struct hdmitx_hw_common *hw_comm)
 {
-	u8 hdcp2_auth_status = hdmitx21_rd_reg(CP2TX_AUTH_STAT_IVCTX);
-	u8 hdcp2_auth_state_status = hdmitx21_rd_reg(CP2TX_STATE_IVCTX);
+	u8 hdcp2_auth_status = hdmitx21_rd_reg(hw_comm, CP2TX_AUTH_STAT_IVCTX);
+	u8 hdcp2_auth_state_status = hdmitx21_rd_reg(hw_comm, CP2TX_STATE_IVCTX);
 
 	if (hdcp2_auth_status == 0x81 && hdcp2_auth_state_status == 0x2B)
 		return true;
@@ -343,93 +359,96 @@ bool hdcptx2_auth_status(void)
 		return false;
 }
 
-void hdcptx2_auth_stop(void)
+void hdcptx2_auth_stop(struct hdmitx_hw_common *hw_comm)
 {
 	u8 ddc_status;
 	u8 count = 0;
 
-	hdmitx21_wr_reg(HDCP2X_POLL_CS_IVCTX, 0x71);
+	hdmitx21_wr_reg(hw_comm, HDCP2X_POLL_CS_IVCTX, 0x71);
 
-	hdmitx21_set_bit(HDCP2X_CTL_1_IVCTX, BIT_HDCP2X_CTL_1_HPD_SW, false);
-	hdmitx21_set_bit(HDCP2X_CTL_1_IVCTX, BIT_HDCP2X_CTL_1_HPD_OVR, true);
-	hdmitx21_set_bit(HDCP2X_CTL_1_IVCTX, BIT_HDCP2X_CTL_1_REAUTH_SW, true);
-	hdmitx21_set_bit(HDCP2X_CTL_1_IVCTX, BIT_HDCP2X_CTL_1_REAUTH_SW, false);
+	hdmitx21_set_bit(hw_comm, HDCP2X_CTL_1_IVCTX, BIT_HDCP2X_CTL_1_HPD_SW, false);
+	hdmitx21_set_bit(hw_comm, HDCP2X_CTL_1_IVCTX, BIT_HDCP2X_CTL_1_HPD_OVR, true);
+	hdmitx21_set_bit(hw_comm, HDCP2X_CTL_1_IVCTX, BIT_HDCP2X_CTL_1_REAUTH_SW, true);
+	hdmitx21_set_bit(hw_comm, HDCP2X_CTL_1_IVCTX, BIT_HDCP2X_CTL_1_REAUTH_SW, false);
 
 	do {
-		ddc_status = hdmitx21_rd_reg(HDCP2X_DDC_STS_IVCTX);
+		ddc_status = hdmitx21_rd_reg(hw_comm, HDCP2X_DDC_STS_IVCTX);
 		if ((ddc_status & BIT_REGTX0_HDCP2X_DDC_STS_CTL_CS_B3_B0) == false)
 			break;
 		count++;
 		if ((ddc_status & BIT_REGTX0_HDCP2X_DDC_STS_CTL_CS_B3_B0) == 0x0E) {
-			hdmitx21_set_bit(HDCP2X_CTL_0_IVCTX, BIT_HDCP2X_CTL_0_EN, false);
-			hdmitx21_set_bit(TPI_DDC_MASTER_EN_IVCTX,
+			hdmitx21_set_bit(hw_comm, HDCP2X_CTL_0_IVCTX, BIT_HDCP2X_CTL_0_EN, false);
+			hdmitx21_set_bit(hw_comm, TPI_DDC_MASTER_EN_IVCTX,
 				BIT_TPI_DDC_MASTER_EN_HW_EN, true);
-			hdmitx21_wr_reg(DDC_CMD_IVCTX, DDC_CMD_ABORT_TRANSACTION);
+			hdmitx21_wr_reg(hw_comm, DDC_CMD_IVCTX, DDC_CMD_ABORT_TRANSACTION);
 			usleep_range(2000, 3000);
-			hdmitx21_set_bit(TPI_DDC_MASTER_EN_IVCTX,
+			hdmitx21_set_bit(hw_comm, TPI_DDC_MASTER_EN_IVCTX,
 				BIT_TPI_DDC_MASTER_EN_HW_EN, false);
-			hdmitx21_set_bit(HDCP2X_CTL_0_IVCTX, BIT_HDCP2X_CTL_0_EN, true);
+			hdmitx21_set_bit(hw_comm, HDCP2X_CTL_0_IVCTX, BIT_HDCP2X_CTL_0_EN, true);
 		}
 		usleep_range(1000, 2000);
 	} while (count < 5);
-	hdmitx21_set_bit(HDCP2X_CTL_0_IVCTX, BIT_HDCP2X_CTL_0_EN, false);
+	hdmitx21_set_bit(hw_comm, HDCP2X_CTL_0_IVCTX, BIT_HDCP2X_CTL_0_EN, false);
 }
 
-void hdcptx2_reauth_send(void)
+void hdcptx2_reauth_send(struct hdmitx_hw_common *hw_comm)
 {
-	hdmitx21_wr_reg(HDCP2X_POLL_CS_IVCTX, 0x70);  /* Enable Polling */
-	hdmitx21_set_bit(HDCP2X_CTL_1_IVCTX, BIT_HDCP2X_CTL_1_HPD_SW, true);
-	hdmitx21_set_bit(HDCP2X_CTL_1_IVCTX, BIT_HDCP2X_CTL_1_REAUTH_SW, true);
-	hdmitx21_set_bit(HDCP2X_CTL_1_IVCTX, BIT_HDCP2X_CTL_1_REAUTH_SW, false);
+	hdmitx21_wr_reg(hw_comm, HDCP2X_POLL_CS_IVCTX, 0x70);  /* Enable Polling */
+	hdmitx21_set_bit(hw_comm, HDCP2X_CTL_1_IVCTX, BIT_HDCP2X_CTL_1_HPD_SW, true);
+	hdmitx21_set_bit(hw_comm, HDCP2X_CTL_1_IVCTX, BIT_HDCP2X_CTL_1_REAUTH_SW, true);
+	hdmitx21_set_bit(hw_comm, HDCP2X_CTL_1_IVCTX, BIT_HDCP2X_CTL_1_REAUTH_SW, false);
 
-	hdmitx21_wr_reg(CP2TX_CTRL_1_IVCTX, 0x21);
-	hdmitx21_wr_reg(CP2TX_CTRL_1_IVCTX, 0x20);
-	/* hdmitx21_set_bit(AON_CYP_CTL_IVCTX, BIT(3), false); */
+	hdmitx21_wr_reg(hw_comm, CP2TX_CTRL_1_IVCTX, 0x21);
+	hdmitx21_wr_reg(hw_comm, CP2TX_CTRL_1_IVCTX, 0x20);
+	/* hdmitx21_set_bit(hw_comm, AON_CYP_CTL_IVCTX, BIT(3), false); */
 }
 
-u8 hdcptx2_topology_get(void)
+u8 hdcptx2_topology_get(struct hdmitx_hw_common *hw_comm)
 {
-	return hdmitx21_rd_reg(CP2TX_RPT_DETAIL_IVCTX);
+	return hdmitx21_rd_reg(hw_comm, CP2TX_RPT_DETAIL_IVCTX);
 }
 
-u8 hdcptx2_rpt_dev_cnt_get(void)
+u8 hdcptx2_rpt_dev_cnt_get(struct hdmitx_hw_common *hw_comm)
 {
-	return hdmitx21_rd_reg(CP2TX_RPT_DEVCNT_IVCTX);
+	return hdmitx21_rd_reg(hw_comm, CP2TX_RPT_DEVCNT_IVCTX);
 }
 
-u8 hdcptx2_rpt_depth_get(void)
+u8 hdcptx2_rpt_depth_get(struct hdmitx_hw_common *hw_comm)
 {
-	return hdmitx21_rd_reg(CP2TX_RPT_DEPTH_IVCTX);
+	return hdmitx21_rd_reg(hw_comm, CP2TX_RPT_DEPTH_IVCTX);
 }
 
-void hdcptx2_ds_rpt_rcvid_list_read(u8 *p_rpt_rcv_id, u8 dev_count, u8 bytes_to_read)
+void hdcptx2_ds_rpt_rcvid_list_read(struct hdmitx_hw_common *hw_comm, u8 *p_rpt_rcv_id,
+				    u8 dev_count, u8 bytes_to_read)
 {
 	u8 i, j;
 
-	hdmitx21_set_bit(CP2TX_TX_CTRL_0_IVCTX, BIT_CP2TX_TX_CTRL_0_RI_RPT_RCVID_RD_START, true);
-	hdmitx21_set_bit(CP2TX_TX_CTRL_0_IVCTX, BIT_CP2TX_TX_CTRL_0_RI_RPT_RCVID_RD_START, false);
+	hdmitx21_set_bit(hw_comm, CP2TX_TX_CTRL_0_IVCTX,
+			 BIT_CP2TX_TX_CTRL_0_RI_RPT_RCVID_RD_START, true);
+	hdmitx21_set_bit(hw_comm, CP2TX_TX_CTRL_0_IVCTX,
+			 BIT_CP2TX_TX_CTRL_0_RI_RPT_RCVID_RD_START, false);
 
 	for (j = 0; j < dev_count; j++) {
 		for (i = 0; i < bytes_to_read; i++) {
-			*p_rpt_rcv_id++ = hdmitx21_rd_reg(CP2TX_RPT_RCVID_OUT_IVCTX);
-			hdmitx21_set_bit(CP2TX_TX_CTRL_0_IVCTX,
+			*p_rpt_rcv_id++ = hdmitx21_rd_reg(hw_comm, CP2TX_RPT_RCVID_OUT_IVCTX);
+			hdmitx21_set_bit(hw_comm, CP2TX_TX_CTRL_0_IVCTX,
 				BIT_CP2TX_TX_CTRL_0_RI_RPT_RCVID_RD, false);
-			hdmitx21_set_bit(CP2TX_TX_CTRL_0_IVCTX,
+			hdmitx21_set_bit(hw_comm, CP2TX_TX_CTRL_0_IVCTX,
 				BIT_CP2TX_TX_CTRL_0_RI_RPT_RCVID_RD, true);
 		}
 	}
 }
 
-void hdcptx2_ds_rcv_id_read(u8 *p_rcv_id)
+void hdcptx2_ds_rcv_id_read(struct hdmitx_hw_common *hw_comm, u8 *p_rcv_id)
 {
-	p_rcv_id[4] = hdmitx21_rd_reg(CP2TX_RX_ID_CORE_0_IVCTX);
-	p_rcv_id[3] = hdmitx21_rd_reg(CP2TX_RX_ID_CORE_1_IVCTX);
-	p_rcv_id[2] = hdmitx21_rd_reg(CP2TX_RX_ID_CORE_2_IVCTX);
-	p_rcv_id[1] = hdmitx21_rd_reg(CP2TX_RX_ID_CORE_3_IVCTX);
-	p_rcv_id[0] = hdmitx21_rd_reg(CP2TX_RX_ID_CORE_4_IVCTX);
+	p_rcv_id[4] = hdmitx21_rd_reg(hw_comm, CP2TX_RX_ID_CORE_0_IVCTX);
+	p_rcv_id[3] = hdmitx21_rd_reg(hw_comm, CP2TX_RX_ID_CORE_1_IVCTX);
+	p_rcv_id[2] = hdmitx21_rd_reg(hw_comm, CP2TX_RX_ID_CORE_2_IVCTX);
+	p_rcv_id[1] = hdmitx21_rd_reg(hw_comm, CP2TX_RX_ID_CORE_3_IVCTX);
+	p_rcv_id[0] = hdmitx21_rd_reg(hw_comm, CP2TX_RX_ID_CORE_4_IVCTX);
 }
 
-void hdcptx2_src_auth_start(u8 content_type)
+void hdcptx2_src_auth_start(struct hdmitx_hw_common *hw_comm, u8 content_type)
 {
 	u32 reset_val = 0;
 
@@ -440,86 +459,87 @@ void hdcptx2_src_auth_start(u8 content_type)
 	/* mostly, ddc bus is already free after previous stop
 	 * operation, now double check
 	 */
-	if (!hdmitx_ddc_bus_wait_free())
+	if (!hdmitx_ddc_bus_wait_free(hw_comm))
 		HDMITX_INFO("%s: reset during ddc busy!!\n", __func__);
-	reset_val = hdmitx21_rd_reg(HDCP2X_TX_SRST_IVCTX);
-	//hdmitx21_set_bit(HDCP2X_TX_SRST_IVCTX, BIT(5), true);
-	hdmitx21_wr_reg(HDCP2X_TX_SRST_IVCTX, reset_val | 0x20);
-	//hdmitx21_set_bit(HDCP2X_TX_SRST_IVCTX, BIT(5), false);
-	hdmitx21_wr_reg(HDCP2X_TX_SRST_IVCTX, reset_val &  (~0x20));
+	reset_val = hdmitx21_rd_reg(hw_comm, HDCP2X_TX_SRST_IVCTX);
+	//hdmitx21_set_bit(hw_comm, HDCP2X_TX_SRST_IVCTX, BIT(5), true);
+	hdmitx21_wr_reg(hw_comm, HDCP2X_TX_SRST_IVCTX, reset_val | 0x20);
+	//hdmitx21_set_bit(hw_comm, HDCP2X_TX_SRST_IVCTX, BIT(5), false);
+	hdmitx21_wr_reg(hw_comm, HDCP2X_TX_SRST_IVCTX, reset_val &  (~0x20));
 
-	hdmitx21_set_bit(AON_CYP_CTL_IVCTX, BIT(3), true);
-	hdmitx21_set_bit(AON_CYP_CTL_IVCTX, BIT(3), false);
+	hdmitx21_set_bit(hw_comm, AON_CYP_CTL_IVCTX, BIT(3), true);
+	hdmitx21_set_bit(hw_comm, AON_CYP_CTL_IVCTX, BIT(3), false);
 
-	hdmitx21_set_bit(HDCP2X_CTL_1_IVCTX, BIT_HDCP2X_CTL_1_HPD_SW, true);
-	hdmitx21_set_bit(HDCP2X_CTL_1_IVCTX, BIT_HDCP2X_CTL_1_HPD_OVR, true);
-	hdmitx21_wr_reg(CP2TX_GP_IN2_IVCTX,
+	hdmitx21_set_bit(hw_comm, HDCP2X_CTL_1_IVCTX, BIT_HDCP2X_CTL_1_HPD_SW, true);
+	hdmitx21_set_bit(hw_comm, HDCP2X_CTL_1_IVCTX, BIT_HDCP2X_CTL_1_HPD_OVR, true);
+	hdmitx21_wr_reg(hw_comm, CP2TX_GP_IN2_IVCTX,
 		BIT_CP2TX_TIMEOUT_DISABLE_B2 | BIT_CP2TX_IGNORE_RXSTATUS_B0);
-	hdmitx21_set_bit(HDCP2X_CTL_0_IVCTX,
+	hdmitx21_set_bit(hw_comm, HDCP2X_CTL_0_IVCTX,
 		BIT_HDCP2X_CTL_0_EN | BIT_HDCP2X_CTL_0_ENCRYPT_EN, true);
 }
 
-static void hdcptx2_smng_auto(bool en)
+static void hdcptx2_smng_auto(struct hdmitx_hw_common *hw_comm, bool en)
 {
-	hdmitx21_set_bit(CP2TX_CTRL_0_IVCTX, BIT_CP2TX_CTRL_0_RI_SMNG_AUTO, en);
+	hdmitx21_set_bit(hw_comm, CP2TX_CTRL_0_IVCTX, BIT_CP2TX_CTRL_0_RI_SMNG_AUTO, en);
 }
 
-u8 hdcp2x_get_state_st(void)
+u8 hdcp2x_get_state_st(struct hdmitx_hw_common *hw_comm)
 {
-	return hdmitx21_rd_reg(CP2TX_STATE_IVCTX);
+	return hdmitx21_rd_reg(hw_comm, CP2TX_STATE_IVCTX);
 }
 
-void hdcptx1_query_aksv(struct hdcp_ksv_t *p_val)
+void hdcptx1_query_aksv(struct hdmitx_hw_common *hw_comm, struct hdcp_ksv_t *p_val)
 {
-	hdmitx21_seq_rd_reg(AKSV_1_IVCTX, p_val->b, KSV_SIZE);
+	hdmitx21_seq_rd_reg(hw_comm, AKSV_1_IVCTX, p_val->b, KSV_SIZE);
 }
 
-static void hdcptx_ctrl_gate(int hdcp_mode, bool en)
+static void hdcptx_ctrl_gate(struct hdmitx_hw_common *hw_comm, int hdcp_mode, bool en)
 {
 	if (hdcp_mode == 1) {
-		hdmitx21_set_bit(HDMITX_TOP_CLK_GATE, BIT_HDMITX_TOP_CLK_GATE_HDCP1X, en);
+		hdmitx21_set_bit(hw_comm, HDMITX_TOP_CLK_GATE, BIT_HDMITX_TOP_CLK_GATE_HDCP1X, en);
 		HDMITX_DEBUG("hdcp1x gate %d\n", en);
 	} else if (hdcp_mode == 2) {
-		hdmitx21_set_bit(HDMITX_TOP_CLK_GATE, BIT_HDMITX_TOP_CLK_GATE_HDCP2X, en);
+		hdmitx21_set_bit(hw_comm, HDMITX_TOP_CLK_GATE, BIT_HDMITX_TOP_CLK_GATE_HDCP2X, en);
 		HDMITX_DEBUG("hdcp2x gate %d\n", en);
 	} else if (hdcp_mode == 0) {
-		hdmitx21_set_bit(HDMITX_TOP_CLK_GATE, BIT_HDMITX_TOP_CLK_GATE_HDCP1X, en);
-		hdmitx21_set_bit(HDMITX_TOP_CLK_GATE, BIT_HDMITX_TOP_CLK_GATE_HDCP2X, en);
+		hdmitx21_set_bit(hw_comm, HDMITX_TOP_CLK_GATE, BIT_HDMITX_TOP_CLK_GATE_HDCP1X, en);
+		hdmitx21_set_bit(hw_comm, HDMITX_TOP_CLK_GATE, BIT_HDMITX_TOP_CLK_GATE_HDCP2X, en);
 		HDMITX_DEBUG("hdcp gate %d\n", en);
 	}
 }
 
-void hdmitx21_ctrl_hdcp_gate(enum amhdmitx_chip_e chip_type, int hdcp_mode, bool en)
+void hdmitx21_ctrl_hdcp_gate(struct hdmitx_hw_common *hw_comm, enum amhdmitx_chip_e chip_type,
+			     int hdcp_mode, bool en)
 {
 	switch (chip_type) {
 	case MESON_CPU_ID_S7:
 	case MESON_CPU_ID_S7D:
 	case MESON_CPU_ID_S6:
 	case MESON_CPU_ID_A9:
-		hdcptx_ctrl_gate(hdcp_mode, en);
+		hdcptx_ctrl_gate(hw_comm, hdcp_mode, en);
 		break;
 	default:
 		break;
 	}
 }
 
-u32 hdmitx21_get_gate_status(void)
+u32 hdmitx21_get_gate_status(struct hdmitx_hw_common *hw_comm)
 {
 	int status = 0;
 
-	status = hdmitx21_rd_reg(HDMITX_TOP_CLK_GATE);
+	status = hdmitx21_rd_reg(hw_comm, HDMITX_TOP_CLK_GATE);
 	return status;
 }
 
-void hdcptx_en_aes_dual_pipe(bool en)
+void hdcptx_en_aes_dual_pipe(struct hdmitx_hw_common *hw_comm, bool en)
 {
-	hdmitx21_set_reg_bits(CP2TX_AESCTL_IVCTX, en ? 3 : 0, 2, 2);
+	hdmitx21_set_reg_bits(hw_comm, CP2TX_AESCTL_IVCTX, en ? 3 : 0, 2, 2);
 }
 
-void hdcptx_ddc_toggle_sw_tpi(void)
+void hdcptx_ddc_toggle_sw_tpi(struct hdmitx_hw_common *hw_comm)
 {
-	hdmitx21_set_bit(LM_DDC_IVCTX, BIT_LM_DDC_SWTPIEN_B7, true);
-	hdmitx21_set_bit(LM_DDC_IVCTX, BIT_LM_DDC_SWTPIEN_B7, false);
+	hdmitx21_set_bit(hw_comm, LM_DDC_IVCTX, BIT_LM_DDC_SWTPIEN_B7, true);
+	hdmitx21_set_bit(hw_comm, LM_DDC_IVCTX, BIT_LM_DDC_SWTPIEN_B7, false);
 }
 
 int hdcptx_get_hdcprx_ver(struct hdcptx_common *hdcptx_comm)
@@ -529,12 +549,13 @@ int hdcptx_get_hdcprx_ver(struct hdcptx_common *hdcptx_comm)
 	int i = 0;
 	/* read hdcp version maximum times */
 	int hdcp_ver_cnt = 2;
+	struct hdmitx_hw_common *hw_comm;
 
 	if (!hdcptx_comm) {
 		HDMITX_ERROR("hdcptx_comm is NULL\n");
 		return -EINVAL;
 	}
-
+	hw_comm = (struct hdmitx_hw_common *)hdcptx_comm->bind_hw_comm;
 	/*
 	 * it easily read fails under FRL mode as FRL ddc bus stall operation,
 	 * so use hdmitx_ddcm_read() method instead
@@ -542,7 +563,7 @@ int hdcptx_get_hdcprx_ver(struct hdcptx_common *hdcptx_comm)
 	/* hdmitx_ddc_read_1byte(DDC_HDCP_DEVICE_ADDR, REG_DDC_HDCP_VERSION, &cap_val); */
 	if (hdcptx_comm->ddcm_read) {
 		for (i = 0; i < hdcp_ver_cnt && cap_val != 0x04; i++) {
-			ret = hdcptx_comm->ddcm_read(0, DDC_HDCP_DEVICE_ADDR,
+			ret = hdcptx_comm->ddcm_read(hw_comm, 0, DDC_HDCP_DEVICE_ADDR,
 				REG_DDC_HDCP_VERSION, &cap_val, 1, TPI_DDC_CMD_SEQUENTIAL_READ);
 			if (ret)
 				HDMITX_WARNING("hdmitx: ddc read hdcp version failed\n");

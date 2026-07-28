@@ -26,7 +26,7 @@
 #include "hdmitx_reg_ops.h"
 
 struct reg_map reg_maps[REG_IDX_END] = {0};
-int hdmitx20_init_reg_map(struct platform_device *pdev)
+int hdmitx20_init_reg_map(struct platform_device *pdev, struct hdmitx_hw_common *hw_comm)
 {
 	int i = 0;
 	struct resource res;

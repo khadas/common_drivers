@@ -231,7 +231,7 @@ void dptx_hdcptx1_encryption_update(struct dptx_hw_common *hw_comm, bool en);
 bool dptx_hdcptx1_load_key(void);
 void dptx_hdcptx1_bstatus_get(struct dptx_hw_common *hw_comm, u8 *p_ds_bstatus);
 void dptx_hdcptx1_get_ds_ksvlists(struct dptx_hw_common *hw_comm, u8 **p_ksv, u8 count);
-void dptx_hdcp14_loadkey_pre(void);
+void dptx_hdcp14_loadkey_pre(struct hdcptx_common *hdcptx_comm);
 
 void dptx_hdcp2x_process_intr(void *hdcptx_instance, u8 int_reg[]);
 void dptx_hdcptx2_encryption_update(struct dptx_hw_common *hw_comm, bool en);

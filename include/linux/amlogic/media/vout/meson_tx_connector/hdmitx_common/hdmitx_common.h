@@ -71,13 +71,13 @@ struct hdcptx_api {
 	u8 (*hdcptx_reauth_req)(void *hdcptx_instance, u8 hdcp_version);
 	void (*hdcptx_uninit)(void *hdcptx_instance);
 	void (*hdcptx_debug)(void *hdcptx_instance, const char *buf);
-	void (*hdcptx14_get_aksv)(u8 *p_aksv, u8 b);
-	void (*hdcptx14_get_an)(u8 *p_an, u8 b);
-	void (*hdcptx14_get_bstatus)(u8 *p_bstatus);
+	void (*hdcptx14_get_aksv)(struct hdcptx_common *hdcptx_comm, u8 *p_aksv, u8 b);
+	void (*hdcptx14_get_an)(struct hdcptx_common *hdcptx_comm, u8 *p_an, u8 b);
+	void (*hdcptx14_get_bstatus)(struct hdcptx_common *hdcptx_comm, u8 *p_bstatus);
 	void (*hdcptx14_get_bksv)(struct hdcptx_common *hdcptx_comm, u8 *p_bksv, u8 b);
-	u16 (*hdcptx14_get_ri)(void);
+	u16 (*hdcptx14_get_ri)(struct hdcptx_common *hdcptx_comm);
 	int (*hdcptx_validate_key)(struct hdcptx_common *hdcptx_comm, int hdcp_type);
-	void (*hdcptx14_load_key_pre)(void);
+	void (*hdcptx14_load_key_pre)(struct hdcptx_common *hdcptx_comm);
 };
 
 enum hdcp_fallback_status {
@@ -196,9 +196,10 @@ struct hdcptx_common {
 	int (*validate_hdcp14_key)(void *tx_comm);
 	int (*tmds_enable)(void *tx_comm);
 	int (*tmds_disable)(void *tx_comm);
-	bool (*ddcm_read)(u8 seg_index, u8 slave_addr,
+	bool (*ddcm_read)(struct hdmitx_hw_common *hw_comm, u8 seg_index, u8 slave_addr,
 		u8 reg_addr, u8 *p_buf, u16 len, u8 read_cmd);
-	bool (*ddcm_write)(u8 seg_index, u8 slave_addr, u8 reg_addr, u8 data);
+	bool (*ddcm_write)(struct hdmitx_hw_common *hw_comm, u8 seg_index, u8 slave_addr,
+			   u8 reg_addr, u8 data);
 	/* provided to external api */
 	struct hdcptx_api *hdcptx_api;
 	enum hdcptx_start_type_t hdcptx_start_type;

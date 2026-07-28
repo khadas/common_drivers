@@ -116,8 +116,8 @@ struct emp_packet_st {
 };
 
 /* general packet send api */
-void hdmitx_infoframe_send(u16 info_type, u8 *body);
-int hdmitx_infoframe_raw_get(u16 info_type, u8 *body);
+void hdmitx_infoframe_send(struct hdmitx_hw_common *hw_comm, u16 info_type, u8 *body);
+int hdmitx_infoframe_raw_get(struct hdmitx_hw_common *hw_comm, u16 info_type, u8 *body);
 
 /* there are 2 ways to send out infoframe
  * xxx_infoframe_set() will take use of struct xxx_infoframe_set
@@ -126,11 +126,11 @@ int hdmitx_infoframe_raw_get(u16 info_type, u8 *body);
  */
 
 /* avi raw data get from reg */
-int hdmi_avi_infoframe_get(u8 *body);
+int hdmi_avi_infoframe_get(struct hdmitx_hw_common *hw_comm, u8 *body);
 /* avi set */
-void hdmi_avi_infoframe_set(struct hdmi_avi_infoframe *info);
+void hdmi_avi_infoframe_set(struct hdmitx_hw_common *hw_comm, struct hdmi_avi_infoframe *info);
 /* avi raw set, for backup */
-void hdmi_avi_infoframe_rawset(u8 *hb, u8 *pb);
+void hdmi_avi_infoframe_rawset(struct hdmitx_hw_common *hw_comm, u8 *hb, u8 *pb);
 /* avi param_config */
 int hdmi_avi_infoframe_config(struct hdmitx_common *tx_comm, u32 avi_cmd, u8 val);
 /* vsif set, deprecated */
@@ -143,22 +143,22 @@ void hdmi_vend_infoframe2_rawset(struct hdmitx_common *tx_comm, u8 *body);
 int hdmi_vend_infoframe_get(struct hdmitx_common *tx_comm, u8 *body);
 
 /* spd raw data get from reg */
-int hdmi_spd_infoframe_get(u8 *body);
+int hdmi_spd_infoframe_get(struct hdmitx_hw_common *hw_comm, u8 *body);
 /* spd infoframe set */
-void hdmi_spd_infoframe_set(struct hdmi_spd_infoframe *info);
+void hdmi_spd_infoframe_set(struct hdmitx_hw_common *hw_comm, struct hdmi_spd_infoframe *info);
 
 /* audio raw data get from reg */
-int hdmi_audio_infoframe_get(u8 *body);
+int hdmi_audio_infoframe_get(struct hdmitx_hw_common *hw_comm, u8 *body);
 /* audio infoframe set */
-void hdmi_audio_infoframe_set(struct hdmi_audio_infoframe *info);
+void hdmi_audio_infoframe_set(struct hdmitx_hw_common *hw_comm, struct hdmi_audio_infoframe *info);
 /* audio infoframe raw set, for backup */
-void hdmi_audio_infoframe_rawset(u8 *hb, u8 *pb);
+void hdmi_audio_infoframe_rawset(struct hdmitx_hw_common *hw_comm, u8 *hb, u8 *pb);
 
 /* drm raw data get from reg */
-int hdmi_drm_infoframe_get(u8 *body);
+int hdmi_drm_infoframe_get(struct hdmitx_hw_common *hw_comm, u8 *body);
 /* drm infoframe set, both deprecated */
-void hdmi_drm_infoframe_set(struct hdmi_drm_infoframe *info);
-void hdmi_drm_infoframe_rawset(u8 *hb, u8 *pb);
+void hdmi_drm_infoframe_set(struct hdmitx_hw_common *hw_comm, struct hdmi_drm_infoframe *info);
+void hdmi_drm_infoframe_rawset(struct hdmitx_hw_common *hw_comm, u8 *hb, u8 *pb);
 
 /*
  * When sending CUVA EMP, there are timing requirements:
@@ -176,15 +176,16 @@ void hdmitx_cuva_dhdr_init(struct hdmitx_common *tx_comm);
 void hdmitx_cuva_dhdr_reset(struct hdmitx_common *tx_comm);
 void hdmitx_dhdr_send(u8 *body, int size);
 /* dhdr test api */
-void hdmitx21_write_dhdr_sram(void);
-void hdmitx21_read_dhdr_sram(void);
+void hdmitx21_write_dhdr_sram(struct hdmitx_hw_common *hw_comm);
+void hdmitx21_read_dhdr_sram(struct hdmitx_hw_common *hw_comm);
 
-void hdmi_emp_infoframe_set(enum emp_type type, struct emp_packet_st *info);
+void hdmi_emp_infoframe_set(struct hdmitx_hw_common *hw_comm, enum emp_type type,
+			    struct emp_packet_st *info);
 void hdmi_emp_frame_set_member(struct emp_packet_st *info,
 	enum emp_component_conf conf, u32 val);
-int hdmi_emp_infoframe_get(enum emp_type type, u8 *body);
+int hdmi_emp_infoframe_get(struct hdmitx_hw_common *hw_comm, enum emp_type type, u8 *body);
 
 /* sbtm test api */
-void hdmi_sbtm_infoframe_rawset(u8 *hb, u8 *pb);
+void hdmi_sbtm_infoframe_rawset(struct hdmitx_hw_common *hw_comm, u8 *hb, u8 *pb);
 
 #endif

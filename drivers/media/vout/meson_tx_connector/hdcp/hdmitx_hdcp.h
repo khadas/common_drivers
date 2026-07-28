@@ -201,6 +201,8 @@ struct hdcptx21_core {
 	 */
 	u32 is_passthrough_switch;
 	int frl_rate;
+	/* stream manage try times */
+	int smng_times;
 };
 
 u8 hdmitx_reauth_request(u8 hdcp_version);

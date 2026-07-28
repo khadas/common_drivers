@@ -17,36 +17,43 @@
 #include <linux/platform_device.h>
 #include <linux/mutex.h>
 #include <linux/cdev.h>
+#include <linux/slab.h>
 #include <linux/io.h>
 #include <linux/of_address.h>
 #include <linux/amlogic/arm-smccc.h>
 
 #include "hdmitx_hw_platform.h"
 
-struct reg_map reg21_maps[REG_IDX_END] = {0};
-int hdmitx21_init_reg_map(struct platform_device *pdev)
+int hdmitx21_init_reg_map(struct platform_device *pdev, struct hdmitx_hw_common *hw_comm)
 {
 	int i = 0;
 	struct resource res;
 	struct device_node *np = pdev->dev.of_node;
 
+	hw_comm->reg_maps = kzalloc(sizeof(*hw_comm->reg_maps) * REG_IDX_END, GFP_KERNEL);
+	if (WARN_ON(!hw_comm->reg_maps))
+		return -ENOMEM;
 	for (i = 0; i < REG_IDX_END; i++) {
 		if (of_address_to_resource(np, i, &res)) {
 			HDMITX_INFO("not get regbase index %d\n", i);
-			return 0;
+			goto exit;
 		}
 
-		reg21_maps[i].phy_addr = res.start;
-		reg21_maps[i].size = resource_size(&res);
-		reg21_maps[i].p = devm_ioremap(&pdev->dev, res.start,
+		hw_comm->reg_maps[i].phy_addr = res.start;
+		hw_comm->reg_maps[i].size = resource_size(&res);
+		hw_comm->reg_maps[i].p = devm_ioremap(&pdev->dev, res.start,
 					     resource_size(&res));
-		if (IS_ERR(reg21_maps[i].p))
-			return -ENOMEM;
+		if (IS_ERR(hw_comm->reg_maps[i].p))
+			goto exit;
 
-		HDMITX_DEBUG("Mapped PHY: 0x%x\n", reg21_maps[i].phy_addr);
+		HDMITX_DEBUG("Mapped PHY: 0x%x\n", hw_comm->reg_maps[i].phy_addr);
 	}
-
+	spin_lock_init(&hw_comm->reg_lock);
 	return 0;
+exit:
+	kfree(hw_comm->reg_maps);
+	hw_comm->reg_maps = NULL;
+	return -ENOMEM;
 }
 
 u32 get21_hdcp22_base(void)
@@ -112,7 +119,7 @@ static u8 sec_rd8(u32 addr)
 	return data;
 }
 
-u32 TO21_PHY_ADDR(u32 addr)
+u32 TO21_PHY_ADDR(struct hdmitx_hw_common *hw_comm, u32 addr)
 {
 	u32 index;
 	u32 offset;
@@ -120,10 +127,10 @@ u32 TO21_PHY_ADDR(u32 addr)
 	index = addr >> BASE_REG_OFFSET;
 	offset = addr & (((1 << BASE_REG_OFFSET) - 1));
 
-	return (reg21_maps[index].phy_addr + offset);
+	return (hw_comm->reg_maps[index].phy_addr + offset);
 }
 
-static void __iomem *TO_PMAP_ADDR(u32 addr)
+static void __iomem *TO_PMAP_ADDR(struct hdmitx_hw_common *hw_comm, u32 addr)
 {
 	u32 index;
 	u32 offset;
@@ -131,7 +138,7 @@ static void __iomem *TO_PMAP_ADDR(u32 addr)
 	index = addr >> BASE_REG_OFFSET;
 	offset = addr & (((1 << BASE_REG_OFFSET) - 1));
 
-	return (void __iomem *)(reg21_maps[index].p + offset);
+	return (void __iomem *)(hw_comm->reg_maps[index].p + offset);
 }
 
 static u32 get_enc_paddr(unsigned int addr)
@@ -150,57 +157,57 @@ static u32 get_enc_paddr(unsigned int addr)
 	return addr;
 }
 
-u32 hd21_read_reg(u32 vaddr)
+u32 hd21_read_reg(struct hdmitx_hw_common *hw_comm, u32 vaddr)
 {
 	u32 val;
 	u32 paddr = get_enc_paddr(vaddr);
 
-	val = readl(TO_PMAP_ADDR(paddr));
-	HDMITX_DEBUG_REG("Rd32[0x%08x] 0x%08x\n", TO21_PHY_ADDR(paddr), val);
+	val = readl(TO_PMAP_ADDR(hw_comm, paddr));
+	HDMITX_DEBUG_REG("Rd32[0x%08x] 0x%08x\n", TO21_PHY_ADDR(hw_comm, paddr), val);
 	return val;
 }
 EXPORT_SYMBOL(hd21_read_reg);
 
-void hd21_write_reg(u32 vaddr, u32 val)
+void hd21_write_reg(struct hdmitx_hw_common *hw_comm, u32 vaddr, u32 val)
 {
 	u32 rval;
 	u32 paddr = get_enc_paddr(vaddr);
 
-	writel(val, TO_PMAP_ADDR(paddr));
-	rval = readl(TO_PMAP_ADDR(paddr));
+	writel(val, TO_PMAP_ADDR(hw_comm, paddr));
+	rval = readl(TO_PMAP_ADDR(hw_comm, paddr));
 	if (val != rval)
 		HDMITX_DEBUG_REG("Wr32[0x%08x] 0x%08x != Rd32 0x%08x\n",
-			TO21_PHY_ADDR(paddr), val, rval);
+			TO21_PHY_ADDR(hw_comm, paddr), val, rval);
 	else
 		HDMITX_DEBUG_REG("Wr32[0x%08x] 0x%08x\n",
-			TO21_PHY_ADDR(paddr), val);
+			TO21_PHY_ADDR(hw_comm, paddr), val);
 }
 EXPORT_SYMBOL(hd21_write_reg);
 
-void hd21_set_reg_bits(u32 addr, u32 value,
+void hd21_set_reg_bits(struct hdmitx_hw_common *hw_comm, u32 addr, u32 value,
 		     u32 offset, u32 len)
 {
 	u32 data32 = 0;
 
-	data32 = hd21_read_reg(addr);
+	data32 = hd21_read_reg(hw_comm, addr);
 	data32 &= ~(((1 << len) - 1) << offset);
 	data32 |= (value & ((1 << len) - 1)) << offset;
-	hd21_write_reg(addr, data32);
+	hd21_write_reg(hw_comm, addr, data32);
 }
 EXPORT_SYMBOL(hd21_set_reg_bits);
 
-static u32 hdmitx_rd_top(u32 addr)
+static u32 hdmitx_rd_top(struct hdmitx_hw_common *hw_comm, u32 addr)
 {
 	u32 base_offset;
 	u32 data;
 
-	base_offset = reg21_maps[2].phy_addr;
+	base_offset = hw_comm->reg_maps[HDMITX_TOP_REG_IDX].phy_addr;
 
 	data = sec_rd(base_offset + addr);
 	return data;
 }
 
-static u8 hdmitx_rd_cor(u32 addr)
+static u8 hdmitx_rd_cor(struct hdmitx_hw_common *hw_comm, u32 addr)
 {
 	u32 base_offset;
 	u8 data;
@@ -208,123 +215,122 @@ static u8 hdmitx_rd_cor(u32 addr)
 	if (cor_reg_addr_mask(addr))
 		return 0;
 
-	base_offset = reg21_maps[1].phy_addr;
+	base_offset = hw_comm->reg_maps[HDMITX_COR_REG_IDX].phy_addr;
 	data = sec_rd8(base_offset + addr);
 	return data;
 }
 
-static void hdmitx_wr_top(u32 addr, u32 data)
+static void hdmitx_wr_top(struct hdmitx_hw_common *hw_comm, u32 addr, u32 data)
 {
 	u32 base_offset;
 
-	base_offset = reg21_maps[2].phy_addr;
+	base_offset = hw_comm->reg_maps[HDMITX_TOP_REG_IDX].phy_addr;
 	sec_wr(base_offset + addr, data);
 }
 
-static void hdmitx_wr_cor(u32 addr, u8 data)
+static void hdmitx_wr_cor(struct hdmitx_hw_common *hw_comm, u32 addr, u8 data)
 {
 	u32 base_offset;
 
 	if (cor_reg_addr_mask(addr))
 		return;
 
-	base_offset = reg21_maps[1].phy_addr;
+	base_offset = hw_comm->reg_maps[HDMITX_COR_REG_IDX].phy_addr;
 	sec_wr8(base_offset + addr, data);
 }
 
-static DEFINE_SPINLOCK(reg_lock);
-
-u32 hdmitx21_rd_reg(u32 addr)
+u32 hdmitx21_rd_reg(struct hdmitx_hw_common *hw_comm, u32 addr)
 {
 	u32 offset;
 	u32 data;
 	unsigned long flags;
 
-	spin_lock_irqsave(&reg_lock, flags);
+	spin_lock_irqsave(&hw_comm->reg_lock, flags);
 	offset = (addr & TOP_OFFSET_MASK) >> 24;
 
 	addr = addr & 0xffff;
 	if (offset)
-		data = hdmitx_rd_top(addr);
+		data = hdmitx_rd_top(hw_comm, addr);
 	else
-		data = hdmitx_rd_cor(addr);
-	spin_unlock_irqrestore(&reg_lock, flags);
+		data = hdmitx_rd_cor(hw_comm, addr);
+	spin_unlock_irqrestore(&hw_comm->reg_lock, flags);
 
 	return data;
 }
 
-void hdmitx21_wr_reg(u32 addr, u32 val)
+void hdmitx21_wr_reg(struct hdmitx_hw_common *hw_comm, u32 addr, u32 val)
 {
 	unsigned long flags;
 	u32 offset;
 
-	spin_lock_irqsave(&reg_lock, flags);
+	spin_lock_irqsave(&hw_comm->reg_lock, flags);
 	offset = (addr & TOP_OFFSET_MASK) >> 24;
 
 	addr = addr & 0xffff;
 	if (offset) {
-		hdmitx_wr_top(addr, val);
+		hdmitx_wr_top(hw_comm, addr, val);
 	} else {
 		/* don't clear hdcp2.2 interrupt if hdcp22 core is under reset */
 		if ((addr != CP2TX_INTR0_IVCTX &&
 			addr != CP2TX_INTR1_IVCTX &&
 			addr != CP2TX_INTR2_IVCTX &&
 			addr != CP2TX_INTR3_IVCTX) ||
-			!(hdmitx_rd_cor(HDCP2X_TX_SRST_IVCTX) & 0x30))
-			hdmitx_wr_cor(addr, val);
+			!(hdmitx_rd_cor(hw_comm, HDCP2X_TX_SRST_IVCTX) & 0x30))
+			hdmitx_wr_cor(hw_comm, addr, val);
 	}
-	spin_unlock_irqrestore(&reg_lock, flags);
+	spin_unlock_irqrestore(&hw_comm->reg_lock, flags);
 }
 
-void hdmitx21_set_reset_reg_bit(u32 addr, u32 bit_nr)
+void hdmitx21_set_reset_reg_bit(struct hdmitx_hw_common *hw_comm, u32 addr, u32 bit_nr)
 {
 	if (bit_nr > 31)
 		return;
 
-	hdmitx21_set_reg_bits(addr, 1, bit_nr, 1);
-	hdmitx21_set_reg_bits(addr, 0, bit_nr, 1);
+	hdmitx21_set_reg_bits(hw_comm, addr, 1, bit_nr, 1);
+	hdmitx21_set_reg_bits(hw_comm, addr, 0, bit_nr, 1);
 }
 
-void hdmitx21_n_reset_reg_bit(u32 addr, u32 bit_nr)
+void hdmitx21_n_reset_reg_bit(struct hdmitx_hw_common *hw_comm, u32 addr, u32 bit_nr)
 {
 	if (bit_nr > 31)
 		return;
 
-	hdmitx21_set_reg_bits(addr, 0, bit_nr, 1);
-	hdmitx21_set_reg_bits(addr, 1, bit_nr, 1);
+	hdmitx21_set_reg_bits(hw_comm, addr, 0, bit_nr, 1);
+	hdmitx21_set_reg_bits(hw_comm, addr, 1, bit_nr, 1);
 }
 
-bool hdmitx21_get_bit(u32 addr, u32 bit_nr)
+bool hdmitx21_get_bit(struct hdmitx_hw_common *hw_comm, u32 addr, u32 bit_nr)
 {
 	if (bit_nr > 31)
 		return 0;
 
-	return (hdmitx21_rd_reg(addr) & (1 << bit_nr)) == (1 << bit_nr);
+	return (hdmitx21_rd_reg(hw_comm, addr) & (1 << bit_nr)) == (1 << bit_nr);
 }
 
-void hdmitx21_set_reg_bits(u32 addr, u32 value,
+void hdmitx21_set_reg_bits(struct hdmitx_hw_common *hw_comm, u32 addr, u32 value,
 			 u32 offset, u32 len)
 {
 	u32 data32 = 0;
 
-	data32 = hdmitx21_rd_reg(addr);
+	data32 = hdmitx21_rd_reg(hw_comm, addr);
 	data32 &= ~(((1 << len) - 1) << offset);
 	data32 |= (value & ((1 << len) - 1)) << offset;
-	hdmitx21_wr_reg(addr, data32);
+	hdmitx21_wr_reg(hw_comm, addr, data32);
 }
 EXPORT_SYMBOL(hdmitx21_set_reg_bits);
 
-void hdmitx21_set_bit(u32 addr, u32 bit_val, bool st)
+void hdmitx21_set_bit(struct hdmitx_hw_common *hw_comm, u32 addr, u32 bit_val, bool st)
 {
 	u32 data32 = 0;
 
-	data32 = hdmitx21_rd_reg(addr);
+	data32 = hdmitx21_rd_reg(hw_comm, addr);
 	data32 = st ? (data32 | bit_val) : (data32 & ~bit_val);
-	hdmitx21_wr_reg(addr, data32);
+	hdmitx21_wr_reg(hw_comm, addr, data32);
 }
 EXPORT_SYMBOL(hdmitx21_set_bit);
 
-void hdmitx21_poll_reg(u32 addr, u8 exp_data, u8 mask, ulong timeout)
+void hdmitx21_poll_reg(struct hdmitx_hw_common *hw_comm, u32 addr, u8 exp_data, u8 mask,
+		       ulong timeout)
 {
 	u8 rd_data;
 	u8 done = 0;
@@ -332,13 +338,13 @@ void hdmitx21_poll_reg(u32 addr, u8 exp_data, u8 mask, ulong timeout)
 
 	time = jiffies;
 
-	rd_data = hdmitx21_rd_reg(addr);
+	rd_data = hdmitx21_rd_reg(hw_comm, addr);
 	while (time_before(jiffies, time + timeout)) {
 		if ((rd_data | mask) == (exp_data | mask)) {
 			done = 1;
 			break;
 		}
-		rd_data = hdmitx21_rd_reg(addr);
+		rd_data = hdmitx21_rd_reg(hw_comm, addr);
 		usleep_range(10, 20);
 	}
 	if (done == 0)
@@ -347,25 +353,25 @@ void hdmitx21_poll_reg(u32 addr, u8 exp_data, u8 mask, ulong timeout)
 }
 EXPORT_SYMBOL(hdmitx21_poll_reg);
 
-void hdmitx21_seq_rd_reg(u16 offset, u8 *buf, u16 cnt)
+void hdmitx21_seq_rd_reg(struct hdmitx_hw_common *hw_comm, u16 offset, u8 *buf, u16 cnt)
 {
 	int i = 0;
 
 	while (cnt--) {
-		buf[i] = hdmitx21_rd_reg(offset + i);
+		buf[i] = hdmitx21_rd_reg(hw_comm, offset + i);
 		i++;
 	}
 }
 EXPORT_SYMBOL(hdmitx21_seq_rd_reg);
 
-void hdmitx21_fifo_read(u16 offset, u8 *buf, u16 cnt)
+void hdmitx21_fifo_read(struct hdmitx_hw_common *hw_comm, u16 offset, u8 *buf, u16 cnt)
 {
 	int i = 0;
 
 	if (!buf)
 		return;
 	for (i = 0; i < cnt; i++)
-		buf[i] = hdmitx21_rd_reg(offset);
+		buf[i] = hdmitx21_rd_reg(hw_comm, offset);
 }
 EXPORT_SYMBOL(hdmitx21_fifo_read);
 

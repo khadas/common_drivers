@@ -35,6 +35,7 @@
  */
 static void config_tv_enc_calc(struct hdmitx21_dev *hdev, enum hdmi_vic vic)
 {
+	struct hdmitx_hw_common *hw_comm;
 	const struct tx_timing *tp = NULL;
 	struct tx_timing timing = {0};
 	/* adjust to align upsample and video enable */
@@ -52,6 +53,7 @@ static void config_tv_enc_calc(struct hdmitx21_dev *hdev, enum hdmi_vic vic)
 	if (!hdev)
 		return;
 
+	hw_comm = &hdev->hw_comm;
 	if (hdev->tx_comm.fmt_para.cs == HDMI_COLORSPACE_YUV420)
 		y420_mode = 1;
 	tp = meson_tx_mode_vic_to_timing(vic);
@@ -92,55 +94,56 @@ static void config_tv_enc_calc(struct hdmitx21_dev *hdev, enum hdmi_vic vic)
 
 	// set DVI/HDMI transfer timing
 	// generate hsync
-	hd21_write_reg(ENCP_DVI_HSO_BEGIN, hsync_st);
-	hd21_write_reg(ENCP_DVI_HSO_END, hsync_st + tp->h_sync);
+	hd21_write_reg(hw_comm, ENCP_DVI_HSO_BEGIN, hsync_st);
+	hd21_write_reg(hw_comm, ENCP_DVI_HSO_END, hsync_st + tp->h_sync);
 
 	// generate vsync
-	hd21_write_reg(ENCP_DVI_VSO_BLINE_EVN, vsync_st + y420_mode);
-	hd21_write_reg(ENCP_DVI_VSO_ELINE_EVN,
+	hd21_write_reg(hw_comm, ENCP_DVI_VSO_BLINE_EVN, vsync_st + y420_mode);
+	hd21_write_reg(hw_comm, ENCP_DVI_VSO_ELINE_EVN,
 		vsync_st + tp->v_sync + y420_mode);
-	hd21_write_reg(ENCP_DVI_VSO_BEGIN_EVN, hsync_st);
-	hd21_write_reg(ENCP_DVI_VSO_END_EVN, hsync_st);
+	hd21_write_reg(hw_comm, ENCP_DVI_VSO_BEGIN_EVN, hsync_st);
+	hd21_write_reg(hw_comm, ENCP_DVI_VSO_END_EVN, hsync_st);
 
 	// generate data valid
-	hd21_write_reg(ENCP_DE_H_BEGIN, de_h_begin);
-	hd21_write_reg(ENCP_DE_H_END, de_h_end);
-	hd21_write_reg(ENCP_DE_V_BEGIN_EVEN, de_v_begin);
+	hd21_write_reg(hw_comm, ENCP_DE_H_BEGIN, de_h_begin);
+	hd21_write_reg(hw_comm, ENCP_DE_H_END, de_h_end);
+	hd21_write_reg(hw_comm, ENCP_DE_V_BEGIN_EVEN, de_v_begin);
 	/*
 	 * The counting range is 0 ~ vtotal-1. When v_front_porch <= vsync start,
 	 * the vactive_end needs to be processed according to vactive_end % vtotal.
 	 */
 	if (tp->v_front <= vsync_st)
-		hd21_write_reg(ENCP_DE_V_END_EVEN, de_v_end % tp->v_total);
+		hd21_write_reg(hw_comm, ENCP_DE_V_END_EVEN, de_v_end % tp->v_total);
 	else
-		hd21_write_reg(ENCP_DE_V_END_EVEN, de_v_end);
+		hd21_write_reg(hw_comm, ENCP_DE_V_END_EVEN, de_v_end);
 
 	// set mode
 	// Enable Hsync and equalization pulse switch in center; bit[14] cfg_de_v = 1
-	hd21_write_reg(ENCP_VIDEO_MODE, 0x0040 | (1 << 14));
-	hd21_write_reg(ENCP_VIDEO_MODE_ADV, 0x18); // Sampling rate: 1
-	// hd21_write_reg(ENCP_VIDEO_YFP1_HTIME, 140);
-	// hd21_write_reg(ENCP_VIDEO_YFP2_HTIME, 2060);
+	hd21_write_reg(hw_comm, ENCP_VIDEO_MODE, 0x0040 | (1 << 14));
+	hd21_write_reg(hw_comm, ENCP_VIDEO_MODE_ADV, 0x18); // Sampling rate: 1
+	// hd21_write_reg(hw_comm, ENCP_VIDEO_YFP1_HTIME, 140);
+	// hd21_write_reg(hw_comm, ENCP_VIDEO_YFP2_HTIME, 2060);
 
 	// set active region
-	hd21_write_reg(ENCP_VIDEO_HAVON_BEGIN, de_h_begin - vfifo2vd_to_hdmi_latency);
-	hd21_write_reg(ENCP_VIDEO_HAVON_END, de_h_end - vfifo2vd_to_hdmi_latency - 1);
-	hd21_write_reg(ENCP_VIDEO_VAVON_BLINE, de_v_begin);
-	hd21_write_reg(ENCP_VIDEO_VAVON_ELINE, de_v_end - 1);
+	hd21_write_reg(hw_comm, ENCP_VIDEO_HAVON_BEGIN, de_h_begin - vfifo2vd_to_hdmi_latency);
+	hd21_write_reg(hw_comm, ENCP_VIDEO_HAVON_END, de_h_end - vfifo2vd_to_hdmi_latency - 1);
+	hd21_write_reg(hw_comm, ENCP_VIDEO_VAVON_BLINE, de_v_begin);
+	hd21_write_reg(hw_comm, ENCP_VIDEO_VAVON_ELINE, de_v_end - 1);
 
 	//set hsync
-	hd21_write_reg(ENCP_VIDEO_HSO_BEGIN, hsync_st - vfifo2vd_to_hdmi_latency);
-	hd21_write_reg(ENCP_VIDEO_HSO_END, hsync_st + tp->h_sync - vfifo2vd_to_hdmi_latency);
+	hd21_write_reg(hw_comm, ENCP_VIDEO_HSO_BEGIN, hsync_st - vfifo2vd_to_hdmi_latency);
+	hd21_write_reg(hw_comm, ENCP_VIDEO_HSO_END,
+		       hsync_st + tp->h_sync - vfifo2vd_to_hdmi_latency);
 
 	//set vsync
-	hd21_write_reg(ENCP_VIDEO_VSO_BEGIN, 0);
-	hd21_write_reg(ENCP_VIDEO_VSO_END, 0);
-	hd21_write_reg(ENCP_VIDEO_VSO_BLINE, vsync_st);
-	hd21_write_reg(ENCP_VIDEO_VSO_ELINE, vsync_st + tp->v_sync);
+	hd21_write_reg(hw_comm, ENCP_VIDEO_VSO_BEGIN, 0);
+	hd21_write_reg(hw_comm, ENCP_VIDEO_VSO_END, 0);
+	hd21_write_reg(hw_comm, ENCP_VIDEO_VSO_BLINE, vsync_st);
+	hd21_write_reg(hw_comm, ENCP_VIDEO_VSO_ELINE, vsync_st + tp->v_sync);
 
 	//set vtotal & htotal
-	hd21_write_reg(ENCP_VIDEO_MAX_PXCNT, tp->h_total - 1);
-	hd21_write_reg(ENCP_VIDEO_MAX_LNCNT, tp->v_total - 1);
+	hd21_write_reg(hw_comm, ENCP_VIDEO_MAX_PXCNT, tp->h_total - 1);
+	hd21_write_reg(hw_comm, ENCP_VIDEO_MAX_LNCNT, tp->v_total - 1);
 }
 
 static unsigned long modulo(unsigned long a, unsigned long b)
@@ -273,18 +276,18 @@ static const struct reg_s tvregs_encp_576i50[] = {
 	{MREG_END_MARKER, 0},
 };
 
-static void set_vmode_enc_hw(const struct reg_s *s)
+static void set_vmode_enc_hw(struct hdmitx_hw_common *hw_comm, const struct reg_s *s)
 {
 	if (!s)
 		return;
 
 	while (s->reg != MREG_END_MARKER) {
-		hd21_write_reg(s->reg, s->val);
+		hd21_write_reg(hw_comm, s->reg, s->val);
 		s++;
 	}
 }
 
-static void hdmi_tvenc_interlaced_set(enum hdmi_vic vic)
+static void hdmi_tvenc_interlaced_set(struct hdmitx_hw_common *hw_comm, enum hdmi_vic vic)
 {
 	unsigned long VFIFO2VD_TO_HDMI_LATENCY = 2;
 	unsigned long TOTAL_PIXELS = 0, PIXEL_REPEAT_HDMI = 0,
@@ -333,7 +336,7 @@ static void hdmi_tvenc_interlaced_set(enum hdmi_vic vic)
 		VSYNC_LINES = 3;
 		vs_adjust = 1;
 		SOF_LINES = 15;
-		set_vmode_enc_hw(tvregs_encp_480i60);
+		set_vmode_enc_hw(hw_comm, tvregs_encp_480i60);
 		break;
 	case HDMI_21_720x576i50_4x3:
 	case HDMI_22_720x576i50_16x9:
@@ -350,7 +353,7 @@ static void hdmi_tvenc_interlaced_set(enum hdmi_vic vic)
 		VSYNC_LINES = 3;
 		vs_adjust = 1;
 		SOF_LINES = 19;
-		set_vmode_enc_hw(tvregs_encp_576i50);
+		set_vmode_enc_hw(hw_comm, tvregs_encp_576i50);
 		break;
 	case HDMI_5_1920x1080i60_16x9:
 	case HDMI_46_1920x1080i120_16x9:
@@ -368,7 +371,7 @@ static void hdmi_tvenc_interlaced_set(enum hdmi_vic vic)
 		VSYNC_LINES = 5;
 		SOF_LINES = 15;
 		TOTAL_FRAMES = 4;
-		set_vmode_enc_hw(tvregs_1080i60);
+		set_vmode_enc_hw(hw_comm, tvregs_1080i60);
 		break;
 	case HDMI_20_1920x1080i50_16x9:
 	case HDMI_40_1920x1080i100_16x9:
@@ -386,7 +389,7 @@ static void hdmi_tvenc_interlaced_set(enum hdmi_vic vic)
 		VSYNC_LINES = 5;
 		SOF_LINES = 15;
 		TOTAL_FRAMES = 4;
-		set_vmode_enc_hw(tvregs_1080i50);
+		set_vmode_enc_hw(hw_comm, tvregs_1080i50);
 		break;
 	default:
 		break;
@@ -403,28 +406,28 @@ static void hdmi_tvenc_interlaced_set(enum hdmi_vic vic)
 	hsync_pixels_venc =
 	(HSYNC_PIXELS / (1 + PIXEL_REPEAT_HDMI)) * (1 + PIXEL_REPEAT_VENC);
 
-	hd21_write_reg(ENCP_VIDEO_MODE, hd21_read_reg(ENCP_VIDEO_MODE)
+	hd21_write_reg(hw_comm, ENCP_VIDEO_MODE, hd21_read_reg(hw_comm, ENCP_VIDEO_MODE)
 		| (1 << 14));
 
 	/* Program DE timing */
-	de_h_begin = modulo(hd21_read_reg(ENCP_VIDEO_HAVON_BEGIN) +
+	de_h_begin = modulo(hd21_read_reg(hw_comm, ENCP_VIDEO_HAVON_BEGIN) +
 		VFIFO2VD_TO_HDMI_LATENCY, total_pixels_venc);
 	de_h_end = modulo(de_h_begin + active_pixels_venc, total_pixels_venc);
-	hd21_write_reg(ENCP_DE_H_BEGIN, de_h_begin);
-	hd21_write_reg(ENCP_DE_H_END, de_h_end);
+	hd21_write_reg(hw_comm, ENCP_DE_H_BEGIN, de_h_begin);
+	hd21_write_reg(hw_comm, ENCP_DE_H_END, de_h_end);
 	/* Program DE timing for even field */
-	de_v_begin_even = hd21_read_reg(ENCP_VIDEO_VAVON_BLINE);
+	de_v_begin_even = hd21_read_reg(hw_comm, ENCP_VIDEO_VAVON_BLINE);
 	de_v_end_even = de_v_begin_even + ACTIVE_LINES;
-	hd21_write_reg(ENCP_DE_V_BEGIN_EVEN, de_v_begin_even);
-	hd21_write_reg(ENCP_DE_V_END_EVEN, de_v_end_even);
+	hd21_write_reg(hw_comm, ENCP_DE_V_BEGIN_EVEN, de_v_begin_even);
+	hd21_write_reg(hw_comm, ENCP_DE_V_END_EVEN, de_v_end_even);
 	/* Program DE timing for odd field if needed */
 	if (INTERLACE_MODE) {
 		de_v_begin_odd =
-		to_signed((hd21_read_reg(ENCP_VIDEO_OFLD_VOAV_OFST) & 0xf0)
+		to_signed((hd21_read_reg(hw_comm, ENCP_VIDEO_OFLD_VOAV_OFST) & 0xf0)
 			  >> 4) + de_v_begin_even + (TOTAL_LINES - 1) / 2;
 		de_v_end_odd = de_v_begin_odd + ACTIVE_LINES;
-		hd21_write_reg(ENCP_DE_V_BEGIN_ODD, de_v_begin_odd);/* 583 */
-		hd21_write_reg(ENCP_DE_V_END_ODD, de_v_end_odd);  /* 1123 */
+		hd21_write_reg(hw_comm, ENCP_DE_V_BEGIN_ODD, de_v_begin_odd);/* 583 */
+		hd21_write_reg(hw_comm, ENCP_DE_V_END_ODD, de_v_end_odd);  /* 1123 */
 	}
 
 	/* Program Hsync timing */
@@ -436,8 +439,8 @@ static void hdmi_tvenc_interlaced_set(enum hdmi_vic vic)
 		vs_adjust = 0;
 	}
 	hs_end = modulo(hs_begin + hsync_pixels_venc, total_pixels_venc);
-	hd21_write_reg(ENCP_DVI_HSO_BEGIN, hs_begin);
-	hd21_write_reg(ENCP_DVI_HSO_END, hs_end);
+	hd21_write_reg(hw_comm, ENCP_DVI_HSO_BEGIN, hs_begin);
+	hd21_write_reg(hw_comm, ENCP_DVI_HSO_END, hs_end);
 
 	/* Program Vsync timing for even field */
 	if (de_v_begin_even >= SOF_LINES + VSYNC_LINES + (1 - vs_adjust))
@@ -448,24 +451,24 @@ static void hdmi_tvenc_interlaced_set(enum hdmi_vic vic)
 			- VSYNC_LINES - (1 - vs_adjust);
 
 	vs_eline_evn = modulo(vs_bline_evn + VSYNC_LINES, TOTAL_LINES);
-	hd21_write_reg(ENCP_DVI_VSO_BLINE_EVN, vs_bline_evn);   /* 0 */
-	hd21_write_reg(ENCP_DVI_VSO_ELINE_EVN, vs_eline_evn);   /* 5 */
+	hd21_write_reg(hw_comm, ENCP_DVI_VSO_BLINE_EVN, vs_bline_evn);   /* 0 */
+	hd21_write_reg(hw_comm, ENCP_DVI_VSO_ELINE_EVN, vs_eline_evn);   /* 5 */
 	vso_begin_evn = hs_begin; /* 2 */
-	hd21_write_reg(ENCP_DVI_VSO_BEGIN_EVN, vso_begin_evn);  /* 2 */
-	hd21_write_reg(ENCP_DVI_VSO_END_EVN, vso_begin_evn);  /* 2 */
+	hd21_write_reg(hw_comm, ENCP_DVI_VSO_BEGIN_EVN, vso_begin_evn);  /* 2 */
+	hd21_write_reg(hw_comm, ENCP_DVI_VSO_END_EVN, vso_begin_evn);  /* 2 */
 	/* Program Vsync timing for odd field if needed */
 	if (INTERLACE_MODE) {
 		vs_bline_odd = de_v_begin_odd - 1 - SOF_LINES - VSYNC_LINES;
 		vs_eline_odd = de_v_begin_odd - 1 - SOF_LINES;
 		vso_begin_odd = modulo(hs_begin + (total_pixels_venc >> 1),
 					total_pixels_venc);
-		hd21_write_reg(ENCP_DVI_VSO_BLINE_ODD, vs_bline_odd);
-		hd21_write_reg(ENCP_DVI_VSO_ELINE_ODD, vs_eline_odd);
-		hd21_write_reg(ENCP_DVI_VSO_BEGIN_ODD, vso_begin_odd);
-		hd21_write_reg(ENCP_DVI_VSO_END_ODD, vso_begin_odd);
+		hd21_write_reg(hw_comm, ENCP_DVI_VSO_BLINE_ODD, vs_bline_odd);
+		hd21_write_reg(hw_comm, ENCP_DVI_VSO_ELINE_ODD, vs_eline_odd);
+		hd21_write_reg(hw_comm, ENCP_DVI_VSO_BEGIN_ODD, vso_begin_odd);
+		hd21_write_reg(hw_comm, ENCP_DVI_VSO_END_ODD, vso_begin_odd);
 	}
 
-	hd21_write_reg(VPU_HDMI_SETTING, (0 << 0) |
+	hd21_write_reg(hw_comm, VPU_HDMI_SETTING, (0 << 0) |
 		(0 << 1) |
 		(tp->h_pol << 2) |
 		(tp->v_pol << 3) |
@@ -474,13 +477,15 @@ static void hdmi_tvenc_interlaced_set(enum hdmi_vic vic)
 		(0 << 8) |
 		(0 << 12)
 	);
-	hd21_set_reg_bits(VPU_HDMI_SETTING, 1, 1, 1);
+	hd21_set_reg_bits(hw_comm, VPU_HDMI_SETTING, 1, 1, 1);
 }
 
 void hdmitx_set_tv_encp_new(struct hdmitx21_dev *hdev, u32 enc_index, enum hdmi_vic vic,
 	u32 enable)
 {
 	u32 reg_offset;
+	struct hdmitx_hw_common *hw_comm;
+
 	// VENC0A 0x1b
 	// VENC1A 0x21
 	// VENC2A 0x23
@@ -488,7 +493,7 @@ void hdmitx_set_tv_encp_new(struct hdmitx21_dev *hdev, u32 enc_index, enum hdmi_
 
 	if (!hdev)
 		return;
-
+	hw_comm = &hdev->hw_comm;
 	switch (vic) {
 	case HDMI_6_720x480i60_4x3:
 	case HDMI_7_720x480i60_16x9:
@@ -498,14 +503,14 @@ void hdmitx_set_tv_encp_new(struct hdmitx21_dev *hdev, u32 enc_index, enum hdmi_
 	case HDMI_46_1920x1080i120_16x9:
 	case HDMI_20_1920x1080i50_16x9:
 	case HDMI_40_1920x1080i100_16x9:
-		hdmi_tvenc_interlaced_set(vic);
+		hdmi_tvenc_interlaced_set(hw_comm, vic);
 		break;
 	default:
 		config_tv_enc_calc(hdev, vic);
 		break;
 	}
 	if (hdev->tx_comm.bist_lock)
-		hd21_set_reg_bits(ENCP_VIDEO_MODE_ADV, 0, 3, 1);
+		hd21_set_reg_bits(hw_comm, ENCP_VIDEO_MODE_ADV, 0, 3, 1);
 	/* for dsc mode enable, vpp post 4 slice->4ppc to hdmi, no up_sample
 	 * for frl mode enable & non_y420 mode, vpp post 4 slice into VENC
 	 * with vpp horizontal size divide 4(7680 / 4), VENC get sample from
@@ -513,22 +518,22 @@ void hdmitx_set_tv_encp_new(struct hdmitx21_dev *hdev, u32 enc_index, enum hdmi_
 	 * to hdmi module
 	 */
 	if (hdev->tx_comm.fmt_para.tx_hw_para.hdmitx_hw_para.dsc_en)
-		hd21_set_reg_bits(ENCP_VIDEO_MODE_ADV, 0, 0, 3);
+		hd21_set_reg_bits(hw_comm, ENCP_VIDEO_MODE_ADV, 0, 0, 3);
 	else if (hdev->tx_comm.fmt_para.tx_hw_para.hdmitx_hw_para.frl_rate &&
 		hdev->tx_comm.fmt_para.cs != HDMI_COLORSPACE_YUV420)
-		hd21_set_reg_bits(ENCP_VIDEO_MODE_ADV, 1, 0, 3);
+		hd21_set_reg_bits(hw_comm, ENCP_VIDEO_MODE_ADV, 1, 0, 3);
 	else if (hdev->hw_comm.chip_data->chip_type == MESON_CPU_ID_A9 &&
 		(vic == HDMI_6_720x480i60_4x3 ||
 		vic == HDMI_7_720x480i60_16x9 ||
 		vic == HDMI_21_720x576i50_4x3 ||
 		vic == HDMI_22_720x576i50_16x9))
 		/* for pix repetetion */
-		hd21_set_reg_bits(ENCP_VIDEO_MODE_ADV, 1, 0, 3);
+		hd21_set_reg_bits(hw_comm, ENCP_VIDEO_MODE_ADV, 1, 0, 3);
 	else
-		hd21_set_reg_bits(ENCP_VIDEO_MODE_ADV, 0, 0, 3);
+		hd21_set_reg_bits(hw_comm, ENCP_VIDEO_MODE_ADV, 0, 0, 3);
 } /* hdmitx_set_tv_encp_new */
 
-static void config_tv_enci(enum hdmi_vic vic)
+static void config_tv_enci(struct hdmitx_hw_common *hw_comm, enum hdmi_vic vic)
 {
 	switch (vic) {
 	/* for 480i */
@@ -540,66 +545,68 @@ static void config_tv_enci(enum hdmi_vic vic)
 	case HDMI_51_720x480i120_16x9:
 	case HDMI_58_720x480i240_4x3:
 	case HDMI_59_720x480i240_16x9:
-		hd21_write_reg(VENC_SYNC_ROUTE, 0); // Set sync route on vpins
+		hd21_write_reg(hw_comm, VENC_SYNC_ROUTE, 0); // Set sync route on vpins
 		// Set hsync/vsync source from interlace vencoder
-		hd21_write_reg(VENC_VIDEO_PROG_MODE, 0xf0);
-		hd21_write_reg(ENCI_VIDEO_MODE, 0x8); /* Set for 480I mode */
-		hd21_write_reg(ENCI_VIDEO_MODE_ADV, 0x26); /* Set for High Bandwidth for CBW&YBW */
-		hd21_write_reg(ENCI_YC_DELAY, 0x22); // both Y and C delay 2 clock
-		hd21_write_reg(ENCI_VFIFO2VD_PIXEL_START, 233);
-		hd21_write_reg(ENCI_VFIFO2VD_PIXEL_END, 233 + 720 * 2);
-		hd21_write_reg(ENCI_VFIFO2VD_LINE_TOP_START, 17);
-		hd21_write_reg(ENCI_VFIFO2VD_LINE_TOP_END, 17 + 240);
-		hd21_write_reg(ENCI_VFIFO2VD_LINE_BOT_START, 18);
-		hd21_write_reg(ENCI_VFIFO2VD_LINE_BOT_END, 18 + 240);
-		hd21_write_reg(ENCI_VFIFO2VD_CTL, (0x4e << 8) | 1);     // enable vfifo2vd
-		hd21_write_reg(ENCI_DBG_FLDLN_RST, 0x0f05);
+		hd21_write_reg(hw_comm, VENC_VIDEO_PROG_MODE, 0xf0);
+		hd21_write_reg(hw_comm, ENCI_VIDEO_MODE, 0x8); /* Set for 480I mode */
+		/* Set for High Bandwidth for CBW&YBW */
+		hd21_write_reg(hw_comm, ENCI_VIDEO_MODE_ADV, 0x26);
+		hd21_write_reg(hw_comm, ENCI_YC_DELAY, 0x22); // both Y and C delay 2 clock
+		hd21_write_reg(hw_comm, ENCI_VFIFO2VD_PIXEL_START, 233);
+		hd21_write_reg(hw_comm, ENCI_VFIFO2VD_PIXEL_END, 233 + 720 * 2);
+		hd21_write_reg(hw_comm, ENCI_VFIFO2VD_LINE_TOP_START, 17);
+		hd21_write_reg(hw_comm, ENCI_VFIFO2VD_LINE_TOP_END, 17 + 240);
+		hd21_write_reg(hw_comm, ENCI_VFIFO2VD_LINE_BOT_START, 18);
+		hd21_write_reg(hw_comm, ENCI_VFIFO2VD_LINE_BOT_END, 18 + 240);
+		hd21_write_reg(hw_comm, ENCI_VFIFO2VD_CTL, (0x4e << 8) | 1);     // enable vfifo2vd
+		hd21_write_reg(hw_comm, ENCI_DBG_FLDLN_RST, 0x0f05);
 		/* adjust timming for s5 480i */
-		hd21_write_reg(ENCI_SYNC_VSO_EVNLN, 0x0003);
-		hd21_write_reg(ENCI_SYNC_VSO_ODDLN, 0x0003);
-		hd21_write_reg(ENCI_SYNC_HSO_BEGIN, 11 - 2);
-		hd21_write_reg(ENCI_SYNC_HSO_END, 31 - 2);
-		hd21_write_reg(ENCI_DBG_FLDLN_RST, 0xcf05);
+		hd21_write_reg(hw_comm, ENCI_SYNC_VSO_EVNLN, 0x0003);
+		hd21_write_reg(hw_comm, ENCI_SYNC_VSO_ODDLN, 0x0003);
+		hd21_write_reg(hw_comm, ENCI_SYNC_HSO_BEGIN, 11 - 2);
+		hd21_write_reg(hw_comm, ENCI_SYNC_HSO_END, 31 - 2);
+		hd21_write_reg(hw_comm, ENCI_DBG_FLDLN_RST, 0xcf05);
 		// delay fldln rst to make sure it synced by clk27
-		hd21_read_reg(ENCI_DBG_FLDLN_RST);
-		hd21_read_reg(ENCI_DBG_FLDLN_RST);
-		hd21_read_reg(ENCI_DBG_FLDLN_RST);
-		hd21_read_reg(ENCI_DBG_FLDLN_RST);
-		hd21_write_reg(ENCI_DBG_FLDLN_RST, 0x0f05);
+		hd21_read_reg(hw_comm, ENCI_DBG_FLDLN_RST);
+		hd21_read_reg(hw_comm, ENCI_DBG_FLDLN_RST);
+		hd21_read_reg(hw_comm, ENCI_DBG_FLDLN_RST);
+		hd21_read_reg(hw_comm, ENCI_DBG_FLDLN_RST);
+		hd21_write_reg(hw_comm, ENCI_DBG_FLDLN_RST, 0x0f05);
 		break;
 	/* for 576i */
 	default:
-		hd21_write_reg(ENCI_CFILT_CTRL, 0x0800);
-		hd21_write_reg(ENCI_CFILT_CTRL2, 0x0010);
+		hd21_write_reg(hw_comm, ENCI_CFILT_CTRL, 0x0800);
+		hd21_write_reg(hw_comm, ENCI_CFILT_CTRL2, 0x0010);
 		// adjust the hsync start point and end point
-		hd21_write_reg(ENCI_SYNC_HSO_BEGIN, 1);
-		hd21_write_reg(ENCI_SYNC_HSO_END, 127);
+		hd21_write_reg(hw_comm, ENCI_SYNC_HSO_BEGIN, 1);
+		hd21_write_reg(hw_comm, ENCI_SYNC_HSO_END, 127);
 		// adjust the vsync start line and end line
-		hd21_write_reg(ENCI_SYNC_VSO_EVNLN, (0 << 8) | 3);
-		hd21_write_reg(ENCI_SYNC_VSO_ODDLN, (0 << 8) | 3);
+		hd21_write_reg(hw_comm, ENCI_SYNC_VSO_EVNLN, (0 << 8) | 3);
+		hd21_write_reg(hw_comm, ENCI_SYNC_VSO_ODDLN, (0 << 8) | 3);
 		// adjust for interlace output, Horizontal offset after HSI in slave mode
-		hd21_write_reg(ENCI_SYNC_HOFFST, 0x16);
-		hd21_write_reg(ENCI_MACV_MAX_AMP, 0x8107); // ENCI_MACV_MAX_AMP
-		hd21_write_reg(VENC_VIDEO_PROG_MODE, 0xff); /* Set for interlace mode */
-		hd21_write_reg(ENCI_VIDEO_MODE, 0x13); /* Set for PAL mode */
-		hd21_write_reg(ENCI_VIDEO_MODE_ADV, 0x26); /* Set for High Bandwidth for CBW&YBW */
-		hd21_write_reg(ENCI_VIDEO_SCH, 0x28); /* Set SCH */
-		hd21_write_reg(ENCI_SYNC_MODE, 0x07); /* Set for master mode */
+		hd21_write_reg(hw_comm, ENCI_SYNC_HOFFST, 0x16);
+		hd21_write_reg(hw_comm, ENCI_MACV_MAX_AMP, 0x8107); // ENCI_MACV_MAX_AMP
+		hd21_write_reg(hw_comm, VENC_VIDEO_PROG_MODE, 0xff); /* Set for interlace mode */
+		hd21_write_reg(hw_comm, ENCI_VIDEO_MODE, 0x13); /* Set for PAL mode */
+		/* Set for High Bandwidth for CBW&YBW */
+		hd21_write_reg(hw_comm, ENCI_VIDEO_MODE_ADV, 0x26);
+		hd21_write_reg(hw_comm, ENCI_VIDEO_SCH, 0x28); /* Set SCH */
+		hd21_write_reg(hw_comm, ENCI_SYNC_MODE, 0x07); /* Set for master mode */
 		/* Set hs/vs out timing */
-		hd21_write_reg(ENCI_YC_DELAY, 0x341);
-		hd21_write_reg(ENCI_VFIFO2VD_PIXEL_START, 267);
-		hd21_write_reg(ENCI_VFIFO2VD_PIXEL_END, 267 + 1440);
-		hd21_write_reg(ENCI_VFIFO2VD_LINE_TOP_START, 21);
-		hd21_write_reg(ENCI_VFIFO2VD_LINE_TOP_END, 21 + 288);
-		hd21_write_reg(ENCI_VFIFO2VD_LINE_BOT_START, 22);
-		hd21_write_reg(ENCI_VFIFO2VD_LINE_BOT_END, 22 + 288);
-		hd21_write_reg(ENCI_VFIFO2VD_CTL, (0x4e << 8) | 1); // enable vfifo2vd
-		hd21_write_reg(ENCI_DBG_PX_RST, 0x0); /* Enable TV encoder */
+		hd21_write_reg(hw_comm, ENCI_YC_DELAY, 0x341);
+		hd21_write_reg(hw_comm, ENCI_VFIFO2VD_PIXEL_START, 267);
+		hd21_write_reg(hw_comm, ENCI_VFIFO2VD_PIXEL_END, 267 + 1440);
+		hd21_write_reg(hw_comm, ENCI_VFIFO2VD_LINE_TOP_START, 21);
+		hd21_write_reg(hw_comm, ENCI_VFIFO2VD_LINE_TOP_END, 21 + 288);
+		hd21_write_reg(hw_comm, ENCI_VFIFO2VD_LINE_BOT_START, 22);
+		hd21_write_reg(hw_comm, ENCI_VFIFO2VD_LINE_BOT_END, 22 + 288);
+		hd21_write_reg(hw_comm, ENCI_VFIFO2VD_CTL, (0x4e << 8) | 1); // enable vfifo2vd
+		hd21_write_reg(hw_comm, ENCI_DBG_PX_RST, 0x0); /* Enable TV encoder */
 		break;
 	}
 }
 
-static void adjust_enci_for_hdmi(u8 enc_index,
+static void adjust_enci_for_hdmi(struct hdmitx_hw_common *hw_comm, u8 enc_index,
 	u8 interlace_mode,
 	u32 total_pixels_venc,
 	u32 active_pixels_venc,
@@ -629,20 +636,20 @@ static void adjust_enci_for_hdmi(u8 enc_index,
 	reg_offset = (enc_index == 0) ? 0 : (enc_index == 1) ? 0x600 : 0x800;
 
 	// Program DE timing
-	de_h_begin = modulo(hd21_read_reg(ENCI_VFIFO2VD_PIXEL_START) +
+	de_h_begin = modulo(hd21_read_reg(hw_comm, ENCI_VFIFO2VD_PIXEL_START) +
 		vfifo2vd_to_hdmi_latency, total_pixels_venc);
 	de_h_end = modulo(de_h_begin + active_pixels_venc, total_pixels_venc);
-	hd21_write_reg(ENCI_DE_H_BEGIN, de_h_begin);
-	hd21_write_reg(ENCI_DE_H_END, de_h_end);
+	hd21_write_reg(hw_comm, ENCI_DE_H_BEGIN, de_h_begin);
+	hd21_write_reg(hw_comm, ENCI_DE_H_END, de_h_end);
 
-	de_v_begin_even = hd21_read_reg(ENCI_VFIFO2VD_LINE_TOP_START);
+	de_v_begin_even = hd21_read_reg(hw_comm, ENCI_VFIFO2VD_LINE_TOP_START);
 	de_v_end_even = de_v_begin_even + active_lines;
-	de_v_begin_odd = hd21_read_reg(ENCI_VFIFO2VD_LINE_BOT_START);
+	de_v_begin_odd = hd21_read_reg(hw_comm, ENCI_VFIFO2VD_LINE_BOT_START);
 	de_v_end_odd = de_v_begin_odd + active_lines;
-	hd21_write_reg(ENCI_DE_V_BEGIN_EVEN, de_v_begin_even);
-	hd21_write_reg(ENCI_DE_V_END_EVEN, de_v_end_even);
-	hd21_write_reg(ENCI_DE_V_BEGIN_ODD, de_v_begin_odd);
-	hd21_write_reg(ENCI_DE_V_END_ODD, de_v_end_odd);
+	hd21_write_reg(hw_comm, ENCI_DE_V_BEGIN_EVEN, de_v_begin_even);
+	hd21_write_reg(hw_comm, ENCI_DE_V_END_EVEN, de_v_end_even);
+	hd21_write_reg(hw_comm, ENCI_DE_V_BEGIN_ODD, de_v_begin_odd);
+	hd21_write_reg(hw_comm, ENCI_DE_V_END_ODD, de_v_end_odd);
 
 	// Program Hsync timing
 	if (de_h_end + front_porch_venc >= total_pixels_venc) {
@@ -653,63 +660,63 @@ static void adjust_enci_for_hdmi(u8 enc_index,
 		vs_adjust = 0;
 	}
 	hs_end = modulo(hs_begin + hsync_pixels_venc, total_pixels_venc);
-	hd21_write_reg(ENCI_DVI_HSO_BEGIN, hs_begin);
-	hd21_write_reg(ENCI_DVI_HSO_END, hs_end);
+	hd21_write_reg(hw_comm, ENCI_DVI_HSO_BEGIN, hs_begin);
+	hd21_write_reg(hw_comm, ENCI_DVI_HSO_END, hs_end);
 
 	// Program Vsync timing for even field
 	if (de_v_end_odd - 1 + eof_lines + vs_adjust + vs_adjust_420 >= lines_f1) {
 		vs_bline_evn = de_v_end_odd - 1 + eof_lines + vs_adjust + vs_adjust_420 - lines_f1;
 		vs_eline_evn = vs_bline_evn + vsync_lines;
-		hd21_write_reg(ENCI_DVI_VSO_BLINE_EVN, vs_bline_evn);
+		hd21_write_reg(hw_comm, ENCI_DVI_VSO_BLINE_EVN, vs_bline_evn);
 		vso_bline_evn_reg_wr_cnt++;
-		hd21_write_reg(ENCI_DVI_VSO_ELINE_EVN, vs_eline_evn);
+		hd21_write_reg(hw_comm, ENCI_DVI_VSO_ELINE_EVN, vs_eline_evn);
 		vso_eline_evn_reg_wr_cnt++;
-		hd21_write_reg(ENCI_DVI_VSO_BEGIN_EVN, hs_begin);
-		hd21_write_reg(ENCI_DVI_VSO_END_EVN,   hs_begin);
+		hd21_write_reg(hw_comm, ENCI_DVI_VSO_BEGIN_EVN, hs_begin);
+		hd21_write_reg(hw_comm, ENCI_DVI_VSO_END_EVN,   hs_begin);
 	} else {
 		vs_bline_odd = de_v_end_odd - 1 + eof_lines + vs_adjust + vs_adjust_420;
-		hd21_write_reg(ENCI_DVI_VSO_BLINE_ODD, vs_bline_odd);
+		hd21_write_reg(hw_comm, ENCI_DVI_VSO_BLINE_ODD, vs_bline_odd);
 		vso_bline_odd_reg_wr_cnt++;
-		hd21_write_reg(ENCI_DVI_VSO_BEGIN_ODD, hs_begin);
+		hd21_write_reg(hw_comm, ENCI_DVI_VSO_BEGIN_ODD, hs_begin);
 		if (vs_bline_odd + vsync_lines >= lines_f1) {
 			vs_eline_evn = vs_bline_odd + vsync_lines - lines_f1;
-			hd21_write_reg(ENCI_DVI_VSO_ELINE_EVN, vs_eline_evn);
+			hd21_write_reg(hw_comm, ENCI_DVI_VSO_ELINE_EVN, vs_eline_evn);
 			vso_eline_evn_reg_wr_cnt++;
-			hd21_write_reg(ENCI_DVI_VSO_END_EVN, hs_begin);
+			hd21_write_reg(hw_comm, ENCI_DVI_VSO_END_EVN, hs_begin);
 		} else {
 			vs_eline_odd = vs_bline_odd + vsync_lines;
-			hd21_write_reg(ENCI_DVI_VSO_ELINE_ODD, vs_eline_odd);
+			hd21_write_reg(hw_comm, ENCI_DVI_VSO_ELINE_ODD, vs_eline_odd);
 			vso_eline_odd_reg_wr_cnt++;
-			hd21_write_reg(ENCI_DVI_VSO_END_ODD,   hs_begin);
+			hd21_write_reg(hw_comm, ENCI_DVI_VSO_END_ODD,   hs_begin);
 		}
 	}
 	// Program Vsync timing for odd field
 	if (de_v_end_even - 1 + eof_lines + 1 + vs_adjust_420 >= lines_f0) {
 		vs_bline_odd = de_v_end_even - 1 + eof_lines + 1 + vs_adjust_420 - lines_f0;
 		vs_eline_odd = vs_bline_odd + vsync_lines;
-		hd21_write_reg(ENCI_DVI_VSO_BLINE_ODD, vs_bline_odd);
+		hd21_write_reg(hw_comm, ENCI_DVI_VSO_BLINE_ODD, vs_bline_odd);
 		vso_bline_odd_reg_wr_cnt++;
-		hd21_write_reg(ENCI_DVI_VSO_ELINE_ODD, vs_eline_odd);
+		hd21_write_reg(hw_comm, ENCI_DVI_VSO_ELINE_ODD, vs_eline_odd);
 		vso_eline_odd_reg_wr_cnt++;
 		vso_begin_odd   = modulo(hs_begin + (total_pixels_venc >> 1), total_pixels_venc);
-		hd21_write_reg(ENCI_DVI_VSO_BEGIN_ODD, vso_begin_odd);
-		hd21_write_reg(ENCI_DVI_VSO_END_ODD,   vso_begin_odd);
+		hd21_write_reg(hw_comm, ENCI_DVI_VSO_BEGIN_ODD, vso_begin_odd);
+		hd21_write_reg(hw_comm, ENCI_DVI_VSO_END_ODD,   vso_begin_odd);
 	} else {
 		vs_bline_evn = de_v_end_even - 1 + eof_lines + 1 + vs_adjust_420;
-		hd21_write_reg(ENCI_DVI_VSO_BLINE_EVN, vs_bline_evn);
+		hd21_write_reg(hw_comm, ENCI_DVI_VSO_BLINE_EVN, vs_bline_evn);
 		vso_bline_evn_reg_wr_cnt++;
 		vso_begin_evn   = modulo(hs_begin + (total_pixels_venc >> 1), total_pixels_venc);
-		hd21_write_reg(ENCI_DVI_VSO_BEGIN_EVN, vso_begin_evn);
+		hd21_write_reg(hw_comm, ENCI_DVI_VSO_BEGIN_EVN, vso_begin_evn);
 		if (vs_bline_evn + vsync_lines >= lines_f0) {
 			vs_eline_odd = vs_bline_evn + vsync_lines - lines_f0;
-			hd21_write_reg(ENCI_DVI_VSO_ELINE_ODD, vs_eline_odd);
+			hd21_write_reg(hw_comm, ENCI_DVI_VSO_ELINE_ODD, vs_eline_odd);
 			vso_eline_odd_reg_wr_cnt++;
-			hd21_write_reg(ENCI_DVI_VSO_END_ODD, vso_begin_evn);
+			hd21_write_reg(hw_comm, ENCI_DVI_VSO_END_ODD, vso_begin_evn);
 		} else {
 			vs_eline_evn = vs_bline_evn + vsync_lines;
-			hd21_write_reg(ENCI_DVI_VSO_ELINE_EVN, vs_eline_evn);
+			hd21_write_reg(hw_comm, ENCI_DVI_VSO_ELINE_EVN, vs_eline_evn);
 			vso_eline_evn_reg_wr_cnt++;
-			hd21_write_reg(ENCI_DVI_VSO_END_EVN, vso_begin_evn);
+			hd21_write_reg(hw_comm, ENCI_DVI_VSO_END_EVN, vso_begin_evn);
 		}
 	}
 
@@ -745,10 +752,12 @@ void hdmitx_set_tv_enci_new(struct hdmitx21_dev *hdev, u32 enc_index, enum hdmi_
 	u32 active_pixels_venc;
 	u32 front_porch_venc;
 	u32 hsync_pixels_venc;
+	struct hdmitx_hw_common *hw_comm;
 
+	hw_comm = &hdev->hw_comm;
 	reg_offset = enc_index == 0 ? 0 : enc_index == 1 ? 0x600 : 0x800;
 
-	config_tv_enci(vic);
+	config_tv_enci(hw_comm, vic);
 	switch (vic) {
 	/* for 480i */
 	case HDMI_6_720x480i60_4x3:
@@ -824,7 +833,7 @@ void hdmitx_set_tv_enci_new(struct hdmitx21_dev *hdev, u32 enc_index, enum hdmi_
 			(HSYNC_PIXELS / (1 + PIXEL_REPEAT_HDMI)) * (1 + PIXEL_REPEAT_VENC);
 		break;
 	}
-	adjust_enci_for_hdmi(enc_index,
+	adjust_enci_for_hdmi(hw_comm, enc_index,
 		INTERLACE_MODE,
 		total_pixels_venc,
 		active_pixels_venc,
@@ -844,21 +853,21 @@ void hdmitx_set_tv_enci_new(struct hdmitx21_dev *hdev, u32 enc_index, enum hdmi_
 		0);
 } /* hdmitx_set_tv_enci_new */
 
-void hdmitx21_venc_en(bool en, bool pi_mode)
+void hdmitx21_venc_en(struct hdmitx_hw_common *hw_comm, bool en, bool pi_mode)
 {
 	if (en == 0) {
 		if (pi_mode == 1)
-			hd21_write_reg(ENCP_VIDEO_EN, en);
+			hd21_write_reg(hw_comm, ENCP_VIDEO_EN, en);
 		else
-			hd21_write_reg(ENCI_VIDEO_EN, en);
+			hd21_write_reg(hw_comm, ENCI_VIDEO_EN, en);
 		return;
 	}
 	if (pi_mode == 1) {
-		hd21_write_reg(ENCP_VIDEO_EN, 1);
-		hd21_write_reg(ENCI_VIDEO_EN, 0);
+		hd21_write_reg(hw_comm, ENCP_VIDEO_EN, 1);
+		hd21_write_reg(hw_comm, ENCI_VIDEO_EN, 0);
 	} else {
-		hd21_write_reg(ENCP_VIDEO_EN, 0);
-		hd21_write_reg(ENCI_VIDEO_EN, 1);
+		hd21_write_reg(hw_comm, ENCP_VIDEO_EN, 0);
+		hd21_write_reg(hw_comm, ENCI_VIDEO_EN, 1);
 	}
 }
 
@@ -879,7 +888,9 @@ void hdmitx21_pbist_config(struct hdmitx21_dev *hdev, enum hdmi_vic vic, int reg
 	u32 active_lines;
 	u32 vsync_lines;
 	u32 eof_lines;
+	struct hdmitx_hw_common *hw_comm;
 
+	hw_comm = &hdev->hw_comm;
 	tp = meson_tx_mode_vic_to_timing(vic);
 	if (!tp) {
 		pr_err("not find hdmitx vic %d timing\n", vic);
@@ -890,9 +901,9 @@ void hdmitx21_pbist_config(struct hdmitx21_dev *hdev, enum hdmi_vic vic, int reg
 			hdev->tx_comm.tx_hw->chip_data->chip_type == MESON_CPU_ID_S7D ||
 			hdev->tx_comm.tx_hw->chip_data->chip_type == MESON_CPU_ID_S6 ||
 			hdev->tx_comm.tx_hw->chip_data->chip_type == MESON_CPU_ID_A9))
-		hdmitx21_set_reg_bits(HDMITX_TOP_CLK_GATE, 1, 0, 1);//enable pbist
+		hdmitx21_set_reg_bits(hw_comm, HDMITX_TOP_CLK_GATE, 1, 0, 1);//enable pbist
 	else
-		hdmitx21_set_reg_bits(HDMITX_TOP_CLK_GATE, 0, 0, 1);//disable pbist
+		hdmitx21_set_reg_bits(hw_comm, HDMITX_TOP_CLK_GATE, 0, 0, 1);//disable pbist
 
 	timing = *tp;
 	tp = &timing;
@@ -912,16 +923,16 @@ void hdmitx21_pbist_config(struct hdmitx21_dev *hdev, enum hdmi_vic vic, int reg
 	data8 |= (reg_pbist_en   << 3);
 	data8 |= (0              << 1);
 	data8 |= (0              << 0);
-	hdmitx21_wr_reg(SYS_CTRL3_IVCTX, data8);
+	hdmitx21_wr_reg(hw_comm, SYS_CTRL3_IVCTX, data8);
 
 	data8  = 0;
 	data8 |= (0       << 2); //[2] reg_out_sel 0:
 	data8 |= (0       << 1);
 	data8 |= (0       << 0);
-	hdmitx21_wr_reg(BIST_CTRL2_IVCTX, data8);
+	hdmitx21_wr_reg(hw_comm, BIST_CTRL2_IVCTX, data8);
 
 	data8  = 0;//[1:0] 0:8bit; 1:10bit;2:12bit;
-	hdmitx21_wr_reg(REG_PXL_BIST_BIT_MODE_IVCTX, data8);
+	hdmitx21_wr_reg(hw_comm, REG_PXL_BIST_BIT_MODE_IVCTX, data8);
 
 	data8  = 0;
 	//[7:4] reg_stpg_sel : 0:red; 1: green; 2: blue; 3: black; 4: white;
@@ -929,70 +940,70 @@ void hdmitx21_pbist_config(struct hdmitx21_dev *hdev, enum hdmi_vic vic, int reg
 	data8 |= (0       << 3); //[3]   reg_bist_video_mode
 	data8 |= (7       << 4);
 	data8 |= (0       << 0); //[2:0] ri_stpg_ramp_n
-	hdmitx21_wr_reg(BIST_VIDEO_MODE_IVCTX, data8);
+	hdmitx21_wr_reg(hw_comm, BIST_VIDEO_MODE_IVCTX, data8);
 
 	//htotal
 	data32 = blank_pixels + active_pixels;
-	hdmitx21_wr_reg(PBIST_H_TOTAL_LOW_IVCTX, (data32 & 0xff));
-	hdmitx21_wr_reg(PBIST_H_TOTAL_HIGH_IVCTX, (data32 >> 8));
+	hdmitx21_wr_reg(hw_comm, PBIST_H_TOTAL_LOW_IVCTX, (data32 & 0xff));
+	hdmitx21_wr_reg(hw_comm, PBIST_H_TOTAL_HIGH_IVCTX, (data32 >> 8));
 
 	//hwidth(hactive)
 	data32 = active_pixels;
-	hdmitx21_wr_reg(PBIST_H_WIDTH_LOW_IVCTX, (data32 & 0xff));
-	hdmitx21_wr_reg(PBIST_H_WIDTH_HIGH_IVCTX, (data32 >> 8));
+	hdmitx21_wr_reg(hw_comm, PBIST_H_WIDTH_LOW_IVCTX, (data32 & 0xff));
+	hdmitx21_wr_reg(hw_comm, PBIST_H_WIDTH_HIGH_IVCTX, (data32 >> 8));
 
 	//hsync width
 	data32 = hsync_pixels;
-	hdmitx21_wr_reg(PBIST_HSYNC_WIDTH_LOW_IVCTX, (data32 & 0xff));
-	hdmitx21_wr_reg(PBIST_HSYNC_WIDTH_HIGH_IVCTX, (data32 >> 8));
+	hdmitx21_wr_reg(hw_comm, PBIST_HSYNC_WIDTH_LOW_IVCTX, (data32 & 0xff));
+	hdmitx21_wr_reg(hw_comm, PBIST_HSYNC_WIDTH_HIGH_IVCTX, (data32 >> 8));
 
 	//h back_porch
 	data32 = blank_pixels - hsync_pixels - front_porch;
-	hdmitx21_wr_reg(PBIST_HSYNC_BACK_PORCH_LOW_IVCTX, (data32 & 0xff));
-	hdmitx21_wr_reg(PBIST_HSYNC_BACK_PORCH_HIGH_IVCTX, (data32 >> 8));
+	hdmitx21_wr_reg(hw_comm, PBIST_HSYNC_BACK_PORCH_LOW_IVCTX, (data32 & 0xff));
+	hdmitx21_wr_reg(hw_comm, PBIST_HSYNC_BACK_PORCH_HIGH_IVCTX, (data32 >> 8));
 
 	//h front_porch
 	data32 = front_porch;
-	hdmitx21_wr_reg(PBIST_HSYNC_FRONT_PORCH_LOW_IVCTX, (data32 & 0xff));
-	hdmitx21_wr_reg(PBIST_HSYNC_FRONT_PORCH_HIGH_IVCTX, (data32 >> 8));
+	hdmitx21_wr_reg(hw_comm, PBIST_HSYNC_FRONT_PORCH_LOW_IVCTX, (data32 & 0xff));
+	hdmitx21_wr_reg(hw_comm, PBIST_HSYNC_FRONT_PORCH_HIGH_IVCTX, (data32 >> 8));
 
 	//v total
 	data32 = blank_lines + active_lines;
-	hdmitx21_wr_reg(PBIST_V_TOTAL_LOW_IVCTX, (data32 & 0xff));
-	hdmitx21_wr_reg(PBIST_V_TOTAL_HIGH_IVCTX, (data32 >> 8));
+	hdmitx21_wr_reg(hw_comm, PBIST_V_TOTAL_LOW_IVCTX, (data32 & 0xff));
+	hdmitx21_wr_reg(hw_comm, PBIST_V_TOTAL_HIGH_IVCTX, (data32 >> 8));
 
 	//v height(vactive)
 	data32 = active_lines;
-	hdmitx21_wr_reg(PBIST_V_HEIGHT_LOW_IVCTX, (data32 & 0xff));
-	hdmitx21_wr_reg(PBIST_V_HEIGHT_HIGH_IVCTX, (data32 >> 8));
+	hdmitx21_wr_reg(hw_comm, PBIST_V_HEIGHT_LOW_IVCTX, (data32 & 0xff));
+	hdmitx21_wr_reg(hw_comm, PBIST_V_HEIGHT_HIGH_IVCTX, (data32 >> 8));
 
 	//vsync width
 	data32 = vsync_lines;
-	hdmitx21_wr_reg(PBIST_VSYNC_WIDTH_LOW_IVCTX, (data32 & 0xff));
-	hdmitx21_wr_reg(PBIST_VSYNC_WIDTH_HIGH_IVCTX, (data32 >> 8));
+	hdmitx21_wr_reg(hw_comm, PBIST_VSYNC_WIDTH_LOW_IVCTX, (data32 & 0xff));
+	hdmitx21_wr_reg(hw_comm, PBIST_VSYNC_WIDTH_HIGH_IVCTX, (data32 >> 8));
 
 	//v back_porch
 	data32 = blank_lines - vsync_lines - eof_lines;
-	hdmitx21_wr_reg(PBIST_VSYNC_BACK_PORCH_LOW_IVCTX, (data32 & 0xff));
-	hdmitx21_wr_reg(PBIST_VSYNC_BACK_PORCH_HIGH_IVCTX, (data32 >> 8));
+	hdmitx21_wr_reg(hw_comm, PBIST_VSYNC_BACK_PORCH_LOW_IVCTX, (data32 & 0xff));
+	hdmitx21_wr_reg(hw_comm, PBIST_VSYNC_BACK_PORCH_HIGH_IVCTX, (data32 >> 8));
 
 	//v front_porch
 	data32 = eof_lines;
-	hdmitx21_wr_reg(PBIST_VSYNC_FRONT_PORCH_LOW_IVCTX, (data32 & 0xff));
-	hdmitx21_wr_reg(PBIST_VSYNC_FRONT_PORCH_HIGH_IVCTX, (data32 >> 8));
+	hdmitx21_wr_reg(hw_comm, PBIST_VSYNC_FRONT_PORCH_LOW_IVCTX, (data32 & 0xff));
+	hdmitx21_wr_reg(hw_comm, PBIST_VSYNC_FRONT_PORCH_HIGH_IVCTX, (data32 >> 8));
 
 	//BIST TIMING
 	data8  = 0;
 	data8 |= (5                 << 4); //[7:4] reg_time_mode  5: programmable resolution
 	data8 |= (0                 << 2); //[3:2] reg_refresh
-	hdmitx21_wr_reg(BIST_TIMING_CTRL_IVCTX, data8);
+	hdmitx21_wr_reg(hw_comm, BIST_TIMING_CTRL_IVCTX, data8);
 
 	//TEST SEL
 	data8  = 0;
 	data8 |= (0                 << 5); //[6:5] reg_bist_test_select
 	//[4:0] reg_bist_pattern_select, bit[0] must set 1 for TX!!!
 	data8 |= (5                 << 0);
-	hdmitx21_wr_reg(BIST_TEST_SEL_IVCTX, data8);
+	hdmitx21_wr_reg(hw_comm, BIST_TEST_SEL_IVCTX, data8);
 
 	//BIST CTRL
 	data8  = 0;
@@ -1004,7 +1015,7 @@ void hdmitx21_pbist_config(struct hdmitx21_dev *hdev, enum hdmi_vic vic, int reg
 	data8 |= (0                 << 1); //[1] reg_bist_reset
 	data8 |= (reg_pbist_en      << 0); //[0] reg_bist_enable
 
-	hdmitx21_wr_reg(BIST_CTRL_IVCTX, data8);
+	hdmitx21_wr_reg(hw_comm, BIST_CTRL_IVCTX, data8);
 
 } //pbist end
 

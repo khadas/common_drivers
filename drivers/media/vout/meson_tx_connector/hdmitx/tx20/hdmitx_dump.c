@@ -1645,6 +1645,7 @@ static const struct proc_ops dump_hdmirx_info_pops = {
 static int dump_clkmsr_show(struct seq_file *s, void *v)
 {
 	struct hdmitx_common *tx_comm = s->private;
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
 	char *buf;
 
 	buf = kzalloc(1000, GFP_KERNEL);
@@ -1653,7 +1654,7 @@ static int dump_clkmsr_show(struct seq_file *s, void *v)
 		return -ENOMEM;
 	}
 
-	tx_comm->tx_hw->get_clk(buf, 1000);
+	tx_comm->tx_hw->get_clk(hw_comm, buf, 1000);
 	seq_printf(s, "%s\n", buf);
 	kfree(buf);
 	return 0;

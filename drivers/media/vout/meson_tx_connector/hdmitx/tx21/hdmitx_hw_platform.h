@@ -178,53 +178,55 @@ struct hdmitx21_dev *get_hdmitx21_device(void);
 int likely_frac_rate_mode(const char *m);
 
 /* 1. reg map */
-extern struct reg_map reg21_maps[REG_IDX_END];
-u32 TO21_PHY_ADDR(u32 addr);
-void __iomem *TO21_PMAP_ADDR(u32 addr);
+u32 TO21_PHY_ADDR(struct hdmitx_hw_common *hw_comm, u32 addr);
+void __iomem *TO21_PMAP_ADDR(struct hdmitx_hw_common *hw_comm, u32 addr);
 
 /* 2. platform reg operation */
-u32 hd21_read_reg(u32 addr);
-void hd21_write_reg(u32 addr, u32 val);
-void hd21_set_reg_bits(u32 addr, u32 value,	u32 offset, u32 len);
+u32 hd21_read_reg(struct hdmitx_hw_common *hw_comm, u32 addr);
+void hd21_write_reg(struct hdmitx_hw_common *hw_comm, u32 addr, u32 val);
+void hd21_set_reg_bits(struct hdmitx_hw_common *hw_comm, u32 addr, u32 value, u32 offset, u32 len);
 
 /* 3. core reg operation */
 /* sequence read registers */
-void hdmitx21_seq_rd_reg(u16 offset, u8 *buf, u16 cnt);
-void hdmitx21_fifo_read(u16 offset, u8 *buf, u16 cnt);
-u32 hdmitx21_rd_reg(u32 addr);
-void hdmitx21_wr_reg(u32 addr, u32 val);
-void hdmitx21_poll_reg(u32 addr, u8 exp_data, u8 mask, ulong timeout);
+void hdmitx21_seq_rd_reg(struct hdmitx_hw_common *hw_comm, u16 offset, u8 *buf, u16 cnt);
+void hdmitx21_fifo_read(struct hdmitx_hw_common *hw_comm, u16 offset, u8 *buf, u16 cnt);
+u32 hdmitx21_rd_reg(struct hdmitx_hw_common *hw_comm, u32 addr);
+void hdmitx21_wr_reg(struct hdmitx_hw_common *hw_comm, u32 addr, u32 val);
+void hdmitx21_poll_reg(struct hdmitx_hw_common *hw_comm, u32 addr, u8 exp_data,
+		       u8 mask, ulong timeout);
 /* set the value in length from offset */
-void hdmitx21_set_reg_bits(u32 addr, u32 value, u32 offset, u32 len);
+void hdmitx21_set_reg_bits(struct hdmitx_hw_common *hw_comm, u32 addr, u32 value,
+			   u32 offset, u32 len);
 /* set the bits value */
-void hdmitx21_set_bit(u32 addr, u32 bit_val, bool st);
-void hdmitx21_set_reset_reg_bit(u32 addr, u32 bit_nr);
-void hdmitx21_n_reset_reg_bit(u32 addr, u32 bit_nr);
+void hdmitx21_set_bit(struct hdmitx_hw_common *hw_comm, u32 addr, u32 bit_val, bool st);
+void hdmitx21_set_reset_reg_bit(struct hdmitx_hw_common *hw_comm, u32 addr, u32 bit_nr);
+void hdmitx21_n_reset_reg_bit(struct hdmitx_hw_common *hw_comm, u32 addr, u32 bit_nr);
 
 /* 4. venc/vpu */
 void hdmitx_set_tv_encp_new(struct hdmitx21_dev *hdev, u32 enc_index,
 	enum hdmi_vic vic, u32 enable);
 void hdmitx_set_tv_enci_new(struct hdmitx21_dev *hdev, u32 enc_index,
 	enum hdmi_vic vic, u32 enable);
-void hdmitx21_venc_en(bool en, bool pi_mode);
+void hdmitx21_venc_en(struct hdmitx_hw_common *hw_comm, bool en, bool pi_mode);
 void hdmitx21_dither_config(struct hdmitx21_dev *hdev);
 void hdmitx21_color_convert(struct hdmitx21_dev *hdev, u32 output_color_format);
 void hdmitx21_csc_update_avi_infoframe(struct hdmitx21_dev *hdev, u32 output_color_format);
 
 /* 5. hdmi phy */
-void hdmitx21_phy_band_gap_en_t7(void);
-void hdmitx21_phy_band_gap_en_s5(void);
-void hdmitx21_phy_band_gap_en_s7(void);
-void hdmitx21_phy_band_gap_en_s7d(void);
+void hdmitx21_phy_band_gap_en_t7(struct hdmitx_hw_common *hw_comm);
+void hdmitx21_phy_band_gap_en_s5(struct hdmitx_hw_common *hw_comm);
+void hdmitx21_phy_band_gap_en_s7(struct hdmitx_hw_common *hw_comm);
+void hdmitx21_phy_band_gap_en_s7d(struct hdmitx_hw_common *hw_comm);
 
-void hdmitx_set_phy_by_mode_t7(u32 mode);
-void hdmitx_set_phy_by_mode_s5(u32 mode);
-void hdmitx_set_s5_phypara(enum frl_rate_enum frl_rate, u32 tmds_clk);
-void hdmitx_set_phy_by_mode_s1a(u32 mode);
-void hdmitx_set_phy_by_mode_s7(u32 mode);
-void hdmitx_set_phy_by_mode_s7d(u32 mode);
-void hdmitx_set_phy_by_mode_s6(u32 mode);
-void hdmitx_set_phy_by_mode_a9(u32 mode);
+void hdmitx_set_phy_by_mode_t7(struct hdmitx_hw_common *hw_comm, u32 mode);
+void hdmitx_set_phy_by_mode_s5(struct hdmitx_hw_common *hw_comm, u32 mode);
+void hdmitx_set_s5_phypara(struct hdmitx_hw_common *hw_comm,
+			   enum frl_rate_enum frl_rate, u32 tmds_clk);
+void hdmitx_set_phy_by_mode_s1a(struct hdmitx_hw_common *hw_comm, u32 mode);
+void hdmitx_set_phy_by_mode_s7(struct hdmitx_hw_common *hw_comm, u32 mode);
+void hdmitx_set_phy_by_mode_s7d(struct hdmitx_hw_common *hw_comm, u32 mode);
+void hdmitx_set_phy_by_mode_s6(struct hdmitx_hw_common *hw_comm, u32 mode);
+void hdmitx_set_phy_by_mode_a9(struct hdmitx_hw_common *hw_comm, u32 mode);
 
 void hdmitx_s5_phy_pre_init(struct hdmitx21_dev *hdev);
 void hdmitx_s7_phy_pre_init(struct hdmitx21_dev *hdev);
@@ -232,7 +234,7 @@ void hdmitx_s7d_phy_pre_init(struct hdmitx21_dev *hdev);
 
 /* 6. platform clk */
 /* 6.1 basic clk */
-void hdmitx21_set_default_clk(void);
+void hdmitx21_set_default_clk(struct hdmitx_hw_common *hw_comm);
 void hdmitx21_set_clk(struct hdmitx21_dev *hdev);
 void hdmitx21_set_cts_sys_clk(struct hdmitx21_dev *hdev);
 void hdmitx21_set_top_pclk(struct hdmitx21_dev *hdev);
@@ -241,23 +243,23 @@ void hdmitx21_set_cts_hdcp22_clk(struct hdmitx21_dev *hdev);
 bool hdmitx21_is_basic_clk_en(struct hdmitx21_dev *hdev);
 
 /* 6.2 sys clk */
-void hdmitx21_sys_reset_t7(void);
-void hdmitx21_sys_reset_s5(void);
-void hdmitx21_sys_reset_s6(void);
-void hdmitx21_sys_reset_s7(void);
-void hdmitx21_sys_reset_s7d(void);
-void hdmitx21_sys_reset_a9(void);
+void hdmitx21_sys_reset_t7(struct hdmitx_hw_common *hw_comm);
+void hdmitx21_sys_reset_s5(struct hdmitx_hw_common *hw_comm);
+void hdmitx21_sys_reset_s6(struct hdmitx_hw_common *hw_comm);
+void hdmitx21_sys_reset_s7(struct hdmitx_hw_common *hw_comm);
+void hdmitx21_sys_reset_s7d(struct hdmitx_hw_common *hw_comm);
+void hdmitx21_sys_reset_a9(struct hdmitx_hw_common *hw_comm);
 
 /* 6.3 special clk */
 void hdmitx_set_s5_tmds_clk_div(struct hdmitx21_dev *hdev);
-void hdmitx_s5_phy_keep_clk_todig(bool en);
+void hdmitx_s5_phy_keep_clk_todig(struct hdmitx_hw_common *hw_comm, bool en);
 /* enc/pixel clk, not used */
 void hdmitx21_disable_clk(struct hdmitx21_dev *hdev);
 
 /* 6.4 clk divider */
 void hdmitx_set_clkdiv(struct hdmitx21_dev *hdev);
 void hdmitx_s1a_reset_div_clk(struct hdmitx21_dev *hdev);
-void hdmitx21_s5_clk_div_rst(u32 clk_idx);
+void hdmitx21_s5_clk_div_rst(struct hdmitx_hw_common *hw_comm, u32 clk_idx);
 
 /* 7. platform PLL */
 /* 7.1 disable plls */
@@ -268,44 +270,44 @@ void hdmitx_disable_s6_plls(struct hdmitx21_dev *hdev);
 void hdmitx_disable_a9_plls(struct hdmitx21_dev *hdev);
 
 /* 7.2 fpll */
-void hdmitx_set_frl_hpll_od(enum frl_rate_enum rate);
+void hdmitx_set_frl_hpll_od(struct hdmitx_hw_common *hw_comm, enum frl_rate_enum rate);
 void hdmitx_set_fpll(struct hdmitx21_dev *hdev);
-void hdmitx_set_s5_fpll(u32 clk, u32 div, u32 pixel_od);
+void hdmitx_set_s5_fpll(struct hdmitx_hw_common *hw_comm, u32 clk, u32 div, u32 pixel_od);
 /* 7.3 gpll */
-void hdmitx_set_s5_gp2pll(u32 clk, u32 div);
+void hdmitx_set_s5_gp2pll(struct hdmitx_hw_common *hw_comm, u32 clk, u32 div);
 void hdmitx_set_gp2pll(struct hdmitx21_dev *hdev);
 void hdmitx_mux_gp2pll(struct hdmitx21_dev *hdev);
 
 /* 7.4 hpll */
-void hdmitx_set_t7_hpll_clk_out(u32 frac_rate, u32 clk);
-void hdmitx_set_s5_htxpll_clk_out(u32 clk, u32 div);
-void hdmitx_set_s1a_hpll_clk_out(u32 frac_rate, u32 clk);
-void hdmitx_set_s7_htxpll_clk_out(u32 clk, u32 div);
-void hdmitx_set_s7d_htxpll_clk_out(u32 clk, u32 div);
-void hdmitx_set_s6_htxpll_clk_out(u32 clk, u32 div);
-void hdmitx_set_a9_htxpll_clk_out(u32 clk, u32 div);
-void hdmitx_set_hpll_od0_t7(u32 div);
-void hdmitx_set_hpll_od1_t7(u32 div);
-void hdmitx_set_hpll_od2_t7(u32 div);
-void hdmitx_set_hpll_od3_t7(u32 div);
+void hdmitx_set_t7_hpll_clk_out(struct hdmitx_hw_common *hw_comm, u32 frac_rate, u32 clk);
+void hdmitx_set_s5_htxpll_clk_out(struct hdmitx_hw_common *hw_comm, u32 clk, u32 div);
+void hdmitx_set_s1a_hpll_clk_out(struct hdmitx_hw_common *hw_comm, u32 frac_rate, u32 clk);
+void hdmitx_set_s7_htxpll_clk_out(struct hdmitx_hw_common *hw_comm, u32 clk, u32 div);
+void hdmitx_set_s7d_htxpll_clk_out(struct hdmitx_hw_common *hw_comm, u32 clk, u32 div);
+void hdmitx_set_s6_htxpll_clk_out(struct hdmitx_hw_common *hw_comm, u32 clk, u32 div);
+void hdmitx_set_a9_htxpll_clk_out(struct hdmitx_hw_common *hw_comm, u32 clk, u32 div);
+void hdmitx_set_hpll_od0_t7(struct hdmitx_hw_common *hw_comm, u32 div);
+void hdmitx_set_hpll_od1_t7(struct hdmitx_hw_common *hw_comm, u32 div);
+void hdmitx_set_hpll_od2_t7(struct hdmitx_hw_common *hw_comm, u32 div);
+void hdmitx_set_hpll_od3_t7(struct hdmitx_hw_common *hw_comm, u32 div);
 
 /* 7.5 hpll sspll */
-void hdmitx_set_hpll_sspll_t7(enum hdmi_vic vic);
-void hdmitx_set_hpll_sspll_s5(enum hdmi_vic vic);
-void hdmitx_set_hpll_sspll_s7(enum hdmi_vic vic);
-void hdmitx_set_hpll_sspll_s7d(enum hdmi_vic vic);
-void hdmitx_set_hpll_sspll_s6(enum hdmi_vic vic);
-void hdmitx_set_hpll_sspll_a9(enum hdmi_vic vic);
+void hdmitx_set_hpll_sspll_t7(struct hdmitx_hw_common *hw_comm, enum hdmi_vic vic);
+void hdmitx_set_hpll_sspll_s5(struct hdmitx_hw_common *hw_comm, enum hdmi_vic vic);
+void hdmitx_set_hpll_sspll_s7(struct hdmitx_hw_common *hw_comm, enum hdmi_vic vic);
+void hdmitx_set_hpll_sspll_s7d(struct hdmitx_hw_common *hw_comm, enum hdmi_vic vic);
+void hdmitx_set_hpll_sspll_s6(struct hdmitx_hw_common *hw_comm, enum hdmi_vic vic);
+void hdmitx_set_hpll_sspll_a9(struct hdmitx_hw_common *hw_comm, enum hdmi_vic vic);
 
 /* 7.6 clk gate for suspend power */
-void hdmitx_t7_clock_gate_ctrl(bool en);
+void hdmitx_t7_clock_gate_ctrl(struct hdmitx_hw_common *hw_comm, bool en);
 void hdmitx_s5_clock_gate_ctrl(struct hdmitx21_dev *hdev, bool en);
-void hdmitx_s1a_clock_gate_ctrl(bool en);
+void hdmitx_s1a_clock_gate_ctrl(struct hdmitx_hw_common *hw_comm, bool en);
 void hdmitx_s7_clock_gate_ctrl(struct hdmitx21_dev *hdev, bool en);
 void hdmitx_s7d_clock_gate_ctrl(struct hdmitx21_dev *hdev, bool en);
 void hdmitx_s6_clock_gate_ctrl(struct hdmitx21_dev *hdev, bool en);
 void hdmitx_a9_clock_gate_ctrl(struct hdmitx21_dev *hdev, bool en);
-void hdmitx21_clks_gate_ctrl(bool en);
+void hdmitx21_clks_gate_ctrl(struct hdmitx21_dev *hdev, bool en);
 
 /* 8. hpd */
 int hdmitx21_hpd_hw_op(struct hdmitx21_hw *tx21_hw, enum hpd_op cmd);

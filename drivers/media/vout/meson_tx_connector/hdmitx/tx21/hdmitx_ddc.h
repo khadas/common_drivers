@@ -121,10 +121,10 @@ struct hdmitx21_dev;
 
 int hdmitx21_ddc_hw_op(struct hdmitx21_hw *tx21_hw, enum ddc_op cmd);
 
-void scdc21_rd_sink(u8 adr, u8 *val);
+void scdc21_rd_sink(struct hdmitx_hw_common *hw_comm, u8 adr, u8 *val);
 /* For reading the CED counter, SCDC should read as sequential request */
-void scdc21_sequential_rd_sink(u8 adr, u8 *val, u8 len);
-void scdc21_wr_sink(u8 adr, u8 val);
+void scdc21_sequential_rd_sink(struct hdmitx_hw_common *hw_comm, u8 adr, u8 *val, u8 len);
+void scdc21_wr_sink(struct hdmitx_hw_common *hw_comm, u8 adr, u8 val);
 uint32_t hdcp21_rd_hdcp14_ver(void);
 void scdc21_config(struct hdmitx21_dev *hdev);
 void edid21_read_head_8bytes(void);

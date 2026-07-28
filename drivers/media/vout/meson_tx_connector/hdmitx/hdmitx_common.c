@@ -265,6 +265,7 @@ int hdmitx_common_init(struct hdmitx_common *tx_comm, struct hdmitx_hw_common *h
 	mutex_init(&tx_comm->aud_mute_mutex);
 
 	spin_lock_init(&tx_comm->edid_spinlock);
+	spin_lock_init(&hw_comm->tpi_lock);
 	/* hdmitx private event init */
 	hdmitx_work_init(tx_comm);
 

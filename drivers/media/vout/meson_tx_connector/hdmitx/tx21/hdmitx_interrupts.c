@@ -33,11 +33,14 @@
 #include "meson_tx_event_mgr.h"
 #include <linux/amlogic/media/vout/meson_tx_audio/meson_tx_audio_ops.h>
 
-static void intr2_sw_handler(struct intr_t *, void *intr_para);
-static void intr5_sw_handler(struct intr_t *, void *intr_para);
-static void ddc_stall_req_handler(struct intr_t *intr, void *intr_para);
-static void hdcp2x_intr_handler(struct intr_t *intr, void *intr_para);
-static void hdcp1x_intr_handler(struct intr_t *intr, void *intr_para);
+static void intr2_sw_handler(struct hdmitx_hw_common *hw_comm, struct intr_t *, void *intr_para);
+static void intr5_sw_handler(struct hdmitx_hw_common *hw_comm, struct intr_t *, void *intr_para);
+static void ddc_stall_req_handler(struct hdmitx_hw_common *hw_comm, struct intr_t *intr,
+				  void *intr_para);
+static void hdcp2x_intr_handler(struct hdmitx_hw_common *hw_comm, struct intr_t *intr,
+				void *intr_para);
+static void hdcp1x_intr_handler(struct hdmitx_hw_common *hw_comm, struct intr_t *intr,
+				void *intr_para);
 
 static struct hdmitx_intr hdmi_all_intr = {
 	.top_intr = {
@@ -134,7 +137,8 @@ void intr_status_save_clr_cp2txs(u8 regs[])
 	hdmi_all_intr.cp2tx_intr3.st_data = 0;
 }
 
-static void hdcp2x_intr_handler(struct intr_t *intr, void *intr_para)
+static void hdcp2x_intr_handler(struct hdmitx_hw_common *hw_comm, struct intr_t *intr,
+				void *intr_para)
 {
 	u8 hdcp2_intr_reg[4];
 	struct hdmitx_common *tx_comm = (struct hdmitx_common *)intr_para;
@@ -150,7 +154,8 @@ static void hdcp2x_intr_handler(struct intr_t *intr, void *intr_para)
 	hdcp2x_process_intr(p_hdcp, hdcp2_intr_reg);
 }
 
-static void hdcp1x_intr_handler(struct intr_t *intr, void *intr_para)
+static void hdcp1x_intr_handler(struct hdmitx_hw_common *hw_comm, struct intr_t *intr,
+				void *intr_para)
 {
 	u8 hdcp14_intr_reg;
 	struct hdmitx_common *tx_comm = (struct hdmitx_common *)intr_para;
@@ -170,7 +175,7 @@ static void hdcp1x_intr_handler(struct intr_t *intr, void *intr_para)
 }
 #endif
 
-static void intr2_sw_handler(struct intr_t *intr, void *intr_para)
+static void intr2_sw_handler(struct hdmitx_hw_common *hw_comm, struct intr_t *intr, void *intr_para)
 {
 	static u32 vsync_cnt;
 
@@ -192,80 +197,84 @@ static void intr2_sw_handler(struct intr_t *intr, void *intr_para)
  * twice-->enable fifo intr.
  * there's delay between intr top and bottom half
  */
-static void intr5_sw_handler(struct intr_t *intr, void *intr_para)
+static void intr5_sw_handler(struct hdmitx_hw_common *hw_comm, struct intr_t *intr, void *intr_para)
 {
 	/* clear intr state asap */
 	intr->st_data = 0;
 	/* clear pfifo intr twice */
-	hdmitx21_set_reg_bits(INTR5_SW_TPI_IVCTX, 1, 3, 1);
-	hdmitx21_set_reg_bits(INTR5_SW_TPI_IVCTX, 1, 3, 1);
+	hdmitx21_set_reg_bits(hw_comm, INTR5_SW_TPI_IVCTX, 1, 3, 1);
+	hdmitx21_set_reg_bits(hw_comm, INTR5_SW_TPI_IVCTX, 1, 3, 1);
 	/* enable fifo intr */
-	hdmitx_fifo_flow_enable_intr(true);
+	hdmitx_fifo_flow_enable_intr(hw_comm, true);
 	HDMITX_INFO("%s INTR5_SW_TPI_IVCTX pfifo rst\n", __func__);
 }
 
-static void ddc_stall_req_handler(struct intr_t *intr, void *intr_para)
+static void ddc_stall_req_handler(struct hdmitx_hw_common *hw_comm, struct intr_t *intr,
+				  void *intr_para)
 {
 	/* clear intr state asap */
 	intr->st_data = 0;
 }
 
-static void _intr_enable(struct intr_t *pint, bool en)
+static void _intr_enable(struct hdmitx_hw_common *hw_comm, struct intr_t *pint, bool en)
 {
-	hdmitx21_wr_reg(pint->intr_mask_reg, en ? pint->mask_data : 0);
+	hdmitx21_wr_reg(hw_comm, pint->intr_mask_reg, en ? pint->mask_data : 0);
 	if (en)
-		hdmitx21_set_bit(HDMITX_TOP_INTR_MASK, pint->intr_top_bit, en);
+		hdmitx21_set_bit(hw_comm, HDMITX_TOP_INTR_MASK, pint->intr_top_bit, en);
 }
 
 #ifdef CONFIG_AMLOGIC_HDCP_TX_MODERN
 void hdcp_enable_intr(bool en)
 {
 	struct hdmitx21_dev *hdev = get_hdmitx21_device();
+	struct hdmitx_hw_common *hw_comm = &hdev->hw_comm;
 
 	if (hdev->tx_comm.tx_hw->chip_data->chip_type == MESON_CPU_ID_S7 ||
 		hdev->tx_comm.tx_hw->chip_data->chip_type == MESON_CPU_ID_S7D ||
 		hdev->tx_comm.tx_hw->chip_data->chip_type == MESON_CPU_ID_S6 ||
 		hdev->tx_comm.tx_hw->chip_data->chip_type == MESON_CPU_ID_A9) {
 		if (hdev->tx_comm.hdcptx_comm.hdcp_mode == 1) {
-			_intr_enable((struct intr_t *)&hdmi_all_intr.tpi_intr, en);
+			_intr_enable(hw_comm, (struct intr_t *)&hdmi_all_intr.tpi_intr, en);
 		} else if (hdev->tx_comm.hdcptx_comm.hdcp_mode == 2) {
-			_intr_enable((struct intr_t *)&hdmi_all_intr.cp2tx_intr0, en);
-			_intr_enable((struct intr_t *)&hdmi_all_intr.cp2tx_intr1, en);
-			_intr_enable((struct intr_t *)&hdmi_all_intr.cp2tx_intr2, en);
+			_intr_enable(hw_comm, (struct intr_t *)&hdmi_all_intr.cp2tx_intr0, en);
+			_intr_enable(hw_comm, (struct intr_t *)&hdmi_all_intr.cp2tx_intr1, en);
+			_intr_enable(hw_comm, (struct intr_t *)&hdmi_all_intr.cp2tx_intr2, en);
 			/* hpd rising/falling intr have no actual handle, no need to enable */
 			/* _intr_enable((struct intr_t *)&hdmi_all_intr.cp2tx_intr3, en); */
 		}
 	} else {
-		_intr_enable((struct intr_t *)&hdmi_all_intr.tpi_intr, en);
-		_intr_enable((struct intr_t *)&hdmi_all_intr.cp2tx_intr0, en);
-		_intr_enable((struct intr_t *)&hdmi_all_intr.cp2tx_intr1, en);
-		_intr_enable((struct intr_t *)&hdmi_all_intr.cp2tx_intr2, en);
+		_intr_enable(hw_comm, (struct intr_t *)&hdmi_all_intr.tpi_intr, en);
+		_intr_enable(hw_comm, (struct intr_t *)&hdmi_all_intr.cp2tx_intr0, en);
+		_intr_enable(hw_comm, (struct intr_t *)&hdmi_all_intr.cp2tx_intr1, en);
+		_intr_enable(hw_comm, (struct intr_t *)&hdmi_all_intr.cp2tx_intr2, en);
 		/* hpd rising/falling intr have no actual handle, no need to enable */
 		/* _intr_enable((struct intr_t *)&hdmi_all_intr.cp2tx_intr3, en); */
 	}
 }
 #endif
 
-void hdmitx_fifo_flow_enable_intr(bool en)
+void hdmitx_fifo_flow_enable_intr(struct hdmitx_hw_common *hw_comm, bool en)
 {
 	if (en)
-		hdmitx21_set_reg_bits(INTR5_SW_TPI_IVCTX, 1, 3, 1);
-	_intr_enable((struct intr_t *)&hdmi_all_intr.intr5, en);
+		hdmitx21_set_reg_bits(hw_comm, INTR5_SW_TPI_IVCTX, 1, 3, 1);
+	_intr_enable(hw_comm, (struct intr_t *)&hdmi_all_intr.intr5, en);
 }
 
 static void hdmitx_phy_band_gap_en(struct hdmitx21_dev *hdev)
 {
+	struct hdmitx_hw_common *hw_comm = &hdev->hw_comm;
+
 	switch (hdev->tx_comm.tx_hw->chip_data->chip_type) {
 	case MESON_CPU_ID_T7:
 	case MESON_CPU_ID_S1A:
-		hdmitx21_phy_band_gap_en_t7();
+		hdmitx21_phy_band_gap_en_t7(hw_comm);
 		break;
 #ifndef CONFIG_AMLOGIC_ZAPPER_CUT
 	case MESON_CPU_ID_S7:
-		hdmitx21_phy_band_gap_en_s7();
+		hdmitx21_phy_band_gap_en_s7(hw_comm);
 		break;
 	case MESON_CPU_ID_S7D:
-		hdmitx21_phy_band_gap_en_s7d();
+		hdmitx21_phy_band_gap_en_s7d(hw_comm);
 		break;
 #endif
 	default:
@@ -291,11 +300,13 @@ void hdmitx_core_intr_process(struct hdmitx_common *tx_comm)
 	struct intr_t *pint = (struct intr_t *)&hdmi_all_intr;
 	u32 val;
 	struct hdmitx21_dev *hdev;
+	struct hdmitx_hw_common *hw_comm;
 
 	if (!tx_comm)
 		return;
 
 	hdev = container_of(tx_comm, struct hdmitx21_dev, tx_comm);
+	hw_comm = &hdev->hw_comm;
 	/* note: the callback sequence is as the member sequence of
 	 * struct hdmitx_intr, instead of the sequence of hdmi_all_intr
 	 */
@@ -303,14 +314,14 @@ void hdmitx_core_intr_process(struct hdmitx_common *tx_comm)
 		pint++;
 		/* HDMITX_INFO("-----i = %d, pint->st_data = 0x%x\n", i, pint->st_data); */
 		/* only process the enabled interrupt */
-		if (((hdmitx21_rd_reg(pint->intr_mask_reg) & pint->mask_data) ||
+		if (((hdmitx21_rd_reg(hw_comm, pint->intr_mask_reg) & pint->mask_data) ||
 			(pint->intr_mask_reg == INTR5_MASK_SW_TPI_IVCTX &&
 			!hdev->ignore_fifo_intr5)) &&
 			(pint->st_data & pint->mask_data)) {
 			val = pint->st_data;
 			/* clear st_data asap in callback function */
 			if (pint->callback)
-				pint->callback(pint, (void *)tx_comm);
+				pint->callback(hw_comm, pint, (void *)tx_comm);
 		} else {
 			pint->st_data = 0;
 		}
@@ -324,12 +335,12 @@ void hdmitx_core_intr_process(struct hdmitx_common *tx_comm)
  * interrupt state in st_data. when execute the bottom handle of interrupt,
  * and find that the plug interrupt is cleared, so won't do plug process
  */
-static void intr_status_save_and_clear(void)
+static void intr_status_save_and_clear(struct hdmitx_hw_common *hw_comm)
 {
 	struct intr_t *pint = (struct intr_t *)&hdmi_all_intr;
 #ifdef CONFIG_AMLOGIC_HDCP_TX_MODERN
 	struct hdmitx21_dev *hdev = get_hdmitx21_device();
-	u32 gate_status = hdmitx21_rd_reg(HDMITX_TOP_CLK_GATE);
+	u32 gate_status = hdmitx21_rd_reg(hw_comm, HDMITX_TOP_CLK_GATE);
 #endif
 	int i;
 	u32 tmp;
@@ -358,22 +369,22 @@ static void intr_status_save_and_clear(void)
 		 * the interrupt state, only clear it after it is already
 		 * used in bottom half of interrupt handle
 		 */
-		tmp = hdmitx21_rd_reg(pint->intr_st_reg);
+		tmp = hdmitx21_rd_reg(hw_comm, pint->intr_st_reg);
 		pint->st_data |= tmp;
 
 		if (pint->intr_st_reg == INTR5_SW_TPI_IVCTX &&
-			(hdmitx21_rd_reg(pint->intr_mask_reg) & pint->mask_data) &&
+			(hdmitx21_rd_reg(hw_comm, pint->intr_mask_reg) & pint->mask_data) &&
 			(pint->st_data & pint->mask_data)) {
 			/* disable intr5 */
-			hdmitx_fifo_flow_enable_intr(false);
+			hdmitx_fifo_flow_enable_intr(hw_comm, false);
 			/* reset fifo */
-			hdmitx21_set_reg_bits(PWD_SRST_IVCTX, 1, 2, 1);
-			hdmitx21_set_reg_bits(PWD_SRST_IVCTX, 0, 2, 1);
+			hdmitx21_set_reg_bits(hw_comm, PWD_SRST_IVCTX, 1, 2, 1);
+			hdmitx21_set_reg_bits(hw_comm, PWD_SRST_IVCTX, 0, 2, 1);
 			/* clear pfifo intr twice */
-			hdmitx21_set_reg_bits(INTR5_SW_TPI_IVCTX, 1, 3, 1);
-			hdmitx21_set_reg_bits(INTR5_SW_TPI_IVCTX, 1, 3, 1);
+			hdmitx21_set_reg_bits(hw_comm, INTR5_SW_TPI_IVCTX, 1, 3, 1);
+			hdmitx21_set_reg_bits(hw_comm, INTR5_SW_TPI_IVCTX, 1, 3, 1);
 		} else {
-			hdmitx21_wr_reg(pint->intr_clr_reg, pint->st_data);
+			hdmitx21_wr_reg(hw_comm, pint->intr_clr_reg, pint->st_data);
 		}
 	}
 }
@@ -385,7 +396,8 @@ void intr_status_init_clear(void)
 	struct intr_t *pint = (struct intr_t *)&hdmi_all_intr;
 #ifdef CONFIG_AMLOGIC_HDCP_TX_MODERN
 	struct hdmitx21_dev *hdev = get_hdmitx21_device();
-	u32 gate_status = hdmitx21_rd_reg(HDMITX_TOP_CLK_GATE);
+	struct hdmitx_hw_common *hw_comm = &hdev->hw_comm;
+	u32 gate_status = hdmitx21_rd_reg(hw_comm, HDMITX_TOP_CLK_GATE);
 #endif
 
 	for (i = 0; i < sizeof(struct hdmitx_intr) / sizeof(struct intr_t); i++, pint++) {
@@ -408,8 +420,8 @@ void intr_status_init_clear(void)
 			}
 		}
 #endif
-		st_data = hdmitx21_rd_reg(pint->intr_st_reg);
-		hdmitx21_wr_reg(pint->intr_clr_reg, st_data);
+		st_data = hdmitx21_rd_reg(hw_comm, pint->intr_st_reg);
+		hdmitx21_wr_reg(hw_comm, pint->intr_clr_reg, st_data);
 		pint->st_data = 0;
 	}
 }
@@ -497,8 +509,8 @@ static irqreturn_t intr_handler(int irq, void *dev)
 	struct intr_t *pint = (struct intr_t *)&hdmi_all_intr;
 
 RE_ISR:
-	intr_status_save_and_clear();
-	top_intr_state = hdmitx21_rd_reg(HDMITX_TOP_INTR_STAT);
+	intr_status_save_and_clear(hw_comm);
+	top_intr_state = hdmitx21_rd_reg(hw_comm, HDMITX_TOP_INTR_STAT);
 
 	/* irq handler for hdmi top(HPD out/in) */
 	hdmitx_top_intr_handler(hdev, pint);
@@ -581,24 +593,24 @@ static irqreturn_t emp_vsync_intr_handler(int irq, void *dev)
 #endif
 
 /* hdmitx shutdown and disable all irq */
-void hdmitx21_disable_all_irq(void)
+void hdmitx21_disable_all_irq(struct hdmitx_hw_common *hw_comm)
 {
-	_intr_enable((struct intr_t *)&hdmi_all_intr.top_intr, false);
-	_intr_enable((struct intr_t *)&hdmi_all_intr.intr2, false);
-	_intr_enable((struct intr_t *)&hdmi_all_intr.intr5, false);
+	_intr_enable(hw_comm, (struct intr_t *)&hdmi_all_intr.top_intr, false);
+	_intr_enable(hw_comm, (struct intr_t *)&hdmi_all_intr.intr2, false);
+	_intr_enable(hw_comm, (struct intr_t *)&hdmi_all_intr.intr5, false);
 #ifdef CONFIG_AMLOGIC_HDCP_TX
-	_intr_enable((struct intr_t *)&hdmi_all_intr.tpi_intr, false);
-	_intr_enable((struct intr_t *)&hdmi_all_intr.cp2tx_intr0, false);
-	_intr_enable((struct intr_t *)&hdmi_all_intr.cp2tx_intr1, false);
-	_intr_enable((struct intr_t *)&hdmi_all_intr.cp2tx_intr2, false);
-	_intr_enable((struct intr_t *)&hdmi_all_intr.cp2tx_intr3, false);
+	_intr_enable(hw_comm, (struct intr_t *)&hdmi_all_intr.tpi_intr, false);
+	_intr_enable(hw_comm, (struct intr_t *)&hdmi_all_intr.cp2tx_intr0, false);
+	_intr_enable(hw_comm, (struct intr_t *)&hdmi_all_intr.cp2tx_intr1, false);
+	_intr_enable(hw_comm, (struct intr_t *)&hdmi_all_intr.cp2tx_intr2, false);
+	_intr_enable(hw_comm, (struct intr_t *)&hdmi_all_intr.cp2tx_intr3, false);
 #endif
-	_intr_enable((struct intr_t *)&hdmi_all_intr.scdc_intr, false);
+	_intr_enable(hw_comm, (struct intr_t *)&hdmi_all_intr.scdc_intr, false);
 
 	HDMITX_INFO("disable hdmitx all irq");
 }
 
-int hdmitx_setup_irqs(struct hdmitx_hw_common *tx_hw)
+int hdmitx_setup_irqs(struct hdmitx_hw_common *hw_comm)
 {
 	int r;
 	struct hdmitx21_dev *phdev = get_hdmitx21_device();
@@ -606,7 +618,7 @@ int hdmitx_setup_irqs(struct hdmitx_hw_common *tx_hw)
 	if (phdev->tx_comm.pxp_mode)
 		return -EINVAL;
 
-	hdmitx21_wr_reg(HDMITX_TOP_INTR_STAT_CLR, 0x7);
+	hdmitx21_wr_reg(hw_comm, HDMITX_TOP_INTR_STAT_CLR, 0x7);
 	r = request_irq(phdev->tx_comm.irq_hpd, &intr_handler,
 			IRQF_SHARED, "hdmitx",
 			(void *)phdev);

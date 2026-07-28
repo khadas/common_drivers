@@ -318,11 +318,11 @@ static void amhdmitx_get_dt_enc_idx(struct platform_device *pdev,
 
 	ret = of_property_read_u32(pdev->dev.of_node, "enc_idx", &val);
 	if (!ret && val <= 2)
-		tx_comm->enc_idx = val;
+		tx_comm->base.enc_idx = val;
 	else
-		tx_comm->enc_idx = 0;
+		tx_comm->base.enc_idx = 0;
 #endif
-	HDMITX_INFO("enc_idx %d\n", tx_comm->enc_idx);
+	HDMITX_INFO("enc_idx %d\n", tx_comm->base.enc_idx);
 }
 
 static int amhdmitx_get_dt_info(struct platform_device *pdev, struct hdmitx_common *tx_comm)
@@ -508,7 +508,7 @@ static int amhdmitx_get_dt_info(struct platform_device *pdev, struct hdmitx_comm
 		HDMITX_INFO("frac_enable[%d]\n", tx_comm->frac_enable);
 
 		/* Get reg information */
-		ret = hw_comm->chip_data->hdmitx_ops->init_reg_map(pdev);
+		ret = hw_comm->chip_data->hdmitx_ops->init_reg_map(pdev, hw_comm);
 		if (ret < 0)
 			HDMITX_ERROR("hdmitx io_remap fail!\n");
 
@@ -1262,6 +1262,7 @@ static void amhdmitx_remove(struct platform_device *pdev)
 
 	if (hw_comm->chip_data->hdmitx_ops->uninit_hw)
 		hw_comm->chip_data->hdmitx_ops->uninit_hw(hw_comm);
+	kfree(hw_comm->reg_maps);
 	tx_comm->hpd_event = 0xff;
 	hdmitx_vout_uninit(tx_comm);
 

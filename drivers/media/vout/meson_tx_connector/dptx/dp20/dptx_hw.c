@@ -2783,7 +2783,7 @@ static int dptx20_hw_cntl_hdcp(struct meson_tx_hw *tx_hw, u32 cmd,
 		tx_comm = (struct dptx_common *)input_argv;
 		hdcptx_comm = &tx_comm->hdcptx_comm;
 		if (hdcptx_comm->hdcptx_api->hdcptx14_load_key_pre)
-			hdcptx_comm->hdcptx_api->hdcptx14_load_key_pre();
+			hdcptx_comm->hdcptx_api->hdcptx14_load_key_pre(hdcptx_comm);
 		break;
 	default:
 		break;

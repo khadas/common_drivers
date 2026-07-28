@@ -60,8 +60,8 @@
 
 static struct hdmitx20_dev *tx20_dev;
 
-static ssize_t hdmitx_get_clk(char *buf, int len);
-static int hdmitx_pkt_dump(char *buf, int len);
+static ssize_t hdmitx_get_clk(struct hdmitx_hw_common *hw_comm, char *buf, int len);
+static int hdmitx_pkt_dump(struct hdmitx_hw_common *hw_comm, char *buf, int len);
 static void hdmitx20_disable_hdcp(struct hdmitx_common *tx_comm);
 static int hdmitx20_enable_mode(struct hdmitx_common *tx_comm);
 static int read_phy_status(struct hdmitx_hw_common *tx_hw);
@@ -3437,7 +3437,7 @@ static void mode420_half_horizontal_para(void)
 	hdmitx_wr_reg(HDMITX_DWC_FC_HSYNCINWIDTH1, ((hsync >> 8) & 0x3));
 }
 
-static ssize_t hdmitx_get_clk(char *buf, int size)
+static ssize_t hdmitx_get_clk(struct hdmitx_hw_common *hw_comm, char *buf, int size)
 {
 	struct hdmitx20_dev *hdev = get_hdmitx20_device();
 	static const struct _hdmi_clkmsr *hdmiclkmsr;
@@ -3640,7 +3640,7 @@ static void hdmitx_debug(struct hdmitx_hw_common *tx_hw, const char *buf)
 	}
 }
 
-static int hdmitx_pkt_dump(char *buf, int len)
+static int hdmitx_pkt_dump(struct hdmitx_hw_common *hw_comm, char *buf, int len)
 {
 	unsigned int reg_val;
 	unsigned int reg_addr;

@@ -7,6 +7,7 @@
 #define __HDMITX_HW_COMMON_H
 
 #include <linux/types.h>
+#include <linux/slab.h>
 #include <linux/platform_device.h>
 
 #include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_hw_opcode.h>
@@ -14,6 +15,8 @@
 #include <linux/amlogic/media/vout/meson_tx_connector/hdmitx_common/hdmitx_types.h>
 #include <linux/amlogic/media/vout/meson_tx_connector/hdmitx_common/hdmitx_format_para.h>
 #include <linux/amlogic/media/vout/hdmitx_common/hdmitx.h>
+
+struct reg_map;
 
 /* CN TYPE define */
 enum {
@@ -70,7 +73,7 @@ struct hdmitx_hw_common;
 
 struct hdmitx_ops {
 	struct hdmitx_common *(*alloc_instance)(struct device *device);
-	int (*init_reg_map)(struct platform_device *pdev);
+	int (*init_reg_map)(struct platform_device *pdev, struct hdmitx_hw_common *hw_comm);
 	void (*init_hw)(struct hdmitx_hw_common *tx_hw);
 	void (*uninit_hw)(struct hdmitx_hw_common *tx_hw);
 	struct hdmitx_dbg_files_s *(*get_dbg_files)(void);
@@ -122,8 +125,8 @@ struct hdmitx_hw_common {
 	/* debug function */
 	void (*debug_func)(struct hdmitx_hw_common *tx_hw, const char *cmd_str);
 	/* dump packet information */
-	int (*pkt_dump)(char *buf, int len);
-	ssize_t (*get_clk)(char *buf, int len);
+	int (*pkt_dump)(struct hdmitx_hw_common *hw_comm, char *buf, int len);
+	ssize_t (*get_clk)(struct hdmitx_hw_common *hw_comm, char *buf, int len);
 
 	u8 debug_hpd_lock;
 	/* GPIO hpd/scl/sda members */
@@ -140,6 +143,12 @@ struct hdmitx_hw_common {
 
 	u32 dongle_mode:1;
 	struct amhdmitx_data_s *chip_data;
+	/* for registers' mapping */
+	struct reg_map *reg_maps;
+	/* reg_lock is used for reg access */
+	spinlock_t reg_lock;
+	/* tpi_lock is used for packet buffers access */
+	spinlock_t tpi_lock;
 };
 
 void hdmitx_register_hw_event_callback(struct hdmitx_hw_common *hw_comm,

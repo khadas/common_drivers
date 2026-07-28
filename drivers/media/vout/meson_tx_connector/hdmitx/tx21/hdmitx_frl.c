@@ -121,9 +121,9 @@ static bool check_ffe_change_request(struct frl_train_t *p, u8 lane)
 	/* HDMITX_INFO("FFE level(%d): %d\n", */
 	/*    (uint16_t)lane, (uint16_t)p->ffe_level[lane]); */
 	if (p->auto_ffe_update)
-		ret = flt_tx_cmd_execute(LT_TX_CMD_TXFFE_UPDATE);
+		ret = flt_tx_cmd_execute(p->hw_comm, LT_TX_CMD_TXFFE_UPDATE);
 	else
-		ret = frl_tx_ffe_set(p->ffe_level[lane], lane);
+		ret = frl_tx_ffe_set(p->hw_comm, p->ffe_level[lane], lane);
 
 	return ret;
 }
@@ -138,9 +138,9 @@ static bool check_pattern_change(struct frl_train_t *p, u8 lane, u16 ltp0123)
 	u8 lane_pattern = (ltp0123 >> (lane * 4)) & 0x0F;
 
 	if (p->auto_pattern_update) /* TODO */
-		ret = flt_tx_cmd_execute(LT_TX_CMD_LTP_UPDATE);
+		ret = flt_tx_cmd_execute(p->hw_comm, LT_TX_CMD_LTP_UPDATE);
 	else
-		ret = frl_tx_pattern_set(lane_pattern, lane);
+		ret = frl_tx_pattern_set(p->hw_comm, lane_pattern, lane);
 
 	return ret;
 }
@@ -151,7 +151,7 @@ static void init_ffe_level(struct frl_train_t *p)
 	memset(p->ffe_level, FFE_LEVEL0, sizeof(p->ffe_level));
 
 	/* Set all lanes to FFE_LEVEL0 */
-	frl_tx_ffe_set(FFE_LEVEL0, 0x0F);
+	frl_tx_ffe_set(p->hw_comm, FFE_LEVEL0, 0x0F);
 }
 
 /* In LTS:4, here will determines next lower FRL rate */
@@ -181,26 +181,26 @@ static bool update_frl_rate(struct frl_train_t *p)
 static void start_frl_transmission(struct frl_train_t *p, bool gap_only)
 {
 	if (gap_only)
-		frl_tx_av_enable(false); /* Disable the video */
+		frl_tx_av_enable(p->hw_comm, false); /* Disable the video */
 	else
 		/* Note reset p2t fifo here will cause LG OLED55CX PCA "invalid signal" */
-		frl_tx_av_enable(true); /* Enable the video */
+		frl_tx_av_enable(p->hw_comm, true); /* Enable the video */
 	HDMITX_INFO("FRL with %s\n", gap_only ? "Gap" : "Video");
 	/* enable the super block */
-	frl_tx_sb_enable(true, p->frl_rate);
+	frl_tx_sb_enable(p->hw_comm, true, p->frl_rate);
 }
 
 /* stop FRL transmission */
 static void stop_frl_transmission(struct frl_train_t *p)
 {
-	frl_tx_av_enable(false);
-	frl_tx_sb_enable(false, p->frl_rate);
+	frl_tx_av_enable(p->hw_comm, false);
+	frl_tx_sb_enable(p->hw_comm, false, p->frl_rate);
 }
 
 /* check if sink has set the flt_no_timeout bit */
 static bool query_no_timeout(struct frl_train_t *p)
 {
-	p->src_test_cfg = scdc_tx_source_test_cfg_get();
+	p->src_test_cfg = scdc_tx_source_test_cfg_get(p->hw_comm);
 	if (p->src_test_cfg)
 		pr_notice("TE test config 0x%x\n", p->src_test_cfg);
 
@@ -210,7 +210,7 @@ static bool query_no_timeout(struct frl_train_t *p)
 /* check if sink has set the FRL_Start bit */
 static bool frl_start_query(struct frl_train_t *p)
 {
-	p->update_flags = scdc_tx_update_flags_get();
+	p->update_flags = scdc_tx_update_flags_get(p->hw_comm);
 	return (p->update_flags & FRL_START) != 0;
 }
 
@@ -218,7 +218,7 @@ static bool frl_start_query(struct frl_train_t *p)
 static void clear_flt_update(struct frl_train_t *p)
 {
 	p->update_flags |= FLT_UPDATE;
-	scdc_tx_update_flags_set(p->update_flags);
+	scdc_tx_update_flags_set(p->hw_comm, p->update_flags);
 	g_flt_1_e = jiffies;
 	/* HDMITX_INFO("Clr FLT_update\n"); */
 }
@@ -226,7 +226,7 @@ static void clear_flt_update(struct frl_train_t *p)
 /* checks if Sink has set the FLT_update bit */
 static bool query_flt_update(struct frl_train_t *p)
 {
-	p->update_flags = scdc_tx_update_flags_get();
+	p->update_flags = scdc_tx_update_flags_get(p->hw_comm);
 
 	if ((p->update_flags & FLT_UPDATE) != 0)
 		g_flt_1 = jiffies;
@@ -238,7 +238,7 @@ static bool query_flt_update(struct frl_train_t *p)
 static void clear_frl_start(struct frl_train_t *p)
 {
 	p->update_flags |= FRL_START;
-	scdc_tx_update_flags_set(p->update_flags);
+	scdc_tx_update_flags_set(p->hw_comm, p->update_flags);
 	/* HDMITX_INFO("Clr FRL_start\n"); */
 }
 
@@ -251,16 +251,16 @@ static void clear_frl_start(struct frl_train_t *p)
  */
 static void poll_update_flags(struct frl_train_t *p)
 {
-	scdc_bus_stall_set(true);
-	p->update_flags = scdc_tx_update_flags_get();
+	scdc_bus_stall_set(p->hw_comm, true);
+	p->update_flags = scdc_tx_update_flags_get(p->hw_comm);
 	if (p->update_flags & SOURCE_TEST_UPDATE) {
-		p->src_test_cfg = scdc_tx_source_test_cfg_get();
+		p->src_test_cfg = scdc_tx_source_test_cfg_get(p->hw_comm);
 		p->flt_no_timeout = (p->src_test_cfg & FLT_NO_TIMEOUT) != 0;
 		p->txffe_pre_shoot_only = (p->src_test_cfg & TXFFE_PRE_SHOOT_ONLY) != 0;
 		p->txffe_de_emphasis_only = (p->src_test_cfg & TXFFE_DE_EMPHASIS_ONLY) != 0;
 		p->txffe_no_ffe = (p->src_test_cfg & TXFFE_NO_FFE) != 0;
 	}
-	scdc_bus_stall_set(false);
+	scdc_bus_stall_set(p->hw_comm, false);
 }
 
 #define FRL_EVENT_CAPABLE   BIT(0) /* DS support FRL */
@@ -301,10 +301,10 @@ bool frl_tx_frl_mode_init(struct frl_train_t *p,
 	}
 
 	p->max_edid_frl_rate = edid_max_frl;
-	sink_ver = scdc_tx_sink_version_get();
+	sink_ver = scdc_tx_sink_version_get(p->hw_comm);
 	if (sink_ver != 1)
 		HDMITX_ERROR("sink version %d\n", sink_ver);
-	scdc_tx_source_version_set(1);
+	scdc_tx_source_version_set(p->hw_comm, 1);
 
 	/* check DS FRL capability */
 	p->ds_frl_support = p->max_edid_frl_rate && scdc_present && sink_ver;
@@ -394,10 +394,10 @@ static void tx_train_fsm(struct work_struct *work)
 			return;
 		HDMITX_INFO("FRL: %s\n", flt_tx_string[FLT_TX_LTS_1]);
 		if (p->frl_rate)
-			frl_tx_tx_phy_set();
+			frl_tx_tx_phy_set(p->hw_comm);
 		else
-			tmds_tx_phy_set();
-		frl_tx_lts_1_hdmi21_config();
+			tmds_tx_phy_set(p->hw_comm);
+		frl_tx_lts_1_hdmi21_config(p->hw_comm);
 		stop_frl_transmission(p);
 		/* LTS:1 Source reads EDID
 		 * if Source selects legacy TMDS Mode, EXIT to LTS:L
@@ -427,7 +427,7 @@ tx_lts_2:
 		 * LTS:2 Source Prepares for FRL Link Training
 		 * Source polls FLT_READY
 		 */
-		if (!scdc_tx_flt_ready_status_get())
+		if (!scdc_tx_flt_ready_status_get(p->hw_comm))
 			break;
 
 		/* Now FLT_READY = 1 and Source sets FRL_Rate and FFE */
@@ -435,7 +435,7 @@ tx_lts_2:
 		init_ffe_level(p);
 		HDMITX_INFO("Set FRL Rate: %d\n", p->frl_rate);
 
-		scdc_tx_frl_cfg1_set((p->max_ffe_level << 4) | p->frl_rate);
+		scdc_tx_frl_cfg1_set(p->hw_comm, (p->max_ffe_level << 4) | p->frl_rate);
 		if (p->frl_rate == FRL_NONE) {
 			frl_stop_work(p);
 			return;
@@ -452,9 +452,9 @@ tx_lts_3:
 		if (!p->flt_running)
 			return;
 		HDMITX_INFO("FRL: %s\n", flt_tx_string[FLT_TX_LTS_3]);
-		hdmitx_soft_reset(RESET_18OR10TO20);
+		hdmitx_soft_reset(p->hw_comm, RESET_18OR10TO20);
 		/* LTS:3 Source conducts Link Training for the specified FRL_Rate */
-		frl_tx_pattern_init(0x8765);
+		frl_tx_pattern_init(p->hw_comm, 0x8765);
 
 		/* STEP1 Source starts FLT Timer */
 		/* the timeout value MAX_LINKTRAINING_TIME is for each FRL_Rate */
@@ -471,7 +471,7 @@ tx_lts_3:
 			if (!query_flt_update(p))
 				continue;
 			/* FLT_update flag = 1, Source reads Ln(x)_LTP_req */
-			ltp0123 = scdc_tx_ltp0123_get();
+			ltp0123 = scdc_tx_ltp0123_get(p->hw_comm);
 			/* handle each Ln(x)_LTP_req registers */
 			if (ltp0123 == 0x0000) {
 				/* Training passed, goto to LTS:P */
@@ -531,7 +531,7 @@ tx_lts_4:
 			p->flt_tx_state = FLT_TX_LTS_L;
 		} else {
 			/* set new FRL_Rate  and number of Lanes */
-			scdc_tx_frl_cfg1_set((p->max_ffe_level << 4) | p->frl_rate);
+			scdc_tx_frl_cfg1_set(p->hw_comm, (p->max_ffe_level << 4) | p->frl_rate);
 
 			clear_flt_update(p);
 			HDMITX_INFO("LTS:4 cost %ld ms\n", (g_flt_1_e - g_flt_1 + 3) / 4);
@@ -548,9 +548,9 @@ tx_lts_4:
 			 (!p->ds_frl_support && p->frl_rate != FRL_NONE)) {
 			/* clears FRL_Rate for TMDS */
 			stop_frl_transmission(p);
-			frl_tx_pattern_stop();
+			frl_tx_pattern_stop(p->hw_comm);
 			p->frl_rate = FRL_NONE;
-			scdc_tx_frl_cfg1_set(FRL_NONE);
+			scdc_tx_frl_cfg1_set(p->hw_comm, FRL_NONE);
 			clear_flt_update(p);
 			HDMITX_INFO("LTS:L cost %ld ms\n", (g_flt_1_e - g_flt_1 + 3) / 4);
 			frl_tx_callback(FRL_EVENT_LEGACY);
@@ -580,8 +580,8 @@ tx_lts_p1:
 		 * and Super Block structure
 		 */
 		start_frl_transmission(p, true);
-		hdmitx_fifo_flow_enable_intr(1);
-		frl_tx_pattern_stop();
+		hdmitx_fifo_flow_enable_intr(p->hw_comm, 1);
+		frl_tx_pattern_stop(p->hw_comm);
 		clear_flt_update(p);
 		HDMITX_INFO("LTS:P cost %ld ms\n", (g_flt_1_e - g_flt_1 + 3) / 4);
 		p->flt_tx_state = FLT_TX_LTS_P2;
@@ -727,6 +727,7 @@ void frl_tx_training_handler(struct hdmitx21_dev *hdev)
 		INIT_DELAYED_WORK(&p_frl_train->timer_frl_flt.dwork, tx_train_fsm);
 		p_frl_train->timer_frl_flt.name = "hdmitx21_frl";
 		p_frl_train->auto_pattern_update = false;
+		p_frl_train->hw_comm = &hdev->hw_comm;
 	}
 
 	/* TODO hard code */

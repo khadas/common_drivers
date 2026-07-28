@@ -11,11 +11,13 @@
 static void dump32(struct seq_file *s, u32 start, u32 end)
 {
 	u32 value = 0;
+	struct hdmitx_common *tx_comm = s->private;
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
 
 	for (; start <= end; start += 4) {
-		value = hd21_read_reg(start);
+		value = hd21_read_reg(hw_comm, start);
 		seq_printf(s, "[0x%08x] = 0x%08x\n",
-			TO21_PHY_ADDR(start), value);
+			TO21_PHY_ADDR(hw_comm, start), value);
 	}
 }
 
@@ -189,11 +191,13 @@ static const struct proc_ops dump_bus_reg_pops = {
 static void dump_top(struct seq_file *s, u32 start, u32 end)
 {
 	u32 value = 0;
+	struct hdmitx_common *tx_comm = s->private;
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
 
 	start = (((start) & 0xffff) | TOP_OFFSET_MASK);
 	end = (((end) & 0xffff) | TOP_OFFSET_MASK);
 	for (; start <= end; start += 4) {
-		value = hdmitx21_rd_reg(start);
+		value = hdmitx21_rd_reg(hw_comm, start);
 		seq_printf(s, "[0x%08x] 0x%02x\n", start, value);
 	}
 }
@@ -201,9 +205,11 @@ static void dump_top(struct seq_file *s, u32 start, u32 end)
 static void dump_core(struct seq_file *s, u32 start, u32 end)
 {
 	u32 value = 0;
+	struct hdmitx_common *tx_comm = s->private;
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
 
 	for (; start <= end; start++) {
-		value = hdmitx21_rd_reg(start);
+		value = hdmitx21_rd_reg(hw_comm, start);
 		seq_printf(s, "[0x%08x] 0x%02x\n", start, value);
 	}
 }
@@ -211,6 +217,7 @@ static void dump_core(struct seq_file *s, u32 start, u32 end)
 static int dump_hdmireg_show(struct seq_file *s, void *p)
 {
 	struct hdmitx_common *tx_comm = s->private;
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
 #ifdef CONFIG_AMLOGIC_HDCP_TX_MODERN
 	u32 gate_status;
 #endif
@@ -246,13 +253,15 @@ static int dump_hdmireg_show(struct seq_file *s, void *p)
 		tx_comm->tx_hw->chip_data->chip_type == MESON_CPU_ID_S7D ||
 		tx_comm->tx_hw->chip_data->chip_type == MESON_CPU_ID_S6 ||
 		tx_comm->tx_hw->chip_data->chip_type == MESON_CPU_ID_A9) {
-		gate_status = hdmitx21_rd_reg(HDMITX_TOP_CLK_GATE);
+		gate_status = hdmitx21_rd_reg(hw_comm, HDMITX_TOP_CLK_GATE);
 		if (gate_status & BIT_HDMITX_TOP_CLK_GATE_HDCP2X) {
 			dump_core(s, HDCP2X_DEBUG_CTRL0_IVCTX, HDCP2X_DEBUG_STAT16_IVCTX);
 		} else {
-			hdmitx21_set_bit(HDMITX_TOP_CLK_GATE, BIT_HDMITX_TOP_CLK_GATE_HDCP2X, 1);
+			hdmitx21_set_bit(hw_comm, HDMITX_TOP_CLK_GATE,
+					 BIT_HDMITX_TOP_CLK_GATE_HDCP2X, 1);
 			dump_core(s, HDCP2X_DEBUG_CTRL0_IVCTX, HDCP2X_DEBUG_STAT16_IVCTX);
-			hdmitx21_set_bit(HDMITX_TOP_CLK_GATE, BIT_HDMITX_TOP_CLK_GATE_HDCP2X, 0);
+			hdmitx21_set_bit(hw_comm, HDMITX_TOP_CLK_GATE,
+					 BIT_HDMITX_TOP_CLK_GATE_HDCP2X, 0);
 		}
 	} else {
 		dump_core(s, HDCP2X_DEBUG_CTRL0_IVCTX, HDCP2X_DEBUG_STAT16_IVCTX);
@@ -308,21 +317,21 @@ static const struct proc_ops dump_hdmireg_pops = {
 
 #define CONNECT2REG(reg) ({ \
 	typeof(reg) _reg = (reg); \
-	(hdmitx21_rd_reg(_reg) & 0xff) + \
-	((hdmitx21_rd_reg(_reg + 1) & 0xff) << 8); })
+	(hdmitx21_rd_reg(hw_comm, _reg) & 0xff) + \
+	((hdmitx21_rd_reg(hw_comm, _reg + 1) & 0xff) << 8); })
 
 #define CONNECT3REG(reg) ({ \
 	typeof(reg) _reg = (reg); \
-	(hdmitx21_rd_reg(_reg) & 0xff) + \
-	((hdmitx21_rd_reg(_reg + 1) & 0xff) << 8) + \
-	((hdmitx21_rd_reg(_reg + 2) & 0xff) << 16); })
+	(hdmitx21_rd_reg(hw_comm, _reg) & 0xff) + \
+	((hdmitx21_rd_reg(hw_comm, _reg + 1) & 0xff) << 8) + \
+	((hdmitx21_rd_reg(hw_comm, _reg + 2) & 0xff) << 16); })
 
 #define CONNECT4REG(reg) ({ \
 	typeof(reg) _reg = (reg); \
-	(hdmitx21_rd_reg(_reg) & 0xff) + \
-	((hdmitx21_rd_reg(_reg + 1) & 0xff) << 8) + \
-	((hdmitx21_rd_reg(_reg + 2) & 0xff) << 16) + \
-	((hdmitx21_rd_reg(_reg + 3) & 0xff) << 24); })
+	(hdmitx21_rd_reg(hw_comm, _reg) & 0xff) + \
+	((hdmitx21_rd_reg(hw_comm, _reg + 1) & 0xff) << 8) + \
+	((hdmitx21_rd_reg(hw_comm, _reg + 2) & 0xff) << 16) + \
+	((hdmitx21_rd_reg(hw_comm, _reg + 3) & 0xff) << 24); })
 
 static int dump_hdmivpfdet_show(struct seq_file *s, void *p)
 {
@@ -330,13 +339,14 @@ static int dump_hdmivpfdet_show(struct seq_file *s, void *p)
 	u32 val;
 	u32 total, active, front, sync, back, blank;
 	struct hdmitx_common *tx_comm = s->private;
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
 
 	seq_puts(s, "\n--------vp fdet info--------\n");
 
 	if (tx_comm->tx_hw->chip_data->chip_type >= MESON_CPU_ID_S7)
-		hdmitx21_set_reg_bits(HDMITX_TOP_CLK_GATE, 1, 1, 1);//enable fdet gate
-	hdmitx21_wr_reg(VP_FDET_CLEAR_IVCTX, 0);
-	hdmitx21_wr_reg(VP_FDET_STATUS_IVCTX, 0);
+		hdmitx21_set_reg_bits(hw_comm, HDMITX_TOP_CLK_GATE, 1, 1, 1);//enable fdet gate
+	hdmitx21_wr_reg(hw_comm, VP_FDET_CLEAR_IVCTX, 0);
+	hdmitx21_wr_reg(hw_comm, VP_FDET_STATUS_IVCTX, 0);
 	mdelay(100); /* For 23.976hz, at least 2 frames */
 
 	reg = VP_FDET_FRAME_RATE_IVCTX;
@@ -431,12 +441,12 @@ static int dump_hdmivpfdet_show(struct seq_file *s, void *p)
 		seq_printf(s, "Calc vtotal 0x%x %d\n", total, total);
 
 	reg = VP_FDET_CONFIG_IVCTX;
-	val = hdmitx21_rd_reg(reg);
+	val = hdmitx21_rd_reg(hw_comm, reg);
 	if (val)
 		seq_printf(s, "[%x] 0x%x %d\n", reg, val, val);
 
 	reg = VP_FDET_STATUS_IVCTX;
-	val = hdmitx21_rd_reg(reg);
+	val = hdmitx21_rd_reg(hw_comm, reg);
 	if (val) {
 		seq_printf(s, "status [%x] 0x%x %d\n", reg, val, val);
 		seq_printf(s, "  h_pol %d\n", (val >> 0) & 1);
@@ -446,7 +456,7 @@ static int dump_hdmivpfdet_show(struct seq_file *s, void *p)
 	}
 
 	reg = VP_FDET_INTERLACE_THRESHOLD_IVCTX;
-	val = hdmitx21_rd_reg(reg);
+	val = hdmitx21_rd_reg(hw_comm, reg);
 	if (val)
 		seq_printf(s, "interlace_threshold [%x] %x %d\n",
 			reg, val, val);
@@ -608,7 +618,7 @@ static int dump_hdmivpfdet_show(struct seq_file *s, void *p)
 	}
 
 	if (tx_comm->tx_hw->chip_data->chip_type == MESON_CPU_ID_S7)
-		hdmitx21_set_reg_bits(HDMITX_TOP_CLK_GATE, 0, 1, 1);//disable fdet gate
+		hdmitx21_set_reg_bits(hw_comm, HDMITX_TOP_CLK_GATE, 0, 1, 1);//disable fdet gate
 
 	return 0;
 }
@@ -671,6 +681,7 @@ static int dump_hdmipkt_show(struct seq_file *s, void *p)
 	char *buf = NULL;
 	int len;
 	struct hdmitx_common *tx_comm = s->private;
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
 
 	seq_puts(s, "\n--------HDMITX packets--------\n");
 	hdmitx_parsing_acrpkt(s);
@@ -689,7 +700,7 @@ static int dump_hdmipkt_show(struct seq_file *s, void *p)
 		HDMITX_ERROR("%s kcalloc failed\n", __func__);
 		return 0;
 	}
-	tx_comm->tx_hw->pkt_dump(buf, len);
+	tx_comm->tx_hw->pkt_dump(hw_comm, buf, len);
 	seq_printf(s, "%s\n", buf);
 	kfree(buf);
 
@@ -833,20 +844,23 @@ static const struct proc_ops dump_hdmivrr_pops = {
 
 static void dump_clkctrl_regs(struct seq_file *s, const u32 *val)
 {
+	struct hdmitx_common *tx_comm = s->private;
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
+
 	seq_printf(s, "VID_CLK0_CTRL[0x%x]=0x%x\n",
-		TO21_PHY_ADDR(CLKCTRL_VID_CLK0_CTRL), val[0]);
+		TO21_PHY_ADDR(hw_comm, CLKCTRL_VID_CLK0_CTRL), val[0]);
 	seq_printf(s, "VIID_CLK0_CTRL[0x%x]=0x%x\n",
-		TO21_PHY_ADDR(CLKCTRL_VIID_CLK0_CTRL), val[1]);
+		TO21_PHY_ADDR(hw_comm, CLKCTRL_VIID_CLK0_CTRL), val[1]);
 	seq_printf(s, "ENC0_HDMI_CLK_CTRL[0x%x]=0x%x\n",
-		TO21_PHY_ADDR(CLKCTRL_ENC0_HDMI_CLK_CTRL), val[2]);
+		TO21_PHY_ADDR(hw_comm, CLKCTRL_ENC0_HDMI_CLK_CTRL), val[2]);
 	seq_printf(s, "VID_CLK0_CTRL2[0x%x]=0x%x\n",
-		TO21_PHY_ADDR(CLKCTRL_VID_CLK0_CTRL2), val[3]);
+		TO21_PHY_ADDR(hw_comm, CLKCTRL_VID_CLK0_CTRL2), val[3]);
 	seq_printf(s, "VIID_CLK0_DIV[0x%x]=0x%x\n",
-		TO21_PHY_ADDR(CLKCTRL_VIID_CLK0_DIV), val[4]);
+		TO21_PHY_ADDR(hw_comm, CLKCTRL_VIID_CLK0_DIV), val[4]);
 	seq_printf(s, "CLKCTRL_ENC_HDMI_CLK_CTRL[0x%x]=0x%x\n",
-		TO21_PHY_ADDR(CLKCTRL_ENC_HDMI_CLK_CTRL), val[5]);
+		TO21_PHY_ADDR(hw_comm, CLKCTRL_ENC_HDMI_CLK_CTRL), val[5]);
 	seq_printf(s, "CLKCTRL_VID_CLK0_DIV[0x%x]=0x%x\n",
-		TO21_PHY_ADDR(CLKCTRL_VID_CLK0_DIV), val[6]);
+		TO21_PHY_ADDR(hw_comm, CLKCTRL_VID_CLK0_DIV), val[6]);
 }
 
 static int hdmitx_dump_cts_enc_clk_status(struct seq_file *s, void *p)
@@ -854,6 +868,7 @@ static int hdmitx_dump_cts_enc_clk_status(struct seq_file *s, void *p)
 	u32 val[7];
 	u32 div;
 	struct hdmitx_common *tx_comm = s->private;
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
 	const char *crt_video_src_des[8] = {
 		[0] = "[16]vid_pll0_clk",
 		[1] = "[27]gp2_pll_clk",
@@ -868,13 +883,13 @@ static int hdmitx_dump_cts_enc_clk_status(struct seq_file *s, void *p)
 	if (tx_comm->tx_hw->chip_data->chip_type == MESON_CPU_ID_T7)
 		return 0;
 
-	val[0] = hd21_read_reg(CLKCTRL_VID_CLK0_CTRL);
-	val[1] = hd21_read_reg(CLKCTRL_VIID_CLK0_CTRL);
-	val[2] = hd21_read_reg(CLKCTRL_ENC0_HDMI_CLK_CTRL);
-	val[3] = hd21_read_reg(CLKCTRL_VID_CLK0_CTRL2);
-	val[4] = hd21_read_reg(CLKCTRL_VIID_CLK0_DIV);
-	val[5] = hd21_read_reg(CLKCTRL_ENC_HDMI_CLK_CTRL);
-	val[6] = hd21_read_reg(CLKCTRL_VID_CLK0_DIV);
+	val[0] = hd21_read_reg(hw_comm, CLKCTRL_VID_CLK0_CTRL);
+	val[1] = hd21_read_reg(hw_comm, CLKCTRL_VIID_CLK0_CTRL);
+	val[2] = hd21_read_reg(hw_comm, CLKCTRL_ENC0_HDMI_CLK_CTRL);
+	val[3] = hd21_read_reg(hw_comm, CLKCTRL_VID_CLK0_CTRL2);
+	val[4] = hd21_read_reg(hw_comm, CLKCTRL_VIID_CLK0_DIV);
+	val[5] = hd21_read_reg(hw_comm, CLKCTRL_ENC_HDMI_CLK_CTRL);
+	val[6] = hd21_read_reg(hw_comm, CLKCTRL_VID_CLK0_DIV);
 
 	seq_puts(s, "cts_enc_clk: ");
 	if ((val[3] & BIT(3)) == 0) {
@@ -991,6 +1006,7 @@ static int dump_frl_status_show(struct seq_file *s, void *p)
 	};
 	u8 val;
 	struct hdmitx_common *tx_comm = s->private;
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
 	enum frl_rate_enum frl_rate = tx_comm->fmt_para.tx_hw_para.hdmitx_hw_para.frl_rate;
 	static const char * const rate_string[] = {
 		[FRL_NONE] = "TMDS",
@@ -1006,15 +1022,15 @@ static int dump_frl_status_show(struct seq_file *s, void *p)
 	seq_puts(s, "\n--------frl status--------\n");
 	seq_printf(s, "FRL rate: %s\n",
 		frl_rate < FRL_RATE_MAX ? rate_string[frl_rate] : rate_string[FRL_RATE_MAX]);
-	val = hdmitx21_rd_reg(INTR5_SW_TPI_IVCTX);
+	val = hdmitx21_rd_reg(hw_comm, INTR5_SW_TPI_IVCTX);
 	seq_printf(s, "INTR5_SW_TPI[0x%x] 0x%x\n", INTR5_SW_TPI_IVCTX, val);
-	hdmitx21_wr_reg(INTR5_SW_TPI_IVCTX, val);
-	val = hdmitx21_rd_reg(INTR5_SW_TPI_IVCTX);
+	hdmitx21_wr_reg(hw_comm, INTR5_SW_TPI_IVCTX, val);
+	val = hdmitx21_rd_reg(hw_comm, INTR5_SW_TPI_IVCTX);
 	seq_printf(s, "INTR5_SW_TPI[0x%x] 0x%x\n", INTR5_SW_TPI_IVCTX, val);
-	hdmitx21_wr_reg(INTR5_SW_TPI_IVCTX, val);
-	val = hdmitx21_rd_reg(INTR5_SW_TPI_IVCTX);
+	hdmitx21_wr_reg(hw_comm, INTR5_SW_TPI_IVCTX, val);
+	val = hdmitx21_rd_reg(hw_comm, INTR5_SW_TPI_IVCTX);
 	seq_printf(s, "INTR5_SW_TPI[0x%x] 0x%x\n", INTR5_SW_TPI_IVCTX, val);
-	hdmitx21_wr_reg(INTR5_SW_TPI_IVCTX, val);
+	hdmitx21_wr_reg(hw_comm, INTR5_SW_TPI_IVCTX, val);
 
 	if (tx_comm->base.rxcap.scdc_present) {
 		seq_puts(s, "SCDC present: yes\n");
@@ -1024,8 +1040,8 @@ static int dump_frl_status_show(struct seq_file *s, void *p)
 	}
 
 	/* clear SCDC_UPDATE_0 firstly */
-	scdc21_rd_sink(SCDC_UPDATE_0, &val);
-	scdc21_wr_sink(SCDC_UPDATE_0, val);
+	scdc21_rd_sink(hw_comm, SCDC_UPDATE_0, &val);
+	scdc21_wr_sink(hw_comm, SCDC_UPDATE_0, val);
 	for (scdc_reg = &scdc_array[0]; scdc_reg < &scdc_array[sizeof(scdc_array)]; scdc_reg++) {
 		if (*scdc_reg >= SCDC_CH0_ERRCNT_0 && *scdc_reg <= SCDC_RS_CORRECTION_CNT_1) {
 			u8 len = 7;
@@ -1035,12 +1051,13 @@ static int dump_frl_status_show(struct seq_file *s, void *p)
 			if (frl_rate >= FRL_6G4L)
 				len = 9;
 
-			scdc21_sequential_rd_sink(SCDC_CH0_ERRCNT_0, val, len);
+			scdc21_sequential_rd_sink(hw_comm, SCDC_CH0_ERRCNT_0, val, len);
 			for (i = 0; i < len; i++)
 				seq_printf(s, "SCDC[0x%02x] 0x%02x\n", *scdc_reg + i, val[i]);
 
 			if (frl_rate != FRL_NONE) {
-				scdc21_sequential_rd_sink(SCDC_RS_CORRECTION_CNT_0, val, 2);
+				scdc21_sequential_rd_sink(hw_comm, SCDC_RS_CORRECTION_CNT_0,
+							  val, 2);
 				seq_printf(s, "SCDC[0x%02x] 0x%02x\n", *scdc_reg + 0, val[0]);
 				seq_printf(s, "SCDC[0x%02x] 0x%02x\n", *scdc_reg + 1, val[1]);
 			}
@@ -1048,7 +1065,7 @@ static int dump_frl_status_show(struct seq_file *s, void *p)
 			while (*scdc_reg < SCDC_RS_CORRECTION_CNT_1)
 				scdc_reg++;
 		} else {
-			scdc21_rd_sink(*scdc_reg, &val);
+			scdc21_rd_sink(hw_comm, *scdc_reg, &val);
 			seq_printf(s, "SCDC[0x%02x] 0x%02x\n", *scdc_reg, val);
 		}
 	}
@@ -1122,6 +1139,7 @@ static const struct proc_ops dump_hdmirx_info_pops = {
 static int dump_clkmsr_show(struct seq_file *s, void *v)
 {
 	struct hdmitx_common *tx_comm = s->private;
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
 	char *buf;
 
 	buf = kzalloc(1000, GFP_KERNEL);
@@ -1130,7 +1148,7 @@ static int dump_clkmsr_show(struct seq_file *s, void *v)
 		return -ENOMEM;
 	}
 
-	tx_comm->tx_hw->get_clk(buf, 1000);
+	tx_comm->tx_hw->get_clk(hw_comm, buf, 1000);
 	seq_printf(s, "%s\n", buf);
 	kfree(buf);
 	return 0;

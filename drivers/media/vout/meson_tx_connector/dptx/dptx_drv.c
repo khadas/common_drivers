@@ -62,7 +62,8 @@ static void dptx_early_suspend(struct early_suspend *es)
 	tx_comm->hdr_color_feature = C_UNKNOWN;
 
 	tx_comm->hw_comm->dptx_hw_output_ready = false;
-	dptx_disable_hdcp(tx_comm);
+	if (tx_comm->hdcptx_comm.hdcptx_api && tx_comm->hdcptx_comm.hdcptx_api->hdcptx_disable)
+		tx_comm->hdcptx_comm.hdcptx_api->hdcptx_disable(tx_comm->hdcptx_priv);
 	tx_comm->base.ready = false;
 }
 
@@ -526,7 +527,7 @@ static int dptx_probe(struct platform_device *pdev)
 	meson_tx_hw_setup_clk(tx_hw, tx_clk);
 	meson_tx_clk_init(tx_dev, tx_clk);
 
-	ret = tx_hw->init_tx_hw(tx_comm, tx_hw);
+	ret = tx_hw->init_tx_hw(tx_dev, tx_hw);
 	if (ret < 0)
 		goto dptx_init_tx_hw_fail;
 	if (!tx_comm->is_edp_core) {
@@ -570,7 +571,7 @@ static int dptx_probe(struct platform_device *pdev)
 	return 0;
 
 dptx_init_tx_hw_fail:
-	tx_hw->uninit_tx_hw(tx_comm, tx_hw);
+	tx_hw->uninit_tx_hw(tx_dev, tx_hw);
 meson_tx_probe_clk_fail:
 meson_tx_probe_phy_fail:
 	dptx_common_uninit(tx_comm);
@@ -611,7 +612,7 @@ static void dptx_remove(struct platform_device *pdev)
 	if (!tx_comm->is_edp_core)
 		dptx_hdcp_uninit(tx_comm);
 	dptx_common_uninit(tx_comm);
-	tx_comm->base.tx_hw_base->uninit_tx_hw(tx_comm, tx_comm->base.tx_hw_base);
+	tx_comm->base.tx_hw_base->uninit_tx_hw(&tx_comm->base, tx_comm->base.tx_hw_base);
 	plat_data->free_tx_hw(tx_comm->base.tx_hw_base);
 
 	DPTX_INFO("%s for dev_index[%d]\n", __func__, tx_comm->dev_idx);

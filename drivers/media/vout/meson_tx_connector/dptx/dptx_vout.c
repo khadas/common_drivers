@@ -234,7 +234,8 @@ static int dptx_module_disable(enum vmode_e cur_vmod, void *data)
 	tx_comm->hdr_color_feature = C_UNKNOWN;
 
 	tx_comm->hw_comm->dptx_hw_output_ready = false;
-	dptx_disable_hdcp(tx_comm);
+	if (tx_comm->hdcptx_comm.hdcptx_api && tx_comm->hdcptx_comm.hdcptx_api->hdcptx_disable)
+		tx_comm->hdcptx_comm.hdcptx_api->hdcptx_disable(tx_comm->hdcptx_priv);
 
 	tx_dev->ready = false;
 	return 0;

@@ -164,13 +164,7 @@ static void hdmitx21_enable_hdcp(struct hdcptx21_core *p_hdcp)
 	hw_comm = (struct hdmitx_hw_common *)p_hdcp->bind_hdcptx_comm->bind_hw_comm;
 	if (hdmitx_hw_cntl(tx_comm->tx_hw, PLATFORM_RXSENSE, NULL, NULL) == 0)
 		hdmitx_current_status(tx_comm, TX_HDCP_DEVICE_NOT_READY_ERROR);
-	/*
-	 * lstore: 0 by default, 0x11/0x12 for debug usage
-	 * 0: enable hdcp mode based on stored key and downstream hdcp cap
-	 * priority: hdcp2.x > hdcp1.x
-	 * 0x12: force hdcp2.x
-	 * 0x11: force hdcp1.x
-	 */
+
 	mutex_lock(&p_hdcp->hdcptx_auth_mutex);
 	if (p_hdcp->hdcptx_start_type == HDCP_START_AUTO) {
 		if (hdcp_comm->hdcp_mode != 0) {
@@ -190,8 +184,17 @@ static void hdmitx21_enable_hdcp(struct hdcptx21_core *p_hdcp)
 				HDCP_VER_HDCP2X)
 				hdcp_comm->dw_hdcp22_cap = true;
 		}
-
-		if (hdcp_comm->hdcp_lstore == 0) {
+		/*
+		 * lstore: 0 by default, 0x10~0x13 for debug usage
+		 * 0: enable hdcp mode based on stored key and downstream hdcp cap
+		 * priority: hdcp2.x > hdcp1.x
+		 * 0x10: disable hdcp
+		 * 0x12: force hdcp2.x
+		 * 0x11: force hdcp1.x
+		 * 0x13: auto select by downstream hdcp cap
+		 */
+		if (hdcp_comm->hdcp_lstore == 0 ||
+			((hdcp_comm->hdcp_lstore & 0x3) == 0x3)) {
 			if (get_hdcptx_lstore(p_hdcp->bind_hdcptx_comm, HDCP_VER_HDCP2X) &&
 				hdcp_comm->dw_hdcp22_cap) {
 				/* enable hdcp gate */

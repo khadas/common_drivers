@@ -23,6 +23,7 @@
 #define EKHKM_SIZE         16
 #define L_PRIME_SIZE        32
 #define RX_CAPS_LEN        3
+#define HDCP2X_MAX_DEV     31
 
 // 0: HW 0   AUX 0   OK
 // 1: HW 1   AUX 0
@@ -54,139 +55,6 @@ struct dptx_timer_manager {
 struct dptx_aux;
 struct dptx_aux_msg;
 struct dptx_sdp_buf;
-
-struct hdcp2x_csm {
-	/* seq_num_m value, hdcp2x use only */
-	u32 seq_num_m;
-	/* streamid_type */
-	u16 streamid_type;
-};
-
-/* for hdcp2x */
-struct dptx_hdcp {
-	/* dptx hdcp hw releate */
-	/* 8051 send fifo except for smg and rpt_send_ack msg */
-	u8 snd_fifo[MAX_FIFO_SIZE];
-	/* 8051 send fifo specially for stream management msg */
-	u8 snd_fifo_smg[MAX_FIFO_SIZE];
-	/* 8051 send fifo specially for rpt_send_ack msg */
-	u8 rpt_send_ack_fifo[MAX_FIFO_SIZE];
-	u32 snd_fifo_len;
-	u32 smg_fifo_len;
-	u32 rpt_send_ack_fifo_len;
-
-	/* dptx hdcp spec related */
-	u8 rxstatus;
-	/*
-	 * bit[23:16] version
-	 * bit[1]     hdcp_capable
-	 * bit[0]     repeater
-	 * per chapter2.15 of DP HDCP2.3 spec, DPCD address of HDCP is in big-endian,
-	 * so rxcap[0] store Version, rxcap[2] store hdcp_capable & repeater
-	 */
-	u8 rxcap[RX_CAPS_LEN];
-	/*
-	 * bit[23:16] version, must set to 0x2
-	 * bit[15:0]  reserved as 0
-	 */
-	u32 tx_cap;
-
-	u8 rx_info[RX_INFO_SIZE];
-	u32 rcv_list_len;
-	u8 receiver_id_list[RCVID_LIST_SIZE];
-	u8 stream_ready[STREAM_READY_SIZE];
-	u8 ake_send_cert_fifo[AKE_SEND_CERT_FIFO];
-	u8 h_prime_fifo[H_PRIME_SIZE];
-	u8 ekhkm_fifo[EKHKM_SIZE];
-	u8 l_prime_fifo[L_PRIME_SIZE];
-
-	/* for irq */
-	struct completion send_fifo_completion;
-	struct completion send_smg_fifo_completion;
-	struct completion pairing_available_completion;
-	struct completion h_available_completion;
-	struct completion ready_completion;
-
-	/* for debug: delay after send ake_init and before read ake_send_cert;
-	 * no delay by default
-	 */
-	u32 ake_init_delay_ms;
-	/* true: set hdcp type after SKE_Send_EKS per CTS spec 1a-01-05
-	 * false: set hdcp type after ake_init;
-	 */
-	bool type_pos_after_ske;
-	/* refer to DP hdcp2.3 spec Figure 3-3 */
-	u8 hdcp_type;
-	/* hdcp encryption delay after auth done, per DP hdcp2.3 spec chapter2.4:
-	 * HDCP Encryption may be enabled 200 ms after the transmission
-	 * of the encrypted Session Key and Type value to the HDCP Receiver
-	 * and at no time prior
-	 */
-	u32 hdcp_enc_delay_ms;
-	bool hdcp_skip_enc;
-	/* enable SW handler for 8051 hdcp22 interrupts */
-	bool enable_8051_intr_handle;
-	/* parameters for repeater content stream management */
-	struct hdcp2x_csm csm_msg;
-};
-
-/* hdcp tx 1.x structure */
-struct dptx_hdcp1x {
-	/* key selection vector */
-	u8 aksv[5];
-	/* 64-bit pseudo-random number */
-	u8 an[8];
-	/* 56-bit value generated from bksv */
-	/* u64 km; */
-	/* receiver key selection vector (read from dpcd) */
-	u8 bksv[5];
-	/* M0 value (calculated with Ks and r0) */
-	/* u64 m0; */
-	/* HDCP status register (read from dpcd) */
-	u8 bstatus;
-	/* HDCP binfo register (read from dpcd) */
-	u16 binfo;
-	/* HDCP ainfo register */
-	u8 ainfo;
-	/* HDCP capabilities (read from dpcd) */
-	u8 bcaps;
-	/* r0 value, generated from km and the cipher block */
-	u32 r0;
-	/* r0-prime value (read from dpcd) */
-	u16 r0_prime;
-	/* device service IRQ */
-	/* u8 dev_svc_irq; */
-	u8 *ksv_lists;
-	u8 blk_v[20];
-	u8 blk_v_prime[20];
-
-	/* timeout period for HW to create r0 */
-	unsigned long intenal_r0_timeout_ms;
-	/* timeout period for DPRX to trigger CP_IRQ and r0' available */
-	u32 rx_r0_timeout_ms;
-	/* for hdcp1.x repeater, READY for ksv list and V' */
-	unsigned long rpt_ksv_list_rdy_timeout_ms;
-	/* timeout period for HW to calculate SHA */
-	unsigned long internal_sha_timeout_ms;
-
-	/* hdcp1x enable/disable lock */
-	struct mutex hdcp1x_lock;
-	bool hdcp1x_en;
-	/* for hdcp1.x work */
-	struct workqueue_struct *hdcp_wq;
-	struct delayed_work hdcp1x_reauth_work;
-	/* r0' read/check process */
-	struct delayed_work hdcp1x_r0_work;
-	/* wait r0' CP_IRQ timeout handler */
-	struct delayed_work hdcp1x_r0_timeout_work;
-	/* KSV list/V' read/check handler */
-	struct delayed_work hdcp1x_ksv_list_work;
-	/* wait KSV_list READY CP_IRQ timeout handler */
-	struct delayed_work hdcp1x_ksv_list_timeout_work;
-	bool auth_result;
-
-	struct dptx_hw_common *bind_hw_comm;
-};
 
 struct dptx_audio_config {
 	/* need to get the current timing information for SDP window calculation */
@@ -260,10 +128,6 @@ struct dptx_hw_common {
 	/* DP1.4 chapter2.2.3 stream clk and link symbol clk share the same reference clk */
 	bool vid_clk_sync_mode;
 
-	/* dptx20 hdcp data, TODO, rename struct to dptx20_hdcp_data */
-	struct dptx_hdcp *dp_hdcp;
-	struct dptx_hdcp1x *dptx_hdcp1x_inst;
-	struct delayed_work reauth_work;
 	u32 hdcp_auth_delay_ms;
 	/* HW output ready status for HDCP */
 	bool dptx_hw_output_ready;

@@ -1028,12 +1028,6 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 		en = val & 0xFF;
 		DPTX_INFO("tx vc_id %d output %s\n", en >> 0x4, en & 0xf ? "enable" : "disable");
 		dptx_hw_cntl(&tx_comm->hw_comm->hw_base, DP_TRANSMITTER_OUTPUT_EN, &en, NULL);
-	} else if (token && strncmp(token, "hdcp_result", 11) == 0) {
-		struct hdcptx_common *hdcptx_comm = &tx_comm->hdcptx_comm;
-
-		if (hdcptx_comm->hdcptx_api && hdcptx_comm->hdcptx_api->hdcptx_debug)
-			hdcptx_comm->hdcptx_api->hdcptx_debug(tx_comm->hdcptx_priv,
-				"hdcp_result");
 	} else if (token && strncmp(token, "hdcp_mode", 9) == 0) {
 		struct hdcptx_common *hdcptx_comm = &tx_comm->hdcptx_comm;
 
@@ -1044,16 +1038,23 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 			return count;
 
 		DPTX_INFO("set hdcp mode: %d\n", val);
-		hdcptx_comm->hdcptx_start_type = val;
-		hdcptx_comm->hdcp_mode = val;
+		/* note: hdcptx_comm->hdcp_mode is updated asynchronously by the HDCP auth task;
+		 * only for debug purpose, and no need to update hdcptx_comm->hdcptx_start_type
+		 */
 		if (val == 2) {
-			dptx_hw_cntl(tx_dev->tx_hw_base, DP_HDCP2X_AUTH_ENABLE, NULL, NULL);
+			if (hdcptx_comm->hdcptx_api &&
+				hdcptx_comm->hdcptx_api->hdcptx_enable)
+				hdcptx_comm->hdcptx_api->hdcptx_enable(tx_comm->hdcptx_priv,
+					HDCP_START_HDCP2X, 0);
 		} else if (val == 1) {
-			u8 en = 1;
-
-			dptx_hw_cntl(tx_dev->tx_hw_base, DP_HDCP1X_AUTH_EN, &en, NULL);
+			if (hdcptx_comm->hdcptx_api &&
+				hdcptx_comm->hdcptx_api->hdcptx_enable)
+				hdcptx_comm->hdcptx_api->hdcptx_enable(tx_comm->hdcptx_priv,
+					HDCP_START_HDCP1X, 0);
 		} else {
-			dptx_disable_hdcp(tx_comm);
+			if (hdcptx_comm->hdcptx_api &&
+				hdcptx_comm->hdcptx_api->hdcptx_disable)
+				hdcptx_comm->hdcptx_api->hdcptx_disable(tx_comm->hdcptx_priv);
 		}
 	} else if (token && strncmp(token, "hdcp_store", 10) == 0) {
 		token = strsep(&cur, delim);
@@ -1061,60 +1062,30 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 			return count;
 		tx_comm->hdcptx_comm.hdcp_lstore = val;
 		DPTX_INFO("set hdcp store: 0x%x\n", val);
-	} else if (token && strncmp(token, "ake_delay", 9) == 0) {
-		token = strsep(&cur, delim);
-		if (!token || kstrtouint(token, 10, &val) < 0)
-			return count;
-		if (!tx_comm->hw_comm->dp_hdcp)
-			return count;
-		tx_comm->hw_comm->dp_hdcp->ake_init_delay_ms = val;
-		DPTX_INFO("hdcp22 ake init delay: %d ms\n", val);
-	} else if (token && strncmp(token, "type_pos", 8) == 0) {
-		token = strsep(&cur, delim);
-		if (!token || kstrtouint(token, 10, &val) < 0)
-			return count;
-		if (!tx_comm->hw_comm->dp_hdcp)
-			return count;
-		tx_comm->hw_comm->dp_hdcp->type_pos_after_ske = val;
-		DPTX_INFO("set type_pos_after_ske: %d\n", val);
-	} else if (token && strncmp(token, "hdcp_type", 9) == 0) {
-		token = strsep(&cur, delim);
-		if (!token || kstrtouint(token, 10, &val) < 0)
-			return count;
-		if (!tx_comm->hw_comm->dp_hdcp)
-			return count;
-		tx_comm->hw_comm->dp_hdcp->hdcp_type = val;
-		DPTX_INFO("set hdcp_type as: %d\n", val);
-	} else if (token && strncmp(token, "hdcp_enc_delay", 14) == 0) {
-		token = strsep(&cur, delim);
-		if (!token || kstrtouint(token, 10, &val) < 0)
-			return count;
-		if (!tx_comm->hw_comm->dp_hdcp)
-			return count;
-		tx_comm->hw_comm->dp_hdcp->hdcp_enc_delay_ms = val;
-		DPTX_INFO("set hdcp_enc_delay as: %d ms\n", val);
+	} else if (token && (strncmp(token, "ake_delay", 9) == 0 ||
+		strncmp(token, "type_pos", 8) == 0 ||
+		strncmp(token, "hdcp_type", 9) == 0 ||
+		strncmp(token, "hdcp_enc_delay", 14) == 0 ||
+		strncmp(token, "hdcp_skip_enc", 13) == 0 ||
+		strncmp(token, "enable_8051", 11) == 0 ||
+		strncmp(token, "hdcp_result", 11) == 0 ||
+		strncmp(token, "hdcp_load_key", 13) == 0 ||
+		strncmp(token, "ignore_link_integrity", 21) == 0)) {
+		char tmp[64] = {0};
+
+		if (!cur)
+			snprintf(tmp, sizeof(tmp), "%s", token);
+		else
+			snprintf(tmp, sizeof(tmp), "%s %s", token, cur);
+		if (tx_comm->hdcptx_comm.hdcptx_api &&
+			tx_comm->hdcptx_comm.hdcptx_api->hdcptx_debug)
+			tx_comm->hdcptx_comm.hdcptx_api->hdcptx_debug(tx_comm->hdcptx_priv, tmp);
 	} else if (token && strncmp(token, "hdcp_auth_delay", 15) == 0) {
 		token = strsep(&cur, delim);
 		if (!token || kstrtouint(token, 10, &val) < 0)
 			return count;
 		tx_comm->hw_comm->hdcp_auth_delay_ms = val;
 		DPTX_INFO("set hdcp_auth_delay as: %d ms\n", val);
-	} else if (token && strncmp(token, "hdcp_skip_enc", 13) == 0) {
-		token = strsep(&cur, delim);
-		if (!token || kstrtouint(token, 10, &val) < 0)
-			return count;
-		if (!tx_comm->hw_comm->dp_hdcp)
-			return count;
-		tx_comm->hw_comm->dp_hdcp->hdcp_skip_enc = !!val;
-		DPTX_INFO("set hdcp_skip_enc as: %d\n", val);
-	} else if (token && strncmp(token, "enable_8051", 11) == 0) {
-		token = strsep(&cur, delim);
-		if (!token || kstrtouint(token, 10, &val) < 0)
-			return count;
-		if (!tx_comm->hw_comm->dp_hdcp)
-			return count;
-		tx_comm->hw_comm->dp_hdcp->enable_8051_intr_handle = !!val;
-		DPTX_INFO("set enable_8051_intr_handle as: %d\n", val);
 	} else if (token && strncmp(token, "mute_mode", 9) == 0) {
 		token = strsep(&cur, delim);
 		if (!token || kstrtouint(token, 10, &val) < 0)

@@ -85,19 +85,14 @@ static void dptx_hdcp2x_callback(struct dp_intr_t *intr, void *intr_para)
 {
 	u8 hdcp2_intr_reg[4];
 	struct dptx_common *tx_comm = (struct dptx_common *)intr_para;
-	struct hdcptx21_core *p_hdcp;
 
-	if (!tx_comm || !tx_comm->hdcptx_priv || !tx_comm->hw_comm->dp_hdcp) {
+	if (!tx_comm || !tx_comm->hdcptx_priv) {
 		DPTX_ERROR("NULL tx_comm or NULL hdcp_private instance\n");
 		return;
 	}
-	p_hdcp = tx_comm->hdcptx_priv;
 
 	dptx_intr_status_save_clr_cp2txs(hdcp2_intr_reg);
-
-	if (!tx_comm->hw_comm->dp_hdcp->enable_8051_intr_handle)
-		return;
-	dptx_hdcp2x_process_intr(p_hdcp, hdcp2_intr_reg);
+	dptx_hdcp2x_process_intr(tx_comm->hdcptx_priv, hdcp2_intr_reg);
 }
 
 static void config_avmute(u32 val)
@@ -141,6 +136,7 @@ static irqreturn_t dptx_hdcp22_intr_top_handler(int irq, void *dev)
 		/* clear interrupts */
 		dptx20_reg_write(tx_comm->hw_comm, CORE_LEVEL, pint->intr_clr_reg, pint->st_data);
 	}
+	/* schedule work to handle hdcp22 intr */
 	tx_task_mgr_queue_task(tx20_hw->task_mgr, HDCP_INTR_TASK, 0);
 
 	return IRQ_HANDLED;
@@ -399,14 +395,8 @@ static void dptx_timer_irq_process(void *para)
 static void dptx_irq_send_fifo_process(void *para)
 {
 	struct dptx_common *tx_comm = (struct dptx_common *)para;
-	struct dptx_hw_common *hw_comm = tx_comm->hw_comm;
 
-	if (!hw_comm) {
-		DPTX_ERROR("%s NULL hw_comm pointer\n", __func__);
-		return;
-	}
-
-	dptx_hdcp2_send_fifo_intr_handler(hw_comm);
+	dptx_hdcp2_send_fifo_intr_handler(tx_comm->hdcptx_priv);
 }
 
 static void dptx_hdcp22_intr_bottom_handler(void *para)
@@ -1037,9 +1027,9 @@ static void dptx_hw_intr_init(struct dptx_common *tx_comm, struct dptx_hw_common
 
 void dptx_hdcp_enable_intr(struct dptx_hw_common *hw_comm, bool en)
 {
-	_dptx_intr_enable(hw_comm, (struct dp_intr_t *)&dptx_all_intr.cp2tx_intr0, en);
-	_dptx_intr_enable(hw_comm, (struct dp_intr_t *)&dptx_all_intr.cp2tx_intr1, en);
-	_dptx_intr_enable(hw_comm, (struct dp_intr_t *)&dptx_all_intr.cp2tx_intr2, en);
+	dptx_hdcp2x_intr_enable(hw_comm, (struct dp_intr_t *)&dptx_all_intr.cp2tx_intr0, en);
+	dptx_hdcp2x_intr_enable(hw_comm, (struct dp_intr_t *)&dptx_all_intr.cp2tx_intr1, en);
+	dptx_hdcp2x_intr_enable(hw_comm, (struct dp_intr_t *)&dptx_all_intr.cp2tx_intr2, en);
 }
 
 static bool dptx_get_output_status(struct dptx_hw_common *hw_comm)
@@ -1121,15 +1111,17 @@ static int dptx_hw_task_init(struct dptx_common *tx_comm, struct dptx_hw_common 
  *
  * Main function
  */
-static int dptx20_hw_init(struct dptx_common *tx_comm, struct meson_tx_hw *tx_hw)
+static int dptx20_hw_init(struct meson_tx_dev *tx_base, struct meson_tx_hw *tx_hw)
 {
+	struct dptx_common *tx_comm = NULL;
 	struct dptx_hw_common *hw_comm = NULL;
 	int ret;
 
-	if (!tx_hw)
+	if (!tx_base || !tx_hw)
 		return -1;
 
 	DPTX_INFO("%s\n", __func__);
+	tx_comm = to_dptx_common(tx_base);
 	hw_comm = to_dptx_hw_common(tx_hw);
 	hw_comm->aux_transfer = dptx_aux_xfer;
 	/* init dp reg spinlock */
@@ -1145,14 +1137,16 @@ static int dptx20_hw_init(struct dptx_common *tx_comm, struct meson_tx_hw *tx_hw
 	return ret;
 }
 
-static int dptx20_hw_uninit(struct dptx_common *tx_comm, struct meson_tx_hw *tx_hw)
+static int dptx20_hw_uninit(struct meson_tx_dev *tx_base, struct meson_tx_hw *tx_hw)
 {
+	struct dptx_common *tx_comm = NULL;
 	struct dptx_hw_common *hw_comm = NULL;
 
-	if (!tx_hw)
+	if (!tx_base || !tx_hw)
 		return -1;
 
 	DPTX_INFO("%s\n", __func__);
+	tx_comm = to_dptx_common(tx_base);
 	hw_comm = to_dptx_hw_common(tx_hw);
 
 	dptx_free_irq(tx_comm);
@@ -2577,10 +2571,9 @@ static int dptx20_hw_cntl_hdcp(struct meson_tx_hw *tx_hw, u32 cmd,
 {
 	struct dptx_hw_common *hw_comm = to_dptx_hw_common(tx_hw);
 	int ret = 0;
-	u8 en = 0;
+	u8 bstatus = 0;
 	struct dptx_common *tx_comm = NULL;
 	struct hdcptx_common *hdcptx_comm = NULL;
-	u8 hdcp_type;
 
 	if (!hw_comm)
 		return -1;
@@ -2598,30 +2591,15 @@ static int dptx20_hw_cntl_hdcp(struct meson_tx_hw *tx_hw, u32 cmd,
 		}
 		tx_comm = (struct dptx_common *)input_argv;
 		hdcptx_comm = &tx_comm->hdcptx_comm;
-
-		/* init hdcp22 instance */
+		hdcptx_comm->bind_tx_comm = (void *)tx_comm;
+		hdcptx_comm->bind_hw_comm = (void *)tx_comm->hw_comm;
 		hdcptx_comm->connector_id = tx_comm->drm_dptx_id;
-		tx_comm->hdcptx_priv = dptx20_hdcp2x_init(&tx_comm->hdcptx_comm);
+		tx_comm->hdcptx_priv = dptx20_hdcp_init(&tx_comm->hdcptx_comm);
 		if (!tx_comm->hdcptx_priv) {
-			DPTX_ERROR("HDCP init hdcp22 stack init fail\n", __func__, cmd);
+			DPTX_ERROR("HDCP init hdcp stack init fail\n");
 			ret = -1;
 			break;
 		}
-		hdcptx_comm->bind_tx_comm = (void *)tx_comm;
-		hdcptx_comm->bind_hw_comm = (void *)tx_comm->hw_comm;
-		/* dp20 HW private data */
-		ret = dptx20_hdcp22_stack_init(hw_comm);
-		if (ret < 0) {
-			DPTX_ERROR("HDCP init hdcp22 stack init fail\n");
-			if (hdcptx_comm->hdcptx_api->hdcptx_uninit)
-				hdcptx_comm->hdcptx_api->hdcptx_uninit(tx_comm->hdcptx_priv);
-			break;
-		}
-		/* init hdcp1x instance */
-		hw_comm->dptx_hdcp1x_inst = dptx20_hdcp1x_init(tx_comm->hw_comm);
-		tx_comm->hdcptx_comm.task_hdcp = kthread_run(dptx_hdcp_stat_monitor_task,
-				tx_comm, "kthread_hdcp_dp");
-
 		if (!hw_comm->is_edp_core && !hw_comm->edp_usage)
 			dptx_hw_hdcp2_task_init(tx_comm);
 		break;
@@ -2632,112 +2610,26 @@ static int dptx20_hw_cntl_hdcp(struct meson_tx_hw *tx_hw, u32 cmd,
 			break;
 		}
 		tx_comm = (struct dptx_common *)input_argv;
-
-		dptx_hdcp1x_uninit(hw_comm->dptx_hdcp1x_inst);
-		/* for hdcp2.2 */
-		if (tx_comm->hdcptx_comm.hdcptx_api->hdcptx_uninit)
-			tx_comm->hdcptx_comm.hdcptx_api->hdcptx_uninit(tx_comm->hdcptx_priv);
-		if (tx_comm->hdcptx_comm.task_hdcp)
-			kthread_stop(tx_comm->hdcptx_comm.task_hdcp);
+		dptx20_hdcp_uninit(tx_comm->hdcptx_priv);
+		tx_comm->hdcptx_priv = NULL;
 		break;
-	case DP_HDCP2X_AUTH_ENABLE:
-		dptx_hdcp2x_enable(hw_comm);
-		break;
-	case DP_HDCP2X_RPT_PROCESS:
-		dptx_hdcp2x_rpt_process(hw_comm);
-		break;
-	case DP_HDCP2X_AUTH_DISABLE:
-		if (!input_argv) {
-			DPTX_ERROR("%s cmd[0x%x] null input arg\n", __func__, cmd);
-			ret = -1;
-			break;
-		}
-		tx_comm = (struct dptx_common *)input_argv;
-		hdcptx_comm = &tx_comm->hdcptx_comm;
-		if (hdcptx_comm->hdcptx_api->hdcptx_disable)
-			hdcptx_comm->hdcptx_api->hdcptx_disable(tx_comm->hdcptx_priv);
-		dptx_hdcp2x_disable(tx_comm->hw_comm);
-		break;
-	case DP_HDCP_GET_AUTH_RESULT:
-		if (!input_argv) {
-			DPTX_ERROR("%s cmd[0x%x] null input arg\n", __func__, cmd);
-			ret = -1;
-			break;
-		}
-		tx_comm = (struct dptx_common *)input_argv;
-		hdcptx_comm = &tx_comm->hdcptx_comm;
-		hdcp_type = hdcptx_comm->hdcp_mode;
-
-		if (hdcp_type == 2) {
-			if (hdcptx_comm->hdcptx_api->get_hdcptx_result)
-				ret = hdcptx_comm->hdcptx_api->get_hdcptx_result(hdcptx_comm, 2);
-		} else if (hdcp_type == 1) {
-			ret = dptx_hdcp1_get_result(hdcptx_comm);
-		}
-		break;
-	case DP_HDCP1X_REAUTH:
-		queue_delayed_work(hw_comm->dptx_hdcp1x_inst->hdcp_wq,
-			&hw_comm->dptx_hdcp1x_inst->hdcp1x_reauth_work,
-			msecs_to_jiffies(5));
-		break;
-	case DP_HDCP1X_R0_PRIME_READY:
-		queue_delayed_work(hw_comm->dptx_hdcp1x_inst->hdcp_wq,
-			&hw_comm->dptx_hdcp1x_inst->hdcp1x_r0_work,
-			msecs_to_jiffies(5));
-		break;
-	case DP_HDCP1X_KSV_LIST_READY:
-		queue_delayed_work(hw_comm->dptx_hdcp1x_inst->hdcp_wq,
-			&hw_comm->dptx_hdcp1x_inst->hdcp1x_ksv_list_work,
-			msecs_to_jiffies(5));
-		break;
-	case DP_HDCP1X_AUTH_EN:
-		if (!input_argv) {
-			DPTX_ERROR("%s cmd[0x%x] null input arg\n", __func__, cmd);
-			ret = -1;
-			break;
-		}
-		en = *(u8 *)input_argv;
-		if (en)
-			dptx_hdcp1x_auth_enable(hw_comm);
-		else
-			dptx_hdcp1x_auth_disable(hw_comm);
-		break;
-	case DP_HDCP_22_LSTORE:
-		if (!input_argv) {
+	case DP_HDCP1X_CP_IRQ_HANDLE:
+		if (!input_argv || !output_struct) {
 			DPTX_ERROR("cmd[0x%x] null input arg\n", cmd);
 			ret = -1;
 			break;
 		}
-		tx_comm = (struct dptx_common *)input_argv;
-		hdcptx_comm = &tx_comm->hdcptx_comm;
-
-		if (hdcptx_comm->hdcptx_api->get_hdcptx_lstore)
-			ret = hdcptx_comm->hdcptx_api->get_hdcptx_lstore(hdcptx_comm, 2);
+		bstatus = *(u8 *)output_struct;
+		dptx_hdcp1x_cp_irq_handle(input_argv, bstatus);
 		break;
-	case DP_HDCP_14_LSTORE:
-		if (!input_argv) {
+	case DP_HDCP2X_CP_IRQ_HANDLE:
+		if (!input_argv || !output_struct) {
 			DPTX_ERROR("cmd[0x%x] null input arg\n", cmd);
 			ret = -1;
 			break;
 		}
-		tx_comm = (struct dptx_common *)input_argv;
-		hdcptx_comm = &tx_comm->hdcptx_comm;
-
-		if (hdcptx_comm->hdcptx_api->get_hdcptx_lstore)
-			ret = hdcptx_comm->hdcptx_api->get_hdcptx_lstore(hdcptx_comm, 1);
-		break;
-	case DP_HDCP_22_GET_RX_VER:
-		if (!input_argv) {
-			DPTX_ERROR("cmd[0x%x] null input arg\n", cmd);
-			ret = -1;
-			break;
-		}
-		tx_comm = (struct dptx_common *)input_argv;
-		hdcptx_comm = &tx_comm->hdcptx_comm;
-
-		if (hdcptx_comm->hdcptx_api->get_hdcprx_ver)
-			if (hdcptx_comm->hdcptx_api->get_hdcprx_ver(hdcptx_comm) == 2)
-				ret = true;
+		bstatus = *(u8 *)output_struct;
+		dptx_hdcp2x_cp_irq_handle(input_argv, bstatus);
 		break;
 	case HDCP_LOADKEY_PRE:
 		if (!input_argv) {
@@ -2747,7 +2639,8 @@ static int dptx20_hw_cntl_hdcp(struct meson_tx_hw *tx_hw, u32 cmd,
 		}
 		tx_comm = (struct dptx_common *)input_argv;
 		hdcptx_comm = &tx_comm->hdcptx_comm;
-		if (hdcptx_comm->hdcptx_api->hdcptx14_load_key_pre)
+		if (hdcptx_comm->hdcptx_api &&
+			hdcptx_comm->hdcptx_api->hdcptx14_load_key_pre)
 			hdcptx_comm->hdcptx_api->hdcptx14_load_key_pre(hdcptx_comm);
 		break;
 	default:

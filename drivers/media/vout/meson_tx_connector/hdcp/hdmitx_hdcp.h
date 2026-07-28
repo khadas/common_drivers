@@ -11,12 +11,6 @@
 #define DDC_HDCP_DEVICE_ADDR 0x74
 #define REG_DDC_HDCP_VERSION 0x50
 
-enum hdcp_ver_t {
-	HDCP_VER_NONE,
-	HDCP_VER_HDCP1X,
-	HDCP_VER_HDCP2X,
-};
-
 #define HDCP1X_MAX_DEPTH 7
 /* for repeater enable case, as maximum ksv fifo 16*5 bytes */
 #define HDCP1X_MAX_TX_DEV_RPT 16 //127
@@ -95,11 +89,6 @@ struct hdcp_work {
 
 /* hw21 core private hdcp struct */
 struct hdcptx21_core {
-	/* device which communicate with hdcp_tx22 daemon and tee_hdcp
-	 * note: should not move its position in struct
-	 */
-	struct miscdevice hdcp_misc_dev;
-
 	bool hdcptx_enabled;
 	bool ds_auth;
 	bool encryption_enabled;

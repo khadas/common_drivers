@@ -12,7 +12,6 @@
 #include "dptx_hw.h"
 #include "dptx_hdcp_hw.h"
 #include "dpcd_reg.h"
-#include "../../hdcp/hdmitx_hdcp.h"
 
 #define DPTX_HDCP1X_WQ_NAME "dptx_hdcp1x_workqueue"
 #define HDCP1X_MAX_DEV_CNT 127
@@ -37,15 +36,11 @@
  */
 #define DP1X_RPT_RDY_MS (5000 + 10)
 
-bool dptx_hdcp1_get_result(struct hdcptx_common *hdcptx_comm)
+static void hdcp1_tx_rst_ksv_list(struct dptx_hdcp1x *dptx_hdcp14)
 {
-	struct arm_smccc_res res;
-
-	if (!hdcptx_comm)
-		return false;
-
-	arm_smccc_smc(DPTX_HDCP_IOOPR, HDCP14_RESULT, 0, 0, 0, 0, 0, 0, &res);
-	return res.a0 == 1;
+	if (!dptx_hdcp14 || !dptx_hdcp14->ksv_lists)
+		return;
+	dptx_hdcp14->ksv_next = dptx_hdcp14->ksv_lists;
 }
 
 /* Set specified HDCP mode. */
@@ -95,13 +90,19 @@ static void hdcp1_tx_stack_init(struct dptx_hw_common *hw_comm, bool en)
  *  - TR_DP_HDCP1_BCAPS_HDCP
  *  - TR_DP_DP_BCAPS_REPEATER_PRESENT
  */
-static int hdcp1_tx_dpcd_rd_bcaps(struct dptx_hw_common *hw_comm)
+static int hdcp1_tx_dpcd_rd_bcaps(struct dptx_hdcp1x *dptx_hdcp14)
 {
 	int ret = 0;
 	size_t len = 1;
+	struct dptx_hw_common *hw_comm = NULL;
+
+	if (!dptx_hdcp14 || !dptx_hdcp14->bind_hw_comm)
+		return -EINVAL;
+
+	hw_comm = dptx_hdcp14->bind_hw_comm;
 
 	ret = dptx_aux_read_dpcd(hw_comm->tx_aux, DP_AUX_HDCP_BCAPS,
-		&hw_comm->dptx_hdcp1x_inst->bcaps, len);
+		&dptx_hdcp14->bcaps, len);
 	if (ret != len) {
 		DPTX_ERROR("dptx hdcp1.x read bcaps ret:%d\n", ret);
 		ret = -1;
@@ -115,11 +116,17 @@ static int hdcp1_tx_dpcd_rd_bcaps(struct dptx_hw_common *hw_comm)
  * Generate a 64-bit value for An.
  * Returns: None
  */
-static void hdcp1_tx_hw_gen_an(struct dptx_hw_common *hw_comm)
+static void hdcp1_tx_hw_gen_an(struct dptx_hdcp1x *dptx_hdcp14)
 {
 	int i = 0;
 	u32 an_data1 = 0;
 	u32 an_data2 = 0;
+	struct dptx_hw_common *hw_comm = NULL;
+
+	if (!dptx_hdcp14 || !dptx_hdcp14->bind_hw_comm)
+		return;
+
+	hw_comm = dptx_hdcp14->bind_hw_comm;
 
 	/* load An registers */
 	dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_HDCP_RNG_CIPHER_STORE_AN, 1);
@@ -127,10 +134,10 @@ static void hdcp1_tx_hw_gen_an(struct dptx_hw_common *hw_comm)
 
 	an_data1 = dptx20_reg_read(hw_comm, CORE_LEVEL, DPTX20_HDCP_RNG_CIPHER_AN_31_0);
 	for (i = 0; i < 4; i++)
-		hw_comm->dptx_hdcp1x_inst->an[i] = (an_data1 >> (i * 8)) & 0xFF;
+		dptx_hdcp14->an[i] = (an_data1 >> (i * 8)) & 0xFF;
 	an_data2 = dptx20_reg_read(hw_comm, CORE_LEVEL, DPTX20_HDCP_RNG_CIPHER_AN_63_32);
 	for (i = 0; i < 4; i++)
-		hw_comm->dptx_hdcp1x_inst->an[i + 4] = (an_data2 >> (i * 8)) & 0xFF;
+		dptx_hdcp14->an[i + 4] = (an_data2 >> (i * 8)) & 0xFF;
 
 	/* load An registers */
 	dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_HDCP_AN_31_0, an_data1);
@@ -143,13 +150,20 @@ static void hdcp1_tx_hw_gen_an(struct dptx_hw_common *hw_comm)
  * Register            DPCD        size
  * DP_AUX_HDCP_BKSV    0x68000     5
  */
-static int hdcp1_tx_dpcd_rd_bksv(struct dptx_hw_common *hw_comm)
+static int hdcp1_tx_dpcd_rd_bksv(struct dptx_hdcp1x *dptx_hdcp14)
 {
 	int ret = 0;
-	size_t len = ARRAY_SIZE(hw_comm->dptx_hdcp1x_inst->bksv);
+	size_t len = 0;
+	struct dptx_hw_common *hw_comm = NULL;
+
+	if (!dptx_hdcp14 || !dptx_hdcp14->bind_hw_comm)
+		return -EINVAL;
+
+	hw_comm = dptx_hdcp14->bind_hw_comm;
+	len = ARRAY_SIZE(dptx_hdcp14->bksv);
 
 	ret = dptx_aux_read_dpcd(hw_comm->tx_aux, DP_AUX_HDCP_BKSV,
-		hw_comm->dptx_hdcp1x_inst->bksv, len);
+		dptx_hdcp14->bksv, len);
 	if (ret != len) {
 		DPTX_ERROR("dptx hdp1.x read bksv ret:%d\n", ret);
 		ret = -1;
@@ -190,14 +204,21 @@ static bool hdcp1_tx_key_test_ksv(u8 *ksv_data)
  * Store Bksv in the HDCP transmitter core.
  * Hardware Km is generated when upper value is written.
  */
-static void hdcp1_tx_hw_write_bksv(struct dptx_hw_common *hw_comm)
+static void hdcp1_tx_hw_write_bksv(struct dptx_hdcp1x *dptx_hdcp14)
 {
-	u32 lower = hw_comm->dptx_hdcp1x_inst->bksv[0] |
-		hw_comm->dptx_hdcp1x_inst->bksv[1] << 8 |
-		hw_comm->dptx_hdcp1x_inst->bksv[2] << 16 |
-		hw_comm->dptx_hdcp1x_inst->bksv[3] << 24;
-	u32 upper = hw_comm->dptx_hdcp1x_inst->bksv[4];
+	u32 upper = 0;
+	u32 lower = 0;
+	struct dptx_hw_common *hw_comm = NULL;
 
+	if (!dptx_hdcp14 || !dptx_hdcp14->bind_hw_comm)
+		return;
+
+	hw_comm = dptx_hdcp14->bind_hw_comm;
+	lower = dptx_hdcp14->bksv[0] |
+		dptx_hdcp14->bksv[1] << 8 |
+		dptx_hdcp14->bksv[2] << 16 |
+		dptx_hdcp14->bksv[3] << 24;
+	upper = dptx_hdcp14->bksv[4];
 	dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_HDCP_BKSV_31_0, lower);
 	dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_HDCP_BKSV_63_32, upper);
 }
@@ -207,25 +228,30 @@ static void hdcp1_tx_hw_write_bksv(struct dptx_hw_common *hw_comm)
  *
  * return 0 if bksv valid, otherwise return -1
  */
-static int hdcp1_tx_a1_bksv_process(struct dptx_hw_common *hw_comm)
+static int hdcp1_tx_a1_bksv_process(struct dptx_hdcp1x *dptx_hdcp14)
 {
 	bool bksv_valid = false;
 	int ret = 0;
+	struct dptx_hw_common *hw_comm = NULL;
 
-	bksv_valid = hdcp1_tx_key_test_ksv(hw_comm->dptx_hdcp1x_inst->bksv);
+	if (!dptx_hdcp14 || !dptx_hdcp14->bind_hw_comm)
+		return -EINVAL;
+
+	hw_comm = dptx_hdcp14->bind_hw_comm;
+	bksv_valid = hdcp1_tx_key_test_ksv(dptx_hdcp14->bksv);
 	if (bksv_valid) {
-		if (hw_comm->dptx_hdcp1x_inst->bcaps & DP_BCAPS_REPEATER_PRESENT)
+		if (dptx_hdcp14->bcaps & DP_BCAPS_REPEATER_PRESENT)
 			dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_HDCP_REPEATER, 0x1);
 		/* write bksv into the hardware */
-		hdcp1_tx_hw_write_bksv(hw_comm);
+		hdcp1_tx_hw_write_bksv(dptx_hdcp14);
 		ret = 0;
 	} else {
 		DPTX_ERROR("dptx hdp1.x BKSV(0x%2x%2x%2x%2x%2x) error\n",
-			hw_comm->dptx_hdcp1x_inst->bksv[0],
-			hw_comm->dptx_hdcp1x_inst->bksv[1],
-			hw_comm->dptx_hdcp1x_inst->bksv[2],
-			hw_comm->dptx_hdcp1x_inst->bksv[3],
-			hw_comm->dptx_hdcp1x_inst->bksv[4]);
+			dptx_hdcp14->bksv[0],
+			dptx_hdcp14->bksv[1],
+			dptx_hdcp14->bksv[2],
+			dptx_hdcp14->bksv[3],
+			dptx_hdcp14->bksv[4]);
 		ret = -1;
 	}
 
@@ -237,13 +263,20 @@ static int hdcp1_tx_a1_bksv_process(struct dptx_hw_common *hw_comm)
  *
  * Returns: true on success, false on failure
  */
-static bool hdcp1_tx_hw_read_r0(struct dptx_hw_common *hw_comm)
+static bool hdcp1_tx_hw_read_r0(struct dptx_hdcp1x *dptx_hdcp14)
 {
 	bool status;
-	u32 r0 = dptx20_reg_read(hw_comm, CORE_LEVEL, DPTX20_HDCP_R0_STATUS);
+	u32 r0 = 0;
+	struct dptx_hw_common *hw_comm = NULL;
+
+	if (!dptx_hdcp14 || !dptx_hdcp14->bind_hw_comm)
+		return false;
+
+	hw_comm = dptx_hdcp14->bind_hw_comm;
+	r0 = dptx20_reg_read(hw_comm, CORE_LEVEL, DPTX20_HDCP_R0_STATUS);
 
 	if (r0 & 0x10000) {
-		hw_comm->dptx_hdcp1x_inst->r0 = r0 & 0xffffU;
+		dptx_hdcp14->r0 = r0 & 0xffffU;
 		status = true;
 	} else {
 		status = false;
@@ -257,19 +290,25 @@ static bool hdcp1_tx_hw_read_r0(struct dptx_hw_common *hw_comm)
  * the attached hardware key memory when the
  * dedicated hardware Km calculation is enabled.
  */
-static void hdcp1_tx_key_get_aksv(struct dptx_hw_common *hw_comm)
+static void hdcp1_tx_key_get_aksv(struct dptx_hdcp1x *dptx_hdcp14)
 {
 	u8 i = 0;
 	u32 aksv_data1 = 0;
 	u32 aksv_data2 = 0;
+	struct dptx_hw_common *hw_comm = NULL;
+
+	if (!dptx_hdcp14 || !dptx_hdcp14->bind_hw_comm)
+		return;
+
+	hw_comm = dptx_hdcp14->bind_hw_comm;
 
 	aksv_data1 = dptx20_reg_read(hw_comm, CORE_LEVEL, DPTX20_HDCP_AKSV_31_0);
 	aksv_data2 = dptx20_reg_read(hw_comm, CORE_LEVEL, DPTX20_HDCP_AKSV_63_32);
 	DPTX_DEBUG_HDCP("dptx hdp1.x HW AKSV: 0x%x%x\n", aksv_data1, aksv_data2);
 
 	for (i = 0; i < 4; i++)
-		hw_comm->dptx_hdcp1x_inst->aksv[i] = aksv_data1 >> (i * 8);
-	hw_comm->dptx_hdcp1x_inst->aksv[4] = aksv_data2 & 0xFF;
+		dptx_hdcp14->aksv[i] = (aksv_data1 >> (i * 8)) & 0xFF;
+	dptx_hdcp14->aksv[4] = aksv_data2 & 0xFF;
 }
 
 /* Function: hdcp1_tx_dpcd_wr_ainfo
@@ -278,13 +317,18 @@ static void hdcp1_tx_key_get_aksv(struct dptx_hw_common *hw_comm)
  * Register            DPCD        size
  * DP_AUX_HDCP_AINFO   0x6803B     1
  */
-static int hdcp1_tx_dpcd_wr_ainfo(struct dptx_hw_common *hw_comm)
+static int hdcp1_tx_dpcd_wr_ainfo(struct dptx_hdcp1x *dptx_hdcp14)
 {
 	int ret = 0;
 	int len = 1;
+	struct dptx_hw_common *hw_comm = NULL;
 
+	if (!dptx_hdcp14 || !dptx_hdcp14->bind_hw_comm)
+		return -EINVAL;
+
+	hw_comm = dptx_hdcp14->bind_hw_comm;
 	ret = dptx_aux_write_dpcd(hw_comm->tx_aux, DP_AUX_HDCP_AINFO,
-		&hw_comm->dptx_hdcp1x_inst->ainfo, len);
+		&dptx_hdcp14->ainfo, len);
 	if (ret != len) {
 		DPTX_ERROR("dptx hdp1.x write ainfo ret:%d\n", ret);
 		ret = -1;
@@ -299,14 +343,17 @@ static int hdcp1_tx_dpcd_wr_ainfo(struct dptx_hw_common *hw_comm)
  * if the DPCD version is 1.2 or greater and the
  * Bcaps.REPEATER bit is set
  */
-static int hdcp1_tx_a1_wr_ainfo_enter(struct dptx_hw_common *hw_comm)
+static int hdcp1_tx_a1_wr_ainfo_enter(struct dptx_hdcp1x *dptx_hdcp14)
 {
 	int ret = 0;
 
+	if (!dptx_hdcp14)
+		return -EINVAL;
+
 	/* set REAUTHENTICATION_ENABLE_IRQ_HPD */
-	hw_comm->dptx_hdcp1x_inst->ainfo = 1;
+	dptx_hdcp14->ainfo = 1;
 	/* write ainfo DPCD register */
-	ret = hdcp1_tx_dpcd_wr_ainfo(hw_comm);
+	ret = hdcp1_tx_dpcd_wr_ainfo(dptx_hdcp14);
 
 	return ret;
 }
@@ -319,13 +366,19 @@ static int hdcp1_tx_a1_wr_ainfo_enter(struct dptx_hw_common *hw_comm)
  * DPCD_HDCP1_AKSV     0x68007     5
  * DPCD_HDCP1_AN       0x6800C     8
  */
-static int hdcp1_tx_dpcd_wr_an(struct dptx_hw_common *hw_comm)
+static int hdcp1_tx_dpcd_wr_an(struct dptx_hdcp1x *dptx_hdcp14)
 {
 	int ret = 0;
-	int len = ARRAY_SIZE(hw_comm->dptx_hdcp1x_inst->an);
+	int len = 0;
+	struct dptx_hw_common *hw_comm;
 
+	if (!dptx_hdcp14 || !dptx_hdcp14->bind_hw_comm)
+		return -EINVAL;
+
+	hw_comm = dptx_hdcp14->bind_hw_comm;
+	len = ARRAY_SIZE(dptx_hdcp14->an);
 	ret = dptx_aux_write_dpcd(hw_comm->tx_aux, DP_AUX_HDCP_AN,
-		hw_comm->dptx_hdcp1x_inst->an, len);
+		dptx_hdcp14->an, len);
 	if (ret != len) {
 		DPTX_ERROR("dptx hdp1.x write an ret:%d\n", ret);
 		ret = -1;
@@ -335,13 +388,19 @@ static int hdcp1_tx_dpcd_wr_an(struct dptx_hw_common *hw_comm)
 	return ret;
 }
 
-static int hdcp1_tx_dpcd_wr_aksv(struct dptx_hw_common *hw_comm)
+static int hdcp1_tx_dpcd_wr_aksv(struct dptx_hdcp1x *dptx_hdcp14)
 {
 	int ret = 0;
-	int len = ARRAY_SIZE(hw_comm->dptx_hdcp1x_inst->aksv);
+	int len = 0;
+	struct dptx_hw_common *hw_comm = NULL;
 
+	if (!dptx_hdcp14 || !dptx_hdcp14->bind_hw_comm)
+		return -EINVAL;
+
+	hw_comm = dptx_hdcp14->bind_hw_comm;
+	len = ARRAY_SIZE(dptx_hdcp14->aksv);
 	ret = dptx_aux_write_dpcd(hw_comm->tx_aux, DP_AUX_HDCP_AKSV,
-		hw_comm->dptx_hdcp1x_inst->aksv, len);
+		dptx_hdcp14->aksv, len);
 	if (ret != len) {
 		DPTX_ERROR("dptx hdp1.x write aksv ret:%d\n", ret);
 		ret = -1;
@@ -362,21 +421,26 @@ static int hdcp1_tx_dpcd_wr_aksv(struct dptx_hw_common *hw_comm)
  * 0 - aux-channel transaction was started successfully
  * -1 - aux-channel transaction did not successfully start
  */
-static int hdcp1_tx_dpcd_rd_r0_prime(struct dptx_hw_common *hw_comm)
+static int hdcp1_tx_dpcd_rd_r0_prime(struct dptx_hdcp1x *dptx_hdcp14)
 {
 	u8 r0_prime[2] = {0};
 	int ret = 0;
 	size_t len = ARRAY_SIZE(r0_prime);
+	struct dptx_hw_common *hw_comm = NULL;
 
+	if (!dptx_hdcp14 || !dptx_hdcp14->bind_hw_comm)
+		return -EINVAL;
+
+	hw_comm = dptx_hdcp14->bind_hw_comm;
 	ret = dptx_aux_read_dpcd(hw_comm->tx_aux, DP_AUX_HDCP_RI_PRIME,
 		r0_prime, len);
 	if (ret != len) {
 		DPTX_ERROR("dptx hdp1.x read r0' prime ret:%d\n", ret);
 		ret = -1;
-		hw_comm->dptx_hdcp1x_inst->r0_prime = 0;
+		dptx_hdcp14->r0_prime = 0;
 	} else {
 		ret = 0;
-		hw_comm->dptx_hdcp1x_inst->r0_prime = r0_prime[1] << 8 | r0_prime[0];
+		dptx_hdcp14->r0_prime = r0_prime[1] << 8 | r0_prime[0];
 	}
 	return ret;
 }
@@ -397,21 +461,26 @@ static int hdcp1_tx_dpcd_rd_r0_prime(struct dptx_hw_common *hw_comm)
  * true - aux-channel transaction was started successfully
  * false - aux-channel transaction did not successfully
  */
-static int hdcp1_tx_dpcd_rd_binfo(struct dptx_hw_common *hw_comm)
+static int hdcp1_tx_dpcd_rd_binfo(struct dptx_hdcp1x *dptx_hdcp14)
 {
 	u8 binfo[2] = {0};
 	int ret = 0;
 	size_t len = ARRAY_SIZE(binfo);
+	struct dptx_hw_common *hw_comm = NULL;
 
+	if (!dptx_hdcp14 || !dptx_hdcp14->bind_hw_comm)
+		return -EINVAL;
+
+	hw_comm = dptx_hdcp14->bind_hw_comm;
 	ret = dptx_aux_read_dpcd(hw_comm->tx_aux, DP_AUX_HDCP_BINFO,
 		binfo, len);
 	if (ret != len) {
 		DPTX_ERROR("dptx hdp1.x read binfo ret:%d\n", ret);
 		ret = -1;
-		hw_comm->dptx_hdcp1x_inst->binfo = 0;
+		dptx_hdcp14->binfo = 0;
 	} else {
 		ret = 0;
-		hw_comm->dptx_hdcp1x_inst->binfo = binfo[1] << 8 | binfo[0];
+		dptx_hdcp14->binfo = binfo[1] << 8 | binfo[0];
 	}
 	return ret;
 }
@@ -443,26 +512,38 @@ static void hdcp1_tx_hw_encrypt_enable(struct dptx_hw_common *hw_comm, bool enab
  * Register                DPCD        size
  * DPCD_HDCP1_KSV_FIFO     0x6802C     15
  */
-static int hdcp1_tx_dpcd_rd_ksv_fifo(struct dptx_hw_common *hw_comm)
+static int hdcp1_tx_dpcd_rd_ksv_fifo(struct dptx_hdcp1x *dptx_hdcp14)
 {
 	int ret = 0;
 	size_t len = 15;
-	u8 dev_count = hw_comm->dptx_hdcp1x_inst->binfo & 0x7F;
-	u32 total_ksv_len = dev_count * 5;
+	size_t rd_len = 0;
+	u8 dev_count = 0;
+	u32 total_ksv_len = 0;
 	u32 read_ksv_len = 0;
+	struct dptx_hw_common *hw_comm = NULL;
+
+	if (!dptx_hdcp14 || !dptx_hdcp14->bind_hw_comm)
+		return -EINVAL;
+
+	hw_comm = dptx_hdcp14->bind_hw_comm;
+	dev_count = dptx_hdcp14->binfo & 0x7F;
+	total_ksv_len = dev_count * 5;
 
 	/* per chapter2.6.1 of hdcp1.1 on display port, the KSV_FIFO will
 	 * auto increment after 15 bytes read successfully
 	 */
+	hdcp1_tx_rst_ksv_list(dptx_hdcp14);
 	while (read_ksv_len < total_ksv_len) {
+		rd_len = min((u32)len, total_ksv_len - read_ksv_len);
 		ret = dptx_aux_read_dpcd(hw_comm->tx_aux, DP_AUX_HDCP_KSV_FIFO,
-			hw_comm->dptx_hdcp1x_inst->ksv_lists, len);
-		if (ret < 0) {
+			dptx_hdcp14->ksv_next, rd_len);
+		if (ret <= 0) {
 			DPTX_ERROR("dptx hdp1.x read ksv fifo ret:%d\n", ret);
 			ret = -1;
 			break;
 		}
 		read_ksv_len += ret;
+		dptx_hdcp14->ksv_next += ret;
 		ret = 0;
 	}
 	if (ret == 0) {
@@ -474,16 +555,22 @@ static int hdcp1_tx_dpcd_rd_ksv_fifo(struct dptx_hw_common *hw_comm)
 	return ret;
 }
 
-static void hdcp1_tx_ksv_lists_process(struct dptx_hw_common *hw_comm)
+static void hdcp1_tx_ksv_lists_process(struct dptx_hdcp1x *dptx_hdcp14)
 {
 	int idx = 0;
+	struct dptx_hw_common *hw_comm = NULL;
 
-	dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_HDCP_BINFO, hw_comm->dptx_hdcp1x_inst->binfo);
+	if (!dptx_hdcp14 || !dptx_hdcp14->bind_hw_comm)
+		return;
+
+	hw_comm = dptx_hdcp14->bind_hw_comm;
+
+	dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_HDCP_BINFO, dptx_hdcp14->binfo);
 	dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_HDCP_SHA_START, 0x1);
 
-	for (idx = 0; idx < 5 * (hw_comm->dptx_hdcp1x_inst->binfo & 0x7f); idx++) {
+	for (idx = 0; idx < 5 * (dptx_hdcp14->binfo & 0x7f); idx++) {
 		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_HDCP_KSV_FIFO,
-			hw_comm->dptx_hdcp1x_inst->ksv_lists[idx]);
+			dptx_hdcp14->ksv_lists[idx]);
 		usleep_range(10, 20);
 	}
 }
@@ -498,13 +585,19 @@ static void hdcp1_tx_ksv_lists_process(struct dptx_hw_common *hw_comm)
  * 0 - aux-channel transaction was started successfully
  * -1 - aux-channel transaction did not successfully
  */
-static int hdcp1_tx_dpcd_rd_v_prime(struct dptx_hw_common *hw_comm)
+static int hdcp1_tx_dpcd_rd_v_prime(struct dptx_hdcp1x *dptx_hdcp14)
 {
 	int ret = 0;
-	size_t len = ARRAY_SIZE(hw_comm->dptx_hdcp1x_inst->blk_v_prime);
+	size_t len = 0;
+	struct dptx_hw_common *hw_comm = NULL;
 
+	if (!dptx_hdcp14 || !dptx_hdcp14->bind_hw_comm)
+		return -EINVAL;
+
+	hw_comm = dptx_hdcp14->bind_hw_comm;
+	len = ARRAY_SIZE(dptx_hdcp14->blk_v_prime);
 	ret = dptx_aux_read_dpcd(hw_comm->tx_aux, DP_AUX_HDCP_V_PRIME(0),
-		hw_comm->dptx_hdcp1x_inst->blk_v_prime, len);
+		dptx_hdcp14->blk_v_prime, len);
 	if (ret != len) {
 		DPTX_ERROR("dptx hdp1.x read V prime ret:%d\n", ret);
 		ret = -1;
@@ -515,16 +608,22 @@ static int hdcp1_tx_dpcd_rd_v_prime(struct dptx_hw_common *hw_comm)
 }
 
 /* get V from HW */
-static int hdcp1_tx_get_rptr_v(struct dptx_hw_common *hw_comm)
+static int hdcp1_tx_get_rptr_v(struct dptx_hdcp1x *dptx_hdcp14)
 {
 	u32 blk_v;
-	u32 v_ready;
+	u32 v_ready = 0;
 	u8 idx;
 	u8 vdx;
 	unsigned long internal_sha_timeout = 0;
+	struct dptx_hw_common *hw_comm = NULL;
+
+	if (!dptx_hdcp14 || !dptx_hdcp14->bind_hw_comm)
+		return -EINVAL;
+
+	hw_comm = dptx_hdcp14->bind_hw_comm;
 
 	internal_sha_timeout = jiffies +
-		msecs_to_jiffies(hw_comm->dptx_hdcp1x_inst->internal_sha_timeout_ms);
+		msecs_to_jiffies(dptx_hdcp14->internal_sha_timeout_ms);
 	while (time_before(jiffies, internal_sha_timeout)) {
 		v_ready = dptx20_reg_read(hw_comm, CORE_LEVEL, DPTX20_HDCP_SHA_STATUS) & 0x1;
 		if (v_ready)
@@ -537,20 +636,23 @@ static int hdcp1_tx_get_rptr_v(struct dptx_hw_common *hw_comm)
 	for (idx = 0; idx < 5; idx++) {
 		blk_v = dptx20_reg_read(hw_comm, CORE_LEVEL, DPTX20_HDCP_RPT_VH0 + idx * 4);
 		for (vdx = 0; vdx < 4; vdx++)
-			hw_comm->dptx_hdcp1x_inst->blk_v[idx * 4 + vdx] =
+			dptx_hdcp14->blk_v[idx * 4 + vdx] =
 				(blk_v >> (vdx * 8)) & 0xFF;
 	}
 	return 0;
 }
 
-static bool compare_v_and_v_prime(struct dptx_hw_common *hw_comm)
+static bool compare_v_and_v_prime(struct dptx_hdcp1x *dptx_hdcp14)
 {
 	u8 idx;
 	bool ret = true;
 
-	for (idx = 0; idx < ARRAY_SIZE(hw_comm->dptx_hdcp1x_inst->blk_v); idx++) {
-		if (hw_comm->dptx_hdcp1x_inst->blk_v[idx] !=
-			hw_comm->dptx_hdcp1x_inst->blk_v_prime[idx]) {
+	if (!dptx_hdcp14)
+		return false;
+
+	for (idx = 0; idx < ARRAY_SIZE(dptx_hdcp14->blk_v); idx++) {
+		if (dptx_hdcp14->blk_v[idx] !=
+			dptx_hdcp14->blk_v_prime[idx]) {
 			ret = false;
 			break;
 		}
@@ -559,7 +661,7 @@ static bool compare_v_and_v_prime(struct dptx_hw_common *hw_comm)
 }
 
 /* process for hdcp1x repeater */
-static int dptx_hdcp1x_rpt_proc(struct dptx_hw_common *hw_comm)
+static int dptx_hdcp1x_rpt_proc(struct dptx_hdcp1x *dptx_hdcp14)
 {
 	int ret = -1;
 	u8 i = 0;
@@ -574,33 +676,33 @@ static int dptx_hdcp1x_rpt_proc(struct dptx_hw_common *hw_comm)
 	 */
 	u8 v_retry_cnt = 3;
 	bool v_match = false;
+	struct dptx_hw_common *hw_comm = NULL;
 
-	if (!hw_comm || !hw_comm->dptx_hdcp1x_inst) {
-		DPTX_ERROR("null hw_comm or dptx_hdcp1x_inst\n");
-		return -1;
-	}
+	if (!dptx_hdcp14 || !dptx_hdcp14->bind_hw_comm)
+		return -EINVAL;
 
+	hw_comm = dptx_hdcp14->bind_hw_comm;
 	DPTX_DEBUG_HDCP("DPTX HDCP1.x read ksvlist after R0' Prime\n");
 
 	for (i = 0; i < v_retry_cnt; i++) {
-		ret = hdcp1_tx_dpcd_rd_binfo(hw_comm);
+		ret = hdcp1_tx_dpcd_rd_binfo(dptx_hdcp14);
 		if (ret < 0)
 			continue;
 
-		ret = hdcp1_tx_dpcd_rd_ksv_fifo(hw_comm);
+		ret = hdcp1_tx_dpcd_rd_ksv_fifo(dptx_hdcp14);
 		if (ret < 0)
 			continue;
 
-		hdcp1_tx_ksv_lists_process(hw_comm);
-		ret = hdcp1_tx_dpcd_rd_v_prime(hw_comm);
+		hdcp1_tx_ksv_lists_process(dptx_hdcp14);
+		ret = hdcp1_tx_dpcd_rd_v_prime(dptx_hdcp14);
 		if (ret < 0)
 			continue;
 
-		ret = hdcp1_tx_get_rptr_v(hw_comm);
+		ret = hdcp1_tx_get_rptr_v(dptx_hdcp14);
 		if (ret < 0)
 			continue;
 
-		if (compare_v_and_v_prime(hw_comm)) {
+		if (compare_v_and_v_prime(dptx_hdcp14)) {
 			v_match = true;
 			DPTX_DEBUG_HDCP("DPTX HDCP1X Check RPTR V Prime Pass\n");
 			break;
@@ -612,12 +714,12 @@ static int dptx_hdcp1x_rpt_proc(struct dptx_hw_common *hw_comm)
 
 	if (!v_match) {
 		hdcp1_tx_hw_encrypt_enable(hw_comm, false);
-		queue_delayed_work(hw_comm->dptx_hdcp1x_inst->hdcp_wq,
-			&hw_comm->dptx_hdcp1x_inst->hdcp1x_reauth_work,
+		queue_delayed_work(dptx_hdcp14->hdcp_wq,
+			&dptx_hdcp14->hdcp1x_reauth_work,
 			msecs_to_jiffies(5));
 		ret = -1;
-	} else if (hw_comm->dptx_hdcp1x_inst->binfo & BINFO_MAX_DEVS_EXCEEDED ||
-		hw_comm->dptx_hdcp1x_inst->binfo & BINFO_MAX_CASCADE_EXCEEDED) {
+	} else if (dptx_hdcp14->binfo & BINFO_MAX_DEVS_EXCEEDED ||
+		dptx_hdcp14->binfo & BINFO_MAX_CASCADE_EXCEEDED) {
 		/* DP hdcpv1.0 1B-06/1B-07:
 		 * auth fail, disable hdcp encryption and abort auth
 		 */
@@ -629,46 +731,49 @@ static int dptx_hdcp1x_rpt_proc(struct dptx_hw_common *hw_comm)
 	return ret;
 }
 
-static void dptx_hdcp1x_proc(struct dptx_hw_common *hw_comm)
+static void dptx_hdcp1x_proc(struct dptx_hdcp1x *dptx_hdcp14)
 {
 	int ret;
 	unsigned long intenal_r0_timeout = 0;
 	bool internal_r0_ready = false;
 	/* TODO: assume downstream hdcp support dpcd revision 1.2 or highr */
 	bool dpcd_rev_12 = true;
+	struct dptx_hw_common *hw_comm = NULL;
 
-	if (!hw_comm || !hw_comm->dptx_hdcp1x_inst)
+	if (!dptx_hdcp14 || !dptx_hdcp14->bind_hw_comm)
 		return;
 
-	if (!hw_comm->dptx_hdcp1x_inst->hdcp1x_en) {
+	hw_comm = dptx_hdcp14->bind_hw_comm;
+
+	if (!dptx_hdcp14->hdcp1x_en) {
 		DPTX_ERROR("DPTX HDCP1x not enabled!\n");
 		return;
 	}
 
-	ret = hdcp1_tx_dpcd_rd_bcaps(hw_comm);
+	ret = hdcp1_tx_dpcd_rd_bcaps(dptx_hdcp14);
 	if (ret < 0) {
-		queue_delayed_work(hw_comm->dptx_hdcp1x_inst->hdcp_wq,
-			&hw_comm->dptx_hdcp1x_inst->hdcp1x_reauth_work,
+		queue_delayed_work(dptx_hdcp14->hdcp_wq,
+			&dptx_hdcp14->hdcp1x_reauth_work,
 			msecs_to_jiffies(5));
 		return;
-	} else if ((hw_comm->dptx_hdcp1x_inst->bcaps & DP_BCAPS_HDCP_CAPABLE) !=
+	} else if ((dptx_hdcp14->bcaps & DP_BCAPS_HDCP_CAPABLE) !=
 		DP_BCAPS_HDCP_CAPABLE) {
 		DPTX_ERROR("DPRX HDCP1x not capable!\n");
 		return;
 	}
 	hdcp1_tx_stack_init(hw_comm, true);
-	hdcp1_tx_hw_gen_an(hw_comm);
-	ret = hdcp1_tx_dpcd_rd_bksv(hw_comm);
+	hdcp1_tx_hw_gen_an(dptx_hdcp14);
+	ret = hdcp1_tx_dpcd_rd_bksv(dptx_hdcp14);
 	if (ret < 0) {
-		queue_delayed_work(hw_comm->dptx_hdcp1x_inst->hdcp_wq,
-			&hw_comm->dptx_hdcp1x_inst->hdcp1x_reauth_work,
+		queue_delayed_work(dptx_hdcp14->hdcp_wq,
+			&dptx_hdcp14->hdcp1x_reauth_work,
 			msecs_to_jiffies(5));
 		return;
 	}
-	ret = hdcp1_tx_a1_bksv_process(hw_comm);
+	ret = hdcp1_tx_a1_bksv_process(dptx_hdcp14);
 	if (ret < 0) {
-		queue_delayed_work(hw_comm->dptx_hdcp1x_inst->hdcp_wq,
-			&hw_comm->dptx_hdcp1x_inst->hdcp1x_reauth_work,
+		queue_delayed_work(dptx_hdcp14->hdcp_wq,
+			&dptx_hdcp14->hdcp1x_reauth_work,
 			msecs_to_jiffies(5));
 		return;
 	}
@@ -676,21 +781,21 @@ static void dptx_hdcp1x_proc(struct dptx_hw_common *hw_comm)
 	/* after bksv written, wait for R0 ready 0->1 trigger */
 	msleep_interruptible(1);
 	intenal_r0_timeout = jiffies +
-		msecs_to_jiffies(hw_comm->dptx_hdcp1x_inst->intenal_r0_timeout_ms);
+		msecs_to_jiffies(dptx_hdcp14->intenal_r0_timeout_ms);
 	while (time_before(jiffies, intenal_r0_timeout)) {
-		internal_r0_ready = hdcp1_tx_hw_read_r0(hw_comm);
+		internal_r0_ready = hdcp1_tx_hw_read_r0(dptx_hdcp14);
 		if (internal_r0_ready)
 			break;
 	}
 	if (!internal_r0_ready) {
 		DPTX_ERROR("DPTX HDCP1x internal r0 not ready\n");
-		queue_delayed_work(hw_comm->dptx_hdcp1x_inst->hdcp_wq,
-			&hw_comm->dptx_hdcp1x_inst->hdcp1x_reauth_work,
+		queue_delayed_work(dptx_hdcp14->hdcp_wq,
+			&dptx_hdcp14->hdcp1x_reauth_work,
 			msecs_to_jiffies(5));
 		return;
 	}
 
-	hdcp1_tx_key_get_aksv(hw_comm);
+	hdcp1_tx_key_get_aksv(dptx_hdcp14);
 	/* DP HDCP1.1 spec chapter 2.2.1:
 	 * After the HDCP Transmitter has written An and Aksv and read
 	 * the receiver's Bksv and the REPEATER bit, it sets the
@@ -699,36 +804,36 @@ static void dptx_hdcp1x_proc(struct dptx_hw_common *hw_comm)
 	 * that the downstream HDCP Repeater supports DPCD Revision
 	 * 1.2 or higher.
 	 */
-	if ((hw_comm->dptx_hdcp1x_inst->bcaps & DP_BCAPS_REPEATER_PRESENT) &&
+	if ((dptx_hdcp14->bcaps & DP_BCAPS_REPEATER_PRESENT) &&
 		dpcd_rev_12) {
-		ret = hdcp1_tx_a1_wr_ainfo_enter(hw_comm);
+		ret = hdcp1_tx_a1_wr_ainfo_enter(dptx_hdcp14);
 		if (ret < 0) {
-			queue_delayed_work(hw_comm->dptx_hdcp1x_inst->hdcp_wq,
-			&hw_comm->dptx_hdcp1x_inst->hdcp1x_reauth_work,
+			queue_delayed_work(dptx_hdcp14->hdcp_wq,
+			&dptx_hdcp14->hdcp1x_reauth_work,
 			msecs_to_jiffies(5));
 			return;
 		}
 	}
-	ret = hdcp1_tx_dpcd_wr_an(hw_comm);
+	ret = hdcp1_tx_dpcd_wr_an(dptx_hdcp14);
 	if (ret < 0) {
-		queue_delayed_work(hw_comm->dptx_hdcp1x_inst->hdcp_wq,
-			&hw_comm->dptx_hdcp1x_inst->hdcp1x_reauth_work,
+		queue_delayed_work(dptx_hdcp14->hdcp_wq,
+			&dptx_hdcp14->hdcp1x_reauth_work,
 			msecs_to_jiffies(5));
 		return;
 	}
 
-	ret = hdcp1_tx_dpcd_wr_aksv(hw_comm);
+	ret = hdcp1_tx_dpcd_wr_aksv(dptx_hdcp14);
 	if (ret < 0) {
-		queue_delayed_work(hw_comm->dptx_hdcp1x_inst->hdcp_wq,
-			&hw_comm->dptx_hdcp1x_inst->hdcp1x_reauth_work,
+		queue_delayed_work(dptx_hdcp14->hdcp_wq,
+			&dptx_hdcp14->hdcp1x_reauth_work,
 			msecs_to_jiffies(5));
 		return;
 	}
 
 	/* wait for R0' ready */
-	queue_delayed_work(hw_comm->dptx_hdcp1x_inst->hdcp_wq,
-		&hw_comm->dptx_hdcp1x_inst->hdcp1x_r0_timeout_work,
-		msecs_to_jiffies(hw_comm->dptx_hdcp1x_inst->rx_r0_timeout_ms));
+	queue_delayed_work(dptx_hdcp14->hdcp_wq,
+		&dptx_hdcp14->hdcp1x_r0_timeout_work,
+		msecs_to_jiffies(dptx_hdcp14->rx_r0_timeout_ms));
 }
 
 static void dptx20_hdcp1x_reauth_whandler(struct work_struct *w)
@@ -743,11 +848,15 @@ static void dptx20_hdcp1x_reauth_whandler(struct work_struct *w)
 	dptx_hdcp1x_inst->auth_result = false;
 	if (!dptx_hdcp1x_inst->hdcp1x_en)
 		return;
+	/* hdcp1x_en already guards re-entry; avoid taking hdcp1x_lock here
+	 * because dptx_hdcp1x_auth_disable cancels this work while holding it.
+	 */
 	DPTX_DEBUG_HDCP("hdcp1x reauth start\n");
 	/* disable encryption */
 	hdcp1_tx_hw_encrypt_enable(dptx_hdcp1x_inst->bind_hw_comm, false);
+	hdcp1_tx_rst_ksv_list(dptx_hdcp1x_inst);
 	/* restart hdcp1x auth */
-	dptx_hdcp1x_proc(dptx_hdcp1x_inst->bind_hw_comm);
+	dptx_hdcp1x_proc(dptx_hdcp1x_inst);
 }
 
 static void dptx20_hdcp1x_r0_whandler(struct work_struct *w)
@@ -788,7 +897,7 @@ static void dptx20_hdcp1x_r0_whandler(struct work_struct *w)
 	}
 	/* read R0' from DP RX and check if match */
 	for (i = 0; i < r0_retry_cnt; i++) {
-		ret = hdcp1_tx_dpcd_rd_r0_prime(dptx_hdcp1x_inst->bind_hw_comm);
+		ret = hdcp1_tx_dpcd_rd_r0_prime(dptx_hdcp1x_inst);
 		if (ret < 0)
 			continue;
 
@@ -826,7 +935,7 @@ static void dptx20_hdcp1x_r0_whandler(struct work_struct *w)
 
 	/* below for hdcp1.x repeater case */
 	if (dptx_hdcp1x_inst->bstatus & DP_BSTATUS_READY) {
-		ret = dptx_hdcp1x_rpt_proc(dptx_hdcp1x_inst->bind_hw_comm);
+		ret = dptx_hdcp1x_rpt_proc(dptx_hdcp1x_inst);
 		if (ret == 0)
 			hdcp1_tx_repeater_auth_done = true;
 		else
@@ -885,9 +994,9 @@ static void dptx20_hdcp1x_r0_timeout_whandler(struct work_struct *w)
 	}
 
 	DPTX_ERROR("DPTX HDCP1X wait r0' ready timeout!\n");
-		queue_delayed_work(dptx_hdcp1x_inst->hdcp_wq,
-			&dptx_hdcp1x_inst->hdcp1x_reauth_work,
-			msecs_to_jiffies(5));
+	queue_delayed_work(dptx_hdcp1x_inst->hdcp_wq,
+		&dptx_hdcp1x_inst->hdcp1x_reauth_work,
+		msecs_to_jiffies(5));
 }
 
 static void dptx20_hdcp1x_ksv_list_whandler(struct work_struct *w)
@@ -914,7 +1023,7 @@ static void dptx20_hdcp1x_ksv_list_whandler(struct work_struct *w)
 		return;
 	}
 	if (dptx_hdcp1x_inst->bstatus & DP_BSTATUS_READY) {
-		ret = dptx_hdcp1x_rpt_proc(dptx_hdcp1x_inst->bind_hw_comm);
+		ret = dptx_hdcp1x_rpt_proc(dptx_hdcp1x_inst);
 		if (ret == 0)
 			dptx_hdcp1x_inst->auth_result = true;
 		else
@@ -936,66 +1045,102 @@ static void dptx20_hdcp1x_ksv_list_timeout_whandler(struct work_struct *w)
 	if (!dptx_hdcp1x_inst->hdcp1x_en)
 		return;
 	DPTX_ERROR("DPTX HDCP1X KSV list timeout!\n");
-		queue_delayed_work(dptx_hdcp1x_inst->hdcp_wq,
-			&dptx_hdcp1x_inst->hdcp1x_reauth_work,
-			msecs_to_jiffies(5));
+	queue_delayed_work(dptx_hdcp1x_inst->hdcp_wq,
+		&dptx_hdcp1x_inst->hdcp1x_reauth_work,
+		msecs_to_jiffies(5));
 }
 
-void dptx_hdcp1x_auth_enable(struct dptx_hw_common *hw_comm)
+void dptx_hdcp1x_auth_enable(struct dptx_hdcp1x *dptx_hdcp14)
 {
-	if (!hw_comm || !hw_comm->dptx_hdcp1x_inst)
+	struct dptx_hw_common *hw_comm = NULL;
+
+	if (!dptx_hdcp14 || !dptx_hdcp14->bind_hw_comm)
 		return;
 
+	hw_comm = dptx_hdcp14->bind_hw_comm;
 	if (!hw_comm->dptx_hw_output_ready) {
 		DPTX_WARNING("dptx output disabled, exit hdcp1x reauth");
 		return;
 	}
-	mutex_lock(&hw_comm->dptx_hdcp1x_inst->hdcp1x_lock);
-	hw_comm->dptx_hdcp1x_inst->hdcp1x_en = true;
-	dptx_hdcp1x_proc(hw_comm);
-	mutex_unlock(&hw_comm->dptx_hdcp1x_inst->hdcp1x_lock);
+	mutex_lock(&dptx_hdcp14->hdcp1x_lock);
+	hdcp1_tx_rst_ksv_list(dptx_hdcp14);
+	dptx_hdcp14->hdcp1x_en = true;
+	dptx_hdcp1x_proc(dptx_hdcp14);
+	mutex_unlock(&dptx_hdcp14->hdcp1x_lock);
 }
 
-void dptx_hdcp1x_auth_disable(struct dptx_hw_common *hw_comm)
+void dptx_hdcp1x_auth_disable(struct dptx_hdcp1x *dptx_hdcp14)
 {
 	u8 max_loops = 3;
+	struct dptx_hw_common *hw_comm;
 
-	if (!hw_comm || !hw_comm->dptx_hdcp1x_inst)
+	if (!dptx_hdcp14 || !dptx_hdcp14->bind_hw_comm)
 		return;
 
-	mutex_lock(&hw_comm->dptx_hdcp1x_inst->hdcp1x_lock);
-	hw_comm->dptx_hdcp1x_inst->hdcp1x_en = false;
+	hw_comm = dptx_hdcp14->bind_hw_comm;
+	mutex_lock(&dptx_hdcp14->hdcp1x_lock);
+	dptx_hdcp14->hdcp1x_en = false;
 	/* double confirm all work canceled */
 	do {
-		cancel_delayed_work_sync(&hw_comm->dptx_hdcp1x_inst->hdcp1x_reauth_work);
-		cancel_delayed_work_sync(&hw_comm->dptx_hdcp1x_inst->hdcp1x_r0_timeout_work);
-		cancel_delayed_work_sync(&hw_comm->dptx_hdcp1x_inst->hdcp1x_ksv_list_timeout_work);
-		cancel_delayed_work_sync(&hw_comm->dptx_hdcp1x_inst->hdcp1x_r0_work);
-		cancel_delayed_work_sync(&hw_comm->dptx_hdcp1x_inst->hdcp1x_ksv_list_work);
+		cancel_delayed_work_sync(&dptx_hdcp14->hdcp1x_reauth_work);
+		cancel_delayed_work_sync(&dptx_hdcp14->hdcp1x_r0_timeout_work);
+		cancel_delayed_work_sync(&dptx_hdcp14->hdcp1x_ksv_list_timeout_work);
+		cancel_delayed_work_sync(&dptx_hdcp14->hdcp1x_r0_work);
+		cancel_delayed_work_sync(&dptx_hdcp14->hdcp1x_ksv_list_work);
 
 		max_loops--;
 	} while (max_loops > 0 &&
-		(delayed_work_pending(&hw_comm->dptx_hdcp1x_inst->hdcp1x_reauth_work) ||
-		delayed_work_pending(&hw_comm->dptx_hdcp1x_inst->hdcp1x_r0_timeout_work) ||
-		delayed_work_pending(&hw_comm->dptx_hdcp1x_inst->hdcp1x_ksv_list_timeout_work) ||
-		delayed_work_pending(&hw_comm->dptx_hdcp1x_inst->hdcp1x_r0_work) ||
-		delayed_work_pending(&hw_comm->dptx_hdcp1x_inst->hdcp1x_ksv_list_work)));
+		(delayed_work_pending(&dptx_hdcp14->hdcp1x_reauth_work) ||
+		delayed_work_pending(&dptx_hdcp14->hdcp1x_r0_timeout_work) ||
+		delayed_work_pending(&dptx_hdcp14->hdcp1x_ksv_list_timeout_work) ||
+		delayed_work_pending(&dptx_hdcp14->hdcp1x_r0_work) ||
+		delayed_work_pending(&dptx_hdcp14->hdcp1x_ksv_list_work)));
 
-	flush_workqueue(hw_comm->dptx_hdcp1x_inst->hdcp_wq);
+	flush_workqueue(dptx_hdcp14->hdcp_wq);
 
 	/* disable encryption */
 	hdcp1_tx_hw_encrypt_enable(hw_comm, false);
 	hdcp1_tx_hw_state_enable(hw_comm, false);
 	/* disable HDCP1.X HW */
 	/* hdcp1_tx_stack_init(hw_comm, false); */
-	hw_comm->dptx_hdcp1x_inst->auth_result = false;
-	mutex_unlock(&hw_comm->dptx_hdcp1x_inst->hdcp1x_lock);
+	dptx_hdcp14->auth_result = false;
+	mutex_unlock(&dptx_hdcp14->hdcp1x_lock);
 }
 
-struct dptx_hdcp1x *dptx20_hdcp1x_init(struct dptx_hw_common *hw_comm)
+void dptx_hdcp1x_cp_irq_handle(void *p_hdcp_data, u8 bstatus)
+{
+	struct dptx_hdcp_priv *p_hdcp = (struct dptx_hdcp_priv *)p_hdcp_data;
+
+	if (!p_hdcp || !p_hdcp->dptx_hdcp1x_inst)
+		return;
+	if (!p_hdcp->dptx_hdcp1x_inst->hdcp1x_en)
+		return;
+
+	p_hdcp->dptx_hdcp1x_inst->bstatus = bstatus;
+
+	if ((bstatus & DP_BSTATUS_LINK_FAILURE) ||
+		(bstatus & DP_BSTATUS_REAUTH_REQ)) {
+		/* Bstatus REAUTH_REQ is only for hdcp repeater */
+		queue_delayed_work(p_hdcp->dptx_hdcp1x_inst->hdcp_wq,
+			&p_hdcp->dptx_hdcp1x_inst->hdcp1x_reauth_work,
+			msecs_to_jiffies(5));
+	} else if (bstatus & DP_BSTATUS_READY) {
+		queue_delayed_work(p_hdcp->dptx_hdcp1x_inst->hdcp_wq,
+			&p_hdcp->dptx_hdcp1x_inst->hdcp1x_ksv_list_work,
+			msecs_to_jiffies(5));
+	} else if (bstatus & DP_BSTATUS_R0_PRIME_READY) {
+		queue_delayed_work(p_hdcp->dptx_hdcp1x_inst->hdcp_wq,
+			&p_hdcp->dptx_hdcp1x_inst->hdcp1x_r0_work,
+			msecs_to_jiffies(5));
+	}
+}
+
+struct dptx_hdcp1x *dptx20_hdcp1x_init(struct hdcptx_common *hdcptx_comm)
 {
 	struct dptx_hdcp1x *dptx_hdcp1x_inst = NULL;
 
+	if (!hdcptx_comm)
+		return NULL;
 	dptx_hdcp1x_inst = kzalloc(sizeof(*dptx_hdcp1x_inst), GFP_KERNEL);
 	if (!dptx_hdcp1x_inst)
 		return NULL;
@@ -1011,7 +1156,7 @@ struct dptx_hdcp1x *dptx20_hdcp1x_init(struct dptx_hw_common *hw_comm)
 		kfree(dptx_hdcp1x_inst);
 		return NULL;
 	}
-	dptx_hdcp1x_inst->bind_hw_comm = hw_comm;
+	dptx_hdcp1x_inst->bind_hw_comm = hdcptx_comm->bind_hw_comm;
 	dptx_hdcp1x_inst->auth_result = false;
 
 	dptx_hdcp1x_inst->rx_r0_timeout_ms = DP1X_R0_TIMEOUT_MS;
@@ -1039,6 +1184,7 @@ struct dptx_hdcp1x *dptx20_hdcp1x_init(struct dptx_hw_common *hw_comm)
 	return dptx_hdcp1x_inst;
 }
 
+/* the caller owns dp_hdcp and must kfree it. */
 void dptx_hdcp1x_uninit(struct dptx_hdcp1x *dptx_hdcp1x_inst)
 {
 	u8 max_loops = 3;
@@ -1060,9 +1206,8 @@ void dptx_hdcp1x_uninit(struct dptx_hdcp1x *dptx_hdcp1x_inst)
 		delayed_work_pending(&dptx_hdcp1x_inst->hdcp1x_ksv_list_work)));
 
 	flush_workqueue(dptx_hdcp1x_inst->hdcp_wq);
-
+	mutex_destroy(&dptx_hdcp1x_inst->hdcp1x_lock);
 	destroy_workqueue(dptx_hdcp1x_inst->hdcp_wq);
 	kfree(dptx_hdcp1x_inst->ksv_lists);
-	kfree(dptx_hdcp1x_inst);
 }
 

@@ -550,11 +550,11 @@ const struct hdmi_timing *hdmitx_mode_match_timing_name(const char *name)
 			break;
 
 		/* check sname first */
-		if (timing->sname && !strncmp(timing->sname, name, strlen(timing->sname)))
+		if (timing->sname && !strcasecmp(timing->sname, name))
 			return timing;
 
 		/* check full name first */
-		if (!strncmp(timing->name, name, strlen(timing->name)))
+		if (timing->name && !strcasecmp(timing->name, name))
 			return timing;
 
 		i++;

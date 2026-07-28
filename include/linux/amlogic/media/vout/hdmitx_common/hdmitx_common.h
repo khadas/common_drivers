@@ -398,6 +398,8 @@ struct hdmitx_common {
 	int clk_source_idx;
 	/*soc limitation config*/
 	u32 res_1080p;
+
+	u32 vesa_mode_en;
 	/* efuse ctrl state
 	 * 1 disable the function
 	 * 0 dont disable the function

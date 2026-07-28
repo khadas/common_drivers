@@ -1453,7 +1453,7 @@ static ssize_t crtc_mode_store(struct file *filp, struct kobject *kobj,
 
 		if (num_modes) {
 			list_for_each_entry(mode, &connector->modes, head) {
-				if (!strcmp(mode->name, mode_name)) {
+				if (!strcasecmp(mode->name, mode_name)) {
 					found = 1;
 					break;
 				}

@@ -1213,12 +1213,14 @@ static int hdmitx_validate_mode(struct hdmitx_hw_common *tx_hw, u32 vic, u32 max
 {
 	int ret = 0;
 	const struct hdmi_timing *timing;
+	struct hdmitx21_dev *hdev;
 
 	if (!tx_hw || !tx_hw->chip_data)
 		return -EINVAL;
+	hdev = container_of(tx_hw, struct hdmitx21_dev, hw_comm);
 
-	/*hdmitx21 VESA mode is not supported yet*/
-	if (vic == HDMI_0_UNKNOWN || vic > HDMI_CEA_VIC_END)
+	if (vic == HDMI_0_UNKNOWN ||
+		(vic > HDMI_CEA_VIC_END && !hdev->tx_comm.vesa_mode_en))
 		return -EINVAL;
 
 	timing = hdmitx_mode_vic_to_hdmi_timing(vic);

@@ -750,7 +750,7 @@ static void am_meson_load_logo(struct drm_device *dev,
 
 		if (num_modes) {
 			list_for_each_entry(mode, &connector->modes, head) {
-				if (!strcmp(mode->name, meson_fb->logo->outputmode)) {
+				if (!strcasecmp(mode->name, meson_fb->logo->outputmode)) {
 					found = 1;
 					break;
 				}

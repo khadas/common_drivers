@@ -322,6 +322,10 @@ static void meson_hdmitx_add_alter_mode(struct drm_connector *connector,
 	struct drm_device *dev = connector->dev;
 	int vrefresh;
 
+	/* Alternate clocks are defined only for CEA VICs. */
+	if (vic == HDMI_0_UNKNOWN || vic >= HDMI_CEA_VIC_END)
+		return;
+
 	clock1 = mode->clock;
 	clock2 = cea_mode_alternate_clock(mode);
 

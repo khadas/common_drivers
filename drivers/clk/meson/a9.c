@@ -6247,6 +6247,64 @@ static struct syscore_ops meson_a9_syscore_ops = {
 	.resume		= meson_a9_syscore_resume,
 };
 
+static const char * const a9_scmi_clk_name[] = {"gp1_pll", "gp2_pll"};
+static unsigned long a9_scmi_clk_saved_rate[ARRAY_SIZE(a9_scmi_clk_name)];
+
+static int a9_clk_freeze(struct device *dev)
+{
+	struct clk *scmi_clk;
+	int i;
+
+	/*
+	 * scmi clk does not provide save_context/restore_context ops,
+	 * so saved scmi clk rate at freeze and set it back at restore.
+	 */
+	for (i = 0; i < ARRAY_SIZE(a9_scmi_clk_name); ++i) {
+		scmi_clk = devm_clk_get(dev, a9_scmi_clk_name[i]);
+		if (IS_ERR(scmi_clk))
+			return PTR_ERR(scmi_clk);
+		a9_scmi_clk_saved_rate[i] = clk_get_rate(scmi_clk);
+		devm_clk_put(dev, scmi_clk);
+	}
+
+	return 0;
+}
+
+static int a9_clk_restore(struct device *dev)
+{
+	struct clk *scmi_clk;
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(a9_scmi_clk_name); ++i) {
+		scmi_clk = devm_clk_get(dev, a9_scmi_clk_name[i]);
+		if (IS_ERR(scmi_clk))
+			return PTR_ERR(scmi_clk);
+		/*
+		 * CLK_SET_RATE_NOCACHE flag does not take effect when
+		 * clk_set_rate(), setting rate will be compared with the cached
+		 * rate, actual rate cannot be setted. before setting rate,
+		 * using clk_get_rate() to recalculate the scmi clk rate and
+		 * update the cache.
+		 */
+		clk_get_rate(scmi_clk);
+		clk_set_rate(scmi_clk, a9_scmi_clk_saved_rate[i]);
+		devm_clk_put(dev, scmi_clk);
+	}
+
+	return 0;
+}
+
+/*
+ * scmi clk rate needs to be saved using clk_get_rate(), but interrupts are
+ * enabled when the scmi clk rate is fetched, and syscore_suspend() is called
+ * when interrupts are turned off, so scmi clk needs to be placed in
+ * freeze_noirq to save state.
+ */
+const struct dev_pm_ops a9_clk_pm_ops = {
+	.freeze_noirq   = a9_clk_freeze,
+	.restore_noirq  = a9_clk_restore,
+};
+
 static int meson_a9_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -6338,6 +6396,7 @@ static struct platform_driver a9_driver = {
 	.driver			= {
 		.name		= "a9-clkc",
 		.of_match_table	= clkc_match_table,
+		.pm		= &a9_clk_pm_ops,
 	},
 };
 

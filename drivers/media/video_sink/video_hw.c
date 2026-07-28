@@ -8477,6 +8477,7 @@ static void vdx_clip_setting_c5(u8 layer_id, struct clip_setting_s *setting)
 static void vdx_clip_setting(u8 layer_id, struct clip_setting_s *setting, bool use_vcbus)
 {
 	u32 misc_off;
+	u32 vdx_clip_misc0, vdx_clip_misc1;
 	u8 vpp_index = 0;
 	struct video_layer_s *layer;
 
@@ -8489,17 +8490,24 @@ static void vdx_clip_setting(u8 layer_id, struct clip_setting_s *setting, bool u
 	switch (layer_id) {
 	case 0:
 		misc_off = setting->misc_reg_offt;
+		if (vd1_vd2_mux) {
+			vdx_clip_misc0 = VPP_VD2_CLIP_MISC0;
+			vdx_clip_misc1 = VPP_VD2_CLIP_MISC1;
+		} else {
+			vdx_clip_misc0 = VPP_VD1_CLIP_MISC0;
+			vdx_clip_misc1 = VPP_VD1_CLIP_MISC1;
+		}
 		if (use_vcbus) {
-			WRITE_VCBUS_REG(VPP_VD1_CLIP_MISC0 + misc_off,
+			WRITE_VCBUS_REG(vdx_clip_misc0 + misc_off,
 					setting->clip_max);
-			WRITE_VCBUS_REG(VPP_VD1_CLIP_MISC1 + misc_off,
+			WRITE_VCBUS_REG(vdx_clip_misc1 + misc_off,
 					setting->clip_min);
 		}
 		cur_dev->rdma_func[vpp_index].rdma_wr
-			(VPP_VD1_CLIP_MISC0 + misc_off,
+			(vdx_clip_misc0 + misc_off,
 			setting->clip_max);
 		cur_dev->rdma_func[vpp_index].rdma_wr
-			(VPP_VD1_CLIP_MISC1 + misc_off,
+			(vdx_clip_misc1 + misc_off,
 			setting->clip_min);
 		break;
 	case 1:
@@ -11037,8 +11045,13 @@ static inline void vdx_test_pattern_output(u32 index, u32 on, u32 color)
 
 	switch (index) {
 	case 0:
-		vdx_clip_misc0 = viu_misc_reg.vd1_clip_misc0;
-		vdx_clip_misc1 = viu_misc_reg.vd1_clip_misc1;
+		if (vd1_vd2_mux) {
+			vdx_clip_misc0 = viu_misc_reg.vd2_clip_misc0;
+			vdx_clip_misc1 = viu_misc_reg.vd2_clip_misc1;
+		} else {
+			vdx_clip_misc0 = viu_misc_reg.vd1_clip_misc0;
+			vdx_clip_misc1 = viu_misc_reg.vd1_clip_misc1;
+		}
 		break;
 	case 1:
 		vdx_clip_misc0 = viu_misc_reg.vd2_clip_misc0;
@@ -12486,16 +12499,6 @@ void vpp_blend_update(const struct vinfo_s *vinfo, u8 vpp_index)
 
 	if (!vinfo)
 		return;
-	if (cur_dev->display_module != C3_DISPLAY_MODULE) {
-		if (vd1_vd2_mux) {
-			vd_clip_setting(vpp_index, 1, &vd_layer[0].clip_setting, false);
-		} else {
-			vd_clip_setting(vpp_index, 0, &vd_layer[0].clip_setting, false);
-			vd_clip_setting(vpp_index, 1, &vd_layer[1].clip_setting, false);
-		}
-		if (cur_dev->max_vd_layers == 3)
-			vd_clip_setting(vpp_index, 2, &vd_layer[2].clip_setting, false);
-	}
 
 	if (cur_dev->display_module == C3_DISPLAY_MODULE) {
 		vpp_blend_update_c3(vinfo);

@@ -21,6 +21,7 @@ $(MEDIA_MODULE_NAME)-$(CONFIG_AMLOGIC_HDMITX21_MODERN) += vout/meson_tx_connecto
 ifndef CONFIG_AMLOGIC_ZAPPER_CUT
 $(MEDIA_MODULE_NAME)-$(CONFIG_AMLOGIC_HDMITX21_MODERN) += vout/meson_tx_connector/hdmitx/tx21/hdmitx_hw_s5.o
 $(MEDIA_MODULE_NAME)-$(CONFIG_AMLOGIC_HDMITX21_MODERN) += vout/meson_tx_connector/hdmitx/tx21/hdmitx_hw_s7.o
+$(MEDIA_MODULE_NAME)-$(CONFIG_AMLOGIC_HDMITX21_MODERN) += vout/meson_tx_connector/hdmitx/tx21/hdmitx_hw_a9.o
 endif
 $(MEDIA_MODULE_NAME)-$(CONFIG_AMLOGIC_HDMITX21_MODERN) += vout/meson_tx_connector/hdmitx/tx21/hdmitx_hw_s1a.o
 $(MEDIA_MODULE_NAME)-$(CONFIG_AMLOGIC_HDMITX21_MODERN) += vout/meson_tx_connector/hdmitx/tx21/hdmitx_hw_s7.o

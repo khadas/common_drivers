@@ -1341,7 +1341,7 @@ void dpss_get_motion(unsigned int *mot)
 
 	pfw_data = (struct dpss_frc_fw_data_s *)dpss_get_fw_data();
 	if (pfw_data && mot) {
-		for (i = 0; i <= 12; i++)
+		for (i = 0; i <= 19; i++)
 			mot[i] = pfw_data->reg_val[i].val;
 	}
 }

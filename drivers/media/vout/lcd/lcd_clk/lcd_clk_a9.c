@@ -440,6 +440,8 @@ static void lcd_clk_disable(struct aml_lcd_drv_s *pdrv)
 	/* close vclk2_div gate: [4:0] */
 	lcd_clk_setb(reg_vid_clk_ctrl, 0, 0, 5);
 	lcd_clk_setb(reg_vid_clk_ctrl, 0, VCLK2_EN, 1);
+
+	lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_TCON_PLL0_CNTL0_A9 + offset, 0, 28, 3);
 }
 
 static int lcd_clk_reg_dump_a9(struct aml_lcd_drv_s *pdrv, char *buf, int offset)

@@ -18,6 +18,7 @@
 #define PHY_DEF_ODT  0x0
 #define PHY_DEF_BIAS 0x10
 static unsigned int cali_bias, cali_odt;
+static struct lcd_phy_ctrl_s *phy_ctrl_p;
 static u32 chctrl_reg[] = {
 	ANACTRL_DIF_PHY_CNTL1_A9, ANACTRL_DIF_PHY_CNTL2_A9,
 	ANACTRL_DIF_PHY_CNTL3_A9, ANACTRL_DIF_PHY_CNTL4_A9,
@@ -218,6 +219,47 @@ static void lcd_phy_ch_set(struct aml_lcd_drv_s *pdrv)
 	}
 }
 
+static void lcd_phy_disable(struct aml_lcd_drv_s *pdrv)
+{
+	struct phy_config_s *phy_cfg = &pdrv->curr_dev->dev_cfg.phy_cfg;
+	unsigned char i, bit;
+	unsigned char dsi_2p = 0;
+
+	if (pdrv->curr_dev->dev_cfg.basic.lcd_type == LCD_MIPI)
+		dsi_2p = pdrv->curr_dev->dev_cfg.control.mipi_cfg.multi_port_cfg & BIT(0) ? 1 : 0;
+	for (i = 0; i < phy_cfg->lane_num; i++) {
+		bit = pdrv->index ? 16 : 0;
+		if (i >= CH_NUM_EACH_GROUP)
+			bit = 16;
+		lcd_vx1_lvds_ctrl_setb(pdrv, chctrl_reg[i], 0, bit, 16);
+	}
+
+	if (pdrv->index) {
+		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL6_A9, 0, 16, 16);
+		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL7_A9, 0, 16, 16);
+		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL8_A9, 0, 16, 16);
+		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 0, 20, 4);
+	} else {
+		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL6_A9, 0, 0, 16);
+		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL7_A9, 0, 0, 16);
+		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL8_A9, 0, 0, 16);
+		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 0, 16, 4);
+	}
+	if (phy_cfg->lane_num > CH_NUM_EACH_GROUP) {
+		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL6_A9, 0, 16, 16);
+		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL7_A9, 0, 16, 16);
+		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL8_A9, 0, 16, 16);
+		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 0, 20, 4);
+	}
+	if (dsi_2p)
+		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 0, 20, 4);
+
+	if (!phy_ctrl_p->lane_lock_total) {
+		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 0, 0, 16);
+		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 0, 25, 1);
+	}
+}
+
 static void lcd_lvds_phy_set(struct aml_lcd_drv_s *pdrv, int status)
 {
 	unsigned int common0 = 0;
@@ -225,11 +267,14 @@ static void lcd_lvds_phy_set(struct aml_lcd_drv_s *pdrv, int status)
 	unsigned int common2 = 0x4026;
 	unsigned int bias_common = 0xe450;
 
-	lcd_phy_common_update(pdrv, common0, common1, common2);
-	lcd_phy_bias_common_update(pdrv, bias_common);
-	lcd_phy_serializer_common_update(pdrv);
-
-	lcd_phy_ch_set(pdrv);
+	if (status == LCD_PHY_ON) {
+		lcd_phy_common_update(pdrv, common0, common1, common2);
+		lcd_phy_bias_common_update(pdrv, bias_common);
+		lcd_phy_serializer_common_update(pdrv);
+		lcd_phy_ch_set(pdrv);
+	} else if (status == LCD_PHY_OFF) {
+		lcd_phy_disable(pdrv);
+	}
 }
 
 static void lcd_vx1_phy_set(struct aml_lcd_drv_s *pdrv, int status)
@@ -239,11 +284,14 @@ static void lcd_vx1_phy_set(struct aml_lcd_drv_s *pdrv, int status)
 	unsigned int common2 = 0x4000;
 	unsigned int bias_common = 0xe050;
 
-	lcd_phy_common_update(pdrv, common0, common1, common2);
-	lcd_phy_bias_common_update(pdrv, bias_common);
-	lcd_phy_serializer_common_update(pdrv);
-
-	lcd_phy_ch_set(pdrv);
+	if (status == LCD_PHY_ON) {
+		lcd_phy_common_update(pdrv, common0, common1, common2);
+		lcd_phy_bias_common_update(pdrv, bias_common);
+		lcd_phy_serializer_common_update(pdrv);
+		lcd_phy_ch_set(pdrv);
+	} else if (status == LCD_PHY_OFF) {
+		lcd_phy_disable(pdrv);
+	}
 }
 
 #define DSI_VCM_SETTING 0x4
@@ -286,44 +334,51 @@ static void lcd_mipi_phy_set(struct aml_lcd_drv_s *pdrv, int status)
 	unsigned char i;
 	unsigned char dsi_2p;
 
-	dsi_2p = pdrv->curr_dev->dev_cfg.control.mipi_cfg.multi_port_cfg & BIT(0) ? 1 : 0;
-	chctrl = (1 << 13) | // channel enable signal
-		((0x4 & 0x7) << 10) | // vml adjust the number of Slicers manually;
-		((DSI_VCM_SETTING & 0x7) << 7) | //vcm
-		((DSI_PREEM_SETTING & 0x7) << 4) | //lvds pre_emphasis control bite;
-		(DSI_CURRENT_SETTING & 0xf << 0); //lvds main &post current control bite;
+	if (status == LCD_PHY_OFF) {
+		lcd_phy_disable(pdrv);
+		return;
+	} else if (status == LCD_PHY_ON) {
+		dsi_2p = pdrv->curr_dev->dev_cfg.control.mipi_cfg.multi_port_cfg & BIT(0) ? 1 : 0;
+		chctrl = (1 << 13) | // channel enable signal
+			((0x4 & 0x7) << 10) | // vml adjust the number of Slicers manually;
+			((DSI_VCM_SETTING & 0x7) << 7) | //vcm
+			((DSI_PREEM_SETTING & 0x7) << 4) | //lvds pre_emphasis control bite;
+			(DSI_CURRENT_SETTING & 0xf << 0); //lvds main &post current control bite;
 
-	if (pdrv->index == 0) {
-		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL6_A9, common0, 0, 16);
-		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL7_A9, common1, 0, 16);
-		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL8_A9, common2, 0, 16);
+		if (pdrv->index == 0) {
+			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL6_A9, common0, 0, 16);
+			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL7_A9, common1, 0, 16);
+			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL8_A9, common2, 0, 16);
 
-		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 0x1, 16, 1);
-		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 1, 18, 2);
+			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 0x1, 16, 1);
+			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 1, 18, 2);
 
-		for (i = 0; i < 5; i++)
-			lcd_vx1_lvds_ctrl_setb(pdrv, chctrl_reg[i],
-						chctrl | (((i == 2) ? 1 : 0) << 14), 0, 16);
+			for (i = 0; i < 5; i++)
+				lcd_vx1_lvds_ctrl_setb(pdrv, chctrl_reg[i],
+							chctrl | (((i == 2) ? 1 : 0) << 14), 0, 16);
+		}
+		if (pdrv->index == 1 || dsi_2p) {
+			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL6_A9, common0, 16, 16);
+			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL7_A9, common1, 16, 16);
+			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL8_A9, common2, 16, 16);
+
+			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 0x1, 20, 1);
+			// mode set
+			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 1, 22, 2);
+
+			if (pdrv->index == 1)
+				lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 3, 24, 2);
+			else // dsi_2p
+				lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 2, 24, 2);
+
+			for (i = 0; i < 5; i++)
+				lcd_vx1_lvds_ctrl_setb(pdrv, chctrl_reg[i],
+							chctrl | (((i == 2) ? 1 : 0) << 14),
+							16, 16);
+		}
+
+		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, bias_common, 0, 16);
 	}
-	if (pdrv->index == 1 || dsi_2p) {
-		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL6_A9, common0, 16, 16);
-		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL7_A9, common1, 16, 16);
-		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL8_A9, common2, 16, 16);
-
-		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 0x1, 20, 1);
-		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 1, 22, 2); // mode set
-
-		if (pdrv->index == 1)
-			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 3, 24, 2);
-		else // dsi_2p
-			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 2, 24, 2);
-
-		for (i = 0; i < 5; i++)
-			lcd_vx1_lvds_ctrl_setb(pdrv, chctrl_reg[i],
-						chctrl | (((i == 2) ? 1 : 0) << 14), 16, 16);
-	}
-
-	lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, bias_common, 0, 16);
 }
 
 static unsigned int lcd_phy_preem_level_to_val_a9(struct aml_lcd_drv_s *pdrv,
@@ -382,6 +437,7 @@ struct lcd_phy_ctrl_s *lcd_phy_config_init_a9(struct lcd_data_s *pdata)
 {
 	cali_odt = lcd_phy_get_def_odt();
 	cali_bias = lcd_phy_get_def_bias();
+	phy_ctrl_p = &lcd_phy_ctrl_a9;
 
 	return &lcd_phy_ctrl_a9;
 }

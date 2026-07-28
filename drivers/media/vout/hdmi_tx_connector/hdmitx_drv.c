@@ -425,6 +425,13 @@ static int amhdmitx_get_dt_info(struct platform_device *pdev, struct hdmitx_comm
 			tx_comm->hdcptx_comm.hdcp_rpt_en = val;
 		else
 			tx_comm->hdcptx_comm.hdcp_rpt_en = 0;
+		ret = of_property_read_u32(pdev->dev.of_node, "vesa_mode_en",
+					   &tx_comm->vesa_mode_en);
+		if (ret)
+			tx_comm->vesa_mode_en = 0;
+		else
+			tx_comm->vesa_mode_en = !!tx_comm->vesa_mode_en;
+		HDMITX_INFO("vesa_mode_en: %d\n", tx_comm->vesa_mode_en);
 		/* Get repeater_tx information */
 		ret = of_property_read_u32(pdev->dev.of_node,
 					   "hdmi_repeater", &val);

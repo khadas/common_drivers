@@ -367,7 +367,7 @@ ddk_module(
                 "vout/meson_tx_connector/dptx/dp20/dptx_hw_audio.c",
                 "vout/meson_tx_connector/dptx/dp20/dptx_hdcp.c",
                 "vout/meson_tx_connector/dptx/dp20/dptx_hdcp_hw.c",
-                "vout/meson_tx_connector/dptx/dp20/dptx_hdcp22_interrupts.c",
+                "vout/meson_tx_connector/dptx/dp20/dptx_hdcp2x.c",
                 "vout/meson_tx_connector/dptx/dp20/dptx_hdcp1x.c",
                 "vout/meson_tx_connector/dptx/dp20/dptx20_dump.c",
             ],

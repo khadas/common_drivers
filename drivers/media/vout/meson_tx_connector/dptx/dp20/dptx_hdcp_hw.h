@@ -50,10 +50,44 @@
 //   HDCP2 CORE
 // ------------------------------------------------------------
 #define DP_CP2TX_CTRL_0_IVCTX           0x1800
+#define BIT_CP2TX_CTRL_0_RI_STRICT_MSG_CHK BIT(7)
+#define BIT_CP2TX_CTRL_0_RI_IGNORE_HPD BIT(6)
+#define BIT_CP2TX_CTRL_0_RI_KEEP_NSTRDKM BIT(5)
+#define BIT_CP2TX_CTRL_0_RI_KEEP_KM_ON_HFAIL BIT(4)
+#define BIT_CP2TX_CTRL_0_RI_WAIT_FIRST_V BIT(3)
+#define BIT_CP2TX_CTRL_0_RI_SMNG_AUTO BIT(2)
+#define BIT_CP2TX_CTRL_0_RI_DDC_SCL_RST_AUTO BIT(1)
+#define BIT_CP2TX_CTRL_0_RI_DDC_SCL_RST_MAN BIT(0)
+
 #define DP_CP2TX_CTRL_1_IVCTX           0x1801
 #define DP_CP2TX_CTRL_2_IVCTX           0x1802
+#define BIT_CP2TX_CTRL_2_RI_SEQNUMM_AUTO BIT(5)
+#define BIT_CP2TX_CTRL_2_RI_CHK_SEQNUMV BIT(4)
+#define BIT_CP2TX_CTRL_2_RI_CHK_RPT_EXCEED_FLAG BIT(3)
+#define BIT_CP2TX_CTRL_2_RI_CUPD_HW BIT(2)
+#define BIT_CP2TX_CTRL_2_RI_CUPD_START BIT(1)
+#define BIT_CP2TX_CTRL_2_RI_CUPD_DONE BIT(0)
+
 #define DP_CP2TX_INTR0_IVCTX            0x1803
+#define BIT_CP2TX_INTR0_POLL_INTERVAL BIT(7)
+#define BIT_CP2TX_INTR0_REAUTH_REQ BIT(6)
+#define BIT_CP2TX_INTR0_CCHK_FAIL BIT(5)
+#define BIT_CP2TX_INTR0_CCHK_DONE BIT(4)
+#define BIT_CP2TX_INTR0_HASH_FAIL BIT(3)
+#define BIT_CP2TX_INTR0_RPT_READY_CHANGE BIT(2)
+#define BIT_CP2TX_INTR0_AUTH_FAIL BIT(1)
+#define BIT_CP2TX_INTR0_AUTH_DONE BIT(0)
+
 #define DP_CP2TX_INTR1_IVCTX            0x1804
+#define BIT_CP2TX_INTR1_RO_GP3 BIT(7)
+#define BIT_CP2TX_INTR1_RO_CERT_SENT_RCVD BIT(6)
+#define BIT_CP2TX_INTR1_RO_RPT_SMNG_XFER_DONE BIT(5)
+#define BIT_CP2TX_INTR1_RO_RPT_RCVID_XFER_DONE BIT(4)
+#define BIT_CP2TX_INTR1_RO_SKE_SENT_RCVD BIT(3)
+#define BIT_CP2TX_INTR1_RO_AKE_SEND_RVCD BIT(2)
+#define BIT_CP2TX_INTR1_RPT_SMNG_CHANGED BIT(1)
+#define BIT_CP2TX_INTR1_RPT_RCVID_CHANGED BIT(0)
+
 #define DP_CP2TX_INTR2_IVCTX            0x1805
 #define DP_CP2TX_INTR3_IVCTX            0x1806
 #define DP_CP2TX_INTR0_MASK_IVCTX       0x1807
@@ -64,6 +98,12 @@
 #define DP_CP2TX_AUTH_STAT_IVCTX        0x180c
 #define DP_CP2TX_STATE_IVCTX            0x180d
 #define DP_CP2TX_GEN_STATUS_IVCTX       0x180e
+#define BIT_CP2TX_GEN_STATUS_RO_SKE_DONE BIT(4)
+#define BIT_CP2TX_GEN_STATUS_RO_RPT_READY BIT(3)
+#define BIT_CP2TX_GEN_STATUS_RO_REPEATER BIT(2)
+#define BIT_CP2TX_GEN_STATUS_RO_HPD BIT(1)
+#define BIT_CP2TX_GEN_STATUS_RO_PRG_SEL BIT(0)
+
 #define DP_CP2TX_ROSC_BIST_IVCTX        0x180f
 #define DP_CP2TX_TP0_IVCTX              0x1810
 #define DP_CP2TX_TP1_IVCTX              0x1811
@@ -113,6 +153,12 @@
 #define DP_CP2TX_IPT_CTR_15to8_IVCTX    0x183d
 #define DP_CP2TX_AESCTL_IVCTX           0x183e
 #define DP_CP2TX_TX_CTRL_0_IVCTX        0x1870
+#define BIT_CP2TX_TX_CTRL_0_RI_RPT_SMNG_WR_START BIT(4)
+#define BIT_CP2TX_TX_CTRL_0_RI_RPT_SMNG_WR BIT(3)
+#define BIT_CP2TX_TX_CTRL_0_RI_RPT_SMNG_XFER_START BIT(2)
+#define BIT_CP2TX_TX_CTRL_0_RI_RPT_RCVID_RD_START BIT(1)
+#define BIT_CP2TX_TX_CTRL_0_RI_RPT_RCVID_RD BIT(0)
+
 #define DP_CP2TX_TX_STATUS_IVCTX        0x1871
 #define DP_CP2TX_TX_RPT_SMNG_IN_IVCTX   0x1872
 #define DP_CP2TX_RPT_RCVID_OUT_IVCTX    0x1873
@@ -211,67 +257,200 @@ struct dptx_intr {
 struct hdcp_csm_t;
 struct intr_t;
 
-/* for dptx20 hdcp2.2 SW data */
-int dptx20_hdcp22_stack_init(struct dptx_hw_common *hw_comm);
-void dptx_hdcp2x_enable(struct dptx_hw_common *tx_comm);
-void dptx_hdcp2x_rpt_process(struct dptx_hw_common *tx_comm);
-void dptx20_hdcp2x_reauth(void *para);
-void dptx_hdcp2x_rpt_smg_hash_fail_process(void *para);
-void dptx_hdcp2x_disable(struct dptx_hw_common *hw_comm);
-void dptx_hdcp2_send_fifo_intr_handler(struct dptx_hw_common *tx_comm);
-/* for hdcp22 core private instance(TODO common for HDMI/DP later) */
-void *dptx20_hdcp2x_init(void *hdcp_data);
-int dptx_hdcp2_msg_read_rx_caps(struct dptx_hw_common *tx_comm);
+struct hdcp2x_csm {
+	/* seq_num_m value, hdcp2x use only */
+	u32 seq_num_m;
+	/* streamid_type */
+	u16 streamid_type;
+};
 
-u8 dptx_hdcptx1_ds_cap_status_get(struct dptx_hw_common *hw_comm);
-void dptx_hdcptx1_ds_bksv_read(struct hdcptx_common *hdcptx_comm, u8 *p_bksv, u8 b);
-void dptx_hdcptx1_protection_enable(struct dptx_hw_common *hw_comm, bool en);
-bool dptx_hdcptx1_ds_rptr_capability(struct dptx_hw_common *hw_comm);
-void dptx_hdcptx1_auth_start(void);
-void dptx_hdcptx1_encryption_update(struct dptx_hw_common *hw_comm, bool en);
-bool dptx_hdcptx1_load_key(void);
-void dptx_hdcptx1_bstatus_get(struct dptx_hw_common *hw_comm, u8 *p_ds_bstatus);
-void dptx_hdcptx1_get_ds_ksvlists(struct dptx_hw_common *hw_comm, u8 **p_ksv, u8 count);
-void dptx_hdcp14_loadkey_pre(struct hdcptx_common *hdcptx_comm);
+/* for hdcp2x */
+struct dptx_hdcp2x {
+	/* dptx hdcp hw relate */
+	/* 8051 send fifo except for smg and rpt_send_ack msg */
+	u8 snd_fifo[MAX_FIFO_SIZE];
+	/* 8051 send fifo specially for stream management msg */
+	u8 snd_fifo_smg[MAX_FIFO_SIZE];
+	/* 8051 send fifo specially for rpt_send_ack msg */
+	u8 rpt_send_ack_fifo[MAX_FIFO_SIZE];
+	u32 snd_fifo_len;
+	u32 smg_fifo_len;
+	u32 rpt_send_ack_fifo_len;
 
+	/* dptx hdcp spec related */
+	u8 rxstatus;
+	/*
+	 * bit[23:16] version
+	 * bit[1]     hdcp_capable
+	 * bit[0]     repeater
+	 * per chapter2.15 of DP HDCP2.3 spec, DPCD address of HDCP is in big-endian,
+	 * so rxcap[0] store Version, rxcap[2] store hdcp_capable & repeater
+	 */
+	u8 rxcap[RX_CAPS_LEN];
+	/*
+	 * bit[23:16] version, must set to 0x2
+	 * bit[15:0]  reserved as 0
+	 */
+	u32 tx_cap;
+
+	u8 rx_info[RX_INFO_SIZE];
+	u32 rcv_list_len;
+	u8 receiver_id_list[RCVID_LIST_SIZE];
+	u8 stream_ready[STREAM_READY_SIZE];
+	u8 ake_send_cert_fifo[AKE_SEND_CERT_FIFO];
+	u8 h_prime_fifo[H_PRIME_SIZE];
+	u8 ekhkm_fifo[EKHKM_SIZE];
+	u8 l_prime_fifo[L_PRIME_SIZE];
+
+	/* for irq */
+	struct completion send_fifo_completion;
+	struct completion send_smg_fifo_completion;
+	struct completion pairing_available_completion;
+	struct completion h_available_completion;
+	struct completion ready_completion;
+
+	/* for debug: delay after send ake_init and before read ake_send_cert;
+	 * no delay by default
+	 */
+	u32 ake_init_delay_ms;
+	/* true: set hdcp type after SKE_Send_EKS per CTS spec 1a-01-05
+	 * false: set hdcp type after ake_init;
+	 */
+	bool type_pos_after_ske;
+	/* refer to DP hdcp2.3 spec Figure 3-3 */
+	u8 hdcp_type;
+	/* hdcp encryption delay after auth done, per DP hdcp2.3 spec chapter2.4:
+	 * HDCP Encryption may be enabled 200 ms after the transmission
+	 * of the encrypted Session Key and Type value to the HDCP Receiver
+	 * and at no time prior
+	 */
+	u32 hdcp_enc_delay_ms;
+	bool hdcp_skip_enc;
+	/* enable SW handler for 8051 hdcp22 interrupts */
+	bool enable_8051_intr_handle;
+	/* for debug only: ignore hdcp2x link integrity failure cp_irq */
+	bool ignore_link_integrity;
+	/* parameters for repeater content stream management */
+	struct hdcp2x_csm csm_msg;
+	struct delayed_work hdcp22_reauth_work;
+	struct delayed_work hdcp22_rpt_work;
+	struct dptx_hw_common *bind_hw_comm;
+};
+
+/* hdcp tx 1.x structure */
+struct dptx_hdcp1x {
+	/* key selection vector */
+	u8 aksv[5];
+	/* 64-bit pseudo-random number */
+	u8 an[8];
+	/* 56-bit value generated from bksv */
+	/* u64 km; */
+	/* receiver key selection vector (read from dpcd) */
+	u8 bksv[5];
+	/* M0 value (calculated with Ks and r0) */
+	/* u64 m0; */
+	/* HDCP status register (read from dpcd) */
+	u8 bstatus;
+	/* HDCP binfo register (read from dpcd) */
+	u16 binfo;
+	/* HDCP ainfo register */
+	u8 ainfo;
+	/* HDCP capabilities (read from dpcd) */
+	u8 bcaps;
+	/* r0 value, generated from km and the cipher block */
+	u32 r0;
+	/* r0-prime value (read from dpcd) */
+	u16 r0_prime;
+	/* device service IRQ */
+	/* u8 dev_svc_irq; */
+	/* ksv list head */
+	u8 *ksv_lists;
+	/* ksv list current position pointer */
+	u8 *ksv_next;
+	u8 blk_v[20];
+	u8 blk_v_prime[20];
+
+	/* timeout period for HW to create r0 */
+	unsigned long intenal_r0_timeout_ms;
+	/* timeout period for DPRX to trigger CP_IRQ and r0' available */
+	u32 rx_r0_timeout_ms;
+	/* for hdcp1.x repeater, READY for ksv list and V' */
+	unsigned long rpt_ksv_list_rdy_timeout_ms;
+	/* timeout period for HW to calculate SHA */
+	unsigned long internal_sha_timeout_ms;
+
+	/* hdcp1x enable/disable lock */
+	struct mutex hdcp1x_lock;
+	bool hdcp1x_en;
+	/* for hdcp1.x work */
+	struct workqueue_struct *hdcp_wq;
+	struct delayed_work hdcp1x_reauth_work;
+	/* r0' read/check process */
+	struct delayed_work hdcp1x_r0_work;
+	/* wait r0' CP_IRQ timeout handler */
+	struct delayed_work hdcp1x_r0_timeout_work;
+	/* KSV list/V' read/check handler */
+	struct delayed_work hdcp1x_ksv_list_work;
+	/* wait KSV_list READY CP_IRQ timeout handler */
+	struct delayed_work hdcp1x_ksv_list_timeout_work;
+	bool auth_result;
+
+	struct dptx_hw_common *bind_hw_comm;
+};
+
+/* hw21 core private hdcp struct */
+struct dptx_hdcp_priv {
+	bool hdcptx_enabled;
+	enum hdcptx_start_type_t hdcptx_start_type;
+
+	/* hdcp stop & start should be mutexed */
+	struct mutex hdcptx_auth_mutex;
+	struct hdcptx_common *bind_hdcptx_comm;
+
+	/* for dptx20 private task manager */
+	struct tx_task_manager *task_mgr;
+
+	struct dptx_hdcp2x *dptx_hdcp22_inst;
+	struct dptx_hdcp1x *dptx_hdcp1x_inst;
+};
+
+/* dptx hdcp2x SW functions */
+void dptx_hdcp2x_enable(struct dptx_hdcp2x *dp_hdcp22);
+void dptx_hdcp2x_disable(struct dptx_hdcp2x *dp_hdcp22);
+void dptx_hdcp2_send_fifo_intr_handler(struct dptx_hdcp_priv *p_hdcp);
+void dptx_hdcp2x_cp_irq_handle(void *dp_hdcp_data, u8 rx_status);
+struct dptx_hdcp2x *dptx20_hdcp22_inst_init(struct hdcptx_common *hdcptx_comm);
+void dptx20_hdcp22_inst_uninit(struct dptx_hdcp2x *dp_hdcp);
 void dptx_hdcp_enable_intr(struct dptx_hw_common *hw_comm, bool en);
 void dptx_hdcp2x_process_intr(void *hdcptx_instance, u8 int_reg[]);
-void dptx_hdcptx2_encryption_update(struct dptx_hw_common *hw_comm, bool en);
+/* dptx hdcp2x HW function */
+void dptx_hdcp2_hw_enable_write(struct dptx_hw_common *tx_comm, bool enable);
+void dptx_hdcp2_hw_stream_cipher_write(struct dptx_hw_common *tx_comm, bool enable);
+void hdcp2_cipher_enable(struct dptx_hw_common *tx_comm);
+void dptx_hdcp2_stream_manage_process(struct dptx_hw_common *hw_comm,
+		struct hdcp2x_csm *csm_msg);
 bool dptx_hdcptx2_ds_rptr_capability(struct dptx_hw_common *hw_comm);
-void dptx_hdcptx2_rpt_smng_xfer_start(struct dptx_hw_common *hw_comm);
-void dptx_hdcptx2_src_auth_start(struct dptx_hw_common *hw_comm, u8 content_type);
-void dptx_hdcptx2_auth_stop(struct dptx_hw_common *hw_comm);
-void dptx_hdcptx2_reauth_send(struct dptx_hw_common *hw_comm);
-void dptx_hdcptx2_csm_send(struct dptx_hw_common *hw_comm, struct hdcp_csm_t *csm_msg);
+void dptx_hdcp2x_rpt_smng_xfer_start(struct dptx_hw_common *hw_comm);
 /* Return value only meaningful for GET_HDCP22_TOPO; SET path always returns false. */
 bool dptx_hdcptx22_topo_ctrl(struct dptx_hw_common *hw_comm, int cmd, int topo_type);
 bool dptx_hdcptx2_auth_status(struct dptx_hw_common *hw_comm);
-void dptx_hdcptx2_ds_rcv_id_read(struct dptx_hw_common *hw_comm, u8 *p_rcv_id);
-void dptx_hdcptx2_ds_rpt_rcvid_list_read(struct dptx_hw_common *hw_comm, u8 *p_rpt_rcv_id,
-							u8 dev_count, u8 bytes_to_read);
 u8 dptx_hdcp2x_get_state_st(struct dptx_hw_common *hw_comm);
-u8 dptx_hdcptx2_rpt_dev_cnt_get(struct dptx_hw_common *hw_comm);
-u8 dptx_hdcptx2_topology_get(struct dptx_hw_common *hw_comm);
-u8 dptx_hdcptx2_rpt_depth_get(struct dptx_hw_common *hw_comm);
+void dptx_hdcp2x_intr_enable(struct dptx_hw_common *hw_comm, struct dp_intr_t *pint, bool en);
+void dptx_hdcp2_state_init(struct dptx_hw_common *tx_comm);
+void dptx_hdcp2_pa_core_init(struct dptx_hw_common *tx_comm);
 
-bool dptx_get_hdcptx_lstore(struct hdcptx_common *hdcptx_comm, int hdcp_type);
-void dptx_ctrl_hdcp_gate(struct hdcptx_common *hdcptx_comm, int hdcp_mode, bool en);
-/* u32 dptx_get_gate_status(struct dptx_hw_common *hw_comm); */
-void dptx_hdcptx_init_reg(struct dptx_hw_common *hw_comm);
-void _dptx_intr_enable(struct dptx_hw_common *hw_comm, struct dp_intr_t *pint, bool en);
-void dptx_hdcptx_en_aes_dual_pipe(struct dptx_hw_common *hw_comm, bool en);
+/* dptx hdcp1.x SW functions */
+struct dptx_hdcp1x *dptx20_hdcp1x_init(struct hdcptx_common *hdcptx_comm);
+void dptx_hdcp1x_uninit(struct dptx_hdcp1x *dptx_hdcp1x_inst);
+void dptx_hdcp1x_auth_enable(struct dptx_hdcp1x *dptx_hdcp14);
+void dptx_hdcp1x_auth_disable(struct dptx_hdcp1x *dptx_hdcp14);
+void dptx_hdcp1x_cp_irq_handle(void *p_hdcp_data, u8 bstatus);
+void dptx_hdcp14_load_key_pre(struct hdcptx_common *hdcptx_comm);
+
+/* dptx hdcp top functions */
+void *dptx20_hdcp_init(void *hdcp_data);
+void dptx20_hdcp_uninit(void *hdcptx_instance);
 int dptx_get_hdcp_rx_ver(struct hdcptx_common *hdcptx_comm);
 bool dptx_get_hdcptx_result(struct hdcptx_common *hdcptx_comm, int hdcp_type);
-
-bool dptx_hdcptx_ddc_check_busy(void);
-u8 dptx_hdmi_ddc_status_check(void);
-
-/* for dptx hdcp1.x */
-struct dptx_hdcp1x *dptx20_hdcp1x_init(struct dptx_hw_common *hw_comm);
-void dptx_hdcp1x_uninit(struct dptx_hdcp1x *dptx_hdcp1x_inst);
-void dptx_hdcp1x_auth_enable(struct dptx_hw_common *hw_comm);
-void dptx_hdcp1x_auth_disable(struct dptx_hw_common *hw_comm);
-bool dptx_hdcp1_get_result(struct hdcptx_common *hdcptx_comm);
-int dptx_hdcp_stat_monitor_task(void *data);
 
 #endif

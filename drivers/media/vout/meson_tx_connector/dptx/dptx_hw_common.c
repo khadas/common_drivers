@@ -8,7 +8,7 @@
 /* param:
  * cmd: specific HW operation;
  * input_argv: input param for specific command, maybe a struct pointer;
- * output_struct: return structure for specific command;
+ * output_struct: return structure for specific command, or used for input param in special case;
  *
  * return: for simple integer value return; if need to return
  * a structure instead of a simple integer value, use output_struct.

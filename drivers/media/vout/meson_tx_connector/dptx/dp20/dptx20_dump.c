@@ -419,6 +419,8 @@ static int dump_dptx_basic_config_show(struct seq_file *s, void *p)
 	seq_printf(s, "h/v_pixel: %d/%d\n", timing->h_pixel, timing->v_pixel);
 
 	seq_puts(s, "\n******hdcp******\n");
+	seq_printf(s, "tx_hdcp_lstore = 0x%x\n", tx_comm->hdcptx_comm.hdcp_lstore);
+	seq_printf(s, "tx_hdcp_key_real_store = 0x%x\n", tx_comm->hdcptx_comm.hdcp_key_real_sts);
 	seq_printf(s, "dw_hdcp22_cap = %d\n", tx_comm->hdcptx_comm.dw_hdcp22_cap);
 	seq_puts(s, "hdcp mode: ");
 	switch (tx_comm->hdcptx_comm.hdcp_mode) {

@@ -175,6 +175,5 @@ unsigned int drm_dptx_common_get_tx_hdcp_cap(struct dptx_common *tx_comm);
 unsigned int drm_dptx_common_get_rx_hdcp_cap(struct dptx_common *tx_comm);
 int drm_dptx_common_register_hdcp_notify(struct dptx_common *tx_comm,
 					   struct connector_hdcp_cb *cb);
-void dptx_disable_hdcp(struct dptx_common *tx_comm);
 
 #endif

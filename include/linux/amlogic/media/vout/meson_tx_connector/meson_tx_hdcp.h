@@ -43,6 +43,12 @@ enum hdcptx_start_type_t {
 	HDCP_START_AUTO,
 };
 
+enum hdcp_ver_t {
+	HDCP_VER_NONE,
+	HDCP_VER_HDCP1X,
+	HDCP_VER_HDCP2X,
+};
+
 enum hdcp22_topo_cmd_t {
 	NONE_HDCP22_TOPO,
 	GET_HDCP22_TOPO,
@@ -81,10 +87,14 @@ struct hdcptx_common {
 	/* current hdcp mode, 2: hdcp2.2, 1: hdcp1.4, 8: hdcp off */
 	u8 hdcp_mode;
 	u8 test_hdcp_mode;
-	/* hdcp tx key status */
+	/* hdcp tx key status, note it may be changed for debug purpose */
 	u32 hdcp_lstore;
+	/* note it contains the actual loaded key status */
+	u32 hdcp_key_real_sts;
 	/* hdcp repeater enable, such as on T7 platform */
 	bool hdcp_rpt_en;
+	/* save the hdcp auth result in monitor task */
+	int auth_stat;
 
 	/* 1: downstream is repeater, 0: downstream is receiver */
 	int hdcp_bcaps_repeater;
@@ -148,6 +158,8 @@ struct hdcptx_common {
 	 */
 	bool hdcp14_key_loaded;
 
+	/* content stream management hash fail retry times */
+	u32 smng_times;
 	/* diff hw20/hw21, for sysfs operation */
 	void (*set_hdcp_mode)(struct hdmitx_common *tx_comm);
 	int (*get_hdcp_ver)(struct hdmitx_common *tx_comm, char *buf, int len);

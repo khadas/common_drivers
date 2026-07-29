@@ -296,8 +296,8 @@ bool meson_tx_edid_validate_vic(struct rx_cap *rxcap, u32 vic)
 	/* 640x480p60hz is both cea mode and vesa mode, both need to be checked */
 	if (vic == HDMI_1_640x480p60_4x3) {
 		/* check cea cap */
-		for (i = 0 ; i < rxcap->VIC_count; i++) {
-			if (rxcap->VIC[i] == vic) {
+		for (i = 0 ; i < rxcap->video_cap.vic_count; i++) {
+			if (rxcap->video_cap.vic[i] == vic) {
 				edid_matched = true;
 				break;
 			}
@@ -318,8 +318,8 @@ bool meson_tx_edid_validate_vic(struct rx_cap *rxcap, u32 vic)
 		}
 	} else if (vic > HDMI_1_640x480p60_4x3 && vic < HDMITX_VESA_OFFSET) {
 		/* check cea cap */
-		for (i = 0 ; i < rxcap->VIC_count; i++) {
-			if (rxcap->VIC[i] == vic) {
+		for (i = 0 ; i < rxcap->video_cap.vic_count; i++) {
+			if (rxcap->video_cap.vic[i] == vic) {
 				edid_matched = true;
 				break;
 			}
@@ -348,8 +348,8 @@ bool meson_tx_edid_check_y420_support(struct rx_cap *prxcap, enum hdmi_vic vic)
 
 	if (meson_tx_validate_y420_vic(vic)) {
 		for (i = 0; i < Y420_VIC_MAX_NUM; i++) {
-			if (prxcap->y420_vic[i]) {
-				if (prxcap->y420_vic[i] == vic) {
+			if (prxcap->video_cap.y420_vic[i]) {
+				if (prxcap->video_cap.y420_vic[i] == vic) {
 					ret = true;
 					break;
 				}

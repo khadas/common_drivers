@@ -18,6 +18,8 @@
 #include <linux/amlogic/media/vout/hdmitx_common/hdmitx.h>
 #endif
 
+#define Y420CMDB_MAX    32
+
 /* displayID start */
 #define SECTION_MAX_LENGTH 256
 #define MAX_SECTION_COUNT 256
@@ -473,6 +475,23 @@ struct dynamic_video_timing_range_limits_info {
 	u8 seamless_support_flag;
 };
 
+struct rx_video_cap {
+	u32 vic[VIC_MAX_NUM];
+	u32 y420_vic[Y420_VIC_MAX_NUM];
+	u32 vic_count;
+	u32 native_vic;
+	/* some Rx has two native mode, normally only one */
+	u32 native_vic2;
+	/* for Y420CMDB bitmap */
+	unsigned char bitmap_valid;
+	unsigned char bitmap_length;
+	unsigned char y420_all_vic;
+	unsigned char y420cmdb_bitmap[Y420CMDB_MAX];
+	/* used to store SVD in VDB */
+	u32 svd_vic[SVD_VIC_MAX_NUM];
+	u32 svd_vic_count;
+};
+
 struct display_id_cap {
 	/* 1.header of base section */
 	u8 version;
@@ -500,6 +519,10 @@ struct display_id_cap {
 	struct display_interface_info display_interface;
 	/* Dynamic Video Timing Range Limits Data Block */
 	struct dynamic_video_timing_range_limits_info dynamic_video_timing_range;
+	/* Video-related data blocks in CTA block */
+	struct rx_video_cap video_cap;
+	/* hdr static metadata info */
+	struct hdr_info hdr_info;
 };
 
 struct display_product_type_id {
@@ -522,8 +545,6 @@ ssize_t meson_tx_show_rawedid(const char *edid_bin, char *buf, const int size);
 #define AUD_MAX_NUM			60
 #define MAX_RAW_LEN			64
 #define MAX_DTD_COUNT		16
-
-#define Y420CMDB_MAX	32
 
 /* From CTA-861-I Table 60 */
 enum video_capability {
@@ -607,16 +628,7 @@ struct rx_cap {
 	 */
 	u32 native_Mode;
 	/*video*/
-	u32 VIC[VIC_MAX_NUM];
-	/* used to store SVD in VDB */
-	u32 SVD_VIC[SVD_VIC_MAX_NUM];
-	u32 y420_vic[Y420_VIC_MAX_NUM];
-	u32 VIC_count;
-	u32 SVD_VIC_count;
-	u32 native_vic;
-	/* some Rx has two native mode, normally only one */
-	u32 native_vic2;
-
+	struct rx_video_cap video_cap;
 	/*hdmi_vic have different define for tx20&tx21,use u32 instead here.*/
 	/* Max 64 */
 	u32 vesa_timing[VESA_MAX_TIMING];
@@ -707,11 +719,6 @@ struct rx_cap {
 	} support_3d_format[VIC_MAX_NUM];
 	struct vsdb_phyaddr vsdb_phy_addr;
 	/* for total = 32*8 = 256 VICs */
-	/* for Y420CMDB bitmap */
-	unsigned char bitmap_valid;
-	unsigned char bitmap_length;
-	unsigned char y420_all_vic;
-	unsigned char y420cmdb_bitmap[Y420CMDB_MAX];
 
 	/*hdmi_vic have different define for tx20&tx21,use u32 instead here.*/
 	//enum hdmi_vic preferred_mode;

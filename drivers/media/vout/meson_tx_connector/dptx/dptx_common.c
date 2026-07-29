@@ -185,6 +185,7 @@ int dptx_get_mode_list(struct dptx_common *tx_comm, struct tx_timing **timing_li
 	enum hdmi_vic vic;
 	enum hdmi_vic prefer_vic = HDMI_0_UNKNOWN;
 	int len = 0;
+	int vic_count = 0;
 	struct tx_timing *dptx_timings = NULL;
 
 	if (!tx_comm || !timing_list) {
@@ -196,15 +197,16 @@ int dptx_get_mode_list(struct dptx_common *tx_comm, struct tx_timing **timing_li
 	disp_id_cap = &tx_comm->base.rxcap.disp_id_cap;
 	prxcap = &tx_comm->base.rxcap;
 
-	if (prxcap->VIC_count + prxcap->vesa_timing_count > 0) {
-		edid_vics = vzalloc((prxcap->VIC_count + prxcap->vesa_timing_count) * sizeof(u32));
+	vic_count = prxcap->video_cap.vic_count + prxcap->vesa_timing_count;
+	if (vic_count > 0) {
+		edid_vics = vzalloc(vic_count * sizeof(u32));
 		if (!edid_vics) {
 			DPTX_ERROR("edid_vics alloc fail\n");
 			goto out;
 		}
 	}
 
-	len = disp_id_cap->timing_count + prxcap->VIC_count + prxcap->vesa_timing_count;
+	len = disp_id_cap->timing_count + vic_count;
 	if (len <= 0) {
 		DPTX_ERROR("No valid timings found, len is %d\n", len);
 		goto out;
@@ -218,13 +220,13 @@ int dptx_get_mode_list(struct dptx_common *tx_comm, struct tx_timing **timing_li
 
 	/* step1: only select VIC which is supported in EDID */
 	/* copy edid vic list */
-	if (prxcap->VIC_count > 0)
-		memcpy(edid_vics, prxcap->VIC, sizeof(u32) * prxcap->VIC_count);
+	if (prxcap->video_cap.vic_count > 0)
+		memcpy(edid_vics, prxcap->video_cap.vic, sizeof(u32) * prxcap->video_cap.vic_count);
 	if (prxcap->vesa_timing_count > 0)
-		memcpy(&edid_vics[prxcap->VIC_count], prxcap->vesa_timing,
+		memcpy(&edid_vics[prxcap->video_cap.vic_count], prxcap->vesa_timing,
 			sizeof(u32) * prxcap->vesa_timing_count);
 
-	for (i = 0; i < prxcap->VIC_count + prxcap->vesa_timing_count; i++) {
+	for (i = 0; i < vic_count; i++) {
 		vic = edid_vics[i];
 		if (vic == HDMI_0_UNKNOWN)
 			continue;
@@ -406,11 +408,11 @@ bool dptx_common_edid_parse(struct dptx_common *tx_comm)
 		/* for DPTX, if no available timing in CTA
 		 * block/displayID, then set default VESA timing
 		 */
-		if (prxcap->VIC_count == 0 &&
+		if (prxcap->video_cap.vic_count == 0 &&
 			prxcap->vesa_timing_count == 0 &&
 			prxcap->disp_id_cap.timing_count == 0) {
-			prxcap->VIC_count = 1;
-			prxcap->VIC[0] = HDMI_1_640x480p60_4x3;
+			prxcap->video_cap.vic_count = 1;
+			prxcap->video_cap.vic[0] = HDMI_1_640x480p60_4x3;
 			DPTX_INFO("fallback mode to 640x480p60hz\n");
 		}
 	}

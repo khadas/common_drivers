@@ -1769,8 +1769,8 @@ bool hdmitx_edid_only_support_sd(struct rx_cap *prxcap)
 	if (!prxcap)
 		return false;
 
-	for (i = 0; i < prxcap->VIC_count; i++) {
-		vic = prxcap->VIC[i];
+	for (i = 0; i < prxcap->video_cap.vic_count; i++) {
+		vic = prxcap->video_cap.vic[i];
 		for (j = 0; j < ARRAY_SIZE(sd_fmt); j++) {
 			if (vic == sd_fmt[j])
 				break;
@@ -1819,11 +1819,11 @@ static void edid_set_fallback_mode(struct rx_cap *prxcap)
 	prxcap->native_Mode = 0;
 	/* only 8bit */
 	prxcap->dc_y444 = 0;
-	prxcap->VIC_count = 0x3;
-	prxcap->VIC[0] = HDMI_16_1920x1080p60_16x9;
-	prxcap->VIC[1] = HDMI_4_1280x720p60_16x9;
-	prxcap->VIC[2] = HDMI_3_720x480p60_16x9;
-	prxcap->native_vic = HDMI_4_1280x720p60_16x9;
+	prxcap->video_cap.vic_count = 0x3;
+	prxcap->video_cap.vic[0] = HDMI_16_1920x1080p60_16x9;
+	prxcap->video_cap.vic[1] = HDMI_4_1280x720p60_16x9;
+	prxcap->video_cap.vic[2] = HDMI_3_720x480p60_16x9;
+	prxcap->video_cap.native_vic = HDMI_4_1280x720p60_16x9;
 	HDMITX_INFO("set default vic 720p60hz\n");
 
 	prxcap->AUD_count = 1;
@@ -2132,7 +2132,7 @@ int hdmitx_common_get_mode_list(struct hdmitx_common *tx_comm, struct tx_timing 
 {
 	struct rx_cap *prxcap = &tx_comm->base.rxcap;
 	enum hdmi_vic vic;
-	int len = prxcap->VIC_count + VESA_MAX_TIMING;
+	int len = prxcap->video_cap.vic_count + VESA_MAX_TIMING;
 	int i;
 	int count = 0;
 	int *edid_vics = NULL;
@@ -2154,10 +2154,10 @@ int hdmitx_common_get_mode_list(struct hdmitx_common *tx_comm, struct tx_timing 
 
 	/* step1: only select VIC which is supported in EDID */
 	/*copy edid vic list*/
-	if (prxcap->VIC_count > 0)
-		memcpy(edid_vics, prxcap->VIC, sizeof(int) * prxcap->VIC_count);
+	if (prxcap->video_cap.vic_count > 0)
+		memcpy(edid_vics, prxcap->video_cap.vic, sizeof(int) * prxcap->video_cap.vic_count);
 	for (i = 0; i < VESA_MAX_TIMING && prxcap->vesa_timing[i]; i++)
-		edid_vics[prxcap->VIC_count + i] = prxcap->vesa_timing[i];
+		edid_vics[prxcap->video_cap.vic_count + i] = prxcap->vesa_timing[i];
 	for (i = 0; i < len; i++) {
 		vic = edid_vics[i];
 		if (vic == HDMI_0_UNKNOWN)
@@ -2590,8 +2590,8 @@ static bool is_rx_supported_vic(struct hdmitx_common *tx_comm, enum hdmi_vic brr
 		return 0;
 	}
 	prxcap = &tx_comm->base.rxcap;
-	for (i = 0; i < prxcap->VIC_count; i++) {
-		if (brr_vic == prxcap->VIC[i])
+	for (i = 0; i < prxcap->video_cap.vic_count; i++) {
+		if (brr_vic == prxcap->video_cap.vic[i])
 			return 1;
 	}
 

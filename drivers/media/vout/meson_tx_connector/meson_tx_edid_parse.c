@@ -422,12 +422,12 @@ static void store_vesa_idx(struct rx_cap *prxcap, enum hdmi_vic vesa_timing)
 	}
 }
 
-static void store_cea_idx(struct rx_cap *prxcap, enum hdmi_vic vic)
+static void store_cea_idx(struct rx_video_cap *video_cap, enum hdmi_vic vic)
 {
 	int i;
 	int already = 0;
 
-	if (!prxcap)
+	if (!video_cap)
 		return;
 
 	/* don't support 64:27 aspect ratio */
@@ -436,24 +436,24 @@ static void store_cea_idx(struct rx_cap *prxcap, enum hdmi_vic vic)
 		return;
 	}
 
-	for (i = 0; (i < VIC_MAX_NUM) && (i < prxcap->VIC_count); i++) {
-		if (vic == prxcap->VIC[i]) {
+	for (i = 0; (i < VIC_MAX_NUM) && (i < video_cap->vic_count); i++) {
+		if (vic == video_cap->vic[i]) {
 			already = 1;
 			break;
 		}
 	}
 	if (!already) {
-		prxcap->VIC[prxcap->VIC_count] = vic;
-		prxcap->VIC_count++;
+		video_cap->vic[video_cap->vic_count] = vic;
+		video_cap->vic_count++;
 	}
 }
 
-static void store_y420_idx(struct rx_cap *prxcap, enum hdmi_vic vic)
+static void store_y420_idx(struct rx_video_cap *video_cap, enum hdmi_vic vic)
 {
 	int i;
 	int already = 0;
 
-	if (!prxcap)
+	if (!video_cap)
 		return;
 
 	/* don't support 64:27 aspect ratio */
@@ -464,15 +464,15 @@ static void store_y420_idx(struct rx_cap *prxcap, enum hdmi_vic vic)
 
 	/* Y420 is claimed in Y420VDB, y420_vic[] will list in dc_cap */
 	for (i = 0; i < Y420_VIC_MAX_NUM; i++) {
-		if (vic == prxcap->y420_vic[i]) {
+		if (vic == video_cap->y420_vic[i]) {
 			already = 1;
 			break;
 		}
 	}
 	if (!already) {
 		for (i = 0; i < Y420_VIC_MAX_NUM; i++) {
-			if (prxcap->y420_vic[i] == 0) {
-				prxcap->y420_vic[i] = vic;
+			if (video_cap->y420_vic[i] == 0) {
+				video_cap->y420_vic[i] = vic;
 				break;
 			}
 		}
@@ -888,12 +888,12 @@ bool meson_tx_validate_y420_vic(enum hdmi_vic vic)
 }
 
 /* ----------------------------------------------------------- */
-static int edid_parsingy420vdb(struct rx_cap *prxcap, u8 *buf)
+static int edid_parsingy420vdb(struct rx_video_cap *video_cap, u8 *buf)
 {
 	u8 tag = 0, ext_tag = 0, data_end = 0;
 	u32 pos = 0;
 
-	if (!prxcap || !buf)
+	if (!video_cap || !buf)
 		return -1;
 
 	tag = (buf[pos] >> 5) & 0x7;
@@ -906,10 +906,10 @@ static int edid_parsingy420vdb(struct rx_cap *prxcap, u8 *buf)
 
 	pos++;
 	while (pos < data_end) {
-		if (prxcap->VIC_count < VIC_MAX_NUM) {
+		if (video_cap->vic_count < VIC_MAX_NUM) {
 			if (meson_tx_validate_y420_vic(buf[pos])) {
-				store_cea_idx(prxcap, buf[pos]);
-				store_y420_idx(prxcap, buf[pos]);
+				store_cea_idx(video_cap, buf[pos]);
+				store_y420_idx(video_cap, buf[pos]);
 			}
 		}
 		pos++;
@@ -922,7 +922,7 @@ INVALID_Y420VDB:
 	return -1;
 }
 
-static int _edid_parsedrmsb(struct hdr_info *info, u8 *buf)
+static int edid_parsedrmsb(struct hdr_info *info, u8 *buf)
 {
 	u8 tag = 0, ext_tag = 0, data_end = 0;
 	u32 pos = 0;
@@ -965,18 +965,6 @@ static int _edid_parsedrmsb(struct hdr_info *info, u8 *buf)
 INVALID_DRM_STATIC:
 	pr_err("[%s] it's not a valid DRM STATIC BLOCK\n", __func__);
 	return -1;
-}
-
-static int edid_parsedrmsb(struct rx_cap *prxcap, u8 *buf)
-{
-	struct hdr_info *hdr;
-
-	if (!prxcap || !buf)
-		return -1;
-
-	hdr = &prxcap->hdr_info;
-	_edid_parsedrmsb(hdr, buf);
-	return 0;
 }
 
 static int _edid_parsedrmdb(struct hdr_info *info, u8 *buf)
@@ -1086,12 +1074,12 @@ static int edid_parsingvfpdb(struct rx_cap *prxcap, u8 *buf)
 }
 
 /* ----------------------------------------------------------- */
-static int edid_parsingy420cmdb(struct rx_cap *prxcap, u8 *buf)
+static int edid_parsingy420cmdb(struct rx_video_cap *video_cap, u8 *buf)
 {
 	u8 tag = 0, ext_tag = 0, length = 0, data_end = 0;
 	u32 pos = 0, i = 0;
 
-	if (!prxcap || !buf)
+	if (!video_cap || !buf)
 		return -1;
 
 	tag = (buf[pos] >> 5) & 0x7;
@@ -1104,22 +1092,22 @@ static int edid_parsingy420cmdb(struct rx_cap *prxcap, u8 *buf)
 		goto INVALID_Y420CMDB;
 
 	if (length == 1) {
-		prxcap->y420_all_vic = 1;
+		video_cap->y420_all_vic = 1;
 		return 0;
 	}
 
-	prxcap->bitmap_length = 0;
-	prxcap->bitmap_valid = 0;
-	memset(prxcap->y420cmdb_bitmap, 0x00, Y420CMDB_MAX);
+	video_cap->bitmap_length = 0;
+	video_cap->bitmap_valid = 0;
+	memset(video_cap->y420cmdb_bitmap, 0x00, Y420CMDB_MAX);
 
 	pos++;
 	if (pos < data_end) {
-		prxcap->bitmap_length = data_end - pos;
-		prxcap->bitmap_valid = 1;
+		video_cap->bitmap_length = data_end - pos;
+		video_cap->bitmap_valid = 1;
 	}
 	while (pos < data_end) {
 		if (i < Y420CMDB_MAX)
-			prxcap->y420cmdb_bitmap[i] = buf[pos];
+			video_cap->y420cmdb_bitmap[i] = buf[pos];
 		pos++;
 		i++;
 	}
@@ -1175,17 +1163,17 @@ static void edid_parsingdolbyvsadb(struct rx_cap *prxcap, unsigned char *buf)
 	cap->mat_48k_pcm_only = (buf[pos] >> 0) & 1;
 }
 
-static bool edid_y420cmdb_fill_all_vic(struct rx_cap *rxcap)
+static bool edid_y420cmdb_fill_all_vic(struct rx_video_cap *video_cap)
 {
 	u32 count;
 	u32 a, b;
 
-	if (!rxcap)
+	if (!video_cap)
 		return false;
 
-	count = rxcap->SVD_VIC_count;
+	count = video_cap->svd_vic_count;
 
-	if (rxcap->y420_all_vic != 1)
+	if (video_cap->y420_all_vic != 1)
 		return false;
 
 	a = count / 8;
@@ -1193,40 +1181,40 @@ static bool edid_y420cmdb_fill_all_vic(struct rx_cap *rxcap)
 	b = count % 8;
 
 	if (a > 0)
-		memset(&rxcap->y420cmdb_bitmap[0], 0xff, a);
+		memset(&video_cap->y420cmdb_bitmap[0], 0xff, a);
 
 	if (b != 0 && a < Y420CMDB_MAX)
-		rxcap->y420cmdb_bitmap[a] = (1 << b) - 1;
+		video_cap->y420cmdb_bitmap[a] = (1 << b) - 1;
 
-	rxcap->bitmap_length = (b == 0) ? a : (a + 1);
-	rxcap->bitmap_valid = (rxcap->bitmap_length != 0) ? 1 : 0;
+	video_cap->bitmap_length = (b == 0) ? a : (a + 1);
+	video_cap->bitmap_valid = (video_cap->bitmap_length != 0) ? 1 : 0;
 
 	return true;
 }
 
-static bool edid_y420cmdb_postprocess(struct rx_cap *rxcap)
+static bool edid_y420cmdb_postprocess(struct rx_video_cap *video_cap)
 {
 	u32 i = 0, j = 0, valid = 0;
 	u8 *p = NULL;
 	enum hdmi_vic vic;
 
-	if (!rxcap)
+	if (!video_cap)
 		return false;
 
-	if (rxcap->y420_all_vic == 1)
-		edid_y420cmdb_fill_all_vic(rxcap);
+	if (video_cap->y420_all_vic == 1)
+		edid_y420cmdb_fill_all_vic(video_cap);
 
-	if (rxcap->bitmap_valid == 0)
+	if (video_cap->bitmap_valid == 0)
 		goto PROCESS_END;
 
-	for (i = 0; i < rxcap->bitmap_length; i++) {
-		p = &rxcap->y420cmdb_bitmap[i];
+	for (i = 0; i < video_cap->bitmap_length; i++) {
+		p = &video_cap->y420cmdb_bitmap[i];
 		for (j = 0; j < 8; j++) {
 			valid = ((*p >> j) & 0x1);
-			vic = rxcap->SVD_VIC[i * 8 + j];
+			vic = video_cap->svd_vic[i * 8 + j];
 			if (valid != 0 &&
-			    meson_tx_validate_y420_vic(vic)) {
-				store_y420_idx(rxcap, vic);
+				meson_tx_validate_y420_vic(vic)) {
+				store_y420_idx(video_cap, vic);
 			}
 		}
 	}
@@ -1235,15 +1223,15 @@ PROCESS_END:
 	return false;
 }
 
-static void edid_y420cmdb_reset(struct rx_cap *prxcap)
+static void edid_y420cmdb_reset(struct rx_video_cap *video_cap)
 {
-	if (!prxcap)
+	if (!video_cap)
 		return;
 
-	prxcap->bitmap_valid = 0;
-	prxcap->bitmap_length = 0;
-	prxcap->y420_all_vic = 0;
-	memset(prxcap->y420cmdb_bitmap, 0x00, Y420CMDB_MAX);
+	video_cap->bitmap_valid = 0;
+	video_cap->bitmap_length = 0;
+	video_cap->y420_all_vic = 0;
+	memset(video_cap->y420cmdb_bitmap, 0x00, Y420CMDB_MAX);
 }
 
 /* ----------------------------------------------------------- */
@@ -1259,17 +1247,17 @@ static void hdmitx_3d_update(struct rx_cap *prxcap)
 			/* frame packing */
 			if (prxcap->threeD_Structure_ALL_15_0
 				& (1 << 0))
-				prxcap->support_3d_format[prxcap->VIC[j]]
+				prxcap->support_3d_format[prxcap->video_cap.vic[j]]
 				.frame_packing = 1;
 			/* top and bottom */
 			if (prxcap->threeD_Structure_ALL_15_0
 				& (1 << 6))
-				prxcap->support_3d_format[prxcap->VIC[j]]
+				prxcap->support_3d_format[prxcap->video_cap.vic[j]]
 				.top_and_bottom = 1;
 			/* top and bottom */
 			if (prxcap->threeD_Structure_ALL_15_0
 				& (1 << 8))
-				prxcap->support_3d_format[prxcap->VIC[j]]
+				prxcap->support_3d_format[prxcap->video_cap.vic[j]]
 				.side_by_side = 1;
 		}
 	}
@@ -1318,11 +1306,11 @@ static bool tx_edid_3d_parse(struct rx_cap *prxcap, u8 *dat,
 		if ((dat[pos] & 0xf) < 0x8) {
 			/* frame packing */
 			if ((dat[pos] & 0xf) == T3D_FRAME_PACKING)
-				prxcap->support_3d_format[prxcap->VIC[((dat[pos]
+				prxcap->support_3d_format[prxcap->video_cap.vic[((dat[pos]
 					& 0xf0) >> 4)]].frame_packing = 1;
 			/* top and bottom */
 			if ((dat[pos] & 0xf) == T3D_TAB)
-				prxcap->support_3d_format[prxcap->VIC[((dat[pos]
+				prxcap->support_3d_format[prxcap->video_cap.vic[((dat[pos]
 					& 0xf0) >> 4)]].top_and_bottom = 1;
 			pos += 1;
 		} else {
@@ -1330,19 +1318,19 @@ static bool tx_edid_3d_parse(struct rx_cap *prxcap, u8 *dat,
 			if ((dat[pos] & 0xf) == T3D_SBS_HALF &&
 			    (dat[pos + 1] >> 4) < 0xb) {
 				index = (dat[pos] & 0xf0) >> 4;
-				prxcap->support_3d_format[prxcap->VIC[index]]
+				prxcap->support_3d_format[prxcap->video_cap.vic[index]]
 				.side_by_side = 1;
 			}
 			pos += 2;
 		}
 	}
 	if (prxcap->threeD_MASK_15_0 == 0) {
-		for (j = 0; (j < 16) && (j < prxcap->VIC_count); j++) {
-			prxcap->support_3d_format[prxcap->VIC[j]]
+		for (j = 0; (j < 16) && (j < prxcap->video_cap.vic_count); j++) {
+			prxcap->support_3d_format[prxcap->video_cap.vic[j]]
 			.frame_packing = 1;
-			prxcap->support_3d_format[prxcap->VIC[j]]
+			prxcap->support_3d_format[prxcap->video_cap.vic[j]]
 			.top_and_bottom = 1;
-			prxcap->support_3d_format[prxcap->VIC[j]]
+			prxcap->support_3d_format[prxcap->video_cap.vic[j]]
 			.side_by_side = 1;
 		}
 	} else {
@@ -1364,13 +1352,13 @@ static void tx_edid_4k2k_parse(struct rx_cap *prxcap, u8 *dat,
 	}
 	while (size--) {
 		if (*dat == 1)
-			store_cea_idx(prxcap, HDMI_95_3840x2160p30_16x9);
+			store_cea_idx(&prxcap->video_cap, HDMI_95_3840x2160p30_16x9);
 		else if (*dat == 2)
-			store_cea_idx(prxcap, HDMI_94_3840x2160p25_16x9);
+			store_cea_idx(&prxcap->video_cap, HDMI_94_3840x2160p25_16x9);
 		else if (*dat == 3)
-			store_cea_idx(prxcap, HDMI_93_3840x2160p24_16x9);
+			store_cea_idx(&prxcap->video_cap, HDMI_93_3840x2160p24_16x9);
 		else if (*dat == 4)
-			store_cea_idx(prxcap, HDMI_98_4096x2160p24_256x135);
+			store_cea_idx(&prxcap->video_cap, HDMI_98_4096x2160p24_256x135);
 		dat++;
 	}
 }
@@ -1719,30 +1707,30 @@ static void tx_edid_parse_sbtm_db(struct rx_cap *prxcap,
 }
 
 /* refer to CEA-861-G 7.5.1 video data block */
-static void _store_vics(struct rx_cap *prxcap, u8 vic_dat)
+static void store_vics(struct rx_video_cap *video_cap, u8 vic_dat)
 {
 	u8 vic_bit6_0 = vic_dat & (~0x80);
 	u8 vic_bit7 = !!(vic_dat & 0x80);
 
-	if (!prxcap)
+	if (!video_cap)
 		return;
 
 	if (vic_bit6_0 >= 1 && vic_bit6_0 <= 64) {
-		prxcap->SVD_VIC[prxcap->SVD_VIC_count] = vic_bit6_0;
-		prxcap->SVD_VIC_count++;
+		video_cap->svd_vic[video_cap->svd_vic_count] = vic_bit6_0;
+		video_cap->svd_vic_count++;
 		/* don't support 640x480p60 */
 		if (vic_bit6_0 > 1)
-			store_cea_idx(prxcap, vic_bit6_0);
+			store_cea_idx(video_cap, vic_bit6_0);
 		if (vic_bit7) {
-			if (prxcap->native_vic && !prxcap->native_vic2)
-				prxcap->native_vic2 = vic_bit6_0;
-			if (!prxcap->native_vic)
-				prxcap->native_vic = vic_bit6_0;
+			if (video_cap->native_vic && !video_cap->native_vic2)
+				video_cap->native_vic2 = vic_bit6_0;
+			if (!video_cap->native_vic)
+				video_cap->native_vic = vic_bit6_0;
 		}
 	} else {
-		prxcap->SVD_VIC[prxcap->SVD_VIC_count] = vic_dat;
-		prxcap->SVD_VIC_count++;
-		store_cea_idx(prxcap, vic_dat);
+		video_cap->svd_vic[video_cap->svd_vic_count] = vic_dat;
+		video_cap->svd_vic_count++;
+		store_cea_idx(video_cap, vic_dat);
 	}
 }
 
@@ -1842,9 +1830,9 @@ static int tx_edid_cta_block_parse(struct rx_cap *prxcap, u8 *block_buf)
 	prxcap->native_Mode = block_buf[1] >= 2 ? block_buf[3] : 0;
 	prxcap->underscan = (prxcap->native_Mode & CAP_BIT7_UNDERSCAN_MASK) >> 7;
 	prxcap->number_of_dtd += block_buf[1] >= 2 ? (block_buf[3] & CAP_LOWER_4BITS_DTD_MASK) : 0;
-	/* Initialize SVD_VIC used for SVD storage in the video data block */
-	prxcap->SVD_VIC_count = 0;
-	memset(prxcap->SVD_VIC, 0, sizeof(prxcap->SVD_VIC));
+	/* Initialize svd_vic used for SVD storage in the video data block */
+	prxcap->video_cap.svd_vic_count = 0;
+	memset(prxcap->video_cap.svd_vic, 0, sizeof(prxcap->video_cap.svd_vic));
 	/*
 	 * do not reset anything during parsing as there could be
 	 * more than one block. Below variable should be reset once
@@ -1855,7 +1843,7 @@ static int tx_edid_cta_block_parse(struct rx_cap *prxcap, u8 *block_buf)
 	/* prxcap->native_vic2 = 0;*/
 	/* prxcap->AUD_count = 0;*/
 
-	edid_y420cmdb_reset(prxcap);
+	edid_y420cmdb_reset(&prxcap->video_cap);
 
 	if (block_buf[1] <= 2) {
 		/* skip below for loop */
@@ -1883,7 +1871,7 @@ static int tx_edid_cta_block_parse(struct rx_cap *prxcap, u8 *block_buf)
 				 * The SVD in the video data block is stored in SVD_VIC
 				 * and mapped with 420 CMDB
 				 */
-				_store_vics(prxcap, block_buf[offset + i]);
+				store_vics(&prxcap->video_cap, block_buf[offset + i]);
 			}
 			offset += count;
 			break;
@@ -1941,7 +1929,7 @@ static int tx_edid_cta_block_parse(struct rx_cap *prxcap, u8 *block_buf)
 						block_buf[offset + 2];
 					break;
 				case EXTENSION_DRM_STATIC_TAG:
-					edid_parsedrmsb(prxcap,
+					edid_parsedrmsb(&prxcap->hdr_info,
 							&block_buf[offset]);
 					rx_set_hdr_lumi(&block_buf[offset],
 							(block_buf[offset] &
@@ -1960,10 +1948,11 @@ static int tx_edid_cta_block_parse(struct rx_cap *prxcap, u8 *block_buf)
 					vfpdb_offset = &block_buf[offset];
 					break;
 				case EXTENSION_Y420_VDB_TAG:
-					edid_parsingy420vdb(prxcap, &block_buf[offset]);
+					edid_parsingy420vdb(&prxcap->video_cap, &block_buf[offset]);
 					break;
 				case EXTENSION_Y420_CMDB_TAG:
-					edid_parsingy420cmdb(prxcap, &block_buf[offset]);
+					edid_parsingy420cmdb(&prxcap->video_cap,
+							&block_buf[offset]);
 					break;
 				case EXTENSION_SCDB_EXT_TAG:
 					if (count < 3)
@@ -2002,7 +1991,7 @@ static int tx_edid_cta_block_parse(struct rx_cap *prxcap, u8 *block_buf)
 		}
 	}
 next:
-	edid_y420cmdb_postprocess(prxcap);
+	edid_y420cmdb_postprocess(&prxcap->video_cap);
 
 	/* dtds in extended blocks */
 	i = 0;
@@ -2045,12 +2034,12 @@ static void hdmitx_edid_set_default_vic(struct rx_cap *prxcap)
 	if (!prxcap)
 		return;
 
-	prxcap->VIC_count = 0x4;
-	prxcap->VIC[0] = HDMI_3_720x480p60_16x9;
-	prxcap->VIC[1] = HDMI_4_1280x720p60_16x9;
-	prxcap->VIC[2] = HDMI_5_1920x1080i60_16x9;
-	prxcap->VIC[3] = HDMI_16_1920x1080p60_16x9;
-	prxcap->native_vic = HDMI_3_720x480p60_16x9;
+	prxcap->video_cap.vic_count = 0x4;
+	prxcap->video_cap.vic[0] = HDMI_3_720x480p60_16x9;
+	prxcap->video_cap.vic[1] = HDMI_4_1280x720p60_16x9;
+	prxcap->video_cap.vic[2] = HDMI_5_1920x1080i60_16x9;
+	prxcap->video_cap.vic[3] = HDMI_16_1920x1080p60_16x9;
+	prxcap->video_cap.native_vic = HDMI_3_720x480p60_16x9;
 	pr_info("set default vic\n");
 }
 
@@ -2278,7 +2267,7 @@ next:
 			prxcap->dtd_idx, t->vic);
 		prxcap->dtd_idx++;
 		if (t->vic < HDMITX_VESA_OFFSET)
-			store_cea_idx(prxcap, t->vic);
+			store_cea_idx(&prxcap->video_cap, t->vic);
 		else
 			store_vesa_idx(prxcap, t->vic);
 	} else {
@@ -2323,9 +2312,9 @@ static bool is_4k60_supported(struct rx_cap *prxcap)
 	if (!prxcap)
 		return false;
 
-	for (i = 0; (i < prxcap->VIC_count) && (i < VIC_MAX_NUM); i++) {
-		if (((prxcap->VIC[i] & 0xff) == HDMI_96_3840x2160p50_16x9) ||
-		    ((prxcap->VIC[i] & 0xff) == HDMI_97_3840x2160p60_16x9)) {
+	for (i = 0; (i < prxcap->video_cap.vic_count) && (i < VIC_MAX_NUM); i++) {
+		if (((prxcap->video_cap.vic[i] & 0xff) == HDMI_96_3840x2160p50_16x9) ||
+		    ((prxcap->video_cap.vic[i] & 0xff) == HDMI_97_3840x2160p60_16x9)) {
 			return true;
 		}
 	}
@@ -2360,7 +2349,7 @@ static void edid_descriptor_pmt(struct rx_cap *prxcap,
 
 	timing = meson_tx_mode_match_vesa_timing(t);
 	if (timing && (timing->vic < (HDMI_107_3840x2160p60_64x27 + 1))) {
-		prxcap->native_vic = timing->vic;
+		prxcap->video_cap.native_vic = timing->vic;
 		pr_debug("hdmitx: get PMT vic: %d\n", timing->vic);
 	}
 	if (timing && timing->vic >= HDMITX_VESA_OFFSET)
@@ -2550,11 +2539,11 @@ static void _edid_parse_base_structure(struct rx_cap *prxcap, unsigned char *edi
 	 * SVD shall take precedence.
 	 */
 	if (!prxcap->flag_vfpdb &&
-	    prxcap->preferred_mode != prxcap->VIC[0] &&
+	    prxcap->preferred_mode != prxcap->video_cap.vic[0] &&
 	    prxcap->number_of_dtd == 0) {
 		pr_debug("change preferred_mode from %d to %d\n",
-			prxcap->preferred_mode,	prxcap->VIC[0]);
-		prxcap->preferred_mode = prxcap->VIC[0];
+			prxcap->preferred_mode,	prxcap->video_cap.vic[0]);
+		prxcap->preferred_mode = prxcap->video_cap.vic[0];
 	}
 
 	idx[0] = EDID_DETAILED_TIMING_DES_BLOCK0_POS;
@@ -2752,7 +2741,7 @@ int meson_tx_edid_parse(struct rx_cap *prxcap, u8 *edid_buf, u8 edid_parse_mask)
 		/* for DPTX, if no available timing in CTA
 		 * block/displayID, then set default VESA timing
 		 */
-		if (prxcap->VIC_count == 0 &&
+		if (prxcap->video_cap.vic_count == 0 &&
 			prxcap->vesa_timing_count == 0 &&
 			prxcap->disp_id_cap.timing_count == 0) {
 			prxcap->vesa_timing_count = 1;
@@ -2763,7 +2752,7 @@ int meson_tx_edid_parse(struct rx_cap *prxcap, u8 *edid_buf, u8 edid_parse_mask)
 		/* for HDMITX(which won't parse displayID),
 		 * if edid no VIC, set default vic
 		 */
-		if (prxcap->VIC_count == 0)
+		if (prxcap->video_cap.vic_count == 0)
 			hdmitx_edid_set_default_vic(prxcap);
 	}
 	return 0;
@@ -3885,14 +3874,14 @@ int meson_tx_edid_print_rx_cap(const struct rx_cap *prxcap,
 
 	pos += snprintf(buffer + pos, buffer_len - pos,
 		"native Mode %x, VIC (native %d):\n",
-		prxcap->native_Mode, prxcap->native_vic);
+		prxcap->native_Mode, prxcap->video_cap.native_vic);
 
 	pos += snprintf(buffer + pos, buffer_len - pos,
 		"ColorDeepSupport %x\n", prxcap->ColorDeepSupport);
 
-	for (i = 0; i < prxcap->VIC_count ; i++) {
+	for (i = 0; i < prxcap->video_cap.vic_count ; i++) {
 		pos += snprintf(buffer + pos, buffer_len - pos, "%d ",
-		prxcap->VIC[i]);
+		prxcap->video_cap.vic[i]);
 	}
 	pos += snprintf(buffer + pos, buffer_len - pos, "\n");
 	pos += snprintf(buffer + pos, buffer_len - pos,

@@ -420,7 +420,7 @@ int hdmirx_info_show(struct seq_file *s, void *v)
 	cuva = &hdr->cuva_info;
 	hdr10p = &hdr->hdr10plus_info;
 	sbtm = &hdr->sbtm_info;
-	vic_len = prxcap->VIC_count + VESA_MAX_TIMING;
+	vic_len = prxcap->video_cap.vic_count + VESA_MAX_TIMING;
 	edid_vics = vmalloc(vic_len * sizeof(int));
 	len = 2048;
 	buf = kcalloc(len, sizeof(char), GFP_KERNEL);
@@ -479,7 +479,7 @@ int hdmirx_info_show(struct seq_file *s, void *v)
 			seq_puts(s, "420,10bit\n");
 
 		for (i = 0; i < Y420_VIC_MAX_NUM; i++) {
-			if (prxcap->y420_vic[i]) {
+			if (prxcap->video_cap.y420_vic[i]) {
 				seq_puts(s, "420,8bit\n");
 				break;
 			}
@@ -510,10 +510,10 @@ int hdmirx_info_show(struct seq_file *s, void *v)
 	memset(edid_vics, 0, vic_len * sizeof(int));
 	/* step1: only select VIC which is supported in EDID */
 	/* copy edid vic list */
-	if (prxcap->VIC_count > 0)
-		memcpy(edid_vics, prxcap->VIC, sizeof(int) * prxcap->VIC_count);
+	if (prxcap->video_cap.vic_count > 0)
+		memcpy(edid_vics, prxcap->video_cap.vic, sizeof(int) * prxcap->video_cap.vic_count);
 	for (i = 0; i < VESA_MAX_TIMING && prxcap->vesa_timing[i]; i++)
-		edid_vics[prxcap->VIC_count + i] = prxcap->vesa_timing[i];
+		edid_vics[prxcap->video_cap.vic_count + i] = prxcap->vesa_timing[i];
 	for (i = 0; i < vic_len; i++) {
 		vic = edid_vics[i];
 		if (vic == HDMI_0_UNKNOWN)
@@ -545,7 +545,7 @@ int hdmirx_info_show(struct seq_file *s, void *v)
 		}
 		mode_name = timing->sname ? timing->sname : timing->name;
 		seq_printf(s, "%s", mode_name);
-		if (vic == prxcap->native_vic)
+		if (vic == prxcap->video_cap.native_vic)
 			seq_puts(s, "*\n");
 		else
 			seq_puts(s, "\n");

@@ -260,7 +260,7 @@ static int get_dc_cap(struct dptx_common *tx_comm)
 		dc_cap_mask |= BIT(COLOR_YCBCR420_10BIT);
 
 	for (i = 0; i < Y420_VIC_MAX_NUM; i++) {
-		if (prxcap->y420_vic[i]) {
+		if (prxcap->video_cap.y420_vic[i]) {
 			/* 420,8bit */
 			dc_cap_mask |= BIT(COLOR_YCBCR420_8BIT);
 			break;

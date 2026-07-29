@@ -2883,7 +2883,8 @@
 			"clk_dos",
 			"clk_jpeg_enc";
 
-		power-domains = <&pwrdm PWRC_A9_DOS_HCODEC_ID>;
+		power-domains = <&pwrdm PWRC_A9_TAHOE_ID>, <&pwrdm PWRC_A9_DOS_HCODEC_ID>;
+		power-domain-names = "tahoe_pd", "jpegenc_pd";
 		interrupts = <0 87 1 0 88 1 0 89 1>;
 		interrupt-names = "dos_mbox_slow_irq0", "dos_mbox_slow_irq1", "dos_mbox_slow_irq2";
 		//reset-names = "jpegenc_rst";

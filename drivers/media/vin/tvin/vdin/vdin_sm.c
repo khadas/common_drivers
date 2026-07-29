@@ -344,7 +344,7 @@ static enum tvin_sg_chg_flg vdin_hdmirx_fmt_chg_detect(struct vdin_dev_s *devp)
 				pr_info("%s fps chg:(%d->%d)\n", __func__,
 					devp->pre_prop.fps, devp->prop.fps);
 				devp->pre_prop.fps = devp->prop.fps;
-				//devp->parm.info.fps = devp->prop.fps;
+				devp->vin_base_fps = devp->prop.fps;
 				vdin_get_base_fr(devp);
 			}
 		} else {

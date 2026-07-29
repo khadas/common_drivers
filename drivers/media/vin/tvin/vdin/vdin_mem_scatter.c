@@ -74,6 +74,49 @@ phy_addr_type vdin_sct_get_page_addr(struct codec_mm_scatter *mms, int id)
 	return PAGE_ADDR(page);
 }
 
+void vdin_sct_update_body_size(struct vdin_dev_s *devp)
+{
+	unsigned int afbce_h = 0, afbce_v = 0, mem_size = 0;
+
+	if (!devp->afbce_valid || devp->vdin_game_frc)
+		return;
+
+	if (devp->debug.disable_update_body_size)
+		return;
+
+	afbce_h = devp->h_active;
+	afbce_v = devp->v_active;
+
+	if (vdin_is_convert_to_444(devp->format_convert)) {
+		if (devp->source_bitdepth > 8) {
+			/* 444 10 */
+			mem_size = (afbce_h * afbce_v * 30) / 8;
+		} else {
+			/* 444 8 */
+			mem_size = afbce_h * afbce_v * 3;
+		}
+	} else {
+		if (devp->source_bitdepth > 8) {
+			/* 422 10 */
+			mem_size = (afbce_h * afbce_v * 5) / 2;
+		} else {
+			/* 422 8 */
+			mem_size = afbce_h * afbce_v * 2;
+		}
+	}
+	/* redundancy */
+	mem_size += 1024 * 1658;
+	/* align */
+	mem_size = roundup(mem_size, PAGE_SIZE);
+
+	devp->msct_top.mmu_4k_number = mem_size / PAGE_SIZE;
+
+	if (devp->debug.sct_print_ctl & SCT_PRINT_CTL_ALLOC_IDX)
+		pr_info("vdin%d h x v:%d x %d, cvt:%d, bitdepth:%d,mem_size:%#x,mmu_num:%d\n",
+			devp->index, afbce_h, afbce_v, devp->format_convert, devp->source_bitdepth,
+			mem_size, devp->msct_top.mmu_4k_number);
+}
+
 /* Free buffers of these vf which will put into write list */
 void vdin_sct_free_wr_list_idx(struct vf_pool *p, struct vframe_s *vf)
 {
@@ -190,6 +233,7 @@ int vdin_sct_alloc(struct vdin_dev_s *devp, int vf_idx)
 	psct = &devp->msct_top;
 	timer_st = cur_to_usecs();
 
+	vdin_sct_update_body_size(devp);
 	cur_mmu_4k_number = devp->msct_top.mmu_4k_number;
 
 	ret = vdin_mmu_box_alloc_idx(psct->box, vf_idx, cur_mmu_4k_number,

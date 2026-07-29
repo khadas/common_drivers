@@ -203,4 +203,10 @@ int di_get_ref_vf(struct file *file, struct vframe_s **vf_1, struct vframe_s **v
 	struct file **file_1, struct file **file_2);
 struct uvm_di_mgr_t *get_uvm_di_mgr(struct file *file_vf);
 int di_processed_checkin(struct file *file);
+
+#ifdef CONFIG_AMLOGIC_BUF_MANAGER
+int get_is_seek_flag(void);
+int set_is_seek_flag(int flag);
+#endif
+
 #endif

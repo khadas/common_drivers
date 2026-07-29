@@ -4109,6 +4109,34 @@ static ssize_t rotate_dump_flag_store(const struct class *cla,
 	return count;
 }
 
+static ssize_t is_seek_flag_show(const struct class *class,
+	const struct class_attribute *attr, char *buf)
+{
+#ifdef CONFIG_AMLOGIC_BUF_MANAGER
+	return sprintf(buf, "%d\n", get_is_seek_flag());
+#else
+	return sprintf(buf, "%d\n", 0);
+#endif
+}
+
+static ssize_t is_seek_flag_store(const struct class *cla,
+	const struct class_attribute *attr, const char *buf, size_t count)
+{
+	int tmp = 0;
+	int ret;
+
+	ret = kstrtoint(buf, 0, &tmp);
+	if (ret != 0) {
+		pr_info("ERROR converting %s to int!\n", buf);
+		return ret;
+	}
+#ifdef CONFIG_AMLOGIC_BUF_MANAGER
+	set_is_seek_flag(tmp);
+	pr_info("seek flag set is %d\n", tmp);
+#endif
+	return count;
+}
+
 static CLASS_ATTR_RW(print_flag);
 static CLASS_ATTR_RO(total_get_count);
 static CLASS_ATTR_RO(total_put_count);
@@ -4136,6 +4164,7 @@ static CLASS_ATTR_RW(dpss_out_axis);
 static CLASS_ATTR_RW(display_scaling_factor);
 static CLASS_ATTR_RW(rotate_dump_flag);
 static CLASS_ATTR_RW(dpss_rotate_en);
+static CLASS_ATTR_RW(is_seek_flag);
 
 static struct attribute *dpss_process_class_attrs[] = {
 	&class_attr_print_flag.attr,
@@ -4165,6 +4194,7 @@ static struct attribute *dpss_process_class_attrs[] = {
 	&class_attr_display_scaling_factor.attr,
 	&class_attr_rotate_dump_flag.attr,
 	&class_attr_dpss_rotate_en.attr,
+	&class_attr_is_seek_flag.attr,
 	NULL
 };
 

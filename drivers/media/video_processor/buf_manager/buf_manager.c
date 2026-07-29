@@ -32,6 +32,8 @@
 static u32 list_q_wait = 15;
 static u32 print_flag;
 static u32 di_proc_enable;
+static int is_seek_flag;
+static atomic_t di_instance_count = ATOMIC_INIT(0);
 
 #define PRINT_ERROR		0X0
 #define PRINT_OTHER		0X0001
@@ -71,6 +73,18 @@ int set_di_proc_enable(int enable)
 	return 0;
 }
 EXPORT_SYMBOL(set_di_proc_enable);
+
+int get_is_seek_flag(void)
+{
+	return is_seek_flag;
+}
+
+int set_is_seek_flag(int flag)
+{
+	is_seek_flag = flag;
+
+	return 0;
+}
 
 int get_buf_mgr_print_flag(void)
 {
@@ -868,6 +882,7 @@ struct dp_buf_mgr_t *buf_mgr_creat(int dec_type, int id, void *caller_data,
 	buf_mgr_get(buf_mgr);
 	mutex_init(&buf_mgr->ref_count_mutex);
 	mutex_init(&buf_mgr->file_mutex);
+	atomic_inc(&di_instance_count);
 	return buf_mgr;
 }
 EXPORT_SYMBOL(buf_mgr_creat);
@@ -889,6 +904,7 @@ int buf_mgr_release(struct dp_buf_mgr_t *buf_mgr)
 	buf_mgr->reset_id++;
 	buf_mgr_print(buf_mgr, PRINT_OTHER, "%s func is called\n", __func__);
 	buf_mgr_put(buf_mgr);
+	atomic_dec(&di_instance_count);
 	return 0;
 }
 EXPORT_SYMBOL(buf_mgr_release);
@@ -921,7 +937,13 @@ int buf_mgr_reset(struct dp_buf_mgr_t *buf_mgr)
 #ifdef CONFIG_AMLOGIC_DPSS_PROCESS
 			buf_mgr_set_eos(print_flag, buf_mgr->ref_list_1);
 #ifdef CONFIG_AMLOGIC_MEDIA_DPSS
-			get_eos_from_dp(1);
+			buf_mgr_print(buf_mgr, PRINT_OTHER,
+				"is_seek_flag=%d, di_instance_count=%d\n",
+				is_seek_flag, atomic_read(&di_instance_count));
+			if (is_seek_flag && atomic_read(&di_instance_count) == 1)
+				get_eos_from_dp(2);
+			else
+				get_eos_from_dp(1);
 #endif
 #endif
 
@@ -929,7 +951,13 @@ int buf_mgr_reset(struct dp_buf_mgr_t *buf_mgr)
 #ifdef CONFIG_AMLOGIC_DPSS_PROCESS
 			buf_mgr_set_eos(print_flag, buf_mgr->ref_list_1);
 #ifdef CONFIG_AMLOGIC_MEDIA_DPSS
-			get_eos_from_dp(1);
+			buf_mgr_print(buf_mgr, PRINT_OTHER,
+				"is_seek_flag=%d, di_instance_count=%d\n",
+				is_seek_flag, atomic_read(&di_instance_count));
+			if (is_seek_flag && atomic_read(&di_instance_count) == 1)
+				get_eos_from_dp(2);
+			else
+				get_eos_from_dp(1);
 #endif
 #endif
 			vf_ref_count_dec(buf_mgr, buf_mgr->ref_list_1);
@@ -942,6 +970,7 @@ int buf_mgr_reset(struct dp_buf_mgr_t *buf_mgr)
 			vf_ref_count_dec(buf_mgr, buf_mgr->ref_list_2);
 	}
 
+	is_seek_flag = 0;
 	buf_mgr->ref_list_1 = NULL;
 	buf_mgr->ref_list_2 = NULL;
 	return 0;

@@ -195,6 +195,7 @@ struct meson_host {
 	bool sd_clk_sample;
 	struct class *aml_mmc_class;
 	struct device *aml_mmc_dev;
+	char name[32];
 	struct clk *src_clk;
 	unsigned int vendor_id;
 	struct mmc_stat_t mmc_stat;

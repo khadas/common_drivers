@@ -4155,7 +4155,6 @@ static int meson_mmc_probe(struct platform_device *pdev)
 	struct mmc_host *mmc;
 	int ret;
 	u32 cali_blk_cnt;
-	char name[32] = {};
 
 	mmc = mmc_alloc_host(sizeof(struct meson_host), &pdev->dev);
 	if (!mmc)
@@ -4447,10 +4446,10 @@ static int meson_mmc_probe(struct platform_device *pdev)
 		schedule_delayed_work(&host->dtbkey, 50);
 	}
 
-	snprintf(name, sizeof(name), "aml_mmc%d", mmc->index);
-	host->aml_mmc_class = class_create(name);
-	if (ret) {
-		pr_info("[%s] can't create aml_mmc_class file .\n", __func__);
+	snprintf(host->name, sizeof(host->name), "aml_mmc%d", mmc->index);
+	host->aml_mmc_class = class_create(host->name);
+	if (IS_ERR(host->aml_mmc_class)) {
+		pr_err("[%s] can't create aml_mmc_class file .\n", __func__);
 		return PTR_ERR(host->aml_mmc_class);
 	}
 

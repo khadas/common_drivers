@@ -862,7 +862,8 @@ static struct vframe_s *recv_common_dequeue_frame(struct video_recv_s *ins,
 						return NULL;
 				}
 #ifndef CONFIG_AMLOGIC_ZAPPER_CUT
-				if (ins->cur_buf && glayer_info[0].display_path_id == ins->path_id)
+				if (ins->cur_buf && IS_FRC_LINK(ins->cur_buf->type_ext) &&
+				    glayer_info[0].display_path_id == ins->path_id)
 					put_vfm_to_frc(ins->cur_buf);
 #endif
 				toggle_vf = vf;

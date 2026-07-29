@@ -1193,6 +1193,14 @@ static int meson8b_resume(struct device *dev)
 			/* Restore combo phy select before stmmac_resume */
 			amlogic_set_serdes_mode(dwmac);
 		} else {
+			if (priv->eth_priv.internal_phy == 2) {
+				/* IEEE 802.3 22.2.4.1.5 allows PHYs to stop their receive clock
+				 * when PDOWN is set. However, DWMAC require RXC to be running
+				 * in order to resume.
+				 */
+				if (phydev && phydev->suspended)
+					phy_resume(phydev);
+			}
 			/* if it is not an external phy */
 			if (priv->eth_priv.internal_phy != 2 && dwmac->data->resume)
 				dwmac->data->resume(dwmac);
@@ -1240,7 +1248,7 @@ static int meson8b_resume(struct device *dev)
 		stmmac_trigger_amlogic_task(priv);
 	} else {
 		if (priv->eth_priv.internal_phy == 2) {
-			if (phydev) {
+			if (phydev && phydev->suspended) {
 				phy_resume(phydev);
 				/*our phy not support wol by now*/
 				phydev->irq_suspended = 0;

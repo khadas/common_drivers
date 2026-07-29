@@ -47,6 +47,9 @@
 #define RDMA_NUM  7
 #define VIU_OSD4_MISC   0x1a18 /* used as rdma_done_detect register */
 
+#define ENCL_VIDEO_VAVON_LN_RNG_T6X                    0x72ca
+#define ENCL_VIDEO_VSO_LN_RNG_T6X                      0x72cd
+
 static int second_rdma_feature;
 int vsync_rdma_handle[RDMA_NUM];
 static int irq_count[RDMA_NUM];
@@ -184,8 +187,13 @@ static void set_rdma_trigger_line(void)
 
 	switch (aml_read_vcbus(VPU_VIU_VENC_MUX_CTRL) & 0x3) {
 	case 0:
-		trigger_line = aml_read_vcbus(ENCL_VIDEO_VAVON_ELINE)
-			- aml_read_vcbus(ENCL_VIDEO_VSO_BLINE);
+		if (get_cpu_type() == MESON_CPU_MAJOR_ID_T6X) {
+			trigger_line = (aml_read_vcbus(ENCL_VIDEO_VAVON_LN_RNG_T6X) & 0xffff) -
+				(aml_read_vcbus(ENCL_VIDEO_VSO_LN_RNG_T6X) >> 16);
+		} else {
+			trigger_line = aml_read_vcbus(ENCL_VIDEO_VAVON_ELINE)
+				- aml_read_vcbus(ENCL_VIDEO_VSO_BLINE);
+		}
 		break;
 	case 1:
 		if ((aml_read_vcbus(ENCI_VIDEO_MODE) & 1) == 0)

@@ -2942,27 +2942,58 @@ static inline int vd_perform_pulldown(struct videodisplay_dev *dev, struct vfram
 		current_delay_count);
 
 	if (dev->pattern_detected == PATTERN_UNDETECTED) {
-		if (dev->fget_count == 0 && dev->cur_hold_count < 1) {
-			dev->cur_hold_count++;
-			vd_print(dev->index, PRINT_PATTERN,
-				"patten_undetected: hold to get enough buffer: %d\n",
-				dev->cur_hold_count);
-			*expired = false;
-		} else if (dev->fget_count == 0 && dev->cur_hold_count >= 1) {
-			vd_print(dev->index, PRINT_PATTERN,
-				"patten_undetected: already hold:%d, need expire\n",
-				dev->cur_hold_count);
-			*expired = true;
-		} else {
-			expected_disp_vsync = vf->vc_private->vsync_index - dev->last_vsync_index;
-			vd_print(dev->index, PRINT_PATTERN,
-				"patten_undetected: expected_disp_vsync:%d, patten_trace:%d\n",
-				expected_disp_vsync, patten_trace[dev->index]);
-			if (patten_trace[dev->index] < expected_disp_vsync)
+		if (dev->index == 0) {
+			if (dev->fget_count == 0 && dev->cur_hold_count < 1) {
+				dev->cur_hold_count++;
+				vd_print(dev->index, PRINT_PATTERN,
+					"patten_undetected: hold to get enough buffer: %d\n",
+					dev->cur_hold_count);
 				*expired = false;
-			else
+			} else if (dev->fget_count == 0 && dev->cur_hold_count >= 1) {
+				vd_print(dev->index, PRINT_PATTERN,
+					"patten_undetected: already hold:%d, need expire\n",
+					dev->cur_hold_count);
 				*expired = true;
+			} else {
+				expected_disp_vsync =
+					vf->vc_private->vsync_index - dev->last_vsync_index;
+				vd_print(dev->index, PRINT_PATTERN,
+					"patten_undetected: expected_disp_vsync:%d, patten_trace:%d\n",
+					expected_disp_vsync, patten_trace[dev->index]);
+				if (patten_trace[dev->index] < expected_disp_vsync)
+					*expired = false;
+				else
+					*expired = true;
+			}
+		} else {
+			if (dev->fget_count == 0) {
+				vd_print(dev->index, PRINT_PATTERN,
+					"first frame need toggle, from second frame start pull down logic\n");
+				*expired = true;
+			} else if (dev->fget_count == 1 && dev->cur_hold_count < 1) {
+				dev->cur_hold_count++;
+				vd_print(dev->index, PRINT_PATTERN,
+					"patten_undetected: hold to get enough buffer: %d\n",
+					dev->cur_hold_count);
+				*expired = false;
+			} else if (dev->fget_count == 1 && dev->cur_hold_count >= 1) {
+				vd_print(dev->index, PRINT_PATTERN,
+					"patten_undetected: already hold:%d, need expire\n",
+					dev->cur_hold_count);
+				*expired = true;
+			} else {
+				expected_disp_vsync =
+					vf->vc_private->vsync_index - dev->last_vsync_index;
+				vd_print(dev->index, PRINT_PATTERN,
+					"patten_undetected: expected_disp_vsync:%d, patten_trace:%d\n",
+					expected_disp_vsync, patten_trace[dev->index]);
+				if (patten_trace[dev->index] < expected_disp_vsync)
+					*expired = false;
+				else
+					*expired = true;
+			}
 		}
+
 		return 0;
 	}
 	/* We do nothing if we dont have enough data*/

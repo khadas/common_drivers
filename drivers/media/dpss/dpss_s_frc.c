@@ -1206,6 +1206,7 @@ static void frc_state_init(void)
 	state_st->check_fallback = 0;
 	state_st->enable_last_drop = false;
 	state_st->mc_last_idx = 0xff;
+	state_st->vpp_display_frame = 0xff;
 	state_st->is_pause_state_last_frmae = false;
 	state_st->need_drop_dd = false;
 	state_st->is_seek_bar = false;
@@ -2828,8 +2829,10 @@ static bool frc_get_current_frame(void)
 	else
 		inp_idx--;
 
-	state_st->force_mc_cur_idx = display_buf_q.data[inp_idx].n;
-	pr_frc(1, "force_mc_cur_idx=%d\n", state_st->force_mc_cur_idx);
+	state_st->force_mc_cur_idx = state_st->vpp_display_frame != 0xff ?
+		state_st->vpp_display_frame : display_buf_q.data[inp_idx].n;
+	dbg_f2("force_mc_cur_idx=%d, inp_idx=%d\n",
+		state_st->force_mc_cur_idx, display_buf_q.data[inp_idx].n);
 
 	return true;
 }
@@ -2991,13 +2994,9 @@ int pvpp_display_frc(struct vframe_s *vfm,
 		return ret;
 	}
 
-	if (!vfm || !in_para) {
-		state_st->is_frc_vpp_link = 0;
-		return ret;
-	}
-
-	if (!state_st->dpss_reg || !state_st->dpe_ready || !enable_mc_link ||
-		state_st->need_disable_mc_link || state_st->disable_mc_link_intf ||
+	if (!vfm || !in_para || !state_st->dpss_reg || !state_st->dpe_ready ||
+		!enable_mc_link || state_st->need_disable_mc_link ||
+		state_st->disable_mc_link_intf ||
 		(state_st->unformat_bypass && state_st->special_format == 1) ||
 		dpss_dae_frm_cnt_src0 <= state_st->enable_frclink_cnt)
 		goto exit;
@@ -3070,17 +3069,15 @@ int pvpp_display_frc(struct vframe_s *vfm,
 	return ret;
 
 exit:
-	if (state_st->is_frc_vpp_link) {
-		state_st->is_frc_vpp_link = 0;
-		state_st->have_update_vfcd = 0;
-		state_st->check_fallback = 0;
-		state_st->mc_link_available = false;
-		state_st->dae0_available_cnt = 0;
-		dbg_f2("reg=%d,dpe_ready=%d,enable_mc_link=%d,dis_mc_link=%d,%d,unformat=%d,%d\n",
-			state_st->dpss_reg, state_st->dpe_ready, enable_mc_link,
-			state_st->need_disable_mc_link, state_st->disable_mc_link_intf,
-			state_st->unformat_bypass, state_st->special_format);
-	}
+	state_st->is_frc_vpp_link = 0;
+	state_st->have_update_vfcd = 0;
+	state_st->check_fallback = 0;
+	state_st->mc_link_available = false;
+	state_st->dae0_available_cnt = 0;
+	dbg_f2("reg=%d,dpe_ready=%d,enable_mc_link=%d,dis_mc_link=%d,%d,unformat=%d,%d\n",
+		state_st->dpss_reg, state_st->dpe_ready, enable_mc_link,
+		state_st->need_disable_mc_link, state_st->disable_mc_link_intf,
+		state_st->unformat_bypass, state_st->special_format);
 	return 0;
 }
 
@@ -5238,12 +5235,12 @@ void *put_vfm_to_frc(struct vframe_s *vfm)
 	if (prm_top->is_i)
 		return NULL;
 
-	dbg_h2("vf->nr_buf_id:%d, vfm-(w,h)=(%d,%d) vf:%p\n",
+	dbg_f2("vf->nr_buf_id:%d, vfm-(w,h)=(%d,%d) vf:%p\n",
 		vfm->nr_buf_id,
 		vfm->compWidth, vfm->compHeight, vfm);
 	state_st = &pchip_st->state_st;
 	if (state_st->first_put_vfm) {
-		dbg_h2("first vfm, nr_id:%d\n",
+		dbg_f2("first vfm, nr_id:%d\n",
 			vfm->nr_buf_id);
 		// frc_init_vfm_s();
 		inp_vfm_cnt = 0;
@@ -5266,6 +5263,8 @@ void *put_vfm_to_frc(struct vframe_s *vfm)
 	frc_vf_s[idx].vfm = *vfm;
 	frc_vf_s[idx].vfm.nr_buf_id = vfm_id;
 	inp_vfm_cnt++;
+
+	state_st->vpp_display_frame = idx;
 
 	return NULL;
 }

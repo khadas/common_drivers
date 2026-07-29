@@ -15114,7 +15114,13 @@ static bool update_frc_link_state(struct video_layer_s *layer,
 	    !is_frc_link_on(layer)) {
 		bool trig_flag = false;
 
-		if (!layer->dispbuf || !is_frc_link_source(vf) || !is_frc_link_available(vf)) {
+		memset(&frc_in_p, 0, sizeof(struct pvpp_dis_frc_para_in_s));
+		frc_in_p.dmode = EPVPP_DISPLAY_MODE_FRC_BYPASS;
+		iret = pvpp_display_frc(vf, &frc_in_p, NULL);
+		if (layer->global_debug & DEBUG_FLAG_PLINK)
+			pr_info("update_frc_link: handle frc bypass request ret %d\n", iret);
+
+		if (!is_frc_link_source(vf) || !is_frc_link_available(vf)) {
 			layer->need_disable_frc_link = false;
 			trig_flag = true;
 		}

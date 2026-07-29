@@ -2780,6 +2780,17 @@ static int dptx20_hw_cntl_hdcp(struct meson_tx_hw *tx_hw, u32 cmd,
 			if (hdcptx_comm->hdcptx_api->get_hdcprx_ver(hdcptx_comm) == 2)
 				ret = true;
 		break;
+	case HDCP_LOADKEY_PRE:
+		if (!input_argv) {
+			DPTX_ERROR("%s cmd[0x%x] null input arg\n", __func__, cmd);
+			ret = -1;
+			break;
+		}
+		tx_comm = (struct dptx_common *)input_argv;
+		hdcptx_comm = &tx_comm->hdcptx_comm;
+		if (hdcptx_comm->hdcptx_api->hdcptx14_load_key_pre)
+			hdcptx_comm->hdcptx_api->hdcptx14_load_key_pre();
+		break;
 	default:
 		break;
 	}

@@ -77,6 +77,7 @@ struct hdcptx_api {
 	void (*hdcptx14_get_bksv)(struct hdcptx_common *hdcptx_comm, u8 *p_bksv, u8 b);
 	u16 (*hdcptx14_get_ri)(void);
 	int (*hdcptx_validate_key)(struct hdcptx_common *hdcptx_comm, int hdcp_type);
+	void (*hdcptx14_load_key_pre)(void);
 };
 
 enum hdcp_fallback_status {

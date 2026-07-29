@@ -4802,6 +4802,9 @@ static int hdmitx21_hw_cntl_hdcp(struct hdmitx_hw_common *tx_hw, u32 cmd,
 	case HDCP_DISABLE:
 		hdmitx21_disable_hdcp(p_hdcp);
 		break;
+	case HDCP_LOADKEY_PRE:
+		hdmitx_hdcp14_loadkey_pre();
+		break;
 	default:
 		break;
 	}

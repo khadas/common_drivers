@@ -2001,6 +2001,7 @@ static struct hdcptx_api dptx_hdcptx_api_init = {
 	.hdcptx_debug = dptx_hdcptx_debug_func,
 	.hdcptx14_get_bksv = dptx_hdcptx1_ds_bksv_read,
 	.hdcptx_validate_key = dptx_validate_hdcp_key,
+	.hdcptx14_load_key_pre = dptx_hdcp14_loadkey_pre,
 };
 
 void *dptx20_hdcp2x_init(void *hdcp_data)

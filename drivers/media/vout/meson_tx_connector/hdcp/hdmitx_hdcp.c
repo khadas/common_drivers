@@ -2582,6 +2582,7 @@ static struct hdcptx_api hdcptx_api_init = {
 	.hdcptx14_get_bstatus = hdcptx1_bstatus_get,
 	.hdcptx14_get_ri = hdcptx1_get_prime_ri,
 	.hdcptx_validate_key = hdmitx_validate_hdcp_key,
+	.hdcptx14_load_key_pre = hdmitx_hdcp14_loadkey_pre,
 };
 
 void *hdmitx21_hdcp_init(void *hdcp_data)

@@ -28,6 +28,13 @@
 
 static void hdcptx2_smng_auto(bool en);
 
+void hdmitx_hdcp14_loadkey_pre(void)
+{
+	struct arm_smccc_res res;
+
+	arm_smccc_smc(HDCPTX_IOOPR, HDCP14_LOADKEY_PRE, 0, 0, 0, 0, 0, 0, &res);
+}
+
 static bool hdmitx_ddc_bus_wait_free(void)
 {
 	u8 tmo1 = 10;
@@ -488,6 +495,7 @@ void hdmitx21_ctrl_hdcp_gate(enum amhdmitx_chip_e chip_type, int hdcp_mode, bool
 	case MESON_CPU_ID_S7:
 	case MESON_CPU_ID_S7D:
 	case MESON_CPU_ID_S6:
+	case MESON_CPU_ID_A9:
 		hdcptx_ctrl_gate(hdcp_mode, en);
 		break;
 	default:

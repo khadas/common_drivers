@@ -2510,6 +2510,10 @@ static int dmabuf_manage_release_dmabufheap_resource(struct secure_pool_info *po
 			list_for_each_safe(pos, tmp, &pool->block_node) {
 				block = list_entry(pos, struct block_node, node);
 				if (block) {
+					channel = block->channel;
+					if (channel && block->phyaddr)
+						gen_pool_free(channel->pool, block->phyaddr,
+							block->size + channel->padding_size);
 					list_del(&block->node);
 					kfree(block);
 				}
@@ -2649,9 +2653,15 @@ u64 dmabuf_manage_secure_block_alloc(u32 id_high, u32 id_low, u32 size,
 			} else {
 				pr_error("No Memory for secure block\n");
 #if IS_ENABLED(CONFIG_AMLOGIC_OPTEE)
-				if (pool->version >= SECURE_HEAP_GEN_POOL_VERSION && channel)
+				if (pool->version >= SECURE_HEAP_GEN_POOL_VERSION && channel) {
 					gen_pool_free(channel->pool, phyaddr,
 						size + channel->padding_size);
+					if (channel->block_count == 0) {
+						list_del(&channel->pool_node);
+						dmabuf_manage_channel_destroy(channel);
+						g_channel_count--;
+					}
+				}
 #endif
 				mutex_unlock(&g_secure_pool_mutex);
 				return 0;

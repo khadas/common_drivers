@@ -89,16 +89,27 @@ enum ddc_err_t {
 enum hdcptx_oprcmd {
 	HDCP_DEFAULT,
 	HDCP14_KEY_READY,
+	/*
+	 * bl31 2.12  used by HDMITX to do 1.4 key CRC,
+	 * bl31 2.7/1.3 used by HDMITX to do load 1.4 key to MEM and CRC
+	 */
 	HDCP14_LOADKEY,
 	HDCP14_RESULT,
 	HDCP22_KEY_READY,
+	/* not used */
 	HDCP22_LOADKEY,
 	HDCP22_RESULT,
 	HDCP22_SET_TOPO,
 	HDCP22_GET_TOPO,
 	CONF_ENC_IDX, /* 0: get idx; 1: set idx */
 	HDMITX_GET_RTERM, /* get the rterm value */
-	CHECK_SPEC_EDID
+	CHECK_SPEC_EDID,
+
+	/* DPTX/HDMITX load key to OTP mem */
+	HDCP14_LOADKEY_PRE,
+	/* DPTX hdcp22 secure reg access */
+	HDCP22_REG_READ,
+	HDCP22_REG_WRITE,
 };
 
 /* 4. VRR struct */

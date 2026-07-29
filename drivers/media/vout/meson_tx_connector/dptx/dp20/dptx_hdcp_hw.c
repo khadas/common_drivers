@@ -12,6 +12,13 @@
 #include "dptx_hdcp_hw.h"
 #include "../../hdcp/hdmitx_hdcp.h"
 
+void dptx_hdcp14_loadkey_pre(void)
+{
+	struct arm_smccc_res res;
+
+	arm_smccc_smc(DPTX_HDCP_IOOPR, HDCP14_LOADKEY_PRE, 0, 0, 0, 0, 0, 0, &res);
+}
+
 bool dptx_get_hdcptx_result(struct hdcptx_common *hdcptx_comm, int hdcp_type)
 {
 	struct arm_smccc_res res;

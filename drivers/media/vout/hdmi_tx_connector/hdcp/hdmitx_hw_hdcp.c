@@ -29,6 +29,13 @@
 
 static void hdcptx2_smng_auto(bool en);
 
+void hdmitx_hdcp14_loadkey_pre(void)
+{
+	struct arm_smccc_res res;
+
+	arm_smccc_smc(HDCPTX_IOOPR, HDCP14_LOADKEY_PRE, 0, 0, 0, 0, 0, 0, &res);
+}
+
 static bool hdmitx_ddc_bus_wait_free(void)
 {
 	u8 tmo1 = 10;

@@ -4805,6 +4805,10 @@ static int hdmitx21_hw_cntl_hdcp(struct hdmitx_hw_common *tx_hw, u32 cmd,
 				tx_comm->hdcptx_comm.hdcptx_start_type);
 		}
 		break;
+	case HDCP_LOADKEY_PRE:
+		if (hdcptx_api->hdcptx14_load_key_pre)
+			hdcptx_api->hdcptx14_load_key_pre();
+		break;
 	default:
 		break;
 	}

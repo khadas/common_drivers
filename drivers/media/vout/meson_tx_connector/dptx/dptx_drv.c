@@ -91,9 +91,20 @@ static int dptx_pm_suspend(struct device *dev)
 
 static int dptx_pm_resume(struct device *dev)
 {
+	struct platform_device *pdev = to_platform_device(dev);
+	struct dptx_common *tx_comm = NULL;
+
 	if (!dev)
 		return -EINVAL;
+	tx_comm = dev_get_drvdata(&pdev->dev);
 
+	if (!tx_comm) {
+		DPTX_ERROR("resume fail, tx_comm NUll\n");
+		return -EINVAL;
+	}
+	if (!tx_comm->is_edp_core)
+		/* deep suspend/resume scene need load key to mem for hdcp14 */
+		dptx_hw_cntl(tx_comm->base.tx_hw_base, HDCP_LOADKEY_PRE, tx_comm, NULL);
 	DPTX_DEBUG("resume %s\n", dev_name(dev));
 
 	return 0;

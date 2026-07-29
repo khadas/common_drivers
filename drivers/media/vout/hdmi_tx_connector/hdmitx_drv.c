@@ -1337,6 +1337,8 @@ static int amhdmitx_resume(struct platform_device *pdev)
 		hdmitx_process_plugin(tx_comm, false, false);
 	else
 		hdmitx_process_plugout(tx_comm);
+	/* deep suspend/resume scene need load key to mem for hdcp14 */
+	hdmitx_hw_cntl(tx_hw_base, HDCP_LOADKEY_PRE, NULL, NULL);
 	mutex_unlock(&tx_comm->hdmimode_mutex);
 
 	/* notify to drm hdmi */

@@ -542,6 +542,17 @@ static int frame_lock_check_out_fps(struct vinfo_s *vinfo)
 	return fps;
 }
 
+bool frame_check_in_diff(unsigned int fps)
+{
+	bool ret = false;
+
+	if ((fps == 50 && vout_base == 60) ||
+		(fps == 100 && vout_base == 120))
+		ret = true;
+
+	return ret;
+}
+
 int frame_lock_frame_rate_check(struct vframe_s *vf, struct vinfo_s *vinfo)
 {
 	bool ret = false;
@@ -580,7 +591,7 @@ int frame_lock_frame_rate_check(struct vframe_s *vf, struct vinfo_s *vinfo)
 
 	if (vf->vf_vrr_param.vrr_signal) {
 		base_fps = frame_lock_check_base_fps(vf);
-		if (base_fps != vout_base) {
+		if (base_fps != vout_base && !frame_check_in_diff(base_fps)) {
 			ret = false;
 			frame_sts.vrr_lfc_mode = false;
 			hdr_low_latency = 0;
@@ -640,7 +651,8 @@ int frame_lock_frame_rate_check(struct vframe_s *vf, struct vinfo_s *vinfo)
 					frame_lock_lfc_rate_check(vf, vinfo), lfc_support,
 					frame_sts.vrr_lfc_mode);
 		} else {
-			if (frame_sts.vrr_frame_cur != vout_base) {
+			if (frame_sts.vrr_frame_cur != vout_base &&
+				!frame_check_in_diff(frame_sts.vrr_frame_cur)) {
 				ret = false;
 				frame_sts.vrr_frame_outof_range_cnt = 0;
 			} else if (frame_sts.vrr_frame_cur >= frame_sts.vrr_frame_out_fps_min &&

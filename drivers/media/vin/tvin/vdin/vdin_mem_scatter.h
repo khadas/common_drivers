@@ -35,6 +35,7 @@ int vdin_mem_exit(struct vdin_dev_s *devp);
 void vdin_sct_read_mmu_num(struct vdin_dev_s *devp, struct vf_entry *vfe);
 void vdin_sct_free_wr_list_idx(struct vf_pool *p, struct vframe_s *vf);
 phy_addr_type vdin_sct_get_page_addr(struct codec_mm_scatter *mms, int id);
+void vdin_sct_update_body_size(struct vdin_dev_s *devp);
 
 #endif /* __VDIN_MEM_SCATTER_H */
 

@@ -787,6 +787,7 @@ struct vdin_debug_s {
 	bool bypass_game_dyn_fmt;
 	bool force_pause_en;
 	bool force_tvstop;
+	bool disable_update_body_size;
 	unsigned int vdin_manual_req_mem_size;
 	bool open_a9_vdin1_shrink;//todo dbg_set
 	bool a9_debug_onoff;//todo dbg_set

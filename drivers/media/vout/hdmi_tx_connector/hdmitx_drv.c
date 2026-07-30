@@ -277,6 +277,30 @@ static void amhdmitx_clktree_probe(struct device *hdmitx_dev, struct hdmitx_comm
 		tx_comm->hdmitx_clk_tree.cts_hdmi_axi_clk = cts_hdmi_axi_clk;
 }
 
+static void hdmitx_pin_mux(struct platform_device *pdev, struct hdmitx_common *tx_comm)
+{
+	struct pinctrl *pin;
+	int ret;
+
+	/* HDMITX pinctrl config for hdp and ddc */
+	if (!pdev->dev.of_node)
+		return;
+
+	pin = devm_pinctrl_get(&pdev->dev);
+	if (IS_ERR(pin)) {
+		HDMITX_ERROR("get pin mux control fail\n");
+		return;
+	}
+
+	ret = pinctrl_select_state(pin, tx_comm->pinctrl_hpd);
+	if (ret < 0)
+		HDMITX_ERROR("failed to select hpd pin mux\n");
+
+	ret = pinctrl_select_state(pin, tx_comm->pinctrl_ddc);
+	if (ret < 0)
+		HDMITX_ERROR("failed to select hdmitx_ddc pin mux\n");
+}
+
 static int amhdmitx_get_dt_info(struct platform_device *pdev, struct hdmitx_common *tx_comm)
 {
 	struct pinctrl *pin;
@@ -1294,6 +1318,8 @@ static int amhdmitx_resume(struct platform_device *pdev)
 	bool arg = true;
 
 	HDMITX_INFO("amhdmitx: resume\n");
+	/* for EE suspend, need pin mux again */
+	hdmitx_pin_mux(pdev, tx_comm);
 	hdmitx_hw_cntl(tx_hw_base, PLATFORM_HDMI_CLKS_CTRL, (void *)&arg, NULL);
 	/*
 	 * Since the S7 chip, in order to optimize power consumption, it will turn off and on the

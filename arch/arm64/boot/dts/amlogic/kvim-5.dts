@@ -40,7 +40,7 @@
 		i2c6 = &i2c6;
 		i2c7 = &i2c7;
 		i2c8 = &i2c8;
-		spi0 = &spifc;
+		spi0 = &spi_nfc;
 		spi1 = &spisg_c;
 		spi2 = &spisg_e;
 		spi3 = &spisg_f;
@@ -1748,10 +1748,16 @@
 	pinctrl-0 = <&spiao_d_pins_c>;
 };
 
-&spifc {
+&spi_nfc {
 	status = "disabled";
+	pinctrl-names = "default";
+	pinctrl-0 = <&spinf_pins>;
 	spi-nor@0 {
-		status = "disabled";
+		compatible = "spi-nor";
+		reg = <0>;
+		spi-tx-bus-width = <4>;
+		spi-rx-bus-width = <4>;
+		status = "okay";
 	};
 };
 

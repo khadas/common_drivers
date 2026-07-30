@@ -1145,38 +1145,22 @@ void a9_osd_in_out_cfg(struct meson_vpu_block *vblk,
 		     struct osd_mif_reg_s *reg, u8 osd_index, bool flag)
 {
 		int val = flag ? 3 : 0;
-		int reg_val;
-		struct meson_reg_shadow *ctx;
-
-		ctx = meson_reg_shadow_get();
 
 		switch (osd_index) {
 		case MESON_OSD1:
-			reg_val = meson_drm_read_reg(VIU_OSD1_PATH_CTRL);
-			/*
-			 * Retrieves the latest value from the software shadow.
-			 * If the shadow has not yet been initialized,
-			 * it uses the hardware read value reg_val.
-			 */
-			reg_val = meson_reg_shadow_read(ctx,
-				VIU_OSD1_PATH_CTRL,
-				reg_val);
-
-			/* bit[27:26] remains unchanged, no register update required */
-			if (FIELD_GET(GENMASK(27, 26), reg_val) == val)
-				break;
-			reg_val = meson_reg_shadow_update_bits(ctx,
-						VIU_OSD1_PATH_CTRL,
-						reg_val,
-						GENMASK(27, 26),
-						FIELD_PREP(GENMASK(27, 26), val));
-			reg_ops->rdma_write_reg(VIU_OSD1_PATH_CTRL, reg_val);
+			meson_drm_shadow_update_bits(reg_ops, VIU_OSD1_PATH_CTRL,
+			GENMASK(27, 26),
+			FIELD_PREP(GENMASK(27, 26), val));
 			break;
 		case MESON_OSD2:
-			reg_ops->rdma_write_reg_bits(VIU_OSD2_PATH_CTRL, val, 26, 2);
+			meson_drm_shadow_update_bits(reg_ops, VIU_OSD2_PATH_CTRL,
+			GENMASK(27, 26),
+			FIELD_PREP(GENMASK(27, 26), val));
 			break;
 		case MESON_OSD3:
-			reg_ops->rdma_write_reg_bits(VIU_OSD3_PATH_CTRL, val, 26, 2);
+			meson_drm_shadow_update_bits(reg_ops, VIU_OSD3_PATH_CTRL,
+			GENMASK(27, 26),
+			FIELD_PREP(GENMASK(27, 26), val));
 			break;
 		case MESON_OSD4:
 			reg_ops->rdma_write_reg_bits(VIU_OSD4_PATH_CTRL, val, 26, 2);

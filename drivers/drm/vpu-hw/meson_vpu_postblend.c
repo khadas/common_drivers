@@ -717,13 +717,19 @@ static void a9_postblend_set_state(struct meson_vpu_block *vblk,
 			if (postblend->postblend_path_mask) {
 				//crtc_index=1
 				reg_ops->rdma_write_reg_bits(OSD2_FIELD_SEL, crtc_index, 0, 2);
-				reg_ops->rdma_write_reg_bits(VIU_OSD2_PATH_CTRL, 0x1, 4, 1);
+				meson_drm_shadow_update_bits(reg_ops,
+					    VIU_OSD2_PATH_CTRL,
+					    BIT(4),
+					    BIT(4));
 				reg_ops->rdma_write_reg_bits(OSD2_PATH_MISC_CTRL, 0x3, 0, 4);
 			}
 		} else if (bld_src2_sel == 2) {
 			if (postblend->postblend_path_mask) {
 				reg_ops->rdma_write_reg_bits(OSD3_FIELD_SEL, crtc_index, 0, 2);
-				reg_ops->rdma_write_reg_bits(VIU_OSD3_PATH_CTRL, 0x1, 4, 1);
+				meson_drm_shadow_update_bits(reg_ops,
+					    VIU_OSD3_PATH_CTRL,
+					    BIT(4),
+					    BIT(4));
 				reg_ops->rdma_write_reg_bits(OSD3_PATH_MISC_CTRL, 0x3, 0, 4);
 			} else {
 				reg_ops->rdma_write_reg(VPP_OSD3_SCALE_CTRL, 0x7);
@@ -1817,15 +1823,12 @@ static void a9_postblend_register_init(struct meson_vpu_block *vblk,
 	struct meson_vpu_block_state *state)
 {
 	int i;
-	u32 reg_val, reg_set, reg_clr;
+	u32 reg_val, reg_set = 0, reg_clr = 0;
 	struct meson_vpu_postblend *postblend = to_postblend_block(vblk);
 	int crtc_index = vblk->index;
 	struct rdma_reg_ops *reg_ops = state->sub->reg_ops;
 	struct am_meson_crtc *amc;
 	u32 *crtcmask_osd = NULL;
-	struct meson_reg_shadow *ctx;
-
-	ctx = meson_reg_shadow_get();
 
 	if (vblk->init_done)
 		return;
@@ -1836,51 +1839,50 @@ static void a9_postblend_register_init(struct meson_vpu_block *vblk,
 	for (i = 0; i < MESON_MAX_OSDS; i++) {
 		if (crtcmask_osd[i] == crtc_index) {
 			if (i == MESON_OSD1) {
-				reg_val = meson_drm_read_reg(VIU_OSD1_PATH_CTRL);
-
 				reg_set = BIT(0); /* osd scaler before osdblend */
 				reg_clr = (BIT(4)  | /*no bypass osdblend*/
 						BIT(12) | /* hdr after osdblend */
 						BIT(17)); /* zero-pad the lower bits */
 
-				reg_val = meson_reg_shadow_update_bits(ctx,
-						VIU_OSD1_PATH_CTRL,
-						reg_val,
-						reg_set | reg_clr,
-						reg_set);
-
-				reg_ops->rdma_write_reg(VIU_OSD1_PATH_CTRL, reg_val);
+				meson_drm_shadow_update_bits(reg_ops,
+					VIU_OSD1_PATH_CTRL,
+					reg_set | reg_clr,
+					reg_set);
 			} else if (i == MESON_OSD2) {
-				reg_val = meson_drm_read_reg(VIU_OSD2_PATH_CTRL);
-				reg_val = reg_val |
-						BIT(0)  | /* osd scaler before osdblend */
+				reg_set = BIT(0)  | /* osd scaler before osdblend */
 						BIT(15) | /* bypass hdr */
 						BIT(18) | /* osdblend45 to osdblend */
 						BIT(19) | /* osd3 hdr */
-						BIT(20); /* osd3 go field */
-				reg_val &= ~(BIT(4)  | /*no bypass osdblend*/
+						BIT(20);  /* osd3 go field */
+
+				reg_clr = BIT(4)  | /* no bypass osdblend */
 						BIT(12) | /* hdr after osdblend */
 						BIT(16) | /* no bypass osd dolby */
-						BIT(17)); /* zero-pad the lower bits */
-				reg_ops->rdma_write_reg(VIU_OSD2_PATH_CTRL, reg_val);
+						BIT(17);  /* zero-pad the lower bits */
+
+				meson_drm_shadow_update_bits(reg_ops,
+						VIU_OSD2_PATH_CTRL,
+						reg_set | reg_clr,
+						reg_set);
 			} else if (i == MESON_OSD3) {
-				reg_val = meson_drm_read_reg(VIU_OSD3_PATH_CTRL);
 				if (crtc_index == 0) {
-					reg_val = reg_val |
-							BIT(0);  /* osd scaler before osdblend */
-					reg_val &= ~(BIT(4)  | /*no bypass osdblend*/
+					reg_set = BIT(0);
+					reg_clr = BIT(4)  | /* no bypass osdblend */
 							BIT(12) | /* hdr after osdblend */
-							BIT(17)); /* zero-pad the lower bits */
+							BIT(17);  /* zero-pad the lower bits */
 				} else if (crtc_index == 1) {
-					reg_val = reg_val |
-							BIT(0)  |  /* osd scaler before osdblend */
+					reg_set = BIT(0)  | /* osd scaler before osdblend */
 							BIT(12) | /* hdr before osdblend */
 							BIT(16);  /* bypass osd dolby */
-					reg_val &= ~(BIT(4)  | /*no bypass osdblend*/
+					reg_clr = BIT(4)  | /* no bypass osdblend */
 							BIT(15) | /* no bypass hdr */
-							BIT(17)); /* zero-pad the lower bits */
+							BIT(17);  /* zero-pad the lower bits */
 				}
-				reg_ops->rdma_write_reg(VIU_OSD3_PATH_CTRL, reg_val);
+
+				meson_drm_shadow_update_bits(reg_ops,
+						VIU_OSD3_PATH_CTRL,
+						reg_set | reg_clr,
+						reg_set);
 			} else if (i == MESON_OSD4) {
 				reg_val = meson_drm_read_reg(VIU_OSD4_PATH_CTRL);
 				reg_val = reg_val | BIT(0);  /* osd scaler before osdblend */

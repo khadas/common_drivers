@@ -1013,6 +1013,10 @@ static struct regmap *aml_map_resource(struct device *dev, unsigned int id,
 		.reg_bits = 32,
 		.val_bits = 32,
 		.reg_stride = 4,
+#if IS_ENABLED(CONFIG_PREEMPT_RT)
+		.fast_io = true,
+		.use_raw_spinlock = true,
+#endif
 	};
 
 	i = of_property_match_string(node, "reg-names", name);

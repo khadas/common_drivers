@@ -144,6 +144,8 @@ int amlogic_pcie_phy_probe(struct platform_device *pdev)
 	if (!pcie_phy->data)
 		return -EINVAL;
 
+	pm_runtime_enable(pcie_phy->dev);
+
 	ret = amlogic_pcie_phy_parse_dt(pcie_phy, np);
 	if (ret)
 		return ret;

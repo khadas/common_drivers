@@ -15,6 +15,8 @@
 #include <linux/types.h>
 #include <linux/phy/phy.h>
 #include <linux/module.h>
+#include <linux/pm_runtime.h>
+#include <linux/pm_domain.h>
 
 #include "pcie-designware.h"
 
@@ -34,7 +36,7 @@
 #define  IS_RDLH_LINK_UP(x)		(((x) >> 12) & 0x1)
 #define  IS_LTSSM_UP(x)			(((x) & 0x3f) == 0x11)
 
-#define WAIT_LINKUP_TIMEOUT		100000
+#define WAIT_LINKUP_TIMEOUT		1000
 #define MAX_PAYLOAD_SIZE		128
 #define MAX_READ_REQ_SIZE		256
 
@@ -77,7 +79,7 @@ struct amlogic_pcie {
 
 	int reset_gpio;
 	u32 gpio_type;
-	u32 msi_mask;
+	bool msi_flag;
 	/* u32 port_num; */
 	bool do_reset_gpio;
 };
@@ -204,13 +206,13 @@ static void amlogic_pcie_phy_power_off(struct amlogic_pcie *aml_pcie)
 	int ret = 0;
 
 	/* check return value, just for coverity */
-	ret = phy_power_off(aml_pcie->phy);
-	if (ret)
-		dev_dbg(dev, " pcie phy power off failed\n");
-
 	ret = phy_exit(aml_pcie->phy);
 	if (ret)
 		dev_dbg(dev, " pcie phy exit failed\n");
+
+	ret = pm_runtime_put_sync(dev);
+	if (ret < 0)
+		dev_dbg(dev, "pm_runtime_put_sync failed\n");
 }
 
 static int amlogic_pcie_get_phy(struct amlogic_pcie *aml_pcie)
@@ -279,7 +281,7 @@ get_rst_reg:
 	return 0;
 }
 
-static int amlogic_pcie_set_reset_gpio(struct amlogic_pcie *aml_pcie)
+static int amlogic_pcie_set_reset_gpio(struct amlogic_pcie *aml_pcie, int flag)
 {
 	struct dw_pcie *pci = &aml_pcie->pci;
 	struct device *dev = pci->dev;
@@ -287,6 +289,7 @@ static int amlogic_pcie_set_reset_gpio(struct amlogic_pcie *aml_pcie)
 
 	if (!aml_pcie->do_reset_gpio) {
 		dev_info(dev, "GPIO no need reset for W2 when resume\n");
+		fsleep(1000);
 		return 0;
 	}
 
@@ -297,25 +300,27 @@ static int amlogic_pcie_set_reset_gpio(struct amlogic_pcie *aml_pcie)
 		dev_info(dev, "pad gpio\n");
 		if (gpio_is_valid(aml_pcie->reset_gpio)) {
 			dev_info(dev, "GPIO pad: assert reset\n");
-			ret = gpio_direction_input(aml_pcie->reset_gpio);
-			if (ret)
-				return ret;
 			ret = gpio_direction_output(aml_pcie->reset_gpio, 0);
 			if (ret)
 				return ret;
-			usleep_range(100000, 110000);
-			ret = gpio_direction_input(aml_pcie->reset_gpio);
-			if (ret)
-				return ret;
+
+			if (flag) {
+				fsleep(100000);
+				ret = gpio_direction_input(aml_pcie->reset_gpio);
+				if (ret)
+					return ret;
+			}
 		}
 	} else {
 		dev_dbg(dev, "normal gpio\n");
 		if (gpio_is_valid(aml_pcie->reset_gpio)) {
 			dev_info(dev, "GPIO normal: assert reset\n");
-			gpio_set_value_cansleep(aml_pcie->reset_gpio, 1);
 			gpio_set_value_cansleep(aml_pcie->reset_gpio, 0);
-			usleep_range(100000, 110000);
-			gpio_set_value_cansleep(aml_pcie->reset_gpio, 1);
+
+			if (flag) {
+				fsleep(100000);
+				gpio_set_value_cansleep(aml_pcie->reset_gpio, 1);
+			}
 		}
 	}
 
@@ -338,17 +343,28 @@ static int amlogic_pcie_get_reset_gpio(struct amlogic_pcie *aml_pcie)
 
 	aml_pcie->reset_gpio = of_get_named_gpio(node, "reset-gpio", 0);
 	if (gpio_is_valid(aml_pcie->reset_gpio)) {
-		if (aml_pcie->gpio_type == 1)
+		if (aml_pcie->gpio_type == 1) {
 			ret = devm_gpio_request_one(dev, aml_pcie->reset_gpio,
 						    GPIOF_IN,
 						    "pcie_perst");
-		else
+			if (ret) {
+				dev_err(dev, "unable to get reset gpio\n");
+				return ret;
+			}
+
+			ret = gpio_direction_output(aml_pcie->reset_gpio, 0);
+			if (ret)
+				return ret;
+
+		} else {
 			ret = devm_gpio_request_one(dev, aml_pcie->reset_gpio,
-						    GPIOF_OUT_INIT_HIGH,
+						    GPIOF_OUT_INIT_LOW,
 						    "pcie_perst");
-		if (ret) {
-			dev_err(dev, "unable to get reset gpio\n");
-			return ret;
+			if (ret) {
+				dev_err(dev, "unable to get reset gpio\n");
+				return ret;
+			}
+			gpio_set_value_cansleep(aml_pcie->reset_gpio, 0);
 		}
 	} else {
 		dev_err(dev, "failed to get reset-gpio\n");
@@ -598,11 +614,13 @@ static int amlogic_pcie_start_link(struct dw_pcie *pci)
 	ktime_t start, end;
 	struct dw_pcie_rp *pp = &pci->pp;
 
-	amlogic_pcie_allocate_domains(pp);
+	if (aml_pcie->msi_flag)
+		amlogic_pcie_allocate_domains(pp);
 
 	amlogic_pcie_ltssm_enable(aml_pcie);
 
-	amlogic_pcie_set_reset_gpio(aml_pcie);
+	if (amlogic_pcie_set_reset_gpio(aml_pcie, 1))
+		dev_err(dev, "Set pcie reset gpio faile\n");
 
 	start = ktime_get();
 
@@ -628,7 +646,7 @@ static int amlogic_pcie_start_link(struct dw_pcie *pci)
 
 		cnt++;
 
-		udelay(2);
+		fsleep(1000);
 	} while (smlh_up == 0 || rdlh_up == 0 || ltssm_up == 0);
 
 	end = ktime_get();
@@ -669,7 +687,6 @@ static int amlogic_pcie_do_phy_apb_reset(struct amlogic_pcie *aml_pcie)
 	if (!IS_ERR_OR_NULL(aml_pcie->phy))
 		return ret;
 
-	/* if (!is_meson_a6_cpu()) return ret;*/
 	if (phy_apb_reset_once++ != 0)
 		return ret;
 
@@ -865,6 +882,7 @@ static int amlogic_pcie_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	aml_pcie->do_reset_gpio = true;
+	aml_pcie->msi_flag = true;
 	pci = &aml_pcie->pci;
 	pci->dev = dev;
 	pci->ops = &dw_pcie_ops;
@@ -876,6 +894,11 @@ static int amlogic_pcie_probe(struct platform_device *pdev)
 
 	ret = amlogic_pcie_enable_clocks(aml_pcie);
 	if (ret)
+		return ret;
+
+	pm_runtime_enable(pci->dev);
+	ret = pm_runtime_get_sync(pci->dev);
+	if (ret < 0)
 		return ret;
 
 	platform_set_drvdata(pdev, aml_pcie);
@@ -915,20 +938,13 @@ err_disable_clk:
 static int amlogic_pcie_suspend_noirq(struct device *dev)
 {
 	struct amlogic_pcie *aml_pcie = dev_get_drvdata(dev);
-	struct dw_pcie_rp *pp = &aml_pcie->pci.pp;
-	struct dw_pcie *pci = to_dw_pcie_from_pp(pp);
-	u32 ctrl, num_ctrls;
-
-	if (pp->has_msi_ctrl) {
-		num_ctrls = pp->num_vectors / MAX_MSI_IRQS_PER_CTRL;
-
-		for (ctrl = 0; ctrl < num_ctrls; ctrl++)
-			aml_pcie->msi_mask = dw_pcie_readl_dbi(pci, PCIE_MSI_INTR0_MASK +
-							       (ctrl * MSI_REG_CTRL_BLOCK_SIZE));
-	}
 
 	amlogic_pcie_ltssm_disable(aml_pcie);
 	amlogic_pcie_disable_clocks(aml_pcie);
+
+	if (amlogic_pcie_set_reset_gpio(aml_pcie, 0))
+		dev_err(dev, "suspend set pcie reset gpio faile\n");
+
 	amlogic_pcie_phy_power_off(aml_pcie);
 
 	return 0;
@@ -939,11 +955,13 @@ static int amlogic_pcie_resume_noirq(struct device *dev)
 	int ret;
 	struct amlogic_pcie *aml_pcie = dev_get_drvdata(dev);
 	struct dw_pcie_rp *pp = &aml_pcie->pci.pp;
-	struct dw_pcie *pci = to_dw_pcie_from_pp(pp);
-	u32 ctrl, num_ctrls;
 
 	ret = amlogic_pcie_enable_clocks(aml_pcie);
 	if (ret)
+		return ret;
+
+	ret = pm_runtime_get_sync(dev);
+	if (ret < 0)
 		return ret;
 
 	ret = amlogic_pcie_host_init(pp);
@@ -954,14 +972,7 @@ static int amlogic_pcie_resume_noirq(struct device *dev)
 
 	dw_pcie_setup_rc(pp);
 
-	if (pp->has_msi_ctrl) {
-		num_ctrls = pp->num_vectors / MAX_MSI_IRQS_PER_CTRL;
-
-		for (ctrl = 0; ctrl < num_ctrls; ctrl++)
-			dw_pcie_writel_dbi(pci, PCIE_MSI_INTR0_MASK +
-					   (ctrl * MSI_REG_CTRL_BLOCK_SIZE), aml_pcie->msi_mask);
-	}
-
+	aml_pcie->msi_flag = false;
 	ret = amlogic_pcie_start_link(&aml_pcie->pci);
 	if (ret < 0)
 		goto err_resume_host_init;

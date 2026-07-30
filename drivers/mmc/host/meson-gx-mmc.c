@@ -3273,13 +3273,13 @@ static irqreturn_t meson_mmc_irq(int irq, void *dev_id)
 			pr_debug("[%s]Enter cqe irq\n", __func__);
 			aml_cqhci_irq(host);
 		}
+#endif
 		/*
 		 * clear invalid irq,When emmc reports an error,
 		 * error_bit and end_of_chain will not be level triggered at the same
 		 * time and many invalid interrupts will be generated
 		 */
 		writel(0x7fff, host->regs + SD_EMMC_STATUS);
-#endif
 		return IRQ_HANDLED;
 	}
 

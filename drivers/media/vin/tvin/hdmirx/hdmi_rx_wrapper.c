@@ -8920,9 +8920,11 @@ void rx_hpd_monitor(void)
 		hpd_wait = rx_get_hpd_wait(i);
 		if ((port_hpd_rst_flag & _BIT(i)) && rx[i].cur_5v_sts) {
 			if (rx[i].var.hpd_low_cnt > hpd_wait) {
-				if (rx[i].hpd_cntl == EDID_UPDATE_READY)
+				if (rx[i].hpd_cntl == EDID_UPDATE_READY) {
 					rx_set_cur_hpd(1, "hpd monitor", i);
-				port_hpd_rst_flag &= 0xff & (~_BIT(i));
+					port_hpd_rst_flag &= 0xff & (~_BIT(i));
+				}
+
 				if (earc_hpd_low_flag)
 					earc_hpd_low_flag = false;
 			}

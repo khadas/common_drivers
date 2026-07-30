@@ -19,6 +19,8 @@ struct display_buffer_info_s {
 	u8 logo_cur;
 	u8 mv_buf;
 	u8 mc_phase;
+	u8 reverse;
+	u8 valid;
 	u32 frame_index;
 };
 

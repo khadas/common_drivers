@@ -239,6 +239,7 @@ static struct class_attribute frc_class_attrs[] = {
 			dpss_frc_dump_reg_table_store),
 	__ATTR(rdma, 0644, dpss_frc_rdma_show, dpss_frc_rdma_store),
 	__ATTR(game, 0644, dpss_frc_game_show, dpss_frc_game_store),
+	__ATTR(frc_reverse, 0644, dpss_frc_rev_show, dpss_frc_rev_store),
 	__ATTR(bbd_ctrl_param, 0644, dpss_frc_bbd_ctrl_param_show,
 		dpss_frc_bbd_ctrl_param_store),
 	__ATTR(vp_ctrl_param, 0644, dpss_frc_vp_ctrl_param_show,
@@ -644,6 +645,7 @@ EXPORT_SYMBOL(DPSS_UPDATE_FRC_REG_BITS);
 /**********************************************************/
 static bool frc_reverse_panel;
 static u32 frc_mirror_panel;
+static bool frc_reverse_user;  //interface for UI
 
 static int frc_get_panel_reverse(char *str)
 {
@@ -677,6 +679,16 @@ static int frc_get_panel_reverse(char *str)
 }
 
 __setup("video_reverse=", frc_get_panel_reverse);
+
+void set_frc_reverse_user(bool en)
+{
+	frc_reverse_user = en;
+}
+
+bool get_frc_reverse_user(void)
+{
+	return frc_reverse_user;
+}
 /**********************************************************/
 
 static void frc_drv_initial(struct dpss_dev_s *devp)
@@ -1200,7 +1212,6 @@ static void frc_state_init(void)
 	state_st->mc_bypass = true;
 	state_st->have_update_vfcd = false;
 	state_st->mc_bypass_cnt = state_st->force_mc_byp_cnt ? state_st->force_mc_byp_cnt : 1;
-	state_st->frc_en = true;
 	state_st->is_frc_vpp_link = false;
 	state_st->need_set_phase0 = false;
 	state_st->mc_set_phase0 = false;
@@ -1235,7 +1246,13 @@ static void frc_state_init(void)
 	state_st->check_light_chg_mc = 0;
 	state_st->need_force_mc_pre = 0;
 	state_st->dae0_light_chg_done = false;
+
+	//dae0
 	state_st->first_excu_dae0 = 3;
+	state_st->dae0_reverse = 0;
+	state_st->dae0_mix_st_chg = false;
+	state_st->dae0_mix_cnt = 3;
+
 	if (state_st->force_n2m == 0)
 		memset(&state_st->n2m_status, 0, sizeof(state_st->n2m_status));
 	memset(&state_st->me_pcn_st, 0, sizeof(state_st->me_pcn_st));
@@ -1245,6 +1262,7 @@ static void frc_state_init(void)
 	memset(&state_st->frc_int_st, 0, sizeof(state_st->frc_int_st));
 	memset(&g_frc_work_stats, 0, sizeof(struct frc_state_s));
 	vpu_initqueue(&inp_bufQ);
+	state_st->frc_en = true;
 }
 
 static void frc_compress_fmt_parse(struct dpss_sub_vf_s *vfs)
@@ -1304,16 +1322,7 @@ void init_frc_pre_light(struct vframe_s *vf)
 	state_st = &pchip_st->state_st;
 	state_st->dae0_bypass_mode = 1;
 	state_st->dae0_mode = DAE_FRC_MODE;
-	state_st->reverse_need_update = false;
 	state_st->trick_play_expect = 0;
-
-	pchip_st->mc_pix_rmif.uv_swap = false;
-	pchip_st->mc_pix_rmif.reverse[0] = 0;
-	pchip_st->mc_pix_rmif.reverse[1] = 0;
-
-	pchip_st->prm_mc.mc_rev_mode = 0;
-
-	frc_transform_check(vf);
 }
 
 void init_frc_pre(struct dpss_sub_vf_s *vfs, struct dpss_ch_s *pch)
@@ -1437,6 +1446,7 @@ void init_frc_pre(struct dpss_sub_vf_s *vfs, struct dpss_ch_s *pch)
 		else
 			state_st->special_format = 0;
 	}
+	frc_transform_check();
 }
 
 void init_frc_post(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs)
@@ -2637,13 +2647,14 @@ void frc_cut_win_set_2_step(struct frc_win_s *win, struct vframe_s *vfm)
 	}
 }
 
-void frc_transform_check(struct vframe_s *vfm)
+void frc_transform_check(void)
 {
 	struct frc_chip_st *pchip;
 	struct dpss_frc_fw_data_s *pfw_data;
 	struct PRM_DPSS_TOP *prm_top = prm_dpss_top;
 	int reverse, mirror;
 	u32 plink_rev_mode = 0, frc_rev_mode = 0, rev_x = 0, uv_swap = 0;
+	u32 rev_intf = 0;
 	struct DPSS_MC0_TYPE *prm_mc;
 	struct dpss_frc_top_type_s *frc_top;
 	struct frc_state_s *state_st;
@@ -2652,7 +2663,7 @@ void frc_transform_check(struct vframe_s *vfm)
 	pchip = dpss_get_frc_st();
 	pfw_data = (struct dpss_frc_fw_data_s *)dpss_get_fw_data();
 
-	if (!pchip || !pfw_data || !vfm)
+	if (!pchip || !pfw_data)
 		return;
 
 	prm_mc = &pchip->prm_mc;
@@ -2670,13 +2681,18 @@ void frc_transform_check(struct vframe_s *vfm)
 	else if (mirror & DPSS_V_MIRROR)
 		plink_rev_mode |= DPSS_V_MIRROR;
 
-	frc_rev_mode = prm_top->dp_set_rev_mode ^ plink_rev_mode;
+	rev_intf = frc_reverse_user ? 3 : 0;
 
-	if (state_st->force_frc_rev_mode)
-		frc_rev_mode = state_st->force_frc_rev_mode;
+	frc_rev_mode = (prm_top->dp_set_rev_mode | rev_intf) ^ plink_rev_mode;
+
+	if (state_st->force_frc_rev_mode & 0x10)
+		frc_rev_mode = state_st->force_frc_rev_mode & 0x3;
+	if (!state_st->reverse_need_update)
+		state_st->reverse_need_update =
+			frc_rev_mode != prm_top->frc_rev_mode ? true : false;
 
 	rev_x = frc_rev_mode & DPSS_H_MIRROR;
-	if (((prm_top->dpss_mode == DPSS_FRC_MODE && !(vfm->type & VIDTYPE_COMPRESS)) ||
+	if (((prm_top->dpss_mode == DPSS_FRC_MODE && prm_top->src_fs_fmt.src_cmpr == CMPR_UN) ||
 		(prm_top->dpss_mode != DPSS_FRC_MODE &&
 		prm_top->nro_fs_fmt.src_cmpr == CMPR_UN)) && rev_x)
 		uv_swap = 1;
@@ -2684,11 +2700,11 @@ void frc_transform_check(struct vframe_s *vfm)
 	pix_rmif->uv_swap = uv_swap;
 	prm_mc->mc_rev_mode = prm_top->frc_rev_mode;
 	frc_top->frc_rev_mode = prm_top->frc_rev_mode & 0x3;
-	state_st->reverse_need_update = frc_rev_mode != 0 ? true : false;
 
-	dbg_f1("reverse:%d mirror:%d frc_rev_mode:%d[%d,%d]force:%d uv_swap:%d\n",
-			reverse, mirror, prm_top->frc_rev_mode, prm_top->dp_set_rev_mode,
-			plink_rev_mode, state_st->force_frc_rev_mode, pix_rmif->uv_swap);
+	dbg_f2("frc_rev_mode:%d[%d,%d,%d]force:%d uv_swap:%d,update:%d\n",
+		prm_top->frc_rev_mode, prm_top->dp_set_rev_mode, rev_intf,
+		plink_rev_mode, state_st->force_frc_rev_mode, pix_rmif->uv_swap,
+		state_st->reverse_need_update);
 }
 
 bool is_vd1_link_state(void)

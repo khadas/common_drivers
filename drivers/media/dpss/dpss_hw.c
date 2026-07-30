@@ -2143,7 +2143,7 @@ void irq_pre_vs(void)
 	if (!state_st->dpss_reg || state_st->bypass_chg || state_st->src_chg ||
 			!state_st->use_phase0_done || state_st->need_set_phase0 ||
 			state_st->mc_bypass || !state_st->is_frc_vpp_link ||
-			pchip_st->win_st.cut_win_chg) {
+			pchip_st->win_st.cut_win_chg || state_st->reverse_need_update) {
 		DPSS_RDMA_WR_PRE_VS(DPSS_DPE_MC_PHASE, 0);
 		state_st->mc_set_phase0 = true;
 		state_st->bypass_chg = false;
@@ -2158,7 +2158,7 @@ void irq_pre_vs(void)
 
 	mc_phase_st = rd(DPSS_DPE_MC_PHASE) & 0xff;
 	vd1_link_st = is_vd1_link_state();
-	dbg_f2("phase0=(%d,%3d,%d), mc_phase=%3d, obuf_rdy=%d, display_ready=%d, pre_vs_cnt=%d\n",
+	dbg_f1("phase0=(%d,%3d,%d), mc_phase=%3d, obuf_rdy=%d, display_ready=%d, pre_vs_cnt=%d\n",
 			state_st->mc_set_phase0, state_st->dpe_intp_phs, state_st->mc_phase0_rdma,
 			mc_phase_st, src0_disp_obuf_rdy, display_ready, frc_int_st->pre_vsync_cnt);
 	dbg_f2("mc_bypass=%d,bypass_cnt=%d,fallback=%d,bypass_chg=%d,trig_pos_chg=%d,mc_link=%d\n",
@@ -2735,6 +2735,7 @@ void irq_dae0(void)
 	u32 start_mode;
 	u8 display_inp_idx;
 	bool dae0_bypass = false;
+	u8 dae0_rev;
 	static u16 pre_org_hsize;
 	static u16 pre_org_vsize;
 	static u16 dae0_byp_cnt;
@@ -2745,6 +2746,7 @@ void irq_dae0(void)
 	struct frc_interrupt_s *frc_int_st;
 	struct PRM_DPSS_TOP *prm_top = prm_dpss_top;
 	struct PRM_DPSS_DAE *prm_dae = prm_dpss_dae;
+	struct PRM_INTF_TYPE *dae_yuv;
 	u64 timestamp = sched_clock();
 
 	enum DPSS_FILM_MODE dae_film_mode = (enum DPSS_FILM_MODE)(rd(FRC_FRC_DAE_STATUS) & 0xff);
@@ -2904,6 +2906,25 @@ void irq_dae0(void)
 	//tmpseg = 0xA0A00000;
 	//tmpseg |= ((rd(FRC_REG_FILM_PHS_1) >> 8) & 0xff) << 16;
 	//wr(FRC_MC_SEVEN_FLAG_NUM13_NUM14_NUM15_NUM16, tmpseg);
+
+	dae_yuv = prm_dae->ext_yuv_intf;
+	if (dae_yuv)
+		dae0_rev = dae_yuv->reverse[1] << 1 | dae_yuv->reverse[0];
+	else
+		dae0_rev = prm_top->frc_rev_mode;
+	if (dae0_rev != state_st->dae0_reverse) {
+		state_st->dae0_reverse = dae0_rev;
+		state_st->dae0_mix_st_chg = true;
+	}
+
+	if (state_st->dae0_mix_st_chg)
+		state_st->dae0_mix_cnt = 0;
+	if (state_st->dae0_mix_cnt < DAE0_FRM_DELAY_NUM && phs_swth) {
+		state_st->me_pcn_st.valid = 0;
+		state_st->dae0_mix_st_chg = false;
+		state_st->dae0_mix_cnt++;
+	}
+	state_st->me_pcn_st.valid = state_st->dae0_mix_cnt >= DAE0_FRM_DELAY_NUM ? 1 : 0;
 
 	if (prm_top->fw_en)
 		pfw_data->dae_irq_handler(pfw_data);

@@ -1079,10 +1079,13 @@ bool hw_dpss_dpe_info_cfg(struct PRM_DPSS_TOP *prm_top, bool obuf_rdy)
 	u8 display_mc_idx;
 	u8 tmp_idx = 0;
 	bool need_update_res_swth = false;
+	u8 mc_reverse;
+	bool rev_need_phase0 = false;
 
 	struct frc_chip_st *pchip_st = dpss_get_frc_st();
 	struct frc_state_s *state_st;
 	struct display_buffer_info_s *display_buf_info;
+	struct PRM_INTF_TYPE *pix_rmif;
 
 	if (!pchip_st)
 		return false;
@@ -1170,6 +1173,13 @@ bool hw_dpss_dpe_info_cfg(struct PRM_DPSS_TOP *prm_top, bool obuf_rdy)
 	state_st->mc_last_ready = display_buf_q.disp_idx == display_buf_q.mc_idx ?
 		false : state_st->dpe_ready;
 
+	frc_transform_check();
+	pix_rmif = &pchip_st->mc_pix_rmif;
+	mc_reverse = pix_rmif->reverse[1] << 1 | pix_rmif->reverse[0];
+	if (display_buf_info->reverse != mc_reverse || !display_buf_info->valid) {
+		dpe_intp_phs = 0;
+		rev_need_phase0 = true;
+	}
 	if (is_pause_state || state_st->check_fallback == 1) {
 		state_st->seek_drop_work = false;
 		state_st->is_pause_state_last_frmae = false;
@@ -1178,10 +1188,10 @@ bool hw_dpss_dpe_info_cfg(struct PRM_DPSS_TOP *prm_top, bool obuf_rdy)
 	pr_frc(1, "display_buf_q:drop_idx=%d, disp_idx=%d, mc_idx=%d, inp_idx=%d\n",
 			display_buf_q.drop_idx, display_buf_q.disp_idx,
 			display_buf_q.mc_idx, display_buf_q.inp_idx);
-	pr_frc(1, "is_pause_st=%d,%d,is_seek_st=%d,%d,%d\n",
+	pr_frc(1, "is_pause_st=%d,%d,is_seek_st=%d,%d,%d,rev_phs0=%d\n",
 		is_pause_state, state_st->is_pause_state_last_frmae,
 		state_st->enable_seek_drop, state_st->seek_drop_work,
-		state_st->is_seek_work_last_frmae);
+		state_st->is_seek_work_last_frmae, rev_need_phase0);
 
 	if (state_st->seek_drop_work) {
 		if (!state_st->is_seek_work_last_frmae) {
@@ -2650,10 +2660,9 @@ void hw_update_display_info(struct display_buffer_info_s *display_buf_info)
 	struct frc_state_s *state_st;
 	struct me_pcn_s *me_pcn_st;
 
-	if (!pchip_st || !display_buf_info) {
-		dbg_h0("%s pchip_st is null\n", __func__);
+	if (!pchip_st || !display_buf_info)
 		return;
-	}
+
 	state_st = &pchip_st->state_st;
 	me_pcn_st = &state_st->me_pcn_st;
 	display_buf_info->dae_mix = (rd(FRC_REG_CURSOR) & 0x7) == 7 ? 1 : 0;
@@ -2671,12 +2680,15 @@ void hw_update_display_info(struct display_buffer_info_s *display_buf_info)
 	}
 	display_buf_info->mv_buf = pchip_st->state_st.mv_buf_idx;
 	state_st->mv_buf_idx = (state_st->mv_buf_idx + 1) % DPSS_SML_NUB;
+	display_buf_info->reverse = state_st->dae0_reverse;
+	display_buf_info->valid = me_pcn_st->valid;
 	display_buf_info->frame_index = state_st->display_buf_info_cnt++;
 
-	pr_frc(2, "%s:dae_mix=%d, pcn=(%d,%d,%d), logo=(%d,%d,%d), mc_phase=%3d, frame_idx=%8d\n",
-		"set_disp_info", display_buf_info->dae_mix, display_buf_info->p,
+	pr_frc(2, "dae_mix=%d,pcn=(%d,%d,%d),logo=(%d,%d,%d),mc_phs=%3d,rev=%d,valid=%d,fid=%8d\n",
+		display_buf_info->dae_mix, display_buf_info->p,
 		display_buf_info->c, display_buf_info->n, display_buf_info->logo_pre,
 		display_buf_info->logo_cur, display_buf_info->mv_buf, display_buf_info->mc_phase,
+		display_buf_info->reverse, display_buf_info->valid,
 		display_buf_info->frame_index);
 }
 
@@ -2689,7 +2701,8 @@ void hw_mc_reverse_update(void)
 
 	if (!pchip_st)
 		return;
-	if (!pchip_st->state_st.reverse_need_update)
+	if (!pchip_st->state_st.reverse_need_update ||
+		!pchip_st->state_st.mc_phase0_rdma)
 		return;
 	prm_mc = &pchip_st->prm_mc;
 	pix_rmif = &pchip_st->mc_pix_rmif;
@@ -2715,6 +2728,6 @@ void hw_mc_reverse_update(void)
 		frc_cfg_vfcd_cmpr_enable(5, 0);
 	}
 	pchip_st->state_st.reverse_need_update = false;
-	dbg_h2("mc reverse update vfcd done\n");
+	dbg_f2("mc reverse update vfcd done\n");
 }
 

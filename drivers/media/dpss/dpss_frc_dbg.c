@@ -216,6 +216,9 @@ static ssize_t dpss_frc_debug_if_help(char *buf)
 		sprintf(buf + len, "force_disable_check_fallback\t=%d\n",
 			state_st->force_disable_check_fallback);
 	len +=
+		sprintf(buf + len, "force_frc_rev_mode\t=%d\n",
+			state_st->force_frc_rev_mode);
+	len +=
 		sprintf(buf + len, "ui_frc_state_sel\t=%d\n",
 			dbg_st->ctrl_dbg.ui_frc_state_sel);
 	len +=
@@ -450,6 +453,11 @@ static void dpss_frc_debug_if(const char *buf, size_t count)
 			goto exit;
 		if (kstrtoint(parm[1], 10, &val1) == 0)
 			state_st->force_disable_check_fallback = val1;
+	} else if (!strcmp(parm[0], "force_frc_rev_mode")) {
+		if (!parm[1])
+			goto exit;
+		if (kstrtoint(parm[1], 10, &val1) == 0)
+			state_st->force_frc_rev_mode = val1;
 	} else if (!strcmp(parm[0], "ui_frc_state_sel")) {
 		if (!parm[1])
 			goto exit;
@@ -2735,6 +2743,27 @@ ssize_t dpss_frc_game_store(const struct class *class,
 	const struct class_attribute *attr, const char *buf, size_t count)
 {
 	dpss_frc_debug_game_if(buf, count);
+
+	return count;
+}
+
+ssize_t dpss_frc_rev_show(const struct class *class,
+	const struct class_attribute *attr, char *buf)
+{
+	return sprintf(buf, "force_frc_rev_mode=%d\n", get_frc_reverse_user());
+}
+
+ssize_t dpss_frc_rev_store(const struct class *class,
+	const struct class_attribute *attr, const char *buf, size_t count)
+{
+	int val;
+	int ret;
+
+	ret = kstrtoint(buf, 0, &val);
+	if (ret)
+		return ret;
+
+	set_frc_reverse_user(val);
 
 	return count;
 }

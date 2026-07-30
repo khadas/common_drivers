@@ -63,6 +63,10 @@ ssize_t dpss_frc_game_show(const struct class *class,
 			const struct class_attribute *attr, char *buf);
 ssize_t dpss_frc_game_store(const struct class *class,
 			const struct class_attribute *attr, const char *buf, size_t count);
+ssize_t dpss_frc_rev_show(const struct class *class,
+				const struct class_attribute *attr, char *buf);
+ssize_t dpss_frc_rev_store(const struct class *class,
+			const struct class_attribute *attr, const char *buf, size_t count);
 
 void dump_vfcd_reg_t6w(void);
 void dump_param_frc_init_apb(void);

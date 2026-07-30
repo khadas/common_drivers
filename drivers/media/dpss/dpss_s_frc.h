@@ -72,7 +72,9 @@ void update_frc_state(void);
 struct vframe_s *frc_get_vfm(void);
 void mc_res_switch_begin(bool need_update_res_swth);
 //reverse
-void frc_transform_check(struct vframe_s *vfm);
+void frc_transform_check(void);
+void set_frc_reverse_user(bool en);
+bool get_frc_reverse_user(void);
 //trick play
 bool check_trick_play(void);
 void dpss_check_trick_play(void);

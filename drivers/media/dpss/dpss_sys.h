@@ -447,6 +447,7 @@ struct me_pcn_s {
 	unsigned c:4;
 	unsigned n:4;
 	unsigned use:4;
+	unsigned valid:4;
 };
 
 struct mc_disp_s {
@@ -613,6 +614,9 @@ struct frc_state_s {
 	u8 dae0_mv_mix_cnt;
 	u8 first_excu_dae0;
 	u8 dae0_mode;
+	bool dae0_mix_st_chg;
+	u8 dae0_mix_cnt;
+	u8 dae0_reverse;
 
 	unsigned int put_frame_cnt;
 	enum compress_fmt_s compr_sel;
@@ -638,7 +642,7 @@ struct frc_state_s {
 	u8 mc_seek_idx;
 
 	//rev bit0:rev_x bit1:rev_y
-	u8 force_frc_rev_mode;
+	u8 force_frc_rev_mode; //bit4:enable bit0:bit1 reverse
 	bool reverse_need_update;
 	unsigned int crop_align_h;
 	unsigned int crop_align_v;

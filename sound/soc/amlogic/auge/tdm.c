@@ -124,7 +124,6 @@ struct aml_tdm {
 	int symmetric_rate_disable;
 	int clk_tuning_enable;
 	int last_rate;
-
 	int ctrl_gain_enable;
 
 	/* Hibernation for vad, suspended or not */
@@ -133,12 +132,6 @@ struct aml_tdm {
 	bool vad_buf_occupation;
 	bool vad_buf_recovery;
 	enum trigger_state tdm_trigger_state;
-	int underrun_threshold;
-	snd_pcm_sframes_t tdmout_last_delay;
-	bool tdmout_gain_mute;
-	int disable_gain_count;
-	int tdm_for_speaker;
-	bool tdm_fade_out_enable;
 	unsigned int syssrc_clk_rate;
 	void *pcpd_monitor_src;
 	int pcpd_monitor_enable;
@@ -156,6 +149,7 @@ struct aml_tdm {
 	unsigned int tdmout_master;
 	int mixer_lane;
 	struct snd_pcm_substream *substream[2];
+	bool tdm_out_sw_mute;
 };
 
 #define to_aml_tdm(x)   container_of(x, struct aml_tdm, clk_nb)
@@ -720,8 +714,7 @@ void aml_tdm_trigger(struct aml_tdm *p_tdm, int stream, bool enable)
 	if (!p_tdm)
 		return;
 
-	aml_tdm_enable(p_tdm->actrl, stream, p_tdm->id, enable, p_tdm->tdm_fade_out_enable,
-		       p_tdm->chipinfo->use_vadtop);
+	aml_tdm_enable(p_tdm->actrl, stream, p_tdm->id, enable, p_tdm->chipinfo->use_vadtop);
 }
 
 int aml_tdm_reset(struct aml_tdm *p_tdm, int stream)
@@ -965,6 +958,7 @@ static int tdmout_gain_set(struct snd_kcontrol *kcontrol,
 	p_tdm = snd_soc_dai_get_drvdata(cpu_dai);
 	if (!p_tdm)
 		return 0;
+
 	pr_info("%s, id: %d, gain: 0x%x\n", __func__, p_tdm->id, value);
 	if (p_tdm->chipinfo->gain_ver == GAIN_VER3)
 		aml_tdmout_auto_gain_enable(p_tdm->id);
@@ -1092,6 +1086,50 @@ static int tdmout_set_mute_enum(struct snd_kcontrol *kcontrol,
 		aml_tdm_mute_playback(p_tdm->actrl, p_tdm->id, (bool)value, i);
 		p_tdm->tdmout_lane_mute_status[i] = value;
 	}
+	return 0;
+}
+
+static int tdmout_get_sw_mute_enum(struct snd_kcontrol *kcontrol,
+				struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_dai *cpu_dai = snd_kcontrol_chip(kcontrol);
+	struct aml_tdm *p_tdm;
+
+	if (!cpu_dai)
+		return 0;
+	p_tdm = snd_soc_dai_get_drvdata(cpu_dai);
+	if (!p_tdm)
+		return 0;
+
+	ucontrol->value.enumerated.item[0] = p_tdm->tdm_out_sw_mute;
+	return 0;
+}
+
+static int tdmout_set_sw_mute_enum(struct snd_kcontrol *kcontrol,
+				struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_dai *cpu_dai = snd_kcontrol_chip(kcontrol);
+	struct aml_tdm *p_tdm;
+	int value = ucontrol->value.enumerated.item[0];
+
+	if (!cpu_dai)
+		return 0;
+	p_tdm = snd_soc_dai_get_drvdata(cpu_dai);
+	if (!p_tdm)
+		return 0;
+
+	pr_info("%s, set tdm id: %d, mute: %d\n", __func__, p_tdm->id, value);
+
+	if (p_tdm->chipinfo->gain_ver == GAIN_VER3)
+		aml_tdmout_auto_gain_enable(p_tdm->id);
+
+	if (value)
+		aml_tdmout_set_gain(p_tdm->id, 0);
+	else
+		aml_tdmout_set_gain(p_tdm->id, 255);
+
+	p_tdm->tdm_out_sw_mute = value;
+
 	return 0;
 }
 
@@ -1457,8 +1495,8 @@ static const struct snd_kcontrol_new snd_tdm_b_controls[] = {
 				tdmout_gain_set),
 	SOC_SINGLE_BOOL_EXT("TDMOUT_B Mute",
 				0,
-				tdmout_get_mute_enum,
-				tdmout_set_mute_enum),
+				tdmout_get_sw_mute_enum,
+				tdmout_set_sw_mute_enum),
 	SOC_ENUM_EXT("TDMIN_B source select",
 				tdmin_source_enum,
 				tdmin_src_enum_get,
@@ -1583,42 +1621,6 @@ static irqreturn_t aml_tdm_ddr_isr(int irq, void *devid)
 	    (aml_tdmin_get_status(p_tdm->id, p_tdm->chipinfo->use_vadtop) & 0x3ff)) {
 		pr_info("%s(), reset tdmin, jiffies:%lu\n", __func__, jiffies);
 		snd_pcm_stop_xrun(substream);
-	}
-
-	if (p_tdm->tdm_fade_out_enable && substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
-		snd_pcm_sframes_t delay;
-		int err;
-
-		err = snd_pcm_kernel_ioctl(substream, SNDRV_PCM_IOCTL_DELAY,
-						&delay);
-		if (!err) {
-			int difference = (p_tdm->tdmout_last_delay > delay) ?
-				(p_tdm->tdmout_last_delay - delay) :
-				(delay - p_tdm->tdmout_last_delay);
-
-			if ((delay < p_tdm->underrun_threshold &&
-			    delay < p_tdm->tdmout_last_delay &&
-			    difference > DEFAULT_DIFF_THRESHOLD &&
-			    !p_tdm->tdmout_gain_mute &&
-			    p_tdm->disable_gain_count < 5) ||
-			    (substream->runtime->status->state == SNDRV_PCM_STATE_DRAINING &&
-			     !p_tdm->tdmout_gain_mute)) {
-				pr_info("enable gain step, delay: %ld, last: %ld, threshold: %d\n",
-					delay, p_tdm->tdmout_last_delay, p_tdm->underrun_threshold);
-				aml_tdmout_gain_step(p_tdm->id, true);
-				p_tdm->tdmout_gain_mute = true;
-			} else if (p_tdm->tdmout_gain_mute &&
-				   delay >= p_tdm->tdmout_last_delay &&
-				   substream->runtime->status->state != SNDRV_PCM_STATE_DRAINING) {
-				pr_info("disable gain step, delay: %ld, last: %ld, threshold: %d\n",
-					delay, p_tdm->tdmout_last_delay, p_tdm->underrun_threshold);
-				aml_tdmout_gain_step(p_tdm->id, false);
-				p_tdm->tdmout_gain_mute = false;
-				p_tdm->disable_gain_count++;
-			}
-
-			p_tdm->tdmout_last_delay = delay;
-		}
 	}
 
 #ifdef DEBUG_IRQ
@@ -1942,57 +1944,6 @@ static int aml_tdm_ioctl(struct snd_soc_component *component,
 {
 	return snd_pcm_lib_ioctl(substream, cmd, arg);
 }
-
-static int tdm_fade_out_enable_put(struct snd_kcontrol *kcontrol,
-		struct snd_ctl_elem_value *ucontrol)
-{
-	struct snd_soc_dai *cpu_dai = snd_kcontrol_chip(kcontrol);
-	struct aml_tdm *p_tdm = snd_soc_dai_get_drvdata(cpu_dai);
-
-	p_tdm->tdm_fade_out_enable = ucontrol->value.integer.value[0];
-	return 0;
-}
-
-static int tdm_fade_out_enable_get(struct snd_kcontrol *kcontrol,
-		struct snd_ctl_elem_value *ucontrol)
-{
-	struct snd_soc_dai *cpu_dai = snd_kcontrol_chip(kcontrol);
-	struct aml_tdm *p_tdm = snd_soc_dai_get_drvdata(cpu_dai);
-
-	ucontrol->value.integer.value[0] = p_tdm->tdm_fade_out_enable;
-	return 0;
-}
-
-static int tdm_underrun_threshold_put(struct snd_kcontrol *kcontrol,
-		    struct snd_ctl_elem_value *ucontrol)
-{
-	struct snd_soc_dai *cpu_dai = snd_kcontrol_chip(kcontrol);
-	struct aml_tdm *p_tdm = snd_soc_dai_get_drvdata(cpu_dai);
-
-	p_tdm->underrun_threshold = ucontrol->value.integer.value[0];
-	return 0;
-}
-
-static int tdm_underrun_threshold_get(struct snd_kcontrol *kcontrol,
-		    struct snd_ctl_elem_value *ucontrol)
-{
-	struct snd_soc_dai *cpu_dai = snd_kcontrol_chip(kcontrol);
-	struct aml_tdm *p_tdm = snd_soc_dai_get_drvdata(cpu_dai);
-
-	ucontrol->value.integer.value[0] = p_tdm->underrun_threshold;
-	return 0;
-}
-
-static const struct snd_kcontrol_new tdm_fade_out_controls[] = {
-	SOC_SINGLE_BOOL_EXT("tdm fade out enable",
-			    0,
-			    tdm_fade_out_enable_get,
-			    tdm_fade_out_enable_put),
-	SOC_SINGLE_EXT("tdm underrun auto fade-out threshold",
-		       0, 0, 4096, 0,
-		       tdm_underrun_threshold_get,
-		       tdm_underrun_threshold_put),
-};
 
 #define AUDIO_VOLUME_INDEX 101
 
@@ -2428,16 +2379,12 @@ static int aml_soc_tdm_trigger(struct snd_soc_component *component,
 #ifndef CONFIG_AMLOGIC_AUDIO_CUT
 			aml_aed_top_enable(p_tdm->fddr, true);
 #endif
-			aml_tdm_enable(p_tdm->actrl,
-				substream->stream, p_tdm->id, true, p_tdm->tdm_fade_out_enable,
+			aml_tdm_enable(p_tdm->actrl, substream->stream, p_tdm->id, true,
 				p_tdm->chipinfo->use_vadtop);
 			if (p_tdm->samesource_sel != SHAREBUFFER_NONE &&
 				runtime->rate >= SHAREBUFFER_MIN_RATE)
 				tdm_sharebuffer_trigger(p_tdm, runtime->channels, cmd);
 
-			p_tdm->tdmout_last_delay = TDMOUT_DEFAULT_DELAY;
-			p_tdm->disable_gain_count = 0;
-			p_tdm->tdmout_gain_mute = false;
 			aml_frddr_enable(p_tdm->fddr, true);
 			udelay(100);
 #ifndef CONFIG_AMLOGIC_AUDIO_CUT
@@ -2446,9 +2393,10 @@ static int aml_soc_tdm_trigger(struct snd_soc_component *component,
 				mixer_en(true);
 			}
 #endif
-			if (!p_tdm->tdm_fade_out_enable)
-				aml_tdmout_enable_gain(p_tdm->id, false,
-					p_tdm->chipinfo->gain_ver);
+			/* when tdm gain is set to 0 from user space, don't unmute here */
+			if (!p_tdm->tdm_out_sw_mute)
+				aml_tdmout_enable_gain(p_tdm->id, false, p_tdm->chipinfo->gain_ver);
+
 			if (p_tdm->chipinfo->need_mute_tdm) {
 				for (i = 0; i < p_tdm->lane_cnt; i++) {
 					if (!p_tdm->tdmout_lane_mute_status[i])
@@ -2464,8 +2412,7 @@ static int aml_soc_tdm_trigger(struct snd_soc_component *component,
 				 "TDM[%d] Capture enable\n",
 				 p_tdm->id);
 			aml_toddr_enable(p_tdm->tddr, 1);
-			aml_tdm_enable(p_tdm->actrl,
-				substream->stream, p_tdm->id, true, p_tdm->tdm_fade_out_enable,
+			aml_tdm_enable(p_tdm->actrl, substream->stream, p_tdm->id, true,
 				p_tdm->chipinfo->use_vadtop);
 			p_tdm->tdm_trigger_state = TRIGGER_START_ALSA_BUF;
 		}
@@ -2503,9 +2450,8 @@ static int aml_soc_tdm_trigger(struct snd_soc_component *component,
 				}
 				udelay(200);
 			}
-			if (!p_tdm->tdm_fade_out_enable)
-				aml_tdmout_enable_gain(p_tdm->id, true,
-						p_tdm->chipinfo->gain_ver);
+
+			aml_tdmout_enable_gain(p_tdm->id, true, p_tdm->chipinfo->gain_ver);
 			if (p_tdm->samesource_sel != SHAREBUFFER_NONE &&
 				runtime->rate >= SHAREBUFFER_MIN_RATE)
 				tdm_sharebuffer_mute(p_tdm, true);
@@ -2518,8 +2464,7 @@ static int aml_soc_tdm_trigger(struct snd_soc_component *component,
 				background_mixer_en(false);
 			}
 #endif
-			aml_tdm_enable(p_tdm->actrl,
-				substream->stream, p_tdm->id, false, p_tdm->tdm_fade_out_enable,
+			aml_tdm_enable(p_tdm->actrl, substream->stream, p_tdm->id, false,
 				p_tdm->chipinfo->use_vadtop);
 			if (p_tdm->samesource_sel != SHAREBUFFER_NONE &&
 				runtime->rate >= SHAREBUFFER_MIN_RATE)
@@ -2534,8 +2479,7 @@ static int aml_soc_tdm_trigger(struct snd_soc_component *component,
 
 			if (p_tdm->tdm_trigger_state == TRIGGER_STOP)
 				break;
-			aml_tdm_enable(p_tdm->actrl,
-				substream->stream, p_tdm->id, false, p_tdm->tdm_fade_out_enable,
+			aml_tdm_enable(p_tdm->actrl, substream->stream, p_tdm->id, false,
 				p_tdm->chipinfo->use_vadtop);
 			dev_dbg(substream->pcm->card->dev,
 				 "TDM[%d] Capture stop\n",
@@ -2695,14 +2639,6 @@ static int aml_dai_tdm_probe(struct snd_soc_dai *cpu_dai)
 		if (ret < 0)
 			pr_err("%s, failed add snd tdm clk controls\n",
 				__func__);
-	}
-
-	if (p_tdm->tdm_for_speaker) {
-		ret = snd_soc_add_dai_controls(cpu_dai,
-				tdm_fade_out_controls,
-				ARRAY_SIZE(tdm_fade_out_controls));
-		if (ret < 0)
-			pr_err("%s, failed add snd tdm fade out controls\n", __func__);
 	}
 
 	/* config ddr arb */
@@ -3358,13 +3294,6 @@ static int aml_tdm_platform_probe(struct platform_device *pdev)
 		pr_debug("TDM id %d tuning clk enable:%d\n",
 			p_tdm->id, p_tdm->clk_tuning_enable);
 
-	ret = of_property_read_u32(node, "tdm_for_speaker",
-				&p_tdm->tdm_for_speaker);
-	if (ret < 0)
-		p_tdm->tdm_for_speaker = 0;
-	else
-		pr_debug("TDM id %d tdm_for_speaker\n", p_tdm->id);
-
 	if (p_tdm->chipinfo->regulator) {
 		p_tdm->regulator_vcc3v3 = devm_regulator_get(dev, "tdm3v3");
 		ret = PTR_ERR_OR_ZERO(p_tdm->regulator_vcc3v3);
@@ -3407,8 +3336,6 @@ static int aml_tdm_platform_probe(struct platform_device *pdev)
 #ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
 	tdm_register_early_suspend_hdr(p_tdm->id, pdev);
 #endif
-
-	p_tdm->underrun_threshold = DEFAULT_UNDERRUN_THRESHOLD;
 
 	return 0;
 }

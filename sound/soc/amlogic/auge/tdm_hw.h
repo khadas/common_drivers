@@ -73,8 +73,7 @@ struct pcm_setting {
 };
 
 void aml_tdm_enable(struct aml_audio_controller *actrl,
-	int stream, int index,
-	bool is_enable, bool fade_out, bool use_vadtop);
+	int stream, int index, bool is_enable, bool use_vadtop);
 
 void aml_tdm_arb_config(struct aml_audio_controller *actrl, bool use_arb);
 
@@ -157,8 +156,7 @@ int aml_tdmout_get_gain(int tdmout_id);
 int aml_tdmout_get_mute(struct aml_audio_controller *actrl, int tdmout_id);
 int aml_tdmin_get_status(int tdm_id, bool use_vadtop);
 void aml_tdmin_set_slot_num(struct aml_audio_controller *actrl,
-			    int index, int slot_num, bool use_vadtop);
-void aml_tdmout_gain_step(int index, int enable);
+		int index, int slot_num, bool use_vadtop);
 void dp_to_hdmitx_ctrl(int i2s_tohdmitxen_separated, int tdm_index,
 	int mclk_sel);
 

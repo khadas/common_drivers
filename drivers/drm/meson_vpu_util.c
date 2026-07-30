@@ -4,6 +4,7 @@
  */
 
 #include <linux/ktime.h>
+#include <linux/amlogic/media/rdma/reg_shadow.h>
 #include "meson_vpu_util.h"
 #include "vpu-hw/meson_vpu_reg.h"
 #ifdef CONFIG_AMLOGIC_MEDIA_RDMA
@@ -404,4 +405,36 @@ void meson_drm_write_reg_bits(u32 addr, u32 val, u32 start, u32 len)
 	}
 
 	aml_vcbus_update_bits(addr, ((1 << len) - 1) << start, val << start);
+}
+
+void meson_drm_shadow_update_bits(struct rdma_reg_ops *reg_ops, u32 reg, u32 mask, u32 val)
+{
+	struct meson_reg_shadow *ctx;
+	u32 reg_val;
+
+	if (!reg_ops || !mask)
+		return;
+
+	ctx = meson_reg_shadow_get();
+	if (!ctx)
+		return;
+
+	reg_val = meson_drm_read_reg(reg);
+
+	/*
+	 * Retrieve the latest value from the software shadow.
+	 * If the shadow has not been initialized, use the
+	 * hardware register value.
+	 */
+	reg_val = meson_reg_shadow_read(ctx, reg, reg_val);
+
+	val &= mask;
+
+	/* The target bits remain unchanged. */
+	if ((reg_val & mask) == val)
+		return;
+
+	reg_val = meson_reg_shadow_update_bits(ctx, reg, reg_val, mask, val);
+
+	reg_ops->rdma_write_reg(reg, reg_val);
 }

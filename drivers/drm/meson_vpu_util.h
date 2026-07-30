@@ -21,6 +21,8 @@
 #define RDMA_TABLE_ITEM_TOTAL      2048
 #define MESON_VPU_RDMA_TABLE_SIZE (RDMA_TABLE_ITEM_TOTAL * 8)
 
+struct rdma_reg_ops;
+
 /*osd internal channel*/
 enum din_channel_e {
 	DIN0 = 0,
@@ -40,7 +42,7 @@ u32 meson_drm_read_reg(u32 addr);
 void meson_drm_write_reg(u32 addr, u32 val);
 void meson_drm_write_reg_bits(u32 addr, u32 val, u32 start, u32 len);
 void set_video_enabled(u32 value, u32 index);
-
+void meson_drm_shadow_update_bits(struct rdma_reg_ops *reg_ops, u32 reg, u32 mask, u32 val);
 #ifdef CONFIG_AMLOGIC_MEDIA_RDMA
 void meson_vpu_reg_handle_register(void *arg);
 int meson_vpu_reg_vsync_config(u32 vpp_index);

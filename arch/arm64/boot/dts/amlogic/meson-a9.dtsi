@@ -1980,7 +1980,7 @@
 
 		pcie_phy0: phy@fe4d4000 {
 			compatible = "amlogic,a9-pcie-phy";
-			reg = <0x0 0xfe4d4000 0x0 0x800
+			reg = <0x0 0xfe4d4000 0x0 0x1800
 				0x0 0xfe002040 0x0 0x10
 				0x0 0xfe01034c 0x0 0x4>;
 			reg-names = "phy", "reset", "efuse";
@@ -1991,7 +1991,12 @@
 			num-lanes = <1>;
 			port-num = <0>;
 
-			pll_setting_number = <7>;
+			pll_setting_number = <11>;
+			/* PLL0: lock_reg, lock_mask, start, end
+			 * PLL1: lock_reg, lock_mask, start, end
+			 */
+			pll_groups = <0 0x017c 0x2000000 1 7
+				      1 0x117c 0x3000000 8 11>;
 			/* <reg_offset vlaue> */
 			phy_pll_setting_1 = <0x0018 0x1f455ed>;
 			phy_pll_setting_2 = <0x001c 0x909e7e5>;
@@ -1999,10 +2004,16 @@
 			phy_pll_setting_4 = <0x0020 0xa03b9788>;
 			phy_pll_setting_5 = <0x000c 0x40000071>;
 			phy_pll_setting_6 = <0x000c 0x4000007d>;
+			phy_pll_setting_7 = <0x017c 0x2000000>;
+
+			phy_pll_setting_8 = <0x1020 0xa03b9788>;
+			phy_pll_setting_9 = <0x100c 0x40000071>;
+			phy_pll_setting_10 = <0x100c 0x4000007d>;
 			/* open ssc 5000 ppm
-			 * phy_pll_setting_7 = <0x0014 0x2328e050>;
+			 * phy_pll_setting_11 = <0x0014 0x2328e050>;
+			 * phy_pll_setting_12 = <0x1014 0x2328e050>;
 			 */
-			phy_pll_setting_7 = <0x017c 0x3000000>;
+			phy_pll_setting_11 = <0x117c 0x2000000>;
 
 			resets = <&reset RESET_PCIEA_PIPE>,
 				<&reset RESET_PCIE_A_POR>,
@@ -2043,6 +2054,11 @@
 
 			/* port B X1 */
 			pll_setting_number = <11>;
+			/* PLL0: lock_reg, lock_mask, start, end
+			 * PLL1: lock_reg, lock_mask, start, end
+			 */
+			pll_groups = <0 0x017c 0x2000000 1 7
+				      1 0x117c 0x3000000 8 11>;
 			/* <reg_offset vlaue> */
 			phy_pll_setting_1 = <0x0018 0x1f455ed>;
 			phy_pll_setting_2 = <0x001c 0x909e7e5>;
@@ -2050,7 +2066,7 @@
 			phy_pll_setting_4 = <0x0020 0xa03b9788>;
 			phy_pll_setting_5 = <0x000c 0x40000071>;
 			phy_pll_setting_6 = <0x000c 0x4000007d>;
-			phy_pll_setting_7 = <0x017c 0x3000000>;
+			phy_pll_setting_7 = <0x017c 0x2000000>;
 
 			phy_pll_setting_8 = <0x1020 0xa03b9788>;
 			phy_pll_setting_9 = <0x100c 0x40000071>;
@@ -2059,13 +2075,13 @@
 			 * phy_pll_setting_11 = <0x0014 0x2328e050>;
 			 * phy_pll_setting_12 = <0x1014 0x2328e050>;
 			 */
-			phy_pll_setting_11 = <0x117c 0x3000000>;
+			phy_pll_setting_11 = <0x117c 0x2000000>;
 
 			resets = <&reset RESET_PCIEB_PIPE>,
 				<&reset RESET_PCIE_B_POR>,
 				<&reset RESET_PCIEB_PHY>,
 				<&reset RESET_PCIEB_MAC_APB>,
-				/* <&reset RESET_PCIEA_PHY_APB>, */
+				<&reset RESET_PCIEA_PHY_APB>,
 				<&reset RESET_PCIEB_0>,
 				<&reset RESET_PCIEB_1>,
 				<&reset RESET_PCIEB_2>,
@@ -2074,7 +2090,7 @@
 				<&reset RESET_PCIEB_5>,
 				<&reset RESET_PCIEB_6>,
 				<&reset RESET_PCIEB_7>;
-			reset-names = "pipe", "por", "phy", "mac_apb", "rst0",
+			reset-names = "pipe", "por", "phy", "mac_apb", "phy_apb", "rst0",
 					"rst1", "rst2", "rst3", "rst4", "rst5", "rst6", "rst7";
 			pcie_rst_number = <2>;
 			/* <reg_offset vlaue> */
@@ -2100,6 +2116,8 @@
 			port-num = <2>;
 
 			pll_setting_number = <7>;
+			/* PLL0: lock_reg, lock_mask, start, end */
+			pll_groups = <0 0x017c 0x2000000 1 7>;
 			/* <reg_offset vlaue> */
 			phy_pll_setting_1 = <0x0014 0x01f455ed>;
 			phy_pll_setting_2 = <0x0018 0x0909e7e5>;
@@ -2110,7 +2128,7 @@
 			/* open ssc 5000 ppm
 			 * phy_pll_setting_7 = <0x0024 0x2328e050>;
 			 */
-			phy_pll_setting_7 = <0x017c 0x3000000>;
+			phy_pll_setting_7 = <0x017c 0x2000000>;
 
 			resets = <&reset RESET_U3HSG_PCIE_PIPE>,
 				<&reset RESET_PCIE_B_POR>,

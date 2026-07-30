@@ -377,10 +377,27 @@ static void spi_nfc_dma_buffer_release(struct spi_nfc *spi_nfc,
 		dma_unmap_single(spi_nfc->dev, spi_nfc->iaddr, infolen, dir);
 }
 
-static int spi_nfc_dma_xfer(struct spi_nfc *spi_nfc,
-			    struct spi_device *spi,
-			    unsigned long flags,
-			    u8 *user_buf, int len, bool read)
+static void spi_nfc_set_xfer_bus_width(u8 nbits)
+{
+	switch (nbits) {
+	case SPI_NBITS_OCTAL:
+		nfc_set_data_bus_width(3);
+		break;
+	case SPI_NBITS_QUAD:
+		nfc_set_data_bus_width(2);
+		break;
+	case SPI_NBITS_DUAL:
+		nfc_set_data_bus_width(1);
+		break;
+	case SPI_NBITS_SINGLE:
+	default:
+		nfc_set_data_bus_width(0);
+		break;
+	}
+}
+
+static int spi_nfc_dma_xfer(struct spi_nfc *spi_nfc, unsigned long flags,
+			    u8 *user_buf, int len, u8 nbits, bool read)
 {
 	u32 page_size, n2m_cmd;
 	bool raw, oob_only, auto_oob, oob_required;
@@ -401,14 +418,7 @@ static int spi_nfc_dma_xfer(struct spi_nfc *spi_nfc,
 	page_size = page_info_get_page_size();
 	oob_pos = (oob_only) ? user_buf : (user_buf + page_size);
 
-	if (read ? (spi->mode & SPI_RX_OCTAL) : (spi->mode & SPI_TX_OCTAL))
-		nfc_set_data_bus_width(3);
-	else if (read ? (spi->mode & SPI_RX_QUAD) : (spi->mode & SPI_TX_QUAD))
-		nfc_set_data_bus_width(2);
-	else if (read ? (spi->mode & SPI_RX_DUAL) : (spi->mode & SPI_TX_DUAL))
-		nfc_set_data_bus_width(1);
-	else
-		nfc_set_data_bus_width(0);
+	spi_nfc_set_xfer_bus_width(nbits);
 
 	if (raw || spi_nfc_disable_host_ecc()) {
 		buf = spi_nfc_get_dma_safe_buf(user_buf, len, read);
@@ -476,6 +486,45 @@ static int spi_nfc_dma_xfer(struct spi_nfc *spi_nfc,
 	return 0;
 }
 
+static bool spi_nfc_data_buswidth_supported(u8 buswidth)
+{
+	switch (buswidth) {
+	case SPI_NBITS_SINGLE:
+	case SPI_NBITS_DUAL:
+	case SPI_NBITS_QUAD:
+	case SPI_NBITS_OCTAL:
+		return true;
+	default:
+		return false;
+	}
+}
+
+static bool spi_nfc_supports_op(struct spi_mem *mem,
+				const struct spi_mem_op *op)
+{
+	if (op->cmd.dtr || op->addr.dtr || op->dummy.dtr || op->data.dtr)
+		return false;
+
+	if (op->cmd.nbytes != 1 || op->cmd.buswidth != SPI_NBITS_SINGLE)
+		return false;
+
+	if (op->addr.nbytes && op->addr.buswidth != SPI_NBITS_SINGLE)
+		return false;
+
+	if (op->dummy.nbytes && op->dummy.buswidth != SPI_NBITS_SINGLE)
+		return false;
+
+	if (op->data.dir != SPI_MEM_NO_DATA &&
+	    !spi_nfc_data_buswidth_supported(op->data.buswidth))
+		return false;
+
+	return spi_mem_default_supports_op(mem, op);
+}
+
+static const struct spi_controller_mem_ops spi_nfc_mem_ops = {
+	.supports_op = spi_nfc_supports_op,
+};
+
 enum TRANSFER_STATE spi_nfc_get_current_handle_state(struct spi_transfer *xfer)
 {
 	enum TRANSFER_STATE xfer_state = TRANSFER_STATE_NONE;
@@ -528,7 +577,8 @@ static int spi_nfc_transfer_one(struct spi_controller *master,
 			return NFC_SEND_DATA_OUT(p, xfer->len);
 		}
 		flags = spi_mem_get_xfer_flag();
-		return spi_nfc_dma_xfer(spi_nfc, spi, flags, p, xfer->len, false);
+		return spi_nfc_dma_xfer(spi_nfc, flags, p, xfer->len,
+					xfer->tx_nbits, false);
 	case TRANSFER_STATE_DATAIN:
 		p = (u8 *)xfer->rx_buf;
 		if (xfer->len <= SPINAND_MAX_ID_LEN + 2 && xfer->rx_nbits == 1) {
@@ -536,7 +586,8 @@ static int spi_nfc_transfer_one(struct spi_controller *master,
 			return NFC_SEND_DATA_IN(p, xfer->len);
 		}
 		flags = spi_mem_get_xfer_flag();
-		return spi_nfc_dma_xfer(spi_nfc, spi, flags, p, xfer->len, true);
+		return spi_nfc_dma_xfer(spi_nfc, flags, p, xfer->len,
+					xfer->rx_nbits, true);
 	default:
 		pr_info("%s %d\n", __func__, __LINE__);
 		break;
@@ -707,6 +758,7 @@ static int spi_nfc_probe(struct platform_device *pdev)
 						SPI_TX_OCTAL | SPI_RX_OCTAL;
 	master->bits_per_word_mask = SPI_BPW_MASK(8);
 	master->auto_runtime_pm = true;
+	master->mem_ops = &spi_nfc_mem_ops;
 	master->transfer_one = spi_nfc_transfer_one;
 	master->min_speed_hz = 1000000;
 	master->max_speed_hz = 200000000;

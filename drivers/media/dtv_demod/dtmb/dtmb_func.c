@@ -12,22 +12,9 @@ bool demod_enable_performance = true;
 int demod_sync_count = 60;
 int demod_sync_delay_time = 8;
 int demod_timeout = 120;
-
-static unsigned int dtmb_0x88;
-MODULE_PARM_DESC(dtmb_0x88, "");
-module_param(dtmb_0x88, int, 0644);
-
-static unsigned int dtmb_0x92;
-MODULE_PARM_DESC(dtmb_0x92, "");
-module_param(dtmb_0x92, int, 0644);
-
-static unsigned int dtmb_0xc2;
-MODULE_PARM_DESC(dtmb_0xc2, "");
-module_param(dtmb_0xc2, int, 0644);
-
-static unsigned int dtmb_0x71;
-MODULE_PARM_DESC(dtmb_0x71, "");
-module_param(dtmb_0x71, int, 0644);
+unsigned int DTMB_RST_TH1 = 10;
+unsigned int DTMB_RST_TH2 = 5;
+unsigned int DTMB_RST_ST = 5;
 
 void dtmb_set_fe_config_modify(unsigned int modify)
 {
@@ -189,30 +176,6 @@ void dtmb_all_reset(struct aml_dtvdemod *demod)
 		else if (demod->demod_status.spectrum == 1)
 			reg_val &= ~0x4;
 		dtmb_write_reg(DTMB_TOP_CTRL_TPS, reg_val);
-
-		PR_INFO("read 0x88 0x%x, 0x92 0x%x, 0xc2 0x%x, 0x71 0x%x\n",
-				dtmb_read_reg(0x88), dtmb_read_reg(0x92),
-				dtmb_read_reg(0xc2), dtmb_read_reg(0x71));
-
-		if (dtmb_0x88) {
-			dtmb_write_reg(0x88, dtmb_0x88);
-			PR_INFO("write: 0x88 0x%x\n", dtmb_0x88);
-		}
-		if (dtmb_0x92) {
-			dtmb_write_reg(0x92, dtmb_0x92);
-			PR_INFO("write: 0x92 0x%x\n", dtmb_0x92);
-		}
-		if (dtmb_0xc2) {
-			dtmb_write_reg(0xc2, dtmb_0xc2);
-			PR_INFO("write: 0xc2 0x%x\n", dtmb_0xc2);
-		}
-		if (dtmb_0x71) {
-			dtmb_write_reg(0x71, dtmb_0x71);
-			PR_INFO("write: 0x71 0x%x\n", dtmb_0x71);
-		}
-
-		PR_INFO("write: 0x88 0x%x, 0x92 0x%x, 0xc2 0x%x, 0x71 0x%x\n",
-				dtmb_0x88, dtmb_0x92, dtmb_0xc2, dtmb_0x71);
 	} else {
 		dtmb_write_reg(DTMB_FRONT_AGC_CONFIG1, 0x10127);
 		dtmb_write_reg(DTMB_CHE_IBDFE_CONFIG6, 0x943228cc);
@@ -1010,7 +973,89 @@ int dtmb_convert_snr(int in_snr)
 	return out_snr;
 }
 
-void dtmb_topfront_cci(int if_freq_khz)
+void dtmb_topfront_reset(struct aml_dtvdemod *demod)
+{
+	unsigned int st_cur = 0;
+
+	st_cur = (dtmb_read_reg(0xd4)) & 0xf;
+	PR_DTMB("st_cur %x, fec_loss_ofdm_th %x\n", st_cur, dtmb_read_reg(0x19));
+
+	if (st_cur != 0xa) {
+		PR_DTMB("st_cur/st_old %x/%x ms_clk1 %d ms_clk2 %d rdy1 %d rdy2 %d sw_rst %d\n",
+			st_cur, demod->dtmb_st_old, demod->dtmb_ms_clk1, demod->dtmb_ms_clk2,
+			demod->dtmb_sw_rst_rdy1, demod->dtmb_sw_rst_rdy2, demod->dtmb_sw_rst);
+		if (demod->dtmb_st_old == st_cur) {
+			demod->dtmb_ms_clk1++;
+			if (demod->dtmb_ms_clk1 > DTMB_RST_TH1) {
+				if (st_cur == 0x9)
+					demod->dtmb_sw_rst_rdy1 = 2;
+				else
+					demod->dtmb_sw_rst_rdy1 = 1;
+
+				demod->dtmb_ms_clk1 = 0;
+			}
+		} else {
+			demod->dtmb_ms_clk1 = 0;
+		}
+
+		if (st_cur < DTMB_RST_ST) {
+			demod->dtmb_ms_clk2++;
+			if (demod->dtmb_ms_clk2 > DTMB_RST_TH2) {
+				demod->dtmb_sw_rst_rdy2 = 1;
+				demod->dtmb_ms_clk2 = 0;
+			}
+		} else {
+			demod->dtmb_ms_clk2 = 0;
+		}
+
+		if (demod->dtmb_sw_rst_rdy1 != 0 || demod->dtmb_sw_rst_rdy2 != 0) {
+			if (demod->dtmb_sw_rst_rdy1 == 2)
+				demod->dtmb_sw_rst = 2;
+			else
+				demod->dtmb_sw_rst = 1;
+
+			demod->dtmb_sw_rst_rdy1 = 0;
+			demod->dtmb_sw_rst_rdy2 = 0;
+		}
+
+		demod->dtmb_st_old = st_cur;
+
+		if (demod->dtmb_sw_rst != 0) {
+			if (demod->dtmb_sw_rst == 2)
+				demod->dtmb_enb_5m_cci = (demod->dtmb_enb_5m_cci + 1) % 2;
+
+			PR_DTMB("sw_rst %d, enb_5m_cci %d\n",
+					demod->dtmb_sw_rst, demod->dtmb_enb_5m_cci);
+			 // SW reset not include register
+			dtmb_write_reg(0x01, dtmb_read_reg(0x01) | (0x3));
+
+			front_write_reg(0x36, 0x0);
+			front_write_reg(0x37, 0x0);
+			front_write_reg(0x36, 0x3fffffff);
+			front_write_reg(0x37, 0x3fffffff);
+
+			dtmb_write_reg(0x01, dtmb_read_reg(0x01) & 0xfffffffc); // SW release
+
+			st_cur = 0;
+			demod->dtmb_st_old = 0;
+			demod->dtmb_ms_clk1 = 0;
+			demod->dtmb_ms_clk2 = 0;
+			demod->dtmb_sw_rst_rdy1 = 0;
+			demod->dtmb_sw_rst_rdy2 = 0;
+			demod->dtmb_sw_rst = 0;
+		}
+	} else {
+		st_cur = 0;
+		demod->dtmb_st_old = 0;
+		demod->dtmb_ms_clk1 = 0;
+		demod->dtmb_ms_clk2 = 0;
+		demod->dtmb_sw_rst_rdy1 = 0;
+		demod->dtmb_sw_rst_rdy2 = 0;
+		demod->dtmb_sw_rst = 0;
+	}
+}
+
+void dtmb_topfront_cci(int if_freq_khz, int enb_5m_cci)
 {
 	int reg_sync_cci_position = 0;
 	int sync_cci_nf1_det = 0, sync_cci_nf2_det = 0;
@@ -1029,23 +1074,19 @@ void dtmb_topfront_cci(int if_freq_khz)
 	sync_cci_nf1_position = (reg_sync_cci_position >> 11) & 0x7ff;
 	sync_cci_nf2_position = (reg_sync_cci_position) & 0x7ff;
 
-	PR_DTMB("reg_sync_cci_position: 0x%x, if_freq_khz %d\n",
+	PR_DTMB("reg_sync_cci_position 0x%x, if_freq_khz %d\n",
 		reg_sync_cci_position, if_freq_khz);
-	PR_DTMB("sync_cci_nf1_det: 0x%x; sync_cci_nf2_det: 0x%x\n",
-			sync_cci_nf1_det, sync_cci_nf2_det);
-	PR_DTMB("sync_cci_nf1_position: 0x%x; sync_cci_nf2_position: 0x%x\n",
-			sync_cci_nf1_position, sync_cci_nf2_position);
+	PR_DTMB("sync_cci_nf1_det(pos) 0x%x(0x%x), sync_cci_nf2_det(pos) 0x%x(0x%x)\n",
+			sync_cci_nf1_det, sync_cci_nf1_position,
+			sync_cci_nf2_det, sync_cci_nf2_position);
 
-	PR_DTMB("front reg 0x20: %x\n", front_read_reg(0x20));
 	front_write_reg(0x20, 0x6011a);
-	PR_DTMB("front reg 0xe20: %x\n", front_read_reg(0x20));
 
 	// calculate offset: (icfo * 32 + fcfo * 8) / 2^28 * 24, ddc phase width is 28bit
 	icfo_all = dtmb_read_reg(DTMB_TOP_CTRL_ICFO_ALL) & 0xfffff;
 	fcfo_all = dtmb_read_reg(DTMB_TOP_CTRL_FCFO_ALL) & 0xfffff;
 
-	PR_DTMB("icfo_all: 0x%x\n", icfo_all);
-	PR_DTMB("fcfo_all: 0x%x\n", fcfo_all);
+	PR_DTMB("icfo_all 0x%x, fcfo_all 0x%x\n", icfo_all, fcfo_all);
 
 	if (icfo_all > (1 << 19))
 		icfo_all = icfo_all - (1 << 20);
@@ -1056,15 +1097,14 @@ void dtmb_topfront_cci(int if_freq_khz)
 	freq_offset1 = icfo_all * 4 + fcfo_all;
 	freq_offset = freq_offset1 * 24000000 / (1 << 25); //24e6 / 2^25 = 0.71525
 
-	PR_DTMB("freq_offset: %d Hz\n", freq_offset);
-
 	ddc_delta_fix = front_read_reg(0x6e) & 0xfffffff;
 	if (ddc_delta_fix > 134217728)
 		freq_offset_ddc = ddc_delta_fix - 268435456;
 	else
 		freq_offset_ddc = ddc_delta_fix;
 
-	PR_DTMB("ddc_delta_fix: 0x%x, freq_offset_ddc: %d\n", ddc_delta_fix, freq_offset_ddc);
+	PR_DTMB("freq_offset %d Hz, ddc_delta_fix 0x%x, freq_offset_ddc %d\n",
+			freq_offset, ddc_delta_fix, freq_offset_ddc);
 
 	// calculate CCI
 	if (sync_cci_nf1_det) {
@@ -1102,7 +1142,6 @@ void dtmb_topfront_cci(int if_freq_khz)
 	reg_ctrl_dagc_cci = dtmb_read_reg(DTMB_TOP_CTRL_ICFO_ALL);
 	reg_ctrl_dagc_cci = reg_ctrl_dagc_cci | (1 << 4);
 	dtmb_write_reg(DTMB_TOP_CTRL_ICFO_ALL, reg_ctrl_dagc_cci);
-	PR_DTMB("0x0e: 0x%x\n", dtmb_read_reg(DTMB_TOP_CTRL_ICFO_ALL));
 
 	// write top CCI: 0x33 0x34
 	if (sync_cci_nf1_det) {
@@ -1115,11 +1154,22 @@ void dtmb_topfront_cci(int if_freq_khz)
 		front_write_reg(0xe34, offset2);
 	}
 
-	if (!sync_cci_nf1_det)
-		front_write_reg(0x33, offset1);
-	else if (!sync_cci_nf2_det)
-		front_write_reg(0x34, offset2);
+	if (!sync_cci_nf1_det) {
+		if (enb_5m_cci) {
+			front_write_reg(0x33, offset1);
+		} else {
+			front_write_reg(0x33, 0x0);
+			front_write_reg(0x34, 0x0);
+		}
+	} else if (!sync_cci_nf2_det) {
+		if (enb_5m_cci) {
+			front_write_reg(0x34, offset2);
+		} else {
+			front_write_reg(0x33, 0x0);
+			front_write_reg(0x34, 0x0);
+		}
+	}
 
-	PR_DTMB("0x33: 0x%x\n", front_read_reg(0x33));
-	PR_DTMB("0x34: 0x%x\n", front_read_reg(0x34));
+	PR_DTMB("%s done, 0x33 0x%x, 0x34 0x%x\n",
+		__func__, front_read_reg(0x33), front_read_reg(0x34));
 }

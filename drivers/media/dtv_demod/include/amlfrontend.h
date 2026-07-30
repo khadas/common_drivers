@@ -251,6 +251,7 @@
 /*  V4.1.026 fix t5d crash on exit because the wrong demod address was used when accessing DDR */
 /*  V4.1.027 fix atsc scan slow */
 /*  V4.1.028 fix atsc/dvbt/t2 IF */
+/*  V4.1.029 fix and enable dtmb cci(T6W and later) */
 /****************************************************/
 /****************************************************************/
 /*               AMLDTVDEMOD_VER  Description:                  */
@@ -267,8 +268,8 @@
 /*->The last four digits indicate the release time              */
 /****************************************************************/
 #define KERNEL_4_9_EN		1
-#define AMLDTVDEMOD_VER "V4.1.028"
-#define DTVDEMOD_VER	"2026/08/31 fix atsc/dvbt/t2 IF"
+#define AMLDTVDEMOD_VER "V4.1.029"
+#define DTVDEMOD_VER	"2026/09/15 fix and enable dtmb cci(T6W and later)"
 #define AMLDTVDEMOD_T2_FW_VER "v1059.20250521"
 #define DEMOD_DEVICE_NAME  "dtvdemod"
 
@@ -574,6 +575,16 @@ struct aml_dtvdemod {
 	u32 blind_result_symbol_rate;
 	enum dtvblind_scan_step blind_step;
 	unsigned int sym_speed_high;
+
+#ifdef CONFIG_AMLOGIC_DEMOD_SUPPORT_DTMB
+	unsigned int dtmb_ms_clk1;
+	unsigned int dtmb_ms_clk2;
+	unsigned int dtmb_sw_rst;
+	unsigned int dtmb_st_old;
+	unsigned int dtmb_sw_rst_rdy1;
+	unsigned int dtmb_sw_rst_rdy2;
+	unsigned int dtmb_enb_5m_cci;
+#endif
 };
 
 struct amldtvdemod_device_s {

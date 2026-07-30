@@ -71,6 +71,7 @@ void dtmb_no_signal_check_v3(struct aml_dtvdemod *demod);
 void dtmb_no_signal_check_finishi_v3(struct aml_dtvdemod *demod);
 unsigned int dtmb_detect_first(void);
 int dtmb_convert_snr(int in_snr);
-void dtmb_topfront_cci(int if_freq_khz);
+void dtmb_topfront_reset(struct aml_dtvdemod *demod);
+void dtmb_topfront_cci(int if_freq_khz, int enb_5m_cci);
 
 #endif /* __DTMB_FUNC_H__ */

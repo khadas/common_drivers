@@ -85,7 +85,10 @@ unsigned char testbus_test_mode;
 	DEMOD_ATTR_ADD(demod_sync_delay_time, int)	\
 	DEMOD_ATTR_ADD(demod_timeout, int)	\
 	DEMOD_ATTR_ADD(dtmb_new_driver, unchar)	\
-	DEMOD_ATTR_ADD(dtmb_cci_enable, bool)
+	DEMOD_ATTR_ADD(dtmb_cci_enable, bool)	\
+	DEMOD_ATTR_ADD(DTMB_RST_TH1, uint)	\
+	DEMOD_ATTR_ADD(DTMB_RST_TH2, uint)	\
+	DEMOD_ATTR_ADD(DTMB_RST_ST, uint)
 #endif
 
 #ifdef CONFIG_AMLOGIC_DEMOD_SUPPORT_ATSC

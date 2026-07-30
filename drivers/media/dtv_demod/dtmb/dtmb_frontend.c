@@ -47,7 +47,7 @@ unsigned int dtmb_check_signal_time = DTMB_TIME_CHECK_SIGNAL;
 unsigned int dtmb_lock_continuous_cnt = 1;
 unsigned int dtmb_lost_continuous_cnt = 15;
 
-bool dtmb_cci_enable;//default disable, need improve.
+bool dtmb_cci_enable = true;
 
 void gxtv_demod_dtmb_release(struct dvb_frontend *fe)
 {
@@ -311,7 +311,7 @@ int gxtv_demod_dtmb_read_status_old(struct dvb_frontend *fe,
 		if ((fsm_state & 0xf) > 5 && !demod->cciflag) {
 			//fsm CCI detect done, run CCI once
 			demod->cciflag = true;
-			dtmb_topfront_cci(5000);
+			dtmb_topfront_cci(5000, demod->dtmb_enb_5m_cci);
 		} else if ((fsm_state & 0xf) <= 5 && demod->cciflag) {
 			//reset, restart CCI
 			demod->cciflag = false;
@@ -319,6 +319,9 @@ int gxtv_demod_dtmb_read_status_old(struct dvb_frontend *fe,
 			front_write_reg(0x34, 0x80000000);
 		}
 	}
+
+	if (demod_chip_after_eq(DTVDEMOD_HW_T6W))
+		dtmb_topfront_reset(demod);
 
 	demod->real_para.snr = dtmb_convert_snr(dtmb_reg_r_che_snr()) * 10;
 	fec_lock = amdemod_stat_dtmb_islock(demod, SYS_DTMB);
@@ -514,6 +517,14 @@ int gxtv_demod_dtmb_tune(struct dvb_frontend *fe, bool re_tune,
 		demod->en_detect = 1;
 		demod->cciflag = false;
 
+		demod->dtmb_ms_clk1 = 0;
+		demod->dtmb_ms_clk2 = 0;
+		demod->dtmb_sw_rst = 0;
+		demod->dtmb_st_old = 0;
+		demod->dtmb_sw_rst_rdy1 = 0;
+		demod->dtmb_sw_rst_rdy2 = 0;
+		demod->dtmb_enb_5m_cci = 0;
+
 		*delay = HZ / 4;
 		gxtv_demod_dtmb_set_frontend(fe);
 		firstdetect = dtmb_detect_first();
@@ -573,6 +584,13 @@ static void dtmb_read_status(struct dvb_frontend *fe, enum fe_status *status, un
 	cur_time = jiffies_to_msecs(jiffies);
 
 	if (re_tune) {
+		demod->dtmb_ms_clk1 = 0;
+		demod->dtmb_ms_clk2 = 0;
+		demod->dtmb_sw_rst = 0;
+		demod->dtmb_st_old = 0;
+		demod->dtmb_sw_rst_rdy1 = 0;
+		demod->dtmb_sw_rst_rdy2 = 0;
+		demod->dtmb_enb_5m_cci = 0;
 		lock_status = 0;
 		has_signal = 0;
 		demod->time_start = cur_time;
@@ -602,7 +620,7 @@ static void dtmb_read_status(struct dvb_frontend *fe, enum fe_status *status, un
 		if ((fsm_state & 0xf) > 5 && !demod->cciflag) {
 			//fsm CCI detect done, run CCI once
 			demod->cciflag = true;
-			dtmb_topfront_cci(5000);
+			dtmb_topfront_cci(5000, demod->dtmb_enb_5m_cci);
 		} else if ((fsm_state & 0xf) <= 5 && demod->cciflag) {
 			//reset, restart CCI
 			demod->cciflag = false;
@@ -611,14 +629,17 @@ static void dtmb_read_status(struct dvb_frontend *fe, enum fe_status *status, un
 		}
 	}
 
+	if (demod_chip_after_eq(DTVDEMOD_HW_T6W))
+		dtmb_topfront_reset(demod);
+
 	val = dtmb_read_reg(DTMB_TOP_FEC_LOCK_SNR);
 	if (demod_chip_eq(DTVDEMOD_HW_GXTVBB))
 		demod->real_para.snr = dtmb_convert_snr(val & 0xfff) * 10;
 	else
 		demod->real_para.snr = dtmb_convert_snr(val & 0x3fff) * 10;
-	PR_DTMB("fsm=0x%x, r_snr=0x%x, snr=%d dB*10, cci %d(flag %d), time_passed=%d\n",
+	PR_DTMB("fsm=0x%x, val=0x%x, snr=%d dB*10, cci %d(flag %d, enb %d), time_passed=%d\n",
 		fsm_state, val, demod->real_para.snr, dtmb_cci_enable,
-		demod->cciflag, demod->time_passed);
+		demod->cciflag, demod->dtmb_enb_5m_cci, demod->time_passed);
 	if (val & 0x4000) {
 		lock = 1;
 		has_signal = 1;

@@ -248,6 +248,7 @@
 /*  V4.1.023 fix j83b IRC/HRC and dvbc auto qam */
 /*  V4.1.024 optimizing CCI performance for ISDB-T(T6D default enable)/DTMB(T6W default disable) */
 /*  V4.1.025 fix unicable blindscan progress bar */
+/*  V4.1.026 fix t5d crash on exit because the wrong demod address was used when accessing DDR */
 /****************************************************/
 /****************************************************************/
 /*               AMLDTVDEMOD_VER  Description:                  */
@@ -264,8 +265,8 @@
 /*->The last four digits indicate the release time              */
 /****************************************************************/
 #define KERNEL_4_9_EN		1
-#define AMLDTVDEMOD_VER "V4.1.025"
-#define DTVDEMOD_VER	"2026/07/21 fix unicable blindscan progress bar"
+#define AMLDTVDEMOD_VER "V4.1.026"
+#define DTVDEMOD_VER	"2026/08/10 fix t5d crash on exit because the wrong dddr access"
 #define AMLDTVDEMOD_T2_FW_VER "v1059.20250521"
 #define DEMOD_DEVICE_NAME  "dtvdemod"
 

@@ -461,7 +461,8 @@ static bool enter_mode(struct aml_dtvdemod *demod, enum fe_delivery_system delsy
 			demod_top_write_reg(DEMOD_TOP_REGC, 0x8);
 
 #if IS_ENABLED(CONFIG_AMLOGIC_DDR_BANDWIDTH)
-		set_device_accessible("demod", true);
+		if (demod_chip_after_eq(DTVDEMOD_HW_T6D))
+			set_device_accessible("demod", true);
 #endif
 		break;
 #endif
@@ -527,7 +528,8 @@ static bool enter_mode(struct aml_dtvdemod *demod, enum fe_delivery_system delsy
 		timer_set_max(demod, D_TIMER_DETECT, demod->timeout_dvbt_ms);
 
 #if IS_ENABLED(CONFIG_AMLOGIC_DDR_BANDWIDTH)
-		set_device_accessible("demod", true);
+		if (demod_chip_after_eq(DTVDEMOD_HW_T6D))
+			set_device_accessible("demod", true);
 #endif
 		break;
 #endif
@@ -545,7 +547,8 @@ static bool enter_mode(struct aml_dtvdemod *demod, enum fe_delivery_system delsy
 		dvbt_isdbt_wr_reg((0x10 << 2), devp->mem_start);
 
 #if IS_ENABLED(CONFIG_AMLOGIC_DDR_BANDWIDTH)
-		set_device_accessible("demod", true);
+		if (demod_chip_after_eq(DTVDEMOD_HW_T6D))
+			set_device_accessible("demod", true);
 #endif
 		break;
 #endif
@@ -709,7 +712,8 @@ static void delsys_exit(struct aml_dtvdemod *demod, unsigned int ldelsys,
 	int retry_count = 2;
 
 #if IS_ENABLED(CONFIG_AMLOGIC_DDR_BANDWIDTH)
-	set_device_accessible("demod", false);
+	if (demod_chip_after_eq(DTVDEMOD_HW_T6D))
+		set_device_accessible("demod", false);
 #endif
 
 #ifndef CONFIG_AMLOGIC_ZAPPER_CUT

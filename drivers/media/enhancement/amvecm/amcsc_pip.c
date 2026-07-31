@@ -157,6 +157,8 @@ static const char *dv_output_str[6] = {
 static int process_id[VD_PATH_MAX];
 static enum vd_path_e cur_vd_path;
 
+enum mtx_csc_e post_csc_type;
+
 void hdr_proc(struct vframe_s *vf,
 	      enum hdr_module_sel module_sel,
 	      u32 hdr_process_select,
@@ -4567,6 +4569,8 @@ void video_post_process_a9(struct vframe_s *vf,
 					MATRIX_YUV709F_RGB, MTX_OFF);
 				mtx_setting(POST_MTX,
 					MATRIX_YUV709F_RGB, MTX_ON);
+				post_csc_type = MATRIX_YUV709F_RGB;
+				eye_proc(eye_protect.mtx_ep, eye_protect.en, vpp_index);
 			}
 		} else {
 			pr_csc(128, "[vp]: others csc_type = %d\n", csc_type);
@@ -4599,6 +4603,8 @@ void video_post_process_a9(struct vframe_s *vf,
 					mtx_csc, MTX_OFF);
 				mtx_setting(POST_MTX,
 					mtx_csc, MTX_ON);
+				post_csc_type = mtx_csc;
+				eye_proc(eye_protect.mtx_ep, eye_protect.en, vpp_index);
 			}
 		}
 	}

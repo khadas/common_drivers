@@ -42,6 +42,7 @@
 #include "arch/vpp_hdr_regs.h"
 #include "am_dma_ctrl.h"
 #include "blue_stretch/blue_str.h"
+#include "amcsc_pip.h"
 
 #define pr_amve_dbg(fmt, args...)\
 	do {\
@@ -4655,7 +4656,15 @@ void eye_proc(int mtx_ep[][4], int mtx_on, int vpp_index)
 	};
 	int i, j = 0;
 
-	if (chip_type_id != chip_t7 && vinfo_lcd_support())
+	int post_pre_offset[3] = {
+		-64, -512, -512
+	};
+	int post_mtx_coef[3][3] = {0};
+	int mtx_temp[3][3] = {0};
+
+	if (chip_type_id != chip_t7 &&
+		chip_type_id != chip_a9 &&
+		vinfo_lcd_support())
 		return;
 
 	pr_amve_dbg("ep_ipt_flag = %d, mtx_on= %d\n",
@@ -4695,7 +4704,7 @@ void eye_proc(int mtx_ep[][4], int mtx_on, int vpp_index)
 		matrix2_en_ctrl = VPP_POST2_MATRIX_EN_CTRL;
 	}
 
-	if (chip_type_id == chip_t7) {
+	if (chip_type_id == chip_t7 || chip_type_id == chip_a9) {
 		matrix_coef00_01 = VPP_POST_MATRIX_COEF00_01;
 		matrix_coef02_10 = VPP_POST_MATRIX_COEF02_10;
 		matrix_coef11_12 = VPP_POST_MATRIX_COEF11_12;
@@ -4711,13 +4720,49 @@ void eye_proc(int mtx_ep[][4], int mtx_on, int vpp_index)
 		matrix_pre_offset2 = VPP_POST_MATRIX_PRE_OFFSET2;
 		matrix_en_ctrl = VPP_POST_MATRIX_EN_CTRL;
 
-		for (i = 0; i < 3; i++) {
-			pre_offset[i] = 0;
-			offset[i] = 0;
-			for (j = 0; j < 3; j++)
-				mtx_out[i][j] = mtx_ep[i][j];
+		if (watermark_support) {
+			if (post_csc_type == MATRIX_YUV709F_RGB) {
+				post_pre_offset[0] = 0;
+				for (i = 0; i < 3; i++) {
+					offset[i] = 0;
+					for (j = 0; j < 3; j++)
+						post_mtx_coef[i][j] = vd1_ycbcrf2rgb_709[i][j];
+				}
+			} else {
+				post_pre_offset[0] = -64;
+				for (i = 0; i < 3; i++) {
+					offset[i] = 0;
+					for (j = 0; j < 3; j++)
+						post_mtx_coef[i][j] = vd1_ycbcr2rgb_709[i][j];
+				}
+			}
+
+			if (mtx_on) {
+				for (int i = 0; i < 3; i++) {
+					for (int j = 0; j < 3; j++) {
+						pre_offset[i] += mtx_ep[i][j] * post_pre_offset[j];
+						mtx_temp[i][j] = mtx_ep[i][j];
+					}
+				}
+				mtx_mul_mtx(mtx_temp, post_mtx_coef, mtx_out);
+			} else {
+				for (i = 0; i < 3; i++) {
+					pre_offset[i] = post_pre_offset[i];
+					for (j = 0; j < 3; j++)
+						mtx_out[i][j] = post_mtx_coef[i][j];
+				}
+			}
+			VSYNC_WRITE_VPP_REG_VPP_SEL(matrix_en_ctrl, 1, vpp_index);
+		} else {
+			for (i = 0; i < 3; i++) {
+				pre_offset[i] = 0;
+				offset[i] = 0;
+				for (j = 0; j < 3; j++)
+					mtx_out[i][j] = mtx_ep[i][j];
+			}
+			VSYNC_WRITE_VPP_REG_VPP_SEL(matrix_en_ctrl, mtx_on & 0x1, vpp_index);
 		}
-		VSYNC_WRITE_VPP_REG_VPP_SEL(matrix_en_ctrl, mtx_on & 0x1, vpp_index);
+
 	} else {
 		if (ep_ipt_flag) {
 			VSYNC_WRITE_VPP_REG_VPP_SEL(matrix2_en_ctrl, mtx_on & 0x1, vpp_index);

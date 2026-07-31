@@ -1111,12 +1111,12 @@ static void meson_hdmitx_set_hdcp_result(struct am_hdmi_tx *am_hdmi, int result)
 	struct drm_connector *connector = &am_hdmi->base.connector;
 
 	if (result == HDCP_AUTH_OK) {
-		am_hdmi->hdcp_state = HDCP_RESULT_SUCCESS;
+		am_hdmi->hdcp_state = HDCP_STATE_SUCCESS;
 		am_hdmi->content_protection = DRM_MODE_CONTENT_PROTECTION_ENABLED;
 		schedule_work(&am_hdmi->hdcp_update_work);
 		DRM_DEBUG("hdcp [%d] set result ok.\n", am_hdmi->hdcp_mode);
 	} else if (result == HDCP_AUTH_FAIL) {
-		am_hdmi->hdcp_state = HDCP_RESULT_FAIL;
+		am_hdmi->hdcp_state = HDCP_STATE_FAIL;
 		/*no event needed when fail.*/
 		DRM_DEBUG("hdcp [%d] set result fail.\n", am_hdmi->hdcp_mode);
 	} else if (result == HDCP_AUTH_UNKNOWN) {
@@ -1199,11 +1199,11 @@ void meson_hdmitx_update_hdcp(struct am_hdmi_tx *am_hdmi, int hdcp_request)
 		case HDCP_STATE_START:
 			DRM_INFO("waiting hdcp result.\n");
 			return;
-		case HDCP_RESULT_SUCCESS:
+		case HDCP_STATE_SUCCESS:
 			DRM_INFO("is auth ok.\n");
 			meson_hdmitx_set_hdcp_result(am_hdmi, HDCP_AUTH_OK);
 			return;
-		case HDCP_RESULT_FAIL:
+		case HDCP_STATE_FAIL:
 		default:
 			DRM_ERROR("meet stopped hdcp stat\n");
 			break;
@@ -1222,8 +1222,8 @@ void meson_hdmitx_update_hdcp(struct am_hdmi_tx *am_hdmi, int hdcp_request)
 	meson_hdmitx_set_hdcp_result(am_hdmi, HDCP_AUTH_UNKNOWN);
 
 	if (hdcp_request_mode != HDCP_NULL &&
-		(hdcp_request == HDCP_STATE_START || hdcp_request == HDCP_FORCE ||
-		hdcp_request == HDCP_KEY_READY)) {
+		(hdcp_request == HDCP_STATE_START || hdcp_request == HDCP_STATE_FORCE ||
+		hdcp_request == HDCP_STATE_KEY_READY)) {
 		if (hdcp_request_mode & 2)
 			am_hdmi->hdcp_mode = HDCP_MODE22;
 		else
@@ -1305,7 +1305,7 @@ void meson_hdmitx_update(struct drm_connector_state *new_state,
 
 		if (new_hdmitx_state->hdcp_force) {
 			am_hdmi->hdcp_force = true;
-			hdcp_request = HDCP_FORCE;
+			hdcp_request = HDCP_STATE_FORCE;
 		} else {
 			hdcp_request = HDCP_STATE_START;
 		}
@@ -1331,7 +1331,7 @@ static void meson_hdmitx_hdcp_notify(void *data, int type, int result)
 			am_hdmi->hdcp_rx_type = drm_hdmitx_common_get_rx_hdcp_cap(tx_comm);
 		if (!am_hdmi->hdmitx_on)
 			goto end;
-		meson_hdmitx_update_hdcp(am_hdmi, HDCP_KEY_READY);
+		meson_hdmitx_update_hdcp(am_hdmi, HDCP_STATE_KEY_READY);
 		goto end;
 	}
 

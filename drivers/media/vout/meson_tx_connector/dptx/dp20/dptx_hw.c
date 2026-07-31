@@ -107,15 +107,9 @@ static void config_avmute(u32 val)
 	/* This code is required for proper generation of GCP's in ES1 */
 	case SET_AVMUTE:
 		DPTX_INFO("TODO: avmute set to %d\n", val);
-//		dptx20_set_reg_bits(TPI_SC_IVCTX, 0, 7, 1);
-//		dptx20_set_reg_bits(TPI_SC_IVCTX, 0, 3, 1);
-//		dptx20_set_reg_bits(TPI_SC_IVCTX, 1, 3, 1);
 		break;
 	case CLR_AVMUTE:
 		DPTX_INFO("TODO: avmute set to %d\n", val);
-//		dptx20_set_reg_bits(TPI_SC_IVCTX, 0, 7, 1);
-//		dptx20_set_reg_bits(TPI_SC_IVCTX, 0, 3, 1);
-//		dptx20_set_reg_bits(TPI_SC_IVCTX, 1, 7, 1);
 		break;
 	case OFF_AVMUTE:
 	default:
@@ -798,45 +792,6 @@ static int dptx_aux_nb_init(struct dptx_hw_common *hw_comm)
 	return 0;
 }
 
-/*
- * Function: dptx_tmr_gp_init
- *
- * Initialize general purpose timer block in the DisplayPort TX core.
- *
- * #1.2.2
- */
-static int dptx_tmr_gp_init(struct dptx_hw_common *hw_comm)
-{
-	/* TODO: add timer for general purpose */
-	return 0;
-}
-
-/*
- * Function: dptx_tmr_hdcp_init
- *
- * Initialize HDCP timer block in the DisplayPort TX core.
- *
- * #1.2.3
- */
-static int dptx_tmr_hdcp_init(struct dptx_hw_common *hw_comm)
-{
-	/* TODO: add timer for hdcp */
-	return 0;
-}
-
-/*
- * Function: dptx_tmr_mst_init
- *
- * Initialize MST timer block in the DisplayPort TX core.
- *
- * #1.2.4
- */
-static int dptx_tmr_mst_init(struct dptx_hw_common *hw_comm)
-{
-	/* TODO: add timer for mst */
-	return 0;
-}
-
 /* #1.2 */
 static void dptx_func_blk_data_init(struct dptx_hw_common *hw_comm)
 {
@@ -844,9 +799,6 @@ static void dptx_func_blk_data_init(struct dptx_hw_common *hw_comm)
 		return;
 
 	dptx_aux_nb_init(hw_comm);
-	dptx_tmr_gp_init(hw_comm);
-	dptx_tmr_hdcp_init(hw_comm);
-	dptx_tmr_mst_init(hw_comm);
 	hw_comm->force_tps_pattern = 0;
 }
 
@@ -1139,12 +1091,6 @@ static void dptx_hw_hdcp2_task_init(struct dptx_common *tx_comm)
 	dptx_hdcp_enable_intr(&tx_comm->hdcptx_comm, true);
 }
 
-/* #2.4 mst task */
-static void dptx_hw_mst_task_init(struct dptx_hw_common *hw_comm)
-{
-	/* TODO */
-}
-
 /*
  * Function: dptx_hw_task_init
  *
@@ -1156,7 +1102,6 @@ static void dptx_hw_mst_task_init(struct dptx_hw_common *hw_comm)
 static void dptx_hw_task_init(struct dptx_common *tx_comm, struct dptx_hw_common *hw_comm)
 {
 	dptx_hw_dptx_task_init(tx_comm, hw_comm);
-	dptx_hw_mst_task_init(hw_comm);
 }
 
 /*
@@ -1608,19 +1553,8 @@ static int dptx20_hw_mst_init(struct dptx_hw_common *hw_comm)
 	if (!hw_comm)
 		return -EINVAL;
 
-	if (hw_comm->mst_en) {
-		DPTX_INFO("%s TODO for MST init\n", __func__);
-	} else {
-		dpcd[0] = 0x0;
-		dptx_aux_write_dpcd(hw_comm->tx_aux, DP_MSTM_CTRL, dpcd, 1);
-	}
-	return 0;
-}
-
-/* update VC Payload ID Table, and trigger ACT */
-static int dptx20_hw_mst_config(struct dptx_hw_common *hw_comm)
-{
-	DPTX_INFO("%s TODO for MST update VC payload ID table\n", __func__);
+	dpcd[0] = !!hw_comm->mst_en;
+	dptx_aux_write_dpcd(hw_comm->tx_aux, DP_MSTM_CTRL, dpcd, 1);
 	return 0;
 }
 
@@ -1818,12 +1752,8 @@ static int dptx20_hw_set_vid_mode(struct dptx_hw_common *hw_comm,
 		!para->timing.pi_mode);
 	dptx20_reg_write(hw_comm, CORE_LEVEL,
 		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SRCX_USER_PIXEL_COUNT), ppc);
-	if (hw_comm->mst_en) {
-		DPTX_ERROR("%s TODO for MST calculate VCPS\n", __func__);
-	} else {
-		dptx_set_tu_config(hw_comm, vc_id, pixel_clk,
-			(enum colorimetry_format)para->cs, dptx_get_mapped_bpc(para->cd));
-	}
+	dptx_set_tu_config(hw_comm, vc_id, pixel_clk,
+		(enum colorimetry_format)para->cs, dptx_get_mapped_bpc(para->cd));
 	/* set tu delay */
 	dptx_set_data_control(hw_comm, vc_id, para);
 	dptx20_hw_src_vid_enable(hw_comm, vc_id, true);
@@ -1892,8 +1822,6 @@ static int dptx20_hw_core_config(struct dptx_hw_common *hw_comm, struct meson_tx
 		dptx_video_swap(hw_comm, para->vc_id, comp_swap);
 	}
 
-	if (hw_comm->mst_en)
-		dptx20_hw_mst_config(hw_comm);
 	/* config FEC if enable */
 	dptx_fec_enable(hw_comm);
 	/* enable sec when MST config done */
@@ -1928,10 +1856,6 @@ static int dptx20_hw_cntl_linkconf(struct dptx_hw_common *hw_comm, u32 cmd,
 			*(bool *)input_argv);
 		break;
 	case LINKCONF_ENABLE_SRC_VID:
-		// struct meson_tx_format_para vc_id
-		// TODO
-		// dptx20_reg_set_bits(NULL, CORE_LEVEL, DPTX20_SRCX_VIDEO_STREAM_ENABLE,
-		//	!!(*(int *)input_argv));
 		udelay(5);
 		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_FORCE_SCRAMBLER_RESET,
 			*(bool *)input_argv);
@@ -2746,7 +2670,6 @@ static int dptx20_hw_cntl_hdcp(struct meson_tx_hw *tx_hw, u32 cmd,
 		hdcptx_comm = &tx_comm->hdcptx_comm;
 
 		if (hdcptx_comm->hdcptx_api->get_hdcptx_lstore)
-			//TODO: use HDCP_VER_HDCP2X
 			ret = hdcptx_comm->hdcptx_api->get_hdcptx_lstore(hdcptx_comm, 2);
 		break;
 	case DP_HDCP_14_LSTORE:
@@ -2759,7 +2682,6 @@ static int dptx20_hw_cntl_hdcp(struct meson_tx_hw *tx_hw, u32 cmd,
 		hdcptx_comm = &tx_comm->hdcptx_comm;
 
 		if (hdcptx_comm->hdcptx_api->get_hdcptx_lstore)
-			//TODO: use HDCP_VER_HDCP1X
 			ret = hdcptx_comm->hdcptx_api->get_hdcptx_lstore(hdcptx_comm, 1);
 		break;
 	case DP_HDCP_22_GET_RX_VER:
@@ -2771,7 +2693,6 @@ static int dptx20_hw_cntl_hdcp(struct meson_tx_hw *tx_hw, u32 cmd,
 		tx_comm = (struct dptx_common *)input_argv;
 		hdcptx_comm = &tx_comm->hdcptx_comm;
 
-		//TODO: how get dptx hdcp version
 		if (hdcptx_comm->hdcptx_api->get_hdcprx_ver)
 			if (hdcptx_comm->hdcptx_api->get_hdcprx_ver(hdcptx_comm) == 2)
 				ret = true;
@@ -2939,16 +2860,11 @@ static int dptx20_hw_cntl_aux_pkt(struct meson_tx_hw *tx_hw, u32 cmd,
 		break;
 	case AUX_PKT_CONFIG_AVMUTE:
 		arg = *((u32 *)input_argv);
-		/* todo: dptx avmute*/
 		config_avmute(arg);
 		DPTX_INFO("%s mute arg: %d\n", __func__, arg);
 		break;
 	case AUX_PKT_GET_AVMUTE_ST:
 		return read_avmute();
-	case AUX_PKT_CONF_AVI_CT:
-		arg = *((u32 *)input_argv);
-		dptx_avi_infoframe_config(hw_comm, AUX_PKT_CONF_AVI_CT, arg);
-		break;
 	default:
 		break;
 	}
@@ -3221,33 +3137,6 @@ static int dptx20_hw_cntl_core_misc(struct meson_tx_hw *tx_hw, u32 cmd,
 		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_INTERRUPT_MASK, value);
 		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_INTERRUPT_STATE, 0xFFFFFFFF);
 		break;
-	case EDP_REG_STORE_DATA:
-		if (!input_argv)
-			return -1;
-		value = *(u32 *)input_argv;
-		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_PHY_POST_EMPHASIS_LANE_0,
-			value & 0xf);
-		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_PHY_POST_EMPHASIS_LANE_1,
-			(value >> 4) & 0xf);
-		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_PHY_POST_EMPHASIS_LANE_2,
-			(value >> 8) & 0xf);
-		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_PHY_POST_EMPHASIS_LANE_3,
-			(value >> 12) & 0xf);
-		break;
-	case EDP_REG_GET_DATA:
-		if (!output_struct)
-			return -1;
-		value = 0;
-		value |= dptx20_reg_read(hw_comm, CORE_LEVEL,
-			DPTX20_PHY_POST_EMPHASIS_LANE_0) & 0xf;
-		value |= (dptx20_reg_read(hw_comm, CORE_LEVEL,
-			DPTX20_PHY_POST_EMPHASIS_LANE_1) & 0xf) << 4;
-		value |= (dptx20_reg_read(hw_comm, CORE_LEVEL,
-			DPTX20_PHY_POST_EMPHASIS_LANE_2) & 0xf) << 8;
-		value |= (dptx20_reg_read(hw_comm, CORE_LEVEL,
-			DPTX20_PHY_POST_EMPHASIS_LANE_3) & 0xf) << 12;
-		*(u32 *)output_struct = value;
-		break;
 	case EDP_SET_MSA:
 		/* assume vc_id = 0 */
 		edptx20_hw_set_msa(hw_comm, 0, (struct msa_s *)input_argv);
@@ -3492,7 +3381,6 @@ static void dptx_mst_update_dpcd_payload_id_table(struct dptx_hw_common *hw_comm
 			number_of_slots);
 		DPTX_INFO("src %d number_of_slots %d\n", src_i, number_of_slots);
 		start_location += number_of_slots;
-		/* Trigger and Polling status TODO,need verify with VIP */
 		dptx_mst_trigger_act(hw_comm);
 	}
 

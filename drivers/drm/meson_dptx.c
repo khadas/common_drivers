@@ -749,12 +749,12 @@ static void meson_dptx_set_hdcp_result(struct meson_dp_tx *am_dptx, int result)
 	struct drm_connector *connector = &am_dptx->base.connector;
 
 	if (result == HDCP_AUTH_OK) {
-		am_dptx->hdcp_state = DP_HDCP_RESULT_SUCCESS;
+		am_dptx->hdcp_state = HDCP_STATE_SUCCESS;
 		am_dptx->content_protection = DRM_MODE_CONTENT_PROTECTION_ENABLED;
 		schedule_work(&am_dptx->hdcp_update_work);
 		DRM_DEBUG("hdcp [%d] set result ok.\n", am_dptx->hdcp_mode);
 	} else if (result == HDCP_AUTH_FAIL) {
-		am_dptx->hdcp_state = DP_HDCP_RESULT_FAIL;
+		am_dptx->hdcp_state = HDCP_STATE_FAIL;
 		/*no event needed when fail.*/
 		DRM_DEBUG("hdcp [%d] set result fail.\n", am_dptx->hdcp_mode);
 	} else if (result == HDCP_AUTH_UNKNOWN) {
@@ -804,9 +804,9 @@ void meson_dptx_update_hdcp(struct meson_dp_tx *am_dptx, int hdcp_request)
 
 	/*Undesired, disable hdcp.*/
 	if (am_dptx->hdcp_request_content_protection == DRM_MODE_CONTENT_PROTECTION_UNDESIRED)
-		hdcp_request = DP_HDCP_STATE_STOP;
+		hdcp_request = HDCP_STATE_STOP;
 
-	if (hdcp_request == DP_HDCP_STATE_STOP || hdcp_request == DP_HDCP_STATE_DISCONNECT) {
+	if (hdcp_request == HDCP_STATE_STOP || hdcp_request == HDCP_STATE_DISCONNECT) {
 		dptx_common_set_hdcp_mode(dptx_comm, HDCP_NULL, hdcp_request);
 		am_dptx->hdcp_mode = HDCP_NULL;
 		am_dptx->hdcp_state = hdcp_request;
@@ -837,14 +837,14 @@ void meson_dptx_update_hdcp(struct meson_dp_tx *am_dptx, int hdcp_request)
 
 	if (hdcp_is_same) {
 		switch (am_dptx->hdcp_state) {
-		case DP_HDCP_STATE_START:
+		case HDCP_STATE_START:
 			DRM_INFO("waiting hdcp result.\n");
 			return;
-		case DP_HDCP_RESULT_SUCCESS:
+		case HDCP_STATE_SUCCESS:
 			DRM_INFO("is auth ok.\n");
 			meson_dptx_set_hdcp_result(am_dptx, HDCP_AUTH_OK);
 			return;
-		case DP_HDCP_RESULT_FAIL:
+		case HDCP_STATE_FAIL:
 		default:
 			DRM_ERROR("meet stopped hdcp stat\n");
 			break;
@@ -855,22 +855,22 @@ void meson_dptx_update_hdcp(struct meson_dp_tx *am_dptx, int hdcp_request)
 		am_dptx->hdcp_force = false;
 		DRM_INFO("force hdcp\n");
 	} else {
-		dptx_common_set_hdcp_mode(dptx_comm, HDCP_NULL, DP_HDCP_STATE_STOP);
+		dptx_common_set_hdcp_mode(dptx_comm, HDCP_NULL, HDCP_STATE_STOP);
 		am_dptx->hdcp_mode = HDCP_NULL;
-		am_dptx->hdcp_state = DP_HDCP_STATE_STOP;
+		am_dptx->hdcp_state = HDCP_STATE_STOP;
 	}
 
 	meson_dptx_set_hdcp_result(am_dptx, HDCP_AUTH_UNKNOWN);
 
 	if (hdcp_request_mode != HDCP_NULL &&
-		(hdcp_request == DP_HDCP_STATE_START || hdcp_request == DP_HDCP_FORCE ||
-		hdcp_request == DP_HDCP_KEY_READY)) {
+		(hdcp_request == HDCP_STATE_START || hdcp_request == HDCP_STATE_FORCE ||
+		hdcp_request == HDCP_STATE_KEY_READY)) {
 		if (hdcp_request_mode & 2)
 			am_dptx->hdcp_mode = HDCP_MODE22;
 		else
 			am_dptx->hdcp_mode = HDCP_MODE14;
 
-		am_dptx->hdcp_state = DP_HDCP_STATE_START;
+		am_dptx->hdcp_state = HDCP_STATE_START;
 		dptx_common_set_hdcp_mode(dptx_comm, hdcp_request_mode, hdcp_request);
 	} else {
 		DRM_ERROR("No valid hdcp mode exit, maybe hdcp havenot init.\n");
@@ -901,9 +901,9 @@ static void meson_dptx_update(struct drm_connector_state *new_state,
 
 		if (new_dptx_state->hdcp_force_st) {
 			meson_dptx->hdcp_force = true;
-			hdcp_request = DP_HDCP_FORCE;
+			hdcp_request = HDCP_STATE_FORCE;
 		} else {
-			hdcp_request = DP_HDCP_STATE_START;
+			hdcp_request = HDCP_STATE_START;
 		}
 
 		if (new_state->crtc && !drm_atomic_crtc_needs_modeset(new_state->crtc->state))
@@ -925,7 +925,7 @@ static void meson_dptx_hdcp_notify(void *data, int type, int result)
 		DRM_INFO("HDCP statue changed, need re-run hdcp\n");
 		if (meson_tx_get_hpd_state(&dptx_comm->base))
 			am_dptx->hdcp_rx_type = drm_dptx_common_get_rx_hdcp_cap(dptx_comm);
-		meson_dptx_update_hdcp(am_dptx, DP_HDCP_KEY_READY);
+		meson_dptx_update_hdcp(am_dptx, HDCP_STATE_KEY_READY);
 		goto end;
 	}
 
@@ -991,7 +991,7 @@ static void meson_dptx_encoder_atomic_enable(struct drm_encoder *encoder,
 	mode = &crtc_state->adjusted_mode;
 	meson_crtc_state = to_am_meson_crtc_state(crtc_state);
 
-	meson_dptx_update_hdcp(meson_dptx, DP_HDCP_STATE_START);
+	meson_dptx_update_hdcp(meson_dptx, HDCP_STATE_START);
 
 	meson_vout_notify_mode_change(amcrtc->vout_index,
 				      meson_crtc_state->vmode, EVENT_MODE_SET_START);
@@ -1020,7 +1020,7 @@ static void meson_dptx_encoder_atomic_disable(struct drm_encoder *encoder,
 	amcrtc = to_am_meson_crtc(old_conn_state->crtc);
 
 	meson_venc_mode_disable(meson_dptx->venc, meson_dptx->enc_idx, VENC_ENCP);
-	meson_dptx_update_hdcp(meson_dptx, DP_HDCP_STATE_STOP);
+	meson_dptx_update_hdcp(meson_dptx, HDCP_STATE_STOP);
 }
 
 static enum drm_mode_status meson_dptx_encoder_mode_valid(struct drm_encoder *crtc,
@@ -1112,7 +1112,7 @@ static void meson_dptx_hpd_cb(void *data)
 
 	if (!meson_tx_get_hpd_state(&tx_comm->base)) {
 		drm_modeset_lock(mode_lock, NULL);
-		meson_dptx_update_hdcp(meson_dptx, DP_HDCP_STATE_DISCONNECT);
+		meson_dptx_update_hdcp(meson_dptx, HDCP_STATE_DISCONNECT);
 		drm_modeset_unlock(mode_lock);
 	}
 
@@ -1498,7 +1498,7 @@ int meson_dptx_dev_bind(struct drm_device *drm,
 	hdcp_cb.data = meson_dptx;
 	drm_dptx_common_register_hdcp_notify(tx_comm, &hdcp_cb);
 	meson_dptx->hdcp_mode = HDCP_NULL;
-	meson_dptx->hdcp_state = DP_HDCP_STATE_DISCONNECT;
+	meson_dptx->hdcp_state = HDCP_STATE_DISCONNECT;
 	meson_dptx->bist_mode = VENC_BIST_PTTN_OFF;
 
 	drm_connector_attach_content_type_property(connector);

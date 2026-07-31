@@ -139,7 +139,7 @@ int hdmitx_hdcp_stat_monitor_task(void *data)
 				tx_comm->hdcptx_comm.hdcp_fail_cnt = 0;
 				tx_comm->hdcptx_comm.hdcp_mode_fallback_state =
 				HDCP_FALLBACK_LOCKED;
-				tx_comm->hdcptx_comm.hdcp_state_mode = HDCP_RESULT_SUCCESS;
+				tx_comm->hdcptx_comm.hdcp_state_mode = HDCP_STATE_SUCCESS;
 			}
 		}
 		if (hdmi_authenticated == 0 && tx_comm->hdcptx_comm.hdcp_mode == 2 &&

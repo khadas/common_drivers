@@ -518,13 +518,6 @@ u32 dptx_edid_get_hdmi14_4k_vic(u32 vic)
 	return ret;
 }
 
-int dptx_common_set_contenttype(struct dptx_common *tx_comm, int content_type)
-{
-	/* todo */
-	return 0;
-}
-EXPORT_SYMBOL(dptx_common_set_contenttype);
-
 u32 dptx_common_get_vrr_cap(struct dptx_common *tx_comm)
 {
 	struct rx_cap *prxcap = NULL;
@@ -915,7 +908,7 @@ unsigned int dptx_common_get_hdcp_mode(struct dptx_common *tx_comm)
 EXPORT_SYMBOL(dptx_common_get_hdcp_mode);
 
 unsigned int dptx_common_set_hdcp_mode(struct dptx_common *tx_comm, u8 hdcp_mode,
-			enum dp_hdcp_state hdcp_state)
+			enum hdcp_state hdcp_state)
 {
 	struct meson_tx_hw *tx_hw = NULL;
 	u8 en;
@@ -941,7 +934,7 @@ unsigned int dptx_common_set_hdcp_mode(struct dptx_common *tx_comm, u8 hdcp_mode
 	else
 		tx_comm->hdcptx_comm.hdcp_mode_fallback_state = HDCP_FALLBACK_LOCKED;
 
-	if (hdcp_state == DP_HDCP_FORCE || hdcp_state == DP_HDCP_KEY_READY) {
+	if (hdcp_state == HDCP_STATE_FORCE || hdcp_state == HDCP_STATE_KEY_READY) {
 		en = 0;
 		dptx_hw_cntl(&tx_comm->hw_comm->hw_base, DP_HDCP2X_AUTH_DISABLE, tx_comm, NULL);
 		dptx_hw_cntl(&tx_comm->hw_comm->hw_base, DP_HDCP1X_AUTH_EN, &en, NULL);

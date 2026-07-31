@@ -250,12 +250,12 @@ void hdmitx_read_edid(struct hdmitx_common *tx_comm, unsigned char *rx_edid)
 	hdmitx_wr_reg(HDMITX_DWC_I2CM_SLAVE, 0x50);
 	hdmitx_wr_reg(HDMITX_DWC_IH_I2CM_STAT0, 1 << 1);
 	/* Read complete EDID data sequentially */
-	while (byte_num < 128 * blk_no) {
+	while (byte_num < EDID_BLK_SIZE * blk_no) {
 		hdmitx_wr_reg(HDMITX_DWC_I2CM_ADDRESS,  byte_num & 0xff);
 		hdmitx_wr_reg(HDMITX_DWC_I2CM_SEGADDR, 0x30);
 		hdmitx_wr_reg(HDMITX_DWC_I2CM_OPERATION, 1 << 3);
 		/* Program SEGPTR */
-		if (byte_num % 256 == 0)
+		if (byte_num % (EDID_BLK_SIZE * 2) == 0)
 			hdmitx_wr_reg(HDMITX_DWC_I2CM_SEGPTR, byte_num >> 8);
 		/* Wait until I2C done */
 		timeout = 0;

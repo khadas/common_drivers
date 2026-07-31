@@ -291,11 +291,36 @@ bool meson_tx_edid_validate_vic(struct rx_cap *rxcap, u32 vic)
 {
 	int i = 0;
 	bool edid_matched = false;
+	enum hdmi_vic *vesa_t = NULL;
 
 	if (!rxcap)
 		return false;
 
-	if (vic < HDMITX_VESA_OFFSET) {
+	vesa_t = &rxcap->vesa_timing[0];
+	/* 640x480p60hz is both cea mode and vesa mode, both need to be checked */
+	if (vic == HDMI_1_640x480p60_4x3) {
+		/* check cea cap */
+		for (i = 0 ; i < rxcap->VIC_count; i++) {
+			if (rxcap->VIC[i] == vic) {
+				edid_matched = true;
+				break;
+			}
+		}
+		if (!edid_matched) {
+			/*
+			 * If cea mode cannot match a 640x480p60hz vic, need to switch to
+			 * a vesa mode vic to continue matching
+			 */
+			vic = HDMIV_0_640x480p60hz;
+			/* check vesa mode */
+			for (i = 0; i < VESA_MAX_TIMING && vesa_t[i]; i++) {
+				if (vic == vesa_t[i]) {
+					edid_matched = true;
+					break;
+				}
+			}
+		}
+	} else if (vic > HDMI_1_640x480p60_4x3 && vic < HDMITX_VESA_OFFSET) {
 		/* check cea cap */
 		for (i = 0 ; i < rxcap->VIC_count; i++) {
 			if (rxcap->VIC[i] == vic) {
@@ -304,7 +329,6 @@ bool meson_tx_edid_validate_vic(struct rx_cap *rxcap, u32 vic)
 			}
 		}
 	} else {
-		enum hdmi_vic *vesa_t = &rxcap->vesa_timing[0];
 		/* check vesa mode. */
 		for (i = 0; i < VESA_MAX_TIMING && vesa_t[i]; i++) {
 			if (vic == vesa_t[i]) {

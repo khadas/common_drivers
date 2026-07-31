@@ -438,9 +438,9 @@ int hdmirx_info_show(struct seq_file *s, void *v)
 
 	block_num = meson_tx_edid_valid_block_num(tx_comm->base.edid_buf);
 	if (block_num <= 8)
-		num = block_num * 128;
+		num = block_num * EDID_BLK_SIZE;
 	else
-		num = 8 * 128;
+		num = 8 * EDID_BLK_SIZE;
 
 	for (i = 0; i < num; i++)
 		seq_printf(s, "%02x",

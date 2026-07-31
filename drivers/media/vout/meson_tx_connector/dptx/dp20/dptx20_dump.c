@@ -18,6 +18,7 @@
 #include "dptx_hw_opcode.h"
 
 #define DPCD_PARSE_BUF_SIZE 4096
+#define EDID_BUF_SIZE 4096
 
 static u32 dptx_phy_addr(struct dptx_hw_common *hw_comm, u32 addr)
 {
@@ -456,11 +457,10 @@ static const struct proc_ops dump_dptx_basic_config_pops = {
 static int dump_dprx_edid_show(struct seq_file *s, void *p)
 {
 	char *buf = NULL;
-	int len;
+	int len = EDID_BUF_SIZE;
 	struct dptx_common *tx_comm = s->private;
 
 	seq_puts(s, "\n--------DPRx Raw EDID data--------\n");
-	len = 2048;
 	buf = kzalloc(len,  GFP_KERNEL);
 	if (!buf) {
 		seq_puts(s, "dp edid show kzalloc failed\n");
@@ -487,11 +487,10 @@ static const struct proc_ops dump_dprx_edid_pops = {
 static int dump_dprx_edid_parsing_show(struct seq_file *s, void *p)
 {
 	char *buf = NULL;
-	int len;
+	int len = EDID_BUF_SIZE;
 	struct dptx_common *tx_comm = s->private;
 
 	seq_puts(s, "\n--------DPRx EDID parsing--------\n");
-	len = 2048;
 	buf = kzalloc(len, GFP_KERNEL);
 	if (!buf) {
 		seq_puts(s, "dp edid parsing kzalloc failed\n");

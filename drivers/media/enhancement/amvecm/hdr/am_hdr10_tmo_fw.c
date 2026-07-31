@@ -1300,12 +1300,13 @@ int check_hist_available(int *hist_hdr)
 	return ret;
 }
 
+static struct aml_hdr_prm_s hdr_luts;
+
 int hdr10_tmo_gen(u32 *oo_gain, u32 *cgain, u32 *oo_gain1, u32 hdr_convert_mode, int hist_flag)
 {
 	struct aml_tmo_reg_sw *pre_tmo_reg;
 	struct vpp_hist_param_s *p = get_vpp_hist();
 	unsigned short *vpp_hist = p->vpp_gamma;
-	struct aml_hdr_prm_s hdr_luts = {{0}, {0}};
 	int *hist_hdr = NULL;
 	struct aml_tmo_hdr_hdr_reg_sw *sbtm_hdr_tmo_reg = tmo_hdr_hdr_reg_get();
 

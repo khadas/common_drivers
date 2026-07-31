@@ -17391,7 +17391,7 @@ static ssize_t amvecm_param_ctrl_store(const struct class *cla,
 	const struct class_attribute *attr,
 	const char *buf, size_t count)
 {
-	int i;
+	int i = 0;
 	long val = 0;
 	char *buf_orig, *parm[8] = {NULL};
 
@@ -17405,7 +17405,7 @@ static ssize_t amvecm_param_ctrl_store(const struct class *cla,
 	parse_param_amvecm(buf_orig, (char **)&parm);
 
 	if (!strcmp(parm[0], "w")) {
-		for (i = 0; param_cmd[i].value; i++) {
+		while (strcmp(param_cmd[i].parse_string, "end")) {
 			if (!strcmp(parm[1],
 				param_cmd[i].parse_string)) {
 				if (kstrtoul(parm[2], 16, &val) < 0)
@@ -17417,10 +17417,13 @@ static ssize_t amvecm_param_ctrl_store(const struct class *cla,
 					*param_cmd[i].value);
 				break;
 			}
+			i++;
 		}
 
 #ifndef CONFIG_AMLOGIC_ZAPPER_CUT
-		for (i = 0; param_cut_cmd[i].value; i++) {
+		i = 0;
+
+		while (strcmp(param_cut_cmd[i].parse_string, "end")) {
 			if (!strcmp(parm[1],
 				param_cut_cmd[i].parse_string)) {
 				if (kstrtoul(parm[2], 16, &val) < 0)
@@ -17432,6 +17435,7 @@ static ssize_t amvecm_param_ctrl_store(const struct class *cla,
 					*param_cut_cmd[i].value);
 				break;
 			}
+			i++;
 		}
 #endif
 	}

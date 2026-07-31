@@ -144,9 +144,8 @@
 			 * ultra whiteboard: (2160p RGBA) * 2 = 64M
 			 * virtual display(for vdin and output buffer):
 			 *      (2160p YUV444) * 6 + (2160p NV12) * 3 = 144 + 36 = 180M
-			 * readback buffer: (2160p RGBA) * 1 = 32M
 			 */
-			size = <0x0 0x1b800000>;
+			size = <0x0 0x19800000>;
 			alignment = <0x0 0x400000>;
 		};
 

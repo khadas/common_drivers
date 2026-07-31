@@ -45,7 +45,7 @@ static unsigned int ots_levels[] __initdata = {
 	0x30263026, 0x34293429, 0x382C382C, 0x3C2F3C2F
 };
 
-static void chip_init(struct ddr_bandwidth *db)
+static void __maybe_unused chip_init(struct ddr_bandwidth *db)
 {
 // reserve buffer for vpu0/1
 	writel(0x18e01111,  db->ddr_reg[0] + (0x005a  << 2));
@@ -573,7 +573,9 @@ static int ddr_ssr_control(unsigned char value, enum ddr_ssr_type type)
 #endif
 
 struct ddr_bandwidth_ops a9_ddr_bw_ops = {
+#ifndef CONFIG_PREEMPT_RT
 	.chip_init	  = chip_init,
+#endif
 	.init             = a9_dmc_bandwidth_init,
 	.config_port      = a9_dmc_port_config,
 	.get_freq         = a9_get_dmc_freq_quick,

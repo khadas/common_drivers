@@ -1098,6 +1098,7 @@
 			tx_delay = <16>;
 			cap-mmc-crypto;
 			cap-mmc-64bit-dma;
+			mmc-hs400-enhanced-strobe;
 		//	nwr_cnt = <0>;
 		//	resets = <&reset RESET_SD_EMMC_C>;
 		};

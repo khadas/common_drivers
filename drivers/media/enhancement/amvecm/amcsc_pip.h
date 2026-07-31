@@ -11,6 +11,7 @@
 
 extern uint slice_set;
 extern u32 prime_mode;
+extern enum mtx_csc_e post_csc_type;
 
 int hdr_policy_process(struct vinfo_s *vinfo,
 	enum hdr_type_e *source_format,

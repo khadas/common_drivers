@@ -3653,14 +3653,14 @@ int hdmitx_common_set_hdcp_mode(struct hdmitx_common *tx_comm, u8 hdcp_mode,
 		if (tx_comm->hdcptx_comm.hdcp_ctl_lvl != 0)
 			drm_hdmitx_common_hdcp_disable(tx_comm);
 		break;
-	case HDCP_FORCE:
+	case HDCP_STATE_FORCE:
 		hdmitx_common_avmute_locked(tx_comm, SET_AVMUTE, AVMUTE_PATH_HDMITX);
 		msleep(100);
 		hdmitx_hw_cntl(tx_hw, HDCP_DISABLE, NULL, NULL);
 		hdmitx_common_avmute_locked(tx_comm, CLR_AVMUTE, AVMUTE_PATH_HDMITX);
 		hdmitx_hw_cntl(tx_hw, HDCP_ENABLE, NULL, NULL);
 		break;
-	case HDCP_KEY_READY:
+	case HDCP_STATE_KEY_READY:
 		hdmitx_hw_cntl(tx_hw, HDCP_DISABLE, NULL, NULL);
 		hdmitx_hw_cntl(tx_hw, HDCP_ENABLE, NULL, NULL);
 		break;

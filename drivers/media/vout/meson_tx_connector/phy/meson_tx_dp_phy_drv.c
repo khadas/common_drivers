@@ -503,7 +503,7 @@ static int meson_tx_dp_phy_set_mode(void *data, enum meson_tx_phy_mode mode,
 		break;
 	}
 
-	/* TODO, below should be controlled by USB PD and need remove later */
+	/* ANACTRL_USBCDP_CTRL is controlled by USB PD, here needs to check */
 	if (tx_phy->usb_dp_state.pin_state == TYPEC_DP_STATE_E ||
 	    tx_phy->usb_dp_state.pin_state == TYPEC_DP_STATE_C)
 		data32 = (2 << 7) | /* DP only, mode = 2 */
@@ -1202,7 +1202,6 @@ static int usb_to_dptx_notifier(struct notifier_block *nb,
 			u32 flip;
 
 			flip = tx_phy->usb_dp_state.flip;
-			pr_info("orient = %d\n", state);
 			/* USB device detached, will notify ORIENTATION_NONE */
 			switch (flip) {
 			case TYPEC_ORIENTATION_NORMAL:
@@ -1303,10 +1302,6 @@ static const struct meson_tx_phy_data normal_phy_data = {
 };
 
 static const struct of_device_id meson_tx_phy_of_match[] = {
-	{
-		.compatible      = "amlogic, tx-phy-t7c",
-		.data = &normal_phy_data,
-	},
 	{
 		.compatible      = "amlogic, tx-phy-a9",
 		.data = &normal_phy_data,

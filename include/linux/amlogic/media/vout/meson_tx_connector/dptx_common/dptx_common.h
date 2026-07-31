@@ -9,23 +9,13 @@
 #include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_dev.h>
 //todo dp and hdmitx move the same location
 #include <linux/amlogic/media/vout/meson_tx_connector/hdmitx_common/hdmitx_common.h>
+#include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_hdcp.h>
 
 #ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
 #include <linux/amlogic/pm.h>
 #endif
 
 struct dptx_hw_common;
-
-//TODO: use the same enum with hdmi/drm
-enum dp_hdcp_state {
-	DP_HDCP_STATE_START = 0,
-	DP_HDCP_RESULT_SUCCESS,
-	DP_HDCP_RESULT_FAIL,
-	DP_HDCP_STATE_STOP,
-	DP_HDCP_STATE_DISCONNECT,
-	DP_HDCP_FORCE,
-	DP_HDCP_KEY_READY,
-};
 
 struct meson_dp_aux_msg {
 	unsigned int address;
@@ -146,8 +136,6 @@ struct dptx_common {
 	spinlock_t edid_spinlock;
 	/* debug & log */
 	struct dp_debug_param debug_param;
-	/* contenttype:0/off 1/game, 2/graphics, 3/photo, 4/cinema */
-	u32 ct_mode;
 	u32 hdr_priority;
 	struct proc_dir_entry *dptx_proc_dbgfs;
 	struct proc_dir_entry *dptx_proc_dump;
@@ -169,7 +157,6 @@ u32 dptx_common_get_vrr_cap(struct dptx_common *tx_comm);
 bool dptx_common_edid_parse(struct dptx_common *tx_comm);
 unsigned int dptx_common_get_content_types(struct dptx_common *tx_comm);
 int dptx_common_get_hdr_status(struct dptx_common *tx_comm);
-int dptx_common_set_contenttype(struct dptx_common *tx_comm, int content_type);
 int dptx_get_hdr_priority(struct dptx_common *tx_comm, u32 *hdr_priority);
 bool dptx_common_get_ready_state(struct dptx_common *tx_comm);
 
@@ -182,7 +169,7 @@ int dptx_common_avmute_locked(struct dptx_common *tx_comm,
 
 unsigned int dptx_common_get_hdcp_mode(struct dptx_common *tx_comm);
 unsigned int dptx_common_set_hdcp_mode(struct dptx_common *tx_comm, u8 hdcp_mode,
-	enum dp_hdcp_state hdcp_state);
+	enum hdcp_state hdcp_state);
 unsigned int drm_dptx_common_get_tx_hdcp_cap(struct dptx_common *tx_comm);
 unsigned int drm_dptx_common_get_rx_hdcp_cap(struct dptx_common *tx_comm);
 int drm_dptx_common_register_hdcp_notify(struct dptx_common *tx_comm,

@@ -73,7 +73,7 @@ struct meson_tx_dev {
 
 	/* edid related */
 	/* edid data for HDMI, and displayid data for DP */
-	unsigned char edid_buf[EDID_MAX_BLOCK * 128];
+	unsigned char edid_buf[EDID_MAX_BLOCK * EDID_BLK_SIZE];
 	/* 00000h~000ffh */
 	unsigned char dpcd_buf[DPTX_RECEIVER_CAP_SIZE];
 	struct rx_cap rxcap;

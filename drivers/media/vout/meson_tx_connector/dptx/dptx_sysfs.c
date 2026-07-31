@@ -205,7 +205,7 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 		display_id_cap_print(&tx_comm->base.rxcap.disp_id_cap);
 	} else if (token && strncmp(token, "print_info", 10) == 0) {
 		DPTX_INFO("drm_dptx_id: %d\n", tx_comm->dev_idx);
-		for (cnt = 0; cnt < 128 * 2; cnt++)
+		for (cnt = 0; cnt < EDID_BLK_SIZE * 2; cnt++)
 			DPTX_INFO("EDID[0x%x] = 0x%x\n", cnt, tx_comm->base.edid_buf[cnt]);
 	} else if (token && strncmp(token, "r", 1) == 0) {
 		reg_acc.reg_type = dptx_check_reg_type(token + 1);

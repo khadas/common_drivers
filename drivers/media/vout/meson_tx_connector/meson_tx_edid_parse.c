@@ -116,12 +116,12 @@ static void hdmitx_edid_check_pcm_declare(struct rx_cap *prxcap);
  */
 static unsigned int cec_get_edid_spa_location(const u8 *edid, unsigned int size)
 {
-	unsigned int blocks = size / 128;
+	unsigned int blocks = size / EDID_BLK_SIZE;
 	unsigned int block;
 	u8 d;
 
 	/* Sanity check: at least 2 blocks and a multiple of the block size */
-	if (blocks < 2 || size % 128)
+	if (blocks < 2 || size % EDID_BLK_SIZE)
 		return 0;
 
 	/*
@@ -135,7 +135,7 @@ static unsigned int cec_get_edid_spa_location(const u8 *edid, unsigned int size)
 		blocks = edid[0x7e] + 1;
 
 	for (block = 1; block < blocks; block++) {
-		unsigned int offset = block * 128;
+		unsigned int offset = block * EDID_BLK_SIZE;
 
 		/* Skip any non-CEA-861 extension blocks */
 		if (edid[offset] != 0x02 || edid[offset + 1] != 0x03)
@@ -190,7 +190,7 @@ void meson_tx_edid_phy_addr_parse(struct rx_cap *prxcap, u8 *edid_buf)
 
 	if (edid_buf[0x7e]) {
 		pa = tx_get_edid_phy_addr((const u8 *)edid_buf,
-				128 * (edid_buf[0x7e] + 1));
+				EDID_BLK_SIZE * (edid_buf[0x7e] + 1));
 		prxcap->vsdb_phy_addr.a = (pa >> 12) & 0xf;
 		prxcap->vsdb_phy_addr.b = (pa >> 8) & 0xf;
 		prxcap->vsdb_phy_addr.c = (pa >> 4) & 0xf;
@@ -241,8 +241,8 @@ bool meson_tx_edid_is_all_zeros(u8 *rawedid)
 	block_count = tx_edid_get_block_count(rawedid);
 	for (j = 0; j < block_count; j++) {
 		chksum = 0;
-		for (i = 0; i < 128; i++)
-			chksum += rawedid[i + j * 128];
+		for (i = 0; i < EDID_BLK_SIZE; i++)
+			chksum += rawedid[i + j * EDID_BLK_SIZE];
 		if (chksum != 0)
 			return false;
 	}
@@ -321,7 +321,12 @@ bool meson_tx_edid_check_valid(struct rx_cap *prxcap, unsigned char *buf)
 		return true;
 	/* check block 1 extension tag */
 	if (!(edid_check & 0x01)) {
-		if (!(buf[0x80] == 0x2 || buf[0x80] == 0xf0 || buf[0x80] == 0x70))
+		if (!(buf[0x80] == 0x2 || buf[0x80] == 0xf0 || buf[0x80] == 0x70 ||
+					buf[0x80] == 0x0f))
+			/*
+			 * DPTX EDID CTS 4.7.3.3 contains an unknown data block
+			 * with a header of 0x0f, edid check needs to verify validity
+			 */
 			return false;
 	}
 	/* check extension block 1 and more */
@@ -2112,6 +2117,61 @@ static void edid_version_parse(struct rx_cap *prxcap,
 	prxcap->edid_revision = (data[1] < 0x5) ? data[1] : 0;
 }
 
+static void edid_video_input_definition_parse(struct rx_cap *prxcap,
+					u8 *data)
+{
+	/* Only parse digital video input definition information */
+	if (!data || !(data[0] & EDID_INPUT_DIGITAL))
+		return;
+
+	/* parse color depth */
+	switch (data[0] & EDID_DIGITAL_DEPTH_MASK) {
+	case EDID_DIGITAL_DEPTH_6:
+	case EDID_DIGITAL_DEPTH_8:
+		break;
+	case EDID_DIGITAL_DEPTH_10:
+		prxcap->dc_30bit = 1;
+		break;
+	case EDID_DIGITAL_DEPTH_12:
+		prxcap->dc_30bit = 1;
+		prxcap->dc_36bit = 1;
+		break;
+	case EDID_DIGITAL_DEPTH_14:
+		prxcap->dc_30bit = 1;
+		prxcap->dc_36bit = 1;
+		break;
+	case EDID_DIGITAL_DEPTH_16:
+		prxcap->dc_30bit = 1;
+		prxcap->dc_36bit = 1;
+		prxcap->dc_48bit = 1;
+		break;
+	case EDID_DIGITAL_DEPTH_UNDEF:
+	default:
+		break;
+	}
+
+	/* parse color format */
+	switch (data[4] & EDID_FEATURE_COLOR_MASK) {
+	case EDID_FEATURE_RGB:
+		break;
+	case EDID_FEATURE_RGB_YCRCB444:
+		prxcap->native_Mode |= CAP_BIT5_YCBCR_444_MASK;
+		break;
+	case EDID_FEATURE_RGB_YCRCB422:
+		prxcap->native_Mode |= CAP_BIT4_YCBCR_422_MASK;
+		break;
+	case EDID_FEATURE_RGB_YCRCB:
+	default:
+		prxcap->native_Mode |= CAP_BIT4_YCBCR_422_MASK;
+		prxcap->native_Mode |= CAP_BIT5_YCBCR_444_MASK;
+		break;
+	}
+
+	if ((prxcap->dc_30bit || prxcap->dc_36bit) &&
+			(prxcap->native_Mode & CAP_BIT5_YCBCR_444_MASK))
+		prxcap->dc_y444 = 1;
+}
+
 static void edid_physical_size_parse(struct rx_cap *prxcap,
 				   u8 *data)
 {
@@ -2474,6 +2534,9 @@ static void _edid_parse_base_structure(struct rx_cap *prxcap, unsigned char *edi
 
 	edid_version_parse(prxcap, &edid_buf[18]);
 
+	if (prxcap->edid_version == 0x1 && prxcap->edid_revision == 0x4)
+		edid_video_input_definition_parse(prxcap, &edid_buf[20]);
+
 	edid_physical_size_parse(prxcap, &edid_buf[21]);
 
 	edid_standard_timing(prxcap, &edid_buf[0x26], 8);
@@ -2544,7 +2607,7 @@ static void _edid_parse_base_structure(struct rx_cap *prxcap, unsigned char *edi
 		 */
 		checksum = 0;
 		zero_numbers = 0;
-		for (i = 0; i < 128; i++) {
+		for (i = 0; i < EDID_BLK_SIZE; i++) {
 			checksum += edid_buf[i];
 			if (edid_buf[i] == 0)
 				zero_numbers++;
@@ -2642,7 +2705,13 @@ int meson_tx_edid_parse(struct rx_cap *prxcap, u8 *edid_buf, u8 edid_parse_mask)
 	_edid_parse_base_structure(prxcap, edid_buf);
 
 	for (i = 1; i <= cta_block_count; i++) {
-		if (edid_buf[i * 0x80] == 0x70) {
+		/*
+		 * DPTX EDID CTS 4.7.3.3 contains an unknown data block
+		 * with a header of 0x0f; parsing needs to be skipped
+		 */
+		if (edid_buf[i * 0x80] == 0x0f) {
+			continue;
+		} else if (edid_buf[i * 0x80] == 0x70) {
 			/* skip parse displayID structure contained in EDID */
 			if ((edid_parse_mask & BIT(1)) == 0)
 				continue;
@@ -2676,6 +2745,10 @@ int meson_tx_edid_parse(struct rx_cap *prxcap, u8 *edid_buf, u8 edid_parse_mask)
 	}
 
 	if (edid_parse_mask & BIT(1)) {
+		if (prxcap->disp_id_cap.display_interface.color_depth.rgb_color_depth.bpc8 == 0) {
+			prxcap->disp_id_cap.display_interface.color_depth.rgb_color_depth.bpc8 = 1;
+			pr_info("force to support rgb,8bit\n");
+		}
 		/* for DPTX, if no available timing in CTA
 		 * block/displayID, then set default VESA timing
 		 */
@@ -2749,7 +2822,7 @@ static void tx_edid_blk_print(unsigned char *blk, unsigned int blk_idx)
 
 	memset(tmp_buf, 0, TMP_EDID_BUF_SIZE);
 	pr_debug("blk%d raw data\n", blk_idx);
-	for (i = 0, pos = 0; i < 128; i++) {
+	for (i = 0, pos = 0; i < EDID_BLK_SIZE; i++) {
 		pos += sprintf(tmp_buf + pos, "%02x", blk[i]);
 		/* print 64 bytes a line */
 		if (((i + 1) & 0x3f) == 0)
@@ -2772,8 +2845,8 @@ unsigned int meson_tx_edid_valid_block_num(const unsigned char *edid_buf)
 		return 0;
 
 	for (j = 0; j < EDID_MAX_BLOCK; j++) {
-		for (i = 0; i < 128; i++)
-			tmp_chksum += edid_buf[i + j * 128];
+		for (i = 0; i < EDID_BLK_SIZE; i++)
+			tmp_chksum += edid_buf[i + j * EDID_BLK_SIZE];
 		if (tmp_chksum != 0) {
 			valid_blk_no++;
 			if ((tmp_chksum & 0xff) == 0)
@@ -2808,7 +2881,7 @@ void meson_tx_edid_raw_data_print(u8 *edid_buf)
 		pr_debug("raw data are all zeroes\n");
 	} else {
 		for (blk_idx = 0; blk_idx < valid_blk_no; blk_idx++)
-			tx_edid_blk_print(&edid_buf[blk_idx * 128], blk_idx);
+			tx_edid_blk_print(&edid_buf[blk_idx * EDID_BLK_SIZE], blk_idx);
 	}
 }
 
@@ -2860,7 +2933,7 @@ static struct displayid_header *validate_displayid(u8 *displayid, int length, in
 	for (i = 0; i < disp_id_length; i++)
 		csum += displayid[idx + i];
 	if (csum) {
-		pr_err("DisplayID checksum invalid, remainder is %d\n", csum);
+		pr_err("DisplayID checksum invalid, remainder is 0x%x\n", csum);
 		return NULL;
 	}
 
@@ -2873,12 +2946,12 @@ static int displayid_detailed(struct displayid_detailed_timings_1 *timings,
 	unsigned int pixel_clock = 0;
 	unsigned int hactive = 0;
 	unsigned int hblank = 0;
+	unsigned int hfront = 0;
 	unsigned int hsync = 0;
-	unsigned int hsync_width = 0;
 	unsigned int vactive = 0;
 	unsigned int vblank = 0;
+	unsigned int vfront = 0;
 	unsigned int vsync = 0;
-	unsigned int vsync_width = 0;
 	bool hsync_positive = false;
 	bool vsync_positive = false;
 	bool dsc_support = false;
@@ -2894,26 +2967,26 @@ static int displayid_detailed(struct displayid_detailed_timings_1 *timings,
 				(timings->pixel_clock[2] << 16)) + 1;
 	hactive = (timings->hactive[0] | timings->hactive[1] << 8) + 1;
 	hblank = (timings->hblank[0] | timings->hblank[1] << 8) + 1;
-	hsync = (timings->hsync[0] | (timings->hsync[1] & 0x7f) << 8) + 1;
-	hsync_width = (timings->hsw[0] | timings->hsw[1] << 8) + 1;
+	hfront = (timings->hfront[0] | (timings->hfront[1] & 0x7f) << 8) + 1;
+	hsync = (timings->hsync[0] | timings->hsync[1] << 8) + 1;
 	vactive = (timings->vactive[0] | timings->vactive[1] << 8) + 1;
 	vblank = (timings->vblank[0] | timings->vblank[1] << 8) + 1;
-	vsync = (timings->vsync[0] | (timings->vsync[1] & 0x7f) << 8) + 1;
-	vsync_width = (timings->vsw[0] | timings->vsw[1] << 8) + 1;
-	hsync_positive = (timings->hsync[1] >> 7) & 0x1;
-	vsync_positive = (timings->vsync[1] >> 7) & 0x1;
+	vfront = (timings->vfront[0] | (timings->vfront[1] & 0x7f) << 8) + 1;
+	vsync = (timings->vsync[0] | timings->vsync[1] << 8) + 1;
+	hsync_positive = (timings->hfront[1] >> 7) & 0x1;
+	vsync_positive = (timings->vfront[1] >> 7) & 0x1;
 
 	/* resolution is kHz for type VII, and 10 kHz for type I */
 	t->pixel_freq = type_7 ? pixel_clock : pixel_clock * 10;
 	t->h_active = hactive;
 	t->h_blank = hblank;
+	t->h_front = hfront;
 	t->h_sync = hsync;
-	t->h_front = hsync_width;
 	t->h_total = hactive + hblank;
 	t->v_active = vactive;
 	t->v_blank = vblank;
+	t->v_front = vfront;
 	t->v_sync = vsync;
-	t->v_front = vsync_width;
 	t->v_total = vactive + vblank;
 	t->h_pol = hsync_positive;
 	t->v_pol = vsync_positive;
@@ -3417,6 +3490,7 @@ static int display_id_section_parse(struct display_id_cap *disp_id_cap, u8 *disp
 		/* TODO */
 		case DATA_BLOCK_2_PRODUCT_ID:
 		case DATA_BLOCK_2_DISPLAY_PARAMETERS:
+			break;
 		/* mandatory */
 		case DATA_BLOCK_2_TYPE_7_DETAILED_TIMING:
 			displayid_add_detailed_1_modes(disp_id_cap, block);
@@ -3478,7 +3552,11 @@ static int display_id_parse(struct display_id_cap *disp_id_cap, u8 *disp_id_raw)
 	if (!disp_id_cap || !disp_id_raw)
 		return -1;
 
-	display_id_cap_clear(disp_id_cap);
+	/* reset para for every display_id block */
+	disp_id_cap->section_idx = 0;
+	disp_id_cap->extension_count = 0;
+	disp_id_cap->byte_idx = 0;
+
 	while (disp_id_cap->section_idx <= disp_id_cap->extension_count) {
 		sec_len = display_id_section_parse(disp_id_cap,
 			&disp_id_raw[disp_id_cap->byte_idx]);
@@ -3492,10 +3570,6 @@ static int display_id_parse(struct display_id_cap *disp_id_cap, u8 *disp_id_raw)
 		disp_id_cap->byte_idx += sec_len;
 	}
 
-	if (disp_id_cap->display_interface.color_depth.rgb_color_depth.bpc8 == 0) {
-		disp_id_cap->display_interface.color_depth.rgb_color_depth.bpc8 = 1;
-		pr_info("force support rgb,8bit\n");
-	}
 	return ret;
 }
 
@@ -3632,10 +3706,7 @@ ssize_t meson_tx_show_rawedid(const char *edid_bin, char *buf, const int size)
 	int block_num = 0;
 
 	block_num = meson_tx_edid_valid_block_num(edid_bin);
-	if (block_num <= 8)
-		num = block_num * 128;
-	else
-		num = 8 * 128;
+	num = block_num * EDID_BLK_SIZE;
 
 	for (i = 0; i < num; i++)
 		pos += snprintf(buf + pos, size - pos, "%02x",

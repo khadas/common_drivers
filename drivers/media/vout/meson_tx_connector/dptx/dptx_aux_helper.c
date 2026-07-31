@@ -203,7 +203,7 @@ int dptx_aux_read_edid_data(struct dptx_aux *aux,
 
 	if (!aux || !_edid)
 		return -EIO;
-	if (size % 128)
+	if (size % EDID_BLK_SIZE)
 		DPTX_INFO("edid buffer length %d should be multiple of 128\n", size);
 
 	/* Read complete EDID data sequentially */
@@ -213,14 +213,14 @@ int dptx_aux_read_edid_data(struct dptx_aux *aux,
 			return ret;
 		}
 		/* write seg_pointer */
-		if (blk_idx % 2 == 0) {
-			ret = dptx_dpcd_access(aux, DP_AUX_I2C_MOT | DP_AUX_I2C_WRITE, DDC_SEG_PTR,
-				&seg_ptr, 1);
-			if (ret < 0) {
-				DPTX_ERROR("i2c 0x%x write mot err\n", DDC_SEG_PTR);
-				return ret;
-			}
+		if (blk_idx && (blk_idx % 2 == 0))
 			seg_ptr++;
+
+		ret = dptx_dpcd_access(aux, DP_AUX_I2C_MOT | DP_AUX_I2C_WRITE, DDC_SEG_PTR,
+			&seg_ptr, 1);
+		if (ret < 0) {
+			DPTX_ERROR("i2c 0x%x write mot err\n", DDC_SEG_PTR);
+			return ret;
 		}
 
 		/* write offset */
@@ -302,7 +302,7 @@ int dptx_aux_read_edid_dbg(struct dptx_aux *aux, u8 *_edid, u32 type)
 			return ret;
 		}
 	} else {
-		ret = dptx_aux_read_edid_data(aux, _edid, 128 * 8);
+		ret = dptx_aux_read_edid_data(aux, _edid, EDID_BLK_SIZE * 8);
 		if (ret < 0)
 			DPTX_INFO("read edid failed\n");
 	}

@@ -88,6 +88,26 @@
 #define DISPLAY_ID_TYPE_VII_ONLY_SUPPORT_DSC         BIT(0)
 #define DISPLAY_ID_TYPE_VII_YUV420                   BIT(1)
 
+#define EDID_INPUT_DIGITAL         BIT(7)
+/* EDID 1.4 */
+#define EDID_DIGITAL_DEPTH_MASK    (7 << 4)
+#define EDID_DIGITAL_DEPTH_UNDEF   (0 << 4)
+#define EDID_DIGITAL_DEPTH_6       BIT(4)
+#define EDID_DIGITAL_DEPTH_8       (2 << 4)
+#define EDID_DIGITAL_DEPTH_10      (3 << 4)
+#define EDID_DIGITAL_DEPTH_12      (4 << 4)
+#define EDID_DIGITAL_DEPTH_14      (5 << 4)
+#define EDID_DIGITAL_DEPTH_16      (6 << 4)
+#define EDID_DIGITAL_DEPTH_RSVD    (7 << 4)
+
+/* If digital */
+#define EDID_FEATURE_COLOR_MASK    (3 << 3)
+#define EDID_FEATURE_RGB           (0 << 3)
+#define EDID_FEATURE_RGB_YCRCB444  BIT(3)
+#define EDID_FEATURE_RGB_YCRCB422  (2 << 3)
+/* both 4:4:4 and 4:2:2 */
+#define EDID_FEATURE_RGB_YCRCB     (3 << 3)
+
 struct rx_cap;
 struct seq_file;
 
@@ -263,12 +283,12 @@ struct displayid_detailed_timings_1 {
 	u8 flags;
 	u8 hactive[2];
 	u8 hblank[2];
+	u8 hfront[2];
 	u8 hsync[2];
-	u8 hsw[2];
 	u8 vactive[2];
 	u8 vblank[2];
+	u8 vfront[2];
 	u8 vsync[2];
-	u8 vsw[2];
 } __packed;
 
 /* for type I and VII timing */
@@ -409,7 +429,7 @@ ssize_t meson_tx_show_rawedid(const char *edid_bin, char *buf, const int size);
 #define DEFAULT_MAX_TMDS_CLK    33
 
 #define EDID_BLK_SIZE		128
-#define EDID_MAX_BLOCK		8
+#define EDID_MAX_BLOCK		10
 #define VESA_MAX_TIMING		64
 #define AUD_MAX_NUM			60
 #define MAX_RAW_LEN			64

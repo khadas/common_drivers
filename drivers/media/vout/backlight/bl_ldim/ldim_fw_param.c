@@ -48,6 +48,11 @@ static struct ldim_fw_param_s ldim_fw_param = {
 
 	.fw_sel = 0,
 	.res_update = 0,
+	.level = 0,
+	.peak_level = 0,
+	.rgb_level = 0,
+	.rgb_mode = 0,
+	.max_lum = NULL,
 	.litgain = LD_DATA_MAX,
 
 	.conf = &ldim_fw_conf,

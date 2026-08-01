@@ -121,6 +121,7 @@ struct ldim_dev_driver_s ldim_dev_drv = {
 		.kp_cur = 0,
 		.apl = 0,
 		.pre_apl = 0,
+		.peak = 0,
 	},
 
 	.bl_row = 1,

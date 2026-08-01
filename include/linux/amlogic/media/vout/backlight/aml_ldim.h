@@ -237,6 +237,8 @@ struct aml_ldim_driver_s {
 	unsigned char init_on_flag;
 	unsigned char func_en;
 	unsigned char level_idx;
+	unsigned char peak_level;
+	unsigned char rgb_level;
 	unsigned char demo_mode;
 	unsigned char black_frm_en;
 	unsigned char ld_sel;  /* for gd bypass */
@@ -293,6 +295,9 @@ struct aml_ldim_driver_s {
 	void (*ld_sel_ctrl)(int flag);
 	void (*pwm_vs_update)(void);
 	void (*config_print)(void);
+
+	struct workqueue_struct *vs_wq;
+	struct work_struct vs_work;
 };
 
 struct aml_ldim_driver_s *aml_ldim_get_driver(void);

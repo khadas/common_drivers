@@ -35,8 +35,9 @@
 /*20260110: add CMD_PWROFF */
 /*20260411: support rgb */
 /*20260411: add bl update pre  */
+/*20260730: add peak level  */
 
-#define LDIM_DRV_VER    "20260717"
+#define LDIM_DRV_VER    "20260730"
 
 extern unsigned char ldim_print_en;
 #define LDIMPR(fmt, args...)     \

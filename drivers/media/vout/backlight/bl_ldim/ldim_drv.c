@@ -122,6 +122,8 @@ static struct aml_ldim_driver_s ldim_driver = {
 	.init_on_flag = 0,
 	.func_en = 1,
 	.level_idx = 0,
+	.peak_level = 0,
+	.rgb_level = 0,
 	.demo_mode = 0,
 	.black_frm_en = 0,
 	.ld_sel = 1,
@@ -524,6 +526,9 @@ void ldim_vs_arithmetic(struct aml_ldim_driver_s *ldim_drv)
 
 	if (fw->fw_alg_frm)
 		fw->fw_alg_frm(fw);
+
+	if (ldim_drv->vs_wq)
+		queue_work(ldim_drv->vs_wq, &ldim_drv->vs_work);
 
 	memcpy(ldim_drv->local_bl_matrix, fw->bl_matrix, size * (sizeof(unsigned int)));
 
@@ -1034,6 +1039,61 @@ static long ldim_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 
 		LDIMPR("%s level_idx=%d\n", __func__, ldim_driver.level_idx);
 		break;
+	case AML_LDIM_IOC_NR_GET_PEAK_LEVEL:
+		if (copy_to_user(argp, &ldim_driver.peak_level, sizeof(unsigned char)))
+			ret = -EFAULT;
+		break;
+	case AML_LDIM_IOC_NR_SET_PEAK_LEVEL:
+		if ((ldim_driver.state & LDIM_STATE_PQ_INIT) == 0) {
+			LDIMPR("please set pq init first!!, do nothing!\n");
+			return -EFAULT;
+		}
+
+		if (!ldim_driver.pqdata) {
+			LDIMERR("ldim_driver.pqdata is null\n");
+			return -EFAULT;
+		}
+
+		if (copy_from_user(&ldim_driver.peak_level, argp,
+				   sizeof(unsigned char))) {
+			ret = -EFAULT;
+		}
+
+		ldim_driver.fw->param->peak_level = ldim_driver.peak_level;
+
+		LDIMPR("peak_level=%d\n", ldim_driver.peak_level);
+		break;
+	case AML_LDIM_IOC_NR_GET_RGB_LEVEL:
+		if (copy_to_user(argp, &ldim_driver.rgb_level, sizeof(unsigned char)))
+			ret = -EFAULT;
+		break;
+	case AML_LDIM_IOC_NR_SET_RGB_LEVEL:
+		if ((ldim_driver.state & LDIM_STATE_PQ_INIT) == 0) {
+			LDIMPR("please set pq init first!!, do nothing!\n");
+			return -EFAULT;
+		}
+
+		if (!ldim_driver.pqdata) {
+			LDIMERR("ldim_driver.pqdata is null\n");
+			return -EFAULT;
+		}
+
+		if (copy_from_user(&ldim_driver.rgb_level, argp,
+				   sizeof(unsigned char))) {
+			ret = -EFAULT;
+		}
+
+		ldim_driver.fw->param->rgb_level = ldim_driver.rgb_level;
+
+		LDIMPR("rgb_level=%d\n", ldim_driver.rgb_level);
+		break;
+	case AML_LDIM_IOC_NR_GET_MAX_LUM:
+		if (!ldim_driver.fw->param->max_lum)
+			return -EFAULT;
+
+		if (copy_to_user(argp, ldim_driver.fw->param->max_lum, 20 * sizeof(unsigned int)))
+			ret = -EFAULT;
+		break;
 	case AML_LDIM_IOC_NR_GET_FUNC_EN:
 		if (copy_to_user(argp, &ldim_driver.func_en, sizeof(unsigned char)))
 			ret = -EFAULT;
@@ -1306,8 +1366,12 @@ int aml_ldim_get_config_json(int panel_id)
 	ldim_config.seg_row = json_get_arr_u32(jsp, parent, 0, 0);
 	ldim_config.seg_col = json_get_arr_u32(jsp, parent, 1, 0);
 	ldim_config.zone_num = ldim_config.seg_row * ldim_config.seg_col;
-	if (ldim_config.rgb)
+	if (ldim_config.rgb == 1)
 		ldim_config.zone_num = ldim_config.zone_num * 3;
+	else if (ldim_config.rgb == 2)
+		ldim_config.zone_num = ldim_config.zone_num * 4;
+	else if (ldim_config.rgb == 3)
+		ldim_config.zone_num = ldim_config.zone_num * 6;
 
 	BLPR(PR_COMMON, "%s row:%d, col: %d, zone_num: %d, rgb:%d", __func__,
 		ldim_config.seg_row, ldim_config.seg_col, ldim_config.zone_num, ldim_config.rgb);
@@ -1325,8 +1389,13 @@ int aml_ldim_get_config_ini(void *inip, void *psec)
 	ldim_config.seg_col = lcd_ini_get_val(inip, psec, "bl_ldim_col", 0);
 	ldim_config.rgb = lcd_ini_get_val(inip, psec, "rgb", 0);
 	ldim_config.zone_num = ldim_config.seg_row * ldim_config.seg_col;
-	if (ldim_config.rgb)
+	if (ldim_config.rgb == 1)
 		ldim_config.zone_num = ldim_config.zone_num * 3;
+	else if (ldim_config.rgb == 2)
+		ldim_config.zone_num = ldim_config.zone_num * 4;
+	else if (ldim_config.rgb == 3)
+		ldim_config.zone_num = ldim_config.zone_num * 6;
+
 	LDIMPR("%s row:%d, col: %d, zone_num:%d, rgb:%d\n", __func__,
 		ldim_config.seg_row, ldim_config.seg_col, ldim_config.zone_num, ldim_config.rgb);
 
@@ -1343,6 +1412,12 @@ void aml_ldim_rmem_info(void)
 		(unsigned long)ldim_rmem.rsv_mem_paddr,
 		ldim_rmem.rsv_mem_vaddr,
 		ldim_rmem.rsv_mem_size, ldim_rmem.flag);
+}
+
+void aml_ldim_vs_work(struct work_struct *work)
+{
+	if (ldim_driver.fw && ldim_driver.fw->fw_vs)
+		ldim_driver.fw->fw_vs(ldim_driver.fw);
 }
 
 static int aml_ldim_malloc(struct platform_device *pdev, struct ldim_drv_data_s *data)
@@ -1606,8 +1681,7 @@ int aml_ldim_probe(struct platform_device *pdev)
 	ldim_driver.fw->param->vsync_flag = ldim_driver.vsync_change_flag;
 	ldim_driver.fw->param->rmem = &ldim_rmem;
 	ldim_driver.fw->valid = 1;
-	if (ldim_config.rgb)
-		ldim_driver.fw->fw_ctrl |= FW_CTRL_RGB;
+	ldim_driver.fw->param->rgb_mode = ldim_config.rgb;
 
 	if (!fw_cus) {
 		LDIMPR("%s: fw_cus is null\n", __func__);
@@ -1713,6 +1787,15 @@ int aml_ldim_probe(struct platform_device *pdev)
 	}
 
 	init_completion(&ldim_driver.bl_update_pre_done);
+	//init wq
+	ldim_driver.vs_wq = alloc_workqueue("ld_vs_wq", WQ_CPU_INTENSIVE | WQ_UNBOUND, 0);
+	if (!ldim_driver.vs_wq) {
+		LDIMERR("ldim_driver.vs_wq alloc failed\n");
+		goto err6;
+	}
+
+	INIT_WORK(&ldim_driver.vs_work, aml_ldim_vs_work);
+
 	ldim_driver.valid_flag = 1;
 
 	if (bdrv->bconf.method != BL_CTRL_LOCAL_DIMMING)

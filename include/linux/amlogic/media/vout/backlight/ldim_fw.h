@@ -78,6 +78,7 @@ struct ldim_boost_s {
 	unsigned int i_cur;
 	unsigned int apl;
 	unsigned int pre_apl;
+	unsigned int peak;
 	int *iset;
 	int *val;
 	int *parm;
@@ -94,6 +95,10 @@ struct ldim_fw_param_s {
 	unsigned char res_update;
 	unsigned char vsync_flag;
 	unsigned char level;
+	unsigned char peak_level;
+	unsigned char rgb_level;
+	unsigned char rgb_mode;
+	unsigned int *max_lum;
 	unsigned int litgain;
 
 	struct ldim_fw_config_s *conf;
@@ -117,7 +122,6 @@ struct ldim_fw_param_s {
 #define FW_CTRL_BYPASS_ALG		BIT(29)
 #define FW_CTRL_BYPASS_REMAP_BL	BIT(28)
 #define FW_CTRL_RESUME			BIT(27)
-#define FW_CTRL_RGB				BIT(26)
 #define FW_CTRL_GET_GLB_HIST	BIT(10)
 #define FW_CTRL_FW_PRINT_EN		BIT(9)
 #define FW_CTRL_LD_SEL			BIT(8)
@@ -154,6 +158,7 @@ struct ldim_fw_s {
 	ssize_t (*fw_debug_store)(struct ldim_fw_s *fw,
 		enum ldc_dbg_type_e type, char *buf, size_t len);
 	int (*fw_cmd)(struct ldim_fw_s *fw, int cmd, void *data);
+	void (*fw_vs)(struct ldim_fw_s *fw);
 };
 
 struct ldim_cus_fw_param_s {
@@ -196,7 +201,8 @@ struct ldim_fw_custom_s {
 /*20230915 version 3 add in_param, out_param*/
 /*20250305 version 4 add boost*/
 /*20250305 version 5 add ext_hist, mot...*/
-#define FW_PARA_VER    5
+/*20260725 version 6 add v3 pq struct*/
+#define FW_PARA_VER    6
 
 struct ldim_fw_s *aml_ldim_get_fw(void);
 struct ldim_fw_custom_s *aml_ldim_get_fw_cus(void);

@@ -247,6 +247,8 @@ struct videodisplay_dev {
 	struct frames_info_t input_frames_info;
 	u32 syncid;
 	bool is_first_nts_tunnel_frame;
+	bool is_tunnel_mode;
+	u32 decoder_id;
 };
 
 struct videodisplay_port_s *videodisplay_get_port(u32 index);

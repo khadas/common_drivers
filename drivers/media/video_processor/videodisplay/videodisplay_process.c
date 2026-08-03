@@ -2862,6 +2862,18 @@ static inline int vd_perform_pulldown(struct videodisplay_dev *dev, struct vfram
 	if (dev->pattern[dev->pattern_detected] != pattern_range)
 		return -1;
 
+	if (dev->is_tunnel_mode) {
+		expected_disp_vsync = vf->vc_private->vsync_index - dev->last_vsync_index;
+		vd_print(dev->index, PRINT_PATTERN,
+			"tunnel mode patten:%d: expected_disp_vsync:%d, patten_trace:%d\n",
+			dev->pattern_detected, expected_disp_vsync, patten_trace[dev->index]);
+		if (patten_trace[dev->index] < expected_disp_vsync)
+			*expired = false;
+		else
+			*expired = true;
+		return 0;
+	}
+
 	is_44_pattern = (dev->pattern_detected == PATTERN_44);
 	is_early_frame = (patten_trace[dev->index] < expected_curr_interval);
 	is_odd_trace_val = (patten_trace[dev->index] % 2 || patten_trace[dev->index] == 0);
@@ -3721,6 +3733,7 @@ static void vframe_display(struct videodisplay_dev *dev,
 	struct timespec64 ts;
 #endif
 	int ret = 0;
+	bool is_frame_expired = false;
 
 	if (!dev || !received_frames) {
 		pr_info("%s: NULL param.\n", __func__);
@@ -3767,6 +3780,20 @@ static void vframe_display(struct videodisplay_dev *dev,
 			}
 
 			vd_video_wait_decode_fence(dev, vf);
+			if (frame_info->private_flag & VFRAME_PRIVATE_FLAG_TUNNEL) {
+				vd_print(dev->index, PRINT_OTHER,
+					"vd: tunnel mode detected\n");
+				dev->is_tunnel_mode = true;
+			} else {
+				dev->is_tunnel_mode = false;
+			}
+			if (dev->decoder_id != vf->decoder_instid && dev->decoder_id != 0) {
+				vd_print(dev->index, PRINT_OTHER,
+					"vd: input source changed, src:%d cur:%d\n",
+					dev->decoder_id, vf->decoder_instid);
+				is_frame_expired = true;
+			}
+			dev->decoder_id = vf->decoder_instid;
 #ifdef CONFIG_AMLOGIC_MEDIA_DPSS
 			vd_report_display_delay(dev, vf);
 			if (frame_info->private_flag & VFRAME_PRIVATE_FLAG_MEDIA_SYNC) {
@@ -4034,7 +4061,7 @@ static void vframe_display(struct videodisplay_dev *dev,
 		return;
 	}
 	vf->vc_private->present_fence = frame_info->present_fence;
-
+	vf->vc_private->force_expire_first_frame = is_frame_expired;
 	if (vf->vf_ext  && (is_v4l_vf || (is_dec_vf &&
 		(vf->flag & VFRAME_FLAG_CONTAIN_POST_FRAME))))
 		((struct vframe_s *)vf->vf_ext)->vc_private = vf->vc_private;
@@ -4572,6 +4599,12 @@ static struct vframe_s *vd_vf_peek(void *op_arg)
 					dev->last_hold_index = vf->frame_index;
 				}
 
+				if (vf->vc_private && vf->vc_private->force_expire_first_frame) {
+					vd_print(dev->index, PRINT_PATTERN,
+							"force expire first frame\n");
+					expired = true;
+				}
+
 				/*hold count, 0->1*/
 				if (dev->continue_hold_count == 2) {
 					dev->hold_start_vsync = vsync_count[dev->index];
@@ -4865,6 +4898,10 @@ static struct vframe_s *vd_vf_get(void *op_arg)
 
 			vsync_index_diff = vf->vc_private->vsync_index - dev->last_vsync_index;
 			dev->last_vsync_index = vf->vc_private->vsync_index;
+
+			if (vf->vc_private->force_expire_first_frame)
+				vf->vc_private->force_expire_first_frame = false;
+
 			if (vf->frame_index < dev->last_vf_index) {
 				vd_print(dev->index, PRINT_PATTERN,
 					 "change source\n");
@@ -5112,7 +5149,9 @@ static int video_display_init(struct videodisplay_dev *dev)
 	dev->hold_start_vsync = 0;
 	dev->is_pattern_locked = false;
 	dev->syncid = 0;
+	dev->decoder_id = 0;
 	dev->is_first_nts_tunnel_frame = false;
+	dev->is_tunnel_mode = false;
 	dev_array[dev->index] = dev;
 	init_completion(&dev->task_done);
 	for (i = 0; i < MAX_VD_LAYERS; i++)

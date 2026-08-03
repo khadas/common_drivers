@@ -3188,18 +3188,21 @@ int rx_get_hpd_wait(u8 port)
 
 	if (hpd_wait_dbg)
 		return hpd_wait_dbg;
-	if (rx[port].sup_frl)
+
+	if (switch_flag) {
+		ret += HPD_WAIT_SWITCH;
+	} else if (rx[port].sup_frl) {
 		ret += HPD_WAIT_21;
-	else if (rx[port].edid_size == 256) {
+	} else if (rx[port].edid_size == 256) {
 		if (rx[port].var.frl_rate_pre)
 			ret += HPD_WAIT_21;
 		else
 			ret += HPD_WAIT_NORMAL;
-	}
-	else if (rx[port].edid_size == 512)
+	} else if (rx[port].edid_size == 512) {
 		ret += HPD_WAIT_512;
-	else
+	} else {
 		ret += HPD_WAIT_NORMAL;
+	}
 
 	return ret;
 }

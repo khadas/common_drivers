@@ -3173,6 +3173,7 @@ static void vd_afbc_setting_t6w(struct video_layer_s *layer,
 	u8 layer_id;
 	u8 vpp_index = layer->vpp_index;
 	rdma_wr_op rdma_wr = cur_dev->rdma_func[vpp_index].rdma_wr;
+	rdma_wr_bits_op rdma_wr_bits = cur_dev->rdma_func[vpp_index].rdma_wr_bits;
 	struct hw_vfcd_reg_s *vd_vfcd_reg = &layer->vd_hw_vfcd_reg;
 
 	u32 out_horz_bgn, out_horz_end;
@@ -3200,6 +3201,10 @@ static void vd_afbc_setting_t6w(struct video_layer_s *layer,
 	u32 vt_rpt_fst0_en = 0, hz_rpt_fst0_en = 0;
 	u32 fmt_siez_sw_mode = 0;
 	u32 uv_swap = 0;
+	u32 policy = 1, dos_pad_en = 0, pad_en_sel = 0, pad_rpt_mode = 0;
+	u32 lft_pad_num = 0, rgt_pad_num = 0;
+	u32 dec_pixel_bgn_h_bak, dec_pixel_bgn_v_bak;
+	u32 dec_pixel_end_h_bak, dec_pixel_end_v_bak;
 
 	bit = layer->mif_info_setting.bit;
 	fmt_mode = layer->mif_info_setting.fmt;
@@ -3213,11 +3218,13 @@ static void vd_afbc_setting_t6w(struct video_layer_s *layer,
 	out_horz_end = setting->end_x_lines;
 	out_vert_bgn = setting->start_y_lines;
 	out_vert_end = setting->end_y_lines;
+
 	hsize_in = setting->src_w;
 	vsize_in = setting->src_h;
 	horz_skip_y = setting->h_skip;
 	horz_skip_uv = horz_skip_y;
 	vert_skip_y = setting->v_skip;
+
 	/* already vertical / 2 in config_vd_param_internal */
 	if (setting->interlace_field && vert_skip_y > 0)
 		vert_skip_y >>= 1;
@@ -3281,14 +3288,39 @@ static void vd_afbc_setting_t6w(struct video_layer_s *layer,
 	dec_pixel_end_h = (dec_pixel_bgn_h + out_end_dif_h);
 	dec_pixel_end_v = (dec_pixel_bgn_v + out_end_dif_v);
 
-	dec_pixel_bgn_h = rev_mode_h ?
+	if (debug_common_flag & DEBUG_FLAG_COMMON_VFCD)
+		pr_info("mif_algblk:%d, %d, %d, %d,out_end_dif_h/v:%d, %d, dec_pixel:%d, %d, %d, %d\n",
+			mif_algblk_bgn_h,
+			mif_algblk_bgn_v,
+			mif_algblk_end_h,
+			mif_algblk_end_v,
+			out_end_dif_h,
+			out_end_dif_v,
+			dec_pixel_bgn_h,
+			dec_pixel_bgn_v,
+			dec_pixel_end_h,
+			dec_pixel_end_v);
+
+	dec_pixel_bgn_h_bak = rev_mode_h ?
 		mif_algblk_end_h - dec_pixel_end_h : dec_pixel_bgn_h;
-	dec_pixel_bgn_v = rev_mode_v ?
+	dec_pixel_bgn_v_bak = rev_mode_v ?
 		mif_algblk_end_v - dec_pixel_end_v : dec_pixel_bgn_v;
-	dec_pixel_end_h = rev_mode_h ?
+	dec_pixel_end_h_bak = rev_mode_h ?
 		mif_algblk_end_h - dec_pixel_bgn_h : dec_pixel_end_h;
-	dec_pixel_end_v = rev_mode_v ?
+	dec_pixel_end_v_bak = rev_mode_v ?
 		mif_algblk_end_v - dec_pixel_bgn_v : dec_pixel_end_v;
+
+	dec_pixel_bgn_h = dec_pixel_bgn_h_bak;
+	dec_pixel_bgn_v = dec_pixel_bgn_v_bak;
+	dec_pixel_end_h = dec_pixel_end_h_bak;
+	dec_pixel_end_v = dec_pixel_end_v_bak;
+
+	if (debug_common_flag & DEBUG_FLAG_COMMON_VFCD)
+		pr_info("after reverse adj dec_pixel:%d, %d, %d, %d\n",
+			dec_pixel_bgn_h,
+			dec_pixel_bgn_v,
+			dec_pixel_end_h,
+			dec_pixel_end_v);
 
 	fmt_size_h = mif_algblk_end_h - mif_algblk_bgn_h + 1;
 	fmt_size_v = mif_algblk_end_v - mif_algblk_bgn_v + 1;
@@ -3322,15 +3354,20 @@ static void vd_afbc_setting_t6w(struct video_layer_s *layer,
 	vfmt_w = (fmt_size_h >> (hz_yc_ratio - 1));
 	//FMT_OUT
 	chfmt_w  = hfmt_en ? vfmt_w * 2 : vfmt_w;
+
 	if (debug_common_flag & DEBUG_FLAG_COMMON_VFCD) {
-		pr_info("%s: dec_pixel_bgn_h/v=%d, %d, dec_pixel_end_h=%d, %d\n",
+		pr_info("%s: h/v size_in=%d, %d, dec_pixel_bgn_h/v=%d, %d, dec_pixel_end_h=%d, %d\n",
 			__func__,
+			hsize_in,
+			vsize_in,
 			dec_pixel_bgn_h,
 			dec_pixel_bgn_v,
 			dec_pixel_end_h,
 			dec_pixel_end_v);
-		pr_info("%s: fmt_size_h/v=%d, %d, cvfmt_h=%d, vfmt_w=%d, chfmt_w=%d\n",
+		pr_info("%s: out_horz_h/e=%d, %d, fmt_size_h/v=%d, %d, cvfmt_h=%d, vfmt_w=%d, chfmt_w=%d\n",
 			__func__,
+			out_horz_bgn,
+			out_horz_end,
 			fmt_size_h,
 			fmt_size_v,
 			cvfmt_h,
@@ -3375,6 +3412,28 @@ static void vd_afbc_setting_t6w(struct video_layer_s *layer,
 			}
 		}
 	}
+	//afbc source and frm_hsize not 32 align, win out of right border
+	if (is_compress_afbcd(layer))
+		dos_pad_en = ((hsize_in % 32) != 0) &
+			(fmt_mode == PIX_420) &
+			(out_horz_end >= (hsize_in - 1));
+	//policy = 1: repeat last line
+	//policy = 2: cut + padding
+	//default used rpt last line
+	pad_en_sel = pad_en;
+	pad_rpt_mode = 0;
+	policy = afbc_not_align_policy;
+	if (dos_pad_en) {
+		if (policy == 1) {
+			hfmt_mode = 1;
+		} else if (policy == 2) {
+			lft_pad_num = (dos_pad_en & (rev_mode_h == 1)) ? 2 : 0;
+			rgt_pad_num = (dos_pad_en & (rev_mode_h == 0)) ? 1 : 0;
+			pad_en_sel = dos_pad_en ? 1 : pad_en;
+			pad_rpt_mode = dos_pad_en ? 1 : 0;
+		}
+	}
+
 	/* chroma formatter */
 	r = (hfmt_mode << 28) | //hz rpt pixel
 		(0 << 24) | //hz ini phase
@@ -3398,12 +3457,12 @@ static void vd_afbc_setting_t6w(struct video_layer_s *layer,
 		(cvfmt_h & 0x1fff) | (fmt_siez_sw_mode << 18)
 		| uv_swap << 13);
 	rdma_wr(vd_vfcd_reg->vfcd_post_luma_size,
-		(fmt_size_v & 0x1fff) << 16 |
-		(fmt_size_h & 0x1fff));
+		(fmt_size_h & 0x1fff) << 16 |
+		(fmt_size_v & 0x1fff));
 
-	dec_pixel_bgn_h = horz_skip_y ? dec_pixel_bgn_h >> 1 : dec_pixel_bgn_h;
+	dec_pixel_bgn_h = (horz_skip_y ? dec_pixel_bgn_h >> 1 : dec_pixel_bgn_h) + lft_pad_num;
 	dec_pixel_bgn_v = vert_skip_y ? dec_pixel_bgn_v >> 1 : dec_pixel_bgn_v;
-	dec_pixel_end_h = horz_skip_y ? dec_pixel_end_h >> 1 : dec_pixel_end_h;
+	dec_pixel_end_h = (horz_skip_y ? dec_pixel_end_h >> 1 : dec_pixel_end_h) - rgt_pad_num;
 	dec_pixel_end_v = vert_skip_y ? dec_pixel_end_v >> 1 : dec_pixel_end_v;
 
 	rdma_wr(vd_vfcd_reg->vfcd_post_luma_win_h,
@@ -3419,20 +3478,26 @@ static void vd_afbc_setting_t6w(struct video_layer_s *layer,
 	win_yout_vsize  = dec_pixel_end_v - dec_pixel_bgn_v + 1;
 
 	// coverity[DEADCODE]
-	pad_ydout_hsize = pad_en ? (pad_hmode == 0 ?
-		(win_yout_hsize + 7) / 8 * 8 :
-		(win_yout_hsize + 15) / 16 * 16) :
+	pad_ydout_hsize = pad_en_sel ?
+		(dos_pad_en ? (win_yout_hsize + lft_pad_num + rgt_pad_num) :
+		(pad_hmode == 0 ? ((win_yout_hsize + 7) / 8 * 8) :
+		(win_yout_hsize + 15) / 16 * 16)) :
 		win_yout_hsize;
-	pad_ydout_vsize = pad_en ? (pad_vmode == 0 ?
-		(win_yout_vsize + 7) / 8 * 8 :
-		(win_yout_vsize + 15) / 16 * 16) :
+	pad_ydout_vsize = pad_en_sel ?
+		(dos_pad_en ? win_yout_vsize :
+		(pad_vmode == 0 ? (win_yout_vsize + 7) / 8 * 8 :
+		(win_yout_vsize + 15) / 16 * 16)) :
 		win_yout_vsize;
 
 	pad_cdout_hsize = pad_ydout_hsize;
 	pad_cdout_vsize = pad_ydout_vsize;
 
+	rdma_wr_bits(vd_vfcd_reg->vfcd_afbc_vd_cfmt_h,
+		dos_pad_en, 18, 1);
+
 	rdma_wr(vd_vfcd_reg->vfcd_luma_pad_size,
-		pad_en << 29 |
+		pad_rpt_mode << 30 |
+		pad_en_sel << 29 |
 		((pad_ydout_vsize & 0x7ff) << 16) |
 		(pad_ydout_hsize & 0x7ff));
 	rdma_wr(vd_vfcd_reg->vfcd_luma_pad_ofst, 0);
@@ -3442,31 +3507,27 @@ static void vd_afbc_setting_t6w(struct video_layer_s *layer,
 	rdma_wr(vd_vfcd_reg->vfcd_pad_dumy_data,
 		0 << 16 | (0x800 & 0xfff));
 	if (debug_common_flag & DEBUG_FLAG_COMMON_VFCD) {
-		pr_info("%s: h/vert_skip_y=%d, %d dec_pixel_bgn_h/v=%d, %d, dec_pixel_end_h=%d, %d\n",
+		pr_info("%s: h/vert_skip_y=%d, %d pad l/r: %d %d, dec_pixel_bgn_h/v=%d, %d, dec_pixel_end_h=%d, %d\n",
 			__func__,
 			horz_skip_y,
 			vert_skip_y,
+			lft_pad_num,
+			rgt_pad_num,
 			dec_pixel_bgn_h,
 			dec_pixel_bgn_v,
 			dec_pixel_end_h,
 			dec_pixel_end_v);
 
-		pr_info("%s: pad_en:%d, pad_ydout_h/vsize=%d, %d, pad_cdout_h/vsize=%d, %d\n",
+		pr_info("%s: pad_en:%d %d, mode:%d, pad_ydout_h/vsize=%d, %d, pad_cdout_h/vsize=%d, %d\n",
 			__func__,
+			dos_pad_en,
 			pad_en,
+			pad_rpt_mode,
 			pad_ydout_hsize,
 			pad_ydout_vsize,
 			pad_cdout_hsize,
 			pad_cdout_vsize);
 	}
-	#ifdef check_later
-	if (layer_id != 2 &&
-	   ((process_3d_type & MODE_3D_FA) ||
-	   (process_3d_type & MODE_FORCE_3D_FA_TB)) &&
-	    setting->vpp_3d_mode == 2) {
-	} else {
-	}
-	#endif
 }
 
 static void vd_mif_setting_t6w(struct video_layer_s *layer,
@@ -4013,9 +4074,8 @@ static void vfcd_common_compress_info(struct video_layer_s *layer,
 	rdma_wr_bits(vd_vfcd_reg->vfcd_top_ctrl2,
 		compbits_yuv, 4, 6);
 
-	burst_len = 2;
+	burst_len = 4;
 	r = (3 << 24) |
-		(vpp_hold_line[vpp_index] << 16) |
 		(burst_len << 14);
 
 	/* for FIELD INTERLACE from vdin & decoder afbc vskip is fake;*/
@@ -14557,8 +14617,10 @@ static int set_layer_display_canvas_t6w(struct video_layer_s *layer,
 	} else if (glayer_info[0].mirror == V_MIRROR) {
 		layer->mif_info_setting.mif_x_rev = 0;
 		layer->mif_info_setting.mif_y_rev = 1;
+	}  else {
+		layer->mif_info_setting.mif_x_rev = 0;
+		layer->mif_info_setting.mif_y_rev = 0;
 	}
-
 	if (!glayer_info[layer_id].need_no_compress &&
 	    (vf->type & VIDTYPE_COMPRESS)) {
 		/*coverity[overrun-local]*/

@@ -1135,6 +1135,8 @@
 		reg = <0x1a>;
 		clock-frequency = <37125000>;
 		index = <0>;
+		sensor_type = <1>; // 0-avm; 1-dms
+		ser_connect_map=<0x2>;
 		status = "okay";
 
 		clocks = <&clkc CLKID_MCLK_PLL>,
@@ -1171,6 +1173,8 @@
 		reg = <0x1a>;
 		clock-frequency = <37125000>;
 		index = <2>;
+		sensor_type = <0>; // 0-avm; 1-dms
+		ser_connect_map=<0xf>;
 		status = "okay";
 
 		clocks =  <&clkc CLKID_MCLK1_PLL>,

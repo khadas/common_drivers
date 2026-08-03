@@ -1452,6 +1452,6 @@ void set_vmode_enc_hw(struct hdmitx20_dev *hdev)
 			hdev->tx_comm.fmt_para.tx_hw_para.hdmitx_hw_para.vic);
 	}
 	if (hdev->tx_comm.bist_lock)
-		hd_set_reg_bits(hw_comm, P_ENCP_VIDEO_MODE_ADV, 0, 3, 1);
+		hdmitx_hw_cntl(hw_comm, VPU_CONFIG_BIST, NULL, NULL);
 }
 

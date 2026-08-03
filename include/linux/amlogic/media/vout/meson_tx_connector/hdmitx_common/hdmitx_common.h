@@ -353,8 +353,8 @@ struct hdmitx_common {
 	struct st_debug_param debug_param;
 	struct dentry *hdmitx_file_dbgfs;
 	struct proc_dir_entry *hdmitx_proc_dbgfs;
-	/* hdmitx bist */
-	unsigned int bist_lock:1;
+	/* hdmitx bist 0 = off, 1~n = bist type */
+	unsigned int bist_lock;
 
 	/**********only used for hdmitx20**********/
 	/* in board dts file, here can add

@@ -46,6 +46,7 @@
 #define DPSS_P_MEM_USAGE 127
 #define DPSS_I_MEM_USAGE 88
 #define DPSS_PPS_I_MEM_USAGE 41
+#define MAX_DURATION_TORRANCE 5
 
 #define signal_color_primaries ((vf->signal_type >> 16) & 0xff)
 #define signal_transfer_characteristic ((vf->signal_type >> 8) & 0xff)
@@ -2999,7 +3000,7 @@ static int dpss_process_set_frame(struct dpss_process_dev *dev, struct frame_inf
 	}
 #endif
 	/*need check nr mode switch*/
-	if (dev->cur_is_i && vf->duration < dev->output_duration)
+	if (dev->cur_is_i && vf->duration + MAX_DURATION_TORRANCE < dev->output_duration)
 		is_special_i = true;
 
 	if (is_special_i && !dev->cur_is_nr) {

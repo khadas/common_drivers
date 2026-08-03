@@ -86,23 +86,22 @@ enum map_addr_idx_e {
 #define PADCTRL_REG_ADDR(reg) \
 	((PADCTRL_REG_IDX << BASE_REG_OFFSET) + ((reg) << 2))
 
-extern struct reg_map reg_maps[REG_IDX_END];
+unsigned int TO_PHY_ADDR(struct hdmitx_hw_common *hw_comm, unsigned int addr);
+void __iomem *TO_PMAP_ADDR(struct hdmitx_hw_common *hw_comm, unsigned int addr);
 
-unsigned int TO_PHY_ADDR(unsigned int addr);
-void __iomem *TO_PMAP_ADDR(unsigned int addr);
-
-unsigned int hd_read_reg(unsigned int addr);
-void hd_write_reg(unsigned int addr, unsigned int val);
-void hd_set_reg_bits(unsigned int addr, unsigned int value,
+unsigned int hd_read_reg(struct hdmitx_hw_common *hw_comm, unsigned int addr);
+void hd_write_reg(struct hdmitx_hw_common *hw_comm, unsigned int addr, unsigned int val);
+void hd_set_reg_bits(struct hdmitx_hw_common *hw_comm, unsigned int addr, unsigned int value,
 		unsigned int offset, unsigned int len);
 
-void hdmitx_wr_reg(unsigned int addr, unsigned int data);
-void hdmitx_poll_reg(unsigned int addr, unsigned int val,
+void hdmitx_wr_reg(struct hdmitx_hw_common *hw_comm, unsigned int addr, unsigned int data);
+void hdmitx_poll_reg(struct hdmitx_hw_common *hw_comm, unsigned int addr, unsigned int val,
 		     unsigned long timeout);
-unsigned int hdmitx_rd_check_reg(unsigned int addr, unsigned int exp_data,
-				 unsigned int mask);
-bool hdmitx_get_bit(unsigned int addr, unsigned int bit_nr);
-void hdmitx_set_reg_bits(unsigned int addr, unsigned int value,
+unsigned int hdmitx_rd_reg(struct hdmitx_hw_common *hw_comm, unsigned int addr);
+unsigned int hdmitx_rd_check_reg(struct hdmitx_hw_common *hw_comm, unsigned int addr,
+				 unsigned int exp_data, unsigned int mask);
+bool hdmitx_get_bit(struct hdmitx_hw_common *hw_comm, unsigned int addr, unsigned int bit_nr);
+void hdmitx_set_reg_bits(struct hdmitx_hw_common *hw_comm, unsigned int addr, unsigned int value,
 				unsigned int offset, unsigned int len);
 
 int hdmitx20_init_reg_map(struct platform_device *pdev, struct hdmitx_hw_common *hw_comm);

@@ -638,10 +638,10 @@ unsigned int hdmitx_common_get_scdc_ln2_ln3_ltp(struct hdmitx_common *tx_comm);
 /**********only used for hdmitx20**********/
 #define HDCP_SLAVE	0x3a
 #define HDCP2_RD_MSG	0x80
-unsigned int get_hdcp22_base(void);
+unsigned int get_hdcp22_base(struct hdmitx_hw_common *hw_comm);
 bool is_hdcp22_stop_state(struct hdmitx_common *tx_comm);
-void hdmitx_reset_tv_hdcp(void);
-u32 ddc_read_1byte(u8 slave, uint8_t offset_addr, uint8_t *data);
+void hdmitx_reset_tv_hdcp(struct hdmitx_hw_common *hw_comm);
+u32 ddc_read_1byte(struct hdmitx_hw_common *hw_comm, u8 slave, uint8_t offset_addr, uint8_t *data);
 void hdmitx_hdcp_do_work(struct hdmitx_common *tx_comm);
 /**********only used for hdmitx20 end**********/
 

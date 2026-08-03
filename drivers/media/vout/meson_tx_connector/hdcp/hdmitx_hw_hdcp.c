@@ -560,7 +560,7 @@ int hdcptx_get_hdcprx_ver(struct hdcptx_common *hdcptx_comm)
 	 * it easily read fails under FRL mode as FRL ddc bus stall operation,
 	 * so use hdmitx_ddcm_read() method instead
 	 */
-	/* hdmitx_ddc_read_1byte(DDC_HDCP_DEVICE_ADDR, REG_DDC_HDCP_VERSION, &cap_val); */
+	/* hdmitx_ddc_read_1byte(hw_comm, DDC_HDCP_DEVICE_ADDR, REG_DDC_HDCP_VERSION, &cap_val); */
 	if (hdcptx_comm->ddcm_read) {
 		for (i = 0; i < hdcp_ver_cnt && cap_val != 0x04; i++) {
 			ret = hdcptx_comm->ddcm_read(hw_comm, 0, DDC_HDCP_DEVICE_ADDR,

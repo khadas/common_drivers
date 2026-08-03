@@ -46,62 +46,64 @@ struct hdmitx20_dev {
 struct hdmitx20_hw *get_hdmitx20_hw_instance(void);
 struct hdmitx20_dev *get_hdmitx20_device(void);
 
-int hdmitx_hdcp_opr(unsigned int val);
+int hdmitx_hdcp_opr(struct hdmitx_hw_common *hw_comm, unsigned int val);
 
-unsigned int hdmitx_rd_reg(unsigned int addr);
-int hdmitx_hpd_hw_op(struct hdmitx20_hw *tx20_hw, enum hpd_op cmd);
+int hdmitx_hpd_hw_op(struct hdmitx_hw_common *hw_comm, enum hpd_op cmd);
 
-int hdmitx_hpd_hw_op_gxbb(enum hpd_op cmd);
-int read_hpd_gpio_gxbb(void);
-int hdmitx_ddc_hw_op_gxbb(enum ddc_op cmd);
+int hdmitx_hpd_hw_op_gxbb(struct hdmitx_hw_common *hw_comm, enum hpd_op cmd);
+int read_hpd_gpio_gxbb(struct hdmitx_hw_common *hw_comm);
+int hdmitx_ddc_hw_op_gxbb(struct hdmitx_hw_common *hw_comm, enum ddc_op cmd);
 
-int hdmitx_hpd_hw_op_gxtvbb(enum hpd_op cmd);
-int read_hpd_gpio_gxtvbb(void);
-int hdmitx_ddc_hw_op_gxtvbb(enum ddc_op cmd);
+int hdmitx_hpd_hw_op_gxtvbb(struct hdmitx_hw_common *hw_comm, enum hpd_op cmd);
+int read_hpd_gpio_gxtvbb(struct hdmitx_hw_common *hw_comm);
+int hdmitx_ddc_hw_op_gxtvbb(struct hdmitx_hw_common *hw_comm, enum ddc_op cmd);
 
-int hdmitx_hpd_hw_op_gxl(enum hpd_op cmd);
-int read_hpd_gpio_gxl(void);
-int hdmitx_ddc_hw_op_gxl(enum ddc_op cmd);
-void set_gxl_hpll_clk_out(unsigned int frac_rate, unsigned int clk);
-void set_hpll_sspll_gxl(enum hdmi_vic vic);
-void set_hpll_sspll_g12a(enum hdmi_vic vic);
+int hdmitx_hpd_hw_op_gxl(struct hdmitx_hw_common *hw_comm, enum hpd_op cmd);
+int read_hpd_gpio_gxl(struct hdmitx_hw_common *hw_comm);
+int hdmitx_ddc_hw_op_gxl(struct hdmitx_hw_common *hw_comm, enum ddc_op cmd);
+void set_gxl_hpll_clk_out(struct hdmitx_hw_common *hw_comm,
+			  unsigned int frac_rate, unsigned int clk);
+void set_hpll_sspll_gxl(struct hdmitx_hw_common *hw_comm, enum hdmi_vic vic);
+void set_hpll_sspll_g12a(struct hdmitx_hw_common *hw_comm, enum hdmi_vic vic);
 
-void set_hpll_od1_gxl(unsigned int div);
-void set_hpll_od2_gxl(unsigned int div);
-void set_hpll_od3_gxl(unsigned int div);
+void set_hpll_od1_gxl(struct hdmitx_hw_common *hw_comm, unsigned int div);
+void set_hpll_od2_gxl(struct hdmitx_hw_common *hw_comm, unsigned int div);
+void set_hpll_od3_gxl(struct hdmitx_hw_common *hw_comm, unsigned int div);
 
-void set_g12a_hpll_clk_out(unsigned int frac_rate, unsigned int clk);
-void set_hpll_od1_g12a(unsigned int div);
-void set_hpll_od2_g12a(unsigned int div);
-void set_hpll_od3_g12a(unsigned int div);
-int hdmitx_hpd_hw_op_g12a(enum hpd_op cmd);
+void set_g12a_hpll_clk_out(struct hdmitx_hw_common *hw_comm, unsigned int frac_rate,
+			   unsigned int clk);
+void set_hpll_od1_g12a(struct hdmitx_hw_common *hw_comm, unsigned int div);
+void set_hpll_od2_g12a(struct hdmitx_hw_common *hw_comm, unsigned int div);
+void set_hpll_od3_g12a(struct hdmitx_hw_common *hw_comm, unsigned int div);
+int hdmitx_hpd_hw_op_g12a(struct hdmitx_hw_common *hw_comm, enum hpd_op cmd);
 
-int read_hpd_gpio_txlx(void);
-int hdmitx_hpd_hw_op_txlx(enum hpd_op cmd);
-int hdmitx_ddc_hw_op_txlx(enum ddc_op cmd);
-unsigned int hdmitx_get_format_txlx(void);
-void hdmitx_set_format_txlx(unsigned int val);
-void hdmitx_sys_reset_txlx(void);
+int read_hpd_gpio_txlx(struct hdmitx_hw_common *hw_comm);
+int hdmitx_hpd_hw_op_txlx(struct hdmitx_hw_common *hw_comm, enum hpd_op cmd);
+int hdmitx_ddc_hw_op_txlx(struct hdmitx_hw_common *hw_comm, enum ddc_op cmd);
+unsigned int hdmitx_get_format_txlx(struct hdmitx_hw_common *hw_comm);
+void hdmitx_set_format_txlx(struct hdmitx_hw_common *hw_comm, unsigned int val);
+void hdmitx_sys_reset_txlx(struct hdmitx_hw_common *hw_comm);
 
-void hdmitx_phy_band_gap_en_tm2(void);
-void hdmitx_phy_band_gap_en_g12(void);
-void hdmitx_phy_band_gap_en_sc2(void);
+void hdmitx_phy_band_gap_en_tm2(struct hdmitx_hw_common *hw_comm);
+void hdmitx_phy_band_gap_en_g12(struct hdmitx_hw_common *hw_comm);
+void hdmitx_phy_band_gap_en_sc2(struct hdmitx_hw_common *hw_comm);
 
-void set_phy_by_mode_g12(unsigned int mode);
-void set_phy_by_mode_tm2(unsigned int mode);
-void set_phy_by_mode_sm1(unsigned int mode);
-void set_phy_by_mode_sc2(unsigned int mode);
-void set_phy_by_mode_gxl(unsigned int mode);
-void set_phy_by_mode_gxbb(unsigned int mode);
+void set_phy_by_mode_g12(struct hdmitx_hw_common *hw_comm, unsigned int mode);
+void set_phy_by_mode_tm2(struct hdmitx_hw_common *hw_comm, unsigned int mode);
+void set_phy_by_mode_sm1(struct hdmitx_hw_common *hw_comm, unsigned int mode);
+void set_phy_by_mode_sc2(struct hdmitx_hw_common *hw_comm, unsigned int mode);
+void set_phy_by_mode_gxl(struct hdmitx_hw_common *hw_comm, unsigned int mode);
+void set_phy_by_mode_gxbb(struct hdmitx_hw_common *hw_comm, unsigned int mode);
 
-void hdmitx_sys_reset_sc2(void);
+void hdmitx_sys_reset_sc2(struct hdmitx_hw_common *hw_comm);
 
-void set_sc2_hpll_clk_out(unsigned int frac_rate, unsigned int clk);
-void set_hpll_od1_sc2(unsigned int div);
-void set_hpll_od2_sc2(unsigned int div);
-void set_hpll_od3_sc2(unsigned int div);
+void set_sc2_hpll_clk_out(struct hdmitx_hw_common *hw_comm, unsigned int frac_rate,
+			  unsigned int clk);
+void set_hpll_od1_sc2(struct hdmitx_hw_common *hw_comm, unsigned int div);
+void set_hpll_od2_sc2(struct hdmitx_hw_common *hw_comm, unsigned int div);
+void set_hpll_od3_sc2(struct hdmitx_hw_common *hw_comm, unsigned int div);
 
-void set_hpll_sspll_sc2(enum hdmi_vic vic);
+void set_hpll_sspll_sc2(struct hdmitx_hw_common *hw_comm, enum hdmi_vic vic);
 
 /* if 4k can support Y420, return 1.
  * when current cs == 420, and vic can support 420,

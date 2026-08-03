@@ -47,7 +47,7 @@ void hdmitx_set_top_pclk(struct hdmitx_hw_common *tx_hw);
 void hdmitx_set_hdcp_pclk(struct hdmitx20_dev *hdev);
 void hdmitx_set_cts_hdcp22_clk(struct hdmitx20_dev *hdev);
 void hdmitx_set_hdmi_axi_clk(struct hdmitx20_dev *hdev);
-void hdmitx_set_sys_clk(struct hdmitx_hw_common *tx_hw, unsigned char flag);
+void hdmitx_set_sys_clk(struct hdmitx_hw_common *hw_comm, unsigned char flag);
 void hdmitx_disable_clk(struct hdmitx20_dev *hdev);
 
 #endif

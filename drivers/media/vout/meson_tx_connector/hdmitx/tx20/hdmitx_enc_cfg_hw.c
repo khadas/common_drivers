@@ -1416,9 +1416,9 @@ static struct vic_tvregs_set tvregstab[] = {
 	{HDMIV_3840x1080p60hz, tvregs_vesa_3840x1080p60hz},
 };
 
-static inline void set_reg(const struct reg_s *r)
+static inline void set_reg(struct hdmitx_hw_common *hw_comm, const struct reg_s *r)
 {
-	hd_write_reg(r->reg, r->val);
+	hd_write_reg(hw_comm, r->reg, r->val);
 }
 
 static const struct reg_s *tvregs_setting_mode(struct hdmitx20_dev *hdev)
@@ -1438,19 +1438,20 @@ static const struct reg_s *tvregs_setting_mode(struct hdmitx20_dev *hdev)
 void set_vmode_enc_hw(struct hdmitx20_dev *hdev)
 {
 	const struct reg_s *s = tvregs_setting_mode(hdev);
+	struct hdmitx_hw_common *hw_comm = &hdev->hw_comm;
 	/* Turn off VDAC, no need any more for HDMITX */
 
-	/*hd_set_reg_bits(P_VENC_VDAC_SETTING, 0x1f, 0, 5);*/
+	/*hd_set_reg_bits(hw_comm, P_VENC_VDAC_SETTING, 0x1f, 0, 5);*/
 	if (s) {
 		HDMITX_DEBUG("set enc for VIC: %d\n",
 			hdev->tx_comm.fmt_para.tx_hw_para.hdmitx_hw_para.vic);
 		while (s->reg != MREG_END_MARKER)
-			set_reg(s++);
+			set_reg(hw_comm, s++);
 	} else {
 		HDMITX_ERROR("set enc not find VIC: %d\n",
 			hdev->tx_comm.fmt_para.tx_hw_para.hdmitx_hw_para.vic);
 	}
 	if (hdev->tx_comm.bist_lock)
-		hd_set_reg_bits(P_ENCP_VIDEO_MODE_ADV, 0, 3, 1);
+		hd_set_reg_bits(hw_comm, P_ENCP_VIDEO_MODE_ADV, 0, 3, 1);
 }
 

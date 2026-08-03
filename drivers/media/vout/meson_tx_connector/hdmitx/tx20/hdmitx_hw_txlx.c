@@ -9,14 +9,14 @@
 #include "hdmitx_txlx_reg.h"
 #include "hdmitx_hw.h"
 
-unsigned int hdmitx_get_format_txlx(void)
+unsigned int hdmitx_get_format_txlx(struct hdmitx_hw_common *hw_comm)
 {
-	return hd_read_reg(P_ISA_DEBUG_REG0);
+	return hd_read_reg(hw_comm, P_ISA_DEBUG_REG0);
 }
 
-void hdmitx_set_format_txlx(unsigned int val)
+void hdmitx_set_format_txlx(struct hdmitx_hw_common *hw_comm, unsigned int val)
 {
-	return hd_write_reg(P_ISA_DEBUG_REG0, val);
+	return hd_write_reg(hw_comm, P_ISA_DEBUG_REG0, val);
 }
 
 /*
@@ -25,11 +25,11 @@ void hdmitx_set_format_txlx(unsigned int val)
  * P_RESET2_REGISTER bit15 : hdmi system reset
  * P_RESET2_REGISTER bit2 : hdmi tx
  */
-void hdmitx_sys_reset_txlx(void)
+void hdmitx_sys_reset_txlx(struct hdmitx_hw_common *hw_comm)
 {
-	hd_set_reg_bits(P_RESET0_REGISTER, 1, 19, 1);
-	hd_set_reg_bits(P_RESET2_REGISTER, 1, 15, 1);
-	hd_set_reg_bits(P_RESET2_REGISTER, 1,  2, 1);
+	hd_set_reg_bits(hw_comm, P_RESET0_REGISTER, 1, 19, 1);
+	hd_set_reg_bits(hw_comm, P_RESET2_REGISTER, 1, 15, 1);
+	hd_set_reg_bits(hw_comm, P_RESET2_REGISTER, 1,  2, 1);
 }
 
 /*
@@ -39,7 +39,7 @@ void hdmitx_sys_reset_txlx(void)
  * SDA		GPIOH_3		reg0[21]	GPIO1[23]
  */
 
-int hdmitx_hpd_hw_op_txlx(enum hpd_op cmd)
+int hdmitx_hpd_hw_op_txlx(struct hdmitx_hw_common *hw_comm, enum hpd_op cmd)
 {
 	int ret = 0;
 
@@ -64,7 +64,7 @@ int hdmitx_hpd_hw_op_txlx(enum hpd_op cmd)
 	case HPD_INIT_DISABLE_PULLUP:
 		break;
 	case HPD_INIT_SET_FILTER:
-		hdmitx_wr_reg(HDMITX_TOP_HPD_FILTER,
+		hdmitx_wr_reg(hw_comm, HDMITX_TOP_HPD_FILTER,
 			      ((0xa << 12) | (0xa0 << 0)));
 		break;
 	case HPD_IS_HPD_MUXED:
@@ -77,7 +77,7 @@ int hdmitx_hpd_hw_op_txlx(enum hpd_op cmd)
 	case HPD_UNMUX_HPD:
 		break;
 	case HPD_READ_HPD_GPIO:
-		ret = hdmitx_rd_reg(HDMITX_DWC_PHY_STAT0) & (1 << 1);
+		ret = hdmitx_rd_reg(hw_comm, HDMITX_DWC_PHY_STAT0) & (1 << 1);
 		break;
 	default:
 		HDMITX_ERROR("error hpd cmd %d\n", cmd);
@@ -86,12 +86,12 @@ int hdmitx_hpd_hw_op_txlx(enum hpd_op cmd)
 	return ret;
 }
 
-int read_hpd_gpio_txlx(void)
+int read_hpd_gpio_txlx(struct hdmitx_hw_common *hw_comm)
 {
-	return hdmitx_rd_reg(HDMITX_DWC_PHY_STAT0) & (1 << 1);
+	return hdmitx_rd_reg(hw_comm, HDMITX_DWC_PHY_STAT0) & (1 << 1);
 }
 
-int hdmitx_ddc_hw_op_txlx(enum ddc_op cmd)
+int hdmitx_ddc_hw_op_txlx(struct hdmitx_hw_common *hw_comm, enum ddc_op cmd)
 {
 	int ret = 0;
 	struct hdmitx20_dev *hdev = get_hdmitx20_device();

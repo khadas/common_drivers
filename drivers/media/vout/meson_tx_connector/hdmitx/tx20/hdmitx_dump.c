@@ -11,30 +11,33 @@
 #include "hdmitx_reg_sc2.h"
 #include "hdmitx_module.h"
 
-#define PR_BUS(a) \
+#define PR_BUS(__hw_comm, a) \
 	do { \
 		typeof(a) addr = (a); \
+		typeof(__hw_comm) _hw_comm = (__hw_comm); \
 		seq_printf(s, "[%08x][%04x] = %08x\n", \
-			   TO_PHY_ADDR(addr), \
-			   (TO_PHY_ADDR(addr) & 0xffff) >> 2, \
-			   hd_read_reg(addr)); \
+			   TO_PHY_ADDR(_hw_comm, addr), \
+			   (TO_PHY_ADDR(_hw_comm, addr) & 0xffff) >> 2, \
+			   hd_read_reg(_hw_comm, addr)); \
 	} while (0)
 
-#define PR_ANACTRL(a) \
+#define PR_ANACTRL(__hw_comm, a) \
 	do { \
 		typeof(a) addr = (a); \
+		typeof(__hw_comm) _hw_comm = (__hw_comm); \
 		seq_printf(s, "[0x%08x] = 0x%08x\n", \
-			   TO_PHY_ADDR(addr), \
-			   hd_read_reg(addr)); \
+			   TO_PHY_ADDR(_hw_comm, addr), \
+			   hd_read_reg(_hw_comm, addr)); \
 	} while (0)
 
-static inline unsigned int get_msr_cts(void);
+static inline unsigned int get_msr_cts(struct hdmitx_hw_common *hw_comm);
 
 static int dump_hdmi_phy_pll_reg_show(struct seq_file *s, void *p)
 {
 	int i;
 	char fmt_attr[16];
 	struct hdmitx_common *tx_comm = s->private;
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
 
 	seq_puts(s, "\n--------HDMITX basic information --------\n");
 	seq_printf(s, "resolution: %s\n", tx_comm->fmt_para.name);
@@ -44,16 +47,16 @@ static int dump_hdmi_phy_pll_reg_show(struct seq_file *s, void *p)
 
 	switch (tx_comm->tx_hw->chip_data->chip_type) {
 	case MESON_CPU_ID_SC2:
-		if (reg_maps[ANACTRL_REG_IDX].phy_addr) {
+		if (hw_comm->reg_maps[ANACTRL_REG_IDX].phy_addr) {
 			seq_puts(s, "\n--------ANACTRL_HDMIPHY registers--------\n");
 			/* ((0x0080 << 2) + 0xfe008000) ~ ((0x0085 << 2) + 0xfe008000) */
 			for (i = ANACTRL_HDMIPHY_CTRL0; i <= ANACTRL_HDMIPHY_CTRL5; i++)
-				PR_ANACTRL(ANACTRL_REG_ADDR(i));
+				PR_ANACTRL(hw_comm, ANACTRL_REG_ADDR(i));
 
 			seq_puts(s, "\n--------ANACTRL_HDMIPLL registers--------\n");
 			/* ((0x0070 << 2) + 0xfe008000) ~ ((0x0076 << 2) + 0xfe008000) */
 			for (i = ANACTRL_HDMIPLL_CTRL0; i <= ANACTRL_HDMIPLL_CTRL6; i++)
-				PR_ANACTRL(ANACTRL_REG_ADDR(i));
+				PR_ANACTRL(hw_comm, ANACTRL_REG_ADDR(i));
 		}
 		break;
 	default:
@@ -85,58 +88,59 @@ static int dump_regs_show(struct seq_file *s, void *p)
 	int i;
 	struct hdmitx_common *tx_comm = s->private;
 	int chip_id = tx_comm->tx_hw->chip_data->chip_type;
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
 
-	if (reg_maps[VPU_REG_IDX].phy_addr) {
+	if (hw_comm->reg_maps[VPU_REG_IDX].phy_addr) {
 		seq_puts(s, "\n--------ENCP registers--------\n");
 		for (i = 0x1b00; i < 0x1b80; i++)
-			PR_BUS(VCBUS_REG_ADDR(i));
+			PR_BUS(hw_comm, VCBUS_REG_ADDR(i));
 		for (i = 0x1b80; i < 0x1c00; i++)
-			PR_BUS(VCBUS_REG_ADDR(i));
+			PR_BUS(hw_comm, VCBUS_REG_ADDR(i));
 		for (i = 0x1c00; i < 0x1c80; i++)
-			PR_BUS(VCBUS_REG_ADDR(i));
+			PR_BUS(hw_comm, VCBUS_REG_ADDR(i));
 		for (i = 0x1c80; i < 0x1d00; i++)
-			PR_BUS(VCBUS_REG_ADDR(i));
+			PR_BUS(hw_comm, VCBUS_REG_ADDR(i));
 		for (i = 0x2700; i < 0x2780; i++)
-			PR_BUS(VCBUS_REG_ADDR(i));
+			PR_BUS(hw_comm, VCBUS_REG_ADDR(i));
 		for (i = 0x2780; i < 0x2800; i++)
-			PR_BUS(VCBUS_REG_ADDR(i));
+			PR_BUS(hw_comm, VCBUS_REG_ADDR(i));
 	}
 
 	/* HHI and CBUS only exist on chips before SC2 */
 	if (chip_id < MESON_CPU_ID_SC2) {
-		if (reg_maps[HHI_REG_IDX].phy_addr) {
+		if (hw_comm->reg_maps[HHI_REG_IDX].phy_addr) {
 			seq_puts(s, "\n--------HHI registers--------\n");
 			for (i = 0; i < 0x80; i++)
-				PR_BUS(HHI_REG_ADDR(i));
+				PR_BUS(hw_comm, HHI_REG_ADDR(i));
 			for (i = 0x80; i < 0x100; i++)
-				PR_BUS(HHI_REG_ADDR(i));
+				PR_BUS(hw_comm, HHI_REG_ADDR(i));
 		}
-		if (reg_maps[CBUS_REG_IDX].phy_addr) {
+		if (hw_comm->reg_maps[CBUS_REG_IDX].phy_addr) {
 			seq_puts(s, "\n--------CBUS registers--------\n");
-			PR_BUS(P_AIU_HDMI_CLK_DATA_CTRL);
-			PR_BUS(P_ISA_DEBUG_REG0);
+			PR_BUS(hw_comm, P_AIU_HDMI_CLK_DATA_CTRL);
+			PR_BUS(hw_comm, P_ISA_DEBUG_REG0);
 		}
 
 	} else {
-		if (reg_maps[ANACTRL_REG_IDX].phy_addr) {
+		if (hw_comm->reg_maps[ANACTRL_REG_IDX].phy_addr) {
 			seq_puts(s, "\n--------ANACTRL registers--------\n");
 			for (i = 0; i < 0xff; i++)
-				PR_BUS(ANACTRL_REG_ADDR(i));
+				PR_BUS(hw_comm, ANACTRL_REG_ADDR(i));
 		}
-		if (reg_maps[PWRCTRL_REG_IDX].phy_addr) {
+		if (hw_comm->reg_maps[PWRCTRL_REG_IDX].phy_addr) {
 			seq_puts(s, "\n--------PWRCTRL registers--------\n");
 			for (i = 0; i < 0xff; i++)
-				PR_BUS(PWRCTRL_REG_ADDR(i));
+				PR_BUS(hw_comm, PWRCTRL_REG_ADDR(i));
 		}
-		if (reg_maps[SYSCTRL_REG_IDX].phy_addr) {
+		if (hw_comm->reg_maps[SYSCTRL_REG_IDX].phy_addr) {
 			seq_puts(s, "\n--------SYSCTRL registers--------\n");
 			for (i = 0; i < 0xff; i++)
-				PR_BUS(SYSCTRL_REG_ADDR(i));
+				PR_BUS(hw_comm, SYSCTRL_REG_ADDR(i));
 		}
-		if (reg_maps[CLKCTRL_REG_IDX].phy_addr) {
+		if (hw_comm->reg_maps[CLKCTRL_REG_IDX].phy_addr) {
 			seq_puts(s, "\n--------CLKCTRL registers--------\n");
 			for (i = 0; i < 0xff; i++)
-				PR_BUS(CLKCTRL_REG_ADDR(i));
+				PR_BUS(hw_comm, CLKCTRL_REG_ADDR(i));
 		}
 	}
 	seq_puts(s, "\n");
@@ -169,27 +173,29 @@ static const struct proc_ops  dump_bus_reg_pops = {
 	.proc_release	= single_release,
 };
 
-#define DUMP_SECTION(_a, _b) \
+#define DUMP_SECTION(__hw_comm, _a, _b) \
 	do { \
 		typeof(_a) a = (_a); \
 		typeof(_b) b = (_b); \
+		typeof(__hw_comm) _hw_comm = (__hw_comm); \
 		for (reg_adr = (a); \
 		     reg_adr < (b) + 1; reg_adr++) { \
-			reg_val = hdmitx_rd_reg(reg_adr); \
+			reg_val = hdmitx_rd_reg(_hw_comm, reg_adr); \
 			seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val); \
 		} \
 	} while (0)
 
-#define DUMP_HDCP_SECTION(_a, _b) \
+#define DUMP_HDCP_SECTION(__hw_comm, _a, _b) \
 	do { \
 		typeof(_a) a = _a; \
 		typeof(_b) b = _b; \
+		typeof(__hw_comm) _hw_comm = (__hw_comm); \
 		for (reg_adr = (a); \
 		     reg_adr < (b) + 1; reg_adr++) { \
-			hdmitx_wr_reg(HDMITX_DWC_A_KSVMEMCTRL, 0x1); \
-			hdmitx_poll_reg(HDMITX_DWC_A_KSVMEMCTRL, 1 << 1, \
+			hdmitx_wr_reg(_hw_comm, HDMITX_DWC_A_KSVMEMCTRL, 0x1); \
+			hdmitx_poll_reg(_hw_comm, HDMITX_DWC_A_KSVMEMCTRL, 1 << 1, \
 					2 * HDMITX_HZ); \
-			reg_val = hdmitx_rd_reg(reg_adr); \
+			reg_val = hdmitx_rd_reg(_hw_comm, reg_adr); \
 			seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val); \
 		} \
 	} while (0)
@@ -198,41 +204,43 @@ static int dump_hdmireg_show(struct seq_file *s, void *p)
 {
 	unsigned int reg_val = 0;
 	unsigned int reg_adr = 0;
+	struct hdmitx_common *tx_comm = s->private;
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
 
 	seq_puts(s, "\n--------HDMITX registers--------\n");
 
-	DUMP_SECTION(HDMITX_TOP_SW_RESET, HDMITX_TOP_STAT0);
-	DUMP_SECTION(HDMITX_TOP_SKP_CNTL_STAT, HDMITX_TOP_DUK_3);
-	DUMP_SECTION(HDMITX_TOP_INFILTER, HDMITX_TOP_NSEC_SCRATCH);
-	DUMP_SECTION(HDMITX_TOP_SEC_SCRATCH, HDMITX_TOP_SEC_SCRATCH);
-	DUMP_SECTION(HDMITX_TOP_EMP_CNTL0, HDMITX_TOP_I2C_BUSY_CNT_STAT);
-	DUMP_SECTION(HDMITX_TOP_HDCP22_BSOD, HDMITX_TOP_HDCP22_BSOD);
-	DUMP_SECTION(HDMITX_TOP_DDC_CNTL, HDMITX_TOP_HDCP22_MIN_SIZE);
+	DUMP_SECTION(hw_comm, HDMITX_TOP_SW_RESET, HDMITX_TOP_STAT0);
+	DUMP_SECTION(hw_comm, HDMITX_TOP_SKP_CNTL_STAT, HDMITX_TOP_DUK_3);
+	DUMP_SECTION(hw_comm, HDMITX_TOP_INFILTER, HDMITX_TOP_NSEC_SCRATCH);
+	DUMP_SECTION(hw_comm, HDMITX_TOP_SEC_SCRATCH, HDMITX_TOP_SEC_SCRATCH);
+	DUMP_SECTION(hw_comm, HDMITX_TOP_EMP_CNTL0, HDMITX_TOP_I2C_BUSY_CNT_STAT);
+	DUMP_SECTION(hw_comm, HDMITX_TOP_HDCP22_BSOD, HDMITX_TOP_HDCP22_BSOD);
+	DUMP_SECTION(hw_comm, HDMITX_TOP_DDC_CNTL, HDMITX_TOP_HDCP22_MIN_SIZE);
 	if (0)
-		DUMP_HDCP_SECTION(HDMITX_DWC_HDCP_BSTATUS_0,
+		DUMP_HDCP_SECTION(hw_comm, HDMITX_DWC_HDCP_BSTATUS_0,
 			HDMITX_DWC_HDCP_REVOC_LIST_END);
-	DUMP_SECTION(HDMITX_DWC_DESIGN_ID, HDMITX_DWC_CONFIG3_ID);
-	DUMP_SECTION(HDMITX_DWC_IH_FC_STAT0, HDMITX_DWC_IH_MUTE);
-	DUMP_SECTION(HDMITX_DWC_TX_INVID0, HDMITX_DWC_TX_BCBDATA1);
-	DUMP_SECTION(HDMITX_DWC_VP_STATUS, HDMITX_DWC_VP_MASK);
-	DUMP_SECTION(HDMITX_DWC_FC_INVIDCONF, HDMITX_DWC_FC_DBGTMDS2);
-	DUMP_SECTION(HDMITX_DWC_PHY_CONF0, HDMITX_DWC_I2CM_PHY_SDA_HOLD);
-	DUMP_SECTION(HDMITX_DWC_AUD_CONF0, HDMITX_DWC_AUD_INT1);
-	DUMP_SECTION(HDMITX_DWC_AUD_N1, HDMITX_DWC_AUD_INPUTCLKFS);
-	DUMP_SECTION(HDMITX_DWC_AUD_SPDIF0, HDMITX_DWC_AUD_SPDIFINT1);
-	DUMP_SECTION(HDMITX_DWC_MC_CLKDIS, HDMITX_DWC_MC_CLKDIS);
-	DUMP_SECTION(HDMITX_DWC_MC_CLKDIS_SC2, HDMITX_DWC_MC_CLKDIS_SC2);
-	DUMP_SECTION(HDMITX_DWC_MC_SWRSTZREQ, HDMITX_DWC_MC_LOCKONCLOCK);
-	DUMP_SECTION(HDMITX_DWC_CSC_CFG, HDMITX_DWC_CSC_LIMIT_DN_LSB);
-	DUMP_SECTION(HDMITX_DWC_A_HDCPCFG0, HDMITX_DWC_A_HDCPCFG1);
-	DUMP_SECTION(HDMITX_DWC_A_HDCPOBS0, HDMITX_DWC_A_BSTATUS_LO);
-	DUMP_SECTION(HDMITX_DWC_HDCPREG_BKSV0, HDMITX_DWC_HDCPREG_RMLSTS);
-	DUMP_SECTION(HDMITX_DWC_HDCPREG_SEED0, HDMITX_DWC_HDCPREG_DPK6);
-	DUMP_SECTION(HDMITX_DWC_HDCP22REG_ID, HDMITX_DWC_HDCP22REG_ID);
-	DUMP_SECTION(HDMITX_DWC_HDCP22REG_CTRL, HDMITX_DWC_HDCP22REG_CTRL);
-	DUMP_SECTION(HDMITX_DWC_HDCP22REG_CTRL1, HDMITX_DWC_HDCP22REG_MUTE);
-	DUMP_SECTION(HDMITX_DWC_CEC_CTRL, HDMITX_DWC_CEC_WAKEUPCTRL);
-	DUMP_SECTION(HDMITX_DWC_I2CM_SLAVE, HDMITX_DWC_I2CM_SCDC_UPDATE1);
+	DUMP_SECTION(hw_comm, HDMITX_DWC_DESIGN_ID, HDMITX_DWC_CONFIG3_ID);
+	DUMP_SECTION(hw_comm, HDMITX_DWC_IH_FC_STAT0, HDMITX_DWC_IH_MUTE);
+	DUMP_SECTION(hw_comm, HDMITX_DWC_TX_INVID0, HDMITX_DWC_TX_BCBDATA1);
+	DUMP_SECTION(hw_comm, HDMITX_DWC_VP_STATUS, HDMITX_DWC_VP_MASK);
+	DUMP_SECTION(hw_comm, HDMITX_DWC_FC_INVIDCONF, HDMITX_DWC_FC_DBGTMDS2);
+	DUMP_SECTION(hw_comm, HDMITX_DWC_PHY_CONF0, HDMITX_DWC_I2CM_PHY_SDA_HOLD);
+	DUMP_SECTION(hw_comm, HDMITX_DWC_AUD_CONF0, HDMITX_DWC_AUD_INT1);
+	DUMP_SECTION(hw_comm, HDMITX_DWC_AUD_N1, HDMITX_DWC_AUD_INPUTCLKFS);
+	DUMP_SECTION(hw_comm, HDMITX_DWC_AUD_SPDIF0, HDMITX_DWC_AUD_SPDIFINT1);
+	DUMP_SECTION(hw_comm, HDMITX_DWC_MC_CLKDIS, HDMITX_DWC_MC_CLKDIS);
+	DUMP_SECTION(hw_comm, HDMITX_DWC_MC_CLKDIS_SC2, HDMITX_DWC_MC_CLKDIS_SC2);
+	DUMP_SECTION(hw_comm, HDMITX_DWC_MC_SWRSTZREQ, HDMITX_DWC_MC_LOCKONCLOCK);
+	DUMP_SECTION(hw_comm, HDMITX_DWC_CSC_CFG, HDMITX_DWC_CSC_LIMIT_DN_LSB);
+	DUMP_SECTION(hw_comm, HDMITX_DWC_A_HDCPCFG0, HDMITX_DWC_A_HDCPCFG1);
+	DUMP_SECTION(hw_comm, HDMITX_DWC_A_HDCPOBS0, HDMITX_DWC_A_BSTATUS_LO);
+	DUMP_SECTION(hw_comm, HDMITX_DWC_HDCPREG_BKSV0, HDMITX_DWC_HDCPREG_RMLSTS);
+	DUMP_SECTION(hw_comm, HDMITX_DWC_HDCPREG_SEED0, HDMITX_DWC_HDCPREG_DPK6);
+	DUMP_SECTION(hw_comm, HDMITX_DWC_HDCP22REG_ID, HDMITX_DWC_HDCP22REG_ID);
+	DUMP_SECTION(hw_comm, HDMITX_DWC_HDCP22REG_CTRL, HDMITX_DWC_HDCP22REG_CTRL);
+	DUMP_SECTION(hw_comm, HDMITX_DWC_HDCP22REG_CTRL1, HDMITX_DWC_HDCP22REG_MUTE);
+	DUMP_SECTION(hw_comm, HDMITX_DWC_CEC_CTRL, HDMITX_DWC_CEC_WAKEUPCTRL);
+	DUMP_SECTION(hw_comm, HDMITX_DWC_I2CM_SLAVE, HDMITX_DWC_I2CM_SCDC_UPDATE1);
 	return 0;
 }
 
@@ -253,37 +261,40 @@ static const struct proc_ops  dump_hdmireg_pops = {
 	.proc_release	= single_release,
 };
 
-#define CONNECT2REG(_reg) ({				\
+#define CONNECT2REG(__hw_comm, _reg) ({				\
 	typeof(_reg) reg = (_reg);					\
-	hdmitx_rd_reg(reg) + (hdmitx_rd_reg(reg + 1) << 8); })
+	typeof(__hw_comm) _hw_comm = (__hw_comm); \
+	hdmitx_rd_reg(_hw_comm, reg) + (hdmitx_rd_reg(_hw_comm, reg + 1) << 8); })
 
 static int dump_hdmitiming_show(struct seq_file *s, void *p)
 {
 	unsigned int tmp = 0;
+	struct hdmitx_common *tx_comm = s->private;
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
 
 	seq_puts(s, "\n--------HDMITX timing--------\n");
-	tmp = CONNECT2REG(HDMITX_DWC_FC_INHACTV0);
+	tmp = CONNECT2REG(hw_comm, HDMITX_DWC_FC_INHACTV0);
 	seq_printf(s, "Hactive = %d\n", tmp);
 
-	tmp = CONNECT2REG(HDMITX_DWC_FC_INHBLANK0);
+	tmp = CONNECT2REG(hw_comm, HDMITX_DWC_FC_INHBLANK0);
 	seq_printf(s, "Hblank = %d\n", tmp);
 
-	tmp = CONNECT2REG(HDMITX_DWC_FC_INVACTV0);
+	tmp = CONNECT2REG(hw_comm, HDMITX_DWC_FC_INVACTV0);
 	seq_printf(s, "Vactive = %d\n", tmp);
 
-	tmp = hdmitx_rd_reg(HDMITX_DWC_FC_INVBLANK);
+	tmp = hdmitx_rd_reg(hw_comm, HDMITX_DWC_FC_INVBLANK);
 	seq_printf(s, "Vblank = %d\n", tmp);
 
-	tmp = CONNECT2REG(HDMITX_DWC_FC_HSYNCINDELAY0);
+	tmp = CONNECT2REG(hw_comm, HDMITX_DWC_FC_HSYNCINDELAY0);
 	seq_printf(s, "Hfront = %d\n", tmp);
 
-	tmp = CONNECT2REG(HDMITX_DWC_FC_HSYNCINWIDTH0);
+	tmp = CONNECT2REG(hw_comm, HDMITX_DWC_FC_HSYNCINWIDTH0);
 	seq_printf(s, "Hsync = %d\n", tmp);
 
-	tmp = hdmitx_rd_reg(HDMITX_DWC_FC_VSYNCINDELAY);
+	tmp = hdmitx_rd_reg(hw_comm, HDMITX_DWC_FC_VSYNCINDELAY);
 	seq_printf(s, "Vfront = %d\n", tmp);
 
-	tmp = hdmitx_rd_reg(HDMITX_DWC_FC_VSYNCINWIDTH);
+	tmp = hdmitx_rd_reg(hw_comm, HDMITX_DWC_FC_VSYNCINWIDTH);
 	seq_printf(s, "Vsync = %d\n", tmp);
 
 	return 0;
@@ -311,17 +322,19 @@ static void hdmitx_parsing_avipkt(struct seq_file *s)
 	unsigned int reg_val;
 	unsigned int reg_adr;
 	unsigned char *conf;
+	struct hdmitx_common *tx_comm = s->private;
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
 
 	seq_puts(s, "\n--------parsing AVIInfo--------\n");
 
-	if (hdmitx_get_bit(HDMITX_DWC_FC_PACKET_TX_EN, 2))
+	if (hdmitx_get_bit(hw_comm, HDMITX_DWC_FC_PACKET_TX_EN, 2))
 		conf = "enable";
 	else
 		conf = "disable";
 	seq_printf(s, "AVIInfo.enable: %s\n", conf);
 
 	reg_adr = HDMITX_DWC_FC_AVICONF0;
-	reg_val = hdmitx_rd_reg(HDMITX_DWC_FC_AVICONF0);
+	reg_val = hdmitx_rd_reg(hw_comm, HDMITX_DWC_FC_AVICONF0);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	switch (reg_val & 0x3) {
 	case 0:
@@ -378,7 +391,7 @@ static void hdmitx_parsing_avipkt(struct seq_file *s)
 	seq_printf(s, "scan: %s\n", conf);
 
 	reg_adr = HDMITX_DWC_FC_AVICONF1;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	switch ((reg_val & 0xc0) >> 6) {
 	case 0:
@@ -429,7 +442,7 @@ static void hdmitx_parsing_avipkt(struct seq_file *s)
 	seq_printf(s, "active_aspect: %s\n", conf);
 
 	reg_adr = HDMITX_DWC_FC_AVICONF2;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	switch ((reg_val & 0x80) >> 7) {
 	case 0:
@@ -496,12 +509,12 @@ static void hdmitx_parsing_avipkt(struct seq_file *s)
 	seq_printf(s, "nups: %s\n", conf);
 
 	reg_adr = HDMITX_DWC_FC_AVIVID;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	seq_printf(s, "vic: %d\n", reg_val);
 
 	reg_adr = HDMITX_DWC_FC_AVICONF3;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 
 	switch ((reg_val & 0xc) >> 2) {
@@ -530,7 +543,7 @@ static void hdmitx_parsing_avipkt(struct seq_file *s)
 	seq_printf(s, "content_type: %s\n", conf);
 
 	reg_adr = HDMITX_DWC_FC_PRCONF;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	switch ((reg_val & 0xf0) >> 4) {
 	case 0:
@@ -546,7 +559,7 @@ static void hdmitx_parsing_avipkt(struct seq_file *s)
 			   (reg_val & 0xf0) >> 4);
 
 	reg_adr = HDMITX_DWC_FC_DATAUTO3;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	switch ((reg_val & 0x8) >> 3) {
 	case 0:
@@ -558,12 +571,12 @@ static void hdmitx_parsing_avipkt(struct seq_file *s)
 	seq_printf(s, "datauto: %s\n", conf);
 
 	reg_adr = HDMITX_DWC_FC_RDRB6;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	seq_printf(s, "rdrb_interpolation: %d\n", reg_val & 0xf);
 
 	reg_adr = HDMITX_DWC_FC_RDRB7;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	seq_printf(s, "rdrb_per_frame: %d\n", (reg_val & 0xf0) >> 4);
 	seq_printf(s, "rdrb_line_space: %d\n", reg_val & 0xf);
@@ -577,24 +590,26 @@ static void hdmitx_parsing_spdpkt(struct seq_file *s)
 	unsigned char vend_name[9] = {0};
 	unsigned char prod_name[17] = {0};
 	int i;
+	struct hdmitx_common *tx_comm = s->private;
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
 
 	seq_puts(s, "\n--------parsing SPDInfo--------\n");
 
-	if (hdmitx_get_bit(HDMITX_DWC_FC_PACKET_TX_EN, 4) ||
-	    hdmitx_get_bit(HDMITX_DWC_FC_DATAUTO0, 4))
+	if (hdmitx_get_bit(hw_comm, HDMITX_DWC_FC_PACKET_TX_EN, 4) ||
+	    hdmitx_get_bit(hw_comm, HDMITX_DWC_FC_DATAUTO0, 4))
 		conf = "enable";
 	else
 		conf = "disable";
 	seq_printf(s, "SPDInfo.enable: %s\n", conf);
 
-	DUMP_SECTION(HDMITX_DWC_FC_SPDVENDORNAME0,
+	DUMP_SECTION(hw_comm, HDMITX_DWC_FC_SPDVENDORNAME0,
 		     (HDMITX_DWC_FC_SPDVENDORNAME0 + 24));
 
 	for (i = 0; i < 8; i++)
-		vend_name[i] = hdmitx_rd_reg(HDMITX_DWC_FC_SPDVENDORNAME0 + i);
+		vend_name[i] = hdmitx_rd_reg(hw_comm, HDMITX_DWC_FC_SPDVENDORNAME0 + i);
 
 	for (i = 0; i < 16; i++)
-		prod_name[i] = hdmitx_rd_reg(HDMITX_DWC_FC_SPDVENDORNAME0 +
+		prod_name[i] = hdmitx_rd_reg(hw_comm, HDMITX_DWC_FC_SPDVENDORNAME0 +
 					     8 + i);
 
 	if (vend_name[0])
@@ -608,17 +623,19 @@ static void hdmitx_parsing_audpkt(struct seq_file *s)
 	unsigned int reg_val;
 	unsigned int reg_adr;
 	unsigned char *conf;
+	struct hdmitx_common *tx_comm = s->private;
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
 
 	seq_puts(s, "\n--------parsing AudioInfo--------\n");
 
-	if (hdmitx_get_bit(HDMITX_DWC_FC_PACKET_TX_EN, 3))
+	if (hdmitx_get_bit(hw_comm, HDMITX_DWC_FC_PACKET_TX_EN, 3))
 		conf = "enable";
 	else
 		conf = "disable";
 	seq_printf(s, "AudioInfo.enable: %s\n", conf);
 
 	reg_adr = HDMITX_DWC_FC_AUDICONF0;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	switch (reg_val & 0xf) {
 	case CT_REFER_TO_STREAM:
@@ -701,7 +718,7 @@ static void hdmitx_parsing_audpkt(struct seq_file *s)
 	seq_printf(s, "channel_count: %s\n", conf);
 
 	reg_adr = HDMITX_DWC_FC_AUDICONF1;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	switch (reg_val & 0x7) {
 	case FS_REFER_TO_STREAM:
@@ -748,19 +765,19 @@ static void hdmitx_parsing_audpkt(struct seq_file *s)
 	seq_printf(s, "sample_size: %s\n", conf);
 
 	reg_adr = HDMITX_DWC_FC_AUDICONF2;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	seq_printf(s, "channel_allocation: %d\n", reg_val);
 
 	reg_adr = HDMITX_DWC_FC_AUDICONF3;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	seq_printf(s, "level_shift_value: %d\n", reg_val & 0xf);
 	seq_printf(s, "down_mix_enable: %d\n", (reg_val & 0x10) >> 4);
 	seq_printf(s, "LFE_playback_info: %d\n", (reg_val & 0x60) >> 5);
 
 	reg_adr = HDMITX_DWC_FC_DATAUTO3;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	switch ((reg_val & 0x2) >> 1) {
 	case 0:
@@ -777,10 +794,12 @@ static void hdmitx_parsing_gcppkt(struct seq_file *s)
 	unsigned int reg_val;
 	unsigned int reg_adr;
 	unsigned char *conf;
+	struct hdmitx_common *tx_comm = s->private;
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
 
 	seq_puts(s, "\n--------parsing GCP--------\n");
 
-	if (hdmitx_get_bit(HDMITX_DWC_FC_PACKET_TX_EN, 1))
+	if (hdmitx_get_bit(hw_comm, HDMITX_DWC_FC_PACKET_TX_EN, 1))
 		conf = "enable";
 	else
 		conf = "disable";
@@ -788,19 +807,19 @@ static void hdmitx_parsing_gcppkt(struct seq_file *s)
 	seq_printf(s, "GCP.enable: %s\n", conf);
 
 	reg_adr = HDMITX_DWC_FC_GCP;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	seq_printf(s, "clear_avmute: %d\n", reg_val & 0x1);
 	seq_printf(s, "set_avmute: %d\n", (reg_val & 0x2) >> 1);
 	seq_printf(s, "default_phase: %d\n", (reg_val & 0x4) >> 2);
 
 	reg_adr = HDMITX_DWC_VP_STATUS;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	seq_printf(s, "packing_phase: %d\n", reg_val & 0xf);
 
 	reg_adr = HDMITX_DWC_VP_PR_CD;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	switch ((reg_val & 0xf0) >> 4) {
 	case 0:
@@ -822,7 +841,7 @@ static void hdmitx_parsing_gcppkt(struct seq_file *s)
 	seq_printf(s, "color_depth: %s\n", conf);
 
 	reg_adr = HDMITX_DWC_VP_REMAP;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	switch (reg_val & 0x3) {
 	case 0:
@@ -840,7 +859,7 @@ static void hdmitx_parsing_gcppkt(struct seq_file *s)
 	seq_printf(s, "YCC 422 size: %s\n", conf);
 
 	reg_adr = HDMITX_DWC_VP_CONF;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	switch (reg_val & 0x3) {
 	case 0:
@@ -861,7 +880,7 @@ static void hdmitx_parsing_gcppkt(struct seq_file *s)
 	seq_printf(s, "bypass enable: %d\n", (reg_val & 0x40) >> 6);
 
 	reg_adr = HDMITX_DWC_FC_DATAUTO3;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	switch ((reg_val & 0x4) >> 2) {
 	case 0:
@@ -879,17 +898,19 @@ static void hdmitx_parsing_acrpkt(struct seq_file *s)
 	unsigned int reg_adr;
 	unsigned char *conf;
 	unsigned int n = 0;
+	struct hdmitx_common *tx_comm = s->private;
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
 
 	seq_puts(s, "\n--------parsing ACR--------\n");
 
-	if (hdmitx_get_bit(HDMITX_DWC_FC_PACKET_TX_EN, 1))
+	if (hdmitx_get_bit(hw_comm, HDMITX_DWC_FC_PACKET_TX_EN, 1))
 		conf = "enable";
 	else
 		conf = "disable";
 	seq_printf(s, "ACR.enable: %s\n", conf);
 
 	reg_adr = HDMITX_DWC_AUD_INPUTCLKFS;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 
 	switch (reg_val & 0x7) {
@@ -907,18 +928,18 @@ static void hdmitx_parsing_acrpkt(struct seq_file *s)
 	}
 	seq_printf(s, "ifs_factor: %s\n", conf);
 
-	n = hdmitx_rd_reg(HDMITX_DWC_AUD_N1) +
-	    (hdmitx_rd_reg(HDMITX_DWC_AUD_N2) << 8) +
-	    ((hdmitx_rd_reg(HDMITX_DWC_AUD_N3) & 0xf) << 16);
+	n = hdmitx_rd_reg(hw_comm, HDMITX_DWC_AUD_N1) +
+	    (hdmitx_rd_reg(hw_comm, HDMITX_DWC_AUD_N2) << 8) +
+	    ((hdmitx_rd_reg(hw_comm, HDMITX_DWC_AUD_N3) & 0xf) << 16);
 	seq_printf(s, "N: %d\n", n);
 
-	reg_val = hdmitx_get_bit(HDMITX_DWC_AUD_N3, 7);
+	reg_val = hdmitx_get_bit(hw_comm, HDMITX_DWC_AUD_N3, 7);
 	seq_printf(s, "ncts_atomic_write: %d\n", reg_val);
 
-	reg_val = get_msr_cts();
+	reg_val = get_msr_cts(hw_comm);
 	seq_printf(s, "CTS: %d\n", reg_val);
 
-	reg_val = hdmitx_get_bit(HDMITX_DWC_AUD_CTS3, 4);
+	reg_val = hdmitx_get_bit(hw_comm, HDMITX_DWC_AUD_CTS3, 4);
 	seq_printf(s, "CTS_manual: %d\n", (reg_val & 0x10) >> 4);
 
 	switch ((reg_val & 0xe0) >> 5) {
@@ -952,18 +973,20 @@ static void hdmitx_parsing_audsamp(struct seq_file *s)
 	unsigned int reg_val;
 	unsigned int reg_adr;
 	unsigned char *conf;
+	struct hdmitx_common *tx_comm = s->private;
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
 
 	seq_puts(s, "\n--------parsing AudSample--------\n");
 
-	if (hdmitx_get_bit(HDMITX_TOP_CLK_CNTL, 2) ||
-	    hdmitx_get_bit(HDMITX_TOP_CLK_CNTL, 3))
+	if (hdmitx_get_bit(hw_comm, HDMITX_TOP_CLK_CNTL, 2) ||
+	    hdmitx_get_bit(hw_comm, HDMITX_TOP_CLK_CNTL, 3))
 		conf = "enable";
 	else
 		conf = "disable";
 	seq_printf(s, "AudSample.enable: %s\n", conf);
 
 	reg_adr = HDMITX_DWC_AUD_CONF0;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 
 	switch ((reg_val & 0x20) >> 5) {
@@ -979,7 +1002,7 @@ static void hdmitx_parsing_audsamp(struct seq_file *s)
 	seq_printf(s, "I2S_in_en: 0x%x\n", reg_val & 0xf);
 
 	reg_adr = HDMITX_DWC_AUD_CONF1;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	seq_printf(s, "I2S_width: %d bit\n", reg_val & 0x1f);
 
@@ -1005,31 +1028,31 @@ static void hdmitx_parsing_audsamp(struct seq_file *s)
 	seq_printf(s, "I2S_mode: %s\n", conf);
 
 	reg_adr = HDMITX_DWC_AUD_CONF2;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	seq_printf(s, "HBR mode enable: %d\n", reg_val & 0x1);
 	seq_printf(s, "NLPCM mode enable: %d\n", (reg_val & 0x2) >> 1);
 
 	reg_adr = HDMITX_DWC_AUD_SPDIF1;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	seq_printf(s, "SPDIF_width: %d bit\n", reg_val & 0x1f);
 	seq_printf(s, "SPDIF_HBR_MODE: %d\n", (reg_val & 0x40) >> 6);
 	seq_printf(s, "SPDIF_NLPCM_MODE: %d\n", (reg_val & 0x80) >> 7);
 
 	reg_adr = HDMITX_DWC_FC_AUDSCONF;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	seq_printf(s, "layout: %d\n", reg_val & 0x1);
 	seq_printf(s, "sample flat: %d\n", (reg_val & 0xf0) >> 4);
 
 	reg_adr = HDMITX_DWC_FC_AUDSSTAT;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	seq_printf(s, "sample present: %d\n", reg_val & 0xf);
 
 	reg_adr = HDMITX_DWC_FC_AUDSV;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	seq_puts(s, "audio sample validity flag\n");
 	seq_printf(s, "channel 0/1/2/3, Left: %d/%d/%d/%d\n",
@@ -1044,7 +1067,7 @@ static void hdmitx_parsing_audsamp(struct seq_file *s)
 		   (reg_val & 0x80) >> 7);
 
 	reg_adr = HDMITX_DWC_FC_AUDSU;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	seq_puts(s, "audio sample user flag\n");
 	seq_printf(s, "channel 0/1/2/3, Left: %d/%d/%d/%d\n",
@@ -1064,51 +1087,53 @@ static void hdmitx_parsing_audchannelst(struct seq_file *s)
 	unsigned int reg_val;
 	unsigned int reg_adr;
 	unsigned char *conf;
+	struct hdmitx_common *tx_comm = s->private;
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
 
 	seq_puts(s, "\n--------parsing AudChannelSt--------\n");
 
 	reg_adr = HDMITX_DWC_FC_AUDSCHNLS0;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	seq_printf(s, "iec_copyright: %d\n", reg_val & 0x1);
 	seq_printf(s, "iec_cgmsa: %d\n", (reg_val & 0x30) >> 4);
 
 	reg_adr = HDMITX_DWC_FC_AUDSCHNLS1;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	seq_printf(s, "iec_category_code: %d\n", reg_val);
 
 	reg_adr = HDMITX_DWC_FC_AUDSCHNLS2;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	seq_printf(s, "iec_source_number: %d\n", reg_val & 0xf);
 	seq_printf(s, "iec_pcmaudiomode: %d\n", (reg_val & 0x30) >> 4);
 
 	reg_adr = HDMITX_DWC_FC_AUDSCHNLS3;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	seq_printf(s, "iec_channelnumcr0: %d\n", reg_val & 0xf);
 	seq_printf(s, "iec_channelnumcr1: %d\n", (reg_val & 0xf0) >> 4);
 
 	reg_adr = HDMITX_DWC_FC_AUDSCHNLS4;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "iec_channelnumcr2: %d\n", reg_val & 0xf);
 	seq_printf(s, "iec_channelnumcr3: %d\n", (reg_val & 0xf0) >> 4);
 
 	reg_adr = HDMITX_DWC_FC_AUDSCHNLS5;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	seq_printf(s, "iec_channelnumcl0: %d\n", reg_val & 0xf);
 	seq_printf(s, "iec_channelnumcl1: %d\n", (reg_val & 0xf0) >> 4);
 
 	reg_adr = HDMITX_DWC_FC_AUDSCHNLS6;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	seq_printf(s, "iec_channelnumcl2: %d\n", reg_val & 0xf);
 	seq_printf(s, "iec_channelnumcl3: %d\n", (reg_val & 0xf0) >> 4);
 
 	reg_adr = HDMITX_DWC_FC_AUDSCHNLS7;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 
 	switch (reg_val & 0xf) {
@@ -1148,7 +1173,7 @@ static void hdmitx_parsing_audchannelst(struct seq_file *s)
 	seq_printf(s, "iec_sampfreq_ext: %d\n", (reg_val & 0xc0) >> 6);
 
 	reg_adr = HDMITX_DWC_FC_AUDSCHNLS8;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 
 	switch (reg_val & 0xf) {
@@ -1226,6 +1251,7 @@ static void hdmitx_parsing_hdrpkt(struct seq_file *s)
 	unsigned char *conf;
 	unsigned int hcnt, vcnt;
 	struct hdmitx_common *tx_comm = s->private;
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
 	struct meson_tx_hdr *tx_hdr = tx_comm->hdr_state;
 
 	seq_puts(s, "\n--------parsing DRM/HDR--------\n");
@@ -1235,24 +1261,24 @@ static void hdmitx_parsing_hdrpkt(struct seq_file *s)
 		   tx_hdr->hdmi_current_hdr_mode);
 	seq_printf(s, "hdmi_last_hdr_mode: 0x%x\n", tx_hdr->hdmi_last_hdr_mode);
 
-	if (hdmitx_get_bit(HDMITX_DWC_FC_DATAUTO3, 6) &&
-	    hdmitx_get_bit(HDMITX_DWC_FC_PACKET_TX_EN, 7))
+	if (hdmitx_get_bit(hw_comm, HDMITX_DWC_FC_DATAUTO3, 6) &&
+	    hdmitx_get_bit(hw_comm, HDMITX_DWC_FC_PACKET_TX_EN, 7))
 		conf = "enable";
 	else
 		conf = "disable";
 	seq_printf(s, "DRM.enable: %s\n", conf);
 
 	reg_adr = HDMITX_DWC_FC_DRM_HB01;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	seq_printf(s, "version: %d\n", reg_val);
 	reg_adr = HDMITX_DWC_FC_DRM_HB02;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 	seq_printf(s, "size: %d\n", reg_val);
 
 	reg_adr = HDMITX_DWC_FC_DRM_PB00;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 
 	switch (reg_val) {
@@ -1274,7 +1300,7 @@ static void hdmitx_parsing_hdrpkt(struct seq_file *s)
 	seq_printf(s, "eotf: %s\n", conf);
 
 	reg_adr = HDMITX_DWC_FC_DRM_PB01;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	seq_printf(s, "[0x%x]: 0x%x\n", reg_adr, reg_val);
 
 	switch (reg_val) {
@@ -1291,9 +1317,9 @@ static void hdmitx_parsing_hdrpkt(struct seq_file *s)
 		for (hcnt = 0; hcnt < 2; hcnt++) {
 			reg_adr = HDMITX_DWC_FC_DRM_PB02 +
 					   (vcnt * 2 + hcnt) * 2;
-			reg_val = hdmitx_rd_reg(reg_adr);
+			reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 			reg_adr = reg_adr + 1;
-			reg_val = hdmitx_rd_reg(reg_adr) << 8 | reg_val;
+			reg_val = hdmitx_rd_reg(hw_comm, reg_adr) << 8 | reg_val;
 			seq_printf(s, "%u, ", reg_val);
 		}
 		seq_puts(s, "\n");
@@ -1303,9 +1329,9 @@ static void hdmitx_parsing_hdrpkt(struct seq_file *s)
 	for (hcnt = 0; hcnt < 2; hcnt++) {
 		reg_adr = HDMITX_DWC_FC_DRM_PB14 +
 				   hcnt * 2;
-		reg_val = hdmitx_rd_reg(reg_adr);
+		reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 		reg_adr = reg_adr + 1;
-		reg_val = hdmitx_rd_reg(reg_adr) << 8 | reg_val;
+		reg_val = hdmitx_rd_reg(hw_comm, reg_adr) << 8 | reg_val;
 		seq_printf(s, "%u, ", reg_val);
 	}
 	seq_puts(s, "\n");
@@ -1314,22 +1340,22 @@ static void hdmitx_parsing_hdrpkt(struct seq_file *s)
 	for (hcnt = 0; hcnt < 2; hcnt++) {
 		reg_adr = HDMITX_DWC_FC_DRM_PB18 +
 				   hcnt * 2;
-		reg_val = hdmitx_rd_reg(reg_adr);
+		reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 		reg_adr = reg_adr + 1;
-		reg_val = hdmitx_rd_reg(reg_adr) << 8 | reg_val;
+		reg_val = hdmitx_rd_reg(hw_comm, reg_adr) << 8 | reg_val;
 		seq_printf(s, "%u, ", reg_val);
 	}
 	seq_puts(s, "\n");
 
 	reg_adr = HDMITX_DWC_FC_DRM_PB22;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	reg_adr = reg_adr + 1;
-	reg_val = hdmitx_rd_reg(reg_adr) << 8 | reg_val;
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr) << 8 | reg_val;
 	seq_printf(s, "max_content: %u\n", reg_val);
 	reg_adr = HDMITX_DWC_FC_DRM_PB24;
-	reg_val = hdmitx_rd_reg(reg_adr);
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 	reg_adr = reg_adr + 1;
-	reg_val = hdmitx_rd_reg(reg_adr) << 8 | reg_val;
+	reg_val = hdmitx_rd_reg(hw_comm, reg_adr) << 8 | reg_val;
 	seq_printf(s, "max_frame_average: %u\n", reg_val);
 }
 
@@ -1359,36 +1385,36 @@ static void hdmitx_parsing_vsifpkt(struct seq_file *s)
 	unsigned int ieee_code = 0;
 	unsigned int count;
 	struct hdmitx_common *tx_comm = s->private;
-	struct hdmitx_hw_common *tx_hw_base = tx_comm->tx_hw;
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
 
 	seq_puts(s, "\n--------parsing VSIF--------\n");
 
-	if (!hdmitx_get_bit(HDMITX_DWC_FC_DATAUTO0, 3) ||
-	    !hdmitx_get_bit(HDMITX_DWC_FC_PACKET_TX_EN, 4))
+	if (!hdmitx_get_bit(hw_comm, HDMITX_DWC_FC_DATAUTO0, 3) ||
+	    !hdmitx_get_bit(hw_comm, HDMITX_DWC_FC_PACKET_TX_EN, 4))
 		conf = "enable";
 	else
 		conf = "disable";
 	seq_printf(s, "VSIF.enable: %s\n", conf);
 
-	DUMP_SECTION(HDMITX_DWC_FC_VSDIEEEID0, HDMITX_DWC_FC_VSDPAYLOAD23);
+	DUMP_SECTION(hw_comm, HDMITX_DWC_FC_VSDIEEEID0, HDMITX_DWC_FC_VSDPAYLOAD23);
 
-	reg_val = hdmitx_rd_reg(HDMITX_DWC_FC_VSDSIZE);
+	reg_val = hdmitx_rd_reg(hw_comm, HDMITX_DWC_FC_VSDSIZE);
 	seq_printf(s, "size: %d\n", reg_val);
 
 	/* check VSIF type */
-	vsd_ieee_id[0] = hdmitx_rd_reg(HDMITX_DWC_FC_VSDIEEEID0);
-	vsd_ieee_id[1] = hdmitx_rd_reg(HDMITX_DWC_FC_VSDIEEEID1);
-	vsd_ieee_id[2] = hdmitx_rd_reg(HDMITX_DWC_FC_VSDIEEEID2);
+	vsd_ieee_id[0] = hdmitx_rd_reg(hw_comm, HDMITX_DWC_FC_VSDIEEEID0);
+	vsd_ieee_id[1] = hdmitx_rd_reg(hw_comm, HDMITX_DWC_FC_VSDIEEEID1);
+	vsd_ieee_id[2] = hdmitx_rd_reg(hw_comm, HDMITX_DWC_FC_VSDIEEEID2);
 	ieee_code = vsd_ieee_id[0] |
 		    vsd_ieee_id[1] << 8 |
 		    vsd_ieee_id[2] << 16;
 	seq_printf(s, "ieee_id: 0x%x\n", ieee_code);
-	pb4 = hdmitx_rd_reg(HDMITX_DWC_FC_VSDPAYLOAD0);
+	pb4 = hdmitx_rd_reg(hw_comm, HDMITX_DWC_FC_VSDPAYLOAD0);
 	if (ieee_code == HDMI_IEEE_OUI && pb4 == 0x20) {
 		/* HDMI 4K */
 		seq_printf(s, "HDMI 4K %s[%d]\n", __func__, __LINE__);
 		reg_adr = HDMITX_DWC_FC_VSDPAYLOAD1;
-		tmp = hdmitx_rd_reg(reg_adr);
+		tmp = hdmitx_rd_reg(hw_comm, reg_adr);
 		seq_printf(s, "vic: 0x%x\n", tmp);
 		return;
 	}
@@ -1396,71 +1422,71 @@ static void hdmitx_parsing_vsifpkt(struct seq_file *s)
 		/* HDMI 3D */
 		seq_printf(s, "HDMI 3D %s[%d]\n", __func__, __LINE__);
 		reg_adr = HDMITX_DWC_FC_VSDPAYLOAD1;
-		tmp = hdmitx_rd_reg(reg_adr);
+		tmp = hdmitx_rd_reg(hw_comm, reg_adr);
 		seq_printf(s, "3D_structure: 0x%x\n", tmp);
 		reg_adr = HDMITX_DWC_FC_VSDPAYLOAD2;
-		tmp = hdmitx_rd_reg(reg_adr);
+		tmp = hdmitx_rd_reg(hw_comm, reg_adr);
 		seq_printf(s, "3D_Ext_Data: 0x%x\n", tmp);
 		return;
 	}
-	if (hdmitx_hw_get_dv_st(tx_hw_base) == HDMI_DV_VSIF_STD) {
+	if (hdmitx_hw_get_dv_st(hw_comm) == HDMI_DV_VSIF_STD) {
 		/* DV STD */
 		seq_printf(s, "DV STD %s[%d]\n", __func__, __LINE__);
 		print_current_dv_hdr_(s);
 		return;
 	}
-	if (hdmitx_hw_get_dv_st(tx_hw_base) == HDMI_DV_VSIF_LL) {
+	if (hdmitx_hw_get_dv_st(hw_comm) == HDMI_DV_VSIF_LL) {
 		/* DV LL */
 		seq_printf(s, "DV LL %s[%d]\n", __func__, __LINE__);
 		print_current_dv_hdr_(s);
 		return;
 	}
-	if (hdmitx_hw_get_hdr10p_st(tx_hw_base) == HDMI_HDR10P_DV_VSIF) {
+	if (hdmitx_hw_get_hdr10p_st(hw_comm) == HDMI_HDR10P_DV_VSIF) {
 		/* HDR10plus */
 		seq_printf(s, "HDR10+ %s[%d]\n", __func__, __LINE__);
 		print_current_dv_hdr_(s);
 		reg_adr = HDMITX_DWC_FC_VSDPAYLOAD0;
-		reg_val = hdmitx_rd_reg(reg_adr);
+		reg_val = hdmitx_rd_reg(hw_comm, reg_adr);
 		/*hdr 10+ vsif data information*/
 		seq_printf(s, "app_ver: %u\t", (reg_val >> 6) & 0x3);
 		seq_printf(s, "tar_max_lum: %u\t", (reg_val >> 1) & 0x1f);
 		reg_adr = HDMITX_DWC_FC_VSDPAYLOAD1;
-		tmp = hdmitx_rd_reg(reg_adr);
+		tmp = hdmitx_rd_reg(hw_comm, reg_adr);
 		seq_printf(s, "avg_maxrgb: %d\t", tmp);
 
 		for (count = 0; count < 9; count++) {
 			reg_adr = HDMITX_DWC_FC_VSDPAYLOAD2 + count;
-			tmp = hdmitx_rd_reg(reg_adr);
+			tmp = hdmitx_rd_reg(hw_comm, reg_adr);
 			seq_printf(s, "dist_values: %d\t", tmp);
 			if (count == 3 || count == 7 || count == 8)
 				seq_puts(s, "\n");
 		}
 
 		reg_adr = HDMITX_DWC_FC_VSDPAYLOAD11;
-		tmp = hdmitx_rd_reg(reg_adr);
+		tmp = hdmitx_rd_reg(hw_comm, reg_adr);
 		seq_printf(s, "nb_curve_anchors: %u\n", (tmp >> 4) & 0xf);
 		reg_val = (tmp & 0xf) << 6;
 		reg_adr = HDMITX_DWC_FC_VSDPAYLOAD12;
-		tmp = hdmitx_rd_reg(reg_adr);
+		tmp = hdmitx_rd_reg(hw_comm, reg_adr);
 		reg_val = reg_val | ((tmp >> 2) & 0x3f);
 		seq_printf(s, "knee_point_x: %u\t", reg_val);
 
 		reg_val = (tmp & 0x3) << 8;
 		reg_adr = HDMITX_DWC_FC_VSDPAYLOAD13;
-		tmp = hdmitx_rd_reg(reg_adr);
+		tmp = hdmitx_rd_reg(hw_comm, reg_adr);
 		reg_val = reg_val | (tmp & 0xff);
 		seq_printf(s, "knee_point_y: %u\n", reg_val);
 
 		for (count = 0; count < 9; count++) {
 			reg_adr = HDMITX_DWC_FC_VSDPAYLOAD14 + count;
-			tmp = hdmitx_rd_reg(reg_adr);
+			tmp = hdmitx_rd_reg(hw_comm, reg_adr);
 			seq_printf(s, "bc_anchors: %d\t", tmp);
 			if (count == 3 || count == 7 || count == 8)
 				seq_puts(s, "\n");
 		}
 
 		reg_adr = HDMITX_DWC_FC_VSDPAYLOAD23;
-		tmp = hdmitx_rd_reg(reg_adr);
+		tmp = hdmitx_rd_reg(hw_comm, reg_adr);
 		seq_printf(s, "graph_overlay_flag: %u\t", (tmp >> 7) & 0x1);
 		seq_printf(s, "no_delay_flag: %u\n", (tmp >> 6) & 0x1);
 		return;
@@ -1528,13 +1554,13 @@ static const struct proc_ops  dump_hdmiver_pops = {
 	.proc_release	= single_release,
 };
 
-static inline unsigned int get_msr_cts(void)
+static inline unsigned int get_msr_cts(struct hdmitx_hw_common *hw_comm)
 {
 	unsigned int ret = 0;
 
-	ret = hdmitx_rd_reg(HDMITX_DWC_AUD_CTS1);
-	ret += (hdmitx_rd_reg(HDMITX_DWC_AUD_CTS2) << 8);
-	ret += ((hdmitx_rd_reg(HDMITX_DWC_AUD_CTS3) & 0xf) << 16);
+	ret = hdmitx_rd_reg(hw_comm, HDMITX_DWC_AUD_CTS1);
+	ret += (hdmitx_rd_reg(hw_comm, HDMITX_DWC_AUD_CTS2) << 8);
+	ret += ((hdmitx_rd_reg(hw_comm, HDMITX_DWC_AUD_CTS3) & 0xf) << 16);
 
 	return ret;
 }
@@ -1545,12 +1571,14 @@ static int dump_audcts_show(struct seq_file *s, void *p)
 {
 	int i;
 	unsigned int min = 0, max = 0, total = 0;
+	struct hdmitx_common *tx_comm = s->private;
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
 
 	seq_puts(s, "\n--------HDMITX audio cts--------\n");
 
 	memset(cts_buf, 0, sizeof(cts_buf));
 	for (i = 0; i < AUD_CTS_LOG_NUM; i++) {
-		cts_buf[i] = get_msr_cts();
+		cts_buf[i] = get_msr_cts(hw_comm);
 		mdelay(1);
 	}
 

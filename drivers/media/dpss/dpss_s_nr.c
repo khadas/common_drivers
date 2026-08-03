@@ -556,6 +556,12 @@ static void _prm_top_init_light(struct dpss_ch_s *pch, struct PRM_DPSS_TOP *prm_
 	prm_top->mc_setting.luma_srng_mode = SRNG_NORMAL;
 	prm_top->mc_setting.chrm_srng_mode = SRNG_NORMAL;
 
+	if (prm_top->nro_fs_fmt.src_fmt == YUV420 &&
+		prm_top->nro_fs_fmt.src_plan == PLANAR_X2)
+		prm_top->frc_vfcd_vfmt = 1;
+	else
+		prm_top->frc_vfcd_vfmt = 0;
+
 	prm_top->frm_hsize_sel = 3;	//frame hsize align mode
 	prm_top->mif_mmu_mode_en = 0;
 	prm_top->ds_mif_mmu_mode_en = 0;

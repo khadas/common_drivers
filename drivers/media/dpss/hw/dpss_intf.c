@@ -958,6 +958,7 @@ void frc_cfg_vfcd_rdmif_2ch(enum dpss_mif_e mif_index, struct PRM_INTF_TYPE *prm
 	    : prm_mif->src_bit == BIT_P010 ? 16 : 12;
 	u32 h_buf_size = 0;	//ary add
 	u32 stride_y;
+	u32 hor_rpt_pixel = 0;
 	u32 uv_swap, swap_64bit, little_endian;
 	struct frc_chip_st *pchip_st = dpss_get_frc_st();
 
@@ -1286,6 +1287,7 @@ void frc_cfg_vfcd_rdmif_2ch(enum dpss_mif_e mif_index, struct PRM_INTF_TYPE *prm
 	//  u32 hfmt_en = fmt_mode==0 ? 0 :1;
 
 	if (fmt == 2) {		//420
+		hor_rpt_pixel = 0;
 		if (vfmt_en) {
 			if (vert_skip_uv != 0) {
 				uv_vsize_in = (frm_vsize >> 2);
@@ -1308,6 +1310,7 @@ void frc_cfg_vfcd_rdmif_2ch(enum dpss_mif_e mif_index, struct PRM_INTF_TYPE *prm
 			hz_yc_ratio = 0;
 		}
 	} else if (fmt == 1) {	//422
+		hor_rpt_pixel = 1;
 		if (vfmt_en) {
 			if (vert_skip_uv != 0) {
 				uv_vsize_in = (frm_vsize >> 1);
@@ -1329,6 +1332,7 @@ void frc_cfg_vfcd_rdmif_2ch(enum dpss_mif_e mif_index, struct PRM_INTF_TYPE *prm
 			hz_yc_ratio = 0;
 		}
 	} else if (fmt == 0) {	//444
+		hor_rpt_pixel = 1;
 		if (vfmt_en) {	//vert_skip_y==0,vert_skip_uv!=0
 			uv_vsize_in = (frm_vsize >> 1);
 			vt_yc_ratio = 1;
@@ -1345,14 +1349,14 @@ void frc_cfg_vfcd_rdmif_2ch(enum dpss_mif_e mif_index, struct PRM_INTF_TYPE *prm
 	//dbg_h2("===uv_vsize_in= %0x\n",uv_vsize_in );
 	//dbg_h2("===vt_yc_ratio= %0x\n",vt_yc_ratio );
 	//dbg_h2("===hz_yc_ratio= %0x\n",hz_yc_ratio );
-
 	u32 vt_phase_step = (16 >> vt_yc_ratio);
 	u32 vfmt_w = (frm_hsize >> hz_yc_ratio);
 
 	VSYNC_WR_VIDEO_TABLE_REG((regs_ofst + VFCD_POST_LUMA_SIZE), (frm_hsize & 0x1fff) << 16 |
 		(frm_vsize & 0x1fff));
 
-	VSYNC_WR_VIDEO_TABLE_REG((regs_ofst + VFCD_AFBC_VD_CFMT_CTRL), (1 << 28) |
+	VSYNC_WR_VIDEO_TABLE_REG((regs_ofst + VFCD_AFBC_VD_CFMT_CTRL),
+		(hor_rpt_pixel << 28) |	//hz rpt pixel
 		(0 << 24) |	//hz ini phase
 		(0 << 23) |	//repeat p0 enable
 		(hz_yc_ratio << 21) |	//hz yc ratio

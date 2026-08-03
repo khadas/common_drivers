@@ -2800,7 +2800,6 @@ void irq_dae0(void)
 	phs_swth = (dae_out_fid >> 20) & 0x1;
 	if (dpss_slt_mode)
 		w_reg_bit(FRC_ME_CMV_CTRL, 1, 31, 1);
-	dpss_dae0_reg_monitor();
 	if (phs_swth) {
 		if (state_st->me_pcn_st.use == 0) {
 			state_st->me_pcn_st.p = nxt_fid;
@@ -2944,6 +2943,7 @@ void irq_dae0(void)
 		dae_film_mode, state_st->dae0_bypass_mode, frc_int_st->dae0_int_cnt,
 		state_st->dae0_mode == DAE_BYPS_MODE ? 1 : 0, prm_top->fw_en);
 
+	dpss_dae0_reg_monitor();
 	//don't add  logic after triggle function,add by fxj
 	start_mode = rd(VPU_DAE_WRAP_CTRL) & 0x1;
 	if (start_mode == 1)

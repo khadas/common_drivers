@@ -1394,6 +1394,7 @@ extern int ee_voltage_en;
 extern int force_dsc_4ppc;
 extern int over_clk_flag;
 extern int dsc_update_en;
+extern u8 switch_flag;
 #ifdef CONFIG_AMLOGIC_MEDIA_VRR
 extern struct notifier_block vrr_notify;
 #endif

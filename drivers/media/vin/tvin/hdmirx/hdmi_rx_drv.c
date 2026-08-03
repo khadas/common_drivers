@@ -262,6 +262,7 @@ u32 disable_hdr;
 int rx_phy_level = 1;
 int def_trim_value;
 int over_clk_flag;
+u8 switch_flag;
 static struct notifier_block aml_hdcp22_pm_notifier = {
 	.notifier_call = aml_hdcp22_pm_notify,
 };
@@ -2347,6 +2348,7 @@ static long hdmirx_ioctl(struct file *file, unsigned int cmd,
 	u8 i = 0;
 	u8 port_idx = 0;
 	u8 hdmi_idx = 0;
+	u8 switch_sts = 0;
 	struct hdmirx_hpd_info hpd_state;
 	struct hdmirx_scdc_info scdc_info;
 	size_t total_size;
@@ -2733,6 +2735,18 @@ static long hdmirx_ioctl(struct file *file, unsigned int cmd,
 			break;
 		}
 		rx_suspend_type = suspend_type;
+		mutex_unlock(&devp->rx_lock);
+		break;
+	case HDMI_IOC_SET_SWITCH_STS:
+		if (!argp)
+			return -EINVAL;
+		mutex_lock(&devp->rx_lock);
+		if (copy_from_user(&switch_sts, argp, sizeof(unsigned char))) {
+			mutex_unlock(&devp->rx_lock);
+			return -EFAULT;
+		}
+		switch_flag = switch_sts;
+		rx_pr("switch status:%d\n", switch_flag);
 		mutex_unlock(&devp->rx_lock);
 		break;
 	default:

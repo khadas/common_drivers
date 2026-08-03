@@ -267,6 +267,7 @@ enum hdmirx_suspend_type_e {
 #define HDMI_IOC_AUDIO_DATA_DUMP	_IO(HDMI_IOC_MAGIC, 0x1b)
 #define HDMI_IOC_GET_FR_LIMIT	_IOR(HDMI_IOC_MAGIC, 0x1c, unsigned char)
 #define HDMI_IOC_SET_SUSPEND_TYPE	_IOW(HDMI_IOC_MAGIC, 0x1d, enum hdmirx_suspend_type_e)
+#define HDMI_IOC_SET_SWITCH_STS _IOW(HDMI_IOC_MAGIC, 0x1e, unsigned char)
 
 void rx_set_dsc_hdmi_cntl(unsigned int val);
 

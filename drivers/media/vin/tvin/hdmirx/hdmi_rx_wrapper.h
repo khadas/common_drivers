@@ -31,6 +31,7 @@
 #define TIMER_STATE_CHECK	(1 * HZ / 100)
 
 #define HPD_WAIT_NORMAL 74
+#define HPD_WAIT_SWITCH 18
 #define HPD_WAIT_21 110
 #define HPD_WAIT_512 110
 #define FRL_UNREADY_MAX 200

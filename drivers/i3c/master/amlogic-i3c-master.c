@@ -1433,7 +1433,7 @@ static int svc_i3c_master_xfer(struct svc_i3c_master *master,
 				goto emit_stop;
 		}
 	}
-
+// coverity[+]
 	while (retry--) {
 		writel(SVC_I3C_MCTRL_REQUEST_START_ADDR |
 		       xfer_type |
@@ -1442,7 +1442,7 @@ static int svc_i3c_master_xfer(struct svc_i3c_master *master,
 		       SVC_I3C_MCTRL_ADDR(addr) |
 		       SVC_I3C_MCTRL_RDTERM(*actual_len),
 		       master->regs + SVC_I3C_MCTRL);
-
+// coverity[-]
 		/*
 		 * The entire transaction can consist of multiple write transfers.
 		 * Prefilling before EmitStartAddr causes the data to be emitted

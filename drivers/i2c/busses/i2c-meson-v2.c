@@ -126,7 +126,6 @@
 /* keep the same with I2C_TIMEOUT_MS */
 #define MESON_I2C_PM_TIMEOUT	500
 #define I2C_TIMEOUT_MS		500
-#define MESON_I2C_PM_TIMEOUT	500
 
 enum {
 	STATE_IDLE,

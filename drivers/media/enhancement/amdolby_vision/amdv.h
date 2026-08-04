@@ -985,7 +985,7 @@ extern int debug_cp_res;
 extern int debug_h_aoi;
 extern int debug_v_aoi;
 extern u32 force_update_reg;
-extern const char *input_str[11];
+extern const char *input_str[13];
 extern bool module_installed;
 extern void *top1_reg_buf;
 extern void *top1b_reg_buf;

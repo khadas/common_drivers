@@ -4653,10 +4653,10 @@ bool is_fullrange_frame(struct vframe_s *vf)
 	return false;
 }
 
-const char *input_str[11] = {
+const char *input_str[13] = {
 	"NONE",
-	"HDR",
-	"HDR+",
+	"HDR10",
+	"HDR10+",
 	"DV",
 	"PRIME",
 	"HLG",
@@ -4664,7 +4664,9 @@ const char *input_str[11] = {
 	"MVC",
 	"CUVA_HDR",
 	"CUVA_HLG",
-	"SDR2020"
+	"SDR_BT2020",
+	"HDR10_709",
+	"HLG+"
 };
 
 /*update pwm control when src changed or pic mode changed*/
@@ -4899,7 +4901,7 @@ static enum signal_format_enum get_cur_src_format(void)
 	if (multi_dv_mode)
 		cur_format = dv_inst[dv_id].amdv_src_format;
 	else if (is_aml_hw5())
-		return top2_v_info.amdv_src_format;
+		cur_format = top2_v_info.amdv_src_format;
 
 	switch (cur_format) {
 	case 1: /* HDR10 */
@@ -19427,17 +19429,6 @@ static const char *signal_format_str[12] = {
 	"FORMAT_HDR8"
 };
 
-static const char *debug_format_str[9] = {
-	"NONE",
-	"HDR10",
-	"HDR10+",
-	"DV",
-	"PRIME",
-	"HLG",
-	"SDR",
-	"MVC"
-};
-
 static ssize_t amdolby_vision_src_format_show
 	(const struct class *cla,
 	 const struct class_attribute *attr, char *buf)
@@ -19460,8 +19451,8 @@ static ssize_t amdolby_vision_src_format_show
 
 			if (dv_inst_valid(dv_id))
 				fmt = dv_inst[dv_id].amdv_src_format;
-			if (fmt < 0 || fmt >= sizeof(debug_format_str) /
-				sizeof(debug_format_str[0]))
+			if (fmt < 0 || fmt >= sizeof(input_str) /
+				sizeof(input_str[0]))
 				fmt = 0;
 			fmt_inside = m_dovi_setting.input[i].src_format + 1;
 			if (fmt_inside < 0 ||
@@ -19469,7 +19460,7 @@ static ssize_t amdolby_vision_src_format_show
 				sizeof(signal_format_str[0]))
 				fmt_inside = 0;
 			len += sprintf(buf + len, "vd%d(inst%d): %s %s\n", i + 1, dv_id + 1,
-				       debug_format_str[fmt],
+				       input_str[fmt],
 				       signal_format_str[fmt_inside]);
 		}
 		fmt = graphic_fmt + 1;
@@ -19497,8 +19488,8 @@ static ssize_t amdolby_vision_src_format_show
 					sizeof(signal_format_str[0]))
 					fmt_inside = 0;
 				fmt = top2_v_info.amdv_src_format;
-				if (fmt < 0 || fmt >= sizeof(debug_format_str) /
-					sizeof(debug_format_str[0]))
+				if (fmt < 0 || fmt >= sizeof(input_str) /
+					sizeof(input_str[0]))
 					fmt = 0;
 				len += sprintf(buf + len, "%s, inside: %s\n",
 					   input_str[fmt],
@@ -19656,13 +19647,13 @@ static ssize_t amdolby_vision_inst_status_show
 	len += sprintf(buf + len, "%s\n", str1);
 	for (i = 0; i < NUM_INST; i++) {
 		fmt = dv_inst[i].amdv_src_format;
-		if (fmt < 0 || fmt >= sizeof(debug_format_str) /
-			sizeof(debug_format_str[0]))
+		if (fmt < 0 || fmt >= sizeof(input_str) /
+			sizeof(input_str[0]))
 			fmt = 0;
 		len += sprintf(buf + len, "[inst%d]:mapped %d,valid %d,vd%d,fmt %s,%dx%d\n",
 			       i + 1, dv_inst[i].mapped, dv_inst[i].valid,
 			       dv_inst[i].layer_id + 1,
-				   debug_format_str[fmt],
+				   input_str[fmt],
 			       dv_inst[i].video_width,
 			       dv_inst[i].video_height);
 	}

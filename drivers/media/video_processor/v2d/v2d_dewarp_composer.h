@@ -75,7 +75,7 @@ extern int dewarp_print;
 int v2d_get_dewarp_format(int index, struct vframe_s *vf);
 int v2d_load_dewarp_firmware(struct dewarp_composer_para *param);
 int v2d_unload_dewarp_firmware(struct dewarp_composer_para *param);
-bool check_dewarp_status(struct vframe_s *input_vf, int count, int work_mode, int index);
+bool check_dewarp_status(struct vframe_s *input_vf, int work_mode, int index);
 int v2d_init_dewarp_composer(struct dewarp_composer_para *param);
 int v2d_uninit_dewarp_composer(struct dewarp_composer_para *param);
 int v2d_config_dewarp_vframe(struct dewarp_vf_para_s *vframe_para,

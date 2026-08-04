@@ -651,7 +651,7 @@ static void choose_v2d_device(struct v2d_dev *dev,
 	bool video_need_rotate = false;
 	bool check_use_vicp = true;
 	bool check_use_dewarp = true;
-	u32 src_h = 0;
+	u32 src_w = 0, src_h = 0;
 	u32 dst_h = 0;
 
 	if (IS_ERR_OR_NULL(dev) || IS_ERR_OR_NULL(received_frames)) {
@@ -660,11 +660,6 @@ static void choose_v2d_device(struct v2d_dev *dev,
 		return;
 	}
 
-	if (input_vf && (input_vf->height >= 2560 || input_vf->compHeight >= 2560)) {
-		v2d_print(dev->index, PRINT_OTHER, "%s: height is too big %d %d.\n",
-			__func__, input_vf->height, input_vf->compHeight);
-		check_use_vicp = false;
-	}
 	frame_transform = received_frames->frames_info.input_buffer[0].transform;
 	count = received_frames->frames_info.frame_count;
 
@@ -700,37 +695,48 @@ static void choose_v2d_device(struct v2d_dev *dev,
 			dev->work_mode = V2D_MODE_COMPOSER;
 	}
 
-	if (input_vf && (input_vf->type & VIDTYPE_INTERLACE)) {
-		v2d_print(dev->index, PRINT_ERROR, "%s: I source, ge2d process.\n", __func__);
-		check_use_dewarp = false;
-		check_use_vicp = false;
-	}
-
-	if (count == 1 && dev->work_mode == V2D_MODE_ROTATE && input_vf) {
-		if (input_vf->type & VIDTYPE_COMPRESS)
+	if (input_vf) {
+		if (input_vf->type & VIDTYPE_COMPRESS) {
+			src_w = input_vf->compWidth;
 			src_h = input_vf->compHeight;
-		else
+		} else {
+			src_w = input_vf->width;
 			src_h = input_vf->height;
+		}
 
-		dst_h = received_frames->frames_info.input_buffer[0].dst_h;
-		if (src_h > 0 && dst_h > 0 && (dst_h * 10 < src_h * 7)) {
-			v2d_print(dev->index, PRINT_OTHER,
-				"%s: dst_h(%d) is less than 70%% of src_h(%d), disable VICP.\n",
-				__func__, dst_h, src_h);
+		if (input_vf->type & VIDTYPE_INTERLACE) {
+			v2d_print(dev->index, PRINT_ERROR, "I source need ge2d process.\n");
+			check_use_dewarp = false;
 			check_use_vicp = false;
 		}
+
+		if (src_w > 3840 || src_h >= 2560) {
+			v2d_print(dev->index, PRINT_OTHER, "%s: height is too big %d %d.\n",
+				__func__, input_vf->height, input_vf->compHeight);
+			check_use_vicp = false;
+		}
+
+		if (dev->work_mode == V2D_MODE_ROTATE) {
+			dst_h = received_frames->frames_info.input_buffer[0].dst_h;
+			if (src_h > 0 && dst_h > 0 && (dst_h * 10 < src_h * 7)) {
+				v2d_print(dev->index, PRINT_OTHER,
+					"dst_h(%d) is less than 70 percent of src_h(%d).\n",
+					dst_h, src_h);
+				check_use_vicp = false;
+			}
+		}
 	}
+
 	if (v2d_dev_choice == COMPOSER_WITH_DEFAULT) {
-		if (check_use_dewarp &&
-			check_dewarp_status(input_vf, count, dev->work_mode, dev->index))
+		if (check_use_dewarp && check_dewarp_status(input_vf, dev->work_mode, dev->index))
 			dev->dev_choice = COMPOSER_WITH_DEWARP;
-		else if (check_vicp_status(input_vf, dev->work_mode, dev->index) && check_use_vicp)
+		else if (check_use_vicp && check_vicp_status(input_vf, dev->work_mode, dev->index))
 			dev->dev_choice = COMPOSER_WITH_VICP;
 		else
 			dev->dev_choice = COMPOSER_WITH_GE2D;
 	} else {
 		if (v2d_dev_choice == COMPOSER_WITH_DEWARP &&
-			check_dewarp_status(input_vf, count, dev->work_mode, dev->index))
+			check_dewarp_status(input_vf, dev->work_mode, dev->index))
 			dev->dev_choice = COMPOSER_WITH_DEWARP;
 		else if (v2d_dev_choice == COMPOSER_WITH_VICP &&
 			check_vicp_status(input_vf, dev->work_mode, dev->index) && check_use_vicp)

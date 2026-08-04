@@ -1030,6 +1030,9 @@
 //Bit 15: 0       reg_status
 // unsigned ,   RO, default = 0
 
+#define VDIN1_A9_HDR_IN_SIZE				0x13d8
+//Bit 28:16	vdin_hdr2_vsize
+//Bit 12:0	vdin_hdr2_hsize
 #define VDIN1_A9_HDR2_CTRL                           0x2620
 //Bit 31:25        reserved
 //Bit 24           reg_ergb_sel_mode

@@ -753,3 +753,9 @@ int meson_tx_notify_hpd_status(struct meson_tx_dev *tx_dev, bool force_uevent)
 
 	return 0;
 }
+
+bool meson_tx_is_deepsuspend(struct meson_tx_dev *tx_dev)
+{
+	return tx_dev && tx_dev->suspend_flag;
+}
+EXPORT_SYMBOL(meson_tx_is_deepsuspend);

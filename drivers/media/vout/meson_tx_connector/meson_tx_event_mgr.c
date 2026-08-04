@@ -477,7 +477,7 @@ int meson_tx_event_mgr_send_uevent(struct meson_tx_event_mgr *uevent_mgr,
 		 * not sent uevent (as system is not ready to listen
 		 * to uevent at this moment, no need to send uevent)
 		 */
-		if (uevent_mgr->kobj)
+		if (uevent_mgr->kobj && type != TX_HPD_EVENT && type != TX_HDCP_EVENT)
 			ret = kobject_uevent_env(uevent_mgr->kobj, KOBJ_CHANGE, envp);
 
 		/*

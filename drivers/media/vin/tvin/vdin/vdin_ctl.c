@@ -1875,6 +1875,8 @@ void vdin_change_matrix_hdr_a9(struct vdin_dev_s *devp, u32 matrix_csc)
 //		wr_bits(offset, VDIN_MATRIX_CTRL, 1,
 //			VDIN_MATRIX_EN_BIT, VDIN_MATRIX_EN_WID);
 	}
+	wr_bits(0, VDIN1_A9_HDR_IN_SIZE, devp->h_active, 0, 12);
+	wr_bits(0, VDIN1_A9_HDR_IN_SIZE, devp->v_active, 16, 12);
 }
 
 /*

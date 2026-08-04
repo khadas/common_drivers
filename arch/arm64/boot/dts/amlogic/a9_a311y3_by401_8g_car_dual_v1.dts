@@ -1887,3 +1887,7 @@
 		 */
 		samesource_sel = <5>;
 };
+
+&amlgdc {
+	skip-rtos-wait;
+};

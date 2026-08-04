@@ -2650,12 +2650,19 @@ static int gdc_platform_probe(struct platform_device *pdev)
 	}
 
 #ifdef CONFIG_AMLOGIC_FREERTOS
+	/* Some platforms do not share GDC with RTOS. Skip waiting for RTOS
+	 * if the "skip-rtos-wait" DT property is present.
+	 */
+	bool skip_rtos_wait = of_property_read_bool(pdev->dev.of_node,
+				      "skip-rtos-wait");
 	/* To avoid interfering with RTOS clock/power/interrupt resources,
 	 * turn on and keep power/clk first.
 	 * Poll the status of rtos,
 	 * then turn off power/clk and register interrupt.
 	 */
-	if (freertos_is_run() && !freertos_is_finished()) {
+	if (!skip_rtos_wait &&
+	    freertos_is_run() &&
+	    !freertos_is_finished()) {
 		INIT_WORK(&timer_data[dev_type].work, work_func);
 		timer_setup(&timer_data[dev_type].timer, timer_expire, 0);
 		timer_data[dev_type].timer.expires =

@@ -1946,3 +1946,7 @@
 		pinctrl-0 = <&spdifout_a>;
 		pinctrl-1 = <&spdifout_a_mute>;
 };
+
+&amlgdc {
+	skip-rtos-wait;
+};

@@ -3653,7 +3653,7 @@
 		power-domains = <&pwrdm PWRC_A9_GE2D_ID>;
 	};
 
-	amlgdc {
+	amlgdc: amlgdc {
 		#address-cells=<2>;
 		#size-cells=<2>;
 		status = "okay";

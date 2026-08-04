@@ -424,22 +424,13 @@ static int _dmx_write_from_user(struct dmx_demux *demux,
 		pr_dbg("%s flow control ret:%d\n", __func__, ret);
 		return ret;
 	}
-	mutex_unlock(pdmx->pmutex);
-
-	if (enable_w_mutex) {
-		if (mutex_lock_interruptible(pdmx->pmutex)) {
-			dprint("%s line:%d\n", __func__, __LINE__);
-			return -ERESTARTSYS;
-		}
-	}
 
 	if (!pdmx->sc2_input)
 		recovery_dmx_input(pdmx);
 
 	if (!pdmx->sc2_input) {
 		dprint("first set DMX_SET_INPUT to local\n");
-		if (enable_w_mutex)
-			mutex_unlock(pdmx->pmutex);
+		mutex_unlock(pdmx->pmutex);
 		return -1;
 	}
 	if (pdmx->source == INPUT_LOCAL_SEC)
@@ -467,12 +458,19 @@ static int _dmx_write_from_user(struct dmx_demux *demux,
 				gfp_flags);
 		if (!pdmx->input_mem) {
 			dprint("can't alloc memory\n");
-			if (enable_w_mutex)
-				mutex_unlock(pdmx->pmutex);
+			mutex_unlock(pdmx->pmutex);
 			return -1;
 		}
 		pdmx->input_len = count + CACHE_ALIGNMENT_LEN;
 		pr_dbg("%s pdmx->input_mem_phys:0x%lx\n", __func__, pdmx->input_mem_phys);
+	}
+	mutex_unlock(pdmx->pmutex);
+
+	if (enable_w_mutex) {
+		if (mutex_lock_interruptible(pdmx->pmutex)) {
+			dprint("%s line:%d\n", __func__, __LINE__);
+			return -ERESTARTSYS;
+		}
 	}
 
 	if (copy_from_user((char *)pdmx->input_mem + CACHE_ALIGNMENT_LEN, buf, count)) {
@@ -508,17 +506,17 @@ static int _dmx_write_from_user(struct dmx_demux *demux,
 	dma_sync_single_for_device(aml_get_device(),
 		(dma_addr_t)pmem_start_phys, len, DMA_TO_DEVICE);
 
-	if (advb->ts_clone == 0) {
+	if (advb->ts_clone == 0)
 		ret = ts_input_write(pdmx->sc2_input, pmem_start,
 				pmem_start_phys, len, mode, pack_len);
-		if (enable_w_mutex) {
-			usleep_range(1000, 1500);
-			mutex_unlock(pdmx->pmutex);
-		}
-	} else {
+	else
 		ret = ts_clone_write(pdmx->id, pmem_start,
 				pmem_start_phys, len, mode, pack_len);
+	if (enable_w_mutex) {
+		usleep_range(1000, 1500);
+		mutex_unlock(pdmx->pmutex);
 	}
+
 //	if (signal_pending(current))
 //		return -EINTR;
 

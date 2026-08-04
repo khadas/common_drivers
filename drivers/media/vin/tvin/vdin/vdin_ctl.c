@@ -7745,29 +7745,6 @@ int vdin_event_cb(int type, void *data, void *op_arg)
 	return 0;
 }
 
-void vdin_hdr10plus_check(struct vdin_dev_s *devp,
-			  struct vframe_s *vf)
-{
-	if (devp->prop.hdr10p_info.hdr10p_on) {
-		/*devp->prop.hdr10p_info.hdr10p_on = false;*/
-
-		vf->signal_type |= (1 << 29);/*present_flag*/
-		vf->signal_type |= (0 << 25);/*0:limited*/
-		/*color_primaries*/
-		vf->signal_type = ((9 << 16) |
-			(vf->signal_type & (~0xFF0000)));
-		/*transfer_characteristic*/
-		vf->signal_type = ((0x30 << 8) |
-			(vf->signal_type & (~0xFF00)));
-		/*matrix_coefficient*/
-		vf->signal_type = ((9 << 0) |
-			(vf->signal_type & (~0xFF)));
-		memcpy(&vf->prop.hdr10p_data,
-		       &devp->prop.hdr10p_info.hdr10p_data,
-		       sizeof(struct tvin_hdr10p_data_s));
-	}
-}
-
 void vdin_fmm_check(struct vdin_dev_s *devp,
 			  struct vframe_s *vf)
 {
@@ -7812,6 +7789,7 @@ void vdin_set_sbtm_data(struct vdin_dev_s *devp,
 void vdin_set_drm_data(struct vdin_dev_s *devp,
 		       struct vframe_s *vf)
 {
+	u32 signal_type = vf->signal_type;
 	struct vframe_master_display_colour_s *vf_dp =
 		&vf->prop.master_display_colour;
 	u32 val = 0;
@@ -7844,55 +7822,77 @@ void vdin_set_drm_data(struct vdin_dev_s *devp,
 		    EOTF_SMPTE_ST_2048 ||
 		    devp->prop.hdr_info.hdr_data.eotf ==
 		    EOTF_HDR) {
-			vf->signal_type |= (1 << 29);
-			vf->signal_type |= (0 << 25);/*0:limit*/
-			vf->signal_type = ((9 << 16) |
-				(vf->signal_type & (~0xFF0000)));
-			vf->signal_type = ((16 << 8) |
-				(vf->signal_type & (~0xFF00)));
-			vf->signal_type = ((9 << 0) |
-				(vf->signal_type & (~0xFF)));
+			signal_type |= (1 << 29);
+			signal_type |= (0 << 25);/*0:limit*/
+			signal_type = ((9 << 16) |
+				(signal_type & (~0xFF0000)));
+			signal_type = ((16 << 8) |
+				(signal_type & (~0xFF00)));
+			signal_type = ((9 << 0) |
+				(signal_type & (~0xFF)));
 		} else if (devp->prop.hdr_info.hdr_data.eotf ==
 				EOTF_HLG) {
-			vf->signal_type |= (1 << 29);
-			vf->signal_type |= (0 << 25);/*0:limit*/
-			vf->signal_type = ((9 << 16) |
-				(vf->signal_type & (~0xFF0000)));
-			vf->signal_type = ((14 << 8) |
-				(vf->signal_type & (~0xFF00)));
-			vf->signal_type = ((9 << 0) |
-				(vf->signal_type & (~0xFF)));
+			signal_type |= (1 << 29);
+			signal_type |= (0 << 25);/*0:limit*/
+			signal_type = ((9 << 16) |
+				(signal_type & (~0xFF0000)));
+			signal_type = ((14 << 8) |
+				(signal_type & (~0xFF00)));
+			signal_type = ((9 << 0) |
+				(signal_type & (~0xFF)));
 		} else {
-			vf->signal_type &= ~(1 << 29);
-			vf->signal_type &= ~(1 << 25);
+			signal_type &= ~(1 << 29);
+			signal_type &= ~(1 << 25);
 			val = vdin_matrix_range_chk(devp);
-			vf->signal_type |= (val << 25);
+			signal_type |= (val << 25);
 			/*todo;default is bt709,if change need sync*/
-			vf->signal_type = ((1 << 16) |
-				(vf->signal_type & (~0xFF0000)));
-			vf->signal_type = ((1 << 8) |
-				(vf->signal_type & (~0xFF00)));
+			signal_type = ((1 << 16) |
+				(signal_type & (~0xFF0000)));
+			signal_type = ((1 << 8) |
+				(signal_type & (~0xFF00)));
 		}
 	} else if (devp->prop.hdr_info.hdr_state == HDR_STATE_NULL) {
 		vf_dp->present_flag = false;
-		vf->signal_type &= ~(1 << 29);
-		vf->signal_type &= ~(1 << 25);
+		signal_type &= ~(1 << 29);
+		signal_type &= ~(1 << 25);
 		val = vdin_matrix_range_chk(devp);
-		vf->signal_type |= (val << 25);
+		signal_type |= (val << 25);
 		/*todo;default is bt709,if change need sync*/
-		vf->signal_type = ((1 << 16) |
-			(vf->signal_type & (~0xFF0000)));
-		vf->signal_type = ((1 << 8) |
-			(vf->signal_type & (~0xFF00)));
+		signal_type = ((1 << 16) |
+			(signal_type & (~0xFF0000)));
+		signal_type = ((1 << 8) |
+			(signal_type & (~0xFF00)));
 	}
 
 	if (devp->prop.dolby_vision)
-		vf->signal_type |= (1 << 30);
+		signal_type |= (1 << 30);
 	else
-		vf->signal_type &= ~(1 << 30);
+		signal_type &= ~(1 << 30);
+
+	if (devp->prop.cuva_info.cuva_on)
+		signal_type |= (1 << 31);
+	else
+		signal_type &= ~(1 << 31);
 
 	/* hdr10+ check */
-	vdin_hdr10plus_check(devp, vf);
+	if (devp->prop.hdr10p_info.hdr10p_on) {
+		/*devp->prop.hdr10p_info.hdr10p_on = false;*/
+		signal_type |= (1 << 29);/*present_flag*/
+		signal_type |= (0 << 25);/*0:limited*/
+		/*color_primaries*/
+		signal_type = ((9 << 16) |
+			(signal_type & (~0xFF0000)));
+		/*transfer_characteristic*/
+		signal_type = ((0x30 << 8) |
+			(signal_type & (~0xFF00)));
+		/*matrix_coefficient*/
+		signal_type = ((9 << 0) |
+			(signal_type & (~0xFF)));
+		memcpy(&vf->prop.hdr10p_data,
+		       &devp->prop.hdr10p_info.hdr10p_data,
+		       sizeof(struct tvin_hdr10p_data_s));
+	}
+	vf->signal_type = signal_type;
 
 	/* filmmaker check */
 	vdin_fmm_check(devp, vf);
@@ -7923,10 +7923,6 @@ void vdin_set_drm_data(struct vdin_dev_s *devp,
 	devp->hdr.emp_size = devp->prop.emp_data.size;
 	vf->emp.addr = &devp->hdr.empbuf;
 	vf->emp.size = devp->hdr.emp_size;
-	if (devp->prop.cuva_info.cuva_on)
-		vf->signal_type |= (1 << 31);
-	else
-		vf->signal_type &= ~(1 << 31);
 	vdin_pr_emp_data(devp, vf);
 	vf->dv_crc_sts = devp->dv.dv_crc_check;
 

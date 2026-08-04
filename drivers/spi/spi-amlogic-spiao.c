@@ -247,15 +247,20 @@ static inline u32 aml_spisg_sem_down_read(struct spisg_device *spisg)
 	u32 ret;
 
 	regmap_read(spisg->map, SPISG_REG_CFG_READY, &ret);
-	if (ret & CFG_SPI_READY)
-		regmap_write(spisg->map, SPISG_REG_CFG_READY, ret & ~CFG_SPI_READY);
 
 	return (ret & CFG_SPI_READY) || spisg->keep_ss;
 }
 
 static inline void aml_spisg_sem_up_write(struct spisg_device *spisg)
 {
-	regmap_update_bits(spisg->map, SPISG_REG_CFG_READY, CFG_SPI_READY, CFG_SPI_READY);
+	u32 ret;
+
+	/* Do not use regmap_update_bits here, as it does not write
+	 * when comparing the same values.
+	 */
+	regmap_read(spisg->map, SPISG_REG_CFG_READY, &ret);
+	ret |= CFG_SPI_READY;
+	regmap_write(spisg->map, SPISG_REG_CFG_READY, ret);
 }
 
 static int aml_spisg_set_speed(struct spisg_device *spisg, uint speed_hz)
@@ -366,7 +371,7 @@ static int aml_spisg_setup_transfer(struct spisg_device *spisg,
 	}
 
 #ifdef CONFIG_SPICC_TEST
-	if (cdata->dc_mode) {
+	if (cdata && cdata->dc_mode) {
 		spisg->cfg_bus |= FIELD_PREP(CFG_DC_MODE, cdata->dc_mode - 1);
 		spisg->cfg_start |= FIELD_PREP(CFG_DATA_COMMAND, cdata->dc_level);
 		spisg->cfg_start &= ~CFG_OP_MODE;
@@ -661,7 +666,7 @@ static int aml_spisg_probe(struct platform_device *pdev)
 		.max_register = SPISG_MAX_REG,
 	};
 
-	if (of_property_read_bool(dev->of_node, "spi-slave"))
+	if (of_property_read_bool(dev->of_node, "slave"))
 		ctlr = devm_spi_alloc_target(dev, sizeof(*spisg));
 	else
 		ctlr = devm_spi_alloc_host(dev, sizeof(*spisg));

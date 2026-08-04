@@ -1347,8 +1347,8 @@ static void meson_hdmitx_hdcp_notify(void *data, int type, int result)
 	} else {
 		DRM_ERROR("HDCP report unknown result [%d-%d]\n", type, result);
 	}
-
-	meson_drm_kms_helper_hdcp_event(connector, type, result);
+	if (!meson_tx_is_deepsuspend(&tx_comm->base))
+		meson_drm_kms_helper_hdcp_event(connector, type, result);
 end:
 	drm_modeset_unlock(mode_lock);
 }
@@ -2352,7 +2352,8 @@ static void meson_hdmitx_hpd_cb(void *data)
 					   CEC_PHYS_ADDR_INVALID);
 	}
 #endif
-	meson_drm_kms_helper_hotplug_event(&am_hdmi->base.connector,
+	if (!meson_tx_is_deepsuspend(&tx_comm->base))
+		meson_drm_kms_helper_hotplug_event(&am_hdmi->base.connector,
 					   meson_tx_get_hpd_state(&tx_comm->base));
 }
 

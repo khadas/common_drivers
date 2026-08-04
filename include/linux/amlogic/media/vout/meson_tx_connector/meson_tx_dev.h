@@ -149,4 +149,5 @@ int meson_tx_build_clk_param(struct meson_tx_dev *tx_dev, struct meson_tx_format
 int meson_tx_do_mode_setting(struct meson_tx_dev *tx_dev,
 				  struct meson_tx_state *new_state,
 				  struct meson_tx_state *old_state);
+bool meson_tx_is_deepsuspend(struct meson_tx_dev *tx_dev);
 #endif

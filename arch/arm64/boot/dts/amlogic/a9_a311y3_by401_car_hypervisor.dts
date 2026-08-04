@@ -3,7 +3,7 @@
  * Copyright (c) 2019 Amlogic, Inc. All rights reserved.
  */
 
-#include "a9_a311y3_by401_car.dts"
+#include "a9_a311y3_by401_8g_car.dts"
 
 &{/} {
 	amlogic-dt-id = "a9_a311y3_by401_venus_xen";

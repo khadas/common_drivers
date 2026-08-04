@@ -10,11 +10,12 @@
 #include "hdr10plus.dtsi"
 #include "mesona9_drm_dual.dtsi"
 #include "mesona9_audio.dtsi"
-#include "mesona9_pwm_regulator.dtsi"
+#include "mesona9_pwm_regulator_V1.dtsi"
 #include "firmware_ab.dtsi"
+#include <dt-bindings/usb/pd.h>
 / {
-	amlogic-dt-id = "a9_a311y3_by401_car_dual";
-	compatible = "a9_a311y3_by401_car_dual";
+	amlogic-dt-id = "a9_a311y3_by401-8g-car-v1";
+	compatible = "a9_a311y3_by401-8g-car-v1";
 	interrupt-parent = <&gic>;
 	#address-cells = <2>;
 	#size-cells = <2>;
@@ -199,7 +200,7 @@
 			 */
 			size = <0x0 0x1bc00000>;
 			alignment = <0x0 0x400000>;
-			alloc-ranges = <0x0 0x0 0x0 0xe0000000>;
+			alloc-ranges = <0x0 0x0 0x0 0xffffffff>;
 			linux,contiguous-region;
 		};
 
@@ -253,10 +254,13 @@
 		amlvideo2_1_cma_reserved:linux,amlvideo2_1_cma {
 			compatible = "shared-dma-pool";
 			reusable;
-			/* 3840x2160 yuv420 8bit and 4 buffers
+			/* screenrecord 3840x2160 yuv420 8bit and 4 buffers
 			 * 3840x2160x1.5x4 = 48 M
+			 * screencap 3840x2160 rgba 8 bit and 2 buffers
+			 * 3840x2160x4x2 = 64 M
+			 * 64M > 48M, so reserved 64M
 			 */
-			size = <0x0 0x3000000>;
+			size = <0x0 0x4000000>;
 			alignment = <0x0 0x400000>;
 			alloc-ranges = <0x0 0x0 0x0 0xe0000000>;
 		};
@@ -295,13 +299,14 @@
 	auge_sound {
 		compatible = "amlogic, auge-sound-card";
 		aml-audio-card,name = "AML-AUGESOUND";
-		/* headset (headphone + mic) insert det */
-		hs-det-gpios = <&gpiod 10 GPIO_ACTIVE_HIGH>;
+		/* headphone insert det */
+		hp-det-gpios = <&gpiod 10 GPIO_ACTIVE_HIGH>;
 		interrupts = <GIC_SPI 91 IRQ_TYPE_EDGE_RISING>;
 		interrupt-names = "audio_exception64";
 
 		aml-audio-card,dai-link@0 {
 			format = "dsp_b";
+			mclk-fs = <512>;
 			//continuous-clock;
 			//bitclock-inversion;
 			//frame-inversion;
@@ -326,7 +331,7 @@
 				system-clock-frequency = <256000>;
 			};
 			tdmacodec: codec {
-				sound-dai = <&es8939_10 &dummy_codec>;
+				sound-dai = <&dummy_codec>;
 			};
 		};
 
@@ -354,7 +359,7 @@
 			};
 			tdmbcodec: codec {
 				prefix-names = "AMP", "AMP1";
-				sound-dai = <&ad82120b_68 &ad82120b_6c &dummy_codec>;
+				sound-dai = <&ad82120b_68 &ad82120b_6c &es8939_10 &dummy_codec>;
 			};
 		};
 
@@ -584,7 +589,7 @@
 
 	freertos {
 		compatible = "amlogic,freertos";
-		status = "disabled";
+		status = "okay";
 		irqs_rsv = <32 411 249 224 227 415>;
 		/* 32-tick, 411-isp, 249-ge2d, 224-osd-viu2, 227-osd-viu1, 415-dewarp*/
 		info_offset = <0x1000>;
@@ -696,7 +701,6 @@
 		key_code = <KEY_SETUP KEY_VOLUMEDOWN KEY_VOLUMEUP KEY_ENTER>;
 		key_val = <0 252 468 684>;	// Unit: millivolt
 		key_tolerance = <70 70 70 70>;	// Unit: millivolt
-		poll-interval = <40>;
 	};
 
 	gpio_keypad {
@@ -931,18 +935,6 @@
 	};
 };
 
-&i3c0 {
-	status = "disabled";
-	pinctrl-names="default";
-	pinctrl-0=<&i3c0_ao_pins2>;
-};
-
-&i3c1 {
-	status = "disabled";
-	pinctrl-names="default";
-	pinctrl-0=<&i3c1_pins1>;
-};
-
 &i2c3 {
 	status = "okay";
 	pinctrl-names="default", "sleep";
@@ -969,7 +961,7 @@
 		reg = <0x10>;
 		status = "okay";
 	};
-	usbc0: aw35615@22 {
+	usbca0: aw35615@22 {
 		compatible = "awinic,aw35615";
 		reg = <0x22>;
 		awinic,int_n = <&gpiod 15 GPIO_ACTIVE_HIGH>;
@@ -995,7 +987,7 @@
 		aw35615,lpd_tim_set = <0x4>; /* set the LPD sensitivity */
 		status = "okay";
 
-		usb_con: connector {
+		usb_cona: connector {
 			compatible = "usb-c-connector";
 			label = "USB-C";
 			ports {
@@ -1007,16 +999,64 @@
 
 				port@0 {
 					reg = <0>;
-					usbc0_mux: endpoint {
-						remote-endpoint = <&usbdp_phy0_mux>;
+					usbca0_mux: endpoint {
+						remote-endpoint = <&usbdp_phy0_muxa>;
 					};
 				};
 
 				port@1 {
 					reg = <1>;
 
+					usbca0_role_sw: endpoint {
+						remote-endpoint = <&usb3_0_role_switcha>;
+					};
+				};
+			};
+		};
+	};
+	usbc0: husb311@4e {
+		compatible = "hynetek,husb311";
+		reg = <0x4e>;
+		interrupt-parent = <&gpio_ao_intc>;
+		interrupts = <28 IRQ_TYPE_LEVEL_LOW>; //GPIOD_15
+		pinctrl-names = "default";
+		pinctrl-0 = <&husb311_int>;
+		gpios = <&gpioa 17 GPIO_ACTIVE_HIGH>;
+		//vbus-supply = <&type_c_5v_reg>;
+		status = "okay";
+		usb_con: connector {
+			compatible = "usb-c-connector";
+			label = "USB-C";
+			data-role = "dual";
+			power-role = "dual";
+			try-power-role = "sink";
+			op-sink-microwatt = <1000000>;
+			sink-pdos =
+				<PDO_FIXED(5000, 3000, PDO_FIXED_USB_COMM)>;
+			source-pdos =
+				<PDO_FIXED(5000, 1000, PDO_FIXED_USB_COMM)>;
+			altmodes {
+				#address-cells = <1>;
+				#size-cells = <0>;
+				altmode@0 {
+					reg = <0>;
+					svid = /bits/ 16 <0xff01>;
+					vdo = <0xffffffff>;
+				};
+			};
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+				port@0 {
+					reg = <0>;
 					usbc0_role_sw: endpoint {
 						remote-endpoint = <&usb3_0_role_switch>;
+					};
+				};
+				port@1 {
+					reg = <1>;
+					usbc0_mux: endpoint {
+						remote-endpoint = <&usbdp_phy0_mux>;
 					};
 				};
 			};
@@ -1025,7 +1065,7 @@
 };
 
 &i2c4 {
-	status = "okay";
+	status = "disabled";
 	pinctrl-names="default", "sleep";
 	pinctrl-0=<&i2c4_pins3>;
 	pinctrl-1=<&i2c4_pins3_sleep>;
@@ -1268,28 +1308,11 @@
 };
 
 &tdma {
-	pinctrl-names = "tdm_pins","tdm_gpio","switch_tdm_pins";
+	pinctrl-names = "tdm_pins";
 	pinctrl-0 = <&bt_pcm_gpio_x_pins
 		&tdm_d0_pins
 		&tdm_d1_pins
 		&tdma_clk_pins>;
-	pinctrl-1 = <&bt_gpio_x_pins>;
-	pinctrl-2 = <&tdm_d6_pins>;
-	clocks = <&clkaudio CLKID_AUDIO_MCLK_A
-				&clkc CLKID_HIFI_PLL
-				&clkc CLKID_HIFI1_PLL
-				&clkaudio CLKID_AUDIO_MCLK_B>;
-	clock-names = "mclk", "clk_srcpll", "clk_src_cd", "switch_mclk";
-	switch_clk_sel = <1>;
-	dynamic_format = <1>;
-	/*
-	 * 0: tdmout_a;
-	 * 1: tdmout_b;
-	 * 2: tdmout_c;
-	 * 3: spdifout;
-	 * 4: spdifout_b;
-	 */
-	samesource_sel = <3>;
 };
 
 &pinctrl_audio {
@@ -1316,16 +1339,16 @@
 };
 
 //&tdmc {
-	//pinctrl-names = "tdm_pins";
-	//pinctrl-0 = <&i2s_gpio_d_pins_1
-		//&tdm_d3_pins
-		//&tdmc_clk_pins>;
+//	pinctrl-names = "tdm_pins";
+//	pinctrl-0 = <&i2s_gpio_d_pins_1
+//		&tdm_d3_pins
+//		&tdmc_clk_pins>;
 //};
 
 //&spdifa {
-		//pinctrl-names = "spdif_pins", "spdif_pins_mute";
-		//pinctrl-0 = <&spdif_out_a_h4_pins>;
-		//pinctrl-1 = <&spdif_out_a_h4_mute_pins>;
+//		pinctrl-names = "spdif_pins", "spdif_pins_mute";
+//		pinctrl-0 = <&spdif_out_a_h4_pins>;
+//		pinctrl-1 = <&spdif_out_a_h4_mute_pins>;
 //};
 
 &typec_mux {
@@ -1337,6 +1360,10 @@
 		usbdp_phy0_mux: endpoint@0 {
 			reg = <0>;
 			remote-endpoint = <&usbc0_mux>;
+		};
+		usbdp_phy0_muxa: endpoint@1 {
+			reg = <1>;
+			remote-endpoint = <&usbca0_mux>;
 		};
 	};
 };
@@ -1379,6 +1406,10 @@
 		usb3_0_role_switch: endpoint@0 {
 			reg = <0>;
 			remote-endpoint = <&usbc0_role_sw>;
+		};
+		usb3_0_role_switcha: endpoint@1 {
+			reg = <1>;
+			remote-endpoint = <&usbca0_role_sw>;
 		};
 	};
 };
@@ -1605,7 +1636,7 @@
 };
 
 &chosen {
-	bootargs = "usbcore.autosuspend=-1 arm64.nomte";
+	bootargs = "usbcore.autosuspend=-1 arm64.nomte swiotlb=noforce";
 };
 
 &saradc {
@@ -1700,7 +1731,7 @@
 &drm_vpu {
 	status = "okay";
 	logo_addr = "0x7f800000";
-	/*osd_occupied_index = <1>;*/
+	osd_occupied_index = <1>;
 
 	connectors_dev: port@1 {
 		drm_to_lcd0: endpoint@1 {
@@ -1721,8 +1752,7 @@
 &drm_subsystem {
 	status = "okay";
 	fbdev_sizes = <1280 720 1280 1440 32>;
-	/*vpu_block_select = <&vpu_blocks_path4>;*/
-	crtc_masks = <3 3 1>; /*for encoder: 0:hdmi 1:lcd 2:cvbs*/
+	vpu_block_select = <&vpu_blocks_path4>;
 };
 
 &amhdmitx {
@@ -1746,14 +1776,14 @@
 };
 
 &vout2{
-	status = "okay";
+	status = "disabled";
 };
 
 &dptx {
 	status = "disabled";
 	pxp_mode = <0>;
-	enc_idx = <0>;
-	clk_source_idx = <0>;
+	enc_idx = <1>;
+	clk_source_idx = <1>;
 };
 
 &dptx_core {
@@ -1880,6 +1910,7 @@
 			&tdm_d2_pins
 			&tdm_d3_pins
 			&tdm_d5_pins
+			&tdm_d6_pins
 			&tdmb_clk_pins>;
 	pinctrl-1 = <&tdmout_b_gpio>;
 };
@@ -1895,13 +1926,4 @@
 			"spdif_pins_mute";
 		pinctrl-0 = <&spdifout_a>;
 		pinctrl-1 = <&spdifout_a_mute>;
-		/*
-		 * 0: tdmout_a;
-		 * 1: tdmout_b;
-		 * 2: tdmout_c;
-		 * 3: spdifout;
-		 * 4: spdifout_b;
-		 * 5: earc;
-		 */
-		samesource_sel = <5>;
 };

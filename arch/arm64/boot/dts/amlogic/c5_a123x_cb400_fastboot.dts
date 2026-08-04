@@ -166,11 +166,9 @@
 		autocap_reserved:linux,autocap_reserved {
 			compatible = "amlogic, aml_autocap_memory";
 			status = "okay";
-			reg = <0x0 0x010E00000 0x0 0x4600000>;
+			reg = <0x0 0x012000000 0x0 0x1400000>;
 			fastboot_buf_addr = <0x20A00000>;
 			fastboot_buf_size = <0x6400000>;
-			venc_bsb_addr = <0x13600000 0x14000000 0x14A00000>;
-			venc_bsb_size = <0xA00000 0xA00000 0xA00000>;
 		};
 
 		pmz_cma_a1_reserved:anonymous {
@@ -178,7 +176,7 @@
 			//reusable;
 			no-map;
 			alignment = <0x0 0x100000>;
-			reg = <0x0 0x015400000 0x0 0x4800000>;
+			reg = <0x0 0x016600000 0x0 0x4800000>;
 			status = "okay";
 		};
 

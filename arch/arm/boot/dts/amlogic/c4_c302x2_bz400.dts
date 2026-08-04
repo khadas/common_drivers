@@ -117,11 +117,9 @@
 		autocap_reserved:linux,autocap_reserved {
 			compatible = "amlogic, aml_autocap_memory";
 			status = "disabled";
-			reg = <0x3E00000 0x4600000>;
+			reg = <0x3E00000 0x1400000>;
 			fastboot_buf_size = <0x4000000>;
 			fastboot_buf_addr = <0x0B700000>;
-			venc_bsb_addr = <0x6600000 0x7000000 0x7A00000>;
-			venc_bsb_size = <0xA00000 0xA00000 0xA00000>;
 		};
 
 		dsp_fw_reserved:linux,dsp_fw {

@@ -612,6 +612,44 @@ error:
 	return -1;
 }
 
+/* GE2D is a physical-address DMA engine without an IOMMU: callers program
+ * a single base address and the hardware reads/writes linearly from there.
+ * A dma-buf backed by scattered pages (system / system-uncached heaps) must
+ * therefore be rejected -- taking just the first segment's address would
+ * make GE2D read from, or worse write over, unrelated physical memory.
+ *
+ * Returns the length in bytes of the physically-contiguous run that starts
+ * at the first segment. The walk stops at the first discontinuity,
+ * zero-length segment or arithmetic overflow, so the caller can verify the
+ * contiguous run covers the whole buffer the hardware will access.
+ */
+static size_t ge2d_sg_contiguous_size(struct sg_table *sgt)
+{
+	struct scatterlist *sg;
+	phys_addr_t expected;
+	size_t size = 0;
+	int i;
+
+	if (!sgt || !sgt->sgl)
+		return 0;
+
+	expected = sg_phys(sgt->sgl);
+	for_each_sg(sgt->sgl, sg, sgt->orig_nents, i) {
+		/* zero-length segments are malformed */
+		if (!sg->length)
+			break;
+		if (sg_phys(sg) != expected)
+			break;
+		/* guard phys_addr_t and size_t wrap-around */
+		if (expected + sg->length < expected ||
+		    sg->length > SIZE_MAX - size)
+			break;
+		expected += sg->length;
+		size += sg->length;
+	}
+	return size;
+}
+
 static int ge2d_dma_buffer_get_phys_internal(struct aml_dma_buffer *buffer,
 					     struct aml_dma_cfg *cfg,
 					     unsigned long *addr)
@@ -659,13 +697,28 @@ int ge2d_dma_buffer_get_phys(struct aml_dma_buffer *buffer,
 			ret = -2;
 			goto error;
 		}
-		if (cfg->sg) {
-			sg_table = cfg->sg;
-			page = sg_page(sg_table->sgl);
-			*addr = PFN_PHYS(page_to_pfn(page));
-			ret = 0;
+
+		/* ge2d_dma_buffer_map() should provide both sg_table and dma_buf */
+		if (!cfg->sg || !cfg->dbuf) {
+			ge2d_log_err("invalid dma buffer mapping, sg=%p dbuf=%p\n",
+				     cfg->sg, cfg->dbuf);
+			ge2d_dma_buffer_unmap(cfg);
+			ret = -EINVAL;
+			goto error;
 		}
+		sg_table = cfg->sg;
+		if (ge2d_sg_contiguous_size(sg_table) < cfg->dbuf->size) {
+			ge2d_log_err("reject non-contiguous dmabuf for ge2d, fd=%d orig_nents=%d size=%zu\n",
+				     cfg->fd, sg_table->orig_nents,
+				     cfg->dbuf->size);
+			ge2d_dma_buffer_unmap(cfg);
+			ret = -EINVAL;
+			goto error;
+		}
+		page = sg_page(sg_table->sgl);
+		*addr = PFN_PHYS(page_to_pfn(page));
 		ge2d_dma_buffer_unmap(cfg);
+		ret = 0;
 	}
 	return ret;
 error:

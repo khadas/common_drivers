@@ -13825,8 +13825,7 @@ static bool is_vframe_changed
 			sizeof(struct vframe_pic_mode_s)))
 		return true;
 
-	if (glayer_info[layer_id].reverse != (reverse == 1 ? true : false) ||
-	    glayer_info[layer_id].proc_3d_type != process_3d_type)
+	if (glayer_info[layer_id].proc_3d_type != process_3d_type)
 		return true;
 	if (cur_vf && new_vf &&
 	    (((cur_vf->type & VIDTYPE_COMPRESS) &&

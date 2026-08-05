@@ -663,6 +663,7 @@ enum dec_fence_status_t {
 };
 
 #define VF_UD_MAX_SIZE 5120 /* 5K size */
+#define SEI_BUF_MAX_SIZE (2 * 12 * 1024)
 #define UD_MAGIC_CODE 0x55445020 /* UDP */
 #define is_ud_param_valid(ud) ((ud.magic_code) == UD_MAGIC_CODE)
 

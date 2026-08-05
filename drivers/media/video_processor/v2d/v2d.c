@@ -373,6 +373,12 @@ static void v2d_free_fd_private(void *arg)
 			}
 		}
 		kfree(vf->composer_info);
+		if (data->sei_buf) {
+			vfree(data->sei_buf);
+			data->sei_buf = NULL;
+		}
+		memset(data, 0, sizeof(struct file_private_data));
+		vfree(arg);
 	}
 }
 
@@ -2772,6 +2778,8 @@ static void v2d_do_file_task(struct v2d_dev *dev)
 	int ret = 0;
 	int data_index;
 	u32 zd1, zd2;
+	char *sei_buf;
+	u32 sei_buf_size;
 
 	if (!dev) {
 		pr_info("%s: invalid param.\n", __func__);
@@ -2945,7 +2953,6 @@ static void v2d_do_file_task(struct v2d_dev *dev)
 	}
 
 	dev->last_frames = *received_frames;
-	frames_put_file(dev, received_frames);
 	end_time = ktime_to_ns(ktime_get());
 	cost_time = end_time - start_time;
 	v2d_print(dev->index, PRINT_PERFORMANCE,
@@ -2986,6 +2993,41 @@ static void v2d_do_file_task(struct v2d_dev *dev)
 		output_vf->source_type = input_vf->source_type;
 		output_vf->frame_index = input_vf->frame_index;
 
+		if (input_vf->src_fmt.sei_magic_code == SEI_MAGIC_CODE) {
+			v2d_print(dev->index, PRINT_OTHER, "%s: has sei buf.\n", __func__);
+			sei_buf = (char *)get_sei_from_src_fmt(input_vf, &sei_buf_size);
+			if (sei_buf && sei_buf_size > 0 &&
+			    sei_buf_size <= SEI_BUF_MAX_SIZE && private_data) {
+				if (!private_data->sei_buf)
+					private_data->sei_buf = vmalloc(SEI_BUF_MAX_SIZE);
+
+				if (private_data->sei_buf) {
+					memcpy(private_data->sei_buf,
+						sei_buf,
+						sei_buf_size);
+					output_vf->src_fmt.sei_ptr = private_data->sei_buf;
+					output_vf->src_fmt.sei_size = sei_buf_size;
+					v2d_print(dev->index, PRINT_OTHER,
+						"src_sei=%px, new_sei=%px, size=%d\n",
+						sei_buf, private_data->sei_buf, sei_buf_size);
+				} else {
+					v2d_print(dev->index, PRINT_ERROR,
+						"alloc private_data sei_buf failed.\n");
+					output_vf->src_fmt.sei_ptr = NULL;
+					output_vf->src_fmt.sei_size = 0;
+					output_vf->src_fmt.sei_magic_code = 0;
+				}
+			} else {
+				v2d_print(dev->index, PRINT_ERROR,
+					"%s: invalid sei: buf=%px size=%u (max=%u), priv=%px\n",
+					__func__, sei_buf, sei_buf_size,
+					SEI_BUF_MAX_SIZE, private_data);
+				output_vf->src_fmt.sei_ptr = NULL;
+				output_vf->src_fmt.sei_size = 0;
+				output_vf->src_fmt.sei_magic_code = 0;
+			}
+		}
+
 		if (input_vf->flag & VFRAME_FLAG_PC_MODE)
 			output_vf->flag |= VFRAME_FLAG_PC_MODE;
 		if (input_vf->flag & VFRAME_FLAG_GAME_MODE)
@@ -3021,6 +3063,7 @@ static void v2d_do_file_task(struct v2d_dev *dev)
 	if (!kfifo_put(&dev->display_q, display_data))
 		v2d_print(dev->index, PRINT_ERROR, "display_q is full\n");
 
+	frames_put_file(dev, received_frames);
 	v2d_timeline_increase(dev, 1);
 	v2d_print(dev->index, PRINT_PERFORMANCE,
 		 "composer done, dmabuf=%px dst_addr:%lx\n",

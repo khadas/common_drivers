@@ -30,6 +30,14 @@ static int meson_u2phy_a9_set_pll(struct amlogic_usb_v2 *mphy)
 	int plldone_i;
 	u32 val;
 
+	val = readl(pll_cfg + 0x4);
+	/* usb2_pll_clk_ref_sel 1'b0 -> 1'b1.
+	 * VDDEE power bad when VDDNPU is in highload(VDDEE & VDDNPU are combined).
+	 * Switch power source from VDDEE to VDD1V8 to improve eye diagram jitter.
+	 */
+	val |= BIT(22);
+	writel(val, pll_cfg + 0x4);
+
 	while (retry--) {
 		/* assert usb_mppll_rst and usb_lock_rst */
 #define USB2_MPLL_EN_CTRL	BIT(27)

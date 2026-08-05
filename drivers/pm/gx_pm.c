@@ -32,6 +32,7 @@
 #include <dt-bindings/power/meson-pm.h>
 #include <linux/kdebug.h>
 #include <linux/panic_notifier.h>
+#include <linux/reboot.h>
 #include "main.h"
 
 static u32 deep_mode;
@@ -942,8 +943,6 @@ static void gx_pm_syscore_shutdown(void)
 		}
 		writel_relaxed(val, exit_reg);
 	}
-
-	set_deep_mode();
 }
 
 static void gx_pm_syscore_resume(void)
@@ -963,6 +962,26 @@ static int __init gx_pm_init_ops(void)
 	register_syscore_ops(&gx_pm_syscore_ops);
 	return 0;
 }
+
+static int do_aml_reboot_notifier(struct notifier_block *nb,
+	unsigned long event, void *ptr)
+{
+	switch (event) {
+	case SYS_HALT:
+		break;
+	case SYS_POWER_OFF:
+		set_deep_mode();
+		break;
+	case SYS_RESTART:
+		break;
+	}
+
+	return NOTIFY_DONE;
+}
+
+static struct notifier_block aml_reboot_notifier = {
+	.notifier_call = do_aml_reboot_notifier,
+};
 
 static int meson_pm_probe(struct platform_device *pdev)
 {
@@ -1034,6 +1053,11 @@ static int meson_pm_probe(struct platform_device *pdev)
 	/* Register a call for panic conditions. */
 	err = atomic_notifier_chain_register(&panic_notifier_list,
 					     &panic_notifier);
+	if (err != 0)
+		return err;
+
+	/* Register a reboot_notifier*/
+	err = register_reboot_notifier(&aml_reboot_notifier);
 	if (err != 0)
 		return err;
 

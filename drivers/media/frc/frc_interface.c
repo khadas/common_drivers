@@ -210,7 +210,7 @@ int frc_get_video_latency(void)
 
 	frm_rate = devp->in_sts.frc_vf_rate;
 	if (!frm_rate)
-		return 0;
+		return devp->frc_sts.auto_ctrl == 1 ? 50 : 0;
 
 	if (vinfo->sync_duration_den != 0)
 		vout_hz = vinfo->sync_duration_num / vinfo->sync_duration_den;

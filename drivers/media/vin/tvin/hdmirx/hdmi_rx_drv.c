@@ -618,7 +618,7 @@ int hdmirx_dec_open(struct tvin_frontend_s *fe, enum tvin_port_e port,
 	if (port_type == TVIN_PORT_MAIN &&
 		port_idx < rx_info.port_num) {
 		if (rx_info.chip_id >= CHIP_ID_T3X)
-			hdmirx_open_main_port_t3x(port_idx);
+			hdmirx_open_main_port_fast(port_idx);
 		else
 			hdmirx_open_main_port(port_idx);
 	} else if (port_type == TVIN_PORT_SUB) {
@@ -694,7 +694,7 @@ void hdmirx_dec_close(struct tvin_frontend_s *fe, enum tvin_port_type_e port_typ
 		return;
 
 	if (rx_info.chip_id >= CHIP_ID_T3X)
-		hdmirx_close_port_t3x(port);
+		hdmirx_close_port_fast(port);
 	else
 		hdmirx_close_port(port);
 	if (rx_info.chip_id == CHIP_ID_T6X && ee_voltage_en)

@@ -9,13 +9,16 @@
  * Meson PM is used to unify the standby mode definitions across different stages.
  * The userspace can set the required standby mode through DTS or node configuration.
  * It is a 32-bit value, defined as follows:
- *  +--------+----------------------------+-------------+
- *  | 31:30  |          29:2             |    1:0      |
- *  |Version |         Reserved          |  DDR mode   |
- *  +--------+----------------------------+-------------+
+ *  +--------+--------+-------+-------+-------------+
+ *  | 31:30  | 29:4   |   3   |   2   |    1:0      |
+ *  |Version |Reserved|EE_PWR |NO_32K |   DDR mode  |
+ *  |        |        |_DN    |       |             |
+ *  +--------+--------+-------+-------+-------------+
  *
  * - Version   : Bit 31~30, used for versioning (must increment on changes)
- * - Reserved  : Bit 29~2, reserved for future use
+ * - Reserved  : Bit 29~4, reserved for future use
+ * - EE_PWR_DN : Bit 3, EE power down control
+ * - NO_32K    : Bit 2, 32K clock control
  * - DDR mode  : Bit 1~0, specifies the DDR low-power mode
  *
  * Note: All stages share this same definition. Whenever the content is added or removed,
@@ -23,12 +26,12 @@
  */
 
 /* [0 1 2 3] It must be updated when the content changes. */
-#define VERSION_PM_VERSION		2
+#define VERSION_PM_VERSION		3
 
 #define DDR_IDX		0
 #define DDR_MASK	0x3
-#define SENSOR_IDX	2
-#define SENSOR_MASK	0x1
+#define NO_32K_IDX	2
+#define NO_32K_MASK	0x1
 #define EE_PWR_DN_IDX	3
 #define EE_PWR_DN_MASK	0x1
 #define VERSION_IDX	30
@@ -42,8 +45,8 @@
 #define EE_PWR_DN_OFF	_OFF_
 #define EE_PWR_DN_ON	_ON_
 
-#define SENSOR_OFF	_OFF_
-#define SENSOR_ON	_ON_
+#define NO_32K_OFF	_OFF_
+#define NO_32K_ON	_ON_
 
 #define _PM_VERSION	((VERSION_PM_VERSION & VERSION_MASK) << VERSION_IDX)
 #define GET_MODULE_VAL(m, v)	(((v) >> (m##_IDX)) & (m##_MASK))
@@ -57,12 +60,12 @@
 #define IS_SAME_PM_VERSION(v)	(GET_MODULE_VAL(VERSION, v) == VERSION_PM_VERSION)
 
 #define SYSTEM_SUSPEND_NORMAL	(DEFINE(DDR, SELFREFRESH) | \
-		DEFINE(SENSOR, OFF) | \
+		DEFINE(NO_32K, OFF) | \
 		DEFINE(EE_PWR_DN, OFF))
 #define SYSTEM_SUSPEND_EE_PWR_DOWN	(DEFINE(DDR, SELFREFRESH) | \
-		DEFINE(SENSOR, OFF) | \
+		DEFINE(NO_32K, OFF) | \
 		DEFINE(EE_PWR_DN, ON))
-#define SYSTEM_SED	(DEFINE(DDR, ASR) | DEFINE(SENSOR, OFF))
+#define SYSTEM_SED	(DEFINE(DDR, ASR) | DEFINE(NO_32K, OFF))
 #define SYSTEM_COLD_BOOT	(0x00 | _PM_VERSION)
 
 #endif

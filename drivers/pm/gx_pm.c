@@ -617,12 +617,34 @@ static int suspend_ctrl_store(void *data, const char *buf, size_t count)
 
 static int suspend_ctrl_show(void *data, char *buf)
 {
+	unsigned int no_32k, ee_pwr_dn;
+	int len;
+
 	(void)data;
 
 	if (!deep_mode_init_done)
 		return 0;
 
-	return scnprintf(buf, PAGE_SIZE, "SUSPEND MODE=0x%x\n", deep_mode);
+	no_32k = GET_MODULE_VAL(NO_32K, deep_mode);
+	ee_pwr_dn = GET_MODULE_VAL(EE_PWR_DN, deep_mode);
+
+	len = scnprintf(buf, PAGE_SIZE, "SUSPEND MODE=0x%x\n", deep_mode);
+	len += scnprintf(buf + len, PAGE_SIZE - len, "NO_32K=%s\n",
+			 no_32k ? "ON" : "OFF");
+	len += scnprintf(buf + len, PAGE_SIZE - len, "EE_PWR_DN=%s\n",
+			 ee_pwr_dn ? "ON" : "OFF");
+	len += scnprintf(buf + len, PAGE_SIZE - len,
+			 "\nUsage: echo \"DEEPCTRL <val>\" > suspend_mode\n");
+	len += scnprintf(buf + len, PAGE_SIZE - len,
+			 "  bit[1:0] DDR mode: 0=NORMAL 1=SelfRefresh\n");
+	len += scnprintf(buf + len, PAGE_SIZE - len,
+			 "  bit[2]   NO_32K  : 0=OFF 1=ON\n");
+	len += scnprintf(buf + len, PAGE_SIZE - len,
+			 "  bit[3]   EE_PWR_DN: 0=OFF 1=ON\n");
+	len += scnprintf(buf + len, PAGE_SIZE - len,
+			 "  e.g. echo \"DEEPCTRL 0x0e\" (DDR=SelfRefresh, NO_32K=ON, EE_PWR_DN=ON)\n");
+
+	return len;
 }
 
 static inline int deep_mode_init(struct platform_device *pdev)

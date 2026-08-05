@@ -306,7 +306,7 @@ ddk_module(
         "AW_HAVE_DP",
         "AW_HAVE_PD",
         "MESON_AW",
-        "DEBUG",
+        #"DEBUG",
     ],
     linux_includes = [
         # tell define_trace.h where to find the typec-aw35615 trace header

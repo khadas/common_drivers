@@ -2,7 +2,7 @@
 /*
  * Copyright (c) 2025 Amlogic, Inc. All rights reserved.
  */
-
+#define DEBUG
 #include <linux/gpio/consumer.h>
 #include <linux/i2c.h>
 #include <linux/delay.h>

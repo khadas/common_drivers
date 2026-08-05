@@ -357,6 +357,333 @@ void cfg_dpss_afbcd_mult(u32 module_sel, u32 hold_line_num,
 		);
 }				//cfg_dpss_afbcd_mult
 
+void cfg_vfcd_fmtup_slice(u32 cmpr_sel, u32 regs_ofst, u32 frm_hsize,
+	u32 frm_vsize, u32 fmt_mode, u32 hfmt_en,
+	u32 vfmt_en, u32 hfmt_mode, u32 vfmt_mode,
+	u32 horz_skip_y, u32 vert_skip_y, u32 horz_skip_uv,
+	u32 vert_skip_uv, u32 rev_mode_h, u32 rev_mode_v, u32 out_horz_bgn,
+	u32 out_vert_bgn, u32 out_horz_end, u32 out_vert_end,
+	u32 slc_num, u32 slc_idx,
+	u32 pad_en, u32 pad_hmode, u32 pad_vmode, u32 hz_ini_phase,
+	u32 vt_ini_phase, u32 hz_rpt_fst0_en, u32 vt_rpt_fst0_en,
+	u32 hsize_y_last_slc)
+{
+	u32 cu_hdw = cmpr_sel == 2 ? 4 : cmpr_sel == 1 ? 5 : 0;
+	u32 cu_vdw = 2;
+	u32 vt_yc_ratio;
+	u32 hz_yc_ratio;
+	u32 cvfmt_h;
+	u32 chfmt_w;
+	u32 vfmt_w;
+
+	u32 win_yout_hsize, win_uvout_hsize; //@0801
+	u32 mif_algblk_bgn_h = (out_horz_bgn >> cu_hdw) << cu_hdw;
+	u32 mif_algblk_bgn_v = (out_vert_bgn >> cu_vdw) << cu_vdw;
+	u32 mif_algblk_end_h = ((out_horz_end >> cu_hdw) << cu_hdw) + ((1 << cu_hdw) - 1);
+	u32 mif_algblk_end_v = ((out_vert_end >> cu_vdw) << cu_vdw) + ((1 << cu_vdw) - 1);
+
+	u32 out_end_dif_h = out_horz_end - out_horz_bgn;
+	u32 out_end_dif_v = out_vert_end - out_vert_bgn;
+
+	u32 dec_pixel_bgn_h = (out_horz_bgn & ((1 << cu_hdw) - 1));
+	u32 dec_pixel_bgn_v = (out_vert_bgn & ((1 << cu_vdw) - 1));
+	u32 dec_pixel_end_h = (dec_pixel_bgn_h + out_end_dif_h);
+	u32 dec_pixel_end_v = (dec_pixel_bgn_v + out_end_dif_v);
+
+	u32 dos_pad_en = 0, pad_en_sel = 0, pad_rpt_mode = 0;
+	u32 lft_pad_num = 0, rgt_pad_num = 0;
+
+	dec_pixel_bgn_h =
+		rev_mode_h ? mif_algblk_end_h - dec_pixel_end_h : dec_pixel_bgn_h;
+	dec_pixel_bgn_v =
+		rev_mode_v ? mif_algblk_end_v - dec_pixel_end_v : dec_pixel_bgn_v;
+	dec_pixel_end_h =
+		rev_mode_h ? mif_algblk_end_h - dec_pixel_bgn_h : dec_pixel_end_h;
+	dec_pixel_end_v =
+		rev_mode_v ? mif_algblk_end_v - dec_pixel_bgn_v : dec_pixel_end_v;
+
+	u32 fmt_size_h = mif_algblk_end_h - mif_algblk_bgn_h + 1;
+	u32 fmt_size_v = mif_algblk_end_v - mif_algblk_bgn_v + 1;
+
+	fmt_size_h = horz_skip_y != 0 ? (fmt_size_h >> 1) : fmt_size_h;
+	fmt_size_v = vert_skip_y != 0 ? (fmt_size_v >> 1) : fmt_size_v;
+
+	//dbg_h2("===fmt_size_h = %0d\n",fmt_size_h );
+	//dbg_h2("===fmt_size_v = %0d\n",fmt_size_v );
+
+	if (fmt_mode == 2) {	//420
+		if (vert_skip_uv == 0 && vert_skip_y == 0)
+			vt_yc_ratio = 2;
+		else if (vert_skip_uv == 0 && vert_skip_y != 0)
+			vt_yc_ratio = 1;
+		else if (vert_skip_uv != 0 && vert_skip_y != 0)
+			vt_yc_ratio = 2;
+		else
+			vt_yc_ratio = 0;	//cfg_error
+	} else {		//422 or 444
+		if (vert_skip_uv == 0 && vert_skip_y == 0)
+			vt_yc_ratio = 1;
+		else if (vert_skip_uv != 0 && vert_skip_y != 0)
+			vt_yc_ratio = 1;
+		else if (vert_skip_uv != 0 && vert_skip_y == 0)
+			vt_yc_ratio = 2;
+		else
+			vt_yc_ratio = 0;	//cfg_error
+	}
+
+	if (fmt_mode != 0) {	//420 or 422
+		if (horz_skip_uv == 0 && horz_skip_y == 0)
+			hz_yc_ratio = 2;
+		else if (horz_skip_uv == 0 && horz_skip_y != 0)
+			hz_yc_ratio = 1;
+		else if (horz_skip_uv != 0 && horz_skip_y != 0)
+			hz_yc_ratio = 2;
+		else
+			hz_yc_ratio = 0;	//cfg_error
+
+	} else {		//444
+		if (horz_skip_uv == 0 && horz_skip_y == 0)
+			hz_yc_ratio = 1;
+		else if (horz_skip_uv != 0 && horz_skip_y != 0)
+			hz_yc_ratio = 1;
+		else if (horz_skip_uv != 0 && horz_skip_y == 0)
+			hz_yc_ratio = 2;
+		else
+			hz_yc_ratio = 0;	//cfg_error
+	}
+
+	//FMT_IN
+	cvfmt_h = vt_yc_ratio == 0 ? 0 : (fmt_size_v >> (vt_yc_ratio - 1));
+	vfmt_w = hz_yc_ratio == 0 ? 0 : (fmt_size_h >> (hz_yc_ratio - 1));
+	//FMT_OUT
+	chfmt_w = hfmt_en ? vfmt_w * 2 : vfmt_w;	//fmt_out
+
+	//dbg_h2("===cvfmt_h = %0d\n",cvfmt_h );
+	//dbg_h2("===cvfmt_w = %0d\n",vfmt_w  );
+	//dbg_h2("===chfmt_w = %0d\n",chfmt_w );
+
+	//u32 vt_phase_step = (16 >> vt_yc_ratio);
+	u32 vt_phase_step = 8;
+
+	dos_pad_en = (cmpr_sel == 1) & (frm_hsize % 32 != 0) & (hfmt_en == 1) &
+			(out_horz_end >= (frm_hsize - 1)) &
+			(slc_idx == (slc_num - 1)) &&
+			(hfmt_en == 1);
+	if (dos_pad_en) {
+		if (dpss_afbc_policy == 1) {//rpt
+			hfmt_mode = 1;
+		} else if (dpss_afbc_policy == 2) {//pad+cut
+			lft_pad_num = (dos_pad_en & (rev_mode_h == 1)) ? 2 : 0;
+			rgt_pad_num = (dos_pad_en & (rev_mode_h == 0)) ? 1 : 0;
+			pad_en_sel = dos_pad_en ? 1 : pad_en;
+			pad_rpt_mode = dos_pad_en ? 1 : 0;
+			w_reg_bit(regs_ofst + VFCD_AFBC_VD_CFMT_H,
+				dos_pad_en, 18, 1);
+		}
+	}
+	dbg_h2("%s:%d.%d,%d.%d,%d.%d,%d", __func__, dos_pad_en,
+		slc_idx, slc_num, hfmt_en, out_horz_end, frm_hsize, cmpr_sel);
+	wr_vc((regs_ofst + VFCD_AFBC_VD_CFMT_CTRL), (hfmt_mode << 28) |
+		(hz_ini_phase << 24) |	//hz ini phase
+		(hz_rpt_fst0_en << 23) |	//repeat p0 enable
+		((hz_yc_ratio - 1) << 21) |	//hz yc ratio
+		(hfmt_en << 20) |	//hz enable
+		(vfmt_mode << 19) |	//cvfmt_always_en
+		(0 << 18) |	//cvfmt_rpt_lst_line_disable
+		(1 << 17) |	//nrpt_phase0 enable
+		(vt_rpt_fst0_en << 16) |	//repeat l0 enable
+		(0 << 12) |	//skip line num
+		(vt_ini_phase << 8) |	//vt ini phase
+		(vt_phase_step << 1) |	//vt phase step (3.4)
+		(vfmt_en << 0)	//vt enable
+		);
+
+	if (slc_idx == 0) {
+		wr_vc((regs_ofst + VFCD_AFBC_VD_CFMT_W),
+			(chfmt_w << 16) | //hz format width
+			(vfmt_w << 0));	//vt format width
+		wr_vc((regs_ofst + VFCD_POST_LUMA_SIZE),
+			(fmt_size_h & 0x1fff) << 16 |
+			(fmt_size_v & 0x1fff));
+		w_reg_bit_vc((regs_ofst + VFCD_AFBC_VD_CFMT_H),
+			cvfmt_h & 0x1fff, 0, 13);
+	} else if (slc_idx == 1) {
+		wr_vc((regs_ofst + VFCD_POST_VFMT_SLC1_SIZE),
+			(chfmt_w << 16) | //hz format width
+			(vfmt_w << 0));	//vt format width
+		wr_vc((regs_ofst + VFCD_POST_LUMA_SLC1_SIZE),
+			(fmt_size_h & 0x1fff) << 16 |
+			(fmt_size_v & 0x1fff));
+	} else if (slc_idx == 2) {
+		wr_vc((regs_ofst + VFCD_POST_VFMT_SLC2_SIZE),
+			(chfmt_w << 16) | //hz format width
+			(vfmt_w << 0));	//vt format width
+		wr_vc((regs_ofst + VFCD_POST_LUMA_SLC2_SIZE),
+			(fmt_size_h & 0x1fff) << 16 |
+			(fmt_size_v & 0x1fff));
+	} else if (slc_idx == 3) {
+		wr_vc((regs_ofst + VFCD_POST_VFMT_SLC3_SIZE),
+			(chfmt_w << 16) | //hz format width
+			(vfmt_w << 0));	//vt format width
+		wr_vc((regs_ofst + VFCD_POST_LUMA_SLC3_SIZE),
+			(fmt_size_h & 0x1fff) << 16 |
+			(fmt_size_v & 0x1fff));
+	}
+
+	vt_yc_ratio = vfmt_en ? vt_yc_ratio / 2 : vt_yc_ratio;
+	hz_yc_ratio = hfmt_en ? hz_yc_ratio / 2 : hz_yc_ratio;
+	//dbg_h2("===vt_yc_ratio= %0x\n",vt_yc_ratio );
+	//dbg_h2("===hz_yc_ratio= %0x\n",hz_yc_ratio );
+	//dbg_h2("===hfmt_en    = %0x\n",hfmt_en   );
+	//dbg_h2("===vfmt_en    = %0x\n",vfmt_en   );
+	//dbg_h2("===horz_skip_y = %0x\n",horz_skip_y );
+	//dbg_h2("===vert_skip_y = %0x\n",vert_skip_y );
+	//dbg_h2("===horz_skip_uv= %0x\n",horz_skip_uv);
+	//dbg_h2("===vert_skip_uv= %0x\n",vert_skip_uv);
+
+	dec_pixel_bgn_h = horz_skip_y ? dec_pixel_bgn_h >> 1 : dec_pixel_bgn_h + lft_pad_num;
+	dec_pixel_bgn_v = vert_skip_y ? dec_pixel_bgn_v >> 1 : dec_pixel_bgn_v;
+	dec_pixel_end_h = horz_skip_y ? dec_pixel_end_h >> 1 : dec_pixel_end_h - rgt_pad_num;
+	dec_pixel_end_v = vert_skip_y ? dec_pixel_end_v >> 1 : dec_pixel_end_v;
+
+	u32 dec_pixel_uv_bgn_h =
+		hz_yc_ratio == 2 ? dec_pixel_bgn_h >> 1 : dec_pixel_bgn_h;
+	u32 dec_pixel_uv_bgn_v =
+		vt_yc_ratio == 2 ? dec_pixel_bgn_v >> 1 : dec_pixel_bgn_v;
+	u32 dec_pixel_uv_end_h =
+		hz_yc_ratio == 2 ? dec_pixel_end_h >> 1 : dec_pixel_end_h;
+	u32 dec_pixel_uv_end_v =
+		vt_yc_ratio == 2 ? dec_pixel_end_v >> 1 : dec_pixel_end_v;
+	if (dpss_afbc_policy == 1) {//default
+		win_yout_hsize = horz_skip_y ? hsize_y_last_slc >> 1 : hsize_y_last_slc; //@0801
+		win_uvout_hsize =
+			vt_yc_ratio == 2 ? win_yout_hsize >> 1 : win_yout_hsize;
+	} else {//pad+cut
+		win_uvout_hsize = dec_pixel_uv_end_h - dec_pixel_uv_bgn_h + 1;
+		win_yout_hsize = dec_pixel_end_h - dec_pixel_bgn_h + 1;
+	}
+
+	if (slc_idx == 0) {
+		wr_vc((regs_ofst + VFCD_POST_LUMA_WIN_H),
+			dec_pixel_bgn_h << 16 | dec_pixel_end_h);
+		wr_vc((regs_ofst + VFCD_POST_CHRM_WIN_H),
+			dec_pixel_uv_bgn_h << 16 | dec_pixel_uv_end_h);
+		wr_vc((regs_ofst + VFCD_POST_LUMA_WIN_V),
+			dec_pixel_bgn_v << 16 | dec_pixel_end_v);
+		wr_vc((regs_ofst + VFCD_POST_CHRM_WIN_V),
+			dec_pixel_uv_bgn_v << 16 | dec_pixel_uv_end_v);
+	} else if (slc_idx == 1) {
+		wr_vc((regs_ofst + VFCD_POST_LUMA_SLC1_WIN_H),
+			dec_pixel_bgn_h << 16 | dec_pixel_end_h);
+		wr_vc((regs_ofst + VFCD_POST_CHRM_SLC1_WIN_H),
+			dec_pixel_uv_bgn_h << 16 | dec_pixel_uv_end_h);
+	} else if (slc_idx == 2) {
+		wr_vc((regs_ofst + VFCD_POST_LUMA_SLC2_WIN_H),
+			dec_pixel_bgn_h << 16 | dec_pixel_end_h);
+		wr_vc((regs_ofst + VFCD_POST_CHRM_SLC2_WIN_H),
+			dec_pixel_uv_bgn_h << 16 | dec_pixel_uv_end_h);
+	} else if (slc_idx == 3) {
+		wr_vc((regs_ofst + VFCD_POST_LUMA_SLC3_WIN_H),
+			dec_pixel_bgn_h << 16 | dec_pixel_end_h);
+		wr_vc((regs_ofst + VFCD_POST_CHRM_SLC3_WIN_H),
+			dec_pixel_uv_bgn_h << 16 | dec_pixel_uv_end_h);
+	}
+
+	u32 win_yout_vsize = dec_pixel_end_v - dec_pixel_bgn_v + 1;
+	u32 win_uvout_vsize = dec_pixel_uv_end_v - dec_pixel_uv_bgn_v + 1;
+	u32 ini_pad_yout_hsize = win_yout_hsize + lft_pad_num + rgt_pad_num;
+	u32 ini_pad_uvout_hsize = win_uvout_hsize + lft_pad_num + rgt_pad_num;
+	u32 ini_pad_yout_vsize = win_yout_vsize;
+	u32 ini_pad_uvout_vsize = win_uvout_vsize;
+
+	//u32 pad_en          = 0;
+	u32 pad_ydout_hofst = 0;
+	u32 pad_ydout_vofst = 0;
+	u32 pad_ydout_hsize =
+		pad_en ? (pad_hmode ==
+			0 ? (ini_pad_yout_hsize + 7) / 8 * 8 : (ini_pad_yout_hsize +
+			15) / 16 * 16) : win_yout_hsize;
+	u32 pad_ydout_vsize =
+		pad_en ? (pad_vmode ==
+			0 ? (ini_pad_yout_vsize + 7) / 8 * 8 :
+			(ini_pad_yout_vsize + 15) / 16 * 16) : win_yout_vsize;
+	u32 pad_cdout_hofst = 0;
+	u32 pad_cdout_vofst = 0;
+
+	u32 pad_cdout_hsize =
+		pad_en ? (pad_hmode ==
+			0 ? (ini_pad_uvout_hsize + 7) / 8 * 8 :
+			(ini_pad_uvout_hsize + 15) / 16 * 16) : win_uvout_hsize;
+	u32 pad_cdout_vsize =
+		pad_en ? (pad_vmode ==
+			0 ? (ini_pad_uvout_vsize + 7) / 8 * 8 :
+			(ini_pad_uvout_vsize + 15) / 16 * 16) : win_uvout_vsize;
+
+	pad_ydout_vsize = win_yout_vsize;//ary debug
+	pad_cdout_vsize = win_uvout_vsize;//ary debug
+	dbg_h2("pad_en=%d, pad_mode=%d pad_ydout_vsize =%d c-%d\n",
+		pad_en, pad_hmode, pad_ydout_vsize, pad_cdout_vsize);
+	dbg_h2("h pad: %d,%d\n", pad_ydout_hsize, pad_cdout_hsize);
+	dbg_h2("h size slc: %d,%d\n", hsize_y_last_slc, out_end_dif_h + 1);
+	dbg_h2("h win: %d,%d\n", win_yout_hsize, win_uvout_hsize);
+	u32 index = regs_ofst / (256 * 4);
+
+	if (dpss_dbg_0709 & C_BIT0) {
+		dbg_h2("vfcd index is%0x, pad_ydout_vsize=0x%x\n", index, pad_ydout_vsize);
+		if (dos_pad_en)//pad+cut/rpt
+			wr_vc((regs_ofst + VFCD_LUMA_PAD_SIZE), pad_rpt_mode << 30 |
+				pad_en << 29 | ((pad_ydout_vsize & 0x7ff) << 16) |
+				(pad_ydout_hsize & 0x7ff));
+		else
+			wr_vc((regs_ofst + VFCD_LUMA_PAD_SIZE),
+				pad_en << 29 | ((pad_ydout_vsize & 0x7ff) << 16) |
+				(pad_ydout_hsize & 0x7ff));
+		wr_vc((regs_ofst + VFCD_LUMA_PAD_OFST),
+			pad_ydout_vofst << 16 | pad_ydout_hofst);
+
+		wr_vc((regs_ofst + VFCD_CHRM_PAD_SIZE),
+			pad_cdout_vsize << 16 | pad_cdout_hsize);
+		wr_vc((regs_ofst + VFCD_CHRM_PAD_OFST),
+			pad_cdout_vofst << 16 | pad_cdout_hofst);
+	} else {
+		dbg_h2("disable vfcd_wr\n");
+	}
+	switch (index) {
+	case 0:
+		wr_vc((regs_ofst + VFCD_PAD_DUMY_DATA),
+			0 << 16 | (2048 & 0xfff));
+		break;		//12bit  {luma_data,chrm_data}
+	case 1:
+		wr_vc((regs_ofst + VFCD_PAD_DUMY_DATA),
+			0 << 16 | (512 & 0xfff));
+		break;		//10
+	case 2:
+		wr_vc((regs_ofst + VFCD_PAD_DUMY_DATA),
+			0 << 16 | (512 & 0xfff));
+		break;		//10
+	case 3:
+		wr_vc((regs_ofst + VFCD_PAD_DUMY_DATA),
+			0 << 16 | (512 & 0xfff));
+		break;		//10
+	case 4:
+		wr_vc((regs_ofst + VFCD_PAD_DUMY_DATA),
+			0 << 16 | (2048 & 0xfff));
+		break;		//12
+	case 5:
+		wr_vc((regs_ofst + VFCD_PAD_DUMY_DATA),
+			0 << 16 | (512 & 0xfff));
+		break;		//10
+	case 6:
+		wr_vc((regs_ofst + VFCD_PAD_DUMY_DATA),
+			0 << 16 | (2048 & 0xfff));
+		break;		//12
+	default:
+		wr_vc((regs_ofst + VFCD_PAD_DUMY_DATA),
+			0 << 16 | (2048 & 0xfff));
+		break;
+	}
+}
+
 void cfg_vfcd_fmtup(u32 cmpr_sel, u32 regs_ofst, u32 fmt_mode, u32 hfmt_en,
 	u32 vfmt_en, u32 hfmt_mode, u32 vfmt_mode,
 	u32 horz_skip_y, u32 vert_skip_y, u32 horz_skip_uv,
@@ -748,6 +1075,7 @@ void cfg_vfcd_dec(u32 index, struct VFCD_t *vfcd)
 	u32 cmpr_sel = vfcd->cmpr_sel;
 	u32 fmt444_out = vfcd->fmt444_out;
 	unsigned int last_h_size_y, idx_last;
+	u32 i;
 	struct frc_chip_st *pchip_st = dpss_get_frc_st();
 
 	dbg_h2("%s:[%d] fmt444_out = %d\n", __func__, index, fmt444_out);
@@ -970,19 +1298,36 @@ void cfg_vfcd_dec(u32 index, struct VFCD_t *vfcd)
 
 	idx_last = vfcd->slc_num - 1;
 	last_h_size_y = vfcd->win_end_h[idx_last] - vfcd->win_bgn_h[idx_last] + 1;
+	dbg_h2("%s:%d,%d", __func__, vfcd->slc_num, cmpr_sel);
 
 	if (cmpr_sel == 1) {	//afbc
 		cfg_dpss_afbcd(index, hfmt_en, vfmt_en, &vfcd->afbcd);
-		cfg_vfcd_fmtup(2, regs_ofst, fmt_mode, hfmt_en, vfmt_en, hfmt_mode, 0,
-			horz_skip_y, vert_skip_y, horz_skip_uv,
-			vert_skip_uv, rev_mode & 0x1, rev_mode & 0x2,
-			vfcd->win_bgn_h[0], vfcd->win_bgn_v[0],
-			vfcd->win_end_h[0], vfcd->win_end_v[0],
-			//0, 0,
-			vfcd->pad_en, vfcd->pad_hmode,
-			0,
-			0, 0, 0, 0,
-			last_h_size_y);
+		if (vfcd->slc_num >= 1 && dpss_afbc_policy) {
+			for (i = 0; i < vfcd->slc_num; i++) {
+				cfg_vfcd_fmtup_slice(cmpr_sel, regs_ofst, vfcd->src_hsize,
+					vfcd->src_vsize, fmt_mode, hfmt_en, vfmt_en, hfmt_mode, 0,
+					horz_skip_y, vert_skip_y, horz_skip_uv,
+					vert_skip_uv, rev_mode & 0x1, rev_mode & 0x2,
+					vfcd->win_bgn_h[i], vfcd->win_bgn_v[i],
+					vfcd->win_end_h[i], vfcd->win_end_v[i],
+					vfcd->slc_num, i,
+					0, 0,
+					0,
+					0, 0, 0, 0,
+					0);
+			}
+		} else {
+			cfg_vfcd_fmtup(2, regs_ofst, fmt_mode, hfmt_en, vfmt_en, hfmt_mode, 0,
+				horz_skip_y, vert_skip_y, horz_skip_uv,
+				vert_skip_uv, rev_mode & 0x1, rev_mode & 0x2,
+				vfcd->win_bgn_h[0], vfcd->win_bgn_v[0],
+				vfcd->win_end_h[0], vfcd->win_end_v[0],
+				//0, 0,
+				vfcd->pad_en, vfcd->pad_hmode,
+				0,
+				0, 0, 0, 0,
+				last_h_size_y);
+		}
 		dbg_h2("vfcd_afbc_cfg_done\n");
 	} else if (cmpr_sel == 2) {	//afrc
 		cfg_vfcd_afrcd(regs_ofst, &vfcd->afrcd);

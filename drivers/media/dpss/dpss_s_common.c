@@ -99,6 +99,9 @@ module_param_named(dpss_mem_support, dpss_mem_support, uint, 0664);
 unsigned int dpss_cfg_buf_num;
 module_param_named(dpss_cfg_buf_num, dpss_cfg_buf_num, uint, 0664);
 
+unsigned int dpss_afbc_policy = 0x1;
+module_param_named(dpss_afbc_policy, dpss_afbc_policy, uint, 0664);
+
 unsigned char dpss_cfg_num_in(unsigned int ch)
 {
 	if (ch)

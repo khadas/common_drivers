@@ -23,6 +23,7 @@
 #include <sound/pcm_params.h>
 #include <sound/tlv.h>
 #include <linux/workqueue.h>
+#include <linux/wait.h>
 #include <linux/amlogic/iomap.h>
 #include <linux/clk-provider.h>
 #include <linux/amlogic/cpu_version.h>
@@ -257,8 +258,10 @@ struct earc {
 	/*
 	 * The device(eARC Rx) type, our chip is eARC Tx
 	 * ATNDTYP_DISCNCT: For nothing device connected
-	 * ATNDTYP_ARC: The device(eARC Rx) is ARC device
+	 * ATNDTYP_IDLE2: For CEC event to trigger ARC communication
+	 * ATNDTYP_ARC: For CEC send ARC communication done to driver
 	 * ATNDTYP_EARC: The device(eARC Rx) is eARC device
+	 * ATNDTYP_EARC: The device is Connected with eARC module
 	 */
 	enum attend_type earctx_connected_device_type;
 
@@ -291,6 +294,8 @@ struct earc {
 	bool tx_d2a_enable;
 	/* for suspend to disk (STD), once freeze done, any reset will be returned */
 	bool tx_std_status;
+	/* earc arc control init status for hpd detect */
+	bool earctx_setup_done;
 };
 
 static struct earc *s_earc;
@@ -480,9 +485,15 @@ static void earctx_reg_init_work_func(struct work_struct *p_work)
 		aml_check_and_release_sharebuffer(NULL, EARCTX_DMAC);
 		/* disable arc */
 		earctx_cmdc_arc_connect(p_earc->tx_cmdc_map, st);
+		/* clr set basic action when st == 0 */
+		p_earc->earctx_setup_done = false;
+		/* once st == 0, need reset to default status */
+		p_earc->tx_arc_status = ATNDTYP_DISCNCT;
 	} else {
-		/* set ARC type as default when cable plugin */
-		p_earc->earctx_connected_device_type = ATNDTYP_ARC;
+		/* set ATNDTYP_IDLE2 type as default when cable plugin */
+		p_earc->earctx_connected_device_type = ATNDTYP_IDLE2;
+		/* set basic action must be ready for hpd = high when st != 0 */
+		p_earc->earctx_setup_done = true;
 	}
 
 	/* tx cmdc anlog init */
@@ -496,6 +507,8 @@ static void earctx_reg_init_work_func(struct work_struct *p_work)
 	mutex_unlock(&earc_mutex);
 }
 
+#if (defined CONFIG_AMLOGIC_MEDIA_TVIN_HDMI ||\
+	defined CONFIG_AMLOGIC_MEDIA_TVIN_HDMI_MODULE)
 static void earctx_init(int earc_port, bool st)
 {
 	struct earc *p_earc = s_earc;
@@ -510,9 +523,103 @@ static void earctx_init(int earc_port, bool st)
 		p_earc->event |= EVENT_TX_ANA_AUTO_CAL;
 		schedule_work(&p_earc->work);
 	}
+	/* 5v in and arc mode when earctx_init, force to send idle2 event */
 	if (st && !p_earc->tx_earc_mode)
-		schedule_delayed_work(&p_earc->send_uevent_work, msecs_to_jiffies(700));
+		schedule_delayed_work(&p_earc->send_uevent_work, 0);
 }
+
+/* do basic setting with earc arc detect for hpd action*/
+static void earctx_setup(struct earc *p_earc)
+{
+	bool st;
+
+	mutex_lock(&earc_mutex);
+	if (!p_earc->resumed)
+		earc_clock_enable();
+	st = p_earc->earctx_5v && p_earc->tx_ui_flag;
+	if (!st) {
+		/* set disconnect when cable plugout */
+		p_earc->earctx_connected_device_type = ATNDTYP_DISCNCT;
+		/* release earctx same source when cable plug out */
+		aml_check_and_release_sharebuffer(NULL, EARCTX_DMAC);
+		/* disable arc */
+		earctx_cmdc_arc_connect(p_earc->tx_cmdc_map, st);
+		/* set basic action must be ready for hpd = low or plugout when st == 0 */
+		p_earc->earctx_setup_done = false;
+		/* once st == 0, need reset to default status */
+		p_earc->tx_arc_status = ATNDTYP_DISCNCT;
+	} else {
+		/* set ATNDTYP_IDLE2 type as default when cable plugin */
+		p_earc->earctx_connected_device_type = ATNDTYP_IDLE2;
+		/* set basic action must be ready for hpd = high when st != 0 */
+		p_earc->earctx_setup_done = true;
+	}
+
+	/* tx cmdc anlog init */
+	earctx_cmdc_init(p_earc->tx_top_map, st, p_earc->chipinfo);
+	/* synchronously record the d2a status by st after earctx_cmdc_init */
+	p_earc->tx_d2a_enable = st;
+	earctx_cmdc_earc_mode(p_earc->tx_cmdc_map, p_earc->tx_earc_mode);
+	earctx_cmdc_hpd_detect(p_earc->tx_top_map,
+					p_earc->tx_cmdc_map,
+					p_earc->earctx_port, st);
+	mutex_unlock(&earc_mutex);
+}
+#endif
+
+/* reset hpd and wait hpd is high to response in hdmirx_callback */
+static int earctx_discovery(struct earc *p_earc)
+{
+	unsigned long flags;
+
+	if (!p_earc->earctx_5v) {
+		dev_info(p_earc->dev, "cable is disconnect, no need set\n");
+		return -1;
+	}
+
+	if (!p_earc->earctx_setup_done)
+		return -1;
+
+	/* first mute date before reset hpd */
+	spin_lock_irqsave(&p_earc->tx_lock, flags);
+	if (p_earc->tx_dmac_clk_on)
+		earctx_dmac_mute(p_earc->tx_dmac_map, true);
+	spin_unlock_irqrestore(&p_earc->tx_lock, flags);
+
+#if (defined CONFIG_AMLOGIC_MEDIA_TVIN_HDMI ||\
+	defined CONFIG_AMLOGIC_MEDIA_TVIN_HDMI_MODULE)
+	if (p_earc->tx_earc_mode) {
+		/* set arc initiated and arc_enable */
+		earctx_cmdc_arc_connect(p_earc->tx_cmdc_map, false);
+		/* set earc mode */
+		earctx_cmdc_earc_mode(p_earc->tx_cmdc_map, true);
+		p_earc->tx_reset_hpd = true;
+		earctx_enable_d2a(p_earc->tx_top_map, true);
+		p_earc->tx_d2a_enable = true;
+	}
+	rx_earc_hpd_cntl(); /* reset hpd */
+#endif
+	return 0;
+}
+
+#if (defined CONFIG_AMLOGIC_MEDIA_TVIN_HDMI ||\
+		defined CONFIG_AMLOGIC_MEDIA_TVIN_HDMI_MODULE)
+static void enable_earctx_with_hpd_ctrl(void)
+{
+	struct earc *p_earc = s_earc;
+
+	earctx_enable_d2a(p_earc->tx_top_map, false);
+	p_earc->tx_d2a_enable = false;
+	/* set arc initiated and arc_enable */
+	earctx_cmdc_arc_connect(p_earc->tx_cmdc_map, !p_earc->tx_earc_mode);
+	/* set earc mode */
+	earctx_cmdc_earc_mode(p_earc->tx_cmdc_map, p_earc->tx_earc_mode);
+	/* for non-eARC, it need force to send idle2 event to cec */
+	if ((earctx_cmdc_get_attended_type(p_earc->tx_cmdc_map) == ATNDTYP_ARC ||
+			earctx_cmdc_get_attended_type(p_earc->tx_cmdc_map) == ATNDTYP_IDLE2))
+		schedule_delayed_work(&p_earc->send_uevent_work, 0);
+}
+#endif
 
 static void earcrx_init(bool st)
 {
@@ -927,13 +1034,15 @@ static void earctx_update_attend_event(struct earc *p_earc,
 		} else {
 			/* if the connected device is earc, lost HB still is earc device */
 			if (p_earc->earctx_connected_device_type != ATNDTYP_EARC)
-				p_earc->earctx_connected_device_type = ATNDTYP_ARC;
-			if (earctx_cmdc_get_attended_type(p_earc->tx_cmdc_map) == ATNDTYP_ARC) {
+				p_earc->earctx_connected_device_type = ATNDTYP_IDLE2;
+			if ((earctx_cmdc_get_attended_type(p_earc->tx_cmdc_map) == ATNDTYP_ARC) ||
+			earctx_cmdc_get_attended_type(p_earc->tx_cmdc_map) == ATNDTYP_IDLE2) {
 				if (p_earc->tx_dmac_clk_on)
 					earctx_compressed_enable(p_earc->tx_dmac_map,
 						ATNDTYP_ARC, p_earc->tx_audio_coding_type, true);
 				send = true;
-				p_earc->tx_arc_status = ATNDTYP_ARC;
+				/* Always send IDLE2 to CEC when type is IDLE2 or ARC*/
+				p_earc->tx_arc_status = ATNDTYP_IDLE2;
 			}
 		}
 	} else {
@@ -941,12 +1050,16 @@ static void earctx_update_attend_event(struct earc *p_earc,
 		if (p_earc->tx_arc_status != ATNDTYP_DISCNCT && !p_earc->tx_reset_hpd) {
 			send = true;
 			p_earc->tx_arc_status = ATNDTYP_DISCNCT;
+			p_earc->earctx_connected_device_type  = ATNDTYP_DISCNCT;
 		}
 	}
 
 	if (p_earc->tx_dmac_clk_on)
 		earctx_dmac_force_mode(p_earc->tx_dmac_map, is_earc, true,
 			p_earc->chipinfo->tx_pll_new);
+	/* once ui disable earc, no need any event to cec */
+	if (!p_earc->tx_ui_flag)
+		send =  false;
 	spin_unlock_irqrestore(&p_earc->tx_lock, flags);
 
 	if (send) {
@@ -964,7 +1077,7 @@ static irqreturn_t earc_tx_isr(int irq, void *data)
 		earctx_cdmc_clr_irqs(p_earc->tx_top_map, status0);
 
 	if (status0 & INT_EARCTX_CMDC_EARC) {
-		schedule_delayed_work(&p_earc->send_uevent_work, msecs_to_jiffies(200));
+		schedule_delayed_work(&p_earc->send_uevent_work, 0);
 		p_earc->tx_reset_hpd = false;
 		dev_info(p_earc->dev, "EARCTX_CMDC_EARC\n");
 	}
@@ -1009,6 +1122,7 @@ static irqreturn_t earc_tx_isr(int irq, void *data)
 		mutex_lock(&earc_mutex);
 		if (!p_earc->resumed)
 			earc_clock_enable();
+		/* change to default ARC mode when timeout*/
 		earctx_cmdc_arc_connect(p_earc->tx_cmdc_map, true);
 		mutex_unlock(&earc_mutex);
 		p_earc->tx_reset_hpd = false;
@@ -1020,20 +1134,25 @@ static irqreturn_t earc_tx_isr(int irq, void *data)
 	if (status0 & INT_EARCTX_CMDC_RECV_UNEXP)
 		dev_info(p_earc->dev, "EARCTX_CMDC_RECV_UNEXP\n");
 	if (status0 & INT_EARCTX_CMDC_IDLE1) {
+		/* status maybe hpd low or plugout, for plugout has callback handle*/
 		dev_info(p_earc->dev, "EARCTX_CMDC_IDLE1\n");
 		mutex_lock(&earc_mutex);
 		if (!p_earc->resumed)
 			earc_clock_enable();
-		schedule_delayed_work(&p_earc->send_uevent_work, 0);
+		/* only send eARC/ARC DISCONNECT when real plugout */
+		if (!p_earc->tx_reset_hpd && !p_earc->earctx_5v)
+			earctx_update_attend_event(p_earc, false, false);
 		mutex_unlock(&earc_mutex);
 	}
 	if (status0 & INT_EARCTX_CMDC_IDLE2) {
 		mutex_lock(&earc_mutex);
 		if (!p_earc->resumed)
 			earc_clock_enable();
-		earctx_update_attend_event(p_earc, false, true);
-		mutex_unlock(&earc_mutex);
 		dev_info(p_earc->dev, "EARCTX_CMDC_IDLE2\n");
+		/* send IDLE2 to CEC && must keep 5V plugin to avoid unstable plug status */
+		if (!p_earc->tx_reset_hpd && p_earc->earctx_5v)
+			earctx_update_attend_event(p_earc, false, true);
+		mutex_unlock(&earc_mutex);
 	}
 
 	if (p_earc->tx_dmac_clk_on) {
@@ -1800,8 +1919,10 @@ static struct snd_soc_dai_driver earc_dai[] = {
 
 static const char *const attended_type[] = {
 	"DISCONNECT",
+	"IDLE2",
+	"eARC",
 	"ARC",
-	"eARC"
+	"5V_CNCT"
 };
 
 static int ss_prepare(struct snd_pcm_substream *substream,
@@ -1958,12 +2079,15 @@ static int earctx_get_attend_type(struct snd_kcontrol *kcontrol,
 {
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
 	struct earc *p_earc = dev_get_drvdata(component->dev);
-	enum attend_type type;
+	enum attend_type type = ATNDTYP_DISCNCT;
 
 	if (!p_earc || IS_ERR_OR_NULL(p_earc->tx_cmdc_map))
 		return 0;
 
-	type = earctx_cmdc_get_attended_type(p_earc->tx_cmdc_map);
+	if (p_earc->tx_ui_flag)
+		type = p_earc->earctx_connected_device_type;
+	else
+		type = ATNDTYP_DISCNCT;
 
 	ucontrol->value.integer.value[0] = type;
 
@@ -1975,17 +2099,19 @@ static int earctx_set_attend_type(struct snd_kcontrol *kcontrol,
 {
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
 	struct earc *p_earc = dev_get_drvdata(component->dev);
-	enum cmdc_st state;
+	enum attend_type cec_attend_type = ucontrol->value.integer.value[0];
 
 	if (!p_earc || IS_ERR_OR_NULL(p_earc->tx_cmdc_map))
 		return 0;
 
-	state = earctx_cmdc_get_state(p_earc->tx_cmdc_map);
-
-	if (state != CMDC_ST_IDLE2)
-		return 0;
-
 	/* only support set cmdc from idle to ARC */
+	if (cec_attend_type != ATNDTYP_ARC) {
+		dev_info(p_earc->dev, "cec_attend_type err %d\n", cec_attend_type);
+		return 0;
+	}
+
+	p_earc->earctx_connected_device_type = cec_attend_type;
+	dev_info(p_earc->dev, "cec_attend_type  %d\n", cec_attend_type);
 
 	return 0;
 }
@@ -2410,18 +2536,10 @@ static int earctx_set_d2a_enable(struct snd_kcontrol *kcontrol,
 
 static void earctx_set_earc_mode(struct earc *p_earc, bool earc_mode, bool tinymix)
 {
-	unsigned long flags;
-
 	if (!p_earc->earctx_5v) {
 		dev_info(p_earc->dev, "cable is disconnect, no need set\n");
 		return;
 	}
-
-	/* first mute date before reset hpd */
-	spin_lock_irqsave(&p_earc->tx_lock, flags);
-	if (p_earc->tx_dmac_clk_on)
-		earctx_dmac_mute(p_earc->tx_dmac_map, true);
-	spin_unlock_irqrestore(&p_earc->tx_lock, flags);
 
 	/* make sure unmute dmac after reset hpd */
 	mod_delayed_work(system_wq, &s_earc->tx_mute_work, msecs_to_jiffies(3000));
@@ -2429,27 +2547,7 @@ static void earctx_set_earc_mode(struct earc *p_earc, bool earc_mode, bool tinym
 	/* eARC<->ARC mode, unmute later 600ms for fix pop */
 	if (tinymix)
 		p_earc->tx_mute_late = 600;
-#if (defined CONFIG_AMLOGIC_MEDIA_TVIN_HDMI ||\
-	defined CONFIG_AMLOGIC_MEDIA_TVIN_HDMI_MODULE)
-	if (!p_earc->tx_earc_mode) {
-		rx_earc_hpd_cntl(); /* reset hpd */
-		earctx_enable_d2a(p_earc->tx_top_map, false);
-		p_earc->tx_d2a_enable = false;
-	}
-#endif
-	/* set arc initiated and arc_enable */
-	earctx_cmdc_arc_connect(p_earc->tx_cmdc_map, !earc_mode);
-	/* set earc mode */
-	earctx_cmdc_earc_mode(p_earc->tx_cmdc_map, earc_mode);
-#if (defined CONFIG_AMLOGIC_MEDIA_TVIN_HDMI ||\
-	defined CONFIG_AMLOGIC_MEDIA_TVIN_HDMI_MODULE)
-	if (p_earc->tx_earc_mode) {
-		p_earc->tx_reset_hpd = true;
-		earctx_enable_d2a(p_earc->tx_top_map, true);
-		p_earc->tx_d2a_enable = true;
-		rx_earc_hpd_cntl(); /* reset hpd */
-	}
-#endif
+	earctx_discovery(p_earc);
 }
 
 static void hdmitx_5v_work_func(struct work_struct *p_work)
@@ -2499,9 +2597,8 @@ static void tx_resume_work_func(struct work_struct *p_work)
 	struct earc *p_earc = container_of(p_work, struct earc, tx_resume_work.work);
 
 	/* earc port, need reset for earc discovery when earc mode is on */
-	if (!IS_ERR_OR_NULL(p_earc->tx_cmdc_map) && p_earc->tx_earc_mode) {
+	if (!IS_ERR_OR_NULL(p_earc->tx_cmdc_map) && p_earc->tx_earc_mode && p_earc->tx_ui_flag) {
 		if (p_earc->earctx_5v) {
-			usleep_range(1000 * 32, 1000 * 35);
 			earctx_set_earc_mode(p_earc, p_earc->tx_earc_mode, false);
 		} else {
 			/* cable is plugout, but 5v is on, that means
@@ -2509,13 +2606,11 @@ static void tx_resume_work_func(struct work_struct *p_work)
 			 * reset hpd, and then init earctx for earc disconnery.
 			 */
 			if (p_earc->earctx_port >= 0 &&
-			    (rx_get_hdmi5v_sts() & (0x1 << p_earc->earctx_port))) {
-				p_earc->earctx_5v = true;
-				rx_earc_hpd_cntl(); /* reset hpd */
-				/* wait hpd is high, time is 600ms */
-				usleep_range(1000 * 600, 1000 * 650);
-				dev_info(p_earc->dev, "%s earctx init", __func__);
-				earctx_init(p_earc->earctx_port, true);
+				(rx_get_hdmi5v_sts() & (0x1 << p_earc->earctx_port))) {
+				dev_info(p_earc->dev, "earctx_port %d resume wait hpd to high\n",
+								p_earc->earctx_port);
+				earctx_setup(p_earc);
+				earctx_discovery(p_earc);
 			}
 		}
 	}
@@ -2532,12 +2627,16 @@ static int earctx_earc_mode_put(struct snd_kcontrol *kcontrol,
 	if (!p_earc || IS_ERR_OR_NULL(p_earc->tx_cmdc_map))
 		return 0;
 
+	dev_info(p_earc->dev, "mode %d\n", earc_mode);
 	p_earc->hold_bus_flag = false;
 	p_earc->tx_mute_late = 0;
 	p_earc->tx_earc_mode = earc_mode;
+	/* for tx_ui_flag off, just save the setting if ui set mode */
+	if (!p_earc->tx_ui_flag) {
+		dev_info(p_earc->dev, "ui disable earc/arc, just save mode %d\n", earc_mode);
+		return 0;
+	}
 	earctx_set_earc_mode(p_earc, earc_mode, true);
-	if (!earc_mode && earctx_cmdc_get_attended_type(p_earc->tx_cmdc_map) == ATNDTYP_ARC)
-		schedule_delayed_work(&p_earc->send_uevent_work, msecs_to_jiffies(700));
 
 	return 0;
 }
@@ -2819,21 +2918,21 @@ static int arc_set_ui_flag(struct snd_kcontrol *kcontrol,
 {
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
 	struct earc *p_earc = dev_get_drvdata(component->dev);
+	int new_flag = ucontrol->value.integer.value[0];
 
-	if (p_earc->tx_ui_flag == ucontrol->value.integer.value[0])
+	if (p_earc->tx_ui_flag == new_flag)
 		return 0;
-	p_earc->tx_ui_flag = ucontrol->value.integer.value[0];
 
-	if (p_earc->earctx_5v) {
+	p_earc->tx_ui_flag = new_flag;
 #if (defined CONFIG_AMLOGIC_MEDIA_TVIN_HDMI ||\
 	defined CONFIG_AMLOGIC_MEDIA_TVIN_HDMI_MODULE)
-		rx_earc_hpd_cntl(); /* reset hpd */
-#endif
-		/* wait hdp is high */
-		if (p_earc->tx_ui_flag)
-			usleep_range(1000 * 600, 1000 * 650);
-		earctx_init(p_earc->earctx_port, p_earc->tx_ui_flag);
+	if (p_earc->earctx_5v) {
+		dev_info(p_earc->dev, "earctx_port %d set_ui wait hpd to high\n",
+				p_earc->earctx_port);
+		earctx_setup(p_earc);
+		earctx_discovery(p_earc);
 	}
+#endif
 
 	return 0;
 }
@@ -3436,12 +3535,12 @@ static void send_uevent_work_func(struct work_struct *p_work)
 	mutex_lock(&earc_mutex);
 	if (!p_earc->resumed)
 		earc_clock_enable();
-	if (type == ATNDTYP_ARC) {
+	if (type == ATNDTYP_ARC || type == ATNDTYP_IDLE2) {
 		earctx_enable_d2a(p_earc->tx_top_map, true);
 		earctx_update_attend_event(p_earc, false, true);
 	} else if (type == ATNDTYP_DISCNCT) {
 		earctx_update_attend_event(p_earc, false, false);
-	} else {
+	} else if (type == ATNDTYP_EARC) {
 		earctx_update_attend_event(p_earc, true, true);
 	}
 	mutex_unlock(&earc_mutex);
@@ -3451,6 +3550,7 @@ static void send_uevent_work_func(struct work_struct *p_work)
 void earc_hdmirx_hpdst(int earc_port, int st)
 {
 	struct earc *p_earc = s_earc;
+	enum hpd_status_type hpd_type = st;
 
 	if (!p_earc)
 		return;
@@ -3461,14 +3561,32 @@ void earc_hdmirx_hpdst(int earc_port, int st)
 		/* st: 3, it is for before hpd flow
 		 * st: 4, it is for after hpd flow
 		 */
-		if (st == 3) {
+		if (hpd_type == HPD_STEP_ON) {
 			earctx_set_for_hpd(p_earc->tx_top_map, p_earc->chipinfo, true);
 			return;
-		} else if (st == 4) {
+		} else if (st == HPD_STEP_OFF) {
 			earctx_set_for_hpd(p_earc->tx_top_map, p_earc->chipinfo, false);
 			return;
 		}
 	}
+
+#if (defined CONFIG_AMLOGIC_MEDIA_TVIN_HDMI ||\
+		defined CONFIG_AMLOGIC_MEDIA_TVIN_HDMI_MODULE)
+	if (hpd_type == HPD_HIGH) {
+		if (!p_earc->earctx_5v)
+			return;
+		dev_info(p_earc->dev, "HDMIRX :%d st %d to HPD_HIGH\n", earc_port, st);
+		if (!p_earc->tx_ui_flag)
+			return;
+		/* just change arc setting, default earc mode setting before earctx_discovery */
+		if (!p_earc->tx_earc_mode)
+			enable_earctx_with_hpd_ctrl();
+		return;
+	} else if (hpd_type == HPD_LOW) {
+		dev_info(p_earc->dev, "HDMIRX :%d st %d to HPD_LOW\n", earc_port, st);
+		return;
+	}
+#endif
 
 	dev_info(p_earc->dev, "HDMIRX cable port:%d is %s\n",
 		 earc_port,
@@ -3819,6 +3937,7 @@ static int earc_platform_probe(struct platform_device *pdev)
 		p_earc->tx_mute = 1;
 		p_earc->tx_earc_mode = true;
 		p_earc->tx_ui_flag = 1;
+		p_earc->earctx_setup_done = false;
 		p_earc->last_tx_audio_coding_type = AUDIO_CODING_TYPE_UNDEFINED;
 		earctx_cmdc_setup(p_earc);
 		earctx_ss_ops.private = p_earc;

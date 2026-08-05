@@ -203,11 +203,28 @@ enum cmdc_st {
 	CMDC_ST_ARC
 };
 
-/* attended type: disconnect, ARC, eARC */
+/* attended type: disconnect, IDLE2, ARC, eARC, connect */
 enum attend_type {
+	/* send to cec for plug out*/
 	ATNDTYP_DISCNCT,
+	/* send to cec for arc communication */
+	ATNDTYP_IDLE2,
+	/* send to cec for eARC device connect */
+	ATNDTYP_EARC,
+	/* get from cec with tinymix control to change type status */
 	ATNDTYP_ARC,
-	ATNDTYP_EARC
+	/* cec can get the 5V status from hdmi rx, no need send to cec */
+	ATNDTYP_5V_CNCT,
+};
+
+/* hpd status type: plugout, plugin, step for t6x, hpd high, hpd low */
+enum hpd_status_type {
+	HPD_PLUG_OUT = 0,
+	HPD_PLUG_IN_5V = 1,
+	HPD_STEP_ON = 3,
+	HPD_STEP_OFF = 4,
+	HPD_HIGH = 9,
+	HPD_LOW = 10,
 };
 
 enum device_id {

@@ -1549,7 +1549,10 @@ enum attend_type earctx_cmdc_get_attended_type(struct regmap *cmdc_map)
 	enum cmdc_st state = (enum cmdc_st)(val & 0x7);
 	enum attend_type tx_type = ATNDTYP_DISCNCT;
 
-	if ((val & (1 << 0x3)) && state == CMDC_ST_ARC)
+	/* only can get state for idle2, but arc and earc have independent flag bit */
+	if (state == CMDC_ST_IDLE2)
+		tx_type = ATNDTYP_IDLE2;
+	else if ((val & (1 << 0x3)) && state == CMDC_ST_ARC)
 		tx_type = ATNDTYP_ARC;
 	else if ((val & (1 << 0x4)) && (state == CMDC_ST_EARC))
 		tx_type = ATNDTYP_EARC;

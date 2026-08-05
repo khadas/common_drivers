@@ -4506,18 +4506,30 @@ unsigned int __weak rx_switch_vpu_clk(int over_clock_flag)
 	return 0;
 }
 
-void hdmirx_open_main_port_t3x(u8 port)
+void hdmirx_open_main_port_fast(u8 port)
 {
+	u32 fsmst = sm_pause;
+
 	if (rx_info.main_port_open && port == rx_info.main_port)
 		return;
 	rx_info.main_port_open = true;
 	rx_info.main_port = port;
+	sm_pause = 1;
+	rx[port].no_signal = false;
+	rx[port].wait_no_sig_cnt = 0;
+	if (hdmirx_repeat_support()) {
+		if (pre_port != port)
+			rx[port].hdcp.stream_type = 0;
+		else if (rx[port].hdcp.hdcp_version == HDCP_VER_22)
+			hdmitx_reauth_request(rx[port].hdcp.stream_type |
+			UPSTREAM_ACTIVE);
+	}
 	aml_phy_switch_port(port);
 	if (sad_set_hpd) {
 		rx_send_hpd_pulse(port);
 		sad_set_hpd = false;
 	}
-
+	sm_pause = fsmst;
 	rx_pr("%s:%d\n", __func__, port);
 }
 
@@ -4594,7 +4606,7 @@ void hdmirx_open_sub_port(u8 port)
 
 	//if (main_port < rx_info.port_num) {
 		//if (rx_info.chip_id == CHIP_ID_T3X)
-			//hdmirx_open_main_port_t3x(main_port);
+			//hdmirx_open_main_port_fast(main_port);
 		//else
 			//hdmirx_open_main_port(main_port);
 	//}
@@ -4603,7 +4615,7 @@ void hdmirx_open_sub_port(u8 port)
 	//rx_pr("open port-main:%d, sub:%d\n", main_port, sub_port);
 //}
 
-void hdmirx_close_port_t3x(u8 port)
+void hdmirx_close_port_fast(u8 port)
 {
 	if (port == rx_info.sub_port) {
 		rx_info.pip_on = false;
@@ -8514,25 +8526,25 @@ int hdmirx_debug(const char *buf, int size)
 		rx_pr("------------------\n");
 	} else if (strncmp(input[0], "port0", 5) == 0) {
 		if (rx_info.chip_id >= CHIP_ID_T3X)
-			hdmirx_open_main_port_t3x(E_PORT0);
+			hdmirx_open_main_port_fast(E_PORT0);
 		else
 			hdmirx_open_main_port(E_PORT0);
 		rx_info.main_port = E_PORT0;
 	} else if (strncmp(input[0], "port1", 5) == 0) {
 		if (rx_info.chip_id >= CHIP_ID_T3X)
-			hdmirx_open_main_port_t3x(E_PORT1);
+			hdmirx_open_main_port_fast(E_PORT1);
 		else
 			hdmirx_open_main_port(E_PORT1);
 		rx_info.main_port = E_PORT1;
 	} else if (strncmp(input[0], "port2", 5) == 0) {
 		if (rx_info.chip_id >= CHIP_ID_T3X)
-			hdmirx_open_main_port_t3x(E_PORT2);
+			hdmirx_open_main_port_fast(E_PORT2);
 		else
 			hdmirx_open_main_port(E_PORT2);
 		rx_info.main_port = E_PORT2;
 	} else if (strncmp(input[0], "port3", 5) == 0) {
 		if (rx_info.chip_id >= CHIP_ID_T3X)
-			hdmirx_open_main_port_t3x(E_PORT3);
+			hdmirx_open_main_port_fast(E_PORT3);
 		else
 			hdmirx_open_main_port(E_PORT3);
 		rx_info.main_port = E_PORT3;

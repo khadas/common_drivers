@@ -50,6 +50,7 @@ struct file_private_data {
 	struct file *cnt_file;
 	void *private2; /*di v3 di_buf*/ /*v4lvideo use this for v4l_buf(di post)*/
 	char *p_ud_param;
+	char *sei_buf;
 };
 
 struct v4l_data_t {

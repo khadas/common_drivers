@@ -63,6 +63,7 @@ static struct hdmitx20_dev *tx20_dev;
 static ssize_t hdmitx_get_clk(struct hdmitx_hw_common *hw_comm, char *buf, int len);
 static int hdmitx_pkt_dump(struct hdmitx_hw_common *hw_comm, char *buf, int len);
 static void hdmitx20_disable_hdcp(struct hdmitx_common *tx_comm);
+static void hdmitx20_reset_hdcp_param(struct hdmitx_common *tx_comm);
 static int hdmitx20_enable_mode(struct hdmitx_common *tx_comm);
 static int read_phy_status(struct hdmitx_hw_common *tx_hw);
 
@@ -5340,6 +5341,8 @@ static int hdmitx20_hw_cntl_hdcp(struct hdmitx_hw_common *tx_hw, u32 cmd,
 
 		break;
 	case HDCP_PARAM_RESET:
+		hdmitx20_reset_hdcp_param(tx_comm);
+		break;
 	case HDCP14_KEY_LOAD:
 	case HDCP_REQ_AUTH:
 		break;
@@ -6092,6 +6095,9 @@ static int hdmitx20_hw_cntl(struct hdmitx_hw_common *tx_hw, unsigned int cmd,
 				break;
 			arg = *((bool *)input_argv);
 			hdmitx_hpd_irq_top_half_process(hdev, !!arg);
+			break;
+		case MODE_FLOW_PRIVATE_PLUGOUT_PROCESS:
+			hdmitx20_reset_hdcp_param(tx_comm);
 			break;
 		case MODE_FLOW_PRE_ENABLE_MODE:
 		case MODE_FLOW_POST_ENABLE_MODE:
@@ -7289,6 +7295,12 @@ static void hdmitx20_disable_hdcp(struct hdmitx_common *tx_comm)
 	tx_comm->hdcptx_comm.hdcp_mode = 0;
 	tx_comm->hdcptx_comm.hdcp_bcaps_repeater = 0;
 	tx_comm->hdcptx_comm.hdcp_fail_cnt = 0;
+}
+
+/* Reset parameters whose lifetime is tied to the downstream connection. */
+static void hdmitx20_reset_hdcp_param(struct hdmitx_common *tx_comm)
+{
+	tx_comm->hdcptx_comm.dw_hdcp22_cap = false;
 }
 
 void hdmitx20_sw_debug_func(struct hdmitx_common *tx_comm, const char *buf)

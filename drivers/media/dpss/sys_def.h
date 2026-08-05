@@ -378,6 +378,7 @@ extern unsigned int dpss_en_dct;
 extern bool dpss_dbg_en_logo;
 extern unsigned int dpss_light_chg;
 extern unsigned int dpss_ei_sel;
+extern unsigned int dpss_afbc_policy;
 void dpss_hdr_update_dpe(bool en, void *data, unsigned int pos);
 
 #endif //__SYS_DEF_H__

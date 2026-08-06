@@ -19380,6 +19380,7 @@ static int amvecm_drv_freeze(struct device *dev)
 				suspend_lc();
 			suspend_ve();
 			suspend_matrix();
+			suspend_osd_sr();
 		}
 	}
 

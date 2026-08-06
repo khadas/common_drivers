@@ -33,5 +33,7 @@ struct dptx_common *dptx_get_edptx_inst(u8 idx);
 int dptx_common_init(struct dptx_common *tx_comm, struct dptx_hw_common *hw_comm);
 int dptx_common_uninit(struct dptx_common *tx_comm);
 int edptx_set_phy_mode(struct dptx_common *tx_comm, u8 link_rate, u8 lane_count);
+void dptx_resume_init(struct dptx_hw_common *hw_comm);
+int dptx_set_sink_power_status(struct dptx_common *tx_comm, bool power_on);
 
 #endif

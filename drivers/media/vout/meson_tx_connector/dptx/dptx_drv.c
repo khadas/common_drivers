@@ -81,31 +81,41 @@ static void dptx_late_resume(struct early_suspend *es)
 #ifdef CONFIG_PM
 static int dptx_pm_suspend(struct device *dev)
 {
-	if (!dev)
-		return -EINVAL;
+	struct dptx_common *tx_comm = NULL;
 
-	DPTX_DEBUG("suspend %s\n", dev_name(dev));
+	if (!dev)
+		return -ENODEV;
+	tx_comm = dev_get_drvdata(dev);
+	if (!tx_comm) {
+		DPTX_ERROR("suspend fail, tx_comm NULL\n");
+		return -EINVAL;
+	}
+	DPTX_DEBUG("%s pm suspend\n", dev_name(dev));
+	if (!tx_comm->is_edp_core)
+		dptx_set_sink_power_status(tx_comm, 0);
 
 	return 0;
 }
 
 static int dptx_pm_resume(struct device *dev)
 {
-	struct platform_device *pdev = to_platform_device(dev);
 	struct dptx_common *tx_comm = NULL;
 
 	if (!dev)
-		return -EINVAL;
-	tx_comm = dev_get_drvdata(&pdev->dev);
-
+		return -ENODEV;
+	tx_comm = dev_get_drvdata(dev);
 	if (!tx_comm) {
-		DPTX_ERROR("resume fail, tx_comm NUll\n");
+		DPTX_ERROR("resume fail, tx_comm NULL\n");
 		return -EINVAL;
 	}
-	if (!tx_comm->is_edp_core)
+	DPTX_DEBUG("%s pm resume\n", dev_name(dev));
+	dptx_resume_init(tx_comm->hw_comm);
+
+	if (!tx_comm->is_edp_core) {
+		dptx_set_sink_power_status(tx_comm, 0);
 		/* deep suspend/resume scene need load key to mem for hdcp14 */
 		dptx_hw_cntl(tx_comm->base.tx_hw_base, HDCP_LOADKEY_PRE, tx_comm, NULL);
-	DPTX_DEBUG("resume %s\n", dev_name(dev));
+	}
 
 	return 0;
 }

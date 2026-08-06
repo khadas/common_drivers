@@ -1064,6 +1064,8 @@
 			&tdm_d0_pins
 			&tdmb_clk_pins>;
 	pinctrl-1 = <&tdmout_b_gpio>;
+	/delete-property/ samesource_sel;
+	/delete-node/ Channel_Mask;
 };
 
 &pdma {

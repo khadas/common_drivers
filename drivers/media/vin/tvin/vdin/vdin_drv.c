@@ -2644,6 +2644,8 @@ void vdin_stop_dec(struct vdin_dev_s *devp)
 	devp->vdin_nosig_cnt = 0;
 	devp->game_mode = 0;
 	devp->game_mode_chg = VDIN_GAME_MODE_UN_CHG;
+	devp->game_mode_dly = 0;
+	devp->flags &= ~VDIN_FLAG_DYN_RECONFIG;
 	devp->common_divisor = 0;
 	devp->interlace_drop_bottom = 0;
 	devp->is_need_re_cfg = false;
@@ -4348,6 +4350,8 @@ static bool vdin_dyn_output_fmt(struct vdin_dev_s *devp)
 				vdin_afbce_update(devp);
 		#endif
 			vdin_set_vf_reinit_flag(devp);
+			if (devp->curr_wr_vfe)
+				devp->curr_wr_vfe->flag |= VF_FLAG_NEED_DROP;
 			devp->flags &= ~VDIN_FLAG_DYN_RECONFIG;
 			devp->force_unlock = false;
 			vdin_drop_frame_info(devp, "dyn dfmt chg");

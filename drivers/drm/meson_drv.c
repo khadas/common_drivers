@@ -776,9 +776,6 @@ static int am_meson_drv_probe(struct platform_device *pdev)
 	if (IS_ERR(match))
 		meson_drm_match_remove(dev);
 
-#ifdef CONFIG_AMLOGIC_VOUT_SERVE
-	disable_vout_mode_set_sysfs();
-#endif
 	return component_master_add_with_match(dev, &am_meson_drm_ops, match);
 }
 

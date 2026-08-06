@@ -64,7 +64,6 @@ static struct device *vout_dev;
 static int vsync_irq;
 static unsigned int vs_meas_en;
 
-static bool disable_modesysfs;
 static bool enable_debugmode;
 
 int vout_debug_print;
@@ -376,7 +375,7 @@ static ssize_t vout_mode_store(const struct class *class,
 	vout_parse_param(buf_orig, (char **)&parm);
 
 	mutex_lock(&vout_serve_mutex);
-	if (!disable_modesysfs || enable_debugmode) {
+	if (enable_debugmode) {
 		snprintf(mode, VMODE_NAME_LEN_MAX, "%s", parm[0]);
 
 		if (parm[1])
@@ -1417,13 +1416,6 @@ static int get_connector_type_to_compat(char *str)
 }
 
 __setup("connector_type=", get_connector_type_to_compat);
-
-/*TODO: drm to disable display/mode sysfs set.*/
-void disable_vout_mode_set_sysfs(void)
-{
-	disable_modesysfs = true;
-}
-EXPORT_SYMBOL(disable_vout_mode_set_sysfs);
 
 //MODULE_AUTHOR("Platform-BJ <platform.bj@amlogic.com>");
 //MODULE_DESCRIPTION("VOUT Server Module");

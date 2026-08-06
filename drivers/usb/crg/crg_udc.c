@@ -63,6 +63,17 @@ int g_dnl_board_usb_cable_connected(void);
 #define CRGUDC_ISOC_EP_TD_RING_SIZE	32
 #define CRGUDC_INT_EP_TD_RING_SIZE	8
 
+/* watchdog timeout for a queued adb bulk-in transfer, in ms.
+ * Only the ep of the adb interface is watched, other functions (rndis,
+ * mtp, audio ...) may keep a bulk-in request pending for a long time
+ * legitimately, recovering the udc on their eps would break them.
+ */
+#define CRG_UDC_EP_XFER_TIMEOUT_MS	1000
+
+#define CRG_UDC_ADB_IFACE_CLASS		0xff
+#define CRG_UDC_ADB_IFACE_SUBCLASS	0x42
+#define CRG_UDC_ADB_IFACE_PROTOCOL	0x01
+
 /*#define	U1_TIMEOUT_VAL	0x70*/
 /*#define	U2_TIMEOUT_VAL	0x70*/
 #define	U1_TIMEOUT_VAL	0x70
@@ -297,6 +308,8 @@ struct crg_udc_ep {
 	const struct usb_ss_ep_comp_descriptor *comp_desc;
 	bool tran_ring_full;
 	struct crg_gadget_dev *crg_udc;
+	struct timer_list recovery_timer;
+	bool is_adb_bulk_in;
 
 	int ep_state;
 
@@ -782,6 +795,12 @@ static void req_done(struct crg_udc_ep *udc_ep,
 			pr_err("req queue is empty, use=%d\n", atomic_read(&udc_req->used));
 			return;
 		}
+
+		/* all queued requests are done, stop the xfer watchdog */
+		if (udc_ep->is_adb_bulk_in &&
+				list_empty(&udc_ep->queue))
+			timer_delete(&udc_ep->recovery_timer);
+
 		spin_unlock_irqrestore(&crg_udc->udc_lock, flags);
 		udc_req->usb_req.complete(&udc_ep->usb_ep, &udc_req->usb_req);
 		spin_lock_irqsave(&crg_udc->udc_lock, flags);
@@ -1685,6 +1704,13 @@ int crg_udc_build_td(struct crg_udc_ep *udc_ep_ptr,
 			CRG_ERROR("%s, WANT TO have bulk stream\n", __func__);
 		}
 		knock_doorbell(crg_udc, udc_ep_ptr->DCI);
+
+		/* arm the xfer watchdog on the adb bulk-in ep, it is
+		 * deleted again when the last request of the ep completes
+		 */
+		if (udc_ep_ptr->is_adb_bulk_in)
+			mod_timer(&udc_ep_ptr->recovery_timer,
+				jiffies + msecs_to_jiffies(CRG_UDC_EP_XFER_TIMEOUT_MS));
 	} else {
 		/* CRG_DEBUG("crg_udc_queue_trbs int\n"); */
 		/* interrupt endpoint */
@@ -1949,6 +1975,98 @@ static int ep_halt(struct crg_udc_ep *udc_ep_ptr,
 	return 0;
 }
 
+static bool crg_udc_ep_is_adb_in(struct crg_udc_ep *udc_ep)
+{
+	struct usb_gadget *gadget = &udc_ep->crg_udc->gadget;
+	struct usb_composite_dev *cdev = get_gadget_data(gadget);
+	struct usb_configuration *config;
+	struct usb_function *f;
+	u8 addr = udc_ep->desc->bEndpointAddress;
+	int i;
+
+	if (!usb_endpoint_is_bulk_in(udc_ep->desc) || !cdev || !cdev->config)
+		return false;
+
+	config = cdev->config;
+
+	list_for_each_entry(f, &config->functions, list) {
+		struct usb_descriptor_header **speed_descs[] = {
+			f->fs_descriptors,
+			f->hs_descriptors,
+			f->ss_descriptors,
+			f->ssp_descriptors,
+		};
+		const struct usb_interface_descriptor *intf = NULL;
+		bool found = false;
+
+		for (i = 0; i < ARRAY_SIZE(speed_descs) && !found; i++) {
+			struct usb_descriptor_header **d;
+
+			if (!speed_descs[i])
+				continue;
+			for (d = speed_descs[i]; *d; d++) {
+				const struct usb_endpoint_descriptor *epd;
+
+				if ((*d)->bDescriptorType == USB_DT_INTERFACE) {
+					intf = (void *)*d;
+					continue;
+				}
+				if ((*d)->bDescriptorType != USB_DT_ENDPOINT)
+					continue;
+				epd = (void *)*d;
+				if (epd->bEndpointAddress == addr) {
+					found = true;
+					break;
+				}
+			}
+		}
+
+		if (!found)
+			continue;
+
+		/* this ep belongs to function f, is f the adb function? */
+		if (f->name && strstr(f->name, "adb"))
+			return true;
+
+		return intf && intf->bInterfaceClass == CRG_UDC_ADB_IFACE_CLASS &&
+			intf->bInterfaceSubClass == CRG_UDC_ADB_IFACE_SUBCLASS &&
+			intf->bInterfaceProtocol == CRG_UDC_ADB_IFACE_PROTOCOL;
+	}
+
+	return false;
+}
+
+static void crg_udc_ep_xfer_recovery(struct timer_list *t)
+{
+	struct crg_udc_ep *udc_ep;
+	struct crg_gadget_dev *crg_udc;
+	unsigned long flags = 0;
+
+	udc_ep = from_timer(udc_ep, t, recovery_timer);
+	crg_udc = udc_ep->crg_udc;
+
+	if (!crg_udc)
+		return;
+
+	spin_lock_irqsave(&crg_udc->udc_lock, flags);
+	/* the last pending request may have completed while the timer
+	 * was firing, no need to recover in that case
+	 */
+	if (list_empty(&udc_ep->queue)) {
+		spin_unlock_irqrestore(&crg_udc->udc_lock, flags);
+		return;
+	}
+	spin_unlock_irqrestore(&crg_udc->udc_lock, flags);
+
+	dev_err(crg_udc->dev,
+		"%s xfer not completed in %d ms, recover udc\n",
+		udc_ep->name, CRG_UDC_EP_XFER_TIMEOUT_MS);
+
+	if (!delayed_work_pending(&crg_udc->reset_udc))
+		queue_delayed_work(system_long_wq,
+					&crg_udc->reset_udc, 1000);
+}
+
 /************ep related ops*******************************/
 static int crg_udc_ep_disable(struct usb_ep *ep)
 {
@@ -1969,6 +2087,9 @@ static int crg_udc_ep_disable(struct usb_ep *ep)
 
 	if (udc_ep->DCI == 0)
 		return 0;
+
+	if (udc_ep->is_adb_bulk_in)
+		timer_delete_sync(&udc_ep->recovery_timer);
 
 	spin_lock_irqsave(&crg_udc->udc_lock, flags);
 
@@ -2001,6 +2122,7 @@ static int crg_udc_ep_disable(struct usb_ep *ep)
 	 */
 
 	udc_ep->desc = NULL;
+	udc_ep->is_adb_bulk_in = false;
 
 	/* clean up the endpoint context */
 	memset(p_ep_cx, 0, sizeof(struct ep_cx_s));
@@ -2067,6 +2189,15 @@ static int crg_udc_ep_enable(struct usb_ep *ep,
 
 	udc_ep->desc = desc;
 	udc_ep->comp_desc = ep->comp_desc;
+
+	udc_ep->is_adb_bulk_in = crg_udc_ep_is_adb_in(udc_ep);
+	if (udc_ep->is_adb_bulk_in) {
+		dev_info(crg_udc->dev,
+			"%s belongs to the adb interface, xfer watchdog enabled\n",
+			udc_ep->name);
+		timer_setup(&udc_ep->recovery_timer, crg_udc_ep_xfer_recovery,
+				TIMER_IRQSAFE);
+	}
 
 	/* setup endpoint context for regular endpoint
 	 * the endpoint context for control endpoint has been

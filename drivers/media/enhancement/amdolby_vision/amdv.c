@@ -4675,9 +4675,8 @@ void update_pwm_control(void)
 
 	if (is_aml_tvmode()) {
 		if (is_aml_hw5()) {
-			if (pq_config_dvp_fake &&
-				((struct pq_config_dvp *)pq_config_dvp_fake)
-				->tdc.gd_config.global_dimming &&
+			if (bin_to_cfg_dvp &&
+				bin_to_cfg_dvp[cur_pic_mode].tdc.gd_config.global_dimming &&
 				top2_v_info.amdv_src_format == 3)
 				gd_en = 1;
 			else
@@ -15609,7 +15608,8 @@ void amdv_update_backlight(void)
 	u32 cur_bl;
 	u32 i;
 
-	if (is_aml_tvmode() && !force_disable_dv_backlight && dolby_vision_on) {
+	if (is_aml_tvmode() && !force_disable_dv_backlight && dolby_vision_on &&
+		dv_control_backlight_status) {
 		if (tv_hw5_setting && is_aml_hw5())
 			tv_backlight[bl_wr_id % MAX_BL_COUNT].value =
 			tv_hw5_setting->backlight;

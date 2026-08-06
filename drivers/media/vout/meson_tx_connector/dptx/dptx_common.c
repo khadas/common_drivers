@@ -86,6 +86,8 @@ int dptx_hpd_plugin(struct meson_tx_dev *tx_dev)
 	hpd_over = BIT(0) | BIT(1);
 	/* set hpd_over for bl31/bl32 get hpd status */
 	dptx_hw_cntl(tx_dev->tx_hw_base, DP_HPD_OVER, &hpd_over, NULL);
+	if (!tx_comm->is_edp_core)
+		dptx_set_sink_power_status(tx_comm, 1);
 	ret = dptx_aux_read_dpcd(tx_comm->tx_aux, DP_SINK_COUNT,
 			tx_comm->link_sink_status,
 			sizeof(tx_comm->link_sink_status));
@@ -141,6 +143,26 @@ int dptx_hpd_plugout(struct meson_tx_dev *tx_dev)
 	dptx_disable_hdcp(tx_comm);
 	tx_comm->base.ready = false;
 	return 0;
+}
+
+int dptx_set_sink_power_status(struct dptx_common *tx_comm, bool power_on)
+{
+	u8 set_power_state = DP_SET_POWER_D3;
+	u8 sink_power_status = 0;
+	int err;
+
+	WARN_ON(!tx_comm);
+	if (power_on)
+		set_power_state = DP_SET_POWER_D0;
+	err = dptx_aux_write_dpcd(tx_comm->tx_aux, DP_SET_POWER, &set_power_state, 1);
+	if (err < 0)
+		DPTX_DEBUG_AUX("write set_power error\n");
+	usleep_range(1000, 1200);
+	err = dptx_aux_read_dpcd(tx_comm->tx_aux, DP_SET_POWER, &sink_power_status, 1);
+	if (err < 0)
+		DPTX_DEBUG_AUX("read set_power error\n");
+
+	return sink_power_status;
 }
 
 /* Remove duplicate timing parameters and update the timing count */

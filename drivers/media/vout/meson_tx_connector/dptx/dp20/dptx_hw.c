@@ -964,7 +964,8 @@ static void dptx_platform_hw_init(struct dptx_hw_common *hw_comm)
 		dptx20_set_plt_reg_bits(hw_comm, PWRCTRL_MEM_PD13, 0x0, 0x8, 18);
 }
 
-#define APB_BUS_FREQ_MHZ 0xC8
+/* APB bus frequency: 200MHz */
+#define APB_BUS_FREQ_MHZ 200
 
 /*
  * Function: dptx_hw_core_init
@@ -3832,3 +3833,10 @@ static void dptx_audio_init(struct dptx_hw_common *hw_comm, struct meson_tx_form
 	_dptx_audio_init(hw_comm, para->vc_id);
 	DPTX_INFO("dptx: audio init done\n");
 }
+
+void dptx_resume_init(struct dptx_hw_common *hw_comm)
+{
+	/* need to re-init the apb clock */
+	dptx_hw_set_clk_div(hw_comm, APB_BUS_FREQ_MHZ);
+}
+

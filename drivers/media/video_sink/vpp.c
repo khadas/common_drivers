@@ -3810,6 +3810,12 @@ RESTART:
 	} else {
 		next_frame_par->VPP_hsc_startp = start;
 
+#ifndef CONFIG_AMLOGIC_ZAPPER_CUT
+		/* T6X mosaic blend h_end must be odd, shrink even end by 1. */
+		if (vd_layer[0].mosaic_mode && video_is_meson_t6x_cpu() &&
+		    !(end & 1) && end > start)
+			end--;
+#endif
 		next_frame_par->VPP_hsc_endp = end;
 	}
 

@@ -44,6 +44,7 @@
 #include <linux/notifier.h>
 #endif
 #include "sound_init.h"
+#include "pcm_status_sysfs.h"
 
 /*the same as audio hal type define!*/
 static const char * const audio_format[] = {
@@ -1501,6 +1502,11 @@ static int aml_card_probe(struct platform_device *pdev)
 			return PTR_ERR(priv->mic_ch);
 		}
 	}
+	if (priv->snd_card.snd_card) {
+		ret = aml_pcm_status_sysfs_register_card(priv->snd_card.snd_card);
+		if (ret < 0)
+			dev_warn(dev, "failed to register pcm status sysfs: %d\n", ret);
+	}
 	/* Add controls */
 	ret = aml_card_add_controls(&priv->snd_card);
 	if (ret < 0) {
@@ -1566,6 +1572,9 @@ static void aml_card_remove(struct platform_device *pdev)
 {
 	struct snd_soc_card *card = platform_get_drvdata(pdev);
 	struct aml_card_data *priv = snd_soc_card_get_drvdata(card);
+
+	if (card->snd_card)
+		aml_pcm_status_sysfs_unregister_card(card->snd_card);
 
 	aml_card_cleanup_jacks(card);
 

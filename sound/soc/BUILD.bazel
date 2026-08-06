@@ -580,6 +580,7 @@ ddk_module(
                 "amlogic/auge/earc_hw.c",
                 "amlogic/auge/mixer.c",
                 "amlogic/auge/mixer_hw.c",
+	        "amlogic/auge/pcm_status_sysfs.c",
                 "amlogic/auge/card.c",
                 "amlogic/auge/jack_detect.c",
                 "amlogic/auge/pcpd_monitor.c",

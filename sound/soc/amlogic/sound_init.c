@@ -68,6 +68,7 @@ static int __init sound_soc_init(void)
 	call_sub_init(vad_dev_init);
 	call_sub_init(sed_drv_init);
 #endif
+	call_sub_init(aml_pcm_status_sysfs_init);
 	call_sub_init(aml_card_init);
 
 	call_sub_init(audiodsp_init_module);
@@ -83,6 +84,7 @@ static __exit void sound_soc_exit(void)
 	call_sub_exit(amaudio_exit);
 	call_sub_exit(audiodsp_exit_module);
 
+	call_sub_exit(aml_pcm_status_sysfs_exit);
 	call_sub_exit(aml_card_exit);
 #ifndef CONFIG_AMLOGIC_AUDIO_CUT
 	call_sub_exit(vad_dev_exit);

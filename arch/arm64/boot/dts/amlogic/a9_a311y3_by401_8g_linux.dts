@@ -1841,6 +1841,7 @@ nowatchdog rcupdate.rcu_expedited=1 idle=poll gic_1ofn_cpus=6,7";
 
 /*if you want to use vdin just modify status to "ok"*/
 &vdin0 {
+	status = "disabled";
 	cma_size = <330>;
 	frame_buff_num = <10>;
 };

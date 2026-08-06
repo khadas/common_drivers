@@ -22,6 +22,8 @@
 #include <linux/amlogic/uboot_env.h>
 #include <linux/amlogic/secmon.h>
 
+#define IV_LEN       12
+
 static dev_t env_devno;
 static struct cdev *env_cdev;
 
@@ -89,10 +91,14 @@ static long env_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 			return -EINVAL;
 		}
 		while (off < data_size) {
-			if (data_size - off >= PAGE_SIZE)
-				size = PAGE_SIZE;
-			else
-				size = data_size - off;
+			if (flags & ENV_DATA_FIRST) {
+				size = IV_LEN;
+			} else {
+				if (data_size - off >= PAGE_SIZE)
+					size = PAGE_SIZE;
+				else
+					size = data_size - off;
+			}
 
 			if (off + size == data_size)
 				flags |= ENV_DATA_LAST;

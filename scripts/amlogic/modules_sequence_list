@@ -7,6 +7,7 @@ RAMDISK_MODULES_LOAD_LIST=(
 	amlogic-debug
 	user_fault
 	amlogic-secmon
+	amlogic-env.ko
 	aml_cma.ko
 	clk-scmi.ko
 	amlogic-clk
@@ -53,7 +54,6 @@ RAMDISK_MODULES_LOAD_LIST=(
 	amlogic-soc-amfc.ko
 	amlogic-soc-erofs.ko
 	amlogic-audio-utils.ko
-	amlogic-env.ko
 )
 
 VENDOR_MODULES_LOAD_FIRST_LIST=(

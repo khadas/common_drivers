@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-2.0
+
+menuconfig AMLOGIC_USB_SERIAL
+	tristate "AMLOGIC USB Serial Converter support"
+	depends on TTY
+	help
+	  Say Y here for a serial device that's used USB bus.
+
+if AMLOGIC_USB_SERIAL
+
+config AMLOGIC_USB_SERIAL_WWAN
+	tristate
+
+config AMLOGIC_USB_SERIAL_OPTION
+	tristate "AMLOGIC USB driver for GSM and CDMA modems"
+	select AMLOGIC_USB_SERIAL_WWAN
+	help
+	  Say m here for a GSM or CDMA modem that's connected to USB.
+
+endif # AMLOGIC_USB_SERIAL

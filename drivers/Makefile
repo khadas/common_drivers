@@ -47,6 +47,7 @@ obj-$(CONFIG_AMLOGIC_WATERMARK)		+= aml_watermark/
 obj-$(CONFIG_AMLOGIC_TRUSTED_KEYS)	+= aml_trusted_keys/
 obj-$(CONFIG_AMLOGIC_AMFC)		+= amfc/
 obj-$(CONFIG_AMLOGIC_USB)		+= usb/
+obj-$(CONFIG_AMLOGIC_USB_SERIAL)       += usb_serial/
 obj-$(CONFIG_AMLOGIC_USB_GADGET)       += usb_gadget/
 obj-$(CONFIG_AMLOGIC_IRBLASTER)		+= irblaster/
 obj-$(CONFIG_AMLOGIC_DRM)		+= drm/

@@ -132,6 +132,8 @@ struct aml_card_data {
 #ifdef CONFIG_AMLOGIC_MODIFY
 	struct notifier_block notifier;
 #endif
+	struct iio_channel *mic_ch;
+
 };
 
 struct aml_card_info {

@@ -516,7 +516,7 @@
 	tdm_d6_pins: tdm_d6_pin {
 		mux {
 			groups = "tdm_d6";
-			function = "tdminb_lane0";
+			function = "tdmina_lane0";
 		};
 	};
 

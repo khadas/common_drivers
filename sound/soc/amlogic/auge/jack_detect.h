@@ -39,6 +39,7 @@ struct jack_dev_item {
 	int last_state;
 	int det_status;
 	int detect_flag;
+	int type_id;
 	struct gpio_desc *gpio_desc;
 };
 

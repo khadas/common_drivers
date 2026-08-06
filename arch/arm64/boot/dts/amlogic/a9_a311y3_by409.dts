@@ -311,6 +311,8 @@
 		//hp-det-gpios = <&gpiod 10 GPIO_ACTIVE_HIGH>;
 		interrupts = <GIC_SPI 91 IRQ_TYPE_EDGE_RISING>;
 		interrupt-names = "audio_exception64";
+		io-channels = <&saradc SARADC_CH0>;
+		io-channel-names = "mic_button";
 
 		aml-audio-card,dai-link@0 {
 			format = "dsp_b";
@@ -337,6 +339,7 @@
 				dai-tdm-slot-num = <2>;
 				dai-tdm-slot-width = <16>;
 				system-clock-frequency = <256000>;
+
 			};
 			tdmacodec: codec {
 				sound-dai = <&dummy_codec>;

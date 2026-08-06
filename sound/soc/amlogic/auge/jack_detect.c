@@ -8,6 +8,10 @@
 #include <linux/string.h>
 #include <sound/soc.h>
 #include <linux/amlogic/gpiolib.h>
+#include <linux/iio/consumer.h>
+#include <sound/jack.h>
+#include <linux/input.h>
+
 #include "jack_detect.h"
 #include "card.h"
 
@@ -37,6 +41,21 @@ const struct jack_init_cfg jack_init_table[] = {
 		.jack_mask = SND_JACK_HEADSET,
 	},
 };
+
+static int aml_snd_jack_set_key(struct snd_jack *jack, enum snd_jack_types type,
+		     int keytype)
+{
+	int key = fls(SND_JACK_BTN_0) - fls(type);
+
+	WARN_ON(jack->registered);
+
+	if (!keytype || key >= ARRAY_SIZE(jack->key))
+		return -EINVAL;
+
+	jack->type |= type;
+	jack->key[key] = keytype;
+	return 0;
+}
 
 static void jack_audio_start_timer(struct aml_card_data *card_data, unsigned long delay)
 {
@@ -96,6 +115,32 @@ static int jack_audio_dev_detect(struct jack_dev_item *dev_item)
 	return -EINVAL;
 }
 
+static int mic_button_jack_detect(struct jack_dev_item *dev_item, struct iio_channel *mic_ch)
+{
+	int val = 0;
+	int flag = 0;
+	int jack_mask = 0;
+	int ret = 0;
+
+	if (IS_ERR_OR_NULL(mic_ch))
+		return 0;
+	ret = iio_read_channel_processed(mic_ch, &val);
+	if (ret < 0) {
+		pr_info("mic button read error\n");
+		return 0;
+	}
+	if (val > 520 && val < 1000)
+		flag = SND_JACK_BTN_3;
+	else if (val <= 520 && val > 300)
+		flag = SND_JACK_BTN_2;
+	else if (val > 140 && val <= 300)
+		flag = SND_JACK_BTN_0;
+	jack_mask = SND_JACK_BTN_0 | SND_JACK_BTN_1 | SND_JACK_BTN_2 | SND_JACK_BTN_3,
+	snd_soc_jack_report(&dev_item->jack.jack,
+					flag, jack_mask);
+	return flag;
+}
+
 static void jack_work_func(struct work_struct *work)
 {
 	struct aml_card_data *card_data = container_of(work, struct aml_card_data, work);
@@ -106,16 +151,15 @@ static void jack_work_func(struct work_struct *work)
 		dev_item = &card_data->jack_devs[i];
 		if (!dev_item->det_enable)
 			continue;
-
+		if (dev_item->type_id == JACK_IDX_HEADSET && dev_item->detect_flag)
+			mic_button_jack_detect(dev_item, card_data->mic_ch);
 		flag = jack_audio_dev_detect(dev_item);
 		if (flag < 0)
 			continue;
-
 		if (flag > 0)
 			flag = dev_item->jack_mask;
-
 		if (dev_item->detect_flag != flag) {
-			pr_info("find jack detect from %d to %d, device mask: 0x%x\n",
+			pr_info("find jack detect from 0x%0x to 0x%0x, device mask: 0x%x\n",
 					dev_item->detect_flag, flag, dev_item->jack_mask);
 			dev_item->detect_flag = flag;
 			if (!IS_ERR(&dev_item->jack.jack))
@@ -139,6 +183,7 @@ static int aml_card_init_jack(struct snd_soc_card *card,
 
 	dev_item = &priv->jack_devs[idx];
 	dev_item->det_enable = 0;
+	dev_item->type_id = init_cfg->type_id;
 
 	det = devm_gpiod_get(dev, init_cfg->dt_gpio, GPIOD_ASIS);
 	if (IS_ERR(det))
@@ -183,6 +228,15 @@ static int aml_card_init_jack(struct snd_soc_card *card,
 	return 0;
 }
 
+static int mic_button_jack_init(struct snd_soc_jack *jack)
+{
+	aml_snd_jack_set_key(jack->jack, SND_JACK_BTN_0, KEY_PLAYPAUSE);
+	aml_snd_jack_set_key(jack->jack, SND_JACK_BTN_1, KEY_VOICECOMMAND);
+	aml_snd_jack_set_key(jack->jack, SND_JACK_BTN_2, KEY_VOLUMEUP);
+	aml_snd_jack_set_key(jack->jack, SND_JACK_BTN_3, KEY_VOLUMEDOWN);
+	return 0;
+}
+
 int aml_card_init_all_jacks(struct snd_soc_card *card, const char *prefix)
 {
 	struct aml_card_data *priv = snd_soc_card_get_drvdata(card);
@@ -197,6 +251,8 @@ int aml_card_init_all_jacks(struct snd_soc_card *card, const char *prefix)
 			pr_debug("[snd-soc]: %s init failed, ret=%d\n", cfg->pin_name, ret);
 			continue;
 		}
+		if (cfg->type_id == JACK_IDX_HEADSET)
+			mic_button_jack_init(&sjack->jack);
 	}
 	return 0;
 }

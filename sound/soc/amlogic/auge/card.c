@@ -19,6 +19,7 @@
 #include <sound/soc-dai.h>
 #include <sound/control.h>
 #include <linux/gpio.h>
+#include <linux/iio/consumer.h>
 #ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
 #include <linux/amlogic/pm.h>
 #endif
@@ -1493,7 +1494,13 @@ static int aml_card_probe(struct platform_device *pdev)
 		dev_err(dev, "failed to register sound card\n");
 		goto err;
 	}
-
+	if (of_property_read_bool(np, "io-channel-names")) {
+		priv->mic_ch = devm_iio_channel_get(dev, "mic_button");
+		if (IS_ERR(priv->mic_ch)) {
+			dev_err(dev, "sar adc can't get\n");
+			return PTR_ERR(priv->mic_ch);
+		}
+	}
 	/* Add controls */
 	ret = aml_card_add_controls(&priv->snd_card);
 	if (ret < 0) {

@@ -10,3 +10,10 @@ config AMLOGIC_HOST_DRIVER
 		kernel load mcu driver
 		support the amlogic mcu host driver;
 
+config AMLOGIC_HOST_SEAMLESS
+	tristate "host driver support a9 automotive"
+	default n
+	help
+		This is the Amlogic
+		support the amlogic mcu host driver;
+

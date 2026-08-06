@@ -486,6 +486,9 @@ static int __maybe_unused host_runtime_suspend(struct device *dev)
 	clk_disable_unprepare(host->clk);
 	host->hang = true;
 	host_set_hang_sts_to_mbox(host);
+#ifdef CONFIG_AMLOGIC_HOST_SEAMLESS
+	writel(0, host->health_reg);
+#endif
 	host_logbuff_stop(host);
 	if (strstr(host->misc->name, "hifi4dsp") && host->host_dsp->pm_support_ffv)
 		host_dsp_ffv_wq_stop(host->host_dsp);
@@ -499,16 +502,26 @@ static int __maybe_unused host_runtime_resume(struct device *dev)
 	struct host_module *host = dev_get_drvdata(dev);
 	int ret;
 
-	if (!host->firmware_load) {
-		ret = host_firmware_load(host);
-		if (ret) {
-			dev_err(dev, "Load firmware fail\n");
-			return ret;
+#ifdef CONFIG_AMLOGIC_HOST_SEAMLESS
+	if (host->health_reg && readl(host->health_reg) == 0) {
+#endif
+		if (!host->firmware_load) {
+			ret = host_firmware_load(host);
+			if (ret) {
+				dev_err(dev, "Load firmware fail\n");
+				return ret;
+			}
 		}
+#ifdef CONFIG_AMLOGIC_HOST_SEAMLESS
 	}
+#endif
 
 	host_boot_prepare(host);
-	host_bootup(host);
+#ifdef CONFIG_AMLOGIC_HOST_SEAMLESS
+	if (host->health_reg && readl(host->health_reg) == 0)
+#endif
+		host_bootup(host);
+
 	host->hang = false;
 	host_set_hang_sts_to_mbox(host);
 	host_health_monitor_start(host);
@@ -1308,7 +1321,6 @@ static int host_platform_probe(struct platform_device *pdev)
 		return ret;
 	}
 
-	pm_runtime_enable(dev);
 	host_create_debugfs_files(host);
 	host_create_device_files(&pdev->dev);
 	device_init_wakeup(&pdev->dev, 1);
@@ -1338,6 +1350,11 @@ static int host_platform_probe(struct platform_device *pdev)
 
 	host->hang = true;
 	host_p[host->hostid] = host;
+
+	pm_runtime_enable(dev);
+#ifdef CONFIG_AMLOGIC_HOST_SEAMLESS
+	pm_runtime_get_sync(dev);
+#endif
 
 	return 0;
 }

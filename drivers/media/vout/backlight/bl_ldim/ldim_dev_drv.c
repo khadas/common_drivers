@@ -1429,6 +1429,13 @@ static void ldim_dev_probe_func(struct work_struct *work)
 				LDIMERR("%s: priv->tx_buf %d is error\n", __func__, i);
 				goto ldim_dev_probe_func_fail2;
 			}
+			priv->tx_buf_pong =
+				dma_alloc_coherent(spi_conf->spi_dev[i]->controller->dev.parent,
+					priv->xlen, &priv->tx_dma_pong, GFP_KERNEL | GFP_DMA);
+			if (!priv->tx_buf_pong) {
+				LDIMERR("%s: priv->tx_buf_pong %d is error\n", __func__, i);
+				goto ldim_dev_probe_func_fail2;
+			}
 
 			if (spi_conf->rx_en) {
 				priv->rx_buf =
@@ -1438,9 +1445,19 @@ static void ldim_dev_probe_func(struct work_struct *work)
 					LDIMERR("%s: priv->rx_buf %d is error\n", __func__, i);
 					goto ldim_dev_probe_func_fail3;
 				}
+
+				priv->rx_buf_pong =
+				dma_alloc_coherent(spi_conf->spi_dev[i]->controller->dev.parent,
+					priv->xlen, &priv->rx_dma_pong, GFP_KERNEL | GFP_DMA);
+				if (!priv->rx_buf_pong) {
+					LDIMERR("%s: priv->rx_buf_pong %d is error\n", __func__, i);
+					goto ldim_dev_probe_func_fail3;
+				}
 			} else {
 				priv->rx_buf = NULL;
 				priv->rx_dma = 0;
+				priv->rx_buf_pong = NULL;
+				priv->rx_dma_pong = 0;
 			}
 
 			if (priv)

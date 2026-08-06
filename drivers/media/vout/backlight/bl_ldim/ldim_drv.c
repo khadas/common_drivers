@@ -501,7 +501,7 @@ void ldim_trig_line_update(struct aml_ldim_driver_s *ldim_drv)
 	}
 
 	if (ldim_drv->data->ldc_chip_type == LDC_T6X)
-		ldim_wr_vcbus_bits(0x5d9f, ldc_trig_line, 0, 14);
+		ldim_wr_vcbus_bits(0x5d9f, ldc_trig_line_margin, 0, 14);
 		//LDC_REG_INTR_CTRL reg_hw_spi_intr_num
 
 	ldim_drv->trig_param.ldc_trig_line = ldc_trig_line;
@@ -823,10 +823,11 @@ static void ldim_dev_transmit(int update_flag, unsigned int size)
 	if (ldim_driver.transmit_div_en &&
 		ldim_driver.transmit_dly_cnt == 0)
 		ldim_dev_transmit_div();
-
 	if (ldim_driver.transmit_div_status && (ldim_driver.irq_cnt & 0x1))
 		return;
 
+	if (ldim_driver.transmit_div_status && (ldim_driver.irq_cnt & 0x1))
+		return;
 
 	if (update_flag) {
 		dev_drv->dev_transmit(&ldim_driver, ldim_driver.bl_matrix_cur, size);

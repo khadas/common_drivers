@@ -22,7 +22,7 @@
 #include "ldim_dev_drv.h"
 // #include "../../lcd_common.h"
 
-#define SPI_SAFE_LINE_MARGIN 10
+static unsigned int dma_trig_cnt;
 
 int ldim_spi_dma_cycle_align_byte(int size)
 {
@@ -122,12 +122,11 @@ static void ldim_spi_async_callback(void *arg)
 int ldim_spi_write_async(struct spi_device *spi, unsigned char *tbuf,
 			 unsigned char *rbuf, int tlen, int max_len)
 {
-	struct ldim_dev_driver_s *dev_drv = dev_get_drvdata(&spi->dev);
 	struct spicc_controller_data *cdata = spi->controller_data;
 	struct spi_private_data *priv;
 	int xlen, ret;
 
-	if (!dev_drv || !cdata || !cdata->dirspi_async || !cdata->priv || !spi->controller)
+	if (!cdata || !cdata->dirspi_async || !cdata->priv || !spi->controller)
 		return -EIO;
 
 	priv = cdata->priv;
@@ -181,29 +180,30 @@ int ldim_spi_init_dma_trig(struct spi_device *spi)
 	struct spi_private_data *priv;
 	int ret;
 
-	if (!cdata || !cdata->dirspi_dma_trig)
+	if (!dev_drv || !cdata || !cdata->priv || !cdata->dirspi_dma_trig)
 		return -EIO;
 
 	priv = cdata->priv;
-	if (!priv)
-		return -EIO;
 
 	if (is_spicc_capable(cdata, CAP_DMA_TRIG_PWM_VS) &&
 		is_spicc_capable(cdata, CAP_TRIG_DELAY) &&
 		dev_drv->spi_conf.trig_mode == 2) {
 		cdata->dma_trig_delay = dev_drv->spi_conf.vs2cs_delay * 1000 / 6;
 		ret = cdata->dirspi_dma_trig(spi, priv->tx_dma, priv->rx_dma,
-			priv->xlen, DMA_TRIG_PWM_VS);
+				priv->tx_dma_pong, priv->rx_dma_pong,
+				priv->xlen, DMA_TRIG_PWM_VS);
 	} else if (is_spicc_capable(cdata, CAP_DMA_TRIG_VSYNC) &&
 		is_spicc_capable(cdata, CAP_TRIG_DELAY) &&
 		(dev_drv->spi_conf.trig_mode == 1)) {
 		cdata->dma_trig_delay = dev_drv->spi_conf.vs2cs_delay * 1000 / 6;
 		ret = cdata->dirspi_dma_trig(spi, priv->tx_dma, priv->rx_dma,
-			priv->xlen, DMA_TRIG_VSYNC);
+				priv->tx_dma_pong, priv->rx_dma_pong,
+				priv->xlen, DMA_TRIG_VSYNC);
 	} else if (is_spicc_capable(cdata, CAP_DMA_TRIG_LINE_N) &&
 		(dev_drv->spi_conf.trig_mode == 3)) {
 		ret = cdata->dirspi_dma_trig(spi, priv->tx_dma, priv->rx_dma,
-			priv->xlen, DMA_TRIG_LINE_N);
+				priv->tx_dma_pong, priv->rx_dma_pong,
+				priv->xlen, DMA_TRIG_LINE_N);
 	} else {
 		LDIMERR("%s spi(0x%p) init dma trig error!\n", __func__, spi);
 		return -1;
@@ -224,16 +224,11 @@ int ldim_spi_dma_trig_start(struct spi_device *spi)
 	struct spi_private_data *priv;
 	int ret;
 
-	if (!dev_drv || !cdata || !cdata->priv) {
+	if (!dev_drv || !cdata || !cdata->priv || !cdata->dirspi_dma_trig_start) {
 		LDIMPR("%s, dev_drv or cdata is null, spi=0x%p\n", __func__, spi);
 		return -EIO;
 	}
 	priv = cdata->priv;
-
-	if (!cdata->dirspi_dma_trig_start) {
-		LDIMPR("%s, cdata->dirspi_dma_trig_start is null, spi=0x%p\n", __func__, spi);
-		return -EIO;
-	}
 
 	if (!priv->trig_data_ready) {
 		LDIMPR("%s, priv->trig_data_ready=0, spi=0x%p\n", __func__, spi);
@@ -308,18 +303,17 @@ int ldim_spi_dma_trig_stop_all(void)
 int ldim_spi_write_dma_trig(struct spi_device *spi, unsigned char *tbuf,
 			 unsigned char *rbuf, int tlen, int max_len)
 {
-	struct ldim_dev_driver_s *dev_drv = dev_get_drvdata(&spi->dev);
-	struct aml_bl_drv_s *bdrv = aml_bl_get_driver(0);
-	struct b_disp_info d_info;
 	struct spicc_controller_data *cdata = spi->controller_data;
 	struct aml_ldim_driver_s *ldim_drv = aml_ldim_get_driver();
 	struct spi_private_data *priv;
 	int xlen, ret;
-	int spi_trig_line, current_line, delta_line, line_left;
-	int line_total_cnt;
 
-	if (!dev_drv || !cdata || !cdata->priv || !spi->controller)
+	if (!cdata || !cdata->priv || !spi->controller)
 		return -EIO;
+	if (!cdata->dmatrig_ping_or_pong) {
+		LDIMPR("%s, dmatrig_ping_or_pong is null, spi=0x%px\n", __func__, spi);
+		return -EIO;
+	}
 
 	priv = cdata->priv;
 	xlen = tlen;
@@ -339,38 +333,28 @@ int ldim_spi_write_dma_trig(struct spi_device *spi, unsigned char *tbuf,
 	    spi->bits_per_word == 64)
 		ldim_spi_buf_byte_swap_64bit(tbuf, tlen, xlen);
 
-	//Return TRUE if SPI Ready otherwise return the false
-	if (cdata->dmatrig_is_busy && (!cdata->dmatrig_is_busy(spi))) {
-		if (ldim_debug_print & LDIM_DBG_PR_SPI)
-			LDIMERR("cdata->dmatrig_is_busy return busy\n");
-		return -EIO;
+	//copy duty to spi tx buf
+	if (ldim_drv->transmit_dly_cnt) {
+		memset(priv->tx_buf_pong, 0, xlen * sizeof(unsigned char));
+		memset(priv->tx_buf, 0, xlen * sizeof(unsigned char));
 	}
 
-	spi_trig_line = dev_drv->spi_conf.vs2cs_delay;
-	bl_display_info_acquire(bdrv, &d_info);
-	current_line = d_info.encl_frm_cnt;
-	line_total_cnt = ldim_drv->trig_param.line_total_cnt;
-	//vrr mode may cause current_line bigger than line_total_cnt
-	if (current_line >= line_total_cnt)
-		current_line = 0;
-	delta_line = current_line - spi_trig_line;
-
-	// delta_line > 0 : current frame
-	// delta_line <= 0 : already in next frame
-	if (delta_line > 0)
-		line_left = line_total_cnt - current_line + spi_trig_line;
-	else
-		line_left = spi_trig_line - current_line;
-
-	if (line_left <= SPI_SAFE_LINE_MARGIN) {
-		ldim_drv->trig_param.lost_frame_cnt++;
-		if (ldim_debug_print & LDIM_DBG_PR_SPI)
-			LDIMERR("line_total_cnt=%d, current_line=%d, line_left=%d, delta=%d\n",
-				line_total_cnt, current_line, line_left, delta_line);
-		return -1;
+	dma_trig_cnt++;
+	if (ldim_debug_print & LDIM_DBG_PR_SPI)
+		LDIMPR("spi(0x%p) dma_trig_cnt=%d tlen = %d\n", spi, dma_trig_cnt, tlen);
+	if (cdata->dmatrig_ping_or_pong) {
+		if (cdata->dmatrig_ping_or_pong(spi)) {
+			//copy duty to spi tx buf
+			memcpy(priv->tx_buf_pong, tbuf, xlen * sizeof(unsigned char));
+			if (ldim_debug_print & LDIM_DBG_PR_SPI)
+				LDIMPR("spi(0x%p) cur ping, write pong!\n", spi);
+		} else {
+			//copy duty to spi tx buf
+			memcpy(priv->tx_buf, tbuf, xlen * sizeof(unsigned char));
+			if (ldim_debug_print & LDIM_DBG_PR_SPI)
+				LDIMPR("spi(0x%p) cur pong, write ping!\n", spi);
+		}
 	}
-
-	memcpy(priv->tx_buf, tbuf, xlen * sizeof(unsigned char));//copy duty to spi tx buf
 
 	if (priv->trig_init == 0 ||
 		xlen != priv->xlen) {
@@ -386,13 +370,12 @@ int ldim_spi_write_dma_trig(struct spi_device *spi, unsigned char *tbuf,
 
 int ldim_spi_write_xfer(struct spi_device *spi, unsigned char *tbuf, int tlen)
 {
-	struct ldim_dev_driver_s *dev_drv = dev_get_drvdata(&spi->dev);
 	struct spicc_controller_data *cdata = spi->controller_data;
 	struct spi_private_data *priv;
 	int ret;
 
-	if (!dev_drv || !cdata || !cdata->priv) {
-		LDIMERR("---- %s: dev_drv or cdata is null\n", __func__);
+	if (!cdata || !cdata->priv) {
+		LDIMERR("---- %s: cdata is null\n", __func__);
 		return -EIO;
 	}
 

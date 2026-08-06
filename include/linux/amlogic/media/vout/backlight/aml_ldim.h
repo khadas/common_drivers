@@ -49,6 +49,10 @@ struct spi_private_data {
 	dma_addr_t rx_dma;
 	unsigned char *tx_buf;
 	unsigned char *rx_buf;
+	dma_addr_t tx_dma_pong;
+	dma_addr_t rx_dma_pong;
+	unsigned char *tx_buf_pong;
+	unsigned char *rx_buf_pong;
 	int async_busy;
 	int async_busy_cnt;
 	int trig_init;

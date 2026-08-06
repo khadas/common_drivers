@@ -317,6 +317,7 @@ int ddr_bw_pmu_init(struct ddr_bandwidth *db)
 	pmu->events_group.name = "events";
 	pmu->events_group.attrs = pmu->event_attrs;
 
+	sysfs_attr_init(&pmu->cpumask_attr.attr);
 	pmu->cpumask_attr.attr.name = "cpumask";
 	pmu->cpumask_attr.attr.mode = 0444;
 	pmu->cpumask_attr.show = cpumask_show;
@@ -329,7 +330,7 @@ int ddr_bw_pmu_init(struct ddr_bandwidth *db)
 	pmu->attr_groups[2] = &pmu->cpumask_group;
 	pmu->attr_groups[3] = NULL;
 
-		pmu->pmu = (struct pmu){
+	pmu->pmu = (struct pmu){
 		.task_ctx_nr = perf_invalid_context,
 		.attr_groups = pmu->attr_groups,
 		.event_init  = ddr_bw_pmu_event_init,

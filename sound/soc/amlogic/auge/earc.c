@@ -197,6 +197,7 @@ struct earc {
 	struct delayed_work rx_pll_detect_work;
 	struct delayed_work hdmitx_5v_work;
 	struct delayed_work tx_mute_work;
+	struct delayed_work cs_mute_work;
 
 	struct samesource_info ss_info;
 
@@ -1042,7 +1043,14 @@ static irqreturn_t earc_tx_isr(int irq, void *data)
 			earctx_dmac_clr_irqs(p_earc->tx_top_map, status1);
 
 		if (status1 & INT_EARCTX_FEM_C_HOLD_CLR) {
+			mutex_lock(&earc_mutex);
 			p_earc->hold_bus_flag = false;
+			earctx_dmac_mute(p_earc->tx_dmac_map, true);
+			/* always reset the timer calcation for workqueue */
+			cancel_delayed_work(&p_earc->cs_mute_work);
+			schedule_delayed_work(&p_earc->cs_mute_work,
+						msecs_to_jiffies(500));
+			mutex_unlock(&earc_mutex);
 			dev_info(p_earc->dev, "EARCTX_FEM_C_HOLD_CLR\n");
 		}
 		if (status1 & INT_EARCTX_FEM_C_HOLD_START)
@@ -2934,6 +2942,28 @@ static void tx_mute_work_func(struct work_struct *p_work)
 	p_earc->tx_mute_late = 0;
 }
 
+static void cs_mute_work_func(struct work_struct *p_work)
+{
+	struct earc *p_earc = container_of(p_work, struct earc, cs_mute_work.work);
+	unsigned long flags;
+
+	if (p_earc->shutdown)
+		return;
+
+	spin_lock_irqsave(&p_earc->tx_lock, flags);
+	if (p_earc->tx_dmac_clk_on && p_earc->tx_stream_state == SNDRV_PCM_STATE_RUNNING) {
+		earctx_set_cs_mute(p_earc->tx_dmac_map, true);
+		earctx_dmac_mute(p_earc->tx_dmac_map, false);
+		earctx_set_cs_mute(p_earc->tx_dmac_map, false);
+	}
+	/* only use tx_mute to keep user setting, and mute iec and dmac to avoid pop happen*/
+	if (p_earc->tx_dmac_clk_on && p_earc->tx_mute) {
+		earctx_set_cs_mute(p_earc->tx_dmac_map, true);
+		earctx_dmac_mute(p_earc->tx_dmac_map, true);
+	}
+	spin_unlock_irqrestore(&p_earc->tx_lock, flags);
+}
+
 static int arc_spdifout_reg_mute_put(struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
@@ -3802,6 +3832,7 @@ static int earc_platform_probe(struct platform_device *pdev)
 		INIT_WORK(&p_earc->earctx_reg_init_work, earctx_reg_init_work_func);
 		INIT_DELAYED_WORK(&p_earc->gain_disable_work, gain_disable_work_func);
 		INIT_DELAYED_WORK(&p_earc->tx_mute_work, tx_mute_work_func);
+		INIT_DELAYED_WORK(&p_earc->cs_mute_work, cs_mute_work_func);
 
 		ret = devm_request_threaded_irq(p_earc->dev,
 					p_earc->irq_earc_tx,
@@ -3904,6 +3935,7 @@ static int earc_platform_suspend(struct device *dev)
 		cancel_delayed_work(&p_earc->send_uevent_work);
 		cancel_delayed_work(&p_earc->gain_disable_work);
 		cancel_delayed_work(&p_earc->tx_mute_work);
+		cancel_delayed_work(&p_earc->cs_mute_work);
 	}
 
 	mutex_lock(&earc_mutex);

@@ -326,6 +326,7 @@
 				dai-tdm-slot-num = <2>;
 				dai-tdm-slot-width = <32>;
 				system-clock-frequency = <12288000>;
+
 			};
 			tdmacodec: codec {
 				sound-dai = <&es8939_10 &dummy_codec>;

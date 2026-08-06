@@ -4623,10 +4623,11 @@ static int meson_mmc_suspend(struct device *dev)
 	 * but the eMMC/SD card device has lost power,
 	 * so the SDIO controller needs to save the register
 	 * values from before standby in order to wake up.
+	 *
 	 */
-	if (aml_card_type_sdio(host))
-		for (i = 0; i < 20; i++)
-			host->reg_bak[i] = readl(host->regs + (i * 4));
+	memset(host->blk_test, 0, sizeof(u8) * SD_EMMC_REG_SPACE);
+	for (i = 0; i < SD_EMMC_REG_SPACE / 4; i++)
+		host->blk_test[i] = readl(host->regs + (i * 4));
 
 	host->pins_sleep = pinctrl_lookup_state(host->pinctrl, "sleep");
 	if (IS_ERR(host->pins_sleep)) {
@@ -4682,7 +4683,10 @@ static int meson_mmc_resume(struct device *dev)
 
 	if (aml_card_type_sdio(host)) {
 		for (i = 0; i < 20; i++)
-			writel(host->reg_bak[i], (host->regs + (i * 4)));
+			writel(host->blk_test[i], (host->regs + (i * 4)));
+	} else if (aml_card_type_mmc(host)) {
+		for (i = SD_EMMC_CQE_REG / 4; i < SD_EMMC_REG_SPACE / 4; i++)
+			writel(host->blk_test[i], (host->regs + (i * 4)));
 	}
 
 	ret = pinctrl_select_state(host->pinctrl, host->pins_default);
@@ -4690,11 +4694,6 @@ static int meson_mmc_resume(struct device *dev)
 		dev_err(dev, "failed to set pinctrl, ret = %d\n", ret);
 	pr_info("[%s]%s: pinmux:0x%x, clktree:0x%x\n", __func__, dev_name(host->dev),
 		readl(host->pin_mux_base), readl(host->clk_tree_base));
-
-#ifdef CONFIG_ARCH_DMA_ADDR_T_64BIT
-	if (host->flags & AML_MMC_64BIT_DMA)
-		writel(BUS64, host->regs + SD_EMMC_ADDR64);
-#endif
 
 	return ret;
 }

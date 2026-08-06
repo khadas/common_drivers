@@ -208,7 +208,6 @@ struct meson_host {
 	unsigned int req_size;
 	int run_low_mem;
 	int reserved_out;
-	u32 reg_bak[20];
 };
 
 struct wifi_clk_table {
@@ -376,6 +375,8 @@ int mmc_io_rw_direct(struct mmc_card *card, int write, unsigned int fn,
 #define SD_EMMC_RXD 0x94
 #define SD_EMMC_TXD 0x94
 #define SD_EMMC_LAST_REG SD_EMMC_TXD
+
+#define SD_EMMC_REG_SPACE 0x400
 
 #define SD_EMMC_SRAM_DESC_BUF_OFF 0x200
 #define SD_EMMC_SRAM_DATA_BUF_OFF 0x400

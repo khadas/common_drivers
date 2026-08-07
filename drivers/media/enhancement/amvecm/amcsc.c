@@ -9894,6 +9894,15 @@ int amvecm_matrix_process(struct vframe_s *vf,
 						 get_current_vinfo(),
 						 NULL, vpp_index);
 				}
+
+				if (chip_cls_id == TV_CHIP) {
+					if (!watermark_support)
+						mtx_setting(POST2_MTX,
+							MATRIX_YUV709_RGB, MTX_ON);
+					else
+						mtx_setting(POST_MTX,
+							MATRIX_YUV709_RGB, MTX_ON);
+				}
 			}
 			dovi_on = true;
 			if (video_process_status[vd_path]

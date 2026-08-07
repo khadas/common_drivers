@@ -65,7 +65,6 @@ VENDOR_MODULES_LOAD_FIRST_LIST=(
 
 VENDOR_MODULES_LOAD_LAST_LIST=(
 	amlogic-pcie.ko
-	pcie_mhi.ko
 	snd-aloop.ko		#make insmod after amlogic-snd-soc.ko
 )
 

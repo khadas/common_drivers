@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: GPL-2.0
+
+menuconfig AMLOGIC_USB_NET
+	tristate "AMLOGIC USB Network device support"
+	depends on NET
+	help
+	  Say Y here for USB network devices that are used on Amlogic platforms.
+
+if AMLOGIC_USB_NET
+
+config AMLOGIC_USB_NET_QMI_WWAN_Q
+	tristate "AMLOGIC Qualcomm QMI WWAN driver"
+	depends on USB
+	default m
+	help
+	  This driver supports WWAN (3G/LTE/5G) devices using Qualcomm
+	  MSM Interface (QMI) protocol.
+	  This is the Quectel modified version for Amlogic platforms.
+
+config AMLOGIC_USB_WDM
+	tristate "AMLOGIC USB Wireless Device Management support"
+	depends on USB
+	default m
+	help
+	  This driver supports the WMC Device Management functionality
+	  of cell phones compliant to the CDC WMC specification.
+	  This is the Amlogic DDK version of cdc-wdm driver.
+
+config AMLOGIC_USB_NET_RNDIS_HOST
+	tristate "AMLOGIC Host for RNDIS and ActiveSync devices"
+	depends on USB
+	default m
+	help
+	  This option enables hosting "Remote NDIS" USB networking links,
+	  which may be used by some Windows Mobile devices.
+	  This is the Amlogic DDK version of rndis_host driver.
+
+config AMLOGIC_USB_NET_CDC_MBIM
+	tristate "AMLOGIC CDC MBIM support"
+	depends on USB
+	default m
+	help
+	  This driver provides support for CDC MBIM (Mobile Broadband
+	  Interface Model) based devices.
+	  This is the Amlogic DDK version of cdc_mbim driver.
+
+endif # AMLOGIC_USB_NET

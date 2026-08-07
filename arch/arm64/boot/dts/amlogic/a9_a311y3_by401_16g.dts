@@ -192,7 +192,7 @@
 		codec_mm_cma:linux,codec_mm_cma {
 			compatible = "shared-dma-pool";
 			reusable;
-			size = <0x0 0x32000000>;
+			size = <0x0 0x34800000>;
 			alignment = <0x0 0x400000>;
 			alloc-ranges = <0x0 0x0 0x0 0xffffffff>;
 			linux,contiguous-region;

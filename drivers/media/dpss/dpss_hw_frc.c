@@ -1167,14 +1167,17 @@ bool hw_dpss_dpe_info_cfg(struct PRM_DPSS_TOP *prm_top, bool obuf_rdy)
 	display_buf_q.mc_idx = (display_buf_q.mc_idx + 1) % DPSS_QUEEN_NUM;
 	if (state_st->mc_last_ready && display_buf_q.disp_idx != display_buf_q.mc_idx)
 		display_buf_q.disp_idx = (display_buf_q.disp_idx + 1) % DPSS_QUEEN_NUM;
-	if (display_buf_q.disp_idx == display_buf_q.mc_idx)
-		state_st->mc_last_ready = false;
+	state_st->mc_last_ready = display_buf_q.disp_idx == display_buf_q.mc_idx ?
+		false : state_st->dpe_ready;
 
 	if (is_pause_state || state_st->check_fallback == 1) {
 		state_st->seek_drop_work = false;
 		state_st->is_pause_state_last_frmae = false;
 	}
 
+	pr_frc(1, "display_buf_q:drop_idx=%d, disp_idx=%d, mc_idx=%d, inp_idx=%d\n",
+			display_buf_q.drop_idx, display_buf_q.disp_idx,
+			display_buf_q.mc_idx, display_buf_q.inp_idx);
 	pr_frc(1, "is_pause_st=%d,%d,is_seek_st=%d,%d,%d\n",
 		is_pause_state, state_st->is_pause_state_last_frmae,
 		state_st->enable_seek_drop, state_st->seek_drop_work,
@@ -1235,8 +1238,6 @@ bool hw_dpss_dpe_info_cfg(struct PRM_DPSS_TOP *prm_top, bool obuf_rdy)
 	}
 
 	state_st->dpe_ready = true;
-	if (display_buf_q.disp_idx != display_buf_q.mc_idx)
-		state_st->mc_last_ready = true;
 	if (state_st->fast_pat_set_phase0 || state_st->mc_bypass || state_st->force_mc_phase0)
 		dpe_intp_phs = 0;
 	state_st->dpe_intp_phs = dpe_intp_phs;
@@ -1253,9 +1254,6 @@ bool hw_dpss_dpe_info_cfg(struct PRM_DPSS_TOP *prm_top, bool obuf_rdy)
 			dpe_pre_pixl_buf = state_st->force_mc_pre_idx;
 	}
 
-	pr_frc(1, "display_buf_q:drop_idx=%d, disp_idx=%d, mc_idx=%d, inp_idx=%d\n",
-		display_buf_q.drop_idx, display_buf_q.disp_idx,
-		display_buf_q.mc_idx, display_buf_q.inp_idx);
 	pr_frc(1, "mc_last_idx=%d, display_mc_idx=%d, dpe_pre=%d, dpe_cur=%d, pause_st_last=%d\n",
 		state_st->mc_last_idx, display_mc_idx, dpe_pre_pixl_buf, dpe_cur_pixl_buf,
 		state_st->is_pause_state_last_frmae);

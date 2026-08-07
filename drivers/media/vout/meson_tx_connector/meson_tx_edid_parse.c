@@ -2735,6 +2735,10 @@ int meson_tx_edid_parse(struct rx_cap *prxcap, u8 *edid_buf, u8 edid_parse_mask)
 	}
 
 	if (edid_parse_mask & BIT(1)) {
+		if (prxcap->disp_id_cap.display_interface.color_depth.rgb_color_depth.bpc6 == 0) {
+			prxcap->disp_id_cap.display_interface.color_depth.rgb_color_depth.bpc6 = 1;
+			pr_info("force to support rgb,6bit\n");
+		}
 		if (prxcap->disp_id_cap.display_interface.color_depth.rgb_color_depth.bpc8 == 0) {
 			prxcap->disp_id_cap.display_interface.color_depth.rgb_color_depth.bpc8 = 1;
 			pr_info("force to support rgb,8bit\n");

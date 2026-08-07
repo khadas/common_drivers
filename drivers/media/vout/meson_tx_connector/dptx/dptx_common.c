@@ -448,6 +448,8 @@ bool dptx_common_edid_parse(struct dptx_common *tx_comm)
 			prxcap->disp_id_cap.timing_count == 0) {
 			prxcap->video_cap.vic_count = 1;
 			prxcap->video_cap.vic[0] = HDMI_1_640x480p60_4x3;
+			prxcap->disp_id_cap.version = 1;
+			prxcap->disp_id_cap.display_interface.color_depth.rgb_color_depth.bpc6 = 1;
 			DPTX_INFO("fallback mode to 640x480p60hz\n");
 		}
 	}

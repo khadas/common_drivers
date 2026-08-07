@@ -1202,7 +1202,7 @@ void dpss_val_user(struct dpss_ch_s *pch,
 			}
 		}
 	}
-	dbg_s0("%s:tst case:%d\n", __func__, pch->c.case_id);
+//	dbg_s0("%s:tst case:%d\n", __func__, pch->c.case_id);
 
 	case_id = pch->c.case_id;
 	//dpss_en_dct = 1;  // nr+frc
@@ -1326,11 +1326,11 @@ void dpss_val_user(struct dpss_ch_s *pch,
 	if (dpss_f_mode_get(5, &val))
 		prm_user->cfg_slc = val;
 #endif
-	dbg_i1("%s:%d,%d,%d,%d,%d\n",
+	dbg_s0("%s:%d,%d,%d,%d,%d\n",
 	       __func__, prm_user->dpss_mode,
 	       prm_user->dae_nr_mode,
 	       prm_user->dpe_nr_mode,
-	       prm_user->dpe_di_mode, prm_user->src_mode);
+	       prm_user->dpe_di_mode, pch->c.case_id);
 }
 
 void fpga_ucode_1217(struct PRM_DPSS_TOP *prm_top, unsigned int cfg0)
@@ -2334,7 +2334,7 @@ unsigned int dpss_dbg_0709; //disable reset
 module_param_named(dpss_dbg_0709, dpss_dbg_0709, uint, 0664);
 
 void nr_only_int(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs,
-		 struct vframe_s *vf)
+		 struct vframe_s *vf, bool light_chg)
 {
 	struct PRM_DPSS_TOP *prm_top = &pch->c.prm_top;//&prm_dpss_top;
 	struct PRM_DPSS_DAE *prm_dae = &pch->c.prm_dae;//&prm_dpss_dae;
@@ -2346,7 +2346,7 @@ void nr_only_int(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs,
 	struct dpss_user_para_s *prm_user, user_d;
 	struct AA_PPS_TOP_TYPE *pps;
 	unsigned char last_idx_done;
-	bool light_chg = false;
+//	bool light_chg = false;
 	unsigned int val;
 	unsigned int me_size_tmp;
 	struct PRM_INTF_TYPE *dae_yuv;
@@ -2366,7 +2366,7 @@ void nr_only_int(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs,
 	int i;
 	bool is_4k, is_fhd_high_fps;
 	//release: to-do;
-
+#ifdef HIS_CODE
 	if (pch->d->nr_reset &&
 	    !VFM_IS_I_SRC(vf->type) &&
 	    (dpss_light_chg & C_BIT0) &&
@@ -2376,8 +2376,8 @@ void nr_only_int(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs,
 		//not support small window memc
 		light_chg = true;
 	}
-
-	dbg_i1("%s: start init.light = %d source_type:%d vf_dpss_flg:0x%x\n",
+#endif
+	dbg_s0("%s:light=%d,source_type=%d,vf_dpss_flg=0x%x\n",
 		__func__, light_chg, vf->source_type, vf->dpss_flg);
 
 	if (vf->dpss_flg & DPSS_FLG_HIGH_BANDWIDTH)

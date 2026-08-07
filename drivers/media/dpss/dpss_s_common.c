@@ -55,6 +55,9 @@ static unsigned int dpss_is_vinfo_chg(struct dpss_vinfo_s *v1,	/* new */
 static void out_put_vf(struct dpss_ch_s *pch, unsigned int idx, bool output_last,
 	bool is_repeat_vf);
 static bool is_high_fps_src(struct vframe_s *vfm_f);
+static unsigned char dpss_packet_count(struct dpss_ch_s *pch,
+		struct dpss_sub_vf_s *vfms);
+static void dpss_packet_reset(struct dpss_ch_s *pch);
 
 unsigned int dpss_wr_sel = C_BIT0;
 module_param_named(dpss_wr_sel, dpss_wr_sel, uint, 0664);
@@ -440,6 +443,8 @@ unsigned int dpss_sub_vf_check(struct dpss_ch_s *pch,
 
 		if (vinf_l->fg != vinf_c->fg)
 			DBG_INF("\tchg fg:%d\n", vinf_c->fg);
+		if (pch->c.en_frc_only)
+			DBG_INF("frc only\n");
 	}
 	return ret;
 }
@@ -1395,15 +1400,24 @@ void dpss_reg_val(struct dpss_ch_s *pch)
 		pch->d->is_secure = true;
 	//dbg_i0("secure:%d\n", pch->d->is_secure);
 	pch->c.en_bypass = false;
+	pch->c.packet_mode = 0;
+	pch->c.en_packet = false;
 	pch->c.o_afrc_mode = 0;
-	if (!pch->c.parm.di_parm.is_interlace &&
+	if (!pch->c.ch &&
+	    !pch->c.parm.di_parm.is_interlace &&
+	    !pch->c.en_frc_only		&&
 	    (pch->c.parm.di_parm.output_format & DPSS_OUTPUT_BYPASS ||
 	     nr_bypass_test & C_BIT8))
 		pch->c.en_bypass = true;
 
-	if (pch->c.parm.di_parm.output_format & DPSS_OUTPUT_AFRC_YUV420_10 ||
-	    pch->c.en_bypass)
+	if (!pch->c.ch		&&
+	    !pch->c.en_frc_only	&&
+	    (pch->c.parm.di_parm.output_format & DPSS_OUTPUT_AFRC_YUV420_10 ||
+	     pch->c.en_bypass)) {
 		pch->c.o_afrc_mode = 1; //yuv420 10
+		pch->c.packet_mode = 1;
+		pch->c.en_packet = true;
+	}
 
 	cfg_num_in = dpss_cfg_num_in(pch->c.ch);
 	cfg_num_o = dpss_cfg_num_out(pch->c.ch);
@@ -1424,9 +1438,9 @@ void dpss_reg_val(struct dpss_ch_s *pch)
 		pch->c.in_b_nub = DPSS_HW_LOOP_IN_OUT_BUF_NUB;//buf num from vdin
 		pch->c.o_b_nub = DPSS_HW_LOOP_IN_OUT_BUF_NUB;
 	}
-	dbg_s0("ch[%d]:b_nub=%d,%d,%d,%d,secure=%d\n", pch->c.ch,
+	dbg_s0("ch[%d]:b_nub=%d,%d,packet=%d,%d,%d,secure=%d\n", pch->c.ch,
 		pch->c.in_b_nub, pch->c.o_b_nub,
-		pch->c.en_bypass, pch->c.o_afrc_mode,
+		pch->c.en_bypass, pch->c.en_packet, pch->c.o_afrc_mode,
 		pch->d->is_secure);
 
 	pch->c.cnt_in = 0;
@@ -1928,6 +1942,8 @@ void dpss_h_parser_nr(struct dpss_ch_s *pch)
 	ktime_t start, now;
 	s64 elapsed_ms;
 	bool light_chg = false;
+	unsigned char new_packet = 0;
+	bool packet_chg = false;
 	//=============================================
 	//peek:
 	vfm = dpss_q_peek_vfm(pch, EDPSS_Q_CH_NR_DOING);
@@ -2023,6 +2039,7 @@ void dpss_h_parser_nr(struct dpss_ch_s *pch)
 		pch->c.disp_cnt = 0;
 		pch->c.last_chg = false;
 		pch->c.work_mode_curr = 0;
+		pch->c.packet_mode = 0;
 		if (!pch->c.ch)
 			dpss_get_hw()->need_hold &= ~C_BIT0;
 		else
@@ -2033,11 +2050,21 @@ void dpss_h_parser_nr(struct dpss_ch_s *pch)
 	}
 
 	if (nr_i->chg) {
+		//count new packet:
+		new_packet = dpss_packet_count(pch, &nr_i->sub_vf_in);
+		if (pch->c.en_packet &&
+		    new_packet != pch->c.packet_mode) {
+			dbg_s0("packet chg:%d->%d\n",
+				pch->c.packet_mode, new_packet);
+			packet_chg = true;
+			pch->c.packet_mode = new_packet;
+		}
 		if ((dpss_light_chg & C_BIT0) &&
 		     pch->d->nr_reset &&
 		     !VFM_IS_I_SRC(vfm->type) &&
 			 !VFM_IS_HDMI_SRC(vfm->source_type) &&
-			dpss_frc_get_enable())
+			dpss_frc_get_enable() &&
+			!packet_chg)
 			light_chg = true;
 
 		if (pch->c.ch == 0 && pch->d->frc_link &&
@@ -2068,16 +2095,18 @@ void dpss_h_parser_nr(struct dpss_ch_s *pch)
 		}
 		if (pch->c.ch == 0 && !light_chg)
 			resolution_switch_count++;
+		if (packet_chg)
+			dpss_packet_reset(pch);
 		if (!light_chg) {
 			dpss_h_b_int(pch);
-			nr_only_int(pch, &nr_i->sub_vf_in, nr_i->in_vfm);
+			nr_only_int(pch, &nr_i->sub_vf_in, nr_i->in_vfm, light_chg);
 			if (!pch->d->di_front)
 				dpss_input_q_init(&pch->q);
 			pch->c.in_cnt = 0;
 			pch->c.out_cnt = 0;
 			pch->c.disp_cnt = 0;
 		} else {
-			nr_only_int(pch, &nr_i->sub_vf_in, nr_i->in_vfm);
+			nr_only_int(pch, &nr_i->sub_vf_in, nr_i->in_vfm, light_chg);
 		}
 
 		pch->c.last_chg = false;	//use this to start doing que input
@@ -3521,8 +3550,13 @@ void dpss_buf_s_count_hd(bool hd, struct dpss_buf_sml_s *sml_i, struct dpss_ch_s
 	if (pch->c.en_bypass ||
 	    pch->c.parm.di_parm.output_format & DPSS_OUTPUT_AFRC_YUV420_10) {
 		//size_dw fmt = 420 8 bit:
-		size_dw_y = roundup(h, 128) * v;
-		m_size = size_dw_y * 3 / 2;
+		//uv
+		m_size = m_cnt(960, 544, 4, 511, 9);
+		m_size = roundup(m_size, PAGE_SIZE);
+		//y
+		size_dw_y = m_cnt(960, 544, 8, 511, 9);
+		size_dw_y = roundup(size_dw_y, PAGE_SIZE);
+		m_size += size_dw_y;
 	}
 	//sml_i->size_dw = roundup(m_size, canvas_align_width);
 	sml_i->size_dw = roundup(m_size, PAGE_SIZE); //09-16
@@ -3906,6 +3940,7 @@ void dpss_buf_infor_4k(struct dpss_ch_s *pch)
 	unsigned int w = 3840, h = 2160;
 //	struct dpss_mm_p_cnt_out_s tmp_info;
 	unsigned int type;
+	unsigned int m_size;
 
 	dd = dpss_get_dd();
 
@@ -3927,6 +3962,17 @@ void dpss_buf_infor_4k(struct dpss_ch_s *pch)
 	i_cfg->w = w;
 	i_cfg->mode = dpss_o_42210_4K;
 	dpss_buf_nr_count(i_cfg, &dd->fd_nr_info);
+
+	//1920 x 1088
+
+//	m_size = roundup(w * 10 / 8, 128) * h;
+	m_size = m_cnt(1920, 1088, 10, 511, 9);
+
+	pch->c.size_1920 = roundup(m_size, PAGE_SIZE);
+
+	//960 x 544
+	m_size = m_cnt(960, 544, 10, 511, 9);
+	pch->c.size_960 = roundup(m_size, PAGE_SIZE);
 }
 
 void dpss_pch_init(void)
@@ -4116,12 +4162,11 @@ bool dpss_mm_alloc_api2(struct dpss_mem_a_s *in_para, struct dpss_mm_s *o)
 			__func__, blk_i->mem_from, blk_i->tvp, blk_i->page_size,
 			in_para->owner, in_para->note);
 	}
-	dbg_m1("%s:%ums:<%d,%d>:<0x%lx,0x%x> addr_shif:0x%x:%s,%s\n",
-	       __func__, (unsigned int)diff,
+	dbg_m0("%ums:<%d,%d>:<0x%lx,0x%x>,%s\n",
+	       (unsigned int)diff,
 	       blk_i->mem_from, blk_i->tvp,
 	       o->addr, blk_i->mem_size,
-		(unsigned int)(o->addr >> in_para->shift_bits),
-		in_para->owner, in_para->note);
+		in_para->owner);
 
 	return ret;
 }
@@ -4171,6 +4216,90 @@ bool dpss_mm_release_api2(struct dpss_mem_r_s *in_para)
 	return ret;
 }
 
+static unsigned char dpss_packet_count(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfms)
+{
+	unsigned int w, h;
+	unsigned char mode = 0;
+
+	if (!pch->c.en_packet || !vfms)
+		return 0;
+	w = vfms->width;
+	h = vfms->height;
+
+	if (w > 1920 || h > 1088)
+		mode = 1;
+	else if (w > 960 || h > 544)
+		mode = 2;
+	else
+		mode = 3;
+
+	return mode;
+}
+
+void dpss_packet_reset(struct dpss_ch_s *pch)
+{
+	struct dpss_blk_s *blk;
+	int i;
+	unsigned long addr_b;
+	unsigned int mode, size_960, size_1080;
+	struct dpss_dd_s *dd;
+	struct dpss_buf_sml_s *sml_info;
+	struct afrc_buf_inf_s *afrc_info;
+
+	if (!pch->c.packet_mode) {
+		DBG_WARN("packet reset none\n");
+		return;
+	}
+	dd = dpss_get_dd();
+	if (!dd) {
+		DBG_ERR("%s:no dd\n", __func__);
+		return;
+	}
+
+	sml_info = &dd->uhd_sml_info;
+	afrc_info = &dd->fd_afrc_info;
+	mode = pch->c.packet_mode;
+	size_1080 = pch->c.size_1920;
+	size_960 = pch->c.size_960;
+
+	for (i = 0; i < pch->c.o_b_nub; i++) {
+		//nr:
+		blk = pch->c.blk_nr[i];
+		if (!blk) {
+			DBG_ERR("%s:no blk %d\n", __func__, i);
+			return;
+		}
+		addr_b = blk->c.b.blk_m.mem_start;
+
+		if (mode == 1) {
+			pch->c.addr_dw[i] = addr_b;
+			pch->c.addr_dwuv[i] = addr_b +
+				sml_info->size_dw_y;
+
+			pch->c.addr_nr[i] = addr_b +
+				sml_info->size_dw;
+			pch->c.addr_nr_uv[i] = pch->c.addr_nr[i] +
+				afrc_info->size_body_y;
+			pch->c.addr_lc[i] = addr_b + (size_960 << 2);
+			pch->c.addr_lc_uv[i] = pch->c.addr_lc[i] + size_1080;
+		} else if (mode == 2) { //1080 p
+			pch->c.addr_dw[i] = addr_b;
+			pch->c.addr_dwuv[i] = addr_b + size_960;
+			pch->c.addr_nr[i] = pch->c.addr_dwuv[i] + size_960;
+			pch->c.addr_nr_uv[i] = pch->c.addr_nr[i] + size_1080;
+		} else if (mode == 3) {
+			pch->c.addr_dw[i] = addr_b;
+			pch->c.addr_dwuv[i] = addr_b + size_960;
+			pch->c.addr_nr[i] = pch->c.addr_dwuv[i] + size_960;
+			pch->c.addr_nr_uv[i] = pch->c.addr_nr[i] + size_960;
+		} else {
+			DBG_WARN("%s:%d:%i\n", __func__, mode, i);
+			break;
+		}
+	}
+	dbg_i1("%s:packet=%d,nub=%d\n", __func__, mode, pch->c.o_b_nub);
+}
+
 #define RDMA_ALLOC_MODE_DMA	(1)
 
 static void dpss_buf_alloc(struct dpss_ch_s *pch)
@@ -4183,7 +4312,7 @@ static void dpss_buf_alloc(struct dpss_ch_s *pch)
 //      struct dpss_mem_a_s *in_para;
 //      struct dpss_mm_s *o;
 	struct dpss_blk_s *blk;
-	struct dpss_blk_s *blk_local;
+//	struct dpss_blk_s *blk_local;
 	struct dpss_cfg_blki_s *blk_i;
 	struct dpss_cfg_blki_s *blk_l;
 	struct dpss_mm_s oret;
@@ -4201,6 +4330,7 @@ static void dpss_buf_alloc(struct dpss_ch_s *pch)
 	unsigned long b_scc_logo, b_blk_logo, b_iplogo, b_mevp, b_melogo,
 	    b_mero;
 	unsigned long b_tmp;
+	unsigned long addr_b;
 	unsigned int size_tmp, size_buf;
 	struct dpss_mm_p_cnt_out_s *nr_info;
 	struct afbcd_buf_inf_s *afbc_info;
@@ -4291,14 +4421,15 @@ static void dpss_buf_alloc(struct dpss_ch_s *pch)
 				afrc_info->size_tab_y * pch->c.o_b_nub;
 		sml_info->size_ts_afrc_tab_c =
 				afrc_info->size_tab_c * pch->c.o_b_nub;
+		dbg_m0("size afrc y:hd:0x%x, tab:0x%x\n", afrc_info->size_hearder_y,
+			afrc_info->size_tab_y);
 	} else {
 		sml_info->size_afbc = 0;
 		sml_info->size_ts_afbc = 0;
 		sml_info->size_ts_afbc_tab = 0;
 		sml_info->size_ts_afrc_tab_c = 0;
 	}
-	dbg_m0("size_afbc:0x%x\n", sml_info->size_afbc);
-	dbg_m0("size_hearder_y:0x%x\n", afrc_info->size_hearder_y);
+	dbg_m2("size_afbc:0x%x\n", sml_info->size_afbc);
 //afbc header ---------------------------------------------------
 	flg_a = false;
 	if ((dpss_en_afbc & 0xff) || (pch->c.o_afbc & 0xff) || need_afrc) {
@@ -4531,7 +4662,7 @@ static void dpss_buf_alloc(struct dpss_ch_s *pch)
 	a_para.cma_flg = C_BIT1; //pre-alloc
 	if (dpss_mem_flg & C_BIT1) {
 		a_para.cma_flg &= (~C_BIT1);
-		dbg_m0("sml:cma_flg= 0x%x\n", a_para.cma_flg);
+		dbg_m2("sml:cma_flg= 0x%x\n", a_para.cma_flg);
 	}
 	aret = dpss_mm_alloc_api2(&a_para, &oret);
 	if (aret) {
@@ -4720,7 +4851,7 @@ static void dpss_buf_alloc(struct dpss_ch_s *pch)
 			pch->c.vaddr_ro4, b_grad_h, b_grad_v);
 	}
 	//dw buffer:----------------------------
-	if (pch->c.en_dw) {
+	if (pch->c.en_dw && !pch->c.en_packet) {
 		blk_i = &pch->c.blki_dw;
 		memset(blk_i, 0, sizeof(*blk_i));
 		blk_i->mem_size = sml_info->size_dw; //sml_info->size_ts_dw;
@@ -4826,7 +4957,7 @@ static void dpss_buf_alloc(struct dpss_ch_s *pch)
 			dbg_m1("1080p:mif:0x%x\n", size_buf);
 		}
 	}
-	dbg_m0("ch[%d] nr:0x%x, mem_support=0x%x\n",
+	dbg_m2("ch[%d] nr:0x%x, mem_support=0x%x\n",
 		pch->c.ch, size_buf, pch->c.mem_support);
 	if (!size_buf && !pch->d->di_front) {
 		DBG_ERR("%s:size is 0? 0x%x\n", __func__,
@@ -4834,67 +4965,11 @@ static void dpss_buf_alloc(struct dpss_ch_s *pch)
 		size_buf = dd->hd_nr_info.size_total;
 	}
 	blk_i->mem_size = size_buf;
-	blk_i->page_size = blk_i->mem_size >> PAGE_SHIFT;
-#ifdef _HIS_CODE_
-	if ((dpss_en_afbc & 0xff) || (pch->c.o_afbc & 0xff) || need_afrc) {
-		size_buf = nr_info->size_total;
-		if (afbc_info->body_buffer_size > nr_info->size_total) {
-			dbg_m1("afbce:alloc:buf size: 0x%x <- 0x%x\n",
-				afbc_info->body_buffer_size,
-				nr_info->size_total);
-			size_buf = afbc_info->body_buffer_size;
-		}
-
-		size_tmp = size_buf;
-		blk_i->mem_size = size_tmp;
-		blk_i->page_size = blk_i->mem_size >> PAGE_SHIFT;
-
-		dbg_m0("afbce:buf size: 0x%x <- 0x%x, 0x%x <- 0x%x\n",
-			blk_i->mem_size,
-			nr_info->size_total,
-			blk_i->page_size,
-			nr_info->size_page);
+	if (pch->c.en_packet) {
+		blk_i->mem_size += sml_info->size_dw;
+		dbg_m0("alloc:nr + dw\n");
 	}
-
-	max_1080 = dd->hd_lc_info.size_total;
-	if (dpss_en_afbc_force == 0)
-		max_4k = afrc_info->size_body;
-	else
-		max_4k = nr_info->size_total;
-
-	size_tmp = max(max_1080, max_4k);
-	blk_i->mem_size = size_tmp;
 	blk_i->page_size = blk_i->mem_size >> PAGE_SHIFT;
-	dbg_m1("%s:m_1080:%u,m_4k:%u,b_buf:%u,s_body:%u,s_total:%u,s_tmp:%u\n",
-		__func__,
-		max_1080,
-		max_4k,
-		afbc_info->body_buffer_size,
-		afrc_info->size_body,
-		nr_info->size_total,
-		size_tmp);
-#endif
-#ifdef _HIS_CODE_
-	if (((dpss_en_afbc & C_BIT1) || (pch->c.o_afbc & C_BIT1)) &&
-		dpss_afrc_head) {
-		size_buf = nr_info->size_total;
-		if (nr_info->size_total > afrc_info->size_body) {
-			dbg_m1("afrce:alloc:buf size: 0x%x <- 0x%x\n",
-				afbc_info->body_buffer_size,
-				nr_info->size_total);
-			size_buf = afrc_info->size_body;
-		}
-		size_tmp = size_buf;
-		blk_i->mem_size = size_tmp;
-		blk_i->page_size = blk_i->mem_size >> PAGE_SHIFT;
-
-		dbg_m1("afrce:buf size: 0x%x <- 0x%x, 0x%x <- 0x%x\n",
-			blk_i->mem_size,
-			nr_info->size_total,
-			blk_i->page_size,
-			nr_info->size_page);
-	}
-#endif
 
 	if ((dpss_en_afbc & C_BIT1) || (pch->c.o_afbc & C_BIT1))
 		dbg_m0("Workmode is : AFRC, Compression ratio : %u%%, %u%%,is header: %u\n",
@@ -4909,9 +4984,11 @@ static void dpss_buf_alloc(struct dpss_ch_s *pch)
 	if (!pch->d->di_front) {
 		for (i = 0; i < pch->c.o_b_nub; i++) {
 			blk = &pch->c.blk_r_nr[i];
+#ifdef HIS_CODE
 			if (pchip_st && pchip_st->chip == ID_T6X &&
 				!dpss_nr_debug)
 				blk_local = &pch->c.blk_r_lc[i];
+#endif
 			memset(&oret, 0, sizeof(oret));
 			memset(&a_para, 0, sizeof(a_para));
 			a_para.inf = blk_i;
@@ -4923,7 +5000,7 @@ static void dpss_buf_alloc(struct dpss_ch_s *pch)
 			a_para.cma_flg = C_BIT1; //pre-alloc
 			if (dpss_mem_flg & 0xf0) {
 				a_para.cma_flg &= (~C_BIT1);
-				dbg_m0("nr:cma_flg= 0x%x\n", a_para.cma_flg);
+				dbg_m2("nr:cma_flg= 0x%x\n", a_para.cma_flg);
 			}
 			aret = dpss_mm_alloc_api2(&a_para, &oret);
 			if (aret) {
@@ -4947,10 +5024,22 @@ static void dpss_buf_alloc(struct dpss_ch_s *pch)
 				    (pch->c.o_afbc & C_BIT1) || need_afrc)
 					pch->c.addr_nr_uv[i] = pch->c.addr_nr[i] +
 						afrc_info->size_body_y;
+				if (pch->c.en_packet) {
+					//
+					addr_b = blk->c.b.blk_m.mem_start;
+					pch->c.addr_dw[i] = addr_b;
+					pch->c.addr_dwuv[i] = addr_b +
+						sml_info->size_dw_y;
 
+					pch->c.addr_nr[i] = addr_b +
+						sml_info->size_dw;
+					pch->c.addr_nr_uv[i] = pch->c.addr_nr[i] +
+						afrc_info->size_body_y;
+				}
 				dbg_m1("uv addr=0x%lx\n", pch->c.addr_nr_uv[i]);
 				if (pchip_st && pchip_st->chip == ID_T6X &&
 					!dpss_nr_debug) {
+#ifdef HIS_CODE
 					blk_local->c.blk_typ = 0;	//tmp
 					blk_local->c.b.blk_m.inf = blk_i;
 					blk_local->c.b.blk_m.flg_alloc = true;
@@ -4963,8 +5052,18 @@ static void dpss_buf_alloc(struct dpss_ch_s *pch)
 					flg_a = true;
 					pch->c.blk_lc[i] = blk_local;
 					pch->c.addr_lc[i] = blk_local->c.b.blk_m.mem_start;
+#endif
+					pch->c.addr_lc[i] = pch->c.addr_nr[i] +
+						dd->hd_nr_info.off_uv;
 					pch->c.addr_lc_uv[i] =
 						pch->c.addr_nr_uv[i] + dd->hd_nr_info.off_uv;
+					if (pch->c.en_packet) {
+						addr_b = blk->c.b.blk_m.mem_start;
+						pch->c.addr_lc[i] = addr_b +
+							(pch->c.size_960 << 2);
+						pch->c.addr_lc_uv[i] = pch->c.addr_lc[i] +
+							pch->c.size_1920;
+					}
 					dbg_m1("y addr=0x%lx,uv addr=0x%lx\n", pch->c.addr_lc[i],
 							pch->c.addr_lc_uv[i]);
 				}
@@ -5199,7 +5298,7 @@ static void dpss_buf_release(struct dpss_ch_s *pch)
 	//release afbc_hd=========================
 	blk = &pch->c.blk_r_afbc_hd;
 	if (!blk) {
-		dbg_m0("%s:release:afbc_hd:no\n", __func__);
+		dbg_m1("%s:release:afbc_hd:no\n", __func__);
 	} else if (blk->c.b.blk_m.flg_alloc) {
 		memset(&r_para, 0, sizeof(r_para));
 		r_para.blk = &blk->c.b.blk_m;//note: tmp;
@@ -5326,7 +5425,7 @@ static void dpss_buf_release(struct dpss_ch_s *pch)
 	for (i = 0; i < pch->c.o_b_nub; i++) {
 		blk = pch->c.blk_dw[i];
 		if (!blk) {
-			if (pch->c.en_dw)
+			if (!pch->c.en_packet && pch->c.en_dw)
 				DBG_WARN("%s:release:dw:no [%d]\n", __func__, i);
 			continue;
 		} else {
@@ -5370,7 +5469,7 @@ static void dpss_buf_release(struct dpss_ch_s *pch)
 		//blk = blk_o_get_locked(d_dd, j);
 		blk = pch->c.blk_lc[i];
 		if (!blk) {
-			dbg_m0("%s:release nr:no [%d]\n", __func__, i);
+			dbg_m1("%s:release nr:no [%d]\n", __func__, i);
 			continue;
 		}
 		memset(&r_para, 0, sizeof(r_para));

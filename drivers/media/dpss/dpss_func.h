@@ -239,7 +239,8 @@ void dbg_dpss_reset(unsigned int para);
 void hw_init_part1(struct vframe_s *vfrm);
 //move to hw: void f_dpss_hw_init(struct PRM_DPSS_TOP *prm_top);
 
-void nr_only_int(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs, struct vframe_s *vf);
+void nr_only_int(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs,
+		 struct vframe_s *vf, bool light_chg);
 bool nr_only_input_buf(struct dpss_ch_s *pch, struct dpss_nr_i_s *nr_i);
 bool nr_only_rd(struct dpss_ch_s *pch, unsigned int *idx);
 void nr_h_wait_mode(struct dpss_ch_s *pch);

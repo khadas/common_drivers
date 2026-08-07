@@ -768,8 +768,12 @@ int _create_instance(bool fix, int index, struct dpss_init_parm *parm)
 		}
 	}
 
-	if (parm->dps_work_mode == DPSS_WORK_MODE_FRC)
+	if (parm->dps_work_mode == DPSS_WORK_MODE_FRC) {
 		dpss_game_frc_lock(parm);
+		pch->c.en_frc_only = true;
+	} else {
+		pch->c.en_frc_only = false;
+	}
 
 	if (dpss_nr_debug == 1)
 		pch->c.o_afbc = 0;
@@ -783,10 +787,11 @@ int _create_instance(bool fix, int index, struct dpss_init_parm *parm)
 
 	dpss_api_reg(pch);
 	mutex_unlock(&pch->c.ch_lock);
-	dbg_ins0("%s:ch[%d],tmode[0x%x],out[0x%x] i=%d\n", "ins:create",
+	dbg_s0("%s:ch[%d],tmode[0x%x],out[0x%x],i=%d,%d\n", "ins:create",
 		ch, parm->dps_work_mode,
 		parm->di_parm.output_format,
-		pch->c.parm.di_parm.is_interlace);
+		pch->c.parm.di_parm.is_interlace,
+		pch->c.en_frc_only);
 	if (parm->dps_work_mode != DPSS_WORK_MODE_FRC &&
 				fix == 0 &&
 				!pch->d->di_front) // not for frc only case
@@ -815,7 +820,8 @@ static enum DPSS_ERRORTYPE _destroy_instance(struct dpss_ch_s *pch)
 		vfree(pch->d);
 	pch->d = NULL;
 	pch->c.reg_s1 = 0;
-	dbg_ins0("destroy:ch[%d]\n", pch->c.ch);
+	dbg_s0("destroy:ch[%d]\n", pch->c.ch);
+
 	if (!pch->c.ch) { //2026-02-05 tmp
 		clk_set_rate(dpss_pdev->vpu_clk_dpe, 50000000);
 		clk_set_rate(dpss_pdev->vpu_clk_dae, 50000000);

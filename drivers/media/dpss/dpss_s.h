@@ -602,12 +602,20 @@ struct dpss_ch_c_s1 {
 	unsigned int in_total_cnt; //add 1002
 	unsigned int out_total_cnt; //add 1002
 	unsigned int disp_cnt;  //g_dpss_disp_cnt
+	unsigned int size_1920; //yuv422 10, one plane
+	unsigned int size_960;  //yuv422 10, one plane
 	struct vframe_s *vfm_last;
 	bool en_dct;
 	bool en_tfbc;
 	bool en_dw;
 	bool en_frc;
 	bool en_bypass; //bypass mode
+	bool en_packet;
+	bool en_frc_only;
+	/*
+	 * 1: 4k; 2: 1080p; 3: 960;
+	 */
+	unsigned char packet_mode;
 	unsigned char num_lc; //
 	unsigned char num_aepe;
 	unsigned char num_nr_wrpt;

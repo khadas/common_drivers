@@ -1756,7 +1756,8 @@ static int vdin_vb2ops_queue_setup(struct vb2_queue *vq,
 	*num_planes = devp->v4l2_fmt.fmt.pix_mp.num_planes;
 	for (i = 0; i < *num_planes; i++) {
 		sizes[i] = devp->v4l2_fmt.fmt.pix_mp.plane_fmt[i].sizeimage;
-		if (devp->hw_core == VDIN_HW_CORE_LITE)
+		if (devp->hw_core == VDIN_HW_CORE_LITE &&
+			!(devp->cma_config_flag & MEM_ALLOC_FROM_CODEC))
 			alloc_devs[i] = &devp->this_pdev->dev;/* vdin_cma area */
 		else
 			alloc_devs[i] = v4l_get_dev_from_codec_mm();/* codec_mm_cma area */

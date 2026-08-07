@@ -293,6 +293,8 @@ static int get_dc_cap(struct dptx_common *tx_comm)
 		dc_cap_mask |= BIT(COLOR_RGB_10BIT);
 	/* rgb,8bit */
 	dc_cap_mask |= BIT(COLOR_RGB_8BIT);
+	/* for displayport, 6bpc is a basic format */
+	dc_cap_mask |= BIT(COLOR_RGB_6BIT);
 	return dc_cap_mask;
 }
 

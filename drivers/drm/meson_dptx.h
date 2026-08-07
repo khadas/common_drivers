@@ -49,6 +49,7 @@ enum meson_color_attr_type {
 	COLOR_RGB_12BIT,
 	COLOR_RGB_10BIT,
 	COLOR_RGB_8BIT,
+	COLOR_RGB_6BIT,
 	COLOR_MAX_ATTR,
 };
 

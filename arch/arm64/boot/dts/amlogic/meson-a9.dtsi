@@ -1801,7 +1801,7 @@
 								"usb_clk_250m";
 				assigned-clocks = <&clkc CLKID_PP>, <&clkc CLKID_USB_250M>;
 				assigned-clock-rates = <400000000>, <250000000>;
-				power-domains = <&pwrdm PWRC_A9_U3DRD_B_ID>;
+				power-domains = <&pwrdm PWRC_A9_U3HSG_U3_ID>;
 				status = "okay";
 			};
 		};

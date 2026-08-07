@@ -529,11 +529,39 @@ static void amlogic_pdd_remove(struct platform_device *pdev)
 	clk_disable_unprepare(priv->clk_core);
 }
 
+static int __maybe_unused amlogic_pdd_suspend(struct device *dev)
+{
+	struct amlogic_pdd_priv *priv = dev_get_drvdata(dev);
+
+	if (priv->state == STATE_ACTIVATE)
+		amlogic_pdd_hw_disable(dev);
+
+	clk_disable_unprepare(priv->clk_core);
+
+	return 0;
+}
+
+static int __maybe_unused amlogic_pdd_resume(struct device *dev)
+{
+	struct amlogic_pdd_priv *priv = dev_get_drvdata(dev);
+
+	clk_prepare_enable(priv->clk_core);
+
+	if (priv->state == STATE_ACTIVATE)
+		amlogic_pdd_hw_enable(dev);
+
+	return 0;
+}
+
+static SIMPLE_DEV_PM_OPS(amlogic_pdd_pm_ops,
+			 amlogic_pdd_suspend, amlogic_pdd_resume);
+
 static struct platform_driver amlogic_pdd_driver = {
 	.probe		= amlogic_pdd_probe,
 	.remove		= amlogic_pdd_remove,
 	.driver		= {
 		.name	= "amlogic-pdd",
+		.pm = &amlogic_pdd_pm_ops,
 		.of_match_table = amlogic_pdd_of_match,
 	},
 };

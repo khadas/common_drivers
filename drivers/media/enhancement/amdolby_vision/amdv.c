@@ -334,7 +334,7 @@ u8 py_id;/*t3x: pyramid buf id; t6w: upscale_buf id*/
 /*64*36*10/8 = 80 64byte align 128*36 = 4608*/
 /*32*18*10/8 = 40 64byte align 64*18 = 1152*/
 /*16*9*10/8 = 20 64byte align 64*9 = 576*/
-u32 py_size[7] = {737280, 184320, 46080, 13824, 4864, 1152, 576};
+u32 py_size[7] = {760000, 200000, 50000, 20000, 5000, 2000, 800};
 
 struct dolby5_top1_md_hist dv5_md_hist;
 bool prl_mode = true;/*driver can only write one set of regs in core2_prl mode*/

@@ -4899,7 +4899,7 @@ void cor_init(u8 port)
 
 	data8 = 0;
 	data8 |= 1 << 4;
-	if (rx_info.main_port == E_PORT2 || rx_info.main_port == E_PORT3)
+	if (port == E_PORT2 || port == E_PORT3)
 		data8 |= 1 << 6; //scdc write irq
 	hdmirx_wr_cor(RX_INTR10_MASK_AON_AON_IVCRX, data8, port);//for frl rate change
 	//-------------------

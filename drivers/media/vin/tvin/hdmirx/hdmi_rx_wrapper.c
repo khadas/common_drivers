@@ -191,7 +191,7 @@ int sm_pause;
 int pre_port = 0xff;
 u32 vsync_err_cnt_max = 10;
 static int esd_phy_rst_max;
-static int frl_rst_max = 8;
+static int frl_rst_max = 40;
 static int valid_m_rst_max = 16;
 //A9 use 50
 static int detect_time_min = 50;
@@ -3539,6 +3539,7 @@ void rx_get_global_variable(const char *buf)
 	pr_var(rpt_edid_selection, i++);
 	pr_var(rpt_only_mode, i++);
 	pr_var(frl_rate_wait_max, i++);
+	pr_var(frl_rst_max, i++);
 	pr_var(frl_scrambler_en, i++);
 	pr_var(frl_sync_cnt, i++);
 	pr_var(odn_reg_n_mul, i++);
@@ -3953,6 +3954,9 @@ int rx_set_global_variable(const char *buf, int size)
 	if (set_pr_var(tmpbuf, var_to_str(frl_rate_wait_max),
 	    &frl_rate_wait_max, value))
 		return pr_var(frl_rate_wait_max, index);
+	if (set_pr_var(tmpbuf, var_to_str(frl_rst_max),
+	    &frl_rst_max, value))
+		return pr_var(frl_rst_max, index);
 	if (set_pr_var(tmpbuf, var_to_str(rx_phy_level),
 	    &rx_phy_level, value))
 		return pr_var(rx_phy_level, index);

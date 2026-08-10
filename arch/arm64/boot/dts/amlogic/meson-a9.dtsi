@@ -779,6 +779,8 @@
 	saradc_common: saradc-common@fe026000 {
 		compatible = "amlogic,saradc-common";
 		reg = <0x00 0xfe026000 0x00 0x84>;
+		clock-names = "core";
+		clocks = <&clkc CLKID_SYS_SAR_ADC>;
 
 		saradc: saradc {
 			compatible = "amlogic,saradc", "amlogic,a9-saradc";

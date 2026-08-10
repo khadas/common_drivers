@@ -4782,9 +4782,9 @@ static struct meson_msr_id clk_msr_a9[] __initdata = {
 	CLK_MSR_ID(212, "osc_clk_out"),
 	CLK_MSR_ID(213, "earcrx_pll_clk_out"),
 	CLK_MSR_ID(215, "o_pd_sysclk"),
-	CLK_MSR_ID(216, "o_earcrx_dmdc_clk"),
+	CLK_MSR_ID(216, "o_earcrx_dmac_clk"),
 	CLK_MSR_ID(217, "o_earcrx_cmdc_clk"),
-	CLK_MSR_ID(218, "o_earctx_dmdc_clk"),
+	CLK_MSR_ID(218, "o_earctx_dmac_clk"),
 	CLK_MSR_ID(219, "o_earctx_cmdc_clk"),
 	CLK_MSR_ID(220, "o_earctx_ana_dmac_clk_a2d"),
 	CLK_MSR_ID(221, "o_tohdmi_dp_tx_a_bclk"),
@@ -4820,7 +4820,7 @@ static struct meson_msr_id clk_msr_a9[] __initdata = {
 	CLK_MSR_ID(251, "c_alockerb_in_clk"),
 	CLK_MSR_ID(252, "c_alocker_out_clk"),
 	CLK_MSR_ID(253, "c_alocker_in_clk"),
-	CLK_MSR_ID(254, "o_resample_c_clk")
+	CLK_MSR_ID(254, "o_resamplec_clk")
 };
 
 static struct meson_msr_id clk_msr_c5[] __initdata = {
@@ -4946,10 +4946,10 @@ static struct meson_msr_id clk_msr_c5[] __initdata = {
 	CLK_MSR_ID(213, "au_adc_clk_to_gpio"),
 	CLK_MSR_ID(214, "au_dac1_clk_to_gpio"),
 	CLK_MSR_ID(215, "o_pdm_sysclk"),
-	CLK_MSR_ID(216, "o_earcrx_cmdc_clk"),
-	CLK_MSR_ID(217, "o_earcrx_cmac_clk"),
-	CLK_MSR_ID(218, "o_earctx_cmdc_clk"),
-	CLK_MSR_ID(219, "o_earctx_cmac_clk"),
+	CLK_MSR_ID(216, "o_earcrx_dmac_clk"),
+	CLK_MSR_ID(217, "o_earcrx_cmdc_clk"),
+	CLK_MSR_ID(218, "o_earctx_dmac_clk"),
+	CLK_MSR_ID(219, "o_earctx_cmdc_clk"),
 	CLK_MSR_ID(220, "earctx_ana_dmac_clk_a2d"),
 	CLK_MSR_ID(221, "o_tohdmi_dp_tx_a_bclk"),
 	CLK_MSR_ID(222, "o_tohdmi_dp_tx_a_mclk"),

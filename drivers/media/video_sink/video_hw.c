@@ -9742,20 +9742,13 @@ s32 config_vd_pps_internal(struct video_layer_s *layer,
 		setting->vsr.vsr_top.is_interlaced = cur_frame_par->is_interlaced;
 		/* todo for pc mode 444 other 422 */
 		if (layer->dispbuf) {
-			if (cur_dev->display_module == T6W_DISPLAY_MODULE) {
-				setting->vsr.vsr_top.input_422_en = 1;
-				if (layer->dispbuf->type & VIDTYPE_RGB_444 ||
-				    layer->dispbuf->type & VIDTYPE_VIU_444) {
-					if ((layer->dispbuf->flag & VFRAME_FLAG_PC_MODE) ||
-					    (layer->dispbuf->type & VIDTYPE_PIC) ||
-					    (layer->dispbuf->type_ext & VIDTYPE_EXT_LUMA_ONLY))
-						setting->vsr.vsr_top.input_422_en = 0;
-				}
-			} else {
-				setting->vsr.vsr_top.input_422_en =
-					!((layer->dispbuf->type & VIDTYPE_RGB_444 ||
-					layer->dispbuf->type & VIDTYPE_VIU_444) &&
-					!(layer->dispbuf->type_ext & VIDTYPE_EXT_LUMA_ONLY));
+			setting->vsr.vsr_top.input_422_en = 1;
+			if (layer->dispbuf->type & VIDTYPE_RGB_444 ||
+			    layer->dispbuf->type & VIDTYPE_VIU_444) {
+				if ((layer->dispbuf->flag & VFRAME_FLAG_PC_MODE) ||
+				    (layer->dispbuf->type & VIDTYPE_PIC) ||
+				    (layer->dispbuf->type_ext & VIDTYPE_EXT_LUMA_ONLY))
+					setting->vsr.vsr_top.input_422_en = 0;
 			}
 		}
 		//for lc rmeter need postsc_en enable

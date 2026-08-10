@@ -158,8 +158,15 @@ int config_vicp_axis_crop(struct vicp_data_config_s *data_config, int vicp_rotat
 
 	if (src_vf) {
 		if (src_vf->type & VIDTYPE_COMPRESS) {
-			src_w = src_vf->compWidth;
-			src_h = src_vf->compHeight;
+			if (is_src_crop_valid(src_vf->src_crop)) {
+				src_w = src_vf->compWidth - src_vf->src_crop.left
+					- src_vf->src_crop.right;
+				src_h = src_vf->compHeight - src_vf->src_crop.top
+					- src_vf->src_crop.bottom;
+			} else {
+				src_w = src_vf->compWidth;
+				src_h = src_vf->compHeight;
+			}
 		} else {
 			src_w = src_vf->width;
 			src_h = src_vf->height;

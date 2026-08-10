@@ -996,7 +996,7 @@ static void set_output_buffer_area(struct v2d_dev *dev, struct frames_info_t *fr
 
 	if (src_vf) {
 		v2d_print(dev->index, PRINT_AXIS,
-			"src_crop: magic_code=%d, %d %d %d %d\n",
+			"src_crop: magic_code=0x%x, %d %d %d %d\n",
 			src_vf->src_crop.magic_code,
 			src_vf->src_crop.top,
 			src_vf->src_crop.left,

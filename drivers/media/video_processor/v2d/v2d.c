@@ -1102,7 +1102,7 @@ static void set_output_buffer_area(struct v2d_dev *dev, struct frames_info_t *fr
 					- vframe_info_cur->crop_w;
 			}
 
-			if (has_afbc)
+			if (has_afbc && src_vf && src_vf->width > 0)
 				dewarp_crop_right += (src_vf->compWidth / src_vf->width) *
 					align_dewarp_w_diff;
 			else
@@ -1116,13 +1116,16 @@ static void set_output_buffer_area(struct v2d_dev *dev, struct frames_info_t *fr
 				src_height = vframe_info_cur->buffer_h;
 			}
 
-			if ((src_width / vframe_info_cur->dst_w > SCALER_LIMIT_MAX) ||
-				(src_height / vframe_info_cur->dst_h > SCALER_LIMIT_MAX))
-				need_scale_limit_max = true;
+			if (vframe_info_cur->dst_w > 0 && vframe_info_cur->dst_h > 0 &&
+			    src_width > 0 && src_height > 0) {
+				if ((src_width / vframe_info_cur->dst_w > SCALER_LIMIT_MAX) ||
+					(src_height / vframe_info_cur->dst_h > SCALER_LIMIT_MAX))
+					need_scale_limit_max = true;
 
-			if ((vframe_info_cur->dst_w / src_width > SCALER_LIMIT_MIN) ||
-				(vframe_info_cur->dst_h / src_height > SCALER_LIMIT_MIN))
-				need_scale_limit_min = true;
+				if ((vframe_info_cur->dst_w / src_width > SCALER_LIMIT_MIN) ||
+					(vframe_info_cur->dst_h / src_height > SCALER_LIMIT_MIN))
+					need_scale_limit_min = true;
+			}
 
 			if (need_scale_limit_max && need_scale_limit_min) {
 				dewarp_dst_w = (src_width + 0x1f) & ~0x1f;
@@ -1629,13 +1632,16 @@ static int config_dewarp_param(struct v2d_dev *dev,
 		src_height = vframe_info_cur->buffer_h;
 	}
 
-	if ((src_width / vframe_info_cur->dst_w > SCALER_LIMIT_MAX) ||
-		(src_height / vframe_info_cur->dst_h > SCALER_LIMIT_MAX))
-		need_scale_limit_max = true;
+	if (vframe_info_cur->dst_w > 0 && vframe_info_cur->dst_h > 0 &&
+	    src_width > 0 && src_height > 0) {
+		if ((src_width / vframe_info_cur->dst_w > SCALER_LIMIT_MAX) ||
+			(src_height / vframe_info_cur->dst_h > SCALER_LIMIT_MAX))
+			need_scale_limit_max = true;
 
-	if ((vframe_info_cur->dst_w / src_width > SCALER_LIMIT_MIN) ||
-		(vframe_info_cur->dst_h / src_height > SCALER_LIMIT_MIN))
-		need_scale_limit_min = true;
+		if ((vframe_info_cur->dst_w / src_width > SCALER_LIMIT_MIN) ||
+			(vframe_info_cur->dst_h / src_height > SCALER_LIMIT_MIN))
+			need_scale_limit_min = true;
+	}
 
 	if (need_scale_limit_max && need_scale_limit_min) {
 		common_para.output_para.pic_info.align_w = (src_width + 0x1f) & ~0x1f;

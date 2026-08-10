@@ -3637,6 +3637,15 @@ static void hdmitx_debug(struct hdmitx_hw_common *tx_hw, const char *buf)
 			queue_delayed_work(hdev->tx_comm.cedst_wq, &hdev->tx_comm.work_cedst, 0);
 	} else if (strncmp(tmpbuf, "scdc_disable", 12) == 0) {
 		cancel_delayed_work(&hdev->tx_comm.work_cedst);
+	} else if (strncmp(tmpbuf, "use_pixel0", 10) == 0) {
+		hd_set_reg_bits(P_VPU_HDMI_FMT_CTRL, 0, 22, 2);
+		hd_set_reg_bits(P_VPU_HDMI_FMT_CTRL, 0, 2, 2);
+	} else if (strncmp(tmpbuf, "use_pixel1", 10) == 0) {
+		hd_set_reg_bits(P_VPU_HDMI_FMT_CTRL, 1, 22, 2);
+		hd_set_reg_bits(P_VPU_HDMI_FMT_CTRL, 1, 2, 2);
+	} else if (strncmp(tmpbuf, "use_average", 11) == 0) {
+		hd_set_reg_bits(P_VPU_HDMI_FMT_CTRL, 2, 22, 2);
+		hd_set_reg_bits(P_VPU_HDMI_FMT_CTRL, 2, 2, 2);
 	}
 }
 

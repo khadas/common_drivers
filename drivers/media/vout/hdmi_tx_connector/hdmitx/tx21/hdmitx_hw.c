@@ -3881,6 +3881,30 @@ static void hdmitx_debug(struct hdmitx_hw_common *tx_hw, const char *buf)
 		hdmitx_ext_set_audio_output(0);
 	} else if (strncmp(tmpbuf, "aud_mute_disable", 16) == 0) {
 		hdmitx_ext_set_audio_output(1);
+	} else if (strncmp(tmpbuf, "use_pixel0", 10) == 0) {
+		if (chip_type == MESON_CPU_ID_A9) {
+			hd21_set_reg_bits(VPU_HDMI_FMT_CTRL_A9, 0, 22, 2);
+			hd21_set_reg_bits(VPU_HDMI_FMT_CTRL_A9, 0, 2, 2);
+		} else {
+			hd21_set_reg_bits(VPU_HDMI_FMT_CTRL, 0, 22, 2);
+			hd21_set_reg_bits(VPU_HDMI_FMT_CTRL, 0, 2, 2);
+		}
+	} else if (strncmp(tmpbuf, "use_pixel1", 10) == 0) {
+		if (chip_type == MESON_CPU_ID_A9) {
+			hd21_set_reg_bits(VPU_HDMI_FMT_CTRL_A9, 1, 22, 2);
+			hd21_set_reg_bits(VPU_HDMI_FMT_CTRL_A9, 1, 2, 2);
+		} else {
+			hd21_set_reg_bits(VPU_HDMI_FMT_CTRL, 1, 22, 2);
+			hd21_set_reg_bits(VPU_HDMI_FMT_CTRL, 1, 2, 2);
+		}
+	} else if (strncmp(tmpbuf, "use_average", 11) == 0) {
+		if (chip_type == MESON_CPU_ID_A9) {
+			hd21_set_reg_bits(VPU_HDMI_FMT_CTRL_A9, 2, 22, 2);
+			hd21_set_reg_bits(VPU_HDMI_FMT_CTRL_A9, 2, 2, 2);
+		} else {
+			hd21_set_reg_bits(VPU_HDMI_FMT_CTRL, 2, 22, 2);
+			hd21_set_reg_bits(VPU_HDMI_FMT_CTRL, 2, 2, 2);
+		}
 	}
 }
 

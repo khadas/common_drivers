@@ -223,7 +223,6 @@ dtb-y += a9_a311y3_by401_16g_car_v1.dtb
 dtb-y += a9_a311y3_by401_dp_v1.dtb
 dtb-y += a9_a311y3_by401_hdmi_linux_v1.dtb
 dtb-y += a9_a311y3_by401_linux_v1.dtb
-dtb-y += a9_a311y3_by401_car_hypervisor.dtb
 dtb-y += c5_pxp.dtb
 dtb-y += c5_a123x_cb400.dtb
 dtb-y += c5_c305x2_cb410.dtb

@@ -965,8 +965,6 @@ static bool is_4k1k360hz_out(const struct vinfo_s *vinfo)
 		return false;
 }
 
-#ifdef ENABLE_DPSS_FRC
-#ifdef AMLOGIC_MEDIA_DPSS
 static bool is_4k1k_dlg_mode(const struct vinfo_s *vinfo)
 {
 	if (vinfo->width == 3840 && vinfo->height == 1080 &&
@@ -975,8 +973,6 @@ static bool is_4k1k_dlg_mode(const struct vinfo_s *vinfo)
 	else
 		return false;
 }
-#endif
-#endif
 
 static bool is_4k144hz_out(const struct vinfo_s *vinfo)
 {
@@ -2734,7 +2730,9 @@ RESTART:
 		}
 		if (!(vpp_flags & VPP_FLAG_PORTRAIT_MODE) &&
 		    video_layer_width > 1 && video_layer_height > 1 &&
-		    (aspect_factor * video_layer_width == video_layer_height << 8))
+		    (aspect_factor * video_layer_width == video_layer_height << 8 ||
+		    (is_4k1k_dlg_mode(vinfo) &&
+		    aspect_factor * video_layer_width == (video_layer_height << 8) * 2)))
 			wide_mode = VIDEO_WIDEOPTION_FULL_STRETCH;
 		else
 			wide_mode = VIDEO_WIDEOPTION_NORMAL;
@@ -2751,7 +2749,9 @@ RESTART:
 		}
 		if (!(vpp_flags & VPP_FLAG_PORTRAIT_MODE) &&
 		    video_layer_width > 1 && video_layer_height > 1 &&
-		    (aspect_factor * video_layer_width == video_layer_height << 8))
+		    (aspect_factor * video_layer_width == video_layer_height << 8 ||
+		    (is_4k1k_dlg_mode(vinfo) &&
+		    aspect_factor * video_layer_width == (video_layer_height << 8) * 2)))
 			wide_mode = VIDEO_WIDEOPTION_FULL_STRETCH;
 		else
 			wide_mode = VIDEO_WIDEOPTION_NORMAL;
@@ -2803,7 +2803,9 @@ RESTART:
 		}
 		if (!(vpp_flags & VPP_FLAG_PORTRAIT_MODE) &&
 		    video_layer_width > 1 && video_layer_height > 1 &&
-		    (9 * video_layer_width == video_layer_height * 21))
+		    (9 * video_layer_width == video_layer_height * 21 ||
+		    (is_4k1k_dlg_mode(vinfo) &&
+		    9 * video_layer_width == video_layer_height * 21 * 2)))
 			wide_mode = VIDEO_WIDEOPTION_FULL_STRETCH;
 		else
 			wide_mode = VIDEO_WIDEOPTION_NORMAL;
@@ -2820,7 +2822,9 @@ RESTART:
 		}
 		if (!(vpp_flags & VPP_FLAG_PORTRAIT_MODE) &&
 		    video_layer_width > 1 && video_layer_height > 1 &&
-		    (9 * video_layer_width == video_layer_height * 32))
+		    (9 * video_layer_width == video_layer_height * 32 ||
+		    (is_4k1k_dlg_mode(vinfo) &&
+		    9 * video_layer_width == video_layer_height * 32 * 2)))
 			wide_mode = VIDEO_WIDEOPTION_FULL_STRETCH;
 		else
 			wide_mode = VIDEO_WIDEOPTION_NORMAL;

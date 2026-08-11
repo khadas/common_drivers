@@ -5031,6 +5031,28 @@ static bool is_arc_port_not_set_hpd(u8 port)
 		port != rx_info.main_port &&
 		port == rx_info.arc_port;
 }
+
+/*
+ * earc_hpd_wait - keep hpd unchanged while earc module is controlling hpd.
+ * Returns true if the state machine should break (wait for earc done),
+ * otherwise false (clear wait cnt and continue).
+ */
+static bool earc_hpd_wait(u8 port)
+{
+	if (port == rx_info.arc_port && earc_set_hpd_flag) {
+		if (++rx[port].var.earc_hpd_wait_cnt < earc_hpd_time_max)
+			return true;
+	}
+	rx[port].var.earc_hpd_wait_cnt = 0;
+	return false;
+}
+
+/* true: earc is controlling hpd on this arc port, driver should skip pulling low */
+static bool is_earc_ctl_hpd(u8 port)
+{
+	return is_earc_hpd_low() && port == rx_info.arc_port;
+}
+
 /*
  * FUNC: rx_main_state_machine
  * signal detection main process
@@ -5049,7 +5071,7 @@ void rx_main_state_machine(void)
 	case FSM_HPD_LOW:
 		/* disable irq before hpd low */
 		rx_irq_en(0, port);
-		if (!(is_earc_hpd_low() && rx_info.main_port == rx_info.arc_port))
+		if (!is_earc_ctl_hpd(port))
 			rx_set_cur_hpd(0, "machine hpd low", port);
 		rx[port].state = FSM_INIT;
 		break;
@@ -5567,10 +5589,11 @@ void rx_port0_main_state_machine(void)
 		rx[port].var.dvi_check_en = true;
 		break;
 	case FSM_HPD_LOW:
+		if (earc_hpd_wait(port))
+			break;
 		/* disable irq before hpd low */
 		rx_irq_en(0, port);
-		if (!(is_earc_hpd_low() && rx_info.main_port == rx_info.arc_port &&
-			rx_info.arc_port == E_PORT0))
+		if (!is_earc_ctl_hpd(port))
 			rx_set_cur_hpd(0, "machine hpd low", port);
 		rx[port].state = FSM_INIT;
 		break;
@@ -5583,6 +5606,8 @@ void rx_port0_main_state_machine(void)
 		break;
 	case FSM_HPD_HIGH:
 		if (rx[port].cur_5v_sts == 0)
+			break;
+		if (earc_hpd_wait(port))
 			break;
 		//rx[port].var.hpd_low_cnt++;
 		if (rx_get_cur_hpd_sts(port) == 0) {
@@ -6033,9 +6058,10 @@ void rx_port1_main_state_machine(void)
 		rx[port].var.dvi_check_en = true;
 		break;
 	case FSM_HPD_LOW:
+		if (earc_hpd_wait(port))
+			break;
 		rx_irq_en(0, port);
-		if (!(is_earc_hpd_low() && rx_info.main_port == rx_info.arc_port &&
-			rx_info.arc_port == E_PORT1))
+		if (!is_earc_ctl_hpd(port))
 			rx_set_cur_hpd(0, "machine hpd low", port);
 		rx[port].state = FSM_INIT;
 		break;
@@ -6046,6 +6072,8 @@ void rx_port1_main_state_machine(void)
 		break;
 	case FSM_HPD_HIGH:
 		if (rx[port].cur_5v_sts == 0)
+			break;
+		if (earc_hpd_wait(port))
 			break;
 		//rx[port].var.hpd_low_cnt++;
 		if (rx_get_cur_hpd_sts(port) == 0) {
@@ -6500,18 +6528,14 @@ void rx_port2_main_state_machine(void)
 		rx[port].var.dvi_check_en = true;
 		break;
 	case FSM_HPD_LOW:
+		if (earc_hpd_wait(port))
+			break;
 		/* disable irq before hpd low */
 		rx_irq_en(0, port);
-		if (!(is_earc_hpd_low() && rx_info.main_port == rx_info.arc_port &&
-			rx_info.arc_port == E_PORT2))
+		if (!is_earc_ctl_hpd(port))
 			rx_set_cur_hpd(0, "machine hpd low", port);
-		if (rx_get_cur_hpd_sts(port) != 0 && rx_info.main_port == rx_info.arc_port) {
-			if (++rx[port].var.earc_hpd_wait_cnt < earc_hpd_time_max)
-				break;
-		}
 		hdmi_rx_cor_reset(port);
 		//set_scdc_cfg(1, 0, port);
-		rx[port].var.earc_hpd_wait_cnt = 0;
 		rx[port].state = FSM_INIT;
 		break;
 	case FSM_INIT:
@@ -6521,6 +6545,8 @@ void rx_port2_main_state_machine(void)
 		break;
 	case FSM_HPD_HIGH:
 		if (rx[port].cur_5v_sts == 0)
+			break;
+		if (earc_hpd_wait(port))
 			break;
 		//rx[port].var.hpd_low_cnt++;
 		if (rx_get_cur_hpd_sts(port) == 0) {
@@ -7237,10 +7263,11 @@ void rx_port3_main_state_machine(void)
 		rx[port].var.dvi_check_en = true;
 		break;
 	case FSM_HPD_LOW:
+		if (earc_hpd_wait(port))
+			break;
 		/* disable irq before hpd low */
 		rx_irq_en(0, port);
-		if (!(is_earc_hpd_low() && rx_info.main_port == rx_info.arc_port &&
-			rx_info.arc_port == E_PORT3))
+		if (!is_earc_ctl_hpd(port))
 			rx_set_cur_hpd(0, "machine hpd low", port);
 		hdmi_rx_cor_reset(port);
 		//set_scdc_cfg(1, 0, port);
@@ -7253,6 +7280,8 @@ void rx_port3_main_state_machine(void)
 		break;
 	case FSM_HPD_HIGH:
 		if (rx[port].cur_5v_sts == 0)
+			break;
+		if (earc_hpd_wait(port))
 			break;
 		//rx[port].var.hpd_low_cnt++;
 		if (rx_get_cur_hpd_sts(port) == 0) {

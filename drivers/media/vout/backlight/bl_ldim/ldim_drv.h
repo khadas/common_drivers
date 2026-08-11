@@ -37,9 +37,12 @@
 /*20260411: add bl update pre  */
 /*20260730: add peak level  */
 /*20260915: optimize ldim trig irq  */
+/*20260926: add ldim rdma channel */
 
-#define LDIM_DRV_VER    "20260915"
+#define LDIM_DRV_VER    "20260926"
 
+extern int ldim_rdma_handle;
+extern int ldim_rdma_flag;
 extern unsigned char ldim_print_en;
 #define LDIMPR(fmt, args...)     \
 	do {						\

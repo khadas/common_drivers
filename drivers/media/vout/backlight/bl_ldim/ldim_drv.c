@@ -638,6 +638,9 @@ static irqreturn_t ldim_isr(int irq, void *dev_id)
 	spin_unlock_irqrestore(&ldim_isr_lock, flags);
 	atomic_set(&ldim_inirq_flag, 0);
 
+	if (ldim_driver.data->ldc_chip_type == LDC_T6X)
+		ldim_rdma_isr_process(NULL);
+
 	if (ldim_driver.time_msr_en) {
 		local_time[1] = sched_clock();
 		local_time[2] = local_time[1] - local_time[0];
@@ -1816,6 +1819,11 @@ int aml_ldim_probe(struct platform_device *pdev)
 	}
 
 	INIT_WORK(&ldim_driver.vs_work, aml_ldim_vs_work);
+
+	ldim_rdma_handle = 0;
+	ldim_rdma_flag = 1;
+	if (ldim_driver.data->ldc_chip_type == LDC_T6X)
+		ldim_rdma_init(&ldim_driver);
 
 	ldim_driver.valid_flag = 1;
 

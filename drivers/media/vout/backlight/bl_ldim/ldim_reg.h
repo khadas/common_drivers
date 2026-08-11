@@ -4,6 +4,9 @@
  */
 
 //#include "../../lcd_reg.h"
+#include <linux/kernel.h>
+#include <linux/types.h>
+#include <linux/amlogic/media/vout/backlight/aml_ldim.h>
 #ifndef _AML_LDIM_REG_H_
 #define _AML_LDIM_REG_H_
 
@@ -13,12 +16,15 @@
 #define LDIM_VSYNC_RDMA      0
 #endif
 
-#include <linux/kernel.h>
-#include <linux/types.h>
-
 u32 VSYNC_RD_TABLE_REG(int tbl_idx, u32 adr);
 int VSYNC_WR_TABLE_REG(int tbl_idx, u32 adr, u32 val);
 int VSYNC_WR_TABLE_REG_BITS(int tbl_idx, u32 adr, u32 val, u32 start, u32 len);
+
+void ldim_rdma_isr_process(void *arg);
+int ldim_rdma_init(struct aml_ldim_driver_s *ldim_drv);
+unsigned int  ldim_rdma_rd(unsigned int addr);
+unsigned int  ldim_rdma_wr_bits(unsigned int addr, unsigned int val,
+				    unsigned int start, unsigned int len);
 
 void ldim_wr_vcbus(unsigned int addr, unsigned int val);
 unsigned int ldim_rd_vcbus(unsigned int addr);

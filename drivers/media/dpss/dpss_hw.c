@@ -1800,6 +1800,8 @@ static bool mc_need_drop_frame(struct dpss_frc_top_type_s *frc_top, struct frc_s
 	u32 nr_buf_state;
 	u8 nr_dae_ibuf_level;
 	u8 nr_dpe_free_buf_level;
+	u8 nr_dae_ibuf_th;
+	u8 dst_buf_th;
 	bool ret = false;
 
 	if (!frc_top || !state_st)
@@ -1810,11 +1812,19 @@ static bool mc_need_drop_frame(struct dpss_frc_top_type_s *frc_top, struct frc_s
 	nr_dpe_free_buf_level = nr_buf_state >> 8 & 0x1f;
 	nr_dae_ibuf_level = nr_buf_state >> 16 & 0x1f;
 
+	if (state_st->dae0_film_mode == DPSS_VIDEO) {
+		nr_dae_ibuf_th = 1;
+		dst_buf_th = state_st->dst_buf_th;
+	} else {
+		nr_dae_ibuf_th = 2;
+		dst_buf_th = state_st->dst_buf_th + 1;
+	}
+
 	if (frc_dst_buf > 0 && frc_top->need_dpe_mix)
 		ret = true;
 	else if (!state_st->force_disable_dpe_mix && nr_dpe_free_buf_level < 2 &&
-		(frc_dst_buf > state_st->dst_buf_th ||
-		(frc_dst_buf > 0 && nr_dae_ibuf_level > 2)))
+		(frc_dst_buf > dst_buf_th ||
+		(frc_dst_buf > 0 && nr_dae_ibuf_level > nr_dae_ibuf_th)))
 		ret = true;
 	frc_top->need_dpe_mix = 0;
 	dbg_f2("nr_dae_ibuf:%d nr_dpe_free_buf:%d frc_dst_buf=%d dpe_mix=%d\n",
@@ -2039,7 +2049,7 @@ void irq_pre_vs(void)
 		mc_put_buffer(state_st);
 	frc_dst_buf = rd(DPSS_FRC_DST_BUFF_STATUS) & 0xf;
 	while (src0_disp_obuf_rdy && frc_dst_buf > 0 && display_queue_put(&display_buf_q)) {
-		drop_idx = (display_buf_q.drop_idx + 1) % DPSS_QUEEN_NUM;
+		drop_idx = display_buf_q.drop_idx % DPSS_QUEEN_NUM;
 		display_buf_info = &display_buf_q.data[drop_idx];
 		mc_drop_idx = display_buf_info->p;
 		if (state_st->mc_disp_st.disp_pre_idx == state_st->mc_drop_idx &&
@@ -2936,6 +2946,8 @@ void irq_dae0(void)
 		hw_update_display_info(&display_buf_q.data[display_inp_idx]);
 		display_buf_q.inp_idx = (display_buf_q.inp_idx + 1) % DPSS_QUEEN_NUM;
 	}
+
+	state_st->dae0_film_mode = dae_film_mode;
 
 	dbg_h2("phs_swth=%d,pcn_fid=[%d,%d,%d],mv_valid=%d,mv_mix_cnt=%d\n",
 		phs_swth, pre_fid, cur_fid, nxt_fid,

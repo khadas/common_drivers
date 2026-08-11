@@ -766,7 +766,7 @@ static void frc_drv_initial(struct dpss_dev_s *devp)
 	state_st->use_inp_big = 0x10;
 	state_st->detect_speed = 0;
 	state_st->detect_threshold = 3;
-	state_st->dst_buf_th = 6;
+	state_st->dst_buf_th = 5;
 	state_st->enable_frclink_cnt = 2;
 	state_st->first_put_vfm = true;
 	state_st->frc_only_rst = 0x3;
@@ -1249,6 +1249,7 @@ static void frc_state_init(void)
 	state_st->dae0_light_chg_done = false;
 
 	//dae0
+	state_st->dae0_film_mode = 0;
 	state_st->first_excu_dae0 = 3;
 	state_st->dae0_reverse = 0;
 	state_st->dae0_mix_st_chg = false;

@@ -615,6 +615,7 @@ struct frc_state_s {
 	//dae
 	bool dae0_byp_for_ui_dbg;
 	bool dae0_mv_valid;
+	u8 dae0_film_mode;
 	u8 dae0_mv_mix_cnt;
 	u8 first_excu_dae0;
 	u8 dae0_mode;

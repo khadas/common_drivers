@@ -186,9 +186,9 @@
 				4 /*byte_mode*/
 				4>; /*color_fmt*/
 			vbyone_intr_enable = <
-				1 /*vbyone_intr_enable */
-				3>; /*vbyone_vsync_intr_enable*/
-			phy_attr=<0x8 0xf>; /* vswing_level, preem_level */
+				0 /*vbyone_intr_enable */
+				0>; /*vbyone_vsync_intr_enable*/
+			phy_attr=<0x1a 0x6>; /* vswing_level, preem_level */
 			hw_filter=<0 0>;  /* filter_time, filter_cnt*/
 
 			/* power step: type, index, value, delay(ms) */
@@ -228,9 +228,9 @@
 				4 /*byte_mode*/
 				4>; /*color_fmt*/
 			vbyone_intr_enable = <
-				1   /*vbyone_intr_enable*/
-				3>; /*vbyone_vsync_intr_enable*/
-			phy_attr=<0x8 0xf>; /* vswing_level, preem_level */
+				0   /*vbyone_intr_enable*/
+				0>; /*vbyone_vsync_intr_enable*/
+			phy_attr=<0x1a 0x6>; /* vswing_level, preem_level */
 			hw_filter=<0 0>;  /* filter_time, filter_cnt*/
 
 			/* power step: type, index, value, delay(ms) */
@@ -270,9 +270,9 @@
 				4 /*byte_mode*/
 				4>; /*color_fmt*/
 			vbyone_intr_enable = <
-				1 /*vbyone_intr_enable */
-				3>; /*vbyone_vsync_intr_enable*/
-			phy_attr=<0x8 0xf>; /* vswing_level, preem_level */
+				0 /*vbyone_intr_enable */
+				0>; /*vbyone_vsync_intr_enable*/
+			phy_attr=<0x1a 0x6>; /* vswing_level, preem_level */
 			hw_filter=<0 0>;  /* filter_time, filter_cnt*/
 			//vlock_attr: <vlock_en vlock_mode pll_m limit line_limit>
 			vlock_attr = <0 4 0 3>;
@@ -313,9 +313,9 @@
 				4 /*byte_mode*/
 				4>; /*color_fmt*/
 			vbyone_intr_enable = <
-				1 /*vbyone_intr_enable */
-				3>; /*vbyone_vsync_intr_enable*/
-			phy_attr=<0x8 0xf>; /* vswing_level, preem_level */
+				0 /*vbyone_intr_enable */
+				0>; /*vbyone_vsync_intr_enable*/
+			phy_attr=<0x1a 0x6>; /* vswing_level, preem_level */
 			hw_filter=<0 0>;  /* filter_time, filter_cnt*/
 			//vlock_attr: <vlock_en vlock_mode pll_m limit line_limit>
 			vlock_attr = <0 4 0 3>;
@@ -352,15 +352,15 @@
 				4 /*byte_mode*/
 				4>; /*color_fmt*/
 			vbyone_intr_enable = <
-				1 /*vbyone_intr_enable */
-				3>; /*vbyone_vsync_intr_enable*/
+				0 /*vbyone_intr_enable */
+				0>; /*vbyone_vsync_intr_enable*/
 			cus_ctrl_0_attr = <0x02 0x03>;
 			extend_tmg_0 = <2720 2560 60 40  0 1481 1440 5 20 0 8 344 193 241500000>;
 			extend_tmg_1 = <2200 1920 44 148 0 1125 1080 4  5 0 8 344 193 148500000>;
 			extend_tmg_2 = <1650 1280 40 220 0 750  720  5  5 0 8 344 193  74250000>;
 			extend_tmg_3 = <800  640  96 40  0 525  480  2 25 0 8 344 193  25175000>;
 
-			phy_attr=<0x8 0xf>; /* vswing_level, preem_level */
+			phy_attr=<0x1a 0x6>; /* vswing_level, preem_level */
 			hw_filter=<0 0>;  /* filter_time, filter_cnt*/
 
 			/* power step: type, index, value, delay(ms) */

@@ -271,6 +271,9 @@ static int __init slab_large_module_init(void)
 
 static void __exit slab_large_module_exit(void)
 {
+#ifdef CONFIG_PREEMPT_RT
+	return;
+#endif
 	int ret;
 
 	ret = unregister_trace_android_vh_poison_kmalloc_large_redzone(adjust_redzone_hook, NULL);

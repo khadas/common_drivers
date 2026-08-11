@@ -1336,6 +1336,7 @@ static int host_platform_probe(struct platform_device *pdev)
 	else if (strstr(host_data->name, "dspbootb"))
 		mbox_set_dsp_hang_status(true, DSPB_ID);
 
+	host->hang = true;
 	host_p[host->hostid] = host;
 
 	return 0;

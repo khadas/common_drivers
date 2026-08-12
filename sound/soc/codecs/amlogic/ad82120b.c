@@ -686,7 +686,7 @@ static int ad82120b_set_dai_fmt(struct snd_soc_dai *dai, unsigned int fmt)
 				  serial_format);
 	if (ret < 0) {
 		dev_err(component->dev, "error setting SAIF format: %d\n", ret);
-		return ret;
+		//return ret;
 	}
 
 	return 0;
@@ -1167,6 +1167,8 @@ static int ad82120b_codec_probe(struct snd_soc_component *component)
 	ad82120b->mute = 0;
 
 	pr_info("ad82120b i2c address = %p,  %s!\n", component, __func__);
+
+	INIT_DELAYED_WORK(&ad82120b->fault_check_work, ad82120b_fault_check_work);
 	ret = regulator_bulk_enable(ARRAY_SIZE(ad82120b->supplies),
 				    ad82120b->supplies);
 	if (ret != 0) {
@@ -1196,8 +1198,6 @@ static int ad82120b_codec_probe(struct snd_soc_component *component)
 				  AD82120B_MUTE, 0);
 	if (ret < 0)
 		goto error_snd_soc_component_update_bits;
-
-	INIT_DELAYED_WORK(&ad82120b->fault_check_work, ad82120b_fault_check_work);
 
 #ifdef AD82120B_CHANGE_EQ_MODE_EN
 	ret = snd_soc_add_component_controls(component, ad82120b_eq_mode_control, 1);

@@ -993,5 +993,7 @@
 
 #define VIU_FRM_CTRL         0x1a51
 #define VPU_RDARB_MODE_L2C1  0x279d
+#define VPU_MISC_CTRL1       0X2736
+//Bit 1:0  vpu control dv secure
 
 #endif

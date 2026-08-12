@@ -770,6 +770,23 @@ static inline void cfg_dolby_axi_path(enum dolby_work_mode path_mode, bool dpss_
 	}
 }
 
+void enable_amdv_security(int flag)
+{
+	if (is_aml_t6w() || is_aml_t6x()) {
+		if (is_amdv_dpss_path()) {
+			if (flag)
+				WRITE_VPP_DV_REG_BITS(VPU_MISC_CTRL1, 3, 0, 2);
+			else
+				WRITE_VPP_DV_REG_BITS(VPU_MISC_CTRL1, 0, 0, 2);
+		} else {
+			if (flag)
+				VSYNC_WR_DV_REG_BITS(VPU_MISC_CTRL1, 3, 0, 2);
+			else
+				VSYNC_WR_DV_REG_BITS(VPU_MISC_CTRL1, 0, 0, 2);
+		}
+	}
+}
+
 void cfg_dd_path_off(void)
 {
 	if (is_aml_t6w()) {
@@ -1356,6 +1373,8 @@ static void dolby5_top1_ini(struct prm_dolby_top *prm_dolby,
 		top1_ctrl0 &= 0xFCFFFFFF;
 		top1_ctrl0 |= vsync_sel << 24;
 		VSYNC_WR_TOP1_REG(T6W_DOLBY_TOP1_CTRL0, top1_ctrl0);
+		if (top1_vd_info.secure_en)
+			enable_amdv_security(1);
 	}
 	//if(vsync_sel==1)
 	//	  VSYNC_WR_TOP1_BITS(T6W_DOLBY_TOP1_CTRL0, Rd(T6W_DOLBY_TOP1_CTRL0)|

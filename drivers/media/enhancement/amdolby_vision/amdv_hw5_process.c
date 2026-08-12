@@ -357,6 +357,7 @@ static void get_top1_vd_info(struct vframe_s *vf,
 	top1_vd_info->buf_height = vf->canvas0_config[0].height;
 	top1_vd_info->linear_mode = (vf->flag & VFRAME_FLAG_VIDEO_LINEAR) ? 1 : 0;
 	top1_vd_info->endian = vf->canvas0_config[0].endian;/*decoder is not set in all case*/
+	top1_vd_info->secure_en = (vf->flag & VFRAME_FLAG_VIDEO_SECURE) ? 1 : 0;
 
 	/* vd mif burst len is 2 as default */
 	burst_len = 2;

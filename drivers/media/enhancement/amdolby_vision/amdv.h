@@ -1250,6 +1250,7 @@ struct dv5_top1_vd_info {
 	u32 linear_mode;
 	u32 burst_len;
 	u32 endian;
+	u8  secure_en;
 	ulong canvasaddr[3];
 	ulong compHeadAddr;
 	ulong compBodyAddr;

@@ -140,5 +140,6 @@ int cfg_dolby_top(struct prm_dolby_top *prm_dolby,
 void dump_pyr_up(void);
 void cfg_dolby_pre_set(struct prm_dolby_top *prm_dolby);
 void cfg_dd_path_off(void);
+void enable_amdv_security(int flag);
 
 #endif

@@ -1529,6 +1529,7 @@ void enable_amdv_hw5(int enable)
 				set_frame_count(0);
 				set_vf_crc_valid(0);
 				set_vf_crc_valid_top1(0);
+				enable_amdv_security(0);
 				crc_count = 0;
 				top1_done = false;
 				pr_dv_dbg("TV CORE turn off\n");
@@ -1579,6 +1580,7 @@ void enable_amdv_hw5(int enable)
 						update_dd_axi_path_mode(0);
 				}
 				vpu_module_clk_disable(0, DV_TVCORE, 0);
+				enable_amdv_security(0);
 				if (p_funcs_tv) { /* destroy ctx */
 					p_funcs_tv->tv_hw5_control_path
 						(invalid_hw5_setting);

@@ -299,7 +299,7 @@ static int extn_close(struct snd_soc_component *component, struct snd_pcm_substr
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct extn *p_extn = runtime->private_data;
 
-	pr_info("asoc debug: %s-%d\n", __func__, __LINE__);
+	pr_info_ratelimited("asoc debug: %s-%d\n", __func__, __LINE__);
 
 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
 		aml_audio_unregister_frddr(p_extn->dev, substream);
@@ -546,7 +546,8 @@ static int extn_dai_prepare(struct snd_pcm_substream *substream,
 		struct frddr *fr = p_extn->fddr;
 		enum frddr_dest dst = frddr_src_get();
 
-		pr_info("%s Expected frddr dst:%s\n",
+		/* userspace may retry open/prepare rapidly; avoid log flood */
+		pr_info_ratelimited("%s Expected frddr dst:%s\n",
 			__func__,
 			frddr_src_get_str(dst));
 
@@ -567,7 +568,8 @@ static int extn_dai_prepare(struct snd_pcm_substream *substream,
 		if (src == FRATV) {
 			/* Now tv supports 48k */
 			if (runtime->rate != 48000) {
-				pr_err("not support sample rate:%d\n", runtime->rate);
+				pr_err_ratelimited("not support sample rate:%d\n",
+						   runtime->rate);
 				return -EINVAL;
 			}
 
@@ -599,8 +601,8 @@ static int extn_dai_prepare(struct snd_pcm_substream *substream,
 			if (p_extn->frhdmirx_version != T7_FRHDMIRX)
 				frhdmirx_src_select(p_extn->hdmirx_mode);
 		} else {
-			pr_info("Not support toddr src:%s\n",
-				toddr_src_get_str(src));
+			pr_info_ratelimited("Not support toddr src:%s\n",
+					    toddr_src_get_str(src));
 			return -EINVAL;
 		}
 
@@ -689,10 +691,10 @@ static int extn_dai_hw_params(struct snd_pcm_substream *substream,
 	unsigned int rate = params_rate(params);
 	int ret = 0;
 
-	pr_info("%s:rate:%d, sysclk:%d\n",
-		__func__,
-		rate,
-		p_extn->sysclk_freq);
+	pr_info_ratelimited("%s:rate:%d, sysclk:%d\n",
+			    __func__,
+			    rate,
+			    p_extn->sysclk_freq);
 
 	return ret;
 }

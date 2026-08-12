@@ -713,10 +713,16 @@ static inline void vdin_get_in_out_fps(struct vdin_dev_s *devp)
 static void vdin_update_dbg_fr_ctl(struct vdin_dev_s *devp)
 {
 	unsigned int vin_fps, vout_fps;
-
-	if (!devp || vdin_is_vrr_state(devp) || devp->prop.vtem_data.qms_en ||
-		devp->prop.qms_plus_flag)
+	if (!devp)
 		return;
+
+	if (vdin_is_vrr_state(devp) || devp->prop.vtem_data.qms_en ||
+		devp->prop.qms_plus_flag) {
+		devp->force_drop_ctl = 0;
+		if (devp->debug.vdin_dbg_en)
+			pr_info("vdin%d fr_ctl: force_drop_ctl=0\n", devp->index);
+		return;
+	}
 
 	if (devp->debug.dbg_fr_drop_ctl > 1) {
 		devp->force_drop_ctl = devp->debug.dbg_fr_drop_ctl;
@@ -727,10 +733,10 @@ static void vdin_update_dbg_fr_ctl(struct vdin_dev_s *devp)
 	}
 
 	vdin_get_in_out_fps(devp);
-	vin_fps = devp->vdin_std_duration;
+	vin_fps = devp->prop.fps;
 	vout_fps = devp->vout_base_fps;
 
-	if (!vin_fps || !vout_fps || vin_fps <= vout_fps) {
+	if (vin_fps <= 50 || !vout_fps || vin_fps <= vout_fps) {
 		devp->force_drop_ctl = 0;
 		return;
 	}

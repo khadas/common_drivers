@@ -411,6 +411,7 @@ void meson_drm_shadow_update_bits(struct rdma_reg_ops *reg_ops, u32 reg, u32 mas
 {
 	struct meson_reg_shadow *ctx;
 	u32 reg_val;
+	u32 shadow_val;
 
 	if (!reg_ops || !mask)
 		return;
@@ -419,22 +420,19 @@ void meson_drm_shadow_update_bits(struct rdma_reg_ops *reg_ops, u32 reg, u32 mas
 	if (!ctx)
 		return;
 
+	/* Current value actually applied to hardware */
 	reg_val = meson_drm_read_reg(reg);
 
 	/*
-	 * Retrieve the latest value from the software shadow.
-	 * If the shadow has not been initialized, use the
-	 * hardware register value.
+	 * Merge this update with the latest software shadow value.
+	 * reg_val is only used as the initial value when the shadow
+	 * entry has not been initialized.
 	 */
-	reg_val = meson_reg_shadow_read(ctx, reg, reg_val);
+	shadow_val = meson_reg_shadow_update_bits(ctx, reg, reg_val, mask, val);
 
-	val &= mask;
-
-	/* The target bits remain unchanged. */
-	if ((reg_val & mask) == val)
+	/* Hardware already matches the latest shadow target. */
+	if (reg_val == shadow_val)
 		return;
 
-	reg_val = meson_reg_shadow_update_bits(ctx, reg, reg_val, mask, val);
-
-	reg_ops->rdma_write_reg(reg, reg_val);
+	reg_ops->rdma_write_reg(reg, shadow_val);
 }

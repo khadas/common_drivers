@@ -250,6 +250,10 @@ static int __init slab_large_module_init(void)
 {
 	int ret;
 
+#ifdef CONFIG_PREEMPT_RT
+	return 0;
+#endif
+
 	ret = register_trace_android_vh_poison_kmalloc_large_redzone(adjust_redzone_hook, NULL);
 	if (ret)
 		return -EINVAL;

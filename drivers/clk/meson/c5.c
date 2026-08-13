@@ -3,6 +3,7 @@
  * Copyright (c) 2019 Amlogic, Inc. All rights reserved.
  */
 
+#include <linux/arm-smccc.h>
 #include <linux/clk-provider.h>
 #include <linux/platform_device.h>
 #include <linux/clk.h>
@@ -21,7 +22,6 @@
 #include "clk-regmap.h"
 #include "c5.h"
 #include <dt-bindings/clock/amlogic,c5-clkc.h>
-#include <linux/amlogic/pm.h>
 
 static const struct pll_params_table gp0_pll_table[] = {
 	PLL_PARAMS_OD(128, 0, 0), /* DCO = 1536M OD = 0 PLL = 1536M */
@@ -4764,9 +4764,18 @@ static const struct meson_clk_hw_data c5_clks = {
 	.num = ARRAY_SIZE(c5_hw_clks),
 };
 
+static inline bool ee_support_powerdown_restore(void)
+{
+	struct arm_smccc_res res;
+
+	arm_smccc_smc(0x82000079, 0x1003, 0, 0, 0, 0, 0, 0, &res);
+
+	return res.a0 ? 0 : res.a1;
+}
+
 static int meson_c5_syscore_suspend(void)
 {
-	if (ee_support_powerdown())
+	if (ee_support_powerdown_restore())
 		return clk_save_context();
 
 	return 0;
@@ -4774,7 +4783,7 @@ static int meson_c5_syscore_suspend(void)
 
 static void meson_c5_syscore_resume(void)
 {
-	if (ee_support_powerdown())
+	if (ee_support_powerdown_restore())
 		clk_restore_context();
 }
 

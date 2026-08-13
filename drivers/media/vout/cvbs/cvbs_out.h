@@ -112,6 +112,15 @@ struct cvbs_drv_s {
 	 * 0xff: CGMS disabled, default
 	 */
 	u32 cgms_level;
+	/* 0: macrovision off
+	 * 1: AGC + 4Line(Type No = 3) for NTSC-M, AGC Only for both PAL-I
+	 * 2: AGC + 2Line(Type No = 2) for NTSC-M, customer test P01 for PAL-I
+	 * 3: AGC only(Type No = 1) for NTSC-M, customer test P02 for PAL-I,
+	 * for PAL-I(480cvbs) and NTSC-M(576cvbs), level = 1 is the default
+	 * macrovision ON mode, other levels are for test purpose.
+	 * by default, level = 0 to disable macrovision
+	 */
+	u32 mvsn_level;
 	struct delayed_work vdac_dwork;
 	unsigned int flag;
 

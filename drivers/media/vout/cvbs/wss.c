@@ -198,11 +198,63 @@ static void wss_set_output(unsigned int cmd, unsigned int mode,
 			cvbs_out_reg_write(ENCI_MACV_N20, 0x4);
 			cvbs_out_reg_write(ENCI_MACV_N21, 0x3ff);
 			cvbs_out_reg_write(ENCI_MACV_N22, 0x0);
+		} else if (data == 2) {
+			/* Macrovision APS trigger bit: 0x2 : AGC + 2Line */
+			/* refer to TABLE 1a.1 of macrovision spec */
+			cvbsout_wss_flag |= WSS_MVSN_EN_BIT;
+			cvbs_out_reg_setb(ENCI_VIDEO_MODE_ADV, 1, 15, 1);
+			cvbs_out_reg_write(ENCI_MACV_N0, 0x3e);
+			cvbs_out_reg_write(ENCI_MACV_N1, 0x1d);
+			cvbs_out_reg_write(ENCI_MACV_N2, 0x11);
+			cvbs_out_reg_write(ENCI_MACV_N3, 0x25);
+			cvbs_out_reg_write(ENCI_MACV_N4, 0x11);
+			cvbs_out_reg_write(ENCI_MACV_N5, 0x1);
+			cvbs_out_reg_write(ENCI_MACV_N6, 0x7);
+			cvbs_out_reg_write(ENCI_MACV_N7, 0x0);
+			cvbs_out_reg_write(ENCI_MACV_N8, 0x1b);
+			cvbs_out_reg_write(ENCI_MACV_N9, 0x1b);
+			cvbs_out_reg_write(ENCI_MACV_N10, 0x24);
+			cvbs_out_reg_write(ENCI_MACV_N11, 0x7f8);
+			cvbs_out_reg_write(ENCI_MACV_N12, 0x0);
+			cvbs_out_reg_write(ENCI_MACV_N13, 0x0f);
+			cvbs_out_reg_write(ENCI_MACV_N14, 0x0f);
+			cvbs_out_reg_write(ENCI_MACV_N15, 0x60);
+			cvbs_out_reg_write(ENCI_MACV_N16, 0x1);
+			cvbs_out_reg_write(ENCI_MACV_N17, 0xa);
+			cvbs_out_reg_write(ENCI_MACV_N18, 0x0);
+			cvbs_out_reg_write(ENCI_MACV_N19, 0x5);
+			cvbs_out_reg_write(ENCI_MACV_N20, 0x4);
+			cvbs_out_reg_write(ENCI_MACV_N21, 0x3ff);
+			cvbs_out_reg_write(ENCI_MACV_N22, 0x0);
+		} else if (data == 3) {
+			/* Macrovision APS trigger bit: 0x1 : AGC only */
+			/* refer to TABLE 1a.1 of macrovision spec */
+			cvbsout_wss_flag |= WSS_MVSN_EN_BIT;
+			cvbs_out_reg_setb(ENCI_VIDEO_MODE_ADV, 1, 15, 1);
+			cvbs_out_reg_write(ENCI_MACV_N0, 0x36);
+			cvbs_out_reg_write(ENCI_MACV_N1, 0x17);
+			cvbs_out_reg_write(ENCI_MACV_N2, 0x15);
+			cvbs_out_reg_write(ENCI_MACV_N3, 0x21);
+			cvbs_out_reg_write(ENCI_MACV_N4, 0x15);
+			cvbs_out_reg_write(ENCI_MACV_N5, 0x5);
+			cvbs_out_reg_write(ENCI_MACV_N6, 0x5);
+			cvbs_out_reg_write(ENCI_MACV_N7, 0x2);
+			cvbs_out_reg_write(ENCI_MACV_N8, 0x1b);
+			cvbs_out_reg_write(ENCI_MACV_N9, 0x1b);
+			cvbs_out_reg_write(ENCI_MACV_N10, 0x24);
+			cvbs_out_reg_write(ENCI_MACV_N11, 0x7f8);
+			cvbs_out_reg_write(ENCI_MACV_N12, 0x0);
+			cvbs_out_reg_write(ENCI_MACV_N13, 0x0f);
+			cvbs_out_reg_write(ENCI_MACV_N14, 0x0f);
+			cvbs_out_reg_write(ENCI_MACV_N15, 0x60);
+			cvbs_out_reg_write(ENCI_MACV_N16, 0x1);
+			cvbs_out_reg_write(ENCI_MACV_N17, 0xa);
+			cvbs_out_reg_write(ENCI_MACV_N18, 0x0);
+			cvbs_out_reg_write(ENCI_MACV_N19, 0x5);
+			cvbs_out_reg_write(ENCI_MACV_N20, 0x4);
+			cvbs_out_reg_write(ENCI_MACV_N21, 0x3ff);
+			cvbs_out_reg_write(ENCI_MACV_N22, 0x0);
 		} else {
-			/* data = 2: Macrovision APS trigger bit: 0x2: AGC + 2-line
-			 * data = 3: Macrovision APS trigger bit: 0x1: AGC only
-			 * others: invalid
-			 */
 			pr_err("not support macrovision mode: %d\n", data);
 		}
 		break;
@@ -596,48 +648,6 @@ static void wss_show_status(unsigned int mode, char *wss_cmd)
 				pr_info("cgms 0: no copy right asserted or status unknown / copying not restricted\n");
 				break;
 			}
-		} else if (!strncmp(wss_cmd, "mvsn", strlen("mvsn"))) {
-			unsigned int macro_register[] = {
-				ENCI_VIDEO_MODE_ADV,
-				ENCI_MACV_N0,
-				ENCI_MACV_N1,
-				ENCI_MACV_N2,
-				ENCI_MACV_N3,
-				ENCI_MACV_N4,
-				ENCI_MACV_N5,
-				ENCI_MACV_N6,
-				ENCI_MACV_N7,
-				ENCI_MACV_N8,
-				ENCI_MACV_N9,
-				ENCI_MACV_N10,
-				ENCI_MACV_N11,
-				ENCI_MACV_N12,
-				ENCI_MACV_N13,
-				ENCI_MACV_N14,
-				ENCI_MACV_N15,
-				ENCI_MACV_N16,
-				ENCI_MACV_N17,
-				ENCI_MACV_N18,
-				ENCI_MACV_N19,
-				ENCI_MACV_N20,
-				ENCI_MACV_N21,
-				ENCI_MACV_N22,
-				ENCI_MACV_MAX_AMP,
-				ENCI_MACV_PULSE_LO,
-				ENCI_MACV_PULSE_HI,
-				ENCI_MACV_BKP_MAX,
-				ENCP_MACV_EN,
-			};
-			int i, size;
-
-			size = sizeof(macro_register) / sizeof(int);
-			pr_info("------------------------\n");
-			for (i = 0; i < size; i++) {
-				pr_info("vcbus [0x%x] = 0x%x\n",
-					macro_register[i],
-					cvbs_out_reg_read
-					(macro_register[i]));
-			}
 		}
 	} else if (mode == MODE_480CVBS || mode == MODE_NTSC_M) {
 		if (!strncmp(wss_cmd, "cgms", strlen("cgms"))) {
@@ -664,6 +674,49 @@ static void wss_show_status(unsigned int mode, char *wss_cmd)
 				pr_info("cgms 0: Copy freely\n");
 				break;
 			}
+		}
+	}
+	if (!strncmp(wss_cmd, "mvsn", strlen("mvsn"))) {
+		unsigned int macro_register[] = {
+			ENCI_VIDEO_MODE_ADV,
+			ENCI_MACV_N0,
+			ENCI_MACV_N1,
+			ENCI_MACV_N2,
+			ENCI_MACV_N3,
+			ENCI_MACV_N4,
+			ENCI_MACV_N5,
+			ENCI_MACV_N6,
+			ENCI_MACV_N7,
+			ENCI_MACV_N8,
+			ENCI_MACV_N9,
+			ENCI_MACV_N10,
+			ENCI_MACV_N11,
+			ENCI_MACV_N12,
+			ENCI_MACV_N13,
+			ENCI_MACV_N14,
+			ENCI_MACV_N15,
+			ENCI_MACV_N16,
+			ENCI_MACV_N17,
+			ENCI_MACV_N18,
+			ENCI_MACV_N19,
+			ENCI_MACV_N20,
+			ENCI_MACV_N21,
+			ENCI_MACV_N22,
+			ENCI_MACV_MAX_AMP,
+			ENCI_MACV_PULSE_LO,
+			ENCI_MACV_PULSE_HI,
+			ENCI_MACV_BKP_MAX,
+			ENCP_MACV_EN,
+		};
+		int i, size;
+
+		size = sizeof(macro_register) / sizeof(int);
+		pr_info("------------------------\n");
+		for (i = 0; i < size; i++) {
+			pr_info("vcbus [0x%x] = 0x%x\n",
+				macro_register[i],
+				cvbs_out_reg_read
+				(macro_register[i]));
 		}
 	}
 }

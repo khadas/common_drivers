@@ -430,12 +430,15 @@ static int cvbs_out_setmode(void)
 #ifdef CONFIG_CVBS_PERFORMANCE_COMPATIBILITY_SUPPORT
 	cvbs_performance_enhancement(local_cvbs_mode);
 #endif
-	/* set CGMS-A level */
+	/* set CGMS-A level and macrovision level */
 	if (local_cvbs_mode == MODE_480CVBS ||
-		local_cvbs_mode == MODE_NTSC_M)
+		local_cvbs_mode == MODE_NTSC_M) {
 		wss_process_cmd(WSS_480I_CMD_CGMS_A, cvbs_drv->cgms_level);
-	else if (local_cvbs_mode == MODE_576CVBS)
+		wss_process_cmd(WSS_480I_CMD_MVSN, cvbs_drv->mvsn_level);
+	} else if (local_cvbs_mode == MODE_576CVBS) {
 		wss_process_cmd(WSS_576I_CMD_CGMS_A, cvbs_drv->cgms_level);
+		wss_process_cmd(WSS_576I_CMD_MVSN, cvbs_drv->mvsn_level);
+	}
 
 	cvbs_drv->flag |= CVBS_FLAG_EN_ENCI;
 	schedule_delayed_work(&cvbs_drv->vdac_dwork, msecs_to_jiffies(1000));
@@ -658,6 +661,9 @@ static int cvbs_module_disable(enum vmode_e cur_vmod, void *data)
 	/* disable CGMS-A */
 	wss_process_cmd(WSS_480I_CMD_CGMS_A, 0xFF);
 	wss_process_cmd(WSS_576I_CMD_CGMS_A, 0xFF);
+	/* disable macrovision */
+	wss_process_cmd(WSS_480I_CMD_MVSN, 0x0);
+	wss_process_cmd(WSS_576I_CMD_MVSN, 0x0);
 
 	/*restore full range for encp/encl*/
 	amvecm_clip_range_limit(0);
@@ -1433,6 +1439,7 @@ static ssize_t aml_cvbs_dump_show(const struct class *class,
 	len += sprintf(buf + len, "WSS dump-----\n");
 	len += sprintf(buf + len, "cgms_level: 0x%x\n", cvbs_drv->cgms_level);
 	len += aml_CVBS_attr_wss_show(class, attr, buf + len);
+	len += sprintf(buf + len, "mvsn_level: 0x%x\n", cvbs_drv->mvsn_level);
 #endif
 	len += sprintf(buf + len, "VIU reg dump-----\n");
 	len += sprintf(buf + len, "[0x%x]:0x%x\n",
@@ -1646,6 +1653,19 @@ static void cvbsout_get_config(struct device *dev)
 		}
 	} else {
 		cvbs_drv->cgms_level = 0xFF;
+	}
+	ret = of_property_read_u32(dev->of_node, "mvsn_level", &val);
+	if (!ret) {
+		if (val > 0x3) {
+			cvbs_drv->mvsn_level = 0x0;
+			cvbs_log_err("error: invalid mvsn_level, set default 0x0\n");
+		} else {
+			cvbs_drv->mvsn_level = val;
+			cvbs_log_info("dts mvsn_level:0x%x\n", cvbs_drv->mvsn_level);
+		}
+	} else {
+		/* macrovision off by default */
+		cvbs_drv->mvsn_level = 0x0;
 	}
 }
 

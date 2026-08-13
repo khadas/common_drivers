@@ -297,6 +297,8 @@ static const char *const auge_resample_texts[] = {
 	"Enable:176K",
 	"Enable:192K",
 	"Enable:16K",
+	"Enable:22K",
+	"Enable:24K",
 };
 
 static int resample_idx2rate(enum samplerate_index index)
@@ -321,6 +323,10 @@ static int resample_idx2rate(enum samplerate_index index)
 		rate = 192000;
 	else if (index == RATE_16K)
 		rate = 16000;
+	else if (index == RATE_22K)
+		rate = 22050;
+	else if (index == RATE_24K)
+		rate = 24000;
 
 	return rate;
 }

@@ -90,6 +90,15 @@ int get_hdmi_sample_rate_index(void)
 	case 192000:
 		val = 7;
 		break;
+	case 16000:
+		val = 8;
+		break;
+	case 22050:
+		val = 9;
+		break;
+	case 24000:
+		val = 10;
+		break;
 	default:
 		pr_err("HDMIRX samplerate not support: %d\n",
 			aud_sts.aud_sr);
@@ -121,7 +130,10 @@ static const char *const hdmi_in_samplerate[] = {
 	"88200",
 	"96000",
 	"176400",
-	"192000"
+	"192000",
+	"16000",
+	"22050",
+	"24000"
 };
 
 static const char *const hdmi_in_channels[] = {

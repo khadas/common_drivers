@@ -18,6 +18,8 @@ enum samplerate_index {
 	RATE_176K,
 	RATE_192K,
 	RATE_16K,
+	RATE_22K,
+	RATE_24K,
 	RATE_MAX,
 };
 

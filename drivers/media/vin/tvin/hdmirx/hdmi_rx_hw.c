@@ -8499,6 +8499,7 @@ void rx_hdcp_crc_check(void)
 void reset_pcs(u8 port)
 {
 	hdmirx_wr_top(TOP_SW_RESET, 0x2080, port);
+	udelay(1);
 	hdmirx_wr_top(TOP_SW_RESET, 0, port);
 }
 

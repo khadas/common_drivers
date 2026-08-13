@@ -72,7 +72,8 @@
 /* 2026.04.08 open vga tune for 8g4l and modify vga tune*/
 /* 2026.06.15 modify a9 4k30 phy setting*/
 /* 2026.06.22 add digital clk check when resume for a9 */
-#define RX_HW_VER "ver.2026/06/22"
+/* 2026.08.11 fix crash of STR during PCS_RESET */
+#define RX_HW_VER "ver.2026/08/11"
 
 #define K_TEST_CHK_ERR_CNT
 

@@ -388,6 +388,7 @@ struct vframe_src_fmt_s {
 	int low_latency;
 	struct tvin_dv_vsif_s dv_vsif;
 	unsigned int is_dv_unique_drm;
+	u16 backlight;
 };
 
 enum pic_mode_provider_e {

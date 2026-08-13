@@ -321,4 +321,5 @@ void amdv_mem_alloc_control(enum vd_module_type_e type, int enable);
 int get_target_pic_mode(void);
 int get_pic_mode(void);
 void update_target_pic_mode(void);
+void amdv_set_cur_render_vf_backlight(struct vframe_s *vf);
 #endif

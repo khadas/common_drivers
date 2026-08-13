@@ -6091,6 +6091,7 @@ s32 update_vframe_src_fmt(struct vframe_s *vf,
 	vf->src_fmt.pr_done = false;
 	vf->src_fmt.py_level = PY_NO_LEVEL;
 	vf->src_fmt.downsamplers = 2;
+	vf->src_fmt.backlight = 0xFFFF;
 #endif
 	if (debug_flag & DEBUG_FLAG_OMX_DV_DROP_FRAME) {
 		pr_info("===update vf %px %p(index=%d),sei %px,size %d,dual_layer %d,play_id=%d ===\n",

@@ -3174,6 +3174,8 @@ int amdv_hw5_control_path(struct vframe_s *vf, struct vd_proc_info_t *vd_proc_in
 		apo_value.L11_byte3 = tv_hw5_setting->input_info->L11_byte3;
 		set_amdv_apo_enable(true);
 	}
+	if (vf)
+		vf->src_fmt.backlight = tv_hw5_setting->backlight;
 
 	if (debug_dolby & 0x200)
 		pr_dv_dbg("content type=%d %d %d %d\n",
@@ -3190,7 +3192,8 @@ int amdv_hw5_control_path(struct vframe_s *vf, struct vd_proc_info_t *vd_proc_in
 	}
 	if (debug_dolby & 1) {
 		pr_dv_dbg
-		("tv setting %s-%d:flag=%x,md=%d,comp=%d,force num=%d,bl %d\n",
+		("tv setting %px %s-%d:flag=%x,md=%d,comp=%d,sl=%d,get backlight %d\n",
+			 vf,
 			 tv_hw5_setting->top2.input_mode == IN_MODE_HDMI ?
 			 "hdmi" : "ott",
 			 tv_hw5_setting->top2.src_format,

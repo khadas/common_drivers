@@ -52,7 +52,8 @@ u32 resolution_switch_count;
 
 static unsigned int dpss_is_vinfo_chg(struct dpss_vinfo_s *v1,	/* new */
 				      struct dpss_vinfo_s *v2, bool prt_en);
-static void out_put_vf(struct dpss_ch_s *pch, unsigned int idx, bool output_last);
+static void out_put_vf(struct dpss_ch_s *pch, unsigned int idx, bool output_last,
+	bool is_repeat_vf);
 static bool is_high_fps_src(struct vframe_s *vfm_f);
 
 unsigned int dpss_wr_sel = C_BIT0;
@@ -2474,7 +2475,7 @@ void dpss_s2_parser_rd_new(struct dpss_ch_s *pch)
 		/*output all vf that input done && is non-key frame*/
 		count = dpss_input_q_out_1(&pch->q);
 		while (count > 0) {
-			out_put_vf(pch, pch->q.output_idx_last, false);
+			out_put_vf(pch, pch->q.output_idx_last, false, true);
 			count--;
 		}
 	}
@@ -2517,7 +2518,7 @@ void dpss_s2_parser_rd_new(struct dpss_ch_s *pch)
 	//}
 
 	if (prm_top->is_i && need_output_last_i) {
-		out_put_vf(pch, 0, true);
+		out_put_vf(pch, 0, true, false);
 		return;
 	}
 
@@ -2566,7 +2567,7 @@ output_vf:
 		/*output all vf that input done && is non-key frame*/
 		count = dpss_input_q_out_1(&pch->q);
 		while (count > 0) {
-			out_put_vf(pch, pch->q.output_idx_last, false);
+			out_put_vf(pch, pch->q.output_idx_last, false, true);
 			count--;
 		}
 		/*output vf that dpe done && is key frame*/
@@ -2576,7 +2577,7 @@ output_vf:
 		dpss_input_q_out_head(&pch->q);
 	}
 
-	out_put_vf(pch, idx, false);
+	out_put_vf(pch, idx, false, false);
 	pch->q.output_idx_last = idx;
 	dbg_ct0("%s:ch[%d] input_q: in_cnt=%d, out_cnt=%d, dpe_done_cnt=%d, buf_in_dpss=%d\n",
 		__func__,
@@ -2590,7 +2591,8 @@ output_vf:
 		goto output_vf;
 }
 
-void out_put_vf(struct dpss_ch_s *pch, unsigned int idx, bool output_last)
+/*bool is_repeat_vf: skip dpe process and copy last dpe output vf*/
+void out_put_vf(struct dpss_ch_s *pch, unsigned int idx, bool output_last, bool is_repeat_vf)
 {
 	struct vframe_s *vfm, *vfm_in, *vfm_tmp;
 	struct canvas_config_s *cvs;
@@ -2601,6 +2603,7 @@ void out_put_vf(struct dpss_ch_s *pch, unsigned int idx, bool output_last)
 	unsigned int vf_idx, vfm_h;
 	struct dpss_blk_s *blk;
 	struct PRM_DPSS_DPE *prm_dpe = &pch->c.prm_dpe;
+	static struct vframe_s *last_out_vf;
 
 	if (output_last) {
 		dbg_h1("%s:output_last: in=%d, out=%d\n", __func__, pch->c.in_cnt, pch->c.out_cnt);
@@ -3146,7 +3149,26 @@ void out_put_vf(struct dpss_ch_s *pch, unsigned int idx, bool output_last)
 		}
 		pch->c.vfm_last = vfm_tmp;
 	}
-
+	if (is_repeat_vf) {/*copy backlight to out vf after dv process for repeat vf*/
+		vfm->src_fmt.backlight =
+		last_out_vf ? last_out_vf->src_fmt.backlight : 255;
+		dbg_i2("cp backlight from last input %px(index %d) to %px(index %d):%d\n",
+			last_out_vf,
+			last_out_vf ? last_out_vf->frame_index : 0,
+			vfm,
+			vfm->frame_index,
+			last_out_vf ? last_out_vf->src_fmt.backlight : 255);
+	} else {/*copy backlight to out vf after dv process*/
+		vfm->src_fmt.backlight =
+		vfm_in ? vfm_in->src_fmt.backlight : 255;
+		dbg_i2("cp backlight from cur input %px(index %d) to %px(index %d):%d\n",
+			vfm_in,
+			vfm_in ? vfm_in->frame_index : 0,
+			vfm,
+			vfm->frame_index,
+			vfm_in ? vfm_in->src_fmt.backlight : 255);
+	}
+	last_out_vf = vfm;
 	dpss_dis_vfm(pch, vfm);
 }
 

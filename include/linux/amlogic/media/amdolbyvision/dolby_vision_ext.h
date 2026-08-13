@@ -49,6 +49,6 @@ static inline void set_amdv_enable(bool enable) {}
 static inline void set_amdv_policy(int policy) {}
 static inline int amdv_notifier_call_chain(unsigned long val, void *v) { return 0; }
 static inline int register_osd_func(int (*get_osd_enable_status)(u32 index)) { return 0; }
-
+static inline void amdv_set_cur_render_vf_backlight(struct vframe_s *vf) {}
 #endif
 #endif

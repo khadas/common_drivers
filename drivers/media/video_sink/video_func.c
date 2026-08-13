@@ -1802,6 +1802,9 @@ s32 primary_render_frame(struct video_layer_s *layer,
 #endif
 	int ret = 0;
 	u8 vpp_index;
+#ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT_DOLBYVISION
+	struct vframe_s *cur_vf;
+#endif
 
 	vpp_index = layer->vpp_index;
 #ifdef CONFIG_AMLOGIC_MEDIA_FRC
@@ -2103,6 +2106,14 @@ s32 primary_render_frame(struct video_layer_s *layer,
 		if (!support_multi_core1())
 #endif
 			amdolby_vision_proc(layer, frame_par, NULL, NULL);
+
+		if (layer && layer->switch_vf && layer->vf_ext)
+			cur_vf = layer->vf_ext;
+		else
+			cur_vf = layer->dispbuf;
+		amdv_set_cur_render_vf_backlight(cur_vf);
+		if (is_amdv_on())
+			amdv_update_backlight();
 #endif
 		ret = 0;
 		goto render_exit;
@@ -4974,10 +4985,6 @@ static int misc_early_proc(void)
 		over_field_info_record();
 #endif
 
-#ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT_DOLBYVISION
-	if (is_amdv_on())
-		amdv_update_backlight();
-#endif
 	new_frame_mask = 0;
 	vout_type = detect_vout_type(vinfo);
 

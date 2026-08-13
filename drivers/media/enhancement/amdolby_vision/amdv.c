@@ -675,6 +675,8 @@ bool device_disable_pd;
 
 bool ignore_gd_over_vsif = true;/*hdmi case103,ko hard code backlt_ctrl_md to 0 in set_vsif_params*/
 
+u16 cur_render_vf_backlight = 0xFFFF;
+
 bool is_aml_gxm(void)
 {
 	if (dv_meson_dev.cpu_id == _CPU_MAJOR_ID_GXM)
@@ -2808,8 +2810,9 @@ void reset_dv_param(void)
 	bl_rd_id = 0;
 	bl_wr_id = 0;
 	last_backlight = 0;
+	cur_render_vf_backlight = 0xFFFF;
 	for (i = 0; i < MAX_BL_COUNT; i++)
-		tv_backlight[i].set_flag = true;
+		tv_backlight[i].set_flag = false;
 
 	if (multi_dv_mode) {
 		for (i = 0; i < NUM_INST; i++) {
@@ -8797,26 +8800,15 @@ void calculate_gdbs_delay(struct vframe_s *vf, u32 w, u32 h)
 	}
 
 	if (is_aml_hw5()) {
-		if (is_amdv_dpss_path()) {/*with dpss*/
+		if (is_aml_t6x() || is_aml_t6w()) {
 			/*800(120fps) 801(119.88fps) 960(100fps) 1600(60fps) 1920(50fps)*/
 			/*3200(30fps) 3203(29.97) 3840(25fps) 4000(24fps) 4004(23.976fps)*/
-			if (vf->source_type == VFRAME_SOURCE_TYPE_OTHERS &&
-				w == 3840 && h == 2160)
-				final_backlight_delay_vsync = 4;
-			else if (vf->source_type == VFRAME_SOURCE_TYPE_OTHERS &&
-				w < 3840 && h < 2160)
-				final_backlight_delay_vsync = 3;
-			else if (vf->source_type == VFRAME_SOURCE_TYPE_HDMI &&
-				w == 3840 && h == 2160)
-				final_backlight_delay_vsync = 4;
-			else if (vf->source_type == VFRAME_SOURCE_TYPE_HDMI &&
-				w < 3840 && h < 2160)
-				final_backlight_delay_vsync = 3;
-
+			if (vf->duration == 1920)/*50fps*/
+				final_backlight_delay_vsync = 0;
 			else
 				final_backlight_delay_vsync = 1;
 		} else {
-			final_backlight_delay_vsync = set_backlight_delay_vsync;
+			final_backlight_delay_vsync = 1;
 		}
 	} else {
 #ifdef CONFIG_AMLOGIC_MEDIA_FRC
@@ -15603,26 +15595,47 @@ int get_amdv_hdr_policy(struct vframe_s *vf)
 }
 EXPORT_SYMBOL(get_amdv_hdr_policy);
 
+#define MAX_BACKLIGHT 255
+void amdv_set_cur_render_vf_backlight(struct vframe_s *vf)
+{
+	if (vf) {
+		if (debug_dolby & 0x2000000)
+			pr_dv_dbg("update cur render vf %px(index %d) backlight %d\n",
+			vf, vf->frame_index, vf->src_fmt.backlight);
+
+		if (vf->src_fmt.backlight <= MAX_BACKLIGHT)
+			cur_render_vf_backlight = vf->src_fmt.backlight;
+	}
+}
+EXPORT_SYMBOL(amdv_set_cur_render_vf_backlight);
+
 void amdv_update_backlight(void)
 {
 #ifdef CONFIG_AMLOGIC_LCD
 	u32 new_bl = 0;
 	u32 cur_bl;
 	u32 i;
+	u16 wr_bl = 0xFFFF;
 
 	if (is_aml_tvmode() && !force_disable_dv_backlight && dolby_vision_on &&
 		dv_control_backlight_status) {
-		if (tv_hw5_setting && is_aml_hw5())
-			tv_backlight[bl_wr_id % MAX_BL_COUNT].value =
-			tv_hw5_setting->backlight;
-		else if (tv_dovi_setting)
-			tv_backlight[bl_wr_id % MAX_BL_COUNT].value =
-			tv_dovi_setting->backlight;
-
+		if (tv_hw5_setting) {
+			/*with dpss:memc delay can't control, bind bl to vf,get bl from render vf*/
+			if (is_aml_t6x() || is_aml_t6w())
+				wr_bl = cur_render_vf_backlight;
+			else
+				wr_bl = tv_hw5_setting->backlight;
+		} else if (tv_dovi_setting) {
+			wr_bl = tv_dovi_setting->backlight;
+		}
+		if (debug_dolby & 1)
+			pr_dv_dbg("wr backlight %d\n", wr_bl);
+		if (wr_bl > MAX_BACKLIGHT)
+			return;
+		tv_backlight[bl_wr_id % MAX_BL_COUNT].value = wr_bl;
 		tv_backlight[bl_wr_id % MAX_BL_COUNT].set_flag = true;
-		bl_wr_id = (bl_wr_id + 1) % MAX_BL_COUNT;
-
 		bl_rd_id = (bl_wr_id + MAX_BL_COUNT - final_backlight_delay_vsync) % MAX_BL_COUNT;
+
 		if (debug_dolby & 0x2000000) {
 			for (i = 0; i < MAX_BL_COUNT; i += 10)
 				pr_info("%03d %03d %03d %03d %03d %03d %03d %03d %03d %03d\n",
@@ -15636,9 +15649,6 @@ void amdv_update_backlight(void)
 						tv_backlight[i + 7].value,
 						tv_backlight[i + 8].value,
 						tv_backlight[i + 9].value);
-		}
-
-		if (debug_dolby & 0x2000000) {
 			if (bl_rd_id < MAX_BL_COUNT)
 				pr_dv_dbg("backlight info:wr %d,rd %d,flag %d,cur %d,last %d\n",
 				bl_wr_id, bl_rd_id,
@@ -15650,6 +15660,7 @@ void amdv_update_backlight(void)
 				bl_wr_id, bl_rd_id);
 		}
 
+		bl_wr_id = (bl_wr_id + 1) % MAX_BL_COUNT;
 		if (bl_rd_id < MAX_BL_COUNT && tv_backlight[bl_rd_id].set_flag &&
 			final_backlight_delay_vsync < MAX_BL_COUNT) {
 			tv_backlight[bl_rd_id].set_flag = false;

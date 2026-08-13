@@ -214,4 +214,5 @@ void set_vpp1_sideband_enable(u32 enable);
 void set_vpu_sideband_block_device(u32 block_device);
 void set_vpu_sideband_level_set(u32 sideband_up, u32 sideband_down);
 unsigned int rx_switch_vpu_clk(int over_clock_flag);
+void set_vpu_super_uregent_level(void);
 #endif

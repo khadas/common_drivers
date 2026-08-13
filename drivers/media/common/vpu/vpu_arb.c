@@ -17,6 +17,7 @@
 #include <linux/clk-provider.h>
 #include <linux/amlogic/media/registers/cpu_version.h>
 #include <linux/amlogic/media/vpu/vpu.h>
+#include <linux/amlogic/aml_ddr_tool.h>
 #include "vpu_reg.h"
 #include "vpu.h"
 #include "vpu_arb.h"
@@ -1678,3 +1679,27 @@ int init_arb_urgent_table(void)
 	}
 	return 0;
 }
+
+void set_vpu_super_uregent_level(void)
+{
+	if (vpu_conf.data->chip_type == VPU_CHIP_T6X) {
+		//dev: 8 is vpu, dmc bit0:1 is 3
+		set_dev_priority(8, 3, 0);
+		//vpu0 read top0 level 3
+		set_vpu_top_priority(0, 'r', 0, 3);
+		//vpu0 read top1 level 3
+		set_vpu_top_priority(0, 'r', 1, 3);
+		//vpu0 read top2 level 2
+		set_vpu_top_priority(0, 'r', 2, 2);
+		//vpu0 read top3/4/5 level 3
+		set_vpu_top_priority(0, 'r', 3, 3);
+		set_vpu_top_priority(0, 'r', 4, 3);
+		set_vpu_top_priority(0, 'r', 5, 3);
+		//vpu0 write top0/1/2/3 level 3
+		set_vpu_top_priority(0, 'w', 0, 3);
+		set_vpu_top_priority(0, 'w', 1, 3);
+		set_vpu_top_priority(0, 'w', 2, 3);
+		set_vpu_top_priority(0, 'w', 3, 3);
+	}
+}
+EXPORT_SYMBOL(set_vpu_super_uregent_level);

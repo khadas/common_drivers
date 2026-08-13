@@ -81,4 +81,3 @@ void get_module_info_by_port(int port);
 void get_urgent_info_by_port(int port);
 ssize_t show_super_urgent_status(char *buf);
 void super_urgent_set(int port, u32 enable, u32 urgent_value);
-

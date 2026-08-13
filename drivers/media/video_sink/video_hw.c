@@ -19886,6 +19886,7 @@ static int _video_hw_init(void)
 	}
 	vd_set_go_field_default();
 	vd_set_vpp1_postblend_reg();
+	set_vpu_super_uregent_level();
 	return 0;
 }
 

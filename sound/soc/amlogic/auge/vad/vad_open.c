@@ -1342,7 +1342,6 @@ static int vad_open_probe(struct platform_device *pdev)
 		child = of_get_child_by_name(np, iomap_name[i]);
 		if (child) {
 			if (of_address_to_resource(child, 0, &res)) {
-				ret = -1;
 				pr_err("%s could not get resource", __func__);
 				break;
 			}

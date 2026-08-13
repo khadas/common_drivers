@@ -1816,7 +1816,7 @@ bool is_dsc_update_info_needed(struct tvin_sig_property_s *prop)
 	return ret;
 }
 
-void __weak dsc_update_info(int vstart, int vend, int odd)
+void __weak dsc_update_info(int vstart, int vend, int vfront, int odd)
 {
 }
 
@@ -1895,8 +1895,16 @@ void hdmirx_get_pps_info(struct tvin_sig_property_s *prop, u8 port)//todo)
 	prop->pps_data.pixel_clk = rx[port].clk.pixel_clk;
 	prop->pps_data.hw_vic = rx[port].cur.hw_vic;
 	prop->pps_data.dsc_force_4ppc = force_dsc_4ppc;
-	if (dsc_update_en && rx[port].dsc_flag && is_dsc_update_info_needed(prop))
-		dsc_update_info(prop->pps_data.vbegin, prop->pps_data.vend, rx[port].is_htotal_odd);
+	if (dsc_update_en && rx[port].dsc_flag && is_dsc_update_info_needed(prop)) {
+		if (rx[rx_info.main_port].free_sync_sts ||
+			rx[rx_info.main_port].vtem_info.vrr_en ||
+			rx[rx_info.main_port].vtem_info.qms_en)
+			dsc_update_info(prop->pps_data.vbegin, prop->pps_data.vend,
+				0, rx[port].is_htotal_odd);
+		else
+			dsc_update_info(prop->pps_data.vbegin, prop->pps_data.vend,
+				rx[port].cur.vfront, rx[port].is_htotal_odd);
+	}
 }
 
 /*

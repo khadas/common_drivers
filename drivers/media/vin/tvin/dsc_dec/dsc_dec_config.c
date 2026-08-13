@@ -1200,14 +1200,14 @@ void dsc_dec_config_init(struct aml_dsc_dec_drv_s *dsc_dec_drv)
 	set_dsc_dec_en(1);
 }
 
-void dsc_update_info(int vstart, int vend, int odd)
+void dsc_update_info(int vstart, int vend, int vfront, int odd)
 {
 	int vcnt;
 	struct aml_dsc_dec_drv_s *dsc_dec_drv;
 	struct hdmi_dsc_pps_data_s *pps_data;
 	u32 tmp;
 	u32 clk;
-	u32 v;
+	u32 v, buf_dly, vfp_dly;
 	static u32 pre_v;
 	static int v_stable_cnt;
 
@@ -1220,26 +1220,35 @@ void dsc_update_info(int vstart, int vend, int odd)
 	vcnt = R_DSC_DEC_BIT(DSC_ASIC_CTRL15,
 		DBG_DE_BEGIN_VCNT, DBG_DE_BEGIN_VCNT_WID);
 	//(175*8/(m_hslice_num+1) * 12+ 0.5* m_chunk_size) / m_chunk_size
-	v = vcnt + (HALF_CHUNK_BUF_DEPTH * CHUNK_BUF_NUM /
-	(dsc_dec_drv->slice_num_m1 + 1) * BYTE_PER_FLOOR +
-	dsc_dec_drv->pps_data.chunk_size / 2) /
-	dsc_dec_drv->pps_data.chunk_size;
+	buf_dly = (HALF_CHUNK_BUF_DEPTH * CHUNK_BUF_NUM /
+			   (dsc_dec_drv->slice_num_m1 + 1) * BYTE_PER_FLOOR +
+			   dsc_dec_drv->pps_data.chunk_size / 2) /
+			   dsc_dec_drv->pps_data.chunk_size;
+	if (vfront >= 8) {
+		/* non vrr/freesync: buf_dly based on vfp_dly */
+		vfp_dly = vfront - 8;//(vfp must >= 8)
+		if (buf_dly >= 4 + vfp_dly)
+			buf_dly = vfp_dly + 4;
+	} else {
+		/* vrr/freesync: limit buf_dly */
+		if (buf_dly > 4)
+			buf_dly = 4;
+	}
+	v = vcnt + buf_dly;
 	if (v_print_en)
-		DSC_DEC_PR("v = %d\n", v);
+		DSC_DEC_PR("vfp = %d, v = %d\n", vfront, v);
 	if (v == pre_v) {
 		v_stable_cnt++;
 	} else {
 		v_stable_cnt = 0;
 		pre_v = v;
 	}
-
 	if (v_stable_cnt == V_FILTER_MAX) {
 		W_DSC_DEC_BIT(DSC_ASIC_CTRL10, v,
 			TMG_CB_VON_BLINE, TMG_CB_VON_BLINE_WID);
 		W_DSC_DEC_BIT(DSC_ASIC_CTRL10, v + pps_data->pic_height,
 			TMG_CB_VON_ELINE, TMG_CB_VON_ELINE_WID);
 	}
-
 	if (pps_data->native_420 == 1 || pps_data->native_422 == 1)
 		tmp = 2;
 	else

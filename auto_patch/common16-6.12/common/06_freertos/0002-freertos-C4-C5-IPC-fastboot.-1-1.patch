@@ -1,7 +1,7 @@
-From 7fb7f6652f8ab7d10f70d5c3e6652bb9f3180218 Mon Sep 17 00:00:00 2001
+From 8c898264387201ffcba041ff041947b1b322670f Mon Sep 17 00:00:00 2001
 From: "yongbing.he" <yongbing.he@amlogic.com>
-Date: Fri, 10 Jul 2026 11:48:12 +0000
-Subject: [PATCH] freertos: C4/C5 IPC fastboot. [1/1]
+Date: Thu, 13 Aug 2026 09:54:13 +0000
+Subject: [PATCH] freertos: C4/C5 IPC fastboot. [2/2]
 
 PD#SWPL-274558
 
@@ -14,14 +14,29 @@ RTOS switch to Linux
 Verify:
 CB400-SPI-Nor
 
-Change-Id: If9dd2de4bd23923dcb521feaf3ca73450464efde
+Change-Id: Id4fddcfe8463a8700d3feacb3c10803fd9d59f8f
 Signed-off-by: yongbing.he <yongbing.he@amlogic.com>
 ---
+ arch/arm/kernel/smp.c   | 3 ++-
  arch/arm64/kernel/smp.c | 4 ++++
- 1 file changed, 4 insertions(+)
+ 2 files changed, 6 insertions(+), 1 deletion(-)
 
+diff --git a/arch/arm/kernel/smp.c b/arch/arm/kernel/smp.c
+index 48a46b2143acf..aaebe79def314 100644
+--- a/arch/arm/kernel/smp.c
++++ b/arch/arm/kernel/smp.c
+@@ -682,7 +682,8 @@ static void do_handle_IPI(int ipinr)
+
+ 	case IPI_CPU_BACKTRACE:
+ #if IS_ENABLED(CONFIG_AMLOGIC_FREERTOS)
+-#if IS_ENABLED(CONFIG_AMLOGIC_FREERTOS_NOFITIER) && IS_ENABLED(CONFIG_AMLOGIC_FREERTOS_C3)
++#if IS_ENABLED(CONFIG_AMLOGIC_FREERTOS_NOFITIER) && \
++        (IS_ENABLED(CONFIG_AMLOGIC_FREERTOS_C3) || IS_ENABLED(CONFIG_AMLOGIC_FREERTOS_C4))
+ 		call_freertos_notifiers(1, NULL);
+ #endif
+ 		if (!freertos_finish())
 diff --git a/arch/arm64/kernel/smp.c b/arch/arm64/kernel/smp.c
-index 9cc81dcf8da2e..ef68b03b48ff0 100644
+index 9cc81dcf8da2e..c3fe488476ea9 100644
 --- a/arch/arm64/kernel/smp.c
 +++ b/arch/arm64/kernel/smp.c
 @@ -1025,6 +1025,10 @@ static void do_handle_IPI(int ipinr)
@@ -29,8 +44,8 @@ index 9cc81dcf8da2e..ef68b03b48ff0 100644
  	case IPI_KGDB_ROUNDUP:
  #if IS_ENABLED(CONFIG_AMLOGIC_FREERTOS)
 +#if IS_ENABLED(CONFIG_AMLOGIC_FREERTOS_NOFITIER) && \
-+	(IS_ENABLED(CONFIG_AMLOGIC_FREERTOS_C3) || IS_ENABLED(CONFIG_AMLOGIC_FREERTOS_C4))
-+		call_freertos_notifiers(1, NULL);
++        (IS_ENABLED(CONFIG_AMLOGIC_FREERTOS_C3) || IS_ENABLED(CONFIG_AMLOGIC_FREERTOS_C4))
++        call_freertos_notifiers(1, NULL);
 +#endif
  		if (!freertos_finish())
  			break;

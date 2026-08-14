@@ -3875,9 +3875,10 @@ static int earc_platform_resume(struct device *dev)
 	struct platform_device *pdev = to_platform_device(dev);
 	struct earc *p_earc = dev_get_drvdata(&pdev->dev);
 
-	if (!p_earc->resumed)
+	if (!p_earc->resumed) {
 		earc_resume();
-
+		earctx_cmdc_setup(p_earc);
+	}
 	return 0;
 }
 
@@ -3951,7 +3952,6 @@ static int aml_earc_platform_restore(struct device *dev)
 
 	p_earc->tx_std_status = false;
 	earc_platform_resume(dev);
-	earctx_cmdc_setup(p_earc);
 
 	return 0;
 }
@@ -3978,52 +3978,44 @@ static const struct dev_pm_ops meson_earc_pm_ops = {
 	.resume  = earc_platform_resume,
 };
 
+static void earc_clk_disable_loop(struct device *dev, struct clk *clk, const char *clk_name)
+{
+	int count = 0;
+
+	if (IS_ERR_OR_NULL(clk))
+		return;
+
+	for (;;) {
+		if (__clk_is_enabled(clk)) {
+			clk_disable_unprepare(clk);
+			count++;
+		} else {
+			break;
+		}
+		if (count > 100) {
+			dev_info(dev, "too many %s clk cnt\n", clk_name);
+			break;
+		}
+	}
+}
+
 static void earc_platform_shutdown(struct platform_device *pdev)
 {
 	struct earc *p_earc = dev_get_drvdata(&pdev->dev);
 
 	p_earc->shutdown = true;
-	if (p_earc->chipinfo->tx_enable)
+	if (p_earc->chipinfo->tx_enable) {
 		devm_free_irq(p_earc->dev, p_earc->irq_earc_tx, p_earc);
+		earc_clk_disable_loop(&pdev->dev, p_earc->clk_tx_cmdc, "clk_tx_cmdc");
+		earc_clk_disable_loop(&pdev->dev, p_earc->clk_tx_dmac, "clk_tx_dmac");
+	}
 
-	if (p_earc->chipinfo->rx_enable)
+	if (p_earc->chipinfo->rx_enable) {
 		devm_free_irq(p_earc->dev, p_earc->irq_earc_rx, p_earc);
-
-	if (p_earc->chipinfo->rx_enable)
 		rx_parity_stop_timer(p_earc);
-	if (!IS_ERR_OR_NULL(p_earc->clk_rx_cmdc)) {
-		int count = 0;
-
-		for (;;) {
-			if (__clk_is_enabled(p_earc->clk_rx_cmdc)) {
-				clk_disable_unprepare(p_earc->clk_rx_cmdc);
-				count++;
-			} else {
-				break;
-			}
-			if (count > 100) {
-				dev_info(&pdev->dev, "too many resample clk cnt\n");
-				break;
-			}
-		}
+		earc_clk_disable_loop(&pdev->dev, p_earc->clk_rx_cmdc, "clk_rx_cmdc");
+		earc_clk_disable_loop(&pdev->dev, p_earc->clk_rx_dmac, "clk_rx_dmac");
 	}
-	if (!IS_ERR_OR_NULL(p_earc->clk_rx_dmac)) {
-		int count = 0;
-
-		for (;;) {
-			if (__clk_is_enabled(p_earc->clk_rx_dmac)) {
-				clk_disable_unprepare(p_earc->clk_rx_dmac);
-				count++;
-			} else {
-				break;
-			}
-			if (count > 100) {
-				dev_info(&pdev->dev, "too many resample clk cnt\n");
-				break;
-			}
-		}
-	}
-
 	dev_info(&pdev->dev, "%s:\n", __func__);
 }
 

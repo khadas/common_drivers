@@ -537,6 +537,10 @@ static void host_wakeup_dsp_set(struct host_module *host)
 {
 	u32 val;
 
+	if (IS_ERR_OR_NULL(host->host_dsp->wakeup_count_reg) ||
+		IS_ERR_OR_NULL(host->host_dsp->wakeup_ctrl_reg))
+		return;
+
 	writel(WAKE_TIMER_COUNT, host->host_dsp->wakeup_count_reg);
 	val = readl(host->host_dsp->wakeup_ctrl_reg);
 	val &= ~(WAKE_TIMER_EN | WAKE_TIMER_CLK_SEL_100US);

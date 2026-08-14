@@ -107,6 +107,8 @@ int cur_vf_src_type_dpss;
 unsigned int cur_signal_type_dpss = 0xffffffff;
 
 static unsigned int pre_flag_lc_evc;
+unsigned int osd_csc_update_dpss;
+
 #endif
 bool limit_8bit_hdr10 = true;
 struct hdr_cap_info_s hdr_cap_info;
@@ -9699,6 +9701,13 @@ int amvecm_matrix_process(struct vframe_s *vf,
 		}
 	}
 
+	if (!vf && !vf_rpt && osd_csc_update_dpss &&
+		vd_path == VD1_PATH &&
+		chip_cls_id == TV_CHIP) {
+		mtx_setting(OSD1_HDR_MTX, MATRIX_RGB_YUV709, MTX_ON);
+		osd_csc_update_dpss = 0;
+	}
+
 	fake_frame_flag[vd_path] = 0;
 	if (dpss_mode &&
 		vd_path == VD1_PATH) {
@@ -11592,6 +11601,9 @@ void set_muxio_link_mode(unsigned int link_flag,
 		muxio_de_link_status = 0;
 		pre_dct_status_dpss = dct_status_dpss;
 	} else {
+		if (!muxio_de_link_status)
+			osd_csc_update_dpss = 1;
+
 		muxio_de_link_status = 1;
 		pre_dct_status_dpss = 0;
 	}

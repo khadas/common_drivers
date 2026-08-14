@@ -259,7 +259,7 @@
 		eth_reserved:linux,eth {
 			compatible = "shared-dma-pool";
 			no-map;
-			reg = <0x0 0x14000000 0x0 0x2400>;	/* 9 KBytes */
+			reg = <0x0 0x7f700000 0x0 0x2400>;	/* 9 KBytes */
 		};
 	};
 

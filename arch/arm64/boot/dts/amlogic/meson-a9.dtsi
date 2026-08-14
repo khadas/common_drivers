@@ -2603,6 +2603,7 @@
 		status = "disabled";
 		tx_phy = <&tx_phy>;
 		tx_clk = <&dptx_clk>;
+		vpu = <&vpu>;
 		power-domains = <&pwrdm PDID_A9_DP>;
 		/* for dp core, index should be 1 when dual eDP usage */
 		dev_index = <1>;
@@ -2650,6 +2651,7 @@
 		dev_name = "dptx_core";
 		status = "disabled";
 		tx_clk = <&dptx_clk>;
+		vpu = <&vpu>;
 		power-domains = <&pwrdm PDID_A9_EDPTX>;
 		/* for edp core, index should be 0 when dual eDP usage */
 		dev_index = <0>;

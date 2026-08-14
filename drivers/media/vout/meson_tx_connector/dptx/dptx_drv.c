@@ -428,6 +428,38 @@ static int dpphy_to_core_notifier(struct notifier_block *nb,
 	return NOTIFY_OK;
 }
 
+static void dptx_add_dependency_on_vpu(struct platform_device *pdev)
+{
+	struct device_node *np = pdev->dev.of_node;
+	struct platform_device *vpu_pdev;
+	struct device *vpu_dev;
+	struct device_link *link;
+	struct dptx_common *tx_comm = dev_get_drvdata(&pdev->dev);
+	struct device_node *vpu_np;
+
+	vpu_np = of_parse_phandle(np, "vpu", 0);
+	if (!vpu_np) {
+		dev_err(&pdev->dev, "failed to parse vpu phandle\n");
+		return;
+	}
+
+	vpu_pdev = of_find_device_by_node(vpu_np);
+	of_node_put(vpu_np);
+	if (!vpu_pdev) {
+		dev_err(&pdev->dev, "vpu device not probed yet\n");
+		return;
+	}
+
+	vpu_dev = &vpu_pdev->dev;
+	link = device_link_add(&pdev->dev, vpu_dev, DL_FLAG_STATELESS);
+	if (link)
+		tx_comm->vpu_link = link;
+	else
+		dev_warn(&pdev->dev, "device_link_add FAILED: consumer=%s supplier=%s\n",
+			dev_name(&pdev->dev), dev_name(vpu_dev));
+	put_device(&vpu_pdev->dev);
+}
+
 static int dptx_probe(struct platform_device *pdev)
 {
 	int ret = 0;
@@ -528,6 +560,8 @@ static int dptx_probe(struct platform_device *pdev)
 	ret = dptx_common_procfs_init(tx_comm);
 	DPTX_CORE_INFO(tx_dev->tx_log.driver_tag, "create procfs %s\n",
 		       ret >= 0 ? "successfully" : "failed");
+	dptx_add_dependency_on_vpu(pdev);
+
 	return 0;
 
 dptx_init_tx_hw_fail:
@@ -555,6 +589,8 @@ static void dptx_remove(struct platform_device *pdev)
 
 	if (!tx_comm)
 		return;
+	if (tx_comm->vpu_link)
+		device_link_del(tx_comm->vpu_link);
 	dptx_common_procfs_destroy(tx_comm);
 	meson_tx_dpphy_unregister_notify(&tx_comm->dpphy_to_core_nb);
 	component_del(device, &dptx_bind_ops);

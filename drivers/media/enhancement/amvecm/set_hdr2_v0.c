@@ -8662,6 +8662,23 @@ void mtx_setting(enum vpp_matrix_e mtx_sel,
 		matrix_en_ctrl = BLEND_D1_MATRIX_EN_CTRL;
 
 		VSYNC_WRITE_VPP_REG_BITS_VPP_SEL(matrix_en_ctrl, mtx_on, 0, 1, vpp_sel);
+	} else if (mtx_sel == OSD1_HDR_MTX) {
+		matrix_coef00_01 = OSD1_HDR2_MATRIXI_COEF00_01;
+		matrix_coef02_10 = OSD1_HDR2_MATRIXI_COEF02_10;
+		matrix_coef11_12 = OSD1_HDR2_MATRIXI_COEF11_12;
+		matrix_coef20_21 = OSD1_HDR2_MATRIXI_COEF20_21;
+		matrix_coef22 = OSD1_HDR2_MATRIXI_COEF22;
+		matrix_coef13_14 = OSD1_HDR2_MATRIXI_COEF30_31;
+		matrix_coef23_24 = OSD1_HDR2_MATRIXI_COEF32_40;
+		matrix_coef15_25 = OSD1_HDR2_MATRIXI_COEF41_42;
+		matrix_clip = OSD1_HDR2_MATRIXI_CLIP;
+		matrix_offset0_1 = OSD1_HDR2_MATRIXI_OFFSET0_1;
+		matrix_offset2 = OSD1_HDR2_MATRIXI_OFFSET2;
+		matrix_pre_offset0_1 = OSD1_HDR2_MATRIXI_PRE_OFFSET0_1;
+		matrix_pre_offset2 = OSD1_HDR2_MATRIXI_PRE_OFFSET2;
+		matrix_en_ctrl = OSD1_HDR2_MATRIXI_EN_CTRL;
+
+		VSYNC_WRITE_VPP_REG_BITS_VPP_SEL(matrix_en_ctrl, mtx_on, 0, 1, vpp_sel);
 	} else {
 		return;
 	}

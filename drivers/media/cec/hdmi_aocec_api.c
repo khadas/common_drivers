@@ -2033,7 +2033,8 @@ void init_cec_port_info(struct hdmi_port_info *port,
 {
 	unsigned int a, b, c = 0, d, e = 0;
 	unsigned int phy_head = 0xf000, phy_app = 0x1000, phy_addr;
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
+#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21) || \
+		defined(CONFIG_AMLOGIC_HDMITX_MODERN) || defined(CONFIG_AMLOGIC_HDMITX21_MODERN))
 	struct vsdb_phyaddr *tx_phy_addr = hdmitx_get_phy_addr();
 #else
 	struct vsdb_phyaddr *tx_phy_addr = NULL;
@@ -2134,7 +2135,8 @@ void cec_status(void)
 	CEC_ERR("output:0x%x\n", cec_dev->output);
 	CEC_ERR("arc_port:0x%x\n", cec_dev->arc_port);
 	CEC_ERR("hal_flag:0x%x\n", cec_dev->hal_flag);
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
+#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21) || \
+		defined(CONFIG_AMLOGIC_HDMITX_MODERN) || defined(CONFIG_AMLOGIC_HDMITX21_MODERN))
 	CEC_ERR("hpd_state:0x%x\n", hdmitx_ext_get_hpd_state());
 #endif
 	CEC_ERR("cec_config:0x%x\n", cec_config(0, 0));
@@ -2169,7 +2171,8 @@ void cec_status(void)
 		kfree(port);
 	}
 
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
+#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21) || \
+		defined(CONFIG_AMLOGIC_HDMITX_MODERN) || defined(CONFIG_AMLOGIC_HDMITX21_MODERN))
 	tmp |= (hdmitx_ext_get_hpd_state() << 4);
 #endif
 #ifdef CONFIG_AMLOGIC_MEDIA_TVIN_HDMI
@@ -2241,7 +2244,8 @@ int dump_cec_status(char *buf)
 	pos += snprintf(buf + pos, PAGE_SIZE, "output:0x%x\n", cec_dev->output);
 	pos += snprintf(buf + pos, PAGE_SIZE, "arc_port:0x%x\n", cec_dev->arc_port);
 	pos += snprintf(buf + pos, PAGE_SIZE, "hal_flag:0x%x\n", cec_dev->hal_flag);
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
+#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21) || \
+		defined(CONFIG_AMLOGIC_HDMITX_MODERN) || defined(CONFIG_AMLOGIC_HDMITX21_MODERN))
 	pos += snprintf(buf + pos, PAGE_SIZE, "hpd_state:0x%x\n", hdmitx_ext_get_hpd_state());
 #endif
 	pos += snprintf(buf + pos, PAGE_SIZE, "cec_config:0x%x\n", cec_config(0, 0));
@@ -2281,7 +2285,8 @@ int dump_cec_status(char *buf)
 		kfree(port);
 	}
 
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
+#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21) || \
+		defined(CONFIG_AMLOGIC_HDMITX_MODERN) || defined(CONFIG_AMLOGIC_HDMITX21_MODERN))
 	tmp |= (hdmitx_ext_get_hpd_state() << 4);
 #endif
 #ifdef CONFIG_AMLOGIC_MEDIA_TVIN_HDMI
@@ -2335,7 +2340,8 @@ unsigned int cec_get_cur_phy_addr(void)
 {
 		unsigned int a, b, c, d;
 		unsigned int tmp = 0;
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
+#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21) || \
+		defined(CONFIG_AMLOGIC_HDMITX_MODERN) || defined(CONFIG_AMLOGIC_HDMITX21_MODERN))
 		struct vsdb_phyaddr *tx_phy_addr = hdmitx_get_phy_addr();
 #else
 		struct vsdb_phyaddr *tx_phy_addr = NULL;

@@ -1353,7 +1353,7 @@ extern u8 edid_port_type[4];
 extern u8 cta_flag[4];
 extern bool sad_set_hpd;
 
-#ifdef CONFIG_AMLOGIC_HDMITX
+#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX_MODERN))
 extern u32 tx_hdr_priority;
 #endif
 //edid auto start
@@ -1417,7 +1417,7 @@ void rm_unsupported_st(u8 *p_edid,
 	struct edid_standard_timing *edid_st_info, unsigned int refresh_rate);
 void hdmi_rx_frl_rate_update(u8 port, u8 new_frl_rate);
 
-#ifdef CONFIG_AMLOGIC_HDMITX
+#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX_MODERN))
 bool rx_update_tx_edid_with_audio_block(unsigned char *edid_data,
 					unsigned char *audio_block);
 void rpt_edid_hf_vs_db_extraction(unsigned char *p_edid);

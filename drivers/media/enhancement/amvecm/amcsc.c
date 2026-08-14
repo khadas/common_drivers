@@ -3954,7 +3954,8 @@ EXPORT_SYMBOL(sink_dv_support);
 uint32_t sink_hdr_support(const struct vinfo_s *vinfo)
 {
 	u32 new_hdr_cap = 0;
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
+#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21) || \
+		defined(CONFIG_AMLOGIC_HDMITX_MODERN) || defined(CONFIG_AMLOGIC_HDMITX21_MODERN))
 #ifndef CONFIG_AMLOGIC_ZAPPER_CUT
 	u32 hdr_cap = 0;
 	u32 dv_cap = 0;

@@ -86,7 +86,8 @@ static void cec_new_msg_push(void);
 static void cec_stored_msg_push(void);
 struct mbox_chan *cec_mbox_chan;
 
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
+#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21) || \
+		defined(CONFIG_AMLOGIC_HDMITX_MODERN) || defined(CONFIG_AMLOGIC_HDMITX21_MODERN))
 static int hdmitx_notify_callback(struct notifier_block *block,
 				  unsigned long cmd, void *para)
 {
@@ -354,7 +355,8 @@ static irqreturn_t ceca_isr(int irq, void *dev_instance)
 /* --------end of AOCEC (CECA)-------- */
 static bool check_physical_addr_valid(int timeout)
 {
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
+#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21) || \
+		defined(CONFIG_AMLOGIC_HDMITX_MODERN) || defined(CONFIG_AMLOGIC_HDMITX21_MODERN))
 	while (timeout > 0) {
 		if (cec_dev->dev_type == CEC_TV_ADDR)
 			break;
@@ -976,7 +978,8 @@ static ssize_t port_status_show(const struct class *cla,
 				const struct class_attribute *attr, char *buf)
 {
 	unsigned int tmp;
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
+#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21) || \
+		defined(CONFIG_AMLOGIC_HDMITX_MODERN) || defined(CONFIG_AMLOGIC_HDMITX21_MODERN))
 	unsigned int tx_hpd;
 
 	tx_hpd = hdmitx_ext_get_hpd_state();
@@ -993,7 +996,8 @@ static ssize_t port_status_show(const struct class *cla,
 static ssize_t pin_status_show(const struct class *cla,
 			       const struct class_attribute *attr, char *buf)
 {
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
+#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21) || \
+		defined(CONFIG_AMLOGIC_HDMITX_MODERN) || defined(CONFIG_AMLOGIC_HDMITX21_MODERN))
 	unsigned int tx_hpd;
 	char p;
 
@@ -1500,7 +1504,8 @@ static ssize_t conn_status_show(const struct class *cla,
 {
 	unsigned int tmp = 0;
 
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
+#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21) || \
+		defined(CONFIG_AMLOGIC_HDMITX_MODERN) || defined(CONFIG_AMLOGIC_HDMITX21_MODERN))
 	tmp |= (hdmitx_ext_get_hpd_state() << 4);
 #endif
 #ifdef CONFIG_AMLOGIC_MEDIA_TVIN_HDMI
@@ -1656,7 +1661,8 @@ static long hdmitx_cec_ioctl(struct file *f,
 		 * judgement hpd, the hpd is written as 1 again in the plugin, so the phy addr will
 		 * report a wrong value. Therefore, after judgement hpd, and get the phy addr
 		 */
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
+#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21) || \
+		defined(CONFIG_AMLOGIC_HDMITX_MODERN) || defined(CONFIG_AMLOGIC_HDMITX21_MODERN))
 		if (cec_dev->dev_type != CEC_TV_ADDR) {
 			if (hdmitx_ext_get_hpd_state() == 0) {
 				cec_dev->phy_addr = 0xffff;
@@ -1833,7 +1839,8 @@ static long hdmitx_cec_ioctl(struct file *f,
 			else
 				tmp = 0;
 		} else {
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
+#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21) || \
+		defined(CONFIG_AMLOGIC_HDMITX_MODERN) || defined(CONFIG_AMLOGIC_HDMITX21_MODERN))
 			tmp = hdmitx_ext_get_hpd_state();
 #else
 			tmp = 0;
@@ -2571,7 +2578,8 @@ static void cec_hdmi_plug_handler(struct work_struct *work)
 	unsigned int phy_addr = 0xffff;
 	unsigned char port_id = 0;
 
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
+#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21) || \
+		defined(CONFIG_AMLOGIC_HDMITX_MODERN) || defined(CONFIG_AMLOGIC_HDMITX21_MODERN))
 	tmp |= (hdmitx_ext_get_hpd_state() << 4);
 #endif
 #ifdef CONFIG_AMLOGIC_MEDIA_TVIN_HDMI
@@ -3128,7 +3136,8 @@ static int aml_cec_probe(struct platform_device *pdev)
 	queue_delayed_work(cec_dev->cec_thread, &cec_dev->cec_work, 0);
 	tasklet_init(&ceca_tasklet, ceca_tasklet_pro,
 		     (unsigned long)cec_dev);
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
+#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21) || \
+		defined(CONFIG_AMLOGIC_HDMITX_MODERN) || defined(CONFIG_AMLOGIC_HDMITX21_MODERN))
 	hdmitx_event_notifier_regist(&hdmitx_notifier_nb);
 #endif
 #ifdef CONFIG_AMLOGIC_MEDIA_TVIN_HDMI
@@ -3211,7 +3220,8 @@ static void aml_cec_remove(struct platform_device *pdev)
 		cancel_delayed_work_sync(&cec_dev->cec_work);
 		destroy_workqueue(cec_dev->cec_thread);
 	}
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
+#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21) || \
+		defined(CONFIG_AMLOGIC_HDMITX_MODERN) || defined(CONFIG_AMLOGIC_HDMITX21_MODERN))
 	hdmitx_event_notifier_unregist(&hdmitx_notifier_nb);
 #endif
 #ifdef CONFIG_AMLOGIC_MEDIA_TVIN_HDMI

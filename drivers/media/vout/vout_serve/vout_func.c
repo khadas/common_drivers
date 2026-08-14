@@ -170,6 +170,59 @@ struct vout_module_s *vout_func_get_vout_module(void)
 }
 EXPORT_SYMBOL(vout_func_get_vout_module);
 
+/*
+ *interface export to client who want to notify about source fr_policy.
+ */
+int vout_func_set_vframe_rate_policy(int policy, int index)
+{
+	struct vout_module_s *p_module = NULL;
+
+	p_module = vout_func_get_vout_module();
+	if (!p_module)
+		return -1;
+
+	p_module->fr_policy[index - 1] = policy;
+
+	return 0;
+}
+EXPORT_SYMBOL(vout_func_set_vframe_rate_policy);
+
+/*
+ *interface export to client who want to notify about source fr_policy.
+ */
+int vout_func_get_vframe_rate_policy(int index)
+{
+	struct vout_module_s *p_module = NULL;
+
+	p_module = vout_func_get_vout_module();
+	if (!p_module)
+		return 0;
+
+	return p_module->fr_policy[index - 1];
+}
+EXPORT_SYMBOL(vout_func_get_vframe_rate_policy);
+
+enum vmode_e vout_func_get_current_vmode(int index)
+{
+	const struct vinfo_s *vinfo;
+	struct vout_module_s *p_module = NULL;
+	enum vmode_e mode = VMODE_MAX;
+	void *data;
+
+	p_module = vout_func_get_vout_module();
+	if (!IS_ERR_OR_NULL(p_module->curr_vout_server[index - 1])) {
+		data = p_module->curr_vout_server[index - 1]->data;
+		if (p_module->curr_vout_server[index - 1]->op.get_vinfo) {
+			vinfo = p_module->curr_vout_server[index - 1]->op.get_vinfo(data);
+			if (vinfo)
+				mode = vinfo->mode;
+		}
+	}
+
+	return mode;
+}
+EXPORT_SYMBOL(vout_func_get_current_vmode);
+
 static inline int vout_func_check_state(int index, unsigned int state,
 					struct vout_server_s *p_server)
 {
@@ -235,7 +288,8 @@ void vout_func_set_state(int index, enum vmode_e mode)
 				VOUTPR("vout[%d]: %s: valid: server_name=%s, data=%px\n",
 					index, __func__, p_server->name, data);
 			}
-			if (p_server->op.vmode_is_supported(mode, data)) {
+			if (p_server->op.vmode_is_supported &&
+				p_server->op.vmode_is_supported(mode, data)) {
 				p_module->curr_vout_server[index - 1] = p_server;
 				p_module->next_vout_server[index - 1] = NULL;
 				if (p_server->op.set_state)

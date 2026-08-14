@@ -1593,7 +1593,7 @@ static int video_receiver_event_fun(int type, void *data, void *private_data)
 	} else if (type == VFRAME_EVENT_PROVIDER_FR_HINT) {
 #ifdef CONFIG_AM_VOUT
 		if (data && video_seek_flag == 0) {
-			set_vframe_rate_hint((unsigned long)data);
+			vout_func_set_vframe_rate_hint(VOUT_INDEX, (unsigned long)data);
 			omx_pts_dv_upper = DUR2PTS((unsigned long)data) * 3 / 2;
 			omx_pts_dv_lower = 0 - DUR2PTS((unsigned long)data);
 		}
@@ -1601,7 +1601,7 @@ static int video_receiver_event_fun(int type, void *data, void *private_data)
 	} else if (type == VFRAME_EVENT_PROVIDER_FR_END_HINT) {
 #ifdef CONFIG_AM_VOUT
 		if (video_seek_flag == 0) {
-			set_vframe_rate_hint(0);
+			vout_func_set_vframe_rate_hint(VOUT_INDEX, 0);
 			omx_pts_dv_upper = OMX_PTS_DV_DEFAULT_UPPER;
 			omx_pts_dv_lower = OMX_PTS_DV_DEFAULT_LOWER;
 		}

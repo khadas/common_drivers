@@ -62,13 +62,6 @@ static struct vout_cdev_s *vout2_cdev;
 static struct device *vout2_dev;
 
 /* ********************************************************** */
-
-char *get_vout2_mode_internal(void)
-{
-	return vout2_mode;
-}
-EXPORT_SYMBOL(get_vout2_mode_internal);
-
 char *get_vout2_mode_uboot(void)
 {
 	return vout2_mode_uboot;
@@ -133,7 +126,7 @@ static int set_vout2_mode_type(char *name, int type_val)
 	vout_trim_string(name);
 	VOUTPR("vout2: vmode set to %s, type_val=%d\n", name, type_val);
 
-	if (vout2_check_same_vmodeattr(name) &&
+	if (vout_func_check_same_vmodeattr(VOUT2_INDEX, name) &&
 		(strcmp(name, vout2_mode) == 0)) {
 		VOUTPR("vout2: don't set the same mode as current\n");
 		return -1;
@@ -146,7 +139,7 @@ static int set_vout2_mode_type(char *name, int type_val)
 			__func__, local_name, frac);
 	}
 
-	mode = validate_vmode2(local_name, type_val, frac);
+	mode = vout_func_validate_vmode(VOUT2_INDEX, local_name, type_val, frac);
 	if (mode == VMODE_MAX) {
 		VOUTERR("vout2: no matched vout2 mode\n");
 		return -1;
@@ -155,7 +148,7 @@ static int set_vout2_mode_type(char *name, int type_val)
 	vout2_set_uevent(VOUT_EVENT_MODE_CHANGE, 1);
 
 	vout2_notifier_call_chain(VOUT_EVENT_MODE_CHANGE_PRE, &mode);
-	ret = set_current_vmode2(mode);
+	ret = vout_func_set_current_vmode(VOUT2_INDEX, mode);
 	if (ret) {
 		VOUTERR("vout2: new mode %s set error\n", name);
 	} else {
@@ -169,15 +162,6 @@ static int set_vout2_mode_type(char *name, int type_val)
 
 	return ret;
 }
-
-int get_vout2_mode_cap(char *buf)
-{
-	if (!get_vout2_disp_cap(buf))
-		sprintf(buf, "null\n");
-
-	return 0;
-}
-EXPORT_SYMBOL(get_vout2_mode_cap);
 
 static int set_vout2_init_mode(void)
 {
@@ -198,7 +182,7 @@ static int set_vout2_init_mode(void)
 	snprintf(local_name, VMODE_NAME_LEN_MAX, "%s", vout2_mode_uboot);
 	frac = vout_parse_vout_name(local_name);
 
-	vout2_init_vmode = validate_vmode2(local_name, type_val, frac);
+	vout2_init_vmode = vout_func_validate_vmode(VOUT2_INDEX, local_name, type_val, frac);
 	if (vout2_init_vmode >= VMODE_MAX) {
 		VOUTERR("vout2: no matched vout2_init mode %s, force to invalid\n",
 			vout2_mode_uboot);
@@ -215,7 +199,7 @@ static int set_vout2_init_mode(void)
 	else
 		vmode = vout2_init_vmode;
 
-	ret = set_current_vmode2(vmode);
+	ret = vout_func_set_current_vmode(VOUT2_INDEX, vmode);
 	if (ret) {
 		VOUTERR("vout2: init mode %s set error\n", local_name);
 	} else {
@@ -276,7 +260,7 @@ static ssize_t vout2_fr_policy_show(const struct class *class,
 	int policy;
 	int ret = 0;
 
-	policy = get_vframe2_rate_policy();
+	policy = vout_func_get_vframe_rate_policy(VOUT2_INDEX);
 	ret = sprintf(buf, "%d\n", policy);
 
 	return ret;
@@ -296,7 +280,7 @@ static ssize_t vout2_fr_policy_store(const struct class *class,
 		mutex_unlock(&vout2_serve_mutex);
 		return -EINVAL;
 	}
-	ret = set_vframe2_rate_policy(policy);
+	ret = vout_func_set_vframe_rate_policy(policy, VOUT2_INDEX);
 	if (ret)
 		pr_info("%s: %d failed\n", __func__, policy);
 	mutex_unlock(&vout2_serve_mutex);
@@ -311,7 +295,7 @@ static ssize_t vout2_fr_hint_show(const struct class *class,
 	int fr_hint;
 	int ret = 0;
 
-	fr_hint = get_vframe2_rate_hint();
+	fr_hint = vout_func_get_vframe_rate_hint(VOUT2_INDEX);
 	ret = sprintf(buf, "%d\n", fr_hint);
 
 	return ret;
@@ -330,7 +314,7 @@ static ssize_t vout2_fr_hint_store(const struct class *class,
 		mutex_unlock(&vout2_serve_mutex);
 		return -EINVAL;
 	}
-	set_vframe2_rate_hint(fr_hint);
+	vout_func_set_vframe_rate_hint(VOUT2_INDEX, fr_hint);
 	mutex_unlock(&vout2_serve_mutex);
 
 	return count;
@@ -374,7 +358,7 @@ static ssize_t vout2_bist_store(const struct class *class,
 		mutex_unlock(&vout2_serve_mutex);
 		return -EINVAL;
 	}
-	set_vout2_bist(bist_mode2);
+	vout_func_set_test_bist(VOUT2_INDEX, bist_mode2);
 
 	mutex_unlock(&vout2_serve_mutex);
 
@@ -389,7 +373,7 @@ static ssize_t vout2_bl_brightness_show(const struct class *class,
 	int ret = 0;
 
 	mutex_lock(&vout2_serve_mutex);
-	brightness = get_vout2_bl_brightness();
+	brightness = vout_func_get_bl_brightness(VOUT2_INDEX);
 	ret = sprintf(buf, "%d\n", brightness);
 	mutex_unlock(&vout2_serve_mutex);
 
@@ -411,7 +395,8 @@ static ssize_t vout2_bl_brightness_store(const struct class *class,
 		mutex_unlock(&vout2_serve_mutex);
 		return -EINVAL;
 	}
-	set_vout2_bl_brightness(brightness);
+
+	vout_func_set_bl_brightness(VOUT2_INDEX, brightness);
 
 	mutex_unlock(&vout2_serve_mutex);
 
@@ -556,7 +541,7 @@ static ssize_t vout2_cap_show(const struct class *class,
 {
 	int ret;
 
-	ret = get_vout2_disp_cap(buf);
+	ret = vout_func_get_disp_cap(VOUT2_INDEX, buf);
 	if (!ret)
 		return sprintf(buf, "null\n");
 
@@ -720,7 +705,7 @@ static long vout2_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		if (vout_debug_print)
 			VOUTPR("%s: VOUT_IOC_NR_GET_BL_BRIGHTNESS\n", __func__);
 
-		temp = get_vout2_bl_brightness();
+		temp = vout_func_get_bl_brightness(VOUT2_INDEX);
 		if (copy_to_user(argp, &temp, sizeof(int)))
 			ret = -EFAULT;
 		break;
@@ -731,7 +716,7 @@ static long vout2_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			ret = -EFAULT;
 			break;
 		}
-		set_vout2_bl_brightness(temp);
+		vout_func_set_bl_brightness(VOUT2_INDEX, temp);
 		break;
 	default:
 		ret = -EINVAL;
@@ -858,7 +843,7 @@ static int aml_vout2_restore(struct device *dev)
 {
 	enum vmode_e mode;
 
-	mode = get_current_vmode2();
+	mode = vout_func_get_current_vmode(VOUT2_INDEX);
 	vout2_notifier_call_chain(VOUT_EVENT_MODE_CHANGE, &mode);
 
 	return 0;
@@ -911,7 +896,7 @@ static void aml_vout2_get_dt_info(struct platform_device *pdev)
 
 	ret = of_property_read_u32(pdev->dev.of_node, "fr_policy", &para[0]);
 	if (!ret) {
-		ret = set_vframe2_rate_policy(para[0]);
+		ret = vout_func_set_vframe_rate_policy(para[0], VOUT2_INDEX);
 		if (ret)
 			VOUTERR("vout2: init fr_policy %d failed\n", para[0]);
 		else

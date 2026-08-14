@@ -730,7 +730,7 @@ static void wss_dispatch_cmd(char *p)
 	unsigned long param_l = 0;
 	enum vmode_e mode;
 
-	mode = get_current_vmode();
+	mode = vout_func_get_current_vmode(VOUT_INDEX);
 	if (mode != VMODE_CVBS) {
 		pr_info("mode is not VMODE_CVBS,return\n");
 		return;

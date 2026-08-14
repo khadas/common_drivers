@@ -1485,12 +1485,12 @@ static int video_receiver_event_fun(int type, void *data, void *private_data)
 	} else if (type == VFRAME_EVENT_PROVIDER_FR_HINT) {
 #ifdef CONFIG_AM_VOUT
 		if (data && video_seek_flag == 0)
-			set_vframe_rate_hint((unsigned long)data);
+			vout_func_set_vframe_rate_hint(VOUT_INDEX, (unsigned long)data);
 #endif
 	} else if (type == VFRAME_EVENT_PROVIDER_FR_END_HINT) {
 #ifdef CONFIG_AM_VOUT
 		if (video_seek_flag == 0)
-			set_vframe_rate_hint(0);
+			vout_func_set_vframe_rate_hint(VOUT_INDEX, 0);
 #endif
 	} else if (type == VFRAME_EVENT_PROVIDER_QUREY_DISPLAY_INFO) {
 		get_display_info(data);

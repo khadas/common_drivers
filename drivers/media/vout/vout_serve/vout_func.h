@@ -66,28 +66,21 @@ int vout_func_vout_unregister_server(int index,
 unsigned int vout_parse_vout_name(char *name);
 
 int set_current_vmode(enum vmode_e);
-int vout_check_same_vmodeattr(char *name);
-enum vmode_e validate_vmode(char *name, int type, unsigned int frac);
+int vout_func_set_vframe_rate_policy(int policy, int index);
+int vout_func_get_vframe_rate_policy(int index);
+enum vmode_e vout_func_get_current_vmode(int index);
 
 int vout_suspend(void);
 int vout_resume(void);
 int vout_shutdown(void);
 
 #ifdef CONFIG_AMLOGIC_VOUT2_SERVE
-int set_current_vmode2(enum vmode_e);
-int vout2_check_same_vmodeattr(char *name);
-enum vmode_e validate_vmode2(char *name, int type, unsigned int frac);
-
 int vout2_suspend(void);
 int vout2_resume(void);
 int vout2_shutdown(void);
 #endif
 
 #ifdef CONFIG_AMLOGIC_VOUT3_SERVE
-int set_current_vmode3(enum vmode_e);
-int vout3_check_same_vmodeattr(char *name);
-enum vmode_e validate_vmode3(char *name, int type, unsigned int frac);
-
 int vout3_suspend(void);
 int vout3_resume(void);
 int vout3_shutdown(void);

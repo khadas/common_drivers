@@ -150,15 +150,16 @@
 			status = "disabled";
 		};
 
-		pmz_cma_a1_reserved:anonymous {
+		pmz_default_reserved:anonymous {
 			compatible = "shared-dma-pool";
 			no-map;
+			size = <0xC800000>;
 			alignment = <0x100000>;
 			reg = <0x013800000 0xC800000>;
 			status = "okay";
 		};
 
-		pmz_cma_a2_reserved:user_pmz {
+		pmz_user_reserved:user_pmz {
 			compatible = "shared-dma-pool";
 			//reusable;
 			no-map;
@@ -166,6 +167,14 @@
 			reg = <0x8E00000 0x4000000>;
 			status = "disabled";
 
+		};
+
+		pmz_secure_reserved:secure_pmz {
+			compatible = "pmz-secure-pool";
+			size = <0x1000000>;
+			alignment = <0x100000>;
+			no-map;
+			status = "disabled";
 		};
 
 		codec_mm_cma:linux,codec_mm_cma {
@@ -219,17 +228,12 @@
 		pwdn-1-gpios = <&gpio GPIOD_3 GPIO_ACTIVE_HIGH>;
 	};
 
-	pmz_a1_dev {
+	pmz_dev {
 		compatible = "amlogic, pmz_dev";
-		memory-region = <&pmz_cma_a1_reserved>;
+		memory-region = <&pmz_default_reserved &pmz_user_reserved &pmz_secure_reserved>;
 		pmz-allocator = "priv";
 	};
 
-	pmz_a2_dev {
-		compatible = "amlogic, pmz_dev";
-		memory-region = <&pmz_cma_a2_reserved>;
-		pmz-allocator = "priv";
-	};
 /* Audio Related start */
 	auge_sound {
 		compatible = "amlogic, auge-sound-card";

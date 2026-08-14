@@ -144,7 +144,7 @@
 			status = "disabled";
 		};
 
-		pmz_cma_a1_reserved:anonymous {
+		pmz_default_reserved:anonymous {
 			compatible = "shared-dma-pool";
 			no-map;
 			size = <0x0 0x15E00000>;
@@ -153,7 +153,7 @@
 			status = "okay";
 		};
 
-		pmz_cma_a2_reserved:user_pmz {
+		pmz_user_reserved:user_pmz {
 			compatible = "shared-dma-pool";
 			no-map;
 			size = <0x0 0x1000000>;
@@ -232,9 +232,9 @@
 		pwdn-3-gpios = <&gpio_ao GPIOP_2 GPIO_ACTIVE_HIGH>;
 	};
 
-	pmz_a1_dev {
+	pmz_dev {
 		compatible = "amlogic, pmz_dev";
-		memory-region = <&pmz_cma_a1_reserved>;
+		memory-region = <&pmz_default_reserved &pmz_user_reserved>;
 		pmz-allocator = "priv";
 	};
 
@@ -635,7 +635,7 @@
 	};
 	spi-nor@0 {
 		compatible = "spi-nor";
-		status = "disabled";
+		status = "okay";
 		reg = <0>;
 		spi-tx-bus-width = <4>;
 		spi-rx-bus-width = <4>;

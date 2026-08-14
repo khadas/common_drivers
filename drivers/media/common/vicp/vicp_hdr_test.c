@@ -17,7 +17,6 @@
 #include "vicp_hdr_test.h"
 
 #define FLTZERO 0xfc000/*float zero*/
-#define OE_BW      12/*same IE_BW*/
 
 static int s2h_eotf_lut[148] = {
 	1032192, 163840, 199044, 219570, 234611, 247036, 255751, 264272, 270593,
@@ -1199,7 +1198,7 @@ void vid_cmpr_hdr2(int hdr2_top_en, int is_hdr_10bit, int hdr2_only_mat, int hdr
 	// config c gain
 	write_vicp_reg(VID_CMPR_HDR2_CGAIN_COEF0, c_gain_lim_coef[1] << 16 | c_gain_lim_coef[0]);
 	write_vicp_reg(VID_CMPR_HDR2_CGAIN_COEF1, 1 << 31 |
-						((1 << (OE_BW + 16)) - 1) << 16 |
+						((1 << 12) - 1) << 16 |
 						c_gain_lim_coef[2]);
 
 	// config adaptive scaler

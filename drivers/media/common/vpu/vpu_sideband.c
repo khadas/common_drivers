@@ -89,7 +89,7 @@ struct vpu_sideband_ctrl_s vpu_arb_urg_ctrl_s7[] = {
 };
 
 struct vpu_sideband_ctrl_s vpu_arb_urg_ctrl_a9[] = {
-	{RD0_ARB_VPP0,   VPU_ARB_URG_CTRL_A9,  7,   0,   4},
+	{RD0_ARB_VPP0,   VPU_ARB_URG_CTRL_A9,  3,   0,   4},
 	{RD1_ARB_VPP0,   VPU_ARB_URG_CTRL_A9,  7,   4,   4},
 	{WR02_ARB_VDIN0, VPU_ARB_URG_CTRL_A9,  3,   8,   2},
 	{WR02_ARB_VDIN1, VPU_ARB_URG_CTRL_A9,  3,   10,  2},
@@ -183,7 +183,7 @@ void set_vpu_sideband_init(void)
 		vpu_conf.data->chip_type == VPU_CHIP_T3) {
 		sideband_ctrl_table = vpu_conf.data->vpp_ofifo_urg_ctrl_table;
 		vpp_ofifo_urg_ctrl = sideband_ctrl_table->reg;
-		//bit15； urgent_ctrl_en
+		//bit15: urgent_ctrl_en
 		//fifo cnt < 256xsideband_down pixel
 		//fifo cnt > 256xsideband_up pixel, sideband worked
 		sideband_level = vpu_vcbus_read(vpp_ofifo_urg_ctrl);
@@ -201,7 +201,7 @@ void set_vpu_sideband_init(void)
 	} else if (vpu_conf.data->chip_type == VPU_CHIP_T3X) {
 		sideband_ctrl_table = &vpu_conf.data->vpp_ofifo_urg_ctrl_table[0];
 		vpp_ofifo_urg_ctrl = sideband_ctrl_table->reg;
-		//bit15； urgent_ctrl_en
+		//bit15: urgent_ctrl_en
 		//fifo cnt < 256xsideband_down pixel
 		//fifo cnt > 256xsideband_up pixel, sideband worked
 		sideband_level = vpu_vcbus_read(vpp_ofifo_urg_ctrl);
@@ -222,7 +222,7 @@ void set_vpu_sideband_init(void)
 		vpu_conf.data->chip_type == VPU_CHIP_S6) {
 		sideband_ctrl_table = vpu_conf.data->vpp_ofifo_urg_ctrl_table;
 		vpp_ofifo_urg_ctrl = sideband_ctrl_table->reg;
-		//bit15； urgent_ctrl_en
+		//bit15: urgent_ctrl_en
 		//fifo cnt < 256xsideband_down pixel
 		//fifo cnt > 256xsideband_up pixel, sideband worked
 		sideband_level = vpu_vcbus_read(vpp_ofifo_urg_ctrl);
@@ -245,7 +245,7 @@ void set_vpu_sideband_init(void)
 		vpu_conf.data->chip_type == VPU_CHIP_T5W) {
 		sideband_ctrl_table = vpu_conf.data->vpp_ofifo_urg_ctrl_table;
 		vpp_ofifo_urg_ctrl = sideband_ctrl_table->reg;
-		//bit15； urgent_ctrl_en
+		//bit15: urgent_ctrl_en
 		//fifo cnt < 256xsideband_down pixel
 		//fifo cnt > 256xsideband_up pixel, sideband worked
 		sideband_level = vpu_vcbus_read(vpp_ofifo_urg_ctrl);
@@ -258,7 +258,7 @@ void set_vpu_sideband_init(void)
 	} else if (vpu_conf.data->chip_type == VPU_CHIP_A9) {
 		sideband_ctrl_table = &vpu_conf.data->vpp_ofifo_urg_ctrl_table[0];
 		vpp_ofifo_urg_ctrl = sideband_ctrl_table->reg;
-		//bit15； urgent_ctrl_en
+		//bit15: urgent_ctrl_en
 		//fifo cnt < 256xsideband_down pixel
 		//fifo cnt > 256xsideband_up pixel, sideband worked
 		sideband_level = vpu_vcbus_read(vpp_ofifo_urg_ctrl);
@@ -440,6 +440,17 @@ static void dmc_sb_param_setting(u32 arb_port)
 	}
 }
 
+void set_vpp1_sideband_enable(u32 enable)
+{
+	struct vpu_sideband_ctrl_s *sideband_ctrl_table = NULL;
+
+	if (vpu_conf.data->chip_type == VPU_CHIP_A9) {
+		sideband_ctrl_table = &vpu_conf.data->vpu_arb_urg_ctrl_table[0];
+		vpu_vcbus_setb(sideband_ctrl_table->reg, enable, 2, 1);
+		VPUPR("set vpp1 sideband enable:%d\n", enable);
+	}
+}
+
 void set_vpu_sideband_enable(u32 arb_port, u32 port_enable)
 {
 	static u32 enable_pre[5];
@@ -521,7 +532,7 @@ void set_vpu_sideband_level_set(u32 sideband_up, u32 sideband_down)
 		struct vpu_sideband_ctrl_s *sideband_ctrl_table = NULL;
 
 		//set vpu sideband level
-		//bit15； urgent_ctrl_en
+		//bit15: urgent_ctrl_en
 		//fifo cnt < 256xsideband_down pixel
 		//fifo cnt > 256xsideband_up pixel, sideband worked
 		sideband_ctrl_table = &vpu_conf.data->vpp_ofifo_urg_ctrl_table[0];

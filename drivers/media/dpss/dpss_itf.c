@@ -770,8 +770,10 @@ int _create_instance(bool fix, int index, struct dpss_init_parm *parm)
 
 	if (parm->dps_work_mode == DPSS_WORK_MODE_FRC) {
 		dpss_game_frc_lock(parm);
+		config_game_frc_param(parm, true);
 		pch->c.en_frc_only = true;
 	} else {
+		config_game_frc_param(parm, false);
 		pch->c.en_frc_only = false;
 	}
 
@@ -2056,16 +2058,14 @@ int dpss_cmd_asy(int index, unsigned int cmd_asy, struct dpss_cmd_a_s *para)
 }
 EXPORT_SYMBOL(dpss_cmd_asy);
 
-bool check_need_do_game_frc(struct dpss_init_parm *parm, struct vframe_s *vf)
+bool check_need_do_game_frc(struct vframe_s *vf)
 {
 	int i;
 	u32 in_frm_rate, in_frm_frac, out_frm_rate, out_frm_frac, frc_n2m_list_max;
 	struct vinfo_s *vinfo;
 	bool need_do_game_frc = true;
 	struct frc_chip_st *pchip_st = dpss_get_frc_st();
-	struct dpss_game_state_s *game_st;
 	struct dpss_game_n2m_t *frc_n2m_list;
-	struct dpss_init_parm *dpss_parm = parm;
 
 	vinfo = get_current_vinfo();
 
@@ -2118,19 +2118,18 @@ bool check_need_do_game_frc(struct dpss_init_parm *parm, struct vframe_s *vf)
 	if (vf->axis[0] != 0 || vf->axis[1] != 0) // window
 		need_do_game_frc = false;
 
-	game_st = &pchip_st->game_st;
-	dpss_parm->frc_parm.do_game_frc = need_do_game_frc;
-	dpss_parm->frc_parm.width = vf->compWidth;
-	dpss_parm->frc_parm.height = vf->compHeight;
-	dpss_parm->frc_parm.duration =  vf->duration;
-	dpss_parm->frc_parm.in_frm_rate = in_frm_rate;
-	dpss_parm->frc_parm.out_frm_rate = out_frm_rate;
-	game_st->do_game_frc = need_do_game_frc;
-
-	dbg_h2("game ret:%d, res:(%d,%d),in/out:(%d/%d),vf_ext:%d,axis[%d,%d,%d,%d]\n",
-		need_do_game_frc, vf->compWidth, vf->compHeight,
-		in_frm_rate, out_frm_rate, vf->flag_ext,
-		vf->axis[0], vf->axis[1], vf->axis[2], vf->axis[3]);
+	dbg_h2("%s: need_do_game_frc:%d, res:(%d,%d),in/out:(%d/%d),vf_ext:%d,axis[%d,%d,%d,%d]\n",
+		__func__,
+		need_do_game_frc,
+		vf->compWidth,
+		vf->compHeight,
+		in_frm_rate,
+		out_frm_rate,
+		vf->flag_ext,
+		vf->axis[0],
+		vf->axis[1],
+		vf->axis[2],
+		vf->axis[3]);
 
 	return need_do_game_frc;
 }
@@ -2192,13 +2191,70 @@ bool vdin_check_need_do_game_frc(struct vdin_dpss_game_frc_s *parm)
 	return need_do_game_frc;
 }
 
+int config_game_frc_param(struct dpss_init_parm *parm, bool enable)
+{
+	int i;
+	u32 in_frm_rate, in_frm_frac, out_frm_rate, out_frm_frac, frc_n2m_list_max;
+	struct vinfo_s *vinfo;
+	struct frc_chip_st *pchip_st = dpss_get_frc_st();
+	struct dpss_game_state_s *game_st;
+	struct dpss_game_n2m_t *frc_n2m_list;
+	struct dpss_init_parm *dpss_parm = parm;
+
+	vinfo = get_current_vinfo();
+
+	if (!pchip_st || !vinfo) {
+		dbg_h0("pchip_st or vinfo is null\n");
+		return -1;
+	}
+
+	if (pchip_st->chip == ID_T6X) {
+		frc_n2m_list = frc_n2m_list_t6x;
+		frc_n2m_list_max = GAME_N2M_LIST_MAX_T6X;
+	} else {
+		frc_n2m_list = frc_n2m_list_t6w;
+		frc_n2m_list_max = GAME_N2M_LIST_MAX_T6W;
+	}
+
+	//N2M
+	in_frm_rate = 96000 / parm->di_parm.duration;
+	in_frm_frac = 96000 * 1000 / parm->di_parm.duration % 1000;
+	in_frm_rate = in_frm_rate + (in_frm_frac + 500) / 1000;
+	out_frm_rate = vinfo->sync_duration_num / vinfo->sync_duration_den;
+	out_frm_frac = (vinfo->sync_duration_num * 1000 /
+			vinfo->sync_duration_den) % 1000;
+	out_frm_rate = out_frm_rate + (out_frm_frac + 500) / 1000;
+	for (i = 0; i < frc_n2m_list_max; i++)
+		if (in_frm_rate == frc_n2m_list[i].input_framerate &&
+			out_frm_rate == frc_n2m_list[i].output_framerate)
+			break;
+
+	game_st = &pchip_st->game_st;
+	dpss_parm->frc_parm.do_game_frc = enable;
+	dpss_parm->frc_parm.width = parm->di_parm.width;
+	dpss_parm->frc_parm.height = parm->di_parm.height;
+	dpss_parm->frc_parm.duration =  parm->di_parm.duration;
+	dpss_parm->frc_parm.in_frm_rate = in_frm_rate;
+	dpss_parm->frc_parm.out_frm_rate = out_frm_rate;
+	game_st->do_game_frc = enable;
+
+	dbg_h2("config game frc: en:%d, w*h:(%d*%d), reate in/out:(%d/%d).\n",
+		enable,
+		dpss_parm->frc_parm.width,
+		dpss_parm->frc_parm.height,
+		in_frm_rate,
+		out_frm_rate);
+
+	return 0;
+}
+
 //dpss bypas
-unsigned char dpss_is_bypass(struct dpss_init_parm *parm, struct vframe_s *vf)
+unsigned char dpss_is_bypass(struct vframe_s *vf)
 {
 	unsigned int reason = 0;
 
 	/*need bypass*/
-	if (!vf || !parm) {
+	if (!vf) {
 		pr_err("dpss param is invalid.\n");
 		return reason;
 	}
@@ -2206,15 +2262,9 @@ unsigned char dpss_is_bypass(struct dpss_init_parm *parm, struct vframe_s *vf)
 	if (dpss_bypass_all) {
 		reason = 0x1;
 	} else if (vf->flag & VFRAME_FLAG_GAME_MODE) {
-		//if (!check_need_do_game_frc(parm, vf)) {
-		if (check_need_do_game_frc(parm, vf)) {
-			//reason = 0x2;// game mode
-			//dbg_h2("game mode, no need do dpss.\n");
+		if (check_need_do_game_frc(vf)) {
 			reason = 0x0;// normal dpss
 			dbg_h2("frc game mode, need do dpss.\n");
-		// } else if (parm->dps_work_mode == DPSS_WORK_MODE_FRC) {
-		//	reason = 0x0;// normal dpss
-		//	dbg_h2("frc game mode, need do dpss.\n");
 		} else {
 			reason = 0x2;// game mode
 			dbg_h2("support frc game, cur is normal game, no need do dpss.\n");

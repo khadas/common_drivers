@@ -2033,30 +2033,42 @@ static int get_output_duration(struct dpss_process_dev *dev)
 	return ret;
 }
 
-static int dpss_config_work_mode(int dev_index)
+static int dpss_config_work_mode(struct dpss_process_dev *dev)
 {
 	u32 dps_work_mode;
 
-	if (dev_index == 0) {
+	if (!dev) {
+		pr_err("config dpss work mode: NULL param.\n");
+		return -1;
+	}
+
+	if (dev->index == 0) {
+		dps_work_mode = DPSS_WORK_MODE_NR |
+			DPSS_WORK_MODE_DDD |
+			DPSS_WORK_MODE_LC_EVC |
+			DPSS_WORK_MODE_DCT |
+			DPSS_WORK_MODE_FRC |
+			DPSS_WORK_MODE_HDR |
+			DPSS_WORK_MODE_DI |
+			DPSS_WORK_MODE_MAIN;
+
+		if (dev->cur_is_frcgame)
+			dps_work_mode = DPSS_WORK_MODE_FRC;
+
+		if (dev->cur_is_nr)
+			dps_work_mode &= ~DPSS_WORK_MODE_FRC;
+
 		if (work_mode_ctl)
 			dps_work_mode = work_mode_ctl;
-		else
-			dps_work_mode = DPSS_WORK_MODE_NR |
-				DPSS_WORK_MODE_DDD |
-				DPSS_WORK_MODE_LC_EVC |
-				DPSS_WORK_MODE_DCT |
-				DPSS_WORK_MODE_FRC |
-				DPSS_WORK_MODE_HDR |
-				DPSS_WORK_MODE_DI |
-				DPSS_WORK_MODE_MAIN;
+
 		is_main_channel_enabled = true;
 	} else {
+		dps_work_mode = DPSS_WORK_MODE_NR |
+			DPSS_WORK_MODE_DCT |
+			DPSS_WORK_MODE_DI;
+
 		if (work_mode_ctl_pip)
 			dps_work_mode = work_mode_ctl_pip;
-		else
-			dps_work_mode = DPSS_WORK_MODE_NR |
-				DPSS_WORK_MODE_DCT |
-				DPSS_WORK_MODE_DI;
 
 		is_dual_channel_enabled = true;
 	}
@@ -2288,16 +2300,13 @@ static void connect_to_dpss(struct dpss_process_dev *dev, struct vframe_s *vf, i
 		dev->dpss_parm.di_parm.is_interlace = 0;
 	}
 
-	dev->dpss_parm.dps_work_mode = dpss_config_work_mode(dev->index);
 #ifdef CONFIG_AMLOGIC_MEDIA_DPSS
-	if (check_need_do_game_frc(&dev->dpss_parm, vf)) {
-		dev->is_start_with_dpss = false;
-		dev->dpss_parm.dps_work_mode = DPSS_WORK_MODE_FRC;
+	if (check_need_do_game_frc(vf)) {
 		dev->cur_is_frcgame = true;
+		dev->is_start_with_dpss = false;
 	}
-	if (dev->cur_is_nr)
-		dev->dpss_parm.dps_work_mode &= ~DPSS_WORK_MODE_FRC;
 #endif
+	dev->dpss_parm.dps_work_mode = dpss_config_work_mode(dev);
 	dev->dpss_parm.di_parm.buffer_mode = DPSS_BUFFER_MODE_ALLOC_SELF;
 	dev->dpss_parm.di_parm.output_format = DPSS_OUTPUT_BY_DI_DEFINE;
 	if (vf->flag & VFRAME_FLAG_VIDEO_SECURE) {
@@ -2565,7 +2574,7 @@ static bool check_need_do_dpss(struct dpss_process_dev *dev, struct vframe_s *vf
 
 	inp_std_duration = find_standard_duration(dev, vf->duration);
 #ifdef CONFIG_AMLOGIC_MEDIA_DPSS
-	do_dpss_type = dpss_is_bypass(&dev->dpss_parm, vf);
+	do_dpss_type = dpss_is_bypass(vf);
 	if (do_dpss_type) {
 		dp_print(dev->index, PRINT_OTHER,
 			"need bypass due to dpss, reason=%d.\n", do_dpss_type);
@@ -2872,60 +2881,11 @@ static int dpss_process_set_frame(struct dpss_process_dev *dev, struct frame_inf
 
 	dev->output_duration = get_output_duration(dev);
 
-	if (dev->dpss_index == -1) {
-		if (dev->index == 0 || (dev->index == 1 && (vf->type & VIDTYPE_INTERLACE))) {
-			connect_to_dpss(dev, vf, frame_info->transform);
-			if (dev->dpss_index == -1) {
-				dp_print(dev->index, PRINT_ERROR, "connect to dpss fail.\n");
-				dp_put_file(dev, file_vf);
-				return -EINVAL;
-			}
-		}
-		if (vf->type & VIDTYPE_INTERLACE)
-			dev->cur_is_i = true;
-		else
-			dev->cur_is_i = false;
-	}
-
 	if (vf->source_type == VFRAME_SOURCE_TYPE_CVBS &&
 		vf->duration < 1600 && (vf->type & VIDTYPE_INTERLACE)) {
 		dp_print(dev->index, PRINT_OTHER,
 			"AV case, but duration=%d more than 1600, modify.\n", vf->duration);
 		vf->duration = 1600;
-	}
-
-	cur_buf_mgr = get_buf_mgr(file_vf);
-	if (!dev->last_buf_mgr) {
-		dev->last_buf_mgr = cur_buf_mgr;
-		dev->is_first_frame = true;
-		atomic_set(&input_eos_enabled, 0);
-		dp_print(dev->index, PRINT_OTHER, "new stream is on, first frame is set\n");
-	} else if (cur_buf_mgr != dev->last_buf_mgr) {
-		dev->last_buf_mgr = cur_buf_mgr;
-		dev->is_switch_first_frame = true;
-		atomic_set(&input_eos_enabled, 0);
-		dp_print(dev->index, PRINT_OTHER, "stream changed, need notify processor\n");
-		ret = 3;
-	}
-
-	if (dev->index == 0) {
-		if (temperature_control_en)
-			dpss_frc_enable_switch(dev, 0);
-		else
-			dpss_frc_enable_switch(dev, 1);
-
-		dpss_direct_mode_switch(dev, vf);
-
-		if (dev->sync_id != vf->syncid) {
-			dp_print(dev->index, PRINT_OTHER, "reset syncid(%d) speed.\n", vf->syncid);
-			update_display_speed_param(dev->sync_id, DISPLAY_SPEED_DEFAULT, true);
-			update_display_speed_param(vf->syncid, DISPLAY_SPEED_MASK, false);
-			dev->sync_id = vf->syncid;
-		} else {
-			update_display_speed_param(dev->sync_id, DISPLAY_SPEED_MASK, false);
-		}
-
-		config_play_speed_for_frc(dev, vf);
 	}
 
 	if (!check_need_do_dpss(dev, vf, frame_info->transform) || force_num_to_vd1) {
@@ -2961,12 +2921,64 @@ static int dpss_process_set_frame(struct dpss_process_dev *dev, struct frame_inf
 
 		return ret;
 	}
+
+	/*create dpss instence*/
+	if (dev->dpss_index == -1) {
+		if (dev->index == 0 || (dev->index == 1 && (vf->type & VIDTYPE_INTERLACE))) {
+			connect_to_dpss(dev, vf, frame_info->transform);
+			if (dev->dpss_index == -1) {
+				dp_print(dev->index, PRINT_ERROR, "connect to dpss fail.\n");
+				dp_put_file(dev, file_vf);
+				return -EINVAL;
+			}
+		}
+
+		if (vf->type & VIDTYPE_INTERLACE)
+			dev->cur_is_i = true;
+		else
+			dev->cur_is_i = false;
+	}
+
+	if (dev->index == 0) {
+		if (temperature_control_en)
+			dpss_frc_enable_switch(dev, 0);
+		else
+			dpss_frc_enable_switch(dev, 1);
+
+		dpss_direct_mode_switch(dev, vf);
+
+		if (dev->sync_id != vf->syncid) {
+			dp_print(dev->index, PRINT_OTHER, "reset syncid(%d) speed.\n", vf->syncid);
+			update_display_speed_param(dev->sync_id, DISPLAY_SPEED_DEFAULT, true);
+			update_display_speed_param(vf->syncid, DISPLAY_SPEED_MASK, false);
+			dev->sync_id = vf->syncid;
+		} else {
+			update_display_speed_param(dev->sync_id, DISPLAY_SPEED_MASK, false);
+		}
+
+		config_play_speed_for_frc(dev, vf);
+	}
+
 	dev->should_on_vd1 = 0;
 	dev->continue_to_vd1_num = 0;
 
-	if (ret == 3 && !(dev->last_vf.type & VIDTYPE_TYPEMASK) && !(vf->type & VIDTYPE_TYPEMASK)) {
-		is_pp_swtch = true;
-		dp_print(dev->index, PRINT_OTHER, "P-->P switch\n");
+	cur_buf_mgr = get_buf_mgr(file_vf);
+	if (!dev->last_buf_mgr) {
+		dev->last_buf_mgr = cur_buf_mgr;
+		dev->is_first_frame = true;
+		atomic_set(&input_eos_enabled, 0);
+		dp_print(dev->index, PRINT_OTHER, "new stream is on, first frame is set\n");
+	} else if (cur_buf_mgr != dev->last_buf_mgr) {
+		dev->last_buf_mgr = cur_buf_mgr;
+		dev->is_switch_first_frame = true;
+		atomic_set(&input_eos_enabled, 0);
+		dp_print(dev->index, PRINT_OTHER, "stream changed, need notify processor\n");
+		ret = 3;
+
+		if (!(dev->last_vf.type & VIDTYPE_TYPEMASK) && !(vf->type & VIDTYPE_TYPEMASK)) {
+			is_pp_swtch = true;
+			dp_print(dev->index, PRINT_OTHER, "P-->P switch\n");
+		}
 	}
 
 	/*vf need check switch*/
@@ -3000,7 +3012,7 @@ static int dpss_process_set_frame(struct dpss_process_dev *dev, struct frame_inf
 
 	/*need check game mode switch*/
 #ifdef CONFIG_AMLOGIC_MEDIA_DPSS
-	game_frc = check_need_do_game_frc(&dev->dpss_parm, vf);
+	game_frc = check_need_do_game_frc(vf);
 	if (game_frc && !dev->cur_is_frcgame) {
 		dp_print(dev->index, PRINT_ERROR, "need up layer reinit to game.\n");
 		game_switch = true;
@@ -4167,12 +4179,12 @@ static ssize_t nr_out_fmt_ctl_show(const struct class *class,
 static ssize_t nr_out_fmt_ctl_store(const struct class *cla,
 	const struct class_attribute *attr, const char *buf, size_t count)
 {
-	long tmp;
+	u32 tmp;
 	int ret;
 
-	ret = kstrtol(buf, 0, &tmp);
+	ret = kstrtou32(buf, 0, &tmp);
 	if (ret != 0) {
-		pr_info("ERROR converting %s to long int!\n", buf);
+		pr_info("ERROR converting %s to u32!\n", buf);
 		return ret;
 	}
 

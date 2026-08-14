@@ -369,8 +369,9 @@ int dpss_get_vf_info(struct vframe_s *vf, struct dpss_out_vf_info *dpss_out_info
  * @return      0 for do dpss,or bypass dpss
  */
 
-unsigned char  dpss_is_bypass(struct dpss_init_parm *parm, struct vframe_s *vf);
-bool check_need_do_game_frc(struct dpss_init_parm *parm, struct vframe_s *vf);
+unsigned char  dpss_is_bypass(struct vframe_s *vf);
+bool check_need_do_game_frc(struct vframe_s *vf);
+int config_game_frc_param(struct dpss_init_parm *parm, bool enable);
 void dpss_game_frc_lock(struct dpss_init_parm *parm);
 
 //dpss to-do: vpp link api

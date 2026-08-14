@@ -139,6 +139,7 @@ struct dptx_common {
 	u32 hdr_priority;
 	struct proc_dir_entry *dptx_proc_dbgfs;
 	struct proc_dir_entry *dptx_proc_dump;
+	struct device_link *vpu_link;
 };
 
 #define to_dptx_common(x)	container_of(x, struct dptx_common, base)

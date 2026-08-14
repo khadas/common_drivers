@@ -559,15 +559,24 @@ int vout_notify_callback_viu2(struct notifier_block *block, unsigned long cmd,
 			 void *para)
 {
 	const struct vinfo_s *info;
+	int sideband_enable = 0;
 
 	switch (cmd) {
 	case VOUT_EVENT_MODE_CHANGE:
 		info = get_current_vinfo2();
-		if (!info || info->mode == VMODE_INVALID)
+		if (!info || info->mode == VMODE_INVALID) {
+			set_vpp1_sideband_enable(0);
 			return 0;
-		if (info->name)
+		}
+		if (info->name) {
 			strncpy(new_vmode_vpp[0], info->name,
 				sizeof(new_vmode_vpp[0]) - 1);
+
+			if (strcmp(info->name, "dummy_l"))
+				sideband_enable = 1;
+		}
+
+		set_vpp1_sideband_enable(sideband_enable);
 		vd_layer_vpp[0].property_changed = true;
 #ifdef CONFIG_AMLOGIC_VIDEOQUEUE
 		vppx_vsync_pts_inc_scale[0] = info->sync_duration_den;

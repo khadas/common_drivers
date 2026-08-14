@@ -3872,15 +3872,6 @@ int amdolby_vision_process_hw5(struct vframe_s *vf_top1,
 		h_size = h_ori;
 		v_size = v_ori;
 		top2_info.run_mode_count = 1 + amdv_run_mode_delay;
-	} else {
-		if (vf && vf != last_vf && tv_hw5_setting) {
-			if (is_amdv_dpss_path())
-				tmp_real_size = h_size << 16 | v_size;
-			else
-				tmp_real_size = display_size;
-			update_aoi_flag_hw5(vf, tmp_real_size);
-		}
-		last_vf = vf;
 	}
 
 	if (dolby_vision_flags & FLAG_TOGGLE_FRAME) {
@@ -4125,6 +4116,15 @@ int amdolby_vision_process_hw5(struct vframe_s *vf_top1,
 		amdv_hw5_control_path(vf, vd_proc_info);
 		update_top2_control_path_flag = false;
 	}
+
+	if (vf && vf != last_vf && tv_hw5_setting && !(dolby_vision_flags & FLAG_CERTIFICATION)) {
+		if (is_amdv_dpss_path())
+			tmp_real_size = h_size << 16 | v_size;
+		else
+			tmp_real_size = display_size;
+		update_aoi_flag_hw5(vf, tmp_real_size);
+	}
+	last_vf = vf;
 
 	pr_done = vf ? vf->src_fmt.pr_done : false;
 

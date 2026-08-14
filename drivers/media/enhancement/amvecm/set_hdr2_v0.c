@@ -2623,9 +2623,10 @@ void set_hdr_matrix(enum hdr_module_sel module_sel,
 
 	/* need change clock gate as freerun when mtx on directly, not rdma op */
 	/* Now only operate osd1/vd1/vd2 hdr core */
-	if (((get_cpu_type() <= MESON_CPU_MAJOR_ID_S4D) &&
-		(get_cpu_type() != MESON_CPU_MAJOR_ID_T3)) ||
-		(get_cpu_type() == MESON_CPU_MAJOR_ID_TXHD2)) {
+	if ((get_cpu_type() <= MESON_CPU_MAJOR_ID_S4D &&
+		get_cpu_type() != MESON_CPU_MAJOR_ID_T3) ||
+		get_cpu_type() == MESON_CPU_MAJOR_ID_T5M ||
+		get_cpu_type() == MESON_CPU_MAJOR_ID_TXHD2) {
 		if (hdr_clk_gate != 0) {
 			cur_hdr_ctrl =
 				VSYNC_READ_VPP_REG_VPP_SEL(hdr_ctrl, vpp_sel);
@@ -2642,9 +2643,10 @@ void set_hdr_matrix(enum hdr_module_sel module_sel,
 
 	/* recover the clock gate as auto gate by rdma op when mtx off */
 	/* Now only operate osd1/vd1/vd2 hdr core */
-	if (((get_cpu_type() <= MESON_CPU_MAJOR_ID_S4D) &&
-		(get_cpu_type() != MESON_CPU_MAJOR_ID_T3)) ||
-		(get_cpu_type() == MESON_CPU_MAJOR_ID_TXHD2)) {
+	if ((get_cpu_type() <= MESON_CPU_MAJOR_ID_S4D &&
+		get_cpu_type() != MESON_CPU_MAJOR_ID_T3) ||
+		get_cpu_type() == MESON_CPU_MAJOR_ID_T5M ||
+		get_cpu_type() == MESON_CPU_MAJOR_ID_TXHD2) {
 		if (hdr_clk_gate != 0 && !matrix_on)
 			VSYNC_WRITE_VPP_REG_BITS_VPP_SEL(hdr_clk_gate,
 				0, 0, 12, vpp_sel);

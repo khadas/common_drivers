@@ -1530,22 +1530,24 @@ void aw_InitializeCore(struct aw35615_chip *chip)
 		return;
 	}
 
-#ifdef MESON_AW
-	pr_info("typec-aw35615: trace event enable %d\n", aw35615_trace_enable);
+#if MESON_AW
+	if (IS_ENABLED(CONFIG_FTRACE)) {
+		pr_info("typec-aw35615: trace event enable %d\n", aw35615_trace_enable);
 
-	if (aw35615_trace_enable) {
-		int i = 0, ret;
+		if (aw35615_trace_enable) {
+			int i = 0, ret;
 
-		while (aw35615_default_tr_events[i]) {
-			ret = trace_set_clr_event("typec-aw35615",
-				aw35615_default_tr_events[i], true);
-			if (ret)
-				pr_err("typec-aw35615: trace event %s not enabled\n",
-					aw35615_default_tr_events[i]);
-			i++;
+			while (aw35615_default_tr_events[i]) {
+				ret = trace_set_clr_event("typec-aw35615",
+					aw35615_default_tr_events[i], true);
+				if (ret)
+					pr_err("typec-aw35615: trace event %s not enabled\n",
+						aw35615_default_tr_events[i]);
+				i++;
+			}
+
+			pr_info("typec-aw35615: trace event enabled via module param\n");
 		}
-
-		pr_info("typec-aw35615: trace event enabled via module param\n");
 	}
 #endif
 

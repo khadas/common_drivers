@@ -3605,7 +3605,7 @@ static int codec_mm_scatter_scatter_arrange(struct codec_mm_scatter_mgt *smgt)
 	list_for_each_safe(pos, tmp, &smgt->scatter_list) {
 		mms = list_entry(pos, struct codec_mm_scatter, list);
 		if (atomic_read(&mms->user_cnt) == 0 &&
-		    time_after(jiffies, mms->tofree_jiffies)) {
+		    time_after_eq(jiffies, mms->tofree_jiffies)) {
 			if (!first_free_mms ||
 			    mms->tofree_jiffies <
 				first_free_mms->tofree_jiffies)
@@ -3647,7 +3647,7 @@ int codec_mm_scatter_scatter_clear(struct codec_mm_scatter_mgt *smgt,
 	}
 
 	if (to_free_mms &&
-	    (time_after(jiffies, to_free_mms->tofree_jiffies) ||
+	    (time_after_eq(jiffies, to_free_mms->tofree_jiffies) ||
 	    force)) {	/* force == no checktimer. */
 		/* set to negative for free now. */
 		int cnt = atomic_sub_return(100000, &to_free_mms->user_cnt);

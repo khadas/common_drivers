@@ -32,6 +32,7 @@ static char kernelkey_en_name[MAX_NAME_LEN] = "abcdef";
 static bool keypad_enable_flag = true;
 /* Only the old version of bl30 (arm core) needs to configure mbox! */
 struct mbox_chan *adc_mbox_chan;
+extern int key_test_flag;
 
 static struct adc_key *meson_adc_kp_search_key(struct meson_adc_kp *kp)
 {
@@ -71,6 +72,10 @@ static void meson_adc_kp_report_key(struct meson_adc_kp *kp, int code, int type,
 		op_name = value ? "on" : "off";
 	}
 	dev_info(&kp->input->dev, "%s %d %s\n", type_name, code, op_name);
+
+    if(key_test_flag){
+        code = KEY_VOLUMEDOWN;
+    }
 
 	input_event(kp->input, type, code, value);
 	input_sync(kp->input);
@@ -778,6 +783,7 @@ static int meson_adc_kp_probe(struct platform_device *pdev)
 	if (!IS_ERR(wk))
 		amlogic_watchkey_try_fixed(wk, kp->input);
 
+	input_set_capability(kp->input, EV_KEY, KEY_VOLUMEDOWN);
 	return ret;
 
 err2:

@@ -1471,9 +1471,11 @@ static int hdmitx_validate_mode(struct hdmitx_hw_common *tx_hw, u32 vic, u32 max
 	if (!tx_hw || !tx_hw->chip_data)
 		return -EINVAL;
 
-	/*hdmitx21 VESA mode is not supported yet*/
-	if (vic == HDMI_0_UNKNOWN || vic > HDMI_CEA_VIC_END)
+	if (vic == HDMI_0_UNKNOWN)
 		return -EINVAL;
+
+	if (vic >= HDMITX_VESA_OFFSET)
+		return ret;
 
 	timing = meson_tx_mode_vic_to_timing(vic);
 	if (!timing)

@@ -118,6 +118,11 @@ int dptx_hpd_plugin(struct meson_tx_dev *tx_dev)
 	else
 		dptx_cap_parse(tx_dev->dpcd_buf, &tx_dev->dpcd_cap);
 
+	if (tx_dev->forced_edid) {
+		DPTX_INFO("using fixed edid\n");
+		return 0;
+	}
+
 	dptx_read_edid_data_with_retry(tx_comm->tx_aux, tx_dev->edid_buf,
 				       sizeof(tx_dev->edid_buf));
 
@@ -215,6 +220,7 @@ int dptx_get_mode_list(struct dptx_common *tx_comm, struct tx_timing **timing_li
 	int *edid_vics = NULL;
 	const struct tx_timing *edid_timing;
 	struct tx_timing *display_id_timing = NULL;
+	struct tx_timing *vesa_dtd_timing = NULL;
 	u32 i = 0;
 	int count = 0;
 	enum hdmi_vic vic;
@@ -241,7 +247,7 @@ int dptx_get_mode_list(struct dptx_common *tx_comm, struct tx_timing **timing_li
 		}
 	}
 
-	len = disp_id_cap->timing_count + vic_count;
+	len = disp_id_cap->timing_count + vic_count + prxcap->dtd_vesa_timing_count;
 	if (len <= 0) {
 		DPTX_ERROR("No valid timings found, len is %d\n", len);
 		goto out;
@@ -285,7 +291,18 @@ int dptx_get_mode_list(struct dptx_common *tx_comm, struct tx_timing **timing_li
 		memcpy(&dptx_timings[count++], edid_timing, sizeof(*edid_timing));
 	}
 
-	/* step2: filter supported timings in Display_ID */
+	/* step2: filter supported VESA timings from EDID DTDs */
+	for (i = 0; i < prxcap->dtd_vesa_timing_count; i++) {
+		vesa_dtd_timing = &prxcap->dtd_vesa_timing[i];
+		/* always treat timing supported under pxp */
+		if (!tx_comm->base.pxp_mode &&
+			!dptx_validate_timing_with_basic_cs(&tx_comm->base, vesa_dtd_timing))
+			continue;
+		memcpy(&dptx_timings[count++], vesa_dtd_timing,
+			 sizeof(*vesa_dtd_timing));
+	}
+
+	/* step3: filter supported timings in Display_ID */
 	for (i = 0; i < disp_id_cap->timing_count; i++) {
 		display_id_timing = &disp_id_cap->timing[i / BLK_TIMING_CNT][i % BLK_TIMING_CNT];
 		/* always treat timing supported under pxp */

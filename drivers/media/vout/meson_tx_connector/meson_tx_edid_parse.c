@@ -423,6 +423,28 @@ static void store_vesa_idx(struct rx_cap *prxcap, enum hdmi_vic vesa_timing)
 	}
 }
 
+/* Store a VESA DTD resolved against the common timing table. */
+static void store_vesa_timing(struct rx_cap *prxcap,
+			       const struct tx_timing *timing)
+{
+	int i;
+
+	if (!prxcap || !timing || timing->vic < HDMITX_VESA_OFFSET)
+		return;
+
+	for (i = 0; i < prxcap->dtd_vesa_timing_count; i++) {
+		if (prxcap->dtd_vesa_timing[i].vic == timing->vic ||
+		    meson_tx_mode_compare(&prxcap->dtd_vesa_timing[i], timing))
+			return;
+	}
+
+	if (i >= MAX_DTD_COUNT)
+		return;
+
+	prxcap->dtd_vesa_timing[i] = *timing;
+	prxcap->dtd_vesa_timing_count++;
+}
+
 static void store_cea_idx(struct rx_video_cap *video_cap, enum hdmi_vic vic)
 {
 	int i;
@@ -2270,7 +2292,7 @@ next:
 		if (t->vic < HDMITX_VESA_OFFSET)
 			store_cea_idx(&prxcap->video_cap, t->vic);
 		else
-			store_vesa_idx(prxcap, t->vic);
+			store_vesa_timing(prxcap, timing);
 	} else {
 		dump_dtd_info(t);
 	}
@@ -2354,7 +2376,7 @@ static void edid_descriptor_pmt(struct rx_cap *prxcap,
 		pr_debug("hdmitx: get PMT vic: %d\n", timing->vic);
 	}
 	if (timing && timing->vic >= HDMITX_VESA_OFFSET)
-		store_vesa_idx(prxcap, timing->vic);
+		store_vesa_timing(prxcap, timing);
 }
 
 static void edid_descriptor_pmt2(struct rx_cap *prxcap,
@@ -2374,7 +2396,7 @@ static void edid_descriptor_pmt2(struct rx_cap *prxcap,
 
 	timing = meson_tx_mode_match_vesa_timing(t);
 	if (timing && timing->vic >= HDMITX_VESA_OFFSET)
-		store_vesa_idx(prxcap, timing->vic);
+		store_vesa_timing(prxcap, timing);
 }
 
 static void edid_cvt_timing_3bytes(struct rx_cap *prxcap,
@@ -2748,6 +2770,7 @@ int meson_tx_edid_parse(struct rx_cap *prxcap, u8 *edid_buf, u8 edid_parse_mask)
 		 */
 		if (prxcap->video_cap.vic_count == 0 &&
 			prxcap->vesa_timing_count == 0 &&
+			prxcap->dtd_vesa_timing_count == 0 &&
 			prxcap->disp_id_cap.timing_count == 0) {
 			prxcap->vesa_timing_count = 1;
 			prxcap->vesa_timing[0] = HDMI_1_640x480p60_4x3;

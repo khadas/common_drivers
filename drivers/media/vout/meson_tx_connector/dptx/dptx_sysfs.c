@@ -195,6 +195,7 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 				__func__);
 			return count;
 		}
+		tx_dev->forced_edid = 1;
 		dptx_load_rx_cap_raw(tx_comm, token);
 		meson_tx_clear_rx_cap(&tx_comm->base.rxcap);
 		tx_comm->base.rxcap.edid_parsing = meson_tx_edid_check_valid(&tx_comm->base.rxcap,

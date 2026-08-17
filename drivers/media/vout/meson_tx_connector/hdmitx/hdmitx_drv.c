@@ -886,7 +886,7 @@ static int amhdmitx_probe(struct platform_device *pdev)
 	/* init power_uevent state */
 	hdmitx_set_uevent(tx_comm, TX_HDCPPWR_EVENT, HDMI_WAKEUP);
 	/* reset EDID/vinfo */
-	if (!tx_comm->forced_edid) {
+	if (!tx_comm->base.forced_edid) {
 		meson_tx_edid_buffer_clear(tx_dev->edid_buf, sizeof(tx_dev->edid_buf));
 		meson_tx_clear_rx_cap(&tx_dev->rxcap);
 	}

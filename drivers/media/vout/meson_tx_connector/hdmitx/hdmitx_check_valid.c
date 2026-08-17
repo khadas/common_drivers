@@ -19,10 +19,10 @@ int hdmitx_common_validate_vic(struct hdmitx_common *tx_comm, u32 vic)
 	/* filter 1080p max size. */
 	if (tx_comm->res_1080p) {
 		/*
-		 * if the vic equals to HDMI_0_UNKNOWN or VESA,
+		 * if the vic equals to HDMI_0_UNKNOWN,
 		 * then create it as over limited
 		 */
-		if (vic == HDMI_0_UNKNOWN || vic >= HDMITX_VESA_OFFSET)
+		if (vic == HDMI_0_UNKNOWN)
 			return -ERANGE;
 		/*
 		 * check the resolution is over 1920x1080 or not

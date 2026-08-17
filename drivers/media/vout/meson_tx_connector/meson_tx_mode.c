@@ -373,7 +373,7 @@ static const struct tx_timing vesa_modes[] = {
 	{HDMIV_13_1366x768p60hz, "1366x768p60hzV", NULL, 1, 47712, 59790, 85500,
 		1792, 426, 70, 143, 213, 1366, 798, 30, 3, 3, 24, 768, 1, 1, 1, 16, 9},
 	{HDMIV_14_1400x1050p60hz, "1400x1050p60hzV", NULL, 1, 65317, 59978, 121750,
-		1862, 464, 88, 144, 232, 1400, 1089, 39, 3, 4, 32, 1050, 1, 1, 1, 4, 3},
+		1864, 464, 88, 144, 232, 1400, 1089, 39, 3, 4, 32, 1050, 1, 1, 1, 4, 3},
 	{HDMIV_15_1440x900p60hz, "1440x900p60hzV", NULL, 1, 55935, 59887, 106500,
 		1904, 464, 80, 152, 232, 1440, 934, 34, 3, 6, 25, 900, 1, 1, 1, 8, 5},
 	{HDMIV_16_1440x2560p60hz, "1440x2560p60hzV", NULL, 1, 155760, 59999, 244850,
@@ -475,9 +475,11 @@ const struct tx_timing *meson_tx_mode_match_dtd_timing(struct dtd *t)
 		t->v_active = t->v_active * 2;
 
 	while (1) {
-		timing = meson_tx_mode_index_to_timing(i);
+		timing = meson_tx_mode_index_to_timing(i++);
 		if (!timing)
 			break;
+		if (timing->vic == HDMI_1_640x480p60_4x3)
+			continue;
 
 		if ((abs(timing->pixel_freq / 10 - t->pixel_clock) <=
 			(t->pixel_clock + 1000) / 1000) &&
@@ -490,15 +492,14 @@ const struct tx_timing *meson_tx_mode_match_dtd_timing(struct dtd *t)
 		    t->v_sync_offset == timing->v_front &&
 		    t->v_sync == timing->v_sync)
 			return timing;
-
-		i++;
 	}
 
 	return INVALID_HDMI_TIMING;
 }
 
 /* check if timing t1 match with the given timing t2 */
-bool meson_tx_mode_compare(struct tx_timing *t1, struct tx_timing *t2)
+bool meson_tx_mode_compare(const struct tx_timing *t1,
+			   const struct tx_timing *t2)
 {
 	bool ret = false;
 
@@ -532,15 +533,15 @@ const struct tx_timing *meson_tx_match_detail_timing(struct tx_timing *t)
 		return NULL;
 
 	while (1) {
-		timing = meson_tx_mode_index_to_timing(i);
+		timing = meson_tx_mode_index_to_timing(i++);
 		if (!timing)
 			break;
+		if (timing->vic == HDMI_1_640x480p60_4x3)
+			continue;
 
 		/* pixel freq difference threshold 1Mhz */
-		if (meson_tx_mode_compare(t, (struct tx_timing *)timing))
+		if (meson_tx_mode_compare(t, timing))
 			return timing;
-
-		i++;
 	}
 
 	return NULL;
@@ -619,11 +620,11 @@ const struct tx_timing *meson_tx_mode_match_timing_name(const char *name)
 			break;
 
 		/* check sname first */
-		if (timing->sname && !strncmp(timing->sname, name, strlen(timing->sname)))
+		if (timing->sname && !strcasecmp(timing->sname, name))
 			return timing;
 
 		/* check full name first */
-		if (!strncmp(timing->name, name, strlen(timing->name)))
+		if (timing->name && !strcasecmp(timing->name, name))
 			return timing;
 
 		i++;

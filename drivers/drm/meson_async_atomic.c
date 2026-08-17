@@ -524,8 +524,13 @@ static int meson_atomic_helper_async_check(struct drm_device *dev,
 		return -EINVAL;
 	}
 
+	/*
+	 * On the first frame, old crtc may be NULL. Allow the video
+	 * plane to attach to a CRTC without falling back to the sync flow.
+	 */
 	if (!new_plane_state->crtc ||
-	    old_plane_state->crtc != new_plane_state->crtc) {
+		(old_plane_state->crtc != new_plane_state->crtc &&
+		(old_plane_state->crtc || strncmp(plane->name, "vid", 3)))) {
 		drm_dbg_atomic(dev,
 			       "[PLANE:%d:%s] async update cannot change CRTC\n",
 			       plane->base.id, plane->name);
@@ -585,8 +590,13 @@ static int meson_atomic_helper_multi_async_check(struct drm_device *dev,
 	}
 
 	for_each_oldnew_plane_in_state(state, plane, old_plane_state, new_plane_state, i) {
+		/*
+		 * On the first frame, old crtc may be NULL. Allow the video
+		 * plane to attach to a CRTC without falling back to the sync flow.
+		 */
 		if (!new_plane_state->crtc ||
-			old_plane_state->crtc != new_plane_state->crtc) {
+			(old_plane_state->crtc != new_plane_state->crtc &&
+			(old_plane_state->crtc || strncmp(plane->name, "vid", 3)))) {
 			drm_dbg_atomic(dev,
 					"[PLANE:%d:%s] async update cannot change CRTC\n",
 					plane->base.id, plane->name);

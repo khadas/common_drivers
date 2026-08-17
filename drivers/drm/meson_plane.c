@@ -2736,6 +2736,15 @@ void meson_video_plane_async_update(struct drm_plane *plane,
 	plane->state->crtc_w = new_state->crtc_w;
 	plane->state->crtc_h = new_state->crtc_h;
 	plane->state->zpos = new_state->zpos;
+	/*
+	 * The first video frame may attach the plane to a CRTC through
+	 * the async flow. Keep the current DRM state consistent because
+	 * async commit does not perform a full state swap.
+	 */
+	if (!old_plane_state->crtc && new_state->crtc) {
+		plane->state->crtc = new_state->crtc;
+		new_state->crtc->state->plane_mask |= drm_plane_mask(plane);
+	}
 	swap(plane->state->fb, new_state->fb);
 
 	for_each_oldnew_private_obj_in_state(state, obj, old_obj_state, new_obj_state, i) {

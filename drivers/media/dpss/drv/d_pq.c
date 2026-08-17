@@ -231,7 +231,7 @@ void pq_update_ro_dae(u32 buf_id, u8 ch)
 		return;
 
 	if (!dinr_pq_data[ch].dae_ro_buffer) {
-		DBG_ERR("dae_ro_buffer is null!\n");
+		dbg_i1("dae_ro_buffer is null!\n");
 		return;
 	}
 
@@ -254,7 +254,7 @@ void pq_update_ro_dae_pd(u32 buf_id, u8 ch)
 		return;
 
 	if (!dinr_pq_data[ch].dae_ro_pd_buffer) {
-		DBG_ERR("dae_ro_pd_buffer is null!\n");
+		dbg_i1("dae_ro_pd_buffer is null!\n");
 		return;
 	}
 
@@ -274,7 +274,7 @@ void pq_update_ro_dpe(u32 buf_id, u8 ch)
 		return;
 
 	if (!dinr_pq_data[ch].dpe_ro_buffer) {
-		DBG_ERR("dpe_ro_buffer is null!\n");
+		dbg_i1("dpe_ro_buffer is null!\n");
 		return;
 	}
 
@@ -293,7 +293,7 @@ void pq_update_ro_dblk_h(u32 buf_id, u8 ch)
 		return;
 
 	if (!dinr_pq_data[ch].dblk_h_ro_buffer) {
-		DBG_ERR("dblk_h_ro_buffer is null!\n");
+		dbg_i1("dblk_h_ro_buffer is null!\n");
 		return;
 	}
 
@@ -312,7 +312,7 @@ void pq_update_ro_dblk_v(u32 buf_id, u8 ch)
 		return;
 
 	if (!dinr_pq_data[ch].dblk_v_ro_buffer) {
-		DBG_ERR("dblk_v_ro_buffer is null!\n");
+		dbg_i1("dblk_v_ro_buffer is null!\n");
 		return;
 	}
 
@@ -328,7 +328,7 @@ void pq_update_ro_dblk_v(u32 buf_id, u8 ch)
 void pq_update_ro_me(u32 buf_id, u8 ch)
 {
 	if (!dinr_pq_data[ch].me_ro_buffer) {
-		DBG_ERR("me_ro_buffer is null!\n");
+		dbg_i1("me_ro_buffer is null!\n");
 		return;
 	}
 	if (dpss_bypass_ko)
@@ -345,7 +345,7 @@ void pq_update_ro_me(u32 buf_id, u8 ch)
 void pq_update_ro_input(u32 buf_id, u8 ch)
 {
 	if (!dinr_pq_data[ch].input_ro_buffer) {
-		DBG_ERR("input_ro_buffer is null!\n");
+		dbg_i1("input_ro_buffer is null!\n");
 		return;
 	}
 	if (dpss_bypass_ko)
@@ -415,6 +415,11 @@ void pq_int(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs)
 	int ch = pch->c.ch;
 	struct di_parm_s *de_devp = dpss_pq_data(ch);
 
+	if (!de_devp) {
+		DBG_ERR("de_devp NULL\n");
+		return;
+	}
+
 	memset((void *)(&dinr_pq_data[ch]), 0, sizeof(dinr_pq_data[0]));
 
 	de_devp->frame_index = vfs->index_disp;
@@ -441,6 +446,16 @@ void pq_int(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs)
 		de_devp->bitdepth = 2;
 	else
 		de_devp->bitdepth = 0;
+
+	if (!pch->c.vaddr_ro1 || !pch->c.vaddr_ro2 ||
+		!pch->c.vaddr_ro3 || !pch->c.vaddr_ro4) {
+		DBG_ERR("map fail, vaddr_null\n");
+		de_devp->vaddr_null = true;
+		return;
+	}
+
+	de_devp->vaddr_null = false;
+
 	de_devp->vaddr_ro1 = pch->c.vaddr_ro1;
 	de_devp->vaddr_ro2 = pch->c.vaddr_ro2;
 	de_devp->vaddr_ro3 = pch->c.vaddr_ro3;

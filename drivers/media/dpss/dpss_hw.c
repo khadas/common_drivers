@@ -3113,6 +3113,12 @@ void irq_dpe1(void)
 		DBG_ERR("not act 1\n");
 		return;
 	}
+
+	if (!de_devp) {
+		DBG_ERR("de_devp NULL\n");
+		return;
+	}
+
 #ifdef FUNC_EN_PQ
 	if (dpss_dpe_nr_frm_cnt < 2) {
 		ro_index = 0;

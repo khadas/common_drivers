@@ -53,6 +53,7 @@
 #include "vpp_regs_s5.h"
 #include "video_common.h"
 #include "video_safa_reg.h"
+#include "video_func.h"
 
 #define MAX_NONLINEAR_FACTOR    0x40
 #define MAX_NONLINEAR_T_FACTOR    100
@@ -818,6 +819,9 @@ static unsigned int aisr_debug_flag;
 static unsigned int frc_link_ratio = FRC_LINK_RATIO;
 #endif
 #endif
+
+int notify_buf_scale_debug;
+
 static bool is_video_output_4k120hz(int freq_ratio,
 	const struct vinfo_s *vinfo,
 	u32 slice_num,
@@ -828,6 +832,39 @@ static bool is_video_output_4k120hz(int freq_ratio,
 		freq_ratio >= 2 &&
 		slice_num == 1 &&
 		!pi_enable)
+		return true;
+	else
+		return false;
+}
+
+/* greater or equal 4k2k120hz output */
+int is_ge_4k2k120hz_output(const struct vinfo_s *vinfo)
+{
+	if (vinfo->width >= 3840 && vinfo->height >= 2160 &&
+		(vinfo->brr_duration >= 120 ||
+		 (vinfo->sync_duration_num / vinfo->sync_duration_den) > 115))
+		return true;
+	else
+		return false;
+}
+
+/* greater or equal 4k1k240hz output */
+int is_ge_4k1k240hz_output(const struct vinfo_s *vinfo)
+{
+	if (vinfo->width >= 3840 && vinfo->height >= 1080 &&
+		(vinfo->brr_duration >= 240 ||
+		 (vinfo->sync_duration_num / vinfo->sync_duration_den) > 237))
+		return true;
+	else
+		return false;
+}
+
+/* greater or equal 4k1k288hz output */
+int is_ge_4k1k288hz_output(const struct vinfo_s *vinfo)
+{
+	if (vinfo->width >= 3840 && vinfo->height >= 1080 &&
+		(vinfo->brr_duration >= 288 ||
+		 (vinfo->sync_duration_num / vinfo->sync_duration_den) > 285))
 		return true;
 	else
 		return false;
@@ -1130,19 +1167,136 @@ static inline int round_div(u32 a, u32 x, u32 div)
 	return (a * x + div / 2) / div;
 }
 
+bool vpp_notify_vdin_buf_scale_en(void)
+{
+	bool ret = false;
+
 #ifndef CONFIG_AMLOGIC_ZAPPER_CUT
-static bool set_gamemode_dw_policy(struct video_layer_s *layer,
+	if (video_is_meson_t6x_cpu())
+		ret = true;
+#endif
+	return ret;
+}
+
+u32 calc_notify_buf_scale_down(struct vframe_s *vf, struct video_layer_s *layer,
+			      const struct vinfo_s *vinfo,
+			      struct tvin_to_vpp_info_s *vdin_info)
+{
+	u32 y_start, y_end, limit_h = 0;
+	u32 input_w, input_h_org, input_h, output_h, input_scale_w = 0, input_scale_h = 0;
+	struct vpp_frame_par_s *frame_par;
+	bool changed = false;
+
+	if (notify_buf_scale_debug == 0xff)
+		return 0;
+	if (!vpp_notify_vdin_buf_scale_en() || !vdin_info)
+		return 0;
+
+	if (layer && layer->layer_id == 0 && vinfo && vf &&
+	    (vf->type & VIDTYPE_COMPRESS) &&
+	    /*!(vf->type_ext & VIDTYPE_EXT_AFRC_COMPRESS) &&*/
+	    (vf->type & VIDTYPE_VIU_444 || vf->type & VIDTYPE_RGB_444 ||
+	     vf->type & VIDTYPE_VIU_422)) {
+		frame_par = layer->next_frame_par;
+		if (vf->source_type != VFRAME_SOURCE_TYPE_HDMI || !frame_par)
+			return 0;
+		y_start = frame_par->VPP_vsc_startp;
+		if (vinfo->height != vinfo->field_height)
+			y_end = (frame_par->VPP_vsc_endp << 1) + 1;
+		else
+			y_end = frame_par->VPP_vsc_endp;
+
+		input_w = vdin_info->width_org;
+		input_h_org = vdin_info->height_org;
+		input_h = input_h_org;
+		if (vinfo->ufr_mode && input_h > vinfo->height)
+			input_h = vinfo->height;
+		output_h = y_end - y_start + 1;
+		/* default w h */
+		input_scale_h = input_h;
+		input_scale_w = input_w;
+		/*if (frame_par->nocomp)
+		 *	return input_scale_h;
+		 */
+		/* output>=4k2k@120hz */
+		if (is_ge_4k2k120hz_output(vinfo)) {
+			limit_h = 1950;
+			/* only for 4k2k120hz output */
+			if (vinfo->brr_duration == 120 ||
+			    ((vinfo->sync_duration_num / vinfo->sync_duration_den) > 115 &&
+			    (vinfo->sync_duration_num / vinfo->sync_duration_den) < 125)) {
+				/* input>=3840*1600*0.9, include 3840*2160(16:9) 3840*1600(21:9) */
+				if (output_h < limit_h &&
+				    input_w * input_h >= 3840 * 1600 * 9 / 10) {
+					input_scale_h = 1440;
+					changed = true;
+				}
+				limit_h = 1460;
+			}
+			/* input>=3840*1600*0.9, include 3840*2160(16:9) 3840*1600(21:9) */
+			if (output_h < limit_h && input_w * input_h >= 3840 * 1600 * 9 / 10) {
+				input_scale_h = 1080;
+				changed = true;
+			}
+			/* input>=3840*1080*0.9(32:9) */
+			if (output_h < 1002 && input_w * input_h >= 3840 * 1080 * 9 / 10) {
+				input_scale_h = 860;
+				changed = true;
+			}
+		/* output>=4k1k@288hz  input>=2560*1080*0.9 */
+		} else if (is_ge_4k1k288hz_output(vinfo)) {
+			if (output_h < 900 && input_w * input_h >= 2560 * 1080 * 9 / 10) {
+				input_scale_h = 720;
+				changed = true;
+			}
+		/* output>=4k1k@240hz  input>=3840*1080*0.9 */
+		} else if (is_ge_4k1k240hz_output(vinfo)) {
+			if (output_h < 980 && input_w * input_h >= 3840 * 1080 * 9 / 10) {
+				input_scale_h = 720;
+				changed = true;
+			}
+			if (output_h < 700 && input_w * input_h >= 2560 * 1080 * 9 / 10) {
+				input_scale_h = 720;
+				changed = true;
+			}
+		}
+		if (changed && input_h) {
+			input_scale_w = (input_scale_h * input_w << 8) / input_h;
+			input_scale_w = input_scale_w >> 8;
+			input_scale_w = input_scale_w & ~63; // 64 align
+
+			if (super_debug)
+				pr_info("notify_buf_scale_down, org(%dx%d) in(%dx%d)->(%dx%d)\n",
+					input_w, input_h_org, input_w, input_h,
+					input_scale_w, input_scale_h);
+		}
+	}
+
+	if (notify_buf_scale_debug) {
+		input_scale_w = notify_buf_scale_debug >> 16;
+		input_scale_h = notify_buf_scale_debug & 0xffff;
+	}
+
+	return ((input_scale_w & 0xffff) << 16) | (input_scale_h & 0xffff);
+}
+
+#ifndef CONFIG_AMLOGIC_ZAPPER_CUT
+static bool set_444_dw_policy(struct video_layer_s *layer,
 	struct vframe_s *vf,
 	struct vpp_frame_par_s *cur_frame_par,
 	const struct vinfo_s *vinfo)
 {
 	bool ret = false;
+#ifdef CONFIG_AMLOGIC_MEDIA_VIN
+	u32 scale_down_wh = 0;
+#endif
 
 	if (video_is_meson_t6x_cpu()) {
 		u32 src_width = 0;
 		u32 src_height = 0;
 		u32 sync_duration_num = 60;
-		#define SMALL_WINDOW_HEITHT  892
+		u32 limit_h = 720;
+		#define SMALL_WINDOW_HEITHT  860
 
 		if (vf->type & VIDTYPE_COMPRESS) {
 			src_width = vf->compWidth;
@@ -1154,44 +1308,66 @@ static bool set_gamemode_dw_policy(struct video_layer_s *layer,
 			else
 				sync_duration_num = vinfo->sync_duration_num;
 		}
+		if (vinfo && vinfo->ufr_mode)
+			limit_h >>= 1;
 
+		//Case 1: If the window is smaller than the threshold, switch to DW.
 		//game && 4k2k120hz output && 4k afbc input && > 60hz, enable vpu sideband
 		//duration = 1600 60hz, duration = 800 120hz
-		if ((vf->flag & VFRAME_FLAG_GAME_MODE) &&
-#ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT_DOLBYVISION
-			is_amdv_on() &&
-#endif
+		if ((vf->type & VIDTYPE_VIU_444 || vf->type & VIDTYPE_RGB_444) &&
 			vinfo && (vinfo->width > 1920 && vinfo->height >= 1080 &&
+			(vinfo->brr_duration >= 120 ||
 			(sync_duration_num /
-			vinfo->sync_duration_den >= 120)) &&
-			(src_width >= 3840 && src_height >= 2160) &&
+			vinfo->sync_duration_den >= 120))) &&
+			(/*src_width >= 1280 && */src_height >= limit_h) &&
 			cur_frame_par->vscale_skip_count >= 1 &&
 			!cur_frame_par->nocomp) {
 			u32 height_out = 0, height_out_max = SMALL_WINDOW_HEITHT;
 
 			//dlg mode
-			if (vinfo->width == 3840 && vinfo->height == 1080 &&
-				((vinfo->sync_duration_num / vinfo->sync_duration_den) >= 120))
+			if (vinfo->ufr_mode)
 				height_out_max = SMALL_WINDOW_HEITHT >> 1;
 			height_out = cur_frame_par->VPP_vsc_endp -
 				cur_frame_par->VPP_vsc_startp + 1;
 
-			if (height_out <= height_out_max) {
+			if (height_out < height_out_max) {
 				ret = true;
 				if (super_debug)
-					pr_info("game mode hit force_dw=%d, height_out=%d, height_out_max=%d\n",
+					pr_info("444 mode hit force_dw=%d, height_out=%d, height_out_max=%d\n",
 						ret,
 						height_out, height_out_max);
 			}
 		}
+
+#ifdef CONFIG_AMLOGIC_MEDIA_VIN
+		//Case 2: Notify VDIN to downscale the buffer and temporarily switch to DW.
+		scale_down_wh = calc_notify_buf_scale_down(vf, layer, vinfo, &g_tvin_info);
+		if (scale_down_wh > 0) {
+			int w, h, need_notify = 0, delta = 16;
+
+			w = scale_down_wh >> 16;
+			h = scale_down_wh & 0xffff;
+			if (h > (vf->compHeight - delta) && h < (vf->compHeight + delta))
+				need_notify = 0;
+			else
+				need_notify = 1;
+			if (need_notify) {
+				vpp_notify_buf_scale_down = scale_down_wh;
+				video_notify_flag |= VIDEO_NOTIFY_BUF_SCALE_DOWN;
+				ret = true;
+			}
+		}
+#endif
 	}
+
 	return ret;
 }
 #endif
 
 static void ratio_adjust_for_high_freq(const struct vinfo_s *vinfo,
 			int *min_ratio_1000, u64 *cur_vpp_speed_factor,
-			s32 height_in, s32 width_in, s32 height_out, s32 width_out)
+			s32 height_in, s32 width_in, s32 height_out, s32 width_out,
+			struct vframe_s *vf)
 {
 	if (is_meson_s6_cpu()) {
 		/* 4k input, 4k60hz output */
@@ -1234,163 +1410,130 @@ static void ratio_adjust_for_high_freq(const struct vinfo_s *vinfo,
 
 	if (is_meson_t6x_cpu()) {
 		if (is_4k1k360hz_out(vinfo)) {
-			*min_ratio_1000 = round_div(min_skip_ratio, 1648, 1250);
+			/* 3840x1080 */
+			*min_ratio_1000 = round_div(min_skip_ratio, 1611, 1250);
 			*cur_vpp_speed_factor =
-				div_u64((u64)vpp_speed_factor * 0xd6, 0x110);
-
-			/* 1440p input and 4k1k 360hz output, vskip = 1 */
-			if (width_in <= 2560 && height_in <= 720) {
+				div_u64((u64)vpp_speed_factor * 0x111, 0x110);
+			/* 2560x1080 */
+			if (width_in <= 2560 && height_in <= 1080) {
 				if (width_out <= 2560) {
-					*min_ratio_1000 = round_div(min_skip_ratio, 2222, 1250);
+					*min_ratio_1000 = round_div(min_skip_ratio, 1818, 1250);
 					*cur_vpp_speed_factor =
-						div_u64((u64)vpp_speed_factor * 0x11a, 0x110);
+						div_u64((u64)vpp_speed_factor * 0x157, 0x110);
 				} else {
-					*min_ratio_1000 = round_div(min_skip_ratio, 1602, 1250);
+					*min_ratio_1000 = round_div(min_skip_ratio, 1611, 1250);
 					*cur_vpp_speed_factor =
-						div_u64((u64)vpp_speed_factor * 0x187, 0x110);
+						div_u64((u64)vpp_speed_factor * 0x183, 0x110);
 				}
 			}
-			/* 1080p input and 4k1k 360hz output, vskip = 0 */
+			/* 1920x1080 */
 			if (width_in <= 1920 && height_in <= 1080) {
-				if (width_out <= 2560) {
-					*min_ratio_1000 = round_div(min_skip_ratio, 2575, 1250);
-					*cur_vpp_speed_factor =
-						div_u64((u64)vpp_speed_factor * 0x143, 0x110);
-				} else {
-					*min_ratio_1000 = round_div(min_skip_ratio, 1678, 1250);
-					*cur_vpp_speed_factor =
-						div_u64((u64)vpp_speed_factor * 0x1f0, 0x110);
-				}
-			}
-		} else if (is_4k1k340hz_out(vinfo)) {
-			*min_ratio_1000 = round_div(min_skip_ratio, 1638, 1250);
-			*cur_vpp_speed_factor =
-				div_u64((u64)vpp_speed_factor * 0xd6, 0x110);
-
-			/* 1440p input and 4k1k 340hz output, vskip = 1 */
-			if (width_in <= 2560 && height_in <= 720) {
-				if (width_out <= 2560) {
-					*min_ratio_1000 = round_div(min_skip_ratio, 2337, 1250);
-					*cur_vpp_speed_factor =
-						div_u64((u64)vpp_speed_factor * 0x119, 0x110);
-				} else {
-					*min_ratio_1000 = round_div(min_skip_ratio, 1714, 1250);
-					*cur_vpp_speed_factor =
-						div_u64((u64)vpp_speed_factor * 0x180, 0x110);
-				}
-			}
-			/* 1080p input and 4k1k 340hz output, vskip = 0 */
-			if (width_in <= 1920 && height_in <= 1080) {
-				if (width_out <= 2560) {
-					*min_ratio_1000 = round_div(min_skip_ratio, 2755, 1250);
-					*cur_vpp_speed_factor =
-						div_u64((u64)vpp_speed_factor * 0x13e, 0x110);
-				} else {
-					*min_ratio_1000 = round_div(min_skip_ratio, 1847, 1250);
-					*cur_vpp_speed_factor =
-						div_u64((u64)vpp_speed_factor * 0x1db, 0x110);
-				}
-			}
-		} else if (is_4k1k330hz_out(vinfo) || is_4k1k300hz_out(vinfo)) {
-			*min_ratio_1000 = round_div(min_skip_ratio, 1685, 1250);
-			*cur_vpp_speed_factor =
-				div_u64((u64)vpp_speed_factor * 0xd6, 0x110);
-
-			/* 1440p input and 4k1k 330hz output, vskip = 1 */
-			if (width_in <= 2560 && height_in <= 720) {
-				if (width_out <= 2560) {
-					*min_ratio_1000 = round_div(min_skip_ratio, 2410, 1250);
-					*cur_vpp_speed_factor =
-						div_u64((u64)vpp_speed_factor * 0x119, 0x110);
-				} else {
-					*min_ratio_1000 = round_div(min_skip_ratio, 1785, 1250);
-					*cur_vpp_speed_factor =
-						div_u64((u64)vpp_speed_factor * 0x17c, 0x110);
-				}
-			}
-			/* 1080p input and 4k1k 330hz output, vskip = 0 */
-			if (width_in <= 1920 && height_in <= 1080) {
-				if (width_out <= 2560) {
-					*min_ratio_1000 = round_div(min_skip_ratio, 2918, 1250);
-					*cur_vpp_speed_factor =
-						div_u64((u64)vpp_speed_factor * 0x136, 0x110);
-				} else {
-					*min_ratio_1000 = round_div(min_skip_ratio, 1944, 1250);
-					*cur_vpp_speed_factor =
-						div_u64((u64)vpp_speed_factor * 0x1d1, 0x110);
-				}
-			}
-		} else if (is_4k1k288hz_out(vinfo)) {
-			*min_ratio_1000 = round_div(min_skip_ratio, 1830, 1250);
-			*cur_vpp_speed_factor =
-				div_u64((u64)vpp_speed_factor * 0xd9, 0x110);
-			/* 1440p input and 4k1k 288hz output */
-			if (width_in <= 2560 && height_in <= 1440) {
-				*min_ratio_1000 = round_div(min_skip_ratio, 2035, 1250);
+				*min_ratio_1000 = round_div(min_skip_ratio, 1580, 1250);
 				*cur_vpp_speed_factor =
-					div_u64((u64)vpp_speed_factor * 0x16b, 0x110);
-			}
-
-			/* 1440p input and 4k1k 288hz output, vskip = 1 */
-			if (width_in <= 2560 && height_in <= 720) {
-				if (width_out <= 2560) {
-					*min_ratio_1000 =
-						round_div(min_skip_ratio, 2621, 1250);
+					div_u64((u64)vpp_speed_factor * 0x20f, 0x110);
+				/* input > 360hz, duration 266 is 360hz */
+				if (vf->duration && vf->duration < 266) {
+					*min_ratio_1000 = round_div(min_skip_ratio, 1646, 1250);
+					if (width_out <= 1920)
+						*min_ratio_1000 =
+							round_div(min_skip_ratio, 1792, 1250);
 					*cur_vpp_speed_factor =
-						div_u64((u64)vpp_speed_factor * 0x11a, 0x110);
-				} else {
-					*min_ratio_1000 =
-						round_div(min_skip_ratio, 2003, 1250);
-					*cur_vpp_speed_factor =
-						div_u64((u64)vpp_speed_factor * 0x171, 0x110);
+						div_u64((u64)vpp_speed_factor * 0x1ad, 0x110);
 				}
 			}
-			/* 1080p input and 4k1k 288hz output, vskip = 0 */
-			if (width_in <= 1920 && height_in <= 1080) {
-				*min_ratio_1000 = round_div(min_skip_ratio, 3347, 1250);
-				*cur_vpp_speed_factor =
-					div_u64((u64)vpp_speed_factor * 0x127, 0x110);
-			}
-		} else if (is_4k1k240hz_out(vinfo)) {
-			*min_ratio_1000 = round_div(min_skip_ratio, 1432, 1250);
+		} else if (is_4k1k340hz_out(vinfo) || is_4k1k330hz_out(vinfo) ||
+			   is_4k1k300hz_out(vinfo)) {
+			/* 3840x1080 */
+			*min_ratio_1000 = round_div(min_skip_ratio, 1608, 1250);
 			*cur_vpp_speed_factor =
 				div_u64((u64)vpp_speed_factor * 0x110, 0x110);
-			/* 1440p input and 4k1k 240hz output */
-			if (width_in <= 2560 && height_in <= 1440) {
-				*min_ratio_1000 = round_div(min_skip_ratio, 1708, 1250);
-				*cur_vpp_speed_factor =
-					div_u64((u64)vpp_speed_factor * 0x15A, 0x110);
+			/* 2560x1080 */
+			if (width_in <= 2560 && height_in <= 1080) {
+				if (width_out <= 2560) {
+					*min_ratio_1000 = round_div(min_skip_ratio, 1926, 1250);
+					*cur_vpp_speed_factor =
+						div_u64((u64)vpp_speed_factor * 0x156, 0x110);
+				} else {
+					*min_ratio_1000 = round_div(min_skip_ratio, 1736, 1250);
+					*cur_vpp_speed_factor =
+						div_u64((u64)vpp_speed_factor * 0x17b, 0x110);
+				}
 			}
-			/* 1080p input and 4k1k 240hz output, vskip = 0 */
+			/* 1920x1080 */
 			if (width_in <= 1920 && height_in <= 1080) {
-				*min_ratio_1000 = round_div(min_skip_ratio, 2565, 1250);
+				*min_ratio_1000 = round_div(min_skip_ratio, 1639, 1250);
+				if (is_4k1k300hz_out(vinfo))
+					*min_ratio_1000 = round_div(min_skip_ratio, 1666, 1250);
 				*cur_vpp_speed_factor =
-					div_u64((u64)vpp_speed_factor * 0x134, 0x110);
+					div_u64((u64)vpp_speed_factor * 0x217, 0x110);
+			}
+		} else if (is_4k1k288hz_out(vinfo)) {
+			/* 3840x1080 */
+			*min_ratio_1000 = round_div(min_skip_ratio, 1732, 1250);
+			*cur_vpp_speed_factor =
+				div_u64((u64)vpp_speed_factor * 0x11d, 0x110);
+			/* 2560x1080 */
+			if (width_in <= 2560 && height_in <= 1080) {
+				if (width_out <= 2560) {
+					*min_ratio_1000 =
+						round_div(min_skip_ratio, 2310, 1250);
+					*cur_vpp_speed_factor =
+						div_u64((u64)vpp_speed_factor * 0x140, 0x110);
+				} else {
+					*min_ratio_1000 =
+						round_div(min_skip_ratio, 2007, 1250);
+					*cur_vpp_speed_factor =
+						div_u64((u64)vpp_speed_factor * 0x170, 0x110);
+				}
+			}
+			/* 1920x1080 */
+			if (width_in <= 1920 && height_in <= 1080) {
+				*min_ratio_1000 = round_div(min_skip_ratio, 1816, 1250);
+				*cur_vpp_speed_factor =
+					div_u64((u64)vpp_speed_factor * 0x21f, 0x110);
+			}
+		} else if (is_4k1k240hz_out(vinfo)) {
+			/* 3840x1080 */
+			*min_ratio_1000 = round_div(min_skip_ratio, 1400, 1250);
+			*cur_vpp_speed_factor =
+				div_u64((u64)vpp_speed_factor * 0x11a, 0x110);
+			/* 2560x1080 */
+			if (width_in <= 2560 && height_in <= 1080) {
+				*min_ratio_1000 =
+					round_div(min_skip_ratio, 1574, 1250);
+				*cur_vpp_speed_factor =
+					div_u64((u64)vpp_speed_factor * 0x178, 0x110);
+			}
+			/* 1920x1080 */
+			if (width_in <= 1920 && height_in <= 1080) {
+				*min_ratio_1000 = round_div(min_skip_ratio, 1436, 1250);
+				*cur_vpp_speed_factor =
+					div_u64((u64)vpp_speed_factor * 0x226, 0x110);
 			}
 		} else if (is_4k1k180hz_out(vinfo)) {
-			*min_ratio_1000 = round_div(min_skip_ratio, 2273, 1250);
+			*min_ratio_1000 = round_div(min_skip_ratio, 2232, 1250);
 			*cur_vpp_speed_factor =
-				div_u64((u64)vpp_speed_factor * 0xd2, 0x110);
+				div_u64((u64)vpp_speed_factor * 0x10b, 0x110);
 		} else if (is_4k1k170hz_out(vinfo)) {
-			*min_ratio_1000 = round_div(min_skip_ratio, 2226, 1250);
+			*min_ratio_1000 = round_div(min_skip_ratio, 2186, 1250);
 			*cur_vpp_speed_factor =
-				div_u64((u64)vpp_speed_factor * 0xd2, 0x110);
+				div_u64((u64)vpp_speed_factor * 0x10b, 0x110);
 		} else if (is_4k1k165hz_out(vinfo) || is_4k1k150hz_out(vinfo)) {
-			*min_ratio_1000 = round_div(min_skip_ratio, 2294, 1250);
+			*min_ratio_1000 = round_div(min_skip_ratio, 2187, 1250);
 			*cur_vpp_speed_factor =
-				div_u64((u64)vpp_speed_factor * 0xd3, 0x110);
+				div_u64((u64)vpp_speed_factor * 0x10d, 0x110);
 		} else if (is_4k1k144hz_out(vinfo)) {
-			*min_ratio_1000 = round_div(min_skip_ratio, 2485, 1250);
+			*min_ratio_1000 = round_div(min_skip_ratio, 2421, 1250);
 			*cur_vpp_speed_factor =
-				div_u64((u64)vpp_speed_factor * 0xd4, 0x110);
+				div_u64((u64)vpp_speed_factor * 0x10f, 0x110);
 		} else if (is_4k1k120hz_out(vinfo)) {
-			*min_ratio_1000 = round_div(min_skip_ratio, 1484, 1250);
+			*min_ratio_1000 = round_div(min_skip_ratio, 1445, 1250);
 			*cur_vpp_speed_factor =
-				div_u64((u64)vpp_speed_factor * 0x109, 0x110);
+				div_u64((u64)vpp_speed_factor * 0x111, 0x110);
 		} else {
-			*min_ratio_1000 = round_div(min_skip_ratio, 2700, 1250);
+			*min_ratio_1000 = round_div(min_skip_ratio, 2494, 1250);
 			*cur_vpp_speed_factor =
-				div_u64((u64)vpp_speed_factor * 0xea, 0x110);
+				div_u64((u64)vpp_speed_factor * 0x13c, 0x110);
 		}
 	}
 
@@ -1752,7 +1895,7 @@ static int vpp_process_speed_check
 			bpp = 2;
 		cur_vpp_speed_factor = vpp_speed_factor;
 		ratio_adjust_for_high_freq(vinfo, &min_ratio_1000,
-			&cur_vpp_speed_factor, height_in, width_in, height_out, width_out);
+			&cur_vpp_speed_factor, height_in, width_in, height_out, width_out, vf);
 
 		if (height_in * bpp * freq_ratio > height_out) {
 			/*
@@ -1821,6 +1964,10 @@ static int vpp_process_speed_check
 				!video_lcevc.vd2_vd1_shared_vf) {
 				u32 cur_bypass_ratio = bypass_ratio;
 
+#ifndef CONFIG_AMLOGIC_ZAPPER_CUT
+				if (video_is_after_meson_t6x_cpu())
+					cur_bypass_ratio = 256; // same as non-422 (below else)
+#endif
 				if (IS_DI_POST(vf->type) &&
 				    IS_DI_PRELINK(vf->di_flag) &&
 				    !(op_flag & OP_HAS_DI_LOCAL)) {
@@ -3215,12 +3362,12 @@ RESTART:
 		}
 		if (new_aspect_ratio) {
 			temp = next_frame_par->VPP_vd_start_lines_ +
-				((temp_height * ratio_y  + (1 << 17)) >> 18);
+				(((u64)temp_height * ratio_y  + (1 << 17)) >> 18);
 			if (temp > next_frame_par->VPP_vd_start_lines_)
 				temp--;
 		} else {
 			temp = next_frame_par->VPP_vd_start_lines_ +
-				(temp_height * ratio_y >> 18);
+				((u64)temp_height * ratio_y >> 18);
 		}
 		next_frame_par->VPP_vd_end_lines_ =
 			(temp <= (h_in - 1)) ? temp : (h_in - 1);
@@ -3454,12 +3601,12 @@ RESTART:
 		}
 		if (new_aspect_ratio) {
 			temp = next_frame_par->VPP_hd_start_lines_ +
-				((temp_width * ratio_x + (1 << 17)) >> 18);
+				(((u64)temp_width * ratio_x + (1 << 17)) >> 18);
 			if (temp > next_frame_par->VPP_hd_start_lines_)
 				temp--;
 		} else {
 			temp = next_frame_par->VPP_hd_start_lines_ +
-				(temp_width * ratio_x >> 18);
+				((u64)temp_width * ratio_x >> 18);
 		}
 		next_frame_par->VPP_hd_end_lines_ =
 			(temp <= (w_in - 1)) ? temp : (w_in - 1);
@@ -3773,7 +3920,7 @@ RESTART:
 				filter->vpp_hsc_start_phase_step);
 	}
 #ifndef CONFIG_AMLOGIC_ZAPPER_CUT
-	if (set_gamemode_dw_policy(&vd_layer[input->layer_id], vf, next_frame_par, vinfo))
+	if (set_444_dw_policy(&vd_layer[input->layer_id], vf, next_frame_par, vinfo))
 		force_dw = true;
 #endif
 	if ((vf->type & VIDTYPE_COMPRESS) &&

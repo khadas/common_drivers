@@ -77,6 +77,7 @@
 #define VIDEO_NOTIFY_PROVIDER_PUT 0x04
 #define VIDEO_NOTIFY_FRAME_WAIT   0x08
 #define VIDEO_NOTIFY_NEED_NO_COMP  0x10
+#define VIDEO_NOTIFY_BUF_SCALE_DOWN  0x20
 
 #define MAX_VD_LAYER 3
 #define COMPOSE_MODE_NONE			0
@@ -1265,6 +1266,8 @@ extern int aisr_demo_win;
 extern u32 crop_select_mode;
 extern int move_base_zoom[2];
 extern int zoom_move_en;
+extern u32 vpp_notify_buf_scale_down;
+extern struct tvin_to_vpp_info_s g_tvin_info;
 
 bool is_crop_from_vf(struct vframe_s *vf);
 bool black_threshold_check(u8 id);
@@ -1433,6 +1436,7 @@ int VSYNC_WR_VIDEO_TABLE_REG_BITS(u32 adr, u32 val, u32 start, u32 len);
 int PRE_VSYNC_WR_VIDEO_TABLE_REG_BITS(u32 adr, u32 val, u32 start, u32 len);
 
 struct vpp_frame_par_s *get_cur_frame_par(struct video_layer_s *layer);
+bool vpp_notify_vdin_buf_scale_en(void);
 void check_present_fence_and_signal(struct vframe_s *vf);
 
 #ifndef CONFIG_AMLOGIC_MEDIA_FRAME_SYNC

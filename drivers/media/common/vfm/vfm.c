@@ -297,6 +297,27 @@ bool vf_check_node(const char *name)
 }
 EXPORT_SYMBOL(vf_check_node);
 
+bool vf_check_node_active(const char *name)
+{
+	int i;
+	int j;
+	bool has_node = false;
+
+	for (i = 0; i < vfm_map_num; i++) {
+		if (vfm_map[i] && vfm_map[i]->active) {
+			for (j = 0; j < vfm_map[i]->vfm_map_size; j++) {
+				if (!strcmp(vfm_map[i]->name[j], name) &&
+				    ((vfm_map[i]->active >> j) & 0x1)) {
+					has_node = true;
+					break;
+				}
+			}
+		}
+	}
+	return has_node;
+}
+EXPORT_SYMBOL(vf_check_node_active);
+
 static char *vf_get_provider_name_inmap(int i, const char *receiver_name)
 {
 	int j;

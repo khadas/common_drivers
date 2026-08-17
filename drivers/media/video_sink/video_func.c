@@ -4688,7 +4688,7 @@ static void do_vd1_swap_frame(u8 layer_id,
 	/* TODO: need check more vd layer, now only vd1 */
 	if (vd_layer[0].dispbuf &&
 		(atomic_read(&vt_unreg_flag) ||
-		tvin_vf_is_keeped(vd_layer[0].dispbuf))) {
+		tvin_vf_is_keeped(vd_layer[0].dispbuf)) && !vpp_notify_vdin_buf_scale_en()) {
 		source_type = vd_layer[0].dispbuf->source_type;
 		/* TODO: change new flag to detect video tunnel path */
 		if (source_type == VFRAME_SOURCE_TYPE_HDMI ||

@@ -518,6 +518,7 @@ int put_di_count;
 int di_release_count;
 u32 display_frame_count;
 u32 vpp_hold_setting_cnt;
+u32 vpp_notify_buf_scale_down;
 bool to_notify_trick_wait;
 u32 vsync_enter_line_max;
 u32 vsync_exit_line_max;
@@ -4605,6 +4606,8 @@ void hdmi_in_delay_maxmin_new(struct vframe_s *vf)
 }
 
 #ifdef CONFIG_AMLOGIC_MEDIA_VIN
+struct tvin_to_vpp_info_s g_tvin_info;
+
 static void hdmi_in_delay_maxmin_new1(struct tvin_to_vpp_info_s *tvin_info)
 {
 	u64 vdin_vsync = 0;
@@ -4750,6 +4753,7 @@ static void hdmi_in_delay_maxmin_new1(struct tvin_to_vpp_info_s *tvin_info)
 
 void vdin_start_notify_vpp(struct tvin_to_vpp_info_s *tvin_info)
 {
+	memcpy(&g_tvin_info, tvin_info, sizeof(g_tvin_info));
 	tvin_delay_mode = 1;
 	if (vf_check_node("videoqueue.0"))
 		hdmi_in_delay_maxmin_new1(tvin_info);
@@ -5510,6 +5514,25 @@ void vsync_notify(void)
 				VFRAME_EVENT_RECEIVER_NEED_NO_COMP,
 				(void *)&vpp_hold_setting_cnt);
 		video_notify_flag &= ~VIDEO_NOTIFY_NEED_NO_COMP;
+	}
+	if (video_notify_flag & VIDEO_NOTIFY_BUF_SCALE_DOWN) {
+		char *provider_name = NULL;
+
+		if (vf_check_node_active("vdin0"))
+			provider_name = "vdin0";
+		else if (vf_check_node_active("dv_vdin"))
+			provider_name = "dv_vdin";
+
+		if (debug_flag & DEBUG_FLAG_BASIC_INFO)
+			pr_info("notify_buf_scale_down flag 0x%x size:%dx%d provider_name:%s\n",
+				video_notify_flag, vpp_notify_buf_scale_down >> 16,
+				vpp_notify_buf_scale_down & 0xffff,
+				provider_name);
+		if (provider_name)
+			vf_notify_provider_by_name(provider_name,
+				VFRAME_EVENT_RECEIVER_BUF_SCALE_DOWN,
+				(void *)&vpp_notify_buf_scale_down);
+		video_notify_flag &= ~VIDEO_NOTIFY_BUF_SCALE_DOWN;
 	}
 #ifdef CONFIG_CLK81_DFS
 	check_and_set_clk81();
@@ -14563,6 +14586,35 @@ static ssize_t dynamic_sideband_policy_store(const struct class *cla,
 	return count;
 }
 
+static ssize_t notify_buf_scale_debug_show(const struct class *cla,
+			       const struct class_attribute *attr,
+			       char *buf)
+{
+	int w, h;
+
+	w = notify_buf_scale_debug >> 16;
+	h = notify_buf_scale_debug & 0xffff;
+	return sprintf(buf, "w:%d h:%d\n", w, h);
+}
+
+static ssize_t notify_buf_scale_debug_store(const struct class *cla,
+				const struct class_attribute *attr,
+				const char *buf, size_t count)
+{
+	int p[2], w, h;
+	ssize_t ret = -EINVAL;
+
+	if (likely(parse_para(buf, 2, p) == 2)) {
+		w = p[0];
+		h = p[1];
+		notify_buf_scale_debug = ((w & 0xffff) << 16) | (h & 0xffff);
+		vd_layer[0].property_changed = true;
+		ret = strnlen(buf, count);
+	}
+
+	return ret;
+}
+
 static struct class_attribute amvideo_class_attrs[] = {
 	__ATTR(axis,
 	       0664,
@@ -15249,6 +15301,10 @@ static struct class_attribute amvideo_class_attrs[] = {
 		0664,
 		lcevc_smallwindow_enable_show,
 		lcevc_smallwindow_enable_store),
+	__ATTR(notify_buf_scale_debug,
+		0664,
+		notify_buf_scale_debug_show,
+		notify_buf_scale_debug_store),
 	__ATTR(afbc_not_align_policy,
 		0664,
 		afbc_not_align_policy_show,

@@ -14,6 +14,8 @@
 
 extern bool super_scaler;
 extern struct sr_info_s sr_info;
+extern int notify_buf_scale_debug;
+
 #define VPP_FLAG_WIDEMODE_MASK       0x1F000000
 #define VPP_WIDEMODE_BITS            24
 #define VPP_FLAG_INTERLACE_OUT       0x00000010

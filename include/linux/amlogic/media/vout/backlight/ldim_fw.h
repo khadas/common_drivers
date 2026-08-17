@@ -65,6 +65,9 @@ struct ldim_fw_config_s {
 	unsigned int *boundary_y;
 };
 
+#define LDIM_BOOST_GAIN     1
+#define LDIM_BOOST_CURVE    2
+
 struct ldim_boost_s {
 	unsigned int en;
 	unsigned int mode;
@@ -78,10 +81,10 @@ struct ldim_boost_s {
 	unsigned int i_cur;
 	unsigned int apl;
 	unsigned int pre_apl;
-	unsigned int peak;
+	unsigned int peak;  //peak_level num
 	int *iset;
 	int *val;
-	int *parm;
+	int *parm; /*buf_size, type, parameters...*/
 };
 
 struct ldim_fw_param_s {

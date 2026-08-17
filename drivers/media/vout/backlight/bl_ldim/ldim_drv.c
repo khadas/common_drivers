@@ -943,7 +943,7 @@ static long ldim_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	int ret = 0;
 	void __user *argp;
 	int mcd_nr;
-	unsigned char *buf;
+	unsigned char *buf, boost_en = 0, peak_level = 0;
 	struct aml_ldim_bin_s ldim_buff;
 	struct aml_bl_drv_s *bdrv = aml_bl_get_driver(0);
 	unsigned int temp = 0;
@@ -1049,19 +1049,33 @@ static long ldim_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			return -EFAULT;
 		}
 
-		if (!ldim_driver.pqdata) {
-			LDIMERR("ldim_driver.pqdata is null\n");
+		if (!ldim_driver.pqdata || !ldim_driver.fw->param ||
+		    !ldim_driver.fw->param->ext_boost) {
+			LDIMERR("ldim_driver.pqdata or ext_boost is null\n");
+			return -EFAULT;
+		}
+		if ((ldim_driver.state & LDIM_STATE_PEAK_SUPPORT) == 0) {
+			LDIMERR("peak is unsupported!\n");
 			return -EFAULT;
 		}
 
-		if (copy_from_user(&ldim_driver.peak_level, argp,
-				   sizeof(unsigned char))) {
+		if (copy_from_user(&peak_level, argp, sizeof(unsigned char)))
 			ret = -EFAULT;
+		if (peak_level >= ldim_driver.fw->param->ext_boost->peak) {
+			LDIMERR("peak_level %d is out of lvl_num: %d\n",
+				peak_level, ldim_driver.fw->param->ext_boost->peak);
+			return -EFAULT;
 		}
 
-		ldim_driver.fw->param->peak_level = ldim_driver.peak_level;
+		ldim_driver.peak_level = peak_level;
+		ldim_driver.fw->param->peak_level = peak_level;
 
 		LDIMPR("peak_level=%d\n", ldim_driver.peak_level);
+		break;
+	case AML_LDIM_IOC_NR_GET_PEAK_SUPT:
+		boost_en = (ldim_driver.state & LDIM_STATE_PEAK_SUPPORT) ? 1 : 0;
+		if (copy_to_user(argp, &boost_en, sizeof(unsigned char)))
+			ret = -EFAULT;
 		break;
 	case AML_LDIM_IOC_NR_GET_RGB_LEVEL:
 		if (copy_to_user(argp, &ldim_driver.rgb_level, sizeof(unsigned char)))

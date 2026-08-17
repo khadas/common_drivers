@@ -509,6 +509,7 @@ static int ldim_dev_get_config_from_json(struct ldim_dev_driver_s *dev_drv, phan
 	struct abcon_conf_s *abcon_conf;
 	struct spi_conf_s *spi_conf;
 	struct data_pkt_s *data_pkt;
+	int *p_int;
 
 	if (!json_parse_ok(jsp)) {
 		LDIMERR("panel 0 json not ready\n");
@@ -820,7 +821,37 @@ static int ldim_dev_get_config_from_json(struct ldim_dev_driver_s *dev_drv, phan
 		dev_drv->boost_conf.i_l100 = json_get_obj_u32(jsp, child, "i_l100", 0x0);
 		dev_drv->boost_conf.i_l32_val = json_get_obj_u32(jsp, child, "i_l32_val", 0x0);
 		dev_drv->boost_conf.i_l100_val = json_get_obj_u32(jsp, child, "i_l100_val", 0x0);
-		dev_drv->boost_conf.peak = json_get_obj_u32(jsp, child, "peak", 0x0);
+
+		child2 = json_get_object_child(jsp, child, "peak_gain_level");
+		if (child2) {
+			cnt = json_get_array_size(jsp, child2);
+			dev_drv->boost_conf.peak = cnt;
+			data_cnt = 2 + cnt;
+			dev_drv->boost_conf.parm = kcalloc(data_cnt, sizeof(int), GFP_KERNEL);
+			if (dev_drv->boost_conf.parm) {
+				p_int = dev_drv->boost_conf.parm;
+				p_int[0] = data_cnt * sizeof(int);
+				p_int[1] = LDIM_BOOST_GAIN;
+				for (i = 0; i < cnt; i++)
+					p_int[i + 2] = json_get_arr_u32(jsp, child2, i, 0);
+			} else {
+				LDIMERR("kcalloc boost_conf.parm failed!\n");
+			}
+		} else { /*default gain: 0, 100%*/
+			cnt = 2;
+			dev_drv->boost_conf.peak = cnt;
+			data_cnt = 2 + cnt;
+			dev_drv->boost_conf.parm = kcalloc(data_cnt, sizeof(int), GFP_KERNEL);
+			if (dev_drv->boost_conf.parm) {
+				p_int = dev_drv->boost_conf.parm;
+				p_int[0] = data_cnt * sizeof(int);
+				p_int[1] = LDIM_BOOST_GAIN;
+				p_int[2] = 0;
+				p_int[3] = 100;
+			} else {
+				LDIMERR("kcalloc boost_conf.parm failed!\n");
+			}
+		}
 	}
 
 //profile & zone map
@@ -979,7 +1010,7 @@ static int ldim_dev_get_config_from_ini(struct ldim_dev_driver_s *dev_drv, phand
 	int init_len, data_cnt, tmp_cnt;
 	struct spi_conf_s *spi_conf;
 	struct data_pkt_s *data_pkt;
-	int i;
+	int i, *p_int;
 
 	inip = get_lcd_ini_parse_mem(0);
 	if (!inip) {
@@ -1243,6 +1274,35 @@ static int ldim_dev_get_config_from_ini(struct ldim_dev_driver_s *dev_drv, phand
 	val = lcd_ini_get_val(inip, psec, "custome_attr_5", 0);
 	dev_drv->boost_conf.i_l100_val = val & 0xffff;
 	dev_drv->boost_conf.i_l32_val = (val >> 16) & 0xffff;
+
+	tmp_cnt = lcd_ini_get_array_cnt(inip, psec, "peak_gain_level");
+	if (tmp_cnt > 0) {
+		dev_drv->boost_conf.peak = tmp_cnt;
+		data_cnt = 2 + tmp_cnt;
+		dev_drv->boost_conf.parm = kcalloc(data_cnt, sizeof(int), GFP_KERNEL);
+		if (dev_drv->boost_conf.parm) {
+			p_int = dev_drv->boost_conf.parm;
+			p_int[0] = data_cnt * sizeof(int);
+			p_int[1] = LDIM_BOOST_GAIN;
+			lcd_ini_get_array(inip, psec, "peak_gain_level", &p_int[2], tmp_cnt);
+		} else {
+			LDIMERR("kcalloc boost_conf.parm failed!\n");
+		}
+	} else { /*default gain: 0, 100%*/
+		tmp_cnt = 2;
+		dev_drv->boost_conf.peak = tmp_cnt;
+		data_cnt = 2 + tmp_cnt;
+		dev_drv->boost_conf.parm = kcalloc(data_cnt, sizeof(int), GFP_KERNEL);
+		if (dev_drv->boost_conf.parm) {
+			p_int = dev_drv->boost_conf.parm;
+			p_int[0] = data_cnt * sizeof(int);
+			p_int[1] = LDIM_BOOST_GAIN;
+			p_int[2] = 0;
+			p_int[3] = 100;
+		} else {
+			LDIMERR("kcalloc boost_conf.parm failed!\n");
+		}
+	}
 
 	str = lcd_ini_get_str(inip, psec, "zone_mapping_path_k", NULL);
 	if (!str) {

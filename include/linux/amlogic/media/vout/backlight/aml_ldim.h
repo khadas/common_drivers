@@ -217,8 +217,10 @@ struct ldim_spi_trig_param_s {
 #define LDIM_STATE_REMAP_EN             BIT(2)
 #define LDIM_STATE_REMAP_FORCE_UPDATE   BIT(3)
 #define LDIM_STATE_LD_EN                BIT(4)
-#define LDIM_STATE_TRANSMIT_EN           BIT(5)
+#define LDIM_STATE_TRANSMIT_EN          BIT(5)
 #define LDIM_STATE_PQ_INIT              BIT(6)
+
+#define LDIM_STATE_PEAK_SUPPORT         BIT(8)
 
 struct aml_ldim_driver_s {
 	unsigned char valid_flag;

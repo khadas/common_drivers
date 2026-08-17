@@ -1372,6 +1372,8 @@ static void ldim_dev_probe_func(struct work_struct *work)
 	if (ret)
 		goto ldim_dev_probe_func_fail1;
 
+	if (ldim_dev_drv.boost_conf.en)
+		ldim_drv->state |= LDIM_STATE_PEAK_SUPPORT;
 	if (ldim_dev_drv.boost_conf.mode) {
 		ldim_dev_drv.boost_conf.iset = kcalloc(ldim_dev_drv.zone_num,
 			sizeof(unsigned int), GFP_KERNEL);

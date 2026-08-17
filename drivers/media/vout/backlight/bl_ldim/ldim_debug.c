@@ -332,13 +332,15 @@ static ssize_t ldim_attr_store(const struct class *cla, const struct class_attri
 	struct aml_ldim_driver_s *ldim_drv = aml_ldim_get_driver();
 	struct ldim_fw_s *fw = ldim_drv->fw;
 	struct ldim_fw_custom_s *cus_fw = ldim_drv->cus_fw;
+	struct ldim_boost_s *ext_boost;
+	int *boost_gain, size;
 	unsigned int n = 0;
 	unsigned int i, j, k, maxlen;
 	char *buf_orig, *ps, *token;
 	char **parm = NULL;
 	char str[3] = {' ', '\n', '\0'};
 
-	unsigned long val1 = 0;
+	unsigned int val1 = 0, val2 = 0;
 	size_t ret = 0;
 	unsigned int seg_size;
 
@@ -386,7 +388,7 @@ static ssize_t ldim_attr_store(const struct class *cla, const struct class_attri
 				dbg_attr.data = fw->param->fw_sel;
 				goto ldim_attr_store_end;
 			}
-			if (kstrtoul(parm[1], 0, &val1) < 0)
+			if (kstrtouint(parm[1], 0, &val1) < 0)
 				goto ldim_attr_store_err;
 			if (val1)
 				fw->param->fw_sel = val1;
@@ -403,7 +405,7 @@ static ssize_t ldim_attr_store(const struct class *cla, const struct class_attri
 				dbg_attr.data = ldim_drv->func_en;
 				goto ldim_attr_store_end;
 			}
-			if (kstrtoul(parm[1], 0, &val1) < 0)
+			if (kstrtouint(parm[1], 0, &val1) < 0)
 				goto ldim_attr_store_err;
 			ldim_drv->func_en = val1 ? 1 : 0;
 		}
@@ -440,7 +442,7 @@ static ssize_t ldim_attr_store(const struct class *cla, const struct class_attri
 				pr_info("for_tool:%d\n", ldim_drv->test_bl_en);
 				goto ldim_attr_store_end;
 			}
-			if (kstrtoul(parm[1], 0, &val1) < 0)
+			if (kstrtouint(parm[1], 0, &val1) < 0)
 				goto ldim_attr_store_err;
 			ldim_drv->test_bl_en = (unsigned char)val1;
 		}
@@ -663,7 +665,7 @@ static ssize_t ldim_attr_store(const struct class *cla, const struct class_attri
 				dbg_attr.data = ldim_debug_print;
 				goto ldim_attr_store_end;
 			}
-			if (kstrtoul(parm[1], 0, &val1) < 0)
+			if (kstrtouint(parm[1], 0, &val1) < 0)
 				goto ldim_attr_store_err;
 			ldim_debug_print = (unsigned char)val1;
 		}
@@ -676,7 +678,7 @@ static ssize_t ldim_attr_store(const struct class *cla, const struct class_attri
 				dbg_attr.data = ldim_print_en;
 				goto ldim_attr_store_end;
 			}
-			if (kstrtoul(parm[1], 0, &val1) < 0)
+			if (kstrtouint(parm[1], 0, &val1) < 0)
 				goto ldim_attr_store_err;
 			ldim_print_en = (unsigned char)val1;
 			if (ldim_print_en)
@@ -693,7 +695,7 @@ static ssize_t ldim_attr_store(const struct class *cla, const struct class_attri
 				dbg_attr.data = ldim_drv->level_idx;
 				goto ldim_attr_store_end;
 			}
-			if (kstrtoul(parm[1], 0, &val1) < 0)
+			if (kstrtouint(parm[1], 0, &val1) < 0)
 				goto ldim_attr_store_err;
 
 			if ((ldim_drv->state & LDIM_STATE_PQ_INIT) == 0) {
@@ -707,6 +709,38 @@ static ssize_t ldim_attr_store(const struct class *cla, const struct class_attri
 			ldim_drv->brightness_bypass = 0;
 		}
 		pr_info("level_idx = %d\n", ldim_drv->level_idx);
+	} else if (!strcmp(parm[0], "peak_level")) {
+		if (parm[1]) {
+			if (!strcmp(parm[1], "r")) {
+				dbg_attr.cmd = LDIM_DBG_ATTR_CMD_RD;
+				dbg_attr.mode = LDIM_DBG_ATTR_MODE_SINGLE;
+				dbg_attr.data = ldim_drv->peak_level;
+				goto ldim_attr_store_end;
+			}
+			if (kstrtouint(parm[1], 0, &val1) < 0)
+				goto ldim_attr_store_err;
+
+			if ((ldim_drv->state & LDIM_STATE_PQ_INIT) == 0) {
+				pr_info("please set pq init first!!, do nothing!\n");
+				goto ldim_attr_store_err;
+			}
+
+			if (!fw->param || !fw->param->ext_boost) {
+				LDIMERR("ext_boost is null\n");
+				goto ldim_attr_store_err;
+			}
+			if (val1 >= fw->param->ext_boost->peak) {
+				LDIMERR("peak_level %d is out of lvl_num: %d\n",
+					val1, fw->param->ext_boost->peak);
+				goto ldim_attr_store_err;
+			}
+
+			ldim_drv->peak_level = (unsigned char)val1;
+			fw->param->peak_level = ldim_drv->peak_level;
+
+			ldim_drv->brightness_bypass = 0;
+		}
+		pr_info("peak_level = %d\n", ldim_drv->peak_level);
 	} else if (!strcmp(parm[0], "boost_en")) {
 		if (parm[1]) {
 			if (!strcmp(parm[1], "r")) {
@@ -715,7 +749,7 @@ static ssize_t ldim_attr_store(const struct class *cla, const struct class_attri
 				dbg_attr.data = ldim_drv->dev_drv->boost_conf.en;
 				goto ldim_attr_store_end;
 			}
-			if (kstrtoul(parm[1], 0, &val1) < 0)
+			if (kstrtouint(parm[1], 0, &val1) < 0)
 				goto ldim_attr_store_err;
 
 			ldim_drv->dev_drv->boost_conf.en = (unsigned char)val1;
@@ -733,7 +767,7 @@ static ssize_t ldim_attr_store(const struct class *cla, const struct class_attri
 				dbg_attr.data = ldim_drv->dev_drv->boost_conf.mode;
 				goto ldim_attr_store_end;
 			}
-			if (kstrtoul(parm[1], 0, &val1) < 0)
+			if (kstrtouint(parm[1], 0, &val1) < 0)
 				goto ldim_attr_store_err;
 
 			ldim_drv->dev_drv->boost_conf.mode = (unsigned char)val1;
@@ -743,16 +777,39 @@ static ssize_t ldim_attr_store(const struct class *cla, const struct class_attri
 		ldim_drv->dev_drv->boost_conf.i_l100, ldim_drv->dev_drv->boost_conf.i_l32,
 		ldim_drv->dev_drv->boost_conf.i_l100_val, ldim_drv->dev_drv->boost_conf.i_l32_val,
 		ldim_drv->dev_drv->boost_conf.kp_l100, ldim_drv->dev_drv->boost_conf.kp_l32);
+	} else if (!strcmp(parm[0], "boost_gain")) {
+		if (!fw->param || !fw->param->ext_boost || !fw->param->ext_boost->parm) {
+			LDIMERR("ext_boost parm is null\n");
+			goto ldim_attr_store_err;
+		} else {
+			ext_boost = fw->param->ext_boost;
+			size = (ext_boost->peak + 2) * sizeof(int *);
+			if (size != ext_boost->parm[0]) {
+				LDIMERR("boost_gain parm error\n");
+				goto ldim_attr_store_err;
+			}
+			boost_gain = ext_boost->parm;
+		}
+		if (parm[2]) {
+			if (kstrtouint(parm[1], 0, &val1) < 0)
+				goto ldim_attr_store_err;
+			if (kstrtouint(parm[2], 0, &val2) < 0)
+				goto ldim_attr_store_err;
+
+			boost_gain[2 + val1] = val2;
+		}
+		for (i = 0; i < ext_boost->peak; i++)
+			pr_info("boost_gain[%d] = %d\n", i, boost_gain[2 + i]);
 	} else if (!strcmp(parm[0], "valid_flag")) {
 		if (parm[1]) {
-			if (kstrtoul(parm[1], 10, &val1) < 0)
+			if (kstrtouint(parm[1], 10, &val1) < 0)
 				goto ldim_attr_store_err;
 			ldim_drv->valid_flag = (unsigned char)val1;
 		}
 		pr_info("valid_flag = %d\n", ldim_drv->valid_flag);
 	} else if (!strcmp(parm[0], "duty_update")) {
 		if (parm[1]) {
-			if (kstrtoul(parm[1], 0, &val1) < 0)
+			if (kstrtouint(parm[1], 0, &val1) < 0)
 				goto ldim_attr_store_err;
 			ldim_drv->duty_update_flag = (unsigned char)val1;
 		}
@@ -764,7 +821,7 @@ static ssize_t ldim_attr_store(const struct class *cla, const struct class_attri
 			pr_info("ldim_fw para_print is null\n");
 	} else if (!strcmp(parm[0], "hw_on_delay")) {
 		if (parm[1]) {
-			if (kstrtoul(parm[1], 10, &val1) < 0)
+			if (kstrtouint(parm[1], 10, &val1) < 0)
 				goto ldim_attr_store_err;
 			ldim_drv->dev_drv->hw_on_delay = val1;
 		}

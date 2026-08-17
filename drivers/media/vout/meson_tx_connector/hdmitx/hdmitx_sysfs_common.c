@@ -213,7 +213,7 @@ static ssize_t edid_store(struct device *dev,
 		/* get the EDID from current RX device */
 		if (strncmp(argv[1], "0000000000000000", 16) == 0) {
 			HDMITX_INFO("%s[%d] get current RX edid\n", __func__, __LINE__);
-			tx_comm->forced_edid = 0;
+			tx_comm->base.forced_edid = 0;
 			/* read EDID with DDC */
 			hdmitx_common_get_edid(tx_comm);
 			/* parse whole edid */
@@ -226,7 +226,7 @@ static ssize_t edid_store(struct device *dev,
 		/* edid data as string for debug */
 		ret = hdmitx_load_edid_file(tx_comm, 1, argv[1]);
 		if (ret == 1) {
-			tx_comm->forced_edid = 1;
+			tx_comm->base.forced_edid = 1;
 			/* parse whole edid */
 			hdmitx_edid_process(tx_comm, true, false);
 			meson_tx_edid_raw_data_print(tx_comm->base.edid_buf);
@@ -770,6 +770,7 @@ static ssize_t vesa_cap_show(struct device *dev,
 {
 	int i;
 	struct hdmitx_common *tx_comm = dev_get_drvdata(dev);
+	struct rx_cap *prxcap = &tx_comm->base.rxcap;
 	enum hdmi_vic *vesa_t = &tx_comm->base.rxcap.vesa_timing[0];
 	int pos = 0;
 
@@ -780,6 +781,16 @@ static ssize_t vesa_cap_show(struct device *dev,
 			pos += snprintf(buf + pos, PAGE_SIZE - pos, "%s\n",
 					timing->name);
 	}
+	if (prxcap->dtd_vesa_timing_count) {
+		pos += snprintf(buf + pos, PAGE_SIZE - pos, "\nDTD VESA timing list:\n");
+		for (i = 0; i < prxcap->dtd_vesa_timing_count; i++) {
+			struct tx_timing *timing = &prxcap->dtd_vesa_timing[i];
+
+			pos += snprintf(buf + pos, PAGE_SIZE - pos, "%s\n",
+					timing->name);
+		}
+	}
+
 	return pos;
 }
 

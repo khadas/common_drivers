@@ -48,6 +48,8 @@ struct meson_tx_dev {
 	/* drm connector kdev */
 	struct device *dev;
 	struct meson_tx_log tx_log;
+	/* for external loading EDID */
+	int forced_edid;
 
 	/* vout related */
 	struct vinfo_s tx_vinfo;

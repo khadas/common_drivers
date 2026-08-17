@@ -212,8 +212,6 @@ struct hdmitx_common {
 	/* 5. edid related */
 	/* edid hdr/dv cap lock, hdr/dv handle in irq, need spinlock */
 	spinlock_t edid_spinlock;
-	/* for external loading EDID */
-	u32 forced_edid;
 	u32 edid_mask_qms:1;
 	/*
 	 * edid parse debug flag

@@ -1319,7 +1319,7 @@ int hdmitx_common_get_edid(struct hdmitx_common *tx_comm)
 	tx_hw_base = tx_comm->tx_hw;
 	arg = DDC_I2C_50K;
 	hdmitx_hw_cntl(tx_hw_base, DDC_I2C_RATE, (void *)&arg, NULL);
-	if (tx_comm->forced_edid) {
+	if (tx_comm->base.forced_edid) {
 		HDMITX_INFO("using fixed edid\n");
 		return 0;
 	}
@@ -2134,8 +2134,10 @@ int hdmitx_common_get_mode_list(struct hdmitx_common *tx_comm, struct tx_timing 
 {
 	struct rx_cap *prxcap = &tx_comm->base.rxcap;
 	enum hdmi_vic vic;
-	int len = prxcap->video_cap.vic_count + VESA_MAX_TIMING;
+	int vic_len = prxcap->video_cap.vic_count + VESA_MAX_TIMING;
+	int len = vic_len + prxcap->dtd_vesa_timing_count;
 	int i;
+	int j;
 	int count = 0;
 	int *edid_vics = NULL;
 	enum hdmi_vic prefer_vic = HDMI_0_UNKNOWN;
@@ -2143,7 +2145,7 @@ int hdmitx_common_get_mode_list(struct hdmitx_common *tx_comm, struct tx_timing 
 	const struct tx_timing *timing;
 
 	mutex_lock(&tx_comm->base.valid_mode_mutex);
-	edid_vics = vmalloc(len * sizeof(int));
+	edid_vics = vmalloc(vic_len * sizeof(int));
 	/* Allocate memory for timing list.
 	 * note timing list memory may be > PAGE_SIZE
 	 */
@@ -2152,7 +2154,7 @@ int hdmitx_common_get_mode_list(struct hdmitx_common *tx_comm, struct tx_timing 
 		HDMITX_ERROR("%s alloc fail\n", __func__);
 		goto out;
 	}
-	memset(edid_vics, 0, len * sizeof(int));
+	memset(edid_vics, 0, vic_len * sizeof(int));
 
 	/* step1: only select VIC which is supported in EDID */
 	/*copy edid vic list*/
@@ -2160,7 +2162,7 @@ int hdmitx_common_get_mode_list(struct hdmitx_common *tx_comm, struct tx_timing 
 		memcpy(edid_vics, prxcap->video_cap.vic, sizeof(int) * prxcap->video_cap.vic_count);
 	for (i = 0; i < VESA_MAX_TIMING && prxcap->vesa_timing[i]; i++)
 		edid_vics[prxcap->video_cap.vic_count + i] = prxcap->vesa_timing[i];
-	for (i = 0; i < len; i++) {
+	for (i = 0; i < vic_len; i++) {
 		vic = edid_vics[i];
 		if (vic == HDMI_0_UNKNOWN)
 			continue;
@@ -2192,6 +2194,20 @@ int hdmitx_common_get_mode_list(struct hdmitx_common *tx_comm, struct tx_timing 
 			continue;
 		}
 		memcpy(&edid_timings[count++], timing, sizeof(*timing));
+	}
+
+	/* DTD VESA timings are already resolved against the timing table. */
+	for (i = 0; i < prxcap->dtd_vesa_timing_count; i++) {
+		timing = &prxcap->dtd_vesa_timing[i];
+		if (hdmitx_common_validate_vic(tx_comm, timing->vic) != 0 ||
+			hdmitx_common_check_valid_para_of_vic(tx_comm, timing->vic) != 0)
+			continue;
+		for (j = 0; j < count; j++) {
+			if (meson_tx_mode_compare(timing, &edid_timings[j]))
+				break;
+		}
+		if (j == count)
+			memcpy(&edid_timings[count++], timing, sizeof(*timing));
 	}
 out:
 	vfree(edid_vics);

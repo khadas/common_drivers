@@ -207,6 +207,9 @@ void meson_tx_add_alter_mode(struct drm_connector *connector,
 	if (!connector || !mode)
 		return;
 
+	if (!drm_match_cea_mode(mode))
+		return;
+
 	clock2 = meson_tx_cea_mode_alternate_clock(mode);
 	if (mode->clock == clock2)
 		return;

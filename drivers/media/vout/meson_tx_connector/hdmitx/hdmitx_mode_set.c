@@ -447,7 +447,7 @@ int hdmitx_hpd_plugout_handler(struct meson_tx_dev *tx_dev)
 	}
 
 	/* disable output */
-	hdmitx_common_output_disable(tx_comm, true, true, true, tx_comm->forced_edid ? 0 : 1);
+	hdmitx_common_output_disable(tx_comm, true, true, true, tx_comm->base.forced_edid ? 0 : 1);
 	/* private process for plugout */
 	hdmitx_hw_cntl(tx_comm->tx_hw, MODE_FLOW_PRIVATE_PLUGOUT_PROCESS, NULL, NULL);
 

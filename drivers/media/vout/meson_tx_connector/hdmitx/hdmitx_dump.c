@@ -550,6 +550,12 @@ int hdmirx_info_show(struct seq_file *s, void *v)
 		else
 			seq_puts(s, "\n");
 	}
+
+	if (prxcap->dtd_vesa_timing_count) {
+		seq_puts(s, "DTD VESA timing list:\n");
+		for (i = 0; i < prxcap->dtd_vesa_timing_count; i++)
+			seq_printf(s, "%s\n", prxcap->dtd_vesa_timing[i].name);
+	}
 	vfree(edid_vics);
 	mutex_unlock(&tx_comm->base.valid_mode_mutex);
 

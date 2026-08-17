@@ -2450,6 +2450,9 @@ static int dptx_validate_mode(struct dptx_hw_common *tx_hw, struct tx_timing *ti
 	if (!tx_hw || !timing)
 		return -EINVAL;
 
+	if (timing->vic >= HDMITX_VESA_OFFSET)
+		return ret;
+
 	/* add more chip type and check the limitation, and vesa mode need check */
 	switch (tx_hw->chip_type) {
 	case MESON_DP_CHIP_ID_A9:

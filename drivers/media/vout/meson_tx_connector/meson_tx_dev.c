@@ -153,8 +153,10 @@ void meson_tx_plugout_unlocked(struct meson_tx_dev *tx_dev)
 
 	TX_INFO(tx_log, "hpd_low\n");
 	meson_tx_tracer_write_event(tx_dev->tx_tracer, TX_HPD_PLUGOUT);
-	meson_tx_clear_rx_cap(&tx_dev->rxcap);
-	memset(tx_dev->edid_buf, 0, sizeof(tx_dev->edid_buf));
+	if (!tx_dev->forced_edid) {
+		meson_tx_clear_rx_cap(&tx_dev->rxcap);
+		memset(tx_dev->edid_buf, 0, sizeof(tx_dev->edid_buf));
+	}
 	tx_dev->hpd_state = false;
 	tx_dev->hw_sequence_id = 0;
 	if (tx_dev->ops->hpd_plugout)
@@ -315,6 +317,14 @@ bool meson_tx_edid_validate_vic(struct rx_cap *rxcap, u32 vic)
 					break;
 				}
 			}
+			if (!edid_matched) {
+				for (i = 0; i < rxcap->dtd_vesa_timing_count; i++) {
+					if (vic == rxcap->dtd_vesa_timing[i].vic) {
+						edid_matched = true;
+						break;
+					}
+				}
+			}
 		}
 	} else if (vic > HDMI_1_640x480p60_4x3 && vic < HDMITX_VESA_OFFSET) {
 		/* check cea cap */
@@ -332,8 +342,15 @@ bool meson_tx_edid_validate_vic(struct rx_cap *rxcap, u32 vic)
 				break;
 			}
 		}
+		if (!edid_matched) {
+			for (i = 0; i < rxcap->dtd_vesa_timing_count; i++) {
+				if (vic == rxcap->dtd_vesa_timing[i].vic) {
+					edid_matched = true;
+					break;
+				}
+			}
+		}
 	}
-
 	return edid_matched;
 }
 

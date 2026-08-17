@@ -335,7 +335,8 @@ const struct tx_timing *meson_tx_mode_match_vesa_timing(struct vesa_standard_tim
 /* match mode/timing table to get complete timing parameters */
 const struct tx_timing *meson_tx_match_detail_timing(struct tx_timing *t);
 /* check if timing t1 match with the given timing t2 */
-bool meson_tx_mode_compare(struct tx_timing *t1, struct tx_timing *t2);
+bool meson_tx_mode_compare(const struct tx_timing *t1,
+	const struct tx_timing *t2);
 
 void meson_tx_mode_print_timing(const struct tx_timing *timing);
 void meson_tx_mode_print_all_mode_table(void);

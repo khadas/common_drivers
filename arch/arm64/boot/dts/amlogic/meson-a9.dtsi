@@ -133,7 +133,7 @@
 			compatible = "arm,cortex-a78","arm,armv8";
 			reg = <0x0 0x600>;
 			enable-method = "psci";
-			cpu-idle-states = <&CPU_SLEEP_0 &SYSTEM_SLEEP_0>;
+			cpu-idle-states = <&CPU_SLEEP_1 &SYSTEM_SLEEP_0>;
 			capacity-dmips-mhz = <1024>;
 			dynamic-power-coefficient = <416>;
 			#cooling-cells = <2>;
@@ -144,7 +144,7 @@
 			compatible = "arm,cortex-a78","arm,armv8";
 			reg = <0x0 0x700>;
 			enable-method = "psci";
-			cpu-idle-states = <&CPU_SLEEP_0 &SYSTEM_SLEEP_0>;
+			cpu-idle-states = <&CPU_SLEEP_1 &SYSTEM_SLEEP_0>;
 			capacity-dmips-mhz = <1024>;
 			dynamic-power-coefficient = <416>;
 			#cooling-cells = <2>;
@@ -156,9 +156,17 @@
 					compatible = "arm,idle-state";
 					arm,psci-suspend-param = <0x0010000>;
 					local-timer-stop;
-					entry-latency-us = <300>;
-					exit-latency-us = <534>;
-					min-residency-us = <1600>;
+					entry-latency-us = <238>;
+					exit-latency-us = <288>;
+					min-residency-us = <21136>;
+			};
+			CPU_SLEEP_1: cpu-sleep-1 {
+					compatible = "arm,idle-state";
+					arm,psci-suspend-param = <0x0010000>;
+					local-timer-stop;
+					entry-latency-us = <145>;
+					exit-latency-us = <141>;
+					min-residency-us = <2536>;
 			};
 			SYSTEM_SLEEP_0: system-sleep-0 {
 					compatible = "arm,idle-state";

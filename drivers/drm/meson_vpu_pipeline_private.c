@@ -35,6 +35,9 @@ meson_vpu_osd_atomic_duplicate_state(struct drm_private_obj *obj)
 	mvb = priv_to_block(obj);
 
 	state = kzalloc(sizeof(*state), GFP_KERNEL);
+	if (!state)
+		return NULL;
+
 	state->base.pblk = mvb;
 
 	__drm_atomic_helper_private_obj_duplicate_state(obj, &state->base.obj);
@@ -85,6 +88,9 @@ meson_vpu_video_atomic_duplicate_state(struct drm_private_obj *obj)
 	mvb = priv_to_block(obj);
 
 	state = kzalloc(sizeof(*state), GFP_KERNEL);
+	if (!state)
+		return NULL;
+
 	state->base.pblk = mvb;
 
 	__drm_atomic_helper_private_obj_duplicate_state(obj, &state->base.obj);
@@ -136,6 +142,9 @@ meson_vpu_afbc_atomic_duplicate_state(struct drm_private_obj *obj)
 	mvb = priv_to_block(obj);
 
 	state = kzalloc(sizeof(*state), GFP_KERNEL);
+	if (!state)
+		return NULL;
+
 	state->base.pblk = mvb;
 
 	__drm_atomic_helper_private_obj_duplicate_state(obj, &state->base.obj);
@@ -191,6 +200,9 @@ meson_vpu_scaler_atomic_duplicate_state(struct drm_private_obj *obj)
 	mvb = priv_to_block(obj);
 
 	state = kzalloc(sizeof(*state), GFP_KERNEL);
+	if (!state)
+		return NULL;
+
 	state->base.pblk = mvb;
 
 	__drm_atomic_helper_private_obj_duplicate_state(obj, &state->base.obj);
@@ -240,6 +252,9 @@ meson_vpu_osdblend_atomic_duplicate_state(struct drm_private_obj *obj)
 	mvb = priv_to_block(obj);
 
 	state = kzalloc(sizeof(*state), GFP_KERNEL);
+	if (!state)
+		return NULL;
+
 	state->base.pblk = mvb;
 
 	__drm_atomic_helper_private_obj_duplicate_state(obj, &state->base.obj);
@@ -289,6 +304,9 @@ meson_vpu_hdr_atomic_duplicate_state(struct drm_private_obj *obj)
 	mvb = priv_to_block(obj);
 
 	state = kzalloc(sizeof(*state), GFP_KERNEL);
+	if (!state)
+		return NULL;
+
 	state->base.pblk = mvb;
 
 	__drm_atomic_helper_private_obj_duplicate_state(obj, &state->base.obj);
@@ -343,6 +361,9 @@ meson_vpu_postblend_atomic_duplicate_state(struct drm_private_obj *obj)
 	mvb = priv_to_block(obj);
 
 	state = kzalloc(sizeof(*state), GFP_KERNEL);
+	if (!state)
+		return NULL;
+
 	state->base.pblk = mvb;
 
 	__drm_atomic_helper_private_obj_duplicate_state(obj, &state->base.obj);
@@ -396,6 +417,9 @@ meson_vpu_slice2ppc_atomic_duplicate_state(struct drm_private_obj *obj)
 	mvb = priv_to_block(obj);
 
 	state = kzalloc(sizeof(*state), GFP_KERNEL);
+	if (!state)
+		return NULL;
+
 	state->base.pblk = mvb;
 
 	__drm_atomic_helper_private_obj_duplicate_state(obj, &state->base.obj);
@@ -449,6 +473,9 @@ meson_vpu_gfcd_atomic_duplicate_state(struct drm_private_obj *obj)
 	mvb = priv_to_block(obj);
 
 	state = kzalloc(sizeof(*state), GFP_KERNEL);
+	if (!state)
+		return NULL;
+
 	state->base.pblk = mvb;
 
 	__drm_atomic_helper_private_obj_duplicate_state(obj, &state->base.obj);
@@ -502,6 +529,9 @@ meson_vpu_csc_atomic_duplicate_state(struct drm_private_obj *obj)
 	mvb = priv_to_block(obj);
 
 	state = kzalloc(sizeof(*state), GFP_KERNEL);
+	if (!state)
+		return NULL;
+
 	state->base.pblk = mvb;
 
 	__drm_atomic_helper_private_obj_duplicate_state(obj, &state->base.obj);
@@ -555,6 +585,9 @@ meson_vpu_pipeline_atomic_duplicate_state(struct drm_private_obj *obj)
 	struct meson_vpu_sub_pipeline_state *cur_state = priv_to_sub_pipeline_state(obj->state);
 
 	state = kzalloc(sizeof(*state), GFP_KERNEL);
+	if (!state)
+		return NULL;
+
 	memcpy(state, cur_state, sizeof(struct meson_vpu_sub_pipeline_state));
 
 	state->pipeline = sub_pipeline->pipeline;
@@ -677,6 +710,9 @@ meson_video_pipeline_atomic_duplicate_state(struct drm_private_obj *obj)
 
 	sub_pipe = priv_to_video_sub_pipe(obj);
 	state = kzalloc(sizeof(*state), GFP_KERNEL);
+	if (!state)
+		return NULL;
+
 	memcpy(state, cur_state, sizeof(struct meson_video_sub_pipeline_state));
 	state->sub_pipe = sub_pipe;
 	state->enable_blocks = 0;

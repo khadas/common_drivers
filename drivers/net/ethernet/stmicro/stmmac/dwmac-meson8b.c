@@ -845,6 +845,11 @@ static int meson8b_dwmac_probe(struct platform_device *pdev)
 		plat_dat->fix_mac_speed = amlogic_fix_mac_speed;
 	}
 
+	/* Ensure that the RXC never stops,
+	 * otherwise this will cause a MAC reset timeout in BL30/stmmac_resume.
+	 */
+	plat_dat->flags |= STMMAC_FLAG_RX_CLK_RUNS_IN_LPI;
+
 	ret = stmmac_dvr_probe(&pdev->dev, plat_dat, &stmmac_res);
 	if (ret)
 		return ret;
@@ -884,13 +889,8 @@ static int meson8b_dwmac_probe(struct platform_device *pdev)
 	dwmac->mbox_chan = aml_mbox_request_channel_byidx(&pdev->dev, 0);
 #endif
 #if IS_ENABLED(CONFIG_AMLOGIC_WOL)
-	if (dwmac->wol_en) {
-		/* Ensure that the RXC never stops,
-		 * otherwise this will cause a MAC reset timeout in BL30.
-		 */
-		plat_dat->flags |= STMMAC_FLAG_RX_CLK_RUNS_IN_LPI;
+	if (dwmac->wol_en)
 		amlogic_wol_setup(dwmac->dev, dwmac->mbox_chan);
-	}
 #endif
 #endif
 	return 0;

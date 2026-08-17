@@ -5626,7 +5626,19 @@ enum hdr_process_sel hdr_func(enum hdr_module_sel module_sel,
 			module_sel == S5_VD1_SLICE1)) {
 			for (i = 0; i < HDR2_OETF_LUT_SIZE; i++) {
 				hdr_lut_param.oetf_lut[i]  = oe_y_lut_bypass[i];
-				hdr_lut_param.ogain_lut[i] = oo_y_lut_sdr2hdr_tv[i];
+				if (force_eotf_type == 2 || force_eotf_type == 3)
+					hdr_lut_param.oetf_lut[i]  = oe_y_lut_sdr[i];
+
+				if (force_eotf_type == 1)
+					tmp_val = oo_y_lut_sdr2hdr_tv[i];
+				else if (force_eotf_type == 2)
+					tmp_val = oo_y_lut_sdr_hdr_force[i];
+				else if (force_eotf_type == 3)
+					tmp_val = oo_y_lut_sdr_hlg_force[i];
+				else
+					tmp_val = oo_y_lut_sdr2hdr_tv[i];
+				hdr_lut_param.ogain_lut[i] = tmp_val;
+
 				if (chip_type_id > chip_t6d) {
 					if (i < HDR2_EOTF_LUT_SIZE_NEW)
 						hdr_lut_param.eotf_lut[i] =
@@ -5635,6 +5647,10 @@ enum hdr_process_sel hdr_func(enum hdr_module_sel module_sel,
 					if (i < HDR2_EOTF_LUT_SIZE)
 						hdr_lut_param.eotf_lut[i] = eo_y_lut_bypass[i];
 				}
+
+				if (force_eotf_type == 2 || force_eotf_type == 3)
+					hdr_lut_param.eotf_lut[i] = eo_y_lut_sdr_new[i];
+
 				if (i < HDR2_CGAIN_LUT_SIZE)
 					hdr_lut_param.cgain_lut[i] =
 						cgain_lut_bypass[i] - 1;

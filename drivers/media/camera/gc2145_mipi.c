@@ -38,6 +38,7 @@
 #include <linux/amlogic/media/camera/vmapi.h>
 #include "common/plat_ctrl.h"
 #include <linux/amlogic/media/frame_provider/tvin/tvin_v4l2.h>
+#include <linux/amlogic/media/mipi/am_mipi_csi2.h>
 #include <linux/amlogic/cpu_version.h>
 //#include <linux/amlogic/media/old_cpu_version.h>
 #include "common/vm.h"
@@ -2576,6 +2577,7 @@ static int vidioc_s_fmt_vid_cap(struct file *file, void *priv,
 	struct videobuf_queue *q = &fh->vb_vidq;
 	struct gc2145_device *dev = fh->dev;
 	struct resolution_param *res_param = NULL;
+	struct sensor_info info;
 	int ret;
 
 	f->fmt.pix.width = (f->fmt.pix.width + (CANVAS_WIDTH_ALIGN - 1)) &
@@ -2626,6 +2628,11 @@ static int vidioc_s_fmt_vid_cap(struct file *file, void *priv,
 		prev_res = res_param;
 		msleep(100);
 	}
+	info.width = res_param->frmsize.width;
+	info.height = res_param->frmsize.height;
+	info.hs_settle = calculate_hs_settle_time(res_param->bps);
+	info.nlanes = res_param->lanes;
+	update_sensor_info(info);
 
 	ret = 0;
 out:
@@ -2751,7 +2758,7 @@ static int vidioc_streamon(struct file *file, void *priv, enum v4l2_buf_type i)
 	para.vsync_phase = 1;
 	para.bt_path = dev->cam_info.bt_path;
 	/*config mipi parameter*/
-	para.csi_hw_info.settle = fh->dev->cur_resolution_param->bps;
+	para.csi_hw_info.settle = calculate_hs_settle_time(fh->dev->cur_resolution_param->bps);
 	para.csi_hw_info.lanes = fh->dev->cur_resolution_param->lanes;
 
 	pr_info("gc2145 stream on.\n");

@@ -288,14 +288,7 @@ static void init_am_mipi_phy(struct amcsi_dev_s *csi_dev, struct csi_adapt *adap
 {
 	struct csi_parm_s *info = &csi_dev->csi_parm;
 	u32 settle = 0;
-	u32 ui_val = 0;
-	u32 cycle_time = 5;
-
-	ui_val = 1000 / info->settle;
-	if ((1000 % info->settle) != 0)
-		ui_val += 1;
-	settle = (85 + 145 + (16 * ui_val)) / 2;
-	settle = settle / cycle_time;
+	settle = info->settle;
 
 	if (get_csi_chip_type(csi_dev) == CSI_ON_S6) {
 		settle = settle - 4;

@@ -146,10 +146,25 @@ struct am_csi2_ops_s {
 struct sensor_info {
 	u32 width;
 	u32 height;
-	u32 bps_m;
+	u32 hs_settle;
 	u32 nlanes;
 	u8 clock_mode;
 };
+
+static inline u32 calculate_hs_settle_time(u32 bps_m)
+{
+	u32 settle = 0;
+	u32 ui_val = 0;
+	u32 cycle_time = 5;
+
+	ui_val = 1000 / bps_m;
+	if ((1000 % bps_m) != 0)
+		ui_val += 1; //round up
+
+	settle = (85 + 145 + (16 * ui_val)) / 2;
+	settle = settle / cycle_time;
+	return settle;
+}
 
 void update_sensor_info(struct sensor_info info);
 

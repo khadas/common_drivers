@@ -45,14 +45,20 @@ static dev_t amcsi_devno;
 static struct class *amcsi_clsp;
 static struct csi_chip_info_s g_csi_chip_info;
 
-static struct sensor_info g_sensor_info;
+static struct sensor_info g_sensor_info = {
+	.width = 1920,
+	.height = 1080,
+	.hs_settle = 0x5,
+	.nlanes = 4,
+	.clock_mode = 0,
+};
 
 void update_sensor_info(struct sensor_info info)
 {
 	g_sensor_info = info;
-	DPRINT("update sensor info, w %d h %d bps %d M nlanes %d\n",
-			g_sensor_info.width, g_sensor_info.height,
-			g_sensor_info.bps_m, g_sensor_info.nlanes);
+	DPRINT("csi: %s, sensor w %d h %d hs_settle %d  nlanes %d\n",
+			__func__, g_sensor_info.width, g_sensor_info.height,
+			g_sensor_info.hs_settle, g_sensor_info.nlanes);
 }
 EXPORT_SYMBOL(update_sensor_info);
 
@@ -384,7 +390,7 @@ static int amcsi_feopen(struct tvin_frontend_s *fe, enum tvin_port_e port,
 		&parm->csi_hw_info, sizeof(struct csi_parm_s));
 	csi_devp->csi_parm.skip_frames = parm->skip_count;
 
-	csi_devp->csi_parm.settle = g_sensor_info.bps_m;
+	csi_devp->csi_parm.settle = g_sensor_info.hs_settle;
 	csi_devp->csi_parm.lanes = g_sensor_info.nlanes;
 	csi_devp->csi_parm.clock_lane_mode = g_sensor_info.clock_mode;
 	csi_devp->reset = 0;

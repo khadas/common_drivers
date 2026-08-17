@@ -6854,6 +6854,7 @@ int vpp_set_filters(struct disp_info_s *input,
 	bool adjust = false;
 	s32 orientation = 0;
 	struct ar_frac_s dst_ar = {0, 0};
+	bool pq_overscan_en = false;
 
 	if (!input)
 		return ret;
@@ -7005,6 +7006,7 @@ RERTY:
 			local_input.crop_bottom = vf->pic_mode.ve;
 			local_input.crop_right = vf->pic_mode.he;
 		}
+		pq_overscan_en = true;
 	}
 
 	if (!local_input.pps_support)
@@ -7020,6 +7022,7 @@ RERTY:
 		local_input.crop_bottom = vf->crop[2];
 		local_input.crop_right = vf->crop[3];
 		vpp_flags |= VPP_FLAG_FORCE_NO_SRC_CROP;
+		pq_overscan_en = false;
 	} else if (local_input.afd_enable &&
 		!(disable_adapted & DISABLE_ADAPTIVE_AR)) {
 #ifdef OPEN_LATER
@@ -7055,12 +7058,94 @@ RERTY:
 				local_input.afd_crop.bottom,
 				local_input.afd_crop.right);
 		vpp_flags |= VPP_FLAG_FORCE_NO_SRC_CROP;
+		pq_overscan_en = true;
 	} else if (local_input.select_mode == CROP_SEL_SRC) {
 		/* when CROP_SEL_SRC and src crop valid set crop 0 */
 		local_input.crop_top = 0;
 		local_input.crop_left = 0;
 		local_input.crop_bottom = 0;
 		local_input.crop_right = 0;
+	}
+
+	if (pq_overscan_en) {
+		u32 vf_crop_top, vf_crop_left, vf_crop_bottom, vf_crop_right;
+		u32 src_crop_top = 0, src_crop_left = 0;
+		u32 src_crop_bottom = 0, src_crop_right  = 0;
+		u32 pq_crop_top, pq_crop_left, pq_crop_bottom, pq_crop_right;
+		u32 vf_crop_width, vf_crop_height, pq_crop_width, pq_crop_height;
+		u32 src_width_1, src_height_1;
+		u32 nr_pps_h_scaler_rate, nr_pps_v_scaler_rate;
+
+		//crop from pq
+		pq_crop_top = local_input.crop_top;
+		pq_crop_left = local_input.crop_left;
+		pq_crop_bottom = local_input.crop_bottom;
+		pq_crop_right = local_input.crop_right;
+		pq_crop_width = pq_crop_left + pq_crop_right;
+		pq_crop_height = pq_crop_top + pq_crop_bottom;
+		//crop from vf
+		vf_crop_top = vf->crop[0];
+		vf_crop_left = vf->crop[1];
+		vf_crop_bottom = vf->crop[2];
+		vf_crop_right = vf->crop[3];
+		vf_crop_width = vf_crop_left + vf_crop_right;
+		vf_crop_height = vf_crop_top + vf_crop_bottom;
+		//crop from src
+		if (is_src_crop_valid(vf->src_crop)) {
+			if (vf->type & VIDTYPE_COMPRESS) {
+				src_crop_top = vf->src_crop.top;
+				src_crop_left = vf->src_crop.left;
+				src_crop_bottom = vf->src_crop.bottom;
+				src_crop_right = vf->src_crop.right;
+			} else {
+				src_crop_top = vf->src_crop.top;
+				src_crop_left = vf->src_crop.left;
+			}
+		}
+		nr_pps_h_scaler_rate = vd_layer[input->layer_id].nr_pps_h_scaler_rate;
+		nr_pps_v_scaler_rate = vd_layer[input->layer_id].nr_pps_v_scaler_rate;
+		src_width_1 = src_width / (nr_pps_h_scaler_rate + 1);
+		src_height_1 = src_height / (nr_pps_v_scaler_rate + 1);
+
+		src_width_1 = src_width_1 - src_crop_left - src_crop_right;
+		src_height_1 = src_height_1 - src_crop_top - src_crop_bottom;
+		if (super_debug)
+			pr_info("pq crop:%d,%d,%d,%d, vf crop:%d,%d,%d,%d, src crop:%d,%d,%d,%d\n",
+				pq_crop_top, pq_crop_left, pq_crop_bottom, pq_crop_right,
+				vf_crop_top, vf_crop_left, vf_crop_bottom, vf_crop_right,
+				src_crop_top, src_crop_left, src_crop_bottom, src_crop_right);
+
+		if (super_debug)
+			pr_info("pq crop w/h:%d,%d, vf crop w/h:%d,%d, src_w/h_1:%d,%d\n",
+				pq_crop_width, pq_crop_height,
+				vf_crop_width, vf_crop_height,
+				src_width_1, src_height_1);
+
+		if ((vf_crop_width >= src_width_1 * crop_thresh_ratio / 100) &&
+			(vf_crop_height >= src_height_1 * crop_thresh_ratio / 100)) {
+			u32 width_crop_adj, height_crop_adj;
+
+			width_crop_adj = (src_width_1 - pq_crop_width) *
+				vf_crop_width / src_width_1;
+			vf_crop_left = (vf_crop_left * width_crop_adj) / width_crop_adj;
+			vf_crop_right = (vf_crop_right * width_crop_adj) / width_crop_adj;
+			height_crop_adj = (src_height_1 - pq_crop_height) *
+				vf_crop_height / src_height_1;
+			vf_crop_top = (vf_crop_top * height_crop_adj) / height_crop_adj;
+			vf_crop_bottom = (vf_crop_bottom * height_crop_adj) / height_crop_adj;
+
+			local_input.crop_top += vf_crop_top;
+			local_input.crop_left += vf_crop_left;
+			local_input.crop_bottom += vf_crop_bottom;
+			local_input.crop_right += vf_crop_right;
+			if (super_debug)
+				pr_info("adj vf w/h:%d,%d adj vf_crop:%d,%d,%d,%d adj crop:%d,%d,%d,%d\n",
+					width_crop_adj, height_crop_adj,
+					vf_crop_top, vf_crop_left,
+					vf_crop_bottom, vf_crop_right,
+					local_input.crop_top, local_input.crop_left,
+					local_input.crop_bottom, local_input.crop_right);
+		}
 	}
 
 	if (local_input.layer_left == 0 &&

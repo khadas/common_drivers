@@ -2023,13 +2023,30 @@ static void a9_osd_hw_enable(struct meson_vpu_block *vblk,
 {
 	struct meson_vpu_osd *osd = to_osd_block(vblk);
 	struct osd_mif_reg_s *reg = osd->reg;
+	struct meson_vpu_pipeline *pipe;
+	struct meson_drm *priv;
+	enum osd_process_unit process_unit;
+	struct meson_vpu_osd_state *mvos;
 
 	if (!vblk) {
 		MESON_DRM_BLOCK("enable break for NULL.\n");
 		return;
 	}
+
+	pipe = vblk->pipeline;
+	priv = pipe->priv;
+	mvos = to_osd_state(state);
+	process_unit = mvos->process_unit;
+
 	osd_block_enable(vblk, state->sub->reg_ops, reg, 1);
-	osd_block_mif_enable(vblk, state->sub->reg_ops, reg, 1);
+
+	/* GFCD display requires MIF to be disabled */
+	if (priv->vpu_data && priv->vpu_data->has_gfcd &&
+		(process_unit == GFCD_AFBC || process_unit == GFCD_AFRC)) {
+		osd_block_mif_enable(vblk, state->sub->reg_ops, reg, 0);
+	} else {
+		osd_block_mif_enable(vblk, state->sub->reg_ops, reg, 1);
+	}
 	MESON_DRM_BLOCK("%s enable done.\n", osd->base.name);
 }
 

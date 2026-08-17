@@ -2415,6 +2415,9 @@ int meson_hdmitx_dev_bind(struct drm_device *drm,
 		am_hdmi->android_path = true;
 	}
 
+	/*TODO:update compat_mode for drm driver, remove later.*/
+	priv->compat_mode = am_hdmi->android_path;
+
 #ifdef CONFIG_CEC_NOTIFIER
 	//am_hdmi_info.cec_notifier = cec_notifier_conn_register(dev, NULL, NULL);
 	am_hdmi->cec_notifier = NULL;

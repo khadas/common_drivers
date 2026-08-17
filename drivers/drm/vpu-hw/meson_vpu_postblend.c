@@ -1032,6 +1032,9 @@ static void a9_postblend_hw_disable(struct meson_vpu_block *vblk,
 	} else if (vblk->index == 1) {
 		sub_pipeline->reg_ops->rdma_write_reg_bits(A9_VPP1_OSD1_BLEND_SRC_CTRL,
 						0x0, 0, 5);
+		/*When there is only one OSD on vpp1, disable OSD2 blending*/
+		if (vblk->avail_inputs == 1)
+			sub_pipeline->reg_ops->rdma_write_reg(VPP1_OSD2_BLEND_SRC_CTRL, 0);
 	}
 
 	MESON_DRM_BLOCK("%s disable called.\n", postblend->base.name);

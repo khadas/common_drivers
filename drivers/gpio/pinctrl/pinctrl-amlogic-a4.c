@@ -1466,6 +1466,332 @@ static int proc_pinmux_show(struct seq_file *s, void *v)
 	return 0;
 }
 
+static int get_pin_from_name(struct pinctrl_dev *pctldev, const char *name)
+{
+	unsigned int i, pin;
+
+	for (i = 0; i < pctldev->desc->npins; i++) {
+		struct pin_desc *desc;
+
+		pin = pctldev->desc->pins[i].number;
+		desc = pin_desc_get(pctldev, pin);
+		/* Pin space may be sparse */
+		if (desc && !strcmp(name, desc->name))
+			return pin;
+	}
+
+	return -EINVAL;
+}
+
+static void *kalloc_wrap(const char *buf, size_t len)
+{
+	char *tbuf;
+
+	tbuf = kzalloc(len, GFP_KERNEL);
+	if (!tbuf)
+		return ERR_PTR(-ENOMEM);
+
+	strncpy(tbuf, buf, len);
+
+	tbuf[len - 1] = '\0';
+
+	return tbuf;
+}
+
+static int split_param_and_find_pin(char *buf, char **gname, char **fname,
+				    struct aml_pinctrl **info, int *pin)
+{
+	char *temp;
+
+	*gname = strstrip(buf);
+	if (**gname == '\0')
+		return -EINVAL;
+
+	for (*fname = *gname; !isspace(**fname); (*fname)++) {
+		if (**fname == '\0')
+			return  -EINVAL;
+	}
+
+	/* first param + '\0' */
+	**fname = '\0';
+
+	/* skip third and more param */
+	for (temp = *fname + 1; !isspace(*temp); temp++) {
+		if (*temp == '\0')
+			break;
+	}
+
+	/* second param + '\0' */
+	*temp = '\0';
+
+	*fname = skip_spaces(*fname + 1);
+	if (**fname == '\0')
+		return -EINVAL;
+
+	string_upper(*gname, *gname);
+
+	strreplace(*gname, '_', '-');
+	/* search pcdev and match pin */
+	list_for_each_entry((*info), &pc_list, node) {
+		*pin = get_pin_from_name((*info)->pctl, *gname);
+		if (*pin != -EINVAL)
+			break;
+	}
+
+	if (*pin == -EINVAL)
+		return *pin;
+	return 0;
+}
+
+static inline int debug_set_bias(struct aml_pinctrl *info, int pin, char *func)
+{
+	int ret = 0;
+
+	if (!strcmp(func, "bias-disable"))
+		ret = aml_pinconf_disable_bias(info, pin);
+
+	else if (!strcmp(func, "bias-up"))
+		ret = aml_pinconf_enable_bias(info, pin, true);
+
+	else if (!strcmp(func, "bias-down"))
+		ret = aml_pinconf_enable_bias(info, pin, false);
+	else
+		return -EINVAL;
+
+	return ret;
+}
+
+static inline int debug_set_gpio(struct aml_pinctrl *info, int pin, char *func)
+{
+	struct pinctrl_gpio_range *range;
+
+	if (!strcmp(func, "input")) {
+		aml_pinconf_set_output(info, pin, false);
+	} else if (!strcmp(func, "output-high")) {
+		aml_pinconf_set_drive(info, pin, true);
+		aml_pinconf_set_output(info, pin, true);
+
+	} else if (!strcmp(func, "output-low")) {
+		aml_pinconf_set_drive(info, pin, false);
+		aml_pinconf_set_output(info, pin, true);
+	} else {
+		return -EINVAL;
+	}
+
+	range = pinctrl_find_gpio_range_from_pin_n(info->pctl, pin);
+
+	/* clear pinmux */
+	aml_pctl_set_function(info, range, pin, 0);
+
+	return 0;
+}
+
+static inline int debug_set_func(struct aml_pinctrl *info, int pin, char *func)
+{
+	struct pinctrl_gpio_range *range;
+	unsigned int n;
+
+	range = pinctrl_find_gpio_range_from_pin_n(info->pctl, pin);
+
+	if (sscanf(func, "func%u", &n) == 1) {
+		pr_info("set pin %d to func %d\n", pin, n);
+		aml_pctl_set_function(info, range, pin, n);
+
+	} else {
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
+static ssize_t debug_store(const struct class *class,
+			   const struct class_attribute *attr,
+			   const char *buf, size_t len)
+{
+	struct aml_pinctrl *info = NULL;
+	char *gname = NULL;
+	char *tbuf = NULL;
+	char *func = NULL;
+	int ret = 0;
+	int pin = 0;
+	int ds = 0;
+
+	tbuf = kalloc_wrap(buf, len);
+	if (IS_ERR(tbuf))
+		return -ENOMEM;
+
+	ret = split_param_and_find_pin(tbuf, &gname, &func, &info, &pin);
+	if (ret)
+		goto exit_free_buf;
+
+	ret = kstrtouint(func, 0, &ds);
+	if (!ret) {
+		ret = aml_pinconf_set_drive_strength(info, pin, ds);
+		goto exit_free_buf;
+	}
+
+	if (!strncmp(func, "bias", 4)) {
+		ret = debug_set_bias(info, pin, func);
+		goto exit_free_buf;
+	}
+
+	if (!strncmp(func, "func", 4)) {
+		ret = debug_set_func(info, pin, func);
+		goto exit_free_buf;
+	}
+
+	ret = debug_set_gpio(info, pin, func);
+
+exit_free_buf:
+	kfree(tbuf);
+	return ret ? ret : len;
+}
+
+static int of_address_to_resource_by_name(struct device_node *np, const char *name,
+					  struct resource *r)
+{
+	int index;
+
+	index = of_property_match_string(np, "reg-names", name);
+	if (index < 0)
+		return index;
+
+	return of_address_to_resource(np, index, r);
+}
+
+static ssize_t show_reg_store(const struct class *class,
+			      const struct class_attribute *attr,
+			      const char *buf, size_t len)
+{
+	const char *reg_list[AML_NUM_REG] = {"pull_en", "pull", "dir", "out", "in", "ds"};
+	unsigned int reg, offset, gpio, bit, val, ret, i, shift;
+	struct pinctrl_gpio_range *range;
+	struct aml_pinctrl *info = NULL;
+	const struct multi_mux *p_mux;
+	struct aml_gpio_bank *bank;
+	struct device_node *np;
+	phys_addr_t phys_addr;
+	struct resource res;
+	int loop_count = 10;
+	int pin = 0;
+	char *tbuf;
+
+	tbuf = kalloc_wrap(buf, len);
+	if (IS_ERR(tbuf))
+		return -ENOMEM;
+
+	string_upper(tbuf, tbuf);
+	strreplace(tbuf, '_', '-');
+
+	/* search pcdev and match pin */
+	list_for_each_entry(info, &pc_list, node) {
+		pin = get_pin_from_name(info->pctl, tbuf);
+		if (pin != -EINVAL)
+			break;
+	}
+
+	if (pin == -EINVAL) {
+		pr_info("Wrong Pin name\n");
+		goto exit_free_buf;
+	}
+
+	range = pinctrl_find_gpio_range_from_pin_n(info->pctl, pin);
+	bank = gpio_chip_to_bank(range->gc);
+	np = to_of_node(bank->gpio_chip.fwnode);
+
+	pr_info("Dump %s, relative registers below:\n", tbuf);
+	if (of_address_to_resource_by_name(np, "mux", &res) == 0) {
+		phys_addr = res.start;
+
+		p_mux = bank->p_mux;
+		while (p_mux && loop_count) {
+			if (pin >= p_mux->sid && pin <= p_mux->eid) {
+				bank = NULL;
+				for (i = 0; i < info->nbanks; i++) {
+					if (info->banks[i].bank_id == p_mux->m_bank_id) {
+						bank = &info->banks[i];
+						break;
+					}
+				}
+
+				if (!bank || !bank->reg_mux)
+					goto exit_free_buf;
+
+				shift = ((pin - p_mux->sid) << 2) + p_mux->s_bit_offs;
+				reg = (shift / 32) * 4;
+				offset = shift % 32;
+
+				/* re catch bank mux addr */
+				np = to_of_node(bank->gpio_chip.fwnode);
+				if (of_address_to_resource_by_name(np, "mux", &res) == 0)
+					phys_addr = res.start;
+
+				goto partial_bank;
+			}
+			p_mux = p_mux->next;
+			loop_count--;
+		}
+
+		offset = bank->mux_bit_offs;
+		aml_pmx_calc_reg_and_offset(range, pin, &reg, &offset);
+partial_bank:
+		/* multi bank need to take care */
+		if (bank->reg_mux) {
+			ret = regmap_read(bank->reg_mux, reg, &val);
+			if (ret)
+				goto gpio_reg;
+		} else {
+			/* some pin like test/analog has no pinmux reg */
+			goto gpio_reg;
+		}
+
+		val &= GENMASK(offset + 3, offset);
+		val >>= offset;
+		pr_info("pinmux  reg: 0x%x, bit: %-2d-%-2d curbit val: 0x%x\n",
+			lower_32_bits(phys_addr), offset, offset + 3, val);
+	}
+
+gpio_reg:
+
+	if (of_address_to_resource_by_name(np, "gpio", &res) == 0) {
+		phys_addr = res.start;
+		gpio = pin - bank->pin_base;
+		for (i = 0; i < AML_NUM_REG; i++) {
+			aml_gpio_calc_reg_and_bit(bank, i, gpio, &reg, &bit);
+			ret = regmap_read(bank->reg_gpio, reg, &val);
+
+			if (!strcmp(reg_list[i], "ds"))
+				pr_info("%-7s reg: 0x%x, bit: %-2d-%-2d curbit val: 0x%lx\n",
+					reg_list[i], lower_32_bits(phys_addr) + reg, bit,
+					bit + 1, (val & GENMASK(bit + 1, bit)) >> bit);
+
+			else
+				pr_info("%-7s reg: 0x%x, bit: %-5d curbit val: 0x%x\n",
+					reg_list[i], lower_32_bits(phys_addr) + reg,
+					bit, !!(val & BIT(bit)));
+		}
+	}
+
+exit_free_buf:
+	kfree(tbuf);
+
+	return len;
+}
+
+static CLASS_ATTR_WO(debug);
+static CLASS_ATTR_WO(show_reg);
+
+static struct attribute *pinctrl_class_attrs[] = {
+	&class_attr_debug.attr,
+	&class_attr_show_reg.attr,
+	NULL,
+};
+ATTRIBUTE_GROUPS(pinctrl_class);
+
+static struct class pinctrl_class = {
+	.name =		"pinctrl",
+	.class_groups = pinctrl_class_groups,
+};
 #endif
 
 static int aml_pctl_probe(struct platform_device *pdev)
@@ -1516,6 +1842,12 @@ static int aml_pctl_probe(struct platform_device *pdev)
 						      proc_pinmux_show, NULL);
 	}
 	list_add_tail(&info->node, &pc_list);
+	if (!class_is_registered(&pinctrl_class)) {
+		ret = class_register(&pinctrl_class);
+		if (ret)
+			dev_err(dev, "register pinctrl class failed\n");
+	}
+
 	mutex_unlock(&list_lock);
 #endif
 

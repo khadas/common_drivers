@@ -1015,41 +1015,6 @@ EXPORT_SYMBOL(meson_a1_parse_dt_extra);
 static LIST_HEAD(pc_list);
 static DEFINE_MUTEX(list_lock);
 
-static void *get_symbol_addr(const char *symbol_name)
-{
-#ifdef CONFIG_KPROBES
-	struct kprobe kp = {
-		.symbol_name = symbol_name,
-	};
-	int ret;
-
-	ret = register_kprobe(&kp);
-	if (ret < 0) {
-		pr_err("register_kprobe:%s failed, returned %d\n", symbol_name, ret);
-		return NULL;
-	}
-	pr_debug("symbol_name:%s addr=%px\n", symbol_name, kp.addr);
-	unregister_kprobe(&kp);
-
-	return kp.addr;
-#else
-	return (void *)kallsyms_lookup_name(symbol_name);
-#endif
-}
-
-struct regmap_mmio_context {
-	void __iomem *regs;
-	unsigned int val_bytes;
-
-	bool attached_clk;
-	struct clk *clk;
-
-	void (*reg_write)(struct regmap_mmio_context *ctx,
-			  unsigned int reg, unsigned int val);
-	unsigned int (*reg_read)(struct regmap_mmio_context *ctx,
-				unsigned int reg);
-};
-
 static int meson_axg_pmx_get_bank(struct meson_pinctrl *pc, unsigned int pin,
 				  struct meson_pmx_bank **bank)
 {
@@ -1078,74 +1043,6 @@ static int meson_pmx_calc_reg_and_offset(struct meson_pmx_bank *bank,
 	*offset = (bank->offset + (shift << 2)) % 32;
 
 	return 0;
-}
-
-static __nocfi u32 vaddr_to_paddr(unsigned long vaddr)
-{
-	pgd_t *pgd;
-	p4d_t *p4d;
-	pud_t *pud;
-	pmd_t *pmd;
-	pte_t *pte;
-	unsigned long  paddr = 0;
-	struct mm_struct *local_init_mm = NULL;
-	pte_t * (*local_pte_offset_map)(pmd_t *pmd, unsigned long addr, pmd_t *pmdvalp);
-#ifdef CONFIG_ARM64
-	pgd_t *pgd_f;
-	unsigned long long ttbr1_el1 = read_sysreg(ttbr1_el1);
-
-	ttbr1_el1 &= GENMASK_ULL(63, 12);
-	pgd_f = phys_to_virt(ttbr1_el1);
-	local_init_mm = container_of(&pgd_f, struct mm_struct, pgd);
-#else
-	struct task_struct *task = NULL;
-
-	rcu_read_lock();
-	for_each_process(task) {
-		if (task->pid == 1) {
-			local_init_mm = task->active_mm;
-			break;
-		}
-	}
-	rcu_read_unlock();
-	if (!local_init_mm)
-		goto failed;
-#endif
-	/* table walking */
-	pgd = pgd_offset(local_init_mm, vaddr);
-	if (pgd_none(*pgd) || pgd_bad(*pgd))
-		goto failed;
-
-	p4d = p4d_offset(pgd, vaddr);
-	if (p4d_none(*p4d) || p4d_bad(*p4d))
-		goto failed;
-
-	pud = pud_offset(p4d, vaddr);
-	if (pud_none(*pud) || pud_bad(*pud))
-		goto failed;
-
-	pmd = pmd_offset(pud, vaddr);
-	if (pmd_none(*pmd) || pmd_bad(*pmd))
-		goto failed;
-
-	local_pte_offset_map = (pte_t * (*)(pmd_t *pmd, unsigned long addr,
-				pmd_t *pmdvalp))get_symbol_addr("__pte_offset_map");
-	pte = local_pte_offset_map(pmd, vaddr, NULL);
-
-	if (pte_none(*pte))
-		goto failed;
-
-#ifdef CONFIG_ARM64
-	paddr = (vaddr & (PAGE_SIZE - 1)) | __pte_to_phys(*pte);
-#else
-	paddr = (vaddr & (PAGE_SIZE - 1)) | (pte_pfn(*pte) << PAGE_SHIFT);
-#endif
-	pte_unmap(pte);
-failed:
-	if (!paddr)
-		pr_err("find register failed\n");
-
-	return paddr;
 }
 
 static int get_pin_from_name(struct pinctrl_dev *pctldev, const char *name)
@@ -1262,6 +1159,30 @@ static inline int debug_set_gpio(struct meson_pinctrl *pc, int pin, char *func)
 	return 0;
 }
 
+static inline int debug_set_func(struct meson_pinctrl *pc, int pin, char *func)
+{
+	struct meson_pmx_bank *bank;
+	unsigned int n;
+	int ret = 0;
+	int offset;
+	int reg;
+
+	if (sscanf(func, "func%u", &n) == 1) {
+		ret = meson_axg_pmx_get_bank(pc, pin, &bank);
+		if (ret)
+			return ret;
+
+		meson_pmx_calc_reg_and_offset(bank, pin, &reg, &offset);
+		ret = regmap_update_bits(pc->reg_mux, reg << 2,
+				 0xf << offset, (n & 0xf) << offset);
+
+	} else {
+		return -EINVAL;
+	}
+
+	return ret;
+}
+
 static ssize_t debug_store(const struct class *class,
 			   const struct class_attribute *attr,
 			   const char *buf, size_t len)
@@ -1293,6 +1214,11 @@ static ssize_t debug_store(const struct class *class,
 		goto exit_free_buf;
 	}
 
+	if (!strncmp(func, "func", 4)) {
+		ret = debug_set_func(pc, pin, func);
+		goto exit_free_buf;
+	}
+
 	ret = debug_set_gpio(pc, pin, func);
 
 exit_free_buf:
@@ -1301,22 +1227,34 @@ exit_free_buf:
 	return ret ? ret : len;
 }
 
+static int of_address_to_resource_by_name(struct device_node *np, const char *name,
+					  struct resource *r)
+{
+	int index;
+
+	index = of_property_match_string(np, "reg-names", name);
+	if (index < 0)
+		return index;
+
+	return of_address_to_resource(np, index, r);
+}
+
 static ssize_t show_reg_store(const struct class *class,
 			      const struct class_attribute *attr,
 			      const char *buf, size_t len)
 {
-	char *tbuf;
-	int pin = 0;
-	unsigned int reg_ofs;
-	unsigned int bit;
-	unsigned int i;
-	unsigned int paddr;
-	void __iomem *reg;
-	struct meson_bank *bank;
 	struct meson_pmx_bank *mux_bank;
 	struct meson_pinctrl *pc = NULL;
-	struct regmap_mmio_context *ctx;
-	struct regmap_mmio_context *mux_ctx;
+	struct device_node *gpio_np;
+	struct meson_bank *bank;
+	phys_addr_t phys_addr;
+	unsigned int reg_ofs;
+	struct resource res;
+	int ret, pin = 0;
+	unsigned int bit;
+	unsigned int val;
+	unsigned int i;
+	char *tbuf;
 	/* need to keep enum order */
 	const char *reg_list[NUM_REG] = {"pull_en", "pull", "dir", "out",
 					 "in", "ds", "vthx" };
@@ -1339,49 +1277,57 @@ static ssize_t show_reg_store(const struct class *class,
 	if (pin == -EINVAL)
 		goto exit_free_buf;
 
+	pc->fwnode = gpiochip_node_get_first(pc->dev);
+	gpio_np = to_of_node(pc->fwnode);
+
 	/* Skip if there is no mux register (usually used for TEST_N pin) */
 	if (!pc->reg_mux)
 		goto exit_free_buf;
 
-	mux_ctx = pc->reg_mux->bus_context;
 	if (meson_get_bank(pc, pin, &bank))
 		goto exit_free_buf;
 
 	if (meson_axg_pmx_get_bank(pc, pin, &mux_bank))
 		goto exit_free_buf;
 
-	ctx = pc->reg_gpio->bus_context;
-
 	meson_pmx_calc_reg_and_offset(mux_bank, pin, &reg_ofs, &bit);
-	reg = mux_ctx->regs + (reg_ofs << 2);
-	paddr = vaddr_to_paddr((unsigned long)reg);
-	if (!paddr)
-		goto exit_free_buf;
 
 	pr_info("Dump %s relative registers below:\n", tbuf);
-	pr_info("pinmux  reg: 0x%x, bit: %d-%d curbit val: 0x%lx\n", paddr, bit,
-		bit + 3, (readl(reg) & GENMASK(bit + 3, bit)) >> bit);
-
-	for (i = REG_PULLEN; i < NUM_REG; i++) {
-		if (!strcmp(reg_list[i], "ds") && !pc->reg_ds)
-			continue;
-
-		if (!strcmp(reg_list[i], "vthx") && !pc->reg_vthx)
-			continue;
-
-		meson_calc_reg_and_bit(bank, pin, i, &reg_ofs, &bit);
-		reg = ctx->regs + reg_ofs;
-		paddr = vaddr_to_paddr((unsigned long)reg);
-		if (!paddr)
-			break;
-
-		if (!strcmp(reg_list[i], "ds"))
-			pr_info("%-7s reg: 0x%x, bit: %d-%d curbit val: 0x%lx\n",
-			reg_list[i], paddr, bit, bit + 1,
-			(readl(reg) & GENMASK(bit + 1, bit)) >> bit);
+	if (of_address_to_resource_by_name(gpio_np, "mux", &res) == 0) {
+		phys_addr = res.start;
+		ret = regmap_read(pc->reg_mux, reg_ofs << 2, &val);
+		if (!ret)
+			pr_info("pinmux  reg: 0x%x, bit: %-2d-%-2d curbit val: 0x%lx\n",
+				lower_32_bits(phys_addr) + (reg_ofs << 2), bit, bit + 3,
+				(val & GENMASK(bit + 3, bit)) >> bit);
 		else
-			pr_info("%-7s reg: 0x%x, bit: %-5d curbit val: 0x%x\n",
-			reg_list[i], paddr, bit, !!(readl(reg) & BIT(bit)));
+			pr_info("read mux regfailed\n");
+	}
+
+	if (of_address_to_resource_by_name(gpio_np, "gpio", &res) == 0) {
+		phys_addr = res.start;
+		for (i = REG_PULLEN; i < NUM_REG; i++) {
+			if (!strcmp(reg_list[i], "ds") && !pc->reg_ds)
+				continue;
+
+			if (!strcmp(reg_list[i], "vthx") && !pc->reg_vthx)
+				continue;
+
+			meson_calc_reg_and_bit(bank, pin, i, &reg_ofs, &bit);
+
+			ret = regmap_read(pc->reg_gpio, reg_ofs, &val);
+			if (ret)
+				continue;
+
+			if (!strcmp(reg_list[i], "ds"))
+				pr_info("%-7s reg: 0x%x, bit: %-2d-%-2d curbit val: 0x%lx\n",
+					reg_list[i], lower_32_bits(phys_addr) + reg_ofs,
+					bit, bit + 1, (val & GENMASK(bit + 1, bit)) >> bit);
+			else
+				pr_info("%-7s reg: 0x%x, bit: %-5d curbit val: 0x%x\n",
+					reg_list[i], lower_32_bits(phys_addr) + reg_ofs,
+					bit, !!(val & BIT(bit)));
+		}
 	}
 
 exit_free_buf:

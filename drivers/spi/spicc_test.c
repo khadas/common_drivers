@@ -134,14 +134,9 @@ static void testdev_clean_rxbuf(struct test_device *testdev)
 static struct spi_transfer *
 testdev_get_current_xfer(struct test_device *testdev)
 {
-	struct spi_transfer *xfer = NULL;
-
-	list_for_each_entry(xfer, &testdev->msg.transfers, transfer_list) {
-		if (list_is_last(&xfer->transfer_list, &testdev->msg.transfers))
-			break;
-	}
-
-	return xfer;
+	return list_last_entry(&testdev->msg.transfers,
+				struct spi_transfer,
+				transfer_list);
 }
 
 ssize_t testdev_dump(struct test_device *testdev, char *buf)
@@ -506,7 +501,7 @@ int testdev_run(struct test_device *testdev, int argc, char *argv[])
 	struct device *dev;
 	struct spi_device *spi;
 	struct spicc_controller_data *cdata;
-	struct spi_transfer *xfer;
+	struct spi_transfer *xfer, *xfer2;
 	char *data_str;
 	long v;
 	unsigned long t1, t2;
@@ -597,10 +592,17 @@ int testdev_run(struct test_device *testdev, int argc, char *argv[])
 	else if (cdata->dirspi_dma_trig &&
 		!spicc_getopt(argc, argv, "trig", &v, NULL, 0)) {
 		xfer = testdev_get_current_xfer(testdev);
+		xfer2 = list_prev_entry(xfer, transfer_list);
 		ret = cdata->dirspi_dma_trig(spi,
 					xfer->tx_dma,
 					xfer->rx_dma,
+#ifdef CONFIG_SPI_PING_PONG
+					xfer2->tx_dma,
+					xfer2->rx_dma,
+					min_t(int, xfer->len, xfer2->len),
+#else
 					xfer->len,
+#endif
 					v);
 		dev_info(dev, "set trig mode %lu\n", v);
 	}
@@ -608,19 +610,19 @@ int testdev_run(struct test_device *testdev, int argc, char *argv[])
 	else if (cdata->dirspi_dma_trig_start &&
 		!spicc_getopt(argc, argv, "trig_start", NULL, NULL, 0)) {
 		ret = cdata->dirspi_dma_trig_start(spi);
-		dev_info(dev, "trig start!\n");
+		dev_info(dev, "trig start %d\n", ret);
 	}
 
 	else if (cdata->dirspi_dma_trig_stop &&
 		!spicc_getopt(argc, argv, "trig_stop", NULL, NULL, 0)) {
 		ret = cdata->dirspi_dma_trig_stop(spi);
-		dev_info(dev, "trig stop!\n");
+		dev_info(dev, "trig stop %d\n", ret);
 	}
 
 	else if (cdata->dirspi_dma_trig_release &&
 		!spicc_getopt(argc, argv, "trig_release", NULL, NULL, 0)) {
 		ret = cdata->dirspi_dma_trig_release(spi);
-		dev_info(dev, "trig released!\n");
+		dev_info(dev, "trig released %d\n", ret);
 	}
 
 	else if (cdata->dirspi_busy_proc &&

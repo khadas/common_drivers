@@ -283,8 +283,7 @@ struct spicc_device {
 	struct spi_delay		cs_setup;
 	struct spi_delay		cs_hold;
 	int				cs_hold_min_in_pclk;
-	bool				ready;
-	bool				keep_ready;
+	bool				keep_ss;
 	bool				pending;
 	spinlock_t			lock; /* for unexpect interrupt */
 #ifdef MESON_SPICC_HW_IF

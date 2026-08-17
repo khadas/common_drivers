@@ -50,6 +50,7 @@
 
 /* Register Map */
 #define SPICC_REG_CFG_READY		0x00
+#define CFG_SPI_READY			BIT(0)
 #define SPICC_REG_CFG_SPI		0x04
 #define HW_POS				BIT(6)
 #define HW_NEG				BIT(7)
@@ -162,27 +163,15 @@ static u32 dmatrig_ping_or_pong(struct spi_device *spi);
 
 static inline int spicc_sem_down_read(struct spicc_device *spicc)
 {
-	int ret;
-
-	if (spicc->ready)
-		return 1;
-
-	ret = spicc_readl(spicc, SPICC_REG_CFG_READY);
-	if (ret) {
-		spicc_writel(spicc, 0, SPICC_REG_CFG_READY);
-		spicc->ready = true;
-	}
-
-	return ret;
+	return spicc_readl(spicc, SPICC_REG_CFG_READY) & CFG_SPI_READY;
 }
 
 static inline void spicc_sem_up_write(struct spicc_device *spicc)
 {
-	if (!spicc->ready || spicc->keep_ready)
-		return;
+	int ret;
 
-	spicc_writel(spicc, 1, SPICC_REG_CFG_READY);
-	spicc->ready = false;
+	ret = spicc_readl(spicc, SPICC_REG_CFG_READY);
+	spicc_writel(spicc, ret | CFG_SPI_READY, SPICC_REG_CFG_READY);
 }
 
 static void spicc_set_cs(struct spi_device *spi, bool enable)
@@ -572,8 +561,6 @@ static int spicc_config_desc_one_transfer(struct spicc_device *spicc,
 	desc->cfg_start.b.rx_data_mode = SPICC_DATA_MODE_NONE;
 	desc->cfg_start.b.eoc = is_last_xfer;
 	desc->cfg_bus.b.keep_ss = is_last_xfer ? xfer->cs_change : !xfer->cs_change;
-	if (is_last_xfer)
-		spicc->keep_ready = desc->cfg_bus.b.keep_ss;
 
 	if (cdata && cdata->dc_mode) {
 		desc->cfg_start.b.dc_level = cdata->dc_level;
@@ -840,13 +827,12 @@ static int meson_spicc_transfer_one_message(struct spi_controller *ctlr,
 	struct spicc_descriptor_extra *exdescs, *exdesc;
 	dma_addr_t descs_paddr;
 	int desc_num = 0, descs_len;
-	bool keep_ss = false;
 	bool is_desc_cs_hold;
 	int ret = -EIO;
 	u32 sts;
 	unsigned long flags;
 
-	if (!spicc_sem_down_read(spicc)) {
+	if (!spicc_sem_down_read(spicc) && !spicc->keep_ss) {
 		spi_finalize_current_message(ctlr);
 		dev_err(dev, "controller busy\n");
 		return -EBUSY;
@@ -855,17 +841,12 @@ static int meson_spicc_transfer_one_message(struct spi_controller *ctlr,
 	/*calculate the desc num for all xfer */
 	list_for_each_entry(xfer, &msg->transfers, transfer_list) {
 		desc_num++;
-		if (list_is_last(&xfer->transfer_list, &msg->transfers)) {
-			if (xfer->cs_change)
-				keep_ss = true;
-		} else {
-			if (!xfer->cs_change)
-				keep_ss = true;
-		}
+		if (list_is_last(&xfer->transfer_list, &msg->transfers))
+			spicc->keep_ss = !!xfer->cs_change;
 	}
 
 	/* additional descriptor to achieve the cs_hold */
-	is_desc_cs_hold = meson_spicc_is_desc_cs_hold(spicc, desc_num, keep_ss);
+	is_desc_cs_hold = meson_spicc_is_desc_cs_hold(spicc, desc_num, spicc->keep_ss);
 	if (is_desc_cs_hold)
 		desc_num++;
 
@@ -873,9 +854,8 @@ static int meson_spicc_transfer_one_message(struct spi_controller *ctlr,
 	descs = kcalloc(desc_num, sizeof(*desc) + sizeof(*exdesc),
 			GFP_KERNEL | GFP_DMA);
 	if (!descs) {
-		spi_finalize_current_message(ctlr);
-		spicc_sem_up_write(spicc);
-		return -ENOMEM;
+		ret = -ENOMEM;
+		goto end2;
 	}
 	descs_len = sizeof(*desc) * desc_num;
 	exdescs = (struct spicc_descriptor_extra *)(descs + desc_num);
@@ -947,14 +927,15 @@ end:
 	list_for_each_entry(xfer, &msg->transfers, transfer_list)
 		spicc_deconfig_desc_one_transfer(spicc, xfer, desc++, exdesc++);
 	kfree(descs);
-
+end2:
 	if (!ret)
 		msg->actual_length = msg->frame_length;
 	else
-		spicc->keep_ready = false;
+		spicc->keep_ss = false;
 	msg->status = ret;
 	spi_finalize_current_message(ctlr);
-	spicc_sem_up_write(spicc);
+	if (!spicc->keep_ss)
+		spicc_sem_up_write(spicc);
 
 	return ret;
 }
@@ -1188,11 +1169,6 @@ static int spicc_dma_trig_start(struct spicc_device *spicc)
 		return -EIO;
 	}
 
-	if (!spicc_sem_down_read(spicc)) {
-		dev_err(dev, "controller busy, start trig failed\n");
-		return -EBUSY;
-	}
-
 	if (!IS_ERR_OR_NULL(spicc->trig_reg))
 		writel(readl(spicc->trig_reg) | TRIG_REG_MUX_EN,
 		       spicc->trig_reg);
@@ -1206,9 +1182,6 @@ static int spicc_dma_trig_start(struct spicc_device *spicc)
 static int spicc_dma_trig_stop(struct spicc_device *spicc)
 {
 	struct device *dev = &spicc->pdev->dev;
-	unsigned long timeout;
-	union spicc_cfg_start cfg_start;
-	u32 desc_h;
 
 	if (spicc->dirspi_status == DIRSPI_STA_IDLE) {
 		dev_warn(dev, "stop trig in idle state\n");
@@ -1224,18 +1197,6 @@ static int spicc_dma_trig_stop(struct spicc_device *spicc)
 		writel(readl(spicc->trig_reg) & ~TRIG_REG_MUX_EN,
 		       spicc->trig_reg);
 
-	timeout = msecs_to_jiffies(100) + jiffies;
-	while (time_before(jiffies, timeout)) {
-		cfg_start.d32 = spicc_readl(spicc, SPICC_REG_CFG_START);
-		desc_h = spicc_readl(spicc, SPICC_REG_DESC_LIST_H);
-		if (!cfg_start.b.pending && !(desc_h & SPICC_DESC_PENDING))
-			break;
-	}
-
-	if (time_after(jiffies, timeout))
-		dev_warn(dev, "dma busy\n");
-
-	spicc_sem_up_write(spicc);
 	spicc->dirspi_status = DIRSPI_STA_READY;
 	dev_dbg(dev, "stop trig in running state success\n");
 
@@ -1245,6 +1206,10 @@ static int spicc_dma_trig_stop(struct spicc_device *spicc)
 static int spicc_dma_trig_release(struct spicc_device *spicc)
 {
 	struct device *dev = &spicc->pdev->dev;
+	unsigned long timeout;
+	union spicc_cfg_start cfg_start;
+	u32 desc_h;
+	int ret;
 
 	if (spicc->dirspi_status == DIRSPI_STA_IDLE) {
 		dev_warn(dev, "release trig in idle state\n");
@@ -1252,12 +1217,26 @@ static int spicc_dma_trig_release(struct spicc_device *spicc)
 	}
 
 	if (spicc->dirspi_status == DIRSPI_STA_RUNNING)
-		spicc_dma_trig_stop(spicc);
+		ret = spicc_dma_trig_stop(spicc);
 
+	timeout = msecs_to_jiffies(100) + jiffies;
+	while (time_before(jiffies, timeout)) {
+		cfg_start.d32 = spicc_readl(spicc, SPICC_REG_CFG_START);
+		desc_h = spicc_readl(spicc, SPICC_REG_DESC_LIST_H);
+		if (!cfg_start.b.pending && !(desc_h & SPICC_DESC_PENDING))
+			break;
+	}
+
+	if (time_after(jiffies, timeout)) {
+		ret = -EBUSY;
+		dev_warn(dev, "dma busy\n");
+	}
+
+	spicc_sem_up_write(spicc);
 	spicc->dirspi_status = DIRSPI_STA_IDLE;
 	dev_dbg(dev, "release trig success\n");
 
-	return 0;
+	return ret;
 }
 
 /*
@@ -1304,8 +1283,6 @@ static int dirspi_dma_trig(struct spi_device *spi,
 		dev_err(dev, "error trig source %d:%d\n", src, idx);
 		return -EINVAL;
 	}
-
-	spicc_dma_trig_release(spicc);
 
 	if (!spicc_sem_down_read(spicc)) {
 		dev_err(dev, "controller busy\n");
@@ -1372,7 +1349,6 @@ static int dirspi_dma_trig(struct spi_device *spi,
 		       spicc->trig_reg);
 	}
 
-	spicc_sem_up_write(spicc);
 	spicc->dirspi_status = DIRSPI_STA_READY;
 	dev_dbg(dev, "init trig success\n");
 
@@ -1500,6 +1476,7 @@ static int meson_spicc_probe(struct platform_device *pdev)
 	struct spicc_device *spicc;
 	struct meson_spicc_v2_data *match;
 	unsigned long irq_flags;
+	unsigned int irq_cpu;
 	int ret, irq;
 	/* default trig reg map for t3x */
 	unsigned int trig_in_selects[5] = {0, 10, 13, 16, 19};
@@ -1556,6 +1533,8 @@ static int meson_spicc_probe(struct platform_device *pdev)
 		goto out_controller;
 	}
 
+	if (!of_property_read_u32(pdev->dev.of_node, "irq-cpu", &irq_cpu))
+		irq_set_affinity_hint(irq, cpumask_of(irq_cpu));
 	irq_flags = of_property_read_bool(pdev->dev.of_node, "amlogic,level-high-to-gic")
 			? 0 : IRQF_TRIGGER_RISING;
 	ret = devm_request_irq(&pdev->dev, irq, meson_spicc_irq,

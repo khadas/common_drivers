@@ -6301,6 +6301,8 @@ static int a9_clk_restore(struct device *dev)
  * freeze_noirq to save state.
  */
 const struct dev_pm_ops a9_clk_pm_ops = {
+	.suspend_noirq   = a9_clk_freeze,
+	.resume_noirq  = a9_clk_restore,
 	.freeze_noirq   = a9_clk_freeze,
 	.restore_noirq  = a9_clk_restore,
 };

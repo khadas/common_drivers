@@ -35,7 +35,11 @@
 #include <linux/amlogic/dhp_interface.h>
 #include <linux/amlogic/meson_uvm_allocator.h>
 #include <linux/amlogic/meson_uvm_interface.h>
+#include <linux/amlogic/gpu_avbc.h>
 
+#if IS_ENABLED(CONFIG_AMLOGIC_GPU_AVBC)
+const struct gpu_avbc_ops *gpu_avbc_get_ops_ptr;
+#endif
 struct mua_device *mua_dev;
 struct device *uvmdev;
 static u32 pages;
@@ -1623,6 +1627,25 @@ static int mua_get_decoder_para(struct uvm_decoder_para *para)
 	return ret;
 }
 
+#if IS_ENABLED(CONFIG_AMLOGIC_GPU_AVBC)
+const struct gpu_avbc_ops *(*gpu_avbc_get_ops_callback)(void);
+
+void uvm_register_gpu_avbc_callback(const struct gpu_avbc_ops *(*fn)(void))
+{
+	gpu_avbc_get_ops_callback = fn;
+	if (gpu_avbc_get_ops_callback)
+		gpu_avbc_get_ops_ptr = gpu_avbc_get_ops_callback();
+}
+EXPORT_SYMBOL_GPL(uvm_register_gpu_avbc_callback);
+
+void uvm_unregister_gpu_avbc_callback(void)
+{
+	gpu_avbc_get_ops_callback = NULL;
+	gpu_avbc_get_ops_ptr = NULL;
+}
+EXPORT_SYMBOL_GPL(uvm_unregister_gpu_avbc_callback);
+#endif
+
 static long mua_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 {
 	struct mua_device *md;
@@ -1754,6 +1777,13 @@ static long mua_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		    align_size > alloc_buf_size) {
 			sync_size = align_size;
 		}
+#if IS_ENABLED(CONFIG_AMLOGIC_GPU_AVBC)
+		if (enable_dos_avbc && gpu_avbc_get_ops_ptr &&
+		    align_size > alloc_buf_size) {
+			sync_size = align_size;
+		}
+#endif
+
 		MUA_PRINTK(MUA_INFO, "align_size=%d sync_size=%d alloc_buf_size=%d\n",
 			align_size, sync_size, alloc_buf_size);
 
@@ -2028,6 +2058,7 @@ static int mua_probe(struct platform_device *pdev)
 		INIT_LIST_HEAD(&mua_dev->mua_rec_buf_list[i].dmabuf_list);
 		mutex_init(&mua_dev->mua_rec_buf_lock[i]);
 	}
+	MUA_PRINTK(MUA_INFO, "probe done\n");
 
 	return misc_register(&mua_dev->dev);
 }

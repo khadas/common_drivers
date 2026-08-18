@@ -115,6 +115,8 @@ AMLOGIC_COMMON_MODULES = [
     "//common_drivers/drivers/dhp:aml_dhp_interface",
     "common_drivers/drivers/uvm/aml_uvm.ko",
     "//common_drivers/drivers/uvm:aml_uvm",
+    "common_drivers/drivers/gpu_avbc/amlogic_gpu_avbc.ko",
+    "//common_drivers/drivers/gpu_avbc:amlogic_gpu_avbc",
     "common_drivers/drivers/dvb/amlogic-dvb.ko",
     "//common_drivers/drivers/dvb:amlogic-dvb",
     "common_drivers/drivers/dvb_ci/amlogic-dvb-ci.ko",

@@ -26,11 +26,22 @@
 #include <linux/amlogic/media/dmabuf_heaps/amlogic_dmabuf_heap.h>
 #include <linux/amlogic/meson_uvm_allocator.h>
 #include <linux/amlogic/meson_uvm_core.h>
+#include <linux/amlogic/gpu_avbc.h>
 static int uvm_debug_level = UVM_ERROR;
 module_param(uvm_debug_level, int, 0644);
 /* bit1: for skip realloc interface;bit0: for skip map */
 static int force_skip_realloc;
 module_param(force_skip_realloc, int, 0644);
+
+#if IS_ENABLED(CONFIG_AMLOGIC_GPU_AVBC)
+extern const struct gpu_avbc_ops *gpu_avbc_get_ops_ptr;
+#define ENABLE_DOS_AVBC_BASE BIT(0)
+#define ENABLE_DOS_AVBC_10BIT BIT(1)
+#define ENABLE_DOS_AVBC_COMPOSE_CHECK BIT(2)
+
+int enable_dos_avbc = ENABLE_DOS_AVBC_BASE | ENABLE_DOS_AVBC_COMPOSE_CHECK;
+module_param(enable_dos_avbc, int, 0644);
+#endif
 
 #define UVM_PRINTK(level, fmt, arg...) \
 	do {	\
@@ -42,6 +53,157 @@ static void uvm_hook_mod_release(struct kref *kref);
 static struct uvm_hook_mod *uvm_find_hook_mod(struct uvm_handle *handle,
 					      int type);
 
+static void meson_uvm_free_sgt(struct sg_table *sgt)
+{
+	if (!sgt)
+		return;
+
+	sg_free_table(sgt);
+	kfree(sgt);
+}
+
+#if IS_ENABLED(CONFIG_AMLOGIC_GPU_AVBC)
+struct vframe_s *dmabuf_get_vframe(struct dma_buf *dmabuf);
+static struct sg_table *meson_uvm_alloc_sgt(size_t size)
+{
+	struct sg_table *sgt;
+	int ret;
+	gfp_t gfp = GFP_KERNEL / GFP_ATOMIC;
+
+	sgt = kmalloc(sizeof(*sgt), gfp);
+	if (!sgt)
+		return NULL;
+	ret = sg_alloc_table(sgt, 1, gfp);
+	if (ret) {
+		kfree(sgt);
+		return NULL;
+	}
+	sg_set_page(sgt->sgl, sg_page(sgt->sgl), size, 0);
+	sg_dma_len(sgt->sgl) = size;
+	sgt->sgl->length = size;
+
+	return sgt;
+}
+
+static void meson_uvm_update_fake_addr(struct sg_table *sgt, dma_addr_t fake_addr)
+{
+	struct scatterlist *s;
+	int i = 0, offset = 0;
+
+	for_each_sg(sgt->sgl, s, sgt->nents, i) {
+		UVM_PRINTK(UVM_DBG, "%s sg_dma_len(s)=%u,sgt->nents=%d\n",
+			__func__, sg_dma_len(s), sgt->nents);
+		UVM_PRINTK(UVM_DBG,
+			"%s sg_dma_address(s)=%llx, sg_page=%px, pfn_to_page=%px\n",
+			__func__,
+			(unsigned long long)sg_dma_address(s),
+			sg_page(s),
+			pfn_to_page(sg_dma_address(s)));
+
+		sg_dma_address(s) = fake_addr + offset;
+		offset += sg_dma_len(s);
+
+		UVM_PRINTK(UVM_DBG,
+			"%s avbc_fake addr sg_dma_address(s)=0x%llx, sg_page=%px, sg_dma_len(s)=%u, pfn_to_page=%px\n",
+			__func__,
+			(unsigned long long)sg_dma_address(s),
+			sg_page(s),
+			sg_dma_len(s),
+			pfn_to_page(sg_dma_address(s)));
+	}
+}
+
+/* 1:composed dmabuf */
+static bool meson_uvm_dmabuf_compose_check(struct dma_buf *dmabuf)
+{
+	bool ret;
+	struct vframe_s *vf = NULL;
+
+	vf = dmabuf_get_vframe(dmabuf);
+	dmabuf_put_vframe(dmabuf);
+	if (!vf || !(vf->type & VIDTYPE_COMPRESS) || !vf->compHeadAddr ||
+		!vf->compWidth || !vf->compHeight)
+		ret = false;
+	else
+		ret = true;
+	return ret;
+}
+
+/* 1:10bit dmabuf */
+static bool meson_uvm_dmabuf_p010_check(struct dma_buf *dmabuf)
+{
+	bool ret;
+	struct vframe_s *vf = NULL;
+
+	vf = dmabuf_get_vframe(dmabuf);
+	dmabuf_put_vframe(dmabuf);
+	if (vf && (vf->bitdepth & BITDEPTH_Y10))
+		ret = true;
+	else
+		ret = false;
+	return ret;
+}
+
+static bool meson_uvm_gpu_avbc_enable_check(struct dma_buf *dmabuf)
+{
+	bool ret;
+
+	ret = !!(enable_dos_avbc & ENABLE_DOS_AVBC_BASE);
+	if (ret && !(enable_dos_avbc & ENABLE_DOS_AVBC_10BIT))
+		ret = !meson_uvm_dmabuf_p010_check(dmabuf);
+	if (ret && (enable_dos_avbc & ENABLE_DOS_AVBC_COMPOSE_CHECK))
+		ret = meson_uvm_dmabuf_compose_check(dmabuf);
+	return ret;
+}
+
+static int meson_uvm_bind_channel(struct dma_buf *dmabuf,
+				   struct sg_table *sgt,
+				   dma_addr_t fake_addr)
+{
+	int width, height, width_avbc, height_avbc, format, ret;
+	u64 addr_avbc;
+	struct vframe_s *vf = NULL;
+
+	ret = -EIO;
+	vf = dmabuf_get_vframe(dmabuf);
+	dmabuf_put_vframe(dmabuf);
+	if (!vf)
+		goto err_out;
+	width_avbc = vf->compWidth;
+	height_avbc = vf->compHeight;
+	addr_avbc = vf->compHeadAddr;
+	format = (vf->bitdepth & BITDEPTH_Y10) ? GPU_AVBC_FORMAT_P010 : GPU_AVBC_FORMAT_NV12;
+
+	struct uvm_buf_obj *obj;
+	struct mua_buffer *buffer;
+
+	obj = dmabuf_get_uvm_buf_obj(dmabuf);
+	if (IS_ERR_OR_NULL(obj))
+		goto err_out;
+	buffer = container_of(obj, struct mua_buffer, base);
+	if (!buffer)
+		goto err_out;
+	if (format == GPU_AVBC_FORMAT_P010)
+		width = buffer->byte_stride / 2;
+	else
+		width = buffer->byte_stride;
+	height = ALIGN(buffer->height, buffer->align);
+	ret = gpu_avbc_get_ops_ptr->bind_channel(width, height, width_avbc,
+			   height_avbc, addr_avbc, dmabuf,
+			   format, fake_addr);
+	return ret;
+
+err_out:
+	UVM_PRINTK(UVM_DBG, "bind channel fail\n");
+	return ret;
+}
+
+static void meson_uvm_unbind_channel(struct dma_buf *dmabuf)
+{
+	gpu_avbc_get_ops_ptr->unbind_channel(dmabuf);
+}
+#endif
+
 static void uvm_handle_destroy(struct kref *kref)
 {
 	struct uvm_handle *handle;
@@ -49,20 +211,19 @@ static void uvm_handle_destroy(struct kref *kref)
 	handle = container_of(kref, struct uvm_handle, ref);
 	if (!handle)
 		return;
-
+#if IS_ENABLED(CONFIG_AMLOGIC_GPU_AVBC)
+	if (gpu_avbc_get_ops_ptr && handle->ua->fake_addr) {
+		gpu_avbc_get_ops_ptr->free_fake_addr(handle->ua->fake_addr);
+		meson_uvm_unbind_channel(handle->dmabuf);
+	}
+#endif
 	handle->flags &= ~BIT(UVM_DETACH_FLAG);
 	if (handle->ua) {
-		if (handle->ua->sgt[0]) {
-			sg_free_table(handle->ua->sgt[0]);
-			kfree(handle->ua->sgt[0]);
-		}
-		if (handle->ua->sgt[1]) {
-			sg_free_table(handle->ua->sgt[1]);
-			kfree(handle->ua->sgt[1]);
-		}
+		meson_uvm_free_sgt(handle->ua->sgt[0]);
+		meson_uvm_free_sgt(handle->ua->sgt[1]);
+		meson_uvm_free_sgt(handle->ua->sgt[2]);
 	}
 	UVM_PRINTK(UVM_INFO, "destroy handle:%px\n", handle);
-
 	kfree(handle->ua);
 	kfree(handle);
 }
@@ -137,6 +298,35 @@ static struct sg_table
 	UVM_PRINTK(UVM_INFO, "handle:%px dmabuf:%px handle->flags:0x%lx\n",
 		handle, dmabuf, handle->flags);
 	sgt = ua->sgt[0];
+#if IS_ENABLED(CONFIG_AMLOGIC_GPU_AVBC)
+	if (gpu_avbc_get_ops_ptr && gpu_access &&
+	    meson_uvm_gpu_avbc_enable_check(dmabuf)) {
+		if (ua->fake_addr && ua->sgt[2]) {
+			UVM_PRINTK(UVM_DBG, "skip ralloc fake addr and map\n");
+			return ua->sgt[2];
+		}
+		ua->sgt[2] = meson_uvm_alloc_sgt(dmabuf->size);
+		if (!ua->sgt[2])
+			goto err_out;
+		ua->fake_addr = gpu_avbc_get_ops_ptr->alloc_fake_addr(dmabuf->size);
+		if (!ua->fake_addr) {
+			meson_uvm_free_sgt(ua->sgt[2]);
+			ua->sgt[2] = NULL;
+			goto err_out;
+		}
+		if (meson_uvm_bind_channel(dmabuf, ua->sgt[2], ua->fake_addr) < 0) {
+			gpu_avbc_get_ops_ptr->free_fake_addr(ua->fake_addr);
+			meson_uvm_free_sgt(ua->sgt[2]);
+			ua->fake_addr = 0;
+			ua->sgt[2] = NULL;
+			UVM_PRINTK(UVM_DBG, "bind fail,fallback to realloc\n");
+		} else {
+			meson_uvm_update_fake_addr(ua->sgt[2], ua->fake_addr);
+			UVM_PRINTK(UVM_DBG, "skip map\n");
+			return ua->sgt[2];
+		}
+	}
+#endif
 	if ((ua->flags & BIT(UVM_SKIP_REALLOC)) ||
 		(ua->flags & BIT(UVM_SECURE_ALLOC)) ||
 		(force_skip_realloc & BIT(UVM_DEBUG_SKIP_REALLOC_IN_MAP)))
@@ -259,6 +449,13 @@ static void meson_uvm_unmap_dma_buf(struct dma_buf_attachment *attachment,
 	UVM_PRINTK(UVM_INFO, "size[dmabuf:%zu,handle:%zu, mapped_len:%u,get_sgt_size(sgt):%u]\n",
 		dmabuf->size, handle->size, sg_dma_len(sgt->sgl), get_sgt_size(sgt));
 
+#if IS_ENABLED(CONFIG_AMLOGIC_GPU_AVBC)
+	if (gpu_avbc_get_ops_ptr && gpu_access &&
+	    meson_uvm_gpu_avbc_enable_check(dmabuf)) {
+		UVM_PRINTK(UVM_INFO, "skip unmap from gpu\n");
+		return;
+	}
+#endif
 	if (ua->flags & BIT(UVM_SECURE_ALLOC)) {
 		dma_unmap_sgtable(attachment->dev, sgt, direction, DMA_ATTR_SKIP_CPU_SYNC);
 	} else if (ua->flags & BIT(UVM_FAKE_ALLOC)) {
@@ -428,6 +625,7 @@ static int meson_uvm_vmap(struct dma_buf *dmabuf, struct iosys_map *map)
 		goto err_out;
 
 	if (ua->flags & BIT(UVM_IMM_ALLOC) &&
+	    (sgt == ua->sgt[0]) &&
 	    handle->size != get_sgt_size(sgt)) {
 		/* omx2 and v4l2 will check the dma->size with sgt size
 		 * we sync the fake size to sgt after map,
@@ -519,6 +717,7 @@ static int meson_uvm_mmap(struct dma_buf *dmabuf, struct vm_area_struct *vma)
 	UVM_PRINTK(UVM_INFO, "size[dmabuf:%zu,handle:%zu,sgt:%d],flag:0x%llx\n",
 		dmabuf->size, handle->size, get_sgt_size(table), ua->flags);
 	if (ua->flags & BIT(UVM_IMM_ALLOC) &&
+	    (table == ua->sgt[0]) &&
 	    handle->size != get_sgt_size(table)) {
 		/* omx2 and v4l2 will check the dma->size with sgt size
 		 * we sync the fake size to sgt after map,
@@ -966,7 +1165,7 @@ struct vframe_s *dmabuf_get_vframe(struct dma_buf *dmabuf)
 	struct uvm_handle *handle;
 
 	if (IS_ERR_OR_NULL(dmabuf) || !dmabuf_is_uvm(dmabuf))
-		return ERR_PTR(-EINVAL);
+		return NULL;
 
 	handle = dmabuf->priv;
 	kref_get(&handle->ref);
@@ -1031,6 +1230,15 @@ int uvm_attach_hook_mod(struct dma_buf *dmabuf,
 	handle->mod_attached_mask |= 1 << (uhmod->type);
 	UVM_PRINTK(UVM_DBG, "attach: dmabuf=%px type:%d n_attached_mod:%zu flags:%lu\n",
 		dmabuf, uhmod->type, handle->n_mod_attached, handle->flags);
+#if IS_ENABLED(CONFIG_AMLOGIC_GPU_AVBC)
+	struct uvm_alloc *ua = handle->ua;
+
+	if (gpu_avbc_get_ops_ptr && meson_uvm_gpu_avbc_enable_check(dmabuf) &&
+	    uhmod->type == PROCESS_SRC_DECODER &&
+	    ua && ua->sgt[2] && ua->fake_addr) {
+		gpu_avbc_get_ops_ptr->reset_channel(dmabuf);
+	}
+#endif
 	mutex_unlock(&handle->lock);
 	return 0;
 }

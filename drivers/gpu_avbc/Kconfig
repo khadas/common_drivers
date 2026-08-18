@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+#
+# GPU AVBC configuration
+#
+
+config AMLOGIC_GPU_AVBC
+	tristate "Amlogic GPU AVBC Driver"
+	depends on AMLOGIC_UVM
+	default n
+	help
+	  This driver provides unified GPU AVBC (Anti-Video-Blackout-Bypass-Circuit)
+	  support for Amlogic SoCs
+	  It supports multiple hardware backends (MFFC, VICP) through a unified
+	  ops interface. Only gpu_avbc_get_ops() is exported to consumer modules
+	  Say Y or M if you have an Amlogic SoC with GPU AVBC hardware.
+
+config AMLOGIC_GPU_AVBC_MFFC
+	bool "Amlogic GPU AVBC MFFC hardware support"
+	depends on AMLOGIC_GPU_AVBC
+	default n
+	help
+	  Enable MFFC (Mali Frame Format Converter) hardware support.
+
+config AMLOGIC_GPU_AVBC_VICP
+	bool "Amlogic GPU AVBC VICP hardware support (stub)"
+	depends on AMLOGIC_GPU_AVBC
+	default n
+	help
+	  Enable VICP hardware support.
+	  Currently a stub - not implemented.

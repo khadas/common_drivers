@@ -117,4 +117,5 @@ DEFAULT_DELETE_TYPE_LIST=(
 	gt9xx_driver.ko
 	amlogic-usbgadget.ko
 	it8563.ko
+	amlogic_gpu_avbc.ko
 )

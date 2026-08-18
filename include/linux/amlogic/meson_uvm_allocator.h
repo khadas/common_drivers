@@ -38,6 +38,7 @@
 
 struct mua_device;
 struct mua_buffer;
+extern int enable_dos_avbc;
 
 enum mua_filldata_policy_mask {
 	MUA_ALL_WRAPPER,

@@ -5232,7 +5232,7 @@ static void vd1_set_dcu(struct video_layer_s *layer,
 	struct hw_afbc_reg_s *vd_afbc_reg = &layer->vd_afbc_reg;
 	bool di_post = false, di_pre_link = false;
 	u8 vpp_index = layer->vpp_index;
-	bool skip_afbc = false;
+	bool skip_afbc = false, interlace_top_swap = false;
 	u32 vscale_skip_count = 0, p010_mode = 0;
 
 	if (cur_dev->display_module == T6W_DISPLAY_MODULE)
@@ -5686,6 +5686,9 @@ static void vd1_set_dcu(struct video_layer_s *layer,
 			if (is_mvc)
 				cur_dev->rdma_func[vpp_index].rdma_wr_bits
 					(vd2_mif_reg->vd_if0_gen_reg2, 0xf, 2, 4);
+			//h264 interlace, need swap top/bottom when revese
+			if (!(type & VIDTYPE_VIU_FIELD))
+				interlace_top_swap = true;
 		} else if (glayer_info[0].mirror == H_MIRROR) {
 			cur_dev->rdma_func[vpp_index].rdma_wr_bits
 				(vd_mif_reg->vd_if0_gen_reg2, 0x5, 2, 4);
@@ -5698,6 +5701,9 @@ static void vd1_set_dcu(struct video_layer_s *layer,
 			if (is_mvc)
 				cur_dev->rdma_func[vpp_index].rdma_wr_bits
 					(vd2_mif_reg->vd_if0_gen_reg2, 0xa, 2, 4);
+			//h264 interlace, need swap top/bottom when revese
+			if (!(type & VIDTYPE_VIU_FIELD))
+				interlace_top_swap = true;
 		} else {
 			cur_dev->rdma_func[vpp_index].rdma_wr_bits
 				(vd_mif_reg->vd_if0_gen_reg2, 0, 2, 4);
@@ -5770,8 +5776,8 @@ static void vd1_set_dcu(struct video_layer_s *layer,
 			vini_phase = (0xe << VFORMATTER_INIPHASE_BIT);
 		} else if (type & VIDTYPE_TYPEMASK) {
 			/* interlace source */
-			if ((type & VIDTYPE_TYPEMASK) ==
-			     VIDTYPE_INTERLACE_TOP)
+			if (((type & VIDTYPE_TYPEMASK) ==
+			     VIDTYPE_INTERLACE_TOP) && !interlace_top_swap)
 				vini_phase =
 					(0xe << VFORMATTER_INIPHASE_BIT);
 			else
@@ -5816,7 +5822,8 @@ static void vd1_set_dcu(struct video_layer_s *layer,
 			pat = 0;
 		else
 			pat = 0x80;
-	} else if ((type & VIDTYPE_TYPEMASK) == VIDTYPE_INTERLACE_TOP) {
+	} else if (((type & VIDTYPE_TYPEMASK) == VIDTYPE_INTERLACE_TOP) &&
+		!interlace_top_swap) {
 		loop = 0x11;
 		pat <<= 4;
 	} else {
@@ -5909,6 +5916,7 @@ static void vdx_set_dcu(struct video_layer_s *layer,
 	int layer_id = layer->layer_id;
 	u8 vpp_index = layer->vpp_index;
 	u32 vscale_skip_count = 0;
+	bool interlace_top_swap = false;
 
 	if (cur_dev->display_module == T6W_DISPLAY_MODULE)
 		return vdx_set_dcu_t6w(layer, frame_par, vf);
@@ -6205,23 +6213,29 @@ static void vdx_set_dcu(struct video_layer_s *layer,
 			0, 0, 2);
 
 	/* FIXME: don't use glayer_info[1].reverse */
-	if (glayer_info[layer_id].reverse)
+	if (glayer_info[layer_id].reverse) {
 		cur_dev->rdma_func[vpp_index].rdma_wr_bits
 			(vd_mif_reg->vd_if0_gen_reg2,
 			0xf, 2, 4);
-	else if (glayer_info[layer_id].mirror == H_MIRROR)
+		//h264 interlace, need swap top/bottom when revese
+		if (!(type & VIDTYPE_VIU_FIELD))
+			interlace_top_swap = true;
+	} else if (glayer_info[layer_id].mirror == H_MIRROR) {
 		cur_dev->rdma_func[vpp_index].rdma_wr_bits
 			(vd_mif_reg->vd_if0_gen_reg2,
 			0x5, 2, 4);
-	else if (glayer_info[layer_id].mirror == V_MIRROR)
+	} else if (glayer_info[layer_id].mirror == V_MIRROR) {
 		cur_dev->rdma_func[vpp_index].rdma_wr_bits
 			(vd_mif_reg->vd_if0_gen_reg2,
 			0xa, 2, 4);
-	else
+		//h264 interlace, need swap top/bottom when revese
+		if (!(type & VIDTYPE_VIU_FIELD))
+			interlace_top_swap = true;
+	} else {
 		cur_dev->rdma_func[vpp_index].rdma_wr_bits
 			(vd_mif_reg->vd_if0_gen_reg2,
 			0, 2, 4);
-
+	}
 	/* chroma formatter */
 	if ((type & VIDTYPE_VIU_444) ||
 	    (type & VIDTYPE_RGB_444)) {
@@ -6275,8 +6289,8 @@ static void vdx_set_dcu(struct video_layer_s *layer,
 			vini_phase = (0xa << VFORMATTER_INIPHASE_BIT);
 		} else if (type & VIDTYPE_TYPEMASK) {
 			/* interlace source */
-			if ((type & VIDTYPE_TYPEMASK) ==
-			    VIDTYPE_INTERLACE_TOP)
+			if (((type & VIDTYPE_TYPEMASK) ==
+			     VIDTYPE_INTERLACE_TOP) && !interlace_top_swap)
 				vini_phase =
 					(0xe << VFORMATTER_INIPHASE_BIT);
 			else
@@ -6307,7 +6321,8 @@ static void vdx_set_dcu(struct video_layer_s *layer,
 	} else if (is_mvc) {
 		loop = 0x11;
 		pat = 0x80;
-	} else if ((type & VIDTYPE_TYPEMASK) == VIDTYPE_INTERLACE_TOP) {
+	} else if (((type & VIDTYPE_TYPEMASK) == VIDTYPE_INTERLACE_TOP) &&
+		!interlace_top_swap) {
 		loop = 0x11;
 		pat <<= 4;
 	} else {

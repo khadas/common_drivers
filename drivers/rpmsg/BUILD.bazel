@@ -1,0 +1,24 @@
+load("//build/kernel/kleaf:kernel.bzl", "ddk_headers", "ddk_module")
+load("//common_drivers:amlogic_utils.bzl", "m_k_files", "kernel_select")
+
+m_k_files()
+ddk_module(
+    name = "aml-xen-rpmsg",
+    srcs = glob([
+        "**/*.h",
+    ]),
+    conditional_srcs = {
+        "CONFIG_AMLOGIC_XEN_RPMSG": {
+            True: [
+                "xen_rpmsg.c",
+            ],
+        },
+    },
+    hdrs = [
+    ],
+    out = "xen_rpmsg.ko",
+    kernel_build = kernel_select(),
+    visibility = ["//visibility:public"],
+    deps = [
+    ],
+)

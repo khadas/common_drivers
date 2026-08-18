@@ -64,6 +64,7 @@ obj-$(CONFIG_AMLOGIC_MTD_SPI_NAND)	+= mtd/spinand/
 obj-$(CONFIG_AMLOGIC_MTD_NAND)		+= mtd/nand/
 obj-$(CONFIG_AMLOGIC_MTD_SPI_NOR)	+= mtd/spinor/
 obj-$(CONFIG_AMLOGIC_FREERTOS)		+= freertos/
+obj-$(CONFIG_AMLOGIC_XEN_RPMSG)		+= rpmsg/
 obj-$(CONFIG_AMLOGIC_JTAG_MESON)	+= jtag/
 obj-y					+= android/
 obj-$(CONFIG_AMLOGIC_ZRAM)		+= aml_zram/

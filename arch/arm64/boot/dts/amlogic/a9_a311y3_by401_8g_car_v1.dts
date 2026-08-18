@@ -122,6 +122,18 @@
 			status = "okay";
 		};
 
+		rpmsg_vring@DFF00000 {
+			reg = <0x0 0xDFF00000
+				0x0 0x10000>;
+			no-map;
+		};
+
+		rpmsg_dma_memory: rpmsg_dma@DFF20000 {
+			compatible = "shared-dma-pool";
+			reg = <0x00 0xDFF20000 0x00 0x40000>;
+			no-map;
+		};
+
 		dsp_fw_reserved:linux,dsp_fw {
 			compatible = "amlogic, dsp";
 			size = <0x0 0x800000>;
@@ -945,6 +957,14 @@
 		regulator-max-microvolt = <1800000>;
 		regulator-boot-on;
 		regulator-always-on;
+	};
+
+	xen_rpmsg {
+		compatible = "xen,virtio-rpmsg";
+		reg = <0x00 0xDFF00000 0x00 0x10000>;
+		xen,evtchn = <0x0a>;
+		memory-region = <&rpmsg_dma_memory>;
+		dma-coherent;
 	};
 };
 

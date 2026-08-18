@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+#
+# Amlogic Xen virtio-rpmsg transport configuration
+#
+
+config AMLOGIC_XEN_RPMSG
+	tristate "Amlogic Xen virtio-rpmsg transport"
+	depends on XEN
+	depends on VIRTIO
+	default n
+	help
+	  Xen virtio-rpmsg transport driver. Provides a virtio transport
+	  layer over Xen interdomain event channels and shared memory,
+	  enabling virtio_rpmsg_bus to communicate with a FreeRTOS
+	  rpmsg-lite master.

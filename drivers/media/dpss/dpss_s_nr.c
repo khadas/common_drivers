@@ -1486,7 +1486,28 @@ void nr_dpe_pps_para(struct dpss_ch_s *pch,
 
 	if (!pch->c.ch &&  pchip_st &&
 	    pchip_st->chip == ID_T6X) {
-		if (width <= 960 || height <= 540) {
+		if (pch->c.en_packet) {
+			if (width * height <= 960 * 544) {
+				if (width <= 960)
+					pch->c.prm_top.pps_dsx = 1;
+				else
+					pch->c.prm_top.pps_dsx = 0;
+				if (height <= 540)
+					pch->c.prm_top.pps_dsy = 1;
+				else
+					pch->c.prm_top.pps_dsy = 0;
+				pch->c.prm_top.is_pps = 1;
+				if ((width == 720  && height == 576) &&
+					pch->d->is_i) {
+					pch->c.prm_top.pps_dsx = 1;
+					pch->c.prm_top.pps_dsy = 1;
+				}
+			} else {
+				pch->c.prm_top.pps_dsx = 0;
+				pch->c.prm_top.pps_dsy = 0;
+				pch->c.prm_top.is_pps = 0;
+			}
+		} else if (width <= 960 || height <= 540) {
 			if (width <= 960)
 				pch->c.prm_top.pps_dsx = 1;
 			else

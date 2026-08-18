@@ -81,6 +81,120 @@ int disable_side_band(unsigned char dmc, unsigned char bus);
 int get_vpu_bus_num(void);
 int get_side_band(struct dmc_side_band *sb, unsigned char num);
 #else
+static inline int get_dmc_priority(unsigned int bus_id, char rw)
+{
+	return -1;
+}
+
+static inline int set_dmc_priority(unsigned int bus_id, unsigned int priority, char rw)
+{
+	return -1;
+}
+
+static inline int set_dev_priority(unsigned int port_id, unsigned int priority, char rw)
+{
+	return -1;
+}
+
+static inline int get_dev_priority(unsigned int port_id, char rw)
+{
+	return -1;
+}
+
+static inline int set_vpu_super_priority(unsigned char axi, char rw, unsigned char priority)
+{
+	return -1;
+}
+
+static inline int set_vpu_top_priority(unsigned char axi, char rw, unsigned char top_i,
+					unsigned char priority)
+{
+	return -1;
+}
+
+static inline int set_vpu_sub_dev_priority(unsigned char axi, char rw, unsigned int id,
+					unsigned char priority)
+{
+	return -1;
+}
+
+static inline int set_demod_priority(unsigned char priority)
+{
+	return -1;
+}
+
+static inline int set_demux_priority(unsigned char priority, char rw)
+{
+	return -1;
+}
+
+static inline int set_audio_x_select_priority(char x, unsigned char ugt)
+{
+	return -1;
+}
+
+static inline int set_audio_priority(unsigned char idx, unsigned char priority, char rw)
+{
+	return -1;
+}
+
+static inline int show_audio_priority_setting(void)
+{
+	return -1;
+}
+
+static inline int set_bcon_hw_urgent(unsigned char low, unsigned char high)
+{
+	return -1;
+}
+
+static inline int set_bcon_sw_urgent(unsigned char ugt)
+{
+	return -1;
+}
+
+static inline int show_bcon_priority_setting(void)
+{
+	return -1;
+}
+
+static inline int set_hevc_level_id(char rw, unsigned char level, unsigned char i,
+					unsigned char id)
+{
+	return -1;
+}
+
+static inline int set_hcodec_level_id(char rw, unsigned char level, unsigned char i,
+					unsigned char id)
+{
+	return -1;
+}
+
+static inline int set_hevc_low_priority(char rw, unsigned char priority)
+{
+	return -1;
+}
+
+static inline int set_hcodec_low_priority(char rw, unsigned char priority)
+{
+	return -1;
+}
+
+static inline int show_hevc_priority_setting(void)
+{
+	return -1;
+}
+
+static inline int show_hcodec_priority_setting(void)
+{
+	return -1;
+}
+
+static inline int set_device_accessible(char *dev, unsigned char access)
+{
+	return -1;
+}
+
 static inline int get_bus_num(void)
 {
 	return -1;

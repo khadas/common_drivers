@@ -55,7 +55,7 @@ static void lcd_lane_map_chip_init(struct aml_lcd_drv_s *pdrv, struct phy_config
 			phy_cfg->lane_mask = 0x3ff;
 		} else if (pdrv->index == 1) {
 			phy_cfg->lane_offset = 5;
-			phy_cfg->lane_mask = 0x3e0;
+			phy_cfg->lane_mask = 0x1f;
 		}
 		break;
 	default: //common 12lane

@@ -331,6 +331,7 @@ static struct lcd_clk_data_s lcd_clk_data_s6 = {
 	.enc_clk_msr_id = 53,
 	.fifo_clk_msr_id = 71,
 	.tcon_clk_msr_id = LCD_CLK_MSR_INVALID,
+	.clk_msr_ignore = 0,
 
 	.xd_max = 128,
 	.phy_div_max = 128,

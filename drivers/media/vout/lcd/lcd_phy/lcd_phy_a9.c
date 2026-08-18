@@ -27,6 +27,16 @@ static u32 chctrl_reg[] = {
 	ANACTRL_DIF_PHY_CNTL4_A9, ANACTRL_DIF_PHY_CNTL5_A9,
 };
 
+unsigned int lcd_phy_vswing_level_to_value_a9(struct aml_lcd_drv_s *pdrv,
+				struct aml_lcd_device_s *dev_p, unsigned int level)
+{
+	unsigned int vswing_value = 0;
+
+	vswing_value = (level >= 0x1f) ? 0x1f : level;
+
+	return vswing_value;
+}
+
 static unsigned int lcd_phy_get_def_odt(void)
 {
 	int efuse_odt = 0;
@@ -126,6 +136,12 @@ static void lcd_phy_common_update(struct aml_lcd_drv_s *pdrv, unsigned int commo
 					common1 | lcd_phy_get_write_odt(phy), 0, 16);
 		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL7_A9,
 					common1 | lcd_phy_get_write_odt(phy), 16, 16);
+		if (pdrv->curr_dev->dev_cfg.basic.lcd_type != LCD_LVDS) {
+			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL7_A9, phy->vswing, 7, 5);
+			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL7_A9, phy->vswing, 23, 5);
+			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL7_A9, 1, 6, 1);
+			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL7_A9, 1, 22, 1);
+		}
 		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL8_A9, common2, 0, 16);
 		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL8_A9, common2, 16, 16);
 	} else {
@@ -133,11 +149,21 @@ static void lcd_phy_common_update(struct aml_lcd_drv_s *pdrv, unsigned int commo
 			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL6_A9, common0, 16, 16);
 			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL7_A9,
 						common1 | phy->odt, 16, 16);
+			if (pdrv->curr_dev->dev_cfg.basic.lcd_type != LCD_LVDS) {
+				lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL7_A9,
+							phy->vswing, 23, 5);
+				lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL7_A9, 1, 22, 1);
+			}
 			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL8_A9, common2, 16, 16);
 		} else {
 			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL6_A9, common0, 0, 16);
 			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL7_A9,
 						common1 | phy->odt, 0, 16);
+			if (pdrv->curr_dev->dev_cfg.basic.lcd_type != LCD_LVDS) {
+				lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL7_A9,
+							phy->vswing, 7, 5);
+				lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL7_A9, 1, 6, 1);
+		}
 			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL8_A9, common2, 0, 16);
 		}
 	}
@@ -223,36 +249,28 @@ static void lcd_phy_disable(struct aml_lcd_drv_s *pdrv)
 {
 	struct phy_config_s *phy_cfg = &pdrv->curr_dev->dev_cfg.phy_cfg;
 	unsigned char i, bit;
-	unsigned char dsi_2p = 0;
 
-	if (pdrv->curr_dev->dev_cfg.basic.lcd_type == LCD_MIPI)
-		dsi_2p = pdrv->curr_dev->dev_cfg.control.mipi_cfg.multi_port_cfg & BIT(0) ? 1 : 0;
 	for (i = 0; i < phy_cfg->lane_num; i++) {
+		if ((phy_cfg->lane_valid & (1 << i)) == 0)
+			continue;
 		bit = pdrv->index ? 16 : 0;
 		if (i >= CH_NUM_EACH_GROUP)
 			bit = 16;
 		lcd_vx1_lvds_ctrl_setb(pdrv, chctrl_reg[i], 0, bit, 16);
 	}
 
-	if (pdrv->index) {
-		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL6_A9, 0, 16, 16);
-		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL7_A9, 0, 16, 16);
-		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL8_A9, 0, 16, 16);
-		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 0, 20, 4);
-	} else {
+	if (phy_cfg->lane_valid & 0x1f) {
 		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL6_A9, 0, 0, 16);
 		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL7_A9, 0, 0, 16);
 		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL8_A9, 0, 0, 16);
 		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 0, 16, 4);
 	}
-	if (phy_cfg->lane_num > CH_NUM_EACH_GROUP) {
+	if (phy_cfg->lane_valid & 0x3e0) {
 		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL6_A9, 0, 16, 16);
 		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL7_A9, 0, 16, 16);
 		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL8_A9, 0, 16, 16);
 		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 0, 20, 4);
 	}
-	if (dsi_2p)
-		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 0, 20, 4);
 
 	if (!phy_ctrl_p->lane_lock_total) {
 		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 0, 0, 16);
@@ -348,6 +366,8 @@ static void lcd_mipi_phy_set(struct aml_lcd_drv_s *pdrv, int status)
 		if (pdrv->index == 0) {
 			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL6_A9, common0, 0, 16);
 			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL7_A9, common1, 0, 16);
+			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL7_A9, phy->vswing, 7, 5);
+			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL7_A9, 1, 6, 1);
 			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL8_A9, common2, 0, 16);
 
 			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 0x1, 16, 1);
@@ -360,6 +380,8 @@ static void lcd_mipi_phy_set(struct aml_lcd_drv_s *pdrv, int status)
 		if (pdrv->index == 1 || dsi_2p) {
 			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL6_A9, common0, 16, 16);
 			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL7_A9, common1, 16, 16);
+			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL7_A9, phy->vswing, 23, 5);
+			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL7_A9, 1, 22, 1);
 			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL8_A9, common2, 16, 16);
 
 			lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 0x1, 20, 1);
@@ -378,6 +400,7 @@ static void lcd_mipi_phy_set(struct aml_lcd_drv_s *pdrv, int status)
 		}
 
 		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, bias_common, 0, 16);
+		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 1, 25, 2);
 	}
 }
 
@@ -415,7 +438,7 @@ static void phy_glb_param_dft_a9(struct aml_lcd_drv_s *pdrv, struct aml_lcd_devi
 static struct lcd_phy_ctrl_s lcd_phy_ctrl_a9 = {
 	.lane_num = 10,
 
-	.phy_vswing_level_to_val = lcd_phy_vswing_level_to_value_dft,
+	.phy_vswing_level_to_val = lcd_phy_vswing_level_to_value_a9,
 	.phy_amp_dft_val = lcd_phy_amp_dft_a9,
 	.phy_preem_level_to_val = lcd_phy_preem_level_to_val_a9,
 	.phy_lane_phase_sel_def = NULL,

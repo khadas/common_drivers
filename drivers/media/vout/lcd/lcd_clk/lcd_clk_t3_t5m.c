@@ -785,6 +785,7 @@ static struct lcd_clk_data_s lcd_clk_data_t3_0 = {
 	.enc_clk_msr_id = 222,
 	.fifo_clk_msr_id = LCD_CLK_MSR_INVALID,
 	.tcon_clk_msr_id = 119,
+	.clk_msr_ignore = 0,
 
 	.clktree_set = lcd_set_tcon_clk_t3,
 	.clktree_index = {CLKTREE_TCON, CLKTREE_TCON_GATE, 0, 0, 0, 0},
@@ -854,6 +855,7 @@ static struct lcd_clk_data_s lcd_clk_data_t3_1 = {
 	.enc_clk_msr_id = 221,
 	.fifo_clk_msr_id = LCD_CLK_MSR_INVALID,
 	.tcon_clk_msr_id = LCD_CLK_MSR_INVALID,
+	.clk_msr_ignore = 0,
 
 	.clktree_set = lcd_set_tcon_clk_t3,
 	.clktree_index = {0, 0, 0, 0, 0, 0},

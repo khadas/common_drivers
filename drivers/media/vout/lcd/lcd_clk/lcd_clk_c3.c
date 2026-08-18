@@ -267,6 +267,7 @@ static struct lcd_clk_data_s lcd_clk_data_c3 = {
 	.enc_clk_msr_id = LCD_CLK_MSR_INVALID,
 	.fifo_clk_msr_id = LCD_CLK_MSR_INVALID,
 	.tcon_clk_msr_id = LCD_CLK_MSR_INVALID,
+	.clk_msr_ignore = 0,
 
 	.clktree_set = NULL,
 	.clktree_index = {0, 0, 0, 0, 0, 0},

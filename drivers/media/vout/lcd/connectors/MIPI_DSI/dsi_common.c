@@ -772,6 +772,9 @@ void lcd_dsi_power_domain_set(struct aml_lcd_drv_s *pdrv, u8 sta)
 	int ret;
 	struct dsi_config_s *dsi_cfg = &pdrv->curr_dev->dev_cfg.control.mipi_cfg;
 
+	if (!dsi_cfg)
+		return;
+
 	//if (pdrv->data->chip_type == LCD_CHIP_T7) {
 	//if (0) {
 	//mipi_dsi_init_t7(pdrv->index);
@@ -781,7 +784,7 @@ void lcd_dsi_power_domain_set(struct aml_lcd_drv_s *pdrv, u8 sta)
 	switch (pdrv->data->chip_type) {
 	case LCD_CHIP_C5:
 	case LCD_CHIP_A9:
-		if (IS_ERR(dsi_cfg->dsi0_control_pm)) {
+		if (IS_ERR_OR_NULL(dsi_cfg->dsi0_control_pm)) {
 			LCD_ERR(pdrv, "mipi_dsi0 pd not regist");
 			return;
 		}

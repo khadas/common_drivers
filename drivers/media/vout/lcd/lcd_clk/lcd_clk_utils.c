@@ -92,7 +92,7 @@ int lcd_clk_msr_check(struct aml_lcd_drv_s *pdrv)
 	if (!cconf)
 		return 0;
 
-	if (cconf->data->enc_clk_msr_id == -1)
+	if (cconf->data->enc_clk_msr_id == -1 || cconf->data->clk_msr_ignore)
 		return 0;
 
 	encl_clk_msr = lcd_encl_clk_msr(pdrv);

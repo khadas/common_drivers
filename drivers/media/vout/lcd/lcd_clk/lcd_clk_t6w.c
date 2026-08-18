@@ -904,6 +904,7 @@ static struct lcd_clk_data_s lcd_clk_data_t6w = {
 	.enc_clk_msr_id = 222,
 	.fifo_clk_msr_id = 86,
 	.tcon_clk_msr_id = 119,
+	.clk_msr_ignore = 0,
 
 	.clktree_set = lcd_set_tcon_clk_t6w,
 	.clktree_index = {

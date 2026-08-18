@@ -1883,6 +1883,14 @@
 	status = "okay";
 };
 
+&pwm_i {
+	status = "okay";
+};
+
+&pwm_j {
+	status = "okay";
+};
+
 &uart_A {
 	status = "okay";
 	uart-has-rtscts;

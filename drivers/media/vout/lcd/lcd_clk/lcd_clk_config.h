@@ -141,6 +141,7 @@ struct lcd_clk_data_s {
 	unsigned int enc_clk_msr_id;
 	unsigned int fifo_clk_msr_id;
 	unsigned int tcon_clk_msr_id;
+	unsigned int clk_msr_ignore;
 
 	void (*clktree_set)(struct aml_lcd_drv_s *pdrv);
 	unsigned char clktree_index[MAX_CLKTREE_GATE];

@@ -860,6 +860,7 @@ static struct lcd_clk_data_s lcd_clk_data_t7_0 = {
 	.enc_clk_msr_id = 222,
 	.fifo_clk_msr_id = LCD_CLK_MSR_INVALID,
 	.tcon_clk_msr_id = LCD_CLK_MSR_INVALID,
+	.clk_msr_ignore = 0,
 
 	.clktree_set = NULL,
 	.clktree_index = {CLKTREE_DSI_A_HOST_GATE, CLKTREE_DSI_A_PHY_GATE, CLKTREE_DSI_A_MEAS,

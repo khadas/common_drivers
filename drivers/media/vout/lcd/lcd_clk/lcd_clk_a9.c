@@ -397,21 +397,6 @@ static void lcd_clk_set_a9(struct aml_lcd_drv_s *pdrv)
 {
 	lcd_set_pll_a9(pdrv);
 	lcd_set_vid_pll_div_a9(pdrv);
-
-	// reset for clk msr
-	lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 0x1, 25, 1);
-	if (pdrv->index == 0) {
-		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 0x1, 16, 1);
-		lcd_delay_us(5);
-		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 0x0, 16, 1);
-
-	} else {
-		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 0x1, 20, 1);
-		lcd_delay_us(5);
-		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 0x0, 20, 1);
-	}
-	lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL9_A9, 0x0, 25, 1);
-
 	lcd_set_vclk_crt(pdrv);
 }
 
@@ -655,6 +640,7 @@ static struct lcd_clk_data_s lcd_clk_data_a9_0 = {
 	.enc_clk_msr_id = 53,
 	.fifo_clk_msr_id = 86,
 	.tcon_clk_msr_id = LCD_CLK_MSR_INVALID,
+	.clk_msr_ignore = 1,
 
 	.xd_max = 128,
 	.phy_div_max = 128,
@@ -699,6 +685,7 @@ static struct lcd_clk_data_s lcd_clk_data_a9_1 = {
 	.enc_clk_msr_id = 52,
 	.fifo_clk_msr_id = 87,
 	.tcon_clk_msr_id = LCD_CLK_MSR_INVALID,
+	.clk_msr_ignore = 1,
 
 	.xd_max = 128,
 	.phy_div_max = 128,

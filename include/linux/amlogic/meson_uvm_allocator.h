@@ -6,6 +6,7 @@
 #ifndef __MESON_UVM_ALLOCATOR_H
 #define __MESON_UVM_ALLOCATOR_H
 
+#include <linux/atomic.h>
 #include <linux/device.h>
 #include <linux/dma-direction.h>
 #include <linux/miscdevice.h>
@@ -79,8 +80,7 @@ struct mua_buffer {
 	u32 ion_flags;
 	u32 align;
 	u32 slot_id;
-	int frame_flag;
-	struct mutex flag_lock; /* flag mutex */
+	atomic_t frame_flag;
 };
 
 struct realloc_buffer_work_data {

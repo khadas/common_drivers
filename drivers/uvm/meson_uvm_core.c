@@ -345,15 +345,17 @@ static struct sg_table
 	if (ua->flags & BIT(UVM_IMM_ALLOC) && gpu_access && !skip_realloc) {
 		UVM_PRINTK(UVM_INFO, "begin ua->gpu_realloc. size:%zu scalar:%d flag:0x%llx\n",
 			ua->size, ua->scalar, ua->flags);
-		if (ua->flags & BIT(UVM_BUFFER_UPDATE)) {
+		if (ua->flags & BIT(UVM_BUFFER_UPDATE))
 			ret = ua->gpu_realloc(dmabuf, ua->obj, ua->scalar);
+		if (ret) {
+			UVM_PRINTK(UVM_INFO, "gpu_realloc fail\n");
+		} else {
+			sgt = ua->sgt[1];
+			mutex_lock(&handle->lock);
 			ua->flags &= ~BIT(UVM_BUFFER_UPDATE);
 			UVM_PRINTK(UVM_DBG, "ua->flags=0x%llx.\n", ua->flags);
+			mutex_unlock(&handle->lock);
 		}
-		if (ret)
-			UVM_PRINTK(UVM_INFO, "gpu_realloc fail\n");
-		else
-			sgt = ua->sgt[1];
 	}
 
 	if (ua->flags & BIT(UVM_FBC_DEC) && ua->sgt[1]) {
@@ -1157,8 +1159,10 @@ int dmabuf_set_vframe(struct dma_buf *dmabuf, struct vframe_s *vf,
 			return 0;
 		}
 	}
+	mutex_lock(&handle->lock);
 	ua->flags |= BIT(UVM_BUFFER_UPDATE);
 	UVM_PRINTK(UVM_DBG, "ua->flags=0x%llx.\n", ua->flags);
+	mutex_unlock(&handle->lock);
 	return 0;
 }
 EXPORT_SYMBOL(dmabuf_set_vframe);
@@ -1515,28 +1519,29 @@ EXPORT_SYMBOL(uvm_realloc_dmabuf_put_flag);
  * if busy, choose fill dummy data flow;
  * if not busy, then set mua_buffer flag=1, and do afbc_soft_decode;
  */
-int uvm_bufffer_flag_is_busy(struct dma_buf *dmabuf)
+bool uvm_buffer_flag_is_busy(struct dma_buf *dmabuf)
 {
-	int ret = 0;
 	struct uvm_buf_obj *obj = NULL;
 	struct mua_buffer *buffer = NULL;
 
 	if (IS_ERR_OR_NULL(dmabuf) || !dmabuf_is_uvm(dmabuf))
-		return -EINVAL;
+		return false;
 
 	obj = dmabuf_get_uvm_buf_obj(dmabuf);
+	if (IS_ERR_OR_NULL(obj))
+		return false;
 	buffer = container_of(obj, struct mua_buffer, base);
 
-	if (buffer->frame_flag == 1)
-		ret = 1;
-	UVM_PRINTK(UVM_INFO, "is_busy: ret=%d frame_flag=%d, %s called\n",
-		ret, buffer->frame_flag, current->comm);
-
-	return ret;
+	UVM_PRINTK(UVM_INFO, "is_busy: frame_flag=%d, %s called\n",
+		atomic_read(&buffer->frame_flag), current->comm);
+	if (atomic_read(&buffer->frame_flag) == 1)
+		return true;
+	else
+		return false;
 }
-EXPORT_SYMBOL(uvm_bufffer_flag_is_busy);
+EXPORT_SYMBOL(uvm_buffer_flag_is_busy);
 
-void uvm_bufffer_flag_set(struct dma_buf *dmabuf)
+void uvm_buffer_flag_set(struct dma_buf *dmabuf)
 {
 	struct uvm_buf_obj *obj = NULL;
 	struct mua_buffer *buffer = NULL;
@@ -1545,15 +1550,15 @@ void uvm_bufffer_flag_set(struct dma_buf *dmabuf)
 		return;
 
 	obj = dmabuf_get_uvm_buf_obj(dmabuf);
+	if (IS_ERR_OR_NULL(obj))
+		return;
 	buffer = container_of(obj, struct mua_buffer, base);
 
-	mutex_lock(&buffer->flag_lock);
-	buffer->frame_flag = 1;
-	mutex_unlock(&buffer->flag_lock);
+	atomic_set(&buffer->frame_flag, 1);
 	UVM_PRINTK(UVM_INFO, "set: frame_flag=%d, %s called\n",
-		buffer->frame_flag, current->comm);
+		atomic_read(&buffer->frame_flag), current->comm);
 }
-EXPORT_SYMBOL(uvm_bufffer_flag_set);
+EXPORT_SYMBOL(uvm_buffer_flag_set);
 
 void uvm_buffer_flag_clear(struct dma_buf *dmabuf)
 {
@@ -1564,12 +1569,12 @@ void uvm_buffer_flag_clear(struct dma_buf *dmabuf)
 		return;
 
 	obj = dmabuf_get_uvm_buf_obj(dmabuf);
+	if (IS_ERR_OR_NULL(obj))
+		return;
 	buffer = container_of(obj, struct mua_buffer, base);
 
-	mutex_lock(&buffer->flag_lock);
-	buffer->frame_flag = 0;
-	mutex_unlock(&buffer->flag_lock);
+	atomic_set(&buffer->frame_flag, 0);
 	UVM_PRINTK(UVM_INFO, "clear: frame_flag=%d, %s called\n",
-		buffer->frame_flag, current->comm);
+		atomic_read(&buffer->frame_flag), current->comm);
 }
 EXPORT_SYMBOL(uvm_buffer_flag_clear);

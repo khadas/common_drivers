@@ -1195,10 +1195,10 @@ static int mua_process_gpu_realloc(struct dma_buf *dmabuf,
 	vfree(page_array);
 
 	//start to filldata
-	if (uvm_bufffer_flag_is_busy(dmabuf)) {
+	if (uvm_buffer_flag_is_busy(dmabuf)) {
 		fill_dummy_data(buffer, vaddr);
 	} else {
-		uvm_bufffer_flag_set(dmabuf);
+		uvm_buffer_flag_set(dmabuf);
 		mua_screencap_filldata(buffer, dmabuf, vaddr, skip_fill_buf);
 		uvm_buffer_flag_clear(dmabuf);
 	}
@@ -1353,7 +1353,6 @@ static int mua_handle_alloc(struct dma_buf *dmabuf, struct uvm_alloc_data *data,
 	buffer->ion_flags = data->flags;
 	buffer->align = data->align;
 	buffer->slot_id = data->slot_id;
-	mutex_init(&buffer->flag_lock);
 
 	for (i = 0; i < MAX_PIPE_LINE; i++) {
 		if (mua_dev->mua_rec_buf_list[i].slot_id == buffer->slot_id) {

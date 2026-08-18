@@ -264,7 +264,7 @@ int dmabuf_get_uvm_buf_real_size(struct dma_buf *dmabuf);
 
 void uvm_realloc_dmabuf_put_flag(struct dma_buf *dmabuf);
 
-int uvm_bufffer_flag_is_busy(struct dma_buf *dmabuf);
-void uvm_bufffer_flag_set(struct dma_buf *dmabuf);
+bool uvm_buffer_flag_is_busy(struct dma_buf *dmabuf);
+void uvm_buffer_flag_set(struct dma_buf *dmabuf);
 void uvm_buffer_flag_clear(struct dma_buf *dmabuf);
 #endif

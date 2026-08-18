@@ -90,6 +90,13 @@
 			status = "disabled";
 		};
 
+		logo_reserved:linux,meson-fb {
+			compatible = "amlogic, meson-fb";
+			alignment = <0x0 0x400000>;
+			reg = <0x0 0x7f800000 0x0 0x800000>;
+			status = "disabled";
+		};
+
 		dmaheap_fb_reserved:heap-fb {
 			compatible = "shared-dma-pool";
 			reusable;
@@ -169,7 +176,7 @@
 			compatible = "shared-dma-pool";
 			reusable;
 			/* ion_codec_mm max can alloc size 80M*/
-			size = <0x0 0x3C00000>;
+			size = <0x0 0xD000000>;
 			alignment = <0x0 0x400000>;
 			alloc-ranges = <0x0 0x0 0x0 0xe0000000>;
 			linux,contiguous-region;
@@ -456,7 +463,7 @@
 };
 
 &i2c2 {
-	status = "okay";
+	status = "disabled";
 	pinctrl-names = "default", "sleep";
 	pinctrl-0 = <&i2c2_ao_pins1>;
 	pinctrl-1 = <&i2c2_ao_pins1_sleep>;
@@ -674,7 +681,7 @@
 };
 
 &ethmac {
-	status = "disabled";
+	status = "okay";
 	pinctrl-0 = <&eth_pins>, <&eth_rgmii_pins>;
 	pinctrl-names = "default";
 	phy-mode = "rgmii";

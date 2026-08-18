@@ -605,6 +605,7 @@ struct dpss_ch_c_s1 {
 	unsigned int size_1920; //yuv422 10, one plane
 	unsigned int size_960;  //yuv422 10, one plane
 	struct vframe_s *vfm_last;
+	bool disable_light;
 	bool en_dct;
 	bool en_tfbc;
 	bool en_dw;

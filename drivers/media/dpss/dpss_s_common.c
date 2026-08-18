@@ -441,8 +441,12 @@ unsigned int dpss_sub_vf_check(struct dpss_ch_s *pch,
 		  vinf_c->src_type,
 		  vinf_c->bitdepth);
 
-		if (vinf_l->fg != vinf_c->fg)
-			DBG_INF("\tchg fg:%d\n", vinf_c->fg);
+		if (vinf_l->fg != vinf_c->fg) {
+			pch->c.disable_light = true;
+			DBG_INF("\tchg fg:%d,l\n", vinf_c->fg);
+		} else {
+			pch->c.disable_light = false;
+		}
 		if (pch->c.en_frc_only)
 			DBG_INF("frc only\n");
 	}
@@ -1396,6 +1400,7 @@ void dpss_reg_val(struct dpss_ch_s *pch)
 	} else { //vframe path to-do
 		DBG_WARN("secure for vfm path:to-do\n");
 	}
+	pch->c.disable_light = false;
 	if (dpss_dbg_secure)
 		pch->d->is_secure = true;
 	//dbg_i0("secure:%d\n", pch->d->is_secure);
@@ -2062,6 +2067,7 @@ void dpss_h_parser_nr(struct dpss_ch_s *pch)
 		if ((dpss_light_chg & C_BIT0) &&
 		     pch->d->nr_reset &&
 		     !VFM_IS_I_SRC(vfm->type) &&
+		    !pch->c.disable_light	&&
 			 !VFM_IS_HDMI_SRC(vfm->source_type) &&
 			dpss_frc_get_enable() &&
 			!packet_chg)

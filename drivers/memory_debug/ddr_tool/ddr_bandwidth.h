@@ -120,7 +120,6 @@
 enum mode_type {
 	MODE_DISABLE = 0,
 	MODE_ENABLE,
-	MODE_AUTODETECT,
 	MODE_ONLY_DDR,
 	MODE_ONLY_VPU,
 	MODE_TYPE_MAX,
@@ -329,7 +328,6 @@ struct ddr_bandwidth {
 	enum mode_type mode;
 	char bytes_per_cycle;
 	char soc_feature;		/* some special feature of it */
-	int mali_port[2];
 	int stat_flag;
 	int vpu_bus_num;
 	int async_dmc_num;
@@ -370,7 +368,6 @@ struct ddr_bandwidth {
 	struct sub_dev_desc *sub_dev;
 	struct ddr_bandwidth_ops *ops;
 	struct ddr_priority_ops *prio_ops;
-	struct work_struct work_bandwidth;
 	struct ddr_increase_tool increase_tool;
 	struct ddr_outstanding ost;
 	struct dentry *debugfs;

@@ -430,33 +430,6 @@ static void cal_ddr_usage(struct ddr_bandwidth *db, struct ddr_grant *dg)
 	char chann_names[] = "ddr_bw ch 0 (MB/S)";
 	static int err_count;
 
-	if (unlikely(db->mode == MODE_AUTODETECT)) { /* ignore mali bandwidth */
-		static int count;
-		unsigned int grant = dg->all_grant;
-
-		if (db->mali_port[0] >= 0)
-			grant -= dg->channel_grant[0];
-		if (db->mali_port[1] >= 0)
-			grant -= dg->channel_grant[1];
-		if (grant > db->threshold) {
-			if (count >= 2) {
-				if (db->busy == 0) {
-					db->busy = 1;
-					schedule_work(&db->work_bandwidth);
-				}
-			} else {
-				count++;
-			}
-		} else if (count > 0) {
-			if (count >= 2) {
-				db->busy = 0;
-				schedule_work(&db->work_bandwidth);
-			}
-			count = 0;
-		}
-		return;
-	}
-
 	if (unlikely(db->mode != MODE_ONLY_DDR)) {
 		if (db->ops && db->ops->vpu_status)
 			db->ops->vpu_status(0);
@@ -1090,8 +1063,6 @@ static ssize_t mode_show(const struct class *class,
 		return sprintf(buf, "%d: disable\n", aml_db->mode);
 	else if (aml_db->mode == MODE_ENABLE)
 		return sprintf(buf, "%d: enable\n", aml_db->mode);
-	else if (aml_db->mode == MODE_AUTODETECT)
-		return sprintf(buf, "%d: auto detect\n", aml_db->mode);
 	else if (aml_db->mode == MODE_ONLY_DDR)
 		return sprintf(buf, "%d: only ddr bandwidth\n", aml_db->mode);
 	else if (aml_db->mode == MODE_ONLY_VPU)
@@ -1157,16 +1128,6 @@ static ssize_t mode_store(const struct class *class,
 		}
 		aml_db->busy = 0;
 		clear_bandwidth_statistics();
-	}
-	if (val == MODE_AUTODETECT && aml_db->ops->config_port && !dmc_dev_is_byte(aml_db)) {
-		if (aml_db->mali_port[0] >= 0) {
-			aml_db->ops->config_port(aml_db, 0, aml_db->mali_port[0]);
-			ddr_set_map_select(0, port_to_map_id(aml_db->mali_port[0], -1));
-		}
-		if (aml_db->mali_port[1] >= 0) {
-			aml_db->ops->config_port(aml_db, 1, aml_db->mali_port[1]);
-			ddr_set_map_select(1, port_to_map_id(aml_db->mali_port[1], -1));
-		}
 	}
 	aml_db->mode = val;
 
@@ -2041,8 +2002,6 @@ static int __init init_chip_config(int cpu, struct ddr_bandwidth *band)
 	case DMC_TYPE_A1:
 		band->ops = &a1_ddr_bw_ops;
 		band->channels = 2;
-		band->mali_port[0] = -1; /* no mali */
-		band->mali_port[1] = -1;
 		band->bytes_per_cycle = 8;
 		break;
 #endif
@@ -2051,8 +2010,6 @@ static int __init init_chip_config(int cpu, struct ddr_bandwidth *band)
 	case DMC_TYPE_GXTVBB:
 		band->ops = &gx_ddr_bw_ops;
 		band->channels = 1;
-		band->mali_port[0] = 2;
-		band->mali_port[1] = -1;
 		break;
 #endif
 #ifdef CONFIG_AMLOGIC_DDR_BANDWIDTH_GXL
@@ -2065,16 +2022,6 @@ static int __init init_chip_config(int cpu, struct ddr_bandwidth *band)
 	case DMC_TYPE_TXHD:
 		band->ops = &gxl_ddr_bw_ops;
 		band->channels = 4;
-		if (cpu == DMC_TYPE_AXG) {
-			band->mali_port[0] = -1; /* no mali */
-			band->mali_port[1] = -1;
-		} else if (cpu == DMC_TYPE_GXM) {
-			band->mali_port[0] = 1; /* port1: mali */
-			band->mali_port[1] = -1;
-		} else {
-			band->mali_port[0] = 1; /* port1: mali0 */
-			band->mali_port[1] = 2; /* port2: mali1 */
-		}
 		break;
 #endif
 #ifdef CONFIG_AMLOGIC_DDR_BANDWIDTH_G12
@@ -2088,13 +2035,6 @@ static int __init init_chip_config(int cpu, struct ddr_bandwidth *band)
 	case DMC_TYPE_SC2:
 		band->ops = &g12_ddr_bw_ops;
 		band->channels = 4;
-		if (cpu == DMC_TYPE_C1 || cpu == DMC_TYPE_C2) {
-			band->mali_port[0] = -1; /* no mali */
-			band->mali_port[1] = -1;
-		} else {
-			band->mali_port[0] = 1; /* port1: mali */
-			band->mali_port[1] = -1;
-		}
 		break;
 #endif
 #ifdef CONFIG_AMLOGIC_DDR_BANDWIDTH_T7
@@ -2105,8 +2045,6 @@ static int __init init_chip_config(int cpu, struct ddr_bandwidth *band)
 		band->dmc_number   = 2;
 		band->soc_feature |= DDR_DEVICE_8BIT;
 		band->soc_feature |= DDR_WIDTH_IS_64BIT;
-		band->mali_port[0] = 3; /* port3: mali */
-		band->mali_port[1] = 4;
 		break;
 	case DMC_TYPE_P1:
 		band->ops            = &t7_ddr_bw_ops;
@@ -2114,8 +2052,6 @@ static int __init init_chip_config(int cpu, struct ddr_bandwidth *band)
 		band->dmc_number   = 4;
 		band->soc_feature |= DDR_DEVICE_8BIT;
 		band->soc_feature |= DDR_WIDTH_IS_64BIT;
-		band->mali_port[0] = 3; /* port3: mali */
-		band->mali_port[1] = 4;
 		break;
 #endif
 #ifdef CONFIG_AMLOGIC_DDR_BANDWIDTH_T5
@@ -2123,8 +2059,6 @@ static int __init init_chip_config(int cpu, struct ddr_bandwidth *band)
 	case DMC_TYPE_T5D:
 		band->ops = &t5_ddr_bw_ops;
 		aml_db->channels = 8;
-		aml_db->mali_port[0] = 1; /* port1: mali */
-		aml_db->mali_port[1] = -1;
 		break;
 #endif
 #ifdef CONFIG_AMLOGIC_DDR_BANDWIDTH_S4
@@ -2132,15 +2066,11 @@ static int __init init_chip_config(int cpu, struct ddr_bandwidth *band)
 	case DMC_TYPE_T5W:
 		band->ops = &s4_ddr_bw_ops;
 		aml_db->channels = 8;
-		aml_db->mali_port[0] = 1; /* port1: mali */
-		aml_db->mali_port[1] = -1;
 		break;
 	case DMC_TYPE_A5:
 		band->ops = &s4_ddr_bw_ops;
 		aml_db->channels = 8;
 		band->soc_feature |= PLL_IS_SEC;
-		aml_db->mali_port[0] = -1; /* port1: mali */
-		aml_db->mali_port[1] = -1;
 		break;
 #endif
 #ifdef CONFIG_AMLOGIC_DDR_BANDWIDTH_C3
@@ -2148,8 +2078,6 @@ static int __init init_chip_config(int cpu, struct ddr_bandwidth *band)
 		band->ops = &c3_ddr_bw_ops;
 		band->soc_feature |= PLL_IS_SEC;
 		aml_db->channels = 8;
-		aml_db->mali_port[0] = -1;
-		aml_db->mali_port[1] = -1;
 		break;
 #endif
 #ifdef CONFIG_AMLOGIC_DDR_BANDWIDTH_T5M
@@ -2159,8 +2087,6 @@ static int __init init_chip_config(int cpu, struct ddr_bandwidth *band)
 		band->dmc_number   = 2;
 		band->soc_feature |= DDR_DEVICE_8BIT;
 		band->soc_feature |= DMC_ASYMMETRY;
-		band->mali_port[0] = 4;
-		band->mali_port[1] = -1;
 		break;
 #endif
 #ifdef CONFIG_AMLOGIC_DDR_BANDWIDTH_S5
@@ -2170,16 +2096,12 @@ static int __init init_chip_config(int cpu, struct ddr_bandwidth *band)
 		band->dmc_number   = 4;
 		band->soc_feature |= DDR_DEVICE_8BIT;
 		band->soc_feature |= DDR_WIDTH_IS_64BIT;
-		band->mali_port[0] = 4;
-		band->mali_port[1] = -1;
 		break;
 	case DMC_TYPE_T3X:
 		band->ops            = &s5_ddr_bw_ops;
 		band->channels     = 8;
 		band->dmc_number   = 2;
 		band->soc_feature |= DDR_DEVICE_8BIT;
-		band->mali_port[0] = 4; /* port3: mali */
-		band->mali_port[1] = -1;
 		break;
 #endif
 #ifdef CONFIG_AMLOGIC_DDR_BANDWIDTH_S6
@@ -2187,8 +2109,6 @@ static int __init init_chip_config(int cpu, struct ddr_bandwidth *band)
 		band->ops          = &s6_ddr_bw_ops;
 		band->channels     = 24;
 		band->dmc_number   = 1;
-		band->mali_port[0] = 12;
-		band->mali_port[1] = -1;
 		break;
 #endif
 #ifdef CONFIG_AMLOGIC_DDR_BANDWIDTH_TXHD2
@@ -2196,24 +2116,18 @@ static int __init init_chip_config(int cpu, struct ddr_bandwidth *band)
 		band->ops = &txhd2_ddr_bw_ops;
 		band->soc_feature |= DDR_WIDTH_IS_16BIT;
 		aml_db->channels = 8;
-		aml_db->mali_port[0] = 1;
-		aml_db->mali_port[1] = 2;
 		break;
 #endif
 #ifdef CONFIG_AMLOGIC_DDR_BANDWIDTH_S1A
 	case DMC_TYPE_S1A:
 		band->ops = &s1a_ddr_bw_ops;
 		aml_db->channels = 8;
-		aml_db->mali_port[0] = -1;
-		aml_db->mali_port[1] = -1;
 		break;
 #endif
 #ifdef CONFIG_AMLOGIC_DDR_BANDWIDTH_A4
 	case DMC_TYPE_A4:
 		band->ops = &a4_ddr_bw_ops;
 		aml_db->channels = 8;
-		aml_db->mali_port[0] = -1;
-		aml_db->mali_port[1] = -1;
 		break;
 #endif
 #ifdef CONFIG_AMLOGIC_DDR_BANDWIDTH_S7
@@ -2221,24 +2135,18 @@ static int __init init_chip_config(int cpu, struct ddr_bandwidth *band)
 	case DMC_TYPE_S7D:
 		band->ops = &s7_ddr_bw_ops;
 		aml_db->channels = 8;
-		aml_db->mali_port[0] = 12;
-		aml_db->mali_port[1] = -1;
 		break;
 #endif
 #ifdef CONFIG_AMLOGIC_DDR_BANDWIDTH_T6D
 	case DMC_TYPE_T6D:
 		band->ops = &t6d_ddr_bw_ops;
 		aml_db->channels = 8;
-		aml_db->mali_port[0] = 1;
-		aml_db->mali_port[1] = -1;
 		break;
 #endif
 #ifdef CONFIG_AMLOGIC_DDR_BANDWIDTH_T6W
 	case DMC_TYPE_T6W:
 		band->ops = &t6w_ddr_bw_ops;
 		aml_db->channels = 8;
-		aml_db->mali_port[0] = 1;
-		aml_db->mali_port[1] = -1;
 		break;
 #endif
 #ifdef CONFIG_AMLOGIC_DDR_BANDWIDTH_T6X
@@ -2249,8 +2157,6 @@ static int __init init_chip_config(int cpu, struct ddr_bandwidth *band)
 		band->channels     = 8;
 		band->dmc_number   = 2;
 		band->mdc.number   = 4;		/* mdc number*/
-		band->mali_port[0] = 24;
-		band->mali_port[1] = -1;
 		break;
 #endif
 #ifdef CONFIG_AMLOGIC_DDR_BANDWIDTH_A9
@@ -2258,8 +2164,6 @@ static int __init init_chip_config(int cpu, struct ddr_bandwidth *band)
 		band->ops          = &a9_ddr_bw_ops;
 		band->channels     = 16;
 		band->dmc_number   = 1;
-		band->mali_port[0] = 12;
-		band->mali_port[1] = -1;
 		break;
 #endif
 #ifdef CONFIG_AMLOGIC_DDR_BANDWIDTH_C4
@@ -2267,8 +2171,6 @@ static int __init init_chip_config(int cpu, struct ddr_bandwidth *band)
 		band->ops = &c4_ddr_bw_ops;
 		band->soc_feature |= DDR_WIDTH_IS_16BIT;
 		aml_db->channels = 8;
-		aml_db->mali_port[0] = -1;
-		aml_db->mali_port[1] = -1;
 		break;
 #endif
 #ifdef CONFIG_AMLOGIC_DDR_BANDWIDTH_C5
@@ -2277,8 +2179,6 @@ static int __init init_chip_config(int cpu, struct ddr_bandwidth *band)
 		band->prio_ops     = &c5_ddr_prio_ops;
 		band->channels     = 11;
 		band->dmc_number   = 1;
-		band->mali_port[0] = -1;
-		band->mali_port[1] = -1;
 		break;
 #endif
 	default:

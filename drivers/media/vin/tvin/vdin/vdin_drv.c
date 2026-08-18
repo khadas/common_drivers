@@ -8424,6 +8424,7 @@ static int vdin_drv_probe(struct platform_device *pdev)
 
 	vdin_get_dts_config(devp, pdev);
 
+	timer_setup(&devp->timer, vdin_timer_func, 0);
 	/* init vdin parameters */
 	devp->flags = VDIN_FLAG_NULL;
 	mutex_init(&devp->fe_lock);

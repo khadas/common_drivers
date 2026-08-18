@@ -117,10 +117,11 @@ struct uvm_buf_obj {
  * @free:	free uvm_buf_obj related
  */
 struct uvm_alloc {
-	struct sg_table *sgt[2];
+	struct sg_table *sgt[3];
 	struct page **pages;
 	void *vaddr;
 	size_t size;
+	dma_addr_t fake_addr;
 	u64 flags;
 	int scalar;
 	struct uvm_buf_obj *obj;

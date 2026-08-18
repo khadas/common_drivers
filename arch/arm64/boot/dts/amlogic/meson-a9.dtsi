@@ -3409,6 +3409,19 @@
 		enable_screencap = <1>;
 	};
 
+	gpu_avbc: gpu_avbc {
+		compatible = "amlogic,gpu-avbc";
+		reg = <0x0 0xfe01a000 0 0x1000>,
+		      <0x0 0xfe01b000 0 0x1000>;
+		reg-names = "mffc_mcr_regs", "mffc_mali_mcr_regs";
+		amlogic,mcr-max-channel = <64>;
+		amlogic,dynamic-enable-hw = <1>;
+		status = "okay";
+		/* 0:MFFC;1:VICP */
+		hw_type = <0>;
+		hw_version = <1>;
+	};
+
 	meson_videotunnel{
 		compatible = "amlogic, meson_videotunnel";
 		status = "okay";

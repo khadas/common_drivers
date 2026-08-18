@@ -311,6 +311,22 @@ static int cma_debug_level_setup(char *str)
 }
 __setup("cma_debug_level=", cma_debug_level_setup);
 
+module_param(can_boost, bool, 0644);
+
+static int cma_enabled;
+module_param(cma_enabled, int, 0644);
+
+static int cma_enabled_setup(char *str)
+{
+	if (kstrtoint(str, 0, &cma_enabled)) {
+		pr_err("cma_enabled: bad arg:%s\n", str);
+		return -EINVAL;
+	}
+
+	return 1;
+}
+__setup("cma_enabled=", cma_enabled_setup);
+
 #if IS_BUILTIN(CONFIG_AMLOGIC_CMA)
 static int cma_alloc_ref(void)
 {
@@ -363,6 +379,9 @@ int can_write_use_cma(void)
 
 bool can_use_cma(gfp_t gfp_flags)
 {
+	if (!cma_enabled)
+		return false;
+
 	if (unlikely(!cma_first_wm_low))
 		return false;
 
@@ -1031,22 +1050,11 @@ next:
 	return 0;
 }
 
-#if CONFIG_AMLOGIC_KERNEL_VERSION == 14515
-static int cma_enabled;
-__module_param(cma_enabled, int, 0644);
-
-static int cma_enabled_setup(char *str)
-{
-	if (kstrtoint(str, 0, &cma_enabled)) {
-		pr_err("cma_enabled: bad arg:%s\n", str);
-		return -EINVAL;
-	}
-
-	return 1;
-}
-__setup("cma_enabled=", cma_enabled_setup);
-
+#ifdef CONFIG_AMLOGIC_PREEMPT_RT
+static int cma_enabled_swap_ratio;
+#else
 static int cma_enabled_swap_ratio = 70;
+#endif
 module_param(cma_enabled_swap_ratio, int, 0644);
 
 static int cma_enabled_swap_ratio_setup(char *str)
@@ -1083,6 +1091,7 @@ static int cma_enabled_work_fn(void *data)
 	return 0;
 }
 
+#ifdef CONFIG_ANDROID_VENDOR_HOOKS
 #if CONFIG_AMLOGIC_KERNEL_VERSION >= 14515
 static void __maybe_unused delay_enable_cma_hook(void *data,
 		gfp_t gfp_mask, unsigned int *alloc_flags, bool *bypass)
@@ -1098,19 +1107,21 @@ static void __maybe_unused delay_enable_cma_hook(void *data,
 		*alloc_flags &= ~ALLOC_CMA;
 }
 #endif
+#endif
 
 static void delay_enable_cma_init(void)
 {
+#ifdef CONFIG_ANDROID_VENDOR_HOOKS
 #if CONFIG_AMLOGIC_KERNEL_VERSION >= 14515
 	register_trace_android_vh_calc_alloc_flags(delay_enable_cma_hook, NULL);
 #else
 
 	register_trace_android_vh_alloc_flags_cma_adjust(delay_enable_cma_hook, NULL);
 #endif
+#endif
 
 	kthread_run(cma_enabled_work_fn, NULL, "cma_monitor");
 }
-#endif
 
 static int __init init_cma_boost_task(void)
 {
@@ -1143,9 +1154,10 @@ static int __init init_cma_boost_task(void)
 	}
 	can_boost = 1;
 
-#if CONFIG_AMLOGIC_KERNEL_VERSION == 14515
-	delay_enable_cma_init();
+#ifdef CONFIG_AMLOGIC_PREEMPT_RT
+	can_boost = 0;
 #endif
+	delay_enable_cma_init();
 
 	return 0;
 }

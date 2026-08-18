@@ -1,0 +1,42 @@
+From fc4a1bab3e4b7b36d0d0eee22c4d420c24ab6811 Mon Sep 17 00:00:00 2001
+From: Jianxiong Pan <jianxiong.pan@amlogic.com>
+Date: Thu, 20 Aug 2026 11:34:42 +0800
+Subject: [PATCH] mm: limit the userspace alloc from cma pool for RT project.
+ [1/1]
+
+PD#SWPL-283854
+
+Problem:
+limit the userpace alloc from cma poo.
+
+Solution:
+remove cma flags for RT project.
+
+Verify:
+local.
+
+Change-Id: Id608ad0a36491345e7e025df67504e23c11943b1
+Signed-off-by: Jianxiong Pan <jianxiong.pan@amlogic.com>
+---
+ mm/page_alloc.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index daf38e69488a..c9fb28995807 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -3847,9 +3847,11 @@ static inline unsigned int gfp_to_alloc_flags_cma(gfp_t gfp_mask,
+ 	 * If cma_redirect_restricted is true, set ALLOC_CMA only for
+ 	 * movable allocations that have __GFP_CMA.
+ 	 */
++#ifndef CONFIG_AMLOGIC_PREEMPT_RT
+ 	if ((!cma_redirect_restricted() || gfp_mask & __GFP_CMA) &&
+ 	    gfp_migratetype(gfp_mask) == MIGRATE_MOVABLE)
+ 		alloc_flags |= ALLOC_CMA;
++#endif
+ #endif
+ 	return alloc_flags;
+ }
+-- 
+2.50.1
+

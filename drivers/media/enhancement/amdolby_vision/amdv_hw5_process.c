@@ -879,7 +879,7 @@ int parse_sei_and_meta_ext_hw5(struct vframe_s *vf,
 		type = (type << 8) | *p++;
 		type = (type << 8) | *p++;
 		type = (type << 8) | *p++;
-		if (debug_dolby & 4)
+		if (debug_dolby & 0x20)
 			pr_dv_dbg("metadata type=%08x, size=%d:\n",
 				     type, size);
 		if (size == 0 || size > aux_size) {
@@ -938,7 +938,7 @@ int parse_sei_and_meta_ext_hw5(struct vframe_s *vf,
 				memcpy(&meta_buf[3], p + 1, size - 1);
 				rpu_size = size + 2;
 			}
-			if ((debug_dolby & 4) && dump_enable_f(0)) {
+			if ((debug_dolby & 0x20) && dump_enable_f(0)) {
 				pr_dv_dbg("metadata(%d):\n", rpu_size);
 				for (i = 0; i < size; i += 16)
 					pr_info("%02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x\n",
@@ -1034,7 +1034,7 @@ int parse_sei_and_meta_ext_hw5(struct vframe_s *vf,
 			vui_param.trans_characteristic_i =
 							(vf->signal_type >> 8) & 0xff;
 			vui_param.matrix_coeff_i = (vf->signal_type) & 0xff;
-			if (debug_dolby & 2)
+			if (debug_dolby & 0x20)
 				pr_dv_dbg("vui_param %d,%d,%d,%d,%d,%d\n",
 					vui_param.video_fmt_i,
 					vui_param.video_fullrange_b,
@@ -1044,7 +1044,7 @@ int parse_sei_and_meta_ext_hw5(struct vframe_s *vf,
 					vui_param.matrix_coeff_i);
 		}
 		p = aux_buf;
-		if ((debug_dolby & 0x200) && dump_enable_f(0)) {
+		if ((debug_dolby & 0x20) && dump_enable_f(0)) {
 			pr_dv_dbg("aux_buf(%d):\n", aux_size);
 			for (i = 0; i < aux_size; i += 8)
 				pr_info("\t%02x %02x %02x %02x %02x %02x %02x %02x\n",
@@ -1066,7 +1066,7 @@ int parse_sei_and_meta_ext_hw5(struct vframe_s *vf,
 			type = (type << 8) | *p++;
 			type = (type << 8) | *p++;
 			type = (type << 8) | *p++;
-			if (debug_dolby & 2)
+			if (debug_dolby & 0x20)
 				pr_dv_dbg("type: 0x%x\n", type);
 
 			/*4 byte size + 4 byte type*/
@@ -1074,7 +1074,7 @@ int parse_sei_and_meta_ext_hw5(struct vframe_s *vf,
 			/*1 byte payload type + 1 byte size + payload data*/
 			if (type == 0x02000000) {
 				nal_type = ((*p) & 0x7E) >> 1; /*nal unit type*/
-				if (debug_dolby & 2)
+				if (debug_dolby & 0x20)
 					pr_dv_dbg("nal_type: %d\n",
 						     nal_type);
 
@@ -1082,7 +1082,7 @@ int parse_sei_and_meta_ext_hw5(struct vframe_s *vf,
 					nal_type == SUFFIX_SEI_NUT_NAL) {
 					sei_payload_type = *(p + 2);
 					sei_payload_size = *(p + 3);
-					if (debug_dolby & 2)
+					if (debug_dolby & 0x20)
 						pr_dv_dbg("type %d, size %d\n",
 							     sei_payload_type,
 							     sei_payload_size);
@@ -1121,7 +1121,7 @@ int parse_sei_and_meta_ext_hw5(struct vframe_s *vf,
 			if (size > sizeof(meta_buf))
 				size = sizeof(meta_buf);
 			memcpy(meta_buf, (unsigned char *)(&p_atsc_md), size);
-			if ((debug_dolby & 4) && dump_enable_f(0)) {
+			if ((debug_dolby & 0x20) && dump_enable_f(0)) {
 				pr_dv_dbg("metadata(%d):\n", size);
 				for (i = 0; i < size; i += 8)
 					pr_info("\t%02x %02x %02x %02x %02x %02x %02x %02x\n",
@@ -1191,7 +1191,7 @@ int parse_sei_and_meta_ext_hw5(struct vframe_s *vf,
 			("meta(%d), pts(%lld) -> md(%d), comp(%d)\n",
 			 size, vf->pts_us64,
 			 *total_md_size, *total_comp_size);
-		if ((debug_dolby & 4) && dump_enable_f(0))  {
+		if ((debug_dolby & 0x20) && dump_enable_f(0))  {
 			pr_dv_dbg("parsed md(%d):\n", *total_md_size);
 			for (i = 0; i < *total_md_size + 7; i += 8) {
 				pr_info("%02x %02x %02x %02x %02x %02x %02x %02x\n",
@@ -3823,7 +3823,6 @@ int amdolby_vision_process_hw5(struct vframe_s *vf_top1,
 						vd_proc_info->slice_num);
 				dolby_vision_flags |= FLAG_TOGGLE_FRAME;
 				update_top2_control_path_flag = true;
-				toggle_mode = true;
 			}
 			if (!toggle_mode &&/*check if display_size is changed for rpt frame*/
 				(top2_info.core_disp_hsize != h_size ||
@@ -3835,7 +3834,6 @@ int amdolby_vision_process_hw5(struct vframe_s *vf_top1,
 						h_size, v_size);
 				dolby_vision_flags |= FLAG_TOGGLE_FRAME;
 				update_top2_control_path_flag = true;
-				toggle_mode = true;
 			}
 		}
 		if (is_aml_t6x() && vd_proc_info && vd_proc_info->mosaic_mode)
@@ -3939,7 +3937,6 @@ int amdolby_vision_process_hw5(struct vframe_s *vf_top1,
 				     get_video_enabled(VD1_PATH) ? "on" : "off");
 		}
 	}
-	last_toggle_mode = toggle_mode;
 
 	if ((dolby_vision_flags & FLAG_CERTIFICATION))
 		calculate_crc();
@@ -3975,10 +3972,11 @@ int amdolby_vision_process_hw5(struct vframe_s *vf_top1,
 
 	if (policy_changed || video_status == 1 || force_mode_changed) {
 		amdv_set_toggle_flag(1);
-		if (debug_dolby & 100)
-			pr_dv_dbg("tv %s %s\n",
+		if (debug_dolby & 1)
+			pr_dv_dbg("tv %s %s %s\n",
 				policy_changed ? "policy changed" : "",
-				video_status ? "video_status changed" : "");
+				video_status ? "video_status changed" : "",
+				need_update_cfg ? "cfg changed" : "");
 	}
 
 	if ((policy_changed || force_mode_changed ||
@@ -4119,7 +4117,9 @@ int amdolby_vision_process_hw5(struct vframe_s *vf_top1,
 	if (update_top2_control_path_flag) {
 		amdv_hw5_control_path(vf, vd_proc_info);
 		update_top2_control_path_flag = false;
+		toggle_mode = true;
 	}
+	last_toggle_mode = toggle_mode;
 
 	if (vf && vf != last_vf && tv_hw5_setting && !(dolby_vision_flags & FLAG_CERTIFICATION)) {
 		if (is_amdv_dpss_path())

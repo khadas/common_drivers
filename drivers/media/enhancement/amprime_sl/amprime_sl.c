@@ -1273,7 +1273,8 @@ void prime_sl_pre_check(struct vframe_s *vf)
 		if (!aux_buf || !aux_size ||
 			!is_valid_prime_sl_metadata(aux_buf, aux_size)) {
 			set_prime_sl_frame(0);
-			vf->src_fmt.fmt = VFRAME_SIGNAL_FMT_HDR10;
+//			vf->src_fmt.fmt = VFRAME_SIGNAL_FMT_HDR10;
+			pr_sl(1, "empty or invalid metadata, pre_check.\n");
 		} else {
 			if (!get_prime_sl_frame())
 				set_prime_sl_frame(1);

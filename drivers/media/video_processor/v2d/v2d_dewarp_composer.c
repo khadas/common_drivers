@@ -21,7 +21,6 @@
 #define GDC_FIRMWARE_PATH    "/vendor/lib/firmware/gdc/"
 
 static unsigned int dewarp_com_dump_last;
-static int v2d_index;
 
 int v2d_get_dewarp_format(int index, struct vframe_s *vf)
 {
@@ -131,8 +130,8 @@ int v2d_load_dewarp_firmware(struct dewarp_composer_para *param)
 	int frame_rotation = 0;
 
 	if (IS_ERR_OR_NULL(param)) {
-		err = 1;
-		goto exit;
+		pr_info("load firmware: NULL param.\n");
+		return -1;
 	}
 
 	frame_rotation = get_dewarp_rotation_value(param->vf_para->src_vf_angle);
@@ -150,25 +149,24 @@ int v2d_load_dewarp_firmware(struct dewarp_composer_para *param)
 		is_need_load = true;
 	}
 
-	if (dewarp_print) {
-		pr_info("v2d:[%d] need load firmware: %d.\n", param->index, is_need_load);
-		pr_info("v2d:[%d] src_vf, w:%d, h:%d, fromat:%d, rotation:%d.\n",
-			param->index,
-			param->vf_para->src_vf_width,
-			param->vf_para->src_vf_height,
-			param->vf_para->src_vf_format,
-			param->vf_para->src_vf_angle);
-		pr_info("v2d:[%d] src_buf, w0:%d, w1:%d.\n", param->index,
-			param->vf_para->src_buf_stride0, param->vf_para->src_buf_stride1);
-		pr_info("v2d:[%d] dst_vf, w:%d, h:%d.\n", param->index,
-			param->vf_para->dst_vf_width, param->vf_para->dst_vf_height);
-		pr_info("v2d:[%d] dst_buf, w:%d.\n", param->index,
-			param->vf_para->dst_buf_stride);
-	}
+	v2d_print(param->index, PRINT_DEWARP, "need load firmware: %d.\n", is_need_load);
+	v2d_print(param->index, PRINT_DEWARP, "src_vf, w:%d, h:%d, fromat:%d, rotation:%d.\n",
+		param->vf_para->src_vf_width,
+		param->vf_para->src_vf_height,
+		param->vf_para->src_vf_format,
+		param->vf_para->src_vf_angle);
+	v2d_print(param->index, PRINT_DEWARP, "src_buf, w0:%d, w1:%d.\n",
+		param->vf_para->src_buf_stride0,
+		param->vf_para->src_buf_stride1);
+	v2d_print(param->index, PRINT_DEWARP, "dst_vf, w:%d, h:%d.\n",
+		param->vf_para->dst_vf_width,
+		param->vf_para->dst_vf_height);
+	v2d_print(param->index, PRINT_DEWARP, "dst_buf, w:%d.\n",
+		param->vf_para->dst_buf_stride);
 
 	if (param->fw_load.phys_addr == 0 || is_need_load) {
 		v2d_unload_dewarp_firmware(param);
-		pr_info("v2d:[%d] start load firmware.\n", param->index);
+		v2d_print(param->index, PRINT_DEWARP, "start load firmware.\n");
 		if (dewarp_load_flag) {
 			memset(file_name, 0, 64);
 			sprintf(file_name, "%dx%d-%dx%d-%d_nv12.bin",
@@ -209,7 +207,7 @@ int v2d_load_dewarp_firmware(struct dewarp_composer_para *param)
 	return 0;
 
 exit:
-	pr_info("load firmware failed, errno =  %d.\n", err);
+	v2d_print(param->index, PRINT_DEWARP, "load firmware failed, errno = %d.\n", err);
 	return -1;
 }
 
@@ -232,7 +230,6 @@ bool check_dewarp_status(struct vframe_s *input_vf, int work_mode, int index)
 {
 	int src_formate;
 
-	v2d_index = index;
 #ifdef CONFIG_AMLOGIC_MEDIA_GDC
 	if (!is_aml_gdc_supported())
 		return false;
@@ -275,7 +272,7 @@ int v2d_init_dewarp_composer(struct dewarp_composer_para *param)
 		param->context = NULL;
 #endif
 		if (IS_ERR_OR_NULL(param->context)) {
-			pr_info("v2d[%d]: create dewrap work_queue failed.\n", param->index);
+			v2d_print(param->index, PRINT_ERROR, "create dewrap work_queue failed.\n");
 			return -1;
 		}
 	}
@@ -299,7 +296,7 @@ int v2d_uninit_dewarp_composer(struct dewarp_composer_para *param)
 		ret = -1;
 #endif
 		if (ret != 0) {
-			pr_info("v2d[%d]: destroy dewarp work queue failed.\n", param->index);
+			v2d_print(param->index, PRINT_ERROR, "destroy dewarp work queue failed.\n");
 			return -1;
 		}
 	}
@@ -313,7 +310,7 @@ int v2d_config_dewarp_vframe(struct dewarp_vf_para_s *vframe_para,
 {
 	struct vframe_s *vf = NULL;
 	struct vframe_s *src_vf = common_para->input_para.vframe;
-	int call_index = common_para->input_para.call_index;
+	int dev_index = common_para->input_para.call_index;
 	struct pic_s *pic_info_in = &common_para->input_para.pic_info;
 	struct pic_s *pic_info_out = &common_para->output_para.pic_info;
 
@@ -326,7 +323,7 @@ int v2d_config_dewarp_vframe(struct dewarp_vf_para_s *vframe_para,
 				src_vf->vf_ext) {
 				vf = src_vf->vf_ext;
 			} else {
-				pr_info("v2d:[%d] config: vf no yuv data.\n", call_index);
+				v2d_print(dev_index, PRINT_ERROR, "config: vf no yuv data.\n");
 				return -1;
 			}
 		} else {
@@ -335,7 +332,7 @@ int v2d_config_dewarp_vframe(struct dewarp_vf_para_s *vframe_para,
 
 		vframe_para->src_vf_width = (vf->width + 0xf) & ~0xf;
 		vframe_para->src_vf_height = vf->height;
-		vframe_para->src_vf_format = v2d_get_dewarp_format(call_index, vf);
+		vframe_para->src_vf_format = v2d_get_dewarp_format(dev_index, vf);
 		vframe_para->src_vf_plane_count = 2;
 		vframe_para->src_buf_addr0 = vf->canvas0_config[0].phy_addr;
 		vframe_para->src_buf_stride0 = vf->canvas0_config[0].width;
@@ -384,20 +381,25 @@ int v2d_config_dewarp_vframe(struct dewarp_vf_para_s *vframe_para,
 		vframe_para->dst_endian = 0;
 		vframe_para->is_tvp = pic_info_in->is_tvp;
 	}
-	if (dewarp_print) {
-		pr_info("v2d:[%d]---------------------------------.\n", call_index);
-		pr_info("v2d:[%d] src:addr0:%lx addr1:%lx width:%d height:%d\n", call_index,
-			vframe_para->src_buf_addr0, vframe_para->src_buf_addr1,
-			vframe_para->src_vf_width, vframe_para->src_vf_height);
-		pr_info("v2d:[%d] src:stride0:%d stride1:%d format:%d swap:%d\n", call_index,
-			vframe_para->src_buf_stride0, vframe_para->src_buf_stride1,
-			vframe_para->src_vf_format, vframe_para->uvswap_enable);
-		pr_info("v2d:[%d] dst:addr0:%lx width:%d height:%d stride:%d\n", call_index,
-			vframe_para->dst_buf_addr, vframe_para->dst_vf_width,
-			vframe_para->dst_vf_height, vframe_para->dst_buf_stride);
 
-		pr_info("v2d:[%d]---------------------------------.\n", call_index);
-	}
+	v2d_print(dev_index, PRINT_DEWARP, "---------------------------------\n");
+	v2d_print(dev_index, PRINT_DEWARP, "src:addr0:%lx addr1:%lx width:%d height:%d.\n",
+		vframe_para->src_buf_addr0,
+		vframe_para->src_buf_addr1,
+		vframe_para->src_vf_width,
+		vframe_para->src_vf_height);
+	v2d_print(dev_index, PRINT_DEWARP, "src:stride0:%d stride1:%d format:%d swap:%d.\n",
+		vframe_para->src_buf_stride0,
+		vframe_para->src_buf_stride1,
+		vframe_para->src_vf_format,
+		vframe_para->uvswap_enable);
+	v2d_print(dev_index, PRINT_DEWARP, "dst:addr0:%lx width:%d height:%d stride:%d.\n",
+		vframe_para->dst_buf_addr,
+		vframe_para->dst_vf_width,
+		vframe_para->dst_vf_height,
+		vframe_para->dst_buf_stride);
+	v2d_print(dev_index, PRINT_DEWARP, "---------------------------------\n");
+
 	return 0;
 }
 
@@ -455,7 +457,7 @@ int v2d_dewarp_data_composer(struct dewarp_composer_para *param, bool is_tvp)
 	ret = -1;
 #endif
 	if (ret < 0) {
-		pr_info("v2d[%d]: dewarp composer failed.\n", param->index);
+		v2d_print(param->index, PRINT_ERROR, "dewarp composer failed.\n");
 	} else {
 		if (dewarp_com_dump != dewarp_com_dump_last) {
 			sprintf(dump_name, "/data/src_%d.yuv", dewarp_com_dump);
@@ -474,10 +476,10 @@ int v2d_dewarp_data_composer(struct dewarp_composer_para *param, bool is_tvp)
 			dewarp_com_dump_last = dewarp_com_dump;
 		}
 	}
-	if (dewarp_print)
-		pr_info("v2d[%d]: composer:dst addr0:%lx addr1:%lx stride0:%d stride1:%d\n",
-			param->index,
-			gdc_config.out_paddr[0], gdc_config.out_paddr[1],
-			gdc_config.out_y_stride, gdc_config.out_y_stride);
+	v2d_print(param->index, PRINT_DEWARP, "dst addr0:%lx addr1:%lx stride0:%d stride1:%d\n",
+		gdc_config.out_paddr[0],
+		gdc_config.out_paddr[1],
+		gdc_config.out_y_stride,
+		gdc_config.out_c_stride);
 	return ret;
 }

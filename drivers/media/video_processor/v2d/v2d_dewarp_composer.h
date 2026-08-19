@@ -70,7 +70,6 @@ struct dewarp_composer_para {
 
 extern u32 dewarp_load_flag;
 extern int dewarp_com_dump;
-extern int dewarp_print;
 
 int v2d_get_dewarp_format(int index, struct vframe_s *vf);
 int v2d_load_dewarp_firmware(struct dewarp_composer_para *param);

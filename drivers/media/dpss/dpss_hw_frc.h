@@ -28,5 +28,6 @@ void frc_mc_cut_0(struct PRM_DPSS_TOP *prm_top, u32 src_from_nr);
 void frc_mc_cut_1(struct PRM_DPSS_TOP *prm_top, u32 src_from_nr);
 void hw_update_display_info(struct display_buffer_info_s *display_buf_info);
 void hw_mc_reverse_update(void);
+void hw_cfg_dpss_size_frc_rdma(struct PRM_DPSS_TOP *prm_top);
 
 #endif

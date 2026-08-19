@@ -2327,6 +2327,7 @@ void irq_display(void)
 
 	if (state_st->src_chg) {
 		cfg_dpss_mc_ini(prm_top, 1);
+		hw_cfg_dpss_size_frc_rdma(prm_top);
 		state_st->src_chg = 0;
 		state_st->mc_ini_rdma_done = true;
 		state_st->use_phase0_done = true;

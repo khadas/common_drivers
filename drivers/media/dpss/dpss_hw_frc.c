@@ -1565,10 +1565,10 @@ bool hw_dpss_dpe_info_cfg(struct PRM_DPSS_TOP *prm_top, bool obuf_rdy)
 		mv_rmif->src_baddr[0]	  = dpe_vpmc_mv_baddr;
 		me_logo_rmif->src_baddr[0] = dpe_melogo_baddr;
 
-		cfg_mc_sub_rdmif(pre_logo_rmif, 0, 1);
-		cfg_mc_sub_rdmif(cur_logo_rmif, 1, 1);
-		cfg_mc_sub_rdmif(mv_rmif, 2, 1);
-		cfg_mc_sub_rdmif(me_logo_rmif, 3, 1);
+		hw_cfg_mc_sub_rdmif(pre_logo_rmif, 0, 1);
+		hw_cfg_mc_sub_rdmif(cur_logo_rmif, 1, 1);
+		hw_cfg_mc_sub_rdmif(mv_rmif, 2, 1);
+		hw_cfg_mc_sub_rdmif(me_logo_rmif, 3, 1);
 	}
 
 	return true;
@@ -2729,5 +2729,121 @@ void hw_mc_reverse_update(void)
 	}
 	pchip_st->state_st.reverse_need_update = false;
 	dbg_f2("mc reverse update vfcd done\n");
+}
+
+void hw_cfg_dpss_size_frc_rdma(struct PRM_DPSS_TOP *prm_top)
+{
+	u32 org_hsize;
+	u32 org_vsize;
+
+	if (!prm_top)
+		return;
+
+	if (prm_top->auto_alig_en && prm_top->org_hsize != 0xffff) {
+		org_hsize = prm_top->org_hsize;
+		org_vsize = prm_top->org_vsize;
+	} else {
+		org_hsize = prm_top->frm_hsize;
+		org_vsize = prm_top->frm_vsize;
+	}
+
+	u32 frm_hsize = prm_top->frm_hsize;
+	u32 frm_vsize = prm_top->frm_vsize;
+	u32 me_dsx = prm_top->dpe_dw_dsx;
+	u32 me_dsy = prm_top->dpe_dw_dsy;
+	u32 mvx_div_mode = prm_top->mvx_div_mode;
+	u32 mvy_div_mode = prm_top->mvy_div_mode;
+	bool nods_1080p = prm_top->src_is_1080p_nods & 0x1;
+	u32 inp_dsx = nods_1080p ? 0 : me_dsx;
+	u32 inp_dsy = nods_1080p ? 0 : me_dsy;
+
+	//cfg dpss_top size
+	DPSS_RDMA_WR_VS(FRC_INPUT_SIZE, (org_vsize & 0x3fff) << 16 | //reg_frm_vsize_in
+		(org_hsize & 0x3fff) << 0);//reg_frm_hsize_in
+	DPSS_RDMA_WR_BIT_VS(FRC_REG_INPUT_SIZE, frm_hsize,
+		13, 13);//reg_frc_input_xsize
+	DPSS_RDMA_WR_BIT_VS(FRC_REG_INPUT_SIZE, frm_vsize, 0,
+		13);//reg_frc_input_ysize
+	DPSS_RDMA_WR_VS(FRC_REG_ME_SCALE,
+		(me_dsx & 0x3) << 6 | //reg_me_dsx_scale
+		(me_dsy & 0x3) << 4);//reg_me_dsy_scale
+	DPSS_RDMA_WR_BIT_VS(FRC_REG_BLK_SCALE, me_dsy, 2, 2); //reg_logo_mc_dsy_ratio
+	DPSS_RDMA_WR_BIT_VS(FRC_REG_BLK_SCALE, me_dsx, 4, 2); //reg_logo_mc_dsx_ratio
+	//cfg INP size
+	DPSS_RDMA_WR_VS(INP_SRC_SIZE, (org_vsize & 0x3fff) << 16 |
+		(org_hsize & 0x3fff) << 0);
+	DPSS_RDMA_WR_VS(INP_FRM_SIZE, (frm_vsize & 0x3fff) << 16 |
+		(frm_hsize & 0x3fff) << 0);
+	DPSS_RDMA_WR_VS(INP_SIZE_CTRL, (me_dsx & 0x3) << 4 | (me_dsy & 0x3) << 0);
+
+	//for MC blksize_xscale, TODO
+	if (me_dsx == 2)//mc lbuf 16x16 or 16x8
+		DPSS_RDMA_WR_BIT_VS(FRC_REG_BLK_SCALE, 4, 6, 3);//reg_mc_blksize_xscale
+	else
+		DPSS_RDMA_WR_BIT_VS(FRC_REG_BLK_SCALE, 3, 6, 3); //reg_mc_blksize_xscale
+
+	if (me_dsy == 2)//mc lbuf 16x16 or 16x8
+		DPSS_RDMA_WR_BIT_VS(FRC_REG_BLK_SCALE, 4, 9, 3); //reg_mc_blksize_yscale
+	else
+		DPSS_RDMA_WR_BIT_VS(FRC_REG_BLK_SCALE, 3, 9, 3); //reg_mc_blksize_yscale
+
+	DPSS_RDMA_WR_VS(FRC_REG_BLK_SIZE_XY,
+		(0x0 & 0x1) << 25 | //reg_me_logo_dsx_ratio
+		(0x0 & 0x1) << 24 | //reg_me_logo_dsy_ratio
+		(0x2 & 0x7) << 19 | //reg_me_blksize_x
+		(0x2 & 0x7) << 16 | //reg_me_blksize_y
+		(mvx_div_mode & 0x3) << 14 | //reg_me_mvx_div_mode
+		(mvy_div_mode & 0x3) << 12);//reg_me_mvy_div_mode
+	DPSS_RDMA_WR_VS(FRC_BBD_DS_WIN_SETTING_RIT_BOT,
+		((org_hsize - 1) & 0xffff) << 16 |
+		((org_vsize - 1) & 0xffff) << 0);
+	//frc_nr_ctrl
+	DPSS_RDMA_WR_VS(DPSS_FBUF_FSIZE,
+		(org_vsize & 0x1fff) << 16 |
+		(org_hsize & 0x1fff) << 0);
+	DPSS_RDMA_WR_VS(DPSS_FBUF_FSIZE_CFG,
+		(frm_vsize & 0x1fff) << 16 | //reg_vsize_cfg
+		(frm_hsize & 0x1fff) << 0);//reg_hsize_cfg
+	DPSS_RDMA_WR_VS(DPSS_FBUF_ME_SCALE,
+		(me_dsy   & 0x3) << 4 | //reg_me_dsy_scale
+		(me_dsx   & 0x3) << 0); //reg_me_dsx_scale
+	DPSS_RDMA_WR_VS(DPSS_FBUF_INP_SCALE,
+		(inp_dsy  & 0x3) << 4 | //reg_inp_dsy_scale
+		(inp_dsx  & 0x3) << 0); //reg_inp_dsx_scale
+	DPSS_RDMA_WR_VS(DPSS_FBUF_MV_DIV_MODE,
+		(mvx_div_mode & 0x3) << 14 |
+		(mvy_div_mode & 0x3) << 12);//reg_me_mvy_div_mode
+	//FRC/BB
+	DPSS_RDMA_WR_VS(FRC_LOGO_BB_RIT_BOT,
+		((org_hsize - 1) & 0xffff) << 16
+		| //reg_logo_bb_xyxy_2
+		((org_vsize - 1) & 0xffff) << 0);//reg_logo_bb_xyxy_3
+	DPSS_RDMA_WR_VS(DPSS_DPE_MC_BLKBAR_X,
+		0 | (((org_hsize - 1) & 0xffff) << 16));
+	DPSS_RDMA_WR_VS(DPSS_DPE_MC_BLKBAR_Y,
+		0 | (((org_vsize - 1) & 0xffff) << 16));
+	DPSS_RDMA_WR_VS(FRC_REG_BLACKBAR_XYXY_ME_ED,
+		((org_hsize - 1) & 0xffff) << 16 | //reg_blackbar_xyxy_me_2
+		((org_vsize - 1) & 0xffff) << 0);//reg_blackbar_xyxy_me_3
+	//debug path
+	//reg_debug_bot_motion_posi2
+	DPSS_RDMA_WR_BIT_VS(FRC_REG_DEBUG_PATH_TOP_BOT_MOTION_POSI2, frm_vsize - 1, 0, 16);
+	//reg_debug_rit_motion_posi2
+	DPSS_RDMA_WR_BIT_VS(FRC_REG_DEBUG_PATH_LFT_RIT_MOTION_POSI2, frm_hsize - 1, 0, 16);
+	DPSS_RDMA_WR_BIT_VS(FRC_REG_DEBUG_PATH_TOP_BOT_MOTION_POSI1, frm_vsize - 1, 0, 16);
+	DPSS_RDMA_WR_BIT_VS(FRC_REG_DEBUG_PATH_LFT_RIT_MOTION_POSI1, frm_hsize - 1, 0, 16);
+	//reg_debug_rit_motion_posi1
+	DPSS_RDMA_WR_BIT_VS(FRC_REG_DEBUG_PATH_TOP_BOT_EDGE_POSI2, frm_vsize - 1, 0, 16);
+	//reg_debug_bot_edge_posi2
+	DPSS_RDMA_WR_BIT_VS(FRC_REG_DEBUG_PATH_LFT_RIT_EDGE_POSI2, frm_hsize - 1, 0, 16);
+	//reg_debug_rit_edge_posi2
+	DPSS_RDMA_WR_BIT_VS(FRC_REG_DEBUG_PATH_TOP_BOT_EDGE_POSI1, frm_vsize - 1, 0, 16);
+	//reg_debug_bot_edge_posi1
+	DPSS_RDMA_WR_BIT_VS(FRC_REG_DEBUG_PATH_LFT_RIT_EDGE_POSI1, frm_hsize - 1, 0, 16);
+	//reg_debug_rit_edge_posi1
+	DPSS_RDMA_WR_BIT_VS(FRC_REG_DEBUG_PATH_TOP_BOT_LB_POSI2, org_vsize - 1, 0, 16);
+	DPSS_RDMA_WR_BIT_VS(FRC_REG_DEBUG_PATH_LFT_RIT_LB_POSI2, org_hsize - 1, 0, 16);
+	DPSS_RDMA_WR_BIT_VS(FRC_REG_DEBUG_PATH_TOP_BOT_LB_POSI1, org_vsize - 1, 0, 16);
+	DPSS_RDMA_WR_BIT_VS(FRC_REG_DEBUG_PATH_LFT_RIT_LB_POSI1, org_hsize - 1, 0, 16);
 }
 

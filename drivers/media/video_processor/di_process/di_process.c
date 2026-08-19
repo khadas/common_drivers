@@ -1016,10 +1016,11 @@ enum DI_ERRORTYPE dp_fill_output_done(struct di_buffer *buf)
 	}
 
 	dp_print(dev->index, PRINT_OTHER,
-		"%s: frame_index=%d, flag=%x, fill_done_count =%lld, %d\n",
+		"%s: frame_index=%d, flag=%x, type=%x, fill_done_count =%lld, %d\n",
 		__func__,
 		buf->vf->frame_index,
 		buf->flag,
+		buf->vf->type,
 		dev->fill_done_count,
 		total_fill_done_count);
 
@@ -1071,6 +1072,7 @@ enum DI_ERRORTYPE dp_fill_output_done(struct di_buffer *buf)
 
 	if ((buf->vf->type & VIDTYPE_DI_PW) && (buf->vf->type & VIDTYPE_COMPRESS)) {
 		dp_print(dev->index, PRINT_OTHER, "need use dec vf.\n");
+		private_data->vf.canvas0_config[0].phy_addr = 0;
 		dec_vf = get_vf_from_file(dev, buf->caller_mng.src_file);
 		if (dec_vf) {
 			private_data->vf_ext = *dec_vf;

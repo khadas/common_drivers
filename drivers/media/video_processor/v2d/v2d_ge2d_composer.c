@@ -211,7 +211,7 @@ static int get_input_format(struct ge2d_src_para_s *src_data)
 	return format;
 }
 
-static enum ge2d_angle_type config_ge2d_rotation(int vf_transform)
+static enum ge2d_angle_type config_ge2d_rotation(int index, int vf_transform)
 {
 	int ge2d_angle = 0;
 
@@ -226,7 +226,9 @@ static enum ge2d_angle_type config_ge2d_rotation(int vf_transform)
 	else if (vf_transform == 7)
 		ge2d_angle = GE2D_ANGLE_TYPE_ROT_270;
 	else if (vf_transform != 0)
-		VIDEOCOM_INFO("%s: not support transform=%d\n", __func__, vf_transform);
+		v2d_print(index, PRINT_ERROR, "%s: not support transform=%d\n",
+			__func__,
+			vf_transform);
 
 	return ge2d_angle;
 }
@@ -248,7 +250,7 @@ static int alloc_src_canvas(struct ge2d_composer_para *ge2d_comp_para)
 	if (ge2d_comp_para->canvas_scr[0] < 0 ||
 	    ge2d_comp_para->canvas_scr[1] < 0 ||
 	    ge2d_comp_para->canvas_scr[2] < 0) {
-		VIDEOCOM_INFO("%s failed\n", __func__);
+		v2d_print(ge2d_comp_para->dev_index, PRINT_ERROR, "%s failed\n", __func__);
 		return -1;
 	}
 	return 0;
@@ -273,7 +275,7 @@ static int free_src_canvas(struct ge2d_composer_para *ge2d_comp_para)
 	if (ge2d_comp_para->canvas_scr[0] >= 0 ||
 	    ge2d_comp_para->canvas_scr[1] >= 0 ||
 	    ge2d_comp_para->canvas_scr[2] >= 0) {
-		VIDEOCOM_INFO("%s failed!\n", __func__);
+		v2d_print(ge2d_comp_para->dev_index, PRINT_ERROR, "%s failed!\n", __func__);
 		return -1;
 	}
 	return 0;
@@ -285,7 +287,7 @@ int v2d_init_ge2d_composer(struct ge2d_composer_para *ge2d_comp_para)
 
 	ge2d_comp_para->context = create_ge2d_work_queue();
 	if (IS_ERR_OR_NULL(ge2d_comp_para->context)) {
-		VIDEOCOM_INFO("creat ge2d work failed\n");
+		v2d_print(ge2d_comp_para->dev_index, PRINT_ERROR, "creat ge2d work failed\n");
 		return -1;
 	}
 
@@ -294,7 +296,8 @@ int v2d_init_ge2d_composer(struct ge2d_composer_para *ge2d_comp_para)
 			ge2d_comp_para->canvas_dst[0] =
 				canvas_pool_map_alloc_canvas(keep_owner);
 		if (ge2d_comp_para->canvas_dst[0] < 0) {
-			VIDEOCOM_ERR("ge2d init dst canvas_0 failed!\n");
+			v2d_print(ge2d_comp_para->dev_index, PRINT_ERROR,
+				"ge2d init dst canvas_0 failed!\n");
 			return -1;
 		}
 	}
@@ -304,7 +307,8 @@ int v2d_init_ge2d_composer(struct ge2d_composer_para *ge2d_comp_para)
 			ge2d_comp_para->canvas_dst[1] =
 				canvas_pool_map_alloc_canvas(keep_owner);
 		if (ge2d_comp_para->canvas_dst[1] < 0) {
-			VIDEOCOM_ERR("ge2d init dst canvas_1 failed!\n");
+			v2d_print(ge2d_comp_para->dev_index, PRINT_ERROR,
+				"ge2d init dst canvas_1 failed!\n");
 			return -1;
 		}
 	}
@@ -314,7 +318,8 @@ int v2d_init_ge2d_composer(struct ge2d_composer_para *ge2d_comp_para)
 			ge2d_comp_para->canvas_dst[2] =
 				canvas_pool_map_alloc_canvas(keep_owner);
 		if (ge2d_comp_para->canvas_dst[2] < 0) {
-			VIDEOCOM_ERR("ge2d init dst canvas_2 failed!\n");
+			v2d_print(ge2d_comp_para->dev_index, PRINT_ERROR,
+				"ge2d init dst canvas_2 failed!\n");
 			return -1;
 		}
 	}
@@ -327,7 +332,7 @@ int v2d_uninit_ge2d_composer(struct ge2d_composer_para *ge2d_comp_para)
 	ge2d_comp_para->context = NULL;
 
 	if (free_src_canvas(ge2d_comp_para) < 0) {
-		VIDEOCOM_ERR("free src canvas failed!\n");
+		v2d_print(ge2d_comp_para->dev_index, PRINT_ERROR, "free src canvas failed!\n");
 		return -1;
 	}
 
@@ -349,7 +354,7 @@ int v2d_uninit_ge2d_composer(struct ge2d_composer_para *ge2d_comp_para)
 	if (ge2d_comp_para->canvas_dst[0] >= 0 ||
 	    ge2d_comp_para->canvas_dst[1] >= 0 ||
 	    ge2d_comp_para->canvas_dst[2] >= 0) {
-		VIDEOCOM_ERR("free dst canvas failed!\n");
+		v2d_print(ge2d_comp_para->dev_index, PRINT_ERROR, "free dst canvas failed!\n");
 		return -1;
 	}
 	return 0;
@@ -375,18 +380,18 @@ static int copy_phybuf_to_file(struct canvas_config_s *config,
 			span = remain_size;
 		p = codec_mm_vmap(phys, PAGE_ALIGN(span));
 		if (!p) {
-			VIDEOCOM_ERR("vmap failed\n");
+			pr_err("vmap failed\n");
 			return -1;
 		}
 		codec_mm_dma_flush(p, span, DMA_FROM_DEVICE);
 		ret = kernel_write(fp, (char *)p, span, &pos);
 		if (ret <= 0)
-			VIDEOCOM_ERR("vfs write failed!\n");
+			pr_err("vfs write failed!\n");
 		phys += span;
 		codec_mm_unmap_phyaddr(p);
 		remain_size -= span;
 
-		VIDEOCOM_INFO("pos: %lld, phys: %lx, remain_size: %d\n",
+		pr_err("pos: %lld, phys: %lx, remain_size: %d\n",
 			     pos, phys, remain_size);
 	}
 	return 0;
@@ -415,13 +420,13 @@ static bool dump_data(struct dump_param *para, enum buffer_data type)
 		sprintf(dst_path, "/data/temp/dst_%d", dump_dst_count++);
 	filp_dst = filp_open(dst_path, O_RDWR | O_CREAT, 0666);
 	if (IS_ERR(filp_dst)) {
-		VIDEOCOM_ERR("open %s failed\n", dst_path);
+		pr_err("open %s failed\n", dst_path);
 		ret = false;
 	} else {
 		dump_config = &para->canvas0_config[0];
 		result = copy_phybuf_to_file(dump_config, filp_dst, 0);
 		if (result < 0) {
-			VIDEOCOM_ERR("write %s failed\n", dst_path);
+			pr_err("write %s failed\n", dst_path);
 			ret = false;
 			goto end;
 		}
@@ -433,7 +438,7 @@ static bool dump_data(struct dump_param *para, enum buffer_data type)
 			copy_phybuf_to_file(dump_config,
 					    filp_dst, offset);
 			if (result < 0) {
-				VIDEOCOM_ERR("#1 write %s failed\n",
+				pr_err("#1 write %s failed\n",
 					     dst_path);
 				ret = false;
 				goto end;
@@ -447,7 +452,7 @@ static bool dump_data(struct dump_param *para, enum buffer_data type)
 			copy_phybuf_to_file(dump_config,
 					    filp_dst, offset);
 			if (result < 0) {
-				VIDEOCOM_ERR("#2 write %s failed\n",
+				pr_err("#2 write %s failed\n",
 					     dst_path);
 				ret = false;
 				goto end;
@@ -555,7 +560,7 @@ int v2d_fill_vframe_black(struct ge2d_composer_para *ge2d_comp_para)
 
 	temp = ge2d_context_config_ex(ge2d_comp_para->context, &ge2d_config);
 	if (temp < 0) {
-		VIDEOCOM_ERR("++ge2d configing error.\n");
+		v2d_print(ge2d_comp_para->dev_index, PRINT_ERROR, "++ge2d configing error.\n");
 		return -1;
 	}
 
@@ -563,21 +568,22 @@ int v2d_fill_vframe_black(struct ge2d_composer_para *ge2d_comp_para)
 		 ge2d_comp_para->buffer_w,
 		 ge2d_comp_para->buffer_h,
 		 0x008080ff);
-	if (ge2d_com_debug & 2) {
+	if (ge2d_com_dump & 2) {
 		para.canvas0_config[0] = dst_canvas0_config[0];
 		para.canvas0_config[1] = dst_canvas0_config[1];
 		para.canvas0_config[2] = dst_canvas0_config[2];
 		para.plane_num = dst_plane_num;
 		ret = dump_data(&para, BLACK_BUFFER);
 		if (ret)
-			VIDEOCOM_INFO("dump black buffer successful.\n");
+			v2d_print(ge2d_comp_para->dev_index, PRINT_ERROR,
+			"dump black buffer successful.\n");
 	}
 
 	return 0;
 }
 
-int v2d_config_ge2d_data(struct vframe_s *src_vf, unsigned long addr, int buf_w, int buf_h,
-	int data_w, int data_h, int crop_x, int crop_y, int crop_w, int crop_h,
+int v2d_config_ge2d_data(int index, struct vframe_s *src_vf, unsigned long addr, int buf_w,
+	int buf_h, int data_w, int data_h, int crop_x, int crop_y, int crop_w, int crop_h,
 	struct ge2d_src_para_s *data)
 {
 	struct vframe_s *vf = NULL;
@@ -588,17 +594,42 @@ int v2d_config_ge2d_data(struct vframe_s *src_vf, unsigned long addr, int buf_w,
 		return -1;
 	}
 
+	v2d_print(index, PRINT_GE2D, "buffer(%d %d), data(%d %d), crop(%d %d %d %d).\n",
+		buf_w,
+		buf_h,
+		data_w,
+		data_h,
+		crop_x,
+		crop_y,
+		crop_w,
+		crop_h);
+
 	if (src_vf) {
 		if (src_vf->canvas0_config[0].phy_addr == 0) {
 			if ((src_vf->flag &  VFRAME_FLAG_DOUBLE_FRAM) && src_vf->vf_ext) {
 				vf = src_vf->vf_ext;
 			} else {
-				VIDEOCOM_ERR("%s: vf no yuv data, composer fail\n", __func__);
+				v2d_print(index, PRINT_ERROR, "%s: vf no yuv data, composer fail\n",
+					__func__);
 				return -1;
 			}
 		} else {
 			vf = src_vf;
 		}
+
+		v2d_print(index, PRINT_GE2D, "src canvas_config[0]: paddr=%lu width=%d height=%d\n",
+			vf->canvas0_config[0].phy_addr,
+			vf->canvas0_config[0].width,
+			vf->canvas0_config[0].height);
+		v2d_print(index, PRINT_GE2D, "src canvas_config[1]: paddr=%lu width=%d height=%d\n",
+			vf->canvas0_config[1].phy_addr,
+			vf->canvas0_config[1].width,
+			vf->canvas0_config[1].height);
+		v2d_print(index, PRINT_GE2D, "src width=%d vf->height=%d vf->ComW=%d vf->ComH=%d\n",
+			vf->width,
+			vf->height,
+			vf->compWidth,
+			vf->compHeight);
 
 		if (vf && vf->di_flag && IS_DI_PSTLINK(vf->di_flag))
 			vf_height = vf->height >> 1;
@@ -630,8 +661,7 @@ int v2d_config_ge2d_data(struct vframe_s *src_vf, unsigned long addr, int buf_w,
 					crop_h = vf->compHeight;
 				data->position_x = crop_x * vf->width / vf->compWidth;
 				data->position_y = crop_y * vf->width / vf->compWidth;
-				data->width =
-					crop_w * vf->width / vf->compWidth;
+				data->width = crop_w * vf->width / vf->compWidth;
 				data->height =
 					crop_h * vf->width / vf->compWidth * vf_height / vf->height;
 			}
@@ -652,24 +682,6 @@ int v2d_config_ge2d_data(struct vframe_s *src_vf, unsigned long addr, int buf_w,
 			}
 		}
 
-		if (ge2d_com_debug & 1) {
-			VIDEOCOM_INFO("scr:vf->canvas0_config[0]: paddr=%lu width=%d height=%d\n",
-				vf->canvas0_config[0].phy_addr,
-				vf->canvas0_config[0].width,
-				vf->canvas0_config[0].height);
-			VIDEOCOM_INFO("scr:vf->canvas0_config[1]: paddr=%lu width=%d height=%d\n",
-				vf->canvas0_config[1].phy_addr,
-				vf->canvas0_config[1].width,
-				vf->canvas0_config[1].height);
-			VIDEOCOM_INFO("scr:vf->width=%d vf->height=%d vf->ComW=%d vf->ComH=%d\n",
-				vf->width,
-				vf->height,
-				vf->compWidth,
-				vf->compHeight);
-			VIDEOCOM_INFO("scr:crop %d %d %d %d\n", crop_x, crop_y, crop_w, crop_h);
-			VIDEOCOM_INFO("scr:data %d %d %d %d\n",
-				data->position_x, data->position_y, data->width, data->height);
-		}
 		if (vf->flag & VFRAME_FLAG_VIDEO_LINEAR)
 			data->is_vframe = false;
 		else
@@ -698,15 +710,13 @@ int v2d_config_ge2d_data(struct vframe_s *src_vf, unsigned long addr, int buf_w,
 
 		data->canvas0_config[0].block_mode = CANVAS_BLKMODE_LINEAR;
 		data->canvas0_config[0].endian = 0;
-		data->canvas0_config[1].phy_addr =
-			(u32)(addr + (data->canvas0_config[0].width)
-			      * (data->canvas0_config[0].height));
+		data->canvas0_config[1].phy_addr = (u32)(addr + (data->canvas0_config[0].width)
+			* (data->canvas0_config[0].height));
 		data->canvas0_config[1].width =
 			data->canvas0_config[0].width;
 		data->canvas0_config[1].height =
 			data->canvas0_config[0].height / 2;
-		data->canvas0_config[1].block_mode =
-			CANVAS_BLKMODE_LINEAR;
+		data->canvas0_config[1].block_mode = CANVAS_BLKMODE_LINEAR;
 		data->canvas0_config[1].endian = 0;
 		data->bitdepth = BITDEPTH_Y8 | BITDEPTH_U8 | BITDEPTH_V8;
 		data->source_type = 0;
@@ -723,11 +733,6 @@ int v2d_config_ge2d_data(struct vframe_s *src_vf, unsigned long addr, int buf_w,
 			data->plane_num = 2;
 		}
 
-		if (ge2d_com_debug & 1) {
-			VIDEOCOM_INFO("buffer_w(%d), data_w(%d)\n", buf_w, data_w);
-			VIDEOCOM_INFO("buffer_h(%d), data_h(%d)\n", buf_h, data_h);
-			VIDEOCOM_INFO("crop %d %d %d %d\n", crop_x, crop_y, crop_w, crop_h);
-		}
 		data->position_x = crop_x;
 		data->position_y = crop_y;
 		data->is_vframe = false;
@@ -739,6 +744,9 @@ int v2d_config_ge2d_data(struct vframe_s *src_vf, unsigned long addr, int buf_w,
 			data->height = crop_h;
 		}
 	}
+
+	v2d_print(index, PRINT_GE2D, "%s: out axis: %d %d %d %d.\n",
+		__func__, data->position_x, data->position_y, data->width, data->height);
 
 	return 0;
 }
@@ -757,6 +765,7 @@ int v2d_ge2d_data_composer(struct ge2d_src_para_s *scr_data,
 	struct dump_param para;
 	enum ge2d_angle_type ge2d_angle;
 	bool result = false;
+	int index = ge2d_comp_para->dev_index;
 
 	memset(&ge2d_config, 0, sizeof(struct config_para_ex_s));
 	memset(dst_canvas0_config, 0, sizeof(dst_canvas0_config));
@@ -784,7 +793,7 @@ int v2d_ge2d_data_composer(struct ge2d_src_para_s *scr_data,
 	if (scr_data->canvas0Addr == (u32)-1) {
 		ret = alloc_src_canvas(ge2d_comp_para);
 		if (ret < 0) {
-			VIDEOCOM_ERR("alloc src canvas failed!\n");
+			v2d_print(index, PRINT_ERROR, "alloc src canvas failed!\n");
 			return -1;
 		}
 		canvas_config_config(ge2d_comp_para->canvas_scr[0],
@@ -804,14 +813,11 @@ int v2d_ge2d_data_composer(struct ge2d_src_para_s *scr_data,
 	}
 
 	if (ge2d_comp_para->canvas0_addr == (u32)-1) {
-		canvas_config_config(ge2d_comp_para->canvas_dst[0],
-				     &dst_canvas0_config[0]);
+		canvas_config_config(ge2d_comp_para->canvas_dst[0], &dst_canvas0_config[0]);
 		if (dst_plane_num == 2) {
-			canvas_config_config(ge2d_comp_para->canvas_dst[1],
-					     &dst_canvas0_config[1]);
+			canvas_config_config(ge2d_comp_para->canvas_dst[1], &dst_canvas0_config[1]);
 		} else if (dst_plane_num == 3) {
-			canvas_config_config(ge2d_comp_para->canvas_dst[2],
-					     &dst_canvas0_config[2]);
+			canvas_config_config(ge2d_comp_para->canvas_dst[2], &dst_canvas0_config[2]);
 		}
 		dst_canvas_id = ge2d_comp_para->canvas_dst[0]
 			| (ge2d_comp_para->canvas_dst[1] << 8)
@@ -857,7 +863,7 @@ int v2d_ge2d_data_composer(struct ge2d_src_para_s *scr_data,
 	ge2d_config.dst_para.x_rev = 0;
 	ge2d_config.dst_para.y_rev = 0;
 	ge2d_config.dst_xy_swap = 0;
-	ge2d_angle = config_ge2d_rotation(ge2d_comp_para->angle);
+	ge2d_angle = config_ge2d_rotation(index, ge2d_comp_para->angle);
 
 	if (ge2d_angle == GE2D_ANGLE_TYPE_ROT_90) {
 		ge2d_config.dst_xy_swap = 1;
@@ -891,36 +897,52 @@ int v2d_ge2d_data_composer(struct ge2d_src_para_s *scr_data,
 
 	ret = ge2d_context_config_ex(ge2d_comp_para->context, &ge2d_config);
 	if (ret < 0) {
-		VIDEOCOM_ERR("++ge2d configing error.\n");
+		v2d_print(index, PRINT_ERROR, "ge2d configing error.\n");
 		return -1;
 	}
-	if (ge2d_com_debug & 4) {
+
+	if (ge2d_com_dump & 4) {
 		para.canvas0_config[0] = scr_data->canvas0_config[0];
 		para.canvas0_config[1] = scr_data->canvas0_config[1];
 		para.canvas0_config[2] = scr_data->canvas0_config[2];
-		VIDEOCOM_INFO("canvas0:%d %d canvas1:%d %d canvas2:%d %d.\n",
-			scr_data->canvas0_config[0].width, scr_data->canvas0_config[0].height,
-			scr_data->canvas0_config[1].width, scr_data->canvas0_config[1].height,
-			scr_data->canvas0_config[2].width, scr_data->canvas0_config[2].height);
+		v2d_print(index, PRINT_ERROR, "canvas0:%d %d canvas1:%d %d canvas2:%d %d.\n",
+			scr_data->canvas0_config[0].width,
+			scr_data->canvas0_config[0].height,
+			scr_data->canvas0_config[1].width,
+			scr_data->canvas0_config[1].height,
+			scr_data->canvas0_config[2].width,
+			scr_data->canvas0_config[2].height);
 		para.plane_num = scr_data->plane_num;
 		result = dump_data(&para, SCR_BUFFER);
 		if (result)
-			VIDEOCOM_INFO("dump scr buffer successful.\n");
+			v2d_print(index, PRINT_ERROR, "dump scr buffer successful.\n");
 	}
-	if (ge2d_com_debug & 8) {
+	if (ge2d_com_dump & 8) {
 		para.canvas0_config[0] = dst_canvas0_config[0];
 		para.canvas0_config[1] = dst_canvas0_config[1];
 		para.canvas0_config[2] = dst_canvas0_config[2];
 		para.plane_num = dst_plane_num;
 		result = dump_data(&para, DST_EMPTY_BUFFER);
 		if (result)
-			VIDEOCOM_INFO("dump dst empty buffer successful.\n");
+			v2d_print(index, PRINT_ERROR, "dump dst empty buffer successful.\n");
 	}
 
 	position_left = ge2d_comp_para->position_left;
 	position_top = ge2d_comp_para->position_top;
 	position_width = ge2d_comp_para->position_width;
 	position_height = ge2d_comp_para->position_height;
+
+	v2d_print(index, PRINT_GE2D, "in: 0x%x %d %d %d %d, out:0x%x %d %d %d %d.\n",
+		ge2d_config.src_para.format,
+		input_x,
+		input_y,
+		input_width,
+		input_height,
+		ge2d_config.dst_para.format,
+		position_left,
+		position_top,
+		position_width,
+		position_height);
 
 	stretchblt_noalpha(ge2d_comp_para->context,
 			   input_x,
@@ -931,22 +953,15 @@ int v2d_ge2d_data_composer(struct ge2d_src_para_s *scr_data,
 			   position_top,
 			   position_width,
 			   position_height);
-	if (ge2d_com_debug & 1)
-		VIDEOCOM_INFO("scr %0x,dst: %0x!,%d, %d, %d, %d\n",
-			      ge2d_config.src_para.format,
-			      ge2d_config.dst_para.format,
-			      position_left,
-			      position_top,
-			      position_width,
-			      position_height);
-	if (ge2d_com_debug & 16) {
+
+	if (ge2d_com_dump & 16) {
 		para.canvas0_config[0] = dst_canvas0_config[0];
 		para.canvas0_config[1] = dst_canvas0_config[1];
 		para.canvas0_config[2] = dst_canvas0_config[2];
 		para.plane_num = dst_plane_num;
 		result = dump_data(&para, DST_BUFFER_DATA);
 		if (result)
-			VIDEOCOM_INFO("dump dst data successful.\n");
+			v2d_print(index, PRINT_ERROR, "dump dst data successful.\n");
 	}
 
 	return 0;

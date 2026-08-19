@@ -67,9 +67,8 @@ static bool enable_v2d_dump;
 static int transform = -1;
 static DEFINE_SPINLOCK(v2d_spin_lock);
 
-int ge2d_com_debug;
+int ge2d_com_dump;
 int dewarp_com_dump;
-int dewarp_print;
 
 static const char v2d_group_name0[] = "v2d0_debug";
 static const char v2d_group_name1[] = "v2d1_debug";
@@ -140,7 +139,7 @@ static void file_q_init(struct v2d_dev *dev)
 		dmabuf = uvm_alloc_dmabuf(SZ_4K, 0, 0);
 		if (!dmabuf_is_uvm(dmabuf))
 			v2d_print(dev->index, PRINT_ERROR, "dmabuf is not uvm\n");
-		v2d_print(dev->index, PRINT_OTHER, "dmabuf is uvm:dmabuf=%px\n", dmabuf);
+		v2d_print(dev->index, PRINT_INFO, "dmabuf is uvm:dmabuf=%px\n", dmabuf);
 
 		dev->out_dmabuf[i] = dmabuf;
 		if (!kfifo_put(&dev->file_free_q, dev->out_dmabuf[i]))
@@ -178,7 +177,7 @@ static void receive_q_uninit(struct v2d_dev *dev)
 	int i = 0;
 	struct received_frames_t *received_frames = NULL;
 
-	v2d_print(dev->index, PRINT_OTHER, "unit receive_q len=%d\n",
+	v2d_print(dev->index, PRINT_INFO, "unit receive_q len=%d\n",
 		 kfifo_len(&dev->receive_q));
 	while (kfifo_len(&dev->receive_q) > 0) {
 		if (kfifo_get(&dev->receive_q, &received_frames))
@@ -207,7 +206,7 @@ static void display_q_uninit(struct v2d_dev *dev)
 	int keep_id = 0, keep_table_id = 0;
 
 	/*mak sure all fence signaled by videodisplay before release buffer*/
-	v2d_print(dev->index, PRINT_OTHER,
+	v2d_print(dev->index, PRINT_INFO,
 		"display_q_uninit: buffer release count:%d signal_count:%d display_q:%d\n",
 		dev->buffer_release_count,
 		dev->fence_signal_count,
@@ -361,7 +360,7 @@ static void v2d_free_fd_private(void *arg)
 	} else {
 		vf = &data->vf;
 		if (data->is_keep) {
-			v2d_print(-1, PRINT_OTHER, "free: keep frame_index:%d\n", vf->frame_index);
+			v2d_print(-1, PRINT_INFO, "free: keep frame_index:%d\n", vf->frame_index);
 			if (data->keep_id > 0) {
 				codec_mm_keeper_unmask_keeper(data->keep_id, 0);
 				data->keep_id = -1;
@@ -600,7 +599,7 @@ static u32 v2d_switch_buffer(struct dst_buf_t *buf, bool is_tvp, struct v2d_dev 
 		vicp_fbc_out_en = true;
 
 	if (buf->phy_addr > 0) {
-		v2d_print(dev->index, PRINT_OTHER, "free buffer 0x%lx\n", buf->phy_addr);
+		v2d_print(dev->index, PRINT_INFO, "free buffer 0x%lx\n", buf->phy_addr);
 		codec_mm_release((struct codec_mm_s *)buf->mif_handle, ports[dev->index].name);
 	}
 
@@ -620,7 +619,7 @@ static u32 v2d_switch_buffer(struct dst_buf_t *buf, bool is_tvp, struct v2d_dev 
 		buf->afbc_head_addr = buf->afbc_body_addr + buf->afbc_body_size;
 
 		if (buf->afbc_table_addr > 0) {
-			v2d_print(dev->index, PRINT_OTHER, "%s: free table buffer 0x%lx\n",
+			v2d_print(dev->index, PRINT_INFO, "%s: free table buffer 0x%lx\n",
 				__func__, buf->afbc_table_addr);
 			codec_mm_dma_free_coherent(buf->afbc_table_handle);
 		}
@@ -711,13 +710,13 @@ static void choose_v2d_device(struct v2d_dev *dev,
 		}
 
 		if (input_vf->type & VIDTYPE_INTERLACE) {
-			v2d_print(dev->index, PRINT_ERROR, "I source need ge2d process.\n");
+			v2d_print(dev->index, PRINT_INFO, "I source need ge2d process.\n");
 			check_use_dewarp = false;
 			check_use_vicp = false;
 		}
 
 		if (src_w > 3840 || src_h >= 2560) {
-			v2d_print(dev->index, PRINT_OTHER, "%s: height is too big %d %d.\n",
+			v2d_print(dev->index, PRINT_INFO, "%s: height is too big %d %d.\n",
 				__func__, input_vf->height, input_vf->compHeight);
 			check_use_vicp = false;
 		}
@@ -725,7 +724,7 @@ static void choose_v2d_device(struct v2d_dev *dev,
 		if (dev->work_mode == V2D_MODE_ROTATE) {
 			dst_h = received_frames->frames_info.input_buffer[0].dst_h;
 			if (src_h > 0 && dst_h > 0 && (dst_h * 10 < src_h * 7)) {
-				v2d_print(dev->index, PRINT_OTHER,
+				v2d_print(dev->index, PRINT_INFO,
 					"dst_h(%d) is less than 70 percent of src_h(%d).\n",
 					dst_h, src_h);
 				check_use_vicp = false;
@@ -741,21 +740,14 @@ static void choose_v2d_device(struct v2d_dev *dev,
 		else
 			dev->dev_choice = COMPOSER_WITH_GE2D;
 	} else {
-		if (v2d_dev_choice == COMPOSER_WITH_DEWARP &&
-			check_dewarp_status(input_vf, dev->work_mode, dev->index))
-			dev->dev_choice = COMPOSER_WITH_DEWARP;
-		else if (v2d_dev_choice == COMPOSER_WITH_VICP &&
-			check_vicp_status(input_vf, dev->work_mode, dev->index) && check_use_vicp)
-			dev->dev_choice = COMPOSER_WITH_VICP;
-		else
-			dev->dev_choice = COMPOSER_WITH_GE2D;
+		dev->dev_choice = v2d_dev_choice;
 	}
 
 	if (dev->dev_choice != dev->last_dev_choice && dev->buffer_status != UNINITIAL)
 		dev->buffer_status = STATUS_SIZE_CHANGED;
 	dev->last_dev_choice = dev->dev_choice;
 
-	v2d_print(dev->index, PRINT_OTHER, "%s: dev_choice=%d, work_mode=%d.\n",
+	v2d_print(dev->index, PRINT_INFO, "%s: dev_choice=%d, work_mode=%d.\n",
 		__func__, dev->dev_choice, dev->work_mode);
 }
 
@@ -804,9 +796,6 @@ static void init_output_buffer_size(struct v2d_dev *dev,
 				buf_width = BUFFER_4K_HEIGHT;
 				buf_height = BUFFER_4K_WIDTH;
 			}
-		} else if (dev->dev_choice == COMPOSER_WITH_DEWARP) {
-			buf_width = BUFFER_4K_WIDTH;
-			buf_height = BUFFER_4K_HEIGHT;
 		} else {
 			if (dev->work_mode == V2D_MODE_ROTATE) {
 				buf_width = BUFFER_720_WIDTH;
@@ -824,12 +813,11 @@ static void init_output_buffer_size(struct v2d_dev *dev,
 	}
 
 	buf_width = ALIGN(buf_width, 32);
-	buf_height = ALIGN(buf_height, 32);
 
 	dev->buf_width = buf_width;
 	dev->buf_height = buf_height;
 	dev->buffer_status = INIT_SIZE_SUCCESS;
-	v2d_print(dev->index, PRINT_OTHER,
+	v2d_print(dev->index, PRINT_ERROR,
 		"%s: init buffer size:w:%d h:%d.\n",
 		__func__, dev->buf_width, dev->buf_height);
 }
@@ -848,7 +836,7 @@ static bool is_window_changed(struct v2d_dev *dev,
 	last_frame_info = &dev->last_frames.frames_info;
 	if (cur_frame_info->frame_count != last_frame_info->frame_count) {
 		window_changed = true;
-		v2d_print(dev->index, PRINT_OTHER,
+		v2d_print(dev->index, PRINT_INFO,
 			 "last count=%d, current count=%d\n",
 			 last_frame_info->frame_count,
 			 cur_frame_info->frame_count);
@@ -861,7 +849,7 @@ static bool is_window_changed(struct v2d_dev *dev,
 
 			if (current_width * last_height !=
 				current_height * last_width) {
-				v2d_print(dev->index, PRINT_OTHER,
+				v2d_print(dev->index, PRINT_INFO,
 					 "frame width or height changed!");
 				window_changed = true;
 				break;
@@ -880,7 +868,7 @@ static bool is_window_changed(struct v2d_dev *dev,
 			    cur_pos_y != last_pos_y ||
 			    cur_pos_w != last_pos_w ||
 			    cur_pos_h != last_pos_h) {
-				v2d_print(dev->index, PRINT_OTHER,
+				v2d_print(dev->index, PRINT_INFO,
 					 "frame axis changed!");
 				window_changed = true;
 				break;
@@ -889,7 +877,7 @@ static bool is_window_changed(struct v2d_dev *dev,
 			cur_zorder = cur_frame_info->input_buffer[i].zorder;
 			last_zorder = last_frame_info->input_buffer[i].zorder;
 			if (cur_zorder != last_zorder) {
-				v2d_print(dev->index, PRINT_OTHER,
+				v2d_print(dev->index, PRINT_INFO,
 					 "frame zorder changed!");
 				window_changed = true;
 				break;
@@ -976,19 +964,16 @@ static void set_output_buffer_area(struct v2d_dev *dev, struct frames_info_t *fr
 	struct frame_info_t *vframe_info_cur = NULL;
 	struct output_axis area_bound;
 	u32 out_crop[4] = {0};
-	u32 dewarp_crop_top = 0, dewarp_crop_left = 0;
-	u32 dewarp_crop_bottom = 0, dewarp_crop_right = 0;
+	u32 crop_top = 0, crop_left = 0, crop_bottom = 0, crop_right = 0;
 	u32 src_w = 0, src_h = 0;
-	u32 dewarp_dst_w = 0, dewarp_dst_h = 0;
-	u32 align_dewarp_w_diff = 0;
+	u32 dst_w = 0, dst_h = 0;
+	u32 align_diff_w = 0;
 	bool has_afbc = false;
-	u32 src_width = 0;
-	u32 src_height = 0;
 	bool need_scale_limit_max = false;
 	bool need_scale_limit_min = false;
 
 	memcpy(&area_bound, &received_frame->output_axis, sizeof(struct output_axis));
-	v2d_print(dev->index, PRINT_OTHER,
+	v2d_print(dev->index, PRINT_INFO,
 		"%s: min_top:%d min_left:%d, max_bottom:%d, max_right:%d.\n",
 		__func__,
 		area_bound.min_top,
@@ -1009,38 +994,55 @@ static void set_output_buffer_area(struct v2d_dev *dev, struct frames_info_t *fr
 			src_vf->src_crop.bottom,
 			src_vf->src_crop.right);
 
-		if (src_vf->type & VIDTYPE_COMPRESS) {
-			src_w = src_vf->compWidth;
-			src_h = src_vf->compHeight;
-			has_afbc = true;
-		} else {
-			src_w = src_vf->width;
-			src_h = src_vf->height;
-		}
+		src_w = src_vf->width;
+		src_h = src_vf->height;
 	} else {
 		src_w = vframe_info_cur->buffer_w;
 		src_h = vframe_info_cur->buffer_h;
 	}
 
 	if (dev->dev_choice == COMPOSER_WITH_GE2D) {
-		out_crop[0] = area_bound.min_top * dev->buf_width / dev->vinfo_w;
-		out_crop[1] = area_bound.min_left * dev->buf_height / dev->vinfo_h;
-		out_crop[2] = dev->buf_height - area_bound.max_bottom *
-			dev->buf_height / dev->vinfo_h;
-		out_crop[3] = dev->buf_width - area_bound.max_right *
-			dev->buf_height / dev->vinfo_h;
+		v2d_print(dev->index, PRINT_GE2D, "ge2d process out_buffer crop.\n");
+		if (dev->work_mode == V2D_MODE_ROTATE) {
+			dst_w = dev->buf_height * src_w / src_h;
+			dst_h = dev->buf_height;
+			out_crop[0] = 0;
+			out_crop[1] = (dev->buf_width - dev->buf_height * src_w / src_h) / 2;
+			out_crop[2] = dev->buf_height - dst_h;
+			out_crop[3] = (dev->buf_width - dev->buf_height * src_w / src_h) / 2;
+
+			frames_info->out_buffer.dst_x = vframe_info_cur->dst_x;
+			frames_info->out_buffer.dst_y = vframe_info_cur->dst_y;
+			frames_info->out_buffer.dst_w = vframe_info_cur->dst_w;
+			frames_info->out_buffer.dst_h = vframe_info_cur->dst_h;
+		} else {
+			out_crop[0] = area_bound.min_top * dev->buf_width / dev->vinfo_w;
+			out_crop[1] = area_bound.min_left * dev->buf_height / dev->vinfo_h;
+			out_crop[2] = dev->buf_height - area_bound.max_bottom *
+					dev->buf_height / dev->vinfo_h;
+			out_crop[3] = dev->buf_width - area_bound.max_right *
+					dev->buf_height / dev->vinfo_h;
+
+			frames_info->out_buffer.dst_x = received_frame->output_axis.min_left;
+			frames_info->out_buffer.dst_y = received_frame->output_axis.min_top;
+			frames_info->out_buffer.dst_w = received_frame->output_axis.max_right -
+				received_frame->output_axis.min_left;
+			frames_info->out_buffer.dst_h = received_frame->output_axis.max_bottom -
+				received_frame->output_axis.min_top;
+		}
 
 		frames_info->out_buffer.crop_y = out_crop[0];
 		frames_info->out_buffer.crop_x = out_crop[1];
 		frames_info->out_buffer.crop_h = dev->buf_height - out_crop[2] - out_crop[0];
 		frames_info->out_buffer.crop_w = dev->buf_width - out_crop[3] - out_crop[1];
-		frames_info->out_buffer.dst_x = received_frame->output_axis.min_left;
-		frames_info->out_buffer.dst_y = received_frame->output_axis.min_top;
-		frames_info->out_buffer.dst_w = received_frame->output_axis.max_right -
-			received_frame->output_axis.min_left + 1;
-		frames_info->out_buffer.dst_h = received_frame->output_axis.max_bottom -
-			received_frame->output_axis.min_top + 1;
+
 	} else if (dev->dev_choice == COMPOSER_WITH_VICP) {
+		if (src_vf && src_vf->type & VIDTYPE_COMPRESS) {
+			src_w = src_vf->compWidth;
+			src_h = src_vf->compHeight;
+			has_afbc = true;
+		}
+
 		if (dev->work_mode == V2D_MODE_ROTATE) {
 			if (src_vf && is_src_crop_valid(src_vf->src_crop) && has_afbc) {
 				frames_info->out_buffer.crop_y = src_vf->src_crop.top;
@@ -1081,70 +1083,62 @@ static void set_output_buffer_area(struct v2d_dev *dev, struct frames_info_t *fr
 		}
 	} else {
 		v2d_print(dev->index, PRINT_DEWARP, "dewarp process out_buffer crop.\n");
-		if (src_vf)
-			align_dewarp_w_diff = ((src_vf->width + 0xf) & ~0xf) - src_vf->width;
-		else
-			align_dewarp_w_diff = ((src_w + 0xf) & ~0xf) - src_w;
+		align_diff_w = ((src_w + 0xf) & ~0xf) - src_w;
+		v2d_print(dev->index, PRINT_DEWARP, "align_diff_w=%d.\n", align_diff_w);
 
-		v2d_print(dev->index, PRINT_DEWARP, "align_dewarp_w_diff=%d.\n",
-			align_dewarp_w_diff);
+		if (vframe_info_cur->dst_w > 0 &&
+			vframe_info_cur->dst_h > 0 &&
+			src_w > 0 &&
+			src_h > 0) {
+			if ((src_w / vframe_info_cur->dst_w > SCALER_LIMIT_MAX) ||
+				(src_h / vframe_info_cur->dst_h > SCALER_LIMIT_MAX))
+				need_scale_limit_max = true;
+
+			if ((vframe_info_cur->dst_w / src_w > SCALER_LIMIT_MIN) ||
+				(vframe_info_cur->dst_h / src_h > SCALER_LIMIT_MIN))
+				need_scale_limit_min = true;
+		}
+
+		if (need_scale_limit_max && need_scale_limit_min) {
+			dst_w = (src_w + 0x1f) & ~0x1f;
+			dst_h = (src_h + 0x1f) & ~0x1f;
+		} else if (need_scale_limit_max || need_scale_limit_min) {
+			dst_w = width_scale_limit_max;
+			dst_h = height_scale_limit_max;
+		} else {
+			dst_w = (vframe_info_cur->dst_w + 0xf) & ~0xf;
+			dst_h = (vframe_info_cur->dst_h + 0xf) & ~0xf;
+		}
+		v2d_print(dev->index, PRINT_DEWARP, "dewarp_dst_w=%d, dewarp_dst_h=%d.\n",
+			dst_w, dst_h);
+
+		if (src_vf && src_vf->type & VIDTYPE_COMPRESS) {
+			src_w = src_vf->compWidth;
+			src_h = src_vf->compHeight;
+			has_afbc = true;
+		}
 
 		if (vframe_info_cur->crop_w > 0 || vframe_info_cur->crop_h  > 0) {
 			if (src_vf && is_src_crop_valid(src_vf->src_crop)) {
-				dewarp_crop_top =
-					MAX(vframe_info_cur->crop_y, src_vf->src_crop.top);
-				dewarp_crop_left =
-					MAX(vframe_info_cur->crop_x, src_vf->src_crop.left);
-				dewarp_crop_bottom = MAX(src_h - vframe_info_cur->crop_y
+				crop_top = MAX(vframe_info_cur->crop_y, src_vf->src_crop.top);
+				crop_left = MAX(vframe_info_cur->crop_x, src_vf->src_crop.left);
+				crop_bottom = MAX(src_h - vframe_info_cur->crop_y
 					- vframe_info_cur->crop_h, src_vf->src_crop.bottom);
-				dewarp_crop_right = MAX(src_w - vframe_info_cur->crop_x
+				crop_right = MAX(src_w - vframe_info_cur->crop_x
 					- vframe_info_cur->crop_w, src_vf->src_crop.right);
 			} else {
-				dewarp_crop_top = vframe_info_cur->crop_y;
-				dewarp_crop_left = vframe_info_cur->crop_x;
-				dewarp_crop_bottom = src_h - vframe_info_cur->crop_y
+				crop_top = vframe_info_cur->crop_y;
+				crop_left = vframe_info_cur->crop_x;
+				crop_bottom = src_h - vframe_info_cur->crop_y
 					- vframe_info_cur->crop_h;
-				dewarp_crop_right = src_w - vframe_info_cur->crop_x
+				crop_right = src_w - vframe_info_cur->crop_x
 					- vframe_info_cur->crop_w;
 			}
 
 			if (has_afbc && src_vf && src_vf->width > 0)
-				dewarp_crop_right += (src_vf->compWidth / src_vf->width) *
-					align_dewarp_w_diff;
+				crop_right += (src_vf->compWidth / src_vf->width) * align_diff_w;
 			else
-				dewarp_crop_right += align_dewarp_w_diff;
-
-			if (src_vf) {
-				src_width = src_vf->width;
-				src_height = src_vf->height;
-			} else {
-				src_width = vframe_info_cur->buffer_w;
-				src_height = vframe_info_cur->buffer_h;
-			}
-
-			if (vframe_info_cur->dst_w > 0 && vframe_info_cur->dst_h > 0 &&
-			    src_width > 0 && src_height > 0) {
-				if ((src_width / vframe_info_cur->dst_w > SCALER_LIMIT_MAX) ||
-					(src_height / vframe_info_cur->dst_h > SCALER_LIMIT_MAX))
-					need_scale_limit_max = true;
-
-				if ((vframe_info_cur->dst_w / src_width > SCALER_LIMIT_MIN) ||
-					(vframe_info_cur->dst_h / src_height > SCALER_LIMIT_MIN))
-					need_scale_limit_min = true;
-			}
-
-			if (need_scale_limit_max && need_scale_limit_min) {
-				dewarp_dst_w = (src_width + 0x1f) & ~0x1f;
-				dewarp_dst_h = (src_height + 0x1f) & ~0x1f;
-			} else if (need_scale_limit_max || need_scale_limit_min) {
-				dewarp_dst_w = width_scale_limit_max;
-				dewarp_dst_h = height_scale_limit_max;
-			} else {
-				dewarp_dst_w = (vframe_info_cur->dst_w + 0xf) & ~0xf;
-				dewarp_dst_h = (vframe_info_cur->dst_h + 0xf) & ~0xf;
-			}
-			v2d_print(dev->index, PRINT_DEWARP, "dewarp_dst_w=%d, dewarp_dst_h=%d.\n",
-				dewarp_dst_w, dewarp_dst_h);
+				crop_right += align_diff_w;
 
 			if (src_w <= 0 || src_h <= 0) {
 				v2d_print(dev->index, PRINT_ERROR,
@@ -1154,29 +1148,29 @@ static void set_output_buffer_area(struct v2d_dev *dev, struct frames_info_t *fr
 				src_h = BUFFER_4K_HEIGHT;
 			}
 			if (vframe_info_cur->transform == V2D_TRANSFORM_ROT_270) {
-				out_crop[0] = dewarp_crop_right * dewarp_dst_h / src_w;
-				out_crop[1] = dewarp_crop_top * dewarp_dst_w / src_h;
-				out_crop[2] = dewarp_crop_left * dewarp_dst_h / src_w;
-				out_crop[3] = dewarp_crop_bottom * dewarp_dst_w / src_h;
+				out_crop[0] = crop_right * dst_h / src_w;
+				out_crop[1] = crop_top * dst_w / src_h;
+				out_crop[2] = crop_left * dst_h / src_w;
+				out_crop[3] = crop_bottom * dst_w / src_h;
 			} else if (vframe_info_cur->transform == V2D_TRANSFORM_ROT_180) {
-				out_crop[0] = dewarp_crop_bottom * dewarp_dst_h / src_h;
-				out_crop[1] = dewarp_crop_right * dewarp_dst_w / src_w;
-				out_crop[2] = dewarp_crop_top * dewarp_dst_h / src_h;
-				out_crop[3] = dewarp_crop_left * dewarp_dst_w / src_w;
+				out_crop[0] = crop_bottom * dst_h / src_h;
+				out_crop[1] = crop_right * dst_w / src_w;
+				out_crop[2] = crop_top * dst_h / src_h;
+				out_crop[3] = crop_left * dst_w / src_w;
 			} else if (vframe_info_cur->transform == V2D_TRANSFORM_ROT_90 ||
 				vframe_info_cur->transform == V2D_TRANSFORM_FLIP_H_ROT_90 ||
 				vframe_info_cur->transform == V2D_TRANSFORM_FLIP_V_ROT_90) {
-				out_crop[0] = dewarp_crop_left * dewarp_dst_h / src_w;
-				out_crop[1] = dewarp_crop_bottom * dewarp_dst_w / src_h;
-				out_crop[2] = dewarp_crop_right * dewarp_dst_h / src_w;
-				out_crop[3] = dewarp_crop_top * dewarp_dst_w / src_h;
+				out_crop[0] = crop_left * dst_h / src_w;
+				out_crop[1] = crop_bottom * dst_w / src_h;
+				out_crop[2] = crop_right * dst_h / src_w;
+				out_crop[3] = crop_top * dst_w / src_h;
 			}
 		}
 
 		frames_info->out_buffer.crop_y = out_crop[0];
 		frames_info->out_buffer.crop_x = out_crop[1];
-		frames_info->out_buffer.crop_h = dewarp_dst_h - out_crop[2] - out_crop[0];
-		frames_info->out_buffer.crop_w = dewarp_dst_w - out_crop[3] - out_crop[1];
+		frames_info->out_buffer.crop_h = dst_h - out_crop[2] - out_crop[0];
+		frames_info->out_buffer.crop_w = dst_w - out_crop[3] - out_crop[1];
 		frames_info->out_buffer.dst_x = vframe_info_cur->dst_x;
 		frames_info->out_buffer.dst_y = vframe_info_cur->dst_y;
 		frames_info->out_buffer.dst_w = vframe_info_cur->dst_w;
@@ -1527,10 +1521,11 @@ static int config_ge2d_param(struct v2d_dev *dev,
 	input_vf = v2d_composer_param->input_vf;
 	ge2d_data = &v2d_composer_param->composer_device_param.ge2d_data;
 
-	v2d_print(dev->index, PRINT_OTHER, "use ge2d composer.\n");
+	v2d_print(dev->index, PRINT_INFO, "use ge2d composer.\n");
 
 	ge2d_data->buf_format = vframe_info_cur->buffer_format;
-	ret = v2d_config_ge2d_data(v2d_composer_param->input_vf,
+	ret = v2d_config_ge2d_data(dev->index,
+		v2d_composer_param->input_vf,
 		v2d_composer_param->addr,
 		vframe_info_cur->buffer_w,
 		vframe_info_cur->buffer_h,
@@ -1564,8 +1559,10 @@ static int config_ge2d_param(struct v2d_dev *dev,
 
 	v2d_print(dev->index, PRINT_AXIS,
 		"display_axis: left top width height: %d %d %d %d\n",
-		v2d_composer_param->frame_axis.left, v2d_composer_param->frame_axis.top,
-		v2d_composer_param->frame_axis.width, v2d_composer_param->frame_axis.height);
+		v2d_composer_param->frame_axis.left,
+		v2d_composer_param->frame_axis.top,
+		v2d_composer_param->frame_axis.width,
+		v2d_composer_param->frame_axis.height);
 
 	dev->ge2d_para.angle = cur_transform;
 	dev->ge2d_para.position_left = v2d_composer_param->frame_axis.left;
@@ -1610,7 +1607,7 @@ static int config_dewarp_param(struct v2d_dev *dev,
 		return -1;
 	}
 
-	v2d_print(dev->index, PRINT_OTHER, "use dewarp composer.\n");
+	v2d_print(dev->index, PRINT_INFO, "use dewarp composer.\n");
 
 	dewarp_data = &v2d_composer_param->composer_device_param.dewarp_data;
 	dst_buf = v2d_composer_param->dst_buf;
@@ -1719,6 +1716,8 @@ static int config_vicp_param(struct v2d_dev *dev,
 		pr_info("%s:input param err\n", __func__);
 		return -1;
 	}
+
+	v2d_print(dev->index, PRINT_INFO, "use vicp composer.\n");
 
 	input_vf = v2d_composer_param->input_vf;
 	vicp_data = &v2d_composer_param->composer_device_param.vicp_data;
@@ -1853,7 +1852,7 @@ static void v2d_fence_signal_cb(struct dma_fence *fence, struct dma_fence_cb *cb
 	spin_unlock(&v2d_spin_lock);
 
 	if (i == len) {
-		v2d_print(dev->index, PRINT_OTHER,
+		v2d_print(dev->index, PRINT_FENCE,
 			"recycle failed, may be at uninit process?\n");
 		dev->buffer_release_count++;
 		goto out_clean;
@@ -1970,7 +1969,7 @@ static void config_output_vf_param(struct v2d_dev *dev, struct vframe_s *output_
 		output_vf->width = output_buffer->buf_w;
 		output_vf->height = output_buffer->buf_h;
 	}
-	v2d_print(dev->index, PRINT_AXIS,
+	v2d_print(dev->index, PRINT_INFO,
 			 "composer:vf_w: %d, vf_h: %d\n", output_vf->width, output_vf->height);
 	if (display_yuv444) {
 		output_vf->canvas0_config[0].phy_addr = output_buffer->phy_addr;
@@ -2016,22 +2015,24 @@ static int v2d_init_buffer(struct v2d_dev *dev, bool is_tvp)
 
 	if (dev->dev_choice == COMPOSER_WITH_GE2D) {
 		ret = v2d_init_ge2d_buffer(dev, is_tvp);
-		if (IS_ERR_OR_NULL(dev->ge2d_para.context))
+		if (IS_ERR_OR_NULL(dev->ge2d_para.context)) {
+			dev->ge2d_para.dev_index = dev->index;
 			ret |= v2d_init_ge2d_composer(&dev->ge2d_para);
+		}
 		dev->config_param_func = config_ge2d_param;
 		dev->process_data_func = process_ge2d_data;
 	} else if (dev->dev_choice == COMPOSER_WITH_DEWARP) {
 		v2d_init_dewarp_buffer(dev, is_tvp);
-		if (IS_ERR_OR_NULL(dev->dewarp_para.context))
+		if (IS_ERR_OR_NULL(dev->dewarp_para.context)) {
+			dev->dewarp_para.index = dev->index;
 			ret |= v2d_init_dewarp_composer(&dev->dewarp_para);
+		}
 		dev->config_param_func = config_dewarp_param;
 		dev->process_data_func = process_dewarp_data;
-		v2d_print(dev->index, PRINT_ERROR, "only ge2d is config by now\n");
 	} else {
 		ret = v2d_init_vicp_buffer(dev, is_tvp);
 		dev->config_param_func = config_vicp_param;
 		dev->process_data_func = process_vicp_data;
-		v2d_print(dev->index, PRINT_OTHER, "VICP buffer init success\n");
 	}
 	if (ret < 0)
 		return -1;
@@ -2045,7 +2046,7 @@ static void v2d_uninit_buffer(struct v2d_dev *dev)
 	int ret = 0;
 
 	if (dev->buffer_status == UNINITIAL) {
-		v2d_print(dev->index, PRINT_OTHER,
+		v2d_print(dev->index, PRINT_INFO,
 			 "%s buffer have uninit already finished!\n", __func__);
 		return;
 	}
@@ -2225,7 +2226,7 @@ static int v2d_set_frames(struct v2d_dev *dev,
 	v2d_get_file_private_data(dmabuf->file, true);
 
 	if (frames_info->frame_count == 1 && transform != -1) {
-		v2d_print(dev->index, PRINT_OTHER, "set_frame: change transform from %d to %d.\n",
+		v2d_print(dev->index, PRINT_INFO, "set_frame: change transform from %d to %d.\n",
 			frames_info->input_buffer[0].transform,
 			transform);
 		frames_info->input_buffer[0].transform = transform;
@@ -2254,7 +2255,7 @@ static int v2d_set_frames(struct v2d_dev *dev,
 		}
 		dev->received_frames[i].input_file[j] = file_vf;
 
-		v2d_print(dev->index, PRINT_OTHER,
+		v2d_print(dev->index, PRINT_INFO,
 			"%s:num:%d trans:%d, in_fd:%d(0x%px), in_fence:%d(0x%px), fget=%d, total_get:%d.\n",
 			__func__,
 			j,
@@ -2266,9 +2267,11 @@ static int v2d_set_frames(struct v2d_dev *dev,
 			dev->fget_count,
 			total_get_count);
 
-		v2d_print(dev->index, PRINT_OTHER, "crop:x y w h:%d %d %d %d\n",
-			vframe_info_cur->crop_x, vframe_info_cur->crop_y,
-			vframe_info_cur->crop_w, vframe_info_cur->crop_h);
+		v2d_print(dev->index, PRINT_INFO, "crop:x y w h:%d %d %d %d\n",
+			vframe_info_cur->crop_x,
+			vframe_info_cur->crop_y,
+			vframe_info_cur->crop_w,
+			vframe_info_cur->crop_h);
 
 		is_dec_vf = is_valid_mod_type(file_vf->private_data, VF_SRC_DECODER);
 		is_v4l_vf = is_valid_mod_type(file_vf->private_data, VF_PROCESS_V4LVIDEO);
@@ -2283,7 +2286,7 @@ static int v2d_set_frames(struct v2d_dev *dev,
 				if (src_vf->flag & VFRAME_FLAG_VIDEO_SECURE)
 					is_tvp = true;
 			}
-			v2d_print(dev->index, PRINT_OTHER,
+			v2d_print(dev->index, PRINT_INFO,
 				"%s:frame_index:%d,type=0x%x,flag=0x%x,compWidth=%d,compHeight=%d,width=%d,height=%d.\n",
 				__func__,
 				src_vf->frame_index,
@@ -2345,7 +2348,7 @@ static int v2d_set_frames(struct v2d_dev *dev,
 
 	if (!kfifo_put(&dev->file_wait_q, dmabuf))
 		v2d_print(dev->index, PRINT_ERROR, "put file_wait fail\n");
-	v2d_print(dev->index, PRINT_OTHER,
+	v2d_print(dev->index, PRINT_INFO,
 		"set_frames: file_wait_q count: %d\n",
 		kfifo_len(&dev->file_wait_q));
 
@@ -2358,9 +2361,10 @@ static int v2d_set_frames(struct v2d_dev *dev,
 	frames_info->out_buffer.align_h = ALIGN(dev->buf_height, 32);
 	set_output_buffer_area(dev, frames_info, &dev->received_frames[i], src_vf);
 
-	v2d_print(dev->index, PRINT_PATTERN,
+	v2d_print(dev->index, PRINT_INFO,
 		"%s done, in_file:%px\n",
-		__func__, dev->received_frames[i].input_file[0]);
+		__func__,
+		dev->received_frames[i].input_file[0]);
 
 	fput(output_fence_file);
 	v2d_print(dev->index, PRINT_AXIS,
@@ -2785,7 +2789,7 @@ static void v2d_do_file_task(struct v2d_dev *dev)
 		pr_info("%s: invalid param.\n", __func__);
 		return;
 	}
-	v2d_print(dev->index, PRINT_OTHER,
+	v2d_print(dev->index, PRINT_INFO,
 		 "%s file_wait_q count: %d\n",
 		 __func__, kfifo_len(&dev->file_wait_q));
 
@@ -2810,7 +2814,7 @@ static void v2d_do_file_task(struct v2d_dev *dev)
 	output_vf = &private_data->vf;
 	if (!output_vf->composer_info) {
 		output_vf->composer_info = kmalloc(sizeof(*output_vf->composer_info), GFP_KERNEL);
-		v2d_print(dev->index, PRINT_OTHER, "%s:alloc composer_info for new vf\n", __func__);
+		v2d_print(dev->index, PRINT_INFO, "%s:alloc composer_info for new vf\n", __func__);
 	}
 	composer_info = output_vf->composer_info;
 	memset(output_vf, 0, sizeof(struct vframe_s));
@@ -2830,7 +2834,7 @@ static void v2d_do_file_task(struct v2d_dev *dev)
 		return;
 	}
 	while (!kfifo_get(&dev->free_q, &output_buffer)) {
-		v2d_print(dev->index, PRINT_QUEUE_STATUS, "free q is empty!\n");
+		v2d_print(dev->index, PRINT_INFO, "free q is empty!\n");
 		usleep_range(2000, 4000);
 	}
 
@@ -2870,7 +2874,7 @@ static void v2d_do_file_task(struct v2d_dev *dev)
 			if (ret < 0)
 				v2d_print(dev->index, PRINT_ERROR, "ge2d fill black failed\n");
 			else
-				v2d_print(dev->index, PRINT_OTHER, "fill black\n");
+				v2d_print(dev->index, PRINT_INFO, "fill black\n");
 			output_buffer->dirty = false;
 		}
 	}
@@ -2894,7 +2898,7 @@ static void v2d_do_file_task(struct v2d_dev *dev)
 		input_vf = NULL;
 		file_vf = received_frames->input_file[vf_dev[i]];
 		fence_file = received_frames->input_fence[vf_dev[i]];
-		v2d_print(dev->index, PRINT_OTHER, "%s: file_vf:%px fence_file:%px.\n",
+		v2d_print(dev->index, PRINT_INFO, "%s: file_vf:%px fence_file:%px.\n",
 			__func__, file_vf, fence_file);
 		if (v2d_wait_file_fence(dev, fence_file) == 0)
 			continue;
@@ -2920,11 +2924,11 @@ static void v2d_do_file_task(struct v2d_dev *dev)
 #ifdef CONFIG_AMLOGIC_MEDIA_PROXY
 			set_v2d_mediaproxy_info(dev, input_vf, composer_info, i);
 #endif
-			v2d_print(dev->index, PRINT_OTHER, "frame_index:%d\n",
+			v2d_print(dev->index, PRINT_INFO, "frame_index:%d\n",
 				input_vf->frame_index);
 		} else {
 			input_addr = received_frames->phy_addr[vf_dev[i]];
-			v2d_print(dev->index, PRINT_OTHER,
+			v2d_print(dev->index, PRINT_INFO,
 				"%s dmabuf not vf, i=%d fd=%d phy_addr=0x%lx\n",
 				__func__, vf_dev[i], vframe_info_cur->fd, input_addr);
 		}
@@ -2943,7 +2947,7 @@ static void v2d_do_file_task(struct v2d_dev *dev)
 	}
 
 	if (dev->dev_choice == COMPOSER_WITH_DEWARP && dev->info_dewarp_src.is_dump) {
-		v2d_print(dev->index, PRINT_OTHER, "%s:src start dump\n", __func__);
+		v2d_print(dev->index, PRINT_DEWARP, "%s:src start dump\n", __func__);
 		config_dewarp_src_data(dev);
 		dev->info_dewarp_src.config_dump_done = 1;
 		wake_up_interruptible(&dev->info_dewarp_src.dump_wq);
@@ -2955,7 +2959,7 @@ static void v2d_do_file_task(struct v2d_dev *dev)
 	dev->last_frames = *received_frames;
 	end_time = ktime_to_ns(ktime_get());
 	cost_time = end_time - start_time;
-	v2d_print(dev->index, PRINT_PERFORMANCE,
+	v2d_print(dev->index, PRINT_FENCE,
 		"vframe composer cost: %lld us\n",
 		div64_u64(cost_time, 1000));
 
@@ -2984,7 +2988,7 @@ static void v2d_do_file_task(struct v2d_dev *dev)
 		output_vf->type_ext |= VIDTYPE_EXT_DPSS_DROP;
 
 	if (count == 1 && input_vf) {
-		v2d_print(dev->index, PRINT_OTHER, "composer done, copy hdr info.\n");
+		v2d_print(dev->index, PRINT_INFO, "composer done, copy hdr info.\n");
 		output_vf->duration = input_vf->duration;
 		output_vf->ready_jiffies64 = input_vf->ready_jiffies64;
 		output_vf->duration = input_vf->duration;
@@ -3038,8 +3042,7 @@ static void v2d_do_file_task(struct v2d_dev *dev)
 			output_vf->flag |= VFRAME_FLAG_GAME_MODE;
 	}
 
-	v2d_print(dev->index, PRINT_OTHER, "v2d_task: signal_type = 0x%x.\n",
-		output_vf->signal_type);
+	v2d_print(dev->index, PRINT_INFO, "v2d_task: signal_type=0x%x.\n", output_vf->signal_type);
 	if (enable_v2d_dump) {
 		enable_v2d_dump = 0;
 		v2d_dump_output_buffer(output_vf);
@@ -3048,7 +3051,7 @@ static void v2d_do_file_task(struct v2d_dev *dev)
 	if (dev->info_output_yuv.is_dump) {
 		v2d_print(dev->index, PRINT_ERROR, "v2d_dump:vf->type=%x, vf->flag=%x.\n",
 			output_vf->type, output_vf->flag);
-		v2d_print(dev->index, PRINT_OTHER, "%s:dst start dump\n", __func__);
+		v2d_print(dev->index, PRINT_INFO, "%s:dst start dump\n", __func__);
 		config_dump_output_yuv_data(output_vf, dev);
 		dev->info_output_yuv.config_dump_done = 1;
 		wake_up_interruptible(&dev->info_output_yuv.dump_wq);
@@ -3069,10 +3072,10 @@ static void v2d_do_file_task(struct v2d_dev *dev)
 
 	frames_put_file(dev, received_frames);
 	v2d_timeline_increase(dev, 1);
-	v2d_print(dev->index, PRINT_PERFORMANCE,
+	v2d_print(dev->index, PRINT_INFO,
 		 "composer done, dmabuf=%px dst_addr:%lx\n",
 		 output_dmabuf, output_buffer->phy_addr);
-	v2d_print(dev->index, PRINT_PERFORMANCE,
+	v2d_print(dev->index, PRINT_INFO,
 		 "display_q len=%d\n", kfifo_len(&dev->display_q));
 
 	atomic_set(&received_frames->on_use, false);
@@ -3082,7 +3085,7 @@ static int v2d_file_thread(void *data)
 {
 	struct v2d_dev *dev = data;
 
-	v2d_print(dev->index, PRINT_OTHER, "%s: started\n", __func__);
+	v2d_print(dev->index, PRINT_ERROR, "v2d thread started.\n");
 	dev->file_thread_stopped = 0;
 	while (1) {
 		if (kthread_should_stop())
@@ -3103,14 +3106,14 @@ static int v2d_file_thread(void *data)
 		if (kfifo_len(&dev->receive_q) > 0 && dev->status_enabled)
 			v2d_do_file_task(dev);
 		if (dev->need_do_file) {
-			v2d_print(dev->index, PRINT_OTHER,
+			v2d_print(dev->index, PRINT_INFO,
 				 "ready to complete file task\n");
 			dev->need_do_file = false;
 			complete(&dev->file_task_done);
 		}
 	}
 	dev->file_thread_stopped = 1;
-	v2d_print(dev->index, PRINT_OTHER, "%s: exit\n", __func__);
+	v2d_print(dev->index, PRINT_ERROR, "v2d thread exit.\n");
 	return 0;
 }
 
@@ -3407,16 +3410,16 @@ static ssize_t enable_v2d_dump_store(const struct class *cla,
 	return count;
 }
 
-static ssize_t ge2d_com_debug_show(const struct class *cla,
+static ssize_t ge2d_com_dump_show(const struct class *cla,
 			       const struct class_attribute *attr,
 			       char *buf)
 {
 	return snprintf(buf, 80,
-			"current ge2d_com_debug is %d\n",
-			ge2d_com_debug);
+			"current ge2d_com_dump is %d\n",
+			ge2d_com_dump);
 }
 
-static ssize_t ge2d_com_debug_store(const struct class *cla,
+static ssize_t ge2d_com_dump_store(const struct class *cla,
 				const struct class_attribute *attr,
 				const char *buf, size_t count)
 {
@@ -3428,7 +3431,7 @@ static ssize_t ge2d_com_debug_store(const struct class *cla,
 		pr_info("ERROR converting %s to long int!\n", buf);
 		return ret;
 	}
-	ge2d_com_debug = tmp;
+	ge2d_com_dump = tmp;
 	return count;
 }
 
@@ -3454,31 +3457,6 @@ static ssize_t dewarp_com_dump_store(const struct class *cla,
 		return ret;
 	}
 	dewarp_com_dump = tmp;
-	return count;
-}
-
-static ssize_t dewarp_print_show(const struct class *cla,
-			       const struct class_attribute *attr,
-			       char *buf)
-{
-	return snprintf(buf, 80,
-			"current dewarp_print is %d\n",
-			dewarp_print);
-}
-
-static ssize_t dewarp_print_store(const struct class *cla,
-				const struct class_attribute *attr,
-				const char *buf, size_t count)
-{
-	long tmp;
-	int ret;
-
-	ret = kstrtol(buf, 0, &tmp);
-	if (ret != 0) {
-		pr_info("ERROR converting %s to long int!\n", buf);
-		return ret;
-	}
-	dewarp_print = tmp;
 	return count;
 }
 
@@ -3559,9 +3537,8 @@ static CLASS_ATTR_RW(buffer_height);
 static CLASS_ATTR_RW(buffer_width);
 static CLASS_ATTR_RW(bypass_v2d);
 static CLASS_ATTR_RW(enable_v2d_dump);
-static CLASS_ATTR_RW(ge2d_com_debug);
+static CLASS_ATTR_RW(ge2d_com_dump);
 static CLASS_ATTR_RW(dewarp_com_dump);
-static CLASS_ATTR_RW(dewarp_print);
 static CLASS_ATTR_RW(v2d_dev_choice);
 static CLASS_ATTR_RW(transform);
 static CLASS_ATTR_RW(vicp_output_mode);
@@ -3573,9 +3550,8 @@ static struct attribute *v2d_class_attrs[] = {
 	&class_attr_buffer_width.attr,
 	&class_attr_bypass_v2d.attr,
 	&class_attr_enable_v2d_dump.attr,
-	&class_attr_ge2d_com_debug.attr,
+	&class_attr_ge2d_com_dump.attr,
 	&class_attr_dewarp_com_dump.attr,
-	&class_attr_dewarp_print.attr,
 	&class_attr_v2d_dev_choice.attr,
 	&class_attr_transform.attr,
 	&class_attr_vicp_output_mode.attr,

@@ -11,15 +11,6 @@
 #include <linux/amlogic/media/vfm/vframe.h>
 #include "v2d_util.h"
 
-#define VIDEOCOM_INFO(fmt, args...)	\
-	pr_info("v2d_ge2d: info:" fmt "", ## args)
-#define VIDEOCOM_DBG(fmt, args...)	\
-	pr_debug("v2d_ge2d: dbg:" fmt "", ## args)
-#define VIDEOCOM_WARN(fmt, args...)	\
-	pr_warn("v2d_ge2d: warn:" fmt "", ## args)
-#define VIDEOCOM_ERR(fmt, args...)	\
-	pr_err("v2d_ge2d: err:" fmt "", ## args)
-
 enum ge2d_angle_type {
 	GE2D_ANGLE_TYPE_ROT_90 = 1,
 	GE2D_ANGLE_TYPE_ROT_180,
@@ -41,6 +32,7 @@ enum videocom_source_type {
 };
 
 struct ge2d_composer_para {
+	int dev_index;
 	int count;
 	int format;
 	int position_left;
@@ -89,15 +81,15 @@ enum buffer_data {
 	OTHER_BUFFER,
 };
 
-extern int ge2d_com_debug;
+extern int ge2d_com_dump;
 int v2d_init_ge2d_composer(struct ge2d_composer_para *ge2d_comp_para);
 
 int v2d_uninit_ge2d_composer(struct ge2d_composer_para *ge2d_comp_para);
 
 int v2d_fill_vframe_black(struct ge2d_composer_para *ge2d_comp_para);
 
-int v2d_config_ge2d_data(struct vframe_s *src_vf, unsigned long addr, int buf_w, int buf_h,
-	int data_w, int data_h, int crop_x, int crop_y, int crop_w, int crop_h,
+int v2d_config_ge2d_data(int index, struct vframe_s *src_vf, unsigned long addr, int buf_w,
+	int buf_h, int data_w, int data_h, int crop_x, int crop_y, int crop_w, int crop_h,
 	struct ge2d_src_para_s *data);
 
 int v2d_ge2d_data_composer(struct ge2d_src_para_s *src_para,

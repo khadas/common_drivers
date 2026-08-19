@@ -7,15 +7,13 @@
 #define V2D_UTIL_H
 
 #define PRINT_ERROR		0X0
-#define PRINT_QUEUE_STATUS	0X01
+#define PRINT_INFO		0X01
 #define PRINT_FENCE		0X02
-#define PRINT_PERFORMANCE	0X04
-#define PRINT_AXIS		0X08
-#define PRINT_INDEX_DISP	0X10
-#define PRINT_PATTERN	        0X20
-#define PRINT_OTHER		0X040
-#define PRINT_DEWARP		0X0100
-#define PRINT_VICP		0x0200
+#define PRINT_AXIS		0X04
+#define PRINT_OTHER		0X08
+#define PRINT_GE2D		0X10
+#define PRINT_DEWARP		0X20
+#define PRINT_VICP		0x40
 
 /*src format from hwc*/
 enum v2d_src_buffer_format_t {

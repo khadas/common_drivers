@@ -898,6 +898,12 @@ int aml_set_audio_edid(struct snd_kcontrol *kcontrol,
 	}
 	p_extn->user_setting_edid_size = edid_size;
 
+	/* TLV put does not auto-notify; tell userspace the value was set */
+	if (component->card && component->card->snd_card)
+		snd_ctl_notify(component->card->snd_card,
+			       SNDRV_CTL_EVENT_MASK_VALUE,
+			       &kcontrol->id);
+
 	return 0;
 }
 

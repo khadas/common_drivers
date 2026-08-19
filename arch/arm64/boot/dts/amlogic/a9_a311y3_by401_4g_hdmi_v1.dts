@@ -1798,6 +1798,13 @@
 	tx_op_color_primary = <0>;
 };
 
+&tdm_d5_pins {
+	mux {
+		groups = "tdm_d5";
+		function = "tdmoutb_lane0";
+	};
+};
+
 &tdmb {
 	clocks = <&clkaudio CLKID_AUDIO_MCLK_B
 				&clkc CLKID_HIFI_PLL

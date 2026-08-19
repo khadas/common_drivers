@@ -1143,6 +1143,11 @@ void dp_to_hdmitx_ctrl(int i2s_tohdmitxen_separated, int tdm_index,
 		audiobus_update_bits(reg,
 				     0x1 << 31, 0x1 << 31);
 	}
+	/*dp use hdmitx need to invert sclk*/
+	if (get_cpu_type() >= MESON_CPU_MAJOR_ID_A9)
+		audiobus_update_bits(reg,
+				     0x1 << 6, 0x1 << 6);
+
 }
 
 void aml_tdm_mute_playback(struct aml_audio_controller *actrl,

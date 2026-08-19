@@ -24,7 +24,20 @@
 #define SECTION_MAX_LENGTH 256
 #define MAX_SECTION_COUNT 256
 
+/*
+ * Refer to VESA® Display Identification Data (DisplayID) Standard Version 1.3
+ * Table 4-17: Type I 'Detailed' Timing Data Block
+ * Number of Payload Bytes in BLOCK = (N × 20) 20 -> 240
+ * 1 <= N <= 12
+ */
 #define BLK_TIMING_CNT	12
+/*
+ * Refer to VESA® Display Identification Data (DisplayID) Standard Version 1.3
+ * Table 4-19: Type II Detailed Timing Data Block
+ * Number of Payload Bytes in BLOCK = (N × 11) 11 -> 242
+ * 1 <= N <= 22
+ */
+#define BLK_TIMING_2_CNT	22
 
 #define VESA_IEEE_OUI				0x3a0292
 
@@ -89,6 +102,13 @@
 
 #define DISPLAY_ID_TYPE_VII_ONLY_SUPPORT_DSC         BIT(0)
 #define DISPLAY_ID_TYPE_VII_YUV420                   BIT(1)
+
+/*
+ * DisplayID Structure v1r2
+ * The payload bytes of a complete timing
+ */
+#define DISPLAYID_TYPE_1_BASE_PAYLOAD_BYTES  20
+#define DISPLAYID_TYPE_2_BASE_PAYLOAD_BYTES  11
 
 #define EDID_INPUT_DIGITAL         BIT(7)
 /* EDID 1.4 */
@@ -280,7 +300,11 @@ struct display_interface_info {
 	struct disp_eotf_and_color_space cs_eotf[7];
 };
 
-struct displayid_detailed_timings_1 {
+/*
+ * Type I/VII Detailed Timing Descriptor
+ * Refer to VESA® Display Identification Data (DisplayID) Standard Version 1.3 Section 4.4.1
+ */
+struct displayid_detailed_timings_1_and_7 {
 	u8 pixel_clock[3];
 	u8 flags;
 	u8 hactive[2];
@@ -294,9 +318,73 @@ struct displayid_detailed_timings_1 {
 } __packed;
 
 /* for type I and VII timing */
-struct displayid_detailed_timing_block {
+struct displayid_detailed_timing_block_1_and_7 {
 	struct displayid_block base;
-	struct displayid_detailed_timings_1 timings[BLK_TIMING_CNT];
+	struct displayid_detailed_timings_1_and_7 timings[BLK_TIMING_CNT];
+};
+
+/*
+ * Type II Detailed Timing Descriptor
+ * Refer to VESA® Display Identification Data (DisplayID) Standard Version 1.3 Section 4.4.2
+ */
+struct displayid_detailed_timings_2 {
+	/*
+	 * Pixel Clock ÷ 10,000
+	 * bit 7:0
+	 *   Low bits
+	 * bit 15:8
+	 *   Middle bits
+	 * bit 23:16
+	 *   High bits
+	 */
+	u8 pixel_clock[3];
+	/*
+	 * bit 7
+	 *   Preferred Detailed Timing
+	 * bit 6:5
+	 *   3D Stereo Support
+	 * bit 4
+	 *   Interface Frame Scanning Type
+	 *     0: Progressive Scan Frame
+	 *     1: Interlaced Scan Frame
+	 * bit 3
+	 *   Horizontal Sync Polarity
+	 *     0: Negative Sync Polarity
+	 *     1: Positive Sync Polarity
+	 * bit 2
+	 *   Vertical Sync Polarity
+	 *     0: Negative Sync Polarity
+	 *     1: Positive Sync Polarity
+	 * bit 1:0
+	 *   Reserved Bit
+	 */
+	u8 flags;
+	/* hactive low bit 7:0 */
+	u8 hactive;
+	/*
+	 * bit 0
+	 *   hactive high bit 8
+	 * bit 7:1
+	 *   hblank
+	 */
+	u8 hblank;
+	/* Horizontal Sync Front Porch/Offset & Width bit 3:0 */
+	u8 hsync:4;
+	/* Horizontal Sync Front Porch/Offset & Width bit 7:4 */
+	u8 hfront:4;
+	/* Vertical Active Image Low bits 7:0 and High bits 11:8 */
+	u8 vactive[2];
+	u8 vblank;
+	/* Vertical Sync Front Porch/Offset and Width bit 3:0 */
+	u8 vsync:4;
+	/* Vertical Sync Front Porch/Offset and Width bit 7:4 */
+	u8 vfront:4;
+} __packed;
+
+/* for type II timing */
+struct displayid_detailed_timing_block_2 {
+	struct displayid_block base;
+	struct displayid_detailed_timings_2 timings[BLK_TIMING_2_CNT];
 };
 
 struct display_interface_v1 {
@@ -703,6 +791,9 @@ bool meson_tx_edid_is_all_zeros(unsigned char *rawedid);
 bool meson_tx_edid_check_valid(struct rx_cap *prxcap, unsigned char *buf);
 int meson_tx_edid_parse(struct rx_cap *prxcap, u8 *edid_buf, u8 edid_parse_mask);
 unsigned int meson_tx_edid_valid_block_num(const unsigned char *edid_buf);
+/* dump rx cap information in displayid */
+int meson_tx_displayid_print_rx_cap(struct display_id_cap *disp_id_cap, char *buffer,
+		int buffer_len);
 /* dump rx cap information in edid */
 int meson_tx_edid_print_rx_cap(const struct rx_cap *prxcap, char *buffer, int buffer_len);
 void meson_tx_edid_raw_data_print(u8 *edid_buf);

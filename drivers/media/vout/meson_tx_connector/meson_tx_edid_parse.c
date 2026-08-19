@@ -2929,7 +2929,7 @@ static struct displayid_header *validate_displayid(u8 *displayid, int length, in
 	return base;
 }
 
-static int displayid_detailed(struct displayid_detailed_timings_1 *timings,
+static int displayid_detailed_type_1_and_7(struct displayid_detailed_timings_1_and_7 *timings,
 		struct tx_timing *t, bool type_7, unsigned char block_revision)
 {
 	unsigned int pixel_clock = 0;
@@ -3082,7 +3082,88 @@ static int displayid_detailed(struct displayid_detailed_timings_1 *timings,
 		if (len >= 32)
 			t->name[31] = '\0';
 	} else {
-		pr_err("DisplayID detailed timing alloc name mem failed\n");
+		pr_err("DisplayID detailed timing 1 or 7 alloc name mem failed\n");
+	}
+
+	return 0;
+}
+
+static int displayid_detailed_type_2(struct displayid_detailed_timings_2 *timings,
+		struct tx_timing *t, unsigned char block_revision)
+{
+	unsigned int pixel_clock = 0;
+	unsigned int hactive = 0;
+	unsigned int hblank = 0;
+	unsigned int hfront = 0;
+	unsigned int hsync = 0;
+	unsigned int vactive = 0;
+	unsigned int vblank = 0;
+	unsigned int vfront = 0;
+	unsigned int vsync = 0;
+	bool hsync_positive = false;
+	bool vsync_positive = false;
+	int len = 0;
+
+	if (!timings || !t)
+		return -1;
+
+	pixel_clock = (timings->pixel_clock[0] |
+				(timings->pixel_clock[1] << 8) |
+				(timings->pixel_clock[2] << 16)) + 1;
+	hactive = ((timings->hactive | ((timings->hblank & BIT(0)) << 8)) + 1) * 8;
+	hblank = ((timings->hblank >> 1) + 1) * 8;
+	hfront = (timings->hfront + 1) * 8;
+	hsync = (timings->hsync + 1) * 8;
+	vactive = (timings->vactive[0] | (timings->vactive[1] << 8)) + 1;
+	vblank = timings->vblank + 1;
+	vfront = timings->vfront + 1;
+	vsync = timings->vsync + 1;
+	hsync_positive = (timings->flags & BIT(3)) >> 3;
+	vsync_positive = (timings->flags & BIT(2)) >> 2;
+
+	/* resolution is 10 kHz for type II */
+	t->pixel_freq = pixel_clock * 10;
+	t->h_active = hactive;
+	t->h_blank = hblank;
+	t->h_front = hfront;
+	t->h_sync = hsync;
+	t->h_total = hactive + hblank;
+	t->v_active = vactive;
+	t->v_blank = vblank;
+	t->v_front = vfront;
+	t->v_sync = vsync;
+	t->v_total = vactive + vblank;
+	t->h_pol = hsync_positive;
+	t->v_pol = vsync_positive;
+
+	/* bit 4:
+	 * Interface Frame Scanning Type
+	 * 0 = Progressive scan frame.
+	 * 1 = Interlaced scan frame
+	 */
+	if ((timings->flags & 0x10) >> 4)
+		t->pi_mode = 0;
+	else
+		t->pi_mode = 1;
+
+	t->v_freq = meson_tx_get_timing_vrefresh(t);
+
+	/* add name for timing:
+	 * assume the timings in DATA_BLOCK_TYPE_1_DETAILED_TIMING
+	 * and DATA_BLOCK_2_TYPE_7_DETAILED_TIMING blocks in displayID
+	 * are VESA timings, add suffix 'V' in the end of mode name;
+	 * and assume all the CEA timings are included in CTA extension data
+	 * blocks(128bytes) or CTA video data blocks(VDB/Y420 VDB...).
+	 */
+	t->name = kzalloc(32, GFP_KERNEL);
+	if (t->name) {
+		len = snprintf((char *)t->name, 32,  "%dx%d%s%lluhzV",
+			t->h_active, t->v_active, t->pi_mode ? "p" : "i",
+			DIV_ROUND_CLOSEST_ULL(t->v_freq, 1000));
+		if (len >= 32)
+			t->name[31] = '\0';
+	} else {
+		pr_err("DisplayID detailed timing 2 alloc name mem failed\n");
 	}
 
 	return 0;
@@ -3140,10 +3221,10 @@ static int displayid_timing_mem_alloc(struct display_id_cap *disp_id_cap, u8 new
 	return 0;
 }
 
-static int displayid_add_detailed_1_modes(struct display_id_cap *disp_id_cap,
+static int displayid_add_detailed_1_and_7_modes(struct display_id_cap *disp_id_cap,
 	struct displayid_block *block)
 {
-	struct displayid_detailed_timing_block *det = NULL;
+	struct displayid_detailed_timing_block_1_and_7 *det = NULL;
 	int i;
 	int array_idx = 0;
 	u8 remainder = 0;
@@ -3151,22 +3232,22 @@ static int displayid_add_detailed_1_modes(struct display_id_cap *disp_id_cap,
 	int num_timings;
 	bool type_7 = false;
 	struct tx_timing *t = NULL;
-	struct displayid_detailed_timings_1 *timings = NULL;
+	struct displayid_detailed_timings_1_and_7 *timings = NULL;
 
 	if (!disp_id_cap || !block)
 		return -1;
 
-	det = (struct displayid_detailed_timing_block *)block;
+	det = (struct displayid_detailed_timing_block_1_and_7 *)block;
 	type_7 = block->tag == DATA_BLOCK_2_TYPE_7_DETAILED_TIMING;
 	/* blocks must be multiple of 20 bytes length */
-	if (block->num_bytes % 20) {
+	if (block->num_bytes % DISPLAYID_TYPE_1_BASE_PAYLOAD_BYTES) {
 		pr_err("timing I/VII byte number[%d] div 20 error\n", block->num_bytes);
 		return -1;
 	}
-	num_timings = block->num_bytes / 20;
+	num_timings = block->num_bytes / DISPLAYID_TYPE_1_BASE_PAYLOAD_BYTES;
 	ret = displayid_timing_mem_alloc(disp_id_cap, num_timings);
 	if (ret) {
-		pr_err("%s, alloc mem failed for %d timings\n", __func__, num_timings);
+		pr_err("%s, alloc mem failed for %d timings 1 or 7\n", __func__, num_timings);
 		return -1;
 	}
 
@@ -3175,7 +3256,48 @@ static int displayid_add_detailed_1_modes(struct display_id_cap *disp_id_cap,
 		array_idx = disp_id_cap->timing_count / BLK_TIMING_CNT;
 		remainder = disp_id_cap->timing_count % BLK_TIMING_CNT;
 		t = &disp_id_cap->timing[array_idx][remainder];
-		displayid_detailed(timings, t, type_7, block->rev);
+		if (displayid_detailed_type_1_and_7(timings, t, type_7, block->rev))
+			continue;
+		disp_id_cap->timing_count++;
+	}
+	return 0;
+}
+
+static int displayid_add_detailed_2_modes(struct display_id_cap *disp_id_cap,
+	struct displayid_block *block)
+{
+	struct displayid_detailed_timing_block_2 *det = NULL;
+	int i;
+	int array_idx = 0;
+	u8 remainder = 0;
+	int ret = 0;
+	int num_timings;
+	struct tx_timing *t = NULL;
+	struct displayid_detailed_timings_2 *timings = NULL;
+
+	if (!disp_id_cap || !block)
+		return -1;
+
+	det = (struct displayid_detailed_timing_block_2 *)block;
+	/* blocks must be multiple of 11 bytes length */
+	if (block->num_bytes % DISPLAYID_TYPE_2_BASE_PAYLOAD_BYTES) {
+		pr_err("timing II byte number[%d] div 11 error\n", block->num_bytes);
+		return -1;
+	}
+	num_timings = block->num_bytes / DISPLAYID_TYPE_2_BASE_PAYLOAD_BYTES;
+	ret = displayid_timing_mem_alloc(disp_id_cap, num_timings);
+	if (ret) {
+		pr_err("%s, alloc mem failed for %d timings 2\n", __func__, num_timings);
+		return -1;
+	}
+
+	for (i = 0; i < num_timings; i++) {
+		timings = &det->timings[i];
+		array_idx = disp_id_cap->timing_count / BLK_TIMING_CNT;
+		remainder = disp_id_cap->timing_count % BLK_TIMING_CNT;
+		t = &disp_id_cap->timing[array_idx][remainder];
+		if (displayid_detailed_type_2(timings, t, block->rev))
+			continue;
 		disp_id_cap->timing_count++;
 	}
 	return 0;
@@ -3441,9 +3563,10 @@ static int display_id_section_parse(struct display_id_cap *disp_id_cap, u8 *disp
 			break;
 		/* mandatory */
 		case DATA_BLOCK_TYPE_1_DETAILED_TIMING:
-			displayid_add_detailed_1_modes(disp_id_cap, block);
+			displayid_add_detailed_1_and_7_modes(disp_id_cap, block);
 			break;
 		case DATA_BLOCK_TYPE_2_DETAILED_TIMING:
+			displayid_add_detailed_2_modes(disp_id_cap, block);
 			break;
 		case DATA_BLOCK_TYPE_3_SHORT_TIMING:
 			break;
@@ -3482,7 +3605,7 @@ static int display_id_section_parse(struct display_id_cap *disp_id_cap, u8 *disp
 			break;
 		/* mandatory */
 		case DATA_BLOCK_2_TYPE_7_DETAILED_TIMING:
-			displayid_add_detailed_1_modes(disp_id_cap, block);
+			displayid_add_detailed_1_and_7_modes(disp_id_cap, block);
 			break;
 		case DATA_BLOCK_2_TYPE_8_ENUMERATED_TIMING:
 		case DATA_BLOCK_2_TYPE_9_FORMULA_TIMING:
@@ -4082,18 +4205,16 @@ void display_id_cap_print(struct display_id_cap *disp_id_cap)
 	pr_info("extension_count: %d\n", disp_id_cap->extension_count);
 
 	if (disp_id_cap->timing_count)
-		pr_info("display_id type I and type VII timing para:\n");
+		pr_info("display_id type I/II/VII timing para:\n");
 	for (i = 0; i < disp_id_cap->timing_count; i++) {
 		array_idx = i / BLK_TIMING_CNT;
 		remainder = i % BLK_TIMING_CNT;
 		t = &disp_id_cap->timing[array_idx][remainder];
 
-		pr_info("timing[%d]: resolution: %dx%d, pixel_clock: %d, aspect_ratio: %d:%d\n",
-				i, t->h_active, t->v_active, t->pixel_freq, t->h_pict, t->v_pict);
-		if (t->pi_mode)
-			pr_info("timing[%d]: is progressive scan frame\n", i);
-		else
-			pr_info("timing[%d]: is interlaced scan frame\n", i);
+		pr_info("timing[%d]: resolution: %dx%d%s%lluhz, pixel_clk: %d, aspect_ratio: %d:%d\n",
+				i, t->h_active, t->v_active, t->pi_mode ? "p" : "i",
+				DIV_ROUND_CLOSEST_ULL(t->v_freq, 1000),
+				t->pixel_freq, t->h_pict, t->v_pict);
 		if (t->flags & DISPLAY_ID_TYPE_VII_ONLY_SUPPORT_DSC)
 			pr_info("timing[%d]: only support dsc\n", i);
 		if (t->flags & DISPLAY_ID_TYPE_VII_YUV420)
@@ -4193,4 +4314,210 @@ void display_id_cap_print(struct display_id_cap *disp_id_cap)
 				disp_id_cap->dynamic_video_timing_range.vertical_refresh_rate_max);
 	pr_info("seamless_support: %d\n",
 			disp_id_cap->dynamic_video_timing_range.seamless_support_flag);
+}
+
+int meson_tx_displayid_print_rx_cap(struct display_id_cap *disp_id_cap,
+		char *buffer, int buffer_len)
+{
+	int i, pos = 0;
+	enum spread_supported_type type = NOT_SPREAD_SUPPORT;
+	enum content_protection cont_pro = NO_CONTENT_PROTECTION_SUPPORT;
+	int array_idx = 0;
+	u8 remainder = 0;
+	struct tx_timing *t;
+
+	if (!disp_id_cap || !buffer)
+		return pos;
+
+	pos += snprintf(buffer + pos, buffer_len - pos,
+			"display_id_ver: %x\n", disp_id_cap->version);
+	pos += snprintf(buffer + pos, buffer_len - pos,
+		"bytes number: %d\n", disp_id_cap->byte_idx);
+
+	pos += snprintf(buffer + pos, buffer_len - pos,
+			"display product primary usage:\n");
+	if (disp_id_cap->version == 0x12) {
+		for (i = 0; i < ARRAY_SIZE(display_type_id_v12); i++) {
+			if (disp_id_cap->primary_use == display_type_id_v12[i].type_id) {
+				pos += snprintf(buffer + pos, buffer_len - pos,
+					"%s\n", display_type_id_v12[i].product_type_description);
+				break;
+			}
+		}
+		if (i == ARRAY_SIZE(display_type_id_v12))
+			pos += snprintf(buffer + pos, buffer_len - pos, "Reserved\n");
+	} else if (disp_id_cap->version == 0x20) {
+		for (i = 0; i < ARRAY_SIZE(display_type_id_v20); i++) {
+			if (disp_id_cap->primary_use == display_type_id_v20[i].type_id) {
+				pos += snprintf(buffer + pos, buffer_len - pos,
+					"%s\n", display_type_id_v20[i].product_type_description);
+				break;
+			}
+		}
+		if (i == ARRAY_SIZE(display_type_id_v20))
+			pos += snprintf(buffer + pos, buffer_len - pos, "Reserved\n");
+	}
+	pos += snprintf(buffer + pos, buffer_len - pos,
+			"extension_count: %d\n", disp_id_cap->extension_count);
+
+	if (disp_id_cap->timing_count)
+		pos += snprintf(buffer + pos, buffer_len - pos,
+				"display_id type I/II/VII timing para:\n");
+	for (i = 0; i < disp_id_cap->timing_count; i++) {
+		array_idx = i / BLK_TIMING_CNT;
+		remainder = i % BLK_TIMING_CNT;
+		t = &disp_id_cap->timing[array_idx][remainder];
+
+		pos += snprintf(buffer + pos, buffer_len - pos,
+			"timing[%d]: resolution: %dx%d%s%lluhz, pixel_clk: %d, aspect_ratio: %d:%d\n",
+			i, t->h_active, t->v_active, t->pi_mode ? "p" : "i",
+			DIV_ROUND_CLOSEST_ULL(t->v_freq, 1000),
+			t->pixel_freq, t->h_pict, t->v_pict);
+		pos += snprintf(buffer + pos, buffer_len - pos,
+			"timing[%d]: hblank: %d, hfront: %d, hsync: %d\n",
+			i, t->h_blank, t->h_front, t->h_sync);
+		pos += snprintf(buffer + pos, buffer_len - pos,
+			"timing[%d]: vblank: %d, vfront: %d, vsync: %d\n",
+			i, t->v_blank, t->v_front, t->v_sync);
+		if (t->flags & DISPLAY_ID_TYPE_VII_ONLY_SUPPORT_DSC)
+			pos += snprintf(buffer + pos, buffer_len - pos,
+					"timing[%d]: only support dsc\n", i);
+		if (t->flags & DISPLAY_ID_TYPE_VII_YUV420)
+			pos += snprintf(buffer + pos, buffer_len - pos,
+					"timing[%d]: support yuv420\n", i);
+	}
+	if (disp_id_cap->version) {
+		pos += snprintf(buffer + pos, buffer_len - pos,
+			"interface_type = %s\n",
+			displayid_get_interface_type_name(disp_id_cap->display_interface.type));
+		if (disp_id_cap->display_interface.type == INTERFACE_ANALOG)
+			pos += snprintf(buffer + pos, buffer_len - pos,
+					"analog_interface_sub_type_code: %d\n",
+					disp_id_cap->display_interface.link.analog_sub_type_codes);
+		else
+			pos += snprintf(buffer + pos, buffer_len - pos,
+					"num_of_links: %d\n",
+					disp_id_cap->display_interface.link.links);
+		pos += snprintf(buffer + pos, buffer_len - pos,
+				"interface_version: %d\n",
+				disp_id_cap->display_interface.interface_version);
+		pos += snprintf(buffer + pos, buffer_len - pos,
+				"interface_revision: %d\n",
+				disp_id_cap->display_interface.interface_revision);
+		/* rgb color depth */
+		pos += snprintf(buffer + pos, buffer_len - pos,
+			"rgb_bpc6 = %d\n",
+			disp_id_cap->display_interface.color_depth.rgb_color_depth.bpc6);
+		pos += snprintf(buffer + pos, buffer_len - pos,
+			"rgb_bpc8 = %d\n",
+			disp_id_cap->display_interface.color_depth.rgb_color_depth.bpc8);
+		pos += snprintf(buffer + pos, buffer_len - pos,
+			"rgb_bpc10 = %d\n",
+			disp_id_cap->display_interface.color_depth.rgb_color_depth.bpc10);
+		pos += snprintf(buffer + pos, buffer_len - pos,
+			"rgb_bpc12 = %d\n",
+			disp_id_cap->display_interface.color_depth.rgb_color_depth.bpc12);
+		pos += snprintf(buffer + pos, buffer_len - pos,
+			"rgb_bpc14 = %d\n",
+			disp_id_cap->display_interface.color_depth.rgb_color_depth.bpc14);
+		pos += snprintf(buffer + pos, buffer_len - pos,
+			"rgb_bpc16 = %d\n",
+			disp_id_cap->display_interface.color_depth.rgb_color_depth.bpc16);
+		/* yuv444 color depth */
+		pos += snprintf(buffer + pos, buffer_len - pos,
+			"yuv444_bpc6 = %d\n",
+			disp_id_cap->display_interface.color_depth.yuv444_color_depth.bpc6);
+		pos += snprintf(buffer + pos, buffer_len - pos,
+			"yuv444_bpc8 = %d\n",
+			disp_id_cap->display_interface.color_depth.yuv444_color_depth.bpc8);
+		pos += snprintf(buffer + pos, buffer_len - pos,
+			"yuv444_bpc10 = %d\n",
+			disp_id_cap->display_interface.color_depth.yuv444_color_depth.bpc10);
+		pos += snprintf(buffer + pos, buffer_len - pos,
+			"yuv444_bpc12 = %d\n",
+			disp_id_cap->display_interface.color_depth.yuv444_color_depth.bpc12);
+		pos += snprintf(buffer + pos, buffer_len - pos,
+			"yuv444_bpc14 = %d\n",
+			disp_id_cap->display_interface.color_depth.yuv444_color_depth.bpc14);
+		pos += snprintf(buffer + pos, buffer_len - pos,
+			"yuv444_bpc16 = %d\n",
+			disp_id_cap->display_interface.color_depth.yuv444_color_depth.bpc16);
+		/* yuv422 color depth */
+		pos += snprintf(buffer + pos, buffer_len - pos,
+			"yuv422_bpc8 = %d\n",
+			disp_id_cap->display_interface.color_depth.yuv422_color_depth.bpc8);
+		pos += snprintf(buffer + pos, buffer_len - pos,
+			"yuv422_bpc10 = %d\n",
+			disp_id_cap->display_interface.color_depth.yuv422_color_depth.bpc10);
+		pos += snprintf(buffer + pos, buffer_len - pos,
+			"yuv422_bpc12 = %d\n",
+			disp_id_cap->display_interface.color_depth.yuv422_color_depth.bpc12);
+		pos += snprintf(buffer + pos, buffer_len - pos,
+			"yuv422_bpc14 = %d\n",
+			disp_id_cap->display_interface.color_depth.yuv422_color_depth.bpc14);
+		pos += snprintf(buffer + pos, buffer_len - pos,
+			"yuv422_bpc16 = %d\n",
+			disp_id_cap->display_interface.color_depth.yuv422_color_depth.bpc16);
+		/* yuv420 color depth */
+		pos += snprintf(buffer + pos, buffer_len - pos,
+			"yuv420_bpc8 = %d\n",
+			disp_id_cap->display_interface.color_depth.yuv420_color_depth.bpc8);
+		pos += snprintf(buffer + pos, buffer_len - pos,
+			"yuv420_bpc10 = %d\n",
+			disp_id_cap->display_interface.color_depth.yuv420_color_depth.bpc10);
+		pos += snprintf(buffer + pos, buffer_len - pos,
+			"yuv420_bpc12 = %d\n",
+			disp_id_cap->display_interface.color_depth.yuv420_color_depth.bpc12);
+		pos += snprintf(buffer + pos, buffer_len - pos,
+			"yuv420_bpc14 = %d\n",
+			disp_id_cap->display_interface.color_depth.yuv420_color_depth.bpc14);
+		pos += snprintf(buffer + pos, buffer_len - pos,
+			"yuv420_bpc16 = %d\n",
+			disp_id_cap->display_interface.color_depth.yuv420_color_depth.bpc16);
+
+		cont_pro = disp_id_cap->display_interface.content_protection.protection;
+		pos += snprintf(buffer + pos, buffer_len - pos,
+				"content_protection = %s\n",
+			displayid_get_content_protection_name(cont_pro));
+		pos += snprintf(buffer + pos, buffer_len - pos,
+				"content_protection_version: %d\n",
+			disp_id_cap->display_interface.content_protection.version);
+		pos += snprintf(buffer + pos, buffer_len - pos,
+				"content_protection_revision: %d\n",
+			disp_id_cap->display_interface.content_protection.revision);
+		type = disp_id_cap->display_interface.spread_info.spread_type;
+		pos += snprintf(buffer + pos, buffer_len - pos,
+				"spread_info: %s\n",
+			displayid_get_spread_supported_type_name(type));
+		pos += snprintf(buffer + pos, buffer_len - pos,
+				"spread_percentage: %d\n",
+			disp_id_cap->display_interface.spread_info.spread_percentage);
+		pos += snprintf(buffer + pos, buffer_len - pos,
+				"yuv420_min_pixel_rate: %d\n",
+			disp_id_cap->display_interface.yuv420_min_pixel_rate);
+		pos += snprintf(buffer + pos, buffer_len - pos,
+				"audio_sample_rate: %d\n",
+			disp_id_cap->display_interface.audio_sample_rate);
+		pos += snprintf(buffer + pos, buffer_len - pos,
+				"color_space_eotf: %d\n",
+			disp_id_cap->display_interface.color_space_eotf);
+	}
+
+	if (disp_id_cap->dynamic_video_timing_range.pixel_clock_min ||
+			disp_id_cap->dynamic_video_timing_range.pixel_clock_max)
+		pos += snprintf(buffer + pos, buffer_len - pos,
+				"dynamic_video_timing_pixel_clock_range: [%dHz, %dHz]\n",
+				disp_id_cap->dynamic_video_timing_range.pixel_clock_min,
+				disp_id_cap->dynamic_video_timing_range.pixel_clock_max);
+	if (disp_id_cap->dynamic_video_timing_range.vertical_refresh_rate_min ||
+			disp_id_cap->dynamic_video_timing_range.vertical_refresh_rate_max)
+		pos += snprintf(buffer + pos, buffer_len - pos,
+				"dynamic_video_refresh_rate_range: [%dHz, %dHz]\n",
+				disp_id_cap->dynamic_video_timing_range.vertical_refresh_rate_min,
+				disp_id_cap->dynamic_video_timing_range.vertical_refresh_rate_max);
+	pos += snprintf(buffer + pos, buffer_len - pos,
+			"seamless_support: %d\n",
+			disp_id_cap->dynamic_video_timing_range.seamless_support_flag);
+
+	return pos;
 }

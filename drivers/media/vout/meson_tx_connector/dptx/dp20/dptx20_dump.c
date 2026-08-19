@@ -497,7 +497,7 @@ static int dump_dprx_edid_parsing_show(struct seq_file *s, void *p)
 		return -1;
 	}
 	meson_tx_edid_print_rx_cap(&tx_comm->base.rxcap, buf, len);
-	seq_printf(s, buf);
+	seq_printf(s, "%s", buf);
 	kfree(buf);
 
 	return 0;
@@ -510,6 +510,37 @@ static int dump_dprx_edid_parsing_open(struct inode *inode, struct file *file)
 
 static const struct proc_ops dump_dprx_edid_parsing_pops = {
 	.proc_open = dump_dprx_edid_parsing_open,
+	.proc_read = seq_read,
+	.proc_release = single_release,
+};
+
+/* dump dispayid parsing */
+static int dump_dprx_displayid_parsing_show(struct seq_file *s, void *p)
+{
+	char *buf = NULL;
+	int len = EDID_BUF_SIZE;
+	struct dptx_common *tx_comm = s->private;
+
+	seq_puts(s, "\n--------DPRx DisplayID parsing--------\n");
+	buf = kzalloc(len, GFP_KERNEL);
+	if (!buf) {
+		seq_puts(s, "dp displayid parsing kzalloc failed\n");
+		return -1;
+	}
+	meson_tx_displayid_print_rx_cap(&tx_comm->base.rxcap.disp_id_cap, buf, len);
+	seq_printf(s, "%s", buf);
+	kfree(buf);
+
+	return 0;
+}
+
+static int dump_dprx_displayid_parsing_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, dump_dprx_displayid_parsing_show, inode->i_private);
+}
+
+static const struct proc_ops dump_dprx_displayid_parsing_pops = {
+	.proc_open = dump_dprx_displayid_parsing_open,
 	.proc_read = seq_read,
 	.proc_release = single_release,
 };
@@ -1339,6 +1370,7 @@ static struct dptx_dbg_files_s dptx_dbg_files[] = {
 	{"dptx_reg", S_IFREG | 0444, &dump_dptxreg_pops},
 	{"rawedid", S_IFREG | 0444, &dump_dprx_edid_pops},
 	{"edid_parsing", S_IFREG | 0444, &dump_dprx_edid_parsing_pops},
+	{"displayid_parsing", S_IFREG | 0444, &dump_dprx_displayid_parsing_pops},
 	{"rawdpcd", S_IFREG | 0444, &dump_dprx_dpcd_pops},
 	{"dpcd_parsing", S_IFREG | 0444, &dump_dprx_dpcd_parsing_pops},
 	{"hw_status", S_IFREG | 0444, &dump_dptx_hw_status_pops},

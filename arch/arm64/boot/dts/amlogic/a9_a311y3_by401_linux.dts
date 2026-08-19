@@ -329,7 +329,7 @@
 
 			};
 			tdmacodec: codec {
-				sound-dai = <&es8939_10 &dummy_codec>;
+				sound-dai = <&dummy_codec>;
 			};
 		};
 
@@ -357,7 +357,7 @@
 			};
 			tdmbcodec: codec {
 				prefix-names = "AMP", "AMP1";
-				sound-dai = <&ad82120b_68 &ad82120b_6c &dummy_codec>;
+				sound-dai = <&ad82120b_68 &ad82120b_6c &es8939_10 &dummy_codec>;
 			};
 		};
 
@@ -1910,6 +1910,13 @@
 	 */
 	vlock_pll_m_limit = <1>;
 	vlock_line_limit = <2>;
+};
+
+&tdm_d5_pins {
+	mux {
+		groups = "tdm_d5";
+		function = "tdmoutb_lane2";
+	};
 };
 
 &tdmb {

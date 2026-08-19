@@ -763,7 +763,7 @@ static enum link_status_e lt_check_eq_count(struct link_train_t *lt)
 {
 	struct dptx_link_cfg *lc = lt->link_cfg;
 
-	if (lc->max_test_count == LINK_EQ_MAX_CT - 1)
+	if (lc->max_test_count == LINK_EQ_MAX_CT)
 		return LINK_ST_EQ_MAX_COUNT;
 
 	lc->max_test_count++;
@@ -934,7 +934,11 @@ static enum link_status_e dptx_train_fsm(struct link_train_t *lt)
 				/* Loop Count is Yes */
 				st = lt_eq_dshift_lc_lr(lt);
 				lt->link_st = st;
-				DPTX_INFO("%s EQ > 5times, downshift lc->lr\n", __func__);
+				DPTX_INFO("EQ > %d times, downshift lc->lr\n", LINK_EQ_MAX_CT);
+				/* Set TP=0 to stop training pattern per DP spec on EQ failure */
+				pattern = LINK_PATTERN_OFF;
+				dptx_hw_cntl(&tx_comm->hw_comm->hw_base, LINKCONF_SET_TRAIN_PATTERN,
+					(void *)&pattern, NULL);
 				break;
 			}
 			/* Loop Count is No */

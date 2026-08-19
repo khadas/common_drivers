@@ -86,7 +86,11 @@ enum link_pattern_e {
 #define LINK_TRAIN_MAX_TIME (2000) /* the maximum time/ms of link training */
 #define LINK_CR_MAX_CT     10
 #define LINK_CR_SEC_CT     5
-#define LINK_EQ_MAX_CT     5
+/*
+ * In DP V1.4a CTS 4.3.1.10, Iteration counter = 5, indicating Source DUT
+ * terminated training at low link bandwidth after six iterations
+ */
+#define LINK_EQ_MAX_CT     6
 
 enum link_status_e {
 	/* status OK */

@@ -3181,7 +3181,7 @@
 	};
 
 	meson_cooldev: meson-cooldev@0 {
-			status = "okay";
+			status = "disabled";
 			compatible = "amlogic, meson-cooldev";
 			cooling_devices {
 				gpufreq_cool {

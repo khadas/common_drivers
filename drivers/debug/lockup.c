@@ -1209,6 +1209,28 @@ static void irq_latch_init(void)
 	spin_lock_init(&irq_latch_lock);
 }
 
+#ifdef CONFIG_PREEMPT_RT
+static void ddr_apd_init(void)
+{
+	struct device_node *node;
+	void __iomem *apd_reg;
+
+	node = of_find_node_by_path("/ddr_apd_debug");
+	if (!node || !of_device_is_available(node))
+		return;
+
+	apd_reg = of_iomap(node, 0);
+	if (!apd_reg) {
+		pr_info("apd_debug map fail\n");
+		return;
+	}
+
+	writel(0, apd_reg);
+	iounmap(apd_reg);
+	pr_info("ddr apd func disabled\n");
+}
+#endif
+
 int debug_lockup_init(void)
 {
 	int cpu;
@@ -1249,6 +1271,10 @@ int debug_lockup_init(void)
 
 	/* GICv3 only */
 	irq_latch_init();
+
+#ifdef CONFIG_PREEMPT_RT
+	ddr_apd_init();
+#endif
 
 	return 0;
 }

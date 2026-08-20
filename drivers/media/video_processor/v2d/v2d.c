@@ -2987,6 +2987,10 @@ static void v2d_do_file_task(struct v2d_dev *dev)
 		output_vf->source_type = input_vf->source_type;
 		output_vf->frame_index = input_vf->frame_index;
 
+		output_vf->ai_pq_enable = input_vf->ai_pq_enable;
+		output_vf->aipq_flag = input_vf->aipq_flag;
+		memcpy(output_vf->nn_value, input_vf->nn_value, sizeof(input_vf->nn_value));
+
 		if (input_vf->src_fmt.sei_magic_code == SEI_MAGIC_CODE) {
 			v2d_print(dev->index, PRINT_OTHER, "%s: has sei buf.\n", __func__);
 			sei_buf = (char *)get_sei_from_src_fmt(input_vf, &sei_buf_size);

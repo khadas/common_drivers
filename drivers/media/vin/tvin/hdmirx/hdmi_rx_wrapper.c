@@ -9038,7 +9038,16 @@ void hdmirx_timer_handler(struct timer_list *t)
 		hdmirx_timer();
 	else
 		hdmirx_timer_t3x_pre();
-	devp->timer.expires = jiffies + TIMER_STATE_CHECK;
-	add_timer(&devp->timer);
+
+	/* Re-arm only if the timer hasn't been deleted (e.g. during remove/suspend).
+	 * Without this guard, rx_del_timer()+free can race with this handler:
+	 *  CPU0: hdmirx_timer_handler() running
+	 *  CPU1: rx_del_timer() → del_timer_sync() → free devp
+	 *  CPU0: returns from hdmirx_timer(), devp already freed → crash
+	 */
+	if (rx_info.timer_flag) {
+		devp->timer.expires = jiffies + TIMER_STATE_CHECK;
+		add_timer(&devp->timer);
+	}
 }
 

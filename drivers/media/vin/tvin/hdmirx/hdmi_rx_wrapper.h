@@ -95,7 +95,9 @@
 /* 2026.05.06 Remove unnecessary mute when no AVI */
 /* 2026.05.26 fix do not do hdcp reauth when hdcp err */
 /* 2026.07.24 fix earc hpd pull down too short */
-#define RX_WRAPPER_VER "ver.2026/07/24"
+/* 2026.08.13 fix HPD timing error after EDID update */
+/* 2026.08.20 fix timer crash */
+#define RX_WRAPPER_VER "ver.2026/08/20"
 
 struct freq_ref_s {
 	bool interlace;

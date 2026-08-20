@@ -908,13 +908,12 @@ static void meson8b_dwmac_shutdown(struct platform_device *pdev)
 	struct meson8b_dwmac *dwmac = get_stmmac_bsp_priv(&pdev->dev);
 	int ret;
 
-	if (priv->eth_priv.internal_phy == 2) {
-		set_wol_notify_bl31(dwmac, 0);
-		set_wol_notify_bl30(dwmac, 2);
-	} else {
-		set_wol_notify_bl31(dwmac, 0);
-		set_wol_notify_bl30(dwmac, 0);
-	}
+	set_wol_notify_bl31(dwmac, false);
+	/* E-PHY & DIS_WOL */
+	if (priv->eth_priv.internal_phy == 2)
+		set_wol_notify_bl30(dwmac, 0x2);
+	else /* I-PHY & DIS_WOL */
+		set_wol_notify_bl30(dwmac, 0x3);
 
 	pr_info("aml_eth_shutdown\n");
 	ret = stmmac_suspend(priv->device);
@@ -1090,7 +1089,8 @@ static int meson8b_suspend(struct device *dev)
 	/*open wol, shutdown phy when not link*/
 	if (priv->eth_priv.wol_switch_from_user && phydev && phydev->link) {
 		set_wol_notify_bl31(dwmac, true);
-		set_wol_notify_bl30(dwmac, true);
+		/* I-PHY & EN_WOL */
+		set_wol_notify_bl30(dwmac, 0x1);
 		/*our phy not support wol by now*/
 		phydev->irq_suspended = 0;
 		if (priv->eth_priv.mdns_switch_from_user)
@@ -1100,15 +1100,18 @@ static int meson8b_suspend(struct device *dev)
 		ret = stmmac_suspend(dev);
 		dwmac->without_reset = 1;
 	} else {
+		set_wol_notify_bl31(dwmac, false);
+		/* E-PHY & DIS_WOL */
 		if (priv->eth_priv.support_gpio_wol == 0 && priv->eth_priv.internal_phy == 2) {
 			pr_info("suspend: pull exphy reset\n");
-			set_wol_notify_bl31(dwmac, false);
-			set_wol_notify_bl30(dwmac, 2);
-		} else {
+			set_wol_notify_bl30(dwmac, 0x2);
+		} else if (priv->eth_priv.internal_phy == 2) { /* E-PHY & EN_WOL */
 			pr_info("suspend: exphy wol\n");
-			set_wol_notify_bl31(dwmac, false);
-			set_wol_notify_bl30(dwmac, false);
+			set_wol_notify_bl30(dwmac, 0x0);
+		} else { /* I-PHY & DIS_WOL */
+			set_wol_notify_bl30(dwmac, 0x3);
 		}
+
 		ret = stmmac_suspend(dev);
 		if (priv->eth_priv.internal_phy != 2) {
 			if (dwmac->data->suspend)

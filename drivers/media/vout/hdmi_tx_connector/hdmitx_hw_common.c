@@ -40,10 +40,13 @@ int hdmitx_hw_set_phy(struct hdmitx_hw_common *tx_hw, int flag)
 {
 	u32 cmd = TMDS_PHY_ENABLE;
 
-	if (flag == 0)
+	if (flag == 0) {
+		/* for linux, forcely wait hdcp22 auth done before disable output */
+		hdmitx_hw_cntl(tx_hw, HDCP22_WAIT_AUTH_DONE, NULL, NULL);
 		cmd = TMDS_PHY_DISABLE;
-	else
+	} else {
 		cmd = TMDS_PHY_ENABLE;
+	}
 	return hdmitx_hw_cntl(tx_hw, PLATFORM_PHY_OP, (void *)&cmd, NULL);
 }
 EXPORT_SYMBOL(hdmitx_hw_set_phy);

@@ -97,6 +97,12 @@ static struct edid_venddat_t vendor_disable_delay[] = {
 	/* Add new vendor data here */
 };
 
+static struct edid_venddat_t vendor_hdcp22_wait[] = {
+	/* LG GSM */
+	{ {0x1e, 0x6d, 0x01, 0x00} }
+	/* Add new vendor data here */
+};
+
 /* HDMIPLL_CTRL3/4 under 4k50/60hz 6G mode should use the setting
  * witch is used under 4k59.94hz, specially for SAMSUNG UA55KS7300JXXZ
  * flash screen/no signal issue on SM1/SC2
@@ -298,6 +304,23 @@ bool hdmitx_find_vendor_disable_delay(unsigned char *edid_buf)
 	for (i = 0; i < ARRAY_SIZE(vendor_disable_delay); i++) {
 		if (memcmp(&edid_buf[8], vendor_disable_delay[i].data,
 			sizeof(vendor_disable_delay[i].data)) == 0)
+			return true;
+	}
+	return false;
+}
+
+/* For LG TV, its hdcp22 module may be hangup when source disable
+ * hdcp22 during authentication, and can't recovery unless TV resume.
+ * need to wait hdcp22 auth done before disable hdcp22 auth.
+ */
+bool hdmitx_find_vendor_hdcp22_need_wait(unsigned char *edid_buf)
+{
+	int i;
+
+	if (!edid_buf)
+		return false;
+	for (i = 0; i < ARRAY_SIZE(vendor_hdcp22_wait); i++) {
+		if (memcmp(&edid_buf[8], vendor_hdcp22_wait[i].data, 4) == 0)
 			return true;
 	}
 	return false;

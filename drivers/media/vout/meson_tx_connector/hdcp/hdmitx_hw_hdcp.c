@@ -191,6 +191,11 @@ u8 hdcptx1_ksv_v_get(struct hdmitx_hw_common *hw_comm)
 	return hdmitx21_rd_reg(hw_comm, TPI_KSV_V_IVCTX);
 }
 
+u8 hdcptx1_auth_done_status(struct hdmitx_hw_common *hw_comm)
+{
+	return (hdmitx21_rd_reg(hw_comm, TPI_KSV_V_IVCTX) & 0xc0) == 0x80;
+}
+
 void hdcptx1_protection_enable(struct hdmitx_hw_common *hw_comm, bool en)
 {
 	if (en) {
@@ -348,7 +353,7 @@ void hdcptx2_rpt_smng_xfer_start(struct hdmitx_hw_common *hw_comm)
 	hdmitx21_wr_reg(hw_comm, CP2TX_TX_CTRL_0_IVCTX, 0);
 }
 
-bool hdcptx2_auth_status(struct hdmitx_hw_common *hw_comm)
+bool hdcptx2_auth_done_status(struct hdmitx_hw_common *hw_comm)
 {
 	u8 hdcp2_auth_status = hdmitx21_rd_reg(hw_comm, CP2TX_AUTH_STAT_IVCTX);
 	u8 hdcp2_auth_state_status = hdmitx21_rd_reg(hw_comm, CP2TX_STATE_IVCTX);

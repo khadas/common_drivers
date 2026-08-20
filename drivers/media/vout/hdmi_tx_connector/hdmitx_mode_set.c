@@ -218,6 +218,10 @@ int set_disp_mode_debug(struct hdmitx_common *tx_comm, const char *mode, char *t
 	if (!strncmp(mode, "off", strlen("off")) ||
 		!strncmp(mode, "null", strlen("null")) ||
 		!strncmp(mode, "invalid", strlen("invalid"))) {
+		/* for mode switch test, wait hdcp22 auth done
+		 * before disable output/hdcp
+		 */
+		hdmitx_hw_cntl(tx_comm->tx_hw, HDCP22_WAIT_AUTH_DONE, NULL, NULL);
 		hdmitx_common_disable_mode(tx_comm, NULL);
 		HDMITX_INFO("%s: disable hdmi mode\n", __func__);
 		return 0;

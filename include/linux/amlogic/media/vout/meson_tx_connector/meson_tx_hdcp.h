@@ -48,6 +48,7 @@ struct hdcptx_common;
 struct hdcptx_api {
 	bool (*get_hdcptx_lstore)(struct hdcptx_common *hdcptx_comm, int hdcp_type);
 	bool (*get_hdcptx_result)(struct hdcptx_common *hdcptx_comm, int hdcp_type);
+	bool (*hdcptx_get_auth_done_sts)(struct hdcptx_common *hdcptx_comm, u8 hdcp_mode);
 	bool (*hdcptx22_topo_ctrl)(struct hdcptx_common *hdcptx_comm, int cmd, int topo_type);
 	void (*hdcptx_reset_param)(void *hdcptx_instance);
 	void (*hdcptx_enable)(void *hdcptx_instance, int hdcp_type, unsigned long delay);

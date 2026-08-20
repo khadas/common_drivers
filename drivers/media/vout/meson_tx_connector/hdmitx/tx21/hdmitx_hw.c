@@ -4818,6 +4818,7 @@ static int hdmitx21_hw_cntl_hdcp(struct hdmitx_hw_common *tx_hw, u32 cmd,
 	u8 *ksv_byte = NULL;
 	u8 *bstatus = NULL;
 	u8 *an = NULL;
+	int i = 0;
 
 	if ((cmd & CMD_TYPE_MASK) != CMD_HDCP_OFFSET) {
 		HDMITX_ERROR("%s cmd[0x%x] wrong cmd type\n", __func__, cmd);
@@ -4935,6 +4936,25 @@ static int hdmitx21_hw_cntl_hdcp(struct hdmitx_hw_common *tx_hw, u32 cmd,
 	case HDCP_LOADKEY_PRE:
 		if (hdcptx_api->hdcptx14_load_key_pre)
 			hdcptx_api->hdcptx14_load_key_pre(hdcptx_comm);
+		break;
+	case HDCP22_WAIT_AUTH_DONE:
+		/* For LG TV, its hdcp22 module may be hangup when source disable
+		 * hdcp22 during authentication, and can't recovery unless TV resume.
+		 * Mostly 1000ms is enough for hdcp22 auth finish with Receiver.
+		 * So if source side have not finished hdcp22 auth, then wait for
+		 * auth done at most 1000ms to prevent TV hdcp22 module hangup.
+		 */
+		if (hdcptx_comm->hdcp_mode == 2 &&
+			hdmitx_find_vendor_hdcp22_need_wait(tx_comm->base.edid_buf)) {
+			for (i = 0; i < 10; i++) {
+				if (hdcptx_api->hdcptx_get_auth_done_sts(hdcptx_comm,
+					hdcptx_comm->hdcp_mode))
+					break;
+				msleep_interruptible(100);
+			}
+			if (i == 10)
+				HDMITX_WARNING("hdcp22 abort before auth done!\n");
+		}
 		break;
 	default:
 		break;

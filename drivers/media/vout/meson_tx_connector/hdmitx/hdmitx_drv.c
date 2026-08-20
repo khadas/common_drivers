@@ -629,6 +629,10 @@ static void hdmitx_early_suspend(struct early_suspend *h)
 	tx_comm->qms_log_id = 0;
 	HDMITX_INFO(SYS "Early Suspend\n");
 
+	/* for suspend/shutdown without dummy_l case,
+	 * wait hdcp22 auth done before disable output/hdcp
+	 */
+	hdmitx_hw_cntl(tx_comm->tx_hw, HDCP22_WAIT_AUTH_DONE, NULL, NULL);
 	/* step2: clear ready status/disable phy/packets/hdcp HW */
 	hdmitx_common_output_disable(tx_comm,
 		true, true, true, false);
@@ -695,6 +699,8 @@ static int hdmitx_reboot_notifier(struct notifier_block *nb,
 		return -EINVAL;
 	}
 	hdmitx_common_avmute_locked(tx_comm, SET_AVMUTE, AVMUTE_PATH_HDMITX);
+	/* for reboot case, wait hdcp22 auth done before disable output/hdcp */
+	hdmitx_hw_cntl(tx_comm->tx_hw, HDCP22_WAIT_AUTH_DONE, NULL, NULL);
 	hdmitx_hw_cntl(tx_comm->tx_hw, PLATFORM_PHY_OP, (void *)&arg, NULL);
 	tx_comm->base.ready = false;
 	tx_comm->hdcptx_comm.ready = 0;

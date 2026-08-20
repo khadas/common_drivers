@@ -301,6 +301,12 @@ static int hdmitx_module_disable(enum vmode_e cur_vmod, void *data)
 {
 	struct hdmitx_common *tx_comm = (struct hdmitx_common *)data;
 
+	/* For suspend/shutdown with dummy_l case,
+	 * wait hdcp22 auth done before disable output/hdcp.
+	 * Specially, for mode switch, it will also call this api,
+	 * but hdcp22 already wait auth done when sysfs/drm disable phy
+	 */
+	hdmitx_hw_cntl(tx_comm->tx_hw, HDCP22_WAIT_AUTH_DONE, NULL, NULL);
 	hdmitx_common_disable_mode(tx_comm, NULL);
 	return 0;
 }

@@ -570,6 +570,8 @@ static ssize_t phy_store(struct device *dev,
 		/* for s5 frl mode */
 		hdmitx_hw_cntl(tx_hw, FRL_DISABLE_WORK, NULL, NULL);
 #endif
+		/* for android, forcely wait hdcp22 auth done before disable output */
+		hdmitx_hw_cntl(tx_hw, HDCP22_WAIT_AUTH_DONE, NULL, NULL);
 		tx_hw->tmds_phy_op = TMDS_PHY_DISABLE;
 		/*
 		 * It is necessary to finish disable phy during the vsync interrupt

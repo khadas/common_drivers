@@ -53,6 +53,8 @@ unsigned int atsc_t_lost_continuous_cnt = 15;
 unsigned int atsc_check_signal_time = ATSC_TIME_CHECK_SIGNAL;
 unsigned char atsc_check_rst = 1;
 unsigned char atsc_check_fsm = 3;
+unsigned int atsc_t_cfo_quality_limit = 40;
+unsigned int atsc_t_0x50_times_limit = 3;
 
 void gxtv_demod_atsc_release(struct dvb_frontend *fe)
 {
@@ -482,11 +484,17 @@ void atsc_read_status(struct dvb_frontend *fe, enum fe_status *status, unsigned 
 		ATSC_TIME_CHECK_SIGNAL;
 	check_signal_time = atsc_check_rst ? (check_signal_time * 2) : (check_signal_time * 3 / 2);
 	int tuner_strength_threshold = THRD_TUNER_STRENGTH_ATSC;
+	// ATSC lock slow add
+	int avg = 0;
+	int pow = 0;
+	unsigned int cfo_quality = 0;
+	static int read_0x50_times;
 
 	if (re_tune) {
 		lock_status = 0;
 		demod->last_status = 0;
 		peak = 0;
+		read_0x50_times = 0;
 		chk_fsm = atsc_check_fsm ? 1 : 0;
 		first_chk = atsc_check_rst;
 		demod->time_start = jiffies_to_msecs(jiffies);
@@ -565,10 +573,55 @@ void atsc_read_status(struct dvb_frontend *fe, enum fe_status *status, unsigned 
 			(demod->time_passed <= TIMEOUT_ATSC && peak)) {
 			fsm_status = 0;
 
+			/*
 			if (!peak && first_chk && demod->time_passed >= (check_signal_time / 2)) {
 				first_chk = 0;
 				atsc_rst();
 				PR_ATSC("do a reset for check @%dHz\n", c->frequency);
+			}
+			*/
+			// reset judge : CFO_quality
+			pow = atsc_read_reg_v4(ATSC_DEMOD_REG_0X88) & 0xffff;
+			avg = atsc_read_reg_v4(ATSC_DEMOD_REG_0X88)  >> 16;
+
+			if (avg == 0)
+				cfo_quality = 0;
+			else
+				cfo_quality = pow / avg;
+
+			PR_ATSC("cfo_quality : 0x%x\n", cfo_quality);
+
+			if (cfo_quality > 0 && cfo_quality < atsc_t_cfo_quality_limit &&
+				sys_sts == CR_LOCK) {
+				//RESET
+				if (demod_chip_eq(DTVDEMOD_HW_T6X)) {	//atsc reset only T6X
+					front_write_reg(0x36, 0x0);
+					front_write_reg(0x37, 0x0);
+					front_write_reg(0x36, 0x3fffffff);
+					front_write_reg(0x37, 0x3fffffff);
+				}
+				atsc_rst();
+				read_0x50_times = 0;
+
+				PR_ATSC("do a reset for cfo_quality @%dHz\n", c->frequency);
+			}
+			// reset judge : 0x50
+			if (!peak && first_chk &&
+				read_0x50_times == atsc_t_0x50_times_limit) {
+				//RESET
+				if (demod_chip_eq(DTVDEMOD_HW_T6X)) {	//atsc reset only T6X
+					front_write_reg(0x36, 0x0);
+					front_write_reg(0x37, 0x0);
+					front_write_reg(0x36, 0x3fffffff);
+					front_write_reg(0x37, 0x3fffffff);
+				}
+				atsc_rst();
+
+				PR_ATSC("do a reset for check @%dHz\n", c->frequency);
+
+				first_chk = 0;
+			} else if (!peak && first_chk) {
+				read_0x50_times++;
 			}
 		} else {
 			fsm_status = -1;

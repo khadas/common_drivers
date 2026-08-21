@@ -97,6 +97,8 @@ unsigned char testbus_test_mode;
 	DEMOD_ATTR_ADD(atsc_check_signal_time, uint)	\
 	DEMOD_ATTR_ADD(atsc_check_rst, unchar)	\
 	DEMOD_ATTR_ADD(atsc_check_fsm, unchar)	\
+	DEMOD_ATTR_ADD(atsc_t_cfo_quality_limit, uint)	\
+	DEMOD_ATTR_ADD(atsc_t_0x50_times_limit, uint)	\
 	DEMOD_ATTR_ADD(atsc_thread_enable, bool)	\
 	DEMOD_ATTR_ADD(ar_enable, bool)	\
 	DEMOD_ATTR_ADD(cci_enable, bool)	\

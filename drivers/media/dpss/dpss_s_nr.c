@@ -1313,6 +1313,7 @@ void dpss_val_user(struct dpss_ch_s *pch,
 		prm_user->dae_nr_mode = DAE_BYPS_MODE;
 		prm_user->dpe_nr_mode = DPE_NR_BYPS;
 		pch->d->state_nr_bypass = true;
+		pch->c.en_bypass = true;
 		DBG_INF("bypass nr\n");
 	} else {
 		pch->d->state_nr_bypass = false;

@@ -3601,13 +3601,20 @@ void dpss_buf_s_count_hd(bool hd, struct dpss_buf_sml_s *sml_i, struct dpss_ch_s
 	sml_i->size_dmsq =  m_cnt(1920, 1088, 4, 511, 9);
 
 	sml_i->size_tfbc =  m_cnt(128, 96, 8, 511, 9);
-	sml_i->size_grad_h =  m_cnt(3840, 1, 32, 511, 9);
-	sml_i->size_grad_v =  m_cnt(4, 2160, 32, 511, 9);
 	sml_i->size_dct_grid =  m_cnt(648, 46, 128, 511, 9);
 	sml_i->size_dct_y =  m_cnt(960, 544, 8, 511, 9);
 	sml_i->size_dct_c = sml_i->size_dct_y << 1; // x 2
-	sml_i->size_ro1 =  m_cnt(580, 1, 32, 511, 9);
-	sml_i->size_ro2 =  sml_i->size_ro1;
+	if (pch->c.en_bypass) {
+		sml_i->size_grad_h =  0;
+		sml_i->size_grad_v =  0;
+		sml_i->size_ro1 =  0;
+		sml_i->size_ro2 = 0;
+	} else {
+		sml_i->size_grad_h =  m_cnt(3840, 1, 32, 511, 9);
+		sml_i->size_grad_v =  m_cnt(4, 2160, 32, 511, 9);
+		sml_i->size_ro1 =  m_cnt(580, 1, 32, 511, 9);
+		sml_i->size_ro2 =  sml_i->size_ro1;
+	}
 
 	// frc size -----------------------------------------------------------
 	m_size = (logo_h_size * 8 + 511) / 512 * 512 / 8 * 540; // 8000;//8 bit @dongfei
@@ -4852,15 +4859,23 @@ static void dpss_buf_alloc(struct dpss_ch_s *pch)
 		//}
 
 		/*map v addr for pq ko*/
-		pch->c.vaddr_ro1 = codec_mm_vmap(b_ro1, sml_info->size_ts_ro1);
-		pch->c.vaddr_ro2 = codec_mm_vmap(b_ro2, sml_info->size_ts_ro2);
-		pch->c.vaddr_ro3 = codec_mm_vmap(b_grad_h,
-			sml_info->size_ts_grad_h);
-		pch->c.vaddr_ro4 = codec_mm_vmap(b_grad_v,
-			sml_info->size_ts_grad_v);
-		if (!pch->c.vaddr_ro1 || !pch->c.vaddr_ro2 ||
-			!pch->c.vaddr_ro3 || !pch->c.vaddr_ro4)
-			DBG_ERR("map ro vaddr fail\n");
+		if (pch->c.en_bypass || pch->d->state_nr_bypass) {
+			pch->c.vaddr_ro1 = NULL;
+			pch->c.vaddr_ro2 = NULL;
+			pch->c.vaddr_ro3 = NULL;
+			pch->c.vaddr_ro4 = NULL;
+			DBG_INF("en_bypass\n");
+		} else {
+			pch->c.vaddr_ro1 = codec_mm_vmap(b_ro1, sml_info->size_ts_ro1);
+			pch->c.vaddr_ro2 = codec_mm_vmap(b_ro2, sml_info->size_ts_ro2);
+			pch->c.vaddr_ro3 = codec_mm_vmap(b_grad_h,
+				sml_info->size_ts_grad_h);
+			pch->c.vaddr_ro4 = codec_mm_vmap(b_grad_v,
+				sml_info->size_ts_grad_v);
+			if (!pch->c.vaddr_ro1 || !pch->c.vaddr_ro2 ||
+				!pch->c.vaddr_ro3 || !pch->c.vaddr_ro4)
+				DBG_ERR("map ro vaddr fail\n");
+		}
 
 		dbg_m1("vaddr_ro1=%px, vaddr_ro2=%px,\n", pch->c.vaddr_ro1,
 			pch->c.vaddr_ro2);
@@ -5385,15 +5400,16 @@ static void dpss_buf_release(struct dpss_ch_s *pch)
 #endif
 	if (dpss_slt_mode)
 		codec_mm_unmap_phyaddr(pch->c.vaddr_ro5);
-	codec_mm_unmap_phyaddr(pch->c.vaddr_ro1);
-	pch->c.vaddr_ro1 = NULL;
-	codec_mm_unmap_phyaddr(pch->c.vaddr_ro2);
-	pch->c.vaddr_ro2 = NULL;
-	codec_mm_unmap_phyaddr(pch->c.vaddr_ro3);
-	pch->c.vaddr_ro3 = NULL;
-	codec_mm_unmap_phyaddr(pch->c.vaddr_ro4);
-	pch->c.vaddr_ro4 = NULL;
-
+	if (pch->c.vaddr_ro1) {
+		codec_mm_unmap_phyaddr(pch->c.vaddr_ro1);
+		pch->c.vaddr_ro1 = NULL;
+		codec_mm_unmap_phyaddr(pch->c.vaddr_ro2);
+		pch->c.vaddr_ro2 = NULL;
+		codec_mm_unmap_phyaddr(pch->c.vaddr_ro3);
+		pch->c.vaddr_ro3 = NULL;
+		codec_mm_unmap_phyaddr(pch->c.vaddr_ro4);
+		pch->c.vaddr_ro4 = NULL;
+	}
 	//blk = blk_o_get_locked(d_dd, j);
 	blk = pch->c.blk_sml_nr;
 	if (!blk) {

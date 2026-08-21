@@ -1311,6 +1311,9 @@ static void viuin_sig_property(struct tvin_frontend_s *fe,
 		prop->color_format = devp->parm.cfmt;
 	prop->dest_cfmt = devp->parm.dfmt;
 	prop->decimation_ratio = 0;
+	/* restore hwc keystone bit-depth saved in start_tvin_service */
+	if (devp->parm.colordepth)
+		prop->colordepth = devp->parm.colordepth;
 }
 
 static bool viu_check_frame_skip(struct tvin_frontend_s *fe, enum tvin_port_type_e port_type)

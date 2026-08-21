@@ -1331,6 +1331,7 @@ struct vdin_dev_s {
 
 	unsigned int cfg_dma_buf; /* for drm -> vdin */
 	unsigned int set_canvas_manual; /* for hwc -> vdin (keystone) */
+	struct vdin_parm_s keystone_parm; /* saved for keystone suspend resume */
 	unsigned int keystone_vframe_ready;
 	struct vf_entry *keystone_entry[VDIN_CANVAS_MAX_CNT];
 	bool pre_h_scale_en;

@@ -829,6 +829,11 @@ struct vdin_parm_s {
 	/*for reserved */
 	uintptr_t reserved;
 	bool over_pixel_clock;
+	/* for hwc keystone/loopback: restore bit depth after suspend */
+	unsigned int colordepth;
+	unsigned int wr_endian;
+	unsigned int input_swap;
+	unsigned int secure_memory_en;
 };
 
 struct fe_arg_s {

@@ -2749,6 +2749,20 @@ void vdin_self_stop_dec(struct vdin_dev_s *devp)
 		devp->flags |= VDIN_FLAG_SUSPEND_STOP;
 	vdin_stop_dec(devp);
 
+	/* keystone: close viuin and rebuild loopback path after vpp reset.*/
+	if (devp->flags & VDIN_FLAG_SUSPEND_STOP) {
+		if (devp->frontend && devp->frontend->dec_ops &&
+		    devp->frontend->dec_ops->close)
+			devp->frontend->dec_ops->close(devp->frontend,
+						       devp->port_type);
+		devp->flags &= ~VDIN_FLAG_DEC_OPENED;
+		if (devp->fmt_info_p &&
+		    devp->parm.info.fmt >= TVIN_SIG_FMT_MAX) {
+			kfree(devp->fmt_info_p);//start_tvin_service kmalloc fmt_info_p
+			devp->fmt_info_p = NULL;
+		}
+	}
+
 	/* init flag */
 	devp->flags &= ~VDIN_FLAG_DEC_STOP_ISR;
 	/* devp->flags &= ~VDIN_FLAG_FORCE_UNSTABLE; */
@@ -2955,6 +2969,11 @@ int start_tvin_service(int no, struct vdin_parm_s  *para)
 	}
 
 	mutex_lock(&devp->fe_lock);
+	if (devp->set_canvas_manual) {
+		devp->wr_endian = para->wr_endian;
+		devp->input_swap = para->input_swap;
+		devp->mem_protected = para->secure_memory_en ? 1 : 0;
+	}
 	vdin_loopback_port_adjust(devp, para);
 	devp->parm.port = para->port;
 
@@ -6503,8 +6522,6 @@ static long vdin_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 				vdin_v4l2_param.bit_dep, vdin_v4l2_param.secure_memory_en);
 		}
 		if (sel_afbce == 0 && !devp->vd1_sts_afbce) {
-			//enable only mif
-			//devp->afbce_flag = 0x0;
 			devp->vd1_sts_mif = true;
 
 			if (devp->debug.vdin_dbg_en & VDIN_DBG_VDIN1_DUAL_DISPLAY)
@@ -6586,7 +6603,10 @@ static long vdin_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 
 		param.frame_rate = vdin_v4l2_param.fps;
 		param.cfmt = TVIN_YUV422;
-		devp->prop.colordepth = vdin_v4l2_param.bit_dep;
+		param.colordepth = vdin_v4l2_param.bit_dep;
+		param.wr_endian = vdin_v4l2_param.wr_endian;
+		param.input_swap = vdin_v4l2_param.input_swap;
+		param.secure_memory_en = vdin_v4l2_param.secure_memory_en;
 		if (devp->set_canvas_manual == 1)
 			param.dfmt = vdin_v4l2_param.dst_fmt;
 		else
@@ -6615,9 +6635,7 @@ static long vdin_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		param.fmt = TVIN_SIG_FMT_MAX;
 		//devp->flags |= VDIN_FLAG_V4L2_DEBUG;
 		devp->hist_bar_enable = 1;
-		if (vdin_v4l2_param.secure_memory_en)
-			devp->mem_protected = 1;
-		devp->wr_endian = vdin_v4l2_param.wr_endian;
+		memcpy(&devp->keystone_parm, &param, sizeof(param));
 		start_tvin_service(devp->index, &param);
 		break;
 	}
@@ -6686,6 +6704,7 @@ static long vdin_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			       sizeof(struct vf_entry *) * VDIN_CANVAS_MAX_CNT);
 			devp->set_canvas_manual = 0;
 			devp->hv_reverse_en = 0;
+			memset(&devp->keystone_parm, 0, sizeof(devp->keystone_parm));
 		}
 		if (vd1_need_free)
 			vdin_sub_mif_mem_free(devp);
@@ -8839,7 +8858,7 @@ static int vdin_drv_resume(struct platform_device *pdev)
 	vdin_dmc_ctrl(devp, true);
 
 	if (devp->flags & VDIN_FLAG_SUSPEND_STOP) {
-		vdin_self_start_dec(devp);
+		start_tvin_service(devp->index, &devp->keystone_parm);
 		devp->flags &= (~VDIN_FLAG_SUSPEND_STOP);
 	}
 	if (devp->index && devp->set_canvas_manual == 1 &&

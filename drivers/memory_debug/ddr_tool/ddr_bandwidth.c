@@ -24,6 +24,7 @@
 #include <linux/ctype.h>
 #include <linux/sort.h>
 #include <linux/clk.h>
+#include <linux/atomic.h>
 
 #include <base.h>
 #include <linux/amlogic/gki_module.h>
@@ -2611,7 +2612,7 @@ static void dmc_bus_data_init(int dmc)
 		aml_db->dmc_bus[dmc].bus[i].num = k;
 		aml_db->dmc_bus[dmc].bus[i].device = dd + (l - k);
 		if (vpu)
-			mutex_init(&aml_db->dmc_bus[dmc].bus[i].side_band.lock);
+			spin_lock_init(&aml_db->dmc_bus[dmc].bus[i].side_band.lock);
 	}
 }
 
@@ -3047,6 +3048,7 @@ static int set_side_band(struct ddr_bandwidth *aml_db, unsigned char dmc,
 	int ret;
 	int bus_index;
 	int i, j;
+	unsigned long flags;
 
 	if (!((1 << dmc) & aml_db->async_dmc_num) && !(dmc == 0 && aml_db->async_dmc_num == 0)) {
 		pr_err("Invalid dmc: %d\n", dmc);
@@ -3067,12 +3069,12 @@ static int set_side_band(struct ddr_bandwidth *aml_db, unsigned char dmc,
 	bus_index = i;
 
 	if (block_num == 1 && block_bus[0] == (unsigned char)-1) {
-		mutex_lock(&aml_db->dmc_bus[dmc].bus[i].side_band.lock);
+		spin_lock_irqsave(&aml_db->dmc_bus[dmc].bus[i].side_band.lock, flags);
 		aml_db->dmc_bus[dmc].bus[i].side_band.flags = 0;
 		aml_db->dmc_bus[dmc].bus[i].side_band.rw = 0;
 		aml_db->dmc_bus[dmc].bus[i].side_band.block_num = 0;
 		ret = aml_db->ops->side_band(aml_db, dmc, i);
-		mutex_unlock(&aml_db->dmc_bus[dmc].bus[i].side_band.lock);
+		spin_unlock_irqrestore(&aml_db->dmc_bus[dmc].bus[i].side_band.lock, flags);
 	} else {
 		if (rw == 0) {
 			pr_err("Invalid rw = 0\n");
@@ -3091,7 +3093,7 @@ static int set_side_band(struct ddr_bandwidth *aml_db, unsigned char dmc,
 		}
 		i = bus_index;
 
-		mutex_lock(&aml_db->dmc_bus[dmc].bus[i].side_band.lock);
+		spin_lock_irqsave(&aml_db->dmc_bus[dmc].bus[i].side_band.lock, flags);
 		aml_db->dmc_bus[dmc].bus[i].side_band.flags = 1;
 		aml_db->dmc_bus[dmc].bus[i].side_band.rw = rw;
 		memcpy(aml_db->dmc_bus[dmc].bus[i].side_band.block_bus, block_bus, block_num);
@@ -3099,7 +3101,7 @@ static int set_side_band(struct ddr_bandwidth *aml_db, unsigned char dmc,
 		sort(aml_db->dmc_bus[dmc].bus[i].side_band.block_bus, block_num,
 		     sizeof(unsigned char), compare_uchar, NULL);
 		ret = aml_db->ops->side_band(aml_db, dmc, i);
-		mutex_unlock(&aml_db->dmc_bus[dmc].bus[i].side_band.lock);
+		spin_unlock_irqrestore(&aml_db->dmc_bus[dmc].bus[i].side_band.lock, flags);
 	}
 
 	return ret;
@@ -3149,6 +3151,7 @@ static ssize_t side_band_display(struct ddr_bandwidth *aml_db, char *buf)
 {
 	ssize_t len = 0;
 	int i, j, k, l;
+	unsigned long flags;
 
 	if (!aml_db || !buf)
 		return 0;
@@ -3160,7 +3163,7 @@ static ssize_t side_band_display(struct ddr_bandwidth *aml_db, char *buf)
 		for (j = 0; j < aml_db->dmc_bus[i].num; j++) {
 			if (!aml_db->dmc_bus[i].bus[j].vpu)
 				continue;
-			mutex_lock(&aml_db->dmc_bus[i].bus[j].side_band.lock);
+			spin_lock_irqsave(&aml_db->dmc_bus[i].bus[j].side_band.lock, flags);
 			if (aml_db->dmc_bus[i].bus[j].side_band.flags) {
 				len += sprintf(buf + len, "[%d] %d:", k, j);
 				if (aml_db->dmc_bus[i].bus[j].side_band.rw & 1)
@@ -3178,7 +3181,7 @@ static ssize_t side_band_display(struct ddr_bandwidth *aml_db, char *buf)
 					       aml_db->dmc_bus[i].bus[j].side_band.block_bus[l]);
 				k++;
 			}
-			mutex_unlock(&aml_db->dmc_bus[i].bus[j].side_band.lock);
+			spin_unlock_irqrestore(&aml_db->dmc_bus[i].bus[j].side_band.lock, flags);
 		}
 	}
 
@@ -3216,8 +3219,8 @@ static const struct file_operations side_band_fops = {
 	.llseek = default_llseek,
 };
 
-static unsigned long long side_band_enable_count;
-static unsigned long long side_band_disable_count;
+static atomic64_t side_band_enable_count;
+static atomic64_t side_band_disable_count;
 int enable_side_band(struct dmc_side_band *sb)
 {
 	int len = 0, ret;
@@ -3226,11 +3229,12 @@ int enable_side_band(struct dmc_side_band *sb)
 
 	ret = set_side_band(aml_db, sb->dmc, sb->bus, sb->rw, sb->block_bus, sb->block_num);
 
-	side_band_enable_count++;
+	atomic64_inc(&side_band_enable_count);
 	if (printk_timed_ratelimit(&warn_time, 10000)) {
 		len = side_band_display(aml_db, buf);
 		pr_info("side band enable count %llu, disable count %llu current status:\n %s\n",
-			side_band_enable_count, side_band_disable_count, buf);
+			(unsigned long long)atomic64_read(&side_band_enable_count),
+			(unsigned long long)atomic64_read(&side_band_disable_count), buf);
 	}
 	return ret;
 }
@@ -3240,7 +3244,7 @@ int disable_side_band(unsigned char dmc, unsigned char bus)
 {
 	unsigned char block_bus = -1;
 
-	side_band_disable_count++;
+	atomic64_inc(&side_band_disable_count);
 	return set_side_band(aml_db, dmc, bus, 0, &block_bus, 1);
 }
 EXPORT_SYMBOL(disable_side_band);
@@ -3254,12 +3258,13 @@ EXPORT_SYMBOL(get_vpu_bus_num);
 int get_side_band(struct dmc_side_band *sb, unsigned char num)
 {
 	int i, j, k;
+	unsigned long flags;
 
 	for (i = 0, k = 0;
 	     ((1 << i) & aml_db->async_dmc_num) || (i == 0 && aml_db->async_dmc_num == 0);
 	     i++) {
 		for (j = 0; j < aml_db->dmc_bus[i].num && k < num; j++) {
-			mutex_lock(&aml_db->dmc_bus[i].bus[j].side_band.lock);
+			spin_lock_irqsave(&aml_db->dmc_bus[i].bus[j].side_band.lock, flags);
 			if (aml_db->dmc_bus[i].bus[j].side_band.flags) {
 				sb->dmc = i;
 				sb->bus = j;
@@ -3270,7 +3275,7 @@ int get_side_band(struct dmc_side_band *sb, unsigned char num)
 				       sb->block_num);
 				k++;
 			}
-			mutex_unlock(&aml_db->dmc_bus[i].bus[j].side_band.lock);
+			spin_unlock_irqrestore(&aml_db->dmc_bus[i].bus[j].side_band.lock, flags);
 		}
 	}
 	return k;

@@ -73,10 +73,11 @@ int get_source_type(struct vframe_s *vf)
 
 	interlace_mode = vf->type & VIDTYPE_TYPEMASK;
 	if (vf->source_type == VFRAME_SOURCE_TYPE_HDMI ||
-	    vf->source_type == VFRAME_SOURCE_TYPE_CVBS) {
+		vf->source_type == VFRAME_SOURCE_TYPE_CVBS ||
+		vf->source_type == VFRAME_SOURCE_TYPE_TUNER) {
 		if ((vf->bitdepth & BITDEPTH_Y10) &&
-		    (!(vf->type & VIDTYPE_COMPRESS)) &&
-		    (get_cpu_type() >= MESON_CPU_MAJOR_ID_TXL))
+			(!(vf->type & VIDTYPE_COMPRESS)) &&
+			(get_cpu_type() >= MESON_CPU_MAJOR_ID_TXL))
 			ret = VDIN_10BIT_NORMAL;
 		else if ((vf->type & VIDTYPE_COMPRESS) &&
 			(vf->bitdepth_dw & BITDEPTH_Y10))
@@ -85,16 +86,20 @@ int get_source_type(struct vframe_s *vf)
 			ret = VDIN_8BIT_NORMAL;
 	} else {
 		if ((vf->bitdepth & BITDEPTH_Y10) &&
-		    (!(vf->type & VIDTYPE_COMPRESS)) &&
-		    (get_cpu_type() >= MESON_CPU_MAJOR_ID_TXL)) {
-			if (interlace_mode == VIDTYPE_INTERLACE_TOP)
+			(!(vf->type & VIDTYPE_COMPRESS)) &&
+			(get_cpu_type() >= MESON_CPU_MAJOR_ID_TXL)) {
+			if (vf->type & VIDTYPE_VIU_FIELD)
+				ret = DECODER_10BIT_NORMAL;
+			else if (interlace_mode == VIDTYPE_INTERLACE_TOP)
 				ret = DECODER_10BIT_TOP;
 			else if (interlace_mode == VIDTYPE_INTERLACE_BOTTOM)
 				ret = DECODER_10BIT_BOTTOM;
 			else
 				ret = DECODER_10BIT_NORMAL;
 		} else {
-			if (interlace_mode == VIDTYPE_INTERLACE_TOP)
+			if (vf->type & VIDTYPE_VIU_FIELD)
+				ret = DECODER_8BIT_NORMAL;
+			else if (interlace_mode == VIDTYPE_INTERLACE_TOP)
 				ret = DECODER_8BIT_TOP;
 			else if (interlace_mode == VIDTYPE_INTERLACE_BOTTOM)
 				ret = DECODER_8BIT_BOTTOM;

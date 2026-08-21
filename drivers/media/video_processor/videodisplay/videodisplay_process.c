@@ -4681,6 +4681,15 @@ static struct vframe_s *vd_vf_peek(void *op_arg)
 						"need disp, vsync_index =%d, vsync_count=%d\n",
 						vsync_index, vsync_count[dev->index]);
 					expired = true;
+				} else if (expired_tmp && dev->pattern_detected != PATTERN_11) {
+					if (dev->last_hold_index + 1 == vf->frame_index)
+						dev->continue_hold_count++;
+					else if (dev->last_hold_index != vf->frame_index)
+						dev->continue_hold_count = 1;
+					vd_print(dev->index, PRINT_PATTERN,
+						"patten: hold, frame_index =%d, continue_count=%d\n",
+						vf->frame_index, dev->continue_hold_count);
+					dev->last_hold_index = vf->frame_index;
 				}
 
 				/*hold count, 0->1*/

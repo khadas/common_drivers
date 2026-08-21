@@ -7,6 +7,7 @@
 #define __AML_DDR_BANDWIDTH_H__
 
 #define KERNEL_ATRACE_TAG KERNEL_ATRACE_TAG_DDR_BW
+#include <linux/spinlock.h>
 #include <trace/events/meson_atrace.h>
 
 #ifdef ARM
@@ -294,7 +295,7 @@ struct side_band {
 	unsigned char rw;
 	unsigned char block_num;
 	unsigned char block_bus[32];
-	struct mutex lock;			// protect the data of this structure
+	spinlock_t lock;			// protect the data of this structure
 };
 
 struct bus_devices {

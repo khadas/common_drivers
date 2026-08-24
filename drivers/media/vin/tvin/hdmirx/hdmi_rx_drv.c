@@ -76,6 +76,8 @@
 #include "hdmi_rx_repeater.h"
 #include "hdmi_rx_hw_t3x.h"
 #include "hdmi_rx_hw_t5m.h"
+#include "hdmi_rx_hw_a9.h"
+
 /*------------------------extern function------------------------------*/
 static int aml_hdcp22_pm_notify(struct notifier_block *nb,
 				unsigned long event, void *dummy);
@@ -4203,6 +4205,18 @@ static int rx_vrr_notify_handler(struct notifier_block *nb,
 }
 #endif
 
+static void hdmirx_hw_restore(void)
+{
+	int pin_mux;
+
+	if (hdmi_ee_support_powerdown_restore()) {
+		hdmirx_hw_probe();
+		pin_mux = hdmirx_rd_pad_ctrl(PADCTRL_PIN_MUX_REGB_A9);
+		pin_mux |= 0x1111;
+		hdmirx_wr_pad_ctrl(PADCTRL_PIN_MUX_REGB_A9, pin_mux);
+	}
+}
+
 #ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
 static void hdmirx_early_suspend(struct early_suspend *h)
 {
@@ -4284,6 +4298,7 @@ static void hdmirx_late_resume(struct early_suspend *h)
 	}
 	rx_add_timer(rx_info.hdmirx_dev);
 	rx_emp_hw_enable(true);
+	hdmirx_hw_restore();
 	rx_pr("hdmirx_late_resume - ok\n");
 };
 
@@ -5359,6 +5374,7 @@ static int hdmirx_resume(struct platform_device *pdev)
 			EV_KEY, KEY_POWER, 0);
 		input_sync(hdevp->hdmirx_input_dev);
 	}
+	hdmirx_hw_restore();
 	rx_info.suspend_flag = false;
 	wake_up_interruptible(&tx_wait_queue);
 	return 0;

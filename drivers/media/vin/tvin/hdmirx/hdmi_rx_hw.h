@@ -3821,9 +3821,11 @@ bool hdmi_rx_is_fifo_unnormal(u8 port);
 void hdmi_rx_frl_pix_chg(u8 port);
 u32 hdmirx_rd_ee_vol(u32 addr);
 void hdmirx_wr_ee_vol(u32 addr, u32 data);
+u32 hdmirx_rd_pad_ctrl(u32 addr);
+void hdmirx_wr_pad_ctrl(u32 addr, u32 data);
 void rx_vpu_handler(struct work_struct *work);
 void hdmirx_edid_intr_cfg(void);
 int hdmi_rx_ch_lock(u8 port);
 void hdmi_rx_clr_frl_rate(u8 port);
-
+bool hdmi_ee_support_powerdown_restore(void);
 #endif

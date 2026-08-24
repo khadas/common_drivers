@@ -96,6 +96,9 @@
 #define ANACTRL_VDAC_CTRL0_A9	(0x01b0  << 2)
 #define ANACTRL_VDAC_CTRL1_A9	(0x01b1  << 2)
 
+//pad ctrl
+#define PADCTRL_PIN_MUX_REGB_A9 0x2c
+
 extern int tapx_value;
 extern int agc_enable;
 extern u32 afe_value;

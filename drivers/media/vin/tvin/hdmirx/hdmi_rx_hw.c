@@ -635,10 +635,8 @@ u32 hdmirx_rd_ee_vol(u32 addr)
 	int data;
 
 	spin_lock_irqsave(&reg_rw_lock, flags);
-	spin_lock_irqsave(&reg_rw_lock, flags);
-		data = rd_reg(MAP_ADDR_MODULE_EE_VOLTAGE,
-			      addr + rx_reg_maps[MAP_ADDR_MODULE_EE_VOLTAGE].phy_addr);
-		spin_unlock_irqrestore(&reg_rw_lock, flags);
+	data = rd_reg(MAP_ADDR_MODULE_EE_VOLTAGE,
+		addr + rx_reg_maps[MAP_ADDR_MODULE_EE_VOLTAGE].phy_addr);
 	spin_unlock_irqrestore(&reg_rw_lock, flags);
 	return data;
 }
@@ -650,6 +648,32 @@ void hdmirx_wr_ee_vol(u32 addr, u32 data)
 	spin_lock_irqsave(&reg_rw_lock, flags);
 	wr_reg(MAP_ADDR_MODULE_EE_VOLTAGE,
 	       addr + rx_reg_maps[MAP_ADDR_MODULE_EE_VOLTAGE].phy_addr, data);
+	spin_unlock_irqrestore(&reg_rw_lock, flags);
+}
+
+u32 hdmirx_rd_pad_ctrl(u32 addr)
+{
+	ulong flags;
+	int data;
+
+	if (rx_info.chip_id != CHIP_ID_A9)
+		return 0;
+	spin_lock_irqsave(&reg_rw_lock, flags);
+	data = rd_reg(MAP_ADDR_MODULE_PAD_CTRL,
+		addr + rx_reg_maps[MAP_ADDR_MODULE_PAD_CTRL].phy_addr);
+	spin_unlock_irqrestore(&reg_rw_lock, flags);
+	return data;
+}
+
+void hdmirx_wr_pad_ctrl(u32 addr, u32 data)
+{
+	ulong flags;
+
+	if (rx_info.chip_id != CHIP_ID_A9)
+		return;
+	spin_lock_irqsave(&reg_rw_lock, flags);
+	wr_reg(MAP_ADDR_MODULE_PAD_CTRL,
+	       addr + rx_reg_maps[MAP_ADDR_MODULE_PAD_CTRL].phy_addr, data);
 	spin_unlock_irqrestore(&reg_rw_lock, flags);
 }
 
@@ -9305,5 +9329,14 @@ void hdmi_rx_clr_frl_rate(u8 port)
 {
 	if (hdmirx_rd_cor(SCDCS_CONFIG1_SCDC_IVCRX, port) & 0xf)
 		hdmirx_wr_cor(SCDCS_CONFIG1_SCDC_IVCRX, 0, port);
+}
+
+bool hdmi_ee_support_powerdown_restore(void)
+{
+	struct arm_smccc_res res;
+
+	arm_smccc_smc(0x82000079, 0x1003, 0, 0, 0, 0, 0, 0, &res);
+
+	return res.a0 ? 0 : res.a1;
 }
 

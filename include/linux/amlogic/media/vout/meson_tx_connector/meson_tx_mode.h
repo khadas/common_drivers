@@ -259,18 +259,23 @@ struct tx_timing {
 	unsigned int v_freq; /* in 0.001 Hz */
 	unsigned int pixel_freq; /* Unit: 1000 */
 
-	unsigned short h_total;
-	unsigned short h_blank;
-	unsigned short h_front;
-	unsigned short h_sync;
-	unsigned short h_back;
-	unsigned short h_active;
-	unsigned short v_total;
-	unsigned short v_blank;
-	unsigned short v_front;
-	unsigned short v_sync;
-	unsigned short v_back;
-	unsigned short v_active;
+	/*
+	 * Refer to the VESA DisplayID Standard Version 2.1a,
+	 * Table 4-21: Type IX Formula-based Timing Descriptor
+	 * the maximum number of Active Image Pixels is 65536
+	 */
+	unsigned int h_total;
+	unsigned int h_blank;
+	unsigned int h_front;
+	unsigned int h_sync;
+	unsigned int h_back;
+	unsigned int h_active;
+	unsigned int v_total;
+	unsigned int v_blank;
+	unsigned int v_front;
+	unsigned int v_sync;
+	unsigned int v_back;
+	unsigned int v_active;
 	unsigned short v_sync_ln;
 
 	unsigned short h_pol; /*hsync_polarity*/

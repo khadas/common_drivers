@@ -2977,7 +2977,7 @@ static int displayid_detailed_type_1_and_7(struct displayid_detailed_timings_1_a
 	int len = 0;
 
 	if (!timings || !t)
-		return -1;
+		return -EINVAL;
 
 	pixel_clock = (timings->pixel_clock[0] |
 				(timings->pixel_clock[1] << 8) |
@@ -3133,7 +3133,7 @@ static int displayid_detailed_type_2(struct displayid_detailed_timings_2 *timing
 	int len = 0;
 
 	if (!timings || !t)
-		return -1;
+		return -EINVAL;
 
 	pixel_clock = (timings->pixel_clock[0] |
 				(timings->pixel_clock[1] << 8) |
@@ -3197,7 +3197,557 @@ static int displayid_detailed_type_2(struct displayid_detailed_timings_2 *timing
 	return 0;
 }
 
-/* allocate memory for timing dynamically during parse displayID,
+#define HV_FACTOR			        1000
+/* 1) top/bottom margin size (% of height) - default: 1.8, */
+#define	CVT_MARGIN_PERCENTAGE		18
+/* 2) character cell horizontal granularity (pixels) - default 8 */
+#define	CVT_H_GRANULARITY		    8
+/* 3) Minimum vertical porch (lines) - default 3 */
+#define	CVT_MIN_V_PORCH			    3
+/* 4) Minimum number of vertical back porch lines - default 6 */
+#define	CVT_MIN_V_BPORCH		    6
+/* Pixel Clock step (kHz) */
+#define CVT_CLOCK_STEP			    250
+
+/*
+ * 4) Minimum time of vertical sync + back porch interval (µs)
+ * default 550.0
+ */
+#define CVT_MIN_VSYNC_BP	        550
+/* 3) Nominal HSync width (% of line period) - default 8 */
+#define CVT_HSYNC_PERCENTAGE	    8
+
+/* 5) Definition of Horizontal blanking time limitation */
+/* Gradient (%/kHz) - default 600 */
+#define CVT_M_FACTOR	            600
+/* Offset (%) - default 40 */
+#define CVT_C_FACTOR	            40
+/* Blanking time scaling factor - default 128 */
+#define CVT_K_FACTOR	            128
+/* Scaling factor weighting - default 20 */
+#define CVT_J_FACTOR	            20
+#define CVT_M_PRIME	(CVT_M_FACTOR * CVT_K_FACTOR / 256)
+#define CVT_C_PRIME	((CVT_C_FACTOR - CVT_J_FACTOR) * CVT_K_FACTOR / 256 + CVT_J_FACTOR)
+
+/* Minimum vertical blanking interval time (µs)- default 460 */
+#define CVT_RB_MIN_VBLANK	        460
+/* Fixed number of clocks for horizontal sync */
+#define CVT_RB_H_SYNC		        32
+/* Fixed number of clocks for horizontal blanking */
+#define CVT_RB_H_BLANK              160
+/* Fixed number of lines for vertical front porch - default 3 */
+#define CVT_RB_VFPORCH              3
+
+/*
+ * meson_tx_cvt_mode -create a tx_timing based on the CVT algorithm
+ * @timing: mode timing
+ * @hdisplay: hdisplay size
+ * @vdisplay: vdisplay size
+ * @vrefresh: vrefresh rate
+ * @reduced: whether to use reduced blanking
+ * @interlaced: whether to compute an interlaced mode
+ * @margins: whether to add margins (borders)
+ *
+ * This function is called to generate the modeline based on CVT algorithm
+ * according to the hdisplay, vdisplay, vrefresh.
+ * It is based from the VESA(TM) Coordinated Video Timing Generator by
+ * Graham Loveridge April 9, 2003 available at
+ * http://www.elo.utfsm.cl/~elo212/docs/CVTd6r1.xls
+ *
+ * And it is copied from xf86CVTmode in xserver/hw/xfree86/modes/xf86cvt.c.
+ * What I have done is to translate it by using integer calculation.
+ */
+static int meson_tx_cvt_mode(struct tx_timing *timing, int hdisplay, int vdisplay, int vrefresh,
+						bool reduced, bool interlaced, bool margins)
+{
+	unsigned int vfieldrate, hperiod;
+	int hdisplay_rnd, hmargin, vdisplay_rnd, vmargin, vsync;
+	int interlace;
+	int hsync_start, hsync_end;
+	u64 tmp;
+	/* simplify the GTF calculation */
+	int tmp1, tmp2;
+	unsigned int hblank_percentage;
+	int vsyncandback_porch, __maybe_unused vback_porch, hblank;
+	int vbilines;
+
+	if (!hdisplay || !vdisplay || !timing)
+		return -EINVAL;
+
+	/* the CVT default refresh rate is 60Hz */
+	if (!vrefresh)
+		vrefresh = 60;
+
+	/* the required field fresh rate */
+	if (interlaced)
+		vfieldrate = vrefresh * 2;
+	else
+		vfieldrate = vrefresh;
+
+	/* horizontal pixels */
+	hdisplay_rnd = hdisplay - (hdisplay % CVT_H_GRANULARITY);
+
+	/* determine the left&right borders */
+	hmargin = 0;
+	if (margins) {
+		hmargin = hdisplay_rnd * CVT_MARGIN_PERCENTAGE / 1000;
+		hmargin -= hmargin % CVT_H_GRANULARITY;
+	}
+	/* find the total active pixels */
+	timing->h_active = hdisplay_rnd + 2 * hmargin;
+	/* find the number of lines per field */
+	if (interlaced)
+		vdisplay_rnd = vdisplay / 2;
+	else
+		vdisplay_rnd = vdisplay;
+
+	/* find the top & bottom borders */
+	vmargin = 0;
+	if (margins)
+		vmargin = vdisplay_rnd * CVT_MARGIN_PERCENTAGE / 1000;
+
+	timing->v_active = vdisplay + 2 * vmargin;
+
+	/* Interlaced */
+	if (interlaced) {
+		timing->pi_mode = 0;
+		interlace = 1;
+	} else {
+		interlace = 0;
+		timing->pi_mode = 1;
+	}
+
+	/* Determine VSync Width from aspect ratio */
+	if (!(vdisplay % 3) && ((vdisplay * 4 / 3) == hdisplay))
+		vsync = 4;
+	else if (!(vdisplay % 9) && ((vdisplay * 16 / 9) == hdisplay))
+		vsync = 5;
+	else if (!(vdisplay % 10) && ((vdisplay * 16 / 10) == hdisplay))
+		vsync = 6;
+	else if (!(vdisplay % 4) && ((vdisplay * 5 / 4) == hdisplay))
+		vsync = 7;
+	else if (!(vdisplay % 9) && ((vdisplay * 15 / 9) == hdisplay))
+		vsync = 7;
+	else /* custom */
+		vsync = 10;
+
+	if (!reduced) {
+		/* estimated the horizontal period */
+		tmp1 = HV_FACTOR * 1000000  -
+				CVT_MIN_VSYNC_BP * HV_FACTOR * vfieldrate;
+		tmp2 = (vdisplay_rnd + 2 * vmargin + CVT_MIN_V_PORCH) * 2 +
+				interlace;
+		hperiod = tmp1 * 2 / (tmp2 * vfieldrate);
+		if (!hperiod)
+			return -EINVAL;
+
+		tmp1 = CVT_MIN_VSYNC_BP * HV_FACTOR / hperiod + 1;
+		/* 9. Find number of lines in sync + backporch */
+		if (tmp1 < (vsync + CVT_MIN_V_PORCH))
+			vsyncandback_porch = vsync + CVT_MIN_V_PORCH;
+		else
+			vsyncandback_porch = tmp1;
+		/* 10. Find number of lines in back porch */
+		vback_porch = vsyncandback_porch - vsync;
+		timing->v_total = vdisplay_rnd + 2 * vmargin +
+				vsyncandback_porch + CVT_MIN_V_PORCH;
+		/* 12. Find ideal blanking duty cycle from formula */
+		hblank_percentage = CVT_C_PRIME * HV_FACTOR - CVT_M_PRIME *
+			hperiod / 1000;
+		/* 13. Blanking time
+		 * clamp the ideal blanking duty cycle to at least 20%,
+		 * the CVT default minimum duty cycle
+		 */
+		if (hblank_percentage < 20 * HV_FACTOR)
+			hblank_percentage = 20 * HV_FACTOR;
+		hblank = timing->h_active * hblank_percentage /
+			 (100 * HV_FACTOR - hblank_percentage);
+		hblank -= hblank % (2 * CVT_H_GRANULARITY);
+		/* 14. find the total pixels per line */
+		timing->h_total = timing->h_active + hblank;
+
+		hsync_end = timing->h_active + hblank / 2;
+		hsync_start = hsync_end -
+			(timing->h_total * CVT_HSYNC_PERCENTAGE) / 100;
+		hsync_start = ALIGN(hsync_start, CVT_H_GRANULARITY);
+		timing->h_front = hsync_start - timing->h_active;
+		timing->h_sync = hsync_end - hsync_start;
+		timing->h_blank = timing->h_total - timing->h_active;
+		timing->h_back = timing->h_blank - timing->h_front - timing->h_sync;
+		/* fill the Vsync values */
+		timing->v_front = CVT_MIN_V_PORCH;
+		timing->v_sync = vsync;
+		timing->v_blank = timing->v_total - timing->v_active;
+		timing->v_back = timing->v_blank - timing->v_front - timing->v_sync;
+	} else {
+		/* Reduced blanking */
+		/* 8. Estimate Horizontal period. */
+		tmp1 = HV_FACTOR * 1000000 -
+			CVT_RB_MIN_VBLANK * HV_FACTOR * vfieldrate;
+		tmp2 = vdisplay_rnd + 2 * vmargin;
+		hperiod = tmp1 / (tmp2 * vfieldrate);
+		if (!hperiod)
+			return -EINVAL;
+		/* 9. Find number of lines in vertical blanking */
+		vbilines = CVT_RB_MIN_VBLANK * HV_FACTOR / hperiod + 1;
+		/* 10. Check if vertical blanking is sufficient */
+		if (vbilines < (CVT_RB_VFPORCH + vsync + CVT_MIN_V_BPORCH))
+			vbilines = CVT_RB_VFPORCH + vsync + CVT_MIN_V_BPORCH;
+		/* 11. Find total number of lines in vertical field */
+		timing->v_total = vdisplay_rnd + 2 * vmargin + vbilines;
+		/* 12. Find total number of pixels in a line */
+		timing->h_total = timing->h_active + CVT_RB_H_BLANK;
+		/* Fill in HSync values */
+		hsync_end = timing->h_active + CVT_RB_H_BLANK / 2;
+		hsync_start = hsync_end - CVT_RB_H_SYNC;
+		timing->h_front = hsync_start - timing->h_active;
+		timing->h_sync = hsync_end - hsync_start;
+		timing->h_blank = timing->h_total - timing->h_active;
+		timing->h_back = timing->h_blank - timing->h_front - timing->h_sync;
+
+		/* Fill in VSync values */
+		timing->v_front = CVT_RB_VFPORCH;
+		timing->v_sync = vsync;
+		timing->v_blank = timing->v_total - timing->v_active;
+		timing->v_back = timing->v_blank - timing->v_front - timing->v_sync;
+	}
+	/* 15/13. Find pixel clock frequency (kHz for xf86) */
+	/* perform intermediate calcs in u64 */
+	tmp = timing->h_total;
+	tmp *= HV_FACTOR * 1000;
+	timing->pixel_freq = div_u64(tmp, hperiod);
+	timing->pixel_freq -= timing->pixel_freq % CVT_CLOCK_STEP;
+	/* 18/16. Find actual vertical frame frequency */
+	/* ignore - just set the mode flag for interlaced */
+	if (interlaced)
+		timing->v_total *= 2;
+
+	/* Fill the mode line name */
+	timing->v_freq = meson_tx_get_timing_vrefresh(timing);
+
+	/*
+	 * add name for timing:
+	 * assume the timings in DATA_BLOCK_TYPE_1_DETAILED_TIMING
+	 * and DATA_BLOCK_2_TYPE_7_DETAILED_TIMING blocks in displayID
+	 * are VESA timings, add suffix 'V' in the end of mode name;
+	 * and assume all the CEA timings are included in CTA extension data
+	 * blocks(128bytes) or CTA video data blocks(VDB/Y420 VDB...).
+	 */
+	timing->name = kzalloc(32, GFP_KERNEL);
+	if (timing->name) {
+		snprintf((char *)timing->name, 32,  "%dx%d%s%lluhzV",
+			timing->h_active, timing->v_active, timing->pi_mode ? "p" : "i",
+			DIV_ROUND_CLOSEST_ULL(timing->v_freq, 1000));
+	} else {
+		pr_err("DisplayID detailed timing 9 alloc name mem failed\n");
+		return -ENOMEM;
+	}
+
+	/*
+	 * refer to VESA Coordinated Video Timings Standard Version 1.2
+	 * Table 3-1: Sync Polarities
+	 * CVT Standard CRT Timing
+	 *   Horizontal Sync: Negative
+	 *   Vertical Sync: Positive
+	 *
+	 * CVT Reduced Blanking Timing
+	 *   Horizontal Sync: Positive
+	 *   Vertical Sync: Negative
+	 */
+	if (reduced) {
+		timing->h_pol = 1;
+		timing->v_pol = 0;
+	} else {
+		timing->h_pol = 0;
+		timing->v_pol = 1;
+	}
+
+	return 0;
+}
+
+/*
+ * Vertical timing constants.
+ *
+ * RBv2 minimum vertical front porch is one line.
+ * Vertical sync is eight lines.
+ * Minimum vertical back porch is six lines.
+ * Minimum vertical blanking duration is 460 us.
+ */
+#define CVT_RB2_MIN_VBLANK_US	    460
+#define CVT_RB2_MIN_V_FRONT_PORCH	1
+#define CVT_RB2_V_SYNC              8
+#define CVT_RB2_MIN_V_BACK_PORCH	6
+
+static u32 meson_tx_cvt_rb2_vblank(u32 vdisplay, u32 vrefresh)
+{
+	u64 numerator;
+	u64 denominator;
+	u64 vblank;
+	u32 min_vblank;
+
+	/*
+	 * CVT-RBv2 requires the vertical blanking duration to be
+	 * strictly greater than 460 us.
+	 *
+	 * Spec form:
+	 *
+	 * h_period_est =
+	 *   ((1000000 / vrefresh) - 460) / vdisplay;
+	 *
+	 * vblank =
+	 *   floor(460 / h_period_est) + 1;
+	 *
+	 * Integer-equivalent form:
+	 *
+	 * vblank =
+	 *   floor(460 * vdisplay * vrefresh /
+	 *         (1000000 - 460 * vrefresh)) + 1;
+	 */
+
+	if (!vdisplay || !vrefresh)
+		return 0;
+
+	/*
+	 * The denominator must be positive.
+	 * This corresponds to a frame period greater than 460 us.
+	 */
+	if ((u64)CVT_RB2_MIN_VBLANK_US * vrefresh >= 1000000ULL)
+		return 0;
+
+	numerator = (u64)CVT_RB2_MIN_VBLANK_US * vdisplay * vrefresh;
+
+	denominator = 1000000ULL - (u64)CVT_RB2_MIN_VBLANK_US * vrefresh;
+
+	vblank = div_u64(numerator, denominator) + 1;
+
+	/*
+	 * RBv2 minimum vertical timing:
+	 *
+	 * VFP   >= 1 line
+	 * VSYNC  = 8 lines
+	 * VBP    = 6 lines
+	 */
+	min_vblank = CVT_RB2_MIN_V_FRONT_PORCH +
+			CVT_RB2_V_SYNC + CVT_RB2_MIN_V_BACK_PORCH;
+
+	vblank = max_t(u64, vblank, min_vblank);
+
+	if (vblank > U32_MAX)
+		return 0;
+
+	return (u32)vblank;
+}
+
+static u32 meson_tx_cvt_rb2_pixel_clock_khz(u32 htotal, u32 vtotal, u32 vrefresh)
+{
+	u64 ideal_clock_hz;
+
+	if (!htotal || !vtotal || !vrefresh)
+		return 0;
+
+	/*
+	 * Ideal pixel clock:
+	 *
+	 *   ideal_clock_hz =
+	 *       htotal * vtotal * refresh_hz
+	 *
+	 * CVT-RBv2 clock step:
+	 *
+	 *   0.001 MHz = 1 kHz
+	 *
+	 * drm_display_mode::clock is expressed in kHz.
+	 * Integer division by 1000 converts Hz to kHz and
+	 * truncates the result down to the required 1 kHz step.
+	 */
+	ideal_clock_hz = (u64)htotal * vtotal * vrefresh;
+
+	return div_u64(ideal_clock_hz, 1000);
+}
+
+/*
+ * CVT Reduced Blanking Timing Version 2 constants.
+ *
+ * Horizontal blanking:
+ *
+ *   Front porch = 8 pixels
+ *   Sync width  = 32 pixels
+ *   Back porch  = 40 pixels
+ *   Total blank = 80 pixels
+ */
+#define CVT_RB2_H_FRONT_PORCH	8
+#define CVT_RB2_H_SYNC		    32
+#define CVT_RB2_H_BACK_PORCH	40
+#define CVT_RB2_H_BLANK		    80
+
+#define CVT_RB2_MAX_HDISPLAY	65536
+#define CVT_RB2_MAX_VDISPLAY	65536
+#define CVT_RB2_MAX_REFRESH_HZ	256
+
+/*
+ * meson_tx_cvt_rb_v2_mode - calculate a progressive CVT-RBv2 mode
+ * @result: calculated timing
+ * @hdisplay: horizontal active pixels
+ * @vdisplay: vertical active lines
+ * @vrefresh: requested vertical refresh in Hz
+ *
+ * This implementation handles:
+ *
+ * - progressive scan;
+ * - no margins;
+ * - CVT Reduced Blanking Timing Version 2;
+ * - integer and video-optimized fractional refresh rates.
+ *
+ * It deliberately does not derive the clock from:
+ *
+ *     HTotal * VTotal * requested_refresh
+ *
+ * because that changes the CVT-generated mode.
+ */
+static int meson_tx_cvt_rb_v2_mode(struct tx_timing *result,
+		u32 hdisplay, u32 vdisplay, u32 vrefresh)
+{
+	u64 vblank_lines;
+	u32 vfront;
+	u32 vback;
+	u32 vtotal;
+	u32 htotal;
+
+	if (!result)
+		return -EINVAL;
+
+	if (!hdisplay || !vdisplay)
+		return -EINVAL;
+
+	/* the CVT default refresh rate is 60Hz */
+	if (!vrefresh)
+		vrefresh = 60;
+
+	if (hdisplay > CVT_RB2_MAX_HDISPLAY ||
+			vdisplay > CVT_RB2_MAX_VDISPLAY ||
+			vrefresh > CVT_RB2_MAX_REFRESH_HZ)
+		return -ERANGE;
+
+	/*
+	 * CVT-RBv2 horizontal active granularity is one pixel.
+	 *
+	 * Do not round HActive to an eight-pixel character cell as is done
+	 * by older CVT calculations.
+	 */
+	if (check_add_overflow(hdisplay, CVT_RB2_H_BLANK, &htotal))
+		return -EOVERFLOW;
+
+	vblank_lines = meson_tx_cvt_rb2_vblank(vdisplay, vrefresh);
+	if (!vblank_lines)
+		return -EINVAL;
+	/*
+	 * CVT-RBv2 distributes the vertical blanking interval as:
+	 *
+	 *   VFront = VBlank - VSync - minimum VBack
+	 *   VSync  = 8
+	 *   VBack  = 6
+	 *
+	 * This produces, for example, 17/8/6 for 1920x1080@60.
+	 */
+	vback = CVT_RB2_MIN_V_BACK_PORCH;
+
+	vfront = (u32)vblank_lines - CVT_RB2_V_SYNC - vback;
+
+	if (vfront < CVT_RB2_MIN_V_FRONT_PORCH)
+		return -EINVAL;
+
+	if (check_add_overflow(vdisplay, (u32)vblank_lines, &vtotal))
+		return -EOVERFLOW;
+
+	result->h_active = hdisplay;
+	result->h_front = CVT_RB2_H_FRONT_PORCH;
+	result->h_sync = CVT_RB2_H_SYNC;
+	result->h_back = CVT_RB2_H_BACK_PORCH;
+	result->h_total = htotal;
+	result->h_blank = htotal - hdisplay;
+
+	result->v_active = vdisplay;
+	result->v_front = vfront;
+	result->v_sync = CVT_RB2_V_SYNC;
+	result->v_back = vback;
+	result->v_total = vtotal;
+	result->v_blank = vtotal - vdisplay;
+
+	result->pixel_freq = meson_tx_cvt_rb2_pixel_clock_khz(htotal, vtotal, vrefresh);
+	result->pi_mode = 1;
+	/*
+	 * refer to VESA Coordinated Video Timings Standard Version 1.2
+	 * Table 3-1: Sync Polarities
+	 * CVT Reduced Blanking Timing
+	 *   Horizontal Sync: Positive
+	 *   Vertical Sync: Negative
+	 */
+	result->h_pol = 1;
+	result->v_pol = 0;
+
+	/* Fill the mode line name */
+	result->v_freq = meson_tx_get_timing_vrefresh(result);
+	/*
+	 * add name for timing:
+	 * assume the timings in DATA_BLOCK_TYPE_1_DETAILED_TIMING
+	 * and DATA_BLOCK_2_TYPE_7_DETAILED_TIMING blocks in displayID
+	 * are VESA timings, add suffix 'V' in the end of mode name;
+	 * and assume all the CEA timings are included in CTA extension data
+	 * blocks(128bytes) or CTA video data blocks(VDB/Y420 VDB...).
+	 */
+	result->name = kzalloc(32, GFP_KERNEL);
+	if (result->name) {
+		snprintf((char *)result->name, 32,  "%dx%d%s%lluhzV",
+			result->h_active, result->v_active, result->pi_mode ? "p" : "i",
+			DIV_ROUND_CLOSEST_ULL(result->v_freq, 1000));
+	} else {
+		pr_err("DisplayID detailed timing 9 alloc name mem failed\n");
+		return -ENOMEM;
+	}
+	return 0;
+}
+
+static int displayid_formula_type_9(struct displayid_formula_timings_9 *timings,
+		struct tx_timing *t)
+{
+	u32 hactive = 0;
+	u32 vactive = 0;
+	u16 vrefresh = 0;
+	u8 timing_formula = 0;
+	bool reduced;
+
+	if (!timings || !t)
+		return -EINVAL;
+
+	hactive = le16_to_cpu(timings->hactive) + 1;
+	vactive = le16_to_cpu(timings->vactive) + 1;
+	vrefresh = timings->vrefresh + 1;
+	timing_formula = timings->flags & DISPLAYID_TYPE_IX_FORMULA_MASK;
+
+	/*
+	 * refer to VESA DisplayID Standard V2.1a Table 4-21
+	 * Timing Formula/Algorithm
+	 *   000b = CVT standard CRT-based timing.
+	 *   001b = CVT v1.2 RB Timing v1.
+	 *   010b = CVT v2.1 RB Timing v2.
+	 *   All other values are RESERVED.
+	 */
+	switch (timing_formula) {
+	case DISPLAYID_CVT:
+		reduced = false;
+		return meson_tx_cvt_mode(t, hactive, vactive, vrefresh, reduced, false, false);
+	case DISPLAYID_CVT_RB_V1:
+		reduced = true;
+		return meson_tx_cvt_mode(t, hactive, vactive, vrefresh, reduced, false, false);
+	case DISPLAYID_CVT_RB_V2:
+		return meson_tx_cvt_rb_v2_mode(t, hactive, vactive, vrefresh);
+	default:
+		pr_info("DisplayID timing_type 9 unsupport formula %d\n", timing_formula);
+		return -EINVAL;
+	}
+}
+
+/*
+ * allocate memory for timing dynamically during parse displayID,
  * free the memory when plugout
  */
 static int displayid_timing_mem_alloc(struct display_id_cap *disp_id_cap, u8 new_timing_cnt)
@@ -3263,20 +3813,20 @@ static int displayid_add_detailed_1_and_7_modes(struct display_id_cap *disp_id_c
 	struct displayid_detailed_timings_1_and_7 *timings = NULL;
 
 	if (!disp_id_cap || !block)
-		return -1;
+		return -EINVAL;
 
 	det = (struct displayid_detailed_timing_block_1_and_7 *)block;
 	type_7 = block->tag == DATA_BLOCK_2_TYPE_7_DETAILED_TIMING;
 	/* blocks must be multiple of 20 bytes length */
 	if (block->num_bytes % DISPLAYID_TYPE_1_BASE_PAYLOAD_BYTES) {
 		pr_err("timing I/VII byte number[%d] div 20 error\n", block->num_bytes);
-		return -1;
+		return -EINVAL;
 	}
 	num_timings = block->num_bytes / DISPLAYID_TYPE_1_BASE_PAYLOAD_BYTES;
 	ret = displayid_timing_mem_alloc(disp_id_cap, num_timings);
 	if (ret) {
 		pr_err("%s, alloc mem failed for %d timings 1 or 7\n", __func__, num_timings);
-		return -1;
+		return -EINVAL;
 	}
 
 	for (i = 0; i < num_timings; i++) {
@@ -3304,19 +3854,19 @@ static int displayid_add_detailed_2_modes(struct display_id_cap *disp_id_cap,
 	struct displayid_detailed_timings_2 *timings = NULL;
 
 	if (!disp_id_cap || !block)
-		return -1;
+		return -EINVAL;
 
 	det = (struct displayid_detailed_timing_block_2 *)block;
 	/* blocks must be multiple of 11 bytes length */
 	if (block->num_bytes % DISPLAYID_TYPE_2_BASE_PAYLOAD_BYTES) {
 		pr_err("timing II byte number[%d] div 11 error\n", block->num_bytes);
-		return -1;
+		return -EINVAL;
 	}
 	num_timings = block->num_bytes / DISPLAYID_TYPE_2_BASE_PAYLOAD_BYTES;
 	ret = displayid_timing_mem_alloc(disp_id_cap, num_timings);
 	if (ret) {
 		pr_err("%s, alloc mem failed for %d timings 2\n", __func__, num_timings);
-		return -1;
+		return -ENOMEM;
 	}
 
 	for (i = 0; i < num_timings; i++) {
@@ -3340,7 +3890,7 @@ static int displayid_add_cea_modes(struct display_id_cap *disp_id_cap,
 	enum hdmi_vic vic;
 
 	if (!disp_id_cap || !block)
-		return -1;
+		return -EINVAL;
 
 	cea_timing = (struct displayid_cea_timing_standard_data_block *)block;
 	if (block->num_bytes != sizeof(cea_timing->vic_bitmap)) {
@@ -3375,7 +3925,62 @@ static int displayid_add_cea_modes(struct display_id_cap *disp_id_cap,
 			}
 		}
 	}
+	return 0;
+}
 
+static int displayid_add_formula_9_modes(struct display_id_cap *disp_id_cap,
+	struct displayid_block *block)
+{
+	struct displayid_formula_timing_block_9 *det = NULL;
+	int i;
+	u8 timing_formula = 0;
+	int array_idx = 0;
+	u8 remainder = 0;
+	int ret = 0;
+	int num_timings;
+	struct tx_timing *t = NULL;
+	struct displayid_formula_timings_9 *timings = NULL;
+
+	if (!disp_id_cap || !block)
+		return -EINVAL;
+
+	det = (struct displayid_formula_timing_block_9 *)block;
+	/* blocks must be multiple of 6 bytes length */
+	if (block->num_bytes % DISPLAYID_TYPE_9_BASE_PAYLOAD_BYTES) {
+		pr_err("timing IX byte number[%d] div 6 error\n", block->num_bytes);
+		return -EINVAL;
+	}
+	/* the EDID buffer only holds block->num_bytes of payload, make sure
+	 * we never read past the end of the data block payload
+	 */
+	if (block->num_bytes / DISPLAYID_TYPE_9_BASE_PAYLOAD_BYTES > BLK_TIMING_9_CNT) {
+		pr_err("timing IX byte number[%d] exceed %d timings\n",
+			block->num_bytes, BLK_TIMING_9_CNT);
+		return -EINVAL;
+	}
+	num_timings = block->num_bytes / DISPLAYID_TYPE_9_BASE_PAYLOAD_BYTES;
+
+	for (i = 0; i < num_timings; i++) {
+		timings = &det->timings[i];
+		timing_formula = timings->flags & DISPLAYID_TYPE_IX_FORMULA_MASK;
+		if (timing_formula <= DISPLAYID_CVT_RB_V2) {
+			ret = displayid_timing_mem_alloc(disp_id_cap, 1);
+			if (ret) {
+				pr_err("%s, alloc mem failed for %d timings 9\n", __func__, i);
+				break;
+			}
+			array_idx = disp_id_cap->timing_count / BLK_TIMING_CNT;
+			remainder = disp_id_cap->timing_count % BLK_TIMING_CNT;
+			t = &disp_id_cap->timing[array_idx][remainder];
+			ret = displayid_formula_type_9(timings, t);
+			if (ret) {
+				kfree(t->name);
+				memset(t, 0, sizeof(*t));
+			} else {
+				disp_id_cap->timing_count++;
+			}
+		}
+	}
 	return 0;
 }
 
@@ -3386,7 +3991,7 @@ static int displayid_parse_display_interface_v1(struct display_id_cap *disp_id_c
 	struct display_interface_info *display_interface = NULL;
 
 	if (!disp_id_cap || !block)
-		return -1;
+		return -EINVAL;
 
 	display_interface = &disp_id_cap->display_interface;
 	ddifdb_v1 = (struct displayid_display_interface_feature_data_block_v1 *)block;
@@ -3468,7 +4073,7 @@ static int displayid_parse_dynamic_video_timing_range_limits(struct display_id_c
 	struct dynamic_video_timing_range_limits_info *dynamic_video_range = NULL;
 
 	if (!disp_id_cap || !block)
-		return -1;
+		return -EINVAL;
 
 	dynamic_video_range = &disp_id_cap->dynamic_video_timing_range;
 	video_range_blk = (struct dynamic_video_timing_range_limits_data_block *)block;
@@ -3524,7 +4129,7 @@ static int displayid_parse_display_interface_v2(struct display_id_cap *disp_id_c
 	int count = 0;
 
 	if (!disp_id_cap || !block)
-		return -1;
+		return -EINVAL;
 
 	display_interface = &disp_id_cap->display_interface;
 	ddifdb_v2 = (struct displayid_display_interface_feature_data_block_v2 *)block;
@@ -3685,7 +4290,9 @@ static int display_id_section_parse(struct display_id_cap *disp_id_cap, u8 *disp
 			displayid_add_detailed_1_and_7_modes(disp_id_cap, block);
 			break;
 		case DATA_BLOCK_2_TYPE_8_ENUMERATED_TIMING:
+			break;
 		case DATA_BLOCK_2_TYPE_9_FORMULA_TIMING:
+			displayid_add_formula_9_modes(disp_id_cap, block);
 			break;
 		case DATA_BLOCK_2_DYNAMIC_VIDEO_TIMING:
 			displayid_parse_dynamic_video_timing_range_limits(disp_id_cap, block);
@@ -3710,16 +4317,21 @@ static void display_id_cap_clear(struct display_id_cap *disp_id_cap)
 {
 	int i = 0;
 	int j = 0;
-	/* number of BLK_TIMING_CNT already alloc for timing */
-	int alloced_blocks = 0;
 
 	if (!disp_id_cap)
 		return;
 
 	if (disp_id_cap->timing) {
-		alloced_blocks = DIV_ROUND_UP(disp_id_cap->timing_count, BLK_TIMING_CNT);
-		/* free memory of each block */
-		for (i = 0; i < alloced_blocks; i++) {
+		/*
+		 * free memory of each block.
+		 * walk the pointer array itself instead of deriving the
+		 * block count from timing_count: blocks are allocated in
+		 * order, but timing_count only counts successfully parsed
+		 * timings. If alloc succeeded and every parse failed
+		 * (timing_count == 0), deriving the count from timing_count
+		 * would skip the allocated blocks and leak them.
+		 */
+		for (i = 0; i < MAX_SECTION_COUNT && disp_id_cap->timing[i]; i++) {
 			for (j = 0; j < BLK_TIMING_CNT; j++)
 				kfree(disp_id_cap->timing[i][j].name);
 			kfree(disp_id_cap->timing[i]);
@@ -4282,7 +4894,7 @@ void display_id_cap_print(struct display_id_cap *disp_id_cap)
 	pr_info("extension_count: %d\n", disp_id_cap->extension_count);
 
 	if (disp_id_cap->timing_count)
-		pr_info("display_id type I/II/VII timing para:\n");
+		pr_info("display_id type I/II/VII/IX timing para:\n");
 	for (i = 0; i < disp_id_cap->timing_count; i++) {
 		array_idx = i / BLK_TIMING_CNT;
 		remainder = i % BLK_TIMING_CNT;
@@ -4439,7 +5051,7 @@ int meson_tx_displayid_print_rx_cap(struct display_id_cap *disp_id_cap,
 
 	if (disp_id_cap->timing_count)
 		pos += snprintf(buffer + pos, buffer_len - pos,
-				"display_id type I/II/VII timing para:\n");
+				"display_id type I/II/VII/IX timing para:\n");
 	for (i = 0; i < disp_id_cap->timing_count; i++) {
 		array_idx = i / BLK_TIMING_CNT;
 		remainder = i % BLK_TIMING_CNT;
@@ -4451,11 +5063,11 @@ int meson_tx_displayid_print_rx_cap(struct display_id_cap *disp_id_cap,
 			DIV_ROUND_CLOSEST_ULL(t->v_freq, 1000),
 			t->pixel_freq, t->h_pict, t->v_pict);
 		pos += snprintf(buffer + pos, buffer_len - pos,
-			"timing[%d]: hblank: %d, hfront: %d, hsync: %d\n",
-			i, t->h_blank, t->h_front, t->h_sync);
+			"timing[%d]: hblank: %d, hfront: %d, hsync: %d, hback: %d, h_pol: %d\n",
+			i, t->h_blank, t->h_front, t->h_sync, t->h_back, t->h_pol);
 		pos += snprintf(buffer + pos, buffer_len - pos,
-			"timing[%d]: vblank: %d, vfront: %d, vsync: %d\n",
-			i, t->v_blank, t->v_front, t->v_sync);
+			"timing[%d]: vblank: %d, vfront: %d, vsync: %d, vback: %d, v_pol: %d\n",
+			i, t->v_blank, t->v_front, t->v_sync, t->v_back, t->v_pol);
 		if (t->flags & DISPLAY_ID_TYPE_VII_ONLY_SUPPORT_DSC)
 			pos += snprintf(buffer + pos, buffer_len - pos,
 					"timing[%d]: only support dsc\n", i);

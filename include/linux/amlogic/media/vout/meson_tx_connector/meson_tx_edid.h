@@ -31,6 +31,8 @@
  * 1 <= N <= 12
  */
 #define BLK_TIMING_CNT	12
+#define DISPLAYID_TYPE_1_BASE_PAYLOAD_BYTES  20
+
 /*
  * Refer to VESA® Display Identification Data (DisplayID) Standard Version 1.3
  * Table 4-19: Type II Detailed Timing Data Block
@@ -44,6 +46,17 @@
  * Number of Payload Bytes in BLOCK = 0x08h
  */
 #define BLK_CEA_TIMING_CNT	8
+#define DISPLAYID_TYPE_2_BASE_PAYLOAD_BYTES  11
+
+/*
+ * Refer to VESA DisplayID Standard Version 2.1a
+ * Table 4-20: Type IX Timing – Formula-based Timing Data Block
+ * Number of payload bytes within the data block ranges from 6 through 246
+ * 1 <= N <= 41
+ * Value is based on N × 6
+ */
+#define BLK_TIMING_9_CNT    41
+#define DISPLAYID_TYPE_9_BASE_PAYLOAD_BYTES  6
 
 #define VESA_IEEE_OUI				0x3a0292
 
@@ -110,11 +123,12 @@
 #define DISPLAY_ID_TYPE_VII_YUV420                   BIT(1)
 
 /*
- * DisplayID Structure v1r2
- * The payload bytes of a complete timing
+ * Type IX descriptor byte 0
  */
-#define DISPLAYID_TYPE_1_BASE_PAYLOAD_BYTES  20
-#define DISPLAYID_TYPE_2_BASE_PAYLOAD_BYTES  11
+#define DISPLAYID_TYPE_IX_FORMULA_MASK               GENMASK(2, 0)
+#define DISPLAYID_TYPE_IX_STEREO_MASK                GENMASK(6, 5)
+#define DISPLAYID_TYPE_IX_VIDEO_OPTIMIZED            BIT(4)
+#define DISPLAYID_TYPE_IX_PREFERRED                  BIT(7)
 
 #define EDID_INPUT_DIGITAL         BIT(7)
 /* EDID 1.4 */
@@ -410,6 +424,29 @@ struct display_interface_v1 {
 struct displayid_display_interface_feature_data_block_v1 {
 	struct displayid_block base;
 	struct display_interface_v1 interface_v1;
+};
+
+enum displayid_formula {
+	DISPLAYID_CVT = 0,
+	DISPLAYID_CVT_RB_V1 = 1,
+	DISPLAYID_CVT_RB_V2 = 2,
+};
+
+/*
+ * Type IX Timing – Formula-based Timing Data Block
+ * Refer to VESA DisplayID Standard Version 2.1a Section 4.3.3
+ */
+struct displayid_formula_timings_9 {
+	u8 flags;
+	__le16 hactive;
+	__le16 vactive;
+	u8 vrefresh;
+} __packed;
+
+/* for type IX timing */
+struct displayid_formula_timing_block_9 {
+	struct displayid_block base;
+	struct displayid_formula_timings_9 timings[BLK_TIMING_9_CNT];
 };
 
 struct display_interface_v2 {

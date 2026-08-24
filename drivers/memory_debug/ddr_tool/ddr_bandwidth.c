@@ -1858,10 +1858,12 @@ static ssize_t ddr_ssr_enable_store(struct kobject *kobj, struct kobj_attribute 
 		return -EINVAL;
 	}
 
-	if (aml_db->ops && aml_db->ops->ddr_ssr_control)
+	if (aml_db->ops && aml_db->ops->ddr_ssr_control) {
+		pr_err("NOTICE: DDR SSR unsafe for product use, enabled by sys node!!!\n");
 		aml_db->ops->ddr_ssr_control(value, ENABLE_SET);
-	else
+	} else {
 		pr_err("current soc not support ddr ssr set\n");
+	}
 
 	return count;
 }
@@ -1892,10 +1894,12 @@ static ssize_t ddr_ssr_fmod_store(struct kobject *kobj, struct kobj_attribute *a
 		return -EINVAL;
 	}
 
-	if (aml_db->ops && aml_db->ops->ddr_ssr_control)
+	if (aml_db->ops && aml_db->ops->ddr_ssr_control) {
+		pr_err("NOTICE: DDR SSR unsafe for product use, fmod set by sys node!!!\n");
 		aml_db->ops->ddr_ssr_control(value, FMOD_SET);
-	else
+	} else {
 		pr_err("current soc not support ddr ssr set\n");
+	}
 
 	return count;
 }
@@ -1926,10 +1930,12 @@ static ssize_t ddr_ssr_amplitude_store(struct kobject *kobj, struct kobj_attribu
 		return -EINVAL;
 	}
 
-	if (aml_db->ops && aml_db->ops->ddr_ssr_control)
+	if (aml_db->ops && aml_db->ops->ddr_ssr_control) {
+		pr_err("NOTICE: DDR SSR unsafe for product use, amplitude set by sys node!!!\n");
 		aml_db->ops->ddr_ssr_control(value, AMPLITUDE_SET);
-	else
+	} else {
 		pr_err("current soc not support ddr ssr set\n");
+	}
 
 	return count;
 }
@@ -1962,10 +1968,12 @@ static ssize_t ddr_ssr_dep_sel_store(struct kobject *kobj, struct kobj_attribute
 	}
 
 	is_sep_sel_default = false;
-	if (aml_db->ops && aml_db->ops->ddr_ssr_control)
+	if (aml_db->ops && aml_db->ops->ddr_ssr_control) {
 		aml_db->ops->ddr_ssr_control(value, DEP_SEL_SET);
-	else
+		pr_err("NOTICE: DDR SSR unsafe for product use, dep_sel set by sys node!!!\n");
+	} else {
 		pr_err("current soc not support ddr ssr set\n");
+	}
 
 	return count;
 }

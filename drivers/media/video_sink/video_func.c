@@ -1803,7 +1803,7 @@ s32 primary_render_frame(struct video_layer_s *layer,
 	int ret = 0;
 	u8 vpp_index;
 #ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT_DOLBYVISION
-	struct vframe_s *cur_vf;
+	struct vframe_s *cur_vf = NULL;
 #endif
 
 	vpp_index = layer->vpp_index;
@@ -2107,7 +2107,7 @@ s32 primary_render_frame(struct video_layer_s *layer,
 #endif
 			amdolby_vision_proc(layer, frame_par, NULL, NULL);
 
-		if (layer && layer->switch_vf && layer->vf_ext)
+		if (layer->switch_vf && layer->vf_ext)
 			cur_vf = layer->vf_ext;
 		else
 			cur_vf = layer->dispbuf;

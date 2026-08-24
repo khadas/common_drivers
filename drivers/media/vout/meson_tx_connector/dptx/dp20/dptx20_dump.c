@@ -1333,6 +1333,7 @@ static const struct proc_ops dump_dptx_hw_status_pops = {
 	.proc_read = seq_read,
 	.proc_release = single_release,
 };
+
 /* dump all above dptx status */
 static int dptx_dump_show(struct seq_file *s, void *v)
 {
@@ -1344,6 +1345,7 @@ static int dptx_dump_show(struct seq_file *s, void *v)
 	dump_dptx_basic_config_show(s, v);
 	dump_dprx_edid_show(s, v);
 	dump_dprx_edid_parsing_show(s, v);
+	dump_dprx_displayid_parsing_show(s, v);
 	dump_dprx_dpcd_show(s, v);
 	dump_dprx_dpcd_parsing_show(s, v);
 	dump_dptx_hw_status_show(s, v);

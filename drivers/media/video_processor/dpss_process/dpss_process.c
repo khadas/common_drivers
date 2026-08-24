@@ -1211,7 +1211,6 @@ static void dpss_process_task(struct dpss_process_dev *dev)
 	bool dummy;
 	struct vframe_s *enhance_vf = NULL;
 	struct uvm_lcevc_frame_info *lcevc_data;
-	bool is_tv_path = false;
 
 	while (kfifo_len(&dev->dpss_out_free_q) > 0) {
 		if (kfifo_get(&dev->dpss_out_free_q, &vf)) {
@@ -1261,12 +1260,7 @@ static void dpss_process_task(struct dpss_process_dev *dev)
 
 	is_i_frame = vf->type & VIDTYPE_INTERLACE_TOP;
 
-	if (vf->source_type == VFRAME_SOURCE_TYPE_HDMI ||
-		vf->source_type == VFRAME_SOURCE_TYPE_CVBS ||
-		vf->source_type == VFRAME_SOURCE_TYPE_TUNER)
-		is_tv_path = true;
-	if (!is_tv_path)
-		check_window_config(dev, vf, received_frame);
+	check_window_config(dev, vf, received_frame);
 	if (dev->direct_mode_en && is_meson_t6w_cpu())
 		vf->dpss_flg |= DPSS_FLG_HIGH_BANDWIDTH;
 

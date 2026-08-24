@@ -851,7 +851,7 @@ static ssize_t store_usid_addr(const struct class *cls, const struct class_attri
 	u8 reg[2] = {'\0'};
 	unsigned char addr_usid[11]={0};
 	unsigned char pasd[1]={0};
-	unsigned char addr[9]={0};
+	unsigned char addr[5]={0};
 	int outlen = 0;
 	int i;
 	//81 1
@@ -866,9 +866,9 @@ static ssize_t store_usid_addr(const struct class *cls, const struct class_attri
 		return ret;
 	}
 
-	printk("usid address: %02x:%02x:%02x:%02x:%02x:%02x:%02x:%02x:%01x\n",
+	printk("usid address: %02x:%02x:%02x:%02x:%02x\n",
 			addr[0], addr[1], addr[2],
-			addr[3], addr[4], addr[5], addr[6], addr[7], addr[8]);
+			addr[3], addr[4]);
 
 	for(i=0; i<5; i++){
 		mcu_i2c_read_regs(g_mcu_data->client, MCU_FLASH_BUSY, reg, 1);
@@ -909,7 +909,7 @@ static ssize_t store_usid_addr(const struct class *cls, const struct class_attri
 			break;
 		}
 	}
-	for(i=0; i<=8; i++){
+	for(i=0; i<=4; i++){
 		ret = mcu_i2c_write_regs(g_mcu_data->client, MCU_USID+i, &addr[i], 1);
 		if (ret < 0){
 			printk("%s: usid address failed (%d)\n",__func__, ret);

@@ -56,8 +56,8 @@ static struct sensor_info g_sensor_info = {
 void update_sensor_info(struct sensor_info info)
 {
 	g_sensor_info = info;
-	DPRINT("csi: %s, sensor w %d h %d hs_settle %d  nlanes %d\n",
-			__func__, g_sensor_info.width, g_sensor_info.height,
+	DPRINT("update sensor info, w %d h %d hs_settle %d nlanes %d\n",
+			g_sensor_info.width, g_sensor_info.height,
 			g_sensor_info.hs_settle, g_sensor_info.nlanes);
 }
 EXPORT_SYMBOL(update_sensor_info);

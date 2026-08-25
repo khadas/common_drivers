@@ -1837,7 +1837,7 @@ static int dptx20_hw_cntl_linkconf(struct dptx_hw_common *hw_comm, u32 cmd,
 	void *input_argv, void *output_struct)
 {
 	enum link_pattern_e link_pattern = LINK_PATTERN_OFF;
-	int scramble = 0;
+	int disable_scramble = 0;
 	int pattern = 0;
 	u8 dpcd[4] = {0};
 	u32 val;
@@ -1897,6 +1897,14 @@ static int dptx20_hw_cntl_linkconf(struct dptx_hw_common *hw_comm, u32 cmd,
 			dpcd[0] = DP_SET_ANSI_8B10B;
 		dptx_aux_write_dpcd(hw_comm->tx_aux, DP_MAIN_LINK_CHANNEL_CODING_SET, dpcd, 1);
 		break;
+	case LINKCONF_INIT_TRAIN_PATTERN:
+		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_DISABLE_SCRAMBLING, 1);
+		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_TRAINING_PATTERN_SET, 0);
+		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_LINK_QUAL_PATTERN_SET, 0);
+		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_CUSTOM_80BIT_PATTERN_31_0, 0);
+		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_CUSTOM_80BIT_PATTERN_63_32, 0);
+		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_CUSTOM_80BIT_PATTERN_79_64, 0);
+		break;
 	case LINKCONF_SET_TRAIN_PATTERN:
 		dpcd[0] = 0;
 		link_pattern = *(enum link_pattern_e *)input_argv;
@@ -1909,7 +1917,7 @@ static int dptx20_hw_cntl_linkconf(struct dptx_hw_common *hw_comm, u32 cmd,
 		case LINK_PATTERN_PRBS7:
 			dpcd[0] = 0;
 			pattern = 0;
-			scramble = 0;
+			disable_scramble = 0;
 			break;
 		case LINK_PATTERN_1:
 		case LINK_PATTERN_2:
@@ -1924,19 +1932,19 @@ static int dptx20_hw_cntl_linkconf(struct dptx_hw_common *hw_comm, u32 cmd,
 				pattern = LINK_PATTERN_3 & 0x7;
 			else
 				pattern = link_pattern & 0x7;
-			scramble = 1;
+			disable_scramble = 1;
 			dpcd[0] = link_pattern;
 			break;
 		case LINK_PATTERN_4:
 			dpcd[0] = 7;
 			pattern = 4;
-			scramble = 0;
+			disable_scramble = 0;
 			dpcd[0] = link_pattern;
 			break;
 		default:
 			break;
 		}
-		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_DISABLE_SCRAMBLING, scramble);
+		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_DISABLE_SCRAMBLING, disable_scramble);
 		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_TRAINING_PATTERN_SET, pattern);
 		/* if skip_aux is true, then there will no AUX transaction under manual OSC test */
 		if (!skip_aux)
@@ -1946,15 +1954,22 @@ static int dptx20_hw_cntl_linkconf(struct dptx_hw_common *hw_comm, u32 cmd,
 		if (!input_argv)
 			return -1;
 		val = *(u32 *)input_argv;
+		/* refer to DP1.4 Table 2-174: 8b/10b Encoding and Scrambling Rules */
 		switch (val & 0x7) {
-		case 0 ... 4:
-			scramble = 0;
+		case 0 ... 1:
+		case 3 ... 4:
+			disable_scramble = 1;
 			break;
+		case 2:
+		case 5 ... 7:
 		default:
-			scramble = 1;
+			disable_scramble = 0;
 			break;
 		}
 		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_LINK_QUAL_PATTERN_SET, val);
+		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_DISABLE_SCRAMBLING, disable_scramble);
+		dptx_aux_dpcd_update_bits(hw_comm->tx_aux, DP_TRAINING_PATTERN_SET, BIT(5),
+					disable_scramble ? DP_LINK_SCRAMBLING_DISABLE : 0);
 		if ((val & 7) == 4) { // custom pattern
 			u32 cust_pttn[3] = {0xC1F07C1F, 0xF07C1F07, 0x7c1};
 
@@ -2268,6 +2283,7 @@ static int dptx20_vpu_fmt_config(struct dptx_hw_common *hw_comm,
 		return -EINVAL;
 	}
 
+	DPTX_INFO("config cs %d cd %d\n", para->cs, para->cd);
 	/* disable venc data to HDMI_IF */
 	dptx20_set_plt_reg_bits(hw_comm, VPU_HDMI_SETTING + 0x200 * hdmi_if_idx, 0, venc_idx, 1);
 

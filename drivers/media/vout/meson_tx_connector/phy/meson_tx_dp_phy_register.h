@@ -348,4 +348,9 @@
  */
 #define ANACTRL_USBCDP_CTRL                       (0x01b7  << 2)
 
+/*
+ * bit9: dp_phy_rstn  write 1 to reset
+ */
+#define RESETCTRL_RESET0 0
+
 #endif

@@ -48,6 +48,8 @@ int dptx_aux_read_dpcd(struct dptx_aux *aux, unsigned int offset,
 			 void *buffer, size_t size);
 int dptx_aux_write_dpcd(struct dptx_aux *aux, unsigned int offset,
 			  void *buffer, size_t size);
+int dptx_aux_dpcd_update_bits(struct dptx_aux *aux, unsigned int offset,
+			      u8 mask, u8 val);
 int dptx_dpcd_access(struct dptx_aux *aux, u8 request,
 	unsigned int offset, void *buffer, size_t size);
 static inline ssize_t dptx_aux_readb_dpcd(struct dptx_aux *aux,

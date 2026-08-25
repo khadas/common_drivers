@@ -475,6 +475,9 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 	} else if (token && strncmp(token, "phy_init", 8) == 0) {
 		meson_tx_phy_set_mode(tx_phy, PHY_DP, phy_conf);
 		return count;
+	} else if (token && strncmp(token, "phy_off", 7) == 0) {
+		meson_tx_phy_power_off(tx_phy);
+		return count;
 	} else if (token && strncmp(token, "aux_gpio", 8) == 0) {
 		u32 gpio1, gpio2;
 		const char *msg[3] = {

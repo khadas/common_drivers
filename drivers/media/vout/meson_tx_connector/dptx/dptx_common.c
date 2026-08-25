@@ -11,6 +11,7 @@
 #include <linux/amlogic/media/vout/meson_tx_connector/dptx_common/dptx_hw_common.h>
 #include <linux/amlogic/media/vout/meson_tx_connector/dptx_common/dptx_audio.h>
 #include <linux/delay.h>
+#include <linux/amlogic/cpu_version.h>
 
 #include "dptx_infoframe.h"
 #include "meson_tx_internal.h"
@@ -639,7 +640,6 @@ int dptx_calc_hw_fmt_para(struct meson_tx_dev *tx_base, struct meson_tx_format_p
 
 	hw_para->total_bandwidth = bandwidth;
 	/* choose low rate firstly, then count */
-	/*
 	if (bandwidth <= 1620000) {
 		rate = DPTX_LINK_RATE_1P62GHZ;
 		count = DPTX_LANE_COUNT_1;
@@ -663,22 +663,21 @@ int dptx_calc_hw_fmt_para(struct meson_tx_dev *tx_base, struct meson_tx_format_p
 			sw_para->cs, sw_para->cd);
 		return -1;
 	}
-	*/
-
-	/* remove later, currently choose 1 lane firstly */
-	if (bandwidth <= 1620000) {
-		rate = DPTX_LINK_RATE_1P62GHZ;
-		count = DPTX_LANE_COUNT_1;
-	} else if (bandwidth <= 2700000) {
-		rate = DPTX_LINK_RATE_2P70GHZ;
-		count = DPTX_LANE_COUNT_1;
-	} else if (bandwidth <= 5400000) {
-		rate = DPTX_LINK_RATE_5P40GHZ;
-		count = DPTX_LANE_COUNT_1;
-	} else {
-		DPTX_DEBUG_VINFO("Only 1 lane, high bandwidth %d %s cs %d cd %d\n", bandwidth,
-			   sw_para->name, sw_para->cs, sw_para->cd);
-		return -1;
+	if (is_meson_a9_cpu() && is_meson_rev_a()) {
+		if (bandwidth <= 1620000) {
+			rate = DPTX_LINK_RATE_1P62GHZ;
+			count = DPTX_LANE_COUNT_1;
+		} else if (bandwidth <= 2700000) {
+			rate = DPTX_LINK_RATE_2P70GHZ;
+			count = DPTX_LANE_COUNT_1;
+		} else if (bandwidth <= 5400000) {
+			rate = DPTX_LINK_RATE_5P40GHZ;
+			count = DPTX_LANE_COUNT_1;
+		} else {
+			DPTX_DEBUG_VINFO("Only 1 lane, high bandwidth %d %s cs %d cd %d\n",
+				bandwidth, sw_para->name, sw_para->cs, sw_para->cd);
+			return -1;
+		}
 	}
 
 	DPTX_DEBUG_VINFO("bandwidth: %s cs %d cd %d bandwidth %dkHz Rate %d Count %d\n",
@@ -989,10 +988,11 @@ static void dptx_phy_automated_test(struct dptx_common *tx_comm)
 	u8 dpcd_buf218[DP_TEST_LANE_COUNT - DP_TEST_REQUEST + 1] = {0};
 	u8 dpcd_buf248[1] = {0};
 	u8 dpcd_buf250[DP_TEST_80BIT_PTTN_AUXCH_CTRL - DP_TEST_80BIT_CUSTOM_PATTERN_7_0 + 1] = {0};
+	u8 dpcd_buf206[2] = {0};
 	u8 dpcd_tmp;
 	u8 lr;
 	u8 lc;
-	u8 phy_test_pattern = 0;
+	u32 phy_test_pattern = 0;
 	u8 temp;
 
 	if (!tx_comm)
@@ -1009,16 +1009,20 @@ static void dptx_phy_automated_test(struct dptx_common *tx_comm)
 		DPTX_DEBUG_AUX("DP_TEST_NAK\n");
 		return;
 	}
+	dptx_hw_cntl(&tx_comm->hw_comm->hw_base, LINKCONF_INIT_TRAIN_PATTERN,
+				     NULL, NULL);
 	dpcd_tmp = DP_TEST_ACK;
 	dptx_aux_write_dpcd(tx_comm->tx_aux, DP_TEST_RESPONSE, &dpcd_tmp, 1);
 	DPTX_DEBUG_AUX("DP_TEST_ACK\n");
 
+	dptx_aux_read_dpcd(tx_comm->tx_aux, DP_MAX_DOWNSPREAD, &dpcd_tmp, 1);
 	lr = dpcd_buf218[DP_TEST_LINK_RATE - DP_TEST_REQUEST];
 	lc = dpcd_buf218[DP_TEST_LANE_COUNT - DP_TEST_REQUEST] & 0x1f;
 	tx_comm->link_train->force_lr = lr;
 	phy_conf->dp_ops.link_rate = lr * 270;
 	tx_comm->link_train->force_lc = lc;
 	phy_conf->dp_ops.lanes = lc;
+	phy_conf->dp_ops.ssc = !!(dpcd_tmp & DP_SUP_MAX_DOWNSPREAD);
 	meson_tx_phy_set_mode(tx_hw_base->tx_phy, PHY_DP, phy_conf);
 
 	if (dpcd_buf218[0] & DP_TEST_LINK_TRAINING) {
@@ -1029,12 +1033,24 @@ static void dptx_phy_automated_test(struct dptx_common *tx_comm)
 
 	if (dpcd_buf218[0] & DP_TEST_LINK_PHY_TEST_PATTERN) {
 		DPTX_DEBUG_AUX("DP_TEST_LINK_PHY_TEST_PATTERN\n");
+		dptx_aux_read_dpcd(tx_comm->tx_aux, DP_ADJUST_REQUEST_LANE0_1, dpcd_buf206,
+				   sizeof(dpcd_buf206));
 		dptx_aux_read_dpcd(tx_comm->tx_aux, DP_PHY_TEST_PATTERN, dpcd_buf248,
 				   sizeof(dpcd_buf248));
 		dptx_aux_read_dpcd(tx_comm->tx_aux, DP_TEST_80BIT_CUSTOM_PATTERN_7_0, dpcd_buf250,
 				   sizeof(dpcd_buf250));
+		dump_raw_dpcd(dpcd_buf206, sizeof(dpcd_buf206), DP_ADJUST_REQUEST_LANE0_1);
 		dump_raw_dpcd(dpcd_buf248, sizeof(dpcd_buf248), DP_PHY_TEST_PATTERN);
 		dump_raw_dpcd(dpcd_buf250, sizeof(dpcd_buf250), DP_TEST_80BIT_CUSTOM_PATTERN_7_0);
+		phy_conf->dp_ops.voltage[0] = dpcd_buf206[0] & 0x3;
+		phy_conf->dp_ops.voltage[1] = (dpcd_buf206[0] >> 4) & 0x3;
+		phy_conf->dp_ops.voltage[2] = dpcd_buf206[1] & 0x3;
+		phy_conf->dp_ops.voltage[3] = (dpcd_buf206[1] >> 4) & 0x3;
+		phy_conf->dp_ops.pre[0] = (dpcd_buf206[0] >> 2) & 0x3;
+		phy_conf->dp_ops.pre[1] = (dpcd_buf206[0] >> 6) & 0x3;
+		phy_conf->dp_ops.pre[2] = (dpcd_buf206[1] >> 2) & 0x3;
+		phy_conf->dp_ops.pre[3] = (dpcd_buf206[1] >> 6) & 0x3;
+		meson_tx_phy_configure(tx_hw_base->tx_phy, phy_conf);
 		if (lc == 1)
 			phy_test_pattern = dpcd_buf248[0];
 		if (lc == 2)
@@ -1126,10 +1142,6 @@ static void dptx_irq_hpd_process(void *para)
 		DPTX_ERROR("%s DPRX Event Status Indicator read ret:%d\n", __func__, ret);
 		return;
 	}
-
-	/* Automated test request from TE */
-	if (link_sink_status_buf[1] & DP_AUTOMATED_TEST_REQUEST)
-		dptx_phy_automated_test(tx_comm);
 
 	/* cp_irq */
 	if (link_sink_status_buf[1] & DP_CP_IRQ) {
@@ -1276,8 +1288,12 @@ static void dptx_irq_hpd_process(void *para)
 
 		dptx_disable_hdcp(tx_comm);
 		/* disable hdcp->re-training->enable hdcp */
-		if (dptx_link_training(tx_comm->link_train) != 0) {
-			DPTX_ERROR("irq_hpd: link re-training failed\n");
+		/* if rx loses training, then need re-training */
+		if ((((rx_lane_st[0] & DP_CHANNEL_EQ_BITS)) != DP_CHANNEL_EQ_BITS) ||
+		    ((rx_lane_st[2] & DP_INTERLANE_ALIGN_DONE) != DP_INTERLANE_ALIGN_DONE)) {
+			ret = dptx_link_training(tx_comm->link_train);
+			if (ret != 0)
+				DPTX_ERROR("irq_hpd: link retraining failed\n");
 		} else {
 			if (event_ops)
 				event_ops->queue_event(event_ops->data, HDCP_AUTH_TASK, 200);
@@ -1371,6 +1387,10 @@ static void dptx_irq_hpd_process(void *para)
 		/* TODO, per Table 2-163, Sticky until cleared by a write of 1 */
 		DPTX_DEBUG_AUX("hpd irq for DSC Chunk Length mismatch with PPS\n");
 	}
+
+	/* Automated test request from TE */
+	if (link_sink_status_buf[1] & DP_AUTOMATED_TEST_REQUEST)
+		dptx_phy_automated_test(tx_comm);
 }
 
 static void dptx_hdcp_auth_process(void *para)

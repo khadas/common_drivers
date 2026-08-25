@@ -2099,7 +2099,7 @@ static void set_vid_cmpr_all_param(struct vid_cmpr_top_s *vid_cmpr_top)
 
 	set_vid_cmpr_fgrain(vid_cmpr_top);
 
-	if (!scaler_en)
+	if (!scaler_en || vid_cmpr_top->out_rot_en == 1)
 		scaler_enable = 0;
 	else
 		scaler_enable = 1;
@@ -2635,11 +2635,13 @@ int vicp_process_config(struct vicp_data_config_s *data_config,
 	vid_cmpr_top->rot_vshrk_ratio = 0;
 
 	vid_cmpr_top->out_endian = data_config->output_data.endian;
+	vid_cmpr_top->wrmif_en = data_config->output_data.mif_out_en;
 
-	if (vid_cmpr_top->out_rot_en == 1)
+	if (vid_cmpr_top->out_rot_en == 1) {
 		vid_cmpr_top->wrmif_en = 0;
-	else
-		vid_cmpr_top->wrmif_en = data_config->output_data.mif_out_en;
+		vid_cmpr_top->film_grain_en = 0;
+		vid_cmpr_top->hdr_config.hdr2_en = 0;
+	}
 	vid_cmpr_top->wrmif_fmt_mode = data_config->output_data.mif_color_fmt;
 	vid_cmpr_top->wrmif_bits_mode = data_config->output_data.mif_color_dep;
 	vid_cmpr_top->wrmif_canvas0_addr0 = data_config->output_data.phy_addr[0];

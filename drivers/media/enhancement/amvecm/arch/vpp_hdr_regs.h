@@ -708,6 +708,21 @@ extern struct am_regs_s r_lut_hdr_sdr_level3;
 #define VPP_WRAP_OSD1_MATRIX_PRE_OFFSET2           0x3d6c
 #define VPP_WRAP_OSD1_MATRIX_EN_CTRL               0x3d6d
 
+#define VPP_WRAP_OSD2_MATRIX_COEF00_01             0x3d70
+#define VPP_WRAP_OSD2_MATRIX_COEF02_10             0x3d71
+#define VPP_WRAP_OSD2_MATRIX_COEF11_12             0x3d72
+#define VPP_WRAP_OSD2_MATRIX_COEF20_21             0x3d73
+#define VPP_WRAP_OSD2_MATRIX_COEF22                0x3d74
+#define VPP_WRAP_OSD2_MATRIX_COEF13_14             0x3d75
+#define VPP_WRAP_OSD2_MATRIX_COEF23_24             0x3d76
+#define VPP_WRAP_OSD2_MATRIX_COEF15_25             0x3d77
+#define VPP_WRAP_OSD2_MATRIX_CLIP                  0x3d78
+#define VPP_WRAP_OSD2_MATRIX_OFFSET0_1             0x3d79
+#define VPP_WRAP_OSD2_MATRIX_OFFSET2               0x3d7a
+#define VPP_WRAP_OSD2_MATRIX_PRE_OFFSET0_1         0x3d7b
+#define VPP_WRAP_OSD2_MATRIX_PRE_OFFSET2           0x3d7c
+#define VPP_WRAP_OSD2_MATRIX_EN_CTRL               0x3d7d
+
 #define VPP_OSD2_MATRIX_COEF00_01                  0x3920
 #define VPP_OSD2_MATRIX_COEF02_10                  0x3921
 #define VPP_OSD2_MATRIX_COEF11_12                  0x3922
@@ -737,6 +752,36 @@ extern struct am_regs_s r_lut_hdr_sdr_level3;
 #define VIU_OSD3_MATRIX_PRE_OFFSET0_1         0x3dbb
 #define VIU_OSD3_MATRIX_PRE_OFFSET2           0x3dbc
 #define VIU_OSD3_MATRIX_EN_CTRL               0x3dbd
+
+#define VIU_OSD4_MATRIX_COEF00_01             0x3df0
+#define VIU_OSD4_MATRIX_COEF02_10             0x3df1
+#define VIU_OSD4_MATRIX_COEF11_12             0x3df2
+#define VIU_OSD4_MATRIX_COEF20_21             0x3df3
+#define VIU_OSD4_MATRIX_COEF22                0x3df4
+#define VIU_OSD4_MATRIX_COEF13_14             0x3df5
+#define VIU_OSD4_MATRIX_COEF23_24             0x3df6
+#define VIU_OSD4_MATRIX_COEF15_25             0x3df7
+#define VIU_OSD4_MATRIX_CLIP                  0x3df8
+#define VIU_OSD4_MATRIX_OFFSET0_1             0x3df9
+#define VIU_OSD4_MATRIX_OFFSET2               0x3dfa
+#define VIU_OSD4_MATRIX_PRE_OFFSET0_1         0x3dfb
+#define VIU_OSD4_MATRIX_PRE_OFFSET2           0x3dfc
+#define VIU_OSD4_MATRIX_EN_CTRL               0x3dfd
+
+#define VIU_OSD5_MATRIX_COEF00_01             0x3d30
+#define VIU_OSD5_MATRIX_COEF02_10             0x3d31
+#define VIU_OSD5_MATRIX_COEF11_12             0x3d32
+#define VIU_OSD5_MATRIX_COEF20_21             0x3d33
+#define VIU_OSD5_MATRIX_COEF22                0x3d34
+#define VIU_OSD5_MATRIX_COEF13_14             0x3d35
+#define VIU_OSD5_MATRIX_COEF23_24             0x3d36
+#define VIU_OSD5_MATRIX_COEF15_25             0x3d37
+#define VIU_OSD5_MATRIX_CLIP                  0x3d38
+#define VIU_OSD5_MATRIX_OFFSET0_1             0x3d39
+#define VIU_OSD5_MATRIX_OFFSET2               0x3d3a
+#define VIU_OSD5_MATRIX_PRE_OFFSET0_1         0x3d3b
+#define VIU_OSD5_MATRIX_PRE_OFFSET2           0x3d3c
+#define VIU_OSD5_MATRIX_EN_CTRL               0x3d3d
 
 /*t6x hdr*/
 #define VPU_HDR2_SIZE_IN                           0x4515

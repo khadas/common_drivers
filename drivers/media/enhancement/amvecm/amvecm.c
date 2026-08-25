@@ -12072,6 +12072,8 @@ void suspend_matrix(void)
 	int i;
 	unsigned int reg;
 	unsigned int length;
+	int start;
+	int addr_offset_osd1_hdr = 0;
 
 	if (get_cpu_type() == MESON_CPU_MAJOR_ID_G12B)
 		return;
@@ -12080,81 +12082,161 @@ void suspend_matrix(void)
 		chip_type_id == chip_s6 ||
 		chip_type_id == chip_t6d ||
 		chip_type_id == chip_t6w ||
-		chip_type_id == chip_t6x)
+		chip_type_id == chip_t6x) {
 		length = RECOVERY_REG_MTX_MAX * 4;
-	else if (chip_type_id == chip_t7)
+	} else if (chip_type_id == chip_t7) {
 		length = RECOVERY_REG_MTX_MAX * 2 + 1;
-	else if (chip_cls_id == TV_CHIP)
+	} else if (chip_type_id == chip_a9) {
+		length = RECOVERY_REG_MTX_MAX * 10 + 2;
+		addr_offset_osd1_hdr = 0 - 0xa0;
+	} else if (chip_cls_id == TV_CHIP) {
 		length = RECOVERY_REG_MTX_MAX * 2;
-	else
+	} else {
 		length = RECOVERY_REG_MTX_MAX;
+	}
 
 	reg_matrix_list = kcalloc(length, sizeof(struct am_reg_s), GFP_KERNEL);
 	if (!reg_matrix_list)
 		return;
 
-	if (chip_type_id == chip_c5) {
-		reg = VOUT_MATRIX_COEF00_01;
-		for (i = 0; i < 14; i++)
-			reg_matrix_list[i].addr = reg + i;
-	} else {
-		reg = OSD1_HDR2_MATRIXI_COEF00_01;
-		for (i = 0; i < 12; i++)
-			reg_matrix_list[i].addr = reg + i;
-
-		reg = OSD1_HDR2_MATRIXI_CLIP;
-		reg_matrix_list[12].addr = reg;
-
-		reg = OSD1_HDR2_MATRIXI_EN_CTRL;
-		reg_matrix_list[13].addr = reg;
-	}
-
-	if (chip_type_id == chip_s7d ||
-		chip_type_id == chip_s6) {
-		reg = VPP_WRAP_OSD1_MATRIX_COEF00_01;
-		for (i = 14; i < 28; i++)
-			reg_matrix_list[i].addr = reg + i - 14;
-
-		reg = OSD2_HDR2_MATRIXI_COEF00_01 + 0x500;
-		for (i = 28; i < 40; i++)
-			reg_matrix_list[i].addr = reg + i - 28;
-
-		reg = OSD2_HDR2_MATRIXI_CLIP + 0x500;
-		reg_matrix_list[40].addr = reg;
-
-		reg = OSD2_HDR2_MATRIXI_EN_CTRL + 0x500;
-		reg_matrix_list[41].addr = reg;
-
-		reg = VPP_OSD2_MATRIX_COEF00_01;
-		for (i = 42; i < 56; i++)
-			reg_matrix_list[i].addr = reg + i - 42;
-	} else if (chip_type_id == chip_t7 ||
-		(chip_cls_id == TV_CHIP &&
-		chip_type_id != chip_t6d &&
-		chip_type_id != chip_t6w &&
-		chip_type_id != chip_t6x)) {
+	if (chip_type_id == chip_a9) {
 		reg = VPP_POST2_MATRIX_COEF00_01;
-		for (i = 14; i < 28; i++)
-			reg_matrix_list[i].addr = reg + i - 14;
-	} else if (chip_type_id == chip_t6d ||
-		chip_type_id == chip_t6w ||
-		chip_type_id == chip_t6x) {
-		reg = OSD1_PQ_MATRIX_COEF00_01;
-		for (i = 14; i < 28; i++)
-			reg_matrix_list[i].addr = reg + i - 14;
-
-		reg = VPP_POST2_MATRIX_COEF00_01;
-		for (i = 28; i < 42; i++)
-			reg_matrix_list[i].addr = reg + i - 28;
+		start = 0;
+		for (i = start; i < start + 14; i++)
+			reg_matrix_list[i].addr = reg + i - start;
 
 		reg = VPP_POST_MATRIX_COEF00_01;
-		for (i = 42; i < 56; i++)
-			reg_matrix_list[i].addr = reg + i - 42;
-	}
+		start = 14;
+		for (i = start; i < start + 14; i++)
+			reg_matrix_list[i].addr = reg + i - start;
 
-	if (chip_type_id == chip_t7) {
-		reg = OSD1_HDR2_CTRL;
-		reg_matrix_list[length - 1].addr = reg;
+		reg = VPP1_POST2_MATRIX_COEF00_01 + 0xb00;
+		start = 28;
+		for (i = start; i < start + 14; i++)
+			reg_matrix_list[i].addr = reg + i - start;
+
+		reg = VPP_WRAP_OSD1_MATRIX_COEF00_01;
+		start = 42;
+		for (i = start; i < start + 14; i++)
+			reg_matrix_list[i].addr = reg + i - start;
+
+		reg = VPP_WRAP_OSD2_MATRIX_COEF00_01;
+		start = 56;
+		for (i = start; i < start + 14; i++)
+			reg_matrix_list[i].addr = reg + i - start;
+
+		reg = VIU_OSD3_MATRIX_COEF00_01;
+		start = 70;
+		for (i = start; i < start + 14; i++)
+			reg_matrix_list[i].addr = reg + i - start;
+
+		reg = VIU_OSD4_MATRIX_COEF00_01;
+		start = 84;
+		for (i = start; i < start + 14; i++)
+			reg_matrix_list[i].addr = reg + i - start;
+
+		reg = VIU_OSD5_MATRIX_COEF00_01;
+		start = 98;
+		for (i = start; i < start + 14; i++)
+			reg_matrix_list[i].addr = reg + i - start;
+
+		reg = OSD1_HDR2_MATRIXI_COEF00_01 + addr_offset_osd1_hdr;
+		start = 112;
+		for (i = start; i < start + 12; i++)
+			reg_matrix_list[i].addr = reg + i - start;
+
+		reg = OSD1_HDR2_MATRIXI_CLIP + addr_offset_osd1_hdr;
+		start += 12;
+		reg_matrix_list[start].addr = reg;
+
+		reg = OSD1_HDR2_MATRIXI_EN_CTRL + addr_offset_osd1_hdr;
+		start += 1;
+		reg_matrix_list[start].addr = reg;
+
+		reg = OSD1_HDR2_CTRL + addr_offset_osd1_hdr;
+		start += 1;
+		reg_matrix_list[start].addr = reg;
+
+		reg = OSD2_HDR2_MATRIXI_COEF00_01;
+		start = 127;
+		for (i = start; i < start + 12; i++)
+			reg_matrix_list[i].addr = reg + i - start;
+
+		reg = OSD2_HDR2_MATRIXI_CLIP;
+		start += 12;
+		reg_matrix_list[start].addr = reg;
+
+		reg = OSD2_HDR2_MATRIXI_EN_CTRL;
+		start += 1;
+		reg_matrix_list[start].addr = reg;
+
+		reg = OSD2_HDR2_CTRL;
+		start += 1;
+		reg_matrix_list[start].addr = reg;
+	} else {
+		if (chip_type_id == chip_c5) {
+			reg = VOUT_MATRIX_COEF00_01;
+			for (i = 0; i < 14; i++)
+				reg_matrix_list[i].addr = reg + i;
+		} else {
+			reg = OSD1_HDR2_MATRIXI_COEF00_01;
+			for (i = 0; i < 12; i++)
+				reg_matrix_list[i].addr = reg + i;
+
+			reg = OSD1_HDR2_MATRIXI_CLIP;
+			reg_matrix_list[12].addr = reg;
+
+			reg = OSD1_HDR2_MATRIXI_EN_CTRL;
+			reg_matrix_list[13].addr = reg;
+		}
+
+		if (chip_type_id == chip_s7d ||
+			chip_type_id == chip_s6) {
+			reg = VPP_WRAP_OSD1_MATRIX_COEF00_01;
+			for (i = 14; i < 28; i++)
+				reg_matrix_list[i].addr = reg + i - 14;
+
+			reg = OSD2_HDR2_MATRIXI_COEF00_01 + 0x500;
+			for (i = 28; i < 40; i++)
+				reg_matrix_list[i].addr = reg + i - 28;
+
+			reg = OSD2_HDR2_MATRIXI_CLIP + 0x500;
+			reg_matrix_list[40].addr = reg;
+
+			reg = OSD2_HDR2_MATRIXI_EN_CTRL + 0x500;
+			reg_matrix_list[41].addr = reg;
+
+			reg = VPP_OSD2_MATRIX_COEF00_01;
+			for (i = 42; i < 56; i++)
+				reg_matrix_list[i].addr = reg + i - 42;
+		} else if (chip_type_id == chip_t7 ||
+			(chip_cls_id == TV_CHIP &&
+			chip_type_id != chip_t6d &&
+			chip_type_id != chip_t6w &&
+			chip_type_id != chip_t6x)) {
+			reg = VPP_POST2_MATRIX_COEF00_01;
+			for (i = 14; i < 28; i++)
+				reg_matrix_list[i].addr = reg + i - 14;
+		} else if (chip_type_id == chip_t6d ||
+			chip_type_id == chip_t6w ||
+			chip_type_id == chip_t6x) {
+			reg = OSD1_PQ_MATRIX_COEF00_01;
+			for (i = 14; i < 28; i++)
+				reg_matrix_list[i].addr = reg + i - 14;
+
+			reg = VPP_POST2_MATRIX_COEF00_01;
+			for (i = 28; i < 42; i++)
+				reg_matrix_list[i].addr = reg + i - 28;
+
+			reg = VPP_POST_MATRIX_COEF00_01;
+			for (i = 42; i < 56; i++)
+				reg_matrix_list[i].addr = reg + i - 42;
+		}
+
+		if (chip_type_id == chip_t7) {
+			reg = OSD1_HDR2_CTRL;
+			reg_matrix_list[length - 1].addr = reg;
+		}
 	}
 
 	for (i = 0; i < length; i++) {
@@ -12162,8 +12244,8 @@ void suspend_matrix(void)
 		reg_matrix_list[i].mask = 0xffffffff;
 		reg = reg_matrix_list[i].addr;
 		reg_matrix_list[i].val = READ_VPP_REG(reg);
-		pr_amvecm_dbg("amvecm: suspend matrix [0x%x] = 0x%x\n",
-			reg, reg_matrix_list[i].val);
+		pr_amvecm_dbg("amvecm: suspend matrix[%d][0x%x] = 0x%x\n",
+			i, reg, reg_matrix_list[i].val);
 	}
 
 	pr_amvecm_dbg("amvecm: suspend matrix\n");
@@ -12212,7 +12294,8 @@ void suspend_ve(void)
 					chip_type_id == chip_s6 ||
 					chip_type_id == chip_t6d ||
 					chip_type_id == chip_t6w ||
-					chip_type_id == chip_t6x) {
+					chip_type_id == chip_t6x ||
+					chip_type_id == chip_a9) {
 					reg_ve_list[8].addr = offset_addr(VPP_DNLP_EN_MODE);
 				} else if (cpu_after_eq(MESON_CPU_MAJOR_ID_TL1)) {
 					if ((!vinfo_lcd_support() && chip_type_id != chip_s5) ||
@@ -12350,7 +12433,8 @@ void suspend_sr(void)
 		chip_type_id == chip_s6 ||
 		chip_type_id == chip_t6w ||
 		chip_type_id == chip_t6x ||
-		chip_type_id == chip_c5)
+		chip_type_id == chip_c5 ||
+		chip_type_id == chip_a9)
 		return;
 
 	if (get_cpu_type() <= MESON_CPU_MAJOR_ID_TL1)
@@ -12527,7 +12611,8 @@ void suspend_vsr_sharpness(void)
 		chip_type_id != chip_s7d &&
 		chip_type_id != chip_s6 &&
 		chip_type_id != chip_t6w &&
-		chip_type_id != chip_t6x)
+		chip_type_id != chip_t6x &&
+		chip_type_id != chip_a9)
 		return;
 
 	if (pq_cfg.sharpness0_en) {
@@ -12593,12 +12678,15 @@ void suspend_osd_sr(void)
 	int addr_offset = 0;
 
 	if (chip_type_id != chip_t6w &&
-		chip_type_id != chip_t6x)
+		chip_type_id != chip_t6x &&
+		chip_type_id != chip_a9)
 		return;
 
 	if (chip_type_id == chip_t6w ||
 		chip_type_id == chip_t6x)
 		addr_offset = 0x2900;
+	else if (chip_type_id == chip_a9)
+		addr_offset = 0x1a00;
 
 	reg_osd_sr_list = kcalloc(RECOVERY_REG_OSD_SR_MAX,
 		sizeof(struct am_reg_s), GFP_KERNEL);
@@ -12671,6 +12759,8 @@ void resume_matrix(int vpp_index)
 		length = RECOVERY_REG_MTX_MAX * 4;
 	else if (chip_type_id == chip_t7)
 		length = RECOVERY_REG_MTX_MAX * 2 + 1;
+	else if (chip_type_id == chip_a9)
+		length = RECOVERY_REG_MTX_MAX * 10 + 2;
 	else if (chip_cls_id == TV_CHIP)
 		length = RECOVERY_REG_MTX_MAX * 2;
 	else
@@ -12684,8 +12774,8 @@ void resume_matrix(int vpp_index)
 	for (i = 0; i < length; i++) {
 		reg = reg_matrix_list[i].addr;
 		tmp = READ_VPP_REG(reg);
-		pr_amvecm_dbg("amvecm:resume matrix [0x%x] = 0x%x/0x%x\n",
-			reg, reg_matrix_list[i].val, tmp);
+		pr_amvecm_dbg("amvecm: resume matrix[%d][0x%x] = 0x%x/0x%x\n",
+			i, reg, reg_matrix_list[i].val, tmp);
 	}
 
 	am_set_regmap(&amregs_store, vpp_index);
@@ -12812,7 +12902,8 @@ void resume_vsr_sharpness(int vpp_index)
 		chip_type_id != chip_s7d &&
 		chip_type_id != chip_s6 &&
 		chip_type_id != chip_t6w &&
-		chip_type_id != chip_t6x)
+		chip_type_id != chip_t6x &&
+		chip_type_id != chip_a9)
 		return;
 
 	if (!reg_vsr_list)
@@ -13002,7 +13093,8 @@ void resume_osd_sr(int vpp_index)
 	int len = RECOVERY_REG_OSD_SR_MAX;
 
 	if (chip_type_id != chip_t6w &&
-		chip_type_id != chip_t6x)
+		chip_type_id != chip_t6x &&
+		chip_type_id != chip_a9)
 		return;
 
 	if (!reg_osd_sr_list)
@@ -13105,7 +13197,8 @@ void resume_recovery_process(int vpp_index)
 
 		if ((get_cpu_type() == MESON_CPU_MAJOR_ID_T7 ||
 			chip_type_id == chip_a9) ||
-			chip_cls_id == TV_CHIP || get_cpu_type() == MESON_CPU_MAJOR_ID_G12B)
+			chip_cls_id == TV_CHIP ||
+			get_cpu_type() == MESON_CPU_MAJOR_ID_G12B)
 			resume_lcd_gamma(vpp_index);
 
 		pc_mode_last = 0xff;
@@ -19284,6 +19377,7 @@ static int amvecm_drv_suspend(struct device *dev)
 		chip_type_id == chip_t6w ||
 		chip_type_id == chip_t6x ||
 		chip_type_id == chip_c5 ||
+		chip_type_id == chip_a9 ||
 		is_meson_g12b_cpu()) {
 		if (!suspend_drv_status_get()) {
 			suspend_drv_status_set(true);
@@ -19340,6 +19434,7 @@ static int amvecm_drv_resume(struct device *dev)
 		chip_type_id == chip_t6w ||
 		chip_type_id == chip_t6x ||
 		chip_type_id == chip_c5 ||
+		chip_type_id == chip_a9 ||
 		is_meson_g12b_cpu()) {
 		if (suspend_drv_status_get()) {
 			resume_cm(0);
@@ -19369,7 +19464,8 @@ static int amvecm_drv_freeze(struct device *dev)
 		chip_type_id == chip_s6 ||
 		chip_type_id == chip_t3 ||
 		chip_type_id == chip_c5 ||
-		chip_type_id == chip_t6x) {
+		chip_type_id == chip_t6x ||
+		chip_type_id == chip_a9) {
 		if (!suspend_drv_status_get()) {
 			suspend_drv_status_set(true);
 			suspend_cm();
@@ -19413,7 +19509,8 @@ static int amvecm_drv_thaw(struct device *dev)
 		chip_type_id == chip_s6 ||
 		chip_type_id == chip_t3 ||
 		chip_type_id == chip_c5 ||
-		chip_type_id == chip_t6x) {
+		chip_type_id == chip_t6x ||
+		chip_type_id == chip_a9) {
 		if (suspend_drv_status_get()) {
 			resume_cm(0);
 			vecm_latch_flag2 |= FLAG_RESUME_RECOVERY;
@@ -19452,7 +19549,8 @@ static int amvecm_drv_restore(struct device *dev)
 		chip_type_id == chip_s6 ||
 		chip_type_id == chip_t3 ||
 		chip_type_id == chip_c5 ||
-		chip_type_id == chip_t6x) {
+		chip_type_id == chip_t6x ||
+		chip_type_id == chip_a9) {
 		if (suspend_drv_status_get()) {
 			resume_cm(0);
 			vecm_latch_flag2 |= FLAG_RESUME_RECOVERY;

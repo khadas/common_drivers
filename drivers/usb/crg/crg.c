@@ -432,14 +432,14 @@ static int crg_probe(struct platform_device *pdev)
 	pm_runtime_enable(dev);
 	ret = pm_runtime_get_sync(dev);
 	if (ret < 0)
-		goto err0;
+		goto err1;
 
 	pm_runtime_forbid(dev);
 
 	ret = crg_core_init(crg);
 	if (ret) {
 		dev_err(dev, "failed to initialize core\n");
-		goto err0;
+		goto err1;
 	}
 
 	crg->maximum_speed = USB_SPEED_HIGH;
@@ -466,12 +466,15 @@ static int crg_probe(struct platform_device *pdev)
 
 	ret = crg_core_init_mode(crg);
 	if (ret)
-		goto err0;
+		goto err1;
 
 	pm_runtime_put(dev);
 
 	return 0;
 
+err1:
+	pm_runtime_put_noidle(dev);
+	pm_runtime_disable(dev);
 err0:
 	return ret;
 }

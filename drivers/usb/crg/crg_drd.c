@@ -822,6 +822,7 @@ static int crg_probe(struct platform_device *pdev)
 	return 0;
 
 err1:
+	pm_runtime_put_noidle(dev);
 	pm_runtime_disable(dev);
 err0:
 	iounmap(crg->regs);

@@ -426,6 +426,7 @@ struct vsr_safa_setting_s {
 	u32 vpp_hsc_r3;
 	u32 vpp_hf_start_phase_slope;
 	u32 vpp_hf_end_phase_slope;
+	u32 nonlinear_mode;
 };
 
 struct vsr_pi_setting_s {

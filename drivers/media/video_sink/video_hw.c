@@ -9823,6 +9823,7 @@ s32 config_vd_pps_internal(struct video_layer_s *layer,
 			vpp_filter->vpp_hf_start_phase_slope;
 		setting->vsr.vsr_safa.vpp_hf_end_phase_slope =
 			vpp_filter->vpp_hf_end_phase_slope;
+		setting->vsr.vsr_safa.nonlinear_mode = vpp_filter->nonlinear_mode;
 		/* 0:tv 4k 1:stb 2:tv 2k */
 		if (!cur_dev->is_tv_panel)
 			setting->vsr.vsr_safa.mode = 1;

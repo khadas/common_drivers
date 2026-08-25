@@ -3681,7 +3681,8 @@ RESTART:
 			ratio_x_adj, end - start + 1,
 			next_frame_par);
 		next_frame_par->VPP_hsc_linear_startp =
-		next_frame_par->VPP_hsc_linear_endp = (start + end) / 2;
+		next_frame_par->VPP_hsc_linear_endp = (start + end + 1) / 2;
+		next_frame_par->vpp_filter.nonlinear_mode = VIDEO_WIDEOPTION_NONLINEAR;
 	}
 	if (wide_mode == VIDEO_WIDEOPTION_NONLINEAR_T &&
 	    end > start) {
@@ -3694,6 +3695,7 @@ RESTART:
 		calculate_non_linear_ratio_T(nonlinear_t_factor,
 			w_in_adj, end - start + 1,
 			next_frame_par);
+		next_frame_par->vpp_filter.nonlinear_mode = VIDEO_WIDEOPTION_NONLINEAR_T;
 	}
 	/* special mode did not use aisr */
 	/* 3d not use aisr */

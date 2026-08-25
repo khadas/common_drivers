@@ -1324,23 +1324,41 @@ void set_safa_pps(struct vsr_setting_s *vsr)
 		vsr_safa->postsc_en, 2, 1);
 	if (cur_dev->vsr_nonlinear_support &&
 		vsr_safa->nonlinear_4region_en) {
-		//Wr_reg_bits(SAFA_PPS_INTERP_EN_MODE,1,26,1);
-		//Wr_reg_bits(SAFA_PPS_HW_CTRL,1,19,1);
+		u32 region_r2 = 0, region_r3 = 0, region_r4 = 0;
+
+		if (vsr_safa->nonlinear_mode == VIDEO_WIDEOPTION_NONLINEAR) {
+			//correct region_r2 from vlsi code
+			region_r2 = ((vsr->vsr_top.hsize_out + 3) / 4) * 2;
+			region_r3 = region_r2;
+			region_r4 = vsr->vsr_top.hsize_out - 1;
+			if (debug_common_flag & DEBUG_FLAG_COMMON_SAFA)
+				pr_info("nonlinear-V: vpp_hsc_r1/2/3:0x%x, 0x%x, 0x%x, correct: 0x%x, 0x%x, 0x%x\n",
+					vsr_safa->vpp_hsc_r1,
+					vsr_safa->vpp_hsc_r2,
+					vsr_safa->vpp_hsc_r3,
+					region_r2,
+					region_r2,
+					vsr->vsr_top.hsize_out - 1);
+		} else {
+			region_r2 = vsr_safa->vpp_hsc_r1;
+			region_r3 = vsr_safa->vpp_hsc_r2;
+			region_r4 = vsr_safa->vpp_hsc_r3;
+		}
 		rdma_wr_bits(vsr_reg->safa_pps_interp_en_mode,
 			1, 26, 1);
 		rdma_wr_bits(vsr_reg->safa_pps_hw_ctrl,
 			1, 19, 1);
 		rdma_wr(vsr_nonlinear_reg->safa_pps_hsc_region12_startp,
 			(0 << VPP_REGION1_BIT) |
-			((vsr_safa->vpp_hsc_r1 & VPP_REGION_MASK)
+			((region_r2 & VPP_REGION_MASK)
 			<< VPP_REGION2_BIT));
 		rdma_wr(vsr_nonlinear_reg->safa_pps_hsc_region34_startp,
-			((vsr_safa->vpp_hsc_r2 & VPP_REGION_MASK)
+			((region_r3 & VPP_REGION_MASK)
 			<< VPP_REGION3_BIT) |
-			((vsr_safa->vpp_hsc_r3 & VPP_REGION_MASK)
+			((region_r4 & VPP_REGION_MASK)
 			<< VPP_REGION4_BIT));
 		rdma_wr(vsr_nonlinear_reg->safa_pps_hsc_region4_endp,
-			vsr_safa->vpp_hsc_r3);
+			region_r4);
 		rdma_wr(vsr_reg->safa_pps_hsc_start_phase_step,
 			vsr_safa->vpp_hf_start_phase_step);
 		rdma_wr(vsr_nonlinear_reg->safa_pps_hsc_region1_phase_slop,

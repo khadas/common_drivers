@@ -67,14 +67,6 @@ int meson_tx_phy_configure(struct meson_tx_phy *phy, struct meson_tx_phy_cfg_opt
 	return 0;
 }
 
-int meson_tx_phy_toggle(struct meson_tx_phy *phy)
-{
-	if (phy->ops->toggle)
-		return phy->ops->toggle(phy);
-
-	return 0;
-}
-
 int meson_tx_phy_validate(struct meson_tx_phy *phy, enum meson_tx_phy_mode mode,
 			struct meson_tx_phy_cfg_opts *opts)
 {

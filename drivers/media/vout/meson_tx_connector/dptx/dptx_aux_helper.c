@@ -102,6 +102,20 @@ int dptx_aux_write_dpcd(struct dptx_aux *aux, unsigned int offset,
 	return ret;
 }
 
+int dptx_aux_dpcd_update_bits(struct dptx_aux *aux, unsigned int offset,
+			      u8 mask, u8 val)
+{
+	u8 dpcd_val;
+	u8 new_val;
+	int ret;
+
+	ret = dptx_aux_read_dpcd(aux, offset, &dpcd_val, 1);
+	new_val = (dpcd_val & ~mask) | (val & mask);
+	ret = dptx_aux_write_dpcd(aux, offset, &new_val, 1);
+
+	return ret;
+}
+
 /* return read count if normal, otherwise return error code */
 static int dptx_read_extended_dpcd_cap(struct dptx_aux *aux,
 					  u8 *dpcd, size_t size)

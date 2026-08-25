@@ -924,12 +924,6 @@ static enum link_status_e dptx_train_fsm(struct link_train_t *lt)
 				break;
 			}
 			st = lt_check_eq_count(lt);
-			{
-				struct meson_tx_hw *tx_hw;
-
-				tx_hw = &lt->tx_comm->hw_comm->hw_base;
-				meson_tx_phy_toggle(tx_hw->tx_phy);
-			}
 			if (st == LINK_ST_EQ_MAX_COUNT) {
 				/* Loop Count is Yes */
 				st = lt_eq_dshift_lc_lr(lt);

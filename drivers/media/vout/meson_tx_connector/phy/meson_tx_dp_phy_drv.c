@@ -19,6 +19,8 @@
 #include <linux/amlogic/efuse.h>
 #include <linux/amlogic/clk_measure.h>
 #include "meson_tx_dp_phy_register.h"
+#include <linux/amlogic/arm-smccc.h>
+#include <linux/amlogic/cpu_version.h>
 
 #undef pr_fmt
 #define pr_fmt(fmt) "[dptx] phy " fmt
@@ -33,6 +35,7 @@ static const char *typec_dp_get_devices_connect_st(struct meson_tx_phy *tx_phy);
 static void dptx_phy_set_prem_vswing(void *data, u32 reg, u32 lane, u32 vswing, u32 pre);
 static int meson_tx_dp_phy_set_aux_gpio(void *data, u32 gpio1, u32 gpio2);
 static void dptx_aux_phy_output_enable(struct meson_tx_phy *tx_phy, bool orient, bool en);
+static char *msg_pin_state(u32 st);
 
 static void dptx_phy_usbdp_write(struct meson_tx_phy *tx_phy, u32 offset, u32 val)
 {
@@ -65,6 +68,16 @@ static void dptx_phy_usbdp_setbits(struct meson_tx_phy *tx_phy, u32 offset, u32 
 
 	if (ret < 0)
 		dev_err(&tx_phy->pdev->dev, "failed to update_bits dpphy_ctrl 0x%x\n", offset);
+}
+
+static void dptx_phy_reset_setbits(struct meson_tx_phy *tx_phy, u32 offset, u32 mask, u32 value)
+{
+	int ret;
+
+	ret = regmap_update_bits(tx_phy->regmap_dpphy_reset, offset, mask, value);
+
+	if (ret < 0)
+		dev_err(&tx_phy->pdev->dev, "failed to update_bits dpphy_reset 0x%x\n", offset);
 }
 
 static void dptx_phy_ana_write(struct meson_tx_phy *tx_phy, u32 offset, u32 val)
@@ -275,22 +288,11 @@ static void dptx_phy_usbdp_waitplllock(struct meson_tx_phy *tx_phy, u32 st_reg, 
 	u32 lock_st = 0;
 
 	while (time_before(jiffies, lock_timeout)) {
-		lock_st = dptx_phy_usbdp_read(tx_phy, USBCDP_PLL_REG0) & lock_bit;
+		lock_st = dptx_phy_usbdp_read(tx_phy, st_reg) & lock_bit;
 		if (lock_st)
 			break;
 	}
 	pr_info("pll %#x[%d] %s\n", st_reg, __ffs(lock_bit), lock_st ? "locked" : "lock timeout");
-}
-
-static void bypass_phy_to_normal_path(struct meson_tx_phy *tx_phy)
-{
-	int i;
-	u32 phy_val;
-
-	for (i = 0; i < 8; i++) {
-		phy_val = dptx_phy_usbdp_read(tx_phy, BYPASS_LANE0_CFG0 + i * 4);
-		dptx_phy_usbdp_write(tx_phy, USBCDPTX_LANE0_CFG0 + i * 4, phy_val);
-	}
 }
 
 /*
@@ -411,10 +413,11 @@ static int meson_tx_dp_phy_set_mode(void *data, enum meson_tx_phy_mode mode,
 
 	if (!data || mode != PHY_DP || !opts)
 		return -1;
+	dptx_phy_usbdp_write(tx_phy, DATA_MUX_CFG1, 0x5000); /* pll clock disable */
 
 	data32 = 0x34ff;
 	if (tx_phy->usb_dp_state.flip == TYPEC_ORIENTATION_REVERSE)
-		data32 = 0x13ff;
+		data32 = 0x11ff;
 	switch (dptx_phy_clk_sel) {
 	case 0:
 		data32 = 0x13ff;
@@ -433,8 +436,6 @@ static int meson_tx_dp_phy_set_mode(void *data, enum meson_tx_phy_mode mode,
 	}
 	dptx_phy_usbdp_write(tx_phy, DATA_MUX_CFG0, data32);
 
-	pr_info("alt_mux %d linkrate %d lanecount %d\n",
-		alt_mux, opts->dp_ops.link_rate, opts->dp_ops.lanes);
 	if (!opts->dp_ops.link_rate || !opts->dp_ops.lanes) {
 		pr_info("need check parameters, use fixed lc=1 lr=6\n");
 		opts->dp_ops.link_rate = 1620;
@@ -448,8 +449,10 @@ static int meson_tx_dp_phy_set_mode(void *data, enum meson_tx_phy_mode mode,
 		alt_mux = 0;
 	else if (tx_phy->usb_dp_state.pin_state == TYPEC_DP_STATE_D)
 		alt_mux = 2;
-	pr_info("alt_mux %d flip %d linkrate %d lanecount %d\n",
-		alt_mux, flip, opts->dp_ops.link_rate, opts->dp_ops.lanes);
+	pr_info("phy_v%s flip %d Pin%s alt_mux %d linkrate %d lanecount %d ssc %d\n",
+		(is_meson_a9_cpu() && is_meson_rev_a()) ? "a" : "b", flip,
+		msg_pin_state(tx_phy->usb_dp_state.pin_state), alt_mux,
+		opts->dp_ops.link_rate, opts->dp_ops.lanes, opts->dp_ops.ssc);
 	/* PLL for A9 */
 	/* bit[15] is div 2 */
 	switch (opts->dp_ops.link_rate) {
@@ -523,7 +526,6 @@ static int meson_tx_dp_phy_set_mode(void *data, enum meson_tx_phy_mode mode,
 		pr_info("USBCDP_CTRL is %#x, should be %#x\n", temp, data32);
 		dptx_phy_ana_write(tx_phy, ANACTRL_USBCDP_CTRL, data32);
 	}
-	dptx_phy_usbdp_write(tx_phy, DATA_MUX_CFG1, 0x5000);
 
 	/*
 	 * typec_dp ctrl, this will be controlled by USB PD driver
@@ -539,52 +541,35 @@ static int meson_tx_dp_phy_set_mode(void *data, enum meson_tx_phy_mode mode,
 		pll1_base = DP_RG_USBCDP_PLL1_1_CNTL0;
 	dptx_phy_set_pll1(tx_phy, pll1_base, opts->dp_ops.link_rate, opts->dp_ops.ssc);
 
-	/* initial value for bypass phy */
+	/* initial value for dpphy */
 	data32 = dptx_get_upctx_efuse(tx_phy);
+	pr_info("efuse: 0x%x\n", data32);
 	dptx_phy_usbdp_write(tx_phy, USBCDPTX_LANE0_CFG1, data32);
 	dptx_phy_usbdp_write(tx_phy, USBCDPTX_LANE1_CFG1, data32);
 	dptx_phy_usbdp_write(tx_phy, USBCDPTX_LANE2_CFG1, data32);
 	dptx_phy_usbdp_write(tx_phy, USBCDPTX_LANE3_CFG1, data32);
-	dptx_phy_usbdp_write(tx_phy, BYPASS_LANE0_CFG0, 0x4D1C90);
-	dptx_phy_usbdp_write(tx_phy, BYPASS_LANE0_CFG1, data32);
-	dptx_phy_usbdp_write(tx_phy, BYPASS_LANE1_CFG0, 0x4D1C90);
-	dptx_phy_usbdp_write(tx_phy, BYPASS_LANE1_CFG1, data32);
-	dptx_phy_usbdp_write(tx_phy, BYPASS_LANE2_CFG0, 0x4D1C90);
-	dptx_phy_usbdp_write(tx_phy, BYPASS_LANE2_CFG1, data32);
-	dptx_phy_usbdp_write(tx_phy, BYPASS_LANE3_CFG0, 0x4D1C90);
-	dptx_phy_usbdp_write(tx_phy, BYPASS_LANE3_CFG1, data32);
-
-	/* init phy setting as vswing0 and preemp0, and keep bit12 and bit15 as 0 */
-	dptx_phy_usbdp_write(tx_phy, USBCDPTX_LANE0_CFG0, 0);
-	dptx_phy_usbdp_write(tx_phy, USBCDPTX_LANE1_CFG0, 0);
-	dptx_phy_usbdp_write(tx_phy, USBCDPTX_LANE2_CFG0, 0);
-	dptx_phy_usbdp_write(tx_phy, USBCDPTX_LANE3_CFG0, 0);
+	/* Initialise 4 phy lanes  */
+	dptx_phy_usbdp_write(tx_phy, USBCDPTX_LANE0_CFG0, 0x4D0C90);
+	dptx_phy_usbdp_write(tx_phy, USBCDPTX_LANE1_CFG0, 0x4D0C90);
+	dptx_phy_usbdp_write(tx_phy, USBCDPTX_LANE2_CFG0, 0x4D0C90);
+	dptx_phy_usbdp_write(tx_phy, USBCDPTX_LANE3_CFG0, 0x4D0C90);
+	/* reset the dp_phy_rstn */
+	dptx_phy_reset_setbits(tx_phy, RESETCTRL_RESET0, GENMASK(31, 0), BIT(9));
+	/* tx output enable */
+	dptx_phy_usbdp_write(tx_phy, USBCDPTX_LANE0_CFG0, 0x4D1C90 | div2);
+	dptx_phy_usbdp_write(tx_phy, USBCDPTX_LANE1_CFG0, 0x4D1C90 | div2);
+	dptx_phy_usbdp_write(tx_phy, USBCDPTX_LANE2_CFG0, 0x4D1C90 | div2);
+	dptx_phy_usbdp_write(tx_phy, USBCDPTX_LANE3_CFG0, 0x4D1C90 | div2);
+	/* Init the vswing/prem as level 0 */
 	dptx_phy_set_prem_vswing(tx_phy, USBCDPTX_LANE0_CFG0, 0, 0, 0);
 	dptx_phy_set_prem_vswing(tx_phy, USBCDPTX_LANE1_CFG0, 0, 0, 0);
 	dptx_phy_set_prem_vswing(tx_phy, USBCDPTX_LANE2_CFG0, 0, 0, 0);
 	dptx_phy_set_prem_vswing(tx_phy, USBCDPTX_LANE3_CFG0, 0, 0, 0);
+	/* release pll gating */
+	dptx_phy_usbdp_write(tx_phy, DATA_MUX_CFG1, 0xf000);
 
-	/* init bypass phy setting as vswing0 and preemp0 */
-	dptx_phy_usbdp_write(tx_phy, BYPASS_LANE0_CFG0, BIT(12) | div2);
-	dptx_phy_usbdp_write(tx_phy, BYPASS_LANE1_CFG0, BIT(12) | div2);
-	dptx_phy_usbdp_write(tx_phy, BYPASS_LANE2_CFG0, BIT(12) | div2);
-	dptx_phy_usbdp_write(tx_phy, BYPASS_LANE3_CFG0, BIT(12) | div2);
-	data32 = dptx_get_upctx_efuse(tx_phy);
-	dptx_phy_usbdp_write(tx_phy, BYPASS_LANE0_CFG1, data32);
-	dptx_phy_usbdp_write(tx_phy, BYPASS_LANE0_CFG1, data32);
-	dptx_phy_usbdp_write(tx_phy, BYPASS_LANE0_CFG1, data32);
-	dptx_phy_usbdp_write(tx_phy, BYPASS_LANE0_CFG1, data32);
-	dptx_phy_set_prem_vswing(tx_phy, BYPASS_LANE0_CFG0, 0, 0, 0);
-	dptx_phy_set_prem_vswing(tx_phy, BYPASS_LANE1_CFG0, 0, 0, 0);
-	dptx_phy_set_prem_vswing(tx_phy, BYPASS_LANE2_CFG0, 0, 0, 0);
-	dptx_phy_set_prem_vswing(tx_phy, BYPASS_LANE3_CFG0, 0, 0, 0);
-
-	dptx_phy_usbdp_write(tx_phy, DATA_MUX_CFG1, 0x5f00); // enable phy by bypass configure
-	dptx_phy_usbdp_write(tx_phy, DATA_MUX_CFG1, 0xff00); // enable pll gate
-	bypass_phy_to_normal_path(tx_phy);
-	dptx_phy_usbdp_write(tx_phy, DATA_MUX_CFG1, 0xf000); // switch to original path
 	pr_info("[%d] %lld %s\n", 144, meson_clk_measure(144), "dptx_lnk_clk");
-	pr_info("set mode done\n");
+	pr_info("set new mode done\n");
 	return 0;
 }
 
@@ -670,30 +655,6 @@ static int meson_tx_dp_phy_configure(void *phy, struct meson_tx_phy_cfg_opts *op
 	for (i = 0; i < 4; i++)
 		dptx_phy_set_prem_vswing(phy, phy_4lane_ctrl_reg[i], i,
 			opts->dp_ops.voltage[i], opts->dp_ops.pre[i]);
-
-	return 0;
-}
-
-static void dptx_phy_toggle_lane(struct meson_tx_phy *tx_phy, u32 lane_reg)
-{
-	u32 bit12 = dptx_phy_usbdp_read(tx_phy, lane_reg) & BIT(12);
-	u32 bit15 = dptx_phy_usbdp_read(tx_phy, lane_reg) & BIT(15);
-
-	dptx_phy_usbdp_setbits(tx_phy, lane_reg, BIT(12), 0);
-	dptx_phy_usbdp_setbits(tx_phy, lane_reg, BIT(15), 0);
-	dptx_phy_usbdp_setbits(tx_phy, lane_reg, BIT(12), bit12);
-	dptx_phy_usbdp_setbits(tx_phy, lane_reg, BIT(15), bit15);
-}
-
-static int meson_tx_dp_phy_toggle(void *phy)
-{
-	struct meson_tx_phy *tx_phy = (struct meson_tx_phy *)phy;
-
-	dptx_phy_toggle_lane(tx_phy, USBCDPTX_LANE0_CFG0);
-	dptx_phy_toggle_lane(tx_phy, USBCDPTX_LANE1_CFG0);
-	dptx_phy_toggle_lane(tx_phy, USBCDPTX_LANE2_CFG0);
-	dptx_phy_toggle_lane(tx_phy, USBCDPTX_LANE3_CFG0);
-	pr_info("dptxphy toggle phy test\n");
 	return 0;
 }
 
@@ -938,7 +899,7 @@ static int meson_tx_dp_prbs_test(void *phy)
 
 	if (prbs_ana1 & 0x3fffff) {
 		pr_info("Error: Prbs1 ber check Fail\n");
-		pr_info("Prbs2 ber = %x\n", prbs_ana0 & 0x3fffff);
+		pr_info("Prbs2 ber = %x\n", prbs_ana1 & 0x3fffff);
 	} else {
 		pr_debug("Prbs1 ber check Pass\n");
 	}
@@ -985,7 +946,7 @@ static int meson_tx_dp_prbs_test(void *phy)
 
 	if (prbs_ana1 & 0x3fffff) {
 		pr_info("Error: Prbs1 ber check Fail\n");
-		pr_info("Prbs2 ber = %x\n", prbs_ana0 & 0x3fffff);
+		pr_info("Prbs2 ber = %x\n", prbs_ana1 & 0x3fffff);
 	} else {
 		pr_debug("Prbs1 ber check Pass\n");
 	}
@@ -993,7 +954,7 @@ static int meson_tx_dp_prbs_test(void *phy)
 	return 0;
 }
 
-struct meson_tx_phy_ops dptx_phy_ops = {
+static struct meson_tx_phy_ops dptx_phy_ops = {
 	.init = meson_tx_dp_phy_init,
 	.exit = meson_tx_dp_phy_exit,
 	.power_on = meson_tx_dp_phy_power_on,
@@ -1001,7 +962,6 @@ struct meson_tx_phy_ops dptx_phy_ops = {
 	.set_aux_gpio = meson_tx_dp_phy_set_aux_gpio,
 	.set_mode = meson_tx_dp_phy_set_mode,
 	.configure = meson_tx_dp_phy_configure,
-	.toggle = meson_tx_dp_phy_toggle,
 	.validate = meson_tx_dp_phy_validate,
 	/* DPTx PHY doesn't have calibration function */
 	.calibrate = NULL,
@@ -1013,6 +973,7 @@ struct meson_tx_phy_ops dptx_phy_ops = {
 
 #define DPPHY_CTRL_NAME   "dpphy_ctrl_reg"
 #define ANACTRL_USBCDP_NAME "anactrl_typec_dp_reg"
+#define DPPHY_RESET_NAME   "dpphy_reset"
 
 static const struct regmap_config dpphy_ctrl_regmap_config = {
 	.name = DPPHY_CTRL_NAME,
@@ -1029,6 +990,15 @@ static const struct regmap_config anactrl_typec_dp_regmap_config = {
 	.val_bits = 32,
 	.reg_stride = 4,
 	.max_register = 0xFFC,
+	.fast_io = true,
+};
+
+static const struct regmap_config dpphy_reset_config = {
+	.name = DPPHY_RESET_NAME,
+	.reg_bits = 32,
+	.val_bits = 32,
+	.reg_stride = 4,
+	.max_register = 0xC,
 	.fast_io = true,
 };
 
@@ -1083,6 +1053,24 @@ static int dptx_init_reg_map(struct platform_device *pdev, struct meson_tx_phy *
 		return ret;
 	}
 	tx_phy->regmap_anactrl_typec_dp = regmap;
+	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, DPPHY_RESET_NAME);
+	if (!res) {
+		dev_err(dev, "Failed to get %s address\n", DPPHY_RESET_NAME);
+		return -ENODEV;
+	}
+	base = devm_ioremap(dev, res->start, resource_size(res));
+	if (IS_ERR(base)) {
+		dev_err(dev, "Failed to ioremap %s memory region\n", DPPHY_RESET_NAME);
+		return PTR_ERR(base);
+	}
+	tx_phy->base_dpphy_reset = base;
+	regmap = devm_regmap_init_mmio(dev, base, &dpphy_reset_config);
+	if (IS_ERR(regmap)) {
+		ret = PTR_ERR(regmap);
+		dev_err_probe(dev, ret, "Failed to initialize %s regmap\n", DPPHY_RESET_NAME);
+		return ret;
+	}
+	tx_phy->regmap_dpphy_reset = regmap;
 
 	return 0;
 }
@@ -1279,8 +1267,10 @@ static int meson_tx_dp_phy_probe(struct platform_device *pdev)
 	}
 
 	ret = dptx_init_reg_map(pdev, tx_phy);
-	if (ret < 0)
+	if (ret < 0) {
 		pr_err("no register address in board dtb\n");
+		return ret;
+	}
 	tx_phy->pdev = pdev;
 	tx_phy->ops = data->ops;
 	dev_set_drvdata(&pdev->dev, tx_phy);
@@ -1293,8 +1283,11 @@ static int meson_tx_dp_phy_probe(struct platform_device *pdev)
 static void meson_tx_phy_remove(struct platform_device *pdev)
 {
 	struct device *device = &pdev->dev;
+	struct meson_tx_phy *tx_phy = dev_get_drvdata(&pdev->dev);
 
 	pr_info("remove %s\n", dev_name(device));
+	typec_mux_meson_unregister_notify(&tx_phy->usbpd_to_dp_nb);
+	kfree(tx_phy);
 }
 
 static const struct meson_tx_phy_data normal_phy_data = {

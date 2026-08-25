@@ -1552,6 +1552,14 @@ void vdin_dv_hw5_init(struct vdin_dev_s *devp)
 		devp->dv_hw5.is_auto_mute_needed = true;
 }
 
+bool vdin_over_pixel_clock(unsigned short h, unsigned short v, unsigned short fps)
+{
+	unsigned long input_pixel_clock = (unsigned long)h * v * fps;
+
+	return (input_pixel_clock > VDIN_LITE_CORE_MAX_PIXEL_CLOCK ||
+		(h == 3840 && v == 1080 && fps >= 120));
+}
+
 static void vdin_is_crop_valid(struct vdin_dev_s *devp, struct vdin_parm_s  *para)
 {
 	if (para->crop[0] || para->crop[1] ||
@@ -1687,9 +1695,10 @@ static bool vdin_is_axis_change(struct vdin_dev_s *devp)
 
 static void vdin_set_axis_info(struct vdin_dev_s *devp)
 {
-	u32 video_w, video_h;
-	u32 pre_video_w, pre_video_h;
-	u32 scale_x, scale_y;
+	unsigned short video_w, video_h;
+	unsigned short  pre_video_w, pre_video_h;
+	unsigned short  scale_x, scale_y;
+	bool over_pixel_clock = false;
 
 	video_w = devp->cur_axis[2] - devp->cur_axis[0] + 1;
 	video_h = devp->cur_axis[3] - devp->cur_axis[1] + 1;
@@ -1701,6 +1710,25 @@ static void vdin_set_axis_info(struct vdin_dev_s *devp)
 			__func__,
 			pre_video_w, pre_video_h,
 			video_w, video_h);
+
+	memcpy(devp->last_axis, devp->cur_axis, sizeof(devp->cur_axis));
+
+	if (devp->dtdata->hw_ver == VDIN_HW_T6X &&
+		devp->frontend && devp->frontend->sm_ops) {
+		devp->prop.loopback_axis_en = false;
+		devp->is_axis_changed = true;
+		if (vdin_over_pixel_clock(video_w, video_h, devp->frame_rate))
+			over_pixel_clock = true;
+		else
+			over_pixel_clock = false;
+		if (!devp->input_over_pixel_clk && over_pixel_clock) {
+			pr_info("vdin t6x does not support axis changes %d->%d\n",
+				devp->input_over_pixel_clk, over_pixel_clock);
+			devp->input_over_pixel_clk = over_pixel_clock;
+			viu_check_pixel_clock(over_pixel_clock);
+		}
+		return;
+	}
 
 	if (devp->prop.hs || devp->prop.he ||
 		devp->prop.vs || devp->prop.ve) {
@@ -1719,8 +1747,6 @@ static void vdin_set_axis_info(struct vdin_dev_s *devp)
 
 	devp->fmt_info_p->h_active = video_w;
 	devp->fmt_info_p->v_active = video_h;
-
-	memcpy(devp->last_axis, devp->cur_axis, sizeof(devp->cur_axis));
 
 	if (devp->debug.vdin_isr_monitor & VDIN_ISR_MONITOR_CROP)
 		pr_info("%s: crop [%d %d %d %d]\n",
@@ -2657,7 +2683,7 @@ void vdin_stop_dec(struct vdin_dev_s *devp)
 
 	devp->vdin_pc_mode = 0;
 	devp->dv_is_not_std = false;
-
+	devp->is_axis_changed = false;
 	if (((devp->vdin_function_sel & VDIN_SELF_STOP_START) &&
 		devp->self_stop_start) || devp->re_cfg) {
 		devp->self_stop_start = false;
@@ -2779,12 +2805,16 @@ int vdin_loopback_parm_adjust(struct vdin_dev_s *devp, struct vdin_parm_s  *para
 {
 	const struct vinfo_s *vinfo = NULL;
 	struct video_input_info video_input_parms;
-	unsigned long vinfo_pixel_clock = 0;
-	unsigned long input_pixel_clock = 0;
 	bool is_need_h_skip = false;
+	bool hw_t3x, hw_t6x;
 
-	if ((!(devp->dtdata->hw_ver == VDIN_HW_T3X) &&
-		!(devp->dtdata->hw_ver == VDIN_HW_T6X)) || !para)
+	if (!devp || !para)
+		return 0;
+
+	hw_t3x = (devp->dtdata->hw_ver == VDIN_HW_T3X);
+	hw_t6x = (devp->dtdata->hw_ver == VDIN_HW_T6X);
+
+	if (!hw_t3x && !hw_t6x)
 		return 0;
 
 	devp->vinfo_over_pixel_clk = false;
@@ -2799,16 +2829,11 @@ int vdin_loopback_parm_adjust(struct vdin_dev_s *devp, struct vdin_parm_s  *para
 		return -1;
 	}
 
-	vinfo_pixel_clock = (unsigned long)vinfo->width
-				* vinfo->height * vinfo->std_duration;
-	input_pixel_clock = (unsigned long)para->h_active
-				* para->v_active * para->frame_rate;
-
 	get_video_input_info(&video_input_parms);
 
-	if (vinfo_pixel_clock > VDIN_LITE_CORE_MAX_PIXEL_CLOCK)
+	if (vdin_over_pixel_clock(vinfo->width, vinfo->height, vinfo->std_duration))
 		devp->vinfo_over_pixel_clk = true;
-	if (input_pixel_clock > VDIN_LITE_CORE_MAX_PIXEL_CLOCK)
+	if (vdin_over_pixel_clock(para->h_active, para->v_active, para->frame_rate))
 		devp->input_over_pixel_clk = true;
 
 	if (devp->parm.port == TVIN_PORT_VIU1_VIDEO &&
@@ -2816,16 +2841,15 @@ int vdin_loopback_parm_adjust(struct vdin_dev_s *devp, struct vdin_parm_s  *para
 		devp->vinfo_over_pixel_clk)
 		is_need_h_skip = true;
 
-	if ((devp->dtdata->hw_ver == VDIN_HW_T3X && devp->vinfo_over_pixel_clk) ||
-		(devp->dtdata->hw_ver == VDIN_HW_T6X &&
-		(devp->input_over_pixel_clk || is_need_h_skip))) {
+	if ((hw_t3x && devp->vinfo_over_pixel_clk) ||
+		(hw_t6x && (devp->input_over_pixel_clk || is_need_h_skip))) {
 		para->over_pixel_clock = true;
 
 		para->h_active = para->h_active >> 1;
 		para->crop[1] = para->crop[1] >> 1;
 		para->crop[2] = para->crop[2] >> 1;
 
-		if (devp->dtdata->hw_ver == VDIN_HW_T3X) {
+		if (hw_t3x) {
 			para->v_active = para->v_active >> 1;
 			para->crop[0] = para->crop[0] >> 1;
 			para->crop[3] = para->crop[3] >> 1;
@@ -2997,6 +3021,7 @@ int start_tvin_service(int no, struct vdin_parm_s  *para)
 		devp->fmt_info_p->pixel_clk = para->h_active *
 				para->v_active * para->frame_rate;
 		devp->fmt_info_p->pixel_clk /= 10000;
+		devp->frame_rate = para->frame_rate;
 	} else {
 		devp->fmt_info_p = (struct tvin_format_s *)
 				tvin_get_fmt_info(fmt);
@@ -4999,6 +5024,11 @@ static void vdin_set_vfe_type(struct vdin_dev_s *devp, struct vf_entry *vfe)
 		vfe->vf.flag |= VFRAME_FLAG_VIDEO_SECURE;
 	else
 		vfe->vf.flag &= ~VFRAME_FLAG_VIDEO_SECURE;
+
+	if (devp->is_axis_changed)
+		vfe->vf.flag_ext |= VFRAME_FLAG_EXT_VDIN1_ERR_FRAME;
+	else
+		vfe->vf.flag_ext &= ~VFRAME_FLAG_EXT_VDIN1_ERR_FRAME;
 
 	if (vdin_support_axis_change(devp)) {
 		vfe->vf.width = devp->prop.scaling4w;

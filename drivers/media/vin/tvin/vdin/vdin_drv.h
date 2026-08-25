@@ -1173,6 +1173,7 @@ struct vdin_dev_s {
 	unsigned int v_shrink_times;/* double write use */
 	unsigned int h_active_org;/*vdin scaler in*/
 	unsigned int v_active_org;/*vdin scaler in*/
+	unsigned short frame_rate;
 	int cur_axis[4];
 	int last_axis[4];
 	unsigned int canvas_h;
@@ -1352,6 +1353,7 @@ struct vdin_dev_s {
 	bool is_status_locked;
 	bool is_need_re_cfg; /* signal status changed during start_dec */
 	bool re_cfg; /* hdr/dv status changed */
+	bool is_axis_changed;
 	unsigned int cur_ufr_mode; /* ufr_mode = 1 means DLG on */
 	bool vd1_sts_afbce; /*a9 dual_4k display vdin1 afbce enable */
 	bool vd1_sts_mif; /*a9 dual_4k display vdin1 mif enable */

@@ -112,6 +112,7 @@ void tvin_update_vdin_prop(u8 port_type, u8 pkt_type);
 bool tvin_get_game_mode_status(u8 port_type);
 void viuin_select_loopback_path(void);
 void viuin_clear_loopback_path(void);
+void viu_check_pixel_clock(bool en);
 void dsc_dec_en(bool on_off, struct hdmi_dsc_pps_data_s *pps_data);
 void __weak dsc_dec_en(bool on_off, struct hdmi_dsc_pps_data_s *pps_data)
 {

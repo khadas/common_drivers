@@ -1325,6 +1325,20 @@ static bool viu_check_frame_skip(struct tvin_frontend_s *fe, enum tvin_port_type
 	return false;
 }
 
+void viu_check_pixel_clock(bool en)
+{
+	/* Remove speed reduction when over_pixel_clock */
+	if (!en) {
+		wr_bits_viu(VPP_PATH_CTRL, 2, 24, 8);
+		wr_bits_viu(VPP_PATH_CTRL, 1, 16, 8);
+		wr_bits_viu(VPP_PATH_CTRL, 1, 8, 1);
+	} else {
+		wr_bits_viu(VPP_PATH_CTRL, 0, 24, 8);
+		wr_bits_viu(VPP_PATH_CTRL, 0, 16, 8);
+		wr_bits_viu(VPP_PATH_CTRL, 0, 8, 1);
+	}
+}
+
 static struct tvin_state_machine_ops_s viu_sm_ops = {
 	.get_sig_property = viuin_sig_property,
 	.check_frame_skip = viu_check_frame_skip,

@@ -285,6 +285,7 @@ enum amlvideo2_source_type {
 enum aml_fill_frame_type_e {
 	AML_NORMAL = 0,
 	AML_HDCP_BLACK,
+	AML_VDIN1_ERR_FRAME,
 	AML_MAX,
 };
 
@@ -4684,7 +4685,8 @@ static int amlvideo2_fillbuff(struct amlvideo2_fh *fh,
 		V4L2_EXT_AMLVIDEO2_SECURE_TEE_ONE_BUFFER) || amlvideo2_secure_paddr)
 		output_black = false;
 	else if ((vf->type_ext & VIDTYPE_EXT_VDIN_HDCP) ||
-		(vf->flag & VFRAME_FLAG_VIDEO_SECURE))
+		(vf->flag & VFRAME_FLAG_VIDEO_SECURE) ||
+		(vf->flag_ext & VFRAME_FLAG_EXT_VDIN1_ERR_FRAME))
 		output_black = true;
 	else
 		output_black = false;
@@ -4768,6 +4770,8 @@ static int amlvideo2_fillbuff(struct amlvideo2_fh *fh,
 			(fh->secure_data.secure_capture_type !=
 			V4L2_EXT_AMLVIDEO2_SECURE_TEE_ONE_BUFFER))
 			fh->fill_frame_type = AML_HDCP_BLACK;
+		else if (vf->flag_ext & VFRAME_FLAG_EXT_VDIN1_ERR_FRAME)
+			fh->fill_frame_type = AML_VDIN1_ERR_FRAME;
 		else
 			fh->fill_frame_type = AML_NORMAL;
 #ifdef CONFIG_PM
@@ -5157,6 +5161,9 @@ static int amlvideo2_thread_tick(struct amlvideo2_fh *fh)
 		if (fh->fill_frame_type == AML_HDCP_BLACK) {
 			//private:bit1 is 1 means it is hdcp black frame
 			buf->vb2.timecode.flags |= (1 << 1);
+		} else if (fh->fill_frame_type == AML_VDIN1_ERR_FRAME) {
+			//private:bit2 is 1 means vdin err frame
+			buf->vb2.timecode.flags |= (1 << 2);
 		}
 
 		vb2_buffer_done(&buf->vb2.vb2_buf, VB2_BUF_STATE_DONE);

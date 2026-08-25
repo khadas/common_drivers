@@ -174,6 +174,7 @@ struct dpss_process_dev {
 	int frc_en;
 	bool is_start_with_dpss;
 	bool need_check_hdr_state;
+	bool vd1_is_switching_dpss;
 	int output_duration;
 	u32 continue_to_vd1_num;
 	bool should_on_vd1;

@@ -2388,6 +2388,7 @@ static int dpss_process_init(struct dpss_process_dev *dev)
 	dev->is_start_with_dpss = true;
 	if (dev->index == 0)
 		dev->need_check_hdr_state = hdr_state_flag;
+	dev->vd1_is_switching_dpss = false;
 	dev->last_frame_vd1_toggle = false;
 	dev->continue_to_vd1_num = 0;
 	dev->should_on_vd1 = 0;
@@ -3067,12 +3068,14 @@ static int dpss_process_set_frame(struct dpss_process_dev *dev, struct frame_inf
 		hdr_path_switch_to_dpss(1);
 		dev->need_check_hdr_state = true;
 		dev->last_frame_vd1_toggle = false;
+		dev->vd1_is_switching_dpss = true;
 	}
 
 	if (dev->need_check_hdr_state && !hdr_path_delink_status()) {
 		dp_print(dev->index, PRINT_ERROR, "need do dpss but hdr not ready, bypass.\n");
 #ifdef CONFIG_AMLOGIC_MEDIA_DPSS
-		if (is_dtv_src && (get_src_signal_format(vf) == VFRAME_SIGNAL_FMT_SDR))
+		if (is_dtv_src && !dev->vd1_is_switching_dpss &&
+			(get_src_signal_format(vf) == VFRAME_SIGNAL_FMT_SDR))
 			vf->dpss_flg |= DPSS_FLG_OUT_DONE | DPSS_FLG_FORCE_DPSS_DONE;
 		else
 #endif
@@ -3082,6 +3085,7 @@ static int dpss_process_set_frame(struct dpss_process_dev *dev, struct frame_inf
 	}
 
 	dev->need_check_hdr_state = false;
+	dev->vd1_is_switching_dpss = false;
 
 	if (vf->type & VIDTYPE_INTERLACE)
 		dev->cur_is_i = true;

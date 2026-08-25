@@ -94,6 +94,7 @@ static u32 dpss_rotate_height = 720;
 static u32 rotate_dump_flag;
 static u32 dpss_rotate_en = 1;
 static u32 hdr_state_flag; /*0:normal 1:need send flag to force pq unmute*/
+static u32 low_memory_ctl;
 static DEFINE_MUTEX(dpss_process_mutex);
 static DEFINE_MUTEX(play_speed_mutex);
 static struct display_speed_t display_speed[DPSSPR_POOL_SIZE];
@@ -2076,6 +2077,46 @@ static int dpss_config_work_mode(struct dpss_process_dev *dev)
 	return dps_work_mode;
 }
 
+static int dpss_config_nr_output_fmt(struct dpss_process_dev *dev, struct vframe_s *vf)
+{
+	u32 dpss_nr_output_fmt;
+	bool is_tvin_src = false, is_dtv_src = false;
+
+	if (!dev || !vf) {
+		pr_err("config nr output format: NULL param.\n");
+		return -1;
+	}
+
+	dpss_nr_output_fmt = DPSS_OUTPUT_BY_DI_DEFINE;
+
+	is_tvin_src =
+		(vf->source_type == VFRAME_SOURCE_TYPE_HDMI) ||
+		(vf->source_type == VFRAME_SOURCE_TYPE_CVBS) ||
+		(vf->source_type == VFRAME_SOURCE_TYPE_TUNER);
+
+	is_dtv_src = vf->flag_ext & VFRAME_FLAG_EXT_DTV_CASE;
+
+	if (!dev->cur_is_i) {
+		if (is_dtv_src || low_memory_ctl == 2) {
+			dp_print(dev->index, PRINT_OTHER, "need bypass dae+dpe.\n");
+			dpss_nr_output_fmt |= DPSS_OUTPUT_BYPASS;
+		} else if (!is_tvin_src || low_memory_ctl == 3) {
+			dp_print(dev->index, PRINT_OTHER, "nr output 420_10 for decoder.\n");
+			dpss_nr_output_fmt |= DPSS_OUTPUT_AFRC_YUV420_10;
+		}
+	}
+
+	if (nr_out_fmt_ctl)
+		dpss_nr_output_fmt = nr_out_fmt_ctl;
+
+	if (vf->flag & VFRAME_FLAG_VIDEO_SECURE) {
+		dp_print(dev->index, PRINT_OTHER, "%s: secure vf.\n", __func__);
+		dpss_nr_output_fmt |= DPSS_OUTPUT_TVP;
+	}
+
+	return dpss_nr_output_fmt;
+}
+
 static void dpss_direct_mode_switch(struct dpss_process_dev *dev, struct vframe_s *vf)
 {
 	struct dpss_cmd_a_s dpss_para;
@@ -2267,7 +2308,6 @@ static void connect_to_dpss(struct dpss_process_dev *dev, struct vframe_s *vf, i
 {
 	int max_width = 0, max_height = 0;
 	int input_duration = 0;
-	bool is_tvin_src = false;
 
 	if (!dev || !vf) {
 		pr_err("%s: NULL param.\n", __func__);
@@ -2300,6 +2340,9 @@ static void connect_to_dpss(struct dpss_process_dev *dev, struct vframe_s *vf, i
 		dev->dpss_parm.di_parm.is_interlace = 0;
 	}
 
+	if (vf->flag & VFRAME_FLAG_VIDEO_SECURE)
+		dev->dpss_is_tvp = true;
+
 #ifdef CONFIG_AMLOGIC_MEDIA_DPSS
 	if (check_need_do_game_frc(vf)) {
 		dev->cur_is_frcgame = true;
@@ -2308,26 +2351,7 @@ static void connect_to_dpss(struct dpss_process_dev *dev, struct vframe_s *vf, i
 #endif
 	dev->dpss_parm.dps_work_mode = dpss_config_work_mode(dev);
 	dev->dpss_parm.di_parm.buffer_mode = DPSS_BUFFER_MODE_ALLOC_SELF;
-	dev->dpss_parm.di_parm.output_format = DPSS_OUTPUT_BY_DI_DEFINE;
-	if (vf->flag & VFRAME_FLAG_VIDEO_SECURE) {
-		dp_print(dev->index, PRINT_OTHER, "%s: secure vf.\n", __func__);
-		dev->dpss_parm.di_parm.output_format |= DPSS_OUTPUT_TVP;
-		dev->dpss_is_tvp = true;
-	}
-
-	is_tvin_src =
-		(vf->source_type == VFRAME_SOURCE_TYPE_HDMI) ||
-		(vf->source_type == VFRAME_SOURCE_TYPE_CVBS) ||
-		(vf->source_type == VFRAME_SOURCE_TYPE_TUNER);
-
-	if (!is_tvin_src && !dev->cur_is_i) {
-		dp_print(dev->index, PRINT_OTHER, "%s: nr output 420_10 for decoder..\n", __func__);
-		dev->dpss_parm.di_parm.output_format |= DPSS_OUTPUT_AFRC_YUV420_10;
-	}
-
-	if (nr_out_fmt_ctl)
-		dev->dpss_parm.di_parm.output_format = nr_out_fmt_ctl;
-
+	dev->dpss_parm.di_parm.output_format = dpss_config_nr_output_fmt(dev, vf);
 	dev->dpss_parm.di_parm.width = max_width;
 	dev->dpss_parm.di_parm.height = max_height;
 	if (rotate == 3) {
@@ -2657,6 +2681,10 @@ static bool check_need_do_dpss(struct dpss_process_dev *dev, struct vframe_s *vf
 		need_do_dpss = false;
 	}
 
+	if (low_memory_ctl == 1) {
+		dp_print(dev->index, PRINT_OTHER, "low memory mode, no need so dpss.\n");
+		need_do_dpss = false;
+	}
 	return need_do_dpss;
 }
 
@@ -4194,6 +4222,30 @@ static ssize_t nr_out_fmt_ctl_store(const struct class *cla,
 	return count;
 }
 
+static ssize_t low_memory_ctl_show(const struct class *class,
+	const struct class_attribute *attr, char *buf)
+{
+	int len = 0;
+
+	len = sprintf(buf + len, "low_memory_ctl is 0x%x.\n", low_memory_ctl);
+
+	return len;
+}
+
+static ssize_t low_memory_ctl_store(const struct class *cla,
+	const struct class_attribute *attr, const char *buf, size_t count)
+{
+	long tmp;
+	int ret;
+
+	ret = kstrtol(buf, 0, &tmp);
+	if (ret != 0)
+		return ret;
+
+	low_memory_ctl = tmp;
+	return count;
+}
+
 static CLASS_ATTR_RW(print_flag);
 static CLASS_ATTR_RO(total_get_count);
 static CLASS_ATTR_RO(total_put_count);
@@ -4223,6 +4275,7 @@ static CLASS_ATTR_RW(rotate_dump_flag);
 static CLASS_ATTR_RW(dpss_rotate_en);
 static CLASS_ATTR_RW(is_seek_flag);
 static CLASS_ATTR_RW(nr_out_fmt_ctl);
+static CLASS_ATTR_RW(low_memory_ctl);
 
 static struct attribute *dpss_process_class_attrs[] = {
 	&class_attr_print_flag.attr,
@@ -4254,6 +4307,7 @@ static struct attribute *dpss_process_class_attrs[] = {
 	&class_attr_dpss_rotate_en.attr,
 	&class_attr_is_seek_flag.attr,
 	&class_attr_nr_out_fmt_ctl.attr,
+	&class_attr_low_memory_ctl.attr,
 	NULL
 };
 

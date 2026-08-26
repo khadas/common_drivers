@@ -1894,6 +1894,7 @@
 					<&clkc CLKID_FCLK_DIV2>;
 			clock-names = "gate", "fdiv2pll";
 			nand_clk_ctrl = <0xfe08c000>;
+			cap-nfc-40bit-dma;
 			#address-cells = <1>;
 			#size-cells = <0>;
 		};

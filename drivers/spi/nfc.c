@@ -262,18 +262,26 @@ u32 nfc_send_cmd_addr_and_wait(unsigned char cmd_bitmap, u8 cmd,
 	return nfc_wait_command_fifo_done(NFC_COMMAND_FIFO_TIMEOUT, 0);
 }
 
-void nfc_set_dma_mem_and_info(u32 mem, unsigned long info)
+void nfc_set_dma_mem_and_info(unsigned long mem, unsigned long info, u8 cap_40bit_dma)
 {
 	u32 cmd;
 
-	cmd = GENCMDDADDRL(NFC_CMD_ADL, mem);
+	cmd = NFC_GEN_CMD_DADDR_L0(mem);
 	regmap_write(nfc_regmap[NFC_IDX], NAND_CMD, cmd);
-	cmd = GENCMDDADDRH(NFC_CMD_ADH, mem);
+	cmd = NFC_GEN_CMD_DADDR_L1(mem);
 	regmap_write(nfc_regmap[NFC_IDX], NAND_CMD, cmd);
-	cmd = GENCMDIADDRL(NFC_CMD_AIL, info);
+	if (cap_40bit_dma) {
+		cmd = NFC_GEN_CMD_DADDR_H(mem);
+		regmap_write(nfc_regmap[NFC_IDX], NAND_CMD, cmd);
+	}
+	cmd = NFC_GEN_CMD_IADDR_L0(info);
 	regmap_write(nfc_regmap[NFC_IDX], NAND_CMD, cmd);
-	cmd = GENCMDIADDRH(NFC_CMD_AIH, info);
+	cmd = NFC_GEN_CMD_IADDR_L1(info);
 	regmap_write(nfc_regmap[NFC_IDX], NAND_CMD, cmd);
+	if (cap_40bit_dma) {
+		cmd = NFC_GEN_CMD_IADDR_H(info);
+		regmap_write(nfc_regmap[NFC_IDX], NAND_CMD, cmd);
+	}
 }
 
 int nfc_start_dma_and_wait_done(u32 n2m_cmd)

@@ -66,6 +66,30 @@
 #define SEED ((8 << 16) | (3 << 20))
 #define DUMMY	(0xB << 14)
 
+#define NFC_ADDR_DATA_T		(0)
+#define NFC_ADDR_INFO_T		(1)
+#define NFC_ADDR_L32_0_T	(0 << 16)
+#define NFC_ADDR_L32_1_T	BIT(16)
+#define NFC_ADDR_L32_0_DADDR_T	((NFC_ADDR_DATA_T << 17) | NFC_ADDR_L32_0_T)
+#define NFC_ADDR_L32_1_DADDR_T	((NFC_ADDR_DATA_T << 17) | NFC_ADDR_L32_1_T)
+#define NFC_ADDR_L32_0_IADDR_T	((NFC_ADDR_INFO_T << 17) | NFC_ADDR_L32_0_T)
+#define NFC_ADDR_L32_1_IADDR_T	((NFC_ADDR_INFO_T << 17) | NFC_ADDR_L32_1_T)
+#define NFC_ADDR_H32_DADDR_T	((3 << 17) | (NFC_ADDR_DATA_T << 14))
+#define NFC_ADDR_H32_IADDR_T	((3 << 17) | (NFC_ADDR_INFO_T << 14))
+
+#define NFC_GEN_CMD_DADDR_L0(addr)	\
+		((3 << 20) | NFC_ADDR_L32_0_DADDR_T | ((addr) & 0xffff))
+#define NFC_GEN_CMD_DADDR_L1(addr)	\
+		((3 << 20) | NFC_ADDR_L32_1_DADDR_T | (((addr) >> 16) & 0xffff))
+#define NFC_GEN_CMD_DADDR_H(addr)	\
+		((3 << 20) | NFC_ADDR_H32_DADDR_T | ((((u64)(addr)) >> 32) & 0xff))
+#define NFC_GEN_CMD_IADDR_L0(addr)	\
+		((3 << 20) | NFC_ADDR_L32_0_IADDR_T | ((addr) & 0xffff))
+#define NFC_GEN_CMD_IADDR_L1(addr)	\
+		((3 << 20) | NFC_ADDR_L32_1_IADDR_T | (((addr) >> 16) & 0xffff))
+#define NFC_GEN_CMD_IADDR_H(addr)	\
+		((3 << 20) | NFC_ADDR_H32_IADDR_T | ((((u64)(addr)) >> 32) & 0xff))
+
 #define GENCMDDADDRL(adl, addr)	((adl) | ((addr) & 0xffff))
 #define GENCMDDADDRH(adh, addr)	((adh) | (((addr) >> 16) & 0xffff))
 #define GENCMDIADDRL(ail, addr)	((ail) | ((addr) & 0xffff))
@@ -248,7 +272,7 @@ u32 nfc_send_cmd_addr_and_wait(unsigned char cmd_bitmap, u8 cmd,
 				    u8 *data, u8 data_len,
 				    unsigned short state_dummy_ctl);
 void nfc_set_clock_and_timing(unsigned long *clk_rate);
-void nfc_set_dma_mem_and_info(u32 mem, unsigned long info);
+void nfc_set_dma_mem_and_info(unsigned long mem, unsigned long info, u8 cap_40bit_dma);
 int nfc_start_dma_and_wait_done(u32 n2m_cmd);
 int nfc_wait_data_and_ecc_engine_done(struct device *dev, dma_addr_t iaddr,
 						u64 *info_buf, unsigned char nsteps, int raw);

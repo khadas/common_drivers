@@ -306,6 +306,6 @@ void arm_fbc_start(struct meson_vpu_sub_pipeline_state *pipeline_state,
 	struct rdma_reg_ops *reg_ops);
 void s6_viu2_arm_fbc_start(struct meson_vpu_sub_pipeline_state *pipeline_state,
 	struct rdma_reg_ops *reg_ops);
-void arm_fbc_check_error(struct afbc_status_reg_s *afbc_stat_reg);
+void arm_fbc_check_status(struct afbc_status_reg_s *afbc_stat_reg);
 
 #endif

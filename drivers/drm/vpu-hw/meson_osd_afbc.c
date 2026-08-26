@@ -21,6 +21,7 @@
 #include "meson_osd_afbc.h"
 #include "meson_vpu_postblend.h"
 #include <linux/amlogic/media/registers/cpu_version.h>
+#include <linux/ratelimit.h>
 
 #define BYTE_8_ALIGNED(x)	(((x) + 7) & ~7)
 #define BYTE_32_ALIGNED(x)	(((x) + 31) & ~31)
@@ -619,7 +620,7 @@ static void g12a_osd_afbc_set_state(struct meson_vpu_block *vblk,
 	plane_info = &mvsps->plane_info[osd_index];
 	reg_ops = state->sub->reg_ops;
 
-	arm_fbc_check_error(afbc->status_regs);
+	arm_fbc_check_status(afbc->status_regs);
 
 	if (!plane_info->afbc_en) {
 		if (is_meson_s6_cpu()) {
@@ -843,7 +844,7 @@ static void t7_osd_afbc_set_state(struct meson_vpu_block *vblk,
 	core_enable = 0;
 
 	afbc_stat_reg = afbc->status_regs;
-	arm_fbc_check_error(afbc_stat_reg);
+	arm_fbc_check_status(afbc_stat_reg);
 	osd_afbc_ctrl_init(vblk, reg_ops, mvps);
 
 	for (i = afbc->start_surface; i <= afbc->end_surface; i++) {
@@ -1044,7 +1045,7 @@ static void t3_osd_afbc_set_state(struct meson_vpu_block *vblk,
 	afbc_stat_reg = afbc->status_regs;
 	core_enable = 0;
 
-	arm_fbc_check_error(afbc_stat_reg);
+	arm_fbc_check_status(afbc_stat_reg);
 
 	for (i = afbc->start_surface; i <= afbc->end_surface; i++) {
 		if (mvsps->plane_info[i].enable && mvsps->plane_info[i].afbc_en) {
@@ -1226,7 +1227,7 @@ static void s5_osd_afbc_set_state(struct meson_vpu_block *vblk,
 	afbc_stat_reg = afbc->status_regs;
 	core_enable = 0;
 
-	arm_fbc_check_error(afbc_stat_reg);
+	arm_fbc_check_status(afbc_stat_reg);
 
 	for (i = afbc->start_surface; i <= afbc->end_surface; i++) {
 		if (mvsps->plane_info[i].enable && mvsps->plane_info[i].afbc_en) {
@@ -1406,7 +1407,7 @@ static void t3x_osd_afbc_set_state(struct meson_vpu_block *vblk,
 	afbc_stat_reg = afbc->status_regs;
 	core_enable = 0;
 
-	arm_fbc_check_error(afbc_stat_reg);
+	arm_fbc_check_status(afbc_stat_reg);
 
 	for (i = afbc->start_surface; i <= afbc->end_surface; i++) {
 		if (mvsps->plane_info[i].enable && mvsps->plane_info[i].afbc_en) {
@@ -1587,7 +1588,7 @@ static void s6_osd_afbc_set_state(struct meson_vpu_block *vblk,
 	plane_info = &mvsps->plane_info[osd_index];
 	reg_ops = state->sub->reg_ops;
 
-	arm_fbc_check_error(afbc->status_regs);
+	arm_fbc_check_status(afbc->status_regs);
 
 	if (!plane_info->afbc_en) {
 		t7_osd_afbc_enable(vblk, reg_ops, afbc->status_regs, osd_index, 0);
@@ -1728,7 +1729,7 @@ static void osd_afbc_dump_register(struct drm_printer *p,
 	afbc_stat_reg = afbc->status_regs;
 
 	snprintf(buff, 8, "OSD%d", osd_index + 1);
-	drm_printf(p, "afbc error [%d]\n", afbc_err_cnt);
+	drm_printf(p, "afbc status [%d]\n", afbc_err_cnt);
 
 	reg_addr = reg->vpu_mafbc_header_buf_addr_low_s;
 	value = meson_drm_read_reg(reg->vpu_mafbc_header_buf_addr_low_s);
@@ -1856,7 +1857,7 @@ static void t7_osd_afbc_dump_register(struct drm_printer *p,
 		reg = &afbc->afbc_regs[osd_index];
 
 		snprintf(buff, 8, "OSD%d", osd_index + 1);
-		drm_printf(p, "afbc error [%d]\n", afbc_err_cnt);
+		drm_printf(p, "afbc status [%d]\n", afbc_err_cnt);
 
 		reg_addr = reg->vpu_mafbc_header_buf_addr_low_s;
 		value = meson_drm_read_reg(reg->vpu_mafbc_header_buf_addr_low_s);
@@ -2239,9 +2240,10 @@ void arm_fbc_start(struct meson_vpu_sub_pipeline_state *pipeline_state,
 	afbc_set_cnt = pipeline_state->global_afbc;
 }
 
-void arm_fbc_check_error(struct afbc_status_reg_s *afbc_stat_reg)
+void arm_fbc_check_status(struct afbc_status_reg_s *afbc_stat_reg)
 {
 	u32 val;
+	static DEFINE_RATELIMIT_STATE(afbc_status_rs, 2 * HZ, 1);
 
 	if (!afbc_stat_reg) {
 		DRM_ERROR("afbc_stat_reg is NULL!");
@@ -2252,20 +2254,11 @@ void arm_fbc_check_error(struct afbc_status_reg_s *afbc_stat_reg)
 		/*check afbc error*/
 		val = meson_drm_read_reg(afbc_stat_reg->vpu_mafbc_irq_raw_status);
 		if (val & 0x3c) {
-			DRM_ERROR("afbc error happened, %x-%x\n", val, global_afbc_mask);
 			afbc_err_cnt++;
 			afbc_err_irq_clear = 0;
+			if (__ratelimit(&afbc_status_rs))
+				DRM_INFO("afbc check status, %x-%x\n", val, global_afbc_mask);
 		}
-	}
-
-	if (0) {
-		/*check surface config*/
-		val = meson_drm_read_reg(VPU_MAFBC_SURFACE_CFG);
-		if ((val & 0xf) != global_afbc_mask)
-			DRM_ERROR("afbc surface cfg error, %x-%x\n", val, global_afbc_mask);
-
-		if (global_afbc_mask && !afbc_set_cnt)
-			DRM_ERROR("afbc not start, %x-%x\n", global_afbc_mask, afbc_set_cnt);
 	}
 }
 

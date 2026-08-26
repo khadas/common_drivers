@@ -3,6 +3,7 @@
  * Copyright (c) 2019 Amlogic, Inc. All rights reserved.
  */
 
+#include <linux/ratelimit.h>
 #include "meson_vpu_pipeline.h"
 #include "meson_vpu_reg.h"
 #include "meson_osd_afbc.h"
@@ -134,6 +135,7 @@ static void gfcd_set_surfaces(struct meson_vpu_block *vblk,
 	u8 tile_mode, blk_mode = 0, alpha_replace = 0;
 	int i;
 	u16 global_alpha = 256; /*range 0~256*/
+	static DEFINE_RATELIMIT_STATE(gfbc_status_rs, 2 * HZ, 1);
 
 	gfcd = to_gfcd_block(vblk);
 	pipeline = gfcd->base.pipeline;
@@ -152,9 +154,10 @@ static void gfcd_set_surfaces(struct meson_vpu_block *vblk,
 			//check gfcd decoder status
 			val = meson_drm_read_reg(reg->gfcd_ro_solid_g0);
 			if (val & 0xf0000000) {
-				DRM_ERROR("gfbc error happened 0x%x osd%d\n", val,
-					plane_info->plane_index);
 				gfcd->gfbc_err_cnt++;
+				if (__ratelimit(&gfbc_status_rs))
+					DRM_INFO("gfbc check status, 0x%x osd%d\n", val,
+						plane_info->plane_index);
 			}
 			reverse_x = (plane_info->rotation & DRM_MODE_REFLECT_X) ? 1 : 0;
 			reverse_y = (plane_info->rotation & DRM_MODE_REFLECT_Y) ? 1 : 0;
@@ -375,7 +378,7 @@ static void gfcd_dump_register(struct drm_printer *p,
 	for (i = gfcd->start_surface; i <= gfcd->end_surface; i++) {
 		reg = &gfcd->reg[i];
 		snprintf(buff, 8, "OSD%d", i + 1);
-		drm_printf(p, "gfbc error [%d]\n", gfcd->gfbc_err_cnt);
+		drm_printf(p, "gfbc status [%d]\n", gfcd->gfbc_err_cnt);
 		reg_addr = reg->gfcd_mif_mode_sel;
 		value = meson_drm_read_reg(reg_addr);
 		drm_printf(p, "%s_%-27s\t\taddr: 0x%04X\tvalue: 0x%08X\n", buff,

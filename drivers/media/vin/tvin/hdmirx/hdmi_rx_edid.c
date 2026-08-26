@@ -77,7 +77,6 @@ u32 earc_cap_ds_update_hpd_en = 1;
 
 unsigned int edid_select;
 unsigned int edid_reset_max = 500;
-bool sad_set_hpd;
 
 /* hdmi1.4 edid */
 static unsigned char edid_dbg[512] = {
@@ -1429,6 +1428,7 @@ bool rx_edid_set_aud_sad(u_char *sad, u_char len)
 	memset(tmp_sad, 0, sizeof(tmp_sad));
 	memcpy(tmp_sad, sad, len);
 	tmp_sad_len = len;
+
 	for (i = 0; i < rx_info.port_num; ++i) {
 		if (rx[i].hpd_cntl & EDID_CNTL_HPD)
 			hdmi_rx_top_edid_update(i);
@@ -1446,10 +1446,14 @@ bool rx_edid_set_aud_sad(u_char *sad, u_char len)
 		if (log_level & AUDIO_LOG)
 			rx_pr("*update aud SAD len: %d*\n", len);
 	} else {
-		if (rx_info.chip_id < CHIP_ID_T3X)
+		if (rx_info.chip_id < CHIP_ID_T3X) {
 			pre_port = 0xff;
-		else
-			sad_set_hpd = true;
+		} else {
+			for (i = 0; i < rx_info.port_num; ++i) {
+				if (i != rx_info.arc_port)
+					rx_send_hpd_pulse(i);
+			}
+		}
 		if (log_level & AUDIO_LOG)
 			rx_pr("update aud SAD later, in arc port:%s\n",
 			      rx_info.main_port == rx_info.arc_port ? "Y" : "N");

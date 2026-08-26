@@ -1363,11 +1363,8 @@ void hdmirx_hpd_ctl_set(u8 port, enum hpd_control_e hpd_cntl)
 	if (rx_info.chip_id < CHIP_ID_T3X)
 		return;
 
-	if (rx[port].hpd_cntl == EDID_UPDATE_READY) {
+	if (rx[port].hpd_cntl == EDID_UPDATE_READY)
 		rx_send_hpd_pulse(port);
-		// Avoid re-driving HPD low on first port open after power-up
-		sad_set_hpd = false;
-	}
 }
 
 /*

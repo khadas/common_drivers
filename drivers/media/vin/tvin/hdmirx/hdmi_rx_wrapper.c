@@ -8960,13 +8960,8 @@ void rx_hpd_monitor(void)
 			rx[i].var.hpd_low_cnt++;
 		else
 			rx[i].var.hpd_high_cnt++;
-		if (rx_info.chip_id >= CHIP_ID_T3X) {
-			if (sad_set_hpd)
-				rx_send_hpd_pulse(i);
-			if (i == rx_info.port_num - 1)
-				sad_set_hpd = false;
+		if (rx_info.chip_id >= CHIP_ID_T3X)
 			continue;
-		}
 		if (!hdmi_cec_en && !hpd_low_cec_off)
 			continue;
 		if (rx_info.main_port_open && i == rx_info.main_port) {

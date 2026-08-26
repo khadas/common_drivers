@@ -1351,7 +1351,6 @@ extern enum edid_delivery_mothed_e edid_delivery_mothed;
 extern unsigned int edid_reset_max;
 extern u8 edid_port_type[4];
 extern u8 cta_flag[4];
-extern bool sad_set_hpd;
 
 #if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX_MODERN))
 extern u32 tx_hdr_priority;

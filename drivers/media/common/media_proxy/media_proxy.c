@@ -713,7 +713,27 @@ static int mediaproxy_inject_buf(struct mediaproxy_session *session, unsigned lo
 	}
 	msg.data.buf_info.ptr = ptr;
 	if (session->fifo_idx >= 0) {
-		if (kfifo_is_full(&mediaproxy->p_fifo[session->fifo_idx]->msg_kfifo)) {
+		bool fifo_full = kfifo_is_full(&mediaproxy->p_fifo[session->fifo_idx]->msg_kfifo);
+		struct mediaproxy_fifo *p_fifo = mediaproxy->p_fifo[session->fifo_idx];
+
+		if (fifo_full && mediaproxy->has_consumer == 0) {
+			/*
+			 * no consumer is connected, the queued msgs will never
+			 * be read: ask the transfer thread to recycle the oldest
+			 * entries and wait for a free slot, so the newest buf is
+			 * kept instead of being dropped. With a consumer present
+			 * keep the old behavior and drop the newest buf.
+			 */
+			pr_dbg(1, "p_fifo[%d] is full without consumer,wait for recycle\n",
+				session->fifo_idx);
+			wake_up_interruptible(&mediaproxy->transfer_queue);
+			ret = wait_event_interruptible_timeout(p_fifo->rw_queue,
+				!kfifo_is_full(&p_fifo->msg_kfifo),
+				msecs_to_jiffies(INJECT_WAIT_TIME_OUT));
+			if (ret > 0)
+				fifo_full = false;
+		}
+		if (fifo_full) {
 			pr_dbg(1, "session p_fifo[%d],inject buf error,fifo is full\n",
 				session->fifo_idx);
 			vfree(ptr);
@@ -938,6 +958,7 @@ static long mediaproxy_ioctl_compat(struct file *filp, unsigned int cmd, unsigne
 static int _check_thread_wakeup(void)
 {
 	int cond = 0;
+	int i;
 
 	if (mediaproxy->has_consumer > 0 && !mediaproxy->all_producer_fifo_empty)
 		cond = 1;
@@ -945,6 +966,21 @@ static int _check_thread_wakeup(void)
 		cond = 1;
 	if (kthread_should_stop())
 		cond = 1;
+	if (mediaproxy->has_consumer == 0) {
+		/*
+		 * no consumer will read the queued msgs: the transfer thread
+		 * must recycle the oldest entries of a fifo running out of
+		 * free slots, so the newest data is kept.
+		 */
+		for (i = 0; i < MAX_SESSION; i++) {
+			if (mediaproxy->p_fifo[i] &&
+				kfifo_avail(&mediaproxy->p_fifo[i]->msg_kfifo) <=
+				MP_FIFO_RECYCLE_WATERMARK) {
+				cond = 1;
+				break;
+			}
+		}
+	}
 
 	return cond;
 }
@@ -972,7 +1008,36 @@ static int copy_data_between_kfifo(void)
 	memset(&msg, 0, sizeof(struct aml_video_user_data));
 
 	for (i = 0; i < MAX_SESSION; i++) {
-		if (mediaproxy->p_fifo[i] && !kfifo_is_empty(&mediaproxy->p_fifo[i]->msg_kfifo)) {
+		if (mediaproxy->p_fifo[i] && mediaproxy->has_consumer == 0) {
+			/*
+			 * no consumer is connected, nothing queued in p_fifo
+			 * will ever be read. Keep the fifo holding the newest
+			 * msgs by recycling the oldest ones once the free slots
+			 * run low. A fifo whose producer is gone (UNUSING) is
+			 * drained completely so it can be reclaimed.
+			 */
+			bool drain_all = mediaproxy->p_fifo[i]->state == MP_FIFO_UNUSING;
+			bool recycled = false;
+
+			while ((drain_all ||
+				kfifo_avail(&mediaproxy->p_fifo[i]->msg_kfifo) <=
+				MP_FIFO_RECYCLE_WATERMARK) &&
+				kfifo_out(&mediaproxy->p_fifo[i]->msg_kfifo, &msg, 1) == 1) {
+				if (msg.message_type == MEDIA_VIDEO_CC_INFO &&
+					msg.data.buf_info.ptr)
+					vfree(msg.data.buf_info.ptr);
+				memset(&msg, 0, sizeof(struct aml_video_user_data));
+				recycled = true;
+			}
+			if (recycled) {
+				mediaproxy->all_producer_fifo_empty =
+					kfifo_is_empty(&mediaproxy->p_fifo[i]->msg_kfifo);
+				wake_up_interruptible(&mediaproxy->p_fifo[i]->rw_queue);
+				pr_dbg(1, "p_fifo[%d] has no consumer,recycle to avail[%u]\n",
+					i, kfifo_avail(&mediaproxy->p_fifo[i]->msg_kfifo));
+			}
+		} else if (mediaproxy->p_fifo[i] &&
+			!kfifo_is_empty(&mediaproxy->p_fifo[i]->msg_kfifo)) {
 			data_copied = kfifo_out(&mediaproxy->p_fifo[i]->msg_kfifo, &msg, 1);
 			mediaproxy->all_producer_fifo_empty =
 				kfifo_is_empty(&mediaproxy->p_fifo[i]->msg_kfifo);

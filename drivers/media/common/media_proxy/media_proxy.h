@@ -27,6 +27,13 @@
 #define MAX_SESSION 16
 
 #define READ_TIME_OUT   100   /* Time to wait for read in millisecond */
+#define INJECT_WAIT_TIME_OUT 100 /* Time to wait for fifo recycle in millisecond */
+/*
+ * when no consumer is connected, recycle the oldest msgs once the free
+ * slots of a producer fifo run below this low-water mark, so the fifo
+ * keeps the newest data for a consumer connecting later.
+ */
+#define MP_FIFO_RECYCLE_WATERMARK  2
 #define MAX_BUFFER_INFO_SIZE (1024 * 6)
 
 

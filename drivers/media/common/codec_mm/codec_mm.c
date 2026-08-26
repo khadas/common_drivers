@@ -4954,6 +4954,7 @@ EXPORT_SYMBOL(codec_mm_unregister_freeze_notifier);
 static int codec_mm_restore(struct device *dev)
 {
 	int ret = 0;
+	struct codec_mm_mgt_s *mgt = get_mem_mgt();
 
 	if (sec_vdec_addr > 0 && sec_vdec_size > 0) {
 		ret = tee_register_mem(TEE_MEM_TYPE_STREAM_INPUT,
@@ -4962,6 +4963,15 @@ static int codec_mm_restore(struct device *dev)
 			pr_err("Restore secure vdec memory %llx %llx ret is %x\n",
 				(u64)sec_vdec_addr, (u64)sec_vdec_size, ret);
 		}
+	}
+
+	if (secure_mem_ctrl && secure_mem_align2n > 0) {
+		phys_addr_t cma_base = cma_get_base(dev_get_cma_area(mgt->dev));
+		ulong cma_size = cma_get_size(dev_get_cma_area(mgt->dev));
+
+		tee_sectbl_mem_map(cma_base, cma_size, 1 << secure_mem_align2n, 0, 0, 0);
+
+		pr_info("restore secure_mem_align2n is %d\n", secure_mem_align2n);
 	}
 
 	return ret;

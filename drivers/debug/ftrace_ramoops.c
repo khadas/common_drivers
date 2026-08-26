@@ -202,9 +202,6 @@ void reg_check_func(unsigned long vaddr, unsigned int flag)
 	rcu_read_lock();
 	while ((i < MAX_DETECT_REG) && check_reg[i]) {
 		if (!check_mask[i]) {
-			if (!is_vmalloc_addr((void *)vaddr))
-				return;
-
 			pfn = vmalloc_to_pfn((void *)vaddr);
 			phys_addr = (pfn << 12) | (vaddr & 0xFFF);
 

@@ -6142,7 +6142,7 @@ static ssize_t input_rate_show(struct device *dev,
 			if (devp->prop.vtem_data.qms_en)
 				input_rate = devp->prop.vtem_data.next_tfr;
 			else
-				input_rate = devp->parm.info.fps * 1000;
+				input_rate = devp->prop.fps * 1000;
 		}
 	} else {
 		input_rate = 60000;//unstable default 60hz

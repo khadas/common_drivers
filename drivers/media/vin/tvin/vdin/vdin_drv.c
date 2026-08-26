@@ -6317,7 +6317,7 @@ static long vdin_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		pr_info("vdin%d G_QMS qms_en:%d ntfr:%d qms_fr:%d qms+:%d fr:%d mc:%d\n",
 			devp->index, vdin_qms_status.qms_en, next_tfr,
 			vdin_qms_status.qms_fr, devp->prop.qms_plus_flag,
-			devp->prop.frame_rate, devp->prop.vtem_data.m_const);
+			devp->prop.frame_rate, devp->pre_prop.vtem_data.m_const);
 		break;
 	case TVIN_IOC_GET_COLOR_RANGE:
 		if (copy_to_user(argp, &color_range_force,
@@ -8058,9 +8058,10 @@ static int vdin_get_vinfo_notify_callback(struct notifier_block *block,
 		mutex_lock(&devp->fe_lock);
 		if (devp->flags & VDIN_FLAG_DEC_STARTED &&
 			vinfo && vinfo->ufr_mode != devp->cur_ufr_mode) {
-			pr_info("vdin self start because vout mode change (%d -> %d)\n",
-				devp->cur_ufr_mode, vinfo->ufr_mode);
+			pr_info("vdin self start because vout mode change (%d -> %d) %dx%d\n",
+				devp->cur_ufr_mode, vinfo->ufr_mode, vinfo->width, vinfo->height);
 			devp->cur_ufr_mode = vinfo->ufr_mode;
+			devp->prop.scaling4h = 0;
 			devp->self_stop_start = 1;
 			vdin_self_stop_dec(devp);
 			vdin_self_start_dec(devp);

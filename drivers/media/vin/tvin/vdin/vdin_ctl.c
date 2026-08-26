@@ -8035,13 +8035,14 @@ bool vdin_is_qms_plus_state_chg(struct vdin_dev_s *devp)
 bool vdin_is_qms_state_chg(struct vdin_dev_s *devp)
 {
 	if (devp->debug.vdin_isr_monitor & VDIN_ISR_MONITOR_QMS_STATUS)
-		pr_info("qms_state_chg qms_en:%d->%d m_const:%d next_tfr:%d->%d\n",
+		pr_info("qms_state_chg qms_en:%d->%d m_const:%d->%d next_tfr:%d->%d\n",
 			devp->pre_prop.vtem_data.qms_en, devp->prop.vtem_data.qms_en,
-			devp->prop.vtem_data.m_const,
+			devp->pre_prop.vtem_data.m_const, devp->prop.vtem_data.m_const,
 			devp->pre_prop.vtem_data.next_tfr, devp->prop.vtem_data.next_tfr);
 	if (devp->pre_prop.vtem_data.qms_en != devp->prop.vtem_data.qms_en ||
 		(devp->prop.vtem_data.qms_en && devp->pre_prop.vtem_data.next_tfr !=
-		devp->prop.vtem_data.next_tfr && devp->prop.vtem_data.m_const))
+		devp->prop.vtem_data.next_tfr && devp->prop.vtem_data.m_const) ||
+		devp->pre_prop.vtem_data.m_const != devp->prop.vtem_data.m_const)
 		return true;
 	else
 		return false;
@@ -9140,6 +9141,35 @@ void vdin_sw_reset(struct vdin_dev_s *devp)
 #endif
 }
 
+/* Fix compatibility issues:
+ * Actual refresh rate is 143.9Hz, while prop.vtem_data.base_framerate is 143Hz,
+ * Calibrate to 144Hz to match Game Mode = 0x5 requirement.
+ */
+
+static int vdin_check_base_fps(struct vdin_dev_s *devp, unsigned int cur_fps)
+{
+	int fps = 0;
+
+	if (abs(cur_fps - 288) <= 1)
+		fps = 288;
+	else if (abs(cur_fps - 330) <= 1)
+		fps = 330;
+	else if (abs(cur_fps - 340) <= 1)
+		fps = 340;
+	else if (abs(cur_fps - 360) <= 1)
+		fps = 360;
+	else if (abs(cur_fps - 144) <= 1)
+		fps = 144;
+	else
+		fps = cur_fps;
+
+	if (fps != cur_fps &&
+		devp->debug.vdin_isr_monitor & VDIN_ISR_MONITOR_RATIO)
+		pr_info("vdin base fps: %d -> %d\n", cur_fps, fps);
+
+	return fps;
+}
+
 /* get base or maxmun value when vrr or freesync
  * return fps:
  * = 0:uncorrect base framerate
@@ -9159,6 +9189,7 @@ unsigned int vdin_get_base_fr(struct vdin_dev_s *devp)
 		#endif
 		} else if (devp->prop.vtem_data.base_framerate) {
 			fps = devp->prop.vtem_data.base_framerate;
+			fps = vdin_check_base_fps(devp, fps);
 		} else {
 			fps = devp->prop.base_fps;
 		}
@@ -9258,27 +9289,47 @@ u64 vdin_calculate_isr_interval_value(struct vdin_dev_s *devp)
 bool vdin_is_auto_game_mode(struct vdin_dev_s *devp)
 {
 	bool cur_game_mode = !!game_mode_cfg;
+	bool ret = false;
+	int reason = 0; /* auto */
 
-	if (devp->debug.bypass_game_mode)
-		return cur_game_mode;
+	if (devp->debug.bypass_game_mode) {
+		ret = cur_game_mode;
+		reason = -1;
+		goto out;
+	}
 
-	if (devp->parm.info.status != TVIN_SIG_STATUS_STABLE)
-		return cur_game_mode;
-
+	if (devp->parm.info.status != TVIN_SIG_STATUS_STABLE) {
+		ret = cur_game_mode;
+		reason = -2;
+		goto out;
+	}
 	/* sink-led not support game mode */
-	if (vdin_dv_is_sink_led(devp))
-		return false;
-
+	if (vdin_dv_is_sink_led(devp)) {
+		ret = false;
+		reason = -3;
+		goto out;
+	}
 	/* DV sdk5.2.1 requirement */
 	if ((devp->dtdata->hw_ver == VDIN_HW_T6W ||
-		devp->dtdata->hw_ver == VDIN_HW_T6X) && !vdin_dv_is_source_led(devp))
-		return cur_game_mode;
+		devp->dtdata->hw_ver == VDIN_HW_T6X) && !vdin_dv_is_source_led(devp) &&
+		devp->dv.dv_flag) {
+		ret = cur_game_mode;
+		reason = -4;
+		goto out;
+	}
 
 	if (devp->prop.latency.allm_mode || vdin_is_vrr_state(devp) ||
 	    (devp->prop.latency.it_content && devp->prop.latency.cn_type == GAME))
-		return true;
+		ret = true;
 	else
-		return false;
+		ret = false;
+out:
+	if (devp->debug.vdin_isr_monitor & VDIN_ISR_MONITOR_GAME &&
+		ret != game_mode)
+		pr_info("[Auto Game] reason:%d ret:%d (allm:%d vrr:%d, it:%d, cn:%d)\n",
+		reason, ret, devp->prop.latency.allm_mode, vdin_is_vrr_state(devp),
+		devp->prop.latency.it_content, devp->prop.latency.cn_type);
+	return ret;
 }
 
 void vdin_set_game_frc_on_off(struct vdin_dev_s *devp, bool on_off)

@@ -424,8 +424,9 @@ unsigned int count_vdin_req_mem(struct vdin_dev_s *devp)
 		else /* dw size:1:1 */
 			devp->vf_mem_size_small = devp->vf_mem_size;
 		if (devp->dv_hw5.hw5_ctl & BIT3) {
-			devp->vf_mem_size_small = devp->h_shrink_out * devp->v_shrink_out *
-				VDIN_YUV444_10BIT_PER_PIXEL_BYTE;
+			devp->vf_mem_size_small = roundup(devp->h_shrink_out *
+				VDIN_YUV444_10BIT_PER_PIXEL_BYTE, devp->canvas_align) *
+				devp->v_shrink_out;
 			pr_info("vdin%d,dw_wrmif_444_10bit,%dx%d",
 				devp->index, devp->h_shrink_out, devp->v_shrink_out);
 		}

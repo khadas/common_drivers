@@ -195,7 +195,7 @@ void hdmitx_set_phy_by_mode_a9(struct hdmitx_hw_common *hw_comm, u32 mode)
 	case HDMI_PHYPARA_6G:
 	case HDMI_PHYPARA_4p5G:
 	case HDMI_PHYPARA_3p7G:
-		hd21_write_reg(hw_comm, ANACTRL_HDMIPHY_CTRL0_A9, 0x8003cafb);
+		hd21_write_reg(hw_comm, ANACTRL_HDMIPHY_CTRL0_A9, 0x8003cada);
 		hd21_write_reg(hw_comm, ANACTRL_HDMIPHY_CTRL5_A9, 0x2555);
 		hd21_write_reg(hw_comm, ANACTRL_HDMIPHY_CTRL3_A9, 0x884ef24b);
 		break;

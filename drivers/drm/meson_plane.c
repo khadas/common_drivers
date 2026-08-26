@@ -2155,20 +2155,30 @@ static void meson_video_plane_atomic_update(struct drm_plane *plane,
 	struct am_meson_crtc *amcrtc = to_am_meson_crtc(crtc);
 	struct meson_vpu_pipeline *pipeline = amcrtc->priv->pipeline;
 	struct drm_plane_state *new_plane_state;
+	struct drm_crtc_state *new_crtc_state;
 	struct meson_vpu_video *mvv = pipeline->video[video_plane->plane_index];
+	bool repeat_frame = false;
 
 	crtc_index = crtc->index;
 	video_index = video_plane->plane_index;
 	mvsp = &pipeline->video_subs[crtc_index];
 	new_plane_state = drm_atomic_get_new_plane_state(old_atomic_state, plane);
+	new_crtc_state = drm_atomic_get_new_crtc_state(old_atomic_state, crtc);
+	repeat_frame = meson_video_plane_is_repeat_frame(mvv);
+
+	if (new_plane_state && new_crtc_state && repeat_frame &&
+		new_crtc_state->mode_changed) {
+		DRM_DEBUG_DRIVER("skip mode change repeat video frame\n");
+		return;
+	}
 
 	DRM_DEBUG_DRIVER("video plane atomic_update new_plane_state %p\n", new_plane_state);
-	if (new_plane_state && !meson_video_plane_is_repeat_frame(mvv)) {
+	if (new_plane_state && !repeat_frame) {
 		meson_video_prepare_fence(plane, new_plane_state, mvv);
 		meson_video_prepare_present_fence(plane, new_plane_state, mvv);
 	}
 
-	if (new_plane_state && meson_video_plane_is_repeat_frame(mvv))
+	if (new_plane_state && repeat_frame)
 		meson_video_prepare_repeat_fence(plane, new_plane_state, mvv);
 
 	video_pipeline_block_update(mvsp, old_atomic_state, video_index);

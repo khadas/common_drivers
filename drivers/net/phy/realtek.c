@@ -21,6 +21,7 @@
 #include <linux/netdevice.h>
 #include <linux/amlogic/aml_phy_debug.h>
 #endif
+#include <linux/amlogic/gki_module.h>
 
 #include <linux/regulator/consumer.h>
 #define RTL821x_PHYSR				0x11
@@ -408,7 +409,7 @@ static int rtl8211c_config_init(struct phy_device *phydev)
 			    CTL1000_ENABLE_MASTER | CTL1000_AS_MASTER);
 }
 
-static int __used __init rtl8211f_init_wol_state(char *str)
+static int __used rtl8211f_init_wol_state(char *str)
 {
 	int ret;
 	ret = kstrtoint(str, 0, &rtl8211f_wol_enable);

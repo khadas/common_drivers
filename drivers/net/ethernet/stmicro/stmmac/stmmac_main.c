@@ -33,6 +33,7 @@
 #include <linux/pinctrl/consumer.h>
 #if IS_ENABLED(CONFIG_AMLOGIC_ETH_PRIVE)
 #include <linux/amlogic/aml_phy_debug.h>
+#include <linux/amlogic/gki_module.h>
 #include "dwmac4_descs.h"
 #endif
 #ifdef CONFIG_DEBUG_FS

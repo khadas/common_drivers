@@ -16,9 +16,40 @@
 #include <linux/of.h>
 #include <linux/of_net.h>
 #include <linux/of_mdio.h>
+#include <linux/amlogic/gki_module.h>
 
 #include "stmmac.h"
 #include "stmmac_platform.h"
+
+static u8 DEFMAC[] = {0, 0, 0, 0, 0, 0};
+static unsigned int g_mac_addr_setup = 0;
+static unsigned char chartonum(char c)
+{
+	if (c >= '0' && c <= '9')
+		return c - '0';
+	if (c >= 'A' && c <= 'F')
+		return (c - 'A') + 10;
+	if (c >= 'a' && c <= 'f')
+		return (c - 'a') + 10;
+
+	return 0;
+}
+
+static int __used aml_stmmac_mac_addr_set(char *line)
+{
+	unsigned char mac[6];
+	int i = 0;
+	for (i = 0; i < 6 && line[0] != '\0' && line[1] != '\0'; i++) {
+	mac[i] = chartonum(line[0]) << 4 | chartonum(line[1]);
+	line += 3;
+	}
+	memcpy(DEFMAC, mac, 6);
+	printk("uboot setup mac-addr: %x:%x:%x:%x:%x:%x\n",
+	DEFMAC[0], DEFMAC[1], DEFMAC[2], DEFMAC[3], DEFMAC[4], DEFMAC[5]);
+	g_mac_addr_setup++;
+	return 0;
+}
+__setup("mac=", aml_stmmac_mac_addr_set);
 
 #ifdef CONFIG_OF
 
@@ -421,6 +452,18 @@ static void stmmac_remove_config_dt(struct platform_device *pdev,
 	of_node_put(plat->mdio_node);
 }
 
+static int setup_mac_addr(struct platform_device *pdev, u8 *mac)
+{
+       struct device_node *np = pdev->dev.of_node;
+
+	if (g_mac_addr_setup)   /*so uboot mac= is first priority.*/
+		memcpy(mac, DEFMAC, 6);
+	else
+		of_get_mac_address(np, mac);
+
+	return 0;
+}
+
 #if IS_ENABLED(CONFIG_AMLOGIC_ETH_PRIVE)
 static int setup_aml_clk(struct platform_device *pdev)
 {
@@ -488,13 +531,14 @@ stmmac_probe_config_dt(struct platform_device *pdev, u8 *mac)
 	if (!plat)
 		return ERR_PTR(-ENOMEM);
 
-	rc = of_get_mac_address(np, mac);
+	/*rc = of_get_mac_address(np, mac);
 	if (rc) {
 		if (rc == -EPROBE_DEFER)
 			return ERR_PTR(rc);
 
 		eth_zero_addr(mac);
-	}
+	}*/
+	setup_mac_addr(pdev, mac);
 
 	phy_mode = device_get_phy_mode(&pdev->dev);
 	if (phy_mode < 0)
@@ -1039,6 +1083,21 @@ const struct dev_pm_ops stmmac_pltfr_pm_ops = {
 	SET_NOIRQ_SYSTEM_SLEEP_PM_OPS(stmmac_pltfr_noirq_suspend, stmmac_pltfr_noirq_resume)
 };
 EXPORT_SYMBOL_GPL(stmmac_pltfr_pm_ops);
+
+/*
+ * GKI module: stmmac-platform.ko has no platform driver entry of its own
+ * (it is a symbol library for dwmac-* glue drivers). In order to let
+ * __module_init_hook() scan this module's exported __gki_setup_* symbols
+ * (e.g. __gki_setup_aml_stmmac_mac_addr_set for "mac=") and invoke the setup
+ * callbacks against the boot cmdline, we need a module_init entry here.
+ * With gki_module.h included, module_init() expands to module_init_hook()
+ * which calls __module_init_hook(THIS_MODULE) before initfn().
+ */
+static int __init stmmac_platform_setup_init(void)
+{
+	return 0;
+}
+module_init(stmmac_platform_setup_init);
 
 MODULE_DESCRIPTION("STMMAC 10/100/1000 Ethernet platform support");
 MODULE_AUTHOR("Giuseppe Cavallaro <peppe.cavallaro@st.com>");

@@ -68,6 +68,7 @@ ddk_module(
     visibility = ["//visibility:public"],
     deps = [
         "//common_drivers/drivers/net:amlogic-phy-debug",
+        "//common_drivers/drivers/gki_tool:amlogic-gkitool",
     ],
 )
 
@@ -192,6 +193,7 @@ ddk_module(
     visibility = ["//visibility:public"],
     deps = [
         "//common_drivers/drivers/net:amlogic-phy-debug",
+        "//common_drivers/drivers/gki_tool:amlogic-gkitool",
     ],
 )
 
@@ -217,6 +219,7 @@ ddk_module(
     deps = [
         "//common_drivers/drivers/net:amlogic-phy-debug",
         "//common_drivers/drivers/net:stmmac",
+        "//common_drivers/drivers/gki_tool:amlogic-gkitool",
     ],
 )
 

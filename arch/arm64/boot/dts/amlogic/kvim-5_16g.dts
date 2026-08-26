@@ -712,6 +712,19 @@
 		hw-gpios = <&gpiod 17 GPIO_ACTIVE_HIGH>;
 	};
 
+	pwmleds {
+		compatible = "pwm-leds";
+		status = "okay";
+		sys {
+			active-high;
+			label = "pwmled";
+			max-brightness = <255>;
+			pwms = <&pwm_g MESON_PWM_0 30040 0>;
+			default-state ="on";
+			linux,default-trigger="default-on";
+		};
+	};
+
 	vin_12v_standby_reg: fixed@vin_12v_reg {
 		compatible = "regulator-fixed";
 		regulator-name = "VMIN_12V_STANDBY";
@@ -1800,7 +1813,7 @@
 };
 
 &pwm_g {
-	status = "disabled";
+	status = "okay";
 };
 
 &pwm_i {

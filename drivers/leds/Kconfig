@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# Amlogic GPIO/PWM LED drivers and triggers (DDK out-of-tree)
+# Copied from GKI common/drivers/leds; all symbols renamed with amlogic_ prefix.
+#
+
+config AMLOGIC_LEDS_GPIO
+	tristate "Amlogic GPIO LED support (DDK)"
+	depends on LEDS_CLASS
+	default n
+	help
+	  LED support for GPIO connected LEDs, built as DDK module.
+	  Renamed copy of GKI CONFIG_LEDS_GPIO, compiled out-of-tree.
+
+config AMLOGIC_LEDS_PWM
+	tristate "Amlogic PWM LED support (DDK)"
+	depends on LEDS_CLASS && PWM
+	default n
+	help
+	  LED support for PWM connected LEDs, built as DDK module.
+	  Renamed copy of GKI CONFIG_LEDS_PWM.
+
+config AMLOGIC_LEDS_TRIGGER_HEARTBEAT
+	tristate "Amlogic LED Heartbeat Trigger (DDK)"
+	depends on LEDS_TRIGGERS
+	default n
+	help
+	  LED heartbeat trigger, built as DDK module.
+	  Renamed copy of GKI CONFIG_LEDS_TRIGGER_HEARTBEAT.
+
+config AMLOGIC_LEDS_TRIGGER_GPIO
+	tristate "Amlogic LED GPIO Trigger (DDK)"
+	depends on LEDS_TRIGGERS
+	default n
+	help
+	  LED GPIO trigger, built as DDK module.
+	  Renamed copy of GKI CONFIG_LEDS_TRIGGER_GPIO.
+
+config AMLOGIC_LEDS_TRIGGER_DEFAULT_ON
+	tristate "Amlogic LED Default ON Trigger (DDK)"
+	depends on LEDS_TRIGGERS
+	default n
+	help
+	  LED default-on trigger, built as DDK module.
+	  Renamed copy of GKI CONFIG_LEDS_TRIGGER_DEFAULT_ON.
+
+config AMLOGIC_LEDS_TRIGGER_PATTERN
+	tristate "Amlogic LED Pattern Trigger (DDK)"
+	depends on LEDS_TRIGGERS
+	default n
+	help
+	  LED pattern trigger, built as DDK module.
+	  Renamed copy of GKI CONFIG_LEDS_TRIGGER_PATTERN.
+
+config AMLOGIC_LEDS_TRIGGER_OFF
+	tristate "Amlogic LED OFF Trigger (DDK)"
+	depends on LEDS_TRIGGERS
+	default n
+	help
+	  LED off trigger, built as DDK module.
+	  Amlogic custom trigger (ledtrig_off.c), not present in GKI tree.

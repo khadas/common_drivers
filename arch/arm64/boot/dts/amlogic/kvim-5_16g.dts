@@ -1752,7 +1752,7 @@
 };
 
 &eDPTX0 {
-	status = "okay";
+	status = "disabled";
 	ports {
 		port {
 			#address-cells = <1>;

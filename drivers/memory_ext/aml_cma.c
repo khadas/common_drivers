@@ -63,6 +63,11 @@
 #include <linux/amlogic/gki_module.h>
 #include <linux/swap.h>
 #include <trace/events/meson_atrace.h>
+#ifdef CONFIG_ARM
+#include "dma.h"
+#elif defined(CONFIG_ARM64)
+#include <asm/cacheflush.h>
+#endif
 
 #define MAX_DEBUG_LEVEL		5
 #define MAX_JOB_NUM		40
@@ -1993,6 +1998,176 @@ static int aml_cma_get_page_order(unsigned long pfn)
 	return i;
 }
 
+int aml_cma_guard_check;
+EXPORT_SYMBOL(aml_cma_guard_check);
+
+static int aml_cma_guard_check_setup(char *str)
+{
+	if (kstrtoint(str, 0, &aml_cma_guard_check)) {
+		pr_err("aml_cma_guard_check: bad arg:%s\n", str);
+		return -EINVAL;
+	}
+
+	return 1;
+}
+__setup("aml_cma_guard_check=", aml_cma_guard_check_setup);
+
+void aml_cma_alloc_write(struct page *page)
+{
+	unsigned long long magic = 0x0123456789abcdefLL;
+	void *start_addr;
+	unsigned long long *p;
+
+	start_addr  = kmap(page);
+	//pr_emerg("aml_cma_alloc_write  pfn = %lu\n", page_to_pfn(page));
+	for (p = (unsigned long long *)start_addr;
+		p < (unsigned long long *)((char *)start_addr + PAGE_SIZE); p++)
+		*p = magic;
+
+	/* clean and invalid cache */
+#ifdef CONFIG_ARM
+	dmac_map_area(start_addr, PAGE_SIZE, DMA_TO_DEVICE);
+#elif defined(CONFIG_ARM64) && defined(CONFIG_AMLOGIC_CMA)
+	dcache_clean_inval_poc((unsigned long)start_addr, (unsigned long)start_addr + PAGE_SIZE);
+#endif
+
+	kunmap(page);
+}
+EXPORT_SYMBOL(aml_cma_alloc_write);
+
+void cma_guard_check(unsigned long pfn, unsigned int nr_pages)
+{
+	void *start_addr;
+	void *end_addr;
+	struct page *start_page;
+	struct page *end_page;
+	unsigned long long *p;
+	unsigned long long magic = 0x0123456789abcdefLL;
+	size_t err_offset;
+	unsigned long aml_align = page_private(pfn_to_page(pfn) - 1);
+
+	nr_pages += aml_align + 1;
+	pfn -= aml_align;
+	start_page = pfn_to_page(pfn);
+	end_page = pfn_to_page(pfn + nr_pages - 1);
+	start_addr = kmap(start_page);
+	end_addr = kmap(end_page);
+
+#ifdef CONFIG_ARM
+	dmac_map_area(start_addr, PAGE_SIZE, DMA_FROM_DEVICE);
+	dmac_map_area(end_addr, PAGE_SIZE, DMA_FROM_DEVICE);
+#elif defined(CONFIG_ARM64) && defined(CONFIG_AMLOGIC_CMA)
+	dcache_clean_inval_poc((unsigned long)start_addr,
+			(unsigned long)start_addr + PAGE_SIZE);
+	dcache_clean_inval_poc((unsigned long)end_addr,
+			(unsigned long)end_addr + PAGE_SIZE);
+#endif
+	//pr_emerg("cma_guard_check  start pfn = %lu end pfn = %lu\n", pfn, pfn + nr_pages - 1);
+	for (p = (unsigned long long *)start_addr;
+			p < (unsigned long long *)((char *)start_addr + PAGE_SIZE); p++) {
+		if (*p != magic) {
+			err_offset = (size_t)((char *)p - (char *)start_addr);
+			pr_emerg("magic check FAILED! offset:%zu, expect:0x%llx, read:0x%llx\n",
+				err_offset, magic, *p);
+		}
+	}
+
+	for (p = (unsigned long long *)end_addr;
+			p < (unsigned long long *)((char *)end_addr + PAGE_SIZE); p++) {
+		if (*p != magic) {
+			err_offset = (size_t)((char *)p - (char *)end_addr);
+			pr_emerg("magic check FAILED! offset:%zu, expect:0x%llx, read:0x%llx\n",
+				err_offset, magic, *p);
+		}
+	}
+
+	kunmap(start_page);
+	kunmap(end_page);
+}
+
+int cma_free_corruption_check;
+static int cma_free_corruption_check_setup(char *str)
+{
+	if (kstrtoint(str, 0, &cma_free_corruption_check)) {
+		pr_err("cma_free_corruption_check: bad arg:%s\n", str);
+		return -EINVAL;
+	}
+
+	return 1;
+}
+__setup("cma_free_corruption_check=", cma_free_corruption_check_setup);
+
+static int cma_check_delay = 500;
+static int cma_check_delay_setup(char *str)
+{
+	if (kstrtoint(str, 0, &cma_check_delay)) {
+		pr_err("cma_check_delay: bad arg:%s\n", str);
+		return -EINVAL;
+	}
+
+	return 1;
+}
+__setup("cma_check_delay=", cma_check_delay_setup);
+
+static void aml_cma_free_corruption_check(unsigned long pfn, unsigned int nr_pages)
+{
+	unsigned long long magic = 0x0123456789abcdefLL;
+	size_t total_size = nr_pages << PAGE_SHIFT;
+	void *start_addr;
+	void *end_addr;
+	unsigned long long *p;
+	size_t err_offset;
+	struct page **pages;
+	unsigned long i;
+
+	if (cma_free_corruption_check) {
+		pages = kvmalloc_array(nr_pages, sizeof(struct page *), GFP_KERNEL);
+		if (!pages)
+			return;
+
+		for (i = 0; i < nr_pages; i++)
+			pages[i] = pfn_to_page(pfn + i);
+
+		start_addr = vmap(pages, nr_pages, VM_MAP, pgprot_writecombine(PAGE_KERNEL));
+		if (!start_addr) {
+			pr_emerg("vmap failed !!!\n");
+			kvfree(pages);
+			pages = NULL;
+			return;
+		}
+#ifdef CONFIG_AMLOGIC_CMA
+#ifdef CONFIG_ARM
+		dmac_map_area(start_addr, total_size, DMA_BIDIRECTIONAL);
+#elif defined(CONFIG_ARM64)
+		dcache_clean_inval_poc((unsigned long)start_addr,
+			(unsigned long)start_addr + total_size);
+#endif
+#endif
+		end_addr = (void *)((char *)start_addr + total_size);
+		for (p = (unsigned long long *)start_addr;
+			p < (unsigned long long *)end_addr; p++)
+			*p = magic;
+
+		if (cma_check_delay)
+			fsleep(cma_check_delay);
+
+		if (cma_free_corruption_check == 2)
+			*((unsigned long long *)start_addr + 16) = 0x1111111111111111LL;  //test
+		if (cma_free_corruption_check) {
+			for (p = (unsigned long long *)start_addr;
+					p < (unsigned long long *)end_addr; p++) {
+				if (*p != magic) {
+					err_offset = (size_t)((char *)p - (char *)start_addr);
+					pr_emerg("magic check FAILED! offset:%zu, expect:0x%llx, read:0x%llx\n",
+						err_offset, magic, *p);
+				}
+			}
+		}
+		vunmap(start_addr);
+		kvfree(pages);
+	}
+}
+
 void aml_cma_free(unsigned long pfn, unsigned int nr_pages, int update)
 {
 	unsigned int count = 0;
@@ -2005,6 +2180,17 @@ void aml_cma_free(unsigned long pfn, unsigned int nr_pages, int update)
 	unsigned long orig_pfn = pfn;
 	int vflag = 0;
 #endif
+
+	if (cma_free_corruption_check)
+		aml_cma_free_corruption_check(pfn, nr_pages);
+
+	if (update && aml_cma_guard_check) {
+		unsigned long aml_align = page_private(pfn_to_page(pfn) - 1);
+
+		cma_guard_check(pfn, nr_pages);
+		pfn -= aml_align;
+		nr_pages += aml_align + 1;
+	}
 
 	while (nr_pages) {
 		page = pfn_to_page(pfn);

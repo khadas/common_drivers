@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 
 ccflags-y += -I$(srctree)/mm -I$(srctree)/drivers/iommu/arm/arm-smmu-v3
+ccflags-y += -I$(srctree)/arch/arm/mm/
 # CFLAGS_REMOVE_aml_cma.o += -Wframe-larger-than=${CONFIG_FRAME_WARN}
 ifeq ($(CONFIG_AMLOGIC_PTR_AUTH_KERNEL),y)
 CFLAGS_REMOVE_vmap_stack.o += -mbranch-protection=pac-ret

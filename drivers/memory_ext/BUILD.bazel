@@ -77,8 +77,12 @@ ddk_module(
     hdrs = [
         "//common:mm/internal.h",
         "//common:mm/vma.h",
+        "//common:arch/arm/mm/dma.h",
     ],
-    linux_includes = ["../../../common/mm"],
+    linux_includes = [
+        "../../../common/mm",
+        "../../../common/arch/arm/mm",
+    ],
     local_defines = [
         "pr_fmt(fmt)=\"[smmu]: \" fmt",
     ],

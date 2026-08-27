@@ -121,9 +121,10 @@
 		/* power index:(gpios_index, or extern_index, 0xff=invalid) */
 		/* power value:(0=output low, 1=output high, 2=input) */
 		/* power delay:(unit in ms) */
-		lcd_cpu-gpios = <&gpioy 0 GPIO_ACTIVE_HIGH
-			&gpioy 2 GPIO_ACTIVE_HIGH>;
-		lcd_cpu_gpio_names = "GPIOY_0","GPIOY_2";
+		lcd_cpu-gpios = <&gpioy 0 GPIO_ACTIVE_HIGH>,
+		<&gpioy 2 GPIO_ACTIVE_HIGH>,
+		<&gpioy 1 GPIO_ACTIVE_HIGH>;
+		lcd_cpu_gpio_names = "GPIOY_0","GPIOY_2","GPIOY_1";
 		config_check_glb = <1>;
 		display_timing_req_min = <1  /*alert_level: 0:disable, 1:warning, 2:fatal error*/
 			45   /*hsw+hbp*/
@@ -205,12 +206,16 @@
 
 			/* power step: type, index, value, delay(ms) */
 			power_on_step = <
-				0 0 1 200  /*panel power on*/
+				0 2 1 200 /*panel power on*/
 				2 0 0 10 /*signal enable*/
+				0 0 1 10
+				0 1 1 10
 				0xff 0 0 0>; /*ending*/
 			power_off_step = <
-				2 0 0 10  /*signal disable*/
-				0 0 0 500 /*panel power off*/
+				2 0 0 10 /*signal disable*/
+				0 0 2 30 /*panel power off*/
+				0 0 0 10
+				0 1 0 10
 				0xff 0 0 0>; /*ending*/
 			backlight_index = <0xff>;
 		};

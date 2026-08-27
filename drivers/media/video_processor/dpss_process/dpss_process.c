@@ -2333,14 +2333,17 @@ static void display_speed_param_init(void)
 static void config_play_speed_for_frc(struct dpss_process_dev *dev, struct vframe_s *vf)
 {
 	int i = 0;
+	int processed_sync_id = 0;
 
 	if (!dev || !vf)
 		return;
 
+	processed_sync_id = vf->syncid & 0xff;
+
 	for (i = 0; i < DPSSPR_POOL_SIZE; i++) {
 		dp_print(dev->index, PRINT_OTHER, "config speed: display_speed[%d].syncid=%d.\n",
 			i, display_speed[i].sync_id);
-		if (vf->syncid == display_speed[i].sync_id)
+		if (processed_sync_id == display_speed[i].sync_id)
 			break;
 	}
 
@@ -2951,6 +2954,7 @@ static int dpss_process_set_frame(struct dpss_process_dev *dev, struct frame_inf
 	bool nr_switch = false, is_special_i = false;
 	bool game_frc = false;
 	bool is_pause_frame = false;
+	int processed_sync_id = 0;
 
 	if (!dev || !frame_info) {
 		pr_err("%s: param is invalid.\n", __func__);
@@ -3084,13 +3088,17 @@ static int dpss_process_set_frame(struct dpss_process_dev *dev, struct frame_inf
 
 		dpss_direct_mode_switch(dev, vf);
 
-		if (dev->sync_id != vf->syncid) {
-			dp_print(dev->index, PRINT_OTHER, "reset syncid(%d) speed.\n", vf->syncid);
+		processed_sync_id = vf->syncid & 0xff;
+
+		if (dev->sync_id != processed_sync_id) {
+			dp_print(dev->index, PRINT_OTHER,
+				"reset syncid(%d) processed_sync_id(%d) speed.\n",
+				vf->syncid, processed_sync_id);
 			update_display_speed_param(dev->sync_id, DISPLAY_SPEED_DEFAULT, true);
-			update_display_speed_param(vf->syncid, DISPLAY_SPEED_MASK, false);
-			dev->sync_id = vf->syncid;
+			update_display_speed_param(processed_sync_id, DISPLAY_SPEED_MASK, false);
+			dev->sync_id = processed_sync_id;
 		} else {
-			update_display_speed_param(dev->sync_id, DISPLAY_SPEED_MASK, false);
+			update_display_speed_param(processed_sync_id, DISPLAY_SPEED_MASK, false);
 		}
 
 		config_play_speed_for_frc(dev, vf);

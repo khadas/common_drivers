@@ -715,6 +715,7 @@ static void frc_drv_initial(struct dpss_dev_s *devp)
 	devp->fw_data = &fw_data;
 	pchip_st = devp->pchip_st;
 	state_st = &pchip_st->state_st;
+	mutex_init(&pchip_st->trick_play_lock);
 	dbg_st =  &pchip_st->dbg_st;
 	work_st = &devp->pchip_st->work_st;
 	game_st = &pchip_st->game_st;
@@ -3255,6 +3256,8 @@ void frc_unreg_hw(u32 ch)
 		wait_cnt, wait_cnt * 500 / 1000, wait_cnt_max, delay_us / 1000);
 }
 
+static void frc_trick_play_level_ctrl(bool en);
+
 void frc_unreg_clear_state(u32 ch)
 {
 	struct frc_chip_st *pchip_st = dpss_get_frc_st();
@@ -3291,6 +3294,7 @@ void frc_unreg_clear_state(u32 ch)
 		set_video_mute(FRC_MUTE_SET, false);
 	}
 
+	frc_trick_play_level_ctrl(false);
 	dpss_frc_rdma_unreg();
 }
 
@@ -3307,7 +3311,6 @@ void frc_reg_update_state(u32 ch)
 	state_st->is_first_frame = 1;
 	state_st->fast_pat_set_n2m = false;
 	state_st->fast_pat_set_phase0 = false;
-	state_st->trick_play_en = false;
 	dpss_frc_rdma_reg();
 }
 
@@ -3555,7 +3558,7 @@ int dpss_frc_get_enable(void)
 	return frc_top->memc_enable;
 }
 
-void dpss_frc_set_dejudder(u8 dejudder_level)
+static void frc_set_dejudder_level(u8 dejudder_level)
 {
 	struct dpss_frc_fw_data_s *pfw_data;
 	struct dpss_frc_top_type_s *frc_top;
@@ -3581,9 +3584,28 @@ void dpss_frc_set_dejudder(u8 dejudder_level)
 	if (pfw_data->frc_memc_level)
 		pfw_data->frc_memc_level(pfw_data);
 }
+
+void dpss_frc_set_dejudder(u8 dejudder_level)
+{
+	struct frc_chip_st *pchip_st = dpss_get_frc_st();
+
+	if (!pchip_st)
+		return;
+
+	mutex_lock(&pchip_st->trick_play_lock);
+	if (pchip_st->state_st.trick_play_en) {
+		pchip_st->state_st.trick_play_orig_dejudder = dejudder_level;
+		pchip_st->state_st.trick_play_level_saved = true;
+		mutex_unlock(&pchip_st->trick_play_lock);
+		pr_frc(1, "trick_play_en, save dejudder=%d\n", dejudder_level);
+		return;
+	}
+	frc_set_dejudder_level(dejudder_level);
+	mutex_unlock(&pchip_st->trick_play_lock);
+}
 EXPORT_SYMBOL(dpss_frc_set_dejudder);
 
-void dpss_frc_set_deblur(u8 deblur_level)
+static void frc_set_deblur_level(u8 deblur_level)
 {
 	struct dpss_frc_fw_data_s *pfw_data;
 	struct dpss_frc_top_type_s *frc_top;
@@ -3618,7 +3640,73 @@ void dpss_frc_set_deblur(u8 deblur_level)
 			pfw_data->frc_memc_level(pfw_data);
 	}
 }
+
+void dpss_frc_set_deblur(u8 deblur_level)
+{
+	struct frc_chip_st *pchip_st = dpss_get_frc_st();
+
+	if (!pchip_st)
+		return;
+
+	mutex_lock(&pchip_st->trick_play_lock);
+	if (pchip_st->state_st.trick_play_en) {
+		pchip_st->state_st.trick_play_orig_deblur = deblur_level;
+		pchip_st->state_st.trick_play_level_saved = true;
+		mutex_unlock(&pchip_st->trick_play_lock);
+		pr_frc(1, "trick_play_en, save deblur=%d\n", deblur_level);
+		return;
+	}
+	frc_set_deblur_level(deblur_level);
+	mutex_unlock(&pchip_st->trick_play_lock);
+}
 EXPORT_SYMBOL(dpss_frc_set_deblur);
+
+static void frc_trick_play_level_ctrl(bool en)
+{
+	struct frc_chip_st *pchip_st = dpss_get_frc_st();
+	struct frc_state_s *state_st;
+	struct dpss_frc_fw_data_s *pfw_data;
+	u8 orig_dejudder = 0;
+	u8 orig_deblur = 0;
+
+	if (!pchip_st)
+		return;
+
+	state_st = &pchip_st->state_st;
+	pfw_data = (struct dpss_frc_fw_data_s *)dpss_get_fw_data();
+
+	mutex_lock(&pchip_st->trick_play_lock);
+	if (en == state_st->trick_play_en) {
+		mutex_unlock(&pchip_st->trick_play_lock);
+		return;
+	}
+
+	if (en) {
+		if (pfw_data) {
+			state_st->trick_play_orig_dejudder =
+				pfw_data->frc_top_type.frc_memc_level;
+			state_st->trick_play_orig_deblur =
+				pfw_data->frc_top_type.frc_deblur_level;
+		}
+		state_st->trick_play_level_saved = true;
+		state_st->trick_play_en = true;
+		pr_frc(1, "on, save dejudder=%d deblur=%d, force to 0\n",
+			state_st->trick_play_orig_dejudder,
+			state_st->trick_play_orig_deblur);
+		frc_set_dejudder_level(0);
+		frc_set_deblur_level(0);
+	} else {
+		orig_dejudder = state_st->trick_play_orig_dejudder;
+		orig_deblur = state_st->trick_play_orig_deblur;
+		state_st->trick_play_en = false;
+		state_st->trick_play_level_saved = false;
+		pr_frc(1, "off, restore dejudder=%d deblur=%d\n",
+			orig_dejudder, orig_deblur);
+		frc_set_dejudder_level(orig_dejudder);
+		frc_set_deblur_level(orig_deblur);
+	}
+	mutex_unlock(&pchip_st->trick_play_lock);
+}
 
 static void frc_set_force_n2m(struct frc_state_s *state_st)
 {
@@ -3863,7 +3951,7 @@ void dp_dynamic_detect_play_speed(bool en)
 	state_st = &pchip_st->state_st;
 	state_st->fast_pat_set_n2m = en;
 	state_st->fast_pat_set_phase0 = en;
-	state_st->trick_play_en = en;
+	frc_trick_play_level_ctrl(en);
 	dbg_f1("trick play=%d\n", en);
 }
 

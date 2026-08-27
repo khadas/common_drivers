@@ -12,6 +12,7 @@
 #include <linux/semaphore.h>
 
 #endif				/* RUN_ON_ARM */
+#include <linux/mutex.h>
 #define DEVICE_NAME		"dpss"
 #define CLASS_NAME		"vpu_dpss"
 
@@ -607,6 +608,9 @@ struct frc_state_s {
 	bool trick_play_en;
 	u8  trick_play_expect;
 	u32 trick_play_abnormal_level;
+	u8  trick_play_orig_dejudder;
+	u8  trick_play_orig_deblur;
+	bool trick_play_level_saved;
 
 	//dae
 	bool dae0_byp_for_ui_dbg;
@@ -689,6 +693,7 @@ struct frc_chip_st {
 	struct disp_screen_vinfo_s vinfo_st;
 	struct frc_mc_csc_set_s init_csc;
 	struct dpss_game_state_s game_st;
+	struct mutex trick_play_lock;	//trick_play_en and level save/restore
 	int fmt444_out;
 };
 

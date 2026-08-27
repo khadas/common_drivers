@@ -1,0 +1,51 @@
+From 635ca6d3700e71e01be352c917bc31e46d1d9ba7 Mon Sep 17 00:00:00 2001
+From: Lei Zhang <lei.zhang@amlogic.com>
+Date: Thu, 27 Aug 2026 11:52:43 +0800
+Subject: [PATCH] PREEMPT_RT: diasable tracefs default [1/1]
+
+PD#SWPL-
+
+Problem:
+
+Solution:
+echo 1 > /sys/module/kernel/parameters/tracefs_enable
+
+Verify:
+
+Change-Id: I258d74b5aeaa6e4882b0a818bcf0f573d54b9a05
+Signed-off-by: Lei Zhang <lei.zhang@amlogic.com>
+---
+ fs/namespace.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/fs/namespace.c b/fs/namespace.c
+index 3e9b092e018d..c43f45b082ab 100644
+--- a/fs/namespace.c
++++ b/fs/namespace.c
+@@ -75,6 +75,11 @@ static int __init initramfs_options_setup(char *str)
+
+ __setup("initramfs_options=", initramfs_options_setup);
+
++#ifdef CONFIG_PREEMPT_RT
++static bool tracefs_enabled __read_mostly = false;
++core_param(tracefs_enable, tracefs_enabled, bool, 0644);
++#endif
++
+ static u64 event;
+ static DEFINE_IDA(mnt_id_ida);
+ static DEFINE_IDA(mnt_group_ida);
+@@ -3518,6 +3523,11 @@ static int do_new_mount(struct path *path, const char *fstype, int sb_flags,
+ 	if (!fstype)
+ 		return -EINVAL;
+
++#ifdef CONFIG_PREEMPT_RT
++	if (strcmp(fstype, "tracefs") == 0 && !tracefs_enabled)
++		return -ENODEV;
++#endif
++
+ 	type = get_fs_type(fstype);
+ 	if (!type)
+ 		return -ENODEV;
+--
+2.54.0
+

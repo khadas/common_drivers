@@ -49,6 +49,7 @@
 #define PM_SUPPORT_DSP_SUSPEND(pm_support)	((pm_support) & 0x1)
 #define PM_SUPPORT_DSP_ALWAYS_ON(pm_support)	(((pm_support) & 0x2) >> 1)
 #define PM_SUPPORT_DSP_FFV(pm_support)		(((pm_support) & 0x4) >> 2)
+#define HOSTFW_NAME_LEN				32
 
 struct host_module;
 struct dsp_info_t;
@@ -66,9 +67,9 @@ struct host_data {
 struct dsp_info_t {
 	char id;		/*dsp_id 0,1,2...*/
 	char fw_id;
-	char fw_name[32];	/*name of firmware which used for dsp*/
-	char fw1_name[32];	/*name of firmware which used for dsp ddr*/
-	char fw2_name[32];	/*name of firmware which used for dsp sram*/
+	char fw_name[HOSTFW_NAME_LEN];	/*name of firmware which used for dsp*/
+	char fw1_name[HOSTFW_NAME_LEN];	/*name of firmware which used for dsp ddr*/
+	char fw2_name[HOSTFW_NAME_LEN];	/*name of firmware which used for dsp sram*/
 	unsigned int phy_addr;  /*phy address of firmware will be loaded on*/
 	unsigned int size;	/*size of reserved hifi memory*/
 } __packed;
@@ -100,7 +101,6 @@ struct mfh_msg {
 	struct completion complete;
 };
 
-#define HOSTFW_NAME_LEN                  32
 #define REG_DSP_CFG0			(0x0)
 #define REG_DSP_CFG1			(0x4)
 #define REG_DSP_CFG2			(0x8)

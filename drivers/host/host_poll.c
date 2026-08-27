@@ -48,6 +48,9 @@ void host_set_hang_sts_to_mbox(struct host_module *host)
 
 static bool host_health_hang_check(struct host_module *host)
 {
+	if (!host->health_reg)
+		return true;
+
 	host->cur_cnt = readl(host->health_reg);
 	pr_debug("[%s][%s][%u %u]\n", __func__,
 		 host->host_data->name,

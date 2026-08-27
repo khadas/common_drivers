@@ -17,8 +17,11 @@ struct dentry *debug_dir;
 
 static int gethost_clkrate(struct seq_file *s, void *what)
 {
-	struct host_module *host = s->private;
+	struct host_module *host;
 
+	if (!s || !s->private)
+		return -EINVAL;
+	host = s->private;
 	seq_printf(s, "%u\n", host->clk_rate);
 	return 0;
 }
@@ -26,10 +29,16 @@ static int gethost_clkrate(struct seq_file *s, void *what)
 static ssize_t host_clkrate_write(struct file *file, const char __user *userbuf,
 			    size_t count, loff_t *ppos)
 {
-	struct seq_file *sf = file->private_data;
-	struct host_module *host = sf->private;
+	struct seq_file *sf;
+	struct host_module *host;
 	char buffer[15] = {0};
 
+	if (!file || !file->private_data)
+		return -EINVAL;
+	sf = file->private_data;
+	if (!sf->private)
+		return -EINVAL;
+	host = sf->private;
 	count = min_t(size_t, count, sizeof(buffer) - 1);
 
 	if (copy_from_user(buffer, userbuf, count))
@@ -55,7 +64,11 @@ static const struct file_operations clkrate_fops = {
 
 static int health_cnt_show(struct seq_file *s, void *data)
 {
-	struct host_module *host = s->private;
+	struct host_module *host;
+
+	if (!s || !s->private)
+		return -EINVAL;
+	host = s->private;
 
 	if (host->health_reg)
 		seq_printf(s, "[%u %u]\n", host->pre_cnt, host->cur_cnt);
@@ -94,7 +107,7 @@ void host_destroy_debugfs_files(struct host_module *host)
 static ssize_t pwron_store(struct device *dev, struct device_attribute *attr,
 			       const char *buf, size_t count)
 {
-	int ret = 0;
+	int ret;
 	unsigned int pwr_on = 0;
 
 	ret = kstrtouint(buf, 0, &pwr_on);
@@ -102,10 +115,19 @@ static ssize_t pwron_store(struct device *dev, struct device_attribute *attr,
 		return -EINVAL;
 	switch (pwr_on) {
 	case PWR_ON:
-		pm_runtime_get_sync(dev);
+		ret  = pm_runtime_get_sync(dev);
+		if (ret < 0) {
+			pm_runtime_put_noidle(dev);
+			dev_err(dev, "Failed to power on: %d\n", ret);
+			return ret;
+		}
 		break;
 	case PWR_OFF:
-		pm_runtime_put_sync(dev);
+		ret = pm_runtime_put_sync(dev);
+		if (ret < 0) {
+			dev_err(dev, "Failed to power off: %d\n", ret);
+			return ret;
+		}
 		break;
 	default:
 		break;

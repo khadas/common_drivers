@@ -45,6 +45,9 @@ static int host_send_event_to_audio(struct device *dev, enum audio_event type, i
 
 void host_send_event_to_wakeup_screen(struct host_dsp *host_dsp)
 {
+	if (!host_dsp->input_device)
+		return;
+
 	input_event(host_dsp->input_device, EV_KEY, KEY_POWER, 1);
 	input_sync(host_dsp->input_device);
 	input_event(host_dsp->input_device, EV_KEY, KEY_POWER, 0);
@@ -93,6 +96,9 @@ void host_dsp_vad_report(struct host_dsp *host_dsp)
 
 void host_dsp_vad_input_device_init(struct host_dsp *host_dsp)
 {
+	if (!host_dsp->input_device)
+		return;
+
 	host_dsp->input_device->name = "vad_keypad";
 	host_dsp->input_device->phys = "vad_keypad/input3";
 	host_dsp->input_device->dev.parent = host_dsp->host->dev;

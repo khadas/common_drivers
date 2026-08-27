@@ -69,8 +69,6 @@ struct vframe_s *dpss_cur_vf;
 #define signal_transfer_characteristic ((vf->signal_type >> 8) & 0xff)
 
 struct dynamic_cfg_s dynamic_config_new;
-struct dynamic_cfg_s dynamic_darkdetail = {16, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0};
-struct dynamic_cfg_s dynamic_gd = {128, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0};
 
 const char level_str[4][10] = {
 	"6",
@@ -1885,23 +1883,33 @@ int amdv_parse_metadata_hw5_top1(struct vframe_s *vf)
 		run_control_path = false;
 	}
 
-	if (ambient_update) {
-		/*only if cfg enables darkdetail we allow the API to set values*/
-		if (((struct pq_config_dvp *)pq_config_dvp_fake_top1)->
-			tdc.ambient_config.dark_detail) {
-			dynamic_config_new.dark_detail =
-			cfg_info[cur_pic_mode].dark_detail;
-		}
-		p_ambient = &dynamic_config_new;
+	if (lightsense_test_mode == 1) {
+		if ((top2_info.core_on_cnt % 100) < 50)
+			p_ambient = &lightsense_test_cfg_hw5[0];
+		else
+			p_ambient = &lightsense_test_cfg_hw5[1];
 	} else {
-		if (((struct pq_config_dvp *)pq_config_dvp_fake_top1)->
+		p_ambient = &dynamic_config_new;
+		if (((struct pq_config_dvp *)pq_config_dvp_fake)->
+			tdc.ambient_config.ambient) {
+			/*only if cfg enables ambient we allow use light sense feature*/
+			/*light sense: update rear and front*/
+			update_ambient_lightsense_hw5(p_ambient);
+		}
+		if (((struct pq_config_dvp *)pq_config_dvp_fake)->
 			tdc.ambient_config.dark_detail) {
 			/*only if cfg enables darkdetail we allow the API to set*/
-			dynamic_darkdetail.dark_detail =
-				cfg_info[cur_pic_mode].dark_detail;
-			p_ambient = &dynamic_darkdetail;
+			p_ambient->update_flag |= 0x10;
+			p_ambient->dark_detail = cfg_info[cur_pic_mode].dark_detail;
+		}
+		if (((struct pq_config_dvp *)pq_config_dvp_fake)->
+			tdc.gd_config.global_dimming) {
+			/*only if cfg enables global_dimming we allow the API to set*/
+			p_ambient->update_flag |= 0x80;
+			p_ambient->global_dimming = cfg_info[cur_pic_mode].global_dimming;
 		}
 	}
+
 	if ((dolby_vision_flags & FLAG_CERTIFICATION)) {
 		if (ambient_test_mode == 1 &&
 		    v_inst_info->frame_count < AMBIENT_CFG_FRAMES) {
@@ -2704,42 +2712,26 @@ int amdv_parse_metadata_hw5(struct vframe_s *vf,
 			p_ambient = &lightsense_test_cfg_hw5[0];
 		else
 			p_ambient = &lightsense_test_cfg_hw5[1];
-	} else if (ambient_update) {
-		/*only if cfg enables darkdetail we allow the API to set values*/
-		if (((struct pq_config_dvp *)pq_config_dvp_fake)->
-			tdc.ambient_config.dark_detail) {
-			dynamic_config_new.dark_detail =
-			cfg_info[cur_pic_mode].dark_detail;
-		}
+	} else {
 		p_ambient = &dynamic_config_new;
-	} else if (((struct pq_config_dvp *)pq_config_dvp_fake)->
-		tdc.ambient_config.ambient) {/*user set ambient*/
 		if (((struct pq_config_dvp *)pq_config_dvp_fake)->
-			tdc.ambient_config.dark_detail) {
-			dynamic_config_new.update_flag |= 0x10;
-			dynamic_config_new.dark_detail =
-				cfg_info[cur_pic_mode].dark_detail;
+			tdc.ambient_config.ambient) {
+			/*only if cfg enables ambient we allow use light sense feature*/
+			/*light sense: update rear and front*/
+			update_ambient_lightsense_hw5(p_ambient);
 		}
-		/*only if cfg enables ambient we allow use light sense feature*/
-		/*light sense: update rear and front*/
-		p_ambient = &dynamic_config_new;
-		update_ambient_lightsense_hw5(p_ambient);
-	} else {/*only darkdetail*/
 		if (((struct pq_config_dvp *)pq_config_dvp_fake)->
 			tdc.ambient_config.dark_detail) {
 			/*only if cfg enables darkdetail we allow the API to set*/
-			dynamic_darkdetail.dark_detail =
-				cfg_info[cur_pic_mode].dark_detail;
-			p_ambient = &dynamic_darkdetail;
+			p_ambient->update_flag |= 0x10;
+			p_ambient->dark_detail = cfg_info[cur_pic_mode].dark_detail;
 		}
-	}
-
-	if (((struct pq_config_dvp *)pq_config_dvp_fake)->
-		tdc.gd_config.global_dimming) {
-		/*only if cfg enables global_dimming we allow the API to set*/
-		dynamic_gd.global_dimming =
-			cfg_info[cur_pic_mode].global_dimming;
-		p_ambient = &dynamic_gd;
+		if (((struct pq_config_dvp *)pq_config_dvp_fake)->
+			tdc.gd_config.global_dimming) {
+			/*only if cfg enables global_dimming we allow the API to set*/
+			p_ambient->update_flag |= 0x80;
+			p_ambient->global_dimming = cfg_info[cur_pic_mode].global_dimming;
+		}
 	}
 
 	if ((dolby_vision_flags & FLAG_CERTIFICATION)) {
@@ -3194,8 +3186,12 @@ int amdv_hw5_control_path(struct vframe_s *vf, struct vd_proc_info_t *vd_proc_in
 	}
 	last_l11_avail = l11_avail;
 
-	if (vf)
-		vf->src_fmt.backlight = tv_hw5_setting->backlight;
+	if (vf) {
+		vf->src_fmt.backlight = tv_hw5_setting->backlight & 0xFF;
+		if (tv_hw5_setting->pq_config &&
+			tv_hw5_setting->pq_config->tdc.gd_config.global_dimming)
+			vf->src_fmt.backlight |= (1U << 15);
+	}
 
 	if (debug_dolby & 0x200)
 		pr_dv_dbg("content type = %d, white_point = %d, L11_byte2 = %d, L11_byte3 = %d, l11 avail %d\n",

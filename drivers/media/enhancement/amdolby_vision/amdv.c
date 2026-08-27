@@ -560,7 +560,7 @@ bool tv_backlight_force_update;
 static int force_disable_dv_backlight;
 static bool dv_control_backlight_status;
 #ifdef CONFIG_AMLOGIC_BACKLIGHT
-static bool last_dv_control_backlight_status;
+static bool last_gd_en;
 static bool use_12b_bl = true;/*12bit backlight interface*/
 #endif
 static bool enable_vpu_probe;
@@ -677,7 +677,7 @@ bool device_disable_pd;
 
 bool ignore_gd_over_vsif = true;/*hdmi case103,ko hard code backlt_ctrl_md to 0 in set_vsif_params*/
 
-u16 cur_render_vf_backlight = 0xFFFF;
+u16 cur_render_vf_backlight = 0xFF; /*bit15: gd_en,  bit0-7 backlight*/
 struct work_struct dv_read_work;
 
 void dv_read_file_work(struct work_struct *work)
@@ -2864,7 +2864,7 @@ void reset_dv_param(void)
 	bl_rd_id = 0;
 	bl_wr_id = 0;
 	last_backlight = 0;
-	cur_render_vf_backlight = 0xFFFF;
+	cur_render_vf_backlight = 0xFF;
 	if (is_aml_tvmode())
 		clear_target_pic_mode();
 	for (i = 0; i < MAX_BL_COUNT; i++)
@@ -4772,7 +4772,9 @@ void update_pwm_control(void)
 
 #ifdef CONFIG_AMLOGIC_BACKLIGHT
 		if (!force_disable_dv_backlight) {
-			//aml_bl_atomic_notifier_call_chain(BACKLIGHT_EVENT_GD_SEL, &gd_en);
+			if (!is_aml_t6w() && !is_aml_t6x())
+				aml_bl_atomic_notifier_call_chain
+					(BACKLIGHT_EVENT_GD_SEL, &gd_en);
 			dv_control_backlight_status = gd_en > 0 ? true : false;
 			if (gd_en)
 				tv_backlight_force_update = true;
@@ -9968,7 +9970,7 @@ int amdv_parse_metadata_v1(struct vframe_s *vf,
 					ambient_config_new.update_flag |= 0x10;
 					ambient_config_new.dark_detail =
 						cfg_info[cur_pic_mode].dark_detail;
-			}
+				}
 				/*only if cfg enables ambient we allow use light sense feature*/
 				/*light sense: update rear and front*/
 				p_ambient = &ambient_config_new;
@@ -15709,11 +15711,10 @@ void amdv_set_cur_render_vf_backlight(struct vframe_s *vf)
 {
 	if (vf) {
 		if (debug_dolby & 0x2000000)
-			pr_dv_dbg("update cur render vf %px(index %d) backlight %d\n",
-			vf, vf->frame_index, vf->src_fmt.backlight);
-
-		if (vf->src_fmt.backlight <= MAX_BACKLIGHT)
-			cur_render_vf_backlight = vf->src_fmt.backlight;
+			pr_dv_dbg("update cur render vf %px(index %d) backlight %d gd %d\n",
+				vf, vf->frame_index, vf->src_fmt.backlight & 0xFF,
+				vf->src_fmt.backlight >> 15);
+		cur_render_vf_backlight = vf->src_fmt.backlight;
 	}
 }
 EXPORT_SYMBOL(amdv_set_cur_render_vf_backlight);
@@ -15725,26 +15726,31 @@ void amdv_update_backlight(void)
 	u32 cur_bl;
 	u32 i;
 	u16 wr_bl = 0xFFFF;
+	bool gd_en = false;
 
 	if (is_aml_tvmode() && !force_disable_dv_backlight && dolby_vision_on &&
-		dv_control_backlight_status/*&& is_vd1_on()*/) {
-		if (is_small_window_display()) {
+		dv_control_backlight_status/*&&is_vd1_on()*/) {
+		if (is_small_window_display() && last_gd_en) {
 			amdv_disable_backlight();
 			return;
 		}
-		if (last_dv_control_backlight_status != dv_control_backlight_status) {
-			last_dv_control_backlight_status = dv_control_backlight_status;
-			aml_bl_atomic_notifier_call_chain(BACKLIGHT_EVENT_GD_SEL,
-						&dv_control_backlight_status);
-		}
 		if (tv_hw5_setting) {
 			/*with dpss:memc delay can't control, bind bl to vf,get bl from render vf*/
-			if (is_aml_t6x() || is_aml_t6w())
-				wr_bl = cur_render_vf_backlight;
-			else
+			if (is_aml_t6x() || is_aml_t6w()) {
+				wr_bl = cur_render_vf_backlight & 0xFF;
+				gd_en = (cur_render_vf_backlight >> 15) != 0;
+				if (gd_en && gd_en != last_gd_en) {
+					aml_bl_atomic_notifier_call_chain
+					(BACKLIGHT_EVENT_GD_SEL, &gd_en);
+					last_gd_en = gd_en;
+				}
+			} else {
 				wr_bl = tv_hw5_setting->backlight;
+				gd_en = true;
+			}
 		} else if (tv_dovi_setting) {
 			wr_bl = tv_dovi_setting->backlight;
+			gd_en = true;
 		}
 		if (debug_dolby & 1)
 			pr_dv_dbg("wr backlight %d\n", wr_bl);
@@ -15780,7 +15786,7 @@ void amdv_update_backlight(void)
 
 		bl_wr_id = (bl_wr_id + 1) % MAX_BL_COUNT;
 		if (bl_rd_id < MAX_BL_COUNT && tv_backlight[bl_rd_id].set_flag &&
-			final_backlight_delay_vsync < MAX_BL_COUNT) {
+			final_backlight_delay_vsync < MAX_BL_COUNT && gd_en) {
 			tv_backlight[bl_rd_id].set_flag = false;
 			cur_bl = tv_backlight[bl_rd_id].value;
 
@@ -15794,6 +15800,8 @@ void amdv_update_backlight(void)
 				tv_backlight_force_update = false;
 			}
 		}
+	} else if (last_gd_en) {
+		amdv_disable_backlight();
 	}
 #endif
 }
@@ -15803,13 +15811,22 @@ void amdv_disable_backlight(void)
 {
 #ifdef CONFIG_AMLOGIC_BACKLIGHT
 	int gd_en = 0;
+	int i = 0;
+	int bl = 4095;
 
 	pr_dv_dbg("disable dv backlight\n");
 
 	if (is_aml_tvmode()) {
-		aml_bl_atomic_notifier_call_chain(BACKLIGHT_EVENT_GD_SEL, &gd_en);
+		aml_bl_atomic_notifier_call_chain
+			(BACKLIGHT_EVENT_GD_DIM, &bl);
+		aml_bl_atomic_notifier_call_chain
+			(BACKLIGHT_EVENT_GD_SEL, &gd_en);
 		dv_control_backlight_status = false;
-		last_dv_control_backlight_status = false;
+		last_gd_en = false;
+		for (i = 0; i < 30; i++) {
+			tv_backlight[i].value = 255;
+			tv_backlight[i].set_flag = false;
+		}
 	}
 #endif
 }

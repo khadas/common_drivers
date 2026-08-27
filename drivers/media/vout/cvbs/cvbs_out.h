@@ -138,6 +138,8 @@ struct cvbs_drv_s {
 	int drm_cvbs_id;
 	/* for external video mute */
 	bool video_mute;
+	/* cvbs out early suspend/deep suspend flag */
+	bool suspend_flag;
 };
 
 static  DEFINE_MUTEX(cvbs_mutex);

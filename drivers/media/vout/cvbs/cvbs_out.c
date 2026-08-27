@@ -52,6 +52,7 @@
 #include <drm/amlogic/meson_drm_bind.h>
 #include <linux/amlogic/media/vout/cvbs.h>
 #include <linux/amlogic/clk_measure.h>
+#include <linux/amlogic/pm.h>
 
 #ifdef CONFIG_AMLOGIC_VOUT_CC_BYPASS
 /* interrupt source */
@@ -441,7 +442,14 @@ static int cvbs_out_setmode(void)
 	}
 
 	cvbs_drv->flag |= CVBS_FLAG_EN_ENCI;
-	schedule_delayed_work(&cvbs_drv->vdac_dwork, msecs_to_jiffies(1000));
+	/* not enable vdac when set cvbs mode under suspend.
+	 * 1.when resume under cvbs output, drm resume(enable cvbs mode)->
+	 * vout late resume(set cvbs mode), so cvbs mode will be set twice.
+	 * 2.when RTC resume, it will enable cvbs mode when drm resume
+	 * and cause TV display CVBS mode unexpectly.
+	 */
+	if (!cvbs_drv->suspend_flag)
+		schedule_delayed_work(&cvbs_drv->vdac_dwork, msecs_to_jiffies(1000));
 	mutex_unlock(&setmode_mutex);
 	return 0;
 }
@@ -704,17 +712,15 @@ static int cvbs_vout_get_disp_cap(char *buf, void *data)
 #ifdef CONFIG_PM
 static int cvbs_suspend(void *data)
 {
-	/* TODO */
-	/* video_dac_disable(); */
 	cvbs_drv->flag &= ~CVBS_FLAG_EN_ENCI;
 	cvbs_vdac_output(0);
+	cvbs_drv->suspend_flag = true;
 	return 0;
 }
 
 static int cvbs_resume(void *data)
 {
-	/* TODO */
-	/* video_dac_enable(0xff); */
+	cvbs_drv->suspend_flag = false;
 	cvbs_set_current_vmode(cvbs_drv->vinfo->mode, NULL);
 	return 0;
 }

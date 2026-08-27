@@ -8920,7 +8920,8 @@ void vdin_bist_t6x(struct vdin_dev_s *devp, unsigned int pat)
 	unsigned int h_blank = 0xff;
 
 	if (pat) {
-		if (devp->dtdata->hw_ver == VDIN_HW_T6X) {
+		if (devp->dtdata->hw_ver == VDIN_HW_T6X ||
+			devp->dtdata->hw_ver == VDIN_HW_A9) {
 			wr_bits(offset, VDIN_ASFIFO_CTRL3, 0xe4,
 				VDI6_ASFIFO_CTRL_BIT, VDI_ASFIFO_CTRL_WID);
 			wr_bits(offset, VDIN_COM_CTRL0, VDIN_MUX_VIU1_WB0,
@@ -8969,7 +8970,7 @@ void vdin_set_bist_pattern(struct vdin_dev_s *devp, unsigned int pat)
 	} else if (is_meson_t3x_cpu()) {
 		vdin_bist_t3x(devp, pat);
 		return;
-	} else if (is_meson_t6x_cpu()) {
+	} else if (is_meson_t6x_cpu() || is_meson_a9_cpu()) {
 		vdin_bist_t6x(devp, pat);
 		return;
 	}

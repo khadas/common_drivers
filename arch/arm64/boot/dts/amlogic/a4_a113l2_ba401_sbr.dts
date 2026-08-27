@@ -286,19 +286,19 @@
 				system-clock-frequency = <12288000>;
 			};
 			tdmbcodec: codec {
-				prefix-names = "ad82128_c_30","ad82128_c_31",
-						"ad82128_c_34","ad82128_c_35",
-						"ad82128_d_30","ad82128_d_31",
-						"ad82128_d_34","ad82128_d_35";
+				prefix-names = "ad82128b_c_68","ad82128b_c_69",
+						"ad82128b_c_6c","ad82128b_c_6d",
+						"ad82128b_d_68","ad82128b_d_69",
+						"ad82128b_d_6c","ad82128b_d_6d";
 				sound-dai = <
-						&ad82128_c_30
-						&ad82128_c_31
-						&ad82128_c_34
-						&ad82128_c_35
-						&ad82128_d_30
-						&ad82128_d_31
-						&ad82128_d_34
-						&ad82128_d_35
+						&ad82128b_c_68
+						&ad82128b_c_69
+						&ad82128b_c_6c
+						&ad82128b_c_6d
+						&ad82128b_d_68
+						&ad82128b_d_69
+						&ad82128b_d_6c
+						&ad82128b_d_6d
 				>;
 
 			};
@@ -1355,6 +1355,34 @@
 		status = "okay";
 		reset_pin-gpios = <&gpio GPIOD_9 GPIO_ACTIVE_HIGH>;
 	};
+	ad82128b_c_68: ad82128b_c_68@30 {
+		compatible = "ESMT,ad82128b";
+		#sound-dai-cells = <0>;
+		reg = <0x68>;
+		status = "okay";
+		reset_pin-gpios = <&gpio GPIOD_9 GPIO_ACTIVE_HIGH>;
+	};
+	ad82128b_c_69: ad82128b_c_69@31 {
+		compatible = "ESMT,ad82128b";
+		#sound-dai-cells = <0>;
+		reg = <0x69>;
+		status = "okay";
+		reset_pin-gpios = <&gpio GPIOD_9 GPIO_ACTIVE_HIGH>;
+	};
+	ad82128b_c_6c: ad82128b_c_6c@34 {
+		compatible = "ESMT,ad82128b";
+		#sound-dai-cells = <0>;
+		reg = <0x6c>;
+		status = "okay";
+		reset_pin-gpios = <&gpio GPIOD_9 GPIO_ACTIVE_HIGH>;
+	};
+	ad82128b_c_6d: ad82128b_c_6d@35 {
+		compatible = "ESMT,ad82128b";
+		#sound-dai-cells = <0>;
+		reg = <0x6d>;
+		status = "okay";
+		reset_pin-gpios = <&gpio GPIOD_9 GPIO_ACTIVE_HIGH>;
+	};
 	aml_pca9557: aml_pca9557@1f {
 		compatible = "aml, ledring";
 		reg = <0x1f>;
@@ -1400,7 +1428,34 @@
 		reg = <0x35>;
 		status = "okay";
 		reset_pin-gpios = <&gpio GPIOD_9 GPIO_ACTIVE_HIGH>;
-
+	};
+	ad82128b_d_68: ad82128b_d_68@30 {
+		compatible = "ESMT,ad82128b";
+		#sound-dai-cells = <0>;
+		reg = <0x68>;
+		status = "okay";
+		reset_pin-gpios = <&gpio GPIOD_9 GPIO_ACTIVE_HIGH>;
+	};
+	ad82128b_d_69: ad82128b_d_69@31 {
+		compatible = "ESMT,ad82128b";
+		#sound-dai-cells = <0>;
+		reg = <0x69>;
+		status = "okay";
+		reset_pin-gpios = <&gpio GPIOD_9 GPIO_ACTIVE_HIGH>;
+	};
+	ad82128b_d_6c: ad82128b_d_6c@34 {
+		compatible = "ESMT,ad82128b";
+		#sound-dai-cells = <0>;
+		reg = <0x6c>;
+		status = "okay";
+		reset_pin-gpios = <&gpio GPIOD_9 GPIO_ACTIVE_HIGH>;
+	};
+	ad82128b_d_6d: ad82128b_d_6d@35 {
+		compatible = "ESMT,ad82128b";
+		#sound-dai-cells = <0>;
+		reg = <0x6d>;
+		status = "okay";
+		reset_pin-gpios = <&gpio GPIOD_9 GPIO_ACTIVE_HIGH>;
 	};
 };
 

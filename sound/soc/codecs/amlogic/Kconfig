@@ -120,6 +120,14 @@ config AMLOGIC_SND_SOC_AD82128
 	help
 		Enable Support for ESMT AD82128 CODEC.
 		Select this if your AD82128 is connected via an I2C bus.
+config AMLOGIC_SND_SOC_AD82128B
+	tristate "ESMT AD82128B"
+	depends on AMLOGIC_SND_SOC_CODECS
+	depends on I2C
+	default n
+	help
+		Enable Support for ESMT AD82128B CODEC.
+		Select this if your AD82128B is connected via an I2C bus.
 
 config AMLOIC_SND_SOC_AD82088D
 	tristate "ESMT AD82088"

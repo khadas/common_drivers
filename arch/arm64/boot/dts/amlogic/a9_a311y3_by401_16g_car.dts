@@ -1246,8 +1246,8 @@
 	pinctrl-names="default";
 	clock-frequency = <400000>;
 
-	gt97xx: gt97xx@c {
-		compatible = "giantec,gt9769";
+	amllens_0: lens0@c {
+		compatible = "giantec,gt9769","dw, dw9714";
 		reg = <0x0c>;
 	};
 
@@ -1264,7 +1264,7 @@
 		sensor_type = <1>; // 0-avm; 1-dms
 		ser_connect_map=<0x2>;
 		status = "okay";
-		lens-focus = <&gt97xx>;
+		lens-focus = <&amllens_0>;
 		clocks = <&clkc CLKID_MCLK_PLL>,
 				<&clkc CLKID_MCLK_0_PRE>,
 				<&clkc CLKID_MCLK_0>;
@@ -1291,6 +1291,10 @@
 	pinctrl-names="default";
 	clock-frequency = <400000>;
 
+	amllens_2: lens2@c {
+		compatible = "giantec,gt9769","dw, dw9714";
+		reg = <0x0c>;
+	};
 	amlsens_2: sensor2@1a {
 		compatible = "amlogic, sensor-a9", "sony,imx290", "sony,imx415",
 				"ov,ov5640", "max,max96712",
@@ -1304,6 +1308,7 @@
 		sensor_type = <0>; // 0-avm; 1-dms
 		ser_connect_map=<0xf>;
 		status = "okay";
+		lens-focus = <&amllens_2>;
 
 		clocks =  <&clkc CLKID_MCLK1_PLL>,
 				<&clkc CLKID_MCLK1_0_PRE>,

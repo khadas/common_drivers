@@ -1142,15 +1142,23 @@
 	pinctrl-names="default";
 	clock-frequency = <400000>;
 
+	amllens_0: lens0@c {
+		compatible = "giantec,gt9769","dw, dw9714";
+		reg = <0x0c>;
+	};
+
 	amlsens_0: sensor0@1a {
 		compatible = "amlogic, sensor-a9", "sony,imx290", "sony,imx415",
 				"ov,ov5640", "max,max96712",
 				"ovti,ov13855", "ovti,ov51a40", "ovti,ov08a10",
-				"sony,imx678", "sony,imx585", "smartsens,sc835";
+				"sony,imx678", "sony,imx585", "ovti,ov13b10",
+				"smartsens,sc5356", "smartsens,sc632", "smartsens,sc835",
+				"galaxycore,gc05a3", "galaxycore,gc13a0", "galaxycore,gc02m1";
 		reg = <0x1a>;
 		clock-frequency = <37125000>;
 		index = <0>;
 		status = "okay";
+		lens-focus = <&amllens_0>;
 
 		clocks = <&clkc CLKID_MCLK_PLL>,
 				<&clkc CLKID_MCLK_0_PRE>,
@@ -1178,15 +1186,23 @@
 	pinctrl-names="default";
 	clock-frequency = <400000>;
 
+	amllens_2: lens2@c {
+		compatible = "giantec,gt9769","dw, dw9714";
+		reg = <0x0c>;
+	};
+
 	amlsens_2: sensor2@1a {
 		compatible = "amlogic, sensor-a9", "sony,imx290", "sony,imx415",
 				"ov,ov5640", "max,max96712",
 				"ovti,ov13855", "ovti,ov51a40", "ovti,ov08a10",
-				"sony,imx678", "sony,imx585", "smartsens,sc835";
+				"sony,imx678", "sony,imx585", "ovti,ov13b10",
+				"smartsens,sc5356", "smartsens,sc632", "smartsens,sc835",
+				"galaxycore,gc05a3", "galaxycore,gc13a0", "galaxycore,gc02m1";
 		reg = <0x1a>;
 		clock-frequency = <37125000>;
 		index = <2>;
 		status = "okay";
+		lens-focus = <&amllens_2>;
 
 		clocks =  <&clkc CLKID_MCLK1_PLL>,
 				<&clkc CLKID_MCLK1_0_PRE>,

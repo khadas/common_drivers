@@ -68,7 +68,7 @@ void frc_disable_plink_notify(bool async);
 void frc_plink_state_changed_notify(void);
 void irq_display(void);
 void post_vsync_signal_to_dpss_rdma(void);
-void *put_vfm_to_frc(struct vframe_s *vfm);
+void *put_vfm_to_frc(struct vframe_s *vfm, bool first_vpp_vfm);
 struct vframe_s *get_vfm_from_frc(void);
 
 int dpss_frc_get_video_latency(void);

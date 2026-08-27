@@ -871,8 +871,13 @@ static struct vframe_s *recv_common_dequeue_frame(struct video_recv_s *ins,
 				}
 #ifndef CONFIG_AMLOGIC_ZAPPER_CUT
 				if (ins->cur_buf && IS_FRC_LINK(ins->cur_buf->type_ext) &&
-				    glayer_info[0].display_path_id == ins->path_id)
-					put_vfm_to_frc(ins->cur_buf);
+				    glayer_info[0].display_path_id == ins->path_id) {
+					bool first_vpp_vfm = false;
+
+					if (!vd_layer[0].new_vframe_count)
+						first_vpp_vfm = true;
+					put_vfm_to_frc(ins->cur_buf, first_vpp_vfm);
+				}
 #endif
 				toggle_vf = vf;
 #ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT_DOLBYVISION
@@ -1132,7 +1137,7 @@ __weak struct vframe_s *get_vfm_from_frc(void)
 	return NULL;
 }
 
-__weak void *put_vfm_to_frc(struct vframe_s *vfm)
+__weak void *put_vfm_to_frc(struct vframe_s *vfm, bool first_vpp_vfm)
 {
 	return NULL;
 }

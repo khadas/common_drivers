@@ -2857,10 +2857,9 @@ static bool frc_get_current_frame(void)
 	else
 		inp_idx--;
 
-	state_st->force_mc_cur_idx = state_st->vpp_display_frame != 0xff ?
-		state_st->vpp_display_frame : display_buf_q.data[inp_idx].n;
-	dbg_f2("force_mc_cur_idx=%d, inp_idx=%d\n",
-		state_st->force_mc_cur_idx, display_buf_q.data[inp_idx].n);
+	state_st->force_mc_cur_idx = display_buf_q.data[inp_idx].n;
+	dbg_f2("force_mc_cur_idx=%d, vpp_put_idx=%d\n",
+		state_st->force_mc_cur_idx, state_st->vpp_display_frame);
 
 	return true;
 }
@@ -5247,7 +5246,7 @@ struct vframe_s *get_vfm_from_frc(void)
 	return vfm;
 }
 
-void *put_vfm_to_frc(struct vframe_s *vfm)
+void *put_vfm_to_frc(struct vframe_s *vfm, bool first_vpp_vfm)
 {
 	u32 i, vfm_id, idx;
 	struct frc_chip_st *pchip_st;
@@ -5270,9 +5269,9 @@ void *put_vfm_to_frc(struct vframe_s *vfm)
 		vfm->nr_buf_id,
 		vfm->compWidth, vfm->compHeight, vfm);
 	state_st = &pchip_st->state_st;
-	if (state_st->first_put_vfm) {
-		dbg_f2("first vfm, nr_id:%d\n",
-			vfm->nr_buf_id);
+	if (state_st->first_put_vfm || first_vpp_vfm) {
+		dbg_f2("first vfm, nr_id:%d first_vpp_vfm:%d\n",
+			vfm->nr_buf_id, first_vpp_vfm);
 		// frc_init_vfm_s();
 		inp_vfm_cnt = 0;
 		state_st->first_put_vfm = false;

@@ -1846,7 +1846,7 @@ void dpss_s2_parser_input_new(struct dpss_ch_s *pch)
 		de_devp->v_sig_fmt = 4;//cvbs
 	else if (_IS_VDIN_SRC(vfm->source_type))
 		de_devp->v_sig_fmt = 2;//vdin
-	else if (vfm->flag_ext & VFRAME_FLAG_EXT_DTV_CASE)
+	else if (vfm->source_type == VFRAME_SOURCE_TYPE_DTV)
 		de_devp->v_sig_fmt = 3;//dtv
 	else
 		de_devp->v_sig_fmt = 0;

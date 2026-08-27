@@ -2853,7 +2853,7 @@ static int dpss_process_set_frame(struct dpss_process_dev *dev, struct frame_inf
 	vf->axis[2] = frame_info->dst_w + frame_info->dst_x - 1;
 	vf->axis[3] = frame_info->dst_h + frame_info->dst_y - 1;
 
-	if (vf->flag_ext & VFRAME_FLAG_EXT_DTV_CASE)
+	if (vf->source_type == VFRAME_SOURCE_TYPE_DTV)
 		is_dtv_src = true;
 	vf->dpss_flg |= DPSS_FLG_SET_DPSS_PROCESS;
 	dp_print(dev->index, PRINT_OTHER,
@@ -2869,10 +2869,11 @@ static int dpss_process_set_frame(struct dpss_process_dev *dev, struct frame_inf
 		vf->flag_ext);
 
 	dp_print(dev->index, PRINT_OTHER,
-		"frame_index=%d,type=0x%x,flag=0x%x,compWidth*Height=%dX%d,width*height=%dX%d,duration=%d.\n",
+		"frame_index=%d,type=0x%x,flag=0x%x,source_type=%x,compWidth*Height=%dX%d,width*height=%dX%d,duration=%d.\n",
 		vf->frame_index,
 		vf->type,
 		vf->flag,
+		vf->source_type,
 		vf->compWidth,
 		vf->compHeight,
 		vf->width,

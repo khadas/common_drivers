@@ -324,6 +324,7 @@ enum vframe_source_type_e {
 	VFRAME_SOURCE_TYPE_PPMGR,
 	VFRAME_SOURCE_TYPE_OSD,
 	VFRAME_SOURCE_TYPE_HWC,
+	VFRAME_SOURCE_TYPE_DTV,
 };
 
 enum vframe_source_mode_e {

@@ -2365,8 +2365,8 @@ static int vidioc_dqbuf(struct file *file, void *priv, struct v4l2_buffer *p)
 	}
 
 	get_count[inst_id]++;
-	vf->flag_ext |= VFRAME_FLAG_EXT_DTV_CASE;
 	vf->frame_index = dev->frame_num;
+	vf->source_type = VFRAME_SOURCE_TYPE_DTV;
 	dev->am_parm.signal_type = vf->signal_type;
 	dev->am_parm.master_display_colour =
 			 vf->prop.master_display_colour;

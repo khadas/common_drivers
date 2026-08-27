@@ -436,7 +436,7 @@ void pq_int(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs)
 		de_devp->v_sig_fmt = 4;//av
 	else if (_IS_VDIN_SRC(vfs->source_type))
 		de_devp->v_sig_fmt = 2;//vdin
-	else if (vfs->flag_ext & VFRAME_FLAG_EXT_DTV_CASE)
+	else if (vfs->source_type == VFRAME_SOURCE_TYPE_DTV)
 		de_devp->v_sig_fmt = 3;//DTV
 	else
 		de_devp->v_sig_fmt = 0;//dos

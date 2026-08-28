@@ -98,55 +98,71 @@ static int vapb_clk_switch(unsigned int flag)
 	if (ret)
 		return -1;
 
-	if ((IS_ERR_OR_NULL(vpu_conf.vapb_clk0)) ||
-		(IS_ERR_OR_NULL(vpu_conf.vapb_clk1)) ||
-		(IS_ERR_OR_NULL(vpu_conf.vapb_clk))) {
+	if (IS_ERR_OR_NULL(vpu_conf.vapb_clk)) {
 		VPUERR("%s: vapb_clk\n", __func__);
 		return -1;
 	}
 
-	if (flag) {
-		/* step 1:  switch to 2nd vpu clk patch */
-		clk = vapb_clk_level_saved;
-		ret = clk_set_rate(vpu_conf.vapb_clk1, clk);
-		if (ret)
-			return ret;
-		ret = clk_set_parent(vpu_conf.vapb_clk, vpu_conf.vapb_clk1);
-		if (ret)
-			return ret;
-		usleep_range(10, 15);
-		/* step 2:  adjust 1st vpu clk frequency */
-		clk = vapb_clk_level_saved;
-		ret = clk_set_rate(vpu_conf.vapb_clk0, clk);
-		if (ret)
-			return ret;
-		usleep_range(20, 25);
-		/* step 3:  switch back to 1st vpu clk patch */
-		ret = clk_set_parent(vpu_conf.vapb_clk, vpu_conf.vapb_clk0);
-		if (ret)
-			return ret;
-		clk = clk_get_rate(vpu_conf.vapb_clk);
+	if ((IS_ERR_OR_NULL(vpu_conf.vapb_clk0)) ||
+		(IS_ERR_OR_NULL(vpu_conf.vapb_clk1))) {
+		/* directly set vapb clk */
+		if (flag) {
+			clk = vapb_clk_level_saved;
+			ret = clk_set_rate(vpu_conf.vapb_clk, clk);
+			if (ret)
+				return ret;
+			clk = clk_get_rate(vpu_conf.vapb_clk);
+		} else {
+			clk = 50000000;
+			ret = clk_set_rate(vpu_conf.vapb_clk, clk);
+			if (ret)
+				return ret;
+			clk = clk_get_rate(vpu_conf.vapb_clk);
+		}
 	} else {
-		/* step 1:  switch to 2nd vpu clk patch */
-		clk = vapb_clk_level_saved;
-		ret = clk_set_rate(vpu_conf.vapb_clk1, clk);
-		if (ret)
-			return ret;
-		ret = clk_set_parent(vpu_conf.vapb_clk, vpu_conf.vapb_clk1);
-		if (ret)
-			return ret;
-		usleep_range(10, 15);
-		/* step 2:  adjust 1st vpu clk frequency */
-		clk = 50000000;
-		ret = clk_set_rate(vpu_conf.vapb_clk0, clk);
-		if (ret)
-			return ret;
-		usleep_range(20, 25);
-		/* step 3:  switch back to 1st vpu clk patch */
-		ret = clk_set_parent(vpu_conf.vapb_clk, vpu_conf.vapb_clk0);
-		if (ret)
-			return ret;
-		clk = clk_get_rate(vpu_conf.vapb_clk);
+		if (flag) {
+			/* step 1:  switch to 2nd vpu clk patch */
+			clk = vapb_clk_level_saved;
+			ret = clk_set_rate(vpu_conf.vapb_clk1, clk);
+			if (ret)
+				return ret;
+			ret = clk_set_parent(vpu_conf.vapb_clk, vpu_conf.vapb_clk1);
+			if (ret)
+				return ret;
+			usleep_range(10, 15);
+			/* step 2:  adjust 1st vpu clk frequency */
+			clk = vapb_clk_level_saved;
+			ret = clk_set_rate(vpu_conf.vapb_clk0, clk);
+			if (ret)
+				return ret;
+			usleep_range(20, 25);
+			/* step 3:  switch back to 1st vpu clk patch */
+			ret = clk_set_parent(vpu_conf.vapb_clk, vpu_conf.vapb_clk0);
+			if (ret)
+				return ret;
+			clk = clk_get_rate(vpu_conf.vapb_clk);
+		} else {
+			/* step 1:  switch to 2nd vpu clk patch */
+			clk = vapb_clk_level_saved;
+			ret = clk_set_rate(vpu_conf.vapb_clk1, clk);
+			if (ret)
+				return ret;
+			ret = clk_set_parent(vpu_conf.vapb_clk, vpu_conf.vapb_clk1);
+			if (ret)
+				return ret;
+			usleep_range(10, 15);
+			/* step 2:  adjust 1st vpu clk frequency */
+			clk = 50000000;
+			ret = clk_set_rate(vpu_conf.vapb_clk0, clk);
+			if (ret)
+				return ret;
+			usleep_range(20, 25);
+			/* step 3:  switch back to 1st vpu clk patch */
+			ret = clk_set_parent(vpu_conf.vapb_clk, vpu_conf.vapb_clk0);
+			if (ret)
+				return ret;
+			clk = clk_get_rate(vpu_conf.vapb_clk);
+		}
 	}
 	VPUPR("switch vapb_clk: %uHz(0x%x)\n",
 		clk, (vpu_clk_read(vpu_conf.data->vapb_clk_reg)));
@@ -3553,9 +3569,6 @@ static void vpu_resume_interface(void)
 	if (!vpu_conf.data || !suspend_status)
 		return;
 	ret = vpu_power_init_check();
-	if (!vpu_device)
-		return;
-	vpu_clktree_init(vpu_device);
 	if (ret)
 		vpu_power_init();
 	if (!vpu_conf.data)

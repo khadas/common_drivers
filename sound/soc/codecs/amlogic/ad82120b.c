@@ -1339,12 +1339,11 @@ static int ad82120b_suspend(struct snd_soc_component *component)
 	//regcache_cache_only(ad82120b->regmap, true);
 	//regcache_mark_dirty(ad82120b->regmap);
 
+	ad82120b_power_on(dev, false);
 	ret = regulator_bulk_disable(ARRAY_SIZE(ad82120b->supplies),
 				     ad82120b->supplies);
 	if (ret < 0)
 		dev_err(component->dev, "failed to disable supplies: %d\n", ret);
-
-	ad82120b_power_on(dev, false);
 
 	return ret;
 }
@@ -1358,14 +1357,13 @@ static int ad82120b_resume(struct snd_soc_component *component)
 
 	pr_info("%s ad82120b resume.\n", __func__);
 
-	ad82120b_power_on(dev, true);
 	ret = regulator_bulk_enable(ARRAY_SIZE(ad82120b->supplies),
 				    ad82120b->supplies);
 	if (ret < 0) {
 		dev_err(component->dev, "failed to enable supplies: %d\n", ret);
 		return ret;
 	}
-
+	ad82120b_power_on(dev, true);
 	//regcache_cache_only(ad82120b->regmap, false);
 
 	//ret = regcache_sync(ad82120b->regmap);
@@ -2061,6 +2059,44 @@ static void ad82120b_shutdown(struct i2c_client *client)
 
 }
 
+static int aml_ad82120b_platform_restore(struct device *dev)
+{
+	struct ad82120b_data *ad82120b = dev_get_drvdata(dev);
+
+	ad82120b->reset_pin_desc = gpiod_get(ad82120b->dev,
+					"reset_pin", GPIOF_OUT_INIT_LOW);
+	if (IS_ERR(ad82120b->reset_pin_desc))
+		dev_err(dev, "ad82120b reset_pin err\n");
+
+	pr_info("%s\n", __func__);
+
+	return 0;
+}
+
+static int aml_ad82120b_platform_freeze(struct device *dev)
+{
+	struct ad82120b_data *ad82120b = dev_get_drvdata(dev);
+
+	if (!IS_ERR(ad82120b->reset_pin_desc)) {
+		ad82120b->no_device = 1;
+		msleep(20);
+		gpiod_put(ad82120b->reset_pin_desc);
+		ad82120b->reset_pin_desc = NULL;
+	}
+
+	pr_info("%s\n", __func__);
+
+	return 0;
+}
+
+static const struct dev_pm_ops meson_ad82120b_pm_ops = {
+	/* use the same as suspend, because the restore
+	 * will enable the clk and default setting
+	 */
+	.restore = aml_ad82120b_platform_restore,
+	.freeze = aml_ad82120b_platform_freeze,
+};
+
 #if IS_ENABLED(CONFIG_OF)
 static const struct of_device_id ad82120b_of_match[] = {
 	{ .compatible = "ESMT,ad82120b", },
@@ -2073,6 +2109,7 @@ static struct i2c_driver ad82120b_i2c_driver = {
 	.driver = {
 		.name = "ad82120b",
 		.of_match_table = of_match_ptr(ad82120b_of_match),
+		.pm = &meson_ad82120b_pm_ops,
 	},
 	.shutdown = ad82120b_shutdown,
 	.probe = ad82120b_probe,

@@ -1577,9 +1577,14 @@ static int di_process_set_frame(struct di_process_dev *dev, struct frame_info_t 
 		frame_info->transform = di_force_rotate;
 
 	dp_print(dev->index, PRINT_OTHER,
-		"%s: len =%d, fd=%d, frame_index=%d, file_vf=%px, file_count=%ld\n",
-		__func__, kfifo_len(&dev->receive_q), frame_info->in_fd, vf->frame_index,
-		 file_vf, file_count(file_vf));
+		"%s: len=%d, fd=%d, frame_index=%d, file_vf=%px, file_count=%ld, private_flag=%x\n",
+		__func__,
+		kfifo_len(&dev->receive_q),
+		frame_info->in_fd,
+		vf->frame_index,
+		file_vf,
+		file_count(file_vf),
+		frame_info->private_flag);
 
 	cur_buf_mgr = get_buf_mgr(file_vf);
 	if (!dev->last_buf_mgr) {
@@ -1801,7 +1806,9 @@ static int di_process_set_frame(struct di_process_dev *dev, struct frame_info_t 
 		return 0;
 	}
 
-	if (dev->last_file == file_vf) {
+	if (dev->last_file == file_vf &&
+		(!(frame_info->private_flag & DPSS_PRIVATE_FLAG_NEED_UPDATE) ||
+		(vf->type & VIDTYPE_INTERLACE))) {
 		if (dev->last_frame_bypass) {
 			dp_print(dev->index, PRINT_OTHER, "repeat:last bypass, continue bypass\n");
 			frame_info->out_fd = -1;

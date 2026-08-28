@@ -3158,7 +3158,8 @@ static int dpss_process_set_frame(struct dpss_process_dev *dev, struct frame_inf
 	dev->last_vf = *vf;
 
 	if (dev->last_file == file_vf &&
-		!(frame_info->private_flag & DPSS_PRIVATE_FLAG_NEED_UPDATE)) {
+		(!(frame_info->private_flag & DPSS_PRIVATE_FLAG_NEED_UPDATE) ||
+		(vf->type & VIDTYPE_INTERLACE))) {
 		if (dev->last_frame_bypass) {
 			dp_print(dev->index, PRINT_OTHER, "repeat:last bypass, continue bypass\n");
 			display_original_frame(dev, frame_info, file_vf, vf);

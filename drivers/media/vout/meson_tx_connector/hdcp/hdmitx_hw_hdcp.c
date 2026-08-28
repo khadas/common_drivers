@@ -149,6 +149,11 @@ void hdcptx_init_reg(struct hdmitx_hw_common *hw_comm)
 	hdcptx2_smng_auto(hw_comm, false);
 }
 
+void hdcptx2_nostrdkm_force(struct hdmitx_hw_common *hw_comm, bool en)
+{
+	hdmitx21_set_bit(hw_comm, CP2TX_CTRL_0_IVCTX, BIT_CP2TX_CTRL_0_RI_KEEP_NSTRDKM, en);
+}
+
 u8 hdcptx1_ds_cap_status_get(struct hdmitx_hw_common *hw_comm)
 {
 	return hdmitx21_rd_reg(hw_comm, TPI_COPP_DATA1_IVCTX);

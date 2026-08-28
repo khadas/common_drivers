@@ -161,6 +161,11 @@ void hdcptx_init_reg(void)
 	hdcptx2_smng_auto(false);
 }
 
+void hdcptx2_nostrdkm_force(bool en)
+{
+	hdmitx21_set_bit(CP2TX_CTRL_0_IVCTX, BIT_CP2TX_CTRL_0_RI_KEEP_NSTRDKM, en);
+}
+
 u8 hdcptx1_ds_cap_status_get(void)
 {
 	return hdmitx21_rd_reg(TPI_COPP_DATA1_IVCTX);

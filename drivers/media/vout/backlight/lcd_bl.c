@@ -2265,8 +2265,12 @@ int bl_config_load_post(struct aml_bl_drv_s *bdrv)
 	memset(&props, 0, sizeof(struct backlight_properties));
 	props.type = BACKLIGHT_RAW;
 	props.power = FB_BLANK_UNBLANK; /* full on */
-	props.max_brightness = (bdrv->bconf.level_max > 0 ?
-				bdrv->bconf.level_max : bdrv->bconf.level_in_scale);
+	/*
+	 * Expose the logical brightness range to userspace.
+	 * The PWM duty range is handled separately by the driver.
+	 */
+	props.max_brightness = (bdrv->bconf.level_in_scale > 0 ?
+				bdrv->bconf.level_in_scale : BL_LEVEL_FULL_SCALE);
 	if (bl_level_bootup[bdrv->index] < 0)
 		props.brightness = -1;
 	else

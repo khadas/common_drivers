@@ -19,6 +19,7 @@ void hdcptx1_ds_aksv_read(struct hdcptx_common *hdcptx_comm, u8 *p_aksv, u8 ksv_
 void hdcptx1_bstatus_get(struct hdcptx_common *hdcptx_comm, u8 *p_ds_bstatus);
 
 /* below functions are internal api and use hdmitx_hw_common */
+void hdcptx2_nostrdkm_force(struct hdmitx_hw_common *hw_comm, bool en);
 bool hdcptx_ddc_check_busy(struct hdmitx_hw_common *hw_comm);
 void hdcptx_init_reg(struct hdmitx_hw_common *hw_comm);
 u8 hdcptx1_ds_cap_status_get(struct hdmitx_hw_common *hw_comm);

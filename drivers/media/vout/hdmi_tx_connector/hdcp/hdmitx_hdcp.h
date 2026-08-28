@@ -228,6 +228,7 @@ void hdcp1x_intr_handler(struct intr_t *intr, void *intr_para);
 void hdcp2x_intr_handler(struct intr_t *intr, void *intr_para);
 void intr_status_save_clr_cp2txs(u8 regs[]);
 void hdcptx_init_reg(void);
+void hdcptx2_nostrdkm_force(bool en);
 void hdcptx2_src_auth_start(u8 content_type);
 void hdcptx1_auth_start(void);
 void hdcptx2_auth_stop(void);

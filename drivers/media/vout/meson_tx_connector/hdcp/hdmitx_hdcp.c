@@ -570,6 +570,7 @@ static void hdcptx_authenticated_handle(struct hdcptx21_core *p_hdcp)
 	} else if (p_hdcp->hdcp_type == HDCP_VER_HDCP2X) {
 		hdcptx_stop_work(&p_hdcp->timer_hdcp_rcv_auth);
 		p_hdcp->ds_auth = true;
+		hdcptx2_nostrdkm_force(p_hdcp->bind_hdcptx_comm->bind_hw_comm, 0);
 		HDMITX_HDCP_INFO("2x AuthDone\n");
 		p_hdcp->fail_type = HDCP_FAIL_NONE;
 		hdcptx_encryption_update(p_hdcp, true);
@@ -2553,8 +2554,9 @@ static void hdmitx21_hdcptx_key_load_response(void *inst_data)
 {
 	u8 hdcp_key_store = 0;
 	struct hdcptx_common *hdcptx_comm = (struct hdcptx_common *)inst_data;
+	struct hdmitx_hw_common *hw_comm;
 
-	if (!hdcptx_comm)
+	if (!hdcptx_comm || !hdcptx_comm->bind_hw_comm)
 		return;
 
 	if (get_hdcptx_lstore(hdcptx_comm, HDCP_VER_HDCP2X))
@@ -2562,6 +2564,14 @@ static void hdmitx21_hdcptx_key_load_response(void *inst_data)
 	if (get_hdcptx_lstore(hdcptx_comm, HDCP_VER_HDCP1X))
 		hdcp_key_store |= BIT(0);
 	HDMITX_HDCP_INFO("tee load hdcp key ready: 0x%x\n", hdcp_key_store);
+
+	hw_comm = hdcptx_comm->bind_hw_comm;
+	// we shall force no stored km auth for first boot
+	if (hw_comm && hw_comm->chip_data) {
+		if (hw_comm->chip_data->chip_type == MESON_CPU_ID_A9)
+			hdcptx2_nostrdkm_force(hw_comm, 1);
+	}
+
 	/* notify hdcp key load ready to drm side */
 	if (hdcptx_comm->tx_hdcp_cb.hdcp_notify) {
 		hdcptx_comm->tx_hdcp_cb.hdcp_notify(hdcptx_comm->tx_hdcp_cb.data,

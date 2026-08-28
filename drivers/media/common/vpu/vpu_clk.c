@@ -557,10 +557,6 @@ void vpu_clktree_init_dft(struct device *dev)
 		ret = clk_prepare_enable(vpu_conf.vapb_clk);
 		if (ret)
 			VPUERR("%s: %d clk_prepare_enable error\n", __func__, __LINE__);
-
-		ret = clk_set_rate(vpu_conf.vapb_clk1, 50000000);
-		if (ret)
-			VPUERR("%s: clk_set_rate error\n", __func__);
 	}
 
 	vpu_conf.vpu_intr = devm_clk_get(dev, "vpu_intr_gate");
@@ -617,46 +613,23 @@ void vpu_clktree_init_c3(struct device *dev)
 
 void vpu_clktree_init_a9(struct device *dev)
 {
-	int ret = 0;
-
 	/* init & enable vapb_clk */
-	vpu_conf.vapb_clk = devm_clk_get(dev, "vapb_clk");
-	if (IS_ERR_OR_NULL(vpu_conf.vapb_clk)) {
-		VPUERR("%s: vapb_clk\n", __func__);
-	} else {
-		ret = clk_prepare_enable(vpu_conf.vapb_clk);
-		if (ret)
-			VPUERR("%s: %d clk_prepare_enable error\n", __func__, __LINE__);
+	vpu_conf.vapb_clk = devm_clk_get_enabled(dev, "vapb_clk");
+	if (IS_ERR_OR_NULL(vpu_conf.vapb_clk))
+		VPUERR("%s: vapb_clk enable failed\n", __func__);
 
-		ret = clk_set_rate(vpu_conf.vapb_clk, 50000000);
-		if (ret)
-			VPUERR("%s: clk_set_rate error\n", __func__);
-	}
-
-	vpu_conf.vpu_intr = devm_clk_get(dev, "vpu_intr_gate");
-	if (IS_ERR_OR_NULL(vpu_conf.vpu_intr)) {
-		if (vpu_debug_print_flag)
-			VPUERR("%s: vpu_intr_gate\n", __func__);
-	} else {
-		ret = clk_prepare_enable(vpu_conf.vpu_intr);
-		if (ret)
-			VPUERR("%s: %d clk_prepare_enable error\n", __func__, __LINE__);
-	}
+	vpu_conf.vpu_intr = devm_clk_get_enabled(dev, "vpu_intr_gate");
+	if (IS_ERR_OR_NULL(vpu_conf.vpu_intr))
+		VPUPR("%s:No vpu_intr_gate\n", __func__);
 
 	/* init & enable vpu_clk */
-	vpu_conf.vpu_clk = devm_clk_get(dev, "vpu_clk");
-	if (IS_ERR_OR_NULL(vpu_conf.vpu_clk)) {
-		VPUERR("%s: vpu_clk\n", __func__);
-	} else {
-		ret = clk_prepare_enable(vpu_conf.vpu_clk);
-		if (ret)
-			VPUERR("%s: %d clk_prepare_enable error\n", __func__, __LINE__);
-		vpu_conf.vpu_clk_en = true;
-	}
+	vpu_conf.vpu_clk = devm_clk_get_enabled(dev, "vpu_clk");
+	if (IS_ERR_OR_NULL(vpu_conf.vpu_clk))
+		VPUERR("%s: vpu_clk enabled failed\n", __func__);
 
-	/* init gpll clk */
-	vpu_conf.gp_pll = devm_clk_get(dev, "gp_pll");
+	/* init & enable gpll clk */
+	vpu_conf.gp_pll = devm_clk_get_enabled(dev, "gp_pll");
 	if (!IS_ERR_OR_NULL(vpu_conf.gp_pll))
-		VPUPR("%s: gp_pll init\n", __func__);
+		VPUPR("%s: No gp_pll clk\n", __func__);
 }
 

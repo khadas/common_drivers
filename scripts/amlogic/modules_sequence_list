@@ -12,7 +12,7 @@ RAMDISK_MODULES_LOAD_LIST=(
 	amlogic-clk
 	amlogic-aoclk
 	amlogic-memory-debug
-	amlogic-gpio
+	amlogic-gpio.ko
 	amlogic-pinctrl
 	amlogic-mailbox
 	amlogic-pwm
@@ -61,6 +61,7 @@ VENDOR_MODULES_LOAD_FIRST_LIST=(
 	amlogic-crypto-dma
 	amlogic-usb.ko
 	amlogic-wireless.ko
+	amlogic-gpio-sysfs.ko
 )
 
 VENDOR_MODULES_LOAD_LAST_LIST=(

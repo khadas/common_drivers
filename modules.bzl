@@ -130,6 +130,8 @@ AMLOGIC_COMMON_MODULES = [
     "//common_drivers/drivers/gki_tool:amlogic-gkitool",
     "common_drivers/drivers/gpio/amlogic-gpio.ko",
     "//common_drivers/drivers/gpio:amlogic-gpio",
+    "common_drivers/drivers/gpio/amlogic-gpio-sysfs.ko",
+    "//common_drivers/drivers/gpio:amlogic-gpio-sysfs",
     "common_drivers/drivers/global_timer/amlogic-global-timer.ko",
     "//common_drivers/drivers/global_timer:amlogic-global-timer",
     "common_drivers/drivers/gpio/amlogic-pinctrl-a4.ko",

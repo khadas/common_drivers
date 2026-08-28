@@ -15714,6 +15714,201 @@ static void is_framepacking_support(struct vframe_s *vf)
 	}
 }
 
+#ifdef roku_policy
+static void set_gamemode_policy(struct video_layer_s *layer, struct vframe_s *vf,
+	const struct vinfo_s *vinfo)
+{
+	if (video_is_meson_t6x_cpu() && dynamic_sideband_policy) {
+		u32 src_width = 0;
+		u32 src_height = 0;
+		u32 sync_duration_num = 60;
+		bool sideband_en = false;
+		bool is_game_mode = false;
+		/* true=game mode，false=pc mode */
+		bool cur_game_trigger = false;
+		struct vpp_frame_par_s *cur_frame_par = NULL;
+		static bool set_once;
+		static bool prev_sideband_en;
+		static bool prev_game_mode;
+		static bool level_inited;
+
+		if (vf->type & VIDTYPE_COMPRESS) {
+			src_width = vf->compWidth;
+			src_height = vf->compHeight;
+		}
+		if (vinfo) {
+			if (vinfo->brr_duration)
+				sync_duration_num = vinfo->brr_duration * vinfo->sync_duration_den;
+			else
+				sync_duration_num = vinfo->sync_duration_num;
+		}
+
+		cur_frame_par = layer->next_frame_par;
+		if (!cur_frame_par)
+			return;
+		//game && 4k2k120hz output && 4k afbc input && > 60hz, enable vpu sideband
+		//duration = 1600 60hz, duration = 800 120hz
+		if (((vf->flag & VFRAME_FLAG_GAME_MODE) ||
+			(vf->flag & VFRAME_FLAG_PC_MODE)) &&
+			((vinfo->width >= 3840 && vinfo->height >= 2160 &&
+			(sync_duration_num /
+			vinfo->sync_duration_den >= 144)) &&
+			(src_width >= (3840 * 9 / 10) && src_height >= (2160 * 9 / 10)) &&
+			!cur_frame_par->nocomp))
+			sideband_en = true;
+
+		is_game_mode = !!(vf->flag & VFRAME_FLAG_GAME_MODE);
+		cur_game_trigger = is_game_mode;
+
+		/* Only update sideband when state changes */
+		if (sideband_en != prev_sideband_en) {
+			set_vpu_sideband_enable(0, sideband_en);
+			set_vdin_write_sideband_enable(sideband_en);
+
+			/* when sideband disabled, reset set_once */
+			if (!sideband_en) {
+				set_once = false;
+				level_inited = false;
+			} else {
+				/* sideband enable, force trigger vdin sideband level */
+				if (!level_inited) {
+					if (cur_game_trigger)
+						set_vdin_write_sideband_level(1, 0, 0);
+					else
+						set_vdin_write_sideband_level(0, 1, 1);
+
+					if (debug_flag & DEBUG_FLAG_BASIC_INFO)
+						pr_info("init vdin sideband level[first open], game_trigger=%d\n",
+							cur_game_trigger);
+
+					prev_game_mode = cur_game_trigger;
+					level_inited = true;
+				}
+			}
+
+			if (debug_flag & DEBUG_FLAG_BASIC_INFO)
+				pr_info("update sideband %d->%d, set_once=%d, level_inited=%d\n",
+					prev_sideband_en,
+					sideband_en,
+					set_once, level_inited);
+
+			prev_sideband_en = sideband_en;
+		}
+
+		/* Only update level when sideband enable and game/pc mode state changes */
+		if (sideband_en && cur_game_trigger != prev_game_mode) {
+			if (cur_game_trigger)
+				set_vdin_write_sideband_level(1, 0, 0);
+			else
+				set_vdin_write_sideband_level(0, 1, 1);
+			if (debug_flag & DEBUG_FLAG_BASIC_INFO)
+				pr_info("update vdin sideband level, game trigger=%d->%d\n",
+					cur_game_trigger,
+					prev_game_mode);
+
+			prev_game_mode = cur_game_trigger;
+		}
+
+		/* one-time setup after sideband enabled */
+		if (sideband_en && !set_once) {
+			set_vpu_sideband_block_device(1);
+			set_vpu_sideband_level_set(8, 5);
+			if (debug_flag & DEBUG_FLAG_BASIC_INFO)
+				pr_info("update vpu0 read sideband level\n");
+
+			set_once = true;
+		}
+
+		if (debug_flag & DEBUG_FLAG_PRINT_FRAME_DETAIL)
+			pr_info("game/pc mode hit sideband=%d, vf->flag=0x%x, duration=%d, set_once=%d:num/den:%d, %d, src:%d,%d, nocomp=%d\n",
+				sideband_en,
+				vf->flag,
+				vf->duration, set_once,
+				sync_duration_num, vinfo->sync_duration_den, src_width, src_height,
+				cur_frame_par->nocomp);
+	}
+}
+#else
+static void set_gamemode_policy(struct video_layer_s *layer, struct vframe_s *vf,
+	const struct vinfo_s *vinfo)
+{
+	if (video_is_meson_t6x_cpu() && dynamic_sideband_policy) {
+		u32 src_width = 0;
+		u32 src_height = 0;
+		u32 sync_duration_num = 60;
+		bool sideband_en = false;
+		struct vpp_frame_par_s *cur_frame_par = NULL;
+		static bool set_once;
+		static bool prev_sideband_en;
+
+		if (vf->type & VIDTYPE_COMPRESS) {
+			src_width = vf->compWidth;
+			src_height = vf->compHeight;
+		}
+		if (vinfo) {
+			if (vinfo->brr_duration)
+				sync_duration_num = vinfo->brr_duration * vinfo->sync_duration_den;
+			else
+				sync_duration_num = vinfo->sync_duration_num;
+		} else {
+			return;
+		}
+
+		cur_frame_par = layer->next_frame_par;
+		if (!cur_frame_par)
+			return;
+		//game && 4k2k120hz output && 4k afbc input && > 60hz, enable vpu sideband
+		//duration = 1600 60hz, duration = 800 120hz
+		if (((vf->flag & VFRAME_FLAG_GAME_MODE) ||
+			(vf->flag & VFRAME_FLAG_PC_MODE) ||
+			is_amdv_on()) &&
+			((vinfo->width >= 3840 && vinfo->height >= 2160 &&
+			(sync_duration_num /
+			vinfo->sync_duration_den >= 120)) &&
+			(src_width >= (3840 * 9 / 10) && src_height >= (2160 * 9 / 10)) &&
+			!cur_frame_par->nocomp))
+			sideband_en = true;
+
+		/* Only update sideband when state changes */
+		if (sideband_en != prev_sideband_en) {
+			set_vpu_sideband_enable(0, sideband_en);
+			set_vdin_write_sideband_enable(sideband_en);
+
+			if (debug_flag & DEBUG_FLAG_BASIC_INFO)
+				pr_info("update sideband %d->%d, set_once=%d\n",
+					prev_sideband_en,
+					sideband_en,
+					set_once);
+
+			prev_sideband_en = sideband_en;
+		}
+
+		//set_vpu_sideband_enable(0, sideband_en);
+		if (sideband_en && !set_once) {
+			set_vpu_sideband_block_device(1);
+			set_vpu_sideband_level_set(8, 5);
+			set_vdin_write_sideband_level(1, 0, 0);
+			//not suggest used limit cpu0 ots value for bandwidth issue
+			//set_bus_ots_by_value(0, 0x0c0b0c0b);
+			set_once = true;
+			if (debug_flag & DEBUG_FLAG_BASIC_INFO)
+				pr_info("update vpu0 read sideband level, set_once=%d\n", set_once);
+		}
+		if (!sideband_en)
+			set_once = false;
+			//recovery cpu ots value;
+			//set_bus_ots_by_value(0, ots_default_value);
+		if (debug_flag & DEBUG_FLAG_PRINT_FRAME_DETAIL)
+			pr_info("game/pc mode hit sideband=%d, vf->flag=0x%x, duration=%d, set_once=%d:num/den:%d, %d, src:%d,%d, nocomp=%d\n",
+				sideband_en,
+				vf->flag,
+				vf->duration, set_once,
+				sync_duration_num, vinfo->sync_duration_den, src_width, src_height,
+				cur_frame_par->nocomp);
+	}
+}
+#endif
+
 s32 layer_swap_frame(struct vframe_s *vf, struct video_layer_s *layer,
 		     bool force_toggle,
 		     const struct vinfo_s *vinfo, u32 swap_op_flag)
@@ -15765,7 +15960,7 @@ s32 layer_swap_frame(struct vframe_s *vf, struct video_layer_s *layer,
 		if (update_afd_param(layer_id, vf, vinfo, cur_crop_select) > 0)
 			layer->property_changed = true;
 	}
-
+	set_gamemode_policy(layer, vf, vinfo);
 	set_video_slice_policy(layer, vf);
 
 	if (layer->property_changed) {

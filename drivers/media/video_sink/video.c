@@ -662,6 +662,7 @@ int dither_mode;
 u64 isr_last_clock;
 u32 afbc_not_align_policy = 1;
 u32 crop_thresh_ratio = 50;
+u32 dynamic_sideband_policy;
 static u32 lcevc_alpha = 0x80;
 
 #ifdef CONFIG_PM
@@ -14535,6 +14536,33 @@ static ssize_t crop_thresh_ratio_store(const struct class *cla,
 	return count;
 }
 
+static ssize_t dynamic_sideband_policy_show(const struct class *cla,
+			       const struct class_attribute *attr,
+			       char *buf)
+{
+	return snprintf(buf, 40, "dynamic_sideband_policy:%d\n",
+		dynamic_sideband_policy);
+}
+
+static ssize_t dynamic_sideband_policy_store(const struct class *cla,
+				const struct class_attribute *attr,
+				const char *buf, size_t count)
+{
+	int res = 0;
+	int ret = 0;
+
+	ret = kstrtoint(buf, 0, &res);
+	if (ret)
+		return -EINVAL;
+
+	if (res != dynamic_sideband_policy) {
+		dynamic_sideband_policy = res;
+		vd_layer[0].property_changed = true;
+		vd_layer[1].property_changed = true;
+	}
+	return count;
+}
+
 static struct class_attribute amvideo_class_attrs[] = {
 	__ATTR(axis,
 	       0664,
@@ -15229,6 +15257,10 @@ static struct class_attribute amvideo_class_attrs[] = {
 		0664,
 		crop_thresh_ratio_show,
 		crop_thresh_ratio_store),
+	__ATTR(dynamic_sideband_policy,
+		0664,
+		dynamic_sideband_policy_show,
+		dynamic_sideband_policy_store),
 };
 
 static struct class_attribute amvideo_poll_class_attrs[] = {

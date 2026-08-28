@@ -553,6 +553,43 @@ void set_vpu_sideband_level_set(u32 sideband_up, u32 sideband_down)
 }
 EXPORT_SYMBOL(set_vpu_sideband_level_set);
 
+void set_vdin_write_sideband_enable(bool on)
+{
+	VPUPR("vdin set sideband on=%d,urg_ctrl=0x%x\n",
+		on, vpu_vcbus_read(VDIN_LFIFO_URG_CTRL));
+	//bit 15 vdin0 urgent ctrl enable
+	//bit 14 vdin0 uregnt write enable
+	//bit 13 vdin0 urgent status invert
+	//bit 12 vdin0 urgent initial value
+	//bit 11:6: vdin0 urgent fifo up, max=8, min=0
+	//bit 5:0:  vdin0 urgent fifo donw, max=8, min=0
+	//on: vdin0 write always sideband
+	if (on)
+		vpu_vcbus_setb(VDIN_LFIFO_URG_CTRL, 3, 14, 2);
+	else
+		vpu_vcbus_setb(VDIN_LFIFO_URG_CTRL, 0, 14, 2);
+}
+EXPORT_SYMBOL(set_vdin_write_sideband_enable);
+
+void set_vdin_write_sideband_level(u32 init_val, u32 up,  u32 down)
+{
+	VPUPR("VDIN_LFIFO_URG_CTRL=0x%x, init_val=%d up=%d, down=%d\n",
+		vpu_vcbus_read(VDIN_LFIFO_URG_CTRL),
+		init_val, up, down);
+
+	//bit 15 vdin0 urgent ctrl enable
+	//bit 14 vdin0 uregnt write enable
+	//bit 13 vdin0 urgent status invert
+	//bit 12 vdin0 urgent initial value
+	//bit 11:6: vdin0 urgent fifo up, max=8, min=0
+	//bit 5:0:  vdin0 urgent fifo donw, max=8, min=0
+	//on: vdin0 write always sideband
+	vpu_vcbus_setb(VDIN_LFIFO_URG_CTRL, init_val, 12, 1);
+	vpu_vcbus_setb(VDIN_LFIFO_URG_CTRL, up, 6, 6);
+	vpu_vcbus_setb(VDIN_LFIFO_URG_CTRL, down, 0, 6);
+}
+EXPORT_SYMBOL(set_vdin_write_sideband_level);
+
 ssize_t vpu_sideband_show(const struct class *class,
 			const struct class_attribute *attr, char *buf)
 {

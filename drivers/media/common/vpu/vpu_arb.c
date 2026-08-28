@@ -1680,6 +1680,7 @@ int init_arb_urgent_table(void)
 	return 0;
 }
 
+//vpu arb urgent set used aml_ddr interface
 void set_vpu_super_uregent_level(void)
 {
 	if (vpu_conf.data->chip_type == VPU_CHIP_T6X) {

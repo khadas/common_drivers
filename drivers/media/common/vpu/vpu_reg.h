@@ -551,6 +551,14 @@
 #define VPP_VD1_MATRIX_OFFSET0_1_A4  0x0189
 #define VPU_VOUT_DTH_DATA_A4         0x0403
 
+#define VDIN_LFIFO_URG_CTRL                        (0x121e)
+//bit 15 vdin0 urgent ctrl enable
+//bit 14 vdin0 uregnt write enable
+//bit 13 vdin0 urgent status invert
+//bit 12 vdin0 urgent initial value
+//bit 11:6: vdin0 urgent fifo up, max=8, min=0
+//bit 5:0:	vdin0 urgent fifo donw, max=8, min=0
+
 int vpu_ioremap(struct platform_device *pdev, int *reg_map_table);
 
 unsigned int vpu_clk_read(unsigned int _reg);

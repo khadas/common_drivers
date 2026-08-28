@@ -41,6 +41,9 @@
 #include <linux/amlogic/media/amvecm/amvecm.h>
 #endif
 #endif
+#ifdef CONFIG_AMLOGIC_VPU
+#include <linux/amlogic/media/vpu/vpu.h>
+#endif
 #include "video_receiver.h"
 
 /* #define ENABLE_DV */
@@ -425,6 +428,12 @@ static void common_vf_unreg_provider(struct video_recv_s *ins)
 		schedule();
 	}
 	switch_from_lcevc_to_nonlcevc(true);
+#ifndef CONFIG_AMLOGIC_ZAPPER_CUT
+	if (video_is_meson_t6x_cpu() && dynamic_sideband_policy) {
+		set_vpu_sideband_enable(0, 0);
+		set_vdin_write_sideband_enable(false);
+	}
+#endif
 #ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT_DOLBYVISION
 	amdv_mem_alloc_control(module_dpss, 0);
 #endif

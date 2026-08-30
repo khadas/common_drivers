@@ -1513,12 +1513,14 @@ static int mua_get_mesondisplay_data(struct dma_buf *dmabuf, int *tunnel_id)
 	return 0;
 }
 
-static int mua_get_meta_data(struct dma_buf *dmabuf, int fd, ulong arg)
+static int mua_get_meta_data(struct dma_buf *dmabuf, struct uvm_meta_data *meta)
 {
 	struct vframe_s *vf;
-	struct uvm_meta_data meta;
 
 	if (IS_ERR_OR_NULL(dmabuf) || !dmabuf_is_uvm(dmabuf))
+		return -EINVAL;
+
+	if (!meta)
 		return -EINVAL;
 
 	vf = dmabuf_get_vframe(dmabuf);
@@ -1532,18 +1534,14 @@ static int mua_get_meta_data(struct dma_buf *dmabuf, int fd, ulong arg)
 		goto put_vframe;
 	}
 
-	meta.fd = fd;
-	meta.type = vf->type;
-	meta.size = vf->meta_data_size;
+	meta->type = vf->type;
+	meta->size = vf->meta_data_size;
 	if (!vf->meta_data_buf) {
 		MUA_PRINTK(MUA_ERROR, "vf->meta_data_buf is NULL\n");
 		goto put_vframe;
 	}
-	memcpy(meta.data, vf->meta_data_buf, vf->meta_data_size);
+	memcpy(meta->data, vf->meta_data_buf, vf->meta_data_size);
 	dmabuf_put_vframe(dmabuf);
-
-	if (copy_to_user((void __user *)arg, &meta, sizeof(meta)))
-		return -EFAULT;
 
 	return 0;
 
@@ -1645,10 +1643,36 @@ void uvm_unregister_gpu_avbc_callback(void)
 EXPORT_SYMBOL_GPL(uvm_unregister_gpu_avbc_callback);
 #endif
 
+static long mua_ioctl_inner(struct file *file, unsigned int cmd,
+			    unsigned long arg, union uvm_ioctl_arg *data);
+
 static long mua_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 {
+	union uvm_ioctl_arg *data;
+	long ret;
+
+	if (_IOC_SIZE(cmd) > sizeof(*data))
+		return -EINVAL;
+
+	data = kzalloc(sizeof(*data), GFP_KERNEL);
+	if (!data)
+		return -ENOMEM;
+
+	if (copy_from_user(data, (void __user *)arg, _IOC_SIZE(cmd))) {
+		kfree(data);
+		return -EFAULT;
+	}
+
+	ret = mua_ioctl_inner(file, cmd, arg, data);
+	kfree(data);
+
+	return ret;
+}
+
+static long mua_ioctl_inner(struct file *file, unsigned int cmd,
+			    unsigned long arg, union uvm_ioctl_arg *data)
+{
 	struct mua_device *md;
-	union uvm_ioctl_arg data;
 	struct dma_buf *dmabuf = NULL;
 	int pid;
 	int ret = 0;
@@ -1662,42 +1686,39 @@ static long mua_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	if (!md)
 		return -EINVAL;
 
-	if (_IOC_SIZE(cmd) > sizeof(data))
+	if (!data)
 		return -EINVAL;
-
-	if (copy_from_user(&data, (void __user *)arg, _IOC_SIZE(cmd)))
-		return -EFAULT;
 
 	switch (cmd) {
 	case UVM_IOC_ATTACH:
-		fd = data.hook_data.shared_fd;
+		fd = data->hook_data.shared_fd;
 		if (!mua_is_valid_dmabuf(fd))
 			return -EINVAL;
 
 		MUA_PRINTK(MUA_INFO, "mua_ioctl_attach: shared_fd=%d, mode_type=%d\n",
-			fd, data.hook_data.mode_type);
+			fd, data->hook_data.mode_type);
 		dmabuf = dma_buf_get(fd);
 		ret = mua_attach(dmabuf, fd,
-				 data.hook_data.mode_type,
-				 data.hook_data.data_buf);
+				 data->hook_data.mode_type,
+				 data->hook_data.data_buf);
 		dma_buf_put(dmabuf);
 		if (ret < 0) {
 			MUA_PRINTK(MUA_INFO, "mua_attach fail\n");
 			return -EINVAL;
 		}
 
-		if (copy_to_user((void __user *)arg, &data, _IOC_SIZE(cmd)))
+		if (copy_to_user((void __user *)arg, data, _IOC_SIZE(cmd)))
 			return -EFAULT;
 		break;
 	case UVM_IOC_DETACH:
-		fd = data.hook_data.shared_fd;
+		fd = data->hook_data.shared_fd;
 		if (!mua_is_valid_dmabuf(fd))
 			return -EINVAL;
 
 		MUA_PRINTK(MUA_INFO, "mua_ioctl_detach: shared_fd=%d, mode_type=%d\n",
-			fd, data.hook_data.mode_type);
+			fd, data->hook_data.mode_type);
 		dmabuf = dma_buf_get(fd);
-		ret = mua_detach(dmabuf, data.hook_data.mode_type);
+		ret = mua_detach(dmabuf, data->hook_data.mode_type);
 		dma_buf_put(dmabuf);
 		if (ret < 0) {
 			MUA_PRINTK(MUA_INFO, "mua_detach fail\n");
@@ -1705,32 +1726,32 @@ static long mua_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		}
 		break;
 	case UVM_IOC_GET_INFO:
-		fd = data.hook_data.shared_fd;
+		fd = data->hook_data.shared_fd;
 		if (!mua_is_valid_dmabuf(fd))
 			return -EINVAL;
 
 		dmabuf = dma_buf_get(fd);
 		ret = meson_uvm_getinfo(dmabuf,
-					data.hook_data.mode_type,
-					data.hook_data.data_buf);
+					data->hook_data.mode_type,
+					data->hook_data.data_buf);
 		dma_buf_put(dmabuf);
 		if (ret < 0) {
 			MUA_PRINTK(MUA_INFO, "meson_uvm_getinfo fail\n");
 			return -EINVAL;
 		}
 
-		if (copy_to_user((void __user *)arg, &data, _IOC_SIZE(cmd)))
+		if (copy_to_user((void __user *)arg, data, _IOC_SIZE(cmd)))
 			return -EFAULT;
 		break;
 	case UVM_IOC_SET_INFO:
-		fd = data.hook_data.shared_fd;
+		fd = data->hook_data.shared_fd;
 		if (!mua_is_valid_dmabuf(fd))
 			return -EINVAL;
 
 		dmabuf = dma_buf_get(fd);
 		ret = meson_uvm_setinfo(dmabuf,
-					data.hook_data.mode_type,
-					data.hook_data.data_buf);
+					data->hook_data.mode_type,
+					data->hook_data.data_buf);
 		dma_buf_put(dmabuf);
 		if (ret < 0) {
 			MUA_PRINTK(MUA_INFO, "meson_uvm_setinfo fail\n");
@@ -1739,30 +1760,30 @@ static long mua_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		break;
 	case UVM_IOC_ALLOC:
 		MUA_PRINTK(MUA_INFO, "mua_ioctl_alloc: original buf size:%d width:%d height:%d\n",
-			data.alloc_data.size, data.alloc_data.width, data.alloc_data.height);
+			data->alloc_data.size, data->alloc_data.width, data->alloc_data.height);
 
 		MUA_PRINTK(MUA_INFO, "scaled_buf_size:%d align=%d flags=%d\n",
-			data.alloc_data.scaled_buf_size,
-			data.alloc_data.align, data.alloc_data.flags);
+			data->alloc_data.scaled_buf_size,
+			data->alloc_data.align, data->alloc_data.flags);
 
-		data.alloc_data.size = PAGE_ALIGN(data.alloc_data.size);
-		data.alloc_data.scaled_buf_size =
-				PAGE_ALIGN(data.alloc_data.scaled_buf_size);
-		if (data.alloc_data.scalar > 1 ||
-		    (data.alloc_data.flags & MUA_SIZE_SKIP))
-			alloc_buf_size = data.alloc_data.scaled_buf_size;
+		data->alloc_data.size = PAGE_ALIGN(data->alloc_data.size);
+		data->alloc_data.scaled_buf_size =
+				PAGE_ALIGN(data->alloc_data.scaled_buf_size);
+		if (data->alloc_data.scalar > 1 ||
+		    (data->alloc_data.flags & MUA_SIZE_SKIP))
+			alloc_buf_size = data->alloc_data.scaled_buf_size;
 		else
-			alloc_buf_size = data.alloc_data.size;
+			alloc_buf_size = data->alloc_data.size;
 		MUA_PRINTK(MUA_INFO, "buf_scalar=%d scaled_buf_size=%d\n",
-			data.alloc_data.scalar, data.alloc_data.scaled_buf_size);
+			data->alloc_data.scalar, data->alloc_data.scaled_buf_size);
 
-		if (data.alloc_data.flags & MUA_SIZE_SKIP) {
-			align_size = data.alloc_data.size;
+		if (data->alloc_data.flags & MUA_SIZE_SKIP) {
+			align_size = data->alloc_data.size;
 		} else {
 			/* fake size shouldn't be used */
-			align_size = mua_calc_real_dmabuf_size(data.alloc_data.align,
-					data.alloc_data.byte_stride,
-					data.alloc_data.height);
+			align_size = mua_calc_real_dmabuf_size(data->alloc_data.align,
+					data->alloc_data.byte_stride,
+					data->alloc_data.height);
 			/* dmabuf->size will do page align when alloc by ion or dmaheap,
 			 * so we need align it before check with pre_size
 			 */
@@ -1771,18 +1792,18 @@ static long mua_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 
 		sync_size = alloc_buf_size;
 
-		if (!((data.alloc_data.flags & BIT(UVM_SKIP_REALLOC)) ||
-		    (data.alloc_data.flags & BIT(UVM_SECURE_ALLOC))) &&
+		if (!((data->alloc_data.flags & BIT(UVM_SKIP_REALLOC)) ||
+		    (data->alloc_data.flags & BIT(UVM_SECURE_ALLOC))) &&
 		    align_size > alloc_buf_size) {
 			sync_size = align_size;
 		}
 #if IS_ENABLED(CONFIG_AMLOGIC_GPU_AVBC)
 		bool need_sync = true;
 
-		if ((data.alloc_data.flags & BIT(UVM_SKIP_REALLOC)) &&
+		if ((data->alloc_data.flags & BIT(UVM_SKIP_REALLOC)) &&
 		    !(enable_dos_avbc & ENABLE_DOS_AVBC_SKIP_REALLOC))
 			need_sync = false;
-		if ((data.alloc_data.flags & BIT(UVM_SECURE_ALLOC)) &&
+		if ((data->alloc_data.flags & BIT(UVM_SECURE_ALLOC)) &&
 		    !(enable_dos_avbc & ENABLE_DOS_AVBC_SECURE))
 			need_sync = false;
 		if (enable_dos_avbc && gpu_avbc_get_ops_ptr && need_sync &&
@@ -1795,14 +1816,14 @@ static long mua_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			align_size, sync_size, alloc_buf_size);
 
 		dmabuf = uvm_alloc_dmabuf(sync_size,
-					  data.alloc_data.align,
-					  data.alloc_data.flags);
+					  data->alloc_data.align,
+					  data->alloc_data.flags);
 		if (IS_ERR_OR_NULL(dmabuf)) {
 			MUA_PRINTK(MUA_ERROR, "uvm_alloc_dmabuf fail\n");
 			return -ENOMEM;
 		}
 
-		ret = mua_handle_alloc(dmabuf, &data.alloc_data, alloc_buf_size);
+		ret = mua_handle_alloc(dmabuf, &data->alloc_data, alloc_buf_size);
 		if (ret < 0) {
 			MUA_PRINTK(MUA_ERROR, "mua_handle_alloc fail\n");
 			dma_buf_put(dmabuf);
@@ -1815,24 +1836,24 @@ static long mua_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			return -ENOMEM;
 		}
 
-		data.alloc_data.fd = fd;
-		if (copy_to_user((void __user *)arg, &data, _IOC_SIZE(cmd)))
+		data->alloc_data.fd = fd;
+		if (copy_to_user((void __user *)arg, data, _IOC_SIZE(cmd)))
 			return -EFAULT;
 		break;
 	case UVM_IOC_SET_PID:
-		pid = data.pid_data.pid;
+		pid = data->pid_data.pid;
 		if (pid < 0)
 			return -ENOMEM;
 
 		md->pid = pid;
 		break;
 	case UVM_IOC_SET_FD:
-		fd = data.fd_data.fd;
+		fd = data->fd_data.fd;
 		if (!mua_is_valid_dmabuf(fd))
 			return -EINVAL;
 
 		dmabuf = dma_buf_get(fd);
-		ret = mua_set_commit_display(dmabuf, data.fd_data.data);
+		ret = mua_set_commit_display(dmabuf, data->fd_data.data);
 		dma_buf_put(dmabuf);
 		if (ret < 0) {
 			MUA_PRINTK(MUA_INFO, "mua_set_commit_display fail\n");
@@ -1840,12 +1861,12 @@ static long mua_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		}
 		break;
 	case UVM_IOC_SET_USAGE:
-		fd = data.usage_data.fd;
+		fd = data->usage_data.fd;
 		if (!mua_is_valid_dmabuf(fd))
 			return -EINVAL;
 
 		dmabuf = dma_buf_get(fd);
-		usage = data.usage_data.uvm_data_usage;
+		usage = data->usage_data.uvm_data_usage;
 		ret = meson_uvm_set_usage(dmabuf, usage);
 		dma_buf_put(dmabuf);
 		if (ret < 0) {
@@ -1854,7 +1875,7 @@ static long mua_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		}
 		break;
 	case UVM_IOC_GET_USAGE:
-		fd = data.usage_data.fd;
+		fd = data->usage_data.fd;
 		if (!mua_is_valid_dmabuf(fd))
 			return -EINVAL;
 
@@ -1866,55 +1887,58 @@ static long mua_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			return -EINVAL;
 		}
 
-		data.usage_data.uvm_data_usage = usage;
-		if (copy_to_user((void __user *)arg, &data, _IOC_SIZE(cmd)))
+		data->usage_data.uvm_data_usage = usage;
+		if (copy_to_user((void __user *)arg, data, _IOC_SIZE(cmd)))
 			return -EFAULT;
 		break;
 	case UVM_IOC_GET_METADATA:
-		fd = data.meta_data.fd;
+		fd = data->meta_data.fd;
 		if (!mua_is_valid_dmabuf(fd))
 			return -EINVAL;
 
 		dmabuf = dma_buf_get(fd);
-		ret = mua_get_meta_data(dmabuf, fd, arg);
+		ret = mua_get_meta_data(dmabuf, &data->meta_data);
 		dma_buf_put(dmabuf);
 		if (ret < 0) {
 			MUA_PRINTK(MUA_INFO, "get meta data fail\n");
 			return -EINVAL;
 		}
+		if (copy_to_user((void __user *)arg, &data->meta_data,
+				 sizeof(data->meta_data)))
+			return -EFAULT;
 		break;
 	case UVM_IOC_GET_VIDEO_INFO:
-		fd = data.fd_info.fd;
+		fd = data->fd_info.fd;
 		if (!mua_is_valid_dmabuf(fd))
 			return -EINVAL;
 
-		ret = AMLOGIC_GET_UVM_video_info(fd, &data.fd_info);
+		ret = AMLOGIC_GET_UVM_video_info(fd, &data->fd_info);
 		if (ret < 0) {
 			MUA_PRINTK(MUA_INFO, "get video info fail\n");
 			return ret;
 		}
 		MUA_PRINTK(MUA_DBG,
 			"get video info fd:%d, type:%x, timestamp:%lld, buffer size:%ux%u, priority:%u\n",
-			fd, data.fd_info.type, data.fd_info.timestamp,
-			data.fd_info.buf_width, data.fd_info.buf_height, data.fd_info.priority);
+			fd, data->fd_info.type, data->fd_info.timestamp,
+			data->fd_info.buf_width, data->fd_info.buf_height, data->fd_info.priority);
 
-		if (copy_to_user((void __user *)arg, &data, _IOC_SIZE(cmd)))
+		if (copy_to_user((void __user *)arg, data, _IOC_SIZE(cmd)))
 			return -EFAULT;
 		break;
 	case UVM_IOC_SET_DECODER_PARA:
-		ret = mua_set_decoder_para(&data.decode_para);
+		ret = mua_set_decoder_para(&data->decode_para);
 		break;
 	case UVM_IOC_GET_DECODER_PARA:
-		ret = mua_get_decoder_para(&data.decode_para);
-		if (copy_to_user((void __user *)arg, &data, _IOC_SIZE(cmd)))
+		ret = mua_get_decoder_para(&data->decode_para);
+		if (copy_to_user((void __user *)arg, data, _IOC_SIZE(cmd)))
 			return -EFAULT;
 		break;
 	case UVM_IOC_SET_MESONDISPLAY_DATA:
-		fd = data.mesondisplay_data.fd;
+		fd = data->mesondisplay_data.fd;
 		if (!mua_is_valid_dmabuf(fd))
 			return -EINVAL;
 		dmabuf = dma_buf_get(fd);
-		ret = mua_set_mesondisplay_data(dmabuf, data.mesondisplay_data.tunnel_id);
+		ret = mua_set_mesondisplay_data(dmabuf, data->mesondisplay_data.tunnel_id);
 		dma_buf_put(dmabuf);
 		if (ret < 0) {
 			MUA_PRINTK(MUA_INFO, "mesondisplay data set fail\n");
@@ -1922,17 +1946,17 @@ static long mua_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		}
 		break;
 	case UVM_IOC_GET_MESONDISPLAY_DATA:
-		fd = data.mesondisplay_data.fd;
+		fd = data->mesondisplay_data.fd;
 		if (!mua_is_valid_dmabuf(fd))
 			return -EINVAL;
 		dmabuf = dma_buf_get(fd);
-		ret = mua_get_mesondisplay_data(dmabuf, &data.mesondisplay_data.tunnel_id);
+		ret = mua_get_mesondisplay_data(dmabuf, &data->mesondisplay_data.tunnel_id);
 		dma_buf_put(dmabuf);
 		if (ret < 0) {
 			MUA_PRINTK(MUA_INFO, "mesondisplay data get fail\n");
 			return -EINVAL;
 		}
-		if (copy_to_user((void __user *)arg, &data, _IOC_SIZE(cmd)))
+		if (copy_to_user((void __user *)arg, data, _IOC_SIZE(cmd)))
 			return -EFAULT;
 		break;
 	default:

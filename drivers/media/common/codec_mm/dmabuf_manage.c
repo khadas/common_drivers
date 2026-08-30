@@ -72,6 +72,15 @@ static u32 secure_scaling_factor_denominator = DEFAULT_SECURE_SCALING_FACTOR_DEN
 
 #if IS_ENABLED(CONFIG_AMLOGIC_OPTEE)
 #define DMABUF_MANAGE_BLOCK_MIN_SIZE_KB          (256 * 1024)
+/*
+ * Sanitize user-controlled metadata size / item count (Coverity
+ * TAINTED_SCALAR): whole metadata blob and item count must be bounded.
+ */
+#define DMA_BUF_METADATA_MAX_SIZE               (SZ_1M)
+#define DMA_BUF_METADATA_MAX_ITEMS \
+	((DMA_BUF_METADATA_MAX_SIZE - \
+	sizeof(struct dmabuf_videodec_metadata)) / \
+	sizeof(struct dmabuf_videodec_item_metadata))
 #define DEFAULT_SECURE_BUFFER_NUM_OF_CHANNEL      8
 
 #define TA_SECMEM_CMD_GET_NO_HEAD_SUPPORT         2
@@ -886,6 +895,38 @@ error_copy:
 	return res;
 }
 
+static int dmabuf_manage_validate_metadata(const struct dmabuf_videodec_metadata *metadata,
+	u32 size)
+{
+	const struct dmabuf_videodec_item_metadata *item;
+	u32 offset;
+	u32 i;
+
+	if (!metadata || size < sizeof(*metadata))
+		return -EINVAL;
+
+	if (metadata->meta_item_count > DMA_BUF_METADATA_MAX_ITEMS)
+		return -EINVAL;
+
+	offset = sizeof(*metadata);
+	item = metadata->data;
+
+	for (i = 0; i < metadata->meta_item_count; i++) {
+		if (size < offset + sizeof(*item))
+			return -EINVAL;
+		if (size - offset < item->data_len)
+			return -EINVAL;
+		offset += sizeof(*item) + item->data_len;
+		item = (const struct dmabuf_videodec_item_metadata *)
+			((const u8 *)item + sizeof(*item) + item->data_len);
+	}
+
+	if (offset > size)
+		return -EINVAL;
+
+	return 0;
+}
+
 static int dmabuf_manage_export_es_data(struct dmabuf_videodec_es_data *vdecdata)
 {
 	struct dmabuf_videodec_es_data tmp_es_data;
@@ -1031,6 +1072,100 @@ error_alloc_object:
 	kfree(block->priv);
 	kfree(block);
 error_copy:
+	return res;
+}
+
+static long dmabuf_manage_extend_export_metadata_dmabuf(unsigned long args)
+{
+	long res = -EFAULT;
+	struct dmabuf_manage_extend_metadata_buffer hdr;
+	struct dmabuf_videodec_metadata *metadata = NULL;
+	struct dmabuf_manage_block *block = NULL;
+	struct dma_buf *dbuf = NULL;
+	u32 metadata_size;
+	int fd = -1;
+	int fd_flags = O_RDWR | O_CLOEXEC;
+
+	if (copy_from_user((void *)&hdr, (void __user *)args, sizeof(hdr)))
+		return -EFAULT;
+
+	if (hdr.type != DMA_BUF_TYPE_VIDEODEC_DYNAMIC_ES)
+		return -EINVAL;
+
+	metadata_size = hdr.metadata_size;
+	if (metadata_size < sizeof(*metadata) ||
+	    metadata_size > DMA_BUF_METADATA_MAX_SIZE)
+		return -EINVAL;
+
+	metadata = kzalloc(metadata_size, GFP_KERNEL);
+	if (!metadata)
+		return -ENOMEM;
+
+	{
+		void __user *metadata_user;
+		size_t off;
+
+		off = offsetof(struct dmabuf_manage_extend_metadata_buffer,
+			metadata);
+		metadata_user = (void __user *)(args + off);
+
+		if (copy_from_user((void *)metadata, metadata_user,
+				metadata_size)) {
+			res = -EFAULT;
+			goto free_metadata;
+		}
+	}
+
+	if (metadata->data_type != DMA_BUF_VIDEODEC_METADATA) {
+		res = -EINVAL;
+		goto free_metadata;
+	}
+
+	res = dmabuf_manage_validate_metadata(metadata, metadata_size);
+	if (res)
+		goto free_metadata;
+
+	block = kzalloc(sizeof(*block), GFP_KERNEL);
+	if (!block) {
+		res = -ENOMEM;
+		goto free_metadata;
+	}
+
+	block->extend = 1;
+	block->extend_paddr = hdr.paddr;
+	block->extend_size = PAGE_ALIGN(hdr.size);
+	block->extend_handle = hdr.handle;
+	block->type = DMA_BUF_TYPE_VIDEODEC_DYNAMIC_ES;
+	block->priv = metadata;
+
+	dbuf = get_dmabuf(block, fd_flags);
+	if (!dbuf) {
+		res = -EFAULT;
+		goto free_block;
+	}
+
+	fd = dma_buf_fd(dbuf, fd_flags);
+	if (fd < 0) {
+		res = fd;
+		goto put_dbuf;
+	}
+
+	hdr.fd = fd;
+	hdr.reserved = 0;
+	if (copy_to_user((void __user *)args, &hdr, sizeof(hdr))) {
+		res = -EFAULT;
+		goto put_dbuf;
+	}
+
+	return fd;
+
+put_dbuf:
+	dma_buf_put(dbuf);
+	return res;
+free_block:
+	kfree(block);
+free_metadata:
+	kfree(metadata);
 	return res;
 }
 
@@ -1405,6 +1540,27 @@ error:
 	return buf;
 }
 EXPORT_SYMBOL(dmabuf_manage_get_info);
+
+struct dmabuf_videodec_metadata *
+dmabuf_manage_get_videodec_metadata(struct dma_buf *dbuf)
+{
+	struct dmabuf_videodec_metadata *metadata = NULL;
+	struct dmabuf_manage_block *block;
+
+	if (!dbuf || !dbuf->priv || dbuf->ops != &dmabuf_manage_ops)
+		return NULL;
+
+	block = (struct dmabuf_manage_block *)dbuf->priv;
+	if (block->type != DMA_BUF_TYPE_VIDEODEC_DYNAMIC_ES)
+		return NULL;
+
+	metadata = (struct dmabuf_videodec_metadata *)block->priv;
+	if (!metadata || metadata->data_type != DMA_BUF_VIDEODEC_METADATA)
+		return NULL;
+
+	return metadata;
+}
+EXPORT_SYMBOL(dmabuf_manage_get_videodec_metadata);
 
 static struct secure_pool_info *dmabuf_manage_get_secure_vdec_pool(u32 id_high,
 	u32 id_low)
@@ -2942,6 +3098,9 @@ static long dmabuf_manage_ioctl(struct file *filep, unsigned int cmd,
 		break;
 	case DMABUF_MANAGE_EXTEND_ALLOCDMABUF:
 		ret = dmabuf_manage_extend_alloc_dmabuf(args);
+		break;
+	case DMABUF_MANAGE_EXTEND_EXPORT_METADATA_DMABUF:
+		ret = dmabuf_manage_extend_export_metadata_dmabuf(args);
 		break;
 	default:
 		break;

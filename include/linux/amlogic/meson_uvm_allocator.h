@@ -35,7 +35,7 @@
 /* don't calc uvm size, use size sync form gralloc directly */
 #define MUA_SIZE_SKIP        BIT(UVM_SIZE_SKIP)
 #define ION_FLAG_PROTECTED   BIT(31)
-#define META_DATA_SIZE       (512)
+#define META_DATA_SIZE       (4 * 1024)
 
 struct mua_device;
 struct mua_buffer;

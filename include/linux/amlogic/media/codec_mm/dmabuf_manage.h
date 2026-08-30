@@ -9,7 +9,7 @@
 #include <linux/ioctl.h>
 #include <linux/types.h>
 
-#define AML_DMA_BUF_MANAGER_VERSION  2
+#define AML_DMA_BUF_MANAGER_VERSION  3
 #define VIDEODEC_DATA_MAX_LEN 256
 #define DMA_BUF_MANAGER_MAX_BUFFER_LEN 320
 
@@ -20,6 +20,7 @@ enum dmabuf_manage_type {
 	DMA_BUF_TYPE_DMABUF,
 	DMA_BUF_TYPE_VIDEODEC_ES,
 	DMA_BUF_TYPE_SECURE_VDEC,
+	DMA_BUF_TYPE_VIDEODEC_DYNAMIC_ES,
 	DMA_BUF_TYPE_MAX
 };
 
@@ -55,13 +56,44 @@ struct secmem_extend_block {
 enum dmabuf_manage_videodec_type {
 	DMA_BUF_VIDEODEC_HDR10PLUS = 1,
 	DMA_BUF_VIDEODEC_DYNAMICASPECT = 2,
-	DMA_BUF_VIDEODEC_COMBINE = 10 //for example: hdr10+ & hdmeta mixed.
+	DMA_BUF_VIDEODEC_COMBINE = 10, //for example: hdr10+ & hdmeta mixed.
+	DMA_BUF_VIDEODEC_METADATA = 100
 };
 
 struct dmabuf_videodec_es_data {
 	__u32 data_type;
 	__u8  data[VIDEODEC_DATA_MAX_LEN];
 	__u32 data_len;
+};
+
+/*
+ * Dynamic multi-metadata support (added in version 3).
+ * Backward compatible: old dmabuf_videodec_es_data remains unchanged.
+ */
+struct dmabuf_videodec_item_metadata {
+	__u32 data_type;
+	__u32 data_len;
+	__u8  data[];
+};
+
+struct dmabuf_videodec_metadata {
+	__u32 data_type; /* DMA_BUF_VIDEODEC_METADATA */
+	__u8  padding[VIDEODEC_DATA_MAX_LEN];
+	__u32 meta_item_count;
+	struct dmabuf_videodec_item_metadata data[];
+};
+
+struct dmabuf_manage_extend_metadata_buffer {
+	__u64 type;          /* DMA_BUF_TYPE_VIDEODEC_DYNAMIC_ES */
+	__u64 fd;            /* out */
+	__u64 paddr;
+	__u64 size;
+	__u64 handle;
+	__u64 flags;
+	__u64 extend;
+	__u32 metadata_size; /* in: bytes of whole metadata (header + items) */
+	__u32 reserved;
+	struct dmabuf_videodec_metadata metadata;
 };
 
 struct dmabuf_manage_buffer {
@@ -171,9 +203,23 @@ int dmabuf_manage_vp9_probe_metadata(phys_addr_t phy, u32 size,
 #define DMABUF_MANAGE_EXTEND_ALLOCDMABUF \
 	_IOWR(DMABUF_MANAGE_IOC_MAGIC, 204, struct dmabuf_manage_extend_buffer)
 
+#define DMABUF_MANAGE_EXTEND_EXPORT_METADATA_DMABUF \
+	_IOWR(DMABUF_MANAGE_IOC_MAGIC, 205, \
+		struct dmabuf_manage_extend_metadata_buffer)
+
+#define DMABUF_MANAGE_METADATA_SUPPORTED	1
+
 #define DMABUF_MANAGE_V_VERSION                _IOWR(DMABUF_MANAGE_IOC_MAGIC, 1000, int)
 #define DMABUF_MANAGE_V_EXPORT_DMABUF          _IOWR(DMABUF_MANAGE_IOC_MAGIC, 1001, int)
 #define DMABUF_MANAGE_V_GET_DMABUFINFO         _IOWR(DMABUF_MANAGE_IOC_MAGIC, 1002, int)
 #define DMABUF_MANAGE_V_ALLOCDMABUF            _IOWR(DMABUF_MANAGE_IOC_MAGIC, 1004, int)
+
+struct dma_buf;
+/*
+ * Caller must hold a reference to @dbuf. Returned pointer is valid only
+ * while @dbuf remains alive and its reference is held.
+ */
+struct dmabuf_videodec_metadata *
+dmabuf_manage_get_videodec_metadata(struct dma_buf *dbuf);
 
 #endif /* _LINUX_DMABUF_MANAGE_H_ */

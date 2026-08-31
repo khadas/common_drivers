@@ -5014,7 +5014,7 @@ int dpss_frc_get_video_latency(void)
 	else
 		is_mc_link = 0;
 
-	if (frc_top->memc_enable != 1) {
+	if (frc_top->memc_enable != 1 || !state_st->dpss_reg) {
 		delay_time = 0;
 		// dbg_f2("delay_time=0, memc_enable:%d", frc_top->memc_enable);
 	} else if (is_mc_link) {

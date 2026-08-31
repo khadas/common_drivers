@@ -453,7 +453,9 @@ static void videoq_hdmi_video_sync_2(struct video_queue_dev *dev,
 #endif
 #ifdef CONFIG_AMLOGIC_MEDIA_DPSS
 	if ((is_meson_t6w_cpu() || is_meson_t6x_cpu()) &&
-		(vf->duration > 0 && vf->duration <= 582)) {
+		((vf->duration > 0 && vf->duration <= 582) ||
+		(vf_width > 3840 || vf_height > 2160))) {
+		vq_print(dev->inst, P_AVSYNC, "frc bypass.\n");
 		frc_delay = 0;
 	} else {
 		frc_delay = dpss_frc_get_video_latency();
@@ -465,10 +467,13 @@ static void videoq_hdmi_video_sync_2(struct video_queue_dev *dev,
 	diff = actual_delay - audio_need_delay * 1000;
 
 	vq_print(dev->inst, P_AVSYNC,
-		"audio_need=%lld,vframe_delay=%lld, actual_delay=%lld,diff=%lld, jit=%d\n",
-		audio_need_delay, vframe_delay,
-		actual_delay, diff,
-		jiffies_to_usecs(1));
+		"audio_set=%lld,vf_delay=%lld,real_delay=%lld,diff=%lld,jit=%u,frc_delay=%lld.\n",
+		audio_need_delay,
+		vframe_delay,
+		actual_delay,
+		diff,
+		jiffies_to_usecs(1),
+		frc_delay);
 
 	if (dev->frame_num > 20 && (vf->type & VIDTYPE_INTERLACE))
 		drop_margin = jiffies_to_usecs(1);
@@ -478,16 +483,12 @@ static void videoq_hdmi_video_sync_2(struct video_queue_dev *dev,
 		need_drop = div_u64(diff + vdin_vsync / 2, vdin_vsync);
 		if (need_drop > 0)
 			dev->sync_need_drop = true;
-		vq_print(dev->inst, P_AVSYNC, "drop=%d,delay=%lld,actual=%lld,need=%lld,mg=%d\n",
-			need_drop, vframe_delay,
-			actual_delay, audio_need_delay, drop_margin);
+		vq_print(dev->inst, P_AVSYNC, "need drop %d frame, drop_margin=%d\n",
+			need_drop, drop_margin);
 		dev->sync_need_drop_count = need_drop;
 	} else if (diff + vdin_vsync * 1000 / 2 < 0) {
-		vq_print(dev->inst, P_SYNC, "delay: audio need =%lld, delay=%lld\n",
-			audio_need_delay, vframe_delay);
+		vq_print(dev->inst, P_SYNC, "need delay.\n");
 		dev->sync_need_delay = true;
-		vq_print(dev->inst, P_AVSYNC, "need delay=%lld,actual=%lld,need=%lld\n",
-			vframe_delay, actual_delay, audio_need_delay);
 	}
 }
 

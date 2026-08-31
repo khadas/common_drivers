@@ -4526,10 +4526,8 @@ void hdmi_in_delay_maxmin_new(struct vframe_s *vf)
 	if (vf->duration != 0)
 		ret_hz = (96000 + vf->duration / 2) / vf->duration;
 
-	if (ret_hz >= 25)
-		ext_delay = VLOCL_DELAY * 1000;
-	else
-		ext_delay = vpp_vsync;
+	/*vlock need vpp vsync 40%*/
+	ext_delay = div64_u64(vpp_vsync * 40, 100);
 
 	/*pre: vdin keep 1, di keep 1/2(p:1; I:2, one process), total 2/3
 	 *I frame di will keep two, P frame keep one,
@@ -4661,10 +4659,14 @@ static void hdmi_in_delay_maxmin_new1(struct tvin_to_vpp_info_s *tvin_info)
 
 	vdin_vsync = div64_u64(1000 * 1000, tvin_info->fps);
 
-	if (tvin_info->fps == 50 || tvin_info->fps == 25)
-		vpp_vsync = div64_u64(1000 * 1000, 50);
-	else
-		vpp_vsync = div64_u64(1000 * 1000, 60);
+	if (vsync_pts_inc_scale_base) {
+		vpp_vsync = div64_u64(1000 * 1000, vsync_pts_inc_scale_base);
+	} else {
+		if (tvin_info->fps == 50 || tvin_info->fps == 25)
+			vpp_vsync = div64_u64(1000 * 1000, 50);
+		else
+			vpp_vsync = div64_u64(1000 * 1000, 60);
+	}
 
 #ifdef CONFIG_AMLOGIC_MEDIA_FRC
 	memc_delay = frc_get_video_latency();
@@ -4673,10 +4675,8 @@ static void hdmi_in_delay_maxmin_new1(struct tvin_to_vpp_info_s *tvin_info)
 	memc_delay += dpss_frc_get_video_latency();
 #endif
 
-	if (tvin_info->fps >= 25)
-		ext_delay = VLOCL_DELAY * 1000;
-	else
-		ext_delay = vpp_vsync;
+	/*vlock need vpp vsync 40%*/
+	ext_delay = div64_u64(vpp_vsync * 40, 100);
 
 	/*pre: vdin keep 1, di keep 1/2(p:1; I:2, one process), total 2/3
 	 *I frame di will keep two, P frame keep one,

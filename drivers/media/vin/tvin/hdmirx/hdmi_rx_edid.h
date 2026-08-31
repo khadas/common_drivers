@@ -1424,6 +1424,8 @@ void rpt_edid_14_vs_db_extraction(unsigned char *p_edid);
 void rpt_edid_multi_vdb_extraction(unsigned char *p_dest_edid, unsigned char *p_source_edid);
 void rpt_edid_audio_db_extraction(unsigned char *p_edid);
 void rpt_edid_colorimetry_db_extraction(unsigned char *p_edid);
+void rpt_edid_vcdb_extraction(unsigned char *p_edid);
+void rpt_edid_speaker_db_extraction(unsigned char *p_edid);
 void rpt_edid_420_vdb_extraction(unsigned char *p_edid);
 void rpt_edid_hdr_static_db_extraction(unsigned char *p_edid);
 void rpt_edid_extraction(unsigned char *p_edid);

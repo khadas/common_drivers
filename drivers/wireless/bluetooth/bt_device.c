@@ -263,6 +263,7 @@ static int bt_device_init(struct bt_dev_data *pdata)
 			pr_err("req gpio_reset fail %d\n", ret);
 			goto err;
 		}
+		gpio_direction_output(pdata->gpio_reset, pdata->power_low_level);
 	}
 
 	if (pdata->gpio_en > 0) {

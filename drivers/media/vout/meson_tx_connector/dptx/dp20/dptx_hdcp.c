@@ -1423,6 +1423,10 @@ void dptx_hdcp2x_disable(struct dptx_hw_common *hw_comm)
 
 void dptx_hdcp2x_enable(struct dptx_hw_common *tx_comm)
 {
+	if (!tx_comm->dptx_hw_output_ready) {
+		DPTX_WARNING("dptx output disabled, exit hdcp2x reauth");
+		return;
+	}
 	DPTX_INFO("start hdcp22 auth\n");
 	/* init completion everytime start hdcp22 */
 	init_completion(&tx_comm->dp_hdcp->send_fifo_completion);

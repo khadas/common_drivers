@@ -254,6 +254,7 @@ static int __init slab_large_module_init(void)
 	return 0;
 #endif
 
+#ifdef CONFIG_ANDROID_VENDOR_HOOKS
 	ret = register_trace_android_vh_poison_kmalloc_large_redzone(adjust_redzone_hook, NULL);
 	if (ret)
 		return -EINVAL;
@@ -269,6 +270,7 @@ static int __init slab_large_module_init(void)
 	ret = register_trace_android_vh_ksize(ksize_hook, NULL);
 	if (ret)
 		return -EINVAL;
+#endif
 
 	return 0;
 }
@@ -278,6 +280,8 @@ static void __exit slab_large_module_exit(void)
 #ifdef CONFIG_PREEMPT_RT
 	return;
 #endif
+
+#ifdef CONFIG_ANDROID_VENDOR_HOOKS
 	int ret;
 
 	ret = unregister_trace_android_vh_poison_kmalloc_large_redzone(adjust_redzone_hook, NULL);
@@ -295,6 +299,7 @@ static void __exit slab_large_module_exit(void)
 	ret = unregister_trace_android_vh_ksize(ksize_hook, NULL);
 	if (ret)
 		return;
+#endif
 }
 
 module_init(slab_large_module_init);

@@ -1,0 +1,313 @@
+From 6185b734196ef146743d87ae7335bb492c091a49 Mon Sep 17 00:00:00 2001
+From: Hanjie Lin <hanjie.lin@amlogic.com>
+Date: Mon, 17 Aug 2026 16:54:12 +0800
+Subject: [PATCH] hrtimer: add urgent timer support [1/1]
+
+Change-Id: I51fa87e14d6f8896ac53b462b5582b1c560dbc76
+Signed-off-by: Hanjie Lin <hanjie.lin@amlogic.com>
+---
+ kernel/sched/core.c      |  19 +++++
+ kernel/sched/fair.c      |   7 ++
+ kernel/sched/rt.c        |   9 +++
+ kernel/time/hrtimer.c    | 157 +++++++++++++++++++++++++++++++++++++++
+ kernel/time/tick-sched.c |   7 ++
+ 5 files changed, 199 insertions(+)
+
+diff --git a/kernel/sched/core.c b/kernel/sched/core.c
+index 301d1b764095..a2643a05f68a 100644
+--- a/kernel/sched/core.c
++++ b/kernel/sched/core.c
+@@ -6123,6 +6123,11 @@ unsigned int nr_iowait(void)
+ }
+ 
+ #ifdef CONFIG_SMP
++#ifdef CONFIG_AMLOGIC_PREEMPT_RT
++#include <linux/moduleparam.h>
++static int sched_exec_mode; //0:disable 1:enable 2:debug
++core_param(sched_exec_mode, sched_exec_mode, int, 0644);
++#endif
+ 
+ /*
+  * sched_exec - execve() is a valuable balancing opportunity, because at
+@@ -6135,12 +6140,26 @@ void sched_exec(void)
+ 	int dest_cpu;
+ 	bool cond = false;
+ 
++#ifdef CONFIG_AMLOGIC_PREEMPT_RT
++	if (!sched_exec_mode)
++		return;
++#endif
++
+ 	trace_android_rvh_sched_exec(&cond);
+ 	if (cond)
+ 		return;
+ 
+ 	scoped_guard (raw_spinlock_irqsave, &p->pi_lock) {
+ 		dest_cpu = p->sched_class->select_task_rq(p, task_cpu(p), WF_EXEC);
++#ifdef CONFIG_AMLOGIC_PREEMPT_RT
++		/* select a different cpu to trigger migration */
++		if (sched_exec_mode == 2) {
++			if (smp_processor_id() == 0)
++				dest_cpu = 1;
++			else
++				dest_cpu = 0;
++		}
++#endif
+ 		if (dest_cpu == smp_processor_id())
+ 			return;
+ 
+diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
+index e2ac694ebd32..c6f7b722c770 100644
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -11972,6 +11972,10 @@ static int should_we_balance(struct lb_env *env)
+ 	return group_balance_cpu(sg) == env->dst_cpu;
+ }
+ 
++#ifdef CONFIG_AMLOGIC_PREEMPT_RT
++extern int check_urgent_timer(int cpu, int is_tick, char *reason);
++#endif
++
+ /*
+  * Check this_cpu to ensure it is balanced within domain. Attempt to move
+  * tasks if there is an imbalance.
+@@ -12186,6 +12190,9 @@ static int sched_balance_rq(int this_cpu, struct rq *this_rq,
+ 			preempt_disable();
+ 			raw_spin_rq_unlock_irqrestore(busiest, flags);
+ 			if (active_balance) {
++#ifdef CONFIG_AMLOGIC_PREEMPT_RT
++				if (!check_urgent_timer(cpu_of(busiest), 0, "active_balance"))
++#endif
+ 				stop_one_cpu_nowait(cpu_of(busiest),
+ 					active_load_balance_cpu_stop, busiest,
+ 					&busiest->active_balance_work);
+diff --git a/kernel/sched/rt.c b/kernel/sched/rt.c
+index dcb93b6c00be..b4a1bac292c5 100644
+--- a/kernel/sched/rt.c
++++ b/kernel/sched/rt.c
+@@ -2162,6 +2162,9 @@ static struct rq *find_lock_lowest_rq(struct task_struct *task, struct rq *rq)
+ 	return lowest_rq;
+ }
+ 
++#ifdef CONFIG_AMLOGIC_PREEMPT_RT
++extern int check_urgent_timer(int cpu, int is_tick, char *reason);
++#endif
+ /*
+  * If the current CPU has more than one RT task, see if the non
+  * running task can migrate over to a CPU that is running a task
+@@ -2224,6 +2227,9 @@ static int push_rt_task(struct rq *rq, bool pull)
+ 		if (push_task) {
+ 			preempt_disable();
+ 			raw_spin_rq_unlock(rq);
++#ifdef CONFIG_AMLOGIC_PREEMPT_RT
++			if (!check_urgent_timer(rq->cpu, 0, "push_rt_task"))
++#endif
+ 			stop_one_cpu_nowait(rq->cpu, push_cpu_stop,
+ 					    push_task, &rq->push_work);
+ 			preempt_enable();
+@@ -2564,6 +2570,9 @@ static void pull_rt_task(struct rq *this_rq)
+ 		if (push_task) {
+ 			preempt_disable();
+ 			raw_spin_rq_unlock(this_rq);
++#ifdef CONFIG_AMLOGIC_PREEMPT_RT
++			if (!check_urgent_timer(src_rq->cpu, 0, "pull_rt_task"))
++#endif
+ 			stop_one_cpu_nowait(src_rq->cpu, push_cpu_stop,
+ 					    push_task, &src_rq->push_work);
+ 			preempt_enable();
+diff --git a/kernel/time/hrtimer.c b/kernel/time/hrtimer.c
+index afa96d9a4e73..f54a42d5c568 100644
+--- a/kernel/time/hrtimer.c
++++ b/kernel/time/hrtimer.c
+@@ -2082,10 +2082,167 @@ int nanosleep_copyout(struct restart_block *restart, struct timespec64 *ts)
+ 	return -ERESTART_RESTARTBLOCK;
+ }
+ 
++#ifdef CONFIG_AMLOGIC_PREEMPT_RT
++#include <linux/sched/clock.h>
++#include <linux/moduleparam.h>
++
++#define URGENT_TIEMR_CNT 5
++
++struct urgent_timer_range {
++	unsigned long long start;
++	unsigned long long end;
++};
++
++struct urgent_timer_info {
++	struct urgent_timer_range ranges[URGENT_TIEMR_CNT];
++	int skip_cnt;
++} ____cacheline_aligned;
++
++static struct urgent_timer_info timer_infos[NR_CPUS];
++
++static int urgent_timer_enable = 1;
++core_param(urgent_timer_enable, urgent_timer_enable, int, 0644);
++
++static int urgent_timer_prio = 0;
++core_param(urgent_timer_prio, urgent_timer_prio, int, 0644);
++
++static int urgent_timer_start_thresh = 50000;
++core_param(urgent_timer_start_thresh, urgent_timer_start_thresh, int, 0644);
++
++static int urgent_timer_end_thresh = 50000;
++core_param(urgent_timer_end_thresh, urgent_timer_end_thresh, int, 0644);
++
++static int urgent_timer_max_skip = 10;
++core_param(urgent_timer_max_skip, urgent_timer_max_skip, int, 0644);
++
++static int urgent_timer_debug;
++core_param(urgent_timer_debug, urgent_timer_debug, int, 0644);
++
++static void update_urgent_timer(struct hrtimer_sleeper *t, enum hrtimer_mode mode)
++{
++	ktime_t delta, now;
++	unsigned long long now_time, urgent_time_start, urgent_time_end;
++	long long delta_ns;
++	unsigned long flags;
++	int cpu, i;
++	struct urgent_timer_range *ranges;
++
++	if (!urgent_timer_enable)
++		return;
++
++	raw_local_irq_save(flags);
++	cpu = raw_smp_processor_id();
++
++	now = t->timer.base->get_time();
++	now_time = sched_clock();
++
++	if (mode & HRTIMER_MODE_REL)
++		delta = hrtimer_get_softexpires(&t->timer);
++	else
++		delta = ktime_sub(hrtimer_get_softexpires(&t->timer), now);
++
++	delta_ns = ktime_to_ns(delta);
++	urgent_time_start = now_time + delta_ns - urgent_timer_start_thresh;
++	urgent_time_end = now_time + delta_ns + urgent_timer_end_thresh;
++	ranges = &timer_infos[cpu].ranges[0];
++
++	for (i = 0; i < URGENT_TIEMR_CNT; i++) {
++		//this range is empty or expired
++		if (ranges[i].end == 0 || now_time > ranges[i].end) {
++			ranges[i].start = urgent_time_start;
++			wmb();
++			ranges[i].end = urgent_time_end;
++
++			if (urgent_timer_debug)
++				trace_printk("update urgent timer:%d delta:%lld (%lld -> %lld)\n", i, delta_ns, ranges[i].start, ranges[i].end);
++
++			break;
++		}
++	}
++
++	if (i == URGENT_TIEMR_CNT)
++		pr_info("cpu:%d update urgent time failed\n", cpu);
++
++	raw_local_irq_restore(flags);
++}
++
++/* return 1 cpu is urgent timer range */
++int check_urgent_timer(int cpu, int is_tick, char *reason)
++{
++	unsigned long long now_time, start, end;
++	struct urgent_timer_range *ranges;
++	unsigned long flags;
++	int i, ret;
++
++	if (!urgent_timer_enable)
++		return 0;
++
++	if (is_tick && current->prio <= urgent_timer_prio) {
++		if (timer_infos[cpu].skip_cnt++ > urgent_timer_max_skip) {
++			timer_infos[cpu].skip_cnt = 0;
++			ret = 0;
++		} else {
++			ret = 1;
++		}
++
++		if (urgent_timer_debug)
++			trace_printk("current max rt: reason=%s skip_cnt=%d ret=%d\n", reason, timer_infos[cpu].skip_cnt, ret);
++
++		goto out;
++	}
++
++	raw_local_irq_save(flags);
++
++	now_time = sched_clock();
++	ranges = &timer_infos[cpu].ranges[0];
++	for (i = 0; i < URGENT_TIEMR_CNT; i++) {
++		end = ranges[i].end;
++
++		if (end) {
++			rmb();
++			start = ranges[i].start;
++
++			if (now_time > start && now_time < end) {
++				if (is_tick && timer_infos[cpu].skip_cnt++ > urgent_timer_max_skip) {
++					timer_infos[cpu].skip_cnt = 0;
++					ret = 0;
++				} else {
++					ret = 1;
++				}
++
++				if (urgent_timer_debug)
++					trace_printk("find urgent timer: reason=%s cpu=%d skip_cnt=%d ret=%d\n", reason, cpu, timer_infos[cpu].skip_cnt, ret);
++
++				break;
++			}
++		}
++	}
++
++	if (i == URGENT_TIEMR_CNT) {
++		if (urgent_timer_debug)
++			trace_printk("no urgent timer: cpu=%d reason=%s\n", cpu, reason);
++
++		if (is_tick)
++			timer_infos[cpu].skip_cnt = 0;
++
++		ret = 0;
++	}
++	raw_local_irq_restore(flags);
++
++out:
++	return ret;
++}
++EXPORT_SYMBOL(check_urgent_timer);
++#endif
++
+ static int __sched do_nanosleep(struct hrtimer_sleeper *t, enum hrtimer_mode mode)
+ {
+ 	struct restart_block *restart;
+ 
++#ifdef CONFIG_AMLOGIC_PREEMPT_RT
++	if (current->prio <= urgent_timer_prio)
++		update_urgent_timer(t, mode);
++#endif
+ 	do {
+ 		set_current_state(TASK_INTERRUPTIBLE|TASK_FREEZABLE);
+ 		hrtimer_sleeper_start_expires(t, mode);
+diff --git a/kernel/time/tick-sched.c b/kernel/time/tick-sched.c
+index aab1b4f7a331..45fe8fde49b6 100644
+--- a/kernel/time/tick-sched.c
++++ b/kernel/time/tick-sched.c
+@@ -259,9 +259,16 @@ static void tick_sched_do_timer(struct tick_sched *ts, ktime_t now)
+ 	if (tick_sched_flag_test(ts, TS_FLAG_INIDLE))
+ 		ts->got_idle_tick = 1;
+ }
++#ifdef CONFIG_AMLOGIC_PREEMPT_RT
++extern int check_urgent_timer(int cpu, int is_tick, char *reason);
++#endif
+ 
+ static void tick_sched_handle(struct tick_sched *ts, struct pt_regs *regs)
+ {
++#ifdef CONFIG_AMLOGIC_PREEMPT_RT
++	if (check_urgent_timer(raw_smp_processor_id(), 1, "tick"))
++		return;
++#endif
+ 	/*
+ 	 * When we are idle and the tick is stopped, we have to touch
+ 	 * the watchdog as we might not schedule for a really long
+-- 
+2.29.0
+

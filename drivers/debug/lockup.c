@@ -53,6 +53,9 @@
 
 #include "lockup.h"
 
+#define CREATE_TRACE_POINTS
+#include "trace_smc.h"
+
 /*isr trace*/
 #define ns2us			(1000)
 #define ns2ms			(1000 * 1000)
@@ -432,12 +435,14 @@ static void smc_in_hook(unsigned long smcid, unsigned long val, bool noret)
 	if ((ramoops_ftrace_en) && (ramoops_trace_mask & TRACE_MASK_SMC))
 		aml_pstore_write(AML_PSTORE_TYPE_SMC, &rec, irqs_disabled(), 0);
 #endif
+	trace_smc_in(smcid, val, noret);
 
+#ifndef CONFIG_AMLOGIC_PREEMPT_RT
 	if (noret)
 		iotm_sw_record_write(IOTM_SW_SMC_NORET_IN, val, smcid);
 	else
 		iotm_sw_record_write(IOTM_SW_SMC_IN, val, smcid);
-
+#endif
 	if (noret)
 		return;
 
@@ -468,8 +473,11 @@ static void smc_out_hook(unsigned long smcid, unsigned long val)
 	if ((ramoops_ftrace_en) && (ramoops_trace_mask & TRACE_MASK_SMC))
 		aml_pstore_write(AML_PSTORE_TYPE_SMC, &rec, irqs_disabled(), 0);
 #endif
+	trace_smc_out(smcid, val);
 
+#ifndef CONFIG_AMLOGIC_PREEMPT_RT
 	iotm_sw_record_write(IOTM_SW_SMC_OUT, val, smcid);
+#endif
 
 	if (!initialized || !smc_check_en)
 		return;
@@ -1249,7 +1257,7 @@ int debug_lockup_init(void)
 		info->curr_irq = INVALID_IRQ;
 	}
 #ifdef CONFIG_ANDROID_VENDOR_HOOKS
-#ifndef CONFIG_PREEMPT_RT
+#ifndef CONFIG_AMLOGIC_PREEMPT_RT
 	register_trace_irq_handler_entry(isr_in_hook, NULL);
 	register_trace_irq_handler_exit(isr_out_hook, NULL);
 
@@ -1259,7 +1267,7 @@ int debug_lockup_init(void)
 	register_trace_android_vh_dump_throttled_rt_tasks(rt_throttle_func, NULL);
 #endif
 	register_trace_android_vh_ftrace_format_check(ftrace_format_check_hook, NULL);
-#ifndef CONFIG_PREEMPT_RT
+#ifndef CONFIG_AMLOGIC_PREEMPT_RT
 	register_trace_android_rvh_schedule(schedule_hook, NULL);
 #endif
 #endif
@@ -1531,9 +1539,83 @@ static const struct attribute_group aml_debug_group = {
 };
 #endif
 
+#ifdef CONFIG_AMLOGIC_PREEMPT_RT
+#define BIND_TASK_NUM 10
+static char *bind_task_name[BIND_TASK_NUM];
+static int bind_task_mask[BIND_TASK_NUM];
+static int bind_task_threads[BIND_TASK_NUM];
+static int bind_task_sleepms = 500;
+static int bind_task_debug;
+
+module_param_array(bind_task_name, charp, NULL, 0644);
+module_param_array(bind_task_mask, int, NULL, 0644);
+module_param_array(bind_task_threads, int, NULL, 0644);
+module_param(bind_task_sleepms, int, 0644);
+module_param(bind_task_debug, int, 0644);
+
+static int bind_task_thread(void *x)
+{
+	struct task_struct *p, *t;
+	int i;
+	char *name;
+	int mask, threads;
+
+loop:
+	msleep(bind_task_sleepms);
+
+	if (!bind_task_name[0])
+		goto loop;
+
+	rcu_read_lock();
+	for_each_process(p) {
+		for (i = 0; i < BIND_TASK_NUM; i++) {
+			name = bind_task_name[i];
+			mask = bind_task_mask[i];
+			threads = bind_task_threads[i];
+
+			if (!name || name[0] == '\0')
+				break;
+
+			if (strcmp(p->comm, name))
+				continue;
+
+			if (bind_task_debug)
+				pr_info("bind_task:%s/%d mask:%x\n", p->comm, p->pid, mask);
+
+			set_cpus_allowed_ptr(p, (struct cpumask *)&mask);
+
+			if (threads) {
+				for_each_thread(p, t) {
+					if (bind_task_debug)
+					pr_info("bind_task:%s/%d thread:%d mask:%x\n", p->comm, p->pid, t->pid, mask);
+
+					set_cpus_allowed_ptr(t, (struct cpumask *)&mask);
+				}
+			}
+		}
+	}
+	rcu_read_unlock();
+
+	goto loop;
+
+	return 0;
+}
+#endif
+
 int aml_debug_init(void)
 {
 	struct proc_dir_entry *aml_regmap;
+
+#ifdef CONFIG_AMLOGIC_PREEMPT_RT
+	int i;
+
+	for (i = 0; i < BIND_TASK_NUM; i++) {
+		bind_task_mask[i] = 0x3f; //default little core
+		bind_task_threads[i] = 1; //default bind all threads
+	}
+
+	kthread_run(bind_task_thread, NULL, "bind_task");
+#endif
 
 #ifdef CONFIG_DEBUG_FS
 	static struct dentry *debug_lockup;

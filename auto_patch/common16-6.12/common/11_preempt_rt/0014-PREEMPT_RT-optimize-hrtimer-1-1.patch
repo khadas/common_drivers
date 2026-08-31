@@ -1,0 +1,112 @@
+From bf21e13d5dfb2c319f71b2408549965ef86461c4 Mon Sep 17 00:00:00 2001
+From: Lei Zhang <lei.zhang@amlogic.com>
+Date: Tue, 25 Aug 2026 15:23:33 +0800
+Subject: [PATCH] PREEMPT_RT: optimze sleep latency [1/1]
+
+PD#SWPL-
+
+Problem:
+
+Solution:
+
+Verify:
+Change-Id: I0bc2a030082226b09af8b02f5f7aba5efd71cfe3
+Signed-off-by: Lei Zhang <lei.zhang@amlogic.com>
+---
+ include/linux/sched.h |  4 ++++
+ kernel/time/hrtimer.c | 47 +++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 51 insertions(+)
+
+diff --git a/include/linux/sched.h b/include/linux/sched.h
+index f6a5ea75f8ee..173525d0ce80 100644
+--- a/include/linux/sched.h
++++ b/include/linux/sched.h
+@@ -1672,6 +1672,10 @@ struct task_struct {
+ 	unsigned long long sched_last_tick_time;
+ #endif
+
++#ifdef CONFIG_PREEMPT_RT
++	ktime_t		hrtimer_softexpires;
++#endif
++
+ 	/* CPU-specific state of this task: */
+ 	struct thread_struct		thread;
+
+diff --git a/kernel/time/hrtimer.c b/kernel/time/hrtimer.c
+index 263f0a388651..17b65e609af8 100644
+--- a/kernel/time/hrtimer.c
++++ b/kernel/time/hrtimer.c
+@@ -2235,14 +2235,48 @@ int check_urgent_timer(int cpu, int is_tick, char *reason)
+ EXPORT_SYMBOL(check_urgent_timer);
+ #endif
+
++#ifdef CONFIG_PREEMPT_RT
++static int hrtimer_latency_ns=6000;
++static int hrtimer_latency_valid_prio = 50;
++module_param(hrtimer_latency_ns, int, 0644);
++module_param(hrtimer_latency_valid_prio, int, 0644);
++#endif
++
+ static int __sched do_nanosleep(struct hrtimer_sleeper *t, enum hrtimer_mode mode)
+ {
+ 	struct restart_block *restart;
+
++#ifdef CONFIG_PREEMPT_RT
++	ktime_t softexpires, delta;
++
++	if (hrtimer_latency_ns && (current->prio <= hrtimer_latency_valid_prio) &&
++	   (current->hrtimer_softexpires == 0)) {
++		softexpires = hrtimer_get_softexpires(&t->timer);
++
++		if (mode & HRTIMER_MODE_REL)
++			current->hrtimer_softexpires = ktime_add_safe(softexpires, t->timer.base->get_time());
++		else
++			current->hrtimer_softexpires = softexpires;
++
++		delta = current->hrtimer_softexpires - t->timer.base->get_time();
++		if (delta <= hrtimer_latency_ns) {
++			while (t->timer.base->get_time() < current->hrtimer_softexpires)
++				;
++			current->hrtimer_softexpires = 0;
++
++			return 0;
++		}
++
++		softexpires -= hrtimer_latency_ns;
++		hrtimer_set_expires_range_ns(&t->timer, softexpires, 0);
++	}
++#endif
++
+ #ifdef CONFIG_AMLOGIC_PREEMPT_RT
+ 	if (current->prio <= urgent_timer_prio)
+ 		update_urgent_timer(t, mode);
+ #endif
++
+ 	do {
+ 		set_current_state(TASK_INTERRUPTIBLE|TASK_FREEZABLE);
+ 		hrtimer_sleeper_start_expires(t, mode);
+@@ -2257,8 +2291,21 @@ static int __sched do_nanosleep(struct hrtimer_sleeper *t, enum hrtimer_mode mod
+
+ 	__set_current_state(TASK_RUNNING);
+
++#ifdef CONFIG_PREEMPT_RT
++	if (!t->task) {
++		if (current->hrtimer_softexpires) {
++			while (t->timer.base->get_time() < current->hrtimer_softexpires)
++				;
++
++			current->hrtimer_softexpires = 0;
++		}
++
++		return 0;
++	}
++#else
+ 	if (!t->task)
+ 		return 0;
++#endif
+
+ 	restart = &current->restart_block;
+ 	if (restart->nanosleep.type != TT_NONE) {
+--
+2.54.0
+

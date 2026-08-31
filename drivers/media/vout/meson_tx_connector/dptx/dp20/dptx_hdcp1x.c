@@ -945,6 +945,10 @@ void dptx_hdcp1x_auth_enable(struct dptx_hw_common *hw_comm)
 	if (!hw_comm || !hw_comm->dptx_hdcp1x_inst)
 		return;
 
+	if (!hw_comm->dptx_hw_output_ready) {
+		DPTX_WARNING("dptx output disabled, exit hdcp1x reauth");
+		return;
+	}
 	mutex_lock(&hw_comm->dptx_hdcp1x_inst->hdcp1x_lock);
 	hw_comm->dptx_hdcp1x_inst->hdcp1x_en = true;
 	dptx_hdcp1x_proc(hw_comm);

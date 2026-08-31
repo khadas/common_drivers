@@ -2018,8 +2018,10 @@
 			"dmcbus",
 			"sysctrl";
 		clocks = <&clkc CLKID_SYS_DOS
+			&clkc CLKID_HCODEC
 			&clkc CLKID_HEVCF>;
 		clock-names = "vdec",
+			"clk_hcodec_mux",
 			"clk_hevcf_mux";
 		assigned-clock-parents = <&clkc CLKID_HEVCF_0>;
 		assigned-clocks = <&clkc CLKID_HEVCF>;
@@ -2258,7 +2260,8 @@
 		compatible = "amlogic, jpegenc";
 		dev_name = "jpegenc";
 		status = "okay";
-		power-domains = <&pwrdm PDID_C5_DOS_HCODEC>;
+		power-domains = <&pwrdm PDID_C5_TAHOE>, <&pwrdm PDID_C5_DOS_HCODEC>;
+		power-domain-names = "tahoe_pd", "jpegenc_pd";
 		clocks = <&clkc CLKID_SYS_DOS
 			&clkc CLKID_HCODEC>;
 		clock-names = "clk_dos",
@@ -2270,7 +2273,7 @@
 		compatible = "amlogic, tahoe";
 		dev_name = "tahoe";
 		status = "okay";
-		reg = <0x0 0xfe370000 0x0 0x400000>;
+		reg = <0x0 0xfe370000 0x0 0x10000>;
 		power-domains = <&pwrdm PDID_C5_TAHOE>;
 		clocks = <&clkc CLKID_SYS_TAHOE
 			&clkc CLKID_HCODEC>;

@@ -1442,7 +1442,7 @@ bool rx_edid_set_aud_sad(u_char *sad, u_char len)
 			hdmirx_mute_vpp(true, rx_info.main_port);
 			rx[rx_info.main_port].vpp_mute_cnt = vpp_mute_cnt;
 		}
-			rx_send_hpd_pulse(rx_info.main_port);
+		rx_send_hpd_pulse(rx_info.main_port);
 		if (log_level & AUDIO_LOG)
 			rx_pr("*update aud SAD len: %d*\n", len);
 	} else {
@@ -6930,6 +6930,74 @@ void rpt_edid_audio_db_extraction(unsigned char *p_edid)
 	p_edid[EDID_BLOCK1_OFFSET + EDID_DESCRIP_OFFSET] -= tag_len_def - tag_len_dest;
 }
 
+void rpt_edid_vcdb_extraction(unsigned char *p_edid)
+{
+	u8 db_start = 0;
+	u8 tx_db_start = 0;
+	u8 vcdb_tx = 0, vcdb_def = 0, vcdb_dest = 0;
+	struct data_block_location_s ret = {0};
+
+	if (!p_edid)
+		return;
+
+	ret = rx_get_cea_tag_offset(p_edid, EXTENDED_VCDB_TAG);
+	db_start = ret.pos[0];
+	if (!db_start) {
+		if (log_level & EDID_LOG)
+			rx_pr("unsupported vcdb!!\n");
+		return;
+	}
+	vcdb_def = p_edid[db_start + 2];
+	ret = rx_get_cea_tag_offset(edid_tx, EXTENDED_VCDB_TAG);
+	tx_db_start = ret.pos[0];
+	if (!tx_db_start) {
+		if (log_level & EDID_LOG)
+			rx_pr("no vcdb\n");
+		edid_rm_db_by_tag(p_edid, EXTENDED_VCDB_TAG);
+		return;
+	}
+	vcdb_tx = edid_tx[tx_db_start + 2];
+	vcdb_dest = vcdb_tx & vcdb_def;
+	p_edid[db_start + 2] = vcdb_dest;
+	if (log_level & EDID_LOG)
+		rx_pr("update vcdb\n");
+}
+
+void rpt_edid_speaker_db_extraction(unsigned char *p_edid)
+{
+	u8 db_start = 0;
+	u8 tx_db_start = 0;
+	u8 sadb_tx[3] = {0}, sadb_def[3] = {0}, sadb_dest[3] = {0};
+	u8 i = 0;
+	struct data_block_location_s ret = {0};
+
+	if (!p_edid)
+		return;
+
+	ret = rx_get_cea_tag_offset(p_edid, SPEAKER_TAG);
+	db_start = ret.pos[0];
+	if (!db_start) {
+		if (log_level & EDID_LOG)
+			rx_pr("unsupported speaker db!!\n");
+		return;
+	}
+	memcpy(sadb_def, p_edid + db_start + 1, 3);
+	ret = rx_get_cea_tag_offset(edid_tx, SPEAKER_TAG);
+	tx_db_start = ret.pos[0];
+	if (!tx_db_start) {
+		if (log_level & EDID_LOG)
+			rx_pr("no speaker db\n");
+		edid_rm_db_by_tag(p_edid, SPEAKER_TAG);
+		return;
+	}
+	memcpy(sadb_tx, edid_tx + tx_db_start + 1, 3);
+	for (i = 0; i < 3; i++)
+		sadb_dest[i] = sadb_tx[i] & sadb_def[i];
+	memcpy(p_edid + db_start + 1, sadb_dest, 3);
+	if (log_level & EDID_LOG)
+		rx_pr("update sldb\n");
+}
+
 void rpt_edid_colorimetry_db_extraction(unsigned char *p_edid)
 {
 	u8 db_start = 0;
@@ -7229,7 +7297,7 @@ void rpt_edid_hdr_static_db_extraction(unsigned char *p_edid)
 			p_edid[i] = 0;
 	}
 	/* dtd offset modify */
-	p_edid[EDID_BLOCK1_OFFSET + EDID_DESCRIP_OFFSET] -= tx_len - def_len;
+	//p_edid[EDID_BLOCK1_OFFSET + EDID_DESCRIP_OFFSET] -= tx_len - def_len;
 }
 
 void rpt_edid_vsv_hdr10plus_extraction(unsigned char *p_edid)
@@ -7461,6 +7529,8 @@ void rpt_edid_extraction(unsigned char *p_edid)
 	rpt_edid_14_vs_db_extraction(p_edid);
 	rpt_edid_420_vdb_extraction(p_edid);
 	rpt_edid_hf_vs_db_extraction(p_edid);
+	rpt_edid_vcdb_extraction(p_edid);
+	rpt_edid_speaker_db_extraction(p_edid);
 	rpt_edid_colorimetry_db_extraction(p_edid);
 	rpt_edid_hdr_static_db_extraction(p_edid);
 	rpt_edid_vsv_hdr10plus_extraction(p_edid);

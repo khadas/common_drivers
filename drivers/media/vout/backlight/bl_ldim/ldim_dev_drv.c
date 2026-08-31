@@ -1425,48 +1425,17 @@ static void ldim_dev_probe_func(struct work_struct *work)
 				goto ldim_dev_probe_func_fail2;
 			if (!spi_conf->spi_dev[i]->controller)
 				goto ldim_dev_probe_func_fail2;
-			priv->tx_buf =
-			dma_alloc_coherent(spi_conf->spi_dev[i]->controller->dev.parent,
-			priv->xlen, &priv->tx_dma, GFP_KERNEL | GFP_DMA);
-			if (!priv->tx_buf) {
-				LDIMERR("%s: priv->tx_buf %d is error\n", __func__, i);
+			ret = ldim_spi_alloc_duty_buffers(spi_conf->spi_dev[i],
+							  spi_conf->rx_en);
+			if (ret) {
+				priv->ping_pong_num = 0;
+				ldim_spi_free_duty_buffers(spi_conf->spi_dev[i],
+							   spi_conf->rx_en);
+				LDIMERR("dev-%d: alloc duty buffers failed\n", i);
 				goto ldim_dev_probe_func_fail2;
 			}
-			priv->tx_buf_pong =
-				dma_alloc_coherent(spi_conf->spi_dev[i]->controller->dev.parent,
-					priv->xlen, &priv->tx_dma_pong, GFP_KERNEL | GFP_DMA);
-			if (!priv->tx_buf_pong) {
-				LDIMERR("%s: priv->tx_buf_pong %d is error\n", __func__, i);
-				goto ldim_dev_probe_func_fail2;
-			}
-
-			if (spi_conf->rx_en) {
-				priv->rx_buf =
-				dma_alloc_coherent(spi_conf->spi_dev[i]->controller->dev.parent,
-				priv->xlen, &priv->rx_dma, GFP_KERNEL | GFP_DMA);
-				if (!priv->rx_buf) {
-					LDIMERR("%s: priv->rx_buf %d is error\n", __func__, i);
-					goto ldim_dev_probe_func_fail3;
-				}
-
-				priv->rx_buf_pong =
-				dma_alloc_coherent(spi_conf->spi_dev[i]->controller->dev.parent,
-					priv->xlen, &priv->rx_dma_pong, GFP_KERNEL | GFP_DMA);
-				if (!priv->rx_buf_pong) {
-					LDIMERR("%s: priv->rx_buf_pong %d is error\n", __func__, i);
-					goto ldim_dev_probe_func_fail3;
-				}
-			} else {
-				priv->rx_buf = NULL;
-				priv->rx_dma = 0;
-				priv->rx_buf_pong = NULL;
-				priv->rx_dma_pong = 0;
-			}
-
-			if (priv)
-				LDIMPR("%s spi_dev_idx:%d, tx_dma=0x%lx, rx_dma=0x%lx\n", __func__,
-				i, (ulong)priv->tx_dma, (ulong)priv->rx_dma);
 		}
+
 		if (spi_conf->trig_mode == SPI_TRIG_LINE_N)
 			ldim_wr_vcbus(VPP_INT_LINE_NUM, spi_conf->vs2cs_delay);
 	}
@@ -1477,8 +1446,6 @@ static void ldim_dev_probe_func(struct work_struct *work)
 	LDIMPR("%s: ok\n", __func__);
 	return;
 
-ldim_dev_probe_func_fail3:
-	kfree(priv->tx_buf);
 ldim_dev_probe_func_fail2:
 	kfree(ldim_dev_drv.boost_conf.iset);
 ldim_dev_probe_func_fail1:

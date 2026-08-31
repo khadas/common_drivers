@@ -45,14 +45,13 @@ struct ldim_config_s {
 struct spi_private_data {
 	int dev_idx;
 	unsigned int xlen;/*actually xfer len*/
-	dma_addr_t tx_dma;
-	dma_addr_t rx_dma;
-	unsigned char *tx_buf;
-	unsigned char *rx_buf;
-	dma_addr_t tx_dma_pong;
-	dma_addr_t rx_dma_pong;
-	unsigned char *tx_buf_pong;
-	unsigned char *rx_buf_pong;
+	#define LDIM_PING_PONG_MAX	3
+	int ping_pong_num;
+	int ping_pong_idx;
+	dma_addr_t tx_dma[LDIM_PING_PONG_MAX];
+	dma_addr_t rx_dma[LDIM_PING_PONG_MAX];
+	unsigned char *tx_buf[LDIM_PING_PONG_MAX];
+	unsigned char *rx_buf[LDIM_PING_PONG_MAX];
 	int async_busy;
 	int async_busy_cnt;
 	int trig_init;

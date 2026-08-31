@@ -189,6 +189,8 @@ struct test_device *testdev_get(struct device *dev)
 static int testdev_thread(void *data)
 {
 	struct test_device *testdev = (struct test_device *)data;
+	struct spicc_controller_data *cdata =
+		(struct spicc_controller_data *)testdev->spi->controller_data;
 	int count = 0, ret;
 
 	while (1) {
@@ -196,7 +198,11 @@ static int testdev_thread(void *data)
 		if (!atomic_read(&testdev->status)) {
 			count++;
 			atomic_set(&testdev->status, 1);
-			ret = spi_sync(testdev->spi, &testdev->msg);
+			if (testdev->thread_func == 0)
+				ret = spi_sync(testdev->spi, &testdev->msg);
+			else if (testdev->thread_func == 1 && cdata->dmatrig_ping_pong_switch)
+				ret = cdata->dmatrig_ping_pong_switch(testdev->spi,
+						count % testdev->ping_pong_num);
 			if (ret) {
 				dev_err(&testdev->spi->controller->dev,
 					"ret %d, count %d\n", ret, count);
@@ -306,6 +312,8 @@ int testdev_setup(struct test_device *testdev, int argc, char *argv[])
 		testdev->compare = !!v;
 	if (!spicc_getopt(argc, argv, "pr_diff", &v, NULL, 10))
 		testdev->pr_diff = !!v;
+	if (!spicc_getopt(argc, argv, "ping_pong_num", &v, NULL, 10))
+		testdev->ping_pong_num = v;
 	if (!spicc_getopt(argc, argv, "cs_gpio", &v, NULL, 10))
 		spi->cs_gpiod[0] = (v > 0) ? gpio_to_desc(v) : NULL;
 	if (!spicc_getopt(argc, argv, "cs", NULL, &data_str, 0))
@@ -501,7 +509,9 @@ int testdev_run(struct test_device *testdev, int argc, char *argv[])
 	struct device *dev;
 	struct spi_device *spi;
 	struct spicc_controller_data *cdata;
-	struct spi_transfer *xfer, *xfer2;
+	struct spi_transfer *xfer;
+	dma_addr_t tx_dma_list[TESTDEV_PING_PONG_MAX];
+	dma_addr_t rx_dma_list[TESTDEV_PING_PONG_MAX];
 	char *data_str;
 	long v;
 	unsigned long t1, t2;
@@ -591,18 +601,23 @@ int testdev_run(struct test_device *testdev, int argc, char *argv[])
 
 	else if (cdata->dirspi_dma_trig &&
 		!spicc_getopt(argc, argv, "trig", &v, NULL, 0)) {
-		xfer = testdev_get_current_xfer(testdev);
-		xfer2 = list_prev_entry(xfer, transfer_list);
+		int len = INT_MAX, i = 0;
+
+		if (!testdev->ping_pong_num)
+			testdev->ping_pong_num = min_t(int, TESTDEV_PING_PONG_MAX,
+					get_spicc_capability(cdata, CAP_PING_PONG));
+		list_for_each_entry(xfer, &testdev->msg.transfers, transfer_list) {
+			tx_dma_list[i] = xfer->tx_dma;
+			rx_dma_list[i] = xfer->rx_dma;
+			len = min_t(int, len, xfer->len);
+			if (++i >= testdev->ping_pong_num)
+				break;
+		}
 		ret = cdata->dirspi_dma_trig(spi,
-					xfer->tx_dma,
-					xfer->rx_dma,
-#ifdef CONFIG_SPI_PING_PONG
-					xfer2->tx_dma,
-					xfer2->rx_dma,
-					min_t(int, xfer->len, xfer2->len),
-#else
-					xfer->len,
-#endif
+					tx_dma_list,
+					rx_dma_list,
+					testdev->ping_pong_num,
+					len,
 					v);
 		dev_info(dev, "set trig mode %lu\n", v);
 	}
@@ -638,6 +653,11 @@ int testdev_run(struct test_device *testdev, int argc, char *argv[])
 			dev_info(&spi->controller->dev, "tx data updated\n");
 		}
 		return 0;
+	}
+
+	if (!spicc_getopt(argc, argv, "thread_func", &v, NULL, 0)) {
+		testdev->thread_func = v;
+		ret = 0;
 	}
 
 	if (!spicc_getopt(argc, argv, "run_thread", &v, NULL, 0)) {

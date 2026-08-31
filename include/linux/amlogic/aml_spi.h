@@ -25,7 +25,6 @@ enum {
 };
 
 #define MESON_SPICC_HW_IF
-#define CONFIG_SPI_PING_PONG
 #define CONTROLLER_SPICC	1
 #define CONTROLLER_SPISG	2
 
@@ -35,6 +34,7 @@ enum {
 #define CAP_DMA_TRIG_LINE_N	BIT(3)
 #define CAP_DMA_TRIG_GPIO	BIT(4)
 #define CAP_TRIG_DELAY		BIT(5)
+#define CAP_PING_PONG		GENMASK(8, 6)
 
 #define DC_MODE_NONE		0
 #define DC_MODE_PIN		1
@@ -83,12 +83,9 @@ struct spicc_controller_data {
 			   u8 *rx_buf,
 			   int len);
 	int (*dirspi_dma_trig)(struct spi_device *spi,
-			       dma_addr_t tx_dma,
-			       dma_addr_t rx_dma,
-#ifdef CONFIG_SPI_PING_PONG
-			       dma_addr_t tx_dma_pong,
-			       dma_addr_t rx_dma_pong,
-#endif
+			       dma_addr_t tx_dma_list[],
+			       dma_addr_t rx_dma_list[],
+			       int ping_pong_num,
 			       int len,
 			       u8 src);
 	int (*dirspi_dma_trig_start)(struct spi_device *spi);
@@ -96,14 +93,17 @@ struct spicc_controller_data {
 	int (*dirspi_dma_trig_release)(struct spi_device *spi);
 	int (*dirspi_busy_proc)(struct spi_device *spi);
 	bool (*dmatrig_is_busy)(struct spi_device *spi);
-#ifdef CONFIG_SPI_PING_PONG
-	u32 (*dmatrig_ping_or_pong)(struct spi_device *spi);
-#endif
+	int (*dmatrig_ping_pong_switch)(struct spi_device *spi, int idx);
 };
 
 static inline bool is_spicc_capable(struct spicc_controller_data *cdata, unsigned int cap_type)
 {
 	return cdata->controller_capabilities & cap_type;
+}
+
+static inline int get_spicc_capability(struct spicc_controller_data *cdata, unsigned int cap_type)
+{
+	return FIELD_GET(cap_type, cdata->controller_capabilities);
 }
 
 #ifdef CONTROLLER_SPICC
@@ -296,12 +296,7 @@ struct spicc_device {
 	dma_addr_t			dirspi_desc_paddr;
 	int				dirspi_desc_len;
 	int				dirspi_status;
-#ifdef CONFIG_SPI_PING_PONG
-	struct spicc_descriptor	*dirspi_desc_pong;
-	dma_addr_t	dirspi_desc_paddr_pong;
-	atomic_t ping_or_pong;
-	bool en_ping_pong;
-#endif
+	int				ping_pong_num;
 #define DIRSPI_STA_IDLE		0
 #define DIRSPI_STA_READY	1
 #define DIRSPI_STA_RUNNING	2

@@ -14,6 +14,9 @@ struct test_device {
 	int				nxfers;
 	struct hrtimer			timer;
 	int				interval;
+	#define TESTDEV_PING_PONG_MAX	3
+	int				ping_pong_num;
+	int				thread_func;
 	struct task_struct		*kthread;
 	struct completion		xfer_start;
 	atomic_t			status;

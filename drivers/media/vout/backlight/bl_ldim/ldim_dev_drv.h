@@ -33,6 +33,8 @@ void ldim_spi_async_busy_proc(void);
 void ldim_spi_async_busy_clear(void);
 int ldim_spi_driver_add(struct ldim_dev_driver_s *dev_drv);
 int ldim_spi_driver_remove(struct ldim_dev_driver_s *dev_drv);
+void ldim_spi_free_duty_buffers(struct spi_device *spi, bool rx);
+int ldim_spi_alloc_duty_buffers(struct spi_device *spi, bool rx);
 
 /* ldim global api */
 void ldim_gpio_probe(struct ldim_dev_driver_s *dev_drv, int index);

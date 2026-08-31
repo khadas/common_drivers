@@ -162,8 +162,8 @@ int ldim_spi_write_async(struct spi_device *spi, unsigned char *tbuf,
 
 	priv->async_busy_cnt = 0;
 	priv->async_busy = 1;
-	memcpy(priv->tx_buf, tbuf, xlen * sizeof(unsigned char));//copy duty to spi tx buf
-	ret = cdata->dirspi_async(spi, priv->tx_dma, priv->rx_dma, xlen,
+	memcpy(priv->tx_buf[0], tbuf, xlen * sizeof(unsigned char));//copy duty to spi tx buf
+	ret = cdata->dirspi_async(spi, priv->tx_dma[0], priv->rx_dma[0], xlen,
 		ldim_spi_async_callback, (void *)&priv->async_busy);
 	if (ret < 0) {
 		LDIMERR("%s, spi(0x%p)\n", __func__, spi);
@@ -190,19 +190,19 @@ int ldim_spi_init_dma_trig(struct spi_device *spi)
 		dev_drv->spi_conf.trig_mode == 2) {
 		cdata->dma_trig_delay = dev_drv->spi_conf.vs2cs_delay * 1000 / 6;
 		ret = cdata->dirspi_dma_trig(spi, priv->tx_dma, priv->rx_dma,
-				priv->tx_dma_pong, priv->rx_dma_pong,
+				priv->ping_pong_num,
 				priv->xlen, DMA_TRIG_PWM_VS);
 	} else if (is_spicc_capable(cdata, CAP_DMA_TRIG_VSYNC) &&
 		is_spicc_capable(cdata, CAP_TRIG_DELAY) &&
 		(dev_drv->spi_conf.trig_mode == 1)) {
 		cdata->dma_trig_delay = dev_drv->spi_conf.vs2cs_delay * 1000 / 6;
 		ret = cdata->dirspi_dma_trig(spi, priv->tx_dma, priv->rx_dma,
-				priv->tx_dma_pong, priv->rx_dma_pong,
+				priv->ping_pong_num,
 				priv->xlen, DMA_TRIG_VSYNC);
 	} else if (is_spicc_capable(cdata, CAP_DMA_TRIG_LINE_N) &&
 		(dev_drv->spi_conf.trig_mode == 3)) {
 		ret = cdata->dirspi_dma_trig(spi, priv->tx_dma, priv->rx_dma,
-				priv->tx_dma_pong, priv->rx_dma_pong,
+				priv->ping_pong_num,
 				priv->xlen, DMA_TRIG_LINE_N);
 	} else {
 		LDIMERR("%s spi(0x%p) init dma trig error!\n", __func__, spi);
@@ -310,10 +310,6 @@ int ldim_spi_write_dma_trig(struct spi_device *spi, unsigned char *tbuf,
 
 	if (!cdata || !cdata->priv || !spi->controller)
 		return -EIO;
-	if (!cdata->dmatrig_ping_or_pong) {
-		LDIMPR("%s, dmatrig_ping_or_pong is null, spi=0x%px\n", __func__, spi);
-		return -EIO;
-	}
 
 	priv = cdata->priv;
 	xlen = tlen;
@@ -335,25 +331,21 @@ int ldim_spi_write_dma_trig(struct spi_device *spi, unsigned char *tbuf,
 
 	//copy duty to spi tx buf
 	if (ldim_drv->transmit_dly_cnt) {
-		memset(priv->tx_buf_pong, 0, xlen * sizeof(unsigned char));
-		memset(priv->tx_buf, 0, xlen * sizeof(unsigned char));
+		for (int i = 0; i < priv->ping_pong_num; i++)
+			memset(priv->tx_buf[i], 0, xlen * sizeof(unsigned char));
 	}
 
 	dma_trig_cnt++;
 	if (ldim_debug_print & LDIM_DBG_PR_SPI)
 		LDIMPR("spi(0x%p) dma_trig_cnt=%d tlen = %d\n", spi, dma_trig_cnt, tlen);
-	if (cdata->dmatrig_ping_or_pong) {
-		if (cdata->dmatrig_ping_or_pong(spi)) {
-			//copy duty to spi tx buf
-			memcpy(priv->tx_buf_pong, tbuf, xlen * sizeof(unsigned char));
-			if (ldim_debug_print & LDIM_DBG_PR_SPI)
-				LDIMPR("spi(0x%p) cur ping, write pong!\n", spi);
-		} else {
-			//copy duty to spi tx buf
-			memcpy(priv->tx_buf, tbuf, xlen * sizeof(unsigned char));
-			if (ldim_debug_print & LDIM_DBG_PR_SPI)
-				LDIMPR("spi(0x%p) cur pong, write ping!\n", spi);
-		}
+	//copy duty to spi tx buf
+	memcpy(priv->tx_buf[priv->ping_pong_idx], tbuf, xlen * sizeof(unsigned char));
+	if (ldim_debug_print & LDIM_DBG_PR_SPI)
+		LDIMPR("spi(0x%p) write ping-pong %d\n", spi, priv->ping_pong_idx);
+	if (cdata->dmatrig_ping_pong_switch) {
+		cdata->dmatrig_ping_pong_switch(spi, priv->ping_pong_idx);
+		priv->ping_pong_idx++;
+		priv->ping_pong_idx %= priv->ping_pong_num;
 	}
 
 	if (priv->trig_init == 0 ||
@@ -598,6 +590,75 @@ void ldim_spi_async_busy_proc(void)
 	}
 }
 
+void ldim_spi_free_duty_buffers(struct spi_device *spi, bool rx)
+{
+	struct device *dev = spi->controller->dev.parent;
+	struct spicc_controller_data *cdata = spi->controller_data;
+	struct spi_private_data *priv = cdata->priv;
+	int i;
+
+	for (i = 0; i < priv->ping_pong_num; i++) {
+		if (priv->tx_buf[i]) {
+			dma_free_coherent(dev,
+					  priv->xlen,
+					  priv->tx_buf[i],
+					  priv->tx_dma[i]);
+			priv->tx_buf[i] = 0;
+			priv->tx_dma[i] = 0;
+		}
+
+		if (!rx)
+			continue;
+
+		if (priv->rx_buf[i]) {
+			dma_free_coherent(dev,
+					  priv->xlen,
+					  priv->rx_buf[i],
+					  priv->rx_dma[i]);
+			priv->rx_buf[i] = 0;
+			priv->rx_dma[i] = 0;
+		}
+	}
+}
+
+int ldim_spi_alloc_duty_buffers(struct spi_device *spi, bool rx)
+{
+	struct device *dev = spi->controller->dev.parent;
+	struct spicc_controller_data *cdata = spi->controller_data;
+	struct spi_private_data *priv = cdata->priv;
+	int i, ret = 0;
+
+	memset(priv->tx_buf, 0, sizeof(priv->tx_buf));
+	memset(priv->rx_buf, 0, sizeof(priv->rx_buf));
+	memset(priv->tx_dma, 0, sizeof(priv->tx_dma));
+	memset(priv->rx_dma, 0, sizeof(priv->rx_dma));
+
+	for (i = 0; i < priv->ping_pong_num; i++) {
+		priv->tx_buf[i] = dma_alloc_coherent(dev,
+						     priv->xlen,
+						     &priv->tx_dma[i],
+						     GFP_KERNEL | GFP_DMA);
+		if (!priv->tx_buf[i]) {
+			ret = -ENOMEM;
+			break;
+		}
+
+		if (!rx)
+			continue;
+
+		priv->rx_buf[i] = dma_alloc_coherent(dev,
+						     priv->xlen,
+						     &priv->rx_dma[i],
+						     GFP_KERNEL | GFP_DMA);
+		if (!priv->rx_buf[i]) {
+			ret = -ENOMEM;
+			break;
+		}
+	}
+
+	return ret;
+}
+
 static int ldim_spi_dev_probe(struct spi_device *spi)
 {
 	struct aml_ldim_driver_s *ldim_drv = aml_ldim_get_driver();
@@ -629,6 +690,10 @@ static int ldim_spi_dev_probe(struct spi_device *spi)
 	priv->async_busy_cnt = 0;
 	priv->trig_init = 0;
 	priv->trig_data_ready = 0;
+	priv->ping_pong_idx = 0;
+	priv->ping_pong_num = min_t(int, LDIM_PING_PONG_MAX,
+			get_spicc_capability(cdata, CAP_PING_PONG));
+
 	return ret;
 }
 
@@ -644,10 +709,8 @@ static void ldim_spi_dev_remove(struct spi_device *spi)
 
 	priv = cdata->priv;
 	dev = spi->controller->dev.parent;
-	if (dev_drv->spi_conf.trig_mode != SPI_ASYNC)  {
-		dma_free_coherent(dev, priv->xlen, priv->tx_buf, priv->tx_dma);
-		dma_free_coherent(dev, priv->xlen, priv->rx_buf, priv->rx_dma);
-	}
+	if (dev_drv->spi_conf.trig_mode != SPI_ASYNC)
+		ldim_spi_free_duty_buffers(spi, dev_drv->spi_conf.rx_en);
 
 	dev_drv->spi_conf.spi_dev[priv->dev_idx] = NULL;
 	dev_set_drvdata(&spi->dev, NULL);

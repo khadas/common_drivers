@@ -342,12 +342,9 @@ static int dirspi_xfer(struct spi_device *spi,
 			u8 *rx_buf,
 			int len);
 static int dirspi_dma_trig(struct spi_device *spi,
-			   dma_addr_t tx_dma,
-			   dma_addr_t rx_dma,
-#ifdef CONFIG_SPI_PING_PONG
-			   dma_addr_t tx_dma_pong,
-			   dma_addr_t rx_dma_pong,
-#endif
+			   dma_addr_t tx_dma_list[],
+			   dma_addr_t rx_dma_list[],
+			   int ping_pong_num,
 			   int len,
 			   u8 src);
 static int dirspi_dma_trig_start(struct spi_device *spi);
@@ -1441,7 +1438,10 @@ static int meson_spicc_setup(struct spi_device *spi)
 
 	if (cdata) {
 		cdata->controller_version = CONTROLLER_SPICC;
-		cdata->controller_capabilities = CAP_DMA_TRIG_VSYNC | CAP_DMA_TRIG_LINE_N;
+		cdata->controller_capabilities = CAP_DMA_TRIG_VSYNC |
+				CAP_DMA_TRIG_LINE_N |
+				FIELD_PREP(CAP_PING_PONG, 1);
+
 		if (cdata->use_ctrl_cs) {
 			if (spi->cs_gpiod[0]) {
 				gpio_free(desc_to_gpio(spi->cs_gpiod[0]));
@@ -1859,16 +1859,15 @@ static int spicc_dma_trig_release(struct meson_spicc_device *spicc)
  * @src: trigger source, DMA_TRIG_VSYNC or DMA_TRIG_LINE_N
  */
 static int dirspi_dma_trig(struct spi_device *spi,
-			   dma_addr_t tx_dma,
-			   dma_addr_t rx_dma,
-#ifdef CONFIG_SPI_PING_PONG
-			   dma_addr_t tx_dma_pong,
-			   dma_addr_t rx_dma_pong,
-#endif
+			   dma_addr_t tx_dma_list[],
+			   dma_addr_t rx_dma_list[],
+			   int ping_pong_num,
 			   int len,
 			   u8 src)
 {
 	struct meson_spicc_device *spicc;
+	dma_addr_t tx_dma = tx_dma_list[0];
+	dma_addr_t rx_dma = rx_dma_list[0];
 
 	spicc = spi_controller_get_devdata(spi->controller);
 	spicc_dma_trig_release(spicc);

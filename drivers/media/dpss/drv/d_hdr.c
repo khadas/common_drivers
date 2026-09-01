@@ -15,6 +15,11 @@
 #ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT_VECM
 #include <linux/amlogic/media/amvecm/amvecm.h>
 #endif
+
+#ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT_PRIME_SL
+#include <linux/amlogic/media/amprime_sl/prime_sl.h>
+#endif
+
 #endif
 
 #include "../dpss/dpss_base.h"
@@ -94,5 +99,12 @@ void dpss_hdr_disable(void)
 	amvecm_set_muxio_link_for_dpss(0, NULL, VPP_VCBUS);
 #endif
 #endif /* FUNC_EN_HDR */
+}
+
+void dpss_ahdr_disable(void)
+{
+#ifdef FUNC_EN_AHDR
+	prime_sl_disable();
+#endif /* FUNC_EN_AHDR */
 }
 

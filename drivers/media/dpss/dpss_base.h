@@ -26,6 +26,7 @@
 #define FUNC_EN_IRQ (1)
 #define FUNC_EN_CFGX	(1)
 #define FUNC_EN_HDR	(1)
+#define FUNC_EN_AHDR	(1)
 #define FUNC_EN_DD	(1)
 #define FUNC_EN_PQ	(1)  // frc only set 0
 //#define FUNC_EN_VPP_RDMA_M    (1)

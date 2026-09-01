@@ -16,5 +16,6 @@ void dpss_hdr_proc(struct vframe_s *vfm);
 void dpss_hdr_pause(void); //for multi dpss, 2nd ch need disable hdr
 
 void dpss_hdr_disable(void);
+void dpss_ahdr_disable(void);
 
 #endif	/*__DPSS_D_HDR_H__*/

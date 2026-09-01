@@ -1437,17 +1437,20 @@ void prime_sl_process_for_dpss(struct vframe_s *vf)
 					prime_sl_running = 0;
 				}
 			}
-		} else if (prime_sl_running &&
-		(!get_video_enabled(0) || !vf)) {
-			/* exit play primesl need close */
-			prime_sl_close();
-			prime_sl_running = 0;
-			set_prime_sl_frame(0);
-			dv_mem_power_off(VPU_PRIME_DOLBY_RAM);
 		}
 	}
 }
 EXPORT_SYMBOL(prime_sl_process_for_dpss);
+
+void prime_sl_disable(void)
+{
+	prime_sl_close();
+	prime_sl_running = 0;
+	set_prime_sl_frame(0);
+	dv_mem_power_off(VPU_PRIME_DOLBY_RAM);
+	pr_sl(1, "prime_sl is disable in dpss\n");
+}
+EXPORT_SYMBOL(prime_sl_disable);
 
 static void dbg_setting(struct prime_sl_t *prime_sl)
 {
@@ -1639,7 +1642,7 @@ static ssize_t amprime_sl_debug_store(const struct class *cla,
 		pr_info("set prime_sl_certification_mode = %d\n",
 			prime_sl_certification_mode);
 	} else if (!strcmp(parm[0], "prime_sl_debug")) {
-		if (kstrtoul(parm[1], 10, &val) < 0)
+		if (kstrtoul(parm[1], 16, &val) < 0)
 			return -EINVAL;
 		prime_sl_debug = val;
 		pr_info("set prime_sl_debug = %d\n",

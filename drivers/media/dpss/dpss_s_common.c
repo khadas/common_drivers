@@ -1651,6 +1651,9 @@ void dpss_s_unreg_step2(struct dpss_ch_s *pch)
 		w_reg_bit(VPU_VBE_TOP_HDR_CTRL, 3, 0, 2);
 		dpss_hdr_disable();
 #endif
+#ifdef FUNC_EN_AHDR
+		dpss_ahdr_disable();
+#endif
 	}
 	dpss_s_print_inf(pch->c.ch);
 #ifdef _HIS_CODE_	//ary

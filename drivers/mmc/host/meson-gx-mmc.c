@@ -3783,6 +3783,60 @@ int sdio_get_vendor(void)
 }
 EXPORT_SYMBOL(sdio_get_vendor);
 
+int meson_wifi_enter_sleep(void)
+{
+	struct mmc_ios ios = {0};
+	struct meson_host *host = NULL;
+	int i, err = 0;
+
+	if (sdio_host && sdio_host->card) {
+		pr_debug("wifi enter sleep!\n");
+
+		host = mmc_priv(sdio_host);
+		for (i = 0; i < 20; i++)
+			host->reg_bak[i] = readl(host->regs + (i * 4));
+
+		ios.power_mode = MMC_POWER_ON;
+		ios.bus_width = MMC_BUS_WIDTH_4;
+		ios.timing = MMC_TIMING_SD_HS;
+		ios.clock = 40000000;
+		meson_mmc_check_resampling(host, &ios);
+		err = meson_mmc_prepare_ios_clock(host, &ios);
+		if (err)
+			pr_err("Failed to set clock: %d\n,", err);
+	}
+	return err;
+}
+EXPORT_SYMBOL(meson_wifi_enter_sleep);
+
+int meson_wifi_exit_sleep(void)
+{
+	struct mmc_ios ios = {0};
+	struct meson_host *host = NULL;
+	int i, err = 0;
+
+	if (sdio_host && sdio_host->card) {
+		pr_debug("wifi exit sleep!\n");
+
+		mmc_claim_host(sdio_host);
+		host = mmc_priv(sdio_host);
+		ios.power_mode = MMC_POWER_ON;
+		ios.bus_width = MMC_BUS_WIDTH_4;
+		ios.timing = MMC_TIMING_UHS_SDR104;
+		ios.clock = 200000000;
+		meson_mmc_check_resampling(host, &ios);
+		err = meson_mmc_prepare_ios_clock(host, &ios);
+		if (err)
+			pr_err("Failed to set clock: %d\n,", err);
+
+		for (i = 0; i < 20; i++)
+			host->reg_bak[i] = readl(host->regs + (i * 4));
+		mmc_release_host(sdio_host);
+	}
+	return err;
+}
+EXPORT_SYMBOL(meson_wifi_exit_sleep);
+
 static void scan_emmc_tx_win(struct mmc_host *mmc)
 {
 	struct meson_host *host = mmc_priv(mmc);

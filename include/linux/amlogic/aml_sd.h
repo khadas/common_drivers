@@ -208,6 +208,7 @@ struct meson_host {
 	unsigned int req_size;
 	int run_low_mem;
 	int reserved_out;
+	unsigned int reg_bak[20];
 };
 
 struct wifi_clk_table {
@@ -229,6 +230,8 @@ enum wifi_clk_table_e {
 void sdio_reinit(void);
 const char *get_wifi_inf(void);
 int sdio_get_vendor(void);
+int meson_wifi_enter_sleep(void);
+int meson_wifi_exit_sleep(void);
 #else /* !CONFIG_AMLOGIC_MMC_MESON_GX */
 void sdio_reinit(void)
 {
@@ -240,6 +243,16 @@ const char *get_wifi_inf(void)
 }
 
 int sdio_get_vendor(void)
+{
+	return 0;
+}
+
+int meson_wifi_enter_sleep(void)
+{
+	return 0;
+}
+
+int meson_wifi_exit_sleep(void)
 {
 	return 0;
 }

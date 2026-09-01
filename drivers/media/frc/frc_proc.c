@@ -1526,7 +1526,14 @@ void frc_state_handle(struct frc_dev_s *devp)
 				} else if (devp->clk_state == FRC_CLOCK_NOR &&
 					devp->buf.cma_mem_alloced) {
 					// frc_mm_secure_set(devp);
-//					frc_clr_badedit_effect_before_enable();
+					// frc_clr_badedit_effect_before_enable();
+					// secure chg bug
+					if (!devp->in_sts.in_hsize || !devp->in_sts.in_vsize) {
+						pr_frc(1, "d-e wait for valid input size (%d-%d)\n",
+							devp->in_sts.in_hsize,
+							devp->in_sts.in_vsize);
+						return;
+					}
 					schedule_work(&devp->frc_secure_work);
 					get_vout_info(devp);
 					frc_hw_initial(devp);
@@ -1687,8 +1694,15 @@ void frc_state_handle(struct frc_dev_s *devp)
 					schedule_work(&devp->frc_clk_work);
 				} else if (devp->clk_state == FRC_CLOCK_NOR &&
 					devp->buf.cma_mem_alloced) {
-					//first frame set bypass off
-//					frc_clr_badedit_effect_before_enable();
+					// first frame set bypass off
+					// frc_clr_badedit_effect_before_enable();
+					// secure chg bug
+					if (!devp->in_sts.in_hsize || !devp->in_sts.in_vsize) {
+						pr_frc(1, "b-e wait for valid input size (%d-%d)\n",
+							devp->in_sts.in_hsize,
+							devp->in_sts.in_vsize);
+						return;
+					}
 					schedule_work(&devp->frc_secure_work);
 					frc_memc_clr_vbuffer(devp, 1);
 					get_vout_info(devp);
@@ -1877,6 +1891,13 @@ void frc_state_handle_new(struct frc_dev_s *devp)
 				}
 				off2on_cnt++;
 			} else if (devp->frc_sts.frame_cnt == 1) {
+				// secure chg bug
+				if (!devp->in_sts.in_hsize || !devp->in_sts.in_vsize) {
+					pr_frc(1, "d-e wait for valid input size (%d-%d)\n",
+						devp->in_sts.in_hsize,
+						devp->in_sts.in_vsize);
+					return;
+				}
 				devp->frc_sts.frame_cnt++;
 				off2on_cnt++;
 				// frc_mm_secure_set(devp);
@@ -2063,6 +2084,13 @@ void frc_state_handle_new(struct frc_dev_s *devp)
 				}
 				off2on_cnt++;
 			} else if (devp->frc_sts.frame_cnt == 1) {
+				// secure chg bug
+				if (!devp->in_sts.in_hsize || !devp->in_sts.in_vsize) {
+					pr_frc(1, "b-e wait for valid input size (%d-%d)\n",
+						devp->in_sts.in_hsize,
+						devp->in_sts.in_vsize);
+					return;
+				}
 				schedule_work(&devp->frc_secure_work);
 				frc_memc_clr_vbuffer(devp, 1);
 				get_vout_info(devp);

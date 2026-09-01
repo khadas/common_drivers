@@ -656,6 +656,7 @@ struct frc_state_s {
 	struct mc_disp_s mc_disp_st;
 	struct dpss_frc_i_s *src_frc_inp[16];
 	bool pps_frc;
+	bool need_disable_mc_link_asy;
 };
 
 struct frc_chip_st {

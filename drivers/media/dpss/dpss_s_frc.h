@@ -55,6 +55,7 @@ void dpss_frc_pattern_dbg_ctrl(void);
 void set_delta_ms(int in_fps, int out_fps, int delta);
 void dump_delta_ms(void);
 void dpss_set_mc_link_state(u8 en);
+void dpss_set_mc_link_state_asy(u8 en);
 void dpss_frc_set_memc_enable(u8 function, u8 enable);
 void update_n2m_info_to_fw(enum DPSS_FRC_RATIO frc_ratio);
 void dpss_frc_set_reverse_enable(u8 function, u8 enable);

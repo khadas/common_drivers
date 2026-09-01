@@ -2052,7 +2052,7 @@ int dpss_cmd_asy(int index, unsigned int cmd_asy, struct dpss_cmd_a_s *para)
 	} else if (cmd_asy == DPSS_CMD_ENABLE_FRC) {
 		dbg_i0("%s: frc_enable: %d\n", __func__, para->para);
 		if (dpss_frc_get_enable() == 1)
-			dpss_frc_set_mc_bypass((u8)para->para);
+			dpss_set_mc_link_state_asy((u8)para->para);
 	}
 	return DPSS_ERR_NONE;
 }

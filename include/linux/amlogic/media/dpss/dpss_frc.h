@@ -76,6 +76,7 @@ int dpss_frc_get_video_latency_new(u32 input_fps, u32 output_fps);
 int dpss_frc_get_video_latency_for_gd(void);
 int dpss_frc_get_video_latency_for_gd1(void);
 void dpss_frc_set_mc_bypass(u8 bypass);
+void dpss_set_mc_link_state_asy(u8 en);
 int dpss_frc_get_enable(void);
 bool mc_phase0_ready(void);
 //vpp rdma

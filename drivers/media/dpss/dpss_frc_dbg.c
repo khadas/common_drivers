@@ -2135,6 +2135,8 @@ ssize_t dpss_frc_debug_param_if_help(char *buf)
 			dbg_st->ctrl_dbg.check_reg_status);
 	len += sprintf(buf + len, "need_disable_mc_link\t= %d\n",
 			state_st->need_disable_mc_link);
+	len += sprintf(buf + len, "need_disable_mc_link_asy\t= %d\n",
+			state_st->need_disable_mc_link_asy);
 	len += sprintf(buf + len, "trick_play_check_opt\t= %d\n",
 			state_st->trick_play_check_opt);
 	len += sprintf(buf + len, "trick_play_abnormal_level\t= %d\n",

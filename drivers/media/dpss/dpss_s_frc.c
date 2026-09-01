@@ -3023,6 +3023,7 @@ int pvpp_display_frc(struct vframe_s *vfm,
 
 	if (!vfm || !in_para || !state_st->dpss_reg || !state_st->dpe_ready ||
 		!enable_mc_link || state_st->need_disable_mc_link ||
+		state_st->need_disable_mc_link_asy ||
 		state_st->disable_mc_link_intf ||
 		(state_st->unformat_bypass && state_st->special_format == 1) ||
 		dpss_dae_frm_cnt_src0 <= state_st->enable_frclink_cnt)
@@ -3101,9 +3102,11 @@ exit:
 	state_st->check_fallback = 0;
 	state_st->mc_link_available = false;
 	state_st->dae0_available_cnt = 0;
-	dbg_f2("reg=%d,dpe_ready=%d,enable_mc_link=%d,dis_mc_link=%d,%d,unformat=%d,%d\n",
+	dbg_f2("reg=%d,dpe_ready=%d,enable_mc_link=%d,dis_mc_link=(%d,%d),%d,unformat=%d,%d\n",
 		state_st->dpss_reg, state_st->dpe_ready, enable_mc_link,
-		state_st->need_disable_mc_link, state_st->disable_mc_link_intf,
+		state_st->need_disable_mc_link,
+		state_st->need_disable_mc_link_asy,
+		state_st->disable_mc_link_intf,
 		state_st->unformat_bypass, state_st->special_format);
 	return 0;
 }
@@ -3524,6 +3527,21 @@ void dpss_set_mc_link_state(u8 enable_mc_link)
 	usleep_range(500, 800);
 }
 EXPORT_SYMBOL(dpss_set_mc_link_state);
+
+/* for asynchronous temperature control*/
+void dpss_set_mc_link_state_asy(u8 enable_mc_link)
+{
+	struct frc_chip_st *pchip_st = dpss_get_frc_st();
+
+	if (!pchip_st)
+		return;
+
+	pr_frc(1, "cmd_asy: link_en:%d\n", enable_mc_link);
+	if (enable_mc_link)
+		pchip_st->state_st.need_disable_mc_link_asy = 0;
+	else
+		pchip_st->state_st.need_disable_mc_link_asy = 1;
+}
 
 int dpss_frc_get_enable(void)
 {

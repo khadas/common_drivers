@@ -2086,6 +2086,9 @@ s32 primary_render_frame(struct video_layer_s *layer,
 		/* Do 3D process if enabled */
 		switch_3d_view_per_vsync(layer);
 	}
+	if (layer->global_debug & DEBUG_FLAG_PRINT_TOGGLE_FRAME)
+		pr_info("new_vpp_setting %d, force_setting %d,frame_par %p\n",
+		layer->new_vpp_setting, force_setting, frame_par);
 
 	/* no frame parameter change */
 	if ((!layer->new_vpp_setting && !force_setting) || !frame_par) {
@@ -2237,6 +2240,14 @@ s32 primary_render_frame(struct video_layer_s *layer,
 	if (!support_multi_core1())
 #endif
 		amdolby_vision_proc(layer, frame_par, NULL, NULL);
+
+	if (layer->switch_vf && layer->vf_ext)
+		cur_vf = layer->vf_ext;
+	else
+		cur_vf = layer->dispbuf;
+	amdv_set_cur_render_vf_backlight(cur_vf);
+	if (is_amdv_on())
+		amdv_update_backlight();
 #endif
 	fgrain_setting(layer, &layer->fgrain_setting, dispbuf);
 	layer->new_vpp_setting = false;

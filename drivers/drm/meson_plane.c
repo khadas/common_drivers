@@ -765,6 +765,323 @@ static bool meson_is_first_video_slice(struct drm_plane *plane)
 	}
 }
 
+static int am_meson_detect_osd_mmu_pg_mode(struct am_meson_gem_object *obj,
+					   u32 *pg_mode)
+{
+	static const u32 try_modes[] = {
+		3, /* 32K */
+		2, /* 16K */
+		1, /* 8K */
+		0, /* 4K */
+	};
+	struct scatterlist *sg;
+	phys_addr_t phys;
+	dma_addr_t dma;
+	u32 mode;
+	u32 page_size;
+	int nents;
+	int i, m;
+	bool ok;
+
+	if (!obj || !obj->sg || !obj->sg->sgl || !pg_mode)
+		return -EINVAL;
+
+	nents = obj->sg->orig_nents ? obj->sg->orig_nents : obj->sg->nents;
+
+	for (m = 0; m < ARRAY_SIZE(try_modes); m++) {
+		mode = try_modes[m];
+		page_size = osd_mmu_pg_mode_to_size(mode);
+
+		if (!IS_ALIGNED(obj->base.size, page_size))
+			continue;
+
+		ok = true;
+
+		for_each_sg(obj->sg->sgl, sg, nents, i) {
+			phys = sg_phys(sg);
+			dma = sg_dma_address(sg);
+
+			/*
+			 * OSD MMU table entry currently uses physical address >> 12,
+			 * so use sg_phys() as the real judgement condition.
+			 * dma address is printed only for debug.
+			 */
+			if (!IS_ALIGNED(phys, page_size) ||
+			    !IS_ALIGNED(sg->length, page_size)) {
+				DRM_DEBUG_DRIVER("OSD MMU pg_mode %u fail:\n"
+					"sg[%d] phys=%pa dma=%pad len=0x%x page_size=0x%x\n",
+					mode, i, &phys, &dma,
+					sg->length, page_size);
+				ok = false;
+				break;
+			}
+		}
+
+		if (ok) {
+			*pg_mode = mode;
+
+			DRM_DEBUG_DRIVER("detect OSD MMU pg_mode=%u page_size=0x%x\n"
+				"size=0x%zx nents=%d\n",
+				mode, page_size, obj->base.size, nents);
+			return 0;
+		}
+	}
+
+	DRM_ERROR("detect OSD MMU pg_mode failed: size=0x%zx nents=%d\n",
+		  obj->base.size, nents);
+
+	return -EINVAL;
+}
+
+/*
+ * Check whether the physical addresses described by sg_table are contiguous.
+ *
+ * Return:
+ *   true  - all SG entries are back-to-back contiguous
+ *   false - sg_table invalid, sg entry invalid, or address not contiguous
+ */
+static bool am_meson_sg_is_contiguous(struct sg_table *sgt)
+{
+	struct scatterlist *sg;
+	phys_addr_t expect;
+	int i;
+
+	if (!sgt || !sgt->sgl || !sgt->orig_nents)
+		return false;
+
+	/* Single physical SG entry must be contiguous. */
+	if (sgt->orig_nents == 1)
+		return true;
+
+	for_each_sg(sgt->sgl, sg, sgt->orig_nents, i) {
+		phys_addr_t addr = sg_phys(sg);
+		unsigned int len = sg->length;
+
+		if (!len)
+			return false;
+
+		if (!i) {
+			expect = addr + len;
+			continue;
+		}
+
+		if (addr != expect)
+			return false;
+
+		expect = addr + len;
+	}
+
+	return true;
+}
+
+/*
+ * Create OSD MMU page table for one GEM object.
+ *
+ * The input buffer is described by obj->sg. This function splits every SG
+ * segment into OSD MMU pages and writes the physical page frame number into
+ * obj->osd_mmu_table.
+ *
+ * For example, if page_size is 4K:
+ *
+ *   SG0: phys = 0x100000, len = 0x3000
+ *
+ * Then table entries are:
+ *
+ *   table[0] = 0x100000 >> 12
+ *   table[1] = 0x101000 >> 12
+ *   table[2] = 0x102000 >> 12
+ *
+ * Requirements:
+ *   1. obj->base.size must be aligned to OSD MMU page size.
+ *   2. each SG physical address must be aligned to OSD MMU page size.
+ *   3. each SG length must be aligned to OSD MMU page size.
+ *   4. total generated entries must exactly match obj->base.size / page_size.
+ */
+static int am_meson_gem_create_osd_mmu_table(struct device *dev,
+				     struct am_meson_gem_object *obj)
+{
+	struct scatterlist *sg;
+	phys_addr_t phys;
+	u32 page_size;
+	u32 max_entries;
+	u32 entries;
+	u32 idx = 0;
+	int nents;
+	int i, j;
+
+	if (!dev || !obj || !obj->sg || !obj->sg->sgl)
+		return -EINVAL;
+
+	page_size = osd_mmu_pg_mode_to_size(obj->osd_mmu_pg_mode);
+
+	/*
+	 * The total buffer size must be aligned to MMU page size.
+	 * Otherwise the last MMU page cannot be described completely.
+	 */
+	if (!IS_ALIGNED(obj->base.size, page_size)) {
+		DRM_ERROR("OSD MMU size not aligned: size=0x%zx page_size=0x%x\n",
+			  obj->base.size, page_size);
+		return -EINVAL;
+	}
+
+	max_entries = obj->base.size / page_size;
+
+	/*
+	 * Allocate coherent memory for OSD MMU table if it has not been
+	 * allocated before.
+	 *
+	 * The table is read by hardware, so dma_alloc_coherent() is used to
+	 * make sure CPU and device see consistent table content.
+	 */
+	if (!obj->osd_mmu_table) {
+		obj->osd_mmu_table = dma_alloc_coherent(dev,
+				max_entries * sizeof(u32),
+				&obj->osd_mmu_table_dma,
+				GFP_KERNEL);
+		if (!obj->osd_mmu_table)
+			return -ENOMEM;
+	}
+
+	memset(obj->osd_mmu_table, 0,
+	       max_entries * sizeof(u32));
+
+	nents = obj->sg->orig_nents ?
+		obj->sg->orig_nents : obj->sg->nents;
+
+	for_each_sg(obj->sg->sgl, sg, nents, i) {
+		phys = sg_phys(sg);
+
+		if (!IS_ALIGNED(phys, page_size) ||
+		    !IS_ALIGNED(sg->length, page_size)) {
+			DRM_ERROR("OSD MMU sg align fail:\n"
+				"sg[%d] phys=%pa len=0x%x page_size=0x%x\n",
+				i, &phys, sg->length, page_size);
+			return -EINVAL;
+		}
+
+		entries = sg->length / page_size;
+
+		for (j = 0; j < entries; j++) {
+			phys_addr_t entry_phys;
+
+			if (idx >= max_entries) {
+				DRM_ERROR("OSD MMU table overflow: idx=%u max=%u\n",
+					  idx, max_entries);
+				return -EOVERFLOW;
+			}
+
+			entry_phys = phys +
+				(phys_addr_t)j * page_size;
+
+			/*
+			 * Hardware table entry stores physical page number.
+			 *
+			 * Because the final entry uses >> 12, the value is based
+			 * on 4K address unit, even when OSD MMU page_size is 8K,
+			 * 16K, or 32K.
+			 *
+			 * Example:
+			 *   entry_phys = 0x12345000
+			 *   table entry = 0x12345
+			 */
+			obj->osd_mmu_table[idx++] =
+				(u32)(entry_phys >> 12);
+		}
+	}
+
+	if (idx != max_entries) {
+		DRM_ERROR("OSD MMU entry mismatch: actual=%u expected=%u\n",
+			  idx, max_entries);
+		return -EINVAL;
+	}
+
+	obj->osd_mmu_pages = idx;
+
+	DRM_DEBUG_PRIME("OSD MMU table done: table_dma=%pad entries=%u\n"
+		"page_size=0x%x first=0x%x last=0x%x\n",
+		&obj->osd_mmu_table_dma,
+		idx,
+		page_size,
+		obj->osd_mmu_table[0],
+		obj->osd_mmu_table[idx - 1]);
+
+	return 0;
+}
+
+static int meson_plane_mmu_check(struct am_osd_plane *osd_plane,
+				struct am_meson_fb *meson_fb,
+				struct meson_vpu_osd_layer_info *plane_info,
+				phys_addr_t *phyaddr)
+{
+	struct meson_vpu_pipeline *pipeline;
+	struct am_meson_gem_object *obj;
+	struct meson_drm *priv;
+	struct meson_drm *drv = osd_plane->drv;
+	int ret = 0;
+	u32 pg_mode = 0;
+	size_t fb_size = 0;
+
+	if (!meson_fb || !plane_info) {
+		DRM_ERROR("mmu check Invalid parameters!");
+		return -EINVAL;
+	}
+
+	obj = meson_fb->bufp[0];
+	fb_size = obj->base.size;
+	pipeline = drv->pipeline;
+	priv = pipeline->priv;
+
+	if (obj->sg)
+		obj->bscatter = !am_meson_sg_is_contiguous(obj->sg);
+	else
+		obj->bscatter = false;
+
+	if (obj->bscatter) {
+		if (pipeline->osd_capability[osd_plane->plane_index]
+			& BIT(MMU_SUPPORT)) {
+			ret = am_meson_detect_osd_mmu_pg_mode(obj, &pg_mode);
+			if (ret) {
+				DRM_ERROR("detect OSD MMU page mode failed ret=%d\n", ret);
+				return ret;
+			}
+
+			obj->osd_mmu_pg_mode = pg_mode;
+			ret = am_meson_gem_create_osd_mmu_table(drv->dev, obj);
+			if (ret) {
+				DRM_ERROR("build OSD MMU table failed ret=%d\n", ret);
+				return ret;
+			}
+
+			*phyaddr = obj->osd_mmu_table_dma;
+
+			plane_info->osd_mmu_en = true;
+			plane_info->osd_mmu_pg_mode = obj->osd_mmu_pg_mode;
+
+			DRM_DEBUG_DRIVER("OSD MMU enable plane, table=%pad phy_addr=%pa\n"
+				"pages=%u pg_mode=%u fb_size=0x%zx nents=%d\n",
+				&obj->osd_mmu_table_dma,
+				phyaddr,
+				obj->osd_mmu_pages,
+				obj->osd_mmu_pg_mode,
+				obj->base.size,
+				obj->sg ? obj->sg->nents : 0);
+		} else {
+			DRM_DEBUG_DRIVER("Non-contiguous memory is not supported.\n");
+			ret = -EINVAL;
+		}
+	} else {
+		*phyaddr = am_meson_gem_object_get_phyaddr(drv, obj, &fb_size);
+
+		plane_info->osd_mmu_en = false;
+		plane_info->osd_mmu_pg_mode = 0;
+
+		DRM_DEBUG_DRIVER("OSD MMU disable plane, phy=0x%pa size=0x%zx\n",
+				&phyaddr, fb_size);
+	}
+
+	return ret;
+}
+
 static int meson_plane_fb_check(struct drm_plane *plane,
 				struct drm_plane_state *new_state,
 				struct meson_vpu_osd_layer_info *plane_info)
@@ -795,10 +1112,10 @@ static int meson_plane_fb_check(struct drm_plane *plane,
 		phyaddr = meson_fb->logo->start;
 		fb_size = meson_fb->logo->size;
 		DRM_DEBUG_DRIVER("logo->phyaddr=0x%pa\n", &phyaddr);
-	} else  if (meson_fb->bufp[0]) {
-		phyaddr = am_meson_gem_object_get_phyaddr(drv,
-							  meson_fb->bufp[0],
-							  &fb_size);
+	} else if (meson_fb->bufp[0]) {
+		phyaddr = plane_info->phy_addr;
+		fb_size = meson_fb->bufp[0]->base.size;
+
 		if (drv->logo && drv->logo->is_std)
 			drv->logo->plane_has_fb = 1;
 	} else {
@@ -1927,6 +2244,8 @@ static void meson_osd_plane_atomic_print_state(struct drm_printer *p,
 
 	osd_plane = to_am_osd_plane(plane);
 	DRM_DEBUG_DRIVER("[%d]\n", osd_plane->plane_index);
+	drm_printf(p, "\tmmu_check_fail_count=%lld\n",
+		(long long)atomic64_read(&osd_plane->mmu_check_fail_count));
 
 	drv = osd_plane->drv;
 	if (!drv || !drv->pipeline) {
@@ -2282,6 +2601,10 @@ static int meson_plane_atomic_check(struct drm_plane *plane,
 	struct meson_drm *drv = osd_plane->drv;
 	struct drm_plane_state *state;
 	struct am_meson_plane_state *plane_state;
+#ifdef CONFIG_AMLOGIC_DRM_USE_ION
+	struct am_meson_fb *meson_fb;
+	phys_addr_t phyaddr;
+#endif
 	u16 blend_mask_val;
 	u32 crtc_index = 0;
 	int ret;
@@ -2359,6 +2682,22 @@ static int meson_plane_atomic_check(struct drm_plane *plane,
 		plane_info->need_flush = true;
 	}
 
+#ifdef CONFIG_AMLOGIC_DRM_USE_ION
+	if (state->fb) {
+		meson_fb = container_of(state->fb, struct am_meson_fb, base);
+		if (!(meson_fb->logo && meson_fb->logo->alloc_flag &&
+		      meson_fb->logo->start) && meson_fb->bufp[0]) {
+			ret = meson_plane_mmu_check(osd_plane, meson_fb,
+						  plane_info, &phyaddr);
+			if (ret) {
+				atomic64_inc(&osd_plane->mmu_check_fail_count);
+				DRM_DEBUG_DRIVER("plane mmu check fail.\n");
+				return ret;
+			}
+			plane_info->phy_addr = phyaddr;
+		}
+	}
+#endif
 	ret = meson_plane_fb_check(plane, state, plane_info);
 	if (ret < 0) {
 		plane_info->enable = 0;
@@ -3433,6 +3772,7 @@ static struct am_osd_plane *am_osd_plane_create(struct meson_drm *priv,
 	min_zpos = OSD_PLANE_BEGIN_ZORDER;
 	max_zpos = OSD_PLANE_END_ZORDER;
 
+	atomic64_set(&osd_plane->mmu_check_fail_count, 0);
 	osd_plane->drv = priv;
 	osd_plane->plane_index = i;
 	osd_plane->plane_type = OSD_PLANE;

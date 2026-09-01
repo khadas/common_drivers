@@ -51,6 +51,7 @@
 #define VIU_OSD1_MIF_CTRL1                      0x1a61
 #define VIU_OSD1_AXI_CHK_CTRL                   0x1a68
 #define VIU_OSD1_RO_AXI_CNT                     0x1a69
+#define VIU_OSD1_MMU_CTRL                       0x1ae5
 
 #define VIU_OSD2_CTRL_STAT                      0x1a30
 #define VIU_OSD2_CTRL_STAT2                     0x1a4d
@@ -95,6 +96,7 @@
 #define VIU_OSD2_MIF_CTRL1                      0x1a63
 #define VIU_OSD2_AXI_CHK_CTRL                   0x1a72
 #define VIU_OSD2_RO_AXI_CNT                     0x1a89
+#define VIU_OSD2_MMU_CTRL                       0x1ae6
 
 #define VIU_OSD3_CTRL_STAT                      0x3d80
 #define VIU_OSD3_CTRL_STAT2                     0x3d81
@@ -122,6 +124,7 @@
 #define VIU_OSD3_MIF_CTRL1                      0x3da3
 #define VIU_OSD3_AXI_CHK_CTRL                   0x3da4
 #define VIU_OSD3_RO_AXI_CNT                     0x3da5
+#define VIU_OSD3_MMU_CTRL                       0x3da6
 
 #define VIU_OSD3_MATRIX_COEF00_01               0x3db0
 #define VIU_OSD3_MATRIX_COEF02_10               0x3db1
@@ -454,6 +457,9 @@
 #define OSD4_PATH_SEL_CTRL                         0x1aab
 #define OSD5_PATH_SEL_CTRL                         0x1aac
 
+#define OSD_MMU_MODE_EN          BIT(0)
+#define OSD_MMU_PG_MODE_MASK	GENMASK(2, 1)
+
 struct osd_mif_reg_s {
 	u32 viu_osd_ctrl_stat;
 	u32 viu_osd_ctrl_stat2;
@@ -478,6 +484,7 @@ struct osd_mif_reg_s {
 	u32 viu_osd_normal_swap;
 	u32 viu_osd_mif_ctrl;
 	u32 viu_osd_mif_ctrl1;
+	u32 viu_osd_mmu_ctrl;
 };
 
 /**

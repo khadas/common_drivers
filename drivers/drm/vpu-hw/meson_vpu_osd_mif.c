@@ -596,6 +596,14 @@ static struct osd_mif_reg_s a9_osd_mif_reg[HW_OSD_MIF_NUM] = {
 	},
 };
 
+static const u32 a10_osd_mmu_ctrl_reg[HW_OSD_MIF_NUM] = {
+	VIU_OSD1_MMU_CTRL,
+	VIU_OSD2_MMU_CTRL,
+	VIU_OSD3_MMU_CTRL,
+	0,
+	0,
+};
+
 static struct osd_mif_reg_s c5_osd_mif_reg[HW_OSD_MIF_NUM] = {
 	{
 		VOUT_OSD1_CTRL_STAT,
@@ -1550,6 +1558,8 @@ static int osd_check_state(struct meson_vpu_block *vblk,
 	mvos->osd_dimm.dimm_value = plane_info->osd_dimm.dimm_value;
 	mvos->osd_dimm.dimm_ctrl = plane_info->osd_dimm.dimm_ctrl;
 	mvos->need_flush = plane_info->need_flush;
+	mvos->osd_mmu_en = plane_info->osd_mmu_en;
+	mvos->osd_mmu_pg_mode = plane_info->osd_mmu_pg_mode;
 
 	return 0;
 }
@@ -1848,6 +1858,33 @@ static void osd_set_state(struct meson_vpu_block *vblk,
 	MESON_DRM_BLOCK("%s set_state done.\n", osd->base.name);
 }
 
+static void osd_mmu_config(struct meson_vpu_block *vblk,
+			      struct rdma_reg_ops *reg_ops,
+			      struct osd_mif_reg_s *reg,
+			      struct meson_vpu_osd_state *mvos)
+{
+	u32 val = 0;
+
+	if (!reg || !reg->viu_osd_mmu_ctrl) {
+		DRM_ERROR("mmu mif reg Invalid\n");
+		return;
+	}
+
+	if (!mvos->osd_mmu_en) {
+		reg_ops->rdma_write_reg_bits(reg->viu_osd_mmu_ctrl, 0, 0, 1);
+		return;
+	}
+
+	val = meson_drm_read_reg(reg->viu_osd_mmu_ctrl);
+	val |= OSD_MMU_MODE_EN;
+	val &= ~OSD_MMU_PG_MODE_MASK;
+	val |= FIELD_PREP(OSD_MMU_PG_MODE_MASK, mvos->osd_mmu_pg_mode);
+
+	reg_ops->rdma_write_reg(reg->viu_osd_mmu_ctrl, val);
+
+	MESON_DRM_BLOCK("osd%d mmu ctrl=0x%x osd_mmu_pg_mode=%d\n",
+		vblk->index, val, mvos->osd_mmu_pg_mode);
+}
 /*
  * compare the below soc's osd mif, a9 has below changelist
  * 1 remove repeate_y, interlace config
@@ -1971,6 +2008,8 @@ static void a9_osd_set_state(struct meson_vpu_block *vblk,
 	reverse_y = (mvos->rotation & DRM_MODE_REFLECT_Y) ? 1 : 0;
 	osd_reverse_x_enable(vblk, reg_ops, reg, reverse_x);
 	osd_reverse_y_enable(vblk, reg_ops, reg, reverse_y);
+	if (osd->support_mmu)
+		osd_mmu_config(vblk, reg_ops, reg, mvos);
 	osd_linear_addr_config(vblk, reg_ops, reg, phy_addr, byte_stride);
 	MESON_DRM_BLOCK("byte stride=0x%x,phy_addr=0x%pa\n",
 			  byte_stride, &phy_addr);
@@ -2197,6 +2236,13 @@ static void osd_dump_register(struct drm_printer *p, struct meson_vpu_block *vbl
 		value = meson_drm_read_reg(reg->viu_osd_mif_ctrl1);
 		drm_printf(p, "%s_%-35s\taddr: 0x%04X\tvalue: 0x%08X\n", buff,
 			"MIF_CTRL1", reg_addr, value);
+	}
+
+	reg_addr = reg->viu_osd_mmu_ctrl;
+	if (reg_addr) {
+		value = meson_drm_read_reg(reg->viu_osd_mmu_ctrl);
+		drm_printf(p, "%s_%-35s\taddr: 0x%04X\tvalue: 0x%08X\n", buff,
+			"OSD_MMU_CTRL", reg_addr, value);
 	}
 }
 
@@ -2795,6 +2841,42 @@ static void a9_osd_hw_init(struct meson_vpu_block *vblk)
 	MESON_DRM_BLOCK("%s hw_init done.\n", osd->base.name);
 }
 
+static void a10_osd_hw_init(struct meson_vpu_block *vblk)
+{
+	struct meson_vpu_pipeline *pipeline;
+	struct meson_vpu_osd *osd = to_osd_block(vblk);
+
+	if (!vblk || !osd) {
+		MESON_DRM_BLOCK("hw_init break for NULL.\n");
+		return;
+	}
+
+	pipeline = osd->base.pipeline;
+	if (!pipeline) {
+		MESON_DRM_BLOCK("hw_init break for NULL.\n");
+		return;
+	}
+
+	osd->reg = &a9_osd_mif_reg[vblk->index];
+	osd->reg->viu_osd_mmu_ctrl =
+		a10_osd_mmu_ctrl_reg[vblk->index];
+	osd->mif_acc_mode = LINEAR_MIF;
+	osd->has_gfcd = true;
+	osd->no_afbc_ctrl = true;
+	if (pipeline->osd_capability[vblk->index] & BIT(MMU_SUPPORT))
+		osd->support_mmu = true;
+	osd->format_swap_AR30_BA30 = 1;
+	osd->viu2_hold_line = VIU2_DEFAULT_HOLD_LINE;
+	osd->infos = formats_of_t6d;
+
+    /* osd secure function init */
+#ifdef CONFIG_AMLOGIC_MEDIA_SECURITY
+	secure_register(OSD_MODULE, 0, osd_secure_op, osd_secure_cb);
+#endif
+
+	MESON_DRM_BLOCK("%s hw_init done.\n", osd->base.name);
+}
+
 static void c5_osd_hw_init(struct meson_vpu_block *vblk)
 {
 	struct meson_vpu_pipeline *pipeline;
@@ -2999,6 +3081,17 @@ struct meson_vpu_block_ops c5_osd_ops = {
 	.dump_register = osd_dump_register,
 	.init = c5_osd_hw_init,
 	.init_register = c5_osd_register_init,
+	.fini = osd_hw_fini,
+};
+
+struct meson_vpu_block_ops a10_osd_ops = {
+	.check_state = osd_check_state,
+	.update_state = a9_osd_set_state,
+	.enable = a9_osd_hw_enable,
+	.disable = a9_osd_hw_disable,
+	.dump_register = osd_dump_register,
+	.init = a10_osd_hw_init,
+	.init_register = a9_osd_register_init,
 	.fini = osd_hw_fini,
 };
 #endif

@@ -766,6 +766,27 @@ static const struct meson_vpu_data vpu_a9_data = {
 	.has_gfcd = 1,
 	.enc_method = 2,
 };
+
+static const struct meson_vpu_data vpu_a10_data = {
+	.crtc_func = {
+		.reg_ops = common_reg_ops,
+	},
+	.pipe_ops = &g12a_vpu_pipeline_ops,
+	.osd_ops = &a10_osd_ops,
+	.gfcd_ops = &a10_gfcd_ops,
+	.scaler_ops = &a9_scaler_ops,
+	.osdblend_ops = &a9_osdblend_ops,
+	.hdr_ops = &a10_hdr_ops,
+	.dv_ops = &db_ops,
+	.postblend_ops = &a10_postblend_ops,
+	.video_ops = &video_ops,
+	.osd_formats = &osd_formats_t6d,
+	.video_formats = &video_formats,
+	.drm_rdma_cnt = drm_rdma_cnt,
+	.policy = s7d_policy,
+	.has_gfcd = 1,
+	.enc_method = 2,
+};
 #endif
 
 static const struct meson_vpu_data vpu_s1a_data = {
@@ -847,6 +868,8 @@ static const struct of_device_id am_meson_vpu_driver_dt_match[] = {
 	 .data = &vpu_a9_data,},
 	{.compatible = "amlogic, meson-c5-vpu",
 	 .data = &vpu_c5_data,},
+	{.compatible = "amlogic, meson-a10-vpu",
+	 .data = &vpu_a10_data,},
 #endif
 	{.compatible = "amlogic, meson-s1a-vpu",
 	  .data = &vpu_s1a_data,},

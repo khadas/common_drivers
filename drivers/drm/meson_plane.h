@@ -6,6 +6,7 @@
 #ifndef __MESON_PLANE_H
 #define __MESON_PLANE_H
 
+#include <linux/atomic.h>
 #include <linux/kernel.h>
 #include <drm/drmP.h>
 #include <drm/drm_plane.h>
@@ -102,6 +103,7 @@ struct am_osd_plane {
 	void *vir_addr;
 	u32 dump_size;
 	bool bflg;
+	atomic64_t mmu_check_fail_count;
 	u32 *receive_palette;
 	int osd_permanent_blank;
 	int zorder;

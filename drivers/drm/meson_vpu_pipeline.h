@@ -105,6 +105,7 @@ enum meson_osd_capability {
 	AFBC_SUPPORT = 0,
 	SCALER_SUPPORT = 1,
 	LOCAL_SCALER_SUPPORT,
+	MMU_SUPPORT = 12,
 };
 
 enum slice_index {
@@ -296,6 +297,8 @@ struct meson_vpu_osd_layer_info {
 	int clock;		/* in kHz */
 	struct osd_dimm_info osd_dimm;
 	bool need_flush;
+	bool osd_mmu_en;
+	u32 osd_mmu_pg_mode;
 };
 
 enum osd_mif_acc_mode {
@@ -320,6 +323,7 @@ struct meson_vpu_osd {
 	bool has_gfcd;
 	bool no_afbc_ctrl;
 	bool gfcd_global_alpha_policy;
+	bool support_mmu;
 };
 
 struct osd_zorder_s {
@@ -369,6 +373,8 @@ struct meson_vpu_osd_state {
 	u32 *palette_arry;
 	struct osd_dimm_info osd_dimm;
 	bool need_flush;
+	bool osd_mmu_en;
+	u32 osd_mmu_pg_mode;
 };
 
 enum video_frame_flag {
@@ -705,6 +711,7 @@ struct meson_vpu_gfcd {
 	bool support_global_alpha;
 	u32 start_surface;
 	u32 end_surface;
+	bool support_mmu;
 };
 
 struct meson_vpu_gfcd_state {
@@ -1127,6 +1134,14 @@ extern struct meson_vpu_block_ops a9_scaler_ops;
 extern struct meson_vpu_block_ops a9_postblend_ops;
 extern struct meson_vpu_block_ops a9_osdblend_ops;
 extern struct meson_vpu_block_ops a9_hdr_ops;
+
+/*
+ * for a10 soc
+ */
+extern struct meson_vpu_block_ops a10_hdr_ops;
+extern struct meson_vpu_block_ops a10_osd_ops;
+extern struct meson_vpu_block_ops a10_gfcd_ops;
+extern struct meson_vpu_block_ops a10_postblend_ops;
 
 extern u32 s5_reg_table_cached[VPU_CACHED_REG_TABLE_SIZE];
 extern u32 s7_reg_table_cached[VPU_CACHED_REG_TABLE_SIZE];

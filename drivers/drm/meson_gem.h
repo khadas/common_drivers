@@ -32,6 +32,12 @@ struct am_meson_gem_object {
 	struct dma_buf_attachment *attachment;
 	struct uvm_handle *dma_handle;
 	struct mua_buffer buffer;
+
+	/* OSD MMU */
+	u32 *osd_mmu_table;
+	dma_addr_t osd_mmu_table_dma;
+	u32 osd_mmu_pages;
+	u32 osd_mmu_pg_mode;
 };
 
 /* GEM MANAGER CREATE*/
@@ -83,4 +89,5 @@ struct drm_gem_object *am_meson_drm_gem_prime_import(struct drm_device *dev,
 						     struct dma_buf *dmabuf);
 
 u8 *am_meson_drm_vmap(ulong addr, u32 size, bool *bflg);
+u32 osd_mmu_pg_mode_to_size(u32 pg_mode);
 #endif /* __AM_MESON_GEM_H */

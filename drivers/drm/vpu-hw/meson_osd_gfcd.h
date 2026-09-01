@@ -114,6 +114,9 @@
 #define GFCD_MIF_BODY_BADDR_A9                        0x4508
 #define GFCD_MIF_BODY_URGENT_A9                       0x4509
 #define GFCD_MIF_BODY_DIMENSION_A9                    0x450a
+#define GFCD_MMU_CTRL_A10                             0x4519
+#define GFCD_HEAD_MMU_BADDR_A10                       0x451a
+#define GFCD_BODY_MMU_BADDR_A10                       0x451b
 
 //GFCD S1 For A9
 #define GFCD_FRM_BGN_S1_A9                               0x45c0
@@ -139,6 +142,9 @@
 #define GFCD_MIF_BODY_BADDR_S1_A9                        0x4578
 #define GFCD_MIF_BODY_URGENT_S1_A9                       0x4579
 #define GFCD_MIF_BODY_DIMENSION_S1_A9                    0x457a
+#define GFCD_MMU_CTRL_S1_A10                             0x4589
+#define GFCD_HEAD_MMU_BADDR_S1_A10                       0x458a
+#define GFCD_BODY_MMU_BADDR_S1_A10                       0x458b
 
 //GFCD S2 For A9
 #define GFCD_GLB_CLK_CTRL_S2_A9                          0x46f0
@@ -174,6 +180,15 @@
 #define VIU_OSD4_PATH_CTRL                         0x1a79
 #define VIU_OSD5_PATH_CTRL                         0x1a86
 
+#define GFCD_HEAD_MMU_PG_MODE_MASK	GENMASK(5, 4)
+#define GFCD_BODY_MMU_PG_MODE_MASK	GENMASK(21, 20)
+
+struct gfcd_reg_mmu_s {
+	u32 gfcd_mmu_ctrl;
+	u32 gfcd_head_mmu_baddr;
+	u32 gfcd_body_mmu_baddr;
+};
+
 struct gfcd_reg_s {
 	u32 gfcd_mif_mode_sel;
 	u32 gfcd_mif_head_baddr;
@@ -189,6 +204,7 @@ struct gfcd_reg_s {
 	u32 gfcd_ro_solid_g0;
 	u32 vpp_osd_hdr_div_alpha;
 	u32 gfcd_glb_alpha;
+	struct gfcd_reg_mmu_s *mmu_reg;
 };
 
 enum gfcd_core_e {

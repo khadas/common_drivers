@@ -8,6 +8,7 @@
 #include "meson_vpu_reg.h"
 #include "meson_osd_afbc.h"
 #include "meson_osd_gfcd.h"
+#include "meson_vpu.h"
 
 static struct gfcd_reg_s gfcd_reg[2] = {
 	{
@@ -39,6 +40,19 @@ static struct gfcd_reg_s gfcd_reg[2] = {
 		GFCD_MIF_BODY_CTRL_S1,
 		GFCD_RO_SOLID_G0_S1,
 		VPP_OSD_HDR_DIV_ALPHA,
+	},
+};
+
+static struct gfcd_reg_mmu_s a10_gfcd_mmu_reg[2] = {
+	{
+		GFCD_MMU_CTRL_A10,
+		GFCD_HEAD_MMU_BADDR_A10,
+		GFCD_BODY_MMU_BADDR_A10,
+	},
+	{
+		GFCD_MMU_CTRL_S1_A10,
+		GFCD_HEAD_MMU_BADDR_S1_A10,
+		GFCD_BODY_MMU_BADDR_S1_A10,
 	},
 };
 
@@ -118,6 +132,76 @@ static int gfcd_check_state(struct meson_vpu_block *vblk,
 	return 0;
 }
 
+static void gfcd_mmu_config(struct meson_vpu_osd_layer_info *plane_info,
+				struct gfcd_reg_s *reg, struct rdma_reg_ops *reg_ops,
+				struct meson_vpu_gfcd *gfcd)
+{
+	struct meson_vpu_pipeline *pipeline;
+	u32 mmu_ctrl = 0;
+	u64 header_addr;
+	bool is_afrc;
+	struct gfcd_reg_mmu_s *mmu_reg;
+	struct meson_drm *priv;
+
+	if (!reg || !plane_info || !reg_ops || !gfcd) {
+		DRM_ERROR("GFCD mmu config Invalid parameters!");
+		return;
+	}
+
+	mmu_reg = reg->mmu_reg;
+	header_addr = plane_info->phy_addr;
+	pipeline = gfcd->base.pipeline;
+	priv = pipeline->priv;
+	is_afrc = (plane_info->process_unit == GFCD_AFRC) ? 1 : 0;
+
+	if (gfcd->support_mmu) {
+		if (!mmu_reg) {
+			DRM_ERROR("mmu gfcd reg Invalid\n");
+			return;
+		}
+
+		mmu_ctrl = meson_drm_read_reg(mmu_reg->gfcd_mmu_ctrl);
+		if (plane_info->osd_mmu_en) {
+			mmu_ctrl &= ~GFCD_BODY_MMU_PG_MODE_MASK;
+			mmu_ctrl |= FIELD_PREP(GFCD_BODY_MMU_PG_MODE_MASK,
+					plane_info->osd_mmu_pg_mode);
+			reg_ops->rdma_write_reg(mmu_reg->gfcd_body_mmu_baddr,
+						header_addr >> 4);
+			mmu_ctrl |= BIT(16);	/* enable mmu mode for body */
+
+			/* set head addr for afbc*/
+			if (!is_afrc) {
+				reg_ops->rdma_write_reg(mmu_reg->gfcd_head_mmu_baddr,
+							header_addr >> 4);
+				mmu_ctrl |= BIT(0); /* enable mmu mode for head */
+				mmu_ctrl &= ~GFCD_HEAD_MMU_PG_MODE_MASK;
+				mmu_ctrl |= FIELD_PREP(GFCD_HEAD_MMU_PG_MODE_MASK,
+						plane_info->osd_mmu_pg_mode);
+			} else {
+				mmu_ctrl &= ~BIT(0); /* disable mmu mode for head */
+			}
+		} else {
+			mmu_ctrl &= ~BIT(0);  /* disable mmu mode for head */
+			mmu_ctrl &= ~BIT(16); /* disable mmu mode for body */
+
+			reg_ops->rdma_write_reg(reg->gfcd_mif_head_baddr,
+						header_addr >> 4);
+			/* set body addr for afrc*/
+			if (is_afrc)
+				reg_ops->rdma_write_reg(reg->gfcd_mif_body_baddr,
+							header_addr >> 4);
+		}
+		reg_ops->rdma_write_reg(mmu_reg->gfcd_mmu_ctrl, mmu_ctrl);
+	} else {
+		reg_ops->rdma_write_reg(reg->gfcd_mif_head_baddr,
+					header_addr >> 4);
+		/* set body addr for afrc*/
+		if (is_afrc)
+			reg_ops->rdma_write_reg(reg->gfcd_mif_body_baddr,
+						header_addr >> 4);
+	}
+}
+
 static void gfcd_set_surfaces(struct meson_vpu_block *vblk,
 				struct meson_vpu_block_state *state,
 				struct meson_vpu_block_state *old_state,
@@ -129,7 +213,6 @@ static void gfcd_set_surfaces(struct meson_vpu_block *vblk,
 	struct rdma_reg_ops *reg_ops;
 	struct gfcd_reg_s *reg;
 	const struct meson_drm_format_info *info;
-	u64 header_addr;
 	u32 val;
 	bool reverse_x, reverse_y, is_afrc, gfcd_en = 0;
 	u8 tile_mode, blk_mode = 0, alpha_replace = 0;
@@ -162,7 +245,6 @@ static void gfcd_set_surfaces(struct meson_vpu_block *vblk,
 			reverse_x = (plane_info->rotation & DRM_MODE_REFLECT_X) ? 1 : 0;
 			reverse_y = (plane_info->rotation & DRM_MODE_REFLECT_Y) ? 1 : 0;
 
-			header_addr = plane_info->phy_addr;
 			is_afrc = (plane_info->process_unit == GFCD_AFRC) ? 1 : 0;
 
 			info = __meson_drm_gfcd_format_info(plane_info->pixel_format);
@@ -180,14 +262,7 @@ static void gfcd_set_surfaces(struct meson_vpu_block *vblk,
 			/*reverse config*/
 			reg_ops->rdma_write_reg_bits(reg->gfcd_mif_mode_sel, reverse_x, 4, 1);
 			reg_ops->rdma_write_reg_bits(reg->gfcd_mif_mode_sel, reverse_y, 5, 1);
-
-			/* set header addr */
-			reg_ops->rdma_write_reg(reg->gfcd_mif_head_baddr, header_addr >> 4);
-
-			/* set body addr for afrc*/
-			if (is_afrc)
-				reg_ops->rdma_write_reg(reg->gfcd_mif_body_baddr, header_addr >> 4);
-
+			gfcd_mmu_config(plane_info, reg, reg_ops, gfcd);
 			// TOP
 			reg_ops->rdma_write_reg(reg->gfcd_frm_bgn,
 						plane_info->src_y << 16 | plane_info->src_x);
@@ -372,6 +447,7 @@ static void gfcd_dump_register(struct drm_printer *p,
 	u32 value = 0, reg_addr;
 	struct meson_vpu_gfcd *gfcd;
 	struct gfcd_reg_s *reg;
+	struct gfcd_reg_mmu_s *mmu_reg;
 	char buff[16];
 	int i;
 
@@ -379,6 +455,7 @@ static void gfcd_dump_register(struct drm_printer *p,
 
 	for (i = gfcd->start_surface; i <= gfcd->end_surface; i++) {
 		reg = &gfcd->reg[i];
+		mmu_reg = reg->mmu_reg;
 		snprintf(buff, 8, "OSD%d", i + 1);
 		drm_printf(p, "gfbc status [%d]\n", gfcd->gfbc_err_cnt);
 		reg_addr = reg->gfcd_mif_mode_sel;
@@ -435,6 +512,21 @@ static void gfcd_dump_register(struct drm_printer *p,
 		value = meson_drm_read_reg(reg_addr);
 		drm_printf(p, "%s_%-27s\t\taddr: 0x%04X\tvalue: 0x%08X\n", buff,
 				  "GFCD_MIF_BODY_CTRL", reg_addr, value);
+
+		if (mmu_reg) {
+			reg_addr = mmu_reg->gfcd_mmu_ctrl;
+			value = meson_drm_read_reg(reg_addr);
+			drm_printf(p, "%s_%-27s\t\taddr: 0x%04X\tvalue: 0x%08X\n", buff,
+					"GFCD_MMU_CTRL", reg_addr, value);
+			reg_addr = mmu_reg->gfcd_head_mmu_baddr;
+			value = meson_drm_read_reg(reg_addr);
+			drm_printf(p, "%s_%-27s\t\taddr: 0x%04X\tvalue: 0x%08X\n", buff,
+					"GFCD_HEAD_MMU_ADDR", reg_addr, value);
+			reg_addr = mmu_reg->gfcd_body_mmu_baddr;
+			value = meson_drm_read_reg(reg_addr);
+			drm_printf(p, "%s_%-27s\t\taddr: 0x%04X\tvalue: 0x%08X\n", buff,
+					"GFCD_BODY_MMU_ADDR", reg_addr, value);
+		}
 	}
 
 	reg_addr = OSD_PATH_MISC_CTRL;
@@ -489,6 +581,31 @@ static void a9_gfcd_hw_init(struct meson_vpu_block *vblk)
 	DRM_DEBUG("%s hw init.\n", vblk->name);
 }
 
+static void a10_gfcd_hw_init(struct meson_vpu_block *vblk)
+{
+	struct meson_vpu_gfcd *gfcd = to_gfcd_block(vblk);
+	struct meson_vpu_pipeline *pipeline;
+	int i = 0;
+
+	pipeline = gfcd->base.pipeline;
+	gfcd->reg = &a9_gfcd_reg[0];
+	for (i = 0; i < ARRAY_SIZE(a10_gfcd_mmu_reg); i++)
+		gfcd->reg[i].mmu_reg = &a10_gfcd_mmu_reg[i];
+
+	/*
+	 * One GFCD block controls one surface.
+	 * The DTS GFCD index must match the OSD surface index.
+	 */
+	gfcd->start_surface = vblk->index;
+	gfcd->end_surface = vblk->index;
+
+	gfcd->support_global_alpha = 1;
+	gfcd->support_mmu =
+		!!(pipeline->osd_capability[vblk->index] & BIT(MMU_SUPPORT));
+
+	DRM_DEBUG("%s hw init.\n", vblk->name);
+}
+
 static void gfcd_hw_fini(struct meson_vpu_block *vblk)
 {
 }
@@ -510,6 +627,16 @@ struct meson_vpu_block_ops a9_gfcd_ops = {
 	.disable = gfcd_hw_disable,
 	.dump_register = gfcd_dump_register,
 	.init = a9_gfcd_hw_init,
+	.fini = gfcd_hw_fini,
+};
+
+struct meson_vpu_block_ops a10_gfcd_ops = {
+	.check_state = gfcd_check_state,
+	.update_state = a9_gfcd_set_state,
+	.enable = gfcd_hw_enable,
+	.disable = gfcd_hw_disable,
+	.dump_register = gfcd_dump_register,
+	.init = a10_gfcd_hw_init,
 	.fini = gfcd_hw_fini,
 };
 

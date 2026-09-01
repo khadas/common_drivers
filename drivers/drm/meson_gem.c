@@ -29,6 +29,21 @@
 
 #define MESON_GEM_NAME "meson_gem"
 
+u32 osd_mmu_pg_mode_to_size(u32 pg_mode)
+{
+	switch (pg_mode & 0x3) {
+	case 1:
+		return SZ_8K;
+	case 2:
+		return SZ_16K;
+	case 3:
+		return SZ_32K;
+	case 0:
+	default:
+		return SZ_4K;
+	}
+}
+
 #if (defined CONFIG_AMLOGIC_HEAP_CMA) || (defined CONFIG_AMLOGIC_HEAP_CODEC_MM)
 static void zap_dma_buf_range(struct page *dma_page, unsigned long len)
 {
@@ -337,6 +352,23 @@ int am_meson_prime_handle_to_fd(struct drm_device *dev, void *data,
 static void am_meson_gem_free_buf(struct drm_device *dev,
 				      struct am_meson_gem_object *meson_gem_obj)
 {
+	u32 page_size;
+	u32 max_entries;
+
+	page_size = osd_mmu_pg_mode_to_size(meson_gem_obj->osd_mmu_pg_mode);
+	max_entries = meson_gem_obj->base.size / page_size;
+
+	if (meson_gem_obj->osd_mmu_table) {
+		dma_free_coherent(dev->dev,
+				max_entries * sizeof(u32),
+				meson_gem_obj->osd_mmu_table,
+				meson_gem_obj->osd_mmu_table_dma);
+
+		meson_gem_obj->osd_mmu_table = NULL;
+		meson_gem_obj->osd_mmu_table_dma = 0;
+		meson_gem_obj->osd_mmu_pages = 0;
+	}
+
 #ifdef CONFIG_AMLOGIC_ION
 	if (meson_gem_obj->ionbuffer) {
 		DRM_DEBUG_PRIME("free buffer(0x%p),dmabuf(%px)\n",
@@ -989,6 +1021,9 @@ am_meson_gem_prime_import_sg_table(struct drm_device *dev,
 {
 	struct am_meson_gem_object *meson_gem_obj;
 	int ret;
+
+	if (!attach->dmabuf)
+		return ERR_PTR(-EINVAL);
 
 	meson_gem_obj = kzalloc(sizeof(*meson_gem_obj), GFP_KERNEL);
 	if (!meson_gem_obj)

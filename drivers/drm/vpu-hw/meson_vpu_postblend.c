@@ -745,6 +745,105 @@ static void a9_postblend_set_state(struct meson_vpu_block *vblk,
 		  scope.h_start, scope.h_end, scope.v_start, scope.v_end);
 }
 
+static void a10_postblend_set_state(struct meson_vpu_block *vblk,
+				struct meson_vpu_block_state *state,
+				struct meson_vpu_block_state *old_state,
+				struct meson_vpu_sub_pipeline_state *mvps)
+{
+	int i, crtc_index;
+	struct am_meson_crtc *amc;
+
+	struct meson_vpu_postblend *postblend = to_postblend_block(vblk);
+	struct osd_scope_s scope = {0, 1919, 0, 1079};
+	struct postblend_reg_s *reg = postblend->reg;
+	struct rdma_reg_ops *reg_ops = state->sub->reg_ops;
+
+	crtc_index = vblk->index;
+	amc = vblk->pipeline->priv->crtcs[crtc_index];
+
+	if (vblk->ops->init_register)
+		vblk->ops->init_register(vblk, state);
+
+	MESON_DRM_BLOCK("%s set_state called.\n", postblend->base.name);
+	scope.h_start = mvps->vpp_scope_x;
+	scope.v_start = mvps->vpp_scope_y;
+	scope.h_end = scope.h_start + mvps->osdblend_output_width - 1;
+	scope.v_end = scope.v_start + mvps->osdblend_output_height - 1;
+
+#ifdef CONFIG_AMLOGIC_MEDIA_SECURITY
+	secure_config(OSD_MODULE, mvps->sec_src, crtc_index);
+#endif
+
+	if (crtc_index == 0) {
+		vpp_osd1_blend_scope_set(vblk, reg_ops, reg, scope);
+
+		if (amc->blank_enable) {
+			vpp_osd1_postblend_mux_set(vblk, reg_ops,
+						   postblend->reg, VPP_NULL);
+		} else {
+			/*dout switch config*/
+			osd1_blend_switch_set(vblk, reg_ops, postblend->reg,
+					      VPP_POSTBLEND);
+			/*vpp input config*/
+			vpp_osd1_preblend_mux_set(vblk, reg_ops,
+						  postblend->reg, VPP_NULL);
+
+			vpp_osd1_postblend_mux_set(vblk, reg_ops,
+						   postblend->reg,
+						   VPP_OSD2);
+		}
+
+		for (i = 0; i < MESON_MAX_OSDS; i++) {
+			if (mvps->plane_info[i].enable &&
+			    mvps->plane_info[i].crtc_index == crtc_index) {
+				osd_set_vpp_path_default(vblk, reg_ops, i + 1,
+							 crtc_index);
+			}
+		}
+
+		vpp_chk_crc(vblk, reg_ops, amc);
+		osd1_blend_premult_set(vblk, reg_ops, reg);
+	} else {
+		/* 1:vd1-din0, 2:osd1-din1 */
+
+		u32 bld_src2_sel = 2;
+		u32 scaler_index = 2;
+		struct postblend1_reg_s *reg1 = postblend->reg1;
+
+		for (i = 0; i < MESON_MAX_OSDS; i++) {
+			if (mvps->plane_info[i].enable &&
+			    mvps->plane_info[i].crtc_index == crtc_index) {
+				bld_src2_sel = i;
+				scaler_index = i;
+				break;
+			}
+		}
+
+		scope.h_start = mvps->plane_info[scaler_index].dst_x;
+		scope.h_end = scope.h_start + mvps->scaler_param[scaler_index].output_width - 1;
+		scope.v_start = mvps->plane_info[scaler_index].dst_y;
+		scope.v_end = scope.v_start + mvps->scaler_param[scaler_index].output_height - 1;
+
+		vpp1_osd1_blend_scope_set(vblk, reg_ops, reg1, scope);
+		reg_ops->rdma_write_reg_bits(A9_VPP1_OSD1_BLEND_SRC_CTRL, 0x2, 0, 4);
+
+		if (bld_src2_sel == 1) {
+			if (postblend->postblend_path_mask) {
+				//crtc_index=1
+				reg_ops->rdma_write_reg_bits(OSD2_FIELD_SEL, crtc_index, 0, 2);
+				reg_ops->rdma_write_reg_bits(VIU_OSD2_PATH_CTRL, 0x1, 4, 1);
+				reg_ops->rdma_write_reg_bits(OSD2_PATH_MISC_CTRL, 0, 0, 4);
+				reg_ops->rdma_write_reg_bits(OSD3_PATH_MISC_CTRL, 0x2, 0, 4);
+			}
+		} else {
+			MESON_DRM_BLOCK("invalid src2_sel %d\n", bld_src2_sel);
+		}
+	}
+
+	MESON_DRM_BLOCK("scope h/v start/end [%d,%d,%d,%d].\n",
+		  scope.h_start, scope.h_end, scope.v_start, scope.v_end);
+}
+
 static void t6d_postblend_set_state(struct meson_vpu_block *vblk,
 				struct meson_vpu_block_state *state,
 				struct meson_vpu_block_state *old_state,
@@ -1918,6 +2017,61 @@ static void a9_postblend_register_init(struct meson_vpu_block *vblk,
 	MESON_DRM_BLOCK("%s register_init called.\n", postblend->base.name);
 }
 
+static void a10_postblend_register_init(struct meson_vpu_block *vblk,
+	struct meson_vpu_block_state *state)
+{
+	int i;
+	u32 reg_val;
+	struct meson_vpu_postblend *postblend = to_postblend_block(vblk);
+	int crtc_index = vblk->index;
+	struct rdma_reg_ops *reg_ops = state->sub->reg_ops;
+	struct am_meson_crtc *amc;
+	u32 *crtcmask_osd = NULL;
+
+	if (vblk->init_done)
+		return;
+
+	amc = vblk->pipeline->priv->crtcs[crtc_index];
+	crtcmask_osd = amc->priv->of_conf.crtcmask_osd;
+
+	for (i = 0; i < MESON_MAX_OSDS; i++) {
+		if (crtcmask_osd[i] == crtc_index) {
+			if (i == MESON_OSD1) {
+				reg_val = meson_drm_read_reg(VIU_OSD1_PATH_CTRL);
+				reg_val = reg_val | BIT(0);	 /* osd scaler before osdblend */
+				reg_val &= ~(BIT(4));   /*no bypass osdblend*/
+				reg_ops->rdma_write_reg(VIU_OSD1_PATH_CTRL, reg_val);
+			} else if (i == MESON_OSD2) {
+				reg_val = meson_drm_read_reg(VIU_OSD2_PATH_CTRL);
+				if (crtc_index == 0) {
+					reg_val = reg_val |
+							BIT(0); /* osd scaler before osdblend */
+					reg_val &= ~(BIT(4)); /*no bypass osdblend*/
+				} else if (crtc_index == 1) {
+					reg_val = reg_val |
+							BIT(0) | /* osd scaler before osdblend */
+							BIT(4);  /*bypass osdblend*/
+				}
+				reg_ops->rdma_write_reg(VIU_OSD2_PATH_CTRL, reg_val);
+			} else if (i == MESON_OSD3) {
+				reg_val = meson_drm_read_reg(VIU_OSD3_PATH_CTRL);
+				reg_val = reg_val |
+						BIT(0);  /* osd scaler before osdblend */
+				reg_val &= ~(BIT(4)); /*no bypass osdblend*/
+				reg_ops->rdma_write_reg(VIU_OSD3_PATH_CTRL, reg_val);
+			}
+		}
+	}
+
+	if (crtc_index == 1) {
+		reg_ops->rdma_write_reg(VPP1_OSD2_BLEND_SRC_CTRL, 0);
+		reg_ops->rdma_write_reg(A9_VPP1_BLEND_DUMMY_ALPHA, 0x10080100);
+	}
+
+	vblk->init_done = 1;
+	MESON_DRM_BLOCK("%s register_init called.\n", postblend->base.name);
+}
+
 static void t3_postblend_hw_init(struct meson_vpu_block *vblk)
 {
 	struct meson_vpu_postblend *postblend = to_postblend_block(vblk);
@@ -2188,5 +2342,15 @@ struct meson_vpu_block_ops c5_postblend_ops = {
 	.disable = c5_postblend_hw_disable,
 	.dump_register = postblend_dump_register,
 	.init = c5_postblend_hw_init,
+};
+
+struct meson_vpu_block_ops a10_postblend_ops = {
+	.check_state = postblend_check_state,
+	.update_state = a10_postblend_set_state,
+	.enable = postblend_hw_enable,
+	.disable = a9_postblend_hw_disable,
+	.dump_register = a9_postblend_dump_register,
+	.init = a9_postblend_hw_init,
+	.init_register = a10_postblend_register_init,
 };
 #endif

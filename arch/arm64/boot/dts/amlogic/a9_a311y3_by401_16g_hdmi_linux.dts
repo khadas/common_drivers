@@ -16,8 +16,8 @@
 #include "meson-ir-map-linux.dtsi"
 #include <dt-bindings/usb/pd.h>
 / {
-	amlogic-dt-id = "a9_a311y3_by401_hdmi";
-	compatible = "a9_a311y3_by401_hdmi";
+	amlogic-dt-id = "a9_a311y3_by401-16g-hdmi";
+	compatible = "a9_a311y3_by401-16g-hdmi";
 	interrupt-parent = <&gic>;
 	#address-cells = <2>;
 	#size-cells = <2>;
@@ -54,7 +54,7 @@
 	memory@0 {
 		device_type = "memory";
 		linux,usable-memory = <0x0 0x000000 0x0 0xe0000000
-				       0x1 0x000000 0x1 0x20000000>;
+				       0x1 0x000000 0x00000003 0x000000>;
 	};
 
 	reserved-memory {
@@ -1829,6 +1829,7 @@
 		function = "tdmoutb_lane0";
 	};
 };
+
 &amlvecm {
 	compatible = "amlogic, vecm-a9";
 	dev_name = "aml_vecm";

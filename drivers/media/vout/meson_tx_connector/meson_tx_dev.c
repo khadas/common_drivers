@@ -284,7 +284,7 @@ unsigned char *meson_tx_get_raw_edid(struct meson_tx_dev *tx_dev)
 }
 EXPORT_SYMBOL(meson_tx_get_raw_edid);
 
-/* only check vic in edid */
+/* check VIC declared in EDID or DisplayID */
 bool meson_tx_edid_validate_vic(struct rx_cap *rxcap, u32 vic)
 {
 	int i = 0;
@@ -332,6 +332,15 @@ bool meson_tx_edid_validate_vic(struct rx_cap *rxcap, u32 vic)
 			if (rxcap->video_cap.vic[i] == vic) {
 				edid_matched = true;
 				break;
+			}
+		}
+		/* check CEA timing declared in DisplayID */
+		if (!edid_matched) {
+			for (i = 0; i < rxcap->disp_id_cap.video_cap.vic_count; i++) {
+				if (rxcap->disp_id_cap.video_cap.vic[i] == vic) {
+					edid_matched = true;
+					break;
+				}
 			}
 		}
 	} else {

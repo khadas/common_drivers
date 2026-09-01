@@ -38,6 +38,12 @@
  * 1 <= N <= 22
  */
 #define BLK_TIMING_2_CNT	22
+/*
+ * Refer to VESA® Display Identification Data (DisplayID) Standard Version 1.3
+ * Table 4-31: Supported CEA Timing Standard Data Block
+ * Number of Payload Bytes in BLOCK = 0x08h
+ */
+#define BLK_CEA_TIMING_CNT	8
 
 #define VESA_IEEE_OUI				0x3a0292
 
@@ -465,6 +471,13 @@ struct dynamic_video_timing_range_limits {
 struct dynamic_video_timing_range_limits_data_block {
 	struct displayid_block product_id_header;
 	struct dynamic_video_timing_range_limits dynamic_video_timing_range;
+};
+
+/* Table 4-31: Supported CEA Timing Standard Data Block of DisplayID v1.3 */
+struct displayid_cea_timing_standard_data_block {
+	struct displayid_block base;
+	/* DisplayID payload: 8 bitmap bytes, bit 0 means VIC 1. */
+	u8 vic_bitmap[BLK_CEA_TIMING_CNT];
 };
 
 struct dynamic_video_timing_range_limits_info {

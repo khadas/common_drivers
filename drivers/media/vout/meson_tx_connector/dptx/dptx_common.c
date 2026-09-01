@@ -248,7 +248,8 @@ int dptx_get_mode_list(struct dptx_common *tx_comm, struct tx_timing **timing_li
 		}
 	}
 
-	len = disp_id_cap->timing_count + vic_count + prxcap->dtd_vesa_timing_count;
+	len = disp_id_cap->timing_count + vic_count + prxcap->dtd_vesa_timing_count +
+		disp_id_cap->video_cap.vic_count;
 	if (len <= 0) {
 		DPTX_ERROR("No valid timings found, len is %d\n", len);
 		goto out;
@@ -303,7 +304,7 @@ int dptx_get_mode_list(struct dptx_common *tx_comm, struct tx_timing **timing_li
 			 sizeof(*vesa_dtd_timing));
 	}
 
-	/* step3: filter supported timings in Display_ID */
+	/* step3: filter supported timings and VICs in Display_ID */
 	for (i = 0; i < disp_id_cap->timing_count; i++) {
 		display_id_timing = &disp_id_cap->timing[i / BLK_TIMING_CNT][i % BLK_TIMING_CNT];
 		/* always treat timing supported under pxp */
@@ -311,6 +312,30 @@ int dptx_get_mode_list(struct dptx_common *tx_comm, struct tx_timing **timing_li
 			!dptx_validate_timing_with_basic_cs(&tx_comm->base, display_id_timing))
 			continue;
 		memcpy(&dptx_timings[count++], display_id_timing, sizeof(*display_id_timing));
+	}
+	for (i = 0; i < disp_id_cap->video_cap.vic_count; i++) {
+		vic = disp_id_cap->video_cap.vic[i];
+		if (vic == HDMI_0_UNKNOWN)
+			continue;
+
+		prefer_vic = dptx_get_prefer_vic(&tx_comm->base, vic);
+		if (prefer_vic != vic) {
+			DPTX_DEBUG_EDID("%s: prefer vic:%d exist, ignore vic:%d\n",
+				__func__, prefer_vic, vic);
+			continue;
+		}
+		edid_timing = meson_tx_mode_vic_to_timing(vic);
+		if (!edid_timing) {
+			DPTX_DEBUG_EDID("%s: DisplayID vic[%d] not found in timing list.\n",
+				__func__, vic);
+			continue;
+		}
+		/* always treat timing supported under pxp */
+		if (!tx_comm->base.pxp_mode &&
+				!dptx_validate_timing_with_basic_cs(&tx_comm->base,
+					(struct tx_timing *)edid_timing))
+			continue;
+		memcpy(&dptx_timings[count++], edid_timing, sizeof(*edid_timing));
 	}
 	/* remove duplicate timings */
 	dptx_remove_duplicates_timing(dptx_timings, &count);

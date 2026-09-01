@@ -3331,6 +3331,54 @@ static int displayid_add_detailed_2_modes(struct display_id_cap *disp_id_cap,
 	return 0;
 }
 
+static int displayid_add_cea_modes(struct display_id_cap *disp_id_cap,
+	struct displayid_block *block)
+{
+	struct displayid_cea_timing_standard_data_block *cea_timing;
+	u8 byte_idx;
+	u8 bit_idx;
+	enum hdmi_vic vic;
+
+	if (!disp_id_cap || !block)
+		return -1;
+
+	cea_timing = (struct displayid_cea_timing_standard_data_block *)block;
+	if (block->num_bytes != sizeof(cea_timing->vic_bitmap)) {
+		pr_err("CEA timing block bytes(%d) invalid\n", block->num_bytes);
+		return -1;
+	}
+
+	/*
+	 * DisplayID 1.3 CEA Timing Codes is a bitmap, not an array of
+	 * VIC values.  Payload byte 0 bit 0 denotes VIC 1, byte 0 bit 7
+	 * denotes VIC 8, and so on.  The eight payload bytes cover VICs 1
+	 * through 64.
+	 * VICs above 64 cannot be represented by this DisplayID 1.x block.
+	 */
+	for (byte_idx = 0; byte_idx < ARRAY_SIZE(cea_timing->vic_bitmap); byte_idx++) {
+		for (bit_idx = 0; bit_idx < 8; bit_idx++) {
+			if (!(cea_timing->vic_bitmap[byte_idx] & BIT(bit_idx)))
+				continue;
+
+			vic = byte_idx * 8 + bit_idx + 1;
+			switch (vic) {
+			case HDMI_2_720x480p60_4x3:
+			case HDMI_4_1280x720p60_16x9:
+			case HDMI_16_1920x1080p60_16x9:
+			case HDMI_47_1280x720p120_16x9:
+			case HDMI_48_720x480p120_4x3:
+			case HDMI_63_1920x1080p120_16x9:
+				store_cea_idx(&disp_id_cap->video_cap, vic);
+				break;
+			default:
+				break;
+			}
+		}
+	}
+
+	return 0;
+}
+
 static int displayid_parse_display_interface_v1(struct display_id_cap *disp_id_cap,
 	struct displayid_block *block)
 {
@@ -3603,6 +3651,7 @@ static int display_id_section_parse(struct display_id_cap *disp_id_cap, u8 *disp
 		case DATA_BLOCK_VESA_TIMING:
 			break;
 		case DATA_BLOCK_CEA_TIMING:
+			displayid_add_cea_modes(disp_id_cap, block);
 			break;
 		case DATA_BLOCK_VIDEO_TIMING_RANGE:
 			break;
@@ -4546,6 +4595,17 @@ int meson_tx_displayid_print_rx_cap(struct display_id_cap *disp_id_cap,
 	pos += snprintf(buffer + pos, buffer_len - pos,
 			"seamless_support: %d\n",
 			disp_id_cap->dynamic_video_timing_range.seamless_support_flag);
+
+	if (disp_id_cap->video_cap.vic_count != 0) {
+		pos += snprintf(buffer + pos, buffer_len - pos,
+			"CEA Timing Standard Block VIC:");
+		for (i = 0; i < disp_id_cap->video_cap.vic_count && pos < buffer_len; i++) {
+			pos += snprintf(buffer + pos, buffer_len - pos,
+				" %d", disp_id_cap->video_cap.vic[i]);
+		}
+		pos += snprintf(buffer + pos, buffer_len - pos,
+			"\n");
+	}
 
 	return pos;
 }

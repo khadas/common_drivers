@@ -51,7 +51,6 @@ unsigned long aml_alloc_pages_array(gfp_t gfp, unsigned long nr_pages, struct pa
 {
 	int cpu, cpus, i = 0, j = 0, k = 0, ret = 0, enomem = 0, einv = 0;
 	atomic_t ok;
-	unsigned long flags;
 	struct alloc_page_pcp *work;
 	unsigned int max_count = MAX_JOB_NUMBER * TASK_ARRAY_NUMBER;
 
@@ -80,7 +79,6 @@ unsigned long aml_alloc_pages_array(gfp_t gfp, unsigned long nr_pages, struct pa
 	i = 0;
 
 	atomic_set(&ok, 0);
-	local_irq_save(flags);
 	for (cpu = 0; cpu < ALLOC_PAGE_NUM_KTHREAD; cpu++) {
 		work = &alloc_kthread_array[cpu];
 		complete(&work->start);
@@ -90,7 +88,6 @@ unsigned long aml_alloc_pages_array(gfp_t gfp, unsigned long nr_pages, struct pa
 			break;
 		}
 	}
-	local_irq_restore(flags);
 
 	for (cpu = 0; cpu < i; cpu++) {
 		work = &alloc_kthread_array[cpu];

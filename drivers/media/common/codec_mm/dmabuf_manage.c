@@ -273,6 +273,7 @@ static int dmabuf_manage_tee_unpack_u64(const char *shm, u64 *num, u32 *poff)
 	return 0;
 }
 
+#if !IS_ENABLED(CONFIG_PREEMPT_RT)
 static int dmabuf_manage_tee_unpack_buf(const char *shm, char *pbuf_addr,
 	u32 *size, u32 *poff)
 {
@@ -307,6 +308,7 @@ static int dmabuf_manage_tee_unpack_buf(const char *shm, char *pbuf_addr,
 
 	return 0;
 }
+#endif
 #endif
 
 static int dmabuf_manage_attach(struct dma_buf *dbuf, struct dma_buf_attachment *attachment)
@@ -512,6 +514,7 @@ static int dmabuf_manage_secmem_ctx_match(struct tee_ioctl_version_data *ver,
 	return (ver && ver->impl_id == TEE_IMPL_ID_OPTEE);
 }
 
+#if !IS_ENABLED(CONFIG_PREEMPT_RT)
 static int dmabuf_manage_secmem_tee_init(void)
 {
 	int res = -1;
@@ -556,9 +559,13 @@ error:
 	return -1;
 }
 #endif
+#endif
 
 int dmabuf_manage_support_nohead(void)
 {
+#if IS_ENABLED(CONFIG_PREEMPT_RT)
+	return 0;
+#else
 #if IS_ENABLED(CONFIG_AMLOGIC_OPTEE)
 	int res = -1;
 	u32 in_len = 0;
@@ -612,11 +619,15 @@ error:
 #else
 	return 0;
 #endif
+#endif
 }
 EXPORT_SYMBOL(dmabuf_manage_support_nohead);
 
 int dmabuf_manage_vp9_probe_metadata(phys_addr_t phy, u32 size, unsigned char *meta, u32 *meta_size)
 {
+#if IS_ENABLED(CONFIG_PREEMPT_RT)
+	return 0;
+#else
 #if IS_ENABLED(CONFIG_AMLOGIC_OPTEE)
 	int res = -1;
 	u32 in_len = 0;
@@ -700,6 +711,7 @@ error:
 	return res;
 #else
 	return -1;
+#endif
 #endif
 }
 EXPORT_SYMBOL(dmabuf_manage_vp9_probe_metadata);

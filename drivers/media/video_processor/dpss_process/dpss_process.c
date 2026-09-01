@@ -97,7 +97,7 @@ static u32 hdr_state_flag; /*0:normal 1:need send flag to force pq unmute*/
 static u32 low_memory_ctl;
 static bool is_dec_set_bypass_mode;
 static atomic_t dpss_instance_count = ATOMIC_INIT(0);
-
+static u32 pause_frame_count = 5;
 static DEFINE_MUTEX(dpss_process_mutex);
 static DEFINE_MUTEX(play_speed_mutex);
 static struct display_speed_t display_speed[DPSSPR_POOL_SIZE];
@@ -969,7 +969,7 @@ static void dump_vf(struct vframe_s *vf)
 }
 
 static int queue_input_to_dpss(struct dpss_process_dev *dev, struct vframe_s *vf,
-	bool dropped, struct file *src_file, bool dummy)
+	bool dropped, struct file *src_file, bool dummy, u32 pq_option_val)
 {
 	struct dpss_in_buf_t *dpss_in_buf = NULL;
 	struct pp_info_t *pp_info;
@@ -1045,6 +1045,7 @@ static int queue_input_to_dpss(struct dpss_process_dev *dev, struct vframe_s *vf
 	pp_info->src_file = src_file;
 	pp_info->status = DPSS_INPUT_VF_IN_DPSS;
 	pp_info->dpss_flag = vf->dpss_flg;
+	pp_info->pq_option_flag = pq_option_val;
 	dpss_in_buf->vf.pp_info = (void *)pp_info;
 	dpss_in_buf->vf.dpss_data = NULL;
 
@@ -1079,12 +1080,13 @@ static int queue_input_to_dpss(struct dpss_process_dev *dev, struct vframe_s *vf
 	}
 
 	dp_print(dev->index, PRINT_OTHER,
-		"%s: frame_index=%d, queued=%d, dropped=%d, dummy=%d, file:%px.\n",
+		"%s: frame_index=%d, queued=%d, dropped=%d, dummy=%d, pq_option=0x%x, file:%px.\n",
 		__func__,
 		vf->frame_index,
 		pp_info->queued,
 		pp_info->dropped,
 		pp_info->dummy,
+		pp_info->pq_option_flag,
 		pp_info->src_file);
 #ifdef CONFIG_AMLOGIC_MEDIA_DPSS
 	ret = dpss_empty_input_buffer(dev->dpss_index, &dpss_in_buf->vf);
@@ -1210,10 +1212,10 @@ static void dpss_process_task(struct dpss_process_dev *dev)
 	struct uvm_di_mgr_t *uvm_di_mgr = NULL;
 	int drop_count;
 	bool is_i_frame;
-	struct vframe_s *vf_1;
-	struct vframe_s *vf_2;
-	struct file *file_1 = NULL;
-	struct file *file_2 = NULL;
+	struct vframe_s *vf1;
+	struct vframe_s *vf2;
+	struct file *file1 = NULL;
+	struct file *file2 = NULL;
 	int ret;
 	struct dpss_in_buf_t *dpss_in_buf = NULL;
 	bool need_q_drop = true;
@@ -1221,6 +1223,7 @@ static void dpss_process_task(struct dpss_process_dev *dev)
 	bool dummy;
 	struct vframe_s *enhance_vf = NULL;
 	struct uvm_lcevc_frame_info *lcevc_data;
+	u32 pq_option = 0;
 
 	while (kfifo_len(&dev->dpss_out_free_q) > 0) {
 		if (kfifo_get(&dev->dpss_out_free_q, &vf)) {
@@ -1251,6 +1254,7 @@ static void dpss_process_task(struct dpss_process_dev *dev)
 
 	file_vf = received_frame->file_vf;
 	dummy = received_frame->dummy;
+	pq_option = received_frame->pq_option_val;
 
 	if (received_frame->transform == 4 || received_frame->transform == 7) {
 		dp_print(dev->index, PRINT_OTHER, "rotate frame.\n");
@@ -1295,59 +1299,59 @@ static void dpss_process_task(struct dpss_process_dev *dev)
 	if (is_i_frame && drop_count && q_dropped && need_q_drop) {
 		dp_print(dev->index, PRINT_OTHER, "drop_count %d\n", drop_count);
 		buf_mgr_file_lock(uvm_di_mgr);
-		ret = di_get_ref_vf(file_vf, &vf_1, &vf_2, &file_1, &file_2);
+		ret = di_get_ref_vf(file_vf, &vf1, &vf2, &file1, &file2);
 		if (ret)
 			dp_print(dev->index, PRINT_ERROR, "di_get_ref_vf failed.\n");
 
 		/*err frame not to dpss*/
-		if (vf_1 && (vf_1->frame_type & V4L2_BUF_FLAG_ERROR)) {
+		if (vf1 && (vf1->frame_type & V4L2_BUF_FLAG_ERROR)) {
 			dp_print(dev->index, PRINT_OTHER, "vf_1 is error frame, skip\n");
-			vf_1 = NULL;
-			file_1 = NULL;
+			vf1 = NULL;
+			file1 = NULL;
 		}
-		if (vf_2 && (vf_2->frame_type & V4L2_BUF_FLAG_ERROR)) {
+		if (vf2 && (vf2->frame_type & V4L2_BUF_FLAG_ERROR)) {
 			dp_print(dev->index, PRINT_OTHER, "vf_2 is error frame, skip\n");
-			vf_2 = NULL;
-			file_2 = NULL;
+			vf2 = NULL;
+			file2 = NULL;
 		}
 
 		/*this time file_1 or file_2 has been free, it will panic when get file*/
 		if (drop_count == 1 || (drop_count > 2 && drop_count % 2)) {
-			if (vf_1 && file_1) {
-				get_file(file_1);
+			if (vf1 && file1) {
+				get_file(file1);
 				buf_mgr_file_unlock(uvm_di_mgr);
-				video_wait_decode_fence(dev, vf_1);
-				vf_1->dpss_flg = vf->dpss_flg;
-				ret = queue_input_to_dpss(dev, vf_1, true, file_1, false);
+				video_wait_decode_fence(dev, vf1);
+				vf1->dpss_flg = vf->dpss_flg;
+				ret = queue_input_to_dpss(dev, vf1, true, file1, false, pq_option);
 				if (ret != 0)
-					fput(file_1);
+					fput(file1);
 			} else {
 				buf_mgr_file_unlock(uvm_di_mgr);
 				dp_print(dev->index, PRINT_ERROR, "drop 1 but not find ref\n");
 			}
 		} else if (drop_count == 2) {
-			if (vf_1 && vf_2 && file_1 && file_2) {
-				get_file(file_1);
-				get_file(file_2);
+			if (vf1 && vf2 && file1 && file2) {
+				get_file(file1);
+				get_file(file2);
 				buf_mgr_file_unlock(uvm_di_mgr);
-				video_wait_decode_fence(dev, vf_2);
-				vf_2->dpss_flg = vf->dpss_flg;
-				ret = queue_input_to_dpss(dev, vf_2, true, file_2, false);
+				video_wait_decode_fence(dev, vf2);
+				vf2->dpss_flg = vf->dpss_flg;
+				ret = queue_input_to_dpss(dev, vf2, true, file2, false, pq_option);
 				if (ret != 0)
-					fput(file_1);
-				video_wait_decode_fence(dev, vf_1);
-				vf_1->dpss_flg = vf->dpss_flg;
-				ret = queue_input_to_dpss(dev, vf_1, true, file_1, false);
+					fput(file1);
+				video_wait_decode_fence(dev, vf1);
+				vf1->dpss_flg = vf->dpss_flg;
+				ret = queue_input_to_dpss(dev, vf1, true, file1, false, pq_option);
 				if (ret != 0)
-					fput(file_2);
-			} else if (vf_1 && file_1 && (!vf_2 || !file_2)) {
-				get_file(file_1);
+					fput(file2);
+			} else if (vf1 && file1 && (!vf2 || !file2)) {
+				get_file(file1);
 				buf_mgr_file_unlock(uvm_di_mgr);
-				video_wait_decode_fence(dev, vf_1);
-				vf_1->dpss_flg = vf->dpss_flg;
-				ret = queue_input_to_dpss(dev, vf_1, true, file_1, false);
+				video_wait_decode_fence(dev, vf1);
+				vf1->dpss_flg = vf->dpss_flg;
+				ret = queue_input_to_dpss(dev, vf1, true, file1, false, pq_option);
 				if (ret != 0)
-					fput(file_1);
+					fput(file1);
 			} else {
 				buf_mgr_file_unlock(uvm_di_mgr);
 				dp_print(dev->index, PRINT_ERROR, "drop 2 but not find ref\n");
@@ -1366,6 +1370,7 @@ static void dpss_process_task(struct dpss_process_dev *dev)
 	received_frame->dst_y = 0;
 	received_frame->dst_w = 0;
 	received_frame->dst_h = 0;
+	received_frame->pq_option_val = 0;
 	atomic_set(&received_frame->on_use, false);
 
 	if (!dummy) {
@@ -1392,9 +1397,9 @@ static void dpss_process_task(struct dpss_process_dev *dev)
 			}
 		}
 
-		queue_input_to_dpss(dev, vf, false, file_vf, false);
+		queue_input_to_dpss(dev, vf, false, file_vf, false, pq_option);
 	} else {
-		queue_input_to_dpss(dev, vf, true, file_vf, true);
+		queue_input_to_dpss(dev, vf, true, file_vf, true, pq_option);
 	}
 }
 
@@ -2318,6 +2323,82 @@ int set_display_speed(int sync_ins_id, int speed)
 }
 EXPORT_SYMBOL(set_display_speed);
 
+static int queue_repeat_frame_to_dpss(struct dpss_process_dev *dev)
+{
+	int ret = 0;
+	struct vframe_s *vf = NULL;
+
+	if (!dev || !dev->inited || !dev->last_file) {
+		pr_err("%s: param is invalid.\n", __func__);
+		return -EINVAL;
+	}
+
+	get_file(dev->last_file);
+
+	vf = get_vf_from_file(dev, dev->last_file);
+	if (!vf) {
+		dp_print(dev->index, PRINT_OTHER, "fd no vf, bypass\n");
+		fput(dev->last_file);
+		return -EINVAL;
+	}
+
+	if (vf->type & VIDTYPE_INTERLACE)
+		return -EINVAL;
+
+	dp_print(dev->index, PRINT_OTHER, "%s, vf:%px, type_ext:0x%x, dpss_flag:0x%x.\n",
+		__func__, vf, vf->type_ext, vf->dpss_flg);
+
+	vf->type_ext |= VIDTYPE_EXT_PAUSE_FRAME;
+	ret = queue_input_to_dpss(dev, vf, true, dev->last_file, false, 0);
+	if (ret != 0) {
+		dp_print(dev->index, PRINT_ERROR, "queue repeat frame failed.\n");
+		fput(dev->last_file);
+	}
+
+	return ret;
+}
+
+void vsync_notify_dpss_process(u8 layer_id,
+	u32 vsync_pts_inc_scale, u32 vsync_pts_inc_scale_base)
+{
+	struct dpss_process_dev *dev = NULL;
+	struct dpss_process_port_s *port = NULL;
+	int ret = 0;
+
+	if (layer_id >= ARRAY_SIZE(ports))
+		return;
+
+	port = &ports[layer_id];
+	if (port)
+		dev = port->process_dev;
+
+	if (!dev || !dev->inited)
+		return;
+
+	dp_print(dev->index, PRINT_OTHER,
+		"vsync:last_vsync_frame_index=%d,last_frame_index=%d,same_vsync_cnt=%d.\n",
+		dev->last_vsync_frame_index,
+		dev->last_frame_index,
+		dev->same_vsync_cnt);
+
+	if (dev->last_vsync_frame_index == dev->last_frame_index && dev->same_vsync_cnt < U32_MAX) {
+		dev->same_vsync_cnt++;
+	} else {
+		dev->same_vsync_cnt = 0;
+		dev->q_repeat_frame_done = false;
+		dev->last_vsync_frame_index = dev->last_frame_index;
+	}
+
+	if (dev->same_vsync_cnt > pause_frame_count && !dev->q_repeat_frame_done) {
+		ret = queue_repeat_frame_to_dpss(dev);
+		if (ret == 0) {
+			dev->q_repeat_frame_done = true;
+			dev->same_vsync_cnt = 0;
+		}
+	}
+}
+EXPORT_SYMBOL(vsync_notify_dpss_process);
+
 static void connect_to_dpss(struct dpss_process_dev *dev, struct vframe_s *vf, int rotate)
 {
 	int max_width = 0, max_height = 0;
@@ -2423,7 +2504,6 @@ static int dpss_process_init(struct dpss_process_dev *dev)
 	dev->last_vf.compHeight = 0;
 	dev->dpss_module_bypass = false;
 	dev->first_out = false;
-	dev->q_dummy_frame_done = false;
 	dev->last_frame_bypass = false;
 	dev->cur_is_i = false;
 	dev->cur_is_nr = false;
@@ -2456,6 +2536,8 @@ static int dpss_process_init(struct dpss_process_dev *dev)
 	dev->ge2d_para.canvas_scr[2] = -1;
 	dev->ge2d_para.plane_num = 2;
 	dev->rotate_buf_status = UNINITIAL;
+	dev->last_vsync_frame_index = 0;
+	dev->q_repeat_frame_done = false;
 #ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT_DOLBYVISION
 	amdv_mem_alloc_control(module_dpss, 1);
 #endif
@@ -2852,9 +2934,7 @@ static int dpss_process_set_frame(struct dpss_process_dev *dev, struct frame_inf
 	struct file_private_data *private_data = NULL;
 	u32 is_repeat = false;
 	u32 frame_index = 0;
-	u32 max_width_new = 0, max_width_last = 0;
 	bool ip_switch = false, tvp_switch = false, rotate180_switch = false, game_switch = false;
-	bool need_do_dummy = false;
 	bool vf_from_vdin = false;
 	struct dp_buf_mgr_t *cur_buf_mgr;
 	struct dpss_status dpss_state;
@@ -2864,6 +2944,7 @@ static int dpss_process_set_frame(struct dpss_process_dev *dev, struct frame_inf
 	int ret = 0;
 	bool nr_switch = false, is_special_i = false;
 	bool game_frc = false;
+	bool is_pause_frame = false;
 
 	if (!dev || !frame_info) {
 		pr_err("%s: param is invalid.\n", __func__);
@@ -3190,26 +3271,15 @@ static int dpss_process_set_frame(struct dpss_process_dev *dev, struct frame_inf
 		vf->vf_ud_param.ud_param.pbuf_addr,
 		vf->vf_ud_param.ud_param.buf_len);
 
-	/*1080p->1080i; 4k->1080i*/
-	max_width_new = vf->compWidth >= vf->width ? vf->compWidth : vf->width;
-	max_width_last = dev->last_vf.compWidth >= dev->last_vf.width
-		? dev->last_vf.compWidth : dev->last_vf.width;
-	if (!(dev->last_vf.type & VIDTYPE_INTERLACE) && (vf->type & VIDTYPE_INTERLACE)) {
-		dp_print(dev->index, PRINT_OTHER, "fmt change\n");
-		need_do_dummy = true;
-	}
-
-	if (dev->first_out && need_do_dummy) {
-		dev->first_out = false;
-		dev->q_dummy_frame_done = false;
-	}
-
 	frame_index = vf->frame_index;
 	dev->last_vf = *vf;
 
-	if (dev->last_file == file_vf &&
-		(!(frame_info->private_flag & DPSS_PRIVATE_FLAG_NEED_UPDATE) ||
-		(vf->type & VIDTYPE_INTERLACE))) {
+	if (frame_info->private_flag && !dev->cur_is_i) {
+		dp_print(dev->index, PRINT_OTHER, "video pause, need update frame.\n");
+		is_pause_frame = true;
+	}
+
+	if (dev->last_file == file_vf && !is_pause_frame) {
 		if (dev->last_frame_bypass) {
 			dp_print(dev->index, PRINT_OTHER, "repeat:last bypass, continue bypass\n");
 			display_original_frame(dev, frame_info, file_vf, vf);
@@ -3239,6 +3309,7 @@ static int dpss_process_set_frame(struct dpss_process_dev *dev, struct frame_inf
 		if (!private_data) {
 			dp_print(dev->index, PRINT_ERROR, "%s: get private data fail.\n", __func__);
 			dp_put_file(dev, file_vf);
+			kfifo_put(&dev->file_free_q, dmabuf);
 			return -EINVAL;
 		}
 
@@ -3251,6 +3322,9 @@ static int dpss_process_set_frame(struct dpss_process_dev *dev, struct frame_inf
 			dp_put_file(dev, file_vf);
 			return -1;
 		}
+
+		if (is_pause_frame)
+			vf->type_ext |= VIDTYPE_EXT_PAUSE_FRAME;
 
 		private_data->vf_p = NULL;
 		private_data->vf.frame_index = vf->frame_index;
@@ -3291,6 +3365,8 @@ static int dpss_process_set_frame(struct dpss_process_dev *dev, struct frame_inf
 		dev->received_frame[i].dst_y = frame_info->dst_y;
 		dev->received_frame[i].dst_w = frame_info->dst_w;
 		dev->received_frame[i].dst_h = frame_info->dst_h;
+		dev->received_frame[i].pq_option_val = frame_info->private_flag;
+
 		atomic_set(&dev->received_frame[i].on_use, true);
 
 		if (!kfifo_put(&dev->receive_q, &dev->received_frame[i]))
@@ -4343,6 +4419,30 @@ static ssize_t reset_delta_time_store(const struct class *cla,
 	return count;
 }
 
+static ssize_t pause_frame_count_show(const struct class *class,
+	const struct class_attribute *attr, char *buf)
+{
+	int len = 0;
+
+	len = sprintf(buf + len, "pause_frame_count is 0x%x.\n", pause_frame_count);
+
+	return len;
+}
+
+static ssize_t pause_frame_count_store(const struct class *class,
+	const struct class_attribute *attr, const char *buf, size_t count)
+{
+	long tmp;
+	int ret;
+
+	ret = kstrtol(buf, 0, &tmp);
+	if (ret != 0)
+		return ret;
+
+	pause_frame_count = tmp;
+	return count;
+}
+
 static CLASS_ATTR_RW(print_flag);
 static CLASS_ATTR_RO(total_get_count);
 static CLASS_ATTR_RO(total_put_count);
@@ -4374,6 +4474,7 @@ static CLASS_ATTR_RW(is_seek_flag);
 static CLASS_ATTR_RW(nr_out_fmt_ctl);
 static CLASS_ATTR_RW(low_memory_ctl);
 static CLASS_ATTR_RW(reset_delta_time);
+static CLASS_ATTR_RW(pause_frame_count);
 
 static struct attribute *dpss_process_class_attrs[] = {
 	&class_attr_print_flag.attr,
@@ -4407,6 +4508,7 @@ static struct attribute *dpss_process_class_attrs[] = {
 	&class_attr_nr_out_fmt_ctl.attr,
 	&class_attr_low_memory_ctl.attr,
 	&class_attr_reset_delta_time.attr,
+	&class_attr_pause_frame_count.attr,
 	NULL
 };
 

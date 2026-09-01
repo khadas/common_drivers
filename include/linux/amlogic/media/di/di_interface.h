@@ -61,6 +61,7 @@ struct caller_mng_s {	/*jintao add*/
 	bool dropped;
 	bool dummy;
 	struct file *src_file;
+	u32 pq_option_flag;
 };
 
 struct di_buffer {

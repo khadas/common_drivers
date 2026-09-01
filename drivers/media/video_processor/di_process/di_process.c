@@ -60,6 +60,7 @@ static u32 di_rotate[DI_INSTANCE_COUNT];
 static u32 di_force_rotate;
 static int di_keep_memory;
 u32 dp_buf_mgr_print_flag;
+static u32 pause_frame_count = 5;
 
 static DEFINE_MUTEX(di_process_mutex);
 
@@ -619,7 +620,7 @@ static int check_dropped(struct di_process_dev *dev, struct uvm_di_mgr_t *uvm_di
 }
 
 static int queue_input_to_di(struct di_process_dev *dev, struct vframe_s *vf,
-	bool dropped, struct file *src_file, bool dummy)
+	bool dropped, struct file *src_file, bool dummy, u32 pq_option_val)
 {
 	struct di_buffer *di_buf = NULL;
 	int ret;
@@ -635,6 +636,7 @@ static int queue_input_to_di(struct di_process_dev *dev, struct vframe_s *vf,
 	di_buf->caller_mng.dropped = dropped;
 	di_buf->caller_mng.dummy = dummy;
 	di_buf->caller_mng.src_file = src_file;
+	di_buf->caller_mng.pq_option_flag = pq_option_val;
 
 	dp_print(dev->index, PRINT_OTHER,
 		"%s: frame_index=%d, magic_code=0x%x, ud_addr=%p, ud_len=%d.\n",
@@ -650,12 +652,13 @@ static int queue_input_to_di(struct di_process_dev *dev, struct vframe_s *vf,
 	}
 
 	dp_print(dev->index, PRINT_OTHER,
-		"%s: frame_index=%d, queued=%d, dropped=%d, dummy=%d, file:%px.\n",
+		"%s: frame_index=%d, queued=%d, dropped=%d, dummy=%d, pq_option=0x%x, file:%px.\n",
 		__func__,
 		vf->frame_index,
 		di_buf->caller_mng.queued,
 		di_buf->caller_mng.dropped,
 		di_buf->caller_mng.dummy,
+		di_buf->caller_mng.pq_option_flag,
 		di_buf->caller_mng.src_file);
 
 	ret = di_empty_input_buffer(dev->di_index, di_buf);
@@ -708,6 +711,7 @@ static void di_process_task(struct di_process_dev *dev)
 	bool need_q_drop = true;
 	int need_process_count;
 	bool dummy;
+	u32 pq_option = 0;
 
 	if (!kfifo_peek(&dev->di_input_free_q, &di_buf)) {
 		dp_print(dev->index, PRINT_ERROR, "di_input_free_q empty\n");
@@ -730,6 +734,7 @@ static void di_process_task(struct di_process_dev *dev)
 	file_vf = received_frame->file_vf;
 	vf = received_frame->vf;
 	dummy = received_frame->dummy;
+	pq_option = received_frame->pq_option_val;
 	if (!vf) {
 		dp_print(dev->index, PRINT_ERROR, "%s:vf is NULL\n", __func__);
 		return;
@@ -779,7 +784,7 @@ static void di_process_task(struct di_process_dev *dev)
 				get_file(file_1);
 				buf_mgr_file_unlock(uvm_di_mgr);
 				video_wait_decode_fence(dev, vf_1);
-				ret = queue_input_to_di(dev, vf_1, true, file_1, false);
+				ret = queue_input_to_di(dev, vf_1, true, file_1, false, pq_option);
 				if (ret != 0)
 					fput(file_1);
 			} else {
@@ -792,18 +797,18 @@ static void di_process_task(struct di_process_dev *dev)
 				get_file(file_2);
 				buf_mgr_file_unlock(uvm_di_mgr);
 				video_wait_decode_fence(dev, vf_2);
-				ret = queue_input_to_di(dev, vf_2, true, file_2, false);
+				ret = queue_input_to_di(dev, vf_2, true, file_2, false, pq_option);
 				if (ret != 0)
 					fput(file_1);
 				video_wait_decode_fence(dev, vf_1);
-				ret = queue_input_to_di(dev, vf_1, true, file_1, false);
+				ret = queue_input_to_di(dev, vf_1, true, file_1, false, pq_option);
 				if (ret != 0)
 					fput(file_2);
 			} else if (vf_1 && file_1 && (!vf_2 || !file_2)) {
 				get_file(file_1);
 				buf_mgr_file_unlock(uvm_di_mgr);
 				video_wait_decode_fence(dev, vf_1);
-				ret = queue_input_to_di(dev, vf_1, true, file_1, false);
+				ret = queue_input_to_di(dev, vf_1, true, file_1, false, pq_option);
 				if (ret != 0)
 					fput(file_1);
 			} else {
@@ -819,13 +824,14 @@ static void di_process_task(struct di_process_dev *dev)
 	received_frame->file_vf = NULL;
 	received_frame->vf = NULL;
 	received_frame->dummy = false;
+	received_frame->pq_option_val = 0;
 	atomic_set(&received_frame->on_use, false);
 
 	if (!dummy) {
 		video_wait_decode_fence(dev, vf);
-		queue_input_to_di(dev, vf, false, file_vf, false);
+		queue_input_to_di(dev, vf, false, file_vf, false, pq_option);
 	} else {
-		queue_input_to_di(dev, vf, true, file_vf, true);
+		queue_input_to_di(dev, vf, true, file_vf, true, pq_option);
 	}
 }
 
@@ -1322,6 +1328,9 @@ static int di_process_init(struct di_process_dev *dev)
 	dev->cur_is_i = false;
 	dev->last_buf_mgr = NULL;
 	dev->last_file = NULL;
+	dev->last_vsync_frame_index = 0;
+	dev->same_vsync_cnt = 0;
+	dev->q_repeat_frame_done = false;
 
 	receive_q_init(dev);
 	di_input_free_q_init(dev);
@@ -1524,6 +1533,41 @@ static bool check_need_do_di(struct di_process_dev *dev, struct vframe_s *vf)
 	return need_do_di;
 }
 
+static int queue_repeat_frame_to_di(struct di_process_dev *dev)
+{
+	int ret = 0;
+	struct vframe_s *vf = NULL;
+
+	if (!dev || !dev->inited || !dev->last_file) {
+		pr_err("%s: param is invalid.\n", __func__);
+		return -EINVAL;
+	}
+
+	get_file(dev->last_file);
+
+	vf = get_vf_from_file(dev, dev->last_file);
+	if (!vf) {
+		dp_print(dev->index, PRINT_OTHER, "fd no vf, bypass\n");
+		fput(dev->last_file);
+		return -EINVAL;
+	}
+
+	if (vf->type & VIDTYPE_INTERLACE)
+		return -EINVAL;
+
+	dp_print(dev->index, PRINT_OTHER, "%s, vf:%px, type_ext:0x%x.\n",
+		__func__, vf, vf->type_ext);
+
+	vf->type_ext |= VIDTYPE_EXT_PAUSE_FRAME;
+	ret = queue_input_to_di(dev, vf, true, dev->last_file, false, 0);
+	if (ret != 0) {
+		dp_print(dev->index, PRINT_ERROR, "queue repeat frame failed.\n");
+		fput(dev->last_file);
+	}
+
+	return ret;
+}
+
 static int di_process_set_frame(struct di_process_dev *dev, struct frame_info_t *frame_info)
 {
 	int i;
@@ -1541,6 +1585,7 @@ static int di_process_set_frame(struct di_process_dev *dev, struct frame_info_t 
 	struct dp_buf_mgr_t *cur_buf_mgr;
 	struct timeval time1;
 	int ret = 0;
+	bool is_pause_frame = false;
 
 	if (!dev || !frame_info) {
 		pr_err("%s: param is invalid.\n", __func__);
@@ -1804,9 +1849,12 @@ static int di_process_set_frame(struct di_process_dev *dev, struct frame_info_t 
 		return 0;
 	}
 
-	if (dev->last_file == file_vf &&
-		(!(frame_info->private_flag & DPSS_PRIVATE_FLAG_NEED_UPDATE) ||
-		(vf->type & VIDTYPE_INTERLACE))) {
+	if (frame_info->private_flag && !dev->cur_is_i) {
+		dp_print(dev->index, PRINT_OTHER, "video pause, need update frame.\n");
+		is_pause_frame = true;
+	}
+
+	if (dev->last_file == file_vf && !is_pause_frame) {
 		if (dev->last_frame_bypass) {
 			dp_print(dev->index, PRINT_OTHER, "repeat:last bypass, continue bypass\n");
 			frame_info->out_fd = -1;
@@ -1854,6 +1902,8 @@ static int di_process_set_frame(struct di_process_dev *dev, struct frame_info_t 
 			return -EINVAL;
 		}
 
+		if (is_pause_frame)
+			vf->type_ext |= VIDTYPE_EXT_PAUSE_FRAME;
 		private_data->vf_p = NULL;
 		private_data->vf.frame_index = vf->frame_index;
 		private_data->vf.index_disp = vf->index_disp;
@@ -1875,6 +1925,7 @@ static int di_process_set_frame(struct di_process_dev *dev, struct frame_info_t 
 		dev->received_frame[i].file_vf = file_vf;
 		dev->received_frame[i].vf = vf;
 		dev->received_frame[i].dummy = false;
+		dev->received_frame[i].pq_option_val = frame_info->private_flag;
 
 		atomic_set(&dev->received_frame[i].on_use, true);
 
@@ -2013,6 +2064,47 @@ static int di_process_q_output(struct di_process_dev *dev, u32 fd)
 	return 0;
 }
 
+void vsync_notify_di_process(u8 layer_id,
+	u32 vsync_pts_inc_scale, u32 vsync_pts_inc_scale_base)
+{
+	struct di_process_dev *dev = NULL;
+	struct di_process_port_s *port = NULL;
+	int ret = 0;
+
+	if (layer_id >= ARRAY_SIZE(ports))
+		return;
+
+	port = &ports[layer_id];
+	if (port)
+		dev = port->process_dev;
+
+	if (!dev || !dev->inited)
+		return;
+
+	dp_print(dev->index, PRINT_OTHER,
+		"vsync:last_vsync_frame_index=%d,last_frame_index=%d,same_vsync_cnt=%d.\n",
+		dev->last_vsync_frame_index,
+		dev->last_frame_index,
+		dev->same_vsync_cnt);
+
+	if (dev->last_vsync_frame_index == dev->last_frame_index && dev->same_vsync_cnt < U32_MAX) {
+		dev->same_vsync_cnt++;
+	} else {
+		dev->same_vsync_cnt = 0;
+		dev->q_repeat_frame_done = false;
+		dev->last_vsync_frame_index = dev->last_frame_index;
+	}
+
+	if (dev->same_vsync_cnt > pause_frame_count && !dev->q_repeat_frame_done) {
+		ret = queue_repeat_frame_to_di(dev);
+		if (ret == 0) {
+			dev->q_repeat_frame_done = true;
+			dev->same_vsync_cnt = 0;
+		}
+	}
+}
+EXPORT_SYMBOL(vsync_notify_di_process);
+
 static long di_process_ioctl(struct file *file,
 				 unsigned int cmd, ulong arg)
 {
@@ -2104,7 +2196,7 @@ static int di_process_open(struct inode *inode, struct file *file)
 	file->private_data = dev;
 	dev->index = port->index;
 	port->open_count++;
-
+	port->process_dev = dev;
 	mutex_unlock(&di_process_mutex);
 
 	dev->thread_need_stop = false;
@@ -2507,6 +2599,32 @@ static ssize_t di_force_rotate_store(const struct class *cla,
 	return count;
 }
 
+static ssize_t pause_frame_count_show(const struct class *class,
+	const struct class_attribute *attr,
+	char *buf)
+{
+	int len = 0;
+
+	len = sprintf(buf + len, "pause_frame_count is 0x%x.\n", pause_frame_count);
+
+	return len;
+}
+
+static ssize_t pause_frame_count_store(const struct class *class,
+	const struct class_attribute *attr,
+	const char *buf, size_t count)
+{
+	long tmp;
+	int ret;
+
+	ret = kstrtol(buf, 0, &tmp);
+	if (ret != 0)
+		return ret;
+
+	pause_frame_count = tmp;
+	return count;
+}
+
 static CLASS_ATTR_RW(print_flag);
 static CLASS_ATTR_RO(total_get_count);
 static CLASS_ATTR_RO(total_put_count);
@@ -2524,6 +2642,7 @@ static CLASS_ATTR_RW(di_post_buf_count);
 static CLASS_ATTR_RW(di_pre_buf_count_postlink);
 static CLASS_ATTR_RW(compression_ratio_limit);
 static CLASS_ATTR_RW(di_force_rotate);
+static CLASS_ATTR_RW(pause_frame_count);
 
 static struct attribute *di_process_class_attrs[] = {
 	&class_attr_print_flag.attr,
@@ -2543,6 +2662,7 @@ static struct attribute *di_process_class_attrs[] = {
 	&class_attr_di_pre_buf_count_postlink.attr,
 	&class_attr_compression_ratio_limit.attr,
 	&class_attr_di_force_rotate.attr,
+	&class_attr_pause_frame_count.attr,
 	NULL
 };
 

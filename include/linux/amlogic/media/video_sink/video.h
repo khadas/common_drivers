@@ -576,6 +576,16 @@ void vsync_notify_videodisplay(u8 layer_id,
 	u32 vsync_pts_inc_scale, u32 vsync_pts_inc_scale_base);
 #endif
 
+#ifdef CONFIG_AMLOGIC_DPSS_PROCESS
+void vsync_notify_dpss_process(u8 layer_id,
+	u32 vsync_pts_inc_scale, u32 vsync_pts_inc_scale_base);
+#endif
+
+#ifdef CONFIG_AMLOGIC_DI_PROCESS
+void vsync_notify_di_process(u8 layer_id,
+	u32 vsync_pts_inc_scale, u32 vsync_pts_inc_scale_base);
+#endif
+
 #ifdef CONFIG_AMLOGIC_VDETECT
 int vdetect_get_frame_nn_info(struct vframe_s *vframe);
 #endif

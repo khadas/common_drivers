@@ -38,19 +38,6 @@ enum di_backend_transform_t {
 	DI_BACKEND_TRANSFORM_270 = 7,
 };
 
-enum dpss_private_flag_t {
-	DPSS_PRIVATE_FLAG_NEED_UPDATE = 1,
-	DPSS_PRIVATE_FLAG_MAX,
-};
-
-struct di_process_port_s {
-	const char *name;
-	u32 index;
-	u32 open_count;
-	struct device *class_dev;
-	struct device *pdev;
-};
-
 struct frame_info_t {
 	u32 in_fd;
 	u32 out_fd;
@@ -75,6 +62,7 @@ struct received_frame_t {
 	struct vframe_s *vf;
 	struct file *file_vf;
 	bool dummy;
+	u32 pq_option_val;
 };
 
 struct di_out_buf_t {
@@ -130,6 +118,18 @@ struct di_process_dev {
 	bool cur_is_i;
 	bool di_do_rotate;
 	bool di_module_bypass;
+	u32 last_vsync_frame_index;
+	u32 same_vsync_cnt;
+	bool q_repeat_frame_done;
+};
+
+struct di_process_port_s {
+	const char *name;
+	u32 index;
+	u32 open_count;
+	struct device *class_dev;
+	struct device *pdev;
+	struct di_process_dev *process_dev;
 };
 
 #define DI_PROCESS_IOC_MAGIC  'I'

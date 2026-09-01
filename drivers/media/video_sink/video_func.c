@@ -3541,6 +3541,21 @@ static int vdx_misc_early_proc(u8 layer_id,
 				vsync_pts_inc_scale,
 				pts_inc_scale_base);
 #endif
+
+#ifdef CONFIG_AMLOGIC_DPSS_PROCESS
+			if (vd_layer[layer_id].enabled)
+				vsync_notify_dpss_process(layer_id,
+					vsync_pts_inc_scale,
+					pts_inc_scale_base);
+#endif
+
+#ifdef CONFIG_AMLOGIC_DI_PROCESS
+			if (vd_layer[layer_id].enabled)
+				vsync_notify_di_process(layer_id,
+					vsync_pts_inc_scale,
+					pts_inc_scale_base);
+#endif
+
 #ifdef CONFIG_AMLOGIC_VIDEOQUEUE
 			vsync_notify_videoqueue(layer_id,
 				vsync_pts_inc_scale,
@@ -3560,6 +3575,21 @@ static int vdx_misc_early_proc(u8 layer_id,
 				vsync_pts_inc_scale,
 				vsync_pts_inc_scale_base);
 #endif
+
+#ifdef CONFIG_AMLOGIC_DPSS_PROCESS
+			if (vd_layer[layer_id].enabled)
+				vsync_notify_dpss_process(layer_id,
+					vsync_pts_inc_scale,
+					vsync_pts_inc_scale_base);
+#endif
+
+#ifdef CONFIG_AMLOGIC_DI_PROCESS
+			if (vd_layer[layer_id].enabled)
+				vsync_notify_di_process(layer_id,
+					vsync_pts_inc_scale,
+					vsync_pts_inc_scale_base);
+#endif
+
 #ifdef CONFIG_AMLOGIC_VIDEOQUEUE
 			vsync_notify_videoqueue(layer_id,
 				vsync_pts_inc_scale,
@@ -3581,6 +3611,21 @@ static int vdx_misc_early_proc(u8 layer_id,
 					vsync_pts_inc_scale,
 					vsync_pts_inc_scale_base / 2);
 #endif
+
+#ifdef CONFIG_AMLOGIC_DPSS_PROCESS
+				if (vd_layer[layer_id].enabled)
+					vsync_notify_dpss_process(layer_id,
+						vsync_pts_inc_scale,
+						vsync_pts_inc_scale_base / 2);
+#endif
+
+#ifdef CONFIG_AMLOGIC_DI_PROCESS
+				if (vd_layer[layer_id].enabled)
+					vsync_notify_di_process(layer_id,
+						vsync_pts_inc_scale,
+						vsync_pts_inc_scale_base / 2);
+#endif
+
 #ifdef CONFIG_AMLOGIC_VIDEOQUEUE
 				vsync_notify_videoqueue(layer_id,
 					vsync_pts_inc_scale,
@@ -3598,6 +3643,21 @@ static int vdx_misc_early_proc(u8 layer_id,
 					vsync_pts_inc_scale,
 					vsync_pts_inc_scale_base);
 #endif
+
+#ifdef CONFIG_AMLOGIC_DPSS_PROCESS
+				if (vd_layer[layer_id].enabled)
+					vsync_notify_dpss_process(layer_id,
+						vsync_pts_inc_scale,
+						vsync_pts_inc_scale_base);
+#endif
+
+#ifdef CONFIG_AMLOGIC_DI_PROCESS
+				if (vd_layer[layer_id].enabled)
+					vsync_notify_di_process(layer_id,
+						vsync_pts_inc_scale,
+						vsync_pts_inc_scale_base);
+#endif
+
 #ifdef CONFIG_AMLOGIC_VIDEOQUEUE
 				vsync_notify_videoqueue(layer_id,
 					vsync_pts_inc_scale,
@@ -3616,6 +3676,21 @@ static int vdx_misc_early_proc(u8 layer_id,
 				vsync_pts_inc_scale,
 				vsync_pts_inc_scale_base);
 #endif
+
+#ifdef CONFIG_AMLOGIC_DPSS_PROCESS
+			if (vd_layer[layer_id].enabled)
+				vsync_notify_dpss_process(layer_id,
+					vsync_pts_inc_scale,
+					vsync_pts_inc_scale_base);
+#endif
+
+#ifdef CONFIG_AMLOGIC_DI_PROCESS
+			if (vd_layer[layer_id].enabled)
+				vsync_notify_di_process(layer_id,
+					vsync_pts_inc_scale,
+					vsync_pts_inc_scale_base);
+#endif
+
 #ifdef CONFIG_AMLOGIC_VIDEOQUEUE
 			vsync_notify_videoqueue(layer_id,
 				vsync_pts_inc_scale,
@@ -5775,6 +5850,21 @@ void pre_vsync_process(void)
 			vsync_pts_inc_scale,
 			vsync_pts_inc_scale_base / 2);
 #endif
+
+#ifdef CONFIG_AMLOGIC_DPSS_PROCESS
+		if (vd_layer[0].enabled)
+			vsync_notify_dpss_process(0,
+				vsync_pts_inc_scale,
+				vsync_pts_inc_scale_base / 2);
+#endif
+
+#ifdef CONFIG_AMLOGIC_DI_PROCESS
+		if (vd_layer[0].enabled)
+			vsync_notify_di_process(0,
+				vsync_pts_inc_scale,
+				vsync_pts_inc_scale_base / 2);
+#endif
+
 #ifdef CONFIG_AMLOGIC_VIDEOQUEUE
 		vsync_notify_videoqueue(0,
 			vsync_pts_inc_scale,

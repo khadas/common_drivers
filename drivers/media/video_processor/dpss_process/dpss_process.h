@@ -34,11 +34,6 @@
 #define DISPLAY_SPEED_MASK       0
 #define ROTATE_POOL_SIZE  4
 
-enum dpss_private_flag_t {
-	DPSS_PRIVATE_FLAG_NEED_UPDATE = 1,
-	DPSS_PRIVATE_FLAG_MAX,
-};
-
 struct frame_info_t {
 	u32 in_fd;
 	u32 out_fd;
@@ -68,6 +63,7 @@ struct received_frame_t {
 	u32 dst_y;
 	u32 dst_w;
 	u32 dst_h;
+	u32 pq_option_val;
 };
 
 struct dpss_in_buf_t {
@@ -162,7 +158,6 @@ struct dpss_process_dev {
 	struct lcevc_buf_t lcevc_buf[LCEVC_POOL_SIZE];
 	struct mutex mutex_dpss_out;/*for dpss_out_q*/
 	bool first_out;
-	bool q_dummy_frame_done;
 	bool last_frame_bypass;
 	bool dpss_is_tvp;
 	bool cur_is_i;
@@ -188,6 +183,9 @@ struct dpss_process_dev {
 	u32 sync_id;
 	int trick_play_en;
 	bool cur_is_nr;
+	u32 last_vsync_frame_index;
+	u32 same_vsync_cnt;
+	bool q_repeat_frame_done;
 };
 
 struct dpss_process_port_s {

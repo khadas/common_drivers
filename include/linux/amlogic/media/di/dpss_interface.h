@@ -204,6 +204,7 @@ struct pp_info_t {
 	struct file *src_file;
 	u32 status;
 	u32 main_index;  /*for dpss in, make sure increment*/
+	u32 pq_option_flag;
 };
 
 struct dpss_operations_s {

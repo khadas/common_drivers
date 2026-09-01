@@ -3011,7 +3011,7 @@ int pvpp_display_frc(struct vframe_s *vfm,
 	struct frc_cut_win_s *frc_win;
 	bool is_vd1_link = false;
 
-	if (!pchip_st)
+	if (!pchip_st || !in_para)
 		return ret;
 
 	state_st = &pchip_st->state_st;
@@ -3022,14 +3022,6 @@ int pvpp_display_frc(struct vframe_s *vfm,
 		ret = pvpp_display_frc_game(vfm, in_para, out_para);
 		return ret;
 	}
-
-	if (!vfm || !in_para || !state_st->dpss_reg || !state_st->dpe_ready ||
-		!enable_mc_link || state_st->need_disable_mc_link ||
-		state_st->need_disable_mc_link_asy ||
-		state_st->disable_mc_link_intf ||
-		(state_st->unformat_bypass && state_st->special_format == 1) ||
-		dpss_dae_frm_cnt_src0 <= state_st->enable_frclink_cnt)
-		goto exit;
 
 	is_vd1_link = is_vd1_link_state();
 
@@ -3061,6 +3053,17 @@ int pvpp_display_frc(struct vframe_s *vfm,
 			w_reg_bit(DPSS_DPE_MC_START_CTRL, 3, 0, 2);
 		ret = 0;
 	} else if (display_mode == EPVPP_DISPLAY_MODE_FRC) {
+		state_st->vpp_speed_no_ok = vpu_speed_check(in_para->vinfo.y_d_size,
+				in_para->vinfo.vtotal, 1100);
+
+		if (!state_st->dpss_reg || !state_st->dpe_ready ||
+			!enable_mc_link || state_st->need_disable_mc_link ||
+			state_st->disable_mc_link_intf ||
+			(state_st->unformat_bypass && state_st->special_format == 1) ||
+			dpss_dae_frm_cnt_src0 <= state_st->enable_frclink_cnt ||
+			state_st->vpp_speed_no_ok)
+			goto exit;
+
 		if (is_vd1_link && (!state_st->mc_set_phase0 || !state_st->mc_link_available)) {
 			state_st->need_set_phase0 = true;
 			state_st->is_frc_vpp_link = 0;
@@ -3104,12 +3107,12 @@ exit:
 	state_st->check_fallback = 0;
 	state_st->mc_link_available = false;
 	state_st->dae0_available_cnt = 0;
-	dbg_f2("reg=%d,dpe_ready=%d,enable_mc_link=%d,dis_mc_link=(%d,%d),%d,unformat=%d,%d\n",
+	dbg_f2("reg=%d,dpe_rdy=%d,enable_mc_link=%d,dis_mc_link=(%d,%d),%d,skip=%d\n",
 		state_st->dpss_reg, state_st->dpe_ready, enable_mc_link,
 		state_st->need_disable_mc_link,
 		state_st->need_disable_mc_link_asy,
 		state_st->disable_mc_link_intf,
-		state_st->unformat_bypass, state_st->special_format);
+		state_st->vpp_speed_no_ok);
 	return 0;
 }
 
@@ -5771,3 +5774,30 @@ void frc_mc_sub_rmif_info(u32 rmif_id, const char *name)
 		name, x_start, y_start, x_end, y_end);
 }
 
+u8 vpu_speed_check(u16 height_out, u16 vtotal, u16 frc_ratio)
+{
+	u32 sync_duration_den = 1, sync_duration_num = 60;
+	u32 clk_in_dpss = 800, clk_vpu = 0;
+	u32 input_time_us = 0, display_time_us = 0;
+	u32 src_size, height_in, width_in;
+
+	src_size = rd(DPSS_DPE_MC_SRC_FSIZE);
+	height_in = src_size & 0x1FFF;
+	width_in = (src_size >> 16) & 0x1FFF;
+
+	clk_vpu = vpu_clk_get();
+	//clk_in_dpss = dpss_clk_get();
+	input_time_us = height_in * width_in / clk_in_dpss;
+	input_time_us = input_time_us * frc_ratio / 1000;
+
+	display_time_us = 1000000 * sync_duration_den /
+		sync_duration_num;
+
+	display_time_us = height_out * display_time_us / vtotal;
+	dbg_h1("%s width_in=%d, height_in=%d, height_out=%d, vtotal=%d, time(%d,%d)\n",
+		"vpu_speed_check", width_in, height_in, height_out, vtotal,
+		input_time_us, display_time_us);
+	if (input_time_us > display_time_us)
+		return 1; // SPEED_CHECK_VSKIP;
+	return 0;
+}

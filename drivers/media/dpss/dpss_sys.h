@@ -553,6 +553,7 @@ struct frc_state_s {
 	bool demo_win_en;
 	bool mc_cut_position;
 	bool mc_lp_mode;
+	bool vpp_speed_no_ok;
 	u8 cut_pre_mc_work;
 	u8 mc_bypass_always;
 	u8 use_inp_big;

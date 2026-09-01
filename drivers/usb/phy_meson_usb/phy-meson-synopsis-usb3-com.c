@@ -137,6 +137,9 @@ int meson_synopsis_u3phy_init(struct amlogic_usb_v2 *phy)
 
 	dev_dbg(phy->dev, "meson_synopsis_u3phy init start.\n");
 
+	if (!phy->portnum)
+		return 0;
+
 	if (!phy->suspend_flag) {
 		dev_err(phy->dev, "%s excessive init\n", __func__);
 		return -EBUSY;
@@ -258,6 +261,9 @@ int meson_synopsis_u3phy_init(struct amlogic_usb_v2 *phy)
 
 int meson_synopsis_u3phy_exit(struct amlogic_usb_v2 *phy)
 {
+	if (!phy->portnum)
+		return 0;
+
 	if (phy->suspend_flag) {
 		dev_err(phy->dev, "%s excessive exit\n", __func__);
 		return -EBUSY;
@@ -303,14 +309,15 @@ int meson_synopsis_u3phy_parse(struct device *dev, struct meson_uphy_instance *i
 	instance->meson_uphy = aml_u3phy;
 	get_device(dev);
 
-	aml_u3phy->portnum = 1;
-
 	if (meson_synopsis_u3phy_muxed()) {
+		aml_u3phy->portnum = 0;
 		dev_info(dev,
 			"port muxed to pci-e, stop probing USB3 phy port%d.\n", aml_u3phy->phy_id);
 		/* TODO: track this path to phy destroy. */
-		return -ENODEV;
+		return 0;
 	}
+
+	aml_u3phy->portnum = 1;
 
 	ret = of_property_read_u32(dev->of_node, "version", &aml_u3phy->version);
 	if (ret)

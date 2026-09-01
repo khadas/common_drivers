@@ -16,8 +16,8 @@
 #include "meson-ir-map-linux.dtsi"
 #include <dt-bindings/usb/pd.h>
 / {
-	amlogic-dt-id = "a9_a311y3_by401";
-	compatible = "a9_a311y3_by401";
+	amlogic-dt-id = "a9_a311y3_by401-8g";
+	compatible = "a9_a311y3_by401-8g";
 	interrupt-parent = <&gic>;
 	#address-cells = <2>;
 	#size-cells = <2>;

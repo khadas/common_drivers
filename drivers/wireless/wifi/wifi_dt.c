@@ -1158,13 +1158,17 @@ static unsigned char chartonum(char c)
 
 static int mac_addr_set(char *line)
 {
-	unsigned char mac[6];
+	unsigned char mac[6] = {0};
 	int i = 0;
 
 	WIFI_INFO("try to wifi mac from emmc key!\n");
 	for (i = 0; i < 6 && line[0] != '\0' && line[1] != '\0'; i++) {
 		mac[i] = chartonum(line[0]) << 4 | chartonum(line[1]);
 		line += 3;
+	}
+	if (i != 6) {
+		WIFI_INFO("Invalid emmc MAC address format!\n");
+		return -EINVAL;
 	}
 	memcpy(WIFI_MAC, mac, 6);
 	snprintf(wifi_mac, sizeof(wifi_mac),
@@ -1228,7 +1232,7 @@ static ssize_t wifi_mac_write(struct file *file, const char __user *buf, size_t 
 	int ret;
 	int i = 0;
 	char mac[20];
-	unsigned char wifi_mac[6];
+	unsigned char wifi_mac[6] = {0};
 
 	if (count > 18) {
 		WIFI_INFO("MAC addresses don't need to be that long.\n");
@@ -1242,6 +1246,10 @@ static ssize_t wifi_mac_write(struct file *file, const char __user *buf, size_t 
 	}
 	for (i = 0; i < 6 && mac[i * 3] != '\0' && mac[i * 3 + 1] != '\0'; i++)
 		wifi_mac[i] = chartonum(mac[i * 3]) << 4 | chartonum(mac[i * 3 + 1]);
+	if (i != 6) {
+		WIFI_INFO("Invalid MAC addresses format\n");
+		return -EINVAL;
+	}
 
 	memcpy(WIFI_MAC_RANDOM, wifi_mac, 6);
 

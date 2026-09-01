@@ -541,7 +541,7 @@ static int bt_probe(struct platform_device *pdev)
 		//struct gpio_desc *desc;
 
 		pr_debug("enter %s of_node\n", __func__);
-		pdata = kzalloc(sizeof(*pdata), GFP_KERNEL);
+		pdata = devm_kzalloc(&pdev->dev, sizeof(*pdata), GFP_KERNEL);
 		if (!pdata) {
 			ret = -ENOMEM;
 			goto err_res;

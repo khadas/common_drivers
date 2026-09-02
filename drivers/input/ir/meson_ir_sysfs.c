@@ -506,6 +506,9 @@ EXPORT_SYMBOL_GPL(meson_ir_sysfs_init);
 
 void meson_ir_sysfs_exit(struct meson_ir_chip *chip)
 {
+	if (!chip->chr_class)
+		return;
+
 	device_destroy(chip->chr_class, chip->chr_devno);
 	class_unregister(chip->chr_class);
 	kfree(chip->chr_class);

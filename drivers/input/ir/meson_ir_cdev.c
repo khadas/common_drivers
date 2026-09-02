@@ -21,6 +21,9 @@ static int meson_ir_set_wakeup_tab(struct meson_ir_chip *chip,
 	int old_size = 0, new_size = size;
 	int i, j;
 
+	if (!chip->wakeup_tab)
+		return 0;
+
 	while (chip->wakeup_tab[old_size].frame_code)
 		old_size++;
 

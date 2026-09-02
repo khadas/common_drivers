@@ -35,11 +35,19 @@ void meson_ir_common_input_report(unsigned int code, int value)
 void meson_ir_common_input_set_capability(struct input_dev *input_device)
 {
 	bitmap_or(common_input_data.common_input->keybit, input_device->keybit,
-		  common_input_data.common_input->keybit, KEY_MAX);
+		  common_input_data.common_input->keybit, KEY_CNT);
+/*
+ * the 3rd args of bitmap_or() is nbits, not array index
+ */
+// coverity[OVERRUN]
 	bitmap_or(common_input_data.common_input->relbit, input_device->relbit,
-		  common_input_data.common_input->relbit, REL_MAX);
+		  common_input_data.common_input->relbit, REL_CNT);
+/*
+ * the 3rd args of bitmap_or() is nbits, not array index
+ */
+// coverity[OVERRUN]
 	bitmap_or(common_input_data.common_input->evbit, input_device->evbit,
-		  common_input_data.common_input->evbit, EV_MAX);
+		  common_input_data.common_input->evbit, EV_CNT);
 
 	/* just let this input dev be an alpha-capable kbd in android */
 	input_set_capability(common_input_data.common_input, EV_KEY, KEY_Q);
@@ -52,6 +60,10 @@ int meson_ir_common_input_init(void)
 	struct input_dev *input_device;
 	struct device_node *map_0;
 
+/*
+ * upstream code: spin_lock_init
+ */
+// coverity[USELESS_CALL]
 	spin_lock_init(&common_input_data.input_lock);
 
 	input_device = input_allocate_device();

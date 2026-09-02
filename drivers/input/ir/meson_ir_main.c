@@ -127,10 +127,13 @@ void meson_ir_report_wakeup_event(struct meson_ir_chip *chip, u32 framecode)
 		input_device = meson_ir_match_input_dev(chip->r_dev,
 							chip->cur_tab);
 input_report:
-	if (!input_device) {
+	if (!input_device && chip->r_dev->input_dev_num > 0) {
 		input_device = chip->r_dev->input_devs[0];
 		dev_err(chip->dev, "wakeup framecode = 0x%x\n", framecode);
 	}
+
+	if (!input_device)
+		return;
 
 	spin_lock_irqsave(&chip->slock, flags);
 
@@ -994,6 +997,9 @@ static int meson_ir_input_device_init(struct device *parent)
 
 	kfree(match_id);
 
+	if (!match_cnt)
+		return -ENODEV;
+
 	r_dev->input_devs = kcalloc(match_cnt, sizeof(struct input_dev *),
 				    GFP_KERNEL);
 	if (!r_dev->input_devs)
@@ -1136,9 +1142,11 @@ static void meson_ir_remove(struct platform_device *pdev)
 
 	meson_ir_cdev_free(chip);
 
-	for (i = 0; i < chip->r_dev->input_dev_num; i++)
-		input_unregister_device(chip->r_dev->input_devs[i]);
-	kfree(chip->r_dev->input_devs);
+	if (chip->r_dev->input_devs) {
+		for (i = 0; i < chip->r_dev->input_dev_num; i++)
+			input_unregister_device(chip->r_dev->input_devs[i]);
+		kfree(chip->r_dev->input_devs);
+	}
 	kfree(chip->wakeup_tab);
 
 	meson_ir_map_tab_list_free(chip);
@@ -1146,7 +1154,7 @@ static void meson_ir_remove(struct platform_device *pdev)
 	if (chip->irqno[1] >= 0)
 		irq_set_affinity_hint(chip->irqno[1], NULL);
 
-	atomic_dec_return(&meson_ir_dev_no);
+	atomic_dec(&meson_ir_dev_no);
 }
 
 static void meson_ir_shutdown(struct platform_device *pdev)
@@ -1237,9 +1245,11 @@ static int meson_ir_restore(struct device *dev)
 	}
 	spin_unlock_irqrestore(&chip->slock, flags);
 
-	while (chip->wakeup_tab[key_num].frame_code)
-		key_num++;
-	meson_ir_mbox_set_wakeup_key(chip, key_num);
+	if (chip->wakeup_tab) {
+		while (chip->wakeup_tab[key_num].frame_code)
+			key_num++;
+		meson_ir_mbox_set_wakeup_key(chip, key_num);
+	}
 
 	meson_ir_set_irq(chip, 1);
 

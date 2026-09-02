@@ -216,6 +216,10 @@ static int input_filter_connect(struct input_handler *handler,
 	if (error)
 		goto err_unregister_handle;
 
+/*
+ * struct input_handle *handle will be freed in input_filter_disconnect()
+ */
+// coverity[RESOURCE_LEAK]
 	return 0;
 
 err_unregister_handle:

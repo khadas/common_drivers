@@ -566,6 +566,7 @@ static int meson_ir_sharp_get_scancode(struct meson_ir_chip *chip)
 	decode_status &= 0xf;
 	if (decode_status & 0x01)
 		status |= IR_STATUS_REPEAT;
+	chip->decode_status = status;
 	regmap_read(chip->ir_contr[chip->ir_work].base, REG_FRAME, &code);
 	meson_ir_dbg(chip->r_dev, "rx-data=0x%x, rx_count=%d\n",
 		     code, chip->rx_count);

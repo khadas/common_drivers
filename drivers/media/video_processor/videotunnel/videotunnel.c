@@ -115,6 +115,9 @@ static int vt_debug_instance_show(struct seq_file *s, void *unused)
 	int size_cmd;
 	int ref_count;
 
+	if (!instance)
+		return -ENODEV;
+
 	mutex_lock(&debugfs_mutex);
 	mutex_lock(&instance->lock);
 	size_to_con = kfifo_len(&instance->fifo_to_consumer);
@@ -205,6 +208,9 @@ static int vt_debug_session_show(struct seq_file *s, void *unused)
 {
 	struct vt_session *session = s->private;
 
+	if (!session)
+		return -ENOENT;
+
 	mutex_lock(&debugfs_mutex);
 	seq_printf(s, "session(%s) %p\n",
 		   session->display_name, session);
@@ -238,6 +244,9 @@ static const struct file_operations debug_session_fops = {
 static int vt_debug_state_show(struct seq_file *s, void *unused)
 {
 	struct vt_state *state = s->private;
+
+	if (!state)
+		return -ENOENT;
 
 	mutex_lock(&debugfs_mutex);
 	seq_puts(s, "-----------------------------------------------\n");
@@ -288,6 +297,9 @@ static int vt_debug_limit_show(struct seq_file *sf, void *data)
 {
 	struct vt_dev *vdev = sf->private;
 
+	if (!vdev)
+		return -ENOENT;
+
 	seq_puts(sf, "when the buffer size in vt research the limit size then you can dequeue\n");
 	seq_printf(sf, "current: %d\n", vdev->limit);
 	return 0;
@@ -307,6 +319,9 @@ static ssize_t vt_debug_limit_write(struct file *file, const char __user *ubuf,
 	int limits = 0;
 	struct seq_file *sf = file->private_data;
 	struct vt_dev *vdev = sf->private;
+
+	if (!vdev)
+		return -ENOENT;
 
 	if (len <= 0)
 		return -EINVAL;
@@ -410,10 +425,12 @@ static void vt_instance_get(struct vt_instance *instance)
 static int vt_instance_put(struct vt_instance *instance)
 {
 	int ret = 0;
-	if (!instance)
+	struct vt_dev *dev;
+
+	if (!instance || !instance->dev)
 		return -ENOENT;
 
-	struct vt_dev *dev = instance->dev;
+	dev = instance->dev;
 
 	mutex_lock(&debugfs_mutex);
 	mutex_lock(&dev->instance_lock);
@@ -422,6 +439,20 @@ static int vt_instance_put(struct vt_instance *instance)
 	mutex_unlock(&debugfs_mutex);
 
 	return ret;
+}
+
+static struct vt_instance *vt_instance_find(struct vt_dev *dev, int id)
+{
+	struct vt_instance *instance;
+
+	if (!dev)
+		return NULL;
+
+	instance = idr_find(&dev->instance_idr, id);
+	if (instance == &dummy_instance)
+		return NULL;
+
+	return instance;
 }
 
 static struct vt_instance *vt_instance_create_lock(struct vt_dev *dev)
@@ -452,17 +483,17 @@ static struct vt_instance *vt_instance_create_lock(struct vt_dev *dev)
 	status = kfifo_alloc(&instance->fifo_to_consumer,
 			     VT_POOL_SIZE, GFP_KERNEL);
 	if (status)
-		goto setup_fail;
+		goto err_free_instance;
 
 	status = kfifo_alloc(&instance->fifo_to_producer,
 			     VT_POOL_SIZE, GFP_KERNEL);
 	if (status)
-		goto setup_fail;
+		goto err_free_consumer_fifo;
 
 	/* init fifo cmd */
 	status = kfifo_alloc(&instance->fifo_cmd, VT_CMD_FIFO_SIZE, GFP_KERNEL);
 	if (status)
-		goto setup_fail;
+		goto err_free_producer_fifo;
 
 	init_waitqueue_head(&instance->wait_producer);
 	init_waitqueue_head(&instance->wait_consumer);
@@ -490,8 +521,15 @@ static struct vt_instance *vt_instance_create_lock(struct vt_dev *dev)
 
 	return instance;
 
-setup_fail:
+err_free_producer_fifo:
+	kfifo_free(&instance->fifo_to_producer);
+
+err_free_consumer_fifo:
+	kfifo_free(&instance->fifo_to_consumer);
+
+err_free_instance:
 	kfree(instance);
+
 	return ERR_PTR(status);
 }
 
@@ -504,6 +542,8 @@ static int vt_get_session_serial(const struct rb_root *root,
 	for (node = rb_first(root); node; node = rb_next(node)) {
 		struct vt_session *session =
 		    rb_entry(node, struct vt_session, node);
+		if (!session->name)
+			continue;
 
 		if (strcmp(session->name, name))
 			continue;
@@ -521,8 +561,8 @@ static struct vt_session *vt_session_create_internal(struct vt_dev *dev,
 	struct rb_node *parent = NULL;
 	struct vt_session *entry;
 
-	if (!name) {
-		pr_err("%s: Name can not be null\n", __func__);
+	if (!dev || !name) {
+		pr_err("%s: invalid dev or name\n", __func__);
 		return ERR_PTR(-EINVAL);
 	}
 
@@ -587,11 +627,13 @@ static struct vt_session *vt_session_create_internal(struct vt_dev *dev,
 	rb_insert_color(&session->node, &dev->sessions);
 
 	/* add debug fs */
-	session->debug_root = debugfs_create_file(session->display_name,
-						  0664,
-						  dev->debug_root,
-						  session,
-						  &debug_session_fops);
+	if (!IS_ERR_OR_NULL(dev->debug_root)) {
+		session->debug_root = debugfs_create_file(session->display_name,
+							  0664,
+							  dev->debug_root,
+							  session,
+							  &debug_session_fops);
+	}
 
 	up_write(&dev->session_lock);
 
@@ -619,14 +661,14 @@ static void vt_session_trim_lock(struct vt_session *session,
 {
 	struct vt_buffer *buffer = NULL;
 
-	if (!session || !instance)
+	if (!session || !instance || !instance->dev)
 		return;
 
 	if (instance->producer && instance->producer == session) {
 		while (kfifo_get(&instance->fifo_to_producer, &buffer)) {
 			if (buffer->file_fence) {
 				fput(buffer->file_fence);
-				session->dev->state.fence_put++;
+				instance->dev->state.fence_put++;
 				instance->state.fence_put++;
 			}
 
@@ -642,7 +684,7 @@ static void vt_session_trim_lock(struct vt_session *session,
 			if (buffer->file_buffer) {
 				fput(buffer->file_buffer);
 				instance->fcount--;
-				session->dev->state.buffer_put++;
+				instance->dev->state.buffer_put++;
 				instance->state.buffer_put++;
 
 				vt_debug(VT_DEBUG_FILE,
@@ -760,7 +802,7 @@ void vt_session_destroy(struct vt_session *session)
 {
 	struct vt_dev *dev = NULL;
 
-	if (!session) {
+	if (!session || !session->dev) {
 		vt_debug(VT_DEBUG_USER, "%s session is null, it is impossible\n",
 				__func__);
 		return;
@@ -795,7 +837,7 @@ static int vt_open(struct inode *inode, struct file *filp)
 	struct vt_session *session;
 	char debug_name[64];
 
-	snprintf(debug_name, 64, "%u", task_pid_nr(current->group_leader));
+	snprintf(debug_name, sizeof(debug_name), "%u", task_pid_nr(current->group_leader));
 	session = vt_session_create_internal(dev, debug_name);
 	if (IS_ERR(session))
 		return PTR_ERR(session);
@@ -886,9 +928,13 @@ static int vt_alloc_id_process(struct vt_alloc_id_data *data,
 
 	instance->id = ret;
 	snprintf(name, 64, "instance-%d", instance->id);
-	instance->debug_root =
-		debugfs_create_file(name, 0664, dev->debug_root,
-				    instance, &debug_instance_fops);
+
+	if (!IS_ERR_OR_NULL(dev->debug_root)) {
+		instance->debug_root =
+			debugfs_create_file(name, 0664, dev->debug_root,
+						instance, &debug_instance_fops);
+	}
+
 	data->tunnel_id = instance->id;
 	mutex_unlock(&dev->instance_lock);
 
@@ -903,11 +949,14 @@ static int vt_free_id_process(struct vt_alloc_id_data *data,
 			      struct vt_session *session)
 {
 	int ret = 0;
-	struct vt_dev *dev = session->dev;
+	struct vt_dev *dev;
 	struct vt_instance *instance = NULL;
 
-	instance = idr_find(&dev->instance_idr,
-			    data->tunnel_id);
+	if (!session || !session->dev)
+		return -EINVAL;
+
+	dev = session->dev;
+	instance = vt_instance_find(dev, data->tunnel_id);
 	/* to do free id operation check */
 	if (!instance) {
 		pr_err("destroy unknown videotunnel instance:%d\n",
@@ -1040,13 +1089,17 @@ static int vt_resend_cmd_process_locked(struct vt_instance *instance,
 static int vt_connect_process(struct vt_ctrl_data *data,
 			      struct vt_session *session)
 {
-	struct vt_dev *dev = session->dev;
+	struct vt_dev *dev = NULL;
 	struct vt_instance *instance;
 	struct vt_instance *replace;
 	int id = data->tunnel_id;
 	int ret = 0;
 	char name[64];
 
+	if (!session || !session->dev)
+		return -EINVAL;
+
+	dev = session->dev;
 	mutex_lock(&dev->instance_lock);
 	instance = idr_find(&dev->instance_idr, id);
 	if (!instance || instance == &dummy_instance) {
@@ -1085,11 +1138,12 @@ static int vt_connect_process(struct vt_ctrl_data *data,
 
 		instance->id = id;
 		snprintf(name, 64, "instance-%d", instance->id);
-		instance->debug_root =
-			debugfs_create_file(name, 0664, dev->debug_root,
-					    instance,
-					    &debug_instance_fops);
-
+		if (!IS_ERR_OR_NULL(dev->debug_root)) {
+			instance->debug_root =
+				debugfs_create_file(name, 0664, dev->debug_root,
+							instance,
+							&debug_instance_fops);
+		}
 		vt_debug(VT_DEBUG_USER, "vt [%d] create\n", instance->id);
 	} else {
 		vt_instance_get(instance);
@@ -1151,12 +1205,17 @@ static int vt_connect_process(struct vt_ctrl_data *data,
 static int vt_disconnect_process(struct vt_ctrl_data *data,
 				 struct vt_session *session)
 {
-	struct vt_dev *dev = session->dev;
+	struct vt_dev *dev = NULL;
 	struct vt_instance *instance;
 	int id = data->tunnel_id;
 
+	if (!session || !session->dev)
+		return -EINVAL;
+
+	dev = session->dev;
+
 	/* find the instance with the tunnel_id */
-	instance = idr_find(&dev->instance_idr, id);
+	instance = vt_instance_find(dev, id);
 
 	if (!instance || session->role != data->role)
 		goto find_fail;
@@ -1208,14 +1267,14 @@ static int vt_send_cmd_process(struct vt_ctrl_data *data,
 			       struct vt_session *session)
 {
 	struct vt_dev *dev = session->dev;
-	struct vt_instance *instance;
-	struct vt_cmd *cmd;
+	struct vt_instance *instance = NULL;
+	struct vt_cmd *cmd = NULL;
 	int id = data->tunnel_id;
 
 	mutex_lock(&dev->instance_lock);
-	instance = idr_find(&dev->instance_idr, id);
+	instance = vt_instance_find(dev, id);
 
-	if (!instance || instance == &dummy_instance) {
+	if (!instance) {
 		vt_debug(VT_DEBUG_USER, "vt [%d] no instance or is dummy instance", id);
 		mutex_unlock(&dev->instance_lock);
 		return -EINVAL;
@@ -1297,12 +1356,12 @@ static int vt_recv_cmd_process(struct vt_ctrl_data *data,
 			       struct vt_session *session)
 {
 	struct vt_dev *dev = session->dev;
-	struct vt_instance *instance;
+	struct vt_instance *instance = NULL;
 	struct vt_cmd *vcmd = NULL;
 	int id = data->tunnel_id;
 	int ret;
 
-	instance = idr_find(&dev->instance_idr, id);
+	instance = vt_instance_find(dev, id);
 
 	if (!instance || session->role != VT_ROLE_CONSUMER)
 		return -EINVAL;
@@ -1315,6 +1374,10 @@ static int vt_recv_cmd_process(struct vt_ctrl_data *data,
 		ret = wait_event_interruptible_timeout(instance->wait_cmd,
 						       vt_has_cmd(instance),
 						       msecs_to_jiffies(VT_CMD_WAIT_MS));
+
+		/* signal interrupt */
+		if (ret < 0)
+			return ret;
 
 		/* timeout */
 		if (ret == 0)
@@ -1369,10 +1432,15 @@ static int vt_recv_cmd_process(struct vt_ctrl_data *data,
  */
 static int vt_poll_ready(struct vt_session *session, enum vt_poll_type_e type)
 {
-	struct vt_dev *dev = session->dev;
+	struct vt_dev *dev = NULL;
 	struct vt_instance *instance = NULL;
 	struct rb_node *n = NULL;
 	int size = 0;
+
+	if (!session || !session->dev)
+		return -EINVAL;
+
+	dev = session->dev;
 
 	mutex_lock(&dev->instance_lock);
 	for (n = rb_first(&dev->instances); n; n = rb_next(n)) {
@@ -1412,9 +1480,9 @@ static int vt_poll_cmd_process(struct vt_ctrl_data *data,
 	ret = wait_event_interruptible_timeout(session->wait_cmd,
 					       session->cmd_status > 0,
 					       msecs_to_jiffies(time_out));
-	/* timeout */
-	if (ret == 0)
-		return 0;
+	/* timeout or signal interrupt */
+	if (ret <= 0)
+		return ret;
 
 	if (vt_poll_ready(session, VT_PULL_CMD) > 0)
 		return POLLIN | POLLRDNORM;
@@ -1430,7 +1498,7 @@ static int vt_cancel_buffer_process(struct vt_ctrl_data *data,
 	struct vt_buffer *buffer = NULL;
 	int id = data->tunnel_id;
 
-	instance = idr_find(&dev->instance_idr, id);
+	instance = vt_instance_find(dev, id);
 
 	if (!instance || !instance->producer)
 		return -EINVAL;
@@ -1463,7 +1531,7 @@ static int vt_refresh_process(struct vt_ctrl_data *data, struct vt_session *sess
 	struct vt_instance *instance = NULL;
 	int id = data->tunnel_id;
 
-	instance = idr_find(&dev->instance_idr, id);
+	instance = vt_instance_find(dev, id);
 
 	if (!instance)
 		return -EINVAL;
@@ -1593,7 +1661,7 @@ static int vt_queue_buffer_process(struct vt_buffer_data *data,
 {
 	struct vt_dev *dev = session->dev;
 	struct vt_instance *instance =
-		idr_find(&dev->instance_idr, data->tunnel_id);
+		vt_instance_find(dev, data->tunnel_id);
 	struct vt_buffer *buffer = NULL;
 
 	if (!instance || !instance->producer)
@@ -1693,7 +1761,7 @@ static int vt_dequeue_buffer_process(struct vt_buffer_data *data,
 {
 	struct vt_dev *dev = session->dev;
 	struct vt_instance *instance =
-		idr_find(&dev->instance_idr, data->tunnel_id);
+		vt_instance_find(dev, data->tunnel_id);
 	struct vt_buffer *buffer = NULL;
 	int ret = -1;
 	int fd = -1;
@@ -1712,6 +1780,10 @@ static int vt_dequeue_buffer_process(struct vt_buffer_data *data,
 		  wait_event_interruptible_timeout(instance->wait_producer,
 						   vt_has_buffer(instance, VT_ROLE_PRODUCER),
 						   msecs_to_jiffies(VT_MAX_WAIT_MS));
+		/* signal interrupt */
+		if (ret < 0)
+			return ret;
+
 		/* timeout */
 		if (ret == 0) {
 			if (!instance->consumer) {
@@ -1812,7 +1884,7 @@ static int vt_acquire_buffer_process(struct vt_buffer_data *data,
 {
 	struct vt_dev *dev = session->dev;
 	struct vt_instance *instance =
-		idr_find(&dev->instance_idr, data->tunnel_id);
+		vt_instance_find(dev, data->tunnel_id);
 	struct vt_buffer *buffer = NULL;
 	int fd, ret = -1;
 
@@ -1829,6 +1901,10 @@ static int vt_acquire_buffer_process(struct vt_buffer_data *data,
 		ret = wait_event_interruptible_timeout(instance->wait_consumer,
 						       vt_has_buffer(instance, VT_ROLE_CONSUMER),
 						       msecs_to_jiffies(VT_MAX_WAIT_MS));
+
+		/* signal interrupt */
+		if (ret < 0)
+			return ret;
 
 		/* timeout */
 		if (ret == 0)
@@ -1899,7 +1975,7 @@ static int vt_release_buffer_process(struct vt_buffer_data *data,
 {
 	struct vt_dev *dev = session->dev;
 	struct vt_instance *instance =
-		idr_find(&dev->instance_idr, data->tunnel_id);
+		vt_instance_find(dev, data->tunnel_id);
 	struct vt_buffer *buffer = NULL;
 
 	if (!instance || !instance->consumer)
@@ -2070,6 +2146,9 @@ static long vt_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 	struct vt_session *session = filp->private_data;
 	unsigned int dir = vt_ioctl_dir(cmd);
 
+	if (!session || !session->dev)
+		return -EINVAL;
+
 	if (_IOC_SIZE(cmd) > sizeof(data))
 		return -EINVAL;
 
@@ -2132,6 +2211,9 @@ static __poll_t vt_poll(struct file *filp, struct poll_table_struct *wait)
 	__poll_t ret = 0;
 	struct vt_session *session = filp->private_data;
 
+	if (!session || !session->dev)
+		return POLLERR;
+
 	/* not connected */
 	if (session->role == VT_ROLE_INVALID)
 		return POLLERR;
@@ -2170,6 +2252,9 @@ int vt_alloc_id(struct vt_session *session, int *tunnel_id)
 	int ret = 0;
 	struct vt_alloc_id_data data = { 0 };
 
+	if (!session || !session->dev)
+		return -EINVAL;
+
 	ret = vt_alloc_id_process(&data, session);
 
 	if (ret < 0)
@@ -2192,6 +2277,9 @@ EXPORT_SYMBOL(vt_free_id);
 int vt_producer_connect(struct vt_session *session, int tunnel_id)
 {
 	struct vt_ctrl_data data = { 0 };
+
+	if (!session || !session->dev)
+		return -EINVAL;
 
 	data.tunnel_id = tunnel_id;
 	data.role = VT_ROLE_PRODUCER;
@@ -2221,6 +2309,9 @@ int vt_queue_buffer(struct vt_session *session, int tunnel_id,
 	data.fence_fd = fence_fd;
 	data.time_stamp = time_stamp;
 
+	if (!session || !session->dev)
+		return -EINVAL;
+
 	return vt_queue_buffer_process(&data, session, buffer_file);
 }
 EXPORT_SYMBOL(vt_queue_buffer);
@@ -2230,6 +2321,9 @@ int vt_dequeue_buffer(struct vt_session *session, int tunnel_id,
 {
 	struct vt_buffer_data data = { 0 };
 	int ret;
+
+	if (!session || !session->dev)
+		return -EINVAL;
 
 	data.tunnel_id = tunnel_id;
 	ret = vt_dequeue_buffer_process(&data, session, buffer_file, fence_file);
@@ -2242,6 +2336,9 @@ int vt_send_cmd(struct vt_session *session, int tunnel_id,
 		enum vt_video_cmd_e cmd, int cmd_data)
 {
 	struct vt_ctrl_data data = { 0 };
+
+	if (!session || !session->dev)
+		return -EINVAL;
 
 	data.tunnel_id = tunnel_id;
 	data.video_cmd = cmd;
@@ -2540,4 +2637,3 @@ void __exit meson_videotunnel_exit(void)
 {
 	platform_driver_unregister(&meson_vt_driver);
 }
-

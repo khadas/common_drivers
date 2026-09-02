@@ -55,6 +55,9 @@ static int meson_reset_level(struct reset_controller_dev *rcdev,
 	unsigned long flags;
 	u32 reg;
 
+	if (!data->param)
+		return -ENODEV;
+
 	reg_addr = data->reg_base + data->param->level_offset + (bank << 2);
 
 	spin_lock_irqsave(&data->lock, flags);
@@ -173,6 +176,10 @@ static int meson_reset_probe(struct platform_device *pdev)
 
 	platform_set_drvdata(pdev, data);
 
+/*
+ * upstream code: spin_lock_init
+ */
+// coverity[USELESS_CALL]
 	spin_lock_init(&data->lock);
 
 	data->rcdev.owner = THIS_MODULE;

@@ -19690,12 +19690,12 @@ u32 get_vpu_venc_error_status(void)
 
 void clear_vpu_venc_error(void)
 {
-	/* t6w/t6x not support */
+	/* t6w not support */
 	/* t6d/t5w not work */
 	if (video_is_meson_t6w_cpu())
 		return;
 
-	if (video_is_meson_t3x_cpu()) {
+	if (video_is_meson_t3x_cpu() || video_is_meson_t6x_cpu()) {
 		u32 value = 0;
 
 		//for t7/s5/ serials chip regs is same
@@ -19712,7 +19712,8 @@ void clear_vpu_venc_error(void)
 				READ_VCBUS_REG(VPU_VENC_ERROR));
 	} else if (video_is_meson_s6_cpu() ||
 		video_is_meson_txhd2_cpu() ||
-		video_is_meson_s7_cpu()) {
+		video_is_meson_s7_cpu() ||
+		video_is_meson_s7d_cpu()) {
 		u32 value = 0;
 		u32 venc_type = 0, reset_bit = 0, err_bit = 0;
 

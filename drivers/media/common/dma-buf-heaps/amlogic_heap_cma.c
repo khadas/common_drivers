@@ -65,6 +65,8 @@ static int meson_cma_heap_attach(struct dma_buf *dmabuf,
 	struct meson_dma_heap_attachment *a;
 	int ret;
 
+	if (!buffer || !buffer->pages)
+		return -EINVAL;
 	a = kzalloc(sizeof(*a), GFP_KERNEL);
 	if (!a)
 		return -ENOMEM;
@@ -97,6 +99,8 @@ static void meson_cma_heap_detach(struct dma_buf *dmabuf,
 	struct meson_cma_heap_buffer *buffer = dmabuf->priv;
 	struct meson_dma_heap_attachment *a = attachment->priv;
 
+	if (!buffer || !a)
+		return;
 	mutex_lock(&buffer->lock);
 	list_del(&a->list);
 	mutex_unlock(&buffer->lock);
@@ -109,12 +113,15 @@ static struct sg_table *meson_cma_heap_map_dma_buf(struct dma_buf_attachment *at
 					     enum dma_data_direction direction)
 {
 	struct meson_dma_heap_attachment *a = attachment->priv;
-	struct sg_table *table = &a->table;
+	struct sg_table *table;
 	int attr = 0;
 	int ret;
 
+	if (!a || !attachment->dev)
+		return ERR_PTR(-EINVAL);
 	if (a->uncached)
 		attr = DMA_ATTR_SKIP_CPU_SYNC;
+	table = &a->table;
 	ret = dma_map_sgtable(attachment->dev, table, direction, attr);
 	if (ret)
 		return ERR_PTR(-ENOMEM);
@@ -129,6 +136,8 @@ static void meson_cma_heap_unmap_dma_buf(struct dma_buf_attachment *attachment,
 	struct meson_dma_heap_attachment *a = attachment->priv;
 	int attr = 0;
 
+	if (!a || !attachment->dev)
+		return;
 	if (a->uncached)
 		attr = DMA_ATTR_SKIP_CPU_SYNC;
 	a->mapped = false;
@@ -140,11 +149,11 @@ static int meson_cma_heap_dma_buf_begin_cpu_access(struct dma_buf *dmabuf,
 {
 	struct meson_cma_heap_buffer *buffer = dmabuf->priv;
 
+	if (!buffer)
+		return -EINVAL;
 	mutex_lock(&buffer->lock);
-
 	if (buffer->vmap_cnt)
 		invalidate_kernel_vmap_range(buffer->vaddr, buffer->len);
-
 	mutex_unlock(&buffer->lock);
 
 	return 0;
@@ -155,11 +164,11 @@ static int meson_cma_heap_dma_buf_end_cpu_access(struct dma_buf *dmabuf,
 {
 	struct meson_cma_heap_buffer *buffer = dmabuf->priv;
 
+	if (!buffer)
+		return -EINVAL;
 	mutex_lock(&buffer->lock);
-
 	if (buffer->vmap_cnt)
 		flush_kernel_vmap_range(buffer->vaddr, buffer->len);
-
 	mutex_unlock(&buffer->lock);
 
 	return 0;
@@ -172,7 +181,8 @@ static vm_fault_t meson_cma_heap_vm_fault(struct vm_fault *vmf)
 
 	if (vmf->pgoff > buffer->pagecount)
 		return VM_FAULT_SIGBUS;
-
+	if (!buffer->pages)
+		return VM_FAULT_SIGBUS;
 	vmf->page = buffer->pages[vmf->pgoff];
 	get_page(vmf->page);
 
@@ -187,9 +197,8 @@ static int meson_cma_heap_mmap(struct dma_buf *dmabuf, struct vm_area_struct *vm
 {
 	struct meson_cma_heap_buffer *buffer = dmabuf->priv;
 
-	if ((vma->vm_flags & (VM_SHARED | VM_MAYSHARE)) == 0)
+	if (!buffer || (vma->vm_flags & (VM_SHARED | VM_MAYSHARE)) == 0)
 		return -EINVAL;
-
 	if (buffer->uncached)
 		vma->vm_page_prot = pgprot_writecombine(vma->vm_page_prot);
 	vma->vm_ops = &dma_heap_vm_ops;
@@ -206,6 +215,8 @@ static void *meson_cma_heap_do_vmap(struct meson_cma_heap_buffer *buffer)
 	if (buffer->uncached)
 		pgprot = pgprot_writecombine(PAGE_KERNEL);
 
+	if (!buffer->pages)
+		return ERR_PTR(-EINVAL);
 	vaddr = vmap(buffer->pages, buffer->pagecount, VM_MAP, pgprot);
 	if (!vaddr)
 		return ERR_PTR(-ENOMEM);
@@ -219,6 +230,8 @@ static int meson_cma_heap_vmap(struct dma_buf *dmabuf, struct iosys_map *map)
 	void *vaddr;
 	int ret = 0;
 
+	if (!buffer)
+		return -EINVAL;
 	mutex_lock(&buffer->lock);
 	if (buffer->vmap_cnt) {
 		buffer->vmap_cnt++;
@@ -244,6 +257,8 @@ static void meson_cma_heap_vunmap(struct dma_buf *dmabuf, struct iosys_map *map)
 {
 	struct meson_cma_heap_buffer *buffer = dmabuf->priv;
 
+	if (!buffer)
+		return;
 	mutex_lock(&buffer->lock);
 	if (!--buffer->vmap_cnt) {
 		vunmap(buffer->vaddr);
@@ -275,10 +290,16 @@ static void meson_cma_heap_dma_buf_release(struct dma_buf *dmabuf)
 {
 	struct dma_heap_device *hdev = dma_heap_dev;
 	struct meson_cma_heap_buffer *buffer = dmabuf->priv;
-	struct meson_cma_heap *meson_cma_heap = buffer->heap;
-	const char *heap_name = dma_heap_get_name(meson_cma_heap->heap);
-	phys_addr_t paddr_secure = PFN_PHYS(page_to_pfn(buffer->cma_pages));
+	struct meson_cma_heap *meson_cma_heap;
+	const char *heap_name;
+	phys_addr_t paddr_secure;
 	int ret = 0;
+
+	if (!buffer)
+		return;
+	meson_cma_heap = buffer->heap;
+	heap_name = dma_heap_get_name(meson_cma_heap->heap);
+	paddr_secure = PFN_PHYS(page_to_pfn(buffer->cma_pages));
 
 	if (buffer->vmap_cnt > 0) {
 		WARN(1, "%s: buffer still mapped in the kernel\n", __func__);
@@ -701,16 +722,20 @@ static int __add_meson_cma_heap(struct cma *cma, void *data)
 	meson_cma_heap->num_of_alloc_bytes = 0;
 	meson_cma_heap->num_of_free_bytes = 0;
 
-	heap_root = debugfs_create_dir(exp_info.name, dev->debug_root);
-	debugfs_create_u64("num_of_buffers",
-			   0444, heap_root,
-			   &meson_cma_heap->num_of_buffers);
-	debugfs_create_u64("num_of_alloc_bytes",
-			   0444, heap_root,
-			   &meson_cma_heap->num_of_alloc_bytes);
-	debugfs_create_u64("num_of_free_bytes",
-			   0444, heap_root,
-			   &meson_cma_heap->num_of_free_bytes);
+	if (dev->debug_root) {
+		heap_root = debugfs_create_dir(exp_info.name, dev->debug_root);
+		if (heap_root) {
+			debugfs_create_u64("num_of_buffers",
+					   0444, heap_root,
+					   &meson_cma_heap->num_of_buffers);
+			debugfs_create_u64("num_of_alloc_bytes",
+					   0444, heap_root,
+					   &meson_cma_heap->num_of_alloc_bytes);
+			debugfs_create_u64("num_of_free_bytes",
+					   0444, heap_root,
+					   &meson_cma_heap->num_of_free_bytes);
+		}
+	}
 
 #if DMAHEAP_CLASS
 	if (strstr(exp_info.name, "heap-gfx")) {
@@ -785,7 +810,15 @@ int add_meson_cma_heap(void)
 		return ret;
 	}
 
+	/* debugfs_create_dir accepts NULL parent meaning debugfs root */
+	/* coverity[forward_null:FALSE] */
 	dma_dev->debug_root = debugfs_create_dir("dma_heap", NULL);
+	if (!dma_dev->debug_root) {
+		pr_err("dmaheap: failed to create debugfs.\n");
+		kfree(dma_dev);
+		return -1;
+	}
+
 	dma_heap_dev = dma_dev;
 	cma_for_each_area(meson_cma_scan, NULL);
 	return 0;

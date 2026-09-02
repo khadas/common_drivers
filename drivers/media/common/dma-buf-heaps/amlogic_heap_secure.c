@@ -78,6 +78,8 @@ static int meson_secure_heap_attach(struct dma_buf *dmabuf,
 	struct dma_heap_attachment *a;
 	struct sg_table *table;
 
+	if (!buffer)
+		return -EINVAL;
 	a = kzalloc(sizeof(*a), GFP_KERNEL);
 	if (!a)
 		return -ENOMEM;
@@ -108,6 +110,8 @@ static void meson_secure_heap_detach(struct dma_buf *dmabuf,
 	struct secure_heap_buffer *buffer = dmabuf->priv;
 	struct dma_heap_attachment *a = attachment->priv;
 
+	if (!buffer || !a)
+		return;
 	mutex_lock(&buffer->lock);
 	list_del(&a->list);
 	mutex_unlock(&buffer->lock);
@@ -122,13 +126,15 @@ static struct sg_table *meson_secure_heap_map_dma_buf
 					enum dma_data_direction direction)
 {
 	struct dma_heap_attachment *a = attachment->priv;
-	struct sg_table *table = a->table;
+	struct sg_table *table;
 	int attr = 0;
 	int ret;
 
+	if (!a || !attachment->dev)
+		return ERR_PTR(-EINVAL);
 	if (a->uncached)
 		attr = DMA_ATTR_SKIP_CPU_SYNC;
-
+	table = a->table;
 	ret = dma_map_sgtable(attachment->dev, table, direction, attr);
 	if (ret)
 		return ERR_PTR(ret);
@@ -144,6 +150,8 @@ static void meson_secure_heap_unmap_dma_buf(struct dma_buf_attachment *attachmen
 	struct dma_heap_attachment *a = attachment->priv;
 	int attr = 0;
 
+	if (!a || !attachment->dev)
+		return;
 	if (a->uncached)
 		attr = DMA_ATTR_SKIP_CPU_SYNC;
 	a->mapped = false;
@@ -182,9 +190,8 @@ static void meson_secure_heap_dma_buf_release(struct dma_buf *dmabuf)
 	struct secure_heap_buffer *buffer = dmabuf->priv;
 	phys_addr_t paddr = 0;
 
-	if (!buffer)
+	if (!buffer || !buffer->sg_table.sgl || !meson_secure_heap->pool)
 		return;
-
 	paddr = PFN_PHYS(page_to_pfn(sg_page(buffer->sg_table.sgl)));
 	gen_pool_free(meson_secure_heap->pool, paddr, buffer->len);
 	sg_free_table(&buffer->sg_table);
@@ -232,6 +239,8 @@ static struct dma_buf *meson_secure_heap_allocate(struct dma_heap *heap,
 	if (sg_alloc_table(table, 1, GFP_KERNEL))
 		goto free_buffer;
 
+	if (!table->sgl || !meson_secure_heap->pool)
+		goto free_tables;
 	paddr = gen_pool_alloc(meson_secure_heap->pool, len);
 	if (!paddr)
 		goto free_tables;
@@ -312,7 +321,12 @@ int __init amlogic_heap_secure_dma_buf_init(void)
 		return -ENOMEM;
 	}
 	meson_secure_heap->base = mem->base;
-	gen_pool_add(meson_secure_heap->pool, meson_secure_heap->base, mem->size, -1);
+	err = gen_pool_add(meson_secure_heap->pool, meson_secure_heap->base, mem->size, -1);
+	if (err < 0) {
+		gen_pool_destroy(meson_secure_heap->pool);
+		kfree(meson_secure_heap);
+		return err;
+	}
 
 	exp_info.name = target->name;
 	exp_info.ops = &meson_secure_heap_ops;

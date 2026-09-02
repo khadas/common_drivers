@@ -2043,7 +2043,6 @@ void irq_pre_vs(void)
 		frc_dbg_read_table_value();
 }
 
-
 void irq_display(void)
 {
 	struct frc_chip_st *pchip_st;

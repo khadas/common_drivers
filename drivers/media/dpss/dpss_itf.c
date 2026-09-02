@@ -34,19 +34,6 @@
 bool dpss_bypass_all;
 module_param_named(dpss_bypass_all, dpss_bypass_all, bool, 0664);
 
-/*game frc*/
-#define GAME_RES_LIST_MAX 3
-#define GAME_N2M_LIST_MAX_T6W 4
-#define GAME_N2M_LIST_MAX_T6X 4
-#define DPSS_FRC_RATIO_1_1  0
-#define DPSS_FRC_RATIO_1_2  1
-// #define DPSS_FRC_RATIO_1_4  2
-
-
-
-
-/*game end*/
-
 unsigned int dpss_force_v;
 module_param_named(dpss_force_v, dpss_force_v, uint, 0664);
 unsigned int dpss_force_h;

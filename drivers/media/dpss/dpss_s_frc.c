@@ -332,6 +332,9 @@ module_param_named(dpss_ds_ctrl, dpss_ds_ctrl, uint, 0664);
 unsigned int dae_wrpt_full_num = 3;  //DPSS_HW_LOOP_IN_OUT_BUF_NUB;
 module_param_named(dae_wrpt_full_num, dae_wrpt_full_num, uint, 0664);
 
+unsigned int dpss_dbg_game_frc_reset = 1; // 1: enable game frc re-lock
+module_param_named(dpss_dbg_game_frc_reset, dpss_dbg_game_frc_reset, uint, 0664);
+
 //extern void dpss_val_2_top(struct PRM_DPSS_TOP *prm_top, struct dpss_user_para_s *prm_user);
 //extern void _prm_top_init_buffer(struct PRM_DPSS_TOP *prm_top,
 //				struct dpss_ch_s *pch,
@@ -762,6 +765,9 @@ static void frc_drv_initial(struct dpss_dev_s *devp)
 	game_st->game_dae_byp_en = false;
 	game_st->pre_frames_en = true;
 	game_st->switch_game_cnt = 3;
+	game_st->vrr_reset_en = dpss_dbg_game_frc_reset ? true : false;
+	game_st->vrr_reset_cnt = 15;
+	game_st->back_frm_cnt = 4;
 	set_dpss_rdma_reset_enable(1);
 
 	if (frc_module_log_level[DPSS_FRC_TOP] <= FRC_LOG_LEVEL_DEBUG)
@@ -1196,7 +1202,6 @@ static void frc_state_init(void)
 	state_st->bypass_chg = false;
 	state_st->mc_phase0_rdma = false;
 	state_st->mc_link_available = false;
-	state_st->phs_swth = false;
 	state_st->dae0_available_cnt = 0;
 	state_st->dae0_mv_valid = false;
 	state_st->dae0_mv_mix_cnt = 0;
@@ -1906,6 +1911,10 @@ void frc_only_int(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs, struct vfram
 	prm_top->film_hwfw_sel = 1;
 	w_reg_bit(FRC_REG_FILM_PHS_1, prm_top->film_hwfw_sel, 16, 1);
 	w_reg_bit(DPSS_DPE_MC_MIF_CTRL0, 1, 0, 8); //reset mc rdmif
+
+	game_st->mc_idx_pre = 0;
+	game_st->mc_idx_cur = 0;
+	game_st->check_mc_using_buf_en = false;
 
 	if (prm_top->sw_tbc_ctrl_en == 1) {
 		//split inp->nrdi
@@ -2672,7 +2681,13 @@ void frc_set_dejudder_level(u8 dejudder_level)
 {
 	struct dpss_frc_fw_data_s *pfw_data;
 	struct dpss_frc_top_type_s *frc_top;
+	struct dpss_game_state_s *game_st;
+	struct frc_chip_st *pchip_st = dpss_get_frc_st();
 
+	if (!pchip_st)
+		return;
+
+	game_st = &pchip_st->game_st;
 	pfw_data = (struct dpss_frc_fw_data_s *)dpss_get_fw_data();
 	if (pfw_data) {
 		frc_top = &pfw_data->frc_top_type;
@@ -2680,9 +2695,10 @@ void frc_set_dejudder_level(u8 dejudder_level)
 		DBG_ERR("%s: frc_fw is null\n", __func__);
 		return;	// add abnormal case
 	}
+
 	pr_frc(1, "ext_ctrl: set_memc_level:%d\n", dejudder_level);
-	if (dejudder_level == pfw_data->frc_top_type.frc_memc_level)
-		return;
+	// if (dejudder_level == pfw_data->frc_top_type.frc_memc_level)
+		// return;
 
 	if (dejudder_level == FPP_MEMC_24PFILM) {
 		pfw_data->frc_top_type.frc_memc_level_1 = 2;
@@ -2691,6 +2707,20 @@ void frc_set_dejudder_level(u8 dejudder_level)
 		pfw_data->frc_top_type.frc_memc_level_1 = 0;
 		pfw_data->frc_top_type.frc_memc_level = dejudder_level;
 	}
+
+	// bug fix, game frc
+	if (dejudder_level > 10)
+		dejudder_level = 10;
+	game_st->game_deblur = (64 * dejudder_level) / 10;
+	if (frc_top->game_mode) {
+		pr_frc(1, "game frc: dejudder_level(mc phs):0x%x\n",
+			game_st->game_deblur);
+		pfw_data->frc_top_type.frc_memc_level = 10;
+		if (pfw_data->frc_memc_level && is_vd1_link_state())
+			pfw_data->frc_memc_level(pfw_data);
+		return;
+	}
+
 	if (pfw_data->frc_memc_level)
 		pfw_data->frc_memc_level(pfw_data);
 }
@@ -2718,7 +2748,7 @@ void frc_set_deblur_level(u8 deblur_level)
 	pr_frc(1, "ext_ctrl: deblur_level:%d\n", deblur_level);
 	if (frc_top->game_mode) { // bug fix, game frc
 		pfw_data->frc_top_type.frc_deblur_level = 10;
-		if (pfw_data->frc_memc_level && !is_vd1_link_state())
+		if (pfw_data->frc_memc_level && is_vd1_link_state())
 			pfw_data->frc_memc_level(pfw_data);
 		pr_frc(1, "game frc: deblur_level(mc phs):0x%x\n",
 			game_st->game_deblur);
@@ -4399,16 +4429,10 @@ void dpss_s2_recycle_back_frc(struct dpss_ch_s *pch)
 {
 	struct vframe_s *vfm;
 	struct frc_chip_st *pchip_st;
-
-	//struct dpss_nr_i_s *nr_i;
 	struct dpss_frc_i_s *frc_i;
-	// int i;
 	unsigned int len;
 	unsigned char type;
-	//u32 rls_idx = 0;
-	// u32 rls_buf_is_empty;
-	struct frc_state_s *state_st;
-	// static unsigned int phs_swth_cnt;
+	struct dpss_game_state_s *game_st;
 
 	len = kfifo_len(&pch->d->q_ch[EDPSS_Q_CH_BACK].f);
 	if (!len)
@@ -4417,15 +4441,26 @@ void dpss_s2_recycle_back_frc(struct dpss_ch_s *pch)
 	if (!pchip_st)
 		return;
 
-	state_st = &pchip_st->state_st;
-
 	if (dpss_dae_frm_cnt_src0 <= 3)
 		return;
 
 	dbg_h2("recycle_back_frc vpp return num: %d\n", len);
 
-	if (len < 3) // dpss_dbg_back_frm_cnt
+	game_st = &pchip_st->game_st;
+	if (len < game_st->back_frm_cnt)
 		return;
+
+	// check mc using frame buffer
+	vfm = dpss_q_peek_vfm(pch, EDPSS_Q_CH_BACK);
+	frc_i = vfm ? lk_get_frc_i(vfm) : NULL;
+	if (frc_i &&
+		game_st->check_mc_using_buf_en &&
+		(frc_i->inp_idx == game_st->mc_idx_pre ||
+		frc_i->inp_idx == game_st->mc_idx_cur)) {
+		dbg_h2("hold: buf(%d) is pre(%d)/cur(%d), wait next field\n",
+			frc_i->inp_idx, game_st->mc_idx_pre, game_st->mc_idx_cur);
+		return;
+	}
 
 	vfm = dpss_q_out_vfm(pch, EDPSS_Q_CH_BACK);
 	if (vfm)
@@ -4433,12 +4468,6 @@ void dpss_s2_recycle_back_frc(struct dpss_ch_s *pch)
 	if (!vfm || !frc_i)
 		return;
 
-	//if (frc_i->inp_idx != rls_idx)
-	//	dbg_h2("%s buffer id don't match(%d, %d)\n", __func__,
-	//		frc_i->inp_idx, rls_idx);
-	//else
-	//	dbg_h2("%s rls buffer id (%d,%d)\n", __func__,
-	//		frc_i->inp_idx, rls_idx);
 	type = lk_owner_get(vfm);
 	if (type == DPSS_VF_OWNER_FRC) {
 		if (frc_i->in_vfm) //recycle input vfm:
@@ -4455,7 +4484,6 @@ void dpss_s2_recycle_back_frc(struct dpss_ch_s *pch)
 		(ulong)vfm->afrc_info.chrm_body_addr,
 		vfm->afrc_info.mmu_baddr0,
 		vfm->afrc_info.mmu_baddr1);
-	state_st->phs_swth = false;
 }
 
 // itf_polling_in_o(pch);

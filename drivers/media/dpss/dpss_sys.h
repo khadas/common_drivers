@@ -511,13 +511,19 @@ struct dpss_game_state_s {
 	bool need_switch_game_en;
 	bool switch_game_en;
 	bool pre_frames_en;
+	bool vrr_enabled;
+	bool vrr_reset_en;
+	bool check_mc_using_buf_en;
+	u16 mc_idx_pre;
+	u16 mc_idx_cur;
 	u32 switch_game_cnt;
 	u32 vrr_drop_cnt;
 	u32 video_mute_cnt;
 	u32 vdin_buf_num;
 	u32 game_deblur;
 	u32 delay_enable_cnt;
-	bool vrr_enabled;
+	u32 vrr_reset_cnt;
+	u32 back_frm_cnt;
 
 	struct dpss_game_dly_s dly_st;
 };

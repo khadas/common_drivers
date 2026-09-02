@@ -50,6 +50,7 @@
 // dpss:20260703 fixed some flow bug
 // dpss:20260728 do not call fw when UI off
 // dpss:20260820 add reverse interface
+// dpss:20260902 project regresion for game frc
 // dpss:20260910 add game frc file
 // dpss:20260915 frc_files struct adjust
 // dpss:20261008 mc release buf in vsync

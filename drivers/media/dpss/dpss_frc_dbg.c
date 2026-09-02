@@ -2687,7 +2687,15 @@ ssize_t dpss_frc_debug_game_if_help(char *buf)
 		sprintf(buf + len, "game_st->vrr_enabled\t\t=%d\n", game_st->vrr_enabled);
 	len +=
 		sprintf(buf + len, "game_st->pre_frames_en\t\t=%d\n", game_st->pre_frames_en);
-
+	len +=
+		sprintf(buf + len, "game_st->vrr_reset_en\t\t=%d\n", game_st->vrr_reset_en);
+	len +=
+		sprintf(buf + len, "game_st->vrr_reset_cnt\t\t=%d\n", game_st->vrr_reset_cnt);
+	len +=
+		sprintf(buf + len, "game_st->check_mc_using_buf_en\t=%d\n",
+			game_st->check_mc_using_buf_en);
+	len +=
+		sprintf(buf + len, "game_st->back_frm_cnt\t\t=%d\n", game_st->back_frm_cnt);
 	len +=
 		sprintf(buf + len, "ENCL_FRC_CTRL(0x%x)\t\t=%#X\n",
 			encl_frc_ctrl, rd_vc(encl_frc_ctrl));
@@ -2811,6 +2819,26 @@ void dpss_frc_debug_game_if(const char *buf, size_t count)
 			goto exit;
 		if (kstrtoint(parm[1], 10, &val1) == 0)
 			game_st->pre_frames_en = val1 ? true : false;
+	} else if (!strcmp(parm[0], "vrr_reset_en")) {
+		if (!parm[1])
+			goto exit;
+		if (kstrtoint(parm[1], 10, &val1) == 0)
+			game_st->vrr_reset_en = val1 ? true : false;
+	} else if (!strcmp(parm[0], "vrr_reset_cnt")) {
+		if (!parm[1])
+			goto exit;
+		if (kstrtoint(parm[1], 10, &val1) == 0)
+			game_st->vrr_reset_cnt = val1;
+	} else if (!strcmp(parm[0], "check_mc_using_buf_en")) {
+		if (!parm[1])
+			goto exit;
+		if (kstrtoint(parm[1], 10, &val1) == 0)
+			game_st->check_mc_using_buf_en = val1 ? true : false;
+	} else if (!strcmp(parm[0], "back_frm_cnt")) {
+		if (!parm[1])
+			goto exit;
+		if (kstrtoint(parm[1], 10, &val1) == 0)
+			game_st->back_frm_cnt = val1;
 	}
 
 exit:

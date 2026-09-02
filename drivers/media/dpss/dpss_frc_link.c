@@ -478,10 +478,12 @@ bool get_mc_link_property_change(void)
 		return false;
 	state_st = &pchip_st->state_st;
 	is_vd1_link = is_vd1_link_state();
-	if (!is_vd1_link || !state_st->dpss_reg || !enable_mc_link ||
+	if (!is_vd1_link || !state_st->frc_en || !enable_mc_link ||
 		state_st->need_disable_mc_link || state_st->disable_mc_link_intf)
 		return false;
-	dbg_f2("notify vpp enable mc link\n");
+	dbg_f2("notify vpp enable mc link (%d,%d,%d,%d,%d)\n",
+		is_vd1_link, state_st->frc_en, enable_mc_link,
+		state_st->need_disable_mc_link, state_st->disable_mc_link_intf);
 	return true;
 }
 

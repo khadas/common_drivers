@@ -3238,9 +3238,6 @@ void dpss_s2_recycle_back(struct dpss_ch_s *pch)
 	}
 }
 
-unsigned int dpss_dbg_back_frm_cnt = 3;
-module_param_named(dpss_dbg_back_frm_cnt, dpss_dbg_back_frm_cnt, uint, 0664);
-
 
 	//struct dpss_nr_i_s *nr_i;
 	// int i;
@@ -4254,6 +4251,7 @@ static void dpss_buf_alloc(struct dpss_ch_s *pch)
 //	unsigned int max_1080;
 //	unsigned int max_4k;
 	bool need_afrc = false;
+	bool only_frc_mode = false;
 	unsigned int pps_uv_size;
 
 	unsigned int mem_support; // bit 0: afbc; bit 1: afrc; bit 2: mif;
@@ -4271,6 +4269,8 @@ static void dpss_buf_alloc(struct dpss_ch_s *pch)
 		DBG_WARN("%s:no pch or dd\n", __func__);
 		return;
 	}
+
+	only_frc_mode = pch->c.parm.dps_work_mode == DPSS_WORK_MODE_FRC;
 
 	if (pch->d->di_front) {
 		is_4k = false;
@@ -4341,7 +4341,8 @@ static void dpss_buf_alloc(struct dpss_ch_s *pch)
 	dbg_m2("size_afbc:0x%x\n", sml_info->size_afbc);
 //afbc header ---------------------------------------------------
 	flg_a = false;
-	if ((dpss_en_afbc & 0xff) || (pch->c.o_afbc & 0xff) || need_afrc) {
+	if (!only_frc_mode && ((dpss_en_afbc & 0xff) ||
+		(pch->c.o_afbc & 0xff) || need_afrc)) {
 		blk_i = &pch->c.blki_afbc_hd;
 		memset(blk_i, 0, sizeof(*blk_i));
 		blk_i->mem_size = sml_info->size_ts_afbc; // set 1
@@ -4474,7 +4475,8 @@ static void dpss_buf_alloc(struct dpss_ch_s *pch)
 //afbc hd end----------------------------
 //afbc tab ---------------------------------------------------
 	flg_a = false;
-	if ((dpss_en_afbc & 0xff) || (pch->c.o_afbc & 0xff) || need_afrc) {
+	if (!only_frc_mode && ((dpss_en_afbc & 0xff) ||
+		(pch->c.o_afbc & 0xff) || need_afrc)) {
 		blk_i = &pch->c.blki_afbc_tab;
 		memset(blk_i, 0, sizeof(*blk_i));
 		blk_i->mem_size = sml_info->size_ts_afbc_tab +
@@ -4802,6 +4804,16 @@ static void dpss_buf_alloc(struct dpss_ch_s *pch)
 		dbg_m1("vaddr_ro3=%px, vaddr_ro4=%px,%lx,%lx\n", pch->c.vaddr_ro3,
 			pch->c.vaddr_ro4, b_grad_h, b_grad_v);
 	}
+
+	if (only_frc_mode) {
+		if (!pch->d->mem_err)
+			pch->c.buf_status = DPSS_BUF_STATE_READY;
+		else
+			pch->c.buf_status = DPSS_BUF_STATE_FAIL;
+		dbg_m0("only_frc_mode=true, skip alloc non-small buffers\n");
+		return;
+	}
+
 	//dw buffer:----------------------------
 	if (pch->c.en_dw && !pch->c.en_packet) {
 		blk_i = &pch->c.blki_dw;

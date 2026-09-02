@@ -344,11 +344,11 @@ void dpss_frc_game_cfg(struct PRM_DPSS_TOP *prm_top,
 	if (prm_top->sw_buf_rls_en == 1 || game_st->inp_ctrl)
 		w_reg_bit(FRC_INP_HOLD_CTRL, 1, 24, 1);
 
-	dpss_frc_set_dejudder(10);
-	dpss_frc_set_deblur(10);
+	dpss_frc_set_dejudder(pfw_data->frc_top_type.frc_memc_level);
+	dpss_frc_set_deblur(pfw_data->frc_top_type.frc_deblur_level);
 	set_video_mute(FRC_MUTE_SET, true);
 	game_st->video_mute_en = true;
-	game_st->game_deblur = 64; // 0x40
+	game_st->check_mc_using_buf_en = true;
 	//w_reg_bit(FRC_ME_GCV_EN, 0, 16, 1); // disable clear v-buffer
 	//w_reg_bit(FRC_ME_GCV2_EN, 0, 15, 1);// disable clear v-buffer2
 	//w_reg_bit(FRC_MC_HW_CTRL1, 0, 16, 1); // fhd->4K err mc_fhd_lbuf
@@ -482,6 +482,8 @@ void hw_dpss_dpe_game_info_cfg(struct PRM_DPSS_TOP *prm_top, bool obuf_rdy)
 		dpe_intp_phs = 0;
 
 	state_st->dpe_ready = true;
+	game_st->mc_idx_pre = dpe_pre_pixl_buf;
+	game_st->mc_idx_cur = dpe_cur_pixl_buf;
 	pr_frc(1, "dpe_pre_pixl_buf=%d, dpe_cur_pixl_buf=%d\n",
 		dpe_pre_pixl_buf, dpe_cur_pixl_buf);
 
@@ -1001,7 +1003,6 @@ void display_game(void)
 		dbg_h2("now mc rls pre_idx: %d\n", state_st->pre_idx);
 		w_reg_bit(DPSS_FNR_SW_DRV_CTRL1, state_st->pre_idx, 4, 4);
 		w_reg_bit(DPSS_FNR_SW_DRV_CTRL0, 1, 1, 1);
-		state_st->phs_swth = true;
 		// if (prm_top->dpss_mode == DPSS_FRC_MODE)
 		dpss_tsk_m_wake(2); // recycle buf
 	}
@@ -1378,7 +1379,7 @@ int dpss_get_game_lock_st(struct dpss_status *state)
 {
 	u8 vrr_status;
 	u32 vrr_val;
-	static u32 vrr_lock_cnt, vrr_en_cnt;
+	static u32 vrr_lock_cnt, vrr_en_cnt, unlock_cnt;
 	struct frc_chip_st *pchip_st = dpss_get_frc_st();
 	struct dpss_game_state_s *game_st;
 
@@ -1391,6 +1392,7 @@ int dpss_get_game_lock_st(struct dpss_status *state)
 	if (!game_st->game_vrr_en) {
 		state->game_mode = 0;
 		state->game_frc_locked = 1;
+		unlock_cnt = 0;
 		return 0;
 	}
 
@@ -1412,13 +1414,27 @@ int dpss_get_game_lock_st(struct dpss_status *state)
 	state->game_mode = game_st->game_n2m ? 0x1 :
 					   game_st->game_film ? 0x2 : 0;
 
-	if (vrr_status)
+	if (vrr_status && game_st->vrr_enabled) {
+		unlock_cnt = 0;
 		vrr_lock_cnt++;
-	else
+	} else {
 		vrr_lock_cnt = 0;
+		// re-lock
+		if (game_st->vrr_reset_en && game_st->vrr_enabled) {
+			unlock_cnt++;
+			if (unlock_cnt >= game_st->vrr_reset_cnt) {
+				unlock_cnt = 0;
+				game_st->vrr_enabled = 0; // force re-init vrr
+				game_st->switch_game_en = true; // trigger venc_vrr_vdin
+				dbg_h0("game frc unlock %d frames, re-lock\n",
+					game_st->vrr_reset_cnt);
+			}
+		}
+	}
 
 	state->game_frc_locked =
-		vrr_lock_cnt > game_st->vrr_drop_cnt ? vrr_status : 0;
+		(game_st->vrr_enabled &&
+		 vrr_lock_cnt > game_st->vrr_drop_cnt) ? vrr_status : 0;
 
 	return 0;
 }

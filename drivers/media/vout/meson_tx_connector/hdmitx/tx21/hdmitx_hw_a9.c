@@ -184,7 +184,7 @@ void hdmitx_set_a9_htxpll_clk_out(struct hdmitx_hw_common *hw_comm, const u32 cl
 	hd21_set_reg_bits(hw_comm, ANACTRL_HDMIPLL_CTRL0_A9, pll_od0, 20, 6);
 }
 
-void hdmitx_set_phy_by_mode_a9(struct hdmitx_hw_common *hw_comm, u32 mode)
+void hdmitx_set_phy_by_mode_a9(struct hdmitx_hw_common *hw_comm, u32 mode, u32 tmds_clk)
 {
 	struct arm_smccc_res res;
 	/* this will get from efuse */
@@ -203,7 +203,7 @@ void hdmitx_set_phy_by_mode_a9(struct hdmitx_hw_common *hw_comm, u32 mode)
 	case HDMI_PHYPARA_3G:
 		hd21_write_reg(hw_comm, ANACTRL_HDMIPHY_CTRL0_A9, 0x800380dd);
 		hd21_write_reg(hw_comm, ANACTRL_HDMIPHY_CTRL5_A9, 0x2555);
-		hd21_write_reg(hw_comm, ANACTRL_HDMIPHY_CTRL3_A9, 0x884ef24b);
+		hd21_write_reg(hw_comm, ANACTRL_HDMIPHY_CTRL3_A9, 0x884ef34b);
 		break;
 	/* 1.485Gbps, and below */
 	case HDMI_PHYPARA_270M:
@@ -211,7 +211,14 @@ void hdmitx_set_phy_by_mode_a9(struct hdmitx_hw_common *hw_comm, u32 mode)
 	default:
 		hd21_write_reg(hw_comm, ANACTRL_HDMIPHY_CTRL0_A9, 0x82038088);
 		hd21_write_reg(hw_comm, ANACTRL_HDMIPHY_CTRL5_A9, 0x2555);
-		hd21_write_reg(hw_comm, ANACTRL_HDMIPHY_CTRL3_A9, 0x884ef24b);
+		/*
+		 * 1080p bit[9:6]=4'b1001
+		 * less than 1080p tmds clk bit[9:6]=4'b1101
+		 */
+		if (tmds_clk >= 148500)
+			hd21_write_reg(hw_comm, ANACTRL_HDMIPHY_CTRL3_A9, 0x884ef24b);
+		else
+			hd21_write_reg(hw_comm, ANACTRL_HDMIPHY_CTRL3_A9, 0x884ef34b);
 		break;
 	}
 

@@ -226,7 +226,7 @@ void hdmitx_set_phy_by_mode_s1a(struct hdmitx_hw_common *hw_comm, u32 mode);
 void hdmitx_set_phy_by_mode_s7(struct hdmitx_hw_common *hw_comm, u32 mode);
 void hdmitx_set_phy_by_mode_s7d(struct hdmitx_hw_common *hw_comm, u32 mode);
 void hdmitx_set_phy_by_mode_s6(struct hdmitx_hw_common *hw_comm, u32 mode);
-void hdmitx_set_phy_by_mode_a9(struct hdmitx_hw_common *hw_comm, u32 mode);
+void hdmitx_set_phy_by_mode_a9(struct hdmitx_hw_common *hw_comm, u32 mode, u32 tmds_clk);
 
 void hdmitx_s5_phy_pre_init(struct hdmitx21_dev *hdev);
 void hdmitx_s7_phy_pre_init(struct hdmitx21_dev *hdev);

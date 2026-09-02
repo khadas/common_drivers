@@ -3262,6 +3262,30 @@ void hw_cfg_mc_sub_rdmif(struct PRM_INTF_TYPE *prm_mif, s32 mif_index,
 	}
 }
 
+// 0: normal
+// 1: for vd1, afbcd
+// 2: for dv2, mif
+void lcevc_cfg_alpha(bool init, struct PRM_DPSS_LCEVC *lcevc)
+{
+	u32 bld_din0_alpha = 0x100;
+	u32 bld_din1_alpha = 0x50;
+
+	unsigned char alpha;
+
+	alpha = dpss_lcevc_alpha & 0x3;
+
+	if (init || alpha != lcevc->last_alpha) {
+		if (alpha == 1)
+			bld_din0_alpha = 0;
+		else if (alpha == 2)
+			bld_din1_alpha = 0;
+
+		wr_vc(LCEVC_TOP_BLD_ALPHA, (bld_din0_alpha & 0x1ff) << 0 |
+			(bld_din1_alpha & 0x1ff) << 12);
+		lcevc->last_alpha = alpha;
+	}
+}
+
 void cfg_lcevc_top(u32 lcevc_en, u32 src1_frm_hsize,	//normal_afbcd_hsize, input
 		u32 src1_frm_vsize, u32 src1_head_ybaddr,
 		u32 src1_body_ybaddr, u32 src1_head_cbaddr,
@@ -3277,14 +3301,16 @@ void cfg_lcevc_top(u32 lcevc_en, u32 src1_frm_hsize,	//normal_afbcd_hsize, input
 		u32 slc_num,	//2/4 slice
 		u32 bld_din0_premult_en,
 		u32 bld_din1_premult_en,
-		u32 bld_din0_alpha, u32 bld_din1_alpha, u32 bld_src0_sel,
+//		u32 bld_din0_alpha, u32 bld_din1_alpha,
+		u32 bld_src0_sel,
 		//1:lay1 chose src0  2:lay1 chose src1  else :close blend lay1
 		u32 bld_src1_sel,
+		u32 nr_src_canvas_hsize,
 		u32 dbg_cfg)
 		//1:lay2 chose src0  2:lay2 chose src1  else :close blend lay2
 {
 	int i;
-	u32 pps_slc_out_size;
+//	u32 pps_slc_out_size;
 	//aru np use u32 reg_hds_sel;
 	//ary no use u32 reg_vds_sel;
 	//ary no use u32 reg_hvds_sel;
@@ -3300,9 +3326,18 @@ void cfg_lcevc_top(u32 lcevc_en, u32 src1_frm_hsize,	//normal_afbcd_hsize, input
 	u32 rdmif_slc_in_bgn[4];	//13 bits slice in bgn
 	u32 rdmif_slc_in_end[4];	//13 bits slice in end
 	u32 fmt444_out = 1;
+	u32  reg_cur_only; //ucode 26-0820
 
-	pps_slc_out_size = frm_hsize_out / slc_num;
-	pps_slc_out_size = (pps_slc_out_size & 0x1) + pps_slc_out_size;
+	u32 slcx_0_bgn;	//ucode 26-0820 add
+	u32 slcx_1_bgn;
+	u32 slcx_2_bgn;
+	u32 slcx_3_bgn;
+	u32 slcx_0_end;
+	u32 slcx_1_end;
+	u32 slcx_2_end;
+	u32 slcx_3_end;
+//	pps_slc_out_size = frm_hsize_out / slc_num;
+//	pps_slc_out_size = (pps_slc_out_size & 0x1) + pps_slc_out_size;
 
 	vfcd0_slc_in_size = src1_frm_hsize / slc_num;
 	vfcd0_slc_in_size = (vfcd0_slc_in_size & 0x1) + vfcd0_slc_in_size;
@@ -3313,54 +3348,77 @@ void cfg_lcevc_top(u32 lcevc_en, u32 src1_frm_hsize,	//normal_afbcd_hsize, input
 	//ary set and no use    luma_only_hsize = src2_frm_hsize;
 	//ary set and no use    bld_en          = lcevc_en      ;
 
-	if (lcevc_en) {
+	if (!lcevc_en)
+		return;
+
+	reg_cur_only = (rd(DPSS_BBD_ONLY_CTRL) >> 1) & 0x1;
+	w_reg_bit_vc(VPU_AXIRD_LCEVC_CTRL, 1, 2, 1);//reg_lcevc_en_timsplt
+	w_reg_bit_vc(VPU_AXIRD_LCEVC_CTRL, 1, 1, 1);//reg_lcevc_en_t
+
+	if (reg_cur_only) {	//4'b0111---vfcd0+2
 		w_reg_bit(DPSS_DPE_MIF_CTRL1, 1, 16, 1);  //jintao copy from rtl sim test.c
 		w_reg_bit(DPSS_DPE_PATH_CTRL, 5, 16, 4);  //jintao copy from rtl sim test.c
-		w_reg_bit_vc(VPU_AXIRD_SECURE_EN, 1, 8, 1);
-		//axird_intf_top  lcevc_enable
-		//config lcevc_pps
-		struct AA_PPS_TOP_TYPE lcevc_pps_cfg;
+	} else { //4'b0111---vfcd0+1+2
+		w_reg_bit(DPSS_DPE_MIF_CTRL1, 1, 16, 1);
+		w_reg_bit(DPSS_DPE_PATH_CTRL, 7, 16, 4);
+	}
 
-		lcevc_pps_cfg.frm_hsize_in = src1_frm_hsize;
-		lcevc_pps_cfg.frm_vsize_in = src1_frm_vsize;
-		lcevc_pps_cfg.frm_hsize_out = frm_hsize_out;
-		lcevc_pps_cfg.frm_vsize_out = frm_vsize_out;
+	// 26-0901 w_reg_bit_vc(VPU_AXIRD_SECURE_EN, 1, 8, 1);
 
-		lcevc_pps_cfg.inst_sel = 1;
-		lcevc_pps_cfg.apply_mode = apply_mode;
-		// 0:zoom up 2path out 1:zoom down 2path out 2:zoom up
-		//down 1path out
-		lcevc_pps_cfg.slc_mode = 1;	// 0:frame mode 1:slice mode;
-		lcevc_pps_cfg.ds_mode = 1;	// 0:aa mode; 1:pps mode;
-		lcevc_pps_cfg.slc_num = slc_num;
+	//axird_intf_top  lcevc_enable
+	//config lcevc_pps
+	struct AA_PPS_TOP_TYPE lcevc_pps_cfg;
 
-		lcevc_pps_cfg.slc_act_out_bgn[0] = 0 * pps_slc_out_size;
-		lcevc_pps_cfg.slc_act_out_bgn[1] = 1 * pps_slc_out_size;
-		lcevc_pps_cfg.slc_act_out_bgn[2] = 2 * pps_slc_out_size;
-		lcevc_pps_cfg.slc_act_out_bgn[3] = 3 * pps_slc_out_size;
+	lcevc_pps_cfg.frm_hsize_in = src1_frm_hsize;
+	lcevc_pps_cfg.frm_vsize_in = src1_frm_vsize;
+	lcevc_pps_cfg.frm_hsize_out = frm_hsize_out;
+	lcevc_pps_cfg.frm_vsize_out = frm_vsize_out;
 
-		lcevc_pps_cfg.slc_act_out_end[0] = 1 * pps_slc_out_size;
-		lcevc_pps_cfg.slc_act_out_end[1] = 2 * pps_slc_out_size;
-		lcevc_pps_cfg.slc_act_out_end[2] = 3 * pps_slc_out_size;
-		lcevc_pps_cfg.slc_act_out_end[3] = frm_hsize_out;
+	lcevc_pps_cfg.inst_sel = 1;
+	lcevc_pps_cfg.apply_mode = apply_mode;
+	// 0:zoom up 2path out 1:zoom down 2path out 2:zoom up
+	//down 1path out
+	lcevc_pps_cfg.slc_mode = 1;	// 0:frame mode 1:slice mode;
+	lcevc_pps_cfg.ds_mode = 1;	// 0:aa mode; 1:pps mode;
+	lcevc_pps_cfg.slc_num = slc_num;
 
-		//reg_hds_sel = 3;    nouse
-		//reg_vds_sel = 1;    nouse
-		//reg_hvds_sel = 1;   nouse
-		//skip_dsx = 1;       nouse
-		//skip_dsy = 1;       nouse
-		aa_pps_top(&lcevc_pps_cfg);
+	slcx_0_bgn = rd_vc(LUMA_RMIF_SCOPE_X) & 0xffff;
+	slcx_1_bgn = rd_vc(LUMA_SLC1_XSIZE) & 0xffff;
+	slcx_2_bgn = rd_vc(LUMA_SLC2_XSIZE) & 0xffff;
+	slcx_3_bgn = rd_vc(LUMA_SLC3_XSIZE) & 0xffff;
 
-		//config lcevc_bld vd1 & vd2 scope
-		w_reg_bit_vc(LCEVC_TOP_MISC_CTRL, (bld_src0_sel & 0x3) << 0 |
-		(bld_src1_sel & 0x3) << 2 | (slc_num & 0x7) << 4 |
-		(bld_din0_premult_en & 0x1) << 8 |
-		(bld_din1_premult_en & 0x1) << 9 |
-		(lcevc_en & 0x1) << 10, 0, 11);	//lcevc_bld_en
+	slcx_0_end = ((rd_vc(LUMA_RMIF_SCOPE_X) >> 16) & 0xffff) + 1;
+	slcx_1_end = ((rd_vc(LUMA_SLC1_XSIZE) >> 16) & 0xffff) + 1;
+	slcx_2_end = ((rd_vc(LUMA_SLC2_XSIZE) >> 16) & 0xffff) + 1;
+	slcx_3_end = ((rd_vc(LUMA_SLC3_XSIZE) >> 16) & 0xffff) + 1;
 
-		//wr(LCEVC_TOP_BLD_SIZE, (frm_hsize_out & 0x1fff ) << 0 |
-		//                       (frm_vsize_out & 0x1fff ) << 16);
+	lcevc_pps_cfg.slc_act_out_bgn[0] = slcx_0_bgn;//0*pps_slc_out_size;
+	lcevc_pps_cfg.slc_act_out_bgn[1] = slcx_1_bgn;//1*pps_slc_out_size;
+	lcevc_pps_cfg.slc_act_out_bgn[2] = slcx_2_bgn;//2*pps_slc_out_size;
+	lcevc_pps_cfg.slc_act_out_bgn[3] = slcx_3_bgn;//3*pps_slc_out_size;
 
+	lcevc_pps_cfg.slc_act_out_end[0] = slcx_0_end;//1*pps_slc_out_size;
+	lcevc_pps_cfg.slc_act_out_end[1] = slcx_1_end;//2*pps_slc_out_size;
+	lcevc_pps_cfg.slc_act_out_end[2] = slcx_2_end;//3*pps_slc_out_size;
+	lcevc_pps_cfg.slc_act_out_end[3] = slcx_3_end;//frm_hsize_out;
+
+	//reg_hds_sel = 3;    nouse
+	//reg_vds_sel = 1;    nouse
+	//reg_hvds_sel = 1;   nouse
+	//skip_dsx = 1;       nouse
+	//skip_dsy = 1;       nouse
+	aa_pps_top(&lcevc_pps_cfg);
+
+	//config lcevc_bld vd1 & vd2 scope
+	w_reg_bit_vc(LCEVC_TOP_MISC_CTRL, (bld_src0_sel & 0x3) << 0 |
+	(bld_src1_sel & 0x3) << 2 | (slc_num & 0x7) << 4 |
+	(bld_din0_premult_en & 0x1) << 8 |
+	(bld_din1_premult_en & 0x1) << 9 |
+	(lcevc_en & 0x1) << 10, 0, 11);	//lcevc_bld_en
+
+	//wr(LCEVC_TOP_BLD_SIZE, (frm_hsize_out & 0x1fff ) << 0 |
+	//                       (frm_vsize_out & 0x1fff ) << 16);
+#ifdef HIS_CODE
 		if (dbg_cfg & C_BIT3)
 			bld_din0_alpha = 0;
 		if (dbg_cfg & C_BIT4)
@@ -3369,350 +3427,359 @@ void cfg_lcevc_top(u32 lcevc_en, u32 src1_frm_hsize,	//normal_afbcd_hsize, input
 		wr_vc(LCEVC_TOP_BLD_ALPHA, (bld_din0_alpha & 0x1ff) << 0 |
 		      (bld_din1_alpha & 0x1ff) << 12);
 
-		//wr(LCEVC_TOP_VD1_HSCOPE_0, (bld_din0_hend_0   & 0x1fff ) << 0 |
-		//                           (bld_din0_hstart_0 & 0x1fff ) << 16);
+#endif
+	//wr(LCEVC_TOP_VD1_HSCOPE_0, (bld_din0_hend_0   & 0x1fff ) << 0 |
+	//                           (bld_din0_hstart_0 & 0x1fff ) << 16);
 
-		//wr(LCEVC_TOP_VD1_HSCOPE_1, (bld_din0_hend_1   & 0x1fff ) << 0 |
-		//                           (bld_din0_hstart_1 & 0x1fff ) << 16);
+	//wr(LCEVC_TOP_VD1_HSCOPE_1, (bld_din0_hend_1   & 0x1fff ) << 0 |
+	//                           (bld_din0_hstart_1 & 0x1fff ) << 16);
 
-		//wr(LCEVC_TOP_VD1_HSCOPE_2, (bld_din0_hend_2   & 0x1fff ) << 0 |
-		//                           (bld_din0_hstart_2 & 0x1fff ) << 16);
+	//wr(LCEVC_TOP_VD1_HSCOPE_2, (bld_din0_hend_2   & 0x1fff ) << 0 |
+	//                           (bld_din0_hstart_2 & 0x1fff ) << 16);
 
-		//wr(LCEVC_TOP_VD1_HSCOPE_3, (bld_din0_hend_3   & 0x1fff ) << 0 |
-		//                           (bld_din0_hstart_3 & 0x1fff ) << 16);
+	//wr(LCEVC_TOP_VD1_HSCOPE_3, (bld_din0_hend_3   & 0x1fff ) << 0 |
+	//                           (bld_din0_hstart_3 & 0x1fff ) << 16);
 
-		//wr(LCEVC_TOP_VD1_VSCOPE_0, (bld_din0_vend_0   & 0x1fff ) << 0 |
-		//                           (bld_din0_vstart_0 & 0x1fff ) << 16);
+	//wr(LCEVC_TOP_VD1_VSCOPE_0, (bld_din0_vend_0   & 0x1fff ) << 0 |
+	//                           (bld_din0_vstart_0 & 0x1fff ) << 16);
 
-		//wr(LCEVC_TOP_VD2_HSCOPE_0, (bld_din1_hend_0   & 0x1fff ) << 0 |
-		//                           (bld_din1_hstart_0 & 0x1fff ) << 16);
+	//wr(LCEVC_TOP_VD2_HSCOPE_0, (bld_din1_hend_0   & 0x1fff ) << 0 |
+	//                           (bld_din1_hstart_0 & 0x1fff ) << 16);
 
-		//wr(LCEVC_TOP_VD2_HSCOPE_1, (bld_din1_hend_1   & 0x1fff ) << 0 |
-		//                           (bld_din1_hstart_1 & 0x1fff ) << 16);
+	//wr(LCEVC_TOP_VD2_HSCOPE_1, (bld_din1_hend_1   & 0x1fff ) << 0 |
+	//                           (bld_din1_hstart_1 & 0x1fff ) << 16);
 
-		//wr(LCEVC_TOP_VD2_HSCOPE_2, (bld_din1_hend_2   & 0x1fff ) << 0 |
-		//                           (bld_din1_hstart_2 & 0x1fff ) << 16);
+	//wr(LCEVC_TOP_VD2_HSCOPE_2, (bld_din1_hend_2   & 0x1fff ) << 0 |
+	//                           (bld_din1_hstart_2 & 0x1fff ) << 16);
 
-		//wr(LCEVC_TOP_VD2_HSCOPE_3, (bld_din1_hend_3   & 0x1fff ) << 0 |
-		//                           (bld_din1_hstart_3 & 0x1fff ) << 16);
+	//wr(LCEVC_TOP_VD2_HSCOPE_3, (bld_din1_hend_3   & 0x1fff ) << 0 |
+	//                           (bld_din1_hstart_3 & 0x1fff ) << 16);
 
-		//wr(LCEVC_TOP_VD2_VSCOPE_0, (bld_din1_vend_0   & 0x1fff ) << 0 |
-		//                           (bld_din1_vstart_0 & 0x1fff ) << 16);
+	//wr(LCEVC_TOP_VD2_VSCOPE_0, (bld_din1_vend_0   & 0x1fff ) << 0 |
+	//                           (bld_din1_vstart_0 & 0x1fff ) << 16);
 
-		//config vd1 normal_afbcd path, dep0_afbcd
-		vfcd0_slc_in_bgn[0] = lcevc_pps_cfg.slc_in_bgn[0];
-		vfcd0_slc_in_bgn[1] = lcevc_pps_cfg.slc_in_bgn[1];
-		vfcd0_slc_in_bgn[2] = lcevc_pps_cfg.slc_in_bgn[2];
-		vfcd0_slc_in_bgn[3] = lcevc_pps_cfg.slc_in_bgn[3];
+	//config vd1 normal_afbcd path, dep0_afbcd
+	vfcd0_slc_in_bgn[0] = lcevc_pps_cfg.slc_in_bgn[0];
+	vfcd0_slc_in_bgn[1] = lcevc_pps_cfg.slc_in_bgn[1];
+	vfcd0_slc_in_bgn[2] = lcevc_pps_cfg.slc_in_bgn[2];
+	vfcd0_slc_in_bgn[3] = lcevc_pps_cfg.slc_in_bgn[3];
 
-		vfcd0_slc_in_end[0] = lcevc_pps_cfg.slc_in_end[0] - 1;
-		vfcd0_slc_in_end[1] = lcevc_pps_cfg.slc_in_end[1] - 1;
-		vfcd0_slc_in_end[2] = lcevc_pps_cfg.slc_in_end[2] - 1;
-		vfcd0_slc_in_end[3] = lcevc_pps_cfg.slc_in_end[3] - 1;
+	vfcd0_slc_in_end[0] = lcevc_pps_cfg.slc_in_end[0] - 1;
+	vfcd0_slc_in_end[1] = lcevc_pps_cfg.slc_in_end[1] - 1;
+	vfcd0_slc_in_end[2] = lcevc_pps_cfg.slc_in_end[2] - 1;
+	vfcd0_slc_in_end[3] = lcevc_pps_cfg.slc_in_end[3] - 1;
 
-		if (src1_is_cmpr) {
-			struct VFCD_t vfcd0;
+	if (src1_is_cmpr) {
+		struct VFCD_t vfcd0;
 
-			init_dpss_vfcd(0, &vfcd0);
-			//DPE_NR_BYPS mode
-			vfcd0.luma_head_baddr = src1_head_ybaddr;
-			vfcd0.luma_body_baddr = src1_body_ybaddr;
-			vfcd0.chrm_head_baddr = src1_head_cbaddr;
-			vfcd0.chrm_body_baddr = src1_body_cbaddr;
+		memset(&vfcd0, 0, sizeof(vfcd0)); //2026-0814
+		init_dpss_vfcd(0, &vfcd0);
+		//DPE_NR_BYPS mode
+		vfcd0.luma_head_baddr = src1_head_ybaddr;
+		vfcd0.luma_body_baddr = src1_body_ybaddr;
+		vfcd0.chrm_head_baddr = src1_head_cbaddr;
+		vfcd0.chrm_body_baddr = src1_body_cbaddr;
 
-			vfcd0.fmt444_out = 1;
-			vfcd0.slc_num = slc_num;
-			vfcd0.film_grain_en = 0;
-			vfcd0.pad_en = 0;
-			vfcd0.pad_hmode = 0;
-			vfcd0.pad_vmode = 0;
-			vfcd0.mmu_page_mode = 0;
+		vfcd0.fmt444_out = 1;
+		vfcd0.slc_num = slc_num;
+		vfcd0.film_grain_en = 0;
+		vfcd0.pad_en = 0;
+		vfcd0.pad_hmode = 0;
+		vfcd0.pad_vmode = 0;
+		vfcd0.mmu_page_mode = 0;
 
-			vfcd0.src_hsize = src1_frm_hsize;
-			vfcd0.src_vsize = src1_frm_vsize;
-			for (i = 0; i < 4; i++) {
-				vfcd0.win_bgn_h[i] = vfcd0_slc_in_bgn[i];
-				vfcd0.win_end_h[i] = vfcd0_slc_in_end[i];
-				vfcd0.win_bgn_v[i] = 0;
-				vfcd0.win_end_v[i] = src1_frm_vsize - 1;
-			}
-			vfcd0.mmu_mode_en = 0;
-			if (dbg_cfg & C_BIT0)
-				vfcd0.mmu_mode_en            = 1;//0; //ary
-			vfcd0.afbcd.fmt444_comb = 0;
-			vfcd0.y_h_skip_en = 0;
-			vfcd0.y_v_skip_en = 0;
-			vfcd0.c_h_skip_en = 0;
-			vfcd0.c_v_skip_en = 0;
-			vfcd0.rev_mode = 0;
-			vfcd0.cmpr_sel = 1;	//sel afbcd
+		vfcd0.src_hsize = src1_frm_hsize;
+		vfcd0.src_vsize = src1_frm_vsize;
+		for (i = 0; i < 4; i++) {
+			vfcd0.win_bgn_h[i] = vfcd0_slc_in_bgn[i];
+			vfcd0.win_end_h[i] = vfcd0_slc_in_end[i];
+			vfcd0.win_bgn_v[i] = 0;
+			vfcd0.win_end_v[i] = src1_frm_vsize - 1;
+		}
+		vfcd0.mmu_mode_en = 0;
+		if (dbg_cfg & C_BIT0)
+			vfcd0.mmu_mode_en            = 1;//0; //ary
+		vfcd0.afbcd.fmt444_comb = 0;
+		vfcd0.y_h_skip_en = 0;
+		vfcd0.y_v_skip_en = 0;
+		vfcd0.c_h_skip_en = 0;
+		vfcd0.c_v_skip_en = 0;
+		vfcd0.rev_mode = 0;
+		vfcd0.cmpr_sel = 1;	//sel afbcd
 
-			vfcd0.hfmt_en = 1;
-			vfcd0.vfmt_en = 1;
-			vfcd0.src_fmt = 2;	//force fmt_420
+		vfcd0.hfmt_en = 1;
+		vfcd0.vfmt_en = 1;
+		vfcd0.src_fmt = 2;	//force fmt_420
+		vfcd0.compbits_y = 10;
+		vfcd0.compbits_c = 10;
+		if (src1_bit & BITDEPTH_Y10) {
 			vfcd0.compbits_y = 10;
 			vfcd0.compbits_c = 10;
-			if (src1_bit & BITDEPTH_Y10) {
-				vfcd0.compbits_y = 10;
-				vfcd0.compbits_c = 10;
-			} else if (src1_bit & BITDEPTH_Y12) {
-				vfcd0.compbits_y = 12;
-				vfcd0.compbits_c = 12;
-			} else {
-				vfcd0.compbits_y = 8;
-				vfcd0.compbits_c = 8;
-			}
+		} else if (src1_bit & BITDEPTH_Y12) {
+			vfcd0.compbits_y = 12;
+			vfcd0.compbits_c = 12;
+		} else {
+			vfcd0.compbits_y = 8;
+			vfcd0.compbits_c = 8;
+		}
 
-			vfcd0.afbcd.dos_uncomp = 1;
+		vfcd0.afbcd.dos_uncomp = 1;
+		vfcd0.size_reg_mode = 1;
+		dbg_h2("vfcd0.compbits_y=%d mmu_mode_en=%d\n",
+			vfcd0.compbits_y, vfcd0.mmu_mode_en);
+		cfg_vfcd_dec(0, &vfcd0);	//nr din cur
 
-			dbg_h2("vfcd0.compbits_y=%d mmu_mode_en=%d\n",
-				vfcd0.compbits_y, vfcd0.mmu_mode_en);
-			cfg_vfcd_dec(0, &vfcd0);	//nr din cur
+	} else {	//MIF SRC
 
-		} else {	//MIF SRC
+		struct PRM_INTF_TYPE pix_rmif0;
 
-			struct PRM_INTF_TYPE pix_rmif0;
+		memset((void *)(&pix_rmif0), 0, sizeof(struct PRM_INTF_TYPE));
 
-			memset((void *)(&pix_rmif0), 0, sizeof(struct PRM_INTF_TYPE));
-
-			pix_rmif0.src_fmt = YUV422;	//YUV444/YUV422/YUV420/RGB
-			pix_rmif0.src_plan = PLANAR_X2;
+		pix_rmif0.src_fmt = YUV422;	//YUV444/YUV422/YUV420/RGB
+		pix_rmif0.src_plan = PLANAR_X2;
+		pix_rmif0.src_bit = BIT_010;
+		if (src1_bit & BITDEPTH_Y10)
 			pix_rmif0.src_bit = BIT_010;
-			if (src1_bit & BITDEPTH_Y10)
-				pix_rmif0.src_bit = BIT_010;
-			else if (src1_bit & BITDEPTH_Y12)
-				pix_rmif0.src_bit = BIT_012;
-			else
-				pix_rmif0.src_bit = BIT_008;
-			pix_rmif0.src_cmpr = CMPR_UN;	//un/afbc/afrc
-			pix_rmif0.interlace = IS_PSRC;	//IS_PSRC/IS_ISRC
-
-			pix_rmif0.src_hsize = src1_frm_hsize;
-			pix_rmif0.src_vsize = src1_frm_vsize;
-			pix_rmif0.reverse[0] = 0;	//[0]:x      [1]:y
-			pix_rmif0.reverse[1] = 0;	//[0]:x      [1]:y
-
-			pix_rmif0.src_baddr[0] = src1_body_ybaddr << 4;	//luma
-			pix_rmif0.src_baddr[1] = src1_body_cbaddr << 4;	//chrm
-
-			pix_rmif0.slc_x_st[0] = lcevc_pps_cfg.slc_in_bgn[0];
-			pix_rmif0.slc_x_st[1] = lcevc_pps_cfg.slc_in_bgn[1];
-			pix_rmif0.slc_x_st[2] = lcevc_pps_cfg.slc_in_bgn[2];
-			pix_rmif0.slc_x_st[3] = lcevc_pps_cfg.slc_in_bgn[3];
-			pix_rmif0.slc_y_st[0] = 0;
-			pix_rmif0.slc_y_st[1] = 0;
-			pix_rmif0.slc_y_st[2] = 0;
-			pix_rmif0.slc_y_st[3] = 0;
-
-			pix_rmif0.slc_x_ed[0] = lcevc_pps_cfg.slc_in_end[0] - 1;
-			pix_rmif0.slc_x_ed[1] = lcevc_pps_cfg.slc_in_end[1] - 1;
-			pix_rmif0.slc_x_ed[2] = lcevc_pps_cfg.slc_in_end[2] - 1;
-			pix_rmif0.slc_x_ed[3] = lcevc_pps_cfg.slc_in_end[3] - 1;
-			pix_rmif0.slc_y_ed[0] = src1_frm_vsize - 1;
-			pix_rmif0.slc_y_ed[1] = src1_frm_vsize - 1;
-			pix_rmif0.slc_y_ed[2] = src1_frm_vsize - 1;
-			pix_rmif0.slc_y_ed[3] = src1_frm_vsize - 1;
-
-			dbg_h2("rdmif0 slice0 in bgn %d end %d\n",
-			       pix_rmif0.slc_x_st[0], pix_rmif0.slc_x_ed[0]);
-			dbg_h2("rdmif0 slice1 in bgn %d end %d\n",
-			       pix_rmif0.slc_x_st[1], pix_rmif0.slc_x_ed[1]);
-			dbg_h2("rdmif0 slice2 in bgn %d end %d\n",
-			       pix_rmif0.slc_x_st[2], pix_rmif0.slc_x_ed[2]);
-			dbg_h2("rdmif0 slice3 in bgn %d end %d\n",
-			       pix_rmif0.slc_x_st[3], pix_rmif0.slc_x_ed[3]);
-			cfg_vfcd_rdmif_2ch(DPSS_RMIF_DPE0, &pix_rmif0,
-					   fmt444_out);
-		}
-
-		//nr cur din vfcd mode
-		if (src1_is_cmpr)
-			cfg_vfcd_cmpr_enable(0, 1);	//vfcd_chose afbc
+		else if (src1_bit & BITDEPTH_Y12)
+			pix_rmif0.src_bit = BIT_012;
 		else
-			cfg_vfcd_cmpr_enable(0, 0);	//vfcd_chose mif
+			pix_rmif0.src_bit = BIT_008;
+		pix_rmif0.src_cmpr = CMPR_UN;	//un/afbc/afrc
+		pix_rmif0.interlace = IS_PSRC;	//IS_PSRC/IS_ISRC
 
-		//config vd2 luma_only path, dep2_rdmif
-		rdmif_slc_in_bgn[0] = 0 * rdmif_slc_in_size;
-		rdmif_slc_in_bgn[1] = 1 * rdmif_slc_in_size;
-		rdmif_slc_in_bgn[2] = 2 * rdmif_slc_in_size;
-		rdmif_slc_in_bgn[3] = 3 * rdmif_slc_in_size;
+		pix_rmif0.src_hsize = src1_frm_hsize;
+		pix_rmif0.src_vsize = src1_frm_vsize;
+		pix_rmif0.reverse[0] = 0;	//[0]:x      [1]:y
+		pix_rmif0.reverse[1] = 0;	//[0]:x      [1]:y
 
-		rdmif_slc_in_end[0] = 1 * rdmif_slc_in_size - 1;
-		rdmif_slc_in_end[1] = 2 * rdmif_slc_in_size - 1;
-		rdmif_slc_in_end[2] = 3 * rdmif_slc_in_size - 1;
-		//rdmif_slc_in_end[3] = src1_frm_hsize-1;
-		rdmif_slc_in_end[3] = src2_frm_hsize - 1;
+		pix_rmif0.src_baddr[0] = src1_body_ybaddr << 4;	//luma
+		pix_rmif0.src_baddr[1] = src1_body_cbaddr << 4;	//chrm
 
-		struct PRM_INTF_TYPE pix_rmif;
+		pix_rmif0.slc_x_st[0] = lcevc_pps_cfg.slc_in_bgn[0];
+		pix_rmif0.slc_x_st[1] = lcevc_pps_cfg.slc_in_bgn[1];
+		pix_rmif0.slc_x_st[2] = lcevc_pps_cfg.slc_in_bgn[2];
+		pix_rmif0.slc_x_st[3] = lcevc_pps_cfg.slc_in_bgn[3];
+		pix_rmif0.slc_y_st[0] = 0;
+		pix_rmif0.slc_y_st[1] = 0;
+		pix_rmif0.slc_y_st[2] = 0;
+		pix_rmif0.slc_y_st[3] = 0;
 
-		memset((void *)(&pix_rmif), 0, sizeof(struct PRM_INTF_TYPE));
+		pix_rmif0.slc_x_ed[0] = lcevc_pps_cfg.slc_in_end[0] - 1;
+		pix_rmif0.slc_x_ed[1] = lcevc_pps_cfg.slc_in_end[1] - 1;
+		pix_rmif0.slc_x_ed[2] = lcevc_pps_cfg.slc_in_end[2] - 1;
+		pix_rmif0.slc_x_ed[3] = lcevc_pps_cfg.slc_in_end[3] - 1;
+		pix_rmif0.slc_y_ed[0] = src1_frm_vsize - 1;
+		pix_rmif0.slc_y_ed[1] = src1_frm_vsize - 1;
+		pix_rmif0.slc_y_ed[2] = src1_frm_vsize - 1;
+		pix_rmif0.slc_y_ed[3] = src1_frm_vsize - 1;
 
-		pix_rmif.src_fmt = YUV444;
-		if (dbg_cfg & C_BIT1)
-			pix_rmif.src_fmt = YUV420;
-		else if (dbg_cfg & C_BIT2)
-			pix_rmif.src_fmt = YUV422;
-		pix_rmif.src_plan = PLANAR_X1;	//PLANAR_X1/X2
-		pix_rmif.src_bit = BIT_010;	//BIT_8/10
-		pix_rmif.src_cmpr = CMPR_UN;	//un/afbc/afrc
-		pix_rmif.interlace = IS_PSRC;	//IS_PSRC/IS_ISRC
-		dbg_h2("src_fmt:0x%x\n", pix_rmif.src_fmt);
-		pix_rmif.src_hsize = src2_frm_hsize;
-		pix_rmif.src_vsize = src2_frm_vsize;
-		pix_rmif.reverse[0] = 0;
-		pix_rmif.reverse[1] = 0;
-
-		pix_rmif.mmu_mode_en = 0;
-		pix_rmif.pad_en = 0;
-		pix_rmif.pad_hmode = 0;
-		pix_rmif.pad_vmode = 0;
-
-		//u32 dpe_src0_idx = rd(DPSS_FBUF_DPE_LOOP_IDX);
-		//u32 dpe_src1_idx = rd(DPSS_REGOFST_VDICTRL+DPSS_FBUF_DPE_LOOP_IDX);
-		//u32 dpe_src0_cur0_rd_idx = (dpe_src0_idx >> 24) & 0xf;
-		//u32 dpe_src0_pre1_rd_idx = (dpe_src0_idx >> 20) & 0xf;
-		//u32 dpe_src0_pre2_rd_idx = (dpe_src0_idx >> 16) & 0xf;
-		//u32 dpe_src0_nr_wr_idx   = (dpe_src0_idx >> 4 ) & 0xf;
-		//u32 dpe_src1_cur0_rd_idx = (dpe_src1_idx >> 24) & 0xf;
-		//u32 dpe_src1_pre1_rd_idx = (dpe_src1_idx >> 20) & 0xf;
-		//u32 dpe_src1_pre2_rd_idx = (dpe_src1_idx >> 16) & 0xf;
-		//u32 dpe_src1_nr_wr_idx   = (dpe_src1_idx >> 4 ) & 0xf;
-		//u32 dpe_src1_di_wr_idx   = (dpe_src1_idx >> 0 ) & 0xf;
-
-		//DPE_NR_BYPS:
-		pix_rmif.src_baddr[0] = src2_ybaddr << 4;
-		pix_rmif.src_baddr[1] = src2_ybaddr << 4;
-
-		for (i = 0; i < 4; i++) {
-			pix_rmif.slc_x_st[i] = rdmif_slc_in_bgn[i];
-			pix_rmif.slc_x_ed[i] = rdmif_slc_in_end[i];
-			pix_rmif.slc_y_st[i] = 0;
-			pix_rmif.slc_y_ed[i] = src2_frm_vsize - 1;
-			dbg_h2("rdmif2 slice in bgn %d end %d\n",
-			rdmif_slc_in_bgn[i], rdmif_slc_in_end[i]);
-		}
-		cfg_vfcd_rdmif_2ch(DPSS_RMIF_DPE2, &pix_rmif, fmt444_out);
-		u32 stride_y;
-
-		stride_y = (src2_frm_hsize * 10 + 511) / 512 * 4;	//burst
-
-		w_reg_bit_vc(RMIF_TOP_CTRL + (0x67 - 0x65) * 256, 1, 31, 1);
-
-		/*jintao, hard code,soft dec always 1 plane and little endian*/
-		w_reg_bit_vc(RMIF_TOP_CTRL + (0x67 - 0x65) * 256, 0, 6, 2);//luma_only need set 0
-		w_reg_bit_vc(RMIF_TOP_CTRL + (0x67 - 0x65) * 256, 0, 4, 2);//1 plane
-		w_reg_bit_vc(RMIF_TOP_CTRL + (0x67 - 0x65) * 256, 0, 3, 1);//little endian
-		w_reg_bit_vc(RMIF_TOP_CTRL + (0x67 - 0x65) * 256, 1, 2, 1);//little endian
-
-		w_reg_bit_vc(MIF0_RMIF_CTRL3 + (0x67 - 0x65) * 256, stride_y, 0, 13);
-		w_reg_bit_vc(MIF0_RMIF_CTRL5 + (0x67 - 0x65) * 256, 0, 0, 3);
-		//ary x 4
-		w_reg_bit_vc(MIF0_RMIF_CTRL5 + (0x67 - 0x65) * 256, 10, 3, 4);
-		//ary x 4
-		w_reg_bit_vc(MIF0_RMIF_CTRL1 + (0x67 - 0x65) * 256, 2, 27, 2);
-		//vfcd2.common mif use pab baddr        //ary x 4
-		w_reg_bit_vc(VFCD_AFBC_VD_CFMT_CTRL + (0x67 - 0x65) * 256, 1, 20, 1);
-		//ary x 4
-		w_reg_bit_vc(VFCD_AFBC_VD_CFMT_CTRL + (0x67 - 0x65) * 256, 1, 21, 2);
-		//ary x 4
-		w_reg_bit_vc(VFCD_TOP_CTRL0, 3, 27, 2);	//vfcd0 use apb addr
-
-		//config pps top size
-		u32 pps_slc_in_hsize[4];	//13 bits slice in bgn
-
-		pps_slc_in_hsize[0] = lcevc_pps_cfg.slc_in_end[0] -
-			lcevc_pps_cfg.slc_in_bgn[0];	// 1*vfcd0_slc_in_size;
-		pps_slc_in_hsize[1] = lcevc_pps_cfg.slc_in_end[1] -
-			lcevc_pps_cfg.slc_in_bgn[1];	// 2*vfcd0_slc_in_size;
-		pps_slc_in_hsize[2] = lcevc_pps_cfg.slc_in_end[2] -
-			lcevc_pps_cfg.slc_in_bgn[2];	// 3*vfcd0_slc_in_size;
-		pps_slc_in_hsize[3] = lcevc_pps_cfg.slc_in_end[3] -
-			lcevc_pps_cfg.slc_in_bgn[3];	// src1_frm_hsize;
-
-		wr_vc(LCEVC_TOP_PPS_IN_HSIZE0,
-			(pps_slc_in_hsize[1] & 0x1fff) << 0 | (pps_slc_in_hsize[0]
-								& 0x1fff) << 16);
-
-		wr_vc(LCEVC_TOP_PPS_IN_HSIZE1,
-			(pps_slc_in_hsize[3] & 0x1fff) << 0 | (pps_slc_in_hsize[2]
-								& 0x1fff) << 16);
-
-		wr_vc(LCEVC_TOP_PPS_VSIZE0, (frm_vsize_out & 0x1fff) << 0 |
-			(src1_frm_vsize & 0x1fff) << 16);
-
-		//config pps_cut_win
-		u32 slc_final_out_hsize;
-
-		slc_final_out_hsize = frm_hsize_out / slc_num;
-		slc_final_out_hsize =
-		    (slc_final_out_hsize & 0x1) + slc_final_out_hsize;
-
-		u32 pps_win_cut_slc_in_bgn[4];	//13 bits slice in bgn
-		u32 pps_win_cut_slc_in_end[4];	//13 bits slice in end
-
-		pps_win_cut_slc_in_bgn[0] = lcevc_pps_cfg.slc_act_out_bgn[0];
-		pps_win_cut_slc_in_bgn[1] = lcevc_pps_cfg.slc_act_out_bgn[1];
-		pps_win_cut_slc_in_bgn[2] = lcevc_pps_cfg.slc_act_out_bgn[2];
-		pps_win_cut_slc_in_bgn[3] = lcevc_pps_cfg.slc_act_out_bgn[3];
-
-		pps_win_cut_slc_in_end[0] =
-		    lcevc_pps_cfg.slc_act_out_end[0] - 1;
-		pps_win_cut_slc_in_end[1] =
-		    lcevc_pps_cfg.slc_act_out_end[1] - 1;
-		pps_win_cut_slc_in_end[2] =
-		    lcevc_pps_cfg.slc_act_out_end[2] - 1;
-		pps_win_cut_slc_in_end[3] =
-		    lcevc_pps_cfg.slc_act_out_end[3] - 1;
-
-		u32 pps_win_cut_slc_out_bgn[4];	//13 bits slice in bgn
-		u32 pps_win_cut_slc_out_end[4];	//13 bits slice in end
-		//
-		pps_win_cut_slc_out_bgn[0] = lcevc_pps_cfg.slc_act_out_bgn[0];
-		pps_win_cut_slc_out_bgn[1] = lcevc_pps_cfg.slc_act_out_bgn[1];
-		pps_win_cut_slc_out_bgn[2] = lcevc_pps_cfg.slc_act_out_bgn[2];
-		pps_win_cut_slc_out_bgn[3] = lcevc_pps_cfg.slc_act_out_bgn[3];
-
-		pps_win_cut_slc_out_end[0] =
-		    lcevc_pps_cfg.slc_act_out_end[0] - 1;
-		pps_win_cut_slc_out_end[1] =
-		    lcevc_pps_cfg.slc_act_out_end[1] - 1;
-		pps_win_cut_slc_out_end[2] =
-		    lcevc_pps_cfg.slc_act_out_end[2] - 1;
-		pps_win_cut_slc_out_end[3] =
-		    lcevc_pps_cfg.slc_act_out_end[3] - 1;
-
-		wr_vc(LCEVC_TOP_PPS_WIN_SLC_DIN_BEGIN_END_0,
-		      (pps_win_cut_slc_in_end[0] & 0x1fff) << 0 |
-		      (pps_win_cut_slc_in_bgn[0] & 0x1fff) << 16);
-
-		wr_vc(LCEVC_TOP_PPS_WIN_SLC_DIN_BEGIN_END_1,
-		      (pps_win_cut_slc_in_end[1] & 0x1fff) << 0 |
-		      (pps_win_cut_slc_in_bgn[1] & 0x1fff) << 16);
-
-		wr_vc(LCEVC_TOP_PPS_WIN_SLC_DIN_BEGIN_END_2,
-		      (pps_win_cut_slc_in_end[2] & 0x1fff) << 0 |
-		      (pps_win_cut_slc_in_bgn[2] & 0x1fff) << 16);
-
-		wr_vc(LCEVC_TOP_PPS_WIN_SLC_DIN_BEGIN_END_3,
-		      (pps_win_cut_slc_in_end[3] & 0x1fff) << 0 |
-		      (pps_win_cut_slc_in_bgn[3] & 0x1fff) << 16);
-
-		wr_vc(LCEVC_TOP_PPS_WIN_SLC_DOUT_BEGIN_END_0,
-		      (pps_win_cut_slc_out_end[0] & 0x1fff) << 0 |
-		      (pps_win_cut_slc_out_bgn[0] & 0x1fff) << 16);
-
-		wr_vc(LCEVC_TOP_PPS_WIN_SLC_DOUT_BEGIN_END_1,
-		      (pps_win_cut_slc_out_end[1] & 0x1fff) << 0 |
-		      (pps_win_cut_slc_out_bgn[1] & 0x1fff) << 16);
-
-		wr_vc(LCEVC_TOP_PPS_WIN_SLC_DOUT_BEGIN_END_2,
-		      (pps_win_cut_slc_out_end[2] & 0x1fff) << 0 |
-		      (pps_win_cut_slc_out_bgn[2] & 0x1fff) << 16);
-
-		wr_vc(LCEVC_TOP_PPS_WIN_SLC_DOUT_BEGIN_END_3,
-		      (pps_win_cut_slc_out_end[3] & 0x1fff) << 0 |
-		      (pps_win_cut_slc_out_bgn[3] & 0x1fff) << 16);
+		dbg_h2("rdmif0 slice0 in bgn %d end %d\n",
+		       pix_rmif0.slc_x_st[0], pix_rmif0.slc_x_ed[0]);
+		dbg_h2("rdmif0 slice1 in bgn %d end %d\n",
+		       pix_rmif0.slc_x_st[1], pix_rmif0.slc_x_ed[1]);
+		dbg_h2("rdmif0 slice2 in bgn %d end %d\n",
+		       pix_rmif0.slc_x_st[2], pix_rmif0.slc_x_ed[2]);
+		dbg_h2("rdmif0 slice3 in bgn %d end %d\n",
+		       pix_rmif0.slc_x_st[3], pix_rmif0.slc_x_ed[3]);
+		cfg_vfcd_rdmif_2ch(DPSS_RMIF_DPE0, &pix_rmif0,
+				   fmt444_out);
 	}
+
+	//nr cur din vfcd mode
+	if (src1_is_cmpr)
+		cfg_vfcd_cmpr_enable(0, 1);	//vfcd_chose afbc
+	else
+		cfg_vfcd_cmpr_enable(0, 0);	//vfcd_chose mif
+
+	//config vd2 luma_only path, dep2_rdmif
+
+	rdmif_slc_in_bgn[0] = slcx_0_bgn;//0*rdmif_slc_in_size;
+	rdmif_slc_in_bgn[1] = slcx_1_bgn;//1*rdmif_slc_in_size;
+	rdmif_slc_in_bgn[2] = slcx_2_bgn;//2*rdmif_slc_in_size;
+	rdmif_slc_in_bgn[3] = slcx_3_bgn;//3*rdmif_slc_in_size;
+
+	rdmif_slc_in_end[0] = slcx_0_end - 1;//1*rdmif_slc_in_size-1;
+	rdmif_slc_in_end[1] = slcx_1_end - 1;//2*rdmif_slc_in_size-1;
+	rdmif_slc_in_end[2] = slcx_2_end - 1;//3*rdmif_slc_in_size-1;
+	//rdmif_slc_in_end[3] = src1_frm_hsize-1;
+	rdmif_slc_in_end[3] = slcx_3_end - 1;//src2_frm_hsize-1;
+
+	struct PRM_INTF_TYPE pix_rmif;
+
+	memset((void *)(&pix_rmif), 0, sizeof(struct PRM_INTF_TYPE));
+
+	pix_rmif.src_fmt = YUV444;
+	if (dbg_cfg & C_BIT1)
+		pix_rmif.src_fmt = YUV420;
+	else if (dbg_cfg & C_BIT2)
+		pix_rmif.src_fmt = YUV422;
+	pix_rmif.src_plan = PLANAR_X1;	//PLANAR_X1/X2
+	pix_rmif.src_bit = BIT_010;	//BIT_8/10
+	pix_rmif.src_cmpr = CMPR_UN;	//un/afbc/afrc
+	pix_rmif.interlace = IS_PSRC;	//IS_PSRC/IS_ISRC
+	dbg_h2("src_fmt:0x%x\n", pix_rmif.src_fmt);
+	pix_rmif.src_hsize = src2_frm_hsize;
+	pix_rmif.src_vsize = src2_frm_vsize;
+	pix_rmif.reverse[0] = 0;
+	pix_rmif.reverse[1] = 0;
+
+	pix_rmif.mmu_mode_en = 0;
+	pix_rmif.pad_en = 0;
+	pix_rmif.pad_hmode = 0;
+	pix_rmif.pad_vmode = 0;
+
+	//u32 dpe_src0_idx = rd(DPSS_FBUF_DPE_LOOP_IDX);
+	//u32 dpe_src1_idx = rd(DPSS_REGOFST_VDICTRL+DPSS_FBUF_DPE_LOOP_IDX);
+	//u32 dpe_src0_cur0_rd_idx = (dpe_src0_idx >> 24) & 0xf;
+	//u32 dpe_src0_pre1_rd_idx = (dpe_src0_idx >> 20) & 0xf;
+	//u32 dpe_src0_pre2_rd_idx = (dpe_src0_idx >> 16) & 0xf;
+	//u32 dpe_src0_nr_wr_idx   = (dpe_src0_idx >> 4 ) & 0xf;
+	//u32 dpe_src1_cur0_rd_idx = (dpe_src1_idx >> 24) & 0xf;
+	//u32 dpe_src1_pre1_rd_idx = (dpe_src1_idx >> 20) & 0xf;
+	//u32 dpe_src1_pre2_rd_idx = (dpe_src1_idx >> 16) & 0xf;
+	//u32 dpe_src1_nr_wr_idx   = (dpe_src1_idx >> 4 ) & 0xf;
+	//u32 dpe_src1_di_wr_idx   = (dpe_src1_idx >> 0 ) & 0xf;
+
+	//DPE_NR_BYPS:
+	pix_rmif.src_baddr[0] = src2_ybaddr << 4;
+	pix_rmif.src_baddr[1] = src2_ybaddr << 4;
+
+	for (i = 0; i < 4; i++) {
+		pix_rmif.slc_x_st[i] = rdmif_slc_in_bgn[i];
+		pix_rmif.slc_x_ed[i] = rdmif_slc_in_end[i];
+		pix_rmif.slc_y_st[i] = 0;
+		pix_rmif.slc_y_ed[i] = src2_frm_vsize - 1;
+		dbg_h2("rdmif2 slice in bgn %d end %d\n",
+		rdmif_slc_in_bgn[i], rdmif_slc_in_end[i]);
+	}
+	cfg_vfcd_rdmif_2ch(DPSS_RMIF_DPE2, &pix_rmif, fmt444_out);
+	u32 stride_y;
+
+	//stride_y = (src2_frm_hsize * 10 + 511) / 512 * 4;	//burst
+	stride_y = nr_src_canvas_hsize >> 4;
+	dbg_h2("src2_frm_hsize=%d, nr_src_canvas_hsize =%d, stride_y=%d\n",
+		src2_frm_hsize,
+		nr_src_canvas_hsize,
+		stride_y);
+	w_reg_bit_vc(RMIF_TOP_CTRL + (0x67 - 0x65) * 256, 1, 31, 1);
+
+	/*jintao, hard code,soft dec always 1 plane and little endian*/
+	w_reg_bit_vc(RMIF_TOP_CTRL + (0x67 - 0x65) * 256, 0, 6, 2);//luma_only need set 0
+	w_reg_bit_vc(RMIF_TOP_CTRL + (0x67 - 0x65) * 256, 0, 4, 2);//1 plane
+	w_reg_bit_vc(RMIF_TOP_CTRL + (0x67 - 0x65) * 256, 0, 3, 1);//little endian
+	w_reg_bit_vc(RMIF_TOP_CTRL + (0x67 - 0x65) * 256, 1, 2, 1);//little endian
+
+	w_reg_bit_vc(MIF0_RMIF_CTRL3 + (0x67 - 0x65) * 256, stride_y, 0, 13);
+	w_reg_bit_vc(MIF0_RMIF_CTRL5 + (0x67 - 0x65) * 256, 0, 0, 3);
+	//ary x 4
+	w_reg_bit_vc(MIF0_RMIF_CTRL5 + (0x67 - 0x65) * 256, 10, 3, 4);
+	//ary x 4
+	w_reg_bit_vc(MIF0_RMIF_CTRL1 + (0x67 - 0x65) * 256, 2, 27, 2);
+
+	//vfcd2.common mif use pab baddr        //ary x 4
+	w_reg_bit_vc(VFCD_AFBC_VD_CFMT_CTRL + (0x67 - 0x65) * 256, 1, 20, 1);
+	//ary x 4
+	w_reg_bit_vc(VFCD_AFBC_VD_CFMT_CTRL + (0x67 - 0x65) * 256, 1, 21, 2);
+	//ary x 4
+	w_reg_bit_vc(VFCD_TOP_CTRL0, 3, 27, 2);	//vfcd0 use apb addr
+
+	w_reg_bit(DPSS_DPE_MIF_CTRL0, 1, 1, 1); //vfcd0 reg_mif_mode: apb_reg
+	//config pps top size
+	u32 pps_slc_in_hsize[4];	//13 bits slice in bgn
+
+	pps_slc_in_hsize[0] = lcevc_pps_cfg.slc_in_end[0] -
+		lcevc_pps_cfg.slc_in_bgn[0];	// 1*vfcd0_slc_in_size;
+	pps_slc_in_hsize[1] = lcevc_pps_cfg.slc_in_end[1] -
+		lcevc_pps_cfg.slc_in_bgn[1];	// 2*vfcd0_slc_in_size;
+	pps_slc_in_hsize[2] = lcevc_pps_cfg.slc_in_end[2] -
+		lcevc_pps_cfg.slc_in_bgn[2];	// 3*vfcd0_slc_in_size;
+	pps_slc_in_hsize[3] = lcevc_pps_cfg.slc_in_end[3] -
+		lcevc_pps_cfg.slc_in_bgn[3];	// src1_frm_hsize;
+
+	wr_vc(LCEVC_TOP_PPS_IN_HSIZE0,
+		(pps_slc_in_hsize[1] & 0x1fff) << 0 | (pps_slc_in_hsize[0]
+							& 0x1fff) << 16);
+
+	wr_vc(LCEVC_TOP_PPS_IN_HSIZE1,
+		(pps_slc_in_hsize[3] & 0x1fff) << 0 | (pps_slc_in_hsize[2]
+							& 0x1fff) << 16);
+
+	wr_vc(LCEVC_TOP_PPS_VSIZE0, (frm_vsize_out & 0x1fff) << 0 |
+		(src1_frm_vsize & 0x1fff) << 16);
+
+	//config pps_cut_win
+	u32 slc_final_out_hsize;
+
+	slc_final_out_hsize = frm_hsize_out / slc_num;
+	slc_final_out_hsize =
+	    (slc_final_out_hsize & 0x1) + slc_final_out_hsize;
+
+	u32 pps_win_cut_slc_in_bgn[4];	//13 bits slice in bgn
+	u32 pps_win_cut_slc_in_end[4];	//13 bits slice in end
+
+	pps_win_cut_slc_in_bgn[0] = lcevc_pps_cfg.slc_act_out_bgn[0];
+	pps_win_cut_slc_in_bgn[1] = lcevc_pps_cfg.slc_act_out_bgn[1];
+	pps_win_cut_slc_in_bgn[2] = lcevc_pps_cfg.slc_act_out_bgn[2];
+	pps_win_cut_slc_in_bgn[3] = lcevc_pps_cfg.slc_act_out_bgn[3];
+
+	pps_win_cut_slc_in_end[0] =
+	    lcevc_pps_cfg.slc_act_out_end[0] - 1;
+	pps_win_cut_slc_in_end[1] =
+	    lcevc_pps_cfg.slc_act_out_end[1] - 1;
+	pps_win_cut_slc_in_end[2] =
+	    lcevc_pps_cfg.slc_act_out_end[2] - 1;
+	pps_win_cut_slc_in_end[3] =
+	    lcevc_pps_cfg.slc_act_out_end[3] - 1;
+
+	u32 pps_win_cut_slc_out_bgn[4];	//13 bits slice in bgn
+	u32 pps_win_cut_slc_out_end[4];	//13 bits slice in end
+	//
+	pps_win_cut_slc_out_bgn[0] = lcevc_pps_cfg.slc_act_out_bgn[0];
+	pps_win_cut_slc_out_bgn[1] = lcevc_pps_cfg.slc_act_out_bgn[1];
+	pps_win_cut_slc_out_bgn[2] = lcevc_pps_cfg.slc_act_out_bgn[2];
+	pps_win_cut_slc_out_bgn[3] = lcevc_pps_cfg.slc_act_out_bgn[3];
+
+	pps_win_cut_slc_out_end[0] =
+	    lcevc_pps_cfg.slc_act_out_end[0] - 1;
+	pps_win_cut_slc_out_end[1] =
+	    lcevc_pps_cfg.slc_act_out_end[1] - 1;
+	pps_win_cut_slc_out_end[2] =
+	    lcevc_pps_cfg.slc_act_out_end[2] - 1;
+	pps_win_cut_slc_out_end[3] =
+	    lcevc_pps_cfg.slc_act_out_end[3] - 1;
+
+	wr_vc(LCEVC_TOP_PPS_WIN_SLC_DIN_BEGIN_END_0,
+	      (pps_win_cut_slc_in_end[0] & 0x1fff) << 0 |
+	      (pps_win_cut_slc_in_bgn[0] & 0x1fff) << 16);
+
+	wr_vc(LCEVC_TOP_PPS_WIN_SLC_DIN_BEGIN_END_1,
+	      (pps_win_cut_slc_in_end[1] & 0x1fff) << 0 |
+	      (pps_win_cut_slc_in_bgn[1] & 0x1fff) << 16);
+
+	wr_vc(LCEVC_TOP_PPS_WIN_SLC_DIN_BEGIN_END_2,
+	      (pps_win_cut_slc_in_end[2] & 0x1fff) << 0 |
+	      (pps_win_cut_slc_in_bgn[2] & 0x1fff) << 16);
+
+	wr_vc(LCEVC_TOP_PPS_WIN_SLC_DIN_BEGIN_END_3,
+	      (pps_win_cut_slc_in_end[3] & 0x1fff) << 0 |
+	      (pps_win_cut_slc_in_bgn[3] & 0x1fff) << 16);
+
+	wr_vc(LCEVC_TOP_PPS_WIN_SLC_DOUT_BEGIN_END_0,
+	      (pps_win_cut_slc_out_end[0] & 0x1fff) << 0 |
+	      (pps_win_cut_slc_out_bgn[0] & 0x1fff) << 16);
+
+	wr_vc(LCEVC_TOP_PPS_WIN_SLC_DOUT_BEGIN_END_1,
+	      (pps_win_cut_slc_out_end[1] & 0x1fff) << 0 |
+	      (pps_win_cut_slc_out_bgn[1] & 0x1fff) << 16);
+
+	wr_vc(LCEVC_TOP_PPS_WIN_SLC_DOUT_BEGIN_END_2,
+	      (pps_win_cut_slc_out_end[2] & 0x1fff) << 0 |
+	      (pps_win_cut_slc_out_bgn[2] & 0x1fff) << 16);
+
+	wr_vc(LCEVC_TOP_PPS_WIN_SLC_DOUT_BEGIN_END_3,
+	      (pps_win_cut_slc_out_end[3] & 0x1fff) << 0 |
+	      (pps_win_cut_slc_out_bgn[3] & 0x1fff) << 16);
+
 }
 
 void lcevc_update_addr(unsigned int y_addr, unsigned int u_addr) //have shift 4

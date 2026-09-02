@@ -338,6 +338,7 @@ struct dpss_sub_vf_s {		//dsub_vf_s
 	ulong fgs_table_adr;
 	u32 dpss_flg;
 //      u32 dpss_id;
+	void *enhance_vf;
 	/*******************************/
 	/* */
 	bool is_4k;
@@ -363,6 +364,7 @@ struct dpss_vinfo_s {		//di_vinfo_s
 	unsigned int v;
 	bool duration_overflow; //0808
 	bool fg;
+	bool is_lcevc;
 	unsigned int bitdepth;
 	u32 dpss_flg;
 	struct canvas_config_s canvas0_config[2];

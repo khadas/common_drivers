@@ -159,7 +159,7 @@ void hw_cfg_dpss_dpe(enum DPSS_WORK_MODE  dpe_mode,
 	u32 aa_pad = (nr_pps_cfg->pps_en | prm_top->nr_aapps_on) ? 16 :
 			prm_dpe->aa_pad_assign_en == 0 ? 8 : prm_dpe->aa_pad;
 
-	if (dpss_en_lcevc) {
+	if (prm_top->lcevc_en) {
 		aa_pad = 0;
 		dbg_h2("lcevc chg aa_pad\n");
 	}
@@ -407,11 +407,9 @@ void hw_cfg_dpss_dpe(enum DPSS_WORK_MODE  dpe_mode,
 		prm_top->dct_ahead_dv_mode) {
 		vbe_hdr_path_sel = 0;
 		dct_status = 1;
-	} else {
-		if (dpss_en_lcevc) {
-			vbe_hdr_path_sel = 1;
-			dct_status = 1;
-		}
+	} else if (prm_top->lcevc_en) {
+		vbe_hdr_path_sel = 1;
+		dct_status = 1;
 	}
 
 	if (!dpss_en_hdr || prm_top->di_front) {
@@ -1254,19 +1252,23 @@ void hw_cfg_dpss_dpe(enum DPSS_WORK_MODE  dpe_mode,
 			4,//slc_num, //2/4 slice
 			0,//bld_din0_premult_en,
 			0,//bld_din1_premult_en
-			0x100,//bld_din0_alpha,
-			0x50,//bld_din1_alpha ,
+//			0x100,//bld_din0_alpha,
+//			0x50,//bld_din1_alpha ,
 			1,//bld_src0_sel,
 			//1:lay1 chose src0  2:lay1 chose src1  else :close blend lay1
 			2,
+			prm_top->nr_src_canvas_hsize,
 			prm_top->lcevc.dbg_cfg);//bld_src1_sel,
 			//1:lay2 chose src0  2:lay2 chose src1  else :close blend lay2
+			lcevc_cfg_alpha(true, &prm_top->lcevc);
 	} else if (last_lcevc) {
 		w_reg_bit(DPSS_DPE_MIF_CTRL1, 0, 16, 1);
 		//bit16 = 0: auto vfcd0/1/2   bit 16= 1：mannal switch DPSS_DPE_PATH_CTRL
 		w_reg_bit_vc(VPU_AXIRD_SECURE_EN, 0, 8, 1);
 		w_reg_bit_vc(RMIF_TOP_CTRL + (0x67 - 0x65) * 256, 0, 31, 1);
 		w_reg_bit_vc(MIF0_RMIF_CTRL1 + (0x67 - 0x65) * 256, 0, 27, 2);
+
+		w_reg_bit_vc(VPU_AXIRD_LCEVC_CTRL, 0, 1, 2);
 		last_lcevc = 0;
 		dbg_h2("not lcevc, do reset\n");
 	}
@@ -3004,6 +3006,18 @@ void hw_cfg_dpe_size(enum DPSS_WORK_MODE dpe_mode,
 		w_reg_bit(DPSS_DPE_MIF_CTRL0, 0, 24, 1);
 		w_reg_bit(DPSS_DPE_MIF_CTRL1, 0, 27, 1);
 	}
+
+	if (prm_top->lcevc_en) { //ucode 26-0820 add
+		wr_vc(LUMA_RMIF_SCOPE_X,
+			(cur_mif_luma_slc_xend[0] << 16) | cur_mif_luma_slc_xbgn[0]);
+		wr_vc(LUMA_SLC1_XSIZE,
+			(cur_mif_luma_slc_xend[1] << 16) | cur_mif_luma_slc_xbgn[1]);
+		wr_vc(LUMA_SLC2_XSIZE,
+			(cur_mif_luma_slc_xend[2] << 16) | cur_mif_luma_slc_xbgn[2]);
+		wr_vc(LUMA_SLC3_XSIZE,
+			(cur_mif_luma_slc_xend[3] << 16) | cur_mif_luma_slc_xbgn[3]);
+	}
+
 	enum vid_src_fmt src_fmt = prm_top->nro_fs_fmt.src_fmt;
 	u32 di_en = dpe_mode == DPE_VDI_MODE || dpe_mode == DPE_NRDI_MODE;
 

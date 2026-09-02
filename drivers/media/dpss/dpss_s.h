@@ -356,6 +356,7 @@ struct dpss_ch_d_s1 {
 	bool is_top_first; //for interlace
 	bool is_afbcd; //for input afbc
 	bool is_afrcd; //for input afrc
+	bool is_lcevc;
 	bool nr_cp_mode;
 	bool mode_drct; // from t6x
 	// unsigned int fmt;

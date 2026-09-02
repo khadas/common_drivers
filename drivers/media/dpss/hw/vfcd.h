@@ -115,7 +115,7 @@ struct VFCD_t {
 	u32 yc_rst_sep;
 	u32 cut_win_en;
 	u32 hfmt_mode;
-
+	bool size_reg_mode; //2026-0814
 	bool src_is_i; //0911
 	struct AFBCD afbcd;
 	struct AFRCD_TYPE afrcd;
@@ -154,7 +154,7 @@ void cfg_vfcd_fmtup(u32 cmpr_sel,	//1:afbc ;2:afrc
 	u32 hz_ini_phase,	// 4 bits
 	u32 vt_ini_phase,	// 4 bits
 	u32 hz_rpt_fst0_en, u32 vt_rpt_fst0_en,
-	u32 hsize_y_last_slc);
+	u32 hsize_y_last_slc, bool size_reg_mode);
 
 void cfg_vfcd_dec(u32 index, struct VFCD_t *vfcd);
 void cfg_vfcd_cmpr_enable(u32 index, u32 cmp_sel);

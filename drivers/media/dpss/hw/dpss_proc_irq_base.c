@@ -816,6 +816,8 @@ void hw_process_dpe1_frm_rst(int cfg_slc,
 			w_reg_bit_vc(0x4512, 0, 31, 1);
 			dbg_h2("force :reg[0x4512]=0x%x\n", rd_vc(4512));
 		}
+		if (prm_top->lcevc_en)
+			lcevc_cfg_alpha(false, &prm_top->lcevc);
 		dpss_hdr_update_dpe(prm_top->en_update_hdr,
 					prm_top->update_hdr_data, 1);
 

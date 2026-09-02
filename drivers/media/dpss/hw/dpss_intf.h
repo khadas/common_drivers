@@ -167,8 +167,8 @@ void cfg_lcevc_top(u32 lcevc_en,
 			u32 frm_hsize_out, u32 frm_vsize_out,
 			u32 bld_din0_premult_en,
 			u32 bld_din1_premult_en,
-			u32 bld_din0_alpha,
-			u32 bld_din1_alpha,
+//			u32 bld_din0_alpha,
+//			u32 bld_din1_alpha,
 			u32 inst_sel,
 			u32 apply_mode,
 			u32 ds_mode,	//0:aa mode 1:pps mode
@@ -177,6 +177,7 @@ void cfg_lcevc_top(u32 lcevc_en,
 			u32 bld_src0_sel,
 			//1:lay1 chose src0  2:lay1 chose src1  else :close blend lay1
 			u32 bld_src1_sel,
+			u32 nr_src_canvas_hsize,
 			u32 dbg_cfg
 			);
 			//1:lay2 chose src0  2:lay2 chose src1  else :close blend lay2

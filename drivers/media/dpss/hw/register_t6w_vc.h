@@ -7573,6 +7573,7 @@
 #define VPU_AXIRD_CRC_SLC2_POS                     (0x6d2d)
 #define VPU_AXIRD_CRC_SLC3_POS                     (0x6d2e)
 #define VPU_AXIRD_CRC_DAT                          (0x6d2f)
+#define VPU_AXIRD_LCEVC_CTRL			(0x6d37)
 #define VPU_AXIRD_LLM_DAT0                         (0x6d38)
 #define VPU_AXIRD_LLM_DAT1                         (0x6d39)
 #define VPU_AXIRD_LLM_DAT2                         (0x6d3a)

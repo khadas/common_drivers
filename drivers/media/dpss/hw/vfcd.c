@@ -366,7 +366,7 @@ void cfg_vfcd_fmtup_slice(u32 cmpr_sel, u32 regs_ofst, u32 frm_hsize,
 	u32 slc_num, u32 slc_idx,
 	u32 pad_en, u32 pad_hmode, u32 pad_vmode, u32 hz_ini_phase,
 	u32 vt_ini_phase, u32 hz_rpt_fst0_en, u32 vt_rpt_fst0_en,
-	u32 hsize_y_last_slc)
+	u32 hsize_y_last_slc, bool size_reg_mode)
 {
 	u32 cu_hdw = cmpr_sel == 2 ? 4 : cmpr_sel == 1 ? 5 : 0;
 	u32 cu_vdw = 2;
@@ -628,7 +628,7 @@ void cfg_vfcd_fmtup_slice(u32 cmpr_sel, u32 regs_ofst, u32 frm_hsize,
 	dbg_h2("h win: %d,%d\n", win_yout_hsize, win_uvout_hsize);
 	u32 index = regs_ofst / (256 * 4);
 
-	if (dpss_dbg_0709 & C_BIT0) {
+	if (size_reg_mode || dpss_dbg_0709 & C_BIT0) {
 		dbg_h2("vfcd index is%0x, pad_ydout_vsize=0x%x\n", index, pad_ydout_vsize);
 		if (dos_pad_en)//pad+cut/rpt
 			wr_vc((regs_ofst + VFCD_LUMA_PAD_SIZE), pad_rpt_mode << 30 |
@@ -691,7 +691,7 @@ void cfg_vfcd_fmtup(u32 cmpr_sel, u32 regs_ofst, u32 fmt_mode, u32 hfmt_en,
 	u32 out_vert_bgn, u32 out_horz_end, u32 out_vert_end,
 	u32 pad_en, u32 pad_hmode, u32 pad_vmode, u32 hz_ini_phase,
 	u32 vt_ini_phase, u32 hz_rpt_fst0_en, u32 vt_rpt_fst0_en,
-	u32 hsize_y_last_slc)
+	u32 hsize_y_last_slc, bool size_reg_mode)
 {
 	u32 cu_hdw = cmpr_sel == 2 ? 4 : cmpr_sel == 1 ? 5 : 0;
 	u32 cu_vdw = 2;
@@ -899,7 +899,7 @@ void cfg_vfcd_fmtup(u32 cmpr_sel, u32 regs_ofst, u32 fmt_mode, u32 hfmt_en,
 	dbg_h2("h win: %d,%d\n", win_yout_hsize, win_uvout_hsize);
 	u32 index = regs_ofst / (256 * 4);
 
-	if (dpss_dbg_0709 & C_BIT0) {
+	if (size_reg_mode || dpss_dbg_0709 & C_BIT0) {
 		dbg_h2("vfcd index is%0x, pad_ydout_vsize=0x%x\n", index, pad_ydout_vsize);
 		wr_vc((regs_ofst + VFCD_LUMA_PAD_SIZE),
 			pad_en << 29 | ((pad_ydout_vsize & 0x7ff) << 16) |
@@ -1314,7 +1314,8 @@ void cfg_vfcd_dec(u32 index, struct VFCD_t *vfcd)
 					0, 0,
 					0,
 					0, 0, 0, 0,
-					0);
+					0,
+					vfcd->size_reg_mode);
 			}
 		} else {
 			cfg_vfcd_fmtup(2, regs_ofst, fmt_mode, hfmt_en, vfmt_en, hfmt_mode, 0,
@@ -1326,7 +1327,8 @@ void cfg_vfcd_dec(u32 index, struct VFCD_t *vfcd)
 				vfcd->pad_en, vfcd->pad_hmode,
 				0,
 				0, 0, 0, 0,
-				last_h_size_y);
+				last_h_size_y,
+				vfcd->size_reg_mode);
 		}
 		dbg_h2("vfcd_afbc_cfg_done\n");
 	} else if (cmpr_sel == 2) {	//afrc
@@ -1339,7 +1341,8 @@ void cfg_vfcd_dec(u32 index, struct VFCD_t *vfcd)
 			0, 0,
 			0,
 			0, 0, 0, 0,
-			0);
+			0,
+			vfcd->size_reg_mode);
 		dbg_h2("vfcd_afrc_cfg_done\n");
 	} else {
 	}
@@ -1372,16 +1375,22 @@ void afbcd_update_addr(struct PRM_DPSS_TOP *prm_top, unsigned int cnt)
 		dbg_h2("afbcd nothing\n");
 		return;
 	}
-	if (prm_top->afbcd_update == 1)
+	if (prm_top->afbcd_update == 1 ||
+	    prm_top->afbcd_update == 3)
 		src_sel = 0;
 	else
 		src_sel = 1;
 
 	reg_ofst = src_sel * 256;
-
-	w_reg_bit_vc(reg_ofst + VFCD_TOP_CTRL0, 1, 27, 2);
-
 	idx = cnt % prm_top->num_in;
+
+	if (prm_top->afbcd_update != 3) {
+		w_reg_bit_vc(reg_ofst + VFCD_TOP_CTRL0, 1, 27, 2);
+	} else {
+		lcevc_update_addr((unsigned int)(prm_top->src0_fbuf_yaddr[idx] << 5),
+			(unsigned int)(prm_top->src0_fbuf_caddr[idx] << 5));
+	}
+
 	addr = prm_top->src0_head_yaddr[idx] << 5;
 
 	wr_vc(reg_ofst + VFCD_AFBC_HEAD_BADDR,  addr);//for luma_addr ,

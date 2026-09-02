@@ -31,6 +31,7 @@ void hw_cfg_dpss_dpe(enum DPSS_WORK_MODE  dpe_mode,
 void hw_cfg_dae_small(enum DPSS_WORK_MODE  dae_mode,
 	struct PRM_DPSS_TOP  *prm_top,
 	struct PRM_DPSS_DAE  *prm_dae);
+void lcevc_cfg_alpha(bool init, struct PRM_DPSS_LCEVC *lcevc);
 void hw_dpss_patch_for_bitmatch(u32 inp_frm_cnt,
 	u32 dae_frm_cnt_src0,
 	u32 dae_frm_cnt_src1,

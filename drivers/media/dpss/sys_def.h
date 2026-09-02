@@ -381,4 +381,5 @@ extern unsigned int dpss_ei_sel;
 extern unsigned int dpss_afbc_policy;
 void dpss_hdr_update_dpe(bool en, void *data, unsigned int pos);
 
+extern unsigned int dpss_lcevc_alpha;
 #endif //__SYS_DEF_H__

@@ -270,6 +270,7 @@ struct PRM_DPSS_LCEVC {
 	u32 src2_cbaddr;
 	u32 frm_hsize_out;
 	u32 frm_vsize_out;
+	unsigned char last_alpha;
 	unsigned int dbg_cfg; //ary add
 };
 

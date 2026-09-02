@@ -188,6 +188,8 @@ bool dpss_vfm_2_subvf(struct dpss_sub_vf_s *vfms, struct vframe_s *vfm)
 
 	vfms->index_disp = vfm->index_disp;
 	vfms->type = vfm->type;
+	vfms->type_ext = vfm->type_ext;
+	vfms->enhance_vf = vfm->enhance_vf;
 	vfms->canvas0Addr = vfm->canvas0Addr;
 	vfms->canvas1Addr = vfm->canvas1Addr;
 	vfms->compHeadAddr = vfm->compHeadAddr;
@@ -206,7 +208,7 @@ bool dpss_vfm_2_subvf(struct dpss_sub_vf_s *vfms, struct vframe_s *vfm)
 	} else {
 		vfms->cvs_h = vfms->canvas0_config[0].width;
 		if (vfms->canvas0_config[0].width & 0x3f)
-			DBG_WARN("cvs h=%d\n", vfms->canvas0_config[0].width);
+			dbg_i2("cvs h=%d\n", vfms->canvas0_config[0].width);
 	}
 	vfms->bitdepth = vfm->bitdepth;
 	vfms->bitdepth_dw = vfm->bitdepth_dw;
@@ -393,6 +395,10 @@ static void sub_vf_2_vinfo(struct dpss_vinfo_s *vt, struct dpss_sub_vf_s *vfms)
 		vt->fg = true;
 	else
 		vt->fg = false;
+	if (vfms->type_ext & VIDTYPE_EXT_LCEVC && vfms->enhance_vf)
+		vt->is_lcevc = true;
+	else
+		vt->is_lcevc = false;
 	memcpy(&vt->canvas0_config[0], &vfms->canvas0_config[0], sizeof(vt->canvas0_config[0]) * 2);
 }
 
@@ -487,6 +493,8 @@ static unsigned int dpss_is_vinfo_chg(struct dpss_vinfo_s *v1,	/* new */
 		ret = 5;
 	} else if (v1->dpss_flg != v2->dpss_flg) {
 		ret = 6;
+	} else if (v1->is_lcevc != v2->is_lcevc && dpss_en_lcevc) {
+		ret = 8;
 	}
 	dbg_h1("v2->dpss_flg:%x %x[ret:%d]", v1->dpss_flg, v2->dpss_flg, ret);
 	return ret;

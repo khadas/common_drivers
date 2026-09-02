@@ -1060,6 +1060,9 @@ module_param_named(dpss_dbg_ratio, dpss_dbg_ratio, int, 0664);
 unsigned int dpss_w_mode;
 module_param_named(dpss_w_mode, dpss_w_mode, uint, 0664);
 
+unsigned int dpss_lcevc_alpha;
+module_param_named(dpss_lcevc_alpha, dpss_lcevc_alpha, uint, 0664);
+
 bool dpss_f_mode_get(unsigned int mode, unsigned int *val)
 {
 	unsigned int tmp;
@@ -1142,7 +1145,8 @@ void dpss_val_user(struct dpss_ch_s *pch,
 	unsigned int case_id;
 	unsigned int src;
 
-	if (dpss_en_lcevc & C_BIT0) {
+	if (vfs->type_ext & VIDTYPE_EXT_LCEVC && vfs->enhance_vf &&
+	    dpss_en_lcevc) {
 		prm_user->dpss_mode	   = DPSS_FRC_NR_MODE;
 
 		prm_user->dae_nr_mode		=  DAE_BYPS_MODE;
@@ -1150,12 +1154,19 @@ void dpss_val_user(struct dpss_ch_s *pch,
 		prm_user->dpe_di_mode		=  DPE_NR_BYPS;
 		prm_user->src_mode		= 0;
 		prm_user->cfg_slc = 1;
-
+		pch->d->is_lcevc = true;
 		pch->c.case_id = TST_CASE_IDX_0102;
+		if (!(pch->c.parm.dps_work_mode & DPSS_WORK_MODE_FRC) ||
+		    dpss_dis_frc) {
+			prm_user->dpss_mode	   = DPSS_NR_SRC0_MODE;
+			pch->c.case_id = TST_CASE_IDX_0000;
+			DBG_INF("lcevc nr only\n");
+		}
 
-		dbg_i0("%s: lcevc case_id=%d\n", __func__, pch->c.case_id);
+		dbg_s0("%s: lcevc case_id=%d\n", __func__, pch->c.case_id);
 		return;
 	}
+	pch->d->is_lcevc = false;
 	if (dpss_frc_bypass) {
 		pch->c.parm.dps_work_mode &= ~DPSS_WORK_MODE_FRC;
 		dbg_i0("%s:dpss_frc_bypass\n", __func__);
@@ -2232,7 +2243,7 @@ void nr_lcevc_update_addr(struct dpss_ch_s *pch, struct vframe_s *vf,
 //	struct PRM_DPSS_LCEVC *lv;
 //	unsigned int src = 0;
 
-	if (!dpss_en_lcevc)
+	if (!prm_top->lcevc_en)
 		return;
 
 	if (!(vf->type_ext & VIDTYPE_EXT_LCEVC) ||
@@ -2244,7 +2255,7 @@ void nr_lcevc_update_addr(struct dpss_ch_s *pch, struct vframe_s *vf,
 	vf_s = vf;  //lum
 	vf_m = vf->enhance_vf; //afbcd
 
-	unsigned int reg_ofst = 0; //0src_sel * 256;
+//	unsigned int reg_ofst = 0; //0src_sel * 256;
 
 	prm_top->src0_head_yaddr[idx] = vf_m->compHeadAddr >> 9;
 	prm_top->src0_head_caddr[idx] = prm_top->src0_head_yaddr[idx];
@@ -2254,10 +2265,11 @@ void nr_lcevc_update_addr(struct dpss_ch_s *pch, struct vframe_s *vf,
 		vf_m->compBodyAddr, prm_top->src0_fbuf_yaddr[idx],
 		vf);
 	prm_top->lcevc.src1_head_ybaddr = prm_top->src0_head_yaddr[idx] << 5;
+#ifdef HIS_CODE
 	//ary to-do:if multi frame input, err
 	wr_vc(reg_ofst + VFCD_AFBC_HEAD_BADDR,  prm_top->src0_head_yaddr[idx] << 5);//for luma_addr
 	wr_vc(reg_ofst + VFCD_AFBC_BODY_BADDR, prm_top->src0_fbuf_yaddr[idx] << 5);//for chrm_addr
-
+#endif
 	// sub:-----------------------------------
 	unsigned long laddr1, laddr2;
 	unsigned int *addr_t1, *addr_t2, *addr_t3, *addr_t4;
@@ -2293,7 +2305,7 @@ void nr_lcevc_update_addr(struct dpss_ch_s *pch, struct vframe_s *vf,
 	wr(reg_t3, *addr_t3);
 	wr(reg_t4, *addr_t4);
 
-	lcevc_update_addr((unsigned int)(laddr1 >> 4), (unsigned int)(laddr2 >> 4));
+//	lcevc_update_addr((unsigned int)(laddr1 >> 4), (unsigned int)(laddr2 >> 4));
 
 	dbg_h1("%s:idx:%d\n", __func__, idx);
 	dbg_h1("\treg:addr:0x%x = 0x%x\n", reg_t1, rd(reg_t1));
@@ -2311,7 +2323,7 @@ void nr_lcevc_vf_parser(struct dpss_ch_s *pch, struct vframe_s *vf,
 	struct vframe_s *vf_m, *vf_s;
 	struct PRM_DPSS_LCEVC *lv;
 
-	if (!(dpss_en_lcevc & C_BIT1))
+	if (!pch->d->is_lcevc)
 		return;
 
 	if (!(vf->type_ext & VIDTYPE_EXT_LCEVC) ||
@@ -2325,10 +2337,12 @@ void nr_lcevc_vf_parser(struct dpss_ch_s *pch, struct vframe_s *vf,
 	prm_top->frm_hsize = vf_s->width;
 	prm_top->frm_vsize = vf_s->height;
 	prm_top->dpe_slc_num = 4;
-	if (dpss_en_lcevc & C_BIT3) {
-		prm_top->lcevc_en = 1;
-		dbg_h2("%s:lcevc_en=%d\n", __func__, prm_top->lcevc_en);
-	}
+	if (test_slice)
+		prm_top->dpe_slc_num = test_slice;
+	prm_top->afbcd_update = 3;
+
+	prm_top->lcevc_en = 1;
+	dbg_h2("%s:lcevc_en=%d slc_num=%d\n", __func__, prm_top->lcevc_en, prm_top->dpe_slc_num);
 
 	lv = &prm_top->lcevc;
 	lv->src1_frm_hsize = vf_m->compWidth;
@@ -2340,7 +2354,8 @@ void nr_lcevc_vf_parser(struct dpss_ch_s *pch, struct vframe_s *vf,
 	lv->src2_frm_vsize = prm_top->frm_vsize;
 	lv->frm_hsize_out = prm_top->frm_hsize;
 	lv->frm_vsize_out = lv->src2_frm_vsize;
-
+	lv->src2_ybaddr = (unsigned int)(vf_s->canvas0_config[0].phy_addr >> 4);
+	lv->src2_cbaddr = (unsigned int)(vf_s->canvas0_config[1].phy_addr >> 4);
 //-----------------------------------
 	//setting:
 	//need check:
@@ -3044,7 +3059,7 @@ void nr_only_int(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs,
 		prm_dpe->dcntr_en_bk = 1;
 		prm_top->dct_ahead_dv_mode = 1;
 
-		if (dpss_en_lcevc) {
+		if (prm_top->lcevc_en) {
 			prm_dae->dctgrd_en = 0;
 			prm_dpe->dcntr_en = 0;
 			prm_dpe->dcntr_en_bk = 0;
@@ -3435,12 +3450,12 @@ bool nr_only_input_buf(struct dpss_ch_s *pch, struct dpss_nr_i_s *nr_i)
 		     (pch->d->w_mode_2 & DPSS_DIRECT_MODE)) &&
 		     !is_i && !prm_top->mode_drct2) {
 			prm_top->mode_drct2 = 1;
-			dbg_i0("enable drct2\n");
+			dbg_s0("enable drct2\n");
 		} else if (prm_top->mode_drct2 &&
 			!(dpss_t6x_direct & C_BIT4) &&
 			!(pch->d->w_mode_2 & DPSS_DIRECT_MODE)) {
 			prm_top->mode_drct2 = 0;
-			dbg_i0("disable drct2\n");
+			dbg_s0("disable drct2\n");
 		}
 	}
 	//---------
@@ -3458,7 +3473,7 @@ bool nr_only_input_buf(struct dpss_ch_s *pch, struct dpss_nr_i_s *nr_i)
 				pch->c.out_cnt);
 	pch->c.in_cnt++;
 	pch->c.in_total_cnt++;
-	if (dpss_en_lcevc & C_BIT2)
+	if (prm_top->lcevc_en)
 		nr_lcevc_update_addr(pch, vf, index, prm_top);
 	else if (pch->d->is_afbcd)
 		_prm_top_input_afbcd(prm_top, src, index, 0, vfs);

@@ -2283,7 +2283,7 @@ unsigned char dpss_is_bypass(struct vframe_s *vf)
 	} else if (vf->vf_vrr_param.frc_get_vrr >= 1 &&
 		vf->vf_vrr_param.frc_get_vrr <= 5) {
 		reason = 0x6;/*vrr frame no need do dps*/
-	} else if (vf->type_ext & VIDTYPE_EXT_LCEVC) {
+	} else if (vf->type_ext & VIDTYPE_EXT_LCEVC && !dpss_en_lcevc) {
 		reason = 0x8;/*lcevc*/
 	} else if ((vf->compWidth > 2560 || vf->width > 2560) &&
 			(vf->bitdepth & BITDEPTH_Y10) &&

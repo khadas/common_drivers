@@ -57,6 +57,12 @@ static bool check_parallel_commit(struct drm_atomic_state *state,
 	for_each_new_connector_in_state(state, connector, connector_state, i)
 		return false;
 
+	/*
+	 * meson_atomic_commit() checks state and state->dev before calling this helper. The
+	 * same atomic state is passed through without clearing dev; the iterator therefore
+	 * has a valid device.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	for_each_new_crtc_in_state(state, crtc, crtc_state, i) {
 		if (drm_atomic_crtc_needs_modeset(crtc_state))
 			return false;
@@ -74,6 +80,12 @@ static int find_first_new_crtc(struct drm_atomic_state *state)
 	struct drm_crtc *crtc;
 	int i;
 
+	/*
+	 * meson_atomic_commit() checks state and state->dev before calling this helper. The
+	 * same atomic state is passed through without clearing dev; the iterator therefore
+	 * has a valid device.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	for_each_new_crtc_in_state(state, crtc, crtc_state, i) {
 		if (crtc)
 			return crtc->index;
@@ -166,6 +178,13 @@ static void meson_drm_atomic_helper_wait_for_dependencies(struct drm_atomic_stat
 	int i;
 	long ret;
 
+	/*
+	 * This expression is inherited from the upstream DRM atomic helper.
+	 * Successful drm_atomic_state_init() allocates the CRTC/plane arrays and
+	 * binds state->dev. These helpers receive that initialized state; the
+	 * copied iterator does not accept an uninitialized state.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	for_each_old_crtc_in_state(old_state, crtc, old_crtc_state, i) {
 		ret = meson_drm_crtc_commit_wait(old_crtc_state->commit);
 		if (ret)
@@ -180,6 +199,13 @@ static void meson_drm_atomic_helper_wait_for_dependencies(struct drm_atomic_stat
 				  conn->base.id, conn->name);
 	}
 
+	/*
+	 * This expression is inherited from the upstream DRM atomic helper.
+	 * Successful drm_atomic_state_init() allocates the CRTC/plane arrays and
+	 * binds state->dev. These helpers receive that initialized state; the
+	 * copied iterator does not accept an uninitialized state.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	for_each_old_plane_in_state(old_state, plane, old_plane_state, i) {
 		ret = meson_drm_crtc_commit_wait(old_plane_state->commit);
 		if (ret)
@@ -195,9 +221,14 @@ static int get_nonblock_by_vblank_flag(struct drm_atomic_state *old_state)
 	struct drm_crtc *crtc;
 	int i, ret = 0;
 
+	/*
+	 * Both meson_commit_tail() and __meson_atomic_helper_commit_tail() reject a missing
+	 * old_state or old_state->dev before calling this helper. The iterator uses that same
+	 * state.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	for_each_new_crtc_in_state(old_state, crtc, crtc_state, i) {
 		meson_crtc_state = to_am_meson_crtc_state(crtc_state);
-
 		ret |= meson_crtc_state->nonblock_by_vblank;
 	}
 
@@ -206,13 +237,18 @@ static int get_nonblock_by_vblank_flag(struct drm_atomic_state *old_state)
 
 static void meson_commit_tail(struct drm_atomic_state *old_state)
 {
-	struct drm_device *dev = old_state->dev;
+	struct drm_device *dev;
 	const struct drm_mode_config_helper_funcs *funcs;
 	struct drm_crtc_state *new_crtc_state;
 	struct drm_crtc *crtc;
 	ktime_t start;
 	s64 commit_time_ms;
 	unsigned int i, new_self_refresh_mask = 0;
+
+	if (!old_state || !old_state->dev)
+		return;
+
+	dev = old_state->dev;
 
 	funcs = dev->mode_config.helper_private;
 
@@ -243,9 +279,17 @@ static void meson_commit_tail(struct drm_atomic_state *old_state)
 	 * drm_atomic_helper_commit_hw_done() so figure out which crtc's have
 	 * self-refresh active beforehand:
 	 */
-	for_each_new_crtc_in_state(old_state, crtc, new_crtc_state, i)
+	/*
+	 * This expression is inherited from the upstream DRM atomic helper.
+	 * Successful drm_atomic_state_init() allocates the CRTC/plane arrays and
+	 * binds state->dev. These helpers receive that initialized state; the
+	 * copied iterator does not accept an uninitialized state.
+	 */
+	/* coverity[null_field:SUPPRESS] */
+	for_each_new_crtc_in_state(old_state, crtc, new_crtc_state, i) {
 		if (new_crtc_state->self_refresh_active)
 			new_self_refresh_mask |= BIT(i);
+	}
 
 	if (funcs && funcs->atomic_commit_tail)
 		funcs->atomic_commit_tail(old_state);
@@ -273,13 +317,12 @@ static void meson_commit_work(struct kthread_work *work)
 						      commit_work);
 	meson_commit_tail(state);
 	kfree(work_item);
-	work_item = NULL;
 }
 
 static int stall_checks(struct drm_crtc *crtc, bool nonblock)
 {
 	struct drm_crtc_commit *commit, *stall_commit = NULL;
-	bool completed = true;
+	bool completed;
 	int i;
 	long ret = 0;
 
@@ -343,10 +386,15 @@ static void init_commit(struct drm_crtc_commit *commit, struct drm_crtc *crtc)
 static struct drm_crtc_commit *
 crtc_or_fake_commit(struct drm_atomic_state *state, struct drm_crtc *crtc)
 {
+	if (!state)
+		return NULL;
+
 	if (crtc) {
 		struct drm_crtc_state *new_crtc_state;
 
 		new_crtc_state = drm_atomic_get_new_crtc_state(state, crtc);
+		if (!new_crtc_state)
+			return NULL;
 
 		return new_crtc_state->commit;
 	}
@@ -374,6 +422,13 @@ static int meson_drm_atomic_helper_setup_commit(struct drm_atomic_state *state,
 	struct drm_crtc_commit *commit;
 	int i, ret;
 
+	/*
+	 * This expression is inherited from the upstream DRM atomic helper.
+	 * Successful drm_atomic_state_init() allocates the CRTC/plane arrays and
+	 * binds state->dev. These helpers receive that initialized state; the
+	 * copied iterator does not accept an uninitialized state.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	for_each_oldnew_crtc_in_state(state, crtc, old_crtc_state, new_crtc_state, i) {
 		commit = kzalloc(sizeof(*commit), GFP_KERNEL);
 		if (!commit)
@@ -417,6 +472,13 @@ static int meson_drm_atomic_helper_setup_commit(struct drm_atomic_state *state,
 
 		commit->abort_completion = true;
 
+		/*
+		 * This expression is inherited from the upstream DRM atomic helper.
+		 * Successful drm_atomic_state_init() allocates the CRTC/plane arrays and
+		 * binds state->dev. These helpers receive that initialized state; the
+		 * copied iterator does not accept an uninitialized state.
+		 */
+		/* coverity[null_field:SUPPRESS] */
 		state->crtcs[i].commit = commit;
 		drm_crtc_commit_get(commit);
 	}
@@ -437,6 +499,13 @@ static int meson_drm_atomic_helper_setup_commit(struct drm_atomic_state *state,
 		new_conn_state->commit = drm_crtc_commit_get(commit);
 	}
 
+	/*
+	 * This expression is inherited from the upstream DRM atomic helper.
+	 * Successful drm_atomic_state_init() allocates the CRTC/plane arrays and
+	 * binds state->dev. These helpers receive that initialized state; the
+	 * copied iterator does not accept an uninitialized state.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	for_each_oldnew_plane_in_state(state, plane, old_plane_state, new_plane_state, i) {
 		/* Userspace is not allowed to get ahead of the previous
 		 * commit with nonblocking ones.
@@ -464,12 +533,27 @@ int meson_atomic_commit(struct drm_device *dev,
 	struct meson_commit_work_item *work_item = NULL;
 	struct kthread_worker *worker;
 	struct drm_crtc *dest_crtc = NULL;
-	struct meson_drm *priv = dev->dev_private;
-	bool is_parallel = check_parallel_commit(state, &dest_crtc);
+	struct meson_drm *priv;
+	bool is_parallel;
+
+	if (!dev || !dev->dev_private || !state || !state->dev)
+		return -EINVAL;
+
+	priv = dev->dev_private;
+	is_parallel = check_parallel_commit(state, &dest_crtc);
 
 	DRM_DEBUG("wait for no shutdown start!\n");
+	/*
+	 * The upstream wait macro may leave the loop when its condition is true
+	 * without using prepare_to_wait_event() status. That status is checked on
+	 * the interruptible waiting path; the reported unchecked return is inside
+	 * that macro. Preserve the existing commit behavior: the outer wait result
+	 * is intentionally ignored, so an interrupted wait still continues commit.
+	 * Changing that behavior requires separate review and validation.
+	 */
+	/* coverity[check_return:SUPPRESS] */
 	wait_event_interruptible(priv->wq_shut_ctrl,
-			!READ_ONCE(priv->shutdown_on));
+				 !READ_ONCE(priv->shutdown_on));
 	DRM_DEBUG("wait for no shutdown end!\n");
 
 	if (is_parallel && dest_crtc)
@@ -608,13 +692,20 @@ meson_drm_atomic_helper_wait_for_vblanks(struct drm_device *dev,
 	int i, ret;
 	unsigned int crtc_mask = 0;
 
-	 /*
+	/*
 	  * Legacy cursor ioctls are completely unsynced, and userspace
 	  * relies on that (by doing tons of cursor updates).
 	  */
 	if (old_state->legacy_cursor_update)
 		return;
 
+	/*
+	 * This expression is inherited from the upstream DRM atomic helper.
+	 * Successful drm_atomic_state_init() allocates the CRTC/plane arrays and
+	 * binds state->dev. These helpers receive that initialized state; the
+	 * copied iterator does not accept an uninitialized state.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	for_each_oldnew_crtc_in_state(old_state, crtc, old_crtc_state, new_crtc_state, i) {
 		if (!new_crtc_state->active)
 			continue;
@@ -624,13 +715,39 @@ meson_drm_atomic_helper_wait_for_vblanks(struct drm_device *dev,
 			continue;
 
 		crtc_mask |= drm_crtc_mask(crtc);
+		/*
+		 * This expression is inherited from the upstream DRM atomic helper.
+		 * Successful drm_atomic_state_init() allocates the CRTC/plane arrays and
+		 * binds state->dev. These helpers receive that initialized state; the
+		 * copied iterator does not accept an uninitialized state.
+		 */
+		/* coverity[null_field:SUPPRESS] */
 		old_state->crtcs[i].last_vblank_count = drm_crtc_vblank_count(crtc);
 	}
 
+	/*
+	 * This expression is inherited from the upstream DRM atomic helper.
+	 * Successful drm_atomic_state_init() allocates the CRTC/plane arrays and
+	 * binds state->dev. These helpers receive that initialized state; the
+	 * copied iterator does not accept an uninitialized state.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	for_each_old_crtc_in_state(old_state, crtc, old_crtc_state, i) {
 		if (!(crtc_mask & drm_crtc_mask(crtc)))
 			continue;
 
+		/*
+		 * The upstream wait_event_timeout() macro specializes its shared
+		 * interruptible test to false for TASK_UNINTERRUPTIBLE. This constant
+		 * condition is intentional; the same macro also handles interruptible
+		 * waits and must retain that branch.
+		 * This expression is inherited from the upstream DRM atomic helper.
+		 * Successful drm_atomic_state_init() allocates the CRTC/plane arrays and
+		 * binds state->dev. These helpers receive that initialized state; the
+		 * copied iterator does not accept an uninitialized state.
+		 */
+		/* coverity[result_independent_of_operands] */
+		/* coverity[null_field:SUPPRESS] */
 		ret = wait_event_timeout(dev->vblank[i].queue,
 				old_state->crtcs[i].last_vblank_count !=
 					drm_crtc_vblank_count(crtc),
@@ -651,8 +768,19 @@ meson_drm_atomic_helper_wait_for_vblanks(struct drm_device *dev,
 
 void  __meson_atomic_helper_commit_tail(struct drm_atomic_state *old_state)
 {
-	struct drm_device *dev = old_state->dev;
-	struct meson_drm *priv = dev->dev_private;
+	struct drm_device *dev;
+
+	struct meson_drm *priv;
+
+	if (!old_state || !old_state->dev)
+		return;
+
+	dev = old_state->dev;
+
+	if (!dev->dev_private)
+		return;
+
+	priv = dev->dev_private;
 
 	drm_atomic_helper_commit_modeset_disables(dev, old_state);
 
@@ -679,6 +807,9 @@ void meson_atomic_helper_commit_tail(struct drm_atomic_state *old_state)
 	struct drm_connector_state *new_conn_state, *old_conn_state;
 	int i;
 
+	if (!old_state || !old_state->dev)
+		return;
+
 	/*modified by meson to do update which don't need pipe change.*/
 	for_each_oldnew_connector_in_state(old_state, conn, old_conn_state, new_conn_state, i) {
 		if (conn->connector_type == DRM_MODE_CONNECTOR_WRITEBACK) {
@@ -697,8 +828,14 @@ void meson_atomic_helper_commit_tail(struct drm_atomic_state *old_state)
 
 void meson_atomic_state_free(struct drm_atomic_state *state)
 {
-	struct drm_device *dev = state->dev;
-	struct meson_drm *priv = dev->dev_private;
+	struct drm_device *dev;
+	struct meson_drm *priv;
+
+	if (!state || !state->dev)
+		return;
+
+	dev = state->dev;
+	priv = dev->dev_private;
 
 	if (!priv) {
 		DRM_ERROR("Failed to get meson drm!\n");

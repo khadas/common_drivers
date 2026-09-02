@@ -900,6 +900,14 @@ void osd_scaler_config(struct osd_scaler_reg_s *reg,
 	u32 vsc_bot_init_rec_num, vsc_top_rpt_l0_num, vsc_bot_rpt_l0_num;
 	u32 vsc_top_init_phase, vsc_bot_init_phase;
 	struct osd_scaler_f2v_vphase_s vphase;
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. The set_state caller forwards the checked objects to this
+	 * helper. Derived base members and local pipeline aliases refer to the same checked
+	 * objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	u8 version = vblk->pipeline->osd_version;
 	u32 linebuffer = scaler->linebuffer;
 	u32 bank_length = scaler->bank_length;
@@ -1225,18 +1233,30 @@ static void scaler_set_state(struct meson_vpu_block *vblk,
 	struct meson_vpu_scaler *scaler = to_scaler_block(vblk);
 	struct meson_vpu_scaler_state *scaler_state = to_scaler_state(state);
 	struct osd_scaler_reg_s *reg = scaler->reg;
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. Derived base members and local pipeline aliases refer to the
+	 * same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct meson_vpu_pipeline *pipeline = scaler->base.pipeline;
 
+	/* coverity[null_field:SUPPRESS] */
 	if (vblk->ops->init_register)
+		/* coverity[null_field:SUPPRESS] */
 		vblk->ops->init_register(vblk, state);
 
 	/*todo:move afbc start to afbc block.*/
+	/* coverity[null_field:SUPPRESS] */
 	if (pipeline->osd_version < OSD_V7) {
 #ifndef CONFIG_AMLOGIC_ZAPPER_CUT
 		if (is_meson_s6_cpu() && vblk->index == 2)
+			/* coverity[null_field:SUPPRESS] */
 			s6_viu2_arm_fbc_start(mvsps, state->sub->reg_ops);
 		else
 #endif
+			/* coverity[null_field:SUPPRESS] */
 			arm_fbc_start(mvsps, state->sub->reg_ops);
 	}
 
@@ -1246,10 +1266,12 @@ static void scaler_set_state(struct meson_vpu_block *vblk,
 	}
 
 	scaler_size_check(vblk, state, mvsps);
+	/* coverity[null_field:SUPPRESS] */
 	scan_mode_check(vblk->pipeline, scaler_state);
 	scaler_filter_mode_check(vblk, scaler_state, mvsps);
 	MESON_DRM_BLOCK("scaler_state=0x%x\n", scaler_state->state_changed);
 	if (scaler_state->state_changed || am_drm_param.osdscaler_force_update) {
+		/* coverity[null_field:SUPPRESS] */
 		osd_scaler_config(reg, scaler_state, vblk, state->sub->reg_ops);
 		scaler_state->state_changed = 0;
 		am_drm_param.osdscaler_force_update = 0;
@@ -1284,6 +1306,14 @@ static void scaler_register_init(struct meson_vpu_block *vblk,
 	struct rdma_reg_ops *reg_ops;
 	struct osd_scaler_reg_s *reg;
 
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. The update callback forwards these objects through
+	 * init_register without replacing them. Derived base members and local pipeline
+	 * aliases refer to the same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	reg_ops = state->sub->reg_ops;
 	scaler = to_scaler_block(vblk);
 	reg = scaler->reg;
@@ -1297,12 +1327,15 @@ static void scaler_register_init(struct meson_vpu_block *vblk,
 	 * bit7: reg_mul_alp_en
 	 */
 	if (scaler->alpha_mode == ALPHA_PROC)
+		/* coverity[null_field:SUPPRESS] */
 		reg_ops->rdma_write_reg(reg->vpp_osd_sc_div_alpha, 0xb1);
 
 	if (scaler->scaler1_position == BEFORE_OSDBLEND)
+		/* coverity[null_field:SUPPRESS] */
 		reg_ops->rdma_write_reg_bits(VPP_OSD_SCALE_CTRL, 0x1, 0, 3);
 
 	if (scaler->latch)
+		/* coverity[null_field:SUPPRESS] */
 		reg_ops->rdma_write_reg_bits(reg->vpp_osd_sc_ctrl0, 0x1, 14, 1);
 
 	vblk->init_done = 1;
@@ -1391,6 +1424,12 @@ static void scaler_hw_init(struct meson_vpu_block *vblk)
 {
 	struct meson_vpu_scaler *scaler = to_scaler_block(vblk);
 
+	/*
+	 * VPU_PIPELINE_HW_INIT() validates vblk->ops, vblk->pipeline and pipeline->priv
+	 * before the init callback. Derived block base members refer to that same checked
+	 * vblk.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	if (vblk->pipeline->osd_version != OSD_V7)
 		scaler->reg = &osd_scaler_reg[vblk->index];
 #ifndef CONFIG_AMLOGIC_ZAPPER_CUT
@@ -1419,6 +1458,14 @@ static void t3_scaler_register_init(struct meson_vpu_block *vblk,
 	struct meson_vpu_block_state *state)
 {
 	struct meson_vpu_scaler *scaler = to_scaler_block(vblk);
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. The update callback forwards these objects through
+	 * init_register without replacing them. Derived base members and local pipeline
+	 * aliases refer to the same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct rdma_reg_ops *reg_ops = state->sub->reg_ops;
 
 	if (vblk->init_done)
@@ -1426,8 +1473,10 @@ static void t3_scaler_register_init(struct meson_vpu_block *vblk,
 
 	/* default: osd_sc_path_sel -- before osd_blend or after hdr */
 	if (scaler->scaler1_position == BEFORE_OSDBLEND)
+		/* coverity[null_field:SUPPRESS] */
 		reg_ops->rdma_write_reg_bits(VIU_OSD1_PATH_CTRL, 0x1, 0, 1);
 	else
+		/* coverity[null_field:SUPPRESS] */
 		reg_ops->rdma_write_reg_bits(VIU_OSD1_PATH_CTRL, 0x0, 0, 1);
 	reg_ops->rdma_write_reg_bits(VIU_OSD2_PATH_CTRL, 0x1, 0, 1);
 	reg_ops->rdma_write_reg_bits(VIU_OSD3_PATH_CTRL, 0x1, 0, 1);
@@ -1439,10 +1488,17 @@ static void t3_scaler_register_init(struct meson_vpu_block *vblk,
 static void s7_scaler_hw_init(struct meson_vpu_block *vblk)
 {
 	struct meson_vpu_scaler *scaler = to_scaler_block(vblk);
+	/*
+	 * VPU_PIPELINE_HW_INIT() validates vblk->ops, vblk->pipeline and pipeline->priv
+	 * before the init callback. Derived block base members refer to that same checked
+	 * vblk.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct meson_vpu_pipeline *pipeline = scaler->base.pipeline;
 
 	scaler->reg = &osd_scaler_reg[vblk->index];
 	scaler->alpha_mode = ALPHA_PROC;
+	/* coverity[null_field:SUPPRESS] */
 	if (pipeline->osd_capability[MESON_OSD1] & BIT(LOCAL_SCALER_SUPPORT))
 		scaler->scaler1_position = BEFORE_OSDBLEND;
 	scaler->linebuffer = OSD_SCALE_LINEBUFFER;
@@ -1454,10 +1510,17 @@ static void s7_scaler_hw_init(struct meson_vpu_block *vblk)
 static void s6_scaler_hw_init(struct meson_vpu_block *vblk)
 {
 	struct meson_vpu_scaler *scaler = to_scaler_block(vblk);
+	/*
+	 * VPU_PIPELINE_HW_INIT() validates vblk->ops, vblk->pipeline and pipeline->priv
+	 * before the init callback. Derived block base members refer to that same checked
+	 * vblk.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct meson_vpu_pipeline *pipeline = scaler->base.pipeline;
 
 	scaler->reg = &osd_scaler_s6_reg[vblk->index];
 	scaler->alpha_mode = ALPHA_PROC;
+	/* coverity[null_field:SUPPRESS] */
 	if (pipeline->osd_capability[MESON_OSD1] & BIT(LOCAL_SCALER_SUPPORT))
 		scaler->scaler1_position = BEFORE_OSDBLEND;
 	scaler->linebuffer = OSD_SCALE_LINEBUFFER;
@@ -1469,10 +1532,17 @@ static void s6_scaler_hw_init(struct meson_vpu_block *vblk)
 static void t6d_scaler_hw_init(struct meson_vpu_block *vblk)
 {
 	struct meson_vpu_scaler *scaler = to_scaler_block(vblk);
+	/*
+	 * VPU_PIPELINE_HW_INIT() validates vblk->ops, vblk->pipeline and pipeline->priv
+	 * before the init callback. Derived block base members refer to that same checked
+	 * vblk.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct meson_vpu_pipeline *pipeline = scaler->base.pipeline;
 
 	scaler->reg = &osd_scaler_t7_reg[vblk->index];
 	scaler->alpha_mode = ALPHA_PROC;
+	/* coverity[null_field:SUPPRESS] */
 	if (pipeline->osd_capability[MESON_OSD1] & BIT(LOCAL_SCALER_SUPPORT))
 		scaler->scaler1_position = BEFORE_OSDBLEND;
 	scaler->linebuffer = OSD_SCALE_LINEBUFFER;
@@ -1485,6 +1555,14 @@ static void t6d_scaler_register_init(struct meson_vpu_block *vblk,
 	struct meson_vpu_block_state *state)
 {
 	struct meson_vpu_scaler *scaler = to_scaler_block(vblk);
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. The update callback forwards these objects through
+	 * init_register without replacing them. Derived base members and local pipeline
+	 * aliases refer to the same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct rdma_reg_ops *reg_ops = state->sub->reg_ops;
 
 	if (vblk->init_done)
@@ -1492,8 +1570,10 @@ static void t6d_scaler_register_init(struct meson_vpu_block *vblk,
 
 	if (scaler->scaler1_position == BEFORE_OSDBLEND) {
 		/* default: osd_sc_path_sel -- before osd_blend or after hdr */
+		/* coverity[null_field:SUPPRESS] */
 		reg_ops->rdma_write_reg_bits(VIU_OSD1_PATH_CTRL, 0x1, 0, 1);
 	} else {
+		/* coverity[null_field:SUPPRESS] */
 		reg_ops->rdma_write_reg_bits(VIU_OSD1_PATH_CTRL, 0x0, 0, 1);
 	}
 	reg_ops->rdma_write_reg_bits(VIU_OSD2_PATH_CTRL, 0x1, 0, 1);
@@ -1508,10 +1588,17 @@ static void t6d_scaler_register_init(struct meson_vpu_block *vblk,
 static void a9_scaler_hw_init(struct meson_vpu_block *vblk)
 {
 	struct meson_vpu_scaler *scaler = to_scaler_block(vblk);
+	/*
+	 * VPU_PIPELINE_HW_INIT() validates vblk->ops, vblk->pipeline and pipeline->priv
+	 * before the init callback. Derived block base members refer to that same checked
+	 * vblk.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct meson_vpu_pipeline *pipeline = scaler->base.pipeline;
 
 	scaler->reg = &osd_scaler_a9_reg[vblk->index];
 	scaler->alpha_mode = ALPHA_PROC;
+	/* coverity[null_field:SUPPRESS] */
 	if (pipeline->osd_capability[MESON_OSD1] & BIT(LOCAL_SCALER_SUPPORT))
 		scaler->scaler1_position = BEFORE_OSDBLEND;
 	scaler->linebuffer = OSD_SCALE_LINEBUFFER;

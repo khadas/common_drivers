@@ -343,6 +343,9 @@ void am_meson_drm_put_logo_fb(struct drm_device *dev,
 	struct meson_drm *private;
 
 	private = dev->dev_private;
+	if (!private || !private->pipeline)
+		return;
+
 	sub_pipe = private->pipeline->subs[index];
 	if (sub_pipe->logo_fb && !uboot_mode_init) {
 		DRM_INFO("%s, logo_fb[id:%d,ref:%d]\n", __func__,
@@ -367,7 +370,8 @@ static int am_meson_logo_info_update(struct meson_drm *priv)
 	if (!logo[VPP0].bpp)
 		logo[VPP0].bpp = 16;
 	if (!logo[VPP0].outputmode_t) {
-		strcpy(logo[VPP0].outputmode, "1080p60hz");
+		strscpy(logo[VPP0].outputmode, "1080p60hz",
+			sizeof(logo[VPP0].outputmode));
 	} else {
 		strncpy(logo[VPP0].outputmode, logo[VPP0].outputmode_t, VMODE_NAME_LEN_MAX);
 		logo[VPP0].outputmode[VMODE_NAME_LEN_MAX - 1] = '\0';
@@ -381,8 +385,14 @@ static int am_meson_logo_init_fb(struct drm_device *dev,
 		struct drm_framebuffer *fb, int idx)
 {
 	struct am_meson_fb *meson_fb;
-	struct am_meson_logo *slogo = &logo[idx];
-	struct meson_drm *priv = dev->dev_private;
+	struct am_meson_logo *slogo;
+	struct meson_drm *priv;
+
+	if (!dev || !dev->dev_private || !fb)
+		return -EINVAL;
+
+	slogo = &logo[idx];
+	priv = dev->dev_private;
 
 	memcpy(slogo, &logo[VPP0], sizeof(struct am_meson_logo));
 	if (idx == VPP0) {
@@ -438,7 +448,17 @@ static int am_meson_update_output_state(struct drm_atomic_state *state,
 	struct drm_connector_state *new_conn_state;
 	int ret, i;
 
+	if (!state || !state->dev)
+		return -EINVAL;
+
 	/* First disable all connectors on the target crtc. */
+	/*
+	 * This expression is inherited from upstream update_output_state(). The
+	 * modeset caller supplies the target CRTC and its connector array.
+	 * Successful drm_atomic_state_init() allocates the arrays and binds the
+	 * device used by the state iterators.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	ret = drm_atomic_add_affected_connectors(state, set->crtc);
 	if (ret)
 		return ret;
@@ -457,6 +477,13 @@ static int am_meson_update_output_state(struct drm_atomic_state *state,
 
 	/* Then set all connectors from set->connectors on the target crtc */
 	for (i = 0; i < set->num_connectors; i++) {
+		/*
+		 * This expression is inherited from upstream update_output_state(). The
+		 * modeset caller supplies the target CRTC and its connector array.
+		 * Successful drm_atomic_state_init() allocates the arrays and binds the
+		 * device used by the state iterators.
+		 */
+		/* coverity[null_field:SUPPRESS] */
 		new_conn_state =
 			drm_atomic_get_connector_state(state,
 						       set->connectors[i]);
@@ -469,6 +496,13 @@ static int am_meson_update_output_state(struct drm_atomic_state *state,
 			return ret;
 	}
 
+	/*
+	 * This expression is inherited from upstream update_output_state(). The
+	 * modeset caller supplies the target CRTC and its connector array.
+	 * Successful drm_atomic_state_init() allocates the arrays and binds the
+	 * device used by the state iterators.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	for_each_new_crtc_in_state(state, crtc, new_crtc_state, i) {
 		/* Don't update ->enable for the CRTC in the set_config request,
 		 * since a mismatch would indicate a bug in the upper layers.
@@ -495,10 +529,18 @@ static int _am_meson_occupy_plane_config(struct drm_atomic_state *state,
 					struct drm_mode_set *set)
 {
 	struct drm_crtc *crtc = set->crtc;
-	struct meson_drm *private = crtc->dev->dev_private;
-	struct am_osd_plane *osd_plane;
+	struct meson_drm *private;
+	struct am_osd_plane *osd_plane = NULL;
 	struct drm_plane_state *plane_state;
-	int i, hdisplay, vdisplay, ret;
+	int i, hdisplay = 0, vdisplay = 0, ret;
+
+	if (!crtc || !crtc->dev)
+		return -EINVAL;
+
+	private = crtc->dev->dev_private;
+
+	if (!private)
+		return -EINVAL;
 
 	for (i = 0; i < MESON_MAX_OSD; i++) {
 		osd_plane = private->osd_planes[i];
@@ -517,6 +559,12 @@ static int _am_meson_occupy_plane_config(struct drm_atomic_state *state,
 	if (ret != 0)
 		return ret;
 
+	/*
+	 * am_meson_drm_set_config() skips this helper when set->mode is NULL. It
+	 * calls this path only after accepting an enabled CRTC mode; the same mode
+	 * remains alive throughout the atomic request.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	drm_mode_get_hv_timing(set->mode, &hdisplay, &vdisplay);
 	drm_atomic_set_fb_for_plane(plane_state, set->fb);
 	plane_state->crtc_x = 0;
@@ -539,12 +587,20 @@ static int am_meson_drm_set_config(struct drm_mode_set *set,
 	struct drm_crtc_state *crtc_state;
 	struct drm_plane_state *plane_state;
 	struct drm_crtc *crtc = set->crtc;
-	struct meson_drm *private = crtc->dev->dev_private;
+	struct meson_drm *private;
 	struct am_meson_crtc_state *meson_crtc_state;
 	struct am_osd_plane *osd_plane;
 	struct am_meson_fb *meson_fb = NULL;
-	int hdisplay, vdisplay, ret;
+	int hdisplay = 0, vdisplay = 0, ret;
 	unsigned int zpos = OSD_PLANE_BEGIN_ZORDER;
+
+	if (!crtc || !crtc->dev)
+		return -EINVAL;
+
+	private = crtc->dev->dev_private;
+
+	if (!private)
+		return -EINVAL;
 
 	crtc_state = drm_atomic_get_crtc_state(state, crtc);
 	if (IS_ERR(crtc_state))
@@ -553,6 +609,9 @@ static int am_meson_drm_set_config(struct drm_mode_set *set,
 	meson_crtc_state = to_am_meson_crtc_state(crtc_state);
 	if (set->fb) {
 		meson_fb = to_am_meson_fb(set->fb);
+		if (!meson_fb || !meson_fb->logo)
+			return -EINVAL;
+
 		/*logo init without waiting for VBlank.*/
 		meson_crtc_state->nonblock_by_vblank = true;
 		if (meson_fb->logo->vpp_index == VPP0) {
@@ -676,12 +735,18 @@ static void am_meson_load_logo(struct drm_device *dev,
 	struct drm_display_mode *mode;
 	struct drm_connector **connector_set;
 	struct drm_connector *connector;
-	struct meson_drm *private = dev->dev_private;
+	struct meson_drm *private;
 	struct am_meson_fb *meson_fb;
 	char *connector_type = NULL;
 	u32 found, num_modes;
 	int ret = 0;
-	int idx = sub_pipe->index;
+	int idx;
+
+	if (!dev || !dev->dev_private || !fb || !state || !sub_pipe)
+		return;
+
+	private = dev->dev_private;
+	idx = sub_pipe->index;
 
 	DRM_DEBUG("idx[%d]\n", idx);
 
@@ -725,6 +790,9 @@ static void am_meson_load_logo(struct drm_device *dev,
 	}
 
 	meson_fb = to_am_meson_fb(fb);
+	if (!meson_fb || !meson_fb->logo)
+		return;
+
 	/*init all connector and found matched uboot mode.*/
 	found = 0;
 
@@ -772,8 +840,6 @@ static void am_meson_load_logo(struct drm_device *dev,
 			return;
 		}
 	} else {
-		connector = NULL;
-		mode = NULL;
 		sub_pipe->logo_fb = meson_fb;
 		return;
 	}
@@ -878,15 +944,20 @@ void am_meson_logo_cma_mem_reset_zero(struct am_meson_logo *logo)
 	void *vir_addr;
 	bool bflg = false;
 
-	if (logo->logo_page) {
-		logo_addr = page_to_phys(logo->logo_page);
-		vir_addr = am_meson_drm_vmap(logo_addr,
-			logo->size, &bflg);
-		memset(vir_addr, 0, logo->size);
-		logo->alloc_flag = 1;
-	} else {
+	if (!logo || !logo->logo_page || !logo->size) {
 		DRM_ERROR("reallocate logo cma buffer failed\n");
+		return;
 	}
+
+	logo_addr = page_to_phys(logo->logo_page);
+	vir_addr = am_meson_drm_vmap(logo_addr, logo->size, &bflg);
+	if (!vir_addr) {
+		DRM_ERROR("map logo cma buffer failed\n");
+		return;
+	}
+
+	memset(vir_addr, 0, logo->size);
+	logo->alloc_flag = 1;
 }
 
 void am_meson_logo_init(struct drm_device *dev)
@@ -895,8 +966,9 @@ void am_meson_logo_init(struct drm_device *dev)
 	struct drm_framebuffer *fb;
 	struct meson_drm *private = dev->dev_private;
 	struct meson_vpu_sub_pipeline *sub_pipe;
-	struct platform_device *pdev = to_platform_device(private->dev);
+	struct platform_device *pdev;
 	struct drm_atomic_state *state;
+
 #ifdef CONFIG_CMA
 	struct device_node *np, *mem_node;
 #endif
@@ -904,6 +976,11 @@ void am_meson_logo_init(struct drm_device *dev)
 	int i, ret;
 	const char *compatible;
 	const int *reusable;
+
+	if (!private || !private->pipeline)
+		return;
+
+	pdev = to_platform_device(private->dev);
 
 	DRM_DEBUG("in[%d]\n", __LINE__);
 
@@ -913,7 +990,7 @@ void am_meson_logo_init(struct drm_device *dev)
 	compatible = of_get_property(mem_node, "compatible", NULL);
 	reusable = of_get_property(mem_node, "reusable", NULL);
 
-	if (!strcmp(compatible, "shared-dma-pool") && reusable)
+	if (compatible && !strcmp(compatible, "shared-dma-pool") && reusable)
 		is_cma = true;
 	else
 		is_cma = false;
@@ -1053,4 +1130,3 @@ static int __init gem_mem_setup(struct reserved_mem *rmem)
 }
 
 RESERVEDMEM_OF_DECLARE(gem, "amlogic, gem_memory", gem_mem_setup);
-

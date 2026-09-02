@@ -123,6 +123,12 @@ int am_cvbs_tx_get_modes(struct drm_connector *connector)
 
 	count = 0;
 	for (i = 0; i < ARRAY_SIZE(cvbs_mode); i++) {
+		/*
+		 * drm_connector_init() binds connector->dev. Only successfully initialized
+		 * connectors reach this driver callback, and DRM keeps that device
+		 * association until connector cleanup.
+		 */
+		/* coverity[null_field:SUPPRESS] */
 		mode = drm_mode_duplicate(connector->dev, &cvbs_mode[i]);
 		if (!mode) {
 			DRM_INFO("[%s:%d]duplicate failed\n", __func__,
@@ -164,17 +170,23 @@ static struct drm_encoder *am_cvbs_connector_best_encoder
 int am_cvbs_tx_atomic_check(struct drm_connector *connector,
 	struct drm_atomic_state *state)
 {
+	struct drm_connector_state *new_conn_state;
 	struct drm_crtc_state *new_crtc_state = NULL;
 	struct am_cvbs_connector_state *cvbs_state = NULL;
 
-	cvbs_state = to_am_cvbs_connector_state
-		(drm_atomic_get_new_connector_state(state, connector));
+	new_conn_state = drm_atomic_get_new_connector_state(state, connector);
+	if (!new_conn_state)
+		return -EINVAL;
+
+	cvbs_state = to_am_cvbs_connector_state(new_conn_state);
 
 	if (cvbs_state->base.crtc)
 		new_crtc_state = drm_atomic_get_new_crtc_state(state,
 			cvbs_state->base.crtc);
 	else
 		return 0;
+	if (!new_crtc_state)
+		return -EINVAL;
 
 	/*force set mode.*/
 	if (cvbs_state->update)
@@ -301,10 +313,18 @@ void am_cvbs_encoder_mode_set(struct drm_encoder *encoder,
 void am_cvbs_encoder_enable(struct drm_encoder *encoder,
 	struct drm_atomic_state *state)
 {
-	struct am_meson_crtc_state *meson_crtc_state = to_am_meson_crtc_state(encoder->crtc->state);
-	struct am_meson_crtc *amcrtc = to_am_meson_crtc(encoder->crtc);
-	struct drm_display_mode *mode = &encoder->crtc->state->adjusted_mode;
-	enum vmode_e vmode = meson_crtc_state->vmode;
+	struct am_meson_crtc_state *meson_crtc_state;
+	struct am_meson_crtc *amcrtc;
+	struct drm_display_mode *mode;
+	enum vmode_e vmode;
+
+	if (!encoder || !encoder->crtc || !encoder->crtc->state)
+		return;
+
+	meson_crtc_state = to_am_meson_crtc_state(encoder->crtc->state);
+	amcrtc = to_am_meson_crtc(encoder->crtc);
+	mode = &encoder->crtc->state->adjusted_mode;
+	vmode = meson_crtc_state->vmode;
 
 	if ((vmode & VMODE_MODE_BIT_MASK) != VMODE_CVBS)
 		return;
@@ -353,11 +373,16 @@ static void meson_cvbs_init_update_property(struct drm_device *drm_dev,
 int meson_cvbs_dev_bind(struct drm_device *drm,
 	int type, struct meson_connector_dev *intf)
 {
-	struct meson_drm *priv = drm->dev_private;
+	struct meson_drm *priv;
 	struct drm_encoder *encoder;
 	struct drm_connector *connector;
 	struct am_drm_cvbs_s *am_drm_cvbs;
 	int ret = 0;
+
+	if (!drm || !drm->dev_private)
+		return -EINVAL;
+
+	priv = drm->dev_private;
 
 	DRM_DEBUG("in[%d]\n", __LINE__);
 
@@ -409,6 +434,7 @@ int meson_cvbs_dev_bind(struct drm_device *drm,
 
 cvbs_err:
 	kfree(am_drm_cvbs);
+	intf->conn = NULL;
 
 	return ret;
 }
@@ -416,10 +442,28 @@ cvbs_err:
 int meson_cvbs_dev_unbind(struct drm_device *drm,
 	int type, struct meson_connector_dev *intf)
 {
-	struct drm_connector *connector = intf->conn;
-	struct am_drm_cvbs_s *am_drm_cvbs = connector_to_am_drm_cvbs(connector);
+	struct drm_connector *connector;
+	struct am_drm_cvbs_s *am_drm_cvbs;
 
+	if (!intf || !intf->conn)
+		return -EINVAL;
+
+	connector = intf->conn;
+	am_drm_cvbs = connector_to_am_drm_cvbs(connector);
+
+	/*
+	 * Successful bind installs this connector and encoder with their fixed local
+	 * funcs tables, both containing destroy callbacks. Unbind runs before encoder
+	 * cleanup; connector cleanup does not replace the encoder funcs table.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	connector->funcs->destroy(&am_drm_cvbs->base.connector);
+	/*
+	 * Successful bind installs this connector and encoder with their fixed local
+	 * funcs tables, both containing destroy callbacks. Unbind runs before encoder
+	 * cleanup; connector cleanup does not replace the encoder funcs table.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	am_drm_cvbs->encoder.funcs->destroy(&am_drm_cvbs->encoder);
 	kfree(am_drm_cvbs);
 	return 0;

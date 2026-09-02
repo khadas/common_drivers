@@ -94,6 +94,12 @@ int meson_dummy_get_modes(struct drm_connector *connector)
 	}
 #endif
 
+	/*
+	 * drm_connector_init() binds connector->dev. Only successfully initialized
+	 * connectors reach this driver callback, and DRM keeps that device
+	 * association until connector cleanup.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	mode = drm_mode_duplicate(connector->dev, &dummy_mode);
 	if (!mode) {
 		DRM_INFO("[%s:%d]dup dummy mode failed.\n", __func__,
@@ -196,11 +202,18 @@ static const struct drm_connector_funcs meson_dummy_funcs = {
 static void meson_dummy_encoder_atomic_enable(struct drm_encoder *encoder,
 	struct drm_atomic_state *state)
 {
-	struct am_meson_crtc_state *meson_crtc_state =
-				to_am_meson_crtc_state(encoder->crtc->state);
-	struct am_meson_crtc *amcrtc = to_am_meson_crtc(encoder->crtc);
-	struct drm_display_mode *mode = &encoder->crtc->mode;
-	enum vmode_e vmode = meson_crtc_state->vmode;
+	struct am_meson_crtc_state *meson_crtc_state;
+	struct am_meson_crtc *amcrtc;
+	struct drm_display_mode *mode;
+	enum vmode_e vmode;
+
+	if (!encoder || !encoder->crtc || !encoder->crtc->state)
+		return;
+
+	meson_crtc_state = to_am_meson_crtc_state(encoder->crtc->state);
+	amcrtc = to_am_meson_crtc(encoder->crtc);
+	mode = &encoder->crtc->mode;
+	vmode = meson_crtc_state->vmode;
 
 	if (vmode != VMODE_DUMMY_ENCP &&
 	    vmode != VMODE_DUMMY_ENCI &&
@@ -251,7 +264,8 @@ static const struct drm_encoder_funcs meson_dummy_encoder_funcs = {
 int meson_dummy_dev_bind(struct drm_device *drm,
 	int type, struct meson_connector_dev *intf)
 {
-	struct meson_drm *priv = drm->dev_private;
+	struct meson_drm *priv;
+
 	struct drm_connector *connector = NULL;
 	struct drm_encoder *encoder = NULL;
 	struct meson_dummy *am_dummy = NULL;
@@ -259,6 +273,14 @@ int meson_dummy_dev_bind(struct drm_device *drm,
 	char *encoder_name = NULL;
 	u32 i;
 	int ret = 0;
+
+	if (!drm || !drm->dev_private)
+		return -EINVAL;
+
+	priv = drm->dev_private;
+
+	if (!priv || !priv->pipeline)
+		return -EINVAL;
 
 	DRM_INFO("[%s]-[%d] called\n", __func__, __LINE__);
 
@@ -334,6 +356,7 @@ int meson_dummy_dev_bind(struct drm_device *drm,
 
 free_resource:
 	kfree(am_dummy);
+	intf->conn = NULL;
 
 	DRM_DEBUG("%d Exit\n", ret);
 	return ret;

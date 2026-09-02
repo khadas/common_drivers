@@ -48,6 +48,9 @@ static struct meson_vpu_block *neighbor(struct meson_vpu_block_state *mvbs,
 		if (!mvbl->link)
 			continue;
 		next_state = meson_vpu_block_get_state(mvbl->link, state);
+		if (IS_ERR_OR_NULL(next_state))
+			continue;
+
 		if (next_state->in_stack) {
 			MESON_DRM_TRAVERSE("%s already in stack.\n", mvbl->link->name);
 			continue;
@@ -121,10 +124,18 @@ static void pipeline_dfs(int osd_index, struct meson_vpu_sub_pipeline_state *mvp
 			MESON_DRM_TRAVERSE("##################\n");
 			prev = stack_pop(mvs);
 			prev_state = meson_vpu_block_get_state(prev, state);
+			if (IS_ERR_OR_NULL(prev_state))
+				continue;
+
 			prev_state->in_stack = 0;
 		} else {
 			curr = mvs->stack[mvs->top - 1];
 			curr_state = meson_vpu_block_get_state(curr, state);
+			if (IS_ERR_OR_NULL(curr_state)) {
+				stack_pop(mvs);
+				continue;
+			}
+
 			next = neighbor(curr_state, &index, state);
 
 			if (next) {
@@ -133,6 +144,9 @@ static void pipeline_dfs(int osd_index, struct meson_vpu_sub_pipeline_state *mvp
 				curr_state->outputs[index].edges_visited = 1;
 				next_state =
 					meson_vpu_block_get_state(next, state);
+				if (IS_ERR_OR_NULL(next_state))
+					continue;
+
 				stack_push(mvs, next);
 				next_state->in_stack = 1;
 			} else {
@@ -214,8 +228,19 @@ void vpu_pipeline_scaler_scope_size_calc(u8 index, u8 osd_index,
 	u32 ratio_w_num, ratio_w_den;
 	u32 ratio_h_num, ratio_h_den;
 	struct meson_vpu_scaler_param *scaler_param, *scaler_param_1;
-	struct meson_drm *private = mvps->pipeline->priv;
-	struct meson_vpu_data *vpu_data = private->vpu_data;
+	struct meson_drm *private;
+
+	struct meson_vpu_data *vpu_data;
+
+	if (!mvps || !mvps->pipeline || !mvps->pipeline->priv)
+		return;
+
+	private = mvps->pipeline->priv;
+
+	if (!private || !private->vpu_data)
+		return;
+
+	vpu_data = private->vpu_data;
 
 	i = index;
 	if (mvps->scaler_cnt[i] == 0) {
@@ -526,6 +551,9 @@ int vpu_pipeline_scaler_check(int *combination, int num_planes,
 	struct meson_vpu_scaler_param *scaler_param, *scaler_param_1;
 	bool have_blend;
 
+	if (!mvps || !mvps->pipeline)
+		return -EINVAL;
+
 	ret = 0;
 	/*clean up scaler and scope size before check & calc*/
 	memset(mvps->scaler_param, 0,
@@ -625,6 +653,9 @@ int vpu_pipeline_check_block(int *combination, int num_planes,
 	struct meson_vpu_block *osdblend;
 	struct meson_vpu_block_state *mvbs;
 
+	if (!state || !mvps || !mvps->pipeline || !mvps->pipeline->osdblend[0])
+		return -EINVAL;
+
 	osdblend = &mvps->pipeline->osdblend[0]->base;
 	ret = vpu_pipeline_scaler_check(combination, num_planes, mvps);
 	if (ret) {
@@ -688,7 +719,14 @@ int vpu_pipeline_check_block(int *combination, int num_planes,
 			}
 
 			if (block->ops && block->ops->check_state) {
+				if (!block->pipeline || !block->pipeline->priv)
+					return -EINVAL;
+
 				mvbs = meson_vpu_block_get_state(block, state);
+				if (IS_ERR(mvbs))
+					return PTR_ERR(mvbs);
+				if (!mvbs)
+					return -EINVAL;
 				ret = block->ops->check_state(block,
 						mvbs, mvps);
 
@@ -718,6 +756,9 @@ int s5_check_pipeline_path(int *combination, int num_planes,
 	struct meson_vpu_block *block;
 	bool have_blend, have_slice2ppc = 0;
 
+	if (!state || !mvps || !mvps->pipeline)
+		return -EINVAL;
+
 	more_4k = mvps->more_4k;
 	more_60 = mvps->more_60;
 
@@ -741,7 +782,14 @@ int s5_check_pipeline_path(int *combination, int num_planes,
 				have_slice2ppc = 1;
 
 			if (block->ops && block->ops->check_state) {
+				if (!block->pipeline || !block->pipeline->priv)
+					return -EINVAL;
+
 				mvbs = meson_vpu_block_get_state(block, state);
+				if (IS_ERR(mvbs))
+					return PTR_ERR(mvbs);
+				if (!mvbs)
+					return -EINVAL;
 				ret = block->ops->check_state(block, mvbs,
 							      mvps);
 
@@ -788,9 +836,19 @@ int video_pipeline_check_block(struct meson_video_sub_pipeline_state *mvps,
 
 	MESON_DRM_TRAVERSE("mvps (%p), atomic-state(%p)\n", mvps, state);
 
+	if (!state || !mvps || !mvps->pipe || !mvv)
+		return -EINVAL;
+
 	block = &mvv->base;
 	if (block->ops && block->ops->check_video_state) {
+		if (!block->obj.state || !block->pipeline || !block->pipeline->priv)
+			return -EINVAL;
+
 		mvbs = meson_vpu_block_get_state(block, state);
+		if (IS_ERR(mvbs))
+			return PTR_ERR(mvbs);
+		if (!mvbs)
+			return -EINVAL;
 		ret = block->ops->check_video_state(block,
 				mvbs, mvps);
 
@@ -811,8 +869,13 @@ void vpu_pipeline_gfcd_odd_size_calculate(int index, int sc_idx,
 	struct meson_vpu_osd_layer_info *plane_info;
 	struct meson_vpu_block *block;
 	struct meson_vpu_scaler_param *scaler_param;
-	struct meson_drm *private = mvps->pipeline->priv;
+	struct meson_drm *private;
 	int i;
+
+	if (!mvps || !mvps->pipeline || !mvps->pipeline->priv)
+		return;
+
+	private = mvps->pipeline->priv;
 
 	plane_info = &mvps->plane_info[index];
 	if (!((private->of_conf.gfcd_mask & BIT(GFCD_ODD_SIZE)) &&
@@ -868,6 +931,9 @@ void vpu_pipeline_enable_block(int *combination, int num_planes,
 	struct meson_vpu_block_state *mvbs;
 	bool osdblend_set = false;
 
+	if (!mvps || !mvps->pipeline)
+		return;
+
 	for (i = 0; i < MESON_MAX_OSDS; i++) {
 		if (!(mvps->plane_info[i].enable &&
 			mvps->index == mvps->plane_info[i].crtc_index))
@@ -892,8 +958,11 @@ void vpu_pipeline_enable_block(int *combination, int num_planes,
 				break;
 
 			mvbs = meson_vpu_block_get_state(block, mvps->obj.state);
+			if (IS_ERR_OR_NULL(mvbs))
+				continue;
+
 			mvbs->sub = mvps->pipeline->subs[crtc_index];
-			mvps->enable_blocks |= BIT(block->id);
+			mvps->enable_blocks |= BIT_ULL(block->id);
 
 			if (block->type == MESON_BLK_OSDBLEND)
 				has_blend = j;
@@ -1164,6 +1233,9 @@ void vpu_pipeline_clean_block(int *combination, int num_planes,
 				break;
 			if (block->ops && block->ops->check_state) {
 				mvbs = meson_vpu_block_get_state(block, state);
+				if (IS_ERR_OR_NULL(mvbs))
+					continue;
+
 				mvbs->checked = 0;
 			}
 		}
@@ -1188,16 +1260,25 @@ int combine_layer_path(int *path_num_array, int num_planes,
 	bool is_continue = false;
 	/*comb of osd path index or each osd.*/
 	int combination[MESON_MAX_OSDS] = {0};
-	struct meson_vpu_pipeline_ops *ops = mvps->pipeline->ops;
+	struct meson_vpu_pipeline_ops *ops;
+
+	if (!path_num_array || !mvps || !mvps->pipeline ||
+	    num_planes < 0 || num_planes > MESON_MAX_OSDS)
+		return -EINVAL;
+	ops = mvps->pipeline->ops;
+	if (!ops || !ops->check_pipeline_path)
+		return -EINVAL;
 
 	i = 0;
-	ret = -1;
 
 	for (index = MESON_MAX_OSDS - 1; index >= 0; index--) {
 		if (mvps->plane_info[index].enable &&
 			mvps->index == mvps->plane_info[index].crtc_index)
 			break;
 	}
+
+	if (index < 0)
+		return -EINVAL;
 
 	do {
 		MESON_DRM_TRAVERSE("Comb check [%d-%d-%d-%d-%d]\n",
@@ -1286,8 +1367,12 @@ int vpu_pipeline_traverse(struct meson_vpu_sub_pipeline_state *mvps,
 	int num_planes;
 	struct meson_vpu_block *start, *end;
 	int path[MESON_MAX_OSDS] = {0};
-	struct meson_vpu_pipeline *mvp = mvps->pipeline;
+	struct meson_vpu_pipeline *mvp;
 
+	if (!mvps || !mvps->pipeline)
+		return -EINVAL;
+
+	mvp = mvps->pipeline;
 	num_planes = mvps->num_plane;
 	if (!num_planes)
 		return 0;

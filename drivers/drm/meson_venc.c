@@ -290,7 +290,6 @@ static void config_tv_encp_calc(struct regmap *regmap, struct meson_tx_format_pa
 	enum venc_bist_type bist_type)
 {
 	const struct tx_timing *tp = NULL;
-	struct tx_timing timing = {0};
 	/* adjust to align upsample and video enable */
 	u32 hsync_st = 5; // hsync start pixel count
 	u32 vsync_st = 1; // vsync start line count
@@ -301,20 +300,11 @@ static void config_tv_encp_calc(struct regmap *regmap, struct meson_tx_format_pa
 	u32 de_v_begin = 0;
 	u32 de_v_end = 0;
 	bool y420_mode = 0;
-	int hpara_div = 1;
 
 	if (para->cs == HDMI_COLORSPACE_YUV420)
 		y420_mode = 1;
 
 	tp = &para->timing;
-	timing = *tp;
-
-	timing.h_total /= hpara_div;
-	timing.h_blank /= hpara_div;
-	timing.h_front /= hpara_div;
-	timing.h_sync /= hpara_div;
-	timing.h_back /= hpara_div;
-	timing.h_active /= hpara_div;
 
 	de_h_end = tp->h_total - (tp->h_front - hsync_st);
 	de_h_begin = de_h_end - tp->h_active;

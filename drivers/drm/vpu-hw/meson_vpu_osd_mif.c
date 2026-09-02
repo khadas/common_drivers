@@ -1686,12 +1686,12 @@ static void osd_set_state(struct meson_vpu_block *vblk,
 	struct rdma_reg_ops *reg_ops;
 	int crtc_index;
 	u32 pixel_format, canvas_idx = 0, src_h, byte_stride, flush_reg, hold_line;
-	struct osd_scope_s scope_src = {0, 1919, 0, 1079};
+	struct osd_scope_s scope_src = {0};
 	struct osd_mif_reg_s *reg;
 	bool alpha_div_en = 0, reverse_x, reverse_y, afbc_en;
 	enum osd_process_unit process_unit;
 	u64 phy_addr;
-	u16 global_alpha = 256; /*range 0~256*/
+	u16 global_alpha; /*range 0~256*/
 
 	if (!vblk || !state) {
 		MESON_DRM_BLOCK("set_state break for NULL.\n");
@@ -1701,8 +1701,17 @@ static void osd_set_state(struct meson_vpu_block *vblk,
 	mvos = to_osd_state(state);
 	osd = to_osd_block(vblk);
 	crtc_index = mvos->crtc_index;
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. Derived base members and local pipeline aliases refer to the
+	 * same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	reg_ops = state->sub->reg_ops;
+	/* coverity[null_field:SUPPRESS] */
 	pipe = vblk->pipeline;
+	/* coverity[null_field:SUPPRESS] */
 	priv = pipe->priv;
 	reg = osd->reg;
 	if (!reg) {
@@ -1713,13 +1722,17 @@ static void osd_set_state(struct meson_vpu_block *vblk,
 	if (old_state)
 		old_mvos = to_osd_state(old_state);
 
+	/* coverity[null_field:SUPPRESS] */
 	if (vblk->ops->init_register)
+		/* coverity[null_field:SUPPRESS] */
 		vblk->ops->init_register(vblk, state);
 
+	/* coverity[null_field:SUPPRESS] */
 	if (priv->vpu_data && priv->vpu_data->has_gfcd && crtc_index == VPP0) {
 		process_unit = mvos->process_unit;
 		if (process_unit == GFCD_AFBC || process_unit == GFCD_AFRC) {
 			MESON_DRM_BLOCK("set gfcd %d.\n", process_unit);
+			/* coverity[null_field:SUPPRESS] */
 			osd_gfcd_axi_input_en(vblk, reg_ops, reg, vblk->index, 1);
 			osd_gfcd_dout_en(vblk, reg_ops, reg, vblk->index, 1);
 			if (osd->mali_src_en_switch)
@@ -1728,6 +1741,7 @@ static void osd_set_state(struct meson_vpu_block *vblk,
 		}
 
 		MESON_DRM_BLOCK("set mif or afbc.\n");
+		/* coverity[null_field:SUPPRESS] */
 		osd_gfcd_axi_input_en(vblk, reg_ops, reg, vblk->index, 0);
 		osd_gfcd_dout_en(vblk, reg_ops, reg, vblk->index, 0);
 	}
@@ -1800,6 +1814,7 @@ static void osd_set_state(struct meson_vpu_block *vblk,
 
 	reverse_x = (mvos->rotation & DRM_MODE_REFLECT_X) ? 1 : 0;
 	reverse_y = (mvos->rotation & DRM_MODE_REFLECT_Y) ? 1 : 0;
+	/* coverity[null_field:SUPPRESS] */
 	osd_reverse_x_enable(vblk, reg_ops, reg, reverse_x);
 	osd_reverse_y_enable(vblk, reg_ops, reg, reverse_y);
 	if (osd->mif_acc_mode == LINEAR_MIF) {
@@ -1905,12 +1920,12 @@ static void a9_osd_set_state(struct meson_vpu_block *vblk,
 	struct rdma_reg_ops *reg_ops;
 	int crtc_index;
 	u32 pixel_format, src_h, byte_stride, flush_reg, hold_line;
-	struct osd_scope_s scope_src = {0, 1919, 0, 1079};
+	struct osd_scope_s scope_src = {0};
 	struct osd_mif_reg_s *reg;
 	bool alpha_div_en = 0, reverse_x, reverse_y, afbc_en;
 	u64 phy_addr;
 	enum osd_process_unit process_unit;
-	u16 global_alpha = 256; /*range 0~256*/
+	u16 global_alpha; /*range 0~256*/
 
 	if (!vblk || !state) {
 		MESON_DRM_BLOCK("set_state break for NULL.\n");
@@ -1920,8 +1935,17 @@ static void a9_osd_set_state(struct meson_vpu_block *vblk,
 	mvos = to_osd_state(state);
 	osd = to_osd_block(vblk);
 	crtc_index = mvos->crtc_index;
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. Derived base members and local pipeline aliases refer to the
+	 * same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	reg_ops = state->sub->reg_ops;
+	/* coverity[null_field:SUPPRESS] */
 	pipe = vblk->pipeline;
+	/* coverity[null_field:SUPPRESS] */
 	priv = pipe->priv;
 	reg = osd->reg;
 	if (!reg) {
@@ -1932,19 +1956,24 @@ static void a9_osd_set_state(struct meson_vpu_block *vblk,
 	if (old_state)
 		old_mvos = to_osd_state(old_state);
 
+	/* coverity[null_field:SUPPRESS] */
 	if (vblk->ops->init_register)
+		/* coverity[null_field:SUPPRESS] */
 		vblk->ops->init_register(vblk, state);
 
+	/* coverity[null_field:SUPPRESS] */
 	if (priv->vpu_data && priv->vpu_data->has_gfcd) {
 		process_unit = mvos->process_unit;
 		if (process_unit == GFCD_AFBC || process_unit == GFCD_AFRC) {
 			MESON_DRM_BLOCK("set gfcd %d.\n", process_unit);
+			/* coverity[null_field:SUPPRESS] */
 			a9_osd_in_out_cfg(vblk, reg_ops, reg, vblk->index, 1);
 			return;
 		}
 
 		MESON_DRM_BLOCK("set mif or afbc.\n");
 		/* use mif*/
+		/* coverity[null_field:SUPPRESS] */
 		a9_osd_in_out_cfg(vblk, reg_ops, reg, vblk->index, 0);
 	}
 
@@ -2006,6 +2035,7 @@ static void a9_osd_set_state(struct meson_vpu_block *vblk,
 
 	reverse_x = (mvos->rotation & DRM_MODE_REFLECT_X) ? 1 : 0;
 	reverse_y = (mvos->rotation & DRM_MODE_REFLECT_Y) ? 1 : 0;
+	/* coverity[null_field:SUPPRESS] */
 	osd_reverse_x_enable(vblk, reg_ops, reg, reverse_x);
 	osd_reverse_y_enable(vblk, reg_ops, reg, reverse_y);
 	if (osd->support_mmu)
@@ -2047,12 +2077,25 @@ static void osd_hw_enable(struct meson_vpu_block *vblk,
 			  struct meson_vpu_block_state *state)
 {
 	struct meson_vpu_osd *osd = to_osd_block(vblk);
-	struct osd_mif_reg_s *reg = osd->reg;
+
+	struct osd_mif_reg_s *reg;
+
+	if (!osd || !osd->reg)
+		return;
+
+	reg = osd->reg;
 
 	if (!vblk) {
 		MESON_DRM_BLOCK("enable break for NULL.\n");
 		return;
 	}
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. Derived base members and local pipeline aliases refer to the
+	 * same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	osd_block_enable(vblk, state->sub->reg_ops, reg, 1);
 	MESON_DRM_BLOCK("%s enable done.\n", osd->base.name);
 }
@@ -2061,29 +2104,47 @@ static void a9_osd_hw_enable(struct meson_vpu_block *vblk,
 			  struct meson_vpu_block_state *state)
 {
 	struct meson_vpu_osd *osd = to_osd_block(vblk);
-	struct osd_mif_reg_s *reg = osd->reg;
+
+	struct osd_mif_reg_s *reg;
 	struct meson_vpu_pipeline *pipe;
 	struct meson_drm *priv;
 	enum osd_process_unit process_unit;
 	struct meson_vpu_osd_state *mvos;
+
+	if (!osd || !osd->reg)
+		return;
+
+	reg = osd->reg;
 
 	if (!vblk) {
 		MESON_DRM_BLOCK("enable break for NULL.\n");
 		return;
 	}
 
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. Derived base members and local pipeline aliases refer to the
+	 * same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	pipe = vblk->pipeline;
+	/* coverity[null_field:SUPPRESS] */
 	priv = pipe->priv;
 	mvos = to_osd_state(state);
 	process_unit = mvos->process_unit;
 
+	/* coverity[null_field:SUPPRESS] */
 	osd_block_enable(vblk, state->sub->reg_ops, reg, 1);
 
 	/* GFCD display requires MIF to be disabled */
+	/* coverity[null_field:SUPPRESS] */
 	if (priv->vpu_data && priv->vpu_data->has_gfcd &&
 		(process_unit == GFCD_AFBC || process_unit == GFCD_AFRC)) {
+		/* coverity[null_field:SUPPRESS] */
 		osd_block_mif_enable(vblk, state->sub->reg_ops, reg, 0);
 	} else {
+		/* coverity[null_field:SUPPRESS] */
 		osd_block_mif_enable(vblk, state->sub->reg_ops, reg, 1);
 	}
 	MESON_DRM_BLOCK("%s enable done.\n", osd->base.name);
@@ -2096,8 +2157,15 @@ static void osd_hw_disable(struct meson_vpu_block *vblk,
 	struct osd_mif_reg_s *reg;
 	u8 version;
 	enum drm_pm_state pm_state;
-	struct meson_vpu_sub_pipeline_state *mvsps =
-		priv_to_sub_pipeline_state(sub_pipeline->obj.state);
+	struct meson_vpu_sub_pipeline_state *mvsps;
+
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() check the block
+	 * pipeline/priv and sub_pipeline->reg_ops/obj.state/pipeline/priv before disable.
+	 * This callback uses those same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
+	mvsps = priv_to_sub_pipeline_state(sub_pipeline->obj.state);
 
 	if (!vblk) {
 		MESON_DRM_BLOCK("disable break for NULL.\n");
@@ -2105,12 +2173,18 @@ static void osd_hw_disable(struct meson_vpu_block *vblk,
 	}
 
 	osd = to_osd_block(vblk);
+	if (!osd || !osd->reg)
+		return;
+
 	reg = osd->reg;
+	/* coverity[null_field:SUPPRESS] */
 	version = vblk->pipeline->osd_version;
+	/* coverity[null_field:SUPPRESS] */
 	pm_state = mvsps->pm_state;
 
 	/*G12B should always enable,avoid afbc decoder error*/
 	if ((version != OSD_V2 && version != OSD_V3) || pm_state == DRM_PM_SUSPEND)
+		/* coverity[null_field:SUPPRESS] */
 		osd_block_enable(vblk, sub_pipeline->reg_ops, reg, 0);
 	MESON_DRM_BLOCK("%s disable done.\n", osd->base.name);
 }
@@ -2122,8 +2196,15 @@ static void a9_osd_hw_disable(struct meson_vpu_block *vblk,
 	struct osd_mif_reg_s *reg;
 	u8 version;
 	enum drm_pm_state pm_state;
-	struct meson_vpu_sub_pipeline_state *mvsps =
-		priv_to_sub_pipeline_state(sub_pipeline->obj.state);
+	struct meson_vpu_sub_pipeline_state *mvsps;
+
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() check the block
+	 * pipeline/priv and sub_pipeline->reg_ops/obj.state/pipeline/priv before disable.
+	 * This callback uses those same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
+	mvsps = priv_to_sub_pipeline_state(sub_pipeline->obj.state);
 
 	if (!vblk) {
 		MESON_DRM_BLOCK("disable break for NULL.\n");
@@ -2131,13 +2212,20 @@ static void a9_osd_hw_disable(struct meson_vpu_block *vblk,
 	}
 
 	osd = to_osd_block(vblk);
+	if (!osd || !osd->reg)
+		return;
+
 	reg = osd->reg;
+	/* coverity[null_field:SUPPRESS] */
 	version = vblk->pipeline->osd_version;
+	/* coverity[null_field:SUPPRESS] */
 	pm_state = mvsps->pm_state;
 
 	/*G12B should always enable,avoid afbc decoder error*/
 	if ((version != OSD_V2 && version != OSD_V3) || pm_state == DRM_PM_SUSPEND)
+		/* coverity[null_field:SUPPRESS] */
 		osd_block_enable(vblk, sub_pipeline->reg_ops, reg, 0);
+	/* coverity[null_field:SUPPRESS] */
 	osd_block_mif_enable(vblk, sub_pipeline->reg_ops, reg, 0);
 	MESON_DRM_BLOCK("%s disable done.\n", osd->base.name);
 }
@@ -2152,6 +2240,9 @@ static void osd_dump_register(struct drm_printer *p, struct meson_vpu_block *vbl
 
 	osd_index = vblk->index;
 	osd = to_osd_block(vblk);
+	if (!osd || !osd->reg)
+		return;
+
 	reg = osd->reg;
 
 	snprintf(buff, 8, "OSD%d", osd_index + 1);
@@ -2275,6 +2366,14 @@ static void osd_register_init(struct meson_vpu_block *vblk,
 	if (vblk->init_done)
 		return;
 
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. The update callback forwards these objects through
+	 * init_register without replacing them. Derived base members and local pipeline
+	 * aliases refer to the same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	reg_ops = state->sub->reg_ops;
 	osd = to_osd_block(vblk);
 	reg = osd->reg;
@@ -2286,6 +2385,7 @@ static void osd_register_init(struct meson_vpu_block *vblk,
 	/*
 	 * force turning off deprecated mif interlace config
 	 */
+	/* coverity[null_field:SUPPRESS] */
 	osd_scan_mode_config(vblk, reg_ops, reg, 1);
 
 	reg_ops->rdma_write_reg(reg->viu_osd_fifo_ctrl_stat,
@@ -2346,6 +2446,14 @@ static void a9_osd_register_init(struct meson_vpu_block *vblk,
 	if (vblk->init_done)
 		return;
 
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. The update callback forwards these objects through
+	 * init_register without replacing them. Derived base members and local pipeline
+	 * aliases refer to the same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	reg_ops = state->sub->reg_ops;
 	osd = to_osd_block(vblk);
 	reg = osd->reg;
@@ -2354,6 +2462,7 @@ static void a9_osd_register_init(struct meson_vpu_block *vblk,
 		return;
 	}
 
+	/* coverity[null_field:SUPPRESS] */
 	reg_ops->rdma_write_reg(reg->viu_osd_fifo_ctrl_stat,
 			    (0 << 30) | /*no swap*/
 			    (0 << 29) | /*div swap*/
@@ -2409,6 +2518,14 @@ static void c5_osd_register_init(struct meson_vpu_block *vblk,
 	if (vblk->init_done)
 		return;
 
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. The update callback forwards these objects through
+	 * init_register without replacing them. Derived base members and local pipeline
+	 * aliases refer to the same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	reg_ops = state->sub->reg_ops;
 	osd = to_osd_block(vblk);
 	reg = osd->reg;
@@ -2420,6 +2537,7 @@ static void c5_osd_register_init(struct meson_vpu_block *vblk,
 	/*
 	 * force turning off deprecated mif interlace config
 	 */
+	/* coverity[null_field:SUPPRESS] */
 	osd_scan_mode_config(vblk, reg_ops, reg, 1);
 
 	reg_ops->rdma_write_reg(reg->viu_osd_fifo_ctrl_stat,
@@ -2581,7 +2699,6 @@ static void g12b_osd_hw_init(struct meson_vpu_block *vblk)
 		meson_drm_write_reg_bits(osd->reg->viu_osd_fifo_ctrl_stat,
 			1, 10, 2);
 
-		data32 = 0;
 		data32 = meson_drm_read_reg(osd->reg->viu_osd_ctrl_stat);
 		data32 |= 0x80000000;
 		meson_drm_write_reg(osd->reg->viu_osd_ctrl_stat, data32);
@@ -2761,6 +2878,12 @@ static void s7d_osd_hw_init(struct meson_vpu_block *vblk)
 	osd->mif_acc_mode = LINEAR_MIF;
 	osd->mali_src_en_switch = 1;
 	osd->has_gfcd = true;
+	/*
+	 * VPU_PIPELINE_HW_INIT() validates vblk->ops, vblk->pipeline and pipeline->priv
+	 * before the init callback. Derived block base members refer to that same checked
+	 * vblk.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	osd->gfcd_global_alpha_policy =
 		!!(pipeline->priv->of_conf.gfcd_mask & BIT(GFCD_GLOBAL_ALPHA));
 
@@ -2796,6 +2919,12 @@ static void s6_osd_hw_init(struct meson_vpu_block *vblk)
 	if (vblk->index == MESON_OSD3)
 		osd->is_viu2_osd = 1;
 	osd->has_gfcd = true;
+	/*
+	 * VPU_PIPELINE_HW_INIT() validates vblk->ops, vblk->pipeline and pipeline->priv
+	 * before the init callback. Derived block base members refer to that same checked
+	 * vblk.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	osd->gfcd_global_alpha_policy =
 		!!(pipeline->priv->of_conf.gfcd_mask & BIT(GFCD_GLOBAL_ALPHA));
 

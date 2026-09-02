@@ -101,8 +101,8 @@ static struct meson_vpu_block *create_block(size_t blk_sz,
 static void parse_vpu_node(struct device_node *child_node,
 			   struct meson_vpu_block_para *para)
 {
-	int i, j, ret, size;
-	u8 id;
+	int i, j, ret, size = 0;
+	u8 id = 0;
 	struct device_node *link;
 	const __be32 *list, *phandle;
 	u64 in_mask, out_mask;
@@ -148,7 +148,8 @@ static void parse_vpu_node(struct device_node *child_node,
 			para->inputs[j].port = be32_to_cpu(*list++);
 			phandle = list++;
 			link = of_find_node_by_phandle(be32_to_cpup(phandle));
-			of_property_read_u8(link, "id", &id);
+			if (!link || of_property_read_u8(link, "id", &id))
+				continue;
 			if (id >= MESON_MAX_BLOCKS)
 				continue;
 			para->inputs[j].id = id;
@@ -168,7 +169,8 @@ static void parse_vpu_node(struct device_node *child_node,
 			para->outputs[j].port = be32_to_cpu(*list++);
 			phandle = list++;
 			link = of_find_node_by_phandle(be32_to_cpup(phandle));
-			of_property_read_u8(link, "id", &id);
+			if (!link || of_property_read_u8(link, "id", &id))
+				continue;
 			if (id >= MESON_MAX_BLOCKS)
 				continue;
 			para->outputs[j].id = id;
@@ -199,6 +201,8 @@ meson_vpu_create_block(struct meson_vpu_block_para *para,
 			ops = &osd_ops;
 
 		mvb = create_block(blk_size, para, ops, pipeline);
+		if (!mvb)
+			return NULL;
 
 		pipeline->osds[mvb->index] = to_osd_block(mvb);
 		pipeline->osd_capability[mvb->index] = mvb->capability;
@@ -212,6 +216,8 @@ meson_vpu_create_block(struct meson_vpu_block_para *para,
 			ops = &afbc_ops;
 
 		mvb = create_block(blk_size, para, ops, pipeline);
+		if (!mvb)
+			return NULL;
 
 		pipeline->afbc_osds[mvb->index] = to_afbc_block(mvb);
 		pipeline->num_afbc_osds++;
@@ -224,6 +230,8 @@ meson_vpu_create_block(struct meson_vpu_block_para *para,
 			ops = &scaler_ops;
 
 		mvb = create_block(blk_size, para, ops, pipeline);
+		if (!mvb)
+			return NULL;
 
 		pipeline->scalers[mvb->index] = to_scaler_block(mvb);
 		pipeline->num_scalers++;
@@ -236,6 +244,8 @@ meson_vpu_create_block(struct meson_vpu_block_para *para,
 			ops = &osdblend_ops;
 
 		mvb = create_block(blk_size, para, ops, pipeline);
+		if (!mvb)
+			return NULL;
 
 		pipeline->osdblend[mvb->index] = to_osdblend_block(mvb);
 		pipeline->num_osdblends++;
@@ -248,6 +258,8 @@ meson_vpu_create_block(struct meson_vpu_block_para *para,
 			ops = &hdr_ops;
 
 		mvb = create_block(blk_size, para, ops, pipeline);
+		if (!mvb)
+			return NULL;
 
 		pipeline->hdrs[mvb->index] = to_hdr_block(mvb);
 		pipeline->num_hdrs++;
@@ -260,6 +272,8 @@ meson_vpu_create_block(struct meson_vpu_block_para *para,
 			ops = &db_ops;
 
 		mvb = create_block(blk_size, para, ops, pipeline);
+		if (!mvb)
+			return NULL;
 
 		pipeline->dbs[mvb->index] = to_db_block(mvb);
 		pipeline->num_dbs++;
@@ -272,6 +286,8 @@ meson_vpu_create_block(struct meson_vpu_block_para *para,
 			ops = &postblend_ops;
 
 		mvb = create_block(blk_size, para, ops, pipeline);
+		if (!mvb)
+			return NULL;
 
 		pipeline->postblends[mvb->index] = to_postblend_block(mvb);
 		pipeline->num_postblend++;
@@ -285,6 +301,8 @@ meson_vpu_create_block(struct meson_vpu_block_para *para,
 			ops = &slice2ppc_ops;
 
 		mvb = create_block(blk_size, para, ops, pipeline);
+		if (!mvb)
+			return NULL;
 		pipeline->slice2ppc = to_slice2ppc_block(mvb);
 		break;
 	case MESON_BLK_GFCD:
@@ -296,6 +314,8 @@ meson_vpu_create_block(struct meson_vpu_block_para *para,
 			ops = &gfcd_ops;
 
 		mvb = create_block(blk_size, para, ops, pipeline);
+		if (!mvb)
+			return NULL;
 		pipeline->gfcd[mvb->index] = to_gfcd_block(mvb);
 		pipeline->num_gfcd++;
 		break;
@@ -308,6 +328,8 @@ meson_vpu_create_block(struct meson_vpu_block_para *para,
 			ops = &csc_ops;
 
 		mvb = create_block(blk_size, para, ops, pipeline);
+		if (!mvb)
+			return NULL;
 		pipeline->csc[mvb->index] = to_csc_block(mvb);
 		pipeline->num_csc++;
 		break;
@@ -321,6 +343,8 @@ meson_vpu_create_block(struct meson_vpu_block_para *para,
 			ops = &video_ops;
 
 		mvb = create_block(blk_size, para, ops, pipeline);
+		if (!mvb)
+			return NULL;
 		pipeline->video[mvb->index] = to_video_block(mvb);
 		pipeline->num_video++;
 		break;
@@ -380,6 +404,7 @@ static int populate_vpu_pipeline(struct device_node *vpu_block_node,
 		return -ENOMEM;
 
 	for_each_child_of_node(vpu_block_node, child_node) {
+		memset(&para, 0, sizeof(para));
 		parse_vpu_node(child_node, &para);
 
 		mvb = meson_vpu_create_block(&para, pipeline);
@@ -432,12 +457,18 @@ void VPU_PIPELINE_RESET_INIT_DONE(struct meson_vpu_block *mvb)
 
 void VPU_PIPELINE_HW_INIT(struct meson_vpu_block *mvb)
 {
+	if (!mvb || !mvb->ops || !mvb->pipeline || !mvb->pipeline->priv)
+		return;
+
 	if (mvb->ops->init)
 		mvb->ops->init(mvb);
 }
 
 void VPU_PIPELINE_HW_FINI(struct meson_vpu_block *mvb)
 {
+	if (!mvb || !mvb->ops)
+		return;
+
 	if (mvb->ops->fini)
 		mvb->ops->fini(mvb);
 }
@@ -508,9 +539,14 @@ static void vpu_pipeline_planes_calc(struct meson_vpu_pipeline *pipeline,
 static void video_pipeline_planes_calc(struct meson_vpu_pipeline *pipe,
 				     struct meson_video_sub_pipeline_state *mvsps)
 {
-	u8 i;
+	unsigned int i;
 	struct am_video_plane *video_plane;
 	struct meson_vpu_video *mvv;
+	/*
+	 * video_pipeline_block_check() checks video_pipe->pipe and its priv
+	 * before passing that same pipe to this helper.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct meson_drm *priv = pipe->priv;
 
 	mvsps->num_plane_video = 0;
@@ -522,7 +558,7 @@ static void video_pipeline_planes_calc(struct meson_vpu_pipeline *pipe,
 			video_plane = priv->video_planes[i];
 			mvv = meson_get_master_video_group(&video_plane->base);
 			mvsps->enable_blocks |=
-				BIT(mvv->base.id);
+				BIT_ULL(mvv->base.id);
 			mvsps->num_plane_video++;
 			DRM_DEBUG("video[%d]-id=%d\n", i,
 				  mvv->base.id);
@@ -537,9 +573,14 @@ int vpu_pipeline_osd_check(struct meson_vpu_sub_pipeline *sub_pipeline,
 {
 	struct meson_vpu_sub_pipeline_state *mvps;
 
+	if (!state || !sub_pipeline || !sub_pipeline->pipeline)
+		return -EINVAL;
+
 	mvps = meson_vpu_pipeline_get_state(sub_pipeline, state);
-	if (PTR_ERR(mvps) == -EDEADLK)
-		return -EDEADLK;
+	if (IS_ERR(mvps))
+		return PTR_ERR(mvps);
+	if (!mvps)
+		return -EINVAL;
 
 	vpu_pipeline_planes_calc(sub_pipeline->pipeline, mvps);
 
@@ -552,11 +593,21 @@ int video_pipeline_block_check(struct meson_video_sub_pipeline *video_pipe,
 		       struct drm_atomic_state *state, struct meson_vpu_video *mvv)
 {
 	struct meson_video_sub_pipeline_state *mvps;
+	int ret;
+
+	if (!state || !video_pipe || !video_pipe->pipe || !video_pipe->pipe->priv)
+		return -EINVAL;
 
 	mvps = meson_video_pipeline_get_state(video_pipe, state);
 
+	if (IS_ERR(mvps))
+		return PTR_ERR(mvps);
+	if (!mvps)
+		return -EINVAL;
 	video_pipeline_planes_calc(video_pipe->pipe, mvps);
-	video_pipeline_check_block(mvps, state, mvv);
+	ret = video_pipeline_check_block(mvps, state, mvv);
+	if (ret)
+		return ret;
 	DRM_DEBUG("check done--num_video=%d.\n", mvps->num_plane_video);
 
 	return 0;
@@ -566,7 +617,13 @@ int video_pipeline_block_check(struct meson_video_sub_pipeline *video_pipe,
 void vpu_pipeline_append_finish_reg(int crtc_index, struct rdma_reg_ops *reg_ops,
 	struct meson_drm *priv)
 {
-	struct meson_rdma_done_detect *drm_rdma_cnt = priv->vpu_data->drm_rdma_cnt;
+	struct meson_rdma_done_detect *drm_rdma_cnt;
+
+	if (!reg_ops || !reg_ops->rdma_write_reg ||
+	    !priv || !priv->vpu_data)
+		return;
+
+	drm_rdma_cnt = priv->vpu_data->drm_rdma_cnt;
 
 	drm_rdma_cnt[crtc_index].val += 0xff;
 	reg_ops->rdma_write_reg(drm_rdma_cnt[crtc_index].reg, drm_rdma_cnt[crtc_index].val);
@@ -574,8 +631,13 @@ void vpu_pipeline_append_finish_reg(int crtc_index, struct rdma_reg_ops *reg_ops
 
 void vpu_pipeline_check_finish_reg(int crtc_index, struct meson_drm *priv)
 {
-	struct meson_rdma_done_detect *drm_rdma_cnt = priv->vpu_data->drm_rdma_cnt;
+	struct meson_rdma_done_detect *drm_rdma_cnt;
 	u32  val;
+
+	if (!priv || !priv->vpu_data)
+		return;
+
+	drm_rdma_cnt = priv->vpu_data->drm_rdma_cnt;
 
 	val = meson_drm_read_reg(drm_rdma_cnt[crtc_index].reg);
 	if (val != drm_rdma_cnt[crtc_index].val) {
@@ -595,11 +657,17 @@ void vpu_pipeline_detect_reset(struct meson_vpu_sub_pipeline *sub_pipeline)
 	unsigned long affected_blocks = 0;
 	unsigned long id;
 
+	if (!sub_pipeline || !sub_pipeline->obj.state)
+		return;
+
 	new_mvps = priv_to_sub_pipeline_state(sub_pipeline->obj.state);
 	affected_blocks = new_mvps->enable_blocks;
 
 	for_each_set_bit(id, &affected_blocks, 32) {
 		mvb = vpu_blocks[id];
+		if (!mvb || !mvb->ops)
+			return;
+
 		if (mvb->type != MESON_BLK_OSD)
 			continue;
 
@@ -615,7 +683,7 @@ void vpu_pipeline_detect_reset(struct meson_vpu_sub_pipeline *sub_pipeline)
 void vpu_pipeline_detect_status(struct meson_vpu_sub_pipeline *sub_pipeline)
 {
 	struct meson_vpu_state_check *status;
-	struct canvas_s canvas;
+	struct canvas_s canvas = { 0 };
 	u32 val = 0, phy_addr = 0;
 	int i;
 
@@ -656,8 +724,10 @@ int vpu_pipeline_check(struct meson_vpu_sub_pipeline *sub_pipeline,
 	int ret;
 
 	mvps = meson_vpu_pipeline_get_state(sub_pipeline, state);
-	if (PTR_ERR(mvps) == -EDEADLK)
-		return -EDEADLK;
+	if (IS_ERR(mvps))
+		return PTR_ERR(mvps);
+	if (!mvps)
+		return -EINVAL;
 	vpu_pipeline_planes_calc(sub_pipeline->pipeline, mvps);
 
 	ret = vpu_pipeline_traverse(mvps, state);
@@ -793,6 +863,7 @@ int vpu_pipeline_osd_update(struct meson_vpu_sub_pipeline *sub_pipeline,
 			struct drm_atomic_state *old_state)
 {
 #if defined(CONFIG_DEBUG_FS) || defined(CONFIG_AMLOGIC_ZAPPER_CUT)
+	struct meson_vpu_sub_pipeline *overwrite_sub;
 	struct rdma_reg_ops *reg_ops;
 #endif
 	int i;
@@ -801,13 +872,22 @@ int vpu_pipeline_osd_update(struct meson_vpu_sub_pipeline *sub_pipeline,
 	struct meson_vpu_block *mvb;
 	struct meson_vpu_block_state *mvbs, *old_mvbs;
 	struct meson_vpu_sub_pipeline_state *new_mvsps = NULL;
-	struct meson_vpu_pipeline *pipeline = sub_pipeline->pipeline;
+	struct meson_vpu_pipeline *pipeline;
 	struct am_meson_crtc *amcrtc;
 	unsigned long affected_blocks = 0;
 	struct drm_private_obj *obj;
 	struct drm_private_state *new_obj_state;
 
+	if (!old_state || !sub_pipeline || !sub_pipeline->pipeline ||
+	    !sub_pipeline->pipeline->priv || !sub_pipeline->reg_ops ||
+	    !sub_pipeline->obj.state)
+		return -EINVAL;
+
+	pipeline = sub_pipeline->pipeline;
+
 	crtc_index = sub_pipeline->index;
+	if (crtc_index < 0 || crtc_index >= MESON_MAX_CRTC)
+		return -EINVAL;
 
 	for_each_new_private_obj_in_state(old_state, obj, new_obj_state, i) {
 		if (obj != &sub_pipeline->obj)
@@ -815,9 +895,16 @@ int vpu_pipeline_osd_update(struct meson_vpu_sub_pipeline *sub_pipeline,
 		new_mvsps = priv_to_sub_pipeline_state(new_obj_state);
 		break;
 	}
+	/*
+	 * The entry guard checks sub_pipeline->pipeline and its priv. pipeline is assigned
+	 * from that checked pointer; the priv member is not replaced on this path.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	amcrtc = pipeline->priv->crtcs[crtc_index];
+	if (!amcrtc)
+		return -EINVAL;
 
-	if (!new_mvsps) {
+	if (!new_mvsps || !new_mvsps->pipeline) {
 		DRM_DEBUG("NULL mvsps!\n");
 		return -EINVAL;
 	}
@@ -825,15 +912,25 @@ int vpu_pipeline_osd_update(struct meson_vpu_sub_pipeline *sub_pipeline,
 	affected_blocks = new_mvsps->enable_blocks;
 	for_each_set_bit(id, &affected_blocks, 32) {
 		mvb = vpu_blocks[id];
+		if (!mvb || !mvb->ops || !mvb->pipeline || !mvb->pipeline->priv)
+			return -EINVAL;
+
 		if (mvb->type == MESON_BLK_VIDEO)
 			continue;
 
 		mvbs = meson_vpu_block_get_new_state(mvb, old_state);
 		old_mvbs = meson_vpu_block_get_old_state(mvb, old_state);
-		if (new_mvsps->enable_blocks & BIT(id)) {
+		if (new_mvsps->enable_blocks & BIT_ULL(id)) {
+			if (!mvbs || !mvbs->sub || !mvbs->sub->reg_ops ||
+			    !mvb->ops->update_state || !mvb->ops->enable)
+				return -EINVAL;
+
 			mvb->ops->update_state(mvb, mvbs, old_mvbs, new_mvsps);
 			mvb->ops->enable(mvb, mvbs);
 		} else {
+			if (!mvb->ops->disable)
+				return -EINVAL;
+
 			mvb->ops->disable(mvb, sub_pipeline);
 		}
 	}
@@ -841,10 +938,18 @@ int vpu_pipeline_osd_update(struct meson_vpu_sub_pipeline *sub_pipeline,
 #if defined(CONFIG_DEBUG_FS) || defined(CONFIG_AMLOGIC_ZAPPER_CUT)
 	if (overwrite_enable) {
 		for (i = 0; i < reg_num; i++) {
-			if (overwrite_crtc_idx[i] < MESON_MAX_CRTC) {
-				reg_ops = pipeline->subs[overwrite_crtc_idx[i]]->reg_ops;
-				reg_ops->rdma_write_reg(overwrite_reg[i], overwrite_val[i]);
-			}
+			if (overwrite_crtc_idx[i] >= MESON_MAX_CRTC)
+				continue;
+
+			overwrite_sub = pipeline->subs[overwrite_crtc_idx[i]];
+			if (!overwrite_sub || !overwrite_sub->reg_ops)
+				continue;
+
+			reg_ops = overwrite_sub->reg_ops;
+			if (!reg_ops->rdma_write_reg)
+				continue;
+
+			reg_ops->rdma_write_reg(overwrite_reg[i], overwrite_val[i]);
 		}
 	}
 #endif
@@ -871,19 +976,36 @@ int video_pipeline_block_update(struct meson_video_sub_pipeline *sub_pipeline,
 	struct meson_video_sub_pipeline_state *old_mvsps, *new_mvsps;
 	unsigned long affected_blocks = 0;
 
+	if (!old_state || !sub_pipeline || !sub_pipeline->obj.state ||
+	    !sub_pipeline->pipe || !sub_pipeline->pipe->priv || !mvv)
+		return -EINVAL;
+
 	crtc_index = sub_pipeline->index;
 	mvb = &mvv->base;
+	if (!mvb->ops || !mvb->pipeline || !mvb->pipeline->priv)
+		return -EINVAL;
+
 	mvbs = meson_vpu_block_get_new_state(mvb, old_state);
 	old_mvbs = meson_vpu_block_get_old_state(mvb, old_state);
 	old_mvsps = meson_video_pipeline_get_state(sub_pipeline, old_state);
 	new_mvsps = priv_to_video_sub_pipe_state(sub_pipeline->obj.state);
+	if (IS_ERR(old_mvsps))
+		return PTR_ERR(old_mvsps);
+	if (!old_mvsps || !new_mvsps)
+		return -EINVAL;
 	affected_blocks = new_mvsps->enable_blocks | old_mvsps->enable_blocks;
 
-	if (affected_blocks & BIT(mvb->id)) {
-		if (new_mvsps->enable_blocks & BIT(mvb->id)) {
+	if (affected_blocks & BIT_ULL(mvb->id)) {
+		if (new_mvsps->enable_blocks & BIT_ULL(mvb->id)) {
+			if (!mvbs || !mvb->ops->enable || !mvb->ops->update_video_state)
+				return -EINVAL;
+
 			mvb->ops->enable(mvb, mvbs);
 			mvb->ops->update_video_state(mvb, mvbs, old_mvbs, new_mvsps);
 		} else {
+			if (!old_mvbs || !mvb->ops->disable_video)
+				return -EINVAL;
+
 			mvb->ops->disable_video(mvb, sub_pipeline, old_mvbs);
 		}
 	}
@@ -896,6 +1018,7 @@ int vpu_osd_pipeline_update(struct meson_vpu_sub_pipeline *sub_pipeline,
 			struct drm_atomic_state *old_state)
 {
 	int i;
+	struct meson_vpu_sub_pipeline *overwrite_sub;
 	struct rdma_reg_ops *reg_ops;
 
 	int crtc_index, j;
@@ -903,14 +1026,37 @@ int vpu_osd_pipeline_update(struct meson_vpu_sub_pipeline *sub_pipeline,
 	struct meson_vpu_block *mvb;
 	struct meson_vpu_block_state *mvbs, *old_mvbs;
 	struct meson_vpu_sub_pipeline_state *old_mvsps, *new_mvsps;
-	struct meson_vpu_pipeline *pipeline = sub_pipeline->pipeline;
+	struct meson_vpu_pipeline *pipeline;
+
 	struct am_meson_crtc *amcrtc;
 	unsigned long affected_blocks = 0;
 
+	if (!old_state || !sub_pipeline || !sub_pipeline->obj.state ||
+	    !sub_pipeline->reg_ops || !sub_pipeline->pipeline ||
+	    !sub_pipeline->pipeline->priv)
+		return -EINVAL;
+
+	pipeline = sub_pipeline->pipeline;
+
 	crtc_index = sub_pipeline->index;
+	if (crtc_index < 0 || crtc_index >= MESON_MAX_CRTC)
+		return -EINVAL;
+
 	old_mvsps = meson_vpu_pipeline_get_state(sub_pipeline, old_state);
 	new_mvsps = priv_to_sub_pipeline_state(sub_pipeline->obj.state);
+	if (IS_ERR(old_mvsps))
+		return PTR_ERR(old_mvsps);
+	if (!old_mvsps || !new_mvsps || !new_mvsps->pipeline)
+		return -EINVAL;
+	/*
+	 * The entry guard checks sub_pipeline->pipeline and its priv. pipeline is assigned
+	 * from that checked pointer; the priv member is not replaced on this path.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	amcrtc = pipeline->priv->crtcs[crtc_index];
+	if (!amcrtc)
+		return -EINVAL;
+
 	new_mvsps->global_afbc = 0;
 
 	DRM_DEBUG("old_enable_blocks: 0x%llx - %px, new_enable_blocks: 0x%llx - %px.\n",
@@ -926,39 +1072,57 @@ int vpu_osd_pipeline_update(struct meson_vpu_sub_pipeline *sub_pipeline,
 			if (!mvb || mvb->type != MESON_BLK_VPPBLEND || mvb->index != crtc_index)
 				continue;
 
-			if (mvb->ops && mvb->ops->disable)
-				mvb->ops->disable(mvb, sub_pipeline);
+			if (!mvb->pipeline || !mvb->pipeline->priv ||
+			    !mvb->ops || !mvb->ops->disable)
+				return -EINVAL;
+
+			mvb->ops->disable(mvb, sub_pipeline);
 		}
 	}
 
 	for_each_set_bit(id, &affected_blocks, 32) {
 		mvb = vpu_blocks[id];
+		if (!mvb || !mvb->ops || !mvb->pipeline || !mvb->pipeline->priv)
+			return -EINVAL;
 		if (mvb->type == MESON_BLK_VIDEO)
 			continue;
 
 		mvbs = meson_vpu_block_get_new_state(mvb, old_state);
 		old_mvbs = meson_vpu_block_get_old_state(mvb, old_state);
 
-		if (new_mvsps->enable_blocks & BIT(id)) {
+		if (new_mvsps->enable_blocks & BIT_ULL(id)) {
 			DRM_DEBUG("Enable block %s: mvbs new-%px, old-%px\n",
 				mvb->name, mvbs, old_mvbs);
 
+			if (!mvbs || !mvbs->sub || !mvbs->sub->reg_ops ||
+			    !mvb->ops->update_state || !mvb->ops->enable)
+				return -EINVAL;
 			mvb->ops->update_state(mvb, mvbs, old_mvbs, new_mvsps);
 			mvb->ops->enable(mvb, mvbs);
 		} else {
 			DRM_DEBUG("Disable block %s: mvbs new-%px, old-%px\n",
 				mvb->name, mvbs, old_mvbs);
 
+			if (!mvb->ops->disable)
+				return -EINVAL;
 			mvb->ops->disable(mvb, sub_pipeline);
 		}
 	}
 
 	if (overwrite_enable) {
 		for (i = 0; i < reg_num; i++) {
-			if (overwrite_crtc_idx[i] < MESON_MAX_CRTC) {
-				reg_ops = pipeline->subs[overwrite_crtc_idx[i]]->reg_ops;
-				reg_ops->rdma_write_reg(overwrite_reg[i], overwrite_val[i]);
-			}
+			if (overwrite_crtc_idx[i] >= MESON_MAX_CRTC)
+				continue;
+
+			overwrite_sub = pipeline->subs[overwrite_crtc_idx[i]];
+			if (!overwrite_sub || !overwrite_sub->reg_ops)
+				continue;
+
+			reg_ops = overwrite_sub->reg_ops;
+			if (!reg_ops->rdma_write_reg)
+				continue;
+
+			reg_ops->rdma_write_reg(overwrite_reg[i], overwrite_val[i]);
 		}
 	}
 
@@ -975,7 +1139,12 @@ int vpu_osd_pipeline_update(struct meson_vpu_sub_pipeline *sub_pipeline,
 
 int vpu_topology_populate(struct meson_vpu_pipeline *pipeline)
 {
-	struct meson_drm *priv = pipeline->priv;
+	struct meson_drm *priv;
+
+	if (!pipeline || !pipeline->priv)
+		return -EINVAL;
+
+	priv = pipeline->priv;
 
 	populate_vpu_pipeline(priv->blocks_node, pipeline);
 	of_node_put(priv->blocks_node);
@@ -1025,9 +1194,12 @@ static int get_venc_type(struct meson_vpu_pipeline *pipeline, u32 viu_type)
 {
 	u32 venc_type = 0;
 
+	if (!pipeline || !pipeline->priv || !pipeline->priv->vpu_data)
+		return -EINVAL;
+
 	if (pipeline->priv->vpu_data->enc_method == 1 ||
 		pipeline->priv->vpu_data->enc_method == 2) {
-		u32 venc_mux = 3;
+		u32 venc_mux;
 		u32 venc_addr = VPU_VENC_CTRL;
 
 		venc_mux = aml_read_vcbus(VPU_VIU_VENC_MUX_CTRL) & 0x3f;
@@ -1061,14 +1233,20 @@ static int get_venc_type(struct meson_vpu_pipeline *pipeline, u32 viu_type)
 int vpu_pipeline_read_scanout_pos(struct meson_vpu_pipeline *pipeline,
 	int *vpos, int *hpos, int crtc_index)
 {
-	int viu_type = crtc_index;
+	int viu_type;
 	unsigned int reg = VPU_VENCI_STAT;
 	unsigned int reg_val = 0;
 	u32 offset = 0;
-	u32 venc_type = get_venc_type(pipeline, viu_type);
+	u32 venc_type;
+
+	if (!pipeline || !pipeline->priv || !pipeline->priv->vpu_data)
+		return -EINVAL;
+
+	viu_type = crtc_index;
+	venc_type = get_venc_type(pipeline, viu_type);
 
 	if (pipeline->priv->vpu_data->enc_method == 1) {
-		u32 venc_mux = 3;
+		u32 venc_mux;
 
 		venc_mux = aml_read_vcbus(VPU_VIU_VENC_MUX_CTRL) & 0x3f;
 		venc_mux >>= (viu_type * 2);
@@ -1104,7 +1282,7 @@ int vpu_pipeline_read_scanout_pos(struct meson_vpu_pipeline *pipeline,
 
 		*hpos = (reg_val & 0x1fff);
 	} else if (pipeline->priv->vpu_data->enc_method == 2) {
-		u32 venc_mux = 3;
+		u32 venc_mux;
 
 		venc_mux = aml_read_vcbus(VPU_VIU_VENC_MUX_CTRL) & 0x3f;
 		venc_mux >>= (viu_type * 2);
@@ -1170,8 +1348,11 @@ static int vpu_pipeline_get_active_begin_line(struct meson_vpu_pipeline *pipelin
 	u32 offset = 0;
 	u32 reg = ENCL_VIDEO_VAVON_BLINE;
 
+	if (!pipeline || !pipeline->priv || !pipeline->priv->vpu_data)
+		return -EINVAL;
+
 	if (pipeline->priv->vpu_data->enc_method == 1) {
-		u32 venc_mux = 3;
+		u32 venc_mux;
 
 		venc_mux = aml_read_vcbus(VPU_VIU_VENC_MUX_CTRL) & 0x3f;
 		venc_mux >>= (viu_type * 2);
@@ -1226,7 +1407,8 @@ void vpu_pipeline_prepare_update(struct meson_vpu_pipeline *pipeline,
 	int vdisplay, int vrefresh, int crtc_index)
 {
 #ifdef CONFIG_AMLOGIC_MEDIA_RDMA
-	int vsync_active_begin, wait_cnt, cur_line, cur_col, line_threshold, time;
+	int vsync_active_begin, wait_cnt, cur_line = 0, cur_col = 0;
+	int line_threshold, time;
 
 	/*for rdma, we need
 	 * 1. finish rdma table write before VACTIVE(last_VFP~VBP).

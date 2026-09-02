@@ -407,9 +407,19 @@ meson_internal_framebuffer_create(struct drm_device *dev,
 				const struct drm_mode_fb_cmd2 *r,
 				struct drm_file *file_priv)
 {
-	struct drm_mode_config *config = &dev->mode_config;
+	struct drm_mode_config *config;
+	const struct drm_mode_config_funcs *funcs;
 	struct drm_framebuffer *fb;
 	int ret;
+
+	if (!dev)
+		return ERR_PTR(-EINVAL);
+
+	config = &dev->mode_config;
+	funcs = config->funcs;
+
+	if (!funcs || !funcs->fb_create)
+		return ERR_PTR(-EINVAL);
 
 	if (r->flags & ~(DRM_MODE_FB_INTERLACED | DRM_MODE_FB_MODIFIERS)) {
 		drm_dbg_kms(dev, "bad framebuffer flags 0x%08x\n", r->flags);
@@ -437,7 +447,7 @@ meson_internal_framebuffer_create(struct drm_device *dev,
 	if (ret)
 		return ERR_PTR(ret);
 
-	fb = dev->mode_config.funcs->fb_create(dev, file_priv, r);
+	fb = funcs->fb_create(dev, file_priv, r);
 	if (IS_ERR(fb)) {
 		drm_dbg_kms(dev, "could not create framebuffer\n");
 		return fb;

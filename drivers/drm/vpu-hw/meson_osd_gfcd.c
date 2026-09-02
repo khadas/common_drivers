@@ -150,6 +150,12 @@ static void gfcd_mmu_config(struct meson_vpu_osd_layer_info *plane_info,
 
 	mmu_reg = reg->mmu_reg;
 	header_addr = plane_info->phy_addr;
+	/*
+	 * The OSD update dispatch checks block->pipeline, its priv and ops,
+	 * and state->sub->reg_ops before calling update_state. This helper
+	 * uses those same objects without replacing their members.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	pipeline = gfcd->base.pipeline;
 	priv = pipeline->priv;
 	is_afrc = (plane_info->process_unit == GFCD_AFRC) ? 1 : 0;
@@ -217,11 +223,19 @@ static void gfcd_set_surfaces(struct meson_vpu_block *vblk,
 	bool reverse_x, reverse_y, is_afrc, gfcd_en = 0;
 	u8 tile_mode, blk_mode = 0, alpha_replace = 0;
 	int i;
-	u16 global_alpha = 256; /*range 0~256*/
+	u16 global_alpha; /*range 0~256*/
 	static DEFINE_RATELIMIT_STATE(gfbc_status_rs, 2 * HZ, 1);
 
 	gfcd = to_gfcd_block(vblk);
 	pipeline = gfcd->base.pipeline;
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. The set_state caller forwards the checked objects to this
+	 * helper. Derived base members and local pipeline aliases refer to the same checked
+	 * objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	reg_ops = state->sub->reg_ops;
 
 	for (i = gfcd->start_surface; i <= gfcd->end_surface; i++) {
@@ -333,6 +347,7 @@ static void gfcd_set_surfaces(struct meson_vpu_block *vblk,
 			MESON_DRM_BLOCK("is_afrc=%d, afrc_cu_bits=%d blk_mode=%d tile_mode=%d.\n",
 					is_afrc, plane_info->afrc_cu_bits, blk_mode, tile_mode);
 		} else {
+			/* coverity[null_field:SUPPRESS] */
 			reg_ops->rdma_write_reg_bits(reg->gfcd_top_ctrl, 0, 4, 1);
 		}
 		MESON_DRM_BLOCK("osd%d, enable=%d, gfcd_en=%d, gfcd vskip is %d, hskip is %d.\n",
@@ -355,6 +370,13 @@ static void s7d_gfcd_set_state(struct meson_vpu_block *vblk,
 	int i;
 
 	gfcd = to_gfcd_block(vblk);
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. Derived base members and local pipeline aliases refer to the
+	 * same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	reg_ops = state->sub->reg_ops;
 
 	gfcd_set_surfaces(vblk, state, old_state, mvsps);
@@ -370,11 +392,13 @@ static void s7d_gfcd_set_state(struct meson_vpu_block *vblk,
 				!gfcd_format_is_rgbx(plane_info->pixel_format))
 				alpha_div_en = 1;
 
+			/* coverity[null_field:SUPPRESS] */
 			reg_ops->rdma_write_reg_bits(reg->vpp_osd_hdr_div_alpha, alpha_div_en,
 					i * 5, 1);
 			/*8 bit alpha, set 0 9bit alpha, set 3 default*/
 			reg_ops->rdma_write_reg_bits(reg->vpp_osd_hdr_div_alpha, 3, i * 5 + 3, 2);
 		} else {
+			/* coverity[null_field:SUPPRESS] */
 			reg_ops->rdma_write_reg_bits(reg->vpp_osd_hdr_div_alpha, 0, i * 5, 1);
 		}
 	}
@@ -396,6 +420,13 @@ static void a9_gfcd_set_state(struct meson_vpu_block *vblk,
 	int i;
 
 	gfcd = to_gfcd_block(vblk);
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. Derived base members and local pipeline aliases refer to the
+	 * same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	reg_ops = state->sub->reg_ops;
 
 	gfcd_set_surfaces(vblk, state, old_state, mvsps);
@@ -411,9 +442,11 @@ static void a9_gfcd_set_state(struct meson_vpu_block *vblk,
 				!gfcd_format_is_rgbx(plane_info->pixel_format))
 				alpha_div_en = 1;
 
+			/* coverity[null_field:SUPPRESS] */
 			reg_ops->rdma_write_reg_bits(reg->vpp_osd_hdr_div_alpha,
 							     alpha_div_en, 0, 1);
 		} else {
+			/* coverity[null_field:SUPPRESS] */
 			reg_ops->rdma_write_reg_bits(reg->vpp_osd_hdr_div_alpha, 0, 0, 1);
 		}
 	}
@@ -431,10 +464,17 @@ static void gfcd_hw_disable(struct meson_vpu_block *vblk,
 	int i;
 	struct gfcd_reg_s *reg;
 	struct meson_vpu_gfcd *gfcd = to_gfcd_block(vblk);
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() check the block
+	 * pipeline/priv and sub_pipeline->reg_ops/obj.state/pipeline/priv before
+	 * disable. This callback uses those same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct rdma_reg_ops *reg_ops = sub_pipeline->reg_ops;
 
 	for (i = gfcd->start_surface; i <= gfcd->end_surface; i++) {
 		reg = &gfcd->reg[i];
+		/* coverity[null_field:SUPPRESS] */
 		reg_ops->rdma_write_reg_bits(reg->gfcd_top_ctrl, 0, 4, 1);
 	}
 
@@ -587,6 +627,11 @@ static void a10_gfcd_hw_init(struct meson_vpu_block *vblk)
 	struct meson_vpu_pipeline *pipeline;
 	int i = 0;
 
+	/*
+	 * VPU_PIPELINE_HW_INIT() checks vblk->pipeline and its priv before
+	 * dispatching init. gfcd embeds that same vblk.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	pipeline = gfcd->base.pipeline;
 	gfcd->reg = &a9_gfcd_reg[0];
 	for (i = 0; i < ARRAY_SIZE(a10_gfcd_mmu_reg); i++)

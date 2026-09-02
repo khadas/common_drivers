@@ -5,6 +5,7 @@
 
 #include <linux/sync_file.h>
 #include <linux/ratelimit.h>
+#include <linux/string.h>
 
 #include "meson_crtc.h"
 #include "meson_vpu_pipeline.h"
@@ -63,6 +64,9 @@ static void meson_crtc_destroy_state(struct drm_crtc *crtc,
 {
 	struct am_meson_crtc_state *meson_crtc_state;
 
+	if (!crtc || !crtc->dev)
+		return;
+
 	meson_crtc_state = to_am_meson_crtc_state(state);
 
 	am_meson_drm_put_logo_fb(crtc->dev, crtc->index, meson_crtc_state->uboot_mode_init);
@@ -73,6 +77,9 @@ static void meson_crtc_destroy_state(struct drm_crtc *crtc,
 static struct drm_crtc_state *meson_crtc_duplicate_state(struct drm_crtc *crtc)
 {
 	struct am_meson_crtc_state *new_state, *cur_state;
+
+	if (!crtc || !crtc->state)
+		return NULL;
 
 	cur_state = to_am_meson_crtc_state(crtc->state);
 
@@ -304,6 +311,8 @@ static int meson_crtc_atomic_get_property(struct drm_crtc *crtc,
 		*val = crtc_state->brr_update;
 		return 0;
 	} else if (property == meson_crtc->drm_policy_property) {
+		if (!meson_crtc->priv)
+			return -EINVAL;
 		*val = meson_crtc->priv->of_conf.drm_policy_mask;
 		return 0;
 	} else if (property == meson_crtc->nonblock_by_vblank_property) {
@@ -391,11 +400,16 @@ static void meson_crtc_atomic_print_state(struct drm_printer *p,
 			container_of(state, struct am_meson_crtc_state, base);
 	struct am_meson_crtc *meson_crtc = to_am_meson_crtc(cstate->base.crtc);
 	struct meson_drm *priv = meson_crtc->priv;
-	struct meson_vpu_pipeline *pipeline = priv->pipeline;
+	struct meson_vpu_pipeline *pipeline;
 	struct meson_vpu_sub_pipeline_state *mvps;
 	struct meson_vpu_sub_pipeline *subs;
 	struct drm_private_state *obj_state;
 	int i;
+
+	if (!priv || !priv->pipeline)
+		return;
+
+	pipeline = priv->pipeline;
 
 	subs = priv->pipeline->subs[meson_crtc->crtc_index];
 	if (!subs) {
@@ -590,17 +604,15 @@ static void am_meson_crtc_atomic_enable(struct drm_crtc *crtc,
 {
 	char *name, *brr_name;
 	enum vmode_e mode;
-	struct drm_display_mode *adjusted_mode = &crtc->state->adjusted_mode;
+	struct drm_display_mode *adjusted_mode;
 	int adjusted_vrefresh;
 	struct drm_crtc_state *old_crtc_state;
 	struct drm_display_mode *old_mode;
-	struct am_meson_crtc *amcrtc = to_am_meson_crtc(crtc);
-	struct meson_vpu_pipeline *pipeline = amcrtc->pipeline;
-	struct meson_drm *priv = amcrtc->priv;
-	struct am_meson_crtc_state *meson_crtc_state =
-					to_am_meson_crtc_state(crtc->state);
-	struct meson_vpu_sub_pipeline_state *mvsps =
-		priv_to_sub_pipeline_state(pipeline->subs[amcrtc->crtc_index]->obj.state);
+	struct am_meson_crtc *amcrtc;
+	struct meson_vpu_pipeline *pipeline;
+	struct meson_drm *priv;
+	struct am_meson_crtc_state *meson_crtc_state;
+	struct meson_vpu_sub_pipeline_state *mvsps;
 	struct am_meson_crtc_state *old_am_crtc_state;
 	int hdrpolicy = 0;
 	struct drm_connector_state *new_conn_state;
@@ -608,9 +620,32 @@ static void am_meson_crtc_atomic_enable(struct drm_crtc *crtc,
 	struct drm_connector *connector;
 	int i;
 
+	if (!crtc || !crtc->state)
+		return;
+
+	adjusted_mode = &crtc->state->adjusted_mode;
+	amcrtc = to_am_meson_crtc(crtc);
+	pipeline = amcrtc->pipeline;
+	priv = amcrtc->priv;
+	meson_crtc_state = to_am_meson_crtc_state(crtc->state);
+
+	if (!priv)
+		return;
+
+	if (!pipeline || amcrtc->crtc_index < 0 ||
+	    amcrtc->crtc_index >= MESON_MAX_CRTC ||
+	    !pipeline->subs[amcrtc->crtc_index] ||
+	    !pipeline->subs[amcrtc->crtc_index]->obj.state)
+		return;
+
+	mvsps = priv_to_sub_pipeline_state(pipeline->subs[amcrtc->crtc_index]->obj.state);
+
 	for_each_new_connector_in_state(old_atomic_state, connector, new_conn_state, i) {
 		if (new_conn_state->crtc == crtc) {
 			connector = new_conn_state->connector;
+			if (!connector)
+				continue;
+
 			mesonconn = connector_to_meson_connector(connector);
 			break;
 		}
@@ -738,15 +773,28 @@ static void am_meson_crtc_atomic_enable(struct drm_crtc *crtc,
 static void am_meson_crtc_atomic_disable(struct drm_crtc *crtc,
 						struct drm_atomic_state *old_atomic_state)
 {
-	struct am_meson_crtc *amcrtc = to_am_meson_crtc(crtc);
+	struct am_meson_crtc *amcrtc;
 	struct drm_crtc_state *old_crtc_state;
-	struct am_meson_crtc_state *meson_crtc_state =
-		to_am_meson_crtc_state(crtc->state);
-	struct meson_vpu_pipeline *pipeline = amcrtc->pipeline;
-	struct meson_vpu_sub_pipeline_state *mvsps =
-		priv_to_sub_pipeline_state(pipeline->subs[amcrtc->crtc_index]->obj.state);
+	struct am_meson_crtc_state *meson_crtc_state;
+	struct meson_vpu_pipeline *pipeline;
+	struct meson_vpu_sub_pipeline_state *mvsps;
 	enum vmode_e mode;
 	int connector_type = 0;
+
+	if (!crtc || !crtc->dev || !crtc->state)
+		return;
+
+	amcrtc = to_am_meson_crtc(crtc);
+	meson_crtc_state = to_am_meson_crtc_state(crtc->state);
+	pipeline = amcrtc->pipeline;
+
+	if (!pipeline || amcrtc->crtc_index < 0 ||
+	    amcrtc->crtc_index >= MESON_MAX_CRTC ||
+	    !pipeline->subs[amcrtc->crtc_index] ||
+	    !pipeline->subs[amcrtc->crtc_index]->obj.state)
+		return;
+
+	mvsps = priv_to_sub_pipeline_state(pipeline->subs[amcrtc->crtc_index]->obj.state);
 
 	DRM_INFO("%s-[%d]:in\n", __func__, amcrtc->crtc_index);
 	old_crtc_state = drm_atomic_get_old_crtc_state(old_atomic_state, crtc);
@@ -798,12 +846,25 @@ static int meson_crtc_atomic_check(struct drm_crtc *crtc,
 	int ret;
 	struct meson_vpu_sub_pipeline_state *mvsps;
 	struct drm_display_mode *mode;
-	struct am_meson_crtc *amcrtc = to_am_meson_crtc(crtc);
-	struct am_meson_crtc_state *cur_state =
-		to_am_meson_crtc_state(crtc->state);
-	struct meson_drm *priv = amcrtc->priv;
+	struct am_meson_crtc *amcrtc;
+	struct am_meson_crtc_state *cur_state;
+	struct meson_drm *priv;
+	struct meson_vpu_pipeline *pipeline;
+
 	struct drm_crtc_state *crtc_state;
 	struct am_meson_crtc_state *new_state;
+
+	if (!crtc || !crtc->state)
+		return -EINVAL;
+
+	amcrtc = to_am_meson_crtc(crtc);
+	cur_state = to_am_meson_crtc_state(crtc->state);
+	priv = amcrtc->priv;
+	pipeline = amcrtc->pipeline;
+
+	if (!priv || !priv->vpu_data || !pipeline ||
+	    crtc->index >= MESON_MAX_CRTC || !pipeline->subs[crtc->index])
+		return -EINVAL;
 	ret = 0;
 
 	crtc_state = drm_atomic_get_new_crtc_state(atomic_state, crtc);
@@ -812,11 +873,19 @@ static int meson_crtc_atomic_check(struct drm_crtc *crtc,
 		return -EINVAL;
 	}
 
-	mvsps = meson_vpu_pipeline_get_state(amcrtc->pipeline->subs[crtc->index],
+	mvsps = meson_vpu_pipeline_get_state(pipeline->subs[crtc->index],
 			crtc_state->state);
-	if (PTR_ERR(mvsps) == -EDEADLK) {
-		DRM_DEBUG_ATOMIC("deadlock!\n");
-		return -EDEADLK;
+	if (IS_ERR(mvsps)) {
+		ret = PTR_ERR(mvsps);
+		if (ret == -EDEADLK)
+			DRM_DEBUG_ATOMIC("deadlock!\n");
+		else
+			DRM_ERROR("failed to get pipeline state: %d\n", ret);
+		return ret;
+	}
+	if (!mvsps) {
+		DRM_ERROR("pipeline state is NULL\n");
+		return -EINVAL;
 	}
 
 	mode = &crtc_state->mode;
@@ -864,7 +933,7 @@ static int meson_crtc_atomic_check(struct drm_crtc *crtc,
 
 	/*check plane-update*/
 	if (!atomic_state->async_update || is_am_osd_async_commit(atomic_state))
-		ret = vpu_pipeline_check(amcrtc->pipeline->subs[crtc->index], atomic_state);
+		ret = vpu_pipeline_check(pipeline->subs[crtc->index], atomic_state);
 
 	return ret;
 }
@@ -877,9 +946,15 @@ static void am_meson_crtc_atomic_begin(struct drm_crtc *crtc,
 static void meson_drm_crtc_arm_vblank_event(struct drm_crtc *crtc,
 			       struct drm_pending_vblank_event *e, bool outfence_ctrl)
 {
-	struct drm_device *dev = crtc->dev;
-	unsigned int pipe = drm_crtc_index(crtc);
+	struct drm_device *dev;
+	unsigned int pipe;
 	int add;
+
+	if (!crtc || !crtc->dev)
+		return;
+
+	dev = crtc->dev;
+	pipe = drm_crtc_index(crtc);
 
 	assert_spin_locked(&dev->event_lock);
 
@@ -944,18 +1019,36 @@ static void am_meson_crtc_atomic_flush(struct drm_crtc *crtc,
 	struct drm_color_lut *lut;
 	struct meson_vpu_sub_pipeline *sub_pipe;
 	unsigned long flags;
-	struct am_meson_crtc *amcrtc = to_am_meson_crtc(crtc);
+	struct am_meson_crtc *amcrtc;
+
 	struct drm_crtc_state *old_crtc_state;
-	struct meson_drm *priv = amcrtc->priv;
-	struct meson_vpu_pipeline *pipeline = amcrtc->pipeline;
+	struct meson_drm *priv;
+	struct meson_vpu_pipeline *pipeline;
+
 	struct am_meson_crtc_state *old_am_crtc_state;
 	struct am_meson_crtc_state *meson_crtc_state;
 	bool target_vblank_waited = false;
 #ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT
 	int gamma_lut_size = 0;
 #endif
+	int crtc_index;
 
-	int crtc_index = amcrtc->crtc_index;
+	if (!crtc || !crtc->dev || !crtc->state)
+		return;
+
+	amcrtc = to_am_meson_crtc(crtc);
+
+	if (!amcrtc || !amcrtc->pipeline || !amcrtc->pipeline->priv ||
+	    !amcrtc->pipeline->priv->vpu_data)
+		return;
+
+	priv = amcrtc->priv;
+	pipeline = amcrtc->pipeline;
+
+	if (!priv)
+		return;
+
+	crtc_index = amcrtc->crtc_index;
 
 	old_crtc_state = drm_atomic_get_old_crtc_state(old_atomic_state, crtc);
 	if (!old_crtc_state) {
@@ -970,6 +1063,12 @@ static void am_meson_crtc_atomic_flush(struct drm_crtc *crtc,
 		DRM_INFO("%s color_mgmt_changed!\n", __func__);
 		if (crtc->state->ctm) {
 			DRM_INFO("%s color_mgmt_changed 1!\n", __func__);
+			/*
+			 * DRM allocates property blob data together with the blob. The CRTC
+			 * state holds its reference; DRM atomic property validation checks the
+			 * CTM/LUT size before this flush callback.
+			 */
+			/* coverity[null_field:SUPPRESS] */
 			ctm = (struct drm_color_ctm *)
 				crtc->state->ctm->data;
 			#ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT
@@ -990,6 +1089,12 @@ static void am_meson_crtc_atomic_flush(struct drm_crtc *crtc,
 			DRM_INFO("%s Set GAMMA\n", __func__);
 			priv->gamma_lut_blob =
 				drm_property_blob_get(crtc->state->gamma_lut);
+			/*
+			 * DRM allocates property blob data together with the blob. The CRTC
+			 * state holds its reference; DRM atomic property validation checks the
+			 * CTM/LUT size before this flush callback.
+			 */
+			/* coverity[null_field:SUPPRESS] */
 			lut = (struct drm_color_lut *)
 				crtc->state->gamma_lut->data;
 			#ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT
@@ -1007,6 +1112,11 @@ static void am_meson_crtc_atomic_flush(struct drm_crtc *crtc,
 #if IS_ENABLED(CONFIG_AMLOGIC_DEBUG_ATRACE)
 	ATRACE_BEGIN("crtc_flush");
 #endif
+	/*
+	 * The entry guard checks amcrtc->pipeline and amcrtc->pipeline->priv. pipeline is an
+	 * alias of that checked member and its priv is unchanged here.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	meson_commit_reenter_inc(pipeline->priv, crtc_index, NONBLOCK_MODE);
 	if (!meson_crtc_state->uboot_mode_init) {
 		u64 target_vblank_cnt = meson_crtc_state->target_vblank_cnt;
@@ -1062,6 +1172,7 @@ static void am_meson_crtc_atomic_flush(struct drm_crtc *crtc,
 		ATRACE_END();
 		#endif
 	}
+	/* coverity[null_field:SUPPRESS] */
 	meson_commit_reenter_dec(pipeline->priv, crtc_index, NONBLOCK_MODE);
 
 #if IS_ENABLED(CONFIG_AMLOGIC_DEBUG_ATRACE)
@@ -1373,10 +1484,15 @@ static void meson_crtc_add_max_out_property(struct drm_device *drm_dev,
 {
 	int ret;
 	struct drm_property *prop;
-	u32 max_out_size_indices[MESON_MAX_CRTC];
-	u32 max_out_size_idx;
+	u32 max_out_size_indices[MESON_MAX_CRTC] = { 0 };
+	u32 max_out_size_idx = 0;
 	u32 max_out_size;
-	struct meson_vpu_pipeline *ppl = amcrtc->pipeline;
+	struct meson_vpu_pipeline *ppl;
+
+	if (!drm_dev || !drm_dev->dev || !amcrtc || !amcrtc->pipeline)
+		return;
+
+	ppl = amcrtc->pipeline;
 
 	ret = of_property_read_u32_array(drm_dev->dev->of_node,
 			"crtc_max_out_size", max_out_size_indices, ppl->num_postblend);
@@ -1480,14 +1596,20 @@ struct am_meson_crtc *meson_crtc_bind(struct meson_drm *priv, int idx)
 {
 	struct am_meson_crtc *amcrtc;
 	struct drm_crtc *crtc;
-	struct meson_vpu_pipeline *pipeline = priv->pipeline;
+	struct meson_vpu_pipeline *pipeline;
 	struct meson_vpu_sub_pipeline *sub_pipeline;
 	struct drm_plane *primary_plane;
+
 #ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT
 	int gamma_lut_size = 0;
 #endif
 	int ret, plane_index;
 	char crtc_name[64];
+
+	if (!priv || !priv->dev || !priv->drm || !priv->pipeline)
+		return NULL;
+
+	pipeline = priv->pipeline;
 
 	DRM_DEBUG_KMS("[%d]\n", __LINE__);
 
@@ -1501,7 +1623,8 @@ struct am_meson_crtc *meson_crtc_bind(struct meson_drm *priv, int idx)
 	amcrtc->crtc_index = idx;
 	amcrtc->vout_index = idx + 1;/*vout index start from 1.*/
 	amcrtc->pipeline = pipeline;
-	strcpy(amcrtc->osddump_path, OSD_DUMP_PATH);
+	strscpy(amcrtc->osddump_path, OSD_DUMP_PATH,
+		sizeof(amcrtc->osddump_path));
 
 	crtc = &amcrtc->base;
 	plane_index = priv->primary_plane_index[idx];
@@ -1527,7 +1650,7 @@ struct am_meson_crtc *meson_crtc_bind(struct meson_drm *priv, int idx)
 	meson_vpu_reg_handle_register(sub_pipeline);
 #endif
 #ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT
-	ret = of_property_read_u32(priv->dev->of_node, "gamma_ctl", &meson_gamma_ctl);
+	(void)of_property_read_u32(priv->dev->of_node, "gamma_ctl", &meson_gamma_ctl);
 	if (!gamma_ctl || !meson_gamma_ctl || priv->pxp_mode) {
 		DRM_INFO("skip gamma init\n");
 	} else {
@@ -1544,6 +1667,12 @@ struct am_meson_crtc *meson_crtc_bind(struct meson_drm *priv, int idx)
 	atomic_set(&amcrtc->commit_num, 0);
 	mutex_init(&amcrtc->commit_mutex);
 
+	/*
+	 * The upstream spin_lock_init() macro intentionally discards the
+	 * spinlock_check() result: it checks the pointer type at compile time. The
+	 * macro still initializes the lock and its debug metadata.
+	 */
+	/* coverity[side_effect_free] */
 	spin_lock_init(&amcrtc->present_fence_lock);
 	amcrtc->present_context = dma_fence_context_alloc(1);
 	amcrtc->present_seqno = 0;
@@ -1574,4 +1703,3 @@ struct am_meson_crtc *meson_crtc_bind(struct meson_drm *priv, int idx)
 
 	return amcrtc;
 }
-

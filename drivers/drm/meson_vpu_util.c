@@ -23,6 +23,9 @@ static int drm_vsync_rdma_handle[RDMA_COUNT] = {-1, -1, -1};
 static void meson_vpu_vsync_rdma_irq(void *arg)
 {
 	struct meson_vpu_sub_pipeline *sub_pipeline = arg;
+	if (!sub_pipeline || !sub_pipeline->pipeline || !sub_pipeline->pipeline->priv)
+		return;
+
 
 	if (drm_vsync_rdma_handle[sub_pipeline->index] == -1)
 		return;
@@ -36,7 +39,12 @@ static struct rdma_op_s meson_vpu_vsync_rdma_op[VPP_MAX];
 void meson_vpu_reg_handle_register(void *arg)
 {
 	struct meson_vpu_sub_pipeline *sub_pipeline = arg;
-	u32 vpp_index = sub_pipeline->index;
+	u32 vpp_index;
+
+	if (!sub_pipeline || !sub_pipeline->pipeline || !sub_pipeline->pipeline->priv)
+		return;
+
+	vpp_index = sub_pipeline->index;
 
 	if (drm_vsync_rdma_handle[vpp_index] == -1) {
 		meson_vpu_vsync_rdma_op[vpp_index].irq_cb = meson_vpu_vsync_rdma_irq;
@@ -413,7 +421,7 @@ void meson_drm_shadow_update_bits(struct rdma_reg_ops *reg_ops, u32 reg, u32 mas
 	u32 reg_val;
 	u32 shadow_val;
 
-	if (!reg_ops || !mask)
+	if (!reg_ops || !reg_ops->rdma_write_reg || !mask)
 		return;
 
 	ctx = meson_reg_shadow_get();

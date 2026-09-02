@@ -186,6 +186,12 @@ static struct hdmitx_color_attr *meson_hdmitx_get_candidate_attr_list
 	const char *outputmode = crtc_state->base.adjusted_mode.name;
 	struct hdmitx_color_attr *attr_list = NULL;
 	enum hdmi_hdr_status hdr_status = SDR;
+	/*
+	 * meson_hdmitx_dev_bind() rejects a NULL interface before storing hdmitx_dev
+	 * and registering callbacks. The field is not cleared during the lifetime of
+	 * this bound connector.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct hdmitx_common *tx_comm = to_hdmitx_common(am_hdmi->hdmitx_dev);
 
 	if (am_hdmi->recovery_mode)
@@ -219,6 +225,12 @@ static bool meson_hdmitx_test_color_attr(struct am_hdmi_tx *am_hdmi,
 	struct hdmitx_common_state comm_state;
 	char *outputmode = crtc_state->base.adjusted_mode.name;
 	struct hdmitx_color_attr *attr_list = NULL;
+	/*
+	 * meson_hdmitx_dev_bind() rejects a NULL interface before storing hdmitx_dev
+	 * and registering callbacks. The field is not cleared during the lifetime of
+	 * this bound connector.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct hdmitx_common *common = to_hdmitx_common(am_hdmi->hdmitx_dev);
 
 	if (test_attr->colorformat == HDMI_COLORSPACE_RESERVED6)
@@ -259,6 +271,12 @@ static int meson_hdmitx_decide_color_attr
 	struct hdmitx_common_state comm_state;
 	char *outputmode = crtc_state->base.adjusted_mode.name;
 	struct hdmitx_color_attr *attr_list = NULL;
+	/*
+	 * meson_hdmitx_dev_bind() rejects a NULL interface before storing hdmitx_dev
+	 * and registering callbacks. The field is not cleared during the lifetime of
+	 * this bound connector.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct hdmitx_common *common = to_hdmitx_common(am_hdmi->hdmitx_dev);
 
 	if (!outputmode) {
@@ -315,7 +333,7 @@ cea_mode_alternate_clock(const struct drm_display_mode *cea_mode)
 	 * variant for 240 and 480 line modes,
 	 * and the 60Hz variant otherwise.
 	 */
-	clock = DIV_ROUND_CLOSEST(clock * 1000, 1001);
+	clock = DIV_ROUND_CLOSEST_ULL((u64)clock * 1000, 1001);
 
 	return clock;
 }
@@ -325,6 +343,12 @@ static void meson_hdmitx_add_alter_mode(struct drm_connector *connector,
 {
 	struct drm_display_mode *newmode;
 	unsigned int clock1, clock2;
+	/*
+	 * drm_connector_init() binds connector->dev. Only successfully initialized
+	 * connectors reach this driver callback, and DRM keeps that device
+	 * association until connector cleanup.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct drm_device *dev = connector->dev;
 	int vrefresh;
 
@@ -481,6 +505,12 @@ static int meson_hdmitx_mode_probed_add(int count, int *vics,
 	conf = &priv->of_conf;
 
 	for (i = 0; i < count; i++) {
+		/*
+		 * drm_connector_init() binds connector->dev. Only successfully initialized
+		 * connectors reach this driver callback, and DRM keeps that device
+		 * association until connector cleanup.
+		 */
+		/* coverity[null_field:SUPPRESS] */
 		mode = drm_mode_create(connector->dev);
 		if (!mode) {
 			DRM_ERROR("drm mode create failed.\n");
@@ -559,6 +589,12 @@ int meson_hdmitx_get_modes(struct drm_connector *connector)
 		return count;
 	}
 
+	/*
+	 * meson_hdmitx_dev_bind() rejects a NULL interface before storing hdmitx_dev
+	 * and registering callbacks. The field is not cleared during the lifetime of
+	 * this bound connector.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	tx_comm = to_hdmitx_common(am_hdmitx->hdmitx_dev);
 
 	raw_edid = hdmitx_get_raw_edid(tx_comm);
@@ -684,6 +720,12 @@ static enum drm_connector_status am_hdmitx_connector_detect
 	(struct drm_connector *connector, bool force)
 {
 	struct am_hdmi_tx *am_hdmi = connector_to_am_hdmi(connector);
+	/*
+	 * meson_hdmitx_dev_bind() rejects a NULL interface before storing hdmitx_dev
+	 * and registering callbacks. The field is not cleared during the lifetime of
+	 * this bound connector.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct hdmitx_common *tx_comm = to_hdmitx_common(am_hdmi->hdmitx_dev);
 	int hpdstat = hdmitx_get_hpd_state(tx_comm);
 
@@ -695,7 +737,11 @@ static enum drm_connector_status am_hdmitx_connector_detect
 static int _get_hdr_info(const struct hdr_info *hdr)
 {
 	int hdr_cap_value = 0;
-	const struct hdr10_plus_info *hdr10p = &hdr->hdr10plus_info;
+	const struct hdr10_plus_info *hdr10p;
+
+	if (!hdr)
+		return 0;
+	hdr10p = &hdr->hdr10plus_info;
 
 	/*
 	 * hdr_cap_value:
@@ -737,6 +783,9 @@ static int get_hdr_info_rx(struct hdmitx_common *tx_comm)
 static int __get_dv_info(const struct dv_info *dv)
 {
 	int dv_flag = 0;
+
+	if (!dv)
+		return 0;
 
 	/*The Rx don't support DolbyVision*/
 	if (dv->ieeeoui != DV_IEEE_OUI || dv->block_flag != CORRECT)
@@ -982,6 +1031,9 @@ static int am_hdmitx_connector_atomic_set_property
 	struct hdmitx_color_attr *attr = &hdmitx_state->color_attr_para;
 	struct hdmitx_common *tx_comm = meson_get_hdmitx_common(connector);
 
+	if (!tx_comm)
+		return -ENODEV;
+
 	DRM_DEBUG_KMS("\n");
 	if (property == am_hdmi->update_attr_prop) {
 		hdmitx_state->update = true;
@@ -1024,12 +1076,16 @@ static int am_hdmitx_connector_atomic_get_property
 {
 	struct hdmitx_common *tx_comm = meson_get_hdmitx_common(connector);
 	struct am_hdmi_tx *am_hdmi = connector_to_am_hdmi(connector);
-	struct am_hdmitx_connector_state *hdmitx_state =
-		to_am_hdmitx_connector_state(state);
-	struct hdmitx_color_attr *attr = &hdmitx_state->color_attr_para;
+	struct am_hdmitx_connector_state *hdmitx_state;
+	struct hdmitx_color_attr *attr;
 	struct meson_hdr_static_metadata mHdrMetaDataValue;
 	struct drm_property_blob *new_metadata, *old_metadata;
 	bool replaced;
+
+	if (!state || !val || !tx_comm)
+		return -EINVAL;
+	hdmitx_state = to_am_hdmitx_connector_state(state);
+	attr = &hdmitx_state->color_attr_para;
 
 	if (property == am_hdmi->update_attr_prop) {
 		*val = 0;
@@ -1100,6 +1156,19 @@ static int am_hdmitx_connector_atomic_get_property
 	} else if (property == am_hdmi->static_meta_prop) {
 		get_metadata(tx_comm, &mHdrMetaDataValue);
 		old_metadata = hdmitx_state->metadata;
+		/*
+		 * drm_connector_init() binds connector->dev. Only successfully initialized
+		 * connectors reach this driver callback, and DRM keeps that device
+		 * association until connector cleanup.
+		 */
+		/*
+		 * The source pointer and sizeof(mHdrMetaDataValue) describe the same
+		 * three-byte object. Upstream drm_property_create_blob() copies that exact
+		 * length; the memcpy/fortify model incorrectly substitutes INT_MAX -
+		 * sizeof(blob) for this fixed-length call.
+		 */
+		/* coverity[overrun-buffer-val:SUPPRESS] */
+		/* coverity[null_field:SUPPRESS] */
 		new_metadata = drm_property_create_blob(connector->dev,
 			sizeof(mHdrMetaDataValue), &mHdrMetaDataValue);
 		if (IS_ERR(new_metadata)) {
@@ -1151,6 +1220,12 @@ int meson_hdmitx_atomic_check(struct drm_connector *connector,
 	struct am_hdmitx_connector_state *new_hdmitx_state, *old_hdmitx_state;
 	struct drm_crtc_state *new_crtc_state = NULL;
 	struct am_hdmi_tx *am_hdmi = connector_to_am_hdmi(connector);
+	/*
+	 * meson_hdmitx_dev_bind() rejects a NULL interface before storing hdmitx_dev
+	 * and registering callbacks. The field is not cleared during the lifetime of
+	 * this bound connector.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct hdmitx_common *tx_comm = to_hdmitx_common(am_hdmi->hdmitx_dev);
 	unsigned int hdmitx_content_type = hdmitx_common_get_content_types(tx_comm);
 	struct am_meson_crtc_state *meson_crtc_state;
@@ -1228,10 +1303,14 @@ struct drm_connector_state *meson_hdmitx_atomic_duplicate_state
 	(struct drm_connector *connector)
 {
 	struct am_hdmitx_connector_state *new_state;
-	struct am_hdmitx_connector_state *cur_state =
-		to_am_hdmitx_connector_state(connector->state);
-	struct am_hdmi_tx *am_hdmi = connector_to_am_hdmi(connector);
+	struct am_hdmitx_connector_state *cur_state;
+	struct am_hdmi_tx *am_hdmi;
 
+	if (!connector || !connector->state)
+		return NULL;
+
+	cur_state = to_am_hdmitx_connector_state(connector->state);
+	am_hdmi = connector_to_am_hdmi(connector);
 	new_state = kzalloc(sizeof(*new_state), GFP_KERNEL);
 	if (!new_state)
 		return NULL;
@@ -1298,11 +1377,23 @@ void meson_hdmitx_atomic_print_state(struct drm_printer *p,
 	int i, num_group = 0;
 	struct hdmitx_vrr_mode_group *group;
 	struct hdmitx_vrr_mode_group *groups;
-	struct drm_connector *connector = state->connector;
-	struct am_hdmi_tx *am_hdmi = connector_to_am_hdmi(connector);
-	struct hdmitx_common *tx_comm = to_hdmitx_common(am_hdmi->hdmitx_dev);
-	struct am_hdmitx_connector_state *hdmitx_state =
-		to_am_hdmitx_connector_state(state);
+	struct drm_connector *connector;
+	struct am_hdmi_tx *am_hdmi;
+
+	struct hdmitx_common *tx_comm;
+	struct am_hdmitx_connector_state *hdmitx_state;
+
+	if (!state || !state->connector)
+		return;
+
+	connector = state->connector;
+	am_hdmi = connector_to_am_hdmi(connector);
+
+	if (!am_hdmi || !am_hdmi->hdmitx_dev)
+		return;
+
+	tx_comm = to_hdmitx_common(am_hdmi->hdmitx_dev);
+	hdmitx_state = to_am_hdmitx_connector_state(state);
 
 	groups = kcalloc(MAX_VRR_MODE_GROUP, sizeof(*groups), GFP_KERNEL);
 	if (groups)
@@ -1388,7 +1479,12 @@ static void meson_hdmitx_hdcp_work_func(struct work_struct *work)
 {
 	struct am_hdmi_tx *am_hdmi = container_of(work, struct am_hdmi_tx, hdcp_update_work);
 	struct drm_connector *connector = &am_hdmi->base.connector;
-	struct drm_modeset_lock *mode_lock = &connector->dev->mode_config.connection_mutex;
+	struct drm_modeset_lock *mode_lock;
+
+	if (!connector->dev)
+		return;
+
+	mode_lock = &connector->dev->mode_config.connection_mutex;
 
 	drm_modeset_lock(mode_lock, NULL);
 	drm_hdcp_update_content_protection(connector, am_hdmi->content_protection);
@@ -1554,24 +1650,39 @@ void meson_hdmitx_update(struct drm_connector_state *new_state,
 	struct drm_connector_state *old_state)
 {
 	int mute_op = OFF_AVMUTE;
-	struct drm_connector *connector = new_state->connector;
-	struct am_hdmi_tx *am_hdmi = connector_to_am_hdmi(connector);
-	struct hdmitx_common *tx_comm = meson_get_hdmitx_common(connector);
-	struct am_hdmitx_connector_state *old_hdmitx_state =
-		to_am_hdmitx_connector_state(old_state);
-	struct am_hdmitx_connector_state *new_hdmitx_state =
-		to_am_hdmitx_connector_state(new_state);
+	struct drm_connector *connector;
+	struct am_hdmi_tx *am_hdmi;
+	struct hdmitx_common *tx_comm;
+	struct am_hdmitx_connector_state *old_hdmitx_state;
+	struct am_hdmitx_connector_state *new_hdmitx_state;
 	struct drm_crtc_state *old_crtc_state;
 	struct drm_crtc_state *new_crtc_state;
 	struct am_meson_crtc_state *old_am_crtc_state;
 	struct am_meson_crtc_state *meson_crtc_state;
-	struct drm_atomic_state *old_atomic_state = old_state->state;
-	struct drm_crtc *crtc = new_state->crtc;
+	struct drm_atomic_state *old_atomic_state;
+	struct drm_crtc *crtc;
+
+	if (!new_state || !new_state->connector || !new_state->crtc || !new_state->crtc->state)
+		return;
+
+	if (!new_state || !old_state || !new_state->connector || !old_state->state)
+		return;
+	connector = new_state->connector;
+	am_hdmi = connector_to_am_hdmi(connector);
+	tx_comm = meson_get_hdmitx_common(connector);
+	if (!tx_comm)
+		return;
+	old_hdmitx_state = to_am_hdmitx_connector_state(old_state);
+	new_hdmitx_state = to_am_hdmitx_connector_state(new_state);
+	old_atomic_state = old_state->state;
+	crtc = new_state->crtc;
 
 	if (crtc) {
 		old_crtc_state = drm_atomic_get_old_crtc_state(old_atomic_state, crtc);
-		old_am_crtc_state = to_am_meson_crtc_state(old_crtc_state);
 		new_crtc_state = drm_atomic_get_new_crtc_state(old_atomic_state, crtc);
+		if (!old_crtc_state || !new_crtc_state)
+			return;
+		old_am_crtc_state = to_am_meson_crtc_state(old_crtc_state);
 		meson_crtc_state = to_am_meson_crtc_state(new_crtc_state);
 
 #ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT_VECM
@@ -1624,10 +1735,19 @@ static void meson_hdmitx_hdcp_notify(void *data, int type, int result)
 {
 	struct am_hdmi_tx *am_hdmi = (struct am_hdmi_tx *)data;
 	struct drm_connector *connector = &am_hdmi->base.connector;
+	/*
+	 * meson_hdmitx_dev_bind() rejects a NULL interface before storing hdmitx_dev
+	 * and registering callbacks. The field is not cleared during the lifetime of
+	 * this bound connector.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct hdmitx_common *tx_comm = to_hdmitx_common(am_hdmi->hdmitx_dev);
-	struct drm_modeset_lock *mode_lock =
-		&connector->dev->mode_config.connection_mutex;
+	struct drm_modeset_lock *mode_lock;
 
+	if (!connector->dev)
+		return;
+
+	mode_lock = &connector->dev->mode_config.connection_mutex;
 	drm_modeset_lock(mode_lock, NULL);
 
 	if (type == HDCP_KEY_UPDATE && result == HDCP_AUTH_UNKNOWN) {
@@ -1693,10 +1813,16 @@ static const struct drm_connector_funcs am_hdmi_connector_funcs = {
 static int meson_hdmitx_update_dv_eotf(struct am_hdmi_tx *am_hdmi, struct drm_display_mode *mode,
 	u8 *crtc_eotf_type)
 {
-	struct hdmitx_common *tx_comm = to_hdmitx_common(am_hdmi->hdmitx_dev);
+	struct hdmitx_common *tx_comm;
 	const struct dv_info *dvcap = NULL;
 	u8 dv_types = 0;
-	u8 eotf_type = *crtc_eotf_type;
+	u8 eotf_type;
+
+	if (!am_hdmi || !am_hdmi->hdmitx_dev)
+		return -EINVAL;
+
+	tx_comm = to_hdmitx_common(am_hdmi->hdmitx_dev);
+	eotf_type = *crtc_eotf_type;
 
 	hdmitx_set_hdr_priority(tx_comm, tx_comm->hdr_priority,
 			&am_hdmi->hdr_info, &am_hdmi->dv_info);
@@ -1753,8 +1879,13 @@ static int meson_hdmitx_update_hdr_eotf(struct am_hdmi_tx *am_hdmi, struct drm_d
 	/*refer to sink_hdr_support()*/
 	const u8 hdr10_bit = BIT(2);
 	const u8 hlg_bit = BIT(3);
-	struct hdmitx_common *tx_comm = to_hdmitx_common(am_hdmi->hdmitx_dev);
+	struct hdmitx_common *tx_comm;
 	const struct hdr_info *hdrcap = NULL;
+
+	if (!am_hdmi || !am_hdmi->hdmitx_dev)
+		return -EINVAL;
+
+	tx_comm = to_hdmitx_common(am_hdmi->hdmitx_dev);
 
 	hdmitx_set_hdr_priority(tx_comm, tx_comm->hdr_priority,
 			&am_hdmi->hdr_info, &am_hdmi->dv_info);
@@ -1775,10 +1906,16 @@ static int meson_hdmitx_decide_eotf_type
 	(struct am_hdmi_tx *am_hdmi, struct am_meson_crtc_state *meson_crtc_state,
 	struct am_hdmitx_connector_state *hdmitx_state)
 {
-	struct hdmitx_common *tx_comm = to_hdmitx_common(am_hdmi->hdmitx_dev);
+	struct hdmitx_common *tx_comm;
 	u8 crtc_eotf_type = HDMI_EOTF_TRADITIONAL_GAMMA_SDR;
 	int ret = 0;
-	struct drm_display_mode *mode = &meson_crtc_state->base.adjusted_mode;
+	struct drm_display_mode *mode;
+
+	if (!am_hdmi || !am_hdmi->hdmitx_dev || !meson_crtc_state || !hdmitx_state)
+		return -EINVAL;
+
+	tx_comm = to_hdmitx_common(am_hdmi->hdmitx_dev);
+	mode = &meson_crtc_state->base.adjusted_mode;
 
 	/*If the HDMI cable is not plugin before starting the board,pref_hdr_policy
 	 *may not be available in am_meson_update_output_state() function
@@ -1861,6 +1998,12 @@ static void meson_hdmitx_cal_brr(struct am_hdmi_tx *am_hdmi,
 	char mode_name[DRM_DISPLAY_MODE_LEN];
 	struct hdmitx_vrr_mode_group *groups;
 	const struct hdmi_timing *timing;
+	/*
+	 * meson_hdmitx_dev_bind() rejects a NULL interface before storing hdmitx_dev
+	 * and registering callbacks. The field is not cleared during the lifetime of
+	 * this bound connector.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct hdmitx_common *tx_comm = to_hdmitx_common(am_hdmi->hdmitx_dev);
 
 	groups = kcalloc(MAX_VRR_MODE_GROUP, sizeof(*groups), GFP_KERNEL);
@@ -1896,6 +2039,9 @@ static void meson_hdmitx_cal_brr(struct am_hdmi_tx *am_hdmi,
 	}
 
 	timing = hdmitx_mode_vic_to_hdmi_timing(vic);
+	if (!timing || !timing->name)
+		return;
+
 	if (!timing) {
 		DRM_ERROR("Get timing by vic [%d] failed.\n", vic);
 		return;
@@ -1941,9 +2087,16 @@ void meson_hdmitx_encoder_atomic_mode_set(struct drm_encoder *encoder,
 	struct hdmitx_color_attr *attr = &hdmitx_state->color_attr_para;
 	struct drm_display_mode *adj_mode = &crtc_state->adjusted_mode;
 	struct am_hdmi_tx *am_hdmi = encoder_to_am_hdmi(encoder);
-	struct am_meson_crtc *amcrtc = to_am_meson_crtc(crtc_state->crtc);
-	char *modename = adj_mode->name;
-	struct meson_connector_dev *hdmitx_dev = am_hdmi->hdmitx_dev;
+	struct am_meson_crtc *amcrtc;
+	char *modename;
+	struct meson_connector_dev *hdmitx_dev;
+
+	if (!am_hdmi || !am_hdmi->hdmitx_dev)
+		return;
+
+	amcrtc = to_am_meson_crtc(crtc_state->crtc);
+	modename = adj_mode->name;
+	hdmitx_dev = am_hdmi->hdmitx_dev;
 
 	DRM_DEBUG_KMS("[%d]: enter\n", __LINE__);
 
@@ -1976,8 +2129,8 @@ int meson_encoder_vrr_change(struct drm_encoder *encoder,
 		return 0;
 
 	conn_state = drm_atomic_get_new_connector_state(state, connector);
-	if (!conn_state)
-		return 0;
+	if (!conn_state || !conn_state->crtc)
+		return -EINVAL;
 
 	crtc = conn_state->crtc;
 	new_state = drm_atomic_get_new_crtc_state(state, crtc);
@@ -2036,25 +2189,41 @@ int meson_encoder_vrr_change(struct drm_encoder *encoder,
 void meson_hdmitx_encoder_atomic_enable(struct drm_encoder *encoder,
 	struct drm_atomic_state *state)
 {
-	struct am_hdmi_tx *am_hdmi = encoder_to_am_hdmi(encoder);
-	struct drm_connector *conn = &am_hdmi->base.connector;
+	struct am_hdmi_tx *am_hdmi;
+	struct drm_connector *conn;
 	struct vrr_setting_info vrr_info;
-	struct am_meson_crtc_state *meson_crtc_state =
-		to_am_meson_crtc_state(encoder->crtc->state);
-	struct drm_connector_state *conn_state =
-		drm_atomic_get_new_connector_state(state, conn);
-	struct drm_connector_state *old_conn_state =
-		drm_atomic_get_old_connector_state(state, conn);
-	struct am_hdmitx_connector_state *meson_conn_state =
-		to_am_hdmitx_connector_state(conn_state);
-	struct am_hdmitx_connector_state *old_meson_conn_state =
-		to_am_hdmitx_connector_state(old_conn_state);
-	struct drm_display_mode *mode = &encoder->crtc->state->adjusted_mode;
-	int dst_vrefresh, mode_vrefresh = drm_mode_vrefresh(mode);
-	struct am_meson_crtc *amcrtc = to_am_meson_crtc(encoder->crtc);
-	enum vmode_e vmode = meson_crtc_state->vmode;
-	struct hdmitx_common *tx_comm = to_hdmitx_common(am_hdmi->hdmitx_dev);
+	struct am_meson_crtc_state *meson_crtc_state;
+	struct drm_connector_state *conn_state, *old_conn_state;
+	struct am_hdmitx_connector_state *meson_conn_state;
+	struct am_hdmitx_connector_state *old_meson_conn_state;
+	struct drm_display_mode *mode;
+	int dst_vrefresh, mode_vrefresh;
+	struct am_meson_crtc *amcrtc;
+	enum vmode_e vmode;
+	struct hdmitx_common *tx_comm;
 	bool is_alter;
+
+	if (!encoder || !encoder->crtc || !encoder->crtc->state)
+		return;
+
+	if (!encoder || !encoder->crtc || !encoder->crtc->state || !state)
+		return;
+	am_hdmi = encoder_to_am_hdmi(encoder);
+	if (!am_hdmi->hdmitx_dev)
+		return;
+	conn = &am_hdmi->base.connector;
+	conn_state = drm_atomic_get_new_connector_state(state, conn);
+	old_conn_state = drm_atomic_get_old_connector_state(state, conn);
+	if (!conn_state || !old_conn_state)
+		return;
+	meson_crtc_state = to_am_meson_crtc_state(encoder->crtc->state);
+	meson_conn_state = to_am_hdmitx_connector_state(conn_state);
+	old_meson_conn_state = to_am_hdmitx_connector_state(old_conn_state);
+	mode = &encoder->crtc->state->adjusted_mode;
+	mode_vrefresh = drm_mode_vrefresh(mode);
+	amcrtc = to_am_meson_crtc(encoder->crtc);
+	vmode = meson_crtc_state->vmode;
+	tx_comm = to_hdmitx_common(am_hdmi->hdmitx_dev);
 
 	DRM_DEBUG_KMS("[%d]\n", __LINE__);
 
@@ -2143,11 +2312,23 @@ void meson_hdmitx_encoder_atomic_enable(struct drm_encoder *encoder,
 void meson_hdmitx_encoder_atomic_disable(struct drm_encoder *encoder,
 	struct drm_atomic_state *state)
 {
-	struct am_hdmi_tx *am_hdmi = encoder_to_am_hdmi(encoder);
-	struct hdmitx_common *tx_comm = to_hdmitx_common(am_hdmi->hdmitx_dev);
-	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
-	struct am_meson_crtc_state *meson_crtc_state =
-		to_am_meson_crtc_state(encoder->crtc->state);
+	struct am_hdmi_tx *am_hdmi;
+
+	struct hdmitx_common *tx_comm;
+	struct hdmitx_hw_common *hw_comm;
+	struct am_meson_crtc_state *meson_crtc_state;
+
+	if (!encoder || !encoder->crtc || !encoder->crtc->state)
+		return;
+
+	am_hdmi = encoder_to_am_hdmi(encoder);
+
+	if (!am_hdmi || !am_hdmi->hdmitx_dev)
+		return;
+
+	tx_comm = to_hdmitx_common(am_hdmi->hdmitx_dev);
+	hw_comm = tx_comm->tx_hw;
+	meson_crtc_state = to_am_meson_crtc_state(encoder->crtc->state);
 
 	if (meson_crtc_state->seamless)
 		return;
@@ -2187,11 +2368,18 @@ static int meson_hdmitx_encoder_autoselect_attr(struct drm_encoder *encoder,
 	struct hdmitx_color_attr *attr = &hdmitx_state->color_attr_para;
 	struct drm_display_mode *adj_mode = &crtc_state->adjusted_mode;
 	struct am_hdmi_tx *am_hdmi = encoder_to_am_hdmi(encoder);
-	struct hdmitx_common *tx_comm = to_hdmitx_common(am_hdmi->hdmitx_dev);
+	struct hdmitx_common *tx_comm;
 	bool update_attr = false;
-	char *modename = adj_mode->name;
+	char *modename;
 	int ret = 0;
-	u64 sequence_id = hdmitx_state->hcs.state_sequence_id;
+	u64 sequence_id;
+
+	if (!am_hdmi || !am_hdmi->hdmitx_dev)
+		return -EINVAL;
+
+	tx_comm = to_hdmitx_common(am_hdmi->hdmitx_dev);
+	modename = adj_mode->name;
+	sequence_id = hdmitx_state->hcs.state_sequence_id;
 
 	vic = hdmitx_common_parse_vic_in_edid(tx_comm, modename);
 	if (vic == HDMI_0_UNKNOWN) {
@@ -2278,19 +2466,27 @@ static int meson_hdmitx_encoder_atomic_check(struct drm_encoder *encoder,
 					     struct drm_connector_state *conn_state)
 {
 	struct am_hdmi_tx *am_hdmi = encoder_to_am_hdmi(encoder);
-	struct am_meson_crtc_state *meson_crtc_state =
-		to_am_meson_crtc_state(crtc_state);
-	struct am_hdmitx_connector_state *hdmitx_state =
-		to_am_hdmitx_connector_state(conn_state);
-	struct hdmitx_color_attr *attr = &hdmitx_state->color_attr_para;
-	struct drm_display_mode *adj_mode = &crtc_state->adjusted_mode;
-	char *modename = adj_mode->name;
-	struct hdmitx_common *common = to_hdmitx_common(am_hdmi->hdmitx_dev);
-	u64 sequence_id = hdmitx_state->hcs.state_sequence_id;
+	struct am_meson_crtc_state *meson_crtc_state;
+	struct am_hdmitx_connector_state *hdmitx_state;
+	struct hdmitx_color_attr *attr;
+	struct drm_display_mode *adj_mode;
+	char *modename;
+	struct hdmitx_common *common;
+	u64 sequence_id;
 	int ret = 0;
 	bool is_alter;
 	u32 brr = 0, qms_en = 0;
 
+	if (!am_hdmi || !am_hdmi->hdmitx_dev)
+		return -EINVAL;
+
+	meson_crtc_state = to_am_meson_crtc_state(crtc_state);
+	hdmitx_state = to_am_hdmitx_connector_state(conn_state);
+	attr = &hdmitx_state->color_attr_para;
+	adj_mode = &crtc_state->adjusted_mode;
+	modename = adj_mode->name;
+	common = to_hdmitx_common(am_hdmi->hdmitx_dev);
+	sequence_id = hdmitx_state->hcs.state_sequence_id;
 	/* do not atomic check if hpd is low*/
 	if (strstr(modename, "dummy") || !hdmitx_get_hpd_state(common))
 		return 0;
@@ -2316,6 +2512,9 @@ static int meson_hdmitx_encoder_atomic_check(struct drm_encoder *encoder,
 		meson_hdmitx_cal_brr(am_hdmi, meson_crtc_state, adj_mode);
 		modename = meson_crtc_state->brr_mode;
 	}
+
+	if (!conn_state || !conn_state->state)
+		return -EINVAL;
 
 	meson_encoder_vrr_change(encoder, conn_state->state);
 
@@ -2474,7 +2673,13 @@ static void meson_hdmitx_init_colorspace_property(struct drm_device *drm_dev,
 {
 	struct drm_property *prop;
 
-	int colorformat, bitdepth;
+	int colorformat = 0, bitdepth = 0;
+	/*
+	 * meson_hdmitx_dev_bind() rejects a NULL interface before storing hdmitx_dev
+	 * and registering callbacks. The field is not cleared during the lifetime of
+	 * this bound connector.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct hdmitx_common *common = to_hdmitx_common(am_hdmi->hdmitx_dev);
 
 	hdmitx_get_attr(common, &colorformat, &bitdepth);
@@ -2496,7 +2701,13 @@ static void meson_hdmitx_init_colordepth_property(struct drm_device *drm_dev,
 {
 	struct drm_property *prop;
 
-	int colorformat, bitdepth;
+	int colorformat = 0, bitdepth = 0;
+	/*
+	 * meson_hdmitx_dev_bind() rejects a NULL interface before storing hdmitx_dev
+	 * and registering callbacks. The field is not cleared during the lifetime of
+	 * this bound connector.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct hdmitx_common *common = to_hdmitx_common(am_hdmi->hdmitx_dev);
 
 	hdmitx_get_attr(common, &colorformat, &bitdepth);
@@ -2541,7 +2752,13 @@ static void meson_hdmitx_init_hdr_priority_property(struct drm_device *drm_dev,
 						  struct am_hdmi_tx *am_hdmi)
 {
 	struct drm_property *prop;
-	u32 hdr_priority;
+	u32 hdr_priority = 0;
+	/*
+	 * meson_hdmitx_dev_bind() rejects a NULL interface before storing hdmitx_dev
+	 * and registering callbacks. The field is not cleared during the lifetime of
+	 * this bound connector.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct hdmitx_common *tx_comm = to_hdmitx_common(am_hdmi->hdmitx_dev);
 
 	hdmitx_get_hdr_priority(tx_comm, &hdr_priority);
@@ -2574,14 +2791,23 @@ static void meson_hdmitx_hpd_cb(void *data)
 {
 	struct am_hdmi_tx *am_hdmi = (struct am_hdmi_tx *)data;
 	struct drm_connector *connector = &am_hdmi->base.connector;
+	/*
+	 * meson_hdmitx_dev_bind() rejects a NULL interface before storing hdmitx_dev
+	 * and registering callbacks. The field is not cleared during the lifetime of
+	 * this bound connector.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct hdmitx_common *tx_comm = to_hdmitx_common(am_hdmi->hdmitx_dev);
-	struct drm_modeset_lock *mode_lock =
-		&connector->dev->mode_config.connection_mutex;
+	struct drm_modeset_lock *mode_lock;
 #ifdef CONFIG_CEC_NOTIFIER
 	struct edid *pedid;
 	unsigned char *raw_edid = NULL;
 #endif
 
+	if (!connector->dev)
+		return;
+
+	mode_lock = &connector->dev->mode_config.connection_mutex;
 	DRM_INFO("drm hdmitx hpd notify\n");
 	if (!hdmitx_get_hpd_state(tx_comm) && !am_hdmi->android_path) {
 		drm_modeset_lock(mode_lock, NULL);
@@ -2617,7 +2843,7 @@ static void meson_hdmitx_hpd_cb(void *data)
 int meson_hdmitx_dev_bind(struct drm_device *drm,
 	int type, struct meson_connector_dev *intf)
 {
-	struct meson_drm *priv = drm->dev_private;
+	struct meson_drm *priv;
 	struct am_hdmi_tx *am_hdmi;
 	struct drm_connector *connector;
 	struct drm_encoder *encoder;
@@ -2625,16 +2851,22 @@ int meson_hdmitx_dev_bind(struct drm_device *drm,
 	struct connector_hpd_cb hpd_cb;
 	struct hdmitx_common *tx_comm;
 	int ret;
-	int connector_type = type;
+	int connector_type;
 	char *connector_name = NULL;
 	int encoder_type = DRM_MODE_ENCODER_TMDS;
 	struct drm_property *type_prop = NULL;
+
 #ifdef CONFIG_CEC_NOTIFIER
 	struct edid *pedid;
 	unsigned char *raw_edid = NULL;
 #endif
 	struct connector_hdcp_cb hdcp_cb;
 	int hdcp_ctl_lvl;
+
+	if (!drm || !drm->dev || !drm->dev_private || !intf)
+		return -EINVAL;
+
+	priv = drm->dev_private;
 
 	DRM_DEBUG_KMS("[%d] type =%d\n", __LINE__, type);
 	am_hdmi = devm_kzalloc(drm->dev, sizeof(*am_hdmi), GFP_KERNEL);
@@ -2748,7 +2980,9 @@ int meson_hdmitx_dev_bind(struct drm_device *drm,
 		return ret;
 	}
 
-	drm_connector_attach_encoder(connector, encoder);
+	ret = drm_connector_attach_encoder(connector, encoder);
+	if (ret)
+		return ret;
 
 	/*hpd irq moved to amhdmitx, register call back */
 	hpd_cb.callback = meson_hdmitx_hpd_cb;
@@ -2817,9 +3051,16 @@ int meson_hdmitx_dev_bind(struct drm_device *drm,
 int meson_hdmitx_dev_unbind(struct drm_device *drm,
 	int type, struct meson_connector_dev *intf)
 {
-	struct drm_connector *connector = intf->conn;
-	struct am_hdmi_tx *am_hdmi = connector_to_am_hdmi(connector);
-	struct hdmitx_common *tx_comm = to_hdmitx_common(am_hdmi->hdmitx_dev);
+	struct drm_connector *connector;
+	struct am_hdmi_tx *am_hdmi;
+	struct hdmitx_common *tx_comm;
+
+	if (!intf || !intf->conn)
+		return -EINVAL;
+
+	connector = intf->conn;
+	am_hdmi = connector_to_am_hdmi(connector);
+	tx_comm = to_hdmitx_common(am_hdmi->hdmitx_dev);
 
 	drm_hdmitx_common_hdcp_exit(tx_comm);
 
@@ -2831,7 +3072,19 @@ int meson_hdmitx_dev_unbind(struct drm_device *drm,
 	}
 #endif
 
+	/*
+	 * Successful bind installs this connector and encoder with their fixed local
+	 * funcs tables, both containing destroy callbacks. Unbind runs before encoder
+	 * cleanup; connector cleanup does not replace the encoder funcs table.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	am_hdmi->base.connector.funcs->destroy(connector);
+	/*
+	 * Successful bind installs this connector and encoder with their fixed local
+	 * funcs tables, both containing destroy callbacks. Unbind runs before encoder
+	 * cleanup; connector cleanup does not replace the encoder funcs table.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	am_hdmi->encoder.funcs->destroy(&am_hdmi->encoder);
 	cancel_work_sync(&am_hdmi->hdcp_update_work);
 
@@ -2844,9 +3097,9 @@ int am_meson_mode_testattr_ioctl(struct drm_device *dev,
 	struct drm_connector *connector;
 	struct hdmitx_common *tx_comm;
 	struct hdmitx_common_state *new_state;
-	enum hdmi_colorspace cs;
-	enum hdmi_color_depth cd;
-	enum hdmi_quantization_range cr;
+	enum hdmi_colorspace cs = 0;
+	enum hdmi_color_depth cd = 0;
+	enum hdmi_quantization_range cr = 0;
 	struct drm_mode_test_attr *f = data;
 	struct drm_mode_object *mo;
 

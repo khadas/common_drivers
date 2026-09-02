@@ -58,6 +58,12 @@ int meson_create_fence_ioctl(struct drm_device *dev,
 	if (!user_fence)
 		return -ENOMEM;
 
+	/*
+	 * The upstream spin_lock_init() macro intentionally discards the
+	 * spinlock_check() result: it checks the pointer type at compile time. The
+	 * macro still initializes the lock and its debug metadata.
+	 */
+	/* coverity[side_effect_free] */
 	spin_lock_init(&user_fence->lock);
 
 	dma_fence_init(&user_fence->base,

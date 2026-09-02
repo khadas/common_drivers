@@ -613,11 +613,20 @@ static void g12a_osd_afbc_set_state(struct meson_vpu_block *vblk,
 
 	afbc = to_afbc_block(vblk);
 	afbc_state = to_afbc_state(state);
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. Derived base members and local pipeline aliases refer to the
+	 * same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	pipeline = vblk->pipeline;
 	osd_index = vblk->index;
+	/* coverity[null_field:SUPPRESS] */
 	osd_reg = pipeline->osds[osd_index]->reg;
 	afbc_reg = afbc->afbc_regs;
 	plane_info = &mvsps->plane_info[osd_index];
+	/* coverity[null_field:SUPPRESS] */
 	reg_ops = state->sub->reg_ops;
 
 	arm_fbc_check_status(afbc->status_regs);
@@ -625,11 +634,13 @@ static void g12a_osd_afbc_set_state(struct meson_vpu_block *vblk,
 	if (!plane_info->afbc_en) {
 		if (is_meson_s6_cpu()) {
 #ifndef CONFIG_AMLOGIC_ZAPPER_CUT
+			/* coverity[null_field:SUPPRESS] */
 			t7_osd_afbc_enable(vblk, reg_ops, afbc->status_regs, osd_index, 0);
 				if (osd_index == 2)
 					reg_ops->rdma_write_reg_bits(VPP2_MISC, 0, 0, 1);
 #endif
 		} else {
+			/* coverity[null_field:SUPPRESS] */
 			osd_afbc_enable(vblk, reg_ops, osd_index, 0);
 		}
 
@@ -638,12 +649,14 @@ static void g12a_osd_afbc_set_state(struct meson_vpu_block *vblk,
 
 	if (is_meson_s6_cpu()) {
 #ifndef CONFIG_AMLOGIC_ZAPPER_CUT
+		/* coverity[null_field:SUPPRESS] */
 		t7_osd_afbc_enable(vblk, reg_ops, afbc->status_regs, osd_index, 1);
 		if (osd_index == 2)
 			//s6 viu2 src from mali afbcd
 			reg_ops->rdma_write_reg_bits(VPP2_MISC, 1, 0, 1);
 #endif
 	} else {
+		/* coverity[null_field:SUPPRESS] */
 		osd_afbc_enable(vblk, reg_ops, osd_index, 1);
 	}
 
@@ -653,6 +666,11 @@ static void g12a_osd_afbc_set_state(struct meson_vpu_block *vblk,
 
 	pixel_format = afbc_pix_format(plane_info->pixel_format);
 	info = drm_format_info(plane_info->pixel_format);
+	if (!info) {
+		DRM_ERROR("invalid AFBC pixel format %#x\n",
+			  plane_info->pixel_format);
+		return;
+	}
 	depth = info->depth;
 	bpp = info->cpp[0] * 8;
 	header_addr = plane_info->phy_addr;
@@ -756,9 +774,18 @@ static void g12a_osd_afbc_set_state(struct meson_vpu_block *vblk,
 static void osd_afbc_ctrl_init(struct meson_vpu_block *vblk,
 	struct rdma_reg_ops *reg_ops, struct meson_vpu_sub_pipeline_state *mvps)
 {
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. The set_state caller forwards the checked objects to this
+	 * helper. Derived base members and local pipeline aliases refer to the same checked
+	 * objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct meson_vpu_pipeline *pipeline = vblk->pipeline;
 	int i;
 
+	/* coverity[null_field:SUPPRESS] */
 	if (pipeline->osd_axi_sel == 1) {
 		if (afbc_first_update_done)
 			return;
@@ -839,12 +866,21 @@ static void t7_osd_afbc_set_state(struct meson_vpu_block *vblk,
 
 	afbc = to_afbc_block(vblk);
 	afbc_state = to_afbc_state(state);
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. Derived base members and local pipeline aliases refer to the
+	 * same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	pipeline = vblk->pipeline;
+	/* coverity[null_field:SUPPRESS] */
 	reg_ops = state->sub->reg_ops;
 	core_enable = 0;
 
 	afbc_stat_reg = afbc->status_regs;
 	arm_fbc_check_status(afbc_stat_reg);
+	/* coverity[null_field:SUPPRESS] */
 	osd_afbc_ctrl_init(vblk, reg_ops, mvps);
 
 	for (i = afbc->start_surface; i <= afbc->end_surface; i++) {
@@ -860,6 +896,7 @@ static void t7_osd_afbc_set_state(struct meson_vpu_block *vblk,
 				mvps->sec_src |= MALI_AFBCD_SECURE;
 #endif
 
+			/* coverity[null_field:SUPPRESS] */
 			t7_osd_afbc_enable(vblk, reg_ops, afbc_stat_reg, osd_index, 1);
 
 			aligned_32 = 1;
@@ -867,6 +904,11 @@ static void t7_osd_afbc_set_state(struct meson_vpu_block *vblk,
 
 			pixel_format = afbc_pix_format(plane_info->pixel_format);
 			info = drm_format_info(plane_info->pixel_format);
+			if (!info) {
+				DRM_ERROR("invalid AFBC pixel format %#x\n",
+					  plane_info->pixel_format);
+				return;
+			}
 			depth = info->depth;
 			bpp = info->cpp[0] * 8;
 			header_addr = plane_info->phy_addr;
@@ -996,6 +1038,7 @@ static void t7_osd_afbc_set_state(struct meson_vpu_block *vblk,
 				}
 			}
 		} else {
+			/* coverity[null_field:SUPPRESS] */
 			t7_osd_afbc_enable(vblk, reg_ops, afbc_stat_reg, i, 0);
 		}
 	}
@@ -1039,7 +1082,15 @@ static void t3_osd_afbc_set_state(struct meson_vpu_block *vblk,
 
 	afbc = to_afbc_block(vblk);
 	afbc_state = to_afbc_state(state);
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. Derived base members and local pipeline aliases refer to the
+	 * same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	pipeline = vblk->pipeline;
+	/* coverity[null_field:SUPPRESS] */
 	reg_ops = state->sub->reg_ops;
 
 	afbc_stat_reg = afbc->status_regs;
@@ -1051,6 +1102,7 @@ static void t3_osd_afbc_set_state(struct meson_vpu_block *vblk,
 		if (mvsps->plane_info[i].enable && mvsps->plane_info[i].afbc_en) {
 			core_enable = 1;
 			osd_index = i;
+			/* coverity[null_field:SUPPRESS] */
 			osd_reg = pipeline->osds[osd_index]->reg;
 			afbc_reg = &afbc->afbc_regs[osd_index];
 			plane_info = &mvsps->plane_info[osd_index];
@@ -1060,6 +1112,7 @@ static void t3_osd_afbc_set_state(struct meson_vpu_block *vblk,
 				mvsps->sec_src |= MALI_AFBCD_SECURE;
 #endif
 
+			/* coverity[null_field:SUPPRESS] */
 			t7_osd_afbc_enable(vblk, reg_ops, afbc_stat_reg, osd_index, 1);
 
 			aligned_32 = 1;
@@ -1067,6 +1120,11 @@ static void t3_osd_afbc_set_state(struct meson_vpu_block *vblk,
 
 			pixel_format = afbc_pix_format(plane_info->pixel_format);
 			info = drm_format_info(plane_info->pixel_format);
+			if (!info) {
+				DRM_ERROR("invalid AFBC pixel format %#x\n",
+					  plane_info->pixel_format);
+				return;
+			}
 			depth = info->depth;
 			bpp = info->cpp[0] * 8;
 			header_addr = plane_info->phy_addr;
@@ -1170,14 +1228,18 @@ static void t3_osd_afbc_set_state(struct meson_vpu_block *vblk,
 				MESON_DRM_BLOCK("invalid afbc top ctrl index\n");
 		} else {
 			if (i == 0)
+				/* coverity[null_field:SUPPRESS] */
 				reg_ops->rdma_write_reg_bits(VIU_OSD1_PATH_CTRL, 0, 31, 1);
 			else if (i == 1)
+				/* coverity[null_field:SUPPRESS] */
 				reg_ops->rdma_write_reg_bits(VIU_OSD2_PATH_CTRL, 0, 31, 1);
 			else if (i == 2)
+				/* coverity[null_field:SUPPRESS] */
 				reg_ops->rdma_write_reg_bits(VIU_OSD3_PATH_CTRL, 0, 31, 1);
 			else
 				MESON_DRM_BLOCK("invalid afbc top ctrl index\n");
 
+			/* coverity[null_field:SUPPRESS] */
 			t7_osd_afbc_enable(vblk, reg_ops, afbc_stat_reg, i, 0);
 		}
 	}
@@ -1221,7 +1283,15 @@ static void s5_osd_afbc_set_state(struct meson_vpu_block *vblk,
 
 	afbc = to_afbc_block(vblk);
 	afbc_state = to_afbc_state(state);
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. Derived base members and local pipeline aliases refer to the
+	 * same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	pipeline = vblk->pipeline;
+	/* coverity[null_field:SUPPRESS] */
 	reg_ops = state->sub->reg_ops;
 
 	afbc_stat_reg = afbc->status_regs;
@@ -1233,6 +1303,7 @@ static void s5_osd_afbc_set_state(struct meson_vpu_block *vblk,
 		if (mvsps->plane_info[i].enable && mvsps->plane_info[i].afbc_en) {
 			core_enable = 1;
 			osd_index = i;
+			/* coverity[null_field:SUPPRESS] */
 			osd_reg = pipeline->osds[osd_index]->reg;
 			afbc_reg = &afbc->afbc_regs[osd_index];
 			plane_info = &mvsps->plane_info[osd_index];
@@ -1242,6 +1313,7 @@ static void s5_osd_afbc_set_state(struct meson_vpu_block *vblk,
 				mvsps->sec_src |= MALI_AFBCD_SECURE;
 #endif
 
+			/* coverity[null_field:SUPPRESS] */
 			t7_osd_afbc_enable(vblk, reg_ops, afbc_stat_reg, osd_index, 1);
 
 			aligned_32 = 1;
@@ -1249,6 +1321,11 @@ static void s5_osd_afbc_set_state(struct meson_vpu_block *vblk,
 
 			pixel_format = afbc_pix_format(plane_info->pixel_format);
 			info = drm_format_info(plane_info->pixel_format);
+			if (!info) {
+				DRM_ERROR("invalid AFBC pixel format %#x\n",
+					  plane_info->pixel_format);
+				return;
+			}
 			depth = info->depth;
 			bpp = info->cpp[0] * 8;
 			header_addr = plane_info->phy_addr;
@@ -1352,12 +1429,15 @@ static void s5_osd_afbc_set_state(struct meson_vpu_block *vblk,
 				MESON_DRM_BLOCK("invalid afbc top ctrl index\n");
 		} else {
 			if (i == 0)
+				/* coverity[null_field:SUPPRESS] */
 				reg_ops->rdma_write_reg_bits(VPP_INTF_OSD1_CTRL, 0, 0, 1);
 			else if (i == 2)
+				/* coverity[null_field:SUPPRESS] */
 				reg_ops->rdma_write_reg_bits(VPP_INTF_OSD3_CTRL, 0, 0, 1);
 			else
 				MESON_DRM_BLOCK("invalid afbc top ctrl index\n");
 
+			/* coverity[null_field:SUPPRESS] */
 			t7_osd_afbc_enable(vblk, reg_ops, afbc_stat_reg, i, 0);
 		}
 	}
@@ -1401,7 +1481,15 @@ static void t3x_osd_afbc_set_state(struct meson_vpu_block *vblk,
 
 	afbc = to_afbc_block(vblk);
 	afbc_state = to_afbc_state(state);
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. Derived base members and local pipeline aliases refer to the
+	 * same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	pipeline = vblk->pipeline;
+	/* coverity[null_field:SUPPRESS] */
 	reg_ops = state->sub->reg_ops;
 
 	afbc_stat_reg = afbc->status_regs;
@@ -1413,6 +1501,7 @@ static void t3x_osd_afbc_set_state(struct meson_vpu_block *vblk,
 		if (mvsps->plane_info[i].enable && mvsps->plane_info[i].afbc_en) {
 			core_enable = 1;
 			osd_index = i;
+			/* coverity[null_field:SUPPRESS] */
 			osd_reg = pipeline->osds[osd_index]->reg;
 			afbc_reg = &afbc->afbc_regs[osd_index];
 			plane_info = &mvsps->plane_info[osd_index];
@@ -1422,6 +1511,7 @@ static void t3x_osd_afbc_set_state(struct meson_vpu_block *vblk,
 				mvsps->sec_src |= MALI_AFBCD_SECURE;
 #endif
 
+			/* coverity[null_field:SUPPRESS] */
 			t7_osd_afbc_enable(vblk, reg_ops, afbc_stat_reg, osd_index, 1);
 
 			aligned_32 = 1;
@@ -1429,6 +1519,11 @@ static void t3x_osd_afbc_set_state(struct meson_vpu_block *vblk,
 
 			pixel_format = afbc_pix_format(plane_info->pixel_format);
 			info = drm_format_info(plane_info->pixel_format);
+			if (!info) {
+				DRM_ERROR("invalid AFBC pixel format %#x\n",
+					  plane_info->pixel_format);
+				return;
+			}
 			depth = info->depth;
 			bpp = info->cpp[0] * 8;
 			header_addr = plane_info->phy_addr;
@@ -1532,14 +1627,18 @@ static void t3x_osd_afbc_set_state(struct meson_vpu_block *vblk,
 				MESON_DRM_BLOCK("invalid afbc top ctrl index\n");
 		} else {
 			if (i == 0)
+				/* coverity[null_field:SUPPRESS] */
 				reg_ops->rdma_write_reg_bits(VPP_INTF_OSD1_CTRL, 0, 0, 1);
 			else if (i == 1)
+				/* coverity[null_field:SUPPRESS] */
 				reg_ops->rdma_write_reg_bits(VPP_INTF_OSD2_CTRL, 0, 0, 1);
 			else if (i == 2)
+				/* coverity[null_field:SUPPRESS] */
 				reg_ops->rdma_write_reg_bits(VPP_INTF_OSD3_CTRL, 0, 0, 1);
 			else
 				MESON_DRM_BLOCK("invalid afbc top ctrl index\n");
 
+			/* coverity[null_field:SUPPRESS] */
 			t7_osd_afbc_enable(vblk, reg_ops, afbc_stat_reg, i, 0);
 		}
 	}
@@ -1581,16 +1680,26 @@ static void s6_osd_afbc_set_state(struct meson_vpu_block *vblk,
 
 	afbc = to_afbc_block(vblk);
 	afbc_state = to_afbc_state(state);
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. Derived base members and local pipeline aliases refer to the
+	 * same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	pipeline = vblk->pipeline;
 	osd_index = vblk->index;
+	/* coverity[null_field:SUPPRESS] */
 	osd_reg = pipeline->osds[osd_index]->reg;
 	afbc_reg = afbc->afbc_regs;
 	plane_info = &mvsps->plane_info[osd_index];
+	/* coverity[null_field:SUPPRESS] */
 	reg_ops = state->sub->reg_ops;
 
 	arm_fbc_check_status(afbc->status_regs);
 
 	if (!plane_info->afbc_en) {
+		/* coverity[null_field:SUPPRESS] */
 		t7_osd_afbc_enable(vblk, reg_ops, afbc->status_regs, osd_index, 0);
 
 		if (osd_index == 2)
@@ -1599,6 +1708,7 @@ static void s6_osd_afbc_set_state(struct meson_vpu_block *vblk,
 		return;
 	}
 
+	/* coverity[null_field:SUPPRESS] */
 	t7_osd_afbc_enable(vblk, reg_ops, afbc->status_regs, osd_index, 1);
 
 	if (osd_index == 2)
@@ -1613,6 +1723,11 @@ static void s6_osd_afbc_set_state(struct meson_vpu_block *vblk,
 
 	pixel_format = afbc_pix_format(plane_info->pixel_format);
 	info = drm_format_info(plane_info->pixel_format);
+	if (!info) {
+		DRM_ERROR("invalid AFBC pixel format %#x\n",
+			  plane_info->pixel_format);
+		return;
+	}
 	depth = info->depth;
 	bpp = info->cpp[0] * 8;
 	header_addr = plane_info->phy_addr;
@@ -1985,6 +2100,12 @@ static void osd_afbc_hw_disable(struct meson_vpu_block *vblk,
 	struct meson_vpu_afbc *afbc = to_afbc_block(vblk);
 	u32 osd_index = vblk->index;
 
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() check the block
+	 * pipeline/priv and sub_pipeline->reg_ops/obj.state/pipeline/priv before disable.
+	 * This callback uses those same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	osd_afbc_enable(vblk, sub_pipeline->reg_ops, osd_index, 0);
 	MESON_DRM_BLOCK("%s disable called.\n", afbc->base.name);
 }
@@ -1995,6 +2116,12 @@ static void t7_osd_afbc_hw_disable(struct meson_vpu_block *vblk,
 {
 	struct meson_vpu_afbc *afbc = to_afbc_block(vblk);
 
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() check the block
+	 * pipeline/priv and sub_pipeline->reg_ops/obj.state/pipeline/priv before disable.
+	 * This callback uses those same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	t7_osd_afbc_enable(vblk, sub_pipeline->reg_ops,
 					afbc->status_regs, vblk->index, 0);
 	MESON_DRM_BLOCK("%s disable called.\n", afbc->base.name);
@@ -2003,8 +2130,18 @@ static void t7_osd_afbc_hw_disable(struct meson_vpu_block *vblk,
 
 static void osd_afbc_hw_init(struct meson_vpu_block *vblk)
 {
+	/*
+	 * VPU_PIPELINE_HW_INIT() validates vblk->ops, vblk->pipeline and pipeline->priv
+	 * before the init callback. Derived block base members refer to that same checked
+	 * vblk.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct meson_vpu_pipeline *pipeline = vblk->pipeline;
 	struct meson_vpu_afbc *afbc = to_afbc_block(vblk);
+
+	/* coverity[null_field:SUPPRESS] */
+	if (!pipeline->subs[VPP0] || !pipeline->subs[VPP0]->reg_ops)
+		return;
 
 	afbc->afbc_regs = &afbc_osd_regs[vblk->index];
 	afbc->status_regs = &afbc_status_regs;
@@ -2021,8 +2158,18 @@ static void osd_afbc_hw_init(struct meson_vpu_block *vblk)
 #ifndef CONFIG_AMLOGIC_ZAPPER_CUT
 static void s7_osd_afbc_hw_init(struct meson_vpu_block *vblk)
 {
+	/*
+	 * VPU_PIPELINE_HW_INIT() validates vblk->ops, vblk->pipeline and pipeline->priv
+	 * before the init callback. Derived block base members refer to that same checked
+	 * vblk.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct meson_vpu_pipeline *pipeline = vblk->pipeline;
 	struct meson_vpu_afbc *afbc = to_afbc_block(vblk);
+
+	/* coverity[null_field:SUPPRESS] */
+	if (!pipeline->subs[VPP0] || !pipeline->subs[VPP0]->reg_ops)
+		return;
 
 	afbc->afbc_regs = &afbc_osd_regs[vblk->index];
 	afbc->status_regs = &afbc_status_regs;
@@ -2070,8 +2217,18 @@ static void t7_osd_afbc_hw_init(struct meson_vpu_block *vblk)
 
 static void t3_osd_afbc_hw_init(struct meson_vpu_block *vblk)
 {
+	/*
+	 * VPU_PIPELINE_HW_INIT() validates vblk->ops, vblk->pipeline and pipeline->priv
+	 * before the init callback. Derived block base members refer to that same checked
+	 * vblk.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct meson_vpu_pipeline *pipeline = vblk->pipeline;
 	struct meson_vpu_afbc *afbc = to_afbc_block(vblk);
+
+	/* coverity[null_field:SUPPRESS] */
+	if (!pipeline->subs[VPP0] || !pipeline->subs[VPP0]->reg_ops)
+		return;
 
 	afbc->afbc_regs = &afbc_osd_t7_regs[0];
 	afbc->status_regs = &afbc_status_t3_regs[vblk->index];
@@ -2105,8 +2262,18 @@ static void t3_osd_afbc_hw_init(struct meson_vpu_block *vblk)
 
 static void s5_osd_afbc_hw_init(struct meson_vpu_block *vblk)
 {
+	/*
+	 * VPU_PIPELINE_HW_INIT() validates vblk->ops, vblk->pipeline and pipeline->priv
+	 * before the init callback. Derived block base members refer to that same checked
+	 * vblk.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct meson_vpu_pipeline *pipeline = vblk->pipeline;
 	struct meson_vpu_afbc *afbc = to_afbc_block(vblk);
+
+	/* coverity[null_field:SUPPRESS] */
+	if (!pipeline->subs[VPP0] || !pipeline->subs[VPP0]->reg_ops)
+		return;
 
 	afbc->afbc_regs = &afbc_osd_t7_regs[0];
 	afbc->status_regs = &afbc_status_s5_regs[vblk->index];
@@ -2169,8 +2336,18 @@ static void t3x_osd_afbc_hw_init(struct meson_vpu_block *vblk)
 
 static void s7d_osd_afbc_hw_init(struct meson_vpu_block *vblk)
 {
+	/*
+	 * VPU_PIPELINE_HW_INIT() validates vblk->ops, vblk->pipeline and pipeline->priv
+	 * before the init callback. Derived block base members refer to that same checked
+	 * vblk.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct meson_vpu_pipeline *pipeline = vblk->pipeline;
 	struct meson_vpu_afbc *afbc = to_afbc_block(vblk);
+
+	/* coverity[null_field:SUPPRESS] */
+	if (!pipeline->subs[VPP0] || !pipeline->subs[VPP0]->reg_ops)
+		return;
 
 	afbc->afbc_regs = &afbc_osd_regs[vblk->index];
 	afbc->status_regs = &afbc_status_regs;
@@ -2186,8 +2363,22 @@ static void s7d_osd_afbc_hw_init(struct meson_vpu_block *vblk)
 
 static void s6_osd_afbc_hw_init(struct meson_vpu_block *vblk)
 {
+	/*
+	 * VPU_PIPELINE_HW_INIT() validates vblk->ops, vblk->pipeline and pipeline->priv
+	 * before the init callback. Derived block base members refer to that same checked
+	 * vblk.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct meson_vpu_pipeline *pipeline = vblk->pipeline;
 	struct meson_vpu_afbc *afbc = to_afbc_block(vblk);
+
+	/* coverity[null_field:SUPPRESS] */
+	if (!pipeline->subs[VPP0] || !pipeline->subs[VPP0]->reg_ops)
+		return;
+
+	if (vblk->index != 0 && vblk->index != 1 &&
+		(!pipeline->subs[VPP1] || !pipeline->subs[VPP1]->reg_ops))
+		return;
 
 	afbc->afbc_regs = &afbc_osd_s6_regs[vblk->index];
 	afbc->num_of_4k_osd = 2;

@@ -389,6 +389,12 @@ meson_plane_position_calc(struct meson_vpu_osd_layer_info *plane_info,
 {
 	u32 dst_w, dst_h, src_w, src_h, scan_mode_out;
 	struct am_osd_plane *amp;
+	/*
+	 * The plane atomic-check caller checks state->state before invoking this
+	 * helper. atomic_state is that same checked pointer and is not replaced
+	 * before drm_atomic_get_crtc_state().
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct drm_atomic_state *atomic_state = state->state;
 	struct drm_crtc *crtc = state->crtc;
 	struct drm_crtc_state *crtc_state;
@@ -553,6 +559,12 @@ meson_video_plane_position_calc(struct meson_vpu_video_layer_info *plane_info,
 {
 	u32 orig_w, orig_h;
 	u32 crop_w = 0, crop_h = 0;
+	/*
+	 * The plane atomic-check caller checks state->state before invoking this
+	 * helper. atomic_state is that same checked pointer and is not replaced
+	 * before drm_atomic_get_crtc_state().
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct drm_atomic_state *atomic_state = state->state;
 	struct drm_crtc *crtc = state->crtc;
 	struct drm_crtc_state *crtc_state;
@@ -798,6 +810,9 @@ static int am_meson_detect_osd_mmu_pg_mode(struct am_meson_gem_object *obj,
 		ok = true;
 
 		for_each_sg(obj->sg->sgl, sg, nents, i) {
+			if (!sg)
+				return -EINVAL;
+
 			phys = sg_phys(sg);
 			dma = sg_dma_address(sg);
 
@@ -854,8 +869,14 @@ static bool am_meson_sg_is_contiguous(struct sg_table *sgt)
 		return true;
 
 	for_each_sg(sgt->sgl, sg, sgt->orig_nents, i) {
-		phys_addr_t addr = sg_phys(sg);
-		unsigned int len = sg->length;
+		phys_addr_t addr;
+		unsigned int len;
+
+		if (!sg)
+			return false;
+
+		addr = sg_phys(sg);
+		len = sg->length;
 
 		if (!len)
 			return false;
@@ -949,6 +970,9 @@ static int am_meson_gem_create_osd_mmu_table(struct device *dev,
 		obj->sg->orig_nents : obj->sg->nents;
 
 	for_each_sg(obj->sg->sgl, sg, nents, i) {
+		if (!sg)
+			return -EINVAL;
+
 		phys = sg_phys(sg);
 
 		if (!IS_ALIGNED(phys, page_size) ||
@@ -1016,6 +1040,11 @@ static int meson_plane_mmu_check(struct am_osd_plane *osd_plane,
 	struct meson_vpu_pipeline *pipeline;
 	struct am_meson_gem_object *obj;
 	struct meson_drm *priv;
+	/*
+	 * The only caller, meson_plane_atomic_check(), checks drv and
+	 * drv->pipeline before passing this same osd_plane to MMU check.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct meson_drm *drv = osd_plane->drv;
 	int ret = 0;
 	u32 pg_mode = 0;
@@ -1028,6 +1057,11 @@ static int meson_plane_mmu_check(struct am_osd_plane *osd_plane,
 
 	obj = meson_fb->bufp[0];
 	fb_size = obj->base.size;
+	/*
+	 * The only caller, meson_plane_atomic_check(), checks drv and
+	 * drv->pipeline before passing this same osd_plane to MMU check.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	pipeline = drv->pipeline;
 	priv = pipeline->priv;
 
@@ -1089,7 +1123,7 @@ static int meson_plane_fb_check(struct drm_plane *plane,
 	struct drm_framebuffer *fb = new_state->fb;
 	#ifdef CONFIG_AMLOGIC_DRM_USE_ION
 	struct am_osd_plane *osd_plane = to_am_osd_plane(plane);
-	struct meson_drm *drv = osd_plane->drv;
+	struct meson_drm *drv;
 	struct am_meson_fb *meson_fb;
 	#else
 	struct drm_gem_cma_object *gem;
@@ -1098,6 +1132,10 @@ static int meson_plane_fb_check(struct drm_plane *plane,
 	phys_addr_t phyaddr;
 
 	#ifdef CONFIG_AMLOGIC_DRM_USE_ION
+	if (!osd_plane || !osd_plane->drv)
+		return -EINVAL;
+
+	drv = osd_plane->drv;
 	meson_fb = container_of(fb, struct am_meson_fb, base);
 	if (!meson_fb) {
 		DRM_DEBUG_DRIVER("meson_fb is NULL\n");
@@ -1200,8 +1238,8 @@ static int meson_video_plane_fb_check(struct drm_plane *plane,
 	phys_addr_t phyaddr, phyaddr1 = 0;
 
 	#ifdef CONFIG_AMLOGIC_DRM_USE_ION
-	if (!fb) {
-		DRM_INFO("fb is NULL!\n");
+	if (!fb || !fb->format) {
+		DRM_INFO("fb/format is NULL!\n");
 		return -EINVAL;
 	}
 
@@ -1285,9 +1323,21 @@ static int meson_plane_get_fb_info(struct drm_plane *plane,
 				   struct drm_plane_state *new_state,
 				   struct meson_vpu_osd_layer_info *plane_info)
 {
-	struct am_osd_plane *osd_plane = to_am_osd_plane(plane);
-	struct drm_framebuffer *fb = new_state->fb;
-	struct meson_drm *drv = osd_plane->drv;
+	struct am_osd_plane *osd_plane;
+	struct drm_framebuffer *fb;
+	const struct drm_format_info *format;
+	struct meson_drm *drv;
+
+	if (!plane || !plane_info || !new_state || !new_state->fb)
+		return -EINVAL;
+
+	fb = new_state->fb;
+	format = fb->format;
+	if (!format)
+		return -EINVAL;
+
+	osd_plane = to_am_osd_plane(plane);
+	drv = osd_plane->drv;
 
 	if (!drv) {
 		DRM_INFO("%s new_state/meson_drm is NULL!\n", __func__);
@@ -1297,7 +1347,7 @@ static int meson_plane_get_fb_info(struct drm_plane *plane,
 		DRM_INFO("%s invalid plane_index!\n", __func__);
 		return -EINVAL;
 	}
-	plane_info->pixel_format = fb->format->format;
+	plane_info->pixel_format = format->format;
 	plane_info->byte_stride = fb->pitches[0];
 	plane_info->fb_w = fb->width;
 	plane_info->fb_h = fb->height;
@@ -1358,7 +1408,7 @@ static int meson_plane_get_fb_info(struct drm_plane *plane,
 		DRM_DEBUG_DRIVER("gfcd enable config mismatched with real frame,please check dts!");
 
 	DRM_DEBUG_DRIVER("flags=%d,pixel_format=0x%x,modifier=0x%llx,stride=%d\n",
-		fb->flags, fb->format->format, fb->modifier, plane_info->byte_stride);
+		fb->flags, format->format, fb->modifier, plane_info->byte_stride);
 	DRM_DEBUG_DRIVER("afbc_en=%u,afbc_inter_format=0x%x,process_unit=%d,afrc_cu_bits=%d\n",
 		plane_info->afbc_en, plane_info->afbc_inter_format,
 		plane_info->process_unit, plane_info->afrc_cu_bits);
@@ -1369,9 +1419,21 @@ static int meson_video_plane_get_fb_info(struct drm_plane *plane,
 					 struct drm_plane_state *new_state,
 			struct meson_vpu_video_layer_info *plane_info)
 {
-	struct am_video_plane *video_plane = to_am_video_plane(plane);
-	struct drm_framebuffer *fb = new_state->fb;
-	struct meson_drm *drv = video_plane->drv;
+	struct am_video_plane *video_plane;
+	struct drm_framebuffer *fb;
+	const struct drm_format_info *format;
+	struct meson_drm *drv;
+
+	if (!plane || !plane_info || !new_state || !new_state->fb)
+		return -EINVAL;
+
+	fb = new_state->fb;
+	format = fb->format;
+	if (!format)
+		return -EINVAL;
+
+	video_plane = to_am_video_plane(plane);
+	drv = video_plane->drv;
 
 	if (!drv) {
 		DRM_INFO("%s new_state/meson_drm is NULL!\n", __func__);
@@ -1381,7 +1443,7 @@ static int meson_video_plane_get_fb_info(struct drm_plane *plane,
 		DRM_INFO("%s invalid plane_index!\n", __func__);
 		return -EINVAL;
 	}
-	plane_info->pixel_format = fb->format->format;
+	plane_info->pixel_format = format->format;
 	plane_info->byte_stride = fb->pitches[0];
 	plane_info->fb_w = fb->width;
 	plane_info->fb_h = fb->height;
@@ -1410,7 +1472,6 @@ static void
 am_meson_video_fence_release(struct dma_fence *fence)
 {
 	kfree_rcu(fence, rcu);
-	fence = NULL;
 }
 
 static const char *
@@ -1516,6 +1577,13 @@ static int meson_video_prepare_fence(struct drm_plane *plane,
 			goto err_put_fence;
 		}
 
+		/*
+		 * The upstream ARM64 uaccess macro reaches its fault-recovery label
+		 * through asm goto and the exception table, which the C flow model does
+		 * not represent. The caller checks the user-access result; the recovery
+		 * code must remain available for -EFAULT.
+		 */
+		/* coverity[unreachable:SUPPRESS] */
 		if (put_user(fence_state->fd, fence_ptr)) {
 			ret = -EFAULT;
 			MESON_DRM_FENCE("put_user fail\n");
@@ -1576,6 +1644,13 @@ static int meson_video_prepare_repeat_fence(struct drm_plane *plane,
 			goto err_put_fence;
 		}
 
+		/*
+		 * The upstream ARM64 uaccess macro reaches its fault-recovery label
+		 * through asm goto and the exception table, which the C flow model does
+		 * not represent. The caller checks the user-access result; the recovery
+		 * code must remain available for -EFAULT.
+		 */
+		/* coverity[unreachable:SUPPRESS] */
 		if (put_user(fence_state->fd, fence_ptr)) {
 			ret = -EFAULT;
 			MESON_DRM_FENCE("put_user fail\n");
@@ -1654,6 +1729,13 @@ static int meson_video_prepare_present_fence(struct drm_plane *plane,
 			goto err_put_fence;
 		}
 
+		/*
+		 * The upstream ARM64 uaccess macro reaches its fault-recovery label
+		 * through asm goto and the exception table, which the C flow model does
+		 * not represent. The caller checks the user-access result; the recovery
+		 * code must remain available for -EFAULT.
+		 */
+		/* coverity[unreachable:SUPPRESS] */
 		if (put_user(fence_state->fd, fence_ptr)) {
 			ret = -EFAULT;
 			MESON_DRM_FENCE("put_user fail\n");
@@ -1689,8 +1771,17 @@ static int meson_plane_atomic_get_property(struct drm_plane *plane,
 {
 	struct am_osd_plane *osd_plane = to_am_osd_plane(plane);
 	struct am_meson_plane_state *plane_state;
-	struct meson_drm *drv = osd_plane->drv;
+	struct meson_drm *drv;
+
 	int ret = 0;
+
+	if (!osd_plane || !osd_plane->drv)
+		return -EINVAL;
+
+	drv = osd_plane->drv;
+
+	if (!drv || !drv->pipeline)
+		return -EINVAL;
 
 	plane_state = to_am_meson_plane_state(state);
 
@@ -1734,6 +1825,9 @@ static int meson_plane_atomic_set_property(struct drm_plane *plane,
 	struct drm_property_blob *new_blob = NULL;
 	int ret = 0;
 
+	if (!osd_plane || !osd_plane->drv)
+		return -EINVAL;
+
 	plane_state = to_am_meson_plane_state(state);
 
 	if (property == osd_plane->occupied_property) {
@@ -1744,6 +1838,12 @@ static int meson_plane_atomic_set_property(struct drm_plane *plane,
 		ret = 0;
 	} else if (property == osd_plane->palette) {
 		osd_plane->palette_id = val;
+		/*
+		 * The DRM bind entry assigns priv->drm before creating planes and publishing
+		 * their callbacks. The plane keeps this driver private object and its DRM
+		 * device until teardown.
+		 */
+		/* coverity[null_field:SUPPRESS] */
 		new_blob = drm_property_lookup_blob(osd_plane->drv->drm, val);
 		if (!new_blob)
 			return ret;
@@ -1832,6 +1932,13 @@ static int meson_video_plane_atomic_set_property(struct drm_plane *plane,
 		if (!fence_ptr)
 			return 0;
 
+		/*
+		 * The upstream ARM64 uaccess macro reaches its fault-recovery label
+		 * through asm goto and the exception table, which the C flow model does
+		 * not represent. The caller checks the user-access result; the recovery
+		 * code must remain available for -EFAULT.
+		 */
+		/* coverity[unreachable:SUPPRESS] */
 		if (put_user(-1, fence_ptr))
 			return -EFAULT;
 		set_present_fence_for_video(plane_state, fence_ptr);
@@ -1841,6 +1948,13 @@ static int meson_video_plane_atomic_set_property(struct drm_plane *plane,
 		if (!fence_ptr)
 			return 0;
 
+		/*
+		 * The upstream ARM64 uaccess macro reaches its fault-recovery label
+		 * through asm goto and the exception table, which the C flow model does
+		 * not represent. The caller checks the user-access result; the recovery
+		 * code must remain available for -EFAULT.
+		 */
+		/* coverity[unreachable:SUPPRESS] */
 		if (put_user(-1, fence_ptr))
 			return -EFAULT;
 		set_release_fence_for_video(plane_state, fence_ptr);
@@ -1848,6 +1962,12 @@ static int meson_video_plane_atomic_set_property(struct drm_plane *plane,
 		struct drm_property_blob *blob = NULL;
 
 		if (val) {
+			/*
+			 * drm_universal_plane_init() binds the plane to its DRM device. This
+			 * callback runs after successful plane initialization and before
+			 * plane cleanup.
+			 */
+			/* coverity[null_field:SUPPRESS] */
 			blob = drm_property_lookup_blob(plane->dev, val);
 			if (!blob)
 				return -EINVAL;
@@ -1873,11 +1993,17 @@ int meson_async_atomic_plane_set_property(struct drm_plane *plane,
 {
 	struct am_video_plane *video_plane = NULL;
 	struct am_meson_video_plane_state *plane_state = NULL;
-	struct drm_device *dev = plane->dev;
-	struct drm_mode_config *config = &dev->mode_config;
+	struct drm_device *dev;
+	struct drm_mode_config *config;
 
 	bool replaced = false;
 	int ret;
+
+	if (!plane || !plane->dev)
+		return -EINVAL;
+
+	dev = plane->dev;
+	config = &dev->mode_config;
 
 	if (plane->funcs == &am_video_plane_funs) {
 		video_plane = to_am_video_plane(plane);
@@ -1921,6 +2047,13 @@ int meson_async_atomic_plane_set_property(struct drm_plane *plane,
 		if (!fence_ptr)
 			return 0;
 
+		/*
+		 * The upstream ARM64 uaccess macro reaches its fault-recovery label
+		 * through asm goto and the exception table, which the C flow model does
+		 * not represent. The caller checks the user-access result; the recovery
+		 * code must remain available for -EFAULT.
+		 */
+		/* coverity[unreachable:SUPPRESS] */
 		if (put_user(-1, fence_ptr))
 			return -EFAULT;
 		set_present_fence_for_video(plane_state, fence_ptr);
@@ -1930,6 +2063,13 @@ int meson_async_atomic_plane_set_property(struct drm_plane *plane,
 		if (!fence_ptr)
 			return 0;
 
+		/*
+		 * The upstream ARM64 uaccess macro reaches its fault-recovery label
+		 * through asm goto and the exception table, which the C flow model does
+		 * not represent. The caller checks the user-access result; the recovery
+		 * code must remain available for -EFAULT.
+		 */
+		/* coverity[unreachable:SUPPRESS] */
 		if (put_user(-1, fence_ptr))
 			return -EFAULT;
 		set_release_fence_for_video(plane_state, fence_ptr);
@@ -2516,15 +2656,29 @@ static void meson_video_plane_atomic_update(struct drm_plane *plane,
 	struct meson_video_sub_pipeline *mvsp;
 	struct am_video_plane *slice_video;
 	struct drm_plane *slice_plane;
-	struct drm_crtc *crtc = plane->state->crtc;
-	struct am_meson_crtc *amcrtc = to_am_meson_crtc(crtc);
-	struct meson_vpu_pipeline *pipeline = amcrtc->priv->pipeline;
+	struct drm_crtc *crtc;
+	struct am_meson_crtc *amcrtc;
+	struct meson_vpu_pipeline *pipeline;
 	struct drm_plane_state *new_plane_state;
 	struct drm_crtc_state *new_crtc_state;
 	struct meson_vpu_video_state *mvvs;
 	struct meson_vpu_block_state *mvbs;
 	struct meson_vpu_slice_state *mvss;
-	struct meson_vpu_video *mvv = meson_get_master_video_group(plane);
+	struct meson_vpu_video *mvv;
+
+	if (!plane || !plane->state || !plane->state->crtc)
+		return;
+
+	crtc = plane->state->crtc;
+	amcrtc = to_am_meson_crtc(crtc);
+
+	if (!amcrtc || !amcrtc->priv || !amcrtc->priv->pipeline)
+		return;
+
+	pipeline = amcrtc->priv->pipeline;
+	mvv = meson_get_master_video_group(plane);
+	if (!mvv)
+		return;
 
 	crtc_index = crtc->index;
 	mvsp = &pipeline->video_subs[crtc_index];
@@ -2553,7 +2707,7 @@ static void meson_video_plane_atomic_update(struct drm_plane *plane,
 		else
 			plane_index = mvv->node.plane_index;
 
-		slice_video = pipeline->priv->video_planes[plane_index];
+		slice_video = amcrtc->priv->video_planes[plane_index];
 		slice_plane = &slice_video->base;
 		new_plane_state = drm_atomic_get_new_plane_state(old_atomic_state, slice_plane);
 		if (!new_plane_state)
@@ -2609,10 +2763,16 @@ static int meson_plane_atomic_check(struct drm_plane *plane,
 	u32 crtc_index = 0;
 	int ret;
 
+	if (!drv || !drv->pipeline)
+		return -EINVAL;
+
 	DRM_DEBUG_DRIVER("IN, pid[%s %d], plane_index[%d]\n",
 		current->comm, current->pid, osd_plane->plane_index);
 
 	state = drm_atomic_get_new_plane_state(atomic_state, plane);
+	if (!state || !state->state)
+		return -EINVAL;
+
 	if (!state || !drv) {
 		DRM_INFO("%s state/meson_drm is NULL!\n", __func__);
 		return -EINVAL;
@@ -2767,8 +2927,11 @@ static int meson_video_plane_atomic_check(struct drm_plane *plane,
 	struct meson_vpu_video *mvv = meson_get_master_video_group(plane);
 	int ret, crtc_index;
 
+	if (!drv || !drv->pipeline)
+		return -EINVAL;
+
 	state = drm_atomic_get_new_plane_state(atomic_state, plane);
-	if (!state || !drv) {
+	if (!state || !state->state || !drv) {
 		DRM_INFO("%s state/meson_drm is NULL!\n", __func__);
 		return -EINVAL;
 	}
@@ -2807,6 +2970,12 @@ static int meson_video_plane_atomic_check(struct drm_plane *plane,
 	plane_info->in_fence = plane_state->async_in_fence;
 
 	if (plane_state->video_hdr_blob)
+		/*
+		 * The property setter holds a DRM blob reference and validates its length
+		 * against vframe_master_display_colour_s. Blob data is allocated with the
+		 * blob and remains valid through this check.
+		 */
+		/* coverity[null_field:SUPPRESS] */
 		memcpy(&plane_info->video_hdr_metadata,
 				plane_state->video_hdr_blob->data,
 		       sizeof(plane_info->video_hdr_metadata));
@@ -2910,6 +3079,9 @@ static void meson_plane_atomic_disable(struct drm_plane *plane,
 	}
 
 	old_plane_state = drm_atomic_get_old_plane_state(old_state, plane);
+	if (!old_plane_state || !old_plane_state->crtc)
+		return;
+
 	if (!old_plane_state) {
 		DRM_INFO("%s old plane state is NULL!\n", __func__);
 		return;
@@ -2955,7 +3127,10 @@ static void meson_video_plane_atomic_disable(struct drm_plane *plane,
 	struct meson_vpu_pipeline *pipeline = video_plane->pipeline;
 	unsigned long pos_crtcs = plane->possible_crtcs;
 
-	crtc_index = find_first_bit(&pos_crtcs, 32);
+	if (!pipeline)
+		return;
+
+	crtc_index = pos_crtcs ? __ffs(pos_crtcs) : 0;
 	if (crtc_index >= MESON_MAX_CRTC)
 		crtc_index = 0;
 
@@ -2974,13 +3149,25 @@ int meson_osd_plane_async_check(struct drm_plane *plane,
 	int ret = 0;
 	struct meson_vpu_sub_pipeline_state *mvps;
 	struct am_osd_plane *osd_plane = to_am_osd_plane(plane);
-	struct meson_drm *drv = osd_plane->drv;
+	struct meson_drm *drv;
+
 	struct meson_vpu_osd_layer_info *plane_info;
 	struct drm_plane_state *new_state;
+
+	if (!osd_plane || !osd_plane->drv)
+		return -EINVAL;
+
+	drv = osd_plane->drv;
+
+	if (!drv || !drv->pipeline)
+		return -EINVAL;
 
 	DRM_DEBUG_DRIVER("plane_index-%d\n", osd_plane->plane_index);
 
 	new_state = drm_atomic_get_new_plane_state(atomic_state, plane);
+	if (!new_state || !new_state->crtc)
+		return -EINVAL;
+
 	if (!new_state) {
 		DRM_ERROR("atomic state is NULL!\n");
 		return -EINVAL;
@@ -3020,7 +3207,16 @@ int meson_video_plane_async_check(struct drm_plane *plane,
 	struct meson_video_sub_pipeline_state *mvps;
 	struct drm_plane_state *new_state;
 	struct am_video_plane *video_plane = to_am_video_plane(plane);
-	struct meson_drm *drv = video_plane->drv;
+	struct meson_drm *drv;
+
+	if (!video_plane || !video_plane->drv)
+		return -EINVAL;
+
+	drv = video_plane->drv;
+
+	if (!drv || !drv->pipeline)
+		return -EINVAL;
+
 
 	DRM_DEBUG_DRIVER("plane_index-%d\n", video_plane->plane_index);
 
@@ -3058,7 +3254,7 @@ int meson_video_plane_async_check(struct drm_plane *plane,
 void meson_osd_plane_async_update(struct drm_plane *plane,
 	struct drm_atomic_state *state)
 {
-	struct am_osd_plane *osd_plane = to_am_osd_plane(plane);
+	struct am_osd_plane *osd_plane;
 	struct drm_plane_state *old_plane_state;
 	struct drm_plane_state *new_state;
 	struct meson_vpu_sub_pipeline *sub_pipe;
@@ -3069,6 +3265,11 @@ void meson_osd_plane_async_update(struct drm_plane *plane,
 	int i, crtc_index;
 	struct drm_private_state *new_obj_state;
 
+	if (!plane || !plane->state || !state || !state->dev)
+		return;
+
+	osd_plane = to_am_osd_plane(plane);
+
 	old_plane_state = drm_atomic_get_old_plane_state(state, plane);
 	if (!old_plane_state) {
 		DRM_ERROR("plane state is null.\n");
@@ -3076,13 +3277,23 @@ void meson_osd_plane_async_update(struct drm_plane *plane,
 	}
 
 	new_state = drm_atomic_get_new_plane_state(state, plane);
+	if (!new_state || !new_state->crtc)
+		return;
+
 	if (!new_state || !new_state->state) {
 		DRM_ERROR("atomic state is NULL![%px]\n", new_state);
 		return;
 	}
 
 	amcrtc = to_am_meson_crtc(new_state->crtc);
+	if (!amcrtc || !amcrtc->pipeline || !amcrtc->pipeline->priv ||
+	    !amcrtc->pipeline->priv->vpu_data)
+		return;
+
 	pipeline = amcrtc->pipeline;
+	if (!pipeline || !pipeline->priv)
+		return;
+
 	crtc_index = amcrtc->crtc_index;
 	sub_pipe = pipeline->subs[crtc_index];
 
@@ -3101,6 +3312,12 @@ void meson_osd_plane_async_update(struct drm_plane *plane,
 		struct drm_crtc_commit *commit;
 		int ret;
 
+		/*
+		 * drm_atomic_state_init() allocates the CRTC and plane arrays before
+		 * returning a usable atomic state. The entry/caller already checks that
+		 * state; the arrays live until its final put.
+		 */
+		/* coverity[null_field:SUPPRESS] */
 		for_each_old_crtc_in_state(state, crtc, old_crtc_state, i) {
 			commit = old_crtc_state->commit;
 
@@ -3123,6 +3340,12 @@ void meson_osd_plane_async_update(struct drm_plane *plane,
 				DRM_ERROR("connector  timeout!");
 		}
 
+		/*
+		 * drm_atomic_state_init() allocates the CRTC and plane arrays before
+		 * returning a usable atomic state. The entry/caller already checks that
+		 * state; the arrays live until its final put.
+		 */
+		/* coverity[null_field:SUPPRESS] */
 		for_each_old_plane_in_state(state, plane, old_plane_state, i) {
 			commit = old_plane_state->commit;
 
@@ -3150,6 +3373,9 @@ void meson_osd_plane_async_update(struct drm_plane *plane,
 	for_each_new_private_obj_in_state(state, obj, new_obj_state, i) {
 		if (obj != &sub_pipe->obj)
 			continue;
+		if (!obj || !obj->state || !new_obj_state)
+			continue;
+
 		new_sps = priv_to_sub_pipeline_state(new_obj_state);
 		cur_sps = priv_to_sub_pipeline_state(obj->state);
 		cur_sps->plane_info[osd_plane->plane_index] =
@@ -3176,10 +3402,10 @@ out:
 void meson_video_plane_async_update(struct drm_plane *plane,
 	struct drm_atomic_state *state)
 {
-	struct am_video_plane *video_plane = to_am_video_plane(plane);
+	struct am_video_plane *video_plane;
 	struct meson_video_sub_pipeline *sub_pipe;
 	struct am_meson_crtc *amcrtc = NULL;
-	struct meson_vpu_pipeline *pipeline = video_plane->pipeline;
+	struct meson_vpu_pipeline *pipeline;
 	struct meson_vpu_video *mvv;
 	struct meson_vpu_video_state *mvvs;
 	struct meson_vpu_block_state *mvbs;
@@ -3196,6 +3422,14 @@ void meson_video_plane_async_update(struct drm_plane *plane,
 	struct drm_crtc *crtc;
 	struct drm_crtc_state *crtc_state;
 
+	if (!plane || !plane->state || !state || !state->dev)
+		return;
+
+	video_plane = to_am_video_plane(plane);
+	pipeline = video_plane->pipeline;
+	if (!pipeline || !pipeline->priv)
+		return;
+
 	old_plane_state = drm_atomic_get_old_plane_state(state, plane);
 	if (!old_plane_state) {
 		DRM_ERROR("plane state is null.\n");
@@ -3203,6 +3437,9 @@ void meson_video_plane_async_update(struct drm_plane *plane,
 	}
 
 	new_state = drm_atomic_get_new_plane_state(state, plane);
+	if (!new_state || !new_state->crtc || !new_state->crtc->state)
+		return;
+
 	if (!new_state) {
 		DRM_ERROR("plane state is NULL!\n");
 		return;
@@ -3222,6 +3459,13 @@ void meson_video_plane_async_update(struct drm_plane *plane,
 
 	sub_pipe = &pipeline->video_subs[crtc_index];
 	mvv = meson_get_master_video_group(plane);
+	if (!mvv)
+		return;
+
+	mvbs = meson_vpu_block_get_new_state(&mvv->base, state);
+	if (!mvbs)
+		return;
+	mvvs = to_video_state(mvbs);
 
 	DRM_DEBUG_DRIVER("plane_index=%d,crtc=%px,crtc_index=%d,fb=%px,src=%dx%d,dst=%dx%d\n",
 		plane->index, new_state->crtc,
@@ -3244,17 +3488,19 @@ void meson_video_plane_async_update(struct drm_plane *plane,
 	 */
 	if (!old_plane_state->crtc && new_state->crtc) {
 		plane->state->crtc = new_state->crtc;
+		if (!new_state->crtc->dev)
+			return;
+
 		new_state->crtc->state->plane_mask |= drm_plane_mask(plane);
 	}
 	swap(plane->state->fb, new_state->fb);
-
-	mvbs = meson_vpu_block_get_new_state(&mvv->base, state);
-	mvvs = to_video_state(mvbs);
 
 	if (!meson_is_first_video_slice(plane))
 		return;
 
 	for_each_oldnew_private_obj_in_state(state, obj, old_obj_state, new_obj_state, i) {
+		if (!old_obj_state || !new_obj_state)
+			continue;
 		if (obj != &sub_pipe->obj && obj !=  &mvv->base.obj)
 			continue;
 
@@ -3291,7 +3537,16 @@ void meson_video_plane_async_update(struct drm_plane *plane,
 
 	video_pipeline_block_update(sub_pipe, state, mvv);
 
+	/*
+	 * drm_atomic_state_init() allocates the CRTC and plane arrays before
+	 * returning a usable atomic state. The entry/caller already checks that
+	 * state; the arrays live until its final put.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	for_each_new_crtc_in_state(state, crtc, crtc_state, i) {
+		if (!crtc->dev)
+			continue;
+
 		spin_lock_irqsave(&crtc->dev->event_lock, flags);
 		DRM_DEBUG_VBL("add event to list, event=%px, crct=%d!\n",
 			crtc_state->event, drm_crtc_vblank_get(crtc));
@@ -3641,6 +3896,12 @@ static int meson_video_plane_create_in_fence_property(struct meson_drm *priv,
 {
 	struct drm_property *prop;
 
+	/*
+	 * The DRM bind entry assigns priv->drm before creating planes and publishing
+	 * their callbacks. The plane keeps this driver private object and its DRM
+	 * device until teardown.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	prop = drm_property_create_signed_range(priv->drm, DRM_MODE_PROP_ATOMIC,
 						"ASYNC_IN_FENCE_FD", -1,
 						INT_MAX);
@@ -3704,6 +3965,12 @@ static int meson_plane_create_dimm_ctrl_property(struct am_osd_plane *osd_plane,
 {
 	struct drm_property *prop;
 
+	/*
+	 * drm_universal_plane_init() binds the plane to its DRM device. This
+	 * callback/property initialization runs after successful plane initialization
+	 * and before plane cleanup.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	prop = drm_property_create_range(osd_plane->base.dev, 0, "OSD_DIMMING_CTRL", min, max);
 	if (!prop)
 		return -ENOMEM;
@@ -3758,11 +4025,18 @@ static struct am_osd_plane *am_osd_plane_create(struct meson_drm *priv,
 	struct meson_of_conf *conf;
 	struct drm_plane *plane;
 	u32  zpos, min_zpos, max_zpos, index, osd_reverse;
-	char plane_name[8];
+	char plane_name[20];
 	const u32 *formats_group;
 	int num_formats;
 	const char *const_plane_name;
 	struct drm_rect adjust_rect = {-1, -1, -1, -1};
+	int ret;
+
+	if (!priv || !priv->drm || !priv->vpu_data)
+		return NULL;
+
+	if (i < 0 || i >= MESON_MAX_OSDS || crtc_mask >= MESON_MAX_CRTC)
+		return NULL;
 
 	osd_plane = devm_kzalloc(priv->drm->dev, sizeof(*osd_plane),
 				 GFP_KERNEL);
@@ -3807,7 +4081,7 @@ static struct am_osd_plane *am_osd_plane_create(struct meson_drm *priv,
 	zpos = osd_plane->plane_index + min_zpos;
 
 	plane = &osd_plane->base;
-	sprintf(plane_name, "osd%d", i);
+	snprintf(plane_name, sizeof(plane_name), "osd%d", i);
 	const_plane_name = plane_name;
 
 	if (i == priv->osd_occupied_index)
@@ -3824,7 +4098,7 @@ static struct am_osd_plane *am_osd_plane_create(struct meson_drm *priv,
 	}
 
 	if (conf->osd_afbc_mask & BIT(i)) {
-		drm_universal_plane_init(priv->drm, plane, 1 << crtc_mask,
+		ret = drm_universal_plane_init(priv->drm, plane, BIT(crtc_mask),
 					 &am_osd_plane_funs,
 					 formats_group,
 					 num_formats,
@@ -3832,7 +4106,7 @@ static struct am_osd_plane *am_osd_plane_create(struct meson_drm *priv,
 					 type, const_plane_name);
 	} else {
 		priv->drm->mode_config.fb_modifiers_not_supported = !false;
-		drm_universal_plane_init(priv->drm, plane, 1 << crtc_mask,
+		ret = drm_universal_plane_init(priv->drm, plane, BIT(crtc_mask),
 					 &am_osd_plane_funs,
 					 formats_group,
 					 num_formats,
@@ -3840,6 +4114,9 @@ static struct am_osd_plane *am_osd_plane_create(struct meson_drm *priv,
 					 type, const_plane_name);
 		priv->drm->mode_config.fb_modifiers_not_supported = !true;
 	}
+	if (ret)
+		return NULL;
+
 	drm_plane_create_blend_mode_property(plane,
 				BIT(DRM_MODE_BLEND_PIXEL_NONE) |
 				BIT(DRM_MODE_BLEND_PREMULTI)   |
@@ -3887,10 +4164,17 @@ static struct am_video_plane *am_video_plane_create(struct meson_drm *priv,
 	struct drm_plane *plane;
 	const u32 *formats_group;
 	int num_formats;
-	char plane_name[16];
+	char plane_name[32];
 	u32 zpos, min_zpos, max_zpos;
 	const char *const_plane_name;
 	struct drm_rect adjust_rect = {-1, -1, -1, -1};
+	int ret;
+
+	if (!priv || !priv->drm || !priv->vpu_data)
+		return NULL;
+
+	if (video_index >= MESON_MAX_VIDEO || crtc_mask >= MESON_MAX_CRTC)
+		return NULL;
 
 	video_plane = devm_kzalloc(priv->drm->dev, sizeof(*video_plane),
 				   GFP_KERNEL);
@@ -3921,10 +4205,11 @@ static struct am_video_plane *am_video_plane_create(struct meson_drm *priv,
 	plane = &video_plane->base;
 	if (node->type == MESON_VIDEO_NODE_SLICE) {
 		slice = (struct meson_video_slice *)node->priv;
-		sprintf(plane_name, "video%d-%d", slice->group->base.index, slice->slice_index);
+		snprintf(plane_name, sizeof(plane_name), "video%d-%d",
+			 slice->group->base.index, slice->slice_index);
 	} else {
 		mvv = container_of(node, struct meson_vpu_video, node);
-		sprintf(plane_name, "video%d", mvv->base.index);
+		snprintf(plane_name, sizeof(plane_name), "video%d", mvv->base.index);
 	}
 	video_plane->node = node;
 
@@ -3938,12 +4223,15 @@ static struct am_video_plane *am_video_plane_create(struct meson_drm *priv,
 		num_formats = priv->vpu_data->video_formats->format_num;
 	}
 
-	drm_universal_plane_init(priv->drm, plane, 1 << crtc_mask,
+	ret = drm_universal_plane_init(priv->drm, plane, BIT(crtc_mask),
 				 &am_video_plane_funs,
 				 formats_group,
 				 num_formats,
 				 video_fbc_modifier,
 				 DRM_PLANE_TYPE_OVERLAY, const_plane_name);
+
+	if (ret)
+		return NULL;
 
 	drm_plane_create_rotation_property(plane,
 				DRM_MODE_ROTATE_0,
@@ -3967,7 +4255,19 @@ static struct am_video_plane *am_video_plane_create(struct meson_drm *priv,
 	meson_video_create_video_src_min_size_property(priv->drm, video_plane);
 	meson_video_create_video_src_max_size_property(priv->drm, video_plane);
 
+	/*
+	 * The upstream spin_lock_init() macro intentionally discards the
+	 * spinlock_check() result: it checks the pointer type at compile time. The
+	 * macro still initializes the lock and its debug metadata.
+	 */
+	/* coverity[side_effect_free] */
 	spin_lock_init(&video_plane->fence_lock);
+	/*
+	 * The upstream spin_lock_init() macro intentionally discards the
+	 * spinlock_check() result: it checks the pointer type at compile time. The
+	 * macro still initializes the lock and its debug metadata.
+	 */
+	/* coverity[side_effect_free] */
 	spin_lock_init(&video_plane->present_fence_lock);
 
 	DRM_INFO("%s create done\n", plane_name);
@@ -3993,12 +4293,18 @@ int am_meson_plane_create(struct meson_drm *priv)
 	struct am_video_plane *video_plane;
 	struct meson_vpu_video *video_group;
 	struct meson_video_slice *slice;
-	struct meson_vpu_pipeline *pipeline = priv->pipeline;
-	struct meson_of_conf *conf = &priv->of_conf;
+	struct meson_vpu_pipeline *pipeline;
+	struct meson_of_conf *conf;
 	enum drm_plane_type type[MESON_MAX_OSD];
 	int i, j, osd_index, group_index;
 	u32 num_osd_plane = 0, video_index = 0;
 	bool slice_mode;
+
+	if (!priv || !priv->pipeline)
+		return -EINVAL;
+
+	pipeline = priv->pipeline;
+	conf = &priv->of_conf;
 
 	memset(priv->osd_planes, 0, sizeof(struct am_osd_plane *) * MESON_MAX_OSD);
 	memset(priv->video_planes, 0, sizeof(struct am_video_plane *) * MESON_MAX_VIDEO);

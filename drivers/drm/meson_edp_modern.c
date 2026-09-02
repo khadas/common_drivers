@@ -48,6 +48,12 @@ static int meson_edp_mode_probed_add(int count, struct tx_timing *timings,
 	struct tx_timing *timing = timings;
 
 	for (i = 0; i < count; i++, timing++) {
+		/*
+		 * drm_connector_init() binds connector->dev. Only successfully initialized
+		 * connectors reach this driver callback, and DRM keeps that device
+		 * association until connector cleanup.
+		 */
+		/* coverity[null_field:SUPPRESS] */
 		mode = drm_mode_create(connector->dev);
 		if (!mode) {
 			DRM_ERROR("drm mode create failed.\n");
@@ -67,13 +73,19 @@ static int meson_edp_get_modes(struct drm_connector *connector)
 {
 	struct edid *edid;
 	unsigned char *raw_edid = NULL;
-	struct meson_dp_tx *meson_dptx = connector_to_meson_dptx(connector);
-	struct dptx_common *tx_comm = connector_to_dptx_common(connector);
-	struct meson_dptx_connector_state *dptx_state =
-		to_dptx_connector_state(connector->state);
+	struct meson_dp_tx *meson_dptx;
+	struct dptx_common *tx_comm;
+	struct meson_dptx_connector_state *dptx_state;
 	struct tx_timing *timing_list = NULL;
 	u64 sequence_id, new_sequence_id;
 	int count = 0;
+
+	if (!connector || !connector->state)
+		return -EINVAL;
+
+	meson_dptx = connector_to_meson_dptx(connector);
+	tx_comm = connector_to_dptx_common(connector);
+	dptx_state = to_dptx_connector_state(connector->state);
 
 	if (!meson_dptx || !meson_dptx->dptx_dev || !tx_comm)
 		return count;
@@ -222,9 +234,12 @@ struct drm_connector_state *meson_edp_atomic_duplicate_state
 {
 	struct meson_tx_state *tx_state, *curr_tx_state;
 	struct meson_dptx_connector_state *new_state;
-	struct meson_dptx_connector_state *curr_state =
-		to_dptx_connector_state(connector->state);
+	struct meson_dptx_connector_state *curr_state;
 
+	if (!connector || !connector->state)
+		return NULL;
+
+	curr_state = to_dptx_connector_state(connector->state);
 	new_state = kzalloc(sizeof(*new_state), GFP_KERNEL);
 	if (!new_state)
 		return NULL;
@@ -269,6 +284,9 @@ static ssize_t venc_cfg_store(struct device *dev, struct device_attribute *attr,
 	struct meson_dp_tx *meson_dptx = connector_to_meson_dptx(connector);
 	u32 enc_type = VENC_ENCP;
 	u32 bist_type = VENC_BIST_PTTN_COLORBAR;
+
+	if (!meson_dptx || !meson_dptx->venc)
+		return -EINVAL;
 
 	if (buf[1] == '0' || buf[1] == '1')
 		meson_dptx->enc_idx = buf[1] - '0';
@@ -341,7 +359,12 @@ static void meson_edp_encoder_atomic_mode_set(struct drm_encoder *encoder,
 {
 	struct am_meson_crtc *amcrtc = to_am_meson_crtc(crtc_state->crtc);
 	struct meson_dp_tx *meson_dptx = encoder_to_meson_dptx(encoder);
-	struct meson_connector_dev *tx_dev = meson_dptx->dptx_dev;
+	struct meson_connector_dev *tx_dev;
+
+	if (!meson_dptx || !meson_dptx->dptx_dev)
+		return;
+
+	tx_dev = meson_dptx->dptx_dev;
 
 	update_curr_vout_server(amcrtc->base.index + 1, tx_dev->vout_serv);
 }
@@ -356,17 +379,37 @@ static void meson_edp_encoder_atomic_enable(struct drm_encoder *encoder,
 	struct am_meson_crtc *amcrtc;
 	struct drm_display_mode *mode;
 	struct meson_dp_tx *meson_dptx = encoder_to_meson_dptx(encoder);
-	struct meson_connector_dev *conn_dev = meson_dptx->dptx_dev;
-	struct meson_tx_dev *tx_dev = to_meson_tx_dev(conn_dev);
-	struct drm_connector *conn = &meson_dptx->base.connector;
+	struct meson_connector_dev *conn_dev;
+	struct meson_tx_dev *tx_dev;
+	struct drm_connector *conn;
+
+	if (!meson_dptx || !meson_dptx->venc)
+		return;
+
+	/*
+	 * The DP/eDP bind entry rejects a NULL interface before storing dptx_dev and
+	 * registering callbacks. This bound interface is not cleared before connector
+	 * teardown.
+	 */
+	/* coverity[null_field:SUPPRESS] */
+	conn_dev = meson_dptx->dptx_dev;
+	tx_dev = to_meson_tx_dev(conn_dev);
+	conn = &meson_dptx->base.connector;
 
 	conn_state = drm_atomic_get_new_connector_state(state, conn);
+	if (!conn_state || !conn_state->crtc)
+		return;
+
 	dptx_conn_state = to_dptx_connector_state(conn_state);
 	old_conn_state = drm_atomic_get_old_connector_state(state, conn);
+	if (!old_conn_state)
+		return;
 	old_dptx_conn_state = to_dptx_connector_state(old_conn_state);
 
 	amcrtc = to_am_meson_crtc(conn_state->crtc);
 	crtc_state =  drm_atomic_get_new_crtc_state(state, conn_state->crtc);
+	if (!crtc_state)
+		return;
 	mode = &crtc_state->adjusted_mode;
 	meson_crtc_state = to_am_meson_crtc_state(crtc_state);
 
@@ -389,9 +432,16 @@ static void meson_edp_encoder_atomic_disable(struct drm_encoder *encoder,
 	struct am_meson_crtc *amcrtc;
 	struct drm_connector_state *old_conn_state;
 	struct meson_dp_tx *meson_dptx = encoder_to_meson_dptx(encoder);
-	struct drm_connector *conn = &meson_dptx->base.connector;
+	struct drm_connector *conn;
+
+	if (!meson_dptx || !meson_dptx->venc)
+		return;
+
+	conn = &meson_dptx->base.connector;
 
 	old_conn_state = drm_atomic_get_old_connector_state(state, conn);
+	if (!old_conn_state || !old_conn_state->crtc)
+		return;
 	amcrtc = to_am_meson_crtc(old_conn_state->crtc);
 
 	meson_venc_mode_disable(meson_dptx->venc, meson_dptx->enc_idx, VENC_ENCL);
@@ -556,7 +606,7 @@ int meson_edp_dev_bind(struct drm_device *drm,
 	int type, struct meson_connector_dev *intf)
 {
 	int ret;
-	struct meson_drm *priv = drm->dev_private;
+	struct meson_drm *priv;
 	struct meson_dp_tx *meson_dptx;
 	struct meson_tx_dev *tx_dev;
 	struct drm_connector *connector;
@@ -565,9 +615,16 @@ int meson_edp_dev_bind(struct drm_device *drm,
 	struct dptx_common *tx_comm;
 	int encoder_type = DRM_MODE_ENCODER_TMDS;
 	struct meson_tx_state *tx_state;
-	int connector_type = type;
+	int connector_type;
 	char *connector_name = NULL;
 	struct drm_property *type_prop = NULL;
+
+	if (!drm || !drm->dev || !intf)
+		return -EINVAL;
+
+	priv = drm->dev_private;
+	if (!priv || !priv->dev)
+		return -EINVAL;
 
 	meson_dptx = devm_kzalloc(drm->dev, sizeof(*meson_dptx), GFP_KERNEL);
 	if (!meson_dptx)
@@ -645,7 +702,9 @@ int meson_edp_dev_bind(struct drm_device *drm,
 		return ret;
 	}
 
-	drm_connector_attach_encoder(connector, encoder);
+	ret = drm_connector_attach_encoder(connector, encoder);
+	if (ret)
+		return ret;
 
 	/* register connector sysfs device translate to meson_tx_dev */
 	dptx_register_dev_to_txdev_xlate(tx_dev, conn_dev_to_meson_tx_dev);

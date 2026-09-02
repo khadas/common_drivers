@@ -84,6 +84,13 @@ static void s7d_hdr_set_state(struct meson_vpu_block *vblk,
 {
 	struct meson_vpu_hdr *hdr = to_hdr_block(vblk);
 	struct hdr_reg_s *reg = hdr->reg;
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. Derived base members and local pipeline aliases refer to the
+	 * same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct rdma_reg_ops *reg_ops = state->sub->reg_ops;
 	u32 hsize, vsize;
 
@@ -91,6 +98,7 @@ static void s7d_hdr_set_state(struct meson_vpu_block *vblk,
 		mvsps->plane_info[vblk->index].src_w_offset4hdr;
 	vsize = mvsps->plane_info[vblk->index].src_h;
 
+	/* coverity[null_field:SUPPRESS] */
 	reg_ops->rdma_write_reg(reg->vpp_osd_in_size, hsize | (vsize << 16));
 	MESON_DRM_BLOCK("%s set_state called.\n", hdr->base.name);
 }
@@ -102,6 +110,13 @@ static void t7_hdr_set_state(struct meson_vpu_block *vblk,
 {
 	struct meson_vpu_hdr *hdr = to_hdr_block(vblk);
 	struct hdr_reg_s *reg = hdr->reg;
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. Derived base members and local pipeline aliases refer to the
+	 * same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct rdma_reg_ops *reg_ops = state->sub->reg_ops;
 	u32 hsize, vsize;
 
@@ -110,6 +125,7 @@ static void t7_hdr_set_state(struct meson_vpu_block *vblk,
 		vsize = mvsps->scaler_param[MESON_OSD3].output_height;
 
 		MESON_DRM_BLOCK("%s set_state,input size:%u,%u.\n", hdr->base.name, hsize, vsize);
+		/* coverity[null_field:SUPPRESS] */
 		reg_ops->rdma_write_reg(reg->vpp_osd_in_size, hsize | (vsize << 16));
 	}
 	MESON_DRM_BLOCK("%s set_state called.\n", hdr->base.name);
@@ -122,6 +138,13 @@ static void a9_hdr_set_state(struct meson_vpu_block *vblk,
 {
 	struct meson_vpu_hdr *hdr = to_hdr_block(vblk);
 	struct hdr_reg_s *reg = hdr->reg;
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. Derived base members and local pipeline aliases refer to the
+	 * same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct rdma_reg_ops *reg_ops = state->sub->reg_ops;
 	u32 hsize = 0;
 	u32 vsize = 0;
@@ -129,12 +152,14 @@ static void a9_hdr_set_state(struct meson_vpu_block *vblk,
 	if (vblk->index == HDR1_INDEX) {
 		hsize = mvsps->osdblend_output_width;
 		vsize = mvsps->osdblend_output_height;
+		/* coverity[null_field:SUPPRESS] */
 		reg_ops->rdma_write_reg(reg->vpp_osd_in_size, hsize | (vsize << 16));
 	}
 
 	if (vblk->index == HDR2_INDEX) {
 		hsize = mvsps->scaler_param[MESON_OSD3].input_width;
 		vsize = mvsps->scaler_param[MESON_OSD3].input_height;
+		/* coverity[null_field:SUPPRESS] */
 		reg_ops->rdma_write_reg(reg->vpp_osd_in_size, hsize | (vsize << 16));
 	}
 	MESON_DRM_BLOCK("%s set_state called input size:%u,%u\n",
@@ -148,6 +173,12 @@ static void a10_hdr_set_state(struct meson_vpu_block *vblk,
 {
 	struct meson_vpu_hdr *hdr = to_hdr_block(vblk);
 	struct hdr_reg_s *reg = hdr->reg;
+	/*
+	 * The OSD update dispatch checks block->pipeline, its priv and ops,
+	 * and state->sub->reg_ops before calling update_state. This helper
+	 * uses those same objects without replacing their members.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct rdma_reg_ops *reg_ops = state->sub->reg_ops;
 	u32 hsize = 0;
 	u32 vsize = 0;
@@ -190,6 +221,13 @@ static void s5_hdr_set_state(struct meson_vpu_block *vblk,
 	struct meson_vpu_hdr *hdr = to_hdr_block(vblk);
 	u32 hsize, vsize;
 #ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT_DOLBYVISION
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. Derived base members and local pipeline aliases refer to the
+	 * same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct rdma_reg_ops *reg_ops = state->sub->reg_ops;
 	u32 *p_core2_lut = NULL;
 	u32 lut_count = 256 * 5;
@@ -213,6 +251,7 @@ static void s5_hdr_set_state(struct meson_vpu_block *vblk,
 
 			if (p_core2_lut && is_amdv_enable() && core2c_update_lut) {
 				/*bit3=1,disable latch*/
+				/* coverity[null_field:SUPPRESS] */
 				reg_ops->rdma_write_reg(S5_CORE2C_DMA_CTRL, 0x1409);
 
 				for (i = 0; i < lut_count; i += 4) {

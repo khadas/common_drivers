@@ -49,7 +49,7 @@ static ssize_t _name##_store(struct file *filp, struct kobject *kobj,	\
 	struct device *dev = kobj_to_dev(kobj);	\
 	struct drm_minor *minor = dev_get_drvdata(dev);	\
 	struct meson_drm *priv;	 \
-	int val;	\
+	unsigned int val = 0;	\
 \
 	if (!minor || !minor->dev)	\
 		return -EINVAL;	\
@@ -111,13 +111,11 @@ static void parse_param(char *buf_orig, char **parm)
 {
 	char *ps, *token;
 	unsigned int n = 0;
-	char delim1[3] = " ";
-	char delim2[2] = "\n";
+	static const char delim[] = "\n ";
 
 	ps = buf_orig;
-	strcat(delim1, delim2);
 	while (1) {
-		token = strsep(&ps, delim1);
+		token = strsep(&ps, delim);
 		if (!token)
 			break;
 		if (*token == '\0')
@@ -179,7 +177,7 @@ static ssize_t debug_store(struct device *dev, struct device_attribute *attr,
 	char dst_buf[64];
 	long val;
 	int i;
-	unsigned int reg_addr, reg_val, crtc_idx = 0, tmp_val, read_val, start, len;
+	unsigned int reg_addr, reg_val, crtc_idx = 0, tmp_val, read_val, start, len, mask;
 	char *bufp, *parm[8] = {NULL};
 	int lens = strlen(buf);
 
@@ -263,10 +261,12 @@ static ssize_t debug_store(struct device *dev, struct device_attribute *attr,
 			return -EINVAL;
 		if (kstrtouint(parm[4], 10, &len) < 0)
 			return -EINVAL;
+		if (!len || start >= 32 || len > 32 - start)
+			return -EINVAL;
+		mask = GENMASK(start + len - 1, start);
 
 		read_val = meson_drm_read_reg(reg_addr);
-		reg_val = (read_val & ~(((1L << (len)) - 1) << (start))) |
-				((unsigned int)(tmp_val) << (start));
+		reg_val = (read_val & ~mask) | (u32)(((u64)tmp_val << start) & mask);
 
 		for (i = 0; i < reg_num; i++) {
 			if (overwrite_reg[i] == reg_addr) {
@@ -332,8 +332,12 @@ static ssize_t osd_pixel_blend_show(struct file *filp, struct kobject *kobj,
 	struct am_osd_plane *amp;
 	int pos = 0;
 
+	if (!minor || !minor->dev || !minor->dev->dev_private)
+		return -EINVAL;
+
 	if (!minor || !minor->dev)
 		return -EINVAL;
+
 	if (off > 0)
 		return 0;
 
@@ -356,9 +360,14 @@ static ssize_t osd_pixel_blend_store(struct file *filp, struct kobject *kobj,
 {
 	struct device *dev = kobj_to_dev(kobj);
 	struct drm_minor *minor = dev_get_drvdata(dev);
-	int idx = *(int *)attr->private;
+	int idx;
 	struct meson_drm *priv;
 	struct am_osd_plane *amp;
+
+	if (!minor || !minor->dev || !minor->dev->dev_private)
+		return -EINVAL;
+
+	idx = *(int *)attr->private;
 
 	if (!minor || !minor->dev)
 		return -EINVAL;
@@ -383,8 +392,12 @@ static ssize_t osd_reverse_show(struct file *filp, struct kobject *kobj,
 	struct am_osd_plane *amp;
 	int pos = 0;
 
+	if (!minor || !minor->dev || !minor->dev->dev_private)
+		return -EINVAL;
+
 	if (!minor || !minor->dev)
 		return -EINVAL;
+
 	if (off > 0)
 		return 0;
 
@@ -407,10 +420,15 @@ static ssize_t osd_reverse_store(struct file *filp, struct kobject *kobj,
 {
 	struct device *dev = kobj_to_dev(kobj);
 	struct drm_minor *minor = dev_get_drvdata(dev);
-	int idx = *(int *)attr->private;
+	int idx;
 	struct meson_drm *priv;
 	struct am_osd_plane *amp;
 	int ret;
+
+	if (!minor || !minor->dev || !minor->dev->dev_private)
+		return -EINVAL;
+
+	idx = *(int *)attr->private;
 
 	if (!minor || !minor->dev)
 		return -EINVAL;
@@ -450,8 +468,12 @@ static ssize_t osd_blend_bypass_show(struct file *filp, struct kobject *kobj,
 	struct am_osd_plane *amp;
 	int pos = 0;
 
+	if (!minor || !minor->dev || !minor->dev->dev_private)
+		return -EINVAL;
+
 	if (!minor || !minor->dev)
 		return -EINVAL;
+
 	if (off > 0)
 		return 0;
 
@@ -474,6 +496,9 @@ static ssize_t osd_blend_bypass_store(struct file *filp, struct kobject *kobj,
 	struct drm_minor *minor = dev_get_drvdata(dev);
 	struct meson_drm *priv;
 	struct am_osd_plane *amp;
+
+	if (!minor || !minor->dev || !minor->dev->dev_private)
+		return -EINVAL;
 
 	if (!minor || !minor->dev)
 		return -EINVAL;
@@ -502,8 +527,12 @@ static ssize_t osd_read_port_show(struct file *filp, struct kobject *kobj,
 	struct am_osd_plane *amp;
 	int pos = 0;
 
+	if (!minor || !minor->dev || !minor->dev->dev_private)
+		return -EINVAL;
+
 	if (!minor || !minor->dev)
 		return -EINVAL;
+
 	if (off > 0)
 		return 0;
 
@@ -528,7 +557,10 @@ static ssize_t osd_read_port_store(struct file *filp, struct kobject *kobj,
 	struct drm_minor *minor = dev_get_drvdata(dev);
 	struct meson_drm *priv;
 	struct am_osd_plane *amp;
-	long val;
+	unsigned long val = 0;
+
+	if (!minor || !minor->dev || !minor->dev->dev_private)
+		return -EINVAL;
 
 	if (!minor || !minor->dev)
 		return -EINVAL;
@@ -563,11 +595,14 @@ static ssize_t osd_fbdump_show(struct file *filp, struct kobject *kobj,
 	struct meson_vpu_osd_layer_info *info;
 	struct meson_vpu_sub_pipeline_state *mvps;
 
-	if (!minor || !minor->dev)
+	if (!minor || !minor->dev || !minor->dev->dev_private)
 		return -EINVAL;
 
 	index = *(int *)attr->private;
 	priv = minor->dev->dev_private;
+	if (!priv->pipeline)
+		return -EINVAL;
+
 	crtc_index = priv->pipeline->osd_crtc_index[index];
 	if (crtc_index == -1) {
 		DRM_INFO("osd is disabled\n");
@@ -575,6 +610,11 @@ static ssize_t osd_fbdump_show(struct file *filp, struct kobject *kobj,
 	}
 
 	amp = priv->osd_planes[index];
+	if (crtc_index < 0 || crtc_index >= MESON_MAX_CRTC ||
+	    !priv->pipeline->subs[crtc_index] ||
+	    !priv->pipeline->subs[crtc_index]->obj.state)
+		return -EINVAL;
+
 	mvps = priv_to_sub_pipeline_state(priv->pipeline->subs[crtc_index]->obj.state);
 	info = &mvps->plane_info[index];
 	if (!info->enable) {
@@ -625,8 +665,13 @@ static ssize_t osd_blank_show(struct file *filp, struct kobject *kobj,
 	struct device *dev = kobj_to_dev(kobj);
 	struct drm_minor *minor = dev_get_drvdata(dev);
 	struct meson_drm *priv;
-	int osd_index = *(int *)attr->private;
+	int osd_index;
 	int pos = 0;
+
+	if (!minor || !minor->dev || !minor->dev->dev_private)
+		return -EINVAL;
+
+	osd_index = *(int *)attr->private;
 
 	if (!minor || !minor->dev)
 		return -EINVAL;
@@ -652,9 +697,14 @@ static ssize_t osd_blank_store(struct file *filp, struct kobject *kobj,
 {
 	struct device *dev = kobj_to_dev(kobj);
 	struct drm_minor *minor = dev_get_drvdata(dev);
-	int osd_index = *(int *)attr->private;
+	int osd_index;
 	struct meson_drm *priv;
 	int ret;
+
+	if (!minor || !minor->dev || !minor->dev->dev_private)
+		return -EINVAL;
+
+	osd_index = *(int *)attr->private;
 
 	if (!minor || !minor->dev)
 		return -EINVAL;
@@ -773,6 +823,9 @@ static ssize_t osd_zorder_show(struct file *filp, struct kobject *kobj,
 	struct meson_vpu_osd_layer_info *info;
 	struct meson_vpu_sub_pipeline_state *mvps;
 
+	if (!minor || !minor->dev || !minor->dev->dev_private)
+		return -EINVAL;
+
 	if (!minor || !minor->dev)
 		return -EINVAL;
 
@@ -781,11 +834,19 @@ static ssize_t osd_zorder_show(struct file *filp, struct kobject *kobj,
 
 	index = *(int *)attr->private;
 	priv = minor->dev->dev_private;
+	if (!priv || !priv->pipeline)
+		return -EINVAL;
+
 	crtc_index = priv->pipeline->osd_crtc_index[index];
 	if (crtc_index == -1) {
 		DRM_INFO("osd is disabled\n");
 		return 0;
 	}
+
+	if (crtc_index < 0 || crtc_index >= MESON_MAX_CRTC ||
+	    !priv->pipeline->subs[crtc_index] ||
+	    !priv->pipeline->subs[crtc_index]->obj.state)
+		return -EINVAL;
 
 	mvps = priv_to_sub_pipeline_state(priv->pipeline->subs[crtc_index]->obj.state);
 	info = &mvps->plane_info[index];
@@ -847,11 +908,16 @@ static ssize_t osd_gfcd_hskip_show(struct file *filp, struct kobject *kobj,
 	struct device *dev = kobj_to_dev(kobj);
 	struct drm_minor *minor = dev_get_drvdata(dev);
 	struct meson_drm *priv;
-	int osd_index = *(int *)attr->private;
+	int osd_index;
 	int pos = 0;
 	struct meson_vpu_osd_layer_info *info;
 	struct meson_vpu_sub_pipeline_state *mvps;
 	int crtc_index;
+
+	if (!minor || !minor->dev || !minor->dev->dev_private)
+		return -EINVAL;
+
+	osd_index = *(int *)attr->private;
 
 	if (!minor || !minor->dev)
 		return -EINVAL;
@@ -860,11 +926,19 @@ static ssize_t osd_gfcd_hskip_show(struct file *filp, struct kobject *kobj,
 		return 0;
 
 	priv = minor->dev->dev_private;
+	if (!priv || !priv->pipeline)
+		return -EINVAL;
+
 	crtc_index = priv->pipeline->osd_crtc_index[osd_index];
 	if (crtc_index == -1) {
 		DRM_INFO("osd is disabled\n");
 		return 0;
 	}
+
+	if (crtc_index < 0 || crtc_index >= MESON_MAX_CRTC ||
+	    !priv->pipeline->subs[crtc_index] ||
+	    !priv->pipeline->subs[crtc_index]->obj.state)
+		return -EINVAL;
 
 	mvps = priv_to_sub_pipeline_state(priv->pipeline->subs[crtc_index]->obj.state);
 	info = &mvps->plane_info[osd_index];
@@ -890,11 +964,16 @@ static ssize_t osd_gfcd_hskip_store(struct file *filp, struct kobject *kobj,
 {
 	struct device *dev = kobj_to_dev(kobj);
 	struct drm_minor *minor = dev_get_drvdata(dev);
-	int osd_index = *(int *)attr->private;
+	int osd_index;
 	struct meson_drm *priv;
 	struct meson_vpu_osd_layer_info *info;
 	struct meson_vpu_sub_pipeline_state *mvps;
 	int crtc_index;
+
+	if (!minor || !minor->dev || !minor->dev->dev_private)
+		return -EINVAL;
+
+	osd_index = *(int *)attr->private;
 
 	if (!minor || !minor->dev)
 		return -EINVAL;
@@ -903,12 +982,20 @@ static ssize_t osd_gfcd_hskip_store(struct file *filp, struct kobject *kobj,
 		return -EINVAL;
 
 	priv = minor->dev->dev_private;
+	if (!priv || !priv->pipeline)
+		return -EINVAL;
+
 	crtc_index = priv->pipeline->osd_crtc_index[osd_index];
 	if (crtc_index == -1) {
 		DRM_INFO("osd-%d: crtc is disconnected, cannot set gfcd skip\n",
 			osd_index);
 		return -ENODEV;
 	}
+
+	if (crtc_index < 0 || crtc_index >= MESON_MAX_CRTC ||
+	    !priv->pipeline->subs[crtc_index] ||
+	    !priv->pipeline->subs[crtc_index]->obj.state)
+		return -EINVAL;
 
 	mvps = priv_to_sub_pipeline_state(priv->pipeline->subs[crtc_index]->obj.state);
 	info = &mvps->plane_info[osd_index];
@@ -933,11 +1020,16 @@ static ssize_t osd_gfcd_vskip_show(struct file *filp, struct kobject *kobj,
 	struct device *dev = kobj_to_dev(kobj);
 	struct drm_minor *minor = dev_get_drvdata(dev);
 	struct meson_drm *priv;
-	int osd_index = *(int *)attr->private;
+	int osd_index;
 	int pos = 0;
 	struct meson_vpu_osd_layer_info *info;
 	struct meson_vpu_sub_pipeline_state *mvps;
 	int crtc_index;
+
+	if (!minor || !minor->dev || !minor->dev->dev_private)
+		return -EINVAL;
+
+	osd_index = *(int *)attr->private;
 
 	if (!minor || !minor->dev)
 		return -EINVAL;
@@ -946,11 +1038,19 @@ static ssize_t osd_gfcd_vskip_show(struct file *filp, struct kobject *kobj,
 		return 0;
 
 	priv = minor->dev->dev_private;
+	if (!priv || !priv->pipeline)
+		return -EINVAL;
+
 	crtc_index = priv->pipeline->osd_crtc_index[osd_index];
 	if (crtc_index == -1) {
 		DRM_INFO("osd is disabled\n");
 		return 0;
 	}
+
+	if (crtc_index < 0 || crtc_index >= MESON_MAX_CRTC ||
+	    !priv->pipeline->subs[crtc_index] ||
+	    !priv->pipeline->subs[crtc_index]->obj.state)
+		return -EINVAL;
 
 	mvps = priv_to_sub_pipeline_state(priv->pipeline->subs[crtc_index]->obj.state);
 	info = &mvps->plane_info[osd_index];
@@ -976,11 +1076,16 @@ static ssize_t osd_gfcd_vskip_store(struct file *filp, struct kobject *kobj,
 {
 	struct device *dev = kobj_to_dev(kobj);
 	struct drm_minor *minor = dev_get_drvdata(dev);
-	int osd_index = *(int *)attr->private;
+	int osd_index;
 	struct meson_drm *priv;
 	struct meson_vpu_osd_layer_info *info;
 	struct meson_vpu_sub_pipeline_state *mvps;
 	int crtc_index;
+
+	if (!minor || !minor->dev || !minor->dev->dev_private)
+		return -EINVAL;
+
+	osd_index = *(int *)attr->private;
 
 	if (!minor || !minor->dev)
 		return -EINVAL;
@@ -989,12 +1094,20 @@ static ssize_t osd_gfcd_vskip_store(struct file *filp, struct kobject *kobj,
 		return -EINVAL;
 
 	priv = minor->dev->dev_private;
+	if (!priv || !priv->pipeline)
+		return -EINVAL;
+
 	crtc_index = priv->pipeline->osd_crtc_index[osd_index];
 	if (crtc_index == -1) {
 		DRM_INFO("osd-%d: crtc is disconnected, cannot set gfcd skip\n",
 			osd_index);
 		return -ENODEV;
 	}
+
+	if (crtc_index < 0 || crtc_index >= MESON_MAX_CRTC ||
+	    !priv->pipeline->subs[crtc_index] ||
+	    !priv->pipeline->subs[crtc_index]->obj.state)
+		return -EINVAL;
 
 	mvps = priv_to_sub_pipeline_state(priv->pipeline->subs[crtc_index]->obj.state);
 	info = &mvps->plane_info[osd_index];
@@ -1104,6 +1217,9 @@ static ssize_t osd_dimm_show(struct file *filp, struct kobject *kobj,
 	struct meson_vpu_osd_layer_info *info;
 	struct meson_vpu_sub_pipeline_state *mvps;
 
+	if (!minor || !minor->dev || !minor->dev->dev_private)
+		return -EINVAL;
+
 	if (!minor || !minor->dev)
 		return -EINVAL;
 
@@ -1112,11 +1228,19 @@ static ssize_t osd_dimm_show(struct file *filp, struct kobject *kobj,
 
 	index = *(int *)attr->private;
 	priv = minor->dev->dev_private;
+	if (!priv || !priv->pipeline)
+		return -EINVAL;
+
 	crtc_index = priv->pipeline->osd_crtc_index[index];
 	if (crtc_index == -1) {
 		DRM_INFO("osd is disabled\n");
 		return 0;
 	}
+
+	if (crtc_index < 0 || crtc_index >= MESON_MAX_CRTC ||
+	    !priv->pipeline->subs[crtc_index] ||
+	    !priv->pipeline->subs[crtc_index]->obj.state)
+		return -EINVAL;
 
 	mvps = priv_to_sub_pipeline_state(priv->pipeline->subs[crtc_index]->obj.state);
 	info = &mvps->plane_info[index];
@@ -1148,7 +1272,7 @@ static ssize_t osd_dimm_store(struct file *filp, struct kobject *kobj,
 	struct drm_minor *minor = dev_get_drvdata(dev);
 	int osd_index = *(int *)attr->private;
 	struct meson_drm *priv;
-	long osd_dimm;
+	unsigned long osd_dimm = 0;
 	int ret;
 
 	DRM_INFO("dimm IN!\n");
@@ -1218,6 +1342,9 @@ static ssize_t reg_dump_show(struct file *filp, struct kobject *kobj,
 	int i;
 	ssize_t ret;
 
+	if (!minor || !minor->dev || !minor->dev->dev_private)
+		return -EINVAL;
+
 	iter.data = buf;
 	iter.start = off;
 	iter.remain = count;
@@ -1229,6 +1356,8 @@ static ssize_t reg_dump_show(struct file *filp, struct kobject *kobj,
 
 	priv = minor->dev->dev_private;
 	amc = priv->crtcs[0];
+	if (!amc || !amc->pipeline)
+		return -EINVAL;
 	mvp1 = amc->pipeline;
 
 	for (i = 0; i < MESON_MAX_BLOCKS; i++) {
@@ -1332,7 +1461,7 @@ meson_drm_duplicate_state(struct drm_device *dev, struct drm_modeset_acquire_ctx
 	struct drm_plane_state *plane_state;
 	struct drm_crtc *crtc;
 	struct drm_crtc_state *crtc_state;
-	int hdisplay, vdisplay;
+	int hdisplay = 0, vdisplay = 0;
 	int ret, err = 0;
 
 	state = drm_atomic_state_alloc(dev);
@@ -1430,6 +1559,9 @@ static ssize_t crtc_mode_store(struct file *filp, struct kobject *kobj,
 		return -ENODEV;
 
 	dev = minor->dev;
+	if (!dev || !dev->dev_private)
+		return -EINVAL;
+
 	private = dev->dev_private;
 
 	crtc = &private->crtcs[crtc_index]->base;
@@ -1503,9 +1635,15 @@ static ssize_t crtc_mode_show(struct file *filp, struct kobject *kobj,
 		return -ENODEV;
 
 	dev = minor->dev;
+	if (!dev || !dev->dev_private)
+		return -EINVAL;
+
 	private = dev->dev_private;
 
 	crtc = &private->crtcs[crtc_index]->base;
+	if (!crtc || !crtc->state)
+		return -EINVAL;
+
 	am_crtc = to_am_meson_crtc(crtc);
 	mode = &crtc->state->adjusted_mode;
 
@@ -1537,6 +1675,9 @@ static ssize_t hdmitx_attr_store(struct file *filp, struct kobject *kobj,
 		return -ENODEV;
 
 	dev = minor->dev;
+	if (!dev || !dev->dev_private)
+		return -EINVAL;
+
 	private = dev->dev_private;
 
 	crtc = &private->crtcs[crtc_index]->base;
@@ -1614,6 +1755,9 @@ static ssize_t hdmitx_attr_show(struct file *filp, struct kobject *kobj,
 		return -ENODEV;
 
 	dev = minor->dev;
+	if (!dev || !dev->dev_private)
+		return -EINVAL;
+
 	private = dev->dev_private;
 
 	crtc = &private->crtcs[crtc_index]->base;
@@ -2805,8 +2949,17 @@ int meson_drm_sysfs_register(struct drm_device *drm_dev)
 {
 	int rc, i;
 	struct device *dev;
-	struct meson_drm *priv = drm_dev->dev_private;
+	struct meson_drm *priv;
+
 	struct bin_attribute **module_param_bin_attrs;
+
+	if (!drm_dev || !drm_dev->dev_private)
+		return -EINVAL;
+
+	priv = drm_dev->dev_private;
+
+	if (!priv || !priv->pipeline)
+		return -EINVAL;
 
 	if (!drm_dev->primary || !drm_dev->primary->kdev)
 		return -ENODEV;
@@ -2814,9 +2967,15 @@ int meson_drm_sysfs_register(struct drm_device *drm_dev)
 	dev = drm_dev->primary->kdev;
 
 	rc = sysfs_create_group(&dev->kobj, &vpu_attr_group);
+	if (rc)
+		DRM_ERROR("sysfs create failed, ret=%d\n", rc);
 
 	rc = sysfs_create_bin_file(&dev->kobj, &state_attr);
+	if (rc)
+		DRM_ERROR("sysfs create failed, ret=%d\n", rc);
 	rc = sysfs_create_bin_file(&dev->kobj, &reg_dump_attr);
+	if (rc)
+		DRM_ERROR("sysfs create failed, ret=%d\n", rc);
 
 	module_param_bin_attrs = devm_kcalloc(dev, sizeof(struct bin_attribute *),
 			ARRAY_SIZE(module_param_attr) + 1, GFP_KERNEL); /* Zeroed */
@@ -2826,6 +2985,8 @@ int meson_drm_sysfs_register(struct drm_device *drm_dev)
 
 		module_param_group.bin_attrs = module_param_bin_attrs;
 		rc = sysfs_create_group(&dev->kobj, &module_param_group);
+	if (rc)
+		DRM_ERROR("sysfs create failed, ret=%d\n", rc);
 	} else {
 		DRM_ERROR("Failed to calloc param bin attrs!\n");
 	}
@@ -2834,17 +2995,23 @@ int meson_drm_sysfs_register(struct drm_device *drm_dev)
 		if (!priv->pipeline->osds[i])
 			continue;
 		rc = sysfs_create_group(&dev->kobj, &osd_attr_group[i]);
+	if (rc)
+		DRM_ERROR("sysfs create failed, ret=%d\n", rc);
 	}
 	for (i = 0; i < MESON_MAX_VIDEOS; i++) {
 		if (!priv->pipeline->video[i])
 			continue;
 		rc = sysfs_create_group(&dev->kobj, &video_attr_group[i]);
+	if (rc)
+		DRM_ERROR("sysfs create failed, ret=%d\n", rc);
 	}
 
 	for (i = 0; i < MESON_MAX_POSTBLEND; i++) {
 		if (!priv->pipeline->postblends[i])
 			continue;
 		rc = sysfs_create_group(&dev->kobj, &crtc_attr_group[i]);
+	if (rc)
+		DRM_ERROR("sysfs create failed, ret=%d\n", rc);
 	}
 
 	return rc;
@@ -2854,7 +3021,15 @@ void meson_drm_sysfs_unregister(struct drm_device *drm_dev)
 {
 	int i;
 	struct device *dev;
-	struct meson_drm *priv = drm_dev->dev_private;
+	struct meson_drm *priv;
+
+	if (!drm_dev || !drm_dev->dev_private)
+		return;
+
+	priv = drm_dev->dev_private;
+
+	if (!priv || !priv->pipeline)
+		return;
 
 	if (!drm_dev->primary || !drm_dev->primary->kdev)
 		return;

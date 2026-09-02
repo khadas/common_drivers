@@ -72,6 +72,12 @@ static int meson_vpu_osd_state_init(struct meson_drm *private,
 		return -ENOMEM;
 
 	state->base.pblk = &osd->base;
+	/*
+	 * meson_vpu_block_state_init() checks private->drm at the common entry before
+	 * calling this private-state initializer. The same private pointer is passed
+	 * without changing its drm member.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	drm_atomic_private_obj_init(private->drm, &osd->base.obj,
 				    &state->base.obj,
 				    &meson_vpu_osd_obj_funcs);
@@ -84,6 +90,12 @@ meson_vpu_video_atomic_duplicate_state(struct drm_private_obj *obj)
 {
 	struct meson_vpu_block *mvb;
 	struct meson_vpu_video_state *state;
+	/*
+	 * meson_vpu_video_state_init() registers the private object only after
+	 * allocating its initial state. Atomic duplication runs while that
+	 * object is registered and its current state is still owned by DRM.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct meson_vpu_block_state *mvbs = priv_to_block_state(obj->state);
 	struct meson_vpu_video_state *cur_state = to_video_state(mvbs);
 
@@ -129,6 +141,12 @@ static int meson_vpu_video_state_init(struct meson_drm *private,
 		return -ENOMEM;
 
 	state->base.pblk = &video->base;
+	/*
+	 * meson_vpu_block_state_init() checks private->drm at the common entry before
+	 * calling this private-state initializer. The same private pointer is passed
+	 * without changing its drm member.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	drm_atomic_private_obj_init(private->drm, &video->base.obj,
 				    &state->base.obj,
 				    &meson_vpu_video_obj_funcs);
@@ -181,6 +199,12 @@ static int meson_vpu_afbc_state_init(struct meson_drm *private,
 		return -ENOMEM;
 
 	state->base.pblk = &afbc->base;
+	/*
+	 * meson_vpu_block_state_init() checks private->drm at the common entry before
+	 * calling this private-state initializer. The same private pointer is passed
+	 * without changing its drm member.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	drm_atomic_private_obj_init(private->drm, &afbc->base.obj,
 				    &state->base.obj,
 				    &meson_vpu_afbc_obj_funcs);
@@ -239,6 +263,12 @@ static int meson_vpu_scaler_state_init(struct meson_drm *private,
 		return -ENOMEM;
 
 	state->base.pblk = &scaler->base;
+	/*
+	 * meson_vpu_block_state_init() checks private->drm at the common entry before
+	 * calling this private-state initializer. The same private pointer is passed
+	 * without changing its drm member.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	drm_atomic_private_obj_init(private->drm, &scaler->base.obj,
 				    &state->base.obj,
 				    &meson_vpu_scaler_obj_funcs);
@@ -291,6 +321,12 @@ static int meson_vpu_osdblend_state_init(struct meson_drm *private,
 		return -ENOMEM;
 
 	state->base.pblk = &osdblend->base;
+	/*
+	 * meson_vpu_block_state_init() checks private->drm at the common entry before
+	 * calling this private-state initializer. The same private pointer is passed
+	 * without changing its drm member.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	drm_atomic_private_obj_init(private->drm, &osdblend->base.obj,
 				    &state->base.obj,
 				    &meson_vpu_osdblend_obj_funcs);
@@ -342,6 +378,12 @@ static int meson_vpu_hdr_state_init(struct meson_drm *private,
 		return -ENOMEM;
 
 	state->base.pblk = &hdr->base;
+	/*
+	 * meson_vpu_block_state_init() checks private->drm at the common entry before
+	 * calling this private-state initializer. The same private pointer is passed
+	 * without changing its drm member.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	drm_atomic_private_obj_init(private->drm, &hdr->base.obj,
 				    &state->base.obj,
 				    &meson_vpu_hdr_obj_funcs);
@@ -401,6 +443,12 @@ meson_vpu_postblend_state_init(struct meson_drm *private,
 		return -ENOMEM;
 
 	state->base.pblk = &postblend->base;
+	/*
+	 * meson_vpu_block_state_init() checks private->drm at the common entry before
+	 * calling this private-state initializer. The same private pointer is passed
+	 * without changing its drm member.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	drm_atomic_private_obj_init(private->drm, &postblend->base.obj,
 				    &state->base.obj,
 				    &meson_vpu_postblend_obj_funcs);
@@ -457,6 +505,12 @@ meson_vpu_slice2ppc_state_init(struct meson_drm *private,
 		return -ENOMEM;
 
 	state->base.pblk = &slice2ppc->base;
+	/*
+	 * meson_vpu_block_state_init() checks private->drm at the common entry before
+	 * calling this private-state initializer. The same private pointer is passed
+	 * without changing its drm member.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	drm_atomic_private_obj_init(private->drm, &slice2ppc->base.obj,
 				    &state->base.obj,
 				    &meson_vpu_slice2ppc_obj_funcs);
@@ -513,6 +567,12 @@ meson_vpu_gfcd_state_init(struct meson_drm *private,
 		return -ENOMEM;
 
 	state->base.pblk = &gfcd->base;
+	/*
+	 * meson_vpu_block_state_init() checks private->drm at the common entry before
+	 * calling this private-state initializer. The same private pointer is passed
+	 * without changing its drm member.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	drm_atomic_private_obj_init(private->drm, &gfcd->base.obj,
 				    &state->base.obj,
 				    &meson_vpu_gfcd_obj_funcs);
@@ -569,6 +629,12 @@ meson_vpu_csc_state_init(struct meson_drm *private,
 		return -ENOMEM;
 
 	state->base.pblk = &csc->base;
+	/*
+	 * meson_vpu_block_state_init() checks private->drm at the common entry before
+	 * calling this private-state initializer. The same private pointer is passed
+	 * without changing its drm member.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	drm_atomic_private_obj_init(private->drm, &csc->base.obj,
 				    &state->base.obj,
 				    &meson_vpu_csc_obj_funcs);
@@ -584,8 +650,14 @@ meson_vpu_pipeline_atomic_duplicate_state(struct drm_private_obj *obj)
 	int i;
 	struct meson_vpu_osd_layer_info *info;
 	struct meson_vpu_sub_pipeline_state *state;
-	struct meson_vpu_sub_pipeline *sub_pipeline = priv_to_sub_pipeline(obj);
-	struct meson_vpu_sub_pipeline_state *cur_state = priv_to_sub_pipeline_state(obj->state);
+	struct meson_vpu_sub_pipeline *sub_pipeline;
+	struct meson_vpu_sub_pipeline_state *cur_state;
+
+	if (!obj || !obj->state)
+		return NULL;
+
+	sub_pipeline = priv_to_sub_pipeline(obj);
+	cur_state = priv_to_sub_pipeline_state(obj->state);
 
 	state = kzalloc(sizeof(*state), GFP_KERNEL);
 	if (!state)
@@ -642,6 +714,12 @@ static int meson_vpu_pipeline_state_init(struct meson_drm *private,
 		return -ENOMEM;
 
 	state->pipeline = sub_pipeline->pipeline;
+	/*
+	 * meson_vpu_block_state_init() checks private->drm at the common entry before
+	 * calling this private-state initializer. The same private pointer is passed
+	 * without changing its drm member.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	drm_atomic_private_obj_init(private->drm, &sub_pipeline->obj, &state->obj,
 				    &meson_vpu_pipeline_obj_funcs);
 
@@ -681,6 +759,9 @@ meson_video_pipeline_get_old_state(struct meson_video_sub_pipeline *video_pipe,
 	int i;
 
 	for_each_old_private_obj_in_state(state, obj, old_obj_state, i) {
+		if (!old_obj_state)
+			continue;
+
 		mvps = priv_to_video_sub_pipe_state(old_obj_state);
 		if (video_pipe == mvps->sub_pipe)
 			return mvps;
@@ -709,7 +790,12 @@ meson_video_pipeline_atomic_duplicate_state(struct drm_private_obj *obj)
 {
 	struct meson_video_sub_pipeline *sub_pipe;
 	struct meson_video_sub_pipeline_state *state;
-	struct meson_video_sub_pipeline_state *cur_state = priv_to_video_sub_pipe_state(obj->state);
+	struct meson_video_sub_pipeline_state *cur_state;
+
+	if (!obj || !obj->state)
+		return NULL;
+
+	cur_state = priv_to_video_sub_pipe_state(obj->state);
 
 	sub_pipe = priv_to_video_sub_pipe(obj);
 	state = kzalloc(sizeof(*state), GFP_KERNEL);
@@ -750,6 +836,12 @@ static int meson_video_pipeline_state_init(struct meson_drm *private,
 
 	state->sub_pipe = sub_pipe;
 	state->pipe = pipe;
+	/*
+	 * meson_vpu_block_state_init() checks private->drm at the common entry before
+	 * calling this private-state initializer. The same private pointer is passed
+	 * without changing its drm member.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	drm_atomic_private_obj_init(private->drm, &sub_pipe->obj, &state->obj,
 				    &meson_video_pipeline_obj_funcs);
 
@@ -790,6 +882,9 @@ meson_vpu_block_get_old_state(struct meson_vpu_block *mvb,
 	int i;
 
 	for_each_old_private_obj_in_state(state, obj, old_obj_state, i) {
+		if (!old_obj_state)
+			continue;
+
 		mvbs = priv_to_block_state(old_obj_state);
 		if (mvb == mvbs->pblk)
 			return mvbs;
@@ -808,6 +903,9 @@ meson_vpu_block_get_new_state(struct meson_vpu_block *mvb,
 	int i;
 
 	for_each_new_private_obj_in_state(state, obj, new_obj_state, i) {
+		if (!new_obj_state)
+			continue;
+
 		mvbs = priv_to_block_state(new_obj_state);
 		if (mvb == mvbs->pblk)
 			return mvbs;
@@ -876,6 +974,9 @@ int meson_vpu_block_state_init(struct meson_drm *private,
 			       struct meson_vpu_pipeline *pipeline)
 {
 	int i, ret;
+
+	if (!private || !private->drm || !private->pipeline || !pipeline)
+		return -EINVAL;
 
 	for (i = 0; i < pipeline->num_postblend; i++) {
 		ret = meson_vpu_pipeline_state_init(private, pipeline->subs[i]);

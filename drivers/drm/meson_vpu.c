@@ -127,9 +127,20 @@ void meson_vout_update_mode_name(int idx, char *modename, char *ctx)
 static void meson_drm_handle_vpp_crc(struct am_meson_crtc *amcrtc)
 {
 	u32 crc;
-	struct drm_crtc *crtc = &amcrtc->base;
-	struct meson_vpu_pipeline *ppl = amcrtc->pipeline;
-	struct rdma_reg_ops *reg_ops = ppl->subs[0]->reg_ops;
+	struct drm_crtc *crtc;
+	struct meson_vpu_pipeline *ppl;
+	struct rdma_reg_ops *reg_ops;
+
+	if (!amcrtc || !amcrtc->pipeline)
+		return;
+
+	crtc = &amcrtc->base;
+	ppl = amcrtc->pipeline;
+	if (!ppl->subs[0])
+		return;
+	reg_ops = ppl->subs[0]->reg_ops;
+	if (!reg_ops)
+		return;
 
 	if (amcrtc->vpp_crc_enable && cpu_after_eq(MESON_CPU_MAJOR_ID_SM1)) {
 		crc = reg_ops->rdma_read_reg(VPP_RO_CRCSUM);
@@ -156,16 +167,24 @@ void am_meson_crtc_handle_vsync(struct am_meson_crtc *amcrtc)
 {
 	unsigned long flags;
 	struct drm_crtc *crtc;
+	struct drm_device *drm;
+
+	if (!amcrtc)
+		return;
+
+	drm = amcrtc->base.dev;
+	if (!drm)
+		return;
 
 	crtc = &amcrtc->base;
 	drm_crtc_handle_vblank(crtc);
 
-	spin_lock_irqsave(&crtc->dev->event_lock, flags);
+	spin_lock_irqsave(&drm->event_lock, flags);
 	if (amcrtc->event) {
 		drm_crtc_send_vblank_event(crtc, amcrtc->event);
 		amcrtc->event = NULL;
 	}
-	spin_unlock_irqrestore(&crtc->dev->event_lock, flags);
+	spin_unlock_irqrestore(&drm->event_lock, flags);
 
 	meson_drm_signal_present_fence(amcrtc);
 	meson_drm_handle_vpp_crc(amcrtc);

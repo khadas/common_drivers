@@ -78,8 +78,9 @@ static void zap_dma_buf_range(struct page *dma_page, unsigned long len)
 static int am_meson_gem_alloc_buff(struct am_meson_gem_object *
 				       meson_gem_obj, int flags)
 {
+	struct drm_device *drm_dev;
 #if (defined CONFIG_AMLOGIC_HEAP_CMA) || (defined CONFIG_AMLOGIC_HEAP_CODEC_MM)
-	int i;
+	int i, ret;
 	struct dma_heap *heap = NULL;
 	struct dma_buf_attachment *attachment = NULL;
 	struct sg_table *sg_table = NULL;
@@ -98,10 +99,12 @@ static int am_meson_gem_alloc_buff(struct am_meson_gem_object *
 	u32 bscatter = 0;
 	struct dma_buf *dmabuf = NULL;
 
-	if (!meson_gem_obj) {
-		DRM_ERROR("meson_gem_obj is NULL\n");
+	if (!meson_gem_obj || !meson_gem_obj->base.dev)
 		return -EINVAL;
-	}
+
+	drm_dev = meson_gem_obj->base.dev;
+	if (!drm_dev->dev)
+		return -EINVAL;
 
 	DRM_DEBUG_PRIME("pid[%s %d], meson_gem_obj %p, flags 0x%x, size 0x%x\n",
 		current->comm, current->pid,
@@ -126,10 +129,11 @@ static int am_meson_gem_alloc_buff(struct am_meson_gem_object *
 #endif
 	} else if (((flags & (MESON_USE_SCANOUT | MESON_USE_CURSOR)) != 0) || flags == 0) {
 #if (defined CONFIG_AMLOGIC_HEAP_CMA) || (defined CONFIG_AMLOGIC_HEAP_CODEC_MM)
-		if (!meson_gem_obj->base.dev) {
-			DRM_ERROR("dev is NULL\n");
-			return -EINVAL;
-		}
+		/*
+		 * The entry guard rejects a missing meson_gem_obj or base.dev before any
+		 * allocation path. The object retains that device throughout this function.
+		 */
+		/* coverity[null_field:SUPPRESS] */
 		priv = meson_gem_obj->base.dev->dev_private;
 		if (priv && priv->recovery_mode) {
 			DRM_INFO("%s: dma heap of recovery mode add heap-codecmm\n", __func__);
@@ -257,7 +261,7 @@ static int am_meson_gem_alloc_buff(struct am_meson_gem_object *
 
 	if (IS_ERR_OR_NULL(dmabuf)) {
 		DRM_ERROR("dmabuf IS_ERR_OR_NULL\n");
-		return PTR_ERR(dmabuf);
+		return dmabuf ? PTR_ERR(dmabuf) : -ENOMEM;
 	}
 	meson_gem_obj->dmabuf = dmabuf;
 	DRM_DEBUG_PRIME("size(0x%x), dmabuf(%px), is_dma(%d)\n",
@@ -266,17 +270,30 @@ static int am_meson_gem_alloc_buff(struct am_meson_gem_object *
 
 #if (defined CONFIG_AMLOGIC_HEAP_CMA) || (defined CONFIG_AMLOGIC_HEAP_CODEC_MM)
 	if (meson_gem_obj->is_dma) {
-		attachment = dma_buf_attach(dmabuf, meson_gem_obj->base.dev->dev);
-		if (!attachment) {
-			DRM_ERROR("dma_buf_attach fail");
-			return -ENOMEM;
+		attachment = dma_buf_attach(dmabuf, drm_dev->dev);
+		if (IS_ERR_OR_NULL(attachment)) {
+			ret = attachment ? PTR_ERR(attachment) : -ENOMEM;
+			DRM_ERROR("dma_buf_attach fail: %d\n", ret);
+			dma_buf_put(dmabuf);
+			meson_gem_obj->dmabuf = NULL;
+			return ret;
 		}
 
 		sg_table = dma_buf_map_attachment(attachment, DMA_BIDIRECTIONAL);
-		if (!sg_table) {
-			DRM_ERROR("Failed to get dma sg");
+		if (IS_ERR_OR_NULL(sg_table)) {
+			ret = sg_table ? PTR_ERR(sg_table) : -ENOMEM;
+			DRM_ERROR("Failed to get dma sg: %d\n", ret);
 			dma_buf_detach(dmabuf, attachment);
-			return -ENOMEM;
+			dma_buf_put(dmabuf);
+			meson_gem_obj->dmabuf = NULL;
+			return ret;
+		}
+		if (!sg_table->sgl || !sg_table->nents || !sg_table->orig_nents) {
+			dma_buf_unmap_attachment(attachment, sg_table, DMA_BIDIRECTIONAL);
+			dma_buf_detach(dmabuf, attachment);
+			dma_buf_put(dmabuf);
+			meson_gem_obj->dmabuf = NULL;
+			return -EINVAL;
 		}
 		meson_gem_obj->sg = sg_table;
 		meson_gem_obj->attachment = attachment;
@@ -287,7 +304,7 @@ static int am_meson_gem_alloc_buff(struct am_meson_gem_object *
 		if (from_heap_codecmm)
 			zap_dma_buf_range(page, meson_gem_obj->base.size);
 
-		dma_sync_sg_for_device(meson_gem_obj->base.dev->dev,
+		dma_sync_sg_for_device(drm_dev->dev,
 					   sg_table->sgl,
 					   sg_table->nents,
 					   DMA_TO_DEVICE);
@@ -359,6 +376,12 @@ static void am_meson_gem_free_buf(struct drm_device *dev,
 	max_entries = meson_gem_obj->base.size / page_size;
 
 	if (meson_gem_obj->osd_mmu_table) {
+		/*
+		 * The GEM object retains its DRM device. A non-NULL MMU table was
+		 * allocated with this device during plane check and is freed before
+		 * the device is released.
+		 */
+		/* coverity[null_field:SUPPRESS] */
 		dma_free_coherent(dev->dev,
 				max_entries * sizeof(u32),
 				meson_gem_obj->osd_mmu_table,
@@ -440,6 +463,12 @@ void meson_gem_object_free(struct drm_gem_object *obj)
 	    (meson_gem_obj->flags & MESON_USE_PROTECTED))
 		am_meson_gem_free_video_secure_buf(meson_gem_obj);
 	else if (!obj->import_attach)
+		/*
+		 * drm_gem_object_init() binds obj->dev before this GEM object is published.
+		 * The final release callback keeps that device association through mmap-
+		 * offset cleanup.
+		 */
+		/* coverity[null_field:SUPPRESS] */
 		am_meson_gem_free_buf(obj->dev, meson_gem_obj);
 	else
 		drm_prime_gem_destroy(obj, meson_gem_obj->sg);
@@ -450,7 +479,6 @@ void meson_gem_object_free(struct drm_gem_object *obj)
 	drm_gem_object_release(obj);
 
 	kfree(meson_gem_obj);
-	meson_gem_obj = NULL;
 }
 
 static void am_meson_drm_gem_unref_uvm(struct uvm_buf_obj *ubo)
@@ -642,6 +670,12 @@ static struct sg_table *meson_gem_prime_get_sg_table(struct drm_gem_object *obj)
 
 #if (defined CONFIG_AMLOGIC_HEAP_CMA) || (defined CONFIG_AMLOGIC_HEAP_CODEC_MM)
 	if (!meson_gem_obj->base.import_attach && meson_gem_obj->is_dma) {
+		/*
+		 * This path requires is_dma. Successful GEM allocation publishes sg
+		 * only after attachment mapping and SG validation; allocation failures
+		 * do not publish the object. The mapping lives until GEM teardown.
+		 */
+		/* coverity[null_field:SUPPRESS] */
 		src_table = meson_gem_obj->sg;
 		dst_table = kmalloc(sizeof(*dst_table), GFP_KERNEL);
 		if (!dst_table) {
@@ -758,9 +792,15 @@ int am_meson_gem_object_mmap(struct am_meson_gem_object *obj,
 static int am_meson_gem_object_mmap_dma(struct am_meson_gem_object *meson_gem_obj,
 	struct vm_area_struct *vma)
 {
+	/*
+	 * This path requires is_dma. Successful GEM allocation publishes sg
+	 * only after attachment mapping and SG validation; allocation failures
+	 * do not publish the object. The mapping lives until GEM teardown.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct sg_table *sg_table = meson_gem_obj->sg;
 	unsigned long addr = vma->vm_start;
-	struct sg_page_iter piter;
+	struct sg_page_iter piter = {};
 	int ret;
 
 	/*
@@ -888,15 +928,21 @@ int am_meson_gem_dumb_create(struct drm_file *file_priv,
 {
 	int ret = 0;
 	struct am_meson_gem_object *meson_gem_obj;
-	int min_pitch = DIV_ROUND_UP(args->width * args->bpp, 8);
+	u64 min_pitch, size;
 
-	DRM_DEBUG_PRIME("IN,pid[%s %d],width=%d,height=%d,bpp=%d,min_pitch=%d\n",
+	min_pitch = DIV_ROUND_UP_ULL((u64)args->width * args->bpp, 8);
+	if (min_pitch > U32_MAX - 63)
+		return -EOVERFLOW;
+
+	DRM_DEBUG_PRIME("IN,pid[%s %d],width=%d,height=%d,bpp=%d,min_pitch=%llu\n",
 		current->comm, current->pid,
-		args->width, args->height, args->bpp, min_pitch);
+		args->width, args->height, args->bpp,
+		(unsigned long long)min_pitch);
 
-	args->pitch = ALIGN(min_pitch, 64);
-	if (args->size < args->pitch * args->height)
-		args->size = args->pitch * args->height;
+	args->pitch = ALIGN((u32)min_pitch, 64);
+	size = (u64)args->pitch * args->height;
+	if (args->size < size)
+		args->size = size;
 
 	args->size = round_up(args->size, PAGE_SIZE);
 	DRM_DEBUG_PRIME("pitch=%d, size=0x%llx, flags=0x%x\n",
@@ -1022,6 +1068,9 @@ am_meson_gem_prime_import_sg_table(struct drm_device *dev,
 	struct am_meson_gem_object *meson_gem_obj;
 	int ret;
 
+	if (!sgt || !sgt->sgl || !sgt->nents || !sgt->orig_nents)
+		return ERR_PTR(-EINVAL);
+
 	if (!attach->dmabuf)
 		return ERR_PTR(-EINVAL);
 
@@ -1031,6 +1080,12 @@ am_meson_gem_prime_import_sg_table(struct drm_device *dev,
 
 	meson_gem_obj->base.funcs = &meson_gem_object_funcs;
 
+	/*
+	 * DRM PRIME calls this import callback with the successful dma_buf_attach()
+	 * attachment. Its dmabuf reference remains owned by the attachment until
+	 * detach after GEM teardown.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	ret = drm_gem_object_init(dev,
 				  &meson_gem_obj->base,
 			attach->dmabuf->size);
@@ -1040,11 +1095,29 @@ am_meson_gem_prime_import_sg_table(struct drm_device *dev,
 		return  ERR_PTR(-ENOMEM);
 	}
 
+	/*
+	 * DRM PRIME calls this import callback with the successful dma_buf_attach()
+	 * attachment. Its dmabuf reference remains owned by the attachment until
+	 * detach after GEM teardown.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	DRM_DEBUG_PRIME("%px, sg_table %px, %d %d\n", meson_gem_obj, sgt,
 		   meson_gem_obj->base.handle_count, dmabuf_is_uvm(attach->dmabuf));
 
 	meson_gem_obj->sg = sgt;
+	/*
+	 * The entry guard checks sgt->sgl and both entry counts. GEM object
+	 * initialization does not modify this mapped table; the import attachment
+	 * retains it until teardown.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	meson_gem_obj->addr = sg_dma_address(sgt->sgl);
+	/*
+	 * DRM PRIME calls this import callback with the successful dma_buf_attach()
+	 * attachment. Its dmabuf reference remains owned by the attachment until
+	 * detach after GEM teardown.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	meson_gem_obj->is_uvm = dmabuf_is_uvm(attach->dmabuf);
 	return &meson_gem_obj->base;
 }
@@ -1062,6 +1135,9 @@ struct drm_gem_object *am_meson_drm_gem_prime_import(struct drm_device *dev,
 		int ret;
 
 		handle = dmabuf->priv;
+		if (!handle || !handle->ua)
+			return NULL;
+
 		DRM_DEBUG_PRIME("info:%px %px %px\n", dmabuf, handle, handle->ua->obj);
 		if (handle->ua && handle->ua->sgt[0] && handle->ua->obj) {
 			ubo = handle->ua->obj;

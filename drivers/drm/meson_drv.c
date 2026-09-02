@@ -168,6 +168,9 @@ int am_meson_set_connector_force_ioctl(struct drm_device *dev,
 
 	drm_connector_list_iter_begin(dev, &conn_iter);
 	drm_for_each_connector_iter(connector, &conn_iter) {
+		if (!connector || !connector->name)
+			continue;
+
 		if (!strcmp(connector->name, name)) {
 			tmp = 1;
 			break;
@@ -411,6 +414,11 @@ static void meson_drm_early_suspend(struct early_suspend *es)
 	if (!priv || early_suspend_flag)
 		return;
 
+	/*
+	 * Bind assigns priv->drm before registering this callback. Unbind
+	 * unregisters early suspend before releasing the DRM device.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	drm_connector_list_iter_begin(priv->drm, &conn_iter);
 	drm_for_each_connector_iter(connector, &conn_iter) {
 		if (connector->connector_type == DRM_MODE_CONNECTOR_WRITEBACK)
@@ -456,6 +464,11 @@ static void meson_drm_late_resume(struct early_suspend *es)
 	if (!priv || !early_suspend_flag)
 		return;
 
+	/*
+	 * Bind assigns priv->drm before registering this callback. Unbind
+	 * unregisters early suspend before releasing the DRM device.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	drm_connector_list_iter_begin(priv->drm, &conn_iter);
 	drm_for_each_connector_iter(connector, &conn_iter) {
 		if (connector->connector_type == DRM_MODE_CONNECTOR_WRITEBACK)
@@ -642,10 +655,15 @@ err_free1:
 
 static void am_meson_drm_unbind(struct device *dev)
 {
-	struct drm_device *drm = dev_get_drvdata(dev);
-	struct meson_drm *priv = drm->dev_private;
+	struct meson_drm *priv = dev_get_drvdata(dev);
+	struct drm_device *drm;
 	struct meson_drm_thread *drm_thread;
 	int i;
+
+	if (!priv || !priv->drm)
+		return;
+
+	drm = priv->drm;
 
 	/* flush kworker of commit thread and stop the thread */
 	for (i = 0; i < drm->mode_config.num_crtc; i++) {
@@ -810,7 +828,13 @@ err_free1:
 
 static int am_meson_drv_remove_prune(struct platform_device *pdev)
 {
-	struct drm_device *drm = platform_get_drvdata(pdev);
+	struct meson_drm *priv = platform_get_drvdata(pdev);
+	struct drm_device *drm;
+
+	if (!priv || !priv->drm)
+		return 0;
+
+	drm = priv->drm;
 
 	drm_dev_unregister(drm);
 #ifdef CONFIG_AMLOGIC_DRM_USE_ION
@@ -1005,6 +1029,9 @@ static int am_meson_drm_pm_resume(struct device *dev)
 		return 0;
 	}
 
+	if (!priv->pipeline)
+		return -ENODEV;
+
 	/*
 	 *for save power consumption, suspend will turn off vpu power, we need to
 	 *do block register init again.
@@ -1064,6 +1091,12 @@ static void am_meson_drv_shutdown(struct platform_device *pdev)
 		return;
 	}
 
+	/*
+	 * Both bind and probe_prune assign priv->drm before publishing priv as
+	 * drvdata. Teardown clears drvdata before releasing the DRM device, so
+	 * a non-NULL priv from drvdata still has its initialized DRM device.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	dev = priv->drm;
 
 	/* prevent drm_wait_vblank_ioctl on waiting event*/

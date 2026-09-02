@@ -86,6 +86,9 @@ static ssize_t osd_fbdump_read(struct file *filp, char __user *buf,
 	if (!amp)
 		return -EINVAL;
 
+	if (!amp->vir_addr || !amp->dump_size)
+		return 0;
+
 	count = simple_read_from_buffer(buf, size, ppos, amp->vir_addr,
 					amp->dump_size);
 	return count;
@@ -119,24 +122,41 @@ static int osd_fbdump_open(struct inode *inode, struct file *filp)
 	struct meson_drm *priv;
 	struct meson_vpu_sub_pipeline_state *mvps;
 	struct drm_plane *plane = inode->i_private;
+	struct meson_vpu_sub_pipeline *sub_pipeline;
 	struct am_osd_plane *amp;
 
-	if (!plane)
-		return 0;
+	if (!plane || !plane->dev)
+		return -EINVAL;
+
+	priv = plane->dev->dev_private;
+	if (!priv || !priv->pipeline)
+		return -EINVAL;
 
 	amp = to_am_osd_plane(plane);
 	if (!amp)
-		return 0;
+		return -EINVAL;
+
 	filp->private_data = plane;
-	priv = plane->dev->dev_private;
 	index = amp->plane_index;
+	if (index >= MESON_MAX_OSDS)
+		return -EINVAL;
+
 	crtc_index = priv->pipeline->osd_crtc_index[index];
 	if (crtc_index == -1) {
 		DRM_INFO("osd is disabled\n");
 		return 0;
 	}
+	if (crtc_index < 0 || crtc_index >= MESON_MAX_CRTC)
+		return -EINVAL;
 
-	mvps = priv_to_sub_pipeline_state(priv->pipeline->subs[crtc_index]->obj.state);
+	sub_pipeline = priv->pipeline->subs[crtc_index];
+	if (!sub_pipeline || !sub_pipeline->obj.state)
+		return -EINVAL;
+
+	mvps = priv_to_sub_pipeline_state(sub_pipeline->obj.state);
+	if (!mvps)
+		return -EINVAL;
+
 	info = &mvps->plane_info[index];
 	if (!info->enable) {
 		DRM_INFO("osd is disabled\n");
@@ -147,6 +167,9 @@ static int osd_fbdump_open(struct inode *inode, struct file *filp)
 	fb_size = info->fb_size;
 	bflg = false;
 	vir_addr = meson_drm_vmap(phy_addr, fb_size, &bflg);
+	if (!vir_addr)
+		return -ENOMEM;
+
 	amp->bflg = bflg;
 	amp->vir_addr = vir_addr;
 	amp->dump_size = fb_size;
@@ -166,10 +189,24 @@ static int meson_regdump_show(struct seq_file *sf, void *data)
 {
 	int i;
 	struct meson_vpu_block *mvb;
-	struct drm_crtc *crtc = sf->private;
-	struct am_meson_crtc *amc = to_am_meson_crtc(crtc);
-	struct meson_vpu_pipeline *mvp1 = amc->pipeline;
-	struct drm_printer p = drm_seq_file_printer(sf);
+	struct drm_crtc *crtc;
+	struct am_meson_crtc *amc;
+	struct meson_vpu_pipeline *mvp1;
+	struct drm_printer p;
+
+	if (!sf)
+		return -EINVAL;
+
+	crtc = sf->private;
+	if (!crtc)
+		return -EINVAL;
+
+	amc = to_am_meson_crtc(crtc);
+	if (!amc || !amc->pipeline)
+		return -EINVAL;
+
+	mvp1 = amc->pipeline;
+	p = drm_seq_file_printer(sf);
 
 	for (i = 0; i < MESON_MAX_BLOCKS; i++) {
 		mvb = mvp1->mvbs[i];
@@ -203,8 +240,19 @@ static const struct file_operations meson_regdump_fops = {
 
 static int meson_blank_show(struct seq_file *sf, void *data)
 {
-	struct drm_crtc *crtc = sf->private;
-	struct am_meson_crtc *amc = to_am_meson_crtc(crtc);
+	struct drm_crtc *crtc;
+	struct am_meson_crtc *amc;
+
+	if (!sf)
+		return -EINVAL;
+
+	crtc = sf->private;
+	if (!crtc)
+		return -EINVAL;
+
+	amc = to_am_meson_crtc(crtc);
+	if (!amc)
+		return -EINVAL;
 
 	seq_puts(sf, "echo 1 > blank to blank the osd plane\n");
 	seq_puts(sf, "echo 0 > blank to unblank the osd plane\n");
@@ -276,8 +324,19 @@ void meson_crtc_debugfs_late_init(struct drm_crtc *crtc)
 
 static int meson_osd_reverse_show(struct seq_file *sf, void *data)
 {
-	struct drm_plane *plane = sf->private;
-	struct am_osd_plane *amp = to_am_osd_plane(plane);
+	struct drm_plane *plane;
+	struct am_osd_plane *amp;
+
+	if (!sf)
+		return -EINVAL;
+
+	plane = sf->private;
+	if (!plane)
+		return -EINVAL;
+
+	amp = to_am_osd_plane(plane);
+	if (!amp)
+		return -EINVAL;
 
 	seq_puts(sf, "echo 1/2/3 > osd_reverse :reverse the osd xy/x/y\n");
 	seq_puts(sf, "echo 0 > osd_reverse to un_reverse the osd plane\n");
@@ -288,6 +347,9 @@ static int meson_osd_reverse_show(struct seq_file *sf, void *data)
 static int meson_osd_reverse_open(struct inode *inode, struct file *file)
 {
 	struct drm_plane *plane = inode->i_private;
+
+	if (!plane)
+		return -EINVAL;
 
 	return single_open(file, meson_osd_reverse_show, plane);
 }
@@ -347,8 +409,19 @@ static const struct file_operations meson_osd_reverse_fops = {
 
 static int meson_osd_blend_bypass_show(struct seq_file *sf, void *data)
 {
-	struct drm_plane *plane = sf->private;
-	struct am_osd_plane *amp = to_am_osd_plane(plane);
+	struct drm_plane *plane;
+	struct am_osd_plane *amp;
+
+	if (!sf)
+		return -EINVAL;
+
+	plane = sf->private;
+	if (!plane)
+		return -EINVAL;
+
+	amp = to_am_osd_plane(plane);
+	if (!amp)
+		return -EINVAL;
 
 	seq_puts(sf, "echo 1/0 > osd_blend_bypass :enable/disable\n");
 	seq_printf(sf, "osd_blend_bypass: %d\n", amp->osd_blend_bypass);
@@ -414,8 +487,19 @@ static const struct file_operations meson_osd_blend_bypass_fops = {
 
 static int meson_osd_read_port_show(struct seq_file *sf, void *data)
 {
-	struct drm_plane *plane = sf->private;
-	struct am_osd_plane *amp = to_am_osd_plane(plane);
+	struct drm_plane *plane;
+	struct am_osd_plane *amp;
+
+	if (!sf)
+		return -EINVAL;
+
+	plane = sf->private;
+	if (!plane)
+		return -EINVAL;
+
+	amp = to_am_osd_plane(plane);
+	if (!amp)
+		return -EINVAL;
 
 	seq_puts(sf, "echo 1 > enable read port setting\n");
 	seq_puts(sf, "echo 0 > disable read port setting\n");
@@ -428,6 +512,9 @@ static int meson_osd_read_port_open(struct inode *inode, struct file *file)
 {
 	struct drm_plane *plane = inode->i_private;
 
+	if (!plane)
+		return -EINVAL;
+
 	return single_open(file, meson_osd_read_port_show, plane);
 }
 
@@ -436,7 +523,7 @@ static ssize_t meson_osd_read_port_write(struct file *file,
 				       size_t len, loff_t *offp)
 {
 	char buf[16];
-	long val;
+	unsigned long val = 0;
 	struct seq_file *sf = file->private_data;
 	struct drm_plane *plane;
 	struct am_osd_plane *amp;
@@ -520,13 +607,11 @@ static void parse_param(char *buf_orig, char **parm)
 {
 	char *ps, *token;
 	unsigned int n = 0;
-	char delim1[3] = " ";
-	char delim2[2] = "\n";
+	static const char delim[] = "\n ";
 
 	ps = buf_orig;
-	strcat(delim1, delim2);
 	while (1) {
-		token = strsep(&ps, delim1);
+		token = strsep(&ps, delim);
 		if (!token)
 			break;
 		if (*token == '\0')
@@ -676,6 +761,12 @@ int meson_plane_debugfs_init(struct drm_plane *plane, struct dentry *root)
 	struct dentry *meson_vpu_root;
 	struct dentry *entry;
 
+	/*
+	 * drm_universal_plane_init() allocates plane->name and fails if that
+	 * allocation fails. Only successfully initialized planes reach this callback;
+	 * the name is freed during plane cleanup.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	meson_vpu_root = debugfs_create_dir(plane->name, root);
 
 	entry = debugfs_create_file("osd_reverse", 0644, meson_vpu_root, plane,

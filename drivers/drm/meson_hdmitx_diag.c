@@ -84,7 +84,7 @@ hdmi_picture_aspect_get_name(enum hdmi_picture_aspect picture_aspect)
 static const char *
 hdmi_active_aspect_get_name(enum hdmi_active_aspect active_aspect)
 {
-	if (active_aspect < 0 || active_aspect > 0xf)
+	if (active_aspect > 0xf)
 		return "Invalid";
 
 	switch (active_aspect) {
@@ -278,7 +278,7 @@ hdmi_audio_sample_frequency_get_name(enum hdmi_audio_sample_frequency freq)
 static const char *
 hdmi_audio_coding_type_ext_get_name(enum hdmi_audio_coding_type_ext ctx)
 {
-	if (ctx < 0 || ctx > 0x1f)
+	if (ctx > 0x1f)
 		return "Invalid";
 
 	switch (ctx) {
@@ -325,7 +325,7 @@ static const char *hdmitx_get_colorimetry(enum hdmi_colorimetry colorimetry,
 
 static const char *hdmi_spd_sdi_get_name(enum hdmi_spd_sdi sdi)
 {
-	if (sdi < 0 || sdi > 0xff)
+	if (sdi > 0xff)
 		return "Invalid";
 	switch (sdi) {
 	case HDMI_SPD_SDI_UNKNOWN:
@@ -431,7 +431,7 @@ static void hdmitx_basic_diag_info(struct hdmi_diagnosis_info *diagnosis_info,
 					HDMI_EXTENDED_COLORIMETRY_XV_YCC_601;
 	unsigned char hpd = 0;
 	unsigned char rxsense = 0;
-	enum hdmi_hdr_status hdr_status = SDR;
+	enum hdmi_hdr_status hdr_status;
 	enum meson_audio_type coding_type = CT_REFER_TO_STREAM;
 	u32 brr = 0, qms_en = 0;
 
@@ -624,7 +624,7 @@ static void hdmitx_avi_diag_info(struct hdmi_diagnosis_info *diagnosis_info,
 	enum hdmi_colorspace colorspace = HDMI_COLORSPACE_RGB;
 	enum hdmi_scan_mode scan_info = HDMI_SCAN_MODE_NONE;
 	enum hdmi_picture_aspect picture_aspect = HDMI_PICTURE_ASPECT_NONE;
-	enum hdmi_active_aspect active_aspect = HDMI_ACTIVE_ASPECT_16_9_TOP;
+	enum hdmi_active_aspect active_aspect;
 	enum hdmi_quantization_range quantization_range = HDMI_QUANTIZATION_RANGE_DEFAULT;
 	enum hdmi_nups nups = HDMI_NUPS_UNKNOWN;
 	enum hdmi_ycc_quantization_range ycc_quantization_range =

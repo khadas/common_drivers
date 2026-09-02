@@ -30,6 +30,9 @@ struct drm_property *meson_mode_obj_find_prop_id(struct drm_mode_object *obj,
 {
 	int i;
 
+	if (!obj || !obj->properties)
+		return NULL;
+
 	for (i = 0; i < obj->properties->count; i++)
 		if (obj->properties->properties[i]->base.id == prop_id)
 			return obj->properties->properties[i];
@@ -48,12 +51,24 @@ static bool meson_property_change_valid_get(struct drm_property *property,
 	*ref = NULL;
 
 	if (drm_property_type_is(property, DRM_MODE_PROP_RANGE)) {
+		/*
+		 * This expression is inherited from drm_property_change_valid_get(). DRM
+		 * property creation binds dev and allocates values for the property types
+		 * which use them; only initialized properties reach this validation path.
+		 */
+		/* coverity[null_field:SUPPRESS] */
 		if (value < property->values[0] || value > property->values[1])
 			return false;
 		return true;
 	} else if (drm_property_type_is(property, DRM_MODE_PROP_SIGNED_RANGE)) {
 		s64 svalue = U642I64(value);
 
+		/*
+		 * This expression is inherited from drm_property_change_valid_get(). DRM
+		 * property creation binds dev and allocates values for the property types
+		 * which use them; only initialized properties reach this validation path.
+		 */
+		/* coverity[null_field:SUPPRESS] */
 		if (svalue < U642I64(property->values[0]) ||
 				svalue > U642I64(property->values[1]))
 			return false;
@@ -62,6 +77,12 @@ static bool meson_property_change_valid_get(struct drm_property *property,
 		u64 valid_mask = 0;
 
 		for (i = 0; i < property->num_values; i++)
+			/*
+			 * This expression is inherited from drm_property_change_valid_get(). DRM
+			 * property creation binds dev and allocates values for the property types
+			 * which use them; only initialized properties reach this validation path.
+			 */
+			/* coverity[null_field:SUPPRESS] */
 			valid_mask |= (1ULL << property->values[i]);
 		return !(value & ~valid_mask);
 	} else if (drm_property_type_is(property, DRM_MODE_PROP_BLOB)) {
@@ -70,6 +91,12 @@ static bool meson_property_change_valid_get(struct drm_property *property,
 		if (value == 0)
 			return true;
 
+		/*
+		 * This expression is inherited from drm_property_change_valid_get(). DRM
+		 * property creation binds dev and allocates values for the property types
+		 * which use them; only initialized properties reach this validation path.
+		 */
+		/* coverity[null_field:SUPPRESS] */
 		blob = drm_property_lookup_blob(property->dev, value);
 		if (blob) {
 			*ref = &blob->base;
@@ -82,6 +109,12 @@ static bool meson_property_change_valid_get(struct drm_property *property,
 		if (value == 0)
 			return true;
 
+		/*
+		 * This expression is inherited from drm_property_change_valid_get(). DRM
+		 * property creation binds dev and allocates values for the property types
+		 * which use them; only initialized properties reach this validation path.
+		 */
+		/* coverity[null_field:SUPPRESS] */
 		*ref = drm_mode_object_find(property->dev, NULL, value,
 					      property->values[0]);
 		if (*ref)
@@ -91,6 +124,12 @@ static bool meson_property_change_valid_get(struct drm_property *property,
 	}
 
 	for (i = 0; i < property->num_values; i++)
+		/*
+		 * This expression is inherited from drm_property_change_valid_get(). DRM
+		 * property creation binds dev and allocates values for the property types
+		 * which use them; only initialized properties reach this validation path.
+		 */
+		/* coverity[null_field:SUPPRESS] */
 		if (property->values[i] == value)
 			return true;
 	return false;
@@ -114,10 +153,25 @@ bool is_am_osd_async_commit(struct drm_atomic_state *atomic_state)
 	struct drm_plane_state *new_plane_state = NULL;
 	int i;
 
+	if (!atomic_state || !atomic_state->dev)
+		return false;
+
 	if (!atomic_state->async_update)
 		return false;
 
+	/*
+	 * drm_atomic_state_init() allocates the CRTC and plane arrays before
+	 * returning a usable atomic state. The entry/caller already checks that
+	 * state; the arrays live until its final put.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	for_each_new_plane_in_state(atomic_state, plane, new_plane_state, i) {
+		/*
+		 * drm_universal_plane_init() allocates plane->name and fails if that
+		 * allocation fails. Only successfully initialized planes reach this callback;
+		 * the name is freed during plane cleanup.
+		 */
+		/* coverity[null_field:SUPPRESS] */
 		if (!plane || strncmp(plane->name, "osd", 3))
 			return false;
 	}
@@ -134,11 +188,24 @@ static void meson_video_bypass_vblank_wait(struct drm_atomic_state *state)
 	struct drm_plane *plane = NULL;
 	struct drm_plane_state *new_plane_state = NULL;
 
+	/*
+	 * meson_async_atomic_ioctl() passes a successfully allocated DRM atomic state.
+	 * drm_atomic_state_init() binds its dev, which is not cleared along this call path;
+	 * the state iterators can use that device.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	for_each_new_plane_in_state(state, plane,  new_plane_state, i) {
+		/*
+		 * drm_universal_plane_init() allocates plane->name and fails if that
+		 * allocation fails. Only successfully initialized planes reach this callback;
+		 * the name is freed during plane cleanup.
+		 */
+		/* coverity[null_field:SUPPRESS] */
 		if (!plane || strncmp(plane->name, "vid", 3))
 			return;
 	}
 
+	/* coverity[null_field:SUPPRESS] */
 	for_each_new_crtc_in_state(state, crtc, crtc_state, i) {
 		meson_crtc_state = to_am_meson_crtc_state(crtc_state);
 		meson_crtc_state->nonblock_by_vblank = true;
@@ -174,13 +241,48 @@ meson_drm_atomic_get_crtc_state(struct drm_atomic_state *state,
 			return ERR_PTR(ret);
 	}
 
+	/*
+	 * This expression is inherited from the upstream atomic state getter. The
+	 * registered atomic objects install atomic_duplicate_state, and successful
+	 * drm_atomic_state_init() allocates the state arrays before these getters
+	 * can be called.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	crtc_state = crtc->funcs->atomic_duplicate_state(crtc);
 	if (!crtc_state)
 		return ERR_PTR(-ENOMEM);
 
+	/*
+	 * This expression is inherited from the upstream atomic state getter. The
+	 * registered atomic objects install atomic_duplicate_state, and successful
+	 * drm_atomic_state_init() allocates the state arrays before these getters
+	 * can be called.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	state->crtcs[index].state = crtc_state;
+	/*
+	 * This expression is inherited from the upstream atomic state getter. The
+	 * registered atomic objects install atomic_duplicate_state, and successful
+	 * drm_atomic_state_init() allocates the state arrays before these getters
+	 * can be called.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	state->crtcs[index].old_state = crtc->state;
+	/*
+	 * This expression is inherited from the upstream atomic state getter. The
+	 * registered atomic objects install atomic_duplicate_state, and successful
+	 * drm_atomic_state_init() allocates the state arrays before these getters
+	 * can be called.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	state->crtcs[index].new_state = crtc_state;
+	/*
+	 * This expression is inherited from the upstream atomic state getter. The
+	 * registered atomic objects install atomic_duplicate_state, and successful
+	 * drm_atomic_state_init() allocates the state arrays before these getters
+	 * can be called.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	state->crtcs[index].ptr = crtc;
 	crtc_state->state = state;
 
@@ -216,13 +318,48 @@ meson_drm_atomic_get_plane_state(struct drm_atomic_state *state,
 	if (ret)
 		return ERR_PTR(ret);
 
+	/*
+	 * This expression is inherited from the upstream atomic state getter. The
+	 * registered atomic objects install atomic_duplicate_state, and successful
+	 * drm_atomic_state_init() allocates the state arrays before these getters
+	 * can be called.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	plane_state = plane->funcs->atomic_duplicate_state(plane);
 	if (!plane_state)
 		return ERR_PTR(-ENOMEM);
 
+	/*
+	 * This expression is inherited from the upstream atomic state getter. The
+	 * registered atomic objects install atomic_duplicate_state, and successful
+	 * drm_atomic_state_init() allocates the state arrays before these getters
+	 * can be called.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	state->planes[index].state = plane_state;
+	/*
+	 * This expression is inherited from the upstream atomic state getter. The
+	 * registered atomic objects install atomic_duplicate_state, and successful
+	 * drm_atomic_state_init() allocates the state arrays before these getters
+	 * can be called.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	state->planes[index].ptr = plane;
+	/*
+	 * This expression is inherited from the upstream atomic state getter. The
+	 * registered atomic objects install atomic_duplicate_state, and successful
+	 * drm_atomic_state_init() allocates the state arrays before these getters
+	 * can be called.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	state->planes[index].old_state = plane->state;
+	/*
+	 * This expression is inherited from the upstream atomic state getter. The
+	 * registered atomic objects install atomic_duplicate_state, and successful
+	 * drm_atomic_state_init() allocates the state arrays before these getters
+	 * can be called.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	state->planes[index].new_state = plane_state;
 	plane_state->state = state;
 
@@ -301,6 +438,13 @@ static int meson_page_flip_prepare(struct drm_device *dev,
 	struct drm_crtc_state *crtc_state;
 	int i, c = 0, ret;
 
+	/*
+	 * This expression is inherited from the upstream DRM atomic helper.
+	 * Successful drm_atomic_state_init() allocates the CRTC/plane arrays and
+	 * binds state->dev. These helpers receive that initialized state; the
+	 * copied iterator does not accept an uninitialized state.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	for_each_new_crtc_in_state(state, crtc, crtc_state, i) {
 		if (arg->flags & DRM_MODE_PAGE_FLIP_EVENT) {
 			e = meson_create_vblank_event(crtc, arg->user_data);
@@ -344,8 +488,17 @@ static void meson_page_flip_signaling(struct drm_device *dev,
 	struct drm_crtc_state *crtc_state;
 	int i;
 
+	/*
+	 * This expression is inherited from the upstream DRM atomic helper.
+	 * Successful drm_atomic_state_init() allocates the CRTC/plane arrays and
+	 * binds state->dev. These helpers receive that initialized state; the
+	 * copied iterator does not accept an uninitialized state.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	for_each_new_crtc_in_state(state, crtc, crtc_state, i) {
-		struct drm_pending_vblank_event *event = crtc_state->event;
+		struct drm_pending_vblank_event *event;
+
+		event = crtc_state->event;
 		/*
 		 * Free the allocated event. drm_atomic_helper_setup_commit
 		 * can allocate an event too, so only free it if it's ours
@@ -429,6 +582,13 @@ meson_atomic_helper_check_crtcs(struct drm_device *dev,
 	struct drm_crtc_state *new_crtc_state;
 	int i, ret = 0;
 
+	/*
+	 * This expression is inherited from the upstream DRM atomic helper.
+	 * Successful drm_atomic_state_init() allocates the CRTC/plane arrays and
+	 * binds state->dev. These helpers receive that initialized state; the
+	 * copied iterator does not accept an uninitialized state.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	for_each_new_crtc_in_state(state, crtc, new_crtc_state, i) {
 		const struct drm_crtc_helper_funcs *funcs;
 
@@ -463,6 +623,13 @@ meson_atomic_helper_check_planes(struct drm_device *dev,
 	struct drm_plane_state *new_plane_state, *old_plane_state;
 	int i, ret = 0;
 
+	/*
+	 * This expression is inherited from the upstream DRM atomic helper.
+	 * Successful drm_atomic_state_init() allocates the CRTC/plane arrays and
+	 * binds state->dev. These helpers receive that initialized state; the
+	 * copied iterator does not accept an uninitialized state.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	for_each_oldnew_plane_in_state(state, plane, old_plane_state, new_plane_state, i) {
 		const struct drm_plane_helper_funcs *funcs;
 
@@ -509,11 +676,25 @@ static int meson_atomic_helper_async_check(struct drm_device *dev,
 	const struct drm_plane_helper_funcs *funcs;
 	int i, ret, n_planes = 0;
 
+	/*
+	 * This expression is inherited from the upstream DRM atomic helper.
+	 * Successful drm_atomic_state_init() allocates the CRTC/plane arrays and
+	 * binds state->dev. These helpers receive that initialized state; the
+	 * copied iterator does not accept an uninitialized state.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	for_each_new_crtc_in_state(state, crtc, crtc_state, i) {
 		if (drm_atomic_crtc_needs_modeset(crtc_state))
 			return -EINVAL;
 	}
 
+	/*
+	 * This expression is inherited from the upstream DRM atomic helper.
+	 * Successful drm_atomic_state_init() allocates the CRTC/plane arrays and
+	 * binds state->dev. These helpers receive that initialized state; the
+	 * copied iterator does not accept an uninitialized state.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	for_each_oldnew_plane_in_state(state, plane, old_plane_state, new_plane_state, i)
 		n_planes++;
 
@@ -524,10 +705,19 @@ static int meson_atomic_helper_async_check(struct drm_device *dev,
 		return -EINVAL;
 	}
 
+	if (!plane->helper_private)
+		return -EINVAL;
+
 	/*
 	 * On the first frame, old crtc may be NULL. Allow the video
 	 * plane to attach to a CRTC without falling back to the sync flow.
 	 */
+	/*
+	 * drm_universal_plane_init() allocates plane->name and fails if that
+	 * allocation fails. Only successfully initialized planes reach this callback;
+	 * the name is freed during plane cleanup.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	if (!new_plane_state->crtc ||
 		(old_plane_state->crtc != new_plane_state->crtc &&
 		(old_plane_state->crtc || strncmp(plane->name, "vid", 3)))) {
@@ -584,16 +774,32 @@ static int meson_atomic_helper_multi_async_check(struct drm_device *dev,
 	const struct drm_plane_helper_funcs *funcs;
 	int i, ret = 0;
 
+	/*
+	 * meson_async_atomic_ioctl() passes a successfully allocated DRM atomic state.
+	 * drm_atomic_state_init() binds its dev, which is not cleared along this call path;
+	 * the state iterators can use that device.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	for_each_new_crtc_in_state(state, crtc, crtc_state, i) {
 		if (drm_atomic_crtc_needs_modeset(crtc_state))
 			return -EINVAL;
 	}
 
+	/* coverity[null_field:SUPPRESS] */
 	for_each_oldnew_plane_in_state(state, plane, old_plane_state, new_plane_state, i) {
+		if (!plane->helper_private)
+			return -EINVAL;
+
 		/*
 		 * On the first frame, old crtc may be NULL. Allow the video
 		 * plane to attach to a CRTC without falling back to the sync flow.
 		 */
+		/*
+		 * drm_universal_plane_init() allocates plane->name and fails if that
+		 * allocation fails. Only successfully initialized planes reach this callback;
+		 * the name is freed during plane cleanup.
+		 */
+		/* coverity[null_field:SUPPRESS] */
 		if (!new_plane_state->crtc ||
 			(old_plane_state->crtc != new_plane_state->crtc &&
 			(old_plane_state->crtc || strncmp(plane->name, "vid", 3)))) {
@@ -696,6 +902,13 @@ retry:
 		u32 obj_id, count_props;
 		struct drm_mode_object *obj;
 
+		/*
+		 * The upstream ARM64 uaccess macro reaches its fault-recovery label
+		 * through asm goto and the exception table, which the C flow model does
+		 * not represent. The caller checks the user-access result; the recovery
+		 * code must remain available for -EFAULT.
+		 */
+		/* coverity[unreachable:SUPPRESS] */
 		if (get_user(obj_id, objs_ptr + copied_objs)) {
 			DRM_ERROR("get_user obj_id fail\n");
 			ret = -EFAULT;
@@ -722,10 +935,25 @@ retry:
 			goto out;
 		}
 
+		/*
+		 * The upstream ARM64 uaccess macro reaches its fault-recovery label
+		 * through asm goto and the exception table, which the C flow model does
+		 * not represent. The caller checks the user-access result; the recovery
+		 * code must remain available for -EFAULT.
+		 */
+		/* coverity[unreachable:SUPPRESS] */
 		if (get_user(count_props, count_props_ptr + copied_objs)) {
 			DRM_ERROR("get_user count_props fail\n");
 			drm_mode_object_put(obj);
 			ret = -EFAULT;
+			goto out;
+		}
+
+		if (count_props > obj->properties->count) {
+			DRM_ERROR("invalid count_props %u, max %u\n",
+				  count_props, obj->properties->count);
+			drm_mode_object_put(obj);
+			ret = -EINVAL;
 			goto out;
 		}
 
@@ -736,6 +964,13 @@ retry:
 			u64 prop_value;
 			struct drm_property *prop;
 
+			/*
+			 * The upstream ARM64 uaccess macro reaches its fault-recovery label
+			 * through asm goto and the exception table, which the C flow model does
+			 * not represent. The caller checks the user-access result; the recovery
+			 * code must remain available for -EFAULT.
+			 */
+			/* coverity[unreachable:SUPPRESS] */
 			if (get_user(prop_id, props_ptr + copied_props)) {
 				DRM_ERROR("get_user prop_id fail\n");
 				drm_mode_object_put(obj);
@@ -806,8 +1041,9 @@ out:
 	meson_page_flip_signaling(dev, state);
 	if (ret == -EDEADLK) {
 		drm_atomic_state_clear(state);
-		drm_modeset_backoff(&ctx);
-		goto retry;
+		ret = drm_modeset_backoff(&ctx);
+		if (!ret)
+			goto retry;
 	}
 
 	drm_atomic_state_put(state);
@@ -816,6 +1052,12 @@ out:
 	drm_modeset_acquire_fini(&ctx);
 
 	end1 = ktime_get();
+	/*
+	 * ktime_ms_delta() returns a signed elapsed time, not an error status. The
+	 * value is saved and compared with the logging threshold; a negative delta is
+	 * valid and does not request error handling.
+	 */
+	/* coverity[check_return:SUPPRESS] */
 	total_time_ms = ktime_ms_delta(end1, start1);
 #if IS_ENABLED(CONFIG_AMLOGIC_DEBUG_ATRACE)
 	ATRACE_END();

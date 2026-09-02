@@ -284,16 +284,26 @@ static void meson_eDP_encoder_atomic_enable(struct drm_encoder *encoder,
 {
 	struct drm_crtc *crtc;
 	int lcd_frac_hint;
-	struct am_meson_crtc_state *meson_crtc_state =
-				to_am_meson_crtc_state(encoder->crtc->state);
-	struct am_meson_crtc *amcrtc = to_am_meson_crtc(encoder->crtc);
-	struct drm_display_mode *mode = &meson_crtc_state->base.adjusted_mode;
+	struct am_meson_crtc_state *meson_crtc_state;
+	struct am_meson_crtc *amcrtc;
+	struct drm_display_mode *mode;
 	struct drm_crtc_state *old_crtc_state;
 	struct am_meson_crtc_state *meson_old_crtc_state;
-	enum vmode_e vmode = meson_crtc_state->vmode;
-	unsigned int vrefresh = drm_mode_vrefresh(mode);
-	struct meson_eDP *am_eDP = encoder_to_meson_eDP(encoder);
-	struct meson_panel_dev *eDP_dev = am_eDP->eDP_dev;
+	enum vmode_e vmode;
+	unsigned int vrefresh;
+	struct meson_eDP *am_eDP;
+	struct meson_panel_dev *eDP_dev;
+
+	if (!encoder || !encoder->crtc || !encoder->crtc->state)
+		return;
+
+	meson_crtc_state = to_am_meson_crtc_state(encoder->crtc->state);
+	amcrtc = to_am_meson_crtc(encoder->crtc);
+	mode = &meson_crtc_state->base.adjusted_mode;
+	vmode = meson_crtc_state->vmode;
+	vrefresh = drm_mode_vrefresh(mode);
+	am_eDP = encoder_to_meson_eDP(encoder);
+	eDP_dev = am_eDP->eDP_dev;
 
 	crtc = encoder->crtc;
 
@@ -610,12 +620,21 @@ int meson_eDP_dev_bind(struct drm_device *drm,
 	struct drm_encoder *encoder = NULL;
 	struct meson_eDP *am_eDP = NULL;
 	struct drm_property *type_prop = NULL;
-	struct meson_drm *priv = drm->dev_private;
+	struct meson_drm *priv;
 	char *connector_name = NULL;
-	int connector_type = type;
+	int connector_type;
 	int encoder_type = DRM_MODE_ENCODER_TMDS;
 	int ret = 0;
-	struct edptx_drv_s *dptx_drv = meson_eDP_get_eDPTX_drv(type);
+	struct edptx_drv_s *dptx_drv;
+
+	if (!drm || !drm->dev_private)
+		return -EINVAL;
+
+	priv = drm->dev_private;
+	dptx_drv = meson_eDP_get_eDPTX_drv(type);
+
+	if (!dptx_drv || !dptx_drv->pdev)
+		return -ENODEV;
 
 	DRM_INFO("[%s]-[%d] type=%d\n", __func__, __LINE__, type);
 
@@ -743,6 +762,7 @@ free_resource:
 	if (encoder)
 		drm_encoder_cleanup(encoder);
 	kfree(am_eDP);
+	intf->conn = NULL;
 
 	DRM_DEBUG("%d Exit\n", ret);
 	return ret;
@@ -761,7 +781,19 @@ int meson_eDP_dev_unbind(struct drm_device *drm,
 	if (!drm_eDP)
 		return -EINVAL;
 
+	/*
+	 * Successful bind installs this connector and encoder with their fixed local
+	 * funcs tables, both containing destroy callbacks. Unbind runs before encoder
+	 * cleanup; connector cleanup does not replace the encoder funcs table.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	drm_eDP->base.connector.funcs->destroy(&drm_eDP->base.connector);
+	/*
+	 * Successful bind installs this connector and encoder with their fixed local
+	 * funcs tables, both containing destroy callbacks. Unbind runs before encoder
+	 * cleanup; connector cleanup does not replace the encoder funcs table.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	drm_eDP->encoder.funcs->destroy(&drm_eDP->encoder);
 
 	kfree(drm_eDP);
@@ -772,7 +804,7 @@ int meson_eDP_dev_unbind(struct drm_device *drm,
 int am_meson_eDP_get_vrr_range(struct drm_connector *connector,
 			struct drm_vrr_mode_group *groups, int max_group)
 {
-	int ret, modes_cnt, i;
+	int ret, modes_cnt = 0, i;
 	struct meson_eDP *am_eDP = connector_to_meson_eDP(connector);
 	struct meson_panel_dev *eDP_dev = am_eDP->eDP_dev;
 

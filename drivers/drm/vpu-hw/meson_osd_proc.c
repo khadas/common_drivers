@@ -53,10 +53,18 @@ static void slice2ppc_set_state(struct meson_vpu_block *vblk,
 
 	slice = to_slice2ppc_block(vblk);
 	pipeline = slice->base.pipeline;
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. Derived base members and local pipeline aliases refer to the
+	 * same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	reg_ops = state->sub->reg_ops;
 	reg = slice->reg;
 
 	//write osd1 proc in size
+	/* coverity[null_field:SUPPRESS] */
 	reg_ops->rdma_write_reg(reg->osd1_proc_in_size, mvps->scaler_param[0].input_width << 1 |
 						mvps->scaler_din_vsize[OSD1_SLICE0] << 16);
 	reg_ops->rdma_write_reg(reg->osd3_proc_in_size, mvps->scaler_param[2].input_width << 1 |

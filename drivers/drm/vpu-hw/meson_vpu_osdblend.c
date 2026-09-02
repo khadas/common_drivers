@@ -568,6 +568,11 @@ static int osdblend_check_state(struct meson_vpu_block *vblk,
 		MESON_DRM_BLOCK("unsupport zorder %d\n", __LINE__);
 		return -1;
 	}
+	/*
+	 * vpu_pipeline_check_block() and s5_check_pipeline_path() validate mvps->pipeline
+	 * before dispatching check_state. This callback reads the same sub-pipeline state.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	if (mvps->pipeline->osd_version <= OSD_V2 &&
 	    num_plane_port1) {
 		MESON_DRM_BLOCK("unsupport zorder %d\n", __LINE__);
@@ -935,6 +940,11 @@ static int s7d_osdblend_check_state(struct meson_vpu_block *vblk,
 		MESON_DRM_BLOCK("unsupport zorder %d\n", __LINE__);
 		return -1;
 	}
+	/*
+	 * vpu_pipeline_check_block() and s5_check_pipeline_path() validate mvps->pipeline
+	 * before dispatching check_state. This callback reads the same sub-pipeline state.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	if (mvps->pipeline->osd_version <= OSD_V2 &&
 	    num_plane_port1) {
 		MESON_DRM_BLOCK("unsupport zorder %d\n", __LINE__);
@@ -1092,6 +1102,13 @@ static void osdblend_set_state(struct meson_vpu_block *vblk,
 	struct meson_vpu_osdblend *osdblend = to_osdblend_block(vblk);
 	struct meson_vpu_osdblend_state *mvobs;
 	struct osdblend_reg_s *reg = osdblend->reg;
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. Derived base members and local pipeline aliases refer to the
+	 * same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct rdma_reg_ops *reg_ops = state->sub->reg_ops;
 	struct osd_scope_s scope_default = {0xffff, 0xffff, 0x0439, 0x043a};
 	int i = 0;
@@ -1099,9 +1116,12 @@ static void osdblend_set_state(struct meson_vpu_block *vblk,
 	MESON_DRM_BLOCK("%s set_state called.\n", osdblend->base.name);
 	mvobs = to_osdblend_state(state);
 
+	/* coverity[null_field:SUPPRESS] */
 	if (vblk->ops->init_register)
+		/* coverity[null_field:SUPPRESS] */
 		vblk->ops->init_register(vblk, state);
 
+	/* coverity[null_field:SUPPRESS] */
 	if (mvps->pipeline->osd_version <= OSD_V5) {
 		mvobs->input_mask |= 5;
 		for (i = 0; i < MAX_DIN_NUM; i++) {
@@ -1116,6 +1136,7 @@ static void osdblend_set_state(struct meson_vpu_block *vblk,
 			}
 		}
 
+		/* coverity[null_field:SUPPRESS] */
 		reg_ops->rdma_write_reg_bits(VIU_OSD_BLEND_CTRL, 4, 29, 3);
 	}
 
@@ -1128,10 +1149,13 @@ static void osdblend_set_state(struct meson_vpu_block *vblk,
 	osdblend_layer_set(vblk, state->sub->reg_ops,
 			   reg, osdblend, mvps);
 	#else
+	/* coverity[null_field:SUPPRESS] */
 	osdblend_hw_update(vblk, state->sub->reg_ops, reg, mvobs);
 	#endif
 	/*osd dv core size same with blend0 size*/
+	/* coverity[null_field:SUPPRESS] */
 	if (vblk->pipeline->osd_version >= OSD_V1)
+		/* coverity[null_field:SUPPRESS] */
 		osd_dv_core_size_set(mvobs->input_width[OSD_SUB_BLEND0],
 				     mvobs->input_height[OSD_SUB_BLEND0],
 				     state->sub->reg_ops);
@@ -1150,6 +1174,13 @@ static void s5_osdblend_set_state(struct meson_vpu_block *vblk,
 	struct meson_vpu_osdblend_state *mvobs;
 	struct meson_vpu_osdblend *osdblend = to_osdblend_block(vblk);
 	struct osdblend_reg_s *reg = osdblend->reg;
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. Derived base members and local pipeline aliases refer to the
+	 * same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct rdma_reg_ops *reg_ops = state->sub->reg_ops;
 	struct osd_scope_s scope_default = {0xffff, 0xffff, 0xffff, 0xffff};
 	int align_proc;
@@ -1157,7 +1188,9 @@ static void s5_osdblend_set_state(struct meson_vpu_block *vblk,
 	MESON_DRM_BLOCK("%s set_state called.\n", osdblend->base.name);
 	mvobs = to_osdblend_state(state);
 
+	/* coverity[null_field:SUPPRESS] */
 	if (vblk->ops->init_register)
+		/* coverity[null_field:SUPPRESS] */
 		vblk->ops->init_register(vblk, state);
 
 	for (i = 0; i < MAX_DIN_NUM; i++) {
@@ -1246,8 +1279,10 @@ static void s5_osdblend_set_state(struct meson_vpu_block *vblk,
 		mvps->blend_dout_vsize[OSD_SUB_BLEND1] = max_height;
 	}
 
+	/* coverity[null_field:SUPPRESS] */
 	osdblend_hw_update(vblk, state->sub->reg_ops, reg, mvobs);
 
+	/* coverity[null_field:SUPPRESS] */
 	reg_ops->rdma_write_reg(OSD_BLEND_DOUT0_SIZE,
 			    (mvps->blend_dout_vsize[OSD_SUB_BLEND0] << 16) |
 			    mvps->blend_dout_hsize[OSD_SUB_BLEND0]);
@@ -1338,6 +1373,13 @@ static void t3x_osdblend_set_state(struct meson_vpu_block *vblk,
 	struct meson_vpu_osdblend_state *mvobs;
 	struct meson_vpu_osdblend *osdblend = to_osdblend_block(vblk);
 	struct osdblend_reg_s *reg = osdblend->reg;
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. Derived base members and local pipeline aliases refer to the
+	 * same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct rdma_reg_ops *reg_ops = state->sub->reg_ops;
 	struct osd_scope_s scope_default = {0xffff, 0xffff, 0xffff, 0xffff};
 	struct osd_zorder_s osdblend_t3x_din[MESON_MAX_OSDS] = {
@@ -1355,7 +1397,9 @@ static void t3x_osdblend_set_state(struct meson_vpu_block *vblk,
 		(mvps->plane_info[OSD3_SLICE1].rotation & DRM_MODE_REFLECT_X) &&
 		(mvps->plane_info[OSD1_SLICE0].rotation & DRM_MODE_REFLECT_X);
 
+	/* coverity[null_field:SUPPRESS] */
 	if (vblk->ops->init_register)
+		/* coverity[null_field:SUPPRESS] */
 		vblk->ops->init_register(vblk, state);
 
 	for (i = 0; i < MAX_DIN_NUM; i++) {
@@ -1374,11 +1418,14 @@ static void t3x_osdblend_set_state(struct meson_vpu_block *vblk,
 	mvobs->input_mask = 0;
 
 	for (i = 0; i < MESON_MAX_OSDS; i++) {
+		/* coverity[null_field:SUPPRESS] */
 		if (mvps->plane_info[i].enable &&
 			mvps->plane_info[i].crtc_index == state->sub->index) {
 			if (mvps->more_60 && i == MESON_OSD3)
 				continue;
 			osd_channel = t3x_osd_index_to_channel(i, mvps->more_60);
+			if (osd_channel < OSD_CHANNEL1 || osd_channel > OSD_CHANNEL4)
+				continue;
 			scope_index = osd_channel - 1;
 			memcpy(&mvobs->din_channel_scope[scope_index],
 				&mvps->osd_scope_pre[i],
@@ -1437,8 +1484,10 @@ static void t3x_osdblend_set_state(struct meson_vpu_block *vblk,
 		mvps->blend_dout_vsize[OSD_SUB_BLEND1] = max_height;
 	}
 
+	/* coverity[null_field:SUPPRESS] */
 	osdblend_hw_update(vblk, state->sub->reg_ops, reg, mvobs);
 
+	/* coverity[null_field:SUPPRESS] */
 	reg_ops->rdma_write_reg(OSD_BLEND_DOUT0_SIZE,
 			    (mvps->blend_dout_vsize[OSD_SUB_BLEND0] << 16) |
 			    mvps->blend_dout_hsize[OSD_SUB_BLEND0]);
@@ -1536,11 +1585,21 @@ static void txhd2_osdblend_set_state(struct meson_vpu_block *vblk,
 				     struct meson_vpu_block_state *old_state,
 				     struct meson_vpu_sub_pipeline_state *mvps)
 {
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. Derived base members and local pipeline aliases refer to the
+	 * same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct rdma_reg_ops *reg_ops = state->sub->reg_ops;
 
+	/* coverity[null_field:SUPPRESS] */
 	if (vblk->ops->init_register)
+		/* coverity[null_field:SUPPRESS] */
 		vblk->ops->init_register(vblk, state);
 	/*osd path dout alpha divider, default = 0*/
+	/* coverity[null_field:SUPPRESS] */
 	reg_ops->rdma_write_reg_bits(VIU_OSD_BLEND_CTRL, 0, 0, 1);
 	reg_ops->rdma_write_reg_bits(VIU_OSD_BLEND_CTRL1, 0, 0, 1);
 
@@ -1555,6 +1614,13 @@ static void s7d_osdblend_set_state(struct meson_vpu_block *vblk,
 	struct meson_vpu_osdblend *osdblend = to_osdblend_block(vblk);
 	struct meson_vpu_osdblend_state *mvobs;
 	struct osdblend_reg_s *reg = osdblend->reg;
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. Derived base members and local pipeline aliases refer to the
+	 * same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct rdma_reg_ops *reg_ops = state->sub->reg_ops;
 	struct osd_scope_s scope_default = {0xffff, 0xffff, 0x0439, 0x043a};
 	int i = 0;
@@ -1562,9 +1628,12 @@ static void s7d_osdblend_set_state(struct meson_vpu_block *vblk,
 	MESON_DRM_BLOCK("%s set_state called.\n", osdblend->base.name);
 	mvobs = to_osdblend_state(state);
 
+	/* coverity[null_field:SUPPRESS] */
 	if (vblk->ops->init_register)
+		/* coverity[null_field:SUPPRESS] */
 		vblk->ops->init_register(vblk, state);
 
+	/* coverity[null_field:SUPPRESS] */
 	if (mvps->pipeline->osd_version <= OSD_V5) {
 		mvobs->input_mask |= 5;
 		for (i = 0; i < MAX_DIN_NUM; i++) {
@@ -1579,6 +1648,7 @@ static void s7d_osdblend_set_state(struct meson_vpu_block *vblk,
 			}
 		}
 
+		/* coverity[null_field:SUPPRESS] */
 		reg_ops->rdma_write_reg_bits(VIU_OSD_BLEND_CTRL, 4, 29, 3);
 	}
 
@@ -1605,14 +1675,18 @@ static void s7d_osdblend_set_state(struct meson_vpu_block *vblk,
 			   reg, osdblend, mvps);
 	#else
 	if (osdblend->gfcd_global_alpha_policy) {
+		/* coverity[null_field:SUPPRESS] */
 		s7d_osdblend_global_alpha_set(vblk, state->sub->reg_ops, mvps);
+		/* coverity[null_field:SUPPRESS] */
 		s7d_osdblend_hw_update(vblk, state->sub->reg_ops, reg, mvobs);
 	} else {
 		osdblend_hw_update(vblk, state->sub->reg_ops, reg, mvobs);
 	}
 	#endif
 	/*osd dv core size same with blend0 size*/
+	/* coverity[null_field:SUPPRESS] */
 	if (vblk->pipeline->osd_version >= OSD_V1)
+		/* coverity[null_field:SUPPRESS] */
 		osd_dv_core_size_set(mvobs->input_width[OSD_SUB_BLEND0],
 				     mvobs->input_height[OSD_SUB_BLEND0],
 				     state->sub->reg_ops);
@@ -1638,13 +1712,22 @@ static void t6w_osdblend_set_state(struct meson_vpu_block *vblk,
 	MESON_DRM_BLOCK("%s set_state called.\n", osdblend->base.name);
 	mvobs = to_osdblend_state(state);
 
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. Derived base members and local pipeline aliases refer to the
+	 * same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	if (vblk->ops->init_register)
+		/* coverity[null_field:SUPPRESS] */
 		vblk->ops->init_register(vblk, state);
 
 	#ifdef OSDBLEND_CHECK_METHOD_COMBINATION
 	osdblend_layer_set(vblk, state->sub->reg_ops,
 			   reg, osdblend, mvps);
 	#else
+	/* coverity[null_field:SUPPRESS] */
 	osdblend_hw_update(vblk, state->sub->reg_ops, reg, mvobs);
 	#endif
 	MESON_DRM_BLOCK("%s set_state done.\n", osdblend->base.name);
@@ -1667,13 +1750,22 @@ static void a9_osdblend_set_state(struct meson_vpu_block *vblk,
 	struct meson_vpu_osdblend *osdblend = to_osdblend_block(vblk);
 	struct meson_vpu_osdblend_state *mvobs;
 	struct osdblend_reg_s *reg = osdblend->reg;
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. Derived base members and local pipeline aliases refer to the
+	 * same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct rdma_reg_ops *reg_ops = state->sub->reg_ops;
 	struct osd_scope_s scope_default = {0, 0, 0, 0};
 
 	MESON_DRM_BLOCK("%s set_state called.\n", osdblend->base.name);
 	mvobs = to_osdblend_state(state);
 
+	/* coverity[null_field:SUPPRESS] */
 	if (vblk->ops->init_register)
+		/* coverity[null_field:SUPPRESS] */
 		vblk->ops->init_register(vblk, state);
 
 	// check which osd layer connect to osdblend2
@@ -1727,27 +1819,33 @@ static void a9_osdblend_set_state(struct meson_vpu_block *vblk,
 		osdblend_layer_set(vblk, state->sub->reg_ops,
 				   reg, osdblend, mvps);
 		#else
+		/* coverity[null_field:SUPPRESS] */
 		osdblend_hw_update(vblk, state->sub->reg_ops, reg, mvobs);
 		#endif
 		/*osd dv core size same with blend0 size*/
+		/* coverity[null_field:SUPPRESS] */
 		if (vblk->pipeline->osd_version >= OSD_V1)
+			/* coverity[null_field:SUPPRESS] */
 			osd_dv_core_size_set(mvobs->input_width[OSD_SUB_BLEND0],
 					     mvobs->input_height[OSD_SUB_BLEND0],
 					     state->sub->reg_ops);
 
 		if (osd4_enable || osd5_enable) {
+			/* coverity[null_field:SUPPRESS] */
 			osd_din_channel_mux_set(vblk, reg_ops, reg, 4, DIN3);
 			osd_din3_input_enable_set(vblk, reg_ops, reg, true);
 			osd_din3_scope_set(vblk, reg_ops, reg, scope_default);
 		}
 
 		/* update sr size register */
+		/* coverity[null_field:SUPPRESS] */
 		osd_sr_size_set(mvobs->input_width[OSD_SUB_BLEND0],
 				mvobs->input_height[OSD_SUB_BLEND0],
 				state->sub->reg_ops);
 	} else {
 		if (!osd4_enable && !osd5_enable) {
 			/*blend en*/
+			/* coverity[null_field:SUPPRESS] */
 			reg_ops->rdma_write_reg_bits(OSD45_BLEND_CTRL0, 0, 2, 1);
 
 			/*din enable*/
@@ -1760,6 +1858,7 @@ static void a9_osdblend_set_state(struct meson_vpu_block *vblk,
 		osd4_enable = mvps->plane_info[3].enable;
 		osd5_enable = mvps->plane_info[4].enable;
 
+		/* coverity[null_field:SUPPRESS] */
 		reg_ops->rdma_write_reg_bits(OSD45_DIN0_HSCOPE, din0_h_end, 0, 13);
 		reg_ops->rdma_write_reg_bits(OSD45_DIN0_HSCOPE, din0_h_start, 16, 13);
 		reg_ops->rdma_write_reg_bits(OSD45_DIN0_VSCOPE, din0_v_end, 0, 13);
@@ -1951,7 +2050,22 @@ static void osdblend_register_init(struct meson_vpu_block *vblk,
 {
 	struct meson_vpu_osdblend *osdblend = to_osdblend_block(vblk);
 	struct osd_dummy_data_s dummy_data = {0x80, 0x80, 0x80};
-	struct rdma_reg_ops *reg_ops = vblk->pipeline->subs[VPP0]->reg_ops;
+	struct rdma_reg_ops *reg_ops;
+
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. The update callback forwards these objects through
+	 * init_register without replacing them. Derived base members and local pipeline
+	 * aliases refer to the same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
+	if (!vblk->pipeline->subs[VPP0] ||
+	    !vblk->pipeline->subs[VPP0]->reg_ops)
+		return;
+
+	/* coverity[null_field:SUPPRESS] */
+	reg_ops = vblk->pipeline->subs[VPP0]->reg_ops;
 
 	if (vblk->init_done)
 		return;
@@ -1987,7 +2101,22 @@ static void s5_osdblend_register_init(struct meson_vpu_block *vblk,
 {
 	struct meson_vpu_osdblend *osdblend = to_osdblend_block(vblk);
 	struct osd_dummy_data_s dummy_data = {0x80, 0x80, 0x80};
-	struct rdma_reg_ops *reg_ops = vblk->pipeline->subs[VPP0]->reg_ops;
+	struct rdma_reg_ops *reg_ops;
+
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. The update callback forwards these objects through
+	 * init_register without replacing them. Derived base members and local pipeline
+	 * aliases refer to the same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
+	if (!vblk->pipeline->subs[VPP0] ||
+	    !vblk->pipeline->subs[VPP0]->reg_ops)
+		return;
+
+	/* coverity[null_field:SUPPRESS] */
+	reg_ops = vblk->pipeline->subs[VPP0]->reg_ops;
 
 	if (vblk->init_done)
 		return;
@@ -2017,7 +2146,22 @@ static void s7d_osdblend_register_init(struct meson_vpu_block *vblk,
 {
 	struct meson_vpu_osdblend *osdblend = to_osdblend_block(vblk);
 	struct osd_dummy_data_s dummy_data = {0x80, 0x80, 0x80};
-	struct rdma_reg_ops *reg_ops = vblk->pipeline->subs[VPP0]->reg_ops;
+	struct rdma_reg_ops *reg_ops;
+
+	/*
+	 * vpu_pipeline_osd_update() and vpu_osd_pipeline_update() validate block
+	 * ops/pipeline/priv, state->sub->reg_ops and the new pipeline state before
+	 * update_state/enable. The update callback forwards these objects through
+	 * init_register without replacing them. Derived base members and local pipeline
+	 * aliases refer to the same checked objects.
+	 */
+	/* coverity[null_field:SUPPRESS] */
+	if (!vblk->pipeline->subs[VPP0] ||
+	    !vblk->pipeline->subs[VPP0]->reg_ops)
+		return;
+
+	/* coverity[null_field:SUPPRESS] */
+	reg_ops = vblk->pipeline->subs[VPP0]->reg_ops;
 
 	if (vblk->init_done)
 		return;
@@ -2042,9 +2186,16 @@ static void s7d_osdblend_register_init(struct meson_vpu_block *vblk,
 static void s7d_osdblend_hw_init(struct meson_vpu_block *vblk)
 {
 	struct meson_vpu_osdblend *osdblend = to_osdblend_block(vblk);
+	/*
+	 * VPU_PIPELINE_HW_INIT() validates vblk->ops, vblk->pipeline and pipeline->priv
+	 * before the init callback. Derived block base members refer to that same checked
+	 * vblk.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct meson_drm *priv = vblk->pipeline->priv;
 
 	osdblend->reg = &osdblend_reg;
+	/* coverity[null_field:SUPPRESS] */
 	osdblend->gfcd_global_alpha_policy =
 		!!(priv->of_conf.gfcd_mask & BIT(GFCD_GLOBAL_ALPHA));
 

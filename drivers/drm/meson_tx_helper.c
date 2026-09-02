@@ -194,7 +194,7 @@ unsigned int meson_tx_cea_mode_alternate_clock(const struct drm_display_mode *ce
 	 * variant for 240 and 480 line modes,
 	 * and the 60Hz variant otherwise.
 	 */
-	clock = DIV_ROUND_CLOSEST(clock * 1000, 1001);
+	clock = DIV_ROUND_CLOSEST_ULL((u64)clock * 1000, 1001);
 
 	return clock;
 }
@@ -217,6 +217,12 @@ void meson_tx_add_alter_mode(struct drm_connector *connector,
 	if (mode->clock == clock2)
 		return;
 
+	/*
+	 * drm_connector_init() binds connector->dev. Only successfully initialized
+	 * connectors reach this driver callback, and DRM keeps that device
+	 * association until connector cleanup.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	dev = connector->dev;
 	newmode = drm_mode_duplicate(dev, mode);
 	if (!newmode)
@@ -289,9 +295,9 @@ int meson_tx_mode_testattr_ioctl(struct drm_device *dev,
 {
 	struct drm_connector *connector;
 	struct meson_tx_state *new_state;
-	enum hdmi_colorspace cs;
-	enum hdmi_color_depth cd;
-	enum hdmi_quantization_range cr;
+	enum hdmi_colorspace cs = 0;
+	enum hdmi_color_depth cd = 0;
+	enum hdmi_quantization_range cr = 0;
 	struct drm_mode_test_attr *f = data;
 	struct drm_display_mode *mode;
 	struct drm_display_mode *found_mode = NULL;
@@ -359,6 +365,12 @@ void meson_drm_connector_event_init(struct meson_connector *mesonconn)
 	if (!mesonconn)
 		return;
 
+	/*
+	 * The upstream spin_lock_init() macro intentionally discards the
+	 * spinlock_check() result: it checks the pointer type at compile time. The
+	 * macro still initializes the lock and its debug metadata.
+	 */
+	/* coverity[side_effect_free] */
 	spin_lock_init(&mesonconn->event_lock);
 	for (i = 0; i < MESON_DRM_CONNECTOR_EVENT_MAX; i++)
 		mesonconn->event_state[i] = MESON_DRM_CONNECTOR_EVENT_INVALID_STATE;
@@ -412,6 +424,9 @@ void meson_drm_kms_helper_hotplug_event(struct drm_connector *connector,
 	struct drm_device *dev = connector->dev;
 	int ret = 0;
 
+	if (!dev || !dev->primary || !dev->primary->kdev)
+		return;
+
 	if (meson_drm_connector_event_is_duplicated(connector,
 						    MESON_DRM_CONNECTOR_HPD_EVENT,
 						    hpd_state)) {
@@ -458,9 +473,16 @@ void meson_drm_kms_helper_hdcp_event(struct drm_connector *connector,
 {
 	char event_string[64];
 	char *envp[2];
-	struct drm_device *dev = connector->dev;
-	const char *name = meson_drm_connector_hdcp_event_name(connector);
-	int state = meson_drm_connector_hdcp_event_state(type, result);
+	struct drm_device *dev;
+	const char *name;
+	int state;
+
+	if (!connector || !connector->dev)
+		return;
+
+	dev = connector->dev;
+	name = meson_drm_connector_hdcp_event_name(connector);
+	state = meson_drm_connector_hdcp_event_state(type, result);
 
 	if (meson_drm_connector_event_is_duplicated(connector,
 						    MESON_DRM_CONNECTOR_HDCP_EVENT,

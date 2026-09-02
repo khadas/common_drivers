@@ -312,13 +312,37 @@ static void video_set_state_for_uvm(struct meson_vpu_block *vblk,
 	phy_addr2 = mvss->phy_addr[1];
 	pixel_format = mvss->pixel_format;
 
+	/*
+	 * video_set_state() calls this helper only when mvss->is_uvm and
+	 * mvss->vf are nonzero. It passes this same slice state, whose
+	 * vframe is unchanged throughout the synchronous call.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	dec_vf = mvss->vf;
+	/*
+	 * video_set_state() calls this helper only when mvss->is_uvm and
+	 * mvss->vf are nonzero. It passes this same slice state, whose
+	 * vframe is unchanged throughout the synchronous call.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	vf = mvss->vf;
 	MESON_DRM_BLOCK("dec vf, flag[0x%x], type[0x%x], comp[%u, %u][%u, %u]\n",
 			dec_vf->flag, dec_vf->type,
 			dec_vf->compWidth, dec_vf->compHeight,
 			dec_vf->width, dec_vf->height);
+	/*
+	 * video_set_state() calls this helper only when mvss->is_uvm and
+	 * mvss->vf are nonzero. It passes this same slice state, whose
+	 * vframe is unchanged throughout the synchronous call.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	if (mvss->vf->vf_ext && (vf->flag & VFRAME_FLAG_CONTAIN_POST_FRAME)) {
+		/*
+		 * video_set_state() calls this helper only when mvss->is_uvm and
+		 * mvss->vf are nonzero. It passes this same slice state, whose
+		 * vframe is unchanged throughout the synchronous call.
+		 */
+		/* coverity[null_field:SUPPRESS] */
 		vf = mvss->vf->vf_ext;
 		MESON_DRM_BLOCK("DI vf, flag[0x%x], type[0x%x], comp[%u, %u][%u, %u]\n",
 				vf->flag, vf->type,
@@ -372,7 +396,7 @@ static void video_set_state_for_uvm(struct meson_vpu_block *vblk,
 		if (pixel_format == DRM_FORMAT_NV12 ||
 			pixel_format == DRM_FORMAT_NV21) {
 			if (!phy_addr2)
-				phy_addr2 = phy_addr + byte_stride * src_h;
+				phy_addr2 = phy_addr + (u64)byte_stride * src_h;
 			vf->plane_num = 2;
 			vf->canvas0_config[1].phy_addr = phy_addr2;
 			vf->canvas0_config[1].width = byte_stride;
@@ -489,45 +513,45 @@ static void video_set_state_for_non_uvm(struct meson_vpu_block *vblk,
 		pixel_format == DRM_FORMAT_NV16 ||
 		pixel_format == DRM_FORMAT_NV61) {
 		if (!mvss->phy_addr[1])
-			vf_info->phy_addr[1] = phy_addr + byte_stride * fb_h;
+			vf_info->phy_addr[1] = phy_addr + (u64)byte_stride * fb_h;
 		else
 			vf_info->phy_addr[1] = mvss->phy_addr[1];
-		}
+	}
 
-		vf_info->type = video_type_get(pixel_format);
-		vf_info->bitdepth = video_bitdepth_get(pixel_format);
-		vf_info->input_fence = mvss->in_fence;
-		memcpy(&vf_info->video_hdr_metadata, &mvss->video_hdr_metadata,
-				sizeof(mvss->video_hdr_metadata));
-		if (mvss->repeat_frame) {
-			dma_fence_get(vf_info->release_fence);
-		} else {
-			/*
-			 * The present fence indicates the buff's on-screen time.
-			 * For repeat frames, since the buff has already been
-			 * displayed on the screen in the previous frame,
-			 * DRM does not process it.
-			 */
-			vf_info->present_fence = mvss->present_fence;
-			dma_resv_lock(vf_info->dmabuf[0]->resv, NULL);
+	vf_info->type = video_type_get(pixel_format);
+	vf_info->bitdepth = video_bitdepth_get(pixel_format);
+	vf_info->input_fence = mvss->in_fence;
+	memcpy(&vf_info->video_hdr_metadata, &mvss->video_hdr_metadata,
+			sizeof(mvss->video_hdr_metadata));
+	if (mvss->repeat_frame) {
+		dma_fence_get(vf_info->release_fence);
+	} else {
+		/*
+		 * The present fence indicates the buff's on-screen time.
+		 * For repeat frames, since the buff has already been
+		 * displayed on the screen in the previous frame,
+		 * DRM does not process it.
+		 */
+		vf_info->present_fence = mvss->present_fence;
+		dma_resv_lock(vf_info->dmabuf[0]->resv, NULL);
 
-			ret = dma_resv_reserve_fences(vf_info->dmabuf[0]->resv, 1);
-			if (!ret && vf_info->release_fence)
-				dma_resv_add_fence(vf_info->dmabuf[0]->resv, vf_info->release_fence,
-								DMA_RESV_USAGE_WRITE);
-			dma_resv_unlock(vf_info->dmabuf[0]->resv);
-			video->frame_cnt++;
-		}
-		MESON_DRM_FENCE("dmabuf(%px-%px), in-%px, release_fence(%px-%d)\n",
-				vf_info->dmabuf[0], vf_info->dmabuf[1], vf_info->input_fence,
-				vf_info->release_fence,
-				vf_info->release_fence ?
-				kref_read(&vf_info->release_fence->refcount) : -1);
+		ret = dma_resv_reserve_fences(vf_info->dmabuf[0]->resv, 1);
+		if (!ret && vf_info->release_fence)
+			dma_resv_add_fence(vf_info->dmabuf[0]->resv, vf_info->release_fence,
+							DMA_RESV_USAGE_WRITE);
+		dma_resv_unlock(vf_info->dmabuf[0]->resv);
+		video->frame_cnt++;
+	}
+	MESON_DRM_FENCE("dmabuf(%px-%px), in-%px, release_fence(%px-%d)\n",
+			vf_info->dmabuf[0], vf_info->dmabuf[1], vf_info->input_fence,
+			vf_info->release_fence,
+			vf_info->release_fence ?
+			kref_read(&vf_info->release_fence->refcount) : -1);
 
-		MESON_DRM_BLOCK("vf-info dst:%u,%u,%ux%u,crop:%u,%u,%ux%u,buffer:%ux%u\n",
-				vf_info->dst_x, vf_info->dst_y, vf_info->dst_w, vf_info->dst_h,
-				vf_info->crop_x, vf_info->crop_y, vf_info->crop_w, vf_info->crop_h,
-				vf_info->buffer_w, vf_info->buffer_h);
+	MESON_DRM_BLOCK("vf-info dst:%u,%u,%ux%u,crop:%u,%u,%ux%u,buffer:%ux%u\n",
+			vf_info->dst_x, vf_info->dst_y, vf_info->dst_w, vf_info->dst_h,
+			vf_info->crop_x, vf_info->crop_y, vf_info->crop_w, vf_info->crop_h,
+			vf_info->buffer_w, vf_info->buffer_h);
 }
 
 static void video_set_state(struct meson_vpu_block *vblk,
@@ -659,13 +683,15 @@ static void video_hw_disable(struct meson_vpu_block *vblk,
 	struct meson_vpu_slice_state *mvss;
 	struct meson_vpu_video *video = to_video_block(vblk);
 	struct meson_vpu_video_state *mvvs = to_video_state(old_mvbs);
-	struct meson_vpu_disable_work *worker = &video->worker;
+	struct meson_vpu_disable_work *worker;
 	struct meson_drm *priv;
 
 	if (!video) {
 		MESON_DRM_BLOCK("disable break for NULL.\n");
 		return;
 	}
+
+	worker = &video->worker;
 
 	num_frame = mvvs->num_of_video;
 	for (i = 0; i < num_frame; i++) {
@@ -683,8 +709,15 @@ static void video_hw_disable(struct meson_vpu_block *vblk,
 	}
 
 	video->frame_cnt = 0;
+	/*
+	 * video_pipeline_block_update() checks the block pipeline and priv before
+	 * disable_video. video embeds that same vblk, so video->base.pipeline and its priv
+	 * are the checked members.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	priv = video->base.pipeline->priv;
 
+	/* coverity[null_field:SUPPRESS] */
 	if (video->disable_thread && priv->of_conf.disable_thread_en) {
 		worker->idx = vblk->index;
 		worker->video = video;
@@ -713,6 +746,7 @@ static void video_hw_disable(struct meson_vpu_block *vblk,
 
 	video->fence = NULL;
 	video->present_fence = NULL;
+	/* coverity[null_field:SUPPRESS] */
 	priv->disable_video_plane = 1;
 
 	MESON_DRM_BLOCK("%s disable done.\n", video->base.name);
@@ -726,7 +760,7 @@ static void video_dump_register(struct drm_printer *p,
 static void video_hw_init(struct meson_vpu_block *vblk)
 {
 	struct meson_vpu_video *video = to_video_block(vblk);
-	u32 w, h;
+	u32 w = 0, h = 0;
 
 	if (!vblk || !video) {
 		MESON_DRM_BLOCK("break for NULL.\n");

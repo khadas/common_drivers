@@ -2362,6 +2362,46 @@ struct vpp_frame_par_s *get_cur_frame_par(struct video_layer_s *layer)
 #endif
 }
 
+#ifndef CONFIG_AMLOGIC_ZAPPER_CUT
+/* T6X FRC: frc_in_p.win.x_st/y_st must be even. */
+static void frc_align_src_start_lines(struct vpp_frame_par_s *par, bool debug)
+{
+	u32 old_start, old_end;
+
+	if (!par)
+		return;
+
+	/* keep size: start-- and end--, no phase/length change */
+	if ((par->VPP_hd_start_lines_ & 1) &&
+	    par->VPP_hd_start_lines_ > 0 &&
+	    par->VPP_hd_end_lines_ > 0) {
+		old_start = par->VPP_hd_start_lines_;
+		old_end = par->VPP_hd_end_lines_;
+		par->VPP_hd_start_lines_--;
+		par->VPP_hd_end_lines_--;
+		if (debug)
+			pr_info("%s: hd %u/%u -> %u/%u\n",
+				__func__, old_start, old_end,
+				par->VPP_hd_start_lines_,
+				par->VPP_hd_end_lines_);
+	}
+
+	if ((par->VPP_vd_start_lines_ & 1) &&
+	    par->VPP_vd_start_lines_ > 0 &&
+	    par->VPP_vd_end_lines_ > 0) {
+		old_start = par->VPP_vd_start_lines_;
+		old_end = par->VPP_vd_end_lines_;
+		par->VPP_vd_start_lines_--;
+		par->VPP_vd_end_lines_--;
+		if (debug)
+			pr_info("%s: vd %u/%u -> %u/%u\n",
+				__func__, old_start, old_end,
+				par->VPP_vd_start_lines_,
+				par->VPP_vd_end_lines_);
+	}
+}
+#endif
+
 static int vpp_set_filters_internal
 	(struct disp_info_s *input,
 	struct ar_frac_s *ext_ar,
@@ -2638,11 +2678,13 @@ static int vpp_set_filters_internal
 	}
 
 #ifndef CONFIG_AMLOGIC_ZAPPER_CUT
-	/* t6x frc crop left must 2 aligned */
-	if (video_is_meson_t6x_cpu()) {
-		video_source_crop_left = (video_source_crop_left + 1) & ~0x01;
-		video_source_crop_bottom = (video_source_crop_bottom + 1) & ~0x01;
-	}
+	/* move to frc_align_src_start_lines()
+	 *
+	 *if (video_is_meson_t6x_cpu()) {
+	 *	video_source_crop_left = (video_source_crop_left + 1) & ~0x01;
+	 *	video_source_crop_bottom = (video_source_crop_bottom + 1) & ~0x01;
+	 *}
+	 */
 
 	if (is_bandwidth_policy_hit(input->layer_id, vf, &vpp_flags))
 		next_frame_par->vscale_skip_count++;
@@ -3712,6 +3754,11 @@ RESTART:
 			/* TODO: re-calculate ratio x if VPP_line_in_length_ round_down */
 		}
 	}
+#ifndef CONFIG_AMLOGIC_ZAPPER_CUT
+	/* T6X FRC: ensure VPP_*_start_lines_ even */
+	if (video_is_meson_t6x_cpu())
+		frc_align_src_start_lines(next_frame_par, cur_super_debug);
+#endif
 	//for t6x vdin loopback workaround, crop hsize must 4 aligned
 #ifndef CONFIG_AMLOGIC_ZAPPER_CUT
 #ifdef CONFIG_AMLOGIC_MEDIA_VDIN
@@ -6801,6 +6848,11 @@ RESTART:
 		next_frame_par->VPP_hd_end_lines_ -
 		next_frame_par->VPP_hd_start_lines_ + 1;
 
+#ifndef CONFIG_AMLOGIC_ZAPPER_CUT
+	/* T6X FRC: ensure VPP_*_start_lines_ even */
+	if (video_is_meson_t6x_cpu())
+		frc_align_src_start_lines(next_frame_par, cur_super_debug);
+#endif
 	//for t6x vdin loopback workaround, crop hsize must 4 aligned
 #ifndef CONFIG_AMLOGIC_ZAPPER_CUT
 #ifdef CONFIG_AMLOGIC_MEDIA_VDIN

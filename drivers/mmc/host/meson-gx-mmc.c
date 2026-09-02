@@ -4665,6 +4665,7 @@ static int meson_mmc_suspend(struct device *dev)
 {
 	struct meson_host *host = dev_get_drvdata(dev);
 	int i = 0, ret = 0;
+	u32 *reg_buf = NULL;
 
 	if (!host || !host->mmc)
 		return ret;
@@ -4680,8 +4681,9 @@ static int meson_mmc_suspend(struct device *dev)
 	 *
 	 */
 	memset(host->blk_test, 0, sizeof(u8) * SD_EMMC_REG_SPACE);
+	reg_buf = (u32 *)host->blk_test;
 	for (i = 0; i < SD_EMMC_REG_SPACE / 4; i++)
-		host->blk_test[i] = readl(host->regs + (i * 4));
+		reg_buf[i] = readl(host->regs + (i * 4));
 
 	host->pins_sleep = pinctrl_lookup_state(host->pinctrl, "sleep");
 	if (IS_ERR(host->pins_sleep)) {
@@ -4699,6 +4701,7 @@ static int meson_mmc_resume(struct device *dev)
 	struct meson_host *host = dev_get_drvdata(dev);
 	u32 reg;
 	int ret = 0, i = 0;
+	u32 *reg_buf = NULL;
 
 	if (!host || !host->mmc)
 		return ret;
@@ -4735,12 +4738,13 @@ static int meson_mmc_resume(struct device *dev)
 		writel(BUS64, host->regs + SD_EMMC_ADDR64);
 #endif
 
+	reg_buf = (u32 *)host->blk_test;
 	if (aml_card_type_sdio(host)) {
 		for (i = 0; i < 20; i++)
-			writel(host->blk_test[i], (host->regs + (i * 4)));
+			writel(reg_buf[i], (host->regs + (i * 4)));
 	} else if (aml_card_type_mmc(host)) {
 		for (i = SD_EMMC_CQE_REG / 4; i < SD_EMMC_REG_SPACE / 4; i++)
-			writel(host->blk_test[i], (host->regs + (i * 4)));
+			writel(reg_buf[i], (host->regs + (i * 4)));
 	}
 
 	ret = pinctrl_select_state(host->pinctrl, host->pins_default);

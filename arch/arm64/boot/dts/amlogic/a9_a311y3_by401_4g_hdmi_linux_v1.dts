@@ -1883,3 +1883,11 @@
 	 */
 	samesource_sel = <4>;
 };
+
+&vddgpu {
+	status = "okay";
+};
+
+&gpu {
+	mali-supply = <&vddgpu>;
+};

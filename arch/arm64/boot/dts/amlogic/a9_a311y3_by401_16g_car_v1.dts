@@ -1989,3 +1989,11 @@
 &amlgdc {
 	skip-rtos-wait;
 };
+
+&vddgpu {
+	status = "okay";
+};
+
+&gpu {
+	mali-supply = <&vddgpu>;
+};

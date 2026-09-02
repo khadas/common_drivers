@@ -1894,3 +1894,11 @@
 		function = "tdmoutb_lane0";
 	};
 };
+
+&vddgpu {
+	status = "okay";
+};
+
+&gpu {
+	mali-supply = <&vddgpu>;
+};

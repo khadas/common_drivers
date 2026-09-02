@@ -688,7 +688,7 @@
 		key_chan = <SARADC_CH2>;
 		key_code = <KEY_HOMEPAGE>;
 		key_val = <108>;	// Unit: millivolt
-		key_tolerance = <40>;	// Unit: millivolt
+		key_tolerance = <100>;	// Unit: millivolt
 		poll-interval = <40>;
 	};
 

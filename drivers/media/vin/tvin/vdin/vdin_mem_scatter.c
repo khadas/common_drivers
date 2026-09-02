@@ -87,7 +87,7 @@ void vdin_sct_update_body_size(struct vdin_dev_s *devp)
 	afbce_h = devp->h_active;
 	afbce_v = devp->v_active;
 
-	if (vdin_is_convert_to_444(devp->format_convert)) {
+	if (vdin_is_convert_to_444(devp->afbc_format_convert)) {
 		if (devp->source_bitdepth > 8) {
 			/* 444 10 */
 			mem_size = (afbce_h * afbce_v * 30) / 8;
@@ -112,9 +112,9 @@ void vdin_sct_update_body_size(struct vdin_dev_s *devp)
 	devp->msct_top.mmu_4k_number = mem_size / PAGE_SIZE;
 
 	if (devp->debug.sct_print_ctl & SCT_PRINT_CTL_ALLOC_IDX)
-		pr_info("vdin%d h x v:%d x %d, cvt:%d, bitdepth:%d,mem_size:%#x,mmu_num:%d\n",
-			devp->index, afbce_h, afbce_v, devp->format_convert, devp->source_bitdepth,
-			mem_size, devp->msct_top.mmu_4k_number);
+		pr_info("vdin%d h x v:%d x %d, afbc cvt:%d, bitdepth:%d,mem_size:%#x,mmu_num:%d\n",
+			devp->index, afbce_h, afbce_v, devp->afbc_format_convert,
+			devp->source_bitdepth, mem_size, devp->msct_top.mmu_4k_number);
 }
 
 /* Free buffers of these vf which will put into write list */

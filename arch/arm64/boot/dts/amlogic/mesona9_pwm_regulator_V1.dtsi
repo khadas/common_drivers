@@ -136,7 +136,7 @@
 		regulator-max-microvolt = <830000>;
 		regulator-always-on;
 		max-duty-cycle = <630>;
-		amlogic,vsel-step = <3>;
+		amlogic,vsel-step = <1>;
 		amlogic,usleep-time = <200>;
 		amlogic,udelay-time = <40 20>;	//pwm 1nF
 		/* Voltage Duty-Cycle */

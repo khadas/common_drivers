@@ -1828,3 +1828,12 @@
 		pinctrl-0 = <&spdifout_a>;
 		pinctrl-1 = <&spdifout_a_mute>;
 };
+
+&vddgpu {
+	status = "okay";
+};
+
+&gpu {
+	mali-supply = <&vddgpu>;
+	pdvfs-enable;
+};

@@ -345,7 +345,7 @@
 			compatible = "amlogic,meson-axg-mmc";
 			reg = <0xfe08a000 0x800>,
 			      <0xfe000168 0x4>,
-			      <0xfe004024 0x4>;
+			      <0xfe004008 0x4>;
 			interrupts = <GIC_SPI 177 IRQ_TYPE_EDGE_RISING>;
 			status = "disabled";
 			clocks = <&clkc CLKID_SYS_SD_EMMC_B>,

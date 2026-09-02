@@ -30,7 +30,7 @@ int irblaster_send(struct irblaster_chip *chip, unsigned int *data,
 	unsigned int sum_time = 0;
 	int err, i;
 
-	if (!chip || len == 0 || len > MAX_PLUSE) {
+	if (!chip || !chip->ops || len == 0 || len > MAX_PLUSE) {
 		pr_err("%s(): parameter error\n", __func__);
 		return -EINVAL;
 	}
@@ -66,7 +66,7 @@ int irblaster_set_freq(struct irblaster_chip *chip, unsigned int freq)
 {
 	int ret;
 
-	if (!chip || freq <= 0)
+	if (!chip || !chip->ops || freq <= 0)
 		return -EINVAL;
 
 	if (chip->ops->set_freq) {
@@ -88,7 +88,7 @@ unsigned int irblaster_get_freq(struct irblaster_chip *chip)
 {
 	unsigned int freq;
 
-	if (!chip)
+	if (!chip || !chip->ops)
 		return -EINVAL;
 
 	if (chip->ops->get_freq) {
@@ -111,7 +111,7 @@ int irblaster_set_duty(struct irblaster_chip *chip, unsigned int duty)
 {
 	int ret;
 
-	if (!chip || duty <= 0 || duty > 100)
+	if (!chip || !chip->ops || duty <= 0 || duty > 100)
 		return -EINVAL;
 
 	if (chip->ops->set_duty) {
@@ -133,6 +133,9 @@ int irblaster_set_duty(struct irblaster_chip *chip, unsigned int duty)
 unsigned int irblaster_get_duty(struct irblaster_chip *chip)
 {
 	unsigned int duty;
+
+	if (!chip || !chip->ops)
+		return -EINVAL;
 
 	if (chip->ops->get_duty) {
 		duty = chip->ops->get_duty(chip);
@@ -278,7 +281,7 @@ struct irblaster_chip *of_irblaster_get(struct device_node *np,
 	err = of_parse_phandle_with_args(np, "irblaster-config",
 					 "#irblaster-cells", index,
 					 &args);
-	if (err) {
+	if (err || !args.np) {
 		pr_err("%s(): can't parse \"irblaster-config\" property\n",
 		       __func__);
 		return ERR_PTR(err);

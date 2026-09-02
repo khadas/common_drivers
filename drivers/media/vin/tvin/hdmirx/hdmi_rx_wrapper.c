@@ -4812,13 +4812,10 @@ void rx_5v_monitor(void)
 				(tmp_5v & _BIT(i)) ? "in" : "out");
 			rx[i].cur_5v_sts = (pwr_sts >> i) & 1;
 			if (rx_info.chip_id >= CHIP_ID_T3X) {
-				hdmi_rx_cor_reset(i);
 				if (rx[i].cur_5v_sts == 0) {
+					hdmi_rx_cor_reset(i);
 					set_fsm_state(FSM_5V_LOST, i);
 					rx[i].pre_5v_sts = 0;
-					//rx_set_cur_hpd(0, 5, i);
-					//aml_phy_power_off_t3x(i);
-					//rx_cor_reset_t3x(i);
 					rx[i].tx_type = DEV_UNKNOWN;
 					rx[i].hdcp.hdcp_pre_ver = HDCP_VER_NONE;
 					rx_clr_edid_type(i);
@@ -4838,6 +4835,8 @@ void rx_5v_monitor(void)
 				} else {
 					//if (hdmirx_repeat_support())
 						//hdmitx_reauth_request(UPSTREAM_ACTIVE);
+					if (rx_get_cur_hpd_sts(i) == 0)//for 2-79
+						hdmi_rx_cor_reset(i);
 					rx_info.aml_phy_21.pre_int_21[i] = 1;
 				}
 			} else {

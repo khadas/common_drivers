@@ -1284,6 +1284,22 @@ int rdma_config(int handle, u64 trigger_type)
 
 	part_table_combine_to_reg_buf(handle);
 
+	/* EX_VSYNC: only one config per vsync; skip overwrite of pending table */
+	rdma_type = get_rdma_type(handle);
+	if (!auto_start &&
+	    rdma_type == EX_VSYNC_RDMA &&
+	    rdma_configured[rdma_type] &&
+	    enc_num_configed[rdma_type] == get_cur_enc_num() &&
+	    ins->rdma_write_count > 0 &&
+	    trigger_type != 0) {
+		if (debug_flag & DEBUG_RDMA_CONFIG)
+			pr_info("%s: skip 2nd EX config in same vsync, keep %d pending, new %d\n",
+				__func__, ins->rdma_write_count,
+				ins->rdma_item_count);
+		spin_unlock_irqrestore(&rdma_lock, flags);
+		return 1;
+	}
+
 	if (debug_flag & DEBUG_RDMA_CONFIG)
 		pr_info("%s: ins->rdma_item_count %d, ins->rdma_write_count %d, trigger_type 0x%llx\n",
 			__func__, ins->rdma_item_count, ins->rdma_write_count, trigger_type);

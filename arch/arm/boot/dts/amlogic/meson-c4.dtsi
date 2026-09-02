@@ -468,6 +468,7 @@
 				#interrupt-cells = <2>;
 				amlogic,channel-interrupts =
 							<10 11 12 13 14 15 16 17 18 19 20 21>;
+				amlogic,save-register;
 			};
 
 			analog_pinctrl: pinctrl@43a0 {
@@ -954,6 +955,7 @@
 			interrupt-controller;
 			#interrupt-cells = <2>;
 			amlogic,channel-interrupts = <192 193 194 195 196 197 198 199 200>;
+			amlogic,save-register;
 		};
 
 		gic: interrupt-controller@fff01000 {

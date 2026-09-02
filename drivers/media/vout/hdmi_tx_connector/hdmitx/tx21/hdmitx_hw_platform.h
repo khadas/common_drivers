@@ -232,7 +232,7 @@ void hdmitx_set_phy_by_mode_s1a(u32 mode);
 void hdmitx_set_phy_by_mode_s7(u32 mode);
 void hdmitx_set_phy_by_mode_s7d(u32 mode);
 void hdmitx_set_phy_by_mode_s6(u32 mode);
-void hdmitx_set_phy_by_mode_a9(u32 mode);
+void hdmitx_set_phy_by_mode_a9(u32 mode, u32 tmds_clk);
 
 void hdmitx_s5_phy_pre_init(struct hdmitx21_dev *hdev);
 void hdmitx_s7_phy_pre_init(struct hdmitx21_dev *hdev);

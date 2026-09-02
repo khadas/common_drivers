@@ -1503,7 +1503,8 @@ static void set_phy_by_mode(u32 mode)
 		hdmitx_set_phy_by_mode_s6(mode);
 		break;
 	case MESON_CPU_ID_A9:
-		hdmitx_set_phy_by_mode_a9(mode);
+		tmds_clk = hdev->tx_comm.fmt_para.tmds_clk;
+		hdmitx_set_phy_by_mode_a9(mode, tmds_clk);
 		break;
 #endif
 	default:

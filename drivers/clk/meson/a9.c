@@ -6322,6 +6322,19 @@ static int meson_a9_probe(struct platform_device *pdev)
 	if (!data)
 		return -ENODEV;
 
+#ifdef CONFIG_PREEMPT_RT
+	clk = devm_clk_get(dev, "gp1_pll");
+
+	if (IS_ERR(clk)) {
+		pr_err("%s: clock source gp1_pll not found:%px\n", dev_name(&pdev->dev), clk);
+		return PTR_ERR(clk);
+	}
+
+	clk_rate_exclusive_get(clk);
+	clk_set_rate(clk, 852000000);
+	clk_prepare_enable(clk);
+#endif
+
 #ifdef CONFIG_AMLOGIC_CLK_DEBUG
 	clk = devm_clk_get(dev, "xtal");
 	if (IS_ERR(clk)) {

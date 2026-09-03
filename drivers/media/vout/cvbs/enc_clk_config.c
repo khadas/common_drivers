@@ -253,13 +253,10 @@ void cvbs_s7_htxpll_clk_out(const u32 clk, u32 div)
 	/* od2 for divider for hdmi_clk_out2 */
 	if ((div % 8) == 0) {
 		pll_od21 = 3;
-		div = div / 8;
 	} else if ((div % 4) == 0) {
 		pll_od21 = 2;
-		div = div / 4;
 	} else if ((div % 2) == 0) {
 		pll_od21 = 1;
-		div = div / 2;
 	}
 
 	cvbs_out_ana_setb(ANACTRL_HDMIPLL_CTRL0, 1, 19, 1);
@@ -356,13 +353,10 @@ static void cvbs_s7d_htxpll_clk_out(const u32 clk, u32 div)
 	/* od21 for divider for hdmi_clk_out2 bit[1:0] */
 	if ((div % 8) == 0) {
 		pll_od21 = 3;
-		div = div / 8;
 	} else if ((div % 4) == 0) {
 		pll_od21 = 2;
-		div = div / 4;
 	} else if ((div % 2) == 0) {
 		pll_od21 = 1;
-		div = div / 2;
 	}
 
 	//tx_spll_hdmi_clk_select
@@ -586,7 +580,7 @@ void set_vmode_clk(void)
 	pr_info("%s DONE\n", __func__);
 }
 
-ssize_t cvbs_dump_pll_reg(char *buf)
+ssize_t cvbs_dump_pll_reg(char *buf, ssize_t at)
 {
 	ssize_t len = 0;
 	unsigned int addr = 0;
@@ -596,27 +590,34 @@ ssize_t cvbs_dump_pll_reg(char *buf)
 	    cpu_type == CVBS_CPU_TYPE_G12B ||
 	    cpu_type == CVBS_CPU_TYPE_SM1) {
 		if (cvbs_clk_path & 0x1) {
-			for (addr = HHI_GP0_PLL_CNTL0; addr <= HHI_GP0_PLL_CNTL6; addr++)
-				len += sprintf(buf + len, "HHI_GP0_PLL_CNTL[0x%x]:0x%x\n", addr,
-					cvbs_out_ana_read(addr));
-		} else {
-			for (addr = HHI_HDMI_PLL_CNTL; addr <= HHI_HDMI_PLL_CNTL7; addr++)
-				len += sprintf(buf + len, "HHI_HDMI_PLL_CNTL[0x%x]:0x%x\n",
+			for (addr = HHI_GP0_PLL_CNTL0; addr <= HHI_GP0_PLL_CNTL6; addr++) {
+				len += sysfs_emit_at(buf, at + len,
+					"HHI_GP0_PLL_CNTL[0x%x]:0x%x\n",
 					addr, cvbs_out_ana_read(addr));
+			}
+		} else {
+			for (addr = HHI_HDMI_PLL_CNTL; addr <= HHI_HDMI_PLL_CNTL7; addr++) {
+				len += sysfs_emit_at(buf, at + len,
+					"HHI_HDMI_PLL_CNTL[0x%x]:0x%x\n",
+					addr, cvbs_out_ana_read(addr));
+			}
 		}
 	} else if (cpu_type == CVBS_CPU_TYPE_SC2 ||
 		cpu_type == CVBS_CPU_TYPE_S4 ||
 		cpu_type == CVBS_CPU_TYPE_S4D ||
 		cpu_type == CVBS_CPU_TYPE_S1A) {
-		for (addr = ANACTRL_HDMIPLL_CTRL0; addr <= ANACTRL_HDMIPLL_CTRL6; addr++)
-			len += sprintf(buf + len, "ANACTRL_HDMIPLL_CTRL[0x%x]:0x%x\n", addr,
-				cvbs_out_ana_read(addr));
+		for (addr = ANACTRL_HDMIPLL_CTRL0; addr <= ANACTRL_HDMIPLL_CTRL6; addr++) {
+			len += sysfs_emit_at(buf, at + len,
+				"ANACTRL_HDMIPLL_CTRL[0x%x]:0x%x\n",
+				addr, cvbs_out_ana_read(addr));
+		}
 #ifndef CONFIG_AMLOGIC_ZAPPER_CUT
 	} else if (cpu_type == CVBS_CPU_TYPE_S7 ||
 		cpu_type == CVBS_CPU_TYPE_S7D) {
-		for (addr = ANACTRL_HDMIPLL_CTRL0; addr <= ANACTRL_HDMIPLL_CTRL3; addr++)
-			len += sprintf(buf + len, "ANACTRL_HDMIPLL_CTRL[0x%x]:0x%x\n", addr,
-				cvbs_out_ana_read(addr));
+		for (addr = ANACTRL_HDMIPLL_CTRL0; addr <= ANACTRL_HDMIPLL_CTRL3; addr++) {
+			len += sysfs_emit_at(buf, at + len, "ANACTRL_HDMIPLL_CTRL[0x%x]:0x%x\n",
+				addr, cvbs_out_ana_read(addr));
+		}
 #endif
 	}
 	return len;

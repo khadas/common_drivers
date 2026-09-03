@@ -240,6 +240,10 @@ struct meson_cvbsout_data *get_cvbs_data(void)
 
 static void cvbs_vdac_output(unsigned int open)
 {
+	if (!cvbs_drv || !cvbs_drv->cvbs_data) {
+		cvbs_log_err("error: no cvbs drv/data\n");
+		return;
+	}
 	if (open == 0) { /* close */
 		cvbs_drv->flag &= ~CVBS_FLAG_EN_VDAC;
 		vdac_enable(0, VDAC_MODULE_CVBS_OUT);
@@ -610,6 +614,9 @@ int cvbs_set_current_vmode(enum vmode_e mode, void *data)
 {
 	enum vmode_e tvmode;
 
+	if (!cvbs_drv || !cvbs_drv->vinfo)
+		return -EINVAL;
+
 	tvmode = mode & VMODE_MODE_BIT_MASK;
 	if (tvmode != VMODE_CVBS)
 		return -EINVAL;
@@ -722,6 +729,8 @@ static int cvbs_suspend(void *data)
 
 static int cvbs_resume(void *data)
 {
+	if (!cvbs_drv || !cvbs_drv->vinfo)
+		return -EINVAL;
 	cvbs_drv->suspend_flag = false;
 	cvbs_set_current_vmode(cvbs_drv->vinfo->mode, NULL);
 	return 0;
@@ -1023,8 +1032,8 @@ static void cvbs_efuse_test(void)
 
 static void cvbs_debug_store(const char *buf)
 {
-	unsigned int ret = 0;
-	unsigned long addr, start, end, value, length, old;
+	unsigned long addr = 0, start = 0, end = 0;
+	unsigned long value = 0, length = 0, old = 0;
 	unsigned int argc, bist;
 	char *p = NULL, *para = NULL,
 		*argv[6] = {NULL, NULL, NULL, NULL, NULL, NULL};
@@ -1104,7 +1113,8 @@ static void cvbs_debug_store(const char *buf)
 		func_type_map(argv[1]);
 		if (!func_read)
 			goto DEBUG_END;
-		ret = kstrtoul(argv[2], 16, &addr);
+		if (kstrtoul(argv[2], 16, &addr))
+			break;
 
 		pr_info("read %s[0x%x] = 0x%x\n",
 			str_type, (unsigned int)addr, func_read(addr));
@@ -1122,9 +1132,12 @@ static void cvbs_debug_store(const char *buf)
 		func_type_map(argv[1]);
 		if (!func_read)
 			goto DEBUG_END;
-		ret = kstrtoul(argv[2], 16, &addr);
-		ret = kstrtoul(argv[3], 10, &start);
-		ret = kstrtoul(argv[4], 10, &length);
+		if (kstrtoul(argv[2], 16, &addr))
+			break;
+		if (kstrtoul(argv[3], 10, &start))
+			break;
+		if (kstrtoul(argv[4], 10, &length))
+			break;
 
 		if (length == 1)
 			pr_info("read_bits %s[0x%x] = 0x%x, bit[%d] = 0x%x\n",
@@ -1150,8 +1163,10 @@ static void cvbs_debug_store(const char *buf)
 		func_type_map(argv[1]);
 		if (!func_read)
 			goto DEBUG_END;
-		ret = kstrtoul(argv[2], 16, &start);
-		ret = kstrtoul(argv[3], 16, &end);
+		if (kstrtoul(argv[2], 16, &start))
+			break;
+		if (kstrtoul(argv[3], 16, &end))
+			break;
 
 		for (i = start; i <= end; i++)
 			pr_info("%s[0x%x] = 0x%x\n",
@@ -1169,8 +1184,10 @@ static void cvbs_debug_store(const char *buf)
 		func_type_map(argv[2]);
 		if (!func_write)
 			goto DEBUG_END;
-		ret = kstrtoul(argv[1], 16, &value);
-		ret = kstrtoul(argv[3], 16, &addr);
+		if (kstrtoul(argv[1], 16, &value))
+			break;
+		if (kstrtoul(argv[3], 16, &addr))
+			break;
 
 		func_write(addr, value);
 		pr_info("write %s[0x%x] = 0x%x\n", str_type,
@@ -1188,10 +1205,14 @@ static void cvbs_debug_store(const char *buf)
 		func_type_map(argv[2]);
 		if (!func_read)
 			goto DEBUG_END;
-		ret = kstrtoul(argv[1], 16, &value);
-		ret = kstrtoul(argv[3], 16, &addr);
-		ret = kstrtoul(argv[4], 10, &start);
-		ret = kstrtoul(argv[5], 10, &length);
+		if (kstrtoul(argv[1], 16, &value))
+			break;
+		if (kstrtoul(argv[3], 16, &addr))
+			break;
+		if (kstrtoul(argv[4], 10, &start))
+			break;
+		if (kstrtoul(argv[5], 10, &length))
+			break;
 
 		old = func_read(addr);
 		func_setb(addr, value, start, length);
@@ -1210,8 +1231,7 @@ static void cvbs_debug_store(const char *buf)
 			"\tbist 1/2/3/4/5/6/7/8/0\n", __func__);
 			goto DEBUG_END;
 		}
-		ret = kstrtouint(argv[1], 10, &bist);
-		if (ret) {
+		if (kstrtouint(argv[1], 10, &bist)) {
 			pr_info("cvbs: invalid bist\n");
 			goto DEBUG_END;
 		}
@@ -1248,7 +1268,8 @@ static void cvbs_debug_store(const char *buf)
 			pr_info("[%s] set clkpath 0x0~0x3\n", __func__);
 			goto DEBUG_END;
 		}
-		ret = kstrtoul(argv[1], 10, &value);
+		if (kstrtoul(argv[1], 10, &value))
+			break;
 		if (value > 0x3) {
 			pr_info("invalid clkpath, only support 0x0~0x3\n");
 		} else {
@@ -1266,7 +1287,8 @@ static void cvbs_debug_store(const char *buf)
 				(cvbs_drv->flag & CVBS_FLAG_EN_VDAC) ? 1 : 0);
 			goto DEBUG_END;
 		}
-		ret = kstrtoul(argv[1], 10, &value);
+		if (kstrtoul(argv[1], 10, &value))
+			break;
 		if (value)
 			cvbs_vdac_output(1);
 		else
@@ -1328,7 +1350,8 @@ static void cvbs_debug_store(const char *buf)
 			goto DEBUG_END;
 		}
 
-		ret = kstrtoul(argv[1], 10, &value);
+		if (kstrtoul(argv[1], 10, &value))
+			break;
 		if (value)
 			cvbs_set_current_vmode(cvbs_drv->vinfo->mode, NULL);
 		else
@@ -1363,7 +1386,7 @@ static ssize_t aml_CVBS_attr_debug_store(const struct class *class,
 	return strnlen(buf, count);
 }
 
-static ssize_t cvbs_clk_msr(char *buf)
+static ssize_t cvbs_clk_msr(char *buf, ssize_t at)
 {
 	ssize_t len = 0;
 	int cpu_type = cvbs_cpu_type();
@@ -1371,9 +1394,9 @@ static ssize_t cvbs_clk_msr(char *buf)
 	if (cpu_type == CVBS_CPU_TYPE_G12A ||
 	    cpu_type == CVBS_CPU_TYPE_G12B ||
 	    cpu_type == CVBS_CPU_TYPE_SM1) {
-		len += sprintf(buf + len, "[6]cts_enci_clk %lld\n",
+		len += sysfs_emit_at(buf, at + len, "[6]cts_enci_clk %lld\n",
 			meson_clk_measure(6));
-		len += sprintf(buf + len, "[10]cts_vdac_clk %lld\n",
+		len += sysfs_emit_at(buf, at + len, "[10]cts_vdac_clk %lld\n",
 			meson_clk_measure(10));
 	} else if (cpu_type == CVBS_CPU_TYPE_SC2 ||
 		cpu_type == CVBS_CPU_TYPE_S4 ||
@@ -1383,9 +1406,9 @@ static ssize_t cvbs_clk_msr(char *buf)
 		cpu_type == CVBS_CPU_TYPE_S7D ||
 #endif
 		cpu_type == CVBS_CPU_TYPE_S1A) {
-		len += sprintf(buf + len, "[51]cts_enci_clk %lld\n",
+		len += sysfs_emit_at(buf, at + len, "[51]cts_enci_clk %lld\n",
 			meson_clk_measure(51));
-		len += sprintf(buf + len, "[54]cts_vdac_clk %lld\n",
+		len += sysfs_emit_at(buf, at + len, "[54]cts_vdac_clk %lld\n",
 			meson_clk_measure(54));
 	}
 	return len;
@@ -1428,86 +1451,86 @@ static ssize_t aml_cvbs_dump_show(const struct class *class,
 	};
 
 	if (local_cvbs_mode == MODE_MAX) {
-		len += sprintf(buf + len, "invalid cvbs mode\n");
+		len += sysfs_emit_at(buf, len, "invalid cvbs mode\n");
 		return len;
 	}
 	if (!cvbs_data) {
-		len += sprintf(buf + len, "cvbs_data invalid for cvbs mode: %s\n",
+		len += sysfs_emit_at(buf, len, "cvbs_data invalid for cvbs mode: %s\n",
 			cvbs_mode_name[local_cvbs_mode]);
 		return len;
 	}
 	reg_set = cvbs_regs_tab[local_cvbs_mode].enc_reg_setting;
 	if (!reg_set) {
-		len += sprintf(buf + len, "reg_set invalid for cvbs mode: %s\n",
+		len += sysfs_emit_at(buf, len, "reg_set invalid for cvbs mode: %s\n",
 			cvbs_mode_name[local_cvbs_mode]);
 		return len;
 	}
-	len += sprintf(buf + len, "cvbs mode: %s\n", cvbs_mode_name[local_cvbs_mode]);
-	len += sprintf(buf + len, "SW flag(bit1: VDAC, bit0: ENCI): 0x%x\n", cvbs_drv->flag);
+	len += sysfs_emit_at(buf, len, "cvbs mode: %s\n", cvbs_mode_name[local_cvbs_mode]);
+	len += sysfs_emit_at(buf, len, "SW flag(bit1: VDAC, bit0: ENCI): 0x%x\n", cvbs_drv->flag);
 
-	len += sprintf(buf + len, "venc reg dump-----\n");
+	len += sysfs_emit_at(buf, len, "venc reg dump-----\n");
 	while (reg_set->reg != MREG_END_MARKER) {
-		len += sprintf(buf + len, "[0x%x]:0x%x\n",
+		len += sysfs_emit_at(buf, len, "[0x%x]:0x%x\n",
 			reg_set->reg, cvbs_out_reg_read(reg_set->reg));
 		reg_set++;
 	}
 
-	len += sprintf(buf + len, "performance reg dump-----\n");
-	len += sprintf(buf + len, "sva_std: 0x%x\n", cvbs_drv->sva_std);
-	len += sprintf(buf + len, "ntsc_ttc: 0x%x\n", cvbs_drv->ntsc_ttc);
+	len += sysfs_emit_at(buf, len, "performance reg dump-----\n");
+	len += sysfs_emit_at(buf, len, "sva_std: 0x%x\n", cvbs_drv->sva_std);
+	len += sysfs_emit_at(buf, len, "ntsc_ttc: 0x%x\n", cvbs_drv->ntsc_ttc);
 	size = sizeof(performance_regs_enci) / sizeof(unsigned int);
 	for (i = 0; i < size; i++) {
-		len += sprintf(buf + len, "[0x%x] = 0x%x\n", performance_regs_enci[i],
+		len += sysfs_emit_at(buf, len, "[0x%x] = 0x%x\n", performance_regs_enci[i],
 			cvbs_out_reg_read(performance_regs_enci[i]));
 	}
 
 #ifdef CONFIG_AMLOGIC_WSS
-	len += sprintf(buf + len, "WSS dump-----\n");
-	len += sprintf(buf + len, "cgms_level: 0x%x\n", cvbs_drv->cgms_level);
-	len += aml_CVBS_attr_wss_show(class, attr, buf + len);
-	len += sprintf(buf + len, "mvsn_level: 0x%x\n", cvbs_drv->mvsn_level);
+	len += sysfs_emit_at(buf, len, "WSS dump-----\n");
+	len += sysfs_emit_at(buf, len, "cgms_level: 0x%x\n", cvbs_drv->cgms_level);
+	len += aml_wss_fill(buf, len);
+	len += sysfs_emit_at(buf, len, "mvsn_level: 0x%x\n", cvbs_drv->mvsn_level);
 #endif
-	len += sprintf(buf + len, "VIU reg dump-----\n");
-	len += sprintf(buf + len, "[0x%x]:0x%x\n",
+	len += sysfs_emit_at(buf, len, "VIU reg dump-----\n");
+	len += sysfs_emit_at(buf, len, "[0x%x]:0x%x\n",
 		VPU_VIU_VENC_MUX_CTRL, cvbs_out_reg_read(VPU_VIU_VENC_MUX_CTRL));
 
-	len += sprintf(buf + len, "clk dump-----\n");
-	len += cvbs_clk_msr(buf + len);
+	len += sysfs_emit_at(buf, len, "clk dump-----\n");
+	len += cvbs_clk_msr(buf, len);
 
-	len += sprintf(buf + len, "PLL reg dump-----\n");
-	len += cvbs_dump_pll_reg(buf + len);
+	len += sysfs_emit_at(buf, len, "PLL reg dump-----\n");
+	len += cvbs_dump_pll_reg(buf, len);
 
-	len += sprintf(buf + len, "clk_div reg dump-----\n");
-	len += sprintf(buf + len, "cvbs_clk_path: 0x%x\n", cvbs_clk_path);
-	len += sprintf(buf + len, "vid_pll_div[0x%x]:0x%x\n", cvbs_data->reg_vid_pll_clk_div,
+	len += sysfs_emit_at(buf, len, "clk_div reg dump-----\n");
+	len += sysfs_emit_at(buf, len, "cvbs_clk_path: 0x%x\n", cvbs_clk_path);
+	len += sysfs_emit_at(buf, len, "vid_pll_div[0x%x]:0x%x\n", cvbs_data->reg_vid_pll_clk_div,
 			cvbs_out_vid_pll_read(cvbs_data->reg_vid_pll_clk_div));
-	len += sprintf(buf + len, "vid_clk_div[0x%x]:0x%x\n", cvbs_data->reg_vid_clk_div,
+	len += sysfs_emit_at(buf, len, "vid_clk_div[0x%x]:0x%x\n", cvbs_data->reg_vid_clk_div,
 			cvbs_out_hiu_read(cvbs_data->reg_vid_clk_div));
-	len += sprintf(buf + len, "vid_clk_ctrl[0x%x]:0x%x\n", cvbs_data->reg_vid_clk_ctrl,
+	len += sysfs_emit_at(buf, len, "vid_clk_ctrl[0x%x]:0x%x\n", cvbs_data->reg_vid_clk_ctrl,
 			cvbs_out_hiu_read(cvbs_data->reg_vid_clk_ctrl));
-	len += sprintf(buf + len, "vid2_clk_div[0x%x]:0x%x\n", cvbs_data->reg_vid2_clk_div,
+	len += sysfs_emit_at(buf, len, "vid2_clk_div[0x%x]:0x%x\n", cvbs_data->reg_vid2_clk_div,
 			cvbs_out_hiu_read(cvbs_data->reg_vid2_clk_div));
-	len += sprintf(buf + len, "vid2_clk_ctrl[0x%x]:0x%x\n", cvbs_data->reg_vid2_clk_ctrl,
+	len += sysfs_emit_at(buf, len, "vid2_clk_ctrl[0x%x]:0x%x\n", cvbs_data->reg_vid2_clk_ctrl,
 			cvbs_out_hiu_read(cvbs_data->reg_vid2_clk_ctrl));
-	len += sprintf(buf + len, "vid_clk_ctrl2[0x%x]:0x%x\n", cvbs_data->reg_vid_clk_ctrl2,
+	len += sysfs_emit_at(buf, len, "vid_clk_ctrl2[0x%x]:0x%x\n", cvbs_data->reg_vid_clk_ctrl2,
 			cvbs_out_hiu_read(cvbs_data->reg_vid_clk_ctrl2));
 
-	len += sprintf(buf + len, "dts performance reg dump-----\n");
+	len += sysfs_emit_at(buf, len, "dts performance reg dump-----\n");
 	for (j = 0; j < ARRAY_SIZE(perf_config); j++) {
 		perfconf = perf_config[j].perfconf;
 		if (!perfconf->reg_table) {
-			len += sprintf(buf + len, "no %s table in dts!\n",
+			len += sysfs_emit_at(buf, len, "no %s table in dts!\n",
 				perf_config[j].config_name);
 		} else {
-			len += sprintf(buf + len, "%s config:\n", perf_config[j].config_name);
+			len += sysfs_emit_at(buf, len, "%s config:\n", perf_config[j].config_name);
 			s = perfconf->reg_table;
 			i = 0;
 			while (i < perfconf->reg_cnt) {
 				if (s->reg > 0x1000)
-					len += sprintf(buf + len, "0x%04x = 0x%x\n",
+					len += sysfs_emit_at(buf, len, "0x%04x = 0x%x\n",
 						s->reg, s->val);
 				else
-					len += sprintf(buf + len, "0x%02x = 0x%x\n",
+					len += sysfs_emit_at(buf, len, "0x%02x = 0x%x\n",
 						s->reg, s->val);
 				s++;
 				i++;
@@ -1581,7 +1604,7 @@ fail_create_class:
 static void cvbsout_get_config(struct device *dev)
 {
 	int ret = 0;
-	unsigned int val, cnt, i, j, perf_idx;
+	unsigned int val = 0, cnt, i, j, perf_idx;
 	struct reg_s *s = NULL;
 	const char *str;
 	struct performance_config_s *perf_conf_ptr = NULL;
@@ -1656,10 +1679,14 @@ static void cvbsout_get_config(struct device *dev)
 				j = 2 * i;
 				ret = of_property_read_u32_index(dev->of_node,
 					str, j, &val);
+				if (ret)
+					val = 0;
 				s->reg = val;
 				j = 2 * i + 1;
 				ret = of_property_read_u32_index(dev->of_node,
 					str, j, &val);
+				if (ret)
+					val = 0;
 				s->val = val;
 				/*pr_info("%p: 0x%04x = 0x%x\n", s, s->reg, s->val);*/
 

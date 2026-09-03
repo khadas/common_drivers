@@ -612,9 +612,10 @@ static void wss_process_description(unsigned int cmd)
 	}
 }
 
-static void wss_show_status(unsigned int mode, char *wss_cmd)
+static void wss_show_status(char *wss_cmd)
 {
 	unsigned int data = 0;
+	enum cvbs_mode_e mode = get_local_cvbs_mode();
 
 	if (!wss_cmd) {
 		pr_info("%s wss_cmd is null\n", __func__);
@@ -723,7 +724,7 @@ static void wss_show_status(unsigned int mode, char *wss_cmd)
 
 static void wss_dispatch_cmd(char *p)
 {
-	int argn, i, cmd_max, ret;
+	int argn, i, cmd_max;
 	char *para = NULL, *argv[2] = {NULL, NULL};
 	unsigned int cmd = 0xff, param = 0;
 	unsigned long param_l = 0;
@@ -772,7 +773,7 @@ static void wss_dispatch_cmd(char *p)
 		pr_info("[%s] invalid cmd = %s\n", __func__, argv[0]);
 		return;
 	} else if (cmd == 0xee) {/* inquire status */
-		wss_show_status(get_local_cvbs_mode(), argv[1]);
+		wss_show_status(argv[1]);
 		return;
 	}
 	if (cmd == WSS_576I_CMD_OFF || cmd == WSS_480I_CMD_OFF) {
@@ -780,9 +781,10 @@ static void wss_dispatch_cmd(char *p)
 	} else if (argn == 1) {
 		wss_process_description(cmd);
 	} else {
-		ret = kstrtoul(argv[1], 16, &param_l);
-		param = (unsigned int)param_l;
-		wss_process_cmd(cmd, param);
+		if (!kstrtoul(argv[1], 16, &param_l)) {
+			param = (unsigned int)param_l;
+			wss_process_cmd(cmd, param);
+		}
 	}
 }
 
@@ -795,9 +797,14 @@ ssize_t aml_CVBS_attr_wss_show(const struct class *class,
 			const struct class_attribute *attr,
 			char *buf)
 {
+	return aml_wss_fill(buf, 0);
+}
+
+ssize_t aml_wss_fill(char *buf, ssize_t at)
+{
+	ssize_t len = 0;
 	unsigned int line = 0;
 	unsigned int data = 0;
-	ssize_t len = 0;
 	enum cvbs_mode_e cvbs_mode = get_local_cvbs_mode();
 	unsigned int macro_register[] = {
 		ENCI_VIDEO_MODE_ADV,
@@ -845,87 +852,87 @@ ssize_t aml_CVBS_attr_wss_show(const struct class *class,
 		data >>= wss_info[11].start;
 		data &= 0xff;
 	}
-	len += sprintf(buf + len, "cvbsout_wss_flag:%#x\n", cvbsout_wss_flag);
-	len += sprintf(buf + len, "CC info-----\n");
-	len += sprintf(buf + len, "%#x:%#x %#x:%#x\n",
+	len += sysfs_emit_at(buf, at + len, "cvbsout_wss_flag:%#x\n", cvbsout_wss_flag);
+	len += sysfs_emit_at(buf, at + len, "CC info-----\n");
+	len += sysfs_emit_at(buf, at + len, "%#x:%#x %#x:%#x\n",
 			ENCI_VBI_CCDT_EVN, cvbs_out_reg_read(ENCI_VBI_CCDT_EVN),
 			ENCI_VBI_SETTING, cvbs_out_reg_read(ENCI_VBI_SETTING));
 
-	len += sprintf(buf + len, "CGMS info-----\n");
-	len += sprintf(buf + len, "480i cgms-a info\n");
-	len += sprintf(buf + len, "wss line:%d data %#x\n", line, data);
-	len += sprintf(buf + len, "%#x:%#x %#x:%#x %#x:%#x %#x:%#x\n",
+	len += sysfs_emit_at(buf, at + len, "CGMS info-----\n");
+	len += sysfs_emit_at(buf, at + len, "480i cgms-a info\n");
+	len += sysfs_emit_at(buf, at + len, "wss line:%d data %#x\n", line, data);
+	len += sysfs_emit_at(buf, at + len, "%#x:%#x %#x:%#x %#x:%#x %#x:%#x\n",
 			ENCI_VBI_CGMSDT_L, cvbs_out_reg_read(ENCI_VBI_CGMSDT_L),
 			ENCI_VBI_CGMSDT_H, cvbs_out_reg_read(ENCI_VBI_CGMSDT_H),
 			ENCI_VBI_CGMS_LN, cvbs_out_reg_read(ENCI_VBI_CGMS_LN),
 			ENCI_VBI_SETTING, cvbs_out_reg_read(ENCI_VBI_SETTING));
 
-	len += sprintf(buf + len, "576i cgms-a or other info\n");
-	len += sprintf(buf + len, "wss line:%d data %#x\n", line, data);
-	len += sprintf(buf + len, "%#x:%#x %#x:%#x %#x:%#x\n",
+	len += sysfs_emit_at(buf, at + len, "576i cgms-a or other info\n");
+	len += sysfs_emit_at(buf, at + len, "wss line:%d data %#x\n", line, data);
+	len += sysfs_emit_at(buf, at + len, "%#x:%#x %#x:%#x %#x:%#x\n",
 			ENCI_VBI_WSSDT, cvbs_out_reg_read(ENCI_VBI_WSSDT),
 			ENCI_VBI_WSS_LN, cvbs_out_reg_read(ENCI_VBI_WSS_LN),
 			ENCI_VBI_SETTING, cvbs_out_reg_read(ENCI_VBI_SETTING));
 
 	if (cvbs_mode == MODE_576CVBS) {
-		len += sprintf(buf + len, "576cvbs cgms-a status:\n");
+		len += sysfs_emit_at(buf, at + len, "576cvbs cgms-a status:\n");
 		data = cvbs_out_reg_read(ENCI_VBI_SETTING);
 		if (((data >> 2) & 0x3) != 0x1) {
-			len += sprintf(buf + len, "cgms disabled\n");
+			len += sysfs_emit_at(buf, at + len, "cgms disabled\n");
 		} else {
 			data = cvbs_out_reg_read(ENCI_VBI_WSSDT);
 			data = (data >> WSS_576I_CGMS_A_START) &
 				WSS_576I_CGMS_A_MASK;
 			switch (data) {
 			case 1:
-				len += sprintf(buf + len,
+				len += sysfs_emit_at(buf, at + len,
 					"cgms 1: copy right asserted / copying not restricted\n");
 				break;
 			case 2:
-				len += sprintf(buf + len,
+				len += sysfs_emit_at(buf, at + len,
 					"cgms 2: no copy right asserted or status unknown / copying restricted\n");
 				break;
 			case 3:
-				len += sprintf(buf + len,
+				len += sysfs_emit_at(buf, at + len,
 					"cgms 3: copy right asserted / copying restricted\n");
 				break;
 			case 0:
 			default:
-				len += sprintf(buf + len,
+				len += sysfs_emit_at(buf, at + len,
 					"cgms 0: no copy right asserted or status unknown / copying not restricted\n");
 				break;
 			}
 		}
 	} else if (cvbs_mode == MODE_480CVBS || cvbs_mode == MODE_NTSC_M) {
-		len += sprintf(buf + len, "480cvbs cgms-a status:\n");
+		len += sysfs_emit_at(buf, at + len, "480cvbs cgms-a status:\n");
 		data = cvbs_out_reg_read(ENCI_VBI_SETTING);
 		if (((data >> 4) & 0x3) != 0x3) {
-			len += sprintf(buf + len, "cgms disabled\n");
+			len += sysfs_emit_at(buf, at + len, "cgms disabled\n");
 		} else {
 			data = cvbs_out_reg_read(ENCI_VBI_CGMSDT_L);
 			data = (data >> WSS_480I_CGMS_A_START) &
 				WSS_480I_CGMS_A_MASK;
 			switch (data) {
 			case 1:
-				len += sprintf(buf + len, "cgms 1: Copy Once\n");
+				len += sysfs_emit_at(buf, at + len, "cgms 1: Copy Once\n");
 				break;
 			case 2:
-				len += sprintf(buf + len, "cgms 2: Reserved\n");
+				len += sysfs_emit_at(buf, at + len, "cgms 2: Reserved\n");
 				break;
 			case 3:
-				len += sprintf(buf + len, "cgms 3: Copy Never\n");
+				len += sysfs_emit_at(buf, at + len, "cgms 3: Copy Never\n");
 				break;
 			case 0:
 			default:
-				len += sprintf(buf + len, "cgms 0: Copy freely\n");
+				len += sysfs_emit_at(buf, at + len, "cgms 0: Copy freely\n");
 				break;
 			}
 		}
 	}
 
-	len += sprintf(buf + len, "macrovision reg:-----\n");
+	len += sysfs_emit_at(buf, at + len, "macrovision reg:-----\n");
 	for (i = 0; i < size; i++)
-		len += sprintf(buf + len, "[0x%x] = 0x%x\n", macro_register[i],
+		len += sysfs_emit_at(buf, at + len, "[0x%x] = 0x%x\n", macro_register[i],
 			cvbs_out_reg_read(macro_register[i]));
 
 	return len;

@@ -177,6 +177,8 @@ struct wss_info_t {
 	char			*description;
 };
 
+ssize_t aml_wss_fill(char *buf, ssize_t len);
+
 ssize_t aml_CVBS_attr_wss_show(const struct class *class,
 			const struct class_attribute *attr,
 			char *buf);

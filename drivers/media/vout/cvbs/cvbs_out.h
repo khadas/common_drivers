@@ -184,6 +184,6 @@ int cvbs_set_current_vmode(enum vmode_e mode, void *data)
 #endif
 struct meson_cvbsout_data *get_cvbs_data(void);
 void wss_process_cmd(unsigned int cmd, unsigned int param);
-ssize_t cvbs_dump_pll_reg(char *buf);
+ssize_t cvbs_dump_pll_reg(char *buf, ssize_t len);
 
 #endif

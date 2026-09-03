@@ -22,7 +22,6 @@ enum dptx_audio_clk_mode {
 };
 
 void dptx_audio_init(struct dptx_common *tx_comm);
-void dptx_audio_hw_init(struct dptx_hw_common *hw_comm);
 void dptx_set_audio(struct dptx_common *tx_comm);
 
 #endif

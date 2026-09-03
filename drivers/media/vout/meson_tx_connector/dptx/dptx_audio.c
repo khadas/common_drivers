@@ -20,126 +20,6 @@
 #include "meson_tx_event_mgr.h"
 #include "dptx_link.h"
 
-static void dptx_audio_get_mn(struct dptx_common *tx_comm)
-{
-	u32 maud;
-	u32 naud;
-	u32 ats_interval;
-	u32 lookup_code;
-	u8 clk_mode;
-	struct dptx_audio_config *aud_conf;
-	struct aud_para *aud_para;
-	u64 tmp;
-
-	if (!tx_comm || !tx_comm->hw_comm)
-		return;
-	aud_conf = tx_comm->hw_comm->aud_conf;
-	aud_para = tx_comm->base.aud_param;
-	clk_mode = (aud_conf->clock_mode == 1) ? 0 : 1;
-
-	if (!clk_mode) {
-		switch (aud_para->rate) {
-		case FS_32K:
-			maud = 1024;
-			break;
-		case FS_44K1:
-			maud = 784;
-			break;
-		case FS_48K:
-			maud = 512;
-			break;
-		case FS_96K:
-			maud = 1024;
-			break;
-		case FS_192K:
-			maud = 2048;
-			break;
-		case FS_768K:
-			maud = (aud_conf->link_rate == 1620) ? 318145 : 190887;
-			break;
-		default:
-			DPTX_ERROR("audio: Not right aud_para rate\n");
-			maud = 512;
-			break;
-		}
-		lookup_code = (aud_conf->link_rate * 100) + (aud_conf->sample_rate / 1000);
-		DPTX_DEBUG("audio: get MN lookup_code = %d\n", lookup_code);
-		switch (lookup_code) {
-		case 270048:
-			naud = 5625;
-			break;
-		case 162048:
-			naud = 3375;
-			break;
-		case 540048:
-			naud = 2812;
-			break;
-		case 270044:
-			naud = 9375;
-			break;
-		case 162044:
-			naud = 5625;
-			break;
-		case 540044:
-			naud = 18750;
-			break;
-		case 270032:
-			naud = 16875;
-			break;
-		case 162032:
-			naud = 10125;
-			break;
-		case 540032:
-			naud = 33750;
-			break;
-		case 270096:
-			naud = 5625;
-			break;
-		case 270192:
-			naud = 5625;
-			break;
-		case 162096:
-			naud = 3375;
-			break;
-		case 540096:
-			naud = 2812;
-			break;
-		case 270384:
-			naud = 65536;
-			break;
-		case 162384:
-			naud = 65536;
-			break;
-		case 540384:
-			naud = 131027;
-			break;
-		case 270768:
-			naud = 131027;
-			break;
-		case 162768:
-			naud = 131072;
-			break;
-		case 540768:
-			naud = 262144;
-			break;
-		default:
-			DPTX_ERROR("audio: Not right lookup_code\n");
-			naud = 5625;
-			break;
-		}
-		ats_interval = 0;
-	} else {
-		tmp = (u64)aud_conf->sample_rate * 512 * 32768;
-		maud = div_u64(tmp, aud_conf->link_rate * 100);
-		naud = 32768;
-		ats_interval = 32768 / (aud_conf->link_rate);
-	}
-	aud_conf->maud = maud;
-	aud_conf->naud = naud;
-	aud_conf->ats_interval = ats_interval;
-	DPTX_INFO("audio: maud=%d, naud=%d, ats_interval=%d\n", maud, naud, ats_interval);
-}
-
 /* here will build the necessary audio config data, such as link rate */
 static int dptx_common_update_aud_conf(struct dptx_common *tx_comm,
 	struct meson_tx_format_para *para)
@@ -168,11 +48,9 @@ static int dptx_common_update_aud_conf(struct dptx_common *tx_comm,
 	aud_conf->link_rate = tx_comm->link_train->link_cfg->curr.link_rate * 270;
 	DPTX_INFO("audio: link_rate=%d\n",  aud_conf->link_rate);
 
-	/* dptx audio M/N */
-	dptx_audio_get_mn(tx_comm);
-
 	aud_conf->timing = &para->timing;
 	aud_conf->vc_id = para->vc_id;
+	DPTX_DEBUG("audio: aud_conf->vc_id=%d\n", aud_conf->vc_id);
 	aud_conf->type = aud_para->type;
 	memcpy(aud_conf->status, aud_para->status, sizeof(aud_para->status));
 	return 0;
@@ -195,12 +73,12 @@ static int dptx_set_audio_mode(int id, unsigned long cmd, void *para)
 	/* step1, get audio para */
 	tx_aud = meson_tx_get_audio_tx(id);
 	if (!tx_aud) {
-		DPTX_INFO("audio: Failed to get audio tx for id %d\n", id);
+		DPTX_ERROR("audio: Failed to get audio tx for id %d\n", id);
 		return -1;
 	}
 	tx_comm = (struct dptx_common *)tx_aud->inst_data;
 	if (!tx_comm) {
-		DPTX_INFO("audio: Invalid inst_data in audio tx\n");
+		DPTX_ERROR("audio: Invalid inst_data in audio tx\n");
 		return -1;
 	}
 
@@ -326,9 +204,6 @@ void dptx_audio_init(struct dptx_common *tx_comm)
 	mutex_init(&tx_comm->hw_comm->aud_mutex);
 	/* default use audio mute mode ALL_MUTE */
 	tx_comm->hw_comm->mute_mode = ALL_MUTE;
-	/* default use audio clk mode 0 */
-	tx_comm->hw_comm->aud_conf->clock_mode = 0;
-	dptx_audio_hw_init(tx_comm->hw_comm);
 
 	/*default 48k pcm 2ch mode */
 	audio_en = dptx_hw_cntl(tx_comm->base.tx_hw_base, AUDIO_GET_UBOOT_ST, NULL, NULL);

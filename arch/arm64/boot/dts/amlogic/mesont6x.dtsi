@@ -2104,11 +2104,10 @@
 						0xfe002000 0x100
 						0xfe010330 0x4
 						0xfe35c000 0x60>;
-				reset-level = <0x40>;
-				phy-reset-level-bits = <6>;
-				usb-comb-reset-bit = <0>;
-				phy-apb-reset-bit = <49>;
-				usb-reset-bit = <1>;
+				resets = <&reset RESET_U2PHY20>,
+						<&reset RESET_USB0_COMB>,
+						<&reset RESET_U3DRD_USB2PHY_APB>;
+				reset-names = "phy", "comb", "apb";
 				pll-settings = <0x0
 								0x0
 								0x0
@@ -2132,11 +2131,9 @@
 						0xfe002000 0x100	/* reset base */
 						0xfe35a000 0x184	/* phy3 ctrl base */
 						0xfe01034c 0x4>;	/* phy3 trim base */
-				usb3-phy-reset-bit = /bits/ 8 <9>;
-				usb3-apb-reset-bit = /bits/ 8 <9>;
-				usb3-controller-reset-bit = /bits/ 8 <1>;
-				reset-level-shift = <0x40>;
-				apb-reset-offset = <0x4>;
+				resets = <&reset RESET_U3PHY30>, <&reset RESET_U3PHY30_APB>;
+				reset-names = "phy", "apb";
+				//usb3-controller-reset-bit = /bits/ 8 <1>; /* RESET_USB0 */
 				clocks = <&clkc CLKID_SYS_USB_U2H>,
 							<&clkc CLKID_USB3_250M>;
 				clock-names = "u3p_clk_0",
@@ -2193,11 +2190,10 @@
 						0xfe002000 0x100
 						0xfe010330 0x4
 						0xfe36c000 0x60>;
-				reset-level = <0x40>;
-				phy-reset-level-bits = <7>;
-				usb-comb-reset-bit = <2>;
-				phy-apb-reset-bit = <50>;
-				usb-reset-bit = <3>;
+				resets = <&reset RESET_U2PHY21>,
+						<&reset RESET_USB1_COMB>,
+						<&reset RESET_U2DRD_USB2PHY_APB>;
+				reset-names = "phy", "comb", "apb";
 				pll-settings = <0x0
 								0x0
 								0x0
@@ -2257,11 +2253,10 @@
 					0xfe002000 0x100
 					0xfe010330 0x4
 					0xfe37c000 0x60>;
-			reset-level = <0x40>;
-			phy-reset-level-bits = <8>;
-			usb-comb-reset-bit = <4>;
-			phy-apb-reset-bit = <62>;
-			usb-reset-bit = <5>;
+			resets = <&reset RESET_U2PHY22>,
+					<&reset RESET_USB2_COMB>,
+					<&reset RESET_USB22PHY_APB>;
+			reset-names = "phy", "comb", "apb";
 			pll-settings = <0x0
 							0x0
 							0x0

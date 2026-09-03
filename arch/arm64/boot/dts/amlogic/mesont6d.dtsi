@@ -1627,10 +1627,8 @@
 					0xfe002000 0x100
 					0xfe010330 0x4
 					0xfe48c000 0x60>;
-			reset-level = <0x40>;
-			phy-reset-level-bits = <6>;
-			phy-reg-reset-bit = <0>;
-			usb-reset-bit = <1>;
+			resets = <&reset RESET_U2PHY20>, <&reset RESET_USB0_COMB>;
+			reset-names = "phy", "reg";
 			pll-settings = <0x0
 							0x0
 							0x0
@@ -1670,10 +1668,8 @@
 					0xfe002000 0x100
 					0xfe010330 0x4
 					0xfe49c000 0x60>;
-			reset-level = <0x40>;
-			phy-reset-level-bits = <7>;
-			phy-reg-reset-bit = <2>;
-			usb-reset-bit = <3>;
+			resets = <&reset RESET_U2PHY21>, <&reset RESET_USB1_COMB>;
+			reset-names = "phy", "reg";
 			pll-settings = <0x0
 							0x0
 							0x0
@@ -1697,10 +1693,8 @@
 					0xfe002000 0x100
 					0xfe010330 0x4
 					0xfe4ac000 0x60>;
-			reset-level = <0x40>;
-			phy-reset-level-bits = <8>;
-			phy-reg-reset-bit = <4>;
-			usb-reset-bit = <5>;
+			resets = <&reset RESET_U2PHY22>, <&reset RESET_USB2_COMB>;
+			reset-names = "phy", "reg";
 			pll-settings = <0x0
 							0x0
 							0x0

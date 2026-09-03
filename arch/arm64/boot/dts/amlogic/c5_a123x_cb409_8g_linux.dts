@@ -172,7 +172,6 @@
 			alignment = <0x0 0x400000>;
 			alloc-ranges = <0x0 0x0 0x0 0xe0000000>;
 			linux,contiguous-region;
-			status = "disabled";
 		};
 
 		/* codec shared reserved */

@@ -2120,7 +2120,8 @@ static int ge2d_probe(struct platform_device *pdev)
 	}
 
 	/* for the A9 chip, ge2d depends on the cve_arb clock */
-	if (ge2d_meson_dev.chip_type == MESON_CPU_MAJOR_ID_A9) {
+	if (ge2d_meson_dev.chip_type == MESON_CPU_MAJOR_ID_A9 ||
+		ge2d_meson_dev.chip_type == MESON_CPU_MAJOR_ID_C5) {
 		clk_cve = devm_clk_get(&pdev->dev, "cve_arb");
 		if (IS_ERR_OR_NULL(clk_cve)) {
 			ge2d_log_err("cannot get cve_arb\n");

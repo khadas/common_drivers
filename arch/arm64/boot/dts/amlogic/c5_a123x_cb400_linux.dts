@@ -680,6 +680,10 @@
 	};
 };
 
+&ge2d {
+	compatible = "amlogic, ge2d-c5";
+};
+
 &ethmac {
 	status = "okay";
 	pinctrl-0 = <&eth_pins>, <&eth_rgmii_pins>;

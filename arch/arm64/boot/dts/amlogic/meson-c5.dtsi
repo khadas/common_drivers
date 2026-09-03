@@ -2905,7 +2905,7 @@
 		status = "okay";
 	};
 
-	ge2d {
+	ge2d: ge2d {
 		compatible = "amlogic, mbp-ge2d-c5";
 		status = "okay";
 		interrupts = <GIC_SPI 217 IRQ_TYPE_EDGE_RISING>;

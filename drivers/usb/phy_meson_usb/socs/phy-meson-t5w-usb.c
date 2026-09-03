@@ -16,6 +16,7 @@ static struct meson_u2phy_priv meson_u2phy_t5w_priv = {
 	.set_mode = meson_u2phy_legacy_set_mode,
 	.cali = meson_usb2phy_t5w_cali,
 	.set_pll = meson_usb2phy_legacy_set_pll,
+	.reset_names = NULL,
 };
 
 static int meson_u2phy_t5w_set_mode(void *phy, enum meson_uphy_mode mode)
@@ -25,7 +26,7 @@ static int meson_u2phy_t5w_set_mode(void *phy, enum meson_uphy_mode mode)
 
 static int meson_u2phy_t5w_init(void *phy)
 {
-	return meson_u2phy_aml_init((struct amlogic_usb_v2 *)phy, &meson_u2phy_t5w_priv);
+	return meson_u2phy_aml_init((struct amlogic_usb_v2 *)phy);
 }
 
 static int meson_u2phy_t5w_exit(void *phy)
@@ -91,9 +92,14 @@ static struct meson_uphy_ops meson_u2phy_t5w_ops = {
 	.validate = meson_u2phy_t5w_validate,
 };
 
+static int meson_aml_u2phy_t5w_parse(struct device *dev, struct meson_uphy_instance *instance)
+{
+	return meson_aml_u2phy_parse(dev, instance, &meson_u2phy_t5w_priv);
+}
+
 struct meson_uphy_pdata meson_uphy_t5w_pdata = {
 	.u2phy_ops = &meson_u2phy_t5w_ops,
-	.u2phy_parse = meson_aml_u2phy_parse,
+	.u2phy_parse = meson_aml_u2phy_t5w_parse,
 	.otg_parse = meson_uphy_rtmux_otg_parse,
 	.otg_remove = meson_uphy_rtmux_otg_remove,
 };

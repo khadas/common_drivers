@@ -7,6 +7,13 @@
 #include <linux/clk/clk-conf.h>
 #include <linux/amlogic/cpu_version.h>
 
+static const char * const meson_aml_u2phy_rst_names_t6d[AML_U2PHY_RST_MAX] = {
+	[AML_U2PHY_RST_PHY]	= "phy",
+	[AML_U2PHY_RST_COMB]	= NULL,
+	[AML_U2PHY_RST_REG]	= "reg",
+	[AML_U2PHY_RST_APB]	= NULL
+};
+
 static inline bool meson_u2phy_t6d_hsp(struct amlogic_usb_v2 *mphy)
 {
 	return mphy->sw_hsp && meson_u2phy_960m;
@@ -202,6 +209,7 @@ static struct meson_u2phy_priv meson_u2phy_t6d_priv = {
 	.set_pll = meson_u2phy_t6d_set_pll,
 	.enable_clock_src = meson_u2phy_t6d_enable_clock_src,
 	.set_clock_src = meson_u2phy_t6d_set_clock_src,
+	.reset_names = meson_aml_u2phy_rst_names_t6d
 };
 
 static int meson_u2phy_t6d_set_mode(void *phy, enum meson_uphy_mode mode)
@@ -211,7 +219,7 @@ static int meson_u2phy_t6d_set_mode(void *phy, enum meson_uphy_mode mode)
 
 static int meson_u2phy_t6d_init(void *phy)
 {
-	return meson_u2phy_aml_2t_init((struct amlogic_usb_v2 *)phy, &meson_u2phy_t6d_priv);
+	return meson_u2phy_aml_2t_init((struct amlogic_usb_v2 *)phy);
 }
 
 static int meson_u2phy_t6d_exit(void *phy)
@@ -298,7 +306,7 @@ int meson_aml_u2phy_t6d_parse(struct device *dev, struct meson_uphy_instance *in
 	int ret;
 	struct amlogic_usb_v2 *mphy;
 
-	ret = meson_aml_u2phy_parse(dev, instance);
+	ret = meson_aml_u2phy_parse(dev, instance, &meson_u2phy_t6d_priv);
 	if (ret)
 		return ret;
 

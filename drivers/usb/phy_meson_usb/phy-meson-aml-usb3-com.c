@@ -10,11 +10,17 @@
 #include <linux/err.h>
 #include <linux/delay.h>
 #include <linux/clk/clk-conf.h>
+#include <linux/reset.h>
 #include <linux/amlogic/usbtype.h>
 #include <linux/amlogic/cpu_version.h>
 #include <linux/amlogic/typec_mux_meson.h>
 #include <linux/usb/typec.h>
 #include "phy-meson-usb.h"
+
+static const char * const meson_aml_u3phy_rst_names[AML_U3PHY_RST_MAX] = {
+	[AML_U3PHY_RST_PHY]	= "phy",
+	[AML_U3PHY_RST_APB]	= "apb",
+};
 
 static inline bool  meson_aml_u3phy_is_sw_on(struct aml_usb3_phy *phy)
 {
@@ -403,16 +409,90 @@ static int meson_aml_u3phy_pll_hw_init(struct aml_usb3_phy *phy)
 /* RESET_reg, write each bit to 1 can reset related module, the reset will auto-cover to 0 by HW.
  * RESETn_module(low active) = (~RESET_reg & RESET_LEVEL) | RESET_MASK.
  */
+static inline int meson_aml_u3phy_toggle_reset(struct aml_usb3_phy *phy, enum aml_u3phy_rst_line id)
+{
+	int ret;
+
+	if (phy->resets[id]) {
+		ret = reset_control_reset(phy->resets[id]);
+		if (ret)
+			dev_err(phy->dev, "trigger reset %s err %d.\n",
+				meson_aml_u3phy_rst_names[id], ret);
+		else
+			dev_dbg(phy->dev, "triggered reset %s success.\n",
+				meson_aml_u3phy_rst_names[id]);
+		/* reset core returns ENOTSUPP, not EOPNOTSUPP */
+		if (ret != ENOTSUPP)
+			return ret;
+	}
+
+	if ((id == AML_U3PHY_RST_PHY && phy->usb3_phy_reset_bit ==
+			(typeof(phy->usb3_phy_reset_bit))-1) ||
+			(id == AML_U3PHY_RST_APB && phy->usb3_apb_reset_bit ==
+			(typeof(phy->usb3_apb_reset_bit))-1)) {
+		ret = -ENOENT;
+		dev_err(phy->dev, "trigger reset %s err %d.\n",
+			meson_aml_u3phy_rst_names[id], ret);
+		return ret;
+	}
+
+	if (id == AML_U3PHY_RST_PHY)
+		meson_aml_u3phy_write_reg32(phy, BIT(phy->usb3_phy_reset_bit),
+			phy->reset_reg);
+	else if (id == AML_U3PHY_RST_APB)
+		meson_aml_u3phy_write_reg32(phy, BIT(phy->usb3_apb_reset_bit),
+				phy->reset_reg + phy->apb_reset_offset);
+	return 0;
+}
+
+static inline int meson_aml_u3phy_assert_reset(struct aml_usb3_phy *phy, enum aml_u3phy_rst_line id,
+						bool assert)
+{
+	int ret;
+
+	if (phy->resets[id]) {
+		ret = assert ?
+				reset_control_assert(phy->resets[id]) :
+				reset_control_deassert(phy->resets[id]);
+		if (ret)
+			dev_err(phy->dev, "set reset level %s -> %d  err %d.\n",
+				meson_aml_u3phy_rst_names[id], !assert, ret);
+		else
+			dev_dbg(phy->dev, "set reset level %s -> %d success.\n",
+				meson_aml_u3phy_rst_names[id], !assert);
+		/* reset core returns ENOTSUPP, not EOPNOTSUPP */
+		if (ret != ENOTSUPP)
+			return ret;
+	}
+
+	if ((id == AML_U3PHY_RST_PHY && phy->usb3_phy_reset_bit ==
+			(typeof(phy->usb3_phy_reset_bit))-1) ||
+			(id == AML_U3PHY_RST_APB && phy->usb3_apb_reset_bit ==
+			(typeof(phy->usb3_apb_reset_bit))-1)) {
+		ret = -ENOENT;
+		dev_err(phy->dev, "set reset level %s err %d.\n",
+			meson_aml_u3phy_rst_names[id], ret);
+		return ret;
+	}
+
+	if (id == AML_U3PHY_RST_PHY)
+		meson_aml_u3phy_modify_reg32(phy, phy->reset_reg + phy->reset_level_shift,
+			BIT(phy->usb3_phy_reset_bit), assert ? 0 : BIT(phy->usb3_phy_reset_bit));
+	else if (id == AML_U3PHY_RST_APB)
+		meson_aml_u3phy_modify_reg32(phy, phy->reset_reg + phy->reset_level_shift +
+				phy->apb_reset_offset, BIT(phy->usb3_apb_reset_bit),
+				assert ? 0 : BIT(phy->usb3_apb_reset_bit));
+	return 0;
+}
+
 static inline void  meson_aml_u3phy_reset(struct aml_usb3_phy *phy)
 {
 	/* PHY PLL HW init needs controller reset deasserted. */
-	meson_aml_u3phy_modify_reg32(phy, phy->reset_reg + phy->reset_level_shift,
-			BIT(phy->usb3_controller_reset_bit), BIT(phy->usb3_controller_reset_bit));
+	//meson_aml_u3phy_modify_reg32(phy, phy->reset_reg + phy->reset_level_shift,
+	//		BIT(phy->usb3_controller_reset_bit), BIT(phy->usb3_controller_reset_bit));
 
-	meson_aml_u3phy_write_reg32(phy, BIT(phy->usb3_apb_reset_bit),
-			phy->reset_reg + phy->apb_reset_offset);
-	meson_aml_u3phy_write_reg32(phy, BIT(phy->usb3_phy_reset_bit),
-			phy->reset_reg);
+	meson_aml_u3phy_toggle_reset(phy, AML_U3PHY_RST_APB);
+	meson_aml_u3phy_toggle_reset(phy, AML_U3PHY_RST_PHY);
 
 	/* usb3 phy with lane muxed by usbcdp should trigger hw pll init after
 	 * typec plug is insert and flip state is detected.
@@ -436,21 +516,8 @@ static inline void  meson_aml_u3phy_reset(struct aml_usb3_phy *phy)
 static void  meson_aml_u3phy_set_power(struct aml_usb3_phy *phy, bool on)
 {
 	/* The vbus power is controlled by the companion usb2 phy. */
-	if (on) {
-		/* Make sure reset is not held. */
-		meson_aml_u3phy_modify_reg32(phy, phy->reset_reg + phy->reset_level_shift,
-				BIT(phy->usb3_phy_reset_bit), BIT(phy->usb3_phy_reset_bit));
-		meson_aml_u3phy_modify_reg32(phy, phy->reset_reg + phy->reset_level_shift +
-				phy->apb_reset_offset, BIT(phy->usb3_apb_reset_bit),
-				BIT(phy->usb3_apb_reset_bit));
-	} else {
-		/* Hold reset to power off. */
-		meson_aml_u3phy_modify_reg32(phy, phy->reset_reg + phy->reset_level_shift,
-				BIT(phy->usb3_phy_reset_bit), 0);
-		meson_aml_u3phy_modify_reg32(phy, phy->reset_reg + phy->reset_level_shift +
-				phy->apb_reset_offset, BIT(phy->usb3_apb_reset_bit), 0);
-		usleep_range(100, 200);
-	}
+	meson_aml_u3phy_assert_reset(phy, AML_U3PHY_RST_PHY, !on);
+	meson_aml_u3phy_assert_reset(phy, AML_U3PHY_RST_APB, !on);
 }
 
 static int meson_aml_u3phy_pll_init(struct aml_usb3_phy *phy)
@@ -711,10 +778,9 @@ int meson_aml_u3phy_parse(struct device *dev, struct meson_uphy_instance *instan
 	void __iomem *trim_reg = NULL;
 	u32 reset_level_shift = 0;
 	u32 apb_reset_offset = 0;
-	u8 usb3_apb_reset_bit = 0;
-	u8 usb3_phy_reset_bit = 0;
-	u8 usb3_controller_reset_bit = 0;
-	u32 ic_ver = get_cpu_type();
+	u8 usb3_apb_reset_bit = (u8)(-1);
+	u8 usb3_phy_reset_bit = (u8)(-1);
+	u8 usb3_controller_reset_bit = (u8)(-1);
 
 	phy = kzalloc(sizeof(*phy), GFP_KERNEL);
 	if (!phy)
@@ -800,26 +866,49 @@ int meson_aml_u3phy_parse(struct device *dev, struct meson_uphy_instance *instan
 
 	pll_sw_cfg = of_property_read_bool(dev->of_node, "pll-sw-cfg");
 
-	ret = of_property_read_u32(dev->of_node, "reset-level-shift", &reset_level_shift);
-	if (ret)
-		return ret;
+	for (i = 0; i < AML_U3PHY_RST_MAX; i++) {
+		phy->resets[i] =
+			devm_reset_control_get_exclusive(dev, meson_aml_u3phy_rst_names[i]);
+		if (IS_ERR(phy->resets[i])) {
+			ret = PTR_ERR(phy->resets[i]);
+			if (ret == -EPROBE_DEFER)
+				return ret;
+			dev_info(dev, "reset %s unavailable %d, fall back to legacy reg control\n",
+				 meson_aml_u3phy_rst_names[i], ret);
+			phy->resets[i] = NULL;
+		}
+		dev_dbg(dev, "reset %s %p.\n", meson_aml_u3phy_rst_names[i], phy->resets[i]);
+	}
 
-	ret = of_property_read_u32(dev->of_node, "apb-reset-offset", &apb_reset_offset);
-	if (ret)
-		apb_reset_offset = 0;
+	if (!phy->resets[AML_U3PHY_RST_PHY] || !phy->resets[AML_U3PHY_RST_APB]) {
+		ret = of_property_read_u32(dev->of_node, "reset-level-shift", &reset_level_shift);
+		if (ret) {
+			dev_err(dev, "reset-level-shift unavailable %d\n", ret);
+			return ret;
+		}
+	}
 
-	ret = of_property_read_u8(dev->of_node, "usb3-apb-reset-bit", &usb3_apb_reset_bit);
-	if (ret)
-		return ret;
+	if (!phy->resets[AML_U3PHY_RST_PHY]) {
+		ret = of_property_read_u8(dev->of_node, "usb3-phy-reset-bit", &usb3_phy_reset_bit);
+		if (ret) {
+			dev_err(dev, "usb3-phy-reset-bit unavailable %d\n", ret);
+			return ret;
+		}
+	}
 
-	ret = of_property_read_u8(dev->of_node, "usb3-phy-reset-bit", &usb3_phy_reset_bit);
-	if (ret)
-		return ret;
+	if (!phy->resets[AML_U3PHY_RST_APB]) {
+		ret = of_property_read_u32(dev->of_node, "apb-reset-offset", &apb_reset_offset);
+		if (ret)
+			apb_reset_offset = 0;
+		ret = of_property_read_u8(dev->of_node, "usb3-apb-reset-bit", &usb3_apb_reset_bit);
+		if (ret) {
+			dev_err(dev, "usb3-apb-reset-bit unavailable %d\n", ret);
+			return ret;
+		}
+	}
 
-	ret = of_property_read_u8(dev->of_node, "usb3-controller-reset-bit",
-							&usb3_controller_reset_bit);
-	if (ret)
-		return ret;
+//	ret = of_property_read_u8(dev->of_node, "usb3-controller-reset-bit",
+//							&usb3_controller_reset_bit);
 
 	ret = of_property_read_u32(dev->of_node, "combo-phy-mux-reg", &phy->combo_phy_mux_reg_phy);
 	if (ret)
@@ -888,7 +977,6 @@ int meson_aml_u3phy_parse(struct device *dev, struct meson_uphy_instance *instan
 	phy->usb3_phy_reset_bit = usb3_phy_reset_bit;
 	phy->usb3_controller_reset_bit = usb3_controller_reset_bit;
 	phy->pll_sw_cfg = pll_sw_cfg;
-	phy->ic_ver = ic_ver;
 
 	/* Sync state to hw off. */
 	if (meson_aml_u3phy_is_sw_on(phy)) {

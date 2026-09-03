@@ -178,6 +178,7 @@ static struct meson_u2phy_priv meson_u2phy_t6x_priv = {
 	.set_pll = meson_u2phy_t6x_set_pll,
 	.enable_clock_src = meson_u2phy_t6x_enable_clock_src,
 	.set_clock_src = meson_u2phy_t6x_set_clock_src,
+	.reset_names = meson_aml_u2phy_rst_names_general,
 };
 
 /* FIXME: Don't call meson_u2phy_u3drdu2o_set for setting secondary pipe clk.
@@ -198,7 +199,7 @@ static int meson_u2phy_t6x_set_mode(void *phy, enum meson_uphy_mode mode)
 
 static int meson_u2phy_t6x_init(void *phy)
 {
-	return meson_u2phy_aml_2t_init((struct amlogic_usb_v2 *)phy, &meson_u2phy_t6x_priv);
+	return meson_u2phy_aml_2t_init((struct amlogic_usb_v2 *)phy);
 }
 
 static int meson_u2phy_t6x_exit(void *phy)
@@ -319,7 +320,7 @@ int meson_aml_u2phy_t6x_parse(struct device *dev, struct meson_uphy_instance *in
 	int ret;
 	struct amlogic_usb_v2 *mphy;
 
-	ret = meson_aml_u2phy_parse(dev, instance);
+	ret = meson_aml_u2phy_parse(dev, instance, &meson_u2phy_t6x_priv);
 	if (ret)
 		return ret;
 

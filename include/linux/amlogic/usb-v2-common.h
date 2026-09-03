@@ -83,6 +83,17 @@ struct amlogic_otg_helper {
 #define USB_PHY_MAX_NUMBER  0x8
 #define AML_USB_PHY_MAX_CLK_NUMBER  0x5
 
+struct reset_control;
+
+/* Indexes into struct amlogic_usb_v2.resets[]. */
+enum aml_u2phy_rst_line {
+	AML_U2PHY_RST_PHY,	/* "phy":  phy-reset-level-bits  -> RESET_U2PHY2x */
+	AML_U2PHY_RST_COMB,	/* "comb": usb-comb-reset-bit    -> RESET_USBx_COMB */
+	AML_U2PHY_RST_REG,	/* "reg":  phy-reg-reset-bit     -> RESET_USBx_COMB (t6d/t6w) */
+	AML_U2PHY_RST_APB,	/* "apb":  phy-apb-reset-bit     -> RESET_USBx_APB */
+	AML_U2PHY_RST_MAX,
+};
+
 struct amlogic_usb_v2 {
 	struct usb_phy		phy;
 	struct device		*dev;
@@ -128,6 +139,7 @@ struct amlogic_usb_v2 {
 	struct usb_role_switch	*role_sw;
 	u32 role_switch_default_mode;
 #endif
+	struct meson_u2phy_priv *priv;
 	u32 version;
 	u32 portspeed;
 	struct delayed_work	work;
@@ -138,6 +150,10 @@ struct amlogic_usb_v2 {
 	int portnum;
 	int suspend_flag;
 	int phy_version;
+	/* a NULL entry means that line falls back to the legacy bit control;
+	 * when every named line is acquired the legacy bits are poisoned.
+	 */
+	struct reset_control *resets[AML_U2PHY_RST_MAX];
 	u32 phy_reset_level_bit[USB_PHY_MAX_NUMBER];
 	u32 phy_reg_reset_level_bit[USB_PHY_MAX_NUMBER];
 	u32 phy_reg_reset_bit;
@@ -180,6 +196,13 @@ struct amlogic_usb_v2 {
 				void __iomem *reg);
 };
 
+/* Indexes into struct aml_usb3_phy.resets[]. */
+enum aml_u3phy_rst_line {
+	AML_U3PHY_RST_PHY,	/* "phy":  usb3_phy_reset_bit  -> RESET_U3PHY3x */
+	AML_U3PHY_RST_APB,	/* "apb": usb3_apb_reset_bit    -> RESET_U3PHY3x_APB */
+	AML_U3PHY_RST_MAX,
+};
+
 struct aml_usb3_phy {
 	struct device		*dev;
 	struct clk_bulk_data clks[AML_USB_PHY_MAX_CLK_NUMBER];
@@ -210,6 +233,8 @@ struct aml_usb3_phy {
 	u32 reset_level_shift;
 	u32 apb_reset_offset;
 	u8 phy_id;
+
+	struct reset_control *resets[AML_U3PHY_RST_MAX];
 	/* Reset static regs to default.
 	 * Edge trigger/level reset.
 	 */
@@ -218,9 +243,9 @@ struct aml_usb3_phy {
 	 * Level  reset.
 	 */
 	u8 usb3_phy_reset_bit;
+	/* Temporary hack. */
 	u8 usb3_controller_reset_bit;
 
-	u32 ic_ver;
 	bool off;
 	bool pll_sw_cfg;
 	bool suspend;

@@ -157,6 +157,7 @@ static struct meson_u2phy_priv meson_u2phy_a9_priv = {
 	.cali = meson_u2phy_a9_cali,
 	.set_pll = meson_u2phy_a9_set_pll,
 	.set_clock_src = meson_u2phy_a9_set_clock_src,
+	.reset_names = meson_aml_u2phy_rst_names_general
 };
 
 static int meson_u2phy_a9_set_mode(void *phy, enum meson_uphy_mode mode)
@@ -188,7 +189,7 @@ static int meson_u2phy_a9_init(void *phy)
 {
 	int ret;
 
-	ret = meson_u2phy_aml_2t_init((struct amlogic_usb_v2 *)phy, &meson_u2phy_a9_priv);
+	ret = meson_u2phy_aml_2t_init((struct amlogic_usb_v2 *)phy);
 	if (ret)
 		return ret;
 
@@ -266,7 +267,7 @@ int meson_aml_u2phy_a9_parse(struct device *dev, struct meson_uphy_instance *ins
 	int ret;
 	struct amlogic_usb_v2 *mphy;
 
-	ret = meson_aml_u2phy_parse(dev, instance);
+	ret = meson_aml_u2phy_parse(dev, instance, &meson_u2phy_a9_priv);
 	if (ret)
 		return ret;
 

@@ -17,6 +17,7 @@ static struct meson_u2phy_priv meson_u2phy_s5_priv = {
 	.set_mode = meson_u2phy_set_mode,
 	.cali = meson_usb2phy_s5_cali,
 	.set_pll = meson_usb2phy_legacy_set_pll,
+	.reset_names = NULL,
 };
 
 static int meson_u2phy_s5_set_mode(void *phy, enum meson_uphy_mode mode)
@@ -26,7 +27,7 @@ static int meson_u2phy_s5_set_mode(void *phy, enum meson_uphy_mode mode)
 
 static int meson_u2phy_s5_init(void *phy)
 {
-	return meson_u2phy_aml_init((struct amlogic_usb_v2 *)phy, &meson_u2phy_s5_priv);
+	return meson_u2phy_aml_init((struct amlogic_usb_v2 *)phy);
 }
 
 static int meson_u2phy_s5_exit(void *phy)
@@ -52,9 +53,14 @@ static struct meson_uphy_ops meson_u2phy_s5_ops = {
 	.set_mode = meson_u2phy_s5_set_mode,
 };
 
+static int meson_aml_u2phy_s5_parse(struct device *dev, struct meson_uphy_instance *instance)
+{
+	return meson_aml_u2phy_parse(dev, instance, &meson_u2phy_s5_priv);
+}
+
 struct meson_uphy_pdata meson_uphy_s5_aml_pdata = {
 	.u2phy_ops = &meson_u2phy_s5_ops,
-	.u2phy_parse = meson_aml_u2phy_parse,
+	.u2phy_parse = meson_aml_u2phy_s5_parse,
 };
 
 /* m31 phy. */

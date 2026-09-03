@@ -6,10 +6,29 @@
 #include "phy-meson-usb.h"
 #include <linux/amlogic/cpu_version.h>
 #include <linux/amlogic/gki_module.h>
+#include <linux/reset.h>
 
 /* Meson aml usb2 phy. */
 
 bool meson_u2phy_960m;
+
+/* Standard reset framework names, indexed by enum aml_u2phy_rst_line.
+ * When a line is absent in DT (or acquisition fails) the legacy register
+ * control below is used for that line.
+ */
+static const char * const meson_aml_u2phy_rst_names[AML_U2PHY_RST_MAX] = {
+	[AML_U2PHY_RST_PHY]	= "phy",
+	[AML_U2PHY_RST_COMB]	= "comb",
+	[AML_U2PHY_RST_REG]	= "reg",
+	[AML_U2PHY_RST_APB]	= "apb",
+};
+
+const char * const meson_aml_u2phy_rst_names_general[AML_U2PHY_RST_MAX] = {
+	[AML_U2PHY_RST_PHY]	= "phy",
+	[AML_U2PHY_RST_COMB]	= "comb",
+	[AML_U2PHY_RST_REG]	= NULL,
+	[AML_U2PHY_RST_APB]	= "apb",
+};
 
 static int meson_u2phy_get_speed(char *str)
 {
@@ -23,6 +42,32 @@ static int meson_u2phy_get_speed(char *str)
 }
 
 __setup("usb2t_mode=", meson_u2phy_get_speed);
+
+static inline int meson_aml_u2phy_assert_reset(struct amlogic_usb_v2 *phy,
+							enum aml_u2phy_rst_line id, bool assert)
+{
+	/* reset core returns ENOTSUPP, not EOPNOTSUPP. */
+	int ret = -ENOTSUPP;
+
+	if (phy->resets[id]) {
+		if (assert)
+			ret = reset_control_assert(phy->resets[id]);
+		else
+			ret = reset_control_deassert(phy->resets[id]);
+		if (ret)
+			dev_err(phy->dev, "set reset level %s -> %d  failed err %d.\n",
+				meson_aml_u2phy_rst_names[id], !assert, ret);
+		else
+			dev_dbg(phy->dev, "set reset level %s -> %d success.\n",
+				meson_aml_u2phy_rst_names[id], !assert);
+		return ret;
+	}
+
+	dev_dbg(phy->dev, "no reset %s to assert %d.\n",
+		meson_aml_u2phy_rst_names[id], assert);
+	/* try legacy one instead. */
+	return ret;
+}
 
 /* Reset usb controller. */
 static int	init_count;
@@ -101,6 +146,12 @@ int meson_u2phy_comb_hold_reset(struct amlogic_usb_v2 *phy, bool on)
 	size_t mask = 0;
 	u32 tmp = 0;
 	int off = (phy->usb_comb_reset_bit / 32) * 0x4;
+	int ret;
+
+	ret = meson_aml_u2phy_assert_reset(phy, AML_U2PHY_RST_COMB, !on);
+
+	if (ret != -ENOTSUPP)
+		return ret;
 
 	if (phy->usb_comb_reset_bit == -1U)
 		return 0;
@@ -143,6 +194,12 @@ int meson_u2phy_hold_reset(struct amlogic_usb_v2 *phy, bool on)
 	u32 val = 0, temp = 0;
 	size_t mask = 0;
 	int off = (phy->phy_reset_level_bit[0] / 32) * 0x4;
+	int ret;
+
+	ret = meson_aml_u2phy_assert_reset(phy, AML_U2PHY_RST_PHY, !on);
+
+	if (ret != -ENOTSUPP)
+		return ret;
 
 	if (phy->phy_reset_level_bit[0] == -1U) {
 		WARN_ON(1);
@@ -205,6 +262,12 @@ int meson_u2phy_reg_hold_reset(struct amlogic_usb_v2 *phy, bool on)
 {
 	u32 val = 0, temp = 0;
 	size_t mask = 0;
+	int ret;
+
+	ret = meson_aml_u2phy_assert_reset(phy, AML_U2PHY_RST_REG, !on);
+
+	if (ret != -ENOTSUPP)
+		return ret;
 
 	if (phy->phy_reg_reset_bit == -1U)
 		return 0;
@@ -245,6 +308,7 @@ int meson_u2phy_reg_reset(struct amlogic_usb_v2 *phy)
 	ret = meson_u2phy_reg_hold_reset(phy, false);
 	if (ret)
 		goto done;
+	usleep_range(50, 100);
 	ret = meson_u2phy_reg_hold_reset(phy, true);
 	if (ret)
 		goto err;
@@ -273,6 +337,12 @@ int meson_u2phy_apb_hold_reset(struct amlogic_usb_v2 *phy, bool on)
 	u32 val = 0, temp = 0;
 	size_t mask = 0;
 	int off = (phy->phy_apb_reset_bit / 32) * 0x4;
+	int ret;
+
+	ret = meson_aml_u2phy_assert_reset(phy, AML_U2PHY_RST_APB, !on);
+
+	if (ret != -ENOTSUPP)
+		return ret;
 
 	if (phy->phy_apb_reset_bit == -1U)
 		return 0;
@@ -308,6 +378,7 @@ int meson_u2phy_apb_reset(struct amlogic_usb_v2 *phy)
 	ret = meson_u2phy_apb_hold_reset(phy, false);
 	if (ret)
 		goto done;
+	usleep_range(50, 100);
 	ret = meson_u2phy_apb_hold_reset(phy, true);
 	if (ret)
 		goto err;
@@ -777,7 +848,7 @@ int meson_u2phy_u3drdu2o_set(struct amlogic_usb_v2 *phy, bool on)
 	return ret;
 }
 
-int meson_u2phy_aml_init(struct amlogic_usb_v2 *phy, struct meson_u2phy_priv *priv)
+int meson_u2phy_aml_init(struct amlogic_usb_v2 *phy)
 {
 	int ret;
 
@@ -810,19 +881,19 @@ int meson_u2phy_aml_init(struct amlogic_usb_v2 *phy, struct meson_u2phy_priv *pr
 			readl(&phy->u2p_aml_regs[0]->r2));
 
 	if (phy->suspend_flag && phy->current_mode != 0)
-		priv->set_mode(phy, phy->current_mode);
+		phy->priv->set_mode(phy, phy->current_mode);
 
 	usleep_range(50, 100);
 	meson_u2phy_reset_phycfg(phy);
 	usleep_range(50, 100);
 
-	priv->cali(phy);
+	phy->priv->cali(phy);
 
 	ret = meson_usb2phy_wait_ready(phy, 500);
 	if (ret)
 		dev_err(phy->dev, " wait for ready timeout.\n");
 
-	ret = priv->set_pll(phy);
+	ret = phy->priv->set_pll(phy);
 	if (ret)
 		return ret;
 
@@ -837,7 +908,7 @@ int meson_u2phy_aml_init(struct amlogic_usb_v2 *phy, struct meson_u2phy_priv *pr
 	return ret;
 }
 
-int meson_u2phy_aml_2t_init(struct amlogic_usb_v2 *phy, struct meson_u2phy_priv *priv)
+int meson_u2phy_aml_2t_init(struct amlogic_usb_v2 *phy)
 {
 	int ret;
 
@@ -846,8 +917,8 @@ int meson_u2phy_aml_2t_init(struct amlogic_usb_v2 *phy, struct meson_u2phy_priv 
 		return 0;
 	}
 
-	if (priv->enable_clock_src) {
-		ret = priv->enable_clock_src(phy);
+	if (phy->priv->enable_clock_src) {
+		ret = phy->priv->enable_clock_src(phy);
 		if (ret)
 			return ret;
 	} else {
@@ -881,10 +952,10 @@ int meson_u2phy_aml_2t_init(struct amlogic_usb_v2 *phy, struct meson_u2phy_priv 
 			readl(&phy->u2p_aml_regs[0]->r2));
 
 	if (phy->suspend_flag && phy->current_mode != 0)
-		priv->set_mode(phy, phy->current_mode);
+		phy->priv->set_mode(phy, phy->current_mode);
 
-	priv->set_clock_src(phy);
-	priv->cali(phy);
+	phy->priv->set_clock_src(phy);
+	phy->priv->cali(phy);
 
 	meson_u2phy_hold_reset(phy, true);
 	usleep_range(49, 50);
@@ -893,7 +964,7 @@ int meson_u2phy_aml_2t_init(struct amlogic_usb_v2 *phy, struct meson_u2phy_priv 
 	if (ret)
 		dev_err(phy->dev, " wait for ready timeout.\n");
 
-	ret = priv->set_pll(phy);
+	ret = phy->priv->set_pll(phy);
 	if (ret)
 		return ret;
 
@@ -909,12 +980,16 @@ int meson_u2phy_aml_2t_init(struct amlogic_usb_v2 *phy, struct meson_u2phy_priv 
 }
 
 /* Of node parsing common codes. */
-int meson_aml_u2phy_parse(struct device *dev, struct meson_uphy_instance *instance)
+int meson_aml_u2phy_parse(struct device *dev, struct meson_uphy_instance *instance,
+				struct meson_u2phy_priv *priv)
 {
 	struct amlogic_usb_v2 *aml_u2phy;
 	const char *gpio_name = NULL;
 	int i, cnt, addr_i = 0, ret = 0;
 	u64 addr, size;
+
+	if (!priv)
+		return -EINVAL;
 
 	aml_u2phy = kzalloc(sizeof(*aml_u2phy), GFP_KERNEL);
 	if (!aml_u2phy)
@@ -926,6 +1001,7 @@ int meson_aml_u2phy_parse(struct device *dev, struct meson_uphy_instance *instan
 	instance->meson_uphy = aml_u2phy;
 	get_device(dev);
 
+	aml_u2phy->priv = priv;
 	aml_u2phy->portspeed = instance->port_speed;
 
 	dev_dbg(dev, "portspeed: %d\n", aml_u2phy->portspeed);
@@ -1011,7 +1087,7 @@ int meson_aml_u2phy_parse(struct device *dev, struct meson_uphy_instance *instan
 	/* Legacy phy only */
 	ret = of_property_read_reg(dev->of_node, addr_i++, &addr, &size);
 	if (ret) {
-		dev_info(dev, "failed to get address resource %d (id-%d)\n",
+		dev_dbg(dev, "no legacy address resource %d (id-%d)\n",
 			addr_i, aml_u2phy->phy_id);
 	} else {
 		aml_u2phy->usb_aml_regs = devm_ioremap(dev, (resource_size_t)addr,
@@ -1030,53 +1106,97 @@ int meson_aml_u2phy_parse(struct device *dev, struct meson_uphy_instance *instan
 		aml_u2phy->phy_version = 0;
 	dev_dbg(dev, "phy version:0x%x\n", aml_u2phy->phy_version);
 
+	if (aml_u2phy->priv->reset_names) {
+		bool success = true;
+
+		for (i = 0; i < AML_U2PHY_RST_MAX; i++) {
+			if (!aml_u2phy->priv->reset_names[i])
+				continue;
+
+			aml_u2phy->resets[i] =
+				devm_reset_control_get_exclusive(dev,
+					aml_u2phy->priv->reset_names[i]);
+			if (IS_ERR(aml_u2phy->resets[i])) {
+				ret = PTR_ERR(aml_u2phy->resets[i]);
+				if (ret == -EPROBE_DEFER)
+					return ret;
+				dev_info(dev, "reset %s unavailable %d\n",
+					aml_u2phy->priv->reset_names[i], ret);
+				aml_u2phy->resets[i] = NULL;
+				success = false;
+			}
+		}
+
+		/* one phy per port. */
+		aml_u2phy->phy_reset_level_bit[0] = -1U;
+		aml_u2phy->usb_reset_bit = -1U;
+		aml_u2phy->usb_comb_reset_bit = -1U;
+		aml_u2phy->phy_reg_reset_bit = -1U;
+		aml_u2phy->phy_apb_reset_bit = -1U;
+
+		if (success)
+			goto parse_reset_done;
+	}
+
 	ret = of_property_read_u32(dev->of_node, "reset-level", &aml_u2phy->reset_level);
 	if (ret < 0)
 		aml_u2phy->reset_level = 0x40;
 
-	for (i = 0; i < aml_u2phy->portnum; i++)
-		aml_u2phy->phy_reset_level_bit[i] = -1U;
+	if (!aml_u2phy->resets[AML_U2PHY_RST_PHY]) {
+		/* one phy per port. */
+		aml_u2phy->phy_reset_level_bit[0] = -1U;
 
-	ret = of_property_read_u32_array(dev->of_node, "phy-reset-level-bits",
+		ret = of_property_read_u32_array(dev->of_node, "phy-reset-level-bits",
 								aml_u2phy->phy_reset_level_bit,
 								aml_u2phy->portnum);
-	if (ret == -EOVERFLOW) {
-		dev_err(dev, "phy-reset-level-bits should contains %d values\n",
-								aml_u2phy->portnum);
-	} else if (ret < 0) {
-		dev_err(dev, "no phy-reset-level-bits? exit.\n");
-		return -EINVAL;
+		if (ret == -EOVERFLOW) {
+			dev_err(dev, "phy-reset-level-bits should contains %d values\n",
+									aml_u2phy->portnum);
+		} else if (ret < 0) {
+			dev_err(dev, "no phy-reset-level-bits? exit.\n");
+			return -EINVAL;
+		}
+
+		for (i = 0; i < aml_u2phy->portnum; i++)
+			dev_dbg(dev, "phy%d_reset_level bits: %d\n", i,
+						aml_u2phy->phy_reset_level_bit[i]);
 	}
 
-	for (i = 0; i < aml_u2phy->portnum; i++)
-		dev_dbg(dev, "phy%d_reset_level bits: %d\n", i, aml_u2phy->phy_reset_level_bit[i]);
-
+	/* don't use. keep for legacy phys. */
 	ret = of_property_read_u32(dev->of_node, "usb-reset-bit", &aml_u2phy->usb_reset_bit);
 	if (ret < 0)
 		aml_u2phy->usb_reset_bit = -1U;
 
 	dev_dbg(dev, "usb reset bit: %d\n", aml_u2phy->usb_reset_bit);
 
-	ret = of_property_read_u32(dev->of_node, "usb-comb-reset-bit",
+	if (!aml_u2phy->resets[AML_U2PHY_RST_COMB]) {
+		ret = of_property_read_u32(dev->of_node, "usb-comb-reset-bit",
 								&aml_u2phy->usb_comb_reset_bit);
-	if (ret < 0)
-		aml_u2phy->usb_comb_reset_bit = -1U;
+		if (ret < 0)
+			aml_u2phy->usb_comb_reset_bit = -1U;
 
-	dev_dbg(dev, "usb comb reset bit: %d\n", aml_u2phy->usb_comb_reset_bit);
+		dev_dbg(dev, "usb comb reset bit: %d\n", aml_u2phy->usb_comb_reset_bit);
+	}
 
-	ret = of_property_read_u32(dev->of_node, "phy-reg-reset-bit",
-							&aml_u2phy->phy_reg_reset_bit);
-	if (ret < 0)
-		aml_u2phy->phy_reg_reset_bit = -1U;
+	if (!aml_u2phy->resets[AML_U2PHY_RST_REG]) {
+		ret = of_property_read_u32(dev->of_node, "phy-reg-reset-bit",
+								&aml_u2phy->phy_reg_reset_bit);
+		if (ret < 0)
+			aml_u2phy->phy_reg_reset_bit = -1U;
 
-	dev_dbg(dev, "phy reg reset bit: %d\n", aml_u2phy->phy_reg_reset_bit);
+		dev_dbg(dev, "phy reg reset bit: %d\n", aml_u2phy->phy_reg_reset_bit);
+	}
 
-	ret = of_property_read_u32(dev->of_node, "phy-apb-reset-bit",
-							&aml_u2phy->phy_apb_reset_bit);
-	if (ret < 0)
-		aml_u2phy->phy_apb_reset_bit = -1U;
+	if (!aml_u2phy->resets[AML_U2PHY_RST_APB]) {
+		ret = of_property_read_u32(dev->of_node, "phy-apb-reset-bit",
+								&aml_u2phy->phy_apb_reset_bit);
+		if (ret < 0)
+			aml_u2phy->phy_apb_reset_bit = -1U;
 
-	dev_dbg(dev, "phy apb reset bit: %d\n", aml_u2phy->phy_apb_reset_bit);
+		dev_dbg(dev, "phy apb reset bit: %d\n", aml_u2phy->phy_apb_reset_bit);
+	}
+
+parse_reset_done:
 
 	cnt = of_property_count_u32_elems(dev->of_node, "pll-settings");
 	if (cnt < 0) {

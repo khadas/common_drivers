@@ -355,14 +355,28 @@ static size_t get_pages_list_size(size_t num_entries)
 	return pages * OPTEE_MSG_NONCONTIG_PAGE_SIZE;
 }
 
+/*
+ * Convert Linux struct page count to the maximum number of
+ * OP-TEE 4K page-list entries.
+ */
+static size_t get_pages_list_entries(size_t num_pages)
+{
+	BUILD_BUG_ON(PAGE_SIZE < OPTEE_MSG_NONCONTIG_PAGE_SIZE);
+	BUILD_BUG_ON(PAGE_SIZE % OPTEE_MSG_NONCONTIG_PAGE_SIZE);
+
+	return num_pages * (PAGE_SIZE / OPTEE_MSG_NONCONTIG_PAGE_SIZE);
+}
+
 static u64 *optee_allocate_pages_list(size_t num_entries)
 {
-	return alloc_pages_exact(get_pages_list_size(num_entries), GFP_KERNEL);
+	return alloc_pages_exact(get_pages_list_size(get_pages_list_entries(num_entries)),
+		GFP_KERNEL);
 }
 
 static void optee_free_pages_list(void *list, size_t num_entries)
 {
-	free_pages_exact(list, get_pages_list_size(num_entries));
+	free_pages_exact(list,
+		get_pages_list_size(get_pages_list_entries(num_entries)));
 }
 
 /**

@@ -223,7 +223,7 @@ static irqreturn_t aml_rtc_alarm_handler(int irq, void *data)
 static int aml_rtc_read_offset(struct device *dev, long *offset)
 {
 	struct aml_rtc_data *rtc = dev_get_drvdata(dev);
-	u32 reg_val;
+	u32 reg_val = 0;
 	long val = 0;
 	int sign, match_counter, enable;
 
@@ -434,7 +434,7 @@ static int aml_rtc_probe(struct platform_device *pdev)
 {
 	struct aml_rtc_data *rtc;
 	void __iomem *base;
-	struct resource *res;
+	struct resource *res = NULL;
 	u32 rtc_time = 0;
 	int ret;
 
@@ -447,6 +447,9 @@ static int aml_rtc_probe(struct platform_device *pdev)
 		dev_err_probe(&pdev->dev, PTR_ERR(base), "resource ioremap failed\n");
 		return PTR_ERR(base);
 	}
+	if (!res)
+		return -ENODEV;
+
 	aml_rtc_regmap_config.max_register = resource_size(res) - 4;
 	rtc->map = devm_regmap_init_mmio(&pdev->dev, base, &aml_rtc_regmap_config);
 	if (IS_ERR(rtc->map)) {
@@ -594,7 +597,7 @@ static SIMPLE_DEV_PM_OPS(aml_rtc_pm_ops,
 static void aml_rtc_shutdown(struct platform_device *pdev)
 {
 	struct aml_rtc_data *rtc = dev_get_drvdata(&pdev->dev);
-	struct rtc_wkalrm aie_timer;
+	struct rtc_wkalrm aie_timer = {0};
 	u32 rtc_time;
 	u64 alarm_sec = 0;
 	int ret;

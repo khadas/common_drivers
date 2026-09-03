@@ -221,12 +221,11 @@ static int meson_vrtc_probe(struct platform_device *pdev)
 static int meson_vrtc_suspend(struct device *dev)
 {
 	struct meson_vrtc_data *vrtc = dev_get_drvdata(dev);
+	unsigned long local_time;
+	struct timespec64 time = {0};
 
 	dev_dbg(dev, "%s\n", __func__);
 	if (vrtc->alarm_time && vrtc->enabled) {
-		unsigned long local_time;
-		struct timespec64 time;
-
 		ktime_get_raw_ts64(&time);
 		local_time = time.tv_sec;
 		vrtc->alarm_time = vrtc->alarm_time - div64_u64(jiffies - last_jiffies, HZ);

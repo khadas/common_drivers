@@ -93,7 +93,6 @@ struct meson_uart_port {
 	spinlock_t wr_lock; /* protect write */
 	unsigned long baud;
 	struct pinctrl *p;
-	unsigned long for_bt;
 };
 
 static struct meson_uart_port *meson_ports[AML_UART_PORT_MAX];
@@ -481,10 +480,36 @@ static void meson_uart_release_port(struct uart_port *port)
 	}
 }
 
+#ifdef CONFIG_SMP
+static cpumask_t meson_irq_hint_mask;
+
+static inline void meson_uart_set_irq_affinity(struct uart_port *port)
+{
+	int cpu;
+
+	if (port->line == 1) {
+		cpumask_clear(&meson_irq_hint_mask);
+
+		for (cpu = 1; cpu < nr_cpu_ids; cpu++) {
+			if (cpu_online(cpu)) {
+				cpumask_set_cpu(cpu, &meson_irq_hint_mask);
+				irq_set_affinity_hint(port->irq, &meson_irq_hint_mask);
+			}
+		}
+
+		if (cpumask_empty(&meson_irq_hint_mask))
+			irq_set_affinity_hint(port->irq, NULL);
+	}
+}
+#else
+static inline void meson_uart_set_irq_affinity(struct uart_port *port)
+{
+}
+#endif
+
 static int meson_uart_request_port(struct uart_port *port)
 {
 	struct platform_device *pdev = to_platform_device(port->dev);
-	struct meson_uart_port *mup = to_meson_port(port);
 	struct resource *res;
 	int size, ret;
 	u32 val;
@@ -516,14 +541,11 @@ static int meson_uart_request_port(struct uart_port *port)
 	writel_relaxed(readl_relaxed(port->membase + AML_UART_CONTROL) | AML_UART_INV_RTS,
 			port->membase + AML_UART_CONTROL);
 
-	if (mup->for_bt)
-		ret = devm_request_threaded_irq(port->dev, port->irq, NULL,
-						meson_uart_interrupt,
-						IRQF_ONESHOT | IRQF_SHARED,
-						meson_uart_type(port), port);
-	else
-		ret = devm_request_irq(port->dev, port->irq, meson_uart_interrupt,
-				       IRQF_SHARED, port->name, port);
+	ret = devm_request_irq(port->dev, port->irq, meson_uart_interrupt,
+			       IRQF_SHARED, port->name, port);
+
+	meson_uart_set_irq_affinity(port);
+
 	return ret;
 
 }
@@ -838,6 +860,8 @@ static int meson_uart_restore(struct device *dev)
 	if (port->line != 0)
 		uart_resume_port(&meson_uart_driver, port);
 
+	meson_uart_set_irq_affinity(port);
+
 	return 0;
 }
 
@@ -895,10 +919,6 @@ static int meson_uart_probe(struct platform_device *pdev)
 
 	spin_lock_init(&mup->wr_lock);
 	port = &mup->port;
-
-	prop = of_get_property(pdev->dev.of_node, "uart_for_bt", NULL);
-	if (prop)
-		mup->for_bt = of_read_ulong(prop, 1);
 
 	clk = devm_clk_get(&pdev->dev, "clk_gate");
 	if (IS_ERR(clk)) {
@@ -996,6 +1016,8 @@ static int meson_uart_resume(struct platform_device *pdev)
 		val &= ~AML_UART_INV_RTS;
 		writel_relaxed(val, port->membase + AML_UART_CONTROL);
 	}
+
+	meson_uart_set_irq_affinity(port);
 
 	return 0;
 }

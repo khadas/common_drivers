@@ -7690,11 +7690,17 @@ void hdmi_rx_frl_rate_update(u8 port, u8 new_frl_rate)
 		return;
 	for (i = 0; i < EDID_SIZE; i++)
 		pedid[i] = hdmirx_rd_top(edid_addr[port] + i, port);
+	if (!is_valid_edid_data(pedid))
+		return;
 
 	rx[port].edid_size = rx_get_edid_size(pedid);
 	ext_blk_num = rx[port].edid_size / EDID_BLK_SIZE;
 	data_block = rx_get_cea_tag_offset(pedid, HF_VENDOR_DB_TAG);
+	if (data_block.num == 0 || data_block.pos[0] == 0)
+		return;
 	hf_vsdb_start = data_block.pos[0];
+	if (hf_vsdb_start + 7 >= EDID_SIZE)
+		return;
 	frl_byte = pedid[hf_vsdb_start + 7];
 	frl_byte &= 0x0F;
 	if (frl_byte == 0)

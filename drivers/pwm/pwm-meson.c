@@ -315,8 +315,8 @@ static int meson_pwm_calc(struct meson_pwm *meson, struct pwm_device *pwm,
 		channel->lo = cnt;
 	} else {
 		/* Then check is we can have the duty with the same pre_div */
-		duty_cnt = DIV64_U64_ROUND_CLOSEST(fin_freq * (u64)duty,
-				     NSEC_PER_SEC * (pre_div + 1));
+		duty_cnt = DIV64_U64_ROUND_CLOSEST((u64)fin_freq * (u64)duty,
+				     (u64)NSEC_PER_SEC * (u64)(pre_div + 1));
 		if (duty_cnt > 0xffff) {
 			dev_err(&meson->chip->dev, "unable to get duty cycle\n");
 			return -EINVAL;

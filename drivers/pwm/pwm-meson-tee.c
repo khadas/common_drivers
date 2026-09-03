@@ -150,8 +150,8 @@ static int meson_pwm_tee_calc(struct meson_pwm_tee *meson, struct pwm_device *pw
 		channel->hi = 0;
 		channel->lo = cnt;
 	} else {
-		duty_cnt = DIV64_U64_ROUND_CLOSEST(fin_freq * duty,
-			NSEC_PER_SEC * (channel->pre_div + 1));
+		duty_cnt = DIV64_U64_ROUND_CLOSEST((u64)fin_freq * (u64)duty,
+			(u64)NSEC_PER_SEC * (u64)(channel->pre_div + 1));
 
 		dev_dbg(&meson->chip->dev, "duty=%llu duty_cnt=%u\n", duty, duty_cnt);
 		if (duty_cnt == 0)

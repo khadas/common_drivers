@@ -199,11 +199,6 @@ struct dptx_audio_config {
 	u32 sample_rate;
 	/* number of audio channels requested */
 	u32 number_of_channels;
-	/* selected clock mode */
-	u32 clock_mode;
-	u32 maud;
-	u32 naud;
-	u32 ats_interval;
 	enum meson_audio_type type;
 	enum dptx_audio_interface audio_interface;
 	/* AES/IEC958 channel status bits */

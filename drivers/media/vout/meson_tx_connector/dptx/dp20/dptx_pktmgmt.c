@@ -35,8 +35,8 @@ void sdp_info_buffer_write(struct dptx_hw_common *hw_comm, u8 vc_id, u8 sel, u8 
 	/* buf selection */
 	dptx20_reg_write(hw_comm, CORE_LEVEL, reg, sel);
 	reg = dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_DATA_PACKET_ID);
-	/* vc_id assign to packet id */
-	dptx20_reg_write(hw_comm, CORE_LEVEL, reg, vc_id);
+	/* fixed value as 0 */
+	dptx20_reg_write(hw_comm, CORE_LEVEL, reg, 0x0);
 
 	if (!data) {
 		if (sel < DP_REG_BIT_WIDTH) {

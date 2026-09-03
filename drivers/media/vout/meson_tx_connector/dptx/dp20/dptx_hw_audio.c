@@ -164,28 +164,31 @@ static void dptx_set_sdp_window(struct dptx_hw_common *hw_comm)
 	DPTX_DEBUG("%s[%d]hblank=%d\n", __func__, __LINE__, hblank);
 }
 
-/* config the M/Naud */
 static void dptx_audio_set_timing(struct dptx_hw_common *hw_comm)
 {
 	u8 vc_id;
 	struct dptx_audio_config *aud_conf;
-	u32 ats_interval;
-	u8 clk_mode;
 
 	aud_conf = hw_comm->aud_conf;
 	vc_id = aud_conf->vc_id;
-	ats_interval = aud_conf->ats_interval;
-	clk_mode = aud_conf->clock_mode;
 
-	/* one audio time-stamp every sample */
+	/* one Audio Time-stamp every video frame */
 	dptx20_reg_write(hw_comm, CORE_LEVEL,
-		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_TIMESTAMP_INTERVAL), ats_interval);
-	dptx20_reg_write(hw_comm, CORE_LEVEL,
-		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_MAUD), aud_conf->maud);
-	dptx20_reg_write(hw_comm, CORE_LEVEL,
-		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_NAUD), aud_conf->naud);
-	dptx20_reg_write(hw_comm, CORE_LEVEL,
-		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_AUDIO_CLOCK_MODE), clk_mode);
+		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_TIMESTAMP_INTERVAL), 0);
+	/* atuo mode, need't config m/n */
+	dptx20_set_reg_bits(hw_comm, CORE_LEVEL,
+			dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_AUDIO_CLOCK_MODE), 0x0, 0, 1);
+	if (aud_conf->audio_interface == DP_AUDIO_IF_SPDIF) {
+		dptx20_set_reg_bits(hw_comm, CORE_LEVEL,
+			dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_AUDIO_CLOCK_MODE), 0x1, 20, 1);
+		dptx20_set_reg_bits(hw_comm, CORE_LEVEL,
+			dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_AUDIO_CLOCK_MODE), 0x80, 8, 8);
+	} else {
+		dptx20_set_reg_bits(hw_comm, CORE_LEVEL,
+			dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_AUDIO_CLOCK_MODE), 0x0, 20, 1);
+		dptx20_set_reg_bits(hw_comm, CORE_LEVEL,
+			dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_AUDIO_CLOCK_MODE), 0x0, 8, 8);
+	}
 }
 
 static void dptx_audio_setup(struct dptx_hw_common *hw_comm)
@@ -242,6 +245,9 @@ static void dptx_audio_setup(struct dptx_hw_common *hw_comm)
 			dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_CS_COPYRIGHT), data);
 	}
 	dptx_audio_set_timing(hw_comm);
+	/* default enable audio, and mask for Valid bit */
+	dptx20_reg_write(hw_comm, CORE_LEVEL,
+			dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_AUDIO_ENABLE), 0x7f1);
 }
 
 /*
@@ -279,21 +285,6 @@ void dptx_audio_mute(struct dptx_hw_common *hw_comm, bool flag)
 	}
 	DPTX_INFO("audio: state %s\n", flag == 0 ? "AUDIO_MUTE" : "AUDIO_UNMUTE");
 	mutex_unlock(&hw_comm->aud_mutex);
-}
-
-void dptx_audio_hw_init(struct dptx_hw_common *hw_comm)
-{
-	u8 vc_id;
-
-	if (!hw_comm || !hw_comm->aud_conf) {
-		DPTX_ERROR("audio: hw init fail!!!\n");
-		return;
-	}
-
-	vc_id = hw_comm->aud_conf->vc_id;
-	/* default enable audio */
-	dptx20_reg_write(hw_comm, CORE_LEVEL,
-			dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_AUDIO_ENABLE), 0x7f9);
 }
 
 void dptx_audio_set_mode(struct dptx_hw_common *hw_comm)

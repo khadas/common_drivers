@@ -364,6 +364,7 @@ static const struct pinmux_ops aml_pmx_ops = {
 	.get_function_name	= aml_pmx_get_fname,
 	.get_function_groups	= aml_pmx_get_groups,
 	.gpio_request_enable	= aml_pmx_request_gpio,
+	.strict			= true,
 };
 
 static int aml_calc_reg_and_bit(struct pinctrl_gpio_range *range,

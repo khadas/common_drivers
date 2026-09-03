@@ -558,7 +558,7 @@ struct dpss_buf_sml_s {		//c_cfg_sml_s
 	unsigned int size_frc_pix_logo;
 	unsigned int size_frc_vp_mc_mv;
 	unsigned int size_frc_vp_mc_logo;
-	unsigned int size_frc_mer0;
+	unsigned int size_frc_mero;
 
 	//unsigned int cvs_w_nr;
 	unsigned int cvs_w_mtn;
@@ -601,6 +601,20 @@ struct dpss_buf_sml_s {		//c_cfg_sml_s
 	unsigned int size_ts_frc_vp_mc_mv;
 	unsigned int size_ts_frc_vp_mc_logo;
 	unsigned int size_ts_frc_mero;
+
+	unsigned int addr_frc_inp_mbuf0;
+	unsigned int addr_frc_inp_mbuf1;
+	unsigned int addr_frc_me_mbuf;
+	unsigned int addr_frc_me_nc_uni_mv;
+	unsigned int addr_frc_me_cn_uni_mv;
+	unsigned int addr_frc_me_pc_phs_mv;
+	unsigned int addr_frc_logo_iir;
+	unsigned int addr_frc_logo_ssc;
+	unsigned int addr_frc_blk_logo;
+	unsigned int addr_frc_pix_logo;
+	unsigned int addr_frc_vp_mc_mv;
+	unsigned int addr_frc_vp_mc_logo;
+	unsigned int addr_frc_mero;
 
 	unsigned int size_t_nr_s;	//mix mv mtn blk_info dmsq
 	unsigned int size_t_nr_frc_s;

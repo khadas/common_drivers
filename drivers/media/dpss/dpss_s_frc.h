@@ -25,6 +25,15 @@
 #define DPSS_V_MIRROR   2
 #define DPSS_HV_MIRROR  3 /* HV_MIRROR = H_MIRROR | V_MIRROR */
 
+#define FRC_BUF_ME_MIX    3
+#define FRC_BUF_NC_MV     3
+#define FRC_BUF_CN_MV     2
+#define FRC_BUF_PC_MV     1
+#define FRC_BUF_LOGO      2
+#define FRC_BUF_VP_MC     8
+#define FRC_BUF_IPLOGO    8
+#define FRC_BUF_MERO      8
+
 // #define DPSS_FRC_FW_VER			"20250816 dpss_frc_driver update release"
 // #define DPSS_FRC_KERDRV_VER		1000
 void dpss_h_update_frc(struct vframe_s *vfm);

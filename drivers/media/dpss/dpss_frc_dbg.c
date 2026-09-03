@@ -1916,10 +1916,120 @@ ssize_t dpss_frc_debug_store(const struct class *class, const struct class_attri
 	return count;
 }
 
+ssize_t dpss_frc_debug_buf_if_help(char *buf)
+{
+	struct dpss_dd_s *dd;
+	ssize_t len = 0;
+	u32 frc_alloc_size = 0;
+
+	dd = dpss_get_dd();
+	if (!dd) {
+		len += sprintf(buf + len, "Error: DPSS device data not available\n");
+		return len;
+	}
+	/* small buffers */
+	len += sprintf(buf + len, "--- small buffers ---\n");
+	len += sprintf(buf + len, "  %-24s: %10u bytes (%5u KB)\n",
+			"total size", dd->hd_sml_info.size_t_nr_frc_s,
+			dd->hd_sml_info.size_t_nr_frc_s / 1024);
+	len += sprintf(buf + len, "  %-24s: %10u bytes (%5u KB)\n\n",
+			"frc size", dd->uhd_sml_info.size_t_frc,
+			dd->uhd_sml_info.size_t_frc / 1024);
+
+	len += sprintf(buf + len, "frc_inp_mbuf0\t: %8u [%6u x 1] addr:%#x\n",
+			dd->uhd_sml_info.size_ts_frc_inp_mbuf0,
+			dd->uhd_sml_info.size_frc_inp_mbuf0,
+			dd->uhd_sml_info.addr_frc_inp_mbuf0);
+	len += sprintf(buf + len, "frc_inp_mbuf1\t: %8u [%6u x 1] addr:%#x\n",
+			dd->uhd_sml_info.size_ts_frc_inp_mbuf1,
+			dd->uhd_sml_info.size_frc_inp_mbuf1,
+			dd->uhd_sml_info.addr_frc_inp_mbuf1);
+	len += sprintf(buf + len, "frc_me_mbuf\t: %8u [%6u x %d] addr:%#x\n",
+			dd->uhd_sml_info.size_ts_frc_me_mbuf,
+			dd->uhd_sml_info.size_frc_me_mbuf,
+			FRC_BUF_ME_MIX,
+			dd->uhd_sml_info.addr_frc_me_mbuf);
+	len += sprintf(buf + len, "me_nc_uni_mv\t: %8u [%6u x %d] addr:%#x\n",
+			dd->uhd_sml_info.size_ts_frc_me_nc_uni_mv,
+			dd->uhd_sml_info.size_frc_me_nc_uni_mv,
+			FRC_BUF_NC_MV,
+			dd->uhd_sml_info.addr_frc_me_nc_uni_mv);
+	len += sprintf(buf + len, "me_cn_uni_mv\t: %8u [%6u x %d] addr:%#x\n",
+			dd->uhd_sml_info.size_ts_frc_me_cn_uni_mv,
+			dd->uhd_sml_info.size_frc_me_cn_uni_mv,
+			FRC_BUF_CN_MV,
+			dd->uhd_sml_info.addr_frc_me_cn_uni_mv);
+	len += sprintf(buf + len, "me_pc_phs_mv\t: %8u [%6u x %d] addr:%#x\n",
+			dd->uhd_sml_info.size_ts_frc_me_pc_phs_mv,
+			dd->uhd_sml_info.size_frc_me_pc_phs_mv,
+			FRC_BUF_PC_MV,
+			dd->uhd_sml_info.addr_frc_me_pc_phs_mv);
+	len += sprintf(buf + len, "frc_logo_iir\t: %8u [%6u x %d] addr:%#x\n",
+			dd->uhd_sml_info.size_ts_frc_logo_iir,
+			dd->uhd_sml_info.size_frc_logo_iir,
+			FRC_BUF_LOGO,
+			dd->uhd_sml_info.addr_frc_logo_iir);
+	len += sprintf(buf + len, "frc_logo_ssc\t: %8u [%6u x %d] addr:%#x\n",
+			dd->uhd_sml_info.size_ts_frc_logo_ssc,
+			dd->uhd_sml_info.size_frc_logo_ssc,
+			FRC_BUF_LOGO,
+			dd->uhd_sml_info.addr_frc_logo_ssc);
+	len += sprintf(buf + len, "frc_blk_logo\t: %8u [%6u x %d] addr:%#x\n",
+			dd->uhd_sml_info.size_ts_frc_blk_logo,
+			dd->uhd_sml_info.size_frc_blk_logo,
+			FRC_BUF_IPLOGO,
+			dd->uhd_sml_info.addr_frc_blk_logo);
+	len += sprintf(buf + len, "frc_pix_logo\t: %8u [%6u x %d] addr:%#x\n",
+			dd->uhd_sml_info.size_ts_frc_pix_logo,
+			dd->uhd_sml_info.size_frc_pix_logo,
+			FRC_BUF_IPLOGO,
+			dd->uhd_sml_info.addr_frc_pix_logo);
+	len += sprintf(buf + len, "frc_vp_mc_mv\t: %8u [%6u x %d] addr:%#x\n",
+			dd->uhd_sml_info.size_ts_frc_vp_mc_mv,
+			dd->uhd_sml_info.size_frc_vp_mc_mv,
+			FRC_BUF_VP_MC,
+			dd->uhd_sml_info.addr_frc_vp_mc_mv);
+	len += sprintf(buf + len, "frc_vp_mc_logo\t: %8u [%u x %d] addr:%#x\n",
+			dd->uhd_sml_info.size_ts_frc_vp_mc_logo,
+			dd->uhd_sml_info.size_frc_vp_mc_logo,
+			FRC_BUF_VP_MC,
+			dd->uhd_sml_info.addr_frc_vp_mc_logo);
+	len += sprintf(buf + len, "frc_mero\t: %8u [%u x %d] addr:%#x\n",
+			dd->uhd_sml_info.size_ts_frc_mero,
+			dd->uhd_sml_info.size_frc_mero,
+			FRC_BUF_MERO,
+			dd->uhd_sml_info.addr_frc_mero);
+	frc_alloc_size = dd->uhd_sml_info.addr_frc_mero +
+				dd->uhd_sml_info.size_ts_frc_mero;
+	frc_alloc_size -= dd->uhd_sml_info.addr_frc_inp_mbuf0;
+
+	len += sprintf(buf + len, "frc_alloc_mem\t: %8u [%5u MB]\n",
+			frc_alloc_size, frc_alloc_size / (1024 * 1024));
+
+	unsigned int hd_total = dd->hd_sml_info.size_t_nr_frc_s +
+				dd->hd_nr_info.size_total +
+				dd->hd_lc_info.size_total +
+				dd->hd_afbc_info.body_buffer_size +
+				dd->hd_afrc_info.size_body;
+	unsigned int uhd_total = dd->uhd_sml_info.size_t_nr_frc_s +
+				 dd->fd_nr_info.size_total +
+				 dd->fd_afbc_info.body_buffer_size +
+				 dd->fd_afrc_info.size_body;
+
+	len += sprintf(buf + len, "  %-24s: %10u bytes (%5u KB / %3u MB)\n",
+			"FHD Total", hd_total, hd_total / 1024,
+			hd_total / (1024 * 1024));
+	len += sprintf(buf + len, "  %-24s: %10u bytes (%5u KB / %3u MB)\n",
+			"UHD Total", uhd_total, uhd_total / 1024,
+			uhd_total / (1024 * 1024));
+
+	return len;
+}
+
 ssize_t dpss_frc_buf_show(const struct class *class, const struct class_attribute *attr,
 			  char *buf)
 {
-	return 0;
+	return dpss_frc_debug_buf_if_help(buf);
 }
 
 ssize_t dpss_frc_buf_store(const struct class *class, const struct class_attribute *attr,

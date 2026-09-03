@@ -932,7 +932,7 @@ void _prm_top_init_buffer(struct PRM_DPSS_TOP *prm_top,
 		prm_top->src0_pix_logo_step = sml_info->size_frc_pix_logo >> 4;
 		prm_top->src0_vp_mc_mv_step = sml_info->size_frc_vp_mc_mv >> 4;
 		prm_top->src0_vp_mc_logo_step = sml_info->size_frc_vp_mc_logo >> 4;
-		prm_top->src0_frc_mero_step = sml_info->size_frc_mer0 >> 4;
+		prm_top->src0_frc_mero_step = sml_info->size_frc_mero >> 4;
 	} else if (src == 1) {
 		//post buffer:
 		addr_t1 = &prm_top->src1_nro_fbuf_yaddr[0];

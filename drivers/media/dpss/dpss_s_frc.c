@@ -1165,7 +1165,6 @@ void _prm_top_init_frc(struct dpss_ch_s *pch, struct PRM_DPSS_TOP *prm_top,
 	prm_top->comp_setting.afrc_target_byte_c = 24; //dpss_afrc;	//target byte
 	prm_top->comp_setting.vfcd_rev_mode       = frc_top->frc_rev_mode;//rev mode
 	prm_top->comp_setting.vfcd_h_skip = 0;	//skip
-	prm_top->comp_setting.vfcd_h_skip = 0;	//skip
 	prm_top->comp_setting.fmt444_comb = 0;	//comb 8bit 444
 	prm_top->comp_setting.dpe_vfce_num = 0;	//vfce start num
 	prm_top->comp_setting.dpe_vfcd_num = 1;	//vfcd start num
@@ -1338,20 +1337,15 @@ void init_frc_pre(struct dpss_sub_vf_s *vfs, struct dpss_ch_s *pch)
 	struct PRM_DPSS_DPE *prm_dpe = &pch->c.prm_dpe;
 	struct frc_debug_s *dbg_st;
 
-	if (!pchip_st)
+	pfw_data = (struct dpss_frc_fw_data_s *)dpss_get_fw_data();
+	if (!pchip_st || !pfw_data) {
+		DBG_ERR("frc_pre_init: frc_fw/chip is null\n");
 		return;
+	}
 	state_st = &pchip_st->state_st;
 	dbg_st =  &pchip_st->dbg_st;
-	pfw_data = (struct dpss_frc_fw_data_s *)dpss_get_fw_data();
-	if (!pfw_data) {
-		DBG_ERR("%s: frc_fw is null\n", __func__);
-		return;
-	}
 	frc_top = &pfw_data->frc_top_type;
-	if (!frc_top) {
-		DBG_ERR("%s: frc_top is null\n", __func__);
-		return;
-	}
+
 	if (pps_out_w && pps_out_h) {
 		frc_top->hsize = pch->c.prm_top.is_pps ? pps_out_w : prm_top->frm_hsize;
 		frc_top->vsize = pch->c.prm_top.is_pps ? pps_out_h : prm_top->frm_vsize;
@@ -1362,7 +1356,7 @@ void init_frc_pre(struct dpss_sub_vf_s *vfs, struct dpss_ch_s *pch)
 			prm_dpe->dpe_nr_size.pps_vsize : prm_top->frm_vsize;
 	}
 	frc_top->auto_align_en = 0;
-	dbg_i0("%s:is_pps ch=%d,=%d,=%d\n", __func__,
+	dbg_i0("frc_pre_init::is_pps ch=%d,=%d,=%d\n",
 		pch->c.ch, pch->c.prm_top.is_pps, pch->c.prm_top.is_di2pps);
 
 	frc_top->motion_ctrl = prm_top->amdv_2_frc_frm;
@@ -1438,7 +1432,7 @@ void init_frc_pre(struct dpss_sub_vf_s *vfs, struct dpss_ch_s *pch)
 
 	if (state_st->force_n2m == 1) {
 		frc_top->in_out_ratio = state_st->n2m_status.frc_ratio;
-		dbg_f1("%s: force_n2m : %d\n", __func__,
+		dbg_f1("frc_pre_init: force_n2m = %d\n",
 			frc_top->in_out_ratio);
 	}
 	if (state_st->unformat_bypass) {
@@ -1462,7 +1456,7 @@ void init_frc_post(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs)
 	u32 reg_val;
 
 	if (!pchip_st) {
-		DBG_ERR("%s: pchip_st is null\n", __func__);
+		DBG_ERR("frc_post init: pchip_st is null\n");
 		return;
 	}
 	state_st = &pchip_st->state_st;
@@ -1554,7 +1548,7 @@ void init_frc_post(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs)
 
 	if (pchip_st && pchip_st->state_st.demo_win_en)
 		dpss_frc_demo_win(1, 0); // update mc demo size
-	dbg_h2("%s ok\n", __func__);
+	dbg_h2("frc_post init done\n");
 }
 
 void frc_prm_top_init_vfm(struct dpss_ch_s *pch,
@@ -1567,7 +1561,7 @@ void frc_prm_top_init_vfm(struct dpss_ch_s *pch,
 
 	pfw_data = (struct dpss_frc_fw_data_s *)dpss_get_fw_data();
 	if (!prm_top || !vfms || !pfw_data) {
-		DBG_ERR("%s is_ex_di:%d\n", __func__, is_ex_di);
+		DBG_ERR("frc_top_init_vfm: is_ex_di:%d\n", is_ex_di);
 		return;
 	}
 
@@ -1668,61 +1662,59 @@ void frc_prm_top_init_vfm(struct dpss_ch_s *pch,
 		// test game mode
 		prm_top->game_mode_n2m = frc_top->game_mode & 0x1;
 		prm_top->game_mode_film = (frc_top->game_mode >> 1) & 0x1;
-		dbg_i2("game_mode_n2m = %d game_mode_film = %d\n",
-			prm_top->game_mode_n2m, prm_top->game_mode_film);
-		// test soft contrl case
-		prm_top->sw_buf_rls_en = 0;
-		prm_top->sw_tbc_ctrl_en = 0;
-		// prm_top->inp_done_int = 1;
-		prm_top->me_mc_link_en = 0;
+		dbg_i2("frc_init_vfm: game_mode_n2m = %d game_mode_film = %d\n",
+				prm_top->game_mode_n2m, prm_top->game_mode_film);
+			// test soft contrl case
+			prm_top->sw_buf_rls_en = 0;
+			prm_top->sw_tbc_ctrl_en = 0;
+			// prm_top->inp_done_int = 1;
+			prm_top->me_mc_link_en = 0;
 
-		if (prm_top->game_mode_n2m | prm_top->game_mode_film) {
-			prm_top->dpe_game_mode = 1;
-			prm_top->inp_done_int = 0;
-		} else {
-			prm_top->dpe_game_mode = 0;
-			prm_top->inp_done_int = 1;
-		}
-		fnr_dpe_obuf_rls_ini = 0;
-		if (prm_top->frc_fbuf_only == 1) {
-			prm_top->dae_dsx_scale = 1;
-			prm_top->dae_dsx_scale = 1;
-		}
-		if (prm_top->mc_skip_mode == 3) { // h/2, v/2
-			prm_top->dpe_mc_size.frm_hsize = prm_top->frm_hsize >> 1;
-			prm_top->dpe_mc_size.frm_vsize = prm_top->frm_vsize >> 1;
-		} else if (prm_top->mc_skip_mode == 1) { // h, v/2
-			prm_top->dpe_mc_size.frm_hsize = prm_top->frm_hsize;
-			prm_top->dpe_mc_size.frm_vsize = prm_top->frm_vsize >> 1;
-		} else if (prm_top->mc_skip_mode == 2) { // h/2, v
-			prm_top->dpe_mc_size.frm_hsize = prm_top->frm_hsize >> 1;
-			prm_top->dpe_mc_size.frm_vsize = prm_top->frm_vsize;
-		}
-		dbg_i2("mc_skip_mode:%d, mc_frm(%d,%d)\n", prm_top->mc_skip_mode,
-			prm_top->dpe_mc_size.frm_hsize, prm_top->dpe_mc_size.frm_vsize);
-	} else if (pch->c.case_id == TST_CASE_IDX_0102) {
-		// cfg_dpss_dae_me_rand_seed(0, 0, 0, 0);	// ME SEED
-		// prm_top->frc_ratio = DPSS_FRC_RATIO_1_1; //DPSS_FRC_RATIO_1_2;
-		prm_top->fnr_sw_mode = 0;
-		prm_top->cfg_seed = 0;
-		prm_top->frc_en = true;
-		if (prm_top->frc_ds_scale_en == 1) {
-			prm_top->dpe_mc_size.frm_hsize =
-			    prm_top->frm_hsize >> prm_top->dae_dsx_scale;
-			prm_top->dpe_mc_size.frm_vsize =
-			    prm_top->frm_vsize >> prm_top->dae_dsy_scale;
-			prm_top->dpe_mc_size.src_hsize =
-			    prm_top->frm_hsize >> prm_top->dae_dsx_scale;
-			prm_top->dpe_mc_size.src_vsize =
-			    prm_top->frm_vsize >> prm_top->dae_dsy_scale;
-		}
-		//w_reg_bit(VPU_AXIRD_PATH_CTRL,0,0,3);
-
-		// test game mode
-		prm_top->game_mode_n2m = frc_top->game_mode & 0x1;
-		prm_top->game_mode_film = (frc_top->game_mode >> 1) & 0x1;
-		dbg_i2("game_mode_n2m = %d game_mode_film = %d\n",
-			prm_top->game_mode_n2m, prm_top->game_mode_film);
+			if (prm_top->game_mode_n2m | prm_top->game_mode_film) {
+				prm_top->dpe_game_mode = 1;
+				prm_top->inp_done_int = 0;
+			} else {
+				prm_top->dpe_game_mode = 0;
+				prm_top->inp_done_int = 1;
+			}
+			fnr_dpe_obuf_rls_ini = 0;
+			if (prm_top->frc_fbuf_only == 1) {
+				prm_top->dae_dsx_scale = 1;
+				prm_top->dae_dsx_scale = 1;
+			}
+			if (prm_top->mc_skip_mode == 3) { // h/2, v/2
+				prm_top->dpe_mc_size.frm_hsize = prm_top->frm_hsize >> 1;
+				prm_top->dpe_mc_size.frm_vsize = prm_top->frm_vsize >> 1;
+			} else if (prm_top->mc_skip_mode == 1) { // h, v/2
+				prm_top->dpe_mc_size.frm_hsize = prm_top->frm_hsize;
+				prm_top->dpe_mc_size.frm_vsize = prm_top->frm_vsize >> 1;
+			} else if (prm_top->mc_skip_mode == 2) { // h/2, v
+				prm_top->dpe_mc_size.frm_hsize = prm_top->frm_hsize >> 1;
+				prm_top->dpe_mc_size.frm_vsize = prm_top->frm_vsize;
+			}
+			dbg_i2("mc_skip_mode:%d, mc_frm(%d,%d)\n", prm_top->mc_skip_mode,
+				prm_top->dpe_mc_size.frm_hsize, prm_top->dpe_mc_size.frm_vsize);
+		} else if (pch->c.case_id == TST_CASE_IDX_0102) {
+			// frc only case is not run this flow
+			prm_top->fnr_sw_mode = 0;
+			prm_top->cfg_seed = 0;
+			prm_top->frc_en = true;
+			if (prm_top->frc_ds_scale_en == 1) {
+				prm_top->dpe_mc_size.frm_hsize =
+				    prm_top->frm_hsize >> prm_top->dae_dsx_scale;
+				prm_top->dpe_mc_size.frm_vsize =
+				    prm_top->frm_vsize >> prm_top->dae_dsy_scale;
+				prm_top->dpe_mc_size.src_hsize =
+				    prm_top->frm_hsize >> prm_top->dae_dsx_scale;
+				prm_top->dpe_mc_size.src_vsize =
+				    prm_top->frm_vsize >> prm_top->dae_dsy_scale;
+			}
+			//w_reg_bit(VPU_AXIRD_PATH_CTRL,0,0,3);
+			// test game mode
+			prm_top->game_mode_n2m = frc_top->game_mode & 0x1;
+			prm_top->game_mode_film = (frc_top->game_mode >> 1) & 0x1;
+			dbg_i2("frc_init_vfm: game_mode_n2m = %d game_mode_film = %d\n",
+				prm_top->game_mode_n2m, prm_top->game_mode_film);
 		// test soft contrl case
 		prm_top->sw_buf_rls_en = 0;
 		prm_top->sw_tbc_ctrl_en = 0;
@@ -4736,6 +4728,8 @@ void dpss_frc_mtx_cfg(enum frc_mc_mtx_csc_e mtx_csc)
 		en = mc_csc_s->enable;
 		break;
 	default:
+		pr_frc(1, "invalid CSC mode: %d, using defaults\n",
+				mtx_csc);
 		coef00_01 = 0x0;
 		coef02_10 = 0x0;
 		coef11_12 = 0x0;
@@ -5069,7 +5063,7 @@ int dpss_frc_get_video_latency_new(u32 input_fps, u32 output_fps)
 
 	pchip_st = dpss_get_frc_st();
 	if (!pchip_st) {
-		dbg_f2("get_frc_latency_new：pchip_st is null\n");
+		dbg_f2("get_frc_latency_new: pchip_st is null\n");
 		return -1;
 	}
 	pfw_data = (struct dpss_frc_fw_data_s *)dpss_get_fw_data();

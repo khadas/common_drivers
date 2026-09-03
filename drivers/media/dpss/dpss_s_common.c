@@ -3619,11 +3619,8 @@ void dpss_buf_s_count_hd(bool hd, struct dpss_buf_sml_s *sml_i, struct dpss_ch_s
 	// frc size -----------------------------------------------------------
 	m_size = (logo_h_size * 8 + 511) / 512 * 512 / 8 * 540; // 8000;//8 bit @dongfei
 	sml_i->size_frc_inp_mbuf0 = roundup(m_size, canvas_align_width);
-//      dbg_m1("\tsize_frc_inp_mbuf0:0x%x, 0x%x\n", m_size, sml_i->size_frc_inp_mbuf0);
-//
-//      m_size = (me_h_size *16 + 511)/8 * me_v_size; // 8000;
+
 	sml_i->size_frc_inp_mbuf1 = roundup(m_size, canvas_align_width);
-//      dbg_m1("\tsize_frc_inp_mbuf1:0x%x, 0x%x\n", m_size, sml_i->size_frc_inp_mbuf1);
 
 	m_size = (logo_h_size * 8 + 511) / 8 * logo_v_size;//;8000
 	sml_i->size_frc_me_mbuf = roundup(m_size, canvas_align_width);
@@ -3662,8 +3659,8 @@ void dpss_buf_s_count_hd(bool hd, struct dpss_buf_sml_s *sml_i, struct dpss_ch_s
 	sml_i->size_frc_vp_mc_logo = roundup(m_size, canvas_align_width);
 
 	m_size = 0x10000;	// 0x100
-	sml_i->size_frc_mer0 = roundup(m_size, canvas_align_width);
-	dbg_m1("\tsize_frc_mer0:0x%x, 0x%x\n", m_size, sml_i->size_frc_mer0);
+	sml_i->size_frc_mero = roundup(m_size, canvas_align_width);
+	dbg_m1("\tsize_frc_mero:0x%x, 0x%x\n", m_size, sml_i->size_frc_mero);
 	// frc size -----------------------------------------------------------
 	//------------------------DPSS_SML_NUB  (8)
 
@@ -3715,69 +3712,71 @@ void dpss_buf_s_count_hd(bool hd, struct dpss_buf_sml_s *sml_i, struct dpss_ch_s
 		    PAGE_SIZE);
 #endif
 	sml_i->size_ts_frc_inp_mbuf0 =
-	    roundup(sml_i->size_frc_inp_mbuf0, PAGE_SIZE);
+		roundup(sml_i->size_frc_inp_mbuf0, PAGE_SIZE);
 	sml_i->size_ts_frc_inp_mbuf1 =
-	    roundup(sml_i->size_frc_inp_mbuf1, PAGE_SIZE);
-	//sml_i->size_ts_frc_me_mbuf =
-	//    roundup(sml_i->size_frc_me_mbuf * DPSS_SML_NUB, PAGE_SIZE);
+		roundup(sml_i->size_frc_inp_mbuf1, PAGE_SIZE);
+	//dae_wrpt_full_num = 3 // DPSS_REG_DAE_WRPT_FULL_NUM_0x80c6
 	sml_i->size_ts_frc_me_mbuf =
-	    roundup(sml_i->size_frc_me_mbuf * 3, PAGE_SIZE);
+		roundup(sml_i->size_frc_me_mbuf * FRC_BUF_ME_MIX, PAGE_SIZE);
 	sml_i->size_ts_frc_me_nc_uni_mv =
-	    roundup(sml_i->size_frc_me_nc_uni_mv * 3, PAGE_SIZE); // 4
+		roundup(sml_i->size_frc_me_nc_uni_mv * FRC_BUF_NC_MV, PAGE_SIZE); // 4
 	sml_i->size_ts_frc_me_cn_uni_mv =
-	    roundup(sml_i->size_frc_me_cn_uni_mv * 2, PAGE_SIZE); // 4
+		roundup(sml_i->size_frc_me_cn_uni_mv * FRC_BUF_CN_MV, PAGE_SIZE); // 4
 	sml_i->size_ts_frc_me_pc_phs_mv =
-	    roundup(sml_i->size_frc_me_pc_phs_mv * 1, PAGE_SIZE); // 4
+		roundup(sml_i->size_frc_me_pc_phs_mv * FRC_BUF_PC_MV, PAGE_SIZE); // 4
 	sml_i->size_ts_frc_logo_iir =
-	    roundup(sml_i->size_frc_logo_iir * 2, PAGE_SIZE);
+		roundup(sml_i->size_frc_logo_iir * FRC_BUF_LOGO, PAGE_SIZE);
 	sml_i->size_ts_frc_logo_ssc =
-	    roundup(sml_i->size_frc_logo_ssc * 2, PAGE_SIZE);
+		roundup(sml_i->size_frc_logo_ssc * FRC_BUF_LOGO, PAGE_SIZE);
 	sml_i->size_ts_frc_blk_logo =
-	    roundup(sml_i->size_frc_blk_logo * 8, PAGE_SIZE);  // DPSS_SML_NUB
+		roundup(sml_i->size_frc_blk_logo * FRC_BUF_IPLOGO, PAGE_SIZE);
 	sml_i->size_ts_frc_pix_logo =
-	    roundup(sml_i->size_frc_pix_logo * 8, PAGE_SIZE);
+		roundup(sml_i->size_frc_pix_logo * FRC_BUF_IPLOGO, PAGE_SIZE);
 	sml_i->size_ts_frc_vp_mc_mv =
-	    roundup(sml_i->size_frc_vp_mc_mv * 8, PAGE_SIZE);
+		roundup(sml_i->size_frc_vp_mc_mv * FRC_BUF_VP_MC, PAGE_SIZE);
 	sml_i->size_ts_frc_vp_mc_logo =
-	    roundup(sml_i->size_frc_vp_mc_logo * 8, PAGE_SIZE);
+		roundup(sml_i->size_frc_vp_mc_logo * FRC_BUF_VP_MC, PAGE_SIZE);
 	sml_i->size_ts_frc_mero =
-	    roundup(sml_i->size_frc_mer0 * 8, PAGE_SIZE);
+		roundup(sml_i->size_frc_mero * FRC_BUF_MERO, PAGE_SIZE);
 
-	dbg_m1("\tsize_ts_frc_me_mbuf:0x%8x\n", sml_i->size_ts_frc_me_mbuf);
-	dbg_m1("\tsize_ts_frc_me_nc_uni_mv:0x%8x\n",
-	       sml_i->size_ts_frc_me_nc_uni_mv);
-	dbg_m1("\tsize_ts_frc_me_cn_uni_mv:0x%8x\n",
-	       sml_i->size_ts_frc_me_cn_uni_mv);
-	dbg_m1("\tsize_ts_frc_me_pc_phs_mv:0x%8x\n",
-	       sml_i->size_ts_frc_me_pc_phs_mv);
-	dbg_m1("\tsize_ts_frc_logo_iir:0x%8x\n", sml_i->size_ts_frc_logo_iir);
-	dbg_m1("\tsize_ts_frc_logo_ssc:0x%8x\n", sml_i->size_ts_frc_logo_ssc);
-	dbg_m1("\tsize_ts_frc_blk_logo:0x%8x\n", sml_i->size_ts_frc_blk_logo);
-	dbg_m1("\tsize_ts_frc_pix_logo:0x%8x\n", sml_i->size_ts_frc_pix_logo);
-	dbg_m1("\tsize_ts_frc_vp_mc_mv:0x%8x\n", sml_i->size_ts_frc_vp_mc_mv);
-	dbg_m1("\tsize_ts_frc_vp_mc_logo:0x%8x\n",
-	       sml_i->size_ts_frc_vp_mc_logo);
-	dbg_m1("\tsize_ts_frc_mero:0x%8x\n", sml_i->size_ts_frc_mero);
+	dbg_m1("\tsize_ts_frc_inp_mbuf0:%#8x\n", sml_i->size_ts_frc_inp_mbuf0);
+	dbg_m1("\tsize_ts_frc_inp_mbuf1:%#8x\n", sml_i->size_ts_frc_inp_mbuf1);
+	dbg_m1("\tsize_ts_frc_me_mbuf:%#8x\n", sml_i->size_ts_frc_me_mbuf);
+	dbg_m1("\tsize_ts_frc_me_nc_uni_mv:%#8x\n",
+			sml_i->size_ts_frc_me_nc_uni_mv);
+	dbg_m1("\tsize_ts_frc_me_cn_uni_mv:%#8x\n",
+			sml_i->size_ts_frc_me_cn_uni_mv);
+	dbg_m1("\tsize_ts_frc_me_pc_phs_mv:%#8x\n",
+			sml_i->size_ts_frc_me_pc_phs_mv);
+	dbg_m1("\tsize_ts_frc_logo_iir:%#8x\n", sml_i->size_ts_frc_logo_iir);
+	dbg_m1("\tsize_ts_frc_logo_ssc:%#8x\n", sml_i->size_ts_frc_logo_ssc);
+	dbg_m1("\tsize_ts_frc_blk_logo:%#8x\n", sml_i->size_ts_frc_blk_logo);
+	dbg_m1("\tsize_ts_frc_pix_logo:%#8x\n", sml_i->size_ts_frc_pix_logo);
+	dbg_m1("\tsize_ts_frc_vp_mc_mv:%#8x\n", sml_i->size_ts_frc_vp_mc_mv);
+	dbg_m1("\tsize_ts_frc_vp_mc_logo:%#8x\n",
+		sml_i->size_ts_frc_vp_mc_logo);
+	dbg_m1("\tsize_ts_frc_mero:%#8x\n", sml_i->size_ts_frc_mero);
 
 	sml_i->size_t_nr_s = sml_i->size_ts_mix +
-	    sml_i->size_ts_mv +
-	    sml_i->size_ts_alp +
-	    sml_i->size_ts_mtn +
-	    sml_i->size_ts_blk_info +
-			sml_i->size_ts_ro1	+
-			sml_i->size_ts_ro2	+
-			sml_i->size_ts_dmsq;
+		sml_i->size_ts_mv +
+		sml_i->size_ts_alp +
+		sml_i->size_ts_mtn +
+		sml_i->size_ts_blk_info +
+		sml_i->size_ts_ro1	+
+		sml_i->size_ts_ro2	+
+		sml_i->size_ts_dmsq;
 	sml_i->size_t_frc = sml_i->size_ts_frc_inp_mbuf0 +
-		sml_i->size_ts_frc_inp_mbuf1 + sml_i->size_ts_frc_me_mbuf +
-	    sml_i->size_ts_frc_me_nc_uni_mv +
-	    sml_i->size_ts_frc_me_cn_uni_mv +
-	    sml_i->size_ts_frc_me_pc_phs_mv +
-	    sml_i->size_ts_frc_logo_iir +
-	    sml_i->size_ts_frc_logo_ssc +
-	    sml_i->size_ts_frc_blk_logo +
-	    sml_i->size_ts_frc_pix_logo +
-	    sml_i->size_ts_frc_vp_mc_mv +
-	    sml_i->size_ts_frc_vp_mc_logo + sml_i->size_ts_frc_mero;
+		sml_i->size_ts_frc_inp_mbuf1 +
+		sml_i->size_ts_frc_me_mbuf +
+		sml_i->size_ts_frc_me_nc_uni_mv +
+		sml_i->size_ts_frc_me_cn_uni_mv +
+		sml_i->size_ts_frc_me_pc_phs_mv +
+		sml_i->size_ts_frc_logo_iir +
+		sml_i->size_ts_frc_logo_ssc +
+		sml_i->size_ts_frc_blk_logo +
+		sml_i->size_ts_frc_pix_logo +
+		sml_i->size_ts_frc_vp_mc_mv +
+		sml_i->size_ts_frc_vp_mc_logo + sml_i->size_ts_frc_mero;
 
 	if (pch->c.en_dct) {
 		sml_i->size_t_nr_s = sml_i->size_t_nr_s + sml_i->size_ts_dct_y +
@@ -3816,9 +3815,9 @@ void dpss_buf_s_count_hd(bool hd, struct dpss_buf_sml_s *sml_i, struct dpss_ch_s
 	sml_i->size_t_dct = sml_i->size_ts_dct_grid +
 		sml_i->size_ts_dct_y + sml_i->size_ts_dct_c;
 	sml_i->size_t_grad = sml_i->size_ts_grad_h + sml_i->size_ts_grad_v;
-	dbg_m1("\tsize_t_frc:0x%x\n", sml_i->size_t_frc);
-	dbg_m1("\tsize_s_nr_only:0x%x, 0x%x\n", m_size, sml_i->size_t_nr_s);
-	dbg_m1("\tsize_s_nr_frc:0x%x\n", sml_i->size_t_nr_frc_s);
+	dbg_m1("\tsize_t_frc: %#x\n", sml_i->size_t_frc);
+	dbg_m1("\tsize_s_nr_only: %#x, %#x\n", m_size, sml_i->size_t_nr_s);
+	dbg_m1("\tsize_s_nr_frc: %#x\n", sml_i->size_t_nr_frc_s);
 	//------------------------
 	//to-do sml_i->size_s_frc_only
 	//to-do sml_i->size_s_nr_frc
@@ -4720,18 +4719,31 @@ static void dpss_buf_alloc(struct dpss_ch_s *pch)
 		b_addr = pch->c.addr_sml_base;
 		if (pch->c.en_frc) {
 			b_inpm0 = b_addr + 0;
+			sml_info->addr_frc_inp_mbuf0 = b_inpm0;
 			b_inpm1 = b_inpm0 + sml_info->size_ts_frc_inp_mbuf0;
+			sml_info->addr_frc_inp_mbuf1 = b_inpm1;
 			b_mem =  b_inpm1 + sml_info->size_ts_frc_inp_mbuf1;
+			sml_info->addr_frc_me_mbuf = b_mem;
 			b_memv_n = b_mem + sml_info->size_ts_frc_me_mbuf;
+			sml_info->addr_frc_me_nc_uni_mv = b_memv_n;
 			b_memv_c = b_memv_n + sml_info->size_ts_frc_me_nc_uni_mv;
+			sml_info->addr_frc_me_cn_uni_mv = b_memv_c;
 			b_memv_p = b_memv_c + sml_info->size_ts_frc_me_cn_uni_mv;
+			sml_info->addr_frc_me_pc_phs_mv = b_memv_p;
 			b_iir_logo = b_memv_p + sml_info->size_ts_frc_me_pc_phs_mv;
+			sml_info->addr_frc_logo_iir = b_iir_logo;
 			b_scc_logo = b_iir_logo + sml_info->size_ts_frc_logo_iir;
+			sml_info->addr_frc_logo_ssc = b_scc_logo;
 			b_blk_logo = b_scc_logo + sml_info->size_ts_frc_logo_ssc;
+			sml_info->addr_frc_blk_logo = b_blk_logo;
 			b_iplogo = b_blk_logo + sml_info->size_ts_frc_blk_logo;
+			sml_info->addr_frc_pix_logo = b_iplogo;
 			b_mevp = b_iplogo + sml_info->size_ts_frc_pix_logo;
+			sml_info->addr_frc_vp_mc_mv = b_mevp;
 			b_melogo = b_mevp + sml_info->size_ts_frc_vp_mc_mv;
+			sml_info->addr_frc_vp_mc_logo = b_melogo;
 			b_mero = b_melogo + sml_info->size_ts_frc_vp_mc_logo;
+			sml_info->addr_frc_mero = b_mero;
 			b_mix = b_mero + sml_info->size_ts_frc_mero;
 		} else {
 			b_inpm0 = b_addr + 0;
@@ -4783,6 +4795,18 @@ static void dpss_buf_alloc(struct dpss_ch_s *pch)
 			b_grad_v = b_grad_h + sml_info->size_ts_grad_h;
 		}
 		for (i = 0; i < DPSS_SML_NUB; i++) {
+			/*
+			 * Note: although loop runs DPSS_SML_NUB (8) times,
+			 * actual usage in dpss_s_nr.c only accesses index [0].
+			 * The multi-frame allocation is for hardware pipeline buffering.
+			 * Different buffer types have different frame counts:
+			 *   - inp_mbuf0/1: 1 frame (only idx 0 used)
+			 *   - logo_iir/ssc: 2 frames (idx 0-1 valid)
+			 *   - me_nc/cn/pc_uni_mv: 4 frames (idx 0-3 valid)
+			 *   - me_mbuf/blk_logo/pix_logo/vp_mc_/mero: 8 frames (all valid)
+			 * Accessing invalid indices may cause undefined behavior,
+			 * but current implementation only uses addr_sml[0][...].
+			 */
 			pch->c.addr_sml[i][DPPS_SML_BUF_IDX_MIX] =
 			    b_mix + i * sml_info->size_mix;
 			pch->c.addr_sml[i][DPPS_SML_BUF_IDX_MV] =
@@ -4827,13 +4851,12 @@ static void dpss_buf_alloc(struct dpss_ch_s *pch)
 			pch->c.addr_sml[i][DPSS_SML_BUF_IDX_VP_MC_LOGO] =
 			    b_melogo + i * sml_info->size_frc_vp_mc_logo;
 			pch->c.addr_sml[i][DPSS_SML_BUF_IDX_FRC_MERO] =
-			    b_mero + i * sml_info->size_frc_mer0;
+			    b_mero + i * sml_info->size_frc_mero;
 		}
 		for (i = 0; i < DPSS_DMS_NUB; i++) {
 			pch->c.addr_sml[i][DPPS_SML_BUF_IDX_DMSQ] =
 			    b_dmsq + i * sml_info->size_dmsq;
 		}
-
 //--------------------------------------------------------
 		for (i = 0; i < DPSS_SML_NUB; i++) {
 			pch->c.addr_sml[i][DPPS_SML_BUF_IDX_ME_MBUF] =

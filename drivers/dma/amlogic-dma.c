@@ -213,7 +213,7 @@ static enum dma_status aml_dma_tx_status(struct dma_chan *chan,
 	struct aml_dma_dev *aml_dma = aml_chan->aml_dma;
 	struct aml_dma_desc *aml_desc = NULL;
 	struct virt_dma_desc *vd;
-	u32 residue = 0, done;
+	u32 residue = 0, done = 0;
 	unsigned long flags;
 	enum dma_status ret;
 

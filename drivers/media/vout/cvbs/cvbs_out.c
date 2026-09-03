@@ -54,6 +54,8 @@
 #include <linux/amlogic/clk_measure.h>
 #include <linux/amlogic/pm.h>
 
+#include "../../../efuse_unifykey/efuse.h"
+
 #ifdef CONFIG_AMLOGIC_VOUT_CC_BYPASS
 /* interrupt source */
 #define INT_VIU_VSYNC    35
@@ -1004,6 +1006,21 @@ static ssize_t aml_CVBS_attr_debug_show(const struct class *class,
 	return snprintf(buf, 40, "%s\n", "debug");
 }
 
+static void cvbs_efuse_test(void)
+{
+	u32 rc;
+	u8 buff[32];
+	u32 bufflen = 0;
+
+	rc = efuse_obj_read(EFUSE_OBJ_EFUSE_DATA, "FEAT_DISABLE_MACV", buff, &bufflen);
+	if (rc != EFUSE_OBJ_SUCCESS) {
+		pr_err("efuse Error access FEAT_DISABLE_MACV %d\n", rc);
+		return;
+	}
+
+	pr_info("efuse macrovision disable=%u\n", buff[0]);
+}
+
 static void cvbs_debug_store(const char *buf)
 {
 	unsigned int ret = 0;
@@ -1063,6 +1080,9 @@ static void cvbs_debug_store(const char *buf)
 		cmd = CMD_TTC_VALUE;
 	} else if (!strncmp(argv[0], "cvbs_display", strlen("cvbs_display"))) {
 		cmd = CMD_DISPLAY_ON_OFF;
+	} else if (!strncmp(argv[0], "efuse_test", strlen("efuse_test"))) {
+		cvbs_efuse_test();
+		goto DEBUG_END;
 	} else if (!strncmp(argv[0], "help", strlen("help"))) {
 		cmd = CMD_HELP;
 	} else if (!strncmp(argv[0], "cvbs_ver", strlen("cvbs_ver"))) {

@@ -97,7 +97,8 @@ static bool dptx_check_tx_cap(struct meson_tx_hw *tx_hw, struct meson_tx_format_
 	}
 
 	timing = &para->timing;
-	/* step1: check color space/depth cap of DPTX connector:
+	/*
+	 * step1: check color space/depth cap of DPTX connector:
 	 * color space support: 444, rgb, 422, 420
 	 * color depth support: 6bit, 8bit, 10bit, 12bit
 	 */
@@ -108,7 +109,8 @@ static bool dptx_check_tx_cap(struct meson_tx_hw *tx_hw, struct meson_tx_format_
 		para->cd != COLORDEPTH_30B && para->cd != COLORDEPTH_36B)
 		return false;
 
-	/* step2: check timing cap of DPTX connector:
+	/*
+	 * step2: check timing cap of DPTX connector:
 	 * 1.check if there's any limitation of timing
 	 * 2.check refresh rate is within cap of DPTX
 	 */
@@ -135,7 +137,8 @@ static bool dptx_check_rx_cap(struct tx_timing *timing, enum hdmi_colorspace cs,
 	return true;
 }
 
-/* check bandwidth of DP TX and RX.
+/*
+ * check bandwidth of DP TX and RX.
  * Note: Disp_ID_V1.3 Table 4-51 of chapter 4.12 and chapter 1.8
  * In the case there is discrepancy between information in this block
  * and information contained within the interface configuration data (e.g.
@@ -171,7 +174,8 @@ static bool dptx_check_bandwidth_cap(enum number_of_links lane_cnt, enum dp_link
 	return true;
 }
 
-/* validate mode of SW & HW format para, to see timing/cs+cd/bandwidth
+/*
+ * validate mode of SW & HW format para, to see timing/cs+cd/bandwidth
  * supported by DP TX and RX
  */
 static bool dptx_validate_fmt_para(struct meson_tx_dev *tx_base,
@@ -205,7 +209,8 @@ static bool dptx_validate_fmt_para(struct meson_tx_dev *tx_base,
 	return true;
 }
 
-/* currently drm pass format para within meson_tx_state
+/*
+ * currently drm pass format para within meson_tx_state
  * need to get hw fmt para and then do validate
  */
 int dptx_validate_tx_state_fmt_para(struct meson_tx_dev *tx_base,
@@ -227,7 +232,8 @@ int dptx_validate_tx_state_fmt_para(struct meson_tx_dev *tx_base,
 		return -EINVAL;
 }
 
-/* build format with current timing and basic cs/cd,
+/*
+ * build format with current timing and basic cs/cd,
  * and check if it's supported by tx_cap/rx_cap.
  * Note it's similar as dptx_validate_fmt_para but
  * skip timing check in RX cap. it's only used for
@@ -244,7 +250,8 @@ bool dptx_validate_timing_with_basic_cs(struct meson_tx_dev *tx_base, struct tx_
 	if (!tx_base || !timing)
 		return false;
 
-	/* step1: validate cs/cd in rx_cap,
+	/*
+	 * step1: validate cs/cd in rx_cap,
 	 * note skip timing check as timing is selected in rx cap
 	 */
 	if (!meson_tx_edid_validate_color(timing, cs, cd, &tx_base->rxcap))

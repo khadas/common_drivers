@@ -300,7 +300,8 @@ static int dptx_get_dt_info(struct platform_device *pdev,
 		kfree(regions);
 		return -ENOMEM;
 	}
-	tx_cap->max_link_rate = get_dt_node_u32(np, "max_link_rate", 54000000);
+	/* unit: khz, 5.4Gbps = 5400000 */
+	tx_cap->max_link_rate = get_dt_node_u32(np, "max_link_rate", 5400000);
 	tx_cap->max_lane_count = get_dt_node_u32(np, "max_lane_count", 4);
 	tx_cap->max_fresh_rate = get_dt_node_u32(np, "max_fresh_rate", 60);
 	tx_cap->max_h_active = get_dt_node_u32(np, "max_h_active", 3840);

@@ -8116,13 +8116,18 @@ int stmmac_suspend(struct device *dev)
 		stmmac_mac_set(priv, priv->ioaddr, false);
 #if IS_ENABLED(CONFIG_AMLOGIC_ETH_PRIVE)
 #ifdef CONFIG_PM_SLEEP
-		/* When the new WOL is enabled,
-		 * BL30 relies on pinctrl to remain in default state.
-		 * When external phy gpio wol is enabled,
-		 * phy suspend need mdc/mdio pins to config phy wol.
+		/* When the Wol function is enabled, it includes
+		 * 1.With the new WOL is enabled,
+		 *   BL30 relies on pinctrl to remain in default state.
+		 * 2.With the old WOL is enabled,
+		 *   when external phy gpio wol is enabled,
+		 *     phy suspend need mdc/mdio pins to remain in default state
+		 *     in order to config phy wol.
+		 *   when internal phy wol is enabled,
+		 *     it does not rely on external pinctrl and does nothing.
 		 * In addition, switch the pinctrl to the sleep state.
 		 */
-		if (!(eth_priv->wol_ready || eth_priv->support_gpio_wol)) {
+		if (!eth_priv->wol_ready) {
 			pinctrl_pm_select_sleep_state(priv->device);
 			pr_info("eth: pinctrl set to sleep state\n");
 		}
@@ -8251,7 +8256,7 @@ int stmmac_resume(struct device *dev)
 	} else {
 #if IS_ENABLED(CONFIG_AMLOGIC_ETH_PRIVE)
 #ifdef CONFIG_PM_SLEEP
-		if (!(eth_priv->wol_ready || eth_priv->support_gpio_wol)) {
+		if (!eth_priv->wol_ready) {
 			pinctrl_pm_select_default_state(priv->device);
 			pr_info("eth: pinctrl restore default state\n");
 		}

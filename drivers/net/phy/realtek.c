@@ -518,14 +518,18 @@ static int rtl821x_resume(struct phy_device *phydev)
 int rtl8211f_suspend(struct phy_device *phydev)
 {
 	int value = 0;
+	int ret = 0;
 	struct aml_eth_priv *eth_priv = aml_get_eth_priv_by_pdev(phydev);
 #if IS_ENABLED(CONFIG_AMLOGIC_WOL)
-	/* When a wake source exists, the PHY must remain in working state. */
-	if (eth_priv->wol_ready)
+	/* New WoL mode:
+	 * if 'eth_priv->wol_ops.not_empty' is not NULL, indicate 'dwmac->wol_en' is true.
+	 * When a wake source exists, the PHY must remain in working state.
+	 */
+	if (eth_priv->wol_ready && eth_priv->wol_ops.not_empty)
 		return 0;
 #endif
-
-	if (eth_priv->support_gpio_wol) {
+	/* Old wol mode and wol function is ready */
+	if (eth_priv->wol_ready) {
 		mutex_lock(&phydev->lock);
 		/* config mac address for wol*/
 		if (phydev->attached_dev) {
@@ -579,22 +583,27 @@ int rtl8211f_suspend(struct phy_device *phydev)
 		phy_write(phydev, RTL821x_PAGE_SELECT, 0);
 
 		mutex_unlock(&phydev->lock);
-	} else {
-		genphy_suspend(phydev);
+	} else { /* New wol mode or old wol mode, wol function is disabled */
+		ret = genphy_suspend(phydev);
 	}
-	return 0;
+
+	return ret;
 }
 
 int rtl8211f_resume(struct phy_device *phydev)
 {
 	int value;
+	int ret = 0;
 	struct aml_eth_priv *eth_priv = aml_get_eth_priv_by_pdev(phydev);
 #if IS_ENABLED(CONFIG_AMLOGIC_WOL)
-	if (eth_priv->wol_ready)
+	/* New WoL mode:
+	 * if 'eth_priv->wol_ops.not_empty' is not NULL, indicate 'dwmac->wol_en' is true.
+	 */
+	if (eth_priv->wol_ready && eth_priv->wol_ops.not_empty)
 		return 0;
 #endif
 
-	if (eth_priv->support_gpio_wol) {
+	if (eth_priv->wol_ready) {
 		phy_write(phydev, RTL821x_PAGE_SELECT, 0xd8a);
 
 		// mutex_lock(&phydev->lock);
@@ -610,10 +619,18 @@ int rtl8211f_resume(struct phy_device *phydev)
 		// mutex_unlock(&phydev->lock);
 		pr_debug("%s %d\n", __func__, __LINE__);
 	} else {
-		// genphy_resume(phydev);
-		rtl821x_resume(phydev);
+		ret = rtl821x_resume(phydev);
+		if (ret < 0)
+			return ret;
+
+		/* PHY hardware reset will result in the loss of
+		 * register configuration. Therefore, it is necessary
+		 * to restore PHY Configuration after resume.
+		 */
+		ret = rtl8211f_config_init(phydev);
 	}
-	return 0;
+
+	return ret;
 }
 #endif
 
@@ -1363,12 +1380,15 @@ static int rtl8221b_suspend(struct phy_device *phydev)
 	struct aml_eth_priv *eth_priv = aml_get_eth_priv_by_pdev(phydev);
 	int ret = 0;
 #if IS_ENABLED(CONFIG_AMLOGIC_WOL)
-	/* When a wake source exists, the PHY must remain in working state. */
-	if (eth_priv->wol_ready)
+	/* New WoL mode:
+	 * if 'eth_priv->wol_ops.not_empty' is not NULL, indicate 'dwmac->wol_en' is true.
+	 * When a wake source exists, the PHY must remain in working state.
+	 */
+	if (eth_priv->wol_ready && eth_priv->wol_ops.not_empty)
 		return 0;
 #endif
 
-	if (eth_priv->support_gpio_wol) {
+	if (eth_priv->wol_ready) {
 		/* Config MAC address for WOL */
 		if (phydev->attached_dev) {
 			if (eth_priv->exphy_mdns_wkup) {
@@ -1429,11 +1449,14 @@ static int rtl8221b_resume(struct phy_device *phydev)
 	struct aml_eth_priv *eth_priv = aml_get_eth_priv_by_pdev(phydev);
 	int ret = 0;
 #if IS_ENABLED(CONFIG_AMLOGIC_WOL)
-	if (eth_priv->wol_ready)
+	/* New WoL mode:
+	 * if 'eth_priv->wol_ops.not_empty' is not NULL, indicate 'dwmac->wol_en' is true.
+	 */
+	if (eth_priv->wol_ready && eth_priv->wol_ops.not_empty)
 		return 0;
 #endif
 
-	if (eth_priv->support_gpio_wol) {
+	if (eth_priv->wol_ready) {
 		/* Disable all WOL events */
 		phy_write_mmd(phydev, MDIO_MMD_VEND2, 0xd8a0, 0x0000);
 		/* Reset WOL */

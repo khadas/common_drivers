@@ -1085,9 +1085,12 @@ static int meson8b_suspend(struct device *dev)
 		return ret;
 	}
 #endif
-
-	/*open wol, shutdown phy when not link*/
-	if (priv->eth_priv.wol_switch_from_user && phydev && phydev->link) {
+	/* wol function ready for old mode, phy must link */
+	priv->eth_priv.wol_ready = (bool)(phydev && phydev->link &&
+					 (priv->eth_priv.wol_switch_from_user ||
+					  priv->eth_priv.support_gpio_wol));
+	/* Check mac wol is enabled */
+	if (priv->eth_priv.wol_ready && priv->eth_priv.wol_switch_from_user) {
 		set_wol_notify_bl31(dwmac, true);
 		/* I-PHY & EN_WOL */
 		set_wol_notify_bl30(dwmac, 0x1);
@@ -1101,13 +1104,15 @@ static int meson8b_suspend(struct device *dev)
 		dwmac->without_reset = 1;
 	} else {
 		set_wol_notify_bl31(dwmac, false);
-		/* E-PHY & DIS_WOL */
-		if (priv->eth_priv.support_gpio_wol == 0 && priv->eth_priv.internal_phy == 2) {
-			pr_info("suspend: pull exphy reset\n");
-			set_wol_notify_bl30(dwmac, 0x2);
-		} else if (priv->eth_priv.internal_phy == 2) { /* E-PHY & EN_WOL */
-			pr_info("suspend: exphy wol\n");
-			set_wol_notify_bl30(dwmac, 0x0);
+		if (priv->eth_priv.internal_phy == 2) {
+			/* E-PHY & EN_WOL */
+			if (priv->eth_priv.wol_ready && priv->eth_priv.support_gpio_wol) {
+				pr_info("suspend: exphy wol\n");
+				set_wol_notify_bl30(dwmac, 0x0);
+			} else { /* E-PHY & DIS_WOL */
+				pr_info("suspend: pull exphy reset\n");
+				set_wol_notify_bl30(dwmac, 0x2);
+			}
 		} else { /* I-PHY & DIS_WOL */
 			set_wol_notify_bl30(dwmac, 0x3);
 		}

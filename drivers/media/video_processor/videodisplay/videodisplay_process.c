@@ -2667,6 +2667,34 @@ static void vd_vsync_video_pattern_53(struct videodisplay_dev *dev, struct vfram
 	}
 }
 
+static void vd_vsync_video_pattern_64(struct videodisplay_dev *dev, struct vframe_s *vf)
+{
+	int i = 0, sum = 0, ave = 0;
+	int vsync_pts_inc = 16 * 90000 *
+		vsync_pts_inc_scale[dev->index] / vsync_pts_inc_scale_base[dev->index];
+	int vframe_duration = vf->duration * 15;
+
+	if (abs(vsync_pts_inc * 5 - vframe_duration) >= 75) {
+		vd_print(dev->index, PRINT_PATTERN, "%s: not 64 condition.\n", __func__);
+		return;
+	}
+
+	for (i = 0; i < PATTEN_FACTOR_MAX; i++)
+		sum += dev->patten_factor[i];
+
+	ave = sum / PATTEN_FACTOR_MAX;
+	if (ave == 5) {
+		dev->pattern_detected = PATTERN_55;
+		dev->pattern[PATTERN_55] = PATTERN_55_DETECT_RANGE;
+		dev->pattern_enter_cnt++;
+		dev->is_pattern_locked = true;
+		vd_print(dev->index, PRINT_PATTERN, "%s: video 53 mode detected\n", __func__);
+	} else {
+		dev->pattern_exit_cnt++;
+		vd_print(dev->index, PRINT_PATTERN, "%s: not 53 mode.\n", __func__);
+	}
+}
+
 static void vd_vsync_video_pattern_11120(struct videodisplay_dev *dev, struct vframe_s *vf)
 {
 	int i = 0, sum = 0, ave = 0;
@@ -2714,6 +2742,10 @@ static void vsync_video_pattern(struct videodisplay_dev *dev, struct vframe_s *v
 		(dev->pattern_detected == PATTERN_44 &&
 			dev->pattern[PATTERN_44] != PATTERN_44_DETECT_RANGE))
 		vd_vsync_video_pattern_53(dev, vf);
+	if (dev->pattern_detected != PATTERN_55 ||
+		(dev->pattern_detected == PATTERN_55 &&
+			dev->pattern[PATTERN_55] != PATTERN_44_DETECT_RANGE))
+		vd_vsync_video_pattern_64(dev, vf);
 	/*vd_vsync_video_pattern(dev, PTS_41_PATTERN);*/
 }
 
@@ -4582,7 +4614,8 @@ static struct vframe_s *vd_vf_peek(void *op_arg)
 					max_delay_count += vd_pulldown_level - 1;
 				if (dev->pattern_detected == PATTERN_44)
 					max_delay_count += 1;
-
+				if (dev->pattern_detected == PATTERN_55)
+					max_delay_count += 1;
 				if (vsync_index + max_delay_count < vsync_count[dev->index]) {
 					vd_print(dev->index, PRINT_PATTERN,
 						"need disp, vsync_index =%d, vsync_count=%d\n",

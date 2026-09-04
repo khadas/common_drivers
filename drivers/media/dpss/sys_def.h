@@ -179,6 +179,7 @@ extern unsigned int nr_aepe_buf_num_dbg;
 extern unsigned int dpss_force_pq;
 extern unsigned int dpss_ic_def;
 extern unsigned int dpss_ic;
+extern bool fg_enable;
 #ifdef USE_ONE_DATA
 extern struct PRM_DPSS_TOP *prm_dpss_top;
 extern struct PRM_DPSS_DAE *prm_dpss_dae;

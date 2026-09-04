@@ -891,6 +891,8 @@ enum DPSS_ERRORTYPE _input_buffer(struct dpss_ch_s *pch, struct vframe_s *vfm)
 			DBG_ERR("%s illegal %p\n", __func__, vfm_idle);
 			return DPSS_ERR_UNDEFINED;
 		}
+		if (vfm->fgs_valid)
+			dbg_h0("film_grain inpt,0x%lx,0x%p\n", vfm->fgs_table_adr, vfm);
 
 		if (dpss_force_v) {
 			if (VFM_IS_COMP_MODE(vfm->type)) {

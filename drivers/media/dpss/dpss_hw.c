@@ -3045,6 +3045,20 @@ void irq_dpe1(void)
 			dpss_hdr_proc(vfm);
 			#endif
 		}
+		vfm = dpss_irq_get_vfm((dpss_total_count % prm_top->num_in), 6);
+		if (vfm && vfm->fgs_valid && vfm->fgs_table_adr && fg_enable) {
+			prm_top->fgrain.dma_ini[0] = 1;
+			film_grain_cfg(&prm_top->fgrain, vfm, dpss_dpe_nr_frm_cnt);
+			dbg_h1("cvs:in vf 3<%d,%d> <%d,%d> addr<0x%lx,0x%lx>\n",
+			vfm->canvas0_config[0].width,
+			vfm->canvas0_config[0].height,
+			vfm->width,
+			vfm->height,
+			vfm->canvas0_config[0].phy_addr,
+			vfm->canvas0_config[1].phy_addr);
+		} else {
+			film_grain_uint();
+		}
 		prm_top->en_update_hdr = en_update_hdr;
 		prm_top->update_hdr_data = update_hdr_data;
 		hw_process_dpe1_frm_rst(cfg_slc,

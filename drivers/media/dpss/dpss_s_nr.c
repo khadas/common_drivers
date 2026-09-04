@@ -2736,12 +2736,23 @@ void nr_only_int(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs,
 	big_endian = prm_top->l_endian ? 0 : 1;
 	rev_x = prm_top->reverse[0];
 	temp_uv = big_endian ^ rev_x;
-
-	if (vf->fgs_valid && fg_enable) {
+	if (vf->fgs_valid && vf->fgs_table_adr && fg_enable) {
+		dbg_h0("%s FG 0x%lx\n", __func__, vf->fgs_table_adr);
 		film_grain_init(&prm_top->fgrain);
 		prm_top->fgrain.path_sel = fg_path;
 		prm_top->fg_en = true;
+		prm_top->fgrain.dma_ini[0] = 1;
+		film_grain_cfg(&prm_top->fgrain, vf, 0);
+		dbg_h1("cvs:in vf 3<%d,%d> <%d,%d> addr<0x%lx,0x%lx>\n",
+		vf->canvas0_config[0].width,
+		vf->canvas0_config[0].height,
+		vf->width,
+		vf->height,
+		vf->canvas0_config[0].phy_addr,
+		vf->canvas0_config[1].phy_addr);
+		w_reg_bit_vc(VPU_DMA_RDMIF1_CTRL, 4, 24, 3);
 	} else {
+		film_grain_uint();
 		prm_top->fg_en = false;
 	}
 	if (vf->type & VIDTYPE_VIU_NV12) {
@@ -3469,13 +3480,22 @@ bool nr_only_input_buf(struct dpss_ch_s *pch, struct dpss_nr_i_s *nr_i)
 	}
 	//---------
 	index = pch->c.in_cnt % pch->c.in_b_nub;
-
-	if (vf->fgs_valid && vf->fgs_table_adr && fg_enable) {
+#ifdef HISTORY_FG
+	if (vf->fgs_valid && vf->fgs_table_adr && fg_enable && pch->c.in_cnt == 0) {
 		prm_top->fgrain.dma_ini[0] = 1;
 		film_grain_cfg(&prm_top->fgrain, vf, pch->c.in_cnt);
+		dbg_h1("cvs:in vf 3<%d,%d> <%d,%d> addr<0x%lx,0x%lx>\n",
+				vf->canvas0_config[0].width,
+				vf->canvas0_config[0].height,
+				vf->width,
+				vf->height,
+				vf->canvas0_config[0].phy_addr,
+				vf->canvas0_config[1].phy_addr);
+		w_reg_bit_vc(VPU_DMA_RDMIF1_CTRL, 4, 24, 3);
 	} else {
 		film_grain_uint();
 	}
+#endif
 	dbg_h1("%s in ch%d,vfm index:0x%x,type:0x%x,flag:0x%x,in_cnt:0x%x,out:0x%x\n", __func__,
 				pch->c.ch, vf->frame_index,
 				vf->type, vf->flag, pch->c.in_cnt,

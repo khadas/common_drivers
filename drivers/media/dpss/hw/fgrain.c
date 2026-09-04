@@ -44,6 +44,7 @@ void film_grain_uint(void)
 	w_reg_bit_vc(FGRAIN_CTRL, 1, 0, 2);
 	w_reg_bit_vc(VPU_AXIRD_FG_CTRL, 0xf, 0, 4);
 	wr_vc(VPU_DMA_RDMIF1_CTRL, 0x00000200);
+	dbg_h0("%s,exit\n", __func__);
 }
 
 void film_grain_cfg(struct FGRAIN_t *fgrain, struct vframe_s *vf, uint cnt)
@@ -153,7 +154,7 @@ void film_grain_cfg(struct FGRAIN_t *fgrain, struct vframe_s *vf, uint cnt)
 		}
 		i = cnt % 4;
 		wr_vc(reg_VPU_DMA_RDMIF_BADR0 + i, fgrain->dma_mem_base0 >> 4);
-		dbg_h0("%s 0x%x\n", __func__, reg_VPU_DMA_RDMIF_BADR0 + i);
+		dbg_h0("%s 0x%x,%x,%x\n", __func__, reg_VPU_DMA_RDMIF_BADR0 + i, cnt, i);
 		//wr_vc(reg_VPU_DMA_RDMIF_BADR1, fgrain->dma_mem_base1 >> 4);
 		//wr_vc(reg_VPU_DMA_RDMIF_BADR2, fgrain->dma_mem_base2 >> 4);
 		//wr_vc(reg_VPU_DMA_RDMIF_BADR3, fgrain->dma_mem_base3 >> 4);
@@ -161,7 +162,9 @@ void film_grain_cfg(struct FGRAIN_t *fgrain, struct vframe_s *vf, uint cnt)
 		w_reg_bit_vc(reg_VPU_DMA_RDMIF_CTRL, FGRAIN_TBL_SIZE, 0, 13);
 		w_reg_bit_vc(reg_VPU_DMA_RDMIF_CTRL, 0, 30, 1);//reset index to 0
 		w_reg_bit_vc(reg_VPU_DMA_RDMIF_CTRL, 1, 29, 1);
-		w_reg_bit_vc(reg_VPU_DMA_RDMIF_CTRL, reg_comp_bits, 24, 1);
+		//w_reg_bit_vc(reg_VPU_DMA_RDMIF_CTRL, reg_comp_bits, 24, 1);
+		w_reg_bit_vc(reg_VPU_DMA_RDMIF_CTRL, 0, 26, 1);
+
 		w_reg_bit_vc(reg_VPU_DMA_RDMIF_CTRL, fgrain->dma_table_bigend, 13, 1);
 		//little_endian
 		if (id == 0)
@@ -170,9 +173,10 @@ void film_grain_cfg(struct FGRAIN_t *fgrain, struct vframe_s *vf, uint cnt)
 		else if (id == 1)
 			w_reg_bit_vc(reg_VPU_DMA_RDMIF_CTRL, 1, 17, 1);
 		//enable fgrain1 channel
-		fgrain->dma_ini[id] = 0;
+		//fgrain->dma_ini[id] = 0;
 	}
-	dbg_h0("film_grain\n");
+	dbg_h0("film_grain %d,%d,%d,%d\n", slice_num,
+		fgrain->slc0_win_hend, fgrain->slc_win_vend, rd_vc(reg_VPU_DMA_RDMIF_CTRL));
 	if (id == 0)
 		w_reg_bit_vc(VPU_AXIRD_FG_CTRL, vfcd_src_sel, 0, 4);
 	else if (id == 1)
@@ -182,8 +186,8 @@ void film_grain_cfg(struct FGRAIN_t *fgrain, struct vframe_s *vf, uint cnt)
 		(slice_num << 26) | //[28:26]reg_slice_size_num
 		(0 << 24) | //[25:24]reg_sync_ctrl
 		(0 << 22) | //[22]reg_dma_st_clr
-		(0 << 21) | //[21]reg_hold4dma_scale
-		(0 << 20) | //[20]reg_hold4dma_tbl
+		(1 << 21) | //[21]reg_hold4dma_scale
+		(1 << 20) | //[20]reg_hold4dma_tbl
 		(0 << 19) | //[19]reg_cin_uv_swap
 		(0 << 18) | //[18]reg_cin_rev
 		(0 << 17) | //[17]reg_yin_rev
@@ -211,6 +215,7 @@ void film_grain_cfg(struct FGRAIN_t *fgrain, struct vframe_s *vf, uint cnt)
 			wr_vc((id * FG_REG_OFFSET + FGRAIN_WIN_H3), slc3_hsize_info);
 		wr_vc((id * FG_REG_OFFSET + FGRAIN_WIN_V), slc_vsize_info);
 	}
+	dbg_h0("film_grain on 01,0x%lx,0x%p\n", vf->fgs_table_adr, vf);
 	//wr((DPSS_DPE_FGRAIN_WIN_H),(0<<0)|((fgrain->hsize-1)<<16));
 	//wr((DPSS_DPE_FGRAIN_WIN_V),(0<<0)|((fgrain->vsize-1)<<16));
 

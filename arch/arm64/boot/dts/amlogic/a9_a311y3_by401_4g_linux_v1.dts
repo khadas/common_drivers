@@ -1960,4 +1960,5 @@
 
 &gpu {
 	mali-supply = <&vddgpu>;
+	pdvfs-enable;
 };

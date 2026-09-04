@@ -3873,6 +3873,90 @@
 		};
 	};
 
+	gpu_opp_ss: gpu_opp_table_ss {
+		compatible = "operating-points-v2";
+		opp-285 {
+			opp-hz = /bits/ 64 <285714281>;
+			opp-microvolt = <680000>;
+		};
+		opp-400 {
+			opp-hz = /bits/ 64 <400000000>;
+			opp-microvolt = <680000>;
+		};
+		opp-500 {
+			opp-hz = /bits/ 64 <500000000>;
+			opp-microvolt = <690000>;
+		};
+		opp-666 {
+			opp-hz = /bits/ 64 <666666666>;
+			opp-microvolt = <700000>;
+		};
+		opp-800 {
+			opp-hz = /bits/ 64 <800000000>;
+			opp-microvolt = <710000>;
+		};
+		opp-1000 {
+			opp-hz = /bits/ 64 <1000000000>;
+			opp-microvolt = <720000>;
+		};
+	};
+
+	gpu_opp_tt: gpu_opp_table_tt {
+		compatible = "operating-points-v2";
+		opp-285 {
+			opp-hz = /bits/ 64 <285714281>;
+			opp-microvolt = <680000>;
+		};
+		opp-400 {
+			opp-hz = /bits/ 64 <400000000>;
+			opp-microvolt = <680000>;
+		};
+		opp-500 {
+			opp-hz = /bits/ 64 <500000000>;
+			opp-microvolt = <680000>;
+		};
+		opp-666 {
+			opp-hz = /bits/ 64 <666666666>;
+			opp-microvolt = <680000>;
+		};
+		opp-800 {
+			opp-hz = /bits/ 64 <800000000>;
+			opp-microvolt = <690000>;
+		};
+		opp-1000 {
+			opp-hz = /bits/ 64 <1000000000>;
+			opp-microvolt = <700000>;
+		};
+	};
+
+	gpu_opp_ff: gpu_opp_table_ff {
+		compatible = "operating-points-v2";
+		opp-285 {
+			opp-hz = /bits/ 64 <285714281>;
+			opp-microvolt = <680000>;
+		};
+		opp-400 {
+			opp-hz = /bits/ 64 <400000000>;
+			opp-microvolt = <680000>;
+		};
+		opp-500 {
+			opp-hz = /bits/ 64 <500000000>;
+			opp-microvolt = <680000>;
+		};
+		opp-666 {
+			opp-hz = /bits/ 64 <666666666>;
+			opp-microvolt = <680000>;
+		};
+		opp-800 {
+			opp-hz = /bits/ 64 <800000000>;
+			opp-microvolt = <680000>;
+		};
+		opp-1000 {
+			opp-hz = /bits/ 64 <1000000000>;
+			opp-microvolt = <680000>;
+		};
+	};
+
 	smmu: aml_smmu {
 		compatible = "amlogic,smmu";
 		status = "okay";
@@ -5286,7 +5370,14 @@
 
 &gpu{
 	status = "okay";
-	operating-points-v2 = <&gpu_opp_table>;
+	/* Indexed opp tables, driver picks by SMC binning:
+	 * index 0 = default table (pdvfs disabled/failed),
+	 * index 1 = SS (binning 0), 2 = TT (binning 1), 3 = FF (binning 2)
+	 */
+	operating-points-v2 = <&gpu_opp_table>,
+			      <&gpu_opp_ss>,
+			      <&gpu_opp_tt>,
+			      <&gpu_opp_ff>;
 	reg =   <0x0 0xFD000000 0x0 0x800000>, /*mali APB bus base address*/
 		<0x0 0xFE002000 0x0 0x01000>; /*reset register*/
 

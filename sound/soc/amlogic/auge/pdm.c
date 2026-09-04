@@ -596,6 +596,7 @@ static int aml_pdm_open(struct snd_soc_component *component, struct snd_pcm_subs
 	int ret;
 
 	pr_debug("%s, stream:%d\n", __func__, substream->stream);
+	substream->wait_time = 10 * 1000;
 	snd_soc_set_runtime_hwparams(substream, &aml_pdm_hardware);
 
 	/* Ensure that buffer size is a multiple of period size */

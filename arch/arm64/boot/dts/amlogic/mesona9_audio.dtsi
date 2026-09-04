@@ -281,6 +281,7 @@
 		src-clk-freq = <491520000>;
 		/* mode 0~4, defalut:1 */
 		filter_mode = <1>;
+		pdm_mute_time = <150>;
 		status = "okay";
 	};
 

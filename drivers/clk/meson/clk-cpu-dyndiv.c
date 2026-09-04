@@ -24,9 +24,10 @@ static unsigned long meson_clk_cpu_dyn_recalc_rate(struct clk_hw *hw,
 {
 	struct clk_regmap *clk = to_clk_regmap(hw);
 	struct meson_clk_cpu_dyn_data *data = meson_clk_cpu_dyn_data(clk);
-	unsigned int val, pindex, div;
+	unsigned int val = 0, pindex, div;
 	unsigned long rate, nprate = 0;
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = { 0 };
+	struct clk_hw *parent_hw;
 
 	/* get cpu register value */
 	if (data->smc_id) {
@@ -40,7 +41,11 @@ static unsigned long meson_clk_cpu_dyn_recalc_rate(struct clk_hw *hw,
 	/* Confirm Now cpu is on final0 or final1 , bit10 = 0 or 1 */
 	if (val & CPU_DYN_SEL_MASK) {
 		pindex = (val >> 16) & 0x3;
-		nprate = clk_hw_get_rate(clk_hw_get_parent_by_index(hw, pindex));
+		parent_hw = clk_hw_get_parent_by_index(hw, pindex);
+		if (!parent_hw)
+			return 0;
+
+		nprate = clk_hw_get_rate(parent_hw);
 		if ((val >> 18) & 0x1) {
 			div = (val >> 20) & 0x3f;
 			rate = DIV_ROUND_UP_ULL((u64)nprate, div + 1);
@@ -50,7 +55,11 @@ static unsigned long meson_clk_cpu_dyn_recalc_rate(struct clk_hw *hw,
 	} else {
 		/* Get parent rate */
 		pindex = val & 0x3;
-		nprate = clk_hw_get_rate(clk_hw_get_parent_by_index(hw, pindex));
+		parent_hw = clk_hw_get_parent_by_index(hw, pindex);
+		if (!parent_hw)
+			return 0;
+
+		nprate = clk_hw_get_rate(parent_hw);
 		if ((val >> 2) & 0x1) {
 			div = (val >> 4) & 0x3f;
 			rate = DIV_ROUND_UP_ULL((u64)nprate, div + 1);
@@ -94,7 +103,7 @@ static int meson_cpu_dyn_set(struct clk_hw *hw, u16 dyn_pre_mux, u16 dyn_post_mu
 {
 	struct clk_regmap *clk = to_clk_regmap(hw);
 	struct meson_clk_cpu_dyn_data *data = meson_clk_cpu_dyn_data(clk);
-	unsigned int control;
+	unsigned int control = 0;
 	unsigned int cnt = 0;
 
 	// Make sure not busy from last setting and we currently match the last setting
@@ -138,8 +147,10 @@ static int meson_clk_cpu_dyn_set_rate(struct clk_hw *hw, unsigned long rate,
 	struct clk_regmap *clk = to_clk_regmap(hw);
 	struct meson_clk_cpu_dyn_data *data = meson_clk_cpu_dyn_data(clk);
 	struct cpu_dyn_table *table = (struct cpu_dyn_table *)data->table;
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = { 0 };
 	unsigned int nrate, i;
+	struct clk_hw *parent_hw;
+	int ret;
 
 	for (i = 0; i < data->table_cnt; i++) {
 		if (rate == table[i].rate) {
@@ -160,7 +171,14 @@ static int meson_clk_cpu_dyn_set_rate(struct clk_hw *hw, unsigned long rate,
 				meson_cpu_dyn_set(hw, 1, 0, 0);
 			/* udelay(50); */
 		}
-		clk_set_rate(clk_hw_get_parent_by_index(hw, 3)->clk, nrate);
+
+		parent_hw = clk_hw_get_parent_by_index(hw, 3);
+		if (!parent_hw)
+			return -EINVAL;
+
+		ret = clk_set_rate(parent_hw->clk, nrate);
+		if (ret)
+			return ret;
 	}
 
 	if (data->smc_id)
@@ -177,8 +195,8 @@ static u8 meson_clk_cpu_dyn_get_parent(struct clk_hw *hw)
 {
 	struct clk_regmap *clk = to_clk_regmap(hw);
 	struct meson_clk_cpu_dyn_data *data = meson_clk_cpu_dyn_data(clk);
-	u32 pre_shift, val;
-	struct arm_smccc_res res;
+	u32 pre_shift, val = 0;
+	struct arm_smccc_res res = { 0 };
 
 	if (data->smc_id) {
 		arm_smccc_smc(data->smc_id, data->secid_dyn_rd,
@@ -215,7 +233,7 @@ static u8 meson_sec_sys_clk_get_parent(struct clk_hw *hw)
 	struct clk_regmap *clk = to_clk_regmap(hw);
 	struct meson_clk_cpu_dyn_data *data = meson_clk_cpu_dyn_data(clk);
 	u32 pre_shift, val;
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = { 0 };
 
 	arm_smccc_smc(data->smc_id, data->secid_dyn_rd,
 			0, 0, 0, 0, 0, 0, &res);
@@ -241,7 +259,8 @@ static unsigned long meson_sec_sys_clk_recalc_rate(struct clk_hw *hw,
 	struct meson_clk_cpu_dyn_data *data = meson_clk_cpu_dyn_data(clk);
 	unsigned int val, pindex, div;
 	unsigned long nprate = 0;
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = { 0 };
+	struct clk_hw *parent_hw;
 
 	/* get cpu register value */
 	arm_smccc_smc(data->smc_id, data->secid_dyn_rd,
@@ -251,12 +270,20 @@ static unsigned long meson_sec_sys_clk_recalc_rate(struct clk_hw *hw,
 	/* Confirm Now cpu is on final0 or final1 , bit10 = 0 or 1 */
 	if (val & SYS_CLK_SEL_MASK) {
 		pindex = (val >> 26) & 0x7;
-		nprate = clk_hw_get_rate(clk_hw_get_parent_by_index(hw, pindex));
+		parent_hw = clk_hw_get_parent_by_index(hw, pindex);
+		if (!parent_hw)
+			return 0;
+
+		nprate = clk_hw_get_rate(parent_hw);
 		div = (val >> 16) & 0x3ff;
 	} else {
 		/* Get parent rate */
 		pindex = (val >> 10) & 0x7;
-		nprate = clk_hw_get_rate(clk_hw_get_parent_by_index(hw, pindex));
+		parent_hw = clk_hw_get_parent_by_index(hw, pindex);
+		if (!parent_hw)
+			return 0;
+
+		nprate = clk_hw_get_rate(parent_hw);
 		div = (val >> 0) & 0x3ff;
 	}
 
@@ -267,9 +294,13 @@ static int meson_sec_sys_clk_save_context(struct clk_hw *hw)
 {
 	struct clk_regmap *clk = to_clk_regmap(hw);
 	struct meson_clk_cpu_dyn_data *data = meson_clk_cpu_dyn_data(clk);
+	struct clk_hw *parent_hw = clk_hw_get_parent(hw);
+
+	if (!parent_hw)
+		return -EINVAL;
 
 	data->saved_rate = meson_sec_sys_clk_recalc_rate(hw,
-		       clk_hw_get_rate(clk_hw_get_parent(hw)));
+		       clk_hw_get_rate(parent_hw));
 
 	return 0;
 }
@@ -278,9 +309,12 @@ static void meson_sec_sys_clk_restore_context(struct clk_hw *hw)
 {
 	struct clk_regmap *clk = to_clk_regmap(hw);
 	struct meson_clk_cpu_dyn_data *data = meson_clk_cpu_dyn_data(clk);
+	struct clk_hw *parent_hw = clk_hw_get_parent(hw);
 
+	if (!parent_hw)
+		return;
 	meson_clk_cpu_dyn_set_rate(hw, data->saved_rate,
-				   clk_hw_get_rate(clk_hw_get_parent(hw)));
+				   clk_hw_get_rate(parent_hw));
 }
 
 const struct clk_ops meson_sec_sys_clk_ops = {

@@ -29,7 +29,7 @@ struct parm {
 
 static inline unsigned int meson_parm_read(struct regmap *map, struct parm *p)
 {
-	unsigned int val;
+	unsigned int val = 0;
 	int ret;
 
 	ret = regmap_read(map, p->reg_off, &val);

@@ -55,6 +55,9 @@ static int sclk_div_bestdiv(struct clk_hw *hw, unsigned long rate,
 	unsigned long maxdiv, now, parent_now;
 	unsigned long best = 0, best_parent = 0;
 
+	if (!parent)
+		return -EINVAL;
+
 	if (!rate)
 		rate = 1;
 
@@ -104,6 +107,8 @@ static long sclk_div_round_rate(struct clk_hw *hw, unsigned long rate,
 	int div;
 
 	div = sclk_div_bestdiv(hw, rate, prate, sclk);
+	if (div < 0)
+		return div;
 
 	return DIV_ROUND_UP_ULL((u64)*prate, div);
 }
@@ -111,9 +116,9 @@ static long sclk_div_round_rate(struct clk_hw *hw, unsigned long rate,
 static void sclk_apply_ratio(struct clk_regmap *clk,
 			     struct meson_sclk_div_data *sclk)
 {
-	unsigned int hi = DIV_ROUND_CLOSEST(sclk->cached_div *
-					    sclk->cached_duty.num,
-					    sclk->cached_duty.den);
+	unsigned int hi = DIV_ROUND_CLOSEST_ULL(sclk->cached_div *
+						(u64)sclk->cached_duty.num,
+						sclk->cached_duty.den);
 
 	if (hi)
 		hi -= 1;

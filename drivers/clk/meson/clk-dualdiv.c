@@ -38,7 +38,7 @@ __dualdiv_param_to_rate(unsigned long parent_rate,
 			const struct meson_clk_dualdiv_param *p)
 {
 	if (!p->dual)
-		return DIV_ROUND_CLOSEST(parent_rate, p->n1);
+		return DIV_ROUND_CLOSEST_ULL(parent_rate, p->n1);
 
 	/*
 	 * parent_rate * (p->m1 + p->m2) is easy to overflow when parent_rate is 1Ghz in ARM32.
@@ -128,9 +128,15 @@ static int meson_clk_dualdiv_save_context(struct clk_hw *hw)
 {
 	struct clk_regmap *clk = to_clk_regmap(hw);
 	struct meson_clk_dualdiv_data *dualdiv = meson_clk_dualdiv_data(clk);
+	struct clk_hw *parent = clk_hw_get_parent(hw);
+	unsigned long parent_rate;
 
-	dualdiv->saved_rate = meson_clk_dualdiv_recalc_rate(hw,
-		       clk_hw_get_rate(clk_hw_get_parent(hw)));
+	if (!parent)
+		return -EINVAL;
+
+	parent_rate = clk_hw_get_rate(parent);
+
+	dualdiv->saved_rate = meson_clk_dualdiv_recalc_rate(hw, parent_rate);
 
 	return 0;
 }
@@ -139,8 +145,13 @@ static void meson_clk_dualdiv_restore_context(struct clk_hw *hw)
 {
 	struct clk_regmap *clk = to_clk_regmap(hw);
 	struct meson_clk_dualdiv_data *dualdiv = meson_clk_dualdiv_data(clk);
-	unsigned long parent_rate = clk_hw_get_rate(clk_hw_get_parent(hw));
+	struct clk_hw *parent = clk_hw_get_parent(hw);
+	unsigned long parent_rate;
 
+	if (!parent)
+		return;
+
+	parent_rate = clk_hw_get_rate(parent);
 	/*
 	 * FIXME: If dualdiv clk is not configured, 32K table should not
 	 * be used to restore dualdiv clk.
@@ -149,8 +160,7 @@ static void meson_clk_dualdiv_restore_context(struct clk_hw *hw)
 	    dualdiv->saved_rate)
 		return;
 
-	meson_clk_dualdiv_set_rate(hw, dualdiv->saved_rate,
-				   clk_hw_get_rate(clk_hw_get_parent(hw)));
+	meson_clk_dualdiv_set_rate(hw, dualdiv->saved_rate, parent_rate);
 }
 
 const struct clk_ops meson_clk_dualdiv_ops = {

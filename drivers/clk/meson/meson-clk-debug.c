@@ -33,7 +33,7 @@ static ssize_t parent_write(struct file *file, const char __user *buffer,
 
 	input[count] = '\0';
 
-	ret = sscanf(input, "%s", clk_name);
+	ret = sscanf(input, "%19s", clk_name);
 	if (ret != 1) {
 		pr_err("wrong usage, try: echo clk_name  > clk\n");
 		return -EINVAL;
@@ -77,6 +77,7 @@ static ssize_t measure_write(struct file *file, const char __user *buffer,
 
 	input[count] = '\0';
 
+	/* coverity[tainted_data] */
 	ret = kstrtouint(input, 0, &id);
 	if (ret)
 		return -EINVAL;
@@ -115,6 +116,7 @@ static ssize_t enable_write(struct file *file, const char __user *buffer,
 		return -EFAULT;
 	}
 
+	/* coverity[tainted_data] */
 	ret = kstrtouint(input, 0, &enable);
 	if (ret) {
 		kfree(input);
@@ -161,6 +163,8 @@ static ssize_t rate_write(struct file *file, const char __user *buffer,
 		kfree(input);
 		return -EFAULT;
 	}
+
+	/* coverity[tainted_data] */
 	ret = kstrtoul(input, 0, &rate);
 	if (ret) {
 		kfree(input);
@@ -189,7 +193,7 @@ static ssize_t clk_read(struct file *file, char __user *buffer,
 	char buf[48];
 	unsigned int len;
 
-	len = sprintf(buf, "get %s clock, its rate = %lu\n",
+	len = snprintf(buf, sizeof(buf), "get %s clock, its rate = %lu\n",
 		      __clk_get_name(debug_clk),
 		      clk_get_rate(debug_clk));
 
@@ -214,7 +218,7 @@ static ssize_t clk_write(struct file *file, const char __user *buffer,
 
 	input[count] = '\0';
 
-	ret = sscanf(input, "%s", clk_name);
+	ret = sscanf(input, "%19s", clk_name);
 	if (ret != 1) {
 		pr_err("wrong usage, try: echo clk_name  > clk\n");
 		return -EINVAL;
@@ -291,7 +295,11 @@ int __init clk_debug_init(void)
 {
 	struct dentry *root;
 
+	/* coverity[FORWARD_NULL] */
 	root = debugfs_create_dir("clk_debug", NULL);
+	if (IS_ERR_OR_NULL(root))
+		return 0;
+
 	debugfs_create_file("clk", 0600, root, NULL, &clk_file_ops);
 	debugfs_create_file("rate", 0600, root, NULL, &rate_file_ops);
 	debugfs_create_file("enable", 0600, root, NULL, &enable_file_ops);

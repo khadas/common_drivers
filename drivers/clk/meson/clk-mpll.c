@@ -32,7 +32,7 @@ static long rate_from_params(unsigned long parent_rate,
 			     unsigned int sdm,
 			     unsigned int n2)
 {
-	unsigned long divisor = (SDM_DEN * n2) + sdm;
+	unsigned long divisor = (unsigned long)SDM_DEN * n2 + sdm;
 
 	if (n2 < N2_MIN)
 		return -EINVAL;
@@ -159,9 +159,12 @@ static int mpll_save_context(struct clk_hw *hw)
 {
 	struct clk_regmap *clk = to_clk_regmap(hw);
 	struct meson_clk_mpll_data *mpll = meson_clk_mpll_data(clk);
+	struct clk_hw *parent_hw = clk_hw_get_parent(hw);
 
-	mpll->saved_rate = mpll_recalc_rate(hw,
-				clk_hw_get_rate(clk_hw_get_parent(hw)));
+	if (!parent_hw)
+		return -EINVAL;
+
+	mpll->saved_rate = mpll_recalc_rate(hw, clk_hw_get_rate(parent_hw));
 
 	return 0;
 }
@@ -170,10 +173,13 @@ static void mpll_restore_context(struct clk_hw *hw)
 {
 	struct clk_regmap *clk = to_clk_regmap(hw);
 	struct meson_clk_mpll_data *mpll = meson_clk_mpll_data(clk);
+	struct clk_hw *parent_hw = clk_hw_get_parent(hw);
+
+	if (!parent_hw)
+		return;
 
 	mpll_init(hw);
-	mpll_set_rate(hw, mpll->saved_rate,
-		      clk_hw_get_rate(clk_hw_get_parent(hw)));
+	mpll_set_rate(hw, mpll->saved_rate, clk_hw_get_rate(parent_hw));
 }
 
 const struct clk_ops meson_clk_mpll_ro_ops = {

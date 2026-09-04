@@ -13,7 +13,7 @@ static int clk_regmap_check_is_satisfied(struct clk_hw *hw)
 {
 	struct clk_regmap *clk = to_clk_regmap(hw);
 	struct clk_regmap_gate_data *gate = clk_get_regmap_gate_data(clk);
-	unsigned int val;
+	unsigned int val = 0;
 	int cnt = 3;
 
 	if (gate->check_offset) {
@@ -75,7 +75,7 @@ static int clk_regmap_gate_is_enabled(struct clk_hw *hw)
 {
 	struct clk_regmap *clk = to_clk_regmap(hw);
 	struct clk_regmap_gate_data *gate = clk_get_regmap_gate_data(clk);
-	unsigned int val;
+	unsigned int val = 0;
 
 	regmap_read(clk->map, gate->offset, &val);
 	if (gate->flags & CLK_GATE_SET_TO_DISABLE)
@@ -123,7 +123,7 @@ static unsigned long clk_regmap_div_recalc_rate(struct clk_hw *hw,
 {
 	struct clk_regmap *clk = to_clk_regmap(hw);
 	struct clk_regmap_div_data *div = clk_get_regmap_div_data(clk);
-	unsigned int val;
+	unsigned int val = 0;
 	int ret;
 
 	ret = regmap_read(clk->map, div->offset, &val);
@@ -142,7 +142,7 @@ static long clk_regmap_div_round_rate(struct clk_hw *hw, unsigned long rate,
 {
 	struct clk_regmap *clk = to_clk_regmap(hw);
 	struct clk_regmap_div_data *div = clk_get_regmap_div_data(clk);
-	unsigned int val;
+	unsigned int val = 0;
 	int ret;
 
 	/* if read only, just return current value */
@@ -155,6 +155,7 @@ static long clk_regmap_div_round_rate(struct clk_hw *hw, unsigned long rate,
 		val >>= div->shift;
 		val &= clk_div_mask(div->width);
 
+		/* coverity[DIVIDE_BY_ZERO] */
 		return divider_ro_round_rate(hw, rate, prate, div->table,
 					     div->width, div->flags, val);
 	}
@@ -187,7 +188,7 @@ static int clk_regmap_secure_v2_div_set_rate(struct clk_hw *hw, unsigned long ra
 	struct clk_regmap *clk = to_clk_regmap(hw);
 	struct clk_regmap_div_data *div = clk_get_regmap_div_data(clk);
 	unsigned int val;
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = { 0 };
 	int ret;
 
 	ret = divider_get_val(rate, parent_rate, div->table, div->width,
@@ -199,7 +200,8 @@ static int clk_regmap_secure_v2_div_set_rate(struct clk_hw *hw, unsigned long ra
 
 	/* Send the divider to bl31, 0x8200009A is the general clk addr */
 	arm_smccc_smc(div->smc_id, div->secid,
-		      clk_div_mask(div->width) << div->shift, val, 0, 0, 0, 0, &res);
+		      GENMASK(div->shift + div->width - 1, div->shift),
+		      val, 0, 0, 0, 0, &res);
 
 	return 0;
 };
@@ -208,7 +210,7 @@ static int clk_regmap_div_save_context(struct clk_hw *hw)
 {
 	struct clk_regmap *clk = to_clk_regmap(hw);
 	struct clk_regmap_div_data *div = clk_get_regmap_div_data(clk);
-	unsigned int val;
+	unsigned int val = 0;
 
 	if (!(div->flags & CLK_DIVIDER_SECURE_IGNORE_RESTORE)) {
 		regmap_read(clk->map, div->offset, &val);
@@ -232,13 +234,14 @@ static void clk_regmap_div_secure_v2_restore_context(struct clk_hw *hw)
 {
 	struct clk_regmap *clk = to_clk_regmap(hw);
 	struct clk_regmap_div_data *div = clk_get_regmap_div_data(clk);
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = { 0 };
 
 	if (!(div->flags & CLK_DIVIDER_SECURE_IGNORE_RESTORE)) {
 		/* Send the saved divider to bl31, 0x8200009A is the general clk addr */
 		arm_smccc_smc(div->smc_id, div->secid,
-				clk_div_mask(div->width) << div->shift,
-				div->saved_divider << div->shift, 0, 0, 0, 0, &res);
+			      GENMASK(div->shift + div->width - 1, div->shift),
+			      (unsigned long)div->saved_divider << div->shift,
+			      0, 0, 0, 0, &res);
 	}
 }
 
@@ -271,9 +274,9 @@ static u8 clk_regmap_mux_get_parent(struct clk_hw *hw)
 {
 	struct clk_regmap *clk = to_clk_regmap(hw);
 	struct clk_regmap_mux_data *mux = clk_get_regmap_mux_data(clk);
-	unsigned int val;
+	unsigned int val = 0;
 	int ret;
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = { 0 };
 
 	if (mux->smc_id) {
 		arm_smccc_smc(mux->smc_id, mux->secid_rd,
@@ -295,16 +298,17 @@ static int clk_regmap_mux_set_parent(struct clk_hw *hw, u8 index)
 	struct clk_regmap *clk = to_clk_regmap(hw);
 	struct clk_regmap_mux_data *mux = clk_get_regmap_mux_data(clk);
 	unsigned int val = clk_mux_index_to_val(mux->table, mux->flags, index);
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = { 0 };
 
 	if (mux->smc_id)
 		arm_smccc_smc(mux->smc_id, mux->secid,
-			      mux->mask << mux->shift, val << mux->shift,
+			      (unsigned long)mux->mask << mux->shift,
+			      (unsigned long)val << mux->shift,
 			      0, 0, 0, 0, &res);
 	else
 		regmap_update_bits(clk->map, mux->offset,
-				   mux->mask << mux->shift,
-				   val << mux->shift);
+				   (unsigned long)mux->mask << mux->shift,
+				   (unsigned long)val << mux->shift);
 
 	return 0;
 }
@@ -359,7 +363,11 @@ static void clk_regmap_mux_restore_context(struct clk_hw *hw)
 		clk_disable_unprepare(parent->clk);
 	} else if (clk_hw_get_parent_by_index(hw, idx) &&
 		   (clk_hw_get_flags(hw) & CLK_OPS_PARENT_ENABLE)) {
-		clk_hw_set_parent(hw, clk_hw_get_parent_by_index(hw, !idx));
+		parent = clk_hw_get_parent_by_index(hw, !idx);
+		if (!parent)
+			return;
+
+		clk_hw_set_parent(hw, parent);
 		clk_hw_set_parent(hw, clk_hw_get_parent_by_index(hw, idx));
 	} else {
 		clk_regmap_mux_set_parent(hw, idx);

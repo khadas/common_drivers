@@ -4993,9 +4993,12 @@ static s64 meson_measure_id(struct meson_msr_id *clk_msr_id,
 			    unsigned int duration)
 {
 	struct meson_msr *priv = clk_msr_id->priv;
-	unsigned int val;
+	unsigned int val = 0;
 	unsigned long flags;
 	int cnt = 0;
+
+	if (!priv->data)
+		return -EINVAL;
 
 	spin_lock_irqsave(&measure_lock, flags);
 
@@ -5061,6 +5064,8 @@ s64 meson_clk_measure(unsigned int id)
 	struct meson_msr_id *clk_msr_id = NULL;
 	unsigned int precision = 0;
 	s64 val;
+	if (!glo_meson_msr->data)
+		return -EINVAL;
 
 	clk_msr_id = &glo_meson_msr->data->msr_table[id];
 

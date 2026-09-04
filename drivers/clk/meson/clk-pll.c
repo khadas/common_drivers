@@ -180,6 +180,9 @@ static int meson_clk_get_pll_table_index(unsigned int index,
 					 unsigned int *od,
 					 struct meson_clk_pll_data *pll)
 {
+	if (!pll->table)
+		return -EINVAL;
+
 	/* In some SoCs, n = 0, so check m here */
 	if (!pll->table[index].m)
 		return -EINVAL;
@@ -220,6 +223,9 @@ static int meson_clk_get_pll_range_index(unsigned long rate,
 	unsigned int idx, od_max, t_m;
 	u64 vco_rate;
 	unsigned long now, best = 0;
+
+	if (!pll->range)
+		return -EINVAL;
 
 	if (((pll->flags & CLK_MESON_PLL_FIXED_N) && index > 0) ||
 	    (!(pll->flags & CLK_MESON_PLL_FIXED_N) &&
@@ -621,9 +627,13 @@ static int meson_clk_pll_save_context(struct clk_hw *hw)
 	struct clk_regmap *clk = to_clk_regmap(hw);
 	struct meson_clk_pll_data *pll = meson_clk_pll_data(clk);
 	int i;
+	struct clk_hw *parent_hw = clk_hw_get_parent(hw);
+
+	if (!parent_hw)
+		return 0;
 
 	pll->saved_rate = meson_clk_pll_recalc_rate(hw,
-			    clk_hw_get_rate(clk_hw_get_parent(hw)));
+						    clk_hw_get_rate(parent_hw));
 	pll->saved_is_enabled = meson_clk_pll_is_enabled(hw);
 
 	for (i = 0; i < pll->save_reg_count; i++)
@@ -637,6 +647,10 @@ static void meson_clk_pll_restore_context(struct clk_hw *hw)
 {
 	struct clk_regmap *clk = to_clk_regmap(hw);
 	struct meson_clk_pll_data *pll = meson_clk_pll_data(clk);
+	struct clk_hw *parent_hw = clk_hw_get_parent(hw);
+
+	if (!parent_hw)
+		return;
 
 	if (!meson_clk_pll_is_enabled(hw) && pll->init_count) {
 		meson_parm_write(clk->map, &pll->rst, 1);
@@ -648,8 +662,7 @@ static void meson_clk_pll_restore_context(struct clk_hw *hw)
 				       pll->save_reg_count);
 	}
 
-	meson_clk_pll_set_rate(hw, pll->saved_rate,
-			clk_hw_get_rate(clk_hw_get_parent(hw)));
+	meson_clk_pll_set_rate(hw, pll->saved_rate, clk_hw_get_rate(parent_hw));
 	if (pll->saved_is_enabled)
 		meson_clk_pll_enable(hw);
 	else
@@ -726,7 +739,7 @@ static int meson_secure_pll_v2_set_rate(struct clk_hw *hw, unsigned long rate,
 {
 	struct clk_regmap *clk = to_clk_regmap(hw);
 	struct meson_clk_pll_data *pll = meson_clk_pll_data(clk);
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = { 0 };
 	unsigned int m, n, od = 0;
 	int ret;
 
@@ -751,7 +764,7 @@ static int meson_secure_pll_v2_enable(struct clk_hw *hw)
 	struct clk_regmap *clk = to_clk_regmap(hw);
 	struct meson_clk_pll_data *pll = meson_clk_pll_data(clk);
 	unsigned int m, n, od;
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = { 0 };
 
 	/*
 	 * In most case,  do nothing if the PLL is already enabled
@@ -778,10 +791,14 @@ static void meson_secure_pll_v2_restore_context(struct clk_hw *hw)
 {
 	struct clk_regmap *clk = to_clk_regmap(hw);
 	struct meson_clk_pll_data *pll = meson_clk_pll_data(clk);
+	struct clk_hw *parent_hw = clk_hw_get_parent(hw);
+
+	if (!parent_hw)
+		return;
 
 	if (!meson_clk_pll_is_enabled(hw)) {
 		meson_secure_pll_v2_set_rate(hw, pll->saved_rate,
-					     clk_hw_get_rate(clk_hw_get_parent(hw)));
+					     clk_hw_get_rate(parent_hw));
 		if (pll->saved_is_enabled)
 			meson_secure_pll_v2_enable(hw);
 		else
@@ -913,13 +930,17 @@ static int meson_clk_pll_v3_set_rate(struct clk_hw *hw, unsigned long rate,
 static int meson_clk_pll_v3_enable(struct clk_hw *hw)
 {
 	unsigned long rate, parent_rate;
+	struct clk_hw *parent_hw = clk_hw_get_parent(hw);
+
+	if (!parent_hw)
+		return -EINVAL;
 
 	/* do nothing if the PLL is already enabled */
 	if (clk_hw_is_enabled(hw))
 		return 0;
 
 	/* Deal clk_set_rate return when set the same rate */
-	parent_rate = clk_hw_get_rate(clk_hw_get_parent(hw));
+	parent_rate = clk_hw_get_rate(parent_hw);
 	rate = meson_clk_pll_recalc_rate(hw, parent_rate);
 	meson_clk_pll_v3_set_rate(hw, rate, parent_rate);
 
@@ -933,9 +954,13 @@ static void meson_clk_pll_v3_restore_context(struct clk_hw *hw)
 {
 	struct clk_regmap *clk = to_clk_regmap(hw);
 	struct meson_clk_pll_data *pll = meson_clk_pll_data(clk);
+	struct clk_hw *parent_hw = clk_hw_get_parent(hw);
+
+	if (!parent_hw)
+		return;
 
 	meson_clk_pll_v3_set_rate(hw, pll->saved_rate,
-				  clk_hw_get_rate(clk_hw_get_parent(hw)));
+				  clk_hw_get_rate(parent_hw));
 	if (pll->saved_is_enabled)
 		meson_clk_pll_v3_enable(hw);
 	else

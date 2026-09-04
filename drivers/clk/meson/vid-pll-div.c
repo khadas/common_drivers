@@ -86,7 +86,7 @@ static unsigned long meson_vid_pll_div_recalc_rate(struct clk_hw *hw,
 		return 0;
 	}
 
-	return DIV_ROUND_UP_ULL(parent_rate * div->multiplier, div->divider);
+	return DIV_ROUND_UP_ULL((u64)parent_rate * div->multiplier, div->divider);
 }
 
 const struct clk_ops meson_vid_pll_div_ro_ops = {

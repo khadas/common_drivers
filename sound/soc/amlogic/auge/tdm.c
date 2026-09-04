@@ -2219,6 +2219,7 @@ static void set_aud_param_ch_status(struct iec958_chsts *chsts,
 	aud_param->status[1] = (chsts->chstat0_l >> 8) & 0xff;
 	aud_param->status[2] = chsts->chstat1_l & 0xff;
 	aud_param->status[3] = (chsts->chstat1_l >> 8) & 0xff;
+	aud_param->status[4] = chsts->chstat2_l & 0xff;
 }
 
 #ifdef CONFIG_AMLOGIC_DPTX
@@ -2238,6 +2239,7 @@ static int dp_i2s_audio_params(struct aml_tdm *p_tdm, struct snd_pcm_substream *
 
 		/* notify HDMITX to disable audio packet */
 		/*todo*/
+		bit_depth = snd_pcm_format_width(runtime->format);
 		notify_hdmitx_to_prepare(CONN_DPTX_AUDIO_0);
 		memset(&aud_param, 0, sizeof(aud_param));
 		aud_param.rate = runtime->rate;

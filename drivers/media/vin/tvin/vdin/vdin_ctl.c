@@ -9307,23 +9307,31 @@ bool vdin_is_auto_game_mode(struct vdin_dev_s *devp)
 		goto out;
 	}
 
-	if (devp->parm.info.status != TVIN_SIG_STATUS_STABLE) {
-		ret = cur_game_mode;
-		reason = -2;
-		goto out;
-	}
 	/* sink-led not support game mode */
 	if (vdin_dv_is_sink_led(devp)) {
 		ret = false;
+		reason = -2;
+		goto out;
+	}
+
+	if (cur_game_mode) {
+		ret = cur_game_mode;
 		reason = -3;
 		goto out;
 	}
+
+	if (devp->parm.info.status != TVIN_SIG_STATUS_STABLE) {
+		ret = cur_game_mode;
+		reason = -4;
+		goto out;
+	}
+
 	/* DV sdk5.2.1 requirement */
 	if ((devp->dtdata->hw_ver == VDIN_HW_T6W ||
 		devp->dtdata->hw_ver == VDIN_HW_T6X) && !vdin_dv_is_source_led(devp) &&
 		devp->dv.dv_flag) {
 		ret = cur_game_mode;
-		reason = -4;
+		reason = -5;
 		goto out;
 	}
 
@@ -9334,7 +9342,7 @@ bool vdin_is_auto_game_mode(struct vdin_dev_s *devp)
 		ret = false;
 out:
 	if (devp->debug.vdin_isr_monitor & VDIN_ISR_MONITOR_GAME &&
-		ret != game_mode)
+		!cur_game_mode && ret != game_mode)
 		pr_info("[Auto Game] reason:%d ret:%d (allm:%d vrr:%d, it:%d, cn:%d)\n",
 		reason, ret, devp->prop.latency.allm_mode, vdin_is_vrr_state(devp),
 		devp->prop.latency.it_content, devp->prop.latency.cn_type);

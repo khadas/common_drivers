@@ -51,6 +51,7 @@ RAMDISK_MODULES_LOAD_LIST=(
 	amlogic-irblaster.ko
 	amlogic-inphy.ko
 	aml_drm.ko
+	aml-zram.ko
 	amlogic-soc-amfc.ko
 	amlogic-soc-erofs.ko
 	amlogic-audio-utils.ko

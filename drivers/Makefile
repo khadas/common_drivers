@@ -66,6 +66,7 @@ obj-$(CONFIG_AMLOGIC_MTD_SPI_NOR)	+= mtd/spinor/
 obj-$(CONFIG_AMLOGIC_FREERTOS)		+= freertos/
 obj-$(CONFIG_AMLOGIC_JTAG_MESON)	+= jtag/
 obj-y					+= android/
+obj-$(CONFIG_AMLOGIC_ZRAM)		+= aml_zram/
 obj-$(CONFIG_AMLOGIC_YAFFS_FS)		+= yaffs2/
 obj-$(CONFIG_AMLOGIC_MFD_PMIC6B)	+= mfd/
 obj-$(CONFIG_AMLOGIC_AUDIO_BRIDGE)	+= audiobridge/

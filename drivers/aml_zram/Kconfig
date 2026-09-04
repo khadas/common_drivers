@@ -20,11 +20,13 @@ config AMLOGIC_ZRAM_BACKEND_LZ4
 	depends on AMLOGIC_ZRAM
 
 config AMLOGIC_ZRAM_BACKEND_LZO
-	bool "lzo and lzo-rle compression support" 
+	bool "lzo and lzo-rle compression support"
 	depends on AMLOGIC_ZRAM
+	depends on CONFIG_LZO_COMPRESS
+	depends on CONFIG_LZO_DECOMPRESS
 
 config AMLOGIC_ZRAM_BACKEND_AMFC
-	bool "amfc compression support" 
+	bool "amfc compression support"
 	depends on AMLOGIC_ZRAM
 	depends on AMLOGIC_AMFC
 
@@ -95,3 +97,12 @@ config AMLOGIC_ZRAM_MULTI_COMP
 	  re-compress pages using a potentially slower but more effective
 	  compression algorithm. Note, that IDLE page recompression
 	  requires ZRAM_TRACK_ENTRY_ACTIME.
+
+config AMLOGIC_ZSM
+	bool "Amlogic ZRAM Same object Merging"
+	depends on AMLOGIC_ZRAM
+	default n
+	  help
+	  This driver enabled same object merge in ZRAM
+	  like ksm. it can help to save zram used memory
+

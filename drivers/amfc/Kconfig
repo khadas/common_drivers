@@ -54,5 +54,4 @@ config AMFC_DMA_TEST
 		the test node: /sys/class/amfc/band_test
 
 source "$(COMMON_DRIVERS_DIR)/drivers/amfc/aml_erofs/Kconfig"
-source "$(COMMON_DRIVERS_DIR)/drivers/amfc/aml_zram/Kconfig"
 source "$(COMMON_DRIVERS_DIR)/drivers/amfc/sym_helper/Kconfig"

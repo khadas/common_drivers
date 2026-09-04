@@ -1,15 +1,6 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /*
- * Compressed RAM block device
- *
- * Copyright (C) 2008, 2009, 2010  Nitin Gupta
- *               2012, 2013 Minchan Kim
- *
- * This code is released using a dual license strategy: BSD/GPL
- * You can choose the licence that better fits your requirements.
- *
- * Released under the terms of 3-clause BSD License
- * Released under the terms of GNU General Public License Version 2.0
- *
+ * Copyright (c) 2025 Amlogic, Inc. All rights reserved.
  */
 
 #define KMSG_COMPONENT "zram"
@@ -34,6 +25,9 @@
 #include <linux/cpuhotplug.h>
 #include <linux/part_stat.h>
 #include <linux/kernel_read_file.h>
+#ifdef CONFIG_AMLOGIC_ZSM
+#include <linux/unaligned.h>
+#endif
 
 #include "zram_drv.h"
 
@@ -125,15 +119,24 @@ static unsigned long zram_get_element(struct zram *zram, u32 index)
 
 static size_t zram_get_obj_size(struct zram *zram, u32 index)
 {
+#ifdef CONFIG_AMLOGIC_ZSM
+	return zram->table[index].size;
+#else
 	return zram->table[index].flags & (BIT(ZRAM_FLAG_SHIFT) - 1);
+#endif
 }
 
 static void zram_set_obj_size(struct zram *zram,
 					u32 index, size_t size)
 {
+#ifdef CONFIG_AMLOGIC_ZSM
+	BUG_ON(size > PAGE_SIZE);
+	zram->table[index].size = size;
+#else
 	unsigned long flags = zram->table[index].flags >> ZRAM_FLAG_SHIFT;
 
 	zram->table[index].flags = (flags << ZRAM_FLAG_SHIFT) | size;
+#endif
 }
 
 static inline bool zram_allocated(struct zram *zram, u32 index)
@@ -154,6 +157,426 @@ static inline bool is_partial_io(struct bio_vec *bvec)
 {
 	return false;
 }
+#endif
+
+#ifdef CONFIG_AMLOGIC_ZSM
+/*-*************************************
+ * Macros
+ **************************************/
+#define xxh_rotl32(x, r) ((x << r) | (x >> (32 - r)))
+
+/*-*************************************
+ * Constants
+ **************************************/
+static const uint32_t PRIME32_1 = 2654435761U;
+static const uint32_t PRIME32_2 = 2246822519U;
+static const uint32_t PRIME32_3 = 3266489917U;
+static const uint32_t PRIME32_4 =  668265263U;
+static const uint32_t PRIME32_5 =  374761393U;
+
+/*-***************************
+ * Simple Hash Functions
+ ****************************/
+static uint32_t xxh32_round(uint32_t seed, const uint32_t input)
+{
+	seed += input * PRIME32_2;
+	seed = xxh_rotl32(seed, 13);
+	seed *= PRIME32_1;
+	return seed;
+}
+
+static uint32_t xxh32(const void *input, const size_t len, const uint32_t seed)
+{
+	const uint8_t *p = (const uint8_t *)input;
+	const uint8_t *b_end = p + len;
+	uint32_t h32;
+
+	if (len >= 16) {
+		const uint8_t *const limit = b_end - 16;
+		uint32_t v1 = seed + PRIME32_1 + PRIME32_2;
+		uint32_t v2 = seed + PRIME32_2;
+		uint32_t v3 = seed + 0;
+		uint32_t v4 = seed - PRIME32_1;
+
+		do {
+			v1 = xxh32_round(v1, get_unaligned_le32(p));
+			p += 4;
+			v2 = xxh32_round(v2, get_unaligned_le32(p));
+			p += 4;
+			v3 = xxh32_round(v3, get_unaligned_le32(p));
+			p += 4;
+			v4 = xxh32_round(v4, get_unaligned_le32(p));
+			p += 4;
+		} while (p <= limit);
+
+		h32 = xxh_rotl32(v1, 1) + xxh_rotl32(v2, 7) +
+			xxh_rotl32(v3, 12) + xxh_rotl32(v4, 18);
+	} else {
+		h32 = seed + PRIME32_5;
+	}
+
+	h32 += (uint32_t)len;
+
+	while (p + 4 <= b_end) {
+		h32 += get_unaligned_le32(p) * PRIME32_3;
+		h32 = xxh_rotl32(h32, 17) * PRIME32_4;
+		p += 4;
+	}
+
+	while (p < b_end) {
+		h32 += (*p) * PRIME32_5;
+		h32 = xxh_rotl32(h32, 11) * PRIME32_1;
+		p++;
+	}
+
+	h32 ^= h32 >> 15;
+	h32 *= PRIME32_2;
+	h32 ^= h32 >> 13;
+	h32 *= PRIME32_3;
+	h32 ^= h32 >> 16;
+
+	return h32;
+}
+
+static int get_hash_list_index(int size)
+{
+#if PAGE_SHIFT == 12
+	if (size <= 512)
+		return 0;
+	if (size <= 1024)
+		return 1;
+	if (size <= 2048)
+		return 2;
+	return 3;
+#else	// 16KB page size
+	if (size <= 512)
+		return 0;
+	if (size <= 1024)
+		return 1;
+	if (size <= 2048)
+		return 2;
+	if (size <= 3072)
+		return 3;
+	if (size <= 4096)
+		return 4;
+	if (size <= 8192)
+		return 5;
+	if (size <= 12288)
+		return 6;
+	return 7;
+#endif
+}
+
+static int zs_dup_obj_init(struct zram *zram)
+{
+	int i;
+
+	if (!zram)
+		return -EINVAL;
+
+	zram->zsobj_cachep = kmem_cache_create("zsobjs",
+					sizeof(struct zs_dup_object), 0, 0,
+					NULL);
+	if (!zram->zsobj_cachep)
+		return -ENOMEM;
+	for (i = 0; i < ZS_HEAD_HASH_TABLES; i++) {
+		zram->hash_list[i] = kcalloc(ZS_OBJ_HASH_SIZE,
+					     sizeof(unsigned long),
+					     GFP_KERNEL);
+		if (!zram->hash_list[i])
+			goto roll_back;
+		spin_lock_init(&zram->dedup_lock[i]);
+		pr_debug("%s, %d, hash head:%px\n",
+			__func__, i, zram->hash_list[i]);
+	}
+	return 0;
+
+roll_back:
+	for (i = 0; i < ZS_HEAD_HASH_TABLES; i++)
+		kfree(zram->hash_list[i]);
+	kmem_cache_destroy(zram->zsobj_cachep);
+	return -ENOMEM;
+}
+
+static void zs_dup_obj_release(struct zram *zram)
+{
+	int i;
+
+	if (!zram)
+		return;
+
+	for (i = 0; i < ZS_HEAD_HASH_TABLES; i++)
+		kfree(zram->hash_list[i]);
+	kmem_cache_destroy(zram->zsobj_cachep);
+}
+
+static void dump_addr(void *buf, unsigned int size)
+{
+	int i;
+	unsigned int *p = (unsigned int *)buf;
+
+	pr_info("%s addr:%px, size:%d\n", __func__, buf, size);
+	for (i = 0; i < size / 4; i += 4) {
+		pr_info("%px: %08x %08x %08x %08x\n",
+			p + i, p[i], p[i + 1], p[i + 2], p[i + 3]);
+	}
+}
+
+static int zram_get_hidx(struct zram *zram, int index)
+{
+	int hidx;
+
+	hidx = zram->table[index].hidx;
+	BUG_ON(hidx >= ZS_OBJ_HASH_SIZE);
+	return hidx;
+}
+
+static void zram_set_hidx(struct zram *zram, int index, int idx)
+{
+	zram->table[index].hidx = idx;
+}
+
+static struct zs_dup_object *find_same_zs_dup_obj(struct zram *zram, void *buf,
+						  int size, unsigned int hash,
+						  int index)
+{
+	int ret = -1, i, hidx;
+	struct zs_dup_object *head, **base;
+	void *tmp;
+	unsigned long flag;
+
+	if (!zram)
+		return NULL;
+
+	i = get_hash_list_index(size);
+	spin_lock_irqsave(&zram->dedup_lock[i], flag);
+	hidx  = hash & ZS_OBJ_HASH_MASK;
+	base  = (struct zs_dup_object **)zram->hash_list[i];
+	base += hidx;
+	head  = *base;
+	pr_debug("%s, size:%d, hash:%x, head:%px, base:%px\n",
+		 __func__, size, hash, head, base);
+	while (head) {
+		if ((head->hash == hash) && (head->size == size)) {
+			tmp = zs_map_object(zram->mem_pool, head->handle, ZS_MM_RO);
+			ret = memcmp(tmp, buf, size);
+			if (!ret) {
+				head->refcnt++;
+				atomic_add(size, &zram->merged_size);
+				atomic_inc(&zram->merged_objects);
+				zs_unmap_object(zram->mem_pool, head->handle);
+				pr_debug("%s, hash:%08x, size:%4d, handle:%8lx, ref:%3d, merged size:%d, merged obj:%d, total:%d\n",
+					__func__, hash, size, head->handle,
+					head->refcnt, atomic_read(&zram->merged_size),
+					atomic_read(&zram->merged_objects),
+					atomic_read(&zram->total_zs_obj));
+				break;
+			} else if (size < PAGE_SIZE) {
+				/* xx32 may have hash conflict wit different source
+				 * if size is large(like 4K page input), ignore this
+				 * error print and can use xx64 instead to reduce hash
+				 * conflict but it will waste more manage memory
+				 */
+				pr_err("%s, hash/size match but memcmp failed, %08x %d\n",
+					__func__, hash, size);
+				dump_addr(buf, size);
+				dump_addr(tmp, size);
+			}
+			zs_unmap_object(zram->mem_pool, head->handle);
+		}
+		head = head->next;
+	}
+	spin_unlock_irqrestore(&zram->dedup_lock[i], flag);
+
+	return head;
+}
+
+static struct zs_dup_object *zs_record_dup_obj(struct zram *zram, unsigned long handle,
+		  unsigned int hash, int size, int index)
+{
+	int i, hidx;
+	unsigned long flag;
+	struct zs_dup_object *head, *new, **base;
+
+	if (!zram)
+		return NULL;
+
+	new = kmem_cache_alloc(zram->zsobj_cachep, GFP_KERNEL | __GFP_ZERO);
+	if (!new)
+		return NULL;
+
+	i = get_hash_list_index(size);
+	new->hash   = hash;
+	new->size   = size;
+	new->handle = handle;
+	new->refcnt = 1;
+	atomic_inc(&zram->total_zs_obj);
+
+	spin_lock_irqsave(&zram->dedup_lock[i], flag);
+	hidx  = hash & ZS_OBJ_HASH_MASK;
+	base  = (struct zs_dup_object **)zram->hash_list[i];
+	base += hidx;
+	head  = *base;
+	/* insert to list head */
+	new->next = head;
+	*base = new;
+	spin_unlock_irqrestore(&zram->dedup_lock[i], flag);
+	pr_debug("%s, hash:%08x, handle:%lx, size:%4d, new:%px, head:%px, base:%px, index:%d, hidx:%d\n",
+		__func__, hash, handle, size, new, head, base, index, (hash & ZS_OBJ_HASH_MASK));
+	return new;
+}
+
+static int zs_free_dup_obj(struct zram *zram, unsigned long handle, int size, int index)
+{
+	int i, hidx;
+	unsigned long flag;
+	struct zs_dup_object *head, *next, *prev = NULL, **base;
+	int ret = -1, looped = 0;
+
+	if (!zram)
+		return -EINVAL;
+
+	i = get_hash_list_index(size);
+	spin_lock_irqsave(&zram->dedup_lock[i], flag);
+	hidx  = zram_get_hidx(zram, index);
+	base  = (struct zs_dup_object **)zram->hash_list[i];
+	base += hidx;
+	head  = *base;
+	while (head) {
+		next = head->next;
+		if (head && (head->handle == handle)) {
+			head->refcnt--;
+			zram_set_hidx(zram, index, 0);
+			pr_debug("%s, free obj:%px, hash:%08x, handle:%lx, size:%4d, ref:%d, merged size:%d, merged obj:%d, total_obj:%d, index:%d, hidx:%d\n",
+				__func__, head, head->hash, head->handle, head->size, head->refcnt,
+				atomic_read(&zram->merged_size), atomic_read(&zram->merged_objects),
+				atomic_read(&zram->total_zs_obj), index, hidx);
+			if (!head->refcnt) {
+				/* delete hash */
+				if (!prev)
+					*base = next;
+				else
+					prev->next = next;
+				kmem_cache_free(zram->zsobj_cachep, head);
+				atomic_dec(&zram->total_zs_obj);
+				ret = 0; /* need real free */
+			} else {
+				ret = 1;
+				atomic_sub(size, &zram->merged_size);
+				atomic_dec(&zram->merged_objects);
+			}
+			break;
+		}
+		prev = head;
+		head = next;
+		looped++;
+	}
+	if (ret < 0) {
+		void *src;
+		unsigned int hash;
+
+		src = zs_map_object(zram->mem_pool, handle, ZS_MM_RO);
+		hash = xxh32((void *)src, size, ZS_OBJ_HASH_MAGIC);
+		zs_unmap_object(zram->mem_pool, handle);
+		pr_err("%s, can't find dup obj for handle:%08lx, hash:%8x, size:%d, base:%px, head:%px, looped:%d, index:%d, hidx:%d, flag:%x\n",
+			__func__, handle, hash, size, base, head, looped, index, hidx, zram->table[index].flags);
+		pr_err("dump list:\n");
+		head = *base;
+		while (head) {
+			pr_err("%s, obj:%px, hash:%08x, handle:%lx, size:%d, cnt:%d\n",
+				__func__, head, head->hash, head->handle, head->size, head->refcnt);
+			head = head->next;
+		}
+	}
+	spin_unlock_irqrestore(&zram->dedup_lock[i], flag);
+	return ret;
+}
+
+static ssize_t merge_stat_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct zram *zram = dev_to_zram(dev);
+	int obj, obj_size, saved;
+
+	obj = atomic_read(&zram->total_zs_obj);
+	obj_size = obj * sizeof(struct zs_dup_object);
+	saved = atomic_read(&zram->merged_size) - obj_size;
+
+	return scnprintf(buf, PAGE_SIZE,
+			"merge size:%8d, merge object:%6d, total zs obj:%d, %d, saved:%d\n",
+			atomic_read(&zram->merged_size),
+			atomic_read(&zram->merged_objects),
+			obj, obj_size, saved);
+}
+
+static ssize_t hash_table_stat_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct zram *zram = dev_to_zram(dev);
+	int i, j;
+	unsigned long list_total_objects, list_max, list_min, list_cnt;
+	unsigned long dup_max, dup_total, dup_max_size;
+	unsigned long size_real, size_merged;
+	unsigned long flag;
+	struct zs_dup_object *head, **base;
+	int size = 0;
+	unsigned int obj_array[PAGE_SIZE / 128 + 1][2] = {};
+
+	size += scnprintf(buf + size, PAGE_SIZE, "%s",
+		"table, total_lists, max_list, min_list, max_dup, max_dup_size, total_dup, merged_size, real_size\n");
+	for (i = 0; i < ZS_HEAD_HASH_TABLES; i++) {
+		list_total_objects = 0;
+		list_max           = 0;
+		list_min           = INT_MAX;
+		dup_max            = 0;
+		dup_total          = 0;
+		dup_max_size       = 0;
+		size_real          = 0;
+		size_merged        = 0;
+
+		base  = (struct zs_dup_object **)zram->hash_list[i];
+		spin_lock_irqsave(&zram->dedup_lock[i], flag);
+		for (j = 0; j < ZS_OBJ_HASH_SIZE; j++) {
+			head = base[j];
+			list_cnt = 0;
+			while (head) {	// loop this list
+				list_cnt++;
+				dup_total += (head->refcnt - 1);
+				if (head->refcnt > dup_max) {
+					dup_max = head->refcnt;
+					dup_max_size = head->size;
+				}
+				size_merged += head->size * (head->refcnt - 1);
+				size_real   += head->size * head->refcnt;
+				obj_array[head->size / 128][0]++;
+				obj_array[head->size / 128][1] += head->refcnt;
+				head = head->next;
+			}
+			list_total_objects += list_cnt;
+			if (list_max < list_cnt)
+				list_max = list_cnt;
+			if (list_min > list_cnt)
+				list_min = list_cnt;
+		}
+		spin_unlock_irqrestore(&zram->dedup_lock[i], flag);
+		size += scnprintf(buf + size, PAGE_SIZE,
+				"    %d,       %5ld,    %5ld,    %5ld,    %4ld,         %4ld,     %5ld,    %8ld,  %8ld\n",
+				i, list_total_objects, list_max, list_min,
+				dup_max, dup_max_size, dup_total, size_merged, size_real);
+	}
+	size += scnprintf(buf + size, PAGE_SIZE, "\nSize  range, obj count, ref count\n");
+	for (i = 0; i <= PAGE_SIZE / 128; i++) {
+		size += scnprintf(buf + size, PAGE_SIZE,
+				  "%4d<->%4d,     %5d,     %5d\n",
+				  i * 128, (i + 1) * 128,
+				  obj_array[i][0],
+				  obj_array[i][1]);
+	}
+	return size;
+}
+
+static DEVICE_ATTR_RO(merge_stat);
+static DEVICE_ATTR_RO(hash_table_stat);
 #endif
 
 static inline void zram_set_priority(struct zram *zram, u32 index, u32 prio)
@@ -1408,7 +1831,12 @@ static void zram_free_page(struct zram *zram, size_t index)
 	if (!handle)
 		return;
 
+#ifdef CONFIG_AMLOGIC_ZSM
+	if (!zs_free_dup_obj(zram, handle, zram_get_obj_size(zram, index), index))
+		zs_free(zram->mem_pool, handle);
+#else
 	zs_free(zram->mem_pool, handle);
+#endif
 
 	atomic64_sub(zram_get_obj_size(zram, index),
 			&zram->stats.compr_data_size);
@@ -1416,8 +1844,13 @@ out:
 	atomic64_dec(&zram->stats.pages_stored);
 	zram_set_handle(zram, index, 0);
 	zram_set_obj_size(zram, index, 0);
+#ifdef CONFIG_AMLOGIC_ZSM
+	WARN_ON_ONCE(zram->table[index].flags &
+		~(1UL << ZRAM_UNDER_WB | ZS_HIDX_MASK));
+#else
 	WARN_ON_ONCE(zram->table[index].flags &
 		~(1UL << ZRAM_UNDER_WB));
+#endif
 }
 
 /*
@@ -1535,6 +1968,10 @@ static int zram_write_page(struct zram *zram, struct page *page, u32 index)
 	struct zcomp_strm *zstrm;
 	unsigned long element = 0;
 	enum zram_pageflags flags = 0;
+#ifdef CONFIG_AMLOGIC_ZSM
+	unsigned int hash = 0;
+	struct zs_dup_object *zo;
+#endif
 
 	mem = kmap_local_page(page);
 	if (page_same_filled(mem, &element)) {
@@ -1562,6 +1999,22 @@ compress_again:
 
 	if (comp_len >= huge_class_size)
 		comp_len = PAGE_SIZE;
+#ifdef CONFIG_AMLOGIC_ZSM
+	/*
+	 * 1, only check once, if no zram may goto comperss again
+	 * 2, only check hash for compressed size less than page size
+	 */
+	if (!hash) {
+		hash = xxh32((unsigned int *)zstrm->buffer, comp_len, ZS_OBJ_HASH_MAGIC);
+		zo = find_same_zs_dup_obj(zram, zstrm->buffer, comp_len, hash, index);
+		if (zo) {
+			zcomp_stream_put(zram->comps[ZRAM_PRIMARY_COMP]);
+			handle = zo->handle;
+			atomic64_add(comp_len, &zram->stats.compr_data_size);
+			goto out;
+		}
+	}
+#endif
 	/*
 	 * handle allocation has 2 paths:
 	 * a) fast path is executed with preemption disabled (for
@@ -1623,6 +2076,9 @@ compress_again:
 
 	zcomp_stream_put(zram->comps[ZRAM_PRIMARY_COMP]);
 	zs_unmap_object(zram->mem_pool, handle);
+#ifdef CONFIG_AMLOGIC_ZSM
+	zs_record_dup_obj(zram, handle, hash, comp_len, index);
+#endif
 	atomic64_add(comp_len, &zram->stats.compr_data_size);
 out:
 	/*
@@ -1644,6 +2100,9 @@ out:
 	}  else {
 		zram_set_handle(zram, index, handle);
 		zram_set_obj_size(zram, index, comp_len);
+	#ifdef CONFIG_AMLOGIC_ZSM
+		zram_set_hidx(zram, index, hash & ZS_OBJ_HASH_MASK);
+	#endif
 	}
 	zram_slot_unlock(zram, index);
 
@@ -2013,7 +2472,7 @@ static void zram_bio_discard(struct zram *zram, struct bio *bio)
 	 * size isn't identical with physical block size on some arch, we
 	 * could get a discard request pointing to a specific offset within a
 	 * certain physical block.  Although we can handle this request by
-	 * reading that physiclal block and decompressing and partially zeroing
+	 * reading that physical block and decompressing and partially zeroing
 	 * and re-compressing and then re-storing it, this isn't reasonable
 	 * because our intent with a discard request is to save memory.  So
 	 * skipping this logical block is appropriate here.
@@ -2348,6 +2807,10 @@ static struct attribute *zram_disk_attrs[] = {
 #endif
 	&dev_attr_io_stat.attr,
 	&dev_attr_mm_stat.attr,
+#ifdef CONFIG_AMLOGIC_ZSM
+	&dev_attr_merge_stat.attr,
+	&dev_attr_hash_table_stat.attr,
+#endif
 #ifdef CONFIG_AMLOGIC_ZRAM_WRITEBACK
 	&dev_attr_bd_stat.attr,
 #endif
@@ -2398,6 +2861,12 @@ static int zram_add(void)
 	zram = kzalloc(sizeof(struct zram), GFP_KERNEL);
 	if (!zram)
 		return -ENOMEM;
+
+#ifdef CONFIG_AMLOGIC_ZSM
+	ret = zs_dup_obj_init(zram);
+	if (ret)
+		goto out_free_dev;
+#endif
 
 	ret = idr_alloc(&zram_index_idr, zram, 0, 0, GFP_KERNEL);
 	if (ret < 0)
@@ -2492,6 +2961,9 @@ static int zram_remove(struct zram *zram)
 	zram_reset_device(zram);
 
 	put_disk(zram->disk);
+#ifdef CONFIG_AMLOGIC_ZSM
+	zs_dup_obj_release(zram);
+#endif
 	kfree(zram);
 	return 0;
 }

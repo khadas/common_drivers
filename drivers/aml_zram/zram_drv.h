@@ -1,15 +1,6 @@
+/* SPDX-License-Identifier: (GPL-2.0+ OR MIT) */
 /*
- * Compressed RAM block device
- *
- * Copyright (C) 2008, 2009, 2010  Nitin Gupta
- *               2012, 2013 Minchan Kim
- *
- * This code is released using a dual license strategy: BSD/GPL
- * You can choose the licence that better fits your requirements.
- *
- * Released under the terms of 3-clause BSD License
- * Released under the terms of GNU General Public License Version 2.0
- *
+ * Copyright (c) 2025 Amlogic, Inc. All rights reserved.
  */
 
 #ifndef _ZRAM_DRV_H_
@@ -60,13 +51,59 @@ enum zram_pageflags {
 
 /*-- Data structures */
 
+#ifdef CONFIG_AMLOGIC_ZSM
+
+#if PAGE_SHIFT == 12
+#define ZS_OBJ_HASH_BITS	10
+#define ZS_HEAD_HASH_TABLES	4
+#elif PAGE_SHIFT == 14
+#define ZS_OBJ_HASH_BITS	9
+#define ZS_HEAD_HASH_TABLES	8
+#else
+#error unsupported PAGE_SHIFT
+#endif
+#define ZS_OBJ_HASH_SIZE	(1 << ZS_OBJ_HASH_BITS)
+#define ZS_OBJ_HASH_MASK	(ZS_OBJ_HASH_SIZE - 1)
+#define ZS_OBJ_HASH_MAGIC	0xC0000001
+
+
+#define ZS_HIDX_MASK		(0x7ff < 13)
+
+struct zs_dup_object {
+	struct zs_dup_object *next;	/* single list to save storage */
+	unsigned long handle;
+	unsigned int hash;
+	struct {
+		unsigned size   : 15;  /* size of this object, 15 bits for 16KB page size*/
+		unsigned refcnt : 17;  /* reference count */
+	};
+};
+#endif
+
 /* Allocated for each disk page */
 struct zram_table_entry {
 	union {
 		unsigned long handle;
 		unsigned long element;
 	};
+#ifdef CONFIG_AMLOGIC_ZSM
+	union {
+		struct {
+		#if PAGE_SHIFT == 12
+			unsigned int size : 13;	/* 13 bit for  4 page size */
+			unsigned int _flg :  8;	/* high flags */
+			unsigned int hidx : 11;	/* for hash table index */
+		#else
+			unsigned int size : 15;	/* 15 bit for 16 page size */
+			unsigned int _flg :  8;	/* high flags */
+			unsigned int hidx :  9;	/* for hash table index */
+		#endif
+		};
+		unsigned int flags;
+	};
+#else
 	unsigned int flags;
+#endif
 	spinlock_t lock;
 #ifdef CONFIG_AMLOGIC_ZRAM_TRACK_ENTRY_ACTIME
 	ktime_t ac_time;
@@ -140,5 +177,14 @@ struct zram {
 	struct dentry *debugfs_dir;
 #endif
 	atomic_t pp_in_progress;
+#ifdef CONFIG_AMLOGIC_ZSM
+	struct kmem_cache *zsobj_cachep;
+	/* split to ZS_HEAD_HASH_TABLES for saving search time */
+	struct zs_dup_object *hash_list[ZS_HEAD_HASH_TABLES];
+	atomic_t merged_size;
+	atomic_t merged_objects;
+	atomic_t total_zs_obj;
+	spinlock_t dedup_lock[ZS_HEAD_HASH_TABLES];
+#endif
 };
 #endif

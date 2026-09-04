@@ -377,14 +377,19 @@ int maxio_mae0621aq3ci_suspend(struct phy_device *phydev)
 int mae0621a_suspend(struct phy_device *phydev)
 {
 	int value = 0;
+	int ret = 0;
 	struct aml_eth_priv *eth_priv = aml_get_eth_priv_by_pdev(phydev);
+
 #if IS_ENABLED(CONFIG_AMLOGIC_WOL)
-	/* When a wake source exists, the PHY must remain in working state. */
-	if (eth_priv->wol_ready)
+	/* New WoL mode:
+	 * if 'eth_priv->wol_ops.not_empty' is not NULL, indicate 'dwmac->wol_en' is true.
+	 * When a wake source exists, the PHY must remain in working state.
+	 */
+	if (eth_priv->wol_ready && eth_priv->wol_ops.not_empty)
 		return 0;
 #endif
-
-	if (eth_priv->support_gpio_wol) {
+	/* Old wol mode and wol function is ready */
+	if (eth_priv->wol_ready) {
 		mutex_lock(&phydev->lock);
 		/* config mac address for wol */
 		if (phydev->attached_dev) {
@@ -448,23 +453,27 @@ int mae0621a_suspend(struct phy_device *phydev)
 		phy_write(phydev, MAXIO_PAGE_SELECT, 0);
 
 		mutex_unlock(&phydev->lock);
-	} else {
-		// genphy_suspend(phydev);
-		maxio_mae0621aq3ci_suspend(phydev);
+	} else { /* New wol mode or old wol mode, wol function is disabled */
+		ret = maxio_mae0621aq3ci_suspend(phydev);
 	}
 
-	return 0;
+	return ret;
 }
 
 int mae0621a_resume(struct phy_device *phydev)
 {
+	int ret = 0;
 	struct aml_eth_priv *eth_priv = aml_get_eth_priv_by_pdev(phydev);
+
 #if IS_ENABLED(CONFIG_AMLOGIC_WOL)
-	if (eth_priv->wol_ready)
+	/* New WoL mode:
+	 * if 'eth_priv->wol_ops.not_empty' is not NULL, indicate 'dwmac->wol_en' is true.
+	 */
+	if (eth_priv->wol_ready && eth_priv->wol_ops.not_empty)
 		return 0;
 #endif
 
-	if (eth_priv->support_gpio_wol) {
+	if (eth_priv->wol_ready) {
 		phy_write(phydev, MAXIO_PAGE_SELECT, 0xd8a);
 
 		// mutex_lock(&phydev->lock);
@@ -485,11 +494,10 @@ int mae0621a_resume(struct phy_device *phydev)
 		// mutex_unlock(&phydev->lock);
 		pr_debug("%s %d\n", __func__, __LINE__);
 	} else {
-		// genphy_resume(phydev);
-		maxio_mae0621aq3ci_resume(phydev);
+		ret = maxio_mae0621aq3ci_resume(phydev);
 	}
 
-	return 0;
+	return ret;
 }
 #endif
 

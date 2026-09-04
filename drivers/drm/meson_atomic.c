@@ -32,6 +32,11 @@
 #include "meson_plane.h"
 #include "meson_writeback.h"
 
+#if IS_ENABLED(CONFIG_AMLOGIC_DEBUG_ATRACE)
+#define KERNEL_ATRACE_TAG KERNEL_ATRACE_TAG_DRM
+#include <trace/events/meson_atrace.h>
+#endif
+
 struct meson_commit_work_item {
 	struct kthread_work kthread_work;
 	struct work_struct *work;
@@ -223,7 +228,13 @@ static void meson_commit_tail(struct drm_atomic_state *old_state)
 	 */
 	start = ktime_get();
 
+#if IS_ENABLED(CONFIG_AMLOGIC_DEBUG_ATRACE)
+	ATRACE_BEGIN("drm_wait_infence");
+#endif
 	drm_atomic_helper_wait_for_fences(dev, old_state, false);
+#if IS_ENABLED(CONFIG_AMLOGIC_DEBUG_ATRACE)
+	ATRACE_END();
+#endif
 
 	if (!get_nonblock_by_vblank_flag(old_state))
 		meson_drm_atomic_helper_wait_for_dependencies(old_state);
@@ -497,7 +508,13 @@ int meson_atomic_commit(struct drm_device *dev,
 		return ret;
 
 	if (!nonblock) {
+#if IS_ENABLED(CONFIG_AMLOGIC_DEBUG_ATRACE)
+		ATRACE_BEGIN("drm_wait_infence_block");
+#endif
 		ret = drm_atomic_helper_wait_for_fences(dev, state, true);
+#if IS_ENABLED(CONFIG_AMLOGIC_DEBUG_ATRACE)
+		ATRACE_END();
+#endif
 		if (ret)
 			goto err;
 	}
@@ -513,7 +530,14 @@ int meson_atomic_commit(struct drm_device *dev,
 			goto err;
 	}
 
+#if IS_ENABLED(CONFIG_AMLOGIC_DEBUG_ATRACE)
+	ATRACE_BEGIN("drm_swap_state");
+#endif
 	ret = drm_atomic_helper_swap_state(state, true);
+#if IS_ENABLED(CONFIG_AMLOGIC_DEBUG_ATRACE)
+	ATRACE_END();
+#endif
+
 	if (ret)
 		goto err;
 

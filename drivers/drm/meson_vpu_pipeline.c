@@ -574,7 +574,9 @@ void vpu_pipeline_check_finish_reg(int crtc_index, struct meson_drm *priv)
 
 	val = meson_drm_read_reg(drm_rdma_cnt[crtc_index].reg);
 	if (val != drm_rdma_cnt[crtc_index].val) {
+#if IS_ENABLED(CONFIG_AMLOGIC_DEBUG_ATRACE)
 		ATRACE_COUNTER("check_reg", drm_rdma_cnt[crtc_index].val);
+#endif
 		DRM_DEBUG("request crtc%d, drm_rdma_dt_cnt [%d] current [%d]\n",
 			  crtc_index, drm_rdma_cnt[crtc_index].val >> 8, val >> 8);
 	}

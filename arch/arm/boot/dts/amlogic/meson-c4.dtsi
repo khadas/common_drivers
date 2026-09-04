@@ -519,7 +519,7 @@
 			i2c0: i2c@66000 {
 				compatible = "amlogic,meson-i2c-v2";
 				reg = <0x66000 0x3c>;
-				interrupts = <GIC_SPI 160 IRQ_TYPE_EDGE_RISING>;
+				interrupts = <GIC_SPI 160 IRQ_TYPE_LEVEL_HIGH>;
 				#address-cells = <1>;
 				#size-cells = <0>;
 				clocks = <&clkc CLKID_SYS_I2C_M_A>;
@@ -529,7 +529,7 @@
 			i2c1: i2c@66400 {
 				compatible = "amlogic,meson-i2c-v2";
 				reg = <0x66400 0x3c>;
-				interrupts = <GIC_SPI 161 IRQ_TYPE_EDGE_RISING>;
+				interrupts = <GIC_SPI 161 IRQ_TYPE_LEVEL_HIGH>;
 				#address-cells = <1>;
 				#size-cells = <0>;
 				clocks = <&clkc CLKID_SYS_I2C_M_B>;
@@ -539,7 +539,7 @@
 			i2c2: i2c@66800 {
 				compatible = "amlogic,meson-i2c-v2";
 				reg = <0x66800 0x3c>;
-				interrupts = <GIC_SPI 162 IRQ_TYPE_EDGE_RISING>;
+				interrupts = <GIC_SPI 162 IRQ_TYPE_LEVEL_HIGH>;
 				#address-cells = <1>;
 				#size-cells = <0>;
 				clocks = <&clkc CLKID_SYS_I2C_M_C>;
@@ -549,7 +549,7 @@
 			i2c3: i2c@66c00 {
 				compatible = "amlogic,meson-i2c-v2";
 				reg = <0x66c00 0x3c>;
-				interrupts = <GIC_SPI 163 IRQ_TYPE_EDGE_RISING>;
+				interrupts = <GIC_SPI 163 IRQ_TYPE_LEVEL_HIGH>;
 				#address-cells = <1>;
 				#size-cells = <0>;
 				clocks = <&clkc CLKID_SYS_I2C_M_D>;
@@ -559,7 +559,7 @@
 			i2c4: i2c@64000 {
 				compatible = "amlogic,meson-i2c-v2";
 				reg = <0x68000 0x3c>;
-				interrupts = <GIC_SPI 166 IRQ_TYPE_EDGE_RISING>;
+				interrupts = <GIC_SPI 166 IRQ_TYPE_LEVEL_HIGH>;
 				#address-cells = <1>;
 				#size-cells = <0>;
 				clocks = <&clkc CLKID_SYS_I2C_S_A>;

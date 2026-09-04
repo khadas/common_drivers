@@ -1292,7 +1292,7 @@ static struct clk_regmap t7_dspa_a_gate = {
 			&t7_dspa_a_div.hw
 		},
 		.num_parents = 1,
-		.flags = CLK_SET_RATE_PARENT,
+		.flags = CLK_SET_RATE_GATE | CLK_SET_RATE_PARENT,
 	},
 };
 
@@ -1339,7 +1339,7 @@ static struct clk_regmap t7_dspa_b_gate = {
 			&t7_dspa_b_div.hw
 		},
 		.num_parents = 1,
-		.flags = CLK_SET_RATE_PARENT,
+		.flags = CLK_SET_RATE_GATE | CLK_SET_RATE_PARENT,
 	},
 };
 

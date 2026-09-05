@@ -1807,6 +1807,7 @@
 
 &drm_subsystem {
 	status = "okay";
+	pref_mode = "2160p";
 };
 
 &dummy_venc {

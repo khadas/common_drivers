@@ -86,6 +86,8 @@ global_timer_output_gpio_get_from_index(struct device *dev, int index)
 
 	/* parser rt_gpiox */
 	propname = kasprintf(GFP_KERNEL, "global-timer-output-gpio-trigger");
+	if (!propname)
+		return ERR_PTR(-ENODEV);
 	prop = of_find_property(np, propname, &size);
 	kfree(propname);
 	if (!prop || !prop->value)

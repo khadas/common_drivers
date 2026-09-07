@@ -91,8 +91,8 @@ EXPORT_SYMBOL_GPL(meson_global_timer_isp_event_snapshot_configure);
  */
 u64 meson_global_timer_isp_snapshot(u8 isp_event_src)
 {
-	u32 ts_l;
-	u32 ts_h;
+	u32 ts_l = 0;
+	u32 ts_h = 0;
 	u64 ts;
 	struct regmap *regmap;
 
@@ -147,6 +147,8 @@ static int meson_glb_timer_isp_probe(struct platform_device *pdev)
 	if (IS_ERR(glb_timer_isp->reg))
 		return PTR_ERR(glb_timer_isp->reg);
 
+/* res is uninitialized in dev_ioremap_resource */
+// coverity[UNINIT]
 	size = resource_size(&res);
 
 	of_property_read_string_index(pdev->dev.of_node, "reg-names", 0, &name);

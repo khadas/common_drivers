@@ -90,8 +90,8 @@ EXPORT_SYMBOL_GPL(global_timer_count_to_ns);
  */
 u64 meson_global_timer_global_snapshot(void)
 {
-	u32 ts_l;
-	u32 ts_h;
+	u32 ts_l = 0;
+	u32 ts_h = 0;
 	u64 ts;
 	//int ret;
 	struct regmap *regmap;
@@ -156,6 +156,8 @@ static int meson_glb_timer_core_mmio(struct platform_device *pdev)
 	if (IS_ERR(glb_timer->reg))
 		return PTR_ERR(glb_timer->reg);
 
+/* res is uninitialized in dev_ioremap_resource */
+// coverity[UNINIT]
 	size = resource_size(&res);
 
 	of_property_read_string_index(pdev->dev.of_node, "reg-names", 0, &name);

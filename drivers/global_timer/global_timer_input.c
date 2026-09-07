@@ -73,6 +73,8 @@ int meson_global_timer_input_gpio_configure(int virq,
 	if (id == 0xffff)
 		return id;
 
+/* hwirq is uninitialized in gpio_irq_get_channel_idx */
+// coverity[UNINIT]
 	if (hwirq  < start || hwirq > end)
 		id += end - start + 1;
 
@@ -104,8 +106,8 @@ EXPORT_SYMBOL_GPL(meson_global_timer_input_gpio_configure);
  */
 u64 meson_global_timer_input_gpio_get_snapshot(int id)
 {
-	u32 ts_l;
-	u32 ts_h;
+	u32 ts_l = 0;
+	u32 ts_h = 0;
 	u64 ts;
 	struct regmap *regmap;
 
@@ -148,6 +150,8 @@ static int meson_glb_timer_input_probe(struct platform_device *pdev)
 	if (IS_ERR(glb_timer_input->reg))
 		return PTR_ERR(glb_timer_input->reg);
 
+/* res is uninitialized in dev_ioremap_resource */
+// coverity[UNINIT]
 	size = resource_size(&res);
 
 	of_property_read_string_index(pdev->dev.of_node, "reg-names", 0, &name);

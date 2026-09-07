@@ -33,7 +33,7 @@ static int ion_system_contig_heap_allocate(struct ion_heap *heap,
 	split_page(page, order);
 
 	len = PAGE_ALIGN(len);
-	for (i = len >> PAGE_SHIFT; i < (1 << order); i++)
+	for (i = len >> PAGE_SHIFT; i < (1UL << order); i++)
 		__free_page(page + i);
 
 	table = kmalloc(sizeof(*table), GFP_KERNEL);
@@ -63,10 +63,16 @@ free_pages:
 
 static void ion_system_contig_heap_free(struct ion_buffer *buffer)
 {
-	struct sg_table *table = buffer->sg_table;
-	struct page *page = sg_page(table->sgl);
-	unsigned long pages = PAGE_ALIGN(buffer->size) >> PAGE_SHIFT;
+	struct sg_table *table;
+	struct page *page;
+	unsigned long pages;
 	unsigned long i;
+
+	if (!buffer || !buffer->sg_table || !buffer->sg_table->sgl)
+		return;
+	table = buffer->sg_table;
+	page = sg_page(table->sgl);
+	pages = PAGE_ALIGN(buffer->size) >> PAGE_SHIFT;
 
 	for (i = 0; i < pages; i++)
 		__free_page(page + i);

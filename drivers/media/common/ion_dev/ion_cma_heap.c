@@ -87,9 +87,15 @@ err:
 
 static void ion_cma_free(struct ion_buffer *buffer)
 {
-	struct ion_cma_heap *cma_heap = to_cma_heap(buffer->heap);
-	struct page *pages = buffer->priv_virt;
-	unsigned long nr_pages = PAGE_ALIGN(buffer->size) >> PAGE_SHIFT;
+	struct ion_cma_heap *cma_heap;
+	struct page *pages;
+	unsigned long nr_pages;
+
+	if (!buffer || !buffer->heap)
+		return;
+	cma_heap = to_cma_heap(buffer->heap);
+	pages = buffer->priv_virt;
+	nr_pages = PAGE_ALIGN(buffer->size) >> PAGE_SHIFT;
 
 	/* release memory */
 	cma_release(cma_heap->cma, pages, nr_pages);
@@ -97,8 +103,10 @@ static void ion_cma_free(struct ion_buffer *buffer)
 	ion_cma_allocated -= buffer->size / PAGE_SIZE;
 #endif
 	/* release sg table */
-	sg_free_table(buffer->sg_table);
-	kfree(buffer->sg_table);
+	if (buffer->sg_table) {
+		sg_free_table(buffer->sg_table);
+		kfree(buffer->sg_table);
+	}
 }
 
 struct ion_heap_ops ion_cma_ops = {

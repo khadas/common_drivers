@@ -157,19 +157,25 @@ free_pages:
 
 static void ion_system_heap_free(struct ion_buffer *buffer)
 {
-	struct ion_system_heap *sys_heap = container_of(buffer->heap,
-							struct ion_system_heap,
-							heap);
-	struct sg_table *table = buffer->sg_table;
+	struct ion_system_heap *sys_heap;
+	struct sg_table *table;
 	struct scatterlist *sg;
 	int i;
+
+	if (!buffer || !buffer->heap || !buffer->sg_table)
+		return;
+	sys_heap = container_of(buffer->heap, struct ion_system_heap, heap);
+	table = buffer->sg_table;
 
 	/* zero the buffer before goto page pool */
 	if (!(buffer->private_flags & ION_PRIV_FLAG_SHRINKER_FREE))
 		ion_heap_buffer_zero(buffer);
 
-	for_each_sgtable_sg(table, sg, i)
+	for_each_sgtable_sg(table, sg, i) {
+		if (!sg)
+			break;
 		free_buffer_page(sys_heap, buffer, sg_page(sg));
+	}
 	sg_free_table(table);
 	kfree(table);
 }
@@ -265,6 +271,10 @@ static struct ion_heap *__ion_system_heap_create(void)
 	if (ion_system_heap_create_pools(heap->pools))
 		goto free_heap;
 
+	/* &heap->heap is a pointer into the kzalloc'd block (container_of
+	 * pattern); caller retrieves the original pointer for kfree.
+	 */
+	/* coverity[leaked_storage:FALSE] */
 	return &heap->heap;
 
 free_heap:

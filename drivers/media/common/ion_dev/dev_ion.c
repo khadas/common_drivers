@@ -62,6 +62,8 @@ void meson_ion_buffer_to_phys(struct ion_buffer *buffer,
 
 	if (buffer) {
 		sg_table = buffer->sg_table;
+		if (!sg_table || !sg_table->sgl)
+			return;
 		page = sg_page(sg_table->sgl);
 		*addr = PFN_PHYS(page_to_pfn(page));
 		*len = buffer->size;

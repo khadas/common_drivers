@@ -22,12 +22,17 @@ void *ion_heap_map_kernel(struct ion_heap *heap,
 	struct sg_page_iter piter;
 	void *vaddr;
 	pgprot_t pgprot;
-	struct sg_table *table = buffer->sg_table;
-	int npages = PAGE_ALIGN(buffer->size) / PAGE_SIZE;
-	struct page **pages = vmalloc(array_size(npages,
-						 sizeof(struct page *)));
-	struct page **tmp = pages;
+	struct sg_table *table;
+	int npages;
+	struct page **pages = NULL;
+	struct page **tmp;
 
+	if (!buffer || !buffer->sg_table)
+		return ERR_PTR(-EINVAL);
+	table = buffer->sg_table;
+	npages = PAGE_ALIGN(buffer->size) / PAGE_SIZE;
+	pages = vmalloc(array_size(npages, sizeof(struct page *)));
+	tmp = pages;
 	if (!pages)
 		return ERR_PTR(-ENOMEM);
 
@@ -62,9 +67,14 @@ int ion_heap_map_user(struct ion_heap *heap, struct ion_buffer *buffer,
 		      struct vm_area_struct *vma)
 {
 	struct sg_page_iter piter;
-	struct sg_table *table = buffer->sg_table;
-	unsigned long addr = vma->vm_start;
+	struct sg_table *table;
+	unsigned long addr;
 	int ret;
+
+	if (!buffer || !buffer->sg_table)
+		return -EINVAL;
+	table = buffer->sg_table;
+	addr = vma->vm_start;
 
 	for_each_sgtable_page(table, &piter, vma->vm_pgoff) {
 		struct page *page = sg_page_iter_page(&piter);
@@ -118,8 +128,12 @@ static int ion_heap_sglist_zero(struct sg_table *sgt, pgprot_t pgprot)
 
 int ion_heap_buffer_zero(struct ion_buffer *buffer)
 {
-	struct sg_table *table = buffer->sg_table;
+	struct sg_table *table;
 	pgprot_t pgprot;
+
+	if (!buffer || !buffer->sg_table)
+		return 0;
+	table = buffer->sg_table;
 
 	if (buffer->flags & ION_FLAG_CACHED)
 		pgprot = PAGE_KERNEL;

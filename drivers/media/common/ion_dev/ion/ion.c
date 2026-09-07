@@ -116,6 +116,10 @@ static struct ion_buffer *ion_buffer_create(struct ion_heap *heap,
 	buffer->dev = dev;
 	buffer->size = len;
 
+	if (!heap->ops || !heap->ops->allocate) {
+		ret = -EINVAL;
+		goto err2;
+	}
 	ret = heap->ops->allocate(heap, buffer, len, flags);
 
 	if (ret) {
@@ -146,7 +150,8 @@ static struct ion_buffer *ion_buffer_create(struct ion_heap *heap,
 	return buffer;
 
 err1:
-	heap->ops->free(buffer);
+	if (heap->ops->free)
+		heap->ops->free(buffer);
 err2:
 	kfree(buffer);
 	return ERR_PTR(ret);
@@ -154,10 +159,14 @@ err2:
 
 void ion_buffer_destroy(struct ion_buffer *buffer)
 {
+	if (!buffer->heap || !buffer->heap->ops || !buffer->heap->ops->free)
+		return;
+
 	if (buffer->kmap_cnt > 0) {
 		pr_warn_once("%s: buffer still mapped in the kernel\n",
 			     __func__);
-		buffer->heap->ops->unmap_kernel(buffer->heap, buffer);
+		if (buffer->heap->ops->unmap_kernel)
+			buffer->heap->ops->unmap_kernel(buffer->heap, buffer);
 	}
 	buffer->heap->ops->free(buffer);
 	spin_lock(&buffer->heap->stat_lock);
@@ -172,6 +181,8 @@ static void _ion_buffer_destroy(struct ion_buffer *buffer)
 {
 	struct ion_heap *heap = buffer->heap;
 
+	if (!heap)
+		return;
 	if (heap->flags & ION_HEAP_FLAG_DEFER_FREE)
 		ion_heap_freelist_add(heap, buffer);
 	else
@@ -212,6 +223,8 @@ static struct sg_table *dup_sg_table(struct sg_table *table)
 	int ret, i;
 	struct scatterlist *sg, *new_sg;
 
+	if (!table || !table->sgl)
+		return ERR_PTR(-EINVAL);
 	new_table = kzalloc(sizeof(*new_table), GFP_KERNEL);
 	if (!new_table)
 		return ERR_PTR(-ENOMEM);
@@ -251,6 +264,8 @@ static int ion_dma_buf_attach(struct dma_buf *dmabuf,
 	struct sg_table *table;
 	struct ion_buffer *buffer = dmabuf->priv;
 
+	if (!buffer || !attachment->dev)
+		return -EINVAL;
 	a = kzalloc(sizeof(*a), GFP_KERNEL);
 	if (!a)
 		return -ENOMEM;
@@ -280,6 +295,8 @@ static void ion_dma_buf_detach(struct dma_buf *dmabuf,
 	struct ion_dma_buf_attachment *a = attachment->priv;
 	struct ion_buffer *buffer = dmabuf->priv;
 
+	if (!buffer || !a)
+		return;
 	mutex_lock(&buffer->lock);
 	list_del(&a->list);
 	mutex_unlock(&buffer->lock);
@@ -295,8 +312,11 @@ static struct sg_table *ion_map_dma_buf(struct dma_buf_attachment *attachment,
 	struct sg_table *table;
 	int ret;
 
+	if (!a || !attachment->dev)
+		return ERR_PTR(-EINVAL);
 	table = a->table;
-
+	if (!table)
+		return ERR_PTR(-EINVAL);
 	ret = dma_map_sgtable(attachment->dev, table, direction, 0);
 	if (ret)
 		return ERR_PTR(ret);
@@ -308,6 +328,8 @@ static void ion_unmap_dma_buf(struct dma_buf_attachment *attachment,
 			      struct sg_table *table,
 			      enum dma_data_direction direction)
 {
+	if (!attachment->dev)
+		return;
 	dma_unmap_sgtable(attachment->dev, table, direction, 0);
 }
 
@@ -316,12 +338,11 @@ static int ion_mmap(struct dma_buf *dmabuf, struct vm_area_struct *vma)
 	struct ion_buffer *buffer = dmabuf->priv;
 	int ret = 0;
 
-	if (!buffer->heap->ops->map_user) {
+	if (!buffer || !buffer->heap || !buffer->heap->ops || !buffer->heap->ops->map_user) {
 		pr_err("%s: this heap does not define a method for mapping to userspace\n",
 		       __func__);
 		return -EINVAL;
 	}
-
 	if (!(buffer->flags & ION_FLAG_CACHED))
 		vma->vm_page_prot = pgprot_writecombine(vma->vm_page_prot);
 
@@ -341,6 +362,8 @@ static void ion_dma_buf_release(struct dma_buf *dmabuf)
 {
 	struct ion_buffer *buffer = dmabuf->priv;
 
+	if (!buffer)
+		return;
 	_ion_buffer_destroy(buffer);
 }
 
@@ -352,6 +375,8 @@ static int ion_dma_buf_begin_cpu_access(struct dma_buf *dmabuf,
 	struct ion_dma_buf_attachment *a;
 	int ret = 0;
 
+	if (!buffer || !buffer->heap || !buffer->heap->ops)
+		return -EINVAL;
 	/*
 	 * TODO: Move this elsewhere because we don't always need a vaddr
 	 */
@@ -380,6 +405,8 @@ static int ion_dma_buf_end_cpu_access(struct dma_buf *dmabuf,
 	struct ion_buffer *buffer = dmabuf->priv;
 	struct ion_dma_buf_attachment *a;
 
+	if (!buffer || !buffer->heap || !buffer->heap->ops)
+		return -EINVAL;
 	if (buffer->heap->ops->map_kernel) {
 		mutex_lock(&buffer->lock);
 		ion_buffer_kmap_put(buffer);
@@ -452,8 +479,15 @@ struct dma_buf *ion_alloc(size_t len, unsigned int heap_id_mask, unsigned int fl
 			internal_dev->dev.parent = meson_ion_get_dev();
 #endif
 		/* flush alloc memory cache */
-		for_each_sg(buffer->sg_table->sgl, s, buffer->sg_table->nents, i)
+		if (!buffer->sg_table || !buffer->sg_table->sgl) {
+			_ion_buffer_destroy(buffer);
+			return ERR_PTR(-EINVAL);
+		}
+		for_each_sg(buffer->sg_table->sgl, s, buffer->sg_table->nents, i) {
+			if (!s)
+				break;
 			sg_dma_address(s) = sg_phys(s);
+		}
 		dma_sync_sg_for_device(internal_dev->dev.parent, buffer->sg_table->sgl,
 				       buffer->sg_table->nents,
 				       DMA_TO_DEVICE);
@@ -623,6 +657,11 @@ static int debug_shrink_set(void *data, u64 val)
 	struct shrink_control sc;
 	int objs;
 
+	if (!heap || !heap->shrinker->scan_objects || !heap->shrinker->count_objects) {
+		pr_err("%s: invalid shrinker\n", __func__);
+		return -EINVAL;
+	}
+
 	sc.gfp_mask = GFP_HIGHUSER;
 	sc.nr_to_scan = val;
 
@@ -640,6 +679,11 @@ static int debug_shrink_get(void *data, u64 *val)
 	struct ion_heap *heap = data;
 	struct shrink_control sc;
 	int objs;
+
+	if (!heap || !heap->shrinker->count_objects) {
+		pr_err("%s: invalid shrinker\n", __func__);
+		return -EINVAL;
+	}
 
 	sc.gfp_mask = GFP_HIGHUSER;
 	sc.nr_to_scan = 0;
@@ -663,7 +707,9 @@ void ion_device_add_heap(struct ion_heap *heap)
 		pr_err("%s: can not add heap with invalid ops struct.\n",
 		       __func__);
 
+	/* coverity[useless_call:FALSE] */
 	spin_lock_init(&heap->free_lock);
+	/* coverity[useless_call:FALSE] */
 	spin_lock_init(&heap->stat_lock);
 	heap->free_list_size = 0;
 
@@ -739,6 +785,11 @@ static int ion_device_create(void)
 	}
 
 	idev->debug_root = debugfs_create_dir("ion", NULL);
+	if (!idev->debug_root) {
+		pr_err("ion: failed to create debugfs.\n");
+		kfree(idev);
+		return -ENOMEM;
+	}
 	init_rwsem(&idev->lock);
 	plist_head_init(&idev->heaps);
 	internal_dev = idev;

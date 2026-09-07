@@ -178,8 +178,8 @@ static void gfcd_set_surfaces(struct meson_vpu_block *vblk,
 
 			tile_mode = !!(plane_info->afbc_inter_format & TILED_HEADER_EN);
 			/*reverse config*/
-			reg_ops->rdma_write_reg_bits(reg->gfcd_mif_mode_sel, reverse_x, 5, 1);
-			reg_ops->rdma_write_reg_bits(reg->gfcd_mif_mode_sel, reverse_y, 4, 1);
+			reg_ops->rdma_write_reg_bits(reg->gfcd_mif_mode_sel, reverse_x, 4, 1);
+			reg_ops->rdma_write_reg_bits(reg->gfcd_mif_mode_sel, reverse_y, 5, 1);
 
 			/* set header addr */
 			reg_ops->rdma_write_reg(reg->gfcd_mif_head_baddr, header_addr >> 4);

@@ -421,8 +421,13 @@ static int tx_crt_video_clk_set_a9(struct meson_tx_clk *tx_clk,
 	tx_clk_set_reg_bits(tx_clk, clk_ctrl, clk_div_reg, clk_div - 1, 0, 8);
 	/* bit[19]: enable clk_div0 */
 	tx_clk_set_reg_bits(tx_clk, clk_ctrl, clk_ctrl_reg, 1, 19, 1);
-	/* v2 div1 enable */
+	/* bit[0]: clk V2 div1 enable */
 	tx_clk_set_reg_bits(tx_clk, clk_ctrl, clk_ctrl_reg, 1, 0, 1);
+	/*
+	 * bit[1]: clk V2 div2 enable
+	 * For YUV 420 mode, the clock gate of div2 needs to be enabled
+	 */
+	tx_clk_set_reg_bits(tx_clk, clk_ctrl, clk_ctrl_reg, 1, 1, 1);
 
 	return 0;
 }
@@ -442,12 +447,16 @@ static int tx_crt_video_clk_disable_a9(struct meson_tx_clk *tx_clk, u8 vclk_sel)
 		tx_clk_set_reg_bits(tx_clk, clk_ctrl, CLKCTRL_VID_CLK_CTRL, 0, 19, 1);
 		/* bit[0]: v1 div1 disable */
 		tx_clk_set_reg_bits(tx_clk, clk_ctrl, CLKCTRL_VID_CLK_CTRL, 0, 0, 1);
+		/* bit[1]: v1 div2 disable */
+		tx_clk_set_reg_bits(tx_clk, clk_ctrl, CLKCTRL_VID_CLK_CTRL, 0, 1, 1);
 	} else if (vclk_sel == 1) {
 		/* path/div set for V2 */
 		/* bit[19]: disable clk_div0 */
 		tx_clk_set_reg_bits(tx_clk, clk_ctrl, CLKCTRL_VIID_CLK_CTRL, 0, 19, 1);
 		/* bit[0]: v2 div1 disable */
 		tx_clk_set_reg_bits(tx_clk, clk_ctrl, CLKCTRL_VIID_CLK_CTRL, 0, 0, 1);
+		/* bit[1]: v2 div2 disable */
+		tx_clk_set_reg_bits(tx_clk, clk_ctrl, CLKCTRL_VIID_CLK_CTRL, 0, 1, 1);
 	} else {
 		TX_ERROR(&tx_clk->tx_dev->tx_log, " invalid vclk_sel(%d)\n", vclk_sel);
 		return -EINVAL;
@@ -561,7 +570,7 @@ static int tx_pixel_clk_set_a9(struct meson_tx_clk *tx_clk,
 		// hdmi_fe_pixel gate -> VID_CLK_CTRL2[9]
 		tx_clk_set_reg_bits(tx_clk, clk_ctrl, CLKCTRL_VID_CLK_CTRL2, 1, 9, 1);
 	} else if (venc_sel == 1) {
-		// hdmi1_tx_pixel select -> HDMI_CLK_CTRL[27:24]
+		// hdmi1_tx_pixel select -> HDMI_CLK_CTRL[27:24] bit 27: select clk v2 path
 		tx_clk_set_reg_bits(tx_clk, clk_ctrl, CLKCTRL_HDMI_CLK_CTRL, pixel_clk_div, 24, 4);
 		// hdmi1_fe_pixel select -> HDMI_CLK_CTRL[31:28]
 		tx_clk_set_reg_bits(tx_clk, clk_ctrl, CLKCTRL_HDMI_CLK_CTRL, vclk_sel * 8, 28, 4);

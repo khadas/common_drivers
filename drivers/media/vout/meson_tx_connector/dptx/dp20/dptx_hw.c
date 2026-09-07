@@ -199,7 +199,8 @@ static void dptx_set_tu_config(struct dptx_hw_common *hw_comm, u8 vc_id, u32 pix
 	dptx20_reg_write(hw_comm, CORE_LEVEL,
 		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SRCX_TU_CONFIG), 64);
 
-	bits_per_pixel = dptx_calc_bpp(color, colordepth);
+	/* Consistent with calc_usr_data_bpp in ucode */
+	bits_per_pixel = dptx_get_color_component_cnt(color) * colordepth;
 	bandwidth = dptx20_reg_read(hw_comm, CORE_LEVEL, DPTX20_LINK_BW_SET) * 27;
 	bandwidth *= dptx20_reg_read(hw_comm, CORE_LEVEL, DPTX20_LANE_COUNT_SET);
 	if (bandwidth == 0)

@@ -1,4 +1,4 @@
-From 6fefb178b2a7612292dedf241f525860b4f1fea5 Mon Sep 17 00:00:00 2001
+From d1b2791e8eeef007a1dfd027cd9d0d5ea397b8a8 Mon Sep 17 00:00:00 2001
 From: Jianxiong Pan <jianxiong.pan@amlogic.com>
 Date: Thu, 22 Sep 2022 17:25:35 +0800
 Subject: [PATCH] mm: pin locked file after fault. [1/2]
@@ -43,7 +43,7 @@ index 6fd2804f01f4..8eb2fe86ee36 100644
  
  struct follow_page_context {
 diff --git a/mm/memory.c b/mm/memory.c
-index 24327bf560cc..1e15b9ebcc71 100644
+index 426475fd5d3c..1aa389de22bb 100644
 --- a/mm/memory.c
 +++ b/mm/memory.c
 @@ -90,6 +90,12 @@
@@ -59,7 +59,7 @@ index 24327bf560cc..1e15b9ebcc71 100644
  
  #include "pgalloc-track.h"
  #include "internal.h"
-@@ -5897,6 +5903,49 @@ static vm_fault_t handle_pte_fault(struct vm_fault *vmf)
+@@ -5912,6 +5918,49 @@ static vm_fault_t handle_pte_fault(struct vm_fault *vmf)
  	return 0;
  }
  
@@ -109,7 +109,7 @@ index 24327bf560cc..1e15b9ebcc71 100644
  /*
   * On entry, we hold either the VMA lock or the mmap_lock
   * (FAULT_FLAG_VMA_LOCK tells you which).  If VM_FAULT_RETRY is set in
-@@ -5913,6 +5962,9 @@ static vm_fault_t __handle_mm_fault(struct vm_area_struct *vma,
+@@ -5928,6 +5977,9 @@ static vm_fault_t __handle_mm_fault(struct vm_area_struct *vma,
  		.flags = flags,
  		.pgoff = linear_page_index(vma, address),
  		.gfp_mask = __get_fault_gfp_mask(vma),
@@ -119,7 +119,7 @@ index 24327bf560cc..1e15b9ebcc71 100644
  	};
  	struct mm_struct *mm = vma->vm_mm;
  	unsigned long vm_flags = vma->vm_flags;
-@@ -6002,7 +6054,25 @@ static vm_fault_t __handle_mm_fault(struct vm_area_struct *vma,
+@@ -6017,7 +6069,25 @@ static vm_fault_t __handle_mm_fault(struct vm_area_struct *vma,
  		}
  	}
  
@@ -146,7 +146,7 @@ index 24327bf560cc..1e15b9ebcc71 100644
  
  /**
 diff --git a/mm/migrate.c b/mm/migrate.c
-index 9b7c9c0f972c..c11a376514f5 100644
+index 17b7c7679b3f..e7ec9ca52dcd 100644
 --- a/mm/migrate.c
 +++ b/mm/migrate.c
 @@ -48,6 +48,9 @@
@@ -159,7 +159,7 @@ index 9b7c9c0f972c..c11a376514f5 100644
  
  #include <asm/tlbflush.h>
  
-@@ -1447,6 +1450,10 @@ static int migrate_folio_move(free_folio_t put_new_folio, unsigned long private,
+@@ -1449,6 +1452,10 @@ static int migrate_folio_move(free_folio_t put_new_folio, unsigned long private,
  		put_anon_vma(anon_vma);
  	folio_unlock(src);
  	migrate_folio_done(src, reason);
@@ -269,7 +269,7 @@ index 5560ae23119b..3de9c666e15f 100644
  			pra->vm_flags |= VM_LOCKED;
  			return false; /* To break the loop */
 diff --git a/mm/vmscan.c b/mm/vmscan.c
-index 87e9b91abb68..890b48edbbb6 100644
+index ee103737e553..7668c6c4c935 100644
 --- a/mm/vmscan.c
 +++ b/mm/vmscan.c
 @@ -68,6 +68,9 @@
@@ -288,7 +288,7 @@ index 87e9b91abb68..890b48edbbb6 100644
  
 +#ifdef CONFIG_AMLOGIC_PIN_LOCKED_FILE
 +			mapping = folio_mapping(folio);
-+			if (test_bit(AS_LOCK_MAPPING, &mapping->flags) &&
++			if (mapping && test_bit(AS_LOCK_MAPPING, &mapping->flags) &&
 +				!aml_is_pin_locked_file(folio_page(folio, 0)) && !folio_test_mlocked(folio))
 +				flags |= TTU_IGNORE_MLOCK;
 +#endif

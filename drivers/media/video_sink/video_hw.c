@@ -15952,7 +15952,8 @@ s32 layer_swap_frame(struct vframe_s *vf, struct video_layer_s *layer,
 		    layer->new_vframe_count == 1 ||
 		    (is_local_vf(layer->dispbuf))) {
 			first_picture = true;
-			frc_muted_frames = frc_mute_frames;
+			if (layer_id == 0)
+				frc_muted_frames = frc_mute_frames;
 		}
 	}
 

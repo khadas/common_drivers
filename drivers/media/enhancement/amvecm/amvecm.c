@@ -18672,6 +18672,12 @@ static void aml_vecm_dt_parse(struct amvecm_dev_s *devp, struct platform_device 
 			vpp_color_pri_sel = val;
 #endif
 
+		ret = of_property_read_u32(node, "contrast_dis_uv", &val);
+		if (ret)
+			pr_amvecm_dbg("Can't find contrast_dis_uv.\n");
+		else
+			contrast_disable_uv = val;
+
 		/*get compatible matched device, to get chip related data*/
 		of_id = of_match_device(aml_vecm_dt_match, &pdev->dev);
 		if (of_id) {

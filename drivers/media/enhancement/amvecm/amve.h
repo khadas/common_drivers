@@ -287,5 +287,6 @@ extern uint flag_lut3d_resume;
 void c5_vadj_gamma_init(void);
 void vpp_contrast_adj_by_uv(int cont_u, int cont_v, int vpp_index);
 
+extern unsigned int contrast_disable_uv;
 #endif
 

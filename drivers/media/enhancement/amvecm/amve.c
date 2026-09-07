@@ -98,6 +98,7 @@ int fmeter_slt;
 struct ve_hist_s video_ve_hist;
 #endif
 
+unsigned int contrast_disable_uv;
 unsigned int vpp_log[128][10];
 
 #ifndef CONFIG_AMLOGIC_ZAPPER_CUT
@@ -1953,6 +1954,11 @@ void vpp_contrast_adj_by_uv(int cont_u, int cont_v, int vpp_index)
 		{0, 1024, 0},
 		{0, 0, 1024},
 	};
+
+	if (contrast_disable_uv) {
+//		pr_info("contrast_adj_by_uv %d, %d\n", cont_u, cont_v);
+		return;
+	}
 
 	coef00 = matrix_yuv_bypass_coef[3];
 	coef01 = matrix_yuv_bypass_coef[4];

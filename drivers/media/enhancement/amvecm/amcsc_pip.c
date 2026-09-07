@@ -4755,6 +4755,25 @@ void video_post_process(struct vframe_s *vf,
 	};
 	enum hdr_type_e gamut_src_format = HDRTYPE_SDR;
 	int bypass_gamut_wrapper = 0;
+	unsigned int h_rate = 0;
+	unsigned int w_rate = 0;
+	unsigned int src_h = 0;
+	unsigned int src_w = 0;
+
+	if (vf) {
+		w_rate = vf->dpss_pps_dsx;
+		h_rate = vf->dpss_pps_dsy;
+
+		if (h_rate)
+			src_h = vf->height / (h_rate + 1);
+		else
+			src_h = vf->height;
+
+		if (w_rate)
+			src_w = vf->width / (w_rate + 1);
+		else
+			src_w = vf->width;
+	}
 
 	pr_csc(32, "%d  %s: vd_path=%d is vpp(%d %d) vpp_index = %d\n",
 		__LINE__,
@@ -4769,9 +4788,19 @@ void video_post_process(struct vframe_s *vf,
 		is_video_layer_on(VD2_PATH) ? "on" : "off",
 		get_hdr_module_status(vd_path, vpp_index),
 		cur_source_format[vd_path]);
+
 	cur_vd_path = vd_path;
+
 	if (cpu_after_eq(MESON_CPU_MAJOR_ID_TM2))
 		eo_sel = 1;
+
+	if (chip_type_id == chip_t6x &&
+		vd_path == VD1_PATH &&
+		vf && (vf->source_type == VFRAME_SOURCE_TYPE_HWC ||
+		(src_w == 384 && src_h == 180))) {
+		pr_csc(128, "[post_process] mute frame return.\n");
+		return;
+	}
 
 	if (get_hdr_module_status(vd_path, vpp_index) == HDR_MODULE_OFF) {
 		if (vd_path == VD1_PATH)

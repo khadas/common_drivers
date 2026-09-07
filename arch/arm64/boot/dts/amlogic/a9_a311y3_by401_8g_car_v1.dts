@@ -360,33 +360,36 @@
 			};
 		};
 
-		aml-audio-card,dai-link@1 {
-			format = "i2s";
-			mclk-fs = <256>;
-			continuous-clock;
-			//bitclock-inversion;
-			//frame-inversion;
-			/* master mode */
-			bitclock-master = <&tdmb>;
-			frame-master = <&tdmb>;
-			/* slave mode */
-			//bitclock-master = <&tdmbcodec>;
-			//frame-master = <&tdmbcodec>;
-			/* suffix-name, sync with android audio hal used for */
-			suffix-name = "alsaPORT-i2s-i2s4hdmirx";
-			cpu {
-				sound-dai = <&tdmb>;
-				dai-tdm-slot-tx-mask = <1 1>;
-				dai-tdm-slot-rx-mask = <1 1>;
-				dai-tdm-slot-num = <2>;
-				dai-tdm-slot-width = <32>;
-				system-clock-frequency = <12288000>;
-			};
-			tdmbcodec: codec {
-				prefix-names = "AMP", "AMP1";
-				sound-dai = <&ad82120b_68 &ad82120b_6c &es8939_10 &dummy_codec>;
-			};
-		};
+		/*
+		 * dai-link@1 (TDM-B + AD82120B) disabled on ARM.
+		 * TDMOUT_B / TDMIN_B I2S and amp init/enable are owned by HiFi DSP.
+		 * Do not probe Linux ASoC for this path (no ARM pcm_open / codec enable).
+		 *
+		 * aml-audio-card,dai-link@1 {
+		 *	format = "i2s";
+		 *	mclk-fs = <256>;
+		 *	continuous-clock;
+		 *	//bitclock-inversion;
+		 *	//frame-inversion;
+		 *	bitclock-master = <&tdmb>;
+		 *	frame-master = <&tdmb>;
+		 *	//bitclock-master = <&tdmbcodec>;
+		 *	//frame-master = <&tdmbcodec>;
+		 *	suffix-name = "alsaPORT-i2s-i2s4hdmirx";
+		 *	cpu {
+		 *		sound-dai = <&tdmb>;
+		 *		dai-tdm-slot-tx-mask = <1 1>;
+		 *		dai-tdm-slot-rx-mask = <1 1>;
+		 *		dai-tdm-slot-num = <2>;
+		 *		dai-tdm-slot-width = <32>;
+		 *		system-clock-frequency = <12288000>;
+		 *	};
+		 *	tdmbcodec: codec {
+		 *		prefix-names = "AMP", "AMP1";
+		 *		sound-dai = <&ad82120b_68 &ad82120b_6c &es8939_10 &dummy_codec>;
+		 *	};
+		 *};
+		 */
 
 		aml-audio-card,dai-link@2 {
 			format = "i2s";
@@ -979,20 +982,25 @@
 	pinctrl-0=<&i2c3_pins4>;
 	pinctrl-1=<&i2c3_pins4_sleep>;
 	clock-frequency = <300000>;
-	ad82120b_68: ad82120b@68 {
-		compatible = "ESMT,ad82120b";
-		#sound-dai-cells = <0>;
-		reset_pin-gpios = <&gpioa 13 GPIO_ACTIVE_HIGH>;
-		reg = <0x68>;
-		status = "okay";
-	};
-	ad82120b_6c: ad82120b@6c {
-		compatible = "ESMT,ad82120b";
-		#sound-dai-cells = <0>;
-		//reset_pin-gpios = <&gpio GPIOA_12 GPIO_ACTIVE_HIGH>;
-		reg = <0x6c>;
-		status = "okay";
-	};
+	/*
+	 * AD82120B @0x68/@0x6c: ARM disabled - DSP owns I2C init / PD (GPIOA_13).
+	 * Keep i2c3 for es8939 and other devices.
+	 *
+	 * ad82120b_68: ad82120b@68 {
+	 *	compatible = "ESMT,ad82120b";
+	 *	#sound-dai-cells = <0>;
+	 *	reset_pin-gpios = <&gpioa 13 GPIO_ACTIVE_HIGH>;
+	 *	reg = <0x68>;
+	 *	status = "okay";
+	 *};
+	 * ad82120b_6c: ad82120b@6c {
+	 *	compatible = "ESMT,ad82120b";
+	 *	#sound-dai-cells = <0>;
+	 *	//reset_pin-gpios = <&gpio GPIOA_12 GPIO_ACTIVE_HIGH>;
+	 *	reg = <0x6c>;
+	 *	status = "okay";
+	 *};
+	 */
 	es8939_10: es8939@10 {
 		compatible = "everest,es8389";
 		#sound-dai-cells = <0>;
@@ -1965,22 +1973,29 @@
 	tx_op_color_primary = <0>;
 };
 
+/*
+ * TDM-B (in/out) disabled on ARM - HiFi DSP owns TDMOUT_B / TDMIN_B pins & clocks.
+ * Do not claim pinctrl here or Linux will fight DSP padmux / start_clk_enable.
+ */
 &tdmb {
-	clocks = <&clkaudio CLKID_AUDIO_MCLK_B
-				&clkc CLKID_HIFI_PLL
-				&clkc CLKID_HIFI1_PLL
-				&clkaudio CLKID_AUDIO_MCLK_PAD1>;
-	clock-names = "mclk", "clk_srcpll", "clk_src_cd", "mclk_pad";
-	pinctrl-names = "tdm_pins","tdm_gpio";
-	pinctrl-0 = <
-			&mclk_1_pad
-			&tdmb_pin
-			&tdm_d2_pins
-			&tdm_d3_pins
-			&tdm_d5_pins
-			&tdm_d6_pins
-			&tdmb_clk_pins>;
-	pinctrl-1 = <&tdmout_b_gpio>;
+	status = "disabled";
+	/*
+	 * clocks = <&clkaudio CLKID_AUDIO_MCLK_B
+	 *			&clkc CLKID_HIFI_PLL
+	 *			&clkc CLKID_HIFI1_PLL
+	 *			&clkaudio CLKID_AUDIO_MCLK_PAD1>;
+	 * clock-names = "mclk", "clk_srcpll", "clk_src_cd", "mclk_pad";
+	 * pinctrl-names = "tdm_pins","tdm_gpio";
+	 * pinctrl-0 = <
+	 *		&mclk_1_pad
+	 *		&tdmb_pin
+	 *		&tdm_d2_pins
+	 *		&tdm_d3_pins
+	 *		&tdm_d5_pins
+	 *		&tdm_d6_pins
+	 *		&tdmb_clk_pins>;
+	 * pinctrl-1 = <&tdmout_b_gpio>;
+	 */
 };
 
 &pdma {

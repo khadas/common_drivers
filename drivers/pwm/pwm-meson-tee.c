@@ -231,7 +231,11 @@ static void meson_pwm_tee_enable(struct meson_pwm_tee *meson, struct pwm_device 
 		return;
 	}
 	channel->clk_div = channel->pre_div;
-	channel->rate = set_clk;
+	/* do not assign channel rate new.
+	 * because we set pre_div must using fixed clock.
+	 * otherwise pre_div will need set repeatedly.
+	 */
+	//channel->rate = set_clk;
 }
 
 static void meson_pwm_tee_disable(struct meson_pwm_tee *meson, struct pwm_device *pwm)

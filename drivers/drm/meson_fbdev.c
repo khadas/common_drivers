@@ -14,6 +14,7 @@
 #include <linux/dma-buf.h>
 #include <linux/fb.h>
 #include <linux/amlogic/ion.h>
+#include <linux/amlogic/media/vout/vout_notify.h>
 #if IS_ENABLED(CONFIG_AMLOGIC_DEBUG_ATRACE)
 #define KERNEL_ATRACE_TAG KERNEL_ATRACE_TAG_DRM
 #include <trace/events/meson_atrace.h>
@@ -910,6 +911,22 @@ static int am_meson_drm_fbdev_probe(struct drm_fb_helper *helper,
 		sizes.surface_width = private->ui_config.fb_w;
 		sizes.surface_height = private->ui_config.fb_h;
 		sizes.surface_bpp = private->ui_config.fb_bpp;
+	}
+
+	/* Use the active DRM mode for the primary fbdev. */
+	if (!private->ui_config.overlay_flag && sizesxx) {
+		u32 width = sizesxx->fb_width;
+		u32 height = sizesxx->fb_height;
+		struct vinfo_s *vinfo = get_current_vinfo();
+
+		if (vinfo && vinfo->width && vinfo->height) {
+			width = vinfo->width;
+			height = vinfo->height;
+		}
+		sizes.fb_width = width;
+		sizes.fb_height = height;
+		sizes.surface_width = width;
+		sizes.surface_height = height * 2;
 	}
 
 	sizes.surface_depth = PREFERRED_DEPTH;

@@ -464,7 +464,7 @@ void pio_enable_sm_mask_in_sync(struct pio_hw *pio, u32 mask)
 
 inline u8 pio_sm_get_pc(struct pio_hw *pio, u32 sm)
 {
-	u32 value;
+	u32 value = 0;
 
 	regmap_read(pio->regmap, PIO_SM0_ADDR_OFFSET + SM_CONFIG_OFFSET * sm, &value);
 
@@ -479,7 +479,7 @@ inline void pio_sm_exec(struct pio_hw *pio, u32 sm, u32 instr)
 
 inline bool pio_sm_is_exec_stalled(struct pio_hw *pio, u32 sm)
 {
-	u32 value;
+	u32 value = 0;
 
 	regmap_read(pio->regmap, PIO_SM0_EXECCTRL_OFFSET + SM_CONFIG_OFFSET * sm, &value);
 	return value & PIO_SM0_EXECCTRL_EXEC_STALLED_BITS;
@@ -566,7 +566,7 @@ inline void pio_sm_put(struct pio_hw *pio, u32 sm, u32 data)
 
 inline u32 pio_sm_get(struct pio_hw *pio, u32 sm)
 {
-	u32 value;
+	u32 value = 0;
 
 	regmap_read(pio->regmap, PIO_RXF0_OFFSET + sm * 4, &value);
 	return value;
@@ -574,7 +574,7 @@ inline u32 pio_sm_get(struct pio_hw *pio, u32 sm)
 
 bool pio_sm_is_rx_fifo_full(struct pio_hw *pio, u32 sm)
 {
-	u32 value;
+	u32 value = 0;
 
 	if (pio->version == 0) {
 		pr_err("%s:This version does not support this function\n", __func__);
@@ -588,7 +588,7 @@ bool pio_sm_is_rx_fifo_full(struct pio_hw *pio, u32 sm)
 
 bool pio_sm_is_rx_fifo_empty(struct pio_hw *pio, u32 sm)
 {
-	u32 value;
+	u32 value = 0;
 
 	if (pio->version == 0) {
 		regmap_read(pio->regmap, PIO_INTR_OFFSET, &value);
@@ -600,7 +600,7 @@ bool pio_sm_is_rx_fifo_empty(struct pio_hw *pio, u32 sm)
 
 u32 pio_sm_get_rx_fifo_level(struct pio_hw *pio, u32 sm)
 {
-	u32 value;
+	u32 value = 0;
 	u32 mask = PIO_FLEVEL_RX0_BITS >> PIO_FLEVEL_RX0_LSB;
 	u32 bitoffs = PIO_FLEVEL_RX0_LSB + sm * (PIO_FLEVEL_RX1_LSB - PIO_FLEVEL_RX0_LSB);
 
@@ -616,7 +616,7 @@ u32 pio_sm_get_rx_fifo_level(struct pio_hw *pio, u32 sm)
 
 bool pio_sm_is_tx_fifo_full(struct pio_hw *pio, u32 sm)
 {
-	u32 value;
+	u32 value = 0;
 
 	if (pio->version == 0) {
 		regmap_read(pio->regmap, PIO_INTR_OFFSET, &value);
@@ -629,7 +629,7 @@ bool pio_sm_is_tx_fifo_full(struct pio_hw *pio, u32 sm)
 
 bool pio_sm_is_tx_fifo_empty(struct pio_hw *pio, u32 sm)
 {
-	u32 value;
+	u32 value = 0;
 
 	if (pio->version == 0) {
 		pr_err("%s:This version does not support this function\n", __func__);
@@ -642,7 +642,7 @@ bool pio_sm_is_tx_fifo_empty(struct pio_hw *pio, u32 sm)
 
 u32 pio_sm_get_tx_fifo_level(struct pio_hw *pio, u32 sm)
 {
-	u32 value;
+	u32 value = 0;
 	u32 bitoffs = PIO_FLEVEL_TX0_LSB + sm * (PIO_FLEVEL_TX1_LSB - PIO_FLEVEL_TX0_LSB);
 	u32 mask = PIO_FLEVEL_TX0_BITS >> PIO_FLEVEL_TX0_LSB;
 
@@ -672,7 +672,7 @@ u32 pio_sm_get_blocking(struct pio_hw *pio, u32 sm)
 
 void pio_sm_drain_tx_fifo(struct pio_hw *pio, u32 sm)
 {
-	u32 instr, value, i;
+	u32 instr, value = 0, i;
 
 	regmap_read(pio->regmap, PIO_SM0_SHIFTCTRL_OFFSET + SM_CONFIG_OFFSET * sm, &value);
 
@@ -707,7 +707,7 @@ void pio_sm_set_clkdiv_int_frac(struct pio_hw *pio, u32 sm, u16 div_int, u8 div_
 
 void pio_sm_clear_fifos(struct pio_hw *pio, u32 sm)
 {
-	u32 value;
+	u32 value = 0;
 
 	/* flip fifojoint rx/tx bit and write back */
 	regmap_read(pio->regmap, PIO_SM0_SHIFTCTRL_OFFSET + SM_CONFIG_OFFSET * sm, &value);
@@ -721,11 +721,11 @@ void pio_sm_clear_fifos(struct pio_hw *pio, u32 sm)
 
 void pio_sm_set_pins_internal(struct pio_hw *pio, u32 sm, u32 pins)
 {
-	u32 pinctrl_saved;
-	u32 execctrl_saved;
+	u32 pinctrl_saved = 0;
+	u32 execctrl_saved = 0;
 	u32 remaining = 32;
 	u32 base = 0;
-	u32 decrement;
+	u32 decrement = 0;
 
 	regmap_read(pio->regmap, PIO_SM0_PINCTRL_OFFSET + SM_CONFIG_OFFSET * sm, &pinctrl_saved);
 	regmap_read(pio->regmap, PIO_SM0_EXECCTRL_OFFSET + SM_CONFIG_OFFSET * sm, &execctrl_saved);
@@ -758,8 +758,8 @@ void pio_sm_set_pins(struct pio_hw *pio, u32 sm, u32 pin_values)
 static void pio_sm_set_pins_with_mask_internal(struct pio_hw *pio, u32 sm, u32 pin_values,
 					       u32 pin_mask, bool pindirs)
 {
-	u32 pinctrl_saved;
-	u32 execctrl_saved;
+	u32 pinctrl_saved = 0;
+	u32 execctrl_saved = 0;
 
 	regmap_read(pio->regmap, PIO_SM0_PINCTRL_OFFSET + SM_CONFIG_OFFSET * sm, &pinctrl_saved);
 	regmap_read(pio->regmap, PIO_SM0_EXECCTRL_OFFSET + SM_CONFIG_OFFSET * sm, &execctrl_saved);
@@ -802,8 +802,8 @@ void pio_sm_set_pindirs_with_mask(struct pio_hw *pio, u32 sm, u32 pin_dirs, u32 
 int pio_sm_set_consecutive_pindirs(struct pio_hw *pio, u32 sm, u32 pins_base, u32 pin_count,
 				   bool is_out)
 {
-	u32 pinctrl_saved;
-	u32 execctrl_saved;
+	u32 pinctrl_saved = 0;
+	u32 execctrl_saved = 0;
 	u32 pindir_val = is_out ? 0x1f : 0;
 
 	regmap_read(pio->regmap, PIO_SM0_PINCTRL_OFFSET + SM_CONFIG_OFFSET * sm, &pinctrl_saved);
@@ -896,7 +896,7 @@ void pio_remove_program_and_unclaim_sm(const struct pio_program *program, struct
 
 inline bool pio_interrupt_get(struct pio_hw *pio, u32 pio_interrupt_num)
 {
-	u32 value;
+	u32 value = 0;
 
 	regmap_read(pio->regmap, PIO_IRQ_OFFSET, &value);
 	return value & (1u << pio_interrupt_num);

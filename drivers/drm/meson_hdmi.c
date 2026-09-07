@@ -52,6 +52,25 @@ static bool meson_hdmitx_is_alter_mode(struct drm_display_mode *mode);
 /*for hw limitation, limit to 1080p/720p for recovery ui.*/
 static bool hdmitx_set_smaller_pref = true;
 
+static bool meson_hdmitx_edid_pref_4k(struct hdmitx_common *tx_comm)
+{
+	unsigned char *edid;
+	u16 hactive, vactive;
+
+	if (!tx_comm)
+		return false;
+
+	edid = hdmitx_get_raw_edid(tx_comm);
+	if (!edid || edid[0] != 0x00 || edid[1] != 0xff)
+		return false;
+
+	/* The first base-block detailed timing is the EDID preferred timing. */
+	hactive = edid[56] | ((edid[58] & 0xf0) << 4);
+	vactive = edid[59] | ((edid[61] & 0xf0) << 4);
+
+	return hactive == 3840 && vactive == 2160;
+}
+
 /*TODO:will remove later.*/
 static struct drm_display_mode dummy_mode = {
 	.name = "dummy_l",
@@ -494,6 +513,8 @@ static int meson_hdmitx_mode_probed_add(int count, int *vics,
 	bool pref_flag;
 	struct meson_drm *priv;
 	struct meson_of_conf *conf;
+	struct hdmitx_common *tx_comm;
+	bool prefer_4k = false;
 	int i;
 
 	if (!am_hdmitx) {
@@ -503,6 +524,8 @@ static int meson_hdmitx_mode_probed_add(int count, int *vics,
 
 	priv = am_hdmitx->base.drm_priv;
 	conf = &priv->of_conf;
+	tx_comm = to_hdmitx_common(am_hdmitx->hdmitx_dev);
+	prefer_4k = meson_hdmitx_edid_pref_4k(tx_comm);
 
 	for (i = 0; i < count; i++) {
 		/*
@@ -525,7 +548,8 @@ static int meson_hdmitx_mode_probed_add(int count, int *vics,
 			 * select 1080P mode with hightest refresh rate first,
 			 * if not find then select 720p mode as pref mode
 			 */
-			if (conf->pref_mode && (!strcmp(conf->pref_mode, "2160p"))) {
+			if (conf->pref_mode && (!strcmp(conf->pref_mode, "2160p")) &&
+				prefer_4k) {
 				pref_flag = (!(mode->flags & DRM_MODE_FLAG_INTERLACE)) &&
 				((mode->hdisplay == 3840 && mode->vdisplay == 2160) ||
 				(mode->hdisplay == 1920 && mode->vdisplay == 1080) ||

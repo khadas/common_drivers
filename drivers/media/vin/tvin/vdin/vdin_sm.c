@@ -1233,7 +1233,7 @@ void tvin_smr(struct vdin_dev_s *devp)
 	if (devp->is_status_locked && (sm_p->sig_status != info->status ||
 		signal_chg & TVIN_SIG_DV_CHG || signal_chg & TVIN_SIG_HDR_CHG))
 		devp->is_need_re_cfg = true;
-	if (devp->is_need_re_cfg) {
+	if (devp->is_need_re_cfg || devp->re_cfg) {
 		devp->parm.info.status = TVIN_SIG_STATUS_UNSTABLE;
 		sm_dev[devp->index].state = TVIN_SM_STATUS_UNSTABLE;
 	}

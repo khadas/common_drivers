@@ -493,9 +493,9 @@ int am_meson_drm_fb_helper_set_par(struct fb_info *info)
 		pitches = ALIGN(sizes.fb_width * bytes_per_pixel, 64);
 		screen_size = pitches * sizes.fb_height;
 
-		if (fb_gem && fb_gem->size < info->screen_size) {
-			DRM_INFO("%s, GEM SIZE is not enough: %ld < %ld\n",
-				__func__, (unsigned long)fb_gem->size, screen_size);
+		if (fb_gem) {
+			DRM_INFO("%s, recreate framebuffer for %ux%u\n",
+				__func__, sizes.fb_width, sizes.fb_height);
 			am_meson_fbdev_free_fb_gem(info);
 			fb_gem = NULL;
 		}
@@ -516,7 +516,7 @@ int am_meson_drm_fb_helper_set_par(struct fb_info *info)
 		fb->format = drm_get_format_info(dev, &mode_cmd);
 
 		info->screen_size = fb->pitches[0] * fb->height;
-		//info->fix.smem_len = info->screen_size;
+		info->fix.smem_len = info->screen_size;
 
 		drm_fb_helper_fill_info(info, fb_helper, &sizes);
 		/* fix some bug in drm_fb_helper_full_info */

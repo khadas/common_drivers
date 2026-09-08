@@ -381,7 +381,7 @@ static int mediaproxy_release(struct inode *inode, struct file *filp)
 		return 0;
 	}
 	pr_dbg(1, "release session\n");
-	if (session->session_id >= 0) {
+	if (session->session_id >= 0 && session->lock) {
 		//not disconnect, get lock
 		struct mutex *lock = session->lock;
 
@@ -1208,7 +1208,7 @@ int media_proxy_produce_deinit(void *handle)
 
 	session = handle;
 	pr_dbg(1, "deinit session\n");
-	if (session->session_id >= 0) {
+	if (session->session_id >= 0 && session->lock) {
 		//not disconnect, get lock
 		struct mutex *lock = session->lock;
 

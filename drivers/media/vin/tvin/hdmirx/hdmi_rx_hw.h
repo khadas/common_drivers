@@ -3806,6 +3806,7 @@ void rx_i2c_monitor(u8 sel, u8 smp_mod, u8 trig_mod, u8 dump_mod);
 void rx_i2c_dump(void);
 void rx_add_timer(struct hdmirx_dev_s *rx_dev);
 void rx_del_timer(struct hdmirx_dev_s *rx_dev);
+void rx_shutdown_timer(struct hdmirx_dev_s *rx_dev);
 void aml_phy_offset_cal_handler(struct kthread_work *work);
 unsigned int is_rx22_binary_needed(void);
 void hdmirx_scdc_reset(u8 port);

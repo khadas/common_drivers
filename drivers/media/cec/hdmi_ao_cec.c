@@ -135,6 +135,10 @@ static int cecb_pick_msg(unsigned char *msg, unsigned char *out_len)
 	rtc_time64_to_tm(kts.tv_sec, &tm);
 
 	len = hdmirx_cec_read(DWC_CEC_RX_CNT);
+	if (len > MAX_MSG) {
+		CEC_ERR("%s: rx len %d > MAX_MSG, truncated\n", __func__, len);
+		len = MAX_MSG;
+	}
 	size = sprintf(msg_log_buf, "UTC+0 %ptRd %ptRt: [RX] len: %d, msg:", &tm, &tm, len);
 	for (i = 0; i < len; i++) {
 		msg[i] = hdmirx_cec_read(DWC_CEC_RX_DATA0 + i * 4);
@@ -253,6 +257,10 @@ static int ceca_rx_irq_handle(unsigned char *msg, unsigned char *len)
 	}
 
 	*len = aocec_rd_reg(CEC_RX_MSG_LENGTH) + 1;
+	if (*len > MAX_MSG) {
+		CEC_ERR("%s: rx len %d > MAX_MSG, truncated\n", __func__, *len);
+		*len = MAX_MSG;
+	}
 
 	for (i = 0; i < (*len) && i < MAX_MSG; i++)
 		msg[i] = aocec_rd_reg(CEC_RX_MSG_0_HEADER + i);
@@ -605,6 +613,11 @@ static void cec_rx_process(void)
 
 	if (len < 2 || !new_msg)		/* ignore ping message */
 		return;
+
+	if (len > MAX_MSG) {
+		CEC_ERR("%s: rx len %d > MAX_MSG, truncated\n", __func__, len);
+		len = MAX_MSG;
+	}
 
 	memcpy(msg, rx_msg, len);
 	initiator = ((msg[0] >> 4) & 0xf);

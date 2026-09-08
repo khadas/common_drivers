@@ -171,6 +171,18 @@ static int check_regmap_flag(u32 addr)
 }
 
 /*
+ * rx_reg_map_valid - check the module is really ioremapped
+ * @module: module index of the reg_map table
+ *
+ * returns true only when devm_ioremap succeeded for this module,
+ * so a failed mapping can never be dereferenced by rd/wr helpers
+ */
+static bool rx_reg_map_valid(enum map_addr_module_e module)
+{
+	return module < MAP_ADDR_MODULE_NUM && rx_reg_maps[module].p;
+}
+
+/*
  * hdmirx_rd_dwc - Read data from HDMI RX CTRL
  * @addr: register address
  *
@@ -1229,7 +1241,7 @@ u32 rd_reg(enum map_addr_module_e module,
 {
 	u32 val = 0;
 
-	if (module < MAP_ADDR_MODULE_NUM && check_regmap_flag(reg_addr))
+	if (rx_reg_map_valid(module) && check_regmap_flag(reg_addr))
 		val = readl(rx_reg_maps[module].p +
 			    (reg_addr - rx_reg_maps[module].phy_addr));
 	else
@@ -1246,7 +1258,7 @@ u32 rd_reg(enum map_addr_module_e module,
 void wr_reg(enum map_addr_module_e module,
 	    u32 reg_addr, u32 val)
 {
-	if (module < MAP_ADDR_MODULE_NUM && check_regmap_flag(reg_addr))
+	if (rx_reg_map_valid(module) && check_regmap_flag(reg_addr))
 		writel(val, rx_reg_maps[module].p +
 		       (reg_addr - rx_reg_maps[module].phy_addr));
 	else
@@ -1265,7 +1277,7 @@ unsigned char rd_reg_b(enum map_addr_module_e module,
 {
 	unsigned char val = 0;
 
-	if (module < MAP_ADDR_MODULE_NUM && check_regmap_flag(reg_addr))
+	if (rx_reg_map_valid(module) && check_regmap_flag(reg_addr))
 		val = readb(rx_reg_maps[module].p +
 			    (reg_addr - rx_reg_maps[module].phy_addr));
 	else
@@ -1282,7 +1294,7 @@ unsigned char rd_reg_b(enum map_addr_module_e module,
 void wr_reg_b(enum map_addr_module_e module,
 	      u32 reg_addr, unsigned char val)
 {
-	if (module < MAP_ADDR_MODULE_NUM && check_regmap_flag(reg_addr))
+	if (rx_reg_map_valid(module) && check_regmap_flag(reg_addr))
 		writeb(val, rx_reg_maps[module].p +
 		       (reg_addr - rx_reg_maps[module].phy_addr));
 	else
@@ -9111,6 +9123,31 @@ void rx_del_timer(struct hdmirx_dev_s *rx_dev)
 		if (log_level & DBG_LOG)
 			rx_pr("timer does not exist\n");
 	}
+}
+
+/*
+ * rx_shutdown_timer - permanently stop the self re-arming state timer
+ *
+ * rx_del_timer() only uses del_timer_sync(): it waits for a running
+ * hdmirx_timer_handler() but it cannot stop that handler from re-arming
+ * the timer on its way out, so it can return with the timer pending
+ * again.  That is fine for suspend, where the timer is restarted later,
+ * but not for teardown where the container of the timer is freed.
+ *
+ * Clear rx_info.timer_flag first so the handler stops re-arming, then use
+ * timer_shutdown_sync(), which prevents any further re-arm, so the timer
+ * is really dead when the teardown continues and hdevp is freed.
+ */
+void rx_shutdown_timer(struct hdmirx_dev_s *rx_dev)
+{
+	if (!rx_dev)
+		return;
+
+	rx_info.timer_flag = false;
+	timer_shutdown_sync(&rx_dev->timer);
+
+	if (log_level & DBG_LOG)
+		rx_pr("shutdown timer\n");
 }
 
 void hdmirx_qms_plus_en(bool en, u8 port)

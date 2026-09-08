@@ -620,6 +620,11 @@ void cec_message_op(unsigned char *msg, unsigned char len)
 	//cec handle just for tv product & need port mapping
 	if (cec_dev->dev_type != CEC_TV_ADDR || cec_dev->port_seq == 0)
 		return;
+	/* msg[] is MAX_MSG(16) bytes: never touch it beyond that,
+	 * and never let (len - 2) underflow
+	 */
+	if (len < 2 || len > MAX_MSG)
+		return;
 	//no spd list
 	if (list_empty(&spd_tx_device_info.spd_info_list))
 		return;
@@ -638,9 +643,9 @@ void cec_message_op(unsigned char *msg, unsigned char len)
 		}
 		break;
 	case CEC_OC_SET_OSD_NAME:
-		/* OSD name */
-		if (len > 16)
-			break;
+		/* OSD name: len has been clamped to [2, MAX_MSG(16)] above,
+		 * so (len - 2) never exceeds osd_name[16] / msg[MAX_MSG]
+		 */
 		logaddr = (msg[0] & 0xf0) >> 4;
 		list_for_each_entry(info, &spd_tx_device_info.spd_info_list, spd_info_list) {
 			if (strlen(info->osd_name) != (len - 2))

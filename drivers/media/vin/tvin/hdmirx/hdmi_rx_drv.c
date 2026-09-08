@@ -479,27 +479,37 @@ int rx_init_reg_map(struct platform_device *pdev)
 	struct resource res;
 	int size = 0;
 	int ret = 0;
+	int map_err = 0;
 
 	for (i = 0; i < MAP_ADDR_MODULE_NUM; i++) {
+		/* no reg entry for this module: nothing to map here */
 		ret  = of_address_to_resource(pdev->dev.of_node, i, &res);
-		if (ret) {
-			ret = -ENXIO;
-			break;
-		}
+		if (ret)
+			continue;
 
 		size =  resource_size(&res);
 		if (res.start == 0 || size == 0)
 			continue;
 
-		rx_reg_maps[i].p = devm_ioremap(&pdev->dev, res.start, size);
 		rx_reg_maps[i].phy_addr = res.start;
 		rx_reg_maps[i].size = size;
+		rx_reg_maps[i].p = devm_ioremap(&pdev->dev, res.start, size);
+		if (!rx_reg_maps[i].p) {
+			rx_pr("hdmirx: failed to ioremap reg map[%d] 0x%llx 0x%x\n",
+			      i, (unsigned long long)res.start,
+			      (unsigned int)size);
+			map_err = -ENOMEM;
+			/* keep mapping the remaining modules */
+			continue;
+		}
 
 		//remove to echo reg_map > /sys/class/hdmirx/hdmirx0/debug;
 		//rx_pr("phy_addr = 0x%x, size = 0x%x, maped:%px\n",
 		//	rx_reg_maps[i].phy_addr, size, rx_reg_maps[i].p);
 	}
-	return ret;
+
+	/* a missing reg entry is not an error, a failed ioremap is */
+	return map_err;
 }
 
 int rx_init_irq(struct platform_device *pdev, struct hdmirx_dev_s *hdevp)
@@ -5015,7 +5025,7 @@ static int hdmirx_probe(struct platform_device *pdev)
 #endif
 	mutex_init(&hdevp->rx_lock);
 	register_pm_notifier(&aml_hdcp22_pm_notifier);
-	hdevp->timer.function = hdmirx_timer_handler;
+	timer_setup(&hdevp->timer, hdmirx_timer_handler, 0);
 	hdevp->timer.expires = jiffies + TIMER_STATE_CHECK;
 	rx_add_timer(hdevp);
 	rx_info.boot_flag = true;
@@ -5151,6 +5161,16 @@ static void hdmirx_remove(struct platform_device *pdev)
 	struct hdmirx_dev_s *hdevp;
 
 	hdevp = platform_get_drvdata(pdev);
+	if (!hdevp)
+		return;
+
+	/*
+	 * Permanently stop the self re-arming state timer before its
+	 * container is freed: rx_del_timer()/del_timer_sync() can return with
+	 * the timer pending again, and the callback would then dereference
+	 * the freed hdevp through from_timer().
+	 */
+	rx_shutdown_timer(hdevp);
 
 	cancel_delayed_work_sync(&eq_dwork);
 	destroy_workqueue(eq_wq);

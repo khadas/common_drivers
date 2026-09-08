@@ -148,7 +148,7 @@ static int cecb_pick_msg(unsigned char *msg, unsigned char *out_len)
 
 	len = hdmirx_cec_read(DWC_CEC_RX_CNT);
 	size = sprintf(msg_log_buf, "cec b rx len %d:", len);
-	for (i = 0; i < len; i++) {
+	for (i = 0; i < len && i < MAX_MSG; i++) {
 		msg[i] = hdmirx_cec_read(DWC_CEC_RX_DATA0 + i * 4);
 		size += sprintf(msg_log_buf + size, " %02x", msg[i]);
 	}
@@ -842,8 +842,23 @@ static void cec_restore_pre_setting(void)
 
 static void cec_task(struct work_struct *work)
 {
-	struct delayed_work *dwork = &cec_dev->cec_work;
+	struct delayed_work *dwork;
 	unsigned int cec_cfg;
+
+	if (!cec_dev || !cec_dev->cec_thread)
+		return;
+
+	dwork = &cec_dev->cec_work;
+
+	/* cec_work is the only re-arm point of this loop: an early run
+	 * (queued by probe or by a rx irq) must keep it alive, otherwise
+	 * the periodic housekeeping would be dead forever
+	 */
+	if (!cec_dev->probe_finish || !std_ao_cec.adap) {
+		queue_delayed_work(cec_dev->cec_thread, dwork,
+				   CEC_FRAME_DELAY);
+		return;
+	}
 
 	cec_cfg = cec_config(0, 0);
 	if ((cec_cfg & CEC_FUNC_CFG_CEC_ON) &&
@@ -2825,7 +2840,6 @@ static int aml_aocec_probe(struct platform_device *pdev)
 	}
 #endif
 	INIT_DELAYED_WORK(&cec_dev->cec_work, cec_task);
-	queue_delayed_work(cec_dev->cec_thread, &cec_dev->cec_work, 0);
 	tasklet_init(&ceca_tasklet, ceca_tasklet_pro,
 			 (unsigned long)cec_dev);
 #if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21) || \
@@ -2933,6 +2947,10 @@ static int aml_aocec_probe(struct platform_device *pdev)
 #endif
 	CEC_ERR("%s success end\n", __func__);
 	cec_dev->probe_finish = true;
+	/* start the periodic task only now: it relies on probe_finish
+	 * and std_ao_cec.adap being set
+	 */
+	queue_delayed_work(cec_dev->cec_thread, &cec_dev->cec_work, 0);
 	return 0;
 #ifdef CONFIG_CEC_NOTIFIER
 #ifdef CONFIG_AMLOGIC_DRM_HDMI
@@ -2942,6 +2960,7 @@ static int aml_aocec_probe(struct platform_device *pdev)
 #endif
 tag_cec_allocate_adapter_fail:
 #ifdef CONFIG_AMLOGIC_MEDIA_TVIN_HDMI
+	cec_irq_enable(false);
 	unregister_cec_callback();
 #endif
 
@@ -3006,7 +3025,6 @@ static void aml_aocec_remove(struct platform_device *pdev)
 		else
 			free_irq(cec_dev->irq_ceca, (void *)cec_dev);
 	}
-	kfree(last_cec_msg);
 
 	if (cec_dev->cec_thread) {
 		cancel_delayed_work_sync(&cec_dev->cec_work);
@@ -3034,7 +3052,6 @@ static void aml_aocec_remove(struct platform_device *pdev)
 	input_unregister_device(cec_dev->cec_info.remote_cec_dev);
 	unregister_chrdev(cec_dev->cec_info.dev_no, CEC_DEV_NAME);
 	class_unregister(&aocec_class);
-	kfree(cec_dev);
 }
 
 #ifdef CONFIG_PM

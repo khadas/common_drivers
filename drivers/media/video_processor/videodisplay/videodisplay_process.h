@@ -182,6 +182,14 @@ enum vc_fence_status {
 	VC_FENCE_WAIT,
 };
 
+enum vd_private_flag {
+	VFRAME_PRIVATE_FLAG_SRC_HWC = 0x1,
+	VFRAME_PRIVATE_FLAG_HALF_SCREEN = 0x2,
+	VFRAME_PRIVATE_FLAG_BYPASS_CROP = 0x4,
+	VFRAME_PRIVATE_FLAG_MEDIA_SYNC = 0x8,
+	VFRAME_PRIVATE_FLAG_TUNNEL = 0x10,
+};
+
 struct output_axis {
 	int left;
 	int top;

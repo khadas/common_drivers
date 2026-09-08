@@ -237,7 +237,7 @@ struct videodisplay_dev {
 	struct timeval drop_start_time;
 	u32 drop_org_i_count;
 	u32 hdmi_drop_count;
-	int last_frc_delay;
+	int last_pipeline_delay;
 	struct vd_dump_info_s dump_info_yuv;
 	u32 cur_hold_count;
 	u32 hold_start_vsync;
@@ -245,6 +245,8 @@ struct videodisplay_dev {
 	struct aml_video_user_data user_data_msg[MAX_COMPOSER_COUNT];
 	bool is_mbd;
 	struct frames_info_t input_frames_info;
+	u32 syncid;
+	bool is_first_nts_tunnel_frame;
 };
 
 struct videodisplay_port_s *videodisplay_get_port(u32 index);

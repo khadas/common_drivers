@@ -1773,6 +1773,57 @@ static int video_wait_dma_fence(struct videodisplay_dev *dev,
 	return 1;
 }
 
+#ifdef CONFIG_AMLOGIC_MEDIA_DPSS
+static void vd_report_display_delay(struct videodisplay_dev *dev, struct vframe_s *vf)
+{
+	int frc_delay = 0;
+	int total_delay = 0;
+	u64 vsync_interval;
+
+	u32 input_fps = 0, output_fps = 0;
+
+	if (!vf)
+		return;
+
+	input_fps = 96000 / vf->duration;
+	if (input_fps == 25 || input_fps == 50 || input_fps == 100) {
+		if (dev->output_duration <= 60)
+			output_fps = 50;
+		else
+			output_fps = 100;
+	} else {
+		output_fps = dev->output_duration;
+	}
+
+	if (dev->index == 0)
+		frc_delay = dpss_frc_get_video_latency_new1(input_fps, output_fps);
+	else
+		frc_delay = 0;
+
+	vsync_interval = div_u64(1000000ULL, output_fps);
+	if (frc_delay == 0) {
+		total_delay = div_u64(vsync_interval * 3, 1000);
+
+		if (dev->index == 0)
+			total_delay += div_u64(vsync_interval, 2000);
+	} else {
+		total_delay = div_u64(vsync_interval, 1000) + frc_delay;
+	}
+
+	if ((dev->syncid != vf->syncid || abs(dev->last_pipeline_delay - total_delay) >= 10) &&
+		mediasync_callback &&
+		mediasync_callback->mediasync) {
+		vd_print(dev->index, PRINT_OTHER,
+			"id-%d total delay(%d) update, frc_delay(%d), ifps:%d ofps:%d, callback.\n",
+			vf->syncid, total_delay, frc_delay, input_fps, output_fps);
+		mediasync_callback->mediasync(vf->syncid, 0, &total_delay);
+		dev->last_pipeline_delay = total_delay;
+	}
+	if (dev->syncid != vf->syncid)
+		dev->syncid = vf->syncid;
+}
+#endif
+
 static void vframe_do_mosaic_22(struct videodisplay_dev *dev,
 				struct received_frames_t *received_frames)
 {
@@ -3175,6 +3226,11 @@ static int videodisplay_drop_frame(struct videodisplay_dev *dev,
 		"%s:vdin:%d dtv:%d dec:%d dpss:%d\n",
 		__func__, vdin_need_drop, dtv_need_drop, dec_need_drop, dpss_need_drop);
 
+	if (dev->is_first_nts_tunnel_frame) {
+		vd_print(dev->index, PRINT_OTHER,
+			"videodisplay drop: nts first tunnel vf frame_index %d\n", vf->frame_index);
+		return true;
+	}
 	if (dpss_need_drop && (vf->type_ext & VIDTYPE_EXT_DPSS_DROP)) {
 		vd_print(dev->index, PRINT_OTHER,
 			"dpss drop: frame_index %d\n", vf->frame_index);
@@ -3750,7 +3806,14 @@ static void vframe_display(struct videodisplay_dev *dev,
 			}
 
 			vd_video_wait_decode_fence(dev, vf);
-
+#ifdef CONFIG_AMLOGIC_MEDIA_DPSS
+			vd_report_display_delay(dev, vf);
+			if (frame_info->private_flag & VFRAME_PRIVATE_FLAG_MEDIA_SYNC) {
+				vd_print(dev->index, PRINT_OTHER,
+					"vd: special tunnel first frame\n");
+				dev->is_first_nts_tunnel_frame = true;
+			}
+#endif
 			if (videodisplay_drop_frame(dev, vf, frame_info->dmabuf[0])) {
 #ifdef CONFIG_AMLOGIC_MEDIA_PROXY
 				ktime_get_real_ts64(&ts);
@@ -3760,7 +3823,10 @@ static void vframe_display(struct videodisplay_dev *dev,
 				dma_buf_put(frame_info->dmabuf[0]);
 				if (frame_info->dmabuf[1])
 					dma_buf_put(frame_info->dmabuf[1]);
-				dma_fence_signal(frame_info->release_fence);
+				if (!dev->is_first_nts_tunnel_frame)
+					dma_fence_signal(frame_info->release_fence);
+				else
+					dev->is_first_nts_tunnel_frame = false;
 				dma_fence_put(frame_info->release_fence);
 				atomic_set(&received_frames->on_use, false);
 				vd_prepare_data_q_put(dev, vd_prepare);
@@ -3973,10 +4039,10 @@ static void vframe_display(struct videodisplay_dev *dev,
 		vf->bitdepth = frame_info->bitdepth;
 	}
 
-	if (frame_info->private_flag & 0x1)
+	if (frame_info->private_flag & VFRAME_PRIVATE_FLAG_SRC_HWC)
 		vf->source_type = VFRAME_SOURCE_TYPE_HWC;
 
-	if (frame_info->private_flag & 0x2) {
+	if (frame_info->private_flag & VFRAME_PRIVATE_FLAG_HALF_SCREEN) {
 		vd_print(dev->index, PRINT_AXIS, "need add VFRAME_HALF_SCREEN.\n");
 		vf->type_ext |= VIDTYPE_EXT_FORCE_CROP;
 	}
@@ -4301,11 +4367,11 @@ void vd_vpp_toggle_cur_vf(struct vframe_s *vf, int layer_index)
 
 		if (is_repeat_vf(vf, layer_index)) {
 #ifdef CONFIG_AMLOGIC_MEDIA_DPSS
-			vd_print(layer_index, PRINT_OTHER,
+			vd_print(layer_index, PRINT_AVSYNC_REPORT,
 				"display module: frame_index=%d, total_cost:%lld",
 				vf->frame_index, last_vframe_param[layer_index].total_cost);
 #else
-			vd_print(layer_index, PRINT_OTHER,
+			vd_print(layer_index, PRINT_AVSYNC_REPORT,
 				"display module: frame_index=%d, total_cost:%lld, frc_delay=%d",
 				vf->frame_index,
 				last_vframe_param[layer_index].total_cost, frc_delay);
@@ -4314,7 +4380,7 @@ void vd_vpp_toggle_cur_vf(struct vframe_s *vf, int layer_index)
 		}
 
 		if (!vsync_pts_inc_scale_base[layer_index]) {
-			vd_print(layer_index, PRINT_OTHER,
+			vd_print(layer_index, PRINT_AVSYNC_REPORT,
 				"display module: invalid vsync scale base\n");
 			return;
 		}
@@ -4326,7 +4392,7 @@ void vd_vpp_toggle_cur_vf(struct vframe_s *vf, int layer_index)
 
 #ifdef CONFIG_AMLOGIC_MEDIA_DPSS
 		total_cost = vpp_toggle_time - vf->display_recv_times + vsync;
-		vd_print(layer_index, PRINT_OTHER,
+		vd_print(layer_index, PRINT_AVSYNC_REPORT,
 			"display module: frame_index=%d, total_cost:%lld",
 			vf->frame_index, total_cost);
 #else
@@ -4335,7 +4401,7 @@ void vd_vpp_toggle_cur_vf(struct vframe_s *vf, int layer_index)
 		frc_delay = frc_get_video_latency();
 #endif
 		total_cost = vpp_toggle_time - vf->display_recv_times + vsync + frc_delay;
-		vd_print(layer_index, PRINT_OTHER,
+		vd_print(layer_index, PRINT_AVSYNC_REPORT,
 			"display module: frame_index=%d, total_cost:%lld, frc_delay=%d",
 			vf->frame_index, total_cost, frc_delay);
 #endif
@@ -4374,23 +4440,17 @@ static struct vframe_s *vd_vf_peek(void *op_arg)
 	bool dpss_tvin_enable_pulldown;
 	int total_delay_vsync;
 	struct timespec64 cur_spec_time;
-	int frc_delay = 0;
 	u32 hold_vsync_count = 0, cur_hold_count = 0;
 
 	time1 = dev->start_time;
 	time2 = vsync_time[dev->index];
 
 	if (kfifo_peek(&dev->ready_q, &vf)) {
-		vd_print(dev->index, PRINT_INFO, "peek: check need peek.\n");
-		frc_delay = get_playback_delay_duration();
-		if (dev->last_frc_delay != frc_delay &&
-			mediasync_callback &&
-			mediasync_callback->mediasync) {
-			vd_print(dev->index, PRINT_OTHER, "frc delay(%d) update, callback.\n",
-				frc_delay);
-			mediasync_callback->mediasync(vf->syncid, 0, &frc_delay);
-			dev->last_frc_delay = frc_delay;
+		if (!vf) {
+			vd_print(dev->index, PRINT_OTHER, "peek: vf is UNLL.\n");
+			return NULL;
 		}
+
 		if (is_video_process_in_thread() && dev->low_latency_case == 2) {
 			ktime_get_ts64(&cur_spec_time);
 			vd_print(dev->index, PRINT_OTHER,
@@ -4507,8 +4567,7 @@ static struct vframe_s *vd_vf_peek(void *op_arg)
 			(dev->enable_pulldown || enable_new_afr_pattern)) {
 			open_pulldown = true;
 			ready_len = kfifo_len(&dev->ready_q);
-			if ((ready_len > 1 && vd_pulldown_level == 1) ||
-				(ready_len > 2 && vd_pulldown_level > 1)) {
+			if (ready_len > 2 && vd_pulldown_level > 1) {
 				open_pulldown = false;
 				vd_print(dev->index, PRINT_PATTERN, "ready_q len=%d\n", ready_len);
 			}
@@ -5086,11 +5145,13 @@ static int video_display_init(struct videodisplay_dev *dev)
 	dev->last_vf_from_dpss = false;
 	dev->drop_org_i_count = 0;
 	dev->hdmi_drop_count = 0;
-	dev->last_frc_delay = 0;
+	dev->last_pipeline_delay = 0;
 	dev->cur_hold_count = 0;
 	dev->last_file = NULL;
 	dev->hold_start_vsync = 0;
 	dev->is_pattern_locked = false;
+	dev->syncid = 0;
+	dev->is_first_nts_tunnel_frame = false;
 	dev_array[dev->index] = dev;
 	init_completion(&dev->task_done);
 	for (i = 0; i < MAX_VD_LAYERS; i++)

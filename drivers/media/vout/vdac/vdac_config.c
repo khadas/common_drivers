@@ -332,7 +332,7 @@ static struct meson_vdac_data meson_t6d_vdac_data = {
 	.reg_vid2_clk_div = CLKCTRL_VIID_CLK_DIV,
 	.ctrl_table = vdac_ctrl_enable_t6d,
 	.cdac_disable = 1,
-	.bypass_cfg_cntl0 = 0x00409982, //vlsi suggestion value
+	.bypass_cfg_cntl0 = 0x00419982, //vlsi suggestion value
 	.cvbsout_cfg_cntl0 = 0x00419a82, //vlsi suggestion value
 };
 
@@ -345,7 +345,7 @@ static struct meson_vdac_data meson_t6w_vdac_data = {
 	.reg_vid2_clk_div = CLKCTRL_VIID_CLK_DIV,
 	.ctrl_table = vdac_ctrl_enable_t6w,
 	.cdac_disable = 1,
-	.bypass_cfg_cntl0 = 0x00409982, //vlsi suggestion value
+	.bypass_cfg_cntl0 = 0x00419982, //vlsi suggestion value
 	.cvbsout_cfg_cntl0 = 0x00419a82, //vlsi suggestion value
 };
 
@@ -358,7 +358,7 @@ static struct meson_vdac_data meson_t6x_vdac_data = {
 	.reg_vid2_clk_div = CLKCTRL_VIID_CLK_DIV,
 	.ctrl_table = vdac_ctrl_enable_t6x,
 	.cdac_disable = 1,
-	.bypass_cfg_cntl0 = 0x00409982, //vlsi suggestion value
+	.bypass_cfg_cntl0 = 0x00419982, //vlsi suggestion value
 	.cvbsout_cfg_cntl0 = 0x00419a82, //vlsi suggestion value
 };
 #endif
@@ -472,7 +472,7 @@ struct meson_vdac_data *aml_vdac_config_probe(struct platform_device *pdev)
 		pr_info("not get cdac_disable.\n");
 		data->cdac_disable = 0;
 	} else {
-		data->cdac_disable = value;
+		data->cdac_disable = !!value;
 	}
 
 	return data;

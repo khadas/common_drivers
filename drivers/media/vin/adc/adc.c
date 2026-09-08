@@ -1902,6 +1902,15 @@ void adc_config_cvbsout(u8 sel)
 			cntl1_val = 0x80;
 		}
 		break;
+	case ADC_CHIP_T6W:
+		if (sel) {
+			cntl0_val = 0x00419a82;
+			cntl1_val = 0xc0;
+		} else {
+			cntl0_val = 0x00419982;
+			cntl1_val = 0x80;
+		}
+		break;
 	case ADC_CHIP_T6X:
 		if (sel) {
 			cntl0_val = 0x00419a82;

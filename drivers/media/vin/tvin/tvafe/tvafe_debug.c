@@ -62,6 +62,7 @@ static void tvafe_state(struct tvafe_dev_s *devp)
 		devp->tvafe.aspect_ratio_cnt);
 	tvafe_pr_info("tvafe_info_s->active_ratio:%d\n",
 		devp->tvafe.active_ratio);
+	tvafe_pr_info("cvbs_out_en:%d\n\n", devp->cvbs_out_en);
 	/* tvafe_dev_s->tvin_parm_s struct info */
 	tvafe_pr_info("\n!!tvafe_dev_s->tvin_parm_s struct info:\n");
 	tvafe_pr_info("tvin_parm_s->index:%d\n", parm->index);
@@ -538,6 +539,13 @@ static ssize_t debug_store(struct device *dev,
 		}
 		pr_info("[tvafe..]%s: tvafe_atv_search_channel = %d\n",
 			__func__, tvafe_atv_search_channel);
+	} else if (!strncmp(buff, "cvbs_out", strlen("cvbs_out"))) {
+		if (parm[1]) {
+			if (kstrtouint(parm[1], 16, &val) < 0)
+				goto tvafe_store_err;
+			devp->cvbs_out_en = (val ? true : false);
+		}
+		pr_info("[tvafe..] cvbs_out_en = %d\n", devp->cvbs_out_en);
 	} else if (!strncmp(buff, "print", strlen("print"))) {
 		if (parm[1]) {
 			if (kstrtouint(parm[1], 16, &tvafe_dbg_print) < 0)

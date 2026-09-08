@@ -208,6 +208,7 @@ struct tvafe_dev_s {
 	unsigned int def_ntsc_crop;
 	unsigned int def_pai_i_crop;
 	u8 tvafe_dbg;
+	bool cvbs_out_en;
 };
 
 struct tvafe_image_position_s {
@@ -242,6 +243,7 @@ int tvafe_pq_config_probe(struct meson_tvafe_data *tvafe_data);
 void cvd_set_shift_cnt(enum tvafe_cvd2_shift_cnt_e src, unsigned int val);
 unsigned int cvd_get_shift_cnt(enum tvafe_cvd2_shift_cnt_e src);
 int tvafe_bringup_detect_signal(struct tvafe_dev_s *devp, enum tvin_port_e port);
+void adc_config_cvbsout(u8 sel);
 
 #endif  /* _TVAFE_H */
 

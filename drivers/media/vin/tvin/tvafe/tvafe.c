@@ -494,6 +494,7 @@ static int tvafe_dec_open(struct tvin_frontend_s *fe, enum tvin_port_e port,
 //#endif
 	tvafe->aspect_ratio_cnt = 0;
 	tvafe->aspect_ratio = TVIN_ASPECT_NULL;
+
 	tvafe_pr_info("%s open port:0x%x ok.\n", __func__, port);
 
 	mutex_unlock(&devp->afe_mutex);
@@ -563,6 +564,13 @@ static void tvafe_dec_start(struct tvin_frontend_s *fe, enum tvin_sig_fmt_e fmt,
 	devp->flags |= TVAFE_FLAG_DEV_STARTED;
 	acd_ntscm_h_back = R_APB_REG(ACD_REG_2D);
 	ntscm_cvd_2e = R_APB_REG(CVD2_ACTIVE_VIDEO_HSTART) & 0xff;
+
+	if (devp->cvbs_out_en) {
+		if (IS_TVAFE_ATV_SRC(port))
+			adc_config_cvbsout(1);
+		else if (IS_TVAFE_AVIN_SRC(port))
+			adc_config_cvbsout(0);
+	}
 	tvafe_pr_info("%s start fmt:%s ok.acd_ntscm_h_back=%#x,ntscm_cvd_2e:%#x\n",
 			__func__, tvin_sig_fmt_str(fmt), acd_ntscm_h_back, ntscm_cvd_2e);
 #ifdef CONFIG_AMLOGIC_ATV_DEMOD
@@ -2018,6 +2026,9 @@ static int tvafe_drv_probe(struct platform_device *pdev)
 				(u32)tdevp->cma_mem_size / SZ_1M);
 	}
 #endif
+	tdevp->cvbs_out_en = of_property_read_bool(pdev->dev.of_node,
+						"cvbs_out");
+
 	tvafe_use_reserved_mem = 0;
 	if (tdevp->cma_config_en != 1) {
 		tdevp->mem.start = res.start;

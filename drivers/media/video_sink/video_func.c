@@ -6343,7 +6343,7 @@ exit:
 	}
 #ifdef CONFIG_AMLOGIC_MEDIA_DPSS
 	/* post vsync signal notify for dpss-rdma */
-	post_vsync_signal_to_dpss_rdma();
+	vsync_signal_to_dpss();
 #endif
 LATE_PROC:
 	misc_late_proc();

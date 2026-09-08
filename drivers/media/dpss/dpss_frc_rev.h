@@ -49,8 +49,9 @@
 // dpss:20260623 modify inp rdmif size
 // dpss:20260703 fixed some flow bug
 // dpss:20260728 do not call fw when UI off
+// dpss:20260820 add reverse interface
 
-#define DPSS_FRC_FW_VER			"20260818 add reverse interface"
+#define DPSS_FRC_FW_VER			"20260910 add game frc file"
 #define DPSS_FRC_KERDRV_VER                  1000
 
 //#define DPSS_FRC_DEVNO		1

@@ -181,7 +181,6 @@ extern u32 det_filmmode_chg;
 extern struct TRANS trans;
 bool dpss_get_h_bypass(void);
 void hw_config_top_post(struct PRM_DPSS_TOP *prm_top);
-void venc_vrr_vdin(void);
 void dpss_hdr_int(unsigned int x, unsigned int y,
 	unsigned int path_mode);
 void dpss_dv_init(void);

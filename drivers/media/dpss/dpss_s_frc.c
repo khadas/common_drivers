@@ -47,6 +47,7 @@
 #include "dpss_frc_dbg.h"
 #include "dpss_frc_memc_dbg.h"
 #include "dpss_s_frc.h"
+#include "dpss_frc_game.h"
 #include "dpss_frc_rev.h"
 #include "dpss_rdma_frc.h"
 #include "hw/define.h"
@@ -1453,7 +1454,6 @@ void init_frc_post(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs)
 	struct frc_chip_st *pchip_st = dpss_get_frc_st();
 	struct frc_state_s *state_st;
 	struct dpss_game_state_s *game_st;
-	u32 reg_val;
 
 	if (!pchip_st) {
 		DBG_ERR("frc_post init: pchip_st is null\n");
@@ -1477,35 +1477,7 @@ void init_frc_post(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs)
 			wr(FRC_DPSS_TBC_MUX_DOUT_SEL, 0x88883180);//tbc mux, vdin->inp->me->mc->vpp
 	}
 	if (is_memc_game_enabled(prm_top)) {
-		w_reg_bit(FRC_DPSS_SRC_BUFF_RLS_CTRL, 1, 0, 1);	//release in order=1, 0:disorder
-		w_reg_bit(FRC_DAE_FRM_DLY_NUM, 1, 0, 5);	//reg_dae_frm_dly_num
-		//w_reg_bit(FRC_DPSS_LLM, 1, 0, 1);	// game mode
-		//w_reg_bit(FRC_DPSS_LLM, 1, 3, 1);
-		reg_val = rd(FRC_DPSS_LLM);
-		reg_val |= (1 << 0) | (1 << 3);  // set bits 0 and 3
-		wr(FRC_DPSS_LLM, reg_val);
-
-		w_reg_bit(FRC_ME_TOP_CTRL, 1, 29, 1);	//reg_me_mode_ctrl
-		// w_reg_bit(0x1139,3,8,2);// change vdin line clr from frm_done to frm_rst
-		// wr(VPU_DAE_WRAP_BYPASS, (prm_top->frm_hsize << 16) | prm_top->frm_vsize);
-		wr(VPU_DAE_WRAP_BYPASS,
-			(prm_dae->prm_size.me_hsize << 16) | prm_dae->prm_size.me_vsize);
-
-		w_reg_bit(FRC_REG_BLK_SCALE, 0, 0, 2);	//change form badedit to normal mode
-		w_reg_bit(VPU_DAE_WRAP_CTRL, 0, 0, 1);	//change frc me frm_start to hold-lint mode
-		if (prm_top->game_mode_n2m == 1) {
-			// wr(FRC_DPSS_TBC_MUX_DOUT_SEL, 0x88883088);	//tbc mux, vdin->me->mc->vpp
-			//w_reg_bit(FRC_REG_TOP_CTRL7, 0x40000,0,20); //todo 1:2
-			w_reg_bit_vc(VDIN_TOP_MISC, 2, 10, 2);
-		} else {
-			w_reg_bit_vc(VDIN_TOP_MISC, 0, 10, 2);  // game film
-		}
-		cfg_dpss_gmd_phs_lut(prm_top->frc_ratio, 1);	//set phase ini
-
-		//change inp-tbc-ctrl frm_start from auto-config to reg-config
-		if (prm_top->sw_buf_rls_en == 1)
-			w_reg_bit(FRC_INP_HOLD_CTRL, 1, 24, 1);
-
+		dpss_frc_game_post_cfg(prm_top, prm_dae);
 	} else {
 		w_reg_bit(FRC_DPSS_SRC_BUFF_RLS_CTRL, 0, 0, 1);
 		w_reg_bit(FRC_DAE_FRM_DLY_NUM, 2, 0, 5);
@@ -1627,7 +1599,7 @@ void frc_prm_top_init_vfm(struct dpss_ch_s *pch,
 			prm_top->alig_hmode     = 1;
 			prm_top->alig_vmode     = 1;
 			dbg_i2("input is UHD\n");
-		}
+	}
 		prm_top->fnr_sw_mode = 0;
 		prm_top->cfg_seed = 1;
 		prm_top->frc_en = true;
@@ -1991,47 +1963,7 @@ void frc_only_int(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs, struct vfram
 			wr(FRC_DPSS_TBC_MUX_DOUT_SEL, 0x88883180);//tbc mux, vdin->inp->me->mc->vpp
 	}
 	if (is_memc_game_enabled(prm_top)) {
-		w_reg_bit(FRC_DPSS_SRC_BUFF_RLS_CTRL, 1, 0, 1);	//release in order=1, 0:disorder
-		w_reg_bit(FRC_DAE_FRM_DLY_NUM, 1, 0, 5);	//reg_dae_frm_dly_num
-		w_reg_bit(FRC_DPSS_LLM, 1, 0, 1);	// game mode
-		w_reg_bit(FRC_DPSS_LLM, 1, 3, 1);   // game mode inp
-		w_reg_bit(FRC_ME_TOP_CTRL, 1, 29, 1);	//reg_me_mode_ctrl
-		// w_reg_bit(0x1139,3,8,2);//reg_line_clr,chg vdin line clr from frm_done to frm_rst
-		// wr(VPU_DAE_WRAP_BYPASS, (prm_top->frm_hsize << 16) | prm_top->frm_vsize);
-		wr(VPU_DAE_WRAP_BYPASS,
-			(prm_dae->prm_size.me_hsize << 16) | prm_dae->prm_size.me_vsize);
-
-		w_reg_bit(FRC_REG_BLK_SCALE, 0, 0, 2);	//phase gain chg form badedit to normal mode
-		w_reg_bit(VPU_DAE_WRAP_CTRL, 0, 0, 1);	//change frc me frm_start to hold-lint mode
-		//if (prm_top->game_mode_n2m == 1) {
-			// wr(FRC_DPSS_TBC_MUX_DOUT_SEL, 0x88883088);	//tbc mux, vdin->me->mc->vpp
-			//w_reg_bit(FRC_REG_TOP_CTRL7, 0x40000,0,20); //todo 1:2
-			//w_reg_bit_vc(VDIN_TOP_MISC, 2, 10, 2);
-		//} else {
-			// game film ((vdin done chg index)
-			//w_reg_bit_vc(VDIN_TOP_MISC, 0, 10, 2);
-		//}
-		w_reg_bit_vc(VDIN_TOP_MISC, 2, 10, 2); //vdin isr start chg index
-		wr(FRC_DPSS_TBC_MUX_DOUT_SEL, 0x88883180); //tbc mux, vdin->inp->me->mc->vpp
-		cfg_dpss_gmd_phs_lut(prm_top->frc_ratio, 1);	//set phase ini
-
-		//change inp-tbc-ctrl frm_start from auto-config to reg-config
-		if (prm_top->sw_buf_rls_en == 1 || game_st->inp_ctrl)
-			w_reg_bit(FRC_INP_HOLD_CTRL, 1, 24, 1);
-
-		dpss_frc_set_dejudder(10);
-		dpss_frc_set_deblur(10);
-		set_video_mute(FRC_MUTE_SET, true);
-		game_st->video_mute_en = true;
-		game_st->game_deblur = 64; // 0x40
-		//w_reg_bit(FRC_ME_GCV_EN, 0, 16, 1); // disable clear v-buffer
-		//w_reg_bit(FRC_ME_GCV2_EN, 0, 15, 1);// disable clear v-buffer2
-		//w_reg_bit(FRC_MC_HW_CTRL1, 0, 16, 1); // fhd->4K err mc_fhd_lbuf
-		//frc_top->fw_pause = 1; // pause fw
-		prm_top->badedit_en = 0;
-		frc_top->badedit_en = 0;
-		w_reg_bit(FRC_REG_INP_FRM_CTRL, 0, 4, 1); //game mode used auto frm_start mode
-		w_reg_bit(FRC_REG_INP_FRM_RST_CTRL, 1, 0, 1);
+		dpss_frc_game_cfg(prm_top, prm_dae);
 	} else {
 		w_reg_bit(FRC_DPSS_SRC_BUFF_RLS_CTRL, 1, 0, 1);//release in order=1, 0:disorder
 		w_reg_bit(FRC_DAE_FRM_DLY_NUM, 2, 0, 5);	//reg_dae_frm_dly_num
@@ -2160,7 +2092,7 @@ static void frc_prm_top_input_afbcd(struct PRM_DPSS_TOP *prm_top,
 			dbg_h2("afbcd: addr <0x%lx, 0x%x> <0x%lx, 0x%x>\n",
 				vfms->compHeadAddr, prm_top->src0_head_yaddr[idx],
 				vfms->compBodyAddr, prm_top->src0_fbuf_yaddr[idx]);
-		}
+	}
 	}
 
 	addr_t1_dw = &prm_top->src0_dwbuf_yaddr[idx];
@@ -2721,7 +2653,7 @@ bool is_vd1_link_state(void)
 	return ret;
 }
 
-static void check_readback_reg(u8 reg_type)
+void check_readback_reg(u8 reg_type)
 {
 	struct frc_chip_st *pchip_st;
 	struct frc_debug_s *dbg_st;
@@ -2856,138 +2788,6 @@ static bool frc_get_current_frame(void)
 		state_st->force_mc_cur_idx, state_st->vpp_display_frame);
 
 	return true;
-}
-
-unsigned int dpss_dbg_mc_byp_cnt = 0x5;
-module_param_named(dpss_dbg_mc_byp_cnt, dpss_dbg_mc_byp_cnt, uint, 0664);
-
-unsigned int dpss_game_liter_win_ctl;
-module_param_named(dpss_game_liter_win_ctl, dpss_game_liter_win_ctl, uint, 0664);
-
-int pvpp_display_frc_game(struct vframe_s *vfm,
-			struct pvpp_dis_frc_para_in_s *in_para,
-			void *out_para)
-{
-	int ret = 0;
-	//struct pvpp_dis_frc_para_in_s *in;
-	//static int last_x, last_v;
-	enum EPVPP_FRC_API_MODE mode;
-	enum EPVPP_DISPLAY_FRC_MODE display_mode;
-	struct frc_chip_st *pchip_st = dpss_get_frc_st();
-	struct frc_state_s *state_st;
-	struct dpss_game_state_s *game_st;
-	bool is_vd1_link = false;
-
-	if (!vfm || !pchip_st)
-		return ret;
-
-	if (!in_para) {
-		dbg_h1("pvpp_game: in_para is null\n");
-		return ret;
-	}
-
-	state_st = &pchip_st->state_st;
-	game_st = &pchip_st->game_st;
-
-	if (!state_st->dpss_reg || !state_st->dpe_ready)
-		return ret;
-
-	is_vd1_link = is_vd1_link_state();
-
-	// if (is_vd1_link && state_st->need_switch_to_vd1)
-		// state_st->need_switch_to_vd1 = false;
-
-	if (!enable_mc_link && state_st->mc_set_phase0) {
-		state_st->is_frc_vpp_link = 0;
-		dbg_f1("\tret:0 enable_mc_link:%d mc_set_phase0:%d\n",
-				enable_mc_link,
-				state_st->mc_set_phase0);
-		return ret;
-	}
-	if (state_st->need_disable_mc_link || !game_st->mc_link_en) {
-		state_st->is_frc_vpp_link = 0;
-		return ret;
-	}
-	if (state_st->unformat_bypass &&
-		state_st->special_format == 1) {
-		state_st->is_frc_vpp_link = 0;
-		dbg_f1("\tret:0 unformat_bypass:%d special_format:%d\n",
-				state_st->unformat_bypass,
-				state_st->special_format);
-		return ret;
-	}
-
-	// if (game_st->mc_need_byp_en)
-		// return ret;
-
-	//get_nr_buf_idx(vfm, state_st);
-	//frc_cut_win_check(&in_para->win, vfm);
-	if (dpss_dae_frm_cnt_src0 <= state_st->enable_frclink_cnt) {
-		dbg_h1("\tret:0 dae0_cnt:%d link_cnt:%d\n", dpss_dae_frm_cnt_src0,
-			state_st->enable_frclink_cnt);
-		return ret;
-	}
-
-	mode = in_para->link_mode;
-	display_mode = in_para->dmode;
-	if (in_para) {
-		dbg_h1("pvpp_game in_para win:size(%d,%d),start(%d,%d),end(%d,%d),orig(%d,%d)\n",
-			in_para->win.x_size, in_para->win.y_size,
-			in_para->win.x_st, in_para->win.y_st,
-			in_para->win.x_end, in_para->win.y_end,
-			in_para->win.orig_w, in_para->win.orig_h);
-		dbg_h1("pvpp_game in_para vinfo:size(%d,%d)(%d,%d),start(%d,%d),end(%d,%d)\n",
-			in_para->vinfo.width, in_para->vinfo.height,
-			in_para->vinfo.x_d_size, in_para->vinfo.y_d_size,
-			in_para->vinfo.x_d_st, in_para->vinfo.y_d_st,
-			in_para->vinfo.x_d_end, in_para->vinfo.y_d_end);
-
-		if (in_para->vinfo.x_d_size * in_para->vinfo.y_d_size <
-			in_para->vinfo.width * in_para->vinfo.height && dpss_game_liter_win_ctl) {
-			//dbg_h1("%s: litter_win bypass game frc\n", __func__);
-			state_st->is_frc_vpp_link = 0;
-			game_st->mc_need_byp_en = true;
-			frc_cut_win_chk_2_step(&in_para->win, vfm);
-			frc_cut_win_set_2_step(&in_para->win, vfm);
-			return ret;
-		}
-	}
-
-	if (display_mode == EPVPP_DISPLAY_MODE_FRC_BYPASS) {
-		if (state_st->is_frc_vpp_link) {
-			// state_st->need_switch_to_vd1 = true;
-			state_st->is_frc_vpp_link = 0;
-			state_st->have_update_vfcd = 0;
-			dbg_f1("pvpp_game bypass frc\n");
-		}
-		if (is_vd1_link)
-			w_reg_bit(DPSS_DPE_MC_START_CTRL, 3, 0, 2);
-		ret = 0;
-	} else if (display_mode == EPVPP_DISPLAY_MODE_FRC) {
-		if (!state_st->is_frc_vpp_link) {
-			state_st->is_frc_vpp_link = 1;
-			state_st->have_update_vfcd = 1;
-			state_st->mc_set_phase0 = false;
-			wr(DPSS_DPE_MC_TOP_RESET, BIT_25); // RESET BIT 25
-			w_reg_bit(DPSS_DPE_MC_START_CTRL, 2, 0, 2);
-			hw_mc_vfcd_cfg_update();
-			state_st->mc_bypass = true;
-			state_st->mc_bypass_cnt = dpss_dbg_mc_byp_cnt & 0xffff;
-			frc_set_mc_bypass(1);
-			dbg_f1("pvpp_game enable frc\n");
-		}
-		hw_mc_reverse_update();
-		frc_cut_win_chk_2_step(&in_para->win, vfm);
-		frc_cut_win_set_2_step(&in_para->win, vfm);
-		check_readback_reg(BIT_0);
-		check_readback_reg(BIT_5);
-		ret = 1;
-	}
-	check_readback_reg(BIT_1);
-	check_readback_reg(BIT_2);
-	check_readback_reg(BIT_3);
-	check_readback_reg(BIT_4);
-	return ret;
 }
 
 int pvpp_display_frc(struct vframe_s *vfm,
@@ -5562,180 +5362,6 @@ bool mc_phase0_ready(void)
 		return 1;
 	else
 		return state_st->mc_phase0_rdma;
-}
-
-int dpss_get_game_lock_st(struct dpss_status *state)
-{
-	u8 vrr_status;
-	u32 vrr_val;
-	static u32 vrr_lock_cnt, vrr_en_cnt;
-	struct frc_chip_st *pchip_st = dpss_get_frc_st();
-	struct dpss_game_state_s *game_st;
-
-	if (!pchip_st)
-		return 0;
-
-	game_st = &pchip_st->game_st;
-	vrr_val = rd_vc(pchip_st->venc_ro_vrr);
-
-	if (!game_st->game_vrr_en) {
-		state->game_mode = 0;
-		state->game_frc_locked = 1;
-		return 0;
-	}
-
-	// dpss_game_frc_lock();
-	if (game_st->need_switch_game_en) {
-		vrr_en_cnt++;
-		if (vrr_en_cnt > game_st->switch_game_cnt) {
-			// venc_vrr_vdin();
-			game_st->switch_game_en = true;
-			vrr_en_cnt = 0;
-			game_st->need_switch_game_en = false;
-			dbg_h0("switch game mode to %d\n", state->game_mode);
-		}
-	}
-
-	dbg_h0("vrr_val_ro:%x, vrr_lock_cnt:%d, vrr_en_cnt:%d\n",
-		vrr_val, vrr_lock_cnt, vrr_en_cnt);
-	vrr_status = (vrr_val >> 31) & 0x1;
-	state->game_mode = game_st->game_n2m ? 0x1 :
-					   game_st->game_film ? 0x2 : 0;
-
-	if (vrr_status)
-		vrr_lock_cnt++;
-	else
-		vrr_lock_cnt = 0;
-
-	state->game_frc_locked =
-		vrr_lock_cnt > game_st->vrr_drop_cnt ? vrr_status : 0;
-
-	return 0;
-}
-
-int vdin_get_game_frc_lock_st(void)
-{
-	u8 vrr_status;
-	u32 vrr_val;
-	static u8 stable_cnt;
-	struct frc_chip_st *pchip_st = dpss_get_frc_st();
-	struct dpss_game_state_s *game_st;
-
-	if (!pchip_st)
-		return 0;
-
-	game_st = &pchip_st->game_st;
-
-	if (!game_st->pre_frames_en) { //dbg
-		stable_cnt = 0;
-		return 0;
-	}
-	vrr_val = rd_vc(pchip_st->venc_ro_vrr);
-	vrr_status = (vrr_val >> 31) & 0x1;
-	dbg_h0("vrr_val_ro:%x,\n", vrr_val);
-
-	if (vrr_status == 1) {
-		if (stable_cnt < 2)
-			stable_cnt++;
-	} else {
-		stable_cnt = 0;
-	}
-
-	return (stable_cnt > 1) ? 1 : 0;
-}
-
-unsigned int dpss_dbg_off_vrr_in_vdin = 1;
-module_param_named(dpss_dbg_off_vrr_in_vdin, dpss_dbg_off_vrr_in_vdin, uint, 0664);
-
-void vdin_game_frc_notify(struct game_frc_s *frc_data)
-{
-	struct dpss_frc_top_type_s *frc_top;
-	struct dpss_frc_fw_data_s *pfw_data;
-	struct frc_chip_st *pchip_st = dpss_get_frc_st();
-	// struct frc_state_s *state_st;
-	struct dpss_game_state_s *game_st;
-
-	pfw_data = (struct dpss_frc_fw_data_s *)dpss_get_fw_data();
-	if (!pchip_st || !pfw_data)
-		return;
-
-	// state_st = &pchip_st->state_st;
-	game_st = &pchip_st->game_st;
-	frc_top = &pfw_data->frc_top_type;
-
-	if (!frc_data->vdin_stop_dec && game_st->vrr_enabled &&
-		dpss_dbg_off_vrr_in_vdin) {
-		dbg_h0("vdin stop dec\n");
-		game_st->mc_need_byp_en = true; // byp mc and dis mc link
-		w_reg_bit(FRC_MC_HW_CTRL0, 0, 4, 1); // dis olap mode
-		frc_set_mc_bypass(1);
-		w_reg_bit(DPSS_DPE_MC_START_CTRL, 1, 30, 1); //mc pre trig
-		// if (frc_top->game_mode) {
-		// game_st->off_game_mode = true;
-		// venc_vrr_vdin();
-		// }
-	}
-}
-
-void rx_game_frc_notify(void)
-{
-	struct dpss_frc_top_type_s *frc_top;
-	struct dpss_frc_fw_data_s *pfw_data;
-	struct frc_chip_st *pchip_st = dpss_get_frc_st();
-	// struct frc_state_s *state_st;
-	struct dpss_game_state_s *game_st;
-
-	pfw_data = (struct dpss_frc_fw_data_s *)dpss_get_fw_data();
-	if (!pchip_st || !pfw_data)
-		return;
-
-	// state_st = &pchip_st->state_st;
-	game_st = &pchip_st->game_st;
-	frc_top = &pfw_data->frc_top_type;
-
-	if (frc_top->game_mode) {
-		// game_st->off_game_mode = true;
-		// venc_vrr_vdin();
-		dbg_h0("rx sig chg\n");
-		game_st->mc_need_byp_en = true; // byp mc and dis mc link
-	}
-}
-
-bool get_dpss_game_frc_locked(void)
-{
-	struct frc_chip_st *pchip_st = dpss_get_frc_st();
-	struct dpss_game_state_s *game_st;
-
-	if (!pchip_st)
-		return false;
-
-	game_st = &pchip_st->game_st;
-	return game_st->do_game_frc;
-}
-
-void vsync_signal_to_game_frc(void)
-{
-	// static int delay_cnt;
-	struct frc_chip_st *pchip_st = dpss_get_frc_st();
-	struct dpss_game_state_s *game_st;
-
-	if (!pchip_st)
-		return;
-
-	game_st = &pchip_st->game_st;
-
-	if (game_st->delay_enable_game_frc) {
-		if (aml_vrr_state())
-			return;
-		if (game_st->delay_enable_cnt > 0)
-			game_st->delay_enable_cnt--;
-
-		if (game_st->delay_enable_cnt == 0) {
-			venc_vrr_vdin();
-			game_st->delay_enable_game_frc = false;
-			dbg_h0("delay enable game frc ok\n");
-		}
-	}
 }
 
 void dpss_frc_sync_status(u8 working)

@@ -21,14 +21,10 @@ void cfg_dae_me_is_top(u32 frm_cnt);
 void cfg_dpss_dae_di_sw_seed(u32 frm_di_cnt,
 	u32 pre_dae_src, u32 cur_dae_src);
 void cfg_dpss_me_bbd(u32 me_hsize, u32 me_vsize);
-void cfg_dae_game_mode_sw(s32 *base_addr,
-	s32 *base_oft, s32 buf_depth, s32 in_addr_en,
-		struct PRM_DPSS_TOP *prm_top, s32 c_match);
 void cfg_tfbf(u32 hsize, u32 vsize);
 void dpss_dae_update_cfg(enum DPSS_WORK_MODE dae_mode,
 	struct PRM_DPSS_TOP *prm_top,
 	struct PRM_DPSS_DAE *prm_dae);
 void dpss_dae_hpps(u32 ihsize, u32 ohsize);
 void dae_glb_mot(int glb_mot);
-//ary no extern void cfg_dae_hvds();
 #endif

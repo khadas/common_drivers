@@ -3067,10 +3067,3 @@ void frc_dbg_read_table_value(void)
 	schedule_work(&pst_chip->work_st.print_work);
 }
 
-void dpss_game_reinit_reg_tab(void)
-{
-	u16 i;
-
-	for (i = 0; i < FW_REG_NUM; i++)
-		wr(fw_regs_table[i].addr, fw_regs_table[i].value);
-}

@@ -787,6 +787,7 @@ ddk_module(
 				"dpss/c_common.c",
 				"dpss/dpss_frc_alg_fw.c",
 				"dpss/dpss_frc_dbg.c",
+				"dpss/dpss_frc_game.c",
 				"dpss/dpss_frc_memc_dbg.c",
 				"dpss/dpss_frc_reg.c",
 				"dpss/dpss_hw.c",

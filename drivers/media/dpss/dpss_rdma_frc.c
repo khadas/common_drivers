@@ -517,18 +517,6 @@ void post_vsync_signal_to_dpss_rdma(void)
 	u32 read_cnt;
 	struct dpss_rdma_info *rdma_info_p;
 	struct rdma_regadr_s *rdma_regadr;
-	struct frc_chip_st *pchip_st = dpss_get_frc_st();
-	struct dpss_game_state_s *game_st;
-
-	vsync_signal_to_game_frc(); // for game frc
-
-	if (!pchip_st)
-		return;
-	game_st = &pchip_st->game_st;
-	if (game_st->switch_game_en) {
-		venc_vrr_vdin();
-		game_st->switch_game_en = false;
-	}
 
 	if (!rdma_enable())
 		return;

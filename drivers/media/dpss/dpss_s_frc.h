@@ -94,9 +94,9 @@ void detect_axis_change(struct pvpp_dis_frc_para_in_s *in_para);
 void detect_crop_change(struct frc_win_s *vpp_win, struct vframe_s *vfm);
 void update_frc_screen_vinfo(struct pvpp_dis_frc_para_in_s *in_para);
 void dpss_frc_sync_status(u8 working);
-
-// frc game
-void dpss_game_reinit_reg_tab(void);
+void check_readback_reg(u8 reg_type);
+void frc_cut_win_chk_2_step(struct frc_win_s *vpp_win, struct vframe_s *vfm);
+void frc_cut_win_set_2_step(struct frc_win_s *win, struct vframe_s *vfm);
 
 //fw
 void update_n2m_info_to_fw(enum DPSS_FRC_RATIO frc_ratio);

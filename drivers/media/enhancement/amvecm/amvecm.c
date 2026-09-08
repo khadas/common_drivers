@@ -3424,13 +3424,15 @@ void gamut_mapping_wrapper_process(int vpp_index)
 	if (chip_type_id != chip_t6x)
 		return;
 
-	if (pre_gamut0_dma_state == DMA_STATE_ENABLE) {
+	if (pre_gamut0_dma_state == DMA_STATE_ENABLE &&
+		am_dma_get_dma_mif_rd_en(EN_DMA_RD_ID_GAMUT0)) {
 		am_dma_set_dma_mif_rd_en(EN_DMA_RD_ID_GAMUT0, 0, vpp_index);
 		pre_gamut0_dma_state = DMA_STATE_DISABLE;
 		gamut_mapping0_param.flag_update_lut = DMA_STATE_DISABLE;
 	}
 
-	if (pre_gamut1_dma_state == DMA_STATE_ENABLE) {
+	if (pre_gamut1_dma_state == DMA_STATE_ENABLE &&
+		am_dma_get_dma_mif_rd_en(EN_DMA_RD_ID_GAMUT1)) {
 		am_dma_set_dma_mif_rd_en(EN_DMA_RD_ID_GAMUT1, 0, vpp_index);
 		pre_gamut1_dma_state = DMA_STATE_DISABLE;
 		gamut_mapping1_param.flag_update_lut = DMA_STATE_DISABLE;

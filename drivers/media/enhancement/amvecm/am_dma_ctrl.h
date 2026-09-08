@@ -107,4 +107,6 @@ int am_dma_3dlut_buffer_init(void);
 void am_dma_3dlut_buffer_release(void);
 void am_dma_set_dma_mif_rd_en(enum lut_dma_rd_id_e dma_rd_id,
 	int enable, int vpp_index);
+int am_dma_get_dma_mif_rd_en(enum lut_dma_rd_id_e dma_rd_id);
+
 #endif

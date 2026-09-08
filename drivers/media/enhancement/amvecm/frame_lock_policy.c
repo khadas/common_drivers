@@ -76,6 +76,7 @@ unsigned int vrr_line_hdr_60hz = 2350;
 u8 freesync_ld_ctrl;
 
 static unsigned int lfc_support;
+static unsigned int vrrlock_double_support;
 
 static int lock_flag;
 static int base_fps;
@@ -624,7 +625,7 @@ int frame_lock_frame_rate_check(struct vframe_s *vf, struct vinfo_s *vinfo)
 		if ((vf->signal_type == VRR_LATENCY_SIGNAL || vf->signal_type == VRR_HDR_SIGNAL) &&
 			((frame_sts.vrr_frame_cur == 50 && vout_base == 100) ||
 			(frame_sts.vrr_frame_cur == 60 && vout_base == 120)) &&
-			(is_meson_t3x_cpu() || is_meson_t6x_cpu())) {
+			(is_meson_t3x_cpu() || is_meson_t6x_cpu()) && vrrlock_double_support) {
 			ret = true;
 			frame_sts.vrr_frame_outof_range_cnt = 0;
 			frame_sts.vrr_lfc_mode = false;
@@ -1414,6 +1415,11 @@ ssize_t frame_lock_debug_store(const struct class *cla,
 			return -EINVAL;
 		lfc_support = val;
 		pr_info("\n lfc_support = %d\n", lfc_support);
+	} else if (!strncmp(parm[0], "vrrlock_double_support", 22)) {
+		if (kstrtol(parm[1], 10, &val) < 0)
+			return -EINVAL;
+		vrrlock_double_support = val;
+		pr_info("\n vrrlock_double_support = %d\n", vrrlock_double_support);
 	} else if (!strncmp(parm[0], "out_cnt", 7)) {
 		if (kstrtol(parm[1], 10, &val) < 0)
 			return -EINVAL;
@@ -1440,6 +1446,7 @@ ssize_t frame_lock_debug_show(const struct class *cla,
 	pr_info("frame_lock_version = %s", FRAME_LOCK_POLICY_VERSION);
 	pr_info("frame_lock_en = %d", frame_lock_en);
 	pr_info("vrr_support = %d", frame_sts.vrr_support);
+	pr_info("vrrlock_double_support = %d", vrrlock_double_support);
 	pr_info("vrr_en = %d", frame_sts.vrr_en);
 	pr_info("vrr_frame_in_fps_min = %d", frame_sts.vrr_frame_in_fps_min);
 	pr_info("vrr_frame_in_fps_max = %d", frame_sts.vrr_frame_in_fps_max);

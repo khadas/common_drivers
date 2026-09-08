@@ -212,7 +212,7 @@ static bool meson_sar_adc_pm_runtime_supported(struct iio_dev *indio_dev)
 static unsigned int meson_sar_adc_get_fifo_count(struct iio_dev *indio_dev)
 {
 	struct meson_sar_adc_priv *priv = iio_priv(indio_dev);
-	u32 regval;
+	u32 regval = 0;
 
 	regmap_read(priv->regmap, MESON_SAR_ADC_REG0, &regval);
 
@@ -243,6 +243,7 @@ static int meson_sar_adc_wait_busy_clear(struct iio_dev *indio_dev)
 	 */
 	do {
 		udelay(1);
+		regval = 0;
 		regmap_read(priv->regmap, MESON_SAR_ADC_REG0, &regval);
 	} while (FIELD_GET(MESON_SAR_ADC_REG0_BUSY_MASK, regval) && timeout--);
 
@@ -258,6 +259,9 @@ static int meson_sar_adc_read_raw_sample(struct iio_dev *indio_dev,
 {
 	struct meson_sar_adc_priv *priv = iio_priv(indio_dev);
 	int fifo_val, count;
+
+	if (!priv->param->dops->read_fifo)
+		return -EINVAL;
 
 	if (meson_sar_adc_wait_busy_clear(indio_dev))
 		return -ETIMEDOUT;
@@ -359,6 +363,7 @@ again:
 		 */
 		do {
 			udelay(1);
+			val = 0;
 			regmap_read(priv->regmap, MESON_SAR_ADC_DELAY, &val);
 		} while (val & MESON_SAR_ADC_DELAY_BL30_BUSY && timeout--);
 
@@ -373,6 +378,7 @@ again:
 		isb();
 		dsb(sy);
 		udelay(5);
+		val = 0;
 		regmap_read(priv->regmap, MESON_SAR_ADC_DELAY, &val);
 		if (val & MESON_SAR_ADC_DELAY_BL30_BUSY)
 			goto again;
@@ -401,6 +407,9 @@ static void meson_sar_adc_clear_fifo(struct iio_dev *indio_dev)
 {
 	struct meson_sar_adc_priv *priv = iio_priv(indio_dev);
 	unsigned int count;
+
+	if (!priv->param->dops->read_fifo)
+		return;
 
 	for (count = 0; count < MESON_SAR_ADC_MAX_FIFO_SIZE; count++) {
 		if (!meson_sar_adc_get_fifo_count(indio_dev))
@@ -1290,6 +1299,9 @@ static ssize_t test_input_store(struct device *dev,
 	struct iio_dev *indio_dev = dev_to_iio_dev(dev);
 	struct meson_sar_adc_priv *priv = iio_priv(indio_dev);
 	int val;
+
+	if (!priv->param->dops->set_test_input)
+		return -EINVAL;
 
 	if (kstrtoint(buf, 0, &val) != 0)
 		return -EINVAL;

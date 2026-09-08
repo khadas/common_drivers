@@ -202,7 +202,7 @@ int meson_m8_sar_adc_read_fifo(struct iio_dev *indio_dev,
 			       bool chk_channel)
 {
 	int fifo_chan;
-	unsigned int regval;
+	unsigned int regval = 0;
 	struct meson_sar_adc_priv *priv = iio_priv(indio_dev);
 
 	regmap_read(priv->regmap, MESON_SAR_ADC_FIFO_RD, &regval);
@@ -237,7 +237,7 @@ int meson_m8_sar_adc_read_chnl(struct iio_dev *indio_dev,
 	int chan_off;
 	int fifo_chan;
 	bool is_valid;
-	unsigned int regval;
+	unsigned int regval = 0;
 	struct meson_sar_adc_priv *priv = iio_priv(indio_dev);
 
 	grp_off  = (chan->channel / 2) << 2;

@@ -162,7 +162,7 @@ static void amlogic_saradc_enable_channel(struct amlogic_saradc_priv *priv,
 {
 	u32 regval;
 
-	regval = SARADC_REG1_ENTRY_MASK(index) & (address << (index * 3));
+	regval = SARADC_REG1_ENTRY_MASK(index) & (u32)(address << (index * 3));
 	regmap_update_bits(priv->regmap, SARADC_REG1,
 			   SARADC_REG1_ENTRY_MASK(index), regval);
 }
@@ -188,11 +188,13 @@ static void amlogic_saradc_clear_fifo(struct amlogic_saradc_priv *priv)
 	unsigned int count, tmp;
 
 	for (count = 0; count < SARADC_MAX_FIFO_SIZE; count++) {
+		tmp = 0;
 		regmap_read(priv->regmap, SARADC_STATUS0, &tmp);
 		count = FIELD_GET(SARADC_STATUS0_FIFO_COUNT_MASK, tmp);
 		if (!count)
 			break;
 
+		tmp = 0;
 		regmap_read(priv->regmap, SARADC_STATUS3, &tmp);
 	}
 }
@@ -205,11 +207,13 @@ static int amlogic_saradc_read_fifo(struct amlogic_saradc_priv *priv, int *value
 					 msecs_to_jiffies(SARADC_TIMEOUT)))
 		return -ETIMEDOUT;
 
+	tmp = 0;
 	regmap_read(priv->regmap, SARADC_STATUS0, &tmp);
 	count = FIELD_GET(SARADC_STATUS0_FIFO_COUNT_MASK, tmp);
 	if (count != 1)
 		return -EINVAL;
 
+	tmp = 0;
 	regmap_read(priv->regmap, SARADC_STATUS3, &tmp);
 
 	*value = tmp & (BIT(priv->fifo_data_width) - 1);
@@ -730,6 +734,8 @@ static int amlogic_saradc_probe(struct platform_device *pdev)
 						     &amlogic_saradc_regmap_config);
 		if (IS_ERR(priv->regmap))
 			return PTR_ERR(priv->regmap);
+		if (!priv->regmap)
+			return -EINVAL;
 	} else {
 		priv->regmap = dev_get_regmap(dev->parent, NULL);
 		if (!priv->regmap)

@@ -119,7 +119,7 @@ static bool amlogic_pdd_irq_valid(struct device *dev)
 	struct amlogic_pdd_priv *priv = dev_get_drvdata(dev);
 	u32 byte_offs = priv->digital[IRQ_OUT].byte_offs;
 	u32 bit_offs = priv->digital[IRQ_OUT].bit_offs;
-	u32 regval;
+	u32 regval = 0;
 
 	regmap_read(priv->regmap, byte_offs, &regval);
 	if (regval & BIT(bit_offs))
@@ -367,6 +367,9 @@ static int amlogic_pdd_domain_alloc(struct irq_domain *domain, unsigned int virq
 	struct amlogic_pdd_priv *priv = dev_get_drvdata(dev);
 	int ret;
 
+	if (!domain->parent)
+		return -EINVAL;
+
 	ret = amlogic_pdd_state_step(priv, STATE_ALLOC);
 	if (ret) {
 		dev_err(dev, "Failed: power down detection is allocated\n");
@@ -500,6 +503,8 @@ static int amlogic_pdd_probe(struct platform_device *pdev)
 						     &amlogic_pdd_regmap_config);
 		if (IS_ERR(priv->regmap))
 			return PTR_ERR(priv->regmap);
+		if (!priv->regmap)
+			return -EINVAL;
 	} else {
 		/* From parent */
 		priv->regmap = dev_get_regmap(dev->parent, NULL);

@@ -86,6 +86,9 @@ static int __maybe_unused amlogic_saradc_common_resume(struct device *dev)
 	struct amlogic_saradc_common_priv *priv = dev_get_drvdata(dev);
 	int index;
 
+	if (!priv->shadow)
+		return -EINVAL;
+
 	if (priv->clk_core)
 		clk_prepare_enable(priv->clk_core);
 
@@ -101,6 +104,9 @@ static int __maybe_unused amlogic_saradc_common_suspend(struct device *dev)
 {
 	struct amlogic_saradc_common_priv *priv = dev_get_drvdata(dev);
 	int index;
+
+	if (!priv->shadow)
+		return -EINVAL;
 
 	for (index = 0; index < priv->shadow_size; index += 4)
 		regmap_read(priv->regmap, index, &priv->shadow[index >> 2]);

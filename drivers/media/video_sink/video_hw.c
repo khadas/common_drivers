@@ -10772,7 +10772,7 @@ void get_video_mute_info(u32 video_layer)
 		"video_mute_set", "hdmi_rx_mute_set", "user_mute_set",
 		"aml_dolby_mute_set", "drm_mute_set", "vpp_internal",
 		"vc_mute_set", "path_sw_mute_set", "vdin_mute_set",
-		"frc_mute_set"
+		"frc_mute_set", "tvafe_mute_set"
 	};
 
 	pr_info("video mute owner list:\n");
@@ -15741,6 +15741,8 @@ static void set_gamemode_policy(struct video_layer_s *layer, struct vframe_s *vf
 				sync_duration_num = vinfo->brr_duration * vinfo->sync_duration_den;
 			else
 				sync_duration_num = vinfo->sync_duration_num;
+		} else {
+			return;
 		}
 
 		cur_frame_par = layer->next_frame_par;

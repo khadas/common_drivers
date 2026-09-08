@@ -3742,10 +3742,10 @@ static const struct of_device_id aml_ddr_bandwidth_dt_match[] = {
 };
 #endif
 
-static int ddr_bw_suspend(struct device *dev)
+static void ddr_bw_shutdown(struct platform_device *pdev)
 {
 	if (!aml_db)
-		return 0;
+		return;
 
 	aml_db->mode = 0;
 
@@ -3754,29 +3754,16 @@ static int ddr_bw_suspend(struct device *dev)
 
 	clear_bandwidth_statistics();
 
-	return ddr_bw_clk_handle(0);
+	ddr_bw_clk_handle(0);
 }
-
-static int ddr_bw_resume(struct device *dev)
-{
-	if (!aml_db)
-		return 0;
-
-	return ddr_bw_clk_handle(1);
-}
-
-static const struct dev_pm_ops ddr_bw_dev_pm_ops = {
-	SYSTEM_SLEEP_PM_OPS(ddr_bw_suspend, ddr_bw_resume)
-	RUNTIME_PM_OPS(ddr_bw_suspend, ddr_bw_resume, NULL)
-};
 
 static struct platform_driver ddr_bandwidth_driver = {
 	.driver = {
 		.name = "amlogic,ddr-bandwidth",
-		.pm = pm_ptr(&ddr_bw_dev_pm_ops),
 		.owner = THIS_MODULE,
 	},
 	.remove = ddr_bandwidth_remove,
+	.shutdown = ddr_bw_shutdown,
 };
 
 int __init ddr_bandwidth_init(void)

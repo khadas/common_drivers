@@ -17031,7 +17031,8 @@ void amdv_set_config_data(struct dv_config_data_s *config_data)
 		cfg_data = vmalloc(cfg_size);
 		if (!cfg_data)
 			return;
-		cfg_data = (char *)config_data->file_data;
+		/*config_data->file_data must be kernel pointer */
+		memcpy(cfg_data, config_data->file_data, cfg_size);
 	}
 	if (config_data->file_name == 1) {
 		/*check bin size copy_from_user*/
@@ -17046,7 +17047,8 @@ void amdv_set_config_data(struct dv_config_data_s *config_data)
 		bin_data = vmalloc(bin_size);
 		if (!bin_data)
 			return;
-		bin_data = (char *)config_data->file_data;
+		/*config_data->file_data must be kernel pointer */
+		memcpy(bin_data, config_data->file_data, bin_size);
 	}
 	if (!cfg_data || !bin_data) {
 		pr_info("[DV]: set config fail, cfg_size=%d, bin_size=%d\n",

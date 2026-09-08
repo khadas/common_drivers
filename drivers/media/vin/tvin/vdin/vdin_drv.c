@@ -4391,6 +4391,10 @@ static bool vdin_dyn_output_fmt(struct vdin_dev_s *devp)
 	}
 
 	if ((devp->flags & VDIN_FLAG_DYN_RECONFIG) && !devp->vdin_irq_flag) {
+		if (!devp->force_malloc_yuv_422_to_444) {
+			schedule_delayed_work(&devp->restart_dwork, 0);
+			return ret;
+		}
 		if ((devp->game_mode & VDIN_GAME_MODE_2) && !devp->force_unlock) {
 			devp->force_unlock = true;
 			devp->game_mode_dly = devp->put_frame_cnt + vdin_game_mode_dly;

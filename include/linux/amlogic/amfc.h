@@ -103,6 +103,8 @@
 
 #define AMFC_VER_1_0				0x0100
 #define AMFC_VER_1_1				0x0101
+#define AMFC_VER_1_2				0x0102
+#define AMFC_VER_1_3				0x0103
 
 #define AMFC_IOC_MAGIC				'A'
 #define AMFC_MAX_FRAME_SIZE			(4 * 1024 * 1024)
@@ -111,6 +113,10 @@
 #define AMFC_IOC_DECOMPRESS			_IOWR(AMFC_IOC_MAGIC, 2, int)
 
 #define PAGE_OFF(a)				(((unsigned long)a) & ~PAGE_MASK)
+#define AMFC_PAGE_SIZE				(1 << amfc->page_table_shift)
+#define AMFC_PAGE_MASK				(~(AMFC_PAGE_SIZE - 1))
+#define AMFC_PAGE_SHIFT				(amfc->page_table_shift)
+#define AMFC_PAGE_OFF(a)			(((unsigned long)a) & ~AMFC_PAGE_MASK)
 
 struct amfc_args {
 	unsigned long long src_addr;
@@ -195,6 +201,7 @@ struct amfc {
 
 	unsigned long rate;			/* hz */
 	struct clk *clk;
+	int page_table_shift;
 	int in_dec_err;
 	int in_enc_err;
 	atomic_t in_suspend;

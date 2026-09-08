@@ -190,6 +190,29 @@ static int amfc_hw_init(void)
 	return 0;
 }
 
+static inline void amfc_init_page_table_size(struct amfc *amfc)
+{
+	switch (PAGE_SIZE) {
+	case SZ_4K:
+		amfc->page_table_shift = 12;
+		break;
+	case SZ_16K:
+		if (amfc->hw_version < AMFC_VER_1_3)
+			amfc->page_table_shift = 12;
+		else
+			amfc->page_table_shift = 14;
+		break;
+	case SZ_64K:
+		amfc->page_table_shift = 14;
+		break;
+	default:
+		BUG();
+		break;
+	}
+	pr_info("%s, page size:%lu, shift:%d\n",
+		__func__, PAGE_SIZE, amfc->page_table_shift);
+}
+
 static void fix_amfc_clock(struct platform_device *pdev)
 {
 	struct resource *res;
@@ -427,8 +450,8 @@ inline static void dump_addr(void *buf, unsigned int size)
  */
 static void *build_tables(unsigned int *table, void *base, ssize_t size, int stream)
 {
-	int i, count;
-	unsigned long tmp, pfn, end = (unsigned long)base + size - 1;
+	int i, j, count, ppp, idx = 0, total;
+	unsigned long tmp, pfn, phy_base, end = (unsigned long)base + size - 1;
 	struct page *page;
 
 	if (!table)
@@ -440,8 +463,10 @@ static void *build_tables(unsigned int *table, void *base, ssize_t size, int str
 		return NULL;
 	}
 
-	/* physical contiguous in uboot */
+	ppp   = PAGE_SIZE / AMFC_PAGE_SIZE;
 	count = (end >> PAGE_SHIFT) - (((unsigned long)base) >> PAGE_SHIFT) + 1;
+	j     = ((unsigned long)base & ~PAGE_MASK) >> AMFC_PAGE_SHIFT;
+	total = (end >> AMFC_PAGE_SHIFT) - (((unsigned long)base) >> AMFC_PAGE_SHIFT) + 1;
 	for (i = 0; i < count; i++) {
 		if (_vmalloc_or_module_addr(base)) {
 			page = vmalloc_to_page(base);
@@ -453,22 +478,29 @@ static void *build_tables(unsigned int *table, void *base, ssize_t size, int str
 		} else {
 			pfn = virt_to_pfn(base);
 		}
-		tmp = (pfn << 6) | 1;
-		table[i] = tmp;
-	#ifdef CONFIG_AMFC_DEBUG
-		pr_info("%s, base:%px, table:%px:%x, pfn:%lx\n",
-			__func__, base, table, tmp, pfn);
-	#endif
+		phy_base = PFN_PHYS(pfn) >> AMFC_PAGE_SHIFT;
+		while (j < ppp && total) {
+			tmp = ((phy_base + j) << 6) | 1;
+			table[idx] = tmp;
+		#ifdef CONFIG_AMFC_DEBUG
+			pr_info("%s, base:%px, idx:%d, table:%px:%lx, pfn:%lx, total:%d\n",
+				__func__, base, idx, table, tmp, pfn, total);
+		#endif
+			j++;
+			idx++;
+			total--;
+		}
 		base += PAGE_SIZE;
+		j     = 0;
 	}
 	if (stream) {
 		/* avoid overflow if we force exit */
-		pfn = page_to_pfn(garbage_page);
+		pfn = page_to_phys(garbage_page) >> AMFC_PAGE_SHIFT;
 		tmp = (pfn << 6) | 1;
-		table[count++] = tmp;
+		table[idx++] = tmp;
 	}
-	table[count++] = 0;	// hardware stop
-	amfc_map_addr((long)table, count * 4, DMA_TO_DEVICE);
+	table[idx++] = 0;	// hardware stop
+	amfc_map_addr((long)table, idx * 4, DMA_TO_DEVICE);
 
 	return table;
 }
@@ -476,8 +508,8 @@ static void *build_tables(unsigned int *table, void *base, ssize_t size, int str
 /* build table address for user space */
 static void *build_user_tables(unsigned int *table, void *base, ssize_t size, int stream)
 {
-	int i, count;
-	unsigned long tmp, pfn, end = (unsigned long)base + size - 1;
+	int i, j, count, ppp, idx = 0, total;
+	unsigned long tmp, pfn, phy_base, end = (unsigned long)base + size - 1;
 	struct mm_struct *mm;
 
 	mm = current->mm;
@@ -491,26 +523,35 @@ static void *build_user_tables(unsigned int *table, void *base, ssize_t size, in
 		return NULL;
 	}
 
-	/* physical contiguous in uboot */
+	ppp   = PAGE_SIZE / AMFC_PAGE_SIZE;
 	count = (end >> PAGE_SHIFT) - (((unsigned long)base) >> PAGE_SHIFT) + 1;
+	j     = ((unsigned long)base & ~PAGE_MASK) >> AMFC_PAGE_SHIFT;
+	total = (end >> AMFC_PAGE_SHIFT) - (((unsigned long)base) >> AMFC_PAGE_SHIFT) + 1;
 	for (i = 0; i < count; i++) {
 		pfn = get_user_pfn(mm, (unsigned long)base);
-		tmp = (pfn << 6) | 1;
-		table[i] = tmp;
-	#ifdef CONFIG_AMFC_DEBUG
-		pr_info("%s, base:%px, table:%px:%x, pfn:%lx\n",
-			__func__, base, table, tmp, pfn);
-	#endif
+		phy_base = PFN_PHYS(pfn) >> AMFC_PAGE_SHIFT;
+		while (j < ppp && total) {
+			tmp = ((phy_base + j) << 6) | 1;
+			table[idx] = tmp;
+		#ifdef CONFIG_AMFC_DEBUG
+			pr_info("%s, base:%px, idx:%d, table:%px:%lx, pfn:%lx, total:%d\n",
+				__func__, base, idx, table, tmp, pfn, total);
+		#endif
+			j++;
+			idx++;
+			total--;
+		}
 		base += PAGE_SIZE;
+		j     = 0;
 	}
 	if (stream) {
 		/* avoid overflow if we force exit */
-		pfn = page_to_pfn(garbage_page);
+		pfn = page_to_phys(garbage_page) >> AMFC_PAGE_SHIFT;
 		tmp = (pfn << 6) | 1;
-		table[count++] = tmp;
+		table[idx++] = tmp;
 	}
-	table[count++] = 0;	// hardware stop
-	amfc_map_addr((long)table, count * 4, DMA_TO_DEVICE);
+	table[idx++] = 0;	// hardware stop
+	amfc_map_addr((long)table, idx * 4, DMA_TO_DEVICE);
 
 	return table;
 }
@@ -518,9 +559,11 @@ static void *build_user_tables(unsigned int *table, void *base, ssize_t size, in
 inline static int get_page_count(size_t size)
 {
 	int num;
+	int entry_size;
 
+	entry_size = (1 << amfc->page_table_shift);
 	size = PAGE_ALIGN(size);
-	num  = size / PAGE_SIZE * sizeof(int);
+	num  = (size / entry_size) * sizeof(int);
 	return PAGE_ALIGN(num) / PAGE_SIZE;
 }
 
@@ -570,7 +613,7 @@ static void set_up_addr(struct amfc_cmd_list *acl, unsigned long addr, unsigned 
 }
 
 /* map for physical scatter address */
-static void *create_map(struct amfc_cmd_list *acl, void *addr,
+static noinline void *create_map(struct amfc_cmd_list *acl, void *addr,
 			ssize_t size, int stream, int type, int *order)
 {
 	struct page *page_table = NULL;
@@ -612,7 +655,7 @@ static void *create_map(struct amfc_cmd_list *acl, void *addr,
 		break;
 	}
 	if (need_scatter) {
-		set_up_addr(acl, page_to_phys(page_table), PAGE_OFF(addr), addr_type, 1);
+		set_up_addr(acl, page_to_phys(page_table), AMFC_PAGE_OFF(addr), addr_type, 1);
 		if (addr_type == ADDR_SRC)
 			acl->src_scatter = 1;
 		else if (addr_type == ADDR_DST)
@@ -654,7 +697,7 @@ static void *create_user_map(struct amfc_cmd_list *acl, void *addr,
 		WARN_ON(1);
 		break;
 	}
-	set_up_addr(acl, page_to_phys(page_table), PAGE_OFF(addr), addr_type, 1);
+	set_up_addr(acl, page_to_phys(page_table), AMFC_PAGE_OFF(addr), addr_type, 1);
 	if (addr_type == ADDR_SRC)
 		acl->src_scatter = 1;
 	else if (addr_type == ADDR_DST)
@@ -1645,7 +1688,7 @@ static ssize_t band_test_store(const struct class *cla,
 	}
 
 	if (strncmp(buf, "default", 7) == 0) {
-		size = 4096;
+		size = PAGE_SIZE;
 		c = -1;
 		delay = 3043;
 		goto start_test;
@@ -1677,7 +1720,7 @@ static CLASS_ATTR_WO(band_test);
 #endif
 
 #ifdef CONFIG_AMFC_TEST
-static char test_buf[PAGE_SIZE * 4] __aligned(4096);
+static char test_buf[PAGE_SIZE * 4] __aligned(PAGE_SIZE);
 static ssize_t zram_test_store(const struct class *cla,
 			       const struct class_attribute *attr,
 			       const char *buf, size_t count)
@@ -1964,8 +2007,8 @@ static int amfc_probe(struct platform_device *pdev)
 		}
 	}
 	tmp = (unsigned long)of_device_get_match_data(&pdev->dev);
-	pr_info("%s, socs:%d, coherent:%d, garbage page:%lx, bounce:%px, c:%px, d:%px\n",
-		__func__, tmp, dev_is_dma_coherent(amfc->dev),
+	pr_info("%s, socs:%d, coherent:%d, garbage page:%px:%lx, bounce:%px, c:%px, d:%px\n",
+		__func__, tmp, dev_is_dma_coherent(amfc->dev), page_address(garbage_page),
 		page_to_pfn(garbage_page), amfc->bounce_buffer, amfc->compress, amfc->decompress);
 	amfc->chip = tmp;
 
@@ -2041,6 +2084,7 @@ static int amfc_probe(struct platform_device *pdev)
 
 	amfc->log = default_log;
 
+	amfc_init_page_table_size(amfc);
 	if (amfc->hw_version < AMFC_VER_1_1) {
 		amfc->bounce_buffer = vzalloc(128 * 1024 + AMFC_STREAM_MARGIN);
 		if (!amfc->bounce_buffer)

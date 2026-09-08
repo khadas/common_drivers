@@ -2578,6 +2578,7 @@ static int dmabuf_manage_genpool_block_alloc(struct secure_pool_info *pool,
 	if (g_channel_count >= SECMEM_MAX_SECURE_RANGE_COUNT)
 		return -ENOMEM;
 
+	pool->block_size = size;
 	channel = dmabuf_manage_channel_init_and_range(pool);
 	if (!channel)
 		return -ENOMEM;

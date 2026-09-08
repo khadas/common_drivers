@@ -16,9 +16,9 @@ TRACE_EVENT(smc_in,
 	TP_ARGS(smc_id, val, noret),
 
 	TP_STRUCT__entry(
-		__field(	unsigned long,	smc_id)
-		__field(	unsigned long,	val)
-		__field(	int,	noret)
+		__field(unsigned long, smc_id)
+		__field(unsigned long, val)
+		__field(int, noret)
 	),
 
 	TP_fast_assign(
@@ -40,8 +40,8 @@ TRACE_EVENT(smc_out,
 	TP_ARGS(smc_id, val),
 
 	TP_STRUCT__entry(
-		__field(	unsigned long,	smc_id)
-		__field(	unsigned long,	val)
+		__field(unsigned long, smc_id)
+		__field(unsigned long, val)
 	),
 
 	TP_fast_assign(

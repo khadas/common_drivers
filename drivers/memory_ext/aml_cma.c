@@ -1050,7 +1050,7 @@ next:
 	return 0;
 }
 
-#ifdef CONFIG_AMLOGIC_PREEMPT_RT
+#ifdef CONFIG_PREEMPT_RT
 static int cma_enabled_swap_ratio;
 #else
 static int cma_enabled_swap_ratio = 70;
@@ -1154,7 +1154,7 @@ static int __init init_cma_boost_task(void)
 	}
 	can_boost = 1;
 
-#ifdef CONFIG_AMLOGIC_PREEMPT_RT
+#ifdef CONFIG_PREEMPT_RT
 	can_boost = 0;
 #endif
 	delay_enable_cma_init();

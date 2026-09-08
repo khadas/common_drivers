@@ -255,13 +255,8 @@ static int aml_crypto_dma_probe(struct platform_device *pdev)
 
 	dma_dd->irq = platform_get_irq(pdev, 0);
 	init_completion(&dma_dd->done);
-#ifndef CONFIG_PREEMPT_RT
 	err = devm_request_irq(dev, dma_dd->irq, aml_crypto_dma_irq,
 			       IRQF_SHARED, "aml-dma", dma_dd);
-#else
-	err = devm_request_threaded_irq(dev, dma_dd->irq, NULL, aml_crypto_dma_irq,
-			       IRQF_SHARED | IRQF_ONESHOT, "aml-dma", dma_dd);
-#endif
 	if (err) {
 		dev_err(dev, "unable to request aml dma irq.\n");
 		err = -EINVAL;

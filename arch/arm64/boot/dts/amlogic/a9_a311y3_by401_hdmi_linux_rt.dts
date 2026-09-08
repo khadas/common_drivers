@@ -1862,6 +1862,7 @@ nowatchdog rcupdate.rcu_expedited=1 idle=poll gic_1ofn_cpus=6,7 loglevel=1";
 		function = "tdmoutb_lane0";
 	};
 };
+
 &amlvecm {
 	compatible = "amlogic, vecm-a9";
 	dev_name = "aml_vecm";

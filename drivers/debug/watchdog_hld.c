@@ -40,9 +40,6 @@ module_param(hardlockup_thresh, int, 0644);
 static int hardlockup_panic = 1;
 module_param(hardlockup_panic, int, 0644);
 
-static int watchdog_hld_delayus;
-module_param(watchdog_hld_delayus, int, 0644);
-
 static DEFINE_PER_CPU(unsigned long, hrtimer_interrupts);
 static DEFINE_PER_CPU(unsigned long, hrtimer_interrupts_saved);
 static DEFINE_PER_CPU(unsigned long, hrtimer_interrupts_lock_cnt);
@@ -130,8 +127,13 @@ static void watchdog_check_hardlockup_other_cpu(void)
 /* watchdog kicker functions */
 static enum hrtimer_restart watchdog_timer_fn(struct hrtimer *hrtimer)
 {
-	if (watchdog_hld_delayus)
-		udelay(watchdog_hld_delayus);
+#ifndef CONFIG_PREEMPT_RT
+	u64 ns_time = sched_clock();
+
+	/* record kernel time */
+	do_div(ns_time, 1000);
+	iotm_sw_record_write(IOTM_SW_TIME, (u32)(ns_time >> 32), (u32)ns_time);
+#endif
 
 	/* kick the hardlockup detector */
 	__this_cpu_inc(hrtimer_interrupts);

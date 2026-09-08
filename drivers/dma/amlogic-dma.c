@@ -644,13 +644,8 @@ static int aml_dma_probe(struct platform_device *pdev)
 	regmap_write(aml_dma->regmap, RCH_INT_MASK, 0xffffffff);
 	regmap_write(aml_dma->regmap, WCH_INT_MASK, 0xffffffff);
 
-#ifndef CONFIG_PREEMPT_RT
 	ret = devm_request_irq(&pdev->dev, aml_dma->irq, aml_dma_interrupt_handler,
 			       IRQF_SHARED, dev_name(&pdev->dev), aml_dma);
-#else
-	ret = devm_request_threaded_irq(&pdev->dev, aml_dma->irq, NULL, aml_dma_interrupt_handler,
-			       IRQF_SHARED | IRQF_ONESHOT, dev_name(&pdev->dev), aml_dma);
-#endif
 	if (ret) {
 		dev_err(&pdev->dev, "failed to request_irq\n");
 		goto err_of_dma_controller;

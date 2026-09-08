@@ -1313,6 +1313,7 @@
 		};
 	};
 };
+
 //&tdmc {
 //	pinctrl-names = "tdm_pins";
 //	pinctrl-0 = <&i2s_gpio_d_pins_1

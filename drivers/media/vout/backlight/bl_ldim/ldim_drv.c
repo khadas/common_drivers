@@ -209,6 +209,8 @@ static int ldim_on_init(void)
 	if (!bdrv)
 		return -1;
 
+	aml_ldim_interrupts_init();
+
 	if (bdrv->state & BL_STATE_BL_ON) {
 		ldim_driver.init_on_flag = 1;
 		ldim_driver.level_update = 1;
@@ -565,8 +567,6 @@ static void ldim_time_sort_save(unsigned long long *table,
 	}
 }
 
-static void ldim_on_vs_brightness(void);
-
 atomic_t ldim_inirq_flag = ATOMIC_INIT(0);
 u8 ldim_isr_cpuid;
 
@@ -580,11 +580,6 @@ int is_in_ldim_vsync_isr(u8 cur_cpuid)
 		return 0;
 }
 EXPORT_SYMBOL(is_in_ldim_vsync_isr);
-
-void ldim_vs_brightness(void)
-{
-	ldim_on_vs_brightness();
-}
 
 static irqreturn_t ldim_isr(int irq, void *dev_id)
 {
@@ -635,6 +630,9 @@ static irqreturn_t ldim_isr(int irq, void *dev_id)
 		ldim_time_sort_save(ldim_driver.fw_time, local_time[4]);
 	}
 
+	if (ldim_driver.vs_brightness)
+		ldim_driver.vs_brightness();
+
 	ldim_driver.in_vsync_flag = 0;
 
 	spin_unlock_irqrestore(&ldim_isr_lock, flags);
@@ -652,31 +650,6 @@ static irqreturn_t ldim_isr(int irq, void *dev_id)
 	return IRQ_HANDLED;
 }
 
-static irqreturn_t ldim_line_n_isr(int irq, void *dev_id)
-{
-	struct ldim_dev_driver_s *dev_drv = ldim_driver.dev_drv;
-	unsigned long flags;
-
-	if (ldim_driver.valid_flag == 0)
-		return IRQ_HANDLED;
-
-	if (ldim_driver.init_on_flag == 0)
-		return IRQ_HANDLED;
-
-	if (!dev_drv)
-		return IRQ_HANDLED;
-
-	spin_lock_irqsave(&ldim_isr_lock, flags);
-
-	if (dev_drv->type == LDIM_DEV_TYPE_ABCON ||
-	    (dev_drv->type == LDIM_DEV_TYPE_SPI && dev_drv->spi_conf.trig_mode != SPI_ASYNC))
-		ldim_vs_brightness();
-
-	spin_unlock_irqrestore(&ldim_isr_lock, flags);
-
-	return IRQ_HANDLED;
-}
-
 static irqreturn_t ldim_pwm_vs_isr(int irq, void *dev_id)
 {
 	unsigned long flags;
@@ -689,11 +662,7 @@ static irqreturn_t ldim_pwm_vs_isr(int irq, void *dev_id)
 	if (ldim_driver.init_on_flag == 0)
 		return IRQ_HANDLED;
 
-	if (!dev_drv)
-		return IRQ_HANDLED;
-
-	if (dev_drv->type == LDIM_DEV_TYPE_ABCON ||
-	    (dev_drv->type == LDIM_DEV_TYPE_SPI && dev_drv->spi_conf.trig_mode != SPI_ASYNC))
+	if (!dev_drv || !ldim_driver.pwm_vs_brightness)
 		return IRQ_HANDLED;
 
 	ldim_spi_async_busy_proc();
@@ -713,17 +682,18 @@ static irqreturn_t ldim_pwm_vs_isr(int irq, void *dev_id)
 
 	spin_lock_irqsave(&ldim_pwm_vs_isr_lock, flags);
 
-	ldim_vs_brightness();
+	if (ldim_driver.pwm_vs_brightness)
+		ldim_driver.pwm_vs_brightness();
 
 	spin_unlock_irqrestore(&ldim_pwm_vs_isr_lock, flags);
 
 	return IRQ_HANDLED;
 }
 
-static  irqreturn_t ldim_hist_isr(int irq, void *dev_id)
-{
-	return IRQ_HANDLED;
-}
+//static  irqreturn_t ldim_hist_isr(int irq, void *dev_id)
+//{
+//	return IRQ_HANDLED;
+//}
 
 static void ldim_dev_fb_handle(void)
 {
@@ -1434,6 +1404,65 @@ void aml_ldim_vs_work(struct work_struct *work)
 		ldim_driver.fw->fw_vs(ldim_driver.fw);
 }
 
+int aml_ldim_interrupts_init(void)
+{
+	if (!ldim_driver.dev_drv)
+		return 0;
+
+	if (ldim_driver.dev_drv->type == LDIM_DEV_TYPE_ABCON) {
+		ldim_driver.vs_brightness = ldim_on_vs_brightness;
+		ldim_driver.pwm_vs_brightness = NULL;
+	} else if (ldim_driver.dev_drv->type == LDIM_DEV_TYPE_SPI) {
+		switch (ldim_driver.dev_drv->spi_conf.trig_mode) {
+		case SPI_ASYNC:
+			ldim_driver.vs_brightness = NULL;
+			ldim_driver.pwm_vs_brightness = ldim_on_vs_brightness;
+			if (ldim_driver.ldim_pwm_vs_irq < 0) {
+				LDIMERR("ldim_pwm_vs_irq resource error\n");
+				return -1;
+			}
+			LDIMPR("ldim_pwm_vs_irq: %d\n", ldim_driver.ldim_pwm_vs_irq);
+			if (request_irq(ldim_driver.ldim_pwm_vs_irq, ldim_pwm_vs_isr,
+				IRQF_TRIGGER_FALLING, "ldim_pwm_vs", (void *)&ldim_driver)) {
+				LDIMERR("can't request ldim_pwm_vs_irq(%d)\n",
+					ldim_driver.ldim_pwm_vs_irq);
+				return -1;
+			}
+			break;
+		default:
+			ldim_driver.vs_brightness = ldim_on_vs_brightness;
+			ldim_driver.pwm_vs_brightness = NULL;
+			break;
+		}
+	}
+
+	ldim_driver.state |= LDIM_STATE_IRQ_RDY;
+
+	return 0;
+}
+
+void aml_ldim_interrupts_free(void)
+{
+	if (!ldim_driver.dev_drv)
+		return;
+
+	if (ldim_driver.dev_drv->type == LDIM_DEV_TYPE_SPI) {
+		switch (ldim_driver.dev_drv->spi_conf.trig_mode) {
+		case SPI_ASYNC:
+			if (ldim_driver.ldim_pwm_vs_irq > 0)
+				free_irq(ldim_driver.ldim_pwm_vs_irq, (void *)&ldim_driver);
+			break;
+		default:
+			break;
+		}
+	}
+	ldim_driver.vs_brightness = NULL;
+	ldim_driver.pwm_vs_brightness = NULL;
+
+	ldim_driver.state &= ~LDIM_STATE_IRQ_RDY;
+	LDIMPR("ldim_irq free\n");
+}
+
 static int aml_ldim_malloc(struct platform_device *pdev, struct ldim_drv_data_s *data)
 {
 	unsigned int zone_num = ldim_config.zone_num;
@@ -1760,52 +1789,30 @@ int aml_ldim_probe(struct platform_device *pdev)
 	}
 	LDIMPR("ldim_vsync_irq: %d\n", ldim_driver.ldim_vsync_irq);
 	if (request_irq(ldim_driver.ldim_vsync_irq, ldim_isr, IRQF_SHARED,
-		"ldim_vsync", (void *)&ldim_driver.ldim_vsync_irq)) {
+		"ldim_vsync", (void *)&ldim_driver)) {
 		LDIMERR("can't request ldim_vsync_irq(%d)\n",
 			ldim_driver.ldim_vsync_irq);
 	}
 
-	ldim_driver.ldim_line_n_irq = platform_get_irq_byname(pdev, "ldim_line_n");
-	if (ldim_driver.ldim_line_n_irq == -ENXIO) {
-		LDIMERR("ldim_line_n_irq resource error\n");
-	} else {
-		LDIMPR("ldim_line_n_irq: %d\n", ldim_driver.ldim_line_n_irq);
-		if (request_irq(ldim_driver.ldim_line_n_irq, ldim_line_n_isr, IRQF_SHARED,
-			"ldim_line_n", (void *)&ldim_driver.ldim_line_n_irq)) {
-			LDIMERR("can't request ldim_line_n_irq(%d)\n",
-				ldim_driver.ldim_line_n_irq);
-		}
-	}
+	//ldim_driver.ldim_hist_irq = platform_get_irq_byname(pdev, "ldim_hist");
+	//if (ldim_driver.ldim_hist_irq == -ENXIO) {
+	//	LDIMERR("ldim_hist_irq resource error\n");
+	//} else {
+	//	LDIMPR("ldim_hist_irq: %d\n", ldim_driver.ldim_hist_irq);
+	//	if (request_irq(ldim_driver.ldim_hist_irq, ldim_hist_isr, IRQF_SHARED,
+	//		"ldim_hist", (void *)&ldim_driver)) {
+	//		LDIMERR("can't request ldim_hist_irq(%d)\n", ldim_driver.ldim_hist_irq);
+	//	}
+	//}
 
 	ldim_driver.ldim_pwm_vs_irq = platform_get_irq_byname(pdev, "ldim_pwm_vs");
-	if (ldim_driver.ldim_pwm_vs_irq == -ENXIO) {
-		LDIMERR("ldim_pwm_vs_irq resource error\n");
-	} else {
-		LDIMPR("ldim_pwm_vs_irq: %d\n", ldim_driver.ldim_pwm_vs_irq);
-		if (request_irq(ldim_driver.ldim_pwm_vs_irq, ldim_pwm_vs_isr, IRQF_TRIGGER_FALLING,
-			"ldim_pwm_vs", (void *)&ldim_driver.ldim_pwm_vs_irq)) {
-			LDIMERR("can't request ldim_pwm_vs_irq(%d)\n",
-				ldim_driver.ldim_pwm_vs_irq);
-		}
-	}
-
-	ldim_driver.ldim_hist_irq = platform_get_irq_byname(pdev, "ldim_hist");
-	if (ldim_driver.ldim_hist_irq == -ENXIO) {
-		LDIMERR("ldim_hist_irq resource error\n");
-	} else {
-		LDIMPR("ldim_hist_irq: %d\n", ldim_driver.ldim_hist_irq);
-		if (request_irq(ldim_driver.ldim_hist_irq, ldim_hist_isr, IRQF_SHARED,
-			"ldim_hist", (void *)&ldim_driver.ldim_hist_irq)) {
-			LDIMERR("can't request ldim_hist_irq(%d)\n", ldim_driver.ldim_hist_irq);
-		}
-	}
 
 	init_completion(&ldim_driver.bl_update_pre_done);
 	//init wq
 	ldim_driver.vs_wq = alloc_workqueue("ld_vs_wq", WQ_CPU_INTENSIVE | WQ_UNBOUND, 0);
 	if (!ldim_driver.vs_wq) {
 		LDIMERR("ldim_driver.vs_wq alloc failed\n");
-		goto err6;
+		goto err7;
 	}
 
 	INIT_WORK(&ldim_driver.vs_work, aml_ldim_vs_work);
@@ -1818,6 +1825,8 @@ int aml_ldim_probe(struct platform_device *pdev)
 	ldim_pr("%s ok\n", __func__);
 	return 0;
 
+err7:
+	free_irq(ldim_driver.ldim_vsync_irq, (void *)&ldim_driver);
 err6:
 	device_destroy(devp->aml_ldim_clsp, devp->aml_ldim_devno);
 err5:
@@ -1838,15 +1847,14 @@ int aml_ldim_remove(void)
 {
 	struct ldim_dev_s *devp = &ldim_dev;
 
+	aml_ldim_interrupts_free();
+	if (ldim_driver.ldim_vsync_irq > 0)
+		free_irq(ldim_driver.ldim_vsync_irq, (void *)&ldim_driver);
+
 	kfree(ldim_driver.bl_matrix_cur);
 	kfree(ldim_driver.test_matrix);
 	kfree(ldim_driver.local_bl_matrix);
 	kfree(ldim_driver.cus_fw->fw_param->param);
-
-	free_irq(ldim_driver.ldim_vsync_irq, (void *)&ldim_driver.ldim_vsync_irq);
-	free_irq(ldim_driver.ldim_pwm_vs_irq, (void *)&ldim_driver.ldim_vsync_irq);
-	free_irq(ldim_driver.ldim_line_n_irq, (void *)&ldim_driver.ldim_line_n_irq);
-	free_irq(ldim_driver.ldim_hist_irq, (void *)&ldim_driver.ldim_hist_irq);
 
 	cdev_del(devp->aml_ldim_cdevp);
 	kfree(devp->aml_ldim_cdevp);

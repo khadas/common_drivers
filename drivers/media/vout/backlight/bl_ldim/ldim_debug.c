@@ -1360,6 +1360,24 @@ static ssize_t ldim_debug_store(const struct class *class, const struct class_at
 			ldim_drv->transmit_div = temp;
 		}
 		pr_info("transmit_div = %d\n", ldim_drv->transmit_div);
+	} else if (!strcmp(parm[0], "irq")) {
+		if (parm[1]) {
+			if (kstrtouint(parm[1], 0, &val) < 0)
+				goto ldim_debug_store_err;
+			if (val) {
+				if (ldim_drv->state & LDIM_STATE_IRQ_RDY) {
+					pr_info("ldim irq is already on, exit\n");
+					goto ldim_debug_store_end;
+				}
+				aml_ldim_interrupts_init();
+			} else {
+				if (!(ldim_drv->state & LDIM_STATE_IRQ_RDY)) {
+					pr_info("ldim irq is already off, exit\n");
+					goto ldim_debug_store_end;
+				}
+				aml_ldim_interrupts_free();
+			}
+		}
 	} else {
 		pr_info("no support cmd!!!\n");
 	}

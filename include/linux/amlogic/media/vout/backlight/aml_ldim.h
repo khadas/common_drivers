@@ -221,6 +221,8 @@ struct ldim_spi_trig_param_s {
 
 #define LDIM_STATE_PEAK_SUPPORT         BIT(8)
 
+#define LDIM_STATE_IRQ_RDY              BIT(16)
+
 struct aml_ldim_driver_s {
 	unsigned char valid_flag;
 	unsigned char static_pic_flag;
@@ -272,8 +274,8 @@ struct aml_ldim_driver_s {
 	char *pqdata;
 	int ldim_vsync_irq;
 	int ldim_pwm_vs_irq;
-	int ldim_hist_irq;
-	int ldim_line_n_irq;
+	//int ldim_hist_irq;
+	//int ldim_line_n_irq;
 	struct ldim_drv_data_s *data;
 	struct ldim_config_s *conf;
 	struct ldim_dev_driver_s *dev_drv;
@@ -296,6 +298,8 @@ struct aml_ldim_driver_s {
 	void (*ld_sel_ctrl)(int flag);
 	void (*pwm_vs_update)(void);
 	void (*config_print)(void);
+	void (*vs_brightness)(void);
+	void (*pwm_vs_brightness)(void);
 
 	struct workqueue_struct *vs_wq;
 	struct work_struct vs_work;

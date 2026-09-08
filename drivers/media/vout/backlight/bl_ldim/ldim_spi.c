@@ -187,20 +187,20 @@ int ldim_spi_init_dma_trig(struct spi_device *spi)
 
 	if (is_spicc_capable(cdata, CAP_DMA_TRIG_PWM_VS) &&
 		is_spicc_capable(cdata, CAP_TRIG_DELAY) &&
-		dev_drv->spi_conf.trig_mode == 2) {
+		dev_drv->spi_conf.trig_mode == SPI_TRIG_PWM_VS) {
 		cdata->dma_trig_delay = dev_drv->spi_conf.vs2cs_delay * 1000 / 6;
 		ret = cdata->dirspi_dma_trig(spi, priv->tx_dma, priv->rx_dma,
 				priv->ping_pong_num,
 				priv->xlen, DMA_TRIG_PWM_VS);
 	} else if (is_spicc_capable(cdata, CAP_DMA_TRIG_VSYNC) &&
 		is_spicc_capable(cdata, CAP_TRIG_DELAY) &&
-		(dev_drv->spi_conf.trig_mode == 1)) {
+		(dev_drv->spi_conf.trig_mode == SPI_TRIG_VSYNC)) {
 		cdata->dma_trig_delay = dev_drv->spi_conf.vs2cs_delay * 1000 / 6;
 		ret = cdata->dirspi_dma_trig(spi, priv->tx_dma, priv->rx_dma,
 				priv->ping_pong_num,
 				priv->xlen, DMA_TRIG_VSYNC);
 	} else if (is_spicc_capable(cdata, CAP_DMA_TRIG_LINE_N) &&
-		(dev_drv->spi_conf.trig_mode == 3)) {
+		(dev_drv->spi_conf.trig_mode == SPI_TRIG_LINE_N)) {
 		ret = cdata->dirspi_dma_trig(spi, priv->tx_dma, priv->rx_dma,
 				priv->ping_pong_num,
 				priv->xlen, DMA_TRIG_LINE_N);

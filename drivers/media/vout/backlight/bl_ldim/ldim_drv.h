@@ -36,8 +36,9 @@
 /*20260411: support rgb */
 /*20260411: add bl update pre  */
 /*20260730: add peak level  */
+/*20260915: optimize ldim trig irq  */
 
-#define LDIM_DRV_VER    "20260730"
+#define LDIM_DRV_VER    "20260915"
 
 extern unsigned char ldim_print_en;
 #define LDIMPR(fmt, args...)     \
@@ -102,5 +103,8 @@ void ldim_remap_ctrl(unsigned char status);
 int aml_ldim_debug_probe(struct class *ldim_class);
 void aml_ldim_debug_remove(struct class *ldim_class);
 void ldim_test_bl_run(void);
+
+int aml_ldim_interrupts_init(void);
+void aml_ldim_interrupts_free(void);
 
 #endif

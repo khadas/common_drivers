@@ -578,6 +578,8 @@ int pvpp_display_frc(struct vframe_s *vfm,
 
 	if (display_mode == EPVPP_DISPLAY_MODE_FRC_BYPASS) {
 		if (state_st->is_frc_vpp_link) {
+			if (!state_st->mc_phase0_rdma && pchip_st->chip == ID_T6W)
+				dpss_rdma_pvs_patch(DPSS_DPE_MC_PHASE, 0);
 			state_st->is_frc_vpp_link = 0;
 			state_st->have_update_vfcd = 0;
 			state_st->check_fallback = 0;

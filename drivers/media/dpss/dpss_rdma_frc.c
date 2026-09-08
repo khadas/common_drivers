@@ -577,6 +577,7 @@ void dpss_rdma_auto_wr_tri(u32 handle)
 		//auto RDMA
 		// w_reg_bit(rdma_regadr->trigger_mask_reg, 0,
 		// rdma_regadr->trigger_mask_reg_bitpos, 1);
+		rdma_info_p->arm_cnt = rdma_info_p->rdma_item_count;
 		wr(rdma_regadr->trigger_mask_reg, 0);
 		memcpy(rdma_info_p->rdma_table_addr, rdma_info_p->tmp_table, table_size);
 
@@ -614,7 +615,31 @@ void dpss_rdma_auto_wr_tri(u32 handle)
 		rdma_info_p->rdma_item_count = 0;
 	}
 	dbg_f1("after: 0xf120 =:%#x\n", rd(DPSS_RDMA_ACCESS_AUTO));
+}
 
+void dpss_rdma_pvs_patch(u32 addr, u32 val)
+{
+	struct dpss_rdma_info *rdma_info_p;
+	u32 *table;
+	int i, cnt;
+
+	if (!rdma_enable())
+		return;
+
+	rdma_info_p = &rdma_info[RDMA_IRQ_PRE_VSYNC];
+	table = rdma_info_p->rdma_table_addr;
+	cnt = rdma_info_p->arm_cnt;
+	if (!table || cnt <= 0)
+		return;
+
+	for (i = (cnt - 1) * 2; i >= 0; i -= 2) {
+		if (table[i] == addr) {
+			pr_rdma(1, "pvs patch addr:%#x, val:%#x->%#x\n",
+				addr, table[i + 1], val);
+			table[i + 1] = val;
+			return;
+		}
+	}
 }
 
 static void rdma_alloc_buf(struct dpss_dev_s *de_devp)
@@ -708,6 +733,7 @@ static void dpss_rdma_info_init(void)
 		rdma_info[i].clr_mask_reg = 0;
 		rdma_info[i].rdma_item_count = 0;
 		rdma_info[i].rdma_write_count = 0;
+		rdma_info[i].arm_cnt = 0;
 		rdma_info[i].tmp_table = NULL;
 		rdma_info[i].rdma_regadr = NULL;
 	}

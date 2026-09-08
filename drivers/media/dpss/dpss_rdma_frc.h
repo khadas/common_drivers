@@ -47,6 +47,7 @@ struct dpss_rdma_info {
 	u32 index_flag;
 	int rdma_item_count;
 	int rdma_write_count;
+	int arm_cnt;
 	u32 *tmp_table;
 	struct rdma_regadr_s *rdma_regadr;
 };
@@ -70,6 +71,7 @@ int rdma_enable(void);
 void pre_vsync_signal_to_dpss_rdma(void);
 // void dpss_rdma_auto_wr_reg(unsigned int addr, unsigned int val);
 void dpss_rdma_auto_wr_tri(u32 handle);
+void dpss_rdma_pvs_patch(u32 addr, u32 val);
 void DPSS_RDMA_WR_PRE_VS(u32 addr, u32 val);
 void DPSS_RDMA_WR_BIT_PRE_VS(u32 addr, u32 val, u32 start, u32 len);
 void DPSS_RDMA_WR_VS(u32 addr, u32 val);

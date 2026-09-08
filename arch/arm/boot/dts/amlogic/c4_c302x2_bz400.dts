@@ -73,15 +73,7 @@
 			alignment = <0x10000>;
 			reg = <0x0fef0000 0x00110000>;
 		};
-		nna_cma_reserved: linux,nna_cma {
-			compatible = "shared-dma-pool";
-			//alloc-ranges = <0x70000000 0x18000000>;
-			size = <0x1000000>;
-			alignment = <0x400000>;
-			reusable;
-			//no-map;
-			status = "disabled";
-		};
+
 
 		logo_reserved:linux,meson-fb {
 			compatible = "shared-dma-pool";
@@ -112,14 +104,14 @@
 			status = "disabled";
 			size = <0x1C00000>;
 			alignment = <0x100000>;
-			reg = <0x2200000 0x1C00000>;
+			reg = <0x2200000 0x3F00000>;
 		};
 		autocap_reserved:linux,autocap_reserved {
 			compatible = "amlogic, aml_autocap_memory";
 			status = "disabled";
-			reg = <0x3E00000 0x1400000>;
+			reg = <0x6100000 0x2300000>;
 			fastboot_buf_size = <0x4000000>;
-			fastboot_buf_addr = <0x0B700000>;
+			fastboot_buf_addr = <0x08E00000>;
 		};
 
 		dsp_fw_reserved:linux,dsp_fw {
@@ -133,7 +125,7 @@
 		ramoops@8400000 {
 			compatible = "ramoops";
 			status = "disabled";
-			reg = <0x08400000 0x00100000>;
+			reg = <0x0FDF0000 0x00100000>;
 			record-size = <0x20000>;
 			console-size = <0x20000>;
 			ftrace-size = <0x80000>;
@@ -171,7 +163,7 @@
 			//reusable;
 			no-map;
 			alignment = <0x100000>;
-			reg = <0xB700000 0x4000000>;
+			reg = <0x8E00000 0x4000000>;
 			status = "disabled";
 
 		};
@@ -464,7 +456,6 @@
 
 &adla {
 	status = "okay";
-	memory-region = <&nna_cma_reserved>;
 };
 
 &sd_emmc_c {

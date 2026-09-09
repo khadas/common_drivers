@@ -4,6 +4,7 @@
  */
 
 #include "../phy-meson-usb.h"
+#include <linux/amlogic/cpu_version.h>
 
 static int meson_usb2phy_c5_set_pll(struct amlogic_usb_v2 *phy)
 {
@@ -288,8 +289,12 @@ static void  meson_u3phy_c5_txrx_cali(struct aml_usb3_phy *phy)
 			GENMASK(11, 10), 0x1 << 10);
 
 	/* reg_dchd_eq<16> dfe_en -> 0. */
-	meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0x14,
-			BIT(16), 0);
+	if (get_meson_cpu_version(MESON_CPU_VERSION_LVL_MINOR) == 0xA)
+		meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0x14,
+				BIT(16), 0);
+	else
+		meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0x14,
+				BIT(16), BIT(16));
 
 	/* rx_cfg8<9> upcrx_eq_byp_val enable. */
 	meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0x20,

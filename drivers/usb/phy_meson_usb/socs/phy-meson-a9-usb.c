@@ -4,6 +4,7 @@
  */
 #include <linux/clk/clk-conf.h>
 #include "../phy-meson-usb.h"
+#include <linux/amlogic/cpu_version.h>
 
 static int meson_u2phy_a9_set_clock_src(struct amlogic_usb_v2 *mphy)
 {
@@ -412,8 +413,12 @@ static void  meson_u3phy_a9_txrx_cali(struct aml_usb3_phy *phy)
 //						PI_DOUBLEDGE_SAMPLING, PI_DOUBLEDGE_SAMPLING);
 
 	/* reg_dchd_eq<16> dfe_en -> 0. */
-	meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0x14,
-			BIT(16), 0);
+	if (get_meson_cpu_version(MESON_CPU_VERSION_LVL_MINOR) == 0xA)
+		meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0x14,
+				BIT(16), 0);
+	else
+		meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0x14,
+				BIT(16), BIT(16));
 
 	/* rx_cfg8<9> upcrx_eq_byp_val enable. */
 	meson_aml_u3phy_modify_reg32(phy, phy->ctrl_reg + 0x20,

@@ -121,6 +121,9 @@ static int meson_get_bank(struct meson_pinctrl *pc, unsigned int pin,
 {
 	int i;
 
+	if (!pc->data)
+		return -EINVAL;
+
 	for (i = 0; i < pc->data->num_banks; i++) {
 		if (pin >= pc->data->banks[i].first &&
 		    pin <= pc->data->banks[i].last) {
@@ -156,6 +159,9 @@ static int meson_get_groups_count(struct pinctrl_dev *pcdev)
 {
 	struct meson_pinctrl *pc = pinctrl_dev_get_drvdata(pcdev);
 
+	if (!pc->data)
+		return 0;
+
 	return pc->data->num_groups;
 }
 
@@ -164,6 +170,9 @@ static const char *meson_get_group_name(struct pinctrl_dev *pcdev,
 {
 	struct meson_pinctrl *pc = pinctrl_dev_get_drvdata(pcdev);
 
+	if (!pc->data || !pc->data->groups)
+		return NULL;
+
 	return pc->data->groups[selector].name;
 }
 
@@ -171,6 +180,9 @@ static int meson_get_group_pins(struct pinctrl_dev *pcdev, unsigned int selector
 				const unsigned int **pins, unsigned int *num_pins)
 {
 	struct meson_pinctrl *pc = pinctrl_dev_get_drvdata(pcdev);
+
+	if (!pc->data || !pc->data->groups)
+		return -EINVAL;
 
 	*pins = pc->data->groups[selector].pins;
 	*num_pins = pc->data->groups[selector].num_pins;
@@ -216,6 +228,9 @@ int meson_pmx_get_groups(struct pinctrl_dev *pcdev, unsigned int selector,
 {
 	struct meson_pinctrl *pc = pinctrl_dev_get_drvdata(pcdev);
 
+	if (!pc->data)
+		return -EINVAL;
+
 	*groups = pc->data->funcs[selector].groups;
 	*num_groups = pc->data->funcs[selector].num_groups;
 
@@ -232,6 +247,9 @@ static int meson_pinconf_set_gpio_bit(struct meson_pinctrl *pc,
 	unsigned int reg, bit;
 	int ret;
 
+	if (!pc->reg_gpio)
+		return -EINVAL;
+
 	ret = meson_get_bank(pc, pin, &bank);
 	if (ret)
 		return ret;
@@ -246,8 +264,11 @@ static int meson_pinconf_get_gpio_bit(struct meson_pinctrl *pc,
 				      unsigned int reg_type)
 {
 	struct meson_bank *bank;
-	unsigned int reg, bit, val;
+	unsigned int reg = 0, bit = 0, val = 0;
 	int ret;
+
+	if (!pc->reg_gpio)
+		return -EINVAL;
 
 	ret = meson_get_bank(pc, pin, &bank);
 	if (ret)
@@ -320,6 +341,9 @@ static int meson_pinconf_disable_bias(struct meson_pinctrl *pc,
 	unsigned int reg, bit = 0;
 	int ret;
 
+	if (!pc->reg_pull)
+		return -EINVAL;
+
 	ret = meson_get_bank(pc, pin, &bank);
 	if (ret)
 		return ret;
@@ -366,6 +390,9 @@ static int meson_pinconf_set_drive_strength(struct meson_pinctrl *pc,
 	struct meson_bank *bank;
 	unsigned int reg, bit, ds_val;
 	int ret;
+
+	if (!pc->data)
+		return -EINVAL;
 
 	if (!pc->reg_ds) {
 		dev_err(pc->dev, "drive-strength not supported\n");
@@ -712,9 +739,12 @@ static void meson_gpio_set(struct gpio_chip *chip, unsigned int gpio, int value)
 static int meson_gpio_get(struct gpio_chip *chip, unsigned int gpio)
 {
 	struct meson_pinctrl *pc = gpiochip_get_data(chip);
-	unsigned int reg, bit, val;
+	unsigned int reg = 0, bit = 0, val = 0;
 	struct meson_bank *bank;
 	int ret;
+
+	if (!pc->reg_gpio)
+		return -EINVAL;
 
 	ret = meson_get_bank(pc, gpio, &bank);
 	if (ret)
@@ -1019,7 +1049,12 @@ static int meson_axg_pmx_get_bank(struct meson_pinctrl *pc, unsigned int pin,
 				  struct meson_pmx_bank **bank)
 {
 	int i;
-	struct meson_axg_pmx_data *pmx = pc->data->pmx_data;
+	struct meson_axg_pmx_data *pmx;
+
+	if (!pc->data || !pc->data->pmx_data)
+		return -EINVAL;
+
+	pmx = pc->data->pmx_data;
 
 	for (i = 0; i < pmx->num_pmx_banks; i++)
 		if (pin >= pmx->pmx_banks[i].first &&
@@ -1109,8 +1144,15 @@ static int split_param_and_find_pin(char *buf, char **gname, char **fname,
 
 	string_upper(*gname, *gname);
 
-	/* search pcdev and match pin */
+/* search pcdev and match pin */
+/*
+ * list_for_each_entry can guarantee pos is not null.
+ */
+/* coverity[null_field:SUPPRESS] */
 	list_for_each_entry((*pc), &pc_list, node) {
+		if (!((*pc)->pcdev))
+			return -EINVAL;
+
 		*pin = get_pin_from_name((*pc)->pcdev, *gname);
 		if (*pin != -EINVAL)
 			break;
@@ -1154,6 +1196,9 @@ static inline int debug_set_gpio(struct meson_pinctrl *pc, int pin, char *func)
 	}
 
 	/* clear pinmux */
+	if (!pc->data || !pc->data->pmx_ops || !pc->data->pmx_ops->gpio_request_enable)
+		return -EINVAL;
+
 	pc->data->pmx_ops->gpio_request_enable(pc->pcdev, NULL, pin);
 
 	return 0;
@@ -1269,6 +1314,9 @@ static ssize_t show_reg_store(const struct class *class,
 
 	/* search pcdev and match pin */
 	list_for_each_entry(pc, &pc_list, node) {
+		if (!pc || !pc->pcdev)
+			return -EINVAL;
+
 		pin = get_pin_from_name(pc->pcdev, tbuf);
 		if (pin != -EINVAL)
 			break;
@@ -1355,10 +1403,18 @@ static void gpiolib_dbg_show(struct seq_file *s, struct gpio_device *gdev)
 	unsigned int             i;
 	struct gpio_chip        *gc = gdev->chip;
 	unsigned int            gpio = gdev->base;
-	struct gpio_desc        *gdesc = &gdev->descs[0];
+	struct gpio_desc        *gdesc;
 	bool                    is_out;
 	bool                    is_irq;
 	bool                    active_low;
+
+	if (!gdev->descs)
+		return;
+
+	gdesc = &gdev->descs[0];
+
+	if (!gdesc || !gc)
+		return;
 
 	for (i = 0; i < gdev->ngpio; i++, gpio++, gdesc++) {
 		if (!test_bit(FLAG_REQUESTED, &gdesc->flags)) {
@@ -1497,6 +1553,9 @@ static int proc_pinmux_show(struct seq_file *s, void *v)
 	struct pinctrl_dev *pctldev;
 
 	list_for_each_entry(pc, &pc_list, node) {
+		if (!pc || !pc->pcdev)
+			return -EINVAL;
+
 		pctldev = pc->pcdev;
 		pinmux_dbg_show(s, pctldev);
 		seq_putc(s, '\n');

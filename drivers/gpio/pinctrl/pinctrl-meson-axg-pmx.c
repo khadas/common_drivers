@@ -30,8 +30,12 @@ static int meson_axg_pmx_get_bank(struct meson_pinctrl *pc,
 				  struct meson_pmx_bank **bank)
 {
 	int i;
-	struct meson_axg_pmx_data *pmx = pc->data->pmx_data;
+	struct meson_axg_pmx_data *pmx;
 
+	if (!pc->data || !pc->data->pmx_data)
+		return -EINVAL;
+
+	pmx = pc->data->pmx_data;
 	for (i = 0; i < pmx->num_pmx_banks; i++)
 		if (pin >= pmx->pmx_banks[i].first &&
 		    pin <= pmx->pmx_banks[i].last) {
@@ -65,7 +69,7 @@ static int meson_pmx_expand_update(struct meson_pinctrl *pc,
 	struct meson_pinctrl_data *data = pc->data;
 	unsigned int pin_idx, reg_idx;
 
-	if (!pc->mux_expand_num || !pc->mux_expand_reg)
+	if (!pc->mux_expand_num || !pc->mux_expand_reg || !data)
 		return 0;
 
 	/* find pin */
@@ -89,6 +93,9 @@ static int meson_pmx_expand_update(struct meson_pinctrl *pc,
 	dev_dbg(pc->dev, "find reg_idx: %u\n", reg_idx);
 
 	/* update bits */
+	if (!pc->mux_expand_reg[reg_idx].reg)
+		return 0;
+
 	writel((readl(pc->mux_expand_reg[reg_idx].reg) &
 	       ~data->pmx_expand[pin_idx].mask) |
 	       data->pmx_expand[pin_idx].value,
@@ -111,7 +118,7 @@ static int meson_axg_pmx_update_function(struct meson_pinctrl *pc,
 	int ret;
 	int reg;
 	int offset;
-	struct meson_pmx_bank *bank;
+	struct meson_pmx_bank *bank = NULL;
 
 #ifdef CONFIG_AMLOGIC_MODIFY
 	/* Skip if there is no mux register (usually used for TEST_N pin) */
@@ -144,10 +151,16 @@ static int meson_axg_pmx_set_mux(struct pinctrl_dev *pcdev,
 	int i;
 	int ret;
 	struct meson_pinctrl *pc = pinctrl_dev_get_drvdata(pcdev);
-	struct meson_pmx_func *func = &pc->data->funcs[func_num];
-	struct meson_pmx_group *group = &pc->data->groups[group_num];
-	struct meson_pmx_axg_data *pmx_data =
-		(struct meson_pmx_axg_data *)group->data;
+	struct meson_pmx_func *func;
+	struct meson_pmx_group *group;
+	struct meson_pmx_axg_data *pmx_data;
+
+	if (!pc->data || !pc->data->funcs || !pc->data->groups)
+		return -EINVAL;
+
+	func = &pc->data->funcs[func_num];
+	group = &pc->data->groups[group_num];
+	pmx_data = (struct meson_pmx_axg_data *)group->data;
 
 	dev_dbg(pc->dev, "enable function %s, group %s\n", func->name,
 		group->name);

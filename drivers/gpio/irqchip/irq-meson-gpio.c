@@ -496,6 +496,9 @@ static void meson_gpio_irq_update_bits(struct meson_gpio_irq_controller *ctl,
 {
 	u32 tmp;
 
+	if (!ctl->base)
+		return;
+
 	tmp = readl_relaxed(ctl->base + reg);
 	tmp &= ~mask;
 	tmp |= val;
@@ -635,6 +638,9 @@ meson_gpio_irq_request_channel(struct meson_gpio_irq_controller *ctl,
 	unsigned long flags;
 #endif
 
+	if (!ctl->channel_irqs || !ctl->channel_map)
+		return -EINVAL;
+
 #ifndef CONFIG_AMLOGIC_MODIFY
 	raw_spin_lock(&ctl->lock);
 #else
@@ -696,6 +702,9 @@ meson_gpio_irq_release_channel(struct meson_gpio_irq_controller *ctl,
 {
 	unsigned int idx;
 
+	if (!ctl->channel_map)
+		return;
+
 	idx = meson_gpio_irq_get_channel_idx(ctl, channel_hwirq);
 	clear_bit(idx, ctl->channel_map);
 }
@@ -715,6 +724,8 @@ unsigned int gpio_irq_get_channel_idx(int irq, u32 *hwirq)
 	}
 
 	data = irq_desc_get_irq_data(desc);
+	if (!data->domain)
+		return 0xffff;
 	ctl = data->domain->host_data;
 
 	channel_hwirq = irq_data_get_irq_chip_data(data);
@@ -807,9 +818,15 @@ static unsigned int meson_gpio_irq_type_output(unsigned int type)
 
 static int meson_gpio_irq_set_type(struct irq_data *data, unsigned int type)
 {
-	struct meson_gpio_irq_controller *ctl = data->domain->host_data;
-	u32 *channel_hwirq = irq_data_get_irq_chip_data(data);
+	struct meson_gpio_irq_controller *ctl;
+	u32 *channel_hwirq;
 	int ret;
+
+	if (!data->domain)
+		return -EINVAL;
+
+	ctl = data->domain->host_data;
+	channel_hwirq = irq_data_get_irq_chip_data(data);
 
 	ret = meson_gpio_irq_type_setup(ctl, type, channel_hwirq);
 	if (ret)
@@ -860,6 +877,9 @@ static int meson_gpio_irq_allocate_gic_irq(struct irq_domain *domain,
 {
 	struct irq_fwspec fwspec;
 	struct meson_gpio_irq_controller *ctl = domain->host_data;
+
+	if (!domain->parent)
+		return -EINVAL;
 
 	fwspec.fwnode = domain->parent->fwnode;
 	fwspec.param_count = 3;
@@ -928,6 +948,9 @@ static void meson_gpio_irq_domain_free(struct irq_domain *domain,
 	irq_domain_free_irqs_parent(domain, virq, 1);
 
 	irq_data = irq_domain_get_irq_data(domain, virq);
+	if (!irq_data)
+		return;
+
 	channel_hwirq = irq_data_get_irq_chip_data(irq_data);
 
 	meson_gpio_irq_release_channel(ctl, channel_hwirq);
@@ -946,7 +969,7 @@ static int meson_gpio_irq_parse_dt(struct device_node *node,
 	int ret;
 
 	match = of_match_node(meson_irq_gpio_matches, node);
-	if (!match)
+	if (!match || !match->data)
 		return -ENODEV;
 
 	ctl->params = match->data;
@@ -1076,6 +1099,8 @@ static int meson_gpio_irq_of_init(struct device_node *node,
 	ret = of_address_to_resource(node, 0, &res);
 	if (ret)
 		goto free_channel_irqs;
+/* res is initialized in of_address_to_resource */
+// coverity[UNINIT]
 	res_size = resource_size(&res);
 	dev_dbg(irq_dev, "resource size: %d\n", (int)res_size);
 	if (res_size & 0x3)
@@ -1117,6 +1142,9 @@ static int meson_gpio_irq_restore(struct device *dev)
 	struct meson_gpio_irq_controller *ctl = dev_get_drvdata(dev);
 	int index;
 
+	if (!ctl->shadow || !ctl->base)
+		return 0;
+
 	for (index = 0; index < ctl->shadow_size; index += 4)
 		writel_relaxed(ctl->shadow[index >> 2], ctl->base + index);
 
@@ -1129,6 +1157,9 @@ static int meson_gpio_irq_freeze(struct device *dev)
 {
 	struct meson_gpio_irq_controller *ctl = dev_get_drvdata(dev);
 	int index;
+
+	if (!ctl->shadow || !ctl->base)
+		return 0;
 
 	for (index = 0; index < ctl->shadow_size; index += 4)
 		ctl->shadow[index >> 2] = readl_relaxed(ctl->base + index);

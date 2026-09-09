@@ -60,6 +60,11 @@ int gpiod_set_pull(struct gpio_desc *desc, unsigned int value)
 	enum pin_config_param	mode;
 
 	VALIDATE_DESC(desc);
+/**
+ * VALIDATE_DESC has checked desc/gdev/chip if null
+ * silence coverity warning.
+ */
+/* coverity[null_field:SUPPRESS] */
 	chip = desc->gdev->chip;
 	if (!chip || !chip->set_config) {
 		return -ENOTSUPP;

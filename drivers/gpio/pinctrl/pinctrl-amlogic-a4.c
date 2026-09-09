@@ -1310,11 +1310,16 @@ static void gpiolib_dbg_show(struct seq_file *s, struct gpio_device *gdev)
 	unsigned int             i;
 	struct gpio_chip        *gc = gdev->chip;
 	unsigned int            gpio = gdev->base;
-	struct gpio_desc        *gdesc = &gdev->descs[0];
+	struct gpio_desc        *gdesc;
 	bool                    is_out;
 	bool                    is_irq;
 	bool                    active_low;
 	unsigned long		flags;
+
+	if (!gdev->descs || !gc)
+		return;
+
+	gdesc = &gdev->descs[0];
 
 	for (i = 0; i < gdev->ngpio; i++, gpio++, gdesc++) {
 		if (!gdesc)
@@ -1333,6 +1338,8 @@ static void gpiolib_dbg_show(struct seq_file *s, struct gpio_device *gdev)
 		is_out = BIT(FLAG_IS_OUT) & flags;
 		is_irq = BIT(FLAG_USED_AS_IRQ) & flags;
 		active_low = BIT(FLAG_ACTIVE_LOW) & flags;
+		if (!gdesc->label)
+			continue;
 		seq_printf(s, " gpio-%-3d (%-20.20s|%-20.20s) %s %s %s%s",
 			 gpio, gdesc->name ? gdesc->name : "", gdesc->label->str,
 			 is_out ? "out" : "in ",
@@ -1349,10 +1356,13 @@ static int proc_gpio_show(struct seq_file *m, void *v)
 	struct gpio_device *gdev;
 	struct gpio_chip *gc;
 	struct device *parent;
-	u8 i;
+	int i;
 
 	list_for_each_entry(info, &pc_list, node) {
 		for (i = 0; i < info->nbanks; i++) {
+			if (!info->banks)
+				return 0;
+
 			gc = &info->banks[i].gpio_chip;
 			if (!gc) {
 				seq_printf(m, "%s%s: (dangling chip)", "",
@@ -1460,10 +1470,14 @@ static int proc_pinmux_show(struct seq_file *s, void *v)
 	struct pinctrl_dev *pctldev;
 
 	list_for_each_entry(info, &pc_list, node) {
+		if (!info->pctl)
+			return -EINVAL;
+
 		pctldev = info->pctl;
 		pinmux_dbg_show(s, pctldev);
 		seq_putc(s, '\n');
 	}
+
 	return 0;
 }
 
@@ -1534,6 +1548,9 @@ static int split_param_and_find_pin(char *buf, char **gname, char **fname,
 	strreplace(*gname, '_', '-');
 	/* search pcdev and match pin */
 	list_for_each_entry((*info), &pc_list, node) {
+		if (!((*info)->pctl))
+			return -EINVAL;
+
 		*pin = get_pin_from_name((*info)->pctl, *gname);
 		if (*pin != -EINVAL)
 			break;
@@ -1566,6 +1583,9 @@ static inline int debug_set_gpio(struct aml_pinctrl *info, int pin, char *func)
 {
 	struct pinctrl_gpio_range *range;
 
+	if (!info->pctl)
+		return -EINVAL;
+
 	if (!strcmp(func, "input")) {
 		aml_pinconf_set_output(info, pin, false);
 	} else if (!strcmp(func, "output-high")) {
@@ -1580,6 +1600,8 @@ static inline int debug_set_gpio(struct aml_pinctrl *info, int pin, char *func)
 	}
 
 	range = pinctrl_find_gpio_range_from_pin_n(info->pctl, pin);
+	if (!range)
+		return -EINVAL;
 
 	/* clear pinmux */
 	aml_pctl_set_function(info, range, pin, 0);
@@ -1592,7 +1614,13 @@ static inline int debug_set_func(struct aml_pinctrl *info, int pin, char *func)
 	struct pinctrl_gpio_range *range;
 	unsigned int n;
 
+	if (!info->pctl)
+		return -EINVAL;
+
 	range = pinctrl_find_gpio_range_from_pin_n(info->pctl, pin);
+
+	if (!range)
+		return -EINVAL;
 
 	if (sscanf(func, "func%u", &n) == 1) {
 		pr_info("set pin %d to func %d\n", pin, n);
@@ -1665,16 +1693,16 @@ static ssize_t show_reg_store(const struct class *class,
 			      const char *buf, size_t len)
 {
 	const char *reg_list[AML_NUM_REG] = {"pull_en", "pull", "dir", "out", "in", "ds"};
-	unsigned int reg, offset, gpio, bit, val, ret, i, shift;
+	unsigned int reg, offset, gpio, bit, val = 0, i, shift;
+	struct aml_gpio_bank *bank, *org_bank;
 	struct pinctrl_gpio_range *range;
 	struct aml_pinctrl *info = NULL;
 	const struct multi_mux *p_mux;
-	struct aml_gpio_bank *bank;
-	struct device_node *np;
+	struct device_node *np, *org_np;
 	phys_addr_t phys_addr;
+	int pin = 0, ret = 0;
 	struct resource res;
 	int loop_count = 10;
-	int pin = 0;
 	char *tbuf;
 
 	tbuf = kalloc_wrap(buf, len);
@@ -1686,6 +1714,9 @@ static ssize_t show_reg_store(const struct class *class,
 
 	/* search pcdev and match pin */
 	list_for_each_entry(info, &pc_list, node) {
+		if (!info->pctl)
+			return -EINVAL;
+
 		pin = get_pin_from_name(info->pctl, tbuf);
 		if (pin != -EINVAL)
 			break;
@@ -1696,12 +1727,21 @@ static ssize_t show_reg_store(const struct class *class,
 		goto exit_free_buf;
 	}
 
+	if (!info->banks || !info->pctl)
+		goto exit_free_buf;
+
 	range = pinctrl_find_gpio_range_from_pin_n(info->pctl, pin);
+	if (!range)
+		goto exit_free_buf;
+
 	bank = gpio_chip_to_bank(range->gc);
 	np = to_of_node(bank->gpio_chip.fwnode);
+	org_bank = bank;
+	org_np = np;
 
 	pr_info("Dump %s, relative registers below:\n", tbuf);
 	if (of_address_to_resource_by_name(np, "mux", &res) == 0) {
+// coverity[UNINIT]
 		phys_addr = res.start;
 
 		p_mux = bank->p_mux;
@@ -1739,7 +1779,7 @@ partial_bank:
 		/* multi bank need to take care */
 		if (bank->reg_mux) {
 			ret = regmap_read(bank->reg_mux, reg, &val);
-			if (ret)
+			if (ret < 0)
 				goto gpio_reg;
 		} else {
 			/* some pin like test/analog has no pinmux reg */
@@ -1753,13 +1793,18 @@ partial_bank:
 	}
 
 gpio_reg:
-
+	/* change back to original bank/np if partial bank exists*/
+	bank = org_bank;
+	np = org_np;
 	if (of_address_to_resource_by_name(np, "gpio", &res) == 0) {
+// coverity[UNINIT]
 		phys_addr = res.start;
 		gpio = pin - bank->pin_base;
 		for (i = 0; i < AML_NUM_REG; i++) {
 			aml_gpio_calc_reg_and_bit(bank, i, gpio, &reg, &bit);
 			ret = regmap_read(bank->reg_gpio, reg, &val);
+			if (ret < 0)
+				goto exit_free_buf;
 
 			if (!strcmp(reg_list[i], "ds"))
 				pr_info("%-7s reg: 0x%x, bit: %-2d-%-2d curbit val: 0x%lx\n",

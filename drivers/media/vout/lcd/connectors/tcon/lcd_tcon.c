@@ -3155,7 +3155,7 @@ static int lcd_tcon_get_config(struct aml_lcd_drv_s *pdrv)
 
 	lcd_tcon_load_init_data(pdrv);
 	if (pdrv->config_load == LCD_CONFIG_FILE) {
-		if (get_lcd_panel_file_type(pdrv->index) == PANEL_FILE_JSON)
+		if (get_panel_file_type(pdrv->index) == PANEL_FILE_JSON)
 			lcd_panel_parse_tcon_from_json(pdrv);
 	}
 

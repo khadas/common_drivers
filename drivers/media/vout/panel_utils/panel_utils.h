@@ -12,7 +12,9 @@
 
 extern u8 panel_debug_print_flag;
 
-#define PANEL_PR(fmt, args...)     \
+#define PANEL_PR(fmt, args...)     pr_info("[Panel] " fmt "\n", ## args)
+
+#define PANEL_DBG(fmt, args...)     \
 	do { \
 		if (panel_debug_print_flag & PANEL_UTILS_DBG_PR_NORMAL) \
 			pr_info("[Panel] " fmt "\n", ## args); \
@@ -22,8 +24,5 @@ extern u8 panel_debug_print_flag;
 
 #define LRMPR(fmt, args...)     pr_info("[Panel-Lrm] " fmt "\n", ## args)
 #define LRMERR(fmt, args...)    pr_err("[Panel-Lrm](err) " fmt "\n", ## args)
-
-#define MODEL_PR(fmt, args...)     pr_info("[Panel-Model] " fmt "\n", ## args)
-#define MODEL_ERR(fmt, args...)     pr_err("[Panel-Model](err) " fmt "\n", ## args)
 
 #endif

@@ -603,7 +603,7 @@ static int bl_gpio_name_to_index(struct aml_bl_drv_s *bdrv, const char *name)
 	return BL_GPIO_MAX;
 }
 
-static int bl_config_load_from_json(struct aml_bl_drv_s *bdrv)
+static int bl_config_load_from_json(struct aml_bl_drv_s *bdrv, void *parse_mem)
 {
 	int cnt = 0, val, i = 0;
 	struct json_parse_s *jsp;
@@ -612,15 +612,15 @@ static int bl_config_load_from_json(struct aml_bl_drv_s *bdrv)
 	const char *str = NULL;
 	struct json_s *parent, *child, *child2, *child3;
 
-	jsp = get_panel_jsp(bdrv->index);
+	jsp = (struct json_parse_s *)parse_mem;
 	if (!json_parse_ok(jsp)) {
-		BLERR(0, "panel%d json not ready\n", bdrv->index);
+		BLERR(bdrv->index, "config_load: json not ready\n");
 		return -1;
 	}
 
 	parent = json_get_object_child(jsp, jsp->root, "backlight");
 	if (!parent) {
-		BLERR(0, "failed find /backlight\n");
+		BLERR(bdrv->index, "failed find /backlight\n");
 		return -1;
 	}
 
@@ -681,7 +681,7 @@ static int bl_config_load_from_json(struct aml_bl_drv_s *bdrv)
 #ifdef CONFIG_AMLOGIC_BL_LDIM
 		if (bdrv->index == 0) {
 			bconf->ldim_flag = 1;
-			return aml_ldim_get_config_json(bdrv->index);
+			return aml_ldim_get_config_json(jsp);
 		} else {
 			return -1;
 		}
@@ -806,7 +806,7 @@ static int bl_str_to_pwm_port(const char *str)
 	return bl_pwm_str_to_num(start);
 }
 
-static int bl_config_load_from_ini(struct aml_bl_drv_s *bdrv)
+static int bl_config_load_from_ini(struct aml_bl_drv_s *bdrv, void *parse_mem)
 {
 	struct bl_config_s *bconf = &bdrv->bconf;
 	struct bl_pwm_config_s *bl_pwm;
@@ -815,9 +815,9 @@ static int bl_config_load_from_ini(struct aml_bl_drv_s *bdrv)
 	const char *str;
 	unsigned int val, version, i;
 
-	inip = get_lcd_ini_parse_mem(bdrv->index);
+	inip = parse_mem;
 	if (!inip) {
-		BLERR(bdrv->index, "%s: parse_mem not ready", __func__);
+		BLERR(bdrv->index, "config_load: ini not ready");
 		return -1;
 	}
 
@@ -1109,7 +1109,7 @@ static int bl_config_load_from_ini(struct aml_bl_drv_s *bdrv)
 
 int lcd_bl_check_config_load(struct aml_bl_drv_s *drv)
 {
-	drv->config_load = panel_config_load_detect(drv->index, __func__);
+	drv->config_load = backlight_config_load_detect(drv->index, __func__);
 	if (drv->config_load == LCD_CONFIG_NONE || drv->config_load == LCD_CONFIG_ERR)
 		return -1;
 
@@ -1120,8 +1120,9 @@ int bl_config_load(struct aml_bl_drv_s *bdrv, struct platform_device *pdev)
 {
 	char ukey_name[15];
 	phandle pwm_phandle;
-	int ret = 0, i;
 	unsigned char file_type = PANEL_FILE_INVALID;
+	void *parse_mem = NULL;
+	int ret = -1, i;
 
 	if (!bdrv || !pdev) {
 		BLERR(PR_COMMON, "config_load: invalid bdrv or pdev");
@@ -1140,11 +1141,19 @@ int bl_config_load(struct aml_bl_drv_s *bdrv, struct platform_device *pdev)
 		break;
 #endif
 	case LCD_CONFIG_FILE:
-		file_type = get_lcd_panel_file_type(bdrv->index);
+		parse_mem = get_bl_file_parse_mem(bdrv->index);
+		if (parse_mem) {
+			file_type = get_bl_file_type(bdrv->index);
+		} else {
+			file_type = get_panel_file_type(bdrv->index);
+			parse_mem = get_panel_file_parse_mem(bdrv->index);
+		}
 		if (file_type == PANEL_FILE_JSON)
-			ret = bl_config_load_from_json(bdrv);
+			ret = bl_config_load_from_json(bdrv, parse_mem);
 		else if (file_type == PANEL_FILE_INI)
-			ret = bl_config_load_from_ini(bdrv);
+			ret = bl_config_load_from_ini(bdrv, parse_mem);
+		else
+			ret = -1;
 		break;
 	default:
 		ret = -1;

@@ -45,18 +45,22 @@ void lcd_dbg_mem_dump(void *addr, size_t size);
 int is_ukey_in_param_mem(void);
 unsigned char *panel_param_mem_get(const char *name, u32 *len);
 int path_name_compose(const char *path, const char *name, char *path_name);
-unsigned char get_lcd_panel_file_type(int index);
-void set_lcd_panel_file_type(int index, unsigned char type);
+unsigned char get_panel_file_type(int index);
 int set_panel_file_parse_mem(int index, void *parse_mem, int size, unsigned char type);
 void *get_panel_file_parse_mem(int index);
 void rm_panel_file_parse_mem(int index);
 void dump_panel_file_parse_mem(int index);
+unsigned char get_bl_file_type(int index);
+int set_bl_file_parse_mem(int index, void *parse_mem, int size, unsigned char type);
+void *get_bl_file_parse_mem(int index);
+void rm_bl_file_parse_mem(int index);
+void dump_bl_file_parse_mem(int index);
 int lcd_panel_file_pre_proc(void);
 
 /*lcd_json*/
 struct json_parse_s *get_panel_jsp(int index);
-int lcd_panel_json_init_try_mem(int index, void *mem);
-int lcd_panel_json_init_try_file(int index, void *mem, unsigned int fsize);
+int lcd_panel_json_init_try_mem(int index, void *mem, int cfg_type);
+int lcd_panel_json_init_try_file(int index, void *mem, unsigned int fsize, int cfg_type);
 void panel_json_mem_free(void *mem);
 void panel_json_mem_dump(void *mem);
 
@@ -71,12 +75,10 @@ unsigned int lcd_ini_get_array_index(void *inip, void *psec, const char *key,
 int lcd_ini_set_exist_single_key(void *inip, void *psec, const char *key, const char *str);
 int lcd_ini_set_exist_keys(void *inip, void *psec,
 			   const char *new_line, const char *new_value, int line_cnt);
-void *lcd_ini_file_parse(int index, unsigned char *file_buf);
-int lcd_ini_preload_mem(int index, void *parse_mem);
+int lcd_ini_file_parse(int index, unsigned char *file_buf, int cfg_type);
+int lcd_ini_preload_mem(int index, void *parse_mem, int cfg_type);
 void lcd_ini_mem_free(void *parse_mem);
 void lcd_ini_mem_dump(void *mem);
-void *get_lcd_ini_parse_mem(int index);
-void lcd_ini_list_key_value(int index);
 
 #define LCD_CONFIG_NONE 0
 #define LCD_CONFIG_DTS  1
@@ -88,7 +90,11 @@ void lcd_ini_list_key_value(int index);
 #define PANEL_FILE_INI      1
 #define PANEL_FILE_JSON     2
 
+#define PCFG_PANEL         1
+#define PCFG_BL            2
+
 unsigned char panel_config_load_detect(int index, const char *func_name);
+unsigned char backlight_config_load_detect(int index, const char *func_name);
 
 #endif
 

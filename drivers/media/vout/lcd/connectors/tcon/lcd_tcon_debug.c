@@ -101,7 +101,7 @@ static char *get_tcon_pmu_data_path_ini(struct aml_lcd_drv_s *pdrv)
 	char  *mem = NULL, *p, tag_name[64];
 #define MAX_DATA_PATH_CNT 32
 
-	inip = get_lcd_ini_parse_mem(pdrv->index);
+	inip = get_panel_file_parse_mem(pdrv->index);
 	if (!inip) {
 		LCD_ERR(pdrv, "%s: parse_mem not ready", __func__);
 		return NULL;
@@ -230,7 +230,7 @@ static char *get_tcon_pmu_data_path(struct aml_lcd_drv_s *pdrv)
 	if (!pdrv)
 		return NULL;
 	if (pdrv->config_load == LCD_CONFIG_FILE) {
-		file_type = get_lcd_panel_file_type(pdrv->index);
+		file_type = get_panel_file_type(pdrv->index);
 		if (file_type == PANEL_FILE_JSON)
 			mem = get_tcon_pmu_data_path_json(pdrv);
 		else if (file_type == PANEL_FILE_INI)

@@ -1337,7 +1337,7 @@ aml_ldim_get_config_dts_next:
 		LDIMERR("failed to get bl_ldim_mode\n");
 	else
 		ldim_config.bl_mode = (unsigned char)para[0];
-	LDIMPR("get bl_zone row = %d, col = %d, bl_mode = %d\n",
+	LDIMPR("get_config_dts: bl_zone row = %d, col = %d, bl_mode = %d\n",
 		ldim_config.seg_row, ldim_config.seg_col, ldim_config.bl_mode);
 
 	/* get ldim_dev_index from dts */
@@ -1352,27 +1352,27 @@ aml_ldim_get_config_dts_next:
 	return 0;
 }
 
-int aml_ldim_get_config_json(int panel_id)
+int aml_ldim_get_config_json(void *mem)
 {
 	struct json_parse_s *jsp;
 	struct json_s *parent;
 
-	jsp = get_panel_jsp(panel_id);
+	jsp = (struct json_parse_s *)mem;
 	if (jsp->status != JSON_STATUS_OK) {
-		BLPR(PR_COMMON, "panel%d json not ready", panel_id);
+		LDIMERR("get_config_json: json not ready");
 		return -1;
 	}
 
 	parent = json_path_to_node(jsp, jsp->root,  "/backlight/ldim_dev/basic_info");
 	if (!parent) {
-		BLPR(PR_COMMON, "failed find /backlight/ldim_dev/basic_info");
+		LDIMERR("failed find /backlight/ldim_dev/basic_info");
 		return -1;
 	}
 	ldim_config.rgb = json_get_obj_u32(jsp, parent, "rgb", 0);
 
 	parent = json_get_object_child(jsp, parent, "row_col");
 	if (!parent) {
-		BLPR(PR_COMMON, "failed find /backlight/ldim_dev/basic_info/row_col");
+		LDIMERR("failed find /backlight/ldim_dev/basic_info/row_col");
 		return -1;
 	}
 
@@ -1387,7 +1387,7 @@ int aml_ldim_get_config_json(int panel_id)
 	else if (ldim_config.rgb == 3)
 		ldim_config.zone_num = ldim_config.zone_num * 6;
 
-	BLPR(PR_COMMON, "%s row:%d, col: %d, zone_num: %d, rgb:%d", __func__,
+	LDIMPR("get_config_json: row:%d, col: %d, zone_num: %d, rgb:%d",
 		ldim_config.seg_row, ldim_config.seg_col, ldim_config.zone_num, ldim_config.rgb);
 
 	return 0;
@@ -1410,7 +1410,7 @@ int aml_ldim_get_config_ini(void *inip, void *psec)
 	else if (ldim_config.rgb == 3)
 		ldim_config.zone_num = ldim_config.zone_num * 6;
 
-	LDIMPR("%s row:%d, col: %d, zone_num:%d, rgb:%d\n", __func__,
+	LDIMPR("get_config_ini: row:%d, col: %d, zone_num:%d, rgb:%d\n",
 		ldim_config.seg_row, ldim_config.seg_col, ldim_config.zone_num, ldim_config.rgb);
 
 	return 0;

@@ -486,7 +486,7 @@ static int lcd_extern_get_config_ini(struct lcd_extern_driver_s *edrv,
 	char str_info[64] = {'\0'};
 	int str_info_len = 0;
 
-	inip = get_lcd_ini_parse_mem(edrv->index);
+	inip = get_panel_file_parse_mem(edrv->index);
 	if (!inip) {
 		EXTERR("[%d]: %s: parse_mem not ready\n", edrv->index, __func__);
 		return -1;
@@ -657,7 +657,7 @@ static int lcd_extern_dev_load(struct lcd_extern_driver_s *edrv)
 			}
 			break;
 		case LCD_CONFIG_FILE:
-			file_type = get_lcd_panel_file_type(edrv->index);
+			file_type = get_panel_file_type(edrv->index);
 			if (file_type == PANEL_FILE_JSON)
 				ret = lcd_extern_get_config_json(edrv, edrv->dev[edrv->dev_cnt]);
 			else if (file_type == PANEL_FILE_INI)

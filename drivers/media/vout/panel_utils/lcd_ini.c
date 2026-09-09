@@ -96,42 +96,54 @@ static int lcd_ini_integrity_flag(void *inip)
 	psec = lcd_ini_get_section(inip, "start");
 	str = lcd_ini_get_str(inip, psec, "start_tag", "null");
 	if (strcasecmp(str, AML_START)) {
-		MODEL_PR("%s: start_tag (%s) is error!", __func__, str);
+		PANEL_PR("%s: start_tag (%s) is error!", __func__, str);
 		return -1;
 	}
 
 	psec = lcd_ini_get_section(inip, "end");
 	str = lcd_ini_get_str(inip, psec, "end_tag", "null");
 	if (strcasecmp(str, AML_END)) {
-		MODEL_PR("%s: end_tag (%s) is error!", __func__, str);
+		PANEL_PR("%s: end_tag (%s) is error!", __func__, str);
 		return -1;
 	}
 
 	return 0;
 }
 
-void *lcd_ini_file_parse(int index, unsigned char *file_buf)
+int lcd_ini_file_parse(int index, unsigned char *file_buf, int cfg_type)
 {
-	void *local_ini_mem;
-	int ret = 0;
+	void *local_ini_mem, *parse_mem;
+	int mem_size = 0, ret = 0;
 
 	rm_panel_file_parse_mem(index);
-	local_ini_mem = handle_ini_file_parse(file_buf, LCD_INI_PARSER_MEM_SIZE);
-	if (!local_ini_mem)
-		return NULL;
+	parse_mem = handle_ini_file_parse(file_buf, LCD_INI_PARSER_MEM_SIZE);
+	if (!parse_mem)
+		return -1;
 
-	ret = lcd_ini_integrity_flag(local_ini_mem);
+	ret = lcd_ini_integrity_flag(parse_mem);
 	if (ret) {
-		handle_ini_parser_uninit(local_ini_mem);
-		return NULL;
+		handle_ini_parser_uninit(parse_mem);
+		return -1;
 	}
 
-	set_panel_file_parse_mem(index, local_ini_mem, LCD_INI_PARSER_MEM_SIZE, PANEL_FILE_INI);
+	local_ini_mem = handle_ini_parser_dupmem(parse_mem, &mem_size);
+	if (!local_ini_mem) {
+		handle_ini_parser_uninit(parse_mem);
+		return -1;
+	}
 
-	return local_ini_mem;
+	handle_ini_parser_uninit(parse_mem);
+	if (cfg_type == PCFG_PANEL)
+		set_panel_file_parse_mem(index, local_ini_mem, mem_size, PANEL_FILE_INI);
+	else if (cfg_type == PCFG_BL)
+		set_bl_file_parse_mem(index, local_ini_mem, mem_size, PANEL_FILE_INI);
+	else
+		handle_ini_parser_uninit(local_ini_mem);
+
+	return 0;
 }
 
-int lcd_ini_preload_mem(int index, void *parse_mem)
+int lcd_ini_preload_mem(int index, void *parse_mem, int cfg_type)
 {
 	void *local_ini_mem;
 	int mem_size = 0, ret;
@@ -144,8 +156,12 @@ int lcd_ini_preload_mem(int index, void *parse_mem)
 	if (!local_ini_mem)
 		return -1;
 
-	set_lcd_panel_file_type(index, PANEL_FILE_INI);
-	set_panel_file_parse_mem(index, local_ini_mem, mem_size, PANEL_FILE_INI);
+	if (cfg_type == PCFG_PANEL)
+		set_panel_file_parse_mem(index, local_ini_mem, mem_size, PANEL_FILE_INI);
+	else if (cfg_type == PCFG_BL)
+		set_bl_file_parse_mem(index, local_ini_mem, mem_size, PANEL_FILE_INI);
+	else
+		handle_ini_parser_uninit(local_ini_mem);
 	return 0;
 }
 
@@ -161,17 +177,17 @@ void lcd_ini_mem_dump(void *parse_mem)
 		handle_ini_list_key_value(parse_mem);
 }
 
-void *get_lcd_ini_parse_mem(int index)
-{
-	if (get_lcd_panel_file_type(index) != PANEL_FILE_INI)
-		return NULL;
-
-	return get_panel_file_parse_mem(index);
-}
-
 void lcd_ini_list_key_value(int index)
 {
-	void *parse_mem = get_lcd_ini_parse_mem(index);
+	void *parse_mem = get_panel_file_parse_mem(index);
+
+	if (parse_mem)
+		handle_ini_list_key_value(parse_mem);
+}
+
+void bl_ini_list_key_value(int index)
+{
+	void *parse_mem = get_bl_file_parse_mem(index);
 
 	if (parse_mem)
 		handle_ini_list_key_value(parse_mem);

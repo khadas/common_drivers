@@ -495,7 +495,8 @@ static int ldim_gpio_name_to_index(struct ldim_dev_driver_s *drv, const char *na
 	return BL_GPIO_MAX;
 }
 
-static int ldim_dev_get_config_from_json(struct ldim_dev_driver_s *dev_drv, phandle pwm_phandle)
+static int ldim_dev_get_config_from_json(struct ldim_dev_driver_s *dev_drv, phandle pwm_phandle,
+					 void *parse_mem)
 {
 	struct json_parse_s *jsp = get_panel_jsp(0);
 	struct json_s *parent, *child, *child2, *child3;
@@ -999,7 +1000,8 @@ static int ldim_dev_pwm_port_str2num(const char *str)
 	return bl_pwm_str_to_num(start);
 }
 
-static int ldim_dev_get_config_from_ini(struct ldim_dev_driver_s *dev_drv, phandle pwm_phandle)
+static int ldim_dev_get_config_from_ini(struct ldim_dev_driver_s *dev_drv, phandle pwm_phandle,
+					void *parse_mem)
 {
 	void *inip, *psec;
 	const char *str = NULL;
@@ -1012,9 +1014,9 @@ static int ldim_dev_get_config_from_ini(struct ldim_dev_driver_s *dev_drv, phand
 	struct data_pkt_s *data_pkt;
 	int i, *p_int;
 
-	inip = get_lcd_ini_parse_mem(0);
+	inip = parse_mem;
 	if (!inip) {
-		LDIMERR("%s: parse_mem not ready\n", __func__);
+		LDIMERR("ldim_dev: ini not ready\n");
 		return -1;
 	}
 
@@ -1403,7 +1405,7 @@ ldim_dev_get_config_from_ini_err:
 
 static int ldim_check_config_load(struct ldim_dev_driver_s *drv)
 {
-	drv->config_load = panel_config_load_detect(0, __func__);
+	drv->config_load = backlight_config_load_detect(0, __func__);
 	if (drv->config_load == LCD_CONFIG_NONE || drv->config_load == LCD_CONFIG_ERR)
 		return -1;
 
@@ -1417,6 +1419,7 @@ int ldim_dev_get_config(struct ldim_dev_driver_s *dev_drv, struct device_node *n
 	int ret = 0, cnt = 0, i;
 	const char *ldim_gpio_str[BL_GPIO_NUM_MAX];
 	unsigned char file_type = PANEL_FILE_INVALID;
+	void *parse_mem = NULL;
 	char str[160];
 	int len = 0;
 
@@ -1447,11 +1450,19 @@ int ldim_dev_get_config(struct ldim_dev_driver_s *dev_drv, struct device_node *n
 		ret = ldim_dev_get_config_from_dts(dev_drv, np, index, pwm_phandle);
 		break;
 	case LCD_CONFIG_FILE:
-		file_type = get_lcd_panel_file_type(0);
+		parse_mem = get_bl_file_parse_mem(0);
+		if (parse_mem) {
+			file_type = get_bl_file_type(0);
+		} else {
+			file_type = get_panel_file_type(0);
+			parse_mem = get_panel_file_parse_mem(0);
+		}
 		if (file_type == PANEL_FILE_JSON)
-			ret = ldim_dev_get_config_from_json(dev_drv, pwm_phandle);
+			ret = ldim_dev_get_config_from_json(dev_drv, pwm_phandle, parse_mem);
 		else if (file_type == PANEL_FILE_INI)
-			ret = ldim_dev_get_config_from_ini(dev_drv, pwm_phandle);
+			ret = ldim_dev_get_config_from_ini(dev_drv, pwm_phandle, parse_mem);
+		else
+			ret = -1;
 		break;
 	default:
 		ret = -1;

@@ -45,13 +45,13 @@
 
 struct json_parse_s *get_panel_jsp(int index)
 {
-	if (get_lcd_panel_file_type(index) != PANEL_FILE_JSON)
+	if (get_panel_file_type(index) != PANEL_FILE_JSON)
 		return NULL;
 
 	return (struct json_parse_s *)get_panel_file_parse_mem(index);
 }
 
-int lcd_panel_json_init_try_mem(int index, void *mem)
+int lcd_panel_json_init_try_mem(int index, void *mem, int cfg_type)
 {
 #define JSON_PANEL_HANDLE_HEAD_SIZE (32)
 	struct json_parse_s *jsp;
@@ -87,13 +87,17 @@ int lcd_panel_json_init_try_mem(int index, void *mem)
 	memcpy(jsp->js, mem + head->js_start, jsp->js_len);
 	jsp->status = JSON_STATUS_OK;
 
-	set_lcd_panel_file_type(index, PANEL_FILE_JSON);
-	set_panel_file_parse_mem(index, (void *)jsp, sizeof(*jsp), PANEL_FILE_JSON);
+	if (cfg_type == PCFG_PANEL)
+		set_panel_file_parse_mem(index, (void *)jsp, sizeof(*jsp), PANEL_FILE_JSON);
+	else if (cfg_type == PCFG_BL)
+		set_bl_file_parse_mem(index, (void *)jsp, sizeof(*jsp), PANEL_FILE_JSON);
+	else
+		panel_json_mem_free((void *)jsp);
 
 	return 0;
 }
 
-int lcd_panel_json_init_try_file(int index, void *mem, unsigned int fsize)
+int lcd_panel_json_init_try_file(int index, void *mem, unsigned int fsize, int cfg_type)
 {
 	struct json_parse_s *jsp;
 
@@ -117,8 +121,12 @@ int lcd_panel_json_init_try_file(int index, void *mem, unsigned int fsize)
 	}
 	jsp->status = JSON_STATUS_OK;
 
-	set_lcd_panel_file_type(index, PANEL_FILE_JSON);
-	set_panel_file_parse_mem(index, (void *)jsp, sizeof(*jsp), PANEL_FILE_JSON);
+	if (cfg_type == PCFG_PANEL)
+		set_panel_file_parse_mem(index, (void *)jsp, sizeof(*jsp), PANEL_FILE_JSON);
+	else if (cfg_type == PCFG_BL)
+		set_bl_file_parse_mem(index, (void *)jsp, sizeof(*jsp), PANEL_FILE_JSON);
+	else
+		panel_json_mem_free((void *)jsp);
 	return 0;
 }
 
@@ -131,7 +139,7 @@ void panel_json_mem_free(void *mem)
 
 	jsp = (struct json_parse_s *)mem;
 	if (!json_parse_ok(jsp)) {
-		MODEL_PR("%s: not json type", __func__);
+		PANEL_PR("%s: not json type", __func__);
 		kfree(mem);
 		return;
 	}

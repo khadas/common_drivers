@@ -20,8 +20,9 @@
 #include <linux/of.h>
 #include <linux/of_address.h>
 #endif
-#include <linux/amlogic/media/vout/panel_utils/lcd_resman.h>
 #include <linux/amlogic/aml_mbox.h>
+#include <linux/amlogic/media/vout/panel_utils/lcd_resman.h>
+#include <linux/amlogic/media/vout/panel_utils/aml_model.h>
 #include "panel_utils.h"
 
 #define LCD_RESMAN_DEV_NAME "lcd_resman"
@@ -67,6 +68,7 @@ static ssize_t lcd_resman_debug_store(const struct class *cla,
 	unsigned char *p;
 	char *str;
 	int size = 0, i, j, n;
+	int ret;
 
 	if (!buf)
 		return count;
@@ -108,10 +110,33 @@ static ssize_t lcd_resman_debug_store(const struct class *cla,
 
 lcd_resman_debug_bootargs_next:
 		lrm_bootargs_dump();
+	} else if (strcmp(parm[0], "panel") == 0) {
+		if (parm[1]) {
+			ret = kstrtouint(parm[1], 10, &n);
+			if (ret) {
+				pr_info("invalid data\n");
+				goto lcd_resman_debug_store_end;
+			}
+		} else {
+			n = 0;
+		}
+		dump_panel_file_parse_mem(n);
+	} else if (strcmp(parm[0], "bl") == 0) {
+		if (parm[1]) {
+			ret = kstrtouint(parm[1], 10, &n);
+			if (ret) {
+				pr_info("invalid data\n");
+				goto lcd_resman_debug_store_end;
+			}
+		} else {
+			n = 0;
+		}
+		dump_bl_file_parse_mem(n);
 	} else if (strcmp(parm[0], "mbox") == 0) {
 		pr_info("todo");
 	}
 
+lcd_resman_debug_store_end:
 	kfree(parm);
 	kfree(buf_orig);
 	return count;

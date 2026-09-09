@@ -24,7 +24,7 @@ static void ini_memnd_alloc_record(const char *fun_name, const char *var_name, i
 		return;
 	ini_mem_alloc_size += size;
 #if INI_PARSER_MEM_TRACE == 1
-	MODEL_PR("size: %s%d, total size: %d: %s: %s%s%s",
+	PANEL_PR("size: %s%d, total size: %d: %s: %s%s%s",
 		size > 0 ? "+" : "", size, ini_mem_alloc_size, fun_name,
 		(type == INI_MEM_ALL) ? "#" : ((type == INI_MEM_SECTION) ? "[" : ""),
 		var_name,
@@ -34,8 +34,7 @@ static void ini_memnd_alloc_record(const char *fun_name, const char *var_name, i
 
 static void ini_alloc_parse_mem_print(void)
 {
-	if (panel_debug_print_flag & PANEL_UTILS_DBG_PR_NORMAL)
-		MODEL_PR("ini parse mem alloc size: %d", ini_mem_alloc_size);
+	PANEL_DBG("ini parse mem alloc size: %d", ini_mem_alloc_size);
 }
 
 static char *pos_to_str(struct ini_s *ini_buf, unsigned int pos)
@@ -1049,7 +1048,7 @@ int ini_parse_mem(struct ini_s *ini_buf, const char *tmp_buf)
 	}
 
 	if (error)
-		MODEL_ERR("%s: error=%d", __func__, error);
+		PANEL_ERR("%s: error=%d", __func__, error);
 	kfree(multi_line.buf);
 	kfree(line);
 
@@ -1087,7 +1086,7 @@ void ini_list_key_value(struct ini_s *ini_buf)
 
 	str = kzalloc(512, GFP_KERNEL);
 	if (!str) {
-		MODEL_ERR("%s: malloc print memory error", __func__);
+		PANEL_ERR("%s: malloc print memory error", __func__);
 		return;
 	}
 

@@ -40,7 +40,7 @@ unsigned char panel_config_load_detect(int index, const char *func_name)
 	unsigned char load = LCD_CONFIG_NONE;
 	unsigned char file_type = PANEL_FILE_INVALID;
 
-	file_type = get_lcd_panel_file_type(index);
+	file_type = get_panel_file_type(index);
 	load = panel_file_get_dbg_source();
 
 	if (load != LCD_CONFIG_NONE) {
@@ -64,11 +64,48 @@ unsigned char panel_config_load_detect(int index, const char *func_name)
 
 panel_config_load_detect_done:
 	if (load == LCD_CONFIG_ERR)
-		PANEL_PR("%d %s: ERROR", index, func_name);
+		PANEL_ERR("[%d]: %s: ERROR", index, func_name);
 	else if (load == LCD_CONFIG_NONE)
-		PANEL_PR("%d %s: NONE", index, func_name);
-	if (panel_debug_print_flag & PANEL_UTILS_DBG_PR_NORMAL)
-		PANEL_PR("%d %s: %d", index, func_name, load);
+		PANEL_ERR("[%d]: %s: NONE", index, func_name);
+	PANEL_DBG("[%d]: %s: %d, file_type:%d", index, func_name, load, file_type);
+
+	return load;
+}
+
+unsigned char backlight_config_load_detect(int index, const char *func_name)
+{
+	unsigned char load = LCD_CONFIG_NONE;
+	unsigned char file_type = PANEL_FILE_INVALID;
+
+	file_type = get_bl_file_type(index);
+	if (file_type == PANEL_FILE_INVALID)
+		file_type = get_panel_file_type(index);
+	load = panel_file_get_dbg_source();
+	if (load != LCD_CONFIG_NONE) {
+		switch (load) {
+		case LCD_CONFIG_DTS:
+			break;
+		case LCD_CONFIG_FILE:
+			if (file_type != PANEL_FILE_JSON && file_type != PANEL_FILE_INI)
+				load = LCD_CONFIG_ERR;
+			break;
+		default:
+			load = LCD_CONFIG_NONE;
+		}
+		goto backlight_config_load_detect_done;
+	}
+
+	if (file_type == PANEL_FILE_INI || file_type == PANEL_FILE_JSON)
+		load = LCD_CONFIG_FILE;
+	else
+		load = LCD_CONFIG_DTS;
+
+backlight_config_load_detect_done:
+	if (load == LCD_CONFIG_ERR)
+		PANEL_ERR("[%d]: %s: ERROR", index, func_name);
+	else if (load == LCD_CONFIG_NONE)
+		PANEL_ERR("[%d]: %s: NONE", index, func_name);
+	PANEL_DBG("[%d]: %s: %d, file_type:%d", index, func_name, load, file_type);
 
 	return load;
 }
@@ -84,7 +121,7 @@ unsigned char *panel_init_table_dynamic_load_array(char *name, u32 *buf, int buf
 	if (!buf || buf_len == 0 || tbl_max == 0 || !tbl_cnt)
 		return NULL;
 
-	PANEL_PR("%s: %s: buf_len=%d, tbl_max=%d", __func__, name, buf_len, tbl_max);
+	PANEL_DBG("%s: %s: buf_len=%d, tbl_max=%d", __func__, name, buf_len, tbl_max);
 
 	while (1) {
 		if ((i + 2) > buf_len) {
@@ -98,7 +135,7 @@ unsigned char *panel_init_table_dynamic_load_array(char *name, u32 *buf, int buf
 		}
 		type = buf[i];
 		size = buf[i + 1];
-		PANEL_PR("%s: %s: step[%d]: type=0x%x, size=%d, i=%d\n",
+		PANEL_DBG("%s: %s: step[%d]: type=0x%x, size=%d, i=%d\n",
 			__func__, name, step, type, size, i);
 		i += 2;
 
@@ -143,7 +180,7 @@ unsigned char *panel_init_table_fixed_load_array(char *name, u8 cmd_size,
 	if (cmd_size == 0 || !buf || buf_len == 0 || tbl_max == 0 || !tbl_cnt)
 		return NULL;
 
-	PANEL_PR("%s: %s: buf_len=%d, tbl_max=%d", __func__, name, buf_len, tbl_max);
+	PANEL_DBG("%s: %s: buf_len=%d, tbl_max=%d", __func__, name, buf_len, tbl_max);
 
 	while (1) {
 		if ((i + cmd_size) > buf_len) {

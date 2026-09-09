@@ -648,7 +648,6 @@ static int lcd_venc_reg_dump(struct aml_lcd_drv_s *pdrv, char *buf, int offset)
 		{LCD_GAMMA_CNTL_PORT0_T6X,          "LCD_GAMMA_CNTL_PORT0    "},
 		{LCD_LCD_IF_CTRL_T6X,               "LCD_LCD_IF_CTRL         "},
 		{LCD_DITH_CTRL_T6X,                 "LCD_DITH_CTRL           "},
-		{ENCL_INBUF_CNTL0_T6X,              "ENCL_INBUF_CNTL0        "},
 		{ENCL_TST_EN_T6X,                   "ENCL_TST_EN             "},
 		{ENCL_TST_DATA_T6X,                 "ENCL_TST_DATA           "},
 		{ENCL_TST_CLRBAR_CNTL_T6X,          "ENCL_TST_CLRBAR_CNTL    "},

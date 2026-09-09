@@ -27,7 +27,8 @@
 /* 20260203: optimize t6 phy & dphy init flow */
 /* 20260306: sw_vrr protect when vmode_switch */
 /* 20260425: update encl dummy clk flow */
-#define LCD_DRV_VERSION    "20260425"
+/* 20260901: support different file type for lcd and backlight */
+#define LCD_DRV_VERSION    "20260901"
 
 #define CTYPE_MASK           0xf0
 #define CTYPE_RGB            0x00

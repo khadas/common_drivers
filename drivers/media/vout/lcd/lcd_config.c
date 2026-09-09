@@ -2476,7 +2476,7 @@ static int lcd_config_load_from_ini(struct aml_lcd_drv_s *pdrv, struct aml_lcd_d
 	unsigned int lcd_bits, temp;
 	int ret;
 
-	inip = get_lcd_ini_parse_mem(pdrv->index);
+	inip = get_panel_file_parse_mem(pdrv->index);
 	if (!inip) {
 		LCD_ERR(pdrv, "%s: parse_mem not ready", __func__);
 		return -1;
@@ -2768,7 +2768,7 @@ int lcd_load_device_config(struct aml_lcd_drv_s *pdrv, struct aml_lcd_device_s *
 			return -1;
 		break;
 	case LCD_CONFIG_FILE:
-		file_type = get_lcd_panel_file_type(pdrv->index);
+		file_type = get_panel_file_type(pdrv->index);
 		if (file_type == PANEL_FILE_JSON)
 			ret = lcd_config_load_from_json(pdrv, dev_p, device_cfg_name);
 		else if (file_type == PANEL_FILE_INI)

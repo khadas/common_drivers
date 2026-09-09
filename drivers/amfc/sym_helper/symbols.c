@@ -364,6 +364,10 @@ static int fill_symbol(char *line, struct ksymbol *sym)
 			i = 1;
 			continue;
 		}
+		if (!sym[start].name) { // no name, skip this symbol
+			start++;
+			continue;
+		}
 		if (sym[start].name[i] == c) { // keep match in this symbol
 			if (i == (sym[start].name_len - 1)) { // sym end
 				pr_debug("c:%c-%x, len:%d, start:%d, i:%d, sym:%s, line:%s",

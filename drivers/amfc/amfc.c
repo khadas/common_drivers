@@ -90,16 +90,19 @@ static inline int _vmalloc_or_module_addr(const void *x)
 
 static unsigned int amfc_hw_read(unsigned int reg)
 {
+	/* coverity[NULL_FIELD], impossible NULL here */
 	return readl(amfc->io_base + reg);
 }
 
 static void amfc_hw_write(unsigned int value, unsigned int reg)
 {
+	/* coverity[NULL_FIELD], impossible NULL here */
 	writel(value, amfc->io_base + reg);
 }
 
 static unsigned int amfc_clk_read(unsigned int reg)
 {
+	/* coverity[NULL_FIELD], impossible NULL here */
 	return readl(amfc->clk_base + reg);
 }
 
@@ -382,6 +385,8 @@ static int show_regs(char *buf)
 
 	phy_base = vmalloc_to_phys(amfc->io_base, 0);
 	p = (unsigned int *)amfc->io_base;
+	if (!p)
+		return 0;
 	if (buf) {
 		size += sprintf(buf + size, "AMFC_REGS:");
 		for (i = 0; i < 0x48; i++) {
@@ -573,6 +578,9 @@ static struct page *alloc_page_table(size_t size, int type, int *order)
 	unsigned long pages;
 
 	pages = get_page_count(size);
+	if (pages > (SZ_4M >> PAGE_SHIFT))
+		return NULL;
+
 	if (*order == 0) {
 		if (likely(pages == 1))
 			return amfc->pages[type];
@@ -1989,7 +1997,8 @@ static int amfc_probe(struct platform_device *pdev)
 	node = pdev->dev.of_node;
 	amfc->dev = &pdev->dev;
 
-	dma_set_mask(amfc->dev, DMA_BIT_MASK(36));
+	if (dma_set_mask(amfc->dev, DMA_BIT_MASK(36)))
+		goto err;
 	amfc->compress = kzalloc(sizeof(*amfc->compress) + 1, GFP_KERNEL);
 	amfc->decompress = kzalloc(sizeof(*amfc->decompress) + 1, GFP_KERNEL);
 	BUG_ON((unsigned long)amfc->compress & (CACHELINE_SIZE - 1));
@@ -2077,7 +2086,9 @@ static int amfc_probe(struct platform_device *pdev)
 	fix_amfc_clock(pdev);
 	init_completion(&amfc->ccomp);
 	init_completion(&amfc->dcomp);
+	/* coverity[USELESS_CALL], kernel standard API */
 	spin_lock_init(&amfc->com_lock);
+	/* coverity[USELESS_CALL], kernel standard API */
 	spin_lock_init(&amfc->dec_lock);
 	atomic_set(&amfc->in_suspend, 0);
 	amfc_hw_init();

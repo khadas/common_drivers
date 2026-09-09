@@ -29,7 +29,7 @@ static struct cdev *env_cdev;
 
 static int env_encrypt(unsigned int size, unsigned int flags)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {};
 
 	arm_smccc_smc(SECURITY_ENV_ENCRYPT, size, flags, 0, 0, 0, 0, 0, &res);
 

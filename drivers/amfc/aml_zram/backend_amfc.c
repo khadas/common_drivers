@@ -60,6 +60,9 @@ static int amfc_zram_compress(struct zcomp_params *params, struct zcomp_ctx *ctx
 	int ret;
 	unsigned int len = req->dst_len;
 
+	if (!zctx)
+		return -EINVAL;
+
 	ret = crypto_comp_compress(zctx->tfm, req->src, req->src_len,
 				 req->dst, &len);
 	if (ret < 0)
@@ -75,6 +78,9 @@ static int amfc_zram_decompress(struct zcomp_params *params, struct zcomp_ctx *c
 	struct amfc_ctx *zctx = ctx->context;
 	int ret;
 	unsigned int len = req->dst_len;
+
+	if (!zctx)
+		return -EINVAL;
 
 	ret = crypto_comp_decompress(zctx->tfm, req->src, req->src_len,
 				     req->dst, &len);

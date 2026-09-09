@@ -128,7 +128,7 @@
 			 * wayland-drm: 4 buffers for westeros or 2 buffers for weston,
 			 *   3 buffers for direct display(enabled on weston)
 			 */
-			size = <0x1000000>;
+			size = <0x2400000>;
 			alignment = <0x400000>;
 		};
 

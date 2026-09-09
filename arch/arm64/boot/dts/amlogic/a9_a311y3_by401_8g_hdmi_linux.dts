@@ -250,6 +250,21 @@
 			alignment = <0x0 0x400000>;
 		};
 
+		/*  amlvideo2_1 CMA pool */
+		amlvideo2_1_cma_reserved:linux,amlvideo2_1_cma {
+			compatible = "shared-dma-pool";
+			reusable;
+			/* screenrecord 3840x2160 yuv420 8bit and 4 buffers
+			 * 3840x2160x1.5x4 = 48 M
+			 * screencap 3840x2160 rgba 8 bit and 2 buffers
+			 * 3840x2160x4x2 = 64 M
+			 * 64M > 48M, so reserved 64M
+			 */
+			size = <0x0 0x4000000>;
+			alignment = <0x0 0x400000>;
+			alloc-ranges = <0x0 0x0 0x0 0xe0000000>;
+		};
+
 		/* global autoconfigured region for contiguous allocations */
 		linux,cma {
 			compatible = "shared-dma-pool";
@@ -277,10 +292,6 @@
 			size = <0x0 0x11000000>;
 			alignment = <0x0 0x400000>;
 			alloc-ranges = <0x0 0x0 0x0 0xe0000000>;
-		};
-
-		amdolby_vision:amdolby_vision {
-			status = "disabled";
 		};
 	};
 
@@ -569,7 +580,7 @@
 	multi-di {
 		compatible = "amlogic, dim-a9";
 		/* s6 same as s7d */
-		status = "disabled";
+		status = "okay";
 		/* 0:use reserved; 1:use cma; 2:use cma as reserved */
 		flag_cma = <4>;	//<1>;
 		//memory-region = <&di_reserved>;
@@ -1593,8 +1604,7 @@
 };
 
 &chosen {
-	bootargs = "usbcore.autosuspend=-1 arm64.nomte swiotlb=noforce \
-nowatchdog rcupdate.rcu_expedited=1 idle=poll gic_1ofn_cpus=6,7 loglevel=1";
+	bootargs = "usbcore.autosuspend=-1 arm64.nomte swiotlb=noforce";
 };
 
 &saradc {
@@ -1755,7 +1765,7 @@ nowatchdog rcupdate.rcu_expedited=1 idle=poll gic_1ofn_cpus=6,7 loglevel=1";
 };
 
 &hdmirx {
-	status = "disabled";
+	status = "okay";
 	pinctrl-0 = <&hdmirx_a_mux>;
 	en_4k_2_2k = <0>;
 	hpd_low_cec_off = <1>;
@@ -1766,7 +1776,6 @@ nowatchdog rcupdate.rcu_expedited=1 idle=poll gic_1ofn_cpus=6,7 loglevel=1";
 
 /*if you want to use vdin just modify status to "ok"*/
 &vdin0 {
-	status = "disabled";
 	cma_size = <330>;
 	frame_buff_num = <10>;
 };
@@ -1775,46 +1784,9 @@ nowatchdog rcupdate.rcu_expedited=1 idle=poll gic_1ofn_cpus=6,7 loglevel=1";
 	/* memory-region = <&vdin1_cma_reserved>; */
 };
 
-&ionvideo {
-	status = "disabled";
-};
-
-&video_queue {
-	status = "disabled";
-};
-
-&amlvideo2_0 {
-	status = "disabled";
-	cma_mode = <0>;
-};
-
 &amlvideo2_1 {
-	status = "disabled";
+	memory-region = <&amlvideo2_1_cma_reserved>;
 	cma_mode = <0>;
-};
-
-&v2d {
-	status = "disabled";
-};
-
-&videodisplay {
-	status = "disabled";
-};
-
-&video_composer {
-	status = "disabled";
-};
-
-&di_process {
-	status = "disabled";
-};
-
-&vrr0 {
-	status = "disabled";
-};
-
-&vrr1 {
-	status = "disabled";
 };
 
 &aml_wifi{
@@ -1861,7 +1833,7 @@ nowatchdog rcupdate.rcu_expedited=1 idle=poll gic_1ofn_cpus=6,7 loglevel=1";
 &amlvecm {
 	compatible = "amlogic, vecm-a9";
 	dev_name = "aml_vecm";
-	status = "disabled";
+	status = "okay";
 	gamma_en = <0>;/*1:enable ;0:disable*/
 	wb_en = <0>;/*1:enable ;0:disable*/
 	cm_en = <1>;/*1:enable ;0:disable*/

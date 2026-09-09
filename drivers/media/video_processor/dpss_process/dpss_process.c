@@ -4246,6 +4246,35 @@ static ssize_t low_memory_ctl_store(const struct class *cla,
 	return count;
 }
 
+static ssize_t reset_delta_time_show(const struct class *class,
+	const struct class_attribute *attr, char *buf)
+{
+#ifdef CONFIG_AMLOGIC_BUF_MANAGER
+	return sprintf(buf, "%llu\n", get_reset_delta_time());
+#else
+	return sprintf(buf, "%d\n", 0);
+#endif
+}
+
+static ssize_t reset_delta_time_store(const struct class *cla,
+	const struct class_attribute *attr, const char *buf, size_t count)
+{
+	u64 tmp;
+	int ret;
+
+	ret = kstrtou64(buf, 0, &tmp);
+	if (ret != 0) {
+		pr_info("ERROR converting %s to u64!\n", buf);
+		return ret;
+	}
+
+#ifdef CONFIG_AMLOGIC_BUF_MANAGER
+	set_reset_delta_time(tmp);
+	pr_info("reset delta set is %lld\n", tmp);
+#endif
+	return count;
+}
+
 static CLASS_ATTR_RW(print_flag);
 static CLASS_ATTR_RO(total_get_count);
 static CLASS_ATTR_RO(total_put_count);
@@ -4276,6 +4305,7 @@ static CLASS_ATTR_RW(dpss_rotate_en);
 static CLASS_ATTR_RW(is_seek_flag);
 static CLASS_ATTR_RW(nr_out_fmt_ctl);
 static CLASS_ATTR_RW(low_memory_ctl);
+static CLASS_ATTR_RW(reset_delta_time);
 
 static struct attribute *dpss_process_class_attrs[] = {
 	&class_attr_print_flag.attr,
@@ -4308,6 +4338,7 @@ static struct attribute *dpss_process_class_attrs[] = {
 	&class_attr_is_seek_flag.attr,
 	&class_attr_nr_out_fmt_ctl.attr,
 	&class_attr_low_memory_ctl.attr,
+	&class_attr_reset_delta_time.attr,
 	NULL
 };
 

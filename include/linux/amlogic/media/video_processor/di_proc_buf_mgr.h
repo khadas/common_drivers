@@ -39,6 +39,7 @@ struct vf_ref_t {
 	int buf_mgr_reset_id;
 	int qbuf_id;
 	u32 flag;
+	u64 receive_time;
 };
 
 struct dp_buf_mgr_t {

@@ -214,6 +214,8 @@ int di_processed_checkin(struct file *file);
 #ifdef CONFIG_AMLOGIC_BUF_MANAGER
 int get_is_seek_flag(void);
 int set_is_seek_flag(int flag);
+u64 get_reset_delta_time(void);
+int set_reset_delta_time(u64 delta_us);
 #endif
 
 #endif

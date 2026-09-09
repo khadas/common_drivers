@@ -34,6 +34,7 @@ static u32 print_flag;
 static u32 di_proc_enable;
 static int is_seek_flag;
 static atomic_t di_instance_count = ATOMIC_INIT(0);
+static u64 reset_delta_time = 1000;
 
 #define PRINT_ERROR		0X0
 #define PRINT_OTHER		0X0001
@@ -82,6 +83,18 @@ int get_is_seek_flag(void)
 int set_is_seek_flag(int flag)
 {
 	is_seek_flag = flag;
+
+	return 0;
+}
+
+u64 get_reset_delta_time(void)
+{
+	return reset_delta_time;
+}
+
+int set_reset_delta_time(u64 delta_val)
+{
+	reset_delta_time = delta_val;
 
 	return 0;
 }
@@ -297,6 +310,7 @@ void pop_from_ref_list(struct dp_buf_mgr_t *buf_mgr, struct vf_ref_t *vf_ref)
 	vf_ref->buf_mgr_reset_id = 0;
 	vf_ref->qbuf_id = 0;
 	vf_ref->flag = 0;
+	vf_ref->receive_time = 0;
 	atomic_set(&vf_ref->on_use, false);
 }
 
@@ -479,6 +493,7 @@ int push_to_ref_list(struct dp_buf_mgr_t *buf_mgr, struct vframe_s *vf, struct f
 	vf_ref->di_processed = false;
 	vf_ref->buf_mgr_reset_id = buf_mgr->reset_id;
 	vf_ref->flag = 0;
+	vf_ref->receive_time = ktime_get_ns();
 	buf_mgr->ref_list_2 = ref_list_tmp1;
 	buf_mgr->ref_list_1 = vf_ref;
 	buf_mgr_print(buf_mgr, PRINT_OTHER, "%s, i =%d, ref_count=%d, other=%d\n",
@@ -918,6 +933,8 @@ EXPORT_SYMBOL(buf_mgr_release);
  */
 int buf_mgr_reset(struct dp_buf_mgr_t *buf_mgr)
 {
+	u64 delta_time;
+
 	if (!buf_mgr) {
 		pr_err("%s buf_mgr is null\n", __func__);
 		return -1;
@@ -932,15 +949,17 @@ int buf_mgr_reset(struct dp_buf_mgr_t *buf_mgr)
 	buf_mgr->receive_count = 0;
 
 	if (buf_mgr->ref_list_1) {
+		delta_time = ktime_get_ns() - buf_mgr->ref_list_1->receive_time;
 		if (buf_mgr->ref_list_1->ref_number == 2) {
 			vf_ref_count_dec(buf_mgr, buf_mgr->ref_list_1);
 #ifdef CONFIG_AMLOGIC_DPSS_PROCESS
 			buf_mgr_set_eos(print_flag, buf_mgr->ref_list_1);
 #ifdef CONFIG_AMLOGIC_MEDIA_DPSS
 			buf_mgr_print(buf_mgr, PRINT_OTHER,
-				"is_seek_flag=%d, di_instance_count=%d\n",
-				is_seek_flag, atomic_read(&di_instance_count));
-			if (is_seek_flag && atomic_read(&di_instance_count) == 1)
+				"is_seek_flag=%d, di_instance_count=%d, delta_time=%llu.\n",
+				is_seek_flag, atomic_read(&di_instance_count), delta_time);
+			if ((is_seek_flag && atomic_read(&di_instance_count) == 1) ||
+				delta_time >= reset_delta_time)
 				get_eos_from_dp(2);
 			else
 				get_eos_from_dp(1);
@@ -952,9 +971,10 @@ int buf_mgr_reset(struct dp_buf_mgr_t *buf_mgr)
 			buf_mgr_set_eos(print_flag, buf_mgr->ref_list_1);
 #ifdef CONFIG_AMLOGIC_MEDIA_DPSS
 			buf_mgr_print(buf_mgr, PRINT_OTHER,
-				"is_seek_flag=%d, di_instance_count=%d\n",
-				is_seek_flag, atomic_read(&di_instance_count));
-			if (is_seek_flag && atomic_read(&di_instance_count) == 1)
+				"is_seek_flag=%d, di_instance_count=%d, delta_time=%llu.\n",
+				is_seek_flag, atomic_read(&di_instance_count), delta_time);
+			if ((is_seek_flag && atomic_read(&di_instance_count) == 1) ||
+				delta_time >= reset_delta_time)
 				get_eos_from_dp(2);
 			else
 				get_eos_from_dp(1);

@@ -107,9 +107,6 @@ static void am_net_dump_phyreg(struct aml_eth_priv *eth_priv)
 	int reg = 0;
 	int val = 0;
 
-	if (!eth_priv->phydev)
-		return;
-
 	pr_info("========== ETH PHY new regs ==========\n");
 	for (reg = 0; reg < 32; reg++) {
 		val = phy_read(eth_priv->phydev, reg);
@@ -127,8 +124,6 @@ static int am_net_read_phyreg(int argc, char **argv, struct aml_eth_priv *eth_pr
 	int len = 0;
 	char devad_str[16], reg_str[16];
 
-	if (!eth_priv->phydev)
-		return -1;
 	if (argc < 2 || !argv || !argv[0] || !argv[1]) {
 		pr_err("Invalid syntax\n");
 		return -1;
@@ -187,9 +182,6 @@ static int am_net_write_phyreg(int argc, char **argv, struct aml_eth_priv *eth_p
 	int devad = 0;
 	int len = 0;
 	char devad_str[16], reg_str[16];
-
-	if (!eth_priv->phydev)
-		return -1;
 
 	if (argc < 3 || !argv || !argv[0] || !argv[1] || !argv[2]) {
 		pr_err("Invalid syntax\n");
@@ -263,9 +255,6 @@ static void am_net_dump_phy_wol_reg(struct aml_eth_priv *eth_priv)
 	int val15;
 	int val16;
 
-	if (!eth_priv->phydev)
-		return;
-
 	pr_info("========== ETH PHY wol regs ==========\n");
 	for (reg = 0; reg < 13; reg++) {
 		/*Bit 15: READ*/
@@ -290,9 +279,6 @@ static void am_net_dump_phy_bist_reg(struct aml_eth_priv *eth_priv)
 	int val15;
 	int val16;
 
-	if (!eth_priv->phydev)
-		return;
-
 	pr_info("========== ETH PHY bist regs ==========\n");
 	for (reg = 0; reg < 32; reg++) {
 		/*Bit 15: READ*/
@@ -315,7 +301,7 @@ static void am_net_dump_phy_bist_reg(struct aml_eth_priv *eth_priv)
 static int read_tst_cntl_reg(int argc, char **argv, struct aml_eth_priv *eth_priv)
 {
 	int rd_data_hi;
-	int rd_addr;
+	int rd_addr = 0;
 	int rd_data = 0;
 
 	if (argc < 2 || !argv || !argv[0] || !argv[1]) {
@@ -356,7 +342,8 @@ static int return_write_val(int rd_addr, struct aml_eth_priv *eth_priv)
 
 static int write_tst_cntl_reg(int argc, char **argv, struct aml_eth_priv *eth_priv)
 {
-	int wr_addr, wr_data;
+	int wr_addr = 0;
+	int wr_data = 0;
 
 	if (argc < 3 || !argv || !argv[0] || !argv[1] || !argv[2]) {
 		pr_info("Invalid syntax\n");
@@ -408,9 +395,6 @@ static void am_net_dump_phy_extended_reg(struct aml_eth_priv *eth_priv)
 	int val;
 	int val15;
 	int val16;
-
-	if (!eth_priv->phydev)
-		return;
 
 	pr_info("========== ETH PHY extended regs ==========\n");
 	for (reg = 0; reg < 32; reg++) {
@@ -479,8 +463,8 @@ static int am_net_read_macreg(int argc, char **argv, struct aml_eth_priv *eth_pr
 
 static int am_net_write_macreg(int argc, char **argv, struct aml_eth_priv *eth_priv)
 {
-	int reg;
-	int val;
+	int reg = 0;
+	int val = 0;
 	int r;
 
 	if (argc < 3 || !argv || !argv[0] || !argv[1] || !argv[2]) {
@@ -517,6 +501,9 @@ static ssize_t info_show(struct device *dev, struct device_attribute *attr, char
 	struct stmmac_priv *priv = container_of(eth_priv, struct stmmac_priv, eth_priv);
 	struct net_device *ndev = priv->dev;
 	struct phy_device *phydev = eth_priv->phydev;
+
+	if (!phydev || !phydev->mdio.bus->dev.parent)
+		return -1;
 
 	return sysfs_emit(buf, "net=%s\nmdio=%s\n", netdev_name(ndev),
 			  dev_name(phydev->mdio.bus->dev.parent));
@@ -646,6 +633,9 @@ static ssize_t phyreg_store(struct device *dev,
 	char *argv[4];
 	char cmd;
 	struct aml_eth_priv *eth_priv = dev_get_drvdata(dev);
+
+	if (!eth_priv->phydev)
+		return 0;
 
 	buff = kstrdup(buf, GFP_KERNEL);
 	p = buff;
@@ -823,9 +813,6 @@ static ssize_t wol_show(struct device *dev,
 	struct device *ethmac_dev = priv->device;
 #endif
 
-	if (!eth_priv->phydev)
-		return 0;
-
 #if IS_ENABLED(CONFIG_AMLOGIC_WOL)
 	if (eth_priv->wol_ops.not_empty) {
 		return sysfs_emit(buf, "%s wol 0x%x\n",
@@ -844,15 +831,13 @@ static ssize_t wol_store(struct device *dev,
 			struct device_attribute *attr,
 			const char *buf, size_t count)
 {
-	unsigned int tmp, r;
+	int tmp = 0;
+	int r;
 	struct aml_eth_priv *eth_priv = dev_get_drvdata(dev);
 #if IS_ENABLED(CONFIG_AMLOGIC_WOL)
 	struct stmmac_priv *priv = container_of(eth_priv, struct stmmac_priv, eth_priv);
 	struct device *ethmac_dev = priv->device;
 #endif
-
-	if (!eth_priv->phydev)
-		return 0;
 
 	r = kstrtoint(buf, 16, &tmp);
 

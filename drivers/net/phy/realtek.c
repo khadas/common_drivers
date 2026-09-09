@@ -575,10 +575,14 @@ int rtl8211f_suspend(struct phy_device *phydev)
 		}
 		/*pad isolation*/
 		value = phy_read(phydev, 0x13);
+		if (value < 0)
+			return -1;
 		phy_write(phydev, 0x13, value | (0x1 << 15));
 		/*pin 31 pull high*/
 		phy_write(phydev, RTL821x_PAGE_SELECT, 0xd40);
 		value = phy_read(phydev, 0x16);
+		if (value < 0)
+			return -1;
 		phy_write(phydev, 0x16, value | (1 << 5));
 		phy_write(phydev, RTL821x_PAGE_SELECT, 0);
 
@@ -610,9 +614,13 @@ int rtl8211f_resume(struct phy_device *phydev)
 		phy_write(phydev, 0x10, 0x0);
 		/*reset wol*/
 		value = phy_read(phydev, 0x11);
+		if (value < 0)
+			return -1;
 		phy_write(phydev, 0x11, value & ~(0x1 << 15));
 		/*pad isolation*/
 		value = phy_read(phydev, 0x13);
+		if (value < 0)
+			return -1;
 		phy_write(phydev, 0x13, value & ~(0x1 << 15));
 
 		phy_write(phydev, RTL821x_PAGE_SELECT, 0);

@@ -516,7 +516,7 @@ static int aml_custom_setting(struct platform_device *pdev, struct meson8b_dwmac
 	struct stmmac_priv *priv = netdev_priv(ndev);
 	void __iomem *addr = NULL;
 	unsigned int cali_val = 0;
-	unsigned int eth_reset_reg;
+	unsigned int eth_reset_reg = 0;
 
 	pr_debug("aml_cust_setting\n");
 
@@ -918,7 +918,7 @@ static void meson8b_dwmac_shutdown(struct platform_device *pdev)
 	pr_info("aml_eth_shutdown\n");
 	ret = stmmac_suspend(priv->device);
 	if (priv->eth_priv.internal_phy != 2) {
-		if (dwmac->data->suspend)
+		if (dwmac->data && dwmac->data->suspend)
 			ret = dwmac->data->suspend(dwmac);
 	}
 	/* Power down SerDes if persist */
@@ -1074,7 +1074,7 @@ static int meson8b_suspend(struct device *dev)
 			else
 				set_wol_notify_bl30(dwmac, 0x3);
 			/* if it is not an external phy */
-			if (priv->eth_priv.internal_phy != 2 && dwmac->data->suspend)
+			if (priv->eth_priv.internal_phy != 2 && dwmac->data && dwmac->data->suspend)
 				dwmac->data->suspend(dwmac);
 		}
 		ret = stmmac_suspend(dev);
@@ -1119,7 +1119,7 @@ static int meson8b_suspend(struct device *dev)
 
 		ret = stmmac_suspend(dev);
 		if (priv->eth_priv.internal_phy != 2) {
-			if (dwmac->data->suspend)
+			if (dwmac->data && dwmac->data->suspend)
 				ret = dwmac->data->suspend(dwmac);
 		}
 		dwmac->without_reset = 0;
@@ -1210,7 +1210,7 @@ static int meson8b_resume(struct device *dev)
 					phy_resume(phydev);
 			}
 			/* if it is not an external phy */
-			if (priv->eth_priv.internal_phy != 2 && dwmac->data->resume)
+			if (priv->eth_priv.internal_phy != 2 && dwmac->data && dwmac->data->resume)
 				dwmac->data->resume(dwmac);
 			/* Power up SerDes if persist */
 			ret = amlogic_serdes_resume(priv);
@@ -1268,13 +1268,14 @@ static int meson8b_resume(struct device *dev)
 				pr_info("do eth reset\n");
 				writel((1 << dwmac->eth_reset_bit), dwmac->ee_reset_base);
 				writel(dwmac->mc_val, dwmac->regs + PRG_ETH0);
-				g12a_resume_enable_internal_mdio(priv->eth_priv.mdio_dev);
+				if (priv->eth_priv.mdio_dev)
+					g12a_resume_enable_internal_mdio(priv->eth_priv.mdio_dev);
 				/*our phy not support wol by now*/
 				if (phydev)
 					phydev->irq_suspended = 0;
 				ret = stmmac_resume(dev);
 			} else {
-				if (dwmac->data->resume)
+				if (dwmac->data && dwmac->data->resume)
 					dwmac->data->resume(dwmac);
 				/*our phy not support wol by now*/
 				if (phydev)

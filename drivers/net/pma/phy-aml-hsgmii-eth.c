@@ -82,7 +82,7 @@ static inline int
 amlogic_hsgmii_phy_poll_status(struct regmap *regmap, unsigned int reg,
 			       unsigned int bit)
 {
-	unsigned int val;
+	unsigned int val = 0;
 
 	return regmap_read_poll_timeout(regmap, reg, val,
 					val & bit, 1500, 750000);
@@ -194,7 +194,7 @@ static int amlogic_hsgmii_phy_trim(struct phy *phy)
 {
 	struct amlogic_hsgmii_phy_data *data = phy_get_drvdata(phy);
 	struct device *dev = phy->dev.parent;
-	u32 raw, val, otp_val;
+	u32 raw, val = 0, otp_val;
 
 	if (!data->hsg_trim_reg)
 		return -EINVAL;

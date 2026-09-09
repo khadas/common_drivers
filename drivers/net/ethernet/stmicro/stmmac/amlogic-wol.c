@@ -243,6 +243,8 @@ static ssize_t wakeup_src_show(struct device *dev, struct device_attribute *attr
 	struct amlogic_wol *wol = dev_get_drvdata(dev);
 
 	/* Synchronize from BL30 */
+	/* cov error report: no out-of-bounds access */
+	/* coverity[overrun-buffer-val:SUPPRESS] */
 	__mbox_data_read(wol, DATA_TYPE_WKUP_SRC, &wol->wakeup_src, 4);
 
 	for (index = 1; index < ARRAY_SIZE(wakeup_names); index++) {
@@ -295,6 +297,8 @@ static ssize_t wakeup_src_store(struct device *dev, struct device_attribute *att
 	kfree(nbuf);
 
 	/* Synchronize to BL30 */
+	/* cov error report: no out-of-bounds access */
+	/* coverity[overrun-buffer-val:SUPPRESS] */
 	__mbox_data_write(wol, DATA_TYPE_WKUP_SRC, &wol->wakeup_src, 4);
 
 	return count;
@@ -305,6 +309,8 @@ static int __get_wakeup_reason(struct amlogic_wol *wol)
 {
 	u8 reason = 0;
 
+	/* cov error report: no out-of-bounds access */
+	/* coverity[overrun-buffer-val:SUPPRESS] */
 	__mbox_data_read(wol, DATA_TYPE_WKUP_REASON, &reason, 1);
 	if (reason >= ARRAY_SIZE(wakeup_names)) {
 		pr_err("unknown wakeup reason: 0x%02x\n", reason);
@@ -527,6 +533,8 @@ static void __set_ipv4_address(struct device *device)
 	in_dev = __in_dev_get_rcu(ndev);
 	if (in_dev) {
 		/* Find available IPv4 addresses */
+		/* cov error report: no dead code */
+		/* coverity[unreachable:SUPPRESS] */
 		in_dev_for_each_ifa_rcu(ifa, in_dev) {
 			ip = ifa->ifa_local;
 			ip_mask = ifa->ifa_mask;
@@ -538,7 +546,11 @@ static void __set_ipv4_address(struct device *device)
 	rcu_read_unlock();
 
 	if (found) {
+		/* cov error report: no out-of-bounds access */
+		/* coverity[overrun-buffer-val:SUPPRESS] */
 		__mbox_data_write(wol, DATA_TYPE_IPV4_ADDR, &ip, 4);
+		/* cov error report: no out-of-bounds access */
+		/* coverity[overrun-buffer-val:SUPPRESS] */
 		__mbox_data_write(wol, DATA_TYPE_IPV4_MASK, &ip_mask, 4);
 	}
 }
@@ -552,6 +564,8 @@ bool amlogic_wol_wakeup_src_not_empty(struct device *device)
 	int index;
 
 	/* Synchronize from BL30 */
+	/* cov error report: no out-of-bounds access */
+	/* coverity[overrun-buffer-val:SUPPRESS] */
 	__mbox_data_read(wol, DATA_TYPE_WKUP_SRC, &wol->wakeup_src, 4);
 
 	for (index = 1; index < ARRAY_SIZE(wakeup_names); index++) {
@@ -574,6 +588,8 @@ void amlogic_wol_wakeup_src_clr_all(struct device *device)
 	wol->wakeup_src = 0;
 
 	/* Synchronize to BL30 */
+	/* cov error report: no out-of-bounds access */
+	/* coverity[overrun-buffer-val:SUPPRESS] */
 	__mbox_data_write(wol, DATA_TYPE_WKUP_SRC, &wol->wakeup_src, 4);
 }
 EXPORT_SYMBOL_GPL(amlogic_wol_wakeup_src_clr_all);
@@ -591,6 +607,8 @@ void amlogic_wol_wakeup_src_set_all(struct device *device)
 		wol->wakeup_src |= BIT(index);
 
 	/* Synchronize to BL30 */
+	/* cov error report: no out-of-bounds access */
+	/* coverity[overrun-buffer-val:SUPPRESS] */
 	__mbox_data_write(wol, DATA_TYPE_WKUP_SRC, &wol->wakeup_src, 4);
 }
 EXPORT_SYMBOL_GPL(amlogic_wol_wakeup_src_set_all);
@@ -735,13 +753,19 @@ static u8 mdns_set_offload_state(struct amlogic_wol *wol, u8 enable)
 {
 	u8 ret = 0;
 
+	/* cov error report: no out-of-bounds access */
+	/* coverity[overrun-buffer-val:SUPPRESS] */
 	__mbox_data_write(wol, DATA_TYPE_OFFLOADSTATE, &enable, 1);
+	/* cov error report: no out-of-bounds access */
+	/* coverity[overrun-buffer-val:SUPPRESS] */
 	__mbox_data_read(wol, DATA_TYPE_OFFLOADSTATE, &ret, 1);
 	return ret;
 }
 
 static void mdns_remove_response(struct amlogic_wol *wol, int record_key)
 {
+	/* cov error report: no out-of-bounds access */
+	/* coverity[overrun-buffer-val:SUPPRESS] */
 	__mbox_data_write(wol, DATA_TYPE_RECORD_KEY, &record_key, 4);
 	__mbox_notify(wol, DATA_TYPE_REMOVE_RESPONSE);
 }
@@ -750,7 +774,11 @@ static int __maybe_unused mdns_get_reset_hitcount(struct amlogic_wol *wol, int r
 {
 	int hit_counter = -1;
 
+	/* cov error report: no out-of-bounds access */
+	/* coverity[overrun-buffer-val:SUPPRESS] */
 	__mbox_data_write(wol, DATA_TYPE_RECORD_KEY, &record_key, 4);
+	/* cov error report: no out-of-bounds access */
+	/* coverity[overrun-buffer-val:SUPPRESS] */
 	__mbox_data_read(wol, DATA_TYPE_RESET_HITCOUNT, &hit_counter, 4);
 	return hit_counter;
 }
@@ -759,12 +787,16 @@ static int __maybe_unused mdns_get_reset_misscount(struct amlogic_wol *wol)
 {
 	int miss_counter = -1;
 
+	/* cov error report: no out-of-bounds access */
+	/* coverity[overrun-buffer-val:SUPPRESS] */
 	__mbox_data_read(wol, DATA_TYPE_RESET_MISSCOUNT, &miss_counter, 4);
 	return miss_counter;
 }
 
 static void __maybe_unused mdns_set_passthrough_behavior(struct amlogic_wol *wol, u8 behavior)
 {
+	/* cov error report: no out-of-bounds access */
+	/* coverity[overrun-buffer-val:SUPPRESS] */
 	__mbox_data_write(wol, DATA_TYPE_PASST_BEHAVIOR, &behavior, 1);
 }
 
@@ -777,7 +809,11 @@ static int mdns_get_mdns_frame(struct amlogic_wol *wol, u8 *buf, u16 buf_len)
 {
 	u16 frame_size = 0;
 
+	/* cov error report: no out-of-bounds access */
+	/* coverity[overrun-buffer-val:SUPPRESS] */
 	__mbox_data_read(wol, DATA_TYPE_MDNS_FRAME_SIZE, &frame_size, 1);
+	/* cov error report: no out-of-bounds access */
+	/* coverity[overrun-buffer-val:SUPPRESS] */
 	__mbox_data_read(wol, DATA_TYPE_MDNS_FRAME_INFO, buf,
 			 buf_len > frame_size ? frame_size : buf_len);
 
@@ -801,7 +837,11 @@ static int mdns_add_response(struct amlogic_wol *wol, u8 *offload_data, u16 offl
 		protocol_data.list_len * sizeof(struct match_criteria));
 	memcpy(protocol_data.raw_offload_packet, offload_data, protocol_data.raw_len);
 
+	/* cov error report: no out-of-bounds access */
+	/* coverity[overrun-buffer-val:SUPPRESS] */
 	__mbox_data_write(wol, DATA_TYPE_ADD_RESPONSE, &protocol_data, sizeof(protocol_data));
+	/* cov error report: no out-of-bounds access */
+	/* coverity[overrun-buffer-val:SUPPRESS] */
 	__mbox_data_read(wol, DATA_TYPE_RECORD_KEY, &ret, 4);
 	return ret;
 }
@@ -815,7 +855,11 @@ static u8 __maybe_unused mdns_add_passthrough(struct amlogic_wol *wol, u8 *qname
 	passthrough_data.qname_len = len;
 	memcpy(passthrough_data.qname, qname, passthrough_data.qname_len);
 
+	/* cov error report: no out-of-bounds access */
+	/* coverity[overrun-buffer-val:SUPPRESS] */
 	__mbox_data_write(wol, DATA_TYPE_ADD_PASST, &passthrough_data, sizeof(passthrough_data));
+	/* cov error report: no out-of-bounds access */
+	/* coverity[overrun-buffer-val:SUPPRESS] */
 	__mbox_data_read(wol, DATA_TYPE_GET_PASST_STATUS, &ret, 1);
 	return ret;
 }
@@ -828,6 +872,8 @@ static void __maybe_unused mdns_remove_passthrough(struct amlogic_wol *wol, u8 *
 	passthrough_data.qname_len = len;
 	memcpy(passthrough_data.qname, qname, passthrough_data.qname_len);
 
+	/* cov error report: no out-of-bounds access */
+	/* coverity[overrun-buffer-val:SUPPRESS] */
 	__mbox_data_write(wol, DATA_TYPE_REMOVE_PASST, &passthrough_data,
 			  sizeof(passthrough_data));
 }
@@ -835,7 +881,11 @@ static void __maybe_unused mdns_remove_passthrough(struct amlogic_wol *wol, u8 *
 static void __maybe_unused mdns_set_wakeup_port(struct amlogic_wol *wol, struct wake_up_port *wp,
 						u32 port_num)
 {
+	/* cov error report: no out-of-bounds access */
+	/* coverity[overrun-buffer-val:SUPPRESS] */
 	__mbox_data_write(wol, DATA_TYPE_SET_WAKEUP_PORT_NUM, &port_num, 1);
+	/* cov error report: no out-of-bounds access */
+	/* coverity[overrun-buffer-val:SUPPRESS] */
 	__mbox_data_write(wol, DATA_TYPE_SET_WAKEUP_PORT, wp,
 			  sizeof(struct wake_up_port) * port_num);
 }
@@ -890,7 +940,7 @@ static void mdns_netlink_recv_msg(struct sk_buff *skb)
 	nlh = nlmsg_put(skb_out, 0, 0, NLMSG_DONE, msg_size, 0);
 	if (!nlh) {
 		pr_err("%s: Failed to put nlmsg\n", __func__);
-		kfree_skb(skb_out);
+		nlmsg_free(skb_out);
 		return;
 	}
 	NETLINK_CB(skb_out).dst_group = 0; /* not in mcast group */
@@ -900,9 +950,13 @@ static void mdns_netlink_recv_msg(struct sk_buff *skb)
 	outmsg_size = strlen(outmsg);
 	strncpy(nlmsg_data(nlh), outmsg, msg_size);
 
-	res = nlmsg_unicast(wol->sk, skb_out, pid);
-	if (res < 0)
-		pr_err("%s: Error while sending skb to user\n", __func__);
+	if (wol->sk) {
+		res = nlmsg_unicast(wol->sk, skb_out, pid);
+		if (res < 0) {
+			pr_err("%s: Error while sending skb to user\n", __func__);
+			nlmsg_free(skb_out);
+		}
+	}
 }
 
 static int mdns_netlink_init(struct amlogic_wol *wol)

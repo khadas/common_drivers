@@ -3607,28 +3607,28 @@
 		status = "okay";
 	};
 
-	v2d {
+	v2d: v2d {
 		compatible = "amlogic, v2d";
 		vpu_dma_mask = <1>;  /* 0: <= 4G, 1: > 4G*/
 		dev_name = "v2d";
 		status = "okay";
 	};
 
-	videodisplay {
+	videodisplay: videodisplay {
 		compatible = "amlogic, videodisplay";
 		vpu_dma_mask = <1>;  /* 0: <= 4G, 1: > 4G*/
 		dev_name = "videodisplay";
 		status = "okay";
 	};
 
-	video_composer {
+	video_composer: video_composer {
 		compatible = "amlogic, video_composer";
 		vpu_dma_mask = <1>;  /* 0: <= 4G, 1: > 4G*/
 		dev_name = "video_composer";
 		status = "okay";
 	};
 
-	di_process {
+	di_process: di_process {
 		compatible = "amlogic, di_process";
 		dev_name = "di_process";
 		di_backend_support_en = <1>;
@@ -3935,13 +3935,13 @@
 			0xffff  0x0>; /* ending flag */
 	};
 
-	ionvideo {
+	ionvideo: ionvideo {
 		compatible = "amlogic, ionvideo";
 		dev_name = "ionvideo";
 		status = "disabled";
 	};
 
-	video_queue {
+	video_queue: video_queue {
 		compatible = "amlogic, video_queue";
 		dev_name = "videoqueue";
 		status = "okay";

@@ -1799,6 +1799,10 @@ static struct vframe_s *vd_get_vf_from_buf(struct videodisplay_dev *dev, struct 
 	if (is_dec_vf) {
 		vd_print(dev->index, PRINT_OTHER, "vf is from decoder.\n");
 		vf = dmabuf_get_vframe(buf);
+		if (!vf) {
+			vd_print(dev->index, PRINT_ERROR, "get vframe from decoder failed.\n");
+			return vf;
+		}
 		vd_print(dev->index, PRINT_OTHER,
 			"vframe_type = 0x%x, vframe_flag = 0x%x.\n",
 			vf->type,

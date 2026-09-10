@@ -87,6 +87,9 @@ static void meson_uart_enable_tx_engine(struct uart_port *port)
 {
 	u32 val;
 
+	if (!port->membase)
+		return;
+
 	val = readl_relaxed(port->membase + AML_UART_CONTROL);
 	val |= AML_UART_TX_EN;
 	writel_relaxed(val, port->membase + AML_UART_CONTROL);
@@ -110,10 +113,13 @@ static void meson_serial_port_write(struct uart_port *port, const char *s,
 	bool locked = true;
 	u32 val, tmp;
 
+	if (!port->membase)
+		return;
+
 	if (oops_in_progress)
-		locked = spin_trylock_irqsave(&port->lock, flags);
+		locked = uart_port_trylock_irqsave(port, &flags);
 	else
-		spin_lock_irqsave(&port->lock, flags);
+		uart_port_lock_irqsave(port, &flags);
 
 	val = readl_relaxed(port->membase + AML_UART_CONTROL);
 	tmp = val & ~(AML_UART_TX_INT_EN | AML_UART_RX_INT_EN);
@@ -123,7 +129,7 @@ static void meson_serial_port_write(struct uart_port *port, const char *s,
 	writel_relaxed(val, port->membase + AML_UART_CONTROL);
 
 	if (locked)
-		spin_unlock_irqrestore(&port->lock, flags);
+		uart_port_unlock_irqrestore(port, flags);
 }
 
 static void meson_serial_early_console_write(struct console *co,

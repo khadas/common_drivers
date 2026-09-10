@@ -230,12 +230,18 @@ static int hdmitx_set_current_vmode(enum vmode_e mode, void *data)
 static enum vmode_e hdmitx_validate_vmode(char *_mode, unsigned int frac, void *data)
 {
 	struct hdmitx_common *tx_comm = (struct hdmitx_common *)data;
-	struct vinfo_s *vinfo = &tx_comm->hdmitx_vinfo;
+	struct vinfo_s *vinfo = NULL;
 	const struct hdmi_timing *timing = 0;
 	struct hdmi_timing t;
 	char conv_name[32] = {0};
 	char *mode = _mode;
+	enum vmode_e vmode = VMODE_MAX;
 
+	/* No need to check validate_vmode when HDMI is not connected */
+	if (!tx_comm || !tx_comm->hpd_state)
+		return vmode;
+
+	vinfo = &tx_comm->hdmitx_vinfo;
 	/* vout validate vmode only used to confirm the mode is
 	 * supported by this server. And don't check with edid,
 	 * maybe we don't have edid when this function called.
@@ -256,7 +262,7 @@ static enum vmode_e hdmitx_validate_vmode(char *_mode, unsigned int frac, void *
 	}
 
 	HDMITX_ERROR("%s validate %s fail\n", __func__, _mode);
-	return VMODE_MAX;
+	return vmode;
 }
 
 static unsigned int hdmitx_get_viu_mux(char *_mode, void *data)

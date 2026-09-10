@@ -1274,7 +1274,7 @@ static void dptx_irq_hpd_process(void *para)
 			 * as indicated by a write of the AKE_Init message.
 			 */
 			if (rx_status & DP_RXSTATUS_LINK_INTEGRITY_FAILURE) {
-				DPTX_WARNING("HDCP2X RX_STATUS_LINK_INTEGRITY_FAILURE\n");
+				DPTX_WARNING("HDCP2X RX_STATUS_LINK_INTEGRITY\n");
 				/* refer to DP HDCP2X CTS Spec Ref-1A-11 */
 				schedule_delayed_work(&tx_comm->hw_comm->reauth_work, 200);
 			}

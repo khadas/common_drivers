@@ -924,10 +924,11 @@ static void meson_dptx_hdcp_notify(void *data, int type, int result)
 	drm_modeset_lock(mode_lock, NULL);
 
 	if (type == HDCP_KEY_UPDATE && result == HDCP_AUTH_UNKNOWN) {
-		DRM_INFO("HDCP statue changed, need re-run hdcp\n");
+		DRM_INFO("HDCP status changed, need re-run dptx hdcp\n");
 		if (meson_tx_get_hpd_state(&dptx_comm->base))
 			am_dptx->hdcp_rx_type = drm_dptx_common_get_rx_hdcp_cap(dptx_comm);
-		meson_dptx_update_hdcp(am_dptx, HDCP_STATE_KEY_READY);
+		if (dptx_comm->base.ready)
+			meson_dptx_update_hdcp(am_dptx, HDCP_STATE_KEY_READY);
 		goto end;
 	}
 

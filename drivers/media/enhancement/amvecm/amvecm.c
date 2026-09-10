@@ -8964,9 +8964,13 @@ static ssize_t amvecm_dump_output_store(const struct class *cla,
 				reg_val |= 1 << 15;
 			else
 				reg_val &= ~(1 << 15);
-
+			reg_val &= ~(1 << 5);
 			WRITE_VPP_REG(VPP_PROBE_CTRL, reg_val);
-			WRITE_VPP_REG(VPP_HI_COLOR, 0x80000000);
+			if (!(reg_val & 0x10000)) {
+				reg_val = READ_VPP_REG(VPP_HI_COLOR);
+				reg_val |= 1 << 31;
+				WRITE_VPP_REG(VPP_HI_COLOR, reg_val);
+			}
 
 			pr_info("%s: VPP_PROBE_CTRL[0x%x]: 0x%x\n",
 				__func__, VPP_PROBE_CTRL, reg_val);
@@ -9006,6 +9010,15 @@ static ssize_t amvecm_set_post_matrix_show(const struct class *cla,
 	pr_info("36 : osd2 output\n");
 	pr_info("40 : postblend output\n");
 	pr_info("48: osd1 output\n");
+	pr_info("0x4000: vd3_probe(bit5=1 output/bit5=0 input,following is same)\n");
+	pr_info("0x2000: vd2_probe\n");
+	pr_info("0x1000: vd1_probe\n");
+	//pr_info("0x800: osd4_hdr_probe\n");
+	//pr_info("0x400: osd3_hdr_probe\n");
+	//pr_info("0x200: osd2_hdr_probe\n");
+	//pr_info("0x100: osd1_hdr_probe\n");
+	//pr_info("0x80: vpp2_blend_probe\n");
+	//pr_info("0x40: vpp1_blend_probe\n");
 	if (cpu_after_eq(MESON_CPU_MAJOR_ID_T7) &&
 		!is_meson_s4d_cpu() && !is_meson_s4_cpu() &&
 		chip_type_id != chip_txhd2 && chip_type_id != chip_s1a &&
@@ -9013,7 +9026,7 @@ static ssize_t amvecm_set_post_matrix_show(const struct class *cla,
 		chip_type_id != chip_s7d &&
 		!is_meson_s6_cpu()) {
 		val = READ_VPP_REG(VPP_PROBE_CTRL);
-		pr_info("current setting: %d\n", val & 0x3f);
+		pr_info("current setting: %d(0x%x)\n", val & 0x7fff, val & 0x7fff);
 	} else {
 		val = READ_VPP_REG(VPP_MATRIX_CTRL);
 		pr_info("current setting: %d\n", (val >> 10) & 0x3f);
@@ -9038,20 +9051,22 @@ static ssize_t amvecm_set_post_matrix_store(const struct class *cla,
 		chip_type_id != chip_s7d &&
 		!is_meson_s6_cpu()) {
 		reg_val = READ_VPP_REG(VPP_PROBE_CTRL);
-		reg_val = reg_val & 0xffffffc0;
-		/*reg_val |= 0x10000;*/
-		/* enable probe hit */
-		reg_val = reg_val | (val & 0x3f);
+		//reg_val = reg_val & 0xffffffc0;
+		reg_val = reg_val & 0xffff8000;
+		reg_val = reg_val | (val & 0x7fff);
+
 		if (val & (1 << 5))
 			reg_val |= 1 << 15;
 		else
 			reg_val &= ~(1 << 15);
-
+		reg_val &= ~(1 << 5);
 		WRITE_VPP_REG(VPP_PROBE_CTRL, reg_val);
-		WRITE_VPP_REG(VPP_HI_COLOR, 0x80000000);
-
+		if (!(reg_val & 0x10000)) {
+			reg_val = READ_VPP_REG(VPP_HI_COLOR);
+			reg_val |= 1 << 31;
+			WRITE_VPP_REG(VPP_HI_COLOR, reg_val);
+		}
 		pr_info("VPP_PROBE_CTRL is set\n");
-
 	} else {
 		reg_val = READ_VPP_REG(VPP_MATRIX_CTRL);
 		reg_val = reg_val & 0xffff03ff;
@@ -9204,6 +9219,74 @@ static ssize_t amvecm_post_matrix_data_store(const struct class *cla,
 	return 0;
 }
 
+static ssize_t amvecm_highlight_enable_show(const struct class *cla,
+					   const struct class_attribute *attr,
+					   char *buf)
+{
+	int val;
+
+	if (cpu_after_eq(MESON_CPU_MAJOR_ID_T7) &&
+		!is_meson_s4d_cpu() && !is_meson_s4_cpu() &&
+		chip_type_id != chip_txhd2 && chip_type_id != chip_s1a &&
+		chip_type_id != chip_s7 &&
+		chip_type_id != chip_s7d &&
+		!is_meson_s6_cpu()) {
+		val = READ_VPP_REG(VPP_PROBE_CTRL);
+		pr_info("highlight en: %d, highlight data:0x%x\n",
+			(val & 0x10000) >> 16, READ_VPP_REG(VPP_HI_COLOR) & 0xffffff);
+	} else {
+		pr_info("highlight not support\n");
+	}
+
+	return 0;
+}
+
+static ssize_t amvecm_highlight_enable_store(const struct class *cla,
+					    const struct class_attribute *attr,
+					    const char *buf, size_t count)
+{
+	int highlight_en, highlight_data, reg_val;
+	char *buf_orig, *parm[2] = {NULL};
+
+	if (!buf)
+		return count;
+	buf_orig = kstrdup(buf, GFP_KERNEL);
+	parse_param_amvecm(buf_orig, (char **)&parm);
+
+	if (kstrtoint(parm[0], 10, &highlight_en) < 0) {
+		kfree(buf_orig);
+		return -EINVAL;
+	}
+	if (kstrtoint(parm[1], 16, &highlight_data) < 0) {
+		kfree(buf_orig);
+		return -EINVAL;
+	}
+
+	if (cpu_after_eq(MESON_CPU_MAJOR_ID_T7) &&
+		!is_meson_s4d_cpu() && !is_meson_s4_cpu() &&
+		chip_type_id != chip_txhd2 &&
+		chip_type_id != chip_s1a &&
+		chip_type_id != chip_s7 &&
+		chip_type_id != chip_s7d &&
+		!is_meson_s6_cpu()) {
+		reg_val = READ_VPP_REG(VPP_PROBE_CTRL);
+		if (highlight_en)
+			reg_val |= 1 << 16;
+		else
+			reg_val &= ~(1 << 16);
+		/* enable probe highlight bit16 */
+		WRITE_VPP_REG(VPP_PROBE_CTRL, reg_val);
+		/* bit31 =1 show dot, bit31=0 show cursor */
+		if (!highlight_en)
+			highlight_data |= (1 << 31);
+		else
+			highlight_data &= ~(1 << 31);
+		WRITE_VPP_REG(VPP_HI_COLOR, highlight_data);
+	} else {
+		pr_info("highlight not support\n");
+	}
+	return count;
+}
 static ssize_t amvecm_sr1_reg_show(const struct class *cla,
 				   const struct class_attribute *attr,
 				   char *buf)
@@ -17968,6 +18051,9 @@ static struct class_attribute amvecm_class_attrs[] = {
 	__ATTR(matrix_data, 0644,
 		amvecm_post_matrix_data_show,
 		amvecm_post_matrix_data_store),
+	__ATTR(highlight_en, 0644,
+		amvecm_highlight_enable_show,
+		amvecm_highlight_enable_store),
 	__ATTR(sr1_reg, 0644,
 		amvecm_sr1_reg_show,
 		amvecm_sr1_reg_store),

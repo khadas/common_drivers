@@ -104,7 +104,7 @@ void dpss_hdr_disable(void)
 void dpss_ahdr_disable(void)
 {
 #ifdef FUNC_EN_AHDR
-	prime_sl_disable();
+	prime_sl_disable_for_dpss();
 #endif /* FUNC_EN_AHDR */
 }
 

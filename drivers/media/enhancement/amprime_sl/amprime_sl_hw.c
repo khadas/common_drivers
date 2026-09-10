@@ -8,6 +8,10 @@
 #include <linux/amlogic/media/registers/register.h>
 #include <linux/amlogic/media/rdma/rdma_mgr.h>
 
+#ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT_VECM
+#include "../amvecm/reg_helper.h"
+#endif
+
 #include "amprime_sl.h"
 #include "amprime_sl_regs_t6w.h"
 #include "amprime_sl_regs_t6x.h"
@@ -537,5 +541,28 @@ void prime_sl_close(void)
 		SL_VSYNC_WR_MPEG_REG(AMDV_PATH_SWAP_CTRL1, 0x0);
 		SL_VSYNC_WR_MPEG_REG(AMDV_PATH_SWAP_CTRL2, 0x0);
 		SL_VSYNC_WR_MPEG_REG(VIU_VD1_PATH_CTRL, 0x10000);
+	}
+}
+
+void prime_sl_close_for_dpss(void)
+{
+	union PRIMESL_CTRL0_BITS v;
+
+	v.b.primesl_en = 0;
+	v.b.gclk_ctrl = 0;
+	v.b.reg_gclk_ctrl = 0;
+	v.b.inv_y_ratio = 0;
+	v.b.inv_chroma_ratio = 0;
+	v.b.clip_en = 0;
+	v.b.legacy_mode_en = 0;
+
+	if (is_meson_t6x()) {
+		WRITE_VPP_REG(T6X_PRIMESL_CTRL0, v.d32);
+		pr_sl(1, "t6x prime reg close for dpss\n");
+	} else if (is_meson_t6w()) {
+		WRITE_VPP_REG(T6W_PRIMESL_CTRL0, v.d32);
+		pr_sl(1, "t6w prime reg close for dpss\n");
+	} else {
+		pr_sl(1, "not support dpss, prime reg close for dpss failed!\n");
 	}
 }

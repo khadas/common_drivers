@@ -1443,15 +1443,17 @@ void prime_sl_process_for_dpss(struct vframe_s *vf)
 }
 EXPORT_SYMBOL(prime_sl_process_for_dpss);
 
-void prime_sl_disable(void)
+void prime_sl_disable_for_dpss(void)
 {
-	prime_sl_close();
-	prime_sl_running = 0;
-	set_prime_sl_frame(0);
-	dv_mem_power_off(VPU_PRIME_DOLBY_RAM);
-	pr_sl(1, "prime_sl is disable in dpss\n");
+	if (prime_sl_running == 1) {
+		prime_sl_close_for_dpss();
+		prime_sl_running = 0;
+		set_prime_sl_frame(0);
+		dv_mem_power_off(VPU_PRIME_DOLBY_RAM);
+		pr_sl(1, "prime_sl is disable in dpss\n");
+	}
 }
-EXPORT_SYMBOL(prime_sl_disable);
+EXPORT_SYMBOL(prime_sl_disable_for_dpss);
 
 static void dbg_setting(struct prime_sl_t *prime_sl)
 {

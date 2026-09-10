@@ -17,7 +17,7 @@
 void prime_sl_pre_check(struct vframe_s *vf);
 void prime_sl_process(struct vframe_s *vf);
 void prime_sl_process_for_dpss(struct vframe_s *vf);
-void prime_sl_disable(void);
+void prime_sl_disable_for_dpss(void);
 bool is_prime_sl_enable(void);
 bool is_prime_sl_on(void);
 int get_prime_sl_hdr_process_policy(struct vframe_s *vf);

@@ -482,6 +482,7 @@ int unregister_prime_functions(void);
 
 void prime_sl_set_reg(const struct prime_sl_t *pS);
 void prime_sl_close(void);
+void prime_sl_close_for_dpss(void);
 
 void dv_mem_power_on(enum vpu_mod_e mode);
 void dv_mem_power_off(enum vpu_mod_e mode);

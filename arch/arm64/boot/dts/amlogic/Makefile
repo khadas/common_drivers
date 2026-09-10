@@ -238,3 +238,5 @@ dtb-y += c5_c305x2_cb401.dtb
 dtb-y += c5_a123x_cb409_2g.dtb
 dtb-y += c5_a123x_cb409_8g.dtb
 dtb-y += c5_a123x_cb400_fastboot.dtb
+dtb-y += c5_c328x2g_cb420_1g.dtb
+dtb-y += c5_c328x2g_cb429_1g.dtb

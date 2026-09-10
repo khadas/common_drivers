@@ -42,4 +42,11 @@ config AMLOGIC_RFKILL_INIT_SW_UNBLOCK
 		rfkill input support) is enabled; must be used together with
 		RFKILL_INPUT to avoid wrong pairing.
 
+config AMLOGIC_WIFI_RFKILL
+	bool "WiFi platform rfkill (wlan-dev) power control"
+	depends on RFKILL
+	default n
+	help
+		Register platform WLAN rfkill (wlan-dev) for power control.
+
 endif

@@ -65,12 +65,13 @@
 #define BUS_RATIO_MASK		GENMASK(11, 0)
 
 /* CFG START fields */
-#define START_STRAT		BIT(31)
+#define START_START		BIT(31)
 #define START_LEN		GENMASK(23, 12)
 #define START_LEN_SHIFT		12
 #define START_10_BITS		BIT(11) /*only 7bit now*/
 #define START_SLAVE_ADDR	GENMASK(10, 1)
 #define START_READ		BIT(0)
+#define START_LEN_MAX	0xfff
 
 /* CFG TX_RX fields */
 #define TX_RX_EMPTY		BIT(9)
@@ -499,7 +500,7 @@ irq_trans_out:
 	return IRQ_HANDLED;
 }
 
-static void meson_i2c_do_start(struct meson_i2c *i2c, struct i2c_msg *msg)
+static int meson_i2c_do_start(struct meson_i2c *i2c, struct i2c_msg *msg)
 {
 	unsigned int reg_val;
 	unsigned int trans_len;
@@ -510,11 +511,16 @@ static void meson_i2c_do_start(struct meson_i2c *i2c, struct i2c_msg *msg)
 		if (!(msg->flags & I2C_M_RD) && !i2c->last && msg->len)
 			trans_len = msg->len + 1;
 	}
+
+	if (trans_len > START_LEN_MAX) {
+		dev_err(i2c->dev, "invalid transfer length %u\n", trans_len);
+		return -EINVAL;
+	}
 	reg_val = (msg->addr << 1) |
 				((msg->flags & I2C_M_RD) ? START_READ : 0) |
-				((trans_len) << 12) | START_STRAT;
+				(trans_len << 12) | START_START;
 	meson_i2c_set_mask(i2c, REG_CFG_START,
-		START_STRAT | START_SLAVE_ADDR | START_READ | START_LEN, reg_val);
+		START_START | START_SLAVE_ADDR | START_READ | START_LEN, reg_val);
 	//NACK irq will be clear validly only after start signal
 	clear_irq_status(i2c, 0xffff);//clear all irq
 	if (trans_len > i2c->fifo_depth) {
@@ -523,6 +529,8 @@ static void meson_i2c_do_start(struct meson_i2c *i2c, struct i2c_msg *msg)
 		RX_FIFO_READ | TX_FIFO_WRITE, reg_val);//enable thresh mode
 	}
 	meson_i2c_dump_reg(i2c, __func__, __LINE__);
+
+	return 0;
 }
 
 static int meson_i2c_xfer_msg(struct meson_i2c *i2c, struct i2c_msg *msg, bool last)
@@ -543,7 +551,9 @@ static int meson_i2c_xfer_msg(struct meson_i2c *i2c, struct i2c_msg *msg, bool l
 	if (last)
 		meson_i2c_add_stop(i2c);
 	/* Start the transfer */
-	meson_i2c_do_start(i2c, msg);
+	ret = meson_i2c_do_start(i2c, msg);
+	if (ret)
+		return ret;
 
 	time_left = msecs_to_jiffies(I2C_TIMEOUT_MS);
 	time_left = wait_for_completion_timeout(&i2c->done, time_left);
@@ -610,7 +620,9 @@ static int meson_i2c_xfer_polling_msg(struct meson_i2c *i2c, struct i2c_msg *msg
 	i2c->pos = 0;
 	i2c->count = 0;
 	i2c->last = last;
-	meson_i2c_do_start(i2c, msg);
+	ret = meson_i2c_do_start(i2c, msg);
+	if (ret)
+		return ret;
 	do {
 		if (msg->flags & I2C_M_RD) {//for rx
 			time_cnt = 0;

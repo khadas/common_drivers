@@ -227,11 +227,11 @@ static void meson_i2c_set_clk_div_fast(struct meson_i2c *i2c)
 {
 	unsigned long clk_rate = i2c->clk_rate;
 	unsigned int div_h, div_l;
-	unsigned int div_temp;
+	unsigned long div_temp;
 
-	div_temp = DIV_ROUND_UP(clk_rate * 2, i2c->frequency * 5);
+	div_temp = DIV_ROUND_UP(clk_rate * 2UL, i2c->frequency * 5UL);
 	div_h = div_temp - DELAY_ADJUST;
-	div_l = DIV_ROUND_UP(clk_rate * 3, i2c->frequency * 10);
+	div_l = DIV_ROUND_UP(clk_rate * 3UL, i2c->frequency * 10UL);
 	/* clock divider has 12 bits */
 	if (div_h >= (1 << 12)) {
 		dev_err(i2c->dev, "requested bus frequency too low\n");

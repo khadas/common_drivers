@@ -63,11 +63,12 @@
 #define BUS_RATIO_MASK		GENMASK(11, 0)
 
 /* CFG START fields */
-#define START_STRAT		BIT(31)
+#define START_START		BIT(31)
 #define START_LEN		GENMASK(23, 12)
 #define START_10_BITS		BIT(11) /*only 7bit now*/
 #define START_SLAVE_ADDR	GENMASK(10, 1)
 #define START_READ		BIT(0)
+#define START_LEN_MAX	0xfff
 
 /* CFG TX_RX fields */
 #define TX_RX_EMPTY		BIT(9)
@@ -425,9 +426,14 @@ static int meson_i2c_do_start(struct meson_i2c *i2c, struct i2c_msg *msg)
 {
 	unsigned int reg_val;
 
+	if (msg->len > START_LEN_MAX) {
+		dev_err(i2c->dev, "invalid transfer length %u\n", msg->len);
+		return -EINVAL;
+	}
+
 	reg_val = (msg->addr << 1) |
 				((msg->flags & I2C_M_RD) ? START_READ : 0) |
-				((msg->len) << 12);
+				(msg->len << 12);
 	meson_i2c_set_mask(i2c, REG_CFG_START,
 		START_SLAVE_ADDR | START_READ | START_LEN, reg_val);
 
@@ -451,7 +457,7 @@ static int meson_i2c_xfer_msg(struct meson_i2c *i2c, struct i2c_msg *msg)
 	meson_i2c_reset_fifo(i2c);
 	/* start the transfer */
 	if (msg->flags & I2C_M_RD)//for rx
-		meson_i2c_set_mask(i2c, REG_CFG_START, START_STRAT, START_STRAT);
+		meson_i2c_set_mask(i2c, REG_CFG_START, START_START, START_START);
 	do {
 		if (msg->flags & I2C_M_RD) {//for rx
 			time_count = 0;
@@ -461,7 +467,7 @@ static int meson_i2c_xfer_msg(struct meson_i2c *i2c, struct i2c_msg *msg)
 					time_count++;
 					if (time_count > I2C_TIMEOUT_MS) {/*time out*/
 						meson_i2c_set_mask(i2c, REG_CFG_START,
-								START_STRAT, 0);
+								START_START, 0);
 						meson_i2c_reset_fifo(i2c);
 						meson_i2c_writel(i2c, 0xffff, REG_CGF_IRQ_ENABLE);
 						pr_err("meson i2c: rx timeout\n");
@@ -477,15 +483,15 @@ static int meson_i2c_xfer_msg(struct meson_i2c *i2c, struct i2c_msg *msg)
 			ret = meson_i2c_prepare_xfer(i2c);
 			if (ret)
 				return ret;
-			if (!(readl(i2c->regs + REG_CFG_START) & START_STRAT))
-				meson_i2c_set_mask(i2c, REG_CFG_START, START_STRAT, START_STRAT);
+			if (!(readl(i2c->regs + REG_CFG_START) & START_START))
+				meson_i2c_set_mask(i2c, REG_CFG_START, START_START, START_START);
 			if (i2c->count == i2c->fifo_depth) {/*wait fifo empty*/
 				while (!(readl(i2c->regs + REG_CGF_TX) & TX_RX_EMPTY)) {
 					usleep_range(SCHEDULE_TIMEOUT_US, SCHEDULE_TIMEOUT_US + 10);
 					time_count++;
 					if (time_count > I2C_TIMEOUT_MS) {/*time out*/
 						meson_i2c_set_mask(i2c, REG_CFG_START,
-							START_STRAT, 0);
+							START_START, 0);
 						meson_i2c_reset_fifo(i2c);
 						meson_i2c_writel(i2c, 0xffff, REG_CGF_IRQ_ENABLE);
 						pr_err("meson i2c: tx timeout\n");
@@ -495,7 +501,7 @@ static int meson_i2c_xfer_msg(struct meson_i2c *i2c, struct i2c_msg *msg)
 			}
 		}
 		if (readl(i2c->regs + REG_CGF_IRQ_STATE) & TRANS_ERROR) {
-			meson_i2c_set_mask(i2c, REG_CFG_START, START_STRAT, 0);
+			meson_i2c_set_mask(i2c, REG_CFG_START, START_START, 0);
 			// pr_err("meson i2c: error 0x%x\n", readl(i2c->regs + REG_CGF_IRQ_STATE));
 			meson_i2c_writel(i2c, 0xffff, REG_CGF_IRQ_ENABLE);
 			meson_i2c_reset_fifo(i2c);
@@ -510,7 +516,7 @@ static int meson_i2c_xfer_msg(struct meson_i2c *i2c, struct i2c_msg *msg)
 		usleep_range(SCHEDULE_TIMEOUT_US, SCHEDULE_TIMEOUT_US + 10);
 		time_count++;
 		if (time_count > I2C_TIMEOUT_MS) {
-			meson_i2c_set_mask(i2c, REG_CFG_START, START_STRAT, 0);
+			meson_i2c_set_mask(i2c, REG_CFG_START, START_START, 0);
 			meson_i2c_reset_fifo(i2c);
 			meson_i2c_writel(i2c, 0xffff, REG_CGF_IRQ_ENABLE);//clear irq bit
 			pr_err("meson i2c: trans timeout\n");
@@ -520,7 +526,7 @@ static int meson_i2c_xfer_msg(struct meson_i2c *i2c, struct i2c_msg *msg)
 	}
 	if (msg->flags & I2C_M_RD)//for rx
 		meson_i2c_push_data_to_user(i2c, msg, 1);
-	meson_i2c_set_mask(i2c, REG_CFG_START, START_STRAT, 0);
+	meson_i2c_set_mask(i2c, REG_CFG_START, START_START, 0);
 	if (readl(i2c->regs + REG_CGF_IRQ_STATE) & TRANS_ERROR) {
 		pr_debug("meson i2c: error 0x%x\n", readl(i2c->regs + REG_CGF_IRQ_STATE));
 		meson_i2c_writel(i2c, 0xffff, REG_CGF_IRQ_ENABLE);;//clear irq bit

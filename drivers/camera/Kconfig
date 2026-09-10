@@ -13,3 +13,10 @@ config AMLOGIC_MEDIA_CAMERA
 		select y for built-in
 		select m for ko
 		select n for disable
+
+config AMLOGIC_CAMERA_CAR
+	bool "Enable amlogic camera driver for car related feature."
+	default n
+	help
+		select y for enable
+		select n for disable

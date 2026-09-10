@@ -38,6 +38,7 @@ struct jack_dev_item {
 	int cur_state;
 	int last_state;
 	int det_status;
+	bool from_codec;
 	int detect_flag;
 	int type_id;
 	struct gpio_desc *gpio_desc;
@@ -46,5 +47,12 @@ struct jack_dev_item {
 int aml_card_init_all_jacks(struct snd_soc_card *card, const char *prefix);
 void aml_card_cleanup_jacks(struct snd_soc_card *card);
 void aml_card_jack_detect(struct snd_soc_card *card);
+
+/*
+ * A codec registers a getter that returns the current headphone-insertion
+ * state (true = inserted). Used by jack_detect when no hs-det-gpios exists.
+ */
+void aml_register_hp_state_get(bool (*fn)(void));
+void aml_unregister_hp_state_get(void);
 
 #endif

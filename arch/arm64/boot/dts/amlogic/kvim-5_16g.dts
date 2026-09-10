@@ -300,6 +300,9 @@
 		compatible = "amlogic, auge-sound-card";
 		aml-audio-card,name = "AML-AUGESOUND";
 
+		interrupts = <GIC_SPI 91 IRQ_TYPE_EDGE_RISING>;
+		interrupt-names = "audio_exception64";
+
 		aml-audio-card,dai-link@0 {
 			format = "dsp_b";
 			//continuous-clock;

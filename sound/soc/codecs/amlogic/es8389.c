@@ -49,6 +49,10 @@
 struct es8316_priv *es8316_use;
 static struct snd_soc_component *es8316_component;
 
+/* auge jack_detect framework: register hp state getter (amlogic-snd-soc) */
+extern void aml_register_hp_state_get(bool (*fn)(void));
+extern void aml_unregister_hp_state_get(void);
+
 static const struct reg_default es8316_reg_defaults[] = {
 	{0x00, 0x03}, {0x01, 0x03}, {0x02, 0x00}, {0x03, 0x20},
 	{0x04, 0x11}, {0x05, 0x00}, {0x06, 0x11}, {0x07, 0x00},
@@ -1056,6 +1060,18 @@ int es8316_headset_detect(int jack_insert)
 }
 EXPORT_SYMBOL(es8316_headset_detect);
 
+/*
+ * Getter used by the auge jack_detect framework (HEADSET jack software-inject
+ * mode) to read the current headphone-insertion state without side effects.
+ */
+bool es8316_hp_inserted_get(void)
+{
+	if (!es8316_use)
+		return false;
+	return es8316_use->hp_inserted;
+}
+EXPORT_SYMBOL(es8316_hp_inserted_get);
+
 static void hp_work(struct work_struct *work)
 {
 	struct es8316_priv *es8316;
@@ -1274,12 +1290,18 @@ static int es8316_i2c_probe(struct i2c_client *i2c)
 	create_es8316_attrs();
 	es8316_use = es8316;
 	printk("es8316_i2c_probe ok\n");
+
+	/* register headphone state with auge jack_detect framework */
+	aml_register_hp_state_get(es8316_hp_inserted_get);
+
 	return ret;
 }
 
 static  void es8316_i2c_remove(struct i2c_client *client)
 {
 	snd_soc_unregister_component(&client->dev);
+
+	aml_unregister_hp_state_get();
 }
 
 static void es8316_i2c_shutdown(struct i2c_client *client)

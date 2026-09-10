@@ -15,6 +15,10 @@
 #include "jack_detect.h"
 #include "card.h"
 
+/* codec-supplied headphone insertion state getter (NULL if none registered) */
+static bool (*aml_hp_state_get)(void);
+static struct snd_soc_card *aml_hp_card;
+
 const struct jack_init_cfg jack_init_table[] = {
 	// HP
 	{
@@ -85,16 +89,37 @@ static int jack_audio_dev_detect(struct jack_dev_item *dev_item)
 {
 	int loop_num = 0;
 	int change_cnt = 0;
-	int cur_state;
+	int cur_state = 0;
 
-	if (!dev_item->det_enable || IS_ERR_OR_NULL(dev_item->gpio_desc))
+	if (!dev_item->det_enable)
 		return -EINVAL;
 
-	cur_state = gpiod_get_value_cansleep(dev_item->gpio_desc);
-	if (cur_state < 0)
-		return -EIO;
+	/* software-inject source: codec supplies the state, no GPIO */
+	if (dev_item->from_codec) {
+		if (!aml_hp_state_get)
+			return -EINVAL;
+		cur_state = aml_hp_state_get() ? 1 : 0;
+	} else {
+		if (IS_ERR_OR_NULL(dev_item->gpio_desc))
+			return -EINVAL;
+		cur_state = gpiod_get_value_cansleep(dev_item->gpio_desc);
+		if (cur_state < 0)
+			return -EIO;
+	}
 
 	dev_item->cur_state = cur_state;
+
+	if (dev_item->from_codec) {
+		/* codec already debounced (es8316 200ms); report on change only */
+		if (dev_item->last_state != dev_item->cur_state) {
+			dev_item->last_state = dev_item->cur_state;
+			dev_item->det_status = dev_item->last_state;
+			return dev_item->det_status;
+		}
+		return -EINVAL;
+	}
+
+	/* GPIO path: 5x50ms software debounce */
 	if (dev_item->last_state != dev_item->cur_state) {
 		while (loop_num < 5) {
 			dev_item->cur_state = gpiod_get_value_cansleep(dev_item->gpio_desc);
@@ -186,8 +211,36 @@ static int aml_card_init_jack(struct snd_soc_card *card,
 	dev_item->type_id = init_cfg->type_id;
 
 	det = devm_gpiod_get(dev, init_cfg->dt_gpio, GPIOD_ASIS);
-	if (IS_ERR(det))
+	if (IS_ERR(det)) {
+		/*
+		 * HEADSET with no GPIO in DTS: fall back to codec software-inject
+		 * mode. The codec (e.g. es8316) registers a getter via
+		 * aml_register_hp_state_get() and jack_detect polls it.
+		 */
+		if (init_cfg->type_id == JACK_IDX_HEADSET && aml_hp_state_get) {
+			dev_item->det_enable = 1;
+			dev_item->type_id = init_cfg->type_id;
+			dev_item->jack_mask = init_cfg->jack_mask;
+			dev_item->from_codec = 1;
+			dev_item->gpio_desc = NULL;
+			dev_item->cur_state = -1;
+			dev_item->last_state = -1;
+			dev_item->det_status = -1;
+			dev_item->detect_flag = -1;
+			ret = snd_soc_card_jack_new(card, init_cfg->pin_name,
+					init_cfg->jack_mask, &sjack->jack);
+			if (ret) {
+				dev_err(dev, "Failed to create %s jack: %d\n",
+					init_cfg->pin_name, ret);
+				dev_item->det_enable = 0;
+				return ret;
+			}
+			pr_info("find %s pin success! (codec software-inject)\n",
+				init_cfg->pin_name);
+			return 0;
+		}
 		return PTR_ERR(det);
+	}
 
 	sjack->pin.pin = init_cfg->pin_name;
 	sjack->pin.mask = init_cfg->jack_mask;
@@ -218,6 +271,7 @@ static int aml_card_init_jack(struct snd_soc_card *card,
 
 	dev_item->det_enable = 1;
 	dev_item->jack_mask = init_cfg->jack_mask;
+	dev_item->from_codec = 0;
 	dev_item->gpio_desc = det;
 	dev_item->cur_state = -1;
 	dev_item->last_state = -1;
@@ -241,6 +295,8 @@ int aml_card_init_all_jacks(struct snd_soc_card *card, const char *prefix)
 {
 	struct aml_card_data *priv = snd_soc_card_get_drvdata(card);
 	int i, ret;
+
+	aml_hp_card = card;
 
 	for (i = 0; i < JACK_DEV_NUM_MAX; i++) {
 		const struct jack_init_cfg *cfg = &jack_init_table[i];
@@ -282,3 +338,31 @@ void aml_card_jack_detect(struct snd_soc_card *card)
 	jack_audio_start_timer(priv, msecs_to_jiffies(2500));
 }
 
+/*
+ * Allow a codec (e.g. es8316) to supply headphone-insertion state to the
+ * HEADSET jack when the sound-card node has no hs-det-gpios. Called from the
+ * codec driver (es8389.ko) which depends on amlogic-snd-soc.ko.
+ */
+void aml_register_hp_state_get(bool (*fn)(void))
+{
+	aml_hp_state_get = fn;
+	/* If the sound card is already probed, (re)create the HEADSET jack. */
+	if (aml_hp_card) {
+		struct aml_card_data *priv = snd_soc_card_get_drvdata(aml_hp_card);
+
+		if (priv && !priv->jack_devs[JACK_IDX_HEADSET].det_enable) {
+			aml_card_init_jack(aml_hp_card,
+				&priv->jack_devs[JACK_IDX_HEADSET].jack,
+				&jack_init_table[JACK_IDX_HEADSET], NULL);
+			/* start polling timer if not already running */
+			aml_card_jack_detect(aml_hp_card);
+		}
+	}
+}
+EXPORT_SYMBOL(aml_register_hp_state_get);
+
+void aml_unregister_hp_state_get(void)
+{
+	aml_hp_state_get = NULL;
+}
+EXPORT_SYMBOL(aml_unregister_hp_state_get);

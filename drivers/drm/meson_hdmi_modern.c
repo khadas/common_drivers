@@ -1326,7 +1326,7 @@ static void meson_hdmitx_hdcp_notify(void *data, int type, int result)
 	drm_modeset_lock(mode_lock, NULL);
 
 	if (type == HDCP_KEY_UPDATE && result == HDCP_AUTH_UNKNOWN) {
-		DRM_INFO("HDCP statue changed, need re-run hdcp\n");
+		DRM_INFO("HDCP status changed, need re-run hdmitx hdcp\n");
 		if (meson_tx_get_hpd_state(&tx_comm->base))
 			am_hdmi->hdcp_rx_type = drm_hdmitx_common_get_rx_hdcp_cap(tx_comm);
 		if (!am_hdmi->hdmitx_on)

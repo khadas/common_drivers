@@ -2757,15 +2757,11 @@ int meson_tx_edid_parse(struct rx_cap *prxcap, u8 *edid_buf, u8 edid_parse_mask)
 	}
 
 	if (edid_parse_mask & BIT(1)) {
-		if (prxcap->disp_id_cap.display_interface.color_depth.rgb_color_depth.bpc6 == 0) {
-			prxcap->disp_id_cap.display_interface.color_depth.rgb_color_depth.bpc6 = 1;
-			pr_info("force to support rgb,6bit\n");
-		}
-		if (prxcap->disp_id_cap.display_interface.color_depth.rgb_color_depth.bpc8 == 0) {
-			prxcap->disp_id_cap.display_interface.color_depth.rgb_color_depth.bpc8 = 1;
-			pr_info("force to support rgb,8bit\n");
-		}
-		/* for DPTX, if no available timing in CTA
+		prxcap->disp_id_cap.display_interface.color_depth.rgb_color_depth.bpc6 = 1;
+		prxcap->disp_id_cap.display_interface.color_depth.rgb_color_depth.bpc8 = 1;
+		pr_info("ensure rgb,6bit and rgb,8bit support\n");
+		/*
+		 * for DPTX, if no available timing in CTA
 		 * block/displayID, then set default VESA timing
 		 */
 		if (prxcap->video_cap.vic_count == 0 &&

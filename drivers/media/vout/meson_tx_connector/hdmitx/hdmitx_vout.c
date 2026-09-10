@@ -262,10 +262,12 @@ static enum vmode_e hdmitx_validate_vmode(char *_mode, unsigned int frac, void *
 	struct tx_timing t;
 	char conv_name[32] = {0};
 	char *mode = _mode;
+	enum vmode_e vmode = VMODE_MAX;
 
-	if (!tx_comm) {
+	/* No need to check validate_vmode when HDMI is not connected */
+	if (!tx_comm || !tx_comm->hpd_state) {
 		HDMITX_ERROR("%s NULL tx_comm pointer\n", __func__);
-		return VMODE_MAX;
+		return vmode;
 	}
 	vinfo = &tx_comm->hdmitx_vinfo;
 	/* vout validate vmode only used to confirm the mode is
@@ -288,7 +290,7 @@ static enum vmode_e hdmitx_validate_vmode(char *_mode, unsigned int frac, void *
 	}
 
 	HDMITX_ERROR("%s validate %s fail\n", __func__, _mode);
-	return VMODE_MAX;
+	return vmode;
 }
 
 static unsigned int hdmitx_get_viu_mux(char *_mode, void *data)

@@ -108,6 +108,11 @@ struct meson_tx_dev {
 	bool skip_phy_setting;
 
 	bool pxp_mode;
+	/*
+	 * If the EDID is invalid, set fallback_mode to true,
+	 * no validation check is required when setting fallback_mode
+	 */
+	bool fallback_mode;
 };
 
 struct parse_cd {

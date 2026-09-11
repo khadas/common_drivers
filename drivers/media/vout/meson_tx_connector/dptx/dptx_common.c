@@ -160,6 +160,7 @@ int dptx_hpd_plugout(struct meson_tx_dev *tx_dev)
 	tx_comm->hw_comm->dptx_hw_output_ready = false;
 	dptx_disable_hdcp(tx_comm);
 	tx_comm->base.ready = false;
+	tx_comm->base.fallback_mode = false;
 	return 0;
 }
 
@@ -448,6 +449,7 @@ bool dptx_common_edid_parse(struct dptx_common *tx_comm)
 	if (!tx_comm)
 		return false;
 
+	tx_comm->base.fallback_mode = false;
 	tx_comm->base.rxcap.edid_parsing = meson_tx_edid_check_valid(&tx_comm->base.rxcap,
 		tx_comm->base.edid_buf);
 	if (tx_comm->base.rxcap.edid_parsing) {
@@ -457,7 +459,8 @@ bool dptx_common_edid_parse(struct dptx_common *tx_comm)
 	} else {
 		struct rx_cap *prxcap = &tx_comm->base.rxcap;
 
-		/* for DPTX, if no available timing in CTA
+		/*
+		 * for DPTX, if no available timing in CTA
 		 * block/displayID, then set default VESA timing
 		 */
 		if (prxcap->video_cap.vic_count == 0 &&
@@ -465,8 +468,7 @@ bool dptx_common_edid_parse(struct dptx_common *tx_comm)
 			prxcap->disp_id_cap.timing_count == 0) {
 			prxcap->video_cap.vic_count = 1;
 			prxcap->video_cap.vic[0] = HDMI_1_640x480p60_4x3;
-			prxcap->disp_id_cap.version = 1;
-			prxcap->disp_id_cap.display_interface.color_depth.rgb_color_depth.bpc6 = 1;
+			tx_comm->base.fallback_mode = true;
 			DPTX_INFO("fallback mode to 640x480p60hz\n");
 		}
 	}

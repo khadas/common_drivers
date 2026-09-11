@@ -416,6 +416,8 @@ static int meson_tx_dp_phy_set_mode(void *data, enum meson_tx_phy_mode mode,
 		return -1;
 	dptx_phy_usbdp_write(tx_phy, DATA_MUX_CFG1, 0x5000); /* pll clock disable */
 
+	dptx_phy_notify_lane_remap(tx_phy);
+
 	data32 = 0x34ff;
 	if (tx_phy->usb_dp_state.flip == TYPEC_ORIENTATION_REVERSE)
 		data32 = 0x11ff;

@@ -636,7 +636,7 @@ static void lt_cr_drive_adjust(struct link_train_t *lt)
 		vs[1] = (lc->adj_req_lane01 >> 4) & 0x3;
 		pe[1] = (lc->adj_req_lane01 >> 6) & 0x3;
 		vs[2] = lc->adj_req_lane23 & 0x3;
-		pe[3] = (lc->adj_req_lane23 >> 2) & 0x3;
+		pe[2] = (lc->adj_req_lane23 >> 2) & 0x3;
 		vs[3] = (lc->adj_req_lane23 >> 4) & 0x3;
 		pe[3] = (lc->adj_req_lane23 >> 6) & 0x3;
 		break;
@@ -1110,6 +1110,7 @@ struct link_train_t *dptx_link_train_init(struct dptx_common *tx_comm)
 	link_train->timeout_ms = LINK_TRAIN_MAX_TIME;
 	link_train->force_lr = DPTX_LINK_RATE_UNKNOWN;
 	link_train->force_lc = DPTX_LANE_COUNT_UNKNOWN;
+	mutex_init(&link_train->link_train_mutex);
 
 	return link_train;
 }
@@ -1119,6 +1120,7 @@ int dptx_link_train_uninit(struct link_train_t *link_train)
 	if (!link_train)
 		return -EINVAL;
 
+	mutex_destroy(&link_train->link_train_mutex);
 	kfree(link_train->link_cfg);
 	link_train->link_cfg = NULL;
 	kfree(link_train);

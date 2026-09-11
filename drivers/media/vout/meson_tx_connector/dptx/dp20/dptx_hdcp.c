@@ -1160,6 +1160,15 @@ void dptx_hdcp2x_rpt_process(struct dptx_hw_common *tx_comm)
 		schedule_delayed_work(&tx_comm->reauth_work, 0);
 		return;
 	}
+	/* if no hdcp1.x or hdcp2.0/2.1 legacy devices downstream,
+	 * then set topo as 1, otherwise, set topo as 0.
+	 * bit 1: HDCP2_LEGACY_DEVICE_DOWNSTREAM
+	 * bit 0: HDCP1_DEVICE_DOWNSTREAM
+	 */
+	if ((tx_hdcp->receiver_id_list[1] & 0x3) == 0)
+		dptx_hdcptx22_topo_ctrl(tx_comm, SET_HDCP22_TOPO, 1);
+	else
+		dptx_hdcptx22_topo_ctrl(tx_comm, SET_HDCP22_TOPO, 0);
 	if (tx_comm->dp_hdcp->hdcp_skip_enc)
 		return;
 	/* wait and then enable hdcp encryption */
@@ -1392,6 +1401,7 @@ static void dptx_hdcp2_process(struct dptx_hw_common *tx_comm)
 	} else {
 		if (tx_comm->dp_hdcp->type_pos_after_ske)
 			dptx_hdcp2_msg_write_type_value(tx_comm);
+		dptx_hdcptx22_topo_ctrl(tx_comm, SET_HDCP22_TOPO, 1);
 		if (tx_comm->dp_hdcp->hdcp_skip_enc)
 			return;
 		/* wait and then enable hdcp encryption */
@@ -1420,6 +1430,7 @@ void dptx_hdcp2x_disable(struct dptx_hw_common *hw_comm)
 	dptx_hdcp_enable_intr(hw_comm, false);
 	dptx_hdcp2_hw_stream_cipher_write(hw_comm, false);
 	dptx_hdcp2_hw_enable_write(hw_comm, false);
+	dptx_hdcptx22_topo_ctrl(hw_comm, SET_HDCP22_TOPO, 0);
 }
 
 void dptx_hdcp2x_enable(struct dptx_hw_common *tx_comm)

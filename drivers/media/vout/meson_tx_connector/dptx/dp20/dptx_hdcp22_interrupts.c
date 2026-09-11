@@ -761,7 +761,8 @@ static void dptx_hdcptx_check_update_whandler(struct work_struct *w)
 	}
 	if (p_hdcp->hdcptx_enabled) {
 		/* only read downstream hdcp version when hdcp2.2 is capable on source side */
-		if (dptx_hdcptx22_topo_ctrl(p_hdcp->bind_hdcptx_comm, GET_HDCP22_TOPO, 0))
+		if (dptx_hdcptx22_topo_ctrl(p_hdcp->bind_hdcptx_comm->bind_hw_comm,
+			GET_HDCP22_TOPO, 0))
 			p_hdcp->hdcp_cap_ds = dptx_hdcp_check_ds_hdcp2ver(p_hdcp);
 		else
 			p_hdcp->hdcp_cap_ds = HDCP_VER_HDCP1X;
@@ -1072,7 +1073,7 @@ static void dptx_hdcptx_req_reauth_whandler(struct work_struct *work)
 	} else if (p_hdcp->req_reauth_ver == 2) {
 		/* force hdcp2.x mode */
 		mutex_lock(&p_hdcp->hdcptx_auth_mutex);
-		if (dptx_hdcptx22_topo_ctrl(hdcptx_comm, GET_HDCP22_TOPO, 0) &&
+		if (dptx_hdcptx22_topo_ctrl(hdcptx_comm->bind_hw_comm, GET_HDCP22_TOPO, 0) &&
 			hdcptx_comm->dw_hdcp22_cap) {
 			hdcptx_comm->hdcp_mode = 2;
 			dptx_hdcptx_mode_set(p_hdcp, 2);
@@ -1634,7 +1635,7 @@ static void dptx_hdcptx_debug_func(void *hdcptx_instance, const char *buf)
 	} else if (strncmp(buf, "hdcp_result", 11) == 0) {
 		DPTX_INFO("hdcp filtered result: hdcp22: %d topo: %d, hdcp14: %d\n",
 		dptx_get_hdcptx_result(hdcptx_comm, 2),
-		dptx_hdcptx22_topo_ctrl(hdcptx_comm, GET_HDCP22_TOPO, 0),
+		dptx_hdcptx22_topo_ctrl(hdcptx_comm->bind_hw_comm, GET_HDCP22_TOPO, 0),
 		dptx_get_hdcptx_result(hdcptx_comm, 1));
 	} else if (strncmp(buf, "propagate_stream_type", 21) == 0) {
 		if (p_hdcp->ds_repeater && p_hdcp->hdcp_type == HDCP_VER_HDCP2X) {
@@ -1855,7 +1856,8 @@ static void dptx_hdcp22_uninit(void *hdcptx_instance)
 static struct hdcptx_api dptx_hdcptx_api_init = {
 	.get_hdcptx_lstore = dptx_get_hdcptx_lstore,
 	.get_hdcptx_result = dptx_get_hdcptx_result,
-	.hdcptx22_topo_ctrl = dptx_hdcptx22_topo_ctrl,
+	/* no need export topo_ctrl api outside */
+	.hdcptx22_topo_ctrl = NULL,
 	.hdcptx_reset_param = dptx_hdcptx_reset_param,
 	.hdcptx_enable = dptx_hdcptx_enable,
 	.hdcptx_disable = dptx20_disable_hdcp,

@@ -145,11 +145,12 @@ bool dptx_hdcptx2_auth_status(struct dptx_hw_common *hw_comm)
 }
 
 /* cmd: 1: get. 2: set */
-bool dptx_hdcptx22_topo_ctrl(struct hdcptx_common *hdcptx_comm, int cmd, int topo_type)
+bool dptx_hdcptx22_topo_ctrl(struct dptx_hw_common *hw_comm, int cmd, int topo_type)
 {
 	struct arm_smccc_res res;
 
-	if (!hdcptx_comm || hdcptx_comm->chip_type == MESON_CPU_ID_S1A)
+	/* all DP chips support hdcp2x/topo */
+	if (!hw_comm)
 		return false;
 	if (cmd == GET_HDCP22_TOPO) {
 		arm_smccc_smc(DPTX_HDCP_IOOPR, HDCP22_GET_TOPO, 0, 0, 0, 0, 0, 0, &res);

@@ -486,8 +486,6 @@ static void dptx_hdcptx_auth_start(struct hdcptx21_core *p_hdcp)
 	if (hdcp_mode != HDCP_VER_NONE) {
 		if (p_hdcp->hdcptx_enabled) {
 			dptx_hdcptx_reset_ksv_fifo(p_hdcp);
-			//move to dptx_hw.c
-			//dptx_hdcp_enable_intr(hdcp_comm, 1);
 			dptx_hdcptx_schedule_work(p_hdcp->hdcp_wq, &p_hdcp->timer_hdcp_rcv_auth,
 				HDCP_STAGE1_RETRY_TIMER, 0);
 			if (hdcp_mode == HDCP_VER_HDCP1X) {

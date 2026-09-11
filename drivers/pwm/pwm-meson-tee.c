@@ -155,8 +155,9 @@ static int meson_pwm_tee_calc(struct meson_pwm_tee *meson, struct pwm_device *pw
 
 		dev_dbg(&meson->chip->dev, "duty=%llu duty_cnt=%u\n", duty, duty_cnt);
 		if (duty_cnt == 0)
-			duty_cnt++;
-
+			duty_cnt++;//avoid channel->hi assigned to large value
+		else if (duty_cnt == cnt)
+			cnt++;//avoid channel->lo assigned to large value
 		channel->hi = duty_cnt - 1;
 		channel->lo = cnt - duty_cnt - 1;
 	}
@@ -299,7 +300,7 @@ static int meson_pwm_tee_apply(struct pwm_chip *chip, struct pwm_device *pwm,
 			 * less than 100% of the period, but this is the best
 			 * we can achieve).
 			 */
-			channel->rate = ULONG_MAX;
+			channel->pre_div = 0;
 			channel->hi = ~0;
 			channel->lo = 0;
 
@@ -411,7 +412,14 @@ static int meson_pwm_tee_init_channels(struct meson_pwm_tee *meson)
 {
 	struct device *dev = pwmchip_parent(meson->chip);
 	char name[255];
-	struct device_node *np = dev->of_node;
+	struct device_node *np;
+
+	if (!dev || !dev->of_node) {
+		dev_err(&meson->chip->dev, "can't get device of_node\n");
+		return -ENODEV;
+	}
+
+	np = dev->of_node;
 
 	snprintf(name, sizeof(name), "clkin%u", 0);
 	meson->channels[CHANNEL_MAIN].clk = of_clk_get(np, 0);

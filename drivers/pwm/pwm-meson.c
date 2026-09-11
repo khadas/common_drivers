@@ -332,7 +332,8 @@ static int meson_pwm_calc(struct meson_pwm *meson, struct pwm_device *pwm,
 #else
 		if (duty_cnt == 0)
 			duty_cnt++;
-
+		else if (duty_cnt == cnt)
+			cnt++;//avoid channel->lo assigned to large value
 		channel->hi = duty_cnt - 1;
 		channel->lo = cnt - duty_cnt - 1;
 #endif
@@ -960,8 +961,15 @@ static int meson_pwm_v2_init_channels(struct meson_pwm *meson)
 {
 	struct meson_pwm_channel *channels = meson->channels;
 	struct device *dev = pwmchip_parent(meson->chip);
-	struct device_node *np = dev->of_node;
+	struct device_node *np;
 	unsigned int i;
+
+	if (!dev || !dev->of_node) {
+		dev_err(&meson->chip->dev, "can't get device of_node\n");
+		return -ENODEV;
+	}
+
+	np = dev->of_node;
 
 	for (i = 0; i < (meson->chip->npwm / 2); i++) {
 		(channels + i)->clk = of_clk_get(np, i);

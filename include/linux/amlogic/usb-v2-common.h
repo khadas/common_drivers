@@ -11,6 +11,7 @@
 #include <linux/platform_device.h>
 #include <linux/workqueue.h>
 #include <linux/clk.h>
+#include <linux/mutex.h>
 #include <linux/usb/typec.h>
 #include <linux/amlogic/usb-v2.h>
 
@@ -251,8 +252,14 @@ struct aml_usb3_phy {
 	bool suspend;
 	bool lane_muxed;
 	bool tc_plug_connected;
+	/* Controller requested init and clocks are enabled; USB3 may still be off. */
+	bool typec_initialized;
+	bool secondary_pipe_clk;
+	unsigned long typec_pins_state;
 	enum typec_orientation orient;
 	struct notifier_block typec_mux_nb;
+	/* Serialize Type-C state, PIPE clock selection and PHY init/exit. */
+	struct mutex typec_mutex;
 	bool combo_phy;
 	u32 combo_phy_mux_reg_phy;
 

@@ -15,6 +15,7 @@
 #include <linux/amlogic/cpu_version.h>
 #include <linux/amlogic/typec_mux_meson.h>
 #include <linux/usb/typec.h>
+#include <linux/usb/typec_dp.h>
 #include "phy-meson-usb.h"
 
 static const char * const meson_aml_u3phy_rst_names[AML_U3PHY_RST_MAX] = {
@@ -304,21 +305,6 @@ static ssize_t rtdump_store(struct device *dev,
 static DEVICE_ATTR_RW(rtdump);
 #endif
 
-int meson_u3phy_set_mode(struct aml_usb3_phy *phy, enum meson_uphy_mode mode)
-{
-	if (!meson_aml_u3phy_is_hw_on(phy))
-		return -ENODEV;
-
-	/* This is not setting the mode, but providing the pipe clk for the controller
-	 * in U2 only device mode.
-	 */
-	if (mode == MESON_USB_MODE_DEVICE) {
-		phy->priv->secondary_pipe_clk_set(phy, true);
-		dev_dbg(phy->dev, "%s  mode %d enable secondary pipe clk.\n", __func__, mode);
-	}
-	return 0;
-}
-
 /* TODO: Move secondary_pipe_clk_set() in the typec related functions to platform-specific
  * driver if the pipe clk is fixed(mentioned in phy init).
  */
@@ -326,13 +312,23 @@ static inline int meson_aml_u3phy_secondary_pipe_clk_set(struct aml_usb3_phy *ph
 {
 	int ret = 0;
 
+	/* Bugs observed from multiple set true which leads to pll hw init failure on a9. */
+	if (on == phy->secondary_pipe_clk)
+		return ret;
+
+	dev_dbg(phy->dev, "%s secondary_pipe_clk_set %d.\n", __func__, on);
+
 	if (!phy->priv->secondary_pipe_clk_set)
 		return ret;
 
 	ret = phy->priv->secondary_pipe_clk_set(phy, on);
-	if (ret)
+	if (ret) {
+		goto err;
 		dev_err(phy->dev, "%s secondary_pipe_clk_set %d failed %d.\n", __func__, on, ret);
+	}
+	phy->secondary_pipe_clk = on;
 
+err:
 	return ret;
 }
 
@@ -380,28 +376,6 @@ static bool meson_aml_u3phy_wait_pll_locked(struct aml_usb3_phy *phy)
 	else
 		dev_dbg(phy->dev, "0x%x PLL init done.\n",
 			readl(phy->ctrl_reg + PLL_STAT_REG_OFF));
-
-	return ret;
-}
-
-static int meson_aml_u3phy_pll_hw_init(struct aml_usb3_phy *phy)
-{
-	int ret = 0;
-
-	meson_aml_u3phy_write_reg32(phy, BIT(phy->usb3_phy_reset_bit),
-			phy->reset_reg);
-	/* Reset usb3_phy_reset_bit trigger HWs pll cfg. Wait for it. */
-	if (phy->priv->wait_pll_locked) {
-		if (!phy->priv->wait_pll_locked(phy)) {
-			ret = -ETIMEDOUT;
-			dev_err(phy->dev, "Pre Wait HW PLL init failed.\n");
-		}
-	} else {
-		if (!meson_aml_u3phy_wait_pll_locked(phy)) {
-			ret = -ETIMEDOUT;
-			dev_err(phy->dev, "Pre Wait HW PLL init failed.\n");
-		}
-	}
 
 	return ret;
 }
@@ -493,12 +467,6 @@ static inline void  meson_aml_u3phy_reset(struct aml_usb3_phy *phy)
 
 	meson_aml_u3phy_toggle_reset(phy, AML_U3PHY_RST_APB);
 	meson_aml_u3phy_toggle_reset(phy, AML_U3PHY_RST_PHY);
-
-	/* usb3 phy with lane muxed by usbcdp should trigger hw pll init after
-	 * typec plug is insert and flip state is detected.
-	 */
-	if (phy->lane_muxed)
-		return;
 
 	/* Reset usb3_phy_reset_bit trigger HWs pll cfg. Wait for it. */
 	if (phy->priv->wait_pll_locked) {
@@ -610,33 +578,9 @@ static void  meson_aml_u3phy_cali(struct aml_usb3_phy *phy)
 	phy->priv->txrx_cali(phy);
 }
 
-static void meson_aml_u3phy_typec_post_init(struct aml_usb3_phy *phy)
+static int meson_aml_u3phy_hw_init(struct aml_usb3_phy *phy)
 {
-	meson_aml_u3phy_pll_hw_init(phy);
-
-	if (!WARN_ON(!phy->priv->ssc_set))
-		phy->priv->ssc_set(phy, true);
-
-	/* Disable secondary pipe clk. */
-	meson_aml_u3phy_secondary_pipe_clk_set(phy, false);
-}
-
-int meson_aml_u3phy_init(struct aml_usb3_phy *phy)
-{
-	int ret = 0;
-
-	if (!meson_aml_u3phy_is_sw_on(phy)) {
-		/* Safe to set here - pipe clk config is in the u2phy comb domain, not u3phy. */
-		meson_aml_u3phy_secondary_pipe_clk_set(phy, true);
-		return 0;
-	}
-
-	if (meson_aml_u3phy_is_hw_on(phy))
-		return 0;
-
-	ret = meson_aml_u3phy_set_clk(phy, true);
-	if (ret)
-		goto exit;
+	int ret;
 
 	if (phy->priv->set_power)
 		phy->priv->set_power(phy, true);
@@ -655,12 +599,6 @@ int meson_aml_u3phy_init(struct aml_usb3_phy *phy)
 	 */
 	meson_aml_u3phy_reset(phy);
 
-	/* usb3 phy with lane muxed by usbcdp should trigger hw pll init after
-	 * typec plug is insert and flip state is detected.
-	 */
-	if (phy->lane_muxed)
-		goto pll_done;
-
 	ret = meson_aml_u3phy_pll_init(phy);
 	if (ret)
 		goto cleanup;
@@ -668,44 +606,28 @@ int meson_aml_u3phy_init(struct aml_usb3_phy *phy)
 	if (phy->priv->ssc_set)
 		phy->priv->ssc_set(phy, true);
 
-pll_done:
 	meson_aml_u3phy_cali(phy);
-
 	meson_aml_u3phy_set_hw_on(phy, true);
 
-	/* Reordering hw_on after pll_hw_init may cause pll init lost. */
-	smp_mb();
-	if (phy->lane_muxed && READ_ONCE(phy->tc_plug_connected))
-		meson_aml_u3phy_typec_post_init(phy);
-	/* U3 PHY pipe clk is off in a9 when the lane is not muxed to the U3PHY, but this is
-	 * the default state after system power on, which means the dwc3 won't be able to run.
-	 * Workaround it by enabling 2nd pipe clk when typec plug is unplugged, and disable it
-	 * when it is plugged(real pipe clk is on).
-	 */
-	else if (phy->lane_muxed)
-		meson_aml_u3phy_secondary_pipe_clk_set(phy, true);
-
-	return ret;
+	return 0;
 
 cleanup:
+	meson_aml_u3phy_set_hw_on(phy, false);
 	if (phy->priv->set_power)
 		phy->priv->set_power(phy, false);
 	else
 		meson_aml_u3phy_set_power(phy, false);
-	meson_aml_u3phy_set_clk(phy, false);
-
-exit:
 	return ret;
 }
 
-int meson_aml_u3phy_exit(struct aml_usb3_phy *phy)
+static int meson_aml_u3phy_hw_exit(struct aml_usb3_phy *phy)
 {
 	if (!meson_aml_u3phy_is_hw_on(phy))
-		return -ENODEV;
+		return 0;
 
 #ifdef AML_U3P_DBG_DUMP
-	device_remove_file(dev, &dev_attr_dump);
-	device_remove_file(dev, &dev_attr_rtdump);
+	device_remove_file(phy->dev, &dev_attr_dump);
+	device_remove_file(phy->dev, &dev_attr_rtdump);
 
 	if (phy->dbg_dump_task) {
 		kthread_stop(phy->dbg_dump_task);
@@ -716,7 +638,6 @@ int meson_aml_u3phy_exit(struct aml_usb3_phy *phy)
 		phy->priv->set_power(phy, false);
 	else
 		meson_aml_u3phy_set_power(phy, false);
-	meson_aml_u3phy_set_clk(phy, false);
 	meson_aml_u3phy_set_hw_on(phy, false);
 
 	dev_dbg(phy->dev, "reset level final: 0x%x.\n",
@@ -725,39 +646,219 @@ int meson_aml_u3phy_exit(struct aml_usb3_phy *phy)
 	return 0;
 }
 
+/* USB3 PHY Type-C state machine, init & exit when state transitions are as expected.
+ * USB Controller driver calls this through generic phy apis, tcpm & typec altmode driver
+ * call this through typec mux apis.
+ * Caller holds typec_mutex. Hardware is started only while USB3 owns the lanes.
+ */
+static int meson_aml_u3phy_typec_update(struct aml_usb3_phy *phy)
+{
+	int ret;
+
+	lockdep_assert_held(&phy->typec_mutex);
+
+	if (!phy->typec_initialized)
+		return 0;
+
+	if (!meson_aml_u3phy_is_sw_on(phy) ||
+	    !phy->tc_plug_connected ||
+	    (phy->typec_pins_state != TYPEC_STATE_USB &&
+	     phy->typec_pins_state != TYPEC_DP_STATE_D)) {
+		ret = meson_aml_u3phy_secondary_pipe_clk_set(phy, true);
+		if (ret)
+			return ret;
+		return meson_aml_u3phy_hw_exit(phy);
+	}
+
+	/* Repeated USB/DP status notifications must not reset a running PHY. */
+	if (meson_aml_u3phy_is_hw_on(phy))
+		return 0;
+
+	ret = meson_aml_u3phy_secondary_pipe_clk_set(phy, true);
+	if (ret)
+		return ret;
+
+	ret = meson_aml_u3phy_hw_init(phy);
+	if (ret)
+		/* Keep USB2 usable on the fallback clock if the USB3 PLL fails. */
+		return ret == -ETIMEDOUT ? 0 : ret;
+
+	ret = meson_aml_u3phy_secondary_pipe_clk_set(phy, false);
+	if (ret)
+		meson_aml_u3phy_hw_exit(phy);
+	return ret;
+}
+
+static int meson_aml_u3phy_normal_init(struct aml_usb3_phy *phy)
+{
+	int ret;
+
+	if (!meson_aml_u3phy_is_sw_on(phy))
+		return meson_aml_u3phy_secondary_pipe_clk_set(phy, true);
+
+	if (meson_aml_u3phy_is_hw_on(phy))
+		return -EBUSY;
+
+	ret = meson_aml_u3phy_set_clk(phy, true);
+	if (ret)
+		return ret;
+
+	ret = meson_aml_u3phy_hw_init(phy);
+	if (ret)
+		meson_aml_u3phy_set_clk(phy, false);
+	return ret;
+}
+
+static int meson_aml_u3phy_normal_exit(struct aml_usb3_phy *phy)
+{
+	int ret;
+
+	if (!meson_aml_u3phy_is_sw_on(phy))
+		return meson_aml_u3phy_secondary_pipe_clk_set(phy, false);
+
+	if (!meson_aml_u3phy_is_hw_on(phy))
+		return -ENODEV;
+
+	ret = meson_aml_u3phy_hw_exit(phy);
+	if (ret)
+		return ret;
+
+	ret = meson_aml_u3phy_set_clk(phy, false);
+
+	return ret;
+}
+
+/* Type-C USB3 hardware initialization is driven by phy->typec_mux_nb.
+ * This callback supplies the fallback PIPE clock to the controller while
+ * hardware initialization waits for the mux notification.
+ */
+static int meson_aml_u3phy_typec_init(struct aml_usb3_phy *phy)
+{
+	int ret;
+
+	if (!meson_aml_u3phy_is_sw_on(phy))
+		return meson_aml_u3phy_secondary_pipe_clk_set(phy, true);
+
+	mutex_lock(&phy->typec_mutex);
+	if (phy->typec_initialized) {
+		ret = -EBUSY;
+		goto out;
+	}
+
+	/* The fallback PIPE clock is needed even when USB3 has no lanes. */
+	ret = meson_aml_u3phy_set_clk(phy, true);
+	if (ret)
+		goto out;
+
+	phy->typec_initialized = true;
+	ret = meson_aml_u3phy_typec_update(phy);
+	if (ret) {
+		phy->typec_initialized = false;
+		meson_aml_u3phy_set_clk(phy, false);
+	}
+out:
+	mutex_unlock(&phy->typec_mutex);
+	return ret;
+}
+
+static int meson_aml_u3phy_typec_exit(struct aml_usb3_phy *phy)
+{
+	int ret;
+
+	if (!meson_aml_u3phy_is_sw_on(phy))
+		return meson_aml_u3phy_secondary_pipe_clk_set(phy, false);
+
+	mutex_lock(&phy->typec_mutex);
+	if (!phy->typec_initialized) {
+		ret = -ENODEV;
+		goto out;
+	}
+
+	ret = meson_aml_u3phy_secondary_pipe_clk_set(phy, false);
+	if (ret)
+		goto out;
+
+	ret = meson_aml_u3phy_hw_exit(phy);
+	if (ret)
+		goto out;
+
+	ret = meson_aml_u3phy_set_clk(phy, false);
+	phy->typec_initialized = false;
+out:
+	mutex_unlock(&phy->typec_mutex);
+	return ret;
+}
+
+int meson_aml_u3phy_init(struct aml_usb3_phy *phy)
+{
+	if (phy->lane_muxed)
+		return meson_aml_u3phy_typec_init(phy);
+
+	return meson_aml_u3phy_normal_init(phy);
+}
+
+int meson_aml_u3phy_exit(struct aml_usb3_phy *phy)
+{
+	if (phy->lane_muxed)
+		return meson_aml_u3phy_typec_exit(phy);
+
+	return meson_aml_u3phy_normal_exit(phy);
+}
+
+/* For typec. Check the hw pll state. */
+int meson_aml_u3phy_validate(struct aml_usb3_phy *phy, enum meson_uphy_mode mode)
+{
+	int ret = 0;
+
+	if (!phy->lane_muxed || !meson_aml_u3phy_is_sw_on(phy))
+		return 0;
+
+	mutex_lock(&phy->typec_mutex);
+	if (!phy->typec_initialized) {
+		ret = -ENODEV;
+	}  else if ((phy->typec_pins_state != TYPEC_STATE_USB &&
+		    phy->typec_pins_state != TYPEC_DP_STATE_D) ||
+		   !meson_aml_u3phy_is_hw_on(phy) || phy->secondary_pipe_clk) {
+		/* Connected SAFE may precede TCPM's USB mux notification. */
+		ret = -EAGAIN;
+	}
+	mutex_unlock(&phy->typec_mutex);
+
+	return ret;
+}
+
 static int meson_aml_u3phy_typec_mux_notifier(struct notifier_block *nb,
-				  unsigned long action, void *data)
+					  unsigned long action, void *data)
 {
 	struct aml_usb3_phy *phy = container_of(nb, struct aml_usb3_phy, typec_mux_nb);
-	enum typec_orientation orient = 0;
+	int ret = 0;
 
-	dev_info(phy->dev, "notify from typec mux: action = %lu\n", action);
+	dev_dbg(phy->dev, "notify from typec mux: action = %lu\n", action);
+
+	mutex_lock(&phy->typec_mutex);
 	switch (action) {
 	case TYPEC_MESON_ORIENT:
-		orient = *(enum typec_orientation *)data;
-		phy->orient = orient;
-		if (orient == TYPEC_ORIENTATION_NONE) {
-			WRITE_ONCE(phy->tc_plug_connected, 0);
-			meson_aml_u3phy_secondary_pipe_clk_set(phy, true);
-		} else {
-			WRITE_ONCE(phy->tc_plug_connected, 1);
-			/* Pairing with smp_mb() in meson_aml_u3phy_init(). */
-			smp_mb();
-			/* connected & orient change & phy on => pll reinit. */
-			if (meson_aml_u3phy_is_hw_on(phy))
-				meson_aml_u3phy_typec_post_init(phy);
+		phy->orient = *(enum typec_orientation *)data;
+		phy->tc_plug_connected = phy->orient != TYPEC_ORIENTATION_NONE;
+		if (!phy->tc_plug_connected) {
+			phy->typec_pins_state = TYPEC_STATE_SAFE;
+			ret = meson_aml_u3phy_typec_update(phy);
 		}
-		dev_info(phy->dev, "tc_plug_connected = %d\n", phy->tc_plug_connected);
 		break;
 	case TYPEC_MESON_PIN_STATE:
+		phy->typec_pins_state = *(unsigned long *)data;
+		ret = meson_aml_u3phy_typec_update(phy);
 		break;
-	case TYPEC_MESON_DP_STATE_DATA:
+	/* Workaround for providing pipe clk between mux preparation and a successful mux update. */
+	case TYPEC_MESON_PIPE_CLK_HOLD:
+		ret = meson_aml_u3phy_secondary_pipe_clk_set(phy, true);
 		break;
 	default:
 		break;
 	}
+	mutex_unlock(&phy->typec_mutex);
 
-	return NOTIFY_OK;
+	return notifier_from_errno(ret);
 }
 
 static inline void meson_aml_u3phy_register_nb(struct aml_usb3_phy *phy)
@@ -863,6 +964,9 @@ int meson_aml_u3phy_parse(struct device *dev, struct meson_uphy_instance *instan
 		phy->off = of_property_read_bool(dev->of_node, "off");
 
 	phy->lane_muxed = of_property_read_bool(dev->of_node, "lane-muxed");
+
+	if (phy->lane_muxed)
+		mutex_init(&phy->typec_mutex);
 
 	pll_sw_cfg = of_property_read_bool(dev->of_node, "pll-sw-cfg");
 
@@ -1002,4 +1106,3 @@ int meson_aml_u3phy_parse(struct device *dev, struct meson_uphy_instance *instan
 
 	return 0;
 }
-

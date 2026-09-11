@@ -8,13 +8,13 @@
 #include <linux/export.h>
 #include <linux/notifier.h>
 #include <linux/module.h>
+#include <linux/mutex.h>
 #include <linux/of.h>
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
 #include <linux/usb/typec.h>
 #include <linux/usb/typec_dp.h>
-#include <linux/usb/typec_mux.h>
 #include <linux/usb/typec_mux.h>
 #include <linux/amlogic/typec_mux_meson.h>
 
@@ -25,6 +25,7 @@
 #define MESON_USB		0x1
 #define MESON_DP		0x2
 #define MESON_DP_USB		0x3
+/* USBCDP PLL control. */
 #define MESON_USBCDP_ALT_MUX_MASK		GENMASK(5, 0)
 #define MESON_USBCDP_ALT_POLARITY_NORMAL		0x20
 #define MESON_USBCDP_ALT_POLARITY_INVERTED		0x10
@@ -42,8 +43,8 @@ struct typec_mux_meson {
 	struct typec_switch_dev *sw;
 	struct typec_mux_dev *mux;
 	struct typec_mux_meson_state state;
-	/* Prevent excessive notify. */
-	unsigned long old_alt_mode;
+	/* Serialize orientation and mode changes, including notifications. */
+	struct mutex lock;
 };
 
 static BLOCKING_NOTIFIER_HEAD(typec_mux_meson_notifier_list);
@@ -100,48 +101,62 @@ static inline void typec_mux_meson_notify_dp_state_data(struct typec_mux_meson *
 			&cmux_meson->state.dp_state_data);
 }
 
+static int typec_mux_meson_notify_pipe_clk_hold(struct typec_mux_meson *cmux_meson)
+{
+	int ret;
+
+	dev_dbg(cmux_meson->dev, "%s %lu\n", __func__, cmux_meson->state.typec_pins_state);
+
+	ret = blocking_notifier_call_chain(&typec_mux_meson_notifier_list,
+					  TYPEC_MESON_PIPE_CLK_HOLD, NULL);
+	return notifier_to_errno(ret);
+}
+
 static int typec_meson_switch_set(struct typec_switch_dev *sw, enum typec_orientation orientation)
 {
 	struct typec_mux_meson *cmux_meson = typec_switch_get_drvdata(sw);
+	unsigned int val;
+	int ret;
 
 	dev_dbg(cmux_meson->dev, "%s %d\n", __func__, orientation);
 
 	switch (orientation) {
 	case TYPEC_ORIENTATION_NORMAL:
-		regmap_update_bits(cmux_meson->regmap, MESON_REG_MUX,
-				MESON_POLARITY_INVERTED, 0);
-		regmap_update_bits(cmux_meson->regmap, MESON_REG_MUX,
-				MESON_USBCDP_ALT_MUX_MASK, MESON_USBCDP_ALT_POLARITY_NORMAL);
+		val = MESON_USBCDP_ALT_POLARITY_NORMAL;
 		break;
 	case TYPEC_ORIENTATION_REVERSE:
-		regmap_update_bits(cmux_meson->regmap, MESON_REG_MUX,
-				MESON_POLARITY_INVERTED, MESON_POLARITY_INVERTED);
-		regmap_update_bits(cmux_meson->regmap, MESON_REG_MUX,
-				MESON_USBCDP_ALT_MUX_MASK, MESON_USBCDP_ALT_POLARITY_INVERTED);
+		val = MESON_POLARITY_INVERTED;
 		break;
 	case TYPEC_ORIENTATION_NONE:
-		fallthrough;
-	default:
-		regmap_update_bits(cmux_meson->regmap, MESON_REG_MUX,
-				MESON_POLARITY_INVERTED, 0);
-		regmap_update_bits(cmux_meson->regmap, MESON_REG_MUX,
-				MESON_USBCDP_ALT_MUX_MASK, 0);
+		val = 0;
 		break;
+	default:
+		return -EINVAL;
 	}
+
+	mutex_lock(&cmux_meson->lock);
+	ret = regmap_update_bits(cmux_meson->regmap, MESON_REG_MUX,
+				MESON_POLARITY_INVERTED, val);
+	if (ret)
+		goto out;
 
 	cmux_meson->state.orient = orientation;
 	typec_mux_meson_notify_orient(cmux_meson);
 
-	return 0;
+out:
+	mutex_unlock(&cmux_meson->lock);
+	return ret;
 }
 
 static int typec_meson_mux_set(struct typec_mux_dev *mux, struct typec_mux_state *state)
 {
 	struct typec_mux_meson *cmux_meson = typec_mux_get_drvdata(mux);
-	unsigned int val;
-	int ret;
+	unsigned int val, lanes;
+	unsigned int mask = MESON_UDP_SEL_MASK | MESON_USBCDP_ALT_MUX_MASK;
+	int ret = 0;
 
-	dev_dbg(cmux_meson->dev, "%s %lu\n", __func__, state->mode);
+	dev_dbg(cmux_meson->dev, "%s mode %lu data %d\n", __func__, state->mode,
+		state->data ? true : false);
 
 	if (state->mode >= TYPEC_STATE_MODAL && (!state->alt ||
 	    state->alt->svid != USB_TYPEC_DP_SID))
@@ -150,10 +165,8 @@ static int typec_meson_mux_set(struct typec_mux_dev *mux, struct typec_mux_state
 	switch (state->mode) {
 	case TYPEC_STATE_USB:
 		val = FIELD_PREP(MESON_UDP_SEL_MASK, MESON_USB);
-		cmux_meson->old_alt_mode = 0;
 		break;
 	case TYPEC_DP_STATE_C:
-		fallthrough;
 	case TYPEC_DP_STATE_E:
 		val = FIELD_PREP(MESON_UDP_SEL_MASK, MESON_DP);
 		break;
@@ -161,46 +174,50 @@ static int typec_meson_mux_set(struct typec_mux_dev *mux, struct typec_mux_state
 		val = FIELD_PREP(MESON_UDP_SEL_MASK, MESON_DP_USB);
 		break;
 	case TYPEC_STATE_SAFE:
-		cmux_meson->old_alt_mode = 0;
-		fallthrough;
 	default:
 		val = 0;
 		break;
 	}
 
-	if (val == FIELD_PREP(MESON_UDP_SEL_MASK, MESON_DP)) {
-		ret = regmap_update_bits(cmux_meson->regmap, MESON_REG_MUX,
-				MESON_USBCDP_ALT_MUX_MASK, MESON_USBCDP_ALT_POLARITY_DP4);
+	mutex_lock(&cmux_meson->lock);
+	if (val == FIELD_PREP(MESON_UDP_SEL_MASK, MESON_DP))
+		lanes = MESON_USBCDP_ALT_POLARITY_DP4;
+	else if (cmux_meson->state.orient == TYPEC_ORIENTATION_REVERSE)
+		lanes = MESON_USBCDP_ALT_POLARITY_INVERTED;
+	else if (cmux_meson->state.orient == TYPEC_ORIENTATION_NORMAL)
+		lanes = MESON_USBCDP_ALT_POLARITY_NORMAL;
+	else
+		lanes = 0;
+
+	val |= lanes;
+
+	/* DP negotiation also enters SAFE without an orientation change. */
+	if (cmux_meson->state.orient != TYPEC_ORIENTATION_NONE &&
+	    state->mode != TYPEC_STATE_USB && state->mode != TYPEC_DP_STATE_D &&
+	    (cmux_meson->state.typec_pins_state == TYPEC_STATE_USB ||
+	     cmux_meson->state.typec_pins_state == TYPEC_DP_STATE_D)) {
+		ret = typec_mux_meson_notify_pipe_clk_hold(cmux_meson);
 		if (ret)
-			goto err;
+			goto out;
 	}
 
-	ret = regmap_update_bits(cmux_meson->regmap, MESON_REG_MUX,
-				  MESON_UDP_SEL_MASK, val);
+	ret = regmap_update_bits(cmux_meson->regmap, MESON_REG_MUX, mask, val);
 	if (ret)
-		goto err;
+		goto out;
 
 	cmux_meson->state.typec_pins_state = state->mode;
+	typec_mux_meson_notify_pin_state(cmux_meson);
 
 	if (state->alt && state->alt->svid == USB_TYPEC_DP_SID) {
 		struct typec_displayport_data *dp_sdata = state->data;
 
-		if (state->mode >= TYPEC_DP_STATE_A &&
-			state->mode <= TYPEC_DP_STATE_F &&
-			cmux_meson->old_alt_mode != state->mode) {
-			cmux_meson->old_alt_mode = state->mode;
-			typec_mux_meson_notify_pin_state(cmux_meson);
-		}
-
 		if (dp_sdata) {
 			memcpy(&cmux_meson->state.dp_state_data, dp_sdata, sizeof(*dp_sdata));
-			/* DP_STATUS_IRQ_HPD DP_STATUS_HPD_STATE. */
 			typec_mux_meson_notify_dp_state_data(cmux_meson);
-			return 0;
 		}
 	}
-
-err:
+out:
+	mutex_unlock(&cmux_meson->lock);
 	return ret;
 }
 
@@ -246,7 +263,7 @@ static ssize_t mode_store(struct device *dev,
 {
 	struct typec_mux_meson *cmux_meson = dev_get_drvdata(dev);
 	unsigned long mode;
-	struct typec_mux_state state;
+	struct typec_mux_state state = { };
 	int ret;
 
 	if (kstrtoul(buf, 0, &mode) != 0)
@@ -282,6 +299,7 @@ static int typec_mux_meson_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	cmux_meson->dev = dev;
+	mutex_init(&cmux_meson->lock);
 
 	base = devm_platform_ioremap_resource(pdev, 0);
 	if (IS_ERR(base))

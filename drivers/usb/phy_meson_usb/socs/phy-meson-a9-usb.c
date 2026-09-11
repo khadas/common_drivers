@@ -505,13 +505,6 @@ static struct meson_aml_u3phy_priv meson_u3phy_a9_priv = {
 	.secondary_pipe_clk_set = meson_u3phy_a9_secondary_pipe_clk_set,
 };
 
-static int meson_u3phy_a9_set_mode(void *phy, enum meson_uphy_mode mode)
-{
-	struct aml_usb3_phy *mphy = (struct aml_usb3_phy *)phy;
-
-	return meson_u3phy_set_mode(mphy, mode);
-}
-
 static int meson_u3phy_a9_init(void *phy)
 {
 	return meson_aml_u3phy_init((struct aml_usb3_phy *)phy);
@@ -522,10 +515,16 @@ static int meson_u3phy_a9_exit(void *phy)
 	return meson_aml_u3phy_exit((struct aml_usb3_phy *)phy);
 }
 
+static int meson_u3phy_a9_validate(void *phy, enum meson_uphy_mode mode,
+				 struct meson_uphy_configure_opts *opts)
+{
+	return meson_aml_u3phy_validate(phy, mode);
+}
+
 static struct meson_uphy_ops meson_u3phy_a9_ops = {
 	.init = meson_u3phy_a9_init,
 	.exit = meson_u3phy_a9_exit,
-	.set_mode = meson_u3phy_a9_set_mode,
+	.validate = meson_u3phy_a9_validate,
 };
 
 static int meson_aml_u3phy_a9_parse(struct device *dev, struct meson_uphy_instance *instance)

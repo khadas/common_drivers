@@ -10,12 +10,14 @@
 #include <linux/interrupt.h>
 #include <linux/timer.h>
 #include <linux/cma.h>
+#include <linux/bitmap.h>
 #include <linux/slab.h>
 #include <linux/of.h>
 #include <linux/of_fdt.h>
 #include <linux/libfdt_env.h>
 #include <linux/of_reserved_mem.h>
 #include <linux/list.h>
+#include <linux/math64.h>
 #include <linux/platform_device.h>
 #include <linux/genalloc.h>
 #include <linux/dma-mapping.h>
@@ -29,12 +31,14 @@
 #include <linux/notifier.h>
 
 #include <linux/amlogic/media/codec_mm/codec_mm.h>
+#include <linux/amlogic/optee_vdec_mem.h>
 #include <linux/amlogic/media/codec_mm/codec_mm_scatter.h>
 #include <linux/amlogic/media/codec_mm/codec_mm_state.h>
 #include <linux/amlogic/media/codec_mm/configs.h>
 #include <linux/amlogic/media/codec_mm/codec_mm_prealloc.h>
 #include <linux/page-isolation.h>
 #include <asm/pgtable.h>
+#include <asm/tlbflush.h>
 #ifdef CONFIG_ARM64
 #include <asm/mte.h>
 #endif
@@ -156,6 +160,32 @@ static u32 secure_mem_align2n;
 
 /* the maximum size allowed to be reserved for a record */
 #define LOG_LINE_MAX		(CONSOLE_LOG_MAX - PREFIX_MAX)
+
+#if IS_ENABLED(CONFIG_AMLOGIC_OPTEE) && \
+	(IS_ENABLED(CONFIG_AMLOGIC_CMA) || \
+	 (IS_MODULE(CONFIG_AMLOGIC_MEDIA_MODULE) && \
+	  !IS_ENABLED(CONFIG_DEBUG_SPINLOCK)))
+#define VDEC_ES_CMA_BACKEND_EN
+#endif
+
+#ifdef VDEC_ES_CMA_BACKEND_EN
+static struct cma *vdec_es_cma_pool;
+static bool vdec_es_cma_backend_en;
+static bool vdec_es_cma_mmu_op_en;
+static u32 vdec_es_cma_buffer_used;
+static unsigned long vdec_es_cma_pages_alloced;
+static u32 es_cma_alloc_cnt;
+static u32 es_cma_free_cnt;
+static u64 es_cma_alloc_max_us;
+static u64 es_cma_alloc_total_us;
+static u64 es_cma_free_max_us;
+static u64 es_cma_free_total_us;
+static u64 es_cma_pagemap_load_us;
+static u64 es_cma_pagemap_restore_us;
+static u64 es_cma_pagemap_load_max_us;
+static u64 es_cma_pagemap_restore_max_us;
+static void codec_mm_vdec_es_cma_check(void);
+#endif
 
 static int dump_mem_infos(struct seq_file *m, char *buf);
 
@@ -2908,6 +2938,44 @@ static int dump_mem_infos(struct seq_file *m, char *buf)
 		pbuf += get_string_offset(&buf_len, &tsize, s);
 	}
 
+#ifdef VDEC_ES_CMA_BACKEND_EN
+	if (vdec_es_cma_pool) {
+		unsigned long es_used = vdec_es_cma_pages_alloced;
+
+		s = snprintf(pbuf, buf_size - tsize,
+				"\tVDEC_ES_CMA pool size:%lu MB,alloced:%lu MB,free:%lu MB\n",
+				(unsigned long)(cma_get_size(vdec_es_cma_pool) / SZ_1M),
+				(unsigned long)((es_used << PAGE_SHIFT) / SZ_1M),
+				(unsigned long)((cma_get_size(vdec_es_cma_pool) -
+				(es_used << PAGE_SHIFT)) / SZ_1M));
+		pbuf += get_string_offset(&buf_len, &tsize, s);
+		s = snprintf(pbuf, buf_size - tsize,
+				"\tVDEC_ES_CMA buffer used:%u\n",
+				vdec_es_cma_buffer_used);
+		pbuf += get_string_offset(&buf_len, &tsize, s);
+		s = snprintf(pbuf, buf_size - tsize,
+			"\tVDEC_ES_CMA alloc cnt:%u,total:%llu us,max:%llu us,avg:%llu us\n",
+			es_cma_alloc_cnt, es_cma_alloc_total_us,
+			es_cma_alloc_max_us,
+			es_cma_alloc_cnt ?
+			div_u64(es_cma_alloc_total_us, es_cma_alloc_cnt) : 0);
+		pbuf += get_string_offset(&buf_len, &tsize, s);
+		s = snprintf(pbuf, buf_size - tsize,
+			"\tVDEC_ES_CMA free cnt:%u,total:%llu us,max:%llu us,avg:%llu us\n",
+			es_cma_free_cnt, es_cma_free_total_us,
+			es_cma_free_max_us,
+			es_cma_free_cnt ?
+			div_u64(es_cma_free_total_us, es_cma_free_cnt) : 0);
+		pbuf += get_string_offset(&buf_len, &tsize, s);
+		s = snprintf(pbuf, buf_size - tsize,
+			"\tVDEC_ES_CMA pagemap load spend:%llu us,max:%llu us,restore spend:%llu us,max:%llu us\n",
+			es_cma_pagemap_load_us, es_cma_pagemap_load_max_us,
+			es_cma_pagemap_restore_us,
+			es_cma_pagemap_restore_max_us);
+		pbuf += get_string_offset(&buf_len, &tsize, s);
+	}
+#endif
+
 	spin_lock_irqsave(&mgt->lock, flags);
 	if (!list_empty(&mgt->mem_list)) {
 		list_for_each_entry(mem, &mgt->mem_list, list) {
@@ -4568,7 +4636,7 @@ int cma_mmu_op(struct page *page, int count, bool set)
 	pud_t *pud;
 	pmd_t *pmd;
 	pte_t *pte;
-	unsigned long addr, end;
+	unsigned long addr, end, start_addr;
 	struct mm_struct *mm;
 	struct cma *cma;
 
@@ -4601,6 +4669,7 @@ int cma_mmu_op(struct page *page, int count, bool set)
 	}
 
 	addr = (unsigned long)page_address(page);
+	start_addr = addr;
 	end  = addr + count * PAGE_SIZE;
 	mm = aml_init_mm;
 	for (; addr < end; addr += PAGE_SIZE) {
@@ -4617,7 +4686,7 @@ int cma_mmu_op(struct page *page, int count, bool set)
 			break;
 
 		pmd = pmd_offset(pud, addr);
-		if (pmd_none(*pmd))
+		if (pmd_none(*pmd) || pmd_bad(*pmd))
 			break;
 
 		pte = aml__pte_offset_map(pmd, addr, NULL);
@@ -4637,6 +4706,12 @@ int cma_mmu_op(struct page *page, int count, bool set)
 	#endif
 		page++;
 	}
+	/* stale TLB entries keep the cleared mappings alive on cpus
+	 * that accessed the range, invalidate them explicitly.
+	 */
+	if (count > 0)
+		flush_tlb_kernel_range(start_addr,
+				       start_addr + count * PAGE_SIZE);
 	codec_pr_dbg(CODEC_DBG_TRACE_ALLOC_FREE,
 		"[%s]%s pte %d pages\n", __func__,
 		set ? "set" : "clear", count);
@@ -4693,13 +4768,18 @@ static int tvp_setup_cma_full_pagemap(unsigned long pfn, unsigned long count)
 #endif
 }
 
-int __nocfi get_mte_sync_tags_hook_kprobe(void *data)
+/* protects the symbol fix + full pagemap setup, which run from
+ * both the AML_CODEC_MM kthread and the es cma check deferred work.
+ */
+static DEFINE_MUTEX(tvp_pagemap_lock);
+
+static int tvp_symbol_fix(void)
 {
-	static DEFINE_MUTEX(lock);
-	struct cma *cma = NULL;
-	struct page *page = NULL;
-	int ret = 0;
 #if defined(CONFIG_ARM64)
+	if (aml_init_mm && aml_mte_sync_tags && aml__pte_offset_map)
+		return 0;
+
+	mutex_lock(&tvp_pagemap_lock);
 	get_faked_init_mm();
 	aml_mte_sync_tags = (void (*)(pte_t pte, unsigned int nr_pages))
 		get_symbol_addr("mte_sync_tags");
@@ -4710,9 +4790,23 @@ int __nocfi get_mte_sync_tags_hook_kprobe(void *data)
 	if (!aml_init_mm || !aml_mte_sync_tags || !aml__pte_offset_map) {
 		pr_err("[%s]symbol fix failed, %px %px %px\n",
 			__func__, aml_init_mm, aml_mte_sync_tags, aml__pte_offset_map);
-		ret = -1;
-		goto out;
+		mutex_unlock(&tvp_pagemap_lock);
+		return -1;
 	}
+	mutex_unlock(&tvp_pagemap_lock);
+#endif
+	return 0;
+}
+
+int __nocfi get_mte_sync_tags_hook_kprobe(void *data)
+{
+	struct cma *cma = NULL;
+	struct page *page = NULL;
+	int ret = 0;
+#if defined(CONFIG_ARM64)
+	ret = tvp_symbol_fix();
+	if (ret)
+		goto out;
 #endif
 
 	cma = dev_get_cma_area(get_mem_mgt()->dev);
@@ -4729,10 +4823,9 @@ int __nocfi get_mte_sync_tags_hook_kprobe(void *data)
 		ret = -1;
 		goto out;
 	}
-	mutex_lock(&lock);
+	mutex_lock(&tvp_pagemap_lock);
 	tvp_setup_cma_full_pagemap(cma->base_pfn, cma->count);
-	/* spin_unlock_irqrestore(&cma->lock, flags); */
-	mutex_unlock(&lock);
+	mutex_unlock(&tvp_pagemap_lock);
 	cma_release(cma, page, cma->count);
 
 out:
@@ -4920,7 +5013,7 @@ static int codec_mm_probe(struct platform_device *pdev)
 	codec_mm_mgt_init(&pdev->dev);
 	codec_mm_scatter_mgt_init(&pdev->dev);
 	codec_mm_keeper_mgr_init();
-	codec_mm_dev_set_dma_mask(DMA_BIT_MASK(64));
+	codec_mm_dev_set_dma_mask(64);
 	amstream_test_init();
 	codec_mm_scatter_mgt_test();
 	REG_PATH_CONFIGS(CONFIG_PATH, codec_mm_configs);
@@ -4932,6 +5025,9 @@ static int codec_mm_probe(struct platform_device *pdev)
 	init_alloc_page_boost_task();
 	prepare_full_pagemap(pdev->dev.of_node);
 	init_prealloc_boost_task();
+#if defined(VDEC_ES_CMA_BACKEND_EN)
+	codec_mm_vdec_es_cma_check();
+#endif
 
 	return 0;
 }
@@ -4950,6 +5046,32 @@ int codec_mm_unregister_freeze_notifier(struct notifier_block *nb)
 	return blocking_notifier_chain_unregister(&codec_mm_freeze_chain, nb);
 }
 EXPORT_SYMBOL(codec_mm_unregister_freeze_notifier);
+
+#ifdef VDEC_ES_CMA_BACKEND_EN
+static int vdec_es_cma_setup_full_pagemap(unsigned long pfn,
+					  unsigned long count)
+{
+	int ret = 0;
+
+#if IS_MODULE(CONFIG_AMLOGIC_MEDIA_MODULE) && !IS_ENABLED(CONFIG_DEBUG_SPINLOCK)
+	if (codec_mm_get_property_from_dts("random_access") > 0) {
+		ret = tvp_symbol_fix() ? -EINVAL : 0;
+		if (ret)
+			return ret;
+		mutex_lock(&tvp_pagemap_lock);
+		vdec_es_cma_mmu_op_en = true;
+		ret = tvp_setup_cma_full_pagemap(pfn, count);
+		mutex_unlock(&tvp_pagemap_lock);
+		return ret;
+	}
+	vdec_es_cma_mmu_op_en = false;
+#else
+	setup_cma_full_pagemap(pfn, count);
+	vdec_es_cma_mmu_op_en = true;
+#endif
+	return ret;
+}
+#endif
 
 static int codec_mm_restore(struct device *dev)
 {
@@ -4973,6 +5095,29 @@ static int codec_mm_restore(struct device *dev)
 
 		pr_info("restore secure_mem_align2n is %d\n", secure_mem_align2n);
 	}
+
+#ifdef VDEC_ES_CMA_BACKEND_EN
+	/* TEE loses the region registration across suspend: rebuild the
+	 * full pagemap and re-register the vdec es cma pool.
+	 */
+	if (sec_vdec_size == 0 && vdec_es_cma_backend_en && vdec_es_cma_pool) {
+		phys_addr_t es_base = cma_get_base(vdec_es_cma_pool);
+		ulong es_size = cma_get_size(vdec_es_cma_pool);
+		u64 startus = codec_mm_get_current_us();
+
+		vdec_es_cma_setup_full_pagemap(es_base >> PAGE_SHIFT,
+					       es_size >> PAGE_SHIFT);
+		ret = tee_register_mem(TEE_MEM_TYPE_STREAM_INPUT,
+				       es_base, es_size);
+		es_cma_pagemap_restore_us =
+			codec_mm_get_current_us() - startus;
+		if (es_cma_pagemap_restore_us > es_cma_pagemap_restore_max_us)
+			es_cma_pagemap_restore_max_us = es_cma_pagemap_restore_us;
+		if (ret)
+			pr_err("restore vdec es cma %pa size %lu failed\n",
+			       &es_base, es_size);
+	}
+#endif
 
 	return ret;
 }
@@ -5008,6 +5153,180 @@ static struct platform_driver codec_mm_driver = {
 #endif
 		}
 };
+
+#ifdef VDEC_ES_CMA_BACKEND_EN
+#define VDEC_ES_CMA_NAME "linux,vdec_es_cma"
+
+static int codec_mm_vdec_es_cma_match(struct cma *cma, void *data)
+{
+	const char *name = cma_get_name(cma);
+
+	if (name && !strcmp(name, VDEC_ES_CMA_NAME)) {
+		vdec_es_cma_pool = cma;
+		vdec_es_cma_pages_alloced = 0;
+		return 1;
+	}
+
+	return 0;
+}
+
+int codec_mm_vdec_es_cma_alloc(u32 size, u64 *paddr, bool clear_pagemap)
+{
+	unsigned long count;
+	struct page *page;
+	phys_addr_t pa;
+	u64 startus, spendus;
+
+	if (!vdec_es_cma_pool || !paddr || !size)
+		return -EINVAL;
+
+	count = PAGE_ALIGN(size) >> PAGE_SHIFT;
+	if (!count)
+		count = 1;
+
+	ATRACE_ASYNC_BEGIN("vdec_es_cma_alloc", size);
+	startus = codec_mm_get_current_us();
+	page = cma_alloc(vdec_es_cma_pool, count, 0, GFP_KERNEL);
+	spendus = codec_mm_get_current_us() - startus;
+	if (!page) {
+		ATRACE_ASYNC_END("vdec_es_cma_alloc", size);
+		return -ENOMEM;
+	}
+
+	pa = page_to_phys(page);
+
+	if (clear_pagemap && vdec_es_cma_mmu_op_en &&
+	    cma_mmu_op(page, count, false)) {
+		cma_mmu_op(page, count, true);
+		cma_release(vdec_es_cma_pool, page, count);
+		pr_err("%s, clear pagemap failed, pa:%llx\n",
+		       __func__, (u64)pa);
+		ATRACE_ASYNC_END("vdec_es_cma_alloc", size);
+		return -EINVAL;
+	}
+
+	*paddr = pa;
+	vdec_es_cma_buffer_used++;
+	vdec_es_cma_pages_alloced += count;
+	es_cma_alloc_cnt++;
+	es_cma_alloc_total_us += spendus;
+	if (spendus > es_cma_alloc_max_us)
+		es_cma_alloc_max_us = spendus;
+	ATRACE_ASYNC_END("vdec_es_cma_alloc", size);
+	return 0;
+}
+
+int codec_mm_vdec_es_cma_free(u64 paddr, u32 size, bool restore_pagemap)
+{
+	unsigned long count;
+	phys_addr_t base, cma_size;
+	struct page *page;
+	int ret = -EINVAL;
+	u64 startus, spendus;
+
+	ATRACE_ASYNC_BEGIN("vdec_es_cma_free", size);
+	if (!vdec_es_cma_pool || !paddr || !size)
+		goto err;
+
+	if (!PAGE_ALIGNED(paddr) || !PAGE_ALIGNED(size))
+		goto err;
+
+	count = PAGE_ALIGN(size) >> PAGE_SHIFT;
+	if (!count)
+		goto err;
+
+	base = cma_get_base(vdec_es_cma_pool);
+	cma_size = cma_get_size(vdec_es_cma_pool);
+	if (paddr < base || paddr + PAGE_ALIGN(size) > base + cma_size)
+		goto err;
+
+	page = pfn_to_page(__phys_to_pfn(paddr));
+	if (restore_pagemap && vdec_es_cma_mmu_op_en)
+		cma_mmu_op(page, count, true);
+
+	codec_mm_inval_cache((dma_addr_t)paddr, count << PAGE_SHIFT);
+
+	startus = codec_mm_get_current_us();
+	if (cma_release(vdec_es_cma_pool, page, count)) {
+		spendus = codec_mm_get_current_us() - startus;
+		vdec_es_cma_buffer_used--;
+		vdec_es_cma_pages_alloced -= count;
+		es_cma_free_cnt++;
+		es_cma_free_total_us += spendus;
+		if (spendus > es_cma_free_max_us)
+			es_cma_free_max_us = spendus;
+		ATRACE_ASYNC_END("vdec_es_cma_free", size);
+		return 0;
+	}
+
+err:
+	ATRACE_ASYNC_END("vdec_es_cma_free", size);
+	pr_err("%s, paddr:%llx size:%u\n", __func__, paddr, size);
+	return ret;
+}
+
+static const struct optee_vdec_mem_ops codec_mm_vdec_mem_ops = {
+	.alloc = codec_mm_vdec_es_cma_alloc,
+	.free = codec_mm_vdec_es_cma_free,
+	.backend_supported = codec_mm_vdec_es_cma_backend_supported,
+};
+
+bool codec_mm_vdec_es_cma_backend_supported(void)
+{
+	return vdec_es_cma_backend_en;
+}
+
+static void codec_mm_vdec_es_cma_check(void)
+{
+	phys_addr_t base;
+	u64 startus = codec_mm_get_current_us();
+
+	if (sec_vdec_size > 0)
+		return;
+
+	vdec_es_cma_backend_en = false;
+
+	if (vdec_es_cma_pool)
+		return;
+
+	cma_for_each_area(codec_mm_vdec_es_cma_match, NULL);
+	if (!vdec_es_cma_pool)
+		return;
+
+	base = cma_get_base(vdec_es_cma_pool);
+	/* pagemap must be ready before ops registered, or
+	 * cma_mmu_op may operate on block-mapped pmd.
+	 */
+	if (vdec_es_cma_setup_full_pagemap(base >> PAGE_SHIFT,
+					   cma_get_size(vdec_es_cma_pool) >>
+					   PAGE_SHIFT))
+		goto err;
+
+	if (tee_register_mem(TEE_MEM_TYPE_STREAM_INPUT,
+			     base, cma_get_size(vdec_es_cma_pool)))
+		goto err;
+
+	if (optee_register_vdec_mem_ops(&codec_mm_vdec_mem_ops))
+		goto err;
+
+	vdec_es_cma_backend_en = true;
+	es_cma_pagemap_load_us = codec_mm_get_current_us() - startus;
+	if (es_cma_pagemap_load_us > es_cma_pagemap_load_max_us)
+		es_cma_pagemap_load_max_us = es_cma_pagemap_load_us;
+	pr_info("register vdec es cma %pa size %lu spend %llu us\n",
+		&base, cma_get_size(vdec_es_cma_pool), es_cma_pagemap_load_us);
+	return;
+
+err:
+	vdec_es_cma_pool = NULL;
+}
+
+#else
+bool codec_mm_vdec_es_cma_backend_supported(void)
+{
+	return false;
+}
+#endif
 
 int __init codec_mm_module_init(void)
 {
@@ -5077,10 +5396,8 @@ static int secure_vdec_reserved_init(struct reserved_mem *rmem,
 {
 	int ret = -1;
 
-	if (!rmem || rmem->size <= 0) {
-		pr_err("Invalid reserved secure vdec memory");
+	if (!rmem || rmem->size <= 0)
 		return 0;
-	}
 
 	ret = tee_register_mem(TEE_MEM_TYPE_STREAM_INPUT,
 				rmem->base,

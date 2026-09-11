@@ -10,7 +10,9 @@
 #include <linux/slab.h>
 #include <linux/atomic.h>
 #include <linux/workqueue.h>
+#include <linux/mm.h>
 #include <linux/amlogic/tee_drv.h>
+#include <linux/amlogic/optee_vdec_mem.h>
 #include "optee_private.h"
 #include "optee_rpc_cmd.h"
 
@@ -449,6 +451,103 @@ out:
 	mutex_unlock(&timer->mutex);
 }
 
+static const struct optee_vdec_mem_ops *vdec_mem_ops;
+
+int optee_register_vdec_mem_ops(const struct optee_vdec_mem_ops *ops)
+{
+	if (!ops || !ops->alloc || !ops->free)
+		return -EINVAL;
+	if (vdec_mem_ops)
+		return -EBUSY;
+
+	vdec_mem_ops = ops;
+	return 0;
+}
+EXPORT_SYMBOL_GPL(optee_register_vdec_mem_ops);
+
+static bool optee_vdec_mem_backend_supported(void)
+{
+	if (vdec_mem_ops && vdec_mem_ops->backend_supported)
+		return vdec_mem_ops->backend_supported();
+	return false;
+}
+
+static void handle_rpc_func_cmd_vdec_mem_alloc(struct tee_context *ctx,
+					       struct optee_msg_arg *arg)
+{
+	u64 paddr = 0;
+	u32 size;
+	u32 clear_pagemap;
+
+	if (arg->num_params != 2 ||
+	    arg->params[0].attr != OPTEE_MSG_ATTR_TYPE_VALUE_INPUT ||
+	    arg->params[1].attr != OPTEE_MSG_ATTR_TYPE_VALUE_OUTPUT) {
+		arg->ret = TEEC_ERROR_BAD_PARAMETERS;
+		return;
+	}
+
+	size = arg->params[0].u.value.a;
+	clear_pagemap = arg->params[0].u.value.b;
+
+	if (!size || !vdec_mem_ops) {
+		arg->ret = vdec_mem_ops ?
+			TEEC_ERROR_BAD_PARAMETERS : TEEC_ERROR_NOT_SUPPORTED;
+		return;
+	}
+
+	if (vdec_mem_ops->alloc(size, &paddr, clear_pagemap)) {
+		arg->ret = TEEC_ERROR_OUT_OF_MEMORY;
+		return;
+	}
+
+	arg->params[1].u.value.a = lower_32_bits(paddr);
+	arg->params[1].u.value.b = upper_32_bits(paddr);
+	arg->params[1].u.value.c = PAGE_ALIGN(size);
+	arg->ret = TEEC_SUCCESS;
+}
+
+static void handle_rpc_func_cmd_vdec_mem_free(struct tee_context *ctx,
+					      struct optee_msg_arg *arg)
+{
+	u64 paddr;
+	u32 size;
+	u32 restore_pagemap;
+
+	if (arg->num_params != 2 ||
+	    arg->params[0].attr != OPTEE_MSG_ATTR_TYPE_VALUE_INPUT ||
+	    arg->params[1].attr != OPTEE_MSG_ATTR_TYPE_VALUE_INPUT) {
+		arg->ret = TEEC_ERROR_BAD_PARAMETERS;
+		return;
+	}
+
+	paddr = ((u64)arg->params[0].u.value.b << 32) | arg->params[0].u.value.a;
+	size = arg->params[0].u.value.c;
+	restore_pagemap = arg->params[1].u.value.a;
+
+	if (!size || !vdec_mem_ops) {
+		arg->ret = vdec_mem_ops ?
+			TEEC_ERROR_BAD_PARAMETERS : TEEC_ERROR_NOT_SUPPORTED;
+		return;
+	}
+
+	if (vdec_mem_ops->free(paddr, size, restore_pagemap))
+		arg->ret = TEEC_ERROR_OUT_OF_MEMORY;
+	else
+		arg->ret = TEEC_SUCCESS;
+}
+
+static void handle_rpc_func_cmd_vdec_mem_check(struct optee_msg_arg *arg)
+{
+	if (arg->num_params != 1 ||
+	    arg->params[0].attr != OPTEE_MSG_ATTR_TYPE_VALUE_OUTPUT) {
+		arg->ret = TEEC_ERROR_BAD_PARAMETERS;
+		return;
+	}
+
+	arg->params[0].u.value.a = optee_vdec_mem_backend_supported();
+	arg->ret = TEEC_SUCCESS;
+}
+
 void optee_rpc_cmd(struct tee_context *ctx, struct optee *optee,
 		   struct optee_msg_arg *arg)
 {
@@ -470,6 +569,15 @@ void optee_rpc_cmd(struct tee_context *ctx, struct optee *optee,
 		break;
 	case OPTEE_RPC_CMD_TIMER_DESTROY:
 		handle_rpc_func_cmd_timer_destroy(ctx, arg);
+		break;
+	case OPTEE_RPC_CMD_VDEC_MEM_ALLOC:
+		handle_rpc_func_cmd_vdec_mem_alloc(ctx, arg);
+		break;
+	case OPTEE_RPC_CMD_VDEC_MEM_FREE:
+		handle_rpc_func_cmd_vdec_mem_free(ctx, arg);
+		break;
+	case OPTEE_RPC_CMD_VDEC_MEM_CHECK:
+		handle_rpc_func_cmd_vdec_mem_check(arg);
 		break;
 	default:
 		handle_rpc_supp_cmd(ctx, optee, arg);

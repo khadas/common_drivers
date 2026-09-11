@@ -1333,6 +1333,7 @@ ddk_module(
         "//common_drivers/drivers/tee:amlogic-tee",
         "//common_drivers/drivers/dvb:amlogic-dvb",
         "//common_drivers/drivers/aml_tee:tee",
+        "//common_drivers/drivers/aml_tee:optee",
         "//common_drivers/drivers/uvm:aml_uvm",
         "//common_drivers/drivers/mailbox:amlogic-mailbox",
         "//common_drivers/drivers/usb:typec-mux-meson",

@@ -93,6 +93,7 @@ struct dmabuf_manage_extend_buffer {
 };
 
 #define DMABUF_ALLOC_FROM_CMA   1
+#define DMABUF_ALLOC_FROM_VDEC_CMAPOOL 2
 
 struct dmabuf_manage_block {
 	__u32 paddr;

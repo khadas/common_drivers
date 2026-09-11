@@ -25,6 +25,7 @@
 #include <linux/notifier.h>
 #include <linux/reboot.h>
 #include <linux/amlogic/tee_drv.h>
+#include <linux/amlogic/optee_vdec_mem.h>
 #endif
 
 #if IS_BUILTIN(CONFIG_AMLOGIC_MEDIA_MODULE)
@@ -64,7 +65,6 @@ static u32 secure_scaling_factor_denominator = DEFAULT_SECURE_SCALING_FACTOR_DEN
 #define pr_dbg(fmt, args ...)  dprintk(6, fmt, ## args)
 #define pr_error(fmt, args ...) dprintk(1, fmt, ## args)
 #define pr_inf(fmt, args ...) dprintk(8, fmt, ## args)
-#define pr_enter() pr_inf("enter")
 
 #define UHD_SIZE_MB (12 * SZ_1M)
 #define ALLOC_ALIGN_SIZE (4096)
@@ -75,6 +75,7 @@ static u32 secure_scaling_factor_denominator = DEFAULT_SECURE_SCALING_FACTOR_DEN
 #define DEFAULT_SECURE_BUFFER_NUM_OF_CHANNEL      8
 
 #define TA_SECMEM_CMD_GET_NO_HEAD_SUPPORT         2
+
 #define TA_SECMEM_V2_CMD_INIT                     294
 #define TA_SECMEM_V2_CMD_MEM_CREATE               251
 #define TA_SECMEM_V2_CMD_MEM_FREE                 258
@@ -321,7 +322,6 @@ static int dmabuf_manage_attach(struct dma_buf *dbuf, struct dma_buf_attachment 
 	size_t block_size = 0;
 	int ret = 0;
 
-	pr_enter();
 	if (block->extend) {
 		phys = block->extend_paddr;
 		block_size = block->extend_size;
@@ -362,7 +362,6 @@ static void dmabuf_manage_detach(struct dma_buf *dbuf,
 	struct kdmabuf_attachment *attach = attachment->priv;
 	struct sg_table *sgt;
 
-	pr_enter();
 	if (!attach)
 		return;
 	sgt = &attach->sgt;
@@ -382,8 +381,6 @@ static struct sg_table *dmabuf_manage_map_dma_buf(struct dma_buf_attachment *att
 	struct sg_table *sgt;
 	size_t block_size = 0;
 	phys_addr_t phys = 0;
-
-	pr_enter();
 
 	if (!attachment)
 		return NULL;
@@ -438,7 +435,6 @@ static void dmabuf_manage_unmap_dma_buf(struct dma_buf_attachment *attachment,
 		struct sg_table *sgt,
 		enum dma_data_direction dma_dir)
 {
-	pr_enter();
 }
 
 static void dmabuf_manage_buf_release(struct dma_buf *dbuf)
@@ -446,14 +442,19 @@ static void dmabuf_manage_buf_release(struct dma_buf *dbuf)
 	struct dmabuf_manage_block *block = NULL;
 	struct secure_vdec_channel *channel = NULL;
 
-	pr_enter();
 	block = (struct dmabuf_manage_block *)dbuf->priv;
 	if (block && block->type == DMA_BUF_TYPE_DMABUF) {
 		if (block->extend) {
-			if (block->extend_flags & DMABUF_ALLOC_FROM_CMA)
+			if (block->extend_flags & DMABUF_ALLOC_FROM_VDEC_CMAPOOL)
+				codec_mm_vdec_es_cma_free(block->extend_paddr,
+					block->extend_size, false);
+			else if (block->extend_flags & DMABUF_ALLOC_FROM_CMA)
 				codec_mm_free_for_dma("dmabuf", block->extend_paddr);
 		} else {
-			if (block->flags & DMABUF_ALLOC_FROM_CMA)
+			if (block->flags & DMABUF_ALLOC_FROM_VDEC_CMAPOOL)
+				codec_mm_vdec_es_cma_free(block->paddr,
+							  block->size, false);
+			else if (block->flags & DMABUF_ALLOC_FROM_CMA)
 				codec_mm_free_for_dma("dmabuf", block->paddr);
 		}
 	} else if (block && block->priv &&
@@ -477,7 +478,6 @@ static int dmabuf_manage_mmap(struct dma_buf *dbuf, struct vm_area_struct *vma)
 	phys_addr_t paddr = 0;
 	unsigned long paddr_size = 0;
 
-	pr_enter();
 	block = (struct dmabuf_manage_block *)dbuf->priv;
 	if (block->extend) {
 		paddr = block->extend_paddr;
@@ -746,7 +746,6 @@ static long dmabuf_manage_export(unsigned long args, int extend)
 	int fd_flags = O_CLOEXEC;
 	struct secmem_extend_block extend_block;
 
-	pr_enter();
 	block = (struct dmabuf_manage_block *)
 		kzalloc(sizeof(*block), GFP_KERNEL);
 	if (!block)
@@ -796,7 +795,6 @@ static long dmabuf_manage_get_handle(unsigned long args)
 	struct dma_buf *dbuf;
 	struct dmabuf_manage_block *block;
 
-	pr_enter();
 	ret = copy_from_user((void *)&fd, (void __user *)args, sizeof(fd));
 	if (ret)
 		goto error_copy;
@@ -824,7 +822,6 @@ static long dmabuf_manage_get_phyaddr(unsigned long args)
 	struct dma_buf *dbuf;
 	struct dmabuf_manage_block *block;
 
-	pr_enter();
 	ret = copy_from_user((void *)&fd, (void __user *)args, sizeof(fd));
 	if (ret)
 		goto error_copy;
@@ -856,7 +853,6 @@ static long dmabuf_manage_import(unsigned long args)
 	dma_addr_t paddr;
 	struct dmabuf_manage_block *block;
 
-	pr_enter();
 	ret = copy_from_user((void *)&fd, (void __user *)args, sizeof(fd));
 	if (ret)
 		goto error_copy;
@@ -979,7 +975,6 @@ static long dmabuf_manage_export_dmabuf(unsigned long args)
 	int fd = -1;
 	int fd_flags = O_CLOEXEC;
 
-	pr_enter();
 	res = copy_from_user((void *)&info, (void __user *)args, sizeof(info));
 	if (res)
 		goto error_copy;
@@ -1049,7 +1044,6 @@ static long dmabuf_manage_extend_export_dmabuf(unsigned long args)
 	int fd = -1;
 	int fd_flags = O_CLOEXEC;
 
-	pr_enter();
 	res = copy_from_user((void *)&info, (void __user *)args, sizeof(info));
 	if (res)
 		goto error_copy;
@@ -1117,7 +1111,6 @@ static long dmabuf_manage_get_dmabufinfo(unsigned long args)
 	struct dma_buf *dbuf;
 	int fd = -1;
 
-	pr_enter();
 	memset(&info, 0, sizeof(struct dmabuf_manage_buffer));
 	if (copy_from_user((void *)&info, (void __user *)args, sizeof(info))) {
 		pr_error("copy_from_user failed\n");
@@ -1165,7 +1158,6 @@ static long dmabuf_manage_extend_get_dmabufinfo(unsigned long args)
 	struct dmabuf_manage_block *block;
 	struct dma_buf *dbuf;
 
-	pr_enter();
 	if (copy_from_user((void *)&info, (void __user *)args, sizeof(info))) {
 		pr_error("copy_from_user failed\n");
 		goto error;
@@ -1211,7 +1203,6 @@ static int dmabuf_manage_alloc_dmabuf(unsigned long args)
 	struct dma_buf *dbuf;
 	int alloc_page = 0;
 
-	pr_enter();
 	memset(&info, 0, sizeof(struct dmabuf_manage_buffer));
 	res = copy_from_user((void *)&info, (void __user *)args, sizeof(info));
 	if (res)
@@ -1224,6 +1215,32 @@ static int dmabuf_manage_alloc_dmabuf(unsigned long args)
 	if (!block)
 		goto error_copy;
 
+	if (info.type == DMA_BUF_TYPE_DMABUF && codec_mm_vdec_es_cma_backend_supported()) {
+		u64 ta_paddr = 0;
+
+		if (!codec_mm_vdec_es_cma_alloc(PAGE_ALIGN(info.size), &ta_paddr, false)) {
+			block->handle = info.handle;
+			block->type = info.type;
+			block->size = PAGE_ALIGN(info.size);
+			block->flags |= DMABUF_ALLOC_FROM_VDEC_CMAPOOL;
+			block->paddr = (u32)ta_paddr;
+
+			dbuf = get_dmabuf(block, fd_flags);
+			if (!dbuf) {
+				codec_mm_vdec_es_cma_free(ta_paddr, PAGE_ALIGN(info.size), false);
+				goto error_alloc_object;
+			}
+
+			res = dma_buf_fd(dbuf, fd_flags);
+			if (res < 0) {
+				codec_mm_vdec_es_cma_free(ta_paddr, PAGE_ALIGN(info.size), false);
+				dma_buf_put(dbuf);
+				return res;
+			}
+
+			return res;
+		}
+	}
 
 	alloc_page = info.size / PAGE_SIZE;
 	if (alloc_page == 0)
@@ -1267,7 +1284,6 @@ static int dmabuf_manage_extend_alloc_dmabuf(unsigned long args)
 	struct dma_buf *dbuf;
 	int alloc_page = 0;
 
-	pr_enter();
 	res = copy_from_user((void *)&info, (void __user *)args, sizeof(info));
 	if (res)
 		goto error_copy;
@@ -1280,6 +1296,34 @@ static int dmabuf_manage_extend_alloc_dmabuf(unsigned long args)
 		goto error_copy;
 
 	block->extend = 1;
+
+	if (info.type == DMA_BUF_TYPE_DMABUF && codec_mm_vdec_es_cma_backend_supported()) {
+		u64 ta_paddr = 0;
+
+		if (!codec_mm_vdec_es_cma_alloc(PAGE_ALIGN(info.size), &ta_paddr, false)) {
+			block->extend_handle = info.handle;
+			block->type = info.type;
+			block->extend_size = PAGE_ALIGN(info.size);
+			block->extend_flags |= DMABUF_ALLOC_FROM_VDEC_CMAPOOL;
+			block->extend_paddr = (u32)ta_paddr;
+
+			dbuf = get_dmabuf(block, fd_flags);
+			if (!dbuf) {
+				codec_mm_vdec_es_cma_free(ta_paddr, PAGE_ALIGN(info.size), false);
+				goto error_alloc_object;
+			}
+
+			res = dma_buf_fd(dbuf, fd_flags);
+			if (res < 0) {
+				codec_mm_vdec_es_cma_free(ta_paddr, PAGE_ALIGN(info.size), false);
+				dma_buf_put(dbuf);
+				return res;
+			}
+
+			return res;
+		}
+	}
+
 	alloc_page = info.size / PAGE_SIZE;
 	if (alloc_page == 0)
 		alloc_page = 1;
@@ -2189,7 +2233,6 @@ static long dmabuf_manage_register_channel(unsigned long args)
 	struct dma_buf *dbuf = NULL;
 
 	mutex_lock(&g_secure_pool_mutex);
-	pr_enter();
 
 	channel = (struct secure_vdec_channel *)
 		kzalloc(sizeof(*channel), GFP_KERNEL);
@@ -2245,7 +2288,6 @@ error_alloc_channel:
 static long dmabuf_manage_release_channel(u32 id_high, u32 id_low)
 {
 	struct secure_pool_info *pool = NULL;
-	pr_enter();
 
 	mutex_lock(&g_secure_pool_mutex);
 
@@ -2821,27 +2863,23 @@ int dmabuf_manage_get_secure_heap_version(void)
 
 static int dmabuf_manage_open(struct inode *inodep, struct file *filep)
 {
-	pr_enter();
 	return 0;
 }
 
 static ssize_t dmabuf_manage_read(struct file *filep, char *buffer,
 			   size_t len, loff_t *offset)
 {
-	pr_enter();
 	return 0;
 }
 
 static ssize_t dmabuf_manage_write(struct file *filep, const char *buffer,
 				size_t len, loff_t *offset)
 {
-	pr_enter();
 	return 0;
 }
 
 static int dmabuf_manage_release(struct inode *inodep, struct file *filep)
 {
-	pr_enter();
 	return 0;
 }
 

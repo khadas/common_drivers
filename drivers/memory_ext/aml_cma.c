@@ -9,6 +9,7 @@
 #include <linux/mm.h>
 #include <linux/kernel.h>
 #include <linux/rmap.h>
+#include <asm/tlbflush.h>
 #include <linux/kthread.h>
 #include <linux/sched/rt.h>
 #include <linux/completion.h>
@@ -604,9 +605,9 @@ int setup_cma_full_pagemap(unsigned long pfn, unsigned long count)
 	ret = remap_pfn_range(&vma, addr, pfn,
 			      size, vma.vm_page_prot);
 	if (ret < 0)
-		pr_info("%s, remap pte failed:%d, cma:%lx\n",
+		pr_err("%s, remap pte failed:%d, cma:%lx\n",
 			__func__, ret, pfn);
-	return 0;
+	return ret;
 #else
 	#error "NOT supported ARCH"
 #endif
@@ -620,7 +621,7 @@ int cma_mmu_op(struct page *page, int count, bool set)
 	pud_t *pud;
 	pmd_t *pmd;
 	pte_t *pte;
-	unsigned long addr, end;
+	unsigned long addr, end, start_addr;
 	struct mm_struct *mm;
 	struct cma *cma;
 
@@ -637,6 +638,7 @@ int cma_mmu_op(struct page *page, int count, bool set)
 	}
 
 	addr = (unsigned long)page_address(page);
+	start_addr = addr;
 	end  = addr + count * PAGE_SIZE;
 	mm = &init_mm;
 	for (; addr < end; addr += PAGE_SIZE) {
@@ -653,7 +655,7 @@ int cma_mmu_op(struct page *page, int count, bool set)
 			break;
 
 		pmd = pmd_offset(pud, addr);
-		if (pmd_none(*pmd))
+		if (pmd_none(*pmd) || pmd_bad(*pmd))
 			break;
 
 		pte = pte_offset_map(pmd, addr);
@@ -673,6 +675,12 @@ int cma_mmu_op(struct page *page, int count, bool set)
 	#endif
 		page++;
 	}
+	/* stale TLB entries keep the cleared mappings alive on cpus
+	 * that accessed the range, invalidate them explicitly.
+	 */
+	if (count > 0)
+		flush_tlb_kernel_range(start_addr,
+				       start_addr + count * PAGE_SIZE);
 	return 0;
 }
 

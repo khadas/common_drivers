@@ -122,4 +122,34 @@
 
 #define OPTEE_RPC_CMD_TIMER_DESTROY 103
 
+/*
+ * Desc: allocate secure vdec memory in normal world
+ *
+ * [in]     value[0].a      requested size
+ * [in]     value[0].b      clear pagemap flag (1: clear pagemap, 0: skip)
+ * [out]    value[1].a      physical address (lower 32 bits)
+ * [out]    value[1].b      physical address (upper 32 bits)
+ * [out]    value[1].c      allocated size
+ */
+#define OPTEE_RPC_CMD_VDEC_MEM_ALLOC                       105
+
+/*
+ * Desc: free secure vdec memory previously allocated with
+ *       OPTEE_RPC_CMD_VDEC_MEM_ALLOC
+ *
+ * [in]     value[0].a      physical address (lower 32 bits)
+ * [in]     value[0].b      physical address (upper 32 bits)
+ * [in]     value[0].c      size
+ * [in]     value[1].a      restore pagemap flag (1: restore pagemap, 0: skip)
+ */
+#define OPTEE_RPC_CMD_VDEC_MEM_FREE                        106
+
+/*
+ * Desc: query if normal world (Linux driver) supports secure vdec
+ *       memory alloc and free. RPC returns TEE_SUCCESS if supported.
+ *
+ * [out]    value[0].a      supported flag (1: supported, 0: not)
+ */
+#define OPTEE_RPC_CMD_VDEC_MEM_CHECK                       107
+
 #endif /*__OPTEE_RPC_CMD_H*/

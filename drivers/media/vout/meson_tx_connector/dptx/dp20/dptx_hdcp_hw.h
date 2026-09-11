@@ -9,6 +9,7 @@
 #include <linux/types.h>
 #include <linux/kernel.h>
 #include <linux/amlogic/media/vout/meson_tx_connector/hdmitx_common/hdmitx_common.h>
+#include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_hdcp.h>
 #include "dptx_hw.h"
 
 #define DPTX_HDCP2_RXFIFO_LEN 0x460 // TODO
@@ -242,7 +243,8 @@ void dptx_hdcptx2_src_auth_start(struct dptx_hw_common *hw_comm, u8 content_type
 void dptx_hdcptx2_auth_stop(struct dptx_hw_common *hw_comm);
 void dptx_hdcptx2_reauth_send(struct dptx_hw_common *hw_comm);
 void dptx_hdcptx2_csm_send(struct dptx_hw_common *hw_comm, struct hdcp_csm_t *csm_msg);
-bool dptx_hdcptx22_topo_ctrl(struct hdcptx_common *hdcptx_comm, int cmd, int topo_type);
+/* Return value only meaningful for GET_HDCP22_TOPO; SET path always returns false. */
+bool dptx_hdcptx22_topo_ctrl(struct dptx_hw_common *hw_comm, int cmd, int topo_type);
 bool dptx_hdcptx2_auth_status(struct dptx_hw_common *hw_comm);
 void dptx_hdcptx2_ds_rcv_id_read(struct dptx_hw_common *hw_comm, u8 *p_rcv_id);
 void dptx_hdcptx2_ds_rpt_rcvid_list_read(struct dptx_hw_common *hw_comm, u8 *p_rpt_rcv_id,

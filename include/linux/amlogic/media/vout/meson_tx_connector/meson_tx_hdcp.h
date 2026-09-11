@@ -43,6 +43,12 @@ enum hdcptx_start_type_t {
 	HDCP_START_AUTO,
 };
 
+enum hdcp22_topo_cmd_t {
+	NONE_HDCP22_TOPO,
+	GET_HDCP22_TOPO,
+	SET_HDCP22_TOPO,
+};
+
 struct hdcptx_common;
 
 struct hdcptx_api {

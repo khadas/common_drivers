@@ -5,6 +5,7 @@
 
 #ifndef __HDMI_HDCP_H__
 #define __HDMI_HDCP_H__
+#include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_hdcp.h>
 #include "hdmitx/tx21/hdmitx_hw_core.h"
 
 #define DDC_HDCP_DEVICE_ADDR 0x74
@@ -82,12 +83,6 @@ enum hdcp_stat_t {
 	HDCP_STAT_CSM,
 	HDCP_STAT_SUCCESS,
 	HDCP_STAT_FAILED,
-};
-
-enum hdcp22_topo_cmd_t {
-	NONE_HDCP22_TOPO,
-	GET_HDCP22_TOPO,
-	SET_HDCP22_TOPO,
 };
 
 /* 3. HDCP struct */

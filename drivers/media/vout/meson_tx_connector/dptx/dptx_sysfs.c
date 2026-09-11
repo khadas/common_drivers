@@ -1028,6 +1028,12 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 		en = val & 0xFF;
 		DPTX_INFO("tx vc_id %d output %s\n", en >> 0x4, en & 0xf ? "enable" : "disable");
 		dptx_hw_cntl(&tx_comm->hw_comm->hw_base, DP_TRANSMITTER_OUTPUT_EN, &en, NULL);
+	} else if (token && strncmp(token, "hdcp_result", 11) == 0) {
+		struct hdcptx_common *hdcptx_comm = &tx_comm->hdcptx_comm;
+
+		if (hdcptx_comm->hdcptx_api && hdcptx_comm->hdcptx_api->hdcptx_debug)
+			hdcptx_comm->hdcptx_api->hdcptx_debug(tx_comm->hdcptx_priv,
+				"hdcp_result");
 	} else if (token && strncmp(token, "hdcp_mode", 9) == 0) {
 		struct hdcptx_common *hdcptx_comm = &tx_comm->hdcptx_comm;
 

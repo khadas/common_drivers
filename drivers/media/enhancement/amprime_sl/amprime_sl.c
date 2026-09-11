@@ -830,7 +830,8 @@ static int parser_metadata_from_sei(struct sei_parser_s *p, bool hevc)
 	}
 
 	/* sl_hdr_extension_present_flag */
-	readU(p, 1);
+	m = readU(p, 1);
+	pr_sl(0x20, "sl_hdr_extension_present_flag:%d\n", m);
 
 	/* sl_hdr_payload_mode */
 	metadata->payload_mode = readU(p, 3);

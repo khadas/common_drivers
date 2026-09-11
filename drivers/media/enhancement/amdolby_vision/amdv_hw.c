@@ -5463,7 +5463,8 @@ void enable_amdv_v1(int enable)
 						vpu_module_clk_disable
 							(0, DV_TVCORE, 0);
 				}
-				if (p_funcs_tv) /* destroy ctx */
+				if (p_funcs_tv &&
+				    p_funcs_tv->tv_control_path) /* destroy ctx */
 					p_funcs_tv->tv_control_path
 						(FORMAT_INVALID, 0,
 						NULL, 0,
@@ -5492,7 +5493,8 @@ void enable_amdv_v1(int enable)
 					(VPP_AMDV_CTRL,
 					 0, 3, 1);/* core3 disable */
 				osd_bypass(0);
-				if (p_funcs_stb) /* destroy ctx */
+				if (p_funcs_stb &&
+				    p_funcs_stb->control_path) /* destroy ctx */
 					p_funcs_stb->control_path
 						(FORMAT_INVALID, 0,
 						 NULL, 0,
@@ -5619,7 +5621,8 @@ void enable_amdv_v1(int enable)
 					hdr_vd1_off(VPP_TOP0);
 					dv_mem_power_off(VPU_DOLBY0);
 				}
-				if (p_funcs_stb) {/* destroy ctx */
+				if (p_funcs_stb &&
+					p_funcs_stb->control_path) {/* destroy ctx */
 					p_funcs_stb->control_path
 						(FORMAT_INVALID, 0,
 						 NULL, 0,
@@ -5650,7 +5653,8 @@ void enable_amdv_v1(int enable)
 				/* enable osd effect and*/
 				/*	use default shadow mode */
 				osd_path_enable(1);
-				if (p_funcs_stb) /* destroy ctx */
+				if (p_funcs_stb &&
+				    p_funcs_stb->control_path) /* destroy ctx */
 					p_funcs_stb->control_path
 						(FORMAT_INVALID, 0,
 						 NULL, 0,
@@ -6594,7 +6598,8 @@ void enable_amdv_v2_stb(int enable)
 				hdr_vd1_off(VPP_TOP0);
 				dv_mem_power_off(VPU_DOLBY0);
 			}
-			if (p_funcs_stb) {/* destroy ctx */
+			if (p_funcs_stb &&
+				p_funcs_stb->multi_control_path) {/* destroy ctx */
 				p_funcs_stb->multi_control_path
 					(&invalid_m_dovi_setting);
 			}

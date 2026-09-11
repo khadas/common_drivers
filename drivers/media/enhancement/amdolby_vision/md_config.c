@@ -133,9 +133,9 @@ void packetize_md(unsigned char *p_md, int len, u32 *crc_val)
 
 	md_id = p_md[0];
 	num_pkts = get_pkt_num(len, &last_pkt_len);
-	if (num_pkts > PKT_NUM_MAX) {
-		pr_info("num_pkts overflow %d\n", num_pkts);
-		num_pkts = PKT_NUM_MAX;
+	if (num_pkts == 0 || num_pkts > PKT_NUM_MAX) {
+		pr_info("num_pkts invalid %d\n", num_pkts);
+		return;
 	}
 	tmp = num_pkts;
 	if (debug_dolby & 1)
@@ -160,7 +160,7 @@ void packetize_md(unsigned char *p_md, int len, u32 *crc_val)
 	crc_val[0] = crc;
 	num_pkts--;
 
-	while (num_pkts > 1) {
+	while (num_pkts > 1 && num_val < PKT_NUM_MAX) {
 		cur_pkt = &md_pkts[j++];
 		set_value(&cur_pkt->h_0, 0, MASK_NO_METADATA);
 		set_value(&cur_pkt->h_0, 0, MASK_CUR_VER_NUM);

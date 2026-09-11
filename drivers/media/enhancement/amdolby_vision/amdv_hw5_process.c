@@ -731,7 +731,8 @@ static bool prepare_parser(int reset_flag, struct video_inst_s *v_inst_info)
 	bool parser_ready = false;
 
 	if (!v_inst_info->metadata_parser) {
-		if (p_funcs_tv && p_funcs_tv->multi_mp_init) {
+		if (p_funcs_tv && p_funcs_tv->multi_mp_init &&
+		    p_funcs_tv->multi_mp_reset) {
 			v_inst_info->metadata_parser =
 			p_funcs_tv->multi_mp_init
 				(dolby_vision_flags
@@ -1088,18 +1089,18 @@ int parse_sei_and_meta_ext_hw5(struct vframe_s *vf,
 						pr_dv_dbg("type %d, size %d\n",
 							     sei_payload_type,
 							     sei_payload_size);
-					if (sei_payload_type ==
-					SEI_TYPE_MASTERING_DISP_COLOUR_VOLUME) {
-						len_2086_sei =
-							sei_payload_size;
-						memcpy(payload_2086_sei, p + 4,
-						       len_2086_sei);
-					} else if (sei_payload_type == SEI_ITU_T_T35 &&
-						sei_payload_size >= 8 && check_atsc_dvb(p)) {
-						len_2094_sei = sei_payload_size;
-						memcpy(payload_2094_sei, p + 4,
-						       len_2094_sei);
-					}
+				if (sei_payload_type ==
+				SEI_TYPE_MASTERING_DISP_COLOUR_VOLUME) {
+					len_2086_sei =
+						sei_payload_size;
+					memcpy(payload_2086_sei, p + 4,
+					       len_2086_sei);
+				} else if (sei_payload_type == SEI_ITU_T_T35 &&
+					sei_payload_size >= 8 && check_atsc_dvb(p)) {
+					len_2094_sei = sei_payload_size;
+					memcpy(payload_2094_sei, p + 4,
+					       len_2094_sei);
+				}
 					if (len_2086_sei > 0 &&
 					    len_2094_sei > 0)
 						break;
@@ -1398,7 +1399,7 @@ int amdv_parse_metadata_hw5_top1(struct vframe_s *vf)
 
 		/* meta */
 		if ((dolby_vision_flags & FLAG_RX_EMP_VSEM) &&
-			vf->emp.size > 0) {
+			vf->emp.size > 0 && vf->emp.addr) {
 			vsem_size = vf->emp.size * VSEM_PKT_SIZE;
 			memcpy(vsem_if_buf, vf->emp.addr, vsem_size);
 			if (vsem_if_buf[0] == 0x7f &&
@@ -2139,7 +2140,7 @@ int amdv_parse_metadata_hw5(struct vframe_s *vf,
 
 		/* meta */
 		if ((dolby_vision_flags & FLAG_RX_EMP_VSEM) &&
-			vf->emp.size > 0) {
+			vf->emp.size > 0 && vf->emp.addr) {
 			vsem_size = vf->emp.size * VSEM_PKT_SIZE;
 			memcpy(vsem_if_buf, vf->emp.addr, vsem_size);
 			if (vsem_if_buf[0] == 0x7f &&
@@ -2866,8 +2867,8 @@ int amdv_wait_metadata_hw5(struct vframe_s *vf)
 	static bool is_waiting;
 	static u32 last_hsize;
 	static u32 last_vsize;
-	u32 w;
-	u32 h;
+	u32 w = 0;
+	u32 h = 0;
 	bool size_changed = false;
 
 	if (load_fixed_setting && fix_data)
@@ -3158,15 +3159,20 @@ int amdv_hw5_control_path(struct vframe_s *vf, struct vd_proc_info_t *vd_proc_in
 	}
 	/*top2,no analyzer*/
 	tv_hw5_setting->analyzer = 0;
-	if ((dolby_vision_flags & FLAG_CERTIFICATION) &&
-		vf && vf->source_type == VFRAME_SOURCE_TYPE_HDMI &&
-		hdmi_frame_count == 0)
-		p_funcs_tv->tv_hw5_control_path(invalid_hw5_setting);
+	if (p_funcs_tv && p_funcs_tv->tv_hw5_control_path) {
+		if ((dolby_vision_flags & FLAG_CERTIFICATION) &&
+			vf && vf->source_type == VFRAME_SOURCE_TYPE_HDMI &&
+			hdmi_frame_count == 0)
+			p_funcs_tv->tv_hw5_control_path(invalid_hw5_setting);
 
-	if (debug_dolby & 0x400)
-		do_gettimeofday(&start);
+		if (debug_dolby & 0x400)
+			do_gettimeofday(&start);
 
-	flag = p_funcs_tv->tv_hw5_control_path(tv_hw5_setting);
+		flag = p_funcs_tv->tv_hw5_control_path(tv_hw5_setting);
+	} else {
+		pr_dv_error("p_funcs_tv or tv_hw5_control_path is null\n");
+		return -1;
+	}
 
 	if (apo_value.content_type != tv_hw5_setting->input_info->content_type ||
 		apo_value.white_point != tv_hw5_setting->input_info->white_point) {
@@ -3265,7 +3271,7 @@ void get_py_weight(struct prm_dolby_top *prm_dolby, bool update_from_controlpath
 					weight0[i] =
 						p_config->tdc.pr_config.pyramid_weights[i] >> 2;
 					weight1[i] = p_config->tdc.pr_config.pyramid_alpha[i];
-					tmp_weight[i] = (weight1[i] << 16) | weight0[i];
+					tmp_weight[i] = ((u64)weight1[i] << 16) | weight0[i];
 				}
 				pbuf = tmp_weight;
 			} else {/*default*/
@@ -4019,9 +4025,9 @@ int amdolby_vision_process_hw5(struct vframe_s *vf_top1,
 		((video_status == -1) && top2_info.core_on)) {
 			if (debug_dolby & 0x1)
 				pr_dv_dbg("update when video off\n");
-			amdv_parse_metadata
-				(NULL, VD1_PATH, 1, false, false);
-			amdv_set_toggle_flag(1);
+			if (!amdv_parse_metadata
+				(NULL, VD1_PATH, 1, false, false))
+				amdv_set_toggle_flag(1);
 		}
 		if (!vf && video_turn_off &&
 			!top2_info.core_on &&

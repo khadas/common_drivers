@@ -2770,6 +2770,11 @@ void dump_pyr_up(void)
 	data_addr = (u8 *)top_info.up_buf[0].pyup_vaddr;
 	data_size = top_info.up_buf[0].pyup_size;
 
+	if (!data_addr || !data_size) {
+		pr_d_log(1, "pyr_up buf is null or size 0\n");
+		return;
+	}
+
 	/*for 480x270*/
 	pr_d_log(1, "dump pyr_up line 0\n");
 	for (i = 0; i < 1440; i += 3) {/*480*3*/

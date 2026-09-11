@@ -280,7 +280,7 @@ u32 core1_disp_hsize;
 u32 core1_disp_vsize;
 static u32 vsync_count;
 
-#define FLAG_VSYNC_CNT 0
+#define FLAG_VSYNC_CNT 10U
 #define MAX_TRANSITION_DELAY 5
 #define MIN_TRANSITION_DELAY 2
 
@@ -1604,9 +1604,6 @@ u32 VSYNC_RD_TOP1_REG(u32 adr)
 #endif
 	else
 		return VSYNC_RD_DV_REG(adr);
-
-	pr_dv_error("error vpp_vsync_id %d\n", vpp_vsync_id);
-	return 0;
 }
 
 int VSYNC_WR_TOP1_REG(u32 adr, u32 val)
@@ -1728,6 +1725,9 @@ static unsigned int amdolby_vision_poll(struct file *file, poll_table *wait)
 {
 	struct amdolby_vision_dev_s *devp = file->private_data;
 	unsigned int mask = 0;
+
+	if (!devp)
+		return POLLERR;
 
 	poll_wait(file, &devp->dv_queue, wait);
 	mask = (POLLIN | POLLRDNORM);
@@ -2584,9 +2584,10 @@ int amdv_update_setting(bool update_top1, bool update_top2)
 				if (test_dv & DEBUG_FIXED_LUT) /*fixed lut*/
 					dma_data = top2_lut_buf;
 				size = TOP2_LUT_NUM * LUT_SIZE;
-				if (dma_data)
+				if (dma_data &&
+				    lut_dma_info[cur_dmabuf_id].dma_vaddr_top2)
 					memcpy(lut_dma_info[cur_dmabuf_id].dma_vaddr_top2,
-					dma_data, size);
+					       dma_data, size);
 			} else {
 				dma_data = tv_hw5_setting->top2_lut;
 				if (test_dv & DEBUG_FIXED_LUT) /*fixed lut*/
@@ -3543,7 +3544,7 @@ int amdv_create_inst(void)
 		for (i = 0; i < NUM_INST; i++) {
 			dv_inst[i].md_buf[0] = kmalloc(MD_BUF_SIZE, GFP_KERNEL);
 			if (dv_inst[i].md_buf[0])
-				memset(dv_inst[0].md_buf[0], 0, MD_BUF_SIZE);
+				memset(dv_inst[i].md_buf[0], 0, MD_BUF_SIZE);
 			else
 				goto fail_create;
 			dv_inst[i].comp_buf[0] = kmalloc(COMP_BUF_SIZE, GFP_KERNEL);
@@ -3553,7 +3554,7 @@ int amdv_create_inst(void)
 				goto fail_create;
 			dv_inst[i].md_buf[1] = kmalloc(MD_BUF_SIZE, GFP_KERNEL);
 			if (dv_inst[i].md_buf[1])
-				memset(dv_inst[0].md_buf[1], 0, MD_BUF_SIZE);
+				memset(dv_inst[i].md_buf[1], 0, MD_BUF_SIZE);
 			else
 				goto fail_create;
 			dv_inst[i].comp_buf[1] = kmalloc(COMP_BUF_SIZE, GFP_KERNEL);
@@ -3568,7 +3569,7 @@ int amdv_create_inst(void)
 
 			dv_inst[i].meta_buf = kmalloc(MD_BUF_SIZE, GFP_KERNEL);
 			if (dv_inst[i].meta_buf)
-				memset(dv_inst[0].meta_buf, 0, MD_BUF_SIZE);
+				memset(dv_inst[i].meta_buf, 0, MD_BUF_SIZE);
 			else
 				goto fail_create;
 		}
@@ -3713,12 +3714,14 @@ int dv_inst_map(int *inst)
 		dv_inst[new_map_id].mapped = true;
 		*inst = new_map_id;
 
-		if (!dv_inst[*inst].metadata_parser && p_funcs_stb)
+		if (!dv_inst[*inst].metadata_parser && p_funcs_stb &&
+		    p_funcs_stb->multi_mp_init)
 			dv_inst[*inst].metadata_parser =
 				p_funcs_stb->multi_mp_init(dolby_vision_flags
 								& FLAG_CHANGE_SEQ_HEAD
 								? 1 : 0);
-		if (dv_inst[*inst].metadata_parser && p_funcs_stb) {
+		if (dv_inst[*inst].metadata_parser && p_funcs_stb &&
+		    p_funcs_stb->multi_mp_reset) {
 			p_funcs_stb->multi_mp_reset(dv_inst[*inst].metadata_parser, 1);
 			pr_dv_dbg("reset mp\n");
 		}
@@ -3762,7 +3765,8 @@ void dv_inst_unmap(int inst)
 	if (dv_inst_valid(inst) && dv_inst[inst].mapped) {
 		dv_inst[inst].mapped = false;
 		last_unmap_id = inst;
-		if (dv_inst[inst].metadata_parser && p_funcs_stb) {
+		if (dv_inst[inst].metadata_parser && p_funcs_stb &&
+		    p_funcs_stb->multi_mp_release) {
 			p_funcs_stb->multi_mp_release
 				(&dv_inst[inst].metadata_parser);
 			dv_inst[inst].metadata_parser = NULL;
@@ -6503,14 +6507,16 @@ static bool prepare_parser(int reset_flag)
 	bool parser_ready = false;
 
 	if (!metadata_parser) {
-		if (p_funcs_tv && p_funcs_tv->metadata_parser_init) {
+		if (p_funcs_tv && p_funcs_tv->metadata_parser_init &&
+		    p_funcs_tv->metadata_parser_reset) {
 			metadata_parser =
 			p_funcs_tv->metadata_parser_init
 				(dolby_vision_flags
 				 & FLAG_CHANGE_SEQ_HEAD
 				 ? 1 : 0);
 			p_funcs_tv->metadata_parser_reset(reset_flag | 1);
-		} else if (p_funcs_stb && p_funcs_stb->metadata_parser_init) {
+		} else if (p_funcs_stb && p_funcs_stb->metadata_parser_init &&
+			   p_funcs_stb->metadata_parser_reset) {
 			metadata_parser =
 			p_funcs_stb->metadata_parser_init
 				(dolby_vision_flags
@@ -6623,7 +6629,7 @@ int parse_sei_and_meta_ext_v1(struct vframe_s *vf,
 			goto parse_err;
 		}
 	} else {
-		if (!p_funcs_stb) {
+		if (!p_funcs_stb || !p_funcs_stb->multi_mp_process) {
 			ret = 1;
 			goto parse_err;
 		}
@@ -7127,7 +7133,7 @@ int parse_sei_and_meta_ext_v2(struct vframe_s *vf,
 						dv_inst[dv_id].meta_buf[i + 15]);
 			}
 
-			if (!p_funcs_stb) {
+			if (!p_funcs_stb || !p_funcs_stb->multi_mp_process) {
 				ret = 1;
 				goto parse_err;
 			}
@@ -7301,6 +7307,10 @@ int parse_sei_and_meta_ext_v2(struct vframe_s *vf,
 			size = sizeof(struct dv_atsc);
 			if (size > MD_BUF_SIZE)
 				size = MD_BUF_SIZE;
+			if (!dv_inst[dv_id].meta_buf) {
+				ret = 1;
+				goto parse_err;
+			}
 			memcpy(dv_inst[dv_id].meta_buf, (unsigned char *)(&p_atsc_md), size);
 			if ((debug_dolby & 0x20) && dump_enable_f(dv_id)) {
 				pr_dv_dbg("[inst%d]metadata(%d):\n", dv_id + 1, size);
@@ -8963,7 +8973,7 @@ int amdv_parse_metadata_v1(struct vframe_s *vf,
 
 		/* meta */
 		if ((dolby_vision_flags & FLAG_RX_EMP_VSEM) &&
-			vf->emp.size > 0) {
+			vf->emp.addr && vf->emp.size > 0) {
 			vsem_size = vf->emp.size * VSEM_PKT_SIZE;
 			memcpy(vsem_if_buf, vf->emp.addr, vsem_size);
 			if (vsem_if_buf[0] == 0x7f &&
@@ -9612,9 +9622,9 @@ int amdv_parse_metadata_v1(struct vframe_s *vf,
 	/* if not DOVI, release metadata_parser */
 	if (vf && src_format != FORMAT_DOVI &&
 	    metadata_parser && !bypass_release) {
-		if (p_funcs_stb)
+		if (p_funcs_stb && p_funcs_stb->metadata_parser_release)
 			p_funcs_stb->metadata_parser_release();
-		if (p_funcs_tv)
+		if (p_funcs_tv && p_funcs_tv->metadata_parser_release)
 			p_funcs_tv->metadata_parser_release();
 		metadata_parser = NULL;
 		pr_dv_dbg("parser release\n");
@@ -9984,7 +9994,7 @@ int amdv_parse_metadata_v1(struct vframe_s *vf,
 					if (get_video_reverse() &&
 					(src_format == FORMAT_DOVI ||
 					src_format == FORMAT_DOVI_LL)) {
-						u32 coeff[3][3];
+						u64 coeff[3][3];
 						u64 *p =
 							&tv_dovi_setting->core1_reg_lut[9];
 
@@ -11201,7 +11211,7 @@ int amdv_parse_metadata_v2_stb(struct vframe_s *vf,
 
 		/* meta */
 		if ((dolby_vision_flags & FLAG_RX_EMP_VSEM) &&
-			vf->emp.size > 0) {
+			vf->emp.addr && vf->emp.size > 0) {
 			vsem_size = vf->emp.size * VSEM_PKT_SIZE;
 			memcpy(vsem_if_buf, vf->emp.addr, vsem_size);
 			if (vsem_if_buf[0] == 0x7f &&
@@ -11893,7 +11903,7 @@ int amdv_parse_metadata_v2_stb(struct vframe_s *vf,
 		else
 			new_m_dovi_setting.ll_rgb_desired = 0;
 
-		if (p_funcs_stb &&
+		if (p_funcs_stb && p_funcs_stb->multi_control_path &&
 			(new_m_dovi_setting.use_ll_flag != cur_use_ll_flag ||
 			new_m_dovi_setting.ll_rgb_desired != cur_ll_rgb_desired)) {
 			pr_dv_dbg
@@ -12128,7 +12138,7 @@ int amdv_control_path(struct vframe_s *vf, struct vframe_s *vf_2,
 					  inst_id_2);
 				last_inst_id_2 = inst_id_2;
 			}
-			if (p_funcs_stb &&
+			if (p_funcs_stb && p_funcs_stb->multi_control_path &&
 				(src_format != cur_src_format ||
 			    dst_format != cur_dst_format ||
 			    input_mode != cur_input_mode ||
@@ -12208,7 +12218,7 @@ int amdv_control_path(struct vframe_s *vf, struct vframe_s *vf_2,
 	if (new_m_dovi_setting.set_priority != pri_mode) {
 		pr_dv_dbg("pri_mode changed %d=>%d\n", new_m_dovi_setting.set_priority, pri_mode);
 		new_m_dovi_setting.set_priority = pri_mode;
-		if (p_funcs_stb)
+		if (p_funcs_stb && p_funcs_stb->multi_control_path)
 			p_funcs_stb->multi_control_path(&invalid_m_dovi_setting);
 	}
 
@@ -12226,7 +12236,8 @@ int amdv_control_path(struct vframe_s *vf, struct vframe_s *vf_2,
 				  last_valid_video_num, valid_video_num);
 			last_valid_video_num = valid_video_num;
 		}
-		if (p_funcs_stb && (video_num_change || pri_change))
+		if (p_funcs_stb && p_funcs_stb->multi_control_path &&
+		    (video_num_change || pri_change))
 			p_funcs_stb->multi_control_path(&invalid_m_dovi_setting);
 	} else {/*only choose primary video to dv*/
 		cur_valid_video_num = 1;
@@ -13450,21 +13461,21 @@ void handle_aoi(u32 hsize, u32 vsize)
 			tv_dovi_setting->core1_reg_lut[44] =
 			0x0000002e00000000;
 			tv_dovi_setting->core1_reg_lut[45] =
-			0x0000002f00000000 | ((v - 1) << 12) | (h - 1);
+			0x0000002f00000000 | ((u64)(v - 1) << 12) | (h - 1);
 		} else if (debug_disable_aoi > 1 && debug_disable_aoi < vsize) {/*debug mode*/
 			tv_dovi_setting->core1_reg_lut[44] =
-			0x0000002e00000000 | (debug_disable_aoi << 12);
+			0x0000002e00000000 | ((u64)debug_disable_aoi << 12);
 		}
 	} else if (update_aoi_info) {
 		tv_dovi_setting->core1_reg_lut[44] =
-		0x0000002e00000000 | (aoi_info[2][0] << 12) | aoi_info[2][1];
+		0x0000002e00000000 | ((u64)aoi_info[2][0] << 12) | aoi_info[2][1];
 		tv_dovi_setting->core1_reg_lut[45] =
-		0x0000002f00000000 | (aoi_info[2][2] << 12) | aoi_info[2][3];
+		0x0000002f00000000 | ((u64)aoi_info[2][2] << 12) | aoi_info[2][3];
 	} else if (disable_aoi) {
 		tv_dovi_setting->core1_reg_lut[44] =
 		0x0000002e00000000;
 		tv_dovi_setting->core1_reg_lut[45] =
-		0x0000002f00000000 | ((v - 1) << 12) | (h - 1);
+		0x0000002f00000000 | ((u64)(v - 1) << 12) | (h - 1);
 	} else {
 		/*if (top < 5)*/
 			/*tv_dovi_setting->core1_reg_lut[44] = 0x0000002e00000000;*/
@@ -14276,7 +14287,7 @@ int amdolby_vision_process_v1(struct vframe_s *vf,
 			    force_set) {
 				if (force_set)
 					reset_flag = true;
-				if (is_aml_stb_hdmimode())
+				if (is_aml_stb_hdmimode() && tv_dovi_setting)
 					tv_dv_core1_set
 					(tv_dovi_setting->core1_reg_lut,
 					 dma_paddr,
@@ -14872,19 +14883,24 @@ static int amdolby_vision_process_v2_stb
 			}
 			if (need_cp) {
 				pr_dv_dbg("vd1 off, reset cp\n");
-				if (p_funcs_stb)
+				if (p_funcs_stb && p_funcs_stb->multi_control_path)
 					p_funcs_stb->multi_control_path(&invalid_m_dovi_setting);
 				amdv_control_path
 					(vf, vf_2, display_size, display_size_2, vd_proc_info);
 			}
 		}
 	}
+	if (debug_dolby & 0x10000000)
+		pr_dv_dbg("+++++++++++++++FLAG_VSYNC_CNT = %d\n", FLAG_VSYNC_CNT);
 
 	if (dolby_vision_mode == AMDV_OUTPUT_MODE_BYPASS) {
 		if (vinfo && vinfo->vout_device &&
 			vinfo->dv_info.ieeeoui != 0x00d046 &&
 			vsync_count < FLAG_VSYNC_CNT) {
 			vsync_count++;
+			if (debug_dolby & 0x10000000)
+				pr_dv_dbg("FLAG_VSYNC_CNT = %d vsync_count = %d\n",
+					  FLAG_VSYNC_CNT, vsync_count);
 			update_amdv_core2_reg();
 			return 0;
 		}
@@ -16435,13 +16451,16 @@ int register_dv_functions(const struct dolby_vision_func_s *func)
 			/*initialize parser for two inst in advance to prevent some cases*/
 			/*where the decoder does not call the map and dv can also work normally.*/
 			/*Usually parser will be automatically created when play and map*/
-			for (i = 0; i < 2; i++) {
-				dv_inst[i].metadata_parser =
-				p_funcs_stb->multi_mp_init(dolby_vision_flags
-							   & FLAG_CHANGE_SEQ_HEAD
-							   ? 1 : 0);
-				p_funcs_stb->multi_mp_reset
-					(dv_inst[i].metadata_parser, 1);
+			if (p_funcs_stb->multi_mp_init &&
+			    p_funcs_stb->multi_mp_reset) {
+				for (i = 0; i < 2; i++) {
+					dv_inst[i].metadata_parser =
+					p_funcs_stb->multi_mp_init(dolby_vision_flags
+								   & FLAG_CHANGE_SEQ_HEAD
+								   ? 1 : 0);
+					p_funcs_stb->multi_mp_reset
+						(dv_inst[i].metadata_parser, 1);
+				}
 			}
 
 			for (i = 0; i < new_m_dovi_setting.num_input; i++) {
@@ -16478,6 +16497,12 @@ int register_dv_functions(const struct dolby_vision_func_s *func)
 					strncpy(ko_info, func->version_info, ko_info_len);
 					ko_info[ko_info_len] = '\0';
 				}
+			}
+			if (!func->multi_mp_init || !func->multi_mp_reset) {
+				pr_info("ko register error!\n");
+				vfree(ko_info);
+				ko_info = NULL;
+				return -ENOMEM;
 			}
 			p_funcs_tv = func;
 			tv_hw5_setting = vmalloc(sizeof(*tv_hw5_setting));
@@ -16673,7 +16698,8 @@ int unregister_dv_functions(void)
 
 		if (multi_dv_mode) {
 			for (i = 0; i < NUM_INST; i++) {
-				if (dv_inst[i].metadata_parser && p_funcs_stb) {
+				if (dv_inst[i].metadata_parser && p_funcs_stb &&
+				    p_funcs_stb->multi_mp_release) {
 					p_funcs_stb->multi_mp_release
 						(&dv_inst[i].metadata_parser);
 					dv_inst[i].metadata_parser = NULL;
@@ -16686,12 +16712,14 @@ int unregister_dv_functions(void)
 				new_m_dovi_setting.output_ctrl_data = NULL;
 			}
 		} else if (is_aml_hw5()) {
-			if (top1_v_info.metadata_parser && p_funcs_tv) {
+			if (top1_v_info.metadata_parser && p_funcs_tv &&
+			    p_funcs_tv->multi_mp_release) {
 				p_funcs_tv->multi_mp_release
 					(&top1_v_info.metadata_parser);
 				top1_v_info.metadata_parser = NULL;
 			}
-			if (top2_v_info.metadata_parser && p_funcs_tv) {
+			if (top2_v_info.metadata_parser && p_funcs_tv &&
+			    p_funcs_tv->multi_mp_release) {
 				p_funcs_tv->multi_mp_release
 					(&top2_v_info.metadata_parser);
 				top2_v_info.metadata_parser = NULL;
@@ -19138,11 +19166,12 @@ static ssize_t amdolby_vision_dv_mode_show(const struct class *cla,
 			const struct class_attribute *attr, char *buf)
 {
 	ssize_t len = 0;
+	int amdv_mode = get_amdv_mode();
 
 	len += sprintf(buf + len, "%s\n", amdolby_vision_mode_str);
-	if (is_amdv_enable() && (get_amdv_mode() <= AMDV_OUTPUT_MODE_BYPASS))
+	if (is_amdv_enable() && amdv_mode <= AMDV_OUTPUT_MODE_BYPASS)
 		len += sprintf(buf + len, "current dv_mode = %s\n",
-			       dv_mode_str[get_amdv_mode()]);
+			       dv_mode_str[amdv_mode]);
 	else
 		len += sprintf(buf + len, "current dv_mode = off\n");
 	return len;

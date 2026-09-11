@@ -1581,7 +1581,10 @@ void enable_amdv_hw5(int enable)
 				}
 				vpu_module_clk_disable(0, DV_TVCORE, 0);
 				enable_amdv_security(0);
-				if (p_funcs_tv) { /* destroy ctx */
+				if (p_funcs_tv &&
+				    p_funcs_tv->tv_hw5_control_path &&
+				    p_funcs_tv->tv_hw5_control_path_analyzer) {
+					/* destroy ctx */
 					p_funcs_tv->tv_hw5_control_path
 						(invalid_hw5_setting);
 					p_funcs_tv->tv_hw5_control_path_analyzer

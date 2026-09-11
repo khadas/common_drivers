@@ -1757,7 +1757,7 @@ static void get_picture_mode_info(char *cfg_buf)
 			break;
 		if ((strncmp(ptr_line, "PictureModeName",
 			strlen("PictureModeName")) == 0)) {
-			ret = sscanf(ptr_line, "PictureModeName = %s", name);
+			ret = sscanf(ptr_line, "PictureModeName = %31s", name);
 			if (ret == 1) {
 				cfg_info[picmode_count].id =
 					picmode_count;
@@ -1953,7 +1953,7 @@ static int load_bin_by_name(char *fw_name)
 		return -ENOENT;
 	}
 
-	if (fw->size <= 0) {
+	if (fw->size <= 0 || !fw->data) {
 		pr_dv_dbg("size error, wrong firmware or no enough mem.\n");
 		ret = -ENOMEM;
 		goto release;
@@ -2030,7 +2030,7 @@ static int load_cfg_by_name(char *fw_name)
 		return -ENOENT;
 	}
 
-	if (fw->size <= 0) {
+	if (fw->size <= 0 || !fw->data) {
 		pr_dv_dbg("size error, wrong firmware or no enough mem.\n");
 		ret = -ENOMEM;
 		goto release;
@@ -2093,7 +2093,7 @@ int load_user_cfg_by_name(char *fw_name)
 		return -ENOENT;
 	}
 
-	if (fw->size <= 0) {
+	if (fw->size <= 0 || !fw->data) {
 		pr_dv_dbg("size error, wrong firmware or no enough mem.\n");
 		ret = -ENOMEM;
 		goto release;
@@ -3899,8 +3899,8 @@ int load_reg_and_lut_file(char *fw_name, void **dst_buf)
 		return -ENOENT;
 	}
 
-	if (fw->size <= 0) {
-		pr_d_log(1, "size error, wrong firmware or no enough mem.\n");
+	if (fw->size <= 0 || !fw->data) {
+		pr_dv_dbg("size error, wrong firmware or no enough mem.\n");
 		ret = -ENOMEM;
 		goto release;
 	}

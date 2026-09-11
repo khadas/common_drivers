@@ -19,6 +19,9 @@
 #include <linux/interrupt.h>
 #include <linux/ioport.h>
 #include <linux/io.h>
+#if IS_ENABLED(CONFIG_AMLOGIC_COMMON_USB)
+#include <linux/iopoll.h>
+#endif
 #include <linux/list.h>
 #include <linux/delay.h>
 #include <linux/dma-mapping.h>
@@ -262,6 +265,31 @@ static void __dwc3_set_mode(struct work_struct *work)
 		break;
 	}
 
+#if IS_ENABLED(CONFIG_AMLOGIC_COMMON_USB)
+	/* TCPM queues this work before the mux notification initializes USB3.
+	 * The secondary pipe clk must be switched to real usb3 phy pipe clk
+	 * before dwc3 re-init. Also the usb3 phy pll won't lock if not waiting.
+	 */
+	if (device_property_read_bool(dwc->dev, "typec-usb-controller")) {
+		for (i = 0; i < dwc->num_usb3_ports; i++) {
+			int status;
+
+			if (!dwc->usb3_generic_phy[i])
+				continue;
+
+			ret = read_poll_timeout(phy_validate, status, status != -EAGAIN,
+						1000, 100000, false,
+						dwc->usb3_generic_phy[i], PHY_MODE_USB_OTG,
+						0, NULL);
+			if (!ret)
+				ret = status;
+			/* Don't return. Preserve USB2. */
+			if (ret)
+				dev_warn(dwc->dev, "wait USB3 PHY %d failed: %d\n",
+					 i, ret);
+		}
+	}
+#endif
 	/*
 	 * When current_dr_role is not set, there's no role switching.
 	 * Only perform GCTL.CoreSoftReset when there's DRD role switching.

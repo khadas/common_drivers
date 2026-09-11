@@ -13071,6 +13071,9 @@ void get_gamut_mapping_wrapper(void)
 	unsigned int oetf_data;
 	unsigned int rp_ctr;
 
+	if (chip_type_id != chip_t6x)
+		return;
+
 	eotf_addr = GAMUT_EOTF_LUT_ADDR_PORT;
 	eotf_data = GAMUT_EOTF_LUT_DATA_PORT;
 	oetf_addr = GAMUT_OETF_LUT_ADDR_PORT;

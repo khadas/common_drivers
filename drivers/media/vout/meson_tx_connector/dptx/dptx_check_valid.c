@@ -188,8 +188,9 @@ static bool dptx_validate_fmt_para(struct meson_tx_dev *tx_base,
 
 	timing = &sw_para->timing;
 
-	if (tx_base->pxp_mode) {
-		DPTX_INFO("[%s]: treat mode valid in PXP\n", __func__);
+	if (tx_base->pxp_mode || tx_base->fallback_mode) {
+		DPTX_INFO("[%s]: bypass mode validation (pxp = %d fallback = %d)\n",
+				__func__, tx_base->pxp_mode, tx_base->fallback_mode);
 		return true;
 	}
 

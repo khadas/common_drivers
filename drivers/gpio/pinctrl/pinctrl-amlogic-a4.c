@@ -317,6 +317,9 @@ static const char *aml_pmx_get_fname(struct pinctrl_dev *pctldev,
 {
 	struct aml_pinctrl *info = pinctrl_dev_get_drvdata(pctldev);
 
+	if (!info->functions)
+		return NULL;
+
 	return info->functions[selector].name;
 }
 
@@ -326,6 +329,9 @@ static int aml_pmx_get_groups(struct pinctrl_dev *pctldev,
 			      unsigned * const ngrps)
 {
 	struct aml_pinctrl *info = pinctrl_dev_get_drvdata(pctldev);
+
+	if (!info->functions)
+		return -EINVAL;
 
 	*grps = info->functions[selector].groups;
 	*ngrps = info->functions[selector].ngroups;
@@ -337,12 +343,20 @@ static int aml_pmx_set_mux(struct pinctrl_dev *pctldev, unsigned int fselector,
 			   unsigned int group_id)
 {
 	struct aml_pinctrl *info = pinctrl_dev_get_drvdata(pctldev);
-	struct aml_pctl_group *group = &info->groups[group_id];
+	struct aml_pctl_group *group;
 	struct pinctrl_gpio_range *range;
 	int i;
 
+	if (!info->groups)
+		return -EINVAL;
+
+	group = &info->groups[group_id];
+
 	for (i = 0; i < group->npins; i++) {
-		range =  pinctrl_find_gpio_range_from_pin_n(pctldev, group->pins[i]);
+		range = pinctrl_find_gpio_range_from_pin_n(pctldev, group->pins[i]);
+		if (!range)
+			continue;
+
 		aml_pctl_set_function(info, range, group->pins[i], group->func[i]);
 	}
 
@@ -384,11 +398,19 @@ static int aml_calc_reg_and_bit(struct pinctrl_gpio_range *range,
 
 static int aml_pinconf_get_pull(struct aml_pinctrl *info, unsigned int pin)
 {
-	struct pinctrl_gpio_range *range =
-			 pinctrl_find_gpio_range_from_pin_n(info->pctl, pin);
-	struct aml_gpio_bank *bank = gpio_chip_to_bank(range->gc);
-	unsigned int reg, bit, val;
+	struct pinctrl_gpio_range *range;
+	struct aml_gpio_bank *bank;
+	unsigned int reg, bit, val = 0;
 	int ret, conf;
+
+	if (!info->pctl)
+		return -EINVAL;
+
+	range = pinctrl_find_gpio_range_from_pin_n(info->pctl, pin);
+	if (!range)
+		return -EINVAL;
+
+	bank = gpio_chip_to_bank(range->gc);
 
 	aml_calc_reg_and_bit(range, pin, AML_REG_PULLEN, &reg, &bit);
 
@@ -418,12 +440,20 @@ static int aml_pinconf_get_drive_strength(struct aml_pinctrl *info,
 					  unsigned int pin,
 					  u16 *drive_strength_ua)
 {
-	struct pinctrl_gpio_range *range =
-			 pinctrl_find_gpio_range_from_pin_n(info->pctl, pin);
-	struct aml_gpio_bank *bank = gpio_chip_to_bank(range->gc);
+	struct pinctrl_gpio_range *range;
+	struct aml_gpio_bank *bank;
 	unsigned int reg, bit;
-	unsigned int val;
+	unsigned int val = 0;
 	int ret;
+
+	if (!info->pctl)
+		return -EINVAL;
+
+	range = pinctrl_find_gpio_range_from_pin_n(info->pctl, pin);
+	if (!range)
+		return -EINVAL;
+
+	bank = gpio_chip_to_bank(range->gc);
 
 	if (!bank->reg_ds)
 		return -EOPNOTSUPP;
@@ -446,8 +476,6 @@ static int aml_pinconf_get_drive_strength(struct aml_pinctrl *info,
 	case PINCONF_DRV_4000UA:
 		*drive_strength_ua = 4000;
 		break;
-	default:
-		return -EINVAL;
 	}
 
 	return 0;
@@ -457,11 +485,19 @@ static int aml_pinconf_get_gpio_bit(struct aml_pinctrl *info,
 				    unsigned int pin,
 				    unsigned int reg_type)
 {
-	struct pinctrl_gpio_range *range =
-			 pinctrl_find_gpio_range_from_pin_n(info->pctl, pin);
-	struct aml_gpio_bank *bank = gpio_chip_to_bank(range->gc);
-	unsigned int reg, bit, val;
+	struct pinctrl_gpio_range *range;
+	struct aml_gpio_bank *bank;
+	unsigned int reg, bit, val = 0;
 	int ret;
+
+	if (!info->pctl)
+		return -EINVAL;
+
+	range = pinctrl_find_gpio_range_from_pin_n(info->pctl, pin);
+	if (!range)
+		return -EINVAL;
+
+	bank = gpio_chip_to_bank(range->gc);
 
 	aml_calc_reg_and_bit(range, pin, reg_type, &reg, &bit);
 	ret = regmap_read(bank->reg_gpio, reg, &val);
@@ -541,10 +577,18 @@ static int aml_pinconf_get(struct pinctrl_dev *pcdev, unsigned int pin,
 static int aml_pinconf_disable_bias(struct aml_pinctrl *info,
 				    unsigned int pin)
 {
-	struct pinctrl_gpio_range *range =
-			 pinctrl_find_gpio_range_from_pin_n(info->pctl, pin);
-	struct aml_gpio_bank *bank = gpio_chip_to_bank(range->gc);
+	struct pinctrl_gpio_range *range;
+	struct aml_gpio_bank *bank;
 	unsigned int reg, bit = 0;
+
+	if (!info->pctl)
+		return -EINVAL;
+
+	range = pinctrl_find_gpio_range_from_pin_n(info->pctl, pin);
+	if (!range)
+		return -EINVAL;
+
+	bank = gpio_chip_to_bank(range->gc);
 
 	aml_calc_reg_and_bit(range, pin, AML_REG_PULLEN, &reg, &bit);
 
@@ -554,11 +598,19 @@ static int aml_pinconf_disable_bias(struct aml_pinctrl *info,
 static int aml_pinconf_enable_bias(struct aml_pinctrl *info, unsigned int pin,
 				   bool pull_up)
 {
-	struct pinctrl_gpio_range *range =
-			 pinctrl_find_gpio_range_from_pin_n(info->pctl, pin);
-	struct aml_gpio_bank *bank = gpio_chip_to_bank(range->gc);
+	struct pinctrl_gpio_range *range;
+	struct aml_gpio_bank *bank;
 	unsigned int reg, bit, val = 0;
 	int ret;
+
+	if (!info->pctl)
+		return -EINVAL;
+
+	range = pinctrl_find_gpio_range_from_pin_n(info->pctl, pin);
+	if (!range)
+		return -EINVAL;
+
+	bank = gpio_chip_to_bank(range->gc);
 
 	aml_calc_reg_and_bit(range, pin, AML_REG_PULL, &reg, &bit);
 	if (pull_up)
@@ -576,10 +628,18 @@ static int aml_pinconf_set_drive_strength(struct aml_pinctrl *info,
 					  unsigned int pin,
 					  u16 drive_strength_ua)
 {
-	struct pinctrl_gpio_range *range =
-			 pinctrl_find_gpio_range_from_pin_n(info->pctl, pin);
-	struct aml_gpio_bank *bank = gpio_chip_to_bank(range->gc);
+	struct pinctrl_gpio_range *range;
+	struct aml_gpio_bank *bank;
 	unsigned int reg, bit, ds_val;
+
+	if (!info->pctl)
+		return -EINVAL;
+
+	range = pinctrl_find_gpio_range_from_pin_n(info->pctl, pin);
+	if (!range)
+		return -EINVAL;
+
+	bank = gpio_chip_to_bank(range->gc);
 
 	if (!bank->reg_ds) {
 		dev_err(info->dev, "drive-strength not supported\n");
@@ -611,10 +671,18 @@ static int aml_pinconf_set_gpio_bit(struct aml_pinctrl *info,
 				    unsigned int reg_type,
 				    bool arg)
 {
-	struct pinctrl_gpio_range *range =
-			 pinctrl_find_gpio_range_from_pin_n(info->pctl, pin);
-	struct aml_gpio_bank *bank = gpio_chip_to_bank(range->gc);
+	struct pinctrl_gpio_range *range;
+	struct aml_gpio_bank *bank;
 	unsigned int reg, bit;
+
+	if (!info->pctl)
+		return -EINVAL;
+
+	range = pinctrl_find_gpio_range_from_pin_n(info->pctl, pin);
+	if (!range)
+		return -EINVAL;
+
+	bank = gpio_chip_to_bank(range->gc);
 
 	aml_calc_reg_and_bit(range, pin, reg_type, &reg, &bit);
 	return regmap_update_bits(bank->reg_gpio, reg, BIT(bit),
@@ -708,6 +776,9 @@ static int aml_pinconf_group_set(struct pinctrl_dev *pcdev,
 	struct aml_pinctrl *info = pinctrl_dev_get_drvdata(pcdev);
 	int i;
 
+	if (!info->groups)
+		return -EINVAL;
+
 	for (i = 0; i < info->groups[num_group].npins; i++) {
 		aml_pinconf_set(pcdev, info->groups[num_group].pins[i], configs,
 				num_configs);
@@ -742,6 +813,9 @@ static const char *aml_get_group_name(struct pinctrl_dev *pctldev,
 {
 	struct aml_pinctrl *info = pinctrl_dev_get_drvdata(pctldev);
 
+	if (!info->groups)
+		return NULL;
+
 	return info->groups[selector].name;
 }
 
@@ -751,7 +825,7 @@ static int aml_get_group_pins(struct pinctrl_dev *pctldev,
 {
 	struct aml_pinctrl *info = pinctrl_dev_get_drvdata(pctldev);
 
-	if (selector >= info->ngroups)
+	if (!info->groups || selector >= info->ngroups)
 		return -EINVAL;
 
 	*pins = info->groups[selector].pins;
@@ -936,7 +1010,7 @@ static int aml_pctl_parse_functions(struct device_node *np,
 
 static u32 aml_bank_irq(struct device_node *np)
 {
-	u32 hw_irq;
+	u32 hw_irq = U32_MAX;
 
 	if (of_property_read_u32(np, "hw-irq", &hw_irq))
 		return U32_MAX;
@@ -946,7 +1020,7 @@ static u32 aml_bank_irq(struct device_node *np)
 
 static u32 aml_bank_pins(struct device_node *np)
 {
-	struct of_phandle_args of_args;
+	struct of_phandle_args of_args = {0};
 
 	if (of_parse_phandle_with_fixed_args(np, "gpio-ranges", 3,
 					     0, &of_args))
@@ -958,7 +1032,7 @@ static u32 aml_bank_pins(struct device_node *np)
 
 static int aml_bank_number(struct device_node *np)
 {
-	struct of_phandle_args of_args;
+	struct of_phandle_args of_args = {0};
 
 	if (of_parse_phandle_with_fixed_args(np, "gpio-ranges", 3,
 					     0, &of_args))
@@ -1028,7 +1102,8 @@ static struct regmap *aml_map_resource(struct device *dev, unsigned int id,
 	base = devm_ioremap_resource(dev, &res);
 	if (IS_ERR(base))
 		return ERR_CAST(base);
-
+/* of_address_to_resource init res*/
+// coverity[UNINIT]
 	aml_regmap_config.max_register = resource_size(&res) - 4;
 	aml_regmap_config.name = devm_kasprintf(dev, GFP_KERNEL,
 						"%s-%s", aml_bank_name[id], name);
@@ -1054,7 +1129,7 @@ static inline int aml_gpio_calc_reg_and_bit(struct aml_gpio_bank *bank,
 static int aml_gpio_get_direction(struct gpio_chip *chip, unsigned int gpio)
 {
 	struct aml_gpio_bank *bank = gpiochip_get_data(chip);
-	unsigned int bit, reg, val;
+	unsigned int bit, reg, val = 0;
 	int ret;
 
 	aml_gpio_calc_reg_and_bit(bank, AML_REG_DIR, gpio, &reg, &bit);
@@ -1107,10 +1182,13 @@ static void aml_gpio_set(struct gpio_chip *chip, unsigned int gpio, int value)
 static int aml_gpio_get(struct gpio_chip *chip, unsigned int gpio)
 {
 	struct aml_gpio_bank *bank = gpiochip_get_data(chip);
-	unsigned int reg, bit, val;
+	unsigned int reg, bit, val = 0;
+	int ret;
 
 	aml_gpio_calc_reg_and_bit(bank, AML_REG_IN, gpio, &reg, &bit);
-	regmap_read(bank->reg_gpio, reg, &val);
+	ret = regmap_read(bank->reg_gpio, reg, &val);
+	if (ret)
+		return ret;
 
 	return !!(val & BIT(bit));
 }
@@ -1182,9 +1260,14 @@ static void init_bank_register_bit(struct aml_pinctrl *info,
 static int aml_gpiolib_register_bank(struct aml_pinctrl *info,
 				     int bank_nr, struct device_node *np)
 {
-	struct aml_gpio_bank *bank = &info->banks[bank_nr];
+	struct aml_gpio_bank *bank;
 	struct device *dev = info->dev;
 	int ret = 0;
+
+	if (!info->banks)
+		return -EINVAL;
+
+	bank = &info->banks[bank_nr];
 
 	ret = aml_bank_number(np);
 	if (ret < 0) {

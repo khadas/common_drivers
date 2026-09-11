@@ -6,29 +6,31 @@
 #include <linux/module.h>
 #include <linux/platform_device.h>
 #include <linux/bitfield.h>
+#include <linux/of.h>
 #include <linux/rtc.h>
 #include <linux/clk.h>
 #include <linux/time64.h>
 #include <linux/delay.h>
+
 #include <linux/amlogic/rtc.h>
 #include <linux/amlogic/aml_mbox.h>
 #include "main.h"
 
-static inline u32 gray_to_binary(u32 gray)
+static inline u32 gray2bin(u32 gray)
 {
-	u32 bcd = gray;
-	int size = sizeof(bcd) * 8;
+	u32 bin = gray;
+	int size = sizeof(bin) * 8;
 	int i;
 
 	for (i = 0; (1 << i) < size; i++)
-		bcd ^= bcd >> (1 << i);
+		bin ^= bin >> (1 << i);
 
-	return bcd;
+	return bin;
 }
 
-static inline u32 binary_to_gray(u32 bcd)
+static inline u32 bin2gray(u32 bin)
 {
-	return bcd ^ (bcd >> 1);
+	return bin ^ (bin >> 1);
 }
 
 static void meson_set_time(struct aml_rtc_data *rtc, u32 time_sec)
@@ -43,12 +45,12 @@ static void meson_set_time(struct aml_rtc_data *rtc, u32 time_sec)
 			dev_err(&rtc->rtc_dev->dev, "set vrtc time failed\n");
 	} else {
 		if (rtc->time_storage_format)
-			time_val = binary_to_gray(time_val);
+			time_val = bin2gray(time_val);
 		regmap_write(rtc->map, RTC_COUNTER_REG, time_val);
 	}
 }
 
-static u32 meson_read_time(struct aml_rtc_data *rtc)
+static void meson_read_time(struct aml_rtc_data *rtc, u32 *time_sec)
 {
 	u32 time_val = 0;
 	int ret;
@@ -61,32 +63,36 @@ static u32 meson_read_time(struct aml_rtc_data *rtc)
 	} else {
 		regmap_read(rtc->map, RTC_REAL_TIME, &time_val);
 		if (rtc->time_storage_format)
-			time_val = gray_to_binary(time_val);
+			time_val = gray2bin(time_val);
 	}
 
-	return time_val;
+	*time_sec = time_val;
 }
 
-static u32 meson_read_alarm(struct aml_rtc_data *rtc)
+static void meson_read_alarm(struct aml_rtc_data *rtc, u32 *alarm_sec)
 {
-	u32 alarm_val = 0, time_val;
+	u32 alarm_val = 0, time_val = 0;
 
 	if (rtc->rtc_virtual) {
 		regmap_read(rtc->map, VRTC_ALARM_REG, &alarm_val);
 	} else {
-		regmap_read(rtc->map, RTC_ALARM0_REG, &alarm_val);
-		time_val = meson_read_time(rtc);
+		regmap_read(rtc->map, RTC_REAL_TIME, &time_val);
 		if (rtc->time_storage_format)
-			alarm_val = gray_to_binary(alarm_val);
+			time_val = gray2bin(time_val);
+
+		regmap_read(rtc->map, RTC_ALARM0_REG, &alarm_val);
+		if (rtc->time_storage_format)
+			alarm_val = gray2bin(alarm_val);
+
 		alarm_val = (alarm_val > time_val) ? (alarm_val - time_val) : 0;
 	}
 
-	return alarm_val;
+	*alarm_sec = alarm_val;
 }
 
 static void meson_set_alarm(struct aml_rtc_data *rtc, u32 alarm_sec)
 {
-	u32 alarm_val = alarm_sec;
+	u32 alarm_val = alarm_sec, time_val = 0;
 	int ret = 0;
 	bool enable;
 
@@ -100,9 +106,13 @@ static void meson_set_alarm(struct aml_rtc_data *rtc, u32 alarm_sec)
 			dev_err(&rtc->rtc_dev->dev, "enable vrtc timer failed\n");
 	} else {
 		if (alarm_val) {
-			alarm_val += meson_read_time(rtc);
+			regmap_read(rtc->map, RTC_REAL_TIME, &time_val);
 			if (rtc->time_storage_format)
-				alarm_val = binary_to_gray(alarm_val);
+				time_val = gray2bin(time_val);
+
+			alarm_val += time_val;
+			if (rtc->time_storage_format)
+				alarm_val = bin2gray(alarm_val);
 		}
 		regmap_write(rtc->map, RTC_ALARM0_REG, alarm_val);
 	}
@@ -134,7 +144,7 @@ static int aml_rtc_read_time(struct device *dev, struct rtc_time *tm)
 	struct aml_rtc_data *rtc = dev_get_drvdata(dev);
 	u32 time_sec;
 
-	time_sec = meson_read_time(rtc);
+	meson_read_time(rtc, &time_sec);
 	rtc_time64_to_tm(time_sec, tm);
 	dev_dbg(dev, "read time = %us\n", time_sec);
 
@@ -157,31 +167,31 @@ static int aml_rtc_set_alarm(struct device *dev, struct rtc_wkalrm *alarm)
 {
 	struct aml_rtc_data *rtc = dev_get_drvdata(dev);
 	u32 time_sec = 0;
-	ktime_t alarm_sec = 0;
-	time64_t alarm_sec64;
+	time64_t alarm_sec;
 
 	if (rtc->wakealrm_enabled) {
-		alarm_sec64 = rtc_tm_to_time64(&alarm->time);
-		if (alarm_sec64 > U32_MAX) {
-			dev_err(dev, "alarm value invalid!\n");
+		alarm_sec = rtc_tm_to_time64(&alarm->time);
+		if (alarm_sec > U32_MAX) {
+			dev_err(dev, "alarm value too large\n");
 			return -EINVAL;
 		}
-		time_sec = meson_read_time(rtc);
-		if (alarm_sec64 > time_sec) {
-			alarm_sec = alarm_sec64 - time_sec;
-			/* for rtc, need to enable alarm first, then set alarm */
-			meson_enable_alarm(rtc, alarm->enabled);
-			meson_set_alarm(rtc, alarm_sec);
-			rtc->alarm_enabled = alarm->enabled;
-
-			dev_dbg(dev, "alarm->enabled=%d time=%u alarm=%lld\n",
-				alarm->enabled, time_sec, alarm_sec);
-		} else {
-			dev_info(dev, "alarm already expired!\n");
+		meson_read_time(rtc, &time_sec);
+		if (alarm_sec <= time_sec) {
+			dev_err(dev, "alarm already expired\n");
+			return -EINVAL;
 		}
+
+		alarm_sec -= time_sec;
+		/* for rtc, need to enable alarm first, then set alarm */
+		meson_enable_alarm(rtc, alarm->enabled);
+		meson_set_alarm(rtc, (u32)alarm_sec);
+		rtc->alarm_enabled = alarm->enabled;
+
+		dev_dbg(dev, "alarm->enabled=%d time=%u alarm=%lld\n",
+			alarm->enabled, time_sec, alarm_sec);
 	} else {
 		rtc->alarm_enabled = 0;
-		dev_info(dev, "rtc alarm is disabled\n");
+		dev_warn(dev, "rtc alarm is disabled\n");
 	}
 
 	return 0;
@@ -190,13 +200,26 @@ static int aml_rtc_set_alarm(struct device *dev, struct rtc_wkalrm *alarm)
 static int aml_rtc_read_alarm(struct device *dev, struct rtc_wkalrm *alarm)
 {
 	struct aml_rtc_data *rtc = dev_get_drvdata(dev);
-	u32 alarm_sec = 0;
+	u32 alarm_sec = 0, time_sec = 0;
 
-	if (rtc->wakealrm_enabled)
-		alarm_sec = meson_read_alarm(rtc);
-	rtc_time64_to_tm((time64_t)alarm_sec, &alarm->time);
+	if (rtc->wakealrm_enabled) {
+		meson_read_time(rtc, &time_sec);
+		meson_read_alarm(rtc, &alarm_sec);
+	}
+	rtc_time64_to_tm((time64_t)alarm_sec + time_sec, &alarm->time);
 	alarm->enabled = rtc->alarm_enabled;
-	dev_dbg(dev, "alarm->enabled=%d alarm=%u\n", alarm->enabled, alarm_sec);
+	dev_dbg(dev, "alarm->enabled=%d alarm=%u\n", alarm->enabled, (alarm_sec + time_sec));
+
+	return 0;
+}
+
+static int aml_rtc_alarm_enable(struct device *dev, unsigned int enabled)
+{
+	struct aml_rtc_data *rtc = dev_get_drvdata(dev);
+
+	if (!enabled)
+		meson_enable_alarm(rtc, 0);
+	rtc->alarm_enabled = enabled;
 
 	return 0;
 }
@@ -227,21 +250,21 @@ static int aml_rtc_read_offset(struct device *dev, long *offset)
 	long val = 0;
 	int sign, match_counter, enable;
 
-	if (!rtc->rtc_virtual) {
-		regmap_read(rtc->map, RTC_SEC_ADJUST_REG, &reg_val);
-		enable = FIELD_GET(RTC_ADJ_VALID, reg_val);
-		if (!enable) {
-			val = 0;
-		} else {
-			sign = FIELD_GET(RTC_SEC_ADJUST_CTRL, reg_val);
-			match_counter = FIELD_GET(RTC_MATCH_COUNTER, reg_val);
-			val = 1000000000 / (match_counter + 1);
-			if (sign == RTC_SWALLOW_SECOND)
-				val = -val;
-		}
-	} else {
-		dev_info(dev, "virtual rtc donot support read offset\n");
+	if (rtc->rtc_virtual) {
+		dev_warn(dev, "virtual rtc doesn't support read offset\n");
 		return -ENODEV;
+	}
+
+	regmap_read(rtc->map, RTC_SEC_ADJUST_REG, &reg_val);
+	enable = FIELD_GET(RTC_ADJ_VALID, reg_val);
+	if (!enable) {
+		val = 0;
+	} else {
+		sign = FIELD_GET(RTC_SEC_ADJUST_CTRL, reg_val);
+		match_counter = FIELD_GET(RTC_MATCH_COUNTER, reg_val);
+		val = 1000000000 / (match_counter + 1);
+		if (sign == RTC_SWALLOW_SECOND)
+			val = -val;
 	}
 	*offset = val;
 
@@ -254,49 +277,48 @@ static int aml_rtc_set_offset(struct device *dev, long offset)
 	int sign = 0, match_counter = 0, enable = 0;
 	u32 reg_val;
 
-	if (!rtc->rtc_virtual) {
-		if (offset) {
-			enable = 1;
-			sign = offset < 0 ? RTC_SWALLOW_SECOND : RTC_INSERT_SECOND;
-			match_counter = 1000000000 / abs(offset) - 1;
-			if (match_counter < 0 || match_counter > RTC_MATCH_COUNTER)
-				return -EINVAL;
-		}
-
-		reg_val = FIELD_PREP(RTC_ADJ_VALID, enable) |
-			FIELD_PREP(RTC_SEC_ADJUST_CTRL, sign) |
-			FIELD_PREP(RTC_MATCH_COUNTER, match_counter);
-		regmap_update_bits(rtc->map, RTC_SEC_ADJUST_REG, RTC_MATCH_COUNTER |
-				   RTC_SEC_ADJUST_CTRL | RTC_ADJ_VALID, reg_val);
-	} else {
-		dev_info(dev, "virtual rtc donot support set offset\n");
+	if (rtc->rtc_virtual) {
+		dev_warn(dev, "virtual rtc doesn't support set offset\n");
 		return -ENODEV;
 	}
 
+	if (offset) {
+		enable = 1;
+		sign = offset < 0 ? RTC_SWALLOW_SECOND : RTC_INSERT_SECOND;
+		match_counter = 1000000000 / abs(offset) - 1;
+		if (match_counter < 0 || match_counter > RTC_MATCH_COUNTER)
+			return -EINVAL;
+	}
+
+	reg_val = FIELD_PREP(RTC_ADJ_VALID, enable) |
+		FIELD_PREP(RTC_SEC_ADJUST_CTRL, sign) |
+		FIELD_PREP(RTC_MATCH_COUNTER, match_counter);
+	regmap_update_bits(rtc->map, RTC_SEC_ADJUST_REG, RTC_MATCH_COUNTER |
+				RTC_SEC_ADJUST_CTRL | RTC_ADJ_VALID, reg_val);
+
 	return 0;
 }
 
-static int aml_rtc_alarm_enable(struct device *dev, unsigned int enabled)
-{
-	struct aml_rtc_data *rtc = dev_get_drvdata(dev);
-
-	if (!enabled)
-		meson_enable_alarm(rtc, enabled);
-	rtc->alarm_enabled = enabled;
-
-	return 0;
-}
+static const struct rtc_class_ops aml_rtc_ops = {
+	.read_time	= aml_rtc_read_time,
+	.set_time	= aml_rtc_set_time,
+	.read_alarm	= aml_rtc_read_alarm,
+	.set_alarm	= aml_rtc_set_alarm,
+	.alarm_irq_enable	= aml_rtc_alarm_enable,
+	.read_offset	= aml_rtc_read_offset,
+	.set_offset	= aml_rtc_set_offset,
+};
 
 static ssize_t div256_adj_show(struct device *dev,
 	struct device_attribute *attr,
 	char *buf)
 {
 	struct aml_rtc_data *rtc = dev_get_drvdata(dev->parent);
-	u32 reg_val;
+	u32 reg_val = 0;
 	int adj_val, adj_dsr;
 
 	if (rtc->rtc_virtual) {
-		dev_info(dev, "virtual rtc donot support div256_adj\n");
+		dev_warn(dev, "virtual rtc doesn't support div256_adj\n");
 		return -ENODEV;
 	}
 
@@ -320,19 +342,20 @@ static ssize_t div256_adj_store(struct device *dev,
 	unsigned int reg_val = 0;
 
 	if (rtc->rtc_virtual) {
-		dev_info(dev, "virtual rtc donot support div256_adj\n");
+		dev_warn(dev, "virtual rtc doesn't support div256_adj\n");
 		return -ENODEV;
 	}
 
-	if (kstrtouint(buf, 0, &val)) {
-		dev_err(dev, "invalid div256_daj parm=%d\n", val);
+	if (kstrtoint(buf, 0, &val) || val < 0) {
+		dev_err(dev, "invalid div256_adj value=%d\n", val);
 		return -EINVAL;
 	}
 
 	adj_val = val % 10;
 	adj_dsr = val / 10;
-	reg_val |= (FIELD_PREP(RTC_DIV256_ADJ_DSR, adj_dsr) |
-		    FIELD_PREP(RTC_DIV256_ADJ_VAL, adj_val));
+
+	reg_val = FIELD_PREP(RTC_DIV256_ADJ_DSR, adj_dsr) |
+		  FIELD_PREP(RTC_DIV256_ADJ_VAL, adj_val);
 	regmap_write_bits(rtc->map, RTC_SEC_ADJUST_REG,
 		RTC_DIV256_ADJ_DSR | RTC_DIV256_ADJ_VAL, reg_val);
 	/* rtc need about 30ms to adjust its time after write reg*/
@@ -347,9 +370,8 @@ static ssize_t wakealrm_enabled_show(struct device *dev,
 	char *buf)
 {
 	struct aml_rtc_data *rtc = dev_get_drvdata(dev->parent);
-	int enabled = rtc->wakealrm_enabled;
 
-	return sprintf(buf, "%d\n", enabled);
+	return sprintf(buf, "%d\n", rtc->wakealrm_enabled);
 }
 
 static ssize_t wakealrm_enabled_store(struct device *dev,
@@ -357,12 +379,13 @@ static ssize_t wakealrm_enabled_store(struct device *dev,
 	 const char *buf, size_t count)
 {
 	struct aml_rtc_data *rtc = dev_get_drvdata(dev->parent);
-	int enabled;
+	bool enabled;
 
-	if (kstrtoint(buf, 0, &enabled)) {
-		dev_err(dev, "invalid wakealrm_enabled=%d\n", enabled);
+	if (kstrtobool(buf, &enabled)) {
+		dev_err(dev, "invalid wakealrm_enabled value (0 or 1)\n");
 		return -EINVAL;
 	}
+
 	rtc->wakealrm_enabled = enabled;
 
 	return count;
@@ -377,16 +400,6 @@ static struct attribute *meson_rtc_attrs[] = {
 
 static const struct attribute_group meson_rtc_sysfs_files = {
 	.attrs	= meson_rtc_attrs,
-};
-
-static const struct rtc_class_ops aml_rtc_ops = {
-	.read_time = aml_rtc_read_time,
-	.set_time = aml_rtc_set_time,
-	.read_alarm = aml_rtc_read_alarm,
-	.set_alarm = aml_rtc_set_alarm,
-	.alarm_irq_enable = aml_rtc_alarm_enable,
-	.read_offset = aml_rtc_read_offset,
-	.set_offset = aml_rtc_set_offset,
 };
 
 static void aml_rtc_init(struct device *dev, struct aml_rtc_data *rtc)
@@ -457,21 +470,14 @@ static int aml_rtc_probe(struct platform_device *pdev)
 		return PTR_ERR(rtc->map);
 	}
 
-	if (of_property_read_bool(pdev->dev.of_node, "time-storage-format-gray"))
-		rtc->time_storage_format = true;
-	else
-		rtc->time_storage_format = false;
+	rtc->time_storage_format = of_property_read_bool(pdev->dev.of_node,
+							 "time-storage-format-gray");
 
 	/* rtc supports setting alarm flag */
-	if (of_property_read_bool(pdev->dev.of_node, "wakealarm-disabled"))
-		rtc->wakealrm_enabled = false;
-	else
-		rtc->wakealrm_enabled = true;
+	rtc->wakealrm_enabled = !of_property_read_bool(pdev->dev.of_node,
+						       "wakealarm-disabled");
 
-	if (of_property_read_bool(pdev->dev.of_node, "rtc-virtual"))
-		rtc->rtc_virtual = true;
-	else
-		rtc->rtc_virtual = false;
+	rtc->rtc_virtual = of_property_read_bool(pdev->dev.of_node, "rtc-virtual");
 
 	if (rtc->rtc_virtual) {
 		rtc->mbox_chan = aml_mbox_request_channel_byidx(&pdev->dev, 0);
@@ -489,13 +495,10 @@ static int aml_rtc_probe(struct platform_device *pdev)
 			return -EINVAL;
 		}
 
-		rtc->sys_clk = devm_clk_get(&pdev->dev, "sys");
+		rtc->sys_clk = devm_clk_get_enabled(&pdev->dev, "sys");
 		if (IS_ERR(rtc->sys_clk))
 			return dev_err_probe(&pdev->dev, PTR_ERR(rtc->sys_clk),
-					     "failed to get rtc sys clk\n");
-		ret = clk_prepare_enable(rtc->sys_clk);
-		if (ret)
-			return dev_err_probe(&pdev->dev, ret, "Failed to enable clk\n");
+					     "failed to get_enable rtc sys clk\n");
 
 		aml_rtc_init(&pdev->dev, rtc);
 
@@ -510,7 +513,7 @@ static int aml_rtc_probe(struct platform_device *pdev)
 			dev_dbg(&pdev->dev, "Successfully restored rtc time %u\n", rtc_time);
 			meson_set_time(rtc, rtc_time);
 		} else {
-			dev_info(&pdev->dev, "No need mailbox channel\n");
+			dev_info(&pdev->dev, "mailbox channel not needed\n");
 			rtc->mbox_chan = NULL;
 		}
 	}
@@ -519,13 +522,12 @@ static int aml_rtc_probe(struct platform_device *pdev)
 	if (rtc->irq < 0) {
 		ret = dev_err_probe(&pdev->dev, rtc->irq, "Failed to get rtc irq\n");
 		goto err_clk;
-	} else {
-		ret = devm_request_threaded_irq(&pdev->dev, rtc->irq, NULL, aml_rtc_alarm_handler,
-				       IRQF_ONESHOT, "aml-rtc alarm", rtc);
-		if (ret) {
-			dev_err_probe(&pdev->dev, ret, "Failed to request irq\n");
-			goto err_clk;
-		}
+	}
+	ret = devm_request_threaded_irq(&pdev->dev, rtc->irq, NULL, aml_rtc_alarm_handler,
+				IRQF_ONESHOT, "aml-rtc alarm", rtc);
+	if (ret) {
+		dev_err_probe(&pdev->dev, ret, "Failed to request irq\n");
+		goto err_clk;
 	}
 
 	device_init_wakeup(&pdev->dev, true);
@@ -541,17 +543,18 @@ static int aml_rtc_probe(struct platform_device *pdev)
 
 	ret = rtc_add_group(rtc->rtc_dev, &meson_rtc_sysfs_files);
 	if (ret) {
-		dev_err_probe(&pdev->dev, ret, "Failed to add RTC group: %d\n", ret);
+		dev_err_probe(&pdev->dev, ret, "Failed to add RTC group\n");
 		goto err_clk;
 	}
 
 	ret = devm_rtc_register_device(rtc->rtc_dev);
 	if (ret) {
-		dev_err_probe(&pdev->dev, ret, "Failed to register RTC device: %d\n", ret);
+		dev_err_probe(&pdev->dev, ret, "Failed to register RTC device\n");
 		goto err_clk;
 	}
 
 	return 0;
+
 err_clk:
 	if (!rtc->rtc_virtual)
 		clk_disable_unprepare(rtc->sys_clk);
@@ -562,20 +565,20 @@ err_clk:
 static int __maybe_unused aml_rtc_suspend(struct device *dev)
 {
 	struct aml_rtc_data *rtc = dev_get_drvdata(dev);
-	int ret = 0;
 
 	if (!rtc->wakealrm_enabled)
-		return ret;
+		return 0;
 
 	if (device_may_wakeup(dev))
-		ret = enable_irq_wake(rtc->irq);
+		return enable_irq_wake(rtc->irq);
 
-	return ret;
+	return 0;
 }
 
 static int __maybe_unused aml_rtc_resume(struct device *dev)
 {
 	struct aml_rtc_data *rtc = dev_get_drvdata(dev);
+	u32 alarm_sec;
 	int ret = 0;
 
 	if (!rtc->wakealrm_enabled)
@@ -585,7 +588,8 @@ static int __maybe_unused aml_rtc_resume(struct device *dev)
 		ret = disable_irq_wake(rtc->irq);
 	/* alarm fired, handler donot executed, trigger it munally */
 	/* clean 'rtc->alarm' to allow a new .set_alarm to the upper RTC layer */
-	if (!meson_read_alarm(rtc))
+	meson_read_alarm(rtc, &alarm_sec);
+	if (rtc->alarm_enabled && alarm_sec == 0)
 		aml_rtc_alarm_handler(rtc->irq, (void *)rtc);
 
 	return ret;
@@ -597,40 +601,40 @@ static SIMPLE_DEV_PM_OPS(aml_rtc_pm_ops,
 static void aml_rtc_shutdown(struct platform_device *pdev)
 {
 	struct aml_rtc_data *rtc = dev_get_drvdata(&pdev->dev);
-	struct rtc_wkalrm aie_timer = {0};
-	u32 rtc_time;
-	u64 alarm_sec = 0;
+	struct rtc_wkalrm alarm = {0};
+	u32 time_sec;
+	time64_t alarm_sec = 0;
 	int ret;
 
 	/* Temporarily use: store rtc time when reboot, prevent rtc time being   */
 	/* reset by reboot, it can be removed if rtc can preserve time in reboot */
 	/* procedure, only rtc needed */
-	rtc_time = meson_read_time(rtc);
+	meson_read_time(rtc, &time_sec);
 	if (!rtc->rtc_virtual && rtc->mbox_chan) {
 		ret = aml_mbox_transfer_data(rtc->mbox_chan, MBOX_CMD_SET_RTC,
-			&rtc_time, sizeof(rtc_time), NULL, 0, MBOX_SYNC);
+			&time_sec, sizeof(time_sec), NULL, 0, MBOX_SYNC);
 		if (ret < 0)
-			dev_err(&pdev->dev, "Fail to set rtc time\n");
+			dev_err(&pdev->dev, "Fail to set RTC time\n");
 	}
 
 	if (!rtc->wakealrm_enabled)
 		return;
 
 	/* only aie timer can wakeup system when poweroff */
-	ret = rtc_read_alarm(rtc->rtc_dev, &aie_timer);
+	ret = rtc_read_alarm(rtc->rtc_dev, &alarm);
 	if (ret) {
 		dev_err(&pdev->dev, "Failed to read rtc alarm\n");
 		return;
 	}
-	alarm_sec = rtc_tm_to_time64(&aie_timer.time);
-	if (alarm_sec > rtc_time && aie_timer.enabled) {
-		alarm_sec -= rtc_time;
+	alarm_sec = rtc_tm_to_time64(&alarm.time);
+	if (alarm_sec > time_sec && alarm.enabled) {
+		alarm_sec -= time_sec;
 		/* enable rtc alarm */
 		meson_enable_alarm(rtc, 1);
 		/* set alarm to reg */
-		meson_set_alarm(rtc, alarm_sec);
+		meson_set_alarm(rtc, (u32)alarm_sec);
 
-		dev_info(&pdev->dev, "system will wakeup %llus later\n", alarm_sec);
+		dev_dbg(&pdev->dev, "system will wakeup %llus later\n", alarm_sec);
 	}
 }
 

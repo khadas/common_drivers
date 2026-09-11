@@ -6,7 +6,6 @@
 /*******************************************************************/
 #include <linux/types.h>
 #include <linux/regmap.h>
-#include <linux/alarmtimer.h>
 #include <linux/clk-provider.h>
 
 /* rtc oscillator rate */

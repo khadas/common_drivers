@@ -4350,7 +4350,8 @@ RESTART:
 			pr_info("%s:w_in=%d, h_in=%d, w=%x, h=%x\n",
 				__func__, w_in, h_in, w, h);
 		}
-		if ((w & 1) && (h & 1)) {
+		if ((w & 1) && (h & 1) &&
+			!(w == 1 || h == 1)) {
 			crop_adjust = true;
 			h_crop_enable = false;
 			v_crop_enable = false;

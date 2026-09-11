@@ -1026,14 +1026,11 @@ static void dptx_hw_intr_init(struct dptx_common *tx_comm, struct dptx_hw_common
 	dptx_setup_irq(tx_comm);
 }
 
-static void dptx_hdcp_enable_intr(struct hdcptx_common *hdcptx_comm, bool en)
+void dptx_hdcp_enable_intr(struct dptx_hw_common *hw_comm, bool en)
 {
-	_dptx_intr_enable(hdcptx_comm->bind_hw_comm,
-				(struct dp_intr_t *)&dptx_all_intr.cp2tx_intr0, en);
-	_dptx_intr_enable(hdcptx_comm->bind_hw_comm,
-				(struct dp_intr_t *)&dptx_all_intr.cp2tx_intr1, en);
-	_dptx_intr_enable(hdcptx_comm->bind_hw_comm,
-				(struct dp_intr_t *)&dptx_all_intr.cp2tx_intr2, en);
+	_dptx_intr_enable(hw_comm, (struct dp_intr_t *)&dptx_all_intr.cp2tx_intr0, en);
+	_dptx_intr_enable(hw_comm, (struct dp_intr_t *)&dptx_all_intr.cp2tx_intr1, en);
+	_dptx_intr_enable(hw_comm, (struct dp_intr_t *)&dptx_all_intr.cp2tx_intr2, en);
 }
 
 static bool dptx_get_output_status(struct dptx_hw_common *hw_comm)
@@ -1089,7 +1086,6 @@ static void dptx_hw_dptx_task_init(struct dptx_common *tx_comm, struct dptx_hw_c
 static void dptx_hw_hdcp2_task_init(struct dptx_common *tx_comm)
 {
 	tx_comm->hw_comm->hdcp_auth_delay_ms = 500;
-	dptx_hdcp_enable_intr(&tx_comm->hdcptx_comm, true);
 }
 
 /*

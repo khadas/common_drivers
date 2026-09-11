@@ -1417,6 +1417,7 @@ void dptx_hdcp2x_disable(struct dptx_hw_common *hw_comm)
 	} while (--stop_work_max > 0 && hdcp_work_scheduling);
 
 	/* disable hdcp */
+	dptx_hdcp_enable_intr(hw_comm, false);
 	dptx_hdcp2_hw_stream_cipher_write(hw_comm, false);
 	dptx_hdcp2_hw_enable_write(hw_comm, false);
 }
@@ -1444,6 +1445,7 @@ void dptx_hdcp2x_enable(struct dptx_hw_common *tx_comm)
 
 	dptx_hdcp2_state_init(tx_comm);
 	dptx_hdcp2_pa_core_init(tx_comm);
+	dptx_hdcp_enable_intr(tx_comm, true);
 	dptx_hdcp2_process(tx_comm);
 	DPTX_DEBUG_HDCP("hdcp22 auth finish\n");
 }

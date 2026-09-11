@@ -87,7 +87,7 @@ static void tx_vid_pll_pix_div_set(struct meson_tx_clk *tx_clk, u8 vclk_sel, u8 
 		div /= 2;
 	} else {
 		pll_od2 = 0;
-		div = 1;
+		/* div = 1 */
 	}
 
 	tx_clk_set_reg_bits(tx_clk, ana_ctrl, pll_ctrl0_reg, pll_od1, 19, 3);
@@ -137,7 +137,7 @@ static int tx_clk_set_tcon_pll(struct meson_tx_clk *tx_clk, u8 vclk_sel, u32 clk
 	u32 rem_1 = 0;
 	u32 rem_2 = 0;
 
-	u32 clk_base = XTAL_BASE_CLK;
+	u32 clk_base = XTAL_BASE_CLK / 2;
 
 	if (!tx_clk)
 		return -1;
@@ -167,7 +167,6 @@ static int tx_clk_set_tcon_pll(struct meson_tx_clk *tx_clk, u8 vclk_sel, u32 clk
 		pll_sts_reg = ANACTRL_TCON_PLL2_STS;
 	}
 
-	clk_base = XTAL_BASE_CLK / 2;
 	if (clk_feq % clk_base == 0) {
 		pll_m = clk_feq / clk_base;
 		pll_frac = 0;
@@ -378,7 +377,7 @@ static int tx_crt_video_clk_set_a9(struct meson_tx_clk *tx_clk,
 	 * the clk rate from clk_src equals to clk_to_crt_video
 	 */
 	u8 clk_src = 0;
-	u8 clk_div = 1;
+	u8 clk_div;
 	u32 clk_div_reg;
 	u32 clk_ctrl_reg;
 
@@ -391,6 +390,11 @@ static int tx_crt_video_clk_set_a9(struct meson_tx_clk *tx_clk,
 		return -EINVAL;
 	}
 
+	/*
+	 * False positive: the value assigned to clk_div here is not overwritten,
+	 * it is used later at "tx_clk_set_reg_bits(..., clk_div - 1, 0, 8)".
+	 */
+	/* coverity[unused_value:SUPPRESS] */
 	clk_ctrl = tx_clk->reg_io_base[CLKCTRL_REG];
 	clk_div = clk_to_crt_video / crt_video_clk_out;
 
@@ -470,7 +474,7 @@ static int tx_crt_video_clk_disable_a9(struct meson_tx_clk *tx_clk, u8 vclk_sel)
 static int tx_venc_clk_set_a9(struct meson_tx_clk *tx_clk,
 	u32 crt_video_clk_out, u32 clk_div_path, u32 venc_clk)
 {
-	u8 venc_clk_div = 1;
+	u8 venc_clk_div;
 	u8 venc_sel = clk_div_path & BIT(0);
 	u8 vclk_sel = (clk_div_path >> 4) & BIT(0);
 	void __iomem *clk_ctrl;
@@ -525,7 +529,7 @@ static int tx_pixel_clk_set_a9(struct meson_tx_clk *tx_clk,
 {
 	u8 venc_sel = clk_div_path & BIT(0);
 	u8 vclk_sel = (clk_div_path >> 4) & 0x1;
-	u8 pixel_clk_div = 1;
+	u8 pixel_clk_div;
 	void __iomem *clk_ctrl;
 
 	if (!tx_clk) {

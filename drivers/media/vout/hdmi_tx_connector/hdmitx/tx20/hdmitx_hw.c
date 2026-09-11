@@ -882,6 +882,8 @@ static irqreturn_t intr_handler(int irq, void *dev)
 	struct hdmitx20_dev *hdev = (struct hdmitx20_dev *)dev;
 	bool ret;
 	u32 arg = SET_SCDC_DIV40_SCRAMB;
+	struct timespec64 kts = {0};
+	struct rtc_time tm = {0};
 
 	/* ack INTERNAL_INTR or else we stuck with no interrupts at all */
 	hdmitx_wr_reg(HDMITX_TOP_INTR_STAT_CLR, ~0);
@@ -890,9 +892,6 @@ static irqreturn_t intr_handler(int irq, void *dev)
 	HDMITX_INFO(SYS "irq %x %x\n", dat_top, dat_dwc);
 	/* bit[2:1] of dat_top means HPD falling and rising */
 	if ((dat_top & 0x6) && hdev->hw_comm.hdmitx_gpios_hpd >= 0) {
-		struct timespec64 kts;
-		struct rtc_time tm;
-
 		ktime_get_real_ts64(&kts);
 		rtc_time64_to_tm(kts.tv_sec, &tm);
 		HDMITX_INFO("UTC+0 %ptRd %ptRt HPD %s\n", &tm, &tm,
@@ -1627,7 +1626,12 @@ static void hdmi_tvenc1080i_set(struct hdmi_format_para *param)
 static void hdmi_tvenc4k2k_set(struct hdmi_format_para *param)
 {
 	unsigned long VFIFO2VD_TO_HDMI_LATENCY = 2;
-	unsigned long TOTAL_PIXELS = 4400, PIXEL_REPEAT_HDMI = 0,
+	/*
+	 * TOTAL_PIXELS is unconditionally overwritten at line 1766 by
+	 * FRONT_PORCH + HSYNC_PIXELS + BACK_PORCH + ACTIVE_PIXELS before
+	 * its initial value 4400 is ever read, so drop the initializer.
+	 */
+	unsigned long TOTAL_PIXELS, PIXEL_REPEAT_HDMI = 0,
 		PIXEL_REPEAT_VENC = 0, ACTIVE_PIXELS = 3840;
 	unsigned int FRONT_PORCH = 1020, HSYNC_PIXELS = 0, ACTIVE_LINES = 2160,
 		INTERLACE_MODE = 0U, TOTAL_LINES = 0, SOF_LINES = 0,
@@ -1763,6 +1767,9 @@ static void hdmi_tvenc4k2k_set(struct hdmi_format_para *param)
 		break;
 	}
 
+	/* TOTAL_PIXELS is always recomputed from timing parameters below,
+	 * so the initializer 4400 is never read; drop it to avoid unused value.
+	 */
 	TOTAL_PIXELS = FRONT_PORCH + HSYNC_PIXELS + BACK_PORCH + ACTIVE_PIXELS;
 	TOTAL_LINES = LINES_F0 + LINES_F1 * INTERLACE_MODE;
 
@@ -4137,10 +4144,10 @@ static int hdmitx_pkt_dump(char *buf, int len)
 	//DRM PKT
 	reg_addr = HDMITX_DWC_FC_DRM_HB01;
 	reg_val = hdmitx_rd_reg(reg_addr);
-	pos += snprintf(buf + pos, len - pos, "DRM.version: %d\n", reg_addr);
+	pos += snprintf(buf + pos, len - pos, "DRM.version: %d\n", reg_val);
 	reg_addr = HDMITX_DWC_FC_DRM_HB02;
 	reg_val = hdmitx_rd_reg(reg_addr);
-	pos += snprintf(buf + pos, len - pos, "DRM.size: %d\n", reg_addr);
+	pos += snprintf(buf + pos, len - pos, "DRM.size: %d\n", reg_val);
 
 	reg_addr = HDMITX_DWC_FC_DRM_PB00;
 	reg_val = hdmitx_rd_reg(reg_addr);
@@ -4729,6 +4736,7 @@ static void hdcp_ksv_store(struct hdcprp_topo *topo,
 		return;
 	if (topo->hdcp_ver != 1)
 		return;
+
 	/* must check ksv num to prevent leak */
 	if (topo->topo.topo14.device_count >= MAX_KSV_LISTS)
 		return;
@@ -4808,7 +4816,7 @@ static void hdcp_ksv_sha1_calc(struct hdmitx20_dev *hdev)
 static void hdcptx_events_handle(struct timer_list *t)
 {
 	struct hdmitx20_dev *hdev = from_timer(hdev, t, hdcp_timer);
-	unsigned char ksv[5] = {0};
+	unsigned char ksv[MAX_KSV_LISTS * 5] = {0};
 	int i;
 	unsigned int bcaps_6_rp;
 	static unsigned int bcaps_5_ksvfifoready;
@@ -4899,7 +4907,7 @@ static void hdcptx_events_handle(struct timer_list *t)
 		}
 	}
 	if (st_flag & (1 << 6)) {
-		struct hdcp_obs_val obs_cur;
+		struct hdcp_obs_val obs_cur = {0};
 
 		hdmitx20_hw_cntl(&hdev->hw_comm,
 			HDCP14_SAVE_OBS, (void *)&obs_cur, NULL);
@@ -6030,6 +6038,9 @@ static int hdmitx20_hw_cntl(struct hdmitx_hw_common *tx_hw, unsigned int cmd,
 	u32 cmd_type = cmd & CMD_TYPE_MASK;
 	u32 arg;
 	int ret = 0;
+
+	if (!tx_hw)
+		return -EINVAL;
 
 	switch (cmd_type) {
 	case CMD_DDC_AUX_OFFSET:

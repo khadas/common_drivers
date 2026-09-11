@@ -21,6 +21,9 @@ int dptx20_reg_write(struct dptx_hw_common *tx_comm, u32 io_type, u32 offset, u3
 	struct arm_smccc_res res;
 	unsigned long flags;
 
+	if (!tx_comm)
+		return -1;
+
 	if (io_type != CORE_LEVEL) {
 		DPTX_ERROR("%s check reg 0x%x\n", __func__, offset);
 		return -1;
@@ -40,8 +43,11 @@ int dptx20_reg_write(struct dptx_hw_common *tx_comm, u32 io_type, u32 offset, u3
 u32 dptx20_reg_read(struct dptx_hw_common *tx_comm, u32 io_type, u32 offset)
 {
 	u32 data;
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 	unsigned long flags;
+
+	if (!tx_comm)
+		return 0;
 
 	if (io_type != CORE_LEVEL) {
 		DPTX_ERROR("%s check reg 0x%x\n", __func__, offset);
@@ -84,7 +90,8 @@ void dptx20_set_reg_bits(struct dptx_hw_common *tx_comm, u32 io_type,
 
 static inline void __iomem *get_reg_addr(struct dptx_hw_common *tx_comm, u32 idx)
 {
-	WARN_ON(!tx_comm);
+	if (!tx_comm)
+		return NULL;
 
 	if (idx >= REG_IDX_MAX)
 		return NULL;

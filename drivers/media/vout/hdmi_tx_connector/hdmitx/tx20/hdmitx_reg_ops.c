@@ -29,7 +29,7 @@ struct reg_map reg_maps[REG_IDX_END] = {0};
 int hdmitx20_init_reg_map(struct platform_device *pdev)
 {
 	int i = 0;
-	struct resource res;
+	struct resource res = {0};
 	struct device_node *np = pdev->dev.of_node;
 
 	for (i = VPU_REG_IDX; i < REG_IDX_END; i++) {
@@ -147,7 +147,7 @@ unsigned int hdmitx_rd_reg_normal(unsigned int addr)
 {
 	unsigned long offset = (addr & DWC_OFFSET_MASK) >> 24;
 	unsigned int data;
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	arm_smccc_smc(0x82000018, (unsigned long)addr, 0, 0, 0, 0, 0, 0, &res);
 
@@ -211,7 +211,7 @@ bool hdmitx_get_bit(unsigned int addr, unsigned int bit_nr)
 void hdmitx_wr_reg_normal(unsigned int addr, unsigned int data)
 {
 	unsigned long offset = (addr & DWC_OFFSET_MASK) >> 24;
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	arm_smccc_smc(0x82000019,
 		      (unsigned long)addr, data,

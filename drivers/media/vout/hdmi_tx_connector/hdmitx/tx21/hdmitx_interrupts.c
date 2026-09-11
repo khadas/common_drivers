@@ -268,6 +268,8 @@ void hdmitx_top_intr_handler(struct work_struct *work)
 	struct hdmitx21_dev *hdev = container_of(tx_comm, struct hdmitx21_dev, tx_comm);
 	bool ret;
 	u32 arg = SET_SCDC_DIV40_SCRAMB;
+	struct timespec64 kts = {0};
+	struct rtc_time tm = {0};
 
 	if (pint->st_data) {
 		u32 dat_top;
@@ -284,9 +286,6 @@ void hdmitx_top_intr_handler(struct work_struct *work)
 		}
 		/* bit[2:1] of dat_top means HPD falling and rising */
 		if ((dat_top & 0x6) && hdev->hw_comm.hdmitx_gpios_hpd >= 0) {
-			struct timespec64 kts;
-			struct rtc_time tm;
-
 			ktime_get_real_ts64(&kts);
 			rtc_time64_to_tm(kts.tv_sec, &tm);
 			HDMITX_INFO("UTC+0 %ptRd %ptRt HPD %s\n", &tm, &tm,
@@ -583,6 +582,8 @@ int hdmitx_setup_irqs(struct hdmitx_hw_common *tx_hw)
 	r = request_irq(phdev->tx_comm.irq_hpd, &intr_handler,
 			IRQF_SHARED, "hdmitx",
 			(void *)phdev);
+	if (r != 0)
+		HDMITX_INFO(SYS "can't request hdmitx irq\n");
 
 #ifndef CONFIG_AMLOGIC_ZAPPER_CUT
 #ifndef CONFIG_PREEMPT_RT

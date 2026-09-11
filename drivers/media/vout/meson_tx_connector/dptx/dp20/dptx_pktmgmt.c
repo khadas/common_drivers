@@ -188,7 +188,7 @@ int dptx_vsc_pkt_for_pixel_enc(struct dptx_hw_common *hw_comm,
 {
 	u32 pix_enc  = 0;
 	u32 bit_depth = 0;
-	enum colorimetry_format color_mode = COLORIMETRY_FORMAT_MAX;
+	enum colorimetry_format color_mode = COLORIMETRY_FORMAT_RGB;
 	u8 bpc = 0;
 	u8 data[DP_INFOFRAME_TOTAL_SZ] = {
 		[0] = 0x00, // Packet ID

@@ -173,13 +173,14 @@ void hdmitx_reset_vinfo(struct vinfo_s *tx_vinfo)
  */
 void hdmitx_update_vinfo_duration(struct hdmitx_common *tx_comm)
 {
-	struct vinfo_s *vinfo = &tx_comm->hdmitx_vinfo;
-	const struct hdmi_timing *timing = 0;
+	struct vinfo_s *vinfo = NULL;
+	const struct hdmi_timing *timing = NULL;
 	struct hdmi_timing t;
 
 	if (!tx_comm || !tx_comm->tx_hw)
 		return;
 
+	vinfo = &tx_comm->hdmitx_vinfo;
 	timing = hdmitx_mode_vic_to_hdmi_timing(tx_comm->fmt_para.vic);
 	if (!timing) {
 		HDMITX_ERROR("%s Invalid VIC %d\n", __func__, tx_comm->fmt_para.vic);
@@ -306,6 +307,9 @@ static int hdmitx_vmode_is_supported(enum vmode_e mode, void *data)
 static int hdmitx_module_disable(enum vmode_e cur_vmod, void *data)
 {
 	struct hdmitx_common *tx_comm = (struct hdmitx_common *)data;
+
+	if (!tx_comm || !tx_comm->tx_hw)
+		return -EINVAL;
 
 	/* For suspend/shutdown with dummy_l case,
 	 * wait hdcp22 auth done before disable output/hdcp.

@@ -101,7 +101,7 @@ void __hdmitx_dbg(enum hdmitx_debug_category category, const char *format, ...)
 static int hdmitx_config_debug_level(char *str)
 {
 	int err;
-	u32 value;
+	u32 value = 0;
 
 	if (!str) {
 		__hdmitx_debug = 0;

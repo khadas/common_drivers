@@ -397,15 +397,7 @@ static int meson_tx_dp_phy_set_mode(void *data, enum meson_tx_phy_mode mode,
 {
 	struct meson_tx_phy *tx_phy = (struct meson_tx_phy *)data;
 	u32 div2 = 0;
-	u32 pll_dp_m    = 0;
-	u32 pll_dp_frac = 0;
-	u32 pll1_0_en   = 0;
-	u32 pll1_0_m    = 0;
-	u32 pll1_0_frac = 0;
 	u32 pll1_1_en   = 0;
-	u32 pll1_1_m    = 0;
-	u32 pll1_1_frac = 0;
-	u32 alt_mux_dec = 0;
 	u32 flip = 0;
 	u32 data32 = 0;
 	// CE: DP only,   E: dp + usb   0/1: dp only; 2: dp 2lane
@@ -461,23 +453,15 @@ static int meson_tx_dp_phy_set_mode(void *data, enum meson_tx_phy_mode mode,
 	/* bit[15] is div 2 */
 	switch (opts->dp_ops.link_rate) {
 	case 1620:
-		pll_dp_m    = 32;
-		pll_dp_frac = 0;
 		div2        = BIT(15);
 		break;
 	case 2700:
-		pll_dp_m    = 54;
-		pll_dp_frac = 0;
 		div2        = BIT(15);
 		break;
 	case 5400:
-		pll_dp_m    = 54;
-		pll_dp_frac = 0;
 		div2        = 0x00000000;
 		break;
 	default:
-		pll_dp_m    = 54;
-		pll_dp_frac = 0;
 		div2        = 0x00000000;
 		break;
 	}
@@ -490,18 +474,9 @@ static int meson_tx_dp_phy_set_mode(void *data, enum meson_tx_phy_mode mode,
 	 */
 	switch (alt_mux) {
 	case 2: /* dp(pll1_0) + usb(pll1_1) */
-		if (flip == 1) {
-			/* DP */
-			pll1_0_en   = 1;
-			pll1_0_m    = pll_dp_m;
-			pll1_0_frac = pll_dp_frac;
-		} else {
+		if (flip != 1)
 			/* DP */
 			pll1_1_en   = 1;
-			pll1_1_m    = pll_dp_m;
-			pll1_1_frac = pll_dp_frac;
-			alt_mux_dec = 0x20;
-		}
 		break;
 	/* usb_only */
 	case 0: /* dp_only pll1_0 */
@@ -795,13 +770,15 @@ static int meson_tx_dp_prbs_test(void *phy)
 	u32 prbs_stat = 0;
 	u32 data32    = 0;
 	struct meson_tx_phy *tx_phy = (struct meson_tx_phy *)phy;
+	int ret;
 
 	pr_debug("wait pll1_0 lock...\n");
 	data32 = dptx_phy_usbdp_read(tx_phy, USBCDP_PLL_REG0);
-	while (!((data32 >> 1) & 0x1)) {
-		usleep_range(10, 12);
-		data32 = dptx_phy_usbdp_read(tx_phy, USBCDP_PLL_REG0);
-	}
+	/* Add timeout to avoid infinite loop if PLL never locks */
+	ret = read_poll_timeout(dptx_phy_usbdp_read, data32, data32 & BIT(1), 10,
+			100000, false, tx_phy, USBCDP_PLL_REG0);
+	if (ret)
+		return ret;
 	pr_debug("pll1_0 locked Now !!!\n");
 
 	/* rx1 use pll1_0 */

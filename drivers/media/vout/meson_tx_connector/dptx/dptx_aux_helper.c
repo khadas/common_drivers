@@ -110,6 +110,9 @@ int dptx_aux_dpcd_update_bits(struct dptx_aux *aux, unsigned int offset,
 	int ret;
 
 	ret = dptx_aux_read_dpcd(aux, offset, &dpcd_val, 1);
+	if (ret < 0)
+		return ret;
+
 	new_val = (dpcd_val & ~mask) | (val & mask);
 	ret = dptx_aux_write_dpcd(aux, offset, &new_val, 1);
 

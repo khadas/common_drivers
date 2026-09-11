@@ -41,7 +41,7 @@ int dptx_early_suspend(void *h)
 	struct dptx_common *tx_comm = conn_to_dptx_common(&tx_dev->conn_dev);
 	u8 en = 0;
 
-	if (!tx_comm) {
+	if (!tx_comm || !tx_comm->base.tx_hw_base || !tx_comm->hw_comm) {
 		DPTX_ERROR("early suspend tx_comm is NULL\n");
 		return -EINVAL;
 	}
@@ -210,7 +210,7 @@ static const struct component_ops dptx_bind_ops = {
 
 static u32 get_dt_node_u32(struct device_node *np, const char *name, u32 fallback)
 {
-	u32 val;
+	u32 val = 0;
 
 	if (of_property_read_u32(np, name, &val))
 		return fallback;
@@ -290,7 +290,7 @@ static int dptx_get_dt_info(struct platform_device *pdev,
 
 	/* get the core, vpu, ana, ... etc address from dts */
 	for (int i = 0; i < REG_IDX_MAX; i++) {
-		struct resource res;
+		struct resource res = {0};
 		struct reg_map *reg_map = &regions[i];
 
 		if (of_address_to_resource(np, i, &res)) {
@@ -310,13 +310,13 @@ static int dptx_get_dt_info(struct platform_device *pdev,
 
 		DPTX_DEBUG(driver_tag, "Mapped Addr: 0x%x\n", res.start);
 	}
-	hw_comm->hw_base.regs_region = regions;
 
 	tx_cap = kzalloc(sizeof(*tx_cap), GFP_KERNEL);
 	if (!tx_cap) {
 		kfree(regions);
 		return -ENOMEM;
 	}
+	hw_comm->hw_base.regs_region = regions;
 	/* unit: khz, 5.4Gbps = 5400000 */
 	tx_cap->max_link_rate = get_dt_node_u32(np, "max_link_rate", 5400000);
 	tx_cap->max_lane_count = get_dt_node_u32(np, "max_lane_count", 4);
@@ -403,11 +403,20 @@ static int dpphy_to_core_notifier(struct notifier_block *nb,
 				  unsigned long action, void *data)
 {
 	struct dptx_common *tx_comm = container_of(nb, struct dptx_common, dpphy_to_core_nb);
-	struct meson_hw_event_ops *event_ops = tx_comm->hw_comm->hw_base.event_ops;
+	struct meson_hw_event_ops *event_ops = NULL;
 	u32 args = 0;
 	u32 flip = 0;
 	u32 pin_d = 0;
 	struct typec_dp_state usb_dp_state = {0};
+
+	if (!tx_comm->hw_comm)
+		return NOTIFY_DONE;
+
+	event_ops = tx_comm->hw_comm->hw_base.event_ops;
+	if (!event_ops) {
+		DPTX_INFO("event_ops is null\n");
+		return NOTIFY_DONE;
+	}
 
 	switch (action) {
 	case MESON_TX_CONN_DPPHY_HPD_PLUGIN:
@@ -571,16 +580,17 @@ static int dptx_probe(struct platform_device *pdev)
 	return 0;
 
 dptx_init_tx_hw_fail:
-	tx_hw->uninit_tx_hw(tx_dev, tx_hw);
+	if (tx_hw->uninit_tx_hw)
+		tx_hw->uninit_tx_hw(tx_dev, tx_hw);
 meson_tx_probe_clk_fail:
 meson_tx_probe_phy_fail:
 	dptx_common_uninit(tx_comm);
 dptx_common_init_fail:
 dptx_get_dt_info_fail:
 	kfree(tx_comm);
-	tx_comm = NULL;
 dptx_common_alloc_fail:
-	plat_data->free_tx_hw(tx_hw);
+	if (plat_data->free_tx_hw)
+		plat_data->free_tx_hw(tx_hw);
 
 	return ret;
 }
@@ -589,29 +599,38 @@ static void dptx_remove(struct platform_device *pdev)
 {
 	const struct meson_tx_plat_data *plat_data;
 	struct device *device = &pdev->dev;
-	struct dptx_common *tx_comm = dev_get_drvdata(device);
+	struct dptx_common *tx_comm;
+	struct meson_tx_hw *tx_hw_base;
+
+	tx_comm = dev_get_drvdata(device);
+	if (!tx_comm)
+		return;
 	/* get config from device tree match */
 	plat_data = of_device_get_match_data(&pdev->dev);
 
-	if (!tx_comm)
+	if (!plat_data)
+		return;
+	tx_hw_base = tx_comm->base.tx_hw_base;
+	if (!tx_hw_base)
 		return;
 	if (tx_comm->vpu_link)
 		device_link_del(tx_comm->vpu_link);
 	dptx_common_procfs_destroy(tx_comm);
 	meson_tx_dpphy_unregister_notify(&tx_comm->dpphy_to_core_nb);
 	component_del(device, &dptx_bind_ops);
-
-	meson_tx_phy_exit(tx_comm->hw_comm->hw_base.tx_phy);
+	if (tx_comm->hw_comm)
+		meson_tx_phy_exit(tx_comm->hw_comm->hw_base.tx_phy);
 	dev_set_drvdata(device, NULL);
 	if (!tx_comm->is_edp_core)
 		dptx_hdcp_uninit(tx_comm);
 	dptx_common_uninit(tx_comm);
-	tx_comm->base.tx_hw_base->uninit_tx_hw(&tx_comm->base, tx_comm->base.tx_hw_base);
-	plat_data->free_tx_hw(tx_comm->base.tx_hw_base);
+	if (tx_hw_base->uninit_tx_hw)
+		tx_hw_base->uninit_tx_hw(&tx_comm->base, tx_hw_base);
+	if (plat_data->free_tx_hw)
+		plat_data->free_tx_hw(tx_hw_base);
 
 	DPTX_INFO("%s for dev_index[%d]\n", __func__, tx_comm->dev_idx);
 	kfree(tx_comm);
-	tx_comm = NULL;
 }
 
 /* only for external eDPTX driver. dptx core and

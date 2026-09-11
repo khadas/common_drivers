@@ -86,8 +86,8 @@ void hdmitx_set_s7_htxpll_clk_out(const u32 clk, u32 div)
 	u32 pll_od21 = 0;
 	u32 pll_od3 = 0;
 	struct hdmitx21_dev *hdev = get_hdmitx21_device();
-	enum hdmi_colorspace cs = HDMI_COLORSPACE_YUV444;
-	enum hdmi_color_depth cd = COLORDEPTH_24B;
+	enum hdmi_colorspace cs;
+	enum hdmi_color_depth cd;
 	struct hdmi_format_para *para = NULL;
 
 	if (!hdev)
@@ -133,13 +133,10 @@ void hdmitx_set_s7_htxpll_clk_out(const u32 clk, u32 div)
 	pll_od1 = (pll_od10 << 2) | pll_od11;
 
 	//pll_od20 for clk to phy
-	if ((div % 4) == 0) {
+	if ((div % 4) == 0)
 		pll_od20 = 2;
-		div = div / 4;
-	} else if ((div % 2) == 0) {
+	else if ((div % 2) == 0)
 		pll_od20 = 1;
-		div = div / 2;
-	}
 
 	//pll_od21 for clk_out2
 	if (cs == HDMI_COLORSPACE_YUV420)
@@ -183,7 +180,7 @@ void hdmitx21_phy_band_gap_en_s7(void)
 
 void hdmitx_set_phy_by_mode_s7(u32 mode)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 	u8 rterm = 0; /* this will get from efuse */
 
 	switch (mode) {

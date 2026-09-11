@@ -40,13 +40,17 @@ bool hdmitx_edid_validate_mode(struct rx_cap *rxcap, u32 vic)
 /* check if vic is supported by SOC hdmitx */
 int hdmitx_common_validate_vic(struct hdmitx_common *tx_comm, u32 vic)
 {
-	const struct hdmi_timing *timing = hdmitx_mode_vic_to_hdmi_timing(vic);
+	const struct hdmi_timing *timing;
 
-	if (!timing)
+	if (!tx_comm || !tx_comm->tx_hw)
 		return -EINVAL;
 
 	if (vic == HDMI_0_UNKNOWN ||
 		(vic >= HDMITX_VESA_OFFSET && !tx_comm->vesa_mode_en))
+		return -EINVAL;
+
+	timing = hdmitx_mode_vic_to_hdmi_timing(vic);
+	if (!timing)
 		return -EINVAL;
 
 	/* soc level filter */
@@ -100,7 +104,7 @@ int hdmitx_common_validate_vic(struct hdmitx_common *tx_comm, u32 vic)
 static bool hdmitx_check_dsc_support(struct tx_cap *hdmi_tx_cap,
 				     struct rx_cap *rxcap, struct hdmi_format_para *para)
 {
-	enum dsc_encode_mode dsc_mode = DSC_ENCODE_MAX;
+	enum dsc_encode_mode dsc_mode;
 	u8 dsc_slice_num = 0;
 	enum frl_rate_enum dsc_frl_rate = FRL_NONE;
 	u32 bytes_target = 0;
@@ -512,7 +516,7 @@ int hdmitx_common_validate_format_para(struct hdmitx_common *tx_comm,
 {
 	int ret = 0;
 
-	if (!tx_comm || !para)
+	if (!tx_comm || !para || !tx_comm->tx_hw)
 		return -EPERM;
 
 	if (para->vic == HDMI_0_UNKNOWN)

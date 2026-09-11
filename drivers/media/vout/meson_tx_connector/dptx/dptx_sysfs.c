@@ -163,14 +163,15 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 	const char *delim = " ";
 	char *token;
 	char *cur = (char *)buf;
-	unsigned int addr, val;
+	unsigned int addr = 0;
+	unsigned int val = 0;
 	struct meson_tx_dev *tx_dev = dptx_convert(dev);
 	struct dptx_common *tx_comm = to_dptx_common(tx_dev);
 	struct tx_timing *timing_list = NULL;
 	int cnt = 0;
 	int ret = 0;
 	static char test_color_attr[16];
-	struct reg_access reg_acc;
+	struct reg_access reg_acc = {0};
 	union tx_packet data = {0};
 	struct meson_tx_phy_cfg_opts *phy_conf;
 	struct meson_tx_phy *tx_phy;
@@ -182,6 +183,13 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 			0x08, 0x39, 0x13, 0x3d, 0x42, 0x40, 0xe8,
 			0x03, 0x32, 0x00, 0x00, 0x00, 0x00, 0x00};
 	u8 *tmp_buf = NULL;
+
+	if (!tx_comm || !tx_comm->hw_comm || !tx_comm->link_train ||
+			!tx_comm->tx_aux)
+		return 0;
+
+	if (!tx_dev || !tx_dev->tx_hw_base || !tx_dev->ops)
+		return 0;
 
 	phy_conf = &tx_comm->hw_comm->hw_base.tx_phy_conf;
 	tx_phy = tx_comm->hw_comm->hw_base.tx_phy;
@@ -318,7 +326,7 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 		/* step1: for pxp test color attribute, for example: "y444,10bit,f" */
 		token = strsep(&cur, delim);
 		if (!token) {
-			strcpy(test_color_attr, "rgb,8bit");
+			strscpy(test_color_attr, "rgb,8bit", sizeof(test_color_attr));
 			DPTX_ERROR("%s invalid attr, set default to rgb,8bit\n", __func__);
 			return count;
 		}
@@ -409,12 +417,13 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 		 */
 		tx_dev->sw_fmt_para.vid_clk_path = val;
 		tx_dev->sw_fmt_para.vc_id = val & 0x0f;
-		meson_tx_hw_cntl(tx_dev->tx_hw_base, PLATFORM_VID_CLK_PARAM_BUILD,
-			&tx_dev->sw_fmt_para, &tx_dev->tx_hw_base->tx_clk->tx_clk_cfg);
+		if (tx_dev->tx_hw_base->tx_clk)
+			meson_tx_hw_cntl(tx_dev->tx_hw_base, PLATFORM_VID_CLK_PARAM_BUILD,
+				&tx_dev->sw_fmt_para, &tx_dev->tx_hw_base->tx_clk->tx_clk_cfg);
 		DPTX_INFO("%s build clk_path: %#02x\n", __func__, val);
 	} else if (token && strncmp(token, "pre_enable", 10) == 0) {
 		/* step3: dptx_pre_mode_enable */
-		if (tx_dev->ops->pre_mode_enable)
+		if (tx_dev->ops && tx_dev->ops->pre_mode_enable)
 			ret = tx_dev->ops->pre_mode_enable(tx_dev, &tx_dev->sw_fmt_para);
 		DPTX_INFO("dptx_pre_mode_enable, ret: %d\n", ret);
 	} else if (token && strncmp(token, "force_pattern", 13) == 0) {
@@ -480,7 +489,8 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 		meson_tx_phy_power_off(tx_phy);
 		return count;
 	} else if (token && strncmp(token, "aux_gpio", 8) == 0) {
-		u32 gpio1, gpio2;
+		u32 gpio1 = 0;
+		u32 gpio2 = 0;
 		const char *msg[3] = {
 			"low",
 			"high",
@@ -661,9 +671,9 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 			 * echo aux wr 0x110 2 0x14 0x4 > debug
 			 */
 			int i;
-			u32 len;
+			u32 len = 0;
 			u32 data[16] = {0};
-			u8  aux_data[16] = {0};
+			u8 aux_data[16] = {0};
 
 			token = strsep(&cur, delim);
 			if (!token || kstrtouint(token, 16, &addr) < 0)
@@ -767,7 +777,7 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 			dptx_hw_cntl(&tx_comm->hw_comm->hw_base, DP_MST_INIT, NULL, NULL);
 		} else if (token && strncmp(token, "alloc", 5) == 0) {
 			struct mst_conf_vcps_param param = {0};
-			u32 temp;
+			u32 temp = 0;
 
 			token = strsep(&cur, delim);
 			if (!token || kstrtouint(token, 10, &temp) < 0)

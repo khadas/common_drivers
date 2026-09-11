@@ -306,7 +306,7 @@ static int amhdmitx_get_dt_info(struct platform_device *pdev, struct hdmitx_comm
 	struct pinctrl *pin;
 	int ret;
 #ifdef CONFIG_OF
-	int val;
+	int val = 0;
 	phandle phandler;
 	struct device_node *init_data;
 #else
@@ -404,7 +404,10 @@ static int amhdmitx_get_dt_info(struct platform_device *pdev, struct hdmitx_comm
 		/* Get res_1080p information */
 		ret = of_property_read_u32(pdev->dev.of_node, "res_1080p",
 					   &tx_comm->res_1080p);
-		tx_comm->res_1080p = !!tx_comm->res_1080p;
+		if (ret)
+			tx_comm->res_1080p = 0;
+		else
+			tx_comm->res_1080p = !!tx_comm->res_1080p;
 		/*
 		 * the max tmds cap is 600Mhz by default,
 		 * if soc limit to 1080p maximum, then the
@@ -486,13 +489,15 @@ static int amhdmitx_get_dt_info(struct platform_device *pdev, struct hdmitx_comm
 			if (!init_data)
 				HDMITX_INFO("not find device node\n");
 			tx_comm->config_data.vend_data =
-			kzalloc(sizeof(struct vendor_info_data), GFP_KERNEL);
-			if (!(tx_comm->config_data.vend_data))
+				kzalloc(sizeof(struct vendor_info_data), GFP_KERNEL);
+			if (!(tx_comm->config_data.vend_data)) {
 				HDMITX_INFO("not allocate memory\n");
-			ret = get_dt_vend_init_data
-			(init_data, tx_comm->config_data.vend_data);
-			if (ret)
-				HDMITX_INFO("not find vend_init_data\n");
+			} else {
+				ret = get_dt_vend_init_data
+					(init_data, tx_comm->config_data.vend_data);
+				if (ret)
+					HDMITX_INFO("not find vend_init_data\n");
+			}
 		}
 
 		/* is_preferred_frac_mode 0: not support, 1: support */
@@ -620,9 +625,15 @@ static const struct file_operations amhdmitx_fops = {
 #include <linux/amlogic/pm.h>
 int hdmitx_early_suspend(void *h)
 {
-	struct hdmitx_common *tx_comm = (struct hdmitx_common *)h;
+	struct hdmitx_common *tx_comm = NULL;
 	bool need_rst_ratio;
 	u32 arg = 0;
+
+	tx_comm = (struct hdmitx_common *)h;
+	if (!tx_comm) {
+		HDMITX_INFO(SYS "early suspend: tx_comm param is NULL\n");
+		return -EINVAL;
+	}
 
 	need_rst_ratio = hdmitx_find_vendor_ratio(tx_comm->edid_buf);
 	mutex_lock(&tx_comm->hdmimode_mutex);
@@ -671,6 +682,9 @@ int hdmitx_early_suspend(void *h)
 int hdmitx_late_resume(void *h)
 {
 	struct hdmitx_common *tx_comm = (struct hdmitx_common *)h;
+
+	if (!tx_comm)
+		return -EINVAL;
 
 	mutex_lock(&tx_comm->hdmimode_mutex);
 	hdmitx_common_late_resume(tx_comm);
@@ -786,6 +800,11 @@ static int amhdmitx_probe(struct platform_device *pdev)
 		HDMITX_INFO("%s: no match table\n", __func__);
 		return -1;
 	}
+	/* match->data may be NULL for some of_device_id entries */
+	if (!match->data) {
+		HDMITX_ERROR("%s: no chip data\n", __func__);
+		return -EINVAL;
+	}
 	chip_data = (struct amhdmitx_data_s *)match->data;
 	HDMITX_DEBUG("chip_type:%d chip_name:%s\n",
 		chip_data->chip_type,
@@ -812,9 +831,19 @@ static int amhdmitx_probe(struct platform_device *pdev)
 
 	r = alloc_chrdev_region(&tx_comm->hdmitx_id, 0, HDMI_TX_COUNT,
 				DEVICE_NAME);
+	if (r < 0) {
+		HDMITX_ERROR("%s: alloc_chrdev_region failed %d\n",
+			__func__, r);
+		return r;
+	}
 	cdev_init(&tx_comm->cdev, &amhdmitx_fops);
 	tx_comm->cdev.owner = THIS_MODULE;
 	r = cdev_add(&tx_comm->cdev, tx_comm->hdmitx_id, HDMI_TX_COUNT);
+	if (r) {
+		HDMITX_ERROR("%s: cdev_add failed %d\n", __func__, r);
+		unregister_chrdev_region(tx_comm->hdmitx_id, HDMI_TX_COUNT);
+		return r;
+	}
 
 	hdmitx_class = class_create(DEVICE_NAME);
 	if (IS_ERR(hdmitx_class)) {
@@ -849,8 +878,10 @@ static int amhdmitx_probe(struct platform_device *pdev)
 	hdmitx_common_attch_platform_data(tx_comm,
 		HDMITX_PLATFORM_TRACER, tx_tracer);
 	tx_comm->reboot_nb.notifier_call = hdmitx_reboot_notifier;
-	register_reboot_notifier(&tx_comm->reboot_nb);
-
+	r = register_reboot_notifier(&tx_comm->reboot_nb);
+	if (r)
+		HDMITX_ERROR("%s: register_reboot_notifier failed %d\n",
+			__func__, r);
 	/* init hw */
 	hw_comm->chip_data->hdmitx_ops->init_hw(hw_comm);
 	/* bind drm before hdmi event */
@@ -954,6 +985,10 @@ void hdmitx_common_sw_debug_func(struct hdmitx_common *tx_comm, const char *buf)
 		HDMITX_INFO("test hdcptx_comm_mode: %d\n", tx_comm->hdcptx_comm.test_hdcp_mode);
 	} else if (strncmp(tmpbuf, "drm_hdcp_op", 11) == 0) {
 		ret = kstrtoul(tmpbuf + 11, 16, &value);
+		if (ret) {
+			HDMITX_INFO("invalid drm_hdcp_op parameter\n");
+			return;
+		}
 		if (value == 0 && tx_comm->hdcptx_comm.drm_hdcp_disable)
 			tx_comm->hdcptx_comm.drm_hdcp_disable(tx_comm);
 		else if (value == 1 && tx_comm->hdcptx_comm.drm_hdcp_enable)
@@ -966,18 +1001,34 @@ void hdmitx_common_sw_debug_func(struct hdmitx_common *tx_comm, const char *buf)
 			drm_hdmitx_common_get_rx_hdcp_cap(tx_comm));
 	} else if (strncmp(tmpbuf, "avmute_frame", 12) == 0) {
 		ret = kstrtoul(tmpbuf + 12, 10, &value);
+		if (ret) {
+			HDMITX_INFO("invalid avmute_frame parameter\n");
+			return;
+		}
 		tx_comm->debug_param.avmute_frame = value;
 		HDMITX_INFO("avmute_frame = %lu\n", value);
 	} else if (strncmp(tmpbuf, "disable_delay", 13) == 0) {
 		ret = kstrtoul(tmpbuf + 13, 10, &value);
+		if (ret) {
+			HDMITX_INFO("invalid disable_delay parameter\n");
+			return;
+		}
 		tx_comm->debug_param.disable_delay_ms = value;
 		HDMITX_INFO("disable_delay_ms = %lu\n", value);
 	} else if (strncmp(tmpbuf, "dis_dmc_req", 11) == 0) {
 		ret = kstrtoul(tmpbuf + 11, 10, &value);
+		if (ret) {
+			HDMITX_INFO("invalid dis_dmc_req parameter\n");
+			return;
+		}
 		tx_comm->debug_param.dis_dmc_req = !!value;
 		HDMITX_INFO("dis_dmc_req = %lu\n", value);
 	} else if (strncmp(tmpbuf, "config_csc_en", 13) == 0) {
 		ret = kstrtoul(tmpbuf + 13, 0, &value);
+		if (ret) {
+			HDMITX_INFO("invalid config_csc_en parameter\n");
+			return;
+		}
 		HDMITX_INFO("config_csc_en to %lu\n", value);
 		if (value == 0)
 			tx_comm->config_csc_en = false;
@@ -1029,6 +1080,10 @@ void hdmitx_common_sw_debug_func(struct hdmitx_common *tx_comm, const char *buf)
 
 		HDMITX_INFO("fake plug %s\n", tmpbuf);
 		ret = kstrtoul(tmpbuf + 9, 10, &value);
+		if (ret) {
+			HDMITX_INFO("invalid fake plug parameter\n");
+			return;
+		}
 		mutex_lock(&tx_comm->hdmimode_mutex);
 		/*
 		 * before write 0 to fake_plug, echo hpd_lock1 > debug to ignore
@@ -1184,18 +1239,34 @@ void hdmitx_common_sw_debug_func(struct hdmitx_common *tx_comm, const char *buf)
 				__func__, tmpbuf + 9, test_fmt_attr);
 	} else if (strncmp(tmpbuf, "sspll", 5) == 0) {
 		ret = kstrtoul(tmpbuf + 5, 10, &value);
-		tx_comm->sspll = value & 0xFF;
-		HDMITX_INFO("set sspll: %d\n", tx_comm->sspll);
+		if (ret == 0) {
+			tx_comm->sspll = value & 0xFF;
+			HDMITX_INFO("set sspll: %d\n", tx_comm->sspll);
+		} else {
+			HDMITX_ERROR("sspll: invalid input\n");
+		}
 	} else if (strncmp(tmpbuf, "force_frac", 10) == 0) {
 		ret = kstrtoul(tmpbuf + 10, 10, &value);
+		if (ret) {
+			HDMITX_INFO("invalid force_frac parameter\n");
+			return;
+		}
 		tx_comm->force_frac_mode = value & 0x3;
 		HDMITX_INFO("set force_frac_mode: 0x%x\n", tx_comm->force_frac_mode);
 	} else if (strncmp(tmpbuf, "venc", 4) == 0) {
 		ret = kstrtoul(tmpbuf + 4, 10, &value);
+		if (ret) {
+			HDMITX_INFO("invalid venc parameter\n");
+			return;
+		}
 		tx_comm->enc_idx = value;
 		HDMITX_INFO("set venc index: %d\n", tx_comm->enc_idx);
 	} else if (strncmp(tmpbuf, "drm_modeset_flag", 16) == 0) {
 		ret = kstrtoul(tmpbuf + 16, 10, &value);
+		if (ret) {
+			HDMITX_INFO("invalid drm_modeset_flag parameter\n");
+			return;
+		}
 		tx_comm->drm_modeset_flag = !!value;
 		HDMITX_INFO("set drm_modeset_flag: %d\n", tx_comm->drm_modeset_flag);
 	}
@@ -1317,6 +1388,9 @@ static int amhdmitx_resume(struct platform_device *pdev)
 	struct hdmitx_hw_common *tx_hw_base = tx_comm->tx_hw;
 	bool arg = true;
 
+	if (!tx_comm->event_mgr)
+		return -EINVAL;
+
 	HDMITX_INFO("amhdmitx: resume\n");
 	/* for EE suspend, need pin mux again */
 	hdmitx_pin_mux(pdev, tx_comm);
@@ -1329,6 +1403,7 @@ static int amhdmitx_resume(struct platform_device *pdev)
 	 */
 	if (tx_hw_base->chip_data->chip_type >= MESON_CPU_ID_S7)
 		hdmitx_hw_cntl(tx_hw_base, CORE_MISC_HW_INIT, (void *)&arg, NULL);
+
 	mutex_lock(&tx_comm->hdmimode_mutex);
 	hdmitx_event_mgr_suspend(tx_comm->event_mgr, false);
 	/* need to update EDID in case TV changed during suspend */

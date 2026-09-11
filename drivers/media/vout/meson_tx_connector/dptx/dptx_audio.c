@@ -30,6 +30,12 @@ static int dptx_common_update_aud_conf(struct dptx_common *tx_comm,
 	if (!tx_comm || !para)
 		return -EINVAL;
 
+	if (!tx_comm->base.aud_param)
+		return -EINVAL;
+
+	if (!tx_comm->hw_comm || !tx_comm->hw_comm->aud_conf)
+		return -EINVAL;
+
 	aud_conf = tx_comm->hw_comm->aud_conf;
 	aud_para = tx_comm->base.aud_param;
 
@@ -68,18 +74,26 @@ static int dptx_set_audio_mode(int id, unsigned long cmd, void *para)
 	int i;
 
 	if (id != CONN_DPTX_AUDIO_0)
-		return -1;
+		return -EINVAL;
+
+	if (!aud_param)
+		return -EINVAL;
 
 	/* step1, get audio para */
 	tx_aud = meson_tx_get_audio_tx(id);
 	if (!tx_aud) {
 		DPTX_ERROR("audio: Failed to get audio tx for id %d\n", id);
-		return -1;
+		return -EINVAL;
 	}
 	tx_comm = (struct dptx_common *)tx_aud->inst_data;
 	if (!tx_comm) {
 		DPTX_ERROR("audio: Invalid inst_data in audio tx\n");
-		return -1;
+		return -EINVAL;
+	}
+
+	if (!tx_comm->hw_comm || !tx_comm->hw_comm->aud_conf) {
+		DPTX_ERROR("audio: hw_comm or aud_conf is NULL\n");
+		return -EINVAL;
 	}
 
 	if (aud_param->prepare) {
@@ -95,6 +109,11 @@ static int dptx_set_audio_mode(int id, unsigned long cmd, void *para)
 		aud_param->i2s_ch_mask, aud_param->aud_src_if);
 	n_rate = aud_samp_rate_map(aud_param->rate);
 	n_size = aud_size_map(aud_param->size);
+	if (!tx_comm->base.aud_param) {
+		DPTX_ERROR("audio: base aud_param is NULL\n");
+		return -EINVAL;
+	}
+
 	tx_comm->base.aud_param->rate = n_rate;
 	tx_comm->base.aud_param->type = cmd;
 	tx_comm->base.aud_param->size = n_size;
@@ -108,6 +127,7 @@ static int dptx_set_audio_mode(int id, unsigned long cmd, void *para)
 
 	/* step2, build hw para with audio para */
 	/* dptx audio sample rate: hw config use rate like 48000 */
+
 	tx_comm->hw_comm->aud_conf->sample_rate = aud_param->rate;
 	ret = dptx_common_update_aud_conf(tx_comm, &tx_comm->base.sw_fmt_para);
 	if (ret < 0) {
@@ -134,13 +154,18 @@ static void dptx_mute_audio(int id, unsigned int flag)
 		return;
 
 	tx_aud = meson_tx_get_audio_tx(id);
-	if (!tx_aud) {
+	if (!tx_aud || !tx_aud->inst_data) {
 		DPTX_ERROR("audio: mute_audio fail!!!\n");
 		return;
 	}
+
 	tx_comm = (struct dptx_common *)tx_aud->inst_data;
 
 	dptx_hw_cntl(tx_comm->base.tx_hw_base, AUDIO_MUTE_OP, (void *)&flag, NULL);
+	if (!tx_comm->base.aud_param) {
+		DPTX_ERROR("audio: mute_audio fail, aud_param is NULL\n");
+		return;
+	}
 	/* note the audio mute status */
 	tx_comm->base.aud_param->aud_output_en = !!flag;
 }
@@ -152,14 +177,18 @@ static int dptx_get_audio_status(int id)
 	struct dptx_common *tx_comm;
 
 	if (id != CONN_DPTX_AUDIO_0)
-		return -1;
+		return -EINVAL;
 
 	tx_aud = meson_tx_get_audio_tx(id);
-	if (!tx_aud) {
+	if (!tx_aud || !tx_aud->inst_data) {
 		DPTX_ERROR("audio: get audio status fail!!!\n");
 		return 0;
 	}
 	tx_comm = (struct dptx_common *)tx_aud->inst_data;
+	if (!tx_comm || !tx_comm->base.aud_param) {
+		DPTX_ERROR("audio: aud_param is null\n");
+		return -EINVAL;
+	}
 	DPTX_INFO("audio: get status = %d\n", tx_comm->base.aud_param->aud_output_en);
 
 	return !!tx_comm->base.aud_param->aud_output_en;
@@ -221,8 +250,10 @@ void dptx_audio_init(struct dptx_common *tx_comm)
 
 err_aud_conf:
 	kfree(tx_comm->base.aud_param);
-err_aud_param:
+	tx_comm->base.aud_param = NULL;
 	kfree(tx_comm->base.tx_aud);
+err_aud_param:
+	tx_comm->base.tx_aud = NULL;
 err_tx_aud:
 	return;
 }

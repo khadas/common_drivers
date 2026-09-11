@@ -749,6 +749,12 @@ static struct tx_vrr_params vrr_para;
 
 void tx_vrr_params_init(void)
 {
+	/*
+	 * spin_lock_init() expands to do_raw_spin_lock_init() via
+	 * spinlock_check(), which initializes the lock in place; its
+	 * return value is intentionally unused, so this is a false positive.
+	 */
+	/* coverity[useless_call:SUPPRESS] */
 	spin_lock_init(&vrr_para.lock);
 }
 
@@ -928,7 +934,6 @@ static void vrr_init_qms_para(struct hdmitx_common *tx_comm, struct tx_vrr_param
 	const struct mvrr_const_val *mval;
 	struct vrr_conf_para *conf = &para->conf_params;
 	struct emp_packet_st *vrr_pkt = &para->emp_vrr_pkt;
-	u8 fva_factor = conf->fva_factor;
 	u16 brr_rate = 60;
 	enum hdmi_vic brr_vic = conf->brr_vic;
 	u16 brr_vfront;
@@ -941,10 +946,6 @@ static void vrr_init_qms_para(struct hdmitx_common *tx_comm, struct tx_vrr_param
 	hdmitx_common_setup_vsif_packet(tx_comm, VT_ALLM, 0, NULL);
 
 	hdmitx_get_vrr_params(conf);
-	if (conf->type == T_VRR_GAME) {
-		if (fva_factor == 0)
-			fva_factor = 1; /* at least be 1 */
-	}
 	para->mconst_val = search_vrrconf_mconst(brr_vic, conf->duration);
 	if (!para->mconst_val) {
 		HDMITX_INFO("qms: use the default const_hdmi1080p60_6000\n");
@@ -1482,6 +1483,11 @@ irqreturn_t hdmitx_vrr_vsync_handler(struct hdmitx21_dev *hdev)
 
 	if (vrr->conf_params.type == T_VRR_GAME) {
 		hdmitx_vrr_game_handler(hdev);
+		return IRQ_HANDLED;
+	}
+
+	if (!vrr->mconst_val) {
+		HDMITX_ERROR("vrr mconst_val is NULL\n");
 		return IRQ_HANDLED;
 	}
 

@@ -124,20 +124,31 @@ int dptx_hpd_plugin(struct meson_tx_dev *tx_dev)
 int dptx_hpd_plugout(struct meson_tx_dev *tx_dev)
 {
 	u8 en = 0;
-	struct dptx_common *tx_comm = container_of(tx_dev, struct dptx_common, base);
+	struct dptx_common *tx_comm = NULL;
+	struct meson_tx_hw *tx_hw_base;
 
+	if (!tx_dev)
+		return -EINVAL;
+
+	tx_hw_base = tx_dev->tx_hw_base;
+	if (!tx_hw_base)
+		return -EINVAL;
 	DPTX_INFO("%s %px\n", __func__, tx_dev);
+
+	tx_comm = container_of(tx_dev, struct dptx_common, base);
+	if (!tx_comm->hw_comm)
+		return -EINVAL;
 
 	dptx_set_hpd_over(tx_dev, false);
 	/* DP V1.4a chapter5.1.4, disable the Main-Link as a power-saving measure */
-	meson_tx_phy_power_off(tx_dev->tx_hw_base->tx_phy);
-	memset(&tx_dev->tx_hw_base->tx_phy_conf, 0, sizeof(tx_dev->tx_hw_base->tx_phy_conf));
+	meson_tx_phy_power_off(tx_hw_base->tx_phy);
+	memset(&tx_hw_base->tx_phy_conf, 0, sizeof(tx_hw_base->tx_phy_conf));
 	/* disable core output
 	 * disable the input/output of vc_id channel
 	 * TODO: for MST, need disable all channel
 	 */
 	en = (0x0 << 0) | (tx_dev->sw_fmt_para.vc_id << 4);
-	dptx_hw_cntl(tx_dev->tx_hw_base, DP_TRANSMITTER_OUTPUT_EN, &en, NULL);
+	dptx_hw_cntl(tx_hw_base, DP_TRANSMITTER_OUTPUT_EN, &en, NULL);
 	/* clear hdr packet */
 	dptx_drm_infoframe_set(tx_comm->hw_comm, tx_dev->sw_fmt_para.vc_id, NULL);
 	tx_comm->hdr_transfer_feature = T_UNKNOWN;
@@ -169,7 +180,11 @@ int dptx_set_sink_power_status(struct dptx_common *tx_comm, bool power_on)
 	u8 sink_power_status = 0;
 	int err;
 
-	WARN_ON(!tx_comm);
+	if (!tx_comm) {
+		DPTX_ERROR("tx_comm is NULL\n");
+		return -EINVAL;
+	}
+
 	if (power_on)
 		set_power_state = DP_SET_POWER_D0;
 	err = dptx_aux_write_dpcd(tx_comm->tx_aux, DP_SET_POWER, &set_power_state, 1);
@@ -262,13 +277,15 @@ int dptx_get_mode_list(struct dptx_common *tx_comm, struct tx_timing **timing_li
 
 	/* step1: only select VIC which is supported in EDID */
 	/* copy edid vic list */
-	if (prxcap->video_cap.vic_count > 0)
+	/* edid_vics is only allocated when vic_count > 0, check it before memcpy */
+	if (edid_vics && prxcap->video_cap.vic_count > 0)
 		memcpy(edid_vics, prxcap->video_cap.vic, sizeof(u32) * prxcap->video_cap.vic_count);
-	if (prxcap->vesa_timing_count > 0)
+	if (edid_vics && prxcap->vesa_timing_count > 0)
 		memcpy(&edid_vics[prxcap->video_cap.vic_count], prxcap->vesa_timing,
 			sizeof(u32) * prxcap->vesa_timing_count);
 
-	for (i = 0; i < vic_count; i++) {
+	/* edid_vics is only allocated when vic_count > 0, guard the loop */
+	for (i = 0; edid_vics && i < vic_count; i++) {
 		vic = edid_vics[i];
 		if (vic == HDMI_0_UNKNOWN)
 			continue;
@@ -304,13 +321,18 @@ int dptx_get_mode_list(struct dptx_common *tx_comm, struct tx_timing **timing_li
 	}
 
 	/* step3: filter supported timings and VICs in Display_ID */
-	for (i = 0; i < disp_id_cap->timing_count; i++) {
-		display_id_timing = &disp_id_cap->timing[i / BLK_TIMING_CNT][i % BLK_TIMING_CNT];
-		/* always treat timing supported under pxp */
-		if (!tx_comm->base.pxp_mode &&
-			!dptx_validate_timing_with_basic_cs(&tx_comm->base, display_id_timing))
-			continue;
-		memcpy(&dptx_timings[count++], display_id_timing, sizeof(*display_id_timing));
+	if (disp_id_cap->timing) {
+		for (i = 0; i < disp_id_cap->timing_count; i++) {
+			display_id_timing =
+				&disp_id_cap->timing[i / BLK_TIMING_CNT][i % BLK_TIMING_CNT];
+			/* always treat timing supported under pxp */
+			if (!tx_comm->base.pxp_mode &&
+				!dptx_validate_timing_with_basic_cs(&tx_comm->base,
+					display_id_timing))
+				continue;
+			memcpy(&dptx_timings[count++], display_id_timing,
+					sizeof(*display_id_timing));
+		}
 	}
 	for (i = 0; i < disp_id_cap->video_cap.vic_count; i++) {
 		vic = disp_id_cap->video_cap.vic[i];
@@ -503,6 +525,9 @@ EXPORT_SYMBOL(dptx_common_edid_parse);
 
 int dptx_common_get_hdr_status(struct dptx_common *tx_comm)
 {
+	if (!tx_comm)
+		return -EINVAL;
+
 	/* todo:hdr module development */
 	return 6;
 }
@@ -511,12 +536,13 @@ EXPORT_SYMBOL(dptx_common_get_hdr_status);
 unsigned int dptx_common_get_content_types(struct dptx_common *tx_comm)
 {
 	unsigned int types = 1 << DRM_MODE_CONTENT_TYPE_NO_DATA;/*NONE DATA*/
-	struct rx_cap *prxcap = &tx_comm->base.rxcap;
+	struct rx_cap *prxcap = NULL;
 
 	if (!tx_comm) {
 		DPTX_ERROR("%s: invalid param\n", __func__);
 		return -EINVAL;
 	}
+	prxcap = &tx_comm->base.rxcap;
 	if (prxcap->cnc0)
 		types |= 1 << DRM_MODE_CONTENT_TYPE_GRAPHICS;
 	if (prxcap->cnc1)
@@ -607,12 +633,13 @@ int dptx_common_avmute_locked(struct dptx_common *tx_comm,
 	unsigned int mute_us = 0;
 	unsigned int avmute_frame = 0;
 	u32 arg = 0;
-	struct meson_tx_dev *tx_dev = &tx_comm->base;
+	struct meson_tx_dev *tx_dev = NULL;
 
 	if (!tx_comm || !tx_comm->hw_comm) {
 		DPTX_ERROR("%s: invalid param\n", __func__);
 		return -EINVAL;
 	}
+	tx_dev = &tx_comm->base;
 	avmute_frame = tx_comm->debug_param.avmute_frame;
 	mute_us =
 		avmute_frame * meson_tx_mode_get_frame_duration(&tx_dev->sw_fmt_para.timing);
@@ -872,6 +899,11 @@ int dptx_calc_hw_fmt_para(struct meson_tx_dev *tx_base, struct meson_tx_format_p
 	DPTX_DEBUG_VINFO("bandwidth: %s cs %d cd %d bandwidth %dkHz Rate %d Count %d\n",
 		sw_para->name, sw_para->cs, sw_para->cd, bandwidth, rate, count);
 
+	if (!tx_comm->link_train) {
+		DPTX_ERROR("[%s]: link_train is null\n", __func__);
+		return -EINVAL;
+	}
+
 	/* use force link rate and lane count if it's enabled */
 	if (tx_comm->link_train->force_lr >= DPTX_LINK_RATE_1P62GHZ &&
 		tx_comm->link_train->force_lr < DPTX_LINK_RATE_MAX)
@@ -909,6 +941,9 @@ int dptx_build_hw_format_para(struct meson_tx_dev *tx_base,
 
 static int dptx_pre_mode_enable(struct meson_tx_dev *tx_dev, struct meson_tx_format_para *para)
 {
+	if (!tx_dev->tx_hw_base || !para)
+		return -EINVAL;
+
 	return dptx_hw_cntl(tx_dev->tx_hw_base, MODE_FLOW_PRE_ENABLE_MODE, para, NULL);
 }
 
@@ -916,7 +951,7 @@ static int dptx_hw_fmt_para_to_phy_conf(struct dptx_hw_fmt_para *hw_para,
 					struct meson_tx_phy_cfg_opts *phy_conf)
 {
 	if (!hw_para || !phy_conf)
-		return -1;
+		return -EINVAL;
 	/* note: in the dp_ops, here need to multiple 10 */
 	phy_conf->dp_ops.link_rate = hw_para->link_rate * 270;
 	phy_conf->dp_ops.lanes = hw_para->lane_count;
@@ -942,17 +977,20 @@ int dptx_link_training(struct dptx_common *tx_comm)
 		return ret;
 
 	link_train = tx_comm->link_train;
-	if (WARN_ON(!link_train))
+	if (!link_train)
 		return ret;
 
 	mutex_lock(&link_train->link_train_mutex);
 	tx_dev = &tx_comm->base;
 	tx_hw_base = tx_dev->tx_hw_base;
-
+	if (!tx_hw_base) {
+		mutex_unlock(&link_train->link_train_mutex);
+		return ret;
+	}
 	/* eDP has its phy setting, here is only for dptx phy configure */
 	if (tx_hw_base->tx_phy) {
-		memset(&tx_dev->tx_hw_base->tx_phy_conf, 0,
-			sizeof(tx_dev->tx_hw_base->tx_phy_conf));
+		memset(&tx_hw_base->tx_phy_conf, 0,
+			sizeof(tx_hw_base->tx_phy_conf));
 		dptx_hw_fmt_para_to_phy_conf(&tx_dev->sw_fmt_para.tx_hw_para.dptx_hw_para,
 			&tx_hw_base->tx_phy_conf);
 
@@ -973,8 +1011,8 @@ int dptx_link_training(struct dptx_common *tx_comm)
 			ops->dp_ops.link_rate, ops->dp_ops.lanes, ssc_en);
 		meson_tx_phy_set_mode(tx_hw_base->tx_phy, PHY_DP, &tx_hw_base->tx_phy_conf);
 	}
-	for (i = 0; i <= tx_comm->link_train->lt_retry_cnt; i++) {
-		ret = dptx_aux_link_training(tx_comm->link_train);
+	for (i = 0; i <= link_train->lt_retry_cnt; i++) {
+		ret = dptx_aux_link_training(link_train);
 		if (ret == 0)
 			break;
 	}
@@ -986,13 +1024,14 @@ int dptx_link_training(struct dptx_common *tx_comm)
 int edptx_set_phy_mode(struct dptx_common *tx_comm, u8 link_rate, u8 lane_count)
 {
 	int ret = 0;
-	struct meson_tx_phy *tx_phy = tx_comm->base.tx_hw_base->tx_phy;
+	struct meson_tx_phy *tx_phy = NULL;
 	struct meson_tx_phy_cfg_opts tx_phy_conf;
 
-	if (!tx_comm->edp_usage)
+	if (!tx_comm || !tx_comm->edp_usage || !tx_comm->base.tx_hw_base)
 		return -EINVAL;
 
-	if (!tx_comm->is_edp_core) {
+	tx_phy = tx_comm->base.tx_hw_base->tx_phy;
+	if (!tx_comm->is_edp_core && tx_phy) {
 		/* only for dp comb phy, use default ssc/flip/pin_state */
 		memset(&tx_phy_conf, 0,	sizeof(tx_phy_conf));
 
@@ -1030,6 +1069,9 @@ static int dptx_mode_enable(struct meson_tx_dev *tx_dev, struct meson_tx_format_
 		return ret;
 	/* skip core & phy setting */
 	if (tx_dev->skip_phy_setting)
+		return ret;
+
+	if (!tx_dev->tx_hw_base)
 		return ret;
 
 	tx_comm = to_dptx_common(tx_dev);
@@ -1098,6 +1140,8 @@ static int dptx_post_mode_enable(struct meson_tx_dev *tx_dev, struct meson_tx_fo
 	if (!tx_dev || !para)
 		return -EINVAL;
 	tx_comm = to_dptx_common(tx_dev);
+	if (!tx_comm || !tx_comm->hw_comm)
+		return -EINVAL;
 	/*
 	 * attach vinfo, if hdr_cap and dv_cap change, the HDR/DV module will
 	 * call the packet sending function, need to set ready flag to 1 first
@@ -1140,6 +1184,7 @@ unsigned int dptx_common_set_hdcp_mode(struct dptx_common *tx_comm, u8 hdcp_mode
 		DPTX_ERROR("NULL tx_comm instance\n");
 		return -EINVAL;
 	}
+
 	DPTX_INFO("set hdcp_mode: %d, hdcp_state:%d\n", hdcp_mode, hdcp_state);
 	hdcptx_comm = &tx_comm->hdcptx_comm;
 
@@ -1223,12 +1268,19 @@ static void dptx_phy_automated_test(struct dptx_common *tx_comm)
 	u8 lc;
 	u32 phy_test_pattern = 0;
 	u8 temp;
+	int ret;
 
-	if (!tx_comm)
+	if (!tx_comm || !tx_comm->hw_comm || !tx_comm->link_train)
 		return;
 	tx_hw_base = tx_comm->base.tx_hw_base;
+	if (!tx_hw_base)
+		return;
 	phy_conf = &tx_hw_base->tx_phy_conf;
-	dptx_aux_read_dpcd(tx_comm->tx_aux, DP_TEST_REQUEST, dpcd_buf218, sizeof(dpcd_buf218));
+	ret = dptx_aux_read_dpcd(tx_comm->tx_aux, DP_TEST_REQUEST, dpcd_buf218,
+			sizeof(dpcd_buf218));
+	if (ret < 0)
+		return;
+
 	dump_raw_dpcd(dpcd_buf218, sizeof(dpcd_buf218), DP_TEST_REQUEST);
 	DPTX_DEBUG_AUX("TEST_REQUEST: %#x\n", dpcd_buf218[0]);
 
@@ -1244,7 +1296,10 @@ static void dptx_phy_automated_test(struct dptx_common *tx_comm)
 	dptx_aux_write_dpcd(tx_comm->tx_aux, DP_TEST_RESPONSE, &dpcd_tmp, 1);
 	DPTX_DEBUG_AUX("DP_TEST_ACK\n");
 
-	dptx_aux_read_dpcd(tx_comm->tx_aux, DP_MAX_DOWNSPREAD, &dpcd_tmp, 1);
+	ret = dptx_aux_read_dpcd(tx_comm->tx_aux, DP_MAX_DOWNSPREAD, &dpcd_tmp, 1);
+	if (ret < 0)
+		return;
+
 	lr = dpcd_buf218[DP_TEST_LINK_RATE - DP_TEST_REQUEST];
 	lc = dpcd_buf218[DP_TEST_LANE_COUNT - DP_TEST_REQUEST] & 0x1f;
 	tx_comm->link_train->force_lr = lr;
@@ -1271,12 +1326,18 @@ static void dptx_phy_automated_test(struct dptx_common *tx_comm)
 	if (dpcd_buf218[0] & DP_TEST_LINK_PHY_TEST_PATTERN) {
 		meson_tx_phy_set_mode(tx_hw_base->tx_phy, PHY_DP, phy_conf);
 		DPTX_DEBUG_AUX("DP_TEST_LINK_PHY_TEST_PATTERN\n");
-		dptx_aux_read_dpcd(tx_comm->tx_aux, DP_ADJUST_REQUEST_LANE0_1, dpcd_buf206,
+		ret = dptx_aux_read_dpcd(tx_comm->tx_aux, DP_ADJUST_REQUEST_LANE0_1, dpcd_buf206,
 				   sizeof(dpcd_buf206));
-		dptx_aux_read_dpcd(tx_comm->tx_aux, DP_PHY_TEST_PATTERN, dpcd_buf248,
+		if (ret < 0)
+			return;
+		ret = dptx_aux_read_dpcd(tx_comm->tx_aux, DP_PHY_TEST_PATTERN, dpcd_buf248,
 				   sizeof(dpcd_buf248));
-		dptx_aux_read_dpcd(tx_comm->tx_aux, DP_TEST_80BIT_CUSTOM_PATTERN_7_0, dpcd_buf250,
-				   sizeof(dpcd_buf250));
+		if (ret < 0)
+			return;
+		ret = dptx_aux_read_dpcd(tx_comm->tx_aux, DP_TEST_80BIT_CUSTOM_PATTERN_7_0,
+				dpcd_buf250, sizeof(dpcd_buf250));
+		if (ret < 0)
+			return;
 		dump_raw_dpcd(dpcd_buf206, sizeof(dpcd_buf206), DP_ADJUST_REQUEST_LANE0_1);
 		dump_raw_dpcd(dpcd_buf248, sizeof(dpcd_buf248), DP_PHY_TEST_PATTERN);
 		dump_raw_dpcd(dpcd_buf250, sizeof(dpcd_buf250), DP_TEST_80BIT_CUSTOM_PATTERN_7_0);
@@ -1611,10 +1672,10 @@ next:
 		/* TODO, per Table 2-163, Sticky until cleared by a write of 1 */
 		DPTX_DEBUG_AUX("hpd irq for DSC RC Buffer Under-run\n");
 	}
-	if (dprx_esi_buf[15] & BIT(1)) {
+	if (dprx_esi_buf[15] & BIT(1))
 		/* TODO, per Table 2-163, Sticky until cleared by a write of 1 */
 		DPTX_DEBUG_AUX("hpd irq for DSC RC Buffer Overflow\n");
-	}
+
 	if (dprx_esi_buf[15] & BIT(2)) {
 		/* TODO, per Table 2-163, Sticky until cleared by a write of 1 */
 		DPTX_DEBUG_AUX("hpd irq for DSC Chunk Length mismatch with PPS\n");
@@ -1644,14 +1705,16 @@ static int dptx_common_task_init(struct dptx_common *tx_comm)
 	int i;
 	int ret = 0;
 
-	if (!tx_comm) {
+	if (!tx_comm || !tx_comm->base.task_mgr) {
 		DPTX_ERROR("%s NULL tx_comm pointer\n", __func__);
 		return -EINVAL;
 	}
 
 	for (i = 0; i < ARRAY_SIZE(dptx_common_task_infos); i++) {
-		sprintf(dptx_common_task_infos[i].queue_name, "dptx%d_%s", tx_comm->dev_idx,
-			dptx_common_task_infos[i].init_queue_name);
+		scnprintf(dptx_common_task_infos[i].queue_name,
+				sizeof(dptx_common_task_infos[i].queue_name),
+				"dptx%d_%s", tx_comm->dev_idx,
+				dptx_common_task_infos[i].init_queue_name);
 		ret = tx_task_mgr_setup_task(tx_comm->base.task_mgr,
 			&dptx_common_task_infos[i], tx_comm);
 		if (ret)
@@ -1664,13 +1727,14 @@ static int dptx_common_task_init(struct dptx_common *tx_comm)
 
 int dptx_common_init(struct dptx_common *tx_comm, struct dptx_hw_common *hw_comm)
 {
-	struct meson_tx_dev *tx_dev = &tx_comm->base;
+	struct meson_tx_dev *tx_dev = NULL;
 	int ret = 0;
 
-	if (!tx_comm || !hw_comm) {
+	if (!tx_comm || !hw_comm || !tx_comm->hw_comm) {
 		DPTX_ERROR("%s: invalid input pointer\n", __func__);
 		return -EINVAL;
 	}
+	tx_dev = &tx_comm->base;
 	/* init connector_type */
 	tx_comm->base.conn_dev.connector_type =
 		((tx_comm->is_edp_core || tx_comm->edp_usage) ? DRM_MODE_CONNECTOR_MESON_TX_EDP_A :
@@ -1684,6 +1748,12 @@ int dptx_common_init(struct dptx_common *tx_comm, struct dptx_hw_common *hw_comm
 	mutex_init(&tx_dev->set_mode_mutex);
 	mutex_init(&tx_dev->valid_mode_mutex);
 
+	/*
+	 * spin_lock_init() is the required lock initializer; the internal
+	 * spinlock_check() is only used by the macro for debug validation and
+	 * its return value is intentionally unused, so this is a false positive.
+	 */
+	/* coverity[useless_call:SUPPRESS] */
 	spin_lock_init(&tx_comm->edid_spinlock);
 	/* for eDPTX, register vout server by external edptx driver */
 	if (tx_comm->drm_dptx_id == (DRM_MODE_CONNECTOR_MESON_TX_DP_A + tx_comm->base.enc_idx)) {
@@ -1725,7 +1795,7 @@ int dptx_common_init(struct dptx_common *tx_comm, struct dptx_hw_common *hw_comm
 
 int dptx_common_uninit(struct dptx_common *tx_comm)
 {
-	if (!tx_comm)
+	if (!tx_comm || !tx_comm->hw_comm)
 		return -EINVAL;
 
 	kfree(tx_comm->hw_comm->sdp_buf);

@@ -120,21 +120,26 @@ static int read_avmute(void)
 static irqreturn_t dptx_hdcp22_intr_top_handler(int irq, void *dev)
 {
 	struct dptx_common *tx_comm = (struct dptx_common *)dev;
-	struct dptx_hw_common *hw_comm = tx_comm->hw_comm;
-	struct dptx20_hw *tx20_hw = to_dptx20_hw(hw_comm);
+	struct dptx_hw_common *hw_comm = NULL;
+	struct dptx20_hw *tx20_hw = NULL;
 	struct dp_intr_t *pint = (struct dp_intr_t *)&dptx_all_intr;
 	int i;
 	u32 tmp;
 
+	if (!tx_comm || !tx_comm->hw_comm)
+		return IRQ_HANDLED;
+
+	hw_comm = tx_comm->hw_comm;
+	tx20_hw = to_dptx20_hw(hw_comm);
 	for (i = 0; i < sizeof(struct dptx_intr) / sizeof(struct dp_intr_t); i++, pint++) {
 		/* if last bottom half of interrupt is not finished, should keep
 		 * the interrupt state, only clear it after it is already
 		 * used in bottom half of interrupt handle
 		 */
-		tmp = dptx20_reg_read(tx_comm->hw_comm, CORE_LEVEL, pint->intr_st_reg);
+		tmp = dptx20_reg_read(hw_comm, CORE_LEVEL, pint->intr_st_reg);
 		pint->st_data |= tmp;
 		/* clear interrupts */
-		dptx20_reg_write(tx_comm->hw_comm, CORE_LEVEL, pint->intr_clr_reg, pint->st_data);
+		dptx20_reg_write(hw_comm, CORE_LEVEL, pint->intr_clr_reg, pint->st_data);
 	}
 	/* schedule work to handle hdcp22 intr */
 	tx_task_mgr_queue_task(tx20_hw->task_mgr, HDCP_INTR_TASK, 0);
@@ -406,7 +411,7 @@ static void dptx_hdcp22_intr_bottom_handler(void *para)
 	struct dp_intr_t *pint = (struct dp_intr_t *)&dptx_all_intr;
 	u32 i;
 
-	if (!tx_comm) {
+	if (!tx_comm || !tx_comm->hw_comm) {
 		DPTX_ERROR("NULL tx_comm pointer\n");
 		return;
 	}
@@ -473,8 +478,13 @@ static int dptx20_task_init(struct dptx_common *tx_comm)
 	if (!tx20_hw->task_mgr)
 		return -ENOMEM;
 
+	/*
+	 * queue_name is written via snprintf with sizeof() bound, no overflow risk.
+	 */
 	for (i = 0; i < ARRAY_SIZE(dptx20_task_infos); i++) {
-		sprintf(dptx20_task_infos[i].queue_name, "dptx%d_%s", tx_comm->hw_comm->dev_idx,
+		snprintf(dptx20_task_infos[i].queue_name,
+			 sizeof(dptx20_task_infos[i].queue_name),
+			 "dptx%d_%s", tx_comm->hw_comm->dev_idx,
 			dptx20_task_infos[i].init_queue_name);
 		ret = tx_task_mgr_setup_task(tx20_hw->task_mgr, &dptx20_task_infos[i], tx_comm);
 		if (ret)
@@ -641,7 +651,7 @@ static int dptx_setup_irq(struct dptx_common *tx_comm)
 
 static void dptx_free_irq(struct dptx_common *tx_comm)
 {
-	if (!tx_comm)
+	if (!tx_comm || !tx_comm->hw_comm)
 		return;
 
 	free_irq(tx_comm->hw_comm->dptx_irq_id, (void *)tx_comm->hw_comm);
@@ -1027,6 +1037,9 @@ static void dptx_hw_intr_init(struct dptx_common *tx_comm, struct dptx_hw_common
 
 void dptx_hdcp_enable_intr(struct dptx_hw_common *hw_comm, bool en)
 {
+	if (!hw_comm)
+		return;
+
 	dptx_hdcp2x_intr_enable(hw_comm, (struct dp_intr_t *)&dptx_all_intr.cp2tx_intr0, en);
 	dptx_hdcp2x_intr_enable(hw_comm, (struct dp_intr_t *)&dptx_all_intr.cp2tx_intr1, en);
 	dptx_hdcp2x_intr_enable(hw_comm, (struct dp_intr_t *)&dptx_all_intr.cp2tx_intr2, en);
@@ -1084,6 +1097,9 @@ static void dptx_hw_dptx_task_init(struct dptx_common *tx_comm, struct dptx_hw_c
 /* #2.2 Initialize HDCP task */
 static void dptx_hw_hdcp2_task_init(struct dptx_common *tx_comm)
 {
+	if (!tx_comm || !tx_comm->hw_comm)
+		return;
+
 	tx_comm->hw_comm->hdcp_auth_delay_ms = 500;
 }
 
@@ -1118,15 +1134,22 @@ static int dptx20_hw_init(struct meson_tx_dev *tx_base, struct meson_tx_hw *tx_h
 	int ret;
 
 	if (!tx_base || !tx_hw)
-		return -1;
+		return -EINVAL;
 
 	DPTX_INFO("%s\n", __func__);
 	tx_comm = to_dptx_common(tx_base);
 	hw_comm = to_dptx_hw_common(tx_hw);
 	hw_comm->aux_transfer = dptx_aux_xfer;
 	/* init dp reg spinlock */
+	/*
+	 * spin_lock_init() is the required lock initializer; the internal
+	 * spinlock_check() is only used by the macro for debug validation and
+	 * its return value is intentionally unused, so this is a false positive.
+	 */
+	/* coverity[useless_call:SUPPRESS] */
 	spin_lock_init(&hw_comm->reg_spinlock);
 	/* dptx20 device event/task init */
+	/* coverity[format_string_injection] */
 	ret = dptx20_task_init(tx_comm);
 	if (ret < 0)
 		return ret;
@@ -1143,7 +1166,7 @@ static int dptx20_hw_uninit(struct meson_tx_dev *tx_base, struct meson_tx_hw *tx
 	struct dptx_hw_common *hw_comm = NULL;
 
 	if (!tx_base || !tx_hw)
-		return -1;
+		return -EINVAL;
 
 	DPTX_INFO("%s\n", __func__);
 	tx_comm = to_dptx_common(tx_base);
@@ -1269,7 +1292,7 @@ static u32 dptx20_hw_calc_usr_data_ct(u32 hactive, enum colorimetry_format cs,
 static void dptx20_hw_set_msa(struct dptx_hw_common *hw_comm,
 	u8 vc_id, struct meson_tx_format_para *para)
 {
-	u32 misc = 0;
+	u32 misc;
 	/*
 	 * When bit 6 is set to 1, a Source device uses a VSC SDP to indicate the Pixel
 	 * Encoding/Colorimetry format and that a Sink device shall ignore bit 7, and MISC0,
@@ -1323,7 +1346,6 @@ static void dptx20_hw_set_msa(struct dptx_hw_common *hw_comm,
 		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SRCX_MAIN_STREAM_VSTART),
 		para->timing.v_sync + para->timing.v_back);
 
-	misc = 0;
 	misc = clk_synchronous << 0;
 	/* color format; Note: 0x3 means reserved */
 	misc |= (para->cs & 0x3) << 1;
@@ -1398,7 +1420,7 @@ static void dptx20_hw_set_msa(struct dptx_hw_common *hw_comm,
 static void edptx20_hw_set_msa(struct dptx_hw_common *hw_comm,
 	u8 vc_id, struct msa_s *msa)
 {
-	u32 misc = 0;
+	u32 misc;
 	u8 bit_depth = 0;
 	/*
 	 * When bit 6 is set to 1, a Source device uses a VSC SDP to indicate the Pixel
@@ -1454,7 +1476,6 @@ static void edptx20_hw_set_msa(struct dptx_hw_common *hw_comm,
 		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SRCX_MAIN_STREAM_VSTART),
 		msa->vsync_pol + msa->vbp);
 
-	misc = 0;
 	misc = msa->sync_clk_mode << 0;
 	/* color format; Note: 0x3 means reserved */
 	misc |= (msa->color_format & 0x3) << 1;
@@ -1618,7 +1639,8 @@ static void dptx_fec_init(struct dptx_hw_common *hw_comm)
 
 	if (hw_comm->fec_en == 1) {
 		DPTX_INFO("DPTX enable FEC\n");
-		dptx_aux_read_dpcd(hw_comm->tx_aux, DP_FEC_CAPABILITY, &dpcd_buff[0], 0x1);
+		if (dptx_aux_read_dpcd(hw_comm->tx_aux, DP_FEC_CAPABILITY, &dpcd_buff[0], 0x1) < 0)
+			DPTX_INFO("DPTX read FEC capability failed\n");
 
 		if ((dpcd_buff[0] & DP_FEC_CAPABLE) == 0x0) {
 			DPTX_INFO("DPTX enable FEC but DPRX Not Support it!\n");
@@ -1794,11 +1816,15 @@ static void dptx20_psr_init(struct dptx_hw_common *hw_comm)
 {
 	u8 psr_en = hw_comm->psr_en;
 	u8 dpcd_buff[2] = {0x0};
+	int ret;
 
 	if (psr_en != 0) {
 		DPTX_INFO("DPTX enable PSR, cfg DPCD->PSR via Aux..\n");
-		dptx_aux_read_dpcd(hw_comm->tx_aux, 0x70, &dpcd_buff[0], 0x2);
-
+		ret = dptx_aux_read_dpcd(hw_comm->tx_aux, 0x70, &dpcd_buff[0], 0x2);
+		if (ret < 0) {
+			DPTX_ERROR("%s read DPCD PSR reg failed\n", __func__);
+			return;
+		}
 		if (psr_en == 2 && dpcd_buff[0] < 2) {
 			DPTX_INFO("Error:DPTX enable PSR2, But DPRX Not Support it !!!\n");
 		} else if ((psr_en == 1) && (dpcd_buff[0] == 0)) {
@@ -1957,9 +1983,7 @@ static int dptx20_hw_cntl_linkconf(struct dptx_hw_common *hw_comm, u32 cmd,
 			dpcd[0] = link_pattern;
 			break;
 		case LINK_PATTERN_4:
-			dpcd[0] = 7;
 			pattern = 4;
-			disable_scramble = 0;
 			dpcd[0] = link_pattern;
 			break;
 		default:
@@ -2333,7 +2357,6 @@ static int dptx20_vpu_fmt_config(struct dptx_hw_common *hw_comm,
 		csc_cov = 3;
 	else
 		csc_cov = 0;
-	data32 = 0;
 	data32 = (csc_cov & 0x3) << 0 |
 		  2 << 2 |
 		  0 << 4 |
@@ -2360,7 +2383,6 @@ static int dptx20_vpu_fmt_config(struct dptx_hw_common *hw_comm,
 	 * [   10] hdmi_round_en_b. For 10-b to 8-b.
 	 * [21:12] hdmi_dith_new_b. For 10-b to 8-b.
 	 */
-	data32 = 0;
 	data32 = 0 << 2 |
 		0 << 3 |
 		/* 10b to 8b rounding enable */
@@ -3187,16 +3209,23 @@ static void dptx_update_dpcd_payload_id_table(struct dptx_hw_common *hw_comm,
 {
 	u8 dpcd_status[1];
 	u8 dpcd_buf[3] = {payload_id, start_location, size};
+	int ret;
 
 	dpcd_status[0] = 0x1;
 
 	/* update id table */
-	dptx_aux_write_dpcd(hw_comm->tx_aux, DP_PAYLOAD_ALLOCATE_SET, dpcd_buf, 3);
+	if (dptx_aux_write_dpcd(hw_comm->tx_aux, DP_PAYLOAD_ALLOCATE_SET, dpcd_buf, 3) < 0)
+		DPTX_ERROR("Failed to write DP_PAYLOAD_ALLOCATE_SET\n");
 
 	/* check status */
 	usleep_range(100, 110);
 	dpcd_status[0] = 0x0;
-	dptx_aux_read_dpcd(hw_comm->tx_aux, DP_PAYLOAD_TABLE_UPDATE_STATUS, dpcd_status, 1);
+	ret = dptx_aux_read_dpcd(hw_comm->tx_aux,
+				DP_PAYLOAD_TABLE_UPDATE_STATUS, dpcd_status, 1);
+	if (ret < 0) {
+		DPTX_ERROR("Failed to read DP_PAYLOAD_TABLE_UPDATE_STATUS\n");
+		return;
+	}
 	DPTX_INFO("Update DPCD VC PayloadID Table status %x\n", dpcd_status[0]);
 }
 
@@ -3210,11 +3239,13 @@ static void dptx_read_dpcd_payload_id_table(struct dptx_hw_common *hw_comm)
 	int pos = 0;
 
 	for (idx = 0; idx < 63 / 16; idx++)
-		dptx_aux_read_dpcd(hw_comm->tx_aux, DP_VC_PAYLOAD_ID_SLOT_1 + 16 * idx,
-			&dpcd_status[0 + 16 * idx], 16);
+		if (dptx_aux_read_dpcd(hw_comm->tx_aux, DP_VC_PAYLOAD_ID_SLOT_1 + 16 * idx,
+			&dpcd_status[0 + 16 * idx], 16) < 0)
+			DPTX_INFO("read DPCD payload id slot %d failed\n", idx);
 	if (len % 16 > 0)
-		dptx_aux_read_dpcd(hw_comm->tx_aux, DP_VC_PAYLOAD_ID_SLOT_1 + ((len / 16)) * 16,
-			&dpcd_status[0 + (len / 16 * 16)], len % 16);
+		if (dptx_aux_read_dpcd(hw_comm->tx_aux, DP_VC_PAYLOAD_ID_SLOT_1 + ((len / 16)) * 16,
+			&dpcd_status[0 + (len / 16 * 16)], len % 16) < 0)
+			DPTX_INFO("read DPCD payload id tail failed\n");
 
 	DPTX_INFO("DPCD Payload ID Table:\n");
 	for (idx = 0; idx < 63; idx++) {
@@ -3230,7 +3261,7 @@ static void dptx_mst_allocate_payload(struct dptx_hw_common *hw_comm, u32 payloa
 	u32 number_of_slots)
 {
 	u32 payload_setting;
-	u8  nx;
+	u32 nx;
 
 	payload_setting = (payload_id == 0) ? 0x0 : 0x1 << (payload_id - 1);
 
@@ -3243,11 +3274,17 @@ static int dptx_mst_hw_init(struct dptx_hw_common *hw_comm)
 	int i;
 	u8 dpcd_buff[3] = {0x0};
 	u32 active_table;
+	int ret;
 
 	if (!hw_comm)
-		return -1;
+		return -EINVAL;
 
-	dptx_aux_read_dpcd(hw_comm->tx_aux, DP_MSTM_CAP, dpcd_buff, 1);
+	ret = dptx_aux_read_dpcd(hw_comm->tx_aux, DP_MSTM_CAP, dpcd_buff, 1);
+	if (ret < 0) {
+		DPTX_ERROR("Failed to read DP_MSTM_CAP\n");
+		return ret;
+	}
+
 	if ((dpcd_buff[0] & DP_MST_CAP) == 0x0) {
 		DPTX_INFO("DPRX not support MST\n");
 		return -1;
@@ -3273,15 +3310,17 @@ static int dptx_mst_hw_init(struct dptx_hw_common *hw_comm)
 		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_MST_PID_TABLE_ENTRY, 0);
 	/* required to autoincrement the payload ID table */
 	dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_MST_PID_TABLE_INDEX, 0);
-	dptx_mst_allocate_payload(hw_comm, 0, 1); /* id table header to 0 */
+	/* id table header to 0 */
+	dptx_mst_allocate_payload(hw_comm, 0, 1);
 	return 0;
 }
 
 static void dptx_mst_trigger_act(struct dptx_hw_common *hw_comm)
 {
-	u32 act_pending = 1;
+	u32 act_pending = 0;
 	u32 timeout = 100;
 	u8 dpcd_status[1] = {0};
+	int ret;
 
 	/* Trigger ACT */
 	dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_MST_ALLOCATION_TRIGGER, 0x1);
@@ -3302,8 +3341,14 @@ static void dptx_mst_trigger_act(struct dptx_hw_common *hw_comm)
 		timeout = 20;
 		/* check dpcd status */
 		while (dpcd_status[0] != 3 && timeout != 0) {
-			dptx_aux_read_dpcd(hw_comm->tx_aux, DP_PAYLOAD_TABLE_UPDATE_STATUS,
+			ret = dptx_aux_read_dpcd(hw_comm->tx_aux, DP_PAYLOAD_TABLE_UPDATE_STATUS,
 				dpcd_status, 0x1);
+			if (ret < 0) {
+				DPTX_INFO("Failed to read DP_PAYLOAD_TABLE_UPDATE_STATUS\n");
+				timeout--;
+				usleep_range(11, 15);
+				continue;
+			}
 			DPTX_INFO("Payload Table update status is %x\n", dpcd_status[0]);
 			usleep_range(11, 15);
 			timeout--;
@@ -3327,12 +3372,12 @@ static u32 dptx_mst_calculate_vcps(struct dptx_hw_common *hw_comm,
 
 	bw = dptx20_reg_read(hw_comm, CORE_LEVEL, DPTX20_LANE_COUNT_SET) *
 		dptx20_reg_read(hw_comm, CORE_LEVEL, DPTX20_LINK_BW_SET) * 27; //Mb
-	/* ((pixel*bpp/8)/bw)*64 = pixel*bpp*8/bw */
-	data_per_tu = (pixel_clock * 8 * bits_per_pixel) / bw;
-
-	frac_tu = ((data_per_tu % 1000) * 2) / 1000;
-
-	number_of_slots = data_per_tu / 1000 + frac_tu;
+	if (bw) {
+		/* ((pixel*bpp/8)/bw)*64 = pixel*bpp*8/bw */
+		data_per_tu = (pixel_clock * 8 * bits_per_pixel) / bw;
+		frac_tu = ((data_per_tu % 1000) * 2) / 1000;
+		number_of_slots = data_per_tu / 1000 + frac_tu;
+	}
 
 	DPTX_INFO("Number of slots of current source = %d\n", number_of_slots);
 
@@ -3566,7 +3611,6 @@ void dptx20_free_tx_hw(struct meson_tx_hw *tx_hw)
 	hw_comm = to_dptx_hw_common(tx_hw);
 	tx20_hw = to_dptx20_hw(hw_comm);
 	kfree(tx20_hw);
-	tx20_hw = NULL;
 }
 
 struct meson_tx_hw *dptx20_alloc_tx_hw(void)

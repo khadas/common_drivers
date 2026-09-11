@@ -112,7 +112,7 @@ static void meson_tx_log_events_handler(struct work_struct *work)
 	struct meson_tx_tracer *tracer =
 		container_of(work, struct meson_tx_tracer, uevent_work);
 
-	enum tx_trace_log_bits event;
+	enum tx_trace_log_bits event = 0;
 
 	while (kfifo_out(&tracer->event_fifo, &event, sizeof(event))) {
 		meson_tx_event_mgr_send_uevent(tracer->event_mgr,
@@ -311,9 +311,13 @@ static struct meson_tx_uevent tx_events[] = {
 struct meson_tx_event_mgr *meson_tx_event_mgr_create(struct meson_tx_dev *tx_dev)
 {
 	struct meson_tx_event_mgr *instance = vzalloc(sizeof(*instance));
-	struct blocking_notifier_head *notify_head = &instance->tx_event_notify_list;
+	struct blocking_notifier_head *notify_head;
 	int ret = 0;
 
+	if (!instance)
+		return NULL;
+
+	notify_head = &instance->tx_event_notify_list;
 	/*extcon event*/
 	instance->log = &tx_dev->tx_log;
 	instance->attached_extcon_dev = tx_dev->pdev;

@@ -146,7 +146,7 @@ void __dptx_dbg(enum tx_debug_category category, const char *format, ...)
 static int dptx_config_debug_level(char *str)
 {
 	int err;
-	u32 value;
+	u32 value = 0;
 
 	if (!str) {
 		__dptx_debug = 0;

@@ -39,7 +39,7 @@ void hdmitx_parse_color_attr(char const *attr_str,
 
 	/* parse color depth */
 	for (i = 0; i < sizeof(parse_cd_) / sizeof(struct parse_cd); i++) {
-		if (strstr(attr_str, parse_cd_[i].name)) {
+		if (parse_cd_[i].name && strstr(attr_str, parse_cd_[i].name)) {
 			*cd = parse_cd_[i].cd;
 			break;
 		}
@@ -50,6 +50,8 @@ void hdmitx_parse_color_attr(char const *attr_str,
 
 	/* parse color space */
 	for (i = 0; i < sizeof(parse_cs_) / sizeof(struct parse_cs); i++) {
+		if (!parse_cs_[i].name)
+			continue;
 		if (strstr(attr_str, parse_cs_[i].name)) {
 			*cs = parse_cs_[i].cs;
 			break;
@@ -170,7 +172,7 @@ int hdmitx_format_para_print(struct hdmi_format_para *para, char *log_buf)
 	}
 
 	if (log_buf)
-		sprintf(log_buf, "%s", buf);
+		snprintf(log_buf, pos + 1, "%s", buf);
 	else
 		HDMITX_DEBUG("%s", buf);
 
@@ -214,7 +216,8 @@ int hdmitx_format_para_rebuild_fmt_attr_str(struct hdmi_format_para *para, char 
 		return -EINVAL;
 	}
 
-	pos += snprintf(attr_str + pos, len - pos, "%s", conf);
+	/* the final snprintf result is not consumed afterwards, avoid unused_value warning */
+	scnprintf(attr_str + pos, len - pos, "%s", conf);
 
 	HDMITX_DEBUG("rebuild fmt_string %s from (%d,%d)\n", attr_str, para->cs, para->cd);
 	return 0;

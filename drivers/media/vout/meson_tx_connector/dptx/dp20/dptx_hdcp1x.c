@@ -275,7 +275,6 @@ static bool hdcp1_tx_hw_read_r0(struct dptx_hdcp1x *dptx_hdcp14)
 
 	hw_comm = dptx_hdcp14->bind_hw_comm;
 	r0 = dptx20_reg_read(hw_comm, CORE_LEVEL, DPTX20_HDCP_R0_STATUS);
-
 	if (r0 & 0x10000) {
 		dptx_hdcp14->r0 = r0 & 0xffffU;
 		status = true;
@@ -302,7 +301,6 @@ static void hdcp1_tx_key_get_aksv(struct dptx_hdcp1x *dptx_hdcp14)
 		return;
 
 	hw_comm = dptx_hdcp14->bind_hw_comm;
-
 	aksv_data1 = dptx20_reg_read(hw_comm, CORE_LEVEL, DPTX20_HDCP_AKSV_31_0);
 	aksv_data2 = dptx20_reg_read(hw_comm, CORE_LEVEL, DPTX20_HDCP_AKSV_63_32);
 	DPTX_DEBUG_HDCP("dptx hdp1.x HW AKSV: 0x%x%x\n", aksv_data1, aksv_data2);
@@ -328,6 +326,9 @@ static int hdcp1_tx_dpcd_wr_ainfo(struct dptx_hdcp1x *dptx_hdcp14)
 		return -EINVAL;
 
 	hw_comm = dptx_hdcp14->bind_hw_comm;
+	if (!hw_comm || !hw_comm->tx_aux)
+		return -EINVAL;
+
 	ret = dptx_aux_write_dpcd(hw_comm->tx_aux, DP_AUX_HDCP_AINFO,
 		&dptx_hdcp14->ainfo, len);
 	if (ret != len) {
@@ -378,6 +379,10 @@ static int hdcp1_tx_dpcd_wr_an(struct dptx_hdcp1x *dptx_hdcp14)
 
 	hw_comm = dptx_hdcp14->bind_hw_comm;
 	len = ARRAY_SIZE(dptx_hdcp14->an);
+
+	if (!hw_comm || !hw_comm->tx_aux)
+		return -EINVAL;
+
 	ret = dptx_aux_write_dpcd(hw_comm->tx_aux, DP_AUX_HDCP_AN,
 		dptx_hdcp14->an, len);
 	if (ret != len) {
@@ -433,6 +438,9 @@ static int hdcp1_tx_dpcd_rd_r0_prime(struct dptx_hdcp1x *dptx_hdcp14)
 		return -EINVAL;
 
 	hw_comm = dptx_hdcp14->bind_hw_comm;
+	if (!hw_comm->tx_aux)
+		return -EINVAL;
+
 	ret = dptx_aux_read_dpcd(hw_comm->tx_aux, DP_AUX_HDCP_RI_PRIME,
 		r0_prime, len);
 	if (ret != len) {
@@ -561,7 +569,7 @@ static void hdcp1_tx_ksv_lists_process(struct dptx_hdcp1x *dptx_hdcp14)
 	int idx = 0;
 	struct dptx_hw_common *hw_comm = NULL;
 
-	if (!dptx_hdcp14 || !dptx_hdcp14->bind_hw_comm)
+	if (!dptx_hdcp14 || !dptx_hdcp14->ksv_lists || !dptx_hdcp14->bind_hw_comm)
 		return;
 
 	hw_comm = dptx_hdcp14->bind_hw_comm;
@@ -710,7 +718,6 @@ static int dptx_hdcp1x_rpt_proc(struct dptx_hdcp1x *dptx_hdcp14)
 		}
 		v_match = false;
 		DPTX_ERROR("DPTX HDCP1X Check RPTR V Prime FAIL\n");
-		continue;
 	}
 
 	if (!v_match) {
@@ -904,7 +911,6 @@ static void dptx20_hdcp1x_r0_whandler(struct work_struct *w)
 
 		if (dptx_hdcp1x_inst->r0 != dptx_hdcp1x_inst->r0_prime) {
 			r0_match = false;
-			continue;
 		} else {
 			r0_match = true;
 			break;
@@ -968,7 +974,7 @@ static void dptx20_hdcp1x_r0_timeout_whandler(struct work_struct *w)
 		DPTX_ERROR("null dptx_hdcp1x_inst\n");
 		return;
 	}
-	if (!dptx_hdcp1x_inst->hdcp1x_en)
+	if (!dptx_hdcp1x_inst->hdcp1x_en || !dptx_hdcp1x_inst->bind_hw_comm)
 		return;
 
 	/* Some monitors won't trigger CP_IRQ for R0'_AVAILABLE
@@ -1189,6 +1195,9 @@ struct dptx_hdcp1x *dptx20_hdcp1x_init(struct hdcptx_common *hdcptx_comm)
 void dptx_hdcp1x_uninit(struct dptx_hdcp1x *dptx_hdcp1x_inst)
 {
 	u8 max_loops = 3;
+
+	if (!dptx_hdcp1x_inst)
+		return;
 
 	/* double confirm all work canceled */
 	do {

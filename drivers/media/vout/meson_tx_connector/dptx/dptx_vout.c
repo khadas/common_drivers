@@ -218,8 +218,16 @@ static int dptx_module_disable(enum vmode_e cur_vmod, void *data)
 {
 	struct meson_tx_dev *tx_dev = (struct meson_tx_dev *)data;
 	u8 en = 0;
-	struct dptx_common *tx_comm = container_of(tx_dev, struct dptx_common, base);
+	struct dptx_common *tx_comm;
 
+	if (!tx_dev || !tx_dev->tx_hw_base) {
+		DPTX_INFO("tx_hw_base is null\n");
+		return -EINVAL;
+	}
+
+	tx_comm = container_of(tx_dev, struct dptx_common, base);
+	if (!tx_comm->hw_comm)
+		return -EINVAL;
 	/* disable phy */
 	meson_tx_phy_power_off(tx_dev->tx_hw_base->tx_phy);
 	memset(&tx_dev->tx_hw_base->tx_phy_conf, 0, sizeof(tx_dev->tx_hw_base->tx_phy_conf));

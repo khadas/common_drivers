@@ -27,7 +27,7 @@ struct reg_map reg21_maps[REG_IDX_END] = {0};
 int hdmitx21_init_reg_map(struct platform_device *pdev)
 {
 	int i = 0;
-	struct resource res;
+	struct resource res = {0};
 	struct device_node *np = pdev->dev.of_node;
 
 	for (i = 0; i < REG_IDX_END; i++) {
@@ -72,7 +72,7 @@ inline bool cor_reg_addr_mask(u32 addr)
 
 static void sec_wr(u32 addr, u32 data)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	HDMITX_DEBUG_REG("sec_wr32[0x%08x] 0x%08x\n", addr, data);
 	arm_smccc_smc(0x82000019, (unsigned long)addr, data, 32, 0, 0, 0, 0, &res);
@@ -80,7 +80,7 @@ static void sec_wr(u32 addr, u32 data)
 
 static void sec_wr8(u32 addr, u8 data)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	HDMITX_DEBUG_REG("%s[0x%08x] 0x%02x\n", __func__, addr, data);
 	arm_smccc_smc(0x82000019, (unsigned long)addr, data & 0xff, 8, 0, 0, 0, 0, &res);
@@ -89,7 +89,7 @@ static void sec_wr8(u32 addr, u8 data)
 static u32 sec_rd(u32 addr)
 {
 	u32 data;
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	HDMITX_DEBUG_REG("sec_rd32[0x%08x]\n", addr);
 	arm_smccc_smc(0x82000018, (unsigned long)addr, 32, 0, 0, 0, 0, 0, &res);
@@ -102,7 +102,7 @@ static u32 sec_rd(u32 addr)
 static u8 sec_rd8(u32 addr)
 {
 	u32 data;
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	HDMITX_DEBUG_REG("%s[0x%08x]\n", __func__, addr);
 	arm_smccc_smc(0x82000018, (unsigned long)addr, 8, 0, 0, 0, 0, 0, &res);

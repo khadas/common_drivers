@@ -123,7 +123,7 @@ int scdc21_status_flags(struct hdmitx21_dev *hdev)
 
 u16 scdc_tx_ltp0123_get(void)
 {
-	u8 data;
+	u8 data = 0;
 	u16 ltp;
 
 	scdc21_rd_sink(SCDC_STATUS_FLAGS_1, &data);
@@ -151,7 +151,7 @@ void scdc_tx_frl_get_rx_rate(u8 *data)
 
 u8 scdc_tx_update_flags_get(void)
 {
-	u8 data;
+	u8 data = 0;
 
 	scdc21_rd_sink(SCDC_UPDATE_0, &data);
 	if (data && (data & HDMI20_UPDATE_FLAGS)) {
@@ -174,7 +174,7 @@ bool scdc_tx_update_flags_set(u8 update_flags)
 
 u8 scdc_tx_flt_ready_status_get(void)
 {
-	u8 data;
+	u8 data = 0;
 
 	scdc21_rd_sink(SCDC_STATUS_FLAGS_0, &data);
 	return !!(data & FLT_READY);
@@ -182,7 +182,7 @@ u8 scdc_tx_flt_ready_status_get(void)
 
 u8 scdc_tx_sink_version_get(void)
 {
-	u8 data;
+	u8 data = 0;
 
 	scdc21_rd_sink(SCDC_SINK_VER, &data);
 	return data;
@@ -195,7 +195,7 @@ void scdc_tx_source_version_set(u8 src_ver)
 
 u8 scdc_tx_source_test_cfg_get(void)
 {
-	u8 data;
+	u8 data = 0;
 
 	scdc21_rd_sink(SCDC_SOURCE_TEST_CONFIG, &data);
 	return data;

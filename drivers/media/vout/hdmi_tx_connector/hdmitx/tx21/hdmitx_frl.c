@@ -30,7 +30,7 @@ bool frl_check_full_bw(enum hdmi_colorspace cs, enum hdmi_color_depth cd, u32 pi
 {
 	u32 tmds_clock = 0;
 	u32 overhead_max_num = 0;
-	u32 overhead_max_den = 10000;
+	u32 overhead_max_den = 0;
 	u32 tri_bytes_per_line = 0;
 	u32 time_for_1_active_video_line = 0;
 	u32 effective_link_rate = 0;
@@ -47,8 +47,6 @@ bool frl_check_full_bw(enum hdmi_colorspace cs, enum hdmi_color_depth cd, u32 pi
 		pixel_clock = pixel_clock / 2;
 	tmds_clock = pixel_clock;
 	tri_bytes_per_line = h_active;
-	bytes_per_active_line = h_active;
-	frl_mega_bits_rate = pixel_clock;
 
 	/* TCLK update */
 	if (cs != HDMI_COLORSPACE_YUV422) {
@@ -628,6 +626,8 @@ tx_lts_p3:
 		/* if no hdcp2.2 key on board, then skip */
 		if (get_hdcp2_lstore(tx_comm) &&
 			hdmitx21_get_hdcp_mode(tx_comm) == 0) {
+			if (!p_hdcp)
+				break;
 			/* get downstream hdcp2.2 version in certain place,
 			 * as ddc stall request in poll_update_flags() may
 			 * affect hdcp version read.

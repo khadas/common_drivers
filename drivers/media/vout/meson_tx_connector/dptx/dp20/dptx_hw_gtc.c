@@ -52,12 +52,15 @@ int dptx_hw_gtc_init(struct dptx_hw_common *hw_comm)
 static void gtc_set_tx_rtc_cap(struct dptx_hw_common *hw_comm)
 {
 	u8 temp = 0;
+	int ret;
 
 	if (!hw_comm)
 		return;
 
 	/* Setting TX_GTC_CAP in DP_LINK_RATE_SET */
-	dptx_aux_read_dpcd(hw_comm->tx_aux, DP_TX_GTC_CAPABILITY, &temp, sizeof(temp));
+	ret = dptx_aux_read_dpcd(hw_comm->tx_aux, DP_TX_GTC_CAPABILITY, &temp, sizeof(temp));
+	if (ret < 0)
+		return;
 	temp |= TX_GTC_CAP;
 	temp &= ~TX_GTC_SLAVE_CAP;
 	dptx_aux_write_dpcd(hw_comm->tx_aux, DP_TX_GTC_CAPABILITY, &temp, sizeof(temp));
@@ -84,25 +87,31 @@ static int gtc_tx_burst_write_gtc(struct dptx_hw_common *hw_comm)
 static int gtc_read_rx_gtc_and_is_lock_done(struct dptx_hw_common *hw_comm)
 {
 	u8 temp[6] = {0};
+	int ret;
 
 	if (!hw_comm)
 		return -1;
-	dptx_aux_read_dpcd(hw_comm->tx_aux, DP_RX_GTC_VALUE_0, &temp, sizeof(temp));
+	ret = dptx_aux_read_dpcd(hw_comm->tx_aux, DP_RX_GTC_VALUE_0, &temp, sizeof(temp));
+	if (ret < 0)
+		return 0;
 
 	return temp[5] & BIT(0);
 }
 
 static u32 gtc_record_read_rx_gtc_and_is_lock_done(struct dptx_hw_common *hw_comm)
 {
-	u32 ret;
+	u32 value = 0;
+	int ret = 0;
 	u8 temp[6] = {0};
 
 	if (!hw_comm)
 		return -1;
-	dptx_aux_read_dpcd(hw_comm->tx_aux, DP_RX_GTC_VALUE_0, &temp, sizeof(temp));
+	ret = dptx_aux_read_dpcd(hw_comm->tx_aux, DP_RX_GTC_VALUE_0, &temp, sizeof(temp));
+	if (ret < 0)
+		return 0;
 
-	ret = temp[0] + (temp[1] << 8) + (temp[2] << 16) + (temp[3] << 24);
-	return ret;
+	value = temp[0] + (temp[1] << 8) + (temp[2] << 16) + (temp[3] << 24);
+	return value;
 }
 
 static void gtc_tx_timer_rpt_write_cb(void *argv)
@@ -274,8 +283,8 @@ static void gtc_start_timer_mode(struct dptx_hw_common *hw_comm)
 		wait_us_for_sync(hw_comm, PHASE_SKEW_OFF_CALC_TIMES * 1000);
 		gtc_tx_burst_write_gtc(hw_comm);
 		ret = gtc_read_rx_gtc_and_is_lock_done(hw_comm);
-		if (!ret)
-			continue;
+		if (ret)
+			break;
 	}
 	if (!ret) {
 		DPTX_INFO("Lock Acquisition failed\n");
@@ -301,7 +310,11 @@ int dptx_hw_gtc_start(struct dptx_hw_common *hw_comm, enum gtc_working_mode mode
 	 * audio and all DP Branch devices with DPCD r1.2 (or higher). GTC should be supported
 	 * by DP Source devices that support audio.
 	 */
-	dptx_aux_read_dpcd(hw_comm->tx_aux, DP_DPCD_REV, &temp, sizeof(temp));
+	ret = dptx_aux_read_dpcd(hw_comm->tx_aux, DP_DPCD_REV, &temp, sizeof(temp));
+	if (ret < 0) {
+		DPTX_INFO("read dpcd rev failed, ret %zd\n", ret);
+		return -1;
+	}
 	if (temp < DP_DPCD_REV_12)
 		DPTX_INFO("rx dpcd version 0x%x\n", temp);
 	/* check RX support GTC or not */

@@ -98,8 +98,17 @@ static const struct proc_ops dump_bus_reg_pops = {
 /* dump dp phy and pll status and registers */
 static int dump_dp_phy_pll_show(struct seq_file *s, void *p)
 {
+	/*
+	 * s->private may be NULL (e.g. when the proc file is opened before
+	 * single_open() associates private data), so guard before use.
+	 */
 	struct dptx_common *tx_comm = s->private;
-	struct meson_tx_hw *tx_hw = &tx_comm->hw_comm->hw_base;
+	struct meson_tx_hw *tx_hw;
+
+	if (!tx_comm || !tx_comm->hw_comm)
+		return 0;
+
+	tx_hw = &tx_comm->hw_comm->hw_base;
 
 	seq_puts(s, "\n--------DPTx phy dump--------\n");
 	meson_tx_phy_dump_reg(tx_hw->tx_phy, s);
@@ -123,11 +132,16 @@ static int dump_dptxpkt_show(struct seq_file *s, void *p)
 {
 	struct dptx_common *tx_comm = s->private;
 	int i, j;
-	u8 vc_id = tx_comm->base.sw_fmt_para.vc_id;
 	u8 body[DP_INFOFRAME_TOTAL_SZ] = {0};
 	bool pkt_enable = false;
 	u32 reg;
 	u32 val;
+	u8 vc_id;
+
+	if (!tx_comm || !tx_comm->hw_comm)
+		return 0;
+
+	vc_id = tx_comm->base.sw_fmt_para.vc_id;
 
 	seq_puts(s, "\n--------DPTx packet information--------\n");
 	seq_puts(s, "infoframe[0]-vsif\n");
@@ -463,6 +477,11 @@ static int dump_dprx_edid_show(struct seq_file *s, void *p)
 	int len = EDID_BUF_SIZE;
 	struct dptx_common *tx_comm = s->private;
 
+	if (!tx_comm) {
+		pr_err("%s: tx_comm is NULL\n", __func__);
+		return -EINVAL;
+	}
+
 	seq_puts(s, "\n--------DPRx Raw EDID data--------\n");
 	buf = kzalloc(len,  GFP_KERNEL);
 	if (!buf) {
@@ -471,7 +490,7 @@ static int dump_dprx_edid_show(struct seq_file *s, void *p)
 	}
 	meson_tx_show_rawedid(tx_comm->base.edid_buf, buf,
 			tx_comm->base.conn_dev.connector_type, len);
-	seq_printf(s, buf);
+	seq_printf(s, "%s", buf);
 	kfree(buf);
 	return 0;
 }
@@ -493,6 +512,11 @@ static int dump_dprx_edid_parsing_show(struct seq_file *s, void *p)
 	char *buf = NULL;
 	int len = EDID_BUF_SIZE;
 	struct dptx_common *tx_comm = s->private;
+
+	if (!tx_comm) {
+		seq_puts(s, "dp edid parsing tx_comm is NULL\n");
+		return -EINVAL;
+	}
 
 	seq_puts(s, "\n--------DPRx EDID parsing--------\n");
 	buf = kzalloc(len, GFP_KERNEL);
@@ -524,6 +548,11 @@ static int dump_dprx_displayid_parsing_show(struct seq_file *s, void *p)
 	char *buf = NULL;
 	int len = EDID_BUF_SIZE;
 	struct dptx_common *tx_comm = s->private;
+
+	if (!tx_comm) {
+		seq_puts(s, "dp displayid parsing tx_comm is null\n");
+		return -1;
+	}
 
 	seq_puts(s, "\n--------DPRx DisplayID parsing--------\n");
 	buf = kzalloc(len, GFP_KERNEL);
@@ -973,6 +1002,10 @@ static int dump_dprx_dpcd_parsing_show(struct seq_file *s, void *p)
 	struct dptx_common *tx_comm = s->private;
 	int ret;
 
+	/*
+	 * tx_comm is already checked for NULL here before any dereference,
+	 * which protects the later access of tx_comm->base.dpcd_buf.
+	 */
 	if (!tx_comm)
 		return -EINVAL;
 
@@ -1004,7 +1037,14 @@ static const struct proc_ops dump_dprx_dpcd_parsing_pops = {
 static int decode_dptx_hw(struct seq_file *s, struct dptx_hw_status_st *hw_st)
 {
 	u32 value = 0;
-	struct dptx_common *tx_comm = s->private;
+	struct dptx_common *tx_comm = NULL;
+
+	if (!s || !hw_st)
+		return -EINVAL;
+
+	tx_comm = s->private;
+	if (!tx_comm || !tx_comm->hw_comm)
+		return -EINVAL;
 
 	value = dptx20_reg_read(tx_comm->hw_comm, CORE_LEVEL, hw_st->hw_reg_addr);
 	seq_printf(s, "[0x%03x]=0x%08x %s\n", hw_st->hw_reg_addr, value, hw_st->hw_reg_name + 7);

@@ -194,7 +194,7 @@ static u16 hdmitx_cec_get_edid_phys_addr(const u8 *edid, unsigned int size)
 
 void hdmitx_cec_phy_addr_parse(struct rx_cap *prxcap, u8 *edid_buf)
 {
-	u16 pa = 0xffff;
+	u16 pa;
 
 	if (!prxcap || !edid_buf)
 		return;
@@ -244,7 +244,7 @@ bool hdmitx_edid_is_all_zeros(u8 *rawedid)
 {
 	unsigned int i = 0, j = 0;
 	unsigned int chksum = 0;
-	unsigned char block_count = 1;
+	unsigned char block_count;
 
 	if (!rawedid)
 		return false;
@@ -313,7 +313,7 @@ static bool _check_base_structure(u8 edid_check, unsigned char *buf)
 bool hdmitx_edid_check_data_valid(struct rx_cap *prxcap, unsigned char *buf)
 {
 	int i;
-	int blk_cnt = 1;
+	int blk_cnt;
 	u8 edid_check = 0;
 
 	if (!prxcap || !buf)
@@ -702,6 +702,10 @@ static void _edid_parsingvendspec(struct dv_info *dv,
 		memset(dv, 0, sizeof(struct dv_info));
 		dv->block_flag = CORRECT;
 		dv->length = length;
+		if (dv->length + 1 > sizeof(dv->rawdata)) {
+			HDMITX_ERROR("invalid DV VSDB length %u\n", dv->length);
+			return;
+		}
 		memcpy(dv->rawdata, dat, dv->length + 1);
 		dv->ieeeoui = ieeeoui;
 		dv->ver = (dat[pos] >> 5) & 0x7;
@@ -860,7 +864,6 @@ static void edid_parsingvendspec(struct rx_cap *prxcap, u8 *buf)
 	struct cuva_info *cuva;
 
 	u8 pos = 0;
-	u32 ieeeoui = 0;
 
 	if (!prxcap || !buf)
 		return;
@@ -875,11 +878,6 @@ static void edid_parsingvendspec(struct rx_cap *prxcap, u8 *buf)
 		HDMITX_ERROR("edid: parsing fail %s[%d]\n", __func__, __LINE__);
 		return;
 	}
-
-	pos++;
-	ieeeoui = buf[pos++];
-	ieeeoui += buf[pos++] << 8;
-	ieeeoui += buf[pos++] << 16;
 
 	_edid_parsingvendspec(dv, hdr10_plus, cuva, buf);
 }
@@ -930,6 +928,9 @@ static int _edid_parsedrmsb(struct hdr_info *info, u8 *buf)
 	tag = (buf[pos] >> 5) & 0x7;
 	data_end = (buf[pos] & 0x1f);
 	memset(info->rawdata, 0, 7);
+	/* rawdata is only 7 bytes, clamp copy length to avoid overrun */
+	if (data_end + 1 > sizeof(info->rawdata))
+		goto INVALID_DRM_STATIC;
 	memcpy(info->rawdata, buf, data_end + 1);
 	pos++;
 	ext_tag = buf[pos];
@@ -984,6 +985,7 @@ static int _edid_parsedrmdb(struct hdr_info *info, u8 *buf)
 	u32 type_length;
 	u32 i;
 	u32 num;
+	u32 optional_len;
 
 	if (!info || !buf)
 		return -1;
@@ -1001,6 +1003,10 @@ static int _edid_parsedrmdb(struct hdr_info *info, u8 *buf)
 	while (data_end) {
 		type_length = buf[pos];
 		pos++;
+		if (type_length < 3)
+			goto INVALID_DRM_DYNAMIC;
+		if (pos + type_length > data_end)
+			goto INVALID_DRM_DYNAMIC;
 		type = (buf[pos + 1] << 8) | buf[pos];
 		pos += 2;
 		switch (type) {
@@ -1018,18 +1024,18 @@ static int _edid_parsedrmdb(struct hdr_info *info, u8 *buf)
 			num = 0;
 			break;
 		}
+		if (num >= ARRAY_SIZE(info->dynamic_info))
+			goto INVALID_DRM_DYNAMIC;
+
 		info->dynamic_info[num].of_len = type_length;
 		info->dynamic_info[num].type = type;
 		info->dynamic_info[num].support_flags = buf[pos];
 		pos++;
+		optional_len = min_t(u32, type_length - 3,
+				ARRAY_SIZE(info->dynamic_info[num].optional_fields));
 		/* some type maybe no optional_fields */
-		if (type_length >= 3) {
-			for (i = 0; i < type_length - 3; i++) {
-				info->dynamic_info[num].optional_fields[i] =
-				buf[pos];
-				pos++;
-			}
-		}
+		for (i = 0; i < optional_len; i++)
+			info->dynamic_info[num].optional_fields[i] = buf[pos++];
 		if (data_end >= (type_length + 1))
 			data_end = data_end - (type_length + 1);
 		else
@@ -1823,6 +1829,7 @@ static int hdmitx_edid_cta_block_parse(struct rx_cap *prxcap, u8 *block_buf)
 	u8 tag;
 	int i;
 	u8 *vfpdb_offset = NULL;
+	u8 dtd_offset;
 
 	if (!prxcap || !block_buf)
 		return -1;
@@ -1995,12 +2002,13 @@ next:
 	edid_y420cmdb_postprocess(prxcap);
 
 	/* dtds in extended blocks */
-	i = 0;
-	offset = block_buf[2] + i * 18;
-	for ( ; (offset + 18) < 0x7f; i++) {
+	dtd_offset = block_buf[2];
+
+	if (dtd_offset < 4 || dtd_offset > 109)
+		return -EINVAL;
+
+	for (offset = dtd_offset; offset + 18 < 0x7f; offset += 18)
 		edid_dtd_parsing(prxcap, &block_buf[offset]);
-		offset += 18;
-	}
 
 	if (vfpdb_offset)
 		edid_parsingvfpdb(prxcap, vfpdb_offset);
@@ -2767,6 +2775,9 @@ void hdmitx_edid_print(u8 *edid_buf)
 
 	/* calculate valid edid block numbers */
 	valid_blk_no = hdmitx_edid_valid_block_num(edid_buf);
+
+	if (valid_blk_no > EDID_MAX_BLOCK)
+		return;
 
 	if (valid_blk_no == 0) {
 		HDMITX_DEBUG("raw data are all zeroes\n");

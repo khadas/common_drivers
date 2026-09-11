@@ -191,7 +191,7 @@ void edptx_set_lane_config_to_core(u8 dp_core_idx, u8 link_rate, u8 lane_count, 
 {
 	struct dptx_common *tx_comm = dptx_get_edptx_inst(dp_core_idx);
 
-	if (!tx_comm)
+	if (!tx_comm || !tx_comm->hw_comm)
 		return;
 
 	dptx_hw_cntl(&tx_comm->hw_comm->hw_base, LINKCONF_SAVE_LINK_RATE,
@@ -220,7 +220,7 @@ void edptx_set_scramble_reset(u8 dp_core_idx, u8 sr_type)
 	struct dptx_common *tx_comm = dptx_get_edptx_inst(dp_core_idx);
 	u32 value = 0;
 
-	if (!tx_comm)
+	if (!tx_comm || !tx_comm->hw_comm)
 		return;
 	value = sr_type == DPTX_SCRAMBLE_RESET_OFF ? 0x01 : 0x00;
 	dptx_hw_cntl(&tx_comm->hw_comm->hw_base, DP_SCRAMBLE_DISABLE, &value, NULL);
@@ -234,7 +234,7 @@ void edptx_transmitter_init(u8 dp_core_idx)
 {
 	struct dptx_common *tx_comm = dptx_get_edptx_inst(dp_core_idx);
 
-	if (!tx_comm)
+	if (!tx_comm || !tx_comm->hw_comm)
 		return;
 
 	dptx_hw_cntl(&tx_comm->hw_comm->hw_base, EDP_TRANSMITTER_INIT, NULL, NULL);
@@ -256,7 +256,7 @@ void edptx_transmit_pattern(u8 dp_core_idx, u8 pattern,
 	u32 sr_disable = 0;
 	struct dptx_common *tx_comm = dptx_get_edptx_inst(dp_core_idx);
 
-	if (!tx_comm)
+	if (!tx_comm || !tx_comm->hw_comm)
 		return;
 
 	if (pattern == eDPTX_TPS_DISABLE ||
@@ -338,7 +338,7 @@ void edptx_transmitter_output_set(u8 dp_core_idx, u8 en)
 	/* assume edptx always use input source of 0 */
 	u8 vc_id = 0;
 
-	if (!tx_comm)
+	if (!tx_comm || !tx_comm->hw_comm)
 		return;
 
 	arg = (en << 0) | (vc_id << 4);

@@ -610,6 +610,11 @@ void convert_name_frac2int(const char *name, char *conv_name)
 		int len = tmp - name;
 
 		strncpy(conv_name, name, len);
+		/*
+		 * The memory allocated for conv_name is sufficient to
+		 * store integer_name
+		 */
+		/* coverity[dont_call] */
 		strcat(conv_name, names[i].integer_name);
 	}
 }

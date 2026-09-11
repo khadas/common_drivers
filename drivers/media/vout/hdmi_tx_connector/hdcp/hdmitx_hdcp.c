@@ -343,13 +343,14 @@ static void hdcp2x_reauth_start(struct hdcptx21_core_priv *p_hdcp)
 
 static void hdcptx_topology_update(struct hdcptx21_core_priv *p_hdcp)
 {
-	struct hdcp_topo_t *topo = &p_hdcp->hdcp_topology;
-	struct hdmitx_common *tx_comm;
+	struct hdcp_topo_t *topo = NULL;
+	struct hdmitx_common *tx_comm = NULL;
 
 	if (!p_hdcp || !p_hdcp->bind_instance) {
 		HDMITX_ERROR("%s NULL tx_common or NULL private_hdcp struct\n", __func__);
 		return;
 	}
+	topo = &p_hdcp->hdcp_topology;
 	tx_comm = p_hdcp->bind_instance;
 
 	if (p_hdcp->hdcp_type == HDCP_VER_HDCP2X) {

@@ -1598,7 +1598,9 @@ static void amhdmitx_infoframe_init(struct hdmitx_common *tx_comm)
 	hdmi_avi_infoframe_init(&tx_comm->infoframe.avi.avi);
 
 	hdmi_audio_infoframe_init(&tx_comm->infoframe.aud.audio);
-	hdmi_drm_infoframe_init(&tx_comm->infoframe.drm.drm);
+	ret = hdmi_drm_infoframe_init(&tx_comm->infoframe.drm.drm);
+	if (ret)
+		HDMITX_INFO("%s[%d] init drm infoframe failed %d\n", __func__, __LINE__, ret);
 }
 
 static void hdmitx21_private_data_init(struct hdmitx21_dev *h21_dev)
@@ -2139,7 +2141,7 @@ static bool is_deep_phase_unstable(enum hdmi_colorspace cs, enum hdmi_color_dept
 //Note: when in_sel == 15, select tcon_clko
 void enable_crt_video_hdmi(u32 enable, u32 in_sel, u8 enc_sel)
 {
-	u32 data32;
+	u32 data32 = 0;
 	u32 addr_vid_clk02;
 	u32 addr_viid_clk02;
 	u32 addr_vid_clk022;
@@ -2182,7 +2184,6 @@ void enable_crt_video_hdmi(u32 enable, u32 in_sel, u8 enc_sel)
 	/* this bit13 of CLKCTRL_ENC_HDMI_CLK_CTRL will select source from
 	 * enc0_hdmi_tx_fe_clk, while it need to select source from gp2
 	 */
-	data32 = 0;
 	data32 = (enc_sel << 21) |
 		 (0 << 20) |
 		 (0 << 16) |
@@ -2261,7 +2262,7 @@ static void hdmitx_mux_gp2_pll(struct hdmitx21_dev *hdev)
 
 static void set_hdmitx_enc_idx(unsigned int val)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	arm_smccc_smc(HDCPTX_IOOPR, CONF_ENC_IDX, 1, !!val, 0, 0, 0, 0, &res);
 }
@@ -2678,13 +2679,10 @@ static int hdmitx_set_dispmode(struct hdmitx_hw_common *tx_hw, struct hdmi_forma
 			while (loop--) {
 				hdmitx21_poll_reg(SYS_STAT_IVCTX, 1 << 0, ~(1 << 0),
 						HZ / 100);
-				if (is_deep_phase_unstable(cs, cd)) {
-					/* reset pfifo */
-					hdmitx_soft_reset(RESET_PFIFO);
-					continue;
-				} else {
+				if (!is_deep_phase_unstable(cs, cd))
 					break;
-				}
+				/* reset pfifo */
+				hdmitx_soft_reset(RESET_PFIFO);
 			}
 			if (loop < 0)
 				HDMITX_ERROR("%s[%d] phase is still unstable\n", __func__,
@@ -4323,11 +4321,12 @@ static int hdmitx_tmds_cedst(struct hdmitx21_dev *hdev)
 static bool hdmitx_frl_ready(void)
 {
 	enum frl_rate_enum tx_frl_rate = get_current_frl_rate();
-	enum frl_rate_enum rx_frl_rate;
+	enum frl_rate_enum rx_frl_rate = FRL_NONE;
 
 	/* not check frl rate under TMDS output */
 	if (tx_frl_rate == FRL_NONE)
 		return true;
+
 	scdc_tx_frl_get_rx_rate((u8 *)&rx_frl_rate);
 	/* check frl_rate between TX and RX */
 	if (tx_frl_rate != rx_frl_rate) {
@@ -4503,7 +4502,7 @@ static enum hdmi_color_depth get_cd_from_pkt(void)
 	union hdmi_infoframe *infoframe = &global_tx_hw->infoframe->avi;
 	struct hdmi_avi_infoframe *avi = &infoframe->avi;
 	enum hdmi_color_depth cd = COLORDEPTH_RESERVED;
-	enum hdmi_colorspace cs = HDMI_COLORSPACE_RESERVED6;
+	enum hdmi_colorspace cs;
 
 	ret = hdmitx_infoframe_raw_get(HDMI_INFOFRAME_TYPE_AVI, body);
 	if (ret == -1 || ret == 0) {
@@ -5760,7 +5759,7 @@ static int hdmi_move_hdr_pkt(bool flag)
 static void hdmitx_enable_null_pkt(struct hdmitx21_dev *hdev)
 {
 	u32 *edid_ptr = (u32 *)hdev->tx_comm.edid_buf;
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	arm_smccc_smc(HDCPTX_IOOPR, CHECK_SPEC_EDID, edid_ptr[2],
 				edid_ptr[3], edid_ptr[4], 0, 0, 0, &res);
@@ -5776,13 +5775,17 @@ static void hdmitx_enable_null_pkt(struct hdmitx21_dev *hdev)
 static void config_hdmi21_tx(struct hdmitx21_dev *hdev)
 {
 	struct hdmi_format_para *para = &hdev->tx_comm.fmt_para;
-	u8 color_depth = COLORDEPTH_24B;
+	u8 color_depth;
 	u8 input_color_format = HDMI_COLORSPACE_YUV444;
 	u8 input_color_range = HDMI_QUANTIZATION_RANGE_LIMITED;
-	u8 output_color_format = HDMI_COLORSPACE_YUV444;
+	u8 output_color_format;
 	u8 output_color_range = HDMI_QUANTIZATION_RANGE_LIMITED;
-	u32 active_pixels = 1920;
-	u32 active_lines = 1080;
+	/*
+	 * active_pixels is always assigned from para->timing.h_active before
+	 * its first use, so the dead initializer 1920 is removed.
+	 */
+	u32 active_pixels;
+	u32 active_lines;
 	u32 data32;
 	u8 data8;
 	u8 csc_en;
@@ -5990,7 +5993,6 @@ static void hdmitx_csc_config(u8 input_color_format,
 	unsigned long csc_coeff_a1, csc_coeff_a2, csc_coeff_a3, csc_coeff_a4;
 	unsigned long csc_coeff_b1, csc_coeff_b2, csc_coeff_b3, csc_coeff_b4;
 	unsigned long csc_coeff_c1, csc_coeff_c2, csc_coeff_c3, csc_coeff_c4;
-	unsigned long data32;
 
 	conv_en = (((input_color_format  == HDMI_COLORSPACE_RGB) ||
 		(output_color_format == HDMI_COLORSPACE_RGB)) &&
@@ -6058,12 +6060,6 @@ static void hdmitx_csc_config(u8 input_color_format,
 		csc_coeff_c4 = 0x0000;
 		csc_scale = 1;
 	}
-
-	data32 = 0;
-	/* [7:4] csc_color_depth */
-	data32 |= (color_depth << 4);
-	/* [1:0] cscscale */
-	data32 |= (csc_scale << 0);
 
 	/* set csc in video path */
 	/* set rgb_ycc indicator */
@@ -6979,7 +6975,7 @@ static int hdmitx_pkt_dump(char *buf, int len)
 
 static void vpu_hdmi_fmt_config(struct hdmitx21_dev *hdev)
 {
-	u32 data32;
+	u32 data32 = 0;
 	u32 vpu_hdmi_fmt_ctrl_reg = VPU_HDMI_FMT_CTRL;
 	struct hdmi_format_para *para = &hdev->tx_comm.fmt_para;
 
@@ -6993,7 +6989,6 @@ static void vpu_hdmi_fmt_config(struct hdmitx21_dev *hdev)
 	// [21:12] hdmi_dith_new
 	// [23:22] chroma_dnsmp_v. 0=use line 0; 1=use line 1; 2=use average.
 	// [27:24] pix_repeat
-	data32 = 0;
 	switch (hdev->tx_comm.tx_hw->chip_data->chip_type) {
 	case MESON_CPU_ID_S1A:
 		//bit[1,0] = 3 enable ycbcr2rgb
@@ -7198,7 +7193,6 @@ void hdmitx21_color_convert(struct hdmitx21_dev *hdev, u32 output_color_format)
 	/* Y422,12bit to Y444,8bit */
 	if ((output_color_format & 0xF) == CSC_Y444_8BIT) {
 		/* 1.VPU_HDMI_FMT*/
-		data32 = 0;
 		data32 = (2 << 2) |
 			(1 << 10) |
 			(2 << 22);
@@ -7207,7 +7201,6 @@ void hdmitx21_color_convert(struct hdmitx21_dev *hdev, u32 output_color_format)
 		else
 			hd21_write_reg(VPU_HDMI_FMT_CTRL, data32);
 		/* 2.VPU_HDMI_DITH */
-		data32 = 0;
 		data32 = (1 << 10);
 		if (hdmitx_dv_en(&hdev->hw_comm) == 0 &&
 			!para->timing.pixel_repetition_factor)
@@ -7253,7 +7246,6 @@ void hdmitx21_color_convert(struct hdmitx21_dev *hdev, u32 output_color_format)
 		else
 			hd21_write_reg(VPU_HDMI_FMT_CTRL, data32);
 		/* 2.VPU_HDMI_DITH */
-		data32 = 0;
 		data32 = (1 << 10);
 		if (hdmitx_dv_en(&hdev->hw_comm) == 0 &&
 			!para->timing.pixel_repetition_factor)
@@ -7283,7 +7275,6 @@ void hdmitx21_color_convert(struct hdmitx21_dev *hdev, u32 output_color_format)
 	} else if ((output_color_format & 0xF) == CSC_Y422_12BIT) {
 		/* RGB/Y444,8bit to Y422,12bit */
 		/* 1.VPU_HDMI_FMT*/
-		data32 = 0;
 		data32 = (1 << 0) |
 			(2 << 2) |
 			(0 << 10) |
@@ -7693,7 +7684,7 @@ static int hdmitx21_pre_enable_mode(struct hdmitx_common *tx_comm)
 #endif
 #ifdef CONFIG_AMLOGIC_DSC
 	struct dsc_notifier_data_s dsc_notifier_data;
-	int ret = -1;
+	int ret;
 #endif
 	enum frl_rate_enum source_test_frl_rate = FRL_NONE;
 	/*

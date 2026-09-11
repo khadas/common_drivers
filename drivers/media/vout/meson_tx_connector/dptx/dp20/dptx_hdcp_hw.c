@@ -15,14 +15,14 @@
 
 void dptx_hdcp14_load_key_pre(struct hdcptx_common *hdcptx_comm)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	arm_smccc_smc(DPTX_HDCP_IOOPR, HDCP14_LOADKEY_PRE, 0, 0, 0, 0, 0, 0, &res);
 }
 
 bool dptx_get_hdcptx_result(struct hdcptx_common *hdcptx_comm, int hdcp_type)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	if (!hdcptx_comm)
 		return false;
@@ -243,7 +243,7 @@ bool dptx_hdcptx2_auth_status(struct dptx_hw_common *hw_comm)
 /* cmd: 1: get. 2: set */
 bool dptx_hdcptx22_topo_ctrl(struct dptx_hw_common *hw_comm, int cmd, int topo_type)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	/* all DP chips support hdcp2x/topo */
 	if (!hw_comm)

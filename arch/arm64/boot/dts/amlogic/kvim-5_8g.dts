@@ -10,12 +10,12 @@
 #include "hdr10plus.dtsi"
 #include "mesona9_drm_dual.dtsi"
 #include "mesona9_audio.dtsi"
-#include "mesona9_pwm_regulator.dtsi"
+#include "mesona9_pwm_regulator_V1.dtsi"
 #include "firmware_ab.dtsi"
 #include <dt-bindings/usb/pd.h>
 / {
-	amlogic-dt-id = "a9_a311y3_vim-5-8g";
-	compatible = "a9_a311y3_vim-5-8g";
+	amlogic-dt-id = "a9_a311y3_vim-5-8g-v11";
+	compatible = "a9_a311y3_vim-5-8g-v11";
 	interrupt-parent = <&gic>;
 	#address-cells = <2>;
 	#size-cells = <2>;
@@ -40,6 +40,9 @@
 		spi1 = &spisg_c;
 		spi2 = &spisg_e;
 		spi3 = &spisg_f;
+		spi4 = &spiao_a;
+		spi5 = &spiao_b;
+		spi6 = &spiao_d;
 		i3c0 = &i3c0;
 		i3c1 = &i3c1;
 		ethernet0 = &ethmac_a;
@@ -1197,7 +1200,7 @@
 		compatible = "amlogic, sensor-a9", "sony,imx290", "sony,imx415",
 				"ov,ov5640", "max,max96712",
 				"ovti,ov13855", "ovti,ov51a40", "ovti,ov08a10",
-				"sony,imx678", "sony,imx585";
+				"sony,imx678", "sony,imx585", "ovti,ov13b10";
 		reg = <0x1a>;
 		clock-frequency = <37125000>;
 		index = <0>;
@@ -1437,7 +1440,8 @@
 	status = "disabled";
 	pinctrl-0 = <&sdio_pins>;
 	pinctrl-1 = <&sdio_clk_gate_pins>;
-	pinctrl-names = "default", "clk-gate";
+	pinctrl-2 = <&sdio_sleep_pins>;
+	pinctrl-names = "default", "clk-gate", "sleep";
 	#address-cells = <1>;
 	#size-cells = <0>;
 
@@ -1465,6 +1469,7 @@
 	pinctrl-0 = <&sdcard_pins>;
 	pinctrl-1 = <&sdcard_clk_gate_pins>;
 	pinctrl-2 = <&sd_1bit_pins>;
+	pinctrl-3 = <&sdcard_sleep_pins>;
 	//pinctrl-3 = <&sd_to_ao_uart_clr_pins
 	//	&sdcard_pins &ao_to_sd_uart_pins>;
 	//pinctrl-4 = <&sd_to_ao_uart_clr_pins
@@ -1477,7 +1482,8 @@
 	//	&ao_to_sd_uart_pins>;
 	pinctrl-names = "sd_default",
 			"clk-gate",
-			"sd_1bit_pins";
+			"sd_1bit_pins",
+			"sleep";
 	//		"sd_clk_cmd_uart_pins",
 	//		"sd_1bit_uart_pins",
 	//		"sd_to_ao_uart_pins",
@@ -1503,7 +1509,8 @@
 	status = "okay";
 	pinctrl-0 = <&emmc_pins>, <&emmc_ds_pins>;
 	pinctrl-1 = <&emmc_clk_gate_pins>;
-	pinctrl-names = "default", "clk-gate";
+	pinctrl-2 = <&emmc_sleep_pins>;
+	pinctrl-names = "default", "clk-gate", "sleep";
 
 	bus-width = <8>;
 	cap-mmc-highspeed;
@@ -1682,6 +1689,12 @@
 	pinctrl-0 = <&spisg_f_pins_z>;
 };
 
+&spiao_d {
+	status = "disabled";
+	pinctrl-names = "default";
+	pinctrl-0 = <&spiao_d_pins_c>;
+};
+
 &spifc {
 	status = "disabled";
 	spi-nor@0 {
@@ -1772,6 +1785,7 @@
 	status = "okay";
 	pxp_mode = <0>;
 	enc_idx = <1>;
+	clk_source_idx = <1>;
 	ports {
 		port {
 			#address-cells = <1>;
@@ -1974,4 +1988,13 @@
 		 * 5: earc;
 		 */
 		samesource_sel = <5>;
+};
+
+&vddgpu {
+	status = "okay";
+};
+
+&gpu {
+	mali-supply = <&vddgpu>;
+	pdvfs-enable;
 };

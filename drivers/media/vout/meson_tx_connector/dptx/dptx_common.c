@@ -775,10 +775,16 @@ int dptx_link_training(struct dptx_common *tx_comm)
 	u8 i = 0;
 	u32 ssc_en = 0;
 	struct meson_tx_phy_cfg_opts *ops;
+	struct link_train_t *link_train;
 
 	if (WARN_ON(!tx_comm))
 		return ret;
 
+	link_train = tx_comm->link_train;
+	if (WARN_ON(!link_train))
+		return ret;
+
+	mutex_lock(&link_train->link_train_mutex);
 	tx_dev = &tx_comm->base;
 	tx_hw_base = tx_dev->tx_hw_base;
 
@@ -794,6 +800,7 @@ int dptx_link_training(struct dptx_common *tx_comm)
 		if (ret < 0) {
 			DPTX_ERROR("Need check the phy parameters\n");
 			dump_stack();
+			mutex_unlock(&link_train->link_train_mutex);
 			return -EINVAL;
 		}
 		ops = &tx_hw_base->tx_phy_conf;
@@ -810,6 +817,7 @@ int dptx_link_training(struct dptx_common *tx_comm)
 		if (ret == 0)
 			break;
 	}
+	mutex_unlock(&link_train->link_train_mutex);
 	return ret;
 }
 
@@ -1014,22 +1022,32 @@ unsigned int dptx_common_set_hdcp_mode(struct dptx_common *tx_comm, u8 hdcp_mode
 }
 EXPORT_SYMBOL(dptx_common_set_hdcp_mode);
 
+#define MAX_DPCD_DUMP_SIZE 256
+
+/*
+ * dump_raw_dpcd function is used for checking DPCD values
+ */
 static void dump_raw_dpcd(u8 *buf, u8 len, u32 addr)
 {
-	u8 *tmp_buf;
 	u32 i, pos;
+	char tmp_buf[MAX_DPCD_DUMP_SIZE] = {0};
+	int ret = 0;
 
-	tmp_buf = kmalloc(2048, GFP_KERNEL);
-	if (!tmp_buf)
+	if (!buf)
 		return;
 
 	for (i = 0, pos = 0; i < len; i++) {
 		if (!buf[i])
 			continue;
-		pos += sprintf(tmp_buf + pos, "[%05x] %02x\n", addr + i, buf[i]);
+		ret = snprintf(tmp_buf + pos, MAX_DPCD_DUMP_SIZE - pos, "[%05x] %02x\n",
+				addr + i, buf[i]);
+		if (ret < 0 || ret >= MAX_DPCD_DUMP_SIZE - pos)
+			goto next;
+
+		pos += ret;
 	}
+next:
 	pr_info("%s", tmp_buf);
-	kfree(tmp_buf);
 }
 
 static void dptx_phy_automated_test(struct dptx_common *tx_comm)
@@ -1196,6 +1214,9 @@ static void dptx_irq_hpd_process(void *para)
 		DPTX_ERROR("%s DPRX Event Status Indicator read ret:%d\n", __func__, ret);
 		return;
 	}
+
+	dump_raw_dpcd(link_sink_status_buf, sizeof(link_sink_status_buf), DP_SINK_COUNT);
+	dump_raw_dpcd(dprx_esi_buf, sizeof(dprx_esi_buf), DP_SINK_COUNT_ESI);
 
 	/* cp_irq */
 	if (link_sink_status_buf[1] & DP_CP_IRQ) {
@@ -1365,9 +1386,11 @@ next:
 		/* if rx loses training, then need re-training */
 		if ((((rx_lane_st[0] & DP_CHANNEL_EQ_BITS)) != DP_CHANNEL_EQ_BITS) ||
 		    ((rx_lane_st[2] & DP_INTERLANE_ALIGN_DONE) != DP_INTERLANE_ALIGN_DONE)) {
-			ret = dptx_link_training(tx_comm);
-			if (ret != 0)
-				DPTX_ERROR("irq_hpd: link retraining failed\n");
+			if (tx_comm->base.ready) {
+				ret = dptx_link_training(tx_comm);
+				if (ret != 0)
+					DPTX_ERROR("irq_hpd: link retraining failed\n");
+			}
 		} else {
 			if (event_ops)
 				event_ops->queue_event(event_ops->data, HDCP_AUTH_TASK, 200);

@@ -190,6 +190,8 @@ struct link_train_t {
 
 	/* link training retry times if training fail */
 	u8 lt_retry_cnt;
+	/* in the training process, use the link_train_mutex to avoid concurrency */
+	struct mutex link_train_mutex;
 };
 
 /*

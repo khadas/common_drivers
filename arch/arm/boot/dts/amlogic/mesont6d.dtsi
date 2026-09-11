@@ -231,7 +231,8 @@
 		exclude-reg = <0xfe807044 0xfe807048>, /* software_write_record of a53_debug */
 			      <0xfe078000 0xfe07a000>, /* uart(a-d) */
 			      <0xff8100e4 0xff8100e8>, /* vpu amvecm */
-			      <0xfe092000 0xfe094000>; /* amfc */
+			      <0xfe092000 0xfe094000>, /* amfc */
+			      <0xfe0100ec 0xfe0100f0>; /* timer for bl30 */
 		memory-region = <&debug_reserved>;
 		interrupts = <GIC_SPI 128 IRQ_TYPE_LEVEL_HIGH>;
 		version = <1>;

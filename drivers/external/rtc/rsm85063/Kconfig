@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+
+config RTC_RSM85063
+    tristate "rsm85063 RTC support"
+    depends on RTC_CLASS
+    depends on RTC_NVMEM
+    depends on I2C
+    default n
+    help
+      This is the rsm85063 RTC driver.

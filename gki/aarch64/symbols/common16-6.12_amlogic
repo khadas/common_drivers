@@ -264,10 +264,11 @@
   regulator_get
   sysfs_notify
 
-#it8563.ko
+#rsm85063.ko
   _bcd2bin
   _bin2bcd
   of_clk_src_simple_get
+  devm_rtc_nvmem_register
 
 #amlogic-debug-iotrace.ko
   kthread_cancel_work_sync

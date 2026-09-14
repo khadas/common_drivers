@@ -20,7 +20,7 @@ source "$(COMMON_DRIVERS_DIR)/drivers/external/video/st7789v3_tft/Kconfig"
 source "$(COMMON_DRIVERS_DIR)/drivers/external/MG24_ota_gpio_ctrl/Kconfig"
 source "$(COMMON_DRIVERS_DIR)/drivers/external/hdmirx_switch/Kconfig"
 source "$(COMMON_DRIVERS_DIR)/drivers/external/touch/gt9xx/Kconfig"
-source "$(COMMON_DRIVERS_DIR)/drivers/external/rtc/it8563/Kconfig"
+source "$(COMMON_DRIVERS_DIR)/drivers/external/rtc/rsm85063/Kconfig"
 endif
 
 endmenu

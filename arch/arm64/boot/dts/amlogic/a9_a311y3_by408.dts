@@ -1192,17 +1192,6 @@
 			b_io_number = <6>;
 		};
 	};
-
-	ext_rtc: rtc@51 {
-		compatible = "nxp,it8563";
-		reg = <0x51>;
-		pinctrl-0 = <&rtc_irq_pins>;
-		pinctrl-names = "default";
-		interrupt-parent = <&gpio_ao_intc>;
-		interrupts = <29 IRQ_TYPE_LEVEL_LOW>;
-		wakeup-source;
-		status = "okay";
-	};
 };
 
 &i2c6 {

@@ -1,9 +1,0 @@
-# SPDX-License-Identifier: (GPL-2.0+ OR MIT)
-
-config AMLOGIC_RTC_IT8563
-    tristate "it8563 RTC support"
-    depends on RTC_CLASS
-    depends on I2C
-    default n
-    help
-      This is the it8563 RTC driver.

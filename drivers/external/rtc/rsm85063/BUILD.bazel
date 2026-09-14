@@ -4,23 +4,23 @@ load("//common_drivers:amlogic_utils.bzl", "m_k_files", "kernel_select")
 m_k_files()
 
 ddk_module(
-    name = "it8563",
+    name = "rsm85063",
     srcs = glob([
         "**/*.h",
     ]),
     conditional_srcs = {
-        "CONFIG_AMLOGIC_RTC_IT8563": {
+        "CONFIG_RTC_RSM85063": {
             True: [
-                    "it8563.c",
+                    "rsm85063.c",
             ],
         },
     },
     hdrs = [
     ],
     local_defines = [
-        "pr_fmt(fmt)=\"[it8563]: \" fmt",
+        "pr_fmt(fmt)=\"[rsm85063]: \" fmt",
     ],
-    out = "it8563.ko",
+    out = "rsm85063.ko",
     kernel_build = kernel_select(),
     visibility = ["//visibility:public"],
     deps = [

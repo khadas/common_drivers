@@ -116,5 +116,5 @@ DEFAULT_DELETE_TYPE_LIST=(
 	i2c_gsv2715.ko
 	gt9xx_driver.ko
 	amlogic-usbgadget.ko
-	it8563.ko
+	rsm85063.ko
 )

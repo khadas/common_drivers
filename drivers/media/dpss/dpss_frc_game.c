@@ -75,6 +75,7 @@ bool check_need_do_game_frc(struct vframe_s *vf)
 	struct vinfo_s *vinfo;
 	bool need_do_game_frc = true;
 	struct frc_chip_st *pchip_st = dpss_get_frc_st();
+	struct dpss_game_state_s *game_st;
 	struct dpss_game_n2m_t *frc_n2m_list;
 
 	vinfo = get_current_vinfo();
@@ -128,6 +129,8 @@ bool check_need_do_game_frc(struct vframe_s *vf)
 	if (vf->axis[0] != 0 || vf->axis[1] != 0) // window
 		need_do_game_frc = false;
 
+	game_st = &pchip_st->game_st;
+	game_st->do_game_frc = need_do_game_frc;
 	dbg_h2("%s: need_do_game_frc:%d, res:(%d,%d),in/out:(%d/%d),vf_ext:%d,axis[%d,%d,%d,%d]\n",
 		__func__,
 		need_do_game_frc,

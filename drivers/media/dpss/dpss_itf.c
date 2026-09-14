@@ -752,8 +752,8 @@ int _create_instance(bool fix, int index, struct dpss_init_parm *parm)
 	}
 
 	if (parm->dps_work_mode == DPSS_WORK_MODE_FRC) {
-		dpss_game_frc_lock(parm);
 		config_game_frc_param(parm, true);
+		dpss_game_frc_lock(parm);
 		pch->c.en_frc_only = true;
 	} else {
 		config_game_frc_param(parm, false);
@@ -2040,9 +2040,6 @@ int dpss_cmd_asy(int index, unsigned int cmd_asy, struct dpss_cmd_a_s *para)
 	return DPSS_ERR_NONE;
 }
 EXPORT_SYMBOL(dpss_cmd_asy);
-
-
-
 
 //dpss bypas
 unsigned char dpss_is_bypass(struct vframe_s *vf)

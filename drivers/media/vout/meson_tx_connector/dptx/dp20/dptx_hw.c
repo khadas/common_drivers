@@ -632,9 +632,19 @@ static int dptx_setup_irq(struct dptx_common *tx_comm)
 		return -1;
 	ret = request_irq(hw_comm->dptx_irq_id, &dptx_intr_handler,
 		IRQF_SHARED, intr_name[hw_comm->dev_idx], (void *)hw_comm);
-	if (!hw_comm->is_edp_core && !hw_comm->edp_usage)
+	if (ret) {
+		DPTX_ERROR("request dptx intr failed, ret: %d\n", ret);
+		return ret;
+	}
+	if (!hw_comm->is_edp_core && !hw_comm->edp_usage) {
 		ret = request_irq(hw_comm->hdcp2tx_irq_id, &dptx_hdcp22_intr_top_handler,
 			IRQF_SHARED, hdcp_intr_name[hw_comm->dev_idx], (void *)tx_comm);
+		if (ret) {
+			DPTX_ERROR("request hdcp22 intr failed, ret: %d\n", ret);
+			free_irq(hw_comm->dptx_irq_id, hw_comm);
+			return ret;
+		}
+	}
 
 	return ret;
 }
@@ -929,7 +939,6 @@ static void dptx_platform_hw_init(struct dptx_hw_common *hw_comm)
  */
 void dptx_hw_core_init(struct dptx_hw_common *hw_comm)
 {
-	hw_comm->hpd_in_filter_ms = 100;
 	/* get core revision */
 	hw_comm->core_info = dptx20_reg_read(hw_comm, CORE_LEVEL, DPTX20_CORE_REVISION);
 	/* Set the clock divider for aux: apb2clk(200Mhz) / 200 = 1Mhz */
@@ -949,7 +958,8 @@ void dptx_hw_core_init(struct dptx_hw_common *hw_comm)
 	/* Enable enhanced framing mode and spread spectrum clocking */
 	dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_ENHANCED_FRAMING_ENABLE, 1);
 	/* Set aux channel reply timeout to 400uS */
-	dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_AUX_REPLY_TIMEOUT_INTERVAL, 400);
+	dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_AUX_REPLY_TIMEOUT_INTERVAL,
+		DP_AUX_TIMEOUT_INTERVAL);
 
 	dptx_hw_set_link_rate(hw_comm, DPTX_LINK_RATE_1P62GHZ);
 	dptx_hw_set_lane_ct(hw_comm, DPTX_LANE_COUNT_4);
@@ -1023,7 +1033,6 @@ static void dptx_hw_intr_init(struct dptx_common *tx_comm, struct dptx_hw_common
 
 	/* core level intr unmask: enable core intr */
 	dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_INTERRUPT_MASK, intr_mask);
-	dptx_setup_irq(tx_comm);
 }
 
 void dptx_hdcp_enable_intr(struct dptx_hw_common *hw_comm, bool en)
@@ -1070,14 +1079,14 @@ static void dptx_hw_dptx_task_init(struct dptx_common *tx_comm, struct dptx_hw_c
 		if ((hw_comm->is_edp_core || hw_comm->edp_usage) && hw_comm->ext_edptx_ctrl_en) {
 			/* Set aux channel reply timeout to 400uS */
 			dptx20_reg_write(hw_comm, CORE_LEVEL,
-				DPTX20_AUX_REPLY_TIMEOUT_INTERVAL, 400);
+				DPTX20_AUX_REPLY_TIMEOUT_INTERVAL, DP_AUX_TIMEOUT_INTERVAL);
 		} else {
 			dptx_hw_core_init(hw_comm);
 		}
 	} else {
 		/* Set aux channel reply timeout to 400uS */
-		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_AUX_REPLY_TIMEOUT_INTERVAL, 400);
-		hw_comm->hpd_in_filter_ms = 100;
+		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_AUX_REPLY_TIMEOUT_INTERVAL,
+			DP_AUX_TIMEOUT_INTERVAL);
 	}
 	dptx_hw_intr_init(tx_comm, hw_comm);
 }
@@ -1096,9 +1105,15 @@ static void dptx_hw_hdcp2_task_init(struct dptx_common *tx_comm)
  * hw_init#2 init each hw function block, including hw init/state machine init
  * and interrupt register for each sub function block
  */
-static void dptx_hw_task_init(struct dptx_common *tx_comm, struct dptx_hw_common *hw_comm)
+static int dptx_hw_task_init(struct dptx_common *tx_comm, struct dptx_hw_common *hw_comm)
 {
+	int ret = 0;
+
 	dptx_hw_dptx_task_init(tx_comm, hw_comm);
+	hw_comm->hpd_in_filter_ms = DP_HPD_FILTER;
+	ret = dptx_setup_irq(tx_comm);
+
+	return ret;
 }
 
 /*
@@ -1125,9 +1140,9 @@ static int dptx20_hw_init(struct dptx_common *tx_comm, struct meson_tx_hw *tx_hw
 		return ret;
 
 	dptx_hw_inst_data_init(hw_comm);
-	dptx_hw_task_init(tx_comm, hw_comm);
+	ret = dptx_hw_task_init(tx_comm, hw_comm);
 
-	return 0;
+	return ret;
 }
 
 static int dptx20_hw_uninit(struct dptx_common *tx_comm, struct meson_tx_hw *tx_hw)
@@ -3622,8 +3637,16 @@ struct meson_tx_hw *dptx20_alloc_tx_hw(void)
 	return &hw_comm->hw_base;
 }
 
-void dptx_resume_init(struct dptx_hw_common *hw_comm)
+/* dptx core setting will be reset under suspend, so need
+ * to re-init apb clock div, aux reply timeout and intr mask
+ */
+void dptx_resume_init(struct dptx_common *tx_comm)
 {
+	if (!tx_comm || !tx_comm->hw_comm)
+		return;
 	/* need to re-init the apb clock */
-	dptx_hw_set_clk_div(hw_comm, APB_BUS_FREQ_MHZ);
+	dptx_hw_set_clk_div(tx_comm->hw_comm, APB_BUS_FREQ_MHZ);
+	dptx20_reg_write(tx_comm->hw_comm, CORE_LEVEL, DPTX20_AUX_REPLY_TIMEOUT_INTERVAL,
+		DP_AUX_TIMEOUT_INTERVAL);
+	dptx_hw_intr_init(tx_comm, tx_comm->hw_comm);
 }

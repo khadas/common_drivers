@@ -110,9 +110,10 @@ static int dptx_pm_resume(struct device *dev)
 		return -EINVAL;
 	}
 	DPTX_DEBUG("%s pm resume\n", dev_name(dev));
-	dptx_resume_init(tx_comm->hw_comm);
+	dptx_resume_init(tx_comm);
 
 	if (!tx_comm->is_edp_core) {
+		dptx_resume_plug_handle(&tx_comm->base);
 		dptx_set_sink_power_status(tx_comm, 1);
 		/* deep suspend/resume scene need load key to mem for hdcp14 */
 		dptx_hw_cntl(tx_comm->base.tx_hw_base, HDCP_LOADKEY_PRE, tx_comm, NULL);

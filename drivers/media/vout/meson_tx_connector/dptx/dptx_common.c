@@ -77,6 +77,19 @@ static void dptx_read_edid_data_with_retry(struct dptx_aux *tx_aux, u8 *edid_buf
 		meson_tx_edid_raw_data_print(edid_buf);
 }
 
+static void dptx_set_hpd_over(struct meson_tx_dev *tx_dev, bool plug)
+{
+	u8 hpd_over = 0;
+
+	if (!tx_dev || !tx_dev->tx_hw_base)
+		return;
+	/* bit[1] hpd_over enable, bit[0] write 0/1 value to hpd */
+	hpd_over = BIT(1) | (plug ? BIT(0) : 0);
+	/* set hpd_over for bl31/bl32 get hpd status */
+	if (dptx_hw_cntl(tx_dev->tx_hw_base, DP_HPD_OVER, &hpd_over, NULL))
+		DPTX_ERROR("set hpd_over failed\n");
+}
+
 /*
  * Per dp1.4a spec chapter 5.1.4:
  * The Source device shall respond to Hot Plug event/Hot Re-plug
@@ -92,17 +105,10 @@ int dptx_hpd_plugin(struct meson_tx_dev *tx_dev)
 {
 	struct dptx_common *tx_comm = to_dptx_common(tx_dev);
 	int ret = 0;
-	u8 hpd_over;
 
 	DPTX_INFO("%s %px\n", __func__, tx_dev);
 
-	/*
-	 * bit[1] hpd_over enable
-	 * bit[0] write 0/1 value to hpd
-	 */
-	hpd_over = BIT(0) | BIT(1);
-	/* set hpd_over for bl31/bl32 get hpd status */
-	dptx_hw_cntl(tx_dev->tx_hw_base, DP_HPD_OVER, &hpd_over, NULL);
+	dptx_set_hpd_over(tx_dev, true);
 	if (!tx_comm->is_edp_core)
 		dptx_set_sink_power_status(tx_comm, 1);
 	ret = dptx_aux_read_dpcd(tx_comm->tx_aux, DP_SINK_COUNT,
@@ -129,20 +135,15 @@ int dptx_hpd_plugin(struct meson_tx_dev *tx_dev)
 	return 0;
 }
 
+/* hpd plugout/plugin are called within lock in meson_tx_dev.c */
 int dptx_hpd_plugout(struct meson_tx_dev *tx_dev)
 {
 	u8 en = 0;
-	u8 hpd_over;
 	struct dptx_common *tx_comm = container_of(tx_dev, struct dptx_common, base);
 
 	DPTX_INFO("%s %px\n", __func__, tx_dev);
-	/*
-	 * bit[1] hpd_over enable
-	 * bit[0] write 0/1 value to hpd
-	 */
-	hpd_over = BIT(1);
-	/* set hpd_over for bl31/bl32 get hpd status */
-	dptx_hw_cntl(tx_dev->tx_hw_base, DP_HPD_OVER, &hpd_over, NULL);
+
+	dptx_set_hpd_over(tx_dev, false);
 	/* DP V1.4a chapter5.1.4, disable the Main-Link as a power-saving measure */
 	meson_tx_phy_power_off(tx_dev->tx_hw_base->tx_phy);
 	memset(&tx_dev->tx_hw_base->tx_phy_conf, 0, sizeof(tx_dev->tx_hw_base->tx_phy_conf));
@@ -162,6 +163,16 @@ int dptx_hpd_plugout(struct meson_tx_dev *tx_dev)
 	tx_comm->base.ready = false;
 	tx_comm->base.fallback_mode = false;
 	return 0;
+}
+
+/* dptx core reg is cleared after suspend, need to recover the value before suspend */
+void dptx_resume_plug_handle(struct meson_tx_dev *tx_dev)
+{
+	if (!tx_dev || !tx_dev->tx_hw_base)
+		return;
+	mutex_lock(&tx_dev->set_mode_mutex);
+	dptx_set_hpd_over(tx_dev, tx_dev->hpd_state);
+	mutex_unlock(&tx_dev->set_mode_mutex);
 }
 
 int dptx_set_sink_power_status(struct dptx_common *tx_comm, bool power_on)

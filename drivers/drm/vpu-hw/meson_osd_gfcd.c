@@ -170,6 +170,8 @@ static void gfcd_set_surfaces(struct meson_vpu_block *vblk,
 				else
 					blk_mode = info->gfcd_hw_blkmode_afbc;
 			}
+			alpha_replace |=
+				plane_info->pixel_blend == DRM_MODE_BLEND_PIXEL_NONE;
 
 			tile_mode = !!(plane_info->afbc_inter_format & TILED_HEADER_EN);
 			/*reverse config*/

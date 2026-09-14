@@ -38,7 +38,11 @@ struct dptx20_hw {
 #define to_dptx20_hw(x) container_of(x, struct dptx20_hw, hw_comm)
 
 #define DP_AUX_XFER_TIMEOUT 50 /* unit: ms */
+/* unit: us */
+#define DP_AUX_TIMEOUT_INTERVAL 400
 #define DP_REG_BIT_WIDTH    32
+/* unit: ms */
+#define DP_HPD_FILTER 100
 
 /* aux transmitter status */
 enum dptx_aux_status_t {

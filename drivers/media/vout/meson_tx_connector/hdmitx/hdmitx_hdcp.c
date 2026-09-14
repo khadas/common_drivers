@@ -113,6 +113,7 @@ static void hdcptx_result_notify_drm(struct hdmitx_common *tx_comm, int auth)
 int hdmitx_hdcp_stat_monitor_task(void *data)
 {
 	static int auth_stat;
+	int ret = 0;
 	struct hdmitx_common *tx_comm = (struct hdmitx_common *)data;
 
 	if (!tx_comm) {
@@ -146,7 +147,11 @@ int hdmitx_hdcp_stat_monitor_task(void *data)
 			tx_comm->hdcptx_comm.hdcp_mode_fallback_state == HDCP_FALLBACK_NONE) {
 			tx_comm->hdcptx_comm.hdcp_fail_cnt++;
 			if (tx_comm->hdcptx_comm.hdcp_fail_cnt > HDCP_AUTH_TIMEOUT) {
+				ret = hdmitx_hw_cntl(tx_comm->tx_hw, HDCP_DISABLE, NULL, NULL);
+				if (ret)
+					HDMITX_ERROR("hdcp2x auth disable fail, ret %d\n", ret);
 				tx_comm->hdcptx_comm.hdcptx_start_type = HDCP_START_HDCP1X;
+				/* hdcp_mode will be set after hdcp enabled */
 				hdmitx_hw_cntl(tx_comm->tx_hw, HDCP_ENABLE, NULL, NULL);
 				tx_comm->hdcptx_comm.hdcp_fail_cnt = 0;
 				tx_comm->hdcptx_comm.hdcp_mode_fallback_state =

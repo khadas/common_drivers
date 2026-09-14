@@ -64,6 +64,7 @@ int dptx_hdcp_stat_monitor_task(void *data)
 	struct dptx_common *tx_comm = (struct dptx_common *)data;
 	struct meson_tx_hw *hw_base = NULL;
 	u8 en;
+	int ret = 0;
 
 	if (!tx_comm) {
 		DPTX_ERROR("dptx hdcp monitor NULL tx_comm instance\n");
@@ -92,9 +93,15 @@ int dptx_hdcp_stat_monitor_task(void *data)
 			tx_comm->hdcptx_comm.hdcp_mode_fallback_state == HDCP_FALLBACK_NONE) {
 			tx_comm->hdcptx_comm.hdcp_fail_cnt++;
 			if (tx_comm->hdcptx_comm.hdcp_fail_cnt > HDCP_AUTH_TIMEOUT) {
+				/* disable hdcp2x before fallback to hdcp1x */
+				ret = hw_base->hw_cntl(hw_base, DP_HDCP2X_AUTH_DISABLE,
+					tx_comm, NULL);
+				if (ret)
+					DPTX_ERROR("hdcp2x auth disable fail, ret %d\n", ret);
+				tx_comm->hdcptx_comm.hdcp_mode = HDCP_MODE14;
 				tx_comm->hdcptx_comm.hdcptx_start_type = HDCP_START_HDCP1X;
 				en = 1;
-				DPTX_HDCP_INFO("start hdcp14\n");
+				DPTX_HDCP_INFO("fallback to hdcp14\n");
 				hw_base->hw_cntl(hw_base, DP_HDCP1X_AUTH_EN, &en, NULL);
 				tx_comm->hdcptx_comm.hdcp_fail_cnt = 0;
 				tx_comm->hdcptx_comm.hdcp_mode_fallback_state =

@@ -36,7 +36,7 @@ static int hdmitx_common_pre_enable_mode(struct hdmitx_common *tx_comm,
 	if (tx_comm->base.ready)
 		HDMITX_ERROR("Should run disable_mode before enable new mode.\n");
 
-	if (tx_comm->base.hpd_state == 0 || tx_comm->suspend_flag) {
+	if (tx_comm->base.hpd_state == 0 || (tx_comm->suspend_flag && !tx_comm->drm_modeset_flag)) {
 		HDMITX_WARNING("%s current hpd_state/suspend (%d,%d), skip phy setting\n",
 			__func__, tx_comm->base.hpd_state, tx_comm->suspend_flag);
 		meson_tx_tracer_write_event(tx_comm->base.tx_tracer, TX_KMS_SKIP);
@@ -434,6 +434,7 @@ int hdmitx_hpd_plugin_handler(struct meson_tx_dev *tx_dev)
 	hdmitx_common_get_edid(tx_comm);
 	/* parse EDID */
 	hdmitx_edid_process(tx_comm, tx_dev->parse_edid_by_tx_cfg, false);
+	hdmitx_edid_process(tx_comm, tx_dev->parse_edid_by_tx_cfg, true);
 
 	/* SW: special for hdmi hdcp repeater */
 	if (tx_comm->hdcptx_comm.hdcp_rpt_en)

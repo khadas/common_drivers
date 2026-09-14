@@ -364,10 +364,18 @@ int hdmitx_common_validate_mode_locked(struct hdmitx_common *tx_comm,
 	mutex_lock(&tx_comm->base.valid_mode_mutex);
 
 	if (new_state->sequence_id != tx_comm->base.hw_sequence_id) {
-		HDMITX_ERROR("%s: sequence_id failed: %lld\n",
-						__func__, new_state->sequence_id);
-		ret = -EINVAL;
-		goto out;
+		/*
+		 * when STR flow: drm set mode and don't check sequence_id
+		 * update new_state->sequence_id
+		 */
+		if (tx_comm->suspend_flag) {
+			new_state->sequence_id = tx_comm->base.hw_sequence_id;
+		} else {
+			HDMITX_ERROR("%s: sequence_id failed: %lld\n",
+				__func__, new_state->sequence_id);
+			ret = -EINVAL;
+			goto out;
+		}
 	}
 
 	if (!mode) {

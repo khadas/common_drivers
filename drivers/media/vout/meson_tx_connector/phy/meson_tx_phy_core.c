@@ -78,8 +78,8 @@ int meson_tx_phy_validate(struct meson_tx_phy *phy, enum meson_tx_phy_mode mode,
 
 int meson_tx_phy_calibrate(struct meson_tx_phy *phy)
 {
-	if (phy->ops->calibrate)
-		phy->ops->calibrate(phy);
+	if (phy && phy->ops && phy->ops->calibrate)
+		return phy->ops->calibrate(phy);
 
 	return 0;
 }

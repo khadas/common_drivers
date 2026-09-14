@@ -97,7 +97,8 @@
 /* 2026.07.24 fix earc hpd pull down too short */
 /* 2026.08.13 fix HPD timing error after EDID update */
 /* 2026.08.20 fix timer crash */
-#define RX_WRAPPER_VER "ver.2026/08/20"
+/* 2026.09.14 fix no signal when switching channels */
+#define RX_WRAPPER_VER "ver.2026/09/14"
 
 struct freq_ref_s {
 	bool interlace;

@@ -4548,6 +4548,7 @@ void hdmirx_open_main_port_fast(u8 port)
 void hdmirx_open_main_port(u8 port)
 {
 	u32 fsmst = sm_pause;
+	u8 pre_main_port = rx_info.main_port;
 
 	rx_info.main_port_open = true;
 	if (rx_info.pre_load.cfg && port == rx_info.main_port)
@@ -4574,6 +4575,7 @@ void hdmirx_open_main_port(u8 port)
 		rx[port].var.hpd_high_cnt < rx_plugin_protect_cnt) {
 		rx[port].state = FSM_HPD_HIGH;
 	} else if (pre_port != rx_info.main_port ||
+		pre_main_port != port ||
 		(rx_get_cur_hpd_sts(rx_info.main_port) == 0)) {
 		hdmirx_clr_scdc(true, port);
 		rx_esm_reset(1);

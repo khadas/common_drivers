@@ -4755,6 +4755,7 @@ void video_post_process(struct vframe_s *vf,
 	};
 	enum hdr_type_e gamut_src_format = HDRTYPE_SDR;
 	int bypass_gamut_wrapper = 0;
+	int minus_black_en = 0;
 	unsigned int h_rate = 0;
 	unsigned int w_rate = 0;
 	unsigned int src_h = 0;
@@ -5820,19 +5821,21 @@ void video_post_process(struct vframe_s *vf,
 					vd_path + 1,
 					source_type[vd_path]);
 				pr_csc(128, " others csc_type = %d\n", csc_type);
-				/*VSYNC_WRITE_VPP_REG_BITS(VPP_VADJ1_MISC, 1, 1, 1);*/
-				/*VSYNC_WRITE_VPP_REG_BITS(VPP_VADJ2_MISC, 1, 1, 1);*/
-				VSYNC_WRITE_VPP_REG_BITS_VPP_SEL(VPP_VADJ1_MISC,
-					0, 1, 1, vpp_index);
-				VSYNC_WRITE_VPP_REG_BITS_VPP_SEL(VPP_VADJ2_MISC,
-					0, 1, 1, vpp_index);
 
 				if ((csc_type == VPP_MATRIX_YUV709F_RGB  ||
 					csc_type == VPP_MATRIX_YUV601F_RGB) &&
-					source_type[vd_path] != HDRTYPE_DOVI)
+					source_type[vd_path] != HDRTYPE_DOVI) {
 					mtx_csc = MATRIX_YUV709F_RGB;
-				else
+					minus_black_en = 0;
+				} else {
 					mtx_csc = MATRIX_YUV709_RGB;
+					minus_black_en = 1;
+				}
+
+				VSYNC_WRITE_VPP_REG_BITS_VPP_SEL(VPP_VADJ1_MISC,
+					minus_black_en, 1, 1, vpp_index);
+				VSYNC_WRITE_VPP_REG_BITS_VPP_SEL(VPP_VADJ2_MISC,
+					minus_black_en, 1, 1, vpp_index);
 
 				if (!watermark_support) {
 					if (vpp_index == VPP_TOP1)

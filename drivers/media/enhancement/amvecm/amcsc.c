@@ -11407,6 +11407,7 @@ void video_post_process_for_dpss(struct vframe_s *vf,
 	struct vinfo_s *vinfo = get_current_vinfo();
 	int fmt;
 	int full_range = 0;
+	int minus_black_en = 0;
 
 	if (dpss_mode && vd_path == VD1_PATH &&
 		vf && vf->dpss_flg & DPSS_FLG_HDR_CHG) {
@@ -11414,10 +11415,13 @@ void video_post_process_for_dpss(struct vframe_s *vf,
 			bypass_gamut_wrapper = 1;
 
 		if (cur_csc_type_dpss == VPP_MATRIX_YUV709F_RGB  ||
-			cur_csc_type_dpss == VPP_MATRIX_YUV601F_RGB)
+			cur_csc_type_dpss == VPP_MATRIX_YUV601F_RGB) {
 			matrix_csc = MATRIX_YUV709F_RGB;
-		else
+			minus_black_en = 0;
+		} else {
 			matrix_csc = MATRIX_YUV709_RGB;
+			minus_black_en = 1;
+		}
 
 		if (vpp_color_pri_sel)
 			gamut_src_format = HDRTYPE_HDR10;
@@ -11427,9 +11431,9 @@ void video_post_process_for_dpss(struct vframe_s *vf,
 				bypass_gamut_wrapper, matrix_csc, vpp_index);
 
 		VSYNC_WRITE_VPP_REG_BITS_VPP_SEL(VPP_VADJ1_MISC,
-			0, 1, 1, vpp_index);
+			minus_black_en, 1, 1, vpp_index);
 		VSYNC_WRITE_VPP_REG_BITS_VPP_SEL(VPP_VADJ2_MISC,
-			0, 1, 1, vpp_index);
+			minus_black_en, 1, 1, vpp_index);
 
 		if (!watermark_support) {
 			mtx_setting(POST2_MTX,
@@ -11450,10 +11454,18 @@ void video_post_process_for_dpss(struct vframe_s *vf,
 		fmt = get_vf_src_fmt(vf);
 		if (fmt == VFRAME_SIGNAL_FMT_SDR) {
 			full_range = (vf->signal_type >> 25) & 0x1;
-			if (full_range)
+			if (full_range) {
 				matrix_csc = MATRIX_YUV709F_RGB;
-			else
+				minus_black_en = 0;
+			} else {
 				matrix_csc = MATRIX_YUV709_RGB;
+				minus_black_en = 1;
+			}
+
+			VSYNC_WRITE_VPP_REG_BITS_VPP_SEL(VPP_VADJ1_MISC,
+				minus_black_en, 1, 1, vpp_index);
+			VSYNC_WRITE_VPP_REG_BITS_VPP_SEL(VPP_VADJ2_MISC,
+				minus_black_en, 1, 1, vpp_index);
 
 			if (!watermark_support) {
 				mtx_setting(POST2_MTX,

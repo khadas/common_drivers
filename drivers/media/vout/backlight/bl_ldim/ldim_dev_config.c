@@ -838,8 +838,8 @@ static int ldim_dev_get_config_from_json(struct ldim_dev_driver_s *dev_drv, phan
 			} else {
 				LDIMERR("kcalloc boost_conf.parm failed!\n");
 			}
-		} else { /*default gain: 0, 100%*/
-			cnt = 2;
+		} else { /*default gain: 0, 100% 100% 100%*/
+			cnt = 4;
 			dev_drv->boost_conf.peak = cnt;
 			data_cnt = 2 + cnt;
 			dev_drv->boost_conf.parm = kcalloc(data_cnt, sizeof(int), GFP_KERNEL);
@@ -848,7 +848,9 @@ static int ldim_dev_get_config_from_json(struct ldim_dev_driver_s *dev_drv, phan
 				p_int[0] = data_cnt * sizeof(int);
 				p_int[1] = LDIM_BOOST_GAIN;
 				p_int[2] = 0;
-				p_int[3] = 100;
+				p_int[3] = 1023;
+				p_int[4] = 1023;
+				p_int[5] = 1023;
 			} else {
 				LDIMERR("kcalloc boost_conf.parm failed!\n");
 			}
@@ -1290,8 +1292,8 @@ static int ldim_dev_get_config_from_ini(struct ldim_dev_driver_s *dev_drv, phand
 		} else {
 			LDIMERR("kcalloc boost_conf.parm failed!\n");
 		}
-	} else { /*default gain: 0, 100%*/
-		tmp_cnt = 2;
+	} else { /*default gain: 0, 100% 100% 100%*/
+		tmp_cnt = 4;
 		dev_drv->boost_conf.peak = tmp_cnt;
 		data_cnt = 2 + tmp_cnt;
 		dev_drv->boost_conf.parm = kcalloc(data_cnt, sizeof(int), GFP_KERNEL);
@@ -1300,7 +1302,9 @@ static int ldim_dev_get_config_from_ini(struct ldim_dev_driver_s *dev_drv, phand
 			p_int[0] = data_cnt * sizeof(int);
 			p_int[1] = LDIM_BOOST_GAIN;
 			p_int[2] = 0;
-			p_int[3] = 100;
+			p_int[3] = 1023;
+			p_int[4] = 1023;
+			p_int[5] = 1023;
 		} else {
 			LDIMERR("kcalloc boost_conf.parm failed!\n");
 		}

@@ -38,8 +38,9 @@
 /*20260730: add peak level  */
 /*20260915: optimize ldim trig irq  */
 /*20260926: add ldim rdma channel */
+/*20261001: expand v4 ld level  */
 
-#define LDIM_DRV_VER    "20260926"
+#define LDIM_DRV_VER    "20261001"
 
 extern int ldim_rdma_handle;
 extern int ldim_rdma_flag;

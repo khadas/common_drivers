@@ -1078,7 +1078,7 @@ static long ldim_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		if (!ldim_driver.fw->param->max_lum)
 			return -EFAULT;
 
-		if (copy_to_user(argp, ldim_driver.fw->param->max_lum, 20 * sizeof(unsigned int)))
+		if (copy_to_user(argp, ldim_driver.fw->param->max_lum, 256 * sizeof(unsigned int)))
 			ret = -EFAULT;
 		break;
 	case AML_LDIM_IOC_NR_GET_FUNC_EN:
@@ -1519,10 +1519,15 @@ static int aml_ldim_malloc(struct platform_device *pdev, struct ldim_drv_data_s 
 		fw->param->pparam = kcalloc(FW_PPARAM_LEN, sizeof(int *), GFP_KERNEL);
 		if (!fw->param->pparam)
 			goto ldim_malloc_t7_err4;
+		fw->param->max_lum = kcalloc(256, sizeof(unsigned int), GFP_KERNEL);
+		if (!fw->param->max_lum)
+			goto ldim_malloc_t7_err5;
 	}
 
 	return 0;
 
+ldim_malloc_t7_err5:
+	kfree(ldim_driver.fw->param->pparam);
 ldim_malloc_t7_err4:
 	kfree(ldim_driver.test_matrix);
 ldim_malloc_t7_err3:

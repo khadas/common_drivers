@@ -2853,6 +2853,7 @@ void rx_get_em_info(u8 port)
 		case EMP_CVTEM:
 			// to do
 			rx[port].cvtem_info.dsc_flag = true;
+			rx[port].dsc_flag = true;
 			rx[port].cvtem_info.dsc_pkt_cnt = rx[port].emp_dsf_info[i].pkt_cnt;
 			if (rx[port].cvtem_info.dsc_pkt_cnt > 6) {
 				if (log_level & LOG_EN)

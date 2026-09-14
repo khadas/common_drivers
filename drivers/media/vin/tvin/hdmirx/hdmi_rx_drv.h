@@ -1163,6 +1163,11 @@ struct rx_s {
 	struct rx_aml_phy aml_phy;
 	struct rx_aml_phy aml_phy_21;
 	bool dsc_flag;
+	/* per-port dsc pps snapshot for dsc_pps_structure_changed(),
+	 * cleared on signal loss (dsc_flag = false)
+	 */
+	struct hdmi_dsc_pps_data_s dsc_pps_last;
+	unsigned int dsc_pps_last_pixel_clk;
 	//struct spkts_rcvd_sts pkts_sts;
 	struct rx_edid_auto_mode edid_type;
 	bool spec_vendor_id;

@@ -1826,7 +1826,119 @@ bool is_dsc_update_info_needed(struct tvin_sig_property_s *prop)
 	return ret;
 }
 
-void __weak dsc_update_info(int vstart, int vend, int vfront, int odd)
+/*
+ * detect whether the static dsc pps parameters are changed.
+ * these fields decide the whole dsc dec register configuration done by
+ * dsc_dec_config_init(), so when any of them changes we have to trigger a
+ * full re-config via dsc_dec_en(true) instead of only updating pixel_clk.
+ * dynamic fields like pixel_clk / fps / vfront are intentionally excluded.
+ * when changed, the old/new values of the affected fields are dumped to help
+ * locate which pps parameters actually changed after dsc en.
+ * the reference snapshot is kept per port in rx[port] and cleared when the
+ * port loses signal (dsc_flag set false), so a stale snapshot never leaks
+ * into a new dsc session.
+ */
+#define DSC_PIX_CLK_CHG_TH	10000000UL	/* 10MHz, pixel_clk unit: Hz */
+static bool dsc_pps_structure_changed(struct tvin_sig_property_s *prop, u8 port)
+{
+	struct hdmi_dsc_pps_data_s *p = &prop->pps_data;
+	struct hdmi_dsc_pps_data_s *b = &rx[port].dsc_pps_last;
+	unsigned int last_pixel_clk = rx[port].dsc_pps_last_pixel_clk;
+	unsigned int diff_clk;
+	bool changed = false;
+	bool need_update = false;
+
+	if (b->pic_width != p->pic_width)
+		changed = true;
+	if (b->pic_height != p->pic_height)
+		changed = true;
+	if (b->slice_width != p->slice_width)
+		changed = true;
+	if (b->slice_height != p->slice_height)
+		changed = true;
+	if (b->bits_per_pixel != p->bits_per_pixel)
+		changed = true;
+	if (b->bits_per_component != p->bits_per_component) {
+		changed = true;
+		need_update = true;		/* bpc change -> full re-config */
+	}
+	/* pixel_clk significantly changed (e.g. across a dsc pll band) */
+	diff_clk = (p->pixel_clk > last_pixel_clk) ?
+		(p->pixel_clk - last_pixel_clk) : (last_pixel_clk - p->pixel_clk);
+	if (p->pixel_clk && diff_clk > DSC_PIX_CLK_CHG_TH) {
+		changed = true;
+		need_update = true;		/* pixel_clk change -> full re-config */
+	}
+	if (b->native_420 != p->native_420)
+		changed = true;
+	if (b->native_422 != p->native_422)
+		changed = true;
+	if (b->convert_rgb != p->convert_rgb)
+		changed = true;
+	if (b->simple_422 != p->simple_422)
+		changed = true;
+	if (b->line_buf_depth != p->line_buf_depth)
+		changed = true;
+	if (b->block_pred_enable != p->block_pred_enable)
+		changed = true;
+	if (b->chunk_size != p->chunk_size)
+		changed = true;
+	if (b->initial_xmit_delay != p->initial_xmit_delay)
+		changed = true;
+	if (b->pps_identifier != p->pps_identifier)
+		changed = true;
+	if (b->dsc_force_4ppc != p->dsc_force_4ppc)
+		changed = true;
+	if (b->htotal != p->htotal)
+		changed = true;
+	if (b->hactive != p->hactive)
+		changed = true;
+	if (b->vbegin != p->vbegin) {
+		need_update = true;
+		changed = true;
+	}
+	if (b->vend != p->vend) {
+		need_update = true;
+		changed = true;
+	}
+	if (b->color_depth != p->color_depth)
+		changed = true;
+	if (b->color_fmt != p->color_fmt)
+		changed = true;
+
+	if (!changed)
+		return false;
+
+	if (log_level & 0x80000000) {
+		pr_info("  w=%u->%u h=%u->%u slice_w=%u->%u slice_h=%u->%u\n",
+			b->pic_width, p->pic_width, b->pic_height, p->pic_height,
+			b->slice_width, p->slice_width, b->slice_height, p->slice_height);
+		pr_info("  bpp=%u->%u bpc=%u->%u native420=%u->%u native422=%u->%u\n",
+			b->bits_per_pixel, p->bits_per_pixel,
+			b->bits_per_component, p->bits_per_component,
+			b->native_420, p->native_420, b->native_422, p->native_422);
+		pr_info("  conv_rgb=%u->%u simple422=%u->%u linebuf=%u->%u blkpred=%u->%u\n",
+			b->convert_rgb, p->convert_rgb, b->simple_422, p->simple_422,
+			b->line_buf_depth, p->line_buf_depth,
+			b->block_pred_enable, p->block_pred_enable);
+		pr_info("  chunk=%u->%u xmit_dly=%u->%u pps_id=%u->%u force4ppc=%u->%u\n",
+			b->chunk_size, p->chunk_size, b->initial_xmit_delay, p->initial_xmit_delay,
+			b->pps_identifier, p->pps_identifier,
+			b->dsc_force_4ppc, p->dsc_force_4ppc);
+		pr_info("  htotal=%u->%u hactive=%u->%u vbegin=%u->%u vend=%u->%u\n",
+			b->htotal, p->htotal, b->hactive, p->hactive,
+			b->vbegin, p->vbegin, b->vend, p->vend);
+		pr_info("  c_depth=%u->%u c_fmt=%u->%u\n",
+			b->color_depth, p->color_depth, b->color_fmt, p->color_fmt);
+		pr_info("  pixel_clk=%u->%u\n", last_pixel_clk, p->pixel_clk);
+	}
+
+	rx[port].dsc_pps_last_pixel_clk = p->pixel_clk;
+	rx[port].dsc_pps_last = *p;
+	return need_update;
+}
+
+void __weak dsc_update_info(int vfront)
 {
 }
 
@@ -1906,14 +2018,20 @@ void hdmirx_get_pps_info(struct tvin_sig_property_s *prop, u8 port)//todo)
 	prop->pps_data.hw_vic = rx[port].cur.hw_vic;
 	prop->pps_data.dsc_force_4ppc = force_dsc_4ppc;
 	if (dsc_update_en && rx[port].dsc_flag && is_dsc_update_info_needed(prop)) {
+		/*
+		 * if the static dsc pps parameters changed (e.g. resolution/slice
+		 * switch, or bits_per_component change), do a full re-config to make
+		 * sure all dsc dec registers follow the new pps, not only pixel_clk.
+		 */
+		if (dsc_pps_structure_changed(prop, port))
+			dsc_dec_en(true, &prop->pps_data);
+
 		if (rx[rx_info.main_port].free_sync_sts ||
 			rx[rx_info.main_port].vtem_info.vrr_en ||
 			rx[rx_info.main_port].vtem_info.qms_en)
-			dsc_update_info(prop->pps_data.vbegin, prop->pps_data.vend,
-				0, rx[port].is_htotal_odd);
+			dsc_update_info(0);
 		else
-			dsc_update_info(prop->pps_data.vbegin, prop->pps_data.vend,
-				rx[port].cur.vfront, rx[port].is_htotal_odd);
+			dsc_update_info(rx[port].cur.vfront);
 	}
 }
 

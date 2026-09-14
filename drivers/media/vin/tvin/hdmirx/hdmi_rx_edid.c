@@ -3687,6 +3687,31 @@ u8 rx_edid_cta_blk_num(u8 *p_edid)
 	return cta_num;
 }
 
+u8 get_reg_frl_rate(u8 port)
+{
+	u32 hf_vsdb_start = 0, i;
+	u8 frl_rate = 0;
+	u8 pedid[EDID_SIZE];
+	u32 edid_addr[4] = {TOP_EDID_ADDR_S, TOP_EDID_PORT2_ADDR_S,
+		TOP_EDID_PORT3_ADDR_S, TOP_EDID_PORT4_ADDR_S};
+	struct data_block_location_s data_block = {0};
+
+	/* read the whole per-port edid area: the hf-vsdb may sit in an
+	 * extension block beyond the first 256 bytes
+	 */
+	for (i = 0; i < EDID_SIZE ; i++)
+		pedid[i] = hdmirx_rd_edid(edid_addr[port] + i);
+
+	data_block = rx_get_cea_tag_offset(pedid, HF_VENDOR_DB_TAG);
+	if (data_block.pos[0]) {
+		hf_vsdb_start = data_block.pos[0];
+		frl_rate = pedid[hf_vsdb_start + 7] >> 4;
+		if (log_level & EDID_LOG)
+			rx_pr("reg frl rate:%x\n", frl_rate);
+	}
+	return frl_rate;
+}
+
 bool is_support_frl(u8 *pedid, u8 port)
 {
 	u32 hf_vsdb_start = 0;

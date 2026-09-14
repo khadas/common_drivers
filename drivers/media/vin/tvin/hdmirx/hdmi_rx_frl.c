@@ -1240,69 +1240,81 @@ static void apply_retry_config(u8 port, u16 index)
 void rx_read_err_cnt(u8 port)
 {
 	u32 ch0, ch1, ch2, ch3;
+	u8 frl_rate = 0;
 
 	rx_get_error_cnt(&ch0, &ch1, &ch2, &ch3, port);
-	if (rx[port].state >= FSM_FRL_FPLL_CFG) {
-		if (ch0 || ch1 || ch2 || ch3) {
-			rx[port].err_cnt++;
-			if (ch0)
-				rx[port].err_cnt_ch0++;
-			if (ch1)
-				rx[port].err_cnt_ch1++;
-			if (ch2)
-				rx[port].err_cnt_ch2++;
-			if (ch3)
-				rx[port].err_cnt_ch3++;
-			if (log_level & FRL_LOG)
-				rx_pr("err_cnt %d\n", rx[port].err_cnt);
-			if (rx[port].err_cnt >= err_cnt_max) {
-				if (rx[port].var.frl_rate == FRL_8G_4LANE) {
-					if (rx[port].err_cnt_ch0 &&
-						rx[port].err_cnt_ch1 &&
-						rx[port].err_cnt_ch2 &&
-						rx[port].err_cnt_ch3) {
-						rx_8g_retry_cfg(port);
-						rx[port].err_cnt_ch0 = 0;
-						rx[port].err_cnt_ch1 = 0;
-						rx[port].err_cnt_ch2 = 0;
-						rx[port].err_cnt_ch3 = 0;
-						rx[port].err_cnt = 0;
-					}
-				}
-			}
+	if (rx[port].state < FSM_FRL_FPLL_CFG)
+		return;
+	if (!ch0 && !ch1 && !ch2 && !ch3)
+		return;
 
-			if (rx[port].err_cnt >= err_cnt_max &&
-				rx[port].var.frl_rate == FRL_12G_4LANE) {
-				if (rx[port].retry_cfg_idx == INVALID_RETRY_INDEX) {
-					if (force_low_rate) {
-						frl_update_edid_en[port] = 1;
-						hdmi_rx_frl_rate_update(port, FRL_8G_4LANE);
-						rx[port].state = FSM_HPD_LOW;
-						rx[port].retry_cfg_idx = INVALID_RETRY_INDEX;
-					} else {
-						rx[port].retry_cfg_idx = 0;
-						apply_retry_config(port, 0);
-					}
-				} else if (rx[port].retry_cfg_idx < NUM_RETRY_CONFIGS - 1) {
-					rx[port].retry_cfg_idx++;
-					apply_retry_config(port, rx[port].retry_cfg_idx);
-				} else {
-					hdmi_rx_frl_rate_update(port, FRL_8G_4LANE);
-					rx[port].state = FSM_HPD_LOW;
-					rx[port].retry_cfg_idx = INVALID_RETRY_INDEX;
-				}
-				rx[port].err_cnt = 0;
+	rx[port].err_cnt++;
+	if (ch0)
+		rx[port].err_cnt_ch0++;
+	if (ch1)
+		rx[port].err_cnt_ch1++;
+	if (ch2)
+		rx[port].err_cnt_ch2++;
+	if (ch3)
+		rx[port].err_cnt_ch3++;
+	if (log_level & FRL_LOG)
+		rx_pr("err_cnt %d\n", rx[port].err_cnt);
+	if (rx[port].err_cnt >= err_cnt_max) {
+		if (rx[port].var.frl_rate == FRL_8G_4LANE) {
+			if (rx[port].err_cnt_ch0 &&
+				rx[port].err_cnt_ch1 &&
+				rx[port].err_cnt_ch2 &&
+				rx[port].err_cnt_ch3) {
+				rx_8g_retry_cfg(port);
 				rx[port].err_cnt_ch0 = 0;
 				rx[port].err_cnt_ch1 = 0;
 				rx[port].err_cnt_ch2 = 0;
 				rx[port].err_cnt_ch3 = 0;
-			}
-			if (ecc_err_monitor) {
-				rx_pr("port %d err cnt:%d,%d,%d,%d\n", port, ch0, ch1, ch2, ch3);
-				rx_pr("ced update flag 0x%x\n",
-				hdmirx_rd_cor(SCDCS_UPD_FLAGS_SCDC_IVCRX, port));
+				rx[port].err_cnt = 0;
 			}
 		}
+	}
+	if (rx[port].err_cnt >= err_cnt_max &&
+		rx[port].var.frl_rate == FRL_12G_4LANE) {
+		if (rx[port].err_cnt == err_cnt_max)
+			frl_rate = get_reg_frl_rate(port);
+		if (frl_rate == FRL_12G_4LANE) {
+			if (rx[port].retry_cfg_idx == INVALID_RETRY_INDEX) {
+				if (force_low_rate) {
+					frl_update_edid_en[port] = 1;
+					hdmi_rx_frl_rate_update(port, FRL_8G_4LANE);
+					rx[port].state = FSM_HPD_LOW;
+					rx[port].retry_cfg_idx = INVALID_RETRY_INDEX;
+				} else {
+					rx[port].retry_cfg_idx = 0;
+					apply_retry_config(port, 0);
+				}
+			} else if (rx[port].retry_cfg_idx < NUM_RETRY_CONFIGS - 1) {
+				rx[port].retry_cfg_idx++;
+				apply_retry_config(port, rx[port].retry_cfg_idx);
+			} else {
+				hdmi_rx_frl_rate_update(port, FRL_8G_4LANE);
+				rx[port].state = FSM_HPD_LOW;
+				rx[port].retry_cfg_idx = INVALID_RETRY_INDEX;
+			}
+		}
+		/*
+		 * clear the counters whether the reg frl rate matches or not:
+		 * if the edid does not advertise 12g, the check above must be
+		 * able to re-run after the next err_cnt_max window, otherwise
+		 * the counters stick above err_cnt_max and the 12g recovery
+		 * path is disabled forever.
+		 */
+		rx[port].err_cnt = 0;
+		rx[port].err_cnt_ch0 = 0;
+		rx[port].err_cnt_ch1 = 0;
+		rx[port].err_cnt_ch2 = 0;
+		rx[port].err_cnt_ch3 = 0;
+	}
+	if (ecc_err_monitor) {
+		rx_pr("port %d err cnt:%d,%d,%d,%d\n", port, ch0, ch1, ch2, ch3);
+		rx_pr("ced update flag 0x%x\n",
+		hdmirx_rd_cor(SCDCS_UPD_FLAGS_SCDC_IVCRX, port));
 	}
 }
 

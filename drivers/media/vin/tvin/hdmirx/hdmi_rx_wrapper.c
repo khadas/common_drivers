@@ -2944,6 +2944,7 @@ static int hdmirx_get_dsc_hactive(u8 port)
 static int get_fmt_with_colordepth(u8 port, u8 colordepth)
 {
 	int i, size, tmp_hactive;
+	u8 interlaced;
 
 	if (rx[port].dsc_flag && hdmirx_get_dsc_hactive(port)) {
 		tmp_hactive = hdmirx_get_dsc_hactive(port);
@@ -2952,6 +2953,10 @@ static int get_fmt_with_colordepth(u8 port, u8 colordepth)
 	} else {
 		tmp_hactive = rx[port].pre.hactive * 8 / colordepth;
 	}
+	/* TODO: the dsc depacketizer does not report interlace info, treat dsc
+	 * streams as progressive for now
+	 */
+	interlaced = rx[port].dsc_flag ? 0 : rx[port].pre.interlaced;
 	size = sizeof(freq_ref) / sizeof(struct freq_ref_s);
 	for (i = 0; i < size; i++) {
 		if (abs(tmp_hactive - freq_ref[i].hactive) > diff_pixel_th)
@@ -2961,7 +2966,7 @@ static int get_fmt_with_colordepth(u8 port, u8 colordepth)
 		if (rx[port].pre.colorspace != freq_ref[i].cd420 &&
 			freq_ref[i].cd420 != 0 && freq_ref[i].cd420 != 4)
 			continue;
-		if (freq_ref[i].interlace != rx[port].pre.interlaced &&
+		if (freq_ref[i].interlace != interlaced &&
 			freq_ref[i].interlace != 0)
 			continue;
 		if (rx[port].pre.colorspace == E_COLOR_YUV420 && freq_ref[i].cd420 != 3 &&
@@ -2988,6 +2993,35 @@ static int get_fmt_with_colordepth(u8 port, u8 colordepth)
 	return i;
 }
 
+/*
+ * dsc is only supported on port2/port3 (on t3x the dsc depacketizer pipes are
+ * wired to port2/port3 only, the same gate as is_support_frl(), which only
+ * returns true for E_PORT2/E_PORT3 on CHIP_ID_T3X). port0/port1 have no dsc
+ * depacketizer, so the depacketizer interrupt is not checked for them.
+ */
+static void rx_update_dsc_flag(u8 port)
+{
+	if (port < E_PORT2)
+		return;
+
+	if (!(hdmirx_rd_cor(RX_DEPACK2_INTR0_DP0B_IVCRX, port) & _BIT(0)))
+		return;
+
+	hdmirx_wr_cor(RX_DEPACK2_INTR0_DP0B_IVCRX, _BIT(0), port);
+	rx[port].dsc_flag = true;
+}
+
+/*
+ * clear dsc_flag and the per-port dsc pps snapshot together, so a new dsc
+ * session never compares against a stale snapshot of the previous signal.
+ */
+static void rx_dsc_flag_clear(u8 port)
+{
+	rx[port].dsc_flag = false;
+	memset(&rx[port].dsc_pps_last, 0, sizeof(rx[port].dsc_pps_last));
+	rx[port].dsc_pps_last_pixel_clk = 0;
+}
+
 static void get_timing_fmt(u8 port)
 {
 	int i = 0;
@@ -3004,6 +3038,7 @@ static void get_timing_fmt(u8 port)
 		rx[port].pre.sw_dvi = 0;
 		return;
 	}
+	rx_update_dsc_flag(port);
 	for (pos = 0; pos < 3; pos++) {
 		i = get_fmt_with_colordepth(port, color_depth_t[pos]);
 		/* format matched,break */
@@ -4536,6 +4571,8 @@ void hdmirx_open_main_port_fast(u8 port)
 			hdmitx_reauth_request(rx[port].hdcp.stream_type |
 			UPSTREAM_ACTIVE);
 	}
+	if (rx[port].state >= FSM_SIG_STABLE)
+		rx[port].state = FSM_SIG_STABLE;
 	aml_phy_switch_port(port);
 	sm_pause = fsmst;
 
@@ -6796,7 +6833,7 @@ void rx_port2_main_state_machine(void)
 			hdmirx_output_en(true, port);
 			//rx_irq_en(true, port);
 			//hdmirx_top_irq_en(1, 1, port);
-			rx[port].dsc_flag = false;
+			rx_dsc_flag_clear(port);
 			rx[port].hdcp_reauth_cnt = 0;
 			rx[port].var.frl_rate_wait_cnt = 0;
 			rx[port].state = FSM_SIG_WAIT_STABLE;
@@ -6827,7 +6864,7 @@ void rx_port2_main_state_machine(void)
 		if (rx_info.chip_id == CHIP_ID_T3X) {
 			rx[port].state = FSM_SIG_HOLD;
 		} else {
-			rx[port].dsc_flag = false;
+			rx_dsc_flag_clear(port);
 			rx[port].is_htotal_odd = false;
 			rx[port].need_add_one = false;
 			rx[port].state = FSM_SIG_STABLE;
@@ -6838,7 +6875,7 @@ void rx_port2_main_state_machine(void)
 		if ((port != rx_info.main_port && port != rx_info.sub_port) ||
 			(port == rx_info.main_port && !rx_info.main_port_open))
 			break;
-		rx[port].dsc_flag = false;
+		rx_dsc_flag_clear(port);
 		rx[port].is_htotal_odd = false;
 		rx[port].need_add_one = false;
 		rx_switch_to_self_hsync(port, false);
@@ -6972,8 +7009,9 @@ void rx_port2_main_state_machine(void)
 					rx_irq_en(IRQ_EN_ALL, port);
 				}
 				if (rx[port].pre.sw_vic == HDMI_UNSUPPORT &&
-					rx[port].pre.sw_dvi &&
-					rx[port].hdcp.hdcp_version == HDCP_VER_NONE) {
+					((rx[port].pre.sw_dvi &&
+					rx[port].hdcp.hdcp_version == HDCP_VER_NONE) ||
+					rx[port].dsc_flag)) {
 					reset_pcs(port);
 					rx[port].state = FSM_SIG_UNSTABLE;
 					break;
@@ -7534,7 +7572,7 @@ void rx_port3_main_state_machine(void)
 			rx_cor_reset(port);
 			rx_clr_f_det(false, port);
 			hdmirx_output_en(true, port);
-			rx[port].dsc_flag = false;
+			rx_dsc_flag_clear(port);
 			rx[port].hdcp_reauth_cnt = 0;
 			rx[port].var.frl_rate_wait_cnt = 0;
 			rx[port].state = FSM_SIG_WAIT_STABLE;
@@ -7565,7 +7603,7 @@ void rx_port3_main_state_machine(void)
 		if (rx_info.chip_id == CHIP_ID_T3X) {
 			rx[port].state = FSM_SIG_HOLD;
 		} else {
-			rx[port].dsc_flag = false;
+			rx_dsc_flag_clear(port);
 			rx[port].is_htotal_odd = false;
 			rx[port].need_add_one = false;
 			rx[port].state = FSM_SIG_STABLE;
@@ -7576,7 +7614,7 @@ void rx_port3_main_state_machine(void)
 		if ((port != rx_info.main_port && port != rx_info.sub_port) ||
 			(port == rx_info.main_port && !rx_info.main_port_open))
 			break;
-		rx[port].dsc_flag = false;
+		rx_dsc_flag_clear(port);
 		rx[port].is_htotal_odd = false;
 		rx[port].need_add_one = false;
 		rx_switch_to_self_hsync(port, false);
@@ -7711,8 +7749,9 @@ void rx_port3_main_state_machine(void)
 					rx_irq_en(IRQ_EN_ALL, port);
 				}
 				if (rx[port].pre.sw_vic == HDMI_UNSUPPORT &&
-					rx[port].pre.sw_dvi &&
-					rx[port].hdcp.hdcp_version == HDCP_VER_NONE) {
+					((rx[port].pre.sw_dvi &&
+					rx[port].hdcp.hdcp_version == HDCP_VER_NONE) ||
+					rx[port].dsc_flag)) {
 					reset_pcs(port);
 					rx[port].state = FSM_SIG_UNSTABLE;
 					break;
@@ -8715,7 +8754,7 @@ int hdmirx_debug(const char *buf, int size)
 			rx[port].dsc_flag = true;
 			rx_switch_to_self_hsync(port, true);
 		} else {
-			rx[port].dsc_flag = false;
+			rx_dsc_flag_clear(port);
 			rx_switch_to_self_hsync(port, false);
 		}
 	} else if (strncmp(tmpbuf, "mute_set", 8) == 0) {

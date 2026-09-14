@@ -1436,6 +1436,7 @@ void rx_get_edid_support(u8 port);
 void rx_print_edid_support(u8 port);
 bool is_valid_edid_data(unsigned char *p_edid);
 u32 rx_get_edid_size(u8 *pedid);
+u8 get_reg_frl_rate(u8 port);
 bool is_support_frl(u8 *pedid, u8 port);
 enum hrtimer_restart edid_reset_callback(struct hrtimer *timer);
 void update_edid_type_cfg(unsigned int val);

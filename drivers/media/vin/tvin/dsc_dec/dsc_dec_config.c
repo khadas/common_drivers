@@ -951,6 +951,66 @@ void dsc_dec_clk_calculate(unsigned int integer, unsigned int frac)
 	dsc_dec_config_pll_clk(od, dpll_m, dpll_n, div_frac);
 }
 
+void dsc_dec_set_clk(unsigned int clk_mhz)
+{
+	unsigned int od = 0, dpll_m, dpll_n = 1, div_frac;
+	unsigned int ctrl0_seq2, ctrl0_seq3, ctrl0_seq1;
+	u64 target_x_od;   /* clk_mhz * (1<<od), in MHz */
+	u64 frac_num;      /* numerator of fractional part */
+	unsigned int actual_khz;
+
+	if (clk_mhz == 0 || clk_mhz > 6000) {
+		DSC_DEC_PR("invalid clk %u MHz (range 47~6000)\n", clk_mhz);
+		return;
+	}
+
+	/* 1. choose OD so that 3000 < clk*(1<<od) <= 6000.
+	 * od is limited to 0~6, the same range as dsc_dec_clk_calculate(),
+	 * so clocks below 47MHz cannot reach the 3000M dpll band and are
+	 * rejected below.
+	 */
+	for (od = 0; od < 7; od++) {
+		if ((unsigned long long)clk_mhz << od > 3000)
+			break;
+	}
+	if ((unsigned long long)clk_mhz << od > 6000 && od > 0)
+		od--;
+	if (od > 6) {
+		DSC_DEC_PR("clk %u MHz too small to reach dpll band, od overflow\n",
+			clk_mhz);
+		return;
+	}
+
+	/* 2. M = clk * (1<<od) / 24  (integer part) */
+	target_x_od = (u64)clk_mhz << od;
+	dpll_m = (unsigned int)div_u64(target_x_od, 24);
+
+	/* 3. div_frac = (clk*(1<<od) - M*24) * 2^17 / 24 */
+	frac_num = target_x_od - (u64)dpll_m * 24;
+	div_frac = (unsigned int)div_u64(frac_num * (1 << 17), 24);
+	div_frac &= 0x1ffff;  /* 17-bit field */
+
+	/* 4. build ctrl0 values (seq field [31:28] = 2/3/1) */
+	ctrl0_seq2 = (2u << 28) | (dpll_n << 16) | (od << 10) | dpll_m;
+	ctrl0_seq3 = (3u << 28) | (dpll_n << 16) | (od << 10) | dpll_m;
+	ctrl0_seq1 = (1u << 28) | (dpll_n << 16) | (od << 10) | dpll_m;
+
+	/* 5. actual frequency */
+	actual_khz = (unsigned int)div_u64(24000ull * ((u64)dpll_m * (1 << 17) + div_frac),
+				  (u64)dpll_n * (1 << od) * (1 << 17));
+
+	DSC_DEC_PR("set_dsc_clk %u MHz:\n", clk_mhz);
+	DSC_DEC_PR("  dpll_n=%u od=%u dpll_m=%u div_frac=0x%05x\n",
+		dpll_n, od, dpll_m, div_frac);
+	DSC_DEC_PR("  LUT: {0x%08x, 0x%08x, 0x%08x, 0x%05x}\n",
+		ctrl0_seq2, ctrl0_seq3, ctrl0_seq1, div_frac);
+	DSC_DEC_PR("  ctrl1=0x%08x\n", 0x03a00000 | div_frac);
+	DSC_DEC_PR("  actual = %u.%03u MHz\n", actual_khz / 1000, actual_khz % 1000);
+
+	/* 6. configure PLL */
+	dsc_dec_config_pll_clk(od, dpll_m, dpll_n, div_frac);
+}
+
 void __weak set_dsc_clk_cntl(int clk_select, int clk)
 {
 }
@@ -1200,7 +1260,7 @@ void dsc_dec_config_init(struct aml_dsc_dec_drv_s *dsc_dec_drv)
 	set_dsc_dec_en(1);
 }
 
-void dsc_update_info(int vstart, int vend, int vfront, int odd)
+void dsc_update_info(int vfront)
 {
 	int vcnt;
 	struct aml_dsc_dec_drv_s *dsc_dec_drv;
@@ -1214,9 +1274,12 @@ void dsc_update_info(int vstart, int vend, int vfront, int odd)
 	dsc_dec_drv = dsc_dec_drv_get();
 	if (!dsc_dec_drv)
 		return;
-	pps_data = &dsc_dec_drv->pps_data;
 	if (dsc_dec_drv->data->chip_type != DSC_DEC_CHIP_T6X)
 		return;
+	/* pixel_clk is configured by dsc_dec_en() (full re-config), do NOT update
+	 * it here. only the dynamic v-timing is updated in this function.
+	 */
+	pps_data = &dsc_dec_drv->pps_data;
 	vcnt = R_DSC_DEC_BIT(DSC_ASIC_CTRL15,
 		DBG_DE_BEGIN_VCNT, DBG_DE_BEGIN_VCNT_WID);
 	//(175*8/(m_hslice_num+1) * 12+ 0.5* m_chunk_size) / m_chunk_size
@@ -1235,8 +1298,12 @@ void dsc_update_info(int vstart, int vend, int vfront, int odd)
 			buf_dly = 4;
 	}
 	v = vcnt + buf_dly;
-	if (v_print_en)
-		DSC_DEC_PR("vfp = %d, v = %d\n", vfront, v);
+	if (v_print_en) {
+		if (v)
+			DSC_DEC_PR("vfp = %d, v = %d\n", vfront, v);
+		else
+			DSC_DEC_PR("vfp = %d, vrr mode\n", vfront);
+	}
 	if (v == pre_v) {
 		v_stable_cnt++;
 	} else {

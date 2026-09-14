@@ -24,6 +24,7 @@ static const char *dsc_dec_debug_usage_str = {
 "    echo dump_reg > /sys/class/aml_dsc_dec/dsc_dec0/debug; dump dsc_dec register\n"
 "    echo read addr >/sys/class/aml_dsc_dec/dsc_dec0/debug\n"
 "    echo write addr value >/sys/class/aml_dsc_dec/dsc_dec0/debug\n"
+"    echo set_dsc_clk <mhz> >/sys/class/aml_dsc_dec/dsc_dec0/debug; calc lut and config pll, valid range 47~6000MHz\n"
 "\n"
 };
 
@@ -577,6 +578,11 @@ static ssize_t dsc_dec_debug_store(struct device *dev,
 		} else {
 			pr_info("calculate_dsc_dec_clk wrong format\n");
 		}
+	} else if (!strcmp(parm[0], "set_dsc_clk")) {
+		if (parm[1] && (kstrtouint(parm[1], 10, &temp) == 0))
+			dsc_dec_set_clk(temp);
+		else
+			pr_info("set_dsc_clk wrong format, usage: echo set_dsc_clk <mhz> > debug\n");
 	} else if (!strcmp(parm[0], "print_v_en")) {
 		if (parm[1] && (kstrtouint(parm[1], 10, &temp) == 0))
 			v_print_en = temp;

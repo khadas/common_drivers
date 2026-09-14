@@ -1271,6 +1271,7 @@ static void dpss_process_task(struct dpss_process_dev *dev)
 	is_i_frame = vf->type & VIDTYPE_INTERLACE_TOP;
 
 	check_window_config(dev, vf, received_frame);
+
 	if (dev->direct_mode_en && is_meson_t6w_cpu())
 		vf->dpss_flg |= DPSS_FLG_HIGH_BANDWIDTH;
 
@@ -1316,6 +1317,7 @@ static void dpss_process_task(struct dpss_process_dev *dev)
 				get_file(file_1);
 				buf_mgr_file_unlock(uvm_di_mgr);
 				video_wait_decode_fence(dev, vf_1);
+				vf_1->dpss_flg = vf->dpss_flg;
 				ret = queue_input_to_dpss(dev, vf_1, true, file_1, false);
 				if (ret != 0)
 					fput(file_1);
@@ -1329,10 +1331,12 @@ static void dpss_process_task(struct dpss_process_dev *dev)
 				get_file(file_2);
 				buf_mgr_file_unlock(uvm_di_mgr);
 				video_wait_decode_fence(dev, vf_2);
+				vf_2->dpss_flg = vf->dpss_flg;
 				ret = queue_input_to_dpss(dev, vf_2, true, file_2, false);
 				if (ret != 0)
 					fput(file_1);
 				video_wait_decode_fence(dev, vf_1);
+				vf_1->dpss_flg = vf->dpss_flg;
 				ret = queue_input_to_dpss(dev, vf_1, true, file_1, false);
 				if (ret != 0)
 					fput(file_2);
@@ -1340,6 +1344,7 @@ static void dpss_process_task(struct dpss_process_dev *dev)
 				get_file(file_1);
 				buf_mgr_file_unlock(uvm_di_mgr);
 				video_wait_decode_fence(dev, vf_1);
+				vf_1->dpss_flg = vf->dpss_flg;
 				ret = queue_input_to_dpss(dev, vf_1, true, file_1, false);
 				if (ret != 0)
 					fput(file_1);

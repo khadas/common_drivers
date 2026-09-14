@@ -1257,7 +1257,8 @@ static void restore_power_domain(void)
 	int i;
 
 	for (i = 0; i < sec_pd_onecell_data->num_domains; i++) {
-		if (sec_pd_onecell_data->domains[i]->status == GENPD_STATE_ON)
+		if (sec_pd_onecell_data->domains[i] &&
+				sec_pd_onecell_data->domains[i]->status == GENPD_STATE_ON)
 			pd_power_on(sec_pd_onecell_data->domains[i]);
 	}
 }

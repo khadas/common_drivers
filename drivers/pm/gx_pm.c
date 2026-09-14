@@ -86,6 +86,13 @@ void register_early_suspend(struct early_suspend *handler)
 		struct early_suspend *e;
 
 		e = list_entry(pos, struct early_suspend, link);
+		/*
+		 * early_suspend_handlers is a statically initialized LIST_HEAD and
+		 * only modified under early_suspend_lock, the entry fetched by
+		 * list_entry() is always valid; coverity cannot see through the
+		 * container_of() cast here.
+		 */
+		/* coverity[NULL_FIELD] */
 		if (e->level > handler->level)
 			break;
 	}
@@ -130,6 +137,13 @@ static inline void early_suspend(void)
 	deep_suspend = 0;
 	if (early_suspend_debug)
 		pr_info("%s: call handlers\n", __func__);
+	/*
+	 * The list walk is protected by early_suspend_lock over a statically
+	 * initialized list, the iterated entry can not be NULL; coverity cannot
+	 * resolve the list_entry cast inside the list_for_each_entry macro and
+	 * reports a false NULL_FIELD here.
+	 */
+	/* coverity[NULL_FIELD] */
 	list_for_each_entry(pos, &early_suspend_handlers, link)
 		if (pos->suspend) {
 			if (early_suspend_debug)
@@ -285,25 +299,34 @@ static ssize_t suspend_debug_show(const struct class *class,
 	unsigned int len;
 	int i;
 
-	len = sprintf(&buf[0], "suspend_debug_flag = 0x%x\n\n", suspend_debug_flag);
+	len = snprintf(&buf[0], PAGE_SIZE, "suspend_debug_flag = 0x%x\n\n",
+		       suspend_debug_flag);
+	if (len >= PAGE_SIZE)
+		return len;
 
-	len += sprintf(&buf[len], "%s\n", suspend_debug_help_str);
+	len += snprintf(&buf[len], PAGE_SIZE - len, "%s\n", suspend_debug_help_str);
+	if (len >= PAGE_SIZE)
+		return len;
 
 	check_suspend_debug_mode();
 
 	for (i = 0; i < MAX_ENTRIES; i++) {
 		if (suspend_debug_mode[i].description) {
 			if (suspend_debug_mode[i].start_bit == suspend_debug_mode[i].end_bit)
-				len += sprintf(&buf[len], "%-80s bit[%d] \t%d\n",
+				len += snprintf(&buf[len], PAGE_SIZE - len,
+					  "%-80s bit[%d] \t%d\n",
 					  suspend_debug_mode[i].description,
 					  suspend_debug_mode[i].start_bit,
 					  suspend_debug_mode[i].state);
 			else
-				len += sprintf(&buf[len], "%-80s bit[%d:%d] \t%d\n",
+				len += snprintf(&buf[len], PAGE_SIZE - len,
+					  "%-80s bit[%d:%d] \t%d\n",
 					  suspend_debug_mode[i].description,
 					  suspend_debug_mode[i].end_bit,
 					  suspend_debug_mode[i].start_bit,
 					  suspend_debug_mode[i].state);
+			if (len >= PAGE_SIZE)
+				return len;
 		}
 	}
 
@@ -397,7 +420,7 @@ static unsigned long __invoke_psci_fn_smc(unsigned long function_id,
 					  unsigned long arg1,
 					  unsigned long arg2)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	arm_smccc_smc(function_id, arg0, arg1, arg2, 0, 0, 0, 0, &res);
 	return res.a0;
@@ -588,7 +611,7 @@ static int suspend_ddr_mode_show(void *data, char *buf)
 
 bool ee_support_powerdown(void)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	arm_smccc_smc(SMCID_POWER_MANAGER, SMCSUBID_PM_GET_EE_STAT, 0, 0, 0, 0, 0, 0, &res);
 
@@ -765,7 +788,7 @@ static ssize_t power_event_state_show(const struct class *class,
 {
 	char def[] = "NULL";
 	char msg[] = "POWER_PRESSED";
-	unsigned int len = -1;
+	unsigned int len;
 
 	if (power_event_available == 1) {
 		len = snprintf(buf, sizeof(msg) + 1, "%s\n", msg);
@@ -812,7 +835,7 @@ static ssize_t power_event_name_show(const struct class *class,
 								char *buf)
 {
 	char def[] = "NULL";
-	unsigned int len = -1;
+	unsigned int len;
 
 	if (power_event_available == 1) {
 		len = snprintf(buf, sizeof(dev_name_event) + 1, "%s\n", dev_name_event);
@@ -910,12 +933,22 @@ static int power_handler_connect(struct input_handler *handler,
 	}
 
 	pr_info("%s: Connected to device: %s\n", DRIVER_NAME, dev->name);
+	/*
+	 * The true release occurs within the "disconnect" callback.
+	 */
+	/* coverity[resource_leak] */
 	return 0;
 }
 
 /* disconnect devices */
 static void power_handler_disconnect(struct input_handle *handle)
 {
+	if (!handle->dev) {
+		pr_err("%s: disconnect with NULL dev\n", DRIVER_NAME);
+		kfree(handle);
+		return;
+	}
+
 	pr_info("%s: Disconnected from device: %s\n", DRIVER_NAME, handle->dev->name);
 	input_close_device(handle);
 	input_unregister_handle(handle);

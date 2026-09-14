@@ -8,7 +8,7 @@
 
 unsigned long pwr_ctrl_psci_smc(int power_domain, bool power_control)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	arm_smccc_smc(0x82000093, power_domain, power_control, 0,
 		      0, 0, 0, 0, &res);
@@ -18,7 +18,7 @@ EXPORT_SYMBOL(pwr_ctrl_psci_smc);
 
 unsigned long pwr_ctrl_status_psci_smc(int power_domain)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	arm_smccc_smc(0x82000095, power_domain, 0, 0,
 		      0, 0, 0, 0, &res);
@@ -41,7 +41,7 @@ EXPORT_SYMBOL(vpu_mempd_psci_smc);
 
 unsigned long pwr_ctrl_irq_set(u64 irq, u64 irq_mask, u64 irq_invert)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	arm_smccc_smc(POWER_CTRL_IRQ_SET, irq, irq_mask, irq_invert,
 		      0, 0, 0, 0, &res);
@@ -51,7 +51,7 @@ EXPORT_SYMBOL(pwr_ctrl_irq_set);
 
 bool ee_support_powerdown_restore(void)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	arm_smccc_smc(0x82000079, 0x1003, 0, 0, 0, 0, 0, 0, &res);
 

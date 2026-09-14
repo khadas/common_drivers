@@ -655,7 +655,10 @@ struct meson_ee_pwrc {
 
 static bool pwrc_ee_get_power(struct meson_ee_pwrc_domain *pwrc_domain)
 {
-	u32 reg;
+	u32 reg = 0;
+
+	if (!pwrc_domain->desc.top_pd)
+		return false;
 
 	regmap_read(pwrc_domain->pwrc->regmap_ao,
 		    pwrc_domain->desc.top_pd->sleep_reg, &reg);

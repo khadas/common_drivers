@@ -66,7 +66,7 @@ static u32 meson_sm_get_cmd(const struct meson_sm_chip *chip,
 static s32 __meson_sm_call(u32 cmd, u32 arg0, u32 arg1, u32 arg2,
 			   u32 arg3, u32 arg4)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	arm_smccc_smc(cmd, arg0, arg1, arg2, arg3, arg4, 0, 0, &res);
 	return res.a0;
@@ -149,6 +149,9 @@ int meson_sm_call_read(struct meson_sm_firmware *fw, void *buffer,
 	if (!fw->chip->cmd_shmem_out_base)
 		return -EINVAL;
 
+	if (!fw->sm_shmem_out_base)
+		return -EINVAL;
+
 	if (bsize > fw->chip->shmem_size)
 		return -EINVAL;
 
@@ -203,6 +206,9 @@ int meson_sm_call_write(struct meson_sm_firmware *fw, void *buffer,
 		return -EINVAL;
 
 	if (!fw->chip->cmd_shmem_in_base)
+		return -EINVAL;
+
+	if (!fw->sm_shmem_in_base)
 		return -EINVAL;
 
 	memcpy(fw->sm_shmem_in_base, buffer, size);

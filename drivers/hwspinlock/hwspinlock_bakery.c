@@ -86,6 +86,12 @@ void __assert(const char *function, const char *file, u32 line,
 		const char *assertion)
 {
 	pr_err("ASSERT: %s <%d> : %s\n", function, line, assertion);
+
+	/*
+	 * After triggering the assert, it is hoped that the scene can be easily analyzed.
+	 * here for post-mortem analysis, so the infinite loop is by design.
+	 */
+	/* coverity[infinite_loop] */
 	while (1)
 		;
 }

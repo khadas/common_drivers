@@ -1470,6 +1470,10 @@ void rx_earc_hpd_cntl(void)
 	if (rx_info.chip_id == CHIP_ID_NONE)
 		return;
 	if (rx_info.main_port_open && rx_info.main_port == rx_info.arc_port) {
+		if (rx[rx_info.main_port].state == FSM_SIG_READY) {
+			hdmirx_mute_vpp(true, rx_info.main_port);
+			rx[rx_info.main_port].vpp_mute_cnt = vpp_mute_cnt;
+		}
 		rx_send_hpd_pulse(rx_info.main_port);
 		if (log_level & AUDIO_LOG)
 			rx_pr("earc_hpd_cntl\n");

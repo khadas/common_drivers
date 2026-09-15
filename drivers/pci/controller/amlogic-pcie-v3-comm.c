@@ -160,6 +160,11 @@ static int amlogic_pcie_get_reset_for_m31_phy(struct amlogic_pcie *amlogic)
 get_rst_reg:
 	rst_regs = platform_get_resource_byname(pdev, IORESOURCE_MEM,
 						"reset-base");
+	if (!rst_regs) {
+		dev_err(dev, "failed to get reset-base resource\n");
+		return -ENODEV;
+	}
+
 	amlogic->rst_base = devm_ioremap(dev, rst_regs->start,
 					 resource_size(rst_regs));
 	if (IS_ERR(amlogic->rst_base)) {
@@ -319,6 +324,11 @@ static int amlogic_pcie_get_reset_for_m31_comphy(struct amlogic_pcie *amlogic)
 get_rst_reg:
 	rst_regs = platform_get_resource_byname(pdev, IORESOURCE_MEM,
 						"reset-base");
+	if (!rst_regs) {
+		dev_err(dev, "failed to get reset-base resource\n");
+		return -ENODEV;
+	}
+
 	amlogic->rst_base = devm_ioremap(dev, rst_regs->start,
 					 resource_size(rst_regs));
 	if (IS_ERR(amlogic->rst_base)) {
@@ -479,6 +489,11 @@ static int amlogic_pcie_get_reset_for_aml_phy(struct amlogic_pcie *amlogic)
 get_rst_reg:
 	rst_regs = platform_get_resource_byname(pdev, IORESOURCE_MEM,
 						"reset-base");
+	if (!rst_regs) {
+		dev_err(dev, "failed to get reset-base resource\n");
+		return -ENODEV;
+	}
+
 	amlogic->rst_base = devm_ioremap(dev, rst_regs->start,
 					 resource_size(rst_regs));
 	if (IS_ERR(amlogic->rst_base)) {
@@ -1627,6 +1642,9 @@ static int amlogic_pcie_do_pll_v1_set(struct amlogic_pcie *amlogic, int cnt)
 	u32 reg[2];
 	int ret;
 
+	if (!amlogic->phy_base)
+		return -EINVAL;
+
 	ret = of_property_read_u32_array(dev_of_node(dev),
 					 kasprintf(GFP_KERNEL, "phy_pll_setting_%d", cnt),
 					 reg, ARRAY_SIZE(reg));
@@ -1973,12 +1991,15 @@ void amlogic_pcie_deinit_phys(struct amlogic_pcie *amlogic)
 		if (amlogic_pcie_set_reset_gpio(amlogic, 0))
 			dev_err(dev, "suspend set pcie reset gpio faile\n");
 
+		if (!amlogic->rst_base || !amlogic->phy_base)
+			break;
+
 		val = readl(amlogic->rst_base + RESETCTRL1_OFFSET);
 		val &= ~(BIT(amlogic->amlphy_rst_bit) |
 			 BIT(amlogic->pcie_a_rst_bit) |
 			 BIT(amlogic->apb_rst_bit) |
 			 BIT(amlogic->pcie_pipe_bit) |
-			 (amlogic->pcie_rst_mask << amlogic->pcie_rst_bit));
+			 ((unsigned long)amlogic->pcie_rst_mask << amlogic->pcie_rst_bit));
 		writel(val, amlogic->rst_base + RESETCTRL1_OFFSET);
 
 		writel(0x0, amlogic->phy_base + UPCTX_CONT0_REG2);
@@ -1994,6 +2015,10 @@ void amlogic_pcie_deinit_phys(struct amlogic_pcie *amlogic)
 		break;
 	case M31_COMBPHY:
 		dev_dbg(dev, " pcie deinit M31_COMBPHY\n");
+
+		if (!amlogic->rst_base)
+			break;
+
 		val = readl(amlogic->rst_base + RESETCTRL0_OFFSET);
 		val &= ~(1 << amlogic->phy_rst_bit);
 		writel(val, amlogic->rst_base + RESETCTRL0_OFFSET);

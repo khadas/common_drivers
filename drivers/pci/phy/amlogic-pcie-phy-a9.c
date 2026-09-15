@@ -48,6 +48,11 @@ static void amlogic_pcie_phy_do_reset(struct amlogic_pcie_phy *pcie_phy, int cnt
 	u32 reg[2], val;
 	int ret = 0;
 
+	if (!pcie_phy->reset_base) {
+		dev_err(dev, "pcie reset_base is NULL\n");
+		return;
+	}
+
 	ret = of_property_read_u32_array(dev_of_node(dev),
 					 kasprintf(GFP_KERNEL, "pcie_rst_%d", cnt),
 					 reg, ARRAY_SIZE(reg));
@@ -74,6 +79,11 @@ static int amlogic_pcie_phy_do_phy_apb_reset(struct amlogic_pcie_phy *pcie_phy)
 	struct device *dev = pcie_phy->dev;
 	u32 reg[2], val;
 	int ret = 0;
+
+	if (!pcie_phy->reset_base) {
+		dev_err(dev, "pcie reset_base is NULL\n");
+		return -EINVAL;
+	}
 
 	ret = of_property_read_u32_array(dev_of_node(dev),
 					 "pcie-phy-apb-rst",

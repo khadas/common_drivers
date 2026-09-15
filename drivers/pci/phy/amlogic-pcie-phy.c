@@ -61,6 +61,9 @@ static int amlogic_pcie_phy_parse_dt(struct amlogic_pcie_phy *pcie_phy, struct d
 		return pcie_phy->regmap ? PTR_ERR(pcie_phy->regmap) : -ENOENT;
 	}
 
+	if (!pcie_phy->data)
+		return 0;
+
 	if (pcie_phy->data->parse_dt)
 		return pcie_phy->data->parse_dt(pcie_phy);
 
@@ -70,6 +73,9 @@ static int amlogic_pcie_phy_parse_dt(struct amlogic_pcie_phy *pcie_phy, struct d
 static int amlogic_pcie_phy_reset(struct phy *phy)
 {
 	struct amlogic_pcie_phy *pcie_phy = phy_get_drvdata(phy);
+
+	if (!pcie_phy->data)
+		return 0;
 
 	if (pcie_phy->data->phy_reset)
 		return pcie_phy->data->phy_reset(pcie_phy);
@@ -81,6 +87,9 @@ static int amlogic_pcie_phy_exit(struct phy *phy)
 {
 	struct amlogic_pcie_phy *pcie_phy = phy_get_drvdata(phy);
 
+	if (!pcie_phy->data)
+		return 0;
+
 	if (pcie_phy->data->phy_exit)
 		return pcie_phy->data->phy_exit(pcie_phy);
 
@@ -90,6 +99,9 @@ static int amlogic_pcie_phy_exit(struct phy *phy)
 static int amlogic_pcie_phy_init(struct phy *phy)
 {
 	struct amlogic_pcie_phy *pcie_phy = phy_get_drvdata(phy);
+
+	if (!pcie_phy->data)
+		return 0;
 
 	if (pcie_phy->data->phy_init)
 		return pcie_phy->data->phy_init(pcie_phy);
@@ -101,6 +113,9 @@ static int amlogic_pcie_phy_power_on(struct phy *phy)
 {
 	struct amlogic_pcie_phy *pcie_phy = phy_get_drvdata(phy);
 
+	if (!pcie_phy->data)
+		return 0;
+
 	if (pcie_phy->data->phy_power_on)
 		return pcie_phy->data->phy_power_on(pcie_phy);
 
@@ -110,6 +125,9 @@ static int amlogic_pcie_phy_power_on(struct phy *phy)
 static int amlogic_pcie_phy_power_off(struct phy *phy)
 {
 	struct amlogic_pcie_phy *pcie_phy = phy_get_drvdata(phy);
+
+	if (!pcie_phy->data)
+		return 0;
 
 	if (pcie_phy->data->phy_power_off)
 		return pcie_phy->data->phy_power_off(pcie_phy);

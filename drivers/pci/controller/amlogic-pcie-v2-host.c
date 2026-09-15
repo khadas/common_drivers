@@ -259,6 +259,9 @@ set_phy_reg:
 	switch (aml_pcie->phy_type) {
 	case M31_COMBPHY:
 		dev_dbg(dev, " pcie deinit port and M31_COMBPHY\n");
+		if (!aml_pcie->reset_base)
+			break;
+
 		val = readl(aml_pcie->reset_base);
 		val &= ~(1 << aml_pcie->phy_rst_bit);
 		writel(val, aml_pcie->reset_base);

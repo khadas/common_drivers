@@ -426,10 +426,21 @@ static void amlogic_msi_free(struct irq_domain *domain, unsigned int virq,
 			     unsigned int nr_irqs)
 {
 	struct irq_data *data = irq_domain_get_irq_data(domain, virq);
-	struct amlogic_pcie_rc *rc = irq_data_get_irq_chip_data(data);
-	struct amlogic_pcie *amlogic = &rc->amlogic;
-	struct device *dev = amlogic->dev;
-	struct amlogic_msi *msi = &rc->msi;
+	struct amlogic_pcie_rc *rc;
+	struct amlogic_pcie *amlogic;
+	struct device *dev;
+	struct amlogic_msi *msi;
+
+	if (!data)
+		return;
+
+	rc = irq_data_get_irq_chip_data(data);
+	if (!rc)
+		return;
+
+	amlogic = &rc->amlogic;
+	dev = amlogic->dev;
+	msi = &rc->msi;
 
 	mutex_lock(&msi->lock);
 

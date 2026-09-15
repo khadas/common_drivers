@@ -810,6 +810,9 @@ static void amlogic_pcie_irq_domain_free(struct irq_domain *domain,
 	struct dw_pcie_rp *pp = domain->host_data;
 	unsigned long flags;
 
+	if (!d)
+		return;
+
 	raw_spin_lock_irqsave(&pp->lock, flags);
 
 	bitmap_release_region(pp->msi_irq_in_use, d->hwirq,

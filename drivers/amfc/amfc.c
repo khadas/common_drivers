@@ -511,10 +511,11 @@ static void *build_tables(unsigned int *table, void *base, ssize_t size, int str
 }
 
 /* build table address for user space */
-static void *build_user_tables(unsigned int *table, void *base, ssize_t size, int stream)
+static void *build_user_tables(unsigned int *table, void *base, ssize_t size)
 {
 	int i, j, count, ppp, idx = 0, total;
-	unsigned long tmp, pfn, phy_base, end = (unsigned long)base + size - 1;
+	unsigned long tmp, phy_base, end = (unsigned long)base + size - 1;
+	long pfn;
 	struct mm_struct *mm;
 
 	mm = current->mm;
@@ -534,6 +535,8 @@ static void *build_user_tables(unsigned int *table, void *base, ssize_t size, in
 	total = (end >> AMFC_PAGE_SHIFT) - (((unsigned long)base) >> AMFC_PAGE_SHIFT) + 1;
 	for (i = 0; i < count; i++) {
 		pfn = get_user_pfn(mm, (unsigned long)base);
+		if (pfn < 0)
+			return NULL;
 		phy_base = PFN_PHYS(pfn) >> AMFC_PAGE_SHIFT;
 		while (j < ppp && total) {
 			tmp = ((phy_base + j) << 6) | 1;
@@ -549,12 +552,6 @@ static void *build_user_tables(unsigned int *table, void *base, ssize_t size, in
 		base += PAGE_SIZE;
 		j     = 0;
 	}
-	if (stream) {
-		/* avoid overflow if we force exit */
-		pfn = page_to_phys(garbage_page) >> AMFC_PAGE_SHIFT;
-		tmp = (pfn << 6) | 1;
-		table[idx++] = tmp;
-	}
 	table[idx++] = 0;	// hardware stop
 	amfc_map_addr((long)table, idx * 4, DMA_TO_DEVICE);
 
@@ -568,7 +565,11 @@ inline static int get_page_count(size_t size)
 
 	entry_size = (1 << amfc->page_table_shift);
 	size = PAGE_ALIGN(size);
-	num  = (size / entry_size) * sizeof(int);
+	/*
+	 * +2 entries, 1st for garbage_page if stream mode,
+	 * 2nd for a 0 stop page
+	 */
+	num  = (size / entry_size + 2) * sizeof(int);
 	return PAGE_ALIGN(num) / PAGE_SIZE;
 }
 
@@ -592,7 +593,7 @@ static struct page *alloc_page_table(size_t size, int type, int *order)
 }
 
 static void set_up_addr(struct amfc_cmd_list *acl, unsigned long addr, unsigned int off,
-			int type, int isvmalloc)
+			int type)
 {
 	unsigned int low, high = 0;
 
@@ -663,14 +664,14 @@ static noinline void *create_map(struct amfc_cmd_list *acl, void *addr,
 		break;
 	}
 	if (need_scatter) {
-		set_up_addr(acl, page_to_phys(page_table), AMFC_PAGE_OFF(addr), addr_type, 1);
+		set_up_addr(acl, page_to_phys(page_table), AMFC_PAGE_OFF(addr), addr_type);
 		if (addr_type == ADDR_SRC)
 			acl->src_scatter = 1;
 		else if (addr_type == ADDR_DST)
 			acl->dst_scatter = 1;
 		return page_table;
 	}
-	set_up_addr(acl, vmalloc_to_phys(addr, 1), PAGE_OFF(addr), addr_type, 1);
+	set_up_addr(acl, vmalloc_to_phys(addr, 1), PAGE_OFF(addr), addr_type);
 	return NULL;
 }
 
@@ -686,7 +687,7 @@ static void *create_user_map(struct amfc_cmd_list *acl, void *addr,
 	if (!page_table)
 		return ERR_PTR(-ENOMEM);
 
-	table_addr = build_user_tables(page_address(page_table), addr, size, 1);
+	table_addr = build_user_tables(page_address(page_table), addr, size);
 	if (!table_addr)
 		return ERR_PTR(-EINVAL);
 
@@ -705,7 +706,7 @@ static void *create_user_map(struct amfc_cmd_list *acl, void *addr,
 		WARN_ON(1);
 		break;
 	}
-	set_up_addr(acl, page_to_phys(page_table), AMFC_PAGE_OFF(addr), addr_type, 1);
+	set_up_addr(acl, page_to_phys(page_table), AMFC_PAGE_OFF(addr), addr_type);
 	if (addr_type == ADDR_SRC)
 		acl->src_scatter = 1;
 	else if (addr_type == ADDR_DST)
@@ -736,18 +737,16 @@ int amfc_decompress(void *src, void *dst, ssize_t src_size, ssize_t dst_size, in
 	struct page *src_table = NULL, *dst_table = NULL;
 	struct amfc_cmd_list *acl;
 	int ret = -EINVAL;
-	int src_order = 0, dst_order = 0;
+	int src_order = 0, dst_order = 0, timeout_count = 0;
 	unsigned int status, control, clks = 0;
 	unsigned long flags;
 	unsigned long long timeout = ((src_size) / PAGE_SIZE) * 50 + 5000; // us
 	unsigned long long tick, cur;
-	int need_copy = 0;
-	void *tmp;
 
 	if (!amfc || !amfc->decompress)
 		return -ENOMEM;
 
-	if (!src || !dst || !src_size || !dst_size)
+	if (!src || !dst || src_size <= 0 || dst_size <= 0)
 		return -EINVAL;
 
 	if (atomic_read(&amfc->in_suspend))
@@ -771,13 +770,6 @@ int amfc_decompress(void *src, void *dst, ssize_t src_size, ssize_t dst_size, in
 		spin_lock_irqsave(&amfc->dec_lock, flags);
 
 	amfc->d_count++;
-	if ((amfc->hw_version < AMFC_VER_1_1) && ((unsigned long)dst & ~PAGE_MASK) &&
-	    (dst_size + ((unsigned long)dst & ~PAGE_MASK) > PAGE_SIZE)) {
-		tmp = dst;
-		dst = amfc->bounce_buffer;
-		need_copy   = 1;
-	}
-
 	acl = amfc->decompress;
 	/* setup command list, decompress use cmd0 */
 	memset(acl, 0, sizeof(struct amfc_cmd_list));
@@ -794,7 +786,7 @@ int amfc_decompress(void *src, void *dst, ssize_t src_size, ssize_t dst_size, in
 		if (IS_ERR(src_table))
 			goto out;
 	} else {
-		set_up_addr(acl, virt_to_phys(src), PAGE_OFF(src), ADDR_SRC, 0);
+		set_up_addr(acl, virt_to_phys(src), PAGE_OFF(src), ADDR_SRC);
 	}
 
 	if (_vmalloc_or_module_addr(dst) || stream) {
@@ -808,7 +800,7 @@ int amfc_decompress(void *src, void *dst, ssize_t src_size, ssize_t dst_size, in
 		if (IS_ERR(dst_table))
 			goto out;
 	} else {
-		set_up_addr(acl, virt_to_phys(dst), PAGE_OFF(dst), ADDR_DST, 0);
+		set_up_addr(acl, virt_to_phys(dst), PAGE_OFF(dst), ADDR_DST);
 	}
 again:
 	control        = 1;
@@ -852,7 +844,8 @@ again:
 				show_acl(acl);
 				pr_info_ratelimited("src:%px, dst:%px, src_size:%d, dst_size:%d\n", src, dst, (int)src_size, (int)dst_size);
 				dump_addr(src, src_size);
-				if (cur - tick >= timeout * 500UL)
+				timeout_count++;
+				if (timeout_count > 5)
 					break;
 				// init again and retry;
 				amfc_hw_init();
@@ -907,7 +900,6 @@ out:
 					dump_addr(page_address(dst_table), 128);
 				dump_addr(src, src_size);
 				dump_addr(dst, dst_size);
-				need_copy = 0;	// decompress real failed
 			}
 			/* sw reset */
 			while (!spin_trylock(&amfc->com_lock)) {
@@ -937,8 +929,6 @@ error_handled:
 				acl, src, dst, (int)src_size, (int)dst_size, ret, clks);
 	}
 	amfc_hw_write(0x03, AMFC_GL_CMD1_IRQCLR);
-	if (need_copy)
-		memcpy(tmp, amfc->bounce_buffer, dst_size - AMFC_STREAM_MARGIN);
 
 	if (amfc->work_mode == AMFC_POLL_MODE)
 		spin_unlock(&amfc->dec_lock);
@@ -968,7 +958,7 @@ int amfc_compress(void *src, void *dst, ssize_t src_size, ssize_t dst_size)
 	struct page *src_table = NULL, *dst_table = NULL;
 	struct amfc_cmd_list *acl;
 	int ret = -EINVAL;
-	int src_order = 0, dst_order = 0;
+	int src_order = 0, dst_order = 0, timeout_count = 0;
 	unsigned int status = 0, control, clks = 0;
 	unsigned long flags;
 	unsigned long long timeout = ((src_size) / PAGE_SIZE) * 100 + 5000; // us
@@ -977,7 +967,7 @@ int amfc_compress(void *src, void *dst, ssize_t src_size, ssize_t dst_size)
 	if (!amfc || !amfc->compress)
 		return -ENOMEM;
 
-	if (!src || !dst || !src_size || !dst_size)
+	if (!src || !dst || src_size <= 0 || dst_size <= 0)
 		return -EINVAL;
 
 	if (atomic_read(&amfc->in_suspend))
@@ -1015,7 +1005,7 @@ int amfc_compress(void *src, void *dst, ssize_t src_size, ssize_t dst_size)
 		if (IS_ERR(src_table))
 			goto out;
 	} else {
-		set_up_addr(acl, virt_to_phys(src), PAGE_OFF(src), ADDR_SRC, 0);
+		set_up_addr(acl, virt_to_phys(src), PAGE_OFF(src), ADDR_SRC);
 	}
 
 	if (_vmalloc_or_module_addr(dst)) {
@@ -1029,7 +1019,7 @@ int amfc_compress(void *src, void *dst, ssize_t src_size, ssize_t dst_size)
 		if (IS_ERR(dst_table))
 			goto out;
 	} else {
-		set_up_addr(acl, virt_to_phys(dst), PAGE_OFF(dst), ADDR_DST, 0);
+		set_up_addr(acl, virt_to_phys(dst), PAGE_OFF(dst), ADDR_DST);
 	}
 again:
 	control        = 1;
@@ -1072,7 +1062,8 @@ again:
 				show_acl(acl);
 				pr_info_ratelimited("src:%px, dst:%px, src_size:%d, dst_size:%d\n", src, dst, (int)src_size, (int)dst_size);
 				dump_addr(src, src_size);
-				if (cur - tick >= timeout * 500UL)
+				timeout_count++;
+				if (timeout_count > 5)
 					break;
 
 				// init again and retry;
@@ -1547,7 +1538,7 @@ static int amfc_copy_bandwidth_test(void *src, void *dst, ssize_t src_size)
 		if (IS_ERR(src_table))
 			goto out;
 	} else {
-		set_up_addr(acl, virt_to_phys(src), PAGE_OFF(src), ADDR_SRC, 0);
+		set_up_addr(acl, virt_to_phys(src), PAGE_OFF(src), ADDR_SRC);
 	}
 
 	if (_vmalloc_or_module_addr(dst)) {
@@ -1561,7 +1552,7 @@ static int amfc_copy_bandwidth_test(void *src, void *dst, ssize_t src_size)
 		if (IS_ERR(dst_table))
 			goto out;
 	} else {
-		set_up_addr(acl, virt_to_phys(dst), PAGE_OFF(dst), ADDR_DST, 0);
+		set_up_addr(acl, virt_to_phys(dst), PAGE_OFF(dst), ADDR_DST);
 	}
 
 	control        = 1;
@@ -1849,7 +1840,8 @@ long amfc_ioctrl(struct file *filp, unsigned int cmd, unsigned long userdata)
 {
 	struct amfc_args arg;
 	struct amfc_args __user *argp;
-	int ret = -2;
+	int ret = -2, nr_spages, nr_dpages;
+	struct page **spages, **dpages;
 
 	if (_IOC_TYPE(cmd) != AMFC_IOC_MAGIC)
 		return -EINVAL;
@@ -1860,7 +1852,7 @@ long amfc_ioctrl(struct file *filp, unsigned int cmd, unsigned long userdata)
 
 	pr_debug("user arg, src:%llx, dst:%llx, src_size:%d, dst_size:%d\n",
 		arg.src_addr, arg.dst_addr, arg.src_size, arg.dst_size);
-	if (!arg.src_addr || !arg.dst_addr || !arg.src_size || !arg.dst_size) {
+	if (!arg.src_addr || !arg.dst_addr || arg.src_size <= 0 || arg.dst_size <= 0) {
 		pr_debug("NULL addr or size\n");
 		return -EINVAL;
 	}
@@ -1886,6 +1878,24 @@ long amfc_ioctrl(struct file *filp, unsigned int cmd, unsigned long userdata)
 		return -EFAULT;
 	}
 
+	nr_spages = ((arg.src_addr & ~PAGE_MASK) + arg.src_size + PAGE_SIZE - 1) / PAGE_SIZE;
+	nr_dpages = ((arg.dst_addr & ~PAGE_MASK) + arg.dst_size + PAGE_SIZE - 1) / PAGE_SIZE;
+	spages = kzalloc(sizeof(struct page *) * nr_spages, GFP_KERNEL);
+	if (!spages)
+		return -ENOMEM;
+	dpages = kzalloc(sizeof(struct page *) * nr_dpages, GFP_KERNEL);
+	if (!dpages) {
+		kfree(spages);
+		return -ENOMEM;
+	}
+	ret = -EFAULT;
+	if (pin_user_pages(arg.src_addr, nr_spages, FOLL_LONGTERM, spages) != nr_spages)
+		goto out_free;
+	if (pin_user_pages(arg.dst_addr, nr_dpages, FOLL_WRITE | FOLL_LONGTERM, dpages) != nr_dpages) {
+		unpin_user_pages(spages, nr_spages);
+		goto out_free;
+	}
+
 	pr_debug("user arg check pass\n");
 	switch (cmd) {
 	case AMFC_IOC_COMPRESS:
@@ -1899,9 +1909,14 @@ long amfc_ioctrl(struct file *filp, unsigned int cmd, unsigned long userdata)
 				      arg.src_size, arg.dst_size, 0);
 		break;
 	default:
-		return -EINVAL;
+		ret = -EINVAL;
 	}
+	unpin_user_pages(spages, nr_spages);
+	unpin_user_pages(dpages, nr_dpages);
 
+out_free:
+	kfree(spages);
+	kfree(dpages);
 	return ret;
 }
 
@@ -1939,7 +1954,6 @@ static void amfc_remove(struct platform_device *pdev)
 			if (tmp->pages[i])
 				__free_pages(tmp->pages[i], 0);
 		}
-		vfree(tmp->bounce_buffer);
 		kfree(tmp->compress);
 		kfree(tmp->decompress);
 		devm_kfree(&pdev->dev, tmp);
@@ -2096,11 +2110,6 @@ static int amfc_probe(struct platform_device *pdev)
 	amfc->log = default_log;
 
 	amfc_init_page_table_size(amfc);
-	if (amfc->hw_version < AMFC_VER_1_1) {
-		amfc->bounce_buffer = vzalloc(128 * 1024 + AMFC_STREAM_MARGIN);
-		if (!amfc->bounce_buffer)
-			goto err;
-	}
 
 #ifndef CONFIG_AMLOGIC_LINUX_S_OPTIMIZE
 	r = crypto_register_alg(&amfc_alg);

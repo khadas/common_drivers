@@ -17,7 +17,6 @@
 #include "ddr_bandwidth.h"
 #include <linux/io.h>
 #include <linux/slab.h>
-#include <linux/sched/clock.h>
 
 #define MDC_MON_CTRL0			((0x0413 << 2))
 #define MDC_MON_TIMER			((0x0414 << 2))
@@ -144,7 +143,7 @@ static void t6x_range_config(struct ddr_bandwidth *db, int channel,
 static unsigned long t6x_get_freq_quick(struct ddr_bandwidth *db)
 {
 	db->ddr_freq = (readl(db->pll_reg) & 0xffff) * 1000000;
-	db->dmc_freq = db->ddr_freq >> 1;
+	db->dmc_freq = 800000000; /* mdc_sys fix 800M */
 
 	return db->dmc_freq;
 }
@@ -202,7 +201,6 @@ static void t6x_bandwidth_enable(struct ddr_bandwidth *db)
 			writel(val, io + MDC_MON_CTRL0);
 		}
 	}
-	db->last_poll_time = sched_clock();
 }
 
 static void t6x_bandwidth_init(struct ddr_bandwidth *db)
@@ -221,11 +219,13 @@ static void t6x_bandwidth_init(struct ddr_bandwidth *db)
 	/* set timer trigger clock_cnt */
 	for (i = 0; i < db->mdc.number; i++) {
 		io = db->mdc.reg_base[i];
-		writel(0xffffffff, io + MDC_MON_TIMER);
+
+		if (vmalloc_to_pfn(io) == 0xfe034)
+			writel(db->clock_count, io + MDC_MON_TIMER);
+		else
+			writel(0xffffffff, io + MDC_MON_TIMER);
 	}
 	t6x_bandwidth_enable(db);
-	if (db->soc_feature & DDR_IS_POLL)
-		smp_call_function_single(db->poll_cpu, ddr_poll_start, NULL, 1);
 }
 
 static int t6x_handle_irq(struct ddr_bandwidth *db, struct ddr_grant *dg)
@@ -242,7 +242,6 @@ static int t6x_handle_irq(struct ddr_bandwidth *db, struct ddr_grant *dg)
 		writel(val[i], io + MDC_CLKG_CTRL0);
 	}
 
-	db->poll_time = sched_clock() - db->last_poll_time;
 	for (i = 0; i < db->mdc.number; i++) {
 		io = db->mdc.reg_base[i];
 
@@ -681,6 +680,24 @@ static int __init t6x_axi_sts_init(struct ddr_bandwidth *db)
 				 axi_chan_sts_offset, ARRAY_SIZE(axi_chan_sts_offset));
 }
 
+static int fix_irq_num(struct ddr_bandwidth *db, struct device_node *node)
+{
+#define MDC_SYS_IRQ	297
+	int i, irq_num;
+	struct irq_data *irq_data;
+
+	for (i = 0; i < db->mdc.number; i++) {
+		irq_num = of_irq_get(node, i);
+		if (irq_num <= 0)
+			continue;
+		irq_data = irq_get_irq_data(irq_num);
+		if (irq_data && irq_data->hwirq == MDC_SYS_IRQ + 32)
+			return irq_num;
+	}
+
+	return of_irq_get(node, 0);
+}
+
 struct ddr_bandwidth_ops t6x_ddr_bw_ops = {
 	.init             = t6x_bandwidth_init,
 	.config_port      = t6x_port_config,
@@ -700,4 +717,5 @@ struct ddr_bandwidth_ops t6x_ddr_bw_ops = {
 	.ddr_ssr_control  = t6x_ddr_ssr_control,
 #endif
 	.axi_sts_init     = t6x_axi_sts_init,
+	.fix_irq_num      = fix_irq_num,
 };

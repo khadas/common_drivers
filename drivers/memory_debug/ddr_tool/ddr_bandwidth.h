@@ -15,8 +15,6 @@
 #else
 #define DEFAULT_RANGE_LARGE_DDR		0x3ffffffffULL
 #endif
-#define DEFAULT_THRESHOLD		5000
-
 #define DEFAULT_SAMPLING_FREQ		1000
 #define DEFAULT_XTAL_FREQ		24000000UL
 
@@ -27,7 +25,6 @@
 
 /* for soc_feature */
 #define DEV_IS_MDC		BIT(7)
-#define DDR_IS_POLL		BIT(6)
 #define DMC_ASYMMETRY		BIT(5)
 #define DDR_WIDTH_IS_64BIT	BIT(4)
 #define DDR_WIDTH_IS_16BIT	BIT(3)
@@ -208,6 +205,7 @@ struct ddr_bandwidth_ops {
 	int (*outstanding)(struct ddr_bandwidth *db, int bus,
 					int value, enum outstanding_type type);
 	int (*outstanding_init)(struct ddr_bandwidth *db);
+	int (*fix_irq_num)(struct ddr_bandwidth *db, struct device_node *node);
 #if DDR_BANDWIDTH_DEBUG
 	int (*dump_reg)(struct ddr_bandwidth *db, char *buf);
 #endif
@@ -335,8 +333,7 @@ struct ddr_bandwidth {
 	struct dmc_bus dmc_bus[4];
 	int bus_num;
 	int port_map_count;
-	unsigned int threshold;
-	unsigned int irq_num;
+	int irq_num;
 	unsigned int clock_count;
 	unsigned int channels;
 	unsigned int dmc_number;
@@ -345,13 +342,8 @@ struct ddr_bandwidth {
 	enum ddr_type ddr_type;
 	unsigned long ddr_freq;
 	unsigned long dmc_freq;
-	unsigned long ddr_poll_ns;
 	raw_spinlock_t lock;		/* lock for usage statistics */
 	raw_spinlock_t pmu_lock;	/* lock for cur_sample */
-	unsigned long last_poll_time;
-	unsigned long poll_time;
-	unsigned int poll_cpu;
-	struct hrtimer ddr_poll_timer;
 	struct ddr_bandwidth_sample cur_sample;
 	struct ddr_bandwidth_sample max_sample;
 	struct ddr_bandwidth_sample prev_sample;
@@ -492,7 +484,6 @@ struct ddr_priority_node *find_node_by_dev_path(struct ddr_priority_tree *tree,
 						unsigned int port_id,
 						int *sub_path, int depth, int rw);
 int priority_tree_write(const char *buf, size_t count);
-void ddr_poll_start(void *info);
 unsigned int aml_get_ddr_usage(void);
 
 int one_dmc_reg_field_access(struct ddr_bandwidth *db, unsigned char dmc, u32 *val, int rw,

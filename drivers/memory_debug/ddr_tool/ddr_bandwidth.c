@@ -62,23 +62,6 @@ static int ots_level_setup(char *str)
 }
 __setup("ots_level=", ots_level_setup);
 
-static int init_poll_cpu = 1;
-static int poll_cpu_setup(char *str)
-{
-	int val;
-
-	if (kstrtoint(str, 10, &val)) {
-		pr_err("set db_poll_cpu error: %s\n", str);
-		return 1;
-	}
-
-	if (val < num_possible_cpus())
-		init_poll_cpu = val;
-
-	return 1;
-}
-__setup("db_poll_cpu=", poll_cpu_setup);
-
 /* run time should be short */
 static enum hrtimer_restart  ddr_hrtimer_handler(struct hrtimer *timer)
 {
@@ -259,13 +242,6 @@ static int ddr_width_is_64bit(struct ddr_bandwidth *db)
 static int dmc_is_asymmetry(struct ddr_bandwidth *db)
 {
 	if (db && (db->soc_feature & DMC_ASYMMETRY))
-		return 1;
-	return 0;
-}
-
-static int ddr_is_poll(struct ddr_bandwidth *db)
-{
-	if (db && (db->soc_feature & DDR_IS_POLL))
 		return 1;
 	return 0;
 }
@@ -461,17 +437,10 @@ static void cal_ddr_usage(struct ddr_bandwidth *db, struct ddr_grant *dg)
 		}
 	} else {
 		mul = dg->all_grant;
-		if (!ddr_is_poll(db))
-			mul *= db->dmc_freq;
+		mul *= db->dmc_freq;
 	}
-	if (!ddr_is_poll(db)) {
-		mul /= 1024;
-		do_div(mul, cnt);
-	} else {
-		mul *= 1000000000;
-		mul /= 1024;
-		do_div(mul, db->poll_time);
-	}
+	mul /= 1024;
+	do_div(mul, cnt);
 	if (unlikely(mul >= mbw)) {
 		/* sample may overflow if irq tick changed, ignore it */
 		pr_info("bandwidth:%lld large than max :%lld\n", mul, mbw);
@@ -485,15 +454,9 @@ static void cal_ddr_usage(struct ddr_bandwidth *db, struct ddr_grant *dg)
 	db->cur_sample.total_usage = mul;
 	for (i = 0; i < db->channels; i++) {
 		mul  = dg->channel_grant[i];
-		if (!ddr_is_poll(db)) {
-			mul *= db->dmc_freq;
-			mul /= 1024;
-			do_div(mul, cnt);
-		} else {
-			mul *= 1000000000;
-			mul /= 1024;
-			do_div(mul, db->poll_time);
-		}
+		mul *= db->dmc_freq;
+		mul /= 1024;
+		do_div(mul, cnt);
 		db->cur_sample.bandwidth[i] = mul;
 	}
 	raw_spin_unlock_irqrestore(&db->pmu_lock, pmu_flags);
@@ -535,61 +498,6 @@ static void cal_ddr_usage(struct ddr_bandwidth *db, struct ddr_grant *dg)
 }
 
 /* run time should be short */
-static enum hrtimer_restart ddr_poll_handler(struct hrtimer *timer)
-{
-	struct ddr_bandwidth *db;
-	struct ddr_grant dg = {0};
-
-	db = aml_db;
-
-	if (db->ops && db->ops->handle_irq)
-		if (!db->ops->handle_irq(db, &dg))
-			cal_ddr_usage(db, &dg);
-
-	if (db->mode) {
-		hrtimer_set_expires(timer, ktime_add(ktime_get(),
-				    ns_to_ktime(aml_db->ddr_poll_ns)));
-		return HRTIMER_RESTART;
-	} else {
-		return HRTIMER_NORESTART;
-	}
-}
-
-static int __init ddr_poll_init(void)
-{
-	if (!aml_db) {
-		return -1;
-	}
-
-	aml_db->poll_cpu = init_poll_cpu;
-	hrtimer_init(&aml_db->ddr_poll_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
-	aml_db->ddr_poll_timer.function = ddr_poll_handler;
-	return 0;
-}
-
-void ddr_poll_start(void *info)
-{
-	if (!aml_db)
-		return;
-
-	if (aml_db->mode) {
-		hrtimer_cancel(&aml_db->ddr_poll_timer);
-		hrtimer_start(&aml_db->ddr_poll_timer,
-				ns_to_ktime(aml_db->ddr_poll_ns), HRTIMER_MODE_REL);
-	}
-}
-
-static void ddr_poll_cancel(void)
-{
-	if (!aml_db)
-		return;
-
-	hrtimer_cancel(&aml_db->ddr_poll_timer);
-	/* mdc clear */
-	if (aml_db->ops && aml_db->ops->bandwidth_enable)
-		aml_db->ops->bandwidth_enable(aml_db);
-}
-
 static irqreturn_t dmc_irq_handler(int irq, void *dev_instance)
 {
 	struct ddr_bandwidth *db;
@@ -639,8 +547,6 @@ static void clear_bandwidth_statistics(void)
 
 	/* clear flag and start statistics */
 	raw_spin_lock_irqsave(&aml_db->lock, flags);
-	aml_db->last_poll_time = 0;
-	aml_db->poll_time = 0;
 	memset(&aml_db->cur_sample, 0, sizeof(struct ddr_bandwidth_sample));
 	memset(&aml_db->max_sample, 0, sizeof(struct ddr_bandwidth_sample));
 	memset(&aml_db->prev_sample, 0, sizeof(struct ddr_bandwidth_sample));
@@ -1028,34 +934,6 @@ static ssize_t busy_show(const struct class *class,
 }
 static CLASS_ATTR_RO(busy);
 
-static ssize_t threshold_show(const struct class *class,
-			const struct class_attribute *attr,
-			char *buf)
-{
-	return sprintf(buf, "%d\n",
-			aml_db->threshold / aml_db->bytes_per_cycle
-			/ (aml_db->clock_count / 10000));
-}
-
-static ssize_t threshold_store(const struct class *class,
-			const struct class_attribute *attr,
-			const char *buf, size_t count)
-{
-	long val = 0;
-
-	if (kstrtoul(buf, 10, &val)) {
-		pr_info("invalid input:%s\n", buf);
-		return 0;
-	}
-
-	if (val > 10000)
-		val = 10000;
-	aml_db->threshold = val * aml_db->bytes_per_cycle
-			* (aml_db->clock_count / 10000);
-	return count;
-}
-static CLASS_ATTR_RW(threshold);
-
 static ssize_t mode_show(const struct class *class,
 			const struct class_attribute *attr,
 			char *buf)
@@ -1076,7 +954,7 @@ static int ddr_irq_enabled(void)
 	static bool is_request;
 	int affinity_cpu = 1;
 
-	if (!ddr_is_poll(aml_db) && !is_request) {
+	if (!is_request) {
 		int r = request_irq(aml_db->irq_num, dmc_irq_handler,
 				IRQF_SHARED | IRQF_ONESHOT,
 				"ddr_bandwidth", (void *)aml_db);
@@ -1123,10 +1001,6 @@ static ssize_t mode_store(const struct class *class,
 			aml_db->ops->init(aml_db);
 		}
 	} else if ((aml_db->mode != MODE_DISABLE) && (val == MODE_DISABLE)) {
-		if (ddr_is_poll(aml_db)) {
-			aml_db->mode = val;
-			ddr_poll_cancel();
-		}
 		aml_db->busy = 0;
 		clear_bandwidth_statistics();
 	}
@@ -1140,7 +1014,10 @@ static ssize_t sampling_freq_show(const struct class *class,
 				  const struct class_attribute *attr,
 				  char *buf)
 {
-	return sprintf(buf, "%ld Hz\n", 1000000000 / aml_db->ddr_poll_ns);
+	if (!aml_db->clock_count)
+		return sprintf(buf, "invalid\n");
+
+	return sprintf(buf, "%ld Hz\n", aml_db->dmc_freq / aml_db->clock_count);
 }
 
 static ssize_t sampling_freq_store(const struct class *class,
@@ -1155,10 +1032,12 @@ static ssize_t sampling_freq_store(const struct class *class,
 		pr_info("invalid input:%s\n", buf);
 		return 0;
 	}
-	aml_db->ddr_poll_ns = 1000000000 / freq;
+	if (freq <= 0 || aml_db->dmc_freq < freq) {
+		pr_info("invalid sampling freq:%ld\n", freq);
+		return 0;
+	}
+
 	val = aml_db->dmc_freq / freq;
-	aml_db->threshold /= (aml_db->clock_count / 10000);
-	aml_db->threshold *= (val / 10000);
 	aml_db->clock_count = val;
 	if (dmc_is_asymmetry(aml_db)) {
 		for (i = 0; i < aml_db->dmc_number; i++)
@@ -1775,7 +1654,6 @@ static const struct attribute_group aml_ddr_tool_bin_group = {
 static struct attribute *aml_ddr_tool_attrs[] = {
 	&class_attr_port.attr,
 	&class_attr_sampling_freq.attr,
-	&class_attr_threshold.attr,
 	&class_attr_mode.attr,
 	&class_attr_busy.attr,
 	&class_attr_bandwidth.attr,
@@ -2160,7 +2038,6 @@ static int __init init_chip_config(int cpu, struct ddr_bandwidth *band)
 #endif
 #ifdef CONFIG_AMLOGIC_DDR_BANDWIDTH_T6X
 	case DMC_TYPE_T6X:
-		band->soc_feature |= DDR_IS_POLL;
 		band->soc_feature |= DEV_IS_MDC;
 		band->ops          = &t6x_ddr_bw_ops;
 		band->channels     = 8;
@@ -3449,6 +3326,14 @@ static int __init ddr_bandwidth_probe(struct platform_device *pdev)
 	}
 
 	aml_db->irq_num = of_irq_get(node, 0);
+	if (aml_db->ops && aml_db->ops->fix_irq_num)
+		aml_db->irq_num = aml_db->ops->fix_irq_num(aml_db, node);
+
+	if (aml_db->irq_num <= 0) {
+		pr_err("irq get fail\n");
+		return -ENXIO;
+	}
+
 	r = of_property_read_u32(node, "sec_base", &sec_base);
 	if (r < 0) {
 		aml_db->bytes_per_cycle = 16;
@@ -3499,10 +3384,7 @@ static int __init ddr_bandwidth_probe(struct platform_device *pdev)
 			aml_db->data_extern[i].clock_count = clk_cnt;
 		}
 	}
-	aml_db->ddr_poll_ns = 1000000000 / DEFAULT_SAMPLING_FREQ;	// 1ms
 	aml_db->mode = MODE_DISABLE;
-	aml_db->threshold = DEFAULT_THRESHOLD * aml_db->bytes_per_cycle *
-			    (aml_db->clock_count / 1000);
 
 	if (!aml_db->ops->config_port)
 		return -EINVAL;
@@ -3521,7 +3403,6 @@ static int __init ddr_bandwidth_probe(struct platform_device *pdev)
 	debugfs_init();
 
 	ddr_hrtimer_init();
-	ddr_poll_init();
 #if IS_ENABLED(CONFIG_AMLOGIC_DDR_SSR)
 	class_dev_iter_init(&iter, &aml_ddr_class, NULL, NULL);
 	sp = iter.sp;
@@ -3749,9 +3630,6 @@ static void ddr_bw_shutdown(struct platform_device *pdev)
 
 	aml_db->mode = 0;
 
-	if (ddr_is_poll(aml_db))
-		ddr_poll_cancel();
-
 	clear_bandwidth_statistics();
 
 	ddr_bw_clk_handle(0);
@@ -3787,6 +3665,5 @@ void ddr_bandwidth_exit(void)
 	debugfs_remove(aml_db->debugfs);
 	platform_driver_unregister(&ddr_bandwidth_driver);
 	ddr_hrtimer_cancel();
-	hrtimer_cancel(&aml_db->ddr_poll_timer);
 }
 

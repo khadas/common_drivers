@@ -592,3 +592,37 @@ int dpss_frc_tell_alg_vendor(u8 vendor_info)
 	return 1;
 }
 
+void dpss_get_frc_info(unsigned int *frc_info)
+{
+	struct frc_chip_st *pchip_st;
+	struct dpss_frc_fw_data_s *pfw_data;
+	struct dpss_frc_top_type_s *frc_top;
+	struct frc_state_s *state_st;
+	u32 is_mc_link = 0, i = 0;
+
+	pchip_st = dpss_get_frc_st();
+	pfw_data = (struct dpss_frc_fw_data_s *)dpss_get_fw_data();
+	if (!pchip_st || !pchip_st->frc_en || !pfw_data) {
+		dbg_f2("dpss frc is not ready\n");
+		return;
+	}
+
+	frc_top = &pfw_data->frc_top_type;
+	state_st = &pchip_st->state_st;
+
+	if (vpu_clk_get() > 400)
+		is_mc_link = is_vd1_link_state();
+	else
+		is_mc_link = 0;
+
+	if (frc_top->memc_enable != 1 || !state_st->dpss_reg || is_mc_link) {
+		for (i = 0; i < 50; i++)
+			frc_info[i] = 0xf0f0f0f0;
+		dbg_f2("dpss no frc motion\n");
+	} else {
+		for (i = 0; i < 50; i++)
+			frc_info[i] = pfw_data->reg_val[i].addr;
+		dbg_f2("dpss get frc motion\n");
+	}
+}
+EXPORT_SYMBOL(dpss_get_frc_info);

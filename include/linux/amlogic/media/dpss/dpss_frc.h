@@ -98,5 +98,6 @@ void dpss_set_mc_link_state(u8 enable_mc_link);
 void dpss_get_motion(unsigned int *mot);
 int dpss_frc_fpp_memc_set_level(u8 level, u8 num);
 int dpss_frc_tell_alg_vendor(u8 vendor_info);
+void dpss_get_frc_info(unsigned int *frc_info);
 
 #endif	/*__DPSS_FRC_H__*/

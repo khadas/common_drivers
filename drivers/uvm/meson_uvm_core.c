@@ -35,9 +35,6 @@ module_param(force_skip_realloc, int, 0644);
 
 #if IS_ENABLED(CONFIG_AMLOGIC_GPU_AVBC)
 extern const struct gpu_avbc_ops *gpu_avbc_get_ops_ptr;
-#define ENABLE_DOS_AVBC_BASE BIT(0)
-#define ENABLE_DOS_AVBC_10BIT BIT(1)
-#define ENABLE_DOS_AVBC_COMPOSE_CHECK BIT(2)
 
 int enable_dos_avbc = ENABLE_DOS_AVBC_BASE | ENABLE_DOS_AVBC_COMPOSE_CHECK;
 module_param(enable_dos_avbc, int, 0644);
@@ -144,7 +141,7 @@ static bool meson_uvm_dmabuf_p010_check(struct dma_buf *dmabuf)
 	return ret;
 }
 
-static bool meson_uvm_gpu_avbc_enable_check(struct dma_buf *dmabuf)
+static bool meson_uvm_gpu_avbc_enable_check(struct dma_buf *dmabuf, ulong flags)
 {
 	bool ret;
 
@@ -153,6 +150,12 @@ static bool meson_uvm_gpu_avbc_enable_check(struct dma_buf *dmabuf)
 		ret = !meson_uvm_dmabuf_p010_check(dmabuf);
 	if (ret && (enable_dos_avbc & ENABLE_DOS_AVBC_COMPOSE_CHECK))
 		ret = meson_uvm_dmabuf_compose_check(dmabuf);
+	if (flags & BIT(UVM_SKIP_REALLOC) &&
+	    !(enable_dos_avbc & ENABLE_DOS_AVBC_SKIP_REALLOC))
+		ret = false;
+	if (flags & BIT(UVM_SECURE_ALLOC) &&
+	    !(enable_dos_avbc & ENABLE_DOS_AVBC_SECURE))
+		ret = false;
 	return ret;
 }
 
@@ -300,7 +303,7 @@ static struct sg_table
 	sgt = ua->sgt[0];
 #if IS_ENABLED(CONFIG_AMLOGIC_GPU_AVBC)
 	if (gpu_avbc_get_ops_ptr && gpu_access &&
-	    meson_uvm_gpu_avbc_enable_check(dmabuf)) {
+	    meson_uvm_gpu_avbc_enable_check(dmabuf, ua->flags)) {
 		if (ua->fake_addr && ua->sgt[2]) {
 			UVM_PRINTK(UVM_DBG, "skip ralloc fake addr and map\n");
 			return ua->sgt[2];
@@ -451,7 +454,7 @@ static void meson_uvm_unmap_dma_buf(struct dma_buf_attachment *attachment,
 
 #if IS_ENABLED(CONFIG_AMLOGIC_GPU_AVBC)
 	if (gpu_avbc_get_ops_ptr && gpu_access &&
-	    meson_uvm_gpu_avbc_enable_check(dmabuf)) {
+	    meson_uvm_gpu_avbc_enable_check(dmabuf, ua->flags)) {
 		UVM_PRINTK(UVM_INFO, "skip unmap from gpu\n");
 		return;
 	}
@@ -1233,9 +1236,10 @@ int uvm_attach_hook_mod(struct dma_buf *dmabuf,
 #if IS_ENABLED(CONFIG_AMLOGIC_GPU_AVBC)
 	struct uvm_alloc *ua = handle->ua;
 
-	if (gpu_avbc_get_ops_ptr && meson_uvm_gpu_avbc_enable_check(dmabuf) &&
+	if (gpu_avbc_get_ops_ptr &&
 	    uhmod->type == PROCESS_SRC_DECODER &&
-	    ua && ua->sgt[2] && ua->fake_addr) {
+	    ua && ua->sgt[2] && ua->fake_addr &&
+	    meson_uvm_gpu_avbc_enable_check(dmabuf, ua->flags)) {
 		gpu_avbc_get_ops_ptr->reset_channel(dmabuf);
 	}
 #endif

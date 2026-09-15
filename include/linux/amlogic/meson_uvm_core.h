@@ -49,6 +49,19 @@ enum uvm_debug_mask {
 #define UVM_INFO        BIT(UVM_DEBUG_LEVEL_INFO)
 #define UVM_DBG         BIT(UVM_DEBUG_LEVEL_DBG)
 
+#if IS_ENABLED(CONFIG_AMLOGIC_GPU_AVBC)
+/* enable gpu avbc,default enable */
+#define ENABLE_DOS_AVBC_BASE BIT(0)
+/* enable gpu avbc process 10bit video,default disable */
+#define ENABLE_DOS_AVBC_10BIT BIT(1)
+/* enable gpu avbc process compose type check,default enable */
+#define ENABLE_DOS_AVBC_COMPOSE_CHECK BIT(2)
+/* enable gpu avbc process secure case,default disable */
+#define ENABLE_DOS_AVBC_SECURE BIT(3)
+/* enable gpu avbc process skip realloc case,default disable */
+#define ENABLE_DOS_AVBC_SKIP_REALLOC BIT(4)
+#endif
+
 /**
  * struct uvm_handle - video dmabuffer wrap vframe
  *

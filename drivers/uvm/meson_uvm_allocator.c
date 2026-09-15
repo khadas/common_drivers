@@ -1778,7 +1778,15 @@ static long mua_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			sync_size = align_size;
 		}
 #if IS_ENABLED(CONFIG_AMLOGIC_GPU_AVBC)
-		if (enable_dos_avbc && gpu_avbc_get_ops_ptr &&
+		bool need_sync = true;
+
+		if ((data.alloc_data.flags & BIT(UVM_SKIP_REALLOC)) &&
+		    !(enable_dos_avbc & ENABLE_DOS_AVBC_SKIP_REALLOC))
+			need_sync = false;
+		if ((data.alloc_data.flags & BIT(UVM_SECURE_ALLOC)) &&
+		    !(enable_dos_avbc & ENABLE_DOS_AVBC_SECURE))
+			need_sync = false;
+		if (enable_dos_avbc && gpu_avbc_get_ops_ptr && need_sync &&
 		    align_size > alloc_buf_size) {
 			sync_size = align_size;
 		}

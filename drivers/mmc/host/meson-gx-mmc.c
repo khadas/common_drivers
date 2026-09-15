@@ -1290,29 +1290,26 @@ tuning:
 		pr_info("%s: tuning failed, reduce freq and retuning\n",
 			mmc_hostname(mmc));
 		goto tuning;
-	} else if (MMC_HOST_VERSION(host) != MMC_HOST_V8) {
-		if (best_sz < clk_div && clk_div <= AML_FIXED_ADJ_MAX &&
-		    clk_div >= AML_FIXED_ADJ_MIN && !all_flag) {
-			adj_delay_find = _find_fixed_adj_valid_win(mmc, opcode, fixed_adj_map,
-								   clk_div);
-		} else if (best_sz == clk_div) {
-			all_flag = true;
-			dly = readl(host->regs + SD_EMMC_DELAY1);
-			d1_dly = (dly >> 0x6) & 0x3F;
-			pr_debug("%s() d1_dly %d, window start %d, size %d\n",
-				 __func__, d1_dly, best_s, best_sz);
-			if (++d1_dly > 0x3F) {
-				pr_err("%s: tuning failed\n", mmc_hostname(mmc));
-				return -1;
-			}
-			dly &= ~(0x3F << 6);
-			dly |= d1_dly << 6;
-			writel(dly, host->regs + SD_EMMC_DELAY1);
-			goto tuning;
-		} else {
-			pr_debug("%s: best_s = %d, best_sz = %d\n", mmc_hostname(mmc), best_s,
-				 best_sz);
+	} else if (MMC_HOST_VERSION(host) != MMC_HOST_V8 && best_sz < clk_div &&
+		   clk_div <= AML_FIXED_ADJ_MAX && clk_div >= AML_FIXED_ADJ_MIN && !all_flag) {
+		adj_delay_find = _find_fixed_adj_valid_win(mmc, opcode, fixed_adj_map, clk_div);
+	} else if (best_sz == clk_div) {
+		all_flag = true;
+		dly = readl(host->regs + SD_EMMC_DELAY1);
+		d1_dly = (dly >> 0x6) & 0x3F;
+		pr_debug("%s() d1_dly %d, window start %d, size %d\n",
+			 __func__, d1_dly, best_s, best_sz);
+		if (++d1_dly > 0x3F) {
+			pr_err("%s: tuning failed\n", mmc_hostname(mmc));
+			return -1;
 		}
+		dly &= ~(0x3F << 6);
+		dly |= d1_dly << 6;
+		writel(dly, host->regs + SD_EMMC_DELAY1);
+		goto tuning;
+	} else {
+		pr_debug("%s: best_s = %d, best_sz = %d\n", mmc_hostname(mmc), best_s,
+				best_sz);
 	}
 
 	if (adj_delay_find == 0xff) {

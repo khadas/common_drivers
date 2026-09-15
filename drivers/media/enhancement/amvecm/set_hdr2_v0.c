@@ -4475,13 +4475,21 @@ void get_hist(enum vd_path_e vd_path, enum hdr_hist_sel hist_sel,
 			if (chip_type_id == chip_t6x) {
 				hist_width = READ_VPP_REG_BITS(VPU_HDR2_SIZE_IN, 0, 13);
 				hist_height = READ_VPP_REG_BITS(VPU_HDR2_SIZE_IN, 16, 13);
+			} else if (chip_type_id == chip_t6w) {
+				hist_width = READ_VPP_REG_BITS(VPU_HDR2_SIZE_IN_T6W, 0, 13);
+				hist_height = READ_VPP_REG_BITS(VPU_HDR2_SIZE_IN_T6W, 16, 13);
 			} else {
 				hist_width = READ_VPP_REG_BITS(VPP_PREBLEND_H_SIZE, 0, 13);
 				hist_height = READ_VPP_REG_BITS(VPP_PREBLEND_H_SIZE, 16, 13);
 			}
 		} else {
-			hist_width = READ_VPP_REG_BITS(VPU_HDR2_SIZE_IN, 0, 13);
-			hist_height = READ_VPP_REG_BITS(VPU_HDR2_SIZE_IN, 16, 13);
+			if (chip_type_id == chip_t6w) {
+				hist_width = READ_VPP_REG_BITS(VPU_HDR2_SIZE_IN_T6W, 0, 13);
+				hist_height = READ_VPP_REG_BITS(VPU_HDR2_SIZE_IN_T6W, 16, 13);
+			} else {
+				hist_width = READ_VPP_REG_BITS(VPU_HDR2_SIZE_IN, 0, 13);
+				hist_height = READ_VPP_REG_BITS(VPU_HDR2_SIZE_IN, 16, 13);
+			}
 		}
 	} else if (module_sel == VD2_HDR) {
 		if (chip_type_id >= chip_t6w) {

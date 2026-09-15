@@ -783,6 +783,9 @@ extern struct am_regs_s r_lut_hdr_sdr_level3;
 #define VIU_OSD5_MATRIX_PRE_OFFSET2           0x3d3c
 #define VIU_OSD5_MATRIX_EN_CTRL               0x3d3d
 
+/*t6W hdr*/
+#define VPU_HDR2_SIZE_IN_T6W                       0x4514
+
 /*t6x hdr*/
 #define VPU_HDR2_SIZE_IN                           0x4515
 #define VPU_HDR2_FRM2_SIZE                         0x4518

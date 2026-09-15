@@ -2515,7 +2515,7 @@ void out_put_vf(struct dpss_ch_s *pch, unsigned int idx, bool output_last, bool 
 	unsigned int vf_idx, vfm_h;
 	struct dpss_blk_s *blk;
 	struct PRM_DPSS_DPE *prm_dpe = &pch->c.prm_dpe;
-	static struct vframe_s *last_out_vf;
+	static u32 last_bl;
 
 	if (output_last) {
 		dbg_h1("%s:output_last: in=%d, out=%d\n", __func__, pch->c.in_cnt, pch->c.out_cnt);
@@ -3062,15 +3062,12 @@ void out_put_vf(struct dpss_ch_s *pch, unsigned int idx, bool output_last, bool 
 		pch->c.vfm_last = vfm_tmp;
 	}
 	if (is_repeat_vf) {/*copy backlight to out vf after dv process for repeat vf*/
-		vfm->src_fmt.backlight =
-		last_out_vf ? last_out_vf->src_fmt.backlight : 255;
-		dbg_i2("cp backlight from last input %px(index %d) to %px(index %d):%d\n",
-			last_out_vf,
-			last_out_vf ? last_out_vf->frame_index : 0,
+		vfm->src_fmt.backlight = last_bl;
+		dbg_i2("cp backlight from last input to %px(index %d):%d\n",
 			vfm,
 			vfm->frame_index,
-			last_out_vf ? last_out_vf->src_fmt.backlight : 255);
-	} else {/*copy backlight to out vf after dv process*/
+			last_bl);
+	} else {/*copy backlight from in vf to out vf after dv process*/
 		vfm->src_fmt.backlight =
 		vfm_in ? vfm_in->src_fmt.backlight : 255;
 		dbg_i2("cp backlight from cur input %px(index %d) to %px(index %d):%d\n",
@@ -3079,8 +3076,10 @@ void out_put_vf(struct dpss_ch_s *pch, unsigned int idx, bool output_last, bool 
 			vfm,
 			vfm->frame_index,
 			vfm_in ? vfm_in->src_fmt.backlight : 255);
+
+		last_bl = vfm->src_fmt.backlight;
 	}
-	last_out_vf = vfm;
+
 	dpss_dis_vfm(pch, vfm);
 }
 

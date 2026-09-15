@@ -335,7 +335,7 @@ void dpss_dd_dae_update(struct vframe_s *vfm)
 	u32 ori_w;
 	u32 ori_h;
 
-	dbg_h2("dpss dd dae update(%px)\n", vfm);
+	dbg_h2("dpss dd dae update(%px, index %d)\n", vfm, vfm ? vfm->frame_index : 0);
 	if (is_amdv_dpss_path() && is_amdv_enable() && vfm && is_amdv_frame(vfm)) {
 		ret = amdv_wait_metadata(vfm, 0);/*check wait on and update_top1_onoff*/
 		//if (ret == 4)
@@ -376,7 +376,7 @@ void dpss_dd_dpe_update(struct vframe_s *vfm)
 	u32 ori_w;
 	u32 ori_h;
 
-	dbg_h2("dpss dd dpe update(%px)\n", vfm);
+	dbg_h2("dpss dd dpe update(%px, index %d)\n", vfm, vfm ? vfm->frame_index : 0);
 	if (is_amdv_dpss_path() && is_amdv_enable() && vfm &&
 		is_amdv_frame(vfm)) {
 		ori_w = (vfm->type & VIDTYPE_COMPRESS) ?

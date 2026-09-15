@@ -16,6 +16,7 @@ static int __init rtc_main_init(void)
 	call_sub_init(aml_rtc_dev_init);
 	call_sub_init(meson_pmic6b_rtc_init);
 	call_sub_init(hym8563_init);
+	call_sub_init(amlogic_pcf85063_init);
 	pr_debug("### %s() end\n", __func__);
 	return 0;
 }
@@ -27,6 +28,7 @@ static void __exit rtc_main_exit(void)
 	rtc_exit();
 	meson_pmic6b_rtc_exit();
 	hym8563_exit();
+	amlogic_pcf85063_exit();
 }
 
 module_init(rtc_main_init);

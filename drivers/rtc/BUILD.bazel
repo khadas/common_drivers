@@ -39,6 +39,11 @@ ddk_module(
                     "hym8563/rtc-hym8563.c",
             ],
         },
+        "CONFIG_AMLOGIC_RTC_DRV_PCF85063": {
+            True: [
+                    "pcf85063/rtc_pcf85063.c",
+            ],
+        },
     },
     hdrs = [
     ],

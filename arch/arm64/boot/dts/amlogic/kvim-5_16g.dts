@@ -1062,8 +1062,8 @@
 		fan,trig_temp_level2 = <100>;
 	};
 
-	khadas-rtc@51 {
-		compatible = "haoyu,hym8563";
+	pcf85063tp_rtc: pcf85063tp-rtc@51 {
+		compatible = "nxp,pcf85063tp";
 		reg = <0x51>;
 	};
 

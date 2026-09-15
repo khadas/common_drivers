@@ -75,4 +75,18 @@ static inline void hym8563_exit(void)
 {
 }
 #endif
+
+#if IS_ENABLED(CONFIG_AMLOGIC_RTC_DRV_PCF85063)
+int __init amlogic_pcf85063_init(void);
+void __exit amlogic_pcf85063_exit(void);
+#else
+static inline int amlogic_pcf85063_init(void)
+{
+	return 0;
+}
+
+static inline void amlogic_pcf85063_exit(void)
+{
+}
+#endif
 #endif /*_RTC_MAIN_H__*/

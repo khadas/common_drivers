@@ -14,3 +14,4 @@ $(MODULE_NAME)-$(CONFIG_AMLOGIC_MESON_RTC) += rtc-amlogic-a4.o
 
 include $(srctree)/$(COMMON_DRIVERS_DIR)/drivers/rtc/meson_pmic6b/Makefile
 include $(srctree)/$(COMMON_DRIVERS_DIR)/drivers/rtc/hym8563/Makefile
+include $(srctree)/$(COMMON_DRIVERS_DIR)/drivers/rtc/pcf85063/Makefile

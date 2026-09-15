@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+
+$(MODULE_NAME)-$(CONFIG_AMLOGIC_RTC_DRV_PCF85063) += pcf85063/rtc_pcf85063.o

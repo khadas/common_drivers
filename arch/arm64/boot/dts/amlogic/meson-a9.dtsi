@@ -2594,6 +2594,9 @@
 		reg-names = "anactrl_typec_dp_reg", "dpphy_ctrl_reg", "dpphy_reset";
 		dptx-aux-gpios = <&gpiocc 0 GPIO_ACTIVE_HIGH
 				  &gpiocc 1 GPIO_ACTIVE_HIGH>;
+		/* USB and DP share these clocks */
+		clocks = <&clkc CLKID_SYS_USB3DRD_A>, <&clkc CLKID_SYS_PERIPH>, <&xtal>;
+		clock-names = "dptx_usb_general", "dptx_apb_bus", "dptx_xtal";
 		status = "okay";
 	};
 

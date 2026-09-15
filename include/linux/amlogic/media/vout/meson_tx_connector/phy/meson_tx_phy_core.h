@@ -17,6 +17,7 @@
 #include <linux/usb/typec_dp.h>
 #include <linux/usb/typec_mux.h>
 #include <linux/gpio/consumer.h>
+#include <linux/clk.h>
 
 enum meson_tx_phy_mode {
 	PHY_DP,
@@ -85,6 +86,10 @@ struct meson_tx_phy {
 	struct regmap *regmap_dpphy_reset;
 	void __iomem *base_dpphy_reset;
 	struct gpio_desc *aux_gpio[2];
+	/* USB and DP share these clocks */
+	struct clk_bulk_data *clks;
+	int clk_num;
+	bool clk_enable;
 };
 
 struct meson_tx_phy_data {

@@ -1807,6 +1807,10 @@ s32 primary_render_frame(struct video_layer_s *layer,
 #endif
 
 	vpp_index = layer->vpp_index;
+#ifndef CONFIG_AMLOGIC_ZAPPER_CUT
+	//for t6w dpss_axipath_update shared with vpu, update every vsync
+	dpss_axipath_update(layer);
+#endif
 #ifdef CONFIG_AMLOGIC_MEDIA_FRC
 	if (cur_dev->vsync_2to1_enable && vsync_count_start) {
 		/* not prevsync not handle */

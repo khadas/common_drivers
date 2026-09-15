@@ -2108,6 +2108,22 @@ void update_hdr_axi_path_mode(u32 mode)
 }
 
 static u32 pre_dd_path_mode = 0xff;
+void dpss_axipath_update(struct video_layer_s *layer)
+{
+	u8 vpp_index = layer->vpp_index;
+	rdma_wr_bits_op rdma_wr_bits = cur_dev->rdma_func[vpp_index].rdma_wr_bits;
+
+	/*dd path and vpu path share reg.only for t6w, not t6x*/
+	if (is_meson_t6w_cpu()) {
+		if (pre_dd_path_mode != dd_path_mode) {
+			if (layer->global_debug & DEBUG_FLAG_BASIC_INFO)
+				pr_info("%s:axipath bit8-9 %d->%d\n",
+					__func__, pre_dd_path_mode, dd_path_mode);
+			rdma_wr_bits(VPU_AXIRD_PATH_CTRL, dd_path_mode & 0x3, 8, 2);
+			pre_dd_path_mode = dd_path_mode;
+		}
+	}
+}
 
 static void vd1_path_select_t6w(struct video_layer_s *layer,
 			    bool vd1_link,
@@ -2139,18 +2155,6 @@ static void vd1_path_select_t6w(struct video_layer_s *layer,
 			pr_info("%s:axipath bit0-3 %d\n",  __func__, value);
 		rdma_wr_bits(VPU_AXIRD_PATH_CTRL, value, 0, 3);
 	}
-	last_value = value;
-
-	/*dd path and vpu path share reg.only for t6w, not t6x*/
-	if (is_meson_t6w_cpu()) {
-		if (pre_dd_path_mode != dd_path_mode) {
-			if (layer->global_debug & DEBUG_FLAG_BASIC_INFO)
-				pr_info("%s:axipath bit8-9 %d\n",  __func__, dd_path_mode);
-			rdma_wr_bits(VPU_AXIRD_PATH_CTRL, dd_path_mode & 0x3, 8, 2);
-			pre_dd_path_mode = dd_path_mode;
-		}
-	}
-
 	last_value = value;
 
 	//bit29, 30 reg_soft_rst for frc phase0

@@ -1409,6 +1409,7 @@ bool is_frc_link_source(struct vframe_s *vf);
 #ifdef TV_REVERSE
 int screen_orientation(void);
 #endif
+void dpss_axipath_update(struct video_layer_s *layer);
 
 void safa_postsc_coef_lut_config(void);
 

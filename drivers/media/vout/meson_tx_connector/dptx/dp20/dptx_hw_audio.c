@@ -248,6 +248,9 @@ static void dptx_audio_setup(struct dptx_hw_common *hw_comm)
 	/* default enable audio, and mask for Valid bit */
 	dptx20_reg_write(hw_comm, CORE_LEVEL,
 			dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_AUDIO_ENABLE), 0x7f1);
+	/* bit2=1, audio data 32bit select MSB 24bit */
+	dptx20_set_reg_bits(hw_comm, CORE_LEVEL,
+			dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INPUT_SELECT), 0x1, 2, 1);
 }
 
 /*

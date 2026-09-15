@@ -14,6 +14,7 @@
 #include <linux/uaccess.h>
 #include <linux/delay.h>
 #include <linux/usb/typec.h>
+#include <linux/clk.h>
 #include <linux/amlogic/typec_mux_meson.h>
 #include <linux/amlogic/media/vout/meson_tx_connector/phy/meson_tx_phy_core.h>
 #include <linux/amlogic/efuse.h>
@@ -1230,6 +1231,16 @@ static int usb_to_dptx_notifier(struct notifier_block *nb,
 	return NOTIFY_OK;
 }
 
+static void meson_tx_dp_phy_clk_disable_action(void *data)
+{
+	struct meson_tx_phy *tx_phy = data;
+
+	if (tx_phy->clk_enable) {
+		clk_bulk_disable_unprepare(tx_phy->clk_num, tx_phy->clks);
+		tx_phy->clk_enable = false;
+	}
+}
+
 static int meson_tx_dp_phy_probe(struct platform_device *pdev)
 {
 	struct meson_tx_phy *tx_phy;
@@ -1238,7 +1249,7 @@ static int meson_tx_dp_phy_probe(struct platform_device *pdev)
 	int i;
 	struct gpio_desc *desc;
 
-	tx_phy = kzalloc(sizeof(*tx_phy), GFP_KERNEL);
+	tx_phy = devm_kzalloc(&pdev->dev, sizeof(*tx_phy), GFP_KERNEL);
 	if (!tx_phy)
 		return -ENOMEM;
 
@@ -1252,7 +1263,7 @@ static int meson_tx_dp_phy_probe(struct platform_device *pdev)
 		if (data) {
 			pr_info("use legacy platform_data\n");
 		} else {
-			pr_err("[dptx] phy No config found in DT or platform_data\n");
+			pr_err("no config found in DT or platform_data\n");
 			return -EINVAL;
 		}
 	}
@@ -1262,6 +1273,7 @@ static int meson_tx_dp_phy_probe(struct platform_device *pdev)
 		desc = devm_gpiod_get_index(&pdev->dev, "dptx-aux", i, GPIOD_IN);
 		if (IS_ERR_OR_NULL(desc))
 			return -EINVAL;
+
 		tx_phy->aux_gpio[i] = desc;
 		gpiod_direction_input(desc);
 	}
@@ -1271,6 +1283,26 @@ static int meson_tx_dp_phy_probe(struct platform_device *pdev)
 		pr_err("no register address in board dtb\n");
 		return ret;
 	}
+
+	ret = devm_clk_bulk_get_all(&pdev->dev, &tx_phy->clks);
+	if (ret <= 0) {
+		pr_err("failed to get dp phy bus clocks\n");
+		return ret ? ret : -EINVAL;
+	}
+	tx_phy->clk_num = ret;
+
+	ret = clk_bulk_prepare_enable(tx_phy->clk_num, tx_phy->clks);
+	if (ret) {
+		pr_err("failed to enable dp phy bus clocks\n");
+		return ret;
+	}
+	tx_phy->clk_enable = true;
+
+	ret = devm_add_action_or_reset(&pdev->dev,
+			meson_tx_dp_phy_clk_disable_action, tx_phy);
+	if (ret)
+		return ret;
+
 	tx_phy->pdev = pdev;
 	tx_phy->ops = data->ops;
 	dev_set_drvdata(&pdev->dev, tx_phy);
@@ -1287,7 +1319,6 @@ static void meson_tx_phy_remove(struct platform_device *pdev)
 
 	pr_info("remove %s\n", dev_name(device));
 	typec_mux_meson_unregister_notify(&tx_phy->usbpd_to_dp_nb);
-	kfree(tx_phy);
 }
 
 static const struct meson_tx_phy_data normal_phy_data = {
@@ -1302,9 +1333,23 @@ static const struct of_device_id meson_tx_phy_of_match[] = {
 	{},
 };
 
+static void meson_tx_dp_phy_shutdown(struct platform_device *pdev)
+{
+	struct meson_tx_phy *tx_phy = dev_get_drvdata(&pdev->dev);
+
+	if (!tx_phy)
+		return;
+
+	typec_mux_meson_unregister_notify(&tx_phy->usbpd_to_dp_nb);
+	/* finally disable the clock; otherwise the dp register will become inaccessible */
+	meson_tx_dp_phy_clk_disable_action(tx_phy);
+	pr_info("dptx phy shutdown done\n");
+}
+
 static struct platform_driver meson_tx_phy_driver = {
 	.probe   = meson_tx_dp_phy_probe,
 	.remove  = meson_tx_phy_remove,
+	.shutdown = meson_tx_dp_phy_shutdown,
 	.driver  = {
 		.name = DEVICE_NAME,
 		.owner  = THIS_MODULE,

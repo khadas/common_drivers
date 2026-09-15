@@ -181,10 +181,10 @@ enum vd_module_type_e {
 };
 
 struct apo_value_s {
-	u8 content_type;
-	u8 white_point;
-	u8 L11_byte2;
-	u8 L11_byte3;
+	s16 content_type;
+	s16 white_point;
+	s16 L11_byte2;
+	s16 L11_byte3;
 };
 
 struct dpss_info_s {

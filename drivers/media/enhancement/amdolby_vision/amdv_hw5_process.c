@@ -3088,6 +3088,8 @@ int amdv_hw5_control_path(struct vframe_s *vf, struct vd_proc_info_t *vd_proc_in
 	struct timeval start;
 	struct timeval end;
 	struct video_inst_s *v_inst_info = &top2_v_info;
+	static int last_l11_avail;
+	int l11_avail = 0;
 
 	if (!is_amdv_enable() || !module_installed || !tv_hw5_setting)
 		return -1;
@@ -3174,23 +3176,32 @@ int amdv_hw5_control_path(struct vframe_s *vf, struct vd_proc_info_t *vd_proc_in
 		return -1;
 	}
 
-	if (apo_value.content_type != tv_hw5_setting->input_info->content_type ||
-		apo_value.white_point != tv_hw5_setting->input_info->white_point) {
-		apo_value.content_type = tv_hw5_setting->input_info->content_type;
-		apo_value.white_point = tv_hw5_setting->input_info->white_point;
-		apo_value.L11_byte2 = tv_hw5_setting->input_info->L11_byte2;
-		apo_value.L11_byte3 = tv_hw5_setting->input_info->L11_byte3;
+	l11_avail = tv_hw5_setting->input_info->debug_buf[2];
+	if (l11_avail) {
+		if (apo_value.content_type != tv_hw5_setting->input_info->content_type ||
+			apo_value.white_point != tv_hw5_setting->input_info->white_point) {
+			apo_value.content_type = tv_hw5_setting->input_info->content_type;
+			apo_value.white_point = tv_hw5_setting->input_info->white_point;
+			apo_value.L11_byte2 = tv_hw5_setting->input_info->L11_byte2;
+			apo_value.L11_byte3 = tv_hw5_setting->input_info->L11_byte3;
+			set_amdv_apo_enable(true);
+		}
+	} else if (last_l11_avail != l11_avail) {
+		reset_apo_param();
 		set_amdv_apo_enable(true);
 	}
+	last_l11_avail = l11_avail;
+
 	if (vf)
 		vf->src_fmt.backlight = tv_hw5_setting->backlight;
 
 	if (debug_dolby & 0x200)
-		pr_dv_dbg("content type=%d %d %d %d\n",
-			tv_hw5_setting->input_info->content_type,
-			tv_hw5_setting->input_info->white_point,
-			tv_hw5_setting->input_info->L11_byte2,
-			tv_hw5_setting->input_info->L11_byte3);
+		pr_dv_dbg("content type = %d, white_point = %d, L11_byte2 = %d, L11_byte3 = %d, l11 avail %d\n",
+			apo_value.content_type,
+			apo_value.white_point,
+			apo_value.L11_byte2,
+			apo_value.L11_byte3,
+			l11_avail);
 
 	if (debug_dolby & 0x400) {
 		do_gettimeofday(&end);

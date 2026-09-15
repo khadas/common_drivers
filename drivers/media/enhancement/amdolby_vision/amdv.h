@@ -734,7 +734,8 @@ struct tv_input_info_s {
 	u8 L11_byte3;
 	int enable_debug;
 	int enable_hlg_src_max_set;
-	s32 debug_buf[494];   /*debug_buf[0] = front_lux, debug_buf[1] = rear_lum*/
+	/* debug_buf[0] = front_lux, debug_buf[1] = rear_lum  debug_buf[2] = l11 avail */
+	s32 debug_buf[494];
 };
 
 /* top1 output L1/L4*/
@@ -1541,4 +1542,5 @@ void amdv_alloc_mem(void);
 void amdv_free_mem(void);
 bool amdv_check_mem(void);
 void amdv_disable_backlight(void);
+void reset_apo_param(void);
 #endif

@@ -637,7 +637,7 @@ static bool local_allm;
 static int dv_dual_layer;
 #define MAX_PARAM   8
 
-struct apo_value_s apo_value;
+struct apo_value_s apo_value = {-1, -1, -1, -1};
 static bool amdv_apo_flag;
 static bool force_toggle_once;
 static bool force_toggle_each_vsync;
@@ -2879,6 +2879,9 @@ void reset_dv_param(void)
 		memset(dv5_md_hist.hist_vaddr[0], 0, dv5_md_hist.hist_size);
 		memset(dv5_md_hist.hist_vaddr[1], 0, dv5_md_hist.hist_size);
 
+		reset_apo_param();
+		set_amdv_apo_enable(true);
+
 		if (tv_hw5_setting) {
 			tv_hw5_setting->top2.video_width = 0xffff;
 			tv_hw5_setting->top2.video_height = 0xffff;
@@ -2909,6 +2912,8 @@ void reset_dv_param(void)
 		amdv_core1_on = false;
 		amdv_core1_on_cnt = 0;
 		amdv_core2_on_cnt[0] = 0;
+		reset_apo_param();
+		set_amdv_apo_enable(true);
 	}
 }
 
@@ -8921,6 +8926,8 @@ int amdv_parse_metadata_v1(struct vframe_s *vf,
 	char *dvel_provider = NULL;
 	struct ambient_cfg_s *p_ambient = NULL;
 	enum cp_signal_range_enum yuv_range = SIGNAL_RANGE_SMPTE;
+	static int last_l11_avail;
+	int l11_avail = 0;
 
 	memset(&req, 0, (sizeof(struct provider_aux_req_s)));
 	memset(&el_req, 0, (sizeof(struct provider_aux_req_s)));
@@ -9947,21 +9954,29 @@ int amdv_parse_metadata_v1(struct vframe_s *vf,
 				p_ambient,
 				tv_input_info);
 
-			if (apo_value.content_type != tv_input_info->content_type ||
-				apo_value.white_point != tv_input_info->white_point) {
-				apo_value.content_type = tv_input_info->content_type;
-				apo_value.white_point = tv_input_info->white_point;
-				apo_value.L11_byte2 = tv_input_info->L11_byte2;
-				apo_value.L11_byte3 = tv_input_info->L11_byte3;
+			l11_avail = tv_input_info->debug_buf[2];
+			if (l11_avail) {
+				if (apo_value.content_type != tv_input_info->content_type ||
+					apo_value.white_point != tv_input_info->white_point) {
+					apo_value.content_type = tv_input_info->content_type;
+					apo_value.white_point = tv_input_info->white_point;
+					apo_value.L11_byte2 = tv_input_info->L11_byte2;
+					apo_value.L11_byte3 = tv_input_info->L11_byte3;
+					set_amdv_apo_enable(true);
+				}
+			} else if (last_l11_avail != l11_avail) {
+				reset_apo_param();
 				set_amdv_apo_enable(true);
 			}
+			last_l11_avail = l11_avail;
 
 			if (debug_dolby & 0x200)
-				pr_dv_dbg("checkout dv content type = %d, white_point = %d, L11_byte2 = %d, L11_byte3 = %d\n",
-						tv_input_info->content_type,
-						tv_input_info->white_point,
-						tv_input_info->L11_byte2,
-						tv_input_info->L11_byte3);
+				pr_dv_dbg("content type = %d, white_point = %d, L11_byte2 = %d, L11_byte3 = %d, l11 avail %d\n",
+						apo_value.content_type,
+						apo_value.white_point,
+						apo_value.L11_byte2,
+						apo_value.L11_byte3,
+						l11_avail);
 
 			if (debug_dolby & 0x400) {
 				do_gettimeofday(&end);
@@ -15572,6 +15587,14 @@ void set_amdv_apo_enable(bool enable)
 	amdv_apo_flag = enable;
 }
 EXPORT_SYMBOL(set_amdv_apo_enable);
+
+void reset_apo_param(void)
+{
+	apo_value.content_type = -1;
+	apo_value.white_point = -1;
+	apo_value.L11_byte2 = -1;
+	apo_value.L11_byte3 = -1;
+}
 
 /* bit 0 for HDR10: 1=by dv, 0-by vpp */
 /* bit 1 for HLG: 1=by dv, 0-by vpp */

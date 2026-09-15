@@ -1830,6 +1830,13 @@
 	};
 };
 
+&tdm_d6_pins {
+	mux {
+		groups = "tdm_d6";
+		function = "tdminb_lane0";
+	};
+};
+
 &tdmb {
 	clocks = <&clkaudio CLKID_AUDIO_MCLK_B
 				&clkc CLKID_HIFI_PLL

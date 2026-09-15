@@ -1944,7 +1944,8 @@ int calc_gmut_shift(struct hdr_proc_mtx_param_s *hdr_mtx_param)
 		gmut_shift = 8;
 		if (hdr_mtx_param->gmt_bit_mode)
 			gmut_shift |= 1 << 4;
-	} else if (hdr_mtx_param->p_sel & SDR_GMT_CONVERT) {
+	} else if ((hdr_mtx_param->p_sel & SDR_GMT_CONVERT) ||
+		(hdr_mtx_param->p_sel & SDR_HDR)) {
 		if (hdr_mtx_param->gmt_bit_mode) {
 			gmut_shift = 11;
 			gmut_shift |= 1 << 4;
@@ -1955,6 +1956,7 @@ int calc_gmut_shift(struct hdr_proc_mtx_param_s *hdr_mtx_param)
 		/* 2048 as 1.0 for gamut coeff */
 		gmut_shift = 11;
 	}
+
 	return gmut_shift;
 }
 

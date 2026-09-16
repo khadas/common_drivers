@@ -1,4 +1,4 @@
-From 1af06f53832690833a3b9a8d8f25e8d3dffceff3 Mon Sep 17 00:00:00 2001
+From 6e730529a9f495bc67985fff5bfaa267aca175dc Mon Sep 17 00:00:00 2001
 From: Jianxiong Pan <jianxiong.pan@amlogic.com>
 Date: Thu, 7 May 2026 17:23:22 +0800
 Subject: [PATCH] cma: remove the limitation of cma pool crossing zones [1/1]
@@ -17,34 +17,30 @@ local.
 Change-Id: I808800640dcd2e846c44716b07ea29d4bd9e4067
 Signed-off-by: Jianxiong Pan <jianxiong.pan@amlogic.com>
 ---
- arch/arm/mm/dma-mapping.c | 16 ++++++++++++++++
+ arch/arm/mm/dma-mapping.c | 12 ++++++++++++
  mm/cma.c                  | 30 ++++++++++++++++++++++++++++++
- 2 files changed, 46 insertions(+)
+ 2 files changed, 42 insertions(+)
 
 diff --git a/arch/arm/mm/dma-mapping.c b/arch/arm/mm/dma-mapping.c
-index 723f1e0ac5bb..e53924183594 100644
+index 723f1e0ac5bb..348ba3c74381 100644
 --- a/arch/arm/mm/dma-mapping.c
 +++ b/arch/arm/mm/dma-mapping.c
-@@ -669,6 +669,22 @@ static void dma_cache_maint_page(struct page *page, unsigned long offset,
+@@ -669,6 +669,18 @@ static void dma_cache_maint_page(struct page *page, unsigned long offset,
  				}
  			}
  		} else {
-+		#ifdef CONFIG_AMLOGIC_CROSS_ZONE
++#ifdef CONFIG_AMLOGIC_CROSS_ZONE
 +			/*
-+			 * if the len crosses the lowmem/highmem zones
++			 * if the len cross the lowmem/highmem zones
 +			 * system will crash when do flush cache.
 +			 */
-+			unsigned long tmp_pfn = pfn + (offset + len) / PAGE_SIZE;
-+			unsigned long tmp_offset = (offset + len) % PAGE_SIZE;
-+			struct page *tmp_page;
++			if (len + offset > PAGE_SIZE) {
++				unsigned long last_pfn = pfn + (offset + len - 1) / PAGE_SIZE;
 +
-+			if (tmp_offset)
-+				tmp_pfn++;
-+			tmp_page = pfn_to_page(tmp_pfn);
-+
-+			if (PageHighMem(tmp_page))
-+				len = PAGE_SIZE - offset;
-+		#endif
++				if (pfn_valid(last_pfn) && PageHighMem(pfn_to_page(last_pfn)))
++					len = PAGE_SIZE - offset;
++			}
++#endif
  			vaddr = page_address(page) + offset;
  			op(vaddr, len, dir);
  		}

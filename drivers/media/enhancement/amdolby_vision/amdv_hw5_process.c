@@ -1443,7 +1443,7 @@ int amdv_parse_metadata_hw5_top1(struct vframe_s *vf)
 				}
 			}
 		}
-		dv_unique_drm = is_dv_unique_drm(vf);
+		dv_unique_drm = req.is_dv_unique_drm && is_dv_unique_drm(vf);
 
 		/* w/t vsif and no dv_vsem */
 		if (vf->vsif.size && !dv_vsem) {
@@ -2182,7 +2182,7 @@ int amdv_parse_metadata_hw5(struct vframe_s *vf,
 				}
 			}
 		}
-		dv_unique_drm = is_dv_unique_drm(vf);
+		dv_unique_drm = req.is_dv_unique_drm && is_dv_unique_drm(vf);
 
 		/* w/t vsif and no dv_vsem */
 		if (vf->vsif.size && !dv_vsem) {

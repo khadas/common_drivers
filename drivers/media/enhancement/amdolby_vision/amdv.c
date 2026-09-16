@@ -6073,7 +6073,7 @@ int is_amdv_frame(struct vframe_s *vf)
 						req.aux_size,
 						req.low_latency,
 						req.is_dv_unique_drm);
-			if (is_dv_unique_drm(vf))
+			if (req.is_dv_unique_drm && is_dv_unique_drm(vf))
 				return 3;
 			if ((req.aux_buf && req.aux_size) ||
 				(dolby_vision_flags & FLAG_FORCE_DV_LL))
@@ -6089,7 +6089,7 @@ int is_amdv_frame(struct vframe_s *vf)
 						vf->src_fmt.md_size,
 						vf->src_fmt.low_latency,
 						vf->src_fmt.is_dv_unique_drm);
-			if (is_dv_unique_drm(vf))
+			if (req.is_dv_unique_drm && is_dv_unique_drm(vf))
 				return 3;
 			if ((vf->src_fmt.md_buf && vf->src_fmt.md_size) ||
 				(dolby_vision_flags & FLAG_FORCE_DV_LL))
@@ -9078,7 +9078,7 @@ int amdv_parse_metadata_v1(struct vframe_s *vf,
 				}
 			}
 		}
-		dv_unique_drm = is_dv_unique_drm(vf);
+		dv_unique_drm = req.is_dv_unique_drm && is_dv_unique_drm(vf);
 		/* w/t vsif and no dv_vsem */
 		if (vf->vsif.size && !dv_vsem) {
 			memset(vsem_if_buf, 0, VSEM_IF_BUF_SIZE);
@@ -11324,7 +11324,7 @@ int amdv_parse_metadata_v2_stb(struct vframe_s *vf,
 				}
 			}
 		}
-		dv_unique_drm = is_dv_unique_drm(vf);
+		dv_unique_drm = req.is_dv_unique_drm && is_dv_unique_drm(vf);
 		dv_inst[dv_id].dv_unique_drm = dv_unique_drm;
 		/* w/t vsif and no dv_vsem */
 		if (vf->vsif.size && !dv_vsem) {
@@ -12315,7 +12315,8 @@ int amdv_control_path(struct vframe_s *vf, struct vframe_s *vf_2,
 		is_aml_stb_hdmimode() && dv_inst_valid(hdmi_inst_id) &&
 		hdmi_path_id <= NUM_IPCORE1) {
 		/*new_m_dovi_setting.set_priority = V_PRIORITY;*/
-		flag = p_funcs_stb->multi_control_path(&new_m_dovi_setting);
+		if (p_funcs_stb->multi_control_path)
+			flag = p_funcs_stb->multi_control_path(&new_m_dovi_setting);
 		/* overwrite core3 meta by hdmi sink-led input */
 		if (0 && dst_format == FORMAT_DOVI &&
 		    new_m_dovi_setting.input[hdmi_path_id].src_format == FORMAT_DOVI &&
@@ -12390,7 +12391,7 @@ int amdv_control_path(struct vframe_s *vf, struct vframe_s *vf_2,
 		new_m_dovi_setting.input[0].src_format == FORMAT_DOVI) {
 		pr_dv_dbg("dv source but metadata checked as el, force as sdr source\n");
 		new_m_dovi_setting.input[0].src_format = FORMAT_SDR;
-		if (p_funcs_stb)
+		if (p_funcs_stb && p_funcs_stb->multi_control_path)
 			flag = p_funcs_stb->multi_control_path(&new_m_dovi_setting);
 	}
 
@@ -12611,11 +12612,12 @@ int amdv_wait_metadata_v1(struct vframe_s *vf)
 			    (is_aml_tm2_stbmode() || is_aml_t7_stbmode()) &&
 				hdmi_source_led_as_hdr10)
 				check_format = FORMAT_HDR10;
+			else if (vf && vf->source_type == VFRAME_SOURCE_TYPE_HDMI &&
+			    ret == 3)/*unique drm*/
+				check_format = FORMAT_DOVI_LL;
 			else
 				check_format = FORMAT_DOVI;
 			ret = 0;
-		} else if (is_dv_unique_drm(vf)) {
-			check_format = FORMAT_DOVI_LL;
 		} else if (is_primesl_frame(vf)) {
 			check_format = FORMAT_PRIMESL;
 		} else if (is_hdr10_frame(vf)) {
@@ -12790,11 +12792,12 @@ int amdv_wait_metadata_v2(struct vframe_s *vf, enum vd_path_e vd_path)
 			    (is_aml_tm2_stbmode() || is_aml_t7_stbmode()) &&
 			    hdmi_source_led_as_hdr10)
 				check_format = FORMAT_HDR10;
+			else if (vf && vf->source_type == VFRAME_SOURCE_TYPE_HDMI &&
+			    ret == 3)/*unique drm*/
+				check_format = FORMAT_DOVI_LL;
 			else
 				check_format = FORMAT_DOVI;
 			ret = 0;
-		} else if (is_dv_unique_drm(vf)) {
-			check_format = FORMAT_DOVI_LL;
 		} else if (is_primesl_frame(vf)) {
 			check_format = FORMAT_PRIMESL;
 		} else if (is_hdr10_frame(vf)) {

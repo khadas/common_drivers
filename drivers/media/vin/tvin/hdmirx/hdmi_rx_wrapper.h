@@ -98,7 +98,8 @@
 /* 2026.08.13 fix HPD timing error after EDID update */
 /* 2026.08.20 fix timer crash */
 /* 2026.09.14 fix no signal when switching channels */
-#define RX_WRAPPER_VER "ver.2026/09/14"
+/* 2026.09.17 add FRL timeout exit operation*/
+#define RX_WRAPPER_VER "ver.2026/09/17"
 
 struct freq_ref_s {
 	bool interlace;

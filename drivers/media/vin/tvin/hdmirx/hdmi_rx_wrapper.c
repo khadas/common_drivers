@@ -68,6 +68,10 @@ static int frl_check_max = 30;
 static int frl_double_check_max = 5;
 static int frl_pix_check_max = 2;
 static int frl_rate_wait_max = 8;
+/* timeout for clk-unstable in FSM_WAIT_CLK_STABLE(port2/port3).
+ * one count costs clk_unstable_max(50) * 10ms, so about 500ms per count
+ */
+static int clk_wait_timeout_max = 2;
 static int sig_frl_stable_max = 20;
 //int rgb_quant_range;
 //int yuv_quant_range;
@@ -3575,6 +3579,7 @@ void rx_get_global_variable(const char *buf)
 	pr_var(rpt_edid_selection, i++);
 	pr_var(rpt_only_mode, i++);
 	pr_var(frl_rate_wait_max, i++);
+	pr_var(clk_wait_timeout_max, i++);
 	pr_var(frl_rst_max, i++);
 	pr_var(frl_scrambler_en, i++);
 	pr_var(frl_sync_cnt, i++);
@@ -3991,6 +3996,9 @@ int rx_set_global_variable(const char *buf, int size)
 	if (set_pr_var(tmpbuf, var_to_str(frl_rate_wait_max),
 	    &frl_rate_wait_max, value))
 		return pr_var(frl_rate_wait_max, index);
+	if (set_pr_var(tmpbuf, var_to_str(clk_wait_timeout_max),
+	    &clk_wait_timeout_max, value))
+		return pr_var(clk_wait_timeout_max, index);
 	if (set_pr_var(tmpbuf, var_to_str(frl_rst_max),
 	    &frl_rst_max, value))
 		return pr_var(frl_rst_max, index);
@@ -6763,6 +6771,7 @@ void rx_port2_main_state_machine(void)
 			rx[port].var.clk_stable_cnt = 0;
 			rx[port].var.clk_unstable_cnt = 0;
 			rx[port].var.frl_rate_wait_cnt = 0;
+			rx[port].var.clk_wait_timeout_cnt = 0;
 			rx_pr("port%d clk stable=%d\n", port, rx[port].clk.cable_clk);
 			rx_irq_en(IRQ_EN_HDCP, port);
 		} else {
@@ -6781,10 +6790,18 @@ void rx_port2_main_state_machine(void)
 					rx[port].state = FSM_HPD_LOW;
 					rx_pr("port%d clk-unstable-frl reset\n", port);
 					rx[port].var.frl_rate_wait_cnt = 0;
-				} else {
+					rx[port].var.clk_wait_timeout_cnt = 0;
+				} else if (rx[port].var.clk_wait_timeout_cnt <
+					clk_wait_timeout_max) {
 					hdmirx_phy_init(port);
 					rx[port].clk.cable_clk = 0;
-					rx[port].var.frl_rate_wait_cnt++;
+					rx[port].var.clk_wait_timeout_cnt++;
+				} else {
+					rx[port].state = FSM_HPD_LOW;
+					rx_pr("port%d clk-unstable-timeout\n", port);
+					rx[port].var.frl_rate_wait_cnt = 0;
+					rx[port].var.clk_wait_timeout_cnt = 0;
+					break;
 				}
 			}
 		}
@@ -7504,6 +7521,7 @@ void rx_port3_main_state_machine(void)
 			rx[port].var.clk_stable_cnt = 0;
 			rx[port].var.clk_unstable_cnt = 0;
 			rx[port].var.frl_rate_wait_cnt = 0;
+			rx[port].var.clk_wait_timeout_cnt = 0;
 			rx_pr("port%d clk stable=%d\n", port, rx[port].clk.cable_clk);
 			rx_irq_en(IRQ_EN_HDCP, port);
 		} else {
@@ -7522,10 +7540,18 @@ void rx_port3_main_state_machine(void)
 					rx[port].state = FSM_HPD_LOW;
 					rx_pr("port%d clk-unstable-frl reset\n", port);
 					rx[port].var.frl_rate_wait_cnt = 0;
-				} else {
+					rx[port].var.clk_wait_timeout_cnt = 0;
+				} else if (rx[port].var.clk_wait_timeout_cnt <
+					clk_wait_timeout_max) {
 					hdmirx_phy_init(port);
 					rx[port].clk.cable_clk = 0;
-					rx[port].var.frl_rate_wait_cnt++;
+					rx[port].var.clk_wait_timeout_cnt++;
+				} else {
+					rx[port].state = FSM_HPD_LOW;
+					rx_pr("port%d clk-unstable-timeout\n", port);
+					rx[port].var.frl_rate_wait_cnt = 0;
+					rx[port].var.clk_wait_timeout_cnt = 0;
+					break;
 				}
 			}
 

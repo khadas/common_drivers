@@ -424,6 +424,7 @@ struct rx_var_param {
 	int frl_rst_cnt;
 	int valid_m_rst_cnt;
 	int frl_rate_wait_cnt;
+	int clk_wait_timeout_cnt;
 	int cec_dev_info;
 	bool term_flag;
 	int clk_chg_cnt;

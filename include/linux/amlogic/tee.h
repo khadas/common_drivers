@@ -54,6 +54,14 @@ struct tee_sectbl_info {
 	u32 sectbl_crc;
 };
 
+#ifdef CONFIG_PREEMPT_RT
+/*
+ * Query the physical addresses of the video firmware loaded in TEE.
+ * addr[0]: fw address, addr[1]: swap fw address (0 if not a swap fw).
+ */
+int tee_query_fw_addrs(u32 index, u32 vdec, u32 is_swap, unsigned long *addr);
+#endif
+
 bool tee_enabled(void);
 
 int is_secload_get(void);

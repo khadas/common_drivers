@@ -621,6 +621,26 @@ static CLASS_ATTR_RW(modules_log_level);
  * index: firmware index
  * vdec:  vdec type(0: compatible, 1: legency vdec, 2: HEVC vdec)
  */
+
+#ifdef CONFIG_PREEMPT_RT
+int tee_query_fw_addrs(u32 index, u32 vdec, u32 is_swap, unsigned long *addr)
+{
+	struct arm_smccc_res res;
+
+	if (!addr)
+		return -EINVAL;
+
+	arm_smccc_smc(TEE_SMC_LOAD_VIDEO_FW,
+		      index, vdec, is_swap, 0, 0, 0, 0, &res);
+
+	addr[0] = res.a1;
+	addr[1] = res.a2;
+
+	return res.a0;
+}
+EXPORT_SYMBOL(tee_query_fw_addrs);
+#endif
+
 static int tee_load_firmware(u32 index, u32 vdec, bool is_swap)
 {
 	struct arm_smccc_res res;

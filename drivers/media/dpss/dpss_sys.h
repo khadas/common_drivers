@@ -589,7 +589,6 @@ struct frc_state_s {
 	u8 force_mc_pre_idx;
 	u8 force_mc_cur_idx;
 	u8 vpp_display_frame;//is p
-	u8 mc_drop_idx;
 	u8 mc_switch_adj_idx;
 	bool dae0_light_chg_done;
 	u32 frc_only_rst;

@@ -51,8 +51,9 @@
 // dpss:20260728 do not call fw when UI off
 // dpss:20260820 add reverse interface
 // dpss:20260910 add game frc file
+// dpss:20260915 frc_files struct adjust
 
-#define DPSS_FRC_FW_VER			"20260915 frc_files struct adjust"
+#define DPSS_FRC_FW_VER			"20261008 mc release buf in vsync"
 #define DPSS_FRC_KERDRV_VER                  1000
 
 //#define DPSS_FRC_DEVNO		1

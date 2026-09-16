@@ -1776,6 +1776,7 @@ module_param_named(dpss_dbg_irq_ko, dpss_dbg_irq_ko, uint, 0664);
 static void mc_put_buffer(struct frc_state_s *state_st)
 {
 	u8 drop_idx;
+	u8 drop_p;
 	u8 dst_buf_cnt;
 	struct display_buffer_info_s *display_buf_info;
 
@@ -1785,12 +1786,13 @@ static void mc_put_buffer(struct frc_state_s *state_st)
 	cfg_dpss_done_trigger(FRC_DST_DONE);
 	drop_idx = display_buf_q.drop_idx;
 	display_buf_info = &display_buf_q.data[drop_idx];
-	state_st->mc_drop_idx = display_buf_info->p;
+	drop_p = display_buf_info->p;
 	display_buf_q.drop_idx = (display_buf_q.drop_idx + 1) % DPSS_QUEEN_NUM;
 	dst_buf_cnt = get_dst_buf_cnt(&display_buf_q);
-	pr_frc(1, "drop_idx=%d, mc_idx=%d, inp_idx=%d, diff=%d, mc_drop=%d, mc_display=%d\n",
-		display_buf_q.drop_idx, display_buf_q.mc_idx, display_buf_q.inp_idx,
-		dst_buf_cnt, state_st->mc_drop_idx, state_st->mc_disp_st.disp_pre_idx);
+	pr_frc(1, "drop_idx=%d,disp_idx=%d,mc_idx=%d,inp_idx=%d,diff=%d,mc_drop=%d,mc_disp=%d\n",
+		display_buf_q.drop_idx, display_buf_q.disp_idx,
+		display_buf_q.mc_idx, display_buf_q.inp_idx,
+		dst_buf_cnt, drop_p, state_st->mc_disp_st.disp_pre_idx);
 }
 
 static bool mc_need_drop_frame(struct dpss_frc_top_type_s *frc_top, struct frc_state_s *state_st)
@@ -1811,7 +1813,7 @@ static bool mc_need_drop_frame(struct dpss_frc_top_type_s *frc_top, struct frc_s
 	nr_dpe_free_buf_level = nr_buf_state >> 8 & 0x1f;
 	nr_dae_ibuf_level = nr_buf_state >> 16 & 0x1f;
 
-	if (state_st->dae0_film_mode == DPSS_VIDEO) {
+	if (state_st->is_dos && state_st->dae0_film_mode == DPSS_VIDEO) {
 		nr_dae_ibuf_th = 1;
 		dst_buf_th = state_st->dst_buf_th;
 	} else {
@@ -1844,16 +1846,12 @@ void irq_pre_vs(void)
 	struct PRM_DPSS_DPE *prm_dpe = prm_dpss_dpe;
 	struct frc_interrupt_s *frc_int_st;
 	u64 timestamp = sched_clock();
-	u32 frc_dst_buf;
 	u32 nr_proc_st;
 	u32 frc_proc_st;
-	u8 mc_drop_idx;
-	u8 drop_idx;
 	u8 mc_bypass_st;
 	u8 mc_phase_st;
 	u8 fallback_st;
 	u8 vd1_link_st;
-	struct display_buffer_info_s *display_buf_info;
 
 	pchip_st = dpss_get_frc_st();
 
@@ -1898,30 +1896,10 @@ void irq_pre_vs(void)
 	}
 
 	mc_bypass_st = rd(FRC_MC_HW_CTRL0) & 0x3;
-	src0_disp_obuf_rdy = state_st->src0_disp_obuf_rdy;
 	nr_proc_st = rd(DPSS_FBUF_PROC_STATUS);
 	frc_proc_st = rd(DPSS_FRC_PROC_STATUS);
 
 	frc_undone_check();
-
-	if (src0_disp_obuf_rdy && display_queue_put(&display_buf_q))
-		mc_put_buffer(state_st);
-	frc_dst_buf = rd(DPSS_FRC_DST_BUFF_STATUS) & 0xf;
-	while (src0_disp_obuf_rdy && frc_dst_buf > 0 && display_queue_put(&display_buf_q)) {
-		drop_idx = display_buf_q.drop_idx % DPSS_QUEEN_NUM;
-		display_buf_info = &display_buf_q.data[drop_idx];
-		mc_drop_idx = display_buf_info->p;
-		if (state_st->mc_disp_st.disp_pre_idx == state_st->mc_drop_idx &&
-			mc_drop_idx != state_st->mc_drop_idx) {
-			pr_frc(2, "now_mc_drop_idx=%d\n", mc_drop_idx);
-			break;
-		}
-		mc_put_buffer(state_st);
-		frc_top->dpe_mix_cnt++;
-		if (display_buf_info->dae_mix)
-			frc_top->dpe_mix_cnt--;
-		pr_frc(2, "dpe_mix_cnt=%d\n", frc_top->dpe_mix_cnt);
-	}
 
 	if (!state_st->dpe_mix)
 		state_st->dpe_mix = mc_need_drop_frame(frc_top, state_st);
@@ -1930,7 +1908,6 @@ void irq_pre_vs(void)
 	dpss_pre_vs_reg_monitor();
 
 	src0_disp_obuf_rdy = disp_obuf_trigger(FRC_DST_DONE);
-	state_st->src0_disp_obuf_rdy = src0_disp_obuf_rdy;
 	frc_ocnt_status = src0_disp_obuf_rdy;
 	if ((state_st->need_drop_dd || state_st->is_eos_flag) && state_st->dpe_ready)
 		state_st->enable_last_drop = true;
@@ -2033,6 +2010,9 @@ void irq_pre_vs(void)
 	dbg_f2("mc_bypass=%d,bypass_cnt=%d,fallback=%d,bypass_chg=%d,trig_pos_chg=%d,mc_link=%d\n",
 		state_st->mc_bypass, state_st->mc_bypass_cnt, fallback_st,
 		state_st->bypass_chg, state_st->trig_pos_chg, state_st->is_frc_vpp_link);
+	pr_frc(1, "display_buf_q:drop_idx=%d, disp_idx=%d, mc_idx=%d, inp_idx=%d\n",
+			display_buf_q.drop_idx, display_buf_q.disp_idx,
+			display_buf_q.mc_idx, display_buf_q.inp_idx);
 	dbg_h2("hw_proc_st:nr_dae=%d,nr_dpe=%d,frc_inp=%d,frc_dae=%d,mc_byp_st=%d,vd1_link=%d\n",
 			nr_proc_st >> 16 & 7, nr_proc_st & 7,
 			frc_proc_st >> 16 & 7, frc_proc_st >> 8 & 7, mc_bypass_st, vd1_link_st);
@@ -2060,6 +2040,8 @@ void irq_display(void)
 	u64 timestamp = sched_clock();
 	struct PRM_DPSS_TOP *prm_top = prm_dpss_top;
 	struct frc_interrupt_s *frc_int_st;
+	u8 frc_dst_buf;
+	struct display_buffer_info_s *display_buf_info;
 
 	pchip_st = dpss_get_frc_st();
 
@@ -2102,6 +2084,19 @@ void irq_display(void)
 		}
 	}
 
+	display_tag_confirm(rd(FRC_REG_TOP_RESERVE10));
+
+	frc_dst_buf = rd(DPSS_FRC_DST_BUFF_STATUS) & 0xf;
+	while (frc_dst_buf && mc_release_allow(display_buf_q.drop_idx)) {
+		display_buf_info = &display_buf_q.data[display_buf_q.drop_idx];
+		if (display_buf_info->dpe_mix) {
+			frc_top->dpe_mix_cnt++;
+			display_buf_info->dpe_mix = 0;
+		}
+		mc_put_buffer(state_st);
+		frc_dst_buf = rd(DPSS_FRC_DST_BUFF_STATUS) & 0xf;
+	}
+
 	if (state_st->trig_pos_chg)
 		DPSS_RDMA_WR_VS(DPSS_DPE_MC_START_CTRL, 0x40000042);
 
@@ -2130,8 +2125,8 @@ void irq_display(void)
 		dbg_h2("vsync, trigger mc\n");
 	}
 
-	dbg_h2("vsync disp_done_int_cnt=%d\tvsync_cnt=%d\n",
-		dpss_disp0_frm_cnt, frc_int_st->frc_vsync_cnt);
+	dbg_h2("vsync_cnt=%d,dst_buf=%u\n",
+		frc_int_st->frc_vsync_cnt, frc_dst_buf);
 
 #ifdef USE_FRC_VS_RDMA
 	// dpss_rdma_auto_wr_reg(reg, val + idx);

@@ -1029,6 +1029,15 @@ static bool check_mc_cur_is_res_change(u32 pre_id, u32 cur_id)
 	return ret;
 }
 
+static void dpss_tag_prepare_no_cfg(struct display_buffer_info_s *info)
+{
+	u32 tag = display_tag_prepare(info);
+	u8 slot = info - display_buf_q.data;
+
+	DPSS_RDMA_WR_PRE_VS(FRC_REG_TOP_RESERVE10, tag);
+	pr_frc(1, "tag_nc: tag=%u slot=%d pc=%d,%d\n", tag, slot, info->p, info->c);
+}
+
 bool hw_dpss_dpe_info_cfg(struct PRM_DPSS_TOP *prm_top, bool obuf_rdy)
 {
 	u32 data32;
@@ -1078,6 +1087,7 @@ bool hw_dpss_dpe_info_cfg(struct PRM_DPSS_TOP *prm_top, bool obuf_rdy)
 	bool is_pause_state = false;
 	u8 display_mc_idx;
 	u8 tmp_idx = 0;
+	u32 tag_pending;
 	bool need_update_res_swth = false;
 	u8 mc_reverse;
 	bool rev_need_phase0 = false;
@@ -1138,8 +1148,10 @@ bool hw_dpss_dpe_info_cfg(struct PRM_DPSS_TOP *prm_top, bool obuf_rdy)
 			return false;
 		}
 		display_buf_q.mc_idx = (display_buf_q.mc_idx + 1) % DPSS_QUEEN_NUM;
-		if (state_st->dpe_ready && display_buf_q.disp_idx != display_buf_q.mc_idx)
+		if (state_st->dpe_ready && display_buf_q.disp_idx != display_buf_q.mc_idx) {
+			display_tag_mark_boundary(display_buf_q.disp_idx);
 			display_buf_q.disp_idx = (display_buf_q.disp_idx + 1) % DPSS_QUEEN_NUM;
+		}
 		display_buf_info = &display_buf_q.data[data32];
 	}
 	if (state_st->dpe_mix) {
@@ -1150,9 +1162,12 @@ bool hw_dpss_dpe_info_cfg(struct PRM_DPSS_TOP *prm_top, bool obuf_rdy)
 				display_buf_q.mc_idx, display_buf_q.inp_idx);
 			return false;
 		}
+		display_buf_q.data[display_buf_q.mc_idx].dpe_mix = 1;
 		display_buf_q.mc_idx = (display_buf_q.mc_idx + 1) % DPSS_QUEEN_NUM;
-		if (state_st->dpe_ready && display_buf_q.disp_idx != display_buf_q.mc_idx)
+		if (state_st->dpe_ready && display_buf_q.disp_idx != display_buf_q.mc_idx) {
+			display_tag_mark_boundary(display_buf_q.disp_idx);
 			display_buf_q.disp_idx = (display_buf_q.disp_idx + 1) % DPSS_QUEEN_NUM;
+		}
 		display_buf_info = &display_buf_q.data[data32];
 	}
 	display_mc_idx = display_buf_q.mc_idx;
@@ -1168,10 +1183,11 @@ bool hw_dpss_dpe_info_cfg(struct PRM_DPSS_TOP *prm_top, bool obuf_rdy)
 	dpe_image_pre_frm_idx = dpe_pre_pixl_buf;
 
 	display_buf_q.mc_idx = (display_buf_q.mc_idx + 1) % DPSS_QUEEN_NUM;
-	if (state_st->mc_last_ready && display_buf_q.disp_idx != display_buf_q.mc_idx)
+	if (state_st->mc_last_ready && display_buf_q.disp_idx != display_buf_q.mc_idx) {
+		display_tag_mark_boundary(display_buf_q.disp_idx);
 		display_buf_q.disp_idx = (display_buf_q.disp_idx + 1) % DPSS_QUEEN_NUM;
-	state_st->mc_last_ready = display_buf_q.disp_idx == display_buf_q.mc_idx ?
-		false : state_st->dpe_ready;
+	}
+	state_st->mc_last_ready = display_buf_q.disp_idx != display_buf_q.mc_idx;
 
 	frc_transform_check();
 	pix_rmif = &pchip_st->mc_pix_rmif;
@@ -1185,9 +1201,6 @@ bool hw_dpss_dpe_info_cfg(struct PRM_DPSS_TOP *prm_top, bool obuf_rdy)
 		state_st->is_pause_state_last_frmae = false;
 	}
 
-	pr_frc(1, "display_buf_q:drop_idx=%d, disp_idx=%d, mc_idx=%d, inp_idx=%d\n",
-			display_buf_q.drop_idx, display_buf_q.disp_idx,
-			display_buf_q.mc_idx, display_buf_q.inp_idx);
 	pr_frc(1, "is_pause_st=%d,%d,is_seek_st=%d,%d,%d,rev_phs0=%d\n",
 		is_pause_state, state_st->is_pause_state_last_frmae,
 		state_st->enable_seek_drop, state_st->seek_drop_work,
@@ -1203,8 +1216,10 @@ bool hw_dpss_dpe_info_cfg(struct PRM_DPSS_TOP *prm_top, bool obuf_rdy)
 			dpe_intp_phs = 0;
 			state_st->is_seek_work_last_frmae = true;
 		} else if (state_st->is_seek_work_last_frmae) {
-			if (dpe_pre_pixl_buf != state_st->mc_last_idx)
+			if (dpe_pre_pixl_buf != state_st->mc_last_idx) {
+				dpss_tag_prepare_no_cfg(display_buf_info);
 				return false;
+			}
 			state_st->seek_drop_work = false;
 			state_st->is_seek_work_last_frmae = false;
 		}
@@ -1218,8 +1233,10 @@ bool hw_dpss_dpe_info_cfg(struct PRM_DPSS_TOP *prm_top, bool obuf_rdy)
 		dpe_pre_pixl_buf = display_buf_q.data[tmp_idx].n;
 		dpe_cur_pixl_buf = dpe_pre_pixl_buf;
 		if (state_st->is_pause_state_last_frmae &&
-				state_st->mc_last_idx == dpe_pre_pixl_buf)
+				state_st->mc_last_idx == dpe_pre_pixl_buf) {
+			dpss_tag_prepare_no_cfg(display_buf_info);
 			return false;
+		}
 		state_st->mc_last_idx = dpe_pre_pixl_buf;
 		dpe_intp_phs = 0;
 		state_st->is_pause_state_last_frmae = true;
@@ -1264,12 +1281,14 @@ bool hw_dpss_dpe_info_cfg(struct PRM_DPSS_TOP *prm_top, bool obuf_rdy)
 			dpe_pre_pixl_buf = state_st->force_mc_pre_idx;
 	}
 
+	tag_pending = display_tag_prepare(display_buf_info);
+
 	pr_frc(1, "mc_last_idx=%d, display_mc_idx=%d, dpe_pre=%d, dpe_cur=%d, pause_st_last=%d\n",
 		state_st->mc_last_idx, display_mc_idx, dpe_pre_pixl_buf, dpe_cur_pixl_buf,
 		state_st->is_pause_state_last_frmae);
-	pr_frc(1, "mc:pc=%d,%d, logo=%d,%d, mv=%d, mc_phs=%3d, fast_pat=%d\n",
+	pr_frc(1, "mc:pc=%d,%d, logo=%d,%d, mv=%d, mc_phs=%3d, tag=%u\n",
 		dpe_pre_pixl_buf, dpe_cur_pixl_buf, dpe_plogo_buf,
-		dpe_clogo_buf, dpe_mvlogo_buf, dpe_intp_phs, state_st->fast_pat_set_phase0);
+		dpe_clogo_buf, dpe_mvlogo_buf, dpe_intp_phs, tag_pending);
 
 	data32 = rd(FRC_DPSS_DISP_BUFF_INFO_0);
 	data32_1 = rd(FRC_DPSS_DISP_BUFF_INFO_1);
@@ -1570,6 +1589,8 @@ bool hw_dpss_dpe_info_cfg(struct PRM_DPSS_TOP *prm_top, bool obuf_rdy)
 		hw_cfg_mc_sub_rdmif(mv_rmif, 2, 1);
 		hw_cfg_mc_sub_rdmif(me_logo_rmif, 3, 1);
 	}
+
+	DPSS_RDMA_WR_PRE_VS(FRC_REG_TOP_RESERVE10, tag_pending);
 
 	return true;
 }

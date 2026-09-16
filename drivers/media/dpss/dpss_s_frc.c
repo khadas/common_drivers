@@ -1339,6 +1339,7 @@ void init_frc_pre(struct dpss_sub_vf_s *vfs, struct dpss_ch_s *pch)
 	bbd_init = 1;
 	frc_state_init();
 	display_init_queue(&display_buf_q);
+	display_tag_reset();
 	frc_compress_fmt_parse(vfs);
 	frc_fw_alg_ctrl = &pfw_data->frc_fw_alg_ctrl;
 	prm_top->frc_melogo_en = frc_fw_alg_ctrl->melogo_en;
@@ -2452,6 +2453,7 @@ void frc_unreg_clear_state(u32 ch)
 	state_st->put_frame_cnt = 0;
 	state_st->src0_disp_obuf_rdy = 0;
 	state_st->frc_en = false;
+	display_tag_reset();
 	dpss_inp_frm_cnt = 0;
 	dpss_dae_frm_cnt_src0 = 0;
 	memset(&state_st->frc_int_st, 0, sizeof(state_st->frc_int_st));

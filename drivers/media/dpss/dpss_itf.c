@@ -787,6 +787,7 @@ int _create_instance(bool fix, int index, struct dpss_init_parm *parm)
 static enum DPSS_ERRORTYPE _destroy_instance(struct dpss_ch_s *pch)
 {
 	struct dpss_dev_s *dpss_pdev;
+	bool ret;
 
 	dpss_pdev = dpss_get_devp();
 	if (!pch) {
@@ -798,7 +799,13 @@ static enum DPSS_ERRORTYPE _destroy_instance(struct dpss_ch_s *pch)
 		DBG_WARN("%s:no ins? %d\n", __func__, pch->c.reg_s1);
 		return DPSS_ERR_INDEX_OVERFLOW;
 	}
-	dpss_api_unreg(pch);
+	ret = dpss_api_unreg(pch);
+
+	if (!ret) {
+		DBG_ERR("can't stop,%d,%d\n", pch->c.reg_s1, pch->c.reg_s2);
+		pch->c.reg_s1 = 0;
+		return DPSS_ERR_UNSUPPORT;
+	}
 	_ch_releas_data_fifo(pch->d);
 	//dpss-patch for reg
 	if (pch->d)

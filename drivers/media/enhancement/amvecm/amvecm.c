@@ -13182,6 +13182,7 @@ static ssize_t amvecm_debug_show(const struct class *cla,
 
 	pr_info("cm2_debug:%d\n", cm2_debug);
 	pr_info("cm_cur_work_color_md:%d\n", cm_cur_work_color_md);
+	pr_info("watermark_support:%d\n", watermark_support);
 
 	amvecm_update_module_status();
 
@@ -17018,21 +17019,24 @@ struct param_parse_cmd_s param_cmd[] = {
 	{"probe_ok", &probe_ok},
 	{"pq_load_en", &pq_load_en},
 	{"debug_amvecm", &debug_amvecm},
+	{"debug_csc", &debug_csc},
 	{"debug_amve", &amve_debug},
 	{"debug_amcm", &debug_amcm},
 	{"debug_regload", &debug_regload},
 	{"debug_game_mode_1", &debug_game_mode_1},
-	{"wb_en", &wb_en},
-	{"cm_en", &cm_en},
 	{"pq_reg_wr_rdma", &pq_reg_wr_rdma},
+	{"dv_pq_bypass", &dv_pq_bypass},
+	{"contrast_adj_sel", &contrast_adj_sel},
+	{"cm_en", &cm_en},
+	{"wb", NULL},
+	{"wb_en", &wb_en},
 	{"video_rgb_ogo_mode_sw", &video_rgb_ogo_mode_sw},
 	{"video_rgb_ogo_xvy_mtx", &video_rgb_ogo_xvy_mtx},
+	{"overscan", NULL},
 	{"overscan_timing", &overscan_timing},
 	{"overscan_screen_mode", &overscan_screen_mode},
 	{"overscan_disable", &overscan_disable},
-	{"dv_pq_bypass", &dv_pq_bypass},
-	{"contrast_adj_sel", &contrast_adj_sel},
-	{"debug_csc", &debug_csc},
+	{"hdr", NULL},
 	{"hdr_policy", &hdr_policy},
 	{"primary_policy", &primary_policy},
 	{"force_output", &force_output},
@@ -17043,36 +17047,52 @@ struct param_parse_cmd_s param_cmd[] = {
 #ifndef CONFIG_AMLOGIC_ZAPPER_CUT
 struct param_parse_cmd_s param_cut_cmd[] = {
 	{"debug_amvecm_bringup", &debug_amvecm_bringup},
+	{"osd_pic_en", &osd_pic_en},
+	{"vev2_dbg", &vev2_dbg},
+	{"am_dma_ctrl_dbg", &am_dma_ctrl_dbg},
+	{"pr_cabc_aad", &pr_cabc_aad},
+	{"vks_theta_angle", &vks_theta_angle},
+	{"vks_alph0_angle", &vks_alph0_angle},
+	{"vks_alph1_angle", &vks_alph1_angle},
+	{"gamma", NULL},
 	{"gamma_en", &gamma_en},
+	{"gamma_loadprotect_en", &gamma_loadprotect_en},
+	{"fmeter", NULL},
 	{"fmeter_debug", &fmeter_debug},
 	{"fmeter_count", &fmeter_count},
+	{"3dlut", NULL},
 	{"bs_3dlut_en", &bs_3dlut_en},
 	{"ct_en", &ct_en},
-	{"ai_color_enable", &ai_color_enable},
-	{"osd_pic_en", &osd_pic_en},
+	{"dnlp", NULL},
 	{"dnlp_hist_sel", &hist_sel},
 	{"dnlp_dbg_print", &dnlp_dbg_print},
 	{"dnlp_en_dsw", &dnlp_en_dsw},
-	{"gamma_loadprotect_en", &gamma_loadprotect_en},
+	{"lc", NULL},
 	{"lc_debug", &amlc_debug},
 	{"lc_skip_iir", &lc_skip_iir},
 	{"lc_demo_mode", &lc_demo_mode},
 	{"lc_force_ctrl", &lc_force_ctrl},
 	{"lc_alpha1", &alpha1},
-	{"vev2_dbg", &vev2_dbg},
+	{"lc_pattern_detect_log1", &lc_pattern_detect_log1},
+	{"lc_read_curve_nodes_changed_en", &lc_read_curve_nodes_changed_en},
+	{"lc_change_curve_nodes_en", &lc_change_curve_nodes_en},
+	{"hdr", NULL},
+	{"csc_en", &csc_en},
+	{"force_csc_type", &force_csc_type},
+	{"gmt_print", &gmt_print},
+	{"gamut_conv_enable", &gamut_conv_enable},
 	{"hdr_disable_flush_flag", &disable_flush_flag},
+	{"hdr_clip_func", &clip_func},
 	{"hdr_adp_scal_x_shift", &adp_scal_x_shift},
 	{"hdr_adp_scal_y_shift", &adp_scal_y_shift},
-	{"hdr_clip_func", &clip_func},
 	{"fw_alg_ctl_en", &fw_alg_ctl_en},
 	{"hdr_vd1_bp_force", &vd1_bp_force},
 	{"hdr_mode", &hdr_mode},
 	{"sdr_mode", &sdr_mode},
 	{"cuva_static_hlg_en", &cuva_static_hlg_en},
-	{"gamut_conv_enable", &gamut_conv_enable},
+	{"cuva_sw_dbg", &cuva_sw_dbg},
+	{"cuva_mode", &cuva_mode},
 	{"print_lut_mtx", &print_lut_mtx},
-	{"csc_en", &csc_en},
-	{"force_csc_type", &force_csc_type},
 	{"range_control", &range_control},
 	{"rdma_flag", &rdma_flag},
 	{"lut_289_en", &lut_289_en},
@@ -17083,30 +17103,22 @@ struct param_parse_cmd_s param_cut_cmd[] = {
 	{"customer_hdr_clipping", &customer_hdr_clipping},
 	{"reload_lut", &reload_lut},
 	{"video_lut_switch", &video_lut_switch},
+	{"hdr10p_printk", &hdr10_plus_printk},
+	{"hdr10p_force_ref_peak", &force_ref_peak},
+	{"hdr_tmo", NULL},
 	{"hdr10_tm_dbg", &hdr10_tm_dbg},
 	{"hdr10_tm_sel", &hdr10_tm_sel},
 	{"hdr10_tm_panell", &panell},
-	{"hdr10p_printk", &hdr10_plus_printk},
-	{"hdr10p_force_ref_peak", &force_ref_peak},
+	{"hdr_hist_select", &hdr_hist_select},
 	{"pr_tmo_en", &pr_tmo_en},
-	{"gmt_print", &gmt_print},
-	{"cuva_sw_dbg", &cuva_sw_dbg},
+	{"ai", NULL},
 	{"aipq_debug", &aipq_debug},
 	{"aipq_smooth_dbg", &aipq_smooth_dbg},
 	{"aipq_en", &aipq_en},
 	{"aipq_bld_rs", &aipq_bld_rs},
 	{"aipq_slower_coef", &slower_coef},
 	{"ai_clr_dbg", &ai_clr_dbg},
-	{"am_dma_ctrl_dbg", &am_dma_ctrl_dbg},
-	{"pr_cabc_aad", &pr_cabc_aad},
-	{"vks_theta_angle", &vks_theta_angle},
-	{"vks_alph0_angle", &vks_alph0_angle},
-	{"vks_alph1_angle", &vks_alph1_angle},
-	{"lc_pattern_detect_log1", &lc_pattern_detect_log1},
-	{"lc_read_curve_nodes_changed_en", &lc_read_curve_nodes_changed_en},
-	{"lc_change_curve_nodes_en", &lc_change_curve_nodes_en},
-	{"cuva_mode", &cuva_mode},
-	{"hdr_hist_select", &hdr_hist_select},
+	{"ai_color_enable", &ai_color_enable},
 	{"end", NULL},
 };
 #endif
@@ -17119,17 +17131,25 @@ static ssize_t amvecm_param_ctrl_show(const struct class *cla,
 	pr_info("************param_ctrl command list************\n");
 
 	while (strcmp(param_cmd[i].parse_string, "end")) {
-		pr_info("echo w %s 0x%x > /sys/class/amvecm/param_ctrl\n",
-			param_cmd[i].parse_string, *param_cmd[i].value);
+		if (param_cmd[i].value)
+			pr_info("echo w %s 0x%x > /sys/class/amvecm/param_ctrl\n",
+				param_cmd[i].parse_string, *param_cmd[i].value);
+		else
+			pr_info("------ %s ------\n", param_cmd[i].parse_string);
 		i++;
 	}
 
 #ifndef CONFIG_AMLOGIC_ZAPPER_CUT
 	i = 0;
 
+	pr_info("************ext command list************\n");
+
 	while (strcmp(param_cut_cmd[i].parse_string, "end")) {
-		pr_info("echo w %s 0x%x > /sys/class/amvecm/param_ctrl\n",
-			param_cut_cmd[i].parse_string, *param_cut_cmd[i].value);
+		if (param_cut_cmd[i].value)
+			pr_info("echo w %s 0x%x > /sys/class/amvecm/param_ctrl\n",
+				param_cut_cmd[i].parse_string, *param_cut_cmd[i].value);
+		else
+			pr_info("------ %s ------\n", param_cut_cmd[i].parse_string);
 		i++;
 	}
 #endif
@@ -17278,7 +17298,6 @@ void init_pq_setting(void)
 
 	if (chip_cls_id == STB_CHIP)
 		set_dummy_flag = 1;
-
 #endif
 
 	if (is_meson_gxtvbb_cpu() || is_meson_txl_cpu() ||

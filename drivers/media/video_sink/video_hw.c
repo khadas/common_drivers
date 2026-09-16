@@ -17471,15 +17471,10 @@ static void fgrain_start(struct video_layer_s *layer, u8 vpp_index)
 				vfcd_src_sel, 0, 4);
 		} else if (layer_id == 1) {
 			vfcd_src_sel = 6;
-			if (video_is_meson_t6w_cpu()) {
-				cur_dev->rdma_func[vpp_index].rdma_wr_bits(VPU_AXIRD_FG_CTRL,
-					vfcd_src_sel, 8, 4);
-			} else {
-				cur_dev->rdma_func[vpp_index].rdma_wr_bits(VPU_AXIRD_FG_CTRL_1,
-					1, 8, 1);
-				cur_dev->rdma_func[vpp_index].rdma_wr_bits(VPU_AXIRD_FG_CTRL_1,
-					vfcd_src_sel, 0, 4);
-			}
+			cur_dev->rdma_func[vpp_index].rdma_wr_bits(VPU_AXIRD_FG_CTRL_1,
+				1, 8, 1);
+			cur_dev->rdma_func[vpp_index].rdma_wr_bits(VPU_AXIRD_FG_CTRL_1,
+				vfcd_src_sel, 0, 4);
 		}
 	}
 	cur_dev->rdma_func[vpp_index].rdma_wr_bits(fg_reg->fgrain_ctrl,

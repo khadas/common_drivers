@@ -16,12 +16,22 @@ config AMLOGIC_MEDIA_GE2D
 
 config AMLOGIC_MEDIA_GE2D_MORE_SECURITY
 	bool "Amlogic GE2D not use physical addr"
-	default n
+	default y
 	depends on AMLOGIC_MEDIA_GE2D
 	help
 		This option is used to configure Amlogic drivers
 		of the GE2d module, it as the basis for drivers of
 		the multimedia, mainly on the operation of GE2D.
 		Select to enable GE2D not use physical addr.
+
+config AMLOGIC_MEDIA_GE2D_LEGACY_IOCTLS
+	bool "Amlogic GE2D allow legacy config ioctls"
+	depends on AMLOGIC_MEDIA_GE2D
+	default y if AMLOGIC_DRM_EMULATE_FBDEV
+	default n
+	help
+		Allow userspace GE2D_CONFIG / GE2D_CONFIG_EX ioctls that
+		pass raw physical addresses. Needed by some fbdev/legacy
+		users. Keep this disabled unless those ioctls are required.
 
 endmenu

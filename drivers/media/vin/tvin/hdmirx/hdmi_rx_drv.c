@@ -495,9 +495,8 @@ int rx_init_reg_map(struct platform_device *pdev)
 		rx_reg_maps[i].size = size;
 		rx_reg_maps[i].p = devm_ioremap(&pdev->dev, res.start, size);
 		if (!rx_reg_maps[i].p) {
-			rx_pr("hdmirx: failed to ioremap reg map[%d] 0x%llx 0x%x\n",
-			      i, (unsigned long long)res.start,
-			      (unsigned int)size);
+			rx_pr("hdmirx: failed to ioremap reg map[%d] 0x%llx 0x%zx\n",
+			      i, (u64)res.start, (size_t)size);
 			map_err = -ENOMEM;
 			/* keep mapping the remaining modules */
 			continue;
@@ -1308,6 +1307,8 @@ void hdmirx_set_timing_info(struct tvin_sig_property_s *prop, u8 port)
 		prop->ve = rx[port].var.dbg_ve;
 	prop->polarity_vs = rx[port].cur.vsync_polarity;
 	prop->frl_flag = rx[port].var.frl_rate ? true : false;
+	prop->vfront = rx[port].cur.vfront;
+	prop->vback = rx[port].cur.vback;
 }
 
 /*

@@ -36,7 +36,7 @@
 				<680000 90>,
 				<670000 95>,
 				<660000 100>;
-		status = "okay";
+		status = "disable";
 	};
 
 	vddcpu0: pwm_d-regulator {

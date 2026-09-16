@@ -35,6 +35,7 @@
 #include <linux/compat.h>
 #include <linux/of_device.h>
 #include <linux/clk-provider.h>
+#include <linux/arm-smccc.h>
 
 #include <linux/amlogic/media/vfm/vframe.h>
 #include <linux/amlogic/media/vpu/vpu.h>
@@ -93,6 +94,15 @@ static const struct attribute_group dim_attr_group[] = {
 		.bin_attrs = dim_bin_attrs0,
 	},
 };
+
+static inline bool ee_support_powerdown_restore(void)
+{
+	struct arm_smccc_res res;
+
+	arm_smccc_smc(0x82000079, 0x1003, 0, 0, 0, 0, 0, 0, &res);
+
+	return res.a0 ? 0 : res.a1;
+}
 
 struct di_dev_s *get_dim_de_devp(void)
 {
@@ -4696,6 +4706,20 @@ static int di_suspend(struct device *dev)
 	unsigned int sleep_count = 0;
 	struct di_ch_s *pch;
 
+	if (ee_support_powerdown_restore()) {
+		if (DIM_IS_IC(A9)) {
+			reg_rst[0] = RD(DI_TOP_PRE_CTRL);
+			reg_rst[1] = RD(DI_TOP_POST_CTRL);
+			reg_rst[2] = RD(DI_ARB_CTRL);
+			reg_rst[3] = RD(DI_TOP_CTRL);
+			reg_rst[4] = RD(DI_ARB_AXIRD0_PROT);
+			reg_rst[5] = RD(DI_SUB_RDARB_UGT);
+			reg_rst[6] = RD(DI_SUB_ARB_DBG_CTRL);
+			reg_rst[7] = RD(DI_SUB_ARB_DBG_STAT);
+			reg_rst[8] = RD(DI_SUB_RDARB_LIMT0);
+			reg_rst[9] = RD(DI_SUB_WRARB_UGT);
+		}
+	}
 	di_devp->flags |= DI_SUSPEND_FLAG;
 
 	/*set clkb to low ratio*/
@@ -4758,7 +4782,22 @@ static int di_resume(struct device *dev)
 	}
 
 	di_devp->flags &= ~DI_SUSPEND_FLAG;
-
+	if (ee_support_powerdown_restore()) {
+		if (DIM_IS_IC(A9)) {
+			WR(DI_TOP_PRE_CTRL, reg_rst[0]);
+			WR(DI_TOP_POST_CTRL, reg_rst[1]);
+			WR(DI_ARB_CTRL, reg_rst[2]);
+			WR(DI_TOP_CTRL, reg_rst[3]);
+			WR(DI_ARB_AXIRD0_PROT, reg_rst[4]);
+			WR(DI_SUB_RDARB_UGT, reg_rst[5]);
+			WR(DI_SUB_ARB_DBG_CTRL, reg_rst[6]);
+			WR(DI_SUB_ARB_DBG_STAT, reg_rst[7]);
+			WR(DI_SUB_RDARB_LIMT0, reg_rst[8]);
+			WR(DI_SUB_WRARB_UGT, reg_rst[9]);
+		}
+		dimh_hw_init(dimp_get(edi_mp_pulldown_enable),
+				     dimp_get(edi_mp_mcpre_en));
+	}
 	/************/
 	PR_INF("%s finish\n", __func__);
 	return 0;

@@ -20079,6 +20079,8 @@ static int _video_hw_init(void)
 		/* set vd2 scaler fifo max */
 		WRITE_VCBUS_REG(VD2_SCO_FIFO_CTRL, 0xffff0800);
 	}
+	if (cur_dev->vd1_vsr_safa_support)
+		vsr_default_init();
 	vd_set_go_field_default();
 	vd_set_vpp1_postblend_reg();
 	set_vpu_super_uregent_level();

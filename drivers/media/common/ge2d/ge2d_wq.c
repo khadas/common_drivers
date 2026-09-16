@@ -1849,7 +1849,7 @@ static int build_ge2d_addr_config_ion(struct config_planes_ion_s *plane,
 	if (!plane)
 		return ret;
 	for (i = 0; i < MAX_PLANE; i++) {
-		if (plane[i].shared_fd) {
+		if (plane[i].shared_fd > 0) {
 			size_t len = 0;
 
 			ret = meson_ion_share_fd_to_phys(plane[i].shared_fd,
@@ -1858,6 +1858,8 @@ static int build_ge2d_addr_config_ion(struct config_planes_ion_s *plane,
 				return ret;
 			plane[i].addr += addr_temp;
 		} else if (plane[i].addr) {
+			if (!i || !plane[0].addr)
+				return -EINVAL;
 			plane[i].addr += plane[0].addr;
 		}
 		if (plane[i].addr) {
@@ -1943,6 +1945,8 @@ build_ge2d_addr_config_dma(struct ge2d_context_s *context,
 			}
 			plane[i].addr += sg_phys(dma_cfg->sg->sgl);
 		} else if (plane[i].addr) {
+			if (!i || !plane[0].addr)
+				return -EINVAL;
 			plane[i].addr += plane[0].addr;
 		}
 		if (plane[i].addr) {
@@ -2012,7 +2016,7 @@ static int build_ge2d_config_ex_ion(struct ge2d_context_s *context,
 		for (i = 0; i < MAX_PLANE; i++) {
 			/* multi-src_planes */
 			canvas_set = 0;
-			if (plane[i].shared_fd) {
+			if (plane[i].shared_fd > 0) {
 				size_t len;
 
 				ret = meson_ion_share_fd_to_phys
@@ -2024,6 +2028,8 @@ static int build_ge2d_config_ex_ion(struct ge2d_context_s *context,
 				plane[i].addr += addr;
 				canvas_set = 1;
 			} else if (plane[i].addr) {
+				if (!i || !plane[0].addr)
+					return -EINVAL;
 				plane[i].addr += plane[0].addr;
 				canvas_set = 1;
 			}
@@ -2114,6 +2120,8 @@ static int build_ge2d_config_ex_dma(struct ge2d_context_s *context,
 				canvas_set = 1;
 				ret = 0;
 			} else if (plane[i].addr) {
+				if (!i || !plane[0].addr)
+					return -EINVAL;
 				plane[i].addr += plane[0].addr;
 				canvas_set = 1;
 			}

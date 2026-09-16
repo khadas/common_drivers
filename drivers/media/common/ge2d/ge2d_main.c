@@ -554,12 +554,22 @@ static long ge2d_ioctl(struct file *filp, unsigned int cmd, unsigned long args)
 	memset(&ge2d_req_buf, 0, sizeof(struct ge2d_dmabuf_req_s));
 	memset(&ge2d_exp_buf, 0, sizeof(struct ge2d_dmabuf_exp_s));
 	memset(&ge2d_onoff_mode, 0, sizeof(struct ge2d_onoff_mode_para_s));
-#ifdef CONFIG_AMLOGIC_MEDIA_GE2D_MORE_SECURITY
+	/*
+	 * Reject legacy raw physical-address config ioctls when
+	 * MORE_SECURITY is enabled. Platforms that still need those
+	 * ioctls can enable AMLOGIC_MEDIA_GE2D_LEGACY_IOCTLS.
+	 */
+#if defined(CONFIG_AMLOGIC_MEDIA_GE2D_MORE_SECURITY) && \
+	!defined(CONFIG_AMLOGIC_MEDIA_GE2D_LEGACY_IOCTLS)
 	switch (cmd) {
 	case GE2D_CONFIG:
+#ifdef CONFIG_COMPAT
 	case GE2D_CONFIG32:
+#endif
 	case GE2D_CONFIG_EX:
+#ifdef CONFIG_COMPAT
 	case GE2D_CONFIG_EX32:
+#endif
 		pr_err("ioctl not support.\n");
 		ret = -EINVAL;
 		goto release1;

@@ -3437,6 +3437,7 @@ int rx_set_port_hpd(u8 port_id, bool val)
 	}
 	if (port_id < rx_info.port_num) {
 		if (val) {
+			rx[port_id].var.hpd_prev_state = 0;
 			hdmirx_wr_bits_top_common(TOP_HPD_PWR5V, _BIT(port_id), 1);
 			if (rx_earc_hdmirx_hpdst && port_id == rx_info.arc_port)
 				rx_earc_hdmirx_hpdst(rx_info.arc_port, 9);
@@ -3444,6 +3445,7 @@ int rx_set_port_hpd(u8 port_id, bool val)
 			rx_set_term_value(port_id, 1);
 			rx[port_id].var.hpd_low_cnt = 0;
 		} else {
+			rx[port_id].var.hpd_prev_state = 1;
 			rx_i2c_edid_cfg_with_port(port_id, false);
 			if (port_id == rx_info.arc_port && rx_info.chip_id == CHIP_ID_T6X) {
 				if (log_level & PHY_LOG)
@@ -3476,6 +3478,7 @@ int rx_set_port_hpd(u8 port_id, bool val)
 			else
 				continue;
 			if (val) {
+				rx[port_id].var.hpd_prev_state = 0;
 				rx_i2c_edid_cfg_with_port(i, true);
 				hdmirx_wr_bits_top_common(TOP_HPD_PWR5V, _BIT(i), 1);
 				if (rx_earc_hdmirx_hpdst && i == rx_info.arc_port)
@@ -3483,6 +3486,7 @@ int rx_set_port_hpd(u8 port_id, bool val)
 				rx_set_term_value(i, 1);
 				rx[i].var.hpd_low_cnt = 0;
 			} else {
+				rx[i].var.hpd_prev_state = 1;
 				hdmirx_wr_bits_top_common(TOP_HPD_PWR5V, _BIT(i), 0);
 				if (rx_earc_hdmirx_hpdst && i == rx_info.arc_port)
 					rx_earc_hdmirx_hpdst(rx_info.arc_port, 10);

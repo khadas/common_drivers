@@ -121,7 +121,8 @@
 //2026.06.15 add hpd low time for special pc.
 //2026.07.22 Optimising boot log
 //2026.07.30 Fix long delay on initial HDMI entry
-#define RX_DRV_VER "ver.2026/07/30"
+//2026.09.16 fix the issue that HPD is not pulled during resume.
+#define RX_DRV_VER "ver.2026/09/16"
 
 
 /*print type*/
@@ -452,6 +453,7 @@ struct rx_var_param {
 	bool special_422_dev;
 	u8 over_eotf;
 	int earc_hpd_wait_cnt;
+	bool hpd_prev_state;
 };
 
 struct rx_aml_phy {

@@ -5618,7 +5618,8 @@ void rx_port0_main_state_machine(void)
 			break;
 		//rx[port].var.hpd_low_cnt++;
 		if (rx_get_cur_hpd_sts(port) == 0) {
-			if (rx_hpd_keep_low(port) && rx[port].pre_5v_sts)
+			if (rx_hpd_keep_low(port) &&
+				(rx[port].pre_5v_sts || rx[port].var.hpd_prev_state))
 				break;
 			//hdmirx_hw_config(port);//todo
 		}
@@ -6084,7 +6085,8 @@ void rx_port1_main_state_machine(void)
 			break;
 		//rx[port].var.hpd_low_cnt++;
 		if (rx_get_cur_hpd_sts(port) == 0) {
-			if (rx_hpd_keep_low(port) && rx[port].pre_5v_sts)
+			if (rx_hpd_keep_low(port) &&
+				(rx[port].pre_5v_sts || rx[port].var.hpd_prev_state))
 				break;
 			//hdmirx_hw_config(port);//todo
 		}
@@ -6557,7 +6559,8 @@ void rx_port2_main_state_machine(void)
 			break;
 		//rx[port].var.hpd_low_cnt++;
 		if (rx_get_cur_hpd_sts(port) == 0) {
-			if (rx_hpd_keep_low(port) && rx[port].pre_5v_sts)
+			if (rx_hpd_keep_low(port) &&
+				(rx[port].pre_5v_sts || rx[port].var.hpd_prev_state))
 				break;
 			//hdmirx_hw_config(port);
 		}
@@ -7292,7 +7295,8 @@ void rx_port3_main_state_machine(void)
 			break;
 		//rx[port].var.hpd_low_cnt++;
 		if (rx_get_cur_hpd_sts(port) == 0) {
-			if (rx_hpd_keep_low(port) && rx[port].pre_5v_sts)
+			if (rx_hpd_keep_low(port) &&
+				(rx[port].pre_5v_sts || rx[port].var.hpd_prev_state))
 				break;
 			//hdmirx_hw_config(port);
 		}
@@ -8752,7 +8756,8 @@ int hdmirx_debug(const char *buf, int size)
 
 void rx_set_ext_state(u8 port, unsigned int ext_state)
 {
-	if (rx[port].fsm_ext_state >= ext_state) {
+	if (rx[port].fsm_ext_state >= ext_state ||
+		ext_state == FSM_HPD_LOW) {
 		if (ext_state == FSM_HPD_LOW)
 			skip_frame(skip_frame_cnt, port, "hpd low skip");
 		rx[port].fsm_ext_state = ext_state;
@@ -8762,7 +8767,8 @@ void rx_set_ext_state(u8 port, unsigned int ext_state)
 void rx_ext_state_monitor(u8 port)
 {
 	if (rx[port].fsm_ext_state != FSM_NULL) {
-		if (rx[port].fsm_ext_state < rx[port].state)
+		if (rx[port].fsm_ext_state < rx[port].state ||
+			rx[port].fsm_ext_state == FSM_HPD_LOW)
 			rx[port].state = rx[port].fsm_ext_state;
 		rx[port].fsm_ext_state = FSM_NULL;
 		if (rx[port].state != rx[port].pre_state) {

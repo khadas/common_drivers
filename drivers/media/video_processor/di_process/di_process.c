@@ -1518,6 +1518,11 @@ static bool check_need_do_di(struct di_process_dev *dev, struct vframe_s *vf)
 		need_do_di = false;
 	}
 
+	if (is_meson_a9_cpu()  && !(vf->type & VIDTYPE_INTERLACE)) {
+		dp_print(dev->index, PRINT_OTHER, "a9 p source, no need do di.\n");
+		need_do_di = false;
+	}
+
 	return need_do_di;
 }
 

@@ -4538,8 +4538,12 @@ void video_post_process_a9(struct vframe_s *vf,
 		} else if (vpp_index == VPP_TOP2) {
 			mtx_setting(VPP2_POST2_MTX, MATRIX_NULL, MTX_OFF);
 		} else {
-			if (!get_ep_ipt_flag())
+			post_csc_type = MATRIX_NULL;
+
+			if (!get_ep_ipt_flag()) {
 				mtx_setting(POST2_MTX, MATRIX_NULL, MTX_OFF);
+				eye_proc(eye_protect.mtx_ep, eye_protect.en, vpp_index);
+			}
 		}
 	} else {
 		pr_csc(128, "[vp]: vpp_index = %d, mode = %d\n", vpp_index, vinfo->mode);
@@ -4570,7 +4574,6 @@ void video_post_process_a9(struct vframe_s *vf,
 				mtx_setting(POST_MTX,
 					MATRIX_YUV709F_RGB, MTX_ON);
 				post_csc_type = MATRIX_YUV709F_RGB;
-				eye_proc(eye_protect.mtx_ep, eye_protect.en, vpp_index);
 			}
 		} else {
 			pr_csc(128, "[vp]: others csc_type = %d\n", csc_type);
@@ -4589,20 +4592,25 @@ void video_post_process_a9(struct vframe_s *vf,
 				mtx_csc = MATRIX_YUV709_RGB;
 
 			if (!watermark_support) {
-				if (vpp_index == VPP_TOP1)
+				if (vpp_index == VPP_TOP1) {
 					mtx_setting(VPP1_POST2_MTX,
 						mtx_csc, MTX_ON);
-				else if (vpp_index == VPP_TOP2)
+				} else if (vpp_index == VPP_TOP2) {
 					mtx_setting(VPP2_POST2_MTX,
 						mtx_csc, MTX_ON);
-				else
+				} else {
 					mtx_setting(POST2_MTX,
 						mtx_csc, MTX_ON);
+
+					post_csc_type = mtx_csc;
+					eye_proc(eye_protect.mtx_ep, eye_protect.en, vpp_index);
+				}
 			} else {
 				mtx_setting(POST2_MTX,
 					mtx_csc, MTX_OFF);
 				mtx_setting(POST_MTX,
 					mtx_csc, MTX_ON);
+
 				post_csc_type = mtx_csc;
 				eye_proc(eye_protect.mtx_ep, eye_protect.en, vpp_index);
 			}

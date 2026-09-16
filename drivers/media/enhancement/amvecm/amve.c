@@ -4673,107 +4673,118 @@ void eye_proc(int mtx_ep[][4], int mtx_on, int vpp_index)
 		vinfo_lcd_support())
 		return;
 
-	pr_amve_dbg("ep_ipt_flag = %d, mtx_on= %d\n",
-		ep_ipt_flag, mtx_on);
+	pr_amve_dbg("[eye_proc] ep_ipt_flag = %d, mtx_on = %d, post_csc_type = 0x%x\n",
+		ep_ipt_flag, mtx_on, post_csc_type);
 
-	if (ep_ipt_flag) {
-		matrix_coef00_01 = VPP_POST2_MATRIX_COEF00_01;
-		matrix_coef02_10 = VPP_POST2_MATRIX_COEF02_10;
-		matrix_coef11_12 = VPP_POST2_MATRIX_COEF11_12;
-		matrix_coef20_21 = VPP_POST2_MATRIX_COEF20_21;
-		matrix_coef22 = VPP_POST2_MATRIX_COEF22;
-		matrix_coef13_14 = VPP_POST2_MATRIX_COEF13_14;
-		matrix_coef23_24 = VPP_POST2_MATRIX_COEF23_24;
-		matrix_coef15_25 = VPP_POST2_MATRIX_COEF15_25;
-		matrix_clip = VPP_POST2_MATRIX_CLIP;
-		matrix_offset0_1 = VPP_POST2_MATRIX_OFFSET0_1;
-		matrix_offset2 = VPP_POST2_MATRIX_OFFSET2;
-		matrix_pre_offset0_1 = VPP_POST2_MATRIX_PRE_OFFSET0_1;
-		matrix_pre_offset2 = VPP_POST2_MATRIX_PRE_OFFSET2;
-		matrix_en_ctrl = VPP_POST_MATRIX_EN_CTRL;
-		matrix2_en_ctrl = VPP_POST2_MATRIX_EN_CTRL;
-	}  else {
-		matrix_coef00_01 = VPP_POST_MATRIX_COEF00_01;
-		matrix_coef02_10 = VPP_POST_MATRIX_COEF02_10;
-		matrix_coef11_12 = VPP_POST_MATRIX_COEF11_12;
-		matrix_coef20_21 = VPP_POST_MATRIX_COEF20_21;
-		matrix_coef22 = VPP_POST_MATRIX_COEF22;
-		matrix_coef13_14 = VPP_POST_MATRIX_COEF13_14;
-		matrix_coef23_24 = VPP_POST_MATRIX_COEF23_24;
-		matrix_coef15_25 = VPP_POST_MATRIX_COEF15_25;
-		matrix_clip = VPP_POST_MATRIX_CLIP;
-		matrix_offset0_1 = VPP_POST_MATRIX_OFFSET0_1;
-		matrix_offset2 = VPP_POST_MATRIX_OFFSET2;
-		matrix_pre_offset0_1 = VPP_POST_MATRIX_PRE_OFFSET0_1;
-		matrix_pre_offset2 = VPP_POST_MATRIX_PRE_OFFSET2;
-		matrix_en_ctrl = VPP_POST_MATRIX_EN_CTRL;
-		matrix2_en_ctrl = VPP_POST2_MATRIX_EN_CTRL;
-	}
-
-	if (chip_type_id == chip_t7 || chip_type_id == chip_a9) {
-		matrix_coef00_01 = VPP_POST_MATRIX_COEF00_01;
-		matrix_coef02_10 = VPP_POST_MATRIX_COEF02_10;
-		matrix_coef11_12 = VPP_POST_MATRIX_COEF11_12;
-		matrix_coef20_21 = VPP_POST_MATRIX_COEF20_21;
-		matrix_coef22 = VPP_POST_MATRIX_COEF22;
-		matrix_coef13_14 = VPP_POST_MATRIX_COEF13_14;
-		matrix_coef23_24 = VPP_POST_MATRIX_COEF23_24;
-		matrix_coef15_25 = VPP_POST_MATRIX_COEF15_25;
-		matrix_clip = VPP_POST_MATRIX_CLIP;
-		matrix_offset0_1 = VPP_POST_MATRIX_OFFSET0_1;
-		matrix_offset2 = VPP_POST_MATRIX_OFFSET2;
-		matrix_pre_offset0_1 = VPP_POST_MATRIX_PRE_OFFSET0_1;
-		matrix_pre_offset2 = VPP_POST_MATRIX_PRE_OFFSET2;
-		matrix_en_ctrl = VPP_POST_MATRIX_EN_CTRL;
-
+	if ((chip_type_id == chip_t7 ||
+		chip_type_id == chip_a9) &&
+		post_csc_type != MATRIX_NULL) {
 		if (watermark_support) {
-			if (post_csc_type == MATRIX_YUV709F_RGB) {
-				post_pre_offset[0] = 0;
-				for (i = 0; i < 3; i++) {
-					offset[i] = 0;
-					for (j = 0; j < 3; j++)
-						post_mtx_coef[i][j] = vd1_ycbcrf2rgb_709[i][j];
-				}
-			} else {
-				post_pre_offset[0] = -64;
-				for (i = 0; i < 3; i++) {
-					offset[i] = 0;
-					for (j = 0; j < 3; j++)
-						post_mtx_coef[i][j] = vd1_ycbcr2rgb_709[i][j];
-				}
-			}
-
-			if (mtx_on) {
-				for (int i = 0; i < 3; i++) {
-					for (int j = 0; j < 3; j++) {
-						pre_offset[i] += mtx_ep[i][j] * post_pre_offset[j];
-						mtx_temp[i][j] = mtx_ep[i][j];
-					}
-				}
-				mtx_mul_mtx(mtx_temp, post_mtx_coef, mtx_out);
-			} else {
-				for (i = 0; i < 3; i++) {
-					pre_offset[i] = post_pre_offset[i];
-					for (j = 0; j < 3; j++)
-						mtx_out[i][j] = post_mtx_coef[i][j];
-				}
-			}
-			VSYNC_WRITE_VPP_REG_VPP_SEL(matrix_en_ctrl, 1, vpp_index);
+			matrix_coef00_01 = VPP_POST_MATRIX_COEF00_01;
+			matrix_coef02_10 = VPP_POST_MATRIX_COEF02_10;
+			matrix_coef11_12 = VPP_POST_MATRIX_COEF11_12;
+			matrix_coef20_21 = VPP_POST_MATRIX_COEF20_21;
+			matrix_coef22 = VPP_POST_MATRIX_COEF22;
+			matrix_coef13_14 = VPP_POST_MATRIX_COEF13_14;
+			matrix_coef23_24 = VPP_POST_MATRIX_COEF23_24;
+			matrix_coef15_25 = VPP_POST_MATRIX_COEF15_25;
+			matrix_clip = VPP_POST_MATRIX_CLIP;
+			matrix_offset0_1 = VPP_POST_MATRIX_OFFSET0_1;
+			matrix_offset2 = VPP_POST_MATRIX_OFFSET2;
+			matrix_pre_offset0_1 = VPP_POST_MATRIX_PRE_OFFSET0_1;
+			matrix_pre_offset2 = VPP_POST_MATRIX_PRE_OFFSET2;
+			matrix_en_ctrl = VPP_POST_MATRIX_EN_CTRL;
 		} else {
-			for (i = 0; i < 3; i++) {
-				pre_offset[i] = 0;
-				offset[i] = 0;
-				for (j = 0; j < 3; j++)
-					mtx_out[i][j] = mtx_ep[i][j];
-			}
-			VSYNC_WRITE_VPP_REG_VPP_SEL(matrix_en_ctrl, mtx_on & 0x1, vpp_index);
+			matrix_coef00_01 = VPP_POST2_MATRIX_COEF00_01;
+			matrix_coef02_10 = VPP_POST2_MATRIX_COEF02_10;
+			matrix_coef11_12 = VPP_POST2_MATRIX_COEF11_12;
+			matrix_coef20_21 = VPP_POST2_MATRIX_COEF20_21;
+			matrix_coef22 = VPP_POST2_MATRIX_COEF22;
+			matrix_coef13_14 = VPP_POST2_MATRIX_COEF13_14;
+			matrix_coef23_24 = VPP_POST2_MATRIX_COEF23_24;
+			matrix_coef15_25 = VPP_POST2_MATRIX_COEF15_25;
+			matrix_clip = VPP_POST2_MATRIX_CLIP;
+			matrix_offset0_1 = VPP_POST2_MATRIX_OFFSET0_1;
+			matrix_offset2 = VPP_POST2_MATRIX_OFFSET2;
+			matrix_pre_offset0_1 = VPP_POST2_MATRIX_PRE_OFFSET0_1;
+			matrix_pre_offset2 = VPP_POST2_MATRIX_PRE_OFFSET2;
+			matrix_en_ctrl = VPP_POST2_MATRIX_EN_CTRL;
 		}
 
+		if (post_csc_type == MATRIX_YUV709F_RGB) {
+			post_pre_offset[0] = 0;
+
+			for (i = 0; i < 3; i++) {
+				offset[i] = 0;
+
+				for (j = 0; j < 3; j++)
+					post_mtx_coef[i][j] = vd1_ycbcrf2rgb_709[i][j];
+			}
+		} else {
+			post_pre_offset[0] = -64;
+
+			for (i = 0; i < 3; i++) {
+				offset[i] = 0;
+
+				for (j = 0; j < 3; j++)
+					post_mtx_coef[i][j] = vd1_ycbcr2rgb_709[i][j];
+			}
+		}
+
+		if (mtx_on) {
+			for (i = 0; i < 3; i++) {
+				pre_offset[i] = post_pre_offset[i];
+
+				for (j = 0; j < 3; j++)
+					mtx_temp[i][j] = mtx_ep[i][j];
+			}
+
+			mtx_mul_mtx(mtx_temp, post_mtx_coef, mtx_out);
+		} else {
+			for (i = 0; i < 3; i++) {
+				pre_offset[i] = post_pre_offset[i];
+
+				for (j = 0; j < 3; j++)
+					mtx_out[i][j] = post_mtx_coef[i][j];
+			}
+		}
 	} else {
 		if (ep_ipt_flag) {
+			matrix_coef00_01 = VPP_POST2_MATRIX_COEF00_01;
+			matrix_coef02_10 = VPP_POST2_MATRIX_COEF02_10;
+			matrix_coef11_12 = VPP_POST2_MATRIX_COEF11_12;
+			matrix_coef20_21 = VPP_POST2_MATRIX_COEF20_21;
+			matrix_coef22 = VPP_POST2_MATRIX_COEF22;
+			matrix_coef13_14 = VPP_POST2_MATRIX_COEF13_14;
+			matrix_coef23_24 = VPP_POST2_MATRIX_COEF23_24;
+			matrix_coef15_25 = VPP_POST2_MATRIX_COEF15_25;
+			matrix_clip = VPP_POST2_MATRIX_CLIP;
+			matrix_offset0_1 = VPP_POST2_MATRIX_OFFSET0_1;
+			matrix_offset2 = VPP_POST2_MATRIX_OFFSET2;
+			matrix_pre_offset0_1 = VPP_POST2_MATRIX_PRE_OFFSET0_1;
+			matrix_pre_offset2 = VPP_POST2_MATRIX_PRE_OFFSET2;
+			matrix_en_ctrl = VPP_POST_MATRIX_EN_CTRL;
+			matrix2_en_ctrl = VPP_POST2_MATRIX_EN_CTRL;
+
 			VSYNC_WRITE_VPP_REG_VPP_SEL(matrix2_en_ctrl, mtx_on & 0x1, vpp_index);
 			VSYNC_WRITE_VPP_REG_VPP_SEL(matrix_en_ctrl, 0, vpp_index);
 		} else {
+			matrix_coef00_01 = VPP_POST_MATRIX_COEF00_01;
+			matrix_coef02_10 = VPP_POST_MATRIX_COEF02_10;
+			matrix_coef11_12 = VPP_POST_MATRIX_COEF11_12;
+			matrix_coef20_21 = VPP_POST_MATRIX_COEF20_21;
+			matrix_coef22 = VPP_POST_MATRIX_COEF22;
+			matrix_coef13_14 = VPP_POST_MATRIX_COEF13_14;
+			matrix_coef23_24 = VPP_POST_MATRIX_COEF23_24;
+			matrix_coef15_25 = VPP_POST_MATRIX_COEF15_25;
+			matrix_clip = VPP_POST_MATRIX_CLIP;
+			matrix_offset0_1 = VPP_POST_MATRIX_OFFSET0_1;
+			matrix_offset2 = VPP_POST_MATRIX_OFFSET2;
+			matrix_pre_offset0_1 = VPP_POST_MATRIX_PRE_OFFSET0_1;
+			matrix_pre_offset2 = VPP_POST_MATRIX_PRE_OFFSET2;
+			matrix_en_ctrl = VPP_POST_MATRIX_EN_CTRL;
+			matrix2_en_ctrl = VPP_POST2_MATRIX_EN_CTRL;
+
 			VSYNC_WRITE_VPP_REG_VPP_SEL(matrix2_en_ctrl, 0, vpp_index);
 			VSYNC_WRITE_VPP_REG_VPP_SEL(matrix_en_ctrl, mtx_on & 0x1, vpp_index);
 		}
@@ -4795,13 +4806,16 @@ void eye_proc(int mtx_ep[][4], int mtx_on, int vpp_index)
 		((mtx_out[1][1] & 0x1fff) << 16) | (mtx_out[1][2] & 0x1fff), vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(matrix_coef20_21,
 		((mtx_out[2][0] & 0x1fff) << 16) | (mtx_out[2][1] & 0x1fff), vpp_index);
-	VSYNC_WRITE_VPP_REG_VPP_SEL(matrix_coef22, (mtx_out[2][2] & 0x1fff), vpp_index);
+	VSYNC_WRITE_VPP_REG_VPP_SEL(matrix_coef22,
+		(mtx_out[2][2] & 0x1fff), vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(matrix_offset0_1,
 		((offset[0] & 0x7ff) << 16) | (offset[1] & 0x7ff), vpp_index);
-	VSYNC_WRITE_VPP_REG_VPP_SEL(matrix_offset2, (offset[2] & 0x7ff), vpp_index);
+	VSYNC_WRITE_VPP_REG_VPP_SEL(matrix_offset2,
+		(offset[2] & 0x7ff), vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(matrix_pre_offset0_1,
 		((pre_offset[0] & 0x7ff) << 16) | (pre_offset[1] & 0x7ff), vpp_index);
-	VSYNC_WRITE_VPP_REG_VPP_SEL(matrix_pre_offset2, (pre_offset[2] & 0x7ff), vpp_index);
+	VSYNC_WRITE_VPP_REG_VPP_SEL(matrix_pre_offset2,
+		(pre_offset[2] & 0x7ff), vpp_index);
 }
 #endif
 

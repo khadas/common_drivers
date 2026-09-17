@@ -613,7 +613,7 @@
 
 	freertos {
 		compatible = "amlogic,freertos";
-		status = "okay";
+		status = "disabled";
 		irqs_rsv = <32 411 249 224 227 415>;
 		/* 32-tick, 411-isp, 249-ge2d, 224-osd-viu2, 227-osd-viu1, 415-dewarp*/
 		info_offset = <0x1000>;

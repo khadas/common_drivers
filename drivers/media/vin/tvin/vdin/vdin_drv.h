@@ -1052,6 +1052,9 @@ struct vdin_lossy_comp_param_s {
 
 struct vdin_local_variable_s {
 	bool is_rgba_en;
+	bool vd1_ch1_stop_flag;/* IOC stop: 1; v4l2_isr uses RDMA to clear CH1_OUT_EN*/
+	bool vd1_ch1_hw_en; /* last CH1_OUT_EN written to hw */
+
 	unsigned int base_fr_chg_cnt;
 	unsigned int cur_hdcp_sts;
 	unsigned char hdcp_chg_cnt;

@@ -396,5 +396,5 @@ void vdin_secure_reg0_cfg(void);
 void vdin_sub_mif_mem_free(struct vdin_dev_s *devp);
 void vdin_sub_mif_stop(struct vdin_dev_s *devp);
 void vdin_sub_mif_vf(struct vdin_dev_s *devp);
-bool vdin_sub_mif_on(struct vdin_dev_s *devp);
+bool vdin_dual_disp_mif_on(struct vdin_dev_s *devp);
 #endif

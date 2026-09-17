@@ -3256,10 +3256,12 @@ void vdin_mute_vpp(struct vdin_dev_s *devp, bool en)
 	}
 }
 
-bool vdin_sub_mif_on(struct vdin_dev_s *devp)
+//only vdin1 mif or sub_mif enable
+bool vdin_dual_disp_mif_on(struct vdin_dev_s *devp)
 {
-	return (devp->vd1_sts_mif || devp->vd1_para_io.sw);
+	return ((!devp->vd1_sts_afbce && devp->vd1_sts_mif) || devp->local_var.vd1_ch1_hw_en);
 }
+
 
 void vdin_sub_mif_mem_free(struct vdin_dev_s *devp)
 {
@@ -3304,15 +3306,25 @@ void vdin_sub_mif_mem_free(struct vdin_dev_s *devp)
 
 void vdin_sub_mif_stop(struct vdin_dev_s *devp)
 {
-	unsigned int cnt = 20000;
+	unsigned int offset = devp->addr_offset;
+	unsigned long timeout;
+	u32 ch1 = 1;
 
 	devp->vd1_para_s_update = true;
 	devp->vd1_para_io.sw = 0;
-	if (devp->debug.vdin_stop_mif_cnt)
-		cnt = devp->debug.vdin_stop_mif_cnt;
-	usleep_range(cnt, cnt + 1000);
+	timeout = jiffies + msecs_to_jiffies(100);//100ms time_out
+	do {
+		ch1 = rd_bits(offset, VDIN_LFIFO_CTRL, CH1_OUT_EN_BIT, 1);
+		if (!ch1) {
+			devp->local_var.vd1_ch1_hw_en = false;
+			break;
+		}
+		usleep_range(10000, 11000);//10ms
+	} while (time_before(jiffies, timeout));
+
+	devp->local_var.vd1_ch1_hw_en = false;
 	if (devp->debug.vdin_dbg_en & VDIN_DBG_VDIN1_DUAL_DISPLAY)
-		pr_info("vd1 sub_mif_stop\n");
+		pr_info("vd1 sub_mif_stop ch1_en:%d\n", ch1);
 }
 
 void vdin_sub_mif_vf(struct vdin_dev_s *devp)
@@ -3348,6 +3360,12 @@ void vdin_path_update(struct vdin_dev_s *devp,
 			struct vf_entry *vfe)
 {
 	unsigned int offset = devp->addr_offset;
+	unsigned int ch1_en;
+	unsigned long phy_addr = 0;
+	u32 hw_baddr = 0;
+
+	if (!vfe)
+		return;
 
 	if (devp->vd1_sts_afbce) {
 		if (devp->vd1_afbce_pause && !devp->vd1_afbce_pause_io) {
@@ -3360,12 +3378,39 @@ void vdin_path_update(struct vdin_dev_s *devp,
 			devp->vd1_afbce_pause = true;
 		}
 	}
-	if (devp->vd1_para_s_update) {
+	if (!devp->vd1_para_s_update)
+		return;
+
+	ch1_en = devp->vd1_para_io.sw;
+	/* stop already asked CH1 off; do not queue enable again */
+	if (devp->local_var.vd1_ch1_stop_flag)
+		ch1_en = 0;
+	phy_addr = vfe->vf.canvas0_config[0].phy_addr;
+
+	/* canvas not bound: keep CH1 off */
+	if (ch1_en && !phy_addr) {
 		rdma_write_reg_bits(devp->rdma_handle,
-				VDIN_LFIFO_CTRL + offset, devp->vd1_para_io.sw, CH1_OUT_EN_BIT, 1);
-		devp->vd1_para_s_update = false;
-		if (devp->debug.vdin_isr_monitor & VDIN_ISR_MONITOR_VF)
-			pr_info("sub mif sw=%d cnt %d\n", devp->vd1_para_io.sw, devp->irq_cnt);
+				VDIN_LFIFO_CTRL + offset, 0, CH1_OUT_EN_BIT, 1);
+		devp->local_var.vd1_ch1_hw_en = false;
+		return;
+	}
+
+	/* BADDR takes effect now; CH1 RDMA takes effect next vsync */
+	if (ch1_en)
+		wr(offset, VDIN_WRMIF_LUMA_BADDR, phy_addr >> 4);
+
+	rdma_write_reg_bits(devp->rdma_handle,
+			VDIN_LFIFO_CTRL + offset, ch1_en, CH1_OUT_EN_BIT, 1);
+	devp->local_var.vd1_ch1_hw_en = ch1_en;
+	devp->vd1_para_s_update = false;
+
+	if (devp->debug.vdin_isr_monitor & VDIN_ISR_MONITOR_BUFFER) {
+		hw_baddr = rd(offset, VDIN_WRMIF_LUMA_BADDR);
+		pr_info("vdin%d irq:%d vf:%d sw:%d ch1:%d hw_en:%d phy:0x%lx baddr:0x%x\n",
+			devp->index, devp->irq_cnt,
+			vfe ? vfe->vf.index : -1,
+			devp->vd1_para_io.sw, ch1_en, devp->local_var.vd1_ch1_hw_en,
+			phy_addr, hw_baddr);
 	}
 }
 
@@ -5407,16 +5452,18 @@ bool vdin_write_done_check(struct vdin_dev_s *devp)
 #endif
 
 	if (devp->dtdata->hw_ver == VDIN_HW_A9 && devp->hw_core == VDIN_HW_CORE_LITE) {
-		if (devp->vd1_sts_afbce && !devp->vd1_afbce_pause && vdin_sub_mif_on(devp))
-			ret = done_flag && done_afbce_flag;
-		else if (devp->vd1_sts_afbce && !devp->vd1_afbce_pause && !vdin_sub_mif_on(devp))
-			ret = done_afbce_flag;
-		else if ((!devp->vd1_sts_afbce || devp->vd1_afbce_pause) && vdin_sub_mif_on(devp))
+		if (devp->vd1_sts_afbce && !devp->vd1_afbce_pause) {
+			if (vdin_dual_disp_mif_on(devp))
+				ret = done_flag && done_afbce_flag;
+			else
+				ret = done_afbce_flag;
+		} else if (vdin_dual_disp_mif_on(devp)) {
 			ret = done_flag;
+		}
 	}
 
 	if (devp->debug.vdin_isr_monitor & VDIN_ISR_MONITOR_WRITE_DONE)
-		pr_info("vdin%d irq:%d,ret:%d,check:%d,afbce:%d %d mif:%d %d;mif sts:%d\n",
+		pr_info("vdin%d irq:%d,ret:%d,check:%d,afbce:%d %d mif:%d %d;sub_mif_sts:%d\n",
 			devp->index, devp->stats.wr_done_irq_cnt,
 			ret, devp->stats.write_done_check,
 			devp->stats.afbce_normal_cnt, devp->stats.afbce_abnormal_cnt,

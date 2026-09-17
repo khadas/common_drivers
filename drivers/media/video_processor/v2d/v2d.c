@@ -1004,12 +1004,10 @@ static void set_output_buffer_area(struct v2d_dev *dev, struct frames_info_t *fr
 	if (dev->dev_choice == COMPOSER_WITH_GE2D) {
 		v2d_print(dev->index, PRINT_GE2D, "ge2d process out_buffer crop.\n");
 		if (dev->work_mode == V2D_MODE_ROTATE) {
-			dst_w = dev->buf_height * src_w / src_h;
-			dst_h = dev->buf_height;
 			out_crop[0] = 0;
-			out_crop[1] = (dev->buf_width - dev->buf_height * src_w / src_h) / 2;
-			out_crop[2] = dev->buf_height - dst_h;
-			out_crop[3] = (dev->buf_width - dev->buf_height * src_w / src_h) / 2;
+			out_crop[1] = 0;
+			out_crop[2] = 0;
+			out_crop[3] = 0;
 
 			frames_info->out_buffer.dst_x = vframe_info_cur->dst_x;
 			frames_info->out_buffer.dst_y = vframe_info_cur->dst_y;
@@ -1565,10 +1563,17 @@ static int config_ge2d_param(struct v2d_dev *dev,
 		v2d_composer_param->frame_axis.height);
 
 	dev->ge2d_para.angle = cur_transform;
-	dev->ge2d_para.position_left = v2d_composer_param->frame_axis.left;
-	dev->ge2d_para.position_top = v2d_composer_param->frame_axis.top;
-	dev->ge2d_para.position_width = v2d_composer_param->frame_axis.width;
-	dev->ge2d_para.position_height = v2d_composer_param->frame_axis.height;
+	if (dev->work_mode == V2D_MODE_ROTATE) {
+		dev->ge2d_para.position_left = 0;
+		dev->ge2d_para.position_top = 0;
+		dev->ge2d_para.position_width = dev->buf_width;
+		dev->ge2d_para.position_height = dev->buf_height;
+	} else {
+		dev->ge2d_para.position_left = v2d_composer_param->frame_axis.left;
+		dev->ge2d_para.position_top = v2d_composer_param->frame_axis.top;
+		dev->ge2d_para.position_width = v2d_composer_param->frame_axis.width;
+		dev->ge2d_para.position_height = v2d_composer_param->frame_axis.height;
+	}
 
 	return 0;
 }

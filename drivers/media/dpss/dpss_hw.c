@@ -1913,7 +1913,7 @@ void irq_pre_vs(void)
 		state_st->enable_last_drop = true;
 	else
 		state_st->enable_last_drop = false;
-	if (state_st->force_disable_drop_last || prm_top->trig_byp_mc)
+	if (state_st->force_disable_drop_last)
 		state_st->enable_last_drop = false;
 
 	if (state_st->is_seek_bar && state_st->dpe_ready)
@@ -2376,18 +2376,13 @@ void irq_inp(void)
 	}
 
 	dpss_inp_reg_monitor();
-	dbg_h2("inp_ibuf:%d, dae_ibuf:%d, sw_int_cnt:%d\n",
-		ro_inp_ibuf, ro_dae_ibuf, dpss_inp_frm_cnt);
-	dbg_h2("glb_mot:%8d,glb_mot_film:%8d,film_mode:%2d,inp_ofrm_vld:%d,enable_fw=%d\n",
-		ro_fd_glb_mot_all, ro_fd_glb_mot_all_film, inp_film_mode, inp_ofrm_vld, enable_fw);
-
-	dpss_inp_frm_cnt++;
 
 	if (prm_top->dpss_mode != DPSS_FRC_MODE) {
 		if (prm_top->is_i && dpss_inp_frm_cnt == 2) {
 			inp_ofrm_vld = 0;
 			w_reg_bit(FRC_AUTO_MODE_INP_OFRM_WREN, inp_ofrm_vld, 0, 1);
-		} else if (!frc_top->memc_enable) {
+		} else if (!frc_top->memc_enable ||
+			(pchip_st->state_st.need_inp_ofrm_vld && !inp_ofrm_vld)) {
 			inp_ofrm_vld = 1;
 			w_reg_bit(FRC_AUTO_MODE_INP_OFRM_WREN, inp_ofrm_vld, 0, 1);
 		}
@@ -2398,6 +2393,12 @@ void irq_inp(void)
 			w_reg_bit(FRC_INP_HOLD_CTRL, 1, 31, 1);
 	}
 
+	dbg_h2("inp_ibuf:%d, dae_ibuf:%d, sw_int_cnt:%d\n",
+		ro_inp_ibuf, ro_dae_ibuf, dpss_inp_frm_cnt);
+	dbg_h2("glb_mot:%8d,glb_mot_film:%8d,film_mode:%2d,inp_ofrm_vld:%d,enable_fw=%d\n",
+		ro_fd_glb_mot_all, ro_fd_glb_mot_all_film, inp_film_mode, inp_ofrm_vld, enable_fw);
+
+	dpss_inp_frm_cnt++;
 	//don't add  logic after triggle function,add by fxj
 	if (badedit_en) {	////write inp frmae valid flag by fw
 		if (inp_start_sel) {	//1st frame

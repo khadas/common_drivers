@@ -3185,14 +3185,17 @@ void dpss_h_update_frc(struct vframe_s *vfm)
 			is_dos, is_4k2k, src_w, src_h, state_st->mc_bypass_always);
 	}
 
-	if (vfm->type_ext & VIDTYPE_EXT_DPSS_EOS && !state_st->need_drop_dd &&
-			!state_st->is_seek_bar) {
+	if (vfm->type_ext & (VIDTYPE_EXT_DPSS_EOS | VIDTYPE_EXT_PAUSE_FRAME) &&
+			!state_st->need_drop_dd && !state_st->is_seek_bar) {
 		state_st->need_drop_dd = true;
 		dbg_f2("need_drop_dd=%d\n", state_st->need_drop_dd);
-	} else if (!(vfm->type_ext & VIDTYPE_EXT_DPSS_EOS) && state_st->need_drop_dd) {
+	} else if (!(vfm->type_ext & (VIDTYPE_EXT_DPSS_EOS | VIDTYPE_EXT_PAUSE_FRAME)) &&
+			state_st->need_drop_dd) {
 		state_st->need_drop_dd = false;
 		dbg_f2("need_drop_dd=%d\n", state_st->need_drop_dd);
 	}
+
+	state_st->need_inp_ofrm_vld = vfm->type_ext & VIDTYPE_EXT_PAUSE_FRAME;
 
 	if (state_st->is_seek_bar && !(vfm->type_ext & VIDTYPE_EXT_DPSS_EOS))
 		state_st->is_seek_bar = false;

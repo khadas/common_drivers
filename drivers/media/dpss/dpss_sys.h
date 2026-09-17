@@ -638,6 +638,7 @@ struct frc_state_s {
 	bool enable_seek_drop; //seek drop frame
 	bool seek_drop_work;
 	bool need_drop_dd;
+	bool need_inp_ofrm_vld;
 	bool is_seek_bar;
 	bool is_eos_flag;
 	bool force_disable_drop_last;

@@ -1237,6 +1237,7 @@ bool hw_dpss_dpe_info_cfg(struct PRM_DPSS_TOP *prm_top, bool obuf_rdy)
 			dpss_tag_prepare_no_cfg(display_buf_info);
 			return false;
 		}
+		need_update_res_swth = true;
 		state_st->mc_last_idx = dpe_pre_pixl_buf;
 		dpe_intp_phs = 0;
 		state_st->is_pause_state_last_frmae = true;

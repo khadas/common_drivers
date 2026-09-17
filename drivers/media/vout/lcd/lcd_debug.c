@@ -480,9 +480,10 @@ static int lcd_info_basic_print(struct aml_lcd_drv_s *pdrv, char *buf, int offse
 
 	n = lcd_debug_info_len(len + offset);
 	len += snprintf((buf + len), n,
-		"%s(%ux%umm), %s %ubit, %dppc, %ux%u@%d.%02dHz\n",
+		"%s(%ux%umm, %u:%u), %s %ubit, %dppc, %ux%u@%d.%02dHz\n",
 		pconf->basic.model_name,
 		pconf->basic.screen_width, pconf->basic.screen_height,
+		pconf->basic.aspect_ratio_w, pconf->basic.aspect_ratio_h,
 		lcd_type_type_to_str(pconf->basic.lcd_type),
 		pconf->timing.act_timing.lcd_bits, pconf->timing.ppc,
 		pconf->timing.act_timing.h_active, pconf->timing.act_timing.v_active,

@@ -849,6 +849,8 @@ static int lcd_config_load_from_dts(struct aml_lcd_drv_s *pdrv, struct aml_lcd_d
 	ptiming->cfmt = panel_bit2fmt(ptiming->lcd_bits, CTYPE_RGB);
 	pconf->basic.screen_width = para[5];
 	pconf->basic.screen_height = para[6];
+	pconf->basic.aspect_ratio_w = pconf->basic.screen_width;
+	pconf->basic.aspect_ratio_h = pconf->basic.screen_height;
 
 	ret = of_property_read_u32_array(child, "range_setting", &para[0], 6);
 	if (ret) {
@@ -1388,6 +1390,10 @@ static int lcd_panel_parse_basic(struct json_parse_s *jsp,
 	child = json_get_object_child(jsp, json, "screen_size");
 	cfg->screen_width = json_get_arr_u32(jsp, child, 0, 16);
 	cfg->screen_height = json_get_arr_u32(jsp, child, 1, 9);
+
+	child = json_get_object_child(jsp, json, "aspect_ratio");
+	cfg->aspect_ratio_w = json_get_arr_u32(jsp, child, 0, cfg->screen_width);
+	cfg->aspect_ratio_h = json_get_arr_u32(jsp, child, 1, cfg->screen_height);
 
 	return 0;
 }
@@ -2501,6 +2507,10 @@ static int lcd_config_load_from_ini(struct aml_lcd_drv_s *pdrv, struct aml_lcd_d
 	lcd_bits = lcd_ini_get_val(inip, psec, "lcd_bits", 10);
 	pconf->basic.screen_width = lcd_ini_get_val(inip, psec, "screen_width", 16);
 	pconf->basic.screen_height = lcd_ini_get_val(inip, psec, "screen_height", 9);
+	pconf->basic.aspect_ratio_w = lcd_ini_get_val(inip, psec,
+		"aspect_ratio_width", pconf->basic.screen_width);
+	pconf->basic.aspect_ratio_h = lcd_ini_get_val(inip, psec,
+		"aspect_ratio_height", pconf->basic.screen_height);
 
 	ptiming = lcd_timing_alloc(pdrv, dev_p);
 	if (!ptiming) {

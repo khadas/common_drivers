@@ -1358,8 +1358,8 @@ void lcd_vinfo_update(struct aml_lcd_drv_s *pdrv)
 	vinfo->width = pconf->timing.act_timing.h_active;
 	vinfo->height = pconf->timing.act_timing.v_active;
 	vinfo->field_height = pconf->timing.act_timing.v_active;
-	vinfo->aspect_ratio_num = pconf->basic.screen_width;
-	vinfo->aspect_ratio_den = pconf->basic.screen_height;
+	vinfo->aspect_ratio_num = pconf->basic.aspect_ratio_w;
+	vinfo->aspect_ratio_den = pconf->basic.aspect_ratio_h;
 	vinfo->screen_real_width = pconf->basic.screen_width;
 	vinfo->screen_real_height = pconf->basic.screen_height;
 	vinfo->sync_duration_num = pconf->timing.act_timing.sync_duration_num;

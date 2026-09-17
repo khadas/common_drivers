@@ -754,8 +754,8 @@ static void lcd_act_timing_update_to_vinfo(struct aml_lcd_drv_s *pdrv)
 	pdrv->vinfo.width = ptiming->h_active;
 	pdrv->vinfo.height = ptiming->v_active;
 	pdrv->vinfo.field_height = ptiming->v_active;
-	pdrv->vinfo.aspect_ratio_num = pdrv->curr_dev->dev_cfg.basic.screen_width;
-	pdrv->vinfo.aspect_ratio_den = pdrv->curr_dev->dev_cfg.basic.screen_height;
+	pdrv->vinfo.aspect_ratio_num = pdrv->curr_dev->dev_cfg.basic.aspect_ratio_w;
+	pdrv->vinfo.aspect_ratio_den = pdrv->curr_dev->dev_cfg.basic.aspect_ratio_h;
 	pdrv->vinfo.screen_real_width = pdrv->curr_dev->dev_cfg.basic.screen_width;
 	pdrv->vinfo.screen_real_height = pdrv->curr_dev->dev_cfg.basic.screen_height;
 	pdrv->vinfo.sync_duration_num = ptiming->sync_duration_num;

@@ -185,6 +185,8 @@ struct lcd_basic_s {
 
 	unsigned short screen_width;  /* screen physical width(unit: mm) */
 	unsigned short screen_height; /* screen physical height(unit: mm) */
+	unsigned short aspect_ratio_w;  //width
+	unsigned short aspect_ratio_h;  //height
 };
 
 #define LCD_CLK_FRAC_UPDATE     BIT(0)

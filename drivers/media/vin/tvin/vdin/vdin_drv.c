@@ -431,8 +431,14 @@ static void vdin_frame_valid(struct vdin_dev_s *devp, struct vf_entry *vfe)
 	if (devp->vd1_sts_afbce && !devp->vd1_afbce_pause)
 		vfe->afbce_frame_valid = 1;
 
-	if (vdin_sub_mif_on(devp))
+	if (vdin_dual_disp_mif_on(devp))
 		vfe->mif_frame_valid = 1;
+
+	if (devp->debug.vdin_isr_monitor & VDIN_ISR_MONITOR_BUFFER)
+		pr_info("irq:%d vf:%d mif_v:%d afbce_v:%d ch1_hw:%d sw:%d phy:0x%lx\n",
+			devp->irq_cnt, vfe->vf.index, vfe->mif_frame_valid, vfe->afbce_frame_valid,
+			devp->local_var.vd1_ch1_hw_en, devp->vd1_para_io.sw,
+			vfe->vf.canvas0_config[0].phy_addr);
 }
 
 /* A9 vdin1 mif path requires notifying the HWC of the current frame's security status. */
@@ -5382,6 +5388,10 @@ irqreturn_t vdin_v4l2_isr(int irq, void *dev_id)
 irq_handled:
 	//vdin_force_mif_ctl(devp, devp->flags & VDIN_FLAG_RDMA_ENABLE, true);
 	vdin_dbg_access_reg(devp, 1);
+	if (devp->local_var.vd1_ch1_stop_flag && devp->rdma_handle)
+		rdma_write_reg_bits(devp->rdma_handle,
+				    VDIN_LFIFO_CTRL + devp->addr_offset, 0,
+				    CH1_OUT_EN_BIT, 1);
 	devp->vdin_irq_flag = 0;
 	spin_unlock_irqrestore(&devp->isr_lock, flags);
 #ifdef CONFIG_AMLOGIC_MEDIA_RDMA
@@ -6545,7 +6555,6 @@ static long vdin_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 				devp->vd1_para_io.y = vdin_v4l2_param.dst_height;
 				devp->vd1_para_io.bits = vdin_v4l2_param.bit_dep;
 				devp->vd1_para_io.dst_fmt = vdin_v4l2_param.dst_fmt;
-				devp->vd1_para_io.sw = true;
 				devp->vd1_para_io.type =
 					devp->curr_field_type &
 					(~(VIDTYPE_COMPRESS | VIDTYPE_SCATTER));
@@ -6555,12 +6564,14 @@ static long vdin_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 					VDIN_YUV444_8BIT_PER_PIXEL_BYTE;
 				devp->canvas_w = roundup(devp->canvas_active_w,
 							 devp->canvas_align);
-				devp->vd1_para_s_update = true;
 				devp->vd1_sts_mif = true;
-				if (devp->debug.vdin_dbg_en & VDIN_DBG_VDIN1_DUAL_DISPLAY)
-					pr_info("start:sub mif %dx%d canvas_w=%d canvas_h=%d\n",
-					  devp->vd1_para_io.x, devp->vd1_para_io.y,
-					  devp->canvas_w, devp->canvas_h);
+				devp->local_var.vd1_ch1_hw_en = false;
+				devp->vd1_para_io.sw = true;
+				devp->vd1_para_s_update = true;
+				pr_info("start:sub mif %dx%d cvs_w=%d cvs_h=%d sw:%d\n",
+					devp->vd1_para_io.x, devp->vd1_para_io.y,
+					devp->canvas_w, devp->canvas_h,
+					devp->vd1_para_io.sw);
 				break;
 			} else if (sel_afbce == 1 && devp->vd1_sts_mif) {
 				//do nothing:
@@ -6661,15 +6672,18 @@ static long vdin_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			//step 3: clear memory;
 
 			//clear vfm addr:
+			devp->local_var.vd1_ch1_stop_flag = true;
 			vdin_sub_mif_stop(devp);
 			vdin_sub_mif_mem_free(devp);
-
+			devp->local_var.vd1_ch1_stop_flag = false;
 			devp->vd1_sts_mif = false;
 			if (devp->debug.vdin_dbg_en & VDIN_DBG_VDIN1_DUAL_DISPLAY)
 				pr_info("STOP sub mif\n");
 			break;
 		} else if (devp->vd1_sts_afbce && sel_afbce && devp->vd1_sts_mif) {
 			//stop mif when mif exit, need stop mif first
+			devp->local_var.vd1_ch1_stop_flag = true;
+			vdin_sub_mif_stop(devp);
 			vd1_need_free = true;
 			if (devp->debug.vdin_dbg_en & VDIN_DBG_VDIN1_DUAL_DISPLAY)
 				pr_info("STOP sub mif fist then STOP afbce\n");
@@ -6710,8 +6724,10 @@ static long vdin_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			devp->hv_reverse_en = 0;
 			memset(&devp->keystone_parm, 0, sizeof(devp->keystone_parm));
 		}
-		if (vd1_need_free)
+		if (vd1_need_free) {
 			vdin_sub_mif_mem_free(devp);
+			devp->local_var.vd1_ch1_stop_flag = false;
+		}
 		devp->vd1_sts_mif = false;
 		devp->vd1_sts_afbce = false;
 		devp->vd1_afbce_pause = 0;
@@ -7211,9 +7227,13 @@ static ssize_t vdin_read(struct file *file, char __user *buf,
 	/*index = report_canvas_index;*/
 	vf_info.index = vfe->vf.index;
 	vf_info.crc = vfe->vf.crc;
-	if (devp->debug.vdin_dbg_en & VDIN_DBG_VDIN1_DUAL_DISPLAY)
-		pr_info("%s:ch[%d] idx[%d] %d, 0x%lx\n", "vf__rd",
-			devp->index, vfe->vf.index, vf_info.index, vfe->vf.compHeadAddr);
+	if (devp->debug.vdin_isr_monitor & VDIN_ISR_MONITOR_BUFFER)
+		pr_info("%s:ch[%d] idx[%d] %d, head:0x%lx canvas:0x%lx mif_v:%d afbce_v:%d\n",
+			"vf__rd",
+			devp->index, vfe->vf.index, vf_info.index,
+			vfe->vf.compHeadAddr,
+			vfe->vf.canvas0_config[0].phy_addr,
+			vfe->mif_frame_valid, vfe->afbce_frame_valid);
 	/* vdin get frame time */
 	vf_info.ready_clock[0] = vfe->vf.ready_clock[0];
 

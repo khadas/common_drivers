@@ -960,7 +960,7 @@ void tvin_smr(struct vdin_dev_s *devp)
 					sm_p->exit_prestable_cnt = 0;
 					sm_atv_prestable_fmt = info->fmt;
 
-					if (devp->debug.sm_debug_enable) {
+					if (devp->debug.sm_debug_enable & VDIN_SM_LOG_L_2) {
 						pr_info("[smr.%d]unstable-->prestable",
 							devp->index);
 						pr_info("and format is %d(%s)\n",

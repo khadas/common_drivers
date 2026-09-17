@@ -1234,6 +1234,7 @@ static int dirspi_dma_trig(struct spi_device *spi,
 	u32 in_sel, delay = TRIG_DELAY_MIN;
 	u8 idx;
 	int desc_num = 1;
+	int i;
 	int ret;
 
 	cdata = (struct spicc_controller_data *)spi->controller_data;
@@ -1244,9 +1245,9 @@ static int dirspi_dma_trig(struct spi_device *spi,
 	}
 
 	dev_info(dev, "ping_pong_num %d, len %d, src %d\n", ping_pong_num, len, src);
-	for (int j = 0; j < ping_pong_num; j++)
-		pr_info("\t[%d]: tx_dma=0x%lx, rx_dma=0x%lx\n", j,
-			(ulong)tx_dma_list[j], (ulong)rx_dma_list[j]);
+	for (i = 0; i < ping_pong_num; i++)
+		pr_info("\t[%d]: tx_dma=0x%lx, rx_dma=0x%lx\n", i,
+			(ulong)tx_dma_list[i], (ulong)rx_dma_list[i]);
 
 	if (!ping_pong_num || ping_pong_num > SPISG_PING_PONG_MAX) {
 		dev_err(dev, "invalid ping_pong_num %d\n", ping_pong_num);
@@ -1298,7 +1299,7 @@ static int dirspi_dma_trig(struct spi_device *spi,
 
 	spicc->ping_pong_num = ping_pong_num;
 	desc = spicc->dirspi_desc + DESCS_PER_DIRSPI_XFER;
-	for (int i = 1; i < ping_pong_num; i++) {
+	for (i = 1; i < ping_pong_num; i++) {
 		memcpy(desc, spicc->dirspi_desc, sizeof(*desc) * DESCS_PER_DIRSPI_XFER);
 		desc->tx_paddr = tx_dma_list[i];
 		desc->rx_paddr = rx_dma_list[i];

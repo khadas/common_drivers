@@ -306,6 +306,7 @@ int ldim_spi_write_dma_trig(struct spi_device *spi, unsigned char *tbuf,
 	struct spicc_controller_data *cdata = spi->controller_data;
 	struct aml_ldim_driver_s *ldim_drv = aml_ldim_get_driver();
 	struct spi_private_data *priv;
+	int i;
 	int xlen, ret;
 
 	if (!cdata || !cdata->priv || !spi->controller)
@@ -331,7 +332,7 @@ int ldim_spi_write_dma_trig(struct spi_device *spi, unsigned char *tbuf,
 
 	//copy duty to spi tx buf
 	if (ldim_drv->transmit_dly_cnt) {
-		for (int i = 0; i < priv->ping_pong_num; i++)
+		for (i = 0; i < priv->ping_pong_num; i++)
 			memset(priv->tx_buf[i], 0, xlen * sizeof(unsigned char));
 	}
 
@@ -592,10 +593,16 @@ void ldim_spi_async_busy_proc(void)
 
 void ldim_spi_free_duty_buffers(struct spi_device *spi, bool rx)
 {
-	struct device *dev = spi->controller->dev.parent;
+	struct device *dev;
 	struct spicc_controller_data *cdata = spi->controller_data;
-	struct spi_private_data *priv = cdata->priv;
+	struct spi_private_data *priv;
 	int i;
+
+	if (!cdata || !cdata->priv || !spi->controller)
+		return;
+
+	dev = spi->controller->dev.parent;
+	priv = cdata->priv;
 
 	for (i = 0; i < priv->ping_pong_num; i++) {
 		if (priv->tx_buf[i]) {
@@ -623,11 +630,17 @@ void ldim_spi_free_duty_buffers(struct spi_device *spi, bool rx)
 
 int ldim_spi_alloc_duty_buffers(struct spi_device *spi, bool rx)
 {
-	struct device *dev = spi->controller->dev.parent;
+	struct device *dev;
 	struct spicc_controller_data *cdata = spi->controller_data;
-	struct spi_private_data *priv = cdata->priv;
-	int i, ret = 0;
+	struct spi_private_data *priv;
+	int i;
+	int ret = 0;
 
+	if (!cdata || !cdata->priv || !spi->controller)
+		return -ENODEV;
+
+	dev = spi->controller->dev.parent;
+	priv = cdata->priv;
 	memset(priv->tx_buf, 0, sizeof(priv->tx_buf));
 	memset(priv->rx_buf, 0, sizeof(priv->rx_buf));
 	memset(priv->tx_dma, 0, sizeof(priv->tx_dma));

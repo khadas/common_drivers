@@ -11,11 +11,13 @@
 #include <linux/device.h>
 #include <linux/platform_device.h>
 #include <linux/mutex.h>
+#include <linux/math64.h>
 #include <linux/io.h>
 #include <linux/module.h>
 #include <linux/kernel.h>
 #include <linux/slab.h>
 #include <linux/mm.h>
+#include <linux/atomic.h>
 #include <linux/reboot.h>
 #include <linux/memblock.h>
 #include <linux/sched/clock.h>
@@ -58,7 +60,7 @@ struct ramdump_dma_info {
 	struct device *dev;         // Pointer to the device structure
 };
 
-struct ramdump_dma_info dma_t;
+static struct ramdump_dma_info dma_t;
 #define DMA_STS0_READY          0xf
 #define DMA_EOC_FLAG            0x2
 #define REG_OFFSET_T0           (TXLX_DMA_T0)
@@ -68,28 +70,38 @@ struct ramdump_dma_info dma_t;
 static unsigned long ramdump_base;
 static unsigned long ramdump_size;
 static bool ramdump_disable			=	1;
-void __iomem *cfg_sticky_reg;   // REG_MDUMP_CPUBOOT_STATUS
+static void __iomem *cfg_sticky_reg;   // REG_MDUMP_CPUBOOT_STATUS
 
-#define WAIT_TIMEOUT		(40ULL * 1000 * 1000 * 1000)
 #define SAVE_DATA_BY_INIT_RC_SHELL			1
 
 struct ramdump {
 	unsigned long       mem_size;
 	unsigned long       mem_base;
 #ifdef SAVE_DATA_BY_INIT_RC_SHELL
-	struct mutex        read_lock;  // Protects ramdump read operations
+	struct mutex        io_lock;  // only for compmsg bin file
 	struct kobject      *kobj;
+	bool                io_lock_initialized;
 	loff_t              last_logged_off;
 	phys_addr_t         window_paddr;
 	void                *window_vaddr;
 	size_t              window_size;
+	bool                finish_logged;
 #endif
 	struct delayed_work work;
+	bool                work_scheduled;
+	bool                notifier_registered;
+	bool                hook_registered;
 	int                 disable;
 };
 
 static struct ramdump *ram;
-char ramdump_info[256];
+#ifdef CONFIG_ARM64
+/*
+ * Filled once at boot, consumed offline by: strings DUMP | grep aml_ramdump
+ * (content lookup in the full DDR dump, not via kallsyms symbol name).
+ */
+static char ramdump_info[256];
+#endif
 
 static void ramdump_parse_info(void)
 {
@@ -129,13 +141,19 @@ static int early_ramdump_para(char *buf)
 
 	if (strcmp(buf, "disabled") == 0) {
 		ramdump_disable = 1;
+		ramdump_base = 0;
+		ramdump_size = 0;
 	} else {
 		ret = sscanf(buf, "%lx,%lx", &ramdump_base, &ramdump_size);
-		if (ret != 2) {
+		if (ret == 2) {
+			ramdump_disable = 0;
+			ramdump_parse_info();
+		} else {
 			ramdump_disable = 1;
+			ramdump_base = 0;
+			ramdump_size = 0;
+			pr_err("ramdump: invalid parameter: %s\n", buf);
 		}
-		ramdump_disable = 0;
-		ramdump_parse_info();
 	}
 	return 0;
 }
@@ -150,11 +168,19 @@ static ssize_t ramdump_bin_read(struct file *filp, struct kobject *kobj,
 				char *buf, loff_t off, size_t count)
 {
 	void *p = NULL;
+	ssize_t ret = 0;
 
-	if (!ram->mem_base || off >= ram->mem_size) {
-		pr_info("crash sysfsnode data err.\n");
-		return 0;
+	mutex_lock(&ram->io_lock);
+
+	if (!ram->mem_base) {
+		pr_err("ramdump: bin read without dump area, off=%llu\n",
+		       (unsigned long long)off);
+		ret = -ENODEV;
+		goto out;
 	}
+
+	if (off >= ram->mem_size)
+		goto out;	/* EOF: return 0 */
 
 	if (off + count > ram->mem_size)
 		count = ram->mem_size - off;
@@ -171,18 +197,23 @@ static ssize_t ramdump_bin_read(struct file *filp, struct kobject *kobj,
 		ram->window_paddr = ramdump_base + ALIGN_DOWN(off, MAP_WINDOW_SIZE);
 		ram->window_size  = MAP_WINDOW_SIZE;
 		ram->window_vaddr  = memremap(ram->window_paddr, ram->window_size, MEMREMAP_WB);
-		if (!ram->window_vaddr)
-			return -ENOMEM;
+		if (!ram->window_vaddr) {
+			ret = -ENOMEM;
+			goto out;
+		}
 	}
 
 	p = (void *)(ram->window_vaddr + (ramdump_base + off - ram->window_paddr));
+
+	/* Limit count to the mapped window to avoid out-of-bound access */
+	if (count > ram->window_size - (size_t)(p - ram->window_vaddr))
+		count = ram->window_size - (size_t)(p - ram->window_vaddr);
 #else
 	p = (void *)(ram->mem_base + off);
 #endif
 
-	mutex_lock(&ram->read_lock);
 	memcpy(buf, p, count);
-	mutex_unlock(&ram->read_lock);
+	ret = count;
 
 	/* Log when offset moves forward by 200MB */
 	if (off >= ram->last_logged_off + DUMP_LOG_STEP) {
@@ -193,38 +224,56 @@ static ssize_t ramdump_bin_read(struct file *filp, struct kobject *kobj,
 	}
 
 	/* Log once at the end of the dump */
-	if (off + count >= ram->mem_size)
+	if (!ram->finish_logged && off + count >= ram->mem_size) {
 		pr_info("read finished. Total: 0x%llx (%llu MB)\n",
 			(unsigned long long)ram->mem_size,
 			(unsigned long long)(ram->mem_size >> 20));
+		ram->finish_logged = true;
+	}
 
-	return count;
+out:
+	mutex_unlock(&ram->io_lock);
+	return ret;
 }
 
 static void meson_set_reboot_reason(int reboot_reason)
 {
-	struct arm_smccc_res smccc;
+	struct arm_smccc_res smccc = {0};
 
 	arm_smccc_smc(SET_REBOOT_REASON,
 		      reboot_reason, 0, 0, 0, 0, 0, 0, &smccc);
 }
+
+/* forward declaration: ramdump_bin_write unregisters the notifier
+ * when "disable" is written to compmsg, before its definition below
+ */
+static struct notifier_block panic_notifier;
 
 static ssize_t ramdump_bin_write(struct file *filp,
 				 struct kobject *kobj,
 				 struct bin_attribute *bin_attr,
 				 char *buf, loff_t off, size_t count)
 {
-	if (ram->mem_base && !strncmp("reboot", buf, 6))
-		kernel_restart("RAM-DUMP finished\n");
+	/* buf holds exactly count bytes and is not NUL-terminated.
+	 * Deliberate loose prefix match: "reboot..." restarts the kernel.
+	 */
+	mutex_lock(&ram->io_lock);
 
-	if (!strncmp("disable", buf, 7)) {
+	if (ram->mem_base && count >= 6 && !strncmp("reboot", buf, 6)) {
+		mutex_unlock(&ram->io_lock);
+		kernel_restart("RAM-DUMP finished\n");
+	}
+
+	if (count >= 7 && !strncmp("disable", buf, 7)) {
 		ram->disable = 1;
 		meson_set_reboot_reason(MESON_NORMAL_BOOT);
+		if (ram->notifier_registered)
+			atomic_notifier_chain_unregister(&panic_notifier_list,
+							 &panic_notifier);
+		ram->notifier_registered = false;
 	}
-	if (!strncmp("enable", buf, 6)) {
-		ram->disable = 0;
-		meson_set_reboot_reason(MESON_KERNEL_PANIC);
-	}
+
+	mutex_unlock(&ram->io_lock);
 
 	return count;
 }
@@ -239,14 +288,6 @@ static struct bin_attribute ramdump_attr = {
 };
 
 #endif /* end SAVE_DATA_BY_INIT_RC_SHELL */
-
-int ramdump_disabled(void)
-{
-	if (ram)
-		return ram->disable;
-	return 0;
-}
-EXPORT_SYMBOL(ramdump_disabled);
 
 #ifdef CONFIG_ARM64
 /* arm64: kill flush_cache_all() 68234df4ea79
@@ -354,6 +395,7 @@ noinline void ramdump_sync_data(void)
 		"ldr x12, [sp,#88]\n"
 		"ldr x16, [sp,#96]\n"
 		"add sp, sp, #0x70\n"
+		: : : "memory", "cc"
 	);
 }
 #else
@@ -372,19 +414,20 @@ static void lazy_clear_work(struct work_struct *work)
 	struct page *page;
 	struct list_head head, *pos, *next;
 	void *virt;
-	int order;
+	int order = 7; /* alloc size = 128 * 4KB = 512KB */
 	gfp_t flags = __GFP_NORETRY		|
 					__GFP_NOWARN	|
 					__GFP_MOVABLE;
-	unsigned long clear = 0, size = 0, free = 0, tick;
-	unsigned long free_pages;
-	unsigned long target_size;
+	u64 clear = 0, size = 0, free = 0, tick;
+	u64 free_pages;
+	u64 target_size;
 
 	free_pages = global_zone_page_state(NR_FREE_PAGES);
-	target_size = (free_pages * 90) / 100 * PAGE_SIZE;
+	target_size = free_pages * 90;
+	target_size = div_u64(target_size, 100);
+	target_size *= PAGE_SIZE;
 
 	INIT_LIST_HEAD(&head);
-	order = 7; /* alloc size = 128 * 4KB = 512KB*/
 	tick = sched_clock();
 	do {
 		page = alloc_pages(flags, order);
@@ -406,18 +449,29 @@ static void lazy_clear_work(struct work_struct *work)
 		__free_pages(page, order);
 		free += size;
 	}
-	pr_info("ramdump, available: %lu MB, clear:%lu MB, free:%lu MB, tick:%ld ms\n",
-			free_pages * PAGE_SIZE / 1024 / 1024, clear / 1024 / 1024,
-			free / 1024 / 1024, tick / 1000000);
+	pr_info("ramdump, available: %llu MB, clear:%llu MB, free:%llu MB, tick:%llu ms\n",
+			div_u64(free_pages * PAGE_SIZE, 1024 * 1024),
+			div_u64(clear, 1024 * 1024),
+			div_u64(free, 1024 * 1024),
+			div_u64(tick, 1000000));
 }
 
 #ifdef CONFIG_ANDROID_VENDOR_HOOKS
+/*
+ * Count of secondary CPUs that flushed their cache via the stop-IPI
+ * hook. pr_info() from non-panic CPUs is silently dropped by
+ * vprintk_emit() once a CPU is in panic(), so the panic CPU reports
+ * the count on behalf of them.
+ */
+static atomic_t flush_cpu_cnt;
+
 static void flush_all_cache_hook(void *data, struct pt_regs *regs)
 {
 	int cpu = smp_processor_id();
 
 	pr_info("ramdump: ONLINE CPU-%d flush cache ...\n", cpu);
 	ramdump_sync_data();
+	atomic_inc(&flush_cpu_cnt);
 	pr_info("ramdump: ONLINE CPU-%d flush cache finish.\n", cpu);
 }
 #endif
@@ -432,40 +486,79 @@ static int ramdump_dma_init(struct device *dev)
 	/* find dts node: /reserved-memory/ramdump_bl33z */
 	node = of_find_node_by_name(NULL, "ramdump_bl33z");
 	if (!node) {
+		pr_err("ramdump: ramdump_bl33z node not found\n");
 		return -EINVAL;
 	}
 
-	if (!of_device_is_available(node))
+	if (!of_device_is_available(node)) {
+		pr_err("ramdump: ramdump_bl33z node disabled\n");
+		of_node_put(node);
 		return -ENODEV;
+	}
 
 	rmem = of_reserved_mem_lookup(node);
-	if (rmem) {
-		dma_t.rsv_base = rmem->base;
-		dma_t.rsv_size = rmem->size;
-	} else {
-		pr_err("%s, Failed to get resource from node ramdump_bl33z.\n", __func__);
+	of_node_put(node);
+	node = NULL;
+	if (!rmem)
+		return -EINVAL;
+
+	if (rmem->base > U32_MAX ||
+	    rmem->base + rmem->size > (u64)U32_MAX + 1) {
+		pr_err("ramdump DMA area 0x%llx ~ 0x%llx exceeds 32-bit DMA limit\n",
+			(unsigned long long)rmem->base,
+			(unsigned long long)(rmem->base + rmem->size));
+		return -ERANGE;
+	}
+
+	if (rmem->base & (RAMDUMP_DMA_ALIGNED_4MB - 1)) {
+		pr_err("ramdump DMA area base 0x%llx is not 4MB aligned\n",
+			(unsigned long long)rmem->base);
 		return -EINVAL;
 	}
+
+	/* base is encoded into sticky in 4MB units, only 7 bits wide */
+	if (rmem->base / RAMDUMP_DMA_ALIGNED_4MB > RAMDUMP_STICKY_DMA_MASK) {
+		pr_err("ramdump DMA area base 0x%llx cannot be encoded in sticky\n",
+			(unsigned long long)rmem->base);
+		return -ERANGE;
+	}
+
+	/* dsc length field is 17 bits, in 512-byte block units */
+	if (rmem->size > ((1u << 17) - 1) << 9) {
+		pr_err("ramdump DMA area size 0x%llx exceeds dsc length capacity\n",
+			(unsigned long long)rmem->size);
+		return -ERANGE;
+	}
+
+	dma_t.rsv_base = (u32)rmem->base;
+	dma_t.rsv_size = (u32)rmem->size;
+	pr_info("ramdump DMA area: 0x%08x ~ 0x%08llx (%d MB)\n",
+		dma_t.rsv_base,
+		(unsigned long long)dma_t.rsv_base + dma_t.rsv_size,
+		dma_t.rsv_size / (1 << 20));
 
 	/* find dts node: /aml_dma */
 	node = of_find_node_by_name(NULL, "aml_dma");
 	if (!node) {
+		pr_err("ramdump: aml_dma node not found\n");
 		return -EINVAL;
 	}
 
-	if (!of_device_is_available(node))
+	if (!of_device_is_available(node)) {
+		of_node_put(node);
 		return -ENODEV;
+	}
 
 	if (of_address_to_resource(node, 0, &res)) {
 		of_node_put(node);
 		return -EINVAL;
 	}
+	of_node_put(node);
+	node = NULL;
 
 	dma_t.reg_base = devm_ioremap(dev, res.start, resource_size(&res));
-	if (!dma_t.reg_base) {
-		of_node_put(node);
+	if (!dma_t.reg_base)
 		return -ENOMEM;
-	}
 
 	pr_info("DMA register base address: %p, REG_OFFSET_STS0=0x%x\n",
 			dma_t.reg_base, REG_OFFSET_STS0);
@@ -473,8 +566,12 @@ static int ramdump_dma_init(struct device *dev)
 	dma_t.reg_virt_sts0 = dma_t.reg_base + REG_OFFSET_STS0 * 4;
 
 	dma_t.dsc = dma_alloc_coherent(dev, sizeof(struct dma_dsc), &dma_t.paddr, GFP_KERNEL);
-	if (!dma_t.dsc)
+	if (!dma_t.dsc) {
+		dma_t.reg_base = NULL;
+		dma_t.reg_virt_t0 = NULL;
+		dma_t.reg_virt_sts0 = NULL;
 		return -ENOMEM;
+	}
 
 	dma_t.dev = dev;
 	memset(dma_t.dsc, 0, sizeof(struct dma_dsc));
@@ -489,9 +586,9 @@ static int ramdump_dma_init(struct device *dev)
 	dma_t.dsc->dsc_cfg.b.eoc = 1;    // End of chain
 	dma_t.dsc->dsc_cfg.b.owner = 1;  // Owned by hardware
 
-	pr_info("dma_dsc size %d Bytes. Vaddr:%08x, Paddr:%08x\n",
+	pr_info("dma_dsc size %zu Bytes. Vaddr:%p, Paddr:%08x\n",
 			sizeof(struct dma_dsc),
-			(unsigned int)dma_t.dsc, (unsigned int)dma_t.paddr);
+			dma_t.dsc, (unsigned int)dma_t.paddr);
 
 	return 0;
 }
@@ -503,6 +600,9 @@ static void ramdump_dma_free(struct device *dev)
 		dma_t.dsc = NULL;
 		pr_info("DMA descriptor freed.\n");
 	}
+	dma_t.reg_base = NULL;
+	dma_t.reg_virt_t0 = NULL;
+	dma_t.reg_virt_sts0 = NULL;
 }
 
 static int ramdump_dma_copy(void)
@@ -513,12 +613,12 @@ static int ramdump_dma_copy(void)
 
 	if (!dma_t.reg_base) {
 		pr_err("need dma init before.\n");
-		return -1;
+		return -ENODEV;
 	}
 
 	if (!cfg_sticky_reg) {
 		pr_err("need ramdump init before.\n");
-		return -1;
+		return -EINVAL;
 	}
 
 	writel(DMA_STS0_READY, dma_t.reg_virt_sts0);
@@ -538,7 +638,7 @@ static int ramdump_dma_copy(void)
 		dump_set = readl(cfg_sticky_reg) & ~RAMDUMP_STICKY_DMA_MASK;
 		dump_set &= ~AMLOGIC_KERNEL_BOOTED;
 		writel(dump_set, cfg_sticky_reg);
-		return -1;
+		return -ETIMEDOUT;
 	}
 
 	pr_info("ramdump_dma_copy OK. DMA tx %d MB in %d ms.\n",
@@ -597,13 +697,13 @@ static int ramdump_verify_md5_sum(const void *addr, size_t size)
 	ret = of_property_read_string(chosen_node, "bootargs", &cmdline_md5);
 	if (ret) {
 		ret = -ENOENT;
-		goto out_free_desc;
+		goto out_free_node;
 	}
 
 	cmdline_md5 = strstr(cmdline_md5, "androidboot.ramdumpmd5=");
 	if (!cmdline_md5) {
 		ret = -ENOENT;
-		goto out_free_desc;
+		goto out_free_node;
 	}
 
 	cmdline_md5 += strlen("androidboot.ramdumpmd5=");
@@ -615,6 +715,8 @@ static int ramdump_verify_md5_sum(const void *addr, size_t size)
 		ret = -EFAULT;
 	}
 
+out_free_node:
+	of_node_put(chosen_node);
 out_free_desc:
 	kfree(desc);
 out_free_tfm:
@@ -637,6 +739,10 @@ static int panic_notify(struct notifier_block *self,
 	pr_info("ramdump: PANIC CPU-%d flush cache ...\n", cpu);
 	ramdump_sync_data();
 	pr_info("ramdump: PANIC CPU-%d flush cache finish.\n", cpu);
+#ifdef CONFIG_ANDROID_VENDOR_HOOKS
+	pr_info("ramdump: %d ONLINE CPUS flushed cache via IPI hook.\n",
+		atomic_read(&flush_cpu_cnt));
+#endif
 #ifdef CONFIG_AMLOGIC_RAMDUMP_DMA_COPY
 	ramdump_dma_copy();
 #endif
@@ -649,31 +755,43 @@ static struct notifier_block panic_notifier = {
 
 static int __init ramdump_probe(struct platform_device *pdev)
 {
-	unsigned long total_mem;
+	phys_addr_t total_mem;
 	struct resource *res;
 	unsigned int dump_set;
 	void *vaddr = NULL;
+	bool bin_file_created = false;
 	int ret = 0;
 
-	total_mem = get_num_physpages() << PAGE_SHIFT;
-	/* MEM is aligned upwards to 64MB. And CFG bit0-5 use for dma copy addr */
+	total_mem = (phys_addr_t)get_num_physpages() << PAGE_SHIFT;
+	/* MEM is aligned upwards to 64MB. And CFG bit0-6 use for dma copy addr */
 	total_mem = (total_mem + RAMDUMP_DDR_ALIGNED_64MB - 1) & ~(RAMDUMP_DDR_ALIGNED_64MB - 1);
-	pr_info("%ld MB, args base:%lx, size:%lx\n",
-			total_mem / 1024 / 1024, ramdump_base, ramdump_size);
-	if (!ramdump_disable) {
-#ifdef CONFIG_ANDROID_VENDOR_HOOKS
-		/* flush cache for online cpu */
-		ret = register_trace_android_vh_ipi_stop(flush_all_cache_hook, NULL);
-#endif
-		/* flush cache for panic cpu, and DMA copy for 32bit */
-		ret = atomic_notifier_chain_register(&panic_notifier_list, &panic_notifier);
-		if (ret)
-			pr_err("ramdump register panic_notifier err(%d).\n", ret);
-	}
-
+	pr_info("%llu MB, args base:%lx, size:%lx\n",
+			(unsigned long long)(total_mem / 1024 / 1024),
+			ramdump_base, ramdump_size);
 	ram = kzalloc(sizeof(*ram), GFP_KERNEL);
 	if (!ram)
 		return -ENOMEM;
+
+	if (!ramdump_disable) {
+#ifdef CONFIG_ANDROID_VENDOR_HOOKS
+		atomic_set(&flush_cpu_cnt, 0);
+		/* flush cache for online cpu */
+		if (!register_trace_android_vh_ipi_stop(flush_all_cache_hook, NULL)) {
+			ram->hook_registered = true;
+		} else {
+			ram->hook_registered = false;
+			pr_err("ramdump: register ipi_stop hook failed\n");
+		}
+#endif
+		/* flush cache for panic cpu, and DMA copy for 32bit */
+		if (!atomic_notifier_chain_register(&panic_notifier_list,
+						    &panic_notifier)) {
+			ram->notifier_registered = true;
+		} else {
+			ram->notifier_registered = false;
+			pr_err("ramdump: register panic notifier failed\n");
+		}
+	}
 
 	if (ramdump_disable)
 		ram->disable = 1;
@@ -696,19 +814,24 @@ static int __init ramdump_probe(struct platform_device *pdev)
 		if (!ram->mem_base) {	/* No compressed data */
 			INIT_DELAYED_WORK(&ram->work, lazy_clear_work);
 			schedule_delayed_work(&ram->work, msecs_to_jiffies(120 * 1000));
+			ram->work_scheduled = true;
 		} else {		/* with compressed data */
 #ifdef	SAVE_DATA_BY_INIT_RC_SHELL
 			pr_info("SAVE_DATA_BY_INIT_RC_SHELL\n");
+
 			ram->kobj = kobject_create_and_add("mdump", kernel_kobj);
-			if (!ram->kobj) {
+			if (!ram->kobj)
 				goto err;
-			}
+
+			mutex_init(&ram->io_lock);
+			ram->io_lock_initialized = true;
 
 			ramdump_attr.size = ram->mem_size;
 			if (sysfs_create_bin_file(ram->kobj, &ramdump_attr)) {
 				pr_err("ramdump create sysfs compmsg failed\n");
 				goto err1;
 			}
+			bin_file_created = true;
 
 			ramdump_verify_md5_sum((void *)ram->mem_base, ram->mem_size);
 #endif	/* end SAVE_DATA_BY_INIT_RC_SHELL */
@@ -719,46 +842,116 @@ static int __init ramdump_probe(struct platform_device *pdev)
 						   "SYSCTRL_STICKY_REG6");
 		if (res) {
 			cfg_sticky_reg = devm_ioremap(&pdev->dev, res->start,
-					    res->end - res->start);
+					    resource_size(res));
 			if (!cfg_sticky_reg) {
-				pr_err("%s, map reg failed\n", __func__);
-				goto err;
+				pr_err("ramdump: failed to ioremap sticky reg 0x%pa\n",
+				       &res->start);
+				goto err1;
 			}
 			dump_set = readl(cfg_sticky_reg);
 			dump_set &= ~RAMDUMP_STICKY_DATA_MASK;
-			dump_set |= ((total_mem >> 20) | AMLOGIC_KERNEL_BOOTED);
+			dump_set |= (((total_mem >> 20) & RAMDUMP_STICKY_DATA_MASK) |
+				     AMLOGIC_KERNEL_BOOTED);
 			writel(dump_set, cfg_sticky_reg);
 			pr_info("ramdump set sticky(0x%08x) to 0x%x\n",
 					(unsigned int)res->start, dump_set);
 
 #ifdef CONFIG_AMLOGIC_RAMDUMP_DMA_COPY
-			ramdump_dma_init(&pdev->dev);
+			ret = ramdump_dma_init(&pdev->dev);
+			if (ret) {
+				pr_err("ramdump DMA init failed: %d, continue without DMA copy\n",
+				       ret);
+				ret = 0;
+			}
 #endif
+		} else {
+			pr_err("ramdump: SYSCTRL_STICKY_REG6 resource not found\n");
 		}
 	}
 	return ret;
-#ifdef	SAVE_DATA_BY_INIT_RC_SHELL
+
 err1:
+#ifdef	SAVE_DATA_BY_INIT_RC_SHELL
+	if (ram->kobj && bin_file_created)
+		sysfs_remove_bin_file(ram->kobj, &ramdump_attr);
 	kobject_put(ram->kobj);
+	ram->kobj = NULL;
 #endif
 
 err:
+	if (ram->notifier_registered)
+		atomic_notifier_chain_unregister(&panic_notifier_list,
+						 &panic_notifier);
+#ifdef CONFIG_ANDROID_VENDOR_HOOKS
+	if (ram->hook_registered)
+		unregister_trace_android_vh_ipi_stop(flush_all_cache_hook, NULL);
+#endif
+	/* cancel only if the work was actually scheduled, never-INIT'ed
+	 * work hits WARN_ON(!work->func) inside __flush_work()
+	 */
+	if (ram->work_scheduled)
+		cancel_delayed_work_sync(&ram->work);
+#ifdef	SAVE_DATA_BY_INIT_RC_SHELL
+	if (ram->io_lock_initialized)
+		mutex_destroy(&ram->io_lock);
+#endif
+#ifdef CONFIG_ARM64
+	/* memremap'ed dump region must be released on the error path too */
+	if (ram->mem_base)
+		memunmap((void *)ram->mem_base);
+#else
+	/* arm32 maps a read window in bin_read, release it on error too */
+	if (ram->window_vaddr) {
+		memunmap(ram->window_vaddr);
+		ram->window_vaddr = NULL;
+	}
+#endif
+	cfg_sticky_reg = NULL;
 	kfree(ram);
+	ram = NULL;
 
-	return -EINVAL;
+	return ret ? ret : -EINVAL;
 }
 
 static void ramdump_remove(struct platform_device *pdev)
 {
+	if (ram->notifier_registered)
+		atomic_notifier_chain_unregister(&panic_notifier_list,
+						 &panic_notifier);
+#ifdef CONFIG_ANDROID_VENDOR_HOOKS
+	if (ram->hook_registered)
+		unregister_trace_android_vh_ipi_stop(flush_all_cache_hook, NULL);
+#endif
+	/* see the comment in ramdump_probe() error path */
+	if (ram->work_scheduled)
+		cancel_delayed_work_sync(&ram->work);
+
 #ifdef SAVE_DATA_BY_INIT_RC_SHELL
-	sysfs_remove_bin_file(ram->kobj, &ramdump_attr);
-	iounmap((void *)ram->mem_base);
-	kobject_put(ram->kobj);
+	if (ram->kobj) {
+		sysfs_remove_bin_file(ram->kobj, &ramdump_attr);
+		kobject_put(ram->kobj);
+		ram->kobj = NULL;
+	}
+	/* sysfs file removed, no concurrent read/write access anymore */
+	if (ram->io_lock_initialized)
+		mutex_destroy(&ram->io_lock);
+#endif
+	/* probe memremaps the dump region regardless of the disable state */
+#ifdef CONFIG_ARM64
+	if (ram->mem_base)
+		memunmap((void *)ram->mem_base);
+#else
+	if (ram->window_vaddr) {
+		memunmap(ram->window_vaddr);
+		ram->window_vaddr = NULL;
+	}
 #endif
 #ifdef CONFIG_AMLOGIC_RAMDUMP_DMA_COPY
 	ramdump_dma_free(&pdev->dev);
 #endif
+	cfg_sticky_reg = NULL;
 	kfree(ram);
+	ram = NULL;
 }
 
 #ifdef CONFIG_OF
@@ -794,4 +987,3 @@ void __exit ramdump_uninit(void)
 {
 	platform_driver_unregister(&ramdump_driver);
 }
-

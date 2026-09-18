@@ -101,11 +101,22 @@
  */
 #define PRG_ETH1_CFG_RXCLK_DLY		GENMASK(20, 16)
 
+#if IS_ENABLED(CONFIG_AMLOGIC_ETH_PRIVE)
 #define PRG_ETH_TX_GLITCH_FIX		0x28
 
 /* MAC_CTRL_REG bits */
 #define MAC_CTRL_SPEED_MODE		BIT(14)
 #define MAC_CTRL_PORT_SEL		BIT(15)
+
+/* Sentinel value used by DTS property "amlogic,smc-id"
+ * to explicitly disable the BL31 SMC notification path.
+ * Any 32-bit value equal to 0xFFFFFFFF means "no SMC ID configured",
+ * the driver will skip arm_smccc_smc() calls when this is set.
+ */
+#define SMC_FUNC_DISABLE		((u32)~0U)
+/* Define the default SMC function ID */
+#define SMC_FUNC_DEFAULT		(0x8200009d)
+#endif
 
 struct meson8b_dwmac;
 
@@ -483,17 +494,25 @@ static void set_wol_notify_bl31(struct meson8b_dwmac *dwmac, u32 enable_bl31)
 {
 	struct arm_smccc_res res;
 
+	if (dwmac->smc_id == SMC_FUNC_DISABLE)
+		return;
+
 	arm_smccc_smc(dwmac->smc_id, enable_bl31, 0, 0, 0, 0, 0, 0, &res);
 }
 
 static void set_wol_notify_bl30(struct meson8b_dwmac *dwmac, u32 enable_bl30)
 {
-	#ifdef MBOX_NEW_VERSION
+#ifdef MBOX_NEW_VERSION
+	if (IS_ERR_OR_NULL(dwmac->mbox_chan)) {
+		dev_err(dwmac->dev, "Mailbox channel invalid, can't transfer message to bl30\n");
+		return;
+	}
+
 	aml_mbox_transfer_data(dwmac->mbox_chan, MBOX_CMD_SET_ETHERNET_WOL,
 			       &enable_bl30, 4, NULL, 0, MBOX_SYNC);
-	#else
+#else
 	scpi_set_ethernet_wol(enable_bl30);
-	#endif
+#endif
 }
 
 /* true: EE domain powerdown. Indicating that wol is not necessary and need restore.
@@ -522,7 +541,10 @@ static int aml_custom_setting(struct platform_device *pdev, struct meson8b_dwmac
 
 	if (of_property_read_u32(np, "amlogic,smc-id", &dwmac->smc_id)) {
 		pr_info("could not read property 'amlogic,smc-id', default value will be used\n");
-		dwmac->smc_id = 0x8200009d;
+		dwmac->smc_id = SMC_FUNC_DEFAULT;
+	} else {
+		if (dwmac->smc_id == SMC_FUNC_DISABLE)
+			pr_info("SMC function will be disabled\n");
 	}
 
 	if (of_property_read_u32(np, "eth_reset_reg", &eth_reset_reg) == 0) {
@@ -887,6 +909,8 @@ static int meson8b_dwmac_probe(struct platform_device *pdev)
 
 #ifdef MBOX_NEW_VERSION
 	dwmac->mbox_chan = aml_mbox_request_channel_byidx(&pdev->dev, 0);
+	if (IS_ERR_OR_NULL(dwmac->mbox_chan))
+		dev_err(&pdev->dev, "Fail to request mailbox channel\n");
 #endif
 #if IS_ENABLED(CONFIG_AMLOGIC_WOL)
 	if (dwmac->wol_en)

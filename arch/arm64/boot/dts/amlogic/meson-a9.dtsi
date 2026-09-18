@@ -2440,8 +2440,7 @@
 			// reset-names = "stmmaceth";
 			rx-fifo-depth = <4096>;
 			tx-fifo-depth = <4096>;
-			mboxes = <&mbox_fifo A9_REE2AO_ETH>;
-			// amlogic,smc-id = <0x8200009d>;
+			amlogic,smc-id = <0xffffffff>; /* SMC_FUNC_DISABLE */
 			internal_phy = <2>;
 			power-domains=<&pwrdm PWRC_A9_ETH_1G_ID>;
 			status = "disabled";

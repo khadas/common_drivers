@@ -2185,7 +2185,9 @@ static int __maybe_unused amfc_resume(struct device *dev)
 	return 0;
 }
 
-static SIMPLE_DEV_PM_OPS(amfc_pm_ops, amfc_suspend, amfc_resume);
+static const struct dev_pm_ops amfc_pm_ops = {
+	SET_LATE_SYSTEM_SLEEP_PM_OPS(amfc_suspend, amfc_resume)
+};
 
 #ifdef CONFIG_OF
 static const struct of_device_id amfc_match[] = {

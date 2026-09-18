@@ -47,7 +47,10 @@
 #define SARADC_REG4_ADC_RESET			BIT(25)		/* reset analog (a9 only) */
 
 #define SARADC_REG5				0x14
+
 #define SARADC_REG6				0x18
+#define SARADC_REG6_AUX_DIG_RESET		BIT(8)
+
 #define SARADC_REG7				0x1c
 #define SARADC_REG8				0x20
 #define SARADC_REG9				0x24
@@ -225,13 +228,18 @@ static void amlogic_saradc_analog_reset(struct amlogic_saradc_priv *priv)
 {
 	switch (priv->workaround) {
 	case WORKAROUND_ID_S7D:
+		usleep_range(200, 210);
 		reset_control_reset(priv->resets);
 		break;
 	case WORKAROUND_ID_A9:
+		usleep_range(100, 110);
 		regmap_update_bits(priv->regmap, SARADC_REG4, SARADC_REG4_ADC_RESET, 0);
+		regmap_update_bits(priv->regmap, SARADC_REG6, SARADC_REG6_AUX_DIG_RESET,
+				   SARADC_REG6_AUX_DIG_RESET);
 		usleep_range(10, 20);
 		regmap_update_bits(priv->regmap, SARADC_REG4, SARADC_REG4_ADC_RESET,
 				   SARADC_REG4_ADC_RESET);
+		regmap_update_bits(priv->regmap, SARADC_REG6, SARADC_REG6_AUX_DIG_RESET, 0);
 		break;
 	}
 }
@@ -247,10 +255,8 @@ static void amlogic_saradc_start_sample(struct amlogic_saradc_priv *priv)
 			   SARADC_REG0_ADC_EN,
 			   SARADC_REG0_ADC_EN);
 
-	if (priv->workaround) {
-		usleep_range(200, 210);
+	if (priv->workaround)
 		amlogic_saradc_analog_reset(priv);
-	}
 
 	usleep_range(20, 30);
 

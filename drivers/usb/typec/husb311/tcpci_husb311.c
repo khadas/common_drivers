@@ -28,6 +28,12 @@
 #define HUSB311_PM_DELAY_S (3 * HZ)
 #define HUSB311_VBUS_GPIO_CTRL
 
+/* HUSB311 lose rx events after disable osc if LPM is set.
+ * Bug reported in dp altmode attention from dp sink.
+ */
+//#define HUSB311_LPM
+//#define PD_ACTIVITY_TIMEOUT_MS				500
+
 struct husb311_chip {
 	struct tcpci_data data;
 	struct tcpci *tcpci;
@@ -36,12 +42,12 @@ struct husb311_chip {
 #ifdef HUSB311_VBUS_GPIO_CTRL
 	struct gpio_desc *vbus_gpio;
 #endif
-	struct mutex lock; /* lock for sharing chip states */
 	struct delayed_work pm_work;
 	bool vbus_on;
 	bool charge_on;
 	bool suspended;
 	bool wakeup;
+	bool irq_wake_enabled;
 };
 
 static int husb311_read8(struct husb311_chip *chip, unsigned int reg, u8 *val)
@@ -101,21 +107,16 @@ static void husb311_pm_work(struct work_struct *work)
 	struct husb311_chip *chip =
 		container_of(work, struct husb311_chip, pm_work.work);
 
-	mutex_lock(&chip->lock);
-
 	if (!chip->vbus_on && !chip->charge_on) {
 		if (chip->suspended)
-			goto exit;
+			return;
 
-		husb311_disable_osc24m(chip);
-		chip->suspended = 1;
+		if (!husb311_disable_osc24m(chip))
+			chip->suspended = 1;
 	} else {
 		if (chip->suspended)
 			chip->suspended = 0;
 	}
-
-exit:
-	mutex_unlock(&chip->lock);
 }
 
 static int husb311_sw_reset(struct husb311_chip *chip)
@@ -162,8 +163,6 @@ static int husb311_set_vbus(struct tcpci *tcpci, struct tcpci_data *tdata,
 	struct husb311_chip *chip = tdata_to_husb311(tdata);
 	int ret = 0;
 
-	mutex_lock(&chip->lock);
-
 	if (chip->vbus_on == on) {
 		dev_dbg(chip->dev, "vbus is already %s", on ? "On" : "Off");
 	} else {
@@ -201,7 +200,6 @@ vbus_set:
 	queue_delayed_work(system_freezable_wq, &chip->pm_work, HUSB311_PM_DELAY_S);
 
 done:
-	mutex_unlock(&chip->lock);
 	return ret;
 }
 
@@ -220,6 +218,12 @@ static irqreturn_t husb311_irq(int irq, void *dev_id)
 	u8 bmc_ctrl_reg;
 	u16 alert_mask_reg;
 	u8 fault_status_reg;
+
+	/* Some dp sink monitor notify hpd attention every time suspending and block suspend,
+	 * thus forming supend -> trigger abort ->suspend dead loop.
+	 * Reset upon resuming.
+	 */
+	//pm_wakeup_event(chip->dev, PD_ACTIVITY_TIMEOUT_MS);
 
 	husb311_read16(chip, TCPC_ALERT, &status);
 	dev_dbg(chip->dev, "ALERT 0x%04x", status);
@@ -344,7 +348,6 @@ static int husb311_probe(struct i2c_client *client)
 	chip->dev = &client->dev;
 	i2c_set_clientdata(client, chip);
 
-	mutex_init(&chip->lock);
 	INIT_DELAYED_WORK(&chip->pm_work, husb311_pm_work);
 
 #ifdef HUSB311_VBUS_GPIO_CTRL
@@ -401,8 +404,9 @@ static void husb311_remove(struct i2c_client *client)
 
 	device_init_wakeup(chip->dev, false);
 	disable_irq(client->irq);
-	cancel_delayed_work_sync(&chip->pm_work);
 	tcpci_unregister_port(chip->tcpci);
+	/* tcpci_unregister_port->tcpci_set_vbus queues pm_work again. */
+	cancel_delayed_work_sync(&chip->pm_work);
 }
 
 static void husb311_shutdown(struct i2c_client *client)
@@ -412,6 +416,8 @@ static void husb311_shutdown(struct i2c_client *client)
 	husb311_set_vbus(chip->tcpci, &chip->data, false, false);
 
 	disable_irq(client->irq);
+	/* Prevent cc data xfer. DP Altmode doesn't want this. */
+	tcpci_unregister_port(chip->tcpci);
 	cancel_delayed_work_sync(&chip->pm_work);
 }
 
@@ -419,18 +425,27 @@ static int husb311_pm_suspend(struct device *dev)
 {
 	struct husb311_chip *chip = dev->driver_data;
 	struct i2c_client *client = to_i2c_client(dev);
+	int ret = 0;
 
-	if (device_may_wakeup(dev) && (!chip->vbus_on || chip->wakeup))
-		enable_irq_wake(client->irq);
-	else
-		disable_irq(client->irq);
+	/* Wait for the threaded handler before changing controller state. */
+	disable_irq(client->irq);
 
-	if (!chip->suspended) {
-		chip->suspended = 1;
-		husb311_disable_osc24m(chip);
+	if (device_may_wakeup(dev) && (!chip->vbus_on || chip->wakeup)) {
+		ret = enable_irq_wake(client->irq);
+		if (!ret)
+			chip->irq_wake_enabled = true;
 	}
 
-	return 0;
+#ifdef HUSB311_LPM
+	/* husb311_pm_work is freezable, no racing. */
+	if (!chip->suspended) {
+		ret = husb311_disable_osc24m(chip);
+		if (!ret)
+			chip->suspended = true;
+	}
+#endif
+
+	return ret;
 }
 
 static int husb311_pm_resume(struct device *dev)
@@ -438,33 +453,48 @@ static int husb311_pm_resume(struct device *dev)
 	struct husb311_chip *chip = dev->driver_data;
 	struct i2c_client *client = to_i2c_client(dev);
 	int ret = 0;
-	u8 filter;
+	u8 filter = 0x0F;
+	u16 status = 0;
 
-	if (device_may_wakeup(dev) && (!chip->vbus_on || chip->wakeup))
+	if (chip->irq_wake_enabled) {
 		disable_irq_wake(client->irq);
-	else
-		enable_irq(client->irq);
+		chip->irq_wake_enabled = false;
+	}
+
+	/* cc change & data event may ocur multiple times and hard to resolve, so reset. */
+	ret = husb311_read16(chip, TCPC_ALERT, &status);
+	if (ret)
+		status = 0xffff;
 
 	/*
-	 * When the power of husb311 is lost or i2c read failed in PM S/R
-	 * process, we must reset the tcpm port first to ensure the devices
-	 * can attach again.
+	 * When the cc was active or power of husb311 is lost or i2c read failed
+	 * in PM S/R process, we must reset the tcpm port first to ensure the
+	 * devices can attach again.
 	 *
 	 * The TCPC_FILTER we amended its value to 0x0F in husb311_init, so if
 	 * husb311 powered off in suspend, the value would reset to default.
 	 */
 	ret = husb311_read8(chip, HUSB311_TCPC_FILTER, &filter);
-	if (filter != 0x0F || ret < 0) {
+
+	if (status || filter != 0x0F || ret < 0) {
+		dev_dbg(chip->dev, "ALERT 0x%04x filter 0x%02x ret %d\n", status, filter, ret);
 		ret = husb311_sw_reset(chip);
 		if (ret < 0) {
 			dev_err(chip->dev, "fail to soft reset, ret = %d\n", ret);
-			return ret;
+			goto enable_irq;
 		}
-
+		/* Delay for tcpc init, the i2c read will fail if not. */
+		usleep_range(1000, 2000);
 		tcpm_tcpc_reset(tcpci_get_tcpm_port(chip->tcpci));
+
+		ret = husb311_read8(chip, HUSB311_TCPC_FILTER, &filter);
 	}
 
-	return 0;
+enable_irq:
+	/* Keep the IRQ balanced even if controller recovery fails. */
+	enable_irq(client->irq);
+
+	return ret;
 }
 
 static const struct i2c_device_id husb311_id[] = {

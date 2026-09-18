@@ -1564,7 +1564,8 @@ static void stmmac_dwmac4_adjust_descriptors(struct stmmac_priv *priv)
 				buf = &rx_q->buf_pool[entry];
 				/* Check if unhandled rx descriptor data. */
 				if ((le32_to_cpu(p->des3) & RDES3_OWN) != RDES3_OWN) {
-					pr_warn_once("[dwmac4] unhandled rx desc - 0x%x 0x%x 0x%x 0x%x\n",
+					dev_warn_once(priv->device,
+						"[dwmac4] unhandled rx desc - 0x%x 0x%x 0x%x 0x%x\n",
 						le32_to_cpu(p->des0), le32_to_cpu(p->des1),
 						le32_to_cpu(p->des2), le32_to_cpu(p->des3));
 					stmmac_set_desc_addr(priv, p, buf->addr);
@@ -8129,7 +8130,7 @@ int stmmac_suspend(struct device *dev)
 		 */
 		if (!eth_priv->wol_ready) {
 			pinctrl_pm_select_sleep_state(priv->device);
-			pr_info("eth: pinctrl set to sleep state\n");
+			dev_info(dev, "pinctrl set to sleep state\n");
 		}
 #endif
 #else
@@ -8148,7 +8149,7 @@ int stmmac_suspend(struct device *dev)
 		if (eth_priv->wol_switch_from_user && priv->phylink->phydev->link &&
 		    !eth_priv->mdns_switch_from_user) {
 			phylink_speed_down(priv->phylink, false);
-			pr_info("wait link up 10M\n");
+			dev_info(dev, "wait link up 10M\n");
 			ret = phy_poll_aneg_done(priv->phylink->phydev);
 			if (ret)
 				dev_err(priv->device, "phylink_speed_down(): auto-negotiation is incomplete\n");
@@ -8258,7 +8259,7 @@ int stmmac_resume(struct device *dev)
 #ifdef CONFIG_PM_SLEEP
 		if (!eth_priv->wol_ready) {
 			pinctrl_pm_select_default_state(priv->device);
-			pr_info("eth: pinctrl restore default state\n");
+			dev_info(dev, "pinctrl restore default state\n");
 		}
 #endif
 #else

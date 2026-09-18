@@ -530,46 +530,47 @@ static bool get_ee_support_powerdown_restore(void)
 
 static int aml_custom_setting(struct platform_device *pdev, struct meson8b_dwmac *dwmac)
 {
-	struct device_node *np = pdev->dev.of_node;
+	struct device *dev = &pdev->dev;
+	struct device_node *np = dev->of_node;
 	struct net_device *ndev = platform_get_drvdata(pdev);
 	struct stmmac_priv *priv = netdev_priv(ndev);
 	void __iomem *addr = NULL;
 	unsigned int cali_val = 0;
 	unsigned int eth_reset_reg = 0;
 
-	pr_debug("aml_cust_setting\n");
+	dev_dbg(dev, "aml_cust_setting\n");
 
 	if (of_property_read_u32(np, "amlogic,smc-id", &dwmac->smc_id)) {
-		pr_info("could not read property 'amlogic,smc-id', default value will be used\n");
+		dev_info(dev, "could not read property 'amlogic,smc-id', default value will be used\n");
 		dwmac->smc_id = SMC_FUNC_DEFAULT;
 	} else {
 		if (dwmac->smc_id == SMC_FUNC_DISABLE)
-			pr_info("SMC function will be disabled\n");
+			dev_info(dev, "SMC function will be disabled\n");
 	}
 
 	if (of_property_read_u32(np, "eth_reset_reg", &eth_reset_reg) == 0) {
-		addr = devm_ioremap(&pdev->dev, eth_reset_reg, 4);
+		addr = devm_ioremap(dev, eth_reset_reg, 4);
 		if (IS_ERR_OR_NULL(addr)) {
-			dev_err(&pdev->dev, "Unable to map reset base\n");
+			dev_err(dev, "Unable to map reset base\n");
 			dwmac->ee_reset_base = NULL;
 		} else {
-			pr_info("eth_reset_reg=0x%x\n", eth_reset_reg);
+			dev_info(dev, "eth_reset_reg=0x%x\n", eth_reset_reg);
 			dwmac->ee_reset_base = addr;
 			if (of_property_read_u32(np, "eth_reset_bit", &dwmac->eth_reset_bit) != 0)
 				dwmac->eth_reset_bit = 11;
-			pr_info("eth_reset_bit=%d\n", dwmac->eth_reset_bit);
+			dev_info(dev, "eth_reset_bit=%d\n", dwmac->eth_reset_bit);
 		}
 	} else {
 		dwmac->ee_reset_base = NULL;
 	}
 
 	if (of_property_read_u32(np, "mc_val", &dwmac->mc_val) == 0) {
-		pr_debug("cover mc_val as 0x%x\n", dwmac->mc_val);
+		dev_dbg(dev, "cover mc_val as 0x%x\n", dwmac->mc_val);
 		writel(dwmac->mc_val, dwmac->regs + PRG_ETH0);
 	}
 
 	if (of_property_read_u32(np, "phy-mii-clk-sel", &dwmac->phy_mii_clk_sel) == 0) {
-		pr_info("config phy-mii-clk-sel as 0x%x\n", dwmac->phy_mii_clk_sel);
+		dev_info(dev, "config phy-mii-clk-sel as 0x%x\n", dwmac->phy_mii_clk_sel);
 		/* mii_clk_sel switch to RMII interface */
 		writel(dwmac->phy_mii_clk_sel, dwmac->regs + PRG_ETH_TX_GLITCH_FIX);
 	}
@@ -578,27 +579,27 @@ static int aml_custom_setting(struct platform_device *pdev, struct meson8b_dwmac
 		priv->eth_priv.inphy_eee_enable = 0; // not found, default eee disable
 
 	if (of_property_read_u32(np, "internal_phy", &priv->eth_priv.internal_phy) != 0)
-		pr_debug("use default internal_phy as 0\n");
+		dev_dbg(dev, "use default internal_phy as 0\n");
 
 	ndev->ethtool->wol_enabled = true;
 #ifdef CONFIG_PM_SLEEP
 	if (priv->eth_priv.internal_phy == 2) {
 		if (of_property_read_u32(np, "wol", &priv->eth_priv.support_gpio_wol) != 0) {
-			pr_info("no gpio wol %d\n", priv->eth_priv.support_gpio_wol);
+			dev_info(dev, "no gpio wol %d\n", priv->eth_priv.support_gpio_wol);
 		} else {
-			pr_info("gpio %d\n", priv->eth_priv.support_gpio_wol);
+			dev_info(dev, "gpio %d\n", priv->eth_priv.support_gpio_wol);
 			ndev->ethtool->wol_enabled = false;
 		}
 
 		if (of_property_read_u32(np, "mdns_wkup", &priv->eth_priv.exphy_mdns_wkup) == 0)
-			pr_debug("feature exphy_mdns_wkup\n");
+			dev_dbg(dev, "feature exphy_mdns_wkup\n");
 	} else {
 		if (of_property_read_u32(np, "mac_wol", &priv->eth_priv.wol_switch_from_user) == 0)
-			pr_info("feature mac_wol\n");
+			dev_info(dev, "feature mac_wol\n");
 
 		if (of_property_read_u32(np, "mdns_wkup",
 					 &priv->eth_priv.mdns_switch_from_user) == 0)
-			pr_debug("feature mdns_switch_from_user\n");
+			dev_dbg(dev, "feature mdns_switch_from_user\n");
 	}
 	dwmac->suspend_no_vddee = of_property_read_bool(np, "suspend-no-vddee");
 #if IS_ENABLED(CONFIG_AMLOGIC_WOL)
@@ -610,7 +611,7 @@ static int aml_custom_setting(struct platform_device *pdev, struct meson8b_dwmac
 	if (priv->eth_priv.internal_phy == 2) {
 		ndev->ethtool->wol_enabled = false;
 		if (of_property_read_u32(np, "cali_val", &cali_val) != 0)
-			pr_err("set default cali_val as 0\n");
+			dev_err(dev, "set default cali_val as 0\n");
 		writel(cali_val, dwmac->regs + PRG_ETH1);
 	}
 	dwmac->mc_val = readl(dwmac->regs + PRG_ETH0);
@@ -649,7 +650,7 @@ static void amlogic_fix_mac_speed(void *priv, unsigned int speed, unsigned int m
 	val = readl(stmmac_priv->ioaddr + MAC_CTRL_REG);
 	val &= ~(MAC_CTRL_PORT_SEL | MAC_CTRL_SPEED_MODE);
 
-	pr_debug("[amlogic] %s speed=%d, mode=%d\n", __func__, speed, mode);
+	dev_dbg(dwmac->dev, "[amlogic] %s speed=%d, mode=%d\n", __func__, speed, mode);
 	/* Disable MAC PCS ANE, enable SGMII RAL Control. */
 	stmmac_pcs_ctrl_ane(stmmac_priv, stmmac_priv->ioaddr, 0, 1, 0);
 
@@ -883,7 +884,7 @@ static int meson8b_dwmac_probe(struct platform_device *pdev)
 	/*input device to send virtual pwr key for android*/
 	input_dev = input_allocate_device();
 	if (!input_dev) {
-		pr_err("[abner test]input_allocate_device failed\n");
+		dev_err(&pdev->dev, "[abner test]input_allocate_device failed\n");
 		return -EINVAL;
 	}
 	set_bit(EV_KEY,  input_dev->evbit);
@@ -901,7 +902,7 @@ static int meson8b_dwmac_probe(struct platform_device *pdev)
 	input_dev->rep[REP_PERIOD] = 0xffffffff;
 	ret = input_register_device(input_dev);
 	if (ret < 0) {
-		pr_err("[abner test]input_register_device failed: %d\n", ret);
+		dev_err(&pdev->dev, "[abner test]input_register_device failed: %d\n", ret);
 		input_free_device(input_dev);
 		return -EINVAL;
 	}
@@ -939,7 +940,7 @@ static void meson8b_dwmac_shutdown(struct platform_device *pdev)
 	else /* I-PHY & DIS_WOL */
 		set_wol_notify_bl30(dwmac, 0x3);
 
-	pr_info("aml_eth_shutdown\n");
+	dev_info(&pdev->dev, "aml_eth_shutdown\n");
 	ret = stmmac_suspend(priv->device);
 	if (priv->eth_priv.internal_phy != 2) {
 		if (dwmac->data && dwmac->data->suspend)
@@ -954,7 +955,7 @@ static int dwmac_suspend(struct meson8b_dwmac *dwmac)
 	struct net_device *ndev = dev_get_drvdata(dwmac->dev);
 	struct stmmac_priv *priv = netdev_priv(ndev);
 
-	pr_info("disable analog\n");
+	dev_info(dwmac->dev, "disable analog\n");
 	writel(0x00000000, priv->eth_priv.phy_analog_config_addr + 0x0);
 	writel(0x003e0000, priv->eth_priv.phy_analog_config_addr + 0x4);
 	writel(0x12844008, priv->eth_priv.phy_analog_config_addr + 0x8);
@@ -977,7 +978,7 @@ static void dwmac_resume(struct meson8b_dwmac *dwmac)
 	struct net_device *ndev = dev_get_drvdata(dwmac->dev);
 	struct stmmac_priv *priv = netdev_priv(ndev);
 
-	pr_info("recover analog\n");
+	dev_info(dwmac->dev, "recover analog\n");
 	if (priv->eth_priv.phy_pll_mode == 1) {
 		writel(0x608200a0, priv->eth_priv.phy_analog_config_addr + 0x44);
 		writel(0xea002000, priv->eth_priv.phy_analog_config_addr + 0x48);
@@ -1063,7 +1064,7 @@ static int meson8b_suspend(struct device *dev)
 
 	/* Check if EE domain is power off */
 	if (get_ee_support_powerdown_restore()) {
-		pr_info("eth: Ultra-Low Power suspend\n");
+		dev_info(dev, "eth: Ultra-Low Power suspend\n");
 		priv->eth_priv.support_gpio_wol = 0;
 		priv->eth_priv.wol_switch_from_user = 0;
 		return meson8b_freeze(dev);
@@ -1131,10 +1132,10 @@ static int meson8b_suspend(struct device *dev)
 		if (priv->eth_priv.internal_phy == 2) {
 			/* E-PHY & EN_WOL */
 			if (priv->eth_priv.wol_ready && priv->eth_priv.support_gpio_wol) {
-				pr_info("suspend: exphy wol\n");
+				dev_info(dev, "suspend: exphy wol\n");
 				set_wol_notify_bl30(dwmac, 0x0);
 			} else { /* E-PHY & DIS_WOL */
-				pr_info("suspend: pull exphy reset\n");
+				dev_info(dev, "suspend: pull exphy reset\n");
 				set_wol_notify_bl30(dwmac, 0x2);
 			}
 		} else { /* I-PHY & DIS_WOL */
@@ -1205,7 +1206,7 @@ static int meson8b_resume(struct device *dev)
 
 	/* Check if EE domain is power off */
 	if (get_ee_support_powerdown_restore()) {
-		pr_info("eth: Ultra-Low Power resume restore\n");
+		dev_info(dev, "eth: Ultra-Low Power resume restore\n");
 		return meson8b_restore(dev);
 	}
 
@@ -1250,7 +1251,7 @@ static int meson8b_resume(struct device *dev)
 #endif
 
 	if (dwmac->suspend_no_vddee) {
-		pr_info("eth resume from no vddee\n");
+		dev_info(dev, "eth resume from no vddee\n");
 		return meson8b_restore(dev);
 	}
 	priv->wolopts = 0;
@@ -1264,7 +1265,7 @@ static int meson8b_resume(struct device *dev)
 
 		if (get_resume_method() == ETH_PHY_WAKEUP  &&
 		    !priv->eth_priv.mdns_switch_from_user) {
-			pr_info("evan---wol rx--KEY_POWER\n");
+			dev_info(dev, "evan---wol rx--KEY_POWER\n");
 			input_event(dwmac->input_dev,
 				EV_KEY, KEY_POWER, 1);
 			input_sync(dwmac->input_dev);
@@ -1273,7 +1274,7 @@ static int meson8b_resume(struct device *dev)
 			input_sync(dwmac->input_dev);
 		}
 		/*RTC wait linkup*/
-		pr_info("eth hold wakelock 5s\n");
+		dev_info(dev, "eth hold wakelock 5s\n");
 		pm_wakeup_event(dev, 5000);
 		/* Fix the tx exception issue after resume */
 		priv->amlogic_task_action = 100;
@@ -1289,7 +1290,7 @@ static int meson8b_resume(struct device *dev)
 		}
 		if (priv->eth_priv.internal_phy != 2) {
 			if (dwmac->ee_reset_base) {
-				pr_info("do eth reset\n");
+				dev_info(dev, "do eth reset\n");
 				writel((1 << dwmac->eth_reset_bit), dwmac->ee_reset_base);
 				writel(dwmac->mc_val, dwmac->regs + PRG_ETH0);
 				if (priv->eth_priv.mdio_dev)
@@ -1315,7 +1316,7 @@ static int meson8b_resume(struct device *dev)
 			}
 		}
 		/*RTC wait linkup*/
-		pr_info("eth hold wakelock 5s\n");
+		dev_info(dev, "eth hold wakelock 5s\n");
 		pm_wakeup_event(dev, 5000);
 		if (priv->plat->has_gmac) {
 			priv->amlogic_task_action = 100;
@@ -1325,7 +1326,7 @@ static int meson8b_resume(struct device *dev)
 
 	if (priv->eth_priv.support_gpio_wol) {
 		if (get_resume_method() == ETH_PHY_GPIO && !priv->eth_priv.exphy_mdns_wkup) {
-			pr_info("resume: gpio wol rx--KEY_POWER\n");
+			dev_info(dev, "resume: gpio wol rx--KEY_POWER\n");
 			input_event(dwmac->input_dev,
 				EV_KEY, KEY_POWER, 1);
 			input_sync(dwmac->input_dev);

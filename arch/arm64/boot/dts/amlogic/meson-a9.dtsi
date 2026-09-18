@@ -5293,6 +5293,7 @@
 		     <GIC_SPI 145 IRQ_TYPE_LEVEL_HIGH>;
 	interrupt-names = "GPU", "MMU", "JOB";
 
+	power-domains = <&pwrdm PWRC_A9_MALI_TOP_ID>;
 	/* Protected memory allocator default not available*/
 	//protected-memory-allocator = <&gpu_protected_memory_allocator>;
 

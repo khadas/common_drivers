@@ -510,7 +510,7 @@ static int meson_hdmitx_mode_probed_add(int count, int *vics,
 {
 	struct drm_display_mode *mode, *pref_mode = NULL;
 	struct am_hdmi_tx *am_hdmitx = connector_to_am_hdmi(connector);
-	bool pref_flag;
+	bool pref_flag, edid_pref_found = false;
 	struct meson_drm *priv;
 	struct meson_of_conf *conf;
 	struct hdmitx_common *tx_comm;
@@ -541,9 +541,13 @@ static int meson_hdmitx_mode_probed_add(int count, int *vics,
 		}
 
 		meson_hdmitx_convert_timing_para(vics[i], mode, edid_vic);
+		if (edid_vic && vics[i] == tx_comm->rxcap.preferred_mode) {
+			pref_mode = mode;
+			edid_pref_found = true;
+		}
 
 		/*for recovery ui*/
-		if (edid_vic && hdmitx_set_smaller_pref) {
+		if (edid_vic && hdmitx_set_smaller_pref && !edid_pref_found) {
 			/*
 			 * select 1080P mode with hightest refresh rate first,
 			 * if not find then select 720p mode as pref mode
@@ -2481,7 +2485,7 @@ static bool meson_hdmitx_is_alter_mode(struct drm_display_mode *mode)
 		return false;
 	}
 
-	DRM_ERROR("Invalid Modeline " DRM_MODE_FMT "\n", DRM_MODE_ARG(mode));
+	DRM_DEBUG_KMS("non-CEA modeline " DRM_MODE_FMT "\n", DRM_MODE_ARG(mode));
 	return false;
 }
 
@@ -2548,9 +2552,14 @@ static int meson_hdmitx_encoder_atomic_check(struct drm_encoder *encoder,
 		common->fmt_para.frac_mode = hdmitx_state->hcs.para.frac_mode;
 		DRM_INFO("%s[%d] uboot get: %d\n", __func__, __LINE__, common->fmt_para.frac_mode);
 		hdmitx_get_init_state(common, &hdmitx_state->hcs);
-		attr->colorformat = hdmitx_state->hcs.para.cs;
-		attr->bitdepth = colordepth_to_bitdepth(hdmitx_state->hcs.para.cd);
-		hdmitx_state->hdr_priority = hdmitx_state->hcs.hdr_priority;
+		if (hdmitx_state->hcs.para.vic == HDMI_0_UNKNOWN) {
+			DRM_INFO("uboot hdmitx is disabled, force full modeset\n");
+			meson_crtc_state->uboot_mode_init = 0;
+		} else {
+			attr->colorformat = hdmitx_state->hcs.para.cs;
+			attr->bitdepth = colordepth_to_bitdepth(hdmitx_state->hcs.para.cd);
+			hdmitx_state->hdr_priority = hdmitx_state->hcs.hdr_priority;
+		}
 	}
 
 	/*The recovery mode not have composer to set attr*/

@@ -2603,7 +2603,8 @@ int hdmitx_edid_parse(struct rx_cap *prxcap, u8 *edid_buf)
  * DTDs defining Native Video Formats in the whole EDID is zero, the first
  * SVD shall take precedence.
  */
-	if (!prxcap->flag_vfpdb &&
+	if (cta_block_count &&
+	    !prxcap->flag_vfpdb &&
 	    prxcap->preferred_mode != prxcap->VIC[0] &&
 	    prxcap->number_of_dtd == 0) {
 		HDMITX_DEBUG("change preferred_mode from %d to %d\n",
@@ -2786,4 +2787,3 @@ void hdmitx_edid_print(u8 *edid_buf)
 			hdmitx_edid_blk_print(&edid_buf[blk_idx * 128], blk_idx);
 	}
 }
-

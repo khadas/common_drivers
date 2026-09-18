@@ -238,17 +238,28 @@ static uint32_t xxh32(const void *input, const size_t len, const uint32_t seed)
 	return h32;
 }
 
+#if PAGE_SHIFT == 12
+static const u8 sz2tbl[32] = {
+	0, 0, 0,			/*    0 ~  383 -> T0 */
+	1, 1, 1, 1,			/*  384 ~  895 -> T1 */
+	2, 2, 2, 2,			/*  896 ~ 1407 -> T2 */
+	3, 3,				/* 1408 ~ 1663 -> T3 */
+	4, 4,				/* 1664 ~ 1919 -> T4 */
+	5, 5,				/* 1920 ~ 2175 -> T5 */
+	6, 6, 6,			/* 2176 ~ 2559 -> T6 */
+	7, 7, 7, 7, 7, 7,		/* 2560 ~ 4095 -> T7 */
+	7, 7, 7, 7, 7, 7		/* no objects between 3712 ~ 4096 */
+};
+
 static int get_hash_list_index(int size)
 {
-#if PAGE_SHIFT == 12
-	if (size <= 512)
-		return 0;
-	if (size <= 1024)
-		return 1;
-	if (size <= 2048)
-		return 2;
-	return 3;
+	u32 b = (size & ~PAGE_MASK) >> 7;
+
+	return sz2tbl[b];
+}
 #else	// 16KB page size
+static int get_hash_list_index(int size)
+{
 	if (size <= 512)
 		return 0;
 	if (size <= 1024)
@@ -264,8 +275,8 @@ static int get_hash_list_index(int size)
 	if (size <= 12288)
 		return 6;
 	return 7;
-#endif
 }
+#endif
 
 static int zs_dup_obj_init(struct zram *zram)
 {
@@ -401,6 +412,11 @@ static struct zs_dup_object *zs_record_dup_obj(struct zram *zram, unsigned long 
 	if (!zram)
 		return NULL;
 
+	if (size >= PAGE_SIZE) {
+		atomic_inc(&zram->random_objects);
+		return NULL;
+	}
+
 	new = kmem_cache_alloc(zram->zsobj_cachep, GFP_KERNEL | __GFP_ZERO);
 	if (!new)
 		return NULL;
@@ -436,6 +452,11 @@ static int zs_free_dup_obj(struct zram *zram, unsigned long handle, int size, in
 	if (!zram)
 		return -EINVAL;
 
+	if (size >= PAGE_SIZE) {
+		atomic_dec(&zram->random_objects);
+		return -ENODEV;
+	}
+
 	i = get_hash_list_index(size);
 	spin_lock_irqsave(&zram->dedup_lock[i], flag);
 	hidx  = zram_get_hidx(zram, index);
@@ -459,9 +480,9 @@ static int zs_free_dup_obj(struct zram *zram, unsigned long handle, int size, in
 					prev->next = next;
 				kmem_cache_free(zram->zsobj_cachep, head);
 				atomic_dec(&zram->total_zs_obj);
-				ret = 0; /* need real free */
+				ret = 1; /* need real free */
 			} else {
-				ret = 1;
+				ret = 0;
 				atomic_sub(size, &zram->merged_size);
 				atomic_dec(&zram->merged_objects);
 			}
@@ -564,14 +585,17 @@ static ssize_t hash_table_stat_show(struct device *dev,
 				i, list_total_objects, list_max, list_min,
 				dup_max, dup_max_size, dup_total, size_merged, size_real);
 	}
-	size += scnprintf(buf + size, PAGE_SIZE, "\nSize  range, obj count, ref count\n");
+	size += scnprintf(buf + size, PAGE_SIZE, "\nSize  range, obj count, ref count, dup count\n");
 	for (i = 0; i <= PAGE_SIZE / 128; i++) {
 		size += scnprintf(buf + size, PAGE_SIZE,
-				  "%4d<->%4d,     %5d,     %5d\n",
+				  "%4d<->%4d,     %5d,     %5d,     %5d\n",
 				  i * 128, (i + 1) * 128,
 				  obj_array[i][0],
-				  obj_array[i][1]);
+				  obj_array[i][1],
+				  obj_array[i][1] - obj_array[i][0]);
 	}
+	size += scnprintf(buf + size, PAGE_SIZE, "\nrandom objects:%5d\n",
+			  atomic_read(&zram->random_objects));
 	return size;
 }
 
@@ -1832,7 +1856,7 @@ static void zram_free_page(struct zram *zram, size_t index)
 		return;
 
 #ifdef CONFIG_AMLOGIC_ZSM
-	if (!zs_free_dup_obj(zram, handle, zram_get_obj_size(zram, index), index))
+	if (zs_free_dup_obj(zram, handle, zram_get_obj_size(zram, index), index))
 		zs_free(zram->mem_pool, handle);
 #else
 	zs_free(zram->mem_pool, handle);
@@ -2004,7 +2028,7 @@ compress_again:
 	 * 1, only check once, if no zram may goto comperss again
 	 * 2, only check hash for compressed size less than page size
 	 */
-	if (!hash) {
+	if (!hash && (comp_len < PAGE_SIZE)) {
 		hash = xxh32((unsigned int *)zstrm->buffer, comp_len, ZS_OBJ_HASH_MAGIC);
 		zo = find_same_zs_dup_obj(zram, zstrm->buffer, comp_len, hash, index);
 		if (zo) {

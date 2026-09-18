@@ -55,7 +55,7 @@ enum zram_pageflags {
 
 #if PAGE_SHIFT == 12
 #define ZS_OBJ_HASH_BITS	10
-#define ZS_HEAD_HASH_TABLES	4
+#define ZS_HEAD_HASH_TABLES	8
 #elif PAGE_SHIFT == 14
 #define ZS_OBJ_HASH_BITS	9
 #define ZS_HEAD_HASH_TABLES	8
@@ -184,6 +184,7 @@ struct zram {
 	atomic_t merged_size;
 	atomic_t merged_objects;
 	atomic_t total_zs_obj;
+	atomic_t random_objects;	/* can't be compressed */
 	spinlock_t dedup_lock[ZS_HEAD_HASH_TABLES];
 #endif
 };

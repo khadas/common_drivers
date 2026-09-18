@@ -2665,8 +2665,8 @@ int hdmitx_edid_parse(struct rx_cap *prxcap, u8 *edid_buf)
 		prxcap->physical_height = t->v_image_size;
 	}
 
-	/* if edid no VIC, set default vic */
-	if (prxcap->VIC_count == 0)
+	/* Fall back only when the EDID contains neither CEA nor VESA modes. */
+	if (prxcap->VIC_count == 0 && !prxcap->vesa_timing[0])
 		hdmitx_edid_set_default_vic(prxcap);
 
 	return 0;

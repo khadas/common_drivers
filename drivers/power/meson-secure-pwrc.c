@@ -60,6 +60,8 @@ static int meson_secure_pwrc_off(struct generic_pm_domain *domain)
 	struct meson_secure_pwrc_domain *pwrc_domain =
 		container_of(domain, struct meson_secure_pwrc_domain, base);
 
+	printk("meson_secure_pwrc_off =%d\n",pwrc_domain->index);
+
 	if (meson_sm_call(pwrc_domain->pwrc->fw, SM_A1_PWRC_SET, NULL,
 			  pwrc_domain->index, PWRC_OFF, 0, 0, 0) < 0) {
 		pr_err("failed to set power domain off\n");
@@ -74,6 +76,8 @@ static int meson_secure_pwrc_on(struct generic_pm_domain *domain)
 	int ret = 0;
 	struct meson_secure_pwrc_domain *pwrc_domain =
 		container_of(domain, struct meson_secure_pwrc_domain, base);
+
+	printk("meson_secure_pwrc_on =%d\n",pwrc_domain->index);
 
 	if (meson_sm_call(pwrc_domain->pwrc->fw, SM_A1_PWRC_SET, NULL,
 			  pwrc_domain->index, PWRC_ON, 0, 0, 0) < 0) {

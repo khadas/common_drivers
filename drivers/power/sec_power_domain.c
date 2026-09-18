@@ -69,6 +69,8 @@ static int sec_pm_domain_power_off(struct generic_pm_domain *genpd)
 {
 	struct sec_pm_domain *pd = to_sec_pm_domain(genpd);
 
+	printk("sec_pm_domain_power_off %d\n",pd->private_domain->pd_index);
+
 	pwr_ctrl_psci_smc(pd->private_domain->pd_index, PWR_OFF);
 
 	return 0;
@@ -77,6 +79,8 @@ static int sec_pm_domain_power_off(struct generic_pm_domain *genpd)
 static int sec_pm_domain_power_on(struct generic_pm_domain *genpd)
 {
 	struct sec_pm_domain *pd = to_sec_pm_domain(genpd);
+
+	printk("sec_pm_domain_power_on %d\n",pd->private_domain->pd_index);
 
 	pwr_ctrl_psci_smc(pd->private_domain->pd_index, PWR_ON);
 

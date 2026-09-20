@@ -4399,7 +4399,6 @@ static u32 set_amdv_core2_reg(u32 val)
 void enable_amdv_v1(int enable)
 {
 	u32 core_flag = 0;
-	int gd_en = 0;
 	u32 diagnostic_enable = dovi_setting.diagnostic_enable;
 	bool dovi_ll_enable = dovi_setting.dovi_ll_enable;
 
@@ -5745,13 +5744,7 @@ void enable_amdv_v1(int enable)
 			hdr_vd1_off(VPP_TOP0);
 		}
 		/*dv release control of pwm*/
-		if (is_aml_tvmode()) {
-			gd_en = 0;
-#ifdef CONFIG_AMLOGIC_BACKLIGHT
-			aml_bl_atomic_notifier_call_chain(BACKLIGHT_EVENT_GD_SEL, &gd_en);
-			set_dv_control_backlight_status(false);
-#endif
-		}
+		amdv_disable_backlight();
 	}
 }
 

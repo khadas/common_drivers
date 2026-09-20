@@ -787,6 +787,16 @@ void enable_amdv_security(int flag)
 	}
 }
 
+void adjust_vpp_hold_line(u32 hsize, u32 vsize)
+{
+	if (is_aml_t6w() || is_aml_t6x()) {
+		if (!is_amdv_dpss_path() && hsize <= 960 && vsize <= 540)
+			VSYNC_WR_DV_REG_BITS(VIU_FRM_CTRL, 8, 0, 12);
+		else
+			WRITE_VPP_DV_REG_BITS(VIU_FRM_CTRL, 4, 0, 12);
+	}
+}
+
 void cfg_dd_path_off(void)
 {
 	if (is_aml_t6w()) {
@@ -3147,6 +3157,7 @@ static int t6w_top2_set(struct prm_dolby_top *prm_dolby,
 		set_dovi_setting_update_flag(true);
 		amdv_update_setting(false, true);
 		cfg_dolby_rdma(false, true);
+		adjust_vpp_hold_line(prm_dolby->core2_hsize, prm_dolby->core2_vsize);
 	}
 	if (lut_trigger_by_reg) {/*set every vsync*/
 		/*use reg to trigger lut, should after DOLBY_TOP2_RDMA set */

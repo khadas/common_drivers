@@ -559,7 +559,8 @@ u32 last_backlight;
 bool tv_backlight_force_update;
 static int force_disable_dv_backlight;
 static bool dv_control_backlight_status;
-#ifdef CONFIG_AMLOGIC_LCD
+#ifdef CONFIG_AMLOGIC_BACKLIGHT
+static bool last_dv_control_backlight_status;
 static bool use_12b_bl = true;/*12bit backlight interface*/
 #endif
 static bool enable_vpu_probe;
@@ -988,6 +989,52 @@ int is_graphics_output_off(void)
 	} else {
 		return (!(READ_VPP_REG(VPP_MISC) & (1 << 12)));
 	}
+}
+
+bool is_vd1_on(void)
+{
+	bool vd1_on = false;
+
+	/*chip after g12 not used bit VPP_MISC 9:11*/
+	if (is_aml_txlx()) {
+		if (READ_VPP_DV_REG(VPP_MISC) & (1 << 10))
+			vd1_on = true;
+	} else if (is_aml_tm2() || is_aml_t7() ||
+		is_aml_t3() || is_aml_t5w() || is_aml_t5m()) {
+		if (READ_VPP_DV_REG(VD1_BLEND_SRC_CTRL) & (1 << 0))
+			vd1_on = true;
+	} else if (is_aml_t3x()) {
+		if (READ_VPP_DV_REG(T3X_VD1_BLEND_SRC_CTRL) & (0xf << 0))
+			vd1_on = true;
+	} else if (is_aml_t6w() || is_aml_t6x()) {
+		if ((READ_VPP_REG(VD1_BLEND_SRC_CTRL) >> 8 & 0xf) == 1)
+			vd1_on = true;
+	}
+	return vd1_on;
+}
+
+bool is_small_window_display(void)
+{
+	int axis[4] = {0};
+	int h_len = 0;
+	int v_len = 0;
+	bool ret = false;
+	const struct vinfo_s *vinfo = get_current_vinfo();
+
+	get_vdx_real_axis(0, axis);
+
+	if (vinfo) {
+		h_len = axis[2] - axis[0] + 1;
+		v_len = axis[3] - axis[1] + 1;
+		ret = h_len < vinfo->width && v_len < vinfo->height &&
+			  h_len <= 960 && v_len <= 540;
+
+		if (debug_dolby & 0x1000)
+			pr_dv_dbg("h_start %d, h_end %d, v_start %d, v_end %d, wxh %dx%d, hxv %dx%d\n",
+					axis[0], axis[1], axis[2], axis[3],
+					vinfo->width, vinfo->height, h_len, v_len);
+	}
+	return ret;
 }
 
 bool core1_detunnel(void)
@@ -4722,7 +4769,7 @@ void update_pwm_control(void)
 
 #ifdef CONFIG_AMLOGIC_BACKLIGHT
 		if (!force_disable_dv_backlight) {
-			aml_bl_atomic_notifier_call_chain(BACKLIGHT_EVENT_GD_SEL, &gd_en);
+			//aml_bl_atomic_notifier_call_chain(BACKLIGHT_EVENT_GD_SEL, &gd_en);
 			dv_control_backlight_status = gd_en > 0 ? true : false;
 			if (gd_en)
 				tv_backlight_force_update = true;
@@ -15666,14 +15713,23 @@ EXPORT_SYMBOL(amdv_set_cur_render_vf_backlight);
 
 void amdv_update_backlight(void)
 {
-#ifdef CONFIG_AMLOGIC_LCD
+#ifdef CONFIG_AMLOGIC_BACKLIGHT
 	u32 new_bl = 0;
 	u32 cur_bl;
 	u32 i;
 	u16 wr_bl = 0xFFFF;
 
 	if (is_aml_tvmode() && !force_disable_dv_backlight && dolby_vision_on &&
-		dv_control_backlight_status) {
+		dv_control_backlight_status/*&& is_vd1_on()*/) {
+		if (is_small_window_display()) {
+			amdv_disable_backlight();
+			return;
+		}
+		if (last_dv_control_backlight_status != dv_control_backlight_status) {
+			last_dv_control_backlight_status = dv_control_backlight_status;
+			aml_bl_atomic_notifier_call_chain(BACKLIGHT_EVENT_GD_SEL,
+						&dv_control_backlight_status);
+		}
 		if (tv_hw5_setting) {
 			/*with dpss:memc delay can't control, bind bl to vf,get bl from render vf*/
 			if (is_aml_t6x() || is_aml_t6w())
@@ -15746,6 +15802,7 @@ void amdv_disable_backlight(void)
 	if (is_aml_tvmode()) {
 		aml_bl_atomic_notifier_call_chain(BACKLIGHT_EVENT_GD_SEL, &gd_en);
 		dv_control_backlight_status = false;
+		last_dv_control_backlight_status = false;
 	}
 #endif
 }

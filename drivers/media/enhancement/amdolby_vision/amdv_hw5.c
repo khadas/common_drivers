@@ -1345,8 +1345,6 @@ static void dolby5_dpth_ctrl(int hsize, int vsize, struct vd_proc_info_t *vd_pro
 
 void enable_amdv_hw5(int enable)
 {
-	int gd_en = 0;
-
 	if (debug_dolby & 8)
 		pr_dv_dbg("enable %d,dv on %d %d %d,mode %d %d,video %d %d,dpss %d\n",
 			  enable, dolby_vision_on,
@@ -1562,6 +1560,7 @@ void enable_amdv_hw5(int enable)
 						WRITE_VPP_DV_REG_BITS
 						(T6W_VPU_DOLBY_IRQ_CTRL2, 0, 0, 8);
 						WRITE_VPP_DV_REG(T6W_VPU_DOLBY_WRAP_GCLK, 0);
+						WRITE_VPP_DV_REG_BITS(VIU_FRM_CTRL, 4, 0, 12);
 					} else {
 						/*top1 int disable*/
 						VSYNC_WR_DV_REG_BITS
@@ -1570,6 +1569,7 @@ void enable_amdv_hw5(int enable)
 						VSYNC_WR_DV_REG_BITS
 						(T6W_VPU_DOLBY_IRQ_CTRL2, 0, 0, 8);
 						VSYNC_WR_DV_REG(T6W_VPU_DOLBY_WRAP_GCLK, 0);
+						WRITE_VPP_DV_REG_BITS(VIU_FRM_CTRL, 4, 0, 12);
 					}
 					cfg_dd_path_off();
 					/*when switch to dpss during play,pre-set bit8=1 to*/
@@ -1599,19 +1599,13 @@ void enable_amdv_hw5(int enable)
 				}
 			}
 			video_effect_bypass(0);
+			/*dv release control of pwm*/
 			amdv_disable_backlight();
 		}
 		set_vf_crc_valid(0);
 		set_vf_crc_valid_top1(0);
 		reset_dv_param();
 		clear_dolby_vision_wait();
-		//if (!is_aml_gxm() && !is_aml_txlx()) {
-		//	hdr_osd_off(VPP_TOP0);
-		//	hdr_vd1_off(VPP_TOP0);
-		//}
-		/*dv release control of pwm*/
-		if (is_aml_tvmode())
-			gd_en = 0;
 	}
 }
 

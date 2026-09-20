@@ -69,6 +69,7 @@ int frc_delay_dbg; // for avsync debug
 #define N2M_LIST                     30
 #define FRAME_LIST                   27
 #define TRICK_DETECT_WIN             20
+#define DPSS_FRC_NO_FREE		(0xff)
 
 //hdr_flag
 #define hdr_color_primaries ((vfm->signal_type >> 16) & 0xff)
@@ -316,17 +317,6 @@ static struct class_attribute frc_class_attrs[] = {
 	__ATTR(pq_dct, 0644, dpss_pq_dct_show, dpss_pq_dct_store),
 	__ATTR_NULL
 };
-
-static inline unsigned int frc_align_up(unsigned int x, unsigned int a)
-{
-	// return (x + (a - 1)) & ~(a - 1);
-	return (x + a) & ~(a - 1);
-}
-
-static inline unsigned int frc_align_down(unsigned int x, unsigned int a)
-{
-	return x & ~(a - 1);
-}
 
 unsigned int dpss_dbg_in_fmt_frc;
 module_param_named(dpss_dbg_in_fmt_frc, dpss_dbg_in_fmt_frc, uint, 0664);
@@ -605,44 +595,6 @@ void check_dpss_frc_status(void)
 	       g_frc_work_stats.proc_stats.dpss_ctl_idle_stats);
 }
 
-/**********************************************************/
-void DPSS_WRITE_FRC_REG(unsigned int reg, unsigned int val)
-{
-	wr(reg, val);
-}
-EXPORT_SYMBOL(DPSS_WRITE_FRC_REG);
-
-void DPSS_WRITE_FRC_REG_BY_CPU(unsigned int reg, unsigned int val)
-{
-	DPSS_WRITE_FRC_REG(reg, val);
-}
-EXPORT_SYMBOL(DPSS_WRITE_FRC_REG_BY_CPU);
-
-unsigned int DPSS_READ_FRC_REG(unsigned int reg)
-{
-	return rd(reg);
-}
-EXPORT_SYMBOL(DPSS_READ_FRC_REG);
-
-void DPSS_WRITE_FRC_BITS(unsigned int reg, unsigned int val,
-			      unsigned int start, unsigned int len)
-{
-	w_reg_bit(reg, val, start, len);
-}
-EXPORT_SYMBOL(DPSS_WRITE_FRC_BITS);
-
-void DPSS_UPDATE_FRC_REG_BITS(unsigned int reg,
-		unsigned int value, unsigned int mask)
-{
-	unsigned int val;
-
-	value &= mask;
-	val = rd(reg);
-	val &= ~mask;
-	val |= value;
-	wr(reg, val);
-}
-EXPORT_SYMBOL(DPSS_UPDATE_FRC_REG_BITS);
 /**********************************************************/
 static bool frc_reverse_panel;
 static u32 frc_mirror_panel;
@@ -2256,323 +2208,6 @@ void detect_axis_change(struct pvpp_dis_frc_para_in_s *in_para)
 	}
 }
 
-void detect_crop_change(struct frc_win_s *vpp_win, struct vframe_s *vfm)
-{
-	struct frc_chip_st *pchip_st;
-	struct frc_cut_win_s *frc_win;
-	struct PRM_DPSS_TOP *prm_top;
-	u32 src_width, src_height;
-	bool cut_win_chg = false;
-
-	pchip_st = dpss_get_frc_st();
-
-	if (!vpp_win || !pchip_st || !vfm)
-		return;
-
-	frc_win = &pchip_st->win_st;
-	prm_top  = prm_dpss_top;
-
-	if (vpp_win->x_size == 0 || vpp_win->y_size == 0)
-		return;
-
-	if (vfm->type & VIDTYPE_COMPRESS) {
-		src_width = vfm->compWidth;
-		src_height = vfm->compHeight;
-	} else {
-		src_width = vfm->width;
-		src_height = vfm->height;
-	}
-
-	if (frc_win->win_hbgn != vpp_win->x_st || frc_win->win_hend != vpp_win->x_end ||
-		frc_win->win_vbgn != vpp_win->y_st || frc_win->win_vend != vpp_win->y_end)
-		cut_win_chg = true;
-
-	if (vpp_win->x_size == src_width && vpp_win->y_size == src_height && !prm_top->cut_win_en)
-		cut_win_chg = false;
-
-	frc_win->cut_win_chg = cut_win_chg;
-	dbg_f2("cut_win_chg=%d sizes[(%d,%d) (%d,%d)]\n",
-		frc_win->cut_win_chg,
-		vpp_win->x_size, vpp_win->y_size,
-		src_width, src_height);
-}
-
-void frc_cut_win_chk_2_step(struct frc_win_s *vpp_win, struct vframe_s *vfm)
-{
-	struct PRM_DPSS_TOP *prm_top;
-	struct frc_chip_st *pchip_st;
-	struct dpss_frc_fw_data_s *pfw_data;
-	struct dpss_frc_top_type_s *frc_top;
-	struct frc_cut_win_s *frc_win;
-	unsigned int src_width, src_height;
-	struct frc_state_s *state_st;
-	struct dpss_game_state_s *game_st;
-	static bool win_size_chg_flag;
-	u32 src_from_nr;
-	u32 align_base_h = 8, align_base_v = 8;
-	u32 win_hbgn_align = 0;
-	u32 win_hend_align = 0;
-	u32 win_vbgn_align = 0;
-	u32 win_vend_align = 0;
-	u16 mc_hsize = 0;
-	u16 mc_vsize = 0;
-	u16 crop_top  = 0;
-	u16 crop_left = 0;
-	u16 crop_bottom = 0;
-	u16 crop_right = 0;
-
-	pchip_st = dpss_get_frc_st();
-	pfw_data = (struct dpss_frc_fw_data_s *)dpss_get_fw_data();
-	if (!pfw_data || !pchip_st || !vpp_win | !vfm) {
-		DBG_ERR("frc_fw or pchip_st or win is null\n");
-		win_size_chg_flag = 0;
-		return;
-	}
-	prm_top  = prm_dpss_top;
-	state_st = &pchip_st->state_st;
-	game_st = &pchip_st->game_st;
-	frc_top = &pfw_data->frc_top_type;
-	frc_win = &pchip_st->win_st;
-
-	if (state_st->mc_cut_position == 1)
-		return;   // cut after mc
-
-	if (!game_st->game_n2m && !game_st->game_film) {
-		detect_crop_change(vpp_win, vfm);
-		if (!frc_win->cut_win_chg)
-			return;
-
-		if (!state_st->mc_phase0_rdma)
-			return;
-	}
-
-	if (vpp_win->x_size == 0 || vpp_win->y_size == 0) {
-		dbg_f1("win size = 0, chg_fleg reset 0\n");
-		win_size_chg_flag = 0;
-		return;
-	}
-	if (vfm->type & VIDTYPE_COMPRESS) {
-		src_width = vfm->compWidth;
-		src_height = vfm->compHeight;
-	} else {
-		src_width = vfm->width;
-		src_height = vfm->height;
-	}
-
-	//if (src_width > 1920) {
-	//	align_base_h = 16;
-	//	if (src_height > 1080)
-	//		align_base_v = 16;
-	//} else if (src_height > 1080) {
-	//	align_base_h = 16;
-	//	align_base_v = 16;
-	//}
-
-	if (prm_top->dpe_dw_dsx == 2)
-		align_base_h = 16;
-	if (prm_top->dpe_dw_dsy == 2)
-		align_base_v = 16;
-
-	if (state_st->crop_align_h > 0 && (state_st->crop_align_h & 7) == 0)
-		align_base_h = state_st->crop_align_h;
-	if (state_st->crop_align_v > 0 && (state_st->crop_align_v & 7) == 0)
-		align_base_v = state_st->crop_align_v;
-
-	if (frc_win->win_hbgn != vpp_win->x_st || frc_win->win_hend != vpp_win->x_end ||
-		frc_win->win_vbgn != vpp_win->y_st || frc_win->win_vend != vpp_win->y_end) {
-		frc_win->win_hbgn  = vpp_win->x_st;
-		frc_win->win_hend  = vpp_win->x_end;
-		frc_win->win_vbgn  = vpp_win->y_st;
-		frc_win->win_vend  = vpp_win->y_end;
-		frc_win->win_hsize = vpp_win->x_size;
-		frc_win->win_vsize = vpp_win->y_size;
-		frc_win->frm_hsize = vpp_win->orig_w;
-		frc_win->frm_vsize = vpp_win->orig_h;
-		if (vpp_win->x_size == src_width && vpp_win->y_size == src_height)
-			frc_win->cut_win_en = 0;
-		else
-			frc_win->cut_win_en = 1;
-		win_size_chg_flag = 1;
-		dbg_f1("frc_cut_win_1_step:src_hv <%d,%d> win hv<%d,%d> org hv<%d,%d>\n",
-				src_width, src_height,
-				vpp_win->x_size, vpp_win->y_size,
-				vpp_win->orig_w, vpp_win->orig_h);
-		dbg_f1("frc_cut_win_1_step:win_size_chg_flag = %d\n",
-				win_size_chg_flag);
-		if (frc_top->mc_cut_en == 0)
-			return;
-	}
-
-	if (win_size_chg_flag  == 1) {
-		if (prm_top->dpss_mode == DPSS_FRC_MODE)
-			src_from_nr = 0;
-		else
-			src_from_nr = 1;
-		if (frc_win->cut_win_en == 1) {
-			prm_top->cut_win_en = 1;
-			state_st->cut_pre_mc_work = 1;
-			prm_top->prm_cut_win.frm_hsize = src_width;
-			prm_top->prm_cut_win.frm_vsize = src_height;
-
-			win_hbgn_align = frc_align_down(frc_win->win_hbgn, align_base_h);
-			win_hend_align = frc_align_up(frc_win->win_hend, align_base_h) - 1;
-			win_vbgn_align = frc_align_down(frc_win->win_vbgn, align_base_v);
-			win_vend_align = frc_align_up(frc_win->win_vend, align_base_v) - 1;
-			if (win_vend_align > prm_top->frm_vsize)
-				win_vend_align = frc_win->win_vend;
-			if (win_hend_align > prm_top->frm_hsize)
-				win_hend_align = frc_win->win_hend;
-
-			prm_top->prm_cut_win.win_hbgn_align = win_hbgn_align;
-			prm_top->prm_cut_win.win_hend_align = win_hend_align;
-			prm_top->prm_cut_win.win_vbgn_align = win_vbgn_align;
-			prm_top->prm_cut_win.win_vend_align = win_vend_align;
-
-			prm_top->prm_cut_win.win_hsize_align = win_hend_align - win_hbgn_align + 1;
-			prm_top->prm_cut_win.win_vsize_align = win_vend_align - win_vbgn_align + 1;
-
-			mc_hsize = prm_top->prm_cut_win.win_hsize_align;
-			mc_vsize = prm_top->prm_cut_win.win_vsize_align;
-			crop_top  = win_vbgn_align;
-			crop_left = win_hbgn_align;
-			crop_bottom = src_height - 1 - win_vend_align;
-			crop_right = frc_align_up(src_width, align_base_v) - 1 - win_hend_align;
-
-			prm_top->prm_cut_win.win_hbgn  = frc_win->win_hbgn - win_hbgn_align;
-			prm_top->prm_cut_win.win_hend  = frc_win->win_hend - win_hbgn_align;
-			prm_top->prm_cut_win.win_vbgn  = frc_win->win_vbgn - win_vbgn_align;
-			prm_top->prm_cut_win.win_vend  = frc_win->win_vend - win_vbgn_align;
-
-			prm_top->prm_cut_win.win_hsize = prm_top->prm_cut_win.win_hsize_align;
-			prm_top->prm_cut_win.win_vsize = prm_top->prm_cut_win.win_vsize_align;
-			dbg_f1("frc_cut_win_1_step:prm_cut_win point <%d,%d,%d,%d>\n",
-					prm_top->prm_cut_win.win_hbgn,
-					prm_top->prm_cut_win.win_hend,
-					prm_top->prm_cut_win.win_vbgn,
-					prm_top->prm_cut_win.win_vend);
-			dbg_f1("frc_cut_win_1_step:prm_cut_win size <%d,%d>,<%d,%d>\n",
-					prm_top->prm_cut_win.win_hsize,
-					prm_top->prm_cut_win.win_vsize,
-					prm_top->prm_cut_win.win_hsize_align,
-					prm_top->prm_cut_win.win_vsize_align);
-
-			if (frc_top->mc_cut_en == 0)
-				frc_mc_cut_0(prm_top, src_from_nr);
-			else
-				frc_mc_cut_1(prm_top, src_from_nr);
-			//dpss_rdma_auto_wr_tri(2);
-			update_mc_cut_size_to_fw(mc_hsize, mc_vsize,
-						crop_top, crop_left, crop_bottom, crop_right);
-			dbg_f1("cut_win_en=<%d, %d> frc_mc_cut_1_1\n",
-					frc_win->cut_win_en, prm_top->cut_win_en);
-		} else if (frc_win->cut_win_en == 0 && prm_top->cut_win_en == 1) {
-			prm_top->cut_win_en = 0;
-			state_st->cut_pre_mc_work = 1;
-			if (frc_top->mc_cut_en == 0)
-				frc_mc_cut_0(prm_top, src_from_nr);
-			else
-				frc_mc_cut_1(prm_top, src_from_nr);
-			//dpss_rdma_auto_wr_tri(2);
-			update_mc_cut_size_to_fw(prm_top->frm_hsize, prm_top->frm_vsize,
-						0, 0, 0, 0);
-			dbg_f1("cut_win_en=<%d, %d> frc_mc_cut_1_2\n",
-				frc_win->cut_win_en, prm_top->cut_win_en);
-		} else {
-			dbg_f1("cut_win_en=<%d, %d>\n",
-				frc_win->cut_win_en, prm_top->cut_win_en);
-		}
-		dbg_f1("frc_cut_win_2_step: win set <%d, %d, %d, %d>\n",
-				vpp_win->x_st, vpp_win->x_end,
-				vpp_win->y_st, vpp_win->y_end);
-		win_size_chg_flag = 0;
-	}
-}
-
-void frc_cut_win_set_2_step(struct frc_win_s *win, struct vframe_s *vfm)
-{
-	struct PRM_DPSS_TOP *prm_top;
-	struct frc_chip_st *pchip_st;
-	struct dpss_frc_fw_data_s *pfw_data;
-	struct dpss_frc_top_type_s *frc_top;
-	struct frc_cut_win_s *win_s;
-	unsigned int src_width, src_height;
-	struct frc_state_s *state_st;
-	static bool win_size_chg_flag;
-	u32 temp_value, temp_value1;
-
-	pchip_st = dpss_get_frc_st();
-	pfw_data = (struct dpss_frc_fw_data_s *)dpss_get_fw_data();
-	if (!pfw_data || !pchip_st || !win | !vfm) {
-		DBG_ERR("%s: frc_fw or pchip_st or win is null\n", __func__);
-		win_size_chg_flag = 0;
-		return;
-	}
-	prm_top  = prm_dpss_top;
-	state_st = &pchip_st->state_st;
-	frc_top = &pfw_data->frc_top_type;
-
-	if (state_st->mc_cut_position == 0)
-		return;  //  // cut before mc
-
-	if ((win->x_size == 0 || win->y_size == 0) && state_st->win_size_zero_flag)
-		return;
-
-	prm_top->cut_win_en = 0;
-	if (vfm->type & VIDTYPE_COMPRESS) {
-		src_width = vfm->compWidth;
-		src_height = vfm->compHeight;
-	} else {
-		src_width = vfm->width;
-		src_height = vfm->height;
-	}
-	win_s    = &pchip_st->win_st;
-	if (win_s->win_hbgn != win->x_st || win_s->win_hend != win->x_end ||
-		win_s->win_vbgn != win->y_st || win_s->win_vend != win->y_end) {
-		win_s->win_hbgn  = win->x_st;
-		win_s->win_hend  = win->x_end;
-		win_s->win_vbgn  = win->y_st;
-		win_s->win_vend  = win->y_end;
-		dbg_f1("cut_win_2_step:src_hv<%d,%d>,win st<%d,%d>,win end<%d,%d>,chg_flag:%d\n",
-				src_width, src_height,
-				win->x_st, win->y_st,
-				win->x_end, win->y_end,
-				win_size_chg_flag);
-		//wr(DPSS_DPE_MC_WIN_CUT_H, temp_value);
-		//temp_value = win_s->win_vbgn | (win_s->win_vend << 16);
-		//wr(DPSS_DPE_MC_WIN_CUT_V, temp_value);
-		// set size register will result to garbage display
-#ifdef USE_FRC_PRE_VS_RDMA
-		if (rdma_enable()) {
-			temp_value = win_s->win_hbgn | (win_s->win_hend << 16);
-			DPSS_RDMA_WR_VS(DPSS_DPE_MC_WIN_CUT_H, temp_value);
-			temp_value1 = win_s->win_vbgn | (win_s->win_vend << 16);
-			DPSS_RDMA_WR_VS(DPSS_DPE_MC_WIN_CUT_V, temp_value1);
-			// dpss_rdma_auto_wr_tri(2); // use new rdam function
-			win_size_chg_flag = 0;
-		} else {
-			win_size_chg_flag = 1;
-			return;
-		}
-#else
-		win_size_chg_flag = 1;
-		return;
-#endif
-	}
-	if (win_size_chg_flag  == 1) {
-		temp_value = win_s->win_hbgn | (win_s->win_hend << 16);
-		wr(DPSS_DPE_MC_WIN_CUT_H, temp_value);
-		temp_value = win_s->win_vbgn | (win_s->win_vend << 16);
-		wr(DPSS_DPE_MC_WIN_CUT_V, temp_value);
-		// w_reg_bit(DPSS_DPE_MC_MIF_CTRL0, 1, 8, 1);
-		dbg_f1("frc_cut_win_2_en=<%d, %d> set\n",
-			win_s->cut_win_en, prm_top->cut_win_en);
-		dbg_f1("frc_cut_win_2_step: win set <%d, %d, %d, %d> set\n",
-				win->x_st, win->x_end,
-				win->y_st, win->y_end);
-		win_size_chg_flag = 0;
-	}
-}
-
 void frc_transform_check(void)
 {
 	struct frc_chip_st *pchip;
@@ -2631,26 +2266,6 @@ void frc_transform_check(void)
 		prm_top->frc_rev_mode, prm_top->dp_set_rev_mode, rev_intf,
 		plink_rev_mode, state_st->force_frc_rev_mode, pix_rmif->uv_swap,
 		state_st->reverse_need_update);
-}
-
-bool is_vd1_link_state(void)
-{
-	struct frc_chip_st *pchip_st = dpss_get_frc_st();
-	struct frc_state_s *state_st;
-	bool is_vd1_link = rd_vc(VPU_AXIRD_PATH_CTRL) & 0x1;
-	bool ret = false;
-
-	if (!pchip_st)
-		return is_vd1_link;
-
-	state_st = &pchip_st->state_st;
-
-	if (is_vd1_link && !state_st->is_frc_vpp_link)
-		ret = true;
-	if (is_vd1_link == state_st->is_frc_vpp_link)
-		dbg_f1("vd1_link_state_sw=%d(%d,%d)\n",
-			ret, is_vd1_link, !state_st->is_frc_vpp_link);
-	return ret;
 }
 
 void check_readback_reg(u8 reg_type)
@@ -2764,241 +2379,6 @@ void update_frc_screen_vinfo(struct pvpp_dis_frc_para_in_s *in_para)
 	frc_vinfo->y_d_end = in_para->vinfo.y_d_end;
 	frc_vinfo->x_d_size = in_para->vinfo.x_d_size;
 	frc_vinfo->y_d_size = in_para->vinfo.y_d_size;
-}
-
-//check_fallback
-static bool frc_get_current_frame(void)
-{
-	u8 inp_idx;
-	struct frc_chip_st *pchip_st = dpss_get_frc_st();
-	struct frc_state_s *state_st;
-
-	if (!pchip_st)
-		return false;
-
-	state_st = &pchip_st->state_st;
-	inp_idx = display_buf_q.inp_idx % DPSS_QUEEN_NUM;
-	if (inp_idx == 0)
-		inp_idx = DPSS_QUEEN_NUM - 1;
-	else
-		inp_idx--;
-
-	state_st->force_mc_cur_idx = display_buf_q.data[inp_idx].n;
-	dbg_f2("force_mc_cur_idx=%d, vpp_put_idx=%d\n",
-		state_st->force_mc_cur_idx, state_st->vpp_display_frame);
-
-	return true;
-}
-
-int pvpp_display_frc(struct vframe_s *vfm,
-			struct pvpp_dis_frc_para_in_s *in_para,
-			void *out_para)
-{
-	int ret = 0;
-	enum EPVPP_FRC_API_MODE mode;
-	enum EPVPP_DISPLAY_FRC_MODE display_mode;
-	struct frc_chip_st *pchip_st = dpss_get_frc_st();
-	struct frc_state_s *state_st;
-	struct dpss_game_state_s *game_st;
-	struct frc_cut_win_s *frc_win;
-	bool is_vd1_link = false;
-
-	if (!pchip_st || !in_para)
-		return ret;
-
-	state_st = &pchip_st->state_st;
-	game_st = &pchip_st->game_st;
-	frc_win = &pchip_st->win_st;
-
-	if (game_st->game_n2m || game_st->game_film) { // game frc
-		ret = pvpp_display_frc_game(vfm, in_para, out_para);
-		return ret;
-	}
-
-	is_vd1_link = is_vd1_link_state();
-
-	mode = in_para->link_mode;
-	display_mode = in_para->dmode;
-	if (in_para) {
-		dbg_h1("in_para win:size(%d,%d),start(%d,%d),end(%d,%d), orig(%d,%d)\n",
-			in_para->win.x_size, in_para->win.y_size,
-			in_para->win.x_st, in_para->win.y_st,
-			in_para->win.x_end, in_para->win.y_end,
-			in_para->win.orig_w, in_para->win.orig_h);
-		dbg_h1("in_para vinfo:size(%d,%d)(%d,%d),start(%d,%d),end(%d,%d)\n",
-			in_para->vinfo.width, in_para->vinfo.height,
-			in_para->vinfo.x_d_size, in_para->vinfo.y_d_size,
-			in_para->vinfo.x_d_st, in_para->vinfo.y_d_st,
-			in_para->vinfo.x_d_end, in_para->vinfo.y_d_end);
-	}
-
-	if (display_mode == EPVPP_DISPLAY_MODE_FRC_BYPASS) {
-		if (state_st->is_frc_vpp_link) {
-			state_st->is_frc_vpp_link = 0;
-			state_st->have_update_vfcd = 0;
-			state_st->check_fallback = 0;
-			state_st->mc_link_available = false;
-			state_st->dae0_available_cnt = 0;
-			dbg_f1("bypass frc\n");
-		}
-		if (is_vd1_link)
-			w_reg_bit(DPSS_DPE_MC_START_CTRL, 3, 0, 2);
-		ret = 0;
-	} else if (display_mode == EPVPP_DISPLAY_MODE_FRC) {
-		state_st->vpp_speed_no_ok = vpu_speed_check(in_para->vinfo.y_d_size,
-				in_para->vinfo.vtotal, 1100);
-
-		if (!state_st->dpss_reg || !state_st->dpe_ready ||
-			!enable_mc_link || state_st->need_disable_mc_link ||
-			state_st->disable_mc_link_intf ||
-			(state_st->unformat_bypass && state_st->special_format == 1) ||
-			dpss_dae_frm_cnt_src0 <= state_st->enable_frclink_cnt ||
-			state_st->vpp_speed_no_ok)
-			goto exit;
-
-		if (is_vd1_link && (!state_st->mc_set_phase0 || !state_st->mc_link_available)) {
-			state_st->need_set_phase0 = true;
-			state_st->is_frc_vpp_link = 0;
-			dbg_f1("need_set_phase0=%d, mc_link_avail=%d\n",
-				state_st->need_set_phase0, state_st->mc_link_available);
-			return ret;
-		}
-		if (is_vd1_link && state_st->check_fallback == 0) {
-			if (frc_get_current_frame())
-				state_st->check_fallback = 1;
-			return ret;
-		}
-		state_st->need_set_phase0 = false;
-		if (!state_st->is_frc_vpp_link) {
-			state_st->is_frc_vpp_link = 1;
-			state_st->have_update_vfcd = 1;
-			wr(DPSS_DPE_MC_TOP_RESET, BIT_25); // RESET BIT 25
-			w_reg_bit(DPSS_DPE_MC_START_CTRL, 2, 0, 2);
-			hw_mc_vfcd_cfg_update();
-			state_st->mc_bypass = true;
-			state_st->mc_bypass_cnt = 1;
-			frc_set_mc_bypass(3);
-			dbg_f1("enable frc\n");
-		}
-		hw_mc_reverse_update();
-		frc_cut_win_chk_2_step(&in_para->win, vfm);
-		frc_cut_win_set_2_step(&in_para->win, vfm);
-		check_readback_reg(BIT_0);
-		check_readback_reg(BIT_5);
-		ret = 1;
-	}
-	check_readback_reg(BIT_1);
-	check_readback_reg(BIT_2);
-	check_readback_reg(BIT_3);
-	check_readback_reg(BIT_4);
-	return ret;
-
-exit:
-	state_st->is_frc_vpp_link = 0;
-	state_st->have_update_vfcd = 0;
-	state_st->check_fallback = 0;
-	state_st->mc_link_available = false;
-	state_st->dae0_available_cnt = 0;
-	dbg_f2("reg=%d,dpe_rdy=%d,enable_mc_link=%d,dis_mc_link=(%d,%d),%d,skip=%d\n",
-		state_st->dpss_reg, state_st->dpe_ready, enable_mc_link,
-		state_st->need_disable_mc_link,
-		state_st->need_disable_mc_link_asy,
-		state_st->disable_mc_link_intf,
-		state_st->vpp_speed_no_ok);
-	return 0;
-}
-
-int frclink_vpp_check_vf(struct vframe_s *vfm)
-{
-	struct frc_chip_st *pchip_st = dpss_get_frc_st();
-	struct frc_state_s *state_st;
-
-	if (!vfm || !pchip_st)
-		return -1;
-
-	state_st = &pchip_st->state_st;
-
-	if (!state_st->dpss_reg)
-		return 0;
-	return 1;
-}
-
-bool frclink_vpp_check_act(void)
-{
-	struct frc_chip_st *pchip_st = dpss_get_frc_st();
-	struct frc_state_s *state_st;
-	struct vinfo_s *vinfo = get_current_vinfo();
-	u16  cur_frm_rate = 0;
-	u32 width;
-	u32 height;
-
-	if (!pchip_st)
-		return false;
-	state_st = &pchip_st->state_st;
-
-	if (!state_st->dpss_reg)
-		return false;
-
-	if (vinfo->sync_duration_den > 0)
-		cur_frm_rate = vinfo->sync_duration_num / vinfo->sync_duration_den;
-	else
-		cur_frm_rate = 0;
-
-	if (cur_frm_rate == 0)
-		return false;
-
-	width = vinfo->width;
-	height = vinfo->height;
-	if (pchip_st->chip == ID_T6W) {
-		if (cur_frm_rate > 144 && cur_frm_rate < 200)
-			return false;
-	} else if (pchip_st->chip == ID_T6X) {
-		if ((width == 3840 && height == 2160) &&
-			(cur_frm_rate > 150 && cur_frm_rate < 199))
-			return false;
-		else if ((width == 3840 && height == 1080) &&
-			(cur_frm_rate > 288))
-			return false;
-	}
-	dbg_h1("frclink chk act done\n");
-	return true;
-};
-
-int pvpp_sw_frc(bool on)
-{
-	return 1;
-}
-
-bool get_mc_link_property_change(void)
-{
-	bool is_vd1_link = false;
-	struct frc_chip_st *pchip_st;
-	struct frc_state_s *state_st;
-
-	pchip_st = dpss_get_frc_st();
-	if (!pchip_st)
-		return false;
-	state_st = &pchip_st->state_st;
-	is_vd1_link = is_vd1_link_state();
-	if (!is_vd1_link || !state_st->dpss_reg || !enable_mc_link ||
-		state_st->need_disable_mc_link || state_st->disable_mc_link_intf)
-		return false;
-	dbg_f2("notify vpp enable mc link\n");
-	return true;
-}
-
-void dpss_enable_mc_link(bool enable)
-{
-	struct frc_chip_st *pchip_st;
-	struct frc_state_s *state_st;
-
-	pchip_st = dpss_get_frc_st();
-	if (!pchip_st)
-		return;
-	state_st = &pchip_st->state_st;
-
-	state_st->disable_mc_link_intf = !enable;
-	dbg_f1("disable_mc_link_intf=%d\n", state_st->disable_mc_link_intf);
 }
 
 void frc_unreg_hw(u32 ch)
@@ -3239,7 +2619,6 @@ void dpss_frc_demo_win(u8 demo_num, u8 style)
 	dbg_h1("%s demo_num:%d, demo_style :%d\n",
 			__func__, demo_num, demo_style);
 }
-EXPORT_SYMBOL(dpss_frc_demo_win);
 
 void frc_set_mc_bypass(u8 bypass)
 {
@@ -3269,79 +2648,6 @@ void frc_set_mc_bypass_rdma(u8 bypass)
 	}
 }
 
-void dpss_frc_set_mc_bypass(u8 enable_mc)
-{
-	struct dpss_frc_fw_data_s *pfw_data;
-	struct dpss_frc_top_type_s *frc_top;
-	u8 memc_stats = 0;
-
-	pfw_data = (struct dpss_frc_fw_data_s *)dpss_get_fw_data();
-	if (!pfw_data)
-		return;
-	frc_top = &pfw_data->frc_top_type;
-	if (frc_top->memc_enable == 2) {
-		memc_stats = rd(FRC_MC_HW_CTRL0) & 0x1;
-		frc_top->memc_enable = memc_stats ? 0 : 1;
-	}
-	if (enable_mc == frc_top->memc_enable)
-		return;
-	pr_frc(1, "ext_ctrl: memc_enable :%d\n", enable_mc);
-	if (enable_mc == 0) {
-		w_reg_bit(FRC_MC_DBG_PHASE_EN, 0x3, 16, 2);
-		w_reg_bit(FRC_MC_HW_CTRL0, 0x3, 0, 2);
-	} else  { //  if (enable_mc == 0)
-		w_reg_bit(FRC_MC_DBG_PHASE_EN, 0x0, 16, 2);
-		w_reg_bit(FRC_MC_HW_CTRL0, 0x0, 0, 2);
-	}
-	frc_top->memc_enable = enable_mc;
-}
-EXPORT_SYMBOL(dpss_frc_set_mc_bypass);
-
-void dpss_set_mc_link_state(u8 enable_mc_link)
-{
-	struct frc_chip_st *pchip_st = dpss_get_frc_st();
-	struct dpss_frc_fw_data_s *pfw_data;
-	struct dpss_frc_top_type_s *frc_top;
-
-	pfw_data = (struct dpss_frc_fw_data_s *)dpss_get_fw_data();
-	if (!pfw_data || !pchip_st)
-		return;
-
-	frc_top = &pfw_data->frc_top_type;
-
-	if (enable_mc_link == frc_top->memc_enable)
-		return;
-
-	pr_frc(1, "ext_ctrl: link_en:%d\n", enable_mc_link);
-	if (enable_mc_link) {
-		pchip_st->state_st.need_disable_mc_link = false;
-		pchip_st->state_st.ui_set_n2m = false;
-	} else {
-		pchip_st->state_st.need_disable_mc_link = true;
-		pchip_st->state_st.ui_set_n2m = true;
-	}
-
-	frc_top->memc_enable = enable_mc_link;
-	pr_frc(1, "need_disable_mc_link=%d\n", pchip_st->state_st.need_disable_mc_link);
-	usleep_range(500, 800);
-}
-EXPORT_SYMBOL(dpss_set_mc_link_state);
-
-/* for asynchronous temperature control*/
-void dpss_set_mc_link_state_asy(u8 enable_mc_link)
-{
-	struct frc_chip_st *pchip_st = dpss_get_frc_st();
-
-	if (!pchip_st)
-		return;
-
-	pr_frc(1, "cmd_asy: link_en:%d\n", enable_mc_link);
-	if (enable_mc_link)
-		pchip_st->state_st.need_disable_mc_link_asy = 0;
-	else
-		pchip_st->state_st.need_disable_mc_link_asy = 1;
-}
-
 int dpss_frc_get_enable(void)
 {
 	struct dpss_frc_fw_data_s *pfw_data;
@@ -3354,7 +2660,7 @@ int dpss_frc_get_enable(void)
 	return frc_top->memc_enable;
 }
 
-static void frc_set_dejudder_level(u8 dejudder_level)
+void frc_set_dejudder_level(u8 dejudder_level)
 {
 	struct dpss_frc_fw_data_s *pfw_data;
 	struct dpss_frc_top_type_s *frc_top;
@@ -3381,27 +2687,7 @@ static void frc_set_dejudder_level(u8 dejudder_level)
 		pfw_data->frc_memc_level(pfw_data);
 }
 
-void dpss_frc_set_dejudder(u8 dejudder_level)
-{
-	struct frc_chip_st *pchip_st = dpss_get_frc_st();
-
-	if (!pchip_st)
-		return;
-
-	mutex_lock(&pchip_st->trick_play_lock);
-	if (pchip_st->state_st.trick_play_en) {
-		pchip_st->state_st.trick_play_orig_dejudder = dejudder_level;
-		pchip_st->state_st.trick_play_level_saved = true;
-		mutex_unlock(&pchip_st->trick_play_lock);
-		pr_frc(1, "trick_play_en, save dejudder=%d\n", dejudder_level);
-		return;
-	}
-	frc_set_dejudder_level(dejudder_level);
-	mutex_unlock(&pchip_st->trick_play_lock);
-}
-EXPORT_SYMBOL(dpss_frc_set_dejudder);
-
-static void frc_set_deblur_level(u8 deblur_level)
+void frc_set_deblur_level(u8 deblur_level)
 {
 	struct dpss_frc_fw_data_s *pfw_data;
 	struct dpss_frc_top_type_s *frc_top;
@@ -3436,26 +2722,6 @@ static void frc_set_deblur_level(u8 deblur_level)
 			pfw_data->frc_memc_level(pfw_data);
 	}
 }
-
-void dpss_frc_set_deblur(u8 deblur_level)
-{
-	struct frc_chip_st *pchip_st = dpss_get_frc_st();
-
-	if (!pchip_st)
-		return;
-
-	mutex_lock(&pchip_st->trick_play_lock);
-	if (pchip_st->state_st.trick_play_en) {
-		pchip_st->state_st.trick_play_orig_deblur = deblur_level;
-		pchip_st->state_st.trick_play_level_saved = true;
-		mutex_unlock(&pchip_st->trick_play_lock);
-		pr_frc(1, "trick_play_en, save deblur=%d\n", deblur_level);
-		return;
-	}
-	frc_set_deblur_level(deblur_level);
-	mutex_unlock(&pchip_st->trick_play_lock);
-}
-EXPORT_SYMBOL(dpss_frc_set_deblur);
 
 static void frc_trick_play_level_ctrl(bool en)
 {
@@ -4583,410 +3849,6 @@ void dpss_frc_pattern_dbg_ctrl(void)
 	dpss_frc_set_mc_pattern(dbg_st->pat_dbg.pat_color);
 }
 
-///////////////////////////////////////////////////////////
-/*
- * get current frc video latency
- * return: ms
- */
-int dpss_frc_get_video_latency_for_gd(void)
-{
-	struct frc_chip_st *pchip_st;
-	struct dpss_frc_fw_data_s *pfw_data;
-	struct dpss_frc_top_type_s *frc_top;
-	struct vinfo_s *vinfo;
-	struct frc_state_s *state_st;
-	u32 vout_hz = 0, is_mc_link = 0;
-	int delay_time = -1;/*ms*/
-	u8 frm_rate;
-	enum DPSS_FRC_RATIO frc_ratio;
-
-	pchip_st = dpss_get_frc_st();
-	if (!pchip_st) {
-		DBG_ERR("%s pchip_st is null\n", __func__);
-		return -1;
-	}
-	pfw_data = (struct dpss_frc_fw_data_s *)dpss_get_fw_data();
-	if (!pfw_data)
-		return -1;
-	frc_top = &pfw_data->frc_top_type;
-
-	vinfo = get_current_vinfo();
-	if (!vinfo)
-		return -1;
-
-	if (vinfo && vinfo->sync_duration_den != 0)
-		vout_hz = vinfo->sync_duration_num / vinfo->sync_duration_den;
-	else
-		return -1;
-
-	frc_top->film_mode  = rd(FRC_REG_PHS_TABLE) >> 8 & 0xFF;
-
-	state_st = &pchip_st->state_st;
-	frm_rate = state_st->n2m_status.input_framerate;
-	frc_ratio = state_st->n2m_status.frc_ratio;
-	is_mc_link = !is_vd1_link_state();
-
-	if (is_mc_link) {
-		if (frm_rate == 0)
-			return -1;
-		else if (frc_ratio == DPSS_FRC_RATIO_1_1 &&
-				frm_rate == vout_hz)
-			delay_time =  35 * 100 / vout_hz;
-		else
-			delay_time =  35 * 100 / frm_rate;
-	} else {
-		delay_time = 0;
-	}
-	dbg_f2("%s delay_time = %d ms\n",
-		__func__, delay_time);
-	return delay_time;
-}
-EXPORT_SYMBOL(dpss_frc_get_video_latency_for_gd);
-
-/*
- * get current frc video latency 1
- * return: out vsync num
- */
-int dpss_frc_get_video_latency_for_gd1(void)
-{
-	struct frc_chip_st *pchip_st;
-	struct dpss_frc_fw_data_s *pfw_data;
-	struct dpss_frc_top_type_s *frc_top;
-	struct vinfo_s *vinfo;
-	struct frc_state_s *state_st;
-	u32 vout_hz = 0, is_mc_link = 0;
-	int delay_time = -1;/*ms*/
-	u8 frm_rate;
-	enum DPSS_FRC_RATIO frc_ratio;
-	int delay_vsync_num = 0;
-
-	pchip_st = dpss_get_frc_st();
-	if (!pchip_st) {
-		DBG_ERR("%s pchip_st is null\n", __func__);
-		return -1;
-	}
-	pfw_data = (struct dpss_frc_fw_data_s *)dpss_get_fw_data();
-	if (!pfw_data)
-		return -1;
-	frc_top = &pfw_data->frc_top_type;
-
-	vinfo = get_current_vinfo();
-	if (!vinfo)
-		return -1;
-	if (vinfo && vinfo->sync_duration_den != 0)
-		vout_hz = vinfo->sync_duration_num / vinfo->sync_duration_den;
-	else
-		return -1;
-
-	frc_top->film_mode  = rd(FRC_REG_PHS_TABLE) >> 8 & 0xFF;
-
-	state_st = &pchip_st->state_st;
-	frm_rate = state_st->n2m_status.input_framerate;
-	frc_ratio = state_st->n2m_status.frc_ratio;
-	is_mc_link = !is_vd1_link_state();
-
-	if (is_mc_link) {
-		if (frm_rate == 0)
-			return -1;
-		else if (frc_ratio == DPSS_FRC_RATIO_1_1 &&
-				frm_rate == vout_hz)
-			delay_time =  35 * 100 / vout_hz;
-		else
-			delay_time =  35 * 100 / frm_rate;
-	} else {
-		delay_time = 0;
-	}
-
-	if (delay_time > 0)
-		delay_vsync_num = delay_time * vout_hz / 1000;
-	else
-		delay_vsync_num = -2;
-	dbg_f2("%s delay_vsync_num = %d\n",
-			__func__, delay_vsync_num);
-
-	return delay_vsync_num;
-}
-EXPORT_SYMBOL(dpss_frc_get_video_latency_for_gd1);
-
-#define FRC_DELTA_CNT 64
-
-/* for upper-layer configuration and debugging */
-static struct frc_latency_st delta_ms[FRC_DELTA_CNT] = {
-	/* in_fps  out_fps  delta_ms */
-	{  0,      0,       0},
-};
-
-static int get_delta_ms(int in_fps, int out_fps)
-{
-	int i, delta = 0;
-
-	for (i = 0; i < FRC_DELTA_CNT; i++) {
-		if (!delta_ms[i].in_fps)
-			break;
-		if (in_fps == delta_ms[i].in_fps && out_fps == delta_ms[i].out_fps)
-			delta = delta_ms[i].delta_ms;
-	}
-
-	return delta;
-}
-
-void set_delta_ms(int in_fps, int out_fps, int delta)
-{
-	int i, old_delta = 0, found = 0;
-
-	for (i = 0; i < FRC_DELTA_CNT; i++) {
-		if (!delta_ms[i].in_fps)
-			break;
-		if (in_fps == delta_ms[i].in_fps && out_fps == delta_ms[i].out_fps) {
-			old_delta = delta_ms[i].delta_ms;
-			delta_ms[i].delta_ms = delta;
-			found = 1;
-			DBG_INF("in_fps:%d out_fps:%d delta_ms:%d->%d\n",
-				in_fps, out_fps, old_delta, delta);
-		}
-	}
-	if (!found) {
-		if (i < FRC_DELTA_CNT) {
-			delta_ms[i].in_fps = in_fps;
-			delta_ms[i].out_fps = out_fps;
-			delta_ms[i].delta_ms = delta;
-			DBG_INF("in_fps:%d out_fps:%d delta_ms:%d\n",
-				in_fps, out_fps, delta);
-		} else {
-			DBG_ERR("no space to store\n");
-		}
-	}
-}
-
-void dump_delta_ms(void)
-{
-	int i;
-
-	for (i = 0; i < FRC_DELTA_CNT; i++) {
-		if (!delta_ms[i].in_fps)
-			break;
-		DBG_INF("in_fps:%-4d out_fps:%-4d delta_ms:%d\n",
-			delta_ms[i].in_fps, delta_ms[i].out_fps,
-			delta_ms[i].delta_ms);
-	}
-}
-
-int dpss_frc_get_video_latency(void)
-{
-	struct frc_chip_st *pchip_st;
-	struct dpss_frc_fw_data_s *pfw_data;
-	struct dpss_frc_top_type_s *frc_top;
-	struct vinfo_s *vinfo;
-	struct frc_state_s *state_st;
-	u32 vout_hz = 0, is_mc_link = 0, memc_bypass;
-	int delay_time = -1, delta_ms = 0;/*ms*/
-	u8 frm_rate;
-	enum DPSS_FRC_RATIO frc_ratio;
-
-	pchip_st = dpss_get_frc_st();
-	pfw_data = (struct dpss_frc_fw_data_s *)dpss_get_fw_data();
-	if (!pchip_st || !pchip_st->frc_en || !pfw_data) {
-		dbg_f2("dpss_get_video_latency pchip_st or frc no ready\n");
-		return -1;
-	}
-
-	frc_top = &pfw_data->frc_top_type;
-
-	vinfo = get_current_vinfo();
-	if (!vinfo)
-		return -1;
-
-	if (vinfo && vinfo->sync_duration_den != 0)
-		vout_hz = vinfo->sync_duration_num / vinfo->sync_duration_den;
-	else
-		return -1;
-
-	frc_top->film_mode  = rd(FRC_REG_PHS_TABLE) >> 8 & 0xFF;
-
-	state_st = &pchip_st->state_st;
-	frm_rate = state_st->n2m_status.input_framerate;
-	frc_ratio = state_st->n2m_status.frc_ratio;
-
-	if (vpu_clk_get() > 400)
-		is_mc_link = !is_vd1_link_state();
-	else
-		is_mc_link = 0;
-
-	if (frc_top->memc_enable != 1 || !state_st->dpss_reg) {
-		delay_time = 0;
-		// dbg_f2("delay_time=0, memc_enable:%d", frc_top->memc_enable);
-	} else if (is_mc_link) {
-		memc_bypass = rd(FRC_MC_HW_CTRL0) & 0x1;
-		// if (memc_bypass == 1) {
-		//	delay_time = 0;
-		//} else if (frm_rate == 0) {
-		// if (frm_rate == 0) {
-		//	delay_time = 50;
-		if (frc_ratio == DPSS_FRC_RATIO_1_1 &&
-				frm_rate == vout_hz) {
-			delta_ms = get_delta_ms(frm_rate, vout_hz);
-			//delay_time = (25 * 100 * 100 / vout_hz) / 100;
-			delay_time = (35 * 100 * 100 / vout_hz) / 100;
-			delay_time += delta_ms;
-		} else {
-			delta_ms = get_delta_ms(frm_rate, vout_hz);
-			//delay_time = (20 * 100 * 100 / frm_rate) / 100 +
-			//		(5 * 100 * 100 / vout_hz) / 100;
-			delay_time = (20 * 100 * 100 / frm_rate) / 100 +
-					(15 * 100 * 100 / vout_hz) / 100;
-			delay_time += delta_ms;
-		}
-		// dbg_f2("delay_time:%d, memc_bypass:%d", delay_time, memc_bypass);
-		if (frc_delay_dbg)
-			delay_time = frc_delay_dbg; // ms
-	} else {
-		delay_time = 50;
-		// dbg_f2("other delay_time = %d", delay_time);
-	}
-	dbg_f2("%s delay_time = %d ms delta_ms:%d vout_hz:%d frm_rate:%d frc_ratio:%d\n",
-		__func__, delay_time, delta_ms, vout_hz, frm_rate, frc_ratio);
-
-	return delay_time;
-}
-EXPORT_SYMBOL(dpss_frc_get_video_latency);
-
-int dpss_frc_get_video_latency_new(u32 input_fps, u32 output_fps)
-{
-	struct frc_chip_st *pchip_st;
-	struct dpss_frc_fw_data_s *pfw_data;
-	struct dpss_frc_top_type_s *frc_top;
-	struct frc_state_s *state_st;
-	u32 is_mc_link = 0, memc_bypass;
-	int delay_time = -1, delta_ms = 0;/*ms*/
-	u8 frm_rate;
-	enum DPSS_FRC_RATIO frc_ratio;
-
-	pchip_st = dpss_get_frc_st();
-	if (!pchip_st) {
-		dbg_f2("get_frc_latency_new: pchip_st is null\n");
-		return -1;
-	}
-	pfw_data = (struct dpss_frc_fw_data_s *)dpss_get_fw_data();
-	if (!pfw_data)
-		return -1;
-	frc_top = &pfw_data->frc_top_type;
-
-	frc_top->film_mode  = rd(FRC_REG_PHS_TABLE) >> 8 & 0xFF;
-
-	state_st = &pchip_st->state_st;
-	frm_rate = state_st->n2m_status.input_framerate;
-	frc_ratio = state_st->n2m_status.frc_ratio;
-	is_mc_link = !is_vd1_link_state();
-
-	if (frc_top->memc_enable != 1) {
-		delay_time = 0;
-		// dbg_f2("delay_time=0, memc_enable:%d", frc_top->memc_enable);
-	} else if (is_mc_link) {
-		memc_bypass = rd(FRC_MC_HW_CTRL0) & 0x1;
-		// if (memc_bypass == 1) {
-		//	delay_time = 0;
-		//} else if (frm_rate == 0) {
-		// if (frm_rate == 0) {
-		//	delay_time = 50;
-		if (frc_ratio == DPSS_FRC_RATIO_1_1 &&
-				frm_rate == output_fps) {
-			delta_ms = get_delta_ms(frm_rate, output_fps);
-			//delay_time = (25 * 100 * 100 / output_fps) / 100;
-			delay_time = (35 * 100 * 100 / output_fps) / 100; // rdma_8buf
-			delay_time += delta_ms;
-		} else {
-			delta_ms = get_delta_ms(frm_rate, output_fps);
-			//delay_time = (20 * 100 * 100 / frm_rate) / 100 +
-			//		(5 * 100 * 100 / output_fps) / 100;
-			delay_time = (20 * 100 * 100 / frm_rate) / 100 +
-					(15 * 100 * 100 / output_fps) / 100; // rdma_8buf
-			delay_time += delta_ms;
-		}
-		// dbg_f2("delay_time:%d, memc_bypass:%d", delay_time, memc_bypass);
-		if (frc_delay_dbg)
-			delay_time = frc_delay_dbg; // ms
-	} else {
-		delay_time = 50;
-		// dbg_f2("other delay_time = %d", delay_time);
-	}
-	dbg_f2("delay_time = %dms delta_ms:%d input_hz:%d vout_hz:%d frm_rate:%d frc_ratio:%d\n",
-		 delay_time, delta_ms, input_fps, output_fps, frm_rate, frc_ratio);
-
-	return delay_time;
-}
-EXPORT_SYMBOL(dpss_frc_get_video_latency_new);
-
-//dpss_frc_get_video_latency_new1 used for tunnel avsync strategy called by videodisplay
-int dpss_frc_get_video_latency_new1(u32 input_fps, u32 output_fps)
-{
-	struct dpss_frc_fw_data_s *pfw_data;
-	struct dpss_frc_top_type_s *frc_top;
-	int delay_time = -1, delta_ms = 0;/*ms*/
-
-	pfw_data = (struct dpss_frc_fw_data_s *)dpss_get_fw_data();
-	if (!pfw_data)
-		return -1;
-	frc_top = &pfw_data->frc_top_type;
-
-	if (frc_top->memc_enable != 1) {
-		delay_time = 0;
-		// dbg_f2("delay_time=0, memc_enable:%d", frc_top->memc_enable);
-	} else if (input_fps != 0 && output_fps != 0) {
-		delta_ms = get_delta_ms(input_fps, output_fps);
-		//delay_time = (20 * 100 * 100 / frm_rate) / 100 +
-		//		(5 * 100 * 100 / output_fps) / 100;
-		delay_time = (20 * 100 * 100 / input_fps) / 100 +
-				(15 * 100 * 100 / output_fps) / 100; // rdma_8buf
-		delay_time += delta_ms;
-	} else {
-		delay_time = 50;
-	}
-
-	dbg_f2("delay_time = %dms delta_ms:%d input_hz:%d vout_hz:%d\n",
-		 delay_time, delta_ms, input_fps, output_fps);
-	return delay_time;
-}
-EXPORT_SYMBOL(dpss_frc_get_video_latency_new1);
-
-int dpss_frc_tell_alg_vendor(u8 vendor_info)
-{
-	struct dpss_frc_fw_data_s *pfw_data;
-	struct dpss_frc_top_type_s *frc_top;
-	struct dpss_frc_fw_alg_ctrl_s *pfrc_fw_alg_ctrl;
-
-	pfw_data = (struct dpss_frc_fw_data_s *)dpss_get_fw_data();
-	if (pfw_data) {
-		frc_top = &pfw_data->frc_top_type;
-	} else {
-		DBG_ERR("%s: frc_fw is null\n", __func__);
-		return 0; // add abnormal case
-	}
-	pfrc_fw_alg_ctrl = (struct dpss_frc_fw_alg_ctrl_s *)&pfw_data->frc_fw_alg_ctrl;
-	pr_frc(1, "tell_alg_vendor:0x%x\n", vendor_info);
-	if (pfrc_fw_alg_ctrl->frc_algctrl_u8vendor != vendor_info)
-		pfrc_fw_alg_ctrl->frc_algctrl_u8vendor = vendor_info;
-	return 1;
-}
-
-void dpss_frc_get_memc_gmv(struct memc_gmv_s *memc_gmv)
-{
-	struct dpss_frc_fw_data_s *pfw_data;
-	struct dpss_frc_fw_alg_ctrl_s *pfrc_fw_alg_ctrl;
-
-	pfw_data = (struct dpss_frc_fw_data_s *)dpss_get_fw_data();
-	if (!pfw_data || !memc_gmv) {
-		DBG_ERR("%s: frc_fw is null\n", __func__);
-		return;
-	}
-
-	pfrc_fw_alg_ctrl = (struct dpss_frc_fw_alg_ctrl_s *)&pfw_data->frc_fw_alg_ctrl;
-
-	memc_gmv->gmv_x = pfrc_fw_alg_ctrl->frc_algctrl_s16param1;
-	memc_gmv->gmv_y = pfrc_fw_alg_ctrl->frc_algctrl_s16param2;
-
-	pr_frc(1, "gmv_x=%d, gmv_y=%d\n", memc_gmv->gmv_x, memc_gmv->gmv_y);
-}
-
 void dpss_frc_resume(void)
 {
 	struct dpss_frc_fw_data_s *pfw_data;
@@ -5029,30 +3891,6 @@ void update_mc_cut_size_to_fw(u16 mc_hsize, u16 mc_vsize,
 	}
 	if (pfw_data->frc_input_cfg)
 		pfw_data->frc_input_cfg(pfw_data);
-}
-
-int dpss_frc_fpp_memc_set_level(u8 level, u8 num)
-{
-	struct dpss_frc_fw_data_s *pfw_data;
-	int flag = 0;
-
-	pfw_data = (struct dpss_frc_fw_data_s *)dpss_get_fw_data();
-	if (!pfw_data) {
-		DBG_ERR("%s: frc_fw is null\n", __func__);
-		return 0;
-	}
-	pr_frc(1, "fpp_set_memc_level:%d[%d]\n", level, num);
-	if (level != pfw_data->frc_top_type.frc_memc_level) {
-		pfw_data->frc_top_type.frc_memc_level = level;
-		flag = 1;
-	}
-	if (num != pfw_data->frc_top_type.frc_memc_level_1) {
-		pfw_data->frc_top_type.frc_memc_level_1 = num;
-		flag = 1;
-	}
-	if (pfw_data->frc_memc_level && flag)
-		pfw_data->frc_memc_level(pfw_data);
-	return 1;
 }
 
 static struct dpss_frc_vf_s frc_vf_s[DPSS_DPS_NUB];
@@ -5421,3 +4259,337 @@ u8 vpu_speed_check(u16 height_out, u16 vtotal, u16 frc_ratio)
 		return 1; // SPEED_CHECK_VSKIP;
 	return 0;
 }
+
+void dpss_s2_recycle_back_frc(struct dpss_ch_s *pch)
+{
+	struct vframe_s *vfm;
+	struct frc_chip_st *pchip_st;
+
+	//struct dpss_nr_i_s *nr_i;
+	struct dpss_frc_i_s *frc_i;
+	// int i;
+	unsigned int len;
+	unsigned char type;
+	//u32 rls_idx = 0;
+	// u32 rls_buf_is_empty;
+	struct frc_state_s *state_st;
+	// static unsigned int phs_swth_cnt;
+
+	len = kfifo_len(&pch->d->q_ch[EDPSS_Q_CH_BACK].f);
+	if (!len)
+		return;
+	pchip_st = dpss_get_frc_st();
+	if (!pchip_st)
+		return;
+
+	state_st = &pchip_st->state_st;
+
+	if (dpss_dae_frm_cnt_src0 <= 3)
+		return;
+
+	dbg_h2("recycle_back_frc vpp return num: %d\n", len);
+
+	if (len < 3) // dpss_dbg_back_frm_cnt
+		return;
+
+	vfm = dpss_q_out_vfm(pch, EDPSS_Q_CH_BACK);
+	if (vfm)
+		frc_i = lk_get_frc_i(vfm);
+	if (!vfm || !frc_i)
+		return;
+
+	//if (frc_i->inp_idx != rls_idx)
+	//	dbg_h2("%s buffer id don't match(%d, %d)\n", __func__,
+	//		frc_i->inp_idx, rls_idx);
+	//else
+	//	dbg_h2("%s rls buffer id (%d,%d)\n", __func__,
+	//		frc_i->inp_idx, rls_idx);
+	type = lk_owner_get(vfm);
+	if (type == DPSS_VF_OWNER_FRC) {
+		if (frc_i->in_vfm) //recycle input vfm:
+		//recycle input vfm:
+			dpss_q_in_vfm(&pch->d->q_ch[EDPSS_Q_CH_IN_RECYCLE], vfm);
+		dbg_h2("%s type:%d, frc:%d)\n", __func__,
+			type, DPSS_VF_OWNER_FRC);
+	}
+
+	dbg_h2("frc only release buf addr:<%lx,%lx> <%lx,%lx> <0x%x,0x%x>\n",
+		(ulong)vfm->afrc_info.luma_head_addr,
+		(ulong)vfm->afrc_info.luma_body_addr,
+		(ulong)vfm->afrc_info.chrm_head_addr,
+		(ulong)vfm->afrc_info.chrm_body_addr,
+		vfm->afrc_info.mmu_baddr0,
+		vfm->afrc_info.mmu_baddr1);
+	state_st->phs_swth = false;
+}
+
+// itf_polling_in_o(pch);
+void dpss_s2_parser_rd_frc(struct dpss_ch_s *pch)
+{
+	unsigned int idx;
+	struct vframe_s *vfm;
+	// struct canvas_config_s *cvs;
+	struct dpss_frc_i_s *frc_i;
+	unsigned char b_idx;
+	unsigned int rd_cnt;
+
+	if (!pch->d || !pch->d->init)
+		return;
+
+	//nr_h_wait_mode(pch);//tmp here
+	rd_cnt = 1;//frc_ocnt_status;
+	if (!rd_cnt) {
+		dbg_i2("%s:rd_cnt is 0\n", __func__);
+		return;
+	}
+
+	if (pch->c.in_cnt < pch->c.out_cnt) {
+		DBG_WARN("%s:overflow:0x%x, 0x%x\n", __func__, pch->c.in_cnt,
+			 pch->c.out_cnt);
+		//to-do
+		return;
+	}
+	idx = pch->c.out_cnt % pch->c.o_b_nub;
+
+	vfm = dpss_h_b_buf_put(pch, idx);
+	b_idx = dpss_h_buf_get_b_idx(pch, idx);
+	dbg_h1("%s:g_dpss_out_cnt=%d,idx = %d:%d\n", __func__,
+			pch->c.out_cnt, idx, b_idx);
+
+	if (!vfm || !vfm->dpss_data) {
+		dbg_h2("%s:no vfm?\n", __func__);
+		return;
+	}
+	frc_i = lk_get_frc_i(vfm);
+
+	// vfm->plane_num = 1;
+
+	if (pch->d->frc_link)
+		vfm->type_ext |= VIDTYPE_EXT_FRC_LINK;
+
+	if (pch->d->is_afbcd) {
+		//vfm->type = VIDTYPE_VIU_NV21 | VIDTYPE_VIU_FIELD;
+		//vfm->bitdepth = 0;
+	}
+	if (b_idx > pch->c.o_b_nub) {
+		DBG_ERR("%s:idx is overflow:%d,%d\n", __func__, b_idx,
+			pch->c.o_b_nub);
+		b_idx = 0;
+	}
+	//if (dpss_dbg_o_w) {
+	//	dbg_f2("force o w=%d -> %d\n", vfm->width, dpss_dbg_o_w);
+	//	vfm->width = dpss_dbg_o_w;
+	//}
+	//if (dpss_dbg_o_h) {
+	//	dbg_f2("force o h=%d -> %d\n", vfm->height, dpss_dbg_o_h);
+	//	vfm->height = dpss_dbg_o_h;
+	//}
+	dbg_f2("frm_comp_size(%d,%d), size(%d,%d)\n",
+		vfm->compWidth, vfm->compHeight,
+		vfm->width, vfm->height);
+	if (pch->d->mc_skip_mode == 3) {
+		if (pch->d->is_afbcd) {
+			vfm->compWidth = vfm->compWidth >> 1;
+			vfm->compHeight = vfm->compHeight >> 1;
+		} else {
+			vfm->width = vfm->width >> 1;
+			vfm->height = vfm->height >> 1;
+		}
+	} else if (pch->d->mc_skip_mode == 1) {
+		if (pch->d->is_afbcd) {
+			// vfm->compWidth = vfm->compWidth;
+			vfm->compHeight = vfm->compHeight >> 1;
+		} else {
+			// vfm->width = vfm->width;
+			vfm->height = vfm->height >> 1;
+		}
+	} else if (pch->d->mc_skip_mode == 2) {
+		if (pch->d->is_afbcd) {
+			vfm->compWidth = vfm->compWidth >> 1;
+			// vfm->compHeight = vfm->compHeight;
+		} else {
+			vfm->width = vfm->width >> 1;
+			// vfm->height = vfm->height;
+		}
+	}
+	dbg_f2("mc_skip_mode frm_comp_size(%d,%d), size(%d,%d)\n",
+		vfm->compWidth, vfm->compHeight,
+		vfm->width, vfm->height);
+
+	vfm->canvas0Addr = (u32)-1;
+//      cvs = &vfm->canvas0_config[0];
+//      cvs->bit_depth = 8;
+//      cvs->phy_addr = pch->c.addr_nr[b_idx];
+//      cvs->width = frc_i->sub_vf_in.width;
+//      cvs->height = frc_i->sub_vf_in.height;
+//      cvs->block_mode = 0;
+//      cvs->endian = 0;
+//      cvs = &vfm->canvas0_config[1];
+//      cvs->bit_depth = 8;
+//      cvs->phy_addr = pch->c.addr_nr_uv[b_idx];
+//      cvs->width = frc_i->sub_vf_in.width;
+//      cvs->height =frc_i->sub_vf_in.height / 2;
+//      cvs->block_mode = 0;
+//      cvs->endian = 0;
+
+		//vfm->width = dpss_dbg_o_w;
+		//vfm->height = dpss_dbg_o_h;
+//		release buffer;
+//		hw_release_buf(prm_top->src_mode); //check
+//	if (prm_top->sw_tbc_mode)
+//		tbc_mode = true;
+//	else
+//		tbc_mode = false;
+//	hw_release_buf(prm_top->src_mode, idx, tbc_mode); //check to-do
+
+	pch->c.out_cnt++;
+	dpss_dis_vfm(pch, vfm);
+}
+
+void dpss_s2_parser_input_frc(struct dpss_ch_s *pch)
+{
+	struct vframe_s *vfm = NULL, *vfm_in;
+	unsigned int chg;
+	unsigned int w_mode;
+	struct dpss_frc_i_s *frc_i;
+	unsigned int frc_free_id;
+
+	if (pch->c.parm.dps_work_mode != DPSS_WORK_MODE_FRC)
+		return;
+
+	//if (dpss_pause_in == 1)
+	//	return;
+
+	//if (dpss_pause_in == 2)	//step
+	//	dpss_pause_in = 1;
+
+	// USE_FRC_ONLY_CASE
+	frc_free_id = dpss_h_b_buf_get_free(pch);
+	if (frc_free_id == DPSS_FRC_NO_FREE) {
+		dbg_i2("wait frc free\n");
+		pch->d->cnt_wait_frc_free++; //dbg only
+		return;
+	}
+	pch->d->cnt_wait_frc_free = 0; //dbg only
+	if (pch->c.last_chg) {	//set by nr
+		dbg_i2("wait last chg\n");
+		return;
+	}
+	vfm = dpss_q_peek_vfm(pch, EDPSS_Q_CH_IN);
+	if (!vfm || !vfm->dpss_data)
+		return;
+
+	frc_i = lk_get_frc_i(vfm);
+	if (!frc_i) {
+		DBG_ERR("%s:2:%p\n", __func__, vfm);
+		return;
+	}
+	vfm = dpss_q_out_vfm(pch, EDPSS_Q_CH_IN);
+	vfm_in = frc_i->in_vfm;
+	dpss_vfm_cp(vfm, vfm_in);
+	w_mode = dpss_work_mode_count(pch, vfm);
+	chg = dpss_m_chg_count(pch, vfm);  // need check only frc
+	if (pch->c.work_mode_curr != w_mode ||
+		chg) {
+		frc_i->chg = C_BIT31 | chg;
+		frc_i->work_mode_v = w_mode;
+		frc_i->sub_vf_in.is_chg = true; //tmp
+		pch->c.last_chg = true;
+	} else {
+		frc_i->chg = 0;
+	}
+	if (pch->d->frc_ds_scale_en == 0 &&
+		!VFM_IS_COMP_MODE(vfm->type)) {
+		vfm->width = frc_i->sub_vf_in.width;
+		vfm->height = frc_i->sub_vf_in.height;
+	}
+	dbg_i2("chg: vfm->(%d,%d)\n", vfm->width, vfm->height);
+	frc_i->info_out.idx_m = frc_i->info_in.idx_m;
+	dbg_i2("%s:m_idx = %d\n", __func__, frc_i->info_out.idx_m);
+	itf_clear_caller_data(pch, vfm);
+	dpss_q_in_vfm(&pch->d->q_ch[EDPSS_Q_CH_FRC_DOING], vfm);
+	pch->d->cnt_parser_in++;
+	dbg_i2("vdin:%d  mc:%d\n", pch->d->cnt_pre_get, dpss_mc_rls_cnt);
+}
+
+void dpss_h_parser_frc(struct dpss_ch_s *pch)
+{
+	struct dpss_frc_i_s *frc_i;
+	struct vframe_s *vfm = NULL;
+	bool need_restart = false;
+	unsigned int frc_free_id;
+	unsigned int len;
+	unsigned int work_nub;
+
+	struct frc_chip_st *pchip_st = dpss_get_frc_st();
+
+	if (!pchip_st)
+		return;
+	if (!src0_data_trigger() && !pchip_st->state_st.is_first_frame) {
+		DBG_WARN("%s:src0 no rd\n", __func__);
+		return;
+	}
+	//=============================================
+	//peek:
+	vfm = dpss_q_peek_vfm(pch, EDPSS_Q_CH_FRC_DOING);
+	len = kfifo_len(&pch->d->q_ch[EDPSS_Q_CH_FRC_DOING].f);
+
+	if (!vfm || !vfm->dpss_data)
+		return;
+	//check if chg:
+	dbg_i2("%s:vf_frc_peek: %p\n", __func__, (void *)vfm);
+	frc_free_id = dpss_h_b_buf_get_free(pch);
+	if (!need_restart && frc_free_id == DPSS_FRC_NO_FREE) {
+		dbg_ins2("wait input vfm\n");
+		return;
+	}
+
+	frc_i = lk_get_frc_i(vfm);
+	if (!frc_i) {
+		DBG_ERR("%s:illegal:vfm = %p\n", __func__, (void *)frc_i);
+		return;
+	}
+	if (frc_i->chg) {
+		work_nub = dpss_h_b_buf_get_work(pch);
+		if (work_nub) {
+			dbg_i2("%s:wait hw finish\n", __func__);
+			return;
+		}
+	}
+	//=============================================
+	//out
+	vfm = dpss_q_out_vfm(pch, EDPSS_Q_CH_FRC_DOING);
+	dbg_i2("%s:vf_frc_get: %p\n", __func__, (void *)vfm);
+	frc_i = lk_get_frc_i(vfm);
+	if (!frc_i) {
+		DBG_ERR("%s:2: %p\n", __func__, (void *)vfm->dpss_data);
+		return;
+	}
+
+	if (frc_i->chg) {
+		dpss_h_b_int(pch);
+		// frc_only_int(pch, &frc_i->sub_vf_in);
+		frc_only_int(pch, &frc_i->sub_vf_in, frc_i->in_vfm);
+		need_restart = true;
+		pch->c.out_cnt = 0;	//tmp;
+		pch->c.in_cnt = 0;	//tmp;
+		pch->c.disp_cnt = 0;	//tmp
+		pch->c.last_chg = false;	//use this to start doing que input
+		pch->c.work_mode_curr = frc_i->work_mode_v;
+		frc_i->chg = 0;
+		pchip_st->state_st.is_first_frame = 0;
+		dbg_ins0("%s:restart\n", __func__);
+	}
+	frc_free_id = dpss_h_b_buf_get_free(pch);
+	if (frc_free_id == DPSS_FRC_NO_FREE) {
+		dbg_ins2("wait input vfm\n");
+		return;
+	}
+	dbg_i2("%s:ch[%d] in:%d\n", __func__, pch->c.ch, pch->d->cnt_h_in);
+	//=====================================
+	dpss_h_b_buf_get(pch, frc_free_id, vfm);
+	dpss_h_update_frc(vfm);
+	frc_only_input_buf(pch, frc_i);
+	pch->d->cnt_h_in++;
+}
+

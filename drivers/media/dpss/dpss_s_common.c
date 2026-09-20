@@ -1175,7 +1175,7 @@ FUNC_M_SUPPORT module_chg_tab[] = {
 
 //count w mode
 //count chg or not
-static unsigned int dpss_work_mode_count(struct dpss_ch_s *pch,
+unsigned int dpss_work_mode_count(struct dpss_ch_s *pch,
 					 struct vframe_s *vfm)
 {
 	int i;
@@ -1194,7 +1194,7 @@ static unsigned int dpss_work_mode_count(struct dpss_ch_s *pch,
 	return mode_t;
 }
 
-static unsigned int dpss_m_chg_count(struct dpss_ch_s *pch,
+unsigned int dpss_m_chg_count(struct dpss_ch_s *pch,
 				     struct vframe_s *vfm)
 {
 	int i;
@@ -1248,7 +1248,7 @@ static void dpss_work_mode_cfg_count(struct dpss_ch_s *pch)
 
 #define DPSS_NR_NO_FREE		(0xff)
 
-static unsigned int dpss_h_b_buf_get_free(struct dpss_ch_s *pch)
+unsigned int dpss_h_b_buf_get_free(struct dpss_ch_s *pch)
 {
 	unsigned int idx = DPSS_NR_NO_FREE;
 	//to-do
@@ -1305,7 +1305,7 @@ unsigned int dpss_h_b_buf_get_work(struct dpss_ch_s *pch)
 	return cnt;
 }
 
-static void dpss_h_b_buf_get(struct dpss_ch_s *pch, unsigned char idx,
+void dpss_h_b_buf_get(struct dpss_ch_s *pch, unsigned char idx,
 			     struct vframe_s *vfm)
 {
 	struct dpss_h_nr_mng_s *mng;
@@ -1320,7 +1320,7 @@ static void dpss_h_b_buf_get(struct dpss_ch_s *pch, unsigned char idx,
 	dbg_ins2("%s:ch[%d]:%d:%p:%p\n", "h_b:get", pch->c.ch, idx, vfm, vfm->dpss_data);
 }
 
-static struct vframe_s *dpss_h_b_buf_put(struct dpss_ch_s *pch,
+struct vframe_s *dpss_h_b_buf_put(struct dpss_ch_s *pch,
 					 unsigned char idx)
 {
 	struct dpss_h_nr_mng_s *mng;
@@ -1340,7 +1340,7 @@ static struct vframe_s *dpss_h_b_buf_put(struct dpss_ch_s *pch,
 	return vfm;
 }
 
-static unsigned char dpss_h_buf_get_b_idx(struct dpss_ch_s *pch,
+unsigned char dpss_h_buf_get_b_idx(struct dpss_ch_s *pch,
 					  unsigned char idx)
 {
 	struct dpss_h_nr_mng_s *mng;
@@ -1867,72 +1867,6 @@ void dpss_s2_parser_input_new(struct dpss_ch_s *pch)
 #endif
 }
 
-void dpss_s2_parser_input_frc(struct dpss_ch_s *pch)
-{
-	struct vframe_s *vfm = NULL, *vfm_in;
-	unsigned int chg;
-	unsigned int w_mode;
-	struct dpss_frc_i_s *frc_i;
-	unsigned int frc_free_id;
-
-	if (pch->c.parm.dps_work_mode != DPSS_WORK_MODE_FRC)
-		return;
-
-	if (dpss_pause_in == 1)
-		return;
-
-	if (dpss_pause_in == 2)	//step
-		dpss_pause_in = 1;
-
-	// USE_FRC_ONLY_CASE
-	frc_free_id = dpss_h_b_buf_get_free(pch);
-	if (frc_free_id == DPSS_NR_NO_FREE) {
-		dbg_i2("wait frc free\n");
-		pch->d->cnt_wait_frc_free++; //dbg only
-		return;
-	}
-	pch->d->cnt_wait_frc_free = 0; //dbg only
-	if (pch->c.last_chg) {	//set by nr
-		dbg_i2("wait last chg\n");
-		return;
-	}
-	vfm = dpss_q_peek_vfm(pch, EDPSS_Q_CH_IN);
-	if (!vfm || !vfm->dpss_data)
-		return;
-
-	frc_i = lk_get_frc_i(vfm);
-	if (!frc_i) {
-		DBG_ERR("%s:2:%p\n", __func__, vfm);
-		return;
-	}
-	vfm = dpss_q_out_vfm(pch, EDPSS_Q_CH_IN);
-	vfm_in = frc_i->in_vfm;
-	dpss_vfm_cp(vfm, vfm_in);
-	w_mode = dpss_work_mode_count(pch, vfm);
-	chg = dpss_m_chg_count(pch, vfm);  // need check only frc
-	if (pch->c.work_mode_curr != w_mode ||
-		chg) {
-		frc_i->chg = C_BIT31 | chg;
-		frc_i->work_mode_v = w_mode;
-		frc_i->sub_vf_in.is_chg = true; //tmp
-		pch->c.last_chg = true;
-	} else {
-		frc_i->chg = 0;
-	}
-	if (pch->d->frc_ds_scale_en == 0 &&
-		!VFM_IS_COMP_MODE(vfm->type)) {
-		vfm->width = frc_i->sub_vf_in.width;
-		vfm->height = frc_i->sub_vf_in.height;
-	}
-	dbg_i2("chg: vfm->(%d,%d)\n", vfm->width, vfm->height);
-	frc_i->info_out.idx_m = frc_i->info_in.idx_m;
-	dbg_i2("%s:m_idx = %d\n", __func__, frc_i->info_out.idx_m);
-	itf_clear_caller_data(pch, vfm);
-	dpss_q_in_vfm(&pch->d->q_ch[EDPSS_Q_CH_FRC_DOING], vfm);
-	pch->d->cnt_parser_in++;
-	dbg_i2("vdin:%d  mc:%d\n", pch->d->cnt_pre_get, dpss_mc_rls_cnt);
-}
-
 /***************************************************
  * dpss_h_parser_nr
  *	get vfm from doing;
@@ -2159,88 +2093,20 @@ void dpss_h_parser_nr(struct dpss_ch_s *pch)
 	pch->d->cnt_h_in++;
 }
 
-void dpss_h_parser_frc(struct dpss_ch_s *pch)
-{
-	struct dpss_frc_i_s *frc_i;
 
 //      unsigned int chg;
-	struct vframe_s *vfm = NULL;
-	bool need_restart = false;
-	unsigned int frc_free_id;
-	unsigned int len;
-	unsigned int work_nub;
 
-	struct frc_chip_st *pchip_st = dpss_get_frc_st();
 
-	if (!pchip_st)
-		return;
-	if (!src0_data_trigger() && !pchip_st->state_st.is_first_frame) {
-		DBG_WARN("%s:src0 no rd\n", __func__);
-		return;
-	}
 	//=============================================
 	//peek:
-	vfm = dpss_q_peek_vfm(pch, EDPSS_Q_CH_FRC_DOING);
-	len = kfifo_len(&pch->d->q_ch[EDPSS_Q_CH_FRC_DOING].f);
 
-	if (!vfm || !vfm->dpss_data)
-		return;
 	//check if chg:
-	dbg_i2("%s:vf_frc_peek: %p\n", __func__, (void *)vfm);
-	frc_free_id = dpss_h_b_buf_get_free(pch);
-	if (!need_restart && frc_free_id == DPSS_NR_NO_FREE) {
-		dbg_ins2("wait input vfm\n");
-		return;
-	}
 
-	frc_i = lk_get_frc_i(vfm);
-	if (!frc_i) {
-		DBG_ERR("%s:illegal:vfm = %p\n", __func__, (void *)frc_i);
-		return;
-	}
-	if (frc_i->chg) {
-		work_nub = dpss_h_b_buf_get_work(pch);
-		if (work_nub) {
-			dbg_i2("%s:wait hw finish\n", __func__);
-			return;
-		}
-	}
 	//=============================================
 	//out
-	vfm = dpss_q_out_vfm(pch, EDPSS_Q_CH_FRC_DOING);
-	dbg_i2("%s:vf_frc_get: %p\n", __func__, (void *)vfm);
-	frc_i = lk_get_frc_i(vfm);
-	if (!frc_i) {
-		DBG_ERR("%s:2: %p\n", __func__, (void *)vfm->dpss_data);
-		return;
-	}
 
-	if (frc_i->chg) {
-		dpss_h_b_int(pch);
 		// frc_only_int(pch, &frc_i->sub_vf_in);
-		frc_only_int(pch, &frc_i->sub_vf_in, frc_i->in_vfm);
-		need_restart = true;
-		pch->c.out_cnt = 0;	//tmp;
-		pch->c.in_cnt = 0;	//tmp;
-		pch->c.disp_cnt = 0;	//tmp
-		pch->c.last_chg = false;	//use this to start doing que input
-		pch->c.work_mode_curr = frc_i->work_mode_v;
-		frc_i->chg = 0;
-		pchip_st->state_st.is_first_frame = 0;
-		dbg_ins0("%s:restart\n", __func__);
-	}
-	frc_free_id = dpss_h_b_buf_get_free(pch);
-	if (frc_free_id == DPSS_NR_NO_FREE) {
-		dbg_ins2("wait input vfm\n");
-		return;
-	}
-	dbg_i2("%s:ch[%d] in:%d\n", __func__, pch->c.ch, pch->d->cnt_h_in);
 	//=====================================
-	dpss_h_b_buf_get(pch, frc_free_id, vfm);
-	dpss_h_update_frc(vfm);
-	frc_only_input_buf(pch, frc_i);
-	pch->d->cnt_h_in++;
-}
 
 //============================================================
 void dpss_dbg_peek(unsigned int ch)
@@ -3218,100 +3084,26 @@ void out_put_vf(struct dpss_ch_s *pch, unsigned int idx, bool output_last, bool 
 	dpss_dis_vfm(pch, vfm);
 }
 
-void dpss_s2_parser_rd_frc(struct dpss_ch_s *pch)
-{
-	unsigned int idx;
-	struct vframe_s *vfm;
 	// struct canvas_config_s *cvs;
-	struct dpss_frc_i_s *frc_i;
-	unsigned char b_idx;
-	unsigned int rd_cnt;
 
 //      if (g_dpss_tst_case == TST_CASE_IDX_0002)
-	if (!pch->d || !pch->d->init)
-		return;
 
 	//nr_h_wait_mode(pch);//tmp here
-	rd_cnt = 1;//frc_ocnt_status;
-	if (!rd_cnt) {
-		dbg_i2("%s:rd_cnt is 0\n", __func__);
-		return;
-	}
 
-	if (pch->c.in_cnt < pch->c.out_cnt) {
-		DBG_WARN("%s:overflow:0x%x, 0x%x\n", __func__, pch->c.in_cnt,
-			 pch->c.out_cnt);
 		//to-do
-		return;
-	}
-	idx = pch->c.out_cnt % pch->c.o_b_nub;
 
-	vfm = dpss_h_b_buf_put(pch, idx);
-	b_idx = dpss_h_buf_get_b_idx(pch, idx);
-	dbg_h1("%s:g_dpss_out_cnt=%d,idx = %d:%d\n", __func__,
-			pch->c.out_cnt, idx, b_idx);
 
-	if (!vfm || !vfm->dpss_data) {
-		dbg_h2("rd_frc:no vfm?\n");
-		return;
-	}
-	frc_i = lk_get_frc_i(vfm);
 
 	// vfm->plane_num = 1;
 
-	if (pch->d->frc_link)
-		vfm->type_ext |= VIDTYPE_EXT_FRC_LINK;
 
-	if (pch->d->is_afbcd) {
 		//vfm->type = VIDTYPE_VIU_NV21 | VIDTYPE_VIU_FIELD;
 		//vfm->bitdepth = 0;
-	}
-	if (b_idx > pch->c.o_b_nub) {
-		DBG_ERR("%s:idx is overflow:%d,%d\n", __func__, b_idx,
-			pch->c.o_b_nub);
-		b_idx = 0;
-	}
-	if (dpss_dbg_o_w) {
-		dbg_f2("force o w=%d -> %d\n", vfm->width, dpss_dbg_o_w);
-		vfm->width = dpss_dbg_o_w;
-	}
-	if (dpss_dbg_o_h) {
-		dbg_f2("force o h=%d -> %d\n", vfm->height, dpss_dbg_o_h);
-		vfm->height = dpss_dbg_o_h;
-	}
-	dbg_f2("frm_comp_size(%d,%d), size(%d,%d)\n",
-		vfm->compWidth, vfm->compHeight,
-		vfm->width, vfm->height);
-	if (pch->d->mc_skip_mode == 3) {
-		if (pch->d->is_afbcd) {
-			vfm->compWidth = vfm->compWidth >> 1;
-			vfm->compHeight = vfm->compHeight >> 1;
-		} else {
-			vfm->width = vfm->width >> 1;
-			vfm->height = vfm->height >> 1;
-		}
-	} else if (pch->d->mc_skip_mode == 1) {
-		if (pch->d->is_afbcd) {
 			// vfm->compWidth = vfm->compWidth;
-			vfm->compHeight = vfm->compHeight >> 1;
-		} else {
 			// vfm->width = vfm->width;
-			vfm->height = vfm->height >> 1;
-		}
-	} else if (pch->d->mc_skip_mode == 2) {
-		if (pch->d->is_afbcd) {
-			vfm->compWidth = vfm->compWidth >> 1;
 			// vfm->compHeight = vfm->compHeight;
-		} else {
-			vfm->width = vfm->width >> 1;
 			// vfm->height = vfm->height;
-		}
-	}
-	dbg_f2("mc_skip_mode frm_comp_size(%d,%d), size(%d,%d)\n",
-		vfm->compWidth, vfm->compHeight,
-		vfm->width, vfm->height);
 
-	vfm->canvas0Addr = (u32)-1;
 //      cvs = &vfm->canvas0_config[0];
 //      cvs->bit_depth = 8;
 //      cvs->phy_addr = pch->c.addr_nr[b_idx];
@@ -3337,9 +3129,6 @@ void dpss_s2_parser_rd_frc(struct dpss_ch_s *pch)
 //		tbc_mode = false;
 //	hw_release_buf(prm_top->src_mode, idx, tbc_mode); //check to-do
 
-	pch->c.out_cnt++;
-	dpss_dis_vfm(pch, vfm);
-}
 
 void dpss_s2_recycle_back(struct dpss_ch_s *pch)
 {
@@ -3412,43 +3201,18 @@ void dpss_s2_recycle_back(struct dpss_ch_s *pch)
 unsigned int dpss_dbg_back_frm_cnt = 3;
 module_param_named(dpss_dbg_back_frm_cnt, dpss_dbg_back_frm_cnt, uint, 0664);
 
-void dpss_s2_recycle_back_frc(struct dpss_ch_s *pch)
-{
-	struct vframe_s *vfm;
-	struct frc_chip_st *pchip_st;
 
 	//struct dpss_nr_i_s *nr_i;
-	struct dpss_frc_i_s *frc_i;
 	// int i;
-	unsigned int len;
-	unsigned char type;
 	//u32 rls_idx = 0;
 	// u32 rls_buf_is_empty;
-	struct frc_state_s *state_st;
 	// static unsigned int phs_swth_cnt;
 
-	len = kfifo_len(&pch->d->q_ch[EDPSS_Q_CH_BACK].f);
-	if (!len)
-		return;
-	pchip_st = dpss_get_frc_st();
-	if (!pchip_st)
-		return;
 
-	state_st = &pchip_st->state_st;
 
-	if (dpss_dae_frm_cnt_src0 <= 3)
-		return;
 
-	dbg_h2("recycle_back_frc vpp return num: %d\n", len);
 
-	if (len < dpss_dbg_back_frm_cnt)
-		return;
 
-	vfm = dpss_q_out_vfm(pch, EDPSS_Q_CH_BACK);
-	if (vfm)
-		frc_i = lk_get_frc_i(vfm);
-	if (!vfm || !frc_i)
-		return;
 
 	//if (frc_i->inp_idx != rls_idx)
 	//	dbg_h2("%s buffer id don't match(%d, %d)\n", __func__,
@@ -3456,26 +3220,10 @@ void dpss_s2_recycle_back_frc(struct dpss_ch_s *pch)
 	//else
 	//	dbg_h2("%s rls buffer id (%d,%d)\n", __func__,
 	//		frc_i->inp_idx, rls_idx);
-	type = lk_owner_get(vfm);
-	if (type == DPSS_VF_OWNER_FRC) {
-		if (frc_i->in_vfm) //recycle input vfm:
 		//recycle input vfm:
-			dpss_q_in_vfm(&pch->d->q_ch[EDPSS_Q_CH_IN_RECYCLE], vfm);
-		dbg_h2("%s type:%d, frc:%d)\n", __func__,
-			type, DPSS_VF_OWNER_FRC);
-	}
 
-	dbg_h2("frc only release buf addr:<%lx,%lx> <%lx,%lx> <0x%x,0x%x>\n",
-		(ulong)vfm->afrc_info.luma_head_addr,
-		(ulong)vfm->afrc_info.luma_body_addr,
-		(ulong)vfm->afrc_info.chrm_head_addr,
-		(ulong)vfm->afrc_info.chrm_body_addr,
-		vfm->afrc_info.mmu_baddr0,
-		vfm->afrc_info.mmu_baddr1);
 
-	state_st->phs_swth = false;
 
-}
 
 /********************************************************/
 //buf:small mif:

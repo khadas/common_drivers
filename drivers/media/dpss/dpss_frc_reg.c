@@ -1712,3 +1712,42 @@ void dump_vfcd_page(void)
 	pr_info("vfcd %x = %#8x\n", 0x500 + VFCD_POST_RO_1, rd_vc(0x500 + VFCD_POST_RO_1));
 }
 
+/**********************************************************/
+void DPSS_WRITE_FRC_REG(unsigned int reg, unsigned int val)
+{
+	wr(reg, val);
+}
+EXPORT_SYMBOL(DPSS_WRITE_FRC_REG);
+
+void DPSS_WRITE_FRC_REG_BY_CPU(unsigned int reg, unsigned int val)
+{
+	DPSS_WRITE_FRC_REG(reg, val);
+}
+EXPORT_SYMBOL(DPSS_WRITE_FRC_REG_BY_CPU);
+
+unsigned int DPSS_READ_FRC_REG(unsigned int reg)
+{
+	return rd(reg);
+}
+EXPORT_SYMBOL(DPSS_READ_FRC_REG);
+
+void DPSS_WRITE_FRC_BITS(unsigned int reg, unsigned int val,
+			      unsigned int start, unsigned int len)
+{
+	w_reg_bit(reg, val, start, len);
+}
+EXPORT_SYMBOL(DPSS_WRITE_FRC_BITS);
+
+void DPSS_UPDATE_FRC_REG_BITS(unsigned int reg,
+		unsigned int value, unsigned int mask)
+{
+	unsigned int val;
+
+	value &= mask;
+	val = rd(reg);
+	val &= ~mask;
+	val |= value;
+	wr(reg, val);
+}
+EXPORT_SYMBOL(DPSS_UPDATE_FRC_REG_BITS);
+

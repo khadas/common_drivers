@@ -57,6 +57,9 @@ struct pvpp_dis_frc_para_in_s {
 	enum EPVPP_FRC_API_MODE link_mode;
 };
 
+int pvpp_display_frc_game(struct vframe_s *vfm,
+			struct pvpp_dis_frc_para_in_s *in_para,
+			void *out_para);
 int pvpp_display_frc(struct vframe_s *vfm,
 				struct pvpp_dis_frc_para_in_s *in_para,
 				void *out_para);
@@ -92,5 +95,8 @@ void dpss_frc_set_mc_bypass(u8 enable_mc);
 void dpss_frc_set_dejudder(u8 dejudder_level);
 void dpss_frc_demo_win(u8 demo_num, u8 style);
 void dpss_set_mc_link_state(u8 enable_mc_link);
+void dpss_get_motion(unsigned int *mot);
+int dpss_frc_fpp_memc_set_level(u8 level, u8 num);
+int dpss_frc_tell_alg_vendor(u8 vendor_info);
 
 #endif	/*__DPSS_FRC_H__*/

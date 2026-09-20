@@ -790,6 +790,8 @@ ddk_module(
 				"dpss/dpss_frc_game.c",
 				"dpss/dpss_frc_memc_dbg.c",
 				"dpss/dpss_frc_reg.c",
+				"dpss/dpss_frc_link.c",
+				"dpss/dpss_frc_interface.c",
 				"dpss/dpss_hw.c",
 				"dpss/dpss_hw_frc.c",
 				"dpss/dpss_hw_nr.c",

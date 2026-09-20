@@ -159,7 +159,7 @@ static ssize_t dpss_frc_debug_if_help(char *buf)
 	dbg_st = &pchip_st->dbg_st;
 
 	len +=
-		sprintf(buf + len, "ratio\t=%d\n", state_st->n2m_status.frc_ratio);
+		sprintf(buf + len, "n2m_ratio\t\t=%d\n", state_st->n2m_status.frc_ratio);
 	len +=
 		sprintf(buf + len, "fw_ctrl->frc_me_en\t=%d\n",
 			frc_fw_alg_ctrl->frc_me_en);
@@ -1989,12 +1989,12 @@ ssize_t dpss_frc_debug_buf_if_help(char *buf)
 			dd->uhd_sml_info.size_frc_vp_mc_mv,
 			FRC_BUF_VP_MC,
 			dd->uhd_sml_info.addr_frc_vp_mc_mv);
-	len += sprintf(buf + len, "frc_vp_mc_logo\t: %8u [%u x %d] addr:%#x\n",
+	len += sprintf(buf + len, "frc_vp_mc_logo\t: %8u [%6u x %d] addr:%#x\n",
 			dd->uhd_sml_info.size_ts_frc_vp_mc_logo,
 			dd->uhd_sml_info.size_frc_vp_mc_logo,
 			FRC_BUF_VP_MC,
 			dd->uhd_sml_info.addr_frc_vp_mc_logo);
-	len += sprintf(buf + len, "frc_mero\t: %8u [%u x %d] addr:%#x\n",
+	len += sprintf(buf + len, "frc_mero\t: %8u [%6u x %d] addr:%#x\n",
 			dd->uhd_sml_info.size_ts_frc_mero,
 			dd->uhd_sml_info.size_frc_mero,
 			FRC_BUF_MERO,
@@ -2003,7 +2003,7 @@ ssize_t dpss_frc_debug_buf_if_help(char *buf)
 				dd->uhd_sml_info.size_ts_frc_mero;
 	frc_alloc_size -= dd->uhd_sml_info.addr_frc_inp_mbuf0;
 
-	len += sprintf(buf + len, "frc_alloc_mem\t: %8u [%5u MB]\n",
+	len += sprintf(buf + len, "frc_alloc_mem\t: %8u [%6u MB]\n",
 			frc_alloc_size, frc_alloc_size / (1024 * 1024));
 
 	unsigned int hd_total = dd->hd_sml_info.size_t_nr_frc_s +
@@ -2689,16 +2689,16 @@ ssize_t dpss_frc_debug_game_if_help(char *buf)
 		sprintf(buf + len, "game_st->pre_frames_en\t\t=%d\n", game_st->pre_frames_en);
 
 	len +=
-		sprintf(buf + len, "ENCL_FRC_CTRL(0x%x)\t=%#X\n",
+		sprintf(buf + len, "ENCL_FRC_CTRL(0x%x)\t\t=%#X\n",
 			encl_frc_ctrl, rd_vc(encl_frc_ctrl));
 	len +=
-		sprintf(buf + len, "VENC_VRR_CTRL(0x%x)\t=%#X\n",
+		sprintf(buf + len, "VENC_VRR_CTRL(0x%x)\t\t=%#X\n",
 			venc_vrr_ctrl, rd_vc(venc_vrr_ctrl));
 	len +=
 		sprintf(buf + len, "VENC_VRR_ADJ_LMT(0x%x)\t=%#X\n",
 			venc_vrr_adj_lmt, rd_vc(venc_vrr_adj_lmt));
 	len +=
-		sprintf(buf + len, "VENC_VRR_CTRL1(0x%x)\t=%#X\n",
+		sprintf(buf + len, "VENC_VRR_CTRL1(0x%x)\t\t=%#X\n",
 			venc_vrr_ctrl_1, rd_vc(venc_vrr_ctrl_1));
 	return len;
 }

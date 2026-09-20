@@ -63,6 +63,11 @@ void dpss_frc_set_mc_pattern(u8 enpat);
 void dpss_frc_pattern_dbg_ctrl(void);
 void set_delta_ms(int in_fps, int out_fps, int delta);
 void dump_delta_ms(void);
+
+void frc_set_dejudder_level(u8 deblur_level);
+void frc_set_deblur_level(u8 deblur_level);
+
+void dpss_frc_set_mc_bypass(u8 bypass);
 void dpss_set_mc_link_state(u8 en);
 void dpss_set_mc_link_state_asy(u8 en);
 void dpss_frc_set_memc_enable(u8 function, u8 enable);
@@ -77,7 +82,6 @@ void dpss_frc_remove(void);
 int dpss_frc_tell_alg_vendor(u8 vendor_info);
 void dpss_frc_get_memc_gmv(struct memc_gmv_s *memc_gmv);
 void dpss_frc_resume(void);
-int dpss_frc_fpp_memc_set_level(u8 level, u8 num);
 void update_frc_state(void);
 struct vframe_s *frc_get_vfm(void);
 void mc_res_switch_begin(bool need_update_res_swth);
@@ -90,6 +94,7 @@ bool check_trick_play(void);
 void dpss_check_trick_play(void);
 
 //crop
+void check_readback_reg(u8 reg_type);
 void detect_axis_change(struct pvpp_dis_frc_para_in_s *in_para);
 void detect_crop_change(struct frc_win_s *vpp_win, struct vframe_s *vfm);
 void update_frc_screen_vinfo(struct pvpp_dis_frc_para_in_s *in_para);
@@ -97,6 +102,8 @@ void dpss_frc_sync_status(u8 working);
 void check_readback_reg(u8 reg_type);
 void frc_cut_win_chk_2_step(struct frc_win_s *vpp_win, struct vframe_s *vfm);
 void frc_cut_win_set_2_step(struct frc_win_s *win, struct vframe_s *vfm);
+// frc game
+void dpss_game_reinit_reg_tab(void);
 
 //fw
 void update_n2m_info_to_fw(enum DPSS_FRC_RATIO frc_ratio);

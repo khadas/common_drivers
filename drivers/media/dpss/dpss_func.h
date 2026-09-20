@@ -99,6 +99,19 @@ struct dpss_frc_i_s *lk_get_frc_i(struct vframe_s *vfm);
 unsigned char lk_owner_get(struct vframe_s *vfm);
 
 /* working interface */
+struct vframe_s *dpss_h_b_buf_put(struct dpss_ch_s *pch,
+					 unsigned char idx);
+void dpss_h_b_buf_get(struct dpss_ch_s *pch, unsigned char idx,
+			     struct vframe_s *vfm);
+unsigned char dpss_h_buf_get_b_idx(struct dpss_ch_s *pch,
+					  unsigned char idx);
+unsigned int dpss_work_mode_count(struct dpss_ch_s *pch,
+					 struct vframe_s *vfm);
+unsigned int dpss_m_chg_count(struct dpss_ch_s *pch,
+				     struct vframe_s *vfm);
+unsigned int dpss_h_b_buf_get_work(struct dpss_ch_s *pch);
+unsigned int dpss_h_b_buf_get_free(struct dpss_ch_s *pch);
+
 //work when reg_s2
 void dpss_s2_work(struct dpss_ch_s *pch);
 void dpss_s2_parser_input_new(struct dpss_ch_s *pch);

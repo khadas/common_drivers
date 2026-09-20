@@ -63,6 +63,7 @@ int codec_mm_scatter_free_all_ignorecache(int flags);
 void codec_mm_clear_alloc_infos(void);
 
 int codec_mm_scatter_get_reserved_size(void);
+bool codec_mm_scatter_can_alloc_from_sys(bool tvp_flag);
 
 void codec_mm_scatter_owner_dump(void);
 int codec_mm_query_sc_buf(int inst_id, int module_type, bool tvp_flag);

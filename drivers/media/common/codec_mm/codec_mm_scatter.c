@@ -1665,6 +1665,24 @@ int codec_mm_scatter_get_reserved_size(void)
 	return scatter_mgt->reserved_block_mm_M * SZ_1M;
 }
 
+/*
+ *when alloc slot from codec_mm cma failed, scatter can still
+ *alloc pages from system, so the alloc fail log should not be
+ *printed by codec_mm_alloc in this case.
+ *smgt has two: tvp one and no tvp one, use tvp_flag to select.
+ */
+bool codec_mm_scatter_can_alloc_from_sys(bool tvp_flag)
+{
+	struct codec_mm_scatter_mgt *smgt = codec_mm_get_scatter_mgt(tvp_flag);
+
+	if (!smgt)
+		return false;
+	/*tvp mode can't alloc from system.*/
+	if (smgt->tvp_mode || smgt->no_alloc_from_sys)
+		return false;
+	return true;
+}
+
 static int codec_mm_page_alloc_all_locked(struct codec_mm_scatter_mgt *smgt,
 					  phy_addr_type *pages,
 					  int num,

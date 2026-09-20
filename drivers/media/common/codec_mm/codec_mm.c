@@ -1458,6 +1458,17 @@ struct codec_mm_s *codec_mm_alloc(const char *owner, int size,
 		if (ret < 0) {
 			if (fatal_signal_pending(current)) {
 				pr_info("The allocation was canceled\n");
+			} else if ((memflags & CODEC_MM_FLAGS_FOR_SCATTER) &&
+				codec_mm_scatter_can_alloc_from_sys
+					(!!(memflags & CODEC_MM_FLAGS_TVP))) {
+				/*
+				 *scatter alloc, cma is not enough, but scatter can
+				 *still alloc pages from system, so this is not a real
+				 *alloc fail, don't print fail log here.
+				 */
+				if (debug_mode & 0x20)
+					pr_info("%s size %d no cma, try alloc from system\n",
+						owner, size);
 			} else {
 				if (mgt->total_codec_mem_size - mgt->total_alloced_size <= size)
 					pr_err("not enough mem for %s size %d, ret=%d\n",

@@ -2275,7 +2275,6 @@ static bool detect_vf_usage(struct videodisplay_dev *dev,
 	struct vframe_s *vf = NULL;
 	int count;
 	int num;
-	u32 frame_transform = 0;
 	struct frames_info_t *frames_info = NULL;
 	struct frame_info_t *frame_info = NULL;
 	bool is_dec_vf = false, is_v4l_vf = false;
@@ -2299,52 +2298,10 @@ static bool detect_vf_usage(struct videodisplay_dev *dev,
 
 	count = received_frames->frames_info.frame_count;
 	if (count == 1) {
+		*need_composer_ptr = false;
+		dev->need_rotate = false;
 		if ((dev->index == 0 && force_composer) || (dev->index == 1 && force_composer_pip))
 			*need_composer_ptr = true;
-		frame_transform = received_frames->frames_info.frame_info[0].rotation;
-		if (frame_transform == VC_TRANSFORM_ROT_90 ||
-			frame_transform == VC_TRANSFORM_ROT_270 ||
-			frame_transform == VC_TRANSFORM_FLIP_H_ROT_90 ||
-			frame_transform == VC_TRANSFORM_FLIP_V_ROT_90) {
-			*need_composer_ptr = true;
-			dev->need_rotate = true;
-		} else {
-			dev->need_rotate = false;
-		}
-
-		if (vf && (vf->type & VIDTYPE_DI_PW || vf->di_flag & DI_FLAG_DI_PVPPLINK)) {
-			vd_print(dev->index, PRINT_OTHER, "di_vf=%px type_ext=%x.\n",
-				vf, vf->type_ext);
-			if (vf->type_ext & VIDTYPE_EXT_DI_DO_ROTATE) {
-				*need_composer_ptr = false;
-				dev->need_rotate = false;
-				vd_print(dev->index, PRINT_OTHER, "di already do rotate.\n");
-			}
-		}
-
-		if (dev->output_duration >= 240 && dev->vinfo_w > 1920 && !*need_composer_ptr) {
-			if (vf && (vf->flag & VFRAME_FLAG_GAME_MODE)) {
-				vd_print(dev->index, PRINT_OTHER, "game mode no need scalerdown\n");
-				return true;
-			}
-			vd_print(dev->index, PRINT_AXIS, "fps > 240, need composer.\n");
-			if (is_dec_vf || is_v4l_vf) {
-				vd_print(dev->index, PRINT_OTHER,
-					"%s vf_height:%d vf_com_height:%d\n",
-					__func__,
-					vf->height,
-					vf->compHeight);
-				if (vf->height > 1088 || vf->compHeight > 1088)
-					*need_composer_ptr = true;
-			} else {
-				vd_print(dev->index, PRINT_OTHER,
-					"%s: frame_info->height:%d.\n",
-					 __func__,
-					 frame_info->buffer_h);
-				if (frame_info->buffer_h > 1088)
-					*need_composer_ptr = true;
-			}
-		}
 	} else {
 		dev->need_rotate = false;
 		if (check_mosaic_22(dev, received_frames)) {

@@ -373,16 +373,15 @@ void iotm_sw_record_write(u32 sw_type, u32 val1, u32 val2)
 
 	if (iotm_en != IOTM_ENABLE || !iotm.supported)
 		return;
-
-	spin_lock_irqsave(&iotm.record_lock, flags);
+	raw_spin_lock_irqsave(&iotm.record_lock, flags);
 	iotm.ops->sw_record_write(sw_type, val1, val2);
-	spin_unlock_irqrestore(&iotm.record_lock, flags);
+	raw_spin_unlock_irqrestore(&iotm.record_lock, flags);
 }
 EXPORT_SYMBOL(iotm_sw_record_write);
 
 static void print_ddr_buf(int *cnt, int trace_cnt, void *trace_start, void *trace_end)
 {
-	char *buf = kzalloc(TRACE_BUF_SIZE, GFP_KERNEL);
+	char *buf = iotm.print_buf;
 
 	if (!buf)
 		return;
@@ -396,7 +395,6 @@ static void print_ddr_buf(int *cnt, int trace_cnt, void *trace_start, void *trac
 		(*cnt)++;
 		trace_start += iotm.bytes_per_trace;
 	}
-	kfree(buf);
 }
 
 /* Ddr buffer can't be confirmed to have been overwritten.
@@ -490,7 +488,8 @@ static void auto_dump_etb_buf(void)
 	int i, j;
 	int words_per_trace = iotm.bytes_per_trace / sizeof(u32);
 	u32 iotm_trace[4];
-	char *buf = kzalloc(TRACE_BUF_SIZE, GFP_KERNEL);
+	char *buf  = iotm.print_buf;
+	bool need;
 
 	if (!buf)
 		return;
@@ -517,7 +516,7 @@ static void auto_dump_etb_buf(void)
 		iotm.etb_buf_words_cnt = depth;
 		writel(write_ptr, iotm.cssys_base + ETB_RRP);
 	}
-
+	need = need_dump();
 	/* 8K */
 	for (i = 0; i < iotm.etb_buf_words_cnt / words_per_trace; i++) {
 		for (j = 0; j < words_per_trace; j++) {
@@ -527,12 +526,14 @@ static void auto_dump_etb_buf(void)
 				iotm.etb_buf[i * words_per_trace + j] = iotm_trace[j];
 		}
 
-		iotm.ops->print_single_trace(iotm_trace, buf);
+		if (!need)
+			continue;
 
-		if (need_dump() && (i > iotm.etb_buf_words_cnt - iotm.dump_cnt * words_per_trace))
+		iotm.ops->print_single_trace(iotm_trace, buf);
+		if (i > iotm.etb_buf_words_cnt - iotm.dump_cnt * words_per_trace)
 			pr_err("%s", buf);
 	}
-	kfree(buf);
+	/* only dump the last dump_cnt traces to avoid log flooding */
 }
 
 static void dump_register_info(void *buf)
@@ -590,7 +591,7 @@ static void dump_register_info(void *buf)
 
 static void dump_trace(void)
 {
-	char *buf = kzalloc(TRACE_BUF_SIZE, GFP_KERNEL);
+	char *buf = iotm.print_buf;
 
 	if (!buf)
 		return;
@@ -610,7 +611,6 @@ static void dump_trace(void)
 
 	if (is_need_dump)
 		pr_err("IOTM:dump trace end==========\n");
-	kfree(buf);
 }
 
 static void print_timeout_data(void)
@@ -1009,7 +1009,7 @@ static struct syscore_ops iotm_syscore_ops = {
 static int trace_show(struct seq_file *m, void *v)
 {
 	void *ptr, *ptr_end = NULL;
-	u8 *buf = kzalloc(TRACE_BUF_SIZE, GFP_KERNEL);
+	u8 *buf = iotm.print_buf;
 
 	if (!buf)
 		return -1;
@@ -1038,7 +1038,6 @@ static int trace_show(struct seq_file *m, void *v)
 
 	seq_puts(m, "IOTM:dump trace end==========\n");
 	iotm.saved_trace_show = 0;
-	kfree(buf);
 
 	return 0;
 }
@@ -1076,6 +1075,7 @@ static void iotm_proc_init(void)
 		u32 iotm_ddr_size = iotm.buf_end - trace_buf_start + 1;
 		u32 offset = 0;
 		u32 last_seg_size = iotm_axi_addr_val - trace_buf_start;
+		u32 copy_size;
 
 		offset = last_seg_size % iotm.bytes_per_trace;
 		if (offset)
@@ -1087,11 +1087,16 @@ static void iotm_proc_init(void)
 			return;
 		}
 
+		if (last_seg_size > iotm_ddr_size)
+			last_seg_size = iotm_ddr_size;
+
+		copy_size = iotm_ddr_size - last_seg_size;
+
 		memcpy_fromio(iotm.saved_trace + NUM_OF_IOTM_REGISTERS * sizeof(int),
 			phys_to_virt(trace_buf_start + last_seg_size),
-						iotm_ddr_size - last_seg_size);
+						copy_size);
 		memcpy_fromio(iotm.saved_trace + NUM_OF_IOTM_REGISTERS * sizeof(int) +
-			iotm_ddr_size - last_seg_size, phys_to_virt(trace_buf_start),
+			copy_size, phys_to_virt(trace_buf_start),
 			iotm_axi_addr_val - trace_buf_start);
 	} else if (iotm.monitor_mode == ETB_MODE) {
 		memcpy_fromio(iotm.saved_trace + NUM_OF_IOTM_REGISTERS * sizeof(int),
@@ -1217,30 +1222,35 @@ static int __ref iotm_probe(struct platform_device *pdev)
 	iotm.cpu_type = (unsigned long)of_device_get_match_data(&pdev->dev);
 	confirm_chip_mmap();
 
+	iotm.print_buf = kzalloc(TRACE_BUF_SIZE, GFP_KERNEL);
+	if (!iotm.print_buf)
+		return -ENOMEM;
+
 	ret = iotm_dt_init(pdev);
 	if (ret)
-		return ret;
+		goto err_free_buf;
 
 	iotm.ops->coresight_clk_enable();
 
 	watchdog_dump_trace();
 
-	spin_lock_init(&iotm.record_lock);
+	raw_spin_lock_init(&iotm.record_lock);
 
 	ret = iotm_hw_init();
 	if (ret)
-		return ret;
+		goto err_free_buf;
 
 	irq = platform_get_irq(pdev, 0);
 	if (irq < 0) {
 		pr_err("IOTM:fail to get iotm irq\n");
-		return irq;
+		ret = irq;
+		goto err_free_buf;
 	}
 
 	ret = devm_request_irq(&pdev->dev, irq, iotm_irq_handler, 0, "iotm", NULL);
 	if (ret) {
 		pr_err("IOTM:fail to request irq: %d\n", ret);
-		return ret;
+		goto err_free_buf;
 	}
 
 	/* print iotm trace */
@@ -1256,6 +1266,11 @@ static int __ref iotm_probe(struct platform_device *pdev)
 	iotm.supported = 1;
 
 	return 0;
+
+err_free_buf:
+	kfree(iotm.print_buf);
+	iotm.print_buf = NULL;
+	return ret;
 }
 
 #ifdef CONFIG_OF

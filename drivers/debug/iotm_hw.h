@@ -232,13 +232,14 @@ struct iotm {
 	u32 *etb_buf;
 	int etb_buf_words_cnt;
 	/* Protects access to the IOTM trace records */
-	spinlock_t record_lock;
+	raw_spinlock_t  record_lock;
 	struct timer_list ts_to_kernel_timer;
 	int timeout_irq_handled;
 	struct iotm_ops *ops;
 	struct reg_entry *reg_table;
 	int reg_table_size;
 	int saved_trace_show;
+	char *print_buf;
 };
 
 struct iotm_ops {

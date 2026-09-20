@@ -2822,6 +2822,77 @@ static void meson_hdmitx_init_static_meta_property(struct drm_device *drm_dev,
 	}
 }
 
+static void meson_hdmitx_restore_vesa_mode(struct am_hdmi_tx *am_hdmi)
+{
+	struct drm_connector *connector = &am_hdmi->base.connector;
+	struct hdmitx_common *tx_comm = to_hdmitx_common(am_hdmi->hdmitx_dev);
+	struct drm_modeset_acquire_ctx ctx;
+	struct drm_atomic_state *state;
+	struct drm_connector_state *conn_state;
+	struct drm_crtc_state *crtc_state;
+	struct am_hdmitx_connector_state *hdmitx_state;
+	int ret;
+
+	if (am_hdmi->android_path)
+		return;
+
+	state = drm_atomic_state_alloc(connector->dev);
+	if (!state)
+		return;
+
+	drm_modeset_acquire_init(&ctx, 0);
+	state->acquire_ctx = &ctx;
+retry:
+	ret = 0;
+	conn_state = drm_atomic_get_connector_state(state, connector);
+	if (IS_ERR(conn_state)) {
+		ret = PTR_ERR(conn_state);
+		goto out;
+	}
+	if (!conn_state->crtc || am_hdmi->hdmitx_on)
+		goto out;
+
+	crtc_state = drm_atomic_get_crtc_state(state, conn_state->crtc);
+	if (IS_ERR(crtc_state)) {
+		ret = PTR_ERR(crtc_state);
+		goto out;
+	}
+	if (!crtc_state->active)
+		goto out;
+
+	mutex_lock(&tx_comm->hdmimode_mutex);
+	if (!hdmitx_get_hpd_state(tx_comm) || tx_comm->suspend_flag ||
+	    tx_comm->rxcap.VIC_count || !tx_comm->rxcap.vesa_timing[0]) {
+		mutex_unlock(&tx_comm->hdmimode_mutex);
+		goto out;
+	}
+	hdmitx_state = to_am_hdmitx_connector_state(conn_state);
+	hdmitx_state->hcs.state_sequence_id = tx_comm->tx_hw->hw_sequence_id;
+	mutex_unlock(&tx_comm->hdmimode_mutex);
+
+	/*
+	 * A short disconnect may be ignored by userspace when the single
+	 * VESA mode is unchanged, although plugout disabled the transmitter.
+	 * Revalidate and restore the active state without changing its layout.
+	 */
+	crtc_state->connectors_changed = true;
+	ret = drm_atomic_commit(state);
+	if (!ret)
+		DRM_INFO("restored VESA mode after HDMI hotplug\n");
+out:
+	if (ret == -EDEADLK) {
+		drm_atomic_state_clear(state);
+		ret = drm_modeset_backoff(&ctx);
+		if (!ret)
+			goto retry;
+	}
+	drm_atomic_state_put(state);
+	drm_modeset_drop_locks(&ctx);
+	drm_modeset_acquire_fini(&ctx);
+	if (ret)
+		DRM_ERROR("failed to restore VESA mode after HDMI hotplug: %d\n", ret);
+}
+
 static void meson_hdmitx_hpd_cb(void *data)
 {
 	struct am_hdmi_tx *am_hdmi = (struct am_hdmi_tx *)data;
@@ -2872,6 +2943,9 @@ static void meson_hdmitx_hpd_cb(void *data)
 					   CEC_PHYS_ADDR_INVALID);
 	}
 #endif
+	if (hdmitx_get_hpd_state(tx_comm))
+		meson_hdmitx_restore_vesa_mode(am_hdmi);
+
 	drm_kms_helper_hotplug_event(am_hdmi->base.connector.dev);
 }
 

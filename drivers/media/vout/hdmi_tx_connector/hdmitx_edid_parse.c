@@ -431,7 +431,8 @@ static void store_cea_idx(struct rx_cap *prxcap, enum hdmi_vic vic)
 	int i;
 	int already = 0;
 
-	if (!prxcap)
+	/* Invalid SVD entries must not count as supported CEA modes. */
+	if (!prxcap || vic == HDMI_0_UNKNOWN)
 		return;
 
 	/* don't support 64:27 aspect ratio */

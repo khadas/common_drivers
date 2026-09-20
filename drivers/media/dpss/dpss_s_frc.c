@@ -455,7 +455,7 @@ static void vp_undone_check(void)
 
 	vp_undone_flag = rd(FRC_VP_TOP_STAT) & 0x3;
 	if (vp_undone_flag) {
-		w_reg_bit(FRC_VP_TOP_CLR_STAT, vp_undone_flag, 0, 2);
+		w_reg_bit(FRC_VP_TOP_CLR_STAT, 3, 0, 2);
 		g_frc_work_stats.undone_stats.frc_vp = vp_undone_flag;
 		vp_undone_cnt++;
 		dbg_h2("%s vp_undone_cnt: %d\n", __func__, vp_undone_cnt);
@@ -4232,18 +4232,109 @@ void frc_mc_sub_rmif_info(u32 rmif_id, const char *name)
 		name, x_start, y_start, x_end, y_end);
 }
 
-u8 vpu_speed_check(u16 height_out, u16 vtotal, u16 frc_ratio)
+static bool frc_is_4k1khz_out(const struct vinfo_s *vinfo,
+			      u32 brr, u32 lo, u32 hi)
 {
-	u32 sync_duration_den = 1, sync_duration_num = 60;
-	u32 clk_in_dpss = 800, clk_vpu = 0;
+	u32 vfr = vinfo->sync_duration_num / vinfo->sync_duration_den;
+
+	if (vinfo->width < 3840 || vinfo->height < 1080)
+		return false;
+	if (vinfo->brr_duration == brr || (vfr > lo && vfr < hi))
+		return true;
+	return false;
+}
+
+static bool frc_is_4k1k120hz_out(const struct vinfo_s *vinfo)
+{
+	return frc_is_4k1khz_out(vinfo, 120, 115, 125);
+}
+
+static bool frc_is_4k1k144hz_out(const struct vinfo_s *vinfo)
+{
+	return frc_is_4k1khz_out(vinfo, 144, 140, 148);
+}
+
+static bool frc_is_4k1k240hz_out(const struct vinfo_s *vinfo)
+{
+	return frc_is_4k1khz_out(vinfo, 240, 237, 243);
+}
+
+static bool frc_is_4k1k288hz_out(const struct vinfo_s *vinfo)
+{
+	return frc_is_4k1khz_out(vinfo, 288, 285, 291);
+}
+
+static u32 frc_t6x_min_ratio_1000(const struct vinfo_s *vinfo,
+				  u32 width_in, u32 height_in,
+				  u32 width_out)
+{
+	u32 min_ratio_1000;
+
+	if (frc_is_4k1k288hz_out(vinfo)) {
+		/* 3840x1080 */
+		min_ratio_1000 = 1732;
+		/* 2560x1080 */
+		if (width_in <= 2560 && height_in <= 1080) {
+			if (width_out <= 2560)
+				min_ratio_1000 = 2310;
+			else
+				min_ratio_1000 = 2007;
+		}
+		/* 1920x1080 */
+		if (width_in <= 1920 && height_in <= 1080)
+			min_ratio_1000 = 1816;
+	} else if (frc_is_4k1k240hz_out(vinfo)) {
+		/* 3840x1080 */
+		min_ratio_1000 = 1400;
+		/* 2560x1080 */
+		if (width_in <= 2560 && height_in <= 1080)
+			min_ratio_1000 = 1574;
+		/* 1920x1080 */
+		if (width_in <= 1920 && height_in <= 1080)
+			min_ratio_1000 = 1436;
+	} else if (frc_is_4k1k144hz_out(vinfo)) {
+		min_ratio_1000 = 2421;
+	} else if (frc_is_4k1k120hz_out(vinfo)) {
+		min_ratio_1000 = 1445;
+	} else {
+		min_ratio_1000 = 2494;
+	}
+
+	return min_ratio_1000;
+}
+
+bool vpu_speed_check(struct frc_screen_vinfo *frc_vinfo)
+{
+	struct vinfo_s *vinfo = get_current_vinfo();
+	struct frc_chip_st *pchip_st = dpss_get_frc_st();
+	struct frc_state_s *state_st;
+	u32 sync_duration_den, sync_duration_num;
+	u32 clk_in_dpss = 800;
 	u32 input_time_us = 0, display_time_us = 0;
 	u32 src_size, height_in, width_in;
+	u32 height_out, vtotal, frc_ratio = 1100;
+	u32 freq_ratio = 1, max_height = 2160, cur_ratio;
+	u32 min_ratio_1000;
+
+	if (!pchip_st || !frc_vinfo || !vinfo)
+		return 0;
+
+	state_st = &pchip_st->state_st;
+
+	sync_duration_den = vinfo->sync_duration_den;
+	sync_duration_num = vinfo->sync_duration_num;
+	if (!sync_duration_den)
+		sync_duration_den = 1;
+	if (!sync_duration_num)
+		sync_duration_num = 60;
+
+	if (pchip_st->chip == ID_T6X) //2ppc
+		sync_duration_num /= 2;
 
 	src_size = rd(DPSS_DPE_MC_SRC_FSIZE);
 	height_in = src_size & 0x1FFF;
 	width_in = (src_size >> 16) & 0x1FFF;
 
-	clk_vpu = vpu_clk_get();
 	//clk_in_dpss = dpss_clk_get();
 	input_time_us = height_in * width_in / clk_in_dpss;
 	input_time_us = input_time_us * frc_ratio / 1000;
@@ -4251,12 +4342,42 @@ u8 vpu_speed_check(u16 height_out, u16 vtotal, u16 frc_ratio)
 	display_time_us = 1000000 * sync_duration_den /
 		sync_duration_num;
 
+	height_out = frc_vinfo->y_d_size;
+	vtotal = frc_vinfo->vtotal;
+	if (!vtotal)
+		vtotal = 1;
 	display_time_us = height_out * display_time_us / vtotal;
-	dbg_h1("%s width_in=%d, height_in=%d, height_out=%d, vtotal=%d, time(%d,%d)\n",
+	dbg_f1("%s width_in=%d, height_in=%d, height_out=%d, vtotal=%d, time(%d,%d)\n",
 		"vpu_speed_check", width_in, height_in, height_out, vtotal,
 		input_time_us, display_time_us);
 	if (input_time_us > display_time_us)
-		return 1; // SPEED_CHECK_VSKIP;
+		return 1;
+
+	if (pchip_st->chip != ID_T6X || !height_out || !frc_vinfo->height)
+		return 0;
+
+	if ((sync_duration_num / sync_duration_den) > 60)
+		freq_ratio = (sync_duration_num / sync_duration_den + 1) * 10 / 60;
+	freq_ratio = (freq_ratio + 9) / 10;
+
+	if (height_in * freq_ratio <= height_out)
+		return 0;
+
+	if (height_in > height_out &&
+			(height_in - height_out) < height_in / 20 &&
+			!(frc_vinfo->width >= 3840 && frc_vinfo->height >= 2160 &&
+			freq_ratio >= 2))
+		return 0;
+
+	min_ratio_1000 = frc_t6x_min_ratio_1000(vinfo, width_in, height_in,
+			frc_vinfo->x_d_size);
+	cur_ratio = (u32)div_u64((u64)height_in * frc_vinfo->height * 1000 * freq_ratio,
+			((u64)height_out * max_height));
+	dbg_f1("%s cur_ratio=%d, min_ratio_1000=%d, freq_ratio=%d, max_height=%d\n",
+		"vpu_speed_check", cur_ratio, min_ratio_1000,
+		freq_ratio, max_height);
+	if (cur_ratio > min_ratio_1000)
+		return 1;
 	return 0;
 }
 

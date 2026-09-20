@@ -589,8 +589,7 @@ int pvpp_display_frc(struct vframe_s *vfm,
 			w_reg_bit(DPSS_DPE_MC_START_CTRL, 3, 0, 2);
 		ret = 0;
 	} else if (display_mode == EPVPP_DISPLAY_MODE_FRC) {
-		state_st->vpp_speed_no_ok = vpu_speed_check(in_para->vinfo.y_d_size,
-				in_para->vinfo.vtotal, 1100);
+		state_st->vpp_speed_no_ok = vpu_speed_check(&in_para->vinfo);
 
 		if (!state_st->dpss_reg || !state_st->dpe_ready ||
 			!enable_mc_link || state_st->need_disable_mc_link ||

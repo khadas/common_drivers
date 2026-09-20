@@ -885,11 +885,7 @@
 			&clkc CLKID_HIFI1_PLL>;
 	clock-names = "mclk",  "mclk_pad", "clk_srcpll", "clk_src_cd";
 	pinctrl-names = "tdm_pins";
-	pinctrl-0 =
-			<&mclk_2_pins
-			&tdm_c_pins
-			&tdm_d4_pins
-			&tdmc_clk_pins>;
+	pinctrl-0 = <&tdm_d4_pins>;
 };
 
 &spdifa {
@@ -1261,6 +1257,21 @@
 /*exphy setting*/
 &ext_mdio {
 	status = "okay";
+	external_phy_maxio: ethernet_phy@1 {
+		reg = <0>;
+		max-speed = <1000>;
+
+		reset-assert-us = <20000>;
+		reset-deassert-us = <50000>;
+		reset-gpios = <&gpio GPIOZ_15 (GPIO_ACTIVE_LOW |
+					GPIO_OPEN_DRAIN)>;
+		compatible = "ethernet-phy-id7b74.4412",
+					"ethernet-phy-ieee802.3-c22";
+	};
+};
+
+&external_phy {
+	status = "disabled";
 };
 
 &ethmac {
@@ -1268,10 +1279,10 @@
 	pinctrl-names = "default";
 	status = "okay";
 	phy-mode = "rgmii";
-	phy-handle = <&external_phy>;
+	phy-handle = <&external_phy_maxio>;
 	amlogic,tx-delay-ns = <2>;
 	internal_phy = <2>;
-	cali_val = <0x290000>;
+	cali_val = <0x2b0000>;
 	amlogic,wol-enable;
 };
 

@@ -82,8 +82,6 @@ struct dts_info {
 	struct list_head list;
 };
 
-static LIST_HEAD(dts_list);
-
 static unsigned long long isr_long_thr = LONG_ISR;
 static unsigned long isr_ratio_thr = 35;
 static unsigned long long idle_thr = LONG_IDLE;
@@ -1287,7 +1285,8 @@ int debug_lockup_init(void)
 	return 0;
 }
 
-static void add_dts_info(const char *name, phys_addr_t start, phys_addr_t end)
+static void add_dts_info(struct list_head *head, const char *name,
+			 phys_addr_t start, phys_addr_t end)
 {
 	struct dts_info *new_node;
 
@@ -1300,7 +1299,7 @@ static void add_dts_info(const char *name, phys_addr_t start, phys_addr_t end)
 	new_node->end = ALIGN_4_BYTES(end);
 	INIT_LIST_HEAD(&new_node->list);
 
-	list_add_tail(&new_node->list, &dts_list);
+	list_add_tail(&new_node->list, head);
 }
 
 static int reg_cmp(void *priv, const struct list_head *a, const struct list_head *b)
@@ -1319,18 +1318,18 @@ static int reg_cmp(void *priv, const struct list_head *a, const struct list_head
 	return 0;
 }
 
-static void free_register_list(void)
+static void free_register_list(struct list_head *head)
 {
 	struct dts_info *node, *temp;
 
-	list_for_each_entry_safe(node, temp, &dts_list, list) {
+	list_for_each_entry_safe(node, temp, head, list) {
 		list_del(&node->list);
 		kfree(node);
 	}
 }
 
 /* Gets the register range of all nodes in the DTS */
-static void node_reg_info_init(void)
+static void node_reg_info_init(struct list_head *head)
 {
 	struct device_node *dn = of_find_all_nodes(NULL);
 	struct resource res;
@@ -1345,7 +1344,7 @@ static void node_reg_info_init(void)
 
 			reg_name = strsep(&buffer, "@");
 			if (reg_name)
-				add_dts_info(reg_name, res.start, res.end);
+				add_dts_info(head, reg_name, res.start, res.end);
 
 			kfree(origin_buffer);
 		}
@@ -1356,8 +1355,9 @@ static void node_reg_info_init(void)
 static int dts_reg_show(struct seq_file *m, void *v)
 {
 	struct dts_info *node;
+	LIST_HEAD(dts_list);
 
-	node_reg_info_init();
+	node_reg_info_init(&dts_list);
 
 	list_sort(NULL, &dts_list, reg_cmp);
 
@@ -1365,7 +1365,7 @@ static int dts_reg_show(struct seq_file *m, void *v)
 		seq_printf(m, "%s: [%pa - %pa]\n", node->name, &node->start, &node->end);
 	}
 
-	free_register_list();
+	free_register_list(&dts_list);
 
 	return 0;
 }

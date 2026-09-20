@@ -6,6 +6,7 @@
 #ifndef _AML_CODEC_PA1_H
 #define _AML_CODEC_PA1_H
 
+#include <linux/bits.h>
 #include <linux/regmap.h>
 
 #define TOP_CTRL_BASE				(0x00)
@@ -14,6 +15,8 @@
 #define PA1_EFUSE_CTRL				(TOP_CTRL_BASE + 0x6)
 #define PA1_ANA_TRIM_4				(TOP_CTRL_BASE + 0xa)
 #define PA1_ANA_FORCE2				(TOP_CTRL_BASE + 0x12)
+#define PA1_ANA_HIZ_EN				(TOP_CTRL_BASE + 0x10) /* D[3] enable HiZ force */
+#define PA1_ANA_HIZ_FORCE			(TOP_CTRL_BASE + 0x13) /* D[4] force HiZ */
 #define PA1_ANA_FORCE6				(TOP_CTRL_BASE + 0x16)
 #define PA1_ANA_FORCE7				(TOP_CTRL_BASE + 0x17)
 #define PA1_PINMUX_IE				(TOP_CTRL_BASE + 0x18)
@@ -23,6 +26,11 @@
 #define PA1_PLL_CTRL1				(TOP_CTRL_BASE + 0x2b)
 #define PA1_TOP_TEST1				(TOP_CTRL_BASE + 0x2f)
 #define PA1_SAP_CTRL3				(TOP_CTRL_BASE + 0x35)
+#define PA1_CLKDET_STATUS			(TOP_CTRL_BASE + 0x39)
+#define PA1_CLKDET_PLL_LOCKED			BIT(3)
+#define PA1_CLKDET_BCK_STABLE			BIT(1)
+#define PA1_DEVCTRL2_STATE_MASK			(0xf) /* 0x03[3:0] chip_state */
+#define PA1_DEVCTRL2_ACTIVE			(0xa) /* ACTIVE_MODE = 10 */
 #define PA1_AUTOCONFIG_CTRL			(TOP_CTRL_BASE + 0x3a)
 #define PA1_ANA_CTRL0				(TOP_CTRL_BASE + 0x51)
 #define PA1_ANA_CTRL1				(TOP_CTRL_BASE + 0x52)

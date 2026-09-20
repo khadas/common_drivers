@@ -50,6 +50,10 @@ struct pa1_acodec_priv {
 	unsigned int dsp_status;
 	struct snd_soc_component *component;
 	unsigned int pa1_page;
+	bool vol_valid;
+	bool dsp_status_valid;
+	bool dsp_init_pending;
+	bool skip_dsp_clk_wait;
 	unsigned int debug_top_reg;
 	int debug_top_val;
 	unsigned int debug_dsp_reg;
@@ -68,11 +72,60 @@ const struct regmap_config pa1_acodec_regmap = {
 
 static const DECLARE_TLV_DB_SCALE(pa1_vol_tlv, -12276, 12, 1);
 
+static void pa1_effect_init(struct snd_soc_component *component);
+
+#define PA1_DSP_CLK_WAIT_MS		200
+
+static int pa1_wait_dsp_ready(struct snd_soc_component *component)
+{
+	struct pa1_acodec_priv *pa1_acodec = snd_soc_component_get_drvdata(component);
+	unsigned int clkdet = 0, devctrl = 0;
+	int i;
+
+	/* CLKDET / DEVICE_CTRL2 live in TOP. PAGE_NUM also works without dsp_clk. */
+	snd_soc_component_write(component, PA1_PAGE_NUM, 0x0);
+	pa1_acodec->pa1_page = 0;
+
+	for (i = 0; i < PA1_DSP_CLK_WAIT_MS; i++) {
+		clkdet = snd_soc_component_read(component, PA1_CLKDET_STATUS);
+		devctrl = snd_soc_component_read(component, PA1_DEVICE_CTRL2);
+		if ((clkdet & (PA1_CLKDET_PLL_LOCKED | PA1_CLKDET_BCK_STABLE)) ==
+		    (PA1_CLKDET_PLL_LOCKED | PA1_CLKDET_BCK_STABLE) &&
+		    ((devctrl & PA1_DEVCTRL2_STATE_MASK) == PA1_DEVCTRL2_ACTIVE))
+			return 0;
+		usleep_range(1000, 1500);
+	}
+
+	dev_err(component->dev,
+		"dsp not ready: clkdet=0x%x (need bit3 PLL, bit1 BCK) devctrl=0x%x (need [3:0]=0xa ACTIVE_MODE)\n",
+		clkdet, devctrl);
+	return -ETIMEDOUT;
+}
+
+static bool pa1_dsp_clk_ready_now(struct snd_soc_component *component)
+{
+	struct pa1_acodec_priv *pa1_acodec = snd_soc_component_get_drvdata(component);
+	unsigned int clkdet, devctrl;
+
+	snd_soc_component_write(component, PA1_PAGE_NUM, 0x0);
+	pa1_acodec->pa1_page = 0;
+	clkdet = snd_soc_component_read(component, PA1_CLKDET_STATUS);
+	devctrl = snd_soc_component_read(component, PA1_DEVICE_CTRL2);
+
+	return ((clkdet & (PA1_CLKDET_PLL_LOCKED | PA1_CLKDET_BCK_STABLE)) ==
+		(PA1_CLKDET_PLL_LOCKED | PA1_CLKDET_BCK_STABLE) &&
+		((devctrl & PA1_DEVCTRL2_STATE_MASK) == PA1_DEVCTRL2_ACTIVE));
+}
+
 static int top_conversion_to_dsp(struct snd_soc_component *component)
 {
 	struct pa1_acodec_priv *pa1_acodec = snd_soc_component_get_drvdata(component);
 
 	if (pa1_acodec->pa1_page == 0) {
+		if (!pa1_acodec->skip_dsp_clk_wait &&
+		    pa1_wait_dsp_ready(component))
+			dev_err(component->dev,
+				"switch to DSP page while dsp_clk not ready\n");
 		snd_soc_component_write(component, PA1_PAGE_NUM, 0x01);
 		pa1_acodec->pa1_page = 1;
 	}
@@ -136,6 +189,7 @@ static int pa1_mixer_aed_write(struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_component *component = snd_soc_kcontrol_component(kcontrol);
+	struct pa1_acodec_priv *pa1_acodec = snd_soc_component_get_drvdata(component);
 	struct soc_mixer_control *mc =
 		(struct soc_mixer_control *)kcontrol->private_value;
 	unsigned int reg = mc->reg;
@@ -154,6 +208,14 @@ static int pa1_mixer_aed_write(struct snd_kcontrol *kcontrol,
 	new_val |= (value << shift);
 
 	snd_soc_component_write(component, reg, new_val);
+
+	if (reg == PA1_AED_EQ_VOLUME_VAL) {
+		pa1_acodec->vol = new_val;
+		pa1_acodec->vol_valid = true;
+	} else if (reg == PA1_AED_STATUS_CTRL) {
+		pa1_acodec->dsp_status = new_val;
+		pa1_acodec->dsp_status_valid = true;
+	}
 
 	return 0;
 }
@@ -337,12 +399,15 @@ static int pa1_str2int(char *str, unsigned int *data, int size)
 void pa1_aed_set_volume(struct snd_soc_component *component, unsigned int master_vol,
 			unsigned int lch_vol, unsigned int rch_vol)
 {
+	struct pa1_acodec_priv *pa1_acodec = snd_soc_component_get_drvdata(component);
+	unsigned int val = (master_vol << 20) |
+			   (lch_vol << 10) |
+			   (rch_vol << 0);
+
 	top_conversion_to_dsp(component);
-	snd_soc_component_write(component, PA1_AED_EQ_VOLUME_VAL,
-			(master_vol << 20) |	/* master volume: 0dB */
-			(lch_vol << 10) |	/* channel 2 volume: 0dB */
-			(rch_vol << 0)		/* channel 1 volume: 0dB */
-	);
+	snd_soc_component_write(component, PA1_AED_EQ_VOLUME_VAL, val);
+	pa1_acodec->vol = val;
+	pa1_acodec->vol_valid = true;
 	snd_soc_component_write(component, PA1_AED_EQ_VOLUME_STEP_CNT,
 			(0x0 << 30) |
 	/*volume step: 0x03:0.5dB, 0x02:0.5dB, 0x01:0.25dB, 0x00:0.125dB*/
@@ -1242,6 +1307,10 @@ static int pa1_acodec_set_bias_level(struct snd_soc_component *component,
 	return 0;
 }
 
+static int pa1_acodec_prepare(struct snd_pcm_substream *substream,
+			      struct snd_soc_dai *codec_dai);
+static int pa1_try_dsp_effect_init(struct snd_soc_component *component);
+
 static int pa1_acodec_trigger(struct snd_pcm_substream *substream, int cmd,
 			       struct snd_soc_dai *codec_dai)
 {
@@ -1254,14 +1323,14 @@ static int pa1_acodec_trigger(struct snd_pcm_substream *substream, int cmd,
 		case SNDRV_PCM_TRIGGER_RESUME:
 		case SNDRV_PCM_TRIGGER_PAUSE_RELEASE:
 			pr_debug("%s(), start\n", __func__);
-			if (!pa1_acodec->mute)
+			if (!pa1_acodec->dsp_init_pending && !pa1_acodec->mute)
 				pa1_acodec_mute(component, 0);
 			break;
 		case SNDRV_PCM_TRIGGER_STOP:
 		case SNDRV_PCM_TRIGGER_SUSPEND:
 		case SNDRV_PCM_TRIGGER_PAUSE_PUSH:
 			pr_debug("%s(), stop\n", __func__);
-			if (!pa1_acodec->mute)
+			if (!pa1_acodec->dsp_init_pending && !pa1_acodec->mute)
 				pa1_acodec_mute(component, 1);
 			break;
 		}
@@ -1295,44 +1364,68 @@ static int reset_pa1_acodec_GPIO(struct device *dev)
 	return 0;
 }
 
-static int pa1_acodec_snd_suspend(struct snd_soc_component *component)
+/*
+ * Datasheet 7.2.3: TOP page, force HiZ, pull PDN and hold >=5ms
+ * before platform drops supplies.
+ */
+static void pa1_shutdown_follow_spec(struct snd_soc_component *component)
 {
 	struct pa1_acodec_priv *pa1_acodec = snd_soc_component_get_drvdata(component);
 	struct pa1_acodec_platform_data *pdata = pa1_acodec->pdata;
-	unsigned int *p = &PA1_MIXER_PARAM[0];
-	int len = PA1_AED_MIXER_INPUT_SIZE;
 	int ret;
 
-	dev_info(component->dev, "pa1_acodec_suspend!\n");
-	dsp_conversion_to_top(component);
-	snd_soc_component_update_bits(component, PA1_DSP_MISC0, (0x1 << 6) | (0x1 << 0),
-							(0x0 << 6) | (0x0 << 0));
-	top_conversion_to_dsp(component);
-	snd_soc_component_write(component, PA1_AEQ_SOFT_REST, 0xf);
-	pa1_aed_get_ram_coeff(component, PA1_MIXER_GAIN_RAM_ADD, len, p);
-	p = &PA1_MIXER_PARAM[4];
-	len = PA1_AED_MIXER_POST_SIZE;
-	pa1_aed_get_ram_coeff(component, PA1_MIXER_GAIN_DAC_RAM_ADD, len, p);
-	snd_soc_component_write(component, PA1_AEQ_SOFT_REST, 0x0);
-	dsp_conversion_to_top(component);
-	snd_soc_component_update_bits(component, PA1_DSP_MISC0, 0x1 << 6, 0x1 << 6);
-
-	top_conversion_to_dsp(component);
-	pa1_acodec->vol = (unsigned int)snd_soc_component_read(component, PA1_AED_EQ_VOLUME_VAL);
-	pa1_acodec->dsp_status =
-		(unsigned int)snd_soc_component_read(component, PA1_AED_STATUS_CTRL);
-	pa1_acodec_set_bias_level(component, SND_SOC_BIAS_OFF);
+	snd_soc_component_write(component, PA1_PAGE_NUM, 0x0);
+	pa1_acodec->pa1_page = 0;
+	snd_soc_component_update_bits(component, PA1_ANA_HIZ_EN, BIT(3), BIT(3));
+	snd_soc_component_update_bits(component, PA1_ANA_HIZ_FORCE, BIT(4), BIT(4));
 
 	if (gpio_is_valid(pdata->reset_pin) && reset_pin_setting) {
-		// request amp PD pin control GPIO
 		ret = gpio_request(pdata->reset_pin, NULL);
-		if (ret < 0)
-			dev_err(component->dev, "failed to request gpio: %d\n", ret);
+		if (ret < 0) {
+			dev_err(component->dev, "shutdown: gpio_request %d\n", ret);
+			usleep_range(6000, 7000);
+			return;
+		}
 		gpio_direction_output(pdata->reset_pin, GPIOF_OUT_INIT_LOW);
 		reset_pin_setting = false;
+		usleep_range(6000, 7000);
 		gpio_free(pdata->reset_pin);
+		return;
 	}
-	usleep_range(9, 15);
+
+	usleep_range(6000, 7000);
+}
+
+static int pa1_acodec_snd_suspend(struct snd_soc_component *component)
+{
+	struct pa1_acodec_priv *pa1_acodec = snd_soc_component_get_drvdata(component);
+	unsigned int clkdet, devctrl, state;
+
+	/* TOP-page CLKDET: no dsp_clk needed. I2S present if PLL+BCK, missing if bit2. */
+	snd_soc_component_write(component, PA1_PAGE_NUM, 0x0);
+	pa1_acodec->pa1_page = 0;
+	clkdet = snd_soc_component_read(component, PA1_CLKDET_STATUS);
+	devctrl = snd_soc_component_read(component, PA1_DEVICE_CTRL2);
+	state = devctrl & PA1_DEVCTRL2_STATE_MASK;
+	dev_info(component->dev,
+		 "suspend clkdet=0x%x pll=%u bck_stable=%u bck_missing=%u fs=%u devctrl=0x%x chip_state=%u%s\n",
+		 clkdet,
+		 !!(clkdet & PA1_CLKDET_PLL_LOCKED),
+		 !!(clkdet & PA1_CLKDET_BCK_STABLE),
+		 !!(clkdet & BIT(2)),
+		 !!(clkdet & BIT(0)),
+		 devctrl, state,
+		 (clkdet & (PA1_CLKDET_PLL_LOCKED | PA1_CLKDET_BCK_STABLE)) ==
+		 (PA1_CLKDET_PLL_LOCKED | PA1_CLKDET_BCK_STABLE) &&
+		 state == PA1_DEVCTRL2_ACTIVE ? " (I2S present)" : " (I2S absent)");
+
+	/*
+	 * PCM/I2S is already stopped. Do not I2C-read DSP RAM here:
+	 * reads without a DSP clock return 0 and would clobber saved mixer/vol.
+	 */
+	pa1_acodec->skip_dsp_clk_wait = true;
+	pa1_acodec_set_bias_level(component, SND_SOC_BIAS_OFF);
+	pa1_shutdown_follow_spec(component);
 
 	return 0;
 }
@@ -1357,6 +1450,89 @@ static void pa1_effect_init(struct snd_soc_component *component)
 	top_conversion_to_dsp(component);
 	snd_soc_component_write(component, PA1_AEQ_SOFT_REST, 0xf);
 	snd_soc_component_write(component, PA1_AEQ_SOFT_REST, 0x0);
+}
+
+static void pa1_snapshot_dsp_ctrl(struct snd_soc_component *component)
+{
+	struct pa1_acodec_priv *pa1_acodec = snd_soc_component_get_drvdata(component);
+
+	if (!pa1_dsp_clk_ready_now(component))
+		return;
+
+	top_conversion_to_dsp(component);
+	pa1_acodec->vol = snd_soc_component_read(component, PA1_AED_EQ_VOLUME_VAL);
+	pa1_acodec->dsp_status =
+		snd_soc_component_read(component, PA1_AED_STATUS_CTRL);
+	pa1_acodec->vol_valid = true;
+	pa1_acodec->dsp_status_valid = true;
+}
+
+static void pa1_restore_dsp_ctrl(struct snd_soc_component *component)
+{
+	struct pa1_acodec_priv *pa1_acodec = snd_soc_component_get_drvdata(component);
+
+	top_conversion_to_dsp(component);
+	if (pa1_acodec->vol_valid)
+		snd_soc_component_write(component, PA1_AED_EQ_VOLUME_VAL,
+					pa1_acodec->vol);
+	if (pa1_acodec->dsp_status_valid)
+		snd_soc_component_write(component, PA1_AED_STATUS_CTRL,
+					pa1_acodec->dsp_status);
+	pa1_acodec_mute(component, pa1_acodec->mute);
+}
+
+static int pa1_try_dsp_effect_init(struct snd_soc_component *component)
+{
+	struct pa1_acodec_priv *pa1_acodec = snd_soc_component_get_drvdata(component);
+	int ret;
+
+	pa1_acodec->skip_dsp_clk_wait = false;
+	ret = pa1_wait_dsp_ready(component);
+	if (ret) {
+		pa1_acodec->dsp_init_pending = true;
+		dev_warn(component->dev,
+			 "defer DSP init until I2S/BCLK is running\n");
+		return ret;
+	}
+
+	pa1_effect_init(component);
+	pa1_restore_dsp_ctrl(component);
+	pa1_snapshot_dsp_ctrl(component);
+	pa1_acodec->dsp_init_pending = false;
+	return 0;
+}
+
+static int pa1_acodec_prepare(struct snd_pcm_substream *substream,
+			      struct snd_soc_dai *codec_dai)
+{
+	struct pa1_acodec_priv *pa1_acodec = snd_soc_dai_get_drvdata(codec_dai);
+	struct snd_soc_component *component = pa1_acodec->component;
+
+	if (substream->stream != SNDRV_PCM_STREAM_PLAYBACK)
+		return 0;
+	if (!pa1_acodec->dsp_init_pending)
+		return 0;
+
+	pa1_try_dsp_effect_init(component);
+	return 0;
+}
+
+static int pa1_acodec_hw_params(struct snd_pcm_substream *substream,
+				struct snd_pcm_hw_params *params,
+				struct snd_soc_dai *codec_dai)
+{
+	struct pa1_acodec_priv *pa1_acodec = snd_soc_dai_get_drvdata(codec_dai);
+	struct snd_soc_component *component = pa1_acodec->component;
+
+	if (substream->stream != SNDRV_PCM_STREAM_PLAYBACK)
+		return 0;
+	if (!pa1_acodec->dsp_init_pending)
+		return 0;
+
+	/* BCLK is usually running here; do not fail PCM if PLL is still settling. */
+	(void)params;
+	pa1_try_dsp_effect_init(component);
+	return 0;
 }
 
 static void pa1_playback_mode(struct snd_soc_component *component)
@@ -1394,28 +1570,31 @@ static int pa1_acodec_snd_resume(struct snd_soc_component *component)
 	struct pa1_acodec_platform_data *pdata = pa1_acodec->pdata;
 	int ret;
 
-	if (gpio_is_valid(pdata->reset_pin) && !reset_pin_setting) {
-		// request amp PD pin control GPIO
+	/* Same PDN pulse as probe. Chip returns to TOP page 0 after reset. */
+	if (gpio_is_valid(pdata->reset_pin)) {
 		ret = gpio_request(pdata->reset_pin, NULL);
-		if (ret < 0)
+		if (ret < 0) {
 			dev_err(component->dev, "failed to request gpio: %d\n", ret);
-		reset_pin_setting = true;
-		gpio_direction_output(pdata->reset_pin, GPIOF_OUT_INIT_HIGH);
-		/* need delay before regcache for spec request */
-		gpio_free(pdata->reset_pin);
+		} else {
+			gpio_direction_output(pdata->reset_pin, GPIOF_OUT_INIT_LOW);
+			usleep_range(10 * 500, 10 * 1000);
+			gpio_direction_output(pdata->reset_pin, GPIOF_OUT_INIT_HIGH);
+			usleep_range(10 * 500, 10 * 1000);
+			reset_pin_setting = true;
+			gpio_free(pdata->reset_pin);
+		}
 	}
 
-	usleep_range(1 * 500, 1 * 1000);
+	pa1_acodec->pa1_page = 0;
+	pa1_acodec->skip_dsp_clk_wait = false;
 
 	pa1_acodec_set_bias_level(component, SND_SOC_BIAS_STANDBY);
 	msleep(20);
 	pa1_playback_mode(component);
 	msleep(30);
-	pa1_effect_init(component);
-	top_conversion_to_dsp(component);
-	snd_soc_component_write(component, PA1_AED_EQ_VOLUME_VAL, pa1_acodec->vol);
-	snd_soc_component_write(component, PA1_AED_STATUS_CTRL, pa1_acodec->dsp_status);
-	pa1_acodec_mute(component, pa1_acodec->mute);
+	if (pa1_try_dsp_effect_init(component))
+		dev_warn(component->dev,
+			 "resume: DSP init pending for DAI hw_params/prepare\n");
 
 	return 0;
 }
@@ -1434,7 +1613,9 @@ static int pa1_acodec_probe(struct snd_soc_component *component)
 	pa1_acodec->pa1_page = 0;
 	pa1_playback_mode(component);
 	msleep(30);
-	pa1_effect_init(component);
+	if (pa1_try_dsp_effect_init(component))
+		dev_warn(component->dev,
+			 "probe: DSP init pending for DAI hw_params/prepare\n");
 #ifdef PA1_debug
 	msleep(30);
 	pa1_ana_reg_read(component);
@@ -1463,6 +1644,8 @@ static const struct snd_soc_component_driver soc_codec_pa1_acodec = {
 };
 
 static const struct snd_soc_dai_ops pa1_acodec_dai_ops = {
+	.hw_params = pa1_acodec_hw_params,
+	.prepare = pa1_acodec_prepare,
 	.trigger = pa1_acodec_trigger,
 };
 

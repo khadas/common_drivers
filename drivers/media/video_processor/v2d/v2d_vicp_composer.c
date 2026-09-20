@@ -30,7 +30,6 @@ bool check_vicp_status(struct vframe_s *input_vf, int work_mode, int index)
 	v2d_print(dev_index, PRINT_OTHER, "%s: cpu_type is %d.\n", __func__, cpu_type);
 	if (cpu_type == MESON_CPU_MAJOR_ID_S5 ||
 		cpu_type == MESON_CPU_MAJOR_ID_T3X ||
-		cpu_type == MESON_CPU_MAJOR_ID_S6 ||
 		cpu_type == MESON_CPU_MAJOR_ID_A9)
 		is_hardware_support = true;
 

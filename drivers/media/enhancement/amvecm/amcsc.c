@@ -9886,11 +9886,7 @@ int amvecm_matrix_process(struct vframe_s *vf,
 	if (vd_path == VD1_PATH) {
 		if (is_amdv_on()) {
 			if (!dovi_on) {
-				if (s5_silce_mode == VD1_1SLICE) {
-					hdr_func(VD1_HDR, HDR_BYPASS,
-						 get_current_vinfo(),
-						 NULL, vpp_index);
-				} else if (s5_silce_mode == VD1_2SLICE) {
+				if (s5_silce_mode == VD1_2SLICE) {
 					hdr_func(VD1_HDR, HDR_BYPASS,
 						 get_current_vinfo(),
 						 NULL, vpp_index);
@@ -9910,6 +9906,14 @@ int amvecm_matrix_process(struct vframe_s *vf,
 					hdr_func(S5_VD1_SLICE3, HDR_BYPASS,
 						 get_current_vinfo(),
 						 NULL, vpp_index);
+				} else {
+					hdr_func(VD1_HDR, HDR_BYPASS,
+						get_current_vinfo(),
+						NULL, vpp_index);
+					if (chip_type_id == chip_t3x)
+						hdr_func(S5_VD1_SLICE1, HDR_BYPASS,
+							get_current_vinfo(),
+							NULL, vpp_index);
 				}
 
 				if (chip_cls_id == TV_CHIP) {

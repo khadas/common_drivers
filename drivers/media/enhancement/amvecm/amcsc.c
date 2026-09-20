@@ -3898,11 +3898,28 @@ int hdr10_primaries_changed(struct vframe_master_display_colour_s *p_mdc,
 
 uint32_t sink_dv_support(const struct vinfo_s *vinfo)
 {
+	/* dv only support whitelisted resolutions */
+	static const char * const dv_support_resolution[] = {
+		"2160p60hz", "2160p50hz", "2160p30hz",
+		"2160p25hz", "2160p24hz",
+		"1080p120hz", "1080p100hz", "1080p60hz",
+		"1080p50hz", "1080p30hz", "1080p25hz", "1080p24hz",
+		"720p120hz", "720p100hz", "720p60hz", "720p50hz"
+	};
+	u32 i = 0;
+
 	if (!vinfo || !vinfo->name || !vinfo->vout_device)
 		return 0;
 	if (vinfo->dv_info.ieeeoui != 0x00d046)
 		return 0;
 	if (vinfo->dv_info.block_flag != CORRECT)
+		return 0;
+	/* if current resolution not in whitelist, dv not supported */
+	for (i = 0; i < ARRAY_SIZE(dv_support_resolution); i++) {
+		if (strstr(vinfo->name, dv_support_resolution[i]))
+			break;
+	}
+	if (i >= ARRAY_SIZE(dv_support_resolution))
 		return 0;
 	/* for sink not support 60 dovi */
 	if (strstr(vinfo->name, "2160p60hz") ||

@@ -1466,6 +1466,13 @@ static int hdmitx_validate_mode(struct hdmitx_hw_common *tx_hw, u32 vic, u32 max
 	case MESON_CPU_ID_S1A:
 		ret = soc_resolution_limited(timing, 1080) && soc_fresh_rate_limited(timing, 60);
 		break;
+	case MESON_CPU_ID_A9:
+		ret = (soc_resolution_limited(timing, 2160) &&
+		       soc_fresh_rate_limited(timing, 60)) ||
+			(timing->h_active <= 1920 &&
+			 timing->v_active <= 1200 &&
+			 soc_fresh_rate_limited(timing, max_refresh_rate));
+		break;
 	default:
 		ret = (soc_resolution_limited(timing, 2160) &&
 			soc_fresh_rate_limited(timing, 60)) ||

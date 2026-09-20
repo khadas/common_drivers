@@ -153,8 +153,13 @@ static bool dptx_check_bandwidth_cap(enum number_of_links lane_cnt, enum dp_link
 		return false;
 
 	/* step1: check bandwidth cap of TX */
-	if (lane_cnt > tx_cap->max_lane_count || link_rate_khz(link_rate) > tx_cap->max_link_rate)
+	if (lane_cnt > tx_cap->max_lane_count || link_rate_khz(link_rate) > tx_cap->max_link_rate) {
+		DPTX_DEBUG_EDID("lane_cnt = %d, tx-max_lc = %d\n",
+				lane_cnt, tx_cap->max_lane_count);
+		DPTX_DEBUG_EDID("link_rate = %d, tx-max_lr = %d\n",
+				link_rate_khz(link_rate), tx_cap->max_link_rate);
 		return false;
+	}
 
 	/* step2: check bandwidth cap of RX */
 	disp_cap = &rx_cap->disp_id_cap;

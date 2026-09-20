@@ -1073,7 +1073,8 @@ static int meson_dptx_encoder_atomic_check(struct drm_encoder *encoder,
 	if (!ret)
 		meson_crtc_state->preset_vmode = VMODE_DPTX;
 	else
-		DRM_ERROR("validate fail %d\n", ret);
+		DRM_ERROR("%s cs:%d cd:%d validate fail %d\n", timing->name,
+				attr->colorformat, bitdepth_to_colordepth(attr->bitdepth), ret);
 
 	kfree(timing);
 

@@ -659,6 +659,10 @@ int dptx_calc_hw_fmt_para(struct meson_tx_dev *tx_base, struct meson_tx_format_p
 	enum dp_link_rate_e rate = DPTX_LINK_RATE_1P62GHZ;
 	enum dp_lane_count_e count = DPTX_LANE_COUNT_1;
 	struct dptx_common *tx_comm = to_dptx_common(tx_base);
+	struct dptx_cap *tx_cap = (struct dptx_cap *)tx_base->tx_cap;
+	const enum dp_lane_count_e rx_dpcd_max_lc = tx_base->dpcd_buf[DP_MAX_LANE_COUNT] &
+						    DP_MAX_LANE_COUNT_MASK;
+	const enum dp_lane_count_e tx_max_lc = tx_cap->max_lane_count;
 
 	if (!tx_comm || !sw_para || !hw_para) {
 		DPTX_ERROR("[%s]: invalid input param\n", __func__);
@@ -680,25 +684,18 @@ int dptx_calc_hw_fmt_para(struct meson_tx_dev *tx_base, struct meson_tx_format_p
 	bandwidth += bandwidth * 3 / 256;
 
 	hw_para->total_bandwidth = bandwidth;
+	count = max(min(rx_dpcd_max_lc, tx_max_lc), DPTX_LANE_COUNT_1);
+
 	/* choose low rate firstly, then count */
-	if (bandwidth <= 1620000) {
+	rate = DPTX_LINK_RATE_1P62GHZ;
+	if (bandwidth <= 1620000 * count) {
 		rate = DPTX_LINK_RATE_1P62GHZ;
-		count = DPTX_LANE_COUNT_1;
-	} else if (bandwidth <= 1620000 * 2) {
-		rate = DPTX_LINK_RATE_1P62GHZ;
-		count = DPTX_LANE_COUNT_2;
-	} else if (bandwidth <= 1620000 * 4) {
-		rate = DPTX_LINK_RATE_1P62GHZ;
-		count = DPTX_LANE_COUNT_4;
-	} else if (bandwidth <= 2700000 * 4) {
+	} else if (bandwidth <= 2700000 * count) {
 		rate = DPTX_LINK_RATE_2P70GHZ;
-		count = DPTX_LANE_COUNT_4;
-	} else if (bandwidth <= 5400000 * 4) {
+	} else if (bandwidth <= 5400000 * count) {
 		rate = DPTX_LINK_RATE_5P40GHZ;
-		count = DPTX_LANE_COUNT_4;
-	} else if (bandwidth <= 8100000 * 4) {
+	} else if (bandwidth <= 8100000 * count) {
 		rate = DPTX_LINK_RATE_8P10GHZ;
-		count = DPTX_LANE_COUNT_4;
 	} else {
 		DPTX_DEBUG_VINFO("Too high bandwidth %d %s cs %d cd %d\n", bandwidth, sw_para->name,
 			sw_para->cs, sw_para->cd);
@@ -1105,15 +1102,24 @@ static void dptx_phy_automated_test(struct dptx_common *tx_comm)
 	tx_comm->link_train->force_lc = lc;
 	phy_conf->dp_ops.lanes = lc;
 	phy_conf->dp_ops.ssc = !!(dpcd_tmp & DP_SUP_MAX_DOWNSPREAD);
-	meson_tx_phy_set_mode(tx_hw_base->tx_phy, PHY_DP, phy_conf);
 
 	if (dpcd_buf218[0] & DP_TEST_LINK_TRAINING) {
+		struct meson_tx_dev *tx_dev = &tx_comm->base;
+		struct dptx_hw_fmt_para *hw_para = &tx_dev->sw_fmt_para.tx_hw_para.dptx_hw_para;
+
 		DPTX_DEBUG_AUX("DP_TEST_LINK_TRAINING\n");
+		/* assign current auto test lr/lc then link training */
+		hw_para->link_rate = lr;
+		hw_para->lane_count = lc;
 		if (dptx_link_training(tx_comm) != 0)
 			DPTX_ERROR("link training failed during dp test\n");
+		/* ensure sw_fmt_para matches the automated test timing before post-enable */
+		dptx_hw_cntl(tx_dev->tx_hw_base, MODE_FLOW_HPD_IRQ_ENABLE_MODE,
+			     &tx_dev->sw_fmt_para, NULL);
 	}
 
 	if (dpcd_buf218[0] & DP_TEST_LINK_PHY_TEST_PATTERN) {
+		meson_tx_phy_set_mode(tx_hw_base->tx_phy, PHY_DP, phy_conf);
 		DPTX_DEBUG_AUX("DP_TEST_LINK_PHY_TEST_PATTERN\n");
 		dptx_aux_read_dpcd(tx_comm->tx_aux, DP_ADJUST_REQUEST_LANE0_1, dpcd_buf206,
 				   sizeof(dpcd_buf206));
@@ -1176,6 +1182,29 @@ struct meson_tx_helper_ops dptx_common_helper_ops = {
 	.mode_enable		= dptx_mode_enable,
 	.post_mode_enable	= dptx_post_mode_enable,
 };
+
+/* check lanes status with different 1, 2, or 4 lanes */
+static bool check_lanes_status(u8 lane10_st, u8 lane32_st, u8 lane_align_st, u32 lanes)
+{
+	u8 mask = 0;
+
+	if (lanes == 0 || lanes == 3 || lanes > 4) {
+		DPTX_ERROR("invalid lanes %d\n", lanes);
+		return false;
+	}
+
+	if ((lane_align_st & DP_INTERLANE_ALIGN_DONE) != DP_INTERLANE_ALIGN_DONE)
+		return false;
+	if ((lane10_st & DP_CHANNEL_EQ_BITS) != DP_CHANNEL_EQ_BITS)
+		return false;
+	if (lanes >= 2 && (((lane10_st >> 4) & DP_CHANNEL_EQ_BITS) != DP_CHANNEL_EQ_BITS))
+		return false;
+	mask = (DP_CHANNEL_EQ_BITS << 4) | DP_CHANNEL_EQ_BITS;
+	if (lanes == 4 && ((lane32_st & mask) != mask))
+		return false;
+
+	return true;
+}
 
 /* hpd_irq interrupt bottom handler */
 static void dptx_irq_hpd_process(void *para)
@@ -1373,6 +1402,7 @@ static void dptx_irq_hpd_process(void *para)
 	if (link_sink_status_buf[4] & DP_LINK_STATUS_UPDATED) {
 		u8 rx_lane_st[6] = {0};
 		int i;
+		u32 lt_lanes = 1;
 
 		DPTX_DEBUG_VIDEO("LINK_STATUS_UPDATED\n");
 		ret = dptx_aux_read_dpcd(tx_comm->tx_aux, DP_LANE0_1_STATUS, &rx_lane_st,
@@ -1388,15 +1418,17 @@ static void dptx_irq_hpd_process(void *para)
 		if (sink_count == 1 && dfp_present && is_tmds_dfp && dfp_count)
 			goto next;
 
-		if (rx_lane_st[3] & DP_RECEIVE_PORT_0_STATUS)
+		/* if hdcp is already enabled, then check PORT_0_STATUS */
+		if (tx_comm->hdcptx_comm.hdcp_mode && (rx_lane_st[3] & DP_RECEIVE_PORT_0_STATUS))
 			return;
 next:
 		/* disable hdcp->re-training->enable hdcp */
 		dptx_disable_hdcp(tx_comm);
 		/* if rx loses training, then need re-training */
-		if ((((rx_lane_st[0] & DP_CHANNEL_EQ_BITS)) != DP_CHANNEL_EQ_BITS) ||
-		    ((rx_lane_st[2] & DP_INTERLANE_ALIGN_DONE) != DP_INTERLANE_ALIGN_DONE)) {
-			if (tx_comm->base.ready) {
+		dptx_hw_cntl(tx_comm->base.tx_hw_base, LINKCONF_GET_LANE_COUNT, NULL, &lt_lanes);
+		if (!check_lanes_status(rx_lane_st[0], rx_lane_st[1], rx_lane_st[2], lt_lanes)) {
+			if (tx_comm->base.ready && !(link_sink_status_buf[1] &
+			    DP_AUTOMATED_TEST_REQUEST)) {
 				ret = dptx_link_training(tx_comm);
 				if (ret != 0)
 					DPTX_ERROR("irq_hpd: link retraining failed\n");

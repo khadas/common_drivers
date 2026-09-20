@@ -926,6 +926,22 @@ static void meson8b_dwmac_shutdown(struct platform_device *pdev)
 	else /* I-PHY & DIS_WOL */
 		set_wol_notify_bl30(dwmac, 0x3);
 
+	/*
+	 * The RTL8211F WOL is programmed through MDIO by
+	 * realtek_setup_wol() at the end of this function. Make sure
+	 * stmmac_suspend() keeps the ethernet pinctrl in the default state
+	 * in that case: its "sleep" state re-muxes MDC/MDIO (GPIOZ_0/1) to
+	 * GPIO input, which kills the MDIO bus so the WOL registers are
+	 * written into the void (WOL_CTRL/STATUS/PAD read back 0x0).
+	 *
+	 * meson8b_suspend() already derives this from
+	 * meson8b_phy_wol_enabled(), but the shutdown path never went
+	 * through it, so support_gpio_wol was still 0 here.
+	 */
+	if (priv->eth_priv.internal_phy == 2 &&
+	    meson8b_phy_wol_enabled(ndev->phydev))
+		priv->eth_priv.support_gpio_wol = 1;
+
 	pr_info("aml_eth_shutdown\n");
 	ret = stmmac_suspend(priv->device);
 	if (priv->eth_priv.internal_phy != 2) {

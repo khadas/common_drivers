@@ -471,6 +471,8 @@ static int aml_asound_add_attr(struct aml_asound_dev *adev, const char *name,
 	a->show = show;
 	a->priv = priv;
 
+	sysfs_attr_init(&a->dev_attr.attr);
+
 	ret = device_create_file(adev->dev, &a->dev_attr);
 	if (ret) {
 		kfree(a);

@@ -1173,8 +1173,10 @@ static void meson_dptx_hpd_cb(void *data)
 		drm_modeset_lock(mode_lock, NULL);
 		meson_dptx_update_hdcp(meson_dptx, HDCP_STATE_DISCONNECT);
 		drm_modeset_unlock(mode_lock);
+		meson_dptx->hdcp_rx_type = 0;
+	} else {
+		meson_dptx->hdcp_rx_type = drm_dptx_common_get_rx_hdcp_cap(tx_comm);
 	}
-
 	if (!meson_tx_is_deepsuspend(&tx_comm->base))
 		meson_drm_kms_helper_hotplug_event(connector,
 					   meson_tx_get_hpd_state(&tx_comm->base));

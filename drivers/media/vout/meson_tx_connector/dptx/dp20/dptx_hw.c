@@ -1951,6 +1951,7 @@ static int dptx20_hw_cntl_linkconf(struct dptx_hw_common *hw_comm, u32 cmd,
 		}
 		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_DISABLE_SCRAMBLING, disable_scramble);
 		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_TRAINING_PATTERN_SET, pattern);
+		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_SOFT_RESET, BIT(4));
 		/* if skip_aux is true, then there will no AUX transaction under manual OSC test */
 		if (!skip_aux)
 			dptx_aux_write_dpcd(hw_comm->tx_aux, DP_TRAINING_PATTERN_SET, dpcd, 1);
@@ -2519,6 +2520,40 @@ static int dptx_check_input_argv(u32 cmd, void *input_argv)
 	return 0;
 }
 
+static int dptx20_hpd_irq_enable_mode(struct dptx_hw_common *hw_comm,
+	struct meson_tx_format_para *para)
+{
+	u32 pixel_clk;
+	u32 symbols_per_line;
+	u8 lt_lanes = 1;
+
+	if (!hw_comm || !para) {
+		DPTX_INFO("invalid post format para\n");
+		return -EINVAL;
+	}
+
+	if (para->cs == HDMI_COLORSPACE_YUV420)
+		pixel_clk = para->timing.pixel_freq / 2;
+	else
+		pixel_clk = para->timing.pixel_freq;
+
+	dptx20_hw_src_vid_enable(hw_comm, para->vc_id, false);
+
+	dptx_set_tu_config(hw_comm, para->vc_id, pixel_clk,
+		(enum colorimetry_format)para->cs, dptx_get_mapped_bpc(para->cd));
+	dptx_set_data_control(hw_comm, para->vc_id, para);
+	dptx_hw_cntl(&hw_comm->hw_base, LINKCONF_GET_LANE_COUNT, NULL, &lt_lanes);
+	symbols_per_line = dptx20_hw_calc_usr_data_ct(para->timing.h_active,
+		(enum colorimetry_format)para->cs, dptx_get_mapped_bpc(para->cd),
+		lt_lanes);
+	dptx20_reg_write(hw_comm, CORE_LEVEL,
+		dptx20_hw_calc_mst_reg(para->vc_id, DPTX20_SRCX_USER_DATA_COUNT),
+		symbols_per_line);
+
+	dptx20_hw_src_vid_enable(hw_comm, para->vc_id, true);
+	return 0;
+}
+
 static int dptx20_hw_cntl_flow_misc(struct meson_tx_hw *tx_hw, u32 cmd,
 				  void *input_argv, void *output_struct)
 {
@@ -2530,6 +2565,9 @@ static int dptx20_hw_cntl_flow_misc(struct meson_tx_hw *tx_hw, u32 cmd,
 		return dptx20_pre_enable_mode(hw_comm, (struct meson_tx_format_para *)input_argv);
 	case MODE_FLOW_ENABLE_MODE:
 		return dptx20_enable_mode(hw_comm, (struct meson_tx_format_para *)input_argv);
+	case MODE_FLOW_HPD_IRQ_ENABLE_MODE:
+		return dptx20_hpd_irq_enable_mode(hw_comm,
+						  (struct meson_tx_format_para *)input_argv);
 	case MODE_FLOW_POST_ENABLE_MODE:
 	default:
 		break;

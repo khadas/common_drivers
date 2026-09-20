@@ -525,7 +525,9 @@ static int meson_hdmitx_mode_probed_add(int count, int *vics,
 	priv = am_hdmitx->base.drm_priv;
 	conf = &priv->of_conf;
 	tx_comm = to_hdmitx_common(am_hdmitx->hdmitx_dev);
-	prefer_4k = meson_hdmitx_edid_pref_4k(tx_comm);
+	prefer_4k = hdmitx_set_smaller_pref && conf->pref_mode &&
+		!strcmp(conf->pref_mode, "2160p") &&
+		meson_hdmitx_edid_pref_4k(tx_comm);
 
 	for (i = 0; i < count; i++) {
 		/*
@@ -541,7 +543,8 @@ static int meson_hdmitx_mode_probed_add(int count, int *vics,
 		}
 
 		meson_hdmitx_convert_timing_para(vics[i], mode, edid_vic);
-		if (edid_vic && vics[i] == tx_comm->rxcap.preferred_mode) {
+		/* CTA preferred mode must not override the base-DTD 4K policy. */
+		if (edid_vic && !prefer_4k && vics[i] == tx_comm->rxcap.preferred_mode) {
 			pref_mode = mode;
 			edid_pref_found = true;
 		}
@@ -552,8 +555,7 @@ static int meson_hdmitx_mode_probed_add(int count, int *vics,
 			 * select 1080P mode with hightest refresh rate first,
 			 * if not find then select 720p mode as pref mode
 			 */
-			if (conf->pref_mode && (!strcmp(conf->pref_mode, "2160p")) &&
-				prefer_4k) {
+			if (prefer_4k) {
 				pref_flag = (!(mode->flags & DRM_MODE_FLAG_INTERLACE)) &&
 				((mode->hdisplay == 3840 && mode->vdisplay == 2160) ||
 				(mode->hdisplay == 1920 && mode->vdisplay == 1080) ||

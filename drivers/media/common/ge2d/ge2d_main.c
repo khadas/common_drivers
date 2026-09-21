@@ -51,6 +51,11 @@
 #define RESET2_LEVEL    0x422
 #define GE2D_AUTO_POWER_OFF_DELAY (200) /* ms */
 
+#if defined(CONFIG_AMLOGIC_MEDIA_GE2D_MORE_SECURITY) && \
+	!defined(CONFIG_AMLOGIC_MEDIA_GE2D_LEGACY_IOCTLS)
+#define GE2D_LEGACY_CONFIG_IOCTL_BLOCKED
+#endif
+
 struct ge2d_device_s {
 	char name[20];
 	atomic_t open_count;
@@ -528,10 +533,12 @@ static long ge2d_ioctl(struct file *filp, unsigned int cmd, unsigned long args)
 	int ret = 0;
 #ifdef CONFIG_COMPAT
 	struct compat_config_para_s __user *uf;
-	struct compat_config_para_ex_s __user *uf_ex;
 	struct compat_config_para_ex_ion_s __user *uf_ex_ion;
 	int r = 0;
 	int i, j;
+#ifndef GE2D_LEGACY_CONFIG_IOCTL_BLOCKED
+	struct compat_config_para_ex_s __user *uf_ex;
+#endif
 #endif
 	int cap_mask = 0;
 	int index = 0, dma_fd;
@@ -559,8 +566,7 @@ static long ge2d_ioctl(struct file *filp, unsigned int cmd, unsigned long args)
 	 * MORE_SECURITY is enabled. Platforms that still need those
 	 * ioctls can enable AMLOGIC_MEDIA_GE2D_LEGACY_IOCTLS.
 	 */
-#if defined(CONFIG_AMLOGIC_MEDIA_GE2D_MORE_SECURITY) && \
-	!defined(CONFIG_AMLOGIC_MEDIA_GE2D_LEGACY_IOCTLS)
+#ifdef GE2D_LEGACY_CONFIG_IOCTL_BLOCKED
 	switch (cmd) {
 	case GE2D_CONFIG:
 #ifdef CONFIG_COMPAT
@@ -601,7 +607,9 @@ static long ge2d_ioctl(struct file *filp, unsigned int cmd, unsigned long args)
 			   ge2d_meson_dev.src2_alp      << 0;
 		put_user(cap_mask, (int __user *)argp);
 		break;
+#ifndef GE2D_LEGACY_CONFIG_IOCTL_BLOCKED
 	case GE2D_CONFIG:
+#endif
 	case GE2D_SRCCOLORKEY:
 		ret = copy_from_user(&ge2d_config,
 				     argp, sizeof(struct config_para_s));
@@ -639,7 +647,7 @@ static long ge2d_ioctl(struct file *filp, unsigned int cmd, unsigned long args)
 		}
 		break;
 #endif
-#ifdef CONFIG_COMPAT
+#if defined(CONFIG_COMPAT) && !defined(GE2D_LEGACY_CONFIG_IOCTL_BLOCKED)
 	case GE2D_CONFIG32:
 		uf = (struct compat_config_para_s *)argp;
 		r = get_user(ge2d_config.src_dst_type, &uf->src_dst_type);
@@ -673,11 +681,13 @@ static long ge2d_ioctl(struct file *filp, unsigned int cmd, unsigned long args)
 
 		break;
 #endif
+#ifndef GE2D_LEGACY_CONFIG_IOCTL_BLOCKED
 	case GE2D_CONFIG_EX:
 		ret = copy_from_user(ge2d_config_ex, argp,
 				     sizeof(struct config_para_ex_s));
 		break;
-#ifdef CONFIG_COMPAT
+#endif
+#if defined(CONFIG_COMPAT) && !defined(GE2D_LEGACY_CONFIG_IOCTL_BLOCKED)
 	case GE2D_CONFIG_EX32:
 		uf_ex = (struct compat_config_para_ex_s *)argp;
 		r = copy_from_user(&ge2d_config_ex->src_para, &uf_ex->src_para,
@@ -968,18 +978,22 @@ static long ge2d_ioctl(struct file *filp, unsigned int cmd, unsigned long args)
 	}
 
 	switch (cmd) {
+#ifndef GE2D_LEGACY_CONFIG_IOCTL_BLOCKED
 	case GE2D_CONFIG:
 #ifdef CONFIG_COMPAT
 	case GE2D_CONFIG32:
 #endif
 		ret = ge2d_context_config(context, &ge2d_config);
 		break;
+#endif
+#ifndef GE2D_LEGACY_CONFIG_IOCTL_BLOCKED
 	case GE2D_CONFIG_EX:
 #ifdef CONFIG_COMPAT
 	case GE2D_CONFIG_EX32:
 #endif
 		ret = ge2d_context_config_ex(context, ge2d_config_ex);
 		break;
+#endif
 	case GE2D_CONFIG_EX_ION:
 #ifdef CONFIG_COMPAT
 	case GE2D_CONFIG_EX32_ION:

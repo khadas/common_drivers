@@ -4615,14 +4615,31 @@ static void meson_mmc_remove(struct platform_device *pdev)
 #ifdef CONFIG_HIBERNATION
 static int meson_mmc_freeze(struct device *dev)
 {
-	return 0;
+	struct meson_host *host = dev_get_drvdata(dev);
+	int i = 0, ret = 0;
+	u32 *reg_buf = NULL;
+
+	if (!host || !host->mmc)
+		return ret;
+
+	if (host->enable_inline_crypto) {
+		memset(host->blk_test, 0, sizeof(u8) * SD_EMMC_REG_SPACE);
+		reg_buf = (u32 *)host->blk_test;
+		for (i = 0; i < SD_EMMC_REG_SPACE / 4; i++)
+			reg_buf[i] = readl(host->regs + (i * 4));
+		pr_info("[%s]%s: pinmux:0x%x, clktree:0x%x\n", __func__, dev_name(host->dev),
+			readl(host->pin_mux_base), readl(host->clk_tree_base));
+	}
+
+	return ret;
 }
 
 static int meson_mmc_restore(struct device *dev)
 {
 	struct meson_host *host = dev_get_drvdata(dev);
 	u32 reg;
-	int ret = 0;
+	int ret = 0, i = 0;
+	u32 *reg_buf = NULL;
 
 	if (!host || !host->mmc || aml_card_type_sdio(host))
 		return ret;
@@ -4644,6 +4661,22 @@ static int meson_mmc_restore(struct device *dev)
 	       host->regs + SD_EMMC_STATUS);
 	writel(IRQ_CRC_ERR | IRQ_TIMEOUTS | IRQ_END_OF_CHAIN,
 	       host->regs + SD_EMMC_IRQ_EN);
+
+	if (host->enable_inline_crypto) {
+#ifdef CONFIG_ARCH_DMA_ADDR_T_64BIT
+		if (host->flags & AML_MMC_64BIT_DMA)
+			writel(BUS64, host->regs + SD_EMMC_ADDR64);
+#endif
+
+		reg_buf = (u32 *)host->blk_test;
+		if (aml_card_type_mmc(host)) {
+			for (i = SD_EMMC_CQE_REG / 4; i < SD_EMMC_REG_SPACE / 4; i++)
+				writel(reg_buf[i], (host->regs + (i * 4)));
+		}
+
+		pr_info("[%s]%s: pinmux:0x%x, clktree:0x%x\n", __func__, dev_name(host->dev),
+			readl(host->pin_mux_base), readl(host->clk_tree_base));
+	}
 
 	return ret;
 }

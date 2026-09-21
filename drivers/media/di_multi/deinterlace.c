@@ -7181,11 +7181,6 @@ unsigned char dim_pre_de_buf_config(unsigned int channel)
 		ppre->combing_fix_en = di_mpr(combing_fix_en);
 	}
 
-	if (DIM_IS_IC(A9) && flg_480i) {
-		ppre->combing_fix_en = false;
-		get_ops_mtn()->fix_a9_480i_patch();
-	}
-
 	if (ppre->combing_fix_en) {
 		if (flg_1080i)
 			get_ops_mtn()->com_patch_pre_sw_set(1);

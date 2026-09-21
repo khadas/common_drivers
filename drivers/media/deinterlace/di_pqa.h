@@ -140,7 +140,6 @@ struct mtn_op_s {
 	void (*adpative_combing_exit)(void);
 	void (*fix_tl1_1080i_patch_sel)(unsigned int mode);
 	void (*fix_s1a_576i_patch_sel)(void);
-	void (*fix_a9_480i_patch)(void);
 	int (*adaptive_combing_fixing)(
 		struct combing_status_s *cmb_status,
 		unsigned int field_diff, unsigned int frame_diff,

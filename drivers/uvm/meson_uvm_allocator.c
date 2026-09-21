@@ -559,7 +559,8 @@ static int ge2d_uvm_fill_pattern(struct mua_buffer *buffer, struct dma_buf *dmab
 	src_canvas_config[0].endian = 0;
 	src_canvas_config[0].bit_depth = 0;
 
-	src_canvas_config[1].phy_addr = buffer->paddr + src_w_stride * src_h_stride;
+	src_canvas_config[1].phy_addr =	buffer->paddr +
+					(phys_addr_t)src_w_stride * src_h_stride;
 	src_canvas_config[1].width = src_w_stride;
 	src_canvas_config[1].height = src_h_stride;
 	src_canvas_config[1].block_mode = 0;
@@ -577,7 +578,8 @@ static int ge2d_uvm_fill_pattern(struct mua_buffer *buffer, struct dma_buf *dmab
 	dst_canvas_config[1] = src_canvas_config[1];
 	dst_canvas_config[1].width = dst_w_stride;
 	dst_canvas_config[1].height = dst_h_stride;
-	dst_canvas_config[1].phy_addr = buffer->realloc_paddr + dst_w_stride * dst_h_stride;
+	dst_canvas_config[1].phy_addr = buffer->realloc_paddr +
+					(phys_addr_t)dst_w_stride * dst_h_stride;
 
 	ge2d_info.src_canvasAddr = -1;
 	ge2d_info.src_yuv_width = vf->width;
@@ -912,6 +914,12 @@ static int submit_realloc_buffer_pool_task(size_t size, u32 width, u32 height, u
 
 	INIT_WORK(&work_data->work, realloc_buffer_pool_alloc_worker);
 
+	if (!mua_dev->workq) {
+		MUA_PRINTK(MUA_ERROR, "workq is null\n");
+		kfree(work_data);
+		return -EINVAL;
+	}
+
 	if (!queue_work(mua_dev->workq, &work_data->work)) {
 		MUA_PRINTK(MUA_ERROR, "queue_work fail\n");
 		kfree(work_data);
@@ -1048,7 +1056,7 @@ static int mua_process_gpu_realloc(struct dma_buf *dmabuf,
 				return -ENOMEM;
 
 			src_sgt = dma_buf_map_attachment(attachment, DMA_BIDIRECTIONAL);
-			if (!src_sgt) {
+			if (!src_sgt || !src_sgt->sgl) {
 				dma_buf_detach(idmabuf, attachment);
 				return -ENOMEM;
 			}
@@ -1056,6 +1064,11 @@ static int mua_process_gpu_realloc(struct dma_buf *dmabuf,
 			MUA_PRINTK(MUA_INFO, "src_sgt(%px). nents=%u, length=%u\n",
 				src_sgt, src_sgt->nents, src_sgt->sgl->length);
 			page = sg_page(src_sgt->sgl);
+			if (!page) {
+				dma_buf_unmap_attachment(attachment, src_sgt, DMA_BIDIRECTIONAL);
+				dma_buf_detach(idmabuf, attachment);
+				return -ENOMEM;
+			}
 			buffer->realloc_paddr = PFN_PHYS(page_to_pfn(page));
 			buffer->idmabuf[1] = idmabuf;
 			buffer->sg_table = src_sgt;
@@ -1075,7 +1088,7 @@ static int mua_process_gpu_realloc(struct dma_buf *dmabuf,
 				return -ENOMEM;
 
 			src_sgt = dma_buf_map_attachment(attachment, DMA_BIDIRECTIONAL);
-			if (!src_sgt) {
+			if (!src_sgt || !src_sgt->sgl) {
 				dma_buf_detach(idmabuf, attachment);
 				return -ENOMEM;
 			}
@@ -1083,6 +1096,11 @@ static int mua_process_gpu_realloc(struct dma_buf *dmabuf,
 			MUA_PRINTK(MUA_INFO, "src_sgt(%px). nents=%u, length=%u\n",
 				src_sgt, src_sgt->nents, src_sgt->sgl->length);
 			page = sg_page(src_sgt->sgl);
+			if (!page) {
+				dma_buf_unmap_attachment(attachment, src_sgt, DMA_BIDIRECTIONAL);
+				dma_buf_detach(idmabuf, attachment);
+				return -ENOMEM;
+			}
 			buffer->realloc_paddr = PFN_PHYS(page_to_pfn(page));
 			buffer->idmabuf[1] = idmabuf;
 			buffer->sg_table = src_sgt;
@@ -1116,7 +1134,7 @@ static int mua_process_gpu_realloc(struct dma_buf *dmabuf,
 				return -ENOMEM;
 
 			src_sgt = dma_buf_map_attachment(attachment, DMA_BIDIRECTIONAL);
-			if (!src_sgt) {
+			if (!src_sgt || !src_sgt->sgl) {
 				dma_buf_detach(idmabuf, attachment);
 				return -ENOMEM;
 			}
@@ -1124,6 +1142,11 @@ static int mua_process_gpu_realloc(struct dma_buf *dmabuf,
 			MUA_PRINTK(MUA_INFO, "src_sgt(%px). nents=%u, length=%u\n",
 				src_sgt, src_sgt->nents, src_sgt->sgl->length);
 			page = sg_page(src_sgt->sgl);
+			if (!page) {
+				dma_buf_unmap_attachment(attachment, src_sgt, DMA_BIDIRECTIONAL);
+				dma_buf_detach(idmabuf, attachment);
+				return -ENOMEM;
+			}
 			buffer->realloc_paddr = PFN_PHYS(page_to_pfn(page));
 			buffer->idmabuf[1] = idmabuf;
 			buffer->sg_table = src_sgt;
@@ -1141,7 +1164,7 @@ static int mua_process_gpu_realloc(struct dma_buf *dmabuf,
 				return -ENOMEM;
 
 			src_sgt = dma_buf_map_attachment(attachment, DMA_BIDIRECTIONAL);
-			if (!src_sgt) {
+			if (!src_sgt || !src_sgt->sgl) {
 				dma_buf_detach(idmabuf, attachment);
 				return -ENOMEM;
 			}
@@ -1149,6 +1172,11 @@ static int mua_process_gpu_realloc(struct dma_buf *dmabuf,
 			MUA_PRINTK(MUA_INFO, "src_sgt(%px). nents=%u, length=%u\n",
 				src_sgt, src_sgt->nents, src_sgt->sgl->length);
 			page = sg_page(src_sgt->sgl);
+			if (!page) {
+				dma_buf_unmap_attachment(attachment, src_sgt, DMA_BIDIRECTIONAL);
+				dma_buf_detach(idmabuf, attachment);
+				return -ENOMEM;
+			}
 			buffer->realloc_paddr = PFN_PHYS(page_to_pfn(page));
 			buffer->sg_table = src_sgt;
 
@@ -1174,6 +1202,9 @@ static int mua_process_gpu_realloc(struct dma_buf *dmabuf,
 	page_array = tmp;
 	pgprot = pgprot_writecombine(PAGE_KERNEL);
 
+	/* sg can not be NULL
+	 * coverity[leaked_storage:FALSE]
+	 */
 	for_each_sg(src_sgt->sgl, sg, src_sgt->nents, i) {
 		int npages_this_entry =
 			PAGE_ALIGN(sg->length) / PAGE_SIZE;
@@ -1267,12 +1298,17 @@ static int mua_process_delay_alloc(struct dma_buf *dmabuf,
 		return -ENOMEM;
 
 	src_sgt = dma_buf_map_attachment(attachment, DMA_BIDIRECTIONAL);
-	if (!src_sgt) {
+	if (!src_sgt || !src_sgt->sgl) {
 		dma_buf_detach(idmabuf, attachment);
 		return -ENOMEM;
 	}
 
 	page = sg_page(src_sgt->sgl);
+	if (!page) {
+		dma_buf_unmap_attachment(attachment, src_sgt, DMA_BIDIRECTIONAL);
+		dma_buf_detach(idmabuf, attachment);
+		return -ENOMEM;
+	}
 	buffer->realloc_paddr = PFN_PHYS(page_to_pfn(page));
 	buffer->sg_table = src_sgt;
 	buffer->idmabuf[0] = idmabuf;
@@ -1296,6 +1332,9 @@ static int mua_process_delay_alloc(struct dma_buf *dmabuf,
 	page_array = tmp;
 	pgprot = pgprot_writecombine(PAGE_KERNEL);
 
+	/* sg can not be NULL
+	 * coverity[leaked_storage:FALSE]
+	 */
 	for_each_sg(src_sgt->sgl, sg, src_sgt->nents, i) {
 		int npages_this_entry =
 			PAGE_ALIGN(sg->length) / PAGE_SIZE;
@@ -1411,7 +1450,7 @@ static int mua_handle_alloc(struct dma_buf *dmabuf, struct uvm_alloc_data *data,
 		buffer->idmabuf[1] = NULL;
 
 #if IS_ENABLED(CONFIG_AMLOGIC_HEAP_CODEC_MM)
-		if (strcmp(CODECMM_HEAP_NAME, name))
+		if (strcmp(CODECMM_HEAP_NAME, name) && idmabuf->priv)
 			((struct codec_mm_heap_buffer *)(idmabuf->priv))->uvm_dma_buf = dmabuf;
 #endif
 
@@ -1420,7 +1459,7 @@ static int mua_handle_alloc(struct dma_buf *dmabuf, struct uvm_alloc_data *data,
 			goto free_buffer;
 
 		sg = dma_buf_map_attachment(attachment, DMA_BIDIRECTIONAL);
-		if (!sg) {
+		if (!sg || !sg->sgl) {
 			dma_buf_detach(idmabuf, attachment);
 			goto free_buffer;
 		}
@@ -1553,6 +1592,9 @@ put_vframe:
 static int mua_attach(struct dma_buf *dmabuf, int fd, int type, char *buf)
 {
 	int ret = 0;
+
+	if (IS_ERR_OR_NULL(dmabuf) || !dmabuf_is_uvm(dmabuf))
+		return -EINVAL;
 
 	ret = AMLOGIC_ATTACH_uvm_info(dmabuf, fd, type, buf);
 	if (ret) {

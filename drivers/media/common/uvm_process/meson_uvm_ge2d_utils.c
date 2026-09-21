@@ -283,6 +283,11 @@ int uvm_ge2d_copy_data(struct uvm_ge2d *ge2d, struct uvm_ge2d_info *ge2d_info)
 	if (!ge2d)
 		return -1;
 
+	if (!ge2d->ge2d_context) {
+		pr_err("%s: invalid ge2d_context\n", __func__);
+		return -1;
+	}
+
 	if (uvm_ge2d_debug)
 		pr_info("%s: start %d\n", __func__, __LINE__);
 
@@ -395,15 +400,18 @@ int uvm_ge2d_copy_data(struct uvm_ge2d *ge2d, struct uvm_ge2d_info *ge2d_info)
 		ge2d->cache.res[3].cid |
 		ge2d->cache.res[4].cid << 8;
 	canvas_read(ge2d->cache.res[3].cid, &cd);
-	ge2d_config.dst_planes[0].addr = cd.addr;
-	ge2d_config.dst_planes[0].w	= cd.width;
-
 	/*
 	 * Variable cd is initialised in canvas_read.
 	 */
-	/* coverity[uninit_use] */
+	/* coverity[uninit_use:FALSE] */
+	ge2d_config.dst_planes[0].addr = cd.addr;
+	ge2d_config.dst_planes[0].w	= cd.width;
 	ge2d_config.dst_planes[0].h	= cd.height;
 	canvas_read(ge2d->cache.res[4].cid, &cd);
+	/*
+	 * Variable cd is initialised in canvas_read.
+	 */
+	/* coverity[uninit_use:FALSE] */
 	ge2d_config.dst_planes[1].addr	= cd.addr;
 	ge2d_config.dst_planes[1].w	= cd.width;
 	ge2d_config.dst_planes[1].h	= cd.height;

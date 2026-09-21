@@ -19,6 +19,11 @@ int attach_uvm_info(struct dma_buf *dmabuf, int fd, int type, char *buf)
 	struct uvm_hook_mod_info info;
 	int ret = 0;
 
+	if (IS_ERR_OR_NULL(dmabuf) || !dmabuf_is_uvm(dmabuf)) {
+		pr_err("dmabuf is not uvm. %s %d\n", __func__, __LINE__);
+		return -EINVAL;
+	}
+
 	memset(&info, 0, sizeof(struct uvm_hook_mod_info));
 	info.type = PROCESS_INVALID;
 	info.arg = NULL;
@@ -50,12 +55,7 @@ int attach_uvm_info(struct dma_buf *dmabuf, int fd, int type, char *buf)
 		return -EINVAL;
 	}
 
-	if (IS_ERR_OR_NULL(dmabuf) || !dmabuf_is_uvm(dmabuf)) {
-		pr_err("dmabuf is not uvm. %s %d\n", __func__, __LINE__);
-		return -EINVAL;
-	}
-
-	if (info.type >= VF_SRC_DECODER && info.type < PROCESS_INVALID)
+	if (info.type < PROCESS_INVALID)
 		ret = uvm_attach_hook_mod(dmabuf, &info);
 
 	return ret;

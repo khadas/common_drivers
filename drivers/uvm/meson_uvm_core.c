@@ -234,10 +234,17 @@ static void uvm_handle_destroy(struct kref *kref)
 static unsigned int get_sgt_size(struct sg_table *sgt)
 {
 	struct scatterlist *s = NULL;
-	dma_addr_t expected = sg_dma_address(sgt->sgl);
+	dma_addr_t expected;
 	unsigned int i;
 	unsigned long size = 0;
 
+	if (!sgt || !sgt->sgl)
+		return 0;
+
+	expected = sg_dma_address(sgt->sgl);
+	/* sg can not be NULL
+	 * coverity[leaked_storage:FALSE]
+	 */
 	for_each_sgtable_dma_sg(sgt, s, i) {
 		if (sg_dma_address(s) != expected)
 			break;
@@ -255,8 +262,11 @@ static int validate_sgt(struct sg_table *sgt)
 	if (!sgt || !sgt->sgl || sgt->nents <= 0)
 		return -EINVAL;
 
+	/* sg can not be NULL
+	 * coverity[leaked_storage:FALSE]
+	 */
 	for_each_sg(sgt->sgl, sg, sgt->nents, i) {
-		if (!sg_page(sg))
+		if (!sg || !sg_page(sg))
 			return -EINVAL;
 		if (sg->length <= 0)
 			return -EINVAL;
@@ -363,7 +373,7 @@ static struct sg_table
 		sgt = ua->sgt[1];
 	}
 
-	if (!sgt)
+	if (!sgt || !sgt->sgl)
 		goto err_out;
 
 	map_size = handle->size;
@@ -482,10 +492,14 @@ err_out:
 static void meson_uvm_release(struct dma_buf *dmabuf)
 {
 	struct uvm_hook_mod *uhmod, *uhtmp;
-	struct uvm_handle *handle = dmabuf->priv;
-	struct uvm_alloc *ua = handle->ua;
+	struct uvm_handle *handle;
+	struct uvm_alloc *ua;
 
-	if (ua->free)
+	handle = dmabuf->priv;
+	if (!handle)
+		return;
+	ua = handle->ua;
+	if (ua && ua->free)
 		ua->free(ua->obj);
 
 	list_for_each_entry_safe(uhmod, uhtmp, &handle->mod_attached, list) {
@@ -621,7 +635,7 @@ static int meson_uvm_vmap(struct dma_buf *dmabuf, struct iosys_map *map)
 		sgt = ua->sgt[0];
 	else
 		sgt = ua->sgt[1];
-	if (!sgt)
+	if (!sgt || !sgt->sgl)
 		goto err_out;
 
 	num_pages = PAGE_ALIGN(handle->size) / PAGE_SIZE;
@@ -644,6 +658,9 @@ static int meson_uvm_vmap(struct dma_buf *dmabuf, struct iosys_map *map)
 
 	page_array = tmp;
 	pgprot = pgprot_writecombine(PAGE_KERNEL);
+	/* sg can not be NULL
+	 * coverity[leaked_storage:FALSE]
+	 */
 	for_each_sg(sgt->sgl, sg, sgt->nents, i) {
 		int npages_this_entry = PAGE_ALIGN(sg->length) / PAGE_SIZE;
 		struct page *page = sg_page(sg);
@@ -711,7 +728,7 @@ static int meson_uvm_mmap(struct dma_buf *dmabuf, struct vm_area_struct *vma)
 		table = ua->sgt[0];
 	else
 		table = ua->sgt[1];
-	if (!table)
+	if (!table || !table->sgl)
 		goto err_out;
 
 	if ((vma->vm_flags & VM_WRITE) && (handle->flags & BIT(UVM_READONLY_ALLOC)))
@@ -733,7 +750,9 @@ static int meson_uvm_mmap(struct dma_buf *dmabuf, struct vm_area_struct *vma)
 		table->sgl->dma_length = handle->size;
 #endif
 	}
-
+	/* sg can not be NULL
+	 * coverity[leaked_storage:FALSE]
+	 */
 	for_each_sg(table->sgl, sg, table->nents, i) {
 		struct page *page = sg_page(sg);
 		unsigned long remainder = vma->vm_end - addr;
@@ -870,6 +889,8 @@ bool dmabuf_uvm_realloc(struct dma_buf *dmabuf)
 		return false;
 
 	handle = dmabuf->priv;
+	if (!handle || !handle->ua)
+		return false;
 
 	if ((handle->ua->flags & BIT(UVM_SKIP_REALLOC)) ||
 		(handle->ua->flags & BIT(UVM_SECURE_ALLOC)) ||
@@ -888,6 +909,8 @@ bool dmabuf_uvm_updated(struct dma_buf *dmabuf)
 		return false;
 
 	handle = dmabuf->priv;
+	if (!handle || !handle->ua)
+		return false;
 
 	if (handle->ua->flags & BIT(UVM_BUFFER_UPDATE))
 		return true;
@@ -904,6 +927,8 @@ struct uvm_buf_obj *dmabuf_get_uvm_buf_obj(struct dma_buf *dmabuf)
 		return ERR_PTR(-EINVAL);
 
 	handle = dmabuf->priv;
+	if (!handle || !handle->ua)
+		return ERR_PTR(-EINVAL);
 
 	return handle->ua->obj;
 }
@@ -948,7 +973,11 @@ int dmabuf_bind_uvm_alloc(struct dma_buf *dmabuf, struct uvm_alloc_info *info)
 		return -EINVAL;
 
 	handle = dmabuf->priv;
+	if (!handle)
+		return -EINVAL;
 	ua = handle->ua;
+	if (!ua)
+		return -EINVAL;
 
 	ua->size = info->size;
 	ua->flags = info->flags;
@@ -982,7 +1011,11 @@ int dmabuf_bind_uvm_delay_alloc(struct dma_buf *dmabuf,
 		return -EINVAL;
 
 	handle = dmabuf->priv;
+	if (!handle)
+		return -EINVAL;
 	ua = handle->ua;
+	if (!ua)
+		return -EINVAL;
 
 	if (info->sgt) {
 		if (ua->sgt[1]) {
@@ -1040,7 +1073,7 @@ static int do_fbc_decoder(struct dma_buf *dmabuf,
 			return -ENOMEM;
 
 		src_sgt = dma_buf_map_attachment(attachment, DMA_BIDIRECTIONAL);
-		if (!src_sgt)
+		if (!src_sgt || !src_sgt->sgl)
 			goto detach_dma_buf;
 
 		ret = dma_buf_begin_cpu_access(idmabuf, DMA_BIDIRECTIONAL);
@@ -1050,6 +1083,8 @@ static int do_fbc_decoder(struct dma_buf *dmabuf,
 		UVM_PRINTK(UVM_INFO, "src_sgt(%px). nents=%u, length=%u\n",
 			src_sgt, src_sgt->nents, src_sgt->sgl->length);
 		page = sg_page(src_sgt->sgl);
+		if (!page)
+			goto unmap_attachment;
 		buffer->realloc_paddr = PFN_PHYS(page_to_pfn(page));
 		buffer->idmabuf[1] = idmabuf;
 		buffer->sg_table = src_sgt;
@@ -1064,7 +1099,7 @@ static int do_fbc_decoder(struct dma_buf *dmabuf,
 			return -ENOMEM;
 
 		src_sgt = dma_buf_map_attachment(attachment, DMA_BIDIRECTIONAL);
-		if (!src_sgt)
+		if (!src_sgt || !src_sgt->sgl)
 			goto detach_dma_buf;
 
 		ret = dma_buf_begin_cpu_access(idmabuf, DMA_BIDIRECTIONAL);
@@ -1074,6 +1109,8 @@ static int do_fbc_decoder(struct dma_buf *dmabuf,
 		UVM_PRINTK(UVM_INFO, "else src_sgt(%px). nents=%u, length=%u\n",
 			src_sgt, src_sgt->nents, src_sgt->sgl->length);
 		page = sg_page(src_sgt->sgl);
+		if (!page)
+			goto unmap_attachment;
 		buffer->realloc_paddr = PFN_PHYS(page_to_pfn(page));
 		buffer->sg_table = src_sgt;
 
@@ -1097,7 +1134,9 @@ static int do_fbc_decoder(struct dma_buf *dmabuf,
 	}
 	page_array = tmp;
 	pgprot = pgprot_writecombine(PAGE_KERNEL);
-
+	/* sg can not be NULL
+	 * coverity[leaked_storage:FALSE]
+	 */
 	for_each_sg(src_sgt->sgl, sg, src_sgt->nents, i) {
 		int npages_this_entry =
 			PAGE_ALIGN(sg->length) / PAGE_SIZE;
@@ -1146,7 +1185,12 @@ int dmabuf_set_vframe(struct dma_buf *dmabuf, struct vframe_s *vf,
 		return -EINVAL;
 
 	handle = dmabuf->priv;
+	if (!handle)
+		return -EINVAL;
 	ua = handle->ua;
+	if (!ua)
+		return -EINVAL;
+
 	memcpy(&handle->vf, vf, sizeof(struct vframe_s));
 	handle->vfp = vf;
 	handle->mod_attached_mask |= (1 << type);
@@ -1172,9 +1216,12 @@ struct vframe_s *dmabuf_get_vframe(struct dma_buf *dmabuf)
 	struct uvm_handle *handle;
 
 	if (IS_ERR_OR_NULL(dmabuf) || !dmabuf_is_uvm(dmabuf))
-		return NULL;
+		return ERR_PTR(-EINVAL);
 
 	handle = dmabuf->priv;
+	if (!handle)
+		return ERR_PTR(-EINVAL);
+
 	kref_get(&handle->ref);
 	return handle->vfp ? &handle->vf : NULL;
 }
@@ -1188,6 +1235,9 @@ int dmabuf_put_vframe(struct dma_buf *dmabuf)
 		return -EINVAL;
 
 	handle = dmabuf->priv;
+	if (!handle)
+		return -EINVAL;
+
 	return kref_put(&handle->ref, uvm_handle_destroy);
 }
 EXPORT_SYMBOL(dmabuf_put_vframe);
@@ -1198,9 +1248,12 @@ bool is_valid_mod_type(struct dma_buf *dmabuf,
 	struct uvm_handle *handle;
 
 	if (IS_ERR_OR_NULL(dmabuf) || !dmabuf_is_uvm(dmabuf))
-		return 0;
+		return false;
 
 	handle = dmabuf->priv;
+	if (!handle)
+		return false;
+
 	return (handle->mod_attached_mask & (1 << type)) ? 1 : 0;
 }
 EXPORT_SYMBOL(is_valid_mod_type);
@@ -1215,6 +1268,9 @@ int uvm_attach_hook_mod(struct dma_buf *dmabuf,
 		return -EINVAL;
 
 	handle = dmabuf->priv;
+	if (!handle)
+		return -EINVAL;
+
 	uhmod = kzalloc(sizeof(*uhmod), GFP_KERNEL);
 	if (!uhmod)
 		return -ENOMEM;
@@ -1260,6 +1316,9 @@ int meson_uvm_get_usage(struct dma_buf *dmabuf, size_t *usage)
 		return -EINVAL;
 
 	handle = dmabuf->priv;
+	if (!handle)
+		return -EINVAL;
+
 	mutex_lock(&handle->lock);
 	*usage = handle->usage;
 	mutex_unlock(&handle->lock);
@@ -1279,6 +1338,9 @@ int meson_uvm_getinfo(struct dma_buf *dmabuf,
 		return -EINVAL;
 
 	handle = dmabuf->priv;
+	if (!handle)
+		return -EINVAL;
+
 	mutex_lock(&handle->lock);
 	uhmod = uvm_find_hook_mod(handle, mode_type);
 	mutex_unlock(&handle->lock);
@@ -1318,6 +1380,9 @@ int meson_uvm_set_usage(struct dma_buf *dmabuf, size_t usage)
 		return -EINVAL;
 
 	handle = dmabuf->priv;
+	if (!handle)
+		return -EINVAL;
+
 	mutex_lock(&handle->lock);
 	handle->usage = usage;
 	mutex_unlock(&handle->lock);
@@ -1337,6 +1402,9 @@ int meson_uvm_setinfo(struct dma_buf *dmabuf,
 		return -EINVAL;
 
 	handle = dmabuf->priv;
+	if (!handle)
+		return -EINVAL;
+
 	meson_uvm_core_setinfo(handle, buf);
 	if (mode_type == PROCESS_HWC)
 		return 0;
@@ -1394,6 +1462,9 @@ struct uvm_hook_mod *uvm_get_hook_mod(struct dma_buf *dmabuf,
 		return ERR_PTR(-EINVAL);
 
 	handle = dmabuf->priv;
+	if (!handle)
+		return ERR_PTR(-EINVAL);
+
 	mutex_lock(&handle->lock);
 	uhmod = uvm_find_hook_mod(handle, type);
 	if (uhmod) {
@@ -1414,7 +1485,7 @@ static void uvm_hook_mod_release(struct kref *kref)
 	struct uvm_hook_mod *uhmod;
 
 	uhmod = container_of(kref, struct uvm_hook_mod, ref);
-	if (!uhmod)
+	if (!uhmod || !uhmod->free)
 		return;
 	UVM_PRINTK(UVM_DBG, "release hook_mod: entry=%px, uhmod:%px uhmod->free:%px\n",
 		&uhmod->list, uhmod, uhmod->free);
@@ -1434,6 +1505,9 @@ int uvm_put_hook_mod(struct dma_buf *dmabuf, int type)
 		return -EINVAL;
 
 	handle = dmabuf->priv;
+	if (!handle)
+		return -EINVAL;
+
 	mutex_lock(&handle->lock);
 	UVM_PRINTK(UVM_DBG, "put hook_mod: type=%d. %s called. dmabuf:%px handle->flags:%lu\n",
 		type, current->comm, dmabuf, handle->flags);
@@ -1470,6 +1544,9 @@ int dmabuf_get_uvm_buf_real_size(struct dma_buf *dmabuf)
 		return -EINVAL;
 
 	handle = dmabuf->priv;
+	if (!handle)
+		return -EINVAL;
+
 	return handle->size;
 }
 EXPORT_SYMBOL(dmabuf_get_uvm_buf_real_size);

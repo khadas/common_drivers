@@ -513,11 +513,11 @@ static int amlogic_new_usb3_v3_probe(struct platform_device *pdev)
 	void __iomem *phy3_base;
 	void __iomem *phy31_base;
 	void __iomem	*reset_base = NULL;
-	unsigned int phy3_mem;
+	unsigned int phy3_mem = 0;
 	unsigned int phy3_mem_size = 0;
-	unsigned int phy31_mem;
+	unsigned int phy31_mem = 0;
 	unsigned int phy31_mem_size = 0;
-	unsigned int reset_mem;
+	unsigned int reset_mem = 0;
 	unsigned int reset_mem_size = 0;
 
 	const void *prop;

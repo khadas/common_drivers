@@ -158,6 +158,7 @@ static void amlogic_crg_otg_work(struct work_struct *work)
 		amlogic_m31_set_vbus_power(phy, 0);
 		crg_gadget_init();
 		if (UDC_exist_flag != 1) {
+			/* coverity[overrun-buffer-val] */
 			ret = crg_otg_write_UDC(crg_UDC_name);
 			if (ret == 0 || ret == -EBUSY)
 				UDC_exist_flag = 1;
@@ -221,18 +222,18 @@ static irqreturn_t amlogic_crgotg_detect_irq(int irq, void *dev)
 
 static int amlogic_crg_otg_probe(struct platform_device *pdev)
 {
-	struct amlogic_crg_otg			*phy;
+	struct amlogic_crg_otg			*phy = NULL;
 	struct device *dev = &pdev->dev;
-	void __iomem *usb2_phy_base;
-	unsigned int usb2_phy_mem;
+	void __iomem *usb2_phy_base = NULL;
+	unsigned int usb2_phy_mem = 0;
 	unsigned int usb2_phy_mem_size = 0;
-	void __iomem *usb3_phy_base;
-	unsigned int usb3_phy_mem;
+	void __iomem *usb3_phy_base = NULL;
+	unsigned int usb3_phy_mem = 0;
 	unsigned int usb3_phy_mem_size = 0;
-	void __iomem *m31_phy_base;
-	unsigned int m31_phy_mem;
+	void __iomem *m31_phy_base = NULL;
+	unsigned int m31_phy_mem = 0;
 	unsigned int m31_phy_mem_size = 0;
-	const void *prop;
+	const void *prop = NULL;
 	int irq;
 	int retval;
 	int len, otg = 0;

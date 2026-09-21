@@ -1943,7 +1943,8 @@ void aml_xhci_urb_free_priv(struct aml_urb_priv *urb_priv)
 	struct usb_hcd  *hcd;
 	struct aml_xhci_hcd *xhci;
 
-	if (urb_priv && urb_priv->urb && urb_priv->need_div) {
+	if (urb_priv && urb_priv->urb && urb_priv->need_div &&
+		urb_priv->urb->dev && urb_priv->urb->dev->bus) {
 		hcd = bus_to_hcd(urb_priv->urb->dev->bus);
 		xhci = hcd_to_xhci(hcd);
 		if (xhci->meson_quirks & XHCI_CRG_HOST_010) {

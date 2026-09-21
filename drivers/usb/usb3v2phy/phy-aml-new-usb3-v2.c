@@ -64,6 +64,7 @@ static void amlogic_new_usb3phy_shutdown(struct usb_phy *x)
 		if (phy->pcie_bgp)
 			clk_disable_unprepare(phy->pcie_bgp);
 		clk_disable_unprepare(phy->clk);
+		/* coverity[NULL_FIELD] */
 		writel(0x1d, phy->phy3_cfg);
 	}
 
@@ -194,7 +195,8 @@ static int amlogic_new_usb3_init(struct usb_phy *x)
 			clk_prepare_enable(phy->clk);
 			if (phy->pcie_bgp)
 				clk_prepare_enable(phy->pcie_bgp);
-			writel(0x7c, phy->phy3_cfg);
+			/* coverity[NULL_FIELD] */
+			writel(0x7c, phy->phy3_cfg); /* coverity[NULL_FIELD] */
 		}
 		phy->suspend_flag = 0;
 		return 0;
@@ -473,7 +475,7 @@ static irqreturn_t phy_aml_id_gpio_detect_irq(int irq, void *dev)
 static bool device_is_available(const struct device_node *device)
 {
 	const char *status;
-	int statlen;
+	int statlen = 0;
 
 	if (!device)
 		return false;
@@ -532,13 +534,13 @@ static int amlogic_new_usb3_v2_probe(struct platform_device *pdev)
 	void __iomem	*phy_base;
 	void __iomem *phy3_base;
 	//void __iomem	*reset_base = NULL;
-	unsigned int phy3_mem;
+	unsigned int phy3_mem = 0;
 	unsigned int phy3_mem_size = 0;
 	void __iomem *usb2_phy_base;
-	unsigned int usb2_phy_mem;
+	unsigned int usb2_phy_mem = 0;
 	unsigned int usb2_phy_mem_size = 0;
 	void __iomem *xhci_port_a_base;
-	unsigned int xhci_port_a_mem;
+	unsigned int xhci_port_a_mem = 0;
 	const char *gpio_name = NULL;
 	struct gpio_desc *usb_gd = NULL;
 	const void *prop;

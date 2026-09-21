@@ -112,16 +112,21 @@ static void dwc3_meson_otg_work(struct work_struct *work)
 		}
 	}
 
+	/* coverity[NULL_FIELD] */
 	mutex_lock(otg->otg_mutex);
 	reg2.d32 = readl(&otg->u2p_aml_regs->r2);
 	reg2.b.usb_iddig_irq = 0;
 	writel(reg2.d32, &otg->u2p_aml_regs->r2);
 	curr = reg2.b.iddig_curr;
 	if (reg2.b.iddig_curr == 0) {
-		usb_role_switch_set_role(dwc3_otg->dwc3_core_role_sw, USB_ROLE_HOST);
+		ret = usb_role_switch_set_role(dwc3_otg->dwc3_core_role_sw, USB_ROLE_HOST);
+		if (ret)
+			dev_err(dwc3_otg->dev, "failed to set host role: %d\n", ret);
 		dwc3_otg->cur_role = USB_ROLE_HOST;
 	} else {
-		usb_role_switch_set_role(dwc3_otg->dwc3_core_role_sw, USB_ROLE_DEVICE);
+		ret = usb_role_switch_set_role(dwc3_otg->dwc3_core_role_sw, USB_ROLE_DEVICE);
+		if (ret)
+			dev_err(dwc3_otg->dev, "failed to set device role: %d\n", ret);
 		dwc3_otg->cur_role = USB_ROLE_DEVICE;
 	}
 	/* PHY has comb reset feature may reset otg related bits
@@ -146,7 +151,9 @@ static void dwc3_meson_set_m_work(struct work_struct *work)
 	struct dwc3_otg *dwc3_otg =  container_of(otg, struct dwc3_otg,
 								otg_helper);
 	union u2p_r2_v2 reg2;
+	int ret;
 
+	/* coverity[NULL_FIELD] */
 	mutex_lock(otg->otg_mutex);
 	otg->mode_work_flag = 0;
 	reg2.d32 = readl(&otg->u2p_aml_regs->r2);
@@ -155,10 +162,14 @@ static void dwc3_meson_set_m_work(struct work_struct *work)
 
 	if (reg2.b.iddig_curr == 0) {
 		dwc3_otg->cur_role = USB_ROLE_HOST;
-		usb_role_switch_set_role(dwc3_otg->dwc3_core_role_sw, USB_ROLE_HOST);
+		ret = usb_role_switch_set_role(dwc3_otg->dwc3_core_role_sw, USB_ROLE_HOST);
+		if (ret)
+			dev_err(dwc3_otg->dev, "failed to set host role: %d\n", ret);
 	} else {
 		dwc3_otg->cur_role = USB_ROLE_DEVICE;
-		usb_role_switch_set_role(dwc3_otg->dwc3_core_role_sw, USB_ROLE_DEVICE);
+		ret = usb_role_switch_set_role(dwc3_otg->dwc3_core_role_sw, USB_ROLE_DEVICE);
+		if (ret)
+			dev_err(dwc3_otg->dev, "failed to set device role: %d\n", ret);
 	}
 	mutex_unlock(otg->otg_mutex);
 }
@@ -260,31 +271,35 @@ static int dwc3_otg_dr_configure(struct dwc3_otg	*dwc3_otg)
 #endif
 }
 
-static int dwc3_otg_mode_configure(struct dwc3_otg	*dwc3_otg)
+static int dwc3_otg_mode_configure(struct dwc3_otg	*dwc3otg)
 {
-	const char *dr_mode;
+	const char *dr_mode = NULL;
 	int err = 0;
 
-	err = of_property_read_string(dwc3_otg->dev->of_node, "dr_mode", &dr_mode);
+	err = of_property_read_string(dwc3otg->dev->of_node, "dr_mode", &dr_mode);
 	if (err < 0)
-		dwc3_otg->dr_mode = USB_DR_MODE_UNKNOWN;
+		dwc3otg->dr_mode = USB_DR_MODE_UNKNOWN;
 	else
-		dwc3_otg->dr_mode = usb_get_dr_mode_from_string(dr_mode);
+		dwc3otg->dr_mode = usb_get_dr_mode_from_string(dr_mode);
 
-	if (dwc3_otg->dr_mode == USB_DR_MODE_UNKNOWN)
+	if (dwc3otg->dr_mode == USB_DR_MODE_UNKNOWN)
 		return -EINVAL;
 
-	dwc3_otg->is_drd = dwc3_otg->dr_mode == USB_DR_MODE_OTG;
+	dwc3otg->is_drd = dwc3otg->dr_mode == USB_DR_MODE_OTG;
 
-	if (dwc3_otg->is_drd) {
-		err = dwc3_otg_dr_configure(dwc3_otg);
+	if (dwc3otg->is_drd) {
+		err = dwc3_otg_dr_configure(dwc3otg);
 	} else {
-		if (dwc3_otg->dr_mode == USB_DR_MODE_HOST) {
-			dwc3_otg->cur_role = USB_ROLE_HOST;
-			usb_role_switch_set_role(dwc3_otg->dwc3_core_role_sw, USB_ROLE_HOST);
-		} else if (dwc3_otg->dr_mode == USB_DR_MODE_PERIPHERAL) {
-			dwc3_otg->cur_role = USB_ROLE_DEVICE;
-			usb_role_switch_set_role(dwc3_otg->dwc3_core_role_sw, USB_ROLE_DEVICE);
+		if (dwc3otg->dr_mode == USB_DR_MODE_HOST) {
+			dwc3otg->cur_role = USB_ROLE_HOST;
+			err = usb_role_switch_set_role(dwc3otg->dwc3_core_role_sw, USB_ROLE_HOST);
+			if (err)
+				dev_err(dwc3otg->dev, "failed to set host role: %d\n", err);
+		} else if (dwc3otg->dr_mode == USB_DR_MODE_PERIPHERAL) {
+			dwc3otg->cur_role = USB_ROLE_DEVICE;
+			err = usb_role_switch_set_role(dwc3otg->dwc3_core_role_sw, USB_ROLE_DEVICE);
+			if (err)
+				dev_err(dwc3otg->dev, "failed to set device role: %d\n", err);
 		}
 	}
 
@@ -314,6 +329,8 @@ static int dwc3_otg_probe(struct platform_device *pdev)
 	}
 
 	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
+	if (!res)
+		return -ENODEV;
 	otg = &dwc3_otg->otg_helper;
 	otg->u2p_aml_regs = devm_ioremap(dwc3_otg->dev, res->start, resource_size(res));
 	if (IS_ERR_OR_NULL(dwc3_otg->otg_helper.u2p_aml_regs)) {

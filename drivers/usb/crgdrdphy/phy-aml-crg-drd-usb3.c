@@ -297,7 +297,7 @@ static int amlogic_crg_drd_usb3_init(struct usb_phy *x)
 static bool device_is_available(const struct device_node *device)
 {
 	const char *status;
-	int statlen;
+	int statlen = 0;
 
 	if (!device)
 		return false;
@@ -323,11 +323,11 @@ static int amlogic_crg_drd_usb3_probe(struct platform_device *pdev)
 	void __iomem *phy31_base;
 	void __iomem *phy_pcie_base;
 	void __iomem	*reset_base = NULL;
-	unsigned int phy31_mem;
+	unsigned int phy31_mem = 0;
 	unsigned int phy31_mem_size = 0;
-	unsigned int phy_pcie_mem;
+	unsigned int phy_pcie_mem = 0;
 	unsigned int phy_pcie_mem_size = 0;
-	unsigned int reset_mem;
+	unsigned int reset_mem = 0;
 	unsigned int reset_mem_size = 0;
 	const void *prop;
 	int portnum = 0;
@@ -357,6 +357,8 @@ static int amlogic_crg_drd_usb3_probe(struct platform_device *pdev)
 		phy_id = 0;
 
 	phy_mem = platform_get_resource(pdev, IORESOURCE_MEM, 0);
+	if (!phy_mem)
+		return -ENOMEM;
 	phy_base = ioremap(phy_mem->start, resource_size(phy_mem));
 	if (IS_ERR(phy_base))
 		return PTR_ERR(phy_base);
@@ -525,6 +527,7 @@ static int amlogic_crg_drd_usb3_probe(struct platform_device *pdev)
 		if (IS_ERR(phy->hcsl_clk)) {
 			dev_dbg(dev, "Failed to get usb3 hcsl clock\n");
 			ret = PTR_ERR(phy->hcsl_clk);
+			return ret;
 		} else {
 			ret = clk_prepare_enable(phy->hcsl_clk);
 			if (ret) {

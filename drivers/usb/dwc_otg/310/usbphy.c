@@ -237,8 +237,9 @@ void dwc_otg_phy_tuning(dwc_otg_core_if_t *core_if, int tune)
 		opts.cfg_tune = 1;
 		opts.tune = 1;
 		/* phy_configure might sleep. */
-		core_if->phy_port->ops->configure(core_if->phy_port,
-				(union phy_configure_opts *)(void *)&opts);
+		if (core_if->phy_port->ops && core_if->phy_port->ops->configure)
+			core_if->phy_port->ops->configure(core_if->phy_port,
+					(union phy_configure_opts *)(void *)&opts);
 	} else {
 		set_usb_phy_device_tuning(1, tune);
 	}
@@ -246,6 +247,8 @@ void dwc_otg_phy_tuning(dwc_otg_core_if_t *core_if, int tune)
 
 void dwc_otg_phy_register_notifier(dwc_otg_device_t *otg_dev)
 {
+	if (!otg_dev->core_if)
+		return;
 	otg_dev->nb.notifier_call = dwc_usb_change;
 	if (otg_dev->core_if->phy_port) {
 #ifdef CONFIG_MESON_USBPHY
@@ -263,6 +266,8 @@ void dwc_otg_phy_register_notifier(dwc_otg_device_t *otg_dev)
 
 void dwc_otg_phy_unregister_notifier(dwc_otg_device_t *otg_dev)
 {
+	if (!otg_dev->core_if)
+		return;
 	if (otg_dev->core_if->phy_port) {
 #ifdef CONFIG_MESON_USBPHY
 		meson_uphy_rtmux_otg_unregister_notifier(&otg_dev->nb);

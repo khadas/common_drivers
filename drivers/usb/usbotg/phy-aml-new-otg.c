@@ -242,7 +242,7 @@ static int amlogic_new_otg_probe(struct platform_device *pdev)
 	struct amlogic_otg			*phy;
 	struct device *dev = &pdev->dev;
 	void __iomem *usb2_phy_base;
-	unsigned int usb2_phy_mem;
+	unsigned int usb2_phy_mem = 0;
 	unsigned int usb2_phy_mem_size = 0;
 	const char *gpio_name = NULL;
 	struct gpio_desc *usb_gd = NULL;

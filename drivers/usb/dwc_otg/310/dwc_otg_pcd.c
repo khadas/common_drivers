@@ -1177,13 +1177,15 @@ static void sof_timeout(void *ptr)
 				dwc_otg_phy_tuning(core_if, 1);
 				sofstop_flag = 0;
 			} else {
-				DWC_TIMER_SCHEDULE(timer, 100);
+				if (timer)
+					DWC_TIMER_SCHEDULE(timer, 100);
 			}
 
 		} else {
 			sof_cnt_pre = dsts.b.soffn;
 			sofstop_flag = 0;
-			DWC_TIMER_SCHEDULE(timer, 1000);
+			if (timer)
+				DWC_TIMER_SCHEDULE(timer, 1000);
 		}
 	}
 #endif

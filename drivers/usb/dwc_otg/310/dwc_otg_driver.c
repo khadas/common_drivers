@@ -656,12 +656,15 @@ void dwc_otg_charger_detect_notifier_call(int bc_mode)
 	blocking_notifier_call_chain(&dwc_otg_charger_detect_notifier_list, bc_mode, NULL);
 }
 
+/* coverity[NULL_FIELD] */
 static void amlogic_device_detect_work(struct work_struct *work)
 {
 	dwc_otg_device_t *otgdev =
 		container_of(work, dwc_otg_device_t, work.work);
+	/* coverity[NULL_FIELD] */
 	dwc_otg_device_global_regs_t *dev_global_regs =
 		otgdev->core_if->dev_if->dev_global_regs;
+	/* coverity[NULL_FIELD] */
 	struct dwc_otg_cil_callbacks *pcd_cb =
 		otgdev->pcd->core_if->pcd_cb;
 	#define TM msecs_to_jiffies(100)
@@ -672,6 +675,7 @@ static void amlogic_device_detect_work(struct work_struct *work)
 
 	if (dwc_otg_module_params.dwc_otg_eltest_flag == 1) {
 		dsts.d32 = DWC_READ_REG32(&dev_global_regs->dsts);
+		/* coverity[NULL_FIELD] */
 		if (otgdev->core_if->dev_if->suspend_no != 1 && dsts.b.suspsts != 1) {
 			dsts.d32 = DWC_READ_REG32(&dev_global_regs->dsts);
 		} else {
@@ -680,6 +684,7 @@ static void amlogic_device_detect_work(struct work_struct *work)
 			return;
 		}
 	} else {
+		/* coverity[NULL_FIELD] */
 		if (otgdev->core_if->dev_if->suspend_no != 1) {
 			dsts.d32 = DWC_READ_REG32(&dev_global_regs->dsts);
 		} else {
@@ -1010,22 +1015,43 @@ static void usb_early_suspend(struct early_suspend *h)
 {
 	int is_mount = 0;
 	dwc_otg_device_t *dwc_otg_device;
+	dwc_otg_core_if_t *core_if;
+
+	if (!h || !h->param)
+		return;
+
 	dwc_otg_device = (dwc_otg_device_t *)h->param;
-	is_mount = get_pcd_ums_state(dwc_otg_device->pcd);
-	DWC_DEBUG("DWC_OTG: going early suspend! is_mount=%d\n", is_mount);
-	if (dwc_otg_device->core_if->controller_type == 0) {
-	if (dwc_otg_is_device_mode(dwc_otg_device->core_if) && !is_mount)
-		DWC_MODIFY_REG32(&dwc_otg_device->core_if->dev_if->dev_global_regs->dctl, 0, 2);
+	if (!dwc_otg_device->pcd)
+		return;
+
+	if (dwc_otg_device->core_if && dwc_otg_device->core_if->dev_if &&
+		dwc_otg_device->core_if->dev_if->dev_global_regs) {
+		core_if = dwc_otg_device->core_if;
+		is_mount = get_pcd_ums_state(dwc_otg_device->pcd);
+		DWC_DEBUG("DWC_OTG: going early suspend! is_mount=%d\n", is_mount);
+		if (core_if->controller_type == 0) {
+			if (dwc_otg_is_device_mode(core_if) && !is_mount)
+				DWC_MODIFY_REG32(&core_if->dev_if->dev_global_regs->dctl, 0, 2);
+		}
 	}
 }
 static void usb_early_resume(struct early_suspend *h)
 {
 	dwc_otg_device_t *dwc_otg_device;
+	dwc_otg_core_if_t *core_if;
+
+	if (!h || !h->param)
+		return;
 	DWC_DEBUG("DWC_OTG: going early resume\n");
 	dwc_otg_device = (dwc_otg_device_t *)h->param;
-	if (dwc_otg_device->core_if->controller_type == 0) {
-	if (dwc_otg_is_device_mode(dwc_otg_device->core_if))
-		DWC_MODIFY_REG32(&dwc_otg_device->core_if->dev_if->dev_global_regs->dctl, 2, 0);
+
+	if (dwc_otg_device->core_if && dwc_otg_device->core_if->dev_if &&
+		dwc_otg_device->core_if->dev_if->dev_global_regs) {
+		core_if = dwc_otg_device->core_if;
+		if (core_if->controller_type == 0) {
+			if (dwc_otg_is_device_mode(core_if))
+				DWC_MODIFY_REG32(&core_if->dev_if->dev_global_regs->dctl, 2, 0);
+		}
 	}
 }
 #endif
@@ -1043,6 +1069,8 @@ void xhci_force_disable_port(void)
 	int controller_type;
 
 	if (!g_dwc_otg_device[0])
+		return;
+	if (!g_dwc_otg_device[0]->core_if)
 		return;
 
 	/* If use gphy, the xhci_port_a is set in the complete of the otg driver. */

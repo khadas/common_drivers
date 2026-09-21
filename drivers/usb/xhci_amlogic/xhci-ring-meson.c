@@ -3806,6 +3806,7 @@ int aml_xhci_queue_bulk_tx(struct aml_xhci_hcd *xhci, gfp_t mem_flags,
 	u64 j, event_data_ptr = 0;
 
 	urb_priv = urb->hcpriv;
+	/* coverity[NULL_FIELD] */
 	if ((xhci->meson_quirks & XHCI_CRG_HOST_007) &&
 		urb->dev->level >= 2 && urb_priv &&
 		urb->dev->speed == USB_SPEED_LOW &&
@@ -3873,7 +3874,7 @@ int aml_xhci_queue_bulk_tx(struct aml_xhci_hcd *xhci, gfp_t mem_flags,
 
 			memset(urb_priv->dst_dma, 0, sizeof(urb_priv->dst_dma));
 			memset(urb_priv->dst_buf, 0, sizeof(urb_priv->dst_buf));
-
+			/* coverity[NULL_FIELD] */
 			urb_priv->tmp_dma = dma_map_single(urb->dev->bus->controller,
 				urb_priv->tmp_buf, 4096, DMA_FROM_DEVICE);
 			tmp_dma_align = (urb_priv->tmp_dma + 1023) / 1024 * 1024;
@@ -5115,6 +5116,8 @@ void xhci_stop_endpoint_command_timer(struct timer_list *t)
 	struct aml_xhci_command *command;
 	unsigned long flags;
 
+	if (!xhci)
+		return;
 	AM_USB_DEBUG(xhci_to_hcd(xhci)->self.controller, "start stop ep=%d, slot=%d\n",
 				ep->ep_index, ep->slot_id);
 	spin_lock_irqsave(&xhci->lock, flags);

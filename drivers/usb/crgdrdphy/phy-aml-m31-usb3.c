@@ -99,7 +99,7 @@ static int amlogic_usb3_m31_init(struct usb_phy *x)
 static bool device_is_available(const struct device_node *device)
 {
 	const char *status;
-	int statlen;
+	int statlen = 0;
 
 	if (!device)
 		return false;
@@ -118,18 +118,18 @@ static bool device_is_available(const struct device_node *device)
 
 static int amlogic_usb3_m31_probe(struct platform_device *pdev)
 {
-	struct amlogic_usb_m31			*phy;
+	struct amlogic_usb_m31			*phy = NULL;
 	struct device *dev = &pdev->dev;
 	const void *prop;
 	int portnum = 0;
 	int ret;
-	struct device_node *tsi_pci;
-	void __iomem *phy3_base;
+	struct device_node *tsi_pci = NULL;
+	void __iomem *phy3_base = NULL;
 	void __iomem	*reset_base = NULL;
-	unsigned int phy3_mem;
+	unsigned int phy3_mem = 0;
 	unsigned int phy3_mem_size = 0;
 	union phy_m31_r0 r0;
-	struct resource *reset_mem;
+	struct resource *reset_mem = NULL;
 	u32 reset_level = 0x84;
 	u32 m31phy_reset_level_bit;
 	u32 m31ctl_reset_level_bit;

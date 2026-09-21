@@ -82,17 +82,15 @@ static const char *parse_name(struct vm_area_struct *vma, char *buf)
 			return buf;
 		}
 	} else {
-		int i;
-		char *p = file->f_path.dentry->d_iname;
+		const char *p = file->f_path.dentry->d_iname;
+		size_t i;
 
-		for (i = 0; i < FILENAME_LEN; i++) {
-			if (p[i] >= 33 && p[i] <= 126) {
-				buf[i] = p[i];
-			} else {
-				buf[i] = '\0';
+		for (i = 0; i < sizeof(file->f_path.dentry->d_iname); i++) {
+			if (p[i] < 33 || p[i] > 126)
 				break;
-			}
+			buf[i] = p[i];
 		}
+		buf[i] = '\0';
 		return buf;
 	}
 

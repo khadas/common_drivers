@@ -55,13 +55,16 @@ enum vinfo_3d_e {
  * it also support 6/14 bits per component
  */
 enum hdmi_color_depth {
+	/* for DP */
+	COLORDEPTH_18B = 3,
+	/* both hdmitx and dptx */
 	COLORDEPTH_24B = 4,
 	COLORDEPTH_30B = 5,
 	COLORDEPTH_36B = 6,
-	COLORDEPTH_48B = 7,
 	/* for DP */
-	COLORDEPTH_18B = 8,
-	COLORDEPTH_42B = 9,
+	COLORDEPTH_42B = 7,
+	/* both hdmitx and dptx */
+	COLORDEPTH_48B = 8,
 	COLORDEPTH_RESERVED = 11,
 };
 

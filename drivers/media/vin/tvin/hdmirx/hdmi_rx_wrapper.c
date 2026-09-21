@@ -6534,6 +6534,7 @@ void rx_port2_main_state_machine(void)
 		if (rx[port].cur_5v_sts)
 			rx[port].state = FSM_INIT;
 		//fsm_restart(port);
+		hdmi_rx_overlap_reset(port);
 		rx[port].var.dvi_check_en = true;
 		break;
 	case FSM_HPD_LOW:
@@ -7270,6 +7271,7 @@ void rx_port3_main_state_machine(void)
 		if (rx[port].cur_5v_sts)
 			rx[port].state = FSM_INIT;
 		//fsm_restart(port);
+		hdmi_rx_overlap_reset(port);
 		rx[port].var.dvi_check_en = true;
 		break;
 	case FSM_HPD_LOW:
@@ -7392,7 +7394,7 @@ void rx_port3_main_state_machine(void)
 				reset_pcs(port);
 				rx[port].var.frl_rst_cnt++;
 			} else {
-				skip_frame(skip_frame_cnt, port, "hpd low skip");
+				rx[port].state = FSM_HPD_LOW;
 				rx[port].var.frl_rst_cnt = 0;
 				break;
 			}

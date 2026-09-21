@@ -4626,3 +4626,11 @@ void rx_aud_pll_ctl_t3x(bool en, u8 port)
 		wr_reg_clk_ctl(RX_CLK_CTRL2, tmp);
 	}
 }
+
+void hdmi_rx_overlap_reset(u8 port)
+{
+	if (rx_info.chip_id != CHIP_ID_T3X)
+		return;
+	hdmi_rx_cor_reset(port);
+}
+

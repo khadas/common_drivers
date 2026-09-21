@@ -39,18 +39,18 @@ static int meson_u2phy_t6x_set_clock_src(struct amlogic_usb_v2 *mphy)
 	u32 val;
 	void __iomem *cfg = mphy->phy_cfg[0];
 
-	/* T6D specific 960M clk source config. */
+	/* T6X specific 960M clk source config. */
 	if (mphy->portspeed == MESON_USB_SPEED_HIGH_PLUS) {
 		dev_dbg(mphy->dev, "%s setmode HSP.\n", __func__);
-		/* usbpll_reve[0]: configure analog and pll to 960m usb2T mode. */
-		val = readl(cfg + 0x44);
-		val |= BIT(10);
-		writel(val, cfg + 0x44);
+		/* usbpll_2ten: configure analog and pll to 960m usb2T mode. */
+		val = readl(cfg + 0x40);
+		val |= BIT(8);
+		writel(val, cfg + 0x40);
 		usleep_range(20, 30);
 		/* Configure controller to 48M. */
 		usleep_range(20, 30);
 		val = readl(mphy->regs + 0x84);
-		if (mphy->clk_mux == 2) {
+		if (mphy->clk_mux == 2 || mphy->clk_mux == 3) {
 			/* Use SoC 48M ref_clk */
 			val |= BIT(1);
 		} else if (mphy->clk_mux == 1) {

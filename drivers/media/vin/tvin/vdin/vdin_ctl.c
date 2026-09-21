@@ -115,7 +115,10 @@ u8 *vdin_vmap(ulong addr, u32 size)
 	/*pgprot_t pgprot = pgprot_noncached(PAGE_KERNEL);*/
 	pgprot_t pgprot = PAGE_KERNEL;
 
-	if (!PageHighMem(phys_to_page(addr)))
+	if (size == 0)
+		return NULL;
+
+	if (!PageHighMem(phys_to_page(addr + size - 1)))
 		return phys_to_virt(addr);
 
 	offset = offset_in_page(addr);

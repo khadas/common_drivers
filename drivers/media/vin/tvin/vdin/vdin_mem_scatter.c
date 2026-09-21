@@ -236,6 +236,11 @@ int vdin_sct_alloc(struct vdin_dev_s *devp, int vf_idx)
 	vdin_sct_update_body_size(devp);
 	cur_mmu_4k_number = devp->msct_top.mmu_4k_number;
 
+	if (!devp->afbce_info->fm_table_vir_paddr[vf_idx]) {
+		pr_err("vdin%d sct alloc: fm_table_vir_paddr[%d] NULL\n", devp->index, vf_idx);
+		return -1;
+	}
+
 	ret = vdin_mmu_box_alloc_idx(psct->box, vf_idx, cur_mmu_4k_number,
 			 devp->afbce_info->fm_table_vir_paddr[vf_idx]);
 	if (ret == 0) {

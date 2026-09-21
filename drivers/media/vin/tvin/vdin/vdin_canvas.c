@@ -845,8 +845,7 @@ void vdin_mem_memset(struct vdin_dev_s *devp)
 	val = vdin_matrix_range_chk(devp);
 	for (i = 0; i < devp->canvas_max_num; i++) {
 		if (devp->cma_config_flag & 0x100)
-			highmem_flag =
-				PageHighMem(phys_to_page(devp->vf_mem_start[0]));
+			highmem_flag = PageHighMem(phys_to_page(devp->vf_mem_start[i]));
 		else
 			highmem_flag = PageHighMem(phys_to_page(devp->mem_start));
 		count = devp->canvas_h;
@@ -1251,40 +1250,31 @@ unsigned int vdin_cma_alloc(struct vdin_dev_s *devp)
 
 	if (devp->mem_type == VDIN_MEM_TYPE_SCT) {
 		//table
-		int highmem_flag = 0;
 		unsigned long *table;
+		unsigned int table_size;
 		//void *buf_table = NULL;
 		if (devp->afbce_info) {
-			table = &devp->afbce_info->fm_table_paddr[0];
+			table = devp->afbce_info->fm_table_paddr;
+			table_size = devp->afbce_info->frame_table_size;
 		} else {
 			ret = -4;
 			goto mem_alloc_error;
 		}
-		highmem_flag = PageHighMem(phys_to_page(table[0]));
-		if (highmem_flag == 0) {
-			/*low mem area*/
-			pr_info("low mem area,flag:%#x\n", devp->cma_config_flag);
-			if ((devp->cma_config_flag & 0xffff) == 0x101) {
-				for (i = 0; i < VDIN_CANVAS_MAX_CNT; i++) {
-					devp->afbce_info->fm_table_vir_paddr[i] =
-						codec_mm_phys_to_virt(table[i]);
-					//pr_info("table_paddr=0x%lx\n", (table[i]));
-				}
-			} else if ((devp->cma_config_flag & 0xffff) == 0) {
-				for (i = 0; i < VDIN_CANVAS_MAX_CNT; i++) {
-					devp->afbce_info->fm_table_vir_paddr[i] =
-						phys_to_virt(table[i]);
-					//pr_info("table_paddr=0x%lx\n", (table[0]));
-				}
-			}
-		} else {
-			/*high mem area*/
-			pr_info("high mem area\n");
-			for (i = 0; i < VDIN_CANVAS_MAX_CNT; i++) {
+
+		for (i = 0; i < devp->vf_mem_max_cnt; i++) {
+			if ((devp->cma_config_flag & 0xfff) == 0x101)
+				/*codec mem area*/
 				devp->afbce_info->fm_table_vir_paddr[i] =
-					vdin_vmap(table[i],
-					      devp->afbce_info->frame_table_size);
-				//pr_info("table_paddr=0x%lx\n", (table[0]));
+					codec_mm_vmap(table[i], table_size);
+			else
+				devp->afbce_info->fm_table_vir_paddr[i] =
+					vdin_vmap(table[i], table_size);
+			if (!devp->afbce_info->fm_table_vir_paddr[i]) {
+				pr_err("vdin%d cma alloc: vmap table[%d] failed\n",
+				       devp->index, i);
+				ret = -5;
+				vdin_cma_release(devp);
+				goto mem_alloc_error;
 			}
 		}
 	}
@@ -1390,17 +1380,14 @@ void vdin_cma_release(struct vdin_dev_s *devp)
 		}
 	}
 	if (devp->mem_type == VDIN_MEM_TYPE_SCT) {
-		//table
-		int highmem_flag = 0;
-		//void *buf_table = NULL;
-		highmem_flag = PageHighMem(phys_to_page(devp->afbce_info->fm_table_paddr[0]));
-		if (highmem_flag) {
-			/*high mem area*/
-			for (i = 0; i < VDIN_CANVAS_MAX_CNT; i++) {
-				if (devp->afbce_info->fm_table_vir_paddr[i])
-					vdin_unmap_phyaddr(devp->afbce_info->fm_table_vir_paddr[i]);
-				devp->afbce_info->fm_table_vir_paddr[i] = NULL;
-			}
+		for (i = 0; i < devp->vf_mem_max_cnt; i++) {
+			if (!devp->afbce_info->fm_table_vir_paddr[i])
+				continue;
+			if ((devp->cma_config_flag & 0xfff) == 0x101)
+				codec_mm_unmap_phyaddr(devp->afbce_info->fm_table_vir_paddr[i]);
+			else
+				vdin_unmap_phyaddr(devp->afbce_info->fm_table_vir_paddr[i]);
+			devp->afbce_info->fm_table_vir_paddr[i] = NULL;
 		}
 	}
 

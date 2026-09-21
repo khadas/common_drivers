@@ -514,11 +514,12 @@ void vdin_afbce_config(struct vdin_dev_s *devp)
 void vdin_afbce_maptable_init(struct vdin_dev_s *devp)
 {
 	unsigned int i, j;
-	unsigned int highmem_flag = 0;
 	unsigned long phys_addr = 0;
+	unsigned int table_size = 0;
 	unsigned int *virt_addr = NULL;
 	unsigned long body;
 	unsigned int size;
+	unsigned int used;
 	void *p = NULL;
 
 	if (!devp->afbce_info)
@@ -530,12 +531,7 @@ void vdin_afbce_maptable_init(struct vdin_dev_s *devp)
 	}
 
 	size = roundup(devp->afbce_info->frame_body_size, 4096);
-
-	phys_addr = devp->afbce_info->fm_table_paddr[0];
-	if ((devp->cma_config_flag & 0xfff) == 0x101)
-		highmem_flag = PageHighMem(phys_to_page(phys_addr));
-	else
-		highmem_flag = PageHighMem(phys_to_page(phys_addr));
+	table_size = devp->afbce_info->frame_table_size;
 
 	for (i = 0; i < devp->vf_mem_max_cnt; i++) {
 		phys_addr = devp->afbce_info->fm_table_paddr[i];
@@ -543,30 +539,25 @@ void vdin_afbce_maptable_init(struct vdin_dev_s *devp)
 			pr_info("%s,i=%d,phys_addr == NULL.\n", __func__, i);
 			continue;
 		}
-		if (highmem_flag == 0) {
-			if ((devp->cma_config_flag & 0xfff) == 0x101)
-				virt_addr = codec_mm_phys_to_virt(phys_addr);
-			else if (devp->cma_config_flag == 0)
-				virt_addr = phys_to_virt(phys_addr);
-			else
-				virt_addr = phys_to_virt(phys_addr);
-		} else {
-			virt_addr = (unsigned int *)vdin_vmap(phys_addr,
-				devp->afbce_info->frame_table_size);
+
+		if ((devp->cma_config_flag & 0xfff) == 0x101) {
+			virt_addr = (unsigned int *)codec_mm_vmap(phys_addr, table_size);
 			if (!virt_addr) {
-				pr_err("vmap fail, size: %d.\n",
-				       devp->afbce_info->frame_table_size);
-				return;
+				pr_err("i=%d,codec vmap fail, paddr:%#lx, size: %u.\n",
+						i, phys_addr, table_size);
+				continue;
+			}
+		} else {
+			virt_addr = (unsigned int *)vdin_vmap(phys_addr, table_size);
+			if (!virt_addr) {
+				pr_err("i=%d,vmap fail, paddr:%#lx, size: %u.\n",
+						i, phys_addr, table_size);
+				continue;
 			}
 		}
 		if (devp->debug.vdin_dbg_en) {
-			pr_info("----vdin v: %p, p: %lx, flag:%d, size: %d\n",
-			       virt_addr, phys_addr, highmem_flag,
-			       devp->afbce_info->frame_table_size);
-		}
-		if (!virt_addr) {
-			pr_err("virt_addr[%d] == NULL\n", i);
-			continue;
+			pr_info("----vdin v: %p, p: %lx, size: %u\n",
+					virt_addr, phys_addr, table_size);
 		}
 
 		p = virt_addr;
@@ -577,14 +568,16 @@ void vdin_afbce_maptable_init(struct vdin_dev_s *devp)
 		}
 
 		/* clean tail data. */
-		memset(virt_addr, 0, devp->afbce_info->frame_table_size -
-		       ((char *)virt_addr - (char *)p));
-
-		vdin_dma_flush(devp, p,
-			       devp->afbce_info->frame_table_size,
-			       DMA_TO_DEVICE);
-
-		if (highmem_flag)
+		used = (char *)virt_addr - (char *)p;
+		if (used < table_size)
+			memset(virt_addr, 0, table_size - used);
+		else
+			pr_err("i=%d,fill offset %u >= table_size %u\n",
+			       i, used, table_size);
+		vdin_dma_flush(devp, p, table_size, DMA_TO_DEVICE);
+		if ((devp->cma_config_flag & 0xfff) == 0x101)
+			codec_mm_unmap_phyaddr(p);
+		else
 			vdin_unmap_phyaddr(p);
 	}
 }

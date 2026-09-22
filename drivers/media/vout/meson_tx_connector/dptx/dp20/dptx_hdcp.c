@@ -300,6 +300,12 @@ static void dptx_hdcp2_hw_lc128_write(struct dptx_hw_common *tx_comm)
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DPTX20_HDCP_LC128_127_96, wr_val);
 }
 
+static void dptx_hdcp2_rtx_rst(struct dptx_hw_common *hw_comm)
+{
+	dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_HDCP_RTX_31_0, 0);
+	dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_HDCP_RTX_63_32, 0);
+}
+
 static void dptx_hdcp2_state_init(struct dptx_hw_common *tx_comm)
 {
 	if (!tx_comm || !tx_comm->dp_hdcp) {
@@ -310,6 +316,8 @@ static void dptx_hdcp2_state_init(struct dptx_hw_common *tx_comm)
 	/* hardware init */
 	/* Disable HDCP to reset the internal state machines to the default state. */
 	dptx_hdcp2_hw_enable_write(tx_comm, false);
+	/* rtx register is shared by hdcp1x/hdcp2x, should be reset before hdcp2x auth */
+	dptx_hdcp2_rtx_rst(tx_comm);
 	/* Select HDCP 2.x mode */
 	dptx_hdcp2_hw_mode_write(tx_comm, 2);
 	/* Enable (0x01) or disable (0x00) repeater mode as required */
@@ -987,8 +995,8 @@ static void hdcp2_cipher_enable(struct dptx_hw_common *tx_comm)
 	dptx_hdcp2_hw_enable_write(tx_comm, true);
 	/* enable stream cipher */
 	dptx_hdcp2_hw_stream_cipher_write(tx_comm, true);
-	/* reset scrambler */
-	dptx20_reg_write(tx_comm, CORE_LEVEL, DPTX20_FORCE_SCRAMBLER_RESET, 0x1);
+	/* reset scrambler for all VC channels */
+	dptx20_reg_write(tx_comm, CORE_LEVEL, DPTX20_FORCE_SCRAMBLER_RESET, 0xF);
 }
 
 void dptx_hdcp2_send_fifo_intr_handler(struct dptx_hw_common *tx_comm)

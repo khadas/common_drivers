@@ -429,7 +429,8 @@ static void hdcp1_tx_hw_encrypt_enable(struct dptx_hw_common *hw_comm, bool enab
 {
 	if (enable) {
 		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_HDCP_STREAM_CIPHER_ENABLE, 1);
-		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_FORCE_SCRAMBLER_RESET, 1);
+		/* reset scrambler for all VC channels */
+		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_FORCE_SCRAMBLER_RESET, 0xF);
 	} else {
 		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_HDCP_STREAM_CIPHER_ENABLE, 0);
 	}

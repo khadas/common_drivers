@@ -487,8 +487,6 @@ static void earctx_reg_init_work_func(struct work_struct *p_work)
 		earctx_cmdc_arc_connect(p_earc->tx_cmdc_map, st);
 		/* clr set basic action when st == 0 */
 		p_earc->earctx_setup_done = false;
-		/* once st == 0, need reset to default status */
-		p_earc->tx_arc_status = ATNDTYP_DISCNCT;
 	} else {
 		/* set ATNDTYP_IDLE2 type as default when cable plugin */
 		p_earc->earctx_connected_device_type = ATNDTYP_IDLE2;

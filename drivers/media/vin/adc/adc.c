@@ -371,6 +371,10 @@ static int adc_dpll_dvbt_config(struct tvin_adc_dev *devp)
 		adc_wr_hiu(pll_addr->adc_pll_cntl_0, 0x312a5168);
 		usleep_range(20, 25);
 		adc_wr_hiu(pll_addr->adc_pll_cntl_1, 0x021a4605);
+		if (devp->plat_data->chip_id == ADC_CHIP_T6X) {
+			usleep_range(20, 25);
+			adc_wr_hiu(pll_addr->adc_pll_cntl_2, 0x180);
+		}
 	} else if (devp->plat_data->chip_id == ADC_CHIP_T6D ||
 		devp->plat_data->chip_id == ADC_CHIP_T6W) {
 		adc_wr_hiu(pll_addr->adc_pll_cntl_0, 0x000100b4);
@@ -429,6 +433,10 @@ static int adc_dpll_dvbs_config(struct tvin_adc_dev *devp,
 		adc_wr_hiu(pll_addr->adc_pll_cntl_0, 0x312e410e);
 		usleep_range(20, 25);
 		adc_wr_hiu(pll_addr->adc_pll_cntl_1, 0x021a4605);
+		if (devp->plat_data->chip_id == ADC_CHIP_T6X) {
+			usleep_range(20, 25);
+			adc_wr_hiu(pll_addr->adc_pll_cntl_2, 0x180);
+		}
 	} else if (devp->plat_data->chip_id == ADC_CHIP_S4D) {
 		if (p_dtv_para->pga_gain == 2)
 			adc_wr_hiu(0xd0, 0x49209007);

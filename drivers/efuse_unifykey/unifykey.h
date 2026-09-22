@@ -14,6 +14,9 @@
 
 #define KEY_UNIFY_NAME_LEN	48
 
+/* one list_show line worst case: "%02d: name, dev, perm\n" + '\0' */
+#define LIST_LINE_MAX		(KEY_UNIFY_NAME_LEN + 32)
+
 #define aml_unify_debug 0
 #define pr_dbg(fmt...)\
 	do {\
@@ -82,7 +85,7 @@ void  *get_ukdev(void);
 
 #ifdef CONFIG_AMLOGIC_UNIFYKEY
 int __init aml_unifykeys_init(void);
-void __exit aml_unifykeys_exit(void);
+void aml_unifykeys_exit(void);
 #else
 static int __init aml_unifykeys_init(void)
 {

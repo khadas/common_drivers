@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 
 config AMLOGIC_EFUSE_UNIFYKEY
-	tristate "Amlogic EUSE and UNIFYKEY support"
+	tristate "Amlogic EFUSE and UNIFYKEY support"
 	default n
 	help
 	  amlogic EFUSE and UNIFYKEY glue driver
@@ -22,7 +22,7 @@ config AMLOGIC_UNIFYKEY
 	  not choose by default
 
 config AMLOGIC_EFUSE_BURN
-	bool "Amlogic efuse pattern burn suppot"
+	bool "Amlogic efuse pattern burn support"
 	default n
 	help
 	  en, if project need burn efuse pattern file, then
@@ -34,5 +34,5 @@ config AMLOGIC_DEFENDKEY
 	tristate "Amlogic defendkey driver support"
 	default n
 	help
-		amlogic defendkey device driver
-		not choose by default
+	  amlogic defendkey device driver
+	  not choose by default

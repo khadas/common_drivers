@@ -6,7 +6,7 @@
 // #define DEBUG
 #include <linux/module.h>
 #include <linux/platform_device.h>
-#include <linux/spinlock.h>
+#include <linux/mutex.h>
 #include <linux/amlogic/arm-smccc.h>
 #include <linux/io.h>
 #include <linux/mm.h>
@@ -22,13 +22,14 @@ static struct device_node *ofdts_node;
 static int pfn_valid_flag;
 #endif
 
-static DEFINE_SPINLOCK(storage_lock);
+static DEFINE_MUTEX(storage_lock);
 static int storage_init_status;
 static struct bl31_storage_share_mem *share_mem;
+static int share_mem_ioremapped;
 
 static unsigned long storage_smc_ops(u64 func)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	arm_smccc_smc((unsigned long)func, 0, 0, 0, 0, 0, 0, 0, &res);
 	return res.a0;
@@ -53,16 +54,20 @@ unsigned long secure_storage_write(u8 *keyname, u8 *keybuf,
 	u8	      *keydata;
 	u8	      *name;
 	unsigned long ret;
-	unsigned long lockflags;
 
-	if (storage_init_status != 1)
+	mutex_lock(&storage_lock);
+	if (!share_mem || !share_mem->in || storage_init_status != 1) {
+		mutex_unlock(&storage_lock);
 		return RET_EUND;
+	}
 
 	namelen = strlen(keyname);
-	if (namelen + keylen + 12 > share_mem->size)
+	if (keylen > share_mem->size ||
+	    namelen + 12 > share_mem->size - keylen) {
+		mutex_unlock(&storage_lock);
 		return RET_EMEM;
+	}
 
-	spin_lock_irqsave(&storage_lock, lockflags);
 	input = (u32 *)(share_mem->in);
 	*input++ = namelen;
 	*input++ = keylen;
@@ -72,7 +77,7 @@ unsigned long secure_storage_write(u8 *keyname, u8 *keybuf,
 	keydata = name + namelen;
 	memcpy(keydata, keybuf, keylen);
 	ret = storage_smc_ops(BL31_STORAGE_WRITE);
-	spin_unlock_irqrestore(&storage_lock, lockflags);
+	mutex_unlock(&storage_lock);
 
 	return ret;
 }
@@ -86,16 +91,19 @@ unsigned long secure_storage_read(u8 *keyname, u8 *keybuf,
 	u8	      *name;
 	u8	      *buf;
 	unsigned long ret;
-	unsigned long lockflags;
 
-	if (storage_init_status != 1)
+	mutex_lock(&storage_lock);
+	if (!share_mem || !share_mem->in || !share_mem->out || storage_init_status != 1) {
+		mutex_unlock(&storage_lock);
 		return RET_EUND;
+	}
 
 	namelen = strlen(keyname);
-	if (namelen + 8 > share_mem->size)
+	if (namelen + 8 > share_mem->size) {
+		mutex_unlock(&storage_lock);
 		return RET_EMEM;
+	}
 
-	spin_lock_irqsave(&storage_lock, lockflags);
 	input = (u32 *)(share_mem->in);
 	output = (u32 *)(share_mem->out);
 	*input++ = namelen;
@@ -110,7 +118,7 @@ unsigned long secure_storage_read(u8 *keyname, u8 *keybuf,
 		buf = (u8 *)(output + 1);
 		memcpy(keybuf, buf, *readlen);
 	}
-	spin_unlock_irqrestore(&storage_lock, lockflags);
+	mutex_unlock(&storage_lock);
 
 	return ret;
 }
@@ -122,16 +130,19 @@ unsigned long secure_storage_verify(u8 *keyname, u8 *hashbuf)
 	u32	      namelen;
 	u8	      *name;
 	unsigned long ret;
-	unsigned long lockflags;
 
-	if (storage_init_status != 1)
+	mutex_lock(&storage_lock);
+	if (!share_mem || !share_mem->in || !share_mem->out || storage_init_status != 1) {
+		mutex_unlock(&storage_lock);
 		return RET_EUND;
+	}
 
 	namelen = strlen(keyname);
-	if (namelen + 4 > share_mem->size)
+	if (namelen + 4 > share_mem->size) {
+		mutex_unlock(&storage_lock);
 		return RET_EMEM;
+	}
 
-	spin_lock_irqsave(&storage_lock, lockflags);
 	input = (u32 *)(share_mem->in);
 	output = (u32 *)(share_mem->out);
 	*input++ = namelen;
@@ -140,7 +151,7 @@ unsigned long secure_storage_verify(u8 *keyname, u8 *hashbuf)
 	ret = storage_smc_ops(BL31_STORAGE_VERIFY);
 	if (ret == RET_OK)
 		memcpy(hashbuf, (u8 *)output, 32);
-	spin_unlock_irqrestore(&storage_lock, lockflags);
+	mutex_unlock(&storage_lock);
 
 	return ret;
 }
@@ -152,16 +163,19 @@ unsigned long secure_storage_query(u8 *key_name, u32 *retval)
 	u32	      namelen;
 	u8	      *name;
 	unsigned long ret;
-	unsigned long lockflags;
 
-	if (storage_init_status != 1)
+	mutex_lock(&storage_lock);
+	if (!share_mem || !share_mem->in || !share_mem->out || storage_init_status != 1) {
+		mutex_unlock(&storage_lock);
 		return RET_EUND;
+	}
 
 	namelen = strlen(key_name);
-	if (namelen + 4 > share_mem->size)
+	if (namelen + 4 > share_mem->size) {
+		mutex_unlock(&storage_lock);
 		return RET_EMEM;
+	}
 
-	spin_lock_irqsave(&storage_lock, lockflags);
 	input = (u32 *)(share_mem->in);
 	output = (u32 *)(share_mem->out);
 	*input++ = namelen;
@@ -170,7 +184,7 @@ unsigned long secure_storage_query(u8 *key_name, u32 *retval)
 	ret = storage_smc_ops(BL31_STORAGE_QUERY);
 	if (ret == RET_OK)
 		*retval = *output;
-	spin_unlock_irqrestore(&storage_lock, lockflags);
+	mutex_unlock(&storage_lock);
 
 	return ret;
 }
@@ -182,16 +196,19 @@ unsigned long secure_storage_tell(u8 *keyname, u32 *retval)
 	u32	      namelen;
 	u8	      *name;
 	unsigned long ret;
-	unsigned long lockflags;
 
-	if (storage_init_status != 1)
+	mutex_lock(&storage_lock);
+	if (!share_mem || !share_mem->in || !share_mem->out || storage_init_status != 1) {
+		mutex_unlock(&storage_lock);
 		return RET_EUND;
+	}
 
 	namelen = strlen(keyname);
-	if (namelen + 4 > share_mem->size)
+	if (namelen + 4 > share_mem->size) {
+		mutex_unlock(&storage_lock);
 		return RET_EMEM;
+	}
 
-	spin_lock_irqsave(&storage_lock, lockflags);
 	input = (u32 *)(share_mem->in);
 	output = (u32 *)(share_mem->out);
 	*input++ = namelen;
@@ -200,7 +217,7 @@ unsigned long secure_storage_tell(u8 *keyname, u32 *retval)
 	ret = storage_smc_ops(BL31_STORAGE_TELL);
 	if (ret == RET_OK)
 		*retval = *output;
-	spin_unlock_irqrestore(&storage_lock, lockflags);
+	mutex_unlock(&storage_lock);
 
 	return ret;
 }
@@ -212,16 +229,19 @@ unsigned long secure_storage_status(u8 *keyname, u32 *retval)
 	u32	      namelen;
 	u8	      *name;
 	u64	      ret;
-	unsigned long lockflags;
 
-	if (storage_init_status != 1)
+	mutex_lock(&storage_lock);
+	if (!share_mem || !share_mem->in || !share_mem->out || storage_init_status != 1) {
+		mutex_unlock(&storage_lock);
 		return RET_EUND;
+	}
 
 	namelen = strlen(keyname);
-	if (namelen + 4 > share_mem->size)
+	if (namelen + 4 > share_mem->size) {
+		mutex_unlock(&storage_lock);
 		return RET_EMEM;
+	}
 
-	spin_lock_irqsave(&storage_lock, lockflags);
 	input = (u32 *)(share_mem->in);
 	output = (u32 *)(share_mem->out);
 	*input++ = namelen;
@@ -230,7 +250,7 @@ unsigned long secure_storage_status(u8 *keyname, u32 *retval)
 	ret = storage_smc_ops(BL31_STORAGE_STATUS);
 	if (ret == RET_OK)
 		*retval = *output;
-	spin_unlock_irqrestore(&storage_lock, lockflags);
+	mutex_unlock(&storage_lock);
 
 	return ret;
 }
@@ -241,7 +261,7 @@ int __init security_key_init(struct platform_device *pdev)
 	unsigned long phy_out;
 	unsigned long phy_block;
 
-	storage_init_status = -1;
+	storage_init_status = 0;
 
 	share_mem = devm_kzalloc(&pdev->dev, sizeof(*share_mem), GFP_KERNEL);
 	if (IS_ERR_OR_NULL(share_mem)) {
@@ -295,6 +315,7 @@ int __init security_key_init(struct platform_device *pdev)
 		share_mem->in = ioremap_cache(phy_in, share_mem->size);
 		share_mem->out = ioremap_cache(phy_out, share_mem->size);
 		share_mem->block = ioremap_cache(phy_block, share_mem->size);
+		share_mem_ioremapped = 1;
 	}
 
 	pr_info("storage in: 0x%lx, out: 0x%lx, block: 0x%lx\n",
@@ -309,4 +330,26 @@ int __init security_key_init(struct platform_device *pdev)
 	storage_init_status = 1;
 	pr_info("security_key init done!\n");
 	return 0;
+}
+
+void security_key_deinit(void)
+{
+	if (!share_mem)
+		return;
+
+	mutex_lock(&storage_lock);
+	storage_init_status = 0;
+	if (share_mem_ioremapped) {
+		if (share_mem->in)
+			iounmap(share_mem->in);
+		if (share_mem->out)
+			iounmap(share_mem->out);
+		if (share_mem->block)
+			iounmap(share_mem->block);
+		share_mem_ioremapped = 0;
+	}
+	share_mem->in = NULL;
+	share_mem->out = NULL;
+	share_mem->block = NULL;
+	mutex_unlock(&storage_lock);
 }

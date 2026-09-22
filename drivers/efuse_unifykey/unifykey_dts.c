@@ -45,14 +45,17 @@ static int uk_item_parse_dt(struct aml_uk_dev *ukdev, struct device_node *node,
 		goto exit;
 	}
 	if (propname) {
-		if (strcmp(propname, "efuse") == 0)
+		if (strcmp(propname, "efuse") == 0) {
 			tmp_item->dev = KEY_EFUSE;
-		else if (strcmp(propname, "normal") == 0)
+		} else if (strcmp(propname, "normal") == 0) {
 			tmp_item->dev = KEY_NORMAL;
-		else if (strcmp(propname, "secure") == 0)
+		} else if (strcmp(propname, "secure") == 0) {
 			tmp_item->dev = KEY_SECURE;
-		else
+		} else {
 			tmp_item->dev = KEY_UNKNOWN_DEV;
+			ret = -EINVAL;
+			goto exit;
+		}
 	}
 
 	tmp_item->perm = 0;
@@ -75,7 +78,7 @@ exit:
 
 static int uk_item_create(struct platform_device *pdev, int *num)
 {
-	int			ret =  -1;
+	int			ret;
 	int			index;
 	struct device_node	*child;
 	struct device_node	*np = pdev->dev.of_node;
@@ -121,10 +124,18 @@ int uk_dt_release(struct platform_device *pdev)
 	struct key_item_t *item;
 	struct key_item_t *tmp;
 
+	if (!ukdev)
+		return 0;
+
 	if (pdev->dev.of_node)
 		of_node_put(pdev->dev.of_node);
 
+	/*
+	 * list_for_each_entry_safe can guarantee item is not null.
+	 */
+	/* coverity[NULL_FIELD:SUPPRESS] */
 	list_for_each_entry_safe(item, tmp, &ukdev->uk_hdr, node) {
+		/* coverity[NULL_FIELD:SUPPRESS] */
 		list_del(&item->node);
 		kfree(item);
 	}

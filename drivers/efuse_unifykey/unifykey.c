@@ -15,6 +15,7 @@
 #include <linux/of.h>
 #include <linux/ctype.h>
 #include <linux/compat.h>
+#include <linux/atomic.h>
 #if defined(CONFIG_AMLOGIC_EFUSE)
 #include <linux/amlogic/efuse.h>
 #endif
@@ -35,7 +36,7 @@ typedef int (*key_unify_dev_init)(struct key_info_t *uk_info,
 				  char *buf, unsigned int len);
 
 static struct aml_uk_dev *ukdev_global;
-static int lock;
+static atomic_t lock = ATOMIC_INIT(0);
 static DEFINE_MUTEX(attach_mutex);
 struct unifykey_type *storage_device[] = {
 #if IS_ENABLED(CONFIG_AMLOGIC_MMC_MESON_GX)
@@ -62,11 +63,17 @@ static struct key_item_t *uk_find_item_by_name(struct list_head *list,
 {
 	struct key_item_t *item;
 
-	list_for_each_entry(item, list, node)
+	/*
+	 * list_for_each_entry can guarantee item is not null.
+	 */
+	/* coverity[NULL_FIELD:SUPPRESS] */
+	list_for_each_entry(item, list, node) {
+		/* coverity[NULL_FIELD:SUPPRESS] */
 		if (!strncmp(item->name, name,
 			     ((strlen(item->name) > strlen(name)) ?
 			     strlen(item->name) : strlen(name))))
 			return item;
+	}
 
 	return NULL;
 }
@@ -75,9 +82,15 @@ static struct key_item_t *uk_find_item_by_id(struct list_head *list, int id)
 {
 	struct key_item_t *item;
 
-	list_for_each_entry(item, list, node)
+	/*
+	 * list_for_each_entry can guarantee item is not null.
+	 */
+	/* coverity[NULL_FIELD:SUPPRESS] */
+	list_for_each_entry(item, list, node) {
+		/* coverity[NULL_FIELD:SUPPRESS] */
 		if (item->id == id)
 			return item;
+	}
 
 	return NULL;
 }
@@ -87,7 +100,12 @@ static int uk_count_key(struct list_head *list)
 	int		 count = 0;
 	struct list_head *node;
 
+	/*
+	 * list_for_each can guarantee node is not null.
+	 */
+	/* coverity[NULL_FIELD:SUPPRESS] */
 	list_for_each(node, list)
+		/* coverity[NULL_FIELD:SUPPRESS] */
 		count++;
 
 	return count;
@@ -108,7 +126,7 @@ static int key_storage_read(char *name, unsigned char *data,
 	}
 
 	/* make sure attr in storage & dts are the same! */
-	encrypt = amlkey_get_attr((u8 *)name) & KEY_ATTR_ENCRYPT;
+	encrypt = (amlkey_get_attr((u8 *)name) & KEY_ATTR_ENCRYPT) ? 1 : 0;
 
 	encrypt_dts = (u32)(flag & KEY_ATTR_ENCRYPT) ? 1 : 0;
 	if (encrypt != encrypt_dts) {
@@ -241,7 +259,7 @@ static int key_unify_init(struct aml_uk_dev *ukdev, char *buf,
 int auto_attach(struct unifykey_type *uk_type)
 {
 	static int init;
-	int ret = -1;
+	int ret;
 	struct aml_uk_dev *ukdev =  get_ukdev();
 
 	mutex_lock(&attach_mutex);
@@ -332,7 +350,7 @@ int key_unify_write(struct aml_uk_dev *ukdev, char *name,
 	case KEY_UNKNOWN_DEV:
 	default:
 		pr_err("unknown device for key %s\n", name);
-		break;
+		return -EINVAL;
 	}
 
 	return ret;
@@ -378,7 +396,7 @@ int key_unify_read(struct aml_uk_dev *ukdev, char *name,
 	case KEY_UNKNOWN_DEV:
 	default:
 		pr_err("unknown device for key %s\n", name);
-		break;
+		return -EINVAL;
 	}
 	return ret;
 }
@@ -421,7 +439,7 @@ int key_unify_size(struct aml_uk_dev *ukdev, char *name, unsigned int *real)
 	case KEY_UNKNOWN_DEV:
 	default:
 		pr_err("unknown device for key %s\n", name);
-		break;
+		return -EINVAL;
 	}
 
 	return ret;
@@ -462,7 +480,7 @@ int key_unify_query(struct aml_uk_dev *ukdev, char *name,
 	case KEY_UNKNOWN_DEV:
 	default:
 		pr_err("unknown device for key %s\n", name);
-		break;
+		return -EINVAL;
 	}
 	return ret;
 }
@@ -542,11 +560,11 @@ static int unifykey_open(struct inode *inode, struct file *file)
 {
 	struct aml_uk_dev *ukdev;
 
-	if (lock == 1) {
+	/* only one open at a time */
+	if (atomic_xchg(&lock, 1)) {
 		pr_err("%s: can not operate other key\n", __func__);
 		return -EPERM;
 	}
-	lock = 1;
 	ukdev = container_of(inode->i_cdev, struct aml_uk_dev, cdev);
 	file->private_data = ukdev;
 
@@ -555,7 +573,7 @@ static int unifykey_open(struct inode *inode, struct file *file)
 
 static int unifykey_release(struct inode *inode, struct file *file)
 {
-	lock = 0;
+	atomic_set(&lock, 0);
 	return 0;
 }
 
@@ -563,8 +581,9 @@ static loff_t unifykey_llseek(struct file *filp, loff_t off, int whence)
 {
 	struct aml_uk_dev *ukdev;
 	loff_t			newpos;
-
 	ukdev = filp->private_data;
+	if (!ukdev)
+		return -EINVAL;
 
 	switch (whence) {
 	case 0: /* SEEK_SET (start postion)*/
@@ -577,7 +596,7 @@ static loff_t unifykey_llseek(struct file *filp, loff_t off, int whence)
 
 	case 2: /* SEEK_END */
 		newpos = (loff_t)uk_count_key(&ukdev->uk_hdr) - 1;
-		newpos = newpos - off;
+		newpos = newpos + off;
 		break;
 
 	default: /* can't happen */
@@ -605,6 +624,8 @@ static long unifykey_unlocked_ioctl(struct file *file,
 	int ret;
 
 	ukdev = file->private_data;
+	if (!ukdev)
+		return -EINVAL;
 
 	switch (cmd) {
 	case KEYUNIFY_ATTACH:
@@ -654,8 +675,7 @@ static long unifykey_unlocked_ioctl(struct file *file,
 		item->perm = perm;
 		item->flag = state;
 		item->id = key->id;
-		strncpy(item->name, key->name, (KEY_UNIFY_NAME_LEN - 1));
-		item->name[KEY_UNIFY_NAME_LEN - 1] = '\0';
+		strscpy(item->name, key->name, KEY_UNIFY_NAME_LEN);
 		ret = key_unify_size(ukdev, key->name, &item->size);
 		if (ret != 0) {
 			pr_err("fail to obtain key size of %s\n", key->name);
@@ -695,24 +715,32 @@ static ssize_t unifykey_read(struct file *file,
 			     loff_t *ppos)
 {
 	struct aml_uk_dev *ukdev;
-	int			ret;
-	int			id;
-	unsigned int		reallen;
-	struct key_item_t	*item;
-	char			*local_buf = NULL;
+	int	ret;
+	int	id;
+	unsigned int reallen, copy_len;
+	struct key_item_t *item;
+	char *local_buf = NULL;
 
 	ukdev = file->private_data;
+	if (!ukdev)
+		return -EINVAL;
 
 	id = (int)(*ppos);
 	item = uk_find_item_by_id(&ukdev->uk_hdr, id);
-	if (!item) {
-		ret =  -EINVAL;
-		goto exit;
+	if (!item)
+		return -EINVAL;
+
+	if (count == 0)
+		return -EINVAL;
+
+	if (item->dev == KEY_SECURE) {
+		if (count < SHA256_SUM_LEN)
+			pr_err("Securekey reads 32-byte hash,but count=%d\n", (int)count);
+		local_buf = kzalloc(SHA256_SUM_LEN, GFP_KERNEL);
+	} else {
+		local_buf = kzalloc(count, GFP_KERNEL);
 	}
 
-	if (item->dev == KEY_SECURE)
-		count = SHA256_SUM_LEN;
-	local_buf = kzalloc(count, GFP_KERNEL);
 	if (!local_buf) {
 		pr_err("memory not enough,%s:%d\n",
 		       __func__, __LINE__);
@@ -722,14 +750,14 @@ static ssize_t unifykey_read(struct file *file,
 	ret = key_unify_read(ukdev, item->name, local_buf, count, &reallen);
 	if (ret < 0)
 		goto exit;
-	if (count > reallen)
-		count = reallen;
-	if (copy_to_user((void *)buf, (void *)local_buf, count)) {
+
+	copy_len = min(count, reallen);
+	if (copy_to_user((void *)buf, (void *)local_buf, copy_len)) {
 		ret =  -EFAULT;
 		goto exit;
 	}
-	pr_info("%s: name: %s, size %d\n", __func__, item->name, (int)count);
-	ret = count;
+	pr_info("%s: name: %s, size %d\n", __func__, item->name, copy_len);
+	ret = copy_len;
 exit:
 	kfree(local_buf);
 	return ret;
@@ -746,17 +774,21 @@ static ssize_t unifykey_write(struct file *file,
 	char			*local_buf;
 
 	ukdev = file->private_data;
+	if (!ukdev)
+		return -EINVAL;
+
+	if (count == 0)
+		return -EINVAL;
+
+	id = (int)(*ppos);
+	item = uk_find_item_by_id(&ukdev->uk_hdr, id);
+	if (!item)
+		return -EINVAL;
 
 	local_buf = kzalloc(count, GFP_KERNEL);
 	if (!local_buf)
 		return -ENOMEM;
 
-	id = (int)(*ppos);
-	item = uk_find_item_by_id(&ukdev->uk_hdr, id);
-	if (!item) {
-		ret =  -EINVAL;
-		goto exit;
-	}
 	if (copy_from_user(local_buf, buf, count)) {
 		ret =  -EFAULT;
 		goto exit;
@@ -799,14 +831,18 @@ static ssize_t list_show(const struct class *cla,
 	ukdev = container_of(cla, struct aml_uk_dev, cls);
 
 	key_cnt = uk_count_key(&ukdev->uk_hdr);
-	n = sprintf(&buf[0], "%d keys installed\n", key_cnt);
+	n = scnprintf(&buf[0], PAGE_SIZE, "%d keys installed\n", key_cnt);
 
 	for (index = 0; index < key_cnt; index++) {
 		unifykey = uk_find_item_by_id(&ukdev->uk_hdr, index);
-		if (unifykey)
-			n += sprintf(&buf[n], "%02d: %s, %s, %x\n",
-				index, unifykey->name,
-				keydev[unifykey->dev], unifykey->perm);
+		if (!unifykey)
+			continue;
+		/* one line worst case: index + name + dev + perm <= 73 */
+		if (n >= PAGE_SIZE - LIST_LINE_MAX)
+			break;
+		n += scnprintf(&buf[n], PAGE_SIZE - n, "%02d: %s, %s, %x\n",
+			index, unifykey->name,
+			keydev[unifykey->dev], unifykey->perm);
 	}
 	buf[n] = 0;
 
@@ -844,7 +880,7 @@ static ssize_t exist_show(const struct class *cla,
 	if (keystate > 2)
 		keystate = 2;
 
-	n = sprintf(buf, "%s\n", state[keystate]);
+	n = scnprintf(buf, PAGE_SIZE, "%s\n", state[keystate]);
 	buf[n] = 0;
 
 	return n;
@@ -881,7 +917,7 @@ static ssize_t secure_show(const struct class *cla,
 	if (secure > 1)
 		secure = 1;
 _out:
-	n = sprintf(buf, "%s\n", state[secure]);
+	n = scnprintf(buf, PAGE_SIZE, "%s\n", state[secure]);
 	buf[n] = 0;
 
 	return n;
@@ -918,7 +954,7 @@ static ssize_t encrypt_show(const struct class *cla,
 	if (encrypt > 1)
 		encrypt = 1;
 _out:
-	n = sprintf(buf, "%s\n", state[encrypt]);
+	n = scnprintf(buf, PAGE_SIZE, "%s\n", state[encrypt]);
 	buf[n] = 0;
 
 	return n;
@@ -970,7 +1006,7 @@ static ssize_t name_show(const struct class *cla,
 		return 0;
 	}
 
-	n = sprintf(buf, "%s\n", curkey->name);
+	n = scnprintf(buf, PAGE_SIZE, "%s\n", curkey->name);
 	buf[n] = 0;
 
 	return n;
@@ -990,12 +1026,11 @@ static ssize_t name_store(const struct class *cla,
 	size_t			reval;
 
 	ukdev = container_of(cla, struct aml_uk_dev, cls);
-	curkey = ukdev->curkey;
 
-	if (count >= KEY_UNIFY_NAME_LEN)
-		count = KEY_UNIFY_NAME_LEN - 1;
+	if (count > KEY_UNIFY_NAME_LEN)
+		return -EINVAL;
 
-	if (count <= 0) {
+	if (count <= 1) {
 		pr_err(" count=%zd is invalid in %s\n", count, __func__);
 		return -EINVAL;
 	}
@@ -1072,6 +1107,8 @@ static ssize_t read_show(const struct class *cla,
 		}
 		if (curkey->dev == KEY_SECURE)
 			keysize = SHA256_SUM_LEN;
+		if (keysize > PAGE_SIZE - 1)
+			keysize = PAGE_SIZE - 1;
 		pr_err("name: %s, size %d\n", curkey->name, keysize);
 		keydata = kzalloc(keysize, GFP_KERNEL);
 		if (!keydata) {
@@ -1104,7 +1141,7 @@ static ssize_t write_store(const struct class *cla,
 {
 	struct aml_uk_dev *ukdev;
 	struct key_item_t	*curkey;
-	int			ret;
+	int			ret = -EINVAL;
 	unsigned char		*keydata = NULL;
 	size_t			key_len = 0;
 
@@ -1119,8 +1156,10 @@ static ssize_t write_store(const struct class *cla,
 	if (curkey) {
 		keydata = kzalloc(count, GFP_KERNEL);
 
-		if (!keydata)
-			goto _out;
+		if (!keydata) {
+			ret = -ENOMEM;
+			return ret;
+		}
 
 		/* check string */
 		for (key_len = 0; key_len < count; key_len++)
@@ -1142,12 +1181,11 @@ static ssize_t write_store(const struct class *cla,
 			       __func__, __LINE__);
 			goto _out;
 		}
+		ret = count;
 	}
 _out:
 	kfree(keydata);
-	keydata = NULL;
-
-	return count;
+	return ret;
 }
 
 static ssize_t attach_show(const struct class *cla,
@@ -1159,7 +1197,8 @@ static ssize_t attach_show(const struct class *cla,
 
 	/* show attach status. */
 	ukdev = container_of(cla, struct aml_uk_dev, cls);
-	n = sprintf(buf, "%s\n", (ukdev->init_flag == 0 ? "no" : "yes"));
+	n = scnprintf(buf, PAGE_SIZE, "%s\n",
+		      (ukdev->init_flag == 0 ? "no" : "yes"));
 	buf[n] = 0;
 
 	return n;
@@ -1170,9 +1209,12 @@ static ssize_t attach_store(const struct class *cla,
 			const char *buf, size_t count)
 {
 	struct aml_uk_dev *ukdev;
+	int ret;
 
 	ukdev = container_of(cla, struct aml_uk_dev, cls);
-	key_unify_init(ukdev, NULL, KEY_UNIFY_NAME_LEN);
+	ret = key_unify_init(ukdev, NULL, KEY_UNIFY_NAME_LEN);
+	if (ret < 0)
+		return ret;
 
 	return count;
 }
@@ -1271,7 +1313,7 @@ static ssize_t help_show(const struct class *class,
 {
 	ssize_t n = 0;
 
-	n = sprintf(buf, "%s", unifykeys_help_str);
+	n = scnprintf(buf, PAGE_SIZE, "%s", unifykeys_help_str);
 	buf[n] = 0;
 
 	return n;
@@ -1427,6 +1469,8 @@ error3:
 error2:
 	unregister_chrdev_region(ukdev->uk_devno, 1);
 error1:
+	uk_dt_release(pdev);
+	ukdev_global = NULL;
 	devm_kfree(&pdev->dev, ukdev);
 out:
 	amlkey_if_deinit();
@@ -1446,6 +1490,7 @@ static void aml_unifykeys_remove(struct platform_device *pdev)
 	cdev_del(&ukdev->cdev);
 	class_unregister(&ukdev->cls);
 	platform_set_drvdata(pdev, NULL);
+	ukdev_global = NULL;
 	amlkey_if_deinit();
 	while (storage_device[i]) {
 		if (storage_device[i]->unifykey_notifier_list.head)

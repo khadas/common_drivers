@@ -47,4 +47,5 @@ unsigned long secure_storage_tell(u8 *name, u32 *retval);
 unsigned long secure_storage_status(u8 *name, u32 *retval);
 void *secure_storage_getbuf(u32 *size);
 int __init security_key_init(struct platform_device *pdev);
+void security_key_deinit(void);
 #endif

@@ -246,8 +246,13 @@ static u32 Tlv_ReadObject(u8 *input, int32_t len,
 		switch (tag) {
 		case EMTLVOBJNAMESIZE:
 			pcontent->namesize = *((u32 *)(input + idx));
+			if (pcontent->namesize > MAX_OBJ_NAME_LEN - 1)
+				goto tlv_readkeycontent_err;
 			break;
 		case EMTLVOBJNAME:
+			if (pcontent->namesize == 0 ||
+			    pcontent->namesize > length)
+				goto tlv_readkeycontent_err;
 			memset(pcontent->name, 0, MAX_OBJ_NAME_LEN);
 			memcpy(pcontent->name, input + idx, pcontent->namesize);
 			break;
@@ -266,6 +271,9 @@ static u32 Tlv_ReadObject(u8 *input, int32_t len,
 			memcpy(pcontent->hashptr, input + idx, length);
 			break;
 		case EMTLVOBJDATABUF:
+			if (pcontent->datasize == 0 ||
+			    pcontent->datasize > length)
+				goto tlv_readkeycontent_err;
 			pcontent->dataptr = kmalloc(pcontent->datasize,
 						    GFP_KERNEL);
 			if (!pcontent->dataptr)
@@ -278,10 +286,13 @@ static u32 Tlv_ReadObject(u8 *input, int32_t len,
 		}
 		idx += length;
 	}
+	if (pcontent->datasize && !pcontent->dataptr)
+		goto tlv_readkeycontent_err;
 	return sum;
 
 tlv_readkeycontent_err:
 	kfree(pcontent->dataptr);
+	pcontent->dataptr = NULL;
 	return 0;
 }
 
@@ -371,7 +382,7 @@ static int normalkey_hash(u8 *data, u32 len, u8 *hash)
 {
 	struct crypto_shash *tfm;
 	struct shash_desc *desc;
-	int ret = -1;
+	int ret;
 
 	memset(hash, 0, SHA256_DIGEST_SIZE);
 	tfm = crypto_alloc_shash("sha256", 0, 0);
@@ -461,7 +472,7 @@ int normalkey_add(const u8 *name, u8 *buffer, u32 len, u32 attr)
 		return -1;
 
 	namelen = strlen(name);
-	if (namelen > MAX_OBJ_NAME_LEN)
+	if (namelen >= MAX_OBJ_NAME_LEN)
 		return -1;
 
 	obj = normalkey_get(name);
@@ -624,6 +635,8 @@ int normalkey_readfromblock(void *block, unsigned long size)
 			break;
 		}
 		idx += ret;
+		if (!obj->dataptr)
+			continue;
 		normalkey_hash(obj->dataptr, obj->datasize, hash);
 		if (memcmp(hash, obj->hashptr, 32)) {
 			kfree(obj->dataptr);

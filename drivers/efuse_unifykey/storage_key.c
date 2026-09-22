@@ -27,7 +27,7 @@
 #define SECUREKEY_SIZE		SECURESTORAGE_WHOLE_SIZE
 
 static DEFINE_MUTEX(securekey_lock);
-u8 *securekey_prebuf;
+static u8 *securekey_prebuf;
 
 struct storagekey_info_t {
 	u8  *buffer;
@@ -53,7 +53,7 @@ int is_valid_unifykey_storage_type(u32 storage_type)
 		return 0;
 	}
 
-	return -EINVAL;
+	return 1;
 }
 
 int register_unifykey_types(struct unifykey_type *uk_type)
@@ -73,13 +73,18 @@ int register_unifykey_types(struct unifykey_type *uk_type)
 		goto error;
 	}
 
+	if (!uk_type->ops || !unifykey_types.ops) {
+		ret = -EINVAL;
+		goto error;
+	}
+
 	unifykey_types.storage_type = uk_type->storage_type;
 	unifykey_types.ops->read = uk_type->ops->read;
 	unifykey_types.ops->write = uk_type->ops->write;
 
 error:
 	if (ret)
-		pr_err("register unifykey types failed: %d", ret);
+		pr_err("register unifykey types failed: %d\n", ret);
 	return ret;
 }
 EXPORT_SYMBOL(register_unifykey_types);
@@ -112,7 +117,7 @@ static s32 _amlkey_init(u8 *seed, u32 len, int encrypt_type)
 	}
 
 	uk_type = &unifykey_types;
-	if (unlikely(!uk_type->ops->read)) {
+	if (!uk_type->ops || unlikely(!uk_type->ops->read)) {
 		ret = -3;
 		goto error;
 	}
@@ -129,12 +134,14 @@ static s32 _amlkey_init(u8 *seed, u32 len, int encrypt_type)
 				 &actual_size);
 	if (ret) {
 		memset(storagekey_info.buffer, 0, SECURESTORAGE_HEAD_SIZE);
+		storagekey_info.buffer = NULL;
 		ret = -5;
 		goto _out;
 	}
 
 	if (actual_size >= (1U << 20)) {
 		memset(storagekey_info.buffer, 0, SECURESTORAGE_HEAD_SIZE);
+		storagekey_info.buffer = NULL;
 		ret = -6;
 		goto _out;
 	}
@@ -150,7 +157,7 @@ _out:
 
 error:
 	if (ret)
-		pr_err("amlkey init failed: %d", ret);
+		pr_err("amlkey init failed: %d\n", ret);
 	return ret;
 }
 
@@ -166,6 +173,7 @@ int securekey_prebuf_init(void)
 void securekey_prebuf_deinit(void)
 {
 	kfree(securekey_prebuf);
+	securekey_prebuf = NULL;
 }
 
 static u32 _amlkey_exist(const u8 *name)
@@ -291,7 +299,7 @@ static ssize_t _amlkey_write(const u8 *name, u8 *buffer,
 	buf = securekey_prebuf;
 
 	memcpy(buf, storagekey_info.buffer, storagekey_info.size);
-	if (!uk_type->ops->write) {
+	if (!uk_type->ops || !uk_type->ops->write) {
 		err = -7;
 		retval = 0;
 		mutex_unlock(&securekey_lock);
@@ -306,7 +314,7 @@ static ssize_t _amlkey_write(const u8 *name, u8 *buffer,
 
 _out:
 	if (err)
-		pr_err("amlkey write failed: %d", err);
+		pr_err("amlkey write failed: %d\n", err);
 	return retval;
 }
 
@@ -330,8 +338,7 @@ static s32 _amlkey_init_normal(u8 *seed, u32 len, int encrypt_type)
 		err = -1;
 		goto error;
 	}
-
-	if (!unifykey_types.ops->read) {
+	if (!unifykey_types.ops || !unifykey_types.ops->read) {
 		err = -2;
 		goto error;
 	}
@@ -342,6 +349,7 @@ static s32 _amlkey_init_normal(u8 *seed, u32 len, int encrypt_type)
 	}
 
 	mutex_lock(&normalkey_lock);
+	memset(normal_block, 0, normal_blksz);
 	ret = unifykey_types.ops->read(normal_block,
 				       normal_blksz,
 				       &normal_flashsize);
@@ -364,7 +372,7 @@ finish:
 
 error:
 	if (err)
-		pr_err("amlkey init normal failed: %d", err);
+		pr_err("amlkey init normal failed: %d\n", err);
 	return ret;
 }
 
@@ -414,7 +422,7 @@ static unsigned int _amlkey_read_normal(const u8 *name, u8 *buffer, u32 len)
 
 	mutex_lock(&normalkey_lock);
 	obj = normalkey_get(name);
-	if (obj && len >= obj->datasize) {
+	if (obj && obj->dataptr && len >= obj->datasize) {
 		size = obj->datasize;
 		memcpy(buffer, obj->dataptr, size);
 	}
@@ -434,8 +442,7 @@ static ssize_t _amlkey_write_normal(const u8 *name, u8 *buffer,
 		err = -1;
 		goto error;
 	}
-
-	if (!unifykey_types.ops->write) {
+	if (!unifykey_types.ops || !unifykey_types.ops->write) {
 		err = -2;
 		goto error;
 	}
@@ -469,7 +476,7 @@ unlock:
 
 error:
 	if (err)
-		pr_err("amlkey write normal failed: %d", err);
+		pr_err("amlkey write normal failed: %d\n", err);
 	return ret;
 }
 
@@ -491,7 +498,7 @@ static s32 _amlkey_hash_normal(const u8 *name, u8 *hash)
 
 int normal_key_init(struct platform_device *pdev)
 {
-	u32 blksz;
+	u32 blksz = 0;
 	int ret;
 
 	ret = device_property_read_u32(&pdev->dev, "blocksize", &blksz);
@@ -510,6 +517,7 @@ int normal_key_init(struct platform_device *pdev)
 void normal_key_deinit(void)
 {
 	kfree(normal_block);
+	normal_block = NULL;
 }
 
 enum amlkey_if_type {
@@ -518,7 +526,7 @@ enum amlkey_if_type {
 	IFTYPE_MAX
 };
 
-struct amlkey_if amlkey_ifs[] = {
+static struct amlkey_if amlkey_ifs[] = {
 	[IFTYPE_SECURE_STORAGE] = {
 		.init = _amlkey_init,
 		.exist = _amlkey_exist,
@@ -546,23 +554,27 @@ int __init amlkey_if_init(struct platform_device *pdev)
 	int ret;
 
 	ret = security_key_init(pdev);
-	if (ret != -EOPNOTSUPP) {
+	if (ret == 0) {
 		pr_info("secure key used!\n");
 		amlkey_if = &amlkey_ifs[IFTYPE_SECURE_STORAGE];
-		ret = securekey_prebuf_init();
-		return ret;
+		return securekey_prebuf_init();
 	}
-
-	pr_info("normal key used!\n");
-	ret = normal_key_init(pdev);
-	amlkey_if = &amlkey_ifs[IFTYPE_NORMAL_STORAGE];
+	if (ret == -EOPNOTSUPP) {
+		pr_info("normal key used!\n");
+		ret = normal_key_init(pdev);
+		amlkey_if = &amlkey_ifs[IFTYPE_NORMAL_STORAGE];
+	}
 
 	return ret;
 }
 
 void amlkey_if_deinit(void)
 {
+	security_key_deinit();
+
 	securekey_prebuf_deinit();
 
 	normal_key_deinit();
+
+	amlkey_if = NULL;
 }

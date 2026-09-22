@@ -6696,6 +6696,7 @@ static int vidioc_streamon(struct file *file, void *priv, enum v4l2_buf_type i)
 		node->porttype == TVIN_PORT_VIU2_VD1)) {
 		pr_info("start screencap but no video\n");
 		is_black_frame[node->vid] = true;
+		fh->is_streamed_on = 1;
 	} else {
 		is_black_frame[node->vid] = false;
 	}

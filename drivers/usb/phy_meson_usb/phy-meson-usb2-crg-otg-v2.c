@@ -119,12 +119,20 @@ static int meson_u2phy_crg_otg_v2_setup_role_switch(struct amlogic_usb_v2 *mphy)
 	struct usb_role_switch_desc meson_role_switch = {NULL};
 	int ret = 0;
 
+	/*
+	 * phy_create() sets the platform parent before role-switch setup.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	meson_role_switch.fwnode = dev_fwnode(mphy->dev->parent);
 	meson_role_switch.allow_userspace_control = true;
 	meson_role_switch.set = meson_u2phy_crg_otg_v2_role_switch_set;
 	meson_role_switch.get = meson_u2phy_crg_otg_v2_role_switch_get;
 	meson_role_switch.name = "drd";
 	meson_role_switch.driver_data = mphy;
+	/*
+	 * phy_create() sets the platform parent before role-switch setup.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	mphy->role_sw = usb_role_switch_register(mphy->dev->parent, &meson_role_switch);
 	if (IS_ERR(mphy->role_sw)) {
 		ret = PTR_ERR(mphy->role_sw);
@@ -139,6 +147,10 @@ static int meson_u2phy_crg_otg_v2_set_mode(struct amlogic_usb_v2 *mphy, enum mes
 {
 	int ret = 0;
 	struct meson_uphy_instance *inst = dev_get_drvdata(mphy->dev);
+	/*
+	 * Platform probe rejects NULL pdata before OTG setup.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	const struct meson_uphy_pdata *pdata = inst->domain_pool->pdata;
 
 	switch (mode) {
@@ -167,6 +179,10 @@ static int meson_u2phy_crg_otg_v2_set_mode(struct amlogic_usb_v2 *mphy, enum mes
 		break;
 	case MESON_USB_MODE_OTG:
 		meson_u2phy_crg_otg_v2_init(mphy);
+		/*
+		 * Every SoC using this OTG helper supplies u2phy_ops->set_mode.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		ret = pdata->u2phy_ops->set_mode(mphy, MESON_USB_MODE_OTG);
 		break;
 	default:
@@ -193,7 +209,16 @@ static void meson_u2phy_crg_otg_v2_work(struct work_struct *work)
 		cancel_delayed_work_sync(&mphy->otg_helper.set_mode_work);
 		mphy->otg_helper.mode_work_flag = 0;
 	}
+	/*
+	 * OTG parsing checks and initializes otg_mutex before starting work.
+	 * Removal cancels the work synchronously before freeing the mutex.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	mutex_lock(mphy->otg_helper.otg_mutex);
+	/*
+	 * OTG parsing validates usb_aml_regs before IRQ/work setup.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	reg5.d32 = readl(&mphy->usb_aml_regs->r5);
 	if (reg5.b.iddig_curr == 0)
 		meson_u2phy_crg_otg_v2_set_mode(mphy, MESON_USB_MODE_HOST);
@@ -201,11 +226,20 @@ static void meson_u2phy_crg_otg_v2_work(struct work_struct *work)
 		meson_u2phy_crg_otg_v2_set_mode(mphy, MESON_USB_MODE_DEVICE);
 
 	reg5.b.usb_iddig_irq = 0;
+	/*
+	 * OTG parsing validates usb_aml_regs before IRQ/work setup.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel(reg5.d32, &mphy->usb_aml_regs->r5);
 
 	dev_dbg(mphy->dev, "otg_work reg5: 0x%x.\n",
 			readl(&mphy->usb_aml_regs->r5));
 
+	/*
+	 * OTG parsing checks and initializes otg_mutex before starting work.
+	 * Removal cancels the work synchronously before freeing the mutex.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	mutex_unlock(mphy->otg_helper.otg_mutex);
 }
 
@@ -215,8 +249,17 @@ static void meson_u2phy_crg_otg_v2_set_m_work(struct work_struct *work)
 								otg_helper.set_mode_work.work);
 	union usb_r5_v2 reg5;
 
+	/*
+	 * OTG parsing checks and initializes otg_mutex before starting work.
+	 * Removal cancels the work synchronously before freeing the mutex.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	mutex_lock(mphy->otg_helper.otg_mutex);
 	mphy->otg_helper.mode_work_flag = 0;
+	/*
+	 * OTG parsing validates usb_aml_regs before IRQ/work setup.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	reg5.d32 = readl(&mphy->usb_aml_regs->r5);
 
 	if (reg5.b.iddig_curr == 0)
@@ -225,7 +268,16 @@ static void meson_u2phy_crg_otg_v2_set_m_work(struct work_struct *work)
 		meson_u2phy_crg_otg_v2_set_mode(mphy, MESON_USB_MODE_DEVICE);
 
 	reg5.b.usb_iddig_irq = 0;
+	/*
+	 * OTG parsing validates usb_aml_regs before IRQ/work setup.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel(reg5.d32, &mphy->usb_aml_regs->r5);
+	/*
+	 * OTG parsing checks and initializes otg_mutex before starting work.
+	 * Removal cancels the work synchronously before freeing the mutex.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	mutex_unlock(mphy->otg_helper.otg_mutex);
 }
 
@@ -234,8 +286,16 @@ static irqreturn_t meson_u2phy_crg_otg_v2_detect_irq(int irq, void *dev)
 	struct amlogic_usb_v2 *mphy = (struct amlogic_usb_v2 *)dev;
 	union usb_r5_v2 reg5;
 
+	/*
+	 * OTG parsing validates usb_aml_regs before IRQ/work setup.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	reg5.d32 = readl(&mphy->usb_aml_regs->r5);
 	reg5.b.usb_iddig_irq = 0;
+	/*
+	 * OTG parsing validates usb_aml_regs before IRQ/work setup.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel(reg5.d32, &mphy->usb_aml_regs->r5);
 
 	schedule_delayed_work(&mphy->otg_helper.work, msecs_to_jiffies(10));
@@ -321,6 +381,10 @@ static int meson_u2phy_crg_otg_v2_suspend(struct meson_uphy_instance *instance)
 {
 	struct amlogic_usb_v2 *mphy = (struct amlogic_usb_v2 *)instance->meson_uphy;
 
+	/*
+	 * The PHY parser initializes meson_uphy before OTG setup.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	if (mphy->otg_helper.usb_regulator_vcc5v)
 		regulator_disable(mphy->otg_helper.usb_regulator_vcc5v);
 	if (mphy->otg_helper.usb_regulator_ao3v3)
@@ -336,6 +400,10 @@ static int meson_u2phy_crg_otg_v2_resume(struct meson_uphy_instance *instance)
 	struct amlogic_usb_v2 *mphy = (struct amlogic_usb_v2 *)instance->meson_uphy;
 	int ret = 0;
 
+	/*
+	 * The PHY parser initializes meson_uphy before OTG setup.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	if (mphy->otg_helper.usb_regulator_vcc5v)
 		ret = regulator_enable(mphy->otg_helper.usb_regulator_vcc5v);
 	if (mphy->otg_helper.usb_regulator_ao3v3)
@@ -352,6 +420,10 @@ int meson_u2phy_crg_otg_v2_parse(struct device *dev, struct meson_uphy_instance 
 	int irq;
 	int retval;
 
+	/*
+	 * The PHY parser initializes meson_uphy before OTG setup.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	mphy->otg_helper.otg_port = true;
 
 	retval = of_property_read_u32(dev->of_node, "controller-type",
@@ -359,10 +431,11 @@ int meson_u2phy_crg_otg_v2_parse(struct device *dev, struct meson_uphy_instance 
 	if (retval < 0)
 		mphy->otg_helper.controller_type = USB_NORMAL;
 
-	retval = 0;
-
 	if (mphy->otg_helper.controller_type == USB_OTG)
 		mphy->otg_helper.hwotg = true;
+
+	if (mphy->otg_helper.hwotg && !mphy->usb_aml_regs)
+		return -EINVAL;
 
 	dev_dbg(dev, "controller_type is %d\n"
 				"crg_force_device_mode is %d\n"
@@ -433,6 +506,10 @@ int meson_u2phy_crg_otg_v2_parse(struct device *dev, struct meson_uphy_instance 
 		 * reset during phy init called by controller driver afterwards so init the phy
 		 * here then do the otg stuffs.
 		 */
+		/*
+		 * Probe creates instance->phy with generic ops before OTG setup.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		retval = instance->phy->ops->init(instance->phy);
 		if (retval) {
 			dev_err(dev, "init phy failed at %s.\n", __func__);

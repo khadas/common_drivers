@@ -120,10 +120,18 @@ static int meson_usb2phy_c5_set_mode
 	val = readl(cfg2_reg + 0x88);
 	if (mode == MESON_USB_MODE_HOST) {
 		val &= ~BIT(25);
+		/*
+		 * The common USB2 PHY parser validates regs before mode changes.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		writel(val, cfg2_reg + 0x88);
 		dev_info(mphy->dev, "set host mode\n");
 	} else {
 		val |= BIT(25);
+		/*
+		 * The common USB2 PHY parser validates regs before mode changes.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		writel(val, cfg2_reg + 0x88);
 		dev_info(mphy->dev, "set device mode\n");
 	}

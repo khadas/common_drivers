@@ -121,11 +121,14 @@ static void aw35615_bist_work(struct work_struct *work)
 	}
 
 	if (chip->port.PolicyIsSource == 0) {
-		DeviceRead(&chip->port, regInterruptb, 2, &data_buf[0]);
-		DeviceRead(&chip->port, regInterrupt, 1, &data_buf[2]);
+		/* DeviceRead() returns the number of I2C messages transferred. */
+		if (DeviceRead(&chip->port, regInterruptb, 2, &data_buf[0]) != 2 ||
+		    DeviceRead(&chip->port, regInterrupt, 1, &data_buf[2]) != 2)
+			return;
 		AW_LOG("regInterruptb = 0x%x regStatus0 = 0x%x regInterrupt = 0x%x\n", data_buf[0], data_buf[1], data_buf[2]);
 		if (data_buf[0] & 0x1) {
-			hrtimer_start(&chip->bist_timer, ktime_set(chip->source_end_timer / 1000, chip->source_end_timer * 1000000), HRTIMER_MODE_REL);
+			hrtimer_start(&chip->bist_timer,
+				      ms_to_ktime(chip->source_end_timer), HRTIMER_MODE_REL);
 			AW_LOG("go sink check\n");
 		} else {
 			AW_LOG("go sink set SDAC\n");
@@ -136,11 +139,14 @@ static void aw35615_bist_work(struct work_struct *work)
 
 	if (chip->port.PolicyIsSource == 1) {
 		chip->port.SOURCE_Flag_end = 1;
-		DeviceRead(&chip->port, regInterruptb, 2, &data_buf[0]);
-		DeviceRead(&chip->port, regInterrupt, 1, &data_buf[2]);
+		/* DeviceRead() returns the number of I2C messages transferred. */
+		if (DeviceRead(&chip->port, regInterruptb, 2, &data_buf[0]) != 2 ||
+		    DeviceRead(&chip->port, regInterrupt, 1, &data_buf[2]) != 2)
+			return;
 		AW_LOG("regInterruptb = 0x%x regStatus0 = 0x%x regInterrupt = 0x%x\n", data_buf[0], data_buf[1], data_buf[2]);
 		if (data_buf[0] & 0x1) {
-			hrtimer_start(&chip->bist_timer, ktime_set(chip->source_end_timer / 1000, chip->source_end_timer * 1000000), HRTIMER_MODE_REL);
+			hrtimer_start(&chip->bist_timer,
+				      ms_to_ktime(chip->source_end_timer), HRTIMER_MODE_REL);
 			AW_LOG("go source check\n");
 		} else {
 			AW_LOG("go source set SDAC\n");

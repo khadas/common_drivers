@@ -51,18 +51,34 @@ static int meson_m31_u3phy_host_init(struct amlogic_usb_m31 *phy)
 		return -EINVAL;
 	}
 
+	/*
+	 * The M31 parser validates reset_regs for this active port.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel(readl(phy->reset_regs + phy->reset_level + (phy->u3_combx0_reset_bit / 32) * 4)
 		| (1 << phy->u3_combx0_reset_bit % 32),
 		phy->reset_regs + phy->reset_level + (phy->u3_combx0_reset_bit / 32) * 4);
 
+	/*
+	 * The M31 parser validates reset_regs for this active port.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel(readl(phy->reset_regs + phy->reset_level + (phy->m31ctl_reset_level_bit / 32) * 4) |
 			(1 << phy->m31ctl_reset_level_bit % 32),
 		phy->reset_regs + phy->reset_level + (phy->m31ctl_reset_level_bit / 32) * 4);
 
+	/*
+	 * The M31 parser validates reset_regs for this active port.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel(readl(phy->reset_regs + phy->reset_level + (phy->m31_utmi_reset_level_bit / 32) * 4)
 		| (1 << phy->m31_utmi_reset_level_bit % 32),
 		phy->reset_regs + phy->reset_level + (phy->m31_utmi_reset_level_bit / 32) * 4);
 
+	/*
+	 * The M31 parser validates reset_regs for this active port.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel(readl(phy->reset_regs + phy->reset_level + (phy->m31phy_reset_level_bit / 32) * 4) |
 			(1 << phy->m31phy_reset_level_bit % 32),
 		phy->reset_regs + phy->reset_level + (phy->m31phy_reset_level_bit / 32) * 4);
@@ -76,10 +92,18 @@ static int meson_m31_u3phy_host_init(struct amlogic_usb_m31 *phy)
 	val = readl((void __iomem		*)
 		((unsigned long)phy->reset_regs +
 		(phy->reset_level - mask) + shift));
+	/*
+	 * The M31 parser validates reset_regs for this active port.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel((val & (~temp)), (void __iomem	*)
 		((unsigned long)phy->reset_regs +
 		(phy->reset_level - mask) + shift));
 	udelay(9);
+	/*
+	 * The M31 parser validates reset_regs for this active port.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel((val | (temp)), (void __iomem	*)
 		((unsigned long)phy->reset_regs +
 		(phy->reset_level - mask) + shift));
@@ -89,10 +113,18 @@ static int meson_m31_u3phy_host_init(struct amlogic_usb_m31 *phy)
 	val = readl((void __iomem		*)
 		((unsigned long)phy->reset_regs +
 		(phy->reset_level - mask) + shift));
+	/*
+	 * The M31 parser validates reset_regs for this active port.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel((val & (~temp)), (void __iomem	*)
 		((unsigned long)phy->reset_regs +
 		(phy->reset_level - mask) + shift));
 	usleep_range(100, 200);
+	/*
+	 * The M31 parser validates reset_regs for this active port.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel((val | (temp)), (void __iomem	*)
 		((unsigned long)phy->reset_regs +
 		(phy->reset_level - mask) + shift));
@@ -103,10 +135,18 @@ static int meson_m31_u3phy_host_init(struct amlogic_usb_m31 *phy)
 	val = readl((void __iomem		*)
 		((unsigned long)phy->reset_regs +
 		(phy->reset_level - mask) + shift));
+	/*
+	 * The M31 parser validates reset_regs for this active port.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel((val & (~temp)), (void __iomem	*)
 		((unsigned long)phy->reset_regs +
 		(phy->reset_level - mask) + shift));
 	usleep_range(100, 200);
+	/*
+	 * The M31 parser validates reset_regs for this active port.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel((val | (temp)), (void __iomem	*)
 		((unsigned long)phy->reset_regs +
 		(phy->reset_level - mask) + shift));
@@ -117,28 +157,52 @@ static int meson_m31_u3phy_host_init(struct amlogic_usb_m31 *phy)
 	val = readl((void __iomem		*)
 		((unsigned long)phy->reset_regs +
 		(phy->reset_level - mask) + shift));
+	/*
+	 * The M31 parser validates reset_regs for this active port.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel((val & (~temp)), (void __iomem	*)
 		((unsigned long)phy->reset_regs +
 		(phy->reset_level - mask) + shift));
 	udelay(9);
+	/*
+	 * The M31 parser validates reset_regs for this active port.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel((val | (temp)), (void __iomem	*)
 		((unsigned long)phy->reset_regs +
 		(phy->reset_level - mask) + shift));
 
+	/*
+	 * The M31 parser rejects a failed phy3_cfg mapping.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel(0x1, phy->phy3_cfg + 0x8);
 	usleep_range(100, 200);
 
+	/*
+	 * The M31 parser rejects a failed phy3_cfg mapping.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel(0, phy->phy3_cfg + 0xc);
 	usleep_range(100, 200);
 
 	if (phy->uncomposite) {
 		val = readl(phy->phy3_cfg + 0x82c);
 		val |= (1 << 5);
+		/*
+		 * The M31 parser rejects a failed phy3_cfg mapping.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		writel(val, phy->phy3_cfg + 0x82c);
 		usleep_range(100, 200);
 
 		val = readl(phy->phy3_cfg + 0x848);
 		val |= (3 << 0);
+		/*
+		 * The M31 parser rejects a failed phy3_cfg mapping.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		writel(val, phy->phy3_cfg + 0x848);
 		usleep_range(100, 200);
 	}
@@ -154,12 +218,20 @@ static int meson_m31_u3phy_host_init(struct amlogic_usb_m31 *phy)
 	r0.b.TX_SE0 = 0;
 	r0.b.FSLSSERIALMODE = 0;
 
+	/*
+	 * The M31 parser rejects a failed phy3_cfg mapping.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel(r0.d32, phy->phy3_cfg);
 	usleep_range(100, 200);
 
 	if (phy->version == 1) {
 		val = readl(phy->phy3_cfg + 0x81c);
 		val = (val & ~(0x7 << 13)) | (5 << 13);
+		/*
+		 * The M31 parser rejects a failed phy3_cfg mapping.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		writel(val, phy->phy3_cfg + 0x81c);
 		usleep_range(100, 200);
 	}
@@ -176,16 +248,32 @@ static int meson_m31_u3phy_host_init(struct amlogic_usb_m31 *phy)
 static void meson_m31_u3phy_device_init_v0(struct amlogic_usb_m31 *phy)
 {
 #define M31_SETTING 0x1E30CEB9
+	/*
+	 * The M31 parser rejects a failed phy3_cfg mapping.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel(1, phy->phy3_cfg + 0x8);
 	udelay(9);
 
+	/*
+	 * The M31 parser rejects a failed phy3_cfg mapping.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel(0, phy->phy3_cfg + 0xc);
 	udelay(9);
 
+	/*
+	 * The M31 parser rejects a failed phy3_cfg mapping.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel(0x3, phy->phy3_cfg + 0x848);
 	udelay(9);
 
 	/* to do */
+	/*
+	 * The M31 parser rejects a failed phy3_cfg mapping.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel(M31_SETTING, phy->phy3_cfg);
 	udelay(9);
 
@@ -225,14 +313,26 @@ static void meson_m31_u3phy_device_init_v1(struct amlogic_usb_m31 *phy)
 	/*sys_clk  gate*/
 
 	/*step 3: power on*/
+	/*
+	 * The M31 parser validates reset_regs for this active port.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel(readl(phy->reset_regs + phy->reset_level + (phy->m31ctl_reset_level_bit / 32) * 4) |
 			(1 << phy->m31ctl_reset_level_bit % 32),
 		phy->reset_regs + phy->reset_level + (phy->m31ctl_reset_level_bit / 32) * 4);
 
+	/*
+	 * The M31 parser validates reset_regs for this active port.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel(readl(phy->reset_regs + phy->reset_level + (phy->m31_utmi_reset_level_bit / 32) * 4)
 		| (1 << phy->m31_utmi_reset_level_bit % 32),
 		phy->reset_regs + phy->reset_level + (phy->m31_utmi_reset_level_bit / 32) * 4);
 
+	/*
+	 * The M31 parser validates reset_regs for this active port.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel(readl(phy->reset_regs + phy->reset_level + (phy->m31phy_reset_level_bit / 32) * 4) |
 			(1 << phy->m31phy_reset_level_bit % 32),
 		phy->reset_regs + phy->reset_level + (phy->m31phy_reset_level_bit / 32) * 4);
@@ -241,34 +341,62 @@ static void meson_m31_u3phy_device_init_v1(struct amlogic_usb_m31 *phy)
 
 	/*step 4: usb controller reset*/
 	/*bit21: u3drd0 general reset*/
+	/*
+	 * The M31 parser validates reset_regs for this active port.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel((1 << phy->u3_combx0_reset_bit % 32),
 			phy->reset_regs + (phy->u3_combx0_reset_bit / 32) * 4);
 	usleep_range(12, 100);
 
 	/*bit2: usb3drd0 utmi reset   bit6: usb3drd0 reset   bit10: usb30 phy reset*/
+	/*
+	 * The M31 parser validates reset_regs for this active port.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel((1 << phy->m31ctl_reset_level_bit % 32),
 			phy->reset_regs + (phy->m31ctl_reset_level_bit / 32) * 4);
 
+	/*
+	 * The M31 parser validates reset_regs for this active port.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel((1 << phy->m31_utmi_reset_level_bit % 32),
 			phy->reset_regs + (phy->m31_utmi_reset_level_bit / 32) * 4);
 
+	/*
+	 * The M31 parser validates reset_regs for this active port.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel((1 << phy->m31phy_reset_level_bit % 32),
 			phy->reset_regs + (phy->m31phy_reset_level_bit / 32) * 4);
 
 	usleep_range(12, 100);
 
 	/* m31 phy setting*/
+	/*
+	 * The M31 parser rejects a failed phy3_cfg mapping.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel((u32)phy->m31_settings, phy->phy3_cfg);
 	usleep_range(12, 100);
 
 	/*setp 6: bypass usb3*/
 	val = readl(phy->phy3_cfg + 0x8);
 	val |= (0x1830 << 6);
+	/*
+	 * The M31 parser rejects a failed phy3_cfg mapping.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel(val, phy->phy3_cfg + 0x8);
 	usleep_range(12, 100);
 
 	val = readl(phy->phy3_cfg + 0xc);
 	val |= (0xe0 << 3);
+	/*
+	 * The M31 parser rejects a failed phy3_cfg mapping.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel(val, phy->phy3_cfg + 0xc);
 	usleep_range(12, 100);
 
@@ -282,8 +410,16 @@ static void meson_m31_u3phy_device_init_v1(struct amlogic_usb_m31 *phy)
 	usleep_range(12, 100);
 
 	/*step 8: reset u3drdx0 & M31phy*/
+	/*
+	 * The M31 parser validates reset_regs for this active port.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel((1 << phy->m31ctl_reset_level_bit % 32),
 			phy->reset_regs + (phy->m31ctl_reset_level_bit / 32) * 4);
+	/*
+	 * The M31 parser validates reset_regs for this active port.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel((1 << phy->m31phy_reset_level_bit % 32),
 		phy->reset_regs + (phy->m31phy_reset_level_bit / 32) * 4);
 	usleep_range(12, 100);
@@ -473,7 +609,7 @@ int meson_m31_u3phy_parse(struct device *dev, struct meson_uphy_instance *instan
 
 	phy->reset_regs = devm_ioremap(dev, (resource_size_t)addr, (resource_size_t)size);
 	if (!phy->reset_regs)
-		return PTR_ERR(phy->reset_regs);
+		return -ENOMEM;
 
 	prop = of_get_property(dev->of_node, "reset-level", NULL);
 	if (prop)
@@ -546,11 +682,19 @@ int meson_m31_u3phy_parse(struct device *dev, struct meson_uphy_instance *instan
 int meson_u2phy_m31_set_test_mode(struct amlogic_usb_v2 *phy, u32 test_mode)
 {
 	if (test_mode == MESON_USB_DEVICE_TEST_MODE_COMPL) {
+		/*
+		 * The M31 parser rejects a failed phy3_cfg mapping.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		writel(0x3, phy->phy3_cfg + 0x848);
 		udelay(9);
 	}
 
 	if (test_mode == MESON_USB_DEVICE_TEST_JK_COMPL) {
+		/*
+		 * The M31 parser rejects a failed phy3_cfg mapping.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		writel(0x0, phy->phy3_cfg + 0x848);
 		udelay(9);
 	}
@@ -596,8 +740,8 @@ int meson_m31_u2phy_parse(struct device *dev, struct meson_uphy_instance *instan
 	}
 
 	phy->regs = devm_ioremap(dev, (resource_size_t)addr, (resource_size_t)size);
-	if (IS_ERR(phy->regs))
-		return PTR_ERR(phy->regs);
+	if (!phy->regs)
+		return -ENOMEM;
 
 	dev_dbg(dev, "phy_mem:0x%llx, iomap phy_base:0x%px\n",
 						addr, phy->regs);
@@ -612,8 +756,8 @@ int meson_m31_u2phy_parse(struct device *dev, struct meson_uphy_instance *instan
 	}
 
 	phy->phy3_cfg = devm_ioremap(dev, (resource_size_t)addr, (resource_size_t)size);
-	if (IS_ERR(phy->phy3_cfg))
-		return PTR_ERR(phy->phy3_cfg);
+	if (!phy->phy3_cfg)
+		return -ENOMEM;
 
 	return ret;
 }

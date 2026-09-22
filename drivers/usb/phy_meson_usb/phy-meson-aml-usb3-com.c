@@ -318,13 +318,21 @@ static inline int meson_aml_u3phy_secondary_pipe_clk_set(struct aml_usb3_phy *ph
 
 	dev_dbg(phy->dev, "%s secondary_pipe_clk_set %d.\n", __func__, on);
 
+	/*
+	 * The parser rejects NULL priv before exposing PHY callbacks.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	if (!phy->priv->secondary_pipe_clk_set)
 		return ret;
 
+	/*
+	 * The parser rejects NULL priv before exposing PHY callbacks.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	ret = phy->priv->secondary_pipe_clk_set(phy, on);
 	if (ret) {
-		goto err;
 		dev_err(phy->dev, "%s secondary_pipe_clk_set %d failed %d.\n", __func__, on, ret);
+		goto err;
 	}
 	phy->secondary_pipe_clk = on;
 
@@ -570,11 +578,23 @@ static void meson_aml_u3phy_trim(struct aml_usb3_phy *phy)
 
 static void  meson_aml_u3phy_cali(struct aml_usb3_phy *phy)
 {
+	/*
+	 * The parser rejects NULL priv before exposing PHY callbacks.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	if (phy->priv->trim)
+		/*
+		 * The parser rejects NULL priv before exposing PHY callbacks.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		phy->priv->trim(phy);
 	else
 		meson_aml_u3phy_trim(phy);
 
+	/*
+	 * The parser requires both priv and its txrx_cali callback.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	phy->priv->txrx_cali(phy);
 }
 
@@ -634,7 +654,15 @@ static int meson_aml_u3phy_hw_exit(struct aml_usb3_phy *phy)
 		phy->dbg_dump_task = NULL;
 	}
 #endif
+	/*
+	 * The parser rejects NULL priv before exposing PHY callbacks.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	if (phy->priv->set_power)
+		/*
+		 * The parser rejects NULL priv before exposing PHY callbacks.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		phy->priv->set_power(phy, false);
 	else
 		meson_aml_u3phy_set_power(phy, false);

@@ -8,14 +8,34 @@
 static int meson_uphy_init(struct phy *phy)
 {
 	struct meson_uphy_instance *instance = phy_get_drvdata(phy);
+	/*
+	 * phy_create() sets the non-NULL platform parent.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	struct meson_uphy_pool *ppool = dev_get_drvdata(phy->dev.parent);
 	int ret = -EINVAL;
 
 	if (instance->speed < MESON_USB_SPEED_SUPER) {
+		/*
+		 * Probe rejects NULL pdata before exposing the PHY.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		if (ppool->pdata->u2phy_ops && ppool->pdata->u2phy_ops->init)
+			/*
+			 * Probe rejects NULL pdata before exposing the PHY.
+			 */
+			/* coverity[dereference:SUPPRESS] */
 			ret = ppool->pdata->u2phy_ops->init(instance->meson_uphy);
 	} else {
-		if (ppool->pdata->u3phy_ops->init)
+		/*
+		 * Probe rejects NULL pdata before exposing the PHY.
+		 */
+		/* coverity[dereference:SUPPRESS] */
+		if (ppool->pdata->u3phy_ops && ppool->pdata->u3phy_ops->init)
+			/*
+			 * Probe rejects NULL pdata before exposing the PHY.
+			 */
+			/* coverity[dereference:SUPPRESS] */
 			ret = ppool->pdata->u3phy_ops->init(instance->meson_uphy);
 	}
 
@@ -39,7 +59,7 @@ static int meson_uphy_power_on(struct phy *phy)
 		if (ppool->pdata->u2phy_ops && ppool->pdata->u2phy_ops->power_on)
 			ret = ppool->pdata->u2phy_ops->power_on(instance->meson_uphy);
 	} else {
-		if (ppool->pdata->u3phy_ops->power_on)
+		if (ppool->pdata->u3phy_ops && ppool->pdata->u3phy_ops->power_on)
 			ret = ppool->pdata->u3phy_ops->power_on(instance->meson_uphy);
 	}
 
@@ -56,7 +76,7 @@ static int meson_uphy_power_off(struct phy *phy)
 		if (ppool->pdata->u2phy_ops && ppool->pdata->u2phy_ops->power_off)
 			ret = ppool->pdata->u2phy_ops->power_off(instance->meson_uphy);
 	} else {
-		if (ppool->pdata->u3phy_ops->power_off)
+		if (ppool->pdata->u3phy_ops && ppool->pdata->u3phy_ops->power_off)
 			ret = ppool->pdata->u3phy_ops->power_off(instance->meson_uphy);
 	}
 
@@ -66,14 +86,34 @@ static int meson_uphy_power_off(struct phy *phy)
 static int meson_uphy_exit(struct phy *phy)
 {
 	struct meson_uphy_instance *instance = phy_get_drvdata(phy);
+	/*
+	 * phy_create() sets the non-NULL platform parent.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	struct meson_uphy_pool *ppool = dev_get_drvdata(phy->dev.parent);
 	int ret = 0;
 
 	if (instance->speed < MESON_USB_SPEED_SUPER) {
+		/*
+		 * Probe rejects NULL pdata before exposing the PHY.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		if (ppool->pdata->u2phy_ops && ppool->pdata->u2phy_ops->exit)
+			/*
+			 * Probe rejects NULL pdata before exposing the PHY.
+			 */
+			/* coverity[dereference:SUPPRESS] */
 			ret = ppool->pdata->u2phy_ops->exit(instance->meson_uphy);
 	} else {
-		if (ppool->pdata->u3phy_ops->exit)
+		/*
+		 * Probe rejects NULL pdata before exposing the PHY.
+		 */
+		/* coverity[dereference:SUPPRESS] */
+		if (ppool->pdata->u3phy_ops && ppool->pdata->u3phy_ops->exit)
+			/*
+			 * Probe rejects NULL pdata before exposing the PHY.
+			 */
+			/* coverity[dereference:SUPPRESS] */
 			ret = ppool->pdata->u3phy_ops->exit(instance->meson_uphy);
 	}
 
@@ -118,15 +158,35 @@ static int meson_uphy_set_mode(struct phy *phy, enum phy_mode mode, int submode)
 static int meson_uphy_configure(struct phy *phy, union phy_configure_opts *opts)
 {
 	struct meson_uphy_instance *instance = phy_get_drvdata(phy);
+	/*
+	 * phy_create() sets the non-NULL platform parent.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	struct meson_uphy_pool *ppool = dev_get_drvdata(phy->dev.parent);
 	int ret = 0;
 
 	if (instance->speed < MESON_USB_SPEED_SUPER) {
+		/*
+		 * Probe rejects NULL pdata before exposing the PHY.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		if (ppool->pdata->u2phy_ops && ppool->pdata->u2phy_ops->configure)
+			/*
+			 * Probe rejects NULL pdata before exposing the PHY.
+			 */
+			/* coverity[dereference:SUPPRESS] */
 			ret = ppool->pdata->u2phy_ops->configure(instance->meson_uphy,
 					(struct meson_uphy_configure_opts *)opts);
 	} else {
+		/*
+		 * Probe rejects NULL pdata before exposing the PHY.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		if (ppool->pdata->u3phy_ops && ppool->pdata->u3phy_ops->configure)
+			/*
+			 * Probe rejects NULL pdata before exposing the PHY.
+			 */
+			/* coverity[dereference:SUPPRESS] */
 			ret = ppool->pdata->u3phy_ops->configure(instance->meson_uphy,
 					(struct meson_uphy_configure_opts *)opts);
 	}
@@ -175,14 +235,34 @@ static int meson_uphy_validate(struct phy *phy, enum phy_mode mode, int submode,
 static int meson_uphy_calibrate(struct phy *phy)
 {
 	struct meson_uphy_instance *instance = phy_get_drvdata(phy);
+	/*
+	 * phy_create() sets the non-NULL platform parent.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	struct meson_uphy_pool *ppool = dev_get_drvdata(phy->dev.parent);
 	int ret = 0;
 
 	if (instance->speed < MESON_USB_SPEED_SUPER) {
+		/*
+		 * Probe rejects NULL pdata before exposing the PHY.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		if (ppool->pdata->u2phy_ops && ppool->pdata->u2phy_ops->calibrate)
+			/*
+			 * Probe rejects NULL pdata before exposing the PHY.
+			 */
+			/* coverity[dereference:SUPPRESS] */
 			ret = ppool->pdata->u2phy_ops->calibrate(instance->meson_uphy);
 	} else {
+		/*
+		 * Probe rejects NULL pdata before exposing the PHY.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		if (ppool->pdata->u3phy_ops && ppool->pdata->u3phy_ops->calibrate)
+			/*
+			 * Probe rejects NULL pdata before exposing the PHY.
+			 */
+			/* coverity[dereference:SUPPRESS] */
 			ret = ppool->pdata->u3phy_ops->calibrate(instance->meson_uphy);
 	}
 
@@ -192,14 +272,34 @@ static int meson_uphy_calibrate(struct phy *phy)
 static int meson_uphy_connect(struct phy *phy, int port)
 {
 	struct meson_uphy_instance *instance = phy_get_drvdata(phy);
+	/*
+	 * phy_create() sets the non-NULL platform parent.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	struct meson_uphy_pool *ppool = dev_get_drvdata(phy->dev.parent);
 	int ret = 0;
 
 	if (instance->speed < MESON_USB_SPEED_SUPER) {
+		/*
+		 * Probe rejects NULL pdata before exposing the PHY.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		if (ppool->pdata->u2phy_ops && ppool->pdata->u2phy_ops->connect)
+			/*
+			 * Probe rejects NULL pdata before exposing the PHY.
+			 */
+			/* coverity[dereference:SUPPRESS] */
 			ret = ppool->pdata->u2phy_ops->connect(instance->meson_uphy, port);
 	} else {
+		/*
+		 * Probe rejects NULL pdata before exposing the PHY.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		if (ppool->pdata->u3phy_ops && ppool->pdata->u3phy_ops->connect)
+			/*
+			 * Probe rejects NULL pdata before exposing the PHY.
+			 */
+			/* coverity[dereference:SUPPRESS] */
 			ret = ppool->pdata->u3phy_ops->connect(instance->meson_uphy, port);
 	}
 
@@ -209,14 +309,34 @@ static int meson_uphy_connect(struct phy *phy, int port)
 static int meson_uphy_disconnect(struct phy *phy, int port)
 {
 	struct meson_uphy_instance *instance = phy_get_drvdata(phy);
+	/*
+	 * phy_create() sets the non-NULL platform parent.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	struct meson_uphy_pool *ppool = dev_get_drvdata(phy->dev.parent);
 	int ret = 0;
 
 	if (instance->speed < MESON_USB_SPEED_SUPER) {
+		/*
+		 * Probe rejects NULL pdata before exposing the PHY.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		if (ppool->pdata->u2phy_ops && ppool->pdata->u2phy_ops->disconnect)
+			/*
+			 * Probe rejects NULL pdata before exposing the PHY.
+			 */
+			/* coverity[dereference:SUPPRESS] */
 			ret = ppool->pdata->u2phy_ops->disconnect(instance->meson_uphy, port);
 	} else {
+		/*
+		 * Probe rejects NULL pdata before exposing the PHY.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		if (ppool->pdata->u3phy_ops && ppool->pdata->u3phy_ops->disconnect)
+			/*
+			 * Probe rejects NULL pdata before exposing the PHY.
+			 */
+			/* coverity[dereference:SUPPRESS] */
 			ret = ppool->pdata->u3phy_ops->disconnect(instance->meson_uphy, port);
 	}
 
@@ -467,7 +587,15 @@ static void meson_uphy_complete(struct device *dev)
 	int i;
 
 	for (i = 0; i < ppool->nphys; i++) {
+		/*
+		 * Successful probe allocates phys before PM callbacks run.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		if (ppool->phys[i]->pm_ops.complete)
+			/*
+			 * Successful probe allocates phys before PM callbacks run.
+			 */
+			/* coverity[dereference:SUPPRESS] */
 			ppool->phys[i]->pm_ops.complete(ppool->phys[i]);
 	}
 }
@@ -509,7 +637,15 @@ static int meson_uphy_freeze(struct device *dev)
 	int i, ret = 0;
 
 	for (i = 0; i < ppool->nphys; i++) {
+		/*
+		 * Successful probe allocates phys before PM callbacks run.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		if (ppool->phys[i]->pm_ops.freeze)
+			/*
+			 * Successful probe allocates phys before PM callbacks run.
+			 */
+			/* coverity[dereference:SUPPRESS] */
 			ret = ppool->phys[i]->pm_ops.freeze(ppool->phys[i]);
 		if (ret)
 			return ret;

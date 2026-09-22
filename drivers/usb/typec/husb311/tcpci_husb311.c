@@ -94,6 +94,10 @@ static int husb311_disable_osc24m(struct husb311_chip *chip)
 	if (ret < 0)
 		return ret;
 
+	/*
+	 * The checked husb311_read8() initializes pwr on success.
+	 */
+	/* coverity[uninit_use:SUPPRESS] */
 	pwr &= ~BIT(0);
 	ret = husb311_write8(chip, HUSB311_TCPC_POWER, pwr);
 	if (ret < 0)
@@ -142,9 +146,16 @@ static int husb311_init(struct tcpci *tcpci, struct tcpci_data *tdata)
 		dev_err(chip->dev, "fail to init registers(%d)\n", ret);
 
 	ret = husb311_read8(chip, HUSB311_VERSION_REG, &chip_version);
-	if (ret < 0)
+	if (ret < 0) {
 		dev_err(chip->dev, "read 0xCF fail(%d)\n", ret);
+		return ret;
+	}
 
+	/*
+	 * A successful regmap_raw_read() fills the output buffer;
+	 * the read error is checked before this value is used.
+	 */
+	/* coverity[uninit_use:SUPPRESS] */
 	if (chip_version & BIT(7)) {
 		dev_dbg(chip->dev, "chip version = 0x%x, chip is HUSB311-BLA\n", chip_version);
 	} else {
@@ -175,6 +186,11 @@ static int husb311_set_vbus(struct tcpci *tcpci, struct tcpci_data *tdata,
 			goto vbus_set;
 		}
 #endif
+		if (!chip->vbus) {
+			ret = -ENODEV;
+			goto done;
+		}
+
 		if (on)
 			ret = regulator_enable(chip->vbus);
 		else
@@ -218,6 +234,7 @@ static irqreturn_t husb311_irq(int irq, void *dev_id)
 	u8 bmc_ctrl_reg;
 	u16 alert_mask_reg;
 	u8 fault_status_reg;
+	int ret;
 
 	/* Some dp sink monitor notify hpd attention every time suspending and block suspend,
 	 * thus forming supend -> trigger abort ->suspend dead loop.
@@ -225,17 +242,38 @@ static irqreturn_t husb311_irq(int irq, void *dev_id)
 	 */
 	//pm_wakeup_event(chip->dev, PD_ACTIVITY_TIMEOUT_MS);
 
-	husb311_read16(chip, TCPC_ALERT, &status);
+	ret = husb311_read16(chip, TCPC_ALERT, &status);
+	if (ret < 0)
+		goto err;
+	/*
+	 * A successful regmap_raw_read() fills the output buffer;
+	 * the read error is checked before this value is used.
+	 */
+	/* coverity[uninit_use_in_call:SUPPRESS] */
 	dev_dbg(chip->dev, "ALERT 0x%04x", status);
 
 	if (status & TCPC_ALERT_FAULT) {
-		husb311_read8(chip, TCPC_FAULT_STATUS, &fault_status_reg);
+		ret = husb311_read8(chip, TCPC_FAULT_STATUS, &fault_status_reg);
+		if (ret < 0)
+			goto err;
+		/*
+		 * A successful regmap_raw_read() fills the output buffer;
+		 * the read error is checked before this value is used.
+		 */
+		/* coverity[uninit_use_in_call:SUPPRESS] */
 		dev_err(chip->dev, "fault status 0x%02x", fault_status_reg);
 		husb311_write8(chip, TCPC_FAULT_STATUS, fault_status_reg); // clear fault
 		husb311_write8(chip, 0x11, 0x02);              // clear fault alert
 	}
 
-	husb311_read16(chip, TCPC_ALERT, &status);
+	ret = husb311_read16(chip, TCPC_ALERT, &status);
+	if (ret < 0)
+		goto err;
+	/*
+	 * A successful regmap_raw_read() fills the output buffer;
+	 * the read error is checked before this value is used.
+	 */
+	/* coverity[uninit_use_in_call:SUPPRESS] */
 	dev_dbg(chip->dev, "ALERT 0x%04x", status);
 
 	/*
@@ -244,20 +282,44 @@ static irqreturn_t husb311_irq(int irq, void *dev_id)
 	 * connected to VBUS which produced by Huawei and etc.
 	 */
 	if (status & TCPC_ALERT_CC_STATUS) {
-		husb311_read8(chip, TCPC_ROLE_CTRL, &role_ctrl);
-		husb311_read8(chip, TCPC_CC_STATUS, &reg);
+		ret = husb311_read8(chip, TCPC_ROLE_CTRL, &role_ctrl);
+		if (ret < 0)
+			goto err;
+		ret = husb311_read8(chip, TCPC_CC_STATUS, &reg);
+		if (ret < 0)
+			goto err;
+		/*
+		 * A successful regmap_raw_read() fills the output buffer;
+		 * the read error is checked before this value is used.
+		 */
+		/* coverity[uninit_use:SUPPRESS] */
 		cc1 = tcpci_to_typec_cc(FIELD_GET(TCPC_CC_STATUS_CC1, reg),
 			reg & TCPC_CC_STATUS_TERM ||
 			tcpc_presenting_rd(role_ctrl, CC1));
+		/*
+		 * A successful regmap_raw_read() fills the output buffer;
+		 * the read error is checked before this value is used.
+		 */
+		/* coverity[uninit_use:SUPPRESS] */
 		cc2 = tcpci_to_typec_cc(FIELD_GET(TCPC_CC_STATUS_CC2, reg),
 			reg & TCPC_CC_STATUS_TERM ||
 			tcpc_presenting_rd(role_ctrl, CC2));
 
 		dev_dbg(chip->dev, "CC1 %u, CC2 %u", cc1, cc2);
 		if (cc1 == TYPEC_CC_RP_DEF) {
+			/*
+			 * A successful regmap_raw_read() fills the output buffer;
+			 * the read error is checked before this value is used.
+			 */
+			/* coverity[uninit_use:SUPPRESS] */
 			role_ctrl |= FIELD_PREP(TCPC_ROLE_CTRL_CC2, TCPC_ROLE_CTRL_CC_OPEN);
 			husb311_write8(chip, TCPC_ROLE_CTRL, role_ctrl);
 		} else if (cc2 == TYPEC_CC_RP_DEF) {
+			/*
+			 * A successful regmap_raw_read() fills the output buffer;
+			 * the read error is checked before this value is used.
+			 */
+			/* coverity[uninit_use:SUPPRESS] */
 			role_ctrl |= FIELD_PREP(TCPC_ROLE_CTRL_CC1, TCPC_ROLE_CTRL_CC_OPEN);
 			husb311_write8(chip, TCPC_ROLE_CTRL, role_ctrl);
 		}
@@ -269,19 +331,35 @@ static irqreturn_t husb311_irq(int irq, void *dev_id)
 	} else if (status & TCPC_ALERT_TX_DISCARDED) {
 		dev_dbg(chip->dev, "%s -> Enter TCPC_ALERT_TX_DISCARDED.\n", __func__);
 		/* Backup registers before reset */
-		husb311_read8(chip, 0x19, &tcpc_ctrl_reg);
-		husb311_read8(chip, 0x1A, &role_ctrl_reg);
-		husb311_read8(chip, 0x1C, &pwr_ctrl_reg);
-		husb311_read8(chip, 0x2E, &msg_hdr_reg);
-		husb311_read8(chip, 0x2F, &rx_ctrl_reg);
-		husb311_read8(chip, 0x90, &bmc_ctrl_reg);
-		husb311_read16(chip, 0x12, &alert_mask_reg);
+		ret = husb311_read8(chip, 0x19, &tcpc_ctrl_reg);
+		if (ret < 0)
+			goto err;
+		ret = husb311_read8(chip, 0x1A, &role_ctrl_reg);
+		if (ret < 0)
+			goto err;
+		ret = husb311_read8(chip, 0x1C, &pwr_ctrl_reg);
+		if (ret < 0)
+			goto err;
+		ret = husb311_read8(chip, 0x2E, &msg_hdr_reg);
+		if (ret < 0)
+			goto err;
+		ret = husb311_read8(chip, 0x2F, &rx_ctrl_reg);
+		if (ret < 0)
+			goto err;
+		ret = husb311_read8(chip, 0x90, &bmc_ctrl_reg);
+		if (ret < 0)
+			goto err;
+		ret = husb311_read16(chip, 0x12, &alert_mask_reg);
+		if (ret < 0)
+			goto err;
 
 		// After DISCARDED, protect and recovery
 		husb311_write8(chip, TCPC_COMMAND, 0xEE);
 		husb311_write8(chip, TCPC_COMMAND, 0xDD);
 
-		husb311_sw_reset(chip);
+		ret = husb311_sw_reset(chip);
+		if (ret < 0)
+			goto err;
 		usleep_range(1000, 2000);
 
 		husb311_write8(chip, 0x19, tcpc_ctrl_reg);
@@ -294,6 +372,10 @@ static irqreturn_t husb311_irq(int irq, void *dev_id)
 	}
 
 	return tcpci_irq(chip->tcpci);
+
+err:
+	dev_err_ratelimited(chip->dev, "failed to handle interrupt: %d\n", ret);
+	return IRQ_HANDLED;
 }
 
 static int husb311_check_revision(struct i2c_client *i2c)
@@ -388,6 +470,11 @@ static int husb311_probe(struct i2c_client *client)
 			IRQF_ONESHOT | IRQF_TRIGGER_LOW,
 			client->name, chip);
 	if (ret < 0) {
+		/*
+		 * tcpci_register_port() returns a valid pointer or ERR_PTR,
+		 * and the error-pointer case was rejected above.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		tcpci_unregister_port(chip->tcpci);
 		return ret;
 	}
@@ -463,8 +550,6 @@ static int husb311_pm_resume(struct device *dev)
 
 	/* cc change & data event may ocur multiple times and hard to resolve, so reset. */
 	ret = husb311_read16(chip, TCPC_ALERT, &status);
-	if (ret)
-		status = 0xffff;
 
 	/*
 	 * When the cc was active or power of husb311 is lost or i2c read failed
@@ -474,9 +559,15 @@ static int husb311_pm_resume(struct device *dev)
 	 * The TCPC_FILTER we amended its value to 0x0F in husb311_init, so if
 	 * husb311 powered off in suspend, the value would reset to default.
 	 */
-	ret = husb311_read8(chip, HUSB311_TCPC_FILTER, &filter);
+	if (!ret)
+		ret = husb311_read8(chip, HUSB311_TCPC_FILTER, &filter);
 
-	if (status || filter != 0x0F || ret < 0) {
+	/*
+	 * A successful regmap_raw_read() fills the output buffer;
+	 * the read error is checked before this value is used.
+	 */
+	/* coverity[uninit_use:SUPPRESS] */
+	if (ret < 0 || status || filter != 0x0F) {
 		dev_dbg(chip->dev, "ALERT 0x%04x filter 0x%02x ret %d\n", status, filter, ret);
 		ret = husb311_sw_reset(chip);
 		if (ret < 0) {

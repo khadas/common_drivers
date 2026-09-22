@@ -288,8 +288,8 @@ static void meson_u3phy_a9_combo_mux_set(struct aml_usb3_phy *phy, bool on)
 {
 	if (phy->combo_phy && phy->combo_phy_mux_reg) {
 		dev_dbg(phy->dev, "%s muxed to usb: %d.\n", __func__, on);
-		meson_aml_u3phy_write_reg32(phy, 0x2,
-					on ? phy->combo_phy_mux_reg : 0);
+		meson_aml_u3phy_write_reg32(phy, on ? 0x2 : 0,
+					phy->combo_phy_mux_reg);
 	}
 }
 

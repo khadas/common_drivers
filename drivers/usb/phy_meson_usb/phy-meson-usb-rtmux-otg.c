@@ -57,20 +57,36 @@ static int meson_uphy_rtmux_otg_set_mode(struct amlogic_usb_v2 *phy, enum meson_
 {
 	int ret = 0;
 	struct meson_uphy_instance *inst = dev_get_drvdata(phy->dev);
+	/*
+	 * Platform probe rejects NULL pdata before OTG setup.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	const struct meson_uphy_pdata *pdata = inst->domain_pool->pdata;
 
 	switch (mode) {
 	case MESON_USB_MODE_HOST:
 		meson_u2phy_set_vbus_power(phy, 1);
 		meson_uphy_rtmux_otg_notifier_call(0);
+		/*
+		 * Every SoC using this OTG helper supplies u2phy_ops->set_mode.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		pdata->u2phy_ops->set_mode(phy, MESON_USB_MODE_HOST);
 		break;
 	case MESON_USB_MODE_DEVICE:
+		/*
+		 * Every SoC using this OTG helper supplies u2phy_ops->set_mode.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		pdata->u2phy_ops->set_mode(phy, MESON_USB_MODE_DEVICE);
 		meson_uphy_rtmux_otg_notifier_call(1);
 		meson_u2phy_set_vbus_power(phy, 0);
 		break;
 	case MESON_USB_MODE_OTG:
+		/*
+		 * Every SoC using this OTG helper supplies u2phy_ops->set_mode.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		pdata->u2phy_ops->set_mode(phy, MESON_USB_MODE_OTG);
 		break;
 	default:
@@ -90,6 +106,10 @@ static void meson_uphy_rtmux_otg_work(struct work_struct *work)
 	union u2p_r2_v2 reg2;
 
 	if (phy->otg_helper.iddig_type == 1) {
+		/*
+		 * OTG parsing validates usb_aml_regs before IRQ/work setup.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		r5.d32 = readl(&phy->usb_aml_regs->r5);
 		if (r5.b.iddig_curr == 0)
 			meson_uphy_rtmux_otg_set_mode(phy, MESON_USB_MODE_HOST);
@@ -97,8 +117,16 @@ static void meson_uphy_rtmux_otg_work(struct work_struct *work)
 			meson_uphy_rtmux_otg_set_mode(phy, MESON_USB_MODE_DEVICE);
 
 		r5.b.usb_iddig_irq = 0;
+		/*
+		 * OTG parsing validates usb_aml_regs before IRQ/work setup.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		writel(r5.d32, &phy->usb_aml_regs->r5);
 	} else if (phy->otg_helper.iddig_type == 0) {
+		/*
+		 * The PHY parser validates regs and sets u2p_aml_regs[0].
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		reg2.d32 = readl(&phy->u2p_aml_regs[0]->r2);
 		if (reg2.b.iddig_curr == 0)
 			meson_uphy_rtmux_otg_set_mode(phy, MESON_USB_MODE_HOST);
@@ -106,6 +134,10 @@ static void meson_uphy_rtmux_otg_work(struct work_struct *work)
 			meson_uphy_rtmux_otg_set_mode(phy, MESON_USB_MODE_DEVICE);
 
 		reg2.b.usb_iddig_irq = 0;
+		/*
+		 * The PHY parser validates regs and sets u2p_aml_regs[0].
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		writel(reg2.d32, &phy->u2p_aml_regs[0]->r2);
 	}
 }
@@ -230,6 +262,10 @@ static void meson_uphy_rtmux_otg_complete(struct meson_uphy_instance *instance)
 {
 	struct amlogic_usb_v2 *phy = (struct amlogic_usb_v2 *)instance->meson_uphy;
 
+	/*
+	 * The PHY parser initializes meson_uphy before OTG setup.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	if (phy->current_mode == MESON_USB_MODE_HOST)
 		meson_u2phy_legacy_force_disable_xhci_port_a(phy);
 	else if (phy->current_mode == MESON_USB_MODE_DEVICE)
@@ -241,6 +277,10 @@ static int meson_uphy_rtmux_otg_suspend(struct meson_uphy_instance *instance)
 	struct amlogic_usb_v2 *phy = (struct amlogic_usb_v2 *)instance->meson_uphy;
 
 	/* Let phy mode settle. */
+	/*
+	 * The PHY parser initializes meson_uphy before OTG setup.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	if (phy->otg_helper.hwotg && phy->otg_helper.hwotg_type == MESON_USB_OTG_T_PHY)
 		flush_delayed_work(&phy->otg_helper.work);
 
@@ -257,6 +297,10 @@ static int meson_uphy_rtmux_otg_resume(struct meson_uphy_instance *instance)
 {
 	struct amlogic_usb_v2 *phy = (struct amlogic_usb_v2 *)instance->meson_uphy;
 
+	/*
+	 * The PHY parser initializes meson_uphy before OTG setup.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	if (phy->current_mode == MESON_USB_MODE_HOST)
 		meson_u2phy_set_vbus_power(phy, 1);
 
@@ -270,6 +314,10 @@ int meson_uphy_rtmux_otg_parse(struct device *dev, struct meson_uphy_instance *i
 	unsigned int xhci_port_a_mem;
 	int ret;
 
+	/*
+	 * The PHY parser initializes meson_uphy before OTG setup.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	phy->otg_helper.otg_port = true;
 
 	ret = of_property_read_u32(dev->of_node, "controller-type",

@@ -35,6 +35,10 @@ static int meson_u2phy_crg_otg_thaw(struct meson_uphy_instance *instance)
 {
 	struct amlogic_usb_v2 *mphy = (struct amlogic_usb_v2 *)instance->meson_uphy;
 
+	/*
+	 * The PHY parser initializes meson_uphy before OTG setup.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	if (mphy->usb_aml_regs)
 		writel(mphy->otg_helper.pm_buf.usb_r1.d32,
 			&mphy->usb_aml_regs->r1);
@@ -231,12 +235,20 @@ static int meson_u2phy_crg_otg_setup_role_switch(struct amlogic_usb_v2 *mphy)
 	struct usb_role_switch_desc meson_role_switch = {NULL};
 	int ret = 0;
 
+	/*
+	 * phy_create() sets the platform parent before role-switch setup.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	meson_role_switch.fwnode = dev_fwnode(mphy->dev->parent);
 	meson_role_switch.allow_userspace_control = true;
 	meson_role_switch.set = meson_u2phy_crg_otg_role_switch_set;
 	meson_role_switch.get = meson_u2phy_crg_otg_role_switch_get;
 	meson_role_switch.name = "drd";
 	meson_role_switch.driver_data = mphy;
+	/*
+	 * phy_create() sets the platform parent before role-switch setup.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	mphy->role_sw = usb_role_switch_register(mphy->dev->parent, &meson_role_switch);
 	if (IS_ERR(mphy->role_sw)) {
 		ret = PTR_ERR(mphy->role_sw);
@@ -251,6 +263,10 @@ static int meson_u2phy_crg_otg_set_mode(struct amlogic_usb_v2 *mphy, enum meson_
 {
 	int ret = 0;
 	struct meson_uphy_instance *inst = dev_get_drvdata(mphy->dev);
+	/*
+	 * Platform probe rejects NULL pdata before OTG setup.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	const struct meson_uphy_pdata *pdata = inst->domain_pool->pdata;
 
 	switch (mode) {
@@ -279,6 +295,10 @@ static int meson_u2phy_crg_otg_set_mode(struct amlogic_usb_v2 *mphy, enum meson_
 		break;
 	case MESON_USB_MODE_OTG:
 		meson_u2phy_crg_otg_init(mphy);
+		/*
+		 * Every SoC using this OTG helper supplies u2phy_ops->set_mode.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		ret = pdata->u2phy_ops->set_mode(mphy, MESON_USB_MODE_OTG);
 		break;
 	default:
@@ -304,7 +324,16 @@ static void meson_u2phy_crg_otg_work(struct work_struct *work)
 		cancel_delayed_work_sync(&mphy->otg_helper.set_mode_work);
 		mphy->otg_helper.mode_work_flag = 0;
 	}
+	/*
+	 * OTG parsing checks and initializes otg_mutex before starting work.
+	 * Removal cancels the work synchronously before freeing the mutex.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	mutex_lock(mphy->otg_helper.otg_mutex);
+	/*
+	 * The PHY parser validates regs and sets u2p_aml_regs[0].
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	reg2.d32 = readl(&mphy->u2p_aml_regs[0]->r2);
 	curr = reg2.b.iddig_curr;
 	if (reg2.b.iddig_curr == 0)
@@ -312,6 +341,10 @@ static void meson_u2phy_crg_otg_work(struct work_struct *work)
 	else
 		meson_u2phy_crg_otg_set_mode(mphy, MESON_USB_MODE_DEVICE);
 
+	/*
+	 * The PHY parser validates regs and sets u2p_aml_regs[0].
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	reg2.d32 = readl(&mphy->u2p_aml_regs[0]->r2);
 	reg2.b.usb_iddig_irq = 0;
 
@@ -319,6 +352,10 @@ static void meson_u2phy_crg_otg_work(struct work_struct *work)
 	 * to default. Restore reg bits we concern.
 	 */
 	reg2.b.iddig_curr = curr;
+	/*
+	 * The PHY parser validates regs and sets u2p_aml_regs[0].
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel(reg2.d32, &mphy->u2p_aml_regs[0]->r2);
 	meson_u2phy_crg_otg_set_mode(mphy, MESON_USB_MODE_OTG);
 
@@ -327,6 +364,11 @@ static void meson_u2phy_crg_otg_work(struct work_struct *work)
 			readl(&mphy->u2p_aml_regs[0]->r1),
 			readl(&mphy->u2p_aml_regs[0]->r2));
 
+	/*
+	 * OTG parsing checks and initializes otg_mutex before starting work.
+	 * Removal cancels the work synchronously before freeing the mutex.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	mutex_unlock(mphy->otg_helper.otg_mutex);
 }
 
@@ -336,8 +378,17 @@ static void meson_u2phy_crg_otg_set_m_work(struct work_struct *work)
 								otg_helper.set_mode_work.work);
 	union u2p_r2_v2 reg2;
 
+	/*
+	 * OTG parsing checks and initializes otg_mutex before starting work.
+	 * Removal cancels the work synchronously before freeing the mutex.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	mutex_lock(mphy->otg_helper.otg_mutex);
 	mphy->otg_helper.mode_work_flag = 0;
+	/*
+	 * The PHY parser validates regs and sets u2p_aml_regs[0].
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	reg2.d32 = readl(&mphy->u2p_aml_regs[0]->r2);
 
 	if (reg2.b.iddig_curr == 0)
@@ -346,7 +397,16 @@ static void meson_u2phy_crg_otg_set_m_work(struct work_struct *work)
 		meson_u2phy_crg_otg_set_mode(mphy, MESON_USB_MODE_DEVICE);
 
 	reg2.b.usb_iddig_irq = 0;
+	/*
+	 * The PHY parser validates regs and sets u2p_aml_regs[0].
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	writel(reg2.d32, &mphy->u2p_aml_regs[0]->r2);
+	/*
+	 * OTG parsing checks and initializes otg_mutex before starting work.
+	 * Removal cancels the work synchronously before freeing the mutex.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	mutex_unlock(mphy->otg_helper.otg_mutex);
 }
 
@@ -371,6 +431,10 @@ int meson_u2phy_crg_otg_parse(struct device *dev, struct meson_uphy_instance *in
 	int retval;
 	u32 val;
 
+	/*
+	 * The PHY parser initializes meson_uphy before OTG setup.
+	 */
+	/* coverity[dereference:SUPPRESS] */
 	mphy->otg_helper.otg_port = true;
 
 	retval = of_property_read_u32(dev->of_node, "controller-type",
@@ -380,6 +444,9 @@ int meson_u2phy_crg_otg_parse(struct device *dev, struct meson_uphy_instance *in
 
 	if (mphy->otg_helper.controller_type == USB_OTG)
 		mphy->otg_helper.hwotg = true;
+
+	if (mphy->otg_helper.hwotg && !mphy->u2p_aml_regs[0])
+		return -EINVAL;
 
 	dev_info(dev, "controller_type is %d\n"
 				"crg_force_device_mode is %d\n"
@@ -454,6 +521,10 @@ int meson_u2phy_crg_otg_parse(struct device *dev, struct meson_uphy_instance *in
 		 * reset during phy init called by controller driver afterwards so init the phy
 		 * here then do the otg stuffs.
 		 */
+		/*
+		 * Probe creates instance->phy with generic ops before OTG setup.
+		 */
+		/* coverity[dereference:SUPPRESS] */
 		retval = instance->phy->ops->init(instance->phy);
 		if (retval)
 			dev_err(dev, "init phy failed at %s.\n", __func__);

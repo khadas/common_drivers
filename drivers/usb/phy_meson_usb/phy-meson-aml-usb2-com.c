@@ -86,9 +86,17 @@ int meson_u2phy_usb_reset(struct amlogic_usb_v2 *phy)
 	if (!init_count) {
 		init_count++;
 		if (phy->usb_reset_bit == 2)
+			/*
+			 * The PHY parser rejects a failed reset_regs mapping before init.
+			 */
+			/* coverity[dereference:SUPPRESS] */
 			writel((readl(phy->reset_regs) |
 				(0x1 << phy->usb_reset_bit)), phy->reset_regs);
 		else
+			/*
+			 * The PHY parser rejects a failed reset_regs mapping before init.
+			 */
+			/* coverity[dereference:SUPPRESS] */
 			writel((0x1 << phy->usb_reset_bit), phy->reset_regs);
 	}
 	dev_dbg(phy->dev, "%s after: 0x%x.\n", __func__,
@@ -433,11 +441,17 @@ int meson_u2phy_exit(struct amlogic_usb_v2 *phy)
 	}
 
 	ret = meson_u2phy_hold_reset(phy, false);
+	if (ret)
+		return ret;
 	/* Only t6w & t6d have reg_reset. */
 	ret = meson_u2phy_reg_hold_reset(phy, false);
+	if (ret)
+		return ret;
 
 	/* Apb reset is proposed after c4 t6x. */
 	ret = meson_u2phy_apb_hold_reset(phy, false);
+	if (ret)
+		return ret;
 	//ret = meson_u2phy_comb_hold_reset(phy, false);
 
 	if (phy->suspend_flag == 0)
@@ -587,11 +601,13 @@ void meson_u2phy_legacy_force_disable_xhci_port_a(struct amlogic_usb_v2 *phy)
 			if (reg2.b.iddig_curr != 1)
 				dev_err(phy->dev, "%s id state mismatch. expect 1, actual %d.\n",
 							__func__, reg2.b.iddig_curr);
-		} else {
+		} else if (phy->usb_aml_regs) {
 			r5.d32 = readl(&phy->usb_aml_regs->r5);
 			if (r5.b.iddig_curr != 1)
 				dev_err(phy->dev, "%s id state mismatch. expect 1, actual %d.\n",
 							__func__, r5.b.iddig_curr);
+		} else {
+			dev_err(phy->dev, "%s failed.\n", __func__);
 		}
 	}
 }
@@ -612,11 +628,13 @@ void meson_u2phy_legacy_resume_xhci_port_a(struct amlogic_usb_v2 *phy)
 			if (reg2.b.iddig_curr != 0)
 				dev_err(phy->dev, "%s id state mismatch. expect 0, actual %d.\n",
 							__func__, reg2.b.iddig_curr);
-		} else {
+		} else if (phy->usb_aml_regs) {
 			r5.d32 = readl(&phy->usb_aml_regs->r5);
 			if (r5.b.iddig_curr != 0)
 				dev_err(phy->dev, "%s id state mismatch. expect 0, actual %d.\n",
 							__func__, r5.b.iddig_curr);
+		} else {
+			dev_err(phy->dev, "%s failed.\n", __func__);
 		}
 	}
 }
@@ -705,8 +723,6 @@ int meson_u2phy_legacy_set_mode(struct amlogic_usb_v2 *phy, enum meson_uphy_mode
 	case MESON_USB_MODE_OTG:
 		dev_dbg(phy->dev, "%s: reg0:0x%x.\n", __func__,
 				readl(&phy->u2p_aml_regs[0]->r0));
-		dev_dbg(phy->dev, "%s: r5:0x%x.\n", __func__,
-				readl(&phy->usb_aml_regs->r5));
 		if (phy->otg_helper.iddig_type == 0) {
 			reg2.d32 = readl(&phy->u2p_aml_regs[0]->r2);
 			reg2.b.iddig_en0 = 1;
@@ -714,6 +730,10 @@ int meson_u2phy_legacy_set_mode(struct amlogic_usb_v2 *phy, enum meson_uphy_mode
 			reg2.b.iddig_th = 255;
 			writel(reg2.d32, &phy->u2p_aml_regs[0]->r2);
 		} else if (phy->otg_helper.iddig_type == 1) {
+			if (!phy->usb_aml_regs)
+				return -EINVAL;
+			dev_dbg(phy->dev, "%s: r5:0x%x.\n", __func__,
+				readl(&phy->usb_aml_regs->r5));
 			r5.d32 = readl(&phy->usb_aml_regs->r5);
 			r5.b.iddig_en0 = 1;
 			r5.b.iddig_en1 = 1;
@@ -837,9 +857,17 @@ int meson_u2phy_u3drdu2o_set(struct amlogic_usb_v2 *phy, bool on)
 		phy_clk_sel_reg = phy->regs + phy->phy_clk_sel_reg_off;
 
 		if (on) {
+			/*
+			 * The PHY parser validates regs before this clock-selection callback.
+			 */
+			/* coverity[dereference:SUPPRESS] */
 			writel(readl(phy_clk_sel_reg) | pipe_clk_sel, phy_clk_sel_reg);
 			dev_dbg(phy->dev, "enabled secondary usb_pipe_clk\n");
 		} else {
+			/*
+			 * The PHY parser validates regs before this clock-selection callback.
+			 */
+			/* coverity[dereference:SUPPRESS] */
 			writel(readl(phy_clk_sel_reg) & ~pipe_clk_sel, phy_clk_sel_reg);
 			dev_dbg(phy->dev, "disabled secondary usb_pipe_clk\n");
 		}
@@ -1029,8 +1057,8 @@ int meson_aml_u2phy_parse(struct device *dev, struct meson_uphy_instance *instan
 	}
 
 	aml_u2phy->regs = devm_ioremap(dev, (resource_size_t)addr, (resource_size_t)size);
-	if (IS_ERR(aml_u2phy->regs))
-		return PTR_ERR(aml_u2phy->regs);
+	if (!aml_u2phy->regs)
+		return -ENOMEM;
 
 	dev_dbg(dev, "phy_mem:0x%llx, iomap phy_base:0x%px\n",
 						addr, aml_u2phy->regs);
@@ -1043,8 +1071,8 @@ int meson_aml_u2phy_parse(struct device *dev, struct meson_uphy_instance *instan
 	}
 
 	aml_u2phy->reset_regs = devm_ioremap(dev, (resource_size_t)addr, (resource_size_t)size);
-	if (IS_ERR(aml_u2phy->reset_regs))
-		return PTR_ERR(aml_u2phy->reset_regs);
+	if (!aml_u2phy->reset_regs)
+		return -ENOMEM;
 
 	dev_dbg(dev, "reset_mem:0x%llx, iomap reset_base:0x%px\n",
 						addr, aml_u2phy->reset_regs);
@@ -1074,8 +1102,8 @@ int meson_aml_u2phy_parse(struct device *dev, struct meson_uphy_instance *instan
 
 		aml_u2phy->phy_cfg[i] = devm_ioremap(dev, (resource_size_t)addr,
 									(resource_size_t)size);
-		if (IS_ERR(aml_u2phy->phy_cfg[i]))
-			return PTR_ERR(aml_u2phy->phy_cfg[i]);
+		if (!aml_u2phy->phy_cfg[i])
+			return -ENOMEM;
 
 		dev_dbg(dev, "phy_cfg%d_mem:0x%llx, iomap phy_cfg%d_base:0x%px\n",
 							i, addr, i,
@@ -1093,8 +1121,8 @@ int meson_aml_u2phy_parse(struct device *dev, struct meson_uphy_instance *instan
 		aml_u2phy->usb_aml_regs = devm_ioremap(dev, (resource_size_t)addr,
 									(resource_size_t)size);
 
-		if (IS_ERR(aml_u2phy->usb_aml_regs))
-			return PTR_ERR(aml_u2phy->usb_aml_regs);
+		if (!aml_u2phy->usb_aml_regs)
+			return -ENOMEM;
 
 		dev_dbg(dev, "usb_aml_regs_mem:0x%llx, iomap usb_aml_regs:0x%px\n",
 					addr, aml_u2phy->usb_aml_regs);

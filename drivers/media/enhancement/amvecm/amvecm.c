@@ -3949,163 +3949,163 @@ static void hdr_test_set_regs(unsigned int test_case, int vpp_index)
 
 	//mtxin
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_MATRIXI_COEF00_01,
-		(aml_vm_reg.reg_mtrxi_coef[0][0] << 16) |
-		(aml_vm_reg.reg_mtrxi_coef[0][1] & 0x1FFF), vpp_index);
+		((u32)aml_vm_reg.reg_mtrxi_coef[0][0] << 16) |
+		((u32)aml_vm_reg.reg_mtrxi_coef[0][1] & 0x1FFF), vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_MATRIXI_COEF02_10,
-		(aml_vm_reg.reg_mtrxi_coef[0][2] << 16) |
-		(aml_vm_reg.reg_mtrxi_coef[1][0] & 0x1FFF), vpp_index);
+		((u32)aml_vm_reg.reg_mtrxi_coef[0][2] << 16) |
+		((u32)aml_vm_reg.reg_mtrxi_coef[1][0] & 0x1FFF), vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_MATRIXI_COEF11_12,
-		(aml_vm_reg.reg_mtrxi_coef[1][1] << 16) |
-		(aml_vm_reg.reg_mtrxi_coef[1][2] & 0x1FFF), vpp_index);
+		((u32)aml_vm_reg.reg_mtrxi_coef[1][1] << 16) |
+		((u32)aml_vm_reg.reg_mtrxi_coef[1][2] & 0x1FFF), vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_MATRIXI_COEF20_21,
-		(aml_vm_reg.reg_mtrxi_coef[2][0] << 16) |
-		(aml_vm_reg.reg_mtrxi_coef[2][1] & 0x1FFF), vpp_index);
+		((u32)aml_vm_reg.reg_mtrxi_coef[2][0] << 16) |
+		((u32)aml_vm_reg.reg_mtrxi_coef[2][1] & 0x1FFF), vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_MATRIXI_COEF22,
-		aml_vm_reg.reg_mtrxi_coef[2][2], vpp_index);
+		(u32)aml_vm_reg.reg_mtrxi_coef[2][2], vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_MATRIXI_OFFSET0_1,
-		(aml_vm_reg.reg_mtrxi_offst_oup[0] << 16) |
-		(aml_vm_reg.reg_mtrxi_offst_oup[1] & 0xFFF), vpp_index);
+		((u32)aml_vm_reg.reg_mtrxi_offst_oup[0] << 16) |
+		((u32)aml_vm_reg.reg_mtrxi_offst_oup[1] & 0xFFF), vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_MATRIXI_OFFSET2,
-		aml_vm_reg.reg_mtrxi_offst_oup[2], vpp_index);
+		(u32)aml_vm_reg.reg_mtrxi_offst_oup[2], vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_MATRIXI_PRE_OFFSET0_1,
-		(aml_vm_reg.reg_mtrxi_offst_inp[0] << 16) |
-		(aml_vm_reg.reg_mtrxi_offst_inp[1] & 0xFFF), vpp_index);
+		((u32)aml_vm_reg.reg_mtrxi_offst_inp[0] << 16) |
+		((u32)aml_vm_reg.reg_mtrxi_offst_inp[1] & 0xFFF), vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_MATRIXI_PRE_OFFSET2,
-		aml_vm_reg.reg_mtrxi_offst_inp[2], vpp_index);
+		(u32)aml_vm_reg.reg_mtrxi_offst_inp[2], vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_MATRIXI_EN_CTRL,
-		aml_vm_reg.reg_matrixi_en_ctrl, vpp_index);
+		(u32)aml_vm_reg.reg_matrixi_en_ctrl, vpp_index);
 
 	// mtx out
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_MATRIXO_COEF00_01,
-		(aml_vm_reg.reg_mtrxo_coef[0][0] << 16) |
-		(aml_vm_reg.reg_mtrxo_coef[0][1] & 0x1FFF), vpp_index);
+		((u32)aml_vm_reg.reg_mtrxo_coef[0][0] << 16) |
+		((u32)aml_vm_reg.reg_mtrxo_coef[0][1] & 0x1FFF), vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_MATRIXO_COEF02_10,
-		(aml_vm_reg.reg_mtrxo_coef[0][2] << 16) |
-		(aml_vm_reg.reg_mtrxo_coef[1][0] & 0x1FFF), vpp_index);
+		((u32)aml_vm_reg.reg_mtrxo_coef[0][2] << 16) |
+		((u32)aml_vm_reg.reg_mtrxo_coef[1][0] & 0x1FFF), vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_MATRIXO_COEF11_12,
-		(aml_vm_reg.reg_mtrxo_coef[1][1] << 16) |
-		(aml_vm_reg.reg_mtrxo_coef[1][2] & 0x1FFF), vpp_index);
+		((u32)aml_vm_reg.reg_mtrxo_coef[1][1] << 16) |
+		((u32)aml_vm_reg.reg_mtrxo_coef[1][2] & 0x1FFF), vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_MATRIXO_COEF20_21,
-		(aml_vm_reg.reg_mtrxo_coef[2][0] << 16) |
-		(aml_vm_reg.reg_mtrxo_coef[2][1] & 0x1FFF), vpp_index);
+		((u32)aml_vm_reg.reg_mtrxo_coef[2][0] << 16) |
+		((u32)aml_vm_reg.reg_mtrxo_coef[2][1] & 0x1FFF), vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_MATRIXO_COEF22,
-		aml_vm_reg.reg_mtrxo_coef[2][2], vpp_index);
+		(u32)aml_vm_reg.reg_mtrxo_coef[2][2], vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_MATRIXO_OFFSET0_1,
-		(aml_vm_reg.reg_mtrxo_offst_oup[0] << 16) |
-		(aml_vm_reg.reg_mtrxo_offst_oup[1] & 0xFFF), vpp_index);
+		((u32)aml_vm_reg.reg_mtrxo_offst_oup[0] << 16) |
+		((u32)aml_vm_reg.reg_mtrxo_offst_oup[1] & 0xFFF), vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_MATRIXO_OFFSET2,
-		aml_vm_reg.reg_mtrxo_offst_oup[2], vpp_index);
+		(u32)aml_vm_reg.reg_mtrxo_offst_oup[2], vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_MATRIXO_PRE_OFFSET0_1,
-		(aml_vm_reg.reg_mtrxo_offst_inp[0] << 16) |
-		(aml_vm_reg.reg_mtrxo_offst_inp[1] & 0xFFF), vpp_index);
+		((u32)aml_vm_reg.reg_mtrxo_offst_inp[0] << 16) |
+		((u32)aml_vm_reg.reg_mtrxo_offst_inp[1] & 0xFFF), vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_MATRIXO_PRE_OFFSET2,
-		aml_vm_reg.reg_mtrxo_offst_inp[2], vpp_index);
+		(u32)aml_vm_reg.reg_mtrxo_offst_inp[2], vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(DOLBY_HDR2_MATRIXO_CLIP + reg_offset,
-		aml_vm_reg.reg_mtrxo_rs << 5, vpp_index);
+		(u32)aml_vm_reg.reg_mtrxo_rs << 5, vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_CGAIN_OFFT,
-		(aml_vm_reg.reg_cgain_oft[2] << 16) | aml_vm_reg.reg_cgain_oft[1],
+		((u32)aml_vm_reg.reg_cgain_oft[2] << 16) | (u32)aml_vm_reg.reg_cgain_oft[1],
 		vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_MATRIXO_EN_CTRL,
-		aml_vm_reg.reg_matrixo_en_ctrl, vpp_index);
+		(u32)aml_vm_reg.reg_matrixo_en_ctrl, vpp_index);
 
 	// config gmut coef
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_GMUT_CTRL,
-		aml_vm_reg.reg_new_mode  << 4 | aml_vm_reg.reg_gmut_shift, vpp_index);
+		(u32)aml_vm_reg.reg_new_mode  << 4 | (u32)aml_vm_reg.reg_gmut_shift, vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_GMUT_COEF0,
-		aml_vm_reg.reg_gmut_coef[0][1] << 16 |
-		(aml_vm_reg.reg_gmut_coef[0][0] & 0xFFFF), vpp_index);
+		(u32)aml_vm_reg.reg_gmut_coef[0][1] << 16 |
+		((u32)aml_vm_reg.reg_gmut_coef[0][0] & 0xFFFF), vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_GMUT_COEF1,
-		aml_vm_reg.reg_gmut_coef[1][0] << 16 |
-		(aml_vm_reg.reg_gmut_coef[0][2] & 0xFFFF), vpp_index);
+		(u32)aml_vm_reg.reg_gmut_coef[1][0] << 16 |
+		((u32)aml_vm_reg.reg_gmut_coef[0][2] & 0xFFFF), vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_GMUT_COEF2,
-		aml_vm_reg.reg_gmut_coef[1][2] << 16 |
-		(aml_vm_reg.reg_gmut_coef[1][1] & 0xFFFF), vpp_index);
+		(u32)aml_vm_reg.reg_gmut_coef[1][2] << 16 |
+		((u32)aml_vm_reg.reg_gmut_coef[1][1] & 0xFFFF), vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_GMUT_COEF3,
-		aml_vm_reg.reg_gmut_coef[2][1] << 16 |
-		(aml_vm_reg.reg_gmut_coef[2][0] & 0xFFFF), vpp_index);
+		(u32)aml_vm_reg.reg_gmut_coef[2][1] << 16 |
+		((u32)aml_vm_reg.reg_gmut_coef[2][0] & 0xFFFF), vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_GMUT_COEF4,
-		aml_vm_reg.reg_gmut_coef[2][2], vpp_index);
+		(u32)aml_vm_reg.reg_gmut_coef[2][2], vpp_index);
 
 	// config c gain
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_CGAIN_COEF0,
-		aml_vm_reg.reg_c_gain_lim_coef[1] << 16 |
-		aml_vm_reg.reg_c_gain_lim_coef[0], vpp_index);
+		(u32)aml_vm_reg.reg_c_gain_lim_coef[1] << 16 |
+		(u32)aml_vm_reg.reg_c_gain_lim_coef[0], vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_CGAIN_COEF1,
-		aml_vm_reg.reg_sel_opt << 31 | //reg_sel_opt
-		aml_vm_reg.reg_c_gain_lim_maxrgb << 16 | //reg_max_rgb
-		aml_vm_reg.reg_c_gain_lim_coef[2], vpp_index);
+		(u32)aml_vm_reg.reg_sel_opt << 31 | //reg_sel_opt
+		(u32)aml_vm_reg.reg_c_gain_lim_maxrgb << 16 | //reg_max_rgb
+		(u32)aml_vm_reg.reg_c_gain_lim_coef[2], vpp_index);
 
 	// config adaptive scaler
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_ADPS_CTRL,
-		aml_vm_reg.reg_adpscl1_sft << 20 |
-		aml_vm_reg.reg_ogain_blend_mode << 17 |
-		aml_vm_reg.reg_adpscl_sel_opt << 16 |
-		aml_vm_reg.reg_adpscl_max << 8 |
-		aml_vm_reg.reg_adpscl_clip_en << 7 |
-		aml_vm_reg.reg_adpscl_bypass[2] << 6 |
-		aml_vm_reg.reg_adpscl_bypass[1] << 5 |
-		aml_vm_reg.reg_adpscl_bypass[0] << 4 |
-		aml_vm_reg.reg_adpscl1_mode << 2 |
-		aml_vm_reg.reg_adpscl_mode, vpp_index);
+		(u32)aml_vm_reg.reg_adpscl1_sft << 20 |
+		(u32)aml_vm_reg.reg_ogain_blend_mode << 17 |
+		(u32)aml_vm_reg.reg_adpscl_sel_opt << 16 |
+		(u32)aml_vm_reg.reg_adpscl_max << 8 |
+		(u32)aml_vm_reg.reg_adpscl_clip_en << 7 |
+		(u32)aml_vm_reg.reg_adpscl_bypass[2] << 6 |
+		(u32)aml_vm_reg.reg_adpscl_bypass[1] << 5 |
+		(u32)aml_vm_reg.reg_adpscl_bypass[0] << 4 |
+		(u32)aml_vm_reg.reg_adpscl1_mode << 2 |
+		(u32)aml_vm_reg.reg_adpscl_mode, vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_ADPS_ALPHA0,
-		aml_vm_reg.reg_adpscl_alpha[1] << 16 |
-		aml_vm_reg.reg_adpscl_alpha[0], vpp_index);
+		(u32)aml_vm_reg.reg_adpscl_alpha[1] << 16 |
+		(u32)aml_vm_reg.reg_adpscl_alpha[0], vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_ADPS_ALPHA1,
-		aml_vm_reg.reg_adpscl_shift0 << 28 |
-		aml_vm_reg.reg_adpscl_shift1 << 20 |
-		aml_vm_reg.reg_adpscl_shift2[2] << 16 |
-		aml_vm_reg.reg_adpscl_alpha[2], vpp_index);
+		(u32)aml_vm_reg.reg_adpscl_shift0 << 28 |
+		(u32)aml_vm_reg.reg_adpscl_shift1 << 20 |
+		(u32)aml_vm_reg.reg_adpscl_shift2[2] << 16 |
+		(u32)aml_vm_reg.reg_adpscl_alpha[2], vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_ADPS_BETA0,
-		aml_vm_reg.reg_adpscl_beta_s[0] << 20 |
-		aml_vm_reg.reg_adpscl_beta[0], vpp_index);
+		(u32)aml_vm_reg.reg_adpscl_beta_s[0] << 20 |
+		(u32)aml_vm_reg.reg_adpscl_beta[0], vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_ADPS_BETA1,
-		aml_vm_reg.reg_adpscl_beta_s[1] << 20 |
-		aml_vm_reg.reg_adpscl_beta[1], vpp_index);
+		(u32)aml_vm_reg.reg_adpscl_beta_s[1] << 20 |
+		(u32)aml_vm_reg.reg_adpscl_beta[1], vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_ADPS_BETA2,
-		aml_vm_reg.reg_adpscl_beta_s[2] << 20 |
-		aml_vm_reg.reg_adpscl_beta[2], vpp_index);
+		(u32)aml_vm_reg.reg_adpscl_beta_s[2] << 20 |
+		(u32)aml_vm_reg.reg_adpscl_beta[2], vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_ADPS_COEF0,
-		aml_vm_reg.reg_adpscl_ys_coef[1] << 16 |
-		aml_vm_reg.reg_adpscl_ys_coef[0], vpp_index);
+		(u32)aml_vm_reg.reg_adpscl_ys_coef[1] << 16 |
+		(u32)aml_vm_reg.reg_adpscl_ys_coef[0], vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_ADPS_COEF1,
-		aml_vm_reg.reg_adpscl_ys_coef[2], vpp_index);
+		(u32)aml_vm_reg.reg_adpscl_ys_coef[2], vpp_index);
 
 	//gamut_cmp
 	VSYNC_WRITE_VPP_REG_VPP_SEL(DOLBY_HDR2_GMUT_COMP0 + reg_offset,
-		aml_vm_reg.reg_hdr2_gm_comp_en << 31 |
-		aml_vm_reg.reg_hdr_comp_ofst_r << 8, vpp_index);
+		(u32)aml_vm_reg.reg_hdr2_gm_comp_en << 31 |
+		(u32)aml_vm_reg.reg_hdr_comp_ofst_r << 8, vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(DOLBY_HDR2_GMUT_COMP1 + reg_offset,
-		aml_vm_reg.reg_hdr_comp_ofst_g << 8, vpp_index);
+		(u32)aml_vm_reg.reg_hdr_comp_ofst_g << 8, vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(DOLBY_HDR2_GMUT_COMP2 + reg_offset,
-		aml_vm_reg.reg_hdr_comp_ofst_b << 8, vpp_index);
+		(u32)aml_vm_reg.reg_hdr_comp_ofst_b << 8, vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(DOLBY_HDR2_GMUT_COMP3 + reg_offset,
-		aml_vm_reg.reg_hdr_comp_min_r << 8, vpp_index);
+		(u32)aml_vm_reg.reg_hdr_comp_min_r << 8, vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(DOLBY_HDR2_GMUT_COMP4 + reg_offset,
-		aml_vm_reg.reg_hdr_comp_min_g << 8, vpp_index);
+		(u32)aml_vm_reg.reg_hdr_comp_min_g << 8, vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(DOLBY_HDR2_GMUT_COMP5 + reg_offset,
-		aml_vm_reg.reg_hdr_comp_min_b << 8, vpp_index);
+		(u32)aml_vm_reg.reg_hdr_comp_min_b << 8, vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(DOLBY_HDR2_GMUT_COMP6 + reg_offset,
-		aml_vm_reg.reg_hdr_comp_rat_r << 8, vpp_index);
+		(u32)aml_vm_reg.reg_hdr_comp_rat_r << 8, vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(DOLBY_HDR2_GMUT_COMP7 + reg_offset,
-		aml_vm_reg.reg_hdr_comp_rat_g << 8, vpp_index);
+		(u32)aml_vm_reg.reg_hdr_comp_rat_g << 8, vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(DOLBY_HDR2_GMUT_COMP8 + reg_offset,
-		aml_vm_reg.reg_hdr_comp_rat_b << 8, vpp_index);
+		(u32)aml_vm_reg.reg_hdr_comp_rat_b << 8, vpp_index);
 
 	// ootf1
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_HDR2_CGAIN_VIVID,
-		aml_vm_reg.reg_omax_sync_gain_sft << 26 |
-		aml_vm_reg.reg_omax_sync_gain << 16 |
-		aml_vm_reg.reg_cgain_pos << 2 |
-		aml_vm_reg.reg_ogain_inser << 1, vpp_index);
+		(u32)aml_vm_reg.reg_omax_sync_gain_sft << 26 |
+		(u32)aml_vm_reg.reg_omax_sync_gain << 16 |
+		(u32)aml_vm_reg.reg_cgain_pos << 2 |
+		(u32)aml_vm_reg.reg_ogain_inser << 1, vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(DOLBY_HDR2_ADPSCL1_COEF0 + reg_offset,
-	aml_vm_reg.reg_adpscl_ys_coef1[1] << 16 | aml_vm_reg.reg_adpscl_ys_coef1[0],
+	(u32)aml_vm_reg.reg_adpscl_ys_coef1[1] << 16 | (u32)aml_vm_reg.reg_adpscl_ys_coef1[0],
 	vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(DOLBY_HDR2_ADPSCL1_COEF1 + reg_offset,
-	aml_vm_reg.reg_bypass_ootf2_gain << 16 | aml_vm_reg.reg_adpscl_ys_coef1[2],
+	(u32)aml_vm_reg.reg_bypass_ootf2_gain << 16 | (u32)aml_vm_reg.reg_adpscl_ys_coef1[2],
 	vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(DOLBY_HDR2_RGB_GM_CTRL + reg_offset,
-		aml_vm_reg.reg_rgb_gm_mode << 1 |
-		aml_vm_reg.reg_rgb_gm_en, vpp_index);
+		(u32)aml_vm_reg.reg_rgb_gm_mode << 1 |
+		(u32)aml_vm_reg.reg_rgb_gm_en, vpp_index);
 
 	// config eotf lut
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_EOTF_LUT_ADDR_PORT, 0x0, vpp_index);
@@ -4117,7 +4117,7 @@ static void hdr_test_set_regs(unsigned int test_case, int vpp_index)
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_OETF_LUT_ADDR_PORT, 0x0, vpp_index);
 	for (i = 0; i < 74; i++)
 		VSYNC_WRITE_VPP_REG_VPP_SEL(L_OETF_LUT_DATA_PORT,
-		(p_oetf_lut[i * 2 + 1] << 16) + p_oetf_lut[i * 2], vpp_index);
+		((u32)p_oetf_lut[i * 2 + 1] << 16) | (u32)p_oetf_lut[i * 2], vpp_index);
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_OETF_LUT_DATA_PORT,
 		p_oetf_lut[148], vpp_index);
 
@@ -4125,7 +4125,7 @@ static void hdr_test_set_regs(unsigned int test_case, int vpp_index)
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_OGAIN_LUT_ADDR_PORT, 0x0, vpp_index);
 	for (i = 0; i < 74; i++) {
 		VSYNC_WRITE_VPP_REG_VPP_SEL(L_OGAIN_LUT_DATA_PORT,
-			(p_ootf_lut0[i * 2 + 1] << 16) + p_ootf_lut0[i * 2], vpp_index);
+			((u32)p_ootf_lut0[i * 2 + 1] << 16) | (u32)p_ootf_lut0[i * 2], vpp_index);
 	}
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_OGAIN_LUT_DATA_PORT,
 		p_ootf_lut0[148], vpp_index);
@@ -4140,7 +4140,7 @@ static void hdr_test_set_regs(unsigned int test_case, int vpp_index)
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_CGAIN_LUT_ADDR_PORT, 0x0, vpp_index);
 	for (i = 0; i < 32; i++) {
 		VSYNC_WRITE_VPP_REG_VPP_SEL(L_CGAIN_LUT_DATA_PORT,
-			(p_cgain_lut[i * 2 + 1] << 16) + p_cgain_lut[i * 2], vpp_index);
+			((u32)p_cgain_lut[i * 2 + 1] << 16) | (u32)p_cgain_lut[i * 2], vpp_index);
 	}
 	VSYNC_WRITE_VPP_REG_VPP_SEL(L_CGAIN_LUT_DATA_PORT,
 		p_cgain_lut[64], vpp_index);
@@ -19340,6 +19340,10 @@ static int aml_vecm_probe(struct platform_device *pdev)
 	}
 
 #ifndef CONFIG_AMLOGIC_ZAPPER_CUT
+	/*spinlock_check() return value is uncaptured, flagged as unused call;
+	 * the usage is spec-compliant
+	 */
+	/* coverity[useless_call] */
 	spin_lock_init(&vpp_lcd_gamma_lock);
 	mutex_init(&vpp_lut3d_lock);
 
@@ -19353,9 +19357,11 @@ static int aml_vecm_probe(struct platform_device *pdev)
 
 	/* register vout client */
 	vout_register_client(&vlock_notifier_nb);
+
 	/* register vdin vrr en client*/
 	frame_lock_vrr_off_done_init();
 	aml_vrr_atomic_notifier_register(&flock_vdin_vrr_en_notifier_nb);
+
 	/* #endif */
 #endif
 
@@ -19424,7 +19430,7 @@ static int aml_vecm_probe(struct platform_device *pdev)
 
 	aml_cabc_queue = create_workqueue("cabc workqueue");
 	if (!aml_cabc_queue) {
-		pr_amvecm_dbg("cacb queue create failed");
+		pr_amvecm_dbg("cabc queue create failed");
 		ret = -1;
 		goto fail_create_wq;
 	}

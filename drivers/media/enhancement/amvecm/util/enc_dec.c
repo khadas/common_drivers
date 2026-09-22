@@ -20,7 +20,7 @@ unsigned long huff64_encode(unsigned int *in, unsigned int inlen, char *out)
 	unsigned long hufflen;
 	char *enbase64array;
 	unsigned long base64len;
-	int counter, i;
+	int counter = 0, i;
 
 	testin = kmalloc(inlen * 2, GFP_KERNEL);
 	if (!testin)
@@ -82,7 +82,7 @@ unsigned long huff64_decode(char *in, unsigned int inlen,
 	unsigned long hufflen;
 	unsigned char *testver;
 	unsigned char *huffbuf;
-	unsigned long dechufflen;
+	unsigned long dechufflen = 0;
 	unsigned int *testver12bit;
 	int counter = 0, i;
 	int modval;
@@ -123,7 +123,7 @@ unsigned long huff64_decode(char *in, unsigned int inlen,
 		return 0;
 	}
 	counter = 0;
-	for (i = 0; i < dechufflen; i += 3) {
+	for (i = 0; i <= dechufflen - 3; i += 3) {
 		unsigned int combine3 = 0;
 
 		combine3 |= testver[i];

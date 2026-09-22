@@ -253,7 +253,7 @@ static struct am_reg_s cm_reg_bak[179];
 
 void am_set_regmap(struct am_regs_s *p, int vpp_index)
 {
-	unsigned short i;
+	unsigned int i;
 	unsigned int temp = 0;
 	unsigned int mask = 0;
 	unsigned int val = 0;
@@ -1289,7 +1289,7 @@ void cm_latch_process(int vpp_index)
 
 static int amvecm_regmap_info(struct am_regs_s *p)
 {
-	unsigned short i;
+	unsigned int i;
 
 	for (i = 0; i < p->length; i++) {
 		switch (p->am_reg[i].type) {

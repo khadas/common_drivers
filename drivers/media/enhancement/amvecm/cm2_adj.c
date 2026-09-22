@@ -330,7 +330,6 @@ void cm2_curve_update_hue_by_hs(struct cm_color_md cm_color_md_hue_by_hs)
 				else if (temp < -128)
 					temp = -128;
 				val1[j] |= (temp << 24) & 0xff000000;
-				continue;
 			}
 		}
 
@@ -380,7 +379,6 @@ void cm2_curve_update_hue_by_hs(struct cm_color_md cm_color_md_hue_by_hs)
 				else if (temp < -128)
 					temp = -128;
 				val2[j] |= (temp << 16) & 0x00ff0000;
-				continue;
 			}
 			/*pr_info("0x%x, 0x%x\n", val1, val2);*/
 		}
@@ -490,7 +488,6 @@ void cm2_curve_update_hue(struct cm_color_md cm_color_md_hue)
 				else if (temp < -128)
 					temp = -128;
 				val1[j] |= (temp) & 0x000000ff;
-				continue;
 			}
 		}
 
@@ -613,7 +610,6 @@ void cm2_curve_update_luma(struct cm_color_md cm_color_md_luma)
 				else if (temp < -128)
 					temp = -128;
 				val1[j] |= (temp) & 0x000000ff;
-				continue;
 			}
 		}
 
@@ -759,7 +755,6 @@ void cm2_curve_update_sat(struct cm_color_md cm_color_md_sat)
 				else if (temp < -128)
 					temp = -128;
 				val1[j] |= (temp << 24) & 0xff000000;
-				continue;
 			}
 		}
 

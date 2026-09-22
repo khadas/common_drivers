@@ -201,7 +201,7 @@ static struct pattern pattern_list[] = {
 #ifdef CONFIG_AMLOGIC_MEDIA_TVIN_AFE
 static void tvafe_get_default_regmap(struct am_regs_s *p)
 {
-	unsigned short i;
+	unsigned int i;
 
 	for (i = 0; i < p->length; i++) {
 		switch (p->am_reg[i].type) {
@@ -222,7 +222,7 @@ static void tvafe_get_default_regmap(struct am_regs_s *p)
 
 static void am_get_default_regmap(struct am_regs_s *p)
 {
-	unsigned short i;
+	unsigned int i;
 
 	for (i = 0; i < p->length; i++) {
 		switch (p->am_reg[i].type) {
@@ -309,18 +309,18 @@ static int colorbar_hist_checker(struct vframe_s *vf)
 {
 	/* check cm2 hist and dnlp apl value */
 	int flag = -1;
-	int hue_hist[32], y_hist_total;
+	int hue_hist[32], y_hist_total = 0;
 	int i, apl, hist_total = 0;
-	int peak_hue_bin_sum = 0, bin2021, bin2526, bin32;
-	int apl_diff, bin1, bin2, bin5, bin910, bin16;
-	int bin8, bin24, bin26, bin3132, bin17;
-	int tolerance_zero, tolerance_hue;
-	int tolerance_hue2;
-	int tolerance_hue3a, tolerance_hue3b;
-	int tolerance_hue5;
-	int tolerance_hue_all, tolerance_luma, target_apl;
-	unsigned int tvafe_val, tolerance_tvafe, max_tvafe;
-	int bin56, bin1718, bin2122;
+	int peak_hue_bin_sum = 0, bin2021 = 0, bin2526 = 0, bin32 = 0;
+	int apl_diff = 0, bin1 = 0, bin2 = 0, bin5 = 0, bin910 = 0, bin16 = 0;
+	int bin8 = 0, bin24 = 0, bin26 = 0, bin3132 = 0, bin17 = 0;
+	int tolerance_zero = 0, tolerance_hue = 0;
+	int tolerance_hue2 = 0;
+	int tolerance_hue3a = 0, tolerance_hue3b = 0;
+	int tolerance_hue5 = 0;
+	int tolerance_hue_all = 0, tolerance_luma = 0, target_apl = 0;
+	unsigned int tvafe_val = 0, tolerance_tvafe = 0, max_tvafe = 0;
+	int bin56 = 0, bin1718 = 0, bin2122 = 0;
 	int peak_hue_bin_sum4 = 0;
 	int peak_hue_bin_sum5 = 0;
 	struct vpp_hist_param_s *p = get_vpp_hist();

@@ -87,8 +87,13 @@ void color_lut_init(unsigned int en)
 		return;
 	}
 
+	/* The for loop has a fixed iteration count, no infinite loop.*/
+	/* lut3d_points is definite.*/
+	/* coverity[infeasible_escape] */
 	for (i = 0; i < lut3d_points; i++)
+		/* coverity[infeasible_escape] */
 		for (j = 0; j < lut3d_points; j++)
+			/* coverity[infeasible_escape] */
 			for (k = 0; k < lut3d_points; k++) {
 				plut[points_double * i + lut3d_points * j + k][0] = i * step;
 				plut[points_double * i + lut3d_points * j + k][1] = j * step;

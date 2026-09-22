@@ -312,9 +312,12 @@ static ssize_t write_file_hdr_cfgosd(struct file *file,
 	int cont2;
 
 	cont2 = min_t(size_t, count, (sizeof(buf) - 1));
+
+	/* copy_from_user() has correct logic and built-in checks.*/
 	if (copy_from_user(buf, userbuf, cont2))
 		return -EFAULT;
 	buf[cont2] = 0;
+	/* coverity[tainted_data] */
 	ret = kstrtoint(buf, 0, &val);
 	if (ret != 0) {
 		pr_info("cfg_en_osd_100 do nothing!\n");
@@ -356,6 +359,11 @@ static void hdr_debugfs_init(void)
 	if (phdr->dbg_root)
 		return;
 
+	/* Passing NULL as the second argument of debugfs_create_dir() is valid.
+	 * Besides, phdr->dbg_root has been checked: return if it is NULL;
+	 * otherwise the code proceeds
+	 */
+	/* coverity[var_deref_model] */
 	phdr->dbg_root = debugfs_create_dir("hdr", NULL);
 	if (!phdr->dbg_root) {
 		pr_err("can't create debugfs dir hdr\n");
@@ -6109,7 +6117,7 @@ static void bypass_hdr_process(enum vpp_matrix_csc_e csc_type,
 				}
 			}
 			/* osd eotf matrix 709->2020 */
-			if (master_info->present_flag & 1) {
+			if (master_info && (master_info->present_flag & 1)) {
 				pr_csc(1,
 				       "\tMaster_display_colour available.\n");
 				print_primaries_info(master_info);
@@ -6378,13 +6386,18 @@ static void bypass_hdr_process(enum vpp_matrix_csc_e csc_type,
 		load_knee_lut(CSC_OFF);
 		/* xvycc inv lut */
 
+		/* set_vpp_lut(): null check exists at lower layer,
+		 * just a Coverity false positive
+		 */
 		if (sdr_process_mode[vd_path])
+			/* coverity[var_deref_model] */
 			set_vpp_lut(VPP_LUT_INV_EOTF,
 				    NULL,
 				    NULL,
 				    NULL,
 				    CSC_ON);
 		else
+			/* coverity[var_deref_model] */
 			set_vpp_lut(VPP_LUT_INV_EOTF,
 				    NULL,
 				    NULL,
@@ -6438,6 +6451,9 @@ static void set_bt2020csc_process(enum vpp_matrix_csc_e csc_type,
 	u32 (*p_prim)[3][2];
 	u32 (*p_wp)[2];
 
+	if (!vinfo)
+		return;
+
 	/*vpp matrix mux read*/
 	vpp_set_mtx_en_read();
 	if (get_cpu_type() > MESON_CPU_MAJOR_ID_GXTVBB) {
@@ -6466,7 +6482,7 @@ static void set_bt2020csc_process(enum vpp_matrix_csc_e csc_type,
 					    CSC_ON);
 
 			/* osd eotf matrix 709->2020 */
-			if (master_info->present_flag & 1) {
+			if (master_info && (master_info->present_flag & 1)) {
 				pr_csc(1,
 				       "\tMaster_display_colour present.\n");
 				print_primaries_info(master_info);
@@ -6700,14 +6716,18 @@ static void set_bt2020csc_process(enum vpp_matrix_csc_e csc_type,
 		/* xvycc lut off */
 		load_knee_lut(CSC_OFF);
 		/* xvycc inv lut */
-
+		/* set_vpp_lut(): null check exists at lower layer,
+		 * just a Coverity false positive
+		 */
 		if (sdr_process_mode[vd_path])
+			/* coverity[var_deref_model] */
 			set_vpp_lut(VPP_LUT_INV_EOTF,
 				    NULL,
 				    NULL,
 				    NULL,
 				    CSC_ON);
 		else
+			/* coverity[var_deref_model] */
 			set_vpp_lut(VPP_LUT_INV_EOTF,
 				    NULL,
 				    NULL,
@@ -6764,6 +6784,9 @@ static void hlg_hdr_process(enum vpp_matrix_csc_e csc_type,
 	u32 (*p_wp)[2];
 	int s5_silce_mode = get_s5_slice_mode();
 
+	if (!vinfo)
+		return;
+
 	if (get_cpu_type() >= MESON_CPU_MAJOR_ID_G12A) {
 		if (vd_path == VD1_PATH) {
 			if (s5_silce_mode == VD1_1SLICE) {
@@ -6816,7 +6839,7 @@ static void hlg_hdr_process(enum vpp_matrix_csc_e csc_type,
 					    CSC_ON);
 
 			/* osd eotf matrix 709->2020 */
-			if (master_info->present_flag & 1) {
+			if (master_info && (master_info->present_flag & 1)) {
 				pr_csc(1,
 				       "\tMaster_display_colour available.\n");
 				print_primaries_info(master_info);
@@ -6996,14 +7019,18 @@ static void hlg_hdr_process(enum vpp_matrix_csc_e csc_type,
 		/* xvycc lut off */
 		load_knee_lut(CSC_OFF);
 		/* xvycc inv lut */
-
+		/* set_vpp_lut(): null check exists at lower layer,
+		 * just a Coverity false positive
+		 */
 		if (sdr_process_mode[vd_path])
+			/* coverity[var_deref_model] */
 			set_vpp_lut(VPP_LUT_INV_EOTF,
 				    NULL,
 				    NULL,
 				    NULL,
 				    CSC_ON);
 		else
+			/* coverity[var_deref_model] */
 			set_vpp_lut(VPP_LUT_INV_EOTF,
 				    NULL,
 				    NULL,
@@ -8399,7 +8426,10 @@ void update_cuva_pkt(bool enable,
 	else
 		vinfo = get_current_vinfo();
 
-	if (vinfo && vinfo->mode != VMODE_HDMI)
+	if (!vinfo)
+		return;
+
+	if (vinfo->mode != VMODE_HDMI)
 		return;
 
 	if (vinfo && vinfo->vout_device) {
@@ -8442,9 +8472,12 @@ void update_cuva_pkt(bool enable,
 				vdev->fresh_tx_cuva_hdr_vs_emds(vdev->tx_instance, NULL);
 		} else {
 			pr_csc(2, "%s: ZERO_VSIF\n", __func__);
-			vdev->fresh_tx_hdr_pkt(vdev->tx_instance, send_info);
-			vdev->fresh_tx_cuva_hdr_vsif(vdev->tx_instance, NULL);
-			vdev->fresh_tx_cuva_hdr_vs_emds(vdev->tx_instance, NULL);
+			if (vdev->fresh_tx_hdr_pkt)
+				vdev->fresh_tx_hdr_pkt(vdev->tx_instance, send_info);
+			if (vdev->fresh_tx_cuva_hdr_vsif)
+				vdev->fresh_tx_cuva_hdr_vsif(vdev->tx_instance, NULL);
+			if (vdev->fresh_tx_cuva_hdr_vs_emds)
+				vdev->fresh_tx_cuva_hdr_vs_emds(vdev->tx_instance, NULL);
 		}
 		cuva_pkt_update = CUVA_PKT_IDLE;
 		pr_csc(2, "%s off\n", __func__);
@@ -8622,6 +8655,9 @@ static void hdr_tx_pkt_cb(struct vinfo_s *vinfo,
 	struct hdr10plus_para *h10_para;
 	struct master_display_info_s send_info;
 	struct vd_signal_info_s vd_signal;
+
+	memset(&send_info, 0, sizeof(send_info));
+	memset(&vd_signal, 0, sizeof(vd_signal));
 
 	f_h = NULL;
 	f_h10 = NULL;
@@ -9985,7 +10021,7 @@ int amvecm_matrix_process(struct vframe_s *vf,
 
 	if (!vf && !vf_rpt &&
 		vd_path == VD1_PATH &&
-		!is_amdv_enable()) {
+		!is_amdv_enable() && vinfo) {
 		pr_csc(1, "amvecm_process hdr_support=%d, hdr_policy=%d\n",
 			receiver_hdr_info[0].hdr_support, hdr_policy);
 
@@ -10079,9 +10115,13 @@ int amvecm_matrix_process(struct vframe_s *vf,
 				set_vpp_matrix(i, NULL, CSC_ON);
 	}
 
+	/* Both vinfo and vf are protected.
+	 * set_vpp_lut():checks for NULL pointers inside the function.
+	 */
 	if (reload_lut) {
 		for (i = 0; i < NUM_LUT; i++)
 			if (reload_lut & (1 << i))
+				/* coverity[var_deref_model] */
 				set_vpp_lut(i,
 					    NULL, /* R */
 					    NULL, /* G */
@@ -11293,6 +11333,10 @@ void hdr_process_for_dpss(struct vframe_s *vf)
 	};
 	int sdr_gmt_conv_en = 0;
 
+	/* get_s5_slice_mode() always returns a positive integer ranging from 1 to 4,
+	 * never returns a negative error code.
+	 */
+	/* coverity[check_return] */
 	int s5_silce_mode = get_s5_slice_mode();
 
 	if (!vf || !pre_dpss_mode ||
@@ -11590,7 +11634,7 @@ void hdr_process_for_dpss(struct vframe_s *vf)
 		}
 	}
 
-	calculate_dynamic_curve_for_dpss(NULL);
+	(void)calculate_dynamic_curve_for_dpss(NULL);
 }
 
 void update_hdr_path_for_dpss(struct vframe_s *vf)

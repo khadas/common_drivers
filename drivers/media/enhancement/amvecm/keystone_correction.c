@@ -215,7 +215,6 @@ void keystone_correction_process(void)
 		for (i = 0; i < FRAC_BITS; i++) {
 			if (step_bot & (1 << (31 - i)))
 				break;
-			continue;
 		}
 		step_top = ((step_bot << i) / ratio_tb) << (FRAC_BITS - i);
 	} else {
@@ -224,7 +223,6 @@ void keystone_correction_process(void)
 		for (i = 0; i < (FRAC_BITS - 1); i++) {
 			if (step_bot & (1 << (31 - i)))
 				break;
-			continue;
 		}
 		step_top = ((step_bot >> (FRAC_BITS - i)) * ratio_tb) >> i;
 	}

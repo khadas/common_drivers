@@ -410,11 +410,16 @@ int dnlp_sat_compensation(int vpp_index)
 
 int ve_dnlp_calculate_tgtx(struct vframe_s *vf, int vpp_index, struct vpp_hist_param_s *vp)
 {
-	struct vframe_prop_s *p = &vf->prop;
+	struct vframe_prop_s *p = NULL;
 
 	/*---- some intermediate variables ----*/
 	unsigned int raw_hst_sum;
 	int smbin_num;
+
+	if (!vf || !dnlp_alg_param || !dnlp_alg_input)
+		return 0;
+
+	p = &vf->prop;
 
 	if (dnlp_insmod_ok == 0)
 		return 0;

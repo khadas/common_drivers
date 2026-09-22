@@ -290,6 +290,9 @@ static int gain_pre_gamma_init(void)
 
 static void pre_gamma_data_cp(struct pre_gamma_table_s *pre_gam)
 {
+	if (!pre_gam)
+		return;
+
 	memcpy(pre_gam->lut_r, pre_gamma[0], sizeof(int) * 65);
 	memcpy(pre_gam->lut_g, pre_gamma[1], sizeof(int) * 65);
 	memcpy(pre_gam->lut_b, pre_gamma[2], sizeof(int) * 65);
@@ -361,7 +364,8 @@ void aml_cabc_alg_process(struct work_struct *work)
 		fw_cabc_parm.cabc_alg(&fw_cabc_parm, cabc_final_gain);
 		backlight = fw_cabc_parm.tgt_bl;
 		backlight_setting_update(backlight);
-		if (fw_cabc_parm.cabc_param->cabc_temp_proc == 0) {
+		if (fw_cabc_parm.cabc_param &&
+			fw_cabc_parm.cabc_param->cabc_temp_proc == 0) {
 			backlight_update_ctrl(0);
 			fw_cabc_parm.cabc_param->cabc_temp_proc = 1;
 		}
@@ -383,6 +387,7 @@ void aml_cabc_alg_process(struct work_struct *work)
 	if (fw_pre_gma_parm.pre_gamma_proc &&
 		fw_cabc_parm.cabc_alg &&
 		cabc_aad_en &&
+		fw_cabc_parm.cabc_param &&
 		fw_cabc_parm.cabc_param->cabc_en &&
 		pre_cabc_en != fw_cabc_parm.cabc_param->cabc_en) {
 		backlight_update_ctrl(1);
@@ -428,6 +433,11 @@ ssize_t debug_cabc_alg_state(char *buf)
 	int i = 0;
 	ssize_t len = 0;
 	struct cabc_fw_param_s *fw_cabc_param = cabc_fw_param_get();
+
+	if (!fw_cabc_param)
+		return 0;
+	if (!fw_cabc_param->cabc_param)
+		return 0;
 
 	if (debug_cabc_aad == 0x30) {
 		return sprintf(buf, "for_tool:%d\n",
@@ -529,6 +539,11 @@ int cabc_alg_state(void)
 	int i;
 	struct cabc_fw_param_s *fw_cabc_param = cabc_fw_param_get();
 
+	if (!fw_cabc_param)
+		return 0;
+	if (!fw_cabc_param->cabc_param)
+		return 0;
+
 	pr_info("\n--------cabc alg print-------\n");
 	pr_info("fw_cabc_en = %d\n", fw_cabc_param->fw_cabc_en);
 	pr_info("cabc_status = %d\n", fw_cabc_param->fw_cabc_status);
@@ -618,9 +633,19 @@ void db_cabc_param_set(struct db_cabc_param_s *db_cabc_param_data)
 		return;
 	}
 
+	if (!fw_cabc_parm.cabc_param) {
+		pr_info("fw_cabc_parm.cabc_param is NULL!\n");
+		return;
+	}
+
 	/*db_o_bl_cv data receive*/
 	{
 		argp = (void __user *)db_cabc_param_data->db_o_bl_cv.cabc_aad_param_ptr;
+
+		if (!argp) {
+			pr_info("db_o_bl_cv cabc_aad_param_ptr is NULL\n");
+			return;
+		}
 		mem_size = sizeof(int) * db_cabc_param_data->db_o_bl_cv.length;
 		pr_info("aad argp = %p	db_o_bl_cv.length=%d mem_size=%d\n",
 			argp, db_cabc_param_data->db_o_bl_cv.length, mem_size);
@@ -638,6 +663,11 @@ void db_cabc_param_set(struct db_cabc_param_s *db_cabc_param_data)
 	/*db_maxbin_bl_cv data receive*/
 	{
 		argp = (void __user *)db_cabc_param_data->db_maxbin_bl_cv.cabc_aad_param_ptr;
+
+		if (!argp) {
+			pr_info("db_maxbin_bl_cv cabc_aad_param_ptr is NULL\n");
+			return;
+		}
 		mem_size = sizeof(int) * db_cabc_param_data->db_maxbin_bl_cv.length;
 		if (db_cabc_param_data->db_maxbin_bl_cv.length > mem_size) {
 			db_cabc_param_data->db_maxbin_bl_cv.length = mem_size;
@@ -751,6 +781,11 @@ void db_aad_param_set(struct db_aad_param_s *db_aad_param_data)
 
 	if (!db_aad_param_data) {
 		pr_info("db_aad_param_data is NULL\n");
+		return;
+	}
+
+	if (!fw_aad_parm.aad_param) {
+		pr_info("fw_aad_parm.aad_param is NULL\n");
 		return;
 	}
 
@@ -904,6 +939,11 @@ ssize_t debug_aad_alg_state(char *buf)
 	int len = 0;
 	struct aad_fw_param_s *fw_aad_param = aad_fw_param_get();
 
+	if (!fw_aad_param)
+		return 0;
+	if (!fw_aad_param->aad_param)
+		return 0;
+
 	if (debug_cabc_aad == 0x01) {
 		return sprintf(buf, "for_tool:%d\n", cabc_aad_en);
 	} else if (debug_cabc_aad == 0x02) {
@@ -1025,88 +1065,98 @@ int aad_alg_state(void)
 	int i;
 	struct aad_fw_param_s *fw_aad_param = aad_fw_param_get();
 
+	if (!fw_aad_param) {
+		pr_info("\n--------aad alg print: fw_aad_param is NULL!\n");
+		return -EINVAL;
+	}
+
 	pr_info("\n--------aad alg print-------\n");
 	pr_info("fw_aad_en = %d\n", fw_aad_param->fw_aad_en);
 	pr_info("fw_aad_status = %d\n", fw_aad_param->fw_aad_status);
 	pr_info("fw_aad_ver = %s\n", fw_aad_param->fw_aad_ver);
 	pr_info("\n--------aadc alg parameters-------\n");
-	pr_info("aad_sensor_mode = %d\n", fw_aad_param->aad_param->aad_sensor_mode);
-	pr_info("aad_mode = %d\n", fw_aad_param->aad_param->aad_mode);
-	for (i = 0; i < 3; i++)
-		pr_info("xyz2rgb_matrix[%d] = %d, %d, %d\n",
-			i,
-			fw_aad_param->aad_param->aad_xyz2rgb_matrix[i * 3],
-			fw_aad_param->aad_param->aad_xyz2rgb_matrix[i * 3 + 1],
-			fw_aad_param->aad_param->aad_xyz2rgb_matrix[i * 3 + 2]);
-	for (i = 0; i < 3; i++)
-		pr_info("rgb2xyz_matrix[%d] = %d, %d, %d\n",
-			i,
-			fw_aad_param->aad_param->aad_rgb2xyz_matrix[i * 3],
-			fw_aad_param->aad_param->aad_rgb2xyz_matrix[i * 3 + 1],
-			fw_aad_param->aad_param->aad_rgb2xyz_matrix[i * 3 + 2]);
-	for (i = 0; i < 3; i++)
-		pr_info("xyz2lms_matrix[%d] = %d, %d, %d\n",
-			i,
-			fw_aad_param->aad_param->aad_xyz2lms_matrix[i * 3],
-			fw_aad_param->aad_param->aad_xyz2lms_matrix[i * 3 + 1],
-			fw_aad_param->aad_param->aad_xyz2lms_matrix[i * 3 + 2]);
-	for (i = 0; i < 3; i++)
-		pr_info("lms2xyz_matrix[%d] = %d, %d, %d\n",
-			i,
-			fw_aad_param->aad_param->aad_lms2xyz_matrix[i * 3],
-			fw_aad_param->aad_param->aad_lms2xyz_matrix[i * 3 + 1],
-			fw_aad_param->aad_param->aad_lms2xyz_matrix[i * 3 + 2]);
-	for (i = 0; i < 3; i++)
-		pr_info("rgb2lms_matrix[%d] = %d, %d, %d\n",
-			i,
-			fw_aad_param->aad_param->aad_rgb2lms_matrix[i * 3],
-			fw_aad_param->aad_param->aad_rgb2lms_matrix[i * 3 + 1],
-			fw_aad_param->aad_param->aad_rgb2lms_matrix[i * 3 + 2]);
-	for (i = 0; i < 3; i++)
-		pr_info("lms2rgb_matrix[%d] = %d, %d, %d\n",
-			i,
-			fw_aad_param->aad_param->aad_lms2rgb_matrix[i * 3],
-			fw_aad_param->aad_param->aad_lms2rgb_matrix[i * 3 + 1],
-			fw_aad_param->aad_param->aad_lms2rgb_matrix[i * 3 + 2]);
-	for (i = 0; i < 17; i++)
-		pr_info("aad_LUT_Y_gain[%d] = %d\n",
-			i, fw_aad_param->aad_param->aad_LUT_Y_gain[i]);
-	for (i = 0; i < 17; i++)
-		pr_info("aad_LUT_RG_gain[%d] = %d\n",
-			i, fw_aad_param->aad_param->aad_LUT_RG_gain[i]);
-	for (i = 0; i < 17; i++)
-		pr_info("aad_LUT_BG_gain[%d] = %d\n",
-			i, fw_aad_param->aad_param->aad_LUT_BG_gain[i]);
-	pr_info("aad_Y_gain_min = %d\n", fw_aad_param->aad_param->aad_Y_gain_min);
-	pr_info("aad_Y_gain_max = %d\n", fw_aad_param->aad_param->aad_Y_gain_max);
-	pr_info("aad_RG_gain_min = %d\n", fw_aad_param->aad_param->aad_RG_gain_min);
-	pr_info("aad_RG_gain_max = %d\n", fw_aad_param->aad_param->aad_RG_gain_max);
-	pr_info("aad_BG_gain_min = %d\n", fw_aad_param->aad_param->aad_BG_gain_min);
-	pr_info("aad_BG_gain_max = %d\n", fw_aad_param->aad_param->aad_BG_gain_max);
-	pr_info("aad_tf_en = %d\n", fw_aad_param->aad_param->aad_tf_en);
-	pr_info("aad_tf_alpha = %d\n", fw_aad_param->aad_param->aad_tf_alpha);
-	pr_info("aad_dist_mode = %d\n", fw_aad_param->aad_param->aad_dist_mode);
-	pr_info("aad_force_gain_en = %d\n",
-		fw_aad_param->aad_param->aad_force_gain_en);
-	for (i = 0; i < 16; i++)
-		pr_info("aad_gain_lut[%d] = %d, %d, %d\n",
-		i,
-		fw_aad_param->aad_param->aad_gain_lut[i][0],
-		fw_aad_param->aad_param->aad_gain_lut[i][1],
-		fw_aad_param->aad_param->aad_gain_lut[i][2]);
-	for (i = 0; i < 16; i++)
-		pr_info("aad_xy_lut[%d] = %d, %d\n",
-		i,
-		fw_aad_param->aad_param->aad_xy_lut[i][0],
-		fw_aad_param->aad_param->aad_xy_lut[i][1]);
 
-	pr_info("aad_r_gain = %d\n", fw_aad_param->aad_param->aad_r_gain);
-	pr_info("aad_g_gain = %d\n", fw_aad_param->aad_param->aad_g_gain);
-	pr_info("aad_b_gain = %d\n", fw_aad_param->aad_param->aad_b_gain);
-	pr_info("aad_min_dist_th = %d\n", fw_aad_param->aad_param->aad_min_dist_th);
-	pr_info("sensor_input[0] = %d\n", fw_aad_param->aad_param->sensor_input[0]);
-	pr_info("sensor_input[1] = %d\n", fw_aad_param->aad_param->sensor_input[1]);
-	pr_info("sensor_input[2] = %d\n", fw_aad_param->aad_param->sensor_input[2]);
+	if (fw_aad_param->aad_param) {
+		pr_info("aad_sensor_mode = %d\n", fw_aad_param->aad_param->aad_sensor_mode);
+		pr_info("aad_mode = %d\n", fw_aad_param->aad_param->aad_mode);
+		for (i = 0; i < 3; i++)
+			pr_info("xyz2rgb_matrix[%d] = %d, %d, %d\n",
+				i,
+				fw_aad_param->aad_param->aad_xyz2rgb_matrix[i * 3],
+				fw_aad_param->aad_param->aad_xyz2rgb_matrix[i * 3 + 1],
+				fw_aad_param->aad_param->aad_xyz2rgb_matrix[i * 3 + 2]);
+		for (i = 0; i < 3; i++)
+			pr_info("rgb2xyz_matrix[%d] = %d, %d, %d\n",
+				i,
+				fw_aad_param->aad_param->aad_rgb2xyz_matrix[i * 3],
+				fw_aad_param->aad_param->aad_rgb2xyz_matrix[i * 3 + 1],
+				fw_aad_param->aad_param->aad_rgb2xyz_matrix[i * 3 + 2]);
+		for (i = 0; i < 3; i++)
+			pr_info("xyz2lms_matrix[%d] = %d, %d, %d\n",
+				i,
+				fw_aad_param->aad_param->aad_xyz2lms_matrix[i * 3],
+				fw_aad_param->aad_param->aad_xyz2lms_matrix[i * 3 + 1],
+				fw_aad_param->aad_param->aad_xyz2lms_matrix[i * 3 + 2]);
+		for (i = 0; i < 3; i++)
+			pr_info("lms2xyz_matrix[%d] = %d, %d, %d\n",
+				i,
+				fw_aad_param->aad_param->aad_lms2xyz_matrix[i * 3],
+				fw_aad_param->aad_param->aad_lms2xyz_matrix[i * 3 + 1],
+				fw_aad_param->aad_param->aad_lms2xyz_matrix[i * 3 + 2]);
+		for (i = 0; i < 3; i++)
+			pr_info("rgb2lms_matrix[%d] = %d, %d, %d\n",
+				i,
+				fw_aad_param->aad_param->aad_rgb2lms_matrix[i * 3],
+				fw_aad_param->aad_param->aad_rgb2lms_matrix[i * 3 + 1],
+				fw_aad_param->aad_param->aad_rgb2lms_matrix[i * 3 + 2]);
+		for (i = 0; i < 3; i++)
+			pr_info("lms2rgb_matrix[%d] = %d, %d, %d\n",
+				i,
+				fw_aad_param->aad_param->aad_lms2rgb_matrix[i * 3],
+				fw_aad_param->aad_param->aad_lms2rgb_matrix[i * 3 + 1],
+				fw_aad_param->aad_param->aad_lms2rgb_matrix[i * 3 + 2]);
+		for (i = 0; i < 17; i++)
+			pr_info("aad_LUT_Y_gain[%d] = %d\n",
+				i, fw_aad_param->aad_param->aad_LUT_Y_gain[i]);
+		for (i = 0; i < 17; i++)
+			pr_info("aad_LUT_RG_gain[%d] = %d\n",
+				i, fw_aad_param->aad_param->aad_LUT_RG_gain[i]);
+		for (i = 0; i < 17; i++)
+			pr_info("aad_LUT_BG_gain[%d] = %d\n",
+				i, fw_aad_param->aad_param->aad_LUT_BG_gain[i]);
+		pr_info("aad_Y_gain_min = %d\n", fw_aad_param->aad_param->aad_Y_gain_min);
+		pr_info("aad_Y_gain_max = %d\n", fw_aad_param->aad_param->aad_Y_gain_max);
+		pr_info("aad_RG_gain_min = %d\n", fw_aad_param->aad_param->aad_RG_gain_min);
+		pr_info("aad_RG_gain_max = %d\n", fw_aad_param->aad_param->aad_RG_gain_max);
+		pr_info("aad_BG_gain_min = %d\n", fw_aad_param->aad_param->aad_BG_gain_min);
+		pr_info("aad_BG_gain_max = %d\n", fw_aad_param->aad_param->aad_BG_gain_max);
+		pr_info("aad_tf_en = %d\n", fw_aad_param->aad_param->aad_tf_en);
+		pr_info("aad_tf_alpha = %d\n", fw_aad_param->aad_param->aad_tf_alpha);
+		pr_info("aad_dist_mode = %d\n", fw_aad_param->aad_param->aad_dist_mode);
+		pr_info("aad_force_gain_en = %d\n",
+			fw_aad_param->aad_param->aad_force_gain_en);
+		for (i = 0; i < 16; i++)
+			pr_info("aad_gain_lut[%d] = %d, %d, %d\n",
+			i,
+			fw_aad_param->aad_param->aad_gain_lut[i][0],
+			fw_aad_param->aad_param->aad_gain_lut[i][1],
+			fw_aad_param->aad_param->aad_gain_lut[i][2]);
+		for (i = 0; i < 16; i++)
+			pr_info("aad_xy_lut[%d] = %d, %d\n",
+			i,
+			fw_aad_param->aad_param->aad_xy_lut[i][0],
+			fw_aad_param->aad_param->aad_xy_lut[i][1]);
+
+		pr_info("aad_r_gain = %d\n", fw_aad_param->aad_param->aad_r_gain);
+		pr_info("aad_g_gain = %d\n", fw_aad_param->aad_param->aad_g_gain);
+		pr_info("aad_b_gain = %d\n", fw_aad_param->aad_param->aad_b_gain);
+		pr_info("aad_min_dist_th = %d\n", fw_aad_param->aad_param->aad_min_dist_th);
+		pr_info("sensor_input[0] = %d\n", fw_aad_param->aad_param->sensor_input[0]);
+		pr_info("sensor_input[1] = %d\n", fw_aad_param->aad_param->sensor_input[1]);
+		pr_info("sensor_input[2] = %d\n", fw_aad_param->aad_param->sensor_input[2]);
+	} else {
+		pr_info("aad_param is NULL!\n");
+	}
 
 	pr_info("\n-----cur aad gain, before temporal filter----\n");
 	pr_info("cur_gain[0] = %d\n", fw_aad_param->cur_gain[0]);
@@ -1123,10 +1173,15 @@ int aad_alg_state(void)
 
 	pr_info("\n--------aad dbg parameters-------\n");
 	pr_info("aad_debug_mode = %d\n", fw_aad_param->aad_debug_mode);
-	pr_info("y_val = %d\n", fw_aad_param->dbg_param->y_val);
-	pr_info("rg_val = %d\n", fw_aad_param->dbg_param->rg_val);
-	pr_info("bg_val = %d\n", fw_aad_param->dbg_param->bg_val);
-	pr_info("cur_frm_gain = %d\n", fw_aad_param->dbg_param->cur_frm_gain);
+
+	if (fw_aad_param->dbg_param) {
+		pr_info("y_val = %d\n", fw_aad_param->dbg_param->y_val);
+		pr_info("rg_val = %d\n", fw_aad_param->dbg_param->rg_val);
+		pr_info("bg_val = %d\n", fw_aad_param->dbg_param->bg_val);
+		pr_info("cur_frm_gain = %d\n", fw_aad_param->dbg_param->cur_frm_gain);
+	} else {
+		pr_info("dbg_param is NULL!\n");
+	}
 
 	pr_info("aad_alg = %p\n", fw_aad_param->aad_alg);
 
@@ -1137,6 +1192,11 @@ int pre_gamma_alg_state(void)
 {
 	int i;
 	struct pgm_param_s *fw_pregm_param = pregam_fw_param_get();
+
+	if (!fw_pregm_param)
+		return 0;
+	if (!fw_pregm_param->pre_gam_param)
+		return 0;
 
 	pr_info("\n--------pre gamma print-------\n");
 	pr_info("fw_pre_gamma_en = %d\n", fw_pregm_param->fw_pre_gamma_en);

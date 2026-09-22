@@ -1363,6 +1363,7 @@ void get_luma_hist(struct vframe_s *vf,
 		src_compwidth = vf->compWidth;
 	}
 
+	/* coverity[check_return] */
 	slice_case = ve_multi_slice_case_get();
 
 	if (chip_type_id == chip_t3x &&
@@ -4241,7 +4242,13 @@ void ve_size_info_update(int vpp_index)
 	if (chip_type_id != chip_t3x)
 		return;
 
+	memset(&stts_cfg_data, 0, sizeof(struct lc_stts_config_s));
+
 	vd_proc_info = get_vd_proc_amvecm_info();
+
+	if (!vd_proc_info)
+		return;
+
 	pps_dout_hsize[0] = vd_proc_info->slice[0].pps_dout_hsize;
 	pps_dout_vsize[0] = vd_proc_info->slice[0].pps_dout_vsize;
 	pps_dout_hsize[1] = vd_proc_info->slice[1].pps_dout_hsize;

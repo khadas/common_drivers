@@ -28,16 +28,18 @@ MODULE_PARM_DESC(base_linear, "base_linear");
 void bs_ct_tbl(void)
 {
 	int i, j;
-	int lut3d_single_sz;
+	int lut3d_single_sz = 0;
 
 	if (chip_type_id == chip_t6d)
 		lut3d_single_sz = LUT3D_SINGLE_SIZE9;
 	else
 		lut3d_single_sz = LUT3D_SINGLE_SIZE;
 
-	if (!plut)
+	if (!plut || lut3d_single_sz <= 0)
 		return;
 
+	/* The for loop has a fixed iteration count, no infinite loop.*/
+	/* coverity[infinite_loop] */
 	for (i = 0; i < lut3d_single_sz; i++) {
 		for (j = 0; j < 3; j++) {
 			if (bs_3dlut_en && base_linear && plut3d)

@@ -3485,6 +3485,7 @@ void vpp_lut3d_base_table_init(void)
 		lut3d_size = LUT3D_SIZE;
 		lut3d_points = LUT3D_POINTS;
 	}
+
 	if (!plut3d_base)
 		plut3d_base = vmalloc(lut3d_size * sizeof(int));
 
@@ -3505,9 +3506,13 @@ void vpp_lut3d_base_table_init(void)
 
 	step = (max_val + 1) / (lut3d_points - 1);
 
+	/* The for loop has a fixed iteration count, no infinite loop.*/
 	/*initialize the lut3d ad same input and output;*/
+	/* coverity[infeasible_escape] */
 	for (d0 = 0; d0 < lut3d_points; d0++) {
+		/* coverity[infeasible_escape] */
 		for (d1 = 0; d1 < lut3d_points; d1++) {
+			/* coverity[infeasible_escape] */
 			for (d2 = 0; d2 < lut3d_points; d2++) {
 				index =
 				d0 * lut3d_points * lut3d_points * 3 +
@@ -4497,6 +4502,7 @@ int dv_pq_ctl(enum dv_pq_ctl_e ctl)
 			    dv_pq_bypass);
 		break;
 	case DV_PQ_STB_BYPASS:
+		memcpy(&cfg, &dv_cfg_bypass, sizeof(struct pq_ctrl_s));
 		cfg.sharpness0_en = pq_cfg.sharpness0_en;
 		cfg.sharpness1_en = pq_cfg.sharpness1_en;
 		cfg.cm_en = pq_cfg.cm_en;

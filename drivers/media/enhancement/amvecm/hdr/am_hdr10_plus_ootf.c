@@ -616,7 +616,7 @@ int guidedootf(struct scene2094metadata *metadata,
 int decasteliau(u64 *beziercurve, u64 *anchor_y,
 		u64 u, int order, u64 range_ebz_x)
 {
-	u64 pointy[N + 2];
+	u64 pointy[N + 2] = {0};
 	int i, j;
 
 	for (i = 0; i < order + 1; i++)

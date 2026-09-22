@@ -1233,7 +1233,6 @@ static int dmabuf_manage_alloc_dmabuf(unsigned long args)
 
 			res = dma_buf_fd(dbuf, fd_flags);
 			if (res < 0) {
-				codec_mm_vdec_es_cma_free(ta_paddr, PAGE_ALIGN(info.size), false);
 				dma_buf_put(dbuf);
 				return res;
 			}
@@ -1315,7 +1314,6 @@ static int dmabuf_manage_extend_alloc_dmabuf(unsigned long args)
 
 			res = dma_buf_fd(dbuf, fd_flags);
 			if (res < 0) {
-				codec_mm_vdec_es_cma_free(ta_paddr, PAGE_ALIGN(info.size), false);
 				dma_buf_put(dbuf);
 				return res;
 			}

@@ -4505,42 +4505,6 @@ static int get_faked_init_mm(void)
 	return 0;
 }
 
-static int tvp_clear_cma_pagemap(unsigned long pfn, unsigned long count)
-{
-	pgd_t *pgd;
-	p4d_t *p4d;
-	pud_t *pud;
-	pmd_t *pmd;
-	unsigned long addr, end;
-
-	addr = (unsigned long)pfn_to_kaddr(pfn);
-	end  = addr + count * PAGE_SIZE;
-	for (; addr < end; addr += PMD_SIZE) {
-		pgd = pgd_offset_pgd(faked_pgd, addr);
-		if (pgd_none(*pgd) || pgd_bad(*pgd))
-			break;
-
-		p4d = p4d_offset(pgd, addr);
-		if (p4d_none(*p4d) || p4d_bad(*p4d))
-			break;
-
-		pud = pud_offset(p4d, addr);
-		if (pud_none(*pud) || pud_bad(*pud))
-			break;
-
-		pmd = pmd_offset(pud, addr);
-		if (pmd_none(*pmd))
-			break;
-
-		pr_debug("%s, addr:%lx, pgd:%p %llx, pmd:%p %llx\n",
-			 __func__, addr, pgd,
-			 pgd_val(*pgd), pmd, pmd_val(*pmd));
-		pmd_clear(pmd);
-	}
-
-	return 0;
-}
-
 static void aml_set_pte_at(struct mm_struct *mm, unsigned long addr,
 			      pte_t *ptep, pte_t pte)
 {
@@ -4729,6 +4693,83 @@ int cma_mmu_op(struct page *page, int count, bool set)
 }
 #endif
 
+/* protects the symbol fix + full pagemap setup, which run from
+ * both the AML_CODEC_MM kthread and the es cma check deferred work.
+ */
+static DEFINE_MUTEX(tvp_pagemap_lock);
+
+static int tvp_symbol_fix(void)
+{
+#if defined(CONFIG_ARM64)
+	if (aml_init_mm && aml_mte_sync_tags && aml__pte_offset_map)
+		return 0;
+
+	mutex_lock(&tvp_pagemap_lock);
+	get_faked_init_mm();
+	aml_mte_sync_tags = (void (*)(pte_t pte, unsigned int nr_pages))
+		get_symbol_addr("mte_sync_tags");
+	aml__pte_offset_map = (pte_t * (*)(pmd_t *pmd, unsigned long addr,
+		pmd_t *pmdvalp))get_symbol_addr("__pte_offset_map");
+	pr_debug("aml_init_mm:%px, aml_mte_sync_tags:%px, aml__pte_offset_map:%px\n",
+		aml_init_mm, aml_mte_sync_tags, aml__pte_offset_map);
+	if (!aml_init_mm || !aml_mte_sync_tags || !aml__pte_offset_map) {
+		pr_err("[%s]symbol fix failed, %px %px %px\n",
+			__func__, aml_init_mm, aml_mte_sync_tags, aml__pte_offset_map);
+		mutex_unlock(&tvp_pagemap_lock);
+		return -1;
+	}
+	mutex_unlock(&tvp_pagemap_lock);
+#endif
+	return 0;
+}
+
+#endif
+
+#if IS_BUILTIN(CONFIG_AMLOGIC_MEDIA_MODULE) && defined(CONFIG_ARM64)
+struct mm_struct *aml_init_mm = &init_mm;
+#endif
+
+#if (IS_MODULE(CONFIG_AMLOGIC_MEDIA_MODULE) && \
+	!IS_ENABLED(CONFIG_DEBUG_SPINLOCK)) || \
+	(IS_BUILTIN(CONFIG_AMLOGIC_MEDIA_MODULE) && defined(CONFIG_ARM64))
+#ifdef CONFIG_ARM64
+static int tvp_clear_cma_pagemap(unsigned long pfn, unsigned long count)
+{
+	pgd_t *pgd;
+	p4d_t *p4d;
+	pud_t *pud;
+	pmd_t *pmd;
+	unsigned long addr, end;
+
+	addr = (unsigned long)pfn_to_kaddr(pfn);
+	end  = addr + count * PAGE_SIZE;
+	for (; addr < end; addr += PMD_SIZE) {
+		pgd = pgd_offset(aml_init_mm, addr);
+		if (pgd_none(*pgd) || pgd_bad(*pgd))
+			break;
+
+		p4d = p4d_offset(pgd, addr);
+		if (p4d_none(*p4d) || p4d_bad(*p4d))
+			break;
+
+		pud = pud_offset(p4d, addr);
+		if (pud_none(*pud) || pud_bad(*pud))
+			break;
+
+		pmd = pmd_offset(pud, addr);
+		if (pmd_none(*pmd))
+			break;
+
+		pr_debug("%s, addr:%lx, pgd:%p %llx, pmd:%p %llx\n",
+			 __func__, addr, pgd,
+			 pgd_val(*pgd), pmd, pmd_val(*pmd));
+		pmd_clear(pmd);
+	}
+
+	return 0;
+}
+#endif /* CONFIG_ARM64 */
+
 static int tvp_setup_cma_full_pagemap(unsigned long pfn, unsigned long count)
 {
 #ifdef CONFIG_ARM
@@ -4767,37 +4808,10 @@ static int tvp_setup_cma_full_pagemap(unsigned long pfn, unsigned long count)
 	#error "NOT supported ARCH"
 #endif
 }
+#endif /* KO or builtin-arm64 */
 
-/* protects the symbol fix + full pagemap setup, which run from
- * both the AML_CODEC_MM kthread and the es cma check deferred work.
- */
-static DEFINE_MUTEX(tvp_pagemap_lock);
-
-static int tvp_symbol_fix(void)
-{
-#if defined(CONFIG_ARM64)
-	if (aml_init_mm && aml_mte_sync_tags && aml__pte_offset_map)
-		return 0;
-
-	mutex_lock(&tvp_pagemap_lock);
-	get_faked_init_mm();
-	aml_mte_sync_tags = (void (*)(pte_t pte, unsigned int nr_pages))
-		get_symbol_addr("mte_sync_tags");
-	aml__pte_offset_map = (pte_t * (*)(pmd_t *pmd, unsigned long addr,
-		pmd_t *pmdvalp))get_symbol_addr("__pte_offset_map");
-	pr_debug("aml_init_mm:%px, aml_mte_sync_tags:%px, aml__pte_offset_map:%px\n",
-		aml_init_mm, aml_mte_sync_tags, aml__pte_offset_map);
-	if (!aml_init_mm || !aml_mte_sync_tags || !aml__pte_offset_map) {
-		pr_err("[%s]symbol fix failed, %px %px %px\n",
-			__func__, aml_init_mm, aml_mte_sync_tags, aml__pte_offset_map);
-		mutex_unlock(&tvp_pagemap_lock);
-		return -1;
-	}
-	mutex_unlock(&tvp_pagemap_lock);
-#endif
-	return 0;
-}
-
+#if IS_MODULE(CONFIG_AMLOGIC_MEDIA_MODULE) && \
+	!IS_ENABLED(CONFIG_DEBUG_SPINLOCK)
 int __nocfi get_mte_sync_tags_hook_kprobe(void *data)
 {
 	struct cma *cma = NULL;
@@ -5065,9 +5079,19 @@ static int vdec_es_cma_setup_full_pagemap(unsigned long pfn,
 		return ret;
 	}
 	vdec_es_cma_mmu_op_en = false;
-#else
-	setup_cma_full_pagemap(pfn, count);
+#elif IS_BUILTIN(CONFIG_AMLOGIC_MEDIA_MODULE) && defined(CONFIG_ARM64)
 	vdec_es_cma_mmu_op_en = true;
+	ret = tvp_setup_cma_full_pagemap(pfn, count);
+	return ret;
+#else
+	/*
+	 * media=m + DEBUG_SPINLOCK=y: the kallsyms-based path is compiled
+	 * out by the module/DEBUG_SPINLOCK guard, and &init_mm is not
+	 * exported for module use, so no full pagemap can be installed
+	 * here; keep vdec_es_cma_mmu_op_en false (same as the
+	 * non-random_access case).
+	 */
+	vdec_es_cma_mmu_op_en = false;
 #endif
 	return ret;
 }
@@ -5322,6 +5346,22 @@ err:
 }
 
 #else
+int codec_mm_vdec_es_cma_alloc(u32 size, u64 *paddr, bool clear_pagemap)
+{
+	(void)size;
+	(void)paddr;
+	(void)clear_pagemap;
+	return -EINVAL;
+}
+
+int codec_mm_vdec_es_cma_free(u64 paddr, u32 size, bool restore_pagemap)
+{
+	(void)paddr;
+	(void)size;
+	(void)restore_pagemap;
+	return -EINVAL;
+}
+
 bool codec_mm_vdec_es_cma_backend_supported(void)
 {
 	return false;

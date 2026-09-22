@@ -1047,6 +1047,15 @@ bool black_threshold_check(u8 id)
 		    frame_par->hscale_skip_count == 1)
 			ret = true;
 	}
+	if (cur_dev->display_module == T6W_DISPLAY_MODULE) {
+		if (layer_info->layer_width <= black_threshold_width_t6x ||
+		    layer_info->layer_height <= black_threshold_height_t6x) {
+			if (frame_par &&
+			    frame_par->vscale_skip_count == 8 &&
+			    frame_par->hscale_skip_count == 1)
+				ret = true;
+		}
+	}
 	return ret;
 }
 

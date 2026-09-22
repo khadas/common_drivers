@@ -506,6 +506,8 @@ u32 vsync_counts;
 /* default value 20 30 */
 s32 black_threshold_width = 20;
 s32 black_threshold_height = 48;
+s32 black_threshold_width_t6x = 64;
+s32 black_threshold_height_t6x = 64;
 struct vframe_s hist_test_vf;
 bool hist_test_flag;
 /* wait queue for poll */

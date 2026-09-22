@@ -68,6 +68,8 @@ extern int di_release_count;
 extern u32 vpp_hold_setting_cnt;
 extern s32 black_threshold_width;
 extern s32 black_threshold_height;
+extern s32 black_threshold_width_t6x;
+extern s32 black_threshold_height_t6x;
 extern struct vframe_s hist_test_vf;
 extern bool hist_test_flag;
 extern u32 vsync_enter_line_max;

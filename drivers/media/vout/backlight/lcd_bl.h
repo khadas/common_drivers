@@ -52,10 +52,6 @@ struct b_disp_info {
 
 void bl_display_info_acquire(struct aml_bl_drv_s *bdrv, struct b_disp_info *disp_info);
 
-unsigned char *bl_init_table_load_array(char *name, unsigned char cmd_size,
-					 unsigned int *buf, int buf_len,
-					 int tbl_max, int *tbl_cnt);
-
 int aml_bl_index_get(int drv_index);
 void bl_gpio_probe(struct aml_bl_drv_s *bdrv, int index);
 int bl_pwm_init_config_probe(struct bl_data_s *bdata);
@@ -66,6 +62,8 @@ void bl_pwm_ctrl(struct bl_pwm_config_s *bl_pwm, int status);
 void bl_pwm_set_duty(struct aml_bl_drv_s *bdrv, struct bl_pwm_config_s *bl_pwm);
 void bl_pwm_set_level(struct aml_bl_drv_s *bdrv, struct bl_pwm_config_s *bl_pwm, int level);
 void bl_pwm_config_init(struct bl_pwm_config_s *bl_pwm);
+void bl_pwm_curve_duty_init(struct bl_pwm_config_s *bl_pwm);
+void bl_pwm_curve_level_init(struct bl_pwm_config_s *bl_pwm);
 void bl_pwm_curve_init(struct aml_bl_drv_s *bdrv);
 int bl_pwm_channel_register(struct device *dev, phandle pwm_phandle,
 			    struct bl_pwm_config_s *bl_pwm);

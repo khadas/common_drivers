@@ -138,6 +138,7 @@ unsigned int bl_pwm_duty_input_scale(struct aml_bl_drv_s *bdrv, unsigned int dut
 
 	half = (bdrv->bconf.pwm_duty_in_scale + 1) >> 1;
 	out_duty = lcd_do_div(duty * temp + half, bdrv->bconf.pwm_duty_in_scale);
+	out_duty = (out_duty > BL_PWM_DUTY_FULL_SCALE) ? BL_PWM_DUTY_FULL_SCALE : out_duty;
 	return out_duty;
 }
 
@@ -462,71 +463,49 @@ void bl_pwm_set_duty(struct aml_bl_drv_s *bdrv, struct bl_pwm_config_s *bl_pwm)
 	bl_set_pwm(bdrv, bl_pwm);
 }
 
-static void init_bl_pwm_curve(struct bl_pwm_config_s *bl_pwm)
+void bl_pwm_curve_duty_init(struct bl_pwm_config_s *bl_pwm)
 {
 	struct pwm_curve_s *pwm_curve;
 	unsigned int step_duty;
-	int step_level;
 
 	if (!bl_pwm)
 		return;
 
 	pwm_curve = &bl_pwm->pwm_curve;
-	step_level = (bl_pwm->level_max - bl_pwm->level_min + 2) >> 2;
 	step_duty = (bl_pwm->pwm_duty_max - bl_pwm->pwm_duty_min + 2) >> 2;
 
 	pwm_curve->curve_duty[0] = bl_pwm->pwm_duty_min;
 	pwm_curve->curve_duty[1] = pwm_curve->curve_duty[0] + step_duty;
 	pwm_curve->curve_duty[2] = pwm_curve->curve_duty[1] + step_duty;
 	pwm_curve->curve_duty[3] = pwm_curve->curve_duty[2] + step_duty;
-	pwm_curve->curve_duty[4] = bl_pwm->level_max;
+	pwm_curve->curve_duty[4] = bl_pwm->pwm_duty_max;
 
-	pwm_curve->curve_level[0] = bl_pwm->level_min;
-	pwm_curve->curve_level[1] = pwm_curve->curve_level[0] + step_level;
-	pwm_curve->curve_level[2] = pwm_curve->curve_level[1] + step_level;
-	pwm_curve->curve_level[3] = pwm_curve->curve_level[2] + step_level;
-	pwm_curve->curve_level[4] = bl_pwm->level_max;
-
-	pwm_curve->turn_point_duty = bl_pwm->level_max;
-	pwm_curve->turn_point_level = bl_pwm->level_max;
-	pwm_curve->step_level = step_level;
-	pwm_curve->en = 0;
 	if (bl_debug_print_flag & BL_DBG_PR_NORMAL)
-		BLPR(PR_COMMON, "pwm curve: %d  %d  %d  %d  %d, tp:%d %d en:%d, step:%d %d",
+		BLPR(PR_COMMON, "pwm curve duty: %d  %d  %d  %d  %d, tp:%d %d en:%d, step:%d",
 			pwm_curve->curve_duty[0], pwm_curve->curve_duty[1],
 			pwm_curve->curve_duty[2], pwm_curve->curve_duty[3],
 			pwm_curve->curve_duty[4], pwm_curve->turn_point_duty,
 			pwm_curve->turn_point_level, pwm_curve->en,
-			step_duty, step_level);
+			step_duty);
 }
 
-void bl_pwm_curve_init(struct aml_bl_drv_s *bdrv)
+void bl_pwm_curve_level_init(struct bl_pwm_config_s *bl_pwm)
 {
-	int i;
+	struct pwm_curve_s *pwm_curve;
+	int step;
 
-	switch (bdrv->bconf.method) {
-	case BL_CTRL_PWM:
-		init_bl_pwm_curve(bdrv->bconf.bl_pwm);
-		break;
-	case BL_CTRL_PWM_COMBO:
-		init_bl_pwm_curve(bdrv->bconf.bl_pwm_combo0);
-		init_bl_pwm_curve(bdrv->bconf.bl_pwm_combo1);
-		break;
-	case BL_CTRL_PWM_ARRAY:
-		for (i = 0; i < 4; i++)
-			init_bl_pwm_curve(bdrv->bconf.bl_pwm_array[i]);
-		break;
-	default:
-		break;
-	}
+	pwm_curve = &bl_pwm->pwm_curve;
+	step = (bl_pwm->level_max - bl_pwm->level_min + 2) >> 2;
+	pwm_curve->step_level = step;
+	pwm_curve->curve_level[0] = bl_pwm->level_min;
+	pwm_curve->curve_level[1] = pwm_curve->curve_level[0] + step;
+	pwm_curve->curve_level[2] = pwm_curve->curve_level[1] + step;
+	pwm_curve->curve_level[3] = pwm_curve->curve_level[2] + step;
+	pwm_curve->curve_level[4] = bl_pwm->level_max;
 
-	if (bdrv->bconf.bl_pwm_switch) {
-		if (bl_debug_print_flag & BL_DBG_PR_NORMAL) {
-			BLPR(bdrv->index, "pwm switch port %d mapping",
-				bdrv->bconf.bl_pwm_switch_port);
-		}
-		init_bl_pwm_curve(bdrv->bconf.bl_pwm_switch);
-	}
+	pwm_curve->turn_point_duty = bl_pwm->level_max;
+	pwm_curve->turn_point_level = bl_pwm->level_max;
+	pwm_curve->en = 0;
 }
 
 static int bl_pwm_curve_to_pwm_duty(struct bl_pwm_config_s *bl_pwm, int level)
@@ -585,9 +564,9 @@ static int bl_pwm_curve_to_pwm_duty(struct bl_pwm_config_s *bl_pwm, int level)
 			duty_out = ((d1 - d0) * (level - l0) + delta) / step + d0;
 		else if (level <= l2)
 			duty_out = ((d2 - d1) * (level - l1) + delta) / step + d1;
-		else if (level < l3)
+		else if (level <= l3)
 			duty_out = ((d3 - d2) * (level - l2) + delta) / step + d2;
-		else
+		else if (level <= l4)
 			duty_out = ((d4 - d3) * (level - l3) + delta) / step + d3;
 		break;
 	}
@@ -596,8 +575,8 @@ static int bl_pwm_curve_to_pwm_duty(struct bl_pwm_config_s *bl_pwm, int level)
 		duty_out = d4;
 
 	if (bl_debug_print_flag & BL_DBG_PR_ADV)
-		BLPR(PR_COMMON, "curve: %d %d %d %d %d, tp=%d_%d, levelin=%d, duty_out=%d, en=%d",
-			d0, d1, d2, d3, d4, tp, tp_level, level, duty_out, en);
+		BLPR(PR_COMMON, "pwm_curve: %d_%d %d_%d %d_%d %d_%d %d_%d, tp=%d_%d, lvl_i=%d, duty_o=%d, en=%d",
+			l0, d0, l1, d1, l2, d2, l3, d3, l4, d4, tp, tp_level, level, duty_out, en);
 
 	return duty_out;
 }

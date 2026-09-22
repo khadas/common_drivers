@@ -763,6 +763,7 @@ int bl_bri_level_input_scale(struct aml_bl_drv_s *bdrv, int level)
 
 	half = (bdrv->bconf.level_in_scale + 1) >> 1;
 	out_level = lcd_do_div(level * temp + half, bdrv->bconf.level_in_scale);
+	out_level = (out_level > BL_LEVEL_FULL_SCALE) ? BL_LEVEL_FULL_SCALE : out_level;
 	return out_level;
 }
 
@@ -2238,8 +2239,6 @@ int bl_config_load_post(struct aml_bl_drv_s *bdrv)
 	struct backlight_device *bldev;
 	char bl_name[10];
 	int index = bdrv->index;
-
-	bl_pwm_curve_init(bdrv);
 
 	memset(&props, 0, sizeof(struct backlight_properties));
 	props.type = BACKLIGHT_RAW;

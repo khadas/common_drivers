@@ -164,6 +164,8 @@ static ssize_t bl_pwm_info_dump(struct aml_bl_drv_s *bdrv,
 				struct bl_pwm_config_s *bl_pwm, const char *tag)
 {
 	struct pwm_state pstate;
+	struct pwm_curve_s *pwm_curve;
+	int i;
 
 	if (!bl_pwm)
 		return len;
@@ -178,10 +180,7 @@ static ssize_t bl_pwm_info_dump(struct aml_bl_drv_s *bdrv,
 		"%s_duty_dft:    %d(in:%d)\n"
 		"%s_duty:        %d(in:%d)\n"
 		"%s_cnt:         %d\n"
-		"%s_value:       %d\n"
-		"%s_curve:       %d_%d_%d_%d_%d %d_%d_%d\n"
-		"%s_switch_port: %s(0x%x)\n"
-		"%s_switch_freq: %d\n",
+		"%s_value:       %d\n",
 		tag, bl_pwm->index,
 		tag, bl_pwm_num_to_str(bl_pwm->pwm_port), bl_pwm->pwm_port,
 		tag, bl_pwm->pwm_method,
@@ -195,18 +194,15 @@ static ssize_t bl_pwm_info_dump(struct aml_bl_drv_s *bdrv,
 		tag, bl_pwm->pwm_duty_dft, bl_pwm_duty_output_scale(bdrv, bl_pwm->pwm_duty_dft),
 		tag, bl_pwm->pwm_duty, bl_pwm_duty_output_scale(bdrv, bl_pwm->pwm_duty),
 		tag, bl_pwm->pwm_cnt,
-		tag, bl_pwm->pwm_value,
-		tag, bl_pwm->pwm_curve.curve_duty[0],
-			bl_pwm->pwm_curve.curve_duty[1],
-			bl_pwm->pwm_curve.curve_duty[2],
-			bl_pwm->pwm_curve.curve_duty[3],
-			bl_pwm->pwm_curve.curve_duty[4],
-			bl_pwm->pwm_curve.turn_point_duty,
-			bl_pwm->pwm_curve.turn_point_level,
-			bl_pwm->pwm_curve.en,
-		tag, bl_pwm_num_to_str(bdrv->bconf.bl_pwm_switch_port),
-			bdrv->bconf.bl_pwm_switch_port,
-		tag, bdrv->bconf.bl_pwm_switch_freq);
+		tag, bl_pwm->pwm_value);
+	if (bdrv->bconf.bl_pwm_switch_port < BL_PWM_MAX && bdrv->bconf.bl_pwm_switch_freq > 0) {
+		len += scnprintf(buf + len, size - len,
+			"%s_switch_port: %s(0x%x)\n"
+			"%s_switch_freq: %d\n",
+			tag, bl_pwm_num_to_str(bdrv->bconf.bl_pwm_switch_port),
+				bdrv->bconf.bl_pwm_switch_port,
+			tag, bdrv->bconf.bl_pwm_switch_freq);
+	}
 
 	switch (bl_pwm->pwm_port) {
 	case BL_PWM_VS:
@@ -232,6 +228,19 @@ static ssize_t bl_pwm_info_dump(struct aml_bl_drv_s *bdrv,
 		break;
 	}
 
+	pwm_curve = &bl_pwm->pwm_curve;
+	if (pwm_curve->en) {
+		len += scnprintf(buf + len, size - len,
+			"%s_curve: en:%d, tp_duty:%d, tp_level:%d\n",
+			tag, pwm_curve->en, pwm_curve->turn_point_duty,
+			pwm_curve->turn_point_level);
+		len += scnprintf(buf + len, size - len, "  level: duty\n");
+		for (i = 0; i < 5; i++) {
+			len += scnprintf(buf + len, size - len, "  %5d: %4d\n",
+				pwm_curve->curve_level[i], pwm_curve->curve_duty[i]);
+		}
+	}
+
 	return len;
 }
 
@@ -254,18 +263,19 @@ static ssize_t bl_debug_pwm_info_show(struct device *dev,
 
 	switch (bdrv->bconf.method) {
 	case BL_CTRL_PWM:
-		len = bl_pwm_info_dump(bdrv, buf, len, PAGE_SIZE, bdrv->bconf.bl_pwm, "pwm");
+		len = bl_pwm_info_dump(bdrv, buf, len, PAGE_SIZE - len,
+					bdrv->bconf.bl_pwm, "pwm");
 		break;
 	case BL_CTRL_PWM_COMBO:
-		len = bl_pwm_info_dump(bdrv, buf, len, PAGE_SIZE,
+		len = bl_pwm_info_dump(bdrv, buf, len, PAGE_SIZE - len,
 					bdrv->bconf.bl_pwm_combo0, "pwm_0");
-		len = bl_pwm_info_dump(bdrv, buf, len, PAGE_SIZE,
+		len = bl_pwm_info_dump(bdrv, buf, len, PAGE_SIZE - len,
 					bdrv->bconf.bl_pwm_combo1, "pwm_1");
 		break;
 	case BL_CTRL_PWM_ARRAY:
 		for (i = 0; i < 4; i++) {
 			snprintf(tag_str, sizeof(tag_str), "pwm[%d]", i);
-			len = bl_pwm_info_dump(bdrv, buf, len, PAGE_SIZE,
+			len = bl_pwm_info_dump(bdrv, buf, len, PAGE_SIZE - len,
 				bdrv->bconf.bl_pwm_array[i], tag_str);
 		}
 		break;
@@ -846,6 +856,8 @@ static ssize_t bl_debug_level_store(struct device *dev,
 
 	if (!bdrv->debug_force)
 		bdrv->debug_force = 1;
+	if ((bdrv->state & BL_STATE_DEBUG_FORCE_EN) == 0)
+		bdrv->state |= BL_STATE_DEBUG_FORCE_EN;
 
 	spin_lock_irqsave(&bdrv->isr_lock, flags);
 	level = bl_bri_level_input_scale(bdrv, in_level);

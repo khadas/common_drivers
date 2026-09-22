@@ -101,13 +101,32 @@ static void mb_read(void *to, void *from, u32 size)
 static irqreturn_t mbox_irq_handler(int irq, void *p)
 {
 	struct mbox_chan *mbox_chan = (struct mbox_chan *)p;
-	struct aml_mbox_chan *aml_chan = mbox_chan->con_priv;
-	void __iomem *mbox_scpu2nee_csr = aml_chan->mbox_fsts_addr;
-	void __iomem *mbox_scpu2nee_data_st = aml_chan->mbox_rd_addr;
-	struct aml_mbox_data *aml_data = aml_chan->data;
+	struct aml_mbox_chan *aml_chan;
+	void __iomem *mbox_scpu2nee_csr;
+	void __iomem *mbox_scpu2nee_data_st;
+	struct aml_mbox_data *aml_data;
 	struct sp_mb_csr vcsr;
 	u32 rx_size;
 
+	aml_chan = mbox_chan->con_priv;
+	if (!aml_chan) {
+		pr_err("%s: aml_chan NULL\n", __func__);
+		return IRQ_NONE;
+	}
+
+	mbox_scpu2nee_csr = aml_chan->mbox_fsts_addr;
+	if (!mbox_scpu2nee_csr) {
+		pr_err("%s: mbox_scpu2nee_csr NULL\n", __func__);
+		return IRQ_NONE;
+	}
+
+	mbox_scpu2nee_data_st = aml_chan->mbox_rd_addr;
+	if (!mbox_scpu2nee_data_st) {
+		pr_err("%s: mbox_scpu2nee_data_st NULL\n", __func__);
+		return IRQ_NONE;
+	}
+
+	aml_data = aml_chan->data;
 	vcsr.reg.d32 = readl(mbox_scpu2nee_csr);
 	rx_size = (vcsr.reg.b.lengthm1 + 1) * sizeof(u32);
 	if (vcsr.reg.b.full) {
@@ -127,15 +146,34 @@ static irqreturn_t mbox_irq_handler(int irq, void *p)
 
 static int mbox_transfer_data(struct mbox_chan *mbox_chan, void *msg)
 {
-	struct aml_mbox_chan *aml_chan = mbox_chan->con_priv;
-	void __iomem *mbox_nee2scpu_csr = aml_chan->mbox_fset_addr;
-	void __iomem *mbox_nee2scpu_data_st = aml_chan->mbox_wr_addr;
-	struct aml_mbox_data *aml_data = (struct aml_mbox_data *)msg;
+	struct aml_mbox_chan *aml_chan;
+	void __iomem *mbox_nee2scpu_csr;
+	void __iomem *mbox_nee2scpu_data_st;
+	struct aml_mbox_data *aml_data;
 	u32 tx_size = 0;
 	struct sp_mb_csr vcsr;
 
-	if (IS_ERR_OR_NULL(aml_data))
-		return -EINVAL;
+	aml_data = (struct aml_mbox_data *)msg;
+	if (!aml_data)
+		return -ENXIO;
+
+	aml_chan = mbox_chan->con_priv;
+	if (!aml_chan) {
+		pr_err("%s: aml_chan NULL\n", __func__);
+		return -ENXIO;
+	}
+
+	mbox_nee2scpu_csr = aml_chan->mbox_fset_addr;
+	if (!mbox_nee2scpu_csr) {
+		pr_err("%s: mbox_nee2scpu_csr NULL\n", __func__);
+		return -ENXIO;
+	}
+
+	mbox_nee2scpu_data_st = aml_chan->mbox_wr_addr;
+	if (!mbox_nee2scpu_data_st) {
+		pr_err("%s: mbox_nee2scpu_data_st NULL\n", __func__);
+		return -ENXIO;
+	}
 
 	tx_size = aml_data->txsize & 0xff;
 
@@ -153,21 +191,36 @@ static int mbox_transfer_data(struct mbox_chan *mbox_chan, void *msg)
 
 static int mbox_startup(struct mbox_chan *mbox_chan)
 {
-	struct aml_mbox_chan *aml_chan = mbox_chan->con_priv;
-	struct mbox_client *cl = mbox_chan->cl;
+	struct aml_mbox_chan *aml_chan;
+	struct mbox_client *cl;
 	int err = 0;
+
+	if (!mbox_chan->con_priv || !mbox_chan->cl ||
+			!mbox_chan->cl->dev) {
+		pr_err("%s: mbox con_priv, cl or dev is NULL\n", __func__);
+		return -ENXIO;
+	}
+
+	aml_chan = mbox_chan->con_priv;
+	cl = mbox_chan->cl;
 
 	err = request_threaded_irq(aml_chan->mbox_irq, mbox_irq_handler,
 			NULL, IRQF_ONESHOT | IRQF_NO_SUSPEND,
 			DRIVER_NAME, mbox_chan);
 	if (err)
-		dev_err(cl->dev, "request irq error\n");
+		dev_err(cl->dev, "%s: request irq error %d\n", __func__, err);
 	return err;
 }
 
 static void mbox_shutdown(struct mbox_chan *mbox_chan)
 {
-	struct aml_mbox_chan *aml_chan = mbox_chan->con_priv;
+	struct aml_mbox_chan *aml_chan;
+
+	aml_chan = mbox_chan->con_priv;
+	if (!aml_chan) {
+		pr_err("%s: aml_chan NULL\n", __func__);
+		return;
+	}
 
 	aml_chan->data = NULL;
 	free_irq(aml_chan->mbox_irq, mbox_chan);
@@ -175,9 +228,21 @@ static void mbox_shutdown(struct mbox_chan *mbox_chan)
 
 static bool mbox_last_tx_done(struct mbox_chan *mbox_chan)
 {
-	struct aml_mbox_chan *aml_chan = mbox_chan->con_priv;
-	void __iomem *mbox_nee2scpu_csr = aml_chan->mbox_fset_addr;
+	struct aml_mbox_chan *aml_chan;
+	void __iomem *mbox_nee2scpu_csr;
 	struct sp_mb_csr vcsr;
+
+	aml_chan = mbox_chan->con_priv;
+	if (!aml_chan) {
+		pr_err("%s: aml_chan NULL\n", __func__);
+		return false;
+	}
+
+	mbox_nee2scpu_csr = aml_chan->mbox_fset_addr;
+	if (!mbox_nee2scpu_csr) {
+		pr_err("%s: mbox_nee2scpu_csr NULL\n", __func__);
+		return false;
+	}
 
 	vcsr.reg.d32 = readl(mbox_nee2scpu_csr);
 	return !(vcsr.reg.b.empty);
@@ -199,6 +264,8 @@ static int mbox_sec_probe(struct platform_device *pdev)
 	int err = 0;
 
 	aml_chan = devm_kzalloc(dev, sizeof(*aml_chan), GFP_KERNEL);
+	if (!aml_chan)
+		return -ENOMEM;
 
 	aml_chan->mbox_fset_addr = devm_platform_ioremap_resource(pdev, 0);
 	if (IS_ERR(aml_chan->mbox_fset_addr))
@@ -225,13 +292,13 @@ static int mbox_sec_probe(struct platform_device *pdev)
 	mutex_init(&aml_chan->mutex);
 
 	mbox_chans = devm_kzalloc(dev, sizeof(*mbox_chans), GFP_KERNEL);
-	if (IS_ERR_OR_NULL(mbox_chans))
+	if (!mbox_chans)
 		return -ENOMEM;
 	mbox_chans->con_priv = aml_chan;
 
 	mbox_con = devm_kzalloc(dev, sizeof(*mbox_con), GFP_KERNEL);
-	if (IS_ERR(mbox_con))
-		return PTR_ERR(mbox_con);
+	if (!mbox_con)
+		return -ENOMEM;
 
 	mbox_con->num_chans = 1;
 	mbox_con->ops = &mbox_sec_ops;

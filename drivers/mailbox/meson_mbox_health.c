@@ -44,7 +44,16 @@ static void mbox_aocpu_health_monitor(struct work_struct *work)
 
 	health_info = container_of((struct delayed_work *)work,
 			struct aocpu_health_info, aocpu_monitor_work);
+	if (!health_info) {
+		pr_err("%s: health_info is NULL\n", __func__);
+		return;
+	}
+
 	dev = health_info->dev;
+	if (!dev) {
+		pr_err("%s: dev is NULL\n", __func__);
+		return;
+	}
 
 	if (mbox_aocpu_health_check(health_info)) {
 		mbox_aocpu_hang = true;
@@ -62,7 +71,7 @@ int mbox_aocpu_health_monitor_start(struct aocpu_health_info *health_info)
 {
 	if (IS_ERR_OR_NULL(health_info) || IS_ERR_OR_NULL(health_info->health_reg)) {
 		pr_err("Error: invalid health info\n");
-		return -EINVAL;
+		return -ENXIO;
 	}
 
 	health_info->pre_cnt = 0;
@@ -82,7 +91,7 @@ int mbox_aocpu_health_monitor_stop(struct aocpu_health_info *health_info)
 {
 	if (IS_ERR_OR_NULL(health_info)) {
 		pr_err("Error: invalid health info\n");
-		return -EINVAL;
+		return -ENXIO;
 	}
 
 	cancel_delayed_work_sync(&health_info->aocpu_monitor_work);
@@ -114,6 +123,11 @@ bool mbox_check_ip_hang(struct mbox_chan *mbox_chan)
 	u32 dest;
 
 	aml_chan = mbox_chan->con_priv;
+	if (!aml_chan) {
+		pr_err("%s: aml_chan NULL\n", __func__);
+		return ip_hang;
+	}
+
 	dest = aml_chan->dest;
 	if (dest == MAILBOX_AOCPU && aml_chan->aocpu_hang_detect)
 		ip_hang = mbox_aocpu_hang_status();

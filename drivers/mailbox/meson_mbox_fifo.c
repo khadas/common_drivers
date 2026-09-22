@@ -147,7 +147,10 @@ static void mbox_wakeup_wait_task(void *mssg)
 	if (IS_ERR_OR_NULL(p_comp))
 		return;
 
-	if (aml_rdata->rxsize && aml_rdata->rxbuf) {
+	if (IS_ERR_OR_NULL(aml_sdata))
+		return;
+
+	if (aml_rdata->rxsize && aml_rdata->rxbuf && aml_sdata->rxbuf) {
 		rxsize = min(aml_sdata->rxsize, aml_rdata->rxsize);
 		aml_sdata->rxsize = aml_rdata->rxsize;
 		memcpy(aml_sdata->rxbuf, aml_rdata->rxbuf, rxsize);
@@ -164,9 +167,29 @@ static int mbox_chan_id_map(struct device *dev, int drvid)
 	int chan_nums;
 
 	mbox_priv_data = dev_get_drvdata(dev);
+	if (!mbox_priv_data) {
+		dev_err(dev, "%s: mbox_priv_data is NULL\n", __func__);
+		return -ENXIO;
+	}
+
 	domain_data = &mbox_priv_data->domain_data;
+	if (!domain_data) {
+		dev_err(dev, "%s: domain_data is NULL\n", __func__);
+		return -ENXIO;
+	}
+
 	mbox_domains = domain_data->mbox_domains;
+	if (!mbox_domains) {
+		dev_err(dev, "%s: mbox_domains is NULL\n", __func__);
+		return -ENXIO;
+	}
+
 	chan_nums = domain_data->domain_counts;
+	if (chan_nums <= 0) {
+		dev_err(dev, "%s: chan_nums invalid\n", __func__);
+		return -EINVAL;
+	}
+
 	for (idx = 0; idx < chan_nums; idx++) {
 		if (drvid == mbox_domains[idx].drvid)
 			break;
@@ -185,19 +208,29 @@ static struct mbox_chan *mbox_chan_xlate(struct mbox_controller *mbox,
 	int drv_id = sp->args[0];
 	int chan_id;
 
+	if (!dev)
+		return ERR_PTR(-ENODEV);
+
 	if (drv_id > MBOX_ID_MAX) {
 		dev_err(dev, "mbox driver id %d exceed maximum id\n", drv_id);
 		return ERR_PTR(-EINVAL);
 	}
 
+	if (!mbox->chans) {
+		dev_err(dev, "mbox controller chans array is NULL\n");
+		return ERR_PTR(-ENXIO);
+	}
+
 	chan_id = mbox_chan_id_map(dev, drv_id);
-	if (chan_id < 0) {
-		dev_err(dev, "failed to get mbox chan id\n");
+	if (chan_id < 0 || chan_id >= mbox->num_chans) {
+		dev_err(dev, "failed to get mbox chan id from drv id %d\n",
+				drv_id);
 		return ERR_PTR(-EINVAL);
 	}
 
 	dev_dbg(dev, "chan xlate, drv_id = %d, chan_id = %d\n",
 			drv_id, chan_id);
+
 	return &mbox->chans[chan_id];
 }
 
@@ -235,8 +268,23 @@ static int mbox_rx_msg_submit(struct device *dev)
 	u32 rx_queue_len;
 
 	mbox_priv_data = dev_get_drvdata(dev);
+	if (!mbox_priv_data) {
+		dev_err(dev, "%s: mbox_priv_data is NULL\n", __func__);
+		return -ENXIO;
+	}
+
 	mbox_ctrl = mbox_priv_data->mbox_ctrl;
+	if (!mbox_ctrl) {
+		dev_err(dev, "%s: mbox_ctrl is NULL\n", __func__);
+		return -ENXIO;
+	}
+
 	mbox_rx_msg = mbox_priv_data->rx_msg;
+	if (!mbox_rx_msg) {
+		dev_err(dev, "%s: mbox_rx_msg is NULL\n", __func__);
+		return -ENXIO;
+	}
+
 	rx_queue_len = mbox_rx_msg->rx_queue_len;
 
 	spin_lock_irqsave(&mbox_rx_msg->lock, flags);
@@ -284,8 +332,20 @@ static int mbox_rx_msg_submit(struct device *dev)
 static int mbox_rx_process(void *data)
 {
 	struct device *dev = (struct device *)data;
-	struct aml_priv_data *mbox_priv_data = dev_get_drvdata(dev);
-	struct aml_mbox_rx_msg *mbox_rx_msg = mbox_priv_data->rx_msg;
+	struct aml_priv_data *mbox_priv_data;
+	struct aml_mbox_rx_msg *mbox_rx_msg;
+
+	mbox_priv_data = dev_get_drvdata(dev);
+	if (!mbox_priv_data) {
+		dev_err(dev, "%s: mbox_priv_data is NULL\n", __func__);
+		return -ENXIO;
+	}
+
+	mbox_rx_msg = mbox_priv_data->rx_msg;
+	if (!mbox_rx_msg) {
+		dev_err(dev, "%s: mbox_rx_msg is NULL\n", __func__);
+		return -ENXIO;
+	}
 
 	while (!kthread_should_stop()) {
 		if (down_interruptible(&mbox_rx_msg->sem))
@@ -309,7 +369,16 @@ static int mbox_add_rx_buf(struct device *dev, int chan_id,
 	u32 rx_queue_len;
 
 	mbox_priv_data = dev_get_drvdata(dev);
+	if (!mbox_priv_data) {
+		dev_err(dev, "%s: mbox_priv_data is NULL\n", __func__);
+		return -ENXIO;
+	}
+
 	mbox_rx_msg = mbox_priv_data->rx_msg;
+	if (!mbox_rx_msg) {
+		dev_err(dev, "%s: mbox_rx_msg is NULL\n", __func__);
+		return -ENXIO;
+	}
 
 	spin_lock_irqsave(&mbox_rx_msg->lock, flags);
 	/* See if there is any space left in rx queue */
@@ -322,11 +391,23 @@ static int mbox_add_rx_buf(struct device *dev, int chan_id,
 	}
 
 	idx = mbox_rx_msg->msg_free;
+
+	if (!mbox_rx_msg->msg_data) {
+		spin_unlock_irqrestore(&mbox_rx_msg->lock, flags);
+		dev_err(dev, "msg_data pointer is NULL\n");
+		return -ENXIO;
+	}
+
 	rx_packet = &mbox_rx_msg->msg_data[idx];
 	rx_packet->rx_header.chan_id = chan_id;
 	rx_packet->rx_header.cmd = aml_data->cmd;
 	rx_packet->rx_header.size = aml_data->rxsize;
 	memset(rx_packet->buf, 0, MBOX_DATA_SIZE);
+	if (!aml_data->rxbuf) {
+		spin_unlock_irqrestore(&mbox_rx_msg->lock, flags);
+		dev_err(dev, "Error: rxbuf is NULL, chan_id %d msg dropped\n", chan_id);
+		return -ENXIO;
+	}
 	memcpy(rx_packet->buf, aml_data->rxbuf, aml_data->rxsize);
 	mbox_rx_msg->msg_count++;
 	if (idx == rx_queue_len - 1)
@@ -347,6 +428,24 @@ static void mbox_add_rx_queue(struct device *dev, int drv_id,
 	int chan_id;
 	int msg_idx;
 
+	mbox_priv_data = dev_get_drvdata(dev);
+	if (!mbox_priv_data) {
+		dev_err(dev, "%s: mbox_priv_data is NULL\n", __func__);
+		return;
+	}
+
+	mbox_rx_msg = mbox_priv_data->rx_msg;
+	if (!mbox_rx_msg) {
+		dev_err(dev, "%s: mbox_rx_msg is NULL\n", __func__);
+		return;
+	}
+
+	mbox_ctrl = mbox_priv_data->mbox_ctrl;
+	if (!mbox_ctrl) {
+		dev_err(dev, "%s: mbox_ctrl is NULL\n", __func__);
+		return;
+	}
+
 	if (mbox_chk_valid_drv_id(drv_id)) {
 		dev_err(dev, "Invalid driver ID!\n");
 		return;
@@ -356,10 +455,7 @@ static void mbox_add_rx_queue(struct device *dev, int drv_id,
 	dev_dbg(dev, "%s: drv_id = %d, chan_id = %d\n",
 			__func__, drv_id, chan_id);
 
-	mbox_priv_data = dev_get_drvdata(dev);
-	mbox_ctrl = mbox_priv_data->mbox_ctrl;
 	if (chan_id >= 0 && chan_id < mbox_ctrl->num_chans) {
-		mbox_rx_msg = mbox_priv_data->rx_msg;
 		dev_dbg(dev, "%s: add chan_id %d msg to buffer\n",
 				__func__, chan_id);
 		msg_idx = mbox_add_rx_buf(dev, chan_id, aml_data);
@@ -382,9 +478,26 @@ static void mbox_isr_handler(struct aml_mbox_chan *aml_chan)
 	struct aml_mbox_data aml_data;
 	struct mbox_header *mbox_header;
 	struct mbox_data mbox_data;
-	struct mbox_controller *mbox_contr = aml_chan->mbox;
-	struct device *dev = mbox_contr->dev;
+	struct mbox_controller *mbox_contr;
+	struct device *dev;
 	int drv_id;
+
+	if (!aml_chan->mbox_fsts_addr || !aml_chan->mbox_rd_addr) {
+		pr_err("%s: chan MMIO addr NULL\n", __func__);
+		goto mbox_isr_handler_done;
+	}
+
+	mbox_contr = aml_chan->mbox;
+	if (!mbox_contr) {
+		pr_err("%s: mbox_contr NULL\n", __func__);
+		goto mbox_isr_handler_done;
+	}
+
+	dev = mbox_contr->dev;
+	if (!dev) {
+		pr_err("%s: dev NULL\n", __func__);
+		goto mbox_isr_handler_done;
+	}
 
 	mbox_stat.set_cmd = readl(aml_chan->mbox_fsts_addr);
 	dev_dbg(dev, "%s: received cmd 0x%x\n", __func__, mbox_stat.set_cmd);
@@ -397,6 +510,7 @@ static void mbox_isr_handler(struct aml_mbox_chan *aml_chan)
 					MBOX_DATA_SIZE + MBOX_HEAD_SIZE);
 				mbox_cmd->size = MBOX_DATA_SIZE + MBOX_HEAD_SIZE;
 			}
+			memset(&mbox_data, 0, sizeof(mbox_data));
 			mbox_fifo_read(&mbox_data, aml_chan->mbox_rd_addr, mbox_cmd->size);
 			mbox_header = &mbox_data.mbox_header;
 			if (mbox_header->complete == MBOX_NO_FEEDBACK)
@@ -416,22 +530,33 @@ static void mbox_isr_handler(struct aml_mbox_chan *aml_chan)
 	}
 mbox_isr_handler_done:
 	mbox_irq_clean(aml_chan, 0);
-	writel(~0, aml_chan->mbox_fclr_addr);
+	if (aml_chan->mbox_fclr_addr)
+		writel(~0, aml_chan->mbox_fclr_addr);
 }
 
 static void mbox_ack_isr_handler(struct mbox_chan *mbox_chan)
 {
-	struct aml_mbox_chan *aml_chan = mbox_chan->con_priv;
+	struct aml_mbox_chan *aml_chan;
 	struct aml_mbox_data *aml_data;
 	unsigned long flags;
+
+	aml_chan = mbox_chan->con_priv;
+	if (!aml_chan) {
+		pr_err("%s: aml_chan NULL\n", __func__);
+		return;
+	}
+
+	if (!aml_chan->mbox_rd_addr) {
+		pr_err("%s: chan MMIO addr is NULL\n", __func__);
+		return;
+	}
 
 	spin_lock_irqsave(&mbox_chan->lock, flags);
 	aml_data = mbox_chan->active_req;
 	if (aml_data && aml_data->sync == MBOX_SYNC) {
 		if (aml_data->rxbuf && aml_data->rxsize) {
 			if (aml_data->rxsize > MBOX_DATA_SIZE) {
-				dev_err(mbox_chan->cl->dev, "rxsize %d > %d\n",
-					aml_data->txsize, MBOX_DATA_SIZE);
+				pr_err("rxsize %d > %d\n", aml_data->rxsize, MBOX_DATA_SIZE);
 				aml_data->rxsize = MBOX_DATA_SIZE;
 			}
 			mbox_fifo_read(aml_data->rxbuf,
@@ -441,7 +566,8 @@ static void mbox_ack_isr_handler(struct mbox_chan *mbox_chan)
 	}
 	spin_unlock_irqrestore(&mbox_chan->lock, flags);
 	aml_chan->tx_complete = NULL;
-	mbox_fifo_clr(aml_chan->mbox_wr_addr, MBOX_FIFO_SIZE);
+	if (aml_chan->mbox_wr_addr)
+		mbox_fifo_clr(aml_chan->mbox_wr_addr, MBOX_FIFO_SIZE);
 	mbox_irq_clean(aml_chan, 1);
 	mbox_chan_txdone(mbox_chan, 0);
 }
@@ -464,18 +590,44 @@ static u64 mbox_irqstatus(struct aml_mbox_chan *aml_chan)
 static irqreturn_t mbox_handler(int irq, void *p)
 {
 	struct mbox_controller *mbox_cons = p;
-	struct mbox_chan *mbox_chan = &mbox_cons->chans[0];
-	struct aml_mbox_chan *aml_chan = mbox_chan->con_priv;
-	u64 irq_sts = mbox_irqstatus(aml_chan);
-	int out_cnt = mbox_cons->num_chans;
+	struct mbox_chan *mbox_chan;
+	struct aml_mbox_chan *aml_chan;
+	u64 irq_sts;
+	int out_cnt;
 	u64 irq_prests;
 	int idx;
+
+	if (!mbox_cons || !mbox_cons->chans ||
+			mbox_cons->num_chans <= 0) {
+		pr_err("%s: invalid mbox controller\n", __func__);
+		return IRQ_NONE;
+	}
+
+	mbox_chan = &mbox_cons->chans[0];
+	aml_chan = mbox_chan->con_priv;
+	if (!aml_chan) {
+		pr_err("%s: aml_chan NULL\n", __func__);
+		return IRQ_NONE;
+	}
+
+	irq_sts = mbox_irqstatus(aml_chan);
+	out_cnt = mbox_cons->num_chans;
 
 	while (irq_sts && (out_cnt != 0)) {
 		irq_prests = irq_sts;
 		for (idx = 0; idx < mbox_cons->num_chans; idx++) {
 			mbox_chan = &mbox_cons->chans[idx];
+			if (!mbox_chan) {
+				pr_err("%s: mbox_chan idx %d NULL\n", __func__, idx);
+				return IRQ_NONE;
+			}
+
 			aml_chan = mbox_chan->con_priv;
+			if (!aml_chan) {
+				pr_err("%s: aml_chan idx %d NULL\n", __func__, idx);
+				return IRQ_NONE;
+			}
+
 			if (irq_sts & (BIT_ULL(aml_chan->mboxid * 2 + 1))) {
 				irq_sts ^= BIT_ULL(aml_chan->mboxid * 2 + 1);
 				mbox_chan = container_of(aml_chan->tx_complete,
@@ -507,6 +659,16 @@ static int mbox_transfer_data(struct mbox_chan *mbox_chan, void *data)
 	struct mbox_cmd_t *mbox_cmd = &mbox_stat.mbox_cmd_t;
 	struct mbox_header mbox_header;
 
+	if (!aml_chan) {
+		pr_err("xfer data: aml_chan NULL\n");
+		return -ENXIO;
+	}
+
+	if (!mbox_chan->cl || !mbox_chan->cl->dev) {
+		pr_err("xfer data: cl or dev NULL\n");
+		return -ENXIO;
+	}
+
 	mbox_cmd->cmd = aml_data->cmd;
 	if (aml_data->txsize > MBOX_DATA_SIZE) {
 		dev_err(mbox_chan->cl->dev, "size %d > %d\n",
@@ -525,13 +687,14 @@ static int mbox_transfer_data(struct mbox_chan *mbox_chan, void *data)
 		mbox_header.complete = (unsigned long)(&aml_data->complete);
 	else
 		mbox_header.complete = MBOX_NO_FEEDBACK;
-	mbox_fifo_write(aml_chan->mbox_wr_addr, &mbox_header, MBOX_HEAD_SIZE);
+	if (aml_chan->mbox_wr_addr)
+		mbox_fifo_write(aml_chan->mbox_wr_addr, &mbox_header, MBOX_HEAD_SIZE);
 
-	if (aml_data->txbuf) {
+	if (aml_data->txbuf && aml_chan->mbox_wr_addr)
 		mbox_fifo_write(aml_chan->mbox_wr_addr + MBOX_HEAD_SIZE,
 				aml_data->txbuf, aml_data->txsize);
-	}
-	writel(mbox_stat.set_cmd, aml_chan->mbox_fset_addr);
+	if (aml_chan->mbox_fset_addr)
+		writel(mbox_stat.set_cmd, aml_chan->mbox_fset_addr);
 	return 0;
 }
 
@@ -546,8 +709,13 @@ static void mbox_shutdown(struct mbox_chan *mbox_chan)
 
 static bool mbox_last_tx_done(struct mbox_chan *mbox_chan)
 {
-	struct aml_mbox_chan *aml_chan = mbox_chan->con_priv;
+	struct aml_mbox_chan *aml_chan;
 
+	aml_chan = mbox_chan->con_priv;
+	if (!aml_chan || !aml_chan->mbox_fsts_addr) {
+		pr_err("mbox channel con_priv or fsts_addr is NULL\n");
+		return false;
+	}
 	return !readl(aml_chan->mbox_fsts_addr);
 }
 
@@ -636,8 +804,8 @@ static int mbox_fifo_parse_dt(struct platform_device *pdev, struct aml_chan_priv
 	priv->mbox_nums = mbox_nums;
 
 	aml_chan = devm_kzalloc(dev, sizeof(*aml_chan) * mbox_nums, GFP_KERNEL);
-	if (IS_ERR(aml_chan))
-		return PTR_ERR(aml_chan);
+	if (!aml_chan)
+		return -ENOMEM;
 
 	if (of_property_read_bool(dev->of_node, "aocpu-hang-detect")) {
 		if (of_property_read_bool(dev->of_node, "aocpu-sts-reg-sysctrl")) {
@@ -781,8 +949,8 @@ static int mbox_fifo_probe(struct platform_device *pdev)
 	}
 	mbox_domains = match->mbox_domains;
 	mbox_chans = devm_kzalloc(dev, sizeof(*mbox_chans) * match->domain_counts, GFP_KERNEL);
-	if (IS_ERR(mbox_chans))
-		return PTR_ERR(mbox_chans);
+	if (!mbox_chans)
+		return -ENOMEM;
 
 	for (idx0 = 0; idx0 < match->domain_counts; idx0++) {
 		mboxid = mbox_domains[idx0].mboxid;
@@ -794,8 +962,8 @@ static int mbox_fifo_probe(struct platform_device *pdev)
 		}
 	}
 	mbox_cons = devm_kzalloc(dev, sizeof(*mbox_cons), GFP_KERNEL);
-	if (IS_ERR(mbox_cons))
-		return PTR_ERR(mbox_cons);
+	if (!mbox_cons)
+		return -ENOMEM;
 
 	mbox_cons->of_xlate = mbox_chan_xlate;
 	mbox_cons->chans = mbox_chans;
@@ -805,21 +973,21 @@ static int mbox_fifo_probe(struct platform_device *pdev)
 	mbox_cons->dev = dev;
 
 	mbox_priv_data = devm_kzalloc(dev, sizeof(*mbox_priv_data), GFP_KERNEL);
-	if (IS_ERR(mbox_priv_data))
-		return PTR_ERR(mbox_priv_data);
+	if (!mbox_priv_data)
+		return -ENOMEM;
 	mbox_priv_data->domain_data.mbox_domains = match->mbox_domains;
 	mbox_priv_data->domain_data.domain_counts = match->domain_counts;
 	mbox_priv_data->mbox_ctrl = mbox_cons;
 
 	mbox_rx_msg = devm_kzalloc(dev, sizeof(*mbox_rx_msg), GFP_KERNEL);
-	if (IS_ERR(mbox_rx_msg))
-		return PTR_ERR(mbox_rx_msg);
+	if (!mbox_rx_msg)
+		return -ENOMEM;
 
 	rx_pkt_size = sizeof(struct aml_mbox_rx_packet);
 	mbox_rx_msg->msg_data = devm_kzalloc(dev,
 			rx_pkt_size * rx_queue_len, GFP_KERNEL);
-	if (IS_ERR(mbox_rx_msg->msg_data))
-		return PTR_ERR(mbox_rx_msg->msg_data);
+	if (!mbox_rx_msg->msg_data)
+		return -ENOMEM;
 	mbox_rx_msg->msg_count = 0;
 	mbox_rx_msg->msg_free = 0;
 	mbox_rx_msg->rx_queue_len = rx_queue_len;
@@ -830,8 +998,8 @@ static int mbox_fifo_probe(struct platform_device *pdev)
 	aocpu_hang_detect = aml_priv.aocpu_hang_detect;
 	if (aocpu_hang_detect) {
 		health_info = devm_kzalloc(dev, sizeof(*health_info), GFP_KERNEL);
-		if (IS_ERR(health_info))
-			return PTR_ERR(health_info);
+		if (!health_info)
+			return -ENOMEM;
 
 		health_info->health_polling_ms = aml_priv.health_polling_ms;
 		health_info->health_reg = aml_priv.aocpu_health_reg;
@@ -888,8 +1056,22 @@ static void mbox_fifo_remove(struct platform_device *pdev)
 	struct aocpu_health_info *health_info;
 
 	mbox_priv_data = platform_get_drvdata(pdev);
+	if (!mbox_priv_data) {
+		dev_err(&pdev->dev, "%s: mbox_priv_data is NULL\n", __func__);
+		return;
+	}
+
 	mbox_rx_msg = mbox_priv_data->rx_msg;
+	if (!mbox_rx_msg) {
+		dev_err(&pdev->dev, "%s: mbox_rx_msg is NULL\n", __func__);
+		return;
+	}
+
 	health_info = mbox_priv_data->health_info;
+	if (!health_info) {
+		dev_err(&pdev->dev, "%s: health_info is NULL\n", __func__);
+		return;
+	}
 
 	if (mbox_rx_msg->thread) {
 		up(&mbox_rx_msg->sem);
@@ -907,7 +1089,17 @@ static void mbox_fifo_shutdown(struct platform_device *pdev)
 	struct aocpu_health_info *health_info;
 
 	mbox_priv_data = platform_get_drvdata(pdev);
+	if (!mbox_priv_data) {
+		dev_err(&pdev->dev, "%s: mbox_priv_data is NULL\n", __func__);
+		return;
+	}
+
 	health_info = mbox_priv_data->health_info;
+	if (!health_info) {
+		dev_err(&pdev->dev, "%s: health_info is NULL\n", __func__);
+		return;
+	}
+
 	mbox_aocpu_health_monitor_stop(health_info);
 }
 

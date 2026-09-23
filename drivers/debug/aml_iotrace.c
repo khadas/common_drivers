@@ -862,7 +862,7 @@ static int percpu_trace_show(struct seq_file *s, void *v)
 
 	record_print_buf(rec, prz->type, buf);
 
-	seq_printf(s, buf);
+	seq_printf(s, "%s", buf);
 
 	return 0;
 }
@@ -1052,7 +1052,7 @@ static void trace_show_iter(struct seq_file *s, struct prz_record_iter *iter)
 
 	record_print_buf(rec, iter->type, buf);
 
-	seq_printf(s, buf);
+	seq_printf(s, "%s", buf);
 }
 
 static void *trace_start(struct seq_file *seq, loff_t *pos)

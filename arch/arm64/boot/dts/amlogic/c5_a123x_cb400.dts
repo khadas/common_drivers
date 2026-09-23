@@ -213,6 +213,14 @@
 			alignment = <0x0 0x400000>;
 			alloc-ranges = <0x0 0x0 0x0 0xe0000000>;
 		};
+
+		isp_reserved:linux,isp {
+			compatible = "shared-dma-pool";
+			reusable;
+			size = <0x0 0x10000000>;
+			alignment = <0x0 0x400000>;
+			alloc-ranges = <0x0 0x0 0x0 0xe0000000>;
+		};
 	};
 
 	sensor0: sensor0 {
@@ -451,6 +459,27 @@
 		compatible = "cellwise,cw221X";
 		reg = <0x64>;
 	};
+
+	sns0: sns0@1a {
+		compatible = "amlogic,sensor";
+		reg = <0x1a>;
+		clocks = <&clkc CLKID_MCLK_0>;
+		clock-names = "xclk";
+		assigned-clocks = <&clkc CLKID_MCLK_PLL>, <&clkc CLKID_MCLK_0_PRE>;
+		assigned-clock-rates = <2376000000>, <74250000>;
+		reset-gpios = <&gpio_ao GPIOAO_8 GPIO_ACTIVE_HIGH>;
+		pwdn-gpios = <&gpio_ao GPIOAO_18 GPIO_ACTIVE_HIGH>;
+		status = "okay";
+
+		port {
+			sns0_out: endpoint {
+				data-lanes = <2 3 4 5>;
+				link-frequencies = /bits/ 64 <222750000 148500000>;
+				remote-endpoint = <&csi2_0_in>;
+			};
+		};
+
+	};
 };
 
 &i2c2 {
@@ -459,6 +488,26 @@
 	pinctrl-0 = <&i2c2_ao_pins1>;
 	pinctrl-1 = <&i2c2_ao_pins1_sleep>;
 	clock-frequency = <100000>; /* default 100k */
+
+	sns2: sns2@1a {
+		compatible = "amlogic,sensor";
+		reg = <0x1a>;
+		clocks = <&clkc CLKID_MCLK1_0>;
+		clock-names = "xclk";
+		assigned-clocks = <&clkc CLKID_MCLK1_PLL>, <&clkc CLKID_MCLK1_0_PRE>;
+		assigned-clock-rates = <2376000000>, <74250000>;
+		reset-gpios = <&gpio_ao GPIOP_3 GPIO_ACTIVE_HIGH>;
+		pwdn-gpios = <&gpio_ao GPIOP_2 GPIO_ACTIVE_HIGH>;
+		status = "okay";
+
+		port {
+			sns2_out: endpoint {
+				data-lanes = <2 3 4 5>;
+				link-frequencies = /bits/ 64 <222750000 148500000>;
+				remote-endpoint = <&csi2_2_in>;
+			};
+		};
+	};
 };
 
 &i2c3 {
@@ -775,4 +824,54 @@
 	max-link-speed=<2>;
 	iommu-map = <0x0 &smmu 0x0 0x1000>;
 	status = "disabled";
+};
+
+&csi2_0 {
+	status = "okay";
+
+	ports {
+		port@0 {
+			csi2_0_in: endpoint {
+				remote-endpoint = <&sns0_out>;
+				clock-lanes = <0>;
+				data-lanes = <2 3 4 5>;
+			};
+		};
+	};
+};
+
+&csi2_2 {
+	status = "okay";
+
+	ports {
+		port@0 {
+			csi2_2_in: endpoint {
+				remote-endpoint = <&sns2_out>;
+				clock-lanes = <0>;
+				data-lanes = <2 3 4 5>;
+			};
+		};
+	};
+};
+
+&adap0 {
+	status = "okay";
+};
+
+&adap2 {
+	status = "okay";
+};
+
+&isp {
+	status = "okay";
+};
+
+&isp_virt0 {
+	memory-region = <&isp_reserved>;
+	status = "okay";
+};
+
+&isp_virt2 {
+	memory-region = <&isp_reserved>;
+	status = "okay";
 };

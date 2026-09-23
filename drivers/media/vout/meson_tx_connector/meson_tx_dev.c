@@ -448,128 +448,127 @@ bool meson_tx_edid_validate_color(struct tx_timing *timing,
 	if (!rx_cap || !timing)
 		return false;
 
-	dv = &rx_cap->dv_info;
+	/* step1: check color space/depth + timing is within pure displayID cap */
+	disp_cap = &rx_cap->disp_id_cap;
+	if (disp_cap->version) {
+		/* TO CONFIRM: need to check color capability declared in EDID */
+		if (cs == HDMI_COLORSPACE_RGB) {
+			if (cd == COLORDEPTH_18B &&
+				disp_cap->display_interface.color_depth.rgb_color_depth.bpc6)
+				ret = true;
+			else if (cd == COLORDEPTH_24B &&
+				disp_cap->display_interface.color_depth.rgb_color_depth.bpc8)
+				ret = true;
+			else if (cd == COLORDEPTH_30B &&
+				disp_cap->display_interface.color_depth.rgb_color_depth.bpc10)
+				ret = true;
+			else if (cd == COLORDEPTH_36B &&
+				disp_cap->display_interface.color_depth.rgb_color_depth.bpc12)
+				ret = true;
+			else if (cd == COLORDEPTH_42B &&
+				disp_cap->display_interface.color_depth.rgb_color_depth.bpc14)
+				ret = true;
+			else if (cd == COLORDEPTH_48B &&
+				disp_cap->display_interface.color_depth.rgb_color_depth.bpc16)
+				ret = true;
+		} else if (cs == HDMI_COLORSPACE_YUV444) {
+			if (cd == COLORDEPTH_18B &&
+				disp_cap->display_interface.color_depth.yuv444_color_depth.bpc6)
+				ret = true;
+			else if (cd == COLORDEPTH_24B &&
+				disp_cap->display_interface.color_depth.yuv444_color_depth.bpc8)
+				ret = true;
+			else if (cd == COLORDEPTH_30B &&
+				disp_cap->display_interface.color_depth.yuv444_color_depth.bpc10)
+				ret = true;
+			else if (cd == COLORDEPTH_36B &&
+				disp_cap->display_interface.color_depth.yuv444_color_depth.bpc12)
+				ret = true;
+			else if (cd == COLORDEPTH_42B &&
+				disp_cap->display_interface.color_depth.yuv444_color_depth.bpc14)
+				ret = true;
+			else if (cd == COLORDEPTH_48B &&
+				disp_cap->display_interface.color_depth.yuv444_color_depth.bpc16)
+				ret = true;
+		} else if (cs == HDMI_COLORSPACE_YUV422) {
+			if (cd == COLORDEPTH_24B &&
+				disp_cap->display_interface.color_depth.yuv422_color_depth.bpc8)
+				ret = true;
+			else if (cd == COLORDEPTH_30B &&
+				disp_cap->display_interface.color_depth.yuv422_color_depth.bpc10)
+				ret = true;
+			else if (cd == COLORDEPTH_36B &&
+				disp_cap->display_interface.color_depth.yuv422_color_depth.bpc12)
+				ret = true;
+			else if (cd == COLORDEPTH_42B &&
+				disp_cap->display_interface.color_depth.yuv422_color_depth.bpc14)
+				ret = true;
+			else if (cd == COLORDEPTH_48B &&
+				disp_cap->display_interface.color_depth.yuv422_color_depth.bpc16)
+				ret = true;
+		} else if (cs == HDMI_COLORSPACE_YUV420) {
+			if (cd == COLORDEPTH_24B &&
+				disp_cap->display_interface.color_depth.yuv420_color_depth.bpc8)
+				ret = true;
+			else if (cd == COLORDEPTH_30B &&
+				disp_cap->display_interface.color_depth.yuv420_color_depth.bpc10)
+				ret = true;
+			else if (cd == COLORDEPTH_36B &&
+				disp_cap->display_interface.color_depth.yuv420_color_depth.bpc12)
+				ret = true;
+			else if (cd == COLORDEPTH_42B &&
+				disp_cap->display_interface.color_depth.yuv420_color_depth.bpc14)
+				ret = true;
+			else if (cd == COLORDEPTH_48B &&
+				disp_cap->display_interface.color_depth.yuv420_color_depth.bpc16)
+				ret = true;
 
-	/* step1: check color space/depth + vic is within pure EDID cap */
-	if (timing->vic) {
-		if (cs == HDMI_COLORSPACE_YUV444) {
-			enum hdmi_color_depth rx_y444_max_dc = COLORDEPTH_24B;
-			/* Rx may not support Y444 */
-			if (!(rx_cap->native_Mode & CAP_BIT5_YCBCR_444_MASK))
-				return true;
+			if ((timing->flags & DISPLAY_ID_TYPE_VII_YUV420) == 0)
+				ret = false;
+		}
+		/* If no match is found in step 1, matching must continue in step 2 */
+		if (ret)
+			return ret;
+	}
+
+	dv = &rx_cap->dv_info;
+	/* step2: check color space/depth is within pure EDID cap */
+	if (cs == HDMI_COLORSPACE_YUV444) {
+		enum hdmi_color_depth rx_y444_max_dc = COLORDEPTH_24B;
+		/* Rx may not support Y444 */
+		if (rx_cap->native_Mode & CAP_BIT5_YCBCR_444_MASK) {
 			if (rx_cap->dc_y444 && (rx_cap->dc_30bit ||
-				dv->sup_10b_12b_444 == 0x1))
+					dv->sup_10b_12b_444 == 0x1))
 				rx_y444_max_dc = COLORDEPTH_30B;
-			else if (rx_cap->dc_y444 && (rx_cap->dc_36bit ||
-				dv->sup_10b_12b_444 == 0x2))
+			if (rx_cap->dc_y444 && (rx_cap->dc_36bit ||
+					dv->sup_10b_12b_444 == 0x2))
 				rx_y444_max_dc = COLORDEPTH_36B;
 
 			if (cd <= rx_y444_max_dc)
-				return true;
-		} else if (cs == HDMI_COLORSPACE_YUV422) {
-			/* Rx may not support Y422 */
-			if (rx_cap->native_Mode & CAP_BIT4_YCBCR_422_MASK)
-				return true;
-		} else if (cs == HDMI_COLORSPACE_RGB) {
-			enum hdmi_color_depth rx_rgb_max_dc = COLORDEPTH_24B;
-			/* Always assume RX supports RGB444 */
-			if (rx_cap->dc_30bit || dv->sup_10b_12b_444 == 0x1)
-				rx_rgb_max_dc = COLORDEPTH_30B;
-			else if (rx_cap->dc_36bit || dv->sup_10b_12b_444 == 0x2)
-				rx_rgb_max_dc = COLORDEPTH_36B;
-
-			if (cd <= rx_rgb_max_dc)
-				return true;
-		} else if (cs == HDMI_COLORSPACE_YUV420) {
-			if (!meson_tx_edid_check_y420_support(rx_cap, timing->vic))
-				ret = false;
-			else if (!rx_cap->dc_30bit_420 && cd == COLORDEPTH_30B)
-				ret = false;
-			else if (!rx_cap->dc_36bit_420 && cd == COLORDEPTH_36B)
-				ret = false;
-			else
 				ret = true;
-			if (ret)
-				return ret;
 		}
-	}
-
-	/* step2: check color space/depth + timing is within pure displayID cap */
-	disp_cap = &rx_cap->disp_id_cap;
-	if (disp_cap->version == 0)
-		return ret;
-	/* TO CONFIRM: need to check color capability declared in EDID */
-	if (cs == HDMI_COLORSPACE_RGB) {
-		if (cd == COLORDEPTH_18B &&
-			disp_cap->display_interface.color_depth.rgb_color_depth.bpc6)
-			ret = true;
-		else if (cd == COLORDEPTH_24B &&
-			disp_cap->display_interface.color_depth.rgb_color_depth.bpc8)
-			ret = true;
-		else if (cd == COLORDEPTH_30B &&
-			disp_cap->display_interface.color_depth.rgb_color_depth.bpc10)
-			ret = true;
-		else if (cd == COLORDEPTH_36B &&
-			disp_cap->display_interface.color_depth.rgb_color_depth.bpc12)
-			ret = true;
-		else if (cd == COLORDEPTH_42B &&
-			disp_cap->display_interface.color_depth.rgb_color_depth.bpc14)
-			ret = true;
-		else if (cd == COLORDEPTH_48B &&
-			disp_cap->display_interface.color_depth.rgb_color_depth.bpc16)
-			ret = true;
-	} else if (cs == HDMI_COLORSPACE_YUV444) {
-		if (cd == COLORDEPTH_18B &&
-			disp_cap->display_interface.color_depth.yuv444_color_depth.bpc6)
-			ret = true;
-		else if (cd == COLORDEPTH_24B &&
-			disp_cap->display_interface.color_depth.yuv444_color_depth.bpc8)
-			ret = true;
-		else if (cd == COLORDEPTH_30B &&
-			disp_cap->display_interface.color_depth.yuv444_color_depth.bpc10)
-			ret = true;
-		else if (cd == COLORDEPTH_36B &&
-			disp_cap->display_interface.color_depth.yuv444_color_depth.bpc12)
-			ret = true;
-		else if (cd == COLORDEPTH_42B &&
-			disp_cap->display_interface.color_depth.yuv444_color_depth.bpc14)
-			ret = true;
-		else if (cd == COLORDEPTH_48B &&
-			disp_cap->display_interface.color_depth.yuv444_color_depth.bpc16)
-			ret = true;
 	} else if (cs == HDMI_COLORSPACE_YUV422) {
-		if (cd == COLORDEPTH_24B &&
-			disp_cap->display_interface.color_depth.yuv422_color_depth.bpc8)
+		/* Rx may not support Y422 */
+		if (rx_cap->native_Mode & CAP_BIT4_YCBCR_422_MASK)
 			ret = true;
-		else if (cd == COLORDEPTH_30B &&
-			disp_cap->display_interface.color_depth.yuv422_color_depth.bpc10)
-			ret = true;
-		else if (cd == COLORDEPTH_36B &&
-			disp_cap->display_interface.color_depth.yuv422_color_depth.bpc12)
-			ret = true;
-		else if (cd == COLORDEPTH_42B &&
-			disp_cap->display_interface.color_depth.yuv422_color_depth.bpc14)
-			ret = true;
-		else if (cd == COLORDEPTH_48B &&
-			disp_cap->display_interface.color_depth.yuv422_color_depth.bpc16)
+	} else if (cs == HDMI_COLORSPACE_RGB) {
+		enum hdmi_color_depth rx_rgb_max_dc = COLORDEPTH_24B;
+		/* Always assume RX supports RGB444 */
+		if (rx_cap->dc_30bit || dv->sup_10b_12b_444 == 0x1)
+			rx_rgb_max_dc = COLORDEPTH_30B;
+		if (rx_cap->dc_36bit || dv->sup_10b_12b_444 == 0x2)
+			rx_rgb_max_dc = COLORDEPTH_36B;
+
+		if (cd <= rx_rgb_max_dc)
 			ret = true;
 	} else if (cs == HDMI_COLORSPACE_YUV420) {
-		if ((timing->flags & DISPLAY_ID_TYPE_VII_YUV420) == 0)
-			return false;
-		if (cd == COLORDEPTH_24B &&
-			disp_cap->display_interface.color_depth.yuv420_color_depth.bpc8)
-			ret = true;
-		else if (cd == COLORDEPTH_30B &&
-			disp_cap->display_interface.color_depth.yuv420_color_depth.bpc10)
-			ret = true;
-		else if (cd == COLORDEPTH_36B &&
-			disp_cap->display_interface.color_depth.yuv420_color_depth.bpc12)
-			ret = true;
-		else if (cd == COLORDEPTH_42B &&
-			disp_cap->display_interface.color_depth.yuv420_color_depth.bpc14)
-			ret = true;
-		else if (cd == COLORDEPTH_48B &&
-			disp_cap->display_interface.color_depth.yuv420_color_depth.bpc16)
+		if (!meson_tx_edid_check_y420_support(rx_cap, timing->vic))
+			ret = false;
+		else if (!rx_cap->dc_30bit_420 && cd == COLORDEPTH_30B)
+			ret = false;
+		else if (!rx_cap->dc_36bit_420 && cd == COLORDEPTH_36B)
+			ret = false;
+		else
 			ret = true;
 	}
 	return ret;

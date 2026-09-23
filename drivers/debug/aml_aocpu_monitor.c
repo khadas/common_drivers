@@ -79,12 +79,21 @@ static int aocpu_monitor_probe(struct platform_device *pdev)
 
 	chan = aml_mbox_request_channel_byidx(&pdev->dev, 0);
 
-	if (IS_ERR_OR_NULL(chan))
-		return PTR_ERR(chan);
+	if (IS_ERR(chan)) {
+		ret = PTR_ERR(chan);
+		dev_err(&pdev->dev, "request mbox channel failed: %d\n", ret);
+		return ret;
+	}
+	if (!chan) {
+		dev_err(&pdev->dev, "mbox channel not available\n");
+		return -ENODEV;
+	}
 
 	data = devm_kzalloc(&pdev->dev, sizeof(*data), GFP_KERNEL);
-	if (!data)
+	if (!data) {
+		mbox_free_channel(chan);
 		return -ENOMEM;
+	}
 
 	data->mbox_chan = chan;
 	platform_set_drvdata(pdev, data);
@@ -93,8 +102,10 @@ static int aocpu_monitor_probe(struct platform_device *pdev)
 	data->monitor_task = kthread_run(kthread_worker_fn,
 					&data->monitor_worker, "aocpu_monitor_thread");
 
-	if (IS_ERR(data->monitor_task))
+	if (IS_ERR(data->monitor_task)) {
+		mbox_free_channel(chan);
 		return PTR_ERR(data->monitor_task);
+	}
 
 	{
 		struct sched_param param = { .sched_priority = MAX_RT_PRIO - 99 };
@@ -109,6 +120,7 @@ static int aocpu_monitor_probe(struct platform_device *pdev)
 	if (ret) {
 		timer_shutdown_sync(&data->aocpu_timer);
 		kthread_stop(data->monitor_task);
+		mbox_free_channel(chan);
 		return ret;
 	}
 
@@ -122,9 +134,9 @@ static int aocpu_monitor_suspend(struct device *dev)
 	struct aocpu_work_data *data = dev_get_drvdata(dev);
 
 	if (data && data->enabled) {
+		data->enabled = false;
 		timer_shutdown_sync(&data->aocpu_timer);
 		kthread_cancel_work_sync(&data->monitor_work);
-		data->enabled = false;
 
 		data->alive_check_cmd[0] = ARM_ALIVE_CHECK_DIS;
 		data->alive_check_cmd[1] = 0;

@@ -251,7 +251,9 @@ static int get_dc_cap(struct dptx_common *tx_comm)
 	struct rx_cap *prxcap = &tx_comm->base.rxcap;
 	const struct dv_info *dv =  &prxcap->dv_info;
 	int i, dc_cap_mask = 0;
+	struct display_id_cap *disp_cap = NULL;
 
+	/* step1: check color space/depth is within pure EDID cap */
 	if (prxcap->dc_36bit_420)
 		/* 420,12bit */
 		dc_cap_mask |= BIT(COLOR_YCBCR420_12BIT);
@@ -295,6 +297,34 @@ static int get_dc_cap(struct dptx_common *tx_comm)
 	dc_cap_mask |= BIT(COLOR_RGB_8BIT);
 	/* for displayport, 6bpc is a basic format */
 	dc_cap_mask |= BIT(COLOR_RGB_6BIT);
+
+	/* step2: check color space/depth + timing is within pure displayID cap */
+	disp_cap = &prxcap->disp_id_cap;
+	if (disp_cap->version) {
+		if (disp_cap->display_interface.color_depth.rgb_color_depth.bpc6)
+			dc_cap_mask |= BIT(COLOR_RGB_6BIT);
+		if (disp_cap->display_interface.color_depth.rgb_color_depth.bpc8)
+			dc_cap_mask |= BIT(COLOR_RGB_8BIT);
+		if (disp_cap->display_interface.color_depth.rgb_color_depth.bpc10)
+			dc_cap_mask |= BIT(COLOR_RGB_10BIT);
+		if (disp_cap->display_interface.color_depth.rgb_color_depth.bpc12)
+			dc_cap_mask |= BIT(COLOR_RGB_12BIT);
+		if (disp_cap->display_interface.color_depth.yuv444_color_depth.bpc8)
+			dc_cap_mask |= BIT(COLOR_YCBCR444_8BIT);
+		if (disp_cap->display_interface.color_depth.yuv444_color_depth.bpc10)
+			dc_cap_mask |= BIT(COLOR_YCBCR444_10BIT);
+		if (disp_cap->display_interface.color_depth.yuv444_color_depth.bpc12)
+			dc_cap_mask |= BIT(COLOR_YCBCR444_12BIT);
+		if (disp_cap->display_interface.color_depth.yuv422_color_depth.bpc12)
+			dc_cap_mask |= BIT(COLOR_YCBCR422_12BIT);
+		if (disp_cap->display_interface.color_depth.yuv420_color_depth.bpc8)
+			dc_cap_mask |= BIT(COLOR_YCBCR420_8BIT);
+		if (disp_cap->display_interface.color_depth.yuv420_color_depth.bpc10)
+			dc_cap_mask |= BIT(COLOR_YCBCR420_10BIT);
+		if (disp_cap->display_interface.color_depth.yuv420_color_depth.bpc12)
+			dc_cap_mask |= BIT(COLOR_YCBCR420_12BIT);
+	}
+
 	return dc_cap_mask;
 }
 

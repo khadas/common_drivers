@@ -1035,6 +1035,7 @@
 		compatible = "nxp,pcf85063a";
 		reg = <0x51>;
 		wakeup-source;
+		nxp,disable-clkout-on-suspend;
 	};
 
 	khadas-mcu@18 {

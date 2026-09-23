@@ -5152,6 +5152,12 @@
 		mclk_1_pad: group-audio-mclk-pad-pins {
 			pinmux = <AML_PINMUX(AMLOGIC_GPIO_A, 0, 1)>;
 		};
+		pdmin: group-aduio-pdmin-pins {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_X, 1, 2)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_X, 2, 2)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_X, 3, 2)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_X, 4, 2)>;
+		};
 	};
 
 	/* from ervery dts */
@@ -5350,13 +5356,6 @@
 
 	/* from mesona9_aduio.dtsi */
 	func-audio {
-		pdmin: group-aduio-pdmin-pins {
-			pinmux = <AML_PINMUX(AMLOGIC_GPIO_X, 1, 2)>,
-				 <AML_PINMUX(AMLOGIC_GPIO_X, 2, 2)>,
-				 <AML_PINMUX(AMLOGIC_GPIO_X, 3, 2)>,
-				 <AML_PINMUX(AMLOGIC_GPIO_X, 4, 2)>;
-		};
-
 		spdifout_a: group-aduio-spdifout-a-pins {
 			pinmux = <AML_PINMUX(AMLOGIC_GPIO_D, 13, 2)>;
 		};

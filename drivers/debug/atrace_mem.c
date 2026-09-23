@@ -342,7 +342,8 @@ static void trace_meminfo(struct work_struct *work)
 		return;
 
 	si_meminfo(&i);
-	aml_si_swapinfo(&i);
+	if (aml_si_swapinfo)
+		aml_si_swapinfo(&i);
 
 	cached = global_node_page_state(NR_FILE_PAGES) - total_swapcache_pages() - i.bufferram;
 	if (cached < 0)
@@ -403,8 +404,10 @@ int atrace_mem_init(void)
 	int ret;
 	static int initialized;
 
-	if (initialized)
+	if (initialized) {
+		schedule_delayed_work(&trace_meminfo_work, msecs_to_jiffies(trace_meminfo_period));
 		return 0;
+	}
 
 	initialized = 1;
 #ifdef CONFIG_KPROBES
@@ -413,9 +416,12 @@ int atrace_mem_init(void)
 		pr_err("register_kretprobe:krp_handle_mm_fault failed, %d\n", ret);
 
 	ret = register_kprobe(&kp_si_swapinfo);
-	if (ret < 0)
+	if (ret < 0) {
 		pr_err("register_kprobe:kp_si_swapinfo failed, %d\n", ret);
-	aml_si_swapinfo = (void (*)(struct sysinfo *val))kp_si_swapinfo.addr;
+		aml_si_swapinfo = NULL;
+	} else {
+		aml_si_swapinfo = (void (*)(struct sysinfo *val))kp_si_swapinfo.addr;
+	}
 #else
 	aml_si_swapinfo = (void (*)(struct sysinfo *val))kallsyms_lookup_name("si_swapinfo");
 	aml_handle_mm_fault_begin = handle_mm_fault_begin;

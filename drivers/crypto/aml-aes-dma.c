@@ -414,23 +414,24 @@ static size_t aml_aes_sg_dma(struct aml_aes_dev *dd, void *descriptor,
 
 static struct aml_aes_dev *aml_aes_find_dev(struct aml_aes_ctx *ctx)
 {
-	struct aml_aes_dev *aes_dd = NULL;
-	struct aml_aes_dev *tmp;
+	struct aml_aes_dev *tmp = NULL;
+
+	if (!ctx)
+		return NULL;
 
 	spin_lock_bh(&aml_aes.lock);
 	if (!ctx->dd) {
-		list_for_each_entry(tmp, &aml_aes.dev_list, list) {
-			aes_dd = tmp;
-			break;
+		if (aml_aes.dev_list.next && !list_empty(&aml_aes.dev_list)) {
+			/* coverity[unreachable : SUPPRESS] */
+			list_for_each_entry(tmp, &aml_aes.dev_list, list) {
+				ctx->dd = tmp;
+				break;
+			}
 		}
-		ctx->dd = aes_dd;
-	} else {
-		aes_dd = ctx->dd;
 	}
-
 	spin_unlock_bh(&aml_aes.lock);
 
-	return aes_dd;
+	return ctx->dd;
 }
 
 static int aml_aes_hw_init(struct aml_aes_dev *dd)
@@ -647,9 +648,11 @@ static int aml_aes_handle_queue(struct aml_aes_dev *dd,
 int aml_aes_process(struct skcipher_request *req)
 {
 	struct aml_aes_ctx *tctx = crypto_tfm_ctx(req->base.tfm);
-	struct aml_aes_dev *dd = tctx->dd;
 
-	return aml_aes_handle_queue(dd, req);
+	if (tctx && tctx->dd)
+		return aml_aes_handle_queue(tctx->dd, req);
+
+	return -EINVAL;
 }
 
 /* Increment 128-bit counter */
@@ -915,10 +918,15 @@ static int aml_aes_kl_setkey(struct crypto_skcipher *tfm, const u8 *key,
 	ctx->keylen = keylen;
 
 	if (keylen == AES_KEYSIZE_192) {
-		crypto_skcipher_clear_flags(ctx->fallback, CRYPTO_TFM_REQ_MASK);
-		crypto_skcipher_set_flags(ctx->fallback, tfm->base.crt_flags &
-				CRYPTO_TFM_REQ_MASK);
-		ret = crypto_skcipher_setkey(ctx->fallback, key, keylen);
+		if (ctx->fallback) {
+			crypto_skcipher_clear_flags(ctx->fallback, CRYPTO_TFM_REQ_MASK);
+			crypto_skcipher_set_flags(ctx->fallback, tfm->base.crt_flags &
+						  CRYPTO_TFM_REQ_MASK);
+			ret = crypto_skcipher_setkey(ctx->fallback, key, keylen);
+		} else {
+			pr_err("aml-aes-lite-kl: no fallback found\n");
+			return -EINVAL;
+		}
 	}
 
 	return ret;
@@ -941,10 +949,15 @@ static int aml_aes_lite_setkey(struct crypto_skcipher *tfm, const u8 *key,
 	ctx->keylen = keylen;
 
 	if (keylen == AES_KEYSIZE_192) {
-		crypto_skcipher_clear_flags(ctx->fallback, CRYPTO_TFM_REQ_MASK);
-		crypto_skcipher_set_flags(ctx->fallback, tfm->base.crt_flags &
-					  CRYPTO_TFM_REQ_MASK);
-		ret = crypto_skcipher_setkey(ctx->fallback, key, keylen);
+		if (ctx->fallback) {
+			crypto_skcipher_clear_flags(ctx->fallback, CRYPTO_TFM_REQ_MASK);
+			crypto_skcipher_set_flags(ctx->fallback, tfm->base.crt_flags &
+						  CRYPTO_TFM_REQ_MASK);
+			ret = crypto_skcipher_setkey(ctx->fallback, key, keylen);
+		} else {
+			pr_err("aml-aes-lite: no fallback found\n");
+			return -EINVAL;
+		}
 	}
 
 	return ret;
@@ -1290,12 +1303,17 @@ static int aml_aes_probe(struct platform_device *pdev)
 	struct aml_aes_dev *aes_dd;
 	struct device *dev = &pdev->dev;
 	const struct of_device_id *match;
-	int err = -EPERM;
+	int err;
 	const struct aml_aes_info *aes_info = NULL;
 	/* Set default iv_swap to 1 for backward compatible.
 	 * It can be modified by specifying iv_swap in dts.
 	 */
 	u8 iv_swap = 1;
+
+	if (!dev->parent) {
+		err = -ENODEV;
+		goto aes_dd_err;
+	}
 
 	aes_dd = devm_kzalloc(dev, sizeof(struct aml_aes_dev), GFP_KERNEL);
 	if (!aes_dd) {

@@ -314,6 +314,8 @@ u32 aml_dma_do_hw_crypto(struct aml_dma_dev *dd,
 	u32 status = 0;
 	struct dma_dsc_v2_64 dsc;
 
+	memset(&dsc, 0x0, sizeof(struct dma_dsc_v2_64));
+
 	spin_lock_irqsave(&dd->dma_lock, dd->irq_flags);
 	dd->dma_busy |= dma_flags;
 	reinit_completion(&dd->done);
@@ -375,6 +377,8 @@ EXPORT_SYMBOL_GPL(aml_dma_crypto_enqueue_req);
 noinline int aml_dma_call_smc(u64 func_id, u64 arg0, u64 arg1, u64 arg2)
 {
 	struct arm_smccc_res res;
+
+	memset(&res, 0x0, sizeof(struct arm_smccc_res));
 
 	arm_smccc_smc((unsigned long)func_id,
 		      (unsigned long)arg0,

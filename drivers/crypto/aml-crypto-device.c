@@ -159,6 +159,8 @@ static inline void wait_owner_bit(void *descriptor, u32 i, struct aml_dma_dev *d
 {
 	struct dma_dsc_v2_64 dsc;
 
+	memset(&dsc, 0x0, sizeof(struct dma_dsc_v2_64));
+
 	if (descriptor) {
 		aml_dma_dsc_reader(descriptor, i, &dsc, 0, dma);
 		/* Must provide the last dsc */
@@ -437,25 +439,30 @@ static int crypto_create_session(struct fcrypt *fcr, struct session_op *sop)
 	ses_new->cdata.init = 1;
 
 	mutex_lock(&fcr->sem);
-
-	do {
-		list_for_each_entry(ses_ptr, &fcr->list, entry) {
-			/* Check for duplicate SID */
-			if (unlikely(ses_new->sid == ses_ptr->sid)) {
-				get_random_bytes(&ses_new->sid,
-						 sizeof(ses_new->sid));
-				retry++;
-				break;
+	if (fcr->list.next && !list_empty(&fcr->list)) {
+		do {
+			/* coverity[null_field : SUPPRESS] */
+			list_for_each_entry(ses_ptr, &fcr->list, entry) {
+				/* Check for duplicate SID */
+				if (unlikely(ses_new->sid == ses_ptr->sid)) {
+					get_random_bytes(&ses_new->sid,
+							sizeof(ses_new->sid));
+					retry++;
+					goto rescan;
+				}
 			}
+			done = 1;
+rescan:
+			;
+		} while (retry < 20 && !done);
+
+		if (!done) {
+			dbgp(2, "failed to find a good session ID\n");
+			rc = -EINVAL;
+			mutex_unlock(&fcr->sem);
+			goto error;
 		}
-		done = 1;
-	} while (retry < 20 && !done);
-
-	if (!done) {
-		dbgp(2, "failed to find a good session ID\n");
-		rc = -EINVAL;
 	}
-
 	list_add(&ses_new->entry, &fcr->list);
 	mutex_unlock(&fcr->sem);
 
@@ -470,22 +477,25 @@ error:
 
 static int crypto_finish_session(struct fcrypt *fcr, u32 sid)
 {
-	struct crypto_session *tmp, *ses_ptr;
+	struct crypto_session *ses_ptr = NULL;
 	struct list_head *head;
 	int ret = 0;
 
 	mutex_lock(&fcr->sem);
 	head = &fcr->list;
-	list_for_each_entry_safe(ses_ptr, tmp, head, entry) {
-		if (ses_ptr->sid == sid) {
-			kfree(ses_ptr->cdata.state);
-			list_del(&ses_ptr->entry);
-			mutex_destroy(&ses_ptr->sem);
-			kfree(ses_ptr);
-			break;
+
+	if (head->next && !list_empty(head)) {
+		/* coverity[null_field : SUPPRESS] */
+		list_for_each_entry(ses_ptr, head, entry) {
+			if (ses_ptr->sid == sid) {
+				kfree(ses_ptr->cdata.state);
+				list_del(&ses_ptr->entry);
+				mutex_destroy(&ses_ptr->sem);
+				kfree(ses_ptr);
+				break;
+			}
 		}
 	}
-
 	if (unlikely(!ses_ptr)) {
 		dbgp(2, "Session with sid=0x%08X not found!", sid);
 		ret = -EINVAL;
@@ -510,11 +520,14 @@ struct crypto_session *crypto_get_session_by_sid(struct fcrypt *fcr,
 		return NULL;
 
 	mutex_lock(&fcr->sem);
-	list_for_each_entry(ses_ptr, &fcr->list, entry) {
-		if (ses_ptr->sid == sid) {
-			mutex_lock(&ses_ptr->sem);
-			retval = ses_ptr;
-			break;
+	if (fcr->list.next && !list_empty(&fcr->list)) {
+		/* coverity[null_field : SUPPRESS] */
+		list_for_each_entry(ses_ptr, &fcr->list, entry) {
+			if (ses_ptr->sid == sid) {
+				mutex_lock(&ses_ptr->sem);
+				retval = ses_ptr;
+				break;
+			}
 		}
 	}
 	mutex_unlock(&fcr->sem);
@@ -1640,7 +1653,13 @@ int __hmac_run(struct crypto_session *ses_ptr,
 		rc = -ENOMEM;
 		goto error;
 	}
+
 	dma_buf = dma_map_single(dev, tmp_buf, PAGE_SIZE, DMA_TO_DEVICE);
+	if (dma_mapping_error(dev, dma_buf)) {
+		dbgp(2, "cannot map tmpbuf\n");
+		rc = -ENOMEM;
+		goto error;
+	}
 
 	hmac = dma_alloc_coherent(dev, STATE_SIZE, &hmac_addr,
 			GFP_KERNEL | GFP_DMA);
@@ -1723,6 +1742,12 @@ int __hmac_run(struct crypto_session *ses_ptr,
 #endif
 		crypto_dd->dma_busy = 0;
 		// Save state
+		if (!ses_ptr->cdata.state) {
+			dev_err(dev, "state buffer is null.pls check.\n");
+			rc = -ENOMEM;
+			mutex_unlock(&crypto_dd->lock);
+			goto error;
+		}
 		memcpy(ses_ptr->cdata.state, hmac, STATE_SIZE);
 		//dma_sync_single_for_cpu(dev, dma_buf,
 		//			PAGE_SIZE, DMA_FROM_DEVICE);
@@ -1804,7 +1829,7 @@ int __hmac_run(struct crypto_session *ses_ptr,
 		goto error;
 	}
 error:
-	if (dma_buf)
+	if (!dma_mapping_error(dev, dma_buf))
 		dma_unmap_single(dev, dma_buf, PAGE_SIZE, DMA_TO_DEVICE);
 	if (descriptor)
 		dma_free_coherent(dev, 3 * dma_dsc_sz,
@@ -2286,6 +2311,7 @@ static long aml_crypto_dev_ioctl(struct file *filp,
 		}
 		return ret;
 	case CLOSE_SESSION:
+		/* coverity[unreachable : SUPPRESS] */
 		ret = get_user(ses, (u32 __user *)arg);
 		if (unlikely(ret))
 			return ret;

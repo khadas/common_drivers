@@ -120,24 +120,23 @@ int aml_sha3_init(struct ahash_request *req)
 	struct crypto_ahash *tfm = crypto_ahash_reqtfm(req);
 	struct aml_sha3_ctx *tctx = crypto_ahash_ctx(tfm);
 	struct aml_sha3_reqctx *ctx = ahash_request_ctx(req);
-	struct aml_sha3_dev *dd = NULL;
-	struct aml_sha3_dev *tmp;
+	struct aml_sha3_dev *tmp = NULL;
 
 	spin_lock_bh(&aml_sha3.lock);
 	if (!tctx->dd) {
-		list_for_each_entry(tmp, &aml_sha3.dev_list, list) {
-			dd = tmp;
-			break;
+		if (aml_sha3.dev_list.next && !list_empty(&aml_sha3.dev_list)) {
+			/* coverity[unreachable : SUPPRESS] */
+			list_for_each_entry(tmp, &aml_sha3.dev_list, list) {
+				tctx->dd = tmp;
+				break;
+			}
 		}
-		tctx->dd = dd;
-	} else {
-		dd = tctx->dd;
 	}
-
 	spin_unlock_bh(&aml_sha3.lock);
+	if (!tctx->dd)
+		return -ENODEV;
 
-	ctx->dd = dd;
-
+	ctx->dd = tctx->dd;
 	ctx->flags = 0;
 	ctx->state = NULL;
 	ctx->hash_ctx_addr = 0;
@@ -166,7 +165,7 @@ int aml_sha3_init(struct ahash_request *req)
 		return -EINVAL;
 	}
 
-	ctx->state = dma_alloc_coherent(dd->dev, SHA3_CONTEXT_LEN,
+	ctx->state = dma_alloc_coherent(ctx->dd->dev, SHA3_CONTEXT_LEN,
 					&ctx->hash_ctx_addr, GFP_ATOMIC | GFP_DMA);
 	if (!ctx->state)
 		return -ENOMEM;
@@ -592,6 +591,8 @@ static int aml_sha3_enqueue(struct ahash_request *req, unsigned int op)
 	ctx = ahash_request_ctx(req);
 	tctx = crypto_tfm_ctx(req->base.tfm);
 	dd = tctx->dd;
+	if (!dd)
+		return -ENODEV;
 
 	ctx->op = op;
 
@@ -610,9 +611,11 @@ static int aml_sha3_enqueue(struct ahash_request *req, unsigned int op)
 int aml_sha3_process(struct ahash_request *req)
 {
 	struct aml_sha3_ctx *tctx = crypto_tfm_ctx(req->base.tfm);
-	struct aml_sha3_dev *dd = tctx->dd;
 
-	return aml_sha3_handle_queue(dd, req);
+	if (tctx && tctx->dd)
+		return aml_sha3_handle_queue(tctx->dd, req);
+
+	return -EINVAL;
 }
 
 static int _aml_sha3_update(struct ahash_request *req)
@@ -746,24 +749,24 @@ int aml_shake_init(struct ahash_request *req)
 	struct crypto_ahash *tfm = crypto_ahash_reqtfm(req);
 	struct aml_sha3_ctx *tctx = crypto_ahash_ctx(tfm);
 	struct aml_sha3_reqctx *ctx = ahash_request_ctx(req);
-	struct aml_sha3_dev *dd = NULL;
-	struct aml_sha3_dev *tmp;
+	struct aml_sha3_dev *tmp = NULL;
 
 	spin_lock_bh(&aml_sha3.lock);
 	if (!tctx->dd) {
-		list_for_each_entry(tmp, &aml_sha3.dev_list, list) {
-			dd = tmp;
-			break;
+		if (aml_sha3.dev_list.next && !list_empty(&aml_sha3.dev_list)) {
+			/* coverity[unreachable : SUPPRESS] */
+			list_for_each_entry(tmp, &aml_sha3.dev_list, list) {
+				tctx->dd = tmp;
+				break;
+			}
 		}
-		tctx->dd = dd;
-	} else {
-		dd = tctx->dd;
 	}
-
 	spin_unlock_bh(&aml_sha3.lock);
 
-	ctx->dd = dd;
+	if (!tctx->dd)
+		return -ENODEV;
 
+	ctx->dd = tctx->dd;
 	ctx->flags = 0;
 	ctx->state = NULL;
 	ctx->hash_ctx_addr = 0;
@@ -784,7 +787,7 @@ int aml_shake_init(struct ahash_request *req)
 		return -EINVAL;
 	}
 
-	ctx->state = dma_alloc_coherent(dd->dev, SHA3_CONTEXT_LEN,
+	ctx->state = dma_alloc_coherent(ctx->dd->dev, SHA3_CONTEXT_LEN,
 					&ctx->hash_ctx_addr, GFP_ATOMIC | GFP_DMA);
 	if (!ctx->state)
 		return -ENOMEM;
@@ -1147,7 +1150,12 @@ static int aml_sha3_probe(struct platform_device *pdev)
 {
 	struct aml_sha3_dev *sha_dd;
 	struct device *dev = &pdev->dev;
-	int err = -EPERM;
+	int err;
+
+	if (!dev->parent) {
+		err = -ENODEV;
+		goto sha_dd_err;
+	}
 
 	sha_dd = devm_kzalloc(dev, sizeof(struct aml_sha3_dev), GFP_KERNEL);
 	if (!sha_dd) {

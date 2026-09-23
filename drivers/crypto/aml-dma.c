@@ -265,9 +265,10 @@ static int aml_crypto_dma_probe(struct platform_device *pdev)
 
 	dma_dd->dma_busy = 0;
 	platform_set_drvdata(pdev, dma_dd);
+	/* coverity[useless_call : SUPPRESS] */
 	spin_lock_init(&dma_dd->dma_lock);
 	crypto_init_queue(&dma_dd->queue, AML_DMA_QUEUE_LENGTH);
-
+	/* coverity[useless_call : SUPPRESS] */
 	spin_lock_init(&dma_dd->queue_lock);
 	dma_dd->kthread = kthread_run(aml_dma_queue_manage,
 				      dma_dd, "aml_crypto");

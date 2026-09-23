@@ -149,6 +149,11 @@ static int set_tdes_kl_key_iv(struct aml_tdes_dev *dd,
 		return -EINVAL;
 	}
 
+	if (!dd->descriptor) {
+		kfree(key_iv);
+		return -EINVAL;
+	}
+
 	if (iv)
 		memcpy(piv, iv, 8);
 
@@ -211,7 +216,6 @@ static int set_tdes_key_iv(struct aml_tdes_dev *dd,
 	struct device *dev = dd->dev;
 	u32 *key_iv = kzalloc(DMA_KEY_IV_BUF_SIZE, GFP_ATOMIC);
 	u32 *piv = key_iv + 8;
-	u32 len = keylen;
 	dma_addr_t dma_addr_key;
 	u32 status = 0;
 	int err = 0;
@@ -221,13 +225,16 @@ static int set_tdes_key_iv(struct aml_tdes_dev *dd,
 		return -EINVAL;
 	}
 
+	if (!dd->descriptor) {
+		kfree(key_iv);
+		return -EINVAL;
+	}
+
 	if (key)
 		memcpy(key_iv, key, keylen);
 
 	if (iv)
 		memcpy(piv, iv, 8);
-
-	len = DMA_KEY_IV_BUF_SIZE; /* full key storage */
 
 	dma_addr_key = dma_map_single(dd->parent, key_iv,
 				      DMA_KEY_IV_BUF_SIZE,
@@ -241,7 +248,7 @@ static int set_tdes_key_iv(struct aml_tdes_dev *dd,
 
 	dsc.src_addr = (u64)dma_addr_key;
 	dsc.tgt_addr = 0;
-	dsc.length = len;
+	dsc.length = DMA_KEY_IV_BUF_SIZE; /* full key storage */
 	dsc.dsc_cfg.d32 = 0;
 	dsc.dsc_cfg.b.mode = MODE_KEY;
 	dsc.dsc_cfg.b.owner = 1;
@@ -396,23 +403,21 @@ static size_t aml_tdes_sg_dma(struct aml_tdes_dev *dd, void *descriptor,
 
 static struct aml_tdes_dev *aml_tdes_find_dev(struct aml_tdes_ctx *ctx)
 {
-	struct aml_tdes_dev *tdes_dd = NULL;
-	struct aml_tdes_dev *tmp;
+	struct aml_tdes_dev *tmp = NULL;
 
 	spin_lock_bh(&aml_tdes.lock);
 	if (!ctx->dd) {
-		list_for_each_entry(tmp, &aml_tdes.dev_list, list) {
-			tdes_dd = tmp;
-			break;
+		if (aml_tdes.dev_list.next && !list_empty(&aml_tdes.dev_list)) {
+			/* coverity[unreachable : SUPPRESS] */
+			list_for_each_entry(tmp, &aml_tdes.dev_list, list) {
+				ctx->dd = tmp;
+				break;
+			}
 		}
-		ctx->dd = tdes_dd;
-	} else {
-		tdes_dd = ctx->dd;
 	}
-
 	spin_unlock_bh(&aml_tdes.lock);
 
-	return tdes_dd;
+	return ctx->dd;
 }
 
 static int aml_tdes_hw_init(struct aml_tdes_dev *dd)
@@ -606,9 +611,11 @@ static int aml_tdes_handle_queue(struct aml_tdes_dev *dd,
 int aml_tdes_process(struct skcipher_request *req)
 {
 	struct aml_tdes_ctx *tctx = crypto_tfm_ctx(req->base.tfm);
-	struct aml_tdes_dev *dd = tctx->dd;
 
-	return aml_tdes_handle_queue(dd, req);
+	if (tctx && tctx->dd)
+		return aml_tdes_handle_queue(tctx->dd, req);
+
+	return -EINVAL;
 }
 
 static int aml_tdes_crypt_dma_stop(struct aml_tdes_dev *dd)
@@ -1123,10 +1130,15 @@ static int aml_tdes_lite_setkey(struct crypto_skcipher *tfm, const u8 *key,
 		ctx->same_key = !((tmp[0] ^ tmp[1]) | (tmp[0] ^ tmp[2]));
 
 	if (ctx->same_key) {
-		crypto_skcipher_clear_flags(ctx->fallback, CRYPTO_TFM_REQ_MASK);
-		crypto_skcipher_set_flags(ctx->fallback, tfm->base.crt_flags &
-					  CRYPTO_TFM_REQ_MASK);
-		ret = crypto_skcipher_setkey(ctx->fallback, key, keylen);
+		if (ctx->fallback) {
+			crypto_skcipher_clear_flags(ctx->fallback, CRYPTO_TFM_REQ_MASK);
+			crypto_skcipher_set_flags(ctx->fallback, tfm->base.crt_flags &
+						  CRYPTO_TFM_REQ_MASK);
+			ret = crypto_skcipher_setkey(ctx->fallback, key, keylen);
+		} else {
+			pr_err("aml-tdes-lite: no fallback found\n");
+			return -EINVAL;
+		}
 	}
 
 	return ret;
@@ -1266,8 +1278,13 @@ static int aml_tdes_probe(struct platform_device *pdev)
 {
 	struct aml_tdes_dev *tdes_dd;
 	struct device *dev = &pdev->dev;
-	int err = -EPERM;
+	int err;
 	struct aml_tdes_info *tdes_info = NULL, *match;
+
+	if (!dev->parent) {
+		err = -ENODEV;
+		goto tdes_dd_err;
+	}
 
 	tdes_dd = devm_kzalloc(dev, sizeof(struct aml_tdes_dev), GFP_KERNEL);
 	if (!tdes_dd) {

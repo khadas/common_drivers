@@ -40,7 +40,7 @@
 #define BACKEND_DECOUNTER_MEM		16
 
 static u32 di_process_instance_num = DI_INSTANCE_COUNT;
-static u32 print_flag;
+static u32 print_flag[DI_INSTANCE_COUNT];
 static u32 total_get_count;
 static u32 total_put_count;
 static u32 total_src_get_count;
@@ -65,7 +65,10 @@ static DEFINE_MUTEX(di_process_mutex);
 
 static int dp_print(int index, int debug_flag, const char *fmt, ...)
 {
-	if ((print_flag & debug_flag) ||
+	if (index >= DI_INSTANCE_COUNT || index < 0)
+		return -1;
+
+	if ((print_flag[index] & debug_flag) ||
 	    debug_flag == PRINT_ERROR) {
 		unsigned char buf[256];
 		int len = 0;
@@ -2178,28 +2181,75 @@ static const struct file_operations di_process_fops = {
 	.poll = NULL,
 };
 
+static int di_parse_param(char *buf_orig, char **parm)
+{
+	char *ps, *token;
+	unsigned int n = 0;
+	char delim1[3] = " ";
+	char delim2[2] = "\n";
+
+	ps = buf_orig;
+	strcat(delim1, delim2);
+	while (1) {
+		token = strsep(&ps, delim1);
+		if (!token)
+			break;
+		if (*token == '\0')
+			continue;
+		parm[n++] = token;
+	}
+
+	return n;
+}
+
 static ssize_t print_flag_show(const struct class *cla,
 			       const struct class_attribute *attr,
 			       char *buf)
 {
 	return snprintf(buf, 80,
-			"current print_flag is %d\n",
-			print_flag);
+			"current print_flag is 0x%x 0x%x.\n",
+			print_flag[0],
+			print_flag[1]);
 }
 
 static ssize_t print_flag_store(const struct class *cla,
 				const struct class_attribute *attr,
 				const char *buf, size_t count)
 {
-	long tmp;
-	int ret;
+	long index, val;
+	char *buf_orig, *parm[8] = {NULL};
+	int num = 0;
 
-	ret = kstrtol(buf, 0, &tmp);
-	if (ret != 0) {
-		pr_info("ERROR converting %s to long int!\n", buf);
-		return ret;
+	if (!buf)
+		return count;
+
+	buf_orig = kstrdup(buf, GFP_KERNEL);
+	num = di_parse_param(buf_orig, (char **)&parm);
+	if (num == 1) {
+		if (kstrtol(parm[0], 16, &val) < 0) {
+			kfree(buf_orig);
+			return -EINVAL;
+		}
+		print_flag[0] = val;
+		print_flag[1] = val;
+	} else if (num == 2) {
+		if (kstrtol(parm[0], 10, &index) < 0 || kstrtol(parm[1], 16, &val) < 0) {
+			kfree(buf_orig);
+			return -EINVAL;
+		}
+
+		if (index >= DI_INSTANCE_COUNT || index < 0) {
+			kfree(buf_orig);
+			return -EINVAL;
+		}
+
+		print_flag[index] = val;
+	} else {
+		pr_info("ERROR invalid param!\n");
 	}
-	print_flag = tmp;
+
+	kfree(buf_orig);
+
 	return count;
 }
 

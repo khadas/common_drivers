@@ -362,6 +362,8 @@ void iec_get_channel_status_info(struct iec958_chsts *chsts,
 	unsigned int region_type_bit)
 {
 	int rate_bit = snd_pcm_rate_to_rate_bit(rate);
+	/*  default consumer category */
+	unsigned char category = IEC958_AES1_CON_IEC908_CD;
 
 	if (rate_bit == SNDRV_PCM_RATE_KNOT) {
 		pr_err("Unsupport sample rate\n");
@@ -495,18 +497,21 @@ void iec_get_channel_status_info(struct iec958_chsts *chsts,
 	/* IEC958_AES2_CON_CHANNEL */
 	chsts->chstat1_l |= 1 << 4;
 	chsts->chstat1_r |= 2 << 4;
-	chsts->chstat0_l &= ~(IEC958_AES1_CON_CATEGORY << 8);//clear category codes
-	chsts->chstat0_l |= (region_type_bit << 8);
-	chsts->chstat0_r = chsts->chstat0_l;
 
-	if (l_bit) {
+	if (region_type_bit != IEC958_AES1_CON_GENERAL)
+		category = region_type_bit;
+	/* clear category codes */
+	chsts->chstat0_l &= ~(IEC958_AES1_CON_CATEGORY << 8);
+	chsts->chstat0_l |= (category << 8);
+
+	if (l_bit)
 		chsts->chstat0_l |= 1 << 15;
-		chsts->chstat0_r |= 1 << 15;
-	}
-	if (cp_bit) {
+
+	if (cp_bit)
 		chsts->chstat0_l |= 1 << 2;
-		chsts->chstat0_r |= 1 << 2;
-	}
+
+	/* copy status0 L to R */
+	chsts->chstat0_r = chsts->chstat0_l;
 	pr_debug("rate: %d, codec_type:0x%x, channel status L:0x%x, R:0x%x\n",
 		 rate,
 		 codec_type,

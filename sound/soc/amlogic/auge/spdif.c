@@ -967,7 +967,6 @@ static int spdif_set_cs(struct snd_kcontrol *kcontrol,
 	int mask = value & 0xffff;
 	int val = value >> 16;
 	int status0 = spdif_get_channel_status0(p_spdif->id);
-	status0 &= ~(IEC958_AES1_CON_CATEGORY << 8);//clear category codes
 
 	/* L src bit */
 	if (mask & SPDIF_CS_L_SRC) {
@@ -989,6 +988,7 @@ static int spdif_set_cs(struct snd_kcontrol *kcontrol,
 		}
 	}
 	if (mask & SPDIF_CS_REGION_SRC) {
+		status0 &= ~(IEC958_AES1_CON_CATEGORY << 8);//clear category codes
 		switch (val) {
 		case 0:
 			p_spdif->region_type = IEC958_AES1_CON_DAB_USA;
@@ -998,9 +998,6 @@ static int spdif_set_cs(struct snd_kcontrol *kcontrol,
 			break;
 		case 2:
 			p_spdif->region_type = IEC958_AES1_CON_DAB_JAPAN;
-			break;
-		case 3:
-			p_spdif->region_type = IEC958_AES1_CON_SOFTWARE;
 			break;
 		default:
 			p_spdif->region_type = IEC958_AES1_CON_SOFTWARE;

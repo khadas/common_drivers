@@ -307,6 +307,18 @@ static void aml_rtc_init(struct aml_rtc_data *rtc)
 			/* select 32K oscillator */
 			regmap_write_bits(rtc->map, RTC_CTRL, RTC_OSC_SEL, 0);
 		}
+
+		/*
+		 * Enable the RTC here instead of relying on aml_rtc_set_time()
+		 * to do it lazily. When the external PCF85063TP takes over rtc0
+		 * (hctosys/systohc), nobody sets the time of this internal RTC
+		 * anymore, so rtc_enabled stayed 0 and aml_rtc_read_time()/
+		 * aml_rtc_set_alarm() returned -EINVAL, which made
+		 * alarmtimer_suspend() abort suspend with -22 (-EINVAL).
+		 */
+		regmap_write_bits(rtc->map, RTC_CTRL, RTC_ENABLE, RTC_ENABLE);
+		usleep_range(100, 200);
+		rtc->rtc_enabled = regmap_test_bits(rtc->map, RTC_CTRL, RTC_ENABLE);
 	}
 	regmap_write_bits(rtc->map, RTC_INT_MASK,
 			  RTC_ALRM0_IRQ_MSK, RTC_ALRM0_IRQ_MSK);

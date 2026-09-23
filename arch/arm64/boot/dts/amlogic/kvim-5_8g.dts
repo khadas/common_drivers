@@ -47,6 +47,8 @@
 		i3c1 = &i3c1;
 		ethernet0 = &ethmac_a;
 		ethernet1 = &ethmac_b;
+		rtc0 = &pcf85063a_rtc;
+		rtc1 = &rtc;
 	};
 
 	memory@0 {
@@ -1062,8 +1064,8 @@
 		fan,trig_temp_level2 = <100>;
 	};
 
-	pcf85063tp_rtc: pcf85063tp-rtc@51 {
-		compatible = "nxp,pcf85063tp";
+	pcf85063a_rtc: pcf85063a-rtc@51 {
+		compatible = "nxp,pcf85063a";
 		reg = <0x51>;
 	};
 

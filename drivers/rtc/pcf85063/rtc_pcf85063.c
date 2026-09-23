@@ -320,6 +320,100 @@ static const struct rtc_class_ops amlogic_pcf85063_rtc_ops = {
 	.ioctl		= amlogic_pcf85063_ioctl,
 };
 
+/*
+ * Vendor "bootalarm" sysfs attribute, protocol-compatible with the private
+ * hymn8563 attribute consumed by the SchPwrOnOff app
+ * (/sys/class/rtc/rtcN/bootalarm).
+ *
+ * The app writes an absolute time in seconds, prefixed by one character:
+ *   '+'<sec> : arm a power-on alarm at <sec>
+ *   '-'<sec> : disarm the alarm
+ *   '='<sec> : stop/clear the alarm
+ *
+ * The INT pin of the PCF85063A is wired to the power management chip, so a
+ * fired alarm powers the board on without any SoC-side IRQ.
+ */
+static ssize_t amlogic_pcf85063_bootalarm_show(struct device *dev,
+					       struct device_attribute *attr,
+					       char *buf)
+{
+	/*
+	 * The attribute lives on the rtc device, whose parent is the i2c
+	 * client; the driver callbacks expect the client device.
+	 */
+	struct device *rtcdev = dev->parent;
+	struct rtc_wkalrm alm;
+	unsigned long alarm;
+	ssize_t retval;
+
+	retval = amlogic_pcf85063_rtc_read_alarm(rtcdev, &alm);
+	if (retval == 0 && alm.enabled) {
+		rtc_tm_to_time(&alm.time, &alarm);
+		retval = sprintf(buf, "%lu\n", alarm);
+	}
+
+	return retval;
+}
+
+static ssize_t amlogic_pcf85063_bootalarm_store(struct device *dev,
+						struct device_attribute *attr,
+						const char *buf, size_t n)
+{
+	struct device *rtcdev = dev->parent;
+	struct rtc_wkalrm alm;
+	unsigned long alarm;
+	char *buf_ptr = (char *)buf;
+	ssize_t retval;
+
+	memset(&alm, 0, sizeof(alm));
+
+	retval = amlogic_pcf85063_rtc_read_time(rtcdev, &alm.time);
+	if (retval < 0)
+		return retval;
+
+	if (*buf_ptr == '+')
+		alm.enabled = 1;
+	else if (*buf_ptr == '-')
+		alm.enabled = 0;
+	else if (*buf_ptr == '=')
+		amlogic_pcf85063_rtc_alarm_irq_enable(rtcdev, 0);
+
+	buf_ptr++;
+	if (kstrtoul(buf_ptr, 10, &alarm))
+		return -EINVAL;
+
+	rtc_time_to_tm(alarm, &alm.time);
+	retval = amlogic_pcf85063_rtc_set_alarm(rtcdev, &alm);
+
+	return (retval < 0) ? retval : n;
+}
+
+static DEVICE_ATTR(bootalarm, 0664,
+		   amlogic_pcf85063_bootalarm_show,
+		   amlogic_pcf85063_bootalarm_store);
+
+static void amlogic_pcf85063_bootalarm_remove(void *data)
+{
+	struct rtc_device *rtc = data;
+
+	device_remove_file(&rtc->dev, &dev_attr_bootalarm);
+}
+
+static int amlogic_pcf85063_sysfs_add_bootalarm(struct i2c_client *client,
+						struct rtc_device *rtc)
+{
+	int err;
+
+	err = device_create_file(&rtc->dev, &dev_attr_bootalarm);
+	if (err) {
+		dev_err(&client->dev, "failed to create bootalarm attribute\n");
+		return err;
+	}
+
+	return devm_add_action_or_reset(&client->dev,
+					amlogic_pcf85063_bootalarm_remove, rtc);
+}
+
 static int amlogic_pcf85063_nvmem_read(void *priv, unsigned int offset,
 			       void *val, size_t bytes)
 {
@@ -659,8 +753,20 @@ static int amlogic_pcf85063_probe(struct i2c_client *client)
 	/* register clk in common clk framework */
 	amlogic_pcf85063_clkout_register_clk(pcf85063);
 #endif
-	printk("hlm test, %s %d\n", __FUNCTION__, __LINE__);
-	return devm_rtc_register_device(pcf85063->rtc);
+	//printk("hlm test, %s %d\n", __FUNCTION__, __LINE__);
+
+	err = devm_rtc_register_device(pcf85063->rtc);
+	if (err)
+		return err;
+
+	/*
+	 * Expose the vendor bootalarm attribute regardless of whether an IRQ
+	 * is available: it drives the RTC alarm registers directly so the
+	 * PCF85063A can power the board on through the PMIC.
+	 */
+	amlogic_pcf85063_sysfs_add_bootalarm(client, pcf85063->rtc);
+
+	return 0;
 }
 
 static const struct i2c_device_id amlogic_pcf85063_ids[] = {

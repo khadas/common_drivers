@@ -47,6 +47,8 @@
 		i3c1 = &i3c1;
 		ethernet0 = &ethmac_a;
 		ethernet1 = &ethmac_b;
+		rtc0 = &khadas_rtc;
+		rtc1 = &rtc;
 	};
 
 	memory@0 {
@@ -1062,7 +1064,7 @@
 		fan,trig_temp_level2 = <100>;
 	};
 
-	khadas-rtc@51 {
+	khadas_rtc: khadas-rtc@51 {
 		compatible = "haoyu,hym8563";
 		reg = <0x51>;
 	};

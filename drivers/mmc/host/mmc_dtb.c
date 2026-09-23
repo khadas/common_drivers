@@ -59,7 +59,11 @@ struct mmc_dtb {
 };
 
 #define stamp_after(a, b)	((int)(b) - (int)(a)  < 0)
+#ifdef CONFIG_AMLOGIC_MMC_DTB_1M
+#define CONFIG_DTB_SIZE  (1024 * 1024U)
+#else
 #define CONFIG_DTB_SIZE  (256 * 1024U)
+#endif
 #define DTB_CELL_SIZE   (16 * 1024U)
 
 #define DTB_NAME		"dtb"
@@ -74,7 +78,7 @@ struct mmc_dtb {
 #define	MAX_EMMC_BLOCK_SIZE	(128 * 1024)
 
 #define	DTB_BLK_SIZE		(0x200)
-#define	DTB_BLK_CNT		(512)
+#define	DTB_BLK_CNT		(CONFIG_DTB_SIZE / DTB_BLK_SIZE)
 #define	DTB_SIZE		(DTB_BLK_CNT * DTB_BLK_SIZE)
 #define DTB_COPIES		(2)
 #define DTB_AREA_BLK_CNT	(DTB_BLK_CNT * DTB_COPIES)
@@ -214,7 +218,7 @@ static int _dtb_init(struct mmc_card *mmc)
 	while (cpy >= 0) {
 		blk = ((get_reserve_partition_off_from_tbl()
 		       + DTB_RESERVE_OFFSET) >> bit)
-		       + cpy * DTB_BLK_CNT;
+		       + cpy * cnt;
 		if (_amlmmc_read(mmc, blk, (unsigned char *)dtb, cnt)) {
 			pr_err("%s: block # %#x ERROR!\n", __func__, blk);
 		} else {
@@ -270,14 +274,14 @@ static int amlmmc_dtb_write(struct mmc_card *mmc, unsigned char *buf, int len)
 	dtb->version = 1; /* base version */
 	dtb->magic = 0x00447e41; /*A~D\0*/
 	dtb->checksum = _calc_dtb_checksum(dtb);
-	pr_info("stamp %d, checksum 0x%x, version %d, magic %s\n",
+	pr_debug("stamp %d, checksum 0x%x, version %d, magic %s\n",
 		dtb->timestamp, dtb->checksum,
 		dtb->version, (char *)&dtb->magic);
 	/* write down... */
 	for (cpy = 0; cpy < DTB_COPIES; cpy++) {
 		blk = ((get_reserve_partition_off_from_tbl()
 					+ DTB_RESERVE_OFFSET) >> bit)
-			+ cpy * DTB_BLK_CNT;
+			+ cpy * cnt;
 		ret |= _amlmmc_write(mmc, blk, buf, cnt);
 	}
 
@@ -498,4 +502,3 @@ exit_err1:
 exit:
 	return;
 }
-

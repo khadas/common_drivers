@@ -33,3 +33,16 @@ config AMLOGIC_MIN_RESERVED_PARTITION
 	default n
 	help
 	  Enable minimal reserved partition in the MMC.
+
+config AMLOGIC_MMC_DTB_1M
+	bool "Use 1 MiB reserved DTB copies"
+	depends on MMC
+	depends on AMLOGIC_MIN_RESERVED_PARTITION = n
+	help
+	  Use two 1 MiB DTB copies in the eMMC reserved area, matching
+	  U-Boot's extended DTB storage format. This changes the copy
+	  spacing and the position of the checksum metadata.
+
+	  Enable this only when U-Boot also uses 1 MiB DTB copies. Leave
+	  it disabled for the legacy 256 KiB format. The minimal reserved
+	  partition layout does not have room for two 1 MiB copies.

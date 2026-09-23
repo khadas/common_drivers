@@ -282,10 +282,17 @@ static int get_dc_cap(struct dptx_common *tx_comm)
 		/* 444,8bit */
 		dc_cap_mask |= BIT(COLOR_YCBCR444_8BIT);
 	}
-	/* y422, not check dc */
-	if (prxcap->native_Mode & CAP_BIT4_YCBCR_422_MASK)
-		/* 422,12bit */
-		dc_cap_mask |= BIT(COLOR_YCBCR422_12BIT);
+
+	if (prxcap->native_Mode & CAP_BIT4_YCBCR_422_MASK) {
+		if (prxcap->dc_36bit)
+			/* 422,12bit */
+			dc_cap_mask |= BIT(COLOR_YCBCR422_12BIT);
+		if (prxcap->dc_30bit)
+			/* 422,10bit */
+			dc_cap_mask |= BIT(COLOR_YCBCR422_10BIT);
+		/* 422,8bit */
+		dc_cap_mask |= BIT(COLOR_YCBCR422_8BIT);
+	}
 
 	if (prxcap->dc_36bit || dv->sup_10b_12b_444 == 0x2)
 		/* rgb,12bit */
@@ -301,26 +308,43 @@ static int get_dc_cap(struct dptx_common *tx_comm)
 	/* step2: check color space/depth + timing is within pure displayID cap */
 	disp_cap = &prxcap->disp_id_cap;
 	if (disp_cap->version) {
+		/* rgb,6bit */
 		if (disp_cap->display_interface.color_depth.rgb_color_depth.bpc6)
 			dc_cap_mask |= BIT(COLOR_RGB_6BIT);
+		/* rgb,8bit */
 		if (disp_cap->display_interface.color_depth.rgb_color_depth.bpc8)
 			dc_cap_mask |= BIT(COLOR_RGB_8BIT);
+		/* rgb,10bit */
 		if (disp_cap->display_interface.color_depth.rgb_color_depth.bpc10)
 			dc_cap_mask |= BIT(COLOR_RGB_10BIT);
+		/* rgb,12bit */
 		if (disp_cap->display_interface.color_depth.rgb_color_depth.bpc12)
 			dc_cap_mask |= BIT(COLOR_RGB_12BIT);
+		/* 444,8bit */
 		if (disp_cap->display_interface.color_depth.yuv444_color_depth.bpc8)
 			dc_cap_mask |= BIT(COLOR_YCBCR444_8BIT);
+		/* 444,10bit */
 		if (disp_cap->display_interface.color_depth.yuv444_color_depth.bpc10)
 			dc_cap_mask |= BIT(COLOR_YCBCR444_10BIT);
+		/* 444,12bit */
 		if (disp_cap->display_interface.color_depth.yuv444_color_depth.bpc12)
 			dc_cap_mask |= BIT(COLOR_YCBCR444_12BIT);
+		/* 422,8bit */
+		if (disp_cap->display_interface.color_depth.yuv422_color_depth.bpc8)
+			dc_cap_mask |= BIT(COLOR_YCBCR422_8BIT);
+		/* 422,10bit */
+		if (disp_cap->display_interface.color_depth.yuv422_color_depth.bpc10)
+			dc_cap_mask |= BIT(COLOR_YCBCR422_10BIT);
+		/* 422,12bit */
 		if (disp_cap->display_interface.color_depth.yuv422_color_depth.bpc12)
 			dc_cap_mask |= BIT(COLOR_YCBCR422_12BIT);
+		/* 420,8bit */
 		if (disp_cap->display_interface.color_depth.yuv420_color_depth.bpc8)
 			dc_cap_mask |= BIT(COLOR_YCBCR420_8BIT);
+		/* 420,10bit */
 		if (disp_cap->display_interface.color_depth.yuv420_color_depth.bpc10)
 			dc_cap_mask |= BIT(COLOR_YCBCR420_10BIT);
+		/* 420,12bit */
 		if (disp_cap->display_interface.color_depth.yuv420_color_depth.bpc12)
 			dc_cap_mask |= BIT(COLOR_YCBCR420_12BIT);
 	}

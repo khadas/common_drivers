@@ -22,6 +22,17 @@ config AMLOGIC_HEAP_CODEC_MM
 	default n
 	help
 		Select to enable "Amlogic codec_mm dmaheap support.
+
+config AMLOGIC_CLEAR_ES_HEAP
+	tristate "Amlogic clear es dmaheap support"
+	depends on DMABUF_HEAPS
+	depends on AMLOGIC_MEDIA_CODEC_MM
+	default n
+	help
+		Select to enable "Amlogic clear es dmaheap support.
+		Allocates clear ES buffers from the vdec es cma pool
+		via codec_mm. Registers heap-uncached-codec-es and
+		heap-cached-codec-es.
 endmenu
 
 config AMLOGIC_HEAP_SECURE

@@ -4828,11 +4828,10 @@ int __nocfi get_mte_sync_tags_hook_kprobe(void *data)
 	struct cma *cma = NULL;
 	struct page *page = NULL;
 	int ret = 0;
-#if defined(CONFIG_ARM64)
+
 	ret = tvp_symbol_fix();
 	if (ret)
 		goto out;
-#endif
 
 	cma = dev_get_cma_area(get_mem_mgt()->dev);
 	if (!cma) {

@@ -17,6 +17,9 @@
 #define CODECMM_SECURE_HEAP_NAME		"heap-secure-codecmm"
 #define CODECMM_CACHED_HEAP_NAME		"heap-cached-codecmm"
 
+#define CLEAR_ES_HEAP_NAME			"heap-uncached-codec-es"
+#define CLEAR_ES_CACHED_HEAP_NAME		"heap-cached-codec-es"
+
 #define SYSTEM_SECURE_UNCACHE_HEAP_NAME		"system-secure-uncached"
 
 /* open dmaheap /sys/class node */

@@ -70,17 +70,14 @@ static u32 secure_scaling_factor_denominator = DEFAULT_SECURE_SCALING_FACTOR_DEN
 #define ALLOC_ALIGN_SIZE (4096)
 #define SECMEM_ERROR_OUT_OF_MEMORY (0x1006)
 
-#if IS_ENABLED(CONFIG_AMLOGIC_OPTEE)
-#define DMABUF_MANAGE_BLOCK_MIN_SIZE_KB          (256 * 1024)
-/*
- * Sanitize user-controlled metadata size / item count (Coverity
- * TAINTED_SCALAR): whole metadata blob and item count must be bounded.
- */
 #define DMA_BUF_METADATA_MAX_SIZE               (SZ_1M)
 #define DMA_BUF_METADATA_MAX_ITEMS \
 	((DMA_BUF_METADATA_MAX_SIZE - \
 	sizeof(struct dmabuf_videodec_metadata)) / \
 	sizeof(struct dmabuf_videodec_item_metadata))
+
+#if IS_ENABLED(CONFIG_AMLOGIC_OPTEE)
+#define DMABUF_MANAGE_BLOCK_MIN_SIZE_KB          (256 * 1024)
 #define DEFAULT_SECURE_BUFFER_NUM_OF_CHANNEL      8
 
 #define TA_SECMEM_CMD_GET_NO_HEAD_SUPPORT         2

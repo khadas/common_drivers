@@ -130,6 +130,7 @@ static int __init media_main_init(void)
 	call_sub_init(frc_init);
 	call_sub_init(amlogic_system_secure_dma_buf_init);
 	call_sub_init(amlogic_codec_mm_dma_buf_init);
+	call_sub_init(amlogic_clear_es_dma_buf_init);
 	call_sub_init(amprime_sl_init);
 	call_sub_init(di_process_module_init);
 	call_sub_init(dpss_process_module_init);

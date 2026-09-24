@@ -13,6 +13,7 @@
 #include <linux/notifier.h>
 
 #define DMA_BUF_CODEC_MM "CODEC_MM_DMA_BUF"
+#define DMA_BUF_CODEC_MM_ES "CLEAR_ES_BUF"
 
 /*
  *memflags

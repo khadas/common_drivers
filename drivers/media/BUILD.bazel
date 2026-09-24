@@ -147,6 +147,9 @@ ddk_module(
         "CONFIG_AMLOGIC_HEAP_CODEC_MM": {
             True: ["common/dma-buf-heaps/amlogic_heap_codec_mm.c"],
         },
+        "CONFIG_AMLOGIC_CLEAR_ES_HEAP": {
+            True: ["common/dma-buf-heaps/amlogic_clear_es_dmabuf.c"],
+        },
         "CONFIG_AMLOGIC_HEAP_SECURE": {
             True: ["common/dma-buf-heaps/amlogic_heap_secure.c"],
         },

@@ -7856,22 +7856,22 @@ static int prepare_vsif_pkt(struct dv_vsif_para *vsif,
 			vsif->vers.ver2_l11.low_latency = m_setting->dovi_ll_enable;
 #if NEW_DOLBY_SIGNAL_TYPE
 			if (src_format == FORMAT_DOVI || src_format == FORMAT_DOVI_LL)
-				vsif->vers.ver2_l11.dobly_vision_signal = 1;/*0b0001*/
+				vsif->vers.ver2_l11.dolby_vision_signal = 1;/*0b0001*/
 			else if (src_format == FORMAT_HDR10)
-				vsif->vers.ver2_l11.dobly_vision_signal = 3;/*0b0011*/
+				vsif->vers.ver2_l11.dolby_vision_signal = 3;/*0b0011*/
 			else if (src_format == FORMAT_HLG)
-				vsif->vers.ver2_l11.dobly_vision_signal = 7;/*0b0111*/
+				vsif->vers.ver2_l11.dolby_vision_signal = 7;/*0b0111*/
 			else/* if (src_format == FORMAT_SDR || src_format == FORMAT_SDR_2020)*/
-				vsif->vers.ver2_l11.dobly_vision_signal = 5;/*0b0101*/
+				vsif->vers.ver2_l11.dolby_vision_signal = 5;/*0b0101*/
 #else
-			vsif->vers.ver2_l11.dobly_vision_signal = 1;
+			vsif->vers.ver2_l11.dolby_vision_signal = 1;
 #endif
 			vsif->vers.ver2_l11.src_dm_version = m_setting->output_vsif.src_dm_version;
 
 			if ((debug_dolby & 1))
-				pr_dv_dbg("L11 src %d, dobly_vision_signal %d %d, src_dm_ver %d\n",
-					     src_format, vsif->vers.ver2_l11.dobly_vision_signal,
-					     m_setting->output_vsif.dobly_vision_signal,
+				pr_dv_dbg("L11 src %d, dolby_vision_signal %d %d, src_dm_ver %d\n",
+					     src_format, vsif->vers.ver2_l11.dolby_vision_signal,
+					     m_setting->output_vsif.dolby_vision_signal,
 					     vsif->vers.ver2_l11.src_dm_version);
 			if (vinfo->dv_info.ieeeoui == 0x00d046 &&
 				vinfo->dv_info.sup_backlight_control &&
@@ -7930,22 +7930,22 @@ static int prepare_vsif_pkt(struct dv_vsif_para *vsif,
 			vsif->vers.ver2.low_latency = m_setting->dovi_ll_enable;
 #if NEW_DOLBY_SIGNAL_TYPE
 			if (src_format == FORMAT_DOVI || src_format == FORMAT_DOVI_LL)
-				vsif->vers.ver2.dobly_vision_signal = 1;/*0b0001*/
+				vsif->vers.ver2.dolby_vision_signal = 1;/*0b0001*/
 			else if (src_format == FORMAT_HDR10)
-				vsif->vers.ver2.dobly_vision_signal = 3;/*0b0011*/
+				vsif->vers.ver2.dolby_vision_signal = 3;/*0b0011*/
 			else if (src_format == FORMAT_HLG)
-				vsif->vers.ver2.dobly_vision_signal = 7;/*0b0111*/
+				vsif->vers.ver2.dolby_vision_signal = 7;/*0b0111*/
 			else/* if (src_format == FORMAT_SDR || src_format == FORMAT_SDR_2020)*/
-				vsif->vers.ver2.dobly_vision_signal = 5;/*0b0101*/
+				vsif->vers.ver2.dolby_vision_signal = 5;/*0b0101*/
 #else
-			vsif->vers.ver2.dobly_vision_signal = 1;
+			vsif->vers.ver2.dolby_vision_signal = 1;
 #endif
 			vsif->vers.ver2.src_dm_version = m_setting->output_vsif.src_dm_version;
 
 			if ((debug_dolby & 1))
 				pr_dv_dbg("src %d, signal %d %d, src_dm_ver %d\n",
-					     src_format, vsif->vers.ver2.dobly_vision_signal,
-					     m_setting->output_vsif.dobly_vision_signal,
+					     src_format, vsif->vers.ver2.dolby_vision_signal,
+					     m_setting->output_vsif.dolby_vision_signal,
 					     vsif->vers.ver2.src_dm_version);
 			if (vinfo->dv_info.ieeeoui == 0x00d046 &&
 				vinfo->dv_info.sup_backlight_control &&
@@ -7985,19 +7985,19 @@ static int prepare_vsif_pkt(struct dv_vsif_para *vsif,
 			setting->dovi_ll_enable;
 #if NEW_DOLBY_SIGNAL_TYPE
 		if (src_format == FORMAT_DOVI || src_format == FORMAT_DOVI_LL)
-			vsif->vers.ver2.dobly_vision_signal = 1;/*0b0001*/
+			vsif->vers.ver2.dolby_vision_signal = 1;/*0b0001*/
 		else if (src_format == FORMAT_HDR10)
-			vsif->vers.ver2.dobly_vision_signal = 3;/*0b0011*/
+			vsif->vers.ver2.dolby_vision_signal = 3;/*0b0011*/
 		else if (src_format == FORMAT_HLG)
-			vsif->vers.ver2.dobly_vision_signal = 7;/*0b0111*/
+			vsif->vers.ver2.dolby_vision_signal = 7;/*0b0111*/
 		else/* if (src_format == FORMAT_SDR || src_format == FORMAT_SDR_2020)*/
-			vsif->vers.ver2.dobly_vision_signal = 5;/*0b0101*/
+			vsif->vers.ver2.dolby_vision_signal = 5;/*0b0101*/
 #else
-		vsif->vers.ver2.dobly_vision_signal = 1;
+		vsif->vers.ver2.dolby_vision_signal = 1;
 #endif
 		if ((debug_dolby & 2))
-			pr_dv_dbg("src %d, dobly_vision_signal %d\n",
-				     src_format, vsif->vers.ver2.dobly_vision_signal);
+			pr_dv_dbg("src %d, dolby_vision_signal %d\n",
+				     src_format, vsif->vers.ver2.dolby_vision_signal);
 
 		if (vinfo->dv_info.ieeeoui == 0x00d046 &&
 			vinfo->dv_info.sup_backlight_control &&
@@ -8604,7 +8604,7 @@ static void send_hdmi_pkt_ahead
 
 		memset(&vsif, 0, sizeof(vsif));
 		vsif.vers.ver2.low_latency = dovi_ll_enable;
-		vsif.vers.ver2.dobly_vision_signal = 1;
+		vsif.vers.ver2.dolby_vision_signal = 1;
 		vsif.vers.ver2.backlt_ctrl_MD_present = 0;
 		vsif.vers.ver2.eff_tmax_PQ_hi = 0;
 		vsif.vers.ver2.eff_tmax_PQ_low = 0;

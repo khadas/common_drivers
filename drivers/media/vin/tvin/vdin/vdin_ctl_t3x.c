@@ -2359,7 +2359,7 @@ void vdin_enable_module_t3x(struct vdin_dev_s *devp, bool enable)
 		/* else */
 		/* aml_write_cbus(HHI_VDIN_MEAS_CLK_CNTL, 0x00000000); */
 		vdin_hw_disable_t3x(devp);
-		//todo vdin_dobly_mdata_write_en(offset, false);
+		//todo vdin_dolby_mdata_write_en(offset, false);
 	}
 }
 

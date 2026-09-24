@@ -810,7 +810,7 @@ void hdmitx_set_vsif_pkt(void *tx_instance, enum eotf_type type,
 		buffer2[6] = 0x00;
 		if (data->ver2_l11_flag == 1) {
 			buffer2[7] = data->vers.ver2_l11.low_latency |
-				     data->vers.ver2_l11.dobly_vision_signal << 1 |
+				     data->vers.ver2_l11.dolby_vision_signal << 1 |
 				     data->vers.ver2_l11.src_dm_version << 5;
 			/* L11_MD_Present */
 			buffer2[8] = data->vers.ver2_l11.eff_tmax_PQ_hi
@@ -829,7 +829,7 @@ void hdmitx_set_vsif_pkt(void *tx_instance, enum eotf_type type,
 			buffer2[16] = data->vers.ver2_l11.l11_byte3;
 		} else {
 			buffer2[7] = (data->vers.ver2.low_latency) |
-				(data->vers.ver2.dobly_vision_signal << 1) |
+				(data->vers.ver2.dolby_vision_signal << 1) |
 				(data->vers.ver2.src_dm_version << 5);
 			buffer2[8] = (data->vers.ver2.eff_tmax_PQ_hi)
 				| (data->vers.ver2.auxiliary_MD_present << 6)

@@ -160,12 +160,20 @@ static int vrr_config_load(struct aml_vrr_drv_s *vdrv, struct platform_device *p
 	VRRPR("[%d]: %s: line_delay: %d\n",
 	      vdrv->index, __func__, vdrv->line_dly);
 
+	/*
+	 * spin_lock_init() expands to __spin_lock_init() which internally calls
+	 * spinlock_check() only as a debug assertion; its return value is
+	 * intentionally ignored. The lock is still properly initialized here,
+	 * so this is a false positive.
+	 */
+	/* coverity[useless_call:SUPPRESS] */
 	spin_lock_init(&vdrv->vrr_isr_lock);
 	res = platform_get_irq_byname(pdev, "vsync");
 	if (res) {
 		vdrv->state |= VRR_STATE_VS_IRQ;
 		//vdrv->vsync_irq = res->start;
-		sprintf(vdrv->vs_isr_name, "vrr%d_vsync", vdrv->index);
+		/* vs_isr_name is 16 bytes; use snprintf to avoid overflow for large index */
+		snprintf(vdrv->vs_isr_name, sizeof(vdrv->vs_isr_name), "vrr%d_vsync", vdrv->index);
 		if (request_irq(res, vrr_vsync_isr_handler, IRQF_SHARED,
 				vdrv->vs_isr_name, (void *)vdrv)) {
 			VRRERR("[%d]: %s: can't request %s\n",
@@ -286,7 +294,8 @@ static void vrr_lcd_enable(struct aml_vrr_drv_s *vdrv, unsigned int mode)
 		vdrv->state &= ~VRR_STATE_LFC;
 	}
 	if (vdrv->state & VRR_STATE_TRACE) {
-		sprintf(str, "vrr enable, v_max:%d, v_min:%d, lfc:%d, line_dly:%d\n",
+		/* str is 64 bytes, limit output to avoid buffer overrun */
+		snprintf(str, sizeof(str), "vrr enable, v_max:%d, v_min:%d, lfc:%d, line_dly:%d\n",
 			v_max, v_min, vdrv->lfc_en, vdrv->line_dly);
 		vrr_drv_trace(vdrv, str);
 	}
@@ -412,8 +421,9 @@ static void vrr_hdmi_enable(struct aml_vrr_drv_s *vdrv, unsigned int mode)
 		vdrv->state &= ~VRR_STATE_LFC;
 	}
 	if (vdrv->state & VRR_STATE_TRACE) {
-		sprintf(str, "vrr enable, v_max:%d, v_min:%d, lfc:%d, line_dly:%d\n",
-			v_max, v_min, vdrv->lfc_en, vdrv->line_dly);
+		/* str is 64 bytes, use snprintf to avoid buffer overrun */
+		snprintf(str, sizeof(str), "vrr enable, v_max:%d, v_min:%d, lfc:%d, line_dly:%d\n",
+			 v_max, v_min, vdrv->lfc_en, vdrv->line_dly);
 		vrr_drv_trace(vdrv, str);
 	}
 

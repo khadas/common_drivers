@@ -258,6 +258,9 @@ int vlock_init_reg_map(struct device *dev, struct stvlock_sig_sts *pvlock)
 	int i = 0;
 	struct vlk_reg_map_tab *regmap;
 
+	if (!pvlock || !pvlock->dtdata)
+		return -EINVAL;
+
 	if (pvlock->dtdata->vlk_chip >= vlock_chip_t7)
 		regmap = (struct vlk_reg_map_tab *)&regmap_tab_t7;
 	else
@@ -339,6 +342,9 @@ u32 vlock_get_panel_pll_m(struct stvlock_sig_sts *pvlock)
 	if (!pvlock)
 		return 0;
 
+	if (!pvlock->dtdata)
+		return 0;
+
 	if (pvlock->dtdata->vlk_pll_sel == vlock_pll_sel_hdmi) {
 		amvecm_hiu_reg_read(HHI_HDMI_PLL_CNTL, &val);
 	} else {
@@ -368,6 +374,9 @@ u32 vlock_get_panel_pll_frac(struct stvlock_sig_sts *pvlock)
 	u32 val;
 
 	if (!pvlock)
+		return 0;
+
+	if (!pvlock->dtdata)
 		return 0;
 
 	if (pvlock->dtdata->vlk_pll_sel == vlock_pll_sel_hdmi) {
@@ -403,6 +412,9 @@ void vlock_set_panel_pll_m(struct stvlock_sig_sts *pvlock, u32 val)
 	if (!pvlock)
 		return;
 
+	if (!pvlock->dtdata)
+		return;
+
 	if (pvlock->dtdata->vlk_pll_sel == vlock_pll_sel_hdmi) {
 		amvecm_hiu_reg_write(HHI_HDMI_PLL_CNTL, val);
 	} else {
@@ -434,6 +446,9 @@ void vlock_set_panel_pll_frac(struct stvlock_sig_sts *pvlock, u32 val)
 #endif
 
 	if (!pvlock)
+		return;
+
+	if (!pvlock->dtdata)
 		return;
 
 	if (pvlock->dtdata->vlk_pll_sel == vlock_pll_sel_hdmi) {
@@ -546,6 +561,9 @@ bool vlock_vsync_skip_for_frc(void)
 	pvlock = vlock_tab[enc_mux];
 #endif
 
+	if (!pvlock || !pvlock->dtdata)
+		return true;
+
 	if (!pvlock->dtdata->vlk_ctl_for_frc)
 		return true;
 
@@ -606,6 +624,9 @@ EXPORT_SYMBOL(vlock_sync_frc_vporch);
 static void vlock_tune_sync(struct stvlock_sig_sts *pvlock)
 {
 	u32 offset_enc = pvlock->offset_encl;
+
+	if (!pvlock->dtdata)
+		return;
 
 	if (pvlock->dtdata->vlk_chip == vlock_chip_t3 && pvlock->idx == VLOCK_ENC0) {
 		if (vlock_tune_sync_on) {
@@ -786,6 +807,9 @@ static void vlock_pll_select(struct stvlock_sig_sts *pvlock,
 	if (vlock_debug & VLOCK_DEBUG_INFO)
 		pr_info("%s md:%d\n", __func__, workmd);
 
+	if (!pvlock->dtdata)
+		return;
+
 	if (pvlock->dtdata->chip_id >= chip_t6w)
 		return;
 
@@ -868,6 +892,9 @@ void vlock_set_phase_frq_lock_speed(struct stvlock_sig_sts *pvlock)
 {
 	u32 data = 0;
 	u32 offset_vlck = pvlock->offset_vlck;
+
+	if (!pvlock->dtdata)
+		return;
 
 	if (pvlock->dtdata->vlk_hwver < vlock_hw_tm2verb)
 		return;
@@ -1036,6 +1063,8 @@ static void vlock_setting(struct vframe_s *vf, struct stvlock_sig_sts *pvlock)
 		pr_info("type_original:0x%x\n", vf->type_original);
 	}
 	vlock_set_phase_frq_lock_speed(pvlock);
+	if (!pvlock->dtdata)
+		return;
 	/*vlock_set_clk_src, after tm2 use clk tree*/
 	if (pvlock->dtdata->vlk_chip <= vlock_chip_tm2)
 		amvecm_hiu_reg_write(HHI_VID_LOCK_CLK_CNTL, 0x80);
@@ -1445,6 +1474,9 @@ static void vlock_disable_step1(struct stvlock_sig_sts *pvlock)
 	}
 
 	if (IS_PLL_MODE(vlock_mode)) {
+		if (!pvlock->dtdata)
+			return;
+
 		if (pvlock->dtdata->vlk_hwver >= vlock_hw_ver2) {
 			/*restore the original pll setting*/
 			/*tmp_value = vlock_get_panel_pll_m(pvlock);*/
@@ -1736,6 +1768,9 @@ static void vlock_enable_step3_enc(struct stvlock_sig_sts *pvlock)
 	if (!vinfo)
 		return;
 
+	if (!pvlock->dtdata)
+		return;
+
 	/*vlock pixel num adjust*/
 	if (!(vlock_debug & VLOCK_DEBUG_ENC_PIXEL_ADJ_DIS) &&
 	    pvlock->dtdata->vlk_chip < vlock_chip_tm2) {/*only adj line*/
@@ -1933,6 +1968,15 @@ static void vlock_enable_step3_soft_enc(struct stvlock_sig_sts *pvlock)
 
 	tfrac = T0 - (line_adj << 14);
 
+	/*
+	 * False positive: line_adj = T0 >> 14 is an arithmetic (floor) shift,
+	 * so tfrac = T0 - (line_adj << 14) is always in [0, 16383] (evidence
+	 * at lines 1932-1934). With pre_enc_max_pixel > 0 and bounded by
+	 * 0x1fff, pixel_adj = (tfrac * pre_enc_max_pixel + 8192) >> 14 is
+	 * always non-negative, so "pixel_adj < 0" can never be true. The
+	 * loop below is kept as defensive code only.
+	 */
+	/* coverity[deadcode:SUPPRESS] */
 	pixel_adj = (tfrac * pvlock->pre_enc_max_pixel + 8192) >> 14;
 
 	while ((pixel_adj < 0) && (pvlock->pre_enc_max_pixel > 0)) {
@@ -2019,6 +2063,9 @@ static void vlock_pll_adj_limit_check(unsigned int *pll_val)
 static void vlock_update_pll(struct stvlock_sig_sts *pvlock)
 {
 	/* pll data update */
+	if (!pvlock->dtdata)
+		return;
+
 	if (pvlock->dtdata->vlk_chip >= vlock_chip_t7) {
 		if (pvlock->idx == VLOCK_ENC0) {
 			vlock_reg_wt_bits(REG_MAP_ANACTRL, ANACTRL_TCON_PLL_VLOCK, 2, 3, 2);
@@ -2044,6 +2091,11 @@ static void vlock_enable_step3_pll(struct stvlock_sig_sts *pvlock)
 	/*static u32 aaa;*/
 	u32 offset_vlck = pvlock->offset_vlck;
 	u32 loop0, loop1;
+
+	if (!pvlock->dtdata) {
+		pr_err("%s:pvlock dtdata is NULL\n", __func__);
+		return;
+	}
 
 	loop0 = READ_VPP_REG(VPU_VLOCK_RO_LOOP0_ACCUM + offset_vlck);
 	loop1 = READ_VPP_REG(VPU_VLOCK_RO_LOOP1_ACCUM + offset_vlck);
@@ -2342,6 +2394,9 @@ void vlock_status_init(void)
 	/*but support not good,need vlsi support optimize*/
 	vlock_dev_param_init();
 	pvlock = vlock_tab[VLOCK_ENC0];
+	if (!pvlock || !pvlock->dtdata)
+		return;
+
 	if (pvlock->dtdata->vlk_chip == vlock_chip_t7)
 		max_enc_num = VLOCK_ENC2;
 	else
@@ -2349,6 +2404,9 @@ void vlock_status_init(void)
 
 	for (i = VLOCK_ENC0; i <= max_enc_num; i++) {
 		pvlock = vlock_tab[i];
+		if (!pvlock || !pvlock->dtdata)
+			continue;
+
 		pvlock->idx = i;
 		if (i == VLOCK_ENC0) {
 			pvlock->offset_encl = 0x00;
@@ -3095,7 +3153,8 @@ u32 vlock_fsm_en_step1_func(struct stvlock_sig_sts *pvlock,
 		 * tl1 auto pll,switch clk need after
 		 *several frames
 		 */
-		if (IS_PLL_MODE(vlock_mode))
+		if (IS_PLL_MODE(vlock_mode) &&
+		    pvlock->dtdata)
 			vlock_pll_select(pvlock, vlock_mode, pvlock->dtdata->vlk_pll_sel);
 
 		ret = 1;
@@ -3140,6 +3199,8 @@ u32 vlock_fsm_check_lock_sts(struct stvlock_sig_sts *pvlock,
 	/*enable phase lock after frq lock*/
 	if (phase_en_after_frqlock && !pvlock->phlock_en &&
 	    pvlock->frqlock_sts && pvlock->frame_cnt_in > 50) {
+		if (!pvlock->dtdata)
+			return ret;
 		if (pvlock->dtdata->vlk_phlock_en) {
 			pvlock->phlock_en = pvlock->dtdata->vlk_phlock_en;
 			pr_info("enable phase lock\n");
@@ -3617,6 +3678,10 @@ void vlock_process(struct vframe_s *vf,
 			pvlock->pre_enc_max_line, vlock_unlock_cnt);
 
 	/* todo:vlock process only for tv chip */
+	if (!pvlock->dtdata) {
+		vlock_lock_pre = vlock_lock;
+		return;
+	}
 	if (pvlock->dtdata->vlk_new_fsm)
 		vlock_fsm_monitor(vf, pvlock);
 	vlock_lock_pre = vlock_lock;
@@ -3722,6 +3787,10 @@ void vlock_status(struct stvlock_sig_sts *pvlock)
 	pr_info("offset_vlck:0x%x\n", pvlock->offset_vlck);
 	pr_info("offset_enc:0x%x\n", pvlock->offset_encl);
 	pr_info("vlk_fsm_sts:%d(2 is working)\n", pvlock->fsm_sts);
+	if (!pvlock->dtdata) {
+		pr_info("dtdata is NULL\n");
+		return;
+	}
 	pr_info("vlk_support:%d\n", pvlock->dtdata->vlk_support);
 	pr_info("vlk_new_fsm:%d\n", pvlock->dtdata->vlk_new_fsm);
 	pr_info("md_support:%d\n", pvlock->md_support);
@@ -3765,6 +3834,9 @@ void vlock_reg_dump(struct stvlock_sig_sts *pvlock)
 	for (addr = (VPU_VLOCK_CTRL); addr <= (VPU_VLOCK_RO_M_INT_FRAC); addr++)
 		pr_info("[0x%04x]=0x%08x\n", addr + offset_vlck,
 			READ_VPP_REG(addr + offset_vlck));
+
+	if (!pvlock->dtdata)
+		return;
 
 	if (pvlock->dtdata->vlk_hwver >= vlock_hw_ver2) {
 		for (addr = VPU_VLOCK_RO_PH_DIS; addr <= VPU_VLOCK_LOCK_TH1; addr++)
@@ -3969,11 +4041,18 @@ int vlock_notify_callback(struct notifier_block *block, unsigned long cmd,
 		pvlock->fsm_pause = true;
 		vlock_notify_event = cmd;
 		frame_lock_mode_chg(cmd);
+		if (!pvlock->dtdata)
+			break;
 		if (pvlock->dtdata->vlk_new_fsm &&
 		    pvlock->fsm_sts >= VLOCK_STATE_ENABLE_STEP1_DONE &&
 		    pvlock->fsm_sts <= VLOCK_STATE_DISABLE_STEP1_DONE) {
 			/*stop vlock*/
 			vlock_disable_step1(pvlock);
+			/*
+			 * The return value controls the retry loop directly.
+			 * A false value retries until completion or timeout.
+			 */
+			/* coverity[checked_return:SUPPRESS] */
 			while (!vlock_disable_step2(pvlock)) {
 				if (cnt++ > 10)
 					break;
@@ -4073,6 +4152,9 @@ void vlock_reg_config(struct device *dev)
 #endif
 
 	if (!pvlock)
+		return;
+
+	if (!pvlock->dtdata)
 		return;
 
 	vlock_init_reg_map(dev, pvlock);

@@ -99,6 +99,12 @@ int vpu_ioremap(struct platform_device *pdev, int *reg_map_table)
 	if (!vpu_reg_map)
 		return -ENOMEM;
 
+	/*
+	 * False positive: spin_lock_init() is the standard kernel API to
+	 * initialize a spinlock; the internal spinlock_check() return value
+	 * is intentionally unused, the call itself performs the initialization.
+	 */
+	/* coverity[useless_call:SUPPRESS] */
 	spin_lock_init(&vpu_vcbus_reg_lock);
 	while (i < vpu_io_max) {
 		if (table[i] == vpu_io_max)

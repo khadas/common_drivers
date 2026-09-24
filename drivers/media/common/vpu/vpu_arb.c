@@ -862,6 +862,7 @@ void dump_module_info(int port, struct vpu_arb_table_s *vpu_arb_table)
 		VPUERR("table is NULL:\n");
 		return;
 	}
+	/* coverity[infinite_loop:SUPPRESS] */
 	while (arb_table->vmod) {
 		vpu_pr_debug(MODULE_ARB_MODE, "module_name:%-20s module_index:%d (bind_reg:[0x%x],bit%d)\n",
 			arb_table->name,
@@ -1004,6 +1005,7 @@ int arb_urgent_set(enum vpu_arb_mod_e vmod, struct vpu_urgent_table_s *urgent_tb
 		VPUERR("urgent tables is NULL\n");
 		return -1;
 	}
+	/* coverity[infinite_loop:SUPPRESS] */
 	while (urgent_tables->vmod) {
 		if (urgent_tables->vmod == vmod)
 			set_urgent_module = urgent_tables;
@@ -1026,7 +1028,7 @@ int arb_urgent_set(enum vpu_arb_mod_e vmod, struct vpu_urgent_table_s *urgent_tb
 
 int vpu_urgent_set(enum vpu_arb_mod_e vmod, u32 urgent_value)
 {
-	u32 ret = -1;
+	int ret = -1;
 
 	if (vmod < VPU_ARB_VPP_ARB0 ||
 		vmod >= ARB_MODULE_MAX) {
@@ -1062,6 +1064,7 @@ int arb_urgent_get(enum vpu_arb_mod_e vmod, struct vpu_urgent_table_s *urgent_tb
 		VPUERR("urgent tables is NULL\n");
 		return -1;
 	}
+	/* coverity[infinite_loop:SUPPRESS] */
 	while (urgent_tables->vmod) {
 		if (urgent_tables->vmod == vmod)
 			get_urgent_module = urgent_tables;
@@ -1079,6 +1082,7 @@ int vpu_urgent_get(enum vpu_arb_mod_e vmod)
 {
 	u32 urgent_value = -1;
 
+	int ret;
 	if (vmod < VPU_ARB_VPP_ARB0 ||
 		vmod >= ARB_MODULE_MAX) {
 		VPUERR("module error!\n");
@@ -1087,16 +1091,23 @@ int vpu_urgent_get(enum vpu_arb_mod_e vmod)
 
 	if (vmod >= VPU_ARB_VPP_ARB0 &&
 		vmod <= VPU_ARB_VPU_DMA)
-		urgent_value = arb_urgent_get(vmod, vpu_urgent_rd_0_2_level2_tbl);
+		ret = arb_urgent_get(vmod, vpu_urgent_rd_0_2_level2_tbl);
 	else if (vmod >= VPU_ARB_DI_IF1 &&
 			vmod <= VPU_ARB_DI_AFBCD)
-		urgent_value = arb_urgent_get(vmod, vpu_urgent_rd_1_tbl);
+		ret = arb_urgent_get(vmod, vpu_urgent_rd_1_tbl);
 	else if (vmod >= VPU_ARB_VDIN_WR &&
 			vmod <= VPU_ARB_VPU_DMA_WR)
-		urgent_value = arb_urgent_get(vmod, vpu_urgent_wr_0_tbl);
+		ret = arb_urgent_get(vmod, vpu_urgent_wr_0_tbl);
 	else if (vmod >= VPU_ARB_NR_WR &&
 		vmod <= VPU_ARB_DI_AFBCE1)
-		urgent_value = arb_urgent_get(vmod, vpu_urgent_wr_1_tbl);
+		ret = arb_urgent_get(vmod, vpu_urgent_wr_1_tbl);
+	else
+		ret = -1;
+
+	if (ret < 0)
+		return urgent_value;
+
+	urgent_value = (u32)ret;
 
 	return urgent_value;
 }
@@ -1124,11 +1135,13 @@ void dump_vpu_rdarb_0_2_bind_table(void)
 	 *1.VPU_READ0
 	 * 1.1 VPP_ARB0/1->VPU_READ0
 	 */
+	/* coverity[infinite_loop:SUPPRESS] */
 	while (vpu0_2_rdarb_level2_tables->vmod) {
 		if (vpu0_2_rdarb_level2_tables->bind_port ==
 				VPU_READ0) {
 			if (vpu0_2_rdarb_level2_tables->vmod ==
 					VPU_ARB_VPP_ARB0) {
+			/* coverity[infinite_loop:SUPPRESS] */
 			/*VPU_VPP_ARB0*/
 				while (vpu0_2_rdarb_level1_tables->vmod) {
 					if (vpu0_2_rdarb_level1_tables->bind_port ==
@@ -1141,6 +1154,7 @@ void dump_vpu_rdarb_0_2_bind_table(void)
 				vpu0_2_rdarb_level1_tables = vpu_rdarb_0_2_level1_tables;
 			} else if (vpu0_2_rdarb_level2_tables->vmod ==
 							VPU_ARB_VPP_ARB1) {
+			/* coverity[infinite_loop:SUPPRESS] */
 			/*VPU_VPP_ARB1*/
 				while (vpu0_2_rdarb_level1_tables->vmod) {
 					if (vpu0_2_rdarb_level1_tables->bind_port ==
@@ -1158,6 +1172,7 @@ void dump_vpu_rdarb_0_2_bind_table(void)
 	vpu0_2_rdarb_level2_tables = vpu_rdarb_0_2_level2_tables;
 
 	/* 1.2 level2 other module-> VPU_READ0*/
+	/* coverity[infinite_loop:SUPPRESS] */
 	while (vpu0_2_rdarb_level2_tables->vmod) {
 		if (vpu0_2_rdarb_level2_tables->bind_port ==
 				VPU_READ0) {
@@ -1178,12 +1193,14 @@ void dump_vpu_rdarb_0_2_bind_table(void)
 	 *2.VPU_READ2
 	 * 2.1 VPP_ARB0/1->VPU_READ2
 	 */
+	/* coverity[infinite_loop:SUPPRESS] */
 	while (vpu0_2_rdarb_level2_tables->vmod) {
 		if (vpu0_2_rdarb_level2_tables->bind_port ==
 				VPU_READ2) {
 			if (vpu0_2_rdarb_level2_tables->vmod ==
 					VPU_ARB_VPP_ARB0) {
 			/*VPU_VPP_ARB0*/
+			/* coverity[infinite_loop:SUPPRESS] */
 				while (vpu0_2_rdarb_level1_tables->vmod) {
 					if (vpu0_2_rdarb_level1_tables->bind_port ==
 							VPU_ARB_VPP_ARB0) {
@@ -1196,6 +1213,7 @@ void dump_vpu_rdarb_0_2_bind_table(void)
 			} else if (vpu0_2_rdarb_level2_tables->vmod ==
 					VPU_ARB_VPP_ARB1) {
 			/*VPU_VPP_ARB1*/
+			/* coverity[infinite_loop:SUPPRESS] */
 				while (vpu0_2_rdarb_level1_tables->vmod) {
 					if (vpu0_2_rdarb_level1_tables->bind_port ==
 							VPU_ARB_VPP_ARB1) {
@@ -1212,6 +1230,7 @@ void dump_vpu_rdarb_0_2_bind_table(void)
 	vpu0_2_rdarb_level2_tables = vpu_rdarb_0_2_level2_tables;
 
 	/* 2.2 level2 other module-> VPU_READ2*/
+	/* coverity[infinite_loop:SUPPRESS] */
 	while (vpu0_2_rdarb_level2_tables->vmod) {
 		if (vpu0_2_rdarb_level2_tables->bind_port ==
 				VPU_READ2) {
@@ -1225,7 +1244,6 @@ void dump_vpu_rdarb_0_2_bind_table(void)
 			}
 		vpu0_2_rdarb_level2_tables++;
 	}
-	vpu0_2_rdarb_level2_tables = vpu_rdarb_0_2_level2_tables;
 	val = vpu_vcbus_read(vpu_rdarb_0_2_level1_tables[0].reg);
 	vpu_pr_debug(MODULE_ARB_MODE, "level1_bind_reg[0x%x] = 0x%x\n",
 		vpu_rdarb_0_2_level1_tables[0].reg, val);
@@ -1246,6 +1264,7 @@ void dump_arb_module_bind_info(int prot, struct vpu_arb_table_s *vpu_arb_tables)
 		VPUERR("table is NULL!\n");
 		return;
 	}
+	/* coverity[infinite_loop:SUPPRESS] */
 	while (arb_table->vmod) {
 		vpu_pr_debug(MODULE_ARB_MODE, "%15s ---> %s\n",
 			arb_table->name, port_str[prot]);
@@ -1341,6 +1360,7 @@ static void dump_vpu_arb_urgent_info(int port, struct vpu_urgent_table_s *vpu_ur
 	}
 	vpu_pr_debug(MODULE_ARB_URGENT, "%s urgent table\n", port_str[port]);
 	sort_urgent_table(urgent_table);
+	/* coverity[infinite_loop:SUPPRESS] */
 	while (urgent_table->vmod) {
 		vpu_pr_debug(MODULE_ARB_URGENT, "module name:%17s urgent_value: %d\n",
 			urgent_table->name,
@@ -1491,6 +1511,7 @@ void init_write0_bind(void)
 		VPUERR("%s table error\n", __func__);
 		return;
 	}
+	/* coverity[infinite_loop:SUPPRESS] */
 	while (vpu_wrarb_vpu0->vmod && vpu_wrarb_vpu0->bind_port != NO_PORT) {
 		vpu_wrarb0_bind(vpu_wrarb_vpu0->vmod,
 			vpu_wrarb_vpu0->bind_port);
@@ -1509,6 +1530,7 @@ void init_write1_bind(void)
 	while (vpu_wrarb_vpu1->vmod && vpu_wrarb_vpu1->bind_port != NO_PORT) {
 		vpu_wrarb0_bind(vpu_wrarb_vpu1->vmod,
 			vpu_wrarb_vpu1->bind_port);
+		/* coverity[infinite_loop:SUPPRESS] */
 		vpu_wrarb_vpu1++;
 	}
 }
@@ -1525,11 +1547,13 @@ void init_read0_2_write0_urgent(void)
 		VPUERR("%s urgent table error\n", __func__);
 		return;
 	}
+	/* coverity[infinite_loop:SUPPRESS] */
 	while (vpu_urgent_table_rd_vpu0_2->vmod) {
 		vpu_urgent_set(vpu_urgent_table_rd_vpu0_2->vmod,
 			vpu_urgent_table_rd_vpu0_2->val);
 		vpu_urgent_table_rd_vpu0_2++;
 	}
+	/* coverity[infinite_loop:SUPPRESS] */
 	while (vpu_urgent_table_wr_vpu0->vmod) {
 		vpu_urgent_set(vpu_urgent_table_wr_vpu0->vmod,
 			vpu_urgent_table_wr_vpu0->val);
@@ -1548,11 +1572,13 @@ void init_read1_write1_urgent(void)
 		VPUERR("%s urgent table error\n", __func__);
 		return;
 	}
+	/* coverity[infinite_loop:SUPPRESS] */
 	while (vpu_urgent_table_rd_vpu1->vmod) {
 		vpu_urgent_set(vpu_urgent_table_rd_vpu1->vmod,
 			vpu_urgent_table_rd_vpu1->val);
 		vpu_urgent_table_rd_vpu1++;
 	}
+	/* coverity[infinite_loop:SUPPRESS] */
 	while (vpu_urgent_table_wr_vpu1->vmod) {
 		vpu_urgent_set(vpu_urgent_table_wr_vpu1->vmod,
 			vpu_urgent_table_wr_vpu1->val);

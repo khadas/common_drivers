@@ -863,7 +863,7 @@ EXPORT_SYMBOL(vpu_dev_clk_release);
 
 static void set_vpu_overclk(void)
 {
-	int vpu_max_freq = -1;
+	int vpu_max_freq;
 
 	if (vpu_conf.data->chip_type == VPU_CHIP_T6X) {
 		vpu_max_freq = efuse_amlogic_cali_item_read(EFUSE_CALI_SUBITEM_VPU_MAXFREQ);
@@ -1170,7 +1170,7 @@ static const char *vpu_usage_str = {
 static ssize_t vpu_debug_help(const struct class *class,
 			      const struct class_attribute *attr, char *buf)
 {
-	return sprintf(buf, "%s\n", vpu_usage_str);
+	return snprintf(buf, PAGE_SIZE, "%s\n", vpu_usage_str);
 }
 
 static ssize_t vpu_clk_debug(const struct class *class, const struct class_attribute *attr,
@@ -1740,18 +1740,18 @@ static ssize_t vpu_debug_info(const struct class *class,
 
 	ret = vpu_chip_valid_check();
 	if (ret) {
-		len = sprintf(buf, "vpu invalid\n");
+		len = snprintf(buf, PAGE_SIZE, "vpu invalid\n");
 		return len;
 	}
 
 	clk = vpu_clk_get();
 	level_max = vpu_conf.data->clk_level_max - 1;
 
-	len = sprintf(buf, "driver version: %s(%d-%s)\n",
+	len = snprintf(buf, PAGE_SIZE, "driver version: %s(%d-%s)\n",
 		      VPU_VERSION,
 		      vpu_conf.data->chip_type,
 		      vpu_conf.data->chip_name);
-	len += sprintf(buf + len, "actual clk:     %dHz\n"
+	len += snprintf(buf + len, PAGE_SIZE - len, "actual clk:     %dHz\n"
 		       "clk_level:      %d(%dHz)\n"
 		       "clk_level dft:  %d(%dHz)\n"
 		       "clk_level max:  %d(%dHz)\n\n",
@@ -1764,42 +1764,42 @@ static ssize_t vpu_debug_info(const struct class *class,
 
 	for (i = 0; i < VPU_MEM_PD_REG_CNT; i++)
 		_reg[i] = vpu_conf.data->mem_pd_reg[i];
-	len += sprintf(buf + len, "mem_pd:\n");
+	len += snprintf(buf + len, PAGE_SIZE - len, "mem_pd:\n");
 	if (vpu_conf.data->mem_pd_reg_flag) {
 		for (i = 0; i < VPU_MEM_PD_REG_CNT; i++) {
 			if (_reg[i] >= VPU_REG_END)
 				break;
-			len += sprintf(buf + len, "  0x%02x:      0x%08x\n",
+			len += snprintf(buf + len, PAGE_SIZE - len, "  0x%02x:      0x%08x\n",
 				       _reg[i], vpu_pwrctrl_read(_reg[i]));
 		}
 	} else {
 		for (i = 0; i < VPU_MEM_PD_REG_CNT; i++) {
 			if (_reg[i] >= VPU_REG_END)
 				break;
-			len += sprintf(buf + len, "  0x%02x:      0x%08x\n",
+			len += snprintf(buf + len, PAGE_SIZE - len, "  0x%02x:      0x%08x\n",
 				       _reg[i], vpu_clk_read(_reg[i]));
 		}
 	}
 
-	len += sprintf(buf + len, "  0x%02x:      0x%08x\n",
+	len += snprintf(buf + len, PAGE_SIZE - len, "  0x%02x:      0x%08x\n",
 			PWRCTRL_PWR_ACK0, vpu_pwrctrl_read(PWRCTRL_PWR_ACK0));
-	len += sprintf(buf + len, "  0x%02x:      0x%08x\n",
+	len += snprintf(buf + len, PAGE_SIZE - len, "  0x%02x:      0x%08x\n",
 			PWRCTRL_PWR_OFF0, vpu_pwrctrl_read(PWRCTRL_PWR_OFF0));
-	len += sprintf(buf + len, "  0x%02x:      0x%08x\n",
+	len += snprintf(buf + len, PAGE_SIZE - len, "  0x%02x:      0x%08x\n",
 			PWRCTRL_ISO_EN0, vpu_pwrctrl_read(PWRCTRL_ISO_EN0));
-	len += sprintf(buf + len, "  0x%02x:      0x%08x\n",
+	len += snprintf(buf + len, PAGE_SIZE - len, "  0x%02x:      0x%08x\n",
 			PWRCTRL_FOCRST0, vpu_pwrctrl_read(PWRCTRL_FOCRST0));
 
 #ifdef CONFIG_AMLOGIC_VPU_DYNAMIC_ADJ
 	if (vpu_conf.clk_vmod) {
-		len += sprintf(buf + len, "\nclk_vmod:\n");
+		len += snprintf(buf + len, PAGE_SIZE - len, "\nclk_vmod:\n");
 		for (i = 0; i < VPU_MOD_MAX; i++) {
-			len += sprintf(buf + len, "  %02d:    %dHz\n",
+			len += snprintf(buf + len, PAGE_SIZE - len, "  %02d:    %dHz\n",
 				       i, vpu_conf.clk_vmod[i]);
 		}
 	}
 #endif
-	len += sprintf(buf + len, "\n");
+	len += snprintf(buf + len, PAGE_SIZE - len, "\n");
 
 	return len;
 }
@@ -2007,7 +2007,7 @@ static int remove_vpu_debug_class(void)
 static int get_vpu_config(struct platform_device *pdev)
 {
 	int ret = 0;
-	unsigned int val;
+	unsigned int val = vpu_conf.data->clk_level_dft;
 	struct device_node *vpu_np;
 
 	vpu_np = pdev->dev.of_node;
@@ -3547,17 +3547,15 @@ static void vpu_suspend_interface(void)
 	if (!vpu_conf.data || suspend_status)
 		return;
 
-	if (vpu_conf.data->chip_type >= VPU_CHIP_SC2) {
-		unsigned int clk;
+	unsigned int clk;
 
-		/* down vpu clk when suspend */
-		vpu_clk_level_saved = vpu_conf.clk_level;
-		vapb_clk_level_saved = clk_get_rate(vpu_conf.vapb_clk);
+	/* down vpu clk when suspend */
+	vpu_clk_level_saved = vpu_conf.clk_level;
+	vapb_clk_level_saved = clk_get_rate(vpu_conf.vapb_clk);
 
-		clk = vpu_clk_suspend.freq;
-		vapb_clk_switch(0);
-		set_vpu_clk(clk);
-	}
+	clk = vpu_clk_suspend.freq;
+	vapb_clk_switch(0);
+	set_vpu_clk(clk);
 	suspend_status = true;
 }
 
@@ -3573,12 +3571,10 @@ static void vpu_resume_interface(void)
 		vpu_power_init();
 	if (!vpu_conf.data)
 		return;
-	if (vpu_conf.data->chip_type >= VPU_CHIP_SC2) {
-		clk = vpu_clk_level_saved;
+	clk = vpu_clk_level_saved;
 
-		vapb_clk_switch(1);
-		set_vpu_clk(clk);
-	}
+	vapb_clk_switch(1);
+	set_vpu_clk(clk);
 #ifndef CONFIG_AMLOGIC_ZAPPER_CUT
 	set_vpu_sideband_init();
 #endif
@@ -3593,6 +3589,8 @@ static void vpu_resume_interface(void)
 		vpu_conf.data->chip_type == VPU_CHIP_T6X ||
 		vpu_conf.data->chip_type == VPU_CHIP_A9)
 		ret = init_arb_urgent_table();
+	if (ret)
+		VPUERR("init_arb_urgent_table failed, ret: %d\n", ret);
 
 	suspend_status = false;
 }
@@ -3679,7 +3677,17 @@ static int vpu_probe(struct platform_device *pdev)
 	if (ret < 0)
 		return -ENOMEM;
 
+	/*
+	 * Coverity reports "spinlock_check(&vpu_clk_gate_lock)" as a useless
+	 * call because its return value is ignored. This is a false positive:
+	 * the call comes from the standard kernel spin_lock_init() macro,
+	 * where spinlock_check() is intentionally used only for type checking
+	 * of the lock argument before initialization; its return value is
+	 * designed to be discarded.
+	 */
+	/* coverity[useless_call:SUPPRESS] */
 	spin_lock_init(&vpu_mem_lock);
+	/* coverity[useless_call:SUPPRESS] */
 	spin_lock_init(&vpu_clk_gate_lock);
 
 	set_vpu_overclk();

@@ -182,6 +182,8 @@ void set_vpu_sideband_init(void)
 	if (vpu_conf.data->chip_type == VPU_CHIP_T7 ||
 		vpu_conf.data->chip_type == VPU_CHIP_T3) {
 		sideband_ctrl_table = vpu_conf.data->vpp_ofifo_urg_ctrl_table;
+		if (!sideband_ctrl_table)
+			return;
 		vpp_ofifo_urg_ctrl = sideband_ctrl_table->reg;
 		//bit15: urgent_ctrl_en
 		//fifo cnt < 256xsideband_down pixel
@@ -199,7 +201,9 @@ void set_vpu_sideband_init(void)
 		//set vpu sideband level
 		vpu_vcbus_write(vpp_ofifo_urg_ctrl, sideband_level);
 	} else if (vpu_conf.data->chip_type == VPU_CHIP_T3X) {
-		sideband_ctrl_table = &vpu_conf.data->vpp_ofifo_urg_ctrl_table[0];
+		sideband_ctrl_table = vpu_conf.data->vpp_ofifo_urg_ctrl_table;
+		if (!sideband_ctrl_table)
+			return;
 		vpp_ofifo_urg_ctrl = sideband_ctrl_table->reg;
 		//bit15: urgent_ctrl_en
 		//fifo cnt < 256xsideband_down pixel
@@ -212,7 +216,7 @@ void set_vpu_sideband_init(void)
 		//set vpu sideband level
 		vpu_vcbus_write(vpp_ofifo_urg_ctrl, sideband_level);
 		//t3x has 2 slice
-		sideband_ctrl_table = &vpu_conf.data->vpp_ofifo_urg_ctrl_table[1];
+		sideband_ctrl_table += 1;
 		vpp_ofifo_urg_ctrl = sideband_ctrl_table->reg;
 		vpu_vcbus_write(vpp_ofifo_urg_ctrl, sideband_level);
 	} else if (vpu_conf.data->chip_type == VPU_CHIP_T6W ||
@@ -221,6 +225,8 @@ void set_vpu_sideband_init(void)
 		vpu_conf.data->chip_type == VPU_CHIP_S7D ||
 		vpu_conf.data->chip_type == VPU_CHIP_S6) {
 		sideband_ctrl_table = vpu_conf.data->vpp_ofifo_urg_ctrl_table;
+		if (!sideband_ctrl_table)
+			return;
 		vpp_ofifo_urg_ctrl = sideband_ctrl_table->reg;
 		//bit15: urgent_ctrl_en
 		//fifo cnt < 256xsideband_down pixel
@@ -244,6 +250,8 @@ void set_vpu_sideband_init(void)
 	} else if (vpu_conf.data->chip_type == VPU_CHIP_TXHD2 ||
 		vpu_conf.data->chip_type == VPU_CHIP_T5W) {
 		sideband_ctrl_table = vpu_conf.data->vpp_ofifo_urg_ctrl_table;
+		if (!sideband_ctrl_table)
+			return;
 		vpp_ofifo_urg_ctrl = sideband_ctrl_table->reg;
 		//bit15: urgent_ctrl_en
 		//fifo cnt < 256xsideband_down pixel
@@ -256,7 +264,9 @@ void set_vpu_sideband_init(void)
 		//set vpu sideband level
 		vpu_vcbus_write(vpp_ofifo_urg_ctrl, sideband_level);
 	} else if (vpu_conf.data->chip_type == VPU_CHIP_A9) {
-		sideband_ctrl_table = &vpu_conf.data->vpp_ofifo_urg_ctrl_table[0];
+		sideband_ctrl_table = vpu_conf.data->vpp_ofifo_urg_ctrl_table;
+		if (!sideband_ctrl_table)
+			return;
 		vpp_ofifo_urg_ctrl = sideband_ctrl_table->reg;
 		//bit15: urgent_ctrl_en
 		//fifo cnt < 256xsideband_down pixel
@@ -270,7 +280,7 @@ void set_vpu_sideband_init(void)
 		//set vpu sideband level
 		vpu_vcbus_write(vpp_ofifo_urg_ctrl, sideband_level);
 		//a9 set vpp1 sideband level
-		sideband_ctrl_table = &vpu_conf.data->vpp_ofifo_urg_ctrl_table[1];
+		sideband_ctrl_table += 1;
 		vpp_ofifo_urg_ctrl = sideband_ctrl_table->reg;
 		vpu_vcbus_write(vpp_ofifo_urg_ctrl, sideband_level);
 	}
@@ -522,20 +532,21 @@ void set_vpu_sideband_level_set(u32 sideband_up, u32 sideband_down)
 	struct vpu_sideband_ctrl_s *sideband_ctrl_table = NULL;
 	static u32 sideband_up_pre, sideband_down_pre;
 
-	sideband_ctrl_table = &vpu_conf.data->vpp_ofifo_urg_ctrl_table[0];
+	if (!vpu_conf.data)
+		return;
+
+	sideband_ctrl_table = vpu_conf.data->vpp_ofifo_urg_ctrl_table;
 
 	if (sideband_ctrl_table &&
 		(sideband_up_pre != sideband_up ||
 		sideband_down_pre != sideband_down)) {
 		u32 sideband_level = 0;
 		u32 vpp_ofifo_urg_ctrl = 0;
-		struct vpu_sideband_ctrl_s *sideband_ctrl_table = NULL;
 
 		//set vpu sideband level
 		//bit15: urgent_ctrl_en
 		//fifo cnt < 256xsideband_down pixel
 		//fifo cnt > 256xsideband_up pixel, sideband worked
-		sideband_ctrl_table = &vpu_conf.data->vpp_ofifo_urg_ctrl_table[0];
 		vpp_ofifo_urg_ctrl = sideband_ctrl_table->reg;
 
 		sideband_level = vpu_vcbus_read(vpp_ofifo_urg_ctrl);
@@ -545,7 +556,7 @@ void set_vpu_sideband_level_set(u32 sideband_up, u32 sideband_down)
 		vpu_vcbus_write(vpp_ofifo_urg_ctrl, sideband_level);
 		if (vpu_conf.data->chip_type == VPU_CHIP_T3X) {
 			//set vpu slice2 sideband level
-			sideband_ctrl_table = &vpu_conf.data->vpp_ofifo_urg_ctrl_table[1];
+			sideband_ctrl_table += 1;
 			vpp_ofifo_urg_ctrl = sideband_ctrl_table->reg;
 			vpu_vcbus_write(vpp_ofifo_urg_ctrl, sideband_level);
 		}
@@ -605,7 +616,7 @@ ssize_t vpu_sideband_show(const struct class *class,
 		"bit4: 0x10 vpu write1 arb for vdin1 line fifo\n"
 		"echo 'port enable' > /sys/class/vpu/vpu_sideband_en\n"
 		};
-		len += sprintf(buf + len, "%s\n", vpu_arb_port_str);
+		len += snprintf(buf + len, PAGE_SIZE - len, "%s\n", vpu_arb_port_str);
 	} else if (vpu_conf.data->chip_type == VPU_CHIP_TXHD2) {
 		const char *vpu_arb_port_str = {
 		"Usage:(every time enable one bit)\n"
@@ -615,7 +626,7 @@ ssize_t vpu_sideband_show(const struct class *class,
 		"bit3: 8 vpu write1 arb for vdin1 line fifo\n"
 		"echo 'port enable' > /sys/class/vpu/vpu_sideband_en\n"
 		};
-		len += sprintf(buf + len, "%s\n", vpu_arb_port_str);
+		len += snprintf(buf + len, PAGE_SIZE - len, "%s\n", vpu_arb_port_str);
 	} else if (vpu_conf.data->chip_type == VPU_CHIP_T7 ||
 		vpu_conf.data->chip_type == VPU_CHIP_T3X ||
 		vpu_conf.data->chip_type == VPU_CHIP_T6W ||
@@ -629,7 +640,7 @@ ssize_t vpu_sideband_show(const struct class *class,
 		"bit4: 0x10 vpu write0/2 arb for vdin1 line fifo\n"
 		"echo 'port enable' > /sys/class/vpu/vpu_sideband_en\n"
 		};
-		len += sprintf(buf + len, "%s\n", vpu_arb_port_str);
+		len += snprintf(buf + len, PAGE_SIZE - len, "%s\n", vpu_arb_port_str);
 	} else if (vpu_conf.data->chip_type == VPU_CHIP_T3) {
 		const char *vpu_arb_port_str = {
 		"Usage:(every time enable one bit)\n"
@@ -639,7 +650,7 @@ ssize_t vpu_sideband_show(const struct class *class,
 		"bit3: 8 vpu write1 arb for vdin1 line fifo\n"
 		"echo 'port enable' > /sys/class/vpu/vpu_sideband_en\n"
 		};
-		len += sprintf(buf + len, "%s\n", vpu_arb_port_str);
+		len += snprintf(buf + len, PAGE_SIZE - len, "%s\n", vpu_arb_port_str);
 	} else if (vpu_conf.data->chip_type == VPU_CHIP_S7 ||
 		vpu_conf.data->chip_type == VPU_CHIP_S7D) {
 		const char *vpu_arb_port_str = {
@@ -650,7 +661,7 @@ ssize_t vpu_sideband_show(const struct class *class,
 		"bit8: 0x10 vpu write1 arb for vdin1 line fifo\n"
 		"echo 'port enable' > /sys/class/vpu/vpu_sideband_en\n"
 		};
-		len += sprintf(buf + len, "%s\n", vpu_arb_port_str);
+		len += snprintf(buf + len, PAGE_SIZE - len, "%s\n", vpu_arb_port_str);
 
 	} else if (vpu_conf.data->chip_type == VPU_CHIP_T6X) {
 		const char *vpu_arb_port_str = {
@@ -659,7 +670,7 @@ ssize_t vpu_sideband_show(const struct class *class,
 		"bit1: 2 vpu write/read1 arb for vpp0 line fifo\n"
 		"echo 'port enable' > /sys/class/vpu/vpu_sideband_en\n"
 		};
-		len += sprintf(buf + len, "%s\n", vpu_arb_port_str);
+		len += snprintf(buf + len, PAGE_SIZE - len, "%s\n", vpu_arb_port_str);
 	} else if (vpu_conf.data->chip_type == VPU_CHIP_A9) {
 		const char *vpu_arb_port_str = {
 		"Usage:(every time enable one bit)\n"
@@ -669,13 +680,18 @@ ssize_t vpu_sideband_show(const struct class *class,
 		"bit3: 8 vpu write1 arb for vdin0/vdin1 line fifo\n"
 		"echo 'port enable' > /sys/class/vpu/vpu_sideband_en\n"
 		};
-		len += sprintf(buf + len, "%s\n", vpu_arb_port_str);
+		len += snprintf(buf + len, PAGE_SIZE - len, "%s\n", vpu_arb_port_str);
 	}
-	len += sprintf(buf + len, "vpu_sideband_en[0]: 0x%x\n", vpu_sideband_en[0]);
-	len += sprintf(buf + len, "vpu_sideband_en[1]: 0x%x\n", vpu_sideband_en[1]);
-	len += sprintf(buf + len, "vpu_sideband_en[2]: 0x%x\n", vpu_sideband_en[2]);
-	len += sprintf(buf + len, "vpu_sideband_en[3]: 0x%x\n", vpu_sideband_en[3]);
-	len += sprintf(buf + len, "vpu_sideband_en[4]: 0x%x\n", vpu_sideband_en[4]);
+	len += snprintf(buf + len, PAGE_SIZE - len,
+		"vpu_sideband_en[0]: 0x%x\n", vpu_sideband_en[0]);
+	len += snprintf(buf + len, PAGE_SIZE - len,
+		"vpu_sideband_en[1]: 0x%x\n", vpu_sideband_en[1]);
+	len += snprintf(buf + len, PAGE_SIZE - len,
+		"vpu_sideband_en[2]: 0x%x\n", vpu_sideband_en[2]);
+	len += snprintf(buf + len, PAGE_SIZE - len,
+		"vpu_sideband_en[3]: 0x%x\n", vpu_sideband_en[3]);
+	len += snprintf(buf + len, PAGE_SIZE - len,
+		"vpu_sideband_en[4]: 0x%x\n", vpu_sideband_en[4]);
 	return len;
 }
 
@@ -774,8 +790,10 @@ static ssize_t sideband_block_device_show_t7c(char *buf)
 	"bit8: reserved\n"
 	"echo 'value' > /sys/class/vpu/sideband_block_device\n"
 	};
-	len += sprintf(buf + len, "%s\n", axi_device_usage_str);
-	len += sprintf(buf + len, "sideband_block_device: %d\n", vpu_sideband_block_device);
+	len += scnprintf(buf + len, PAGE_SIZE - len,
+		"%s\n", axi_device_usage_str);
+	len += scnprintf(buf + len, PAGE_SIZE - len,
+		"sideband_block_device: %d\n", vpu_sideband_block_device);
 	return len;
 }
 
@@ -796,8 +814,10 @@ static ssize_t sideband_block_device_show_t3x(char *buf)
 	"bit8: NNA Async interface\n"
 	"echo 'value' > /sys/class/vpu/sideband_block_device\n"
 	};
-	len += sprintf(buf + len, "%s\n", axi_device_usage_str);
-	len += sprintf(buf + len, "sideband_block_device: 0x%x\n", vpu_sideband_block_device);
+	len += scnprintf(buf + len, PAGE_SIZE - len, "%s\n",
+			 axi_device_usage_str);
+	len += scnprintf(buf + len, PAGE_SIZE - len,
+			 "sideband_block_device: 0x%x\n", vpu_sideband_block_device);
 	return len;
 }
 
@@ -821,8 +841,10 @@ static ssize_t sideband_block_device_show_t6w(char *buf)
 	"bit11: AMFC Async interface\n"
 	"echo 'value' > /sys/class/vpu/sideband_block_device\n"
 	};
-	len += sprintf(buf + len, "%s\n", axi_device_usage_str);
-	len += sprintf(buf + len, "sideband_block_device: 0x%x\n", vpu_sideband_block_device);
+	len += snprintf(buf + len, PAGE_SIZE - len,
+		"%s\n", axi_device_usage_str);
+	len += snprintf(buf + len, PAGE_SIZE - len,
+		"sideband_block_device: 0x%x\n", vpu_sideband_block_device);
 	return len;
 }
 
@@ -852,8 +874,10 @@ static ssize_t sideband_block_device_show_t5w(char *buf)
 	"bit23: GE2D interface.\n"
 	"echo 'value' > /sys/class/vpu/sideband_block_device\n"
 	};
-	len += sprintf(buf + len, "%s\n", axi_device_usage_str);
-	len += sprintf(buf + len, "sideband_block_device: 0x%x\n", vpu_sideband_block_device);
+	len += scnprintf(buf + len, PAGE_SIZE - len,
+		"%s\n", axi_device_usage_str);
+	len += scnprintf(buf + len, PAGE_SIZE - len,
+		"sideband_block_device: 0x%x\n", vpu_sideband_block_device);
 	return len;
 }
 
@@ -883,8 +907,10 @@ static ssize_t sideband_block_device_show_txhd2(char *buf)
 	"bit23: GE2D interface.\n"
 	"echo 'value' > /sys/class/vpu/sideband_block_device\n"
 	};
-	len += sprintf(buf + len, "%s\n", axi_device_usage_str);
-	len += sprintf(buf + len, "sideband_block_device: 0x%x\n", vpu_sideband_block_device);
+	len += snprintf(buf + len, PAGE_SIZE - len,
+		"%s\n", axi_device_usage_str);
+	len += snprintf(buf + len, PAGE_SIZE - len,
+		"sideband_block_device: 0x%x\n", vpu_sideband_block_device);
 	return len;
 }
 
@@ -904,8 +930,10 @@ static ssize_t sideband_block_device_show_t3(char *buf)
 	"bit7: NIC4 include NNA debus, dsp, aocpu, audio, dmc, etc\n"
 	"echo 'value' > /sys/class/vpu/sideband_block_device\n"
 	};
-	len += sprintf(buf + len, "%s\n", axi_device_usage_str);
-	len += sprintf(buf + len, "sideband_block_device: 0x%x\n", vpu_sideband_block_device);
+	len += scnprintf(buf + len, PAGE_SIZE - len,
+		"%s\n", axi_device_usage_str);
+	len += scnprintf(buf + len, PAGE_SIZE - len,
+		"sideband_block_device: 0x%x\n", vpu_sideband_block_device);
 	return len;
 }
 
@@ -931,8 +959,10 @@ static ssize_t sideband_block_device_show_s7(char *buf)
 	"bit13: GE2D Async interface.\n"
 	"echo 'value' > /sys/class/vpu/sideband_block_device\n"
 	};
-	len += sprintf(buf + len, "%s\n", axi_device_usage_str);
-	len += sprintf(buf + len, "sideband_block_device: 0x%x\n", vpu_sideband_block_device);
+	len += scnprintf(buf + len, PAGE_SIZE - len,
+		"%s\n", axi_device_usage_str);
+	len += scnprintf(buf + len, PAGE_SIZE - len,
+		"sideband_block_device: 0x%x\n", vpu_sideband_block_device);
 	return len;
 }
 
@@ -947,8 +977,10 @@ static ssize_t sideband_block_device_show_t6x(char *buf)
 	"bit2: VPU1 Async interface\n"
 	"bit3: Mali/SYS Async interface\n"
 	};
-	len += sprintf(buf + len, "%s\n", axi_device_usage_str);
-	len += sprintf(buf + len, "sideband_block_device: 0x%x\n", vpu_sideband_block_device);
+	len += scnprintf(buf + len, PAGE_SIZE - len,
+		"%s\n", axi_device_usage_str);
+	len += scnprintf(buf + len, PAGE_SIZE - len,
+		"sideband_block_device: 0x%x\n", vpu_sideband_block_device);
 	return len;
 }
 
@@ -976,8 +1008,11 @@ static ssize_t sideband_block_device_show_s6(char *buf)
 	"bit18: NNA interface\n"
 	"bit19: vc9000E interface\n"
 	};
-	len += sprintf(buf + len, "%s\n", axi_device_usage_str);
-	len += sprintf(buf + len, "sideband_block_device: 0x%x\n", vpu_sideband_block_device);
+	/* sysfs show buffer is PAGE_SIZE; use snprintf to avoid overflow */
+	len += snprintf(buf + len, PAGE_SIZE - len,
+		"%s\n", axi_device_usage_str);
+	len += snprintf(buf + len, PAGE_SIZE - len,
+		"sideband_block_device: 0x%x\n", vpu_sideband_block_device);
 	return len;
 }
 
@@ -1004,8 +1039,10 @@ static ssize_t sideband_block_device_show_a9(char *buf)
 	"bit14: HC_VC interface(HCODEC/VC9000E)\n"
 	"bit15: ADH_MMC interface(DSP/HDMIRX/AMFC)\n"
 	};
-	len += sprintf(buf + len, "%s\n", axi_device_usage_str);
-	len += sprintf(buf + len, "sideband_block_device: 0x%x\n", vpu_sideband_block_device);
+	len += scnprintf(buf + len, PAGE_SIZE - len,
+		"%s\n", axi_device_usage_str);
+	len += scnprintf(buf + len, PAGE_SIZE - len,
+		"sideband_block_device: 0x%x\n", vpu_sideband_block_device);
 	return len;
 }
 
@@ -1059,10 +1096,13 @@ ssize_t vpu_sideband_block_device_store(const struct class *class,
 				     const struct class_attribute *attr,
 				     const char *buf, size_t count)
 {
-	unsigned int ret;
-	unsigned int res;
+	int ret;
+	unsigned int res = 0;
 
-	ret = kstrtoint(buf, 0, &res);
+	ret = kstrtouint(buf, 0, &res);
+	if (ret)
+		return -EINVAL;
+
 	vpu_sideband_block_device = res;
 	set_vpu_sideband_block_device(res);
 

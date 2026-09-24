@@ -2135,6 +2135,8 @@ void rx_get_audio_status(struct rx_audio_stat_s *aud_sts)
 		} else {
 			if ((rx[port].afifo_sts & 3) == 0)
 				aud_sts->aud_stb_flag = true;
+			else
+				aud_sts->aud_stb_flag = false;
 			aud_sts->aud_alloc = rx[port].aud_info.auds_ch_alloc;
 			aud_sts->aud_rcv_packet =
 				rx[port].aud_info.aud_packet_received;

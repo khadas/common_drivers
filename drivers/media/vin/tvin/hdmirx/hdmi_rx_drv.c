@@ -2054,6 +2054,8 @@ void hdmirx_get_hdr_info(struct tvin_frontend_s *fe, struct tvin_sig_property_s 
 				rx[port].rx_sig_type |= E_DRM_AMDV;
 				memcpy(prop->hdr_info.hdr_data.rawdata, (u8 *)drm_pkt, 3);
 				memcpy(prop->hdr_info.hdr_data.rawdata + 3, (u8 *)drm_pkt + 4, 28);
+			} else {
+				prop->dv_unique_drm_flag = false;
 			}
 			return;
 		} else {

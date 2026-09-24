@@ -155,7 +155,9 @@ int vdin_mmu_box_alloc_idx(void *handle, int idx, int num_pages,
 	struct vdin_mmu_box *box = handle;
 	struct codec_mm_scatter *sc;
 	int ret;
-	int i;
+	int i, j;
+	int ratio = vdin_sct_to_mmu4k_ratio();
+	int sct_pages = vdin_mmu4k_to_sct_pages(num_pages);
 
 	if (!box || idx < 0) {
 		pr_err("can't alloc mmu box(%p),idx:%d\n",
@@ -165,9 +167,9 @@ int vdin_mmu_box_alloc_idx(void *handle, int idx, int num_pages,
 	mutex_lock(&box->mutex);
 	sc = vdin_mmu_box_get_sc_from_idx(box, idx);
 	if (sc) {
-		if (sc->page_max_cnt >= num_pages) {
+		if (sc->page_max_cnt >= sct_pages) {
 			ret = codec_mm_scatter_alloc_want_pages(sc,
-				num_pages);
+				sct_pages);
 		} else {
 			codec_mm_scatter_dec_owner_user(sc, 0);
 			vdin_mmu_box_set_sc_from_idx(box, idx, NULL);
@@ -175,19 +177,29 @@ int vdin_mmu_box_alloc_idx(void *handle, int idx, int num_pages,
 		}
 	}
 	if (!sc) {
-		sc = codec_mm_scatter_alloc(num_pages + 64, num_pages,
+		sc = codec_mm_scatter_alloc(sct_pages + 64, sct_pages,
 			box->tvp_mode);
 		if (!sc) {
 			mutex_unlock(&box->mutex);
 			pr_err("alloc mmu failed, need pages=%d\n",
-				num_pages);
+				sct_pages);
 			return -1;
 		}
 		vdin_mmu_box_set_sc_from_idx(box, idx, sc);
 	}
 
-	for (i = 0; i < num_pages; i++)
-		mmu_index_adr[i] = PAGE_INDEX(sc->pages_list[i]);
+	/* num_pages is AFBCE 4KB count; 16KB kernel page splits to 4 entries */
+	for (i = 0; i < sct_pages; i++) {
+		unsigned int idx4k = PAGE_INDEX(sc->pages_list[i]);
+
+		for (j = 0; j < ratio; j++) {
+			int t = i * ratio + j;
+
+			if (t >= num_pages)
+				break;
+			mmu_index_adr[t] = idx4k + j;
+		}
+	}
 
 	mutex_unlock(&box->mutex);
 
@@ -209,6 +221,7 @@ int vdin_mmu_box_free_idx_tail(void *handle, int idx,
 	}
 	mutex_lock(&box->mutex);
 	sc = vdin_mmu_box_get_sc_from_idx(box, idx);
+	start_release_index = vdin_mmu4k_to_sct_pages(start_release_index);
 	if (sc && start_release_index < sc->page_cnt)
 		codec_mm_scatter_free_tail_pages_fast(sc,
 				start_release_index);

@@ -470,11 +470,11 @@ unsigned int count_vdin_req_mem(struct vdin_dev_s *devp)
 			PAGE_ALIGN((roundup(devp->h_active, 64) *
 				    roundup(devp->v_active, 64)) / 32
 				    /* + dolby_size_byte*/);
-			/*((h * v * byte_per_pixel + dolby) / page_size) * 4(one address size)
-			 * total max_buffer_num
+			/*((h * v * byte_per_pixel + dolby) / 4096) * 4(one address size)
+			 * AFBCE MMU page is always 4KB, not kernel PAGE_SIZE
 			 */
 			devp->afbce_info->frame_table_size =
-				roundup(((devp->vf_mem_size * 4) / PAGE_SIZE), 4);
+				roundup(((devp->vf_mem_size * 4) / AFBCE_MMU_PAGE_SIZE), 4);
 			devp->afbce_info->frame_body_size = devp->vf_mem_size;
 			if (devp->is_vfce_en) {
 				h_tmp = roundup(devp->h_active, 64);

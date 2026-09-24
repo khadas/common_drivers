@@ -413,6 +413,39 @@ error:
 	return ret;
 }
 
+static size_t vdin_sct_body_size(struct vdin_dev_s *devp)
+{
+	return (size_t)devp->msct_top.mmu_4k_number * AFBCE_MMU_PAGE_SIZE;
+}
+
+#ifdef CONFIG_AMLOGIC_ENABLE_VIDEO_PIPELINE_DUMP_DATA
+#ifndef CONFIG_AMLOGIC_ZAPPER_CUT
+static void vdin_dump_sct_pad_zero_file(struct file *filp, loff_t *pos,
+					size_t copied, size_t body_size)
+{
+	char zero_buf[512];
+	size_t remain;
+	int ret;
+
+	if (!filp || !pos || *pos < 0 || copied >= body_size)
+		return;
+
+	remain = body_size - copied;
+	while (remain > 0) {
+		size_t chunk = min_t(size_t, remain, sizeof(zero_buf));
+
+		memset(zero_buf, 0, chunk);
+		ret = kernel_write(filp, zero_buf, chunk, pos);
+		if (ret <= 0) {
+			pr_err("sct pad zero write failed: %zd, remain:%zu\n", ret, remain);
+			break;
+		}
+		remain -= (size_t)ret;
+	}
+}
+#endif
+#endif
+
 static ssize_t dump_vdin_sct_body_show(struct kobject *kobj,
 			char *buf, loff_t off, size_t count)
 {
@@ -420,7 +453,8 @@ static ssize_t dump_vdin_sct_body_show(struct kobject *kobj,
 	struct device *dev = kobj_to_dev(kobj);
 	struct vdin_dev_s *devp = dev_get_drvdata(dev);
 	struct dump_info_s *info;
-	u32 sizeimage;
+	size_t body_size;
+	size_t sc_data_size;
 	size_t to_copy = 0;
 	bool is_data_end;
 	struct codec_mm_scatter *sc;
@@ -455,14 +489,15 @@ static ssize_t dump_vdin_sct_body_show(struct kobject *kobj,
 			ret = -4;
 			goto error;
 		}
-		info->sizeimage = devp->msct_top.mmu_4k_number * PAGE_SIZE;
+		info->sizeimage = vdin_sct_body_size(devp);
 		info->sc_page_cnt = info->sc->page_cnt;
 	}
 
-	sizeimage = info->sizeimage;
+	body_size = info->sizeimage;
 	sc = info->sc;
+	sc_data_size = sc ? (size_t)info->sc_page_cnt * PAGE_SIZE : 0;
 
-	if (off >= sizeimage) {
+	if (off >= body_size) {
 		mutex_unlock(&info->mutex);
 		return 0;
 	}
@@ -473,10 +508,12 @@ static ssize_t dump_vdin_sct_body_show(struct kobject *kobj,
 		goto error;
 	}
 
-	sct_page_idx = off / PAGE_SIZE;
-	sct_page_offset = off % PAGE_SIZE;
+	to_copy = min_t(size_t, count, body_size - off);
 
-	if (sc && sct_page_idx < info->sc_page_cnt) {
+	if (off < sc_data_size) {
+		sct_page_idx = off / PAGE_SIZE;
+		sct_page_offset = off % PAGE_SIZE;
+
 		info->phy_addr = vdin_sct_get_page_addr(sc, sct_page_idx);
 		info->highmem_flag = PageHighMem(phys_to_page(info->phy_addr));
 
@@ -496,36 +533,25 @@ static ssize_t dump_vdin_sct_body_show(struct kobject *kobj,
 
 		vdin_dma_flush(devp, info->vir_addr, PAGE_SIZE, DMA_FROM_DEVICE);
 
-		to_copy = min_t(size_t, count, PAGE_SIZE - sct_page_offset);
+		to_copy = min_t(size_t, to_copy, PAGE_SIZE - sct_page_offset);
 		memcpy(buf, info->vir_addr + sct_page_offset, to_copy);
 
 		if (devp->debug.vdin_dbg_en & DBG_VDIN_DUMP)
-			pr_info("sct page id:%zu (%u %d), paddr:0x%lx, mem:%d",
-				sct_page_idx, info->sc_page_cnt, devp->msct_top.mmu_4k_number,
+			pr_info("sct page %zu off:%llu (%u %zu), paddr:0x%lx, mem:%d", sct_page_idx,
+				(unsigned long long)off, info->sc_page_cnt, body_size,
 				(unsigned long)info->phy_addr, info->highmem_flag);
 
 		if (info->highmem_flag)
 			vdin_unmap_phyaddr(info->vir_addr);
-	}
-
-	if (sc && sct_page_idx >= info->sc_page_cnt &&
-		sct_page_idx < devp->msct_top.mmu_4k_number) {
-		if (!info->vir_addr) {
-			mutex_unlock(&info->mutex);
-			ret = -7;
-			goto error;
-		}
-
-		to_copy = min_t(size_t, count, PAGE_SIZE - sct_page_offset);
+	} else {
 		memset(buf, 0, to_copy);
 
 		if (devp->debug.vdin_dbg_en & DBG_VDIN_DUMP)
-			pr_info("sct 4k page id:%zu (%u %d), paddr:0x%lx, mem:%d",
-				sct_page_idx, info->sc_page_cnt,  devp->msct_top.mmu_4k_number,
-				(unsigned long)info->phy_addr, info->highmem_flag);
+			pr_info("off:%llu sct zero pad (%u %zu)", (unsigned long long)off,
+				info->sc_page_cnt, body_size);
 	}
 
-	is_data_end = (off + to_copy) >= info->sizeimage;
+	is_data_end = (off + to_copy) >= body_size;
 
 	if (is_data_end) {
 		pr_info("dump vdin%d sct body ok %dx%d %s %d bit addr:0x0 sct:%d\n",
@@ -736,7 +762,7 @@ static ssize_t dump_vdin_afbc_body_show(struct file *filp, struct kobject *kobj,
 	info = &devp->debug.dump_info_afbc_body;
 
 	if (devp->mem_type == VDIN_MEM_TYPE_SCT) {
-		info->sizeimage = devp->msct_top.mmu_4k_number * PAGE_SIZE;
+		info->sizeimage = vdin_sct_body_size(devp);
 		to_copy = dump_vdin_sct_body_show(kobj, buf, off, count);
 		return to_copy;
 	}
@@ -911,6 +937,8 @@ static void vdin_dump_write_sct_mem_user(struct vdin_dev_s *devp,
 	void *buf_body = NULL;
 	struct vdin_mmu_box *box = NULL;
 	size_t offset = 0;
+	size_t body_size = vdin_sct_body_size(devp);
+	size_t chunk;
 	int ret = 0;
 
 	box = devp->msct_top.box;
@@ -927,13 +955,14 @@ static void vdin_dump_write_sct_mem_user(struct vdin_dev_s *devp,
 		goto error;
 	}
 
-	for (i = 0; i < sc->page_cnt; i++) {
+	for (i = 0; i < sc->page_cnt && offset < body_size; i++) {
 		phy_addr = vdin_sct_get_page_addr(sc, i);
 		if (!phy_addr) {
 			pr_info("[%d] phy_addr == 0\n", i);
 			continue;
 		}
 
+		chunk = min_t(size_t, PAGE_SIZE, body_size - offset);
 		highmem_flag = PageHighMem(phys_to_page(phy_addr));
 		if (highmem_flag == 0) {
 			if ((devp->cma_config_flag & 0xfff) == 0x101)
@@ -941,21 +970,22 @@ static void vdin_dump_write_sct_mem_user(struct vdin_dev_s *devp,
 			else if ((devp->cma_config_flag & 0xfff) == 0)
 				buf_body = phys_to_virt(phy_addr);
 
-			pr_debug("[%d] Low phy_addr=0x%lx,buf_body=0x%lx,page:0x%lx\n", i,
-					 phy_addr, (unsigned long)buf_body, PAGE_SIZE);
-
-			if (offset + PAGE_SIZE > buffer_size) {
-				pr_err("Buffer overflow at index %d\n", i);
-				break;
-			}
 			if (!buf_body) {
 				mutex_unlock(&box->mutex);
 				ret = -3;
 				goto error;
 			}
-			vdin_dma_flush(devp, buf_body, PAGE_SIZE, DMA_FROM_DEVICE);
-			memcpy(output_buffer + offset, buf_body, PAGE_SIZE);
-			offset += PAGE_SIZE;
+
+			pr_debug("[%d] Low phy_addr=0x%lx,buf_body=0x%lx,chunk:0x%zx\n", i,
+					 phy_addr, (unsigned long)buf_body, chunk);
+
+			if (offset + chunk > buffer_size) {
+				pr_err("Buffer overflow at index %d\n", i);
+				break;
+			}
+			vdin_dma_flush(devp, buf_body, chunk, DMA_FROM_DEVICE);
+			memcpy(output_buffer + offset, buf_body, chunk);
+			offset += chunk;
 		} else {
 			buf_body = vdin_vmap(phy_addr, PAGE_SIZE);
 			if (!buf_body) {
@@ -964,41 +994,30 @@ static void vdin_dump_write_sct_mem_user(struct vdin_dev_s *devp,
 				goto error;
 			}
 
-			pr_debug("[%d] High phy_addr=0x%lx,buf_body=0x%lx,page:0x%lx\n", i,
-					 phy_addr, (unsigned long)buf_body, PAGE_SIZE);
+			pr_debug("[%d] High phy_addr=0x%lx,buf_body=0x%lx,chunk:0x%zx\n", i,
+					 phy_addr, (unsigned long)buf_body, chunk);
 
-			if (offset + PAGE_SIZE > buffer_size) {
+			if (offset + chunk > buffer_size) {
 				pr_err("Buffer overflow at index %d\n", i);
 				vdin_unmap_phyaddr(buf_body);
 				break;
 			}
 
-			vdin_dma_flush(devp, buf_body, PAGE_SIZE, DMA_FROM_DEVICE);
-			memcpy(output_buffer + offset, buf_body, PAGE_SIZE);
-			offset += PAGE_SIZE;
+			vdin_dma_flush(devp, buf_body, chunk, DMA_FROM_DEVICE);
+			memcpy(output_buffer + offset, buf_body, chunk);
+			offset += chunk;
 			vdin_unmap_phyaddr(buf_body);
 		}
 	}
 
-	pr_info("[%d] page_cnt=%d,mmu_4k_number:%d\n", i,
-			sc->page_cnt, devp->msct_top.mmu_4k_number);
-
-	if (highmem_flag == 0) {
-		for (i = sc->page_cnt; i < devp->msct_top.mmu_4k_number; i++) {
-			if (offset + PAGE_SIZE > buffer_size) {
-				break;
-			}
-			if (!buf_body) {
-				mutex_unlock(&box->mutex);
-				ret = -7;
-				goto error;
-			}
-			pr_debug("[%d] Low phy_addr=0x%lx,buf_body=0x%lx,page:0x%lx\n", i,
-					 phy_addr, (unsigned long)buf_body, PAGE_SIZE);
-			memcpy(output_buffer + offset, buf_body, PAGE_SIZE);
-			offset += PAGE_SIZE;
-		}
+	if (offset < body_size && offset < buffer_size) {
+		chunk = min_t(size_t, body_size - offset, buffer_size - offset);
+		memset(output_buffer + offset, 0, chunk);
+		offset += chunk;
 	}
+
+	pr_info("[%d] page_cnt=%d,mmu_4k_number:%d,body_size:%zu\n", i,
+			sc->page_cnt, devp->msct_top.mmu_4k_number, body_size);
 
 	mutex_unlock(&box->mutex);
 	return;
@@ -1271,6 +1290,8 @@ static void vdin_dump_write_sct_mem(struct vdin_dev_s *devp,
 	loff_t pos = 0;
 	void *buf_body = NULL;
 	struct vdin_mmu_box *box = NULL;
+	size_t body_size = vdin_sct_body_size(devp);
+	size_t chunk;
 	int ret = 0;
 
 	box = devp->msct_top.box;
@@ -1285,45 +1306,45 @@ static void vdin_dump_write_sct_mem(struct vdin_dev_s *devp,
 		ret = -2;
 		goto error;
 	}
-	for (i = 0; i < sc->page_cnt; i++) {//devp->msct_top.mmu_4k_number
+	for (i = 0; i < sc->page_cnt && (size_t)pos < body_size; i++) {
 		phy_addr = vdin_sct_get_page_addr(sc, i);
 		if (!phy_addr) {
 			pr_info("[%d] phy_addr == 0\n", i);
 			continue;
 		}
+		chunk = min_t(size_t, PAGE_SIZE, body_size - (size_t)pos);
 		highmem_flag = PageHighMem(phys_to_page(phy_addr));
 		if (highmem_flag == 0) {
 			if ((devp->cma_config_flag & 0xfff) == 0x101)
 				buf_body = codec_mm_phys_to_virt(phy_addr);
 			else if ((devp->cma_config_flag & 0xfff) == 0)
 				buf_body = phys_to_virt(phy_addr);
-			pr_debug("[%d] Low phy_addr=0x%lx,buf_body=0x%lx,page:0x%lx\n", i,
-				phy_addr, (unsigned long)buf_body, PAGE_SIZE);
-			vdin_dma_flush(devp, buf_body, PAGE_SIZE,
-				       DMA_FROM_DEVICE);
-			kernel_write(filp, buf_body, PAGE_SIZE, &pos);
-		} else {
-			buf_body = vdin_vmap(phy_addr, PAGE_SIZE);
 			if (!buf_body) {
+				mutex_unlock(&box->mutex);
 				ret = -3;
 				goto error;
 			}
-			pr_debug("[%d] High phy_addr=0x%lx,buf_body=0x%lx,page:0x%lx\n", i,
-				phy_addr, (unsigned long)buf_body, PAGE_SIZE);
-			vdin_dma_flush(devp, buf_body, PAGE_SIZE, DMA_FROM_DEVICE);
-			kernel_write(filp, buf_body, PAGE_SIZE, &pos);
+			pr_debug("[%d] Low phy_addr=0x%lx,buf_body=0x%lx,chunk:0x%zx\n", i,
+				phy_addr, (unsigned long)buf_body, chunk);
+			vdin_dma_flush(devp, buf_body, chunk, DMA_FROM_DEVICE);
+			kernel_write(filp, buf_body, chunk, &pos);
+		} else {
+			buf_body = vdin_vmap(phy_addr, PAGE_SIZE);
+			if (!buf_body) {
+				mutex_unlock(&box->mutex);
+				ret = -4;
+				goto error;
+			}
+			pr_debug("[%d] High phy_addr=0x%lx,buf_body=0x%lx,chunk:0x%zx\n", i,
+				phy_addr, (unsigned long)buf_body, chunk);
+			vdin_dma_flush(devp, buf_body, chunk, DMA_FROM_DEVICE);
+			kernel_write(filp, buf_body, chunk, &pos);
 			vdin_unmap_phyaddr(buf_body);
 		}
 	}
-	pr_info("[%d] page_cnt=%d,mmu_4k_number:%d\n", i,
-		sc->page_cnt, devp->msct_top.mmu_4k_number);
-	if (highmem_flag == 0) {
-		for (i = sc->page_cnt; i < devp->msct_top.mmu_4k_number; i++) {
-			pr_debug("[%d] Low phy_addr=0x%lx,buf_body=0x%lx,page:0x%lx\n", i,
-				phy_addr, (unsigned long)buf_body, PAGE_SIZE);
-			kernel_write(filp, buf_body, PAGE_SIZE, &pos);
-		}
-	}
+	vdin_dump_sct_pad_zero_file(filp, &pos, (size_t)pos, body_size);
+	pr_info("[%d] page_cnt=%d,mmu_4k_number:%d,body_size:%zu,wrote:%lld\n", i,
+		sc->page_cnt, devp->msct_top.mmu_4k_number, body_size, (long long)pos);
 
 	mutex_unlock(&box->mutex);
 	return;
@@ -6253,9 +6274,9 @@ static void vdin_dump_sct_state(struct vdin_dev_s *devp)
 			devp->msct_top.sct_stat[i].cur_page_cnt,
 			devp->afbce_info->fm_body_paddr[i]);
 	}
-	pr_info("max_buf_mum:%d,mmu number:%d,total pages vf:%d,size:%ld KB\n",
+	pr_info("max_buf_num:%d,mmu number:%d,total pages vf:%d,size:%lu KB\n",
 		devp->msct_top.max_buf_num, devp->msct_top.mmu_4k_number,
-		sum, (sum * PAGE_SIZE) / 1024);
+		sum, ((unsigned long)sum * AFBCE_MMU_PAGE_SIZE) / 1024);
 
 	box = devp->msct_top.box;
 	if (!box) {
@@ -6274,7 +6295,8 @@ static void vdin_dump_sct_state(struct vdin_dev_s *devp)
 			i, sc->page_max_cnt, sc->page_cnt,
 			sc->page_tail, sc->page_used);
 	}
-	pr_info("total pages codec_mm_scatter:%d,size:%ld KB\n", sum, (sum * PAGE_SIZE) / 1024);
+	pr_info("total pages codec_mm_scatter:%d,size:%lu KB\n", sum,
+		((unsigned long)sum * PAGE_SIZE) / 1024);
 }
 
 ssize_t sct_attr_show(struct device *dev,

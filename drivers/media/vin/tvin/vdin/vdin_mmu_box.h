@@ -17,8 +17,27 @@
 #include <linux/kfifo.h>
 #include <linux/kthread.h>
 #include <linux/slab.h>
+#include <linux/mm.h>
 #include <linux/amlogic/media/codec_mm/codec_mm_scatter.h>
 #include <linux/platform_device.h>
+
+/* AFBCE MMU body page is always 4KB, independent of kernel PAGE_SIZE */
+#define AFBCE_MMU_PAGE_SHIFT	SCATTER_PAGE_SHIFT
+#define AFBCE_MMU_PAGE_SIZE	BIT(AFBCE_MMU_PAGE_SHIFT) /* 4kb bytes*/
+
+static inline int vdin_sct_to_mmu4k_ratio(void)
+{
+	return PAGE_SIZE >> AFBCE_MMU_PAGE_SHIFT; /* 4kb:1;16kb:4;*/
+}
+
+static inline int vdin_mmu4k_to_sct_pages(int mmu_4k)
+{
+	int ratio = vdin_sct_to_mmu4k_ratio();
+
+	if (ratio <= 1)
+		return mmu_4k;
+	return DIV_ROUND_UP(mmu_4k, ratio);
+}
 
 struct sc_list_expand {
 	int index;

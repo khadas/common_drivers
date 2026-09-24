@@ -100,4 +100,5 @@ void hw_dae_update_interlace(struct PRM_DPSS_TOP *prm_top,
 void hw_dae_update_interlace_cfg(struct PRM_DPSS_TOP *prm_top,
 				unsigned int cnt);
 
+void dpss_packet_update_dpe(struct PRM_DPSS_TOP *prm_top, unsigned int idx);
 #endif //_DPSS_PROC_IRQ_BASE_H_

@@ -729,6 +729,7 @@ void hw_process_dpe1_frm_rst(int cfg_slc,
 		hw_check_nr_ro(dpss_dpe_nr_frm_cnt, SRC_IDX_NR);
 		//ary send_event_to_sv(DPSS_DPE1_EVENT, dpss_dpe_nr_frm_cnt);
 	}
+	dpss_packet_update_dpe(prm_top, (dpss_dpe_nr_frm_cnt % prm_top->num_dpe_o));
 
 	if (prm_top->bbd_parallel == 1)
 		dbg_h2("in bbd parallel mode,do nothing\n");

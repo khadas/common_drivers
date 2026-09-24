@@ -140,6 +140,7 @@ module_param_named(dpss_o_42210_2p, dpss_o_42210_2p, uint, 0664);
  * [8] : for little mem mode: dct bypass, dae/dpe bypass,
  *	out use afrc yuv420 10bit,
  *	mem cut down
+ * [12]: for use afrc yuv420 10bit
  */
 unsigned int nr_bypass_test;
 module_param_named(nr_bypass_test, nr_bypass_test, uint, 0664);
@@ -1577,7 +1578,7 @@ void nr_dpe_pps_para(struct dpss_ch_s *pch,
 	pps->pps_en = pch->c.prm_top.is_pps;
 	pps->di2pps_en = pch->c.prm_top.is_di2pps;
 
-	dbg_h2("%s:0is_pps dsx ch= %d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n", __func__,
+	dbg_pps0("%s:0is_pps dsx ch= %d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n", __func__,
 		pch->c.prm_top.ch, pch->c.prm_top.pps_dsx,
 		pch->c.prm_top.pps_dsy, width, height,
 		pch->d->is_i, pch->c.prm_top.is_pps,
@@ -2374,7 +2375,7 @@ unsigned int dpss_dbg_0709; //disable reset
 module_param_named(dpss_dbg_0709, dpss_dbg_0709, uint, 0664);
 
 void nr_only_int(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs,
-		 struct vframe_s *vf, bool light_chg)
+		 struct vframe_s *vf, bool light_chg, bool packet_chg)
 {
 	struct PRM_DPSS_TOP *prm_top = &pch->c.prm_top;//&prm_dpss_top;
 	struct PRM_DPSS_DAE *prm_dae = &pch->c.prm_dae;//&prm_dpss_dae;
@@ -2699,6 +2700,7 @@ void nr_only_int(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs,
 	}
 	if ((pch->c.o_afbc & C_BIT1) &&
 	     (pch->c.parm.di_parm.output_format & DPSS_OUTPUT_AFRC_YUV420_10 ||
+	      nr_bypass_test & C_BIT12 ||
 	      pch->c.en_bypass ||
 	      dpss_o_mode & C_BIT4)) {
 		prm_top->out_mode = OUT_YUV420_NV21; //
@@ -2989,12 +2991,14 @@ void nr_only_int(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs,
 	nr_dpe_pps_cfg(prm_top, pch, vfs);
 	if (!light_chg) {
 		_prm_top_init_buffer(prm_top, pch, src);
+		dpss_packet_update_all(pch, prm_top);
 		hw_init_small_addr(prm_top, src);
 		pps->trig_pps = 1;
 		pps->backup_pps = pps->pps_en;
 		dbg_pps0("ch[%d] pps->trig_pps = %d\n",
 		pch->c.ch, pps->trig_pps);
 	} else {
+		dpss_packet_update_light_reset(pch, prm_top);
 		if (pps->pps_en && pps->backup_pps)
 			pps->trig_pps = 5;//576>>320
 		else if (!pps->pps_en && !pps->backup_pps)
@@ -3019,7 +3023,8 @@ void nr_only_int(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs,
 		hw_cfg_dpss_top(prm_top);
 	else
 		hw_cfg_dpss_buff_addr_src0_nro(prm_top,
-			pch->c.o_afbc ? true : false);
+			pch->c.o_afbc ? true : false,
+			packet_chg);
 
 	if (dpss_is_h_first_ch(pch))
 		hw_cfg_dpss_inp(prm_top, prm_dpss_inp);
@@ -3034,7 +3039,7 @@ void nr_only_int(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs,
 	if (pch->d->nr_cp_mode && !pch->c.ch) {
 		prm_top->dae_nr_mode = DAE_BYPS_MODE;
 		prm_top->dpe_nr_mode = DPE_NR_BYPS;
-		dbg_h0("nr_bypass_test %d\n", prm_top->dae_nr_mode);
+		dbg_h0("dae_nr_mode %d\n", prm_top->dae_nr_mode);
 	}
 	if (pch->d->mode_drct) {
 		prm_top->dae_nr_mode = DAE_BYPS_MODE;

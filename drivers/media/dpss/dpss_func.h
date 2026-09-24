@@ -231,6 +231,11 @@ void dpss_buf_infor(struct dpss_ch_s *pch);
 void dpss_buf_infor_4k(struct dpss_ch_s *pch);
 void dpss_buf_reg(struct dpss_ch_s *pch);
 void dpss_buf_unreg(struct dpss_ch_s *pch);
+void dpss_packet_update_all(struct dpss_ch_s *pch,
+			struct PRM_DPSS_TOP *prm_top);
+void dpss_packet_update_light_reset(struct dpss_ch_s *pch,
+			struct PRM_DPSS_TOP *prm_top);
+void dpss_packet_update_dpe(struct PRM_DPSS_TOP *prm_top, unsigned int idx);
 
 void dpss_rdma_pre_tab_reg(struct dpss_ch_s *pch);
 void dpss_rdma_pre_tab_unreg(struct dpss_ch_s *pch);
@@ -253,7 +258,8 @@ void hw_init_part1(struct vframe_s *vfrm);
 //move to hw: void f_dpss_hw_init(struct PRM_DPSS_TOP *prm_top);
 
 void nr_only_int(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs,
-		 struct vframe_s *vf, bool light_chg);
+		 struct vframe_s *vf, bool light_chg,
+		 bool packe_chg);
 bool nr_only_input_buf(struct dpss_ch_s *pch, struct dpss_nr_i_s *nr_i);
 bool nr_only_rd(struct dpss_ch_s *pch, unsigned int *idx);
 void nr_h_wait_mode(struct dpss_ch_s *pch);

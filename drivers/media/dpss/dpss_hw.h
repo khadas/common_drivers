@@ -17,7 +17,7 @@ extern u32 dpss_disp0_frm_cnt;
 
 void hw_cfg_dpss_top(struct PRM_DPSS_TOP *prm_top);
 void hw_cfg_dpss_buff_addr_src0_nro(struct PRM_DPSS_TOP *prm_top,
-					bool sel);
+					bool sel, bool packet_chg);
 
 void hw_cfg_dpss_inp(struct PRM_DPSS_TOP *prm_top,
 	struct PRM_DPSS_INP  prm_inp);

@@ -91,8 +91,11 @@ unsigned int dpss_hw_pause;
 module_param_named(dpss_hw_pause, dpss_hw_pause, uint, 0664);
 
 unsigned int pass_cnt; //crc
-
-unsigned int dpss_light_chg = 0x1;
+/* bit 0: enable light chg
+ * bit 4: light reset doesn't care frc;
+ * bit 8: light reset doesn't care packet mode
+ */
+unsigned int dpss_light_chg = C_BIT0;
 module_param_named(dpss_light_chg, dpss_light_chg, uint, 0664);
 
 //bit[15:0] src0 en: bit 15
@@ -1100,7 +1103,7 @@ unsigned int dpss_sub_chg_nr(struct dpss_ch_s *pch, struct vframe_s *vfm)
 				nr_bypass_test &= ~C_BIT4;
 			if (tmp != (nr_bypass_test & C_BIT4)) {
 				dbg_i0("%s:dv cp2:%d -> %d\n",
-					__func__, tmp, nr_bypass_test);
+					__func__, tmp, nr_bypass_test & 0xff);
 			}
 		}
 	}
@@ -1426,8 +1429,10 @@ void dpss_reg_val(struct dpss_ch_s *pch)
 
 	if (!pch->c.ch		&&
 	    !pch->c.en_frc_only	&&
+	    !pch->c.parm.di_parm.is_interlace &&
 	    (pch->c.parm.di_parm.output_format & DPSS_OUTPUT_AFRC_YUV420_10 ||
-	     pch->c.en_bypass)) {
+	     pch->c.en_bypass ||
+	     nr_bypass_test & C_BIT12)) {
 		pch->c.o_afrc_mode = 1; //yuv420 10
 		pch->c.packet_mode = 1;
 		pch->c.en_packet = true;
@@ -1602,7 +1607,7 @@ void dpss_s_reg(struct dpss_ch_s *pch)
 		DBG_ERR("%s:ch[%d]\n", __func__, pch->c.ch);
 		return;
 	}
-	dbg_i2("%s:ch[%d]\n", __func__, pch->c.ch);
+	dbg_s0("%s:ch[%d]\n", __func__, pch->c.ch);
 	dpss_reg_val(pch);
 	if (pch->c.parm.di_parm.buffer_mode == DPSS_BUFFER_MODE_ALLOC_FAST)
 		dpss_trig_mem_alloc_di(pch);
@@ -1619,7 +1624,7 @@ void dpss_s_reg(struct dpss_ch_s *pch)
 /* unreg_step 1: trig internal unreg flow. */
 void dpss_s_unreg_step1(struct dpss_ch_s *pch)
 {
-	dbg_i0("%s:ch[%d]\n", __func__, pch->c.ch);
+	dbg_s0("%s:ch[%d]\n", "unreg1", pch->c.ch);
 	nr_unreg_hw(pch);
 	frc_unreg_hw(pch->c.ch);
 }
@@ -2015,8 +2020,8 @@ void dpss_h_parser_nr(struct dpss_ch_s *pch)
 		     !VFM_IS_I_SRC(vfm->type) &&
 		    !pch->c.disable_light	&&
 			 !VFM_IS_HDMI_SRC(vfm->source_type) &&
-			dpss_frc_get_enable() &&
-			!packet_chg)
+		     (dpss_frc_get_enable() || dpss_light_chg & C_BIT4) &&
+		     (!packet_chg || dpss_light_chg & C_BIT8))
 			light_chg = true;
 
 		if (pch->c.ch == 0 && pch->d->frc_link &&
@@ -2051,14 +2056,14 @@ void dpss_h_parser_nr(struct dpss_ch_s *pch)
 			dpss_packet_reset(pch);
 		if (!light_chg) {
 			dpss_h_b_int(pch);
-			nr_only_int(pch, &nr_i->sub_vf_in, nr_i->in_vfm, light_chg);
+			nr_only_int(pch, &nr_i->sub_vf_in, nr_i->in_vfm, light_chg, packet_chg);
 			if (!pch->d->di_front)
 				dpss_input_q_init(&pch->q);
 			pch->c.in_cnt = 0;
 			pch->c.out_cnt = 0;
 			pch->c.disp_cnt = 0;
 		} else {
-			nr_only_int(pch, &nr_i->sub_vf_in, nr_i->in_vfm, light_chg);
+			nr_only_int(pch, &nr_i->sub_vf_in, nr_i->in_vfm, light_chg, packet_chg);
 		}
 
 		pch->c.last_chg = false;	//use this to start doing que input
@@ -2517,6 +2522,7 @@ void out_put_vf(struct dpss_ch_s *pch, unsigned int idx, bool output_last, bool 
 	struct dpss_blk_s *blk;
 	struct PRM_DPSS_DPE *prm_dpe = &pch->c.prm_dpe;
 	static u32 last_bl;
+	struct nr_frame_addr *p_nr;
 
 	if (output_last) {
 		dbg_h1("%s:output_last: in=%d, out=%d\n", __func__, pch->c.in_cnt, pch->c.out_cnt);
@@ -2526,7 +2532,7 @@ void out_put_vf(struct dpss_ch_s *pch, unsigned int idx, bool output_last, bool 
 	}
 
 	vf_idx = pch->c.out_cnt % pch->c.in_b_nub;
-
+	p_nr = &prm_top->nr_w_addr[0];
 	if (dpss_slt_mode)
 		if (pch->c.out_cnt == 0)
 			pass_cnt = 0;
@@ -2729,8 +2735,8 @@ void out_put_vf(struct dpss_ch_s *pch, unsigned int idx, bool output_last, bool 
 		    VIDTYPE_COMPRESS | VIDTYPE_SCATTER | VIDTYPE_VIU_NV12;
 		vfm->compWidth = vfm->width;
 		vfm->compHeight = vfm->height;
-		vfm->compBodyAddr = pch->c.addr_nr[b_idx];
-		vfm->compHeadAddr = pch->c.addr_afbc_info[hd_idx];
+		vfm->compBodyAddr = p_nr[bb_idx].body_y;//pch->c.addr_nr[b_idx];
+		vfm->compHeadAddr = p_nr[bb_idx].head_y;//pch->c.addr_afbc_info[hd_idx];
 		if (vfm->type_ext & VIDTYPE_EXT_AFRC_COMPRESS)
 			vfm->type_ext &= ~VIDTYPE_EXT_AFRC_COMPRESS;
 		dbg_i2("ch[%d]:afbce:o:vfm:type=0x%x:0x%lx\n", pch->c.ch,
@@ -2772,13 +2778,13 @@ void out_put_vf(struct dpss_ch_s *pch, unsigned int idx, bool output_last, bool 
 		vfm->type_ext |= VIDTYPE_EXT_AFRC_COMPRESS;
 		vfm->compWidth = vfm->width;
 		vfm->compHeight = vfm->height;
-		vfm->compBodyAddr = pch->c.addr_nr[b_idx];
-		vfm->compHeadAddr = pch->c.addr_afbc_info[hd_idx];
+		vfm->compBodyAddr = p_nr[bb_idx].body_y;//pch->c.addr_nr[b_idx];
+		vfm->compHeadAddr = p_nr[bb_idx].head_y;//pch->c.addr_afbc_info[hd_idx];
 
-		vfm->afrc_info.luma_head_addr = pch->c.addr_afbc_info[hd_idx];
-		vfm->afrc_info.luma_body_addr = pch->c.addr_nr[b_idx];
-		vfm->afrc_info.chrm_head_addr = pch->c.addr_afbc_info_c[hd_idx];
-		vfm->afrc_info.chrm_body_addr = pch->c.addr_nr_uv[b_idx];
+		vfm->afrc_info.luma_head_addr = p_nr[bb_idx].head_y;
+		vfm->afrc_info.luma_body_addr = p_nr[bb_idx].body_y;
+		vfm->afrc_info.chrm_head_addr = p_nr[bb_idx].head_c;
+		vfm->afrc_info.chrm_body_addr = p_nr[bb_idx].body_c;
 		vfm->afrc_info.luma_header_en = dpss_afrc_head;
 		vfm->afrc_info.chrm_header_en = dpss_afrc_head;
 		vfm->afrc_info.luma_dict_en = prm_top->comp_setting.afrc_dict_mode_y;
@@ -2800,7 +2806,7 @@ void out_put_vf(struct dpss_ch_s *pch, unsigned int idx, bool output_last, bool 
 			cvs->bit_depth = 10;
 			cvs->block_mode = 0;
 			cvs->endian = 0;
-			cvs->phy_addr = pch->c.addr_dw[b_idx];
+			cvs->phy_addr = p_nr[bb_idx].dw_y;//pch->c.addr_dw[b_idx];
 			cvs->width = (vfm->width * 5) / 2;
 			cvs->width = roundup(cvs->width, canvas_align_width);
 			cvs->height = vfm->height;
@@ -2818,7 +2824,7 @@ void out_put_vf(struct dpss_ch_s *pch, unsigned int idx, bool output_last, bool 
 			cvs->bit_depth = 10;
 			cvs->block_mode = 0;
 			cvs->endian = 0;
-			cvs->phy_addr = pch->c.addr_dw[b_idx];
+			cvs->phy_addr = p_nr[bb_idx].dw_y;//pch->c.addr_dw[b_idx];
 			cvs->width = (vfm->width * 5) / 4;
 			cvs->width = roundup(cvs->width, canvas_align_width);
 			cvs->height = vfm->height;
@@ -2827,7 +2833,7 @@ void out_put_vf(struct dpss_ch_s *pch, unsigned int idx, bool output_last, bool 
 			cvs->bit_depth = 10;
 			cvs->block_mode = 0;
 			cvs->endian = 0;
-			cvs->phy_addr = pch->c.addr_dwuv[b_idx];
+			cvs->phy_addr = p_nr[bb_idx].dw_c;//pch->c.addr_dwuv[b_idx];
 			cvs->width = (vfm->width * 5) / 4;
 			cvs->width = roundup(cvs->width, canvas_align_width);
 			cvs->height = vfm->height;
@@ -2849,7 +2855,7 @@ void out_put_vf(struct dpss_ch_s *pch, unsigned int idx, bool output_last, bool 
 			cvs->bit_depth = 8;
 			cvs->block_mode = 0;
 			cvs->endian = 0;
-			cvs->phy_addr = pch->c.addr_dw[b_idx];
+			cvs->phy_addr = p_nr[bb_idx].dw_y;//pch->c.addr_dw[b_idx];
 			cvs->width = vfm->width;
 			cvs->height = vfm->height;
 
@@ -2857,7 +2863,7 @@ void out_put_vf(struct dpss_ch_s *pch, unsigned int idx, bool output_last, bool 
 			cvs->bit_depth = 8;
 			cvs->block_mode = 0;
 			cvs->endian = 0;
-			cvs->phy_addr = pch->c.addr_dwuv[b_idx];
+			cvs->phy_addr = p_nr[bb_idx].dw_c;//pch->c.addr_dwuv[b_idx];
 			cvs->width = vfm->width;
 			cvs->height = vfm->height >> 1;
 			dbg_i2("%s:wh=%d %d, xy=%d %d\n", __func__, vfm->width,
@@ -2910,7 +2916,7 @@ void out_put_vf(struct dpss_ch_s *pch, unsigned int idx, bool output_last, bool 
 		vfm->canvas0Addr = (u32)-1;
 		cvs = &vfm->canvas0_config[0];
 		cvs->bit_depth = 8;
-		cvs->phy_addr = pch->c.addr_nr[b_idx];
+		cvs->phy_addr = p_nr[bb_idx].body_y;//pch->c.addr_nr[b_idx];
 		if (!dpss_en_afbc && !pch->c.o_afbc &&
 		    (vfm->type & VIDTYPE_VIU_NV12 ||
 		     vfm->type & VIDTYPE_VIU_NV21) &&
@@ -2924,7 +2930,7 @@ void out_put_vf(struct dpss_ch_s *pch, unsigned int idx, bool output_last, bool 
 		cvs->endian = 0;
 		cvs = &vfm->canvas0_config[1];
 		cvs->bit_depth = 8;
-		cvs->phy_addr = pch->c.addr_nr_uv[b_idx];
+		cvs->phy_addr = p_nr[bb_idx].body_c;//pch->c.addr_nr_uv[b_idx];
 		cvs->width = vfm->canvas0_config[0].width;
 		cvs->height = vfm->height / 2;
 		cvs->block_mode = 0;
@@ -2935,7 +2941,7 @@ void out_put_vf(struct dpss_ch_s *pch, unsigned int idx, bool output_last, bool 
 		vfm->canvas0Addr = (u32)-1;
 		cvs = &vfm->canvas0_config[0];
 		cvs->bit_depth = 10;
-		cvs->phy_addr = pch->c.addr_nr[b_idx];
+		cvs->phy_addr = p_nr[bb_idx].body_y;//pch->c.addr_nr[b_idx];
 		if (vfm->width > 1920 || vfm->height > 1080)
 			vfm_h = (vfm->width + 15) & (~0xf);
 		else
@@ -2947,7 +2953,7 @@ void out_put_vf(struct dpss_ch_s *pch, unsigned int idx, bool output_last, bool 
 		cvs->block_mode = 0;
 		cvs->endian = 0;
 		if (dpss_o_dw & C_BIT4) {
-			cvs->phy_addr = pch->c.addr_dw[b_idx];
+			cvs->phy_addr = p_nr[bb_idx].dw_y;//pch->c.addr_dw[b_idx];
 			if (vfm->type & VIDTYPE_COMPRESS) {
 				vfm->width = vfm->compWidth >> prm_top->dpe_dw_dsx;
 				vfm->height = vfm->compHeight >> prm_top->dpe_dw_dsy;
@@ -2969,12 +2975,12 @@ void out_put_vf(struct dpss_ch_s *pch, unsigned int idx, bool output_last, bool 
 		vfm->canvas0Addr = (u32)-1;
 		cvs = &vfm->canvas0_config[0];
 		cvs->bit_depth = 10;
-		cvs->phy_addr = pch->c.addr_nr[b_idx];
+		cvs->phy_addr = p_nr[bb_idx].body_y;//pch->c.addr_nr[b_idx];
 		if (pch->c.prm_top.is_di2pps && dpss_dpe_nr_frm_cnt > dpss_pps_count) {
-			cvs->phy_addr = pch->c.addr_di2pps[b_idx];
+			cvs->phy_addr = p_nr[bb_idx].pps_y;//pch->c.addr_di2pps[b_idx];
 			dbg_pps0("di2pps out yaddr[%d]: 0x%lx\n", b_idx, cvs->phy_addr);
 		} else if (pch->c.prm_top.is_pps && dpss_dpe_nr_frm_cnt > dpss_pps_count) {
-			cvs->phy_addr = pch->c.addr_lc[b_idx];
+			cvs->phy_addr = p_nr[bb_idx].pps_y;//pch->c.addr_lc[b_idx];
 			dbg_pps0("p yad[%d]: 0x%lx,0x%lx\n", b_idx,
 				cvs->phy_addr, pch->c.addr_nr[b_idx]);
 		} else {
@@ -2994,12 +3000,12 @@ void out_put_vf(struct dpss_ch_s *pch, unsigned int idx, bool output_last, bool 
 		vfm->canvas0Addr = (u32)-1;
 		cvs = &vfm->canvas0_config[1];
 		cvs->bit_depth = 10;
-		cvs->phy_addr = pch->c.addr_nr_uv[b_idx];
+		cvs->phy_addr = p_nr[bb_idx].body_c;//pch->c.addr_nr_uv[b_idx];
 		if (pch->c.prm_top.is_di2pps && dpss_dpe_nr_frm_cnt > dpss_pps_count) {
-			cvs->phy_addr = pch->c.addr_di2pps_uv[b_idx];
+			cvs->phy_addr = p_nr[bb_idx].pps_c;//pch->c.addr_di2pps_uv[b_idx];
 			dbg_pps0("di2pps out uvaddr[%d]: 0x%lx\n", b_idx, cvs->phy_addr);
 		} else if (pch->c.prm_top.is_pps && dpss_dpe_nr_frm_cnt > dpss_pps_count) {
-			cvs->phy_addr = pch->c.addr_lc_uv[b_idx];
+			cvs->phy_addr = p_nr[bb_idx].pps_c;//pch->c.addr_lc_uv[b_idx];
 			dbg_pps0("is_pps pps out uvaddr[%d]: 0x%lx\n", b_idx, cvs->phy_addr);
 		} else {
 			dbg_pps0("uvaddr[%d]: 0x%lx\n", b_idx, cvs->phy_addr);
@@ -3312,8 +3318,10 @@ void dpss_buf_s_count_hd(bool hd, struct dpss_buf_sml_s *sml_i, struct dpss_ch_s
 	//size_dw fmt = 422 10 bit h * v
 	m_size = roundup(h * 10 * 2 / 8, 128) * v;
 	size_dw_y = m_size >> 1;
-	if (pch->c.en_bypass ||
-	    pch->c.parm.di_parm.output_format & DPSS_OUTPUT_AFRC_YUV420_10) {
+	if (!pch->c.parm.di_parm.is_interlace &&
+	    (pch->c.en_bypass ||
+	     pch->c.parm.di_parm.output_format & DPSS_OUTPUT_AFRC_YUV420_10 ||
+	     nr_bypass_test & C_BIT12)) {
 		//size_dw fmt = 420 8 bit:
 		//uv
 		m_size = m_cnt(960, 544, 4, 511, 9);
@@ -3933,7 +3941,7 @@ bool dpss_mm_alloc_api2(struct dpss_mem_a_s *in_para, struct dpss_mm_s *o)
 			__func__, blk_i->mem_from, blk_i->tvp, blk_i->page_size,
 			in_para->owner, in_para->note);
 	}
-	dbg_m0("%ums:<%d,%d>:<0x%lx,0x%x>,%s\n",
+	dbg_m0("mem:a:%ums:<%d,%d>:<0x%lx,0x%x>,%s\n",
 	       (unsigned int)diff,
 	       blk_i->mem_from, blk_i->tvp,
 	       o->addr, blk_i->mem_size,
@@ -3999,12 +4007,107 @@ static unsigned char dpss_packet_count(struct dpss_ch_s *pch, struct dpss_sub_vf
 
 	if (w > 1920 || h > 1088)
 		mode = 1;
-	else if (w > 960 || h > 544)
+	//else if (w > 960 || h > 544)
+	else if (w * h > 960 * 544)
 		mode = 2;
 	else
 		mode = 3;
 
 	return mode;
+}
+
+void dpss_packet_update_all(struct dpss_ch_s *pch,
+			struct PRM_DPSS_TOP *prm_top)
+{
+	struct nr_frame_addr *p_nr;
+	unsigned int buf_nub, b_idx, hd_idx, hd_base = 0;
+	u8 is_com = 0;
+
+	int i;
+
+	p_nr = &prm_top->nr_w_addr[0];
+	buf_nub = pch->c.o_b_nub;
+
+	if (pch->d->idx_hd)
+		hd_base = buf_nub;
+	if (pch->c.o_afbc & C_BIT0)
+		is_com = 1;
+	else if (pch->c.o_afbc & C_BIT1)
+		is_com = 2;
+	prm_top->packet = pch->c.packet_mode;
+
+	for (i = 0; i < buf_nub; i++) {
+		b_idx = (i + pch->d->idx_start) % buf_nub;
+		p_nr[i].packet = pch->c.packet_mode;
+		p_nr[i].is_compress = is_com;
+
+		p_nr[i].body_y = pch->c.addr_nr[b_idx];
+		p_nr[i].body_c = pch->c.addr_nr_uv[b_idx];
+
+		if (!pch->c.ch) {
+			hd_idx = i + hd_base;
+			p_nr[i].head_y = pch->c.addr_afbc_info[hd_idx];
+			p_nr[i].head_c = pch->c.addr_afbc_info_c[hd_idx];
+			p_nr[i].dw_y = pch->c.addr_dw[b_idx];
+			p_nr[i].dw_c = pch->c.addr_dwuv[b_idx];
+			//pps:
+			if (pch->c.parm.di_parm.is_interlace) {
+				p_nr[i].pps_y = pch->c.addr_di2pps[b_idx];
+				p_nr[i].pps_c = pch->c.addr_di2pps_uv[b_idx];
+			} else {
+				p_nr[i].pps_y = pch->c.addr_lc[b_idx];
+				p_nr[i].pps_c = pch->c.addr_lc_uv[b_idx];
+			}
+		}
+	}
+}
+
+void dpss_packet_update_dpe(struct PRM_DPSS_TOP *prm_top, unsigned int idx)
+{
+	struct nr_frame_addr *p_nr;
+	u8 is_com = 0;
+
+	if (!prm_top->packet ||
+	    idx >= prm_top->num_dpe_o ||
+	    prm_top->packet == prm_top->nr_w_addr[idx].packet)
+		return;
+	dbg_h0("%s:%d\n", __func__, idx);
+
+	p_nr = &prm_top->nr_w_addr[idx];
+
+	if (prm_top->nro_fs_fmt.src_cmpr == CMPR_AFBC)
+		is_com = 1;
+	else if (prm_top->nro_fs_fmt.src_cmpr == CMPR_AFRC)
+		is_com = 2;
+	p_nr->packet = prm_top->packet;
+	p_nr->is_compress = is_com;
+
+	p_nr->body_y = ((unsigned long)prm_top->src0_nro_fbuf_m_y[idx]) << 9;
+	p_nr->body_c = ((unsigned long)prm_top->src0_nro_fbuf_m_c[idx]) << 9;
+
+	p_nr->dw_y = ((unsigned long)prm_top->src0_nro_dwbuf_yaddr[idx]) << 9;
+	p_nr->dw_c = ((unsigned long)prm_top->src0_nro_dwbuf_caddr[idx]) << 9;
+}
+
+void dpss_packet_update_light_reset(struct dpss_ch_s *pch,
+			struct PRM_DPSS_TOP *prm_top)
+{
+	unsigned int buf_nub, b_idx;
+
+	int i;
+
+	buf_nub = pch->c.o_b_nub;
+	prm_top->packet = pch->c.packet_mode;
+
+	for (i = 0; i < buf_nub; i++) {
+		b_idx = (i + pch->d->idx_start) % buf_nub;
+		if (!pch->c.o_afbc) {
+			prm_top->src0_nro_fbuf_m_y[i] = pch->c.addr_nr[b_idx] >> 9;
+			prm_top->src0_nro_fbuf_m_c[i] = pch->c.addr_nr_uv[b_idx] >> 9;
+		}
+		prm_top->src0_nro_dwbuf_yaddr[i] = pch->c.addr_dw[b_idx] >> 9;
+		prm_top->src0_nro_dwbuf_caddr[i] = pch->c.addr_dwuv[b_idx] >> 9;
+	}
 }
 
 void dpss_packet_reset(struct dpss_ch_s *pch)
@@ -4068,7 +4171,7 @@ void dpss_packet_reset(struct dpss_ch_s *pch)
 			break;
 		}
 	}
-	dbg_i1("%s:packet=%d,nub=%d\n", __func__, mode, pch->c.o_b_nub);
+	dbg_h0("%s:packet=%d,nub=%d\n", __func__, mode, pch->c.o_b_nub);
 }
 
 #define RDMA_ALLOC_MODE_DMA	(1)
@@ -4218,7 +4321,7 @@ static void dpss_buf_alloc(struct dpss_ch_s *pch)
 		a_para.inf = blk_i;
 		a_para.owner = "afbc_hd";
 		a_para.note	= "afbc_hd buffer";
-		a_para.ower_id = 10;
+		a_para.ower_id = 2;
 		aret = dpss_mm_alloc_api2(&a_para, &oret);
 		if (aret) {
 			blk->c.blk_typ = 0; //tmp
@@ -4250,7 +4353,7 @@ static void dpss_buf_alloc(struct dpss_ch_s *pch)
 		a_para.inf = blk_i;
 		a_para.owner = "afbc_hd_b";
 		a_para.note	= "afbc_hd buffer";
-		a_para.ower_id = 10;
+		a_para.ower_id = 3;
 		aret = dpss_mm_alloc_api2(&a_para, &oret);
 		if (aret) {
 			blk->c.blk_typ = 0; //tmp
@@ -4350,7 +4453,7 @@ static void dpss_buf_alloc(struct dpss_ch_s *pch)
 		a_para.inf = blk_i;
 		a_para.owner = "afbc_tab";
 		a_para.note	= "afbc_tab buffer";
-		a_para.ower_id = 10;
+		a_para.ower_id = 4;
 		aret = dpss_mm_alloc_api2(&a_para, &oret);
 		if (aret) {
 			blk->c.blk_typ = 0; //tmp
@@ -4671,7 +4774,7 @@ static void dpss_buf_alloc(struct dpss_ch_s *pch)
 			a_para.owner = "dw";
 			a_para.note = "dw buffer";
 			a_para.shift_bits = 9;
-			a_para.ower_id = 2;
+			a_para.ower_id = 10 + i;
 			aret = dpss_mm_alloc_api2(&a_para, &oret);
 			if (aret) {
 				blk->c.blk_typ = 0;
@@ -4798,7 +4901,7 @@ static void dpss_buf_alloc(struct dpss_ch_s *pch)
 			a_para.owner = "nr";
 			a_para.note = "tmp";
 			a_para.shift_bits = 9;
-			a_para.ower_id = 3 + i;
+			a_para.ower_id = 20 + i;
 
 			a_para.cma_flg = C_BIT1; //pre-alloc
 			if (dpss_mem_flg & 0xf0) {
@@ -4927,7 +5030,7 @@ static void dpss_buf_alloc(struct dpss_ch_s *pch)
 			a_para.owner = "lc";
 			a_para.note = "tmp";
 			a_para.shift_bits = 4;
-			a_para.ower_id = 10 + i;
+			a_para.ower_id = 5 + i;
 			aret = dpss_mm_alloc_api2(&a_para, &oret);
 			if (aret) {
 				blk->c.blk_typ = 0;	//tmp
@@ -4974,7 +5077,7 @@ static void dpss_buf_alloc(struct dpss_ch_s *pch)
 			a_para.owner = "di2pps";
 			a_para.note = "tmp";
 			a_para.shift_bits = 4;
-			a_para.ower_id = 20 + i;
+			a_para.ower_id = 30 + i;
 			aret = dpss_mm_alloc_api2(&a_para, &oret);
 			if (aret) {
 				blk->c.blk_typ = 0;	//tmp
@@ -5306,7 +5409,7 @@ static void dpss_buf_release(struct dpss_ch_s *pch)
 		}
 	//}
 	pch->c.buf_status = DPSS_BUF_STATE_UNREADY;
-	dbg_m0("%s:finish:%d:%d:%d\n", __func__,
+	dbg_m0("ch[%d]:mem:r:%d:%d:%d\n", pch->c.ch,
 			pch->c.alloc_cnt_blk_nr,
 			pch->c.alloc_cnt_blk_lc,
 			pch->c.alloc_cnt_blk_di2pps);
@@ -5345,7 +5448,7 @@ void dpss_buf_unreg(struct dpss_ch_s *pch)
 	dbg_i0("%s:is_pps ch=%d,=%d,=%d\n", __func__,
 		pch->c.ch, pch->c.prm_top.is_pps, pch->c.prm_top.is_di2pps);
 	//memset(&pch->c.buf_nr[0], 0, sizeof(pch->c.buf_nr[0]) * DPSS_DPS_NUB);
-	dbg_m0("%s:ch[%d]:finish\n", __func__, pch->c.ch);
+	dbg_m2("%s:ch[%d]:finish\n", __func__, pch->c.ch);
 }
 
 /********************************************************/
@@ -5516,7 +5619,7 @@ static unsigned int afbc_count_info_size(unsigned int w, unsigned int h,
 	inf->size_info = length;
 
 	inf->size_info = inf->size_info * 4;  //tmp:for afrc, inf size x 4:
-	dbg_i0("%s:w=%d, h=%d:size=0x%x\n", "afbce:cnt info tmp x 4", w, h,
+	dbg_m1("%s:w=%d, h=%d:size=0x%x\n", "afbce:cnt info tmp x 4", w, h,
 		inf->size_info);
 	return length;
 }
@@ -5550,7 +5653,7 @@ static unsigned int v2_afbc_count_buffer_size(unsigned int format,
 	body_buffer_size = ((blk_nub_total * each_blk_bytes) * 113 + 99) / 100;
 
 	inf->body_buffer_size = PAGE_ALIGN(body_buffer_size);
-	dbg_i0("%s:size=0x%x, 0x%x\n", "afbce:cnt buf", body_buffer_size,
+	dbg_m1("%s:size=0x%x, 0x%x\n", "afbce:cnt buf", body_buffer_size,
 		inf->body_buffer_size);
 	return inf->body_buffer_size;
 }
@@ -5563,7 +5666,7 @@ static unsigned int afbc_count_tab_size(unsigned int buf_size,
 	length = PAGE_ALIGN(((buf_size + 0xfff) >> 12) * sizeof(unsigned int));
 
 	inf->size_tab = length;
-	dbg_i0("%s:size=0x%x\n", "afbce:cnt tab", inf->size_tab);
+	dbg_m1("%s:size=0x%x\n", "afbce:cnt tab", inf->size_tab);
 	return length;
 }
 
@@ -5827,7 +5930,7 @@ void afrc_info_cnt(unsigned int w,
 
 	size_tab_y = ((size_buf_y + 1023) >> 12) << 2;
 	size_tab_c = ((size_buf_c + 1023) >> 12) << 2;
-	dbg_m0("afrc size y:hd,bd,tb<0x%x,0x%x,0x%x>\n",
+	dbg_m2("afrc size y:hd,bd,tb<0x%x,0x%x,0x%x>\n",
 		size_hd_y, size_buf_y, size_tab_y);
 
 	inf->size_hearder_y = PAGE_ALIGN(size_hd_y);
@@ -5841,11 +5944,11 @@ void afrc_info_cnt(unsigned int w,
 	inf->size_tab_c =  PAGE_ALIGN(size_tab_c);
 	inf->size_tab = size_tab_y + size_tab_c;
 
-	dbg_m0("afrc size:%d:hd:<0x%x,0x%x,0x%x>\n", tb0,
+	dbg_m2("afrc size:%d:hd:<0x%x,0x%x,0x%x>\n", tb0,
 		inf->size_hearder_y, inf->size_hearder_c, inf->size_hd);
-	dbg_m0("\tsize:bd:<0x%x,0x%x,0x%x>\n",
+	dbg_m2("\tsize:bd:<0x%x,0x%x,0x%x>\n",
 		inf->size_body_y, inf->size_body_c, inf->size_body);
-	dbg_m0("\tsize:tb:<0x%x,0x%x,0x%x>\n",
+	dbg_m2("\tsize:tb:<0x%x,0x%x,0x%x>\n",
 		inf->size_tab_y, inf->size_tab_c, inf->size_tab);
 }
 

@@ -101,7 +101,7 @@ bool dpss_api_unreg(struct dpss_ch_s *pch)
 //		atomic_set(&pch->c.trig_reg, 0);
 //		return true;
 	}
-	dbg_ins0("%s:begin:%d\n", __func__, pch->c.ch);
+	dbg_s0("%s:ch[%d]\n", "unreg", pch->c.ch);
 	/* trig unreg */
 	atomic_set(&pch->c.trig_unreg, 1);
 
@@ -965,13 +965,15 @@ enum DPSS_ERRORTYPE _input_buffer(struct dpss_ch_s *pch, struct vframe_s *vfm)
 			frc_i->info_in.idx_m = pch->d->cnt_pre_get;
 		}
 	}
-	dbg_h1("cvs:in vf 1<%d,%d> <%d,%d> addr<0x%lx,0x%lx>\n",
+	dbg_h1("cvs:in vf 1<%d,%d> <%d,%d> addr<0x%lx,0x%lx> bit =0x%x, flg=0x%x\n",
 			vfm->canvas0_config[0].width,
 			vfm->canvas0_config[0].height,
 			vfm->width,
 			vfm->height,
 			vfm->canvas0_config[0].phy_addr,
-			vfm->canvas0_config[1].phy_addr);
+			vfm->canvas0_config[1].phy_addr,
+			vfm->bitdepth,
+			vfm->flag);
 	dbg_h1("vfm:0x%x,0x%x,,0x%x\n", vfm->canvas0Addr, vfm->dpss_flg, vfm->type_original);
 	if (VFM_IS_COMP_MODE(vfm->type)) {
 		dbg_h1("cmp size:<%d,%d>, head_addr: 0x%lx, body_addr:0x%lx\n",

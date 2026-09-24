@@ -223,6 +223,20 @@ struct PRM_MC_SET {
 	enum MC_SRNG_MODE_e     chrm_srng_mode;
 };
 
+struct nr_frame_addr {
+	unsigned long head_y;
+	unsigned long head_c;
+	unsigned long body_y; //  or nr
+	unsigned long body_c; //  or nr
+	unsigned long dw_y;
+	unsigned long dw_c;
+	unsigned long pps_y;
+	unsigned long pps_c;
+	//----
+	u8 packet;
+	u8 is_compress;
+};
+
 struct PRM_COMP_SET {
 	u32        vdin_mmu_mode_en    ;//0:disable 1:enable
 	u32        mmu_mode_en         ;//0:disable 1:enable
@@ -594,6 +608,7 @@ struct PRM_DPSS_TOP {
 	unsigned char num_dblk;
 	unsigned char num_dpe_ro;
 	unsigned char num_nr_me_ro;
+	unsigned char packet;
 	u32 pps_dsx;
 	u32 pps_dsy;
 	bool is_pps;
@@ -602,6 +617,7 @@ struct PRM_DPSS_TOP {
 	unsigned int fbuf_is_pps[16];
 	bool en_update_hdr; //
 	void *update_hdr_data;
+	struct nr_frame_addr nr_w_addr[DPSS_HW_LOOP_IN_OUT_BUF_NUB];
 };
 
 struct PRM_DPSS_SIZE {

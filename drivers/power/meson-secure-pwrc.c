@@ -127,7 +127,7 @@ static const struct meson_secure_pwrc_domain_desc a9_pwrc_domains[] = {
 	SEC_PD(A9_ETH,	GENPD_FLAG_ALWAYS_ON),
 	SEC_PD(A9_PCIE_A,		0),
 	SEC_PD(A9_PCIE_B,		0),
-	SEC_PD(A9_NNA_4T,	0),
+	SEC_PD(A9_NNA3,	0),
 	SEC_PD(A9_HDMIRX,	GENPD_FLAG_ALWAYS_ON),
 	SEC_PD(A9_CVE,	0),
 	SEC_PD(A9_ISP,	0),

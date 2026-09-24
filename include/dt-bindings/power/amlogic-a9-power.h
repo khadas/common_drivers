@@ -25,7 +25,7 @@
 #define PWRC_A9_ETH_ID         19
 #define PWRC_A9_PCIE_A_ID      20
 #define PWRC_A9_PCIE_B_ID      21
-#define PWRC_A9_NNA_4T_ID      22
+#define PWRC_A9_NNA3_ID        22
 #define PWRC_A9_HDMIRX_ID      23
 #define PWRC_A9_CVE_ID         24
 #define PWRC_A9_ISP_ID         25

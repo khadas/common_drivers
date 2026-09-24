@@ -720,7 +720,7 @@
 		interrupts = <GIC_SPI 260 IRQ_TYPE_LEVEL_HIGH>;
 		clocks = <&clkc CLKID_NNA_CORE>;
 		clock-names = "adla_core_clk";
-		power-domains=<&pwrdm PWRC_A9_NNA_4T_ID>;
+		power-domains=<&pwrdm PWRC_A9_NNA3_ID>;
 		nn_hw_version="r4p0";
 		adla_core_clk_rate = <1000000000>;
 		adla_smc_cmd = <0x820000b2>;

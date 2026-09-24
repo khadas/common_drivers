@@ -25,7 +25,7 @@
 #define PDID_A9_ETH        19
 #define PDID_A9_PCIE_A     20
 #define PDID_A9_PCIE_B     21
-#define PDID_A9_NNA_4T     22
+#define PDID_A9_NNA3       22
 #define PDID_A9_HDMIRX     23
 #define PDID_A9_CVE        24
 #define PDID_A9_ISP        25

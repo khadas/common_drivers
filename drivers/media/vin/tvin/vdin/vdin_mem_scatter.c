@@ -106,10 +106,10 @@ void vdin_sct_update_body_size(struct vdin_dev_s *devp)
 	}
 	/* redundancy */
 	mem_size += 1024 * 1658;
-	/* align */
+	/* align to kernel page, count in AFBCE 4KB MMU pages */
 	mem_size = roundup(mem_size, PAGE_SIZE);
 
-	devp->msct_top.mmu_4k_number = mem_size / PAGE_SIZE;
+	devp->msct_top.mmu_4k_number = mem_size / AFBCE_MMU_PAGE_SIZE;
 
 	if (devp->debug.sct_print_ctl & SCT_PRINT_CTL_ALLOC_IDX)
 		pr_info("vdin%d h x v:%d x %d, cvt:%d, bitdepth:%d,mem_size:%#x,mmu_num:%d\n",
@@ -239,8 +239,9 @@ int vdin_sct_alloc(struct vdin_dev_s *devp, int vf_idx)
 	ret = vdin_mmu_box_alloc_idx(psct->box, vf_idx, cur_mmu_4k_number,
 			 devp->afbce_info->fm_table_vir_paddr[vf_idx]);
 	if (ret == 0) {
-		page_idx = *(unsigned long *)devp->afbce_info->fm_table_vir_paddr[vf_idx];
-		devp->afbce_info->fm_body_paddr[vf_idx] = (page_idx << PAGE_SHIFT);
+		page_idx = *(unsigned int *)devp->afbce_info->fm_table_vir_paddr[vf_idx];
+		devp->afbce_info->fm_body_paddr[vf_idx] =
+			((unsigned long)page_idx << AFBCE_MMU_PAGE_SHIFT);
 		devp->msct_top.sct_stat[vf_idx].cur_page_cnt = cur_mmu_4k_number;
 	} else {
 		pr_err("vdin%d sct alloc error:%d\n", devp->index, ret);
@@ -432,7 +433,9 @@ void vdin_sct_free_idx_in_game(struct vdin_dev_s *devp)
 		    vfe->sct_stat == VFRAME_SCT_STATE_FULL) {
 			vfe->sct_stat = VFRAME_SCT_STATE_INIT;
 			spin_unlock_irqrestore(&devp->vfp->wr_lock, wr_list_flags);
-			vdin_sct_free_tail(devp, vfe->vf.index, devp->dts_config.sct_remain_size);
+			vdin_sct_free_tail(devp, vfe->vf.index,
+				devp->dts_config.sct_remain_size *
+				vdin_sct_to_mmu4k_ratio());
 		} else {
 			spin_unlock_irqrestore(&devp->vfp->wr_lock, wr_list_flags);
 		}

@@ -202,12 +202,16 @@
 
 			/* power step: type, index, value, delay(ms) */
 			power_on_step = <
-				0 0 1 200  /*panel power on*/
+				0 2 1 200 /*panel power on*/
 				2 0 0 10 /*signal enable*/
+				0 0 1 10
+				0 1 1 10
 				0xff 0 0 0>; /*ending*/
 			power_off_step = <
-				2 0 0 10  /*signal disable*/
-				0 0 0 500 /*panel power off*/
+				2 0 0 10 /*signal disable*/
+				0 0 2 30 /*panel power off*/
+				0 0 0 10
+				0 1 0 10
 				0xff 0 0 0>; /*ending*/
 			backlight_index = <0xff>;
 		};

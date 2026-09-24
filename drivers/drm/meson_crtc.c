@@ -4,6 +4,7 @@
  */
 
 #include <linux/sync_file.h>
+#include <linux/ratelimit.h>
 
 #include "meson_crtc.h"
 #include "meson_vpu_pipeline.h"
@@ -949,6 +950,7 @@ static void am_meson_crtc_atomic_flush(struct drm_crtc *crtc,
 	struct meson_vpu_pipeline *pipeline = amcrtc->pipeline;
 	struct am_meson_crtc_state *old_am_crtc_state;
 	struct am_meson_crtc_state *meson_crtc_state;
+	bool target_vblank_waited = false;
 #ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT
 	int gamma_lut_size = 0;
 #endif
@@ -1030,6 +1032,7 @@ static void am_meson_crtc_atomic_flush(struct drm_crtc *crtc,
 			target_vblank_cnt >= drm_crtc_vblank_count(crtc) + 2) {
 			int ret = 0;
 
+			target_vblank_waited = true;
 			#if IS_ENABLED(CONFIG_AMLOGIC_DEBUG_ATRACE)
 			ATRACE_COUNTER("target_vblk", target_vblank_cnt);
 			#endif
@@ -1067,11 +1070,21 @@ static void am_meson_crtc_atomic_flush(struct drm_crtc *crtc,
 
 	spin_lock_irqsave(&crtc->dev->event_lock, flags);
 	if (crtc->state->event) {
-		if (drm_crtc_vblank_get(crtc) == 0)
-			meson_drm_crtc_arm_vblank_event(crtc, crtc->state->event,
-			meson_crtc_state->outfence_ctrl);
-		else
+		if (drm_crtc_vblank_get(crtc) == 0) {
+			if (target_vblank_waited && meson_crtc_state->outfence_ctrl) {
+				pr_err_ratelimited("[drm] crtc%d: outfence(VBLANK_STEP_2) not allowed\n"
+					"after target vblank wait, force VBLANK_STEP_1\n",
+					crtc->index);
+				meson_drm_crtc_arm_vblank_event(crtc,
+					crtc->state->event, false);
+			} else {
+				meson_drm_crtc_arm_vblank_event(crtc,
+					crtc->state->event,
+					meson_crtc_state->outfence_ctrl);
+			}
+		} else {
 			amcrtc->event = crtc->state->event;
+		}
 
 		crtc->state->event = NULL;
 	}

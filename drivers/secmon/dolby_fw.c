@@ -12,11 +12,9 @@
 #include <linux/proc_fs.h>
 #include <linux/device.h>
 #include <linux/uaccess.h>
-#include <linux/delay.h>
 #include <linux/platform_device.h>
 #include <linux/of.h>
 #include <linux/dma-mapping.h>
-#include <asm/cacheflush.h>
 #include <linux/amlogic/arm-smccc.h>
 #include "dolby_fw.h"
 #include <linux/amlogic/secmon.h>
@@ -29,8 +27,7 @@
 static int major_id;
 static struct class *class_dolby_fw;
 static struct device *dev_dolby_fw;
-static struct device *device;
-static int mem_size;
+static unsigned int mem_size;
 static void __iomem *sharemem_in_base;
 static void __iomem *sharemem_out_base;
 
@@ -76,7 +73,7 @@ static int dolby_fw_release(struct inode *inode, struct file *file)
 
 static int dolby_fw_signature(struct dolby_fw_args *info)
 {
-	int ret = -1;
+	int ret = -EINVAL;
 
 	meson_sm_mutex_lock();
 
@@ -88,6 +85,7 @@ static int dolby_fw_signature(struct dolby_fw_args *info)
 	if (ret != 0) {
 		pr_err("%s:%d: copy signature data fail!\n",
 					__func__, __LINE__);
+		ret = -EFAULT;
 		goto sig_err;
 	}
 	ret = dolby_fw_smc_call(DOLBY_FW_SIGNATURE, info->src_len, 0, 0);
@@ -99,8 +97,8 @@ sig_err:
 
 static int dolby_fw_decrypt(struct dolby_fw_args *info)
 {
-	int ret = -1;
-	int i, data_size, size, process_size;
+	int ret = -EINVAL;
+	int data_size, size, process_size;
 
 	if (info->src_len > DOLBY_FW_MAX_SIZE) {
 		pr_err("%s:%d: src_len too large: %u\n",
@@ -117,20 +115,19 @@ static int dolby_fw_decrypt(struct dolby_fw_args *info)
 
 	meson_sm_mutex_lock();
 
-	for (i = 0, size = 0; i <= data_size / mem_size; i++) {
+	for (size = 0; size < data_size; size += process_size) {
 		if (size + mem_size <= data_size)
 			process_size = mem_size;
 		else
 			process_size = data_size - size;
 
-		if (process_size > mem_size)
-			goto err;
 		ret = copy_from_user(sharemem_in_base,
 				(void *)(uintptr_t)(info->src_addr + size),
 				process_size);
 		if (ret != 0) {
 			pr_err("%s:%d: decrypt copy data fail!\n",
 					__func__, __LINE__);
+			ret = -EFAULT;
 			goto err;
 		}
 
@@ -149,9 +146,9 @@ static int dolby_fw_decrypt(struct dolby_fw_args *info)
 		if (ret != 0) {
 			pr_err("%s:%d: decrypt write data fail!\n",
 					__func__, __LINE__);
+			ret = -EFAULT;
 			goto err;
 		}
-		size += process_size;
 	}
 	ret = 0;
 err:
@@ -161,7 +158,7 @@ err:
 
 static int dolby_fw_verify(struct dolby_fw_args *info)
 {
-	int ret = -1;
+	int ret = -EINVAL;
 	int i, data_size, size, process_size, cnt;
 	unsigned char pre_shared[32];
 
@@ -193,6 +190,7 @@ static int dolby_fw_verify(struct dolby_fw_args *info)
 		if (ret != 0) {
 			pr_err("%s:%d: verify copy data fail!\n",
 					__func__, __LINE__);
+			ret = -EFAULT;
 			goto err1;
 		}
 		ret = dolby_fw_smc_call(DOLBY_FW_VERIFY_UPDATE,
@@ -215,6 +213,7 @@ static int dolby_fw_verify(struct dolby_fw_args *info)
 		if (ret != 0) {
 			pr_err("%s:%d: verify copy data fail!\n",
 					__func__, __LINE__);
+			ret = -EFAULT;
 			goto err2;
 		}
 	}
@@ -236,6 +235,7 @@ static int dolby_fw_verify(struct dolby_fw_args *info)
 	if (ret != 0) {
 		pr_err("%s:%d: critical copy data fail!\n",
 				__func__, __LINE__);
+		ret = -EFAULT;
 		goto err2;
 	}
 	ret = dolby_fw_smc_call(DOLBY_FW_VERIFY_CRITICAL, info->arg2, 0, info->arg3);
@@ -251,7 +251,7 @@ static int dolby_fw_verify(struct dolby_fw_args *info)
 	if (ret != 0) {
 		pr_err("%s:%d: verify copy data fail!\n",
 				__func__, __LINE__);
-		ret = -1;
+		ret = -EFAULT;
 		goto err2;
 	}
 
@@ -264,24 +264,30 @@ err:
 
 static int dolby_fw_get_session_id(struct dolby_fw_args *info)
 {
-	int ret = -1;
+	int ret = -EINVAL;
 
 	meson_sm_mutex_lock();
-	dolby_fw_smc_call(DOLBY_FW_GET_SESSION_ID, 0, 0, 0);
+	ret = dolby_fw_smc_call(DOLBY_FW_GET_SESSION_ID, 0, 0, 0);
+	if (ret) {
+		pr_err("%s:%d: get session id smc fail!\n",
+				__func__, __LINE__);
+		goto err1;
+	}
 	ret = copy_to_user((void *)(uintptr_t)(info->dest_addr),
 				sharemem_out_base, 16 + 4);
 	if (ret != 0) {
 		pr_err("%s:%d: get session id fail!\n",
 				__func__, __LINE__);
-		ret = -1;
+		ret = -EFAULT;
 	}
+err1:
 	meson_sm_mutex_unlock();
 	return ret;
 }
 
 static int dolby_fw_verify_lib_resp(struct dolby_fw_args *info)
 {
-	int ret = -1;
+	int ret = -EINVAL;
 
 	if (info->src_len < (16 + 32) || info->src_len > 0x1000) {
 		pr_err("verify lib resp input len error!\n");
@@ -299,21 +305,21 @@ static int dolby_fw_verify_lib_resp(struct dolby_fw_args *info)
 	if (ret != 0) {
 		pr_err("%s:%d: copy verify lib resp fail!\n",
 					__func__, __LINE__);
+		ret = -EFAULT;
 		goto err1;
 	}
 	ret = dolby_fw_smc_call(DOLBY_FW_VERIFY_LIB_RESP, 0, 0, info->arg3);
 	if (ret) {
 		pr_err("%s:%d: verify lib resp fail %d!\n",
 					__func__, __LINE__, ret);
-		ret = -1;
 		goto err1;
 	}
 	ret = copy_to_user((void *)(uintptr_t)(info->dest_addr),
 			sharemem_out_base, 32);
 	if (ret != 0) {
 		pr_err("%s:%d: verify lib resp return fail!\n",
-			__func__, __LINE__);
-		ret = -1;
+				__func__, __LINE__);
+		ret = -EFAULT;
 	}
 err1:
 	meson_sm_mutex_unlock();
@@ -321,15 +327,15 @@ err:
 	return ret;
 }
 
-static unsigned int dolby_fw_audio_license_query(struct dolby_fw_args *info)
+static int dolby_fw_audio_license_query(struct dolby_fw_args *info)
 {
-	unsigned int ret = 0;
+	int ret = 0;
 	unsigned int outlen;
 
 	if (info->src_len > AUDIO_LICENSE_QUERY_MAX_SIZE) {
 		pr_err("%s:%d: audio license query src length error!\n",
 					__func__, __LINE__);
-		ret = 0;
+		ret = -EINVAL;
 		goto err;
 	}
 
@@ -340,12 +346,13 @@ static unsigned int dolby_fw_audio_license_query(struct dolby_fw_args *info)
 	if (ret != 0) {
 		pr_err("%s:%d: copy audio license query fail!\n",
 					__func__, __LINE__);
-		ret = 0;
+		ret = -EFAULT;
 		goto err1;
 	}
 	outlen = dolby_fw_smc_call(DOLBY_FW_AUDIO_LICENSE_QUERY,
 			info->src_len, info->dest_len, 0);
-	if (!outlen || info->dest_len < outlen) {
+	if (!outlen || info->dest_len < outlen ||
+	    outlen > get_secmon_sharemem_out_size()) {
 		pr_err("%s:%d: audio license query fail!\n",
 			__func__, __LINE__);
 		goto err1;
@@ -354,8 +361,8 @@ static unsigned int dolby_fw_audio_license_query(struct dolby_fw_args *info)
 			sharemem_out_base, outlen);
 	if (ret != 0) {
 		pr_err("%s:%d: audio license query fail!\n",
-			__func__, __LINE__);
-		ret = 0;
+				__func__, __LINE__);
+		ret = -EFAULT;
 		goto err1;
 	}
 	ret = outlen;
@@ -374,7 +381,7 @@ static int dolby_fw_critical_query(struct dolby_fw_args *info)
 		if (info->src_len > DOLBY_FW_CRITICAL_MAX_SIZE) {
 			pr_err("%s:%d: critical query src length error!\n",
 					__func__, __LINE__);
-			ret = 0;
+			ret = -EINVAL;
 			goto err;
 		}
 	}
@@ -388,7 +395,7 @@ static int dolby_fw_critical_query(struct dolby_fw_args *info)
 		if (ret != 0) {
 			pr_err("%s:%d: copy critical src buffer fail!\n",
 					__func__, __LINE__);
-			ret = 0;
+			ret = -EFAULT;
 			goto err1;
 		}
 	}
@@ -398,12 +405,16 @@ static int dolby_fw_critical_query(struct dolby_fw_args *info)
 	if (!size) {
 		pr_err("%s:%d: query critical fail!\n",
 				__func__, __LINE__);
+		ret = -EIO;
 		goto err1;
 	}
 
-	if (info->dest_len < size || size > DOLBY_FW_CRITICAL_MAX_SIZE) {
+	if (info->dest_len < size ||
+	    size > DOLBY_FW_CRITICAL_MAX_SIZE ||
+	    size > get_secmon_sharemem_out_size()) {
 		pr_err("%s:%d: critical size error!\n",
-				__func__, __LINE__);
+			__func__, __LINE__);
+		ret = -EIO;
 		goto err1;
 	}
 	ret = copy_to_user((void *)(uintptr_t)(info->dest_addr),
@@ -411,7 +422,7 @@ static int dolby_fw_critical_query(struct dolby_fw_args *info)
 	if (ret != 0) {
 		pr_err("%s:%d: get critical fail!\n",
 				__func__, __LINE__);
-		ret = 0;
+		ret = -EFAULT;
 		goto err1;
 	}
 	ret = size;
@@ -431,7 +442,7 @@ static long dolby_fw_ioctl(struct file *file, unsigned int cmd, unsigned long ar
 	if (!argp) {
 		pr_err("%s:%d,wrong param\n",
 				__func__, __LINE__);
-		return -1;
+		return -EINVAL;
 	}
 
 	ret = copy_from_user(&info, (struct dolby_fw_args *)argp,
@@ -439,7 +450,7 @@ static long dolby_fw_ioctl(struct file *file, unsigned int cmd, unsigned long ar
 	if (ret != 0) {
 		pr_err("%s:%d,copy_from_user fail\n",
 			__func__, __LINE__);
-		return ret;
+		return -EFAULT;
 	}
 
 	switch (cmd) {
@@ -471,7 +482,7 @@ static long dolby_fw_ioctl(struct file *file, unsigned int cmd, unsigned long ar
 	return ret;
 }
 
-struct file_operations const dolby_fw_fops = {
+static const struct file_operations dolby_fw_fops = {
 	.owner = THIS_MODULE,
 	.open = dolby_fw_open,
 	.release = dolby_fw_release,
@@ -484,9 +495,6 @@ static int dolby_fw_probe(struct platform_device *pdev)
 	int ret = 0;
 	unsigned int val;
 	int sharemem_in, sharemem_out;
-
-	device = &pdev->dev;
-	platform_set_drvdata(pdev, NULL);
 
 	ret = register_chrdev(0, DOLBY_FW_DEVICE_NAME,
 						&dolby_fw_fops);
@@ -514,7 +522,7 @@ static int dolby_fw_probe(struct platform_device *pdev)
 	ret = of_property_read_u32(pdev->dev.of_node, "mem_size", &val);
 	if (ret) {
 		dev_err(&pdev->dev, "config mem_size in dts\n");
-		ret = -1;
+		ret = -EINVAL;
 		goto err3;
 	}
 	mem_size = val;
@@ -524,10 +532,18 @@ static int dolby_fw_probe(struct platform_device *pdev)
 		mem_size = sharemem_in;
 	if (mem_size > sharemem_out)
 		mem_size = sharemem_out;
+	if (!mem_size) {
+		dev_err(&pdev->dev, "invalid mem_size\n");
+		ret = -EINVAL;
+		goto err3;
+	}
 	sharemem_in_base = get_meson_sm_input_base();
 	sharemem_out_base = get_meson_sm_output_base();
-	if (!sharemem_in_base || !sharemem_out_base)
+	if (!sharemem_in_base || !sharemem_out_base) {
+		dev_err(&pdev->dev, "secmon sharemem not ready\n");
+		ret = -EPROBE_DEFER;
 		goto err3;
+	}
 
 	return 0;
 
@@ -546,7 +562,6 @@ static void dolby_fw_remove(struct platform_device *pdev)
 	device_destroy(class_dolby_fw, MKDEV(major_id, 0));
 	class_destroy(class_dolby_fw);
 	unregister_chrdev(major_id, DOLBY_FW_DEVICE_NAME);
-	platform_set_drvdata(pdev, NULL);
 }
 
 static const struct of_device_id amlogic_dolby_fw_dt_match[] = {

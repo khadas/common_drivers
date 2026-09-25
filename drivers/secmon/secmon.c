@@ -32,11 +32,7 @@ static long phy_out_base;
 static unsigned long secmon_start_virt;
 static unsigned int secmon_size;
 
-#if IS_ENABLED(CONFIG_ARM64)
 #define IN_SIZE	0x6000
-#else
-#define IN_SIZE	0x6000
-#endif
 
 #define OUT_SIZE 0x1000
 static DEFINE_MUTEX(sharemem_mutex);
@@ -52,6 +48,8 @@ static long get_sharemem_info(unsigned int function_id)
 	struct arm_smccc_res res;
 
 	arm_smccc_smc(function_id, 0, 0, 0, 0, 0, 0, 0, &res);
+	if ((long)res.a0 <= 0)
+		return 0;
 
 	return res.a0;
 }
@@ -61,11 +59,11 @@ static void get_sharemem_size(unsigned int function_id)
 	struct arm_smccc_res res;
 
 	arm_smccc_smc(function_id, 1, 0, 0, 0, 0, 0, 0, &res);
-	if (res.a0 != -1)
+	if (res.a0 && res.a0 != -1)
 		sharemem_in_size =  res.a0;
 
 	arm_smccc_smc(function_id, 2, 0, 0, 0, 0, 0, 0, &res);
-	if (res.a0 != -1)
+	if (res.a0 && res.a0 != -1)
 		sharemem_out_size =  res.a0;
 }
 
@@ -98,7 +96,7 @@ int within_secmon_region(unsigned long addr)
 		return 0;
 
 	if (addr_pfn >= virt_to_pfn((void *)secmon_start_virt) &&
-	    addr_pfn <= virt_to_pfn((void *)secmon_start_virt + secmon_size))
+	    addr_pfn < virt_to_pfn((void *)secmon_start_virt + secmon_size))
 		return 1;
 
 	return 0;
@@ -186,11 +184,18 @@ static void *ram_vmap(phys_addr_t start, size_t size)
 
 	for (i = 0; i < page_count; i++) {
 		phys_addr_t addr = page_start + i * PAGE_SIZE;
+		unsigned long pfn = addr >> PAGE_SHIFT;
 
-		pages[i] = pfn_to_page(addr >> PAGE_SHIFT);
+		if (!pfn_valid(pfn)) {
+			kfree(pages);
+			return NULL;
+		}
+		pages[i] = pfn_to_page(pfn);
 	}
 	vaddr = vmap(pages, page_count, VM_MAP, PAGE_KERNEL);
 	kfree(pages);
+	if (!vaddr)
+		return NULL;
 
 	return vaddr + offset_in_page(start);
 }
@@ -243,6 +248,10 @@ static int secmon_probe(struct platform_device *pdev)
 #endif
 	}
 
+	if (!phy_in_base || !phy_out_base) {
+		pr_err("secmon share mem base invalid\n");
+		return -EINVAL;
+	}
 	if (!pfn_valid(__phys_to_pfn(phy_in_base)))
 		sharemem_in_base = ioremap_cache(phy_in_base, sharemem_in_size);
 	else
@@ -257,6 +266,12 @@ static int secmon_probe(struct platform_device *pdev)
 		sharemem_out_base = ram_vmap(phy_out_base, sharemem_out_size);
 	if (!sharemem_out_base) {
 		pr_err("secmon share mem out buffer remap fail!\n");
+		if (pfn_valid(__phys_to_pfn(phy_in_base)))
+			vunmap((void *)((unsigned long)sharemem_in_base &
+				PAGE_MASK));
+		else
+			iounmap(sharemem_in_base);
+		sharemem_in_base = NULL;
 		return -ENOMEM;
 	}
 	secmon_dev_registered = DEV_REGISTERED;

@@ -1108,6 +1108,7 @@ void lcd_late_resume(struct aml_lcd_drv_s *pdrv)
 	if (!pdrv)
 		return;
 
+	mutex_lock(&lcd_power_mutex);
 	if (pdrv->status & LCD_STATUS_IF_ON) {
 		if (pdrv->status & LCD_STATUS_BL_PRE_ON) {
 			pdrv->status &= ~LCD_STATUS_BL_PRE_ON;
@@ -1117,10 +1118,10 @@ void lcd_late_resume(struct aml_lcd_drv_s *pdrv)
 #endif
 			lcd_power_screen_restore(pdrv);
 		}
+		mutex_unlock(&lcd_power_mutex);
 		return;
 	}
 
-	mutex_lock(&lcd_power_mutex);
 	pdrv->status |= LCD_CTRL_POWER;
 	pdrv->status &= ~LCD_CTRL_DUMMY;
 	aml_lcd_notifier_call_chain(LCD_EVENT_POWER_ON | LCD_EVENT_ENCL_ACTIVE, (void *)pdrv);
@@ -1942,6 +1943,7 @@ static long lcd_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 				LCD_ERR(NULL, "%s: power_on exit for dummy_state: 0x%x\n",
 					__func__, pdrv->status);
 				ret = -EFAULT;
+				mutex_unlock(&lcd_power_mutex);
 				break;
 			}
 			pdrv->status |= LCD_CTRL_POWER;

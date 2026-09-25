@@ -107,8 +107,12 @@ static int lcd_mode_resume(void *data)
 	if (!pdrv)
 		return -1;
 
-	if ((pdrv->status & LCD_CTRL_VMODE_ACTIVE) == 0)
+	mutex_lock(&lcd_power_mutex);
+	if ((pdrv->status & LCD_CTRL_VMODE_ACTIVE) == 0) {
+		mutex_unlock(&lcd_power_mutex);
 		return 0;
+	}
+	mutex_unlock(&lcd_power_mutex);
 
 	if (pdrv->status & LCD_CTRL_RESUME_DRCT) {
 		LCD_PR(pdrv, "directly lcd late_resume, status=0x%x", pdrv->status);
@@ -930,6 +934,7 @@ int lcd_mode_timing_set_next(struct aml_lcd_drv_s *pdrv, enum vmode_e vmode)
 		return 0;
 	}
 
+	mutex_lock(&lcd_power_mutex);
 	if (pdrv->mode == LCD_MODE_TV) {
 		if (lcd_fr_is_fixed(pdrv)) {
 			if ((pdrv->status & LCD_STATUS_ENCL_ON) == 0) {
@@ -941,11 +946,15 @@ int lcd_mode_timing_set_next(struct aml_lcd_drv_s *pdrv, enum vmode_e vmode)
 			}
 			pdrv->status |= LCD_CTRL_VMODE_ACTIVE;
 			LCD_PR(pdrv, "fixed timing, exit vmode change");
+			if (vmode & VMODE_INIT_BIT_MASK) {
+				lcd_clk_gate_switch(pdrv, 1);
+				mutex_unlock(&lcd_power_mutex);
+				return 0;
+			}
+			mutex_unlock(&lcd_power_mutex);
 			return -1;
 		}
 	}
-
-	mutex_lock(&lcd_power_mutex);
 
 	lcd_proc_time_clear(pdrv);
 	local_time[0] = sched_clock();
@@ -1062,7 +1071,7 @@ static void lcd_mode_viu_init(struct aml_lcd_drv_s *pdrv)
 	}
 }
 
-int lcd_mode_set_current_vmode(enum vmode_e mode, void *data)
+int lcd_mode_set_current_vmode(enum vmode_e vmode, void *data)
 {
 	struct aml_lcd_drv_s *pdrv = (struct aml_lcd_drv_s *)data;
 	unsigned long long local_time[2];
@@ -1071,31 +1080,35 @@ int lcd_mode_set_current_vmode(enum vmode_e mode, void *data)
 	if (!pdrv)
 		return -1;
 
-	LCD_DBG(pdrv, "mode set: mode=0x%x", mode);
+	LCD_DBG(pdrv, "mode set: mode=0x%x", vmode);
 	if (lcd_vout_serve_bypass) {
 		LCD_PR(pdrv, "vout_serve bypass");
 		return 0;
 	}
 
-	if ((mode & VMODE_MODE_BIT_MASK) != VMODE_LCD) {
-		LCD_PR(pdrv, "unsupport mode 0x%x", mode & VMODE_MODE_BIT_MASK);
+	if ((vmode & VMODE_MODE_BIT_MASK) != VMODE_LCD) {
+		LCD_PR(pdrv, "unsupport mode 0x%x", vmode & VMODE_MODE_BIT_MASK);
 		return -1;
 	}
 
+	mutex_lock(&lcd_power_mutex);
 	if (lcd_fr_is_fixed(pdrv) && pdrv->mode == LCD_MODE_TV) {
 		if ((pdrv->status & LCD_STATUS_ENCL_ON) == 0) {
 			//workaround for drm resume
 			pdrv->status |= LCD_CTRL_PREPARE;
 			aml_lcd_notifier_call_chain(LCD_EVENT_PREPARE, (void *)pdrv);
-
 			lcd_power_if_early_on(pdrv);
 		}
 		pdrv->status |= LCD_CTRL_VMODE_ACTIVE;
 		LCD_PR(pdrv, "fixed timing, exit vmode change");
+		if (vmode & VMODE_INIT_BIT_MASK) {
+			lcd_clk_gate_switch(pdrv, 1);
+			mutex_unlock(&lcd_power_mutex);
+			return 0;
+		}
+		mutex_unlock(&lcd_power_mutex);
 		return -1;
 	}
-
-	mutex_lock(&lcd_power_mutex);
 
 	lcd_proc_time_clear(pdrv);
 	local_time[0] = sched_clock();
@@ -1112,7 +1125,7 @@ int lcd_mode_set_current_vmode(enum vmode_e mode, void *data)
 	//if (pdrv->mode == LCD_MODE_TABLET) // ?????????????
 	//	lcd_vrr_dev_register(pdrv);
 
-	if (mode & VMODE_INIT_BIT_MASK) {
+	if (vmode & VMODE_INIT_BIT_MASK) {
 		lcd_clk_gate_switch(pdrv, 1);
 	} else {
 		if ((pdrv->status & LCD_STATUS_ENCL_ON) == 0) {
@@ -1159,10 +1172,9 @@ int lcd_mode_vout_disable(enum vmode_e cur_vmod, void *data)
 	if (!pdrv)
 		return -1;
 
+	mutex_lock(&lcd_power_mutex);
 	if (pdrv->mode == LCD_MODE_TV) {
-		mutex_lock(&lcd_vout_mutex);
 		pdrv->status &= ~LCD_CTRL_VMODE_ACTIVE;
-		mutex_unlock(&lcd_vout_mutex);
 	} else {
 		//pdrv->status &= ~LCD_CTRL_VMODE_ACTIVE;
 		lcd_vrr_dev_unregister(pdrv);
@@ -1171,6 +1183,7 @@ int lcd_mode_vout_disable(enum vmode_e cur_vmod, void *data)
 		aml_lcd_notifier_call_chain(LCD_EVENT_DISABLE, (void *)pdrv);
 		LCD_PR(pdrv, "vout_disable finished");
 	}
+	mutex_unlock(&lcd_power_mutex);
 
 	return 0;
 }

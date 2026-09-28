@@ -744,6 +744,7 @@ static void aml_setup_policy_rest(struct cluster_data *data)
 {
 	struct device_node *np = data->np;
 	struct cpufreq_policy *policy = data->policy;
+	struct opp_node cpu_opp, dsu_opp;
 
 	if (of_property_read_u32(np, "transition_delay_us", &policy->transition_delay_us))
 		policy->transition_delay_us = 10000;
@@ -751,6 +752,12 @@ static void aml_setup_policy_rest(struct cluster_data *data)
 		policy->suspend_freq = data->opp_table[data->opp_cnt - 1].rate;
 
 	policy->cur = clk_get_rate(data->cpuclk) / 1000;
+	if (data->dsuclk && data->dsuclk_shared) {
+		cpu_opp.rate = policy->cur;
+		get_suggested_dsuopp_by_cpuopp(data, &dsu_opp, &cpu_opp);
+		clk_set_min_rate(data->dsuclk, dsu_opp.rate * 1000);
+	}
+
 	cpumask_copy(policy->cpus, data->cpus);
 }
 

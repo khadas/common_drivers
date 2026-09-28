@@ -67,7 +67,7 @@ enum zram_pageflags {
 #define ZS_OBJ_HASH_MAGIC	0xC0000001
 
 
-#define ZS_HIDX_MASK		(0x7ff < 13)
+#define ZS_HIDX_MASK		(0x7ff << 13)
 
 struct zs_dup_object {
 	struct zs_dup_object *next;	/* single list to save storage */

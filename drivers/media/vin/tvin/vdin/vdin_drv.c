@@ -341,6 +341,17 @@ void tvin_update_vdin_prop(u8 port_type, u8 pkt_type)
 		break;
 	}
 
+	/* T6X: sync HDMI up_sample bits on prop.up_sample_en change.
+	 * get_sig_property() above refreshes devp->prop.up_sample_en every
+	 * DE rise when state >= FSM_SIG_STABLE. vdin_set_top() only runs at
+	 * vdin_start_dec(), so the bits would not be updated when PPS state
+	 * changes after start_dec. Update them here on every change.
+	 */
+	if (devp->prop.up_sample_en != devp->pre_prop.up_sample_en) {
+		vdin_configure_up_sample(devp);
+		devp->pre_prop.up_sample_en = devp->prop.up_sample_en;
+	}
+
 	if (devp->mute_cnt) {
 		devp->mute_cnt--;
 		if (devp->mute_cnt == 0)

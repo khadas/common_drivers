@@ -1256,6 +1256,14 @@ void dsc_update_info(int vstart, int vend, int vfront, int odd)
 	clk = pps_data->pixel_clk / (pps_data->bits_per_pixel / tmp) * 192;
 	if (clk > PIX_BAND0 || pps_data->dsc_force_4ppc) {
 		dsc_dec_drv->pix_per_clk = 2;
+		/* VPU_VDIN_HDMI0_CTRL1_T6X bit 29/30 now synced by vdin
+		 * (vdin_configure_up_sample) when prop.up_sample_en
+		 * changes, no need to write here. DSC 4ppc is covered:
+		 * hdmirx forces prop.up_sample_en = 1 whenever DSC 4ppc is
+		 * needed (hdmirx_is_need_4ppc, incl. dsc_force_4ppc), except
+		 * 8K where vdin keeps them off on purpose (same as
+		 * vdin_set_top()).
+		 */
 		if (dsc_dec_drv->pix_per_clk !=
 			R_DSC_DEC_BIT(DSC_ASIC_CTRL0, PIX_PER_CLK, PIX_PER_CLK_WID)) {
 			W_DSC_DEC_BIT(DSC_ASIC_CTRL0, dsc_dec_drv->pix_per_clk,
@@ -1274,8 +1282,6 @@ void dsc_update_info(int vstart, int vend, int vfront, int odd)
 			}
 			//need vpu clk enhance
 			set_dsc_clk_cntl(DSC_PIX_PLL, clk);
-			wr_bits(0, VPU_VDIN_HDMI0_CTRL1_T6X, 1, 30, 1);
-			wr_bits(0, VPU_VDIN_HDMI0_CTRL1_T6X, 1, 29, 1);
 		}
 	} else {
 		dsc_dec_drv->pix_per_clk = 1;

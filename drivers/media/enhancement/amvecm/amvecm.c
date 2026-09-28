@@ -370,7 +370,7 @@ unsigned int pd_detect_en;
 unsigned int pd_det;
 int pre_fmeter_level = 0, cur_fmeter_level = 0, fmeter_flag = 0;
 int cur_sr_level = 5;
-static int num_3dlut_tmp = LUT3D_TMP_BUF_LEN;
+int num_3dlut_tmp = LUT3D_TMP_BUF_LEN;
 int g_lut3d_tmp_buf[LUT3D_TMP_BUF_LEN] = {0};
 module_param_array(g_lut3d_tmp_buf, int, &num_3dlut_tmp, 0664);
 MODULE_PARM_DESC(g_lut3d_tmp_buf, "\n num_3dlut_tmp\n");
@@ -13435,6 +13435,8 @@ static ssize_t amvecm_debug_store(const struct class *cla,
 	char *hex_str = NULL;
 	unsigned short r, g, b;
 	unsigned int reg_gb;
+	int point_cnt;
+	int lut3d_points;
 #endif
 
 	if (!buf)
@@ -15405,6 +15407,14 @@ static ssize_t amvecm_debug_store(const struct class *cla,
 		ll_hist_mode = val;
 		pr_info("ll_hist_mode = %d\n", ll_hist_mode);
 	} else if (!strcmp(parm[0], "3dlut_write")) {
+		if (chip_type_id == chip_t6d) {
+			lut3d_points = 9;
+			point_cnt = 9 * 9;
+		} else {
+			lut3d_points = 17;
+			point_cnt = 17 * 17;
+		}
+
 		if (!parm[1] || !parm[2]) {
 			pr_info("Usage: 3dlut_write r_idx hex_str\n");
 			goto free_buf;
@@ -15415,13 +15425,12 @@ static ssize_t amvecm_debug_store(const struct class *cla,
 		if (kstrtoul(parm[1], 10, &r_index) < 0)
 			goto free_buf;
 
-		if (r_index >= 17) {
-			pr_info("r_index must 0~16\n");
+		if (r_index >= lut3d_points) {
+			pr_info("r_index must 0~16 or 0-8\n");
 			goto free_buf;
 		}
 
 		const int per_point_hex = 9;
-		const int point_cnt = 17 * 17;
 		const int need_hex_len = point_cnt * per_point_hex;
 		int hex_len = strlen(hex_str);
 
@@ -15473,9 +15482,9 @@ static ssize_t amvecm_debug_store(const struct class *cla,
 
 		WRITE_VPP_REG(VPP_LUT3D_CBUS2RAM_CTRL, 1);
 
-		for (i = 0; i < 17 * 17; i++) {
-			unsigned char g_idx = i / 17;
-			unsigned char b_idx = i % 17;
+		for (i = 0; i < point_cnt; i++) {
+			unsigned char g_idx = i / lut3d_points;
+			unsigned char b_idx = i % lut3d_points;
 
 			unsigned int ram_addr = (r_index << 16) | (g_idx << 8) | b_idx;
 
@@ -15492,6 +15501,14 @@ static ssize_t amvecm_debug_store(const struct class *cla,
 		WRITE_VPP_REG(VPP_LUT3D_CBUS2RAM_CTRL, 0);
 		WRITE_VPP_REG(VPP_LUT3D_CTRL, ctltemp);
 	} else if (!strcmp(parm[0], "3dlut_read")) {
+		if (chip_type_id == chip_t6d) {
+			lut3d_points = 9;
+			point_cnt = 9 * 9;
+		} else {
+			lut3d_points = 17;
+			point_cnt = 17 * 17;
+		}
+
 		if (!parm[1]) {
 			pr_info("Usage: parm fail\n");
 			goto free_buf;
@@ -15500,8 +15517,8 @@ static ssize_t amvecm_debug_store(const struct class *cla,
 		if (kstrtoul(parm[1], 10, &r_index) < 0)
 			goto free_buf;
 
-		if (r_index >= 17) {
-			pr_info("r_index must 0~16\n");
+		if (r_index >= lut3d_points) {
+			pr_info("r_index must 0~16 or 0-8\n");
 			goto free_buf;
 		}
 
@@ -15514,9 +15531,9 @@ static ssize_t amvecm_debug_store(const struct class *cla,
 
 		WRITE_VPP_REG(VPP_LUT3D_CBUS2RAM_CTRL, 1);
 
-		for (i = 0; i < 17 * 17; i++) {
-			unsigned char g_idx = i / 17;
-			unsigned char b_idx = i % 17;
+		for (i = 0; i < point_cnt; i++) {
+			unsigned char g_idx = i / lut3d_points;
+			unsigned char b_idx = i % lut3d_points;
 			unsigned int ram_addr = (1 << 31) | (r_index << 16) | (g_idx << 8) | b_idx;
 
 			WRITE_VPP_REG(VPP_LUT3D_RAM_ADDR, ram_addr);
@@ -15533,7 +15550,7 @@ static ssize_t amvecm_debug_store(const struct class *cla,
 		WRITE_VPP_REG(VPP_LUT3D_CBUS2RAM_CTRL, 0);
 		WRITE_VPP_REG(VPP_LUT3D_CTRL, ctltemp);
 
-		for (i = 0; i < 17 * 17; i++) {
+		for (i = 0; i < point_cnt; i++) {
 			int pos = i * 3;
 
 			pr_info("%03x%03x%03x\n",
@@ -17504,6 +17521,11 @@ void init_pq_setting(void)
 	/*ai pq interface*/
 	ai_detect_scene_init();
 	adaptive_param_init();
+
+	if (chip_type_id == chip_t6d)
+		num_3dlut_tmp = 243;
+	else
+		num_3dlut_tmp = 867;
 
 	if (chip_type_id == chip_t6w ||
 		chip_type_id == chip_t6x)

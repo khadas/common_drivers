@@ -12311,7 +12311,8 @@ int amdv_control_path(struct vframe_s *vf, struct vframe_s *vf_2,
 	if (debug_dolby & 0x400)
 		do_gettimeofday(&start);
 
-	if (p_funcs_stb && is_aml_stb_hdmimode() && dv_inst_valid(hdmi_inst_id) &&
+	if (p_funcs_stb && p_funcs_stb->multi_control_path &&
+		is_aml_stb_hdmimode() && dv_inst_valid(hdmi_inst_id) &&
 		hdmi_path_id <= NUM_IPCORE1) {
 		/*new_m_dovi_setting.set_priority = V_PRIORITY;*/
 		flag = p_funcs_stb->multi_control_path(&new_m_dovi_setting);
@@ -12323,7 +12324,7 @@ int amdv_control_path(struct vframe_s *vf, struct vframe_s *vf_2,
 				(&new_m_dovi_setting.md_reg3,
 				 dv_inst[hdmi_inst_id].md_buf[dv_inst[inst_id_1].current_id],
 				 new_m_dovi_setting.input[hdmi_path_id].in_md_size);
-	} else if (p_funcs_stb) {
+	} else if (p_funcs_stb && p_funcs_stb->multi_control_path) {
 		flag = p_funcs_stb->multi_control_path(&new_m_dovi_setting);
 	}
 	if (debug_dolby & 0x400) {
@@ -13932,9 +13933,9 @@ int amdolby_vision_process_v1(struct vframe_s *vf,
 		if ((dolby_vision_flags & FLAG_TOGGLE_FRAME) ||
 		((video_status == -1) && amdv_core1_on)) {
 			pr_dv_dbg("update when video off\n");
-			amdv_parse_metadata
-				(NULL, VD1_PATH, 1, false, false);
-			amdv_set_toggle_flag(1);
+			if (!amdv_parse_metadata
+				(NULL, VD1_PATH, 1, false, false))
+				amdv_set_toggle_flag(1);
 		}
 		if (!vf && video_turn_off &&
 			!amdv_core1_on &&

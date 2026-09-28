@@ -1061,7 +1061,11 @@ next:
 #ifdef CONFIG_PREEMPT_RT
 static int cma_enabled_swap_ratio;
 #else
+#ifdef CONFIG_AMLOGIC_CMA
+static int cma_enabled_swap_ratio = 100;
+#else
 static int cma_enabled_swap_ratio = 70;
+#endif
 #endif
 module_param(cma_enabled_swap_ratio, int, 0644);
 

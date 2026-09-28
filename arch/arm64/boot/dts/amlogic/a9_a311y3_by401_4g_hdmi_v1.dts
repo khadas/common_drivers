@@ -1140,7 +1140,8 @@
 		compatible = "amlogic, sensor-a9", "sony,imx290", "sony,imx415",
 				"ov,ov5640", "max,max96712",
 				"ovti,ov13855", "ovti,ov51a40", "ovti,ov08a10",
-				"sony,imx678", "sony,imx585", "ovti,ov13b10", "smartsens,sc5356",
+				"sony,imx678", "sony,imx585", "ovti,ov13b10",
+				"smartsens,sc5356", "smartsens,sc632",
 				"galaxycore,gc05a3", "galaxycore,gc13a0", "galaxycore,gc02m1";
 		reg = <0x1a>;
 		clock-frequency = <37125000>;
@@ -1177,7 +1178,8 @@
 		compatible = "amlogic, sensor-a9", "sony,imx290", "sony,imx415",
 				"ov,ov5640", "max,max96712",
 				"ovti,ov13855", "ovti,ov51a40", "ovti,ov08a10",
-				"sony,imx678", "sony,imx585", "ovti,ov13b10", "smartsens,sc5356",
+				"sony,imx678", "sony,imx585", "ovti,ov13b10",
+				"smartsens,sc5356", "smartsens,sc632",
 				"galaxycore,gc05a3", "galaxycore,gc13a0", "galaxycore,gc02m1";
 		reg = <0x1a>;
 		clock-frequency = <37125000>;

@@ -1945,7 +1945,7 @@ int calc_gmut_shift(struct hdr_proc_mtx_param_s *hdr_mtx_param)
 		if (hdr_mtx_param->gmt_bit_mode)
 			gmut_shift |= 1 << 4;
 	} else if ((hdr_mtx_param->p_sel & SDR_GMT_CONVERT) ||
-		(hdr_mtx_param->p_sel & SDR_HDR)) {
+		((hdr_mtx_param->p_sel & SDR_HDR) && chip_cls_id == TV_CHIP)) {
 		if (hdr_mtx_param->gmt_bit_mode) {
 			gmut_shift = 11;
 			gmut_shift |= 1 << 4;

@@ -368,6 +368,7 @@ struct dpss_vinfo_s {		//di_vinfo_s
 	unsigned int bitdepth;
 	u32 dpss_flg;
 	struct canvas_config_s canvas0_config[2];
+	unsigned int bitdepth_dw;
 };
 
 #define DPSS_RDMA_MODE_RD_WR	(C_BIT0)	//rd: 0, wr: 1;

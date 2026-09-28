@@ -912,24 +912,24 @@ enum DPSS_ERRORTYPE _input_buffer(struct dpss_ch_s *pch, struct vframe_s *vfm)
 		}
 
 		nr_i->in_vfm = vfm;
-		if (check_need_enable_4k1k(nr_i->in_vfm)) {
-			if (VFM_IS_COMP_MODE(vfm->type)) {
-				if (nr_i->in_vfm->compHeight % 2)
-					nr_i->in_vfm->compHeight =
-						roundup(nr_i->in_vfm->compHeight, 2);
-				alig_height = nr_i->in_vfm->compHeight >> 1;
-				if (alig_height % 2)
-					alig_height = rounddown(alig_height, 2);
-				nr_i->in_vfm->compHeight = alig_height * 2;
-			} else {
-				if (nr_i->in_vfm->height % 2)
-					nr_i->in_vfm->height = roundup(nr_i->in_vfm->height, 2);
-				alig_height = nr_i->in_vfm->height >> 1;
-				if (alig_height % 2)
-					alig_height = rounddown(alig_height, 2);
-				nr_i->in_vfm->height = alig_height * 2;
-			}
+		//if (check_need_enable_4k1k(nr_i->in_vfm)) {
+		if (VFM_IS_COMP_MODE(vfm->type)) {
+			if (nr_i->in_vfm->compHeight % 2)
+				nr_i->in_vfm->compHeight =
+					roundup(nr_i->in_vfm->compHeight, 2);
+			alig_height = nr_i->in_vfm->compHeight >> 1;
+			if (alig_height % 2)
+				alig_height = rounddown(alig_height, 2);
+			nr_i->in_vfm->compHeight = alig_height * 2;
+		} else {
+			if (nr_i->in_vfm->height % 2)
+				nr_i->in_vfm->height = roundup(nr_i->in_vfm->height, 2);
+			alig_height = nr_i->in_vfm->height >> 1;
+			if (alig_height % 2)
+				alig_height = rounddown(alig_height, 2);
+			nr_i->in_vfm->height = alig_height * 2;
 		}
+		//}
 		if (pch->c.etype) { //ins path
 			itf_get_status(pch, vfm, &nr_i->info_in);
 		} else {

@@ -362,7 +362,7 @@ bool vfm_from_subvf(struct vframe_s *vfm, struct dpss_sub_vf_s *vfms)
 	}
 
 	vfm->bitdepth = vfms->bitdepth;
-	vfms->bitdepth_dw = vfm->bitdepth_dw;
+	vfm->bitdepth_dw = vfms->bitdepth_dw;
 	vfm->decontour_pre = vfms->decontour_pre;
 	vfm->flag = vfms->flag;
 	vfm->source_type = vfms->source_type;
@@ -390,6 +390,7 @@ static void sub_vf_2_vinfo(struct dpss_vinfo_s *vt, struct dpss_sub_vf_s *vfms)
 	vt->v = vfms->height;
 	vt->duration_overflow = vfms->duration_overflow;
 	vt->bitdepth = vfms->bitdepth;
+	vt->bitdepth_dw = vfms->bitdepth_dw;
 	vt->dpss_flg = vfms->dpss_flg;
 	if (vfms->fgs_valid && vfms->fgs_table_adr)
 		vt->fg = true;

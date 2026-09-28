@@ -362,7 +362,7 @@ extern bool bbd_init;
 extern unsigned int dpss_reset_ctrl;
 
 extern struct VFCE_TYPE g_vfce0;
-extern bool nr_4k1k_en;
+extern unsigned int nr_4k1k_en;
 
 //frc lukang add 2025-5-20
 extern enum DPSS_FILM_MODE det_film_mode;

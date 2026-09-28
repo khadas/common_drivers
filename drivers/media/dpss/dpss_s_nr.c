@@ -157,8 +157,8 @@ module_param_named(auto_alig_en_i, auto_alig_en_i, uint, 0664);
 unsigned int dpss_o_mode = 3; //OUT_YUV422_2_PLANE
 module_param_named(dpss_o_mode, dpss_o_mode, uint, 0664);
 
-bool nr_4k1k_en;
-module_param_named(nr_4k1k_en, nr_4k1k_en, bool, 0664);
+unsigned int nr_4k1k_en;
+module_param_named(nr_4k1k_en, nr_4k1k_en, uint, 0664);
 
 unsigned int nr_dae_xy;
 module_param_named(nr_dae_xy, nr_dae_xy, uint, 0664);
@@ -277,13 +277,15 @@ bool check_need_enable_4k1k(struct vframe_s *vf)
 		output_4k1k = true;
 	}
 
-	if ((input_4k2k && output_4k1k) || nr_4k1k_en  ||
+	if ((input_4k2k && output_4k1k && !(vf->dpss_flg & DPSS_FLG_USE_DW)) ||
+		nr_4k1k_en & C_BIT0 ||
 		(vf->dpss_flg & DPSS_FLG_NEED_SKIP &&
 		!VFM_IS_I_SRC(vf->type)))
 		ret = true;
 	else
 		ret = false;
-
+	if (nr_4k1k_en & C_BIT31)
+		ret = false;
 	return ret;
 }
 
@@ -2618,7 +2620,13 @@ void nr_only_int(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs,
 	pch->d->is_10bit = false;
 	if (vfs->bitdepth & BITDEPTH_Y10)
 		pch->d->is_10bit = true;
-	dbg_h2("%s: vfs->bitdepth %d, is_10bit=%d.\n", __func__, vfs->bitdepth, pch->d->is_10bit);
+	if (vfs->dpss_flag & DPSS_FLG_USE_DW) {
+		if (vfs->bitdepth_dw & BITDEPTH_Y10)
+			pch->d->is_10bit = true;
+	}
+
+	dbg_h2("%s: vfs->bitdepth_dw %x, is_10bit=%d.\n", __func__,
+		vfs->bitdepth_dw, pch->d->is_10bit);
 
 	if (_IS_VDIN_SRC(vfs->source_type))
 		prm_top->force_dos_mode = 0;

@@ -3369,6 +3369,17 @@ void codec_mm_scatter_owner_dump(void)
 }
 EXPORT_SYMBOL(codec_mm_scatter_owner_dump);
 
+int codec_mm_get_free_scatter_size(bool is_tvp)
+{
+	struct codec_mm_scatter_mgt *smgt = codec_mm_get_scatter_mgt(is_tvp);
+
+	int total_free_page = smgt->total_page_num -
+		smgt->alloced_page_num + smgt->cached_pages;
+
+	return total_free_page;
+}
+EXPORT_SYMBOL(codec_mm_get_free_scatter_size);
+
 int codec_mm_scatter_mgt_delay_free_switch(int on, int delay_ms,
 					   int wait_size_M, int is_tvp)
 {

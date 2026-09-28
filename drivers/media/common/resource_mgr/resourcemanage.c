@@ -27,6 +27,7 @@
 #include <linux/compat.h>
 #include <linux/kstrtox.h>
 #include <linux/amlogic/media/codec_mm/codec_mm.h>
+#include <linux/amlogic/media/codec_mm/codec_mm_scatter.h>
 #include <linux/amlogic/media/resource_mgr/resourcemanage.h>
 #include <linux/amlogic/media/vfm/vframe.h>
 #include <linux/amlogic/media/video_processor/di_proc_buf_mgr.h>
@@ -162,6 +163,7 @@ struct resman_session {
 	int prio;
 #ifdef RESMAN_ENABLE_PARAMETER_SET
 	struct resman_param_set  *param_set;
+	int di_size;
 #endif
 };
 
@@ -2725,7 +2727,7 @@ static int resman_ioctl_parameter_set_ctl(struct resman_session *sess, unsigned 
 	struct resman_cb_param_any_t resman_cb_q;
 
 	int w = 0, h = 0, dw = 0, format = 0, margin = 0, bitdepth = 0, v_status = 0;
-	int is_interlace = 0, dpb = 0, total = 0, pipeline = 1, secure = 0;
+	int is_interlace = 0, dpb = 0, total = 0, pipeline = 1, secure = 0, global_output = 0;
 
 	if (copy_from_user(&resman_set_ctl,
 		 (void __user *)para,
@@ -2930,19 +2932,25 @@ static int resman_ioctl_parameter_set_ctl(struct resman_session *sess, unsigned 
 		dprintk(4, "%d vdec expect size %d\n", sess->id, r);
 #if defined(CONFIG_AMLOGIC_BUF_MANAGER)
 		// di buffer
-		r_bytes = get_di_backend_need_mem(w, h, is_interlace);
-		if (r_bytes > 0 && r_bytes < RESMAN_BYTES_MAX) {
-			if (r > INT_MAX - r_bytes)
+		resman_set_item_t = param_set_get_by_name(sess->param_set,
+			get_resman_param_key_string(RESMAN_PARAM_VIDEO_STATUS));
+		v_status = !resman_set_item_t ? 0 : resman_set_item_t->value.i;
+		if (v_status <= RESMAN_STATUS_PREPARING && !sess->di_size)
+			sess->di_size = get_di_backend_need_mem(w, h, is_interlace);
+		if (sess->di_size > 0 && sess->di_size < RESMAN_BYTES_MAX) {
+			if (r > INT_MAX - sess->di_size)
 				r = INT_MAX;
 			else
-				r += r_bytes;
+				r += sess->di_size;
 		}
+		dprintk(4, "%d sess->di_size %d di size = %d\n", sess->id, sess->di_size,
+			get_di_backend_need_mem(w, h, is_interlace));
 #endif
 		//demux buffer
 		if (!secure && (pipeline == RESMAN_PLAYBACK_PIPELINE_V4L2_STREAMMODE ||
 			pipeline == RESMAN_PLAYBACK_PIPELINE_AMPORT_STREAMMODE))
 			r += RESMAN_DEMUX_VIDEO_SIZE + RESMAN_DEMUX_AUDIO_SIZE;
-		dprintk(4, "%d vdec expect size new %d\n", sess->id, r);
+		dprintk(4, "%d vdec expect size new =  %d\n", sess->id, r);
 		mutex_unlock(&sess->lock);
 		break;
 	case GET_CODEC_MM_SIZE_ACTUAL:
@@ -2973,27 +2981,34 @@ static int resman_ioctl_parameter_set_ctl(struct resman_session *sess, unsigned 
 		pipeline = !resman_set_item_t ? 1 : resman_set_item_t->value.i;
 		//demux buffer
 		if (!secure && (pipeline == RESMAN_PLAYBACK_PIPELINE_V4L2_STREAMMODE ||
-			pipeline == RESMAN_PLAYBACK_PIPELINE_AMPORT_STREAMMODE))
+			pipeline == RESMAN_PLAYBACK_PIPELINE_AMPORT_STREAMMODE)) {
 			r += RESMAN_DEMUX_VIDEO_SIZE + RESMAN_DEMUX_AUDIO_SIZE;
-		dprintk(4, "%d realtime size new size %d\n", sess->id, r);
+			dprintk(4, "%d realtime size + demux new size = %d\n", sess->id, r);
+		}
 		//di buffer
 		resman_set_item_t = param_set_get_by_name(sess->param_set,
 			get_resman_param_key_string(RESMAN_PARAM_VIDEO_STATUS));
 		v_status = !resman_set_item_t ? 0 : resman_set_item_t->value.i;
-		if (v_status > RESMAN_STATUS_PREPARING) {
+		// video_global_output
+		resman_set_item_t = param_set_get_by_name(sess->param_set,
+			get_resman_param_key_string(RESMAN_PARAM_VIDEO_OUTPUT));
+		global_output = !resman_set_item_t ? 0 : resman_set_item_t->value.i;
+		if (v_status > RESMAN_STATUS_PREPARING || global_output) {
 #if defined(CONFIG_AMLOGIC_BUF_MANAGER)
-			resman_set_item_t = param_set_get_by_name(sess->param_set,
-					get_resman_param_key_string(RESMAN_PARAM_VIDEO_FD));
-			is_interlace = !resman_set_item_t ? 0 : resman_set_item_t->value.i;
-			r_bytes = get_di_backend_need_mem(w, h, is_interlace);
-			if (r_bytes > 0 && r_bytes < RESMAN_BYTES_MAX) {
-				if (r > INT_MAX - r_bytes)
+			if (!sess->di_size) {
+				resman_set_item_t = param_set_get_by_name(sess->param_set,
+						get_resman_param_key_string(RESMAN_PARAM_VIDEO_FD));
+				is_interlace = !resman_set_item_t ? 0 : resman_set_item_t->value.i;
+				sess->di_size = get_di_backend_need_mem(w, h, is_interlace);
+			}
+			if (sess->di_size > 0 && sess->di_size < RESMAN_BYTES_MAX) {
+				if (r > INT_MAX - sess->di_size)
 					r = INT_MAX;
 				else
-					r += r_bytes;
+					r += sess->di_size;
 			}
 #endif
-			dprintk(4, "%d realtime size new %d\n", sess->id, r);
+			dprintk(4, "%d realtime size new = %d\n", sess->id, r);
 		}
 		mutex_unlock(&sess->lock);
 		break;
@@ -3018,6 +3033,12 @@ static int resman_ioctl_parameter_set_ctl(struct resman_session *sess, unsigned 
 		break;
 	case UPDATE_CODEC_MM_SIZE_ACQUIRED:
 		r = resman_codec_mm_update_size(sess, resman_set_ctl.value);
+		break;
+	case GET_CODEC_MM_SIZE_FREE_SCATTER:
+		r = 0;
+		if (codec_mm_scatter_source_check(0) == SCATTER_ALLOC_FROM_CMA)
+			r = codec_mm_get_free_scatter_size(0);
+		dprintk(5, "free scatter page %d\n", r);
 		break;
 	default:
 		break;

@@ -11,20 +11,6 @@
 
 #define INIT_CAPACITY 16
 
-/*
- * Safe string copy helper used internally by this file.
- *
- * - Copies at most (dst_size - 1) bytes from @src into @dst and always
- *   NUL-terminates @dst.
- * - If @src is NULL, @dst is simply zero-terminated (acts as a no-op
- *   when callers want to "skip" an optional string) and 0 is returned.
- * - The copy is done byte-by-byte in an explicit loop rather than via
- *   memcpy() with a computed length, so that static analyzers such as Coverity
- *   do not flag an INTEGER_OVERFLOW on the length argument passed to
- *   memcpy().
- *
- * Returns the number of bytes copied (excluding the trailing NUL).
- */
 static inline size_t resman_copy_str(char *dst, size_t dst_size, const char *src)
 {
 	size_t i;
@@ -87,7 +73,8 @@ static const char *resman_param_key_names[RESMAN_PARAM_VIDEO_MAX] = {
 	[RESMAN_PARAM_VIDEO_PIPELINE] = "video_p",
 	[RESMAN_PARAM_VIDEO_TOTALNUM] = "video_t",
 	[RESMAN_PARAM_VIDEO_BITDEPTH] = "video_bitd",
-	[RESMAN_PARAM_VIDEO_STATUS] = "video_std"
+	[RESMAN_PARAM_VIDEO_STATUS] = "video_std",
+	[RESMAN_PARAM_VIDEO_OUTPUT] = "video_output"
 };
 
 const char *get_resman_param_key_string(__u32 key)

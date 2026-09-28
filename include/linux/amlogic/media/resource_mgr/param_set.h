@@ -45,6 +45,7 @@ enum RESMAN_SUB_DOMAIN_TYPE {
 	SUB_DOMAIN_OUTPUNUM,//output buffer total number
 	SUB_DOMAIN_BITDEPTH,
 	SUB_DOMAIN_STATUS,
+	SUB_DOMAIN_OUTPUT,//video enable
 	/* add more predefined subdomains here */
 	SUB_DOMAIN_COUNT /* sentinel for bounds checking */
 };
@@ -68,6 +69,7 @@ enum RESMAN_SET_PARAM_KEY {
 	RESMAN_PARAM_VIDEO_TOTALNUM,//total output number
 	RESMAN_PARAM_VIDEO_BITDEPTH,
 	RESMAN_PARAM_VIDEO_STATUS,
+	RESMAN_PARAM_VIDEO_OUTPUT,
 	RESMAN_PARAM_VIDEO_MAX
 };
 

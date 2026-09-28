@@ -146,5 +146,6 @@ int codec_mm_scatter_set_limited_size(u32 owner_id,
 	u32 limited_size, int is_tvp);
 
 enum scatter_source codec_mm_scatter_source_check(int is_secure);
+int codec_mm_get_free_scatter_size(bool is_tvp);
 
 #endif

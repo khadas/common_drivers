@@ -5335,6 +5335,8 @@ static long amvecm_ioctl(struct file *file,
 	struct panel_primary_s *panel_pri = NULL;
 	enum eotf_type_e eo_type;
 	struct gamut_wrapper_data_s *gamut_wrapper_data = NULL;
+	struct tcon_gamma_table_s *gamma_curve = NULL;
+	unsigned int gamma_curve_size = sizeof(struct tcon_gamma_table_s);
 #endif
 
 	if (debug_amvecm & 2)
@@ -5696,15 +5698,20 @@ static long amvecm_ioctl(struct file *file,
 		if (!gamma_en)
 			return -EINVAL;
 
-		if (copy_from_user(&video_gamma_table_ioctl_set,
-				   (void __user *)arg,
-				sizeof(struct tcon_gamma_table_s))) {
+		gamma_curve = kmalloc(gamma_curve_size, GFP_KERNEL);
+		if (!gamma_curve) {
 			ret = -EFAULT;
-		} else if (gamma_table_compare(&video_gamma_table_ioctl_set,
-					     &video_gamma_table_r)) {
-			memcpy(&video_gamma_table_r,
-			       &video_gamma_table_ioctl_set,
-				sizeof(struct tcon_gamma_table_s));
+			pr_amvecm_dbg("gamma_curve_r kmalloc fail!!!\n");
+			break;
+		}
+
+		if (copy_from_user(gamma_curve, (void __user *)arg,
+			gamma_curve_size)) {
+			ret = -EFAULT;
+		} else if (gamma_table_compare(gamma_curve,
+			&video_gamma_table_r)) {
+			memcpy(&video_gamma_table_r, gamma_curve,
+				gamma_curve_size);
 			vecm_latch_flag |= FLAG_GAMMA_TABLE_R;
 		} else {
 			pr_amvecm_dbg("load same gamma_r table,no need to change\n");
@@ -5714,15 +5721,20 @@ static long amvecm_ioctl(struct file *file,
 		if (!gamma_en)
 			return -EINVAL;
 
-		if (copy_from_user(&video_gamma_table_ioctl_set,
-				   (void __user *)arg,
-				sizeof(struct tcon_gamma_table_s))) {
+		gamma_curve = kmalloc(gamma_curve_size, GFP_KERNEL);
+		if (!gamma_curve) {
 			ret = -EFAULT;
-		} else if (gamma_table_compare(&video_gamma_table_ioctl_set,
-					     &video_gamma_table_g)) {
-			memcpy(&video_gamma_table_g,
-			       &video_gamma_table_ioctl_set,
-				sizeof(struct tcon_gamma_table_s));
+			pr_amvecm_dbg("gamma_curve_g kmalloc fail!!!\n");
+			break;
+		}
+
+		if (copy_from_user(gamma_curve, (void __user *)arg,
+			gamma_curve_size)) {
+			ret = -EFAULT;
+		} else if (gamma_table_compare(gamma_curve,
+			&video_gamma_table_g)) {
+			memcpy(&video_gamma_table_g, gamma_curve,
+				gamma_curve_size);
 			vecm_latch_flag |= FLAG_GAMMA_TABLE_G;
 		} else {
 			pr_amvecm_dbg("load same gamma_g table,no need to change\n");
@@ -5732,15 +5744,20 @@ static long amvecm_ioctl(struct file *file,
 		if (!gamma_en)
 			return -EINVAL;
 
-		if (copy_from_user(&video_gamma_table_ioctl_set,
-				   (void __user *)arg,
-				sizeof(struct tcon_gamma_table_s))) {
+		gamma_curve = kmalloc(gamma_curve_size, GFP_KERNEL);
+		if (!gamma_curve) {
 			ret = -EFAULT;
-		} else if (gamma_table_compare(&video_gamma_table_ioctl_set,
-					     &video_gamma_table_b)) {
-			memcpy(&video_gamma_table_b,
-			       &video_gamma_table_ioctl_set,
-				sizeof(struct tcon_gamma_table_s));
+			pr_amvecm_dbg("gamma_curve_b kmalloc fail!!!\n");
+			break;
+		}
+
+		if (copy_from_user(gamma_curve, (void __user *)arg,
+			gamma_curve_size)) {
+			ret = -EFAULT;
+		} else if (gamma_table_compare(gamma_curve,
+			&video_gamma_table_b)) {
+			memcpy(&video_gamma_table_b, gamma_curve,
+				gamma_curve_size);
 			vecm_latch_flag |= FLAG_GAMMA_TABLE_B;
 		} else {
 			pr_amvecm_dbg("load same gamma_b table,no need to change\n");
@@ -6888,6 +6905,7 @@ static long amvecm_ioctl(struct file *file,
 	kfree(db_aicolor_param);
 	kfree(panel_pri);
 	kfree(gamut_wrapper_data);
+	kfree(gamma_curve);
 #endif
 	return ret;
 }

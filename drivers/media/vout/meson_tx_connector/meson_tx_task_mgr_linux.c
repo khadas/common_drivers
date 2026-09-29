@@ -114,7 +114,7 @@ int tx_task_mgr_cancel_task(struct tx_task_manager *mgr, u32 type, bool sync)
 	if (ret)
 		pr_debug("%s is pending and canceled\n", task->name);
 	else
-		pr_err("%s is not pending\n", task->name);
+		pr_debug("%s is not pending\n", task->name);
 
 	return ret;
 }

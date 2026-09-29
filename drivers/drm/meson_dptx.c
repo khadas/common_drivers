@@ -119,7 +119,7 @@ static int meson_dptx_get_modes(struct drm_connector *connector)
 		timing_list = NULL;
 	}
 
-	DRM_INFO("%s get %d modes\n", __func__, count);
+	DRM_DEBUG("%s get %d modes\n", __func__, count);
 	return count;
 }
 
@@ -929,7 +929,7 @@ void meson_dptx_update_hdcp(struct meson_dp_tx *am_dptx, int hdcp_request)
 		am_dptx->hdcp_state = HDCP_STATE_START;
 		dptx_common_set_hdcp_mode(dptx_comm, hdcp_request_mode, hdcp_request);
 	} else {
-		DRM_ERROR("No valid hdcp mode exit, maybe hdcp havenot init.\n");
+		DRM_WARN("No valid hdcp mode exit, maybe hdcp havenot init.\n");
 	}
 }
 

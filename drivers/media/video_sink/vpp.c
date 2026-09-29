@@ -1954,10 +1954,10 @@ static int vpp_process_speed_check
 						vf->type, max_height,
 						freq_ratio);
 				if (cur_ratio > min_ratio_1000 &&
-				    vf->source_type !=
+				    ((vf->source_type !=
 				    VFRAME_SOURCE_TYPE_TUNER &&
 				    vf->source_type !=
-				    VFRAME_SOURCE_TYPE_CVBS)
+				    VFRAME_SOURCE_TYPE_CVBS) || vf->dpss_pps_dsy))
 					return SPEED_CHECK_VSKIP;
 			}
 			if ((vf->type & VIDTYPE_VIU_422) &&

@@ -514,8 +514,14 @@ static void hdmitx_audio_diag_info(struct hdmi_diagnosis_info *diagnosis_info,
 	diagnosis_info->audio_info.n = hdmitx_common_get_audio_n(tx_comm);
 	diagnosis_info->audio_info.cts = hdmitx_common_get_audio_cts(tx_comm);
 	diagnosis_info->audio_info.layout_value = hdmitx_common_get_audio_layout(tx_comm);
-	diagnosis_info->audio_info.channel_status =
+	diagnosis_info->audio_info.channels =
 			hdmitx_common_get_audio_channel(tx_comm) + 1;
+	diagnosis_info->audio_info.channel_status =
+			hdmitx_common_get_audio_channel_status(tx_comm);
+	diagnosis_info->audio_info.aud_tohdmi_i2s_clk =
+			hdmitx_common_get_aud_tohdmi_clk(tx_comm, I2S_CLK);
+	diagnosis_info->audio_info.aud_tohdmi_spdif_clk =
+			hdmitx_common_get_aud_tohdmi_clk(tx_comm, SPDIF_CLK);
 }
 
 static void hdmitx_phy_diag_info(struct hdmi_diagnosis_info *diagnosis_info,

@@ -24,7 +24,8 @@
   kfree_const
   perf_pmu_register
   perf_pmu_unregister
-
+  cpumask_any_but
+  perf_pmu_migrate_context
 
 #amlogic-usb.ko
   of_add_property

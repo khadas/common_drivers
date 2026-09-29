@@ -228,11 +228,27 @@ static void t6x_bandwidth_init(struct ddr_bandwidth *db)
 	t6x_bandwidth_enable(db);
 }
 
+static void t6x_read_grant(struct ddr_bandwidth *db, struct ddr_grant *dg,
+			   struct ddr_grant *dg_perf)
+{
+	unsigned int i, j;
+	void *io;
+
+	for (i = 0; i < db->mdc.number; i++) {
+		io = db->mdc.reg_base[i];
+
+		dg->all_grant    += readl(io + MDC_MON_ALL_BW) * 16;
+		dg->all_grant16  += readl(io + MDC_MON_ALL16_BW) * 16;
+		for (j = 0; j < db->channels; j++)
+			dg->channel_grant[j] += readl(io + MDC_MON_BW[j]) * 16;
+	}
+}
+
 static int t6x_handle_irq(struct ddr_bandwidth *db, struct ddr_grant *dg)
 {
-	unsigned int i, j, val[4];
-	int ret = -1;
+	unsigned int i, val[4];
 	void *io;
+	int ret = -1;
 
 	/* disabled all mdc clock */
 	for (i = 0; i < db->mdc.number; i++) {
@@ -242,13 +258,8 @@ static int t6x_handle_irq(struct ddr_bandwidth *db, struct ddr_grant *dg)
 		writel(val[i], io + MDC_CLKG_CTRL0);
 	}
 
-	for (i = 0; i < db->mdc.number; i++) {
-		io = db->mdc.reg_base[i];
-
-		dg->all_grant += readl(io + MDC_MON_ALL_BW) * 16;
-		dg->all_grant16  += readl(io + MDC_MON_ALL16_BW) * 16;
-		for (j = 0; j < db->channels; j++)
-			dg->channel_grant[j] += readl(io + MDC_MON_BW[j]) * 16;
+	if (db->mdc.number) {
+		t6x_read_grant(db, dg, NULL);
 		ret = 0;
 	}
 
@@ -705,6 +716,7 @@ struct ddr_bandwidth_ops t6x_ddr_bw_ops = {
 	.get_freq         = t6x_get_freq_quick,
 	.bus_width_init   = t6x_bus_width_init,
 	.handle_irq       = t6x_handle_irq,
+	.read_grant       = t6x_read_grant,
 	.bandwidth_enable = t6x_bandwidth_enable,
 	.outstanding_init = outstanding_init,
 	.outstanding      = outstanding_handle,

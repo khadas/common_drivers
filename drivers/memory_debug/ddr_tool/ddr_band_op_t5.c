@@ -196,27 +196,35 @@ static void t5_dmc_bandwidth_init(struct ddr_bandwidth *db)
 	}
 }
 
+static void t5_read_grant(struct ddr_bandwidth *db, struct ddr_grant *dg,
+			  struct ddr_grant *dg_perf)
+{
+	unsigned int i, off;
+
+	/*
+	 * get total bytes by each channel, each cycle 16 bytes;
+	 */
+	dg->all_grant    = readl(db->ddr_reg[0] + DMC_MON_ALL_BW);
+	dg->all_grant16  = readl(db->ddr_reg[0] + DMC_MON_ALL16_BW);
+	dg->all_grant   *= 16;
+	dg->all_grant16 *= 16;
+	for (i = 0; i < db->channels; i++) {
+		if (i < 4)
+			off = i * 16 + DMC_MON0_BW;
+		else
+			off = (i - 4) * 16 + DMC_MON4_BW;
+		dg->channel_grant[i] = readl(db->ddr_reg[0] + off) * 16;
+	}
+}
+
 static int t5_handle_irq(struct ddr_bandwidth *db, struct ddr_grant *dg)
 {
-	unsigned int i, val, off;
+	unsigned int val;
 	int ret = -1;
 
 	val = readl(db->ddr_reg[0] + DMC_MON_CTRL0);
 	if (val & DMC_QOS_IRQ) {
-		/*
-		 * get total bytes by each channel, each cycle 16 bytes;
-		 */
-		dg->all_grant    = readl(db->ddr_reg[0] + DMC_MON_ALL_BW);
-		dg->all_grant16  = readl(db->ddr_reg[0] + DMC_MON_ALL16_BW);
-		dg->all_grant   *= 16;
-		dg->all_grant16 *= 16;
-		for (i = 0; i < db->channels; i++) {
-			if (i < 4)
-				off = i * 16 + DMC_MON0_BW;
-			else
-				off = (i - 4) * 16 + DMC_MON4_BW;
-			dg->channel_grant[i] = readl(db->ddr_reg[0] + off) * 16;
-		}
+		t5_read_grant(db, dg, NULL);
 		/* clear irq flags */
 		t5_dmc_bandwidth_enable(db);
 
@@ -351,6 +359,7 @@ struct ddr_bandwidth_ops t5_ddr_bw_ops = {
 	.config_range     = t5_dmc_range_config,
 	.get_freq         = t5_get_dmc_freq_quick,
 	.handle_irq       = t5_handle_irq,
+	.read_grant       = t5_read_grant,
 	.bandwidth_enable = t5_dmc_bandwidth_enable,
 #if DDR_BANDWIDTH_DEBUG
 	.dump_reg         = t5_dump_reg,

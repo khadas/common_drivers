@@ -117,10 +117,9 @@
 
 enum mode_type {
 	MODE_DISABLE = 0,
-	MODE_ENABLE,
-	MODE_ONLY_DDR,
-	MODE_ONLY_VPU,
-	MODE_TYPE_MAX,
+	MODE_DDR     = BIT(0),
+	MODE_PERF    = BIT(1),
+	MODE_VPU     = BIT(2),
 };
 
 #if IS_ENABLED(CONFIG_AMLOGIC_DDR_SSR)
@@ -199,6 +198,8 @@ struct ddr_bandwidth_ops {
 	void (*config_range)(struct ddr_bandwidth *db, int channel,
 			     unsigned long start, unsigned long end);
 	int  (*handle_irq)(struct ddr_bandwidth *db, struct ddr_grant *dg);
+	void (*read_grant)(struct ddr_bandwidth *db, struct ddr_grant *dg,
+			   struct ddr_grant *dg_perf);
 	void (*bandwidth_enable)(struct ddr_bandwidth *db);
 	unsigned long (*get_freq)(struct ddr_bandwidth *db);
 	void (*bus_width_init)(struct ddr_bandwidth *db);
@@ -240,6 +241,8 @@ struct ddr_data_extern {
 	unsigned long dmc_freq;
 	unsigned int clock_count;
 	unsigned int usage_stat[10];
+	u64 perf_bytes;
+	u64 perf_bytes_ch[MAX_CHANNEL];
 	struct ddr_grant dg;
 	struct ddr_bandwidth_sample cur_sample;
 	struct ddr_bandwidth_sample max_sample;
@@ -348,6 +351,8 @@ struct ddr_bandwidth {
 	struct ddr_bandwidth_sample max_sample;
 	struct ddr_bandwidth_sample prev_sample;
 	struct ddr_avg_bandwidth avg;
+	u64 perf_bytes;
+	u64 perf_bytes_ch[MAX_CHANNEL];
 	struct ddr_data_extern data_extern[MAX_DMC_NUM];
 	struct bandwidth_addr_range range[MAX_CHANNEL];
 	DECLARE_BITMAP(mapid_select, MAX_MAP_ID * MAX_CHANNEL);

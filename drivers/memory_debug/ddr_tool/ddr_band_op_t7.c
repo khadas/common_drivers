@@ -239,19 +239,14 @@ static void t7_dmc_bandwidth_init(struct ddr_bandwidth *db)
 	}
 }
 
-static int t7_handle_irq(struct ddr_bandwidth *db, struct ddr_grant *dg)
+static void t7_read_grant(struct ddr_bandwidth *db, struct ddr_grant *dg,
+			  struct ddr_grant *dg_perf)
 {
-	unsigned int i, val, off, d;
+	unsigned int i, off, d;
 	void *io;
-	int ret = -1;
 
 	for (d = 0; d < db->dmc_number; d++) {
 		io = db->ddr_reg[d];
-		do {
-			val = readl(io + DMC_MON_CTRL0);
-			if (val & DMC_QOS_IRQ)
-				break;
-		} while (1);
 
 		/*
 		 * get total bytes by each channel, each cycle 16 bytes;
@@ -262,16 +257,35 @@ static int t7_handle_irq(struct ddr_bandwidth *db, struct ddr_grant *dg)
 			off = i * 16 + DMC_MON0_BW;
 			dg->channel_grant[i] += readl(io + off);
 		}
-
-		ret = 0;
 	}
-	t7_dmc_bandwidth_enable(db);
 
 	/* each register */
 	dg->all_grant   *= 16;
 	dg->all_grant16 *= 16;
 	for (i = 0; i < db->channels; i++)
 		dg->channel_grant[i] *= 16;
+}
+
+static int t7_handle_irq(struct ddr_bandwidth *db, struct ddr_grant *dg)
+{
+	unsigned int val, d;
+	void *io;
+	int ret = -1;
+
+	for (d = 0; d < db->dmc_number; d++) {
+		io = db->ddr_reg[d];
+		do {
+			val = readl(io + DMC_MON_CTRL0);
+			if (val & DMC_QOS_IRQ)
+				break;
+		} while (1);
+		ret = 0;
+	}
+
+	t7_read_grant(db, dg, NULL);
+
+	/* clear irq flags */
+	t7_dmc_bandwidth_enable(db);
 
 	return ret;
 }
@@ -402,6 +416,7 @@ struct ddr_bandwidth_ops t7_ddr_bw_ops = {
 	.config_range     = t7_dmc_range_config,
 	.get_freq         = t7_get_dmc_freq_quick,
 	.handle_irq       = t7_handle_irq,
+	.read_grant       = t7_read_grant,
 	.bandwidth_enable = t7_dmc_bandwidth_enable,
 #if DDR_BANDWIDTH_DEBUG
 	.dump_reg         = t7_dump_reg,

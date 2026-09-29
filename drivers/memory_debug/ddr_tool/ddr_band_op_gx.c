@@ -93,20 +93,22 @@ static void gx_dmc_bandwidth_init(struct ddr_bandwidth *db)
 		gx_dmc_port_config(db, 0, -1);
 }
 
+static void gx_read_grant(struct ddr_bandwidth *db, struct ddr_grant *dg,
+			  struct ddr_grant *dg_perf)
+{
+	dg->all_grant = readl(db->ddr_reg[0] + DMC_MON_ALL_GRANT_CNT) * 16;
+	dg->all_req   = readl(db->ddr_reg[0] + DMC_MON_ALL_REQ_CNT) * 16;
+	dg->channel_grant[0] = readl(db->ddr_reg[0] + DMC_MON_ONE_GRANT_CNT) * 16;
+}
+
 static int gx_handle_irq(struct ddr_bandwidth *db, struct ddr_grant *dg)
 {
-	unsigned int reg, val;
+	unsigned int val;
 	int ret = -1;
 
 	val = readl(db->ddr_reg[0] + DMC_MON_CTRL2);
 	if (val & DMC_QOS_IRQ) {
-		/*
-		 * get total bytes by each channel, each cycle 16 bytes;
-		 */
-		dg->all_grant = readl(db->ddr_reg[0] + DMC_MON_ALL_GRANT_CNT) * 16;
-		dg->all_req   = readl(db->ddr_reg[0] + DMC_MON_ALL_REQ_CNT) * 16;
-		reg = DMC_MON_ONE_GRANT_CNT;
-		dg->channel_grant[0] = readl(db->ddr_reg[0] + reg) * 16;
+		gx_read_grant(db, dg, NULL);
 		/* clear irq flags */
 		gx_dmc_bandwidth_enable(db);
 		ret = 0;
@@ -186,6 +188,7 @@ struct ddr_bandwidth_ops gx_ddr_bw_ops = {
 	.config_port      = gx_dmc_port_config,
 	.get_freq         = gx_get_dmc_freq_quick,
 	.handle_irq       = gx_handle_irq,
+	.read_grant       = gx_read_grant,
 	.bandwidth_enable = gx_dmc_bandwidth_enable,
 #if DDR_BANDWIDTH_DEBUG
 	.dump_reg         = gx_dump_reg,

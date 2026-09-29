@@ -283,18 +283,19 @@ static void cal_ddr_usage_single(struct ddr_bandwidth *db)
 				mbw[i] = (u64)freq[i] * (db->data_extern[i].data_bus_width >> 2);
 			mbw[i] /= 1024;
 		}
+		raw_spin_lock_irqsave(&db->pmu_lock, pmu_flags);
 		mul  = db->data_extern[i].dg.all_grant;
 		mul *= db->data_extern[i].dmc_freq;
 		mul /= 1024;
 		cnt  = db->data_extern[i].clock_count;
 		do_div(mul, cnt);
 		if (unlikely(mul >= mbw[i])) {
+			raw_spin_unlock_irqrestore(&db->pmu_lock, pmu_flags);
 			/* sample may overflow if irq tick changed, ignore it */
 			pr_emerg("dmc%d, bandwidth:%lld large than max :%lld\n", i, mul, mbw[i]);
 			return;
 		}
 
-		raw_spin_lock_irqsave(&db->pmu_lock, pmu_flags);
 		db->data_extern[i].cur_sample.total_bandwidth = mul;
 		mul *= 10000ULL;
 		do_div(mul, mbw[i]);
@@ -407,14 +408,6 @@ static void cal_ddr_usage(struct ddr_bandwidth *db, struct ddr_grant *dg)
 	char chann_names[] = "ddr_bw ch 0 (MB/S)";
 	static int err_count;
 
-	if (unlikely(db->mode != MODE_ONLY_DDR)) {
-		if (db->ops && db->ops->vpu_status)
-			db->ops->vpu_status(0);
-	}
-
-	if (unlikely(db->mode == MODE_ONLY_VPU))
-		return;
-
 	if (unlikely((!db->dmc_freq || !db->ddr_freq) && !err_count)) {
 		pr_err("warning: dmc_freq=%ld ddr_freq=%ld\n", db->dmc_freq, db->ddr_freq);
 		err_count = 1;
@@ -497,6 +490,27 @@ static void cal_ddr_usage(struct ddr_bandwidth *db, struct ddr_grant *dg)
 	raw_spin_unlock_irqrestore(&db->lock, flags);
 }
 
+static void cal_ddr_usage_perf(struct ddr_bandwidth *db, struct ddr_grant *dg)
+{
+	unsigned long flags;
+	int i, j;
+
+	raw_spin_lock_irqsave(&db->pmu_lock, flags);
+	db->perf_bytes += dg->all_grant;
+	for (i = 0; i < db->channels; i++)
+		db->perf_bytes_ch[i] += dg->channel_grant[i];
+	if (dmc_is_asymmetry(db)) {
+		for (i = 0; i < get_ddr_number(); i++) {
+			db->data_extern[i].perf_bytes +=
+					db->data_extern[i].dg.all_grant;
+			for (j = 0; j < db->channels; j++)
+				db->data_extern[i].perf_bytes_ch[j] +=
+					db->data_extern[i].dg.channel_grant[j];
+		}
+	}
+	raw_spin_unlock_irqrestore(&db->pmu_lock, flags);
+}
+
 /* run time should be short */
 static irqreturn_t dmc_irq_handler(int irq, void *dev_instance)
 {
@@ -504,9 +518,15 @@ static irqreturn_t dmc_irq_handler(int irq, void *dev_instance)
 	struct ddr_grant dg = {0};
 
 	db = (struct ddr_bandwidth *)dev_instance;
-	if (db->ops && db->ops->handle_irq) {
-		if (!db->ops->handle_irq(db, &dg))
-			cal_ddr_usage(db, &dg);
+	if (db->mode && db->ops && db->ops->handle_irq) {
+		if (!db->ops->handle_irq(db, &dg)) {
+			if (db->mode & MODE_PERF)
+				cal_ddr_usage_perf(db, &dg);
+			if ((db->mode & MODE_VPU) && db->ops->vpu_status)
+				db->ops->vpu_status(0);
+			if (db->mode & MODE_DDR)
+				cal_ddr_usage(db, &dg);
+		}
 	}
 
 	return IRQ_HANDLED;
@@ -565,6 +585,25 @@ static void clear_bandwidth_statistics(void)
 		}
 	}
 	raw_spin_unlock_irqrestore(&aml_db->lock, flags);
+}
+
+static void clear_perf_bytes_statistics(void)
+{
+	unsigned long flags;
+	int i, j;
+
+	raw_spin_lock_irqsave(&aml_db->pmu_lock, flags);
+	aml_db->perf_bytes = 0;
+	for (i = 0; i < aml_db->channels; i++)
+		aml_db->perf_bytes_ch[i] = 0;
+	if (dmc_is_asymmetry(aml_db)) {
+		for (i = 0; i < get_ddr_number(); i++) {
+			aml_db->data_extern[i].perf_bytes = 0;
+			for (j = 0; j < aml_db->channels; j++)
+				aml_db->data_extern[i].perf_bytes_ch[j] = 0;
+		}
+	}
+	raw_spin_unlock_irqrestore(&aml_db->pmu_lock, flags);
 }
 
 static void ddr_copy_ch_mapid(unsigned long *mask, int ch)
@@ -938,15 +977,18 @@ static ssize_t mode_show(const struct class *class,
 			const struct class_attribute *attr,
 			char *buf)
 {
-	if (aml_db->mode == MODE_DISABLE)
-		return sprintf(buf, "%d: disable\n", aml_db->mode);
-	else if (aml_db->mode == MODE_ENABLE)
-		return sprintf(buf, "%d: enable\n", aml_db->mode);
-	else if (aml_db->mode == MODE_ONLY_DDR)
-		return sprintf(buf, "%d: only ddr bandwidth\n", aml_db->mode);
-	else if (aml_db->mode == MODE_ONLY_VPU)
-		return sprintf(buf, "%d: only vpu data\n", aml_db->mode);
-	return sprintf(buf, "\n");
+	if (!aml_db->mode)
+		return sysfs_emit(buf, "0: disable\n");
+
+	return sysfs_emit(buf,
+		"%d: ddr:%d, perf:%d, vpu:%d\n"
+		"usage:\n"
+		"echo 0/1 > mode;\n"
+		"echo ddr 0/1 > mode;\n"
+		"echo vpu 0/1 > mode;\n"
+		"echo perf 0/1 > mode\n",
+		aml_db->mode, !!(aml_db->mode & MODE_DDR),
+		!!(aml_db->mode & MODE_PERF), !!(aml_db->mode & MODE_VPU));
 }
 
 static int ddr_irq_enabled(void)
@@ -976,35 +1018,54 @@ static ssize_t mode_store(const struct class *class,
 			const struct class_attribute *attr,
 			const char *buf, size_t count)
 {
+	unsigned int old = aml_db->mode, new;
 	long val = 0;
 
-	if (kstrtoul(buf, 10, &val)) {
-		pr_info("invalid input:%s\n", buf);
-		return 0;
-	}
-
-	if (val > MODE_TYPE_MAX || val < MODE_DISABLE) {
-		pr_info("invalid mode type:%ld, max:%d\n", val, MODE_TYPE_MAX);
-		return 0;
+	if (!kstrtoul(buf, 10, &val)) {
+		if (val == 1) {
+			new = old | MODE_DDR | MODE_PERF | MODE_VPU;
+		} else if (val == 0) {
+			new = old & ~(MODE_DDR | MODE_PERF | MODE_VPU);
+		} else {
+			pr_info("invalid mode type:%ld, use 0/1 or ddr/perf/vpu\n", val);
+			return count;
+		}
+	} else if (sscanf(buf, "ddr %ld", &val) == 1) {
+		new = val ? (old | MODE_DDR) : (old & ~MODE_DDR);
+	} else if (sscanf(buf, "perf %ld", &val) == 1) {
+		new = val ? (old | MODE_PERF) : (old & ~MODE_PERF);
+	} else if (sscanf(buf, "vpu %ld", &val) == 1) {
+		new = val ? (old | MODE_VPU) : (old & ~MODE_VPU);
+	} else {
+		pr_info("invalid input:%s, use 0/1 or \"ddr 0/1\"/\"perf 0/1\"/\"vpu 0/1\"\n", buf);
+		return count;
 	}
 
 	if (!aml_db->ops) {
 		pr_err("aml_db->ops is null\n");
-		return 0;
+		return count;
 	}
 
-	if (aml_db->mode == MODE_DISABLE && val != MODE_DISABLE) {
-		/* only mode enabled set, dmc irq will share with aml_ddr */
+	if (old == new)
+		return count;
+
+	aml_db->mode = new;
+
+	if ((old & MODE_PERF) && !(new & MODE_PERF)) {
+		clear_perf_bytes_statistics();
+		ddr_bw_pmu_reset_events(aml_db);
+	}
+
+	if (old == MODE_DISABLE && new) {
 		ddr_irq_enabled();
-		if (aml_db->ops->init) {
-			aml_db->mode = val;
+		if (aml_db->ops->init)
 			aml_db->ops->init(aml_db);
-		}
-	} else if ((aml_db->mode != MODE_DISABLE) && (val == MODE_DISABLE)) {
+	}
+
+	if (new == MODE_DISABLE && old) {
 		aml_db->busy = 0;
 		clear_bandwidth_statistics();
 	}
-	aml_db->mode = val;
 
 	return count;
 }
@@ -1030,7 +1091,7 @@ static ssize_t sampling_freq_store(const struct class *class,
 
 	if (kstrtoul(buf, 10, &freq)) {
 		pr_info("invalid input:%s\n", buf);
-		return 0;
+		return count;
 	}
 	if (freq <= 0 || aml_db->dmc_freq < freq) {
 		pr_info("invalid sampling freq:%ld\n", freq);
@@ -1147,7 +1208,7 @@ static ssize_t usage_stat_show(const struct class *class,
 #define MAX_PREFIX "MAX bandwidth: %8d KB/s, usage: %2d.%02d%%"
 #define AVG_PREFIX "AVG bandwidth: %8lld KB/s, usage: %2d.%02d%%"
 
-	if (aml_db->mode != MODE_ENABLE)
+	if (!(aml_db->mode & MODE_DDR))
 		return sprintf(buf, "set mode to enable(1) first.\n");
 
 	if (dmc_is_asymmetry(aml_db))
@@ -1251,7 +1312,7 @@ static ssize_t bandwidth_show(const struct class *class,
 	unsigned long long tick;
 #define BANDWIDTH_PREFIX "Total bandwidth: %8d KB/s, usage: %2d.%02d%%\n"
 
-	if (aml_db->mode != MODE_ENABLE)
+	if (!(aml_db->mode & MODE_DDR))
 		return sprintf(buf, "set mode to enable(1) first.\n");
 
 	percent = aml_db->cur_sample.total_usage / 100;
@@ -3080,7 +3141,7 @@ static ssize_t wbuf_mid_level_store(struct kobject *kobj, struct kobj_attribute 
 
 	if (kstrtoul(buf, 10, (unsigned long *)&val)) {
 		pr_info("invalid input:%s\n", buf);
-		return 0;
+		return count;
 	}
 
 	property_access(&val, WBUF_M, WRITE);

@@ -95,22 +95,27 @@ static void gxl_dmc_bandwidth_init(struct ddr_bandwidth *db)
 	}
 }
 
+static void gxl_read_grant(struct ddr_bandwidth *db, struct ddr_grant *dg,
+			   struct ddr_grant *dg_perf)
+{
+	unsigned int reg, i;
+
+	dg->all_grant = readl(db->ddr_reg[0] + DMC_MON_ALL_GRANT_CNT) * 16;
+	dg->all_req   = readl(db->ddr_reg[0] + DMC_MON_ALL_REQ_CNT) * 16;
+	for (i = 0; i < db->channels; i++) {
+		reg = DMC_MON_ONE_GRANT_CNT + (i << 2);
+		dg->channel_grant[i] = readl(db->ddr_reg[0] + reg) * 16;
+	}
+}
+
 static int gxl_handle_irq(struct ddr_bandwidth *db, struct ddr_grant *dg)
 {
-	unsigned int reg, i, val;
+	unsigned int val;
 	int ret = -1;
 
 	val = readl(db->ddr_reg[0] + DMC_MON_CTRL2);
 	if (val & DMC_QOS_IRQ) {
-		/*
-		 * get total bytes by each channel, each cycle 16 bytes;
-		 */
-		dg->all_grant = readl(db->ddr_reg[0] + DMC_MON_ALL_GRANT_CNT) * 16;
-		dg->all_req   = readl(db->ddr_reg[0] + DMC_MON_ALL_REQ_CNT) * 16;
-		for (i = 0; i < db->channels; i++) {
-			reg = DMC_MON_ONE_GRANT_CNT + (i << 2);
-			dg->channel_grant[i] = readl(db->ddr_reg[0] + reg) * 16;
-		}
+		gxl_read_grant(db, dg, NULL);
 		/* clear irq flags */
 		gxl_dmc_bandwidth_enable(db);
 		ret = 0;
@@ -205,6 +210,7 @@ struct ddr_bandwidth_ops gxl_ddr_bw_ops = {
 	.config_port      = gxl_dmc_port_config,
 	.get_freq         = gxl_get_dmc_freq_quick,
 	.handle_irq       = gxl_handle_irq,
+	.read_grant       = gxl_read_grant,
 	.bandwidth_enable = gxl_dmc_bandwidth_enable,
 #if DDR_BANDWIDTH_DEBUG
 	.dump_reg         = gxl_dump_reg,

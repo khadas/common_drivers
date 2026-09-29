@@ -10,12 +10,26 @@
 #include <linux/list.h>
 
 struct ddr_bandwidth;
+struct ddr_grant;
 
 #define DDR_BW_PMU_EVENT_TYPE_TOTAL	0
 #define DDR_BW_PMU_EVENT_TYPE_CH	1
 #define DDR_BW_PMU_EVENT_TYPE_DMC_TOTAL	2
 #define DDR_BW_PMU_EVENT_TYPE_DMC_CH	3
 #define DDR_BW_PMU_EVENT_TYPE_MAX	4
+
+/*
+ * 1: event_read converts the byte delta to bandwidth rate (KB/s)
+ *    with the real elapsed time of each read
+ * 0: event->count only accumulates raw bytes
+ */
+#define DDR_BW_PMU_READ_RATE		1
+
+#if DDR_BW_PMU_READ_RATE
+#define DDR_BW_PMU_EVENT_UNIT		"KB/s"
+#else
+#define DDR_BW_PMU_EVENT_UNIT		"bytes"
+#endif
 
 /*
  * config encoding:
@@ -39,11 +53,13 @@ struct ddr_bw_pmu_event {
 
 struct ddr_bw_pmu {
 	struct pmu		pmu;
+	struct hlist_node	node;		/* for CPU hotplug */
 	struct ddr_bandwidth	*db;
+	int			cpuhp_state;
 	int			cpu;
 	struct hlist_head	events;
 	raw_spinlock_t		lock;
-
+	struct ddr_grant	*dg_perf;
 	struct attribute	**event_attrs;
 	struct attribute_group	events_group;
 	struct attribute_group	format_group;
@@ -64,6 +80,7 @@ static inline struct ddr_bw_pmu *to_ddr_bw_pmu(struct pmu *pmu)
 #if IS_ENABLED(CONFIG_AMLOGIC_DDR_BANDWIDTH_PMU)
 int  ddr_bw_pmu_init(struct ddr_bandwidth *db);
 void ddr_bw_pmu_release(struct ddr_bandwidth *db);
+void ddr_bw_pmu_reset_events(struct ddr_bandwidth *db);
 #else
 static inline int  ddr_bw_pmu_init(struct ddr_bandwidth *db)
 {
@@ -71,6 +88,10 @@ static inline int  ddr_bw_pmu_init(struct ddr_bandwidth *db)
 }
 
 static inline void ddr_bw_pmu_release(struct ddr_bandwidth *db)
+{
+}
+
+static inline void ddr_bw_pmu_reset_events(struct ddr_bandwidth *db)
 {
 }
 #endif

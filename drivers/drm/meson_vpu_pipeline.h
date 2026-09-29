@@ -56,6 +56,8 @@
 #define MAX_CANVAS_NUM	3
 #define MAX_CANVAS_FIFO_NUM  4
 
+#define MAX_REFRESH_RATE 288
+
 /*
  *according to reg description,scale down limit shold be 4bits=16
  *but test result is 10,it will display abnormal if bigger than 10.xx

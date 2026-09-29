@@ -1155,6 +1155,33 @@ static void display_q_uninit(struct videodisplay_dev *dev)
 	}
 }
 
+/* Only single-frame submissions acquire their reference before enqueue. */
+static void vd_get_input_dmabufs(struct frames_info_t *frames_info)
+{
+	struct frame_info_t *frame_info;
+
+	if (frames_info->frame_count != 1)
+		return;
+
+	frame_info = &frames_info->frame_info[frames_info->layer_index];
+	get_dma_buf(frame_info->dmabuf[0]);
+	if (frame_info->dmabuf[1])
+		get_dma_buf(frame_info->dmabuf[1]);
+}
+
+static void vd_put_input_dmabufs(struct frames_info_t *frames_info)
+{
+	struct frame_info_t *frame_info;
+
+	if (frames_info->frame_count != 1)
+		return;
+
+	frame_info = &frames_info->frame_info[frames_info->layer_index];
+	dma_buf_put(frame_info->dmabuf[0]);
+	if (frame_info->dmabuf[1])
+		dma_buf_put(frame_info->dmabuf[1]);
+}
+
 static void receive_q_uninit(struct videodisplay_dev *dev)
 {
 	int i = 0;
@@ -1172,6 +1199,7 @@ static void receive_q_uninit(struct videodisplay_dev *dev)
 		if (kfifo_get(&dev->receive_q, &received_frames)) {
 			num = received_frames->frames_info.layer_index;
 			release_fence = received_frames->frames_info.frame_info[num].release_fence;
+			vd_put_input_dmabufs(&received_frames->frames_info);
 			dma_fence_signal(release_fence);
 			dma_fence_put(release_fence);
 		}
@@ -3780,9 +3808,6 @@ static void vframe_display(struct videodisplay_dev *dev,
 #endif
 
 	detect_vf_type(frame_info, &is_dec_vf, &is_v4l_vf);
-	get_dma_buf(frame_info->dmabuf[0]);
-	if (frame_info->dmabuf[1])
-		get_dma_buf(frame_info->dmabuf[1]);
 
 	if (dev->last_file == (struct file *)frame_info->dmabuf[0])
 		is_repeat_vf = true;
@@ -4221,11 +4246,16 @@ static void video_display_task(struct videodisplay_dev *dev)
 	num = received_frames->frames_info.layer_index;
 	fence_file = received_frames->frames_info.frame_info[num].input_fence;
 
-	if (video_wait_dma_fence(dev, fence_file) == 0)
+	if (video_wait_dma_fence(dev, fence_file) == 0) {
+		vd_put_input_dmabufs(&received_frames->frames_info);
+		atomic_set(&received_frames->on_use, false);
 		return;
+	}
 
 	if (!detect_vf_usage(dev, received_frames, &need_composer, &do_mosaic_22)) {
 		vd_print(dev->index, PRINT_ERROR, "%s: fail to get vf usage.\n", __func__);
+		vd_put_input_dmabufs(&received_frames->frames_info);
+		atomic_set(&received_frames->on_use, false);
 		return;
 	}
 
@@ -4235,6 +4265,8 @@ static void video_display_task(struct videodisplay_dev *dev)
 	} else if (need_composer) {
 		vd_print(dev->index, PRINT_INFO, "task: do composer.\n");
 		vframe_composer(dev, received_frames);
+		vd_put_input_dmabufs(&received_frames->frames_info);
+		atomic_set(&received_frames->on_use, false);
 	} else {
 		vd_print(dev->index, PRINT_INFO, "task: do display.\n");
 		vframe_display(dev, received_frames);
@@ -4302,6 +4334,8 @@ static int video_display_thread(void *data)
 		if (kfifo_len(&dev->receive_q) > 0 && dev->enable)
 			video_display_task(dev);
 	}
+	if (kfifo_len(&dev->receive_q) > 0)
+		receive_q_uninit(dev);
 	dev->thread_stopped = 1;
 	return 0;
 }
@@ -5530,14 +5564,19 @@ int vd_set_frames(int index, struct frames_info_t *frames_info)
 	dev->received_frames[num].is_drm = true;
 	dev->received_frames[num].time_us64 = time_us64;
 	dev->received_frames[num].frames_info = *frames_info;
+	vd_get_input_dmabufs(&dev->received_frames[num].frames_info);
 	dev->received_frames[num].vsync_index = vsync_count[index];
 	dev->received_frames[num].is_tvp = false;
 	atomic_set(&dev->received_frames[num].on_use, true);
 	dev->received_count++;
 	receive_count++;
 
-	if (!kfifo_put(&dev->receive_q, &dev->received_frames[num]))
+	if (!kfifo_put(&dev->receive_q, &dev->received_frames[num])) {
 		vd_print(dev->index, PRINT_ERROR, "%s: put to receive_q fail.\n", __func__);
+		vd_put_input_dmabufs(&dev->received_frames[num].frames_info);
+		atomic_set(&dev->received_frames[num].on_use, false);
+		return -ENOSPC;
+	}
 
 	vd_print(dev->index, PRINT_INFO,
 		"%s: receive_count=%d, receive_q len is %d.\n",

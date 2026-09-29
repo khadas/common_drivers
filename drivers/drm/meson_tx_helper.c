@@ -257,7 +257,7 @@ bool meson_tx_is_alter_mode(struct drm_display_mode *mode)
 	mode->hskew = 0;
 	vic = drm_match_cea_mode(mode);
 	if (!vic) {
-		DRM_ERROR("Invalid Modeline " DRM_MODE_FMT "\n", DRM_MODE_ARG(mode));
+		DRM_DEBUG_KMS("Invalid Modeline " DRM_MODE_FMT "\n", DRM_MODE_ARG(mode));
 		return false;
 	}
 

@@ -1162,7 +1162,12 @@ static int usb_to_dptx_notifier(struct notifier_block *nb,
 	/* any USB typec device attached, then notify TYPEC_MESON_ORIENT */
 		tx_phy->usb_dp_state.flip = *(enum typec_orientation *)data;
 		state = tx_phy->usb_dp_state.flip;
-		pr_info("orient = %d\n", state);
+		if (state == 1)
+			pr_info("orient = %d, normal plug\n", state);
+		else if (state == 2)
+			pr_info("orient = %d, flipped plug\n", state);
+		else
+			pr_info("orient = %d\n", state);
 		/* USB device detached, will notify ORIENTATION_NONE */
 		switch (state) {
 		case TYPEC_ORIENTATION_NONE:

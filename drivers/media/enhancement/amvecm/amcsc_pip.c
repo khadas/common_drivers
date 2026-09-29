@@ -33,6 +33,7 @@ static enum output_format_e target_format[VD_PATH_MAX];
 static enum hdr_type_e cur_source_format[VD_PATH_MAX];
 enum output_format_e output_format;
 uint sbtm_pkt_clear;
+enum output_format_e tx_output_format[HDR_VOUT_MAX]; /*0:HDMI, 1:DP*/
 
 /*bit4: force mode; bit 0-3 slice num */
 uint slice_set = 0x14;
@@ -437,12 +438,17 @@ void vd2_map_top1_policy_process(struct vinfo_s *vinfo,
 	bool output_mode = 0;
 	bool hlg_plus_support =
 		sink_hdr_support(vinfo) & HLGP_SUPPORT;
+	int vout_type = 0;
 
 	if (vinfo->mode == VMODE_LCD || vinfo->mode == VMODE_eDP ||
 		vinfo->mode == VMODE_DUMMY_ENCP)
 		output_mode = 1;//panel
 	else
 		output_mode = 0;//tx output
+
+	if (vinfo->mode == VMODE_DPTX)
+		vout_type = HDR_VOUT_DP;
+	tx_hdr10_plus_support[vout_type] = hdr10_plus_support;
 
 	cur_hdr_policy = get_hdr_policy();
 
@@ -957,12 +963,16 @@ int hdr_policy_process(struct vinfo_s *vinfo,
 	bool output_mode = 0;
 	unsigned int ext_signal_type = 0;
 	enum vpp_matrix_ext_csc_e ext_csc_type = VPP_MATRIX_EXT_NULL;
+	int vout_type = 0;
 
 	if (vinfo->mode == VMODE_LCD || vinfo->mode == VMODE_eDP ||
 		vinfo->mode == VMODE_DUMMY_ENCP)
 		output_mode = 1;//panel
 	else
 		output_mode = 0;//tx output
+
+	if (vinfo->mode == VMODE_DPTX)
+		vout_type = HDR_VOUT_DP;
 
 	if (vd_path == VD1_PATH &&
 		chip_cls_id == TV_CHIP &&
@@ -993,7 +1003,7 @@ int hdr_policy_process(struct vinfo_s *vinfo,
 		pr_info("policy: error!!! expect amvecm_matrix_process had returned\n");
 	}
 
-	tx_hdr10_plus_support = hdr10_plus_support;
+	tx_hdr10_plus_support[vout_type] = hdr10_plus_support;
 
 #ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT_DOLBYVISION
 	if (is_amdv_enable()) {
@@ -2836,14 +2846,17 @@ out:
 		    != source_format[vd_path])
 			change_flag |= SIG_SRC_CHG;
 		if (change_flag)
-			pr_csc(4, "am_vecm: vd%d: (%s) %s->%s (%s).\n",
+			pr_csc(4, "am_vecm: vd%d: (%s) %s->%s (%s)%s.\n",
 			       vd_path + 1,
 			       policy_str[cur_hdr_policy],
 			       input_str[source_format[vd_path]],
 			       output_str[target_format[vd_path]],
 			       is_amdv_on() ?
 			       dv_output_str[dv_mode] :
-			       output_str[output_format]);
+			       (vout_type ?
+			       output_str[tx_output_format[vout_type]] :
+			       output_str[output_format]),
+			       vout_type ? "DP" : " ");
 	}
 
 	cur_source_format[vd_path] = source_format[vd_path];
@@ -3002,6 +3015,374 @@ static int notify_vd_signal_to_amvideo(struct vd_signal_info_s *vd_signal,
 	return 0;
 }
 
+union tx_packet pkt_data;
+void tx_packet_process(int signal_change_flag,
+			 struct vinfo_s *vinfo,
+			 struct vframe_master_display_colour_s *p,
+			 struct hdr10plus_para *hdmitx_hdr10plus_param,
+			 struct cuva_hdr_vsif_para *hdmitx_vsif_param,
+			 struct cuva_hdr_vs_emds_para *hdmitx_edms_param,
+			 enum vd_path_e vd_path,
+			 enum hdr_type_e *source_type, enum vpp_index_e vpp_index)
+{
+	struct vout_device_s *vdev = NULL;
+	struct tx_master_display_info_s hdr_pkt = {0};
+	union tx_packet clear_pkt;
+	enum output_format_e cur_output_format;
+	struct vd_signal_info_s vd_signal;
+	static enum hdr_type_e prev_src_type[VD_PATH_MAX];
+	enum hdr_type_e src_type[VD_PATH_MAX];
+
+	void (*f_pkt_en)(void *tx_instance, union tx_packet *data);
+	void (*f_pkt_dis)(void *tx_instance, union tx_packet *data);
+	//static enum tx_packet_type prev_pkt_type[3] = DISPLAY_HDR;// vpp0/1/2 ?
+	static enum tx_packet_type prev_pkt_type = DISPLAY_HDR;
+	enum tx_packet_type pkt_type = DISPLAY_HDR;
+	unsigned int clear_flag = 0; /* enum flag sbtm/cuva_mmonitor/hdr10(hlg/sdr)*/
+	unsigned int delay_flag = 0;
+	unsigned int send_flag = 0;
+	struct tx_hdr10plus_para hdr10p_pkt = {0};
+	int vout_type = 0;
+
+	src_type[vd_path] = source_type[vd_path];
+	memset(&clear_pkt, 0, sizeof(union tx_packet));
+
+	if (!vinfo)
+		return;
+
+	//if (vinfo->mode != VMODE_DPTX)
+	//	return;
+	if (vinfo->mode == VMODE_DPTX)
+		vout_type = HDR_VOUT_DP;
+
+	cur_output_format = tx_output_format[vout_type];
+	if (is_meson_t7_cpu() && vinfo_lcd_support() &&
+					vd_path != VD2_PATH) {
+		pr_csc(8, "t7c BDS not send pkt in vd1/vd3\n");
+		return;
+	}
+
+	if (!vinfo->vout_device) {
+		/* pr_info("vinfo->vout_device is null, return\n"); */
+		if (vpp_index == VPP_TOP0 ||
+			vpp_index == VPP_PRE_VS) {
+			vd_signal.signal_type = SIGNAL_SDR;
+			notify_vd_signal_to_amvideo(&vd_signal, vpp_index);
+		}
+		tx_output_format[vout_type] = BT709;
+		pr_csc(4,
+			"am_vecm: vd%d %s %s, vd2 %s %s, update output_format %s => %s\n",
+			vd_path + 1,
+			is_video_layer_on(VD1_PATH) ? "on" : "off",
+			output_str[target_format[VD1_PATH]],
+			is_video_layer_on(VD2_PATH) ? "on" : "off",
+			output_str[target_format[VD2_PATH]],
+			output_str[cur_output_format],
+			output_str[tx_output_format[vout_type]]);
+		return;
+	}
+
+	vdev = vinfo->vout_device;
+	f_pkt_en = vdev->enable_tx_packet;
+	f_pkt_dis = vdev->disable_tx_packet;
+
+	pr_csc(16,
+	       "am_vecm: vd%d %s %s, vd2 %s %s, output_format %s,%s, flag 0x%x, hdr_cap = 0x%x\n",
+	       vd_path + 1,
+	       is_video_layer_on(VD1_PATH) ? "on" : "off",
+	       output_str[target_format[VD1_PATH]],
+	       is_video_layer_on(VD2_PATH) ? "on" : "off",
+	       output_str[target_format[VD2_PATH]],
+	       output_str[cur_output_format],
+	       output_str[target_format[vd_path]],
+	       signal_change_flag,
+	       sink_hdr_support(vinfo));
+
+	/*send pkt when output change or dynamic metadata source*/
+	/* cuva /hdr10+ /hlg+ /sbtm */
+	if (target_format[vd_path] == cur_output_format &&
+		(cur_output_format == BT709 ||
+		(cur_output_format != BT2020_PQ_DYNAMIC &&
+		src_type[vd_path] != CUVA_HDR_SOURCE &&
+		src_type[vd_path] != CUVA_HLG_SOURCE)) &&
+		!(signal_change_flag & SIG_FORCE_CHG) &&
+		!(signal_change_flag & SIG_PRI_INFO) &&
+		!(signal_change_flag & SIG_SRC_OUTPUT_CHG) &&
+		(!is_sbtm_on() || (is_sbtm_on() &&
+		src_type[vd_path] != HDR10_SOURCE &&
+		src_type[vd_path] != SDR_SOURCE)))
+		return;
+
+	if (cur_output_format != target_format[vd_path]) {
+		pr_csc(4,
+		       "am_vecm: vd%d %s %s, vd2 %s %s, output_format %s => %s\n",
+		       vd_path + 1,
+		       is_video_layer_on(VD1_PATH) ? "on" : "off",
+		       output_str[target_format[VD1_PATH]],
+		       is_video_layer_on(VD2_PATH) ? "on" : "off",
+		       output_str[target_format[VD2_PATH]],
+		       output_str[cur_output_format],
+		       output_str[target_format[vd_path]]);
+		cur_output_format = target_format[vd_path];
+		tx_output_format[vout_type] = cur_output_format;
+	}
+
+	if (prev_src_type[vd_path] != src_type[vd_path]) {
+		pr_csc(4, "am_vecm: vd%d src type %d => %d\n",
+			vd_path + 1, prev_src_type[vd_path], src_type[vd_path]);
+		prev_src_type[vd_path] = src_type[vd_path];
+	}
+
+	switch (cur_output_format) {
+	case BT709:
+	case BT_BYPASS:
+		hdr_pkt.drm.features =
+			/* default 709 limit */
+			(0 << 30) /*sdr output 709*/
+			| (1 << 29)	/*video available*/
+			| (5 << 26)	/* unspecified */
+			| (0 << 25)	/* limit */
+			| (1 << 24)	/*color available*/
+			| (1 << 16)	/* bt709 */
+			| (1 << 8)	/* bt709 */
+			| (1 << 0);	/* bt709 */
+		vd_signal.signal_type = SIGNAL_SDR;
+		pkt_type = DISPLAY_HDR;
+		pr_csc(16, "SIGNAL_SDR vpp_index = %d\n", vpp_index);
+		break;
+	case BT709_HDR:
+		hdr_pkt.drm.features =
+			(0 << 30) /*sdr output 709*/
+			| (1 << 29)	/*video available*/
+			| (5 << 26)	/* unspecified */
+			| (0 << 25)	/* limit */
+			| (1 << 24)	/*color available*/
+			| (1 << 16)
+			| (16 << 8)
+			| (10 << 0);	/* bt2020c */
+		vd_signal.signal_type = SIGNAL_HDR10;
+		pkt_type = DISPLAY_HDR;
+		pr_csc(16, "SIGNAL_HDR709 vpp_index = %d\n", vpp_index);
+		break;
+	case BT2020:
+		hdr_pkt.drm.features =
+			/* default 709 full */
+			(1 << 30) /*sdr output 709*/
+			| (1 << 29) /*video available*/
+			| (5 << 26) /* unspecified */
+			| (0 << 25) /* limit */
+			| (1 << 24) /*color available*/
+			| (9 << 16) /* 2020 */
+			| (1 << 8)	/* bt709 */
+			| (10 << 0);
+		vd_signal.signal_type = SIGNAL_SDR;
+		pkt_type = DISPLAY_HDR;
+		pr_csc(16, "SIGNAL_SDR2020 vpp_index = %d\n", vpp_index);
+		break;
+	case BT2020_PQ:
+		hdr_pkt.drm.features =
+			(0 << 30) /*sdr output 709*/
+			| (1 << 29)	/*video available*/
+			| (5 << 26)	/* unspecified */
+			| (0 << 25)	/* limit */
+			| (1 << 24)	/*color available*/
+			| (9 << 16)
+			| (16 << 8)
+			| (10 << 0);	/* bt2020c */
+		vd_signal.signal_type = SIGNAL_HDR10;
+		pkt_type = DISPLAY_HDR; // need add CUVA_VISF/SBTM
+		pr_csc(16, "SIGNAL_HDR10 vpp_index = %d\n", vpp_index);
+		break;
+	case BT2020_HLG:
+		hdr_pkt.drm.features =
+			(0 << 30) /*sdr output 709*/
+			| (1 << 29)	/*video available*/
+			| (5 << 26)	/* unspecified */
+			| (0 << 25)	/* limit */
+			| (1 << 24)	/*color available*/
+			| (9 << 16)
+			| (18 << 8)
+			| (10 << 0);
+		vd_signal.signal_type = SIGNAL_HLG;
+		pkt_type = DISPLAY_HDR;
+		pr_csc(16, "SIGNAL_HLG vpp_index = %d\n", vpp_index);
+		break;
+	case BT2020_PQ_DYNAMIC:
+		hdr_pkt.drm.features =
+			(0 << 30) /*sdr output 709*/
+			| (1 << 29)	/*video available*/
+			| (5 << 26)	/* unspecified */
+			| (0 << 25)	/* limit */
+			| (1 << 24)	/*color available*/
+			| (9 << 16)
+			| (16 << 8)  /* Always HDR10 */
+			| (10 << 0); /* bt2020c */
+		vd_signal.signal_type = SIGNAL_HDR10PLUS;
+		pkt_type = HDR10_PLUS;
+		pr_csc(16, "SIGNAL_HDR10PLUS vpp_index= %d\n", vpp_index);
+		break;
+	case BT2020_HLG_DYNAMIC:
+		hdr_pkt.drm.features =
+			(0 << 30) /*sdr output 709*/
+			| (1 << 29)	/*video available*/
+			| (5 << 26)	/* unspecified */
+			| (0 << 25)	/* limit */
+			| (1 << 24)	/*color available*/
+			| (9 << 16)
+			| (18 << 8)
+			| (10 << 0);
+		vd_signal.signal_type = SIGNAL_HLG;
+		pkt_type = HDR10_PLUS;
+		pr_csc(16, "SIGNAL_HLGPLUS vpp_index= %d\n", vpp_index);
+		break;
+	case BT2020YUV_BT2020RGB_CUVA:
+		/* same as hdr10 */
+		hdr_pkt.drm.features =
+			(1 << 31) /*signal_cuva*/
+			| (0 << 30) /*sdr output 709*/
+			| (1 << 29)	/*video available*/
+			| (5 << 26)	/* unspecified */
+			| (0 << 25)	/* limit */
+			| (1 << 24)	/*color available*/
+			| (9 << 16)
+			| (16 << 8)
+			| (10 << 0);	/* bt2020c */
+		vd_signal.signal_type = SIGNAL_CUVA;
+		pkt_type = CUVA_EMP;
+		pr_csc(16, "SIGNAL_CUVA vpp_index= %d\n", vpp_index);
+		break;
+	case UNKNOWN_FMT:
+	case BT2100_IPT:
+		/* handle by dolby vision */
+		return;
+	}
+
+	if (cur_output_format == BT2020_PQ) {
+		// hdr10 for sbtm or cuva monitor
+		if (is_sbtm_on() &&
+			(src_type[vd_path] == SDR_SOURCE ||
+			src_type[vd_path] == HDR10_SOURCE))
+			pkt_type = SBTM;
+		else if ((src_type[vd_path] == CUVA_HDR_SOURCE ||
+			src_type[vd_path] == CUVA_HLG_SOURCE) &&
+			((get_cuva_mode() == CUVA_AUTO &&
+			get_tx_cuva_mode(vinfo) == CUVA_MONITOR) ||
+			get_cuva_mode() == CUVA_MONITOR))
+			pkt_type = CUVA_VSIF;
+	}
+
+	/* clear pkt*/
+	/* when dynamic metadata,TODO:need consider delay frame*/
+
+	/*HDR10+/SBTM/CUVA EMP/CUVA VSIF clean*/
+	if (prev_pkt_type == HDR10_PLUS && pkt_type != HDR10_PLUS) {
+		clear_pkt.any.type = HDR10_PLUS;
+		if (get_hdr10_plus_pkt_delay())
+			tx_update_pkt(false, &clear_pkt, vpp_index);
+		else
+			clear_flag = 1;
+	}
+	if (prev_pkt_type == SBTM && pkt_type != SBTM) {
+		clear_pkt.any.type = SBTM;
+		clear_flag = 1;
+	}
+	if (prev_pkt_type == CUVA_EMP && pkt_type != CUVA_EMP) {
+		clear_pkt.any.type = CUVA_EMP;
+		if (get_cuva_pkt_delay())
+			tx_update_pkt(false, &clear_pkt, vpp_index);
+		else
+			clear_flag = 1;
+	}
+	if (prev_pkt_type == CUVA_VSIF && pkt_type != CUVA_VSIF) {
+		clear_pkt.any.type = CUVA_VSIF;
+		if (get_cuva_pkt_delay())
+			tx_update_pkt(false, &clear_pkt, vpp_index);
+		else
+			clear_flag = 1;
+	}
+	if (prev_pkt_type == DISPLAY_HDR && pkt_type != DISPLAY_HDR) {
+		clear_pkt.any.type = DISPLAY_HDR; // clear drm pkt
+		clear_flag = 1;
+	}
+	if (clear_flag) {
+		if (f_pkt_dis) {
+			pr_csc(1, "vd%d disable_tx_packet type:%d\n",
+				vd_path + 1, clear_pkt.any.type);
+			f_pkt_dis(vdev->tx_instance, &clear_pkt);
+		}
+	}
+	/*send pkt*/
+	/* fill the pkt_data structure */
+	/* when dynamic metadata,TODO:need consider delay frame*/
+	switch (pkt_type) {
+	case DISPLAY_HDR:
+		/* drm */
+		hdr_pkt.type = DISPLAY_HDR;
+		prepare_hdr_info(&hdr_pkt.drm, p, vd_path, source_type);
+		memcpy(&dbg_hdr_send, &hdr_pkt.drm,
+			sizeof(struct master_display_info_s));
+		memcpy(&pkt_data, &hdr_pkt, sizeof(struct tx_master_display_info_s));
+		send_flag = 1;
+		break;
+	case HDR10_PLUS:
+		/* hdr10+ */
+		if (hdmitx_hdr10plus_param) {
+			hdr10p_pkt.type = HDR10_PLUS;
+			prepare_hdr_info(&hdr_pkt.drm, p, vd_path, source_type);
+			memcpy(&dbg_hdr_send, &hdr_pkt.drm,
+				sizeof(struct master_display_info_s));
+			memcpy(&hdr10p_pkt.drm, &hdr_pkt.drm,
+				sizeof(struct master_display_info_s));
+			memcpy(&hdr10p_pkt.vsif, hdmitx_hdr10plus_param,
+				sizeof(struct hdr10plus_para));
+			memcpy(&pkt_data, &hdr10p_pkt, sizeof(struct tx_hdr10plus_para));
+			send_flag = 1;
+			if (get_hdr10_plus_pkt_delay())
+				delay_flag = 1;
+		}
+		break;
+	case CUVA_VSIF:
+		//memcpy(&pkt_data, hdmitx_vsif_param, sizeof(struct cuva_hdr_vsif_para));
+		//if (get_cuva_pkt_delay())
+		//	delay_flag = 1;
+		//break;
+	case CUVA_EMP:
+		///memcpy(&pkt_data, hdmitx_edms_param, sizeof(struct cuva_hdr_vs_emds_para));
+		// hdmitx_edms_param is NULL ?
+		//if (get_cuva_pkt_delay())
+		//	delay_flag = 1;
+		//break;
+	case SBTM:
+		/* move sbtm send pkt code here*/
+		//break;
+	default:
+		break;
+	}
+	memcpy(&dbg_pkt_data, &pkt_data, sizeof(union tx_packet));
+
+	if (send_flag) {
+		if (delay_flag) {
+			tx_update_pkt(false, &pkt_data, vpp_index);
+		} else {
+			if (f_pkt_en) {
+				pr_csc(1, "vd%d enable_tx_packet type(%d)\n",
+						vd_path + 1, pkt_data.any.type);
+				f_pkt_en(vdev->tx_instance, &pkt_data);
+			}
+		}
+		notify_vd_signal_to_amvideo(&vd_signal, vpp_index);
+
+		if (prev_pkt_type != pkt_type) {
+			pr_csc(4, "am_vecm: vd%d pkt_type %d => %d\n",
+				vd_path + 1, prev_pkt_type, pkt_type);
+			prev_pkt_type = pkt_type;
+		}
+	}
+
+	if (debug_csc & 1)
+		tx_pecket_debug();
+}
+
 static unsigned int content_max_lumin[VD_PATH_MAX];
 
 void hdmi_packet_process(int signal_change_flag,
@@ -3046,6 +3427,15 @@ void hdmi_packet_process(int signal_change_flag,
 	if (vinfo->mode == VMODE_LCD || vinfo->mode == VMODE_eDP ||
 		vinfo->mode == VMODE_DUMMY_ENCP)
 		return;
+
+	if (vinfo->mode == VMODE_DPTX) {
+		tx_packet_process(signal_change_flag, vinfo, p,
+		hdmitx_hdr10plus_param,
+		hdmitx_vsif_param,
+		hdmitx_edms_param,
+		vd_path, source_type, vpp_index);
+		return;
+	}
 
 	if (is_meson_t7_cpu() && vinfo_lcd_support() &&
 					vd_path != VD2_PATH) {

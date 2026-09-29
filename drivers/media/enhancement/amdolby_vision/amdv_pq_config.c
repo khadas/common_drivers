@@ -2537,7 +2537,7 @@ void set_pic_mode(int mode)
 	if (debug_dolby & 1)
 		pr_dv_dbg("update mode %d -> %d\n", cur_pic_mode, mode);
 
-	if (is_amdv_dpss_path()) {
+	if (is_amdv_dpss_path() && is_amdv_on()) {
 		mutex_lock(&mode_lock);
 		delay_update_mode = 0x80000000 | (mode & 0x1F);
 		mutex_unlock(&mode_lock);
@@ -2565,14 +2565,27 @@ int get_target_pic_mode(void)
 {
 	int mode;
 
-	mutex_lock(&mode_lock);
-	if (delay_update_mode & 0x80000000)
-		mode = delay_update_mode & 0x1F;
-	else
+	if (is_amdv_dpss_path()) {
+		mutex_lock(&mode_lock);
+		if ((delay_update_mode & 0x80000000))
+			mode = delay_update_mode & 0x1F;
+		else
+			mode = cur_pic_mode;
+		mutex_unlock(&mode_lock);
+	} else {
 		mode = cur_pic_mode;
-	mutex_unlock(&mode_lock);
+	}
 
 	return mode;
+}
+
+void clear_target_pic_mode(void)
+{
+	if (!is_amdv_dpss_path()) {/*dpss will set pic_mode in init according delay_update_mode*/
+		if (debug_dolby & 1)
+			pr_dv_dbg("clear target mode 0x%x->%d\n", delay_update_mode, cur_pic_mode);
+		delay_update_mode = cur_pic_mode;
+	}
 }
 
 int get_pic_mode_num(void)

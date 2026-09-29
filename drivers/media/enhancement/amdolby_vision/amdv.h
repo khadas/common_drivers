@@ -1543,4 +1543,5 @@ void amdv_free_mem(void);
 bool amdv_check_mem(void);
 void amdv_disable_backlight(void);
 void reset_apo_param(void);
+void clear_target_pic_mode(void);
 #endif

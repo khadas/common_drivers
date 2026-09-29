@@ -2853,7 +2853,6 @@ void reset_dv_param(void)
 	dolby_vision_status = BYPASS_PROCESS;
 	amdv_target_mode = AMDV_OUTPUT_MODE_BYPASS;
 	dolby_vision_mode = AMDV_OUTPUT_MODE_BYPASS;
-
 	cur_csc_type[VD1_PATH] = VPP_MATRIX_NULL;
 	/* clean mute flag for next time dv on */
 	dolby_vision_flags &= ~FLAG_MUTE;
@@ -2866,6 +2865,8 @@ void reset_dv_param(void)
 	bl_wr_id = 0;
 	last_backlight = 0;
 	cur_render_vf_backlight = 0xFFFF;
+	if (is_aml_tvmode())
+		clear_target_pic_mode();
 	for (i = 0; i < MAX_BL_COUNT; i++)
 		tv_backlight[i].set_flag = false;
 
@@ -17070,7 +17071,7 @@ void amdv_set_dark_detail(int dark_detail)
 {
 	int mode_id = 0;
 
-	mode_id = get_pic_mode();
+	mode_id = get_target_pic_mode();
 	dark_detail = dark_detail > 0 ? 1 : 0;
 	if (mode_id >= MAX_DV_PICTUREMODES)
 		return;
@@ -17078,6 +17079,9 @@ void amdv_set_dark_detail(int dark_detail)
 		need_update_cfg = true;
 		cfg_info[mode_id].dark_detail = dark_detail;
 	}
+	if (debug_dolby & 0x200)
+		pr_info("[DV]: set mode %d darkdetail %d\n",
+			mode_id, dark_detail);
 }
 EXPORT_SYMBOL(amdv_set_dark_detail);
 
@@ -17085,7 +17089,7 @@ void amdv_set_light_sense(struct light_sensor_s light_sensor)
 {
 	int mode_id = 0;
 
-	mode_id = get_pic_mode();
+	mode_id = get_target_pic_mode();
 	if (mode_id >= MAX_DV_PICTUREMODES)
 		return;
 	if (light_sensor.flag) {
@@ -17099,6 +17103,10 @@ void amdv_set_light_sense(struct light_sensor_s light_sensor)
 	} else {
 		cfg_info[mode_id].light_sense = 0;
 	}
+	if (debug_dolby & 0x200)
+		pr_info("[DV]: cur mode %d, light_sense %d, t_frontLux %d, t_rearLum %d\n",
+			mode_id, light_sensor.flag,
+			light_sensor.t_frontLux, light_sensor.t_rearLum);
 }
 EXPORT_SYMBOL(amdv_set_light_sense);
 
@@ -17115,12 +17123,16 @@ void amdv_set_precision_detail_bypass(int bypass_pd)
 {
 	int mode_id = 0;
 
-	mode_id = get_pic_mode();
+	mode_id = get_target_pic_mode();
 	bypass_pd = bypass_pd > 0 ? 1 : 0;
 	if (mode_id >= MAX_DV_PICTUREMODES)
 		return;
 	if (bypass_pd != cfg_info[mode_id].bypass_pd_from_user)
 		cfg_info[mode_id].bypass_pd_from_user = bypass_pd;
+
+	if (debug_dolby & 0x200)
+		pr_info("[DV]: set mode %d bypass_pd %d\n",
+			mode_id, bypass_pd);
 }
 EXPORT_SYMBOL(amdv_set_precision_detail_bypass);
 
@@ -17247,7 +17259,7 @@ static long amdolby_vision_ioctl(struct file *file,
 		}
 		break;
 	case DV_IOC_GET_DV_PIC_MODE_ID:
-		mode_id = get_pic_mode();
+		mode_id = get_target_pic_mode();
 		put_user(mode_id, (u32 __user *)argp);
 		break;
 	case DV_IOC_SET_DV_PIC_MODE_ID:
@@ -17480,7 +17492,7 @@ static long amdolby_vision_ioctl(struct file *file,
 		}
 		break;
 	case DV_IOC_SET_DV_GD:
-		mode_id = get_pic_mode();
+		mode_id = get_target_pic_mode();
 		if (copy_from_user(&global_dimming, argp,
 			sizeof(s32)) == 0) {
 			if (debug_dolby & 0x200)
@@ -17504,7 +17516,7 @@ static long amdolby_vision_ioctl(struct file *file,
 		}
 		break;
 	case DV_IOC_SET_DV_DARK_DETAIL:
-		mode_id = get_pic_mode();
+		mode_id = get_target_pic_mode();
 		if (copy_from_user(&dark_detail, argp,
 			sizeof(s32)) == 0) {
 			if (debug_dolby & 0x200)
@@ -17520,7 +17532,7 @@ static long amdolby_vision_ioctl(struct file *file,
 		}
 		break;
 	case DV_IOC_SET_DV_LIGHT_SENSE:
-		mode_id = get_pic_mode();
+		mode_id = get_target_pic_mode();
 		if (copy_from_user(&light_sensor, argp,
 			sizeof(struct light_sensor_s)) == 0) {
 			if (debug_dolby & 0x200)
@@ -17577,7 +17589,7 @@ static long amdolby_vision_ioctl(struct file *file,
 		}
 		break;
 	case DV_IOC_SET_DV_PRECISION_DETAIL_BYPASS:
-		mode_id = get_pic_mode();
+		mode_id = get_target_pic_mode();
 		if (copy_from_user(&bypass_pd, argp,
 			sizeof(s32)) == 0) {
 			if (debug_dolby & 0x200)

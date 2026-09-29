@@ -63,18 +63,19 @@ unsigned int dpss_sub_chg_ddd(struct dpss_ch_s *pch, struct vframe_s *vfm)
 		dbg_h2("%s, dpss path %d, dv frame %d\n",
 		__func__, is_amdv_dpss_path(), is_amdv_frame(vfm));
 		if (is_amdv_dpss_path() && is_amdv_enable() && is_amdv_frame(vfm) &&
-			get_amdv_force_mode() != AMDV_OUTPUT_MODE_BYPASS)
+			get_amdv_force_mode() != AMDV_OUTPUT_MODE_BYPASS) {
 			support = true;
-
+			if (get_pic_mode() != get_target_pic_mode()) {
+				chg = true;
+				dbg_h2("dpss dd pic mode change %d=>%d\n",
+					get_pic_mode(), get_target_pic_mode());
+			}
+		}
 		if (support != last_support) {
 			chg = true;
 			dbg_h2("dpss dd support change %d=>%d\n", last_support, support);
 		}
 		last_support = support;
-	}
-	if (get_pic_mode() != get_target_pic_mode()) {
-		chg = true;
-		dbg_h2("dpss dd pic mode change %d=>%d\n", get_pic_mode(), get_target_pic_mode());
 	}
 #endif
 #endif

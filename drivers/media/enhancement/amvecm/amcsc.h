@@ -117,6 +117,12 @@ enum cuva_mode_type_e {
 	CUVA_AUTO
 };
 
+enum hdr_vout_e {
+	HDR_VOUT_HDMI = 0,
+	HDR_VOUT_DP = 1,
+	HDR_VOUT_MAX
+};
+
 #define POST_MTX_EN_MASK BIT(POST_MTX_EN)
 #define VD2_MTX_EN_MASK  BIT(VD2_MTX_EN)
 #define VD1_MTX_EN_MASK  BIT(VD1_MTX_EN)
@@ -226,7 +232,7 @@ extern uint sdr_process_mode[VD_PATH_MAX];
 extern uint cur_sdr_process_mode[VD_PATH_MAX];
 
 /* 0: tx don't support hdr10+, 1: tx support hdr10+*/
-extern uint tx_hdr10_plus_support;
+extern uint tx_hdr10_plus_support[HDR_VOUT_MAX];
 
 extern struct master_display_info_s dbg_hdr_send;
 
@@ -357,6 +363,12 @@ void hdr10_plus_process_update(int force_source_lumin, enum vd_path_e vd_path,
 void hlg_plus_process_update(int force_source_lumin, enum vd_path_e vd_path,
 		enum vpp_index_e vpp_index);
 extern int customer_hdr_clipping;
+
+extern union tx_packet dbg_pkt_data;
+
+void tx_update_pkt(bool enable, void *tx_ptk, enum vpp_index_e vpp_index);
+void send_tx_pkt(enum vd_path_e vd_path, enum vpp_index_e vpp_index);
+void tx_pecket_debug(void);
 
 /* api to get sink capability */
 uint32_t sink_dv_support(const struct vinfo_s *vinfo);

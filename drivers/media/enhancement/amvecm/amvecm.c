@@ -4687,6 +4687,7 @@ int amvecm_on_vs(struct vframe_s *vf,
 	} else if (vd_path == VD1_PATH) {
 		send_hdr10_plus_pkt(vd_path, vpp_index);
 		send_cuva_pkt(vd_path, vpp_index);
+		send_tx_pkt(vd_path, vpp_index);
 		pr_amvecm_bringup_dbg("[on_vs] VD1_PATH\n");
 	}
 

@@ -1228,9 +1228,6 @@ static void dptx_irq_hpd_process(void *para)
 		return;
 	}
 
-	dump_raw_dpcd(link_sink_status_buf, sizeof(link_sink_status_buf), DP_SINK_COUNT);
-	dump_raw_dpcd(dprx_esi_buf, sizeof(dprx_esi_buf), DP_SINK_COUNT_ESI);
-
 	/* cp_irq */
 	if (link_sink_status_buf[1] & DP_CP_IRQ) {
 		if (tx_comm->hdcptx_comm.hdcp_mode == 1) {

@@ -269,6 +269,10 @@ static int mbox_rx_msg_submit(struct device *dev)
 	dev_dbg(dev, "%s: send chan_id %d, cmd 0x%x to client driver\n",
 			__func__, chan_id, mbox_rx_data.cmd);
 	mbox_chan = &mbox_ctrl->chans[chan_id];
+	if (IS_ERR_OR_NULL(mbox_chan->cl)) {
+		dev_err(dev, "Error: Channel %d not requested by device\n", chan_id);
+		return -ENXIO;
+	}
 	/* transfer data to client driver */
 	mbox_chan_received_data(mbox_chan, &mbox_rx_data);
 	dev_dbg(dev, "%s: chan_id %d, cmd 0x%x callback done\n",

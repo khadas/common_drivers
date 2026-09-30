@@ -30,6 +30,7 @@
 #include <linux/amlogic/media/vout/vinfo.h>
 #include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_edid.h>
 #include <linux/amlogic/media/vout/meson_tx_audio/meson_tx_audio.h>
+#include <drm/amlogic/meson_connector_dev.h>
 #endif
 
 #undef pr_fmt
@@ -202,7 +203,8 @@ void meson_tx_edid_phy_addr_parse(struct rx_cap *prxcap, u8 *edid_buf)
 }
 
 /* return the blocks of extension CTA */
-static unsigned char tx_edid_get_cta_block_count(const u8 *edid_buf)
+static unsigned char tx_edid_get_cta_block_count(const u8 *edid_buf,
+		int connector_type)
 {
 	unsigned char cta_block_count = 0;
 
@@ -210,10 +212,14 @@ static unsigned char tx_edid_get_cta_block_count(const u8 *edid_buf)
 		return 0;
 
 	cta_block_count = edid_buf[0x7E];
-	/* HFR-EEODB */
-	if (cta_block_count && edid_buf[128 + 4] == EXTENSION_EEODB_EXT_TAG &&
-		edid_buf[128 + 5] == EXTENSION_EEODB_EXT_CODE)
-		cta_block_count = edid_buf[128 + 6];
+	/* hdmitx need to check EEODB */
+	if (connector_type >= DRM_MODE_CONNECTOR_MESON_HDMIA_A &&
+			connector_type <= DRM_MODE_CONNECTOR_MESON_HDMIB_C) {
+		/* HFR-EEODB */
+		if (cta_block_count && edid_buf[128 + 4] == EXTENSION_EEODB_EXT_TAG &&
+			edid_buf[128 + 5] == EXTENSION_EEODB_EXT_CODE)
+			cta_block_count = edid_buf[128 + 6];
+	}
 	/* limit cta_block_count to EDID_MAX_BLOCK - 1 */
 	if (cta_block_count > EDID_MAX_BLOCK - 1)
 		cta_block_count = EDID_MAX_BLOCK - 1;
@@ -222,15 +228,16 @@ static unsigned char tx_edid_get_cta_block_count(const u8 *edid_buf)
 }
 
 /* return all the blocks of the EDID */
-static unsigned char tx_edid_get_block_count(const u8 *edid_buf)
+static unsigned char tx_edid_get_block_count(const u8 *edid_buf,
+		int connector_type)
 {
 	if (!edid_buf)
 		return 0;
 
-	return tx_edid_get_cta_block_count(edid_buf) + 1;
+	return tx_edid_get_cta_block_count(edid_buf, connector_type) + 1;
 }
 
-bool meson_tx_edid_is_all_zeros(u8 *rawedid)
+bool meson_tx_edid_is_all_zeros(u8 *rawedid, int connector_type)
 {
 	unsigned int i = 0, j = 0;
 	unsigned int chksum = 0;
@@ -239,7 +246,7 @@ bool meson_tx_edid_is_all_zeros(u8 *rawedid)
 	if (!rawedid)
 		return false;
 
-	block_count = tx_edid_get_block_count(rawedid);
+	block_count = tx_edid_get_block_count(rawedid, connector_type);
 	for (j = 0; j < block_count; j++) {
 		chksum = 0;
 		for (i = 0; i < EDID_BLK_SIZE; i++)
@@ -300,7 +307,8 @@ static bool _check_base_structure(u8 edid_check, unsigned char *buf)
  * base structure: header, checksum
  * extension: the first non-zero byte, checksum
  */
-bool meson_tx_edid_check_valid(struct rx_cap *prxcap, unsigned char *buf)
+bool meson_tx_edid_check_valid(struct rx_cap *prxcap, unsigned char *buf,
+		int connector_type)
 {
 	int i;
 	int blk_cnt = 1;
@@ -310,7 +318,7 @@ bool meson_tx_edid_check_valid(struct rx_cap *prxcap, unsigned char *buf)
 		return false;
 
 	edid_check = prxcap->edid_check;
-	blk_cnt = tx_edid_get_block_count(buf);
+	blk_cnt = tx_edid_get_block_count(buf, connector_type);
 
 	/* check block 0 */
 	if (_check_base_structure(edid_check, &buf[0]) == false) {
@@ -1810,12 +1818,13 @@ static int tx_edid_audio_block_parse(struct rx_cap *prxcap, u8 *block_buf)
 	return 0;
 }
 
-int meson_tx_edid_audio_parse(struct rx_cap *prxcap, u8 *block_buf)
+int meson_tx_edid_audio_parse(struct rx_cap *prxcap, u8 *block_buf,
+		int connector_type)
 {
 	int i;
 	unsigned char cta_block_count;
 
-	cta_block_count = tx_edid_get_cta_block_count(block_buf);
+	cta_block_count = tx_edid_get_cta_block_count(block_buf, connector_type);
 	for (i = 1; i <= cta_block_count; i++) {
 		if (block_buf[i * 0x80] == 0x02 || (prxcap->edid_check & 0x01 &&
 			block_buf[i * 0x80] != 0x70))
@@ -2525,7 +2534,8 @@ static void check_dv_truly_support(struct rx_cap *prxcap, struct dv_info *dv)
 	}
 }
 
-static void _edid_parse_base_structure(struct rx_cap *prxcap, unsigned char *edid_buf)
+static void _edid_parse_base_structure(struct rx_cap *prxcap, unsigned char *edid_buf,
+		int connector_type)
 {
 	unsigned char checksum;
 	unsigned char zero_numbers;
@@ -2605,7 +2615,7 @@ static void _edid_parse_base_structure(struct rx_cap *prxcap, unsigned char *edi
 	}
 	prxcap->blk0_chksum = edid_buf[0x7F];
 
-	cta_block_count = tx_edid_get_cta_block_count(edid_buf);
+	cta_block_count = tx_edid_get_cta_block_count(edid_buf, connector_type);
 
 	/*
 	 * only one block, need parse continue, at the end of parse, it will determine
@@ -2675,13 +2685,13 @@ static int update_edid_chksum(struct rx_cap *prxcap, u8 *edid_buf)
 	return 0;
 }
 
-static int hdmitx_edid_parse_ieeeoui(u8 *edid_buf)
+static int hdmitx_edid_parse_ieeeoui(u8 *edid_buf, int connector_type)
 {
 	u32 ieeeoui;
 
 	/* strictly DVI device judgement */
 	/* valid EDID & no audio tag & no IEEEOUI */
-	if (meson_tx_edid_check_valid(0, &edid_buf[0]) &&
+	if (meson_tx_edid_check_valid(0, &edid_buf[0], connector_type) &&
 		!hdmitx_edid_search_IEEEOUI(&edid_buf[128])) {
 		ieeeoui = 0x0;
 		pr_info("EDID sink is DVI device\n");
@@ -2692,7 +2702,7 @@ static int hdmitx_edid_parse_ieeeoui(u8 *edid_buf)
 	return ieeeoui;
 }
 
-int meson_tx_edid_parse(struct rx_cap *prxcap, u8 *edid_buf, u8 edid_parse_mask)
+int meson_tx_edid_parse(struct rx_cap *prxcap, u8 *edid_buf, int connector_type)
 {
 	unsigned char cta_block_count;
 	int i;
@@ -2702,19 +2712,20 @@ int meson_tx_edid_parse(struct rx_cap *prxcap, u8 *edid_buf, u8 edid_parse_mask)
 		return -1;
 
 	/* case1: pure displayID for DPTX */
-	if (edid_parse_mask & BIT(1)) {
+	if (connector_type >= DRM_MODE_CONNECTOR_MESON_TX_DP_A &&
+			connector_type <= DRM_MODE_CONNECTOR_MESON_TX_DP_C) {
 		if (edid_buf[0] == 0x11 ||
 			edid_buf[0] == 0x12 ||
 			edid_buf[0] == 0x20)
 			return display_id_parse(&prxcap->disp_id_cap, edid_buf);
 	}
 	/* case2: EDID raw data for both DPTX/HDMITX */
-	cta_block_count = tx_edid_get_cta_block_count(edid_buf);
+	cta_block_count = tx_edid_get_cta_block_count(edid_buf, connector_type);
 	dv = &prxcap->dv_info;
 
 	pr_debug("EDID Parser:\n");
 
-	_edid_parse_base_structure(prxcap, edid_buf);
+	_edid_parse_base_structure(prxcap, edid_buf, connector_type);
 
 	for (i = 1; i <= cta_block_count; i++) {
 		/*
@@ -2725,7 +2736,8 @@ int meson_tx_edid_parse(struct rx_cap *prxcap, u8 *edid_buf, u8 edid_parse_mask)
 			continue;
 		} else if (edid_buf[i * 0x80] == 0x70) {
 			/* skip parse displayID structure contained in EDID */
-			if ((edid_parse_mask & BIT(1)) == 0)
+			if (connector_type >= DRM_MODE_CONNECTOR_MESON_HDMIA_A &&
+					connector_type <= DRM_MODE_CONNECTOR_MESON_HDMIB_C)
 				continue;
 			display_id_parse(&prxcap->disp_id_cap, &edid_buf[i * 0x80 + 1]);
 			if (i < cta_block_count)
@@ -2738,7 +2750,7 @@ int meson_tx_edid_parse(struct rx_cap *prxcap, u8 *edid_buf, u8 edid_parse_mask)
 		}
 	}
 
-	prxcap->ieeeoui = hdmitx_edid_parse_ieeeoui(edid_buf);
+	prxcap->ieeeoui = hdmitx_edid_parse_ieeeoui(edid_buf, connector_type);
 	update_edid_chksum(prxcap, edid_buf);
 
 	/* EDID parsing complete - check if 4k60/50 DV can be truly supported */
@@ -2756,7 +2768,8 @@ int meson_tx_edid_parse(struct rx_cap *prxcap, u8 *edid_buf, u8 edid_parse_mask)
 		prxcap->physical_height = t->v_image_size;
 	}
 
-	if (edid_parse_mask & BIT(1)) {
+	if (connector_type >= DRM_MODE_CONNECTOR_MESON_TX_DP_A &&
+			connector_type <= DRM_MODE_CONNECTOR_MESON_TX_DP_C) {
 		prxcap->disp_id_cap.display_interface.color_depth.rgb_color_depth.bpc6 = 1;
 		prxcap->disp_id_cap.display_interface.color_depth.rgb_color_depth.bpc8 = 1;
 		pr_info("ensure rgb,6bit and rgb,8bit support\n");
@@ -2848,7 +2861,8 @@ static void tx_edid_blk_print(unsigned char *blk, unsigned int blk_idx)
 /*
  * check EDID buf contains valid block numbers
  */
-unsigned int meson_tx_edid_valid_block_num(const unsigned char *edid_buf)
+unsigned int meson_tx_edid_valid_block_num(const unsigned char *edid_buf,
+		int connector_type)
 {
 	unsigned int valid_blk_no = 0;
 	unsigned int i = 0, j = 0;
@@ -2869,17 +2883,23 @@ unsigned int meson_tx_edid_valid_block_num(const unsigned char *edid_buf)
 		}
 		tmp_chksum = 0;
 	}
-	/* EEODB case */
-	if (edid_buf[128 + 4] == EXTENSION_EEODB_EXT_TAG &&
-		edid_buf[128 + 5] == EXTENSION_EEODB_EXT_CODE)
-		valid_blk_no = edid_buf[128 + 6] + 1;
+	/* hdmitx need to check EEODB */
+	if (connector_type >= DRM_MODE_CONNECTOR_MESON_HDMIA_A &&
+			connector_type <= DRM_MODE_CONNECTOR_MESON_HDMIB_C) {
+		/* EEODB case */
+		if (edid_buf[128 + 4] == EXTENSION_EEODB_EXT_TAG &&
+			edid_buf[128 + 5] == EXTENSION_EEODB_EXT_CODE)
+			valid_blk_no = edid_buf[128 + 6] + 1;
+		valid_blk_no = valid_blk_no > EDID_MAX_BLOCK ?
+			EDID_MAX_BLOCK : valid_blk_no;
+	}
 	return valid_blk_no;
 }
 
 /*
  * print out edid_buf
  */
-void meson_tx_edid_raw_data_print(u8 *edid_buf)
+void meson_tx_edid_raw_data_print(u8 *edid_buf, int connector_type)
 {
 	u32 valid_blk_no = 0;
 	u32 blk_idx = 0;
@@ -2888,7 +2908,7 @@ void meson_tx_edid_raw_data_print(u8 *edid_buf)
 		return;
 
 	/* calculate valid edid block numbers */
-	valid_blk_no = meson_tx_edid_valid_block_num(edid_buf);
+	valid_blk_no = meson_tx_edid_valid_block_num(edid_buf, connector_type);
 
 	if (valid_blk_no == 0) {
 		pr_debug("raw data are all zeroes\n");
@@ -4495,14 +4515,15 @@ ssize_t meson_tx_show_aud_cap(struct rx_cap *prxcap, char *buf, int size)
 	return pos;
 }
 
-ssize_t meson_tx_show_rawedid(const char *edid_bin, char *buf, const int size)
+ssize_t meson_tx_show_rawedid(const char *edid_bin, char *buf,
+		int connector_type, const int size)
 {
 	int pos = 0;
 	int i;
 	int num;
 	int block_num = 0;
 
-	block_num = meson_tx_edid_valid_block_num(edid_bin);
+	block_num = meson_tx_edid_valid_block_num(edid_bin, connector_type);
 	num = block_num * EDID_BLK_SIZE;
 
 	for (i = 0; i < num; i++)

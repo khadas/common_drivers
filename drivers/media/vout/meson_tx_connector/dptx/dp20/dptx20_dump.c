@@ -469,7 +469,8 @@ static int dump_dprx_edid_show(struct seq_file *s, void *p)
 		seq_puts(s, "dp edid show kzalloc failed\n");
 		return -1;
 	}
-	meson_tx_show_rawedid(tx_comm->base.edid_buf, buf, len);
+	meson_tx_show_rawedid(tx_comm->base.edid_buf, buf,
+			tx_comm->base.conn_dev.connector_type, len);
 	seq_printf(s, buf);
 	kfree(buf);
 	return 0;

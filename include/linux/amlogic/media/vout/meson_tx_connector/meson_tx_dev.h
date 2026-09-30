@@ -88,8 +88,6 @@ struct meson_tx_dev {
 	struct dpcd_cap dpcd_cap;
 	/* only for bootup case */
 	bool parse_edid_by_tx_cfg;
-	/* bit1: displayID, bit0: EDID; 1:enable parse, 0:skip parse */
-	u8 edid_parse_mask;
 
 	struct meson_tx_hw *tx_hw_base;
 	/* for hot_plug/mode_set */

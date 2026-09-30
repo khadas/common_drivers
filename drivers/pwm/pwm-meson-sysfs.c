@@ -208,7 +208,7 @@ static ssize_t times_show(struct device *child,
 {
 	struct meson_pwm *meson = NULL;
 	struct meson_pwm_tee *meson_tee = NULL;
-	const char *comp_str;
+	const char *comp_str = NULL;
 	int ret;
 
 	ret = of_property_read_string(child->of_node, "compatible", &comp_str);
@@ -233,7 +233,7 @@ static ssize_t times_store(struct device *child,
 {
 	struct meson_pwm *meson = NULL;
 	struct meson_pwm_tee *meson_tee = NULL;
-	const char *comp_str;
+	const char *comp_str = NULL;
 	int val, ret, id, res;
 
 	res = sscanf(buf, "%d %d", &val, &id);
@@ -420,7 +420,7 @@ static ssize_t blink_times_store(struct device *child,
 
 int pwm_register_debug(struct meson_pwm *meson)
 {
-	unsigned int i, value;
+	unsigned int i, value = 0;
 
 	for (i = 0; i < 8; i++) {
 		regmap_read(meson->regmap_base, 4 * i, &value);

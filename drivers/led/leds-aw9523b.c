@@ -170,10 +170,10 @@ static unsigned int hwen_id = 3,  isel_id = 3;
 
 static unsigned int led_value;
 
-static int time_val, cycles_val, instruct_val;
+static long time_val, cycles_val, instruct_val;
 
 static u8 tmp_w[1024][16] = {};
-static unsigned int tmp_color[5] = {};
+static unsigned int tmp_color[AW9523_MAX_IO] = {};
 
 static int aw9523_i2c_writes(struct i2c_client *client,
 				unsigned char sreg_addr, uint8_t length, uint8_t *bufs)
@@ -261,6 +261,9 @@ static void meson_aw9523_set_colors(unsigned int *colors, unsigned int counts)
 	unsigned char color_data[AW9523_MAX_IO];
 	unsigned int i;
 
+	if (!aw9523->io || !aw9523->colors)
+		return;
+
 	memset(color_data, 0, sizeof(color_data));
 	for (i = 0; i < counts; i++) {
 		io = &aw9523->io[i];
@@ -278,10 +281,13 @@ static void meson_aw9523_set_colors(unsigned int *colors, unsigned int counts)
 
 static void meson_aw9523_set_colors_again(struct meson_aw9523 *aw9523)
 {
-	struct meson_aw9523_colors *color;
+	struct meson_aw9523_colors *color = {0};
 	struct meson_aw9523_io *io;
-	unsigned char color_data[AW9523_MAX_IO];
+	unsigned char color_data[AW9523_MAX_IO] = {0};
 	unsigned int i;
+
+	if (!aw9523->io || !aw9523->colors)
+		return;
 
 	for (i = 0; i < aw9523->led_counts; i++) {
 		io = &aw9523->io[i];
@@ -485,7 +491,7 @@ static int aw9523_read_chipid(struct meson_aw9523 *aw9523)
 static ssize_t mode_store(struct device *dev, struct device_attribute *attr,
 				const char *buf, size_t count)
 {
-	unsigned int state_mode;
+	unsigned int state_mode = 0;
 	int ret;
 
 	cancel_work_sync(&aw9523->leds_work);
@@ -604,7 +610,7 @@ static ssize_t colors_store(struct device *dev, struct device_attribute *attr,
 	struct led_classdev *led_cdev = dev_get_drvdata(dev);
 	struct meson_aw9523 *aw9523 = container_of(led_cdev,
 						 struct meson_aw9523, cdev);
-	unsigned int colors[4];
+	unsigned int colors[AW9523_MAX_IO];
 	int ret;
 
 	ret = sscanf(buf, "%x %x %x %x", &colors[0], &colors[1], &colors[2], &colors[3]);
@@ -753,6 +759,10 @@ static int meson_aw9523_set_singlecolors(u32 ledid, u32 led_color)
 		pr_debug(" Exceed the maximum number of leds!\n");
 		return 0;
 	}
+
+	if (!aw9523->io || !aw9523->colors)
+		return -EINVAL;
+
 	io = &aw9523->io[ledid];
 	color = &aw9523->colors[ledid];
 	color->blue = led_color & 0xff;

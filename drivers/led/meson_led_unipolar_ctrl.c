@@ -161,6 +161,10 @@ static void meson_unipolar_ctrl_put_data(struct meson_unipolar_ctrl *dcon_led)
 {
 	u32 wdata = 0;
 	int i, j;
+
+	if (!dcon_led || !dcon_led->color_data)
+		return;
+
 	char *buf = dcon_led->color_data;
 
 	LEDCON_DBG("%s flush controller data reg\n", __func__);
@@ -198,6 +202,9 @@ static void meson_unipolar_ctrl_again(struct meson_unipolar_ctrl *dcon_led)
 static void meson_unipolar_ctrl_put_data_to_buffer(struct meson_unipolar_ctrl *dcon_led,
 			u8 buffer_id, u8 r_data, u8 g_data, u8 b_data)
 {
+	if (!dcon_led->color_data)
+		return;
+
 	spin_lock(&dcon_led->lock);
 	switch (dcon_led->mode) {
 	case LED_MESON_RGB:
@@ -256,6 +263,8 @@ static int meson_unipolar_ctrl_clear_all_colors(struct meson_unipolar_ctrl *dcon
 	int ret;
 
 	LEDCON_DBG("%s\n", __func__);
+	if (!dcon_led->color_data)
+		return -EINVAL;
 	memset(dcon_led->color_data, 0, dcon_led->led_num * COLOR_CHANNEL_NUM);
 	meson_unipolar_ctrl_put_data(dcon_led);
 	ret = meson_unipolar_ctrl_xfer(dcon_led);

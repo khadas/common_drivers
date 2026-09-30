@@ -187,7 +187,7 @@ static int meson_tlc59116_i2c_read(struct meson_tlc59116 *tlc59116,
 
 static int check_tlc59116_valid(struct meson_tlc59116 *tlc59116)
 {
-	int ret = -1;
+	int ret;
 	unsigned char reg_data = 0;
 
 	ret = meson_tlc59116_i2c_read(tlc59116, MESON_TLC59116_REG_MODE_1, &reg_data);
@@ -199,8 +199,11 @@ static int meson_tlc59116_set_colors(struct meson_tlc59116 *tlc59116)
 {
 	struct meson_tlc59116_colors *color;
 	struct meson_tlc59116_io *io;
-	u8 color_data[MESON_TLC59116_MAX_IO];
+	u8 color_data[MESON_TLC59116_MAX_IO + 1];
 	unsigned int i;
+
+	if (!tlc59116->io || !tlc59116->colors || !tlc59116->colors_buf)
+		return -EINVAL;
 
 	if (meson_tlc59116_debug) {
 		pr_debug("tlc59116 set colors: 0x%x 0x%x 0x%x 0x%x\n",
@@ -236,6 +239,9 @@ static ssize_t colors_store(struct device *dev,
 						       cdev);
 	int ret;
 
+	if (!tlc59116->colors_buf)
+		return 0;
+
 	mutex_lock(&meson_tlc59116_lock);
 	ret = sscanf(buf, "%x %x %x %x", &tlc59116->colors_buf[0],
 		     &tlc59116->colors_buf[1], &tlc59116->colors_buf[2],
@@ -259,6 +265,10 @@ static ssize_t colors_show(struct device *dev,
 						       struct meson_tlc59116,
 						       cdev);
 	int i;
+	if (!tlc59116->colors)
+		return 0;
+	if (!tlc59116->colors_buf)
+		return 0;
 
 	for (i = 0; i < tlc59116->led_counts; i++) {
 		tlc59116->colors_buf[i] |= tlc59116->colors[i].red << 16;
@@ -359,6 +369,8 @@ static ssize_t meson_tlc59116_io_show(struct device *dev,
 						       cdev);
 	ssize_t len = 0;
 	int i = 0;
+	if (!tlc59116->io)
+		return 0;
 
 	for (i = 0; i < tlc59116->led_counts; i++)
 		len += snprintf(buf + len, PAGE_SIZE - len,
@@ -374,6 +386,11 @@ static int meson_tlc59116_set_singlecolors(u32 ledid, struct meson_tlc59116 *tlc
 	struct meson_tlc59116_colors *color;
 	struct meson_tlc59116_io *io;
 	u8 color_data[MESON_TLC59116_MAX_IO];
+
+	if (!tlc59116->colors_buf || !tlc59116->io || !tlc59116->colors) {
+		pr_err("%s: colors_buf is NULL!\n", __func__);
+		return 0;
+	}
 
 	if (ledid > 3) {
 		pr_debug(" Exceed the maximum number of leds!\n");
@@ -469,6 +486,8 @@ static ssize_t single_colors_store(struct device *dev,
 	int ret;
 
 	mutex_lock(&meson_tlc59116_lock);
+	if (!tlc59116->colors_buf)
+		return 0;
 
 	ret = sscanf(buf, "%d %x", &ledid, &tlc59116->colors_buf[0]);
 		if (ret != 2) {
@@ -522,6 +541,9 @@ static int meson_tlc59116_init(struct meson_tlc59116 *tlc59116)
 static int meson_tlc59116_check(struct meson_tlc59116 *tlc59116)
 {
 	int i;
+
+	if (!tlc59116->io || !tlc59116->colors)
+		return -EINVAL;
 
 	for (i = 0; i < tlc59116->led_counts; i++)
 		if (tlc59116->io[i].r_io >= MESON_TLC59116_MAX_IO ||

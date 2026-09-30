@@ -379,6 +379,7 @@ static int meson_pwm_tee_get_state(struct pwm_chip *chip, struct pwm_device *pwm
 			state->duty_cycle = 0;
 		} else {
 			state->period = meson_pwm_tee_cnt_to_ns(chip, pwm, channel->lo + 2);
+			/* coverity[useless_call]  */
 			state->duty_cycle = meson_pwm_tee_cnt_to_ns(chip, pwm, channel->hi + 1);
 		}
 	} else {
@@ -462,6 +463,7 @@ static int meson_pwm_tee_probe(struct platform_device *pdev)
 		meson->no_change_clk = 1;
 	// meson->base = devm_platform_ioremap_resource(pdev, 0);
 
+	/* coverity[useless_call] */
 	spin_lock_init(&meson->lock);
 	meson->chip->ops = &meson_pwm_tee_ops;
 	meson->chip->atomic = true;

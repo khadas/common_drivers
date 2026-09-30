@@ -227,6 +227,7 @@ static int canvas_pool_init(void)
 		return -ENOMEM;
 	pool = get_canvas_pool();
 	memset(pool, 0, sizeof(struct canvas_pool));
+	/* coverity[useless_call:SUPPRESS] */
 	spin_lock_init(&pool->lock);
 	if (is_meson_s1a_cpu())
 		pool->canvas_max = CANVAS_S1A_MAX_NUM;
@@ -380,6 +381,8 @@ static ssize_t canvas_pool_map_show(const struct class *class,
 		i < max && size < PAGE_SIZE - 256; i++) {
 		const char *o1, *o2;
 
+		memset(&info, 0, sizeof(info));
+		memset(&canvas, 0, sizeof(canvas));
 		canvas_pool_get_canvas_info(i, &info);
 		canvas_read(i, &canvas);
 		o1 = info.owner ? info.owner : "none";
@@ -453,7 +456,7 @@ static ssize_t canvas_pool_debug_store(const struct class *class,
 			const struct class_attribute *attr,
 			const char *buf, size_t size)
 {
-	u32 val;
+	u32 val = 0;
 	ssize_t ret = 0;
 	struct canvas_pool *pool = get_canvas_pool();
 
@@ -487,6 +490,7 @@ int canvas_pool_get_static_canvas_by_name(const char *owner, u8 *tab, int size)
 	for (i = 0; i < pool->canvas_max && j < size; i++) {
 		info = &pool->info[i];
 		if (test_bit(i, pool->canvas_map) &&
+		    info->owner &&
 		    info->fixed_owner && !strcmp(info->owner, owner)) {
 			tab[j] = i;
 			j++;

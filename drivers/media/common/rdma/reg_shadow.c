@@ -46,6 +46,9 @@ meson_find_reg(struct meson_reg_shadow *ctx, u32 offset)
 {
 	int i;
 
+	if (!ctx || !ctx->regs)
+		return NULL;
+
 	for (i = 0; i < ctx->num_regs; i++) {
 		if (ctx->regs[i].offset == offset)
 			return &ctx->regs[i];
@@ -181,6 +184,7 @@ int meson_reg_shadow_init(struct rdma_device_data_s *rdma_dev)
 	if (!ctx)
 		return -ENOMEM;
 
+	/* coverity[useless_call:SUPPRESS] */
 	spin_lock_init(&ctx->lock);
 
 	ctx->num_regs = ARRAY_SIZE(meson_regs);

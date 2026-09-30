@@ -160,6 +160,9 @@ static void canvas_config_locked(u32 index, struct canvas_s *p)
 			      p->blkmode,
 			      p->endian, &datal, &datah);
 
+	if (!info || !info->reg_base)
+		return;
+
 	canvas_io_write(info->reg_base + reg_add + DC_CAV_LUT_DATAL, datal);
 
 	canvas_io_write(info->reg_base + reg_add + DC_CAV_LUT_DATAH, datah);
@@ -182,6 +185,8 @@ int canvas_read_hw(u32 index, struct canvas_s *canvas)
 	if (!hw_canvas_support)
 		return 0;
 	if (!CANVAS_VALID(index))
+		return -1;
+	if (!info || !info->reg_base)
 		return -1;
 	datal = 0;
 	datah = 0;
@@ -367,6 +372,7 @@ static int __init canvas_probe(struct platform_device *pdev)
 		}
 	}
 	info->max_canvas_num = canvas_pool_canvas_num();
+	/* coverity[useless_call:SUPPRESS] */
 	spin_lock_init(&info->lock);
 	info->canvas_dev = pdev;
 	canvas_info = info;
@@ -397,7 +403,6 @@ static void canvas_remove(struct platform_device *pdev)
 				info->res.start,
 				resource_size(&info->res));
 	kfree(info);
-	info = NULL;
 	pr_error("Canvas driver removed.\n");
 }
 

@@ -264,8 +264,8 @@ int need_to_rdma_config(int rdma_type)
 		vinfo = get_current_vinfo();
 		#endif
 		if (vinfo)
-			sync_interval = vinfo->sync_duration_den * 1000000 /
-						vinfo->sync_duration_num;
+			sync_interval = vinfo->sync_duration_den * 1000000UL /
+					vinfo->sync_duration_num;
 
 		enc_num_start = get_enc_num_start(1);
 		enc_num_cur = get_cur_enc_num();
@@ -499,16 +499,21 @@ int _vsync_rdma_config(int rdma_type)
 				vsync_cfg_count[rdma_type]++;
 		} else if (enable_ == 2) {
 			/*manually in cur vsync*/
-			rdma_config(vsync_rdma_handle[rdma_type],
-				    RDMA_TRIGGER_MANUAL);
+			if (rdma_config(vsync_rdma_handle[rdma_type],
+					RDMA_TRIGGER_MANUAL) < 0)
+				pr_err("rdma_config error\n");
 		} else if (enable_ == 3) {
 			;
 		} else if (enable_ == 4) {
-			rdma_config(vsync_rdma_handle[rdma_type],
-				    RDMA_TRIGGER_DEBUG1); /*for debug*/
+			/*for debug*/
+			if (rdma_config(vsync_rdma_handle[rdma_type],
+					RDMA_TRIGGER_DEBUG1) < 0)
+				pr_err("rdma_config error\n");
 		} else if (enable_ == 5) {
-			rdma_config(vsync_rdma_handle[rdma_type],
-				    RDMA_TRIGGER_DEBUG2); /*for debug*/
+			/*for debug*/
+			if (rdma_config(vsync_rdma_handle[rdma_type],
+					RDMA_TRIGGER_DEBUG2) < 0)
+				pr_err("rdma_config error\n");
 		} else if (enable_ == 6) {
 			;
 		}
@@ -539,6 +544,9 @@ int vsync_rdma_config(void)
 	int ret;
 
 	ret = _vsync_rdma_config(cur_vsync_handle_id);
+	if (ret)
+		pr_debug("handle %d config ret %d\n",
+			 cur_vsync_handle_id, ret);
 	if (cur_vsync_handle_id == EX_VSYNC_RDMA &&
 		 vsync_rdma_handle[cur_vsync_handle_id] > 0)
 		rdma_buffer_unlock(vsync_rdma_handle[cur_vsync_handle_id]);
@@ -579,10 +587,15 @@ void _vsync_rdma_config_pre(int rdma_type)
 
 	if (vsync_rdma_handle[rdma_type] <= 0)
 		return;
-	if (enable_ == 3)/*manually in next vsync*/
-		rdma_config(vsync_rdma_handle[rdma_type], 0);
-	else if (enable_ == 6)
-		rdma_config(vsync_rdma_handle[rdma_type], RDMA_TRIGGER_DEBUG1); /*for debug*/
+	if (enable_ == 3) {/*manually in next vsync*/
+		if (rdma_config(vsync_rdma_handle[rdma_type], 0) < 0)
+			pr_err("rdma_config error\n");
+	} else if (enable_ == 6) {
+		/*for debug*/
+		if (rdma_config(vsync_rdma_handle[rdma_type],
+				RDMA_TRIGGER_DEBUG1) < 0)
+			pr_err("rdma_config error\n");
+	}
 }
 
 void vsync_rdma_config_pre(void)
@@ -1096,7 +1109,7 @@ int VSYNC_WR_MPEG_REG_BITS(u32 adr, u32 val, u32 start, u32 len)
 		u32 read_val = Rd(adr);
 		u32 write_val = (read_val &
 				 ~(((1L << (len)) - 1) << (start)))
-			| ((unsigned int)(val) << (start));
+			| ((unsigned long)(val) << (start));
 		Wr(adr, write_val);
 		if (debug_flag[cur_vsync_handle_id] & 1)
 			pr_info("VSYNC_WR(%x)=%x\n", adr, write_val);
@@ -1128,7 +1141,7 @@ int VSYNC_WR_TABLE_REG_BITS(int tbl_idx, u32 adr, u32 val, u32 start, u32 len)
 		u32 read_val = Rd(adr);
 		u32 write_val = (read_val &
 				 ~(((1L << (len)) - 1) << (start)))
-			| ((unsigned int)(val) << (start));
+			| ((unsigned long)(val) << (start));
 		Wr(adr, write_val);
 		if (debug_flag[cur_vsync_handle_id] & 1)
 			pr_info("VSYNC_WR(%x)=%x\n", adr, write_val);
@@ -1148,7 +1161,7 @@ int VSYNC_WR_MPEG_REG_BITS_VPP1(u32 adr, u32 val, u32 start, u32 len)
 		u32 read_val = Rd(adr);
 		u32 write_val = (read_val &
 				 ~(((1L << (len)) - 1) << (start)))
-			| ((unsigned int)(val) << (start));
+			| ((unsigned long)(val) << (start));
 		Wr(adr, write_val);
 		if (debug_flag[VSYNC_RDMA_VPP1] & 1)
 			pr_info("VSYNC_VPP1_WR(%x)=%x\n", adr, write_val);
@@ -1168,7 +1181,7 @@ int VSYNC_WR_MPEG_REG_BITS_VPP2(u32 adr, u32 val, u32 start, u32 len)
 		u32 read_val = Rd(adr);
 		u32 write_val = (read_val &
 				 ~(((1L << (len)) - 1) << (start)))
-			| ((unsigned int)(val) << (start));
+			| ((unsigned long)(val) << (start));
 		Wr(adr, write_val);
 		if (debug_flag[VSYNC_RDMA_VPP2] & 1)
 			pr_info("VSYNC_VPP2_WR(%x)=%x\n", adr, write_val);
@@ -1188,7 +1201,7 @@ int PRE_VSYNC_WR_MPEG_REG_BITS(u32 adr, u32 val, u32 start, u32 len)
 		u32 read_val = Rd(adr);
 		u32 write_val = (read_val &
 				 ~(((1L << (len)) - 1) << (start)))
-			| ((unsigned int)(val) << (start));
+			| ((unsigned long)(val) << (start));
 		Wr(adr, write_val);
 		if (debug_flag[PRE_VSYNC_RDMA] & 1)
 			pr_info("PRE_VSYNC_VPP2_WR(%x)=%x\n", adr, write_val);
@@ -1212,7 +1225,7 @@ int PRE_VSYNC_WR_TABLE_REG_BITS(int tbl_idx, u32 adr, u32 val, u32 start, u32 le
 		u32 read_val = Rd(adr);
 		u32 write_val = (read_val &
 				 ~(((1L << (len)) - 1) << (start)))
-			| ((unsigned int)(val) << (start));
+			| ((unsigned long)(val) << (start));
 		Wr(adr, write_val);
 		if (debug_flag[PRE_VSYNC_RDMA] & 1)
 			pr_info("PRE_VSYNC_VPP2_WR(%x)=%x\n", adr, write_val);
@@ -1268,7 +1281,7 @@ int _VSYNC_WR_MPEG_REG_BITS(u32 adr, u32 val, u32 start, u32 len)
 		u32 read_val = Rd(adr);
 		u32 write_val = (read_val &
 				 ~(((1L << (len)) - 1) << (start)))
-			| ((unsigned int)(val) << (start));
+			| ((unsigned long)(val) << (start));
 		Wr(adr, write_val);
 		if (debug_flag[LINE_N_INT_RDMA] & 1)
 			pr_info("VSYNC_WR(%x)<=%x\n", adr, write_val);
@@ -1586,8 +1599,8 @@ static ssize_t show_irq_count(const struct class *class,
 	char buf_str[128] = {0};
 
 	for (i = 0; i < RDMA_NUM; i++) {
-		sprintf(str, "%d ", irq_count[i]);
-		strcat(buf_str, str);
+		snprintf(str, sizeof(str), "%d ", irq_count[i]);
+		strlcat(buf_str, str, sizeof(buf_str));
 	}
 
 	return snprintf(buf, PAGE_SIZE, "irq count: %s\n", buf_str);
@@ -1624,8 +1637,8 @@ static ssize_t show_debug_flag(const struct class *class,
 	char buf_str[128] = {0};
 
 	for (i = 0; i < RDMA_NUM; i++) {
-		sprintf(str, "%d ", debug_flag[i]);
-		strcat(buf_str, str);
+		snprintf(str, sizeof(str), "%d ", debug_flag[i]);
+		strlcat(buf_str, str, sizeof(buf_str));
 	}
 
 	return snprintf(buf, PAGE_SIZE, "debug_flag: %s\n", buf_str);
@@ -1662,8 +1675,8 @@ static ssize_t show_vsync_cfg_count(const struct class *class,
 	char buf_str[128] = {0};
 
 	for (i = 0; i < RDMA_NUM; i++) {
-		sprintf(str, "%d ", vsync_cfg_count[i]);
-		strcat(buf_str, str);
+		snprintf(str, sizeof(str), "%d ", vsync_cfg_count[i]);
+		strlcat(buf_str, str, sizeof(buf_str));
 	}
 
 	return snprintf(buf, PAGE_SIZE, "vsync_cfg_count: %s\n", buf_str);
@@ -1700,8 +1713,8 @@ static ssize_t show_force_rdma_config(const struct class *class,
 	char buf_str[128] = {0};
 
 	for (i = 0; i < RDMA_NUM; i++) {
-		sprintf(str, "%d ", force_rdma_config[i]);
-		strcat(buf_str, str);
+		snprintf(str, sizeof(str), "%d ", force_rdma_config[i]);
+		strlcat(buf_str, str, sizeof(buf_str));
 	}
 
 	return snprintf(buf, PAGE_SIZE, "force_rdma_config: %s\n", buf_str);

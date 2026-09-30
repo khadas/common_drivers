@@ -877,9 +877,8 @@ static struct rdma_mbuf_regadr_s rdma_mbuf_regadr_t6w[] = {
 static int handle_trans_vpp(int handle)
 {
 	int ret;
-	int rdma_type = -1;
+	int rdma_type = get_rdma_type(handle);
 
-	rdma_type = get_rdma_type(handle);
 	if (rdma_type < 0 || rdma_type > EX_VSYNC_RDMA)
 		return -1;
 	switch (rdma_type) {
@@ -905,7 +904,7 @@ static int handle_trans_vpp(int handle)
 static int rdma_ins_setting(int channel, void *op_arg, int table_size)
 {
 	struct rdma_device_info *info = &rdma_info;
-	dma_addr_t dma_handle;
+	dma_addr_t dma_handle = 0;
 	int i = channel;
 
 	if (i < rdma_meson_dev.channel_num && i >= 0) {
@@ -1181,7 +1180,7 @@ void rdma_stop(int handle)
 void part_table_combine_to_reg_buf(int handle)
 {
 	int i;
-	int vpp_index = -1;
+	int vpp_index;
 	struct rdma_device_info *info = &rdma_info;
 	struct rdma_instance_s *ins = NULL;
 	u32 *temp_combine_item;
@@ -1193,10 +1192,13 @@ void part_table_combine_to_reg_buf(int handle)
 	if (vpp_index == RDMA_VPP0 ||
 		vpp_index == RDMA_PRE_VSYNC ||
 		vpp_index == RDMA_LOWLATENCY) {
+		if (!ins->reg_buf)
+			return;
 		temp_combine_item = ins->reg_buf + ins->rdma_item_count * 2;
 		for (i = 0; i < PARTITION_TABLE_NUM; i++) {
 			if (info->rdma_part_ins[vpp_index][i].flag) {
-				if (!info->rdma_part_ins[vpp_index][i].rdma_item_count)
+				if (!info->rdma_part_ins[vpp_index][i].rdma_item_count ||
+				    !info->rdma_part_ins[vpp_index][i].rdma_item)
 					continue;
 				if ((ins->rdma_item_count +
 					info->rdma_part_ins[vpp_index][i].rdma_item_count) * 2 >=
@@ -1637,26 +1639,30 @@ u32 rdma_read_reg(int handle, u32 adr)
 		}
 	}
 	if (!match_oth) {
-		for (i = (ins->rdma_item_count - 1); i >= 0; i--) {
-			if (ins->reg_buf[i << 1] == adr) {
-				read_val = ins->reg_buf[(i << 1) + 1];
-				match = 1;
-				read_from = 1;
-				break;
+		if (ins->reg_buf) {
+			for (i = (ins->rdma_item_count - 1); i >= 0; i--) {
+				if (ins->reg_buf[i << 1] == adr) {
+					read_val = ins->reg_buf[(i << 1) + 1];
+					match = 1;
+					read_from = 1;
+					break;
+				}
 			}
 		}
 	}
 	/* changed to read from rdma_table_adr to mirror for optimize */
 	if (!match) {
 		write_table = ins->rdma_table_mirror;
-		for (i = (ins->rdma_write_count - 1);
-			i >= 0; i--) {
-			if (write_table[i << 1] == adr) {
-				read_val =
-					write_table[(i << 1) + 1];
-				match_mirror = 1;
-				read_from = 2;
-				break;
+		if (write_table) {
+			for (i = (ins->rdma_write_count - 1);
+				i >= 0; i--) {
+				if (write_table[i << 1] == adr) {
+					read_val =
+						write_table[(i << 1) + 1];
+					match_mirror = 1;
+					read_from = 2;
+					break;
+				}
 			}
 		}
 	}
@@ -1670,7 +1676,7 @@ u32 rdma_read_reg(int handle, u32 adr)
 
 			write_table = ins_lowlatency->rdma_table_mirror;
 			for (i = (ins_lowlatency->rdma_write_count - 1);
-				i >= 0; i--) {
+				write_table && i >= 0; i--) {
 				if (write_table[i << 1] == adr) {
 					read_val =
 						write_table[(i << 1) + 1];
@@ -1872,6 +1878,7 @@ static bool rdma_check_conflict(int handle, u32 adr, u32 *read_val)
 		oth_ins = &rdma_info.rdma_ins[i];
 		if (!oth_ins->rdma_table_size ||
 		    !oth_ins->rdma_item_count ||
+		    !oth_ins->reg_buf ||
 		    i == handle)
 			continue;
 		for (j = 0; j < oth_ins->rdma_item_count; j++) {
@@ -1929,7 +1936,7 @@ int rdma_write_reg(int handle, u32 adr, u32 val)
 
 	if (vpp_index == -1)
 		part_conflict_check = false;
-	if (ins->rdma_table_size == 0)
+	if (ins->rdma_table_size == 0 || !ins->reg_buf)
 		return -1;
 #ifndef CONFIG_PREEMPT_RT
 #ifdef CONFIG_AMLOGIC_MEDIA_VIDEO
@@ -1970,7 +1977,8 @@ int rdma_write_reg(int handle, u32 adr, u32 val)
 	 *to trace video reg write by pq/db
 	 */
 	if ((debug_flag & DEBUG_RDMA_VIDEO_REG_CONFLICT) && part_conflict_check &&
-		info->rdma_part_ins[vpp_index][VIDEO_PARTITION_TABLE].flag) {
+		info->rdma_part_ins[vpp_index][VIDEO_PARTITION_TABLE].flag &&
+		video_reg.reg_table) {
 		for (j = 0; j < video_reg.reg_count; j++) {
 			if (adr == video_reg.reg_table[j]) {
 				pr_info("ERROR: video reg: 0x%x be write by other module\n", adr);
@@ -2186,7 +2194,8 @@ u32 rdma_part_read_reg(int tbl_index, int handle, u32 adr)
 		pr_info("%s %d vpp_index error\n", __func__, __LINE__);
 		return 0;
 	}
-	for (i = 0; i < video_reg.conflict_reg_count; i++) {
+	for (i = 0; video_reg.conflict_reg_table &&
+		i < video_reg.conflict_reg_count; i++) {
 		if (video_reg.conflict_reg_table[i] != 0 &&
 			adr == video_reg.conflict_reg_table[i])
 			return rdma_read_reg(handle, adr);
@@ -2207,13 +2216,15 @@ u32 rdma_part_read_reg(int tbl_index, int handle, u32 adr)
 
 	if (!match_oth) {
 #endif
-		for (i = part_ins->rdma_item_count - 1;
-				i >= 0; i--) {
-			if (part_ins->rdma_item[i << 1] == adr) {
-				read_val = part_ins->rdma_item[(i << 1) + 1];
-				match = 1;
-				read_from = 1;
-				break;
+		if (part_ins->rdma_item) {
+			for (i = part_ins->rdma_item_count - 1;
+					i >= 0; i--) {
+				if (part_ins->rdma_item[i << 1] == adr) {
+					read_val = part_ins->rdma_item[(i << 1) + 1];
+					match = 1;
+					read_from = 1;
+					break;
+				}
 			}
 		}
 #ifdef DEBUG_RDMA_OPTIMIZE
@@ -2222,13 +2233,15 @@ u32 rdma_part_read_reg(int tbl_index, int handle, u32 adr)
 	/* changed to read from rdma_table_adr to mirror for optimize */
 	if (!match) {
 		write_table = ins->rdma_table_mirror;
-		for (i = (ins->rdma_write_count - 1);
-			i >= 0; i--) {
-			if (write_table[i << 1] == adr) {
-				read_val =
-					write_table[(i << 1) + 1];
-				read_from = 2;
-				break;
+		if (write_table) {
+			for (i = (ins->rdma_write_count - 1);
+				i >= 0; i--) {
+				if (write_table[i << 1] == adr) {
+					read_val =
+						write_table[(i << 1) + 1];
+					read_from = 2;
+					break;
+				}
 			}
 		}
 	}
@@ -2280,7 +2293,8 @@ int rdma_part_write_reg(int tbl_index, int handle, u32 adr, u32 val)
 		pr_info("%s %d vpp_index error\n", __func__, __LINE__);
 		return 0;
 	}
-	for (i = 0; i < video_reg.conflict_reg_count; i++) {
+	for (i = 0; video_reg.conflict_reg_table &&
+		i < video_reg.conflict_reg_count; i++) {
 		if (video_reg.conflict_reg_table[i] != 0 &&
 			adr == video_reg.conflict_reg_table[i])
 			return rdma_write_reg(handle, adr, val);
@@ -2316,7 +2330,8 @@ int rdma_part_write_reg(int tbl_index, int handle, u32 adr, u32 val)
 	 *to trace video reg write by pq/db
 	 */
 	if ((debug_flag & DEBUG_RDMA_VIDEO_REG_CONFLICT) &&
-		info->rdma_part_ins[vpp_index][VIDEO_PARTITION_TABLE].flag) {
+		info->rdma_part_ins[vpp_index][VIDEO_PARTITION_TABLE].flag &&
+		video_reg.reg_table) {
 		for (j = 0; j < video_reg.reg_count; j++) {
 			if (adr == video_reg.reg_table[j] &&
 				tbl_index != VIDEO_PARTITION_TABLE) {
@@ -2346,7 +2361,10 @@ int rdma_part_write_reg(int tbl_index, int handle, u32 adr, u32 val)
 			tbl_index, handle, current->comm, rdma_tbl_count, adr, val);
 	if (rdma_check_conflict(handle, adr, NULL))
 		rdma_update_conflict(adr, val);
-
+	if (!part_ins->rdma_item) {
+		pr_err("rdma_item is null\n");
+		return 0;
+	}
 	if (part_ins->flag) {
 		if (part_ins->rdma_item_count < part_ins->max_reg_cnt) {
 			part_ins->rdma_item[rdma_tbl_count << 1] = adr;
@@ -2400,6 +2418,10 @@ inline int rdma_part_write_reg_simple(int tbl_index, int handle, u32 adr, u32 va
 	part_ins = &info->rdma_part_ins[vpp_index][tbl_index];
 	rdma_tbl_count = part_ins->rdma_item_count;
 
+	if (!part_ins->rdma_item) {
+		pr_err("rdma_item is null\n");
+		return 0;
+	}
 	if (part_ins->flag) {
 		if (part_ins->rdma_item_count < part_ins->max_reg_cnt) {
 			part_ins->rdma_item[rdma_tbl_count << 1] = adr;
@@ -2454,7 +2476,8 @@ int rdma_part_write_reg_bits(int tbl_index, int handle, u32 adr, u32 val, u32 st
 		pr_info("%s %d vpp_index error\n", __func__, __LINE__);
 		return 0;
 	}
-	for (i = 0; i < video_reg.conflict_reg_count; i++) {
+	for (i = 0; video_reg.conflict_reg_table &&
+		i < video_reg.conflict_reg_count; i++) {
 		if (video_reg.conflict_reg_table[i] != 0 &&
 			adr == video_reg.conflict_reg_table[i])
 			return rdma_write_reg_bits(handle, adr, val, start, len);
@@ -2479,7 +2502,8 @@ int rdma_part_write_reg_bits(int tbl_index, int handle, u32 adr, u32 val, u32 st
 	 *to trace video reg write by pq/db
 	 */
 	if ((debug_flag & DEBUG_RDMA_VIDEO_REG_CONFLICT) &&
-		info->rdma_part_ins[vpp_index][VIDEO_PARTITION_TABLE].flag) {
+		info->rdma_part_ins[vpp_index][VIDEO_PARTITION_TABLE].flag &&
+		video_reg.reg_table) {
 		for (j = 0; j < video_reg.reg_count; j++) {
 			if (adr == video_reg.reg_table[j] &&
 				tbl_index != VIDEO_PARTITION_TABLE) {
@@ -2498,7 +2522,8 @@ int rdma_part_write_reg_bits(int tbl_index, int handle, u32 adr, u32 val, u32 st
 			tbl_index, adr, part_ins->check_start_addr,
 			part_ins->check_end_addr);
 	}
-	for (i = part_ins->rdma_item_count - 1; i >= 0 ; i--) {
+	for (i = part_ins->rdma_item_count - 1;
+		part_ins->rdma_item && i >= 0 ; i--) {
 		if (part_ins->rdma_item[(i << 1)] == adr) {
 			match = 1;
 			//if (!match_oth) {
@@ -2512,7 +2537,7 @@ int rdma_part_write_reg_bits(int tbl_index, int handle, u32 adr, u32 val, u32 st
 	if (!match) {
 		write_table = ins->rdma_table_mirror;
 		for (i = (ins->rdma_write_count - 1);
-			i >= 0; i--) {
+			write_table && i >= 0; i--) {
 			if (write_table[i << 1] == adr) {
 				if (!match_oth) {
 					read_val =
@@ -2524,7 +2549,7 @@ int rdma_part_write_reg_bits(int tbl_index, int handle, u32 adr, u32 val, u32 st
 		}
 	}
 	write_val = (read_val & ~(((1L << (len)) - 1) << (start))) |
-			((unsigned int)(val) << (start));
+			((unsigned long)(val) << (start));
 #ifdef DEBUG_RDMA_OPTIMIZE
 	if (match_oth)
 		rdma_update_conflict(adr, write_val);
@@ -2607,14 +2632,15 @@ int rdma_write_reg_bits(int handle, u32 adr, u32 val, u32 start, u32 len)
 	u32 oth_val = 0;
 	u32 write_val;
 
-	if (ins->rdma_table_size == 0)
+	if (ins->rdma_table_size == 0 || !ins->reg_buf)
 		return -1;
 	/*
 	 *only video use partition table can use this debug function
 	 *to trace video reg write by pq/db
 	 */
 	if ((debug_flag & DEBUG_RDMA_VIDEO_REG_CONFLICT) && part_conflict_check &&
-		info->rdma_part_ins[vpp_index][VIDEO_PARTITION_TABLE].flag) {
+		info->rdma_part_ins[vpp_index][VIDEO_PARTITION_TABLE].flag &&
+		video_reg.reg_table) {
 		for (j = 0; j < video_reg.reg_count; j++) {
 			if (adr == video_reg.reg_table[j]) {
 				pr_info("ERROR: video reg: 0x%x be write by other module\n", adr);
@@ -2643,7 +2669,7 @@ int rdma_write_reg_bits(int handle, u32 adr, u32 val, u32 start, u32 len)
 	if (!match) {
 		write_table = ins->rdma_table_mirror;
 		for (i = (ins->rdma_write_count - 1);
-			i >= 0; i--) {
+			write_table && i >= 0; i--) {
 			if (write_table[i << 1] == adr) {
 				if (!match_oth) {
 					read_val =
@@ -2665,7 +2691,7 @@ int rdma_write_reg_bits(int handle, u32 adr, u32 val, u32 start, u32 len)
 
 			write_table = ins_lowlatency->rdma_table_mirror;
 			for (i = (ins_lowlatency->rdma_write_count - 1);
-				i >= 0; i--) {
+				write_table && i >= 0; i--) {
 				if (write_table[i << 1] == adr) {
 					read_val =
 						write_table[(i << 1) + 1];
@@ -2685,7 +2711,7 @@ int rdma_write_reg_bits(int handle, u32 adr, u32 val, u32 start, u32 len)
 		}
 	}
 	write_val = (read_val & ~(((1L << (len)) - 1) << (start))) |
-			((unsigned int)(val) << (start));
+			((unsigned long)(val) << (start));
 	if (match_oth)
 		rdma_update_conflict(adr, write_val);
 	if (rdma_trace_enable) {
@@ -2763,7 +2789,8 @@ s32 rdma_add_read_reg(int handle, struct reg_handle *reg_hnd)
 
 	if (reg_hnd && handle > 0 && handle < RDMA_NUM) {
 		ins = &info->rdma_ins[handle];
-		if (((ins->rdma_item_count + 1) << 1) <
+		if (ins->reg_buf &&
+		    ((ins->rdma_item_count + 1) << 1) <
 			(ins->rdma_table_size / sizeof(u32))) {
 			ins->reg_buf[ins->rdma_item_count] = reg_hnd->reg_addr;
 			reg_hnd->offset = ins->rdma_item_count;
@@ -2786,7 +2813,7 @@ int rdma_update_reg_buf(int handle, u32 *rdma_item, u32 count)
 	u32 adr, val;
 	int i;
 
-	if (ins->rdma_table_size == 0)
+	if (ins->rdma_table_size == 0 || !ins->reg_buf)
 		return -1;
 
 	if (!rdma_item || !count) {
@@ -2826,7 +2853,7 @@ s32 rdma_remove_read_reg(int handle, struct reg_handle *reg_hnd, u32 count)
 
 	if (reg_hnd && handle > 0 && handle < RDMA_NUM) {
 		ins = &info->rdma_ins[handle];
-		if (ins->rdma_item_count &&
+		if (ins->reg_buf && ins->rdma_item_count &&
 		    (reg_hnd->offset + count) <= ins->rdma_item_count) {
 			ins->rdma_item_count -= count;
 
@@ -2838,14 +2865,15 @@ s32 rdma_remove_read_reg(int handle, struct reg_handle *reg_hnd, u32 count)
 
 			/* remove node(s) in read list */
 			tmp_list = &reg_hnd->list;
-			for (i = 0; i < count; i++) {
+			for (i = 0; tmp_list && i < count; i++) {
 				tmp_hnd = list_entry(tmp_list,
 				     struct reg_handle,
 				     list);
 				__list_del_entry(tmp_list);
 				tmp_list = tmp_list->next;
 			}
-			for (i = 0; i < ins->rdma_item_count - reg_hnd->offset;
+			for (i = 0; tmp_list &&
+				i < ins->rdma_item_count - reg_hnd->offset;
 			     i++) {
 				tmp_hnd = list_entry(tmp_list,
 						     struct reg_handle,
@@ -2904,7 +2932,7 @@ int rdma_mbuf_register(struct rdma_op_s *rdma_op, void *op_arg, int mbuf_num,
 	int i, j;
 	unsigned long flags;
 	struct rdma_device_info *info = &rdma_info;
-	dma_addr_t dma_handle;
+	dma_addr_t dma_handle = 0;
 	u32 table_size;
 	struct rdma_instance_s *ins;
 	bool buf_alloc_fail = false;
@@ -3417,8 +3445,13 @@ int rdma_mbuf_config(int handle, int mbuf_index, u64 trigger_type)
 
 		//cp reg_mbuf to rdma phy buf
 		i = mbuf_index;
+		if (!ins->reg_mbuf[i] || !ins->rdma_table_mbuf_mirror[i]) {
+			spin_unlock_irqrestore(&rdma_lock, flags);
+			pr_err("mbuf %d not registered\n", i);
+			return -1;
+		}
 		memcpy((void *)((unsigned long)ins->rdma_table_addr +
-			ins->mbuf_step * i),
+			(unsigned long)ins->mbuf_step * i),
 			ins->reg_mbuf[i],
 			ins->rdma_mbuf_item_count[i] *
 			(rdma_read ? 1 : 2) * sizeof(u32));
@@ -3458,7 +3491,7 @@ int rdma_mbuf_config(int handle, int mbuf_index, u64 trigger_type)
 			ins->rdma_mbuf_item_count[mbuf_index]);
 		//append reg info
 		memcpy((void *)((unsigned long)ins->rdma_table_addr +
-			ins->mbuf_step * i + length_byte),
+			(unsigned long)ins->mbuf_step * i + length_byte),
 			append_buf_info,
 			ins->append_size[mbuf_index]);
 
@@ -3562,7 +3595,7 @@ void rdma_mbuf_reconfig_length(int handle)
 		//append reg info
 		length_byte = ins->mbuf_count[i] << 3;
 		memcpy((void *)((unsigned long)ins->rdma_table_addr +
-			ins->mbuf_step * i + length_byte),
+			(unsigned long)ins->mbuf_step * i + length_byte),
 			append_buf_info,
 			ins->append_size[i]);
 	//every block have 4 mbuf length control
@@ -3597,10 +3630,12 @@ struct reg_handle *rdma_query_read_handle(int handle, u32 index)
 		ins = &info->rdma_ins[handle];
 		if (index < ins->rdma_item_count) {
 			tmp_list = &ins->reg_handle.list;
-			for (i = 0; i <= index; i++)
+			for (i = 0; tmp_list && i <= index; i++)
 				tmp_list = tmp_list->next;
 
-			return list_entry(tmp_list, struct reg_handle, list);
+			if (tmp_list)
+				return list_entry(tmp_list,
+						  struct reg_handle, list);
 		}
 		pr_err("%s: out of bound\n", __func__);
 	}
@@ -3895,10 +3930,14 @@ static ssize_t show_video_all_reg(const struct class *class,
 	int i;
 	ssize_t ret = 0;
 
-	for (i = 0; i < video_reg.reg_count; i++)
+	for (i = 0; video_reg.reg_table &&
+		i < video_reg.reg_count; i++)
 		if (video_reg.reg_table[i] != 0)
 			pr_info("video_reg index: %d adr = 0x%x\n",
 				i, video_reg.reg_table[i]);
+	if (!video_reg.conflict_reg_table)
+		return ret;
+
 	for (i = 0; i < video_reg.conflict_reg_count; i++)
 		if (video_reg.conflict_reg_table[i] != 0)
 			pr_info("conflict_reg adr: %d adr = %x\n",

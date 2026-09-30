@@ -448,6 +448,10 @@ int lut_dma_enable(u32 dma_dir, u32 channel, u8 vpp_index)
 
 	if (dma_dir == LUT_DMA_RD) {
 		/* manul wr dma mode */
+		if (channel >= LUT_DMA_RD_CHANNEL) {
+			pr_error("invalid rd channel %d\n", channel);
+			return -1;
+		}
 		channel = LUT_DMA_RD_CHAN_NUM + channel;
 		set_lut_dma_rdcfg(channel, VPP_INVALID);
 		/* wr_mif_enable */
@@ -509,7 +513,6 @@ void lut_dma_disable(u32 dma_dir, u32 channel, u8 vpp_index)
 	struct lut_dma_device_info *info = &lut_dma_info;
 
 	if (dma_dir == LUT_DMA_RD) {
-		channel = LUT_DMA_RD_CHAN_NUM;
 		/* wr_mif_disable */
 		lut_dma_reg_set_bits(VPU_DMA_WRMIF_CTRL,
 				     0, 13, 1, VPP_INVALID);
@@ -690,7 +693,7 @@ int lut_dma_write_internal(u32 channel, void *paddr, u32 size)
 static int lut_dma_register_internal(struct lut_dma_set_t *lut_dma_set)
 {
 	struct lut_dma_device_info *info = &lut_dma_info;
-	dma_addr_t dma_handle;
+	dma_addr_t dma_handle = 0;
 	u32 dma_dir, table_size, channel, mode;
 	u32 irq_source = 0;
 	struct mutex *lock = NULL;
@@ -1035,7 +1038,7 @@ static ssize_t lut_dma_test_store(const struct class *class,
 	lut_dma_test_mode = parsed[0];
 	lut_dma_test_channel = parsed[1];
 
-	table_data = kmalloc(table_size,
+	table_data = kzalloc(table_size,
 			     GFP_KERNEL);
 	if (!table_data) {
 		pr_error("kmalloc failed\n");
@@ -1054,6 +1057,7 @@ static ssize_t lut_dma_test_store(const struct class *class,
 		lut_dma_enable(LUT_DMA_RD,
 			       lut_dma_test_channel, VPP_INVALID);
 		table_size = lut_dma_read(0, table_data);
+		pr_info("lut_dma read test, size: %d\n", table_size);
 		break;
 	}
 	kfree(table_data);
@@ -1077,7 +1081,7 @@ static ssize_t lut_dma_register_store(const struct class *class,
 	struct lut_dma_device_info *info = &lut_dma_info;
 	struct lut_dma_set_t lut_dma_set;
 	int table_size = 1024;
-	int ret = -1;
+	int ret;
 	int parsed[2];
 
 	if (likely(parse_para(buf, 2, parsed) != 2))

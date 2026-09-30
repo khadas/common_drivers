@@ -923,7 +923,7 @@ EXPORT_SYMBOL(aml_dosbus_update_bits);
 static int __init codec_io_probe(struct platform_device *pdev)
 {
 	int i = 0;
-	struct resource res;
+	struct resource res = {0};
 	//void __iomem *base;
 
 	if (pdev->dev.of_node) {

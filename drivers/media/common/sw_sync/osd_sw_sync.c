@@ -60,6 +60,7 @@ static struct sync_timeline *sync_timeline_create(const char *name)
 	strncpy(obj->name, name, sizeof(obj->name));
 	INIT_LIST_HEAD(&obj->active_list_head);
 	INIT_LIST_HEAD(&obj->pt_list);
+	/*coverity[useless_call]*/
 	spin_lock_init(&obj->lock);
 	if (timeline_num < MAX_NUM)
 		/*coverity[buffer_size_warning] size is enough*/
@@ -107,9 +108,11 @@ static void timeline_fence_release(struct dma_fence *fence)
 	int i;
 
 	spin_lock_irqsave(fence->lock, flags);
-	list_del(&pt->link);
-	if (!list_empty(&pt->active_list))
-		list_del(&pt->active_list);
+	if (pt) {
+		list_del(&pt->link);
+		if (!list_empty(&pt->active_list))
+			list_del(&pt->active_list);
+	}
 	spin_unlock_irqrestore(fence->lock, flags);
 	sync_timeline_put(parent);
 	dma_fence_free(fence);
@@ -170,6 +173,9 @@ static void sync_timeline_signal(struct sync_timeline *obj, unsigned int inc)
 
 	spin_lock_irqsave(&obj->lock, flags);
 	obj->value += inc;
+	/*coverity[null_field] list walk starts at the list head, pos is
+	 * never NULL; macro expansion false positive
+	 */
 	list_for_each_entry_safe(pt, next, &obj->active_list_head,
 				 active_list) {
 		if (dma_fence_is_signaled_locked(&pt->base))

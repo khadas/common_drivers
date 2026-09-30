@@ -255,7 +255,7 @@ void frc_rdma_alloc_buf(struct frc_dev_s *devp)
 {
 	u8 i;
 	enum chip_id chip;
-	phys_addr_t dma_handle;
+	phys_addr_t dma_handle = 0;
 	struct platform_device *pdev;
 	struct frc_rdma_s *frc_rdma;
 	struct frc_rdma_info *rdma_info;
@@ -795,7 +795,7 @@ void frc_rdma_check_tool_reg(struct frc_rdma_s *frc_rdma)
 
 void frc_rdma_status(void)
 {
-	u8 i;
+	u32 i;
 	struct rdma_regadr_s *rdma_regadr;
 	struct frc_rdma_info *rdma_info;
 	struct frc_rdma_s *frc_rdma = get_frc_rdma();
@@ -907,21 +907,19 @@ ssize_t frc_rdma_trace_enable_stroe(const struct class *cla,
 ssize_t frc_rdma_trace_reg_show(const struct class *cla,
 	const struct class_attribute *attr, char *buf)
 {
-	int i;
-	char reg_info[16];
+	int i, len = 0;
+	int cap;
 	char *trace_info = NULL;
 
-	trace_info = kmalloc(rdma_trace_num * 16 + 1, GFP_KERNEL);
+	trace_info = kzalloc(rdma_trace_num * 16 + 1, GFP_KERNEL);
 	if (!trace_info)
 		return 0;
-	for (i = 0; i < rdma_trace_num; i++) {
-		sprintf(reg_info, "0x%x", rdma_trace_reg[i]);
-		strcat(trace_info, reg_info);
-		strcat(trace_info, " ");
-	}
+	cap = rdma_trace_num * 16 + 1;
+	for (i = 0; i < rdma_trace_num && len < cap - 1; i++)
+		len += snprintf(trace_info + len, cap - 1 - len, "0x%x ",
+				rdma_trace_reg[i]);
 	i = snprintf(buf, PAGE_SIZE, "%s\n", trace_info);
 	kfree(trace_info);
-	trace_info = NULL;
 	return i;
 }
 
@@ -973,16 +971,16 @@ int frc_rdma_config(int handle, u32 trigger_type)
 			(rdma_info->rdma_table_phy_addr >> 32) & 0xf);
 		WRITE_FRC_REG_BY_CPU(rdma_regadr->rdma_ahb_end_addr,
 			(rdma_info->rdma_table_phy_addr +
-			rdma_info->rdma_item_count * 8 - 1) & 0xffffffff);
+			(u64)rdma_info->rdma_item_count * 8 - 1) & 0xffffffff);
 		WRITE_FRC_REG_BY_CPU(rdma_regadr->rdma_ahb_end_addr_msb,
 			((rdma_info->rdma_table_phy_addr +
-			rdma_info->rdma_item_count * 8 - 1) >> 32) & 0xf);
+			(u64)rdma_info->rdma_item_count * 8 - 1) >> 32) & 0xf);
 		#else
 		WRITE_FRC_REG_BY_CPU(rdma_regadr->rdma_ahb_start_addr,
 			rdma_info->rdma_table_phy_addr & 0xffffffff);
 		WRITE_FRC_REG_BY_CPU(rdma_regadr->rdma_ahb_end_addr,
 			(rdma_info->rdma_table_phy_addr +
-			rdma_info->rdma_item_count * 8 - 1) & 0xffffffff);
+			(u64)rdma_info->rdma_item_count * 8 - 1) & 0xffffffff);
 		#endif
 
 		WRITE_FRC_BITS(rdma_regadr->addr_inc_reg, 0,
@@ -1007,16 +1005,16 @@ int frc_rdma_config(int handle, u32 trigger_type)
 			(rdma_info->rdma_table_phy_addr >> 32) & 0xf);
 		WRITE_FRC_REG_BY_CPU(rdma_regadr->rdma_ahb_end_addr,
 			(rdma_info->rdma_table_phy_addr +
-			rdma_info->rdma_item_count * 8 - 1) & 0xffffffff);
+			(u64)rdma_info->rdma_item_count * 8 - 1) & 0xffffffff);
 		WRITE_FRC_REG_BY_CPU(rdma_regadr->rdma_ahb_end_addr_msb,
 			((rdma_info->rdma_table_phy_addr +
-			rdma_info->rdma_item_count * 8 - 1) >> 32) & 0xf);
+			(u64)rdma_info->rdma_item_count * 8 - 1) >> 32) & 0xf);
 		#else
 		WRITE_FRC_REG_BY_CPU(rdma_regadr->rdma_ahb_start_addr,
 			rdma_info->rdma_table_phy_addr & 0xffffffff);
 		WRITE_FRC_REG_BY_CPU(rdma_regadr->rdma_ahb_end_addr,
 			(rdma_info->rdma_table_phy_addr +
-			rdma_info->rdma_item_count * 8 - 1) & 0xffffffff);
+			(u64)rdma_info->rdma_item_count * 8 - 1) & 0xffffffff);
 		#endif
 
 		WRITE_FRC_BITS(rdma_regadr->addr_inc_reg, 0,
@@ -1092,6 +1090,8 @@ void frc_rdma_rd_table_init(struct frc_dev_s *devp)
 		return;
 
 	fw_data = (struct frc_fw_data_s *)devp->fw_data;
+	if (!fw_data)
+		return;
 	rdma_info = (struct frc_rdma_info *)frc_rdma->rdma_info[4]; // read
 	rdma_regadr = (struct rdma_regadr_s *)rdma_info->rdma_regadr;
 	rdma_info->rdma_item_count = 0;
@@ -1113,16 +1113,16 @@ void frc_rdma_rd_table_init(struct frc_dev_s *devp)
 		(rdma_info->rdma_table_phy_addr >> 32) & 0xf);
 	WRITE_FRC_REG_BY_CPU(rdma_regadr->rdma_ahb_end_addr,
 		(rdma_info->rdma_table_phy_addr +
-		rdma_info->rdma_item_count * 8 - 1) & 0xffffffff);
+		(u64)rdma_info->rdma_item_count * 8 - 1) & 0xffffffff);
 	WRITE_FRC_REG_BY_CPU(rdma_regadr->rdma_ahb_end_addr_msb,
 		((rdma_info->rdma_table_phy_addr +
-		rdma_info->rdma_item_count * 8 - 1) >> 32) & 0xf);
+		(u64)rdma_info->rdma_item_count * 8 - 1) >> 32) & 0xf);
 	#else
 	WRITE_FRC_REG_BY_CPU(rdma_regadr->rdma_ahb_start_addr,
 		rdma_info->rdma_table_phy_addr & 0xffffffff);
 	WRITE_FRC_REG_BY_CPU(rdma_regadr->rdma_ahb_end_addr,
 		(rdma_info->rdma_table_phy_addr +
-		rdma_info->rdma_item_count * 8 - 1) & 0xffffffff);
+		(u64)rdma_info->rdma_item_count * 8 - 1) & 0xffffffff);
 	#endif
 
 	WRITE_FRC_BITS(rdma_regadr->addr_inc_reg, 0,
@@ -1146,6 +1146,8 @@ int frc_rdma_init(void)
 	chip = get_chip_type();
 	frc_rdma = get_frc_rdma();
 	fw_data = (struct frc_fw_data_s *)devp->fw_data;
+	if (!fw_data)
+		return 0;
 
 	frc_rdma_info_init();
 	// init frc rdma

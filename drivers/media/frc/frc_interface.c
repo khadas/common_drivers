@@ -129,6 +129,8 @@ int frc_get_video_latency_for_gd(void)
 		return -1;
 
 	fw_data = (struct frc_fw_data_s *)devp->fw_data;
+	if (!fw_data)
+		return -1;
 	frc_top = &fw_data->frc_top_type;
 
 	if (vinfo && vinfo->sync_duration_den != 0)
@@ -163,13 +165,15 @@ int frc_get_video_latency_for_gd1(void)
 	struct vinfo_s *vinfo = get_current_vinfo();
 	u32 vout_hz = 0;
 
-	int delay_time = -1;   /*ms*/
+	int delay_time;   /*ms*/
 	int delay_vsync_num = 0;
 
 	if (!devp || !vinfo)
 		return -1;
 
 	fw_data = (struct frc_fw_data_s *)devp->fw_data;
+	if (!fw_data)
+		return -1;
 	frc_top = &fw_data->frc_top_type;
 
 	if (vinfo && vinfo->sync_duration_den != 0)

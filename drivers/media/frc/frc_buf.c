@@ -302,7 +302,11 @@ void frc_buf_dump_memory_size_info(struct frc_dev_s *devp)
 	} else {
 		temp = READ_FRC_REG(FRC_FRAME_BUFFER_NUM);
 		frm_buf_num = temp & 0x1F;
+		if (frm_buf_num > FRC_TOTAL_BUF_NUM)
+			frm_buf_num = FRC_TOTAL_BUF_NUM;
 		logo_buf_num = (temp >> 8) & 0x1F;
+		if (logo_buf_num > FRC_TOTAL_BUF_NUM)
+			logo_buf_num = FRC_TOTAL_BUF_NUM;
 		if (frm_buf_num != devp->buf.frm_buf_num ||
 			logo_buf_num != devp->buf.logo_buf_num)
 			pr_frc(log, "buf num is not match (frm:(%d,%d) logo:(%d,%d)",
@@ -439,6 +443,10 @@ void frc_buf_dump_link_tab(struct frc_dev_s *devp, u32 mode)
 				break;
 			pr_frc(0, "dump buf %d:0x%lx size:0x%x\n", i, (ulong)cma_addr, map_size);
 			vaddr = (u32 *)frc_buf_vmap(cma_addr, map_size);
+			if (!vaddr) {
+				pr_frc(0, "vmap buf %d fail\n", i);
+				continue;
+			}
 			vaddr_start = vaddr;
 			frc_dump_mm_data(vaddr, map_size);
 			frc_buf_unmap(vaddr_start);
@@ -452,6 +460,10 @@ void frc_buf_dump_link_tab(struct frc_dev_s *devp, u32 mode)
 				break;
 			pr_frc(0, "dump :0x%lx size:0x%x\n", (ulong)cma_addr, map_size);
 			vaddr = (u32 *)frc_buf_vmap(cma_addr, map_size);
+			if (!vaddr) {
+				pr_frc(0, "vmap buf %d fail\n", i);
+				continue;
+			}
 			vaddr_start = vaddr;
 			frc_dump_mm_data(vaddr, map_size);
 			frc_buf_unmap(vaddr_start);
@@ -465,6 +477,10 @@ void frc_buf_dump_link_tab(struct frc_dev_s *devp, u32 mode)
 				break;
 			pr_frc(0, "dump :0x%lx size:0x%x\n", (ulong)cma_addr, map_size);
 			vaddr = (u32 *)frc_buf_vmap(cma_addr, map_size);
+			if (!vaddr) {
+				pr_frc(0, "vmap buf %d fail\n", i);
+				continue;
+			}
 			vaddr_start = vaddr;
 			frc_dump_mm_data(vaddr, map_size);
 			frc_buf_unmap(vaddr_start);
@@ -478,6 +494,10 @@ void frc_buf_dump_link_tab(struct frc_dev_s *devp, u32 mode)
 				break;
 			pr_frc(0, "dump :0x%lx size:0x%x\n", (ulong)cma_addr, map_size);
 			vaddr = (u32 *)frc_buf_vmap(cma_addr, map_size);
+			if (!vaddr) {
+				pr_frc(0, "vmap buf %d fail\n", i);
+				continue;
+			}
 			vaddr_start = vaddr;
 			frc_dump_mm_data(vaddr, map_size);
 			frc_buf_unmap(vaddr_start);
@@ -491,6 +511,10 @@ void frc_buf_dump_link_tab(struct frc_dev_s *devp, u32 mode)
 				break;
 			pr_frc(0, "dump buf %d:0x%lx size:0x%x\n", i, (ulong)cma_addr, map_size);
 			vaddr = (u32 *)frc_buf_vmap(cma_addr, map_size);
+			if (!vaddr) {
+				pr_frc(0, "vmap buf %d fail\n", i);
+				continue;
+			}
 			vaddr_start = vaddr;
 			frc_dump_mm_data(vaddr, map_size);
 			frc_buf_unmap(vaddr_start);
@@ -504,6 +528,10 @@ void frc_buf_dump_link_tab(struct frc_dev_s *devp, u32 mode)
 				break;
 			pr_frc(0, "dump :0x%lx size:0x%x\n", (ulong)cma_addr, map_size);
 			vaddr = (u32 *)frc_buf_vmap(cma_addr, map_size);
+			if (!vaddr) {
+				pr_frc(0, "vmap buf %d fail\n", i);
+				continue;
+			}
 			vaddr_start = vaddr;
 			frc_dump_mm_data(vaddr, map_size);
 			frc_buf_unmap(vaddr_start);
@@ -730,12 +758,16 @@ int frc_buf_calculate(struct frc_dev_s *devp)
 
 	temp = READ_FRC_REG(FRC_FRAME_BUFFER_NUM);
 	frm_buf_num = temp & 0x1F;
+	if (frm_buf_num > FRC_TOTAL_BUF_NUM)
+		frm_buf_num = FRC_TOTAL_BUF_NUM;
 	logo_buf_num = (temp >> 8) & 0x1F;
+	if (logo_buf_num > FRC_TOTAL_BUF_NUM)
+		logo_buf_num = FRC_TOTAL_BUF_NUM;
 	if (frm_buf_num == 0 || logo_buf_num == 0) {
 		frm_buf_num = FRC_TOTAL_BUF_NUM;
 		logo_buf_num = FRC_TOTAL_BUF_NUM;
 		WRITE_FRC_REG_BY_CPU(FRC_FRAME_BUFFER_NUM,
-			frm_buf_num << 8 | frm_buf_num);
+			FRC_TOTAL_BUF_NUM << 8 | FRC_TOTAL_BUF_NUM);
 		pr_frc(log, "buf num reg read 0  retore default");
 	}
 	devp->buf.frm_buf_num = frm_buf_num;
@@ -1177,7 +1209,11 @@ int frc_buf_distribute(struct frc_dev_s *devp)
 	chip = get_chip_type();
 	temp = READ_FRC_REG(FRC_FRAME_BUFFER_NUM);
 	frm_buf_num = temp & 0x1F;
+	if (frm_buf_num > FRC_TOTAL_BUF_NUM)
+		frm_buf_num = FRC_TOTAL_BUF_NUM;
 	logo_buf_num = (temp >> 8) & 0x1F;
+	if (logo_buf_num > FRC_TOTAL_BUF_NUM)
+		logo_buf_num = FRC_TOTAL_BUF_NUM;
 	if (frm_buf_num == 0 || logo_buf_num == 0) {
 		pr_frc(log, "buf num reg read 0");
 		return -1;
@@ -1497,7 +1533,11 @@ int frc_buf_mapping_tab_init(struct frc_dev_s *devp)
 
 	temp = READ_FRC_REG(FRC_FRAME_BUFFER_NUM);
 	frm_buf_num = temp & 0x1F;
+	if (frm_buf_num > FRC_TOTAL_BUF_NUM)
+		frm_buf_num = FRC_TOTAL_BUF_NUM;
 	logo_buf_num = (temp >> 8) & 0x1F;
+	if (logo_buf_num > FRC_TOTAL_BUF_NUM)
+		logo_buf_num = FRC_TOTAL_BUF_NUM;
 	if (frm_buf_num == 0 || logo_buf_num == 0) {
 		pr_frc(log, "buf num reg read 0");
 		return -1;
@@ -1544,7 +1584,7 @@ int frc_buf_mapping_tab_init(struct frc_dev_s *devp)
 			(cma_paddr + devp->buf.lossy_mc_y_data_buf_paddr[i]) & 0xfffffffff;
 			// k = 0;
 			for (j = 0; j < data_buf_size; j += ALIGN_4K) {
-				*linktab_vaddr = (data_buf_addr + j) >> shft_bits;
+				*linktab_vaddr = (u32)((data_buf_addr + j) >> shft_bits);
 				linktab_vaddr++;
 				// k += 4;
 			}
@@ -1565,7 +1605,7 @@ int frc_buf_mapping_tab_init(struct frc_dev_s *devp)
 			(cma_paddr + devp->buf.lossy_mc_c_data_buf_paddr[i]) & 0xfffffffff;
 			// k = 0;
 			for (j = 0; j < data_buf_size; j += ALIGN_4K) {
-				*linktab_vaddr = (data_buf_addr + j) >> shft_bits;
+				*linktab_vaddr = (u32)((data_buf_addr + j) >> shft_bits);
 				linktab_vaddr++;
 				// k += 4;
 			}
@@ -1607,7 +1647,7 @@ int frc_buf_mapping_tab_init(struct frc_dev_s *devp)
 			(cma_paddr + devp->buf.lossy_me_data_buf_paddr[i]) & 0xfffffffff;
 			// k = 0;
 			for (j = 0; j < data_buf_size; j += ALIGN_4K) {
-				*linktab_vaddr = (data_buf_addr + j) >> shft_bits;
+				*linktab_vaddr = (u32)((data_buf_addr + j) >> shft_bits);
 				linktab_vaddr++;
 				// k += 4;
 			}
@@ -1628,10 +1668,10 @@ int frc_buf_mapping_tab_init(struct frc_dev_s *devp)
 				linktab_vaddr = (u32 *)p;
 				data_buf_addr =
 					cma_paddr + devp->buf.lossy_mcdw_y_data_buf_paddr[i];
-				data_buf_addr &= 0xfffffffff;
+				data_buf_addr &= (ulong)0xfffffffff;
 				// k = 0;
 				for (j = 0; j < data_buf_size; j += ALIGN_4K) {
-					*linktab_vaddr = (data_buf_addr + j) >> shft_bits;
+					*linktab_vaddr = (u32)((data_buf_addr + j) >> shft_bits);
 					linktab_vaddr++;
 					// k += 4;
 				}
@@ -1650,10 +1690,10 @@ int frc_buf_mapping_tab_init(struct frc_dev_s *devp)
 				linktab_vaddr = (u32 *)p;
 				data_buf_addr =
 					cma_paddr + devp->buf.lossy_mcdw_c_data_buf_paddr[i];
-				data_buf_addr &= 0xfffffffff;
+				data_buf_addr &= (ulong)0xfffffffff;
 				// k = 0;
 				for (j = 0; j < data_buf_size; j += ALIGN_4K) {
-					*linktab_vaddr = (data_buf_addr + j) >> shft_bits;
+					*linktab_vaddr = (u32)((data_buf_addr + j) >> shft_bits);
 					linktab_vaddr++;
 					// k += 4;
 				}
@@ -1695,7 +1735,11 @@ int frc_buf_config(struct frc_dev_s *devp)
 	chip = get_chip_type();
 	temp = READ_FRC_REG(FRC_FRAME_BUFFER_NUM);
 	frm_buf_num = temp & 0x1F;
+	if (frm_buf_num > FRC_TOTAL_BUF_NUM)
+		frm_buf_num = FRC_TOTAL_BUF_NUM;
 	logo_buf_num = (temp >> 8) & 0x1F;
+	if (logo_buf_num > FRC_TOTAL_BUF_NUM)
+		logo_buf_num = FRC_TOTAL_BUF_NUM;
 	if (frm_buf_num == 0 || logo_buf_num == 0) {
 		pr_frc(log, "buf num reg read 0");
 		return -1;

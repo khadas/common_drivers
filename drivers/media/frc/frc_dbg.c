@@ -45,12 +45,10 @@ int frc_dbg_ctrl;
 static void frc_debug_parse_param(char *buf_orig, char **parm)
 {
 	char *ps, *token;
-	char delim1[3] = " ";
-	char delim2[2] = "\n";
+	char delim1[3] = "\n ";
 	unsigned int n = 0;
 
 	ps = buf_orig;
-	strcat(delim1, delim2);
 	while (1) {
 		token = strsep(&ps, delim1);
 		if (!token)
@@ -235,6 +233,8 @@ void frc_status(struct frc_dev_s *devp)
 	struct vinfo_s *vinfo = get_current_vinfo();
 
 	fw_data = (struct frc_fw_data_s *)devp->fw_data;
+	if (!fw_data)
+		return;
 	pr_frc(0, "drv_version= %s\n", FRC_FW_VER);
 	pr_frc(0, "ko_version= %s\n", fw_data->frc_alg_ver);
 	pr_frc(0, "chip= %d,  vendor= %d\n", fw_data->frc_top_type.chip,
@@ -322,6 +322,8 @@ ssize_t frc_debug_if_help(struct frc_dev_s *devp, char *buf)
 	struct frc_fw_data_s *fw_data;
 
 	fw_data = (struct frc_fw_data_s *)devp->fw_data;
+	if (!fw_data)
+		return len;
 
 	len += sprintf(buf + len, "frc_debug info:\n");
 
@@ -718,6 +720,8 @@ ssize_t frc_debug_param_if_help(struct frc_dev_s *devp, char *buf)
 	struct frc_fw_data_s *fw_data;
 
 	fw_data = (struct frc_fw_data_s *)devp->fw_data;
+	if (!fw_data)
+		return len;
 	len += sprintf(buf + len, "dbg_input_hsize\t=%d\n", devp->dbg_input_hsize);
 	len += sprintf(buf + len, "dbg_input_vsize\t=%d\n", devp->dbg_input_vsize);
 	len += sprintf(buf + len, "dbg_ratio\t=%d\n", devp->dbg_in_out_ratio);
@@ -1013,6 +1017,8 @@ ssize_t frc_debug_other_if_help(struct frc_dev_s *devp, char *buf)
 		return len;
 
 	fw_data = (struct frc_fw_data_s *)devp->fw_data;
+	if (!fw_data)
+		return len;
 
 	len += sprintf(buf + len, "crc_check_frm\t=%d %d\n",
 		devp->frc_crc_data.me_check_frm, devp->frc_crc_data.mc_check_frm);
@@ -1418,7 +1424,8 @@ free_buf:
 // timer
 static enum hrtimer_restart frc_timer_callback(struct hrtimer *timer)
 {
-	u8 i, time;
+	u32 i;
+	u8 time;
 	u16 log;
 	u32 reg_val;
 	struct frc_dev_s *devp = get_frc_devp();
@@ -1526,7 +1533,7 @@ void frc_dbg_frame_show(struct frc_dev_s *devp)
 
 static void debug_level_func(const char *module, const char *debug_flags)
 {
-	int value;
+	int value = 0;
 
 	if (kstrtoint(debug_flags, 10, &value) == 0) {
 		frc_dbg_en = value;
@@ -1544,7 +1551,7 @@ static void debug_status_func(const char *module, const char *debug_flags)
 
 static void debug_ctrl_func(const char *module, const char *debug_flags)
 {
-	int value;
+	int value = 0;
 
 	if (kstrtoint(debug_flags, 10, &value) == 0)
 		frc_dbg_ctrl = value;
@@ -1552,7 +1559,7 @@ static void debug_ctrl_func(const char *module, const char *debug_flags)
 
 static void auto_ctrl_func(const char *module, const char *debug_flags)
 {
-	int value;
+	int value = 0;
 	struct frc_dev_s *devp = get_frc_devp();
 
 	if (kstrtoint(debug_flags, 10, &value) == 0) {
@@ -1569,7 +1576,7 @@ static void auto_ctrl_func(const char *module, const char *debug_flags)
 
 static void debug_mode_func(const char *module, const char *debug_flags)
 {
-	int value;
+	int value = 0;
 
 	if (kstrtoint(debug_flags, 10, &value) == 0) {
 		if (frc_dbg_ctrl) {
@@ -1734,6 +1741,14 @@ void set_frc_config(const char *module, const char *debug, int len)
 	char *default_str = kzalloc(sizeof(char) * 128, GFP_KERNEL);
 	char *module_str = kzalloc(sizeof(char) * 128, GFP_KERNEL);
 	char *cmd_str = kzalloc(sizeof(char) * 32, GFP_KERNEL);
+
+	if (!default_str || !module_str || !cmd_str) {
+		pr_frc(dbg_frc, "kzalloc fail\n");
+		kfree(default_str);
+		kfree(module_str);
+		kfree(cmd_str);
+		return;
+	}
 
 	if (get_module_config(debug, FRC_TITLE, module_str)) {
 		pr_frc(dbg_frc, "%s: Display_FRC:%s\n", __func__, module_str);

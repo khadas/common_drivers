@@ -225,7 +225,7 @@ ssize_t frc_fb_ctrl_param_show(const struct class *class,
 	struct frc_fw_data_s *fw_data = (struct frc_fw_data_s *)devp->fw_data;
 	ssize_t len = 0;
 
-	if (fw_data->frc_alg_dbg_show)
+	if (fw_data && fw_data->frc_alg_dbg_show)
 		len = fw_data->frc_alg_dbg_show(fw_data, MEMC_DBG_FB_CTRL, buf);
 	return len;
 }

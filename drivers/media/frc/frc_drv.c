@@ -176,9 +176,9 @@ static long frc_ioctl(struct file *file,
 	struct frc_dev_s *devp;
 	void __user *argp = (void __user *)arg;
 	u32 data;
-	u8  tmpver[32];
+	u8  tmpver[32] = {0};
 	enum frc_fpp_state_e fpp_state;
-	struct v4l2_ext_memc_motion_comp_info comp_info;
+	struct v4l2_ext_memc_motion_comp_info comp_info = {0};
 
 	devp = file->private_data;
 	if (!devp)
@@ -448,6 +448,8 @@ void frc_power_domain_ctrl(struct frc_dev_s *devp, u32 onoff)
 	frc_data = (struct frc_data_s *)devp->data;
 	pfw_data = (struct frc_fw_data_s *)devp->fw_data;
 	frc_rdma = get_frc_rdma();
+	if (!frc_data || !frc_data->match_data || !pfw_data)
+		return;
 	chip = frc_data->match_data->chip;
 
 #define K_MEMC_CLK_DIS
@@ -572,7 +574,7 @@ void frc_power_domain_ctrl(struct frc_dev_s *devp, u32 onoff)
 static int frc_dts_parse(struct frc_dev_s *frc_devp)
 {
 	struct device_node *of_node;
-	unsigned int val;
+	unsigned int val = 0;
 	int ret = 0;
 	const struct of_device_id *of_id;
 	struct platform_device *pdev = frc_devp->pdev;
@@ -588,6 +590,8 @@ static int frc_dts_parse(struct frc_dev_s *frc_devp)
 		// PR_FRC("%s\n", of_id->compatible);
 		frc_data = frc_devp->data;
 		pfw_data = (struct frc_fw_data_s *)frc_devp->fw_data;
+		if (!frc_data || !pfw_data)
+			return -EINVAL;
 		frc_data->match_data = of_id->data;
 		PR_FRC("%s\tchip id:%d\n", of_id->compatible, frc_data->match_data->chip);
 		pfw_data->frc_top_type.chip = (u8)frc_data->match_data->chip;
@@ -834,7 +838,15 @@ static const struct file_operations frc_fops = {
 
 static int runtimepm_frc_open(struct inode *inode, struct file *file)
 {
-	pm_runtime_get_sync(&runtime_frc_dev->dev);
+	int ret;
+
+	if (!runtime_frc_dev)
+		return -ENODEV;
+
+	ret = pm_runtime_get_sync(&runtime_frc_dev->dev);
+	if (ret < 0)
+		PR_ERR("pm_runtime_get_sync fail:%d\n", ret);
+
 	return 0;
 }
 
@@ -1105,6 +1117,8 @@ static void frc_drv_initial(struct frc_dev_s *devp)
 	devp->task_run_method = MEMC_RUN_IN_IRQ;
 	// devp->task_run_method = MEMC_ALG_PASS;
 	fw_data = (struct frc_fw_data_s *)devp->fw_data;
+	if (!fw_data)
+		return;
 	fw_data->holdline_parm.me_hold_line = 4;
 	fw_data->holdline_parm.mc_hold_line = 1;
 	fw_data->holdline_parm.inp_hold_line = 4;
@@ -1177,6 +1191,8 @@ void get_vout_info(struct frc_dev_s *frc_devp)
 	}
 
 	pfw_data = (struct frc_fw_data_s *)frc_devp->fw_data;
+	if (!pfw_data)
+		return;
 	if (frc_devp->out_sts.vout_height != vinfo->height)
 		frc_devp->out_sts.vout_height = vinfo->height;
 	if (frc_devp->out_sts.vout_width != vinfo->width)
@@ -1312,7 +1328,8 @@ static int frc_probe(struct platform_device *pdev)
 	/*register a notify*/
 	vout_register_client(&frc_notifier_nb);
 	vd_signal_register_client(&frc_notifier_vb);
-	if (frc_data->match_data->chip == ID_T5M)
+	if (frc_data->match_data &&
+	    frc_data->match_data->chip == ID_T5M)
 		resman_register_debug_callback(FRC_TITLE, set_frc_config);
 
 	/*driver internal data initial*/

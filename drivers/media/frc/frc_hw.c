@@ -249,6 +249,8 @@ void frc_init_config(struct frc_dev_s *devp)
 	if (!devp)
 		return;
 	fw_data = (struct frc_fw_data_s *)devp->fw_data;
+	if (!fw_data)
+		return;
 	frc_top = &fw_data->frc_top_type;
 	frc_load_reg_table(devp, 0);
 	frc_set_val_from_reg();
@@ -383,8 +385,11 @@ void frc_set_buf_num(u32 frc_fb_num)
 	u8  frm_buf_num;
 	struct frc_dev_s *frc_devp = get_frc_devp();
 
-	if (!frc_devp)
+	if (!frc_devp || !frc_devp->fw_data)
 		return;
+
+	if (frc_fb_num > FRC_TOTAL_BUF_NUM)
+		frc_fb_num = FRC_TOTAL_BUF_NUM;
 
 	fw_data = (struct frc_fw_data_s *)frc_devp->fw_data;
 	frc_top = &fw_data->frc_top_type;
@@ -1506,6 +1511,8 @@ void frc_top_init(struct frc_dev_s *frc_devp)
 	struct frc_top_type_s *frc_top;
 
 	fw_data = (struct frc_fw_data_s *)frc_devp->fw_data;
+	if (!fw_data)
+		return;
 	frc_top = &fw_data->frc_top_type;
 
 	regdata_outholdctl_0003 = READ_FRC_REG(FRC_OUT_HOLD_CTRL);
@@ -1713,7 +1720,6 @@ void frc_top_init(struct frc_dev_s *frc_devp)
 		WRITE_FRC_REG_BY_CPU(FRC_REG_TOP_CTRL15, tmpvalue2);
 	} else {
 		/*T3 revB,t5m,t3x*/
-		frc_v_porch = frc_vporch_cal;
 		pr_frc(2, "%s t3b/t5m/t3x inform vlock\n", __func__);
 		gst_frc_param.frc_mcfixlines =
 			mc_frm_dly + mc_hold_line - reg_mc_out_line;
@@ -2676,6 +2682,8 @@ void frc_internal_initial(struct frc_dev_s *frc_devp)
 		return;
 
 	fw_data = (struct frc_fw_data_s *)frc_devp->fw_data;
+	if (!fw_data)
+		return;
 	frc_top = &fw_data->frc_top_type;
 	chip = get_chip_type();
 
@@ -2820,8 +2828,14 @@ u16 frc_check_vf_rate(u16 duration, struct frc_dev_s *frc_devp)
 void frc_get_film_base_vf(struct frc_dev_s *frc_devp)
 {
 	struct frc_fw_data_s *pfw_data;
-	u16 in_frame_rate = frc_devp->in_sts.frc_vf_rate;
-	u16 outfrmrate = frc_devp->out_sts.out_framerate;
+	u16 in_frame_rate;
+	u16 outfrmrate;
+
+	if (!frc_devp || !frc_devp->fw_data)
+		return;
+
+	in_frame_rate = frc_devp->in_sts.frc_vf_rate;
+	outfrmrate = frc_devp->out_sts.out_framerate;
 	// u32 vf_duration = frc_devp->in_sts.duration;
 
 	pfw_data = (struct frc_fw_data_s *)frc_devp->fw_data;
@@ -2892,6 +2906,8 @@ void frc_set_enter_forcefilm(struct frc_dev_s *frc_devp, u16 flag)
 	struct frc_fw_data_s *pfw_data;
 
 	pfw_data = (struct frc_fw_data_s *)frc_devp->fw_data;
+	if (!pfw_data)
+		return;
 
 	if (flag)
 		pfw_data->frc_top_type.vfp |= BIT_4;
@@ -2904,6 +2920,8 @@ void frc_set_notell_film(struct frc_dev_s *frc_devp, u16 flag)
 	struct frc_fw_data_s *pfw_data;
 
 	pfw_data = (struct frc_fw_data_s *)frc_devp->fw_data;
+	if (!pfw_data)
+		return;
 
 	if (flag == 1)
 		pfw_data->frc_top_type.vfp |= BIT_7;
@@ -3084,6 +3102,8 @@ int frc_set_n2m_from_vc(struct vframe_s *vf)
 	}
 
 	pfw_data = (struct frc_fw_data_s *)devp->fw_data;
+	if (!pfw_data)
+		return -1;
 	vc_flag = vf->vc_private->frc_operation_mode;
 	if (!devp->in_sts.vc_set_n2m_change)
 		return vc_flag == VC_FRC_FLAG_BYPASS ? -1 : 0;
@@ -3293,6 +3313,8 @@ void frc_memc_120hz_patch(struct frc_dev_s *frc_devp)
 		return;
 
 	fw_data = (struct frc_fw_data_s *)frc_devp->fw_data;
+	if (!fw_data)
+		return;
 	frc_top = &fw_data->frc_top_type;
 	chip = get_chip_type();
 
@@ -3364,6 +3386,8 @@ void frc_memc_120hz_patch_1(struct frc_dev_s *frc_devp)
 		return;
 
 	fw_data = (struct frc_fw_data_s *)frc_devp->fw_data;
+	if (!fw_data)
+		return;
 	frc_top = &fw_data->frc_top_type;
 	chip = get_chip_type();
 
@@ -3445,6 +3469,8 @@ void frc_memc_120hz_patch_2(struct frc_dev_s *frc_devp)
 		return;
 
 	fw_data = (struct frc_fw_data_s *)frc_devp->fw_data;
+	if (!fw_data)
+		return;
 	frc_top = &fw_data->frc_top_type;
 	chip = get_chip_type();
 
@@ -3489,6 +3515,8 @@ void frc_memc_120hz_patch_3(struct frc_dev_s *frc_devp)
 		return;
 
 	fw_data = (struct frc_fw_data_s *)frc_devp->fw_data;
+	if (!fw_data)
+		return;
 	frc_top = &fw_data->frc_top_type;
 	chip = get_chip_type();
 
@@ -3630,6 +3658,7 @@ void frc_in_sts_init(struct st_frc_in_sts *sts)
 		return;
 
 	sts->vf = NULL;
+	sts->vf_index = 0;
 	sts->vf_sts = 0;
 	sts->vf_type = 0;
 	sts->duration = 0;

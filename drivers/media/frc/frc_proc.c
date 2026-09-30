@@ -273,6 +273,8 @@ void frc_rd_reg_by_drv(struct frc_dev_s *devp)
 
 	en = devp->timer_dbg.timer_en;
 	fw_data = (struct frc_fw_data_s *)devp->fw_data;
+	if (!fw_data)
+		return;
 
 	if (!en && devp->timer_dbg.timer_level)
 		log = devp->timer_dbg.timer_level;
@@ -683,6 +685,8 @@ int frc_update_in_sts(struct frc_dev_s *devp, struct st_frc_in_sts *frc_in_sts,
 	}
 
 	pfw_data = (struct frc_fw_data_s *)devp->fw_data;
+	if (!pfw_data)
+		return -1;
 	frc_in_sts->vf_type = vf->type;
 	frc_in_sts->duration = vf->duration;
 	frc_in_sts->signal_type = vf->signal_type;
@@ -764,6 +768,8 @@ enum efrc_event frc_input_sts_check(struct frc_dev_s *devp,
 
 	is_osd_window = frc_osd_window_en(cur_in_sts);
 	pfw_data = (struct frc_fw_data_s *)devp->fw_data;
+	if (!pfw_data)
+		return FRC_EVENT_NO_EVENT;
 	frc_top = &pfw_data->frc_top_type;
 
 	/*back up*/
@@ -1058,6 +1064,8 @@ void frc_input_vframe_handle(struct frc_dev_s *devp, struct vframe_s *vf,
 		return;
 
 	pfw_data = (struct frc_fw_data_s *)devp->fw_data;
+	if (!pfw_data)
+		return;
 	frc_in_sts_init(&cur_in_sts);
 	vd_en_flag = get_video_enabled(0);
 	// vd_regval = vpu_reg_read(0x1dfb);
@@ -1382,13 +1390,18 @@ void frc_test_mm_secure_set_off(struct frc_dev_s *devp)
 
 void frc_test_mm_secure_set_on(struct frc_dev_s *devp, u32 start, u32 size)
 {
+	u32 ret;
+
 	if (!tee_enabled()) {
 		pr_frc(0, "tee is not enable\n");
 		return;
 	}
 
 	if (!secure_tee_handle) {
-		tee_protect_mem_by_type(TEE_MEM_TYPE_FRC, start, size, &secure_tee_handle);
+		ret = tee_protect_mem_by_type(TEE_MEM_TYPE_FRC, start, size,
+					      &secure_tee_handle);
+		if (ret != TEEC_SUCCESS)
+			PR_ERR("protect mem failed:0x%x\n", ret);
 		pr_frc(0, "%s handl:%d start:0x%x size:0x%x\n", __func__,
 			secure_tee_handle, start, size);
 	}
@@ -1398,6 +1411,7 @@ void frc_mm_secure_set(struct frc_dev_s *devp)
 {
 	phys_addr_t addr_start;
 	u32 addr_size;
+	u32 ret;
 	enum frc_state_e new_state;
 
 	if (!tee_enabled()) {
@@ -1437,8 +1451,10 @@ void frc_mm_secure_set(struct frc_dev_s *devp)
 			if (!devp->buf.secured) {
 				devp->buf.secured = true;
 				/*call secure api enter secure mode*/
-				tee_protect_mem_by_type(TEE_MEM_TYPE_FRC, addr_start,
-							addr_size, &secure_tee_handle);
+				ret = tee_protect_mem_by_type(TEE_MEM_TYPE_FRC, addr_start,
+							      addr_size, &secure_tee_handle);
+				if (ret != TEEC_SUCCESS)
+					PR_ERR("protect mem failed:0x%x\n", ret);
 				frc_force_secure(true);
 				pr_frc(2, "%s handl:%d addr_start:0x%lx addr_size:0x%x\n",
 					__func__, secure_tee_handle,
@@ -1480,6 +1496,8 @@ void frc_state_handle(struct frc_dev_s *devp)
 	frame_cnt = devp->frc_sts.frame_cnt;
 	chg_flag = devp->ud_dbg.res2_time_en;
 	pfw_data = (struct frc_fw_data_s *)devp->fw_data;
+	if (!pfw_data)
+		return;
 	vframe_idx = devp->in_sts.vf_index;
 
 	if (cur_state != new_state) {
@@ -1833,6 +1851,8 @@ void frc_state_handle_new(struct frc_dev_s *devp)
 	// reg_0x113 = READ_FRC_REG(FRC_REG_OUT_FID);
 
 	pfw_data = (struct frc_fw_data_s *)devp->fw_data;
+	if (!pfw_data)
+		return;
 	frc_top = &pfw_data->frc_top_type;
 	if (cur_state != new_state) {
 		state_changed = 1;
@@ -2304,6 +2324,8 @@ void frc_lge_memc_get_level(struct v4l2_ext_memc_motion_comp_info *comp_info)
 	struct frc_fw_data_s *pfw_data;
 
 	pfw_data = (struct frc_fw_data_s *)devp->fw_data;
+	if (!pfw_data)
+		return;
 
 	if (pfw_data->frc_top_type.frc_memc_level == 0) {
 		memc_type = (enum v4l2_ext_memc_type)V4L2_EXT_MEMC_OFF;
@@ -2576,6 +2598,8 @@ void frc_chk_vd_sts_chg(struct frc_dev_s *devp, struct vframe_s *vf)
 	bool vlock_locked;
 
 	pfw_data = (struct frc_fw_data_s *)devp->fw_data;
+	if (!pfw_data)
+		return;
 
 	if (!vf)
 		return;
@@ -2653,6 +2677,8 @@ u16 frc_check_film_mode(struct frc_dev_s *frc_devp)
 	struct frc_top_type_s *frc_top;
 
 	fw_data = (struct frc_fw_data_s *)frc_devp->fw_data;
+	if (!fw_data)
+		return 0;
 	frc_top = &fw_data->frc_top_type;
 
 	//if (frc_devp->frc_sts.state == FRC_STATE_ENABLE)
@@ -2745,6 +2771,8 @@ void frc_win_size_align(void)
 	chip = get_chip_type();
 	devp = get_frc_devp();
 	pfw_data = (struct frc_fw_data_s *)devp->fw_data;
+	if (!pfw_data)
+		return;
 	frc_top = &pfw_data->frc_top_type;
 
 	if (devp->ud_dbg.align_dbg_en == FRC_WIN_ALIGN_AUTO) {

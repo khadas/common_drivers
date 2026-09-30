@@ -41,7 +41,8 @@ static ssize_t rawedid_show(struct device *dev,
 {
 	struct hdmitx_common *tx_comm = dev_get_drvdata(dev);
 
-	return meson_tx_show_rawedid(tx_comm->base.edid_buf, buf, PAGE_SIZE);
+	return meson_tx_show_rawedid(tx_comm->base.edid_buf, buf,
+			tx_comm->base.conn_dev.connector_type, PAGE_SIZE);
 }
 
 static DEVICE_ATTR_RO(rawedid);
@@ -229,7 +230,8 @@ static ssize_t edid_store(struct device *dev,
 			tx_comm->base.forced_edid = 1;
 			/* parse whole edid */
 			hdmitx_edid_process(tx_comm, true, false);
-			meson_tx_edid_raw_data_print(tx_comm->base.edid_buf);
+			meson_tx_edid_raw_data_print(tx_comm->base.edid_buf,
+					tx_comm->base.conn_dev.connector_type);
 			if (tx_comm->base.rxcap.disp_id_cap.version)
 				display_id_cap_print(&tx_comm->base.rxcap.disp_id_cap);
 			HDMITX_INFO("%s[%d] using the fixed edid\n", __func__, __LINE__);

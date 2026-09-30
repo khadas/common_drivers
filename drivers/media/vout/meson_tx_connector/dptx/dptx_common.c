@@ -45,7 +45,8 @@ static void dptx_cap_parse(u8 *dpcd_buf, struct dpcd_cap *tx_dpcd_cap)
 	tx_dpcd_cap->max_lane_count = dpcd_buf[2] & 0x1F;
 }
 
-static void dptx_read_edid_data_with_retry(struct dptx_aux *tx_aux, u8 *edid_buf, int len)
+static void dptx_read_edid_data_with_retry(struct dptx_aux *tx_aux, u8 *edid_buf, int len,
+		int connector_type)
 {
 	int i;
 	int ret = 0;
@@ -58,7 +59,7 @@ static void dptx_read_edid_data_with_retry(struct dptx_aux *tx_aux, u8 *edid_buf
 			break;
 	}
 	if (ret >= 0)
-		meson_tx_edid_raw_data_print(edid_buf);
+		meson_tx_edid_raw_data_print(edid_buf, connector_type);
 }
 
 static void dptx_set_hpd_over(struct meson_tx_dev *tx_dev, bool plug)
@@ -114,7 +115,7 @@ int dptx_hpd_plugin(struct meson_tx_dev *tx_dev)
 	}
 
 	dptx_read_edid_data_with_retry(tx_comm->tx_aux, tx_dev->edid_buf,
-				       sizeof(tx_dev->edid_buf));
+				sizeof(tx_dev->edid_buf), tx_comm->base.conn_dev.connector_type);
 
 	return 0;
 }
@@ -472,11 +473,12 @@ bool dptx_common_edid_parse(struct dptx_common *tx_comm)
 
 	tx_comm->base.fallback_mode = false;
 	tx_comm->base.rxcap.edid_parsing = meson_tx_edid_check_valid(&tx_comm->base.rxcap,
-		tx_comm->base.edid_buf);
+		tx_comm->base.edid_buf, tx_comm->base.conn_dev.connector_type);
 	if (tx_comm->base.rxcap.edid_parsing) {
 		meson_tx_edid_parse(&tx_comm->base.rxcap, tx_comm->base.edid_buf,
-			tx_comm->base.edid_parse_mask);
-		meson_tx_edid_audio_parse(&tx_comm->base.rxcap, tx_comm->base.edid_buf);
+			tx_comm->base.conn_dev.connector_type);
+		meson_tx_edid_audio_parse(&tx_comm->base.rxcap, tx_comm->base.edid_buf,
+				tx_comm->base.conn_dev.connector_type);
 	} else {
 		struct rx_cap *prxcap = &tx_comm->base.rxcap;
 
@@ -1335,7 +1337,7 @@ static void dptx_irq_hpd_process(void *para)
 		dfp_count = dpcd_buf[DP_DOWN_STREAM_PORT_COUNT] & DP_PORT_COUNT_MASK;
 		if (sink_count == 1 && dfp_present && is_tmds_dfp && dfp_count) {
 			dptx_read_edid_data_with_retry(tx_comm->tx_aux, tx_dev->edid_buf,
-						       sizeof(tx_dev->edid_buf));
+				sizeof(tx_dev->edid_buf), tx_comm->base.conn_dev.connector_type);
 		}
 
 		DPTX_INFO("DOWNSTREAM_PORT_STATUS_CHANGED\n");
@@ -1537,8 +1539,6 @@ int dptx_common_init(struct dptx_common *tx_comm, struct dptx_hw_common *hw_comm
 	mutex_init(&tx_dev->valid_mode_mutex);
 
 	spin_lock_init(&tx_comm->edid_spinlock);
-	/* parse rx cap in both EDID and displayID */
-	tx_dev->edid_parse_mask = 0x3;
 	tx_dev->tx_vinfo.vout_device = &dptx_vdev;
 	tx_dev->tx_vinfo.vout_device->tx_instance = tx_comm;
 	/* init the timers' mutex */

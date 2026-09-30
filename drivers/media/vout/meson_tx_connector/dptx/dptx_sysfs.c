@@ -199,10 +199,10 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 		dptx_load_rx_cap_raw(tx_comm, token);
 		meson_tx_clear_rx_cap(&tx_comm->base.rxcap);
 		tx_comm->base.rxcap.edid_parsing = meson_tx_edid_check_valid(&tx_comm->base.rxcap,
-			tx_comm->base.edid_buf);
+			tx_comm->base.edid_buf, tx_comm->base.conn_dev.connector_type);
 		if (tx_comm->base.rxcap.edid_parsing)
 			meson_tx_edid_parse(&tx_comm->base.rxcap, tx_comm->base.edid_buf,
-				tx_comm->base.edid_parse_mask);
+				tx_comm->base.conn_dev.connector_type);
 		display_id_cap_print(&tx_comm->base.rxcap.disp_id_cap);
 	} else if (token && strncmp(token, "print_info", 10) == 0) {
 		DPTX_INFO("drm_dptx_id: %d\n", tx_comm->dev_idx);
@@ -1115,7 +1115,8 @@ static ssize_t dptx_rawedid_show(struct device *dev,
 	struct meson_tx_dev *tx_dev = dptx_convert(dev);
 	struct dptx_common *tx_comm = to_dptx_common(tx_dev);
 
-	return meson_tx_show_rawedid(tx_comm->base.edid_buf, buf, PAGE_SIZE);
+	return meson_tx_show_rawedid(tx_comm->base.edid_buf, buf,
+			tx_comm->base.conn_dev.connector_type, PAGE_SIZE);
 }
 
 static ssize_t dptx_edid_show(struct device *dev,

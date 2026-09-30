@@ -582,7 +582,8 @@ struct display_product_type_id {
 
 void display_id_cap_print(struct display_id_cap *disp_id_cap);
 ssize_t meson_tx_show_aud_cap(struct rx_cap *prxcap, char *buf, int size);
-ssize_t meson_tx_show_rawedid(const char *edid_bin, char *buf, const int size);
+ssize_t meson_tx_show_rawedid(const char *edid_bin, char *buf,
+		int connector_type, const int size);
 
 /* displayID end  */
 
@@ -840,21 +841,21 @@ static const u8 dsc_max_slices_num[] = {
 };
 
 /*edid is good return 0, otherwise return < 0.*/
-bool meson_tx_edid_is_all_zeros(unsigned char *rawedid);
-bool meson_tx_edid_check_valid(struct rx_cap *prxcap, unsigned char *buf);
-int meson_tx_edid_parse(struct rx_cap *prxcap, u8 *edid_buf, u8 edid_parse_mask);
-unsigned int meson_tx_edid_valid_block_num(const unsigned char *edid_buf);
+bool meson_tx_edid_is_all_zeros(unsigned char *rawedid, int connector_type);
+bool meson_tx_edid_check_valid(struct rx_cap *prxcap, unsigned char *buf, int connector_type);
+int meson_tx_edid_parse(struct rx_cap *prxcap, u8 *edid_buf, int connector_type);
+unsigned int meson_tx_edid_valid_block_num(const unsigned char *edid_buf, int connector_type);
 /* dump rx cap information in displayid */
 int meson_tx_displayid_print_rx_cap(struct display_id_cap *disp_id_cap, char *buffer,
 		int buffer_len);
 /* dump rx cap information in edid */
 int meson_tx_edid_print_rx_cap(const struct rx_cap *prxcap, char *buffer, int buffer_len);
-void meson_tx_edid_raw_data_print(u8 *edid_buf);
+void meson_tx_edid_raw_data_print(u8 *edid_buf, int connector_type);
 void meson_tx_edid_buffer_clear(u8 *edid_buf, int size);
 void meson_tx_clear_rx_cap(struct rx_cap *prxcap);
 bool meson_tx_edid_support_y422(struct rx_cap *prxcap);
 void meson_tx_edid_phy_addr_parse(struct rx_cap *prxcap, u8 *edid_buf);
-int meson_tx_edid_audio_parse(struct rx_cap *prxcap, u8 *block_buf);
+int meson_tx_edid_audio_parse(struct rx_cap *prxcap, u8 *block_buf, int connector_type);
 bool meson_tx_validate_y420_vic(enum hdmi_vic vic);
 bool meson_tx_edid_validate_timing(struct tx_timing *timing, struct rx_cap *rx_cap);
 #endif

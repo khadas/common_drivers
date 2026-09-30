@@ -255,13 +255,8 @@ int dptx_aux_read_edid_data(struct dptx_aux *aux,
 			DPTX_ERROR("i2c 0x%x read block%d err\n", DDC_ADDR, 0);
 			return ret;
 		}
-		if (blk_idx == 0) {
+		if (blk_idx == 0)
 			ext_block_num = edid[126];
-		} else if (blk_idx == 1) {
-			if (edid[4] == EXTENSION_EEODB_EXT_TAG &&
-				edid[5] == EXTENSION_EEODB_EXT_CODE)
-				ext_block_num = edid[6];
-		}
 
 		size -= EDID_LENGTH;
 		edid += EDID_LENGTH;

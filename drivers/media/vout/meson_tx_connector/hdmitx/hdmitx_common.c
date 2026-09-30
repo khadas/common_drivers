@@ -210,8 +210,6 @@ int hdmitx_common_init(struct hdmitx_common *tx_comm, struct hdmitx_hw_common *h
 		return -EINVAL;
 	}
 
-	/* only parse rx cap in EDID, skip displayID */
-	tx_comm->base.edid_parse_mask = 0x1;
 	para = &tx_comm->fmt_para;
 	tx_comm->vdev = &hdmitx_vdev;
 	tx_comm->vdev->tx_instance = tx_comm;
@@ -1332,14 +1330,15 @@ int hdmitx_common_get_edid(struct hdmitx_common *tx_comm)
 	hdmitx_hw_cntl(tx_hw_base, DDC_PIN_MUX_OP, (void *)&arg, NULL);
 	/* start reading edid first time */
 	hdmitx_hw_cntl(tx_hw_base, DDC_EDID_READ_DATA, NULL, NULL);
-	if (meson_tx_edid_is_all_zeros(tx_comm->base.edid_buf)) {
+	if (meson_tx_edid_is_all_zeros(tx_comm->base.edid_buf,
+				tx_comm->base.conn_dev.connector_type)) {
 		HDMITX_INFO("First read edid all 0 data\n");
 		hdmitx_hw_cntl(tx_hw_base, DDC_GLITCH_FILTER_RESET, NULL, NULL);
 		hdmitx_hw_cntl(tx_hw_base, DDC_EDID_READ_DATA, NULL, NULL);
 	}
 	/* If EDID is not correct at first time, then retry */
 	if (meson_tx_edid_check_valid(&tx_comm->base.rxcap,
-		tx_comm->base.edid_buf) == false) {
+		tx_comm->base.edid_buf, tx_comm->base.conn_dev.connector_type) == false) {
 		struct timespec64 kts;
 		struct rtc_time tm;
 
@@ -1359,7 +1358,8 @@ int hdmitx_common_get_edid(struct hdmitx_common *tx_comm)
 
 		/* start reading edid second time */
 		hdmitx_hw_cntl(tx_hw_base, DDC_EDID_READ_DATA, NULL, NULL);
-		if (meson_tx_edid_is_all_zeros(tx_comm->base.edid_buf)) {
+		if (meson_tx_edid_is_all_zeros(tx_comm->base.edid_buf,
+					tx_comm->base.conn_dev.connector_type)) {
 			hdmitx_hw_cntl(tx_hw_base, DDC_GLITCH_FILTER_RESET, NULL, NULL);
 			hdmitx_hw_cntl(tx_hw_base, DDC_EDID_READ_DATA, NULL, NULL);
 		}
@@ -1369,7 +1369,8 @@ int hdmitx_common_get_edid(struct hdmitx_common *tx_comm)
 		msleep_interruptible(20);
 	}
 
-	meson_tx_edid_raw_data_print(tx_comm->base.edid_buf);
+	meson_tx_edid_raw_data_print(tx_comm->base.edid_buf,
+			tx_comm->base.conn_dev.connector_type);
 
 	return 0;
 }
@@ -1870,27 +1871,31 @@ void hdmitx_edid_process(struct hdmitx_common *tx_comm, bool boot_flag, bool drm
 
 	if (boot_flag || tx_comm->edid_parse_dbg) {
 		meson_tx_clear_rx_cap(prxcap);
-		prxcap->edid_parsing = meson_tx_edid_check_valid(prxcap, tx_comm->base.edid_buf);
+		prxcap->edid_parsing = meson_tx_edid_check_valid(prxcap, tx_comm->base.edid_buf,
+				tx_comm->base.conn_dev.connector_type);
 		/* if edid is valid, parse edid, otherwise set fallback mode */
 		if (prxcap->edid_parsing) {
 			meson_tx_edid_parse(prxcap, tx_comm->base.edid_buf,
-				tx_comm->base.edid_parse_mask);
+				tx_comm->base.conn_dev.connector_type);
 			hdmitx_update_ced_en(tx_comm);
 			/* parse cec phy addr and audio data block */
 			meson_tx_edid_phy_addr_parse(prxcap, tx_comm->base.edid_buf);
-			meson_tx_edid_audio_parse(prxcap, tx_comm->base.edid_buf);
+			meson_tx_edid_audio_parse(prxcap, tx_comm->base.edid_buf,
+					tx_comm->base.conn_dev.connector_type);
 		} else {
 			edid_set_fallback_mode(prxcap);
 		}
 		hdmitx_common_edid_tracer_post_proc(tx_comm, prxcap);
 	} else if (!drm_parse_part) {
 		meson_tx_clear_rx_cap(prxcap);
-		prxcap->edid_parsing = meson_tx_edid_check_valid(prxcap, tx_comm->base.edid_buf);
+		prxcap->edid_parsing = meson_tx_edid_check_valid(prxcap, tx_comm->base.edid_buf,
+				tx_comm->base.conn_dev.connector_type);
 		/* step1: hdmitx parse part */
 		if (prxcap->edid_parsing) {
 			/* parse cec phy addr and audio data block */
 			meson_tx_edid_phy_addr_parse(prxcap, tx_comm->base.edid_buf);
-			meson_tx_edid_audio_parse(prxcap, tx_comm->base.edid_buf);
+			meson_tx_edid_audio_parse(prxcap, tx_comm->base.edid_buf,
+					tx_comm->base.conn_dev.connector_type);
 		} else {
 			edid_set_fallback_mode(prxcap);
 		}
@@ -1899,7 +1904,7 @@ void hdmitx_edid_process(struct hdmitx_common *tx_comm, bool boot_flag, bool drm
 		/* step2: drm parse part */
 		if (prxcap->edid_parsing) {
 			meson_tx_edid_parse(prxcap, tx_comm->base.edid_buf,
-				tx_comm->base.edid_parse_mask);
+				tx_comm->base.conn_dev.connector_type);
 			hdmitx_update_ced_en(tx_comm);
 		}
 		hdmitx_common_edid_tracer_post_proc(tx_comm, prxcap);

@@ -436,11 +436,9 @@ int hdmirx_info_show(struct seq_file *s, void *v)
 
 	seq_puts(s, "\n******rawedid******\n");
 
-	block_num = meson_tx_edid_valid_block_num(tx_comm->base.edid_buf);
-	if (block_num <= 8)
-		num = block_num * EDID_BLK_SIZE;
-	else
-		num = 8 * EDID_BLK_SIZE;
+	block_num = meson_tx_edid_valid_block_num(tx_comm->base.edid_buf,
+			tx_comm->base.conn_dev.connector_type);
+	num = block_num * EDID_BLK_SIZE;
 
 	for (i = 0; i < num; i++)
 		seq_printf(s, "%02x",
@@ -450,7 +448,7 @@ int hdmirx_info_show(struct seq_file *s, void *v)
 
 	seq_puts(s, "\nedid_parsing:");
 	if (meson_tx_edid_check_valid(&tx_comm->base.rxcap,
-		tx_comm->base.edid_buf))
+		tx_comm->base.edid_buf, tx_comm->base.conn_dev.connector_type))
 		seq_puts(s, "ok\n");
 	else
 		seq_puts(s, "ng\n");

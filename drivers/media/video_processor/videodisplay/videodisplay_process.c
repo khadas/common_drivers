@@ -2762,8 +2762,6 @@ static inline int vd_perform_pulldown(struct videodisplay_dev *dev, struct vfram
 	/* Dont do anything if we have invalid data */
 	if (!vf || !vf->vc_private)
 		return -1;
-	if (vf->vc_private->vsync_index == 0)
-		return -1;
 
 	if (vf->vf_vrr_param.qms_plus_en || vf->vf_vrr_param.qms_en)
 		return -1;
@@ -2860,17 +2858,17 @@ static inline int vd_perform_pulldown(struct videodisplay_dev *dev, struct vfram
 					*expired = true;
 			}
 		} else {
-			if (dev->fget_count == 0) {
+			if (dev->fget_count <  4) {
 				vd_print(dev->index, PRINT_PATTERN,
-					"first frame need toggle, from second frame start pull down logic\n");
+					"initial frame need toggle, from forth frame start pulldown logic\n");
 				*expired = true;
-			} else if (dev->fget_count == 1 && dev->cur_hold_count < 1) {
+			} else if (dev->fget_count == 4 && dev->cur_hold_count < 1) {
 				dev->cur_hold_count++;
 				vd_print(dev->index, PRINT_PATTERN,
 					"patten_undetected: hold to get enough buffer: %d\n",
 					dev->cur_hold_count);
 				*expired = false;
-			} else if (dev->fget_count == 1 && dev->cur_hold_count >= 1) {
+			} else if (dev->fget_count == 4 && dev->cur_hold_count >= 1) {
 				vd_print(dev->index, PRINT_PATTERN,
 					"patten_undetected: already hold:%d, need expire\n",
 					dev->cur_hold_count);

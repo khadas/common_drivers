@@ -5526,7 +5526,7 @@ enum hdr_process_sel hdr_func(enum hdr_module_sel module_sel,
 				hdr_lut_param.cgain_en = LUT_ON;
 			}
 		}
-		hdr_lut_param.hist_en = LUT_OFF;
+		hdr_lut_param.hist_en = LUT_ON;//LUT_OFF;
 		hdr_lut_param.bitdepth = bit_depth;
 	} else if (hdr_process_select & HDR_SDR ||
 		hdr_process_select & HDR10P_SDR) {
@@ -5698,7 +5698,7 @@ enum hdr_process_sel hdr_func(enum hdr_module_sel module_sel,
 		hdr_lut_param.lut_on = LUT_ON;
 		hdr_lut_param.bitdepth = bit_depth;
 		hdr_lut_param.cgain_en = LUT_OFF;
-		hdr_lut_param.hist_en = LUT_OFF;
+		hdr_lut_param.hist_en = LUT_ON;//LUT_OFF;
 	} else if (hdr_process_select & HLG_SDR) {
 		if (cuva_static_hlg_en) {
 			for (i = 0; i < HDR2_OETF_LUT_SIZE; i++) {
@@ -5907,7 +5907,7 @@ enum hdr_process_sel hdr_func(enum hdr_module_sel module_sel,
 			hdr_lut_param.cgain_en = LUT_OFF;
 		hdr_lut_param.lut_on = LUT_ON;
 		hdr_lut_param.bitdepth = bit_depth;
-		hdr_lut_param.hist_en = LUT_OFF;
+		hdr_lut_param.hist_en = LUT_ON;//LUT_OFF;
 	} else if (hdr_process_select & HLG_CUVA) {
 		for (i = 0; i < HDR2_OETF_LUT_SIZE; i++) {
 			hdr_lut_param.oetf_lut[i]  = oe_y_lut_hdr[i];
@@ -6135,6 +6135,7 @@ enum hdr_process_sel hdr_func(enum hdr_module_sel module_sel,
 		hdr_lut_param.lut_on = LUT_ON;
 		hdr_lut_param.bitdepth = bit_depth;
 		hdr_lut_param.cgain_en = LUT_ON;
+		hdr_lut_param.hist_en = LUT_ON;//LUT_OFF;
 	} else if (hdr_process_select & IPT_SDR) {
 		for (i = 0; i < HDR2_OETF_LUT_SIZE; i++) {
 			hdr_lut_param.oetf_lut[i]  = oe_y_lut_sdr[i];
@@ -7677,7 +7678,7 @@ enum hdr_process_sel hdr10p_func(enum hdr_module_sel module_sel,
 		hdr_lut_param.bitdepth = bit_depth;
 		hdr_lut_param.lut_on = LUT_OFF;
 		hdr_lut_param.cgain_en = LUT_OFF;
-		hdr_lut_param.hist_en = LUT_OFF;
+		hdr_lut_param.hist_en = LUT_ON;//LUT_OFF;
 	} else if (hdr_process_select & HDR10P_SDR) {
 		for (i = 0; i < HDR2_OETF_LUT_SIZE; i++) {
 			hdr_lut_param.oetf_lut[i]  = oe_y_lut_sdr[i];
@@ -9029,7 +9030,7 @@ static int create_hdr_full_setting(enum hdr_module_sel module_sel,
 		lut_param->lut_on = LUT_ON;
 		lut_param->bitdepth = bit_depth;
 		lut_param->cgain_en = LUT_ON;
-		lut_param->hist_en = LUT_OFF;
+		lut_param->hist_en = LUT_ON;//LUT_OFF;
 	} else if (hdr_process_select & HLG_SDR) {
 		if (cuva_static_hlg_en) {
 			bool oetf_ox2 = false;

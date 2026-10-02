@@ -133,6 +133,7 @@ enum DPSS_BUF_STATE {
 #define DPSS_FLG_FORCE_DPSS_DONE  (0x20000) //not do dpss but dpss done flag
 #define DPSS_FLG_HIGH_BANDWIDTH   (0x40000)
 #define DPSS_FLG_OUTPUT           (0x80000)
+#define DPSS_FLG_HDR_SL           (0x100000)
 /************************************************/
 
 struct dpss_in_vf_info {

@@ -4632,7 +4632,7 @@ enum vpp_matrix_csc_e get_csc_type(void)
 			}
 		} else if (signal_transfer_characteristic == 14) {
 			if (signal_color_primaries == 9) {
-				csc_type = VPP_MATRIX_BT2020YUV_BT2020RGB_SDR;
+				csc_type = VPP_MATRIX_BT2020YUV_BT2020RGB;
 			} else {
 				if (signal_range == 0)
 					csc_type = VPP_MATRIX_YUV709_RGB;
@@ -7490,30 +7490,153 @@ static enum hdr_type_e get_source_type(enum vd_path_e vd_path,
 		ext_csc_type = get_ext_csc_type();
 		if (hdr_type == HDRTYPE_SDR &&
 			(ext_csc_type == VPP_MATRIX_BT_2020_YCC ||
-			ext_csc_type == VPP_MATRIX_BT_2020_RGBORYCC)) {
+			ext_csc_type == VPP_MATRIX_BT_2020_RGBORYCC))
 			hdr_type = HDRTYPE_SDR2020;
-			pr_csc(32, "%d %s: HDRTYPE_SDR2020\n",
-				__LINE__, __func__);
-		}
 
 		if (hdr_type == HDRTYPE_HDR10 ||
 			hdr_type == HDRTYPE_HDR10_709) {
 			if (ext_csc_type == VPP_MATRIX_BT_2020_YCC ||
-			ext_csc_type == VPP_MATRIX_BT_2020_RGBORYCC) {
+			ext_csc_type == VPP_MATRIX_BT_2020_RGBORYCC)
 				hdr_type = HDRTYPE_HDR10;
-				pr_csc(32, "%d %s: HDRTYPE_HDR10_2020\n",
-					__LINE__, __func__);
-			} else {
+			else
 				hdr_type = HDRTYPE_HDR10_709;
-				pr_csc(32, "%d %s: HDRTYPE_HDR10_709\n",
-					__LINE__, __func__);
-			}
 		}
 	}
 
-	pr_csc(32, "%d %s: source_type=%d, ext_signal_type/csc=%d/%d\n",
-		__LINE__, __func__,
-		hdr_type, ext_signal_type, ext_csc_type);
+	pr_csc(32, "vd[%d]: source_type=%d, ext_signal_type/csc=%d/%d\n",
+		vd_path + 1, hdr_type, ext_signal_type, ext_csc_type);
+
+	return hdr_type;
+}
+
+enum hdr_type_e get_input_hdr_type(enum vd_path_e vd_path,
+	struct vframe_s *vf, enum vpp_index_e vpp_index)
+{
+	struct vinfo_s *vinfo;
+	enum hdr_type_e hdr_type = HDRTYPE_SDR;
+	unsigned int ext_signal_type = 0;
+	enum vpp_matrix_ext_csc_e ext_csc_type = VPP_MATRIX_EXT_NULL;
+	unsigned int signal_type = 0;
+	unsigned int signal_tc = 0;
+	unsigned int signal_cp = 0;
+	unsigned int cuva_flag = 0;
+	unsigned int hlg_plus_flag = 0;
+
+	if (!vf)
+		return hdr_type;
+
+	if ((vf->type & VIDTYPE_MVC) == VIDTYPE_MVC)
+		return HDRTYPE_MVC;
+
+	if (vf->dpss_flg & DPSS_FLG_HDR_SL) {
+//		pr_csc(32, "[input_hdr_type_idx %d] HDRTYPE_SL 0x%x, vf/disp/frm_idx=%d/%d/%d\n",
+//			vd_path, vf->dpss_flg, vf->index, vf->index_disp, vf->frame_index);
+		return HDRTYPE_PRIMESL;
+	}
+
+#ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT_DOLBYVISION
+	if (vd_path == VD1_PATH &&
+		is_amdv_enable() &&
+		get_amdv_src_format(vd_path, vf) == HDRTYPE_DOVI)
+		return HDRTYPE_DOVI;
+#endif
+
+	if (vpp_index == VPP_TOP1)
+		vinfo = get_current_vinfo2();
+#ifdef CONFIG_AMLOGIC_VOUT3_SERVE
+	else if (vpp_index == VPP_TOP2)
+		vinfo = get_current_vinfo3();
+#endif
+	else
+		vinfo = get_current_vinfo();
+
+	if (vf->signal_type & (1 << 29))
+		signal_type = vf->signal_type;
+	else
+		signal_type = 0x35010101; //bt709 limit
+
+	ext_signal_type = vf->ext_signal_type;
+
+	signal_cp = (signal_type >> 16) & 0xff;
+	signal_tc = (signal_type >> 8) & 0xff;
+	cuva_flag = (signal_type >> 31) & 1;
+	hlg_plus_flag = (ext_signal_type >> 3) & 1;
+
+	if (signal_tc == 18 &&
+		signal_cp == 9) {
+		if (cuva_flag)
+			hdr_type = HDRTYPE_CUVA_HLG;
+		else
+			hdr_type = HDRTYPE_HLG;
+	} else if (signal_tc == 0x30 &&
+		signal_cp == 9 &&
+		hlg_plus_flag) {
+		if (sink_support_hlg_plus(vinfo) &&
+			vd_path == VD1_PATH)
+			hdr_type = HDRTYPE_HLGPLUS;
+		else if (vinfo_lcd_support() ||
+			(!sink_support_hlg_plus(vinfo) &&
+			!sink_support_hlg(vinfo) &&
+			!is_amdv_enable()))
+			hdr_type = HDRTYPE_HLGPLUS;
+		else
+			hdr_type = HDRTYPE_HLG;
+	} else if (signal_tc == 0x30 &&
+		signal_cp == 9) {
+		if (sink_support_hdr10_plus(vinfo) &&
+			vd_path == VD1_PATH)
+			hdr_type = HDRTYPE_HDR10PLUS;
+		else if (vinfo_lcd_support() ||
+			(!sink_support_hdr10_plus(vinfo) &&
+			!sink_support_hdr(vinfo) &&
+			!is_amdv_enable()))
+			hdr_type = HDRTYPE_HDR10PLUS;
+		else
+			hdr_type = HDRTYPE_HDR10;
+		if (!is_hdr10plus_enable() &&
+			hdr_type == HDRTYPE_HDR10PLUS)
+			hdr_type = HDRTYPE_HDR10;
+	} else if (signal_tc == 16) {
+		if (cuva_flag) {
+			hdr_type = HDRTYPE_CUVA_HDR;
+		} else {
+			if (signal_cp == 9)
+				hdr_type = HDRTYPE_HDR10;
+			else
+				hdr_type = HDRTYPE_HDR10_709;
+		}
+	} else if (signal_tc == 1 ||
+		signal_tc == 14) {
+		if (signal_cp == 9)
+			hdr_type = HDRTYPE_SDR2020;
+		else
+			hdr_type = HDRTYPE_SDR;
+	} else {
+		hdr_type = HDRTYPE_SDR;
+	}
+
+	if (ext_signal_type) {
+		ext_csc_type = get_ext_csc_type();
+		if (hdr_type == HDRTYPE_SDR &&
+			(ext_csc_type == VPP_MATRIX_BT_2020_YCC ||
+			ext_csc_type == VPP_MATRIX_BT_2020_RGBORYCC))
+			hdr_type = HDRTYPE_SDR2020;
+
+		if (hdr_type == HDRTYPE_HDR10 ||
+			hdr_type == HDRTYPE_HDR10_709) {
+			if (ext_csc_type == VPP_MATRIX_BT_2020_YCC ||
+			ext_csc_type == VPP_MATRIX_BT_2020_RGBORYCC)
+				hdr_type = HDRTYPE_HDR10;
+			else
+				hdr_type = HDRTYPE_HDR10_709;
+		}
+	}
+
+//	pr_csc(32, "[input_hdr_type_idx %d] 0x%x, vf_/disp_/frm_idx=%d/%d/%d\n",
+//		vd_path, vf->dpss_flg, vf->index, vf->index_disp, vf->frame_index);
+
+	pr_csc(32, "[input_hdr_type %d] type=0x%x, vf_/ext_signal_type/ext_csc=0x%x/%x/%x\n",
+		vd_path, hdr_type, vf->signal_type, ext_signal_type, ext_csc_type);
 
 	return hdr_type;
 }
@@ -7525,6 +7648,9 @@ static enum hdr_type_e get_source_type(enum vd_path_e vd_path,
 enum hdr_type_e get_cur_source_type(enum vd_path_e vd_path,
 	enum vpp_index_e vpp_index, struct vframe_s *vf)
 {
+//	pr_csc(32, "[get_cur_source_type %d] vf_/disp_/frm_idx=%d/%d/%d\n",
+//		vd_path, vf->index, vf->index_disp, vf->frame_index);
+
 #ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT_DOLBYVISION
 	if (vd_path == VD1_PATH &&
 		is_amdv_enable() &&
@@ -7536,7 +7662,7 @@ enum hdr_type_e get_cur_source_type(enum vd_path_e vd_path,
 #ifndef CONFIG_AMLOGIC_ZAPPER_CUT
 #ifdef AMLOGIC_MEDIA_DPSS
 	if (dpss_mode)
-		return cur_dpss_src_format;
+		return get_input_hdr_type(vd_path, vf, vpp_index);
 #endif
 	if (vd_path >= VD_PATH_MAX)
 		return UNKNOWN_SOURCE;
@@ -11019,7 +11145,7 @@ enum vpp_matrix_csc_e get_csc_type_for_dpss(unsigned int signal_type)
 			}
 		} else if (transfer_characteristic == 0xe) {
 			if (color_primaries == 0x9) {
-				csc_type = VPP_MATRIX_BT2020YUV_BT2020RGB_SDR;
+				csc_type = VPP_MATRIX_BT2020YUV_BT2020RGB;
 			} else {
 				if (range == 0)
 					csc_type = VPP_MATRIX_YUV709_RGB;
@@ -11171,8 +11297,10 @@ void hdr_process_for_dpss(struct vframe_s *vf)
 
 	if (!vf || !pre_dpss_mode ||
 		force_source_format == 0xff || hdr_core_fix_mode ||
-		(chip_type_id != chip_t6w && chip_type_id != chip_t6x))
+		(chip_type_id != chip_t6w && chip_type_id != chip_t6x)) {
+//		pr_csc(32, "hdr_dpss: false return.\n");
 		return;
+	}
 
 #ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT_PRIME_SL
 	prime_sl_pre_check(vf);
@@ -11180,8 +11308,10 @@ void hdr_process_for_dpss(struct vframe_s *vf)
 
 #ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT_DOLBYVISION
 	if ((is_amdv_enable() && vf && is_amdv_frame(vf)) ||
-		(vf->dpss_flg & DPSS_FLG_DDD))
+		(vf->dpss_flg & DPSS_FLG_DDD)) {
+//		pr_csc(32, "hdr_dpss: dv case %d return.\n", is_amdv_frame(vf));
 		return;
+	}
 #endif
 
 	vf->dpss_flg |= DPSS_FLG_HDR;
@@ -11189,35 +11319,41 @@ void hdr_process_for_dpss(struct vframe_s *vf)
 	vinfo = get_current_vinfo();
 
 	signal_change_flag = signal_type_detect_for_dpss(vf);
+	source_format = get_source_type_for_dpss(cur_signal_type_dpss);
 
 	if (force_csc_type != 0xff) {
 		csc_type = force_csc_type;
-		cur_primesl_type[vd_path] = 0;
+//		cur_primesl_type[vd_path] = 0;
 	} else {
+#ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT_PRIME_SL
+		prime_sl_process_for_dpss(vf);
+#endif
+
 		csc_type = get_csc_type_for_dpss(cur_signal_type_dpss);
 
 		if (get_vframe_src_fmt(vf) == VFRAME_SIGNAL_FMT_HDR10PRIME) {
+			source_format = HDRTYPE_PRIMESL;
 			csc_type = VPP_MATRIX_BT2020YUV_BT2020RGB;
-			cur_primesl_type[vd_path] = 1;
+//			cur_primesl_type[vd_path] = 1;
+			vf->dpss_flg |= DPSS_FLG_HDR_SL;
+//			pr_csc(32, "SL: vf->dpss_flg DPSS_FLG_HDR_SL\n");
+//			pr_csc(32, "[hdr_dpss] HDRTYPE_SL 0x%x, vf/disp/frm_idx=%d/%d/%d\n",
+//				vf->dpss_flg, vf->index, vf->index_disp, vf->frame_index);
 		} else {
-			cur_primesl_type[vd_path] = 0;
+//			cur_primesl_type[vd_path] = 0;
+			vf->dpss_flg &= ~DPSS_FLG_HDR_SL;
+//			pr_csc(32, "[hdr_dpss] %d, vf/disp/frm_idx=%d/%d/%d, sei_mc:0x%x\n",
+//				get_vframe_src_fmt(vf), vf->index, vf->index_disp, vf->frame_index,
+//				vf->src_fmt.sei_magic_code);
 		}
 	}
 
-#ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT_PRIME_SL
-	prime_sl_process_for_dpss(vf);
-#endif
+	cur_dpss_src_format = source_format;
 
 	/*update dynamic metadata*/
 	if (csc_type == VPP_MATRIX_BT2020YUV_BT2020RGB_DYNAMIC ||
 		csc_type == VPP_MATRIX_BT2020YUV_BT2020RGB_CUVA)
 		parser_dynamic_metadata(vf);
-
-	if (cur_primesl_type[vd_path] == 1)
-		source_format = HDRTYPE_PRIMESL;
-	else
-		source_format = get_source_type_for_dpss(cur_signal_type_dpss);
-	cur_dpss_src_format = source_format;
 
 	if (force_source_format &&
 		force_source_format != source_format) {
@@ -11228,8 +11364,8 @@ void hdr_process_for_dpss(struct vframe_s *vf)
 	signal_change_flag |=
 		hdr_policy_for_dpss(source_format, vf);
 
-	pr_csc(256, "%s: signal_change_flag/source_format = 0x%x/0x%x\n",
-		__func__, signal_change_flag, source_format);
+	pr_csc(256, "[hdr_dpss] signal_change_flag/source_format = 0x%x/0x%x\n",
+		signal_change_flag, source_format);
 
 	if (cur_csc_type_dpss != csc_type ||
 		(signal_change_flag &
@@ -11510,23 +11646,22 @@ int get_vf_src_fmt(struct vframe_s *vf)
 }
 
 void video_post_process_for_dpss(struct vframe_s *vf,
-				enum vd_path_e vd_path, enum vpp_index_e vpp_index)
+	enum vd_path_e vd_path, enum vpp_index_e vpp_index)
 {
 	enum hdr_type_e gamut_src_format;
 	enum mtx_csc_e matrix_csc = MATRIX_NULL;
 	int bypass_gamut_wrapper = 0;
-	struct vinfo_s *vinfo = get_current_vinfo();
+	struct vinfo_s *vinfo;
 	int fmt;
 	int full_range = 0;
 	int minus_black_en = 0;
+	enum hdr_type_e src_format;
 
-	if (dpss_mode && vd_path == VD1_PATH &&
-		vf && vf->dpss_flg & DPSS_FLG_HDR_CHG) {
-		if (cur_dpss_src_format != HDRTYPE_SDR && !vpp_color_pri_sel)
-			bypass_gamut_wrapper = 1;
+	vinfo = get_current_vinfo();
 
-		if (cur_csc_type_dpss == VPP_MATRIX_YUV709F_RGB  ||
-			cur_csc_type_dpss == VPP_MATRIX_YUV601F_RGB) {
+	if (dpss_mode && vd_path == VD1_PATH && vf) {
+		full_range = (vf->signal_type >> 25) & 0x1;
+		if (full_range) {
 			matrix_csc = MATRIX_YUV709F_RGB;
 			minus_black_en = 0;
 		} else {
@@ -11534,49 +11669,18 @@ void video_post_process_for_dpss(struct vframe_s *vf,
 			minus_black_en = 1;
 		}
 
-		if (vpp_color_pri_sel)
-			gamut_src_format = HDRTYPE_HDR10;
-		else
-			gamut_src_format = HDRTYPE_SDR;
-		cal_gamut_mapping_wrapper_matrix(gamut_src_format, vinfo,
-				bypass_gamut_wrapper, matrix_csc, vpp_index);
+		if (vf->dpss_flg & DPSS_FLG_HDR_CHG) {
+			src_format = get_input_hdr_type(vd_path, vf, vpp_index);
+			if (src_format != HDRTYPE_SDR && !vpp_color_pri_sel)
+				bypass_gamut_wrapper = 1;
 
-		VSYNC_WRITE_VPP_REG_BITS_VPP_SEL(VPP_VADJ1_MISC,
-			minus_black_en, 1, 1, vpp_index);
-		VSYNC_WRITE_VPP_REG_BITS_VPP_SEL(VPP_VADJ2_MISC,
-			minus_black_en, 1, 1, vpp_index);
+			if (vpp_color_pri_sel)
+				gamut_src_format = HDRTYPE_HDR10;
+			else
+				gamut_src_format = HDRTYPE_SDR;
 
-		if (!watermark_support) {
-			mtx_setting(POST2_MTX,
-				matrix_csc, MTX_ON);
-		} else {
-			if (!gamut_mapping0_param.gmt0_position)
-				mtx_setting(POST2_MTX,
-					matrix_csc, MTX_OFF);
-			mtx_setting(POST_MTX,
-				matrix_csc, MTX_ON);
-		}
-
-		/*set OSD hdr settings*/
-		hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
-		//hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
-		//hdr_proc(vf, OSD3_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
-
-		pr_csc(128, "gamut_src_format = %d, bypass_gamut_wrapper = %d, matrix_csc =0x%x\n",
-			gamut_src_format, bypass_gamut_wrapper, matrix_csc);
-	} else if (dpss_mode && vd_path == VD1_PATH &&
-		vf && vf->dpss_flg & DPSS_FLG_OUT_DONE &&
-		vf->dpss_flg & DPSS_FLG_FORCE_DPSS_DONE) {
-		fmt = get_vf_src_fmt(vf);
-		if (fmt == VFRAME_SIGNAL_FMT_SDR) {
-			full_range = (vf->signal_type >> 25) & 0x1;
-			if (full_range) {
-				matrix_csc = MATRIX_YUV709F_RGB;
-				minus_black_en = 0;
-			} else {
-				matrix_csc = MATRIX_YUV709_RGB;
-				minus_black_en = 1;
-			}
+			cal_gamut_mapping_wrapper_matrix(gamut_src_format, vinfo,
+					bypass_gamut_wrapper, matrix_csc, vpp_index);
 
 			VSYNC_WRITE_VPP_REG_BITS_VPP_SEL(VPP_VADJ1_MISC,
 				minus_black_en, 1, 1, vpp_index);
@@ -11593,17 +11697,45 @@ void video_post_process_for_dpss(struct vframe_s *vf,
 				mtx_setting(POST_MTX,
 					matrix_csc, MTX_ON);
 			}
+
+			vf->dpss_flg &= ~DPSS_FLG_HDR_CHG;
+			pr_csc(128, "gamut_src_fmt/bypass/matrix_csc = 0x%x/%x/%x\n",
+				gamut_src_format, bypass_gamut_wrapper, matrix_csc);
+
+			/*set OSD hdr settings*/
+			hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+			//hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+			//hdr_proc(vf, OSD3_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+		} else if (vf->dpss_flg & DPSS_FLG_OUT_DONE &&
+			vf->dpss_flg & DPSS_FLG_FORCE_DPSS_DONE) {
+			fmt = get_vf_src_fmt(vf);
+			if (fmt == VFRAME_SIGNAL_FMT_SDR) {
+				VSYNC_WRITE_VPP_REG_BITS_VPP_SEL(VPP_VADJ1_MISC,
+					minus_black_en, 1, 1, vpp_index);
+				VSYNC_WRITE_VPP_REG_BITS_VPP_SEL(VPP_VADJ2_MISC,
+					minus_black_en, 1, 1, vpp_index);
+
+				if (!watermark_support) {
+					mtx_setting(POST2_MTX,
+						matrix_csc, MTX_ON);
+				} else {
+					if (!gamut_mapping0_param.gmt0_position)
+						mtx_setting(POST2_MTX,
+							matrix_csc, MTX_OFF);
+					mtx_setting(POST_MTX,
+						matrix_csc, MTX_ON);
+				}
+			}
+
+			vf->dpss_flg &= ~DPSS_FLG_FORCE_DPSS_DONE;
+			pr_csc(128, "fmt = %d, full_range = %d, matrix_csc =0x%x\n",
+				fmt, full_range, matrix_csc);
+
+			/*set OSD hdr settings*/
+			hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+			//hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+			//hdr_proc(vf, OSD3_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
 		}
-
-		vf->dpss_flg &= ~DPSS_FLG_FORCE_DPSS_DONE;
-
-		/*set OSD hdr settings*/
-		hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
-		//hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
-		//hdr_proc(vf, OSD3_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
-
-		pr_csc(128, "fmt = %d, full_range = %d, matrix_csc =0x%x\n",
-			fmt, full_range, matrix_csc);
 	}
 }
 

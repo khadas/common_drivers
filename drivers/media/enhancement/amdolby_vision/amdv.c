@@ -6062,10 +6062,10 @@ int is_amdv_frame(struct vframe_s *vf)
 	    (is_aml_tvmode() ||
 	    ((is_aml_tm2_stbmode() || is_aml_t7_stbmode()) &&
 	    hdmi_to_stb_policy))) {
-		if (vf->src_fmt.sei_magic_code != HDMI_SEI_MAGIC_CODE) {
-			vf_notify_provider_by_name("dv_vdin",
+	    vf_notify_provider_by_name("dv_vdin",
 							VFRAME_EVENT_RECEIVER_GET_AUX_DATA,
 							(void *)&req);
+		if (vf->src_fmt.sei_magic_code != HDMI_SEI_MAGIC_CODE) {
 			if (debug_dolby & 2)
 				pr_dv_dbg("is_dovi:vf %px(index %d),emp.size %d,aux %px,%d,LL %d,unique_drm %d\n",
 						vf, vf->frame_index,

@@ -488,7 +488,11 @@ void frc_power_domain_ctrl(struct frc_dev_s *devp, u32 onoff)
 				frc_buf_alloc(devp);
 			}
 			frc_init_config(devp);
-			frc_buf_config(devp);
+			if (frc_buf_config(devp) != 0) {
+				PR_ERR("frc_buf_config fail, power off\n");
+				frc_power_domain_ctrl(devp, 0);
+				return;
+			}
 			frc_internal_initial(devp);
 			frc_hw_initial(devp);
 			if (pfw_data->frc_fw_reinit)
@@ -518,7 +522,11 @@ void frc_power_domain_ctrl(struct frc_dev_s *devp, u32 onoff)
 			if (!devp->buf.cma_mem_alloced)
 				frc_buf_alloc(devp);
 			frc_init_config(devp);
-			frc_buf_config(devp);
+			if (frc_buf_config(devp) != 0) {
+				PR_ERR("frc_buf_config fail, power off\n");
+				frc_power_domain_ctrl(devp, 0);
+				return;
+			}
 			frc_internal_initial(devp);
 			frc_hw_initial(devp);
 			if (pfw_data->frc_fw_reinit)
@@ -553,7 +561,11 @@ void frc_power_domain_ctrl(struct frc_dev_s *devp, u32 onoff)
 				frc_rdma_init();
 			set_frc_clk_disable(devp, 0);
 			frc_init_config(devp);
-			frc_buf_config(devp);
+			if (frc_buf_config(devp) != 0) {
+				PR_ERR("frc_buf_config fail, power off\n");
+				frc_power_domain_ctrl(devp, 0);
+				return;
+			}
 			frc_internal_initial(devp);
 			frc_hw_initial(devp);
 			if (pfw_data->frc_fw_reinit)
@@ -1524,8 +1536,10 @@ static int frc_resume(struct platform_device *pdev)
 		return -1;
 	PR_FRC("%s ...\n", __func__);
 	frc_power_domain_ctrl(devp, 1);
-	if (!devp->power_on_flag)
-		devp->power_on_flag = true;
+	if (!devp->power_on_flag) {
+		PR_ERR("frc resume power_on_flag is false\n");
+		return 0;
+	}
 
 	return 0;
 }
@@ -1554,8 +1568,10 @@ static int frc_pm_resume(struct device *dev)
 		return -1;
 	PR_FRC("call %s ...\n", __func__);
 	frc_power_domain_ctrl(devp, 1);
-	if (!devp->power_on_flag)
-		devp->power_on_flag = true;
+	if (!devp->power_on_flag) {
+		PR_ERR("pm resume power_on_flag is false\n");
+		return 0;
+	}
 	set_frc_bypass(ON);
 	devp->frc_sts.auto_ctrl = true;
 	devp->frc_sts.re_config = true;
@@ -1588,8 +1604,11 @@ static int frc_runtime_resume(struct device *dev)
 		return -1;
 	// PR_FRC("call %s\n", __func__);
 	frc_power_domain_ctrl(devp, 1);
-	if (!devp->power_on_flag)
-		devp->power_on_flag = true;
+	if (!devp->power_on_flag) {
+		PR_ERR("runtime resume power_on_flag is false\n");
+		return 0;
+	}
+
 	set_frc_bypass(ON);
 	devp->frc_sts.auto_ctrl = true;
 	devp->frc_sts.re_config = true;
@@ -1634,8 +1653,10 @@ static int frc_restore(struct device *dev)
 		return -1;
 	PR_FRC("call %s ...\n", __func__);
 	frc_power_domain_ctrl(devp, 1);
-	if (!devp->power_on_flag)
-		devp->power_on_flag = true;
+	if (!devp->power_on_flag) {
+		PR_ERR("restore power_on_flag is false\n");
+		return 0;
+	}
 	set_frc_bypass(ON);
 	devp->frc_sts.auto_ctrl = true;
 	devp->frc_sts.re_config = true;

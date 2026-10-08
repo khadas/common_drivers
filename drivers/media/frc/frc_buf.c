@@ -76,7 +76,7 @@ u8 *frc_buf_vmap(ulong addr, u32 size)
 	page_start = addr - offset;
 	npages = DIV_ROUND_UP(size + offset, PAGE_SIZE);
 
-	pages = kmalloc_array(npages, sizeof(struct page *), GFP_KERNEL);
+	pages = kvmalloc_array(npages, sizeof(struct page *), GFP_KERNEL);
 	if (!pages)
 		return NULL;
 
@@ -89,11 +89,11 @@ u8 *frc_buf_vmap(ulong addr, u32 size)
 	if (!vaddr) {
 		pr_frc(0, "the phy(%lx) vmaped fail, size: %d\n",
 		       (ulong)page_start, npages << PAGE_SHIFT);
-		kfree(pages);
+		kvfree(pages);
 		return NULL;
 	}
 
-	kfree(pages);
+	kvfree(pages);
 
 	pr_frc(1, "[MEM-MAP] %s, pa(%lx) to va(%lx), size: %d\n",
 	       __func__, (ulong)page_start, (ulong)vaddr, npages << PAGE_SHIFT);
@@ -1863,7 +1863,10 @@ int frc_buf_config(struct frc_dev_s *devp)
 		(base + devp->buf.norm_melogo_buf_paddr[i - FRC_REG_ME_LOGO_ADDRX_0]) >> shft_bits);
 	//for (i = FRC_REG_ME_LOGO_ADDRX_0 + logo_buf_num; i <= FRC_REG_ME_LOGO_ADDRX_15; i++)
 	//	WRITE_FRC_REG_BY_CPU(i, 0);
-	frc_buf_mapping_tab_init(devp);
+	if (frc_buf_mapping_tab_init(devp) != 0) {
+		pr_frc(0, "fail<frc_buf_mapping_tab_init fail>\n");
+		return -1;
+	}
 
 	//pr_frc(0, "%s success!\n", __func__);
 	return 0;

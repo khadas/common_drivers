@@ -264,6 +264,7 @@ static struct meson_tx_uevent tx_events[] = {
 	{
 		.type = TX_HDCPPWR_EVENT,
 		.env = "tx_hdcppwr=",
+		.state = -1,
 	},
 	{
 		.type = TX_HDR_EVENT,

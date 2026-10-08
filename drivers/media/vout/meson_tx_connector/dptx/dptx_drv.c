@@ -20,6 +20,7 @@
 #include <drm/amlogic/meson_drm_bind.h>
 
 #include "meson_tx_internal.h"
+#include "meson_tx_event_mgr.h"
 #include "dptx_log.h"
 #include "dptx_internal.h"
 #include "dptx_hw_opcode.h"
@@ -68,6 +69,8 @@ int dptx_early_suspend(void *h)
 	if (tx_comm->hdcptx_comm.hdcptx_api && tx_comm->hdcptx_comm.hdcptx_api->hdcptx_disable)
 		tx_comm->hdcptx_comm.hdcptx_api->hdcptx_disable(tx_comm->hdcptx_priv);
 	tx_comm->base.ready = false;
+	meson_tx_event_mgr_send_uevent(tx_comm->base.event_mgr,
+		TX_HDCPPWR_EVENT, MESON_TX_SUSPEND, false);
 	return 0;
 }
 
@@ -80,6 +83,9 @@ int dptx_late_resume(void *h)
 		DPTX_ERROR("late resume tx_comm is NULL\n");
 		return -EINVAL;
 	}
+
+	meson_tx_event_mgr_send_uevent(tx_comm->base.event_mgr,
+		TX_HDCPPWR_EVENT, MESON_TX_WAKEUP, false);
 
 	DPTX_DEBUG("late resume %s\n",
 		tx_comm && tx_comm->base.dev ? dev_name(tx_comm->base.dev) : "");

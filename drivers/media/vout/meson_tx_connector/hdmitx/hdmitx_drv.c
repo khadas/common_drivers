@@ -658,7 +658,7 @@ int hdmitx_early_suspend(void *h)
 
 	hdmitx_hw_cntl(tx_comm->tx_hw, HDCP_PARAM_RESET, NULL, NULL);
 	/* step3: SW: post uevent to system */
-	hdmitx_set_uevent(tx_comm, TX_HDCPPWR_EVENT, HDMI_SUSPEND);
+	hdmitx_set_uevent(tx_comm, TX_HDCPPWR_EVENT, MESON_TX_SUSPEND);
 	hdmitx_set_uevent(tx_comm, TX_AUDIO_EVENT, 0);
 
 	if (need_rst_ratio) {
@@ -883,8 +883,6 @@ static int amhdmitx_probe(struct platform_device *pdev)
 	hw_comm->chip_data->hdmitx_ops->init_hw(hw_comm);
 	/* bind drm before hdmi event */
 	hdmitx_bind_meson_drm(device);
-	/* init power_uevent state */
-	hdmitx_set_uevent(tx_comm, TX_HDCPPWR_EVENT, HDMI_WAKEUP);
 	/* reset EDID/vinfo */
 	if (!tx_comm->base.forced_edid) {
 		meson_tx_edid_buffer_clear(tx_dev->edid_buf, sizeof(tx_dev->edid_buf));

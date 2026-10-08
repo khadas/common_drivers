@@ -3480,7 +3480,7 @@ int rx_set_port_hpd(u8 port_id, bool val)
 			else
 				continue;
 			if (val) {
-				rx[port_id].var.hpd_prev_state = 0;
+				rx[i].var.hpd_prev_state = 0;
 				rx_i2c_edid_cfg_with_port(i, true);
 				hdmirx_wr_bits_top_common(TOP_HPD_PWR5V, _BIT(i), 1);
 				if (rx_earc_hdmirx_hpdst && i == rx_info.arc_port)
@@ -3549,7 +3549,7 @@ void rx_force_hpd_cfg(u8 hpd_level)
 
 	if (hpd_level) {
 		hpd_value = 0xF & (~rx_info.disable_port_num);
-		rx_set_cur_hpd(hpd_value, "force hpd", ALL_PORTS);
+		rx_set_cur_hpd(!!hpd_value, "force hpd", ALL_PORTS);
 	} else {
 		rx_set_cur_hpd(0, "force hpd", ALL_PORTS);
 	}

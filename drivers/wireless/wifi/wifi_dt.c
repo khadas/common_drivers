@@ -130,10 +130,12 @@ struct wifi_power_platform_data *pdata;
 static dev_t wifi_mac_devno;
 static struct cdev *wifi_mac_cdev;
 static struct device *wifi_mac_devp;
+#ifdef CONFIG_AMLOGIC_PWM_32K
 static struct pwm_state pwm_channel0_state;
 static struct pwm_state pwm_channel1_state;
 static struct pwm_device *gpwm0;
 static struct pwm_device *gpwm1;
+#endif
 
 static int usb_power;
 #define BT_BIT	0
@@ -1332,6 +1334,7 @@ EXPORT_SYMBOL(wifi_irq_trigger_level);
 
 void extern_wifi_32k_set_enable(int is_on)
 {
+#ifdef CONFIG_AMLOGIC_PWM_32K
 	if (!gpwm0)
 		return;
 
@@ -1344,5 +1347,6 @@ void extern_wifi_32k_set_enable(int is_on)
 	}
 	pwm_apply_might_sleep(gpwm0, &pwm_channel0_state);
 	pwm_apply_might_sleep(gpwm1, &pwm_channel1_state);
+#endif
 }
 EXPORT_SYMBOL(extern_wifi_32k_set_enable);

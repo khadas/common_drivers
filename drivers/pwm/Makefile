@@ -9,5 +9,5 @@ ccflags-y += $(PR_FMT_DEFINE)
 obj-$(CONFIG_AMLOGIC_PWM) = $(MODULE_NAME).o
 $(MODULE_NAME)-y += main.o
 $(MODULE_NAME)-$(CONFIG_AMLOGIC_PWM_MESON) += pwm-meson.o
-$(MODULE_NAME)-$(CONFIG_AMLOGIC_PWM_MESON) += pwm-meson-sysfs.o
+$(MODULE_NAME)-$(or $(CONFIG_AMLOGIC_PWM_MESON),$(CONFIG_AMLOGIC_PWM_MESON_TEE)) += pwm-meson-sysfs.o
 $(MODULE_NAME)-$(CONFIG_AMLOGIC_PWM_MESON_TEE) += pwm-meson-tee.o

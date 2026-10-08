@@ -622,6 +622,12 @@ static int bt_probe(struct platform_device *pdev)
 #else
 	pdata = (struct bt_dev_data *)(pdev->dev.platform_data);
 #endif
+	if (!pdata) {
+		ret = -ENOMEM;
+		pr_debug("pdata is NULL\n");
+		goto err_res;
+	}
+
 	bt_addr_class = class_create("bt_addr");
 	ret = class_create_file(bt_addr_class, &class_attr_value);
 

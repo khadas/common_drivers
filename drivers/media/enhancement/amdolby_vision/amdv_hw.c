@@ -261,11 +261,17 @@ void adjust_vpotch(u32 graphics_w, u32 graphics_h, u32 h_size, u32 v_size)
 	} else if (is_aml_s7d() || is_aml_s6() ||
 		is_aml_a9()) {
 		if (vinfo) {
+			if (vinfo->sync_duration_den)
+				sync_duration_num = vinfo->sync_duration_num /
+					vinfo->sync_duration_den;
 			if (debug_dolby & 2)
-				pr_dv_dbg("vinfo %d %d %d, graphics_h %d\n",
+				pr_dv_dbg("vinfo %d %d %d %d %d %d, graphics_h %d\n",
 					vinfo->width,
 					vinfo->height,
 					vinfo->field_height,
+					vinfo->sync_duration_num,
+					vinfo->sync_duration_den,
+					sync_duration_num,
 					graphics_h);
 			if (vinfo->width < 1280 &&
 				vinfo->height < 720 &&
@@ -274,7 +280,7 @@ void adjust_vpotch(u32 graphics_w, u32 graphics_h, u32 h_size, u32 v_size)
 			else if (vinfo->width == 1280 &&
 				vinfo->height == 720 &&
 				vinfo->field_height == 720)
-				g_vpotch = 0x70;
+				g_vpotch = sync_duration_num > 60 ? 0x40 : 0x70;
 			else if (vinfo->width <= 1920 &&
 				vinfo->height <= 1080 &&
 				vinfo->field_height <= 1080)

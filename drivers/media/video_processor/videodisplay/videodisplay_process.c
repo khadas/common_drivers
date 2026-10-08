@@ -56,6 +56,7 @@
 #define WAIT_THREAD_STOPPED_TIMEOUT 20
 #define WAIT_READY_Q_TIMEOUT 100
 #define ADDR_VALUE_8G    0x200000000
+#define MAX_NORMAL_VSYNC_INTERVAL 15
 
 static unsigned int force_composer;
 static unsigned int force_composer_pip;
@@ -2777,6 +2778,23 @@ static void vsync_video_pattern(struct videodisplay_dev *dev, struct vframe_s *v
 	/*vd_vsync_video_pattern(dev, PTS_41_PATTERN);*/
 }
 
+static void vd_reset_pulldown_pattern(struct videodisplay_dev *dev)
+{
+	dev->pattern_detected = PATTERN_UNDETECTED;
+	dev->is_pattern_locked = false;
+	memset(dev->pattern, 0, sizeof(dev->pattern));
+	memset(dev->patten_factor, 0, sizeof(dev->patten_factor));
+	dev->patten_factor_index = 0;
+	dev->pre_pat_trace = 0;
+	dev->next_factor = 0;
+	dev->fget_count = 0;
+	dev->cur_hold_count = 0;
+	dev->continue_hold_count = 0;
+	dev->last_hold_index = 0;
+	dev->hold_start_vsync = vsync_count[dev->index];
+	patten_trace[dev->index] = 0;
+}
+
 static inline int vd_perform_pulldown(struct videodisplay_dev *dev, struct vframe_s *vf,
 					 bool *expired, int current_delay_count)
 {
@@ -2920,8 +2938,8 @@ static inline int vd_perform_pulldown(struct videodisplay_dev *dev, struct vfram
 	if (dev->pattern[dev->pattern_detected] != pattern_range)
 		return -1;
 
+	expected_disp_vsync = vf->vc_private->vsync_index - dev->last_vsync_index;
 	if (dev->is_tunnel_mode) {
-		expected_disp_vsync = vf->vc_private->vsync_index - dev->last_vsync_index;
 		vd_print(dev->index, PRINT_PATTERN,
 			"tunnel mode patten:%d: expected_disp_vsync:%d, patten_trace:%d\n",
 			dev->pattern_detected, expected_disp_vsync, patten_trace[dev->index]);
@@ -2929,6 +2947,14 @@ static inline int vd_perform_pulldown(struct videodisplay_dev *dev, struct vfram
 			*expired = false;
 		else
 			*expired = true;
+		return 0;
+	}
+
+	if (expected_disp_vsync > MAX_NORMAL_VSYNC_INTERVAL) {
+		*expired = patten_trace[dev->index] >= expected_disp_vsync;
+		vd_print(dev->index, PRINT_PATTERN,
+			"patten: large input gap, expected=%d, trace=%d, expired=%d\n",
+			expected_disp_vsync, patten_trace[dev->index], *expired);
 		return 0;
 	}
 
@@ -4494,6 +4520,7 @@ static struct vframe_s *vd_vf_peek(void *op_arg)
 	int total_delay_vsync;
 	struct timespec64 cur_spec_time;
 	u32 hold_vsync_count = 0, cur_hold_count = 0;
+	u32 src_w, src_h;
 
 	time1 = dev->start_time;
 	time2 = vsync_time[dev->index];
@@ -4561,6 +4588,9 @@ static struct vframe_s *vd_vf_peek(void *op_arg)
 
 		if (vf->flag & VFRAME_FLAG_GAME_MODE)
 			return vf;
+
+		src_w = (vf->type & VIDTYPE_COMPRESS) ? vf->compWidth : vf->width;
+		src_h = (vf->type & VIDTYPE_COMPRESS) ? vf->compHeight : vf->height;
 
 		input_fps = vf->duration * 15;
 		get_output_pcrscr_info(&output_pts_inc_scale, &output_pts_inc_scale_base);
@@ -4645,10 +4675,16 @@ static struct vframe_s *vd_vf_peek(void *op_arg)
 			if (!expired) {
 				if (vd_pulldown_level > 1)
 					max_delay_count += vd_pulldown_level - 1;
+				if (is_meson_t6w_cpu() && (dev->pattern_detected == PATTERN_22 ||
+					dev->pattern_detected == PATTERN_32) &&
+					src_w <= 1920 && src_h <= 1088)
+					max_delay_count -= 1;
+
 				if (dev->pattern_detected == PATTERN_44)
 					max_delay_count += 1;
 				if (dev->pattern_detected == PATTERN_55)
 					max_delay_count += 1;
+
 				if (vsync_index + max_delay_count < vsync_count[dev->index]) {
 					vd_print(dev->index, PRINT_PATTERN,
 						"need disp, vsync_index =%d, vsync_count=%d\n",
@@ -4910,6 +4946,7 @@ static struct vframe_s *vd_vf_get(void *op_arg)
 	bool enable_prelink = false;
 	bool is_di_postlink = false;
 	bool need_mute_video = false;
+	bool source_changed = false;
 #ifdef CONFIG_AMLOGIC_MEDIA_PROXY
 	struct timespec64 ts;
 #endif
@@ -4965,8 +5002,15 @@ static struct vframe_s *vd_vf_get(void *op_arg)
 			vsync_index_diff = vf->vc_private->vsync_index - dev->last_vsync_index;
 			dev->last_vsync_index = vf->vc_private->vsync_index;
 
-			if (vf->vc_private->force_expire_first_frame)
+			if (vf->vc_private->force_expire_first_frame) {
+				source_changed = true;
+				vd_print(dev->index, PRINT_PATTERN,
+					"source changed: reset pattern=%d, frame_index=%d, delay=%d\n",
+					dev->pattern_detected, vf->frame_index,
+					vsync_count[dev->index] - vf->vc_private->vsync_index);
+				vd_reset_pulldown_pattern(dev);
 				vf->vc_private->force_expire_first_frame = false;
+			}
 
 			if (vf->frame_index < dev->last_vf_index) {
 				vd_print(dev->index, PRINT_PATTERN,
@@ -5031,7 +5075,7 @@ static struct vframe_s *vd_vf_get(void *op_arg)
 				- vf->vc_private->vsync_index + 1;
 		}
 
-		if (dev->enable_pulldown || enable_new_afr_pattern) {
+		if ((dev->enable_pulldown || enable_new_afr_pattern) && !source_changed) {
 			dev->patten_factor_index++;
 			if (dev->patten_factor_index == PATTEN_FACTOR_MAX)
 				dev->patten_factor_index = 0;

@@ -382,7 +382,7 @@ void hdmitx_common_late_resume(struct hdmitx_common *tx_comm)
 	/* step3: SW: post uevent to system */
 	meson_tx_notify_hpd_status(&tx_comm->base, true);
 	meson_tx_event_mgr_send_uevent(tx_comm->base.event_mgr,
-		TX_HDCPPWR_EVENT, HDMI_WAKEUP, false);
+		TX_HDCPPWR_EVENT, MESON_TX_WAKEUP, false);
 }
 
 /* plugin process: action should be done in lock.

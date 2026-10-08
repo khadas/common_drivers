@@ -86,6 +86,11 @@ enum meson_tx_event {
 	TX_INCOMPATIBLE_CABLE,
 };
 
+enum meson_tx_power_state {
+	MESON_TX_SUSPEND = 0,
+	MESON_TX_WAKEUP,
+};
+
 struct meson_tx_event_mgr {
 	/*for uevent*/
 	struct kobject *kobj;

@@ -68,8 +68,10 @@ struct aml_mbox_data {
  * struct aml_mbox_chan - mbox physical channel info
  * @mboxid:               Mbox physical channel id
  * @irq_nums:             The total mbox irq nums
+ * @mbox_irq_latch_mask:  Mbox irq latch bit mask
  * @mbox_irqctlr_addr:    Mbox irq controller address
  * @mbox_irqclr_addr:     Mbox irq clear address
+ * @mbox_irq_latch_clr_addr: Mbox irq latch clear address
  * @mbox_irq:             Mbox channel irq number
  * @tx_chan:              If transfer channel
  * @data:                 For payload mbox driver oldest version
@@ -90,9 +92,11 @@ struct aml_mbox_chan {
 	/* mbox fifo */
 	u32 mboxid;
 	u32 irq_nums;
+	u32 mbox_irq_latch_mask;
 	void __iomem *mbox_irqctlr_addr;
 	void __iomem *mbox_irqclr_addr;
 	void __iomem *mbox_irqsts_addr;
+	void __iomem *mbox_irq_latch_clr_addr;
 	bool aocpu_hang_detect;
 
 	/* mbox payload */

@@ -610,6 +610,9 @@ static irqreturn_t mbox_handler(int irq, void *p)
 		return IRQ_NONE;
 	}
 
+	if (aml_chan->mbox_irq_latch_clr_addr)
+		writel(aml_chan->mbox_irq_latch_mask, aml_chan->mbox_irq_latch_clr_addr);
+
 	irq_sts = mbox_irqstatus(aml_chan);
 	out_cnt = mbox_cons->num_chans;
 
@@ -735,6 +738,7 @@ static int mbox_fifo_parse_dt(struct platform_device *pdev, struct aml_chan_priv
 	void __iomem *mbox_fsts_base;
 	void __iomem *mbox_irq_base;
 	void __iomem *aocpu_sts_reg;
+	void __iomem *mbox_irq_latch_clr_reg = NULL;
 	struct aml_mbox_chan *aml_chan;
 	struct device *dev = &pdev->dev;
 	unsigned int memidx = 0;
@@ -746,6 +750,7 @@ static int mbox_fifo_parse_dt(struct platform_device *pdev, struct aml_chan_priv
 	u32 aocpu_sts_mboxid = 0;
 	u32 health_polling_ms = 0;
 	u32 rx_queue_len = 0;
+	u32 mbox_irq_latch_mask = 0;
 	int idx = 0;
 	int err = 0;
 
@@ -845,6 +850,19 @@ static int mbox_fifo_parse_dt(struct platform_device *pdev, struct aml_chan_priv
 	else
 		priv->dspb_hang_detect = false;
 
+	if (of_property_read_bool(dev->of_node, "mbox-irq-level")) {
+		mbox_irq_latch_clr_reg = devm_platform_ioremap_resource(pdev, memidx++);
+		if (IS_ERR(mbox_irq_latch_clr_reg))
+			return PTR_ERR(mbox_irq_latch_clr_reg);
+
+		err = of_property_read_u32(dev->of_node,
+					   "mbox-irq-latch-mask", &mbox_irq_latch_mask);
+		if (err) {
+			dev_err(dev, "failed to get mbox irq latch mask %d\n", err);
+			return err;
+		}
+	}
+
 	for (idx = 0; idx < mbox_nums; idx++) {
 		err = of_property_read_u32_index(dev->of_node, "mboxids",
 						 idx, &mboxid);
@@ -859,6 +877,10 @@ static int mbox_fifo_parse_dt(struct platform_device *pdev, struct aml_chan_priv
 		aml_chan[idx].mbox_fsts_addr = mbox_fsts_base + CTL_OFFSET(mboxid);
 		aml_chan[idx].mbox_irqsts_addr = mbox_irq_base + IRQ_STS_OFFSET(irqctlr);
 		aml_chan[idx].mbox_irqclr_addr = mbox_irq_base + IRQ_CLR_OFFSET(irqclr);
+		if (mbox_irq_latch_clr_reg) {
+			aml_chan[idx].mbox_irq_latch_clr_addr = mbox_irq_latch_clr_reg;
+			aml_chan[idx].mbox_irq_latch_mask = mbox_irq_latch_mask;
+		}
 
 		err = of_property_read_u32_index(dev->of_node, "mbox-dests",
 				idx, &aml_chan[idx].dest);

@@ -296,8 +296,9 @@
 		      <0x0 0xfe0070c0 0x0 0x40>,   /* mbox set reg */
 		      <0x0 0xfe007100 0x0 0x40>,   /* mbox clr reg */
 		      <0x0 0xfe007140 0x0 0x40>,   /* mbox sts reg */
-		      <0x0 0xfe007020 0x0 0x40>;   /* mbox irqctrl reg */
-		interrupts = <GIC_SPI 248 IRQ_TYPE_EDGE_RISING>;   /* mbox top irq */
+		      <0x0 0xfe007020 0x0 0x40>,   /* mbox irqctrl reg */
+		      <0x0 0xfe00a1dc 0x0 0x4>;    /* mbox irq latch clr */
+		interrupts = <GIC_SPI 248 IRQ_TYPE_LEVEL_HIGH>;   /* mbox top irq */
 		mbox-irqctlr = <0>;
 		mbox-nums = <S6_MBOX_NUMS>;
 		mboxids = <S6_MBOX_DSPA2REE>,
@@ -311,6 +312,8 @@
 			     <MAILBOX_AOCPU>;
 		aocpu-hang-detect;
 		aocpu-sts-mboxid = <S6_AOCPU_STS_CHAN>;
+		mbox-irq-latch-mask = <(1 << 24)>;
+		mbox-irq-level;
 	};
 
 	mbox_devfs {

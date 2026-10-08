@@ -11,7 +11,7 @@ static int meson_usb2phy_s7_set_pll(struct amlogic_usb_v2 *mphy)
 #define USBPLL_EN_BIT		11
 #define USB2_MPLL_EN_CTRL_BIT 1
 #define USBPLL_RST_BIT		0
-	u32 retry = 5;
+	u32 retry = 50;
 	u32 pll_val0 = mphy->pll_setting[0],
 		pll_val1 = mphy->pll_setting[1];
 	void __iomem *reg = mphy->phy_cfg[0];

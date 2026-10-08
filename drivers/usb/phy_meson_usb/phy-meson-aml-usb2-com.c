@@ -917,7 +917,7 @@ int meson_u2phy_aml_init(struct amlogic_usb_v2 *phy)
 
 	phy->priv->cali(phy);
 
-	ret = meson_usb2phy_wait_ready(phy, 500);
+	ret = meson_usb2phy_wait_ready(phy, 1000);
 	if (ret)
 		dev_err(phy->dev, " wait for ready timeout.\n");
 
@@ -988,7 +988,7 @@ int meson_u2phy_aml_2t_init(struct amlogic_usb_v2 *phy)
 	meson_u2phy_hold_reset(phy, true);
 	usleep_range(49, 50);
 
-	ret = meson_usb2phy_wait_ready(phy, 200);
+	ret = meson_usb2phy_wait_ready(phy, 1000);
 	if (ret)
 		dev_err(phy->dev, " wait for ready timeout.\n");
 

@@ -67,7 +67,7 @@ static int meson_u2phy_t6x_set_pll(struct amlogic_usb_v2 *mphy)
 {
 	void __iomem *pll_cfg = mphy->phy_cfg[0] + 0x40;
 	void __iomem *pll_cfg_x = mphy->phy_cfg[0] + 0x5c;
-	u32 retry = 5;
+	u32 retry = 50;
 	int plldone_i;
 	u32 val;
 

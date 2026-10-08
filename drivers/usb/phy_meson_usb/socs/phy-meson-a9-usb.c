@@ -27,7 +27,7 @@ static int meson_u2phy_a9_set_clock_src(struct amlogic_usb_v2 *mphy)
 static int meson_u2phy_a9_set_pll(struct amlogic_usb_v2 *mphy)
 {
 	void __iomem *pll_cfg = mphy->phy_cfg[0] + 0x40;
-	u32 retry = 5;
+	u32 retry = 50;
 	int plldone_i;
 	u32 val;
 

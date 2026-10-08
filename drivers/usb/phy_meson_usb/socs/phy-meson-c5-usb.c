@@ -13,7 +13,7 @@ static int meson_usb2phy_c5_set_pll(struct amlogic_usb_v2 *phy)
 #define USB2_PLL_RSTN_BIT	25
 #define USB2_PLL_LOCK_EN_BIT	24
 #define USB2_PLL_DONE		31
-	u32 retry = 5;
+	u32 retry = 50;
 	int plldone_i;
 	u32 pll_val;
 	/* default value
@@ -115,7 +115,14 @@ static int meson_usb2phy_c5_set_mode
 			(struct amlogic_usb_v2 *mphy, enum meson_uphy_mode mode)
 {
 	u32 val = 0;
-	void __iomem *cfg2_reg = mphy->regs;
+	void __iomem *cfg2_reg;
+
+	if (!mphy)
+		return -1;
+	if (!mphy->regs)
+		return -1;
+
+	cfg2_reg = mphy->regs;
 
 	val = readl(cfg2_reg + 0x88);
 	if (mode == MESON_USB_MODE_HOST) {

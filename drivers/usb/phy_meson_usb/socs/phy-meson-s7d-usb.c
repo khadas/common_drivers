@@ -12,7 +12,7 @@ static int meson_usb2phy_s7d_set_pll(struct amlogic_usb_v2 *mphy)
 #define USB2_PLL_RSTN_BIT	25
 #define USB2_PLL_LOCK_EN_BIT	24
 #define USB2_PLL_DONE		31
-	u32 retry = 5;
+	u32 retry = 50;
 	int plldone_i;
 	u32 pll_val;
 	/* default value

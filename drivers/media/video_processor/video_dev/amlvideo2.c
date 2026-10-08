@@ -6898,37 +6898,28 @@ static int vidioc_streamon(struct file *file, void *priv, enum v4l2_buf_type i)
 			para.quantization_range, para.support_secure);
 	}
 	if (IS_ERR_OR_NULL(vops)) {
-		if (node->r_type == AML_RECEIVER_NONE)
-			amlvideo2_stop_thread(dma_q);
 		pr_info("%s amlvideo2 vdin ops is NULL\n", __func__);
-		return -EBUSY;
+		goto tvin_fail;
 	}
 	if (node->vdin_port_ext < 0) {
 		if (IS_ERR_OR_NULL(vops->start_tvin_service)) {
-			if (node->r_type == AML_RECEIVER_NONE)
-				amlvideo2_stop_thread(dma_q);
 			pr_info("%s amlvideo2 vdin start_tvin_service is NULL\n",
 				__func__);
-			return -EBUSY;
+			goto tvin_fail;
 		}
 		ret = vops->start_tvin_service(node->vdin_device_num, &para);
 	} else {
 		if (IS_ERR_OR_NULL(vops->start_tvin_service_ex)) {
-			if (node->r_type == AML_RECEIVER_NONE)
-				amlvideo2_stop_thread(dma_q);
 			pr_info("%s amlvideo2 vdin start_tvin_service_ex is NULL\n",
 				__func__);
-			return -EBUSY;
+			goto tvin_fail;
 		}
 		ret = vops->start_tvin_service_ex(node->vdin_device_num,
 						  node->vdin_port_ext, &para);
 	}
 	if (ret < 0) {
-		if (node->r_type == AML_RECEIVER_NONE)
-			amlvideo2_stop_thread(dma_q);
-		pr_info("%s amlvideo2 start vdin fail\n",
-			__func__);
-		return -EBUSY;
+		pr_info("%s amlvideo2 start vdin fail\n", __func__);
+		goto tvin_fail;
 	}
 	node->vdin1_is_start = true;
 #endif
@@ -6945,6 +6936,17 @@ start: node->frame_inittime = 1;
 	node->latency_info.total_latency_out = 0;
 #endif
 	return 0;
+
+tvin_fail:
+	if (node->r_type == AML_RECEIVER_NONE)
+		amlvideo2_stop_thread(dma_q);
+	ret = vb2_ioctl_streamoff(file, priv, i);
+	if (ret < 0) {
+		pr_err("videobuf2 stream off failed\n");
+		return 0;
+	}
+
+	return -EBUSY;
 }
 
 static int start_send_normal_frame(struct amlvideo2_fh *fh)

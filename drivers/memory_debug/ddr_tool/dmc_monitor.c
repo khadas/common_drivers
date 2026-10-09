@@ -203,11 +203,12 @@ static int set_dmc_filter(unsigned char *buf, unsigned char is_defalut)
 {
 	int i = 0, del_num, exit;
 	static const char c[] = ",";
-	char *buffer, *p;
+	char *buffer, *p, *orig;
 
 	buffer = kstrdup(buf, GFP_KERNEL);
 	if (!buffer)
 		return -ENOMEM;
+	orig = buffer;
 
 	do {
 		p = strsep(&buffer, c);
@@ -241,7 +242,7 @@ static int set_dmc_filter(unsigned char *buf, unsigned char is_defalut)
 		}
 	} while (p);
 
-	kfree(buffer);
+	kfree(orig);
 
 	return 0;
 }

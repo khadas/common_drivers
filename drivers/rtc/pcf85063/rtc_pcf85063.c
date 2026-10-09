@@ -791,12 +791,32 @@ static const struct of_device_id amlogic_pcf85063_of_match[] = {
 MODULE_DEVICE_TABLE(of, amlogic_pcf85063_of_match);
 #endif
 
+/*
+ * Turn off the CLKOUT (square wave) output before the system powers off.
+ *
+ * The clk framework is not guaranteed to unprepare the clkout clock during
+ * shutdown, so force the divider/frequency field to the OFF value regardless
+ * of the clock's prepare state. Otherwise the 32.768 kHz signal keeps being
+ * driven out of the CLKOUT pin while the board is powered down.
+ */
+static void amlogic_pcf85063_shutdown(struct i2c_client *client)
+{
+	struct amlogic_pcf85063 *pcf85063 = i2c_get_clientdata(client);
+
+	dev_dbg(&client->dev, "%s\n", __func__);
+
+	regmap_update_bits(pcf85063->regmap, amlogic_pcf85063_REG_CTRL2,
+			   amlogic_pcf85063_REG_CLKO_F_MASK,
+			   amlogic_pcf85063_REG_CLKO_F_OFF);
+}
+
 static struct i2c_driver amlogic_pcf85063_driver = {
 	.driver		= {
 		.name	= "amlogic-rtc-pcf85063",
 		.of_match_table = of_match_ptr(amlogic_pcf85063_of_match),
 	},
 	.probe		= amlogic_pcf85063_probe,
+	.shutdown	= amlogic_pcf85063_shutdown,
 	.id_table	= amlogic_pcf85063_ids,
 };
 

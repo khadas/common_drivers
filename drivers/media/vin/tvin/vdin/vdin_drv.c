@@ -1972,8 +1972,14 @@ static void vdin_start_param_init(struct vdin_dev_s *devp)
 
 	if (devp->debug.vdin_drop_num)/* debug:overwrite the drop number */
 		devp->vdin_drop_num = devp->debug.vdin_drop_num & (~DBG_DROP_FRAME_BIT_MASK);
-	//todo:more parameter initializations will be move here
-	//TBC
+
+	if (IS_HDMI_SRC(devp->parm.port) && devp->prop.vback < 4) {
+		if (devp->debug.vdin_dbg_en)
+			pr_info("vdin%d: HDMI vbp < 4, set delay_line_num to 0.\n", devp->index);
+		devp->delay_line_num = 0;
+	} else {
+		devp->delay_line_num = 2;
+	}
 }
 
 bool vdin_get_video_ready_state(enum tvin_port_e port)

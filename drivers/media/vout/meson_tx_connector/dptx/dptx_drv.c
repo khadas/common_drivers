@@ -27,6 +27,7 @@
 #include "meson_tx_hw_task.h"
 #include "dptx_dump.h"
 #include "dptx_infoframe.h"
+#include "dptx_version.h"
 
 #define DEVICE_NAME_DP "dptx"
 #define DPTX_DEV_COUNT 2
@@ -481,6 +482,7 @@ static int dptx_probe(struct platform_device *pdev)
 	struct meson_tx_phy *tx_phy;
 	struct meson_tx_clk *tx_clk;
 
+	DPTX_INFO("%s\n", GET_DPTX_VER());
 	/* get config from device tree match */
 	plat_data = of_device_get_match_data(device);
 	if (!plat_data)

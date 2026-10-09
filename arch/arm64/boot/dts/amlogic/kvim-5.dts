@@ -1249,8 +1249,10 @@
 		assigned-clocks = <&clkc CLKID_MCLK_0>;
 		assigned-clock-rates = <24000000>;
 
-		pwdn-gpios = <&gpiom 5 GPIO_ACTIVE_HIGH>;
-		reset-gpios = <&gpiom 4 GPIO_ACTIVE_HIGH>;
+		/* PIN24: OS08A10/IMX585/IMX678 RESET; IMX415 NC. */
+		reset-gpios = <&gpiom 5 GPIO_ACTIVE_HIGH>;
+		/* PIN21: IMX415 RESET; OS08A10 IRCUT; IMX585/IMX678 NC. */
+		ircut-gpios = <&gpiom 4 GPIO_ACTIVE_HIGH>;
 
 		port {
 			amlsens_0_out: endpoint {

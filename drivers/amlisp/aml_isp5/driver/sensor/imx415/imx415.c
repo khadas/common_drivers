@@ -763,7 +763,15 @@ static int imx415_parse_power(struct imx415 *imx415)
 	if (!imx415->pwdn_gpio)
 		dev_err(imx415->dev, "Failed to get pwdn gpio\n");
 
-	imx415->rst_gpio = devm_gpiod_get_optional(imx415->dev, "reset", GPIOD_OUT_LOW);
+	/* IMX415 reset pin is PIN21, defined as ircut for OS08A10. */
+	imx415->rst_gpio = devm_gpiod_get_optional(imx415->dev,
+						  "ircut", GPIOD_OUT_LOW);
+	if (!imx415->rst_gpio)
+		imx415->rst_gpio = devm_gpiod_get_optional(imx415->dev,
+							  "reset", GPIOD_OUT_LOW);
+	if (IS_ERR(imx415->rst_gpio))
+		return dev_err_probe(imx415->dev, PTR_ERR(imx415->rst_gpio),
+				     "Failed to get reset GPIO\n");
 	if (!imx415->rst_gpio)
 		dev_err(imx415->dev, "Failed to get reset gpio\n");
 

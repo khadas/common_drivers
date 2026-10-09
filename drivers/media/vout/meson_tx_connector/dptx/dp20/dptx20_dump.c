@@ -16,6 +16,7 @@
 #include "dptx_hw.h"
 #include "dptx20_platform_reg.h"
 #include "dptx_hw_opcode.h"
+#include "dptx_version.h"
 
 #define DPCD_PARSE_BUF_SIZE 4096
 #define EDID_BUF_SIZE 4096
@@ -1337,9 +1338,29 @@ static const struct proc_ops dump_dptx_hw_status_pops = {
 	.proc_release = single_release,
 };
 
+static int dump_dptx_version_show(struct seq_file *s, void *p)
+{
+	seq_puts(s, "\n--------dptx version--------\n");
+	seq_printf(s, "%s\n", GET_DPTX_VER());
+
+	return 0;
+}
+
+static int dump_dptx_version_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, dump_dptx_version_show, inode->i_private);
+}
+
+static const struct proc_ops dump_dptx_version_pops = {
+	.proc_open = dump_dptx_version_open,
+	.proc_read = seq_read,
+	.proc_release = single_release,
+};
+
 /* dump all above dptx status */
 static int dptx_dump_show(struct seq_file *s, void *v)
 {
+	dump_dptx_version_show(s, v);
 	dump_regs_show(s, v);
 	dump_dp_phy_pll_show(s, v);
 	dump_dptxpkt_show(s, v);
@@ -1379,6 +1400,7 @@ static struct dptx_dbg_files_s dptx_dbg_files[] = {
 	{"rawdpcd", S_IFREG | 0444, &dump_dprx_dpcd_pops},
 	{"dpcd_parsing", S_IFREG | 0444, &dump_dprx_dpcd_parsing_pops},
 	{"hw_status", S_IFREG | 0444, &dump_dptx_hw_status_pops},
+	{"dptx_version", S_IFREG | 0444, &dump_dptx_version_pops},
 	{"dptx_dump", S_IFREG | 0444, &dump_dptx_pops},
 };
 

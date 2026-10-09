@@ -22,6 +22,7 @@
 #include "meson_tx_dp_phy_register.h"
 #include <linux/amlogic/arm-smccc.h>
 #include <linux/amlogic/cpu_version.h>
+#include "meson_tx_dp_phy_version.h"
 
 #undef pr_fmt
 #define pr_fmt(fmt) "[dptx] phy " fmt
@@ -725,6 +726,8 @@ int meson_tx_dp_dump_regs(void *phy, struct seq_file *s)
 	if (!s)
 		return -1;
 
+	seq_printf(s, "DPPHY version: %s\n", GET_DPPHY_VER());
+
 	seq_puts(s, "usb pd notify status:\n");
 	switch (tx_phy->usb_dp_state.flip) {
 	case TYPEC_ORIENTATION_NORMAL:
@@ -1256,6 +1259,7 @@ static int meson_tx_dp_phy_probe(struct platform_device *pdev)
 	int i;
 	struct gpio_desc *desc;
 
+	pr_info("%s\n", GET_DPPHY_VER());
 	tx_phy = devm_kzalloc(&pdev->dev, sizeof(*tx_phy), GFP_KERNEL);
 	if (!tx_phy)
 		return -ENOMEM;

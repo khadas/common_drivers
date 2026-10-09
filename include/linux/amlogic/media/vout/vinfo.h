@@ -89,7 +89,6 @@ typedef enum hdmi_color_depth color_depth_t;
 
 /* master_display_info for display device */
 struct master_display_info_s {
-	enum tx_packet_type type;
 	u32 present_flag;
 	u32 features;			/* feature bits bt2020/2084 */
 	u32 primaries[3][2];		/* normalized 50000 in G,B,R order */
@@ -97,6 +96,13 @@ struct master_display_info_s {
 	u32 luminance[2];		/* max/min lumin, normalized 10000 */
 	u32 max_content;		/* Maximum Content Light Level */
 	u32 max_frame_average;	/* Maximum Frame-average Light Level */
+};
+
+/* for dptx display_hdr and hdmitx hdr */
+struct tx_master_display_info_s {
+	enum tx_packet_type type;
+	/* HDR10 DRM INFOFRAME */
+	struct master_display_info_s drm;
 };
 
 /* SBTM packet info */
@@ -218,6 +224,15 @@ struct hdr10plus_para {
 	u8 bezier_curve_anchors[9];
 	u8 graphics_overlay_flag;
 	u8 no_delay_flag;
+};
+
+/* for dptx hdr10plus */
+struct tx_hdr10plus_para {
+	enum tx_packet_type type;
+	/* HDR10 DRM INFOFRAME */
+	struct master_display_info_s drm;
+	/* HDR10PLUS VSIF */
+	struct hdr10plus_para vsif;
 };
 
 enum eotf_type {
@@ -398,17 +413,15 @@ struct any_packet {
  * @cuva_emp：cuva tx emp packet
  * @cuva_vsif: cuva tx vsif packet
  * @sbtm: sbtm packet
- * @display_hdr: dptx hdr packet
  */
 union tx_packet {
 	struct any_packet any;
-	struct master_display_info_s hdr;
-	struct hdr10plus_para hdr10plus;
+	struct tx_master_display_info_s hdr;
+	struct tx_hdr10plus_para hdr10plus;
 	struct dv_vsif_para dv;
 	struct cuva_hdr_vs_emds_para cuva_emp;
 	struct cuva_hdr_vsif_para cuva_vsif;
 	struct vtem_sbtm_st sbtm;
-	struct master_display_info_s display_hdr;
 };
 
 struct vout_device_s {

@@ -8,9 +8,6 @@
 #include "dptx_infoframe.h"
 #include "dptx_hw_opcode.h"
 
-static void dptx_infoframe_send(struct dptx_hw_common *hw_comm, u8 vc_id,
-	enum infoframe_type type, u8 *data);
-
 /*
  * Function: dptx_construct_sdp_header
  * INFOFRAME SDP v1.2 shall be used to convey Audio INFOFRAME control information,
@@ -236,7 +233,7 @@ void dptx_drm_infoframe_rawset(struct dptx_hw_common *hw_comm, u8 vc_id, u8 *hb,
 	dptx_infoframe_send(hw_comm, vc_id, INFOFRAME_TYPE_DRM, (u8 *)&sdp_info);
 }
 
-static void dptx_infoframe_send(struct dptx_hw_common *hw_comm, u8 vc_id,
+void dptx_infoframe_send(struct dptx_hw_common *hw_comm, u8 vc_id,
 	enum infoframe_type type, u8 *data)
 {
 	struct aux_pkt_sdp_param param = {vc_id, type, data};

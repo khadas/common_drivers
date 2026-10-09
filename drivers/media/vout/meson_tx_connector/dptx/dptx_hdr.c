@@ -126,7 +126,9 @@ void dptx_set_drm_pkt(void *tx_instance, struct master_display_info_s *data)
 	hdr_info = &prxcap->hdr_info;
 	para = &tx_comm->base.sw_fmt_para;
 
-	DPTX_DEBUG_PACKET("%s[%d]\n", __func__, __LINE__);
+	DPTX_DEBUG_PACKET("%s[%d] vc_id = %d, hdr = %d, ready = %d\n",
+			__func__, __LINE__, para->vc_id, tx_comm->base.rxcap.hdr_info.hdr_support,
+			tx_comm->base.ready);
 	if (data) {
 		hdr_transfer_feature = (data->features >> 8) & 0xff;
 		hdr_color_feature = (data->features >> 16) & 0xff;
@@ -144,10 +146,10 @@ void dptx_set_drm_pkt(void *tx_instance, struct master_display_info_s *data)
 		return;
 	}
 
-	//if (!tx_comm->base.ready) {
-		//spin_unlock_irqrestore(&tx_comm->edid_spinlock, flags);
-		//return;
-	//}
+	if (!tx_comm->base.ready) {
+		spin_unlock_irqrestore(&tx_comm->edid_spinlock, flags);
+		return;
+	}
 
 	if (tx_comm->hdr_transfer_feature != hdr_transfer_feature ||
 			tx_comm->hdr_color_feature != hdr_color_feature ||
@@ -161,7 +163,7 @@ void dptx_set_drm_pkt(void *tx_instance, struct master_display_info_s *data)
 					tx_comm->colormetry);
 		if (tx_comm->hdr_transfer_feature == T_SMPTE_ST_2084 &&
 			tx_comm->hdr_color_feature == C_BT2020)
-			DPTX_INFO("hdr: [%s]: SDR->HDR10\n", __func__);
+			DPTX_INFO("hdr: [%s]: SDR->DISPLAY_HDR\n", __func__);
 		else if (tx_comm->hdr_transfer_feature == T_HLG &&
 				 tx_comm->hdr_color_feature == C_BT2020)
 			DPTX_INFO("hdr: [%s]: SDR->HLG\n", __func__);
@@ -231,6 +233,74 @@ void dptx_set_drm_pkt(void *tx_instance, struct master_display_info_s *data)
 	spin_unlock_irqrestore(&tx_comm->edid_spinlock, flags);
 }
 
+void dptx_set_hdr10plus_pkt(void *tx_instance, struct hdr10plus_para *data)
+{
+	unsigned char hb[3] = {INFOFRAME_TYPE_VENDOR, 0x01, HDR10P_VSIF_SIZE};
+	unsigned char db[28] = {0x00};
+	struct dptx_common *tx_comm = (struct dptx_common *)tx_instance;
+	struct dptx_hw_common *hw_comm = NULL;
+	struct meson_tx_format_para *para = NULL;
+
+	if (!tx_comm) {
+		DPTX_ERROR("hdr: [%s]: null tx_instance param\n", __func__);
+		return;
+	}
+
+	para = &tx_comm->base.sw_fmt_para;
+	hw_comm = tx_comm->hw_comm;
+	if (!hw_comm) {
+		DPTX_ERROR("hdr: [%s]: null hw_comm param\n", __func__);
+		return;
+	}
+
+	DPTX_DEBUG_PACKET("hdr: [%s]: [%d]\n", __func__, __LINE__);
+	if (!data) {
+		dptx_hdr10p_vsif_rawset(hw_comm, para->vc_id, NULL, NULL);
+		pr_info_once("hdr: [%s]: HDR10PLUS->SDR\n", __func__);
+		return;
+	}
+
+	/* if ready is 0, only can clear pkt */
+	if (!tx_comm->base.ready)
+		return;
+
+	pr_info_once("hdr: [%s]: SDR->HDR10PLUS\n", __func__);
+	db[1] = 0x8b;
+	db[2] = 0x84;
+	db[3] = 0x90;
+
+	db[4] = ((data->application_version & 0x3) << 6) |
+		((data->targeted_max_lum & 0x1f) << 1);
+	db[5] = data->average_maxrgb;
+	db[6] = data->distribution_values[0];
+	db[7] = data->distribution_values[1];
+	db[8] = data->distribution_values[2];
+	db[9] = data->distribution_values[3];
+	db[10] = data->distribution_values[4];
+	db[11] = data->distribution_values[5];
+	db[12] = data->distribution_values[6];
+	db[13] = data->distribution_values[7];
+	db[14] = data->distribution_values[8];
+	db[15] = ((data->num_bezier_curve_anchors & 0xf) << 4) |
+		((data->knee_point_x >> 6) & 0xf);
+	db[16] = ((data->knee_point_x & 0x3f) << 2) |
+		((data->knee_point_y >> 8) & 0x3);
+	db[17] = data->knee_point_y & 0xff;
+	db[18] = data->bezier_curve_anchors[0];
+	db[19] = data->bezier_curve_anchors[1];
+	db[20] = data->bezier_curve_anchors[2];
+	db[21] = data->bezier_curve_anchors[3];
+	db[22] = data->bezier_curve_anchors[4];
+	db[23] = data->bezier_curve_anchors[5];
+	db[24] = data->bezier_curve_anchors[6];
+	db[25] = data->bezier_curve_anchors[7];
+	db[26] = data->bezier_curve_anchors[8];
+	db[27] = ((data->graphics_overlay_flag & 0x1) << 7) |
+		((data->no_delay_flag & 0x1) << 6);
+
+	dptx_hdr10p_vsif_rawset(hw_comm, para->vc_id, hb, db);
+}
+
 void dptx_enable_tx_packet(void *tx_instance, union tx_packet *data)
 {
 	struct dptx_common *tx_comm = (struct dptx_common *)tx_instance;
@@ -238,9 +308,14 @@ void dptx_enable_tx_packet(void *tx_instance, union tx_packet *data)
 	if (!tx_comm || !data)
 		return;
 
+	DPTX_DEBUG_PACKET("hdr: [%s] [%d] type = %d\n", __func__, __LINE__, data->any.type);
 	switch (data->any.type) {
 	case DISPLAY_HDR:
-		dptx_set_drm_pkt(tx_comm, &data->display_hdr);
+		dptx_set_drm_pkt(tx_comm, &data->hdr.drm);
+		break;
+	case HDR10_PLUS:
+		dptx_set_drm_pkt(tx_comm, &data->hdr10plus.drm);
+		dptx_set_hdr10plus_pkt(tx_comm, &data->hdr10plus.vsif);
 		break;
 	default:
 		break;
@@ -254,9 +329,14 @@ void dptx_disable_tx_packet(void *tx_instance, union tx_packet *data)
 	if (!tx_comm)
 		return;
 
+	DPTX_DEBUG_PACKET("hdr: [%s] [%d] type = %d\n", __func__, __LINE__, data->any.type);
 	switch (data->any.type) {
 	case DISPLAY_HDR:
 		dptx_set_drm_pkt(tx_comm, NULL);
+		break;
+	case HDR10_PLUS:
+		dptx_set_drm_pkt(tx_comm, NULL);
+		dptx_set_hdr10plus_pkt(tx_comm, NULL);
 		break;
 	default:
 		break;

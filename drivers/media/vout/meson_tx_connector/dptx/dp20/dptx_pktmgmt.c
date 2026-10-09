@@ -209,7 +209,6 @@ int dptx_vsc_pkt_for_pixel_enc(struct dptx_hw_common *hw_comm,
 	color_mode = (enum colorimetry_format)para->cs;
 	bpc =  dptx_get_mapped_bpc(para->cd);
 
-	DPTX_INFO("VSC SDP config\n");
 	if (color_mode == COLORIMETRY_FORMAT_RAW) {
 		switch (bpc) {
 		case 6:

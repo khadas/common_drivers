@@ -64,6 +64,8 @@ int dptx_early_suspend(void *h)
 	dptx_drm_infoframe_set(tx_comm->hw_comm, tx_comm->base.sw_fmt_para.vc_id, NULL);
 	tx_comm->hdr_transfer_feature = T_UNKNOWN;
 	tx_comm->hdr_color_feature = C_UNKNOWN;
+	/* clear hdr10plus packet */
+	dptx_hdr10p_vsif_rawset(tx_comm->hw_comm, tx_comm->base.sw_fmt_para.vc_id, NULL, NULL);
 
 	tx_comm->hw_comm->dptx_hw_output_ready = false;
 	if (tx_comm->hdcptx_comm.hdcptx_api && tx_comm->hdcptx_comm.hdcptx_api->hdcptx_disable)

@@ -171,7 +171,7 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 	int ret = 0;
 	static char test_color_attr[16];
 	struct reg_access reg_acc;
-	struct master_display_info_s data = {};
+	union tx_packet data = {0};
 	struct meson_tx_phy_cfg_opts *phy_conf;
 	struct meson_tx_phy *tx_phy;
 	int i;
@@ -920,20 +920,24 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 		}
 		DPTX_INFO("set sdp info test\n");
 	} else if (token && strncmp(token, "hdr", 3) == 0) {
-		data.features = 0x00091000;
-		data.primaries[0][0] = 0x0102;
-		data.primaries[0][1] = 0x0304;
-		data.primaries[1][0] = 0x0506;
-		data.primaries[1][1] = 0x0708;
-		data.primaries[2][0] = 0x090a;
-		data.primaries[2][1] = 0x0b0c;
-		data.white_point[0] = 0x0d0e;
-		data.white_point[1] = 0x0f10;
-		data.luminance[0] = 0x1112;
-		data.luminance[1] = 0x1314;
-		data.max_content = 0x1516;
-		data.max_frame_average = 0x1718;
-		dptx_set_drm_pkt(tx_comm, &data);
+		data.hdr.type = DISPLAY_HDR;
+		data.hdr.drm.features = 0x00091000;
+		data.hdr.drm.primaries[0][0] = 0x0102;
+		data.hdr.drm.primaries[0][1] = 0x0304;
+		data.hdr.drm.primaries[1][0] = 0x0506;
+		data.hdr.drm.primaries[1][1] = 0x0708;
+		data.hdr.drm.primaries[2][0] = 0x090a;
+		data.hdr.drm.primaries[2][1] = 0x0b0c;
+		data.hdr.drm.white_point[0] = 0x0d0e;
+		data.hdr.drm.white_point[1] = 0x0f10;
+		data.hdr.drm.luminance[0] = 0x1112;
+		data.hdr.drm.luminance[1] = 0x1314;
+		data.hdr.drm.max_content = 0x1516;
+		data.hdr.drm.max_frame_average = 0x1718;
+		dptx_enable_tx_packet(tx_comm, &data);
+	} else if (token && strncmp(token, "sdr", 3) == 0) {
+		data.hdr.type = DISPLAY_HDR;
+		dptx_disable_tx_packet(tx_comm, &data);
 	} else if (token && strncmp(token, "drm56", 5) == 0) {
 		memset(&sdp_info, 0, sizeof(sdp_info));
 		dptx_construct_sdp_header(&sdp_info.sdp_header, INFOFRAME_TYPE_DRM);

@@ -2056,8 +2056,8 @@ int amdv_parse_metadata_hw5(struct vframe_s *vf,
 	/*path switch from dpss to vpp during play, should check if top2 already done for cur vf*/
 	if (!is_amdv_dpss_path()) {
 		if ((debug_dolby & 0x80000) && vf)
-			pr_dv_dbg("parse_metadata:vf[%px](index %d) dpss_flg 0x%x\n",
-			vf, vf->frame_index, vf->dpss_flg);
+			pr_dv_dbg("parse_metadata:vf[%px](index %d) dpss_flg 0x%x source_type %d\n",
+			vf, vf->frame_index, vf->dpss_flg, vf->source_type);
 		if (vf && (vf->dpss_flg & DPSS_FLG_DDD))
 			return -1;
 	}
@@ -2347,7 +2347,9 @@ int amdv_parse_metadata_hw5(struct vframe_s *vf,
 
 		if (toggle_mode == 1)
 			amdvdolby_vision_vf_add(vf, NULL);
-	} else if (vf && (vf->source_type == VFRAME_SOURCE_TYPE_OTHERS)) {
+	} else if (vf &&
+		(vf->source_type == VFRAME_SOURCE_TYPE_OTHERS ||
+		vf->source_type == VFRAME_SOURCE_TYPE_DTV)) {
 		enum vframe_signal_fmt_e fmt;
 
 		input_mode = IN_MODE_OTT;

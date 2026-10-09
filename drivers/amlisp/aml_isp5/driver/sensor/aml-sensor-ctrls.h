@@ -16,6 +16,7 @@
 #define V4L2_CID_AML_CSI_LANES       (V4L2_CID_AML_BASE + 0x007)
 #define V4L2_CID_AML_CLOCK_MODE      (V4L2_CID_AML_BASE + 0x008)
 #define V4L2_CID_AML_VTS             (V4L2_CID_AML_BASE + 0x009)
+#define V4L2_CID_AML_IRCUT           (V4L2_CID_AML_BASE + 0x00a)
 
 // a9
 #define V4L2_CID_SENSOR_BASE            (V4L2_CID_USER_BASE + 0xf000)

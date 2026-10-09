@@ -259,6 +259,13 @@ ERR:
 	return ret;
 }
 
+static int ov08a10_set_ircut(struct ov08a10 *ov08a10, u32 value)
+{
+	gpiod_set_value_cansleep(ov08a10->ircut_gpio, !value);
+
+	return 0;
+}
+
 /* Stop streaming */
 static int ov08a10_stop_streaming(struct ov08a10 *ov08a10)
 {
@@ -277,6 +284,11 @@ static int ov08a10_parse_power(struct ov08a10 *ov08a10)
 
 	ov08a10->pwdn_gpio = devm_gpiod_get_optional(ov08a10->dev, "pwdn", GPIOD_OUT_LOW);
 	ov08a10->rst_gpio = devm_gpiod_get_optional(ov08a10->dev, "reset", GPIOD_OUT_LOW);
+	ov08a10->ircut_gpio = devm_gpiod_get_optional(ov08a10->dev,
+						   "ircut", GPIOD_OUT_HIGH);
+	if (IS_ERR(ov08a10->ircut_gpio))
+		return dev_err_probe(ov08a10->dev, PTR_ERR(ov08a10->ircut_gpio),
+				     "Failed to get ircut GPIO\n");
 
 	return 0;
 }
@@ -307,6 +319,9 @@ static int ov08a10_set_ctrl(struct v4l2_ctrl *ctrl)
 		break;
 	case V4L2_CID_AML_VTS:
 		//ret = ov08a10_set_vts(ov08a10, ctrl->val);
+		break;
+	case V4L2_CID_AML_IRCUT:
+		ret = ov08a10_set_ircut(ov08a10, ctrl->val);
 		break;
 	default:
 		dev_err(ov08a10->dev, "Error ctrl->id %u, flag 0x%lx\n",
@@ -789,12 +804,23 @@ static struct v4l2_ctrl_config vts_cfg = {
 
 
 
+static const struct v4l2_ctrl_config ov08a10_ircut_cfg = {
+	.ops = &ov08a10_ctrl_ops,
+	.id = V4L2_CID_AML_IRCUT,
+	.name = "sensor ir cut set",
+	.type = V4L2_CTRL_TYPE_INTEGER,
+	.min = 0,
+	.max = 1,
+	.step = 1,
+	.def = 0,
+};
+
 static int ov08a10_initialize_controls(struct ov08a10 *ov08a10)
 {
 	int rtn = 0;
 	const struct ov08a10_mode *mode = ov08a10->current_mode;
 
-	v4l2_ctrl_handler_init(&ov08a10->ctrls, 8);
+	v4l2_ctrl_handler_init(&ov08a10->ctrls, 9);
 	v4l2_ctrl_new_std(&ov08a10->ctrls, &ov08a10_ctrl_ops,
 				V4L2_CID_GAIN, OV08A10_GAIN_MIN, OV08A10_GAIN_MAX,
 				OV08A10_GAIN_STEP, OV08A10_GAIN_DEFAULT);
@@ -821,6 +847,8 @@ static int ov08a10_initialize_controls(struct ov08a10 *ov08a10)
 	v4l2_ctrl_new_custom(&ov08a10->ctrls, &vts_cfg, NULL);
 	v4l2_ctrl_new_custom(&ov08a10->ctrls, &ov08a10_image_mode_cfg, NULL);
 	v4l2_ctrl_new_custom(&ov08a10->ctrls, &ov08a10_color_bar_mode_cfg, NULL);
+	if (ov08a10->ircut_gpio)
+		v4l2_ctrl_new_custom(&ov08a10->ctrls, &ov08a10_ircut_cfg, NULL);
 	ov08a10->sd.ctrl_handler = &ov08a10->ctrls;
 	if (ov08a10->ctrls.error) {
 		dev_err(ov08a10->dev, "Control initialization a error  %d\n",

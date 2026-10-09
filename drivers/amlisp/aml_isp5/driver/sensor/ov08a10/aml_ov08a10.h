@@ -105,6 +105,7 @@ struct ov08a10 {
 	struct mutex lock;
 	struct gpio_desc *pwdn_gpio;
 	struct gpio_desc *rst_gpio;
+	struct gpio_desc *ircut_gpio;
 	u8 color_bar_mode;
 
 	struct aml_sensor_debugfs *dbg;

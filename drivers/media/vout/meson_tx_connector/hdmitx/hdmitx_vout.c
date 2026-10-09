@@ -373,8 +373,10 @@ void hdmitx_vout_init(struct hdmitx_common *tx_comm, struct hdmitx_hw_common *tx
 		.get_vframe_rate_hint = NULL,
 		.set_bist = NULL,
 		.get_viu_mux = hdmitx_get_viu_mux,
-		.vout_suspend = NULL,
-		.vout_resume = NULL,
+#ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
+		.vout_suspend = hdmitx_early_suspend,
+		.vout_resume = hdmitx_late_resume,
+#endif
 	};
 
 	meson_tx_vout_init(&tx_comm->base, &hdmitx_vout_ops);

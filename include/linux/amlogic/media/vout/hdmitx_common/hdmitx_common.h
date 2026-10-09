@@ -200,6 +200,7 @@ struct hdmitx_common {
 	struct connector_hpd_cb drm_hpd_cb;
 	struct vinfo_s hdmitx_vinfo;
 	struct vout_device_s *vdev;
+	struct vout_server_s *vout_server;
 
 	/* 3. hdmitx internal HW function pointer */
 	struct hdmitx_hw_common *tx_hw;

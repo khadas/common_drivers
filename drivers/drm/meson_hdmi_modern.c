@@ -2433,6 +2433,7 @@ int meson_hdmitx_dev_bind(struct drm_device *drm,
 	connector = &am_hdmi->base.connector;
 	intf->conn = connector;
 	am_hdmi->hdmi_type = type;
+	am_hdmi->base.vout_server = intf->vout_serv;
 	INIT_WORK(&am_hdmi->hdcp_update_work, meson_hdmitx_hdcp_work_func);
 
 	switch (type) {

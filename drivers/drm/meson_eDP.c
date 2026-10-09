@@ -631,6 +631,7 @@ int meson_eDP_dev_bind(struct drm_device *drm,
 	am_eDP->base.connector_type = type;
 	am_eDP->base.drm_priv = priv;
 	am_eDP->con_dev = intf;
+	am_eDP->base.vout_server = intf->vout_serv;
 	encoder = &am_eDP->encoder;
 	if (!encoder)
 		return -EINVAL;

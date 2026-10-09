@@ -384,9 +384,9 @@ static struct vout_server_s hdmitx_vout_server = {
 		.get_vframe_rate_hint = hdmitx_vout_get_vframe_rate_hint,
 		.set_bist = hdmitx_set_bist,
 		.get_viu_mux = hdmitx_get_viu_mux,
-#ifdef CONFIG_PM
-		.vout_suspend = NULL,
-		.vout_resume = NULL,
+#ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
+		.vout_suspend = hdmitx_early_suspend,
+		.vout_resume = hdmitx_late_resume,
 #endif
 	},
 	.data = NULL,

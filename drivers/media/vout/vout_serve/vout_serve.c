@@ -35,12 +35,6 @@
 #include "vout_reg.h"
 #include "vout_null_server.h"
 
-#ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
-#include <linux/amlogic/pm.h>
-static struct early_suspend early_suspend;
-static int early_suspend_flag;
-#endif
-
 /* must be last include file */
 #include <linux/amlogic/gki_module.h>
 
@@ -1072,32 +1066,6 @@ static void vout_fops_remove(void)
 
 /* ************************************************************* */
 
-#ifdef CONFIG_PM
-static int aml_vout_suspend(struct platform_device *pdev, pm_message_t state)
-{
-#ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
-
-	if (early_suspend_flag)
-		return 0;
-
-#endif
-	vout_suspend();
-	return 0;
-}
-
-static int aml_vout_resume(struct platform_device *pdev)
-{
-#ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
-
-	if (early_suspend_flag)
-		return 0;
-
-#endif
-	vout_resume();
-	return 0;
-}
-#endif
-
 #ifdef CONFIG_HIBERNATION
 static int aml_vout_freeze(struct device *dev)
 {
@@ -1117,40 +1085,6 @@ static int aml_vout_restore(struct device *dev)
 	vout_notifier_call_chain(VOUT_EVENT_MODE_CHANGE, &mode);
 
 	return 0;
-}
-
-static int aml_vout_pm_suspend(struct device *dev)
-{
-	struct platform_device *pdev = to_platform_device(dev);
-
-	return aml_vout_suspend(pdev, PMSG_SUSPEND);
-}
-
-static int aml_vout_pm_resume(struct device *dev)
-{
-	struct platform_device *pdev = to_platform_device(dev);
-
-	return aml_vout_resume(pdev);
-}
-#endif
-
-#ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
-static void aml_vout_early_suspend(struct early_suspend *h)
-{
-	if (early_suspend_flag)
-		return;
-
-	vout_suspend();
-	early_suspend_flag = 1;
-}
-
-static void aml_vout_late_resume(struct early_suspend *h)
-{
-	if (!early_suspend_flag)
-		return;
-
-	early_suspend_flag = 0;
-	vout_resume();
 }
 #endif
 
@@ -1200,13 +1134,6 @@ static int aml_vout_probe(struct platform_device *pdev)
 
 	aml_vout_get_dt_info(pdev);
 
-#ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
-	early_suspend.level = EARLY_SUSPEND_LEVEL_BLANK_SCREEN;
-	early_suspend.suspend = aml_vout_early_suspend;
-	early_suspend.resume = aml_vout_late_resume;
-	register_early_suspend(&early_suspend);
-#endif
-
 	vout_class = NULL;
 	ret = vout_attr_create();
 	ret = vout_fops_create();
@@ -1222,10 +1149,6 @@ static void aml_vout_remove(struct platform_device *pdev)
 {
 	if (vsync_irq > 0)
 		free_irq(vsync_irq, (void *)&vsync_irq);
-
-#ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
-	unregister_early_suspend(&early_suspend);
-#endif
 
 	vout_attr_remove();
 	vout_fops_remove();
@@ -1248,8 +1171,6 @@ const struct dev_pm_ops vout_pm = {
 	.freeze		= aml_vout_freeze,
 	.thaw		= aml_vout_thaw,
 	.restore	= aml_vout_restore,
-	.suspend	= aml_vout_pm_suspend,
-	.resume		= aml_vout_pm_resume,
 };
 #endif
 
@@ -1257,10 +1178,6 @@ static struct platform_driver vout_driver = {
 	.probe     = aml_vout_probe,
 	.remove    = aml_vout_remove,
 	.shutdown   = aml_vout_shutdown,
-#ifdef CONFIG_PM
-	.suspend   = aml_vout_suspend,
-	.resume    = aml_vout_resume,
-#endif
 	.driver = {
 		.name = "vout",
 		.of_match_table = aml_vout_dt_match,

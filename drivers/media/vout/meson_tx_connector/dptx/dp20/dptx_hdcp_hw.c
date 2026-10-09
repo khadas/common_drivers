@@ -168,24 +168,29 @@ void dptx_hdcp2_pa_core_init(struct dptx_hw_common *tx_comm)
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_HDCP2X_CTL_1_IVCTX, 0x6);
 	/* 0x826  general purpose input ctrl*/
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_GPCTL_IVCTX, 0xdb);
-	/* 0x810  eclk divider selection */
-	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP0_IVCTX, 0x1);
+	/* 0x810  eclk divider selection, 0/1/2/4 for divider 2/4/8/16 */
+	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP0_IVCTX, 0x2);
+	/* base timer = Teclk * divider * 256 * (255 - TP1) = 9.3ms,
+	 * Teclk is one XTAL peroiod: 1 / 24Mhz;
+	 * TP2~TP15 are configured to default values per HDMI HDCP22 setting
+	 * which stands for count of base timer for each step of hdcp22 auth;
+	 * refer to register definition for details.
+	 */
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP1_IVCTX, 0x92);
-	/* restart wait time (default 1=12ms) */
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP2_IVCTX, 0x1);
-	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP3_IVCTX, 0x32);
-	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP4_IVCTX, 0x14);
-	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP5_IVCTX, 0x32);
-	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP6_IVCTX, 0x16);
-	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP7_IVCTX, 0xFF);
+	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP3_IVCTX, 0x2a);
+	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP4_IVCTX, 0x11);
+	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP5_IVCTX, 0x64);
+	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP6_IVCTX, 0x2);
+	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP7_IVCTX, 0x9);
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP8_IVCTX, 0x9);
-	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP9_IVCTX, 0x14);
-	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP10_IVCTX, 0x0);
-	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP11_IVCTX, 0xc8);
-	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP12_IVCTX, 0x0);
+	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP9_IVCTX, 0x11);
+	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP10_IVCTX, 0x11);
+	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP11_IVCTX, 0xa7);
+	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP12_IVCTX, 0x7d);
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP13_IVCTX, 0xd);
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP14_IVCTX, 0xfa);
-	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP15_IVCTX, 0x0);
+	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP15_IVCTX, 0);
 
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_GP_IN0_IVCTX, 0x0);
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_GP_IN1_IVCTX, 0x0);

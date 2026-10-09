@@ -1022,16 +1022,12 @@ unsigned int dptx_common_set_hdcp_mode(struct dptx_common *tx_comm, u8 hdcp_mode
 			hdcptx_comm->hdcptx_api->hdcptx_disable(tx_comm->hdcptx_priv);
 		switch (hdcptx_comm->hdcptx_start_type) {
 		case HDCP_START_HDCP2X:
-			if (hdcptx_comm->hdcptx_api &&
-				hdcptx_comm->hdcptx_api->hdcptx_enable)
-				hdcptx_comm->hdcptx_api->hdcptx_enable(tx_comm->hdcptx_priv,
-					HDCP_START_HDCP2X, 0);
-			break;
 		case HDCP_START_HDCP1X:
+		case HDCP_START_AUTO:
 			if (hdcptx_comm->hdcptx_api &&
 				hdcptx_comm->hdcptx_api->hdcptx_enable)
 				hdcptx_comm->hdcptx_api->hdcptx_enable(tx_comm->hdcptx_priv,
-					HDCP_START_HDCP1X, 0);
+					hdcptx_comm->hdcptx_start_type, 0);
 			break;
 		case HDCP_START_NONE:
 			break;

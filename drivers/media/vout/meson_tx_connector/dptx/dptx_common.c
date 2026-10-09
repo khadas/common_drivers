@@ -142,6 +142,8 @@ int dptx_hpd_plugout(struct meson_tx_dev *tx_dev)
 	dptx_drm_infoframe_set(tx_comm->hw_comm, tx_dev->sw_fmt_para.vc_id, NULL);
 	tx_comm->hdr_transfer_feature = T_UNKNOWN;
 	tx_comm->hdr_color_feature = C_UNKNOWN;
+	/* clear hdr10plus packet */
+	dptx_hdr10p_vsif_rawset(tx_comm->hw_comm, tx_dev->sw_fmt_para.vc_id, NULL, NULL);
 
 	tx_comm->hw_comm->dptx_hw_output_ready = false;
 	if (tx_comm->hdcptx_comm.hdcptx_api && tx_comm->hdcptx_comm.hdcptx_api->hdcptx_disable)
@@ -1699,8 +1701,11 @@ int dptx_common_init(struct dptx_common *tx_comm, struct dptx_hw_common *hw_comm
 	mutex_init(&tx_dev->valid_mode_mutex);
 
 	spin_lock_init(&tx_comm->edid_spinlock);
-	tx_dev->tx_vinfo.vout_device = &dptx_vdev;
-	tx_dev->tx_vinfo.vout_device->tx_instance = tx_comm;
+	/* for eDPTX, register vout server by external edptx driver */
+	if (tx_comm->drm_dptx_id == (DRM_MODE_CONNECTOR_MESON_TX_DP_A + tx_comm->base.enc_idx)) {
+		tx_dev->tx_vinfo.vout_device = &dptx_vdev;
+		tx_dev->tx_vinfo.vout_device->tx_instance = tx_comm;
+	}
 	/* init the timers' mutex */
 	dptx_timer_init(hw_comm);
 	/* dptx aux init */

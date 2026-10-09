@@ -2385,8 +2385,11 @@ static int dptx20_vpu_fmt_config(struct dptx_hw_common *hw_comm,
 	/* invert H/Vsync polarity */
 	data32 |= para->timing.h_pol << 2;
 	data32 |= para->timing.v_pol << 3;
-	/* comp_map_post from CY1Y0 to Y1Y0C */
-	data32 |= ((para->cs == HDMI_COLORSPACE_YUV420) ? 1 : 0) << 5;
+	/*
+	 * comp_map_post from CY1Y0 to Y1Y0C
+	 * bit[7:5] output CbYCr(GRB)
+	 */
+	data32 |= ((para->cs == HDMI_COLORSPACE_YUV420) ? 4 : 0) << 5;
 	/* comp_map_pre, input is YCbCr(RGB), if output colorspace is YCC,
 	 * map to CrYCb(BRG) firstly; if output colorspace is RGB, also
 	 * need map_pre to CrYCb before do dptx20_vpu_set_matrix_ycbcr2rgb()
@@ -2815,7 +2818,6 @@ static int dptx20_hw_cntl_aux_pkt(struct meson_tx_hw *tx_hw, u32 cmd,
 		DPTX_DEBUG_PACKET("colorimetry = 0x%x, vc_id = %d, cs = %d, cd = %d\n",
 				para->colorimetry, para->vc_id, para->cs, para->cd);
 		dptx20_hw_set_msa(hw_comm, para->vc_id, para);
-		dptx20_hw_set_vsc_colorimetry(hw_comm, para->vc_id, para);
 		dptx_vsc_pkt_for_pixel_enc(hw_comm, para);
 		break;
 	/* To disable DPTX HDR, need to clear BT2020 */
@@ -2828,7 +2830,6 @@ static int dptx20_hw_cntl_aux_pkt(struct meson_tx_hw *tx_hw, u32 cmd,
 		DPTX_DEBUG_PACKET("colorimetry = 0x%x, vc_id = %d, cs = %d, cd = %d\n",
 				para->colorimetry, para->vc_id, para->cs, para->cd);
 		dptx20_hw_set_msa(hw_comm, para->vc_id, para);
-		dptx20_hw_set_vsc_colorimetry(hw_comm, para->vc_id, para);
 		dptx_vsc_pkt_for_pixel_enc(hw_comm, para);
 		break;
 	case AUX_PKT_CONFIG_AVMUTE:

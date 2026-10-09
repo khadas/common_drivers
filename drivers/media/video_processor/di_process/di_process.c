@@ -835,11 +835,55 @@ static void di_process_task(struct di_process_dev *dev)
 	}
 }
 
+static void queue_repeat_frame_to_di(struct di_process_dev *dev)
+{
+	int ret = 0;
+	struct vframe_s *vf = NULL;
+	struct file *file = NULL;
+	bool vf_from_player = true;
+
+	if (!dev || !dev->inited || !dev->last_file)
+		return;
+
+	file = dev->last_file;
+	get_file(file);
+	vf = get_vf_from_file(dev, file);
+	if (!vf) {
+		dp_print(dev->index, PRINT_OTHER, "fd no vf, bypass\n");
+		fput(file);
+		return;
+	}
+
+	if (vf->source_type == VFRAME_SOURCE_TYPE_HDMI ||
+		vf->source_type == VFRAME_SOURCE_TYPE_CVBS ||
+		vf->source_type == VFRAME_SOURCE_TYPE_TUNER ||
+		vf->source_type == VFRAME_SOURCE_TYPE_DTV)
+		vf_from_player = false;
+
+	if (vf->type & VIDTYPE_INTERLACE || !vf_from_player) {
+		fput(file);
+		return;
+	}
+
+	dp_print(dev->index, PRINT_OTHER, "%s, vf:%px, type_ext:0x%x, dpss_flag:0x%x.\n",
+		__func__, vf, vf->type_ext, vf->dpss_flg);
+
+	vf->type_ext |= VIDTYPE_EXT_PAUSE_FRAME;
+	ret = queue_input_to_di(dev, vf, true, file, false, 0);
+	if (ret != 0) {
+		dp_print(dev->index, PRINT_ERROR, "queue repeat frame failed.\n");
+		fput(file);
+	}
+
+	dev->q_repeat_frame_done = true;
+}
+
 static void di_process_wait_event(struct di_process_dev *dev)
 {
 	wait_event_interruptible_timeout(dev->wq,
 					 kfifo_len(&dev->receive_q) > 0 ||
-					 dev->thread_need_stop,
+					 dev->thread_need_stop ||
+					 dev->need_queue_frame,
 					 msecs_to_jiffies(5000));
 }
 
@@ -862,6 +906,11 @@ static int di_process_thread(void *data)
 
 		if (kfifo_len(&dev->receive_q) > 0)
 			di_process_task(dev);
+
+		if (READ_ONCE(dev->need_queue_frame)) {
+			queue_repeat_frame_to_di(dev);
+			WRITE_ONCE(dev->need_queue_frame, false);
+		}
 	}
 	dev->thread_stopped = 1;
 	dp_print(dev->index, PRINT_OTHER, "thread: exit\n");
@@ -1331,6 +1380,7 @@ static int di_process_init(struct di_process_dev *dev)
 	dev->last_vsync_frame_index = 0;
 	dev->same_vsync_cnt = 0;
 	dev->q_repeat_frame_done = false;
+	dev->need_queue_frame = false;
 
 	receive_q_init(dev);
 	di_input_free_q_init(dev);
@@ -1533,41 +1583,6 @@ static bool check_need_do_di(struct di_process_dev *dev, struct vframe_s *vf)
 	return need_do_di;
 }
 
-static int queue_repeat_frame_to_di(struct di_process_dev *dev)
-{
-	int ret = 0;
-	struct vframe_s *vf = NULL;
-
-	if (!dev || !dev->inited || !dev->last_file) {
-		pr_err("%s: param is invalid.\n", __func__);
-		return -EINVAL;
-	}
-
-	get_file(dev->last_file);
-
-	vf = get_vf_from_file(dev, dev->last_file);
-	if (!vf) {
-		dp_print(dev->index, PRINT_OTHER, "fd no vf, bypass\n");
-		fput(dev->last_file);
-		return -EINVAL;
-	}
-
-	if (vf->type & VIDTYPE_INTERLACE)
-		return -EINVAL;
-
-	dp_print(dev->index, PRINT_OTHER, "%s, vf:%px, type_ext:0x%x.\n",
-		__func__, vf, vf->type_ext);
-
-	vf->type_ext |= VIDTYPE_EXT_PAUSE_FRAME;
-	ret = queue_input_to_di(dev, vf, true, dev->last_file, false, 0);
-	if (ret != 0) {
-		dp_print(dev->index, PRINT_ERROR, "queue repeat frame failed.\n");
-		fput(dev->last_file);
-	}
-
-	return ret;
-}
-
 static int di_process_set_frame(struct di_process_dev *dev, struct frame_info_t *frame_info)
 {
 	int i;
@@ -1586,6 +1601,7 @@ static int di_process_set_frame(struct di_process_dev *dev, struct frame_info_t 
 	struct timeval time1;
 	int ret = 0;
 	bool is_pause_frame = false;
+	bool vf_from_player = true;
 
 	if (!dev || !frame_info) {
 		pr_err("%s: param is invalid.\n", __func__);
@@ -1849,7 +1865,13 @@ static int di_process_set_frame(struct di_process_dev *dev, struct frame_info_t 
 		return 0;
 	}
 
-	if (frame_info->private_flag && !dev->cur_is_i) {
+	if (vf->source_type == VFRAME_SOURCE_TYPE_DTV ||
+		vf->source_type == VFRAME_SOURCE_TYPE_HDMI ||
+		vf->source_type == VFRAME_SOURCE_TYPE_CVBS ||
+		vf->source_type == VFRAME_SOURCE_TYPE_TUNER)
+		vf_from_player = false;
+
+	if (frame_info->private_flag && !dev->cur_is_i && vf_from_player) {
 		dp_print(dev->index, PRINT_OTHER, "video pause, need update frame.\n");
 		is_pause_frame = true;
 	}
@@ -2069,7 +2091,6 @@ void vsync_notify_di_process(u8 layer_id,
 {
 	struct di_process_dev *dev = NULL;
 	struct di_process_port_s *port = NULL;
-	int ret = 0;
 
 	if (layer_id >= ARRAY_SIZE(ports))
 		return;
@@ -2081,12 +2102,6 @@ void vsync_notify_di_process(u8 layer_id,
 	if (!dev || !dev->inited)
 		return;
 
-	dp_print(dev->index, PRINT_OTHER,
-		"vsync:last_vsync_frame_index=%d,last_frame_index=%d,same_vsync_cnt=%d.\n",
-		dev->last_vsync_frame_index,
-		dev->last_frame_index,
-		dev->same_vsync_cnt);
-
 	if (dev->last_vsync_frame_index == dev->last_frame_index && dev->same_vsync_cnt < U32_MAX) {
 		dev->same_vsync_cnt++;
 	} else {
@@ -2096,11 +2111,8 @@ void vsync_notify_di_process(u8 layer_id,
 	}
 
 	if (dev->same_vsync_cnt > pause_frame_count && !dev->q_repeat_frame_done) {
-		ret = queue_repeat_frame_to_di(dev);
-		if (ret == 0) {
-			dev->q_repeat_frame_done = true;
-			dev->same_vsync_cnt = 0;
-		}
+		WRITE_ONCE(dev->need_queue_frame, true);
+		wake_up_interruptible(&dev->wq);
 	}
 }
 EXPORT_SYMBOL(vsync_notify_di_process);

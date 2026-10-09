@@ -121,6 +121,7 @@ struct dpss_process_dev {
 	struct task_struct *kthread;
 	bool thread_need_stop;
 	bool thread_stopped;
+	bool need_queue_frame;
 	wait_queue_head_t wq;
 	struct dpss_init_parm dpss_parm;
 	int dpss_index;

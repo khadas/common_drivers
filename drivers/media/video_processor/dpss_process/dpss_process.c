@@ -1403,11 +1403,55 @@ static void dpss_process_task(struct dpss_process_dev *dev)
 	}
 }
 
+static void queue_repeat_frame_to_dpss(struct dpss_process_dev *dev)
+{
+	int ret = 0;
+	struct vframe_s *vf = NULL;
+	struct file *file = NULL;
+	bool vf_from_player = true;
+
+	if (!dev || !dev->inited || !dev->last_file)
+		return;
+
+	file = dev->last_file;
+	get_file(file);
+	vf = get_vf_from_file(dev, file);
+	if (!vf) {
+		dp_print(dev->index, PRINT_OTHER, "fd no vf, bypass\n");
+		fput(file);
+		return;
+	}
+
+	if (vf->source_type == VFRAME_SOURCE_TYPE_HDMI ||
+		vf->source_type == VFRAME_SOURCE_TYPE_CVBS ||
+		vf->source_type == VFRAME_SOURCE_TYPE_TUNER ||
+		vf->source_type == VFRAME_SOURCE_TYPE_DTV)
+		vf_from_player = false;
+
+	if (vf->type & VIDTYPE_INTERLACE || !vf_from_player) {
+		fput(file);
+		return;
+	}
+
+	dp_print(dev->index, PRINT_OTHER, "%s, vf:%px, type_ext:0x%x, dpss_flag:0x%x.\n",
+		__func__, vf, vf->type_ext, vf->dpss_flg);
+
+	vf->type_ext |= VIDTYPE_EXT_PAUSE_FRAME;
+	ret = queue_input_to_dpss(dev, vf, true, file, false, 0);
+	if (ret != 0) {
+		dp_print(dev->index, PRINT_ERROR, "queue repeat frame failed.\n");
+		fput(file);
+	}
+
+	dev->q_repeat_frame_done = true;
+}
+
 static void dpss_process_wait_event(struct dpss_process_dev *dev)
 {
 	wait_event_interruptible_timeout(dev->wq,
 					 kfifo_len(&dev->receive_q) > 0 ||
-					 dev->thread_need_stop,
+					 dev->thread_need_stop ||
+					 dev->need_queue_frame,
 					 msecs_to_jiffies(5000));
 }
 
@@ -1430,6 +1474,11 @@ static int dpss_process_thread(void *data)
 
 		if (kfifo_len(&dev->receive_q) > 0)
 			dpss_process_task(dev);
+
+		if (READ_ONCE(dev->need_queue_frame)) {
+			queue_repeat_frame_to_dpss(dev);
+			WRITE_ONCE(dev->need_queue_frame, false);
+		}
 	}
 	dev->thread_stopped = 1;
 	dp_print(dev->index, PRINT_OTHER, "thread: exit\n");
@@ -2323,47 +2372,11 @@ int set_display_speed(int sync_ins_id, int speed)
 }
 EXPORT_SYMBOL(set_display_speed);
 
-static int queue_repeat_frame_to_dpss(struct dpss_process_dev *dev)
-{
-	int ret = 0;
-	struct vframe_s *vf = NULL;
-
-	if (!dev || !dev->inited || !dev->last_file) {
-		pr_err("%s: param is invalid.\n", __func__);
-		return -EINVAL;
-	}
-
-	get_file(dev->last_file);
-
-	vf = get_vf_from_file(dev, dev->last_file);
-	if (!vf) {
-		dp_print(dev->index, PRINT_OTHER, "fd no vf, bypass\n");
-		fput(dev->last_file);
-		return -EINVAL;
-	}
-
-	if (vf->type & VIDTYPE_INTERLACE)
-		return -EINVAL;
-
-	dp_print(dev->index, PRINT_OTHER, "%s, vf:%px, type_ext:0x%x, dpss_flag:0x%x.\n",
-		__func__, vf, vf->type_ext, vf->dpss_flg);
-
-	vf->type_ext |= VIDTYPE_EXT_PAUSE_FRAME;
-	ret = queue_input_to_dpss(dev, vf, true, dev->last_file, false, 0);
-	if (ret != 0) {
-		dp_print(dev->index, PRINT_ERROR, "queue repeat frame failed.\n");
-		fput(dev->last_file);
-	}
-
-	return ret;
-}
-
 void vsync_notify_dpss_process(u8 layer_id,
 	u32 vsync_pts_inc_scale, u32 vsync_pts_inc_scale_base)
 {
 	struct dpss_process_dev *dev = NULL;
 	struct dpss_process_port_s *port = NULL;
-	int ret = 0;
 
 	if (layer_id >= ARRAY_SIZE(ports))
 		return;
@@ -2375,12 +2388,6 @@ void vsync_notify_dpss_process(u8 layer_id,
 	if (!dev || !dev->inited)
 		return;
 
-	dp_print(dev->index, PRINT_OTHER,
-		"vsync:last_vsync_frame_index=%d,last_frame_index=%d,same_vsync_cnt=%d.\n",
-		dev->last_vsync_frame_index,
-		dev->last_frame_index,
-		dev->same_vsync_cnt);
-
 	if (dev->last_vsync_frame_index == dev->last_frame_index && dev->same_vsync_cnt < U32_MAX) {
 		dev->same_vsync_cnt++;
 	} else {
@@ -2390,11 +2397,8 @@ void vsync_notify_dpss_process(u8 layer_id,
 	}
 
 	if (dev->same_vsync_cnt > pause_frame_count && !dev->q_repeat_frame_done) {
-		ret = queue_repeat_frame_to_dpss(dev);
-		if (ret == 0) {
-			dev->q_repeat_frame_done = true;
-			dev->same_vsync_cnt = 0;
-		}
+		WRITE_ONCE(dev->need_queue_frame, true);
+		wake_up_interruptible(&dev->wq);
 	}
 }
 EXPORT_SYMBOL(vsync_notify_dpss_process);
@@ -2537,6 +2541,7 @@ static int dpss_process_init(struct dpss_process_dev *dev)
 	dev->ge2d_para.plane_num = 2;
 	dev->rotate_buf_status = UNINITIAL;
 	dev->last_vsync_frame_index = 0;
+	dev->need_queue_frame = false;
 	dev->q_repeat_frame_done = false;
 #ifdef CONFIG_AMLOGIC_MEDIA_ENHANCEMENT_DOLBYVISION
 	amdv_mem_alloc_control(module_dpss, 1);
@@ -3274,7 +3279,7 @@ static int dpss_process_set_frame(struct dpss_process_dev *dev, struct frame_inf
 	frame_index = vf->frame_index;
 	dev->last_vf = *vf;
 
-	if (frame_info->private_flag && !dev->cur_is_i) {
+	if (frame_info->private_flag && !dev->cur_is_i && !vf_from_vdin && !is_dtv_src) {
 		dp_print(dev->index, PRINT_OTHER, "video pause, need update frame.\n");
 		is_pause_frame = true;
 	}

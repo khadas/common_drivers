@@ -6,21 +6,36 @@
 
 #include "demod_func.h"
 #include "dvbs.h"
+#include "dvbs_singlecable.h"
 
 unsigned char dvbs_iq_swap;
-unsigned int blind_agc2bandwidth = BLIND_SEARCH_AGC2BANDWIDTH_60;
+unsigned int blind_agc2bandwidth = BLIND_SEARCH_AGC2BANDWIDTH_70;
 unsigned int blind_agc2bandwidth_RDA = BLIND_SEARCH_AGC2BANDWIDTH_70;
 unsigned int blind_bw_min = BLIND_SEARCH_BW_MIN;
 unsigned int blind_pow_th = BLIND_SEARCH_POW_TH2;
 
 //V3 -->
-unsigned int BLIND_POW_TH1 = 50000;
-unsigned int BLIND_POW_TH2 = 18000;
-unsigned int BLIND_POW_TH3 = 80000;
-unsigned int BLIND_BW_MIN = 7;
+unsigned int blind_agc2bandwidth1 = BLIND_SEARCH_AGC2BANDWIDTH_80;
+unsigned int blind_agc2bandwidth2 = BLIND_SEARCH_AGC2BANDWIDTH_70;
+unsigned int blind_agc2bandwidth_RDA1 = BLIND_SEARCH_AGC2BANDWIDTH_70;
+unsigned int blind_agc2bandwidth_RDA2 = BLIND_SEARCH_AGC2BANDWIDTH_70;
+unsigned int BLIND_POW_TH1 = 650000;
+unsigned int BLIND_POW_TH1_UNICABLE = 35000;
+unsigned int BLIND_FALL_POW_TH1 = 28000;
+unsigned int BLIND_FALL_POW_TH2 = 15000;
+unsigned int BLIND_FALL_POW_TH3 = 20;
+unsigned int BLIND_ERROR_POW_TH1 = 950000;
+unsigned int BLIND_ERROR_POW_TH2 = 20;
+unsigned int BLIND_ERROR_POW_TH3 = 40;
+
+unsigned int BLIND_BW_MIN = 6;
 unsigned int BLIND_CENT_BW = 4;
 unsigned int BLIND_CENT_BW_RDA = 3;
 unsigned int BLIND_CENT_TH = 15; //x1.5=15/10
+unsigned int BLIND_SEARCH_BW_DVBS = 6000;
+unsigned int BLIND_SEARCH_BW_UNICABLE = 30000;
+unsigned char BLIND_BOUNDARY_INDEX1 = 3;
+unsigned char BLIND_BOUNDARY_INDEX2 = 10;
 
 static struct fe_lla_lookup_t fe_l2a_s1_cn_lookup = {
 	161, //size
@@ -1556,19 +1571,34 @@ static unsigned int fe_l2a_blind_check_agc2_bandwidth(struct aml_dtvdemod *demod
 	unsigned int waitforfall = 0;
 	unsigned int acculevel = 0;
 	unsigned char div = 2;
-	unsigned int agc2leveltab[20] = {0};
-	int i = 0, j = 0, k = 0, l = 0, m = 0, n = 0;
-	int nbsteps = 0, center_oft = 0, center_enb = 0;
-	int integer = 0;
-	unsigned int decimal = 0, agc2bandwidth = 80, search_bw = BLIND_SEARCH_BW_DVBS;
+	unsigned int agc2leveltab[100] = {0};
+	int i = 0, j = 0, k = 0, l = 0, m = 0, n = 0, p = 0;
+	int nbsteps = 0, nbsteps_tmp = 0, center_oft = 0, center_enb = 0;
+	int integer = 0, min_idx = 0, search_enb = 0;
+	unsigned int decimal = 0, agc2bandwidth1 = 80, search_bw = BLIND_SEARCH_BW_DVBS;
+	unsigned char blind_mid_index = 45, blind_boundary_offset = 4;
+	unsigned int blind_bw_range = 40000, blind_bw_offset = 3000;
+	unsigned int _blind_pow_th1 = BLIND_POW_TH1, agc2bandwidth2 = 80;
 
 	if (devp->blind_scan_stop)
 		return 0;
 
-	if (tuner_find_by_name(&demod->frontend, "rda5815m"))
-		agc2bandwidth = blind_agc2bandwidth_RDA;
-	else
-		agc2bandwidth = blind_agc2bandwidth;
+	if (devp->singlecable_param.version > 0) {
+		blind_bw_range = BLIND_BW_RANGE;
+		blind_bw_offset = BLIND_BW_OFFSET;
+		blind_mid_index = BLIND_MID_INDEX;
+		blind_boundary_offset = BLIND_BOUNDARY_OFFSET;
+		_blind_pow_th1 = BLIND_POW_TH1_UNICABLE;
+		search_bw = BLIND_SEARCH_BW_UNICABLE;
+	}
+
+	if (tuner_find_by_name(&demod->frontend, "rda5815m")) {
+		agc2bandwidth1 = blind_agc2bandwidth_RDA1;
+		agc2bandwidth2 = blind_agc2bandwidth_RDA2;
+	} else {
+		agc2bandwidth1 = blind_agc2bandwidth1;
+		agc2bandwidth2 = blind_agc2bandwidth2;
+	}
 
 	if (pparams->state == 1 || pparams->state == 2)
 		waitforfall = 1;
@@ -1594,9 +1624,15 @@ static unsigned int fe_l2a_blind_check_agc2_bandwidth(struct aml_dtvdemod *demod
 	fe_l2a_set_symbol_rate(pparams, (unsigned int)(1000000 / div));
 
 	nbsteps = ((int)pparams->tuner_bw * div / 2000000);//4 //8=45000000/2000000*2
-	PR_DVBS("nbsteps is %d(44)\n", nbsteps);
+	PR_DVBS("nbsteps is %d(44), agc2bandwidth1 %d agc2bandwidth2 %d\n",
+			nbsteps, agc2bandwidth1, agc2bandwidth2);
 	if (nbsteps <= 0)
 		nbsteps = 1;
+
+	if (pparams->tuner_bw > 30000000)
+		nbsteps_tmp = nbsteps;
+	else
+		nbsteps_tmp = nbsteps * 2 - 2;
 
 	/* AGC2 step is 1/div MHz */
 	freq_step = (int)(((1000000 << 8) / (pparams->master_clock >> 8)) / div);//0.5M
@@ -1650,10 +1686,10 @@ static unsigned int fe_l2a_blind_check_agc2_bandwidth(struct aml_dtvdemod *demod
 			maxagc2level = agc2level;
 			midagc2level = agc2level;
 
-			for (l = 0; l < 20; l++)
+			for (l = 0; l < 100; l++)
 				agc2leveltab[l] = agc2level;
 		} else {
-			k = i % (20);
+			//k = i % (20);
 			//agc2leveltab[k] = agc2level;
 
 			if (tuner_find_by_name(&demod->frontend, "rda5815m"))
@@ -1662,13 +1698,14 @@ static unsigned int fe_l2a_blind_check_agc2_bandwidth(struct aml_dtvdemod *demod
 				cent_bw = BLIND_CENT_BW;
 
 			if (((agc2level > minagc2level * BLIND_CENT_TH / 10) &&
-				(i == 44 || i == 45)) ||
-				(center_oft + cent_bw > i && center_oft <= i && i >= 44))
+				(i == blind_mid_index - 1 || i == blind_mid_index)) ||
+				(center_oft + cent_bw > i && center_oft <= i &&
+				i >= blind_mid_index - 1))
 				center_enb = 1;
 			else
 				center_enb = 0;
 
-			if (i == 44 || i == 45 || center_enb == 1) {
+			if (i == blind_mid_index - 1 || i == blind_mid_index || center_enb == 1) {
 				PR_DVBS("i is %d,agc2level %d,maxagc2level %d, minagc2level %d\n",
 						i, agc2level, maxagc2level, minagc2level);
 				PR_DVBS("midagc2level %d, center_oft %d, center_enb %d\n",
@@ -1676,20 +1713,25 @@ static unsigned int fe_l2a_blind_check_agc2_bandwidth(struct aml_dtvdemod *demod
 			}
 
 			if ((agc2level > minagc2level * BLIND_CENT_TH / 10) &&
-					(i == 44 || i == 45)) {
-				agc2leveltab[k] = midagc2level;
+					(i == blind_mid_index - 1 || i == blind_mid_index)) {
+				agc2leveltab[i] = midagc2level;
 				center_oft = i;
 			} else if (center_enb == 1) {
-				agc2leveltab[k] = midagc2level;
+				agc2leveltab[i] = midagc2level;
 			} else {
-				agc2leveltab[k] = agc2level;
+				agc2leveltab[i] = agc2level;
 			}
 
 			minagc2level = 0x3fffff;//0x3ffff
 			maxagc2level = 0x0000;
 			acculevel = 0;
 
-			for (l = 0; l < 20; l++) { // Min and max detection
+			if (i < 20)
+				k = 0;
+			else
+				k = i - 19;
+
+			for (l = k; l < 20 + k; l++) { // Min and max detection
 				if (agc2leveltab[l] < minagc2level)
 					minagc2level = agc2leveltab[l];
 
@@ -1710,15 +1752,15 @@ static unsigned int fe_l2a_blind_check_agc2_bandwidth(struct aml_dtvdemod *demod
 			if (agc2ratio > 0xffff)
 				agc2ratio = 0xffff;
 
-			PR_DVBS("i %d,j %d,agc2level %d,maxagc2level %d,minagc2level %d\n",
-					i, j, agc2level, maxagc2level, minagc2level);
-			PR_DVBS("midagc2level %d,agc2ratio %d,waitforfall %d\n",
-					midagc2level, agc2ratio, waitforfall);
+			PR_DVBS("i %d,j %d,m %d,n %d,agc2level %d,maxagc2level %d\n",
+					i, j, m, n, agc2level, maxagc2level);
+			PR_DVBS("minagc2level %d,midagc2level %d,agc2ratio %d,waitforfall %d\n",
+					minagc2level, midagc2level, agc2ratio, waitforfall);
 
-			if (agc2ratio > agc2bandwidth && //40
-					agc2level == minagc2level &&
-					agc2level < BLIND_POW_TH1 &&
-					waitforfall == 0 && pparams->state == 0 && i < 86) {
+			if (agc2ratio > agc2bandwidth1 && //40
+					agc2level == minagc2level && agc2level < _blind_pow_th1 &&
+					waitforfall == 0 && pparams->state == 0 &&
+					i < (blind_mid_index * 2 - blind_boundary_offset)) {
 				//asperity = 1; // The first edge is rising
 
 				//if (2 == waitforfall)
@@ -1731,20 +1773,52 @@ static unsigned int fe_l2a_blind_check_agc2_bandwidth(struct aml_dtvdemod *demod
 				PR_DVBS("i is %d,j is %d,m is %d,n is %d,asperity is %d\n",
 						i, j, m, n, asperity);
 				PR_DVBS("init_freq is %d,agc2ratio is %d\n", init_freq, agc2ratio);
-				for (l = 0; l < 20; l++)
+				for (l = k; l < 20 + k; l++)
 					agc2leveltab[l] = agc2level;
-			} else if (agc2ratio > agc2bandwidth &&
-					agc2level > BLIND_POW_TH2 &&
-					agc2level == maxagc2level && waitforfall == 1)
+			} else if (agc2ratio > agc2bandwidth2 &&
+			((agc2level > BLIND_FALL_POW_TH1 && m > 1) ||
+			(agc2level > BLIND_FALL_POW_TH2 && m == 1)) &&
+			(agc2level == maxagc2level ||
+			agc2level > (minagc2level * BLIND_FALL_POW_TH3 / 10)) &&
+			waitforfall == 1)
 			// Falling edge //
 			{
 				if (pparams->state == 0) {
-					if (m > BLIND_BW_MIN)
-						n = m;
+					search_enb = 0;
+					p = 0;
+					for (l = i; l > i - m; l--) {
+						if (agc2leveltab[l] == minagc2level) {
+							search_enb = 1;
+							PR_DVBS("i %d,m %d,l %d,search_enb %d\n",
+								i, m, l, search_enb);
+						PR_DVBS("agc2leveltab[l] %d,minagc2level %d\n",
+								agc2leveltab[l], minagc2level);
+							//break;
+						}
+						if (search_enb == 1) {
+							if (agc2leveltab[l] >
+							minagc2level * BLIND_FALL_POW_TH3 / 10) {
+								p = i - l;
+							PR_DVBS("i %d,m %d,l %d,search_enb %d\n",
+									i, m, l, search_enb);
+						PR_DVBS("agc2leveltab[l] %d,minagc2level %d,p %d\n",
+								agc2leveltab[l], minagc2level, p);
+								break;
+							}
+						}
+					}
 
-					if (m == 0)
-						waitforfall = 3;
-					else if (m <= BLIND_BW_MIN)
+					if (m > BLIND_BW_MIN) {
+						if (p == 0)
+							n = m;//m
+						else
+							n = p;//m
+					}
+
+					//if (m == 0)
+					//	waitforfall = 3;
+					//else
+					if (m <= BLIND_BW_MIN)
 						waitforfall = 0;
 					else
 						waitforfall = 2;
@@ -1760,20 +1834,27 @@ static unsigned int fe_l2a_blind_check_agc2_bandwidth(struct aml_dtvdemod *demod
 						i, j, m, n, asperity);
 				PR_DVBS("init_freq is %d, agc2ratio is %d\n", init_freq, agc2ratio);
 
-				for (l = 0; l < 20; l++)
+				for (l = k; l < 20 + k; l++)
 					agc2leveltab[l] = agc2level;
-			} else if (agc2level > BLIND_POW_TH3 &&
-					waitforfall == 1 && i < 86 && i > 3 && center_enb == 0) {
+			} else if (((blind_scan_last_pow_max > 0 &&
+				(agc2level > blind_scan_last_pow_max * BLIND_ERROR_POW_TH2 / 10 ||
+				agc2level > blind_scan_last_pow_min * BLIND_ERROR_POW_TH3 / 10) &&
+				i > BLIND_BOUNDARY_INDEX1 && i < BLIND_BOUNDARY_INDEX2 &&
+				pparams->state >= 1) || (agc2level > BLIND_ERROR_POW_TH1 &&
+				i < (blind_mid_index * 2 - blind_boundary_offset) && i > 3)) &&
+				center_enb == 0 && waitforfall == 1) {
 				waitforfall = 0;
-				m = 0;
-				PR_DVBS("detect error ---agc2level %d\n", agc2level);
+				//m = 0;
+			PR_DVBS("detect error new---agc2level %d\n", agc2level);
+			PR_DVBS("blind_scan_last_pow_max %d,blind_scan_last_pow_min %d\n",
+				blind_scan_last_pow_max, blind_scan_last_pow_min);
 			} else if (!tuner_find_by_name(&demod->frontend, "rda5815m") &&
-				waitforfall == 1 && nbsteps < i && pparams->state == 2) {
+				waitforfall == 1 && nbsteps_tmp < i && pparams->state == 2) {
 				//for rt710/720
 				waitforfall = 0;
 				PR_DVBS("detect error 2 rt710/720 ---agc2level %d\n", agc2level);
 			} else if (tuner_find_by_name(&demod->frontend, "rda5815m") &&
-				waitforfall == 1 && nbsteps < i && pparams->state == 2) {
+				waitforfall == 1 && nbsteps_tmp < i && pparams->state == 2) {
 				//for rda5815m
 				waitforfall = 0;
 				PR_DVBS("detect error 2 rda5815m ---agc2level %d\n", agc2level);
@@ -1797,6 +1878,66 @@ static unsigned int fe_l2a_blind_check_agc2_bandwidth(struct aml_dtvdemod *demod
 		PR_DVBS("init_freq is %d,freq_step is %d,nbsteps is %d\n", init_freq, freq_step, i);
 	}  // End of for (i=0; i < nbsteps) //
 
+	if (waitforfall == 1) {
+		blind_scan_last_pow_max = maxagc2level;
+		blind_scan_last_pow_min = minagc2level;
+	} else {
+		blind_scan_last_pow_max = 0;
+		blind_scan_last_pow_min = 0;
+	}
+
+	if (waitforfall == 1 && pparams->state == 0) {
+		min_idx = 0;
+		minagc2level = 0x3fffff;//0x3ffff
+		for (l = nbsteps * 2 - 1; l > (nbsteps * 2 - m); l--) {
+			if (minagc2level > agc2leveltab[l]) {
+				minagc2level = agc2leveltab[l];
+				min_idx = l;
+				PR_DVBS("l is %d,min_idx is %d,minagc2level is %d\n",
+					l, min_idx, minagc2level);
+				PR_DVBS("agc2leveltab[l] is %d\n", agc2leveltab[l]);
+				//break;
+			}
+		}
+
+		PR_DVBS("l is %d,m is %d,min_idx is %d,minagc2level is %d\n",
+				l, m, min_idx, minagc2level);
+		PR_DVBS("agc2leveltab[l] is %d,agc2leveltab[min_idx] is %d\n",
+				agc2leveltab[l], agc2leveltab[min_idx]);
+
+		if (devp->singlecable_param.version == 0 && (nbsteps * 2 - 1) == min_idx) {
+			p = 1;
+		} else {
+			search_enb = 0;
+			for (l = min_idx; l > (nbsteps * 2 - m); l--) {
+				PR_DVBS("l is %d,min_idx is %d,search_enb is %d\n",
+					l, min_idx, search_enb);
+				PR_DVBS("agc2leveltab[l] is %d,minagc2level is %d\n",
+					agc2leveltab[l], minagc2level);
+				if ((minagc2level * BLIND_FALL_POW_TH3 / 10) < agc2leveltab[l] &&
+						search_enb == 0) {
+					search_enb = 1;
+					p = nbsteps * 2 - l;
+					PR_DVBS("l is %d,search_enb is %d,agc2leveltab[l] is %d\n",
+						l, search_enb, agc2leveltab[l]);
+					PR_DVBS("minagc2level is %d,p is %d\n", minagc2level, p);
+					break;
+				}
+			}
+
+			if (search_enb == 0)
+				p = m;
+		}
+	}
+
+	if (waitforfall == 1) {
+		blind_scan_last_pow_max = maxagc2level;
+		blind_scan_last_pow_min = minagc2level;
+	} else {
+		blind_scan_last_pow_max = 0;
+		blind_scan_last_pow_min = 0;
+	}
+
 	dvbs_wr_byte(0x922, tmp1);
 	dvbs_wr_byte(0x9b0, tmp2);
 	dvbs_wr_byte(0x9b5, tmp4);
@@ -1811,43 +1952,42 @@ static unsigned int fe_l2a_blind_check_agc2_bandwidth(struct aml_dtvdemod *demod
 	if (n == 0 && j == 0) { //rising edge followed by a constant level or a falling edge
 		if (waitforfall == 1 && pparams->state == 0) {
 			asperity = 0;
-			pparams->tuner_index_jump = 40000;
-			pparams->tuner_index_jump1 = (1000 / div) * (m - 45);
+			pparams->tuner_index_jump = blind_bw_range;
+			pparams->tuner_index_jump1 = (1000 / div) * (p - blind_mid_index);
 			pparams->state = 1;
 		} else if (waitforfall == 0 && (pparams->state == 1 || pparams->state == 2)) {
 			asperity = 0;
 			pparams->tuner_index_jump = 0;
-			pparams->tuner_index_jump1 = (1000 / div) * (m - 45);
+			pparams->tuner_index_jump1 = (1000 / div) * (m - blind_mid_index);
 			pparams->state = 3;
 		} else if (waitforfall == 1 && pparams->state == 1) {
 			asperity = 0;
-			pparams->tuner_index_jump = 40000;
-			if (!tuner_find_by_name(&demod->frontend, "rda5815m") &&
-				pparams->tuner_index_jump1 > search_bw)
-				pparams->state = 0;
-			else if (tuner_find_by_name(&demod->frontend, "rda5815m") &&
-				(45 * (1000 / div) + pparams->tuner_index_jump1) > search_bw)
+			pparams->tuner_index_jump = blind_bw_range;
+			PR_DVBS("tuner_index_jump1 %d, search_bw %d\n",
+					pparams->tuner_index_jump1, search_bw);
+			if ((blind_mid_index * (1000 / div) +
+					pparams->tuner_index_jump1) > search_bw)
 				pparams->state = 0;
 			else
 				pparams->state = 2;
 		} else {
 			asperity = 0;
-			pparams->tuner_index_jump = 40000;
+			pparams->tuner_index_jump = blind_bw_range;
 			//pparams->tuner_index_jump =
 					//40000 - (1000 / div) * (m - 4 + BLIND_SEARCH_OFT_BW);
 		}
 
-		PR_DVBS("asperity is 0,tuner_index_jump is %d,i is %d,j is %d,m is %d,n is %d\n",
+		PR_DVBS("asperity is 0,tuner_index_jump %d,i %d,j %d,m %d,n %d\n",
 				pparams->tuner_index_jump, i, j, m, n);
-		PR_DVBS("tuner_index_jump1 is %d,state is %d\n",
+		PR_DVBS("tuner_index_jump1 %d,state %d\n",
 				pparams->tuner_index_jump1, pparams->state);
 	} else if (n != 0 && j == 0) {
 	//rising edge followed by a constant level or a falling edge //
 		asperity = 1;
 		if (m != 0)
-			pparams->tuner_index_jump = 40000 - (1000 / div) * m;
+			pparams->tuner_index_jump = blind_bw_range - (1000 / div) * m;
 		else
-			pparams->tuner_index_jump = 40000;
+			pparams->tuner_index_jump = blind_bw_range;
 
 		PR_DVBS("asperity is 1,pParams->tuner_index_jump is %d,i is %d,j is %d\n",
 				pparams->tuner_index_jump, i, j);
@@ -1855,8 +1995,9 @@ static unsigned int fe_l2a_blind_check_agc2_bandwidth(struct aml_dtvdemod *demod
 	} else {
 		asperity = 1;
 
-		pparams->tuner_index_jump = (1000 / div) * ((45 - j) - n / 2);
-		pparams->tuner_index_jump1 = 23000 + (1000 / div) * (n / 2);
+		pparams->tuner_index_jump = (1000 / div) * ((blind_mid_index - j) - n / 2);
+		pparams->tuner_index_jump1 = blind_bw_range / 2 + blind_bw_offset +
+				(1000 / div) * (n / 2);
 		pparams->sr = (1000 / div) * n;
 
 		pparams->state = 1;
@@ -1889,15 +2030,19 @@ void dvbs_blind_check_signal(struct aml_dtvdemod *demod,
 	bool satellite_scan = true;
 	//unsigned int demodTimeout = 4500;
 	//unsigned int fecTimeout = 450;
+	unsigned int blind_tuner_bw = 45000;
 
 	if (devp->blind_scan_stop)
 		return;
+
+	if (devp->singlecable_param.version > 0)
+		blind_tuner_bw = BLIND_TUNER_BW;
 
 	PR_DVBS("start launch_BlindCheckAGC2BandWidth\n");
 
 	pparams.demod_search_algo = 0;
 	pparams.master_clock = 135000000;
-	pparams.tuner_bw = 45000000;
+	pparams.tuner_bw = blind_tuner_bw * 1000;
 	pparams.demod_search_standard = FE_SAT_AUTO_SEARCH;
 	pparams.demod_symbol_rate = 1000000;
 	pparams.tuner_index_jump1 = *freq_add1;

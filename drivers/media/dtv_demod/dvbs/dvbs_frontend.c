@@ -51,12 +51,27 @@ unsigned int BLIND_SR_UP_DVBS = 20000;
 unsigned int BLIND_SR_LOW_DVBS = 20000;
 unsigned int BLIND_SR_RT_UP_DVBS = 2; //x0.2 = /5
 unsigned int BLIND_SR_RT_LOW_DVBS = 1;
-unsigned int BLIND_TIM = 250;
+unsigned int BLIND_TIM = 500;
 unsigned int BLIND_TIM1 = 10;
-unsigned int BLIND_TIM2 = 80;
+unsigned int BLIND_TIM2 = 50;
+unsigned int BLIND_FREQ_OFT_WAY = 2;
+unsigned int BLIND_SR_OFT_WAY = 1;
+unsigned int BLIND_SR_OFT_STEP = 500; //Kbps
+unsigned int BLIND_SR_OFT = 7;
+unsigned int BLIND_FREQ_OFT_STEP = 500; //KHz
+unsigned int BLIND_FREQ_OFT = 7;
 bool BLIND_TUNER_BW_ON;
 unsigned int BLIND_TUNER_BW_RANGE = 5000; //Kbps
+
+unsigned int BLIND_TUNER_BW = 30000; //Kbps, for Unicable2.0 32UB
+unsigned int BLIND_BW_RANGE = 25000; //Kbps, for Unicable2.0 32UB
+unsigned int BLIND_BW_OFFSET = 2000; //for Unicable2.0 UB32
+unsigned char BLIND_MID_INDEX = 30; //for Unicable2.0 UB32
+unsigned char BLIND_BOUNDARY_OFFSET = 3; //for Unicable2.0 UB32
 unsigned char en_spectrum_detect = 1;
+
+int blind_scan_last_pow_max;
+int blind_scan_last_pow_min;
 
 int dtvdemod_dvbs_read_ber(struct dvb_frontend *fe, u32 *ber)
 {
@@ -1430,15 +1445,15 @@ void dvbs_blind_scan_new_work2(struct aml_dtvdemod *demod)
 	struct amldtvdemod_device_s *devp = (struct amldtvdemod_device_s *)demod->priv;
 	struct dvb_frontend *fe = NULL;
 	struct dtv_frontend_properties *c = NULL;
-	const unsigned int MIN_FREQ_KHZ = devp->blind_min_fre - 5000;
-	const unsigned int MAX_FREQ_KHZ = devp->blind_max_fre + 15000; //950-1950M, 1100-2150M
+	const unsigned int MIN_FREQ_KHZ = 925000; //devp->blind_min_fre - 5000;
+	const unsigned int MAX_FREQ_KHZ = devp->blind_max_fre + 40000; //950-1950M, 1100-2150M
 	unsigned int found_tp_num = 0;
 	unsigned int tuner_if[3] = { 0 };
-	unsigned int f_max = 0, sr_est = 0;
+	unsigned int f_max = 0, sr_est = 0, sr_est_tmp = 0;
 	int freq_add = 0, freq_add1 = 0, freq_add_next = 0, freq_add_dly = 0;
 	unsigned int state = 0, s2_state = 0;
 	//unsigned int fld_value[2] = {0}, agcrfin;
-	unsigned int asperity = 0;
+	unsigned int asperity = 0, loopcnt = 0;
 	int tmp = 0, tmp1 = 0, tmp2 = 0, tmp3 = 0;
 	int tmp3_f = 0, tmp4_f = 0;
 	unsigned int ts_lock = 0, dly_cnt = 0, dly_cnt1 = 0, dly_cnt2 = 0, second_lock = 0;
@@ -1450,13 +1465,15 @@ void dvbs_blind_scan_new_work2(struct aml_dtvdemod *demod)
 	int integer = 0, integer1 = 0, integer2 = 0, integer3 = 0;
 	unsigned int decimal = 0, decimal1 = 0, decimal2 = 0, decimal3 = 0;
 	unsigned char TRY_LOCK_TIMES = 60; //100ms x 60 = 6000ms
-	unsigned char init_spectrum_invert = dvbs_blind_spectrum_invert;
+	unsigned char init_spectrum_invert = 0;
 	signed char spectrum_inversion = 0;
 	static signed char next_spectrum_invert = -1;
 	unsigned char s_invert = 0, s2_invert = 0, need_invert_spectrum = 0;
 	unsigned char sat_mode = 0, scan_again = 1;
 	static unsigned char spectrum_detected;
 	unsigned char adjust_freq_step = 0;
+	unsigned int blind_tuner_bw = 45000, blind_bw_range = 40000, blind_bw_offset = 3000;
+	unsigned int last_freq = 0, last_sr = 0;
 
 	fe = &demod->frontend;
 
@@ -1479,11 +1496,19 @@ void dvbs_blind_scan_new_work2(struct aml_dtvdemod *demod)
 		}
 	}
 
+	if (devp->singlecable_param.version > 0) {
+		blind_tuner_bw = BLIND_TUNER_BW;
+		blind_bw_range = BLIND_BW_RANGE;
+		blind_bw_offset = BLIND_BW_OFFSET;
+	}
+
 	if (next_spectrum_invert < 0)
 		spectrum_inversion = init_spectrum_invert;
 	else
 		spectrum_inversion = next_spectrum_invert;
 
+	spectrum_inversion =
+		dvbs_blind_spectrum_invert ? !spectrum_inversion : spectrum_inversion;
 	c->symbol_rate = 45000000;
 	c->bandwidth_hz = 8000000;
 	c->modulation = QPSK;
@@ -1521,6 +1546,9 @@ void dvbs_blind_scan_new_work2(struct aml_dtvdemod *demod)
 	asperity = 0;
 	sr_est = 0;
 
+	blind_scan_last_pow_max = 0;
+	blind_scan_last_pow_min = 0;
+
 	PR_INFO("[id %d] start launch_spectrum %d, version %d, agc_direction %d\n",
 			demod->id, spectrum_inversion,
 			devp->singlecable_param.version, devp->agc_direction);
@@ -1538,21 +1566,23 @@ void dvbs_blind_scan_new_work2(struct aml_dtvdemod *demod)
 				state, asperity, freq_add_dly);
 
 		if (state == 1 && asperity == 0) {
-			f_max = f_max + 40000;
+			f_max = f_max + blind_bw_range;
 			freq_add_dly = freq_add1;
 		} else if (state == 2 && asperity == 0) {
-			f_max = f_max + 40000;
+			f_max = f_max + blind_bw_range;
 			//freq_add_dly = freq_add1;
 			s2_state = 1;
 		} else if (state == 3 && asperity == 0) {
 			if (s2_state == 1) {
-				freq_add_next = 40000 + 20000 + (freq_add_dly + freq_add1) / 2;
-				f_max = f_max - 40000 + (freq_add1 - freq_add_dly) / 2;
-				sr_est = 40000 + 40000 + (freq_add_dly + freq_add1);
+				freq_add_next = blind_bw_range + blind_bw_range / 2 +
+					(freq_add_dly + freq_add1) / 2;
+				f_max = f_max - blind_bw_range + (freq_add1 - freq_add_dly) / 2;
+				sr_est = blind_bw_range + blind_bw_range +
+					(freq_add_dly + freq_add1);
 			} else {
-				freq_add_next = 40000 + (freq_add_dly + freq_add1) / 2;
-				f_max = f_max - 20000 + (freq_add1 - freq_add_dly) / 2;
-				sr_est = 40000 + (freq_add_dly + freq_add1);
+				freq_add_next = blind_bw_range + (freq_add_dly + freq_add1) / 2;
+				f_max = f_max - blind_bw_range / 2 + (freq_add1 - freq_add_dly) / 2;
+				sr_est = blind_bw_range + (freq_add_dly + freq_add1);
 			}
 			PR_DVBS("f_max %d KHz,freq_add %d,freq_add1 %d,freq_add_dly %d\n",
 					f_max, freq_add, freq_add1, freq_add_dly);
@@ -1566,11 +1596,22 @@ void dvbs_blind_scan_new_work2(struct aml_dtvdemod *demod)
 
 		PR_DVBS("begin launch_BlindCheckAGC2BandWidth2---f_max %d\n", f_max);
 
-		if (tuner_find_by_name(fe, "rda5815m"))
-			c->frequency = ((f_max + 500) / 1000) * 1000;
-		else
-			c->frequency = f_max;
-		c->symbol_rate = 45000000;
+		if (tuner_find_by_name(fe, "rda5815m")) {
+			if (((state == 3 && asperity == 0) || (state == 1 && asperity == 1)) &&
+					BLIND_FREQ_OFT_WAY == 2)
+				c->frequency =
+					(f_max + (-BLIND_FREQ_OFT - 1) * BLIND_FREQ_OFT_STEP +
+					500) / 1000 * 1000;
+			else
+				c->frequency = ((f_max + 500) / 1000) * 1000;
+		} else {
+			if (((state == 3 && asperity == 0) || (state == 1 && asperity == 1)) &&
+					BLIND_FREQ_OFT_WAY == 2)
+				c->frequency = f_max + (-BLIND_FREQ_OFT - 1) * BLIND_FREQ_OFT_STEP;
+			else
+				c->frequency = f_max;
+		}
+		c->symbol_rate = blind_tuner_bw * 1000;
 
 		if (!devp->blind_scan_stop &&
 			demod->demod_status.is_singlecable)
@@ -1581,7 +1622,11 @@ void dvbs_blind_scan_new_work2(struct aml_dtvdemod *demod)
 
 		dvbs_blind_check_signal(demod, f_max, &freq_add, &freq_add1, &state, &asperity,
 				&sr_est, spectrum_inversion);
-		PR_DVBS("=====end launch_BlindCheckAGC2BandWidth2 f_max %d, ", f_max);
+		PR_DVBS("=====end launch_BlindCheckAGC2BandWidth2 f_max_old %d sr_est %d\n",
+				f_max, sr_est);
+		PR_DVBS("freq_offset %d, f_max_new %d\n",
+				(-BLIND_FREQ_OFT - 1) * BLIND_FREQ_OFT_STEP,
+				f_max + (-BLIND_FREQ_OFT - 1) * BLIND_FREQ_OFT_STEP);
 		PR_DVBS("freq_add %d,freq_add1 %d\n", freq_add, freq_add1);
 		PR_DVBS("state %d, asperity=%d\n", state, asperity);
 
@@ -1590,9 +1635,21 @@ void dvbs_blind_scan_new_work2(struct aml_dtvdemod *demod)
 			if (devp->blind_scan_stop)
 				break;
 
-			dvbs2_reg_initial(fe, sr_est, 1);
+			if (BLIND_SR_OFT_WAY == 0)
+				sr_est_tmp = sr_est;
+			else
+				sr_est_tmp = sr_est + (-BLIND_SR_OFT - 1) * BLIND_SR_OFT_STEP;
+
+			PR_DVBS("init sr_est_old %d, sr_offset=%d, sr_est_new=%d\n",
+				sr_est, (-BLIND_SR_OFT - 1) * BLIND_SR_OFT_STEP, sr_est_tmp);
+
+			blind_dvbs2_reg_initial(fe, sr_est_tmp,
+				(-BLIND_FREQ_OFT - 1) * BLIND_FREQ_OFT_STEP, 1);
 		}
 
+		last_freq = 0;
+		last_sr = 0;
+		loopcnt = 0;
 		dly_cnt = 0;
 		second_lock = 0;
 		sr_est_lock2 = 0;
@@ -1601,10 +1658,10 @@ void dvbs_blind_scan_new_work2(struct aml_dtvdemod *demod)
 			if (devp->blind_scan_stop)
 				break;
 
-			PR_DVBS("f_max %d KHz,sr_est %d KS/s,dly_cnt %d,second_lock %d, ",
+			PR_DVBS("f_max %d KHz,sr_est %d KS/s,dly_cnt %d,second_lock %d\n",
 					f_max, sr_est, dly_cnt, second_lock);
-			PR_DVBS("sr_est_lock2 %d KS/s,car_offset_lock2 %d Hz\n",
-					sr_est_lock2, car_offset_lock2);
+			PR_DVBS("sr_est_lock2 %d KS/s,car_offset_lock2 %d Hz,loopcnt = %d\n",
+					sr_est_lock2, car_offset_lock2, loopcnt);
 			if (second_lock == 1) {
 				if (tuner_find_by_name(fe, "rda5815m"))
 					c->frequency = ((f_max - car_offset_lock2 / 1000 +
@@ -1613,37 +1670,73 @@ void dvbs_blind_scan_new_work2(struct aml_dtvdemod *demod)
 					c->frequency = f_max - car_offset_lock2 / 1000;
 
 				c->symbol_rate = BLIND_TUNER_BW_ON ?
-					45000000 : (sr_est + BLIND_TUNER_BW_RANGE) * 1000;
+					blind_tuner_bw * 1000 :
+					(sr_est + BLIND_TUNER_BW_RANGE) * 1000;
 
 				if (!devp->blind_scan_stop &&
-					demod->demod_status.is_singlecable)
+					demod->demod_status.is_singlecable &&
+					c->frequency != last_freq)
 					dtvdemod_dvbs_unicable_change_channel(fe);
 
-				tuner_set_params(fe);
-				usleep_range(2000, 2001);
-				//st_dvbs2_init2(sr_est_lock);
-				dvbs2_reg_initial(fe, (unsigned int)sr_est_lock2, 1);
-			} else {
-				if (dly_cnt > 0) {
-					if (tuner_find_by_name(fe, "rda5815m"))
-						c->frequency = ((f_max + 500) / 1000) * 1000;
-					else
-						c->frequency = f_max;
-
-					c->symbol_rate = BLIND_TUNER_BW_ON ?
-						45000000 : (sr_est + BLIND_TUNER_BW_RANGE) * 1000;
-
-					if (!devp->blind_scan_stop &&
-						demod->demod_status.is_singlecable)
-						dtvdemod_dvbs_unicable_change_channel(fe);
-
+				if (c->frequency != last_freq || c->symbol_rate != last_sr) {
 					tuner_set_params(fe);
 					usleep_range(2000, 2001);
+				}
+				//st_dvbs2_init2(sr_est_lock);
+				blind_dvbs2_reg_initial(fe, (unsigned int)sr_est_lock2, 0, 1);
+			} else {
+				PR_DVBS("f_max_old %d, freq_offset %d, f_max_new %d\n",
+					f_max, (-BLIND_FREQ_OFT - 1) * BLIND_FREQ_OFT_STEP,
+					f_max + (-BLIND_FREQ_OFT + loopcnt) * BLIND_FREQ_OFT_STEP);
+				PR_DVBS("sr_est_old %d, sr_offset=%d, sr_est_new=%d\n",
+					sr_est, (-BLIND_SR_OFT - 1) * BLIND_SR_OFT_STEP,
+					sr_est + (-BLIND_SR_OFT + loopcnt) * BLIND_SR_OFT_STEP);
+
+				if (dly_cnt > 0) {
+					if (tuner_find_by_name(fe, "rda5815m")) {
+						if (BLIND_FREQ_OFT_WAY == 2)
+							c->frequency = (f_max +
+						(-BLIND_FREQ_OFT + loopcnt) * BLIND_FREQ_OFT_STEP +
+							500) / 1000 * 1000;
+						else
+							c->frequency =
+								((f_max + 500) / 1000) * 1000;
+					} else {
+						if (BLIND_FREQ_OFT_WAY == 2)
+							c->frequency = f_max +
+						(-BLIND_FREQ_OFT + loopcnt) * BLIND_FREQ_OFT_STEP;
+						else
+							c->frequency = f_max;
+					}
+
+					c->symbol_rate = BLIND_TUNER_BW_ON ?
+						blind_tuner_bw * 1000 :
+						(sr_est + BLIND_TUNER_BW_RANGE) * 1000;
+
+					if (!devp->blind_scan_stop &&
+						demod->demod_status.is_singlecable &&
+						c->frequency != last_freq)
+						dtvdemod_dvbs_unicable_change_channel(fe);
+
+					if (c->frequency != last_freq ||
+							c->symbol_rate != last_sr) {
+						tuner_set_params(fe);
+						usleep_range(2000, 2001);
+					}
 					//st_dvbs2_init2(sr_est_lock);
-					dvbs2_reg_initial(fe, sr_est, 1);
+					if (BLIND_SR_OFT_WAY == 0)
+						sr_est_tmp = sr_est;
+					else
+						sr_est_tmp = sr_est +
+						(-BLIND_SR_OFT + loopcnt) * BLIND_SR_OFT_STEP;
+
+					blind_dvbs2_reg_initial(fe, sr_est_tmp,
+					(-BLIND_FREQ_OFT + loopcnt) * BLIND_FREQ_OFT_STEP, 1);
 				}
 			}
 
+			last_freq = c->frequency;
+			last_sr = c->symbol_rate;
 			ts_lock = 0;
 			dly_cnt1 = 0;
 			dly_cnt2 = 0;
@@ -1769,11 +1862,11 @@ void dvbs_blind_scan_new_work2(struct aml_dtvdemod *demod)
 				PR_DVBS(", dly_cnt1 %d, dly_cnt2 %d\n", dly_cnt1, dly_cnt2);
 				if (ts_lock == 0) {
 					dly_cnt2++;
-					if (dly_cnt2 > BLIND_TIM2 &&
-						second_lock == 0) {
+					if (dly_cnt2 > BLIND_TIM2) {
 						PR_DVBS("dly_cnt2 %d, ts_lock %d, ",
 							dly_cnt2, ts_lock);
 						PR_DVBS("second_lock %d\n", second_lock);
+						loopcnt = loopcnt + 1;
 						break;
 					}
 				} else {
@@ -1834,19 +1927,21 @@ void dvbs_blind_scan_new_work2(struct aml_dtvdemod *demod)
 			PR_INFO("Try TP [%d KHz, %d S/s]\n",
 				demod->blind_result_frequency,
 				demod->blind_result_symbol_rate);
-			c->frequency = demod->blind_result_frequency;
+			//c->frequency = demod->blind_result_frequency;
 			c->symbol_rate = demod->blind_result_symbol_rate;
 
 			//in Unicable blind scan mode, when try lock TP, the actual IF freq
 			//should be moved to the specified user band freq first
-			if (!devp->blind_scan_stop &&
-				demod->demod_status.is_singlecable)
-				dtvdemod_dvbs_unicable_change_channel(fe);
+			//if (!devp->blind_scan_stop &&
+			//	demod->demod_status.is_singlecable)
+			//	dtvdemod_dvbs_unicable_change_channel(fe);
 
-			dtvdemod_dvbs_set_frontend(fe);
+			//dtvdemod_dvbs_set_frontend(fe);
 			timer_begain(demod, D_TIMER_DETECT);
-			TRY_LOCK_TIMES = 6;
+			TRY_LOCK_TIMES = 10;
 			status = FE_NONE;
+			dtvdemod_dvbs_read_status(fe, &status,
+					demod->blind_result_frequency, false);
 			while ((status == FE_TIMEDOUT || status == FE_NONE) &&
 				TRY_LOCK_TIMES--) {
 				usleep_range(100000, 110000);
@@ -1879,14 +1974,25 @@ void dvbs_blind_scan_new_work2(struct aml_dtvdemod *demod)
 					sat_mode, s_invert, s2_invert, need_invert_spectrum);
 				}
 				if (!need_invert_spectrum) {
-					PR_INFO("Get actual TP [%d KHz, %d S/s]\n",
-						demod->blind_result_frequency,
-						demod->blind_result_symbol_rate);
-					status = BLINDSCAN_UPDATERESULTFREQ | FE_HAS_LOCK;
-					dvb_frontend_add_event(fe, status);
+					if (devp->blind_min_fre > demod->blind_result_frequency ||
+					devp->blind_max_fre < demod->blind_result_frequency) {
+						PR_INFO("Skip TP [%d, %d],freq out of range\n",
+							demod->blind_result_frequency,
+							demod->blind_result_symbol_rate);
+					} else if (demod->blind_result_symbol_rate > 45000000) {
+						PR_INFO("Skip TP [%d, %d], sr out of range\n",
+								demod->blind_result_frequency,
+								demod->blind_result_symbol_rate);
+					} else {
+						PR_INFO("Get actual TP [%d KHz, %d S/s]\n",
+							demod->blind_result_frequency,
+							demod->blind_result_symbol_rate);
+						status = BLINDSCAN_UPDATERESULTFREQ | FE_HAS_LOCK;
+						dvb_frontend_add_event(fe, status);
 					if (demod->blind_step == DTVBLIND_SCAN_STEP_LOCK)
 						dvbs_blind_scan_wait_search(demod,
-							demod->blind_result_frequency);
+								demod->blind_result_frequency);
+					}
 				}
 			} else {
 				found_tp_num--;
@@ -1897,7 +2003,7 @@ void dvbs_blind_scan_new_work2(struct aml_dtvdemod *demod)
 		if (asperity == 2 && state == 3) {
 			state = 0;
 			if (ts_lock == 1 || second_lock == 1)
-				freq_add = sr_est_lock / 2 + 23000
+				freq_add = sr_est_lock / 2 + blind_bw_range / 2 + blind_bw_offset
 						- car_offset_lock / 1000;
 			else
 				freq_add = freq_add_next;
@@ -1911,7 +2017,7 @@ void dvbs_blind_scan_new_work2(struct aml_dtvdemod *demod)
 		//report blind scan progress
 		cur_step_num = (f_max - MIN_FREQ_KHZ) / FREQ_STEP_KHZ;
 		//for unicable, to plan blindscan progress dynamically
-		if (en_spectrum_detect && devp->singlecable_param.version && cur_step_num <= 100) {
+		if (devp->singlecable_param.version && cur_step_num <= 100) {
 			if (!spectrum_detected) {
 				cur_step_num = cur_step_num / 2;
 				if (!scan_again)
@@ -1950,7 +2056,7 @@ void dvbs_blind_scan_new_work2(struct aml_dtvdemod *demod)
 
 		//for Unicable, perform another blind scan with the inverted spectrum.
 		if (devp->singlecable_param.version && !devp->blind_scan_stop &&
-			en_spectrum_detect && ((spectrum_detected && need_invert_spectrum) ||
+			((spectrum_detected && need_invert_spectrum) ||
 			(f_max >= MAX_FREQ_KHZ && !spectrum_detected && scan_again))) {
 			PR_INFO("----%s: %d tps found\n", __func__, found_tp_num);
 			found_tp_num = 0;
@@ -1987,6 +2093,10 @@ void dvbs_blind_scan_new_work2(struct aml_dtvdemod *demod)
 			s2_state = 0;
 			asperity = 0;
 			sr_est = 0;
+			blind_scan_last_pow_max = 0;
+			blind_scan_last_pow_min = 0;
+			demod->blind_result_frequency = 0;
+			demod->blind_result_symbol_rate = 0;
 		}
 	}
 

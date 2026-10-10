@@ -253,6 +253,7 @@
 /*  V4.1.028 fix atsc/dvbt/t2 IF */
 /*  V4.1.029 fix and enable dtmb cci(T6W and later) */
 /*  V4.1.030 switch dvb-t/t2 agc top to inner(T6X) */
+/*  V4.1.031 fix unicable blindscan miss tp */
 /****************************************************/
 /****************************************************************/
 /*               AMLDTVDEMOD_VER  Description:                  */
@@ -269,8 +270,8 @@
 /*->The last four digits indicate the release time              */
 /****************************************************************/
 #define KERNEL_4_9_EN		1
-#define AMLDTVDEMOD_VER "V4.1.030"
-#define DTVDEMOD_VER	"2026/09/22 switch dvb-t/t2 agc top to inner(T6X)"
+#define AMLDTVDEMOD_VER "V4.1.031"
+#define DTVDEMOD_VER	"2026/10/12 fix unicable blindscan miss tp"
 #define AMLDTVDEMOD_T2_FW_VER "v1059.20250521"
 #define DEMOD_DEVICE_NAME  "dtvdemod"
 

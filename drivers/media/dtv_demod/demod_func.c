@@ -2240,6 +2240,69 @@ void dvbs2_reg_initial(struct dvb_frontend *fe, unsigned int symb_rate_kbs,
 		dvbs_wr_byte(0x9c4, (tmp >> 8) & 0xff);
 		dvbs_wr_byte(0x9c5, tmp & 0xff);
 
+		dvbs_wr_byte(0x9cf, (tmp >> 16) & 0xff);
+		dvbs_wr_byte(0x9d0, (tmp >> 8) & 0xff);
+		dvbs_wr_byte(0x9d1, tmp & 0xff);
+
+		tmp1 = (dvbs_rd_byte(0x9cf) << 16) + (dvbs_rd_byte(0x9d0) << 8)
+				+ dvbs_rd_byte(0x9d1);
+		if (tmp1 > (1 << 23) - 1)
+			tmp1 = tmp1 - (1 << 24);
+		float_division((long long)tmp1 * 135000, 16777216,
+				&integer, &decimal);
+		PR_DVBS("init carri offset = %d.%d\n", integer, decimal);
+	}
+
+	dvbs_wr_byte(0x110, 0x00);
+	dvbs_wr_byte(0x111, 0x00);
+	dvbs_wr_byte(0x130, 0x00);
+	dvbs_wr_byte(0x120, 0x04);
+
+	if (is_blind_scan && blind_scan_new == 0x2)
+		dvbs_wr_byte(0x924, 0x00);
+}
+
+void blind_dvbs2_reg_initial(struct dvb_frontend *fe, unsigned int symb_rate_kbs,
+			int freq_offset_khz, unsigned int is_blind_scan)
+{
+	unsigned int tmp = 0, decimal = 0;
+	int tmp1 = 0, integer = 0;
+
+	if (is_blind_scan && blind_scan_new == 0x2)
+		//tmp = (unsigned long long)symb_rate_kbs * ALIGN_24 / ADC_CLK_135M;
+		tmp = div_u64((unsigned long long)symb_rate_kbs * ALIGN_24, ADC_CLK_135M);
+	else
+		/* BW/(1+ROLLOFF)=SYMBOLRATE */
+		tmp = symb_rate_kbs * ((ALIGN_24 + ADC_CLK_135M / 2) / ADC_CLK_135M);
+
+	dvbs_wr_byte(0x9fc, (tmp >> 16) & 0xff);
+	dvbs_wr_byte(0x9fd, (tmp >> 8) & 0xff);
+	dvbs_wr_byte(0x9fe, tmp & 0xff);
+
+	dvbs_wr_byte(0x9f0, (tmp >> 16) & 0xff);
+	dvbs_wr_byte(0x9f1, (tmp >> 8) & 0xff);
+	dvbs_wr_byte(0x9f2, tmp & 0xff);
+
+	demod_init_local(fe, symb_rate_kbs, is_blind_scan);
+
+	if (is_blind_scan && blind_scan_new == 0x2) {
+		PR_DVBS("symbol rate %d KS/s-----tmp: %#x\n", symb_rate_kbs, tmp);
+
+		if (BLIND_FREQ_OFT_WAY == 0)
+			float_division((long long)freq_offset_khz * ALIGN_24, ADC_CLK_135M,
+				&tmp1, &decimal);
+		else
+			tmp1 = 0;
+
+		if (tmp1 < 0)
+			tmp = tmp1 + ALIGN_24;
+		else
+			tmp = tmp1;
+
+		dvbs_wr_byte(0x9c3, (tmp >> 16) & 0xff);
+		dvbs_wr_byte(0x9c4, (tmp >> 8) & 0xff);
+		dvbs_wr_byte(0x9c5, tmp & 0xff);
+
 		tmp1 = (dvbs_rd_byte(0x9cf) << 16) + (dvbs_rd_byte(0x9d0) << 8)
 				+ dvbs_rd_byte(0x9d1);
 		if (tmp1 > (1 << 23) - 1)

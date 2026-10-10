@@ -33,7 +33,7 @@
 
 static int diseqc_debug;
 
-#define AML_DISEQC_VER		"20230418"
+#define AML_DISEQC_VER		"20260918"
 #define DISEQC_EN_ON_DELAY	60
 
 #define dprintk(level, fmt, arg...)				\
@@ -71,7 +71,7 @@ void aml_diseqc_toneburst_sa(void)
 {
 	/* tone burst a is 12.5ms continuous tone*/
 	dvbs2_diseqc_continuous_tone(true);
-	usleep_range(15000, 16000);
+	usleep_range(12500, 12600);
 	dvbs2_diseqc_continuous_tone(false);
 }
 

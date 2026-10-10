@@ -102,6 +102,7 @@ extern bool dvbt2_mplp_retune;
 #endif
 #ifdef CONFIG_AMLOGIC_DEMOD_SUPPORT_DVBS
 extern unsigned char blind_scan_new;
+extern unsigned int BLIND_FREQ_OFT_WAY;
 #endif
 
 #define DBG_INFO	BIT(0)
@@ -577,6 +578,8 @@ void dvbs_wr_byte(unsigned int addr, unsigned char data);
 unsigned char dvbs_rd_byte(unsigned int addr);
 void dvbs2_reg_initial(struct dvb_frontend *fe, unsigned int symb_rate_kbs,
 			unsigned int is_blind_scan);
+void blind_dvbs2_reg_initial(struct dvb_frontend *fe, unsigned int symb_rate_kbs,
+			int freq_offset_khz, unsigned int is_blind_scan);
 #endif
 
 int aml_demod_init(void);

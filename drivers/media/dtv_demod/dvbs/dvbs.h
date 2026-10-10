@@ -16,7 +16,6 @@
 #define BLIND_SEARCH_BW_MIN           (6)
 #define BLIND_SEARCH_EDGE_NUM         (10)
 
-#define BLIND_SEARCH_BW_DVBS      6000
 #define BLIND_SR_DIFF_DVBS        1000
 #define BLIND_CR_DIFF_DVBS        2000
 
@@ -25,6 +24,13 @@
 #define AUTOSR_ON  0xdc
 
 extern unsigned int diseqc_out_invert;
+extern unsigned int BLIND_TUNER_BW;
+extern unsigned int BLIND_BW_RANGE;
+extern unsigned int BLIND_BW_OFFSET;
+extern unsigned char BLIND_MID_INDEX;
+extern unsigned char BLIND_BOUNDARY_OFFSET;
+extern int blind_scan_last_pow_max;
+extern int blind_scan_last_pow_min;
 
 enum diseq_irq_flag {
 	DISEQ_IRQGAPBURST = 0x01,

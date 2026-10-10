@@ -314,6 +314,7 @@
 			//bitclock-inversion;
 			//frame-inversion;
 			/* master mode */
+			multi_codec_overlay = <1>;
 			bitclock-master = <&tdma>;
 			frame-master = <&tdma>;
 			/* slave mode */
@@ -334,7 +335,7 @@
 				system-clock-frequency = <256000>;
 			};
 			tdmacodec: codec {
-				sound-dai = <&dummy_codec>;
+				sound-dai = <&dummy_codec &es8316>;
 			};
 		};
 
@@ -345,7 +346,6 @@
 			//bitclock-inversion;
 			//frame-inversion;
 			/* master mode */
-			multi_codec_overlay = <1>;
 			bitclock-master = <&tdmb>;
 			frame-master = <&tdmb>;
 			/* slave mode */
@@ -363,7 +363,7 @@
 			};
 			tdmbcodec: codec {
 				prefix-names = "AMP";
-				sound-dai = <&es8316 &dummy_codec>;
+				sound-dai = <&dummy_codec>;
 			};
 		};
 
@@ -1273,7 +1273,7 @@
 		&tdm_d1_pins
 		&tdma_clk_pins>;
 	pinctrl-1 = <&bt_gpio_x_pins>;
-	pinctrl-2 = <&tdm_d6_pins>;
+	pinctrl-2 = <&tdm_d3_pins>;
 	clocks = <&clkaudio CLKID_AUDIO_MCLK_A
 				&clkc CLKID_HIFI_PLL
 				&clkc CLKID_HIFI1_PLL
@@ -1968,7 +1968,6 @@
 			&mclk_1_pad
 			&tdmb_pin
 			&tdm_d2_pins
-			&tdm_d3_pins
 			&tdmb_clk_pins>;
 };
 

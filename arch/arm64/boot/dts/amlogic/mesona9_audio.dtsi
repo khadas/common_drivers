@@ -502,14 +502,14 @@
 	tdm_d2_pins: tdm_d2_pin {
 		mux {
 			groups = "tdm_d2";
-			function = "tdmoutb_lane0";
+			function = "tdmouta_lane0";
 		};
 	};
 
 	tdm_d3_pins: tdm_d3_pin {
 		mux {
 			groups = "tdm_d3";
-			function = "tdminb_lane0";
+			function = "tdmina_lane0";
 		};
 	};
 

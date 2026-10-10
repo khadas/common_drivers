@@ -103,7 +103,7 @@ static struct wm_plugin_ctx_s g_ngwm_plugin = { 0, 0 };
 
 static bool g_drv_inited;
 
-static spinlock_t g_wm_lock;
+static DEFINE_SPINLOCK(g_wm_lock);
 
 static u32 g_vxwm_trying_times;
 static u32 g_ngwm_trying_times;
@@ -317,7 +317,9 @@ static void try_to_flush_ngwm(void)
 
 static irqreturn_t vsync_isr(int irq, void *dev_id)
 {
-	spin_lock(&g_wm_lock);
+	unsigned long flags = 0;
+
+	spin_lock_irqsave(&g_wm_lock, flags);
 
 	if (g_wm_sts.vxwm_enabled)
 		try_to_flush_vxwm();
@@ -325,7 +327,7 @@ static irqreturn_t vsync_isr(int irq, void *dev_id)
 	if (g_wm_sts.ngwm_enabled)
 		try_to_flush_ngwm();
 
-	spin_unlock(&g_wm_lock);
+	spin_unlock_irqrestore(&g_wm_lock, flags);
 
 	return IRQ_HANDLED;
 }
@@ -374,6 +376,7 @@ static void free_wm_irq(void)
 static long watermark_driver_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 {
 	long res = TEEC_SUCCESS;
+	unsigned long flags = 0;
 
 	(void)file;
 	(void)arg;
@@ -381,10 +384,10 @@ static long watermark_driver_ioctl(struct file *file, unsigned int cmd, unsigned
 	DEBUG("ioctl cmd = 0x%08X", cmd);
 	switch (cmd) {
 	case SUPP_PLUGIN_CMD_TRIGGER_VXWM_VSYNC:
-		spin_lock(&g_wm_lock);
+		spin_lock_irqsave(&g_wm_lock, flags);
 		g_vxwm_plugin.plugin_times++;
 		DEBUG("g_vxwm_plugin.plugin_times = %d", g_vxwm_plugin.plugin_times);
-		spin_unlock(&g_wm_lock);
+		spin_unlock_irqrestore(&g_wm_lock, flags);
 		break;
 	default:
 		res = TEEC_ERROR_BAD_STATE;
@@ -404,8 +407,6 @@ static int watermark_driver_probe(struct platform_device *pdev)
 {
 	if (g_drv_inited)
 		return 0;
-
-	spin_lock_init(&g_wm_lock);
 
 	if (!read_dts_node(pdev))
 		return -EINVAL;

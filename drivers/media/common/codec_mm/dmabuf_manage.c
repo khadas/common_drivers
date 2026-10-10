@@ -44,6 +44,12 @@ static u32 dmabuf_manage_version;
 static u32 secure_vdec_config = 0x7C;
 
 static u32 secure_buf_num_of_channel;
+/*
+ * Switch for SECURE_HEAP_GEN_POOL_VERSION mode: when enabled, the 3rd
+ * (and later) channel of the same path/pool allocates only ONE buffer
+ * (block_size * 1) instead of block_size * buf_num.
+ */
+static u32 secure_third_channel_single_buf;
 static u32 secure_stand_heap_version;
 static u32 force_secmem_v3;
 static u32 secure_custom_size_alloc_multiple = DEFAULT_SECURE_CUSTOM_ALLOC_MULTI_NUM;
@@ -162,6 +168,7 @@ static DEFINE_MUTEX(g_secure_pool_mutex);
 #if IS_ENABLED(CONFIG_AMLOGIC_OPTEE)
 static u32 g_channel_count;
 static struct tee_context *g_secmem_context;
+static struct tee_context *g_no_head_context;
 struct tee_ioctl_open_session_arg g_secmem_session;
 struct tee_shm *g_shm_pool;
 static int g_secmem_inited;
@@ -321,18 +328,20 @@ static int dmabuf_manage_tee_unpack_buf(const char *shm, char *pbuf_addr,
 static int dmabuf_manage_attach(struct dma_buf *dbuf, struct dma_buf_attachment *attachment)
 {
 	struct kdmabuf_attachment *attach = NULL;
-	struct dmabuf_manage_block *block = dbuf->priv;
+	struct dmabuf_manage_block *block = NULL;
 	struct sg_table *sgt = NULL;
 	struct page *page = NULL;
 	phys_addr_t phys = 0;
 	size_t block_size = 0;
 	int ret = 0;
 
-	/*
-	 * false positive: guaranteed by dma-buf framework: priv is set on
-	 * export/attach success path, core only calls these ops after success
-	 */
-	/* coverity[NULL_FIELD] */
+	if (!dbuf || !attachment)
+		return -EINVAL;
+
+	block = dbuf->priv;
+	if (!block)
+		return -EINVAL;
+
 	if (block->extend) {
 		phys = block->extend_paddr;
 		block_size = block->extend_size;
@@ -370,9 +379,13 @@ error:
 static void dmabuf_manage_detach(struct dma_buf *dbuf,
 				struct dma_buf_attachment *attachment)
 {
-	struct kdmabuf_attachment *attach = attachment->priv;
+	struct kdmabuf_attachment *attach = NULL;
 	struct sg_table *sgt;
 
+	if (!dbuf || !attachment)
+		return;
+
+	attach = attachment->priv;
 	if (!attach)
 		return;
 	sgt = &attach->sgt;
@@ -453,6 +466,9 @@ static void dmabuf_manage_buf_release(struct dma_buf *dbuf)
 	struct dmabuf_manage_block *block = NULL;
 	struct secure_vdec_channel *channel = NULL;
 
+	if (!dbuf)
+		return;
+
 	block = (struct dmabuf_manage_block *)dbuf->priv;
 	if (block && block->type == DMA_BUF_TYPE_DMABUF) {
 		if (block->extend) {
@@ -489,12 +505,13 @@ static int dmabuf_manage_mmap(struct dma_buf *dbuf, struct vm_area_struct *vma)
 	phys_addr_t paddr = 0;
 	unsigned long paddr_size = 0;
 
+	if (!dbuf || !vma)
+		return -EINVAL;
+
 	block = (struct dmabuf_manage_block *)dbuf->priv;
-	/*
-	 * false positive: guaranteed by dma-buf framework: priv is set on export,
-	 * core only calls these ops on a valid dma-buf
-	 */
-	/* coverity[NULL_FIELD] */
+	if (!block)
+		return -EINVAL;
+
 	if (block->extend) {
 		paddr = block->extend_paddr;
 		paddr_size = block->extend_size;
@@ -503,9 +520,19 @@ static int dmabuf_manage_mmap(struct dma_buf *dbuf, struct vm_area_struct *vma)
 		paddr_size = block->size;
 	}
 
+	/*
+	 * map what the vma asks for, from its page offset: remap_pfn_range()
+	 * does not bound a shared mapping by the vma, so mapping the whole
+	 * buffer into a smaller vma would install ptes past its end
+	 */
+	if (vma->vm_pgoff >= PFN_UP(paddr_size) ||
+	    vma_pages(vma) > PFN_UP(paddr_size) - vma->vm_pgoff)
+		return -EINVAL;
+
 	vma->vm_page_prot = pgprot_writecombine(vma->vm_page_prot);
-	return remap_pfn_range(vma, vma->vm_start, page_to_pfn(phys_to_page(paddr)),
-		paddr_size, vma->vm_page_prot);
+	return remap_pfn_range(vma, vma->vm_start,
+		PHYS_PFN(paddr) + vma->vm_pgoff,
+		vma->vm_end - vma->vm_start, vma->vm_page_prot);
 }
 
 static struct dma_buf_ops dmabuf_manage_ops = {
@@ -519,6 +546,9 @@ static struct dma_buf_ops dmabuf_manage_ops = {
 
 bool dmabuf_is_esbuf(struct dma_buf *dmabuf)
 {
+	if (!dmabuf)
+		return false;
+
 	return dmabuf->ops == &dmabuf_manage_ops;
 }
 EXPORT_SYMBOL(dmabuf_is_esbuf);
@@ -537,27 +567,28 @@ static int dmabuf_manage_secmem_tee_init(void)
 	uuid_t uuid = SECMEM_TA_UUID;
 
 	if (!g_secmem_inited) {
-		if (!g_secmem_context) {
-			g_secmem_context = tee_client_open_context(NULL,
+		if (!g_no_head_context) {
+			struct tee_context *ctx = tee_client_open_context(NULL,
 				dmabuf_manage_secmem_ctx_match, NULL, NULL);
-			if (IS_ERR(g_secmem_context)) {
-				res = PTR_ERR(g_secmem_context);
+			if (IS_ERR(ctx)) {
+				res = PTR_ERR(ctx);
 				goto error;
 			}
+			g_no_head_context = ctx;
 		}
 
 		memcpy(g_secmem_session.uuid, uuid.b, TEE_IOCTL_UUID_LEN);
 		g_secmem_session.clnt_login = TEE_IOCTL_LOGIN_PUBLIC;
 		g_secmem_session.num_params = 0;
 
-		res = tee_client_open_session(g_secmem_context, &g_secmem_session, NULL);
+		res = tee_client_open_session(g_no_head_context, &g_secmem_session, NULL);
 		if (res < 0 || g_secmem_session.ret != TEEC_SUCCESS) {
 			if (res >= 0)
 				res = g_secmem_session.ret;
 			goto error;
 		}
 
-		g_shm_pool = tee_shm_alloc_kernel_buf(g_secmem_context, TA_SECMEM_SHM_SIZE);
+		g_shm_pool = tee_shm_alloc_kernel_buf(g_no_head_context, TA_SECMEM_SHM_SIZE);
 		if (IS_ERR(g_shm_pool)) {
 			res = PTR_ERR(g_shm_pool);
 			goto error_close_session;
@@ -569,7 +600,7 @@ static int dmabuf_manage_secmem_tee_init(void)
 	return 0;
 
 error_close_session:
-	tee_client_close_session(g_secmem_context, g_secmem_session.session);
+	tee_client_close_session(g_no_head_context, g_secmem_session.session);
 error:
 	pr_error("failed, ret=%d\n", res);
 	return -1;
@@ -613,7 +644,7 @@ int dmabuf_manage_support_nohead(void)
 	inv_arg.func = TA_SECMEM_CMD_GET_NO_HEAD_SUPPORT;
 	inv_arg.session = g_secmem_session.session;
 	inv_arg.num_params = TEE_CMD_PARAM_NUM;
-	res = tee_client_invoke_func(g_secmem_context, &inv_arg, param);
+	res = tee_client_invoke_func(g_no_head_context, &inv_arg, param);
 	if (!res) {
 		if (inv_arg.ret != TEEC_SUCCESS) {
 			goto error;
@@ -706,7 +737,7 @@ int dmabuf_manage_vp9_probe_metadata(phys_addr_t phy, u32 size, unsigned char *m
 	inv_arg.func = id;
 	inv_arg.session = g_secmem_session.session;
 	inv_arg.num_params = TEE_CMD_PARAM_NUM;
-	res = tee_client_invoke_func(g_secmem_context, &inv_arg, param);
+	res = tee_client_invoke_func(g_no_head_context, &inv_arg, param);
 	if (!res) {
 		if (inv_arg.ret != TEEC_SUCCESS) {
 			res = inv_arg.ret;
@@ -737,6 +768,9 @@ static struct dma_buf *get_dmabuf(struct dmabuf_manage_block *block,
 {
 	struct dma_buf *dbuf;
 	DEFINE_DMA_BUF_EXPORT_INFO(exp_info);
+
+	if (!block)
+		return NULL;
 
 	exp_info.ops = &dmabuf_manage_ops;
 	if (block->extend)
@@ -820,11 +854,12 @@ static long dmabuf_manage_get_handle(unsigned long args)
 		goto error_get;
 
 	block = dbuf->priv;
-	/*
-	 * false positive: guaranteed by dma-buf framework: priv is set on export,
-	 * core only calls these ops on a valid dma-buf
-	 */
-	/* coverity[NULL_FIELD] */
+	if (!block || dbuf->ops != &dmabuf_manage_ops) {
+		dma_buf_put(dbuf);
+		res = -EINVAL;
+		goto error_get;
+	}
+
 	if (block->extend)
 		res = block->handle;
 	else
@@ -852,11 +887,12 @@ static long dmabuf_manage_get_phyaddr(unsigned long args)
 		goto error_get;
 
 	block = dbuf->priv;
-	/*
-	 * false positive: guaranteed by dma-buf framework: priv is set on export,
-	 * core only calls these ops on a valid dma-buf
-	 */
-	/* coverity[NULL_FIELD] */
+	if (!block || dbuf->ops != &dmabuf_manage_ops) {
+		dma_buf_put(dbuf);
+		res = -EINVAL;
+		goto error_get;
+	}
+
 	if (block->extend)
 		res = block->paddr;
 	else
@@ -896,13 +932,8 @@ static long dmabuf_manage_import(unsigned long args)
 		goto error_map;
 
 	paddr = sg_dma_address(sgt->sgl);
-	block = dbuf->priv;
-	/*
-	 * false positive: guaranteed by dma-buf framework: priv is set on export,
-	 * core only calls these ops on a valid dma-buf
-	 */
-	/* coverity[NULL_FIELD] */
-	if (block->extend)
+	block = (dbuf->ops == &dmabuf_manage_ops) ? dbuf->priv : NULL;
+	if (block && block->extend)
 		res = paddr;
 	else
 		res = (long)(paddr & (0xffffffff));
@@ -957,8 +988,15 @@ static int dmabuf_manage_export_es_data(struct dmabuf_videodec_es_data *vdecdata
 	int i, j;
 	long res;
 
+	if (!vdecdata)
+		return -EINVAL;
+
 	if (vdecdata->data_type != DMA_BUF_VIDEODEC_COMBINE)
 		return 0;
+
+	if (vdecdata->data_len > ARRAY_SIZE(tmp_addr) ||
+	    vdecdata->data_len > VIDEODEC_DATA_MAX_LEN / 8)
+		return -EINVAL;
 
 	for (i = 0; i < vdecdata->data_len; i++) {
 		tmp_addr[i] = 0;
@@ -1011,12 +1049,10 @@ static int dmabuf_manage_release_es_data(struct dmabuf_manage_block *block)
 		return 0;
 
 	vdecdata = (struct dmabuf_videodec_es_data *)block->priv;
-	/*
-	 * false positive: guaranteed by dma-buf framework: priv is set on export,
-	 * block->priv is valid for VIDEODEC_ES type
-	 */
-	/* coverity[NULL_FIELD] */
-	if (vdecdata->data_type != DMA_BUF_VIDEODEC_COMBINE)
+	if (!vdecdata || vdecdata->data_type != DMA_BUF_VIDEODEC_COMBINE)
+		return 0;
+
+	if (vdecdata->data_len > VIDEODEC_DATA_MAX_LEN / 8)
 		return 0;
 
 	for (i = 0; i < vdecdata->data_len; i++) {
@@ -1110,7 +1146,7 @@ static long dmabuf_manage_extend_export_metadata_dmabuf(unsigned long args)
 	struct dmabuf_manage_block *block = NULL;
 	struct dma_buf *dbuf = NULL;
 	u32 metadata_size;
-	int fd = -1;
+	int fd;
 	int fd_flags = O_RDWR | O_CLOEXEC;
 
 	if (copy_from_user((void *)&hdr, (void __user *)args, sizeof(hdr)))
@@ -1171,7 +1207,7 @@ static long dmabuf_manage_extend_export_metadata_dmabuf(unsigned long args)
 		goto free_block;
 	}
 
-	fd = dma_buf_fd(dbuf, fd_flags);
+	fd = get_unused_fd_flags(fd_flags);
 	if (fd < 0) {
 		res = fd;
 		goto put_dbuf;
@@ -1180,9 +1216,11 @@ static long dmabuf_manage_extend_export_metadata_dmabuf(unsigned long args)
 	hdr.fd = fd;
 	hdr.reserved = 0;
 	if (copy_to_user((void __user *)args, &hdr, sizeof(hdr))) {
+		put_unused_fd(fd);
 		res = -EFAULT;
 		goto put_dbuf;
 	}
+	fd_install(fd, dbuf->file);
 
 	return fd;
 
@@ -1258,6 +1296,7 @@ static long dmabuf_manage_extend_export_dmabuf(unsigned long args)
 	return fd;
 error_fd:
 	dma_buf_put(dbuf);
+	return fd;
 error_alloc_object:
 	dmabuf_manage_release_es_data(block);
 	kfree(block->priv);
@@ -1296,13 +1335,9 @@ static long dmabuf_manage_get_dmabufinfo(unsigned long args)
 		info.handle = block->handle;
 		switch (info.type) {
 		case DMA_BUF_TYPE_VIDEODEC_ES:
-			/*
-			 * false positive: guaranteed by dma-buf framework: priv is set on export
-			 * for VIDEODEC_ES buffers
-			 */
-			/* coverity[NULL_FIELD] */
-			memcpy(&info.buffer.vdecdata, block->priv,
-				sizeof(struct dmabuf_videodec_es_data));
+			if (block->priv)
+				memcpy(&info.buffer.vdecdata, block->priv,
+					sizeof(struct dmabuf_videodec_es_data));
 			break;
 		default:
 			break;
@@ -1337,19 +1372,15 @@ static long dmabuf_manage_extend_get_dmabufinfo(unsigned long args)
 	if (dbuf->priv && dbuf->ops == &dmabuf_manage_ops) {
 		block = dbuf->priv;
 		if (block->type != info.type)
-			goto error;
+			goto error_fd;
 		info.paddr = block->extend_paddr;
 		info.size = block->extend_size;
 		info.handle = block->extend_handle;
 		switch (info.type) {
 		case DMA_BUF_TYPE_VIDEODEC_ES:
-			/*
-			 * false positive: guaranteed by dma-buf framework: priv is set on export
-			 * for VIDEODEC_ES buffers
-			 */
-			/* coverity[NULL_FIELD] */
-			memcpy(&info.buffer.vdecdata, block->priv,
-				sizeof(struct dmabuf_videodec_es_data));
+			if (block->priv)
+				memcpy(&info.buffer.vdecdata, block->priv,
+					sizeof(struct dmabuf_videodec_es_data));
 			break;
 		default:
 			break;
@@ -1390,7 +1421,17 @@ static int dmabuf_manage_alloc_dmabuf(unsigned long args)
 	if (info.type == DMA_BUF_TYPE_DMABUF && codec_mm_vdec_es_cma_backend_supported()) {
 		u64 ta_paddr = 0;
 
-		if (!codec_mm_vdec_es_cma_alloc(PAGE_ALIGN(info.size), &ta_paddr, false)) {
+		/* the codec_mm path below is the fallback: no retry here */
+		if (!codec_mm_vdec_es_cma_try_alloc(PAGE_ALIGN(info.size), &ta_paddr)) {
+			if (upper_32_bits(ta_paddr)) {
+				pr_err("%s, ta_paddr:%llx exceed 32bit\n",
+				       __func__, ta_paddr);
+				if (codec_mm_vdec_es_cma_free(ta_paddr,
+					PAGE_ALIGN(info.size), false))
+					pr_error("free ta_paddr %llx failed\n", ta_paddr);
+				goto error_alloc_object;
+			}
+
 			block->handle = info.handle;
 			block->type = info.type;
 			block->size = PAGE_ALIGN(info.size);
@@ -1399,7 +1440,9 @@ static int dmabuf_manage_alloc_dmabuf(unsigned long args)
 
 			dbuf = get_dmabuf(block, fd_flags);
 			if (!dbuf) {
-				codec_mm_vdec_es_cma_free(ta_paddr, PAGE_ALIGN(info.size), false);
+				if (codec_mm_vdec_es_cma_free(ta_paddr,
+					PAGE_ALIGN(info.size), false))
+					pr_error("free ta_paddr %llx failed\n", ta_paddr);
 				goto error_alloc_object;
 			}
 
@@ -1438,6 +1481,7 @@ static int dmabuf_manage_alloc_dmabuf(unsigned long args)
 	return res;
 error_fd:
 	dma_buf_put(dbuf);
+	return res;
 error_alloc:
 	codec_mm_free_for_dma("dmabuf", block->paddr);
 error_alloc_object:
@@ -1471,7 +1515,17 @@ static int dmabuf_manage_extend_alloc_dmabuf(unsigned long args)
 	if (info.type == DMA_BUF_TYPE_DMABUF && codec_mm_vdec_es_cma_backend_supported()) {
 		u64 ta_paddr = 0;
 
-		if (!codec_mm_vdec_es_cma_alloc(PAGE_ALIGN(info.size), &ta_paddr, false)) {
+		/* the codec_mm path below is the fallback: no retry here */
+		if (!codec_mm_vdec_es_cma_try_alloc(PAGE_ALIGN(info.size), &ta_paddr)) {
+			if (upper_32_bits(ta_paddr)) {
+				pr_err("%s, ta_paddr:%llx exceed 32bit\n",
+				       __func__, ta_paddr);
+				if (codec_mm_vdec_es_cma_free(ta_paddr,
+					PAGE_ALIGN(info.size), false))
+					pr_error("free ta_paddr %llx failed\n", ta_paddr);
+				goto error_alloc_object;
+			}
+
 			block->extend_handle = info.handle;
 			block->type = info.type;
 			block->extend_size = PAGE_ALIGN(info.size);
@@ -1480,7 +1534,9 @@ static int dmabuf_manage_extend_alloc_dmabuf(unsigned long args)
 
 			dbuf = get_dmabuf(block, fd_flags);
 			if (!dbuf) {
-				codec_mm_vdec_es_cma_free(ta_paddr, PAGE_ALIGN(info.size), false);
+				if (codec_mm_vdec_es_cma_free(ta_paddr,
+					PAGE_ALIGN(info.size), false))
+					pr_error("free ta_paddr %llx failed\n", ta_paddr);
 				goto error_alloc_object;
 			}
 
@@ -1518,6 +1574,7 @@ static int dmabuf_manage_extend_alloc_dmabuf(unsigned long args)
 	return res;
 error_fd:
 	dma_buf_put(dbuf);
+	return res;
 error_alloc:
 	codec_mm_free_for_dma("dmabuf", block->extend_paddr);
 error_alloc_object:
@@ -1879,7 +1936,8 @@ error:
 
 #if IS_ENABLED(CONFIG_AMLOGIC_OPTEE)
 static int dmabuf_manage_secure_channel_init(struct secure_channel_info *channel,
-	u32 version, u32 id_high, u32 id_low, u32 block_size, u32 padding_size)
+	u32 version, u32 id_high, u32 id_low, u32 block_size, u32 padding_size,
+	u32 force_buf_num)
 {
 	int res = 0;
 	u32 in_len = 0;
@@ -1901,8 +1959,12 @@ static int dmabuf_manage_secure_channel_init(struct secure_channel_info *channel
 	}
 
 	config = secure_vdec_config;
-	buf_num = secure_buf_num_of_channel ?
-		secure_buf_num_of_channel : DEFAULT_SECURE_BUFFER_NUM_OF_CHANNEL;
+	if (force_buf_num)
+		buf_num = force_buf_num;
+	else
+		buf_num = secure_buf_num_of_channel ?
+			secure_buf_num_of_channel :
+			DEFAULT_SECURE_BUFFER_NUM_OF_CHANNEL;
 	config |= (1 << 28);
 	config |= (1 << 8);
 	allocsize = (block_size + padding_size) * buf_num;
@@ -2071,6 +2133,9 @@ static int dmabuf_manage_secmem_get_padding_size(struct secure_channel_info *cha
 	struct tee_param param[TEE_CMD_PARAM_NUM] = { 0 };
 	struct tee_ioctl_invoke_arg inv_arg = { 0 };
 
+	if (!channel || !padding_size)
+		return -1;
+
 	shm_data = tee_shm_get_va(channel->shm_pool, 0);
 	if (IS_ERR(shm_data)) {
 		res = -EBUSY;
@@ -2115,13 +2180,24 @@ static struct secure_channel_info *
 dmabuf_manage_channel_init_and_range(struct secure_pool_info *pool)
 {
 	struct secure_channel_info *channel;
+	struct secure_channel_info *ch;
 	u64 paddr = 0;
 	u64 capacity = 0;
-	int res;
+	int res = -1;
+	u32 exist_channels = 0;
+	u32 buf_num = 0;
 	uuid_t uuid = SECMEM_TA_UUID;
 
 	if (!pool || !g_secmem_context)
 		return NULL;
+
+	if (secure_third_channel_single_buf &&
+	    pool->version >= SECURE_HEAP_GEN_POOL_VERSION) {
+		list_for_each_entry(ch, &pool->pool_node, pool_node)
+			exist_channels++;
+		if (exist_channels >= 2)
+			buf_num = 1;
+	}
 
 	channel = kzalloc(sizeof(*channel), GFP_KERNEL);
 	if (!channel)
@@ -2147,7 +2223,7 @@ dmabuf_manage_channel_init_and_range(struct secure_pool_info *pool)
 
 	res = dmabuf_manage_secure_channel_init(channel, pool->version,
 		pool->id_high, pool->id_low, pool->block_size,
-		channel->padding_size);
+		channel->padding_size, buf_num);
 	if (res)
 		goto error_free_shm;
 
@@ -2227,6 +2303,8 @@ static int dmabuf_manage_secmem_pool_init(u32 id_high, u32 id_low, u32 block_siz
 	pool->id_high = id_high;
 	pool->id_low = id_low;
 	pool->block_size = block_size;
+	INIT_LIST_HEAD(&pool->block_node);
+	INIT_LIST_HEAD(&pool->pool_node);
 	if (block_size <= DMABUF_MANAGE_BLOCK_MIN_SIZE_KB) {
 		codec_flags = 0x3;
 		codec_flags |= 0x8;
@@ -2243,10 +2321,13 @@ static int dmabuf_manage_secmem_pool_init(u32 id_high, u32 id_low, u32 block_siz
 		tvp_set = 4;
 
 	if (!g_secmem_context) {
-		g_secmem_context = tee_client_open_context(NULL,
+		struct tee_context *ctx = tee_client_open_context(NULL,
 			dmabuf_manage_secmem_ctx_match, NULL, NULL);
-		if (IS_ERR(g_secmem_context))
+		if (IS_ERR(ctx)) {
+			res = PTR_ERR(ctx);
 			goto error_alloc;
+		}
+		g_secmem_context = ctx;
 	}
 
 	if (version >= SECURE_HEAP_GEN_POOL_VERSION) {
@@ -2258,8 +2339,6 @@ static int dmabuf_manage_secmem_pool_init(u32 id_high, u32 id_low, u32 block_siz
 			goto error_alloc;
 		}
 
-		INIT_LIST_HEAD(&pool->block_node);
-		INIT_LIST_HEAD(&pool->pool_node);
 		list_add_tail(&channel->pool_node, &pool->pool_node);
 		g_channel_count++;
 		list_add_tail(&pool->node, &pool_list);
@@ -2322,9 +2401,6 @@ static int dmabuf_manage_secmem_pool_init(u32 id_high, u32 id_low, u32 block_siz
 
 	if (res)
 		goto error_open_session;
-
-	INIT_LIST_HEAD(&pool->block_node);
-	INIT_LIST_HEAD(&pool->pool_node);
 
 	list_add_tail(&pool->node, &pool_list);
 	return 0;
@@ -2445,7 +2521,6 @@ static long dmabuf_manage_register_channel(unsigned long args)
 
 	pool = dmabuf_manage_get_secure_vdec_pool(channel->id_high, channel->id_low);
 	if (pool) {
-		pool->channel_register = 1;
 		block = (struct dmabuf_manage_block *)
 			kzalloc(sizeof(*block), GFP_KERNEL);
 		if (!block)
@@ -2463,6 +2538,8 @@ static long dmabuf_manage_register_channel(unsigned long args)
 		fd = dma_buf_fd(dbuf, fd_flags);
 		if (fd < 0)
 			goto error_fd;
+		/* only a channel fd that reached userspace owns the pool */
+		pool->channel_register = 1;
 	} else {
 		goto error_copy;
 	}
@@ -2470,13 +2547,26 @@ static long dmabuf_manage_register_channel(unsigned long args)
 	mutex_unlock(&g_secure_pool_mutex);
 	return fd;
 error_fd:
+	/* detach the channel first: buf_release must not touch the pool */
+	block->priv = NULL;
+	block->type = DMA_BUF_TYPE_INVALID;
+	/*
+	 * Roll back under the same lock hold. Tear the pool down only when no
+	 * channel fd owns it and no secure buffer lives in it: otherwise an
+	 * earlier channel or a buffer still in use by the decoder needs it.
+	 */
+	if (!pool->channel_register && list_empty(&pool->block_node))
+		dmabuf_manage_release_dmabufheap_resource(pool);
+	mutex_unlock(&g_secure_pool_mutex);
 	dma_buf_put(dbuf);
+	kfree(channel);
+	return fd;
 error_export:
 	kfree(block);
 error_alloc_object:
 error_copy:
-	kfree(channel);
 error_alloc_channel:
+	kfree(channel);
 	mutex_unlock(&g_secure_pool_mutex);
 	return -EFAULT;
 }
@@ -2842,6 +2932,9 @@ static int dmabuf_manage_genpool_block_alloc(struct secure_pool_info *pool,
 	struct secure_channel_info *channel;
 	u64 alloc_addr;
 	u32 alloc_size;
+
+	if (!pool || !phyaddr || !out_channel)
+		return -EINVAL;
 
 	/*
 	 * false positive: list.h list macro expansion: list head is
@@ -3279,6 +3372,7 @@ static struct mconfig dmabuf_manage_configs[] = {
 	MC_PI32("dmabuf_manage_version", &dmabuf_manage_version),
 	MC_PI32("secure_stand_heap_version", &secure_stand_heap_version),
 	MC_PI32("secure_buf_num_of_channel", &secure_buf_num_of_channel),
+	MC_PI32("secure_third_channel_single_buf", &secure_third_channel_single_buf),
 	MC_PI32("force_secmem_v3", &force_secmem_v3),
 	MC_PI32("secure_custom_size_alloc_multiple", &secure_custom_size_alloc_multiple),
 	MC_PI32("secure_scaling_factor_numerator", &secure_scaling_factor_numerator),
@@ -3311,10 +3405,10 @@ static int dmabuf_manage_release_secmem_session(void)
 			g_shm_pool = NULL;
 		}
 
-		if (g_secmem_context) {
-			tee_client_close_session(g_secmem_context, g_secmem_session.session);
-			tee_client_close_context(g_secmem_context);
-			g_secmem_context = NULL;
+		if (g_no_head_context) {
+			tee_client_close_session(g_no_head_context, g_secmem_session.session);
+			tee_client_close_context(g_no_head_context);
+			g_no_head_context = NULL;
 		}
 		g_secmem_inited = 0;
 	}

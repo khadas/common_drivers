@@ -34,10 +34,19 @@ struct optee_vdec_mem_ops {
 
 #if IS_REACHABLE(CONFIG_AMLOGIC_OPTEE)
 int optee_register_vdec_mem_ops(const struct optee_vdec_mem_ops *ops);
+/*
+ * Unregister @ops. Waits for the alloc/free/backend_supported callbacks
+ * in flight, so the caller may tear down its backend once this returns.
+ */
+void optee_unregister_vdec_mem_ops(const struct optee_vdec_mem_ops *ops);
 #else
 static inline int optee_register_vdec_mem_ops(const struct optee_vdec_mem_ops *ops)
 {
 	return -EOPNOTSUPP;
+}
+
+static inline void optee_unregister_vdec_mem_ops(const struct optee_vdec_mem_ops *ops)
+{
 }
 #endif
 

@@ -487,6 +487,22 @@ static struct dma_buf *meson_cma_heap_allocate(struct dma_heap *heap,
 		ret = -ENOMEM;
 		goto free_cma;
 	}
+	/*
+	 * For uncached buffers, we need to initially flush cpu cache, since
+	 * the __GFP_ZERO on the allocation means the zeroing was done by the
+	 * cpu and thus it is likely cached. Map (and implicitly flush) and
+	 * unmap it now so we don't get corruption later on. Done before the
+	 * export: a failure then unwinds here instead of going through the
+	 * release callback, which would undo accounting never done.
+	 */
+	if (buffer->uncached) {
+		ret = dma_map_sgtable(dma_heap_get_dev(heap), table,
+						DMA_BIDIRECTIONAL, 0);
+		if (ret)
+			goto free_pages;
+		dma_unmap_sgtable(dma_heap_get_dev(heap), table,
+						DMA_BIDIRECTIONAL, 0);
+	}
 	/* create the dmabuf */
 	exp_info.exp_name = dma_heap_get_name(heap);
 	exp_info.ops = &meson_cma_heap_buf_ops;
@@ -497,22 +513,6 @@ static struct dma_buf *meson_cma_heap_allocate(struct dma_heap *heap,
 	if (IS_ERR(dmabuf)) {
 		ret = PTR_ERR(dmabuf);
 		goto free_pages;
-	}
-	/*
-	 * For uncached buffers, we need to initially flush cpu cache, since
-	 * the __GFP_ZERO on the allocation means the zeroing was done by the
-	 * cpu and thus it is likely cached. Map (and implicitly flush) and
-	 * unmap it now so we don't get corruption later on.
-	 */
-	if (buffer->uncached) {
-		ret = dma_map_sgtable(dma_heap_get_dev(heap), table,
-						DMA_BIDIRECTIONAL, 0);
-		if (ret) {
-			ret = -ENOMEM;
-			goto free_pages;
-		}
-		dma_unmap_sgtable(dma_heap_get_dev(heap), table,
-						DMA_BIDIRECTIONAL, 0);
 	}
 
 	/* for tee secure protect */

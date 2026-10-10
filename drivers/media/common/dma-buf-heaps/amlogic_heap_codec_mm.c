@@ -519,8 +519,10 @@ static struct dma_buf *codec_mm_heap_do_allocate(struct dma_heap *heap,
 	if (buffer->uncached && (!(heap_flags & DMABUF_FLAG_EXTEND_PROTECTED))) {
 		ret = dma_map_sgtable(dma_heap_get_dev(heap), table,
 						DMA_BIDIRECTIONAL, 0);
-		if (ret)
-			goto free_tables;
+		if (ret) {
+			dma_buf_put(dmabuf);
+			return ERR_PTR(ret);
+		}
 		dma_unmap_sgtable(dma_heap_get_dev(heap), table,
 						DMA_BIDIRECTIONAL, 0);
 	}

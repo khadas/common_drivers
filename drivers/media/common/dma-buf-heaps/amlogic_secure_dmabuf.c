@@ -305,7 +305,19 @@ static struct dma_buf *secure_heap_do_allocate(struct dma_heap *heap,
 
 	dmabuf = dma_buf_export(&exp_info);
 	if (IS_ERR(dmabuf)) {
+		u64 handle = 0;
+
 		ret = PTR_ERR(dmabuf);
+		if (block->version > SECURE_HEAP_USER_TA_VERSION &&
+		    block->handle_extend)
+			handle = block->handle_extend;
+		else if (block->handle)
+			handle = block->handle;
+		if (handle &&
+		    dmabuf_manage_secure_block_free(block->id_high,
+				block->id_low, handle,
+				block->size, block->version))
+			pr_error("secure block %llx free failed\n", handle);
 		goto free_tables;
 	}
 
@@ -315,7 +327,10 @@ static struct dma_buf *secure_heap_do_allocate(struct dma_heap *heap,
 free_tables:
 	sg_free_table(table);
 free_priv_buffer:
-	free_page((unsigned long)block);
+	if (buffer->block_page)
+		free_reserved_page(buffer->block_page);
+	else
+		free_page((unsigned long)block);
 free_buffer:
 	kfree(buffer);
 	return ERR_PTR(ret);

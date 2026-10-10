@@ -102,6 +102,9 @@ static void clear_es_heap_detach(struct dma_buf *dmabuf,
 	struct clear_es_heap_buffer *buffer = dmabuf->priv;
 	struct dma_heap_attachment *a = attachment->priv;
 
+	if (!buffer || !a)
+		return;
+
 	mutex_lock(&buffer->lock);
 	list_del(&a->list);
 	mutex_unlock(&buffer->lock);
@@ -116,9 +119,14 @@ static struct sg_table *clear_es_heap_map_dma_buf
 					enum dma_data_direction direction)
 {
 	struct dma_heap_attachment *a = attachment->priv;
-	struct sg_table *table = a->table;
+	struct sg_table *table;
 	int attr = 0;
 	int ret;
+
+	if (!a || !a->table)
+		return ERR_PTR(-EINVAL);
+
+	table = a->table;
 
 	if (a->uncached)
 		attr = DMA_ATTR_SKIP_CPU_SYNC;
@@ -138,6 +146,9 @@ static void clear_es_heap_unmap_dma_buf
 {
 	struct dma_heap_attachment *a = attachment->priv;
 	int attr = 0;
+
+	if (!a || !table)
+		return;
 
 	if (a->uncached)
 		attr = DMA_ATTR_SKIP_CPU_SYNC;
@@ -314,11 +325,20 @@ static void clear_es_heap_dma_buf_release(struct dma_buf *dmabuf)
 {
 	struct clear_es_heap_buffer *buffer = dmabuf->priv;
 	struct sg_table *table = &buffer->sg_table;
+	struct page *pg;
 	phys_addr_t paddr;
 
 	clear_es_heap_zero_buffer(buffer);
 
-	paddr = PFN_PHYS(page_to_pfn(sg_page(table->sgl)));
+	/* sg_page() may model table->sgl as possibly NULL: fall back to the
+	 * authoritative allocation base recorded in buffer->paddr.
+	 */
+	pg = sg_page(table->sgl);
+	if (!pg)
+		paddr = buffer->paddr;
+	else
+		paddr = PFN_PHYS(page_to_pfn(pg));
+
 	if (buffer->from_es_cma) {
 		if (codec_mm_vdec_es_cma_free(paddr, PAGE_ALIGN(buffer->len),
 					      false))
@@ -357,6 +377,9 @@ static struct dma_buf *clear_es_heap_do_allocate(struct dma_heap *heap,
 	u64 paddr = 0;
 	int ret = -ENOMEM;
 
+	if (!len || (BITS_PER_LONG == 64 && upper_32_bits(len)))
+		return ERR_PTR(-EINVAL);
+
 	buffer = kzalloc(sizeof(*buffer), GFP_KERNEL);
 	if (!buffer)
 		return ERR_PTR(-ENOMEM);
@@ -373,8 +396,8 @@ static struct dma_buf *clear_es_heap_do_allocate(struct dma_heap *heap,
 
 	buffer->from_es_cma = codec_mm_vdec_es_cma_backend_supported();
 	if (buffer->from_es_cma) {
-		ret = codec_mm_vdec_es_cma_alloc(PAGE_ALIGN(len), &paddr,
-						 false);
+		/* codec_mm is the fallback below: single attempt, no retry */
+		ret = codec_mm_vdec_es_cma_try_alloc(PAGE_ALIGN(len), &paddr);
 		if (ret) {
 			/* es pool busy/exhausted: retry on the regular
 			 * codec_mm dma path; free then uses free_for_dma.
@@ -397,6 +420,8 @@ static struct dma_buf *clear_es_heap_do_allocate(struct dma_heap *heap,
 	}
 	sg_set_page(table->sgl, pfn_to_page(PFN_DOWN(buffer->paddr)), len, 0);
 
+	clear_es_heap_zero_buffer(buffer);
+
 	/* create the dmabuf */
 	exp_info.exp_name = dma_heap_get_name(heap);
 	exp_info.ops = &clear_es_heap_buf_ops;
@@ -408,21 +433,15 @@ static struct dma_buf *clear_es_heap_do_allocate(struct dma_heap *heap,
 		ret = PTR_ERR(dmabuf);
 		goto free_tables;
 	}
-	/*
-	 * For uncached buffers, we need to initially flush cpu cache.
-	 * The vdec es cma pool recycles pages that were last written by
-	 * the secure world, the lines are likely cached. Map (and
-	 * implicitly flush) and unmap it now so we don't get corruption
-	 * later on.
-	 */
-	if (buffer->uncached) {
-		ret = dma_map_sgtable(dma_heap_get_dev(heap), table,
-				      DMA_BIDIRECTIONAL, 0);
-		if (ret)
-			goto free_tables;
-		dma_unmap_sgtable(dma_heap_get_dev(heap), table,
-				  DMA_BIDIRECTIONAL, 0);
+
+	ret = dma_map_sgtable(dma_heap_get_dev(heap), table,
+			      DMA_BIDIRECTIONAL, 0);
+	if (ret) {
+		dma_buf_put(dmabuf);
+		return ERR_PTR(ret);
 	}
+	dma_unmap_sgtable(dma_heap_get_dev(heap), table,
+			  DMA_BIDIRECTIONAL, 0);
 
 	return dmabuf;
 free_tables:

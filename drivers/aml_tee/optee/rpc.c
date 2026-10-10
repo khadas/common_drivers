@@ -11,6 +11,7 @@
 #include <linux/atomic.h>
 #include <linux/workqueue.h>
 #include <linux/mm.h>
+#include <linux/rwsem.h>
 #include <linux/amlogic/tee_drv.h>
 #include <linux/amlogic/optee_vdec_mem.h>
 #include "optee_private.h"
@@ -519,25 +520,51 @@ out:
 	mutex_unlock(&timer->mutex);
 }
 
+/*
+ * The rpc handlers call the ops under the read side, so that
+ * unregistration (write side) waits for the callbacks in flight and
+ * the owner module can go away safely afterwards.
+ */
 static const struct optee_vdec_mem_ops *vdec_mem_ops;
+static DECLARE_RWSEM(vdec_mem_ops_rwsem);
 
 int optee_register_vdec_mem_ops(const struct optee_vdec_mem_ops *ops)
 {
+	int ret = 0;
+
 	if (!ops || !ops->alloc || !ops->free)
 		return -EINVAL;
-	if (vdec_mem_ops)
-		return -EBUSY;
 
-	vdec_mem_ops = ops;
-	return 0;
+	down_write(&vdec_mem_ops_rwsem);
+	if (vdec_mem_ops)
+		ret = -EBUSY;
+	else
+		vdec_mem_ops = ops;
+	up_write(&vdec_mem_ops_rwsem);
+
+	return ret;
 }
 EXPORT_SYMBOL_GPL(optee_register_vdec_mem_ops);
 
+void optee_unregister_vdec_mem_ops(const struct optee_vdec_mem_ops *ops)
+{
+	down_write(&vdec_mem_ops_rwsem);
+	if (vdec_mem_ops == ops)
+		vdec_mem_ops = NULL;
+	up_write(&vdec_mem_ops_rwsem);
+}
+EXPORT_SYMBOL_GPL(optee_unregister_vdec_mem_ops);
+
 static bool optee_vdec_mem_backend_supported(void)
 {
+	bool ret = false;
+
+	down_read(&vdec_mem_ops_rwsem);
 	if (vdec_mem_ops && vdec_mem_ops->backend_supported)
-		return vdec_mem_ops->backend_supported();
-	return false;
+		ret = vdec_mem_ops->backend_supported();
+	up_read(&vdec_mem_ops_rwsem);
+
+	return ret;
 }
 
 static void handle_rpc_func_cmd_vdec_mem_alloc(struct tee_context *ctx,
@@ -558,16 +585,20 @@ static void handle_rpc_func_cmd_vdec_mem_alloc(struct tee_context *ctx,
 	size = arg->params[0].u.value.a;
 	clear_pagemap = arg->params[0].u.value.b;
 
-	if (!size || !vdec_mem_ops || !vdec_mem_ops->alloc) {
+	down_read(&vdec_mem_ops_rwsem);
+	if (!size || !vdec_mem_ops) {
 		arg->ret = vdec_mem_ops ?
 			TEEC_ERROR_BAD_PARAMETERS : TEEC_ERROR_NOT_SUPPORTED;
+		up_read(&vdec_mem_ops_rwsem);
 		return;
 	}
 
 	if (vdec_mem_ops->alloc(size, &paddr, clear_pagemap)) {
 		arg->ret = TEEC_ERROR_OUT_OF_MEMORY;
+		up_read(&vdec_mem_ops_rwsem);
 		return;
 	}
+	up_read(&vdec_mem_ops_rwsem);
 
 	arg->params[1].u.value.a = lower_32_bits(paddr);
 	arg->params[1].u.value.b = upper_32_bits(paddr);
@@ -594,9 +625,11 @@ static void handle_rpc_func_cmd_vdec_mem_free(struct tee_context *ctx,
 	size = arg->params[0].u.value.c;
 	restore_pagemap = arg->params[1].u.value.a;
 
-	if (!size || !vdec_mem_ops || !vdec_mem_ops->free) {
+	down_read(&vdec_mem_ops_rwsem);
+	if (!size || !vdec_mem_ops) {
 		arg->ret = vdec_mem_ops ?
 			TEEC_ERROR_BAD_PARAMETERS : TEEC_ERROR_NOT_SUPPORTED;
+		up_read(&vdec_mem_ops_rwsem);
 		return;
 	}
 
@@ -604,6 +637,7 @@ static void handle_rpc_func_cmd_vdec_mem_free(struct tee_context *ctx,
 		arg->ret = TEEC_ERROR_OUT_OF_MEMORY;
 	else
 		arg->ret = TEEC_SUCCESS;
+	up_read(&vdec_mem_ops_rwsem);
 }
 
 static void handle_rpc_func_cmd_vdec_mem_check(struct optee_msg_arg *arg)

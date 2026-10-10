@@ -61,6 +61,7 @@ static u32 di_force_rotate;
 static int di_keep_memory;
 u32 dp_buf_mgr_print_flag;
 static u32 pause_frame_count = 5;
+static u32 send_frame_on_pause;
 
 static DEFINE_MUTEX(di_process_mutex);
 
@@ -842,7 +843,7 @@ static void queue_repeat_frame_to_di(struct di_process_dev *dev)
 	struct file *file = NULL;
 	bool vf_from_player = true;
 
-	if (!dev || !dev->inited || !dev->last_file)
+	if (!dev || !dev->inited || !dev->last_file || !send_frame_on_pause)
 		return;
 
 	file = dev->last_file;
@@ -1871,7 +1872,7 @@ static int di_process_set_frame(struct di_process_dev *dev, struct frame_info_t 
 		vf->source_type == VFRAME_SOURCE_TYPE_TUNER)
 		vf_from_player = false;
 
-	if (frame_info->private_flag && !dev->cur_is_i && vf_from_player) {
+	if (frame_info->private_flag && !dev->cur_is_i && vf_from_player && send_frame_on_pause) {
 		dp_print(dev->index, PRINT_OTHER, "video pause, need update frame.\n");
 		is_pause_frame = true;
 	}
@@ -2612,8 +2613,7 @@ static ssize_t di_force_rotate_store(const struct class *cla,
 }
 
 static ssize_t pause_frame_count_show(const struct class *class,
-	const struct class_attribute *attr,
-	char *buf)
+	const struct class_attribute *attr, char *buf)
 {
 	int len = 0;
 
@@ -2623,8 +2623,7 @@ static ssize_t pause_frame_count_show(const struct class *class,
 }
 
 static ssize_t pause_frame_count_store(const struct class *class,
-	const struct class_attribute *attr,
-	const char *buf, size_t count)
+	const struct class_attribute *attr, const char *buf, size_t count)
 {
 	long tmp;
 	int ret;
@@ -2634,6 +2633,30 @@ static ssize_t pause_frame_count_store(const struct class *class,
 		return ret;
 
 	pause_frame_count = tmp;
+	return count;
+}
+
+static ssize_t send_frame_on_pause_show(const struct class *cla,
+	const struct class_attribute *attr, char *buf)
+{
+	int len = 0;
+
+	len = sprintf(buf + len, "send_frame_on_pause is %d.\n", send_frame_on_pause);
+
+	return len;
+}
+
+static ssize_t send_frame_on_pause_store(const struct class *cla,
+	const struct class_attribute *attr, const char *buf, size_t count)
+{
+	long tmp;
+	int ret;
+
+	ret = kstrtol(buf, 0, &tmp);
+	if (ret != 0)
+		return ret;
+
+	send_frame_on_pause = tmp;
 	return count;
 }
 
@@ -2655,6 +2678,7 @@ static CLASS_ATTR_RW(di_pre_buf_count_postlink);
 static CLASS_ATTR_RW(compression_ratio_limit);
 static CLASS_ATTR_RW(di_force_rotate);
 static CLASS_ATTR_RW(pause_frame_count);
+static CLASS_ATTR_RW(send_frame_on_pause);
 
 static struct attribute *di_process_class_attrs[] = {
 	&class_attr_print_flag.attr,
@@ -2675,6 +2699,7 @@ static struct attribute *di_process_class_attrs[] = {
 	&class_attr_compression_ratio_limit.attr,
 	&class_attr_di_force_rotate.attr,
 	&class_attr_pause_frame_count.attr,
+	&class_attr_send_frame_on_pause.attr,
 	NULL
 };
 

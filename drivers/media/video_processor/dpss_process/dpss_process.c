@@ -98,6 +98,7 @@ static u32 low_memory_ctl;
 static bool is_dec_set_bypass_mode;
 static atomic_t dpss_instance_count = ATOMIC_INIT(0);
 static u32 pause_frame_count = 5;
+static u32 send_frame_on_pause;
 static DEFINE_MUTEX(dpss_process_mutex);
 static DEFINE_MUTEX(play_speed_mutex);
 static struct display_speed_t display_speed[DPSSPR_POOL_SIZE];
@@ -1410,7 +1411,7 @@ static void queue_repeat_frame_to_dpss(struct dpss_process_dev *dev)
 	struct file *file = NULL;
 	bool vf_from_player = true;
 
-	if (!dev || !dev->inited || !dev->last_file)
+	if (!dev || !dev->inited || !dev->last_file || !send_frame_on_pause)
 		return;
 
 	file = dev->last_file;
@@ -3279,7 +3280,11 @@ static int dpss_process_set_frame(struct dpss_process_dev *dev, struct frame_inf
 	frame_index = vf->frame_index;
 	dev->last_vf = *vf;
 
-	if (frame_info->private_flag && !dev->cur_is_i && !vf_from_vdin && !is_dtv_src) {
+	if (frame_info->private_flag &&
+		!dev->cur_is_i &&
+		!vf_from_vdin &&
+		!is_dtv_src &&
+		send_frame_on_pause) {
 		dp_print(dev->index, PRINT_OTHER, "video pause, need update frame.\n");
 		is_pause_frame = true;
 	}
@@ -4448,6 +4453,30 @@ static ssize_t pause_frame_count_store(const struct class *class,
 	return count;
 }
 
+static ssize_t send_frame_on_pause_show(const struct class *cla,
+	const struct class_attribute *attr, char *buf)
+{
+	int len = 0;
+
+	len = sprintf(buf + len, "send_frame_on_pause is %d.\n", send_frame_on_pause);
+
+	return len;
+}
+
+static ssize_t send_frame_on_pause_store(const struct class *cla,
+	const struct class_attribute *attr, const char *buf, size_t count)
+{
+	long tmp;
+	int ret;
+
+	ret = kstrtol(buf, 0, &tmp);
+	if (ret != 0)
+		return ret;
+
+	send_frame_on_pause = tmp;
+	return count;
+}
+
 static CLASS_ATTR_RW(print_flag);
 static CLASS_ATTR_RO(total_get_count);
 static CLASS_ATTR_RO(total_put_count);
@@ -4480,6 +4509,7 @@ static CLASS_ATTR_RW(nr_out_fmt_ctl);
 static CLASS_ATTR_RW(low_memory_ctl);
 static CLASS_ATTR_RW(reset_delta_time);
 static CLASS_ATTR_RW(pause_frame_count);
+static CLASS_ATTR_RW(send_frame_on_pause);
 
 static struct attribute *dpss_process_class_attrs[] = {
 	&class_attr_print_flag.attr,
@@ -4514,6 +4544,7 @@ static struct attribute *dpss_process_class_attrs[] = {
 	&class_attr_low_memory_ctl.attr,
 	&class_attr_reset_delta_time.attr,
 	&class_attr_pause_frame_count.attr,
+	&class_attr_send_frame_on_pause.attr,
 	NULL
 };
 

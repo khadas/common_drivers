@@ -242,6 +242,9 @@ static u32 write_once_cache(struct data_pipe_s *pipe, struct cyclic_cache_s *cac
 	u32 empty_size = 0;
 	char *cache_end = NULL;
 
+	if (!cache || !cache->cache || !pipe)
+		return TEEC_ERROR_BAD_PARAMETERS;
+
 	if (is_cache_empty(pipe->status, cache)) {
 		once_write_size = MIN(*to_write_size, cache->cache_size);
 		if (once_write_size &&
@@ -574,6 +577,7 @@ u32 tee_ioctl_open_data_pipe(struct tee_context *tee_ctx,
 {
 	struct tee_iocl_data_pipe_context pipe_ctx;
 	struct data_pipe_s *pipe_ptr = NULL;
+	long wait_ret = 0;
 
 	DEBUG("enter function %s\n", __func__);
 
@@ -624,8 +628,13 @@ u32 tee_ioctl_open_data_pipe(struct tee_context *tee_ctx,
 		// wait to set the status for STATUS_OPENED or STATUS_CLOSED
 		DEBUG("start block in function open_data_pipe, status = %d\n",
 				pipe_ptr->status);
-		wait_event_interruptible_timeout(g_wait_queue_for_open,
+		/* coverity[check_return] */
+		wait_ret = wait_event_interruptible_timeout(g_wait_queue_for_open,
 				pipe_ptr->status != STATUS_OPENING, 5 * HZ);
+		if (wait_ret <= 0) {
+			ERROR("wait event timeout or failed: %ld\n", wait_ret);
+			return TEE_ERROR_ACCESS_DENIED;
+		}
 		DEBUG("end block in function open_data_pipe, status = %d\n",
 				pipe_ptr->status);
 
@@ -860,6 +869,7 @@ u32 tee_ioctl_accept_data_pipe(struct tee_context *tee_ctx,
 	wake_up_interruptible(&g_wait_queue_for_open);
 
 	DEBUG("start block in function accept_data_pipe\n");
+	/* coverity[check_return] */
 	wait_status = wait_event_interruptible(g_wait_queue_for_accept,
 			(pipe = get_opening_pipe()) || g_stop_accept);
 	if (wait_status) {

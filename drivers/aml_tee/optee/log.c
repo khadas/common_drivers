@@ -218,7 +218,7 @@ err:
 
 void optee_log_uninit(void)
 {
-	struct arm_smccc_res smccc;
+	struct arm_smccc_res smccc = { 0 };
 
 	if (!logger_initialized)
 		return;

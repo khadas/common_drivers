@@ -33,7 +33,7 @@ static int get_share_memory(void)
 
 int tee_demux_set(enum tee_dmx_cmd cmd, void *data, u32 len)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = { 0 };
 
 	if (!data || !len || get_share_memory())
 		return -1;
@@ -50,7 +50,7 @@ EXPORT_SYMBOL(tee_demux_set);
 int tee_demux_get(enum tee_dmx_cmd cmd,
 				void *in, u32 in_len, void *out, u32 out_len)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = { 0 };
 
 	if (!out || !out_len || get_share_memory())
 		return -1;

@@ -1201,7 +1201,7 @@ static bool optee_msg_api_revision_is_compatible(optee_invoke_fn *invoke_fn)
 
 static bool optee_get_dynamic_shm_stats(optee_invoke_fn *invoke_fn)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = { 0 };
 
 	invoke_fn(OPTEE_SMC_GET_DYN_SHM_STATS, 0, 0, 0, 0, 0, 0, 0, &res);
 	if (res.a0 == OPTEE_SMC_RETURN_OK && res.a1 == 1)
@@ -1253,7 +1253,7 @@ optee_config_shm_memremap(optee_invoke_fn *invoke_fn, void **memremaped_shm)
 	union {
 		struct arm_smccc_res smccc;
 		struct optee_smc_get_shm_config_result result;
-	} res, logger_res;
+	} res = { 0 }, logger_res = { 0 };
 	unsigned long vaddr;
 	phys_addr_t paddr;
 	size_t size;

@@ -276,13 +276,21 @@ static void timer_work_task(struct work_struct *work)
 {
 	struct tee_ioctl_invoke_arg arg = { 0 };
 	struct tee_param params[4] = { 0 };
-	struct optee_timer_data *timer_data = container_of((struct delayed_work *)work,
-			struct optee_timer_data, work);
-	struct tee_context *ctx = timer_data->ctx;
-	struct tee_device *teedev = ctx->teedev;
+	struct optee_timer_data *timer_data = NULL;
+	struct tee_context *ctx = NULL;
 	struct optee *optee = NULL;
 	struct workqueue_struct *wq = NULL;
 	int ret = 0;
+
+	if (!work)
+		return;
+
+	timer_data = container_of((struct delayed_work *)work,
+			struct optee_timer_data, work);
+
+	ctx = timer_data->ctx;
+	if (!ctx || !ctx->teedev)
+		return;
 
 	if (atomic_read(&timer_data->work_canceled)) {
 		list_del(&timer_data->list_node);
@@ -310,7 +318,7 @@ static void timer_work_task(struct work_struct *work)
 		kfree(timer_data);
 		return;
 	} else {
-		optee = tee_get_drvdata(teedev);
+		optee = tee_get_drvdata(ctx->teedev);
 		if (!optee) {
 			pr_err("Can't find teedev!\n");
 			return;
@@ -327,6 +335,9 @@ void optee_timer_init(struct optee_timer *timer)
 {
 	struct workqueue_struct *wq = NULL;
 
+	if (!timer)
+		return;
+
 	mutex_init(&timer->mutex);
 	INIT_LIST_HEAD(&timer->timer_list);
 
@@ -341,31 +352,56 @@ void optee_timer_destroy(struct optee_timer *timer)
 	struct optee_timer_data *timer_data = NULL;
 	struct optee_timer_data *temp = NULL;
 
+	if (!timer)
+		return;
+
 	mutex_lock(&timer->mutex);
+
+	if (list_empty(&timer->timer_list)) {
+		mutex_unlock(&timer->mutex);
+		return;
+	}
+
 	list_for_each_entry_safe(timer_data, temp, &timer->timer_list, list_node) {
-		if (timer_data) {
-			cancel_delayed_work_sync(&timer_data->work);
-			list_del(&timer_data->list_node);
-			kfree(timer_data);
-		}
+		cancel_delayed_work_sync(&timer_data->work);
+		list_del(&timer_data->list_node);
+		kfree(timer_data);
 	}
 	mutex_unlock(&timer->mutex);
 
 	mutex_destroy(&timer->mutex);
-	destroy_workqueue(timer->wq);
+
+	if (timer->wq)
+		destroy_workqueue(timer->wq);
 }
 
 void optee_timer_missed_destroy(struct tee_context *ctx, u32 session)
 {
 	struct optee_timer_data *timer_data = NULL;
 	struct optee_timer_data *temp = NULL;
-	struct tee_device *teedev = ctx->teedev;
-	struct optee *optee = tee_get_drvdata(teedev);
-	struct optee_timer *timer = &optee->timer;
+	struct optee *optee = NULL;
+	struct optee_timer *timer = NULL;
+
+	if (!ctx || !ctx->teedev)
+		return;
+
+	optee = tee_get_drvdata(ctx->teedev);
+	if (!optee)
+		return;
+
+	timer = &optee->timer;
+	if (!timer)
+		return;
 
 	mutex_lock(&timer->mutex);
+
+	if (list_empty(&timer->timer_list)) {
+		mutex_unlock(&timer->mutex);
+		return;
+	}
+
 	list_for_each_entry_safe(timer_data, temp, &timer->timer_list, list_node) {
-		if (timer_data && timer_data->ctx == ctx && timer_data->sess == session) {
+		if (timer_data->ctx == ctx && timer_data->sess == session) {
 			cancel_delayed_work_sync(&timer_data->work);
 			list_del(&timer_data->list_node);
 			kfree(timer_data);
@@ -377,15 +413,33 @@ void optee_timer_missed_destroy(struct tee_context *ctx, u32 session)
 static void handle_rpc_func_cmd_timer_create(struct tee_context *ctx,
 					 struct optee_msg_arg *arg)
 {
-	struct optee_timer_data *timer_data;
-	struct tee_device *teedev = ctx->teedev;
-	struct optee *optee = tee_get_drvdata(teedev);
-	struct optee_timer *timer = &optee->timer;
-	struct workqueue_struct *wq = timer->wq;
+	struct optee_timer_data *timer_data = NULL;
+	struct optee *optee = NULL;
+	struct optee_timer *timer = NULL;
+	struct workqueue_struct *wq = NULL;
 
-	if (arg->num_params != 2 ||
+	if (!ctx || !ctx->teedev || !arg || arg->num_params != 2 ||
 	    arg->params[0].attr != OPTEE_MSG_ATTR_TYPE_VALUE_INPUT ||
 	    arg->params[1].attr != OPTEE_MSG_ATTR_TYPE_VALUE_INPUT) {
+		if (arg)
+			arg->ret = TEEC_ERROR_BAD_PARAMETERS;
+		return;
+	}
+
+	optee = tee_get_drvdata(ctx->teedev);
+	if (!optee) {
+		arg->ret = TEEC_ERROR_BAD_PARAMETERS;
+		return;
+	}
+
+	timer = &optee->timer;
+	if (!timer) {
+		arg->ret = TEEC_ERROR_BAD_PARAMETERS;
+		return;
+	}
+
+	wq = timer->wq;
+	if (!wq) {
 		arg->ret = TEEC_ERROR_BAD_PARAMETERS;
 		return;
 	}
@@ -411,20 +465,34 @@ static void handle_rpc_func_cmd_timer_create(struct tee_context *ctx,
 	queue_delayed_work(wq, &timer_data->work, msecs_to_jiffies(timer_data->timeout));
 
 	arg->ret = TEEC_SUCCESS;
+
+	/* coverity[leaked_storage] */
 }
 
 static void handle_rpc_func_cmd_timer_destroy(struct tee_context *ctx,
 					 struct optee_msg_arg *arg)
 {
-	u32 handle;
-	struct tee_device *teedev = ctx->teedev;
-	struct optee *optee = tee_get_drvdata(teedev);
-	struct optee_timer *timer = &optee->timer;
+	u32 handle = 0;
+	struct optee *optee = NULL;
+	struct optee_timer *timer = NULL;
 	struct optee_timer_data *timer_data = NULL;
 	struct optee_timer_data *temp = NULL;
 
-	if (arg->num_params != 1 ||
+	if (!ctx || !ctx->teedev || !arg || arg->num_params != 1 ||
 	    arg->params[0].attr != OPTEE_MSG_ATTR_TYPE_VALUE_INPUT) {
+		if (arg)
+			arg->ret = TEEC_ERROR_BAD_PARAMETERS;
+		return;
+	}
+
+	optee = tee_get_drvdata(ctx->teedev);
+	if (!optee) {
+		arg->ret = TEEC_ERROR_BAD_PARAMETERS;
+		return;
+	}
+
+	timer = &optee->timer;
+	if (!timer) {
 		arg->ret = TEEC_ERROR_BAD_PARAMETERS;
 		return;
 	}
@@ -476,20 +544,21 @@ static void handle_rpc_func_cmd_vdec_mem_alloc(struct tee_context *ctx,
 					       struct optee_msg_arg *arg)
 {
 	u64 paddr = 0;
-	u32 size;
-	u32 clear_pagemap;
+	u32 size = 0;
+	u32 clear_pagemap = 0;
 
-	if (arg->num_params != 2 ||
+	if (!ctx || !arg || arg->num_params != 2 ||
 	    arg->params[0].attr != OPTEE_MSG_ATTR_TYPE_VALUE_INPUT ||
 	    arg->params[1].attr != OPTEE_MSG_ATTR_TYPE_VALUE_OUTPUT) {
-		arg->ret = TEEC_ERROR_BAD_PARAMETERS;
+		if (arg)
+			arg->ret = TEEC_ERROR_BAD_PARAMETERS;
 		return;
 	}
 
 	size = arg->params[0].u.value.a;
 	clear_pagemap = arg->params[0].u.value.b;
 
-	if (!size || !vdec_mem_ops) {
+	if (!size || !vdec_mem_ops || !vdec_mem_ops->alloc) {
 		arg->ret = vdec_mem_ops ?
 			TEEC_ERROR_BAD_PARAMETERS : TEEC_ERROR_NOT_SUPPORTED;
 		return;
@@ -509,14 +578,15 @@ static void handle_rpc_func_cmd_vdec_mem_alloc(struct tee_context *ctx,
 static void handle_rpc_func_cmd_vdec_mem_free(struct tee_context *ctx,
 					      struct optee_msg_arg *arg)
 {
-	u64 paddr;
-	u32 size;
-	u32 restore_pagemap;
+	u64 paddr = 0;
+	u32 size = 0;
+	u32 restore_pagemap = 0;
 
-	if (arg->num_params != 2 ||
+	if (!ctx || !arg || arg->num_params != 2 ||
 	    arg->params[0].attr != OPTEE_MSG_ATTR_TYPE_VALUE_INPUT ||
 	    arg->params[1].attr != OPTEE_MSG_ATTR_TYPE_VALUE_INPUT) {
-		arg->ret = TEEC_ERROR_BAD_PARAMETERS;
+		if (arg)
+			arg->ret = TEEC_ERROR_BAD_PARAMETERS;
 		return;
 	}
 
@@ -524,7 +594,7 @@ static void handle_rpc_func_cmd_vdec_mem_free(struct tee_context *ctx,
 	size = arg->params[0].u.value.c;
 	restore_pagemap = arg->params[1].u.value.a;
 
-	if (!size || !vdec_mem_ops) {
+	if (!size || !vdec_mem_ops || !vdec_mem_ops->free) {
 		arg->ret = vdec_mem_ops ?
 			TEEC_ERROR_BAD_PARAMETERS : TEEC_ERROR_NOT_SUPPORTED;
 		return;
@@ -538,9 +608,10 @@ static void handle_rpc_func_cmd_vdec_mem_free(struct tee_context *ctx,
 
 static void handle_rpc_func_cmd_vdec_mem_check(struct optee_msg_arg *arg)
 {
-	if (arg->num_params != 1 ||
+	if (!arg || arg->num_params != 1 ||
 	    arg->params[0].attr != OPTEE_MSG_ATTR_TYPE_VALUE_OUTPUT) {
-		arg->ret = TEEC_ERROR_BAD_PARAMETERS;
+		if (arg)
+			arg->ret = TEEC_ERROR_BAD_PARAMETERS;
 		return;
 	}
 

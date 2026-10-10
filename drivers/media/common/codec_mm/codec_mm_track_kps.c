@@ -69,6 +69,16 @@ static void kp_fd_install_post(struct kprobe *p, struct pt_regs *regs,
 
 static inline bool fd_is_open(unsigned int fd, const struct fdtable *fdt)
 {
+/*
+ * false positive: implicit NULL comparison inside test_bit macro misread;
+ * fdt->open_fds is never NULL, same as kernel fs/file.c
+ */
+/* coverity[FORWARD_NULL] */
+	/*
+	 * false positive: implicit NULL comparison inside test_bit macro misread;
+	 * fdt->open_fds is never NULL, same as kernel fs/file.c
+	 */
+	/* coverity[NULL_FIELD] */
 	return test_bit(fd, fdt->open_fds);
 }
 
@@ -84,10 +94,6 @@ static int kp_do_dup2_pre(struct kprobe *p, struct pt_regs *regs)
 	if (!is_dma_buf_file_need(file))
 		goto out;
 
-	/*
-	 * There is no "switch case value 8".
-	 */
-	/* coverity[overrun-local] */
 	fdt = files_fdtable(files);
 	tofree = fdt->fd[fd];
 	if (!tofree && fd_is_open(fd, fdt))

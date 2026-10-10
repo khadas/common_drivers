@@ -121,7 +121,7 @@ static int alloc_page_boost_work_func(void *alloc_page_data)
 {
 	struct alloc_page_pcp *c_work;
 	struct work_alloc_pages *job;
-	int ret = -1, i = 0;
+	int ret, i = 0;
 	struct page *page;
 	gfp_t gfp;
 
@@ -141,6 +141,11 @@ again:
 			pr_debug("%s,%d, list empty\n", __func__, __LINE__);
 			goto next;
 		}
+		/*
+		 * false positive: list_first_entry takes a node after list_empty check
+		 * under lock, always non-NULL
+		 */
+		/* coverity[NULL_FIELD] */
 		job = list_first_entry(&work_list, struct work_alloc_pages, list);
 		list_del(&job->list);
 		spin_unlock(&work_list_lock);
@@ -181,6 +186,11 @@ int init_alloc_page_boost_task(void)
 	struct alloc_page_pcp *work;
 	char task_name[20] = {};
 
+	/*
+	 * false positive: kernel convention: return value of spinlock_check inside
+	 * spin_lock_init macro is ignored
+	 */
+	/* coverity[USELESS_CALL] */
 	spin_lock_init(&work_list_lock);
 	INIT_LIST_HEAD(&work_list);
 

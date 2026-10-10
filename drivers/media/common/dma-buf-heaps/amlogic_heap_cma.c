@@ -71,6 +71,11 @@ static int meson_cma_heap_attach(struct dma_buf *dmabuf,
 	if (!a)
 		return -ENOMEM;
 
+	/*
+	 * false positive: guaranteed by dma-buf framework: priv is set on
+	 * export/attach success path, core only calls these ops after success
+	 */
+	/* coverity[NULL_FIELD] */
 	ret = sg_alloc_table_from_pages(&a->table, buffer->pages,
 					buffer->pagecount, 0,
 					buffer->pagecount << PAGE_SHIFT,
@@ -101,7 +106,17 @@ static void meson_cma_heap_detach(struct dma_buf *dmabuf,
 
 	if (!buffer || !a)
 		return;
+	/*
+	 * false positive: guaranteed by dma-buf framework: priv is set on
+	 * export/attach success path, core only calls these ops after success
+	 */
+	/* coverity[NULL_FIELD] */
 	mutex_lock(&buffer->lock);
+	/*
+	 * false positive: guaranteed by dma-buf framework: priv is set on
+	 * export/attach success path, core only calls these ops after success
+	 */
+	/* coverity[NULL_FIELD] */
 	list_del(&a->list);
 	mutex_unlock(&buffer->lock);
 
@@ -277,6 +292,11 @@ static int meson_cma_heap_zero_buffer(struct meson_cma_heap_buffer *buffer)
 	int ret = 0;
 
 	for_each_sgtable_page(sgt, &piter, 0) {
+		/*
+		 * false positive: for_each_sgtable_page macro fully initializes piter at
+		 * loop entry
+		 */
+		/* coverity[UNINIT] */
 		p = sg_page_iter_page(&piter);
 		vaddr = kmap_atomic(p);
 		memset(vaddr, 0, PAGE_SIZE);

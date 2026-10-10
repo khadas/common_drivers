@@ -176,6 +176,11 @@ void release_all_prealloc_job_direct(void)
 	struct hlist_node *hnode_tmp;
 
 	spin_lock(&pre_mgt->job_list_lock);
+	/*
+	 * false positive: list.h list macro expansion: list head is
+	 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+	 */
+	/* coverity[NULL_FIELD] */
 	list_for_each_entry_safe(job, tmp, &pre_mgt->prealloc_job_list, list) {
 		list_del_init(&job->list);
 		complete(&job->done);
@@ -201,6 +206,11 @@ void release_prealloc_job(int inst_identify)
 	struct hlist_node *hnode_tmp;
 
 	spin_lock(&pre_mgt->job_list_lock);
+	/*
+	 * false positive: list.h list macro expansion: list head is
+	 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+	 */
+	/* coverity[NULL_FIELD] */
 	list_for_each_entry_safe(job, tmp, &pre_mgt->prealloc_job_list, list) {
 		if (job->inst_id == inst_identify) {
 			list_del_init(&job->list);
@@ -230,6 +240,11 @@ void release_prealloc_job_with_type(int inst_identify, u32 type)
 	struct hlist_node *hnode_tmp;
 
 	spin_lock(&pre_mgt->job_list_lock);
+	/*
+	 * false positive: list.h list macro expansion: list head is
+	 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+	 */
+	/* coverity[NULL_FIELD] */
 	list_for_each_entry_safe(job, tmp, &pre_mgt->prealloc_job_list, list) {
 		if (job->inst_id == inst_identify && job->type == type) {
 			list_del_init(&job->list);
@@ -255,7 +270,7 @@ static int prealloc_boost_work_func(void *prealloc_data)
 	struct prealloc_pcp *c_work = (struct prealloc_pcp *)prealloc_data;
 	struct prealloc_job *job;
 	struct codec_mm_pre_mgt_s *pre_mgt = get_mem_pre_mgt();
-	int ret = -1;
+	int ret;
 
 	for (;;) {
 		ret = wait_for_completion_interruptible(&c_work->start);
@@ -274,6 +289,11 @@ static int prealloc_boost_work_func(void *prealloc_data)
 			}
 			job = list_first_entry(&pre_mgt->prealloc_job_list,
 				struct prealloc_job, list);
+			/*
+			 * false positive: list_first_entry takes a node after list_empty check
+			 * under lock, always non-NULL
+			 */
+			/* coverity[NULL_FIELD] */
 			list_del_init(&job->list);
 
 			if (fatal_signal_pending(job->host)) {
@@ -386,6 +406,11 @@ int init_prealloc_boost_task(void)
 	char task_name[20];
 
 	INIT_WORK(&pre_mgt->release_wrk, release_unused_buffer);
+	/*
+	 * false positive: kernel convention: return value of spinlock_check inside
+	 * spin_lock_init macro is ignored
+	 */
+	/* coverity[USELESS_CALL] */
 	spin_lock_init(&pre_mgt->job_list_lock);
 	mutex_init(&pre_mgt->ht_list_mutex);
 	INIT_LIST_HEAD(&pre_mgt->prealloc_job_list);

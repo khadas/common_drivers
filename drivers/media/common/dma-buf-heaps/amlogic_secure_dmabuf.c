@@ -76,6 +76,9 @@ static struct sg_table *secure_heap_map_dma_buf
 {
 	struct secure_heap_buffer *buffer = attachment->priv;
 
+	if (!buffer)
+		return NULL;
+
 	return &buffer->sg_table;
 }
 

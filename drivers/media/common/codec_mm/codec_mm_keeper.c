@@ -128,7 +128,7 @@ int codec_mm_keeper_mask_keep_mem(void *mem_handle, int type)
 	}
 	if (keep_id < 0 || have_samed) {
 		if (type == MEM_TYPE_CODEC_MM_SCATTER)
-			ret = codec_mm_scatter_dec_keeper_user(mem_handle, 0);
+			codec_mm_scatter_dec_keeper_user(mem_handle, 0);
 		else if (type == MEM_TYPE_CODEC_MM)
 			codec_mm_release_with_check(mem_handle, KEEP_NAME);
 		if (keep_id < 0)
@@ -285,6 +285,11 @@ int codec_mm_keeper_mgr_init(void)
 
 	memset(mgr, 0, sizeof(struct codec_mm_keeper_mgr));
 	mgr->next_id = START_KEEP_ID;
+	/*
+	 * false positive: kernel convention: return value of spinlock_check inside
+	 * spin_lock_init macro is ignored
+	 */
+	/* coverity[USELESS_CALL] */
 	spin_lock_init(&mgr->lock);
 	INIT_DELAYED_WORK(&mgr->delay_work, codec_mm_keeper_monitor);
 	return 0;

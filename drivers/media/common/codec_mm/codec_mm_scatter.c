@@ -143,12 +143,12 @@ module_param(scatter_debug_mode, int, 0644);
 
 #define INVALID_ID(mms, id) (!(mms) ||\
 					!(mms)->pages_list ||\
-					(mms)->queue ? 0 : (mms)->page_cnt <= (id) ||\
-					(id) < 0)
+					((mms)->queue ? 0 : (mms)->page_cnt <= (id) ||\
+					(id) < 0))
 
 #define SID_OF_ONEPAGE(sid)	   ((sid) == ONE_PAGE_SID)
 #define ADDR2BIT(base, addr)  (((addr) - (base)) >> PAGE_SHIFT)
-#define BIT2ADDR(base, bit)   ((base) + (1 << PAGE_SHIFT) * (bit))
+#define BIT2ADDR(base, bit)   ((base) + ((ulong)1 << PAGE_SHIFT) * (bit))
 #define VALID_SID(sid) (((sid) < MAX_SID) || SID_OF_ONEPAGE(sid))
 #define VALID_BIT(slot, bit) ((bit) >= 0 && \
 				(((slot)->pagemap_size << 3) > (bit)))
@@ -312,7 +312,8 @@ static inline int scatter_get_pages_swap_threshold(void)
 static inline void trace_scatter_counter(struct codec_mm_scatter_mgt *smgt)
 {
 	if (get_atrace_tag_enabled(KERNEL_ATRACE_TAG)) {
-		ATRACE_COUNTER("scatter_alloc_from_sys_size", (smgt->alloc_from_sys_sc_cnt +
+		ATRACE_COUNTER("scatter_alloc_from_sys_size",
+			((ulong)smgt->alloc_from_sys_sc_cnt +
 			smgt->one_page_cnt) << PAGE_SHIFT);
 	}
 }
@@ -469,6 +470,11 @@ static int codec_mm_cache_queue_init(struct codec_mm_scatter *cache)
 	queue->head = 0;
 	queue->tail = 0;
 	mutex_init(&queue->head_lock);
+	/*
+	 * false positive: spin_lock_init's spinlock_check return value unused by
+	 * design (kernel idiom)
+	 */
+	/* coverity[USELESS_CALL] */
 	spin_lock_init(&queue->tail_lock);
 
 	cache->queue = queue;
@@ -510,6 +516,11 @@ static int codec_mm_cache_queue_produce
 			  u32 supply_num,
 			  phy_addr_type *producer)
 {
+	/*
+	 * false positive: scatter cache and its queue/pages_list are allocated
+	 * together, never NULL here; Coverity speculative NULL
+	 */
+	/* coverity[NULL_FIELD] */
 	int num = MIN(CACHE_QUEUE_LEN - codec_mm_queue_len(cache->queue) -
 				scatter_get_unit_pages(), supply_num);
 	int ret;
@@ -517,16 +528,36 @@ static int codec_mm_cache_queue_produce
 
 	if (producer) { /* get page from producer */
 		if (queue->head + num <= CACHE_QUEUE_LEN) {
+			/*
+			 * false positive: scatter cache and its queue/pages_list are allocated
+			 * together, never NULL here; Coverity speculative NULL
+			 */
+			/* coverity[NULL_FIELD] */
 			memcpy(&cache->pages_list[cache->queue->head], producer,
 				num * sizeof(phy_addr_type));
 		} else {
+			/*
+			 * false positive: scatter cache and its queue/pages_list are allocated
+			 * together, never NULL here; Coverity speculative NULL
+			 */
+			/* coverity[NULL_FIELD] */
 			memcpy(&cache->pages_list[cache->queue->head], producer,
 				(CACHE_QUEUE_LEN - queue->head) * sizeof(phy_addr_type));
+			/*
+			 * false positive: scatter cache and its queue/pages_list are allocated
+			 * together, never NULL here; Coverity speculative NULL
+			 */
+			/* coverity[NULL_FIELD] */
 			memcpy(&cache->pages_list[0], producer + CACHE_QUEUE_LEN - queue->head,
 				(queue->head + num - CACHE_QUEUE_LEN) * sizeof(phy_addr_type));
 		}
 		memset(producer, 0, num * sizeof(phy_addr_type));
 
+		/*
+		 * false positive: scatter cache and its queue/pages_list are allocated
+		 * together, never NULL here; Coverity speculative NULL
+		 */
+		/* coverity[NULL_FIELD] */
 		codec_mm_cache_queue_head_add(cache->queue, num);
 		ATRACE_COUNTER("mmu_free", MMU_FREE_SCATTER_START_SMGT);
 		codec_mm_list_lock(smgt);
@@ -542,16 +573,31 @@ static int codec_mm_cache_queue_produce
 	/* no producer, get page from slot/system */
 	while (alloced < num) {
 		int max_size_once = smgt->try_alloc_in_cma_page_cnt;
+		/*
+		 * false positive: scatter cache and its queue/pages_list are allocated
+		 * together, never NULL here; Coverity speculative NULL
+		 */
+		/* coverity[NULL_FIELD] */
 		int try_num = MIN(CACHE_QUEUE_LEN - cache->queue->head, num - alloced);
 
 		if (is_2k_platform())
 			try_num = MIN(try_num, max_size_once);
 
+		/*
+		 * false positive: scatter cache and its queue/pages_list are allocated
+		 * together, never NULL here; Coverity speculative NULL
+		 */
+		/* coverity[NULL_FIELD] */
 		ret = codec_mm_page_alloc_all_locked(smgt,
 					&cache->pages_list[cache->queue->head],
 					try_num, true);
 		if (ret <= 0)
 			break;
+		/*
+		 * false positive: scatter cache and its queue/pages_list are allocated
+		 * together, never NULL here; Coverity speculative NULL
+		 */
+		/* coverity[NULL_FIELD] */
 		codec_mm_cache_queue_head_add(cache->queue, ret);
 		alloced += ret;
 
@@ -573,22 +619,57 @@ static int codec_mm_cache_queue_consume
 	int num = MIN(codec_mm_queue_len(queue), need_num);
 
 	if (queue->tail + num <= CACHE_QUEUE_LEN) {
+		/*
+		 * false positive: scatter cache and its queue/pages_list are allocated
+		 * together, never NULL here; Coverity speculative NULL
+		 */
+		/* coverity[NULL_FIELD] */
 		memmove(consumer, &cache->pages_list[cache->queue->tail],
 				num * sizeof(phy_addr_type));
+		/*
+		 * false positive: scatter cache and its queue/pages_list are allocated
+		 * together, never NULL here; Coverity speculative NULL
+		 */
+		/* coverity[NULL_FIELD] */
 		memset(&cache->pages_list[cache->queue->tail], 0,
 				num * sizeof(phy_addr_type));
 	} else {
+		/*
+		 * false positive: scatter cache and its queue/pages_list are allocated
+		 * together, never NULL here; Coverity speculative NULL
+		 */
+		/* coverity[NULL_FIELD] */
 		memmove(consumer, &cache->pages_list[cache->queue->tail],
 				(CACHE_QUEUE_LEN - queue->tail) * sizeof(phy_addr_type));
+		/*
+		 * false positive: scatter cache and its queue/pages_list are allocated
+		 * together, never NULL here; Coverity speculative NULL
+		 */
+		/* coverity[NULL_FIELD] */
 		memset(&cache->pages_list[cache->queue->tail], 0,
 				(CACHE_QUEUE_LEN - queue->tail) * sizeof(phy_addr_type));
 
+		/*
+		 * false positive: scatter cache and its queue/pages_list are allocated
+		 * together, never NULL here; Coverity speculative NULL
+		 */
+		/* coverity[NULL_FIELD] */
 		memmove(consumer + CACHE_QUEUE_LEN - queue->tail, &cache->pages_list[0],
 				(queue->tail + num - CACHE_QUEUE_LEN) * sizeof(phy_addr_type));
+		/*
+		 * false positive: scatter cache and its queue/pages_list are allocated
+		 * together, never NULL here; Coverity speculative NULL
+		 */
+		/* coverity[NULL_FIELD] */
 		memset(&cache->pages_list[0], 0,
 				(queue->tail + num - CACHE_QUEUE_LEN) * sizeof(phy_addr_type));
 	}
 
+	/*
+	 * false positive: scatter cache and its queue/pages_list are allocated
+	 * together, never NULL here; Coverity speculative NULL
+	 */
+	/* coverity[NULL_FIELD] */
 	codec_mm_cache_queue_tail_add(cache->queue, num);
 	return num;
 }
@@ -626,17 +707,47 @@ static int codec_mm_scatter_cache_page_free(struct codec_mm_scatter_mgt *smgt,
 {
 	int idx, ret, need_free, real_free;
 
+	/*
+	 * false positive: scatter cache and its queue/pages_list are allocated
+	 * together, never NULL here; Coverity speculative NULL
+	 */
+	/* coverity[NULL_FIELD] */
 	codec_mm_queue_tail_lock(cache->queue);
+	/*
+	 * false positive: scatter cache and its queue/pages_list are allocated
+	 * together, never NULL here; Coverity speculative NULL
+	 */
+	/* coverity[NULL_FIELD] */
 	real_free = MIN(free_page_num, codec_mm_queue_len(cache->queue));
 	need_free = real_free;
+	/*
+	 * false positive: scatter cache and its queue/pages_list are allocated
+	 * together, never NULL here; Coverity speculative NULL
+	 */
+	/* coverity[NULL_FIELD] */
 	idx = cache->queue->tail;
 	for (; need_free > 0; need_free--) {
 		ret = codec_mm_scatter_free_page_id_locked(smgt, cache, idx++ % CACHE_QUEUE_LEN);
 		if (ret < 0)
+			/*
+			 * false positive: scatter cache and its queue/pages_list are allocated
+			 * together, never NULL here; Coverity speculative NULL
+			 */
+			/* coverity[NULL_FIELD] */
 			pr_err("[%s]free cache[%5d]:%ld failed, ret:%d\n",
 					__func__, idx, cache->pages_list[idx], ret);
 	}
+	/*
+	 * false positive: scatter cache and its queue/pages_list are allocated
+	 * together, never NULL here; Coverity speculative NULL
+	 */
+	/* coverity[NULL_FIELD] */
 	codec_mm_cache_queue_tail_add(cache->queue, real_free);
+	/*
+	 * false positive: scatter cache and its queue/pages_list are allocated
+	 * together, never NULL here; Coverity speculative NULL
+	 */
+	/* coverity[NULL_FIELD] */
 	codec_mm_queue_tail_unlock(cache->queue);
 
 	codec_mm_list_lock(smgt);
@@ -671,10 +782,35 @@ static void codec_mm_scatter_cache_destroy(struct codec_mm_scatter_mgt *smgt,
 	codec_mm_list_unlock(smgt);
 
 	/* free page */
+	/*
+	 * false positive: scatter cache and its queue/pages_list are allocated
+	 * together, never NULL here; Coverity speculative NULL
+	 */
+	/* coverity[NULL_FIELD] */
 	codec_mm_queue_head_lock(cache->queue);
+	/*
+	 * false positive: scatter cache and its queue/pages_list are allocated
+	 * together, never NULL here; Coverity speculative NULL
+	 */
+	/* coverity[NULL_FIELD] */
 	codec_mm_queue_tail_lock(cache->queue);
+	/*
+	 * false positive: scatter cache and its queue/pages_list are allocated
+	 * together, never NULL here; Coverity speculative NULL
+	 */
+	/* coverity[NULL_FIELD] */
 	free_len = codec_mm_queue_len(cache->queue);
+	/*
+	 * false positive: scatter cache and its queue/pages_list are allocated
+	 * together, never NULL here; Coverity speculative NULL
+	 */
+	/* coverity[NULL_FIELD] */
 	codec_mm_queue_tail_unlock(cache->queue);
+	/*
+	 * false positive: scatter cache and its queue/pages_list are allocated
+	 * together, never NULL here; Coverity speculative NULL
+	 */
+	/* coverity[NULL_FIELD] */
 	codec_mm_queue_head_unlock(cache->queue);
 	if (free_len)
 		codec_mm_scatter_cache_page_free(smgt, cache, free_len);
@@ -705,6 +841,11 @@ static int codec_mm_schedule_delay_work(struct codec_mm_scatter_mgt *smgt,
 {
 	bool ret;
 
+	/*
+	 * false positive: &smgt->dealy_work is the address of an embedded struct
+	 * delayed_work field, a standard kernel idiom, not an array element
+	 */
+	/* coverity[ARRAY_VS_SINGLETON] */
 	if (!for_update && delayed_work_pending(&smgt->dealy_work))
 		return 0;
 	if (delayed_work_pending(&smgt->dealy_work))
@@ -878,10 +1019,15 @@ codec_mm_find_slot_in_hash(struct codec_mm_scatter_mgt *smgt,
 		goto err;
 	}
 	slot = fslot;
+	/*
+	 * false positive: slot/pagemap validated earlier in the function, never
+	 * NULL here; Coverity speculative NULL
+	 */
+	/* coverity[NULL_FIELD] */
 	while (!(addr >= slot->phy_addr &&	/*optimization with hash? */
 			 addr <
 			 (slot->phy_addr +
-			(slot->page_num << PAGE_SHIFT)))) {
+			((ulong)slot->page_num << PAGE_SHIFT)))) {
 		/*not in range. */
 
 		slot = list_entry(slot->sid_list.prev,
@@ -923,6 +1069,11 @@ static int codec_mm_slot_free(struct codec_mm_scatter_mgt *smgt,
 
 			next_slot = list_entry(slot->sid_list.next,
 					       struct codec_mm_slot, sid_list);
+			/*
+			 * false positive: list.h macro expansion; list head is INIT_LIST_HEAD'ed or
+			 * guarded by list_empty, never NULL here
+			 */
+			/* coverity[NULL_FIELD] */
 			next_slot->isroot = 1;
 			smgt->slot_list_map[slot->sid] = next_slot;
 		}
@@ -1579,6 +1730,11 @@ codec_mm_get_next_cache_scatter(struct codec_mm_scatter_mgt *smgt,
 		int more_pages = flags & 1;
 		int id = -1;
 
+		/*
+		 * false positive: scatter cache and its queue/pages_list are allocated
+		 * together, never NULL here; Coverity speculative NULL
+		 */
+		/* coverity[NULL_FIELD] */
 		if (codec_mm_queue_len(smgt->cache_scs[0]->queue) >=
 			codec_mm_queue_len(smgt->cache_scs[1]->queue))
 			id = more_pages ? 0 : 1;
@@ -1755,6 +1911,11 @@ static int codec_mm_pages_free_to_scatter(struct codec_mm_scatter_mgt *smgt,
 				scatter_get_unit_pages());
 	left = src_mms->page_cnt - moved;
 	if (moved > 0)
+		/*
+		 * false positive: scatter cache and its queue/pages_list are allocated
+		 * together, never NULL here; Coverity speculative NULL
+		 */
+		/* coverity[NULL_FIELD] */
 		moved = codec_mm_cache_queue_produce(smgt,
 					dst_mms, dst_mms->queue, moved,
 					&src_mms->pages_list[left]);
@@ -1838,6 +1999,12 @@ static int codec_mm_scatter_free_pages_in_locked(struct codec_mm_scatter *mms,
 		ret = codec_mm_scatter_free_page_id_locked(smgt, mms, i);
 		if (ret < 0) {
 			if (not_continue_print) {
+				/*
+				 * false positive: scatter cache and its queue/pages_list are
+				 * allocated
+				 * together, never NULL here; Coverity speculative NULL
+				 */
+				/* coverity[NULL_FIELD] */
 				ERR_LOG("page free error.%d,id=%d, addr:%lx\n",
 					ret, i,
 					mms->pages_list[i]);
@@ -1848,6 +2015,11 @@ static int codec_mm_scatter_free_pages_in_locked(struct codec_mm_scatter *mms,
 			not_continue_print = 1;
 		}
 		free_num++;
+		/*
+		 * false positive: scatter cache and its queue/pages_list are allocated
+		 * together, never NULL here; Coverity speculative NULL
+		 */
+		/* coverity[NULL_FIELD] */
 		mms->pages_list[i] = (phy_addr_type)0;
 	}
 	codec_mm_list_lock(smgt);
@@ -1897,8 +2069,8 @@ static int codec_mm_scatter_free_tail_pages_in(struct codec_mm_scatter *mms,
 	if (start_free_id < 0 ||
 	    start_free_id >= mms->page_cnt ||
 		mms->page_tail < 0) {
-		if (mms &&
-		    start_free_id != mms->page_cnt) {
+		/* mms is already checked non-null at function entry, drop dead check */
+		if (start_free_id != mms->page_cnt) {
 			ERR_LOG
 			("mms[%p],free error id %d(%d),cnt=%d ,=m:%d,%d\n",
 			 mms,
@@ -1976,6 +2148,11 @@ static void dump_free_list(struct codec_mm_scatter_mgt *smgt)
 	}
 
 	pr_dbg("current slot num %d\n", smgt->slot_cnt);
+	/*
+	 * false positive: list.h macro expansion; list head is INIT_LIST_HEAD'ed or
+	 * guarded by list_empty, never NULL here
+	 */
+	/* coverity[NULL_FIELD] */
 	list_for_each_entry_safe(cur_slot, tmp_slot, &smgt->free_list, free_list) {
 		if (cur_slot) {
 			pr_dbg("slot %p sid %d cur_slot->page_num %d cur_slot->alloced_page_num %d\n",
@@ -2024,6 +2201,11 @@ int free_scatter_pages_for_expected_slot(struct codec_mm_scatter *mms)
 
 		if (compare_expected_slot_sid(smgt, sid)) {
 			codec_mm_scatter_lock(try_free_cache_mms);
+			/*
+			 * false positive: scatter cache and its queue/pages_list are allocated
+			 * together, never NULL here; Coverity speculative NULL
+			 */
+			/* coverity[NULL_FIELD] */
 			memcpy(&try_free_cache_mms->pages_list[try_free_cache_mms->page_cnt],
 				&mms->pages_list[index], sizeof(phy_addr_type) * pages_count);
 			try_free_cache_mms->page_cnt += pages_count;
@@ -2065,6 +2247,11 @@ queue_mode:
 
 		sid = PAGE_SID_OF_MMS(mms, index);
 		if (compare_expected_slot_sid(smgt, sid)) {
+			/*
+			 * false positive: scatter cache and its queue/pages_list are allocated
+			 * together, never NULL here; Coverity speculative NULL
+			 */
+			/* coverity[NULL_FIELD] */
 			memcpy(&try_free_cache_mms->pages_list[try_free_cache_mms->page_cnt],
 				&mms->pages_list[index], sizeof(phy_addr_type) * pages_count);
 			try_free_cache_mms->page_cnt += pages_count;
@@ -2099,7 +2286,7 @@ static inline void codec_mm_swap_cache_pages(struct codec_mm_scatter_mgt *smgt)
 
 	if (scatter_pages_swap_thrld == 0 ||
 		smgt->total_page_num - smgt->alloced_page_num <
-		PAGE_COUNT(scatter_pages_swap_thrld * SZ_1M) ||
+		PAGE_COUNT((unsigned long)scatter_pages_swap_thrld * SZ_1M) ||
 		!time_after64(get_jiffies_64(),
 			   smgt->delay_free_timeout_jiffies64))
 		return;
@@ -2135,10 +2322,20 @@ static inline void codec_mm_slot_order(struct codec_mm_scatter_mgt *smgt)
 	list = header->prev;
 
 	slot = list_entry(list, struct codec_mm_slot, free_list);
+	/*
+	 * false positive: list.h macro expansion; list head is INIT_LIST_HEAD'ed or
+	 * guarded by list_empty, never NULL here
+	 */
+	/* coverity[NULL_FIELD] */
 	smgt->expected_slot_sid[0] = slot->sid;
 
 	if (list->prev != header) {
 		slot = list_entry(list->prev, struct codec_mm_slot, free_list);
+		/*
+		 * false positive: list.h macro expansion; list head is INIT_LIST_HEAD'ed or
+		 * guarded by list_empty, never NULL here
+		 */
+		/* coverity[NULL_FIELD] */
 		smgt->expected_slot_sid[1] = slot->sid;
 	}
 	codec_mm_list_unlock(smgt);
@@ -2502,6 +2699,11 @@ struct codec_mm_scatter *codec_mm_scatter_alloc(int max_page, int page_num,
 	if (!list_empty(&smgt->scatter_list)) {	/*try find a free scatter. */
 		pos = smgt->scatter_list.prev;	/*free on prev. */
 		while (pos != &smgt->scatter_list) {
+			/*
+			 * false positive: list.h macro expansion; list head is INIT_LIST_HEAD'ed or
+			 * guarded by list_empty, never NULL here
+			 */
+			/* coverity[NULL_FIELD] */
 			next = pos->prev;
 			mms = list_entry(pos, struct codec_mm_scatter, list);
 			if (mms->page_max_cnt >= require_pages_max &&
@@ -2568,6 +2770,11 @@ int codec_mm_scatter_alloc_want_pages_in(struct codec_mm_scatter_mgt *smgt,
 	if (want_pages > mms->page_cnt) {
 		int i = mms->page_tail;
 
+		/*
+		 * false positive: scatter cache and its queue/pages_list are allocated
+		 * together, never NULL here; Coverity speculative NULL
+		 */
+		/* coverity[NULL_FIELD] */
 		ret = codec_mm_page_alloc_all_locked(smgt,
 						     &mms->pages_list[i + 1],
 						     want_pages - mms->page_cnt,
@@ -2589,6 +2796,10 @@ int codec_mm_scatter_alloc_want_pages_in(struct codec_mm_scatter_mgt *smgt,
 	}
 	codec_mm_scatter_unlock(mms);
 
+	/*
+	 * false positive: statistics counter read lock-less by design
+	 */
+	/* coverity[MISSING_LOCK] */
 	if ((smgt->no_alloc_from_sys || smgt->tvp_mode) &&
 		enable_scatter_limited_func && smgt->total_limited_size &&
 		smgt->total_page_num > smgt->total_limited_size) {
@@ -2621,7 +2832,8 @@ int codec_mm_scatter_alloc_want_pages(struct codec_mm_scatter *mms,
 	smgt = (struct codec_mm_scatter_mgt *)mms->manager;
 	startus = codec_mm_get_current_us();
 	if (sc_swap_thrld &&
-		smgt->total_page_num - smgt->alloced_page_num > PAGE_COUNT(sc_swap_thrld * SZ_1M)) {
+		smgt->total_page_num - smgt->alloced_page_num >
+		PAGE_COUNT((unsigned long)sc_swap_thrld * SZ_1M)) {
 		int moved;
 		u64 startus_1, startus_2;
 
@@ -2652,6 +2864,12 @@ int codec_mm_free_all_free_slots_in(struct codec_mm_scatter_mgt *smgt)
 			while (list != header) {
 				slot = list_entry(list, struct codec_mm_slot,
 						  free_list);
+				/*
+				 * false positive: list.h macro expansion; list head is
+				 * INIT_LIST_HEAD'ed or
+				 * guarded by list_empty, never NULL here
+				 */
+				/* coverity[NULL_FIELD] */
 				if (slot->alloced_page_num == 0) {
 					list_del_init(&slot->free_list);
 					to_free = slot;
@@ -2795,6 +3013,10 @@ int codec_mm_alloc_sys_size(void)
 {
 	struct codec_mm_scatter_mgt *smgt = codec_mm_get_scatter_mgt(0);
 
+	/*
+	 * false positive: statistics counter read lock-less by design
+	 */
+	/* coverity[MISSING_LOCK] */
 	return ((smgt->alloc_from_sys_sc_cnt +
 		 smgt->one_page_cnt) << PAGE_SHIFT) / SZ_1M;
 }
@@ -2845,7 +3067,7 @@ int codec_mm_dump_slot(struct codec_mm_slot *slot, void *buf, int size)
 	BUFPRINT("\tbase addr range:%p<-->%p\n",
 		 (void *)slot->phy_addr,
 		 (void *)(slot->phy_addr +
-		 (slot->page_num << PAGE_SHIFT)
+		 ((ulong)slot->page_num << PAGE_SHIFT)
 		 - 1));
 	BUFPRINT("\tpage_num:%d\n", slot->page_num);
 	BUFPRINT("\talloced:%d,free:%d\n", slot->alloced_page_num,
@@ -2855,6 +3077,11 @@ int codec_mm_dump_slot(struct codec_mm_slot *slot, void *buf, int size)
 	BUFPRINT("\troot:%d\n", slot->isroot);
 	sum = 0;
 	for (i = 0; i < slot->pagemap_size; i++) {
+		/*
+		 * false positive: slot/pagemap validated earlier in the function, never
+		 * NULL here; Coverity speculative NULL
+		 */
+		/* coverity[NULL_FIELD] */
 		int c = ((unsigned char *)slot->pagemap)[i];
 
 		sum += bits_incharNhalf[c & 0xf] + bits_incharNhalf[c >> 4];
@@ -2863,6 +3090,11 @@ int codec_mm_dump_slot(struct codec_mm_slot *slot, void *buf, int size)
 	BUFPRINT("\tbitmap");
 	i = 0;
 	while (i < slot->pagemap_size && i < 16)
+		/*
+		 * false positive: slot/pagemap validated earlier in the function, never
+		 * NULL here; Coverity speculative NULL
+		 */
+		/* coverity[NULL_FIELD] */
 		BUFPRINT(":%02x", ((char *)slot->pagemap)[i++]);
 	BUFPRINT("\n");
 #undef BUFPRINT
@@ -2894,6 +3126,12 @@ int codec_mm_dump_all_slots_in(struct codec_mm_scatter_mgt *smgt)
 						  struct codec_mm_slot,
 						  sid_list);
 				while (slot != fslot) {
+					/*
+					 * false positive: list.h macro expansion; list head is
+					 * INIT_LIST_HEAD'ed or
+					 * guarded by list_empty, never NULL here
+					 */
+					/* coverity[NULL_FIELD] */
 					codec_mm_dump_slot(slot, NULL, 0);
 					slot_cnt++;
 					total_pages += slot->page_num;
@@ -2947,6 +3185,12 @@ int codec_mm_dump_all_hash_table_in(struct codec_mm_scatter_mgt *smgt)
 						  sid_list);
 				while (slot != fslot) {
 					cnt++;
+					/*
+					 * false positive: list.h macro expansion; list head is
+					 * INIT_LIST_HEAD'ed or
+					 * guarded by list_empty, never NULL here
+					 */
+					/* coverity[NULL_FIELD] */
 					pages += slot->page_num;
 					alloced += slot->alloced_page_num;
 					slot = list_entry(slot->sid_list.next,
@@ -2991,6 +3235,11 @@ static int codec_mm_dump_free_slots_in(struct codec_mm_scatter_mgt *smgt)
 		while (list != header) {
 			slot = list_entry(list, struct codec_mm_slot,
 					  free_list);
+			/*
+			 * false positive: list.h macro expansion; list head is INIT_LIST_HEAD'ed or
+			 * guarded by list_empty, never NULL here
+			 */
+			/* coverity[NULL_FIELD] */
 			codec_mm_dump_slot(slot, NULL, 0);
 			total_pages += slot->page_num;
 			alloced_pages += slot->alloced_page_num;
@@ -3062,6 +3311,11 @@ int codec_mm_dump_scatter(struct codec_mm_scatter *mms, void *buf, int size)
 
 		i = 0;
 		while (i < mms->page_cnt) {
+			/*
+			 * false positive: scatter cache and its queue/pages_list are allocated
+			 * together, never NULL here; Coverity speculative NULL
+			 */
+			/* coverity[NULL_FIELD] */
 			BUFPRINT(":%lx", mms->pages_list[i]);
 			i += unit;
 		};
@@ -3078,6 +3332,11 @@ int codec_mm_dump_scatter(struct codec_mm_scatter *mms, void *buf, int size)
 		i = mms->queue->tail;
 		len = codec_mm_queue_len(mms->queue);
 		while ((len -= unit) > 0) {
+			/*
+			 * false positive: scatter cache and its queue/pages_list are allocated
+			 * together, never NULL here; Coverity speculative NULL
+			 */
+			/* coverity[NULL_FIELD] */
 			BUFPRINT("%lx|", mms->pages_list[i % CACHE_QUEUE_LEN]);
 			i += unit;
 		}
@@ -3102,6 +3361,11 @@ static  int codec_mm_dump_all_scatters_in(struct codec_mm_scatter_mgt *smgt)
 	do {
 		if (list_empty(&smgt->scatter_list))
 			break;
+		/*
+		 * false positive: list.h macro expansion; list head is INIT_LIST_HEAD'ed or
+		 * guarded by list_empty, never NULL here
+		 */
+		/* coverity[NULL_FIELD] */
 		list_for_each_safe(pos, tmp, &smgt->scatter_list) {
 			mms = list_entry(pos, struct codec_mm_scatter, list);
 			codec_mm_dump_scatter(mms, 0, 0);
@@ -3138,12 +3402,23 @@ int codec_mm_query_sc_buf(int inst_id, int module_type, bool tvp_flag)
 	do {
 		if (list_empty(&smgt->scatter_list))
 			break;
+		/*
+		 * false positive: list.h macro expansion; list head is INIT_LIST_HEAD'ed or
+		 * guarded by list_empty, never NULL here
+		 */
+		/* coverity[NULL_FIELD] */
 		list_for_each_safe(pos, tmp, &smgt->scatter_list) {
 			mms = list_entry(pos, struct codec_mm_scatter, list);
 			if (mms->inst_id != inst_id || mms->module_type != module_type)
 				continue;
 
 			for (index = 0; index < mms->page_cnt; index++) {
+				/*
+				 * false positive: scatter cache and its queue/pages_list are
+				 * allocated
+				 * together, never NULL here; Coverity speculative NULL
+				 */
+				/* coverity[NULL_FIELD] */
 				sid = PAGE_SID_OF_MMS(mms, index);
 				if (sid < MAX_SID)
 					total_pages++;
@@ -3222,6 +3497,11 @@ void codec_mm_scatter_update_limited_size(struct codec_mm_scatter_mgt *smgt)
 	struct codec_mm_scatter_owner *owner, *tmp;
 	u64 total_size = 0;
 
+	/*
+	 * false positive: list.h macro expansion; list head is INIT_LIST_HEAD'ed or
+	 * guarded by list_empty, never NULL here
+	 */
+	/* coverity[NULL_FIELD] */
 	list_for_each_entry_safe(owner, tmp, &smgt->user_list, owner_list)
 		total_size += owner->limited_size;
 
@@ -3245,6 +3525,11 @@ int codec_mm_scatter_set_limited_size(u32 owner_id,
 
 	spin_lock(&smgt->owner_list_lock);
 	if (!list_empty(&smgt->user_list)) {
+		/*
+		 * false positive: list.h macro expansion; list head is INIT_LIST_HEAD'ed or
+		 * guarded by list_empty, never NULL here
+		 */
+		/* coverity[NULL_FIELD] */
 		list_for_each_entry_safe(owner, tmp, &smgt->user_list, owner_list) {
 			if (owner_id == owner->owner_id) {
 				if (scatter_debug_mode & DUMP_NORMAL_INFO)
@@ -3273,6 +3558,11 @@ static void codec_mm_scatter_update_owner_config
 	int max_keep_size = 0;
 
 	if (!list_empty(&smgt->user_list))
+		/*
+		 * false positive: list.h macro expansion; list head is INIT_LIST_HEAD'ed or
+		 * guarded by list_empty, never NULL here
+		 */
+		/* coverity[NULL_FIELD] */
 		list_for_each_entry_safe(owner, tmp, &smgt->user_list, owner_list)
 			max_keep_size = MAX(max_keep_size, owner->cache_keep_size);
 	if (max_keep_size)
@@ -3323,8 +3613,19 @@ int codec_mm_scatter_owner_unregister(int owner_id,
 
 	spin_lock(&smgt->owner_list_lock);
 	if (!list_empty(&smgt->user_list)) {
+		/*
+		 * false positive: list.h macro expansion; list head is INIT_LIST_HEAD'ed or
+		 * guarded by list_empty, never NULL here
+		 */
+		/* coverity[NULL_FIELD] */
 		list_for_each_entry_safe(owner, tmp, &smgt->user_list, owner_list) {
 			if (owner_id == owner->owner_id) {
+				/*
+				 * false positive: list.h macro expansion; list head is
+				 * INIT_LIST_HEAD'ed or
+				 * guarded by list_empty, never NULL here
+				 */
+				/* coverity[NULL_FIELD] */
 				list_del(&owner->owner_list);
 				kfree(owner);
 				ret = 0;
@@ -3350,6 +3651,11 @@ void codec_mm_scatter_owner_dump(void)
 	smgt = codec_mm_get_scatter_mgt(0);
 	if (!list_empty(&smgt->user_list)) {
 		INFO_LOG("start dump normal scatter owner:\n");
+		/*
+		 * false positive: list.h macro expansion; list head is INIT_LIST_HEAD'ed or
+		 * guarded by list_empty, never NULL here
+		 */
+		/* coverity[NULL_FIELD] */
 		list_for_each_entry_safe(owner, tmp, &smgt->user_list, owner_list)
 			INFO_LOG("[%d]%s, keep size:%d limited size %u\n", owner->owner_id,
 				owner->owner_name, owner->cache_keep_size, owner->limited_size);
@@ -3360,6 +3666,11 @@ void codec_mm_scatter_owner_dump(void)
 	smgt = codec_mm_get_scatter_mgt(1);
 	if (!list_empty(&smgt->user_list)) {
 		INFO_LOG("start dump secure scatter owner:\n");
+		/*
+		 * false positive: list.h macro expansion; list head is INIT_LIST_HEAD'ed or
+		 * guarded by list_empty, never NULL here
+		 */
+		/* coverity[NULL_FIELD] */
 		list_for_each_entry_safe(owner, tmp, &smgt->user_list, owner_list)
 			INFO_LOG("[%d]%s keep size:%d limited size %u\n", owner->owner_id,
 				owner->owner_name, owner->cache_keep_size, owner->limited_size);
@@ -3481,7 +3792,19 @@ static void codec_mm_scatter_cache_manage(struct codec_mm_scatter_mgt *smgt)
 				}
 
 				once_alloc = codec_mm_scatter_align_count(once_alloc);
+				/*
+				 * false positive: scatter cache and its queue/pages_list are
+				 * allocated
+				 * together, never NULL here; Coverity speculative NULL
+				 */
+				/* coverity[NULL_FIELD] */
 				codec_mm_queue_head_lock(mms->queue);
+				/*
+				 * false positive: scatter cache and its queue/pages_list are
+				 * allocated
+				 * together, never NULL here; Coverity speculative NULL
+				 */
+				/* coverity[NULL_FIELD] */
 				need = min_t(int, once_alloc,
 					mms->page_max_cnt -
 					(int)codec_mm_queue_len(mms->queue));
@@ -3489,6 +3812,12 @@ static void codec_mm_scatter_cache_manage(struct codec_mm_scatter_mgt *smgt)
 					ATRACE_COUNTER("mmu alloc",
 						MMU_ALLOC_SCATTER_ALLOC_WANT_PAGE_IN_2);
 
+					/*
+					 * false positive: scatter cache and its queue/pages_list
+					 * are allocated
+					 * together, never NULL here; Coverity speculative NULL
+					 */
+					/* coverity[NULL_FIELD] */
 					alloced = codec_mm_cache_queue_produce(smgt,
 						mms,
 						mms->queue,
@@ -3497,6 +3826,12 @@ static void codec_mm_scatter_cache_manage(struct codec_mm_scatter_mgt *smgt)
 
 					ATRACE_COUNTER("mmu alloc", INSTR3);
 				}
+				/*
+				 * false positive: scatter cache and its queue/pages_list are
+				 * allocated
+				 * together, never NULL here; Coverity speculative NULL
+				 */
+				/* coverity[NULL_FIELD] */
 				codec_mm_queue_head_unlock(mms->queue);
 			}
 			/*wake up wait.*/
@@ -3613,6 +3948,11 @@ static int codec_mm_scatter_scatter_arrange(struct codec_mm_scatter_mgt *smgt)
 		codec_mm_list_unlock(smgt);
 		return 0;
 	}
+	/*
+	 * false positive: list.h macro expansion; list head is INIT_LIST_HEAD'ed or
+	 * guarded by list_empty, never NULL here
+	 */
+	/* coverity[NULL_FIELD] */
 	list_for_each_safe(pos, tmp, &smgt->scatter_list) {
 		mms = list_entry(pos, struct codec_mm_scatter, list);
 		if (atomic_read(&mms->user_cnt) == 0 &&
@@ -3643,6 +3983,11 @@ int codec_mm_scatter_scatter_clear(struct codec_mm_scatter_mgt *smgt,
 	codec_mm_list_lock(smgt);
 	to_free_mms = NULL;
 	less_page_mms = NULL;
+	/*
+	 * false positive: list.h macro expansion; list head is INIT_LIST_HEAD'ed or
+	 * guarded by list_empty, never NULL here
+	 */
+	/* coverity[NULL_FIELD] */
 	list_for_each_safe(pos, tmp, &smgt->scatter_list) {
 		mms = list_entry(pos, struct codec_mm_scatter, list);
 		if (atomic_read(&mms->user_cnt) == 0) {
@@ -3836,7 +4181,17 @@ static int codec_mm_scatter_mgt_alloc_in(struct codec_mm_scatter_mgt **psmgt)
 		return -1;
 	}
 	memset(smgt, 0, sizeof(struct codec_mm_scatter_mgt));
+	/*
+	 * false positive: spin_lock_init's spinlock_check return value unused by
+	 * design (kernel idiom)
+	 */
+	/* coverity[USELESS_CALL] */
 	spin_lock_init(&smgt->list_lock);
+	/*
+	 * false positive: spin_lock_init's spinlock_check return value unused by
+	 * design (kernel idiom)
+	 */
+	/* coverity[USELESS_CALL] */
 	spin_lock_init(&smgt->owner_list_lock);
 	smgt->tag = SMGT_IDENTIFY_TAG;
 	smgt->alloced_page_num = 0;

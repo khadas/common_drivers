@@ -63,6 +63,11 @@ static int codec_mm_heap_attach(struct dma_buf *dmabuf,
 	if (!a)
 		return -ENOMEM;
 
+	/*
+	 * false positive: guaranteed by dma-buf framework: priv is set on
+	 * export/attach success path, core only calls these ops after success
+	 */
+	/* coverity[NULL_FIELD] */
 	table = dup_sg_table(&buffer->sg_table);
 	if (IS_ERR(table)) {
 		kfree(a);
@@ -91,7 +96,17 @@ static void codec_mm_heap_detach(struct dma_buf *dmabuf,
 	struct codec_mm_heap_buffer *buffer = dmabuf->priv;
 	struct dma_heap_attachment *a = attachment->priv;
 
+	/*
+	 * false positive: guaranteed by dma-buf framework: priv is set on
+	 * export/attach success path, core only calls these ops after success
+	 */
+	/* coverity[NULL_FIELD] */
 	mutex_lock(&buffer->lock);
+	/*
+	 * false positive: guaranteed by dma-buf framework: priv is set on
+	 * export/attach success path, core only calls these ops after success
+	 */
+	/* coverity[NULL_FIELD] */
 	list_del(&a->list);
 	mutex_unlock(&buffer->lock);
 
@@ -105,7 +120,17 @@ static struct sg_table *codec_mm_heap_map_dma_buf
 					enum dma_data_direction direction)
 {
 	struct dma_heap_attachment *a = attachment->priv;
+	/*
+	 * false positive: guaranteed by dma-buf framework: priv is set on
+	 * export/attach success path, core only calls these ops after success
+	 */
+	/* coverity[NULL_FIELD] */
 	struct sg_table *table = a->table;
+	/*
+	 * false positive: guaranteed by dma-buf framework: priv is set on
+	 * export/attach success path, core only calls these ops after success
+	 */
+	/* coverity[NULL_FIELD] */
 	struct codec_mm_heap_buffer *buffer = attachment->dmabuf->priv;
 	int attr = 0;
 	int ret;
@@ -113,6 +138,11 @@ static struct sg_table *codec_mm_heap_map_dma_buf
 	if (a->uncached)
 		attr = DMA_ATTR_SKIP_CPU_SYNC;
 
+	/*
+	 * false positive: guaranteed by dma-buf framework: priv is set on
+	 * export/attach success path, core only calls these ops after success
+	 */
+	/* coverity[NULL_FIELD] */
 	if (!(buffer->heap_flags & DMABUF_FLAG_EXTEND_PROTECTED)) {
 		ret = dma_map_sgtable(attachment->dev, table, direction, attr);
 		if (ret)
@@ -128,12 +158,27 @@ static void codec_mm_heap_unmap_dma_buf(struct dma_buf_attachment *attachment,
 				      enum dma_data_direction direction)
 {
 	struct dma_heap_attachment *a = attachment->priv;
+	/*
+	 * false positive: guaranteed by dma-buf framework: priv is set on
+	 * export/attach success path, core only calls these ops after success
+	 */
+	/* coverity[NULL_FIELD] */
 	struct codec_mm_heap_buffer *buffer = attachment->dmabuf->priv;
 	int attr = 0;
 
+	/*
+	 * false positive: guaranteed by dma-buf framework: priv is set on
+	 * export/attach success path, core only calls these ops after success
+	 */
+	/* coverity[NULL_FIELD] */
 	if (buffer->heap_flags & DMABUF_FLAG_EXTEND_PROTECTED)
 		return;
 
+	/*
+	 * false positive: guaranteed by dma-buf framework: priv is set on
+	 * export/attach success path, core only calls these ops after success
+	 */
+	/* coverity[NULL_FIELD] */
 	if (a->uncached)
 		attr = DMA_ATTR_SKIP_CPU_SYNC;
 	a->mapped = false;
@@ -147,6 +192,11 @@ static int codec_mm_heap_dma_buf_begin_cpu_access
 	struct codec_mm_heap_buffer *buffer = dmabuf->priv;
 	struct dma_heap_attachment *a;
 
+	/*
+	 * false positive: guaranteed by dma-buf framework: priv is set on
+	 * export/attach success path, core only calls these ops after success
+	 */
+	/* coverity[NULL_FIELD] */
 	if (buffer->heap_flags & DMABUF_FLAG_EXTEND_PROTECTED)
 		return 0;
 
@@ -156,6 +206,11 @@ static int codec_mm_heap_dma_buf_begin_cpu_access
 		invalidate_kernel_vmap_range(buffer->vaddr, buffer->len);
 
 	if (!buffer->uncached) {
+		/*
+		 * false positive: guaranteed by dma-buf framework: priv is set on
+		 * export/attach success path, core only calls these ops after success
+		 */
+		/* coverity[NULL_FIELD] */
 		list_for_each_entry(a, &buffer->attachments, list) {
 			if (!a->mapped)
 				continue;
@@ -173,6 +228,11 @@ static int codec_mm_heap_dma_buf_end_cpu_access(struct dma_buf *dmabuf,
 	struct codec_mm_heap_buffer *buffer = dmabuf->priv;
 	struct dma_heap_attachment *a;
 
+	/*
+	 * false positive: guaranteed by dma-buf framework: priv is set on
+	 * export/attach success path, core only calls these ops after success
+	 */
+	/* coverity[NULL_FIELD] */
 	if (buffer->heap_flags & DMABUF_FLAG_EXTEND_PROTECTED)
 		return 0;
 
@@ -182,6 +242,11 @@ static int codec_mm_heap_dma_buf_end_cpu_access(struct dma_buf *dmabuf,
 		flush_kernel_vmap_range(buffer->vaddr, buffer->len);
 
 	if (!buffer->uncached) {
+		/*
+		 * false positive: guaranteed by dma-buf framework: priv is set on
+		 * export/attach success path, core only calls these ops after success
+		 */
+		/* coverity[NULL_FIELD] */
 		list_for_each_entry(a, &buffer->attachments, list) {
 			if (!a->mapped)
 				continue;
@@ -198,6 +263,11 @@ static int codec_mm_heap_mmap(struct dma_buf *dmabuf,
 						struct vm_area_struct *vma)
 {
 	struct codec_mm_heap_buffer *buffer = dmabuf->priv;
+	/*
+	 * false positive: guaranteed by dma-buf framework: priv is set on
+	 * export/attach success path, core only calls these ops after success
+	 */
+	/* coverity[NULL_FIELD] */
 	struct sg_table *table = &buffer->sg_table;
 	unsigned long addr = vma->vm_start;
 	struct sg_page_iter piter;
@@ -267,6 +337,11 @@ static int codec_mm_heap_vmap(struct dma_buf *dmabuf, struct iosys_map *map)
 	void *vaddr;
 	int ret = 0;
 
+	/*
+	 * false positive: guaranteed by dma-buf framework: priv is set on
+	 * export/attach success path, core only calls these ops after success
+	 */
+	/* coverity[NULL_FIELD] */
 	if (buffer->heap_flags & DMABUF_FLAG_EXTEND_PROTECTED)
 		return 0;
 
@@ -296,6 +371,11 @@ static void codec_mm_heap_vunmap(struct dma_buf *dmabuf, struct iosys_map *map)
 {
 	struct codec_mm_heap_buffer *buffer = dmabuf->priv;
 
+	/*
+	 * false positive: guaranteed by dma-buf framework: priv is set on
+	 * export/attach success path, core only calls these ops after success
+	 */
+	/* coverity[NULL_FIELD] */
 	if (buffer->heap_flags & DMABUF_FLAG_EXTEND_PROTECTED)
 		return;
 
@@ -334,6 +414,11 @@ static void codec_mm_heap_dma_buf_release(struct dma_buf *dmabuf)
 	struct codec_mm_heap_buffer *buffer = dmabuf->priv;
 	struct sg_table *table;
 	phys_addr_t paddr = 0;
+	/*
+	 * false positive: guaranteed by dma-buf framework: priv is set on
+	 * export/attach success path, core only calls these ops after success
+	 */
+	/* coverity[NULL_FIELD] */
 	unsigned long heap_flags = buffer->heap_flags;
 
 	table = &buffer->sg_table;

@@ -84,6 +84,11 @@ static int meson_secure_heap_attach(struct dma_buf *dmabuf,
 	if (!a)
 		return -ENOMEM;
 
+	/*
+	 * false positive: guaranteed by dma-buf framework: priv is set on
+	 * export/attach success path, core only calls these ops after success
+	 */
+	/* coverity[NULL_FIELD] */
 	table = dup_sg_table(&buffer->sg_table);
 	if (IS_ERR(table)) {
 		kfree(a);
@@ -113,6 +118,11 @@ static void meson_secure_heap_detach(struct dma_buf *dmabuf,
 	if (!buffer || !a)
 		return;
 	mutex_lock(&buffer->lock);
+	/*
+	 * false positive: guaranteed by dma-buf framework: priv is set on
+	 * export/attach success path, core only calls these ops after success
+	 */
+	/* coverity[NULL_FIELD] */
 	list_del(&a->list);
 	mutex_unlock(&buffer->lock);
 

@@ -188,6 +188,11 @@ configs_get_node_with_name(struct mconfig_node *rootnode, const char *node_name)
 		mutex_unlock(&rootnode->lock);
 		return NULL;
 	}
+	/*
+	 * false positive: list.h list macro expansion: list head is
+	 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+	 */
+	/* coverity[NULL_FIELD] */
 	list_for_each_safe(node_list, next, &rootnode->son_node_list) {
 		snode = list_entry(node_list, struct mconfig_node, list);
 		if (!strcmp(snode->name, node_name)) {
@@ -414,6 +419,11 @@ static struct mconfig *configs_get_node_config(struct mconfig_node *node,
 
 	mutex_lock(&node->lock);
 	for (i = 0; i < node->configs_num; i++) {
+		/*
+		 * false positive: node is NULL-checked at entry; configs/configs_num are
+		 * assigned/cleared in pairs under the same mutex
+		 */
+		/* coverity[NULL_FIELD] */
 		struct mconfig *val = &node->configs[i];
 
 		if (val && !strcmp(val->item_name, name)) {
@@ -437,8 +447,9 @@ static int configs_config2str(struct mconfig *config,
 		return 0;
 	switch (config->type) {
 	case CONFIG_TYPE_PBOOL:
-		ret = snprintf(buf, size, "%s",
-			       config->pboolval[0] ? "true" : "false");
+		if (config->pboolval)
+			ret = snprintf(buf, size, "%s",
+				       config->pboolval[0] ? "true" : "false");
 		break;
 	case CONFIG_TYPE_PI32:
 		ret = snprintf(buf, size, "%u", config->pival[0]);
@@ -491,8 +502,8 @@ static int configs_str2config(struct mconfig *config,
 			      const char *str)
 {
 	int ret = 0;
-	u32 val;
-	u64 val64;
+	u32 val = 0;
+	u64 val64 = 0;
 	bool bval;
 
 	if (!str || strlen(str) <= 0)
@@ -503,10 +514,14 @@ static int configs_str2config(struct mconfig *config,
 		ret = configs_parser_value_bool(str, &bval);
 		if (ret <= 0)
 			break;
-		if (config->type == CONFIG_TYPE_PBOOL)
-			config->pboolval[0] = bval;
-		else
+		if (config->type == CONFIG_TYPE_PBOOL) {
+			if (config->pboolval)
+				config->pboolval[0] = bval;
+			else
+				ret = -1;
+		} else {
 			config->boolval = bval;
+		}
 		break;
 	case CONFIG_TYPE_PI32:
 	case CONFIG_TYPE_PU32:
@@ -683,6 +698,11 @@ static int configs_list_nodes_in(struct mconfig_node *node,
 					MAX_PREFIX_NAME + MAX_ITEM_NAME - 1);
 			}
 		}
+		/*
+		 * false positive: list.h list macro expansion: list head is
+		 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+		 */
+		/* coverity[NULL_FIELD] */
 		list_for_each_safe(node_list, next, &node->son_node_list) {
 			snode = list_entry(node_list, struct mconfig_node,
 					   list);
@@ -910,7 +930,7 @@ int configs_set_node_path_str(struct mconfig_node *topnode,
 {
 	struct mconfig_node *node;
 	struct mconfig *config;
-	int ret = -1;
+	int ret;
 
 	if (!val || !path || strlen(path) <= 0 || strlen(val) <= 0)
 		return -1;
@@ -1000,7 +1020,7 @@ int configs_get_node_path_str(struct mconfig_node *topnode,
 {
 	struct mconfig_node *node;
 	struct mconfig *config;
-	int ret = -1;
+	int ret;
 
 	if (!path || strlen(path) <= 0)
 		return -1;

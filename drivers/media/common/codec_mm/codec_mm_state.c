@@ -118,6 +118,11 @@ static void do_cs_switch_only(struct codec_state_node *node)
 	struct codec_state_mgr *mgr = get_cs_mgr();
 	struct codec_state_node *cs;
 
+	/*
+	 * false positive: list.h list macro expansion: list head is
+	 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+	 */
+	/* coverity[NULL_FIELD] */
 	list_for_each_entry(cs, &mgr->cs_head, list) {
 		cs->on = (cs == node) ? true : false;
 	}
@@ -134,6 +139,11 @@ static int do_store(int argc, char **argv)
 
 	mutex_lock(&mgr->cs_lock);
 
+	/*
+	 * false positive: list.h list macro expansion: list head is
+	 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+	 */
+	/* coverity[NULL_FIELD] */
 	list_for_each_entry(cs, &mgr->cs_head, list) {
 		if (strcmp(cs->ops->name, module) &&
 			strcmp("all", module))

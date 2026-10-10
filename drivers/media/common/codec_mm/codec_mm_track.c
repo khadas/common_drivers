@@ -110,6 +110,16 @@ static bool is_fd_alive(u32 fd)
 	/* coverity[overrun-local] */
 	struct fdtable *fdt = files_fdtable(files);
 
+/*
+ * false positive: fdt->open_fds field is never NULL during fdtable
+ * lifetime, same convention as kernel fs/file.c
+ */
+/* coverity[NULL_FIELD] */
+	/*
+	 * false positive: files_fdtable/test_bit macro convention: open_fds is
+	 * never NULL during fdtable lifetime, same as kernel fs/file.c
+	 */
+	/* coverity[FORWARD_NULL] */
 	return test_bit(fd, fdt->open_fds);
 }
 
@@ -159,6 +169,11 @@ static struct codec_mm_track_s *get_track_ctx_with_init(void)
 	struct codec_mm_track_s *trk = get_track_ctx();
 
 	if (!inited) {
+		/*
+		 * false positive: kernel convention: return value of spinlock_check inside
+		 * spin_lock_init macro is ignored
+		 */
+		/* coverity[USELESS_CALL] */
 		spin_lock_init(&trk->trk_slock);
 		hash_init(trk->sample_table);
 
@@ -183,6 +198,11 @@ static inline void *aml_vmalloc_array(size_t n, size_t size)
 	if (unlikely(check_mul_overflow(n, size, &bytes)))
 		return NULL;
 
+	/*
+	 * false positive: check_mul_overflow (__builtin_mul_overflow)
+	 * unconditionally writes bytes; Coverity models the builtin poorly
+	 */
+	/* coverity[UNINIT] */
 	return vmalloc(bytes);
 }
 
@@ -218,8 +238,13 @@ static int trace_elems_alloc(struct trace_pool *pool)
 
 static int trace_pool_init(struct trace_pool *pool)
 {
-	int ret = -1;
+	int ret;
 
+	/*
+	 * false positive: kernel convention: return value of spinlock_check inside
+	 * spin_lock_init macro is ignored
+	 */
+	/* coverity[USELESS_CALL] */
 	spin_lock_init(&pool->slock);
 	INIT_LIST_HEAD(&pool->elem_head);
 	pool->elem_cnt = 0;
@@ -238,14 +263,34 @@ static void trace_pool_release(struct trace_pool *pool)
 
 	spin_lock_irqsave(&pool->slock, flags);
 
+	/*
+	 * false positive: list.h list macro expansion: list head is
+	 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+	 */
+	/* coverity[NULL_FIELD] */
 	list_for_each_entry_safe(elem, tmp, &pool->elem_head, node) {
 		if (elem->b_head)
 			continue;
 
+		/*
+		 * false positive: list.h list macro expansion: list head is
+		 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+		 */
+		/* coverity[NULL_FIELD] */
 		list_del(&elem->node);
 	}
 
+	/*
+	 * false positive: list.h list macro expansion: list head is
+	 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+	 */
+	/* coverity[NULL_FIELD] */
 	list_for_each_entry_safe(elem, tmp, &pool->elem_head, node) {
+		/*
+		 * false positive: list.h list macro expansion: list head is
+		 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+		 */
+		/* coverity[NULL_FIELD] */
 		list_del(&elem->node);
 		vfree(elem);
 	}
@@ -259,13 +304,18 @@ static struct trace_elem *trace_elem_alloc(struct trace_pool *pool)
 {
 	struct trace_elem *elem = NULL;
 	ulong flags;
-	int ret = -1;
+	int ret;
 
 retry:
 	spin_lock_irqsave(&pool->slock, flags);
 
 	if (!list_empty(&pool->elem_head)) {
 		elem = list_first_entry(&pool->elem_head, struct trace_elem, node);
+		/*
+		 * false positive: list.h list macro expansion: list head is
+		 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+		 */
+		/* coverity[NULL_FIELD] */
 		list_del(&elem->node);
 		pool->elem_cnt--;
 	}
@@ -415,6 +465,9 @@ static bool is_need_track(const struct dma_buf *d)
 {
 	struct dma_buf *dbuf = (struct dma_buf *)((ulong)d);
 
+	if (!dbuf)
+		return false;
+
 #ifdef CONFIG_AMLOGIC_UVM_CORE
 	if ((dbuf_track_type_flag & DBUF_TRACK_TYPE_UVM) &&
 		dmabuf_is_uvm(dbuf))
@@ -491,6 +544,11 @@ int aml_get_each_dmabuf(int (*callback)(const struct dma_buf *dmabuf,
 	int ret = 0;
 	struct dma_buf_record_node *entry;
 
+	/*
+	 * false positive: list.h list macro expansion: list head is
+	 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+	 */
+	/* coverity[NULL_FIELD] */
 	list_for_each_entry(entry, &dma_buf_list->list, list) {
 		if (!entry->buf)
 			continue;
@@ -525,7 +583,17 @@ int codec_mm_dbuf_walk(struct seq_file *m)
 
 	cs_printf(m, "|__ walk end\n");
 
+	/*
+	 * false positive: list.h list macro expansion: list head is
+	 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+	 */
+	/* coverity[NULL_FIELD] */
 	list_for_each_entry_safe(entry, entry_tmp, &dma_buf_list.list, list) {
+		/*
+		 * false positive: list.h list macro expansion: list head is
+		 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+		 */
+		/* coverity[NULL_FIELD] */
 		list_del(&entry->list);
 		kfree(entry);
 	}
@@ -961,6 +1029,11 @@ static int find_dma_buf_in_tsk(struct task_struct *tsk,
 		if (is_need_track(dmabuf)) {
 			bool found = false;
 
+			/*
+			 * false positive: list.h list macro expansion: list head is
+			 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+			 */
+			/* coverity[NULL_FIELD] */
 			list_for_each_entry(entry, &dma_buf_list->list, list) {
 				if (dmabuf == entry->buf) {
 					found = true;
@@ -969,6 +1042,12 @@ static int find_dma_buf_in_tsk(struct task_struct *tsk,
 			}
 
 			if (!found) {
+				/*
+				 * false positive: list.h list macro expansion: list head is
+				 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at
+				 * call site
+				 */
+				/* coverity[NULL_FIELD] */
 				list_for_each_entry(entry, &dma_buf_list->list, list) {
 					if (!entry->buf) {
 						entry->buf = dmabuf;

@@ -218,6 +218,11 @@ void range_conflict_check_wait(void *handle, size_t page_count,
 	if (print_debug)
 		pr_info("cma alloc [%lx %lx] currently wait compact work [%lx %lx]\n",
 			req_start, req_end, cpt_start, cpt_end);
+	/*
+	 * false positive: constant folding of task-state flags inside
+	 * wait_event_timeout macro, unrelated to user condition
+	 */
+	/* coverity[CONSTANT_EXPRESSION_RESULT] */
 	if (!wait_event_timeout(ctrl->alloc_wq,
 			!READ_ONCE(ctrl->compact_active) ||
 			READ_ONCE(ctrl->compact_end) <= req_start ||
@@ -236,7 +241,7 @@ static bool __nocfi codec_mm_compact_range(struct cma *cma, unsigned long base_p
 	unsigned long nr_pages = end_pfn - base_pfn;
 	int rc;
 
-	if (!codec_cma) {
+	if (!codec_cma || !codec_cma->bitmap) {
 		pr_err("invalid param, base: %lx, %lx\n", base_pfn, nr_pages);
 		return false;
 	}
@@ -325,6 +330,11 @@ int codec_mm_compaction_thread(void *data)
 
 	while (!kthread_should_stop()) {
 		/* Wait for compaction trigger */
+		/*
+		 * false positive: kernel convention to ignore wait_event_interruptible
+		 * return value; loop is driven by the condition expression
+		 */
+		/* coverity[CHECKED_RETURN] */
 		wait_event_interruptible(ctrl->kthread_wq,
 			atomic_read(&ctrl->state) == CMA_COMPACT_RUN || kthread_should_stop());
 
@@ -334,8 +344,8 @@ int codec_mm_compaction_thread(void *data)
 		/* Enter the main compaction loop */
 		while (atomic_read(&ctrl->state) == CMA_COMPACT_RUN) {
 			cma_size = cma_get_size(cma);
-			if (compact_size && compact_size * SZ_1M < cma_size)
-				cma_size = compact_size * SZ_1M;
+			if (compact_size && (unsigned long)compact_size * SZ_1M < cma_size)
+				cma_size = (unsigned long)compact_size * SZ_1M;
 
 			step = compact_step_size ? (compact_step_size * SZ_1M) : ctrl->compact_step;
 			count = 0;
@@ -385,6 +395,11 @@ void codec_mm_compaction_init(void *data)
 
 	init_waitqueue_head(&ctrl->kthread_wq);
 	init_waitqueue_head(&ctrl->alloc_wq);
+	/*
+	 * false positive: kernel convention: return value of spinlock_check inside
+	 * spin_lock_init macro is ignored
+	 */
+	/* coverity[USELESS_CALL] */
 	spin_lock_init(&ctrl->state_lock);
 	mutex_init(&ctrl->compact_lock);
 

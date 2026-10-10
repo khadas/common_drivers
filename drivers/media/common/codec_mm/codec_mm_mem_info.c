@@ -28,6 +28,11 @@ int query_decoder_mem(int inst_id, bool tvp_flag)
 	codec_mm_mgt_lock(&flags);
 	mem_list = codec_mm_get_list_head();
 	if (!list_empty(mem_list)) {
+		/*
+		 * false positive: list.h list macro expansion: list head is
+		 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+		 */
+		/* coverity[NULL_FIELD] */
 		list_for_each_entry(mem, mem_list, list) {
 			if (mem->ins_id != inst_id || mem->module_type != CODEC_MM_MODULE_DECODER)
 				continue;

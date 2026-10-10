@@ -369,6 +369,8 @@ static long configs_ioctl(struct file *file, unsigned int cmd, ulong arg)
 		r |= copy_from_user(io->val, user_io->val, sizeof(io->val));
 		/*pr_info("set%s:%s dev=%s\n", io.cmd_path,*/
 		/*io.val, node->dev_name);*/
+		io->cmd_path[sizeof(io->cmd_path) - 1] = '\0';
+		io->val[sizeof(io->val) - 1] = '\0';
 		if (r) {
 			r = -EIO;
 			break;
@@ -383,7 +385,6 @@ static long configs_ioctl(struct file *file, unsigned int cmd, ulong arg)
 				io->cmd_path, io->val, node->dev_name);
 		break;
 	case MEDIA_CONFIG_GET_CMD_STR:
-		r = -1;
 		priv->access_get_cnt++;
 		r = copy_from_user(&io->cmd_path,
 				   user_io->cmd_path, sizeof(io->cmd_path));
@@ -409,9 +410,21 @@ static long configs_ioctl(struct file *file, unsigned int cmd, ulong arg)
 					r = -EIO;
 					break;
 				}
+				/*
+				 * false positive: arm64 put_user macro's internal __rpu_failed asm
+				 * label
+				 * misjudged as dead code
+				 */
+				/* coverity[UNREACHABLE] */
 				put_user(r, &user_io->ret);
 				r = 0;
 			} else {
+				/*
+				 * false positive: arm64 put_user macro's internal __rpu_failed asm
+				 * label
+				 * misjudged as dead code
+				 */
+				/* coverity[UNREACHABLE] */
 				put_user(-1, &user_io->ret);
 			}
 		} else {

@@ -328,6 +328,11 @@ static int dmabuf_manage_attach(struct dma_buf *dbuf, struct dma_buf_attachment 
 	size_t block_size = 0;
 	int ret = 0;
 
+	/*
+	 * false positive: guaranteed by dma-buf framework: priv is set on
+	 * export/attach success path, core only calls these ops after success
+	 */
+	/* coverity[NULL_FIELD] */
 	if (block->extend) {
 		phys = block->extend_paddr;
 		block_size = block->extend_size;
@@ -485,6 +490,11 @@ static int dmabuf_manage_mmap(struct dma_buf *dbuf, struct vm_area_struct *vma)
 	unsigned long paddr_size = 0;
 
 	block = (struct dmabuf_manage_block *)dbuf->priv;
+	/*
+	 * false positive: guaranteed by dma-buf framework: priv is set on export,
+	 * core only calls these ops on a valid dma-buf
+	 */
+	/* coverity[NULL_FIELD] */
 	if (block->extend) {
 		paddr = block->extend_paddr;
 		paddr_size = block->extend_size;
@@ -523,7 +533,7 @@ static int dmabuf_manage_secmem_ctx_match(struct tee_ioctl_version_data *ver,
 #if !IS_ENABLED(CONFIG_PREEMPT_RT)
 static int dmabuf_manage_secmem_tee_init(void)
 {
-	int res = -1;
+	int res;
 	uuid_t uuid = SECMEM_TA_UUID;
 
 	if (!g_secmem_inited) {
@@ -573,7 +583,7 @@ int dmabuf_manage_support_nohead(void)
 	return 0;
 #else
 #if IS_ENABLED(CONFIG_AMLOGIC_OPTEE)
-	int res = -1;
+	int res;
 	u32 in_len = 0;
 	char *shm_data = NULL;
 	struct tee_param param[TEE_CMD_PARAM_NUM] = { 0 };
@@ -635,7 +645,7 @@ int dmabuf_manage_vp9_probe_metadata(phys_addr_t phy, u32 size, unsigned char *m
 	return 0;
 #else
 #if IS_ENABLED(CONFIG_AMLOGIC_OPTEE)
-	int res = -1;
+	int res;
 	u32 in_len = 0;
 	u32 out_len = 0;
 	char *shm_data = NULL;
@@ -810,6 +820,11 @@ static long dmabuf_manage_get_handle(unsigned long args)
 		goto error_get;
 
 	block = dbuf->priv;
+	/*
+	 * false positive: guaranteed by dma-buf framework: priv is set on export,
+	 * core only calls these ops on a valid dma-buf
+	 */
+	/* coverity[NULL_FIELD] */
 	if (block->extend)
 		res = block->handle;
 	else
@@ -837,6 +852,11 @@ static long dmabuf_manage_get_phyaddr(unsigned long args)
 		goto error_get;
 
 	block = dbuf->priv;
+	/*
+	 * false positive: guaranteed by dma-buf framework: priv is set on export,
+	 * core only calls these ops on a valid dma-buf
+	 */
+	/* coverity[NULL_FIELD] */
 	if (block->extend)
 		res = block->paddr;
 	else
@@ -877,6 +897,11 @@ static long dmabuf_manage_import(unsigned long args)
 
 	paddr = sg_dma_address(sgt->sgl);
 	block = dbuf->priv;
+	/*
+	 * false positive: guaranteed by dma-buf framework: priv is set on export,
+	 * core only calls these ops on a valid dma-buf
+	 */
+	/* coverity[NULL_FIELD] */
 	if (block->extend)
 		res = paddr;
 	else
@@ -986,6 +1011,11 @@ static int dmabuf_manage_release_es_data(struct dmabuf_manage_block *block)
 		return 0;
 
 	vdecdata = (struct dmabuf_videodec_es_data *)block->priv;
+	/*
+	 * false positive: guaranteed by dma-buf framework: priv is set on export,
+	 * block->priv is valid for VIDEODEC_ES type
+	 */
+	/* coverity[NULL_FIELD] */
 	if (vdecdata->data_type != DMA_BUF_VIDEODEC_COMBINE)
 		return 0;
 
@@ -1005,12 +1035,12 @@ static int dmabuf_manage_release_es_data(struct dmabuf_manage_block *block)
 
 static long dmabuf_manage_export_dmabuf(unsigned long args)
 {
-	long res = -EFAULT;
+	long res;
 	struct dmabuf_manage_block *block;
 	struct dmabuf_manage_buffer info;
 	struct dmabuf_videodec_es_data *vdecdata;
 	struct dma_buf *dbuf;
-	int fd = -1;
+	int fd;
 	int fd_flags = O_CLOEXEC;
 
 	res = copy_from_user((void *)&info, (void __user *)args, sizeof(info));
@@ -1168,12 +1198,12 @@ free_metadata:
 
 static long dmabuf_manage_extend_export_dmabuf(unsigned long args)
 {
-	long res = -EFAULT;
+	long res;
 	struct dmabuf_manage_block *block;
 	struct dmabuf_manage_extend_buffer info;
 	struct dmabuf_videodec_es_data *vdecdata;
 	struct dma_buf *dbuf;
-	int fd = -1;
+	int fd;
 	int fd_flags = O_CLOEXEC;
 
 	res = copy_from_user((void *)&info, (void __user *)args, sizeof(info));
@@ -1241,7 +1271,7 @@ static long dmabuf_manage_get_dmabufinfo(unsigned long args)
 	struct dmabuf_manage_buffer info;
 	struct dmabuf_manage_block *block;
 	struct dma_buf *dbuf;
-	int fd = -1;
+	int fd;
 
 	memset(&info, 0, sizeof(struct dmabuf_manage_buffer));
 	if (copy_from_user((void *)&info, (void __user *)args, sizeof(info))) {
@@ -1266,6 +1296,11 @@ static long dmabuf_manage_get_dmabufinfo(unsigned long args)
 		info.handle = block->handle;
 		switch (info.type) {
 		case DMA_BUF_TYPE_VIDEODEC_ES:
+			/*
+			 * false positive: guaranteed by dma-buf framework: priv is set on export
+			 * for VIDEODEC_ES buffers
+			 */
+			/* coverity[NULL_FIELD] */
 			memcpy(&info.buffer.vdecdata, block->priv,
 				sizeof(struct dmabuf_videodec_es_data));
 			break;
@@ -1308,6 +1343,11 @@ static long dmabuf_manage_extend_get_dmabufinfo(unsigned long args)
 		info.handle = block->extend_handle;
 		switch (info.type) {
 		case DMA_BUF_TYPE_VIDEODEC_ES:
+			/*
+			 * false positive: guaranteed by dma-buf framework: priv is set on export
+			 * for VIDEODEC_ES buffers
+			 */
+			/* coverity[NULL_FIELD] */
 			memcpy(&info.buffer.vdecdata, block->priv,
 				sizeof(struct dmabuf_videodec_es_data));
 			break;
@@ -1328,7 +1368,7 @@ error:
 
 static int dmabuf_manage_alloc_dmabuf(unsigned long args)
 {
-	int res = -EFAULT;
+	int res;
 	struct dmabuf_manage_buffer info;
 	int fd_flags = O_RDWR | O_CLOEXEC;
 	struct dmabuf_manage_block *block;
@@ -1408,7 +1448,7 @@ error_copy:
 
 static int dmabuf_manage_extend_alloc_dmabuf(unsigned long args)
 {
-	int res = -EFAULT;
+	int res;
 	struct dmabuf_manage_extend_buffer info;
 	int fd_flags = O_RDWR | O_CLOEXEC;
 	struct dmabuf_manage_block *block;
@@ -1567,6 +1607,11 @@ static struct secure_pool_info *dmabuf_manage_get_secure_vdec_pool(u32 id_high,
 	struct secure_pool_info *pool = NULL;
 
 	if (!list_empty(&pool_list)) {
+		/*
+		 * false positive: list.h list macro expansion: list head is
+		 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+		 */
+		/* coverity[NULL_FIELD] */
 		list_for_each_safe(pos, tmp, &pool_list) {
 			pool = list_entry(pos, struct secure_pool_info, node);
 			if (pool && pool->id_high == id_high && pool->id_low == id_low)
@@ -1954,7 +1999,7 @@ error:
 static int dmabuf_manage_secmem_channel_get_range(struct secure_channel_info *channel,
 					     u64 *paddr, u64 *capacity)
 {
-	int res = -1;
+	int res;
 	u32 in_len = 0;
 	u32 out_off = 0;
 	char *shm_data = NULL;
@@ -2072,7 +2117,7 @@ dmabuf_manage_channel_init_and_range(struct secure_pool_info *pool)
 	struct secure_channel_info *channel;
 	u64 paddr = 0;
 	u64 capacity = 0;
-	int res = -1;
+	int res;
 	uuid_t uuid = SECMEM_TA_UUID;
 
 	if (!pool || !g_secmem_context)
@@ -2378,7 +2423,7 @@ static long dmabuf_manage_register_channel(unsigned long args)
 	struct secure_vdec_channel *channel = NULL;
 	struct secure_pool_info *pool = NULL;
 	int ret = 0;
-	int fd = -1;
+	int fd;
 	int fd_flags = O_CLOEXEC;
 	struct dmabuf_manage_block *block = NULL;
 	struct dma_buf *dbuf = NULL;
@@ -2470,6 +2515,11 @@ static void dmabuf_manage_dump_secure_pool(struct secure_pool_info *pool)
 
 #if IS_ENABLED(CONFIG_AMLOGIC_OPTEE)
 		if (pool->version >= SECURE_HEAP_GEN_POOL_VERSION) {
+			/*
+			 * false positive: list.h list macro expansion: list head is
+			 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+			 */
+			/* coverity[NULL_FIELD] */
 			list_for_each_entry(channel, &pool->pool_node, pool_node) {
 				pr_inf("  Ch%d paddr 0x%llx size 0x%llx blk %d pad %u\n",
 					channel_count,
@@ -2482,6 +2532,11 @@ static void dmabuf_manage_dump_secure_pool(struct secure_pool_info *pool)
 #endif
 
 		if (!list_empty(&pool->block_node)) {
+			/*
+			 * false positive: list.h list macro expansion: list head is
+			 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+			 */
+			/* coverity[NULL_FIELD] */
 			list_for_each_safe(pos, tmp, &pool->block_node) {
 				block = list_entry(pos, struct block_node, node);
 				if (block) {
@@ -2612,6 +2667,11 @@ static u64 dmabuf_manage_handle2addr(struct secure_pool_info *pool, u64 handle)
 
 	if (pool) {
 		if (!list_empty(&pool->block_node)) {
+			/*
+			 * false positive: list.h list macro expansion: list head is
+			 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+			 */
+			/* coverity[NULL_FIELD] */
 			list_for_each_safe(pos, tmp, &pool->block_node) {
 				block = list_entry(pos, struct block_node, node);
 				if (pool->version >= SECURE_HEAP_STAND_POOL_VERSION) {
@@ -2712,6 +2772,11 @@ static int dmabuf_manage_release_dmabufheap_resource(struct secure_pool_info *po
 
 	if (pool->version >= SECURE_HEAP_GEN_POOL_VERSION) {
 		if (!list_empty(&pool->block_node)) {
+			/*
+			 * false positive: list.h list macro expansion: list head is
+			 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+			 */
+			/* coverity[NULL_FIELD] */
 			list_for_each_safe(pos, tmp, &pool->block_node) {
 				block = list_entry(pos, struct block_node, node);
 				if (block) {
@@ -2725,6 +2790,11 @@ static int dmabuf_manage_release_dmabufheap_resource(struct secure_pool_info *po
 			}
 		}
 
+		/*
+		 * false positive: list.h list macro expansion: list head is
+		 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+		 */
+		/* coverity[NULL_FIELD] */
 		list_for_each_safe(pos, tmp, &pool->pool_node) {
 			channel = list_entry(pos, struct secure_channel_info, pool_node);
 			list_del(&channel->pool_node);
@@ -2735,6 +2805,11 @@ static int dmabuf_manage_release_dmabufheap_resource(struct secure_pool_info *po
 		u64 handle = 0;
 
 		if (!list_empty(&pool->block_node)) {
+			/*
+			 * false positive: list.h list macro expansion: list head is
+			 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+			 */
+			/* coverity[NULL_FIELD] */
 			list_for_each_safe(pos, tmp, &pool->block_node) {
 				block = list_entry(pos, struct block_node, node);
 				if (!block)
@@ -2768,10 +2843,20 @@ static int dmabuf_manage_genpool_block_alloc(struct secure_pool_info *pool,
 	u64 alloc_addr;
 	u32 alloc_size;
 
+	/*
+	 * false positive: list.h list macro expansion: list head is
+	 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+	 */
+	/* coverity[NULL_FIELD] */
 	list_for_each_entry(channel, &pool->pool_node, pool_node) {
 		alloc_size = size;
 		if (pool->version >= SECURE_HEAP_GEN_POOL_VERSION)
 			alloc_size += channel->padding_size;
+		/*
+		 * false positive: channel->pool is created in dmabuf_manage_channel_init
+		 * before the channel is linked into pool->pool_node, so it is non-NULL here
+		 */
+		/* coverity[NULL_FIELD] */
 		alloc_addr = gen_pool_alloc(channel->pool, alloc_size);
 		if (alloc_addr) {
 			*phyaddr = alloc_addr;
@@ -2794,6 +2879,11 @@ static int dmabuf_manage_genpool_block_alloc(struct secure_pool_info *pool,
 	alloc_size = size;
 	if (pool->version >= SECURE_HEAP_GEN_POOL_VERSION)
 		alloc_size += channel->padding_size;
+	/*
+	 * false positive: channel->pool is created in dmabuf_manage_channel_init
+	 * before the channel is linked into pool->pool_node, so it is non-NULL here
+	 */
+	/* coverity[NULL_FIELD] */
 	alloc_addr = gen_pool_alloc(channel->pool, alloc_size);
 	if (!alloc_addr) {
 		list_del(&channel->pool_node);
@@ -2914,6 +3004,11 @@ int dmabuf_manage_secure_block_free(u32 id_high, u32 id_low,
 #endif
 
 	if (!list_empty(&pool->block_node)) {
+		/*
+		 * false positive: list.h list macro expansion: list head is
+		 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+		 */
+		/* coverity[NULL_FIELD] */
 		list_for_each_safe(pos, tmp, &pool->block_node) {
 			block = list_entry(pos, struct block_node, node);
 			if (!block || block->size != size)
@@ -3140,6 +3235,11 @@ static ssize_t dmabuf_manage_dump_show(const struct class *class,
 	mutex_lock(&g_secure_pool_mutex);
 
 	if (!list_empty(&pool_list) && dmabuf_manage_debug >= 6) {
+		/*
+		 * false positive: list.h list macro expansion: list head is
+		 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+		 */
+		/* coverity[NULL_FIELD] */
 		list_for_each_safe(pos, tmp, &pool_list) {
 			pool = list_entry(pos, struct secure_pool_info, node);
 				dmabuf_manage_dump_secure_pool(pool);

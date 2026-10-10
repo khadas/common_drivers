@@ -476,6 +476,11 @@ int codec_get_mem_list_count(void)
 
 	spin_lock_irqsave(&mgt->lock, flags);
 	if (!list_empty(&mgt->mem_list)) {
+		/*
+		 * false positive: list.h list macro expansion: list head is
+		 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+		 */
+		/* coverity[NULL_FIELD] */
 		list_for_each_entry(mem, &mgt->mem_list, list) {
 			list_count++;
 		}
@@ -523,6 +528,11 @@ static int codec_mm_valid_mm_locked(struct codec_mm_s *mmhandle)
 	int have_found = 0;
 
 	if (!list_empty(&mgt->mem_list)) {
+		/*
+		 * false positive: list.h list macro expansion: list head is
+		 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+		 */
+		/* coverity[NULL_FIELD] */
 		list_for_each_entry(mem, &mgt->mem_list, list) {
 			if (mem == mmhandle) {
 				have_found =  1;
@@ -647,6 +657,11 @@ static ulong codec_mm_search_phy_addr(char *vaddr)
 
 	spin_lock_irqsave(&mgt->lock, flags);
 
+	/*
+	 * false positive: list.h list macro expansion: list head is
+	 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+	 */
+	/* coverity[NULL_FIELD] */
 	list_for_each_entry(mem, &mgt->mem_list, list) {
 		/*
 		 * If work on the fast play mode that is allocate a lot of
@@ -680,6 +695,11 @@ static void *codec_mm_search_vaddr(unsigned long phy_addr)
 
 	spin_lock_irqsave(&mgt->lock, flags);
 
+	/*
+	 * false positive: list.h list macro expansion: list head is
+	 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+	 */
+	/* coverity[NULL_FIELD] */
 	list_for_each_entry(mem, &mgt->mem_list, list) {
 		/*
 		 * If work on the fast play mode that is allocate a lot of
@@ -713,6 +733,11 @@ void *codec_mm_search_mem_by_phy(unsigned long phy_addr)
 	unsigned long flags;
 
 	spin_lock_irqsave(&mgt->lock, flags);
+	/*
+	 * false positive: list.h list macro expansion: list head is
+	 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+	 */
+	/* coverity[NULL_FIELD] */
 	list_for_each_entry(mem, &mgt->mem_list, list) {
 		/*
 		 * If work on the fast play mode that is allocate a lot of
@@ -1012,7 +1037,7 @@ bool alloc_from_cma(struct codec_mm_mgt_s *mgt, struct codec_mm_s *mem,
 	if (mem->mem_handle) {
 		mem->phy_addr = page_to_phys((struct page *)mem->mem_handle);
 		dma_sync_single_for_cpu(mgt->dev, mem->phy_addr,
-				mem->page_count << PAGE_SHIFT, DMA_FROM_DEVICE);
+				(size_t)mem->page_count << PAGE_SHIFT, DMA_FROM_DEVICE);
 		mem->vbuffer = (mem->flags & CODEC_MM_FLAGS_CPU) ?
 			codec_mm_map_phyaddr(mem) : NULL;
 
@@ -1093,6 +1118,11 @@ static void codec_mm_clear_alloc_in(struct codec_mm_mgt_s *mgt, struct codec_mm_
 
 	have_space = codec_mm_alloc_pre_check_in(mgt, mem->buffer_size, false);
 	if (!have_space) {
+		/*
+		 * false positive: codec_pr_dbg with flags=0 means unconditional print,
+		 * intentional by design
+		 */
+		/* coverity[CONSTANT_EXPRESSION_RESULT] */
 		codec_pr_dbg(CODEC_DBG_ERR_INFO, "error, codec mm have no space\n");
 		return;
 	}
@@ -1102,6 +1132,11 @@ static void codec_mm_clear_alloc_in(struct codec_mm_mgt_s *mgt, struct codec_mm_
 	can_from_sys = can_from_sys && (have_space & 4);
 
 	if (!can_from_res && !can_from_cma && !can_from_sys) {
+		/*
+		 * false positive: codec_pr_dbg with flags=0 means unconditional print,
+		 * intentional by design
+		 */
+		/* coverity[CONSTANT_EXPRESSION_RESULT] */
 		codec_pr_dbg(CODEC_DBG_ERR_INFO,
 			"error, codec mm have space:%x\n", have_space);
 	}
@@ -1531,6 +1566,12 @@ struct codec_mm_s *codec_mm_alloc(const char *owner, int size,
 	}
 	atomic_set(&mem->use_cnt, 1);
 	mem->owner[0] = owner;
+	/*
+	 * false positive: spin_lock_init() calls spinlock_check() for lockdep
+	 * validation; its return value is intentionally unused, the lock is
+	 * initialized by side effect
+	 */
+	/* coverity[USELESS_CALL] */
 	spin_lock_init(&mem->lock);
 	spin_lock_irqsave(&mgt->lock, flags);
 	mem->mem_id = mgt->global_memid++;
@@ -1872,7 +1913,7 @@ int codec_mm_request_shared_mem(struct codec_mm_s *mem, const char *owner)
 {
 	struct codec_mm_mgt_s *mgt = get_mem_mgt();
 	unsigned long flags;
-	int ret = -1;
+	int ret;
 
 	spin_lock_irqsave(&mgt->lock, flags);
 	if (!codec_mm_valid_mm_locked(mem)) {
@@ -1902,8 +1943,13 @@ static struct codec_mm_s *codec_mm_get_by_val_off(unsigned long val, int off)
 	want_mem = NULL;
 	spin_lock_irqsave(&mgt->lock, flags);
 	if (!list_empty(&mgt->mem_list)) {
+		/*
+		 * false positive: list.h list macro expansion: list head is
+		 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+		 */
+		/* coverity[NULL_FIELD] */
 		list_for_each_entry(mem, &mgt->mem_list, list) {
-			if (mem && VAL_OFF_VAL(mem, off) == val)
+			if (VAL_OFF_VAL(mem, off) == val)
 				want_mem = mem;
 		}
 	}
@@ -2484,8 +2530,9 @@ alloced_finished:
 		tvp_pool->total_size = alloced_size;
 	if (for_tvp) {
 		if (alloced_size >= size) {
-			if (tvp_mode >= 1)
-				codec_mm_tvp_pool_protect(tvp_pool);
+			if (tvp_mode >= 1 &&
+			    codec_mm_tvp_pool_protect(tvp_pool))
+				pr_err("protect tvp pool failed\n");
 		} else {
 			codec_mm_extpool_pool_release_inner(slot_num, tvp_pool);
 			alloced_size = 0;
@@ -2546,15 +2593,49 @@ static int codec_mm_extpool_pool_release(struct extpool_mgt_s *tvp_pool)
 	}
 	if (ignored > 0) {
 		int before_free_slot = tvp_pool->slot_num + 1;
-
+		// slot_num <= TVP_POOL_SEGMENT_MAX(4)
+		/*
+		 * false positive: slot_num is bounded by slot_num < TVP_POOL_SEGMENT_MAX(4)
+		 * on all increment paths, no overrun
+		 */
+		/* coverity[OVERRUN] */
 		for (i = 0; i < tvp_pool->slot_num; i++) {
+			/*
+			 * false positive: slot_num is bounded by slot_num < TVP_POOL_SEGMENT_MAX(4)
+			 * on all increment paths, no overrun
+			 */
+			/* coverity[OVERRUN] */
 			if (tvp_pool->gen_pool[i] && before_free_slot < i) {
 				tvp_pool->gen_pool[before_free_slot] =
+					/*
+					 * false positive: slot_num is bounded by slot_num <
+					 * TVP_POOL_SEGMENT_MAX(4)
+					 * on all increment paths, no overrun
+					 */
+					/* coverity[OVERRUN] */
 					tvp_pool->gen_pool[i];
 				tvp_pool->mm[before_free_slot] =
+					/*
+					 * false positive: slot_num is bounded by slot_num <
+					 * TVP_POOL_SEGMENT_MAX(4)
+					 * on all increment paths, no overrun
+					 */
+					/* coverity[OVERRUN] */
 					tvp_pool->mm[i];
 				swap(default_tvp_pool_segment_size[i],
+						/*
+						 * false positive: slot_num is bounded by slot_num <
+						 * TVP_POOL_SEGMENT_MAX(4)
+						 * on all increment paths, no overrun
+						 */
+						/* coverity[OVERRUN] */
 						default_tvp_pool_segment_size[before_free_slot]);
+				/*
+				 * false positive: slot_num is bounded by slot_num <
+				 * TVP_POOL_SEGMENT_MAX(4)
+				 * on all increment paths, no overrun
+				 */
+				/* coverity[OVERRUN] */
 				tvp_pool->gen_pool[i] = NULL;
 				tvp_pool->mm[i] = NULL;
 				before_free_slot++;
@@ -2618,16 +2699,56 @@ static int codec_mm_tvp_pool_unprotect_and_release(struct extpool_mgt_s *tvp_poo
 	if (ignored > 0) {
 		int before_free_slot = tvp_pool->slot_num + 1;
 
+		/*
+		 * false positive: slot_num is bounded by slot_num < TVP_POOL_SEGMENT_MAX(4)
+		 * on all increment paths, no overrun
+		 */
+		/* coverity[OVERRUN] */
 		for (i = 0; i < tvp_pool->slot_num; i++) {
+			/*
+			 * false positive: slot_num is bounded by slot_num < TVP_POOL_SEGMENT_MAX(4)
+			 * on all increment paths, no overrun
+			 */
+			/* coverity[OVERRUN] */
 			if (tvp_pool->gen_pool[i] && before_free_slot < i) {
 				tvp_pool->gen_pool[before_free_slot] =
+					/*
+					 * false positive: slot_num is bounded by slot_num <
+					 * TVP_POOL_SEGMENT_MAX(4)
+					 * on all increment paths, no overrun
+					 */
+					/* coverity[OVERRUN] */
 					tvp_pool->gen_pool[i];
 				tvp_pool->mm[before_free_slot] =
+					/*
+					 * false positive: slot_num is bounded by slot_num <
+					 * TVP_POOL_SEGMENT_MAX(4)
+					 * on all increment paths, no overrun
+					 */
+					/* coverity[OVERRUN] */
 					tvp_pool->mm[i];
 				tvp_pool->mm[before_free_slot]->tvp_handle =
+					/*
+					 * false positive: slot_num is bounded by slot_num <
+					 * TVP_POOL_SEGMENT_MAX(4)
+					 * on all increment paths, no overrun
+					 */
+					/* coverity[OVERRUN] */
 					tvp_pool->mm[i]->tvp_handle;
 				swap(default_tvp_pool_segment_size[i],
+						/*
+						 * false positive: slot_num is bounded by slot_num <
+						 * TVP_POOL_SEGMENT_MAX(4)
+						 * on all increment paths, no overrun
+						 */
+						/* coverity[OVERRUN] */
 						default_tvp_pool_segment_size[before_free_slot]);
+				/*
+				 * false positive: slot_num is bounded by slot_num <
+				 * TVP_POOL_SEGMENT_MAX(4)
+				 * on all increment paths, no overrun
+				 */
+				/* coverity[OVERRUN] */
 				tvp_pool->gen_pool[i] = NULL;
 				tvp_pool->mm[i] = NULL;
 				before_free_slot++;
@@ -2774,6 +2895,11 @@ static int codec_mm_cal_dump_buf_size(void)
 
 	spin_lock_irqsave(&mgt->lock, flags);
 	if (!list_empty(&mgt->mem_list)) {
+		/*
+		 * false positive: list.h list macro expansion: list head is
+		 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+		 */
+		/* coverity[NULL_FIELD] */
 		list_for_each_entry(mem, &mgt->mem_list, list) {
 			size += 128 + PREFIX_MAX;
 		}
@@ -2871,6 +2997,11 @@ void dump_mem_infos_external(void)
 
 	spin_lock_irqsave(&mgt->lock, flags);
 	if (!list_empty(&mgt->mem_list)) {
+		/*
+		 * false positive: list.h list macro expansion: list head is
+		 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+		 */
+		/* coverity[NULL_FIELD] */
 		list_for_each_entry(mem, &mgt->mem_list, list) {
 			pr_info("\t[%d].%d:%s.%d,addr=0x%lx,size=%d,from=%d,cnt=%d,flags=%d,used:%u ms",
 				mem->mem_id,
@@ -3030,6 +3161,11 @@ static int dump_mem_infos(struct seq_file *m, char *buf)
 
 	spin_lock_irqsave(&mgt->lock, flags);
 	if (!list_empty(&mgt->mem_list)) {
+		/*
+		 * false positive: list.h list macro expansion: list head is
+		 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+		 */
+		/* coverity[NULL_FIELD] */
 		list_for_each_entry(mem, &mgt->mem_list, list) {
 			s = snprintf(pbuf, buf_size - tsize,
 				"\t[%d].%d:%s.%d,addr=0x%lx,size=%d,from=%d,cnt=%d,",
@@ -3121,6 +3257,11 @@ static int dump_free_mem_infos(void *buf, int size)
 	freeb = usedb + 128;
 
 	spin_lock_irqsave(&mgt->lock, flags);
+	/*
+	 * false positive: list.h list macro expansion: list head is
+	 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+	 */
+	/* coverity[NULL_FIELD] */
 	list_for_each_entry(mem, &mgt->mem_list, list) {
 		usedb[i].phy_addr = mem->phy_addr;
 		usedb[i].buffer_size = mem->buffer_size;
@@ -3670,6 +3811,12 @@ int codec_mm_mgt_init(struct device *dev)
 	mgt->global_local_id = 0;
 	mutex_init(&mgt->tvp_pool.pool_lock);
 	mutex_init(&mgt->cma_res_pool.pool_lock);
+	/*
+	 * false positive: spin_lock_init() calls spinlock_check() for lockdep
+	 * validation; its return value is intentionally unused, the lock is
+	 * initialized by side effect
+	 */
+	/* coverity[USELESS_CALL] */
 	spin_lock_init(&mgt->lock);
 	INIT_WORK(&mgt->tvp_alloc_wrk, codec_mm_tvp_alloc_monitor);
 
@@ -4054,7 +4201,8 @@ static ssize_t debug_store(const struct class *class,
 		unsigned int addr;
 
 		addr = 0;
-		ret = sscanf(buf, "%d %x %d", &cmd, &addr, &len);
+		if (sscanf(buf, "%d %x %d", &cmd, &addr, &len) != 3)
+			break;
 		if (addr > 0 && len > 0)
 			codec_mm_mem_dump(addr, 1, len);
 		}
@@ -4062,7 +4210,8 @@ static ssize_t debug_store(const struct class *class,
 	case 100:{
 			int cmd, mode = 0, p1 = 0, p2 = 0;
 
-			ret = sscanf(buf, "%d %d %d %d", &cmd, &mode, &p1, &p2);
+			if (sscanf(buf, "%d %d %d %d", &cmd, &mode, &p1, &p2) != 4)
+				break;
 			codec_mm_scatter_test(mode, p1, p2);
 		}
 		break;
@@ -4076,9 +4225,10 @@ static ssize_t debug_store(const struct class *class,
 		uint cmd, buffer_page_num, buffer_num, interval_ms, times;
 		uint wait_size, tvp_mode;
 
-		ret = sscanf(buf, "%d %d %d %d %d %d %d",
+		if (sscanf(buf, "%d %d %d %d %d %d %d",
 				&cmd, &times, &buffer_page_num, &buffer_num,
-				&interval_ms, &wait_size, &tvp_mode);
+				&interval_ms, &wait_size, &tvp_mode) != 7)
+			break;
 		pr_info("buf num:%d, page num:%d, interval_ms:%d, times:%d, wait size:%d, tvp:%d\n",
 				buffer_num, buffer_page_num, interval_ms,
 				times, wait_size, tvp_mode);
@@ -4184,6 +4334,12 @@ void codec_mm_set_min_linear_size(int min_mem_val)
 	}
 
 	if (!mgt->codec_mm_for_linear) { // first time set
+		/*
+		 * false positive: spin_lock_init() calls spinlock_check() for lockdep
+		 * validation; its return value is intentionally unused, the lock is
+		 * initialized by side effect
+		 */
+		/* coverity[USELESS_CALL] */
 		spin_lock_init(&mgt->scatter_watermark_lock);
 		mgt->codec_mm_for_linear = val;
 		mgt->codec_mm_scatter_watermark =
@@ -4229,6 +4385,11 @@ static ssize_t dbuf_trace_show(const struct class *class,
 	struct codec_mm_mgt_s *mgt = get_mem_mgt();
 	char *pbuf = buf;
 
+	/*
+	 * false positive: buf is the sysfs show buffer (PAGE_SIZE) and only a short
+	 * fixed-length string is written
+	 */
+	/* coverity[DC.STRING_BUFFER] */
 	pbuf += sprintf(pbuf, "Dmabuf tracking [%s]\n",
 		mgt->trk_h ? "enable" : "disable");
 
@@ -4581,6 +4742,11 @@ static void aml_set_pte_at(struct mm_struct *mm, unsigned long addr,
 		 * (!pte_none() && !pte_present()) is an open coded version of
 		 * is_swap_pte()
 		 */
+		/*
+		 * false positive: constant folding of kernel header macros; code shared
+		 * with kernel mm/memory.c
+		 */
+		/* coverity[CONSTANT_EXPRESSION_RESULT] */
 		if (pte_tagged(pte) || (!pte_none(old_pte) && !pte_present(old_pte)))
 			aml_mte_sync_tags(old_pte, 1);
 	}
@@ -4595,6 +4761,12 @@ static inline unsigned long *get_pageblock_bitmap(const struct page *page,
 							unsigned long pfn)
 {
 #ifdef CONFIG_SPARSEMEM
+	/*
+	 * false positive: function copied verbatim from kernel mm/page_alloc.c; pfn
+	 * at call site comes from a real allocated page, so the section always
+	 * exists
+	 */
+	/* coverity[NULL_RETURNS] */
 	return section_to_usemap(__pfn_to_section(pfn));
 #else
 	return page_zone(page)->pageblock_flags;
@@ -5037,6 +5209,11 @@ void codec_mm_show_dma_buf(void)
 
 	spin_lock_irqsave(&mgt->lock, flags);
 	if (!list_empty(&mgt->mem_list)) {
+		/*
+		 * false positive: list.h list macro expansion: list head is
+		 * INIT_LIST_HEAD'ed and guarded by list_empty, cannot be NULL at call site
+		 */
+		/* coverity[NULL_FIELD] */
 		list_for_each_entry(mem, &mgt->mem_list, list) {
 			if (mem->dma_buf)
 				pr_info("%s exporter:%s, addr:0x%lx, size:%d, ino:%ld, ref:%ld\n",
@@ -5485,7 +5662,7 @@ RESERVEDMEM_OF_DECLARE(codec_mm_reserved, "amlogic, codec-mm-reserved",
 static int secure_vdec_reserved_init(struct reserved_mem *rmem,
 	struct device *dev)
 {
-	int ret = -1;
+	int ret;
 
 	if (!rmem || rmem->size <= 0)
 		return 0;

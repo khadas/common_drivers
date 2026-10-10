@@ -344,7 +344,7 @@ void ge2d_canv_config(u32 index, ulong *addr, u32 *stride, u32 *stride_mode,
 void get_canvas_info(u32 canvas_index, ulong *addr, u32 *stride,
 		     u32 *stride_mode, u32 *height)
 {
-	struct canvas_s canvas;
+	struct canvas_s canvas = {0};
 	int i, tmp_index = 0;
 
 	if (!addr || !stride || !stride_mode) {

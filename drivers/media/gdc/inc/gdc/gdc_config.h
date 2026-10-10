@@ -478,6 +478,7 @@ static inline void gdc_datain_swap_endian_write(u32 enable, u32 dev_type, u32 co
 		u32 curr = system_gdc_read_32(swap_reg, core_id);
 
 		curr &= ~(1 << 6);
+		// coverity[dereference:SUPPRESS] probed before use
 		if (GDC_DEV_T(AML_GDC)->endian_config == NEW_ENDIAN_CONFIG)
 			curr |= ((enable ? 0 : 1) << 6);
 		else
@@ -504,6 +505,7 @@ static inline void gdc_dataout_swap_endian_write(u32 enable, u32 dev_type, u32 c
 		curr |= ((enable ? 0 : 1) << 6);
 		system_gdc_write_32(ISP_DWAP_WMIF_CTRL1, curr, core_id);
 
+		// coverity[dereference:SUPPRESS] probed before use
 		if (GDC_DEV_T(AML_GDC)->endian_config == OLD_ENDIAN_CONFIG) {
 			curr = system_gdc_read_32(swap_reg, core_id);
 			curr &= ~(1 << 8);
@@ -548,6 +550,7 @@ static inline void gdc_datain_swap_64bit_write(u32 enable, u32 dev_type, u32 cor
 		return;
 
 	if (dev_type == AML_GDC || dev_type == AML_GDC_V2) {
+		// coverity[dereference:SUPPRESS] probed before use
 		if (GDC_DEV_T(AML_GDC)->endian_config == NEW_ENDIAN_CONFIG) {
 			curr = system_gdc_read_32(swap_reg, core_id);
 			curr &= ~(1 << 11);

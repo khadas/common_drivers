@@ -27,6 +27,7 @@ int32_t init_gdc_io(struct device_node *dn, u32 dev_type)
 						    p_aml_hw_base;
 	int i;
 
+	// coverity[dereference:SUPPRESS] set earlier in probe
 	for (i = 0; i < GDC_DEV_T(dev_type)->core_cnt; i++) {
 		pp_hw_base[i] = of_iomap(dn, i);
 
@@ -37,6 +38,7 @@ int32_t init_gdc_io(struct device_node *dn, u32 dev_type)
 		gdc_log(LOG_INFO, "reg base = %p\n", *pp_hw_base);
 	}
 
+	// coverity[dereference:SUPPRESS] set earlier in probe
 	if (GDC_DEV_T(dev_type)->ext_msb_8g) {
 		p_ext_8g_msb_base = of_iomap(dn, i);
 

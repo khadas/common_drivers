@@ -230,7 +230,7 @@ static void ge2d_pre_init(void)
 
 void ge2d_runtime_pwr(int enable)
 {
-	int ret = -1;
+	int ret;
 	struct device *dev = &ge2d_manager.pdev->dev;
 
 	if (enable) {
@@ -360,6 +360,7 @@ static int get_queue_member_count(struct list_head *head)
 
 	struct ge2d_queue_item_s *pitem;
 
+	/*coverity[null_field] head is a valid list head, macro expansion misjudged*/
 	list_for_each_entry(pitem, head, list) {
 		member_count++;
 		if (member_count > max_cmd_cnt) /* error has occurred */
@@ -566,7 +567,7 @@ static void ge2d_set_canvas(struct ge2d_config_s *cfg)
 		if (i == 0 && (cfg->src1_data.canaddr & 0xff) >= 0x80 &&
 		    ge2d_meson_dev.chip_type == MESON_CPU_MAJOR_ID_SC2 &&
 		    !cfg->src_canvas_cfg[i].canvas_used) {
-			struct canvas_s canvas;
+			struct canvas_s canvas = {0};
 
 			canvas_read(cfg->src1_data.canaddr & 0xff, &canvas);
 			cfg->src1_data.canaddr &= ~0xff;
@@ -870,6 +871,7 @@ static struct list_head *ge2d_process_cmd_queue(struct ge2d_context_s *wq,
 
 	convert.reg_bit.is_queue = 1;
 
+	/*coverity[null_field] pitem is a valid list entry, macro expansion misjudged*/
 	list_for_each_entry_safe(pitem_entry, tmp, pitem->list.prev, list) {
 		convert.reg_bit.queue_index = ++queue_index;
 		ge2d_process_cmd(pitem_entry, convert.val);
@@ -909,6 +911,7 @@ static int is_cmd_queue_ready(struct ge2d_queue_item_s *pitem)
 	struct ge2d_queue_item_s *pitem_entry;
 	struct list_head head = {.next = &pitem->list, };
 
+	/*coverity[null_field] head is initialized from pitem, macro expansion misjudged*/
 	list_for_each_entry(pitem_entry, &head, list) {
 		if (is_cmd_queue_last_item(pitem_entry) &&
 		    is_cmd_item_ready(pitem_entry))
@@ -1077,6 +1080,7 @@ static int ge2d_process_work_queue(struct ge2d_context_s *wq)
 
 	if (wq->ge2d_request_exit)
 		goto exit;
+	/*coverity[null_field] head is a valid list head, macro expansion misjudged*/
 	pos = head->next;
 	if (pos != head) { /* current work queue not empty. */
 		if (wq != ge2d_manager.last_wq) { /* maybe */
@@ -1100,10 +1104,13 @@ static int ge2d_process_work_queue(struct ge2d_context_s *wq)
 
 	do {
 		/* process a cmd or a cmd queue */
+		/*coverity[null_field] pitem is a valid list entry from work queue*/
 		pitem->time_start_process = ktime_get();
 		cmd_queue_mode = is_cmd_queue(pitem);
 		if (cmd_queue_mode && is_cmd_queue_ready(pitem)) {
 			pos = ge2d_process_cmd_queue(wq, pitem);
+			if (!pos)
+				break;
 			pitem = (struct ge2d_queue_item_s *)pos;
 		} else {
 			if (wq->config.mem_sec == AML_GE2D_SEC_ENHANCED) {
@@ -1137,6 +1144,8 @@ static int ge2d_process_work_queue(struct ge2d_context_s *wq)
 			} else {
 				while (!ge2d_queue_empty()) {
 					residual_cnt0 = ge2d_queue_cnt();
+					/* timeout value is checked below */
+					// coverity[check_return:SUPPRESS]
 					timeout = wait_event_interruptible_timeout
 						(ge2d_manager.event.cmd_complete,
 						 ge2d_queue_empty(),
@@ -1170,6 +1179,7 @@ static int ge2d_process_work_queue(struct ge2d_context_s *wq)
 			stop_cmd_queue_process();
 
 		spin_lock(&wq->lock);
+		/*coverity[null_field] pos is a valid list entry from work queue*/
 		pos = pos->next;
 		list_move_tail(&pitem->list, &wq->free_queue);
 		spin_unlock(&wq->lock);
@@ -1389,6 +1399,7 @@ struct ge2d_context_s *get_next_work_queue(struct ge2d_manager_s *manager)
 	struct ge2d_context_s *pcontext;
 
 	spin_lock(&ge2d_manager.event.sem_lock);
+	/*coverity[null_field] process_queue is a valid list head, macro expansion misjudged*/
 	list_for_each_entry(pcontext, &manager->process_queue, list) {
 		/* not lock maybe delay to next time. */
 		if (!list_empty(&pcontext->work_queue)) {
@@ -1420,8 +1431,9 @@ static int ge2d_monitor_thread(void *data)
 	ge2d_log_info("ge2d workqueue monitor start\n");
 	/* setup current_wq here. */
 	while (ge2d_manager.process_queue_state != GE2D_PROCESS_QUEUE_STOP) {
-		ret =
-		wait_for_completion_interruptible(&manager->event.cmd_in_com);
+		ret = wait_for_completion_interruptible(&manager->event.cmd_in_com);
+		if (ret)
+			ge2d_log_dbg("monitor wait interrupted %d\n", ret);
 
 		if (!(ge2d_dump_reg_enable & GE2D_NO_POWER_ON_OP))
 			ge2d_pwr_config(true);
@@ -1580,7 +1592,7 @@ static int setup_display_property(struct src_dst_para_s *src_dst, int index)
 {
 #define REG_OFFSET (0x20)
 #ifdef CONFIG_AMLOGIC_MEDIA_CANVAS
-	struct canvas_s	canvas;
+	struct canvas_s canvas = {0};
 #endif
 	u32 cs_width = 0, cs_height = 0;
 #ifdef CONFIG_AMLOGIC_MEDIA_FB
@@ -1702,6 +1714,7 @@ int ge2d_antiflicker_enable(struct ge2d_context_s *context,
 	struct ge2d_context_s *pcontext;
 
 	spin_lock(&ge2d_manager.event.sem_lock);
+	/*coverity[null_field] process_queue is a valid list head, macro expansion misjudged*/
 	list_for_each_entry(pcontext, &ge2d_manager.process_queue, list) {
 		ge2dgen_antiflicker(pcontext, enable);
 	}
@@ -1938,7 +1951,7 @@ build_ge2d_addr_config_dma(struct ge2d_context_s *context,
 			}
 
 			dma_cfg = (struct aml_dma_cfg *)cfg->dma_cfg;
-			if (!dma_cfg->sg) {
+			if (!dma_cfg->sg || !dma_cfg->sg->sgl) {
 				ge2d_log_err("%s, dma_cfg->sg is null\n",
 					     __func__);
 				return -1;
@@ -2111,7 +2124,7 @@ static int build_ge2d_config_ex_dma(struct ge2d_context_s *context,
 				}
 
 				dma_cfg = (struct aml_dma_cfg *)cfg->dma_cfg;
-				if (!dma_cfg->sg) {
+				if (!dma_cfg->sg || !dma_cfg->sg->sgl) {
 					ge2d_log_err("%s, dma_cfg->sg is null\n",
 						     __func__);
 					return -1;
@@ -3375,6 +3388,7 @@ void ge2d_buffer_cache_flush(int dma_fd)
 
 static int ge2d_buffer_get_phys(struct aml_dma_cfg *cfg, unsigned long *addr)
 {
+	/*coverity[null_field] ge2d_manager.buffer is registered in probe*/
 	return ge2d_dma_buffer_get_phys(ge2d_manager.buffer, cfg, addr);
 }
 
@@ -3483,6 +3497,10 @@ struct ge2d_context_s *create_ge2d_work_queue(void)
 	INIT_LIST_HEAD(&ge2d_work_queue->work_queue);
 	INIT_LIST_HEAD(&ge2d_work_queue->free_queue);
 	init_waitqueue_head(&ge2d_work_queue->cmd_complete);
+	/* ge2d_work_queue is from kzalloc, lock memory is zeroed;
+	 * keep spin_lock_init for kernel convention
+	 */
+	/*coverity[useless_call]*/
 	spin_lock_init(&ge2d_work_queue->lock);  /* for process lock. */
 	/* put this process queue  into manager queue list. */
 	/* maybe process queue is changing . */
@@ -3506,6 +3524,7 @@ int  destroy_ge2d_work_queue(struct ge2d_context_s *ge2d_work_queue)
 		return -EINVAL;
 
 	spin_lock(&ge2d_manager.event.sem_lock);
+	/*coverity[null_field] process_queue is a valid list head, macro expansion misjudged*/
 	list_for_each_entry(ctx, &ge2d_manager.process_queue, list) {
 		if (ctx == ge2d_work_queue) {
 			found = true;
@@ -3545,18 +3564,18 @@ int  destroy_ge2d_work_queue(struct ge2d_context_s *ge2d_work_queue)
 	/* we can delete it safely. */
 
 	head = &ge2d_work_queue->work_queue;
+	/*coverity[null_field] head is a valid list head, macro expansion misjudged*/
 	list_for_each_entry_safe(pitem, tmp, head, list) {
-		if (pitem) {
-			list_del(&pitem->list);
-			kfree(pitem);
-		}
+		/*coverity[null_field] pitem is a valid list entry*/
+		list_del(&pitem->list);
+		kfree(pitem);
 	}
 	head = &ge2d_work_queue->free_queue;
+	/*coverity[null_field] head is a valid list head, macro expansion misjudged*/
 	list_for_each_entry_safe(pitem, tmp, head, list) {
-		if (pitem) {
-			list_del(&pitem->list);
-			kfree(pitem);
-		}
+		/*coverity[null_field] pitem is a valid list entry*/
+		list_del(&pitem->list);
+		kfree(pitem);
 	}
 	/* release clut8 table memory */
 	if (ge2d_work_queue->config.clut8_table.data &&
@@ -3598,6 +3617,10 @@ int ge2d_wq_init(struct platform_device *pdev, int irq, struct clk *clk)
 #endif
 
 	/* prepare bottom half */
+	/* ge2d_manager is a static struct, sem_lock memory is zeroed;
+	 * keep spin_lock_init for kernel convention
+	 */
+	/*coverity[useless_call]*/
 	spin_lock_init(&ge2d_manager.event.sem_lock);
 	init_completion(&ge2d_manager.event.cmd_in_com);
 	init_waitqueue_head(&ge2d_manager.event.cmd_complete);

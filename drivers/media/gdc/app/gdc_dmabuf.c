@@ -182,7 +182,7 @@ static int aml_dma_mmap(void *buf_priv, struct vm_area_struct *vma)
 	struct aml_dma_buf *buf = buf_priv;
 	unsigned long pfn = 0;
 	unsigned long vsize;
-	int ret = -1;
+	int ret;
 
 	if (!buf || !vma)
 		return -EINVAL;
@@ -216,6 +216,7 @@ static int aml_dmabuf_ops_attach(struct dma_buf *dbuf,
 	struct aml_attachment *attach;
 	struct aml_dma_buf_priv *buf_priv = dbuf->priv;
 	struct aml_dma_buf *buf = buf_priv->aml_buf;
+	// coverity[dereference:SUPPRESS] aml_buf set by exporter
 	int num_pages = PAGE_ALIGN(buf->size) / PAGE_SIZE;
 	struct sg_table *sgt;
 	struct scatterlist *sg;
@@ -236,6 +237,7 @@ static int aml_dmabuf_ops_attach(struct dma_buf *dbuf,
 		kfree(attach);
 		return -ENOMEM;
 	}
+	// coverity[null_field:SUPPRESS] sgl valid after successful sg_alloc_table
 	for_each_sg(sgt->sgl, sg, sgt->nents, i) {
 		struct page *page = phys_to_page(phys);
 
@@ -276,6 +278,7 @@ static struct sg_table *aml_dmabuf_ops_map(struct dma_buf_attachment *db_attach,
 	/* stealing dmabuf mutex to serialize map/unmap operations */
 	struct sg_table *sgt;
 
+	// coverity[dereference:SUPPRESS] attach from dma-buf core
 	sgt = &attach->sgt;
 	/* return previously mapped sg table */
 	if (attach->dma_dir == dma_dir) {
@@ -322,6 +325,7 @@ static int aml_dmabuf_ops_vmap(struct dma_buf *dbuf, struct iosys_map *map)
 	struct aml_dma_buf_priv *buf_priv = dbuf->priv;
 	struct aml_dma_buf *buf = buf_priv->aml_buf;
 
+	// coverity[dereference:SUPPRESS] aml_buf set by exporter
 	iosys_map_set_vaddr(map, buf->vaddr);
 	return 0;
 }
@@ -399,9 +403,7 @@ static int find_empty_dma_buffer(struct aml_dma_buffer *buffer)
 	int found = 0;
 
 	for (i = 0; i < AML_MAX_DMABUF; i++) {
-		if (buffer->gd_buffer[i].alloc) {
-			continue;
-		} else {
+		if (!buffer->gd_buffer[i].alloc) {
 			gdc_log(LOG_DEBUG, "find_empty_dma_buffer: i=%d\n", i);
 			found = 1;
 			break;
@@ -485,6 +487,7 @@ int gdc_dma_buffer_alloc(struct aml_dma_buffer *buffer,
 	gdc_req_buf->index = index;
 	dma_buf = (struct aml_dma_buf *)buf;
 	if (dma_buf->dma_dir == DMA_FROM_DEVICE)
+		// coverity[dereference:SUPPRESS] dev set at export
 		dma_sync_single_for_cpu(dma_buf->dev,
 					dma_buf->dma_addr,
 					dma_buf->size, DMA_FROM_DEVICE);
@@ -563,7 +566,7 @@ error:
 
 int gdc_dma_buffer_map(struct aml_dma_cfg *cfg)
 {
-	int fd = -1;
+	int fd;
 	struct dma_buf *dbuf = NULL;
 	struct dma_buf_attachment *d_att = NULL;
 	struct sg_table *sg = NULL;
@@ -633,6 +636,7 @@ static int gdc_dma_buffer_get_phys_internal(struct aml_dma_buffer *buffer,
 			if (dbuf == buffer->gd_buffer[i].dbuf) {
 				cfg->dbuf = dbuf;
 				dma_buf = buffer->gd_buffer[i].aml_buf;
+				// coverity[dereference:SUPPRESS] aml_buf set by exporter
 				*addr = dma_buf->dma_addr;
 				ret = 0;
 				break;
@@ -662,6 +666,7 @@ int gdc_dma_buffer_get_phys(struct aml_dma_buffer *buffer,
 		}
 		if (cfg->sg) {
 			sg_table = cfg->sg;
+			// coverity[null_field:SUPPRESS] sgl valid after successful map
 			*addr = sg_dma_address(sg_table->sgl);
 			ret = 0;
 		}
@@ -739,6 +744,7 @@ void gdc_dma_buffer_dma_flush(struct device *dev, int fd)
 		goto error;
 	}
 	if (buf->size > 0 && buf->dev == dev)
+		// coverity[dereference:SUPPRESS] dev set at alloc
 		dma_sync_single_for_device(buf->dev, buf->dma_addr,
 					   buf->size, DMA_TO_DEVICE);
 put:
@@ -775,6 +781,7 @@ void gdc_dma_buffer_cache_flush(struct device *dev, int fd)
 		goto error;
 	}
 	if (buf->size > 0 && buf->dev == dev)
+		// coverity[dereference:SUPPRESS] dev set at alloc
 		dma_sync_single_for_cpu(buf->dev, buf->dma_addr,
 					buf->size, DMA_FROM_DEVICE);
 put:

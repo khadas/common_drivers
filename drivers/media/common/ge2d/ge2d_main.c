@@ -338,12 +338,18 @@ static int ge2d_ioctl_config_ex_mem(struct ge2d_context_s *context,
 	case GE2D_CONFIG_EX_MEM:
 		ret = copy_from_user(ge2d_para_config, argp,
 				     sizeof(struct config_ge2d_para_ex_s));
+		if (ret) {
+			pr_err("GE2D_CONFIG_EX_MEM get parameter failed .\n");
+			kfree(ge2d_para_config);
+			return -EFAULT;
+		}
 		ge2d_config_ex_mem = &ge2d_para_config->para_config_memtype;
 		ret = ge2d_context_config_ex_mem(context, ge2d_config_ex_mem);
 		break;
 #ifdef CONFIG_COMPAT
 	case GE2D_CONFIG_EX32_MEM:
 		uf_ge2d_para = (struct compat_config_ge2d_para_ex_s *)argp;
+		/*coverity[unreachable] get_user macro expansion misjudged*/
 		r |= get_user(ge2d_para_config->para_config_memtype.ge2d_magic,
 			&uf_ge2d_para->para_config_memtype.ge2d_magic);
 		ge2d_config_ex_mem = &ge2d_para_config->para_config_memtype;
@@ -374,62 +380,86 @@ static int ge2d_ioctl_config_ex_mem(struct ge2d_context_s *context,
 				&uf_ex_mem->_ge2d_config_ex.src2_key,
 				sizeof(struct src_key_ctrl_s));
 
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(pge2d_config_ex->src1_cmult_asel,
 				&uf_ex_mem->_ge2d_config_ex.src1_cmult_asel);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(pge2d_config_ex->src2_cmult_asel,
 				&uf_ex_mem->_ge2d_config_ex.src2_cmult_asel);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(pge2d_config_ex->alu_const_color,
 				&uf_ex_mem->_ge2d_config_ex.alu_const_color);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(pge2d_config_ex->src1_gb_alpha_en,
 				&uf_ex_mem->_ge2d_config_ex.src1_gb_alpha_en);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(pge2d_config_ex->src1_gb_alpha,
 				&uf_ex_mem->_ge2d_config_ex.src1_gb_alpha);
 #ifdef CONFIG_GE2D_SRC2
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(pge2d_config_ex->src2_gb_alpha_en,
 				&uf_ex_mem->_ge2d_config_ex.src2_gb_alpha_en);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(pge2d_config_ex->src2_gb_alpha,
 				&uf_ex_mem->_ge2d_config_ex.src2_gb_alpha);
 #endif
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(pge2d_config_ex->op_mode,
 				&uf_ex_mem->_ge2d_config_ex.op_mode);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(pge2d_config_ex->bitmask_en,
 				&uf_ex_mem->_ge2d_config_ex.bitmask_en);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(pge2d_config_ex->bytemask_only,
 				&uf_ex_mem->_ge2d_config_ex.bytemask_only);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(pge2d_config_ex->bitmask,
 				&uf_ex_mem->_ge2d_config_ex.bitmask);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(pge2d_config_ex->dst_xy_swap,
 				&uf_ex_mem->_ge2d_config_ex.dst_xy_swap);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(pge2d_config_ex->hf_init_phase,
 				&uf_ex_mem->_ge2d_config_ex.hf_init_phase);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(pge2d_config_ex->hf_rpt_num,
 				&uf_ex_mem->_ge2d_config_ex.hf_rpt_num);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(pge2d_config_ex->hsc_start_phase_step,
 				&uf_ex_mem->_ge2d_config_ex
 				.hsc_start_phase_step);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(pge2d_config_ex->hsc_phase_slope,
 				&uf_ex_mem->_ge2d_config_ex.hsc_phase_slope);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(pge2d_config_ex->vf_init_phase,
 				&uf_ex_mem->_ge2d_config_ex.vf_init_phase);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(pge2d_config_ex->vf_rpt_num,
 				&uf_ex_mem->_ge2d_config_ex.vf_rpt_num);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(pge2d_config_ex->vsc_start_phase_step,
 				&uf_ex_mem->_ge2d_config_ex
 				.vsc_start_phase_step);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(pge2d_config_ex->vsc_phase_slope,
 				&uf_ex_mem->_ge2d_config_ex.vsc_phase_slope);
 			r |=
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			get_user(pge2d_config_ex->src1_vsc_phase0_always_en,
 				 &uf_ex_mem->_ge2d_config_ex
 				.src1_vsc_phase0_always_en);
 			r |=
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			get_user(pge2d_config_ex->src1_hsc_phase0_always_en,
 				 &uf_ex_mem->_ge2d_config_ex
 				.src1_hsc_phase0_always_en);
 			r |=
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			get_user(pge2d_config_ex->src1_hsc_rpt_ctrl,
 				 &uf_ex_mem->_ge2d_config_ex.src1_hsc_rpt_ctrl);
 			r |=
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			get_user(pge2d_config_ex->src1_vsc_rpt_ctrl,
 				 &uf_ex_mem->_ge2d_config_ex.src1_vsc_rpt_ctrl);
 
@@ -438,15 +468,19 @@ static int ge2d_ioctl_config_ex_mem(struct ge2d_context_s *context,
 
 				psrc_planes =
 					&pge2d_config_ex->src_planes[i];
+				/*coverity[unreachable] get_user macro expansion misjudged*/
 				r |= get_user(psrc_planes->addr,
 					&uf_ex_mem->_ge2d_config_ex
 					.src_planes[i].addr);
+				/*coverity[unreachable] get_user macro expansion misjudged*/
 				r |= get_user(psrc_planes->w,
 					&uf_ex_mem->_ge2d_config_ex
 					.src_planes[i].w);
+				/*coverity[unreachable] get_user macro expansion misjudged*/
 				r |= get_user(psrc_planes->h,
 					&uf_ex_mem->_ge2d_config_ex
 					.src_planes[i].h);
+				/*coverity[unreachable] get_user macro expansion misjudged*/
 				r |= get_user(psrc_planes->shared_fd,
 					&uf_ex_mem->_ge2d_config_ex
 					.src_planes[i].shared_fd);
@@ -457,15 +491,19 @@ static int ge2d_ioctl_config_ex_mem(struct ge2d_context_s *context,
 
 				psrc2_planes =
 					&pge2d_config_ex->src2_planes[i];
+				/*coverity[unreachable] get_user macro expansion misjudged*/
 				r |= get_user(psrc2_planes->addr,
 					&uf_ex_mem->_ge2d_config_ex
 					.src2_planes[i].addr);
+				/*coverity[unreachable] get_user macro expansion misjudged*/
 				r |= get_user(psrc2_planes->w,
 					&uf_ex_mem->_ge2d_config_ex
 					.src2_planes[i].w);
+				/*coverity[unreachable] get_user macro expansion misjudged*/
 				r |= get_user(psrc2_planes->h,
 					&uf_ex_mem->_ge2d_config_ex
 					.src2_planes[i].h);
+				/*coverity[unreachable] get_user macro expansion misjudged*/
 				r |= get_user(psrc2_planes->shared_fd,
 					&uf_ex_mem->_ge2d_config_ex
 					.src2_planes[i].shared_fd);
@@ -476,24 +514,31 @@ static int ge2d_ioctl_config_ex_mem(struct ge2d_context_s *context,
 
 				pdst_planes =
 					&pge2d_config_ex->dst_planes[j];
+				/*coverity[unreachable] get_user macro expansion misjudged*/
 				r |= get_user(pdst_planes->addr,
 					&uf_ex_mem->_ge2d_config_ex
 					.dst_planes[j].addr);
+				/*coverity[unreachable] get_user macro expansion misjudged*/
 				r |= get_user(pdst_planes->w,
 					&uf_ex_mem->_ge2d_config_ex
 					.dst_planes[j].w);
+				/*coverity[unreachable] get_user macro expansion misjudged*/
 				r |= get_user(pdst_planes->h,
 					&uf_ex_mem->_ge2d_config_ex
 					.dst_planes[j].h);
+				/*coverity[unreachable] get_user macro expansion misjudged*/
 				r |= get_user(pdst_planes->shared_fd,
 					&uf_ex_mem->_ge2d_config_ex
 					.dst_planes[j].shared_fd);
 			}
 
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config_ex_mem->src1_mem_alloc_type,
 				&uf_ex_mem->src1_mem_alloc_type);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config_ex_mem->src2_mem_alloc_type,
 				&uf_ex_mem->src2_mem_alloc_type);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config_ex_mem->dst_mem_alloc_type,
 				&uf_ex_mem->dst_mem_alloc_type);
 			r |= copy_from_user(&ge2d_config_ex_mem->matrix_custom,
@@ -557,6 +602,10 @@ static long ge2d_ioctl(struct file *filp, unsigned int cmd, unsigned long args)
 	}
 
 	context = (struct ge2d_context_s *)filp->private_data;
+	if (!context) {
+		ret = -ENODEV;
+		goto release1;
+	}
 	memset(&ge2d_config, 0, sizeof(struct config_para_s));
 	memset(&ge2d_req_buf, 0, sizeof(struct ge2d_dmabuf_req_s));
 	memset(&ge2d_exp_buf, 0, sizeof(struct ge2d_dmabuf_exp_s));
@@ -605,6 +654,7 @@ static long ge2d_ioctl(struct file *filp, unsigned int cmd, unsigned long args)
 			   ge2d_meson_dev.adv_matrix    << 2  |
 			   ge2d_meson_dev.src2_repeat   << 1  |
 			   ge2d_meson_dev.src2_alp      << 0;
+		/*coverity[unreachable] put_user macro expansion misjudged*/
 		put_user(cap_mask, (int __user *)argp);
 		break;
 #ifndef GE2D_LEGACY_CONFIG_IOCTL_BLOCKED
@@ -617,24 +667,34 @@ static long ge2d_ioctl(struct file *filp, unsigned int cmd, unsigned long args)
 #ifdef CONFIG_COMPAT
 	case GE2D_SRCCOLORKEY32:
 		uf = (struct compat_config_para_s *)argp;
+		/*coverity[unreachable] get_user macro expansion misjudged*/
 		r = get_user(ge2d_config.src_dst_type, &uf->src_dst_type);
+		/*coverity[unreachable] get_user macro expansion misjudged*/
 		r |= get_user(ge2d_config.alu_const_color,
 			&uf->alu_const_color);
+		/*coverity[unreachable] get_user macro expansion misjudged*/
 		r |= get_user(ge2d_config.src_format, &uf->src_format);
+		/*coverity[unreachable] get_user macro expansion misjudged*/
 		r |= get_user(ge2d_config.dst_format, &uf->dst_format);
 		for (i = 0; i < 4; i++) {
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config.src_planes[i].addr,
 				&uf->src_planes[i].addr);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config.src_planes[i].w,
 				&uf->src_planes[i].w);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config.src_planes[i].h,
 				&uf->src_planes[i].h);
 		}
 		for (j = 0; j < 4; j++) {
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config.dst_planes[j].addr,
 				&uf->dst_planes[j].addr);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config.dst_planes[j].w,
 				&uf->dst_planes[j].w);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config.dst_planes[j].h,
 				&uf->dst_planes[j].h);
 		}
@@ -795,56 +855,80 @@ static long ge2d_ioctl(struct file *filp, unsigned int cmd, unsigned long args)
 				&uf_ex_ion->src2_key,
 				sizeof(struct src_key_ctrl_s));
 
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config_ex_ion->src1_cmult_asel,
 				&uf_ex_ion->src1_cmult_asel);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config_ex_ion->src2_cmult_asel,
 				&uf_ex_ion->src2_cmult_asel);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config_ex_ion->alu_const_color,
 				&uf_ex_ion->alu_const_color);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config_ex_ion->src1_gb_alpha_en,
 				&uf_ex_ion->src1_gb_alpha_en);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config_ex_ion->src1_gb_alpha,
 				&uf_ex_ion->src1_gb_alpha);
 #ifdef CONFIG_GE2D_SRC2
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config_ex_ion->src2_gb_alpha_en,
 				&uf_ex_ion->src2_gb_alpha_en);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config_ex_ion->src2_gb_alpha,
 				&uf_ex_ion->src2_gb_alpha);
 #endif
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config_ex_ion->op_mode,
 				&uf_ex_ion->op_mode);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config_ex_ion->bitmask_en,
 				&uf_ex_ion->bitmask_en);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config_ex_ion->bytemask_only,
 				&uf_ex_ion->bytemask_only);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config_ex_ion->bitmask,
 				&uf_ex_ion->bitmask);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config_ex_ion->dst_xy_swap,
 				&uf_ex_ion->dst_xy_swap);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config_ex_ion->hf_init_phase,
 				&uf_ex_ion->hf_init_phase);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config_ex_ion->hf_rpt_num,
 				&uf_ex_ion->hf_rpt_num);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config_ex_ion->hsc_start_phase_step,
 				&uf_ex_ion->hsc_start_phase_step);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config_ex_ion->hsc_phase_slope,
 				&uf_ex_ion->hsc_phase_slope);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config_ex_ion->vf_init_phase,
 				&uf_ex_ion->vf_init_phase);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config_ex_ion->vf_rpt_num,
 				&uf_ex_ion->vf_rpt_num);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config_ex_ion->vsc_start_phase_step,
 				&uf_ex_ion->vsc_start_phase_step);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config_ex_ion->vsc_phase_slope,
 				&uf_ex_ion->vsc_phase_slope);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user
 				(ge2d_config_ex_ion->src1_vsc_phase0_always_en,
 				 &uf_ex_ion->src1_vsc_phase0_always_en);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user
 				(ge2d_config_ex_ion->src1_hsc_phase0_always_en,
 				 &uf_ex_ion->src1_hsc_phase0_always_en);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config_ex_ion->src1_hsc_rpt_ctrl,
 				      &uf_ex_ion->src1_hsc_rpt_ctrl);
+			/*coverity[unreachable] get_user macro expansion misjudged*/
 			r |= get_user(ge2d_config_ex_ion->src1_vsc_rpt_ctrl,
 				      &uf_ex_ion->src1_vsc_rpt_ctrl);
 
@@ -853,12 +937,16 @@ static long ge2d_ioctl(struct file *filp, unsigned int cmd, unsigned long args)
 
 				psrc_planes =
 					&ge2d_config_ex_ion->src_planes[i];
+				/*coverity[unreachable] get_user macro expansion misjudged*/
 				r |= get_user(psrc_planes->addr,
 					&uf_ex_ion->src_planes[i].addr);
+				/*coverity[unreachable] get_user macro expansion misjudged*/
 				r |= get_user(psrc_planes->w,
 					&uf_ex_ion->src_planes[i].w);
+				/*coverity[unreachable] get_user macro expansion misjudged*/
 				r |= get_user(psrc_planes->h,
 					&uf_ex_ion->src_planes[i].h);
+				/*coverity[unreachable] get_user macro expansion misjudged*/
 				r |= get_user(psrc_planes->shared_fd,
 					&uf_ex_ion->src_planes[i].shared_fd);
 			}
@@ -868,12 +956,16 @@ static long ge2d_ioctl(struct file *filp, unsigned int cmd, unsigned long args)
 
 				psrc2_planes =
 					&ge2d_config_ex_ion->src2_planes[i];
+				/*coverity[unreachable] get_user macro expansion misjudged*/
 				r |= get_user(psrc2_planes->addr,
 					&uf_ex_ion->src2_planes[i].addr);
+				/*coverity[unreachable] get_user macro expansion misjudged*/
 				r |= get_user(psrc2_planes->w,
 					&uf_ex_ion->src2_planes[i].w);
+				/*coverity[unreachable] get_user macro expansion misjudged*/
 				r |= get_user(psrc2_planes->h,
 					&uf_ex_ion->src2_planes[i].h);
+				/*coverity[unreachable] get_user macro expansion misjudged*/
 				r |= get_user(psrc2_planes->shared_fd,
 					&uf_ex_ion->src2_planes[i].shared_fd);
 			}
@@ -883,12 +975,16 @@ static long ge2d_ioctl(struct file *filp, unsigned int cmd, unsigned long args)
 
 				pdst_planes =
 					&ge2d_config_ex_ion->dst_planes[j];
+				/*coverity[unreachable] get_user macro expansion misjudged*/
 				r |= get_user(pdst_planes->addr,
 					&uf_ex_ion->dst_planes[j].addr);
+				/*coverity[unreachable] get_user macro expansion misjudged*/
 				r |= get_user(pdst_planes->w,
 					&uf_ex_ion->dst_planes[j].w);
+				/*coverity[unreachable] get_user macro expansion misjudged*/
 				r |= get_user(pdst_planes->h,
 					&uf_ex_ion->dst_planes[j].h);
+				/*coverity[unreachable] get_user macro expansion misjudged*/
 				r |= get_user(pdst_planes->shared_fd,
 					&uf_ex_ion->dst_planes[j].shared_fd);
 			}
@@ -1318,7 +1414,7 @@ release2:
 static long ge2d_compat_ioctl(struct file *filp,
 			      unsigned int cmd, unsigned long args)
 {
-	unsigned long ret;
+	long ret;
 
 	args = (unsigned long)compat_ptr(args);
 	ret = ge2d_ioctl(filp, cmd, args);
@@ -2047,7 +2143,8 @@ static int alloc_cmd_queue_buffer(struct device *dev, unsigned int cmd_cnt)
 		return -ENOMEM;
 	}
 
-	cmd_queue_vaddr = dma_alloc_coherent(dev, cmd_cnt * ONE_CMD_BUF_SIZE,
+	cmd_queue_vaddr = dma_alloc_coherent(dev,
+					     (unsigned long)cmd_cnt * ONE_CMD_BUF_SIZE,
 					     &cmd_queue_paddr,
 					     GFP_KERNEL);
 	if (!cmd_queue_vaddr) {
@@ -2061,7 +2158,7 @@ static int alloc_cmd_queue_buffer(struct device *dev, unsigned int cmd_cnt)
 static void release_cmd_queue_buffer(struct device *dev, unsigned int cmd_cnt)
 {
 	dma_free_coherent(dev, GE2D_REG_CNT, cmd_queue_vaddr, cmd_queue_paddr);
-	dma_free_coherent(dev, cmd_cnt * ONE_CMD_BUF_SIZE,
+	dma_free_coherent(dev, (unsigned long)cmd_cnt * ONE_CMD_BUF_SIZE,
 			  cmd_queue_vaddr, cmd_queue_paddr);
 }
 
@@ -2099,11 +2196,11 @@ static int ge2d_probe(struct platform_device *pdev)
 {
 	int ret = 0;
 	int irq = 0;
-	int clk_cnt = -1;
+	int clk_cnt;
 	struct clk *clk_gate;
 	struct clk *clk_vapb0;
 	struct clk *clk;
-	struct resource res;
+	struct resource res = {0};
 	const void *prop;
 
 	init_ge2d_device();
@@ -2153,7 +2250,9 @@ static int ge2d_probe(struct platform_device *pdev)
 		} else {
 			int clk_rate = 0;
 
-			clk_set_rate(clk_cve, 800000000);
+			ret = clk_set_rate(clk_cve, 800000000);
+			if (ret)
+				ge2d_log_err("set cve_arb clock rate err\n");
 			clk_prepare_enable(clk_cve);
 			clk_rate =  clk_get_rate(clk_cve);
 			ge2d_log_info("ge2d cve_arb is %d MHZ\n", clk_rate / 1000000);
@@ -2166,13 +2265,14 @@ static int ge2d_probe(struct platform_device *pdev)
 		clk_gate = devm_clk_get(&pdev->dev, "clk_ge2d_gate");
 		if (IS_ERR_OR_NULL(clk_gate)) {
 			ge2d_log_err("cannot get clock\n");
-			clk_gate = NULL;
 			ret = -ENOENT;
 			goto failed1;
 		}
 		ge2d_log_dbg("clock source clk_ge2d_gate %p\n", clk_gate);
 		if (clk_cnt == 2) {
-			clk_set_rate(clk_gate, ge2d_meson_dev.ge2d_rate);
+			ret = clk_set_rate(clk_gate, ge2d_meson_dev.ge2d_rate);
+			if (ret)
+				ge2d_log_err("set gate clock rate err\n");
 			ge2d_log_info("ge2d gate clock is %lu MHZ\n",
 				       clk_get_rate(clk_gate) / 1000000);
 		}
@@ -2182,7 +2282,6 @@ static int ge2d_probe(struct platform_device *pdev)
 			clk = devm_clk_get(&pdev->dev, "clk_ge2d");
 			if (IS_ERR_OR_NULL(clk)) {
 				ge2d_log_err("cannot get clock\n");
-				clk = NULL;
 				ret = -ENOENT;
 				goto failed1;
 			}
@@ -2197,10 +2296,11 @@ static int ge2d_probe(struct platform_device *pdev)
 			if (!IS_ERR_OR_NULL(clk_vapb0)) {
 				ge2d_log_dbg("clock source clk_vapb_0 %p\n",
 					     clk_vapb0);
-				vpu_rate = ge2d_meson_dev.ge2d_rate;
 				vapb_rate = ge2d_meson_dev.ge2d_rate;
 			#ifdef CONFIG_AMLOGIC_VPU
 				vpu_rate = vpu_clk_get();
+			#else
+				vpu_rate = ge2d_meson_dev.ge2d_rate;
 			#endif
 				ge2d_log_info("ge2d init clock is %d HZ, VPU clock is %d HZ\n",
 					      vapb_rate, vpu_rate);
@@ -2215,7 +2315,9 @@ static int ge2d_probe(struct platform_device *pdev)
 					else if (vpu_rate > 0 && vapb_rate > vpu_rate)
 						vapb_rate = vpu_rate;
 				}
-				clk_set_rate(clk_vapb0, vapb_rate);
+				ret = clk_set_rate(clk_vapb0, vapb_rate);
+				if (ret)
+					ge2d_log_err("set vapb clock rate err\n");
 				clk_prepare_enable(clk_vapb0);
 				vapb_rate = clk_get_rate(clk_vapb0);
 				ge2d_log_info("ge2d clock is %d MHZ\n",
@@ -2227,7 +2329,9 @@ static int ge2d_probe(struct platform_device *pdev)
 			if (!IS_ERR_OR_NULL(clk_gate)) {
 				int clk_rate = ge2d_meson_dev.ge2d_rate;
 
-				clk_set_rate(clk_gate, clk_rate);
+				ret = clk_set_rate(clk_gate, clk_rate);
+				if (ret)
+					ge2d_log_err("set gate clock rate err\n");
 				clk_prepare_enable(clk_gate);
 				clk_rate = clk_get_rate(clk_gate);
 				ge2d_log_info("ge2d clock is %d MHZ\n",

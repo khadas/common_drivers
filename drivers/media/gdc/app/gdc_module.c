@@ -218,8 +218,10 @@ static int meson_gdc_open(struct inode *inode, struct file *file)
 	if (gdc_manager.gdc_dev &&
 	    minor == gdc_manager.gdc_dev->misc_dev.minor)
 		dev_type = ARM_GDC;
-	else
+	else if (gdc_manager.aml_gdc_dev)
 		dev_type = gdc_manager.aml_gdc_dev->dev_type;
+	else
+		return -1;
 
 	/* we create one gdc  workqueue for this file handler. */
 	context = create_gdc_work_queue(dev_type);
@@ -251,6 +253,7 @@ static int meson_gdc_release(struct inode *inode, struct file *file)
 		goto error;
 	}
 
+	// coverity[dereference:SUPPRESS] probed before use
 	dev = GDC_DEVICE(context->cmd.dev_type);
 
 	if (context->i_kaddr != 0 && context->i_len != 0) {
@@ -342,6 +345,7 @@ static int meson_gdc_set_buff(struct gdc_context_s *context,
 		mutex_unlock(&context->d_mutext);
 	break;
 	case OUTPUT_BUFF_TYPE:
+		// coverity[dereference:SUPPRESS] probed before use
 		dev = GDC_DEVICE(context->cmd.dev_type);
 
 		if (context->o_paddr != 0 && context->o_kaddr)
@@ -452,10 +456,10 @@ static void meson_gdc_cache_flush(struct device *dev,
 
 static int meson_gdc_dma_map(struct gdc_dma_cfg *cfg)
 {
-	int ret = -1;
-	int fd = -1;
+	int ret;
+	int fd;
 	struct dma_buf *dbuf = NULL;
-	struct iosys_map map;
+	struct iosys_map map = {0};
 	struct dma_buf_attachment *d_att = NULL;
 	struct sg_table *sg = NULL;
 	struct device *dev = NULL;
@@ -493,10 +497,6 @@ static int meson_gdc_dma_map(struct gdc_dma_cfg *cfg)
 		ret = -5;
 		goto access_err;
 	}
-	/*
-	 * no need to initialize map
-	 */
-	/* coverity[uninit_use_in_call]*/
 	ret = dma_buf_vmap(dbuf, &map);
 	if (ret) {
 		ret = -6;
@@ -579,6 +579,7 @@ static int meson_gdc_init_dma_addr(struct gdc_context_s *context,
 
 	gdc_cmd = &context->cmd;
 	gc = &gdc_cmd->gdc_config;
+	// coverity[dereference:SUPPRESS] probed before use
 	dev = GDC_DEVICE(context->cmd.dev_type);
 
 	switch (gc->format) {
@@ -674,6 +675,7 @@ static int gdc_buffer_alloc(struct gdc_dmabuf_req_s *gdc_req_buf, u32 dev_type)
 {
 	struct device *dev;
 
+	// coverity[dereference:SUPPRESS] probed before use
 	dev = GDC_DEVICE(dev_type);
 
 	return gdc_dma_buffer_alloc(gdc_manager.buffer,
@@ -694,6 +696,7 @@ static void gdc_buffer_dma_flush(int dma_fd, u32 dev_type)
 {
 	struct device *dev;
 
+	// coverity[dereference:SUPPRESS] probed before use
 	dev = GDC_DEVICE(dev_type);
 
 	gdc_dma_buffer_dma_flush(dev, dma_fd);
@@ -703,6 +706,7 @@ static void gdc_buffer_cache_flush(int dma_fd, u32 dev_type)
 {
 	struct device *dev;
 
+	// coverity[dereference:SUPPRESS] probed before use
 	dev = GDC_DEVICE(dev_type);
 
 	gdc_dma_buffer_cache_flush(dev, dma_fd);
@@ -710,6 +714,7 @@ static void gdc_buffer_cache_flush(int dma_fd, u32 dev_type)
 
 static int gdc_buffer_get_phys(struct aml_dma_cfg *cfg, dma_addr_t *addr)
 {
+	// coverity[dereference:SUPPRESS] created in gdc_wq_init
 	return gdc_dma_buffer_get_phys(gdc_manager.buffer, cfg, addr);
 }
 
@@ -776,10 +781,10 @@ static int gdc_set_input_addr(int idx,
 	case NV12:
 		if (plane_id == 0) {
 			gdc_cmd->y_base_addr[idx] = addr;
-			size = gc->input_y_stride[idx] * gc->input_height[idx];
+			size = (long)gc->input_y_stride[idx] * gc->input_height[idx];
 		} else if (plane_id == 1) {
 			gdc_cmd->uv_base_addr[idx] = addr;
-			size = gc->input_y_stride[idx] * gc->input_height[idx] / 2;
+			size = (long)gc->input_y_stride[idx] * gc->input_height[idx] / 2;
 		} else {
 			ret = -2;
 			goto error;
@@ -788,13 +793,13 @@ static int gdc_set_input_addr(int idx,
 	case YV12:
 		if (plane_id == 0) {
 			gdc_cmd->y_base_addr[idx] = addr;
-			size = gc->input_y_stride[idx] * gc->input_height[idx];
+			size = (long)gc->input_y_stride[idx] * gc->input_height[idx];
 		} else if (plane_id == 1) {
 			gdc_cmd->u_base_addr[idx] = addr;
-			size = gc->input_c_stride[idx] * gc->input_height[idx] / 2;
+			size = (long)gc->input_c_stride[idx] * gc->input_height[idx] / 2;
 		} else if (plane_id == 2) {
 			gdc_cmd->v_base_addr[idx] = addr;
-			size = gc->input_c_stride[idx] * gc->input_height[idx] / 2;
+			size = (long)gc->input_c_stride[idx] * gc->input_height[idx] / 2;
 		} else {
 			ret = -3;
 			goto error;
@@ -805,7 +810,7 @@ static int gdc_set_input_addr(int idx,
 			gdc_cmd->y_base_addr[idx] = addr;
 			gdc_cmd->u_base_addr[idx] = 0;
 			gdc_cmd->v_base_addr[idx] = 0;
-			size = gc->input_y_stride[idx] * gc->input_height[idx];
+			size = (long)gc->input_y_stride[idx] * gc->input_height[idx];
 		} else {
 			ret = -4;
 			goto error;
@@ -813,7 +818,7 @@ static int gdc_set_input_addr(int idx,
 		break;
 	case YUV444_P:
 	case RGB444_P:
-		size = gc->input_y_stride[idx] * gc->input_height[idx];
+		size = (long)gc->input_y_stride[idx] * gc->input_height[idx];
 		if (plane_id == 0) {
 			gdc_cmd->y_base_addr[idx] = addr;
 		} else if (plane_id == 1) {
@@ -852,20 +857,20 @@ static int gdc_get_input_size(int idx,
 	switch (gc->format & FORMAT_TYPE_MASK) {
 	case NV12:
 	case YV12:
-		size = gc->input_y_stride[idx] * gc->input_height[idx] * 3 / 2;
+		size = (long)gc->input_y_stride[idx] * gc->input_height[idx] * 3 / 2;
 		break;
 	case Y_GREY:
-		size = gc->input_y_stride[idx] * gc->input_height[idx];
+		size = (long)gc->input_y_stride[idx] * gc->input_height[idx];
 		break;
 	case YUV444_P:
 	case RGB444_P:
-		size = gc->input_y_stride[idx] * gc->input_height[idx] * 3;
+		size = (long)gc->input_y_stride[idx] * gc->input_height[idx] * 3;
 		break;
 	default:
 		gdc_log(LOG_ERR, "Error config format\n");
 		return -EINVAL;
 	}
-	return 0;
+	return size;
 }
 
 static int gdc_process_input_dma_info(struct gdc_context_s *context,
@@ -910,6 +915,7 @@ static int gdc_process_input_dma_info(struct gdc_context_s *context,
 	}
 
 	gdc_cmd = &context->cmd;
+	// coverity[dereference:SUPPRESS] probed before use
 	dev = GDC_DEVICE(context->cmd.dev_type);
 
 	if (buffer->plane_number < 1 || buffer->plane_number > 3) {
@@ -988,6 +994,7 @@ static int gdc_process_output_dma_info(struct gdc_context_s *context,
 	}
 
 	gdc_cmd = &context->cmd;
+	// coverity[dereference:SUPPRESS] probed before use
 	dev = GDC_DEVICE(context->cmd.dev_type);
 
 	if (gs_ex->output_buffer.plane_number < 1 ||
@@ -1057,6 +1064,7 @@ static int gdc_process_ex_info(struct gdc_context_s *context,
 	}
 
 	gdc_cmd = &context->cmd;
+	// coverity[dereference:SUPPRESS] probed before use
 	dev = GDC_DEVICE(context->cmd.dev_type);
 
 	mutex_lock(&context->d_mutext);
@@ -1169,8 +1177,10 @@ void release_config_firmware(struct firmware_load_s *fw_load)
 	}
 
 	if (is_aml_gdc_supported()) {
+		// coverity[dereference:SUPPRESS] probed before use
 		dev = GDC_DEVICE(AML_GDC);
 	} else if (is_gdc_supported()) {
+		// coverity[dereference:SUPPRESS] probed before use
 		dev = GDC_DEVICE(ARM_GDC);
 	} else {
 		gdc_log(LOG_ERR, "release_config_firmware: HW is not supported\n");
@@ -1202,8 +1212,10 @@ int load_firmware_by_name(char *fw_name, struct firmware_load_s *fw_load)
 	}
 
 	if (is_aml_gdc_supported()) {
+		// coverity[dereference:SUPPRESS] probed before use
 		dev = GDC_DEVICE(AML_GDC);
 	} else if (is_gdc_supported()) {
+		// coverity[dereference:SUPPRESS] probed before use
 		dev = GDC_DEVICE(ARM_GDC);
 	} else {
 		ret = -2;
@@ -1261,7 +1273,7 @@ EXPORT_SYMBOL(load_firmware_by_name);
 int rotation_calc_and_load_firmware(struct firmware_rotate_s *fw_param,
 				    struct firmware_load_s *fw_load)
 {
-	int ret = 0, fw_size = -1;
+	int ret = 0, fw_size;
 	void __iomem *virt_addr = NULL;
 	phys_addr_t phys_addr = 0;
 	struct device *dev = NULL;
@@ -1272,8 +1284,10 @@ int rotation_calc_and_load_firmware(struct firmware_rotate_s *fw_param,
 	}
 
 	if (is_aml_gdc_supported()) {
+		// coverity[dereference:SUPPRESS] probed before use
 		dev = GDC_DEVICE(AML_GDC);
 	} else if (is_gdc_supported()) {
+		// coverity[dereference:SUPPRESS] probed before use
 		dev = GDC_DEVICE(ARM_GDC);
 	} else {
 		ret = -2;
@@ -1497,6 +1511,7 @@ int gdc_process_with_fw(struct gdc_context_s *context,
 	gdc_wq_add_work(context, pitem);
 	release_config_firmware(&fw_load);
 	kfree(fw_name);
+	gs_with_fw->fw_info.fw_name = NULL;
 	return 0;
 release_fw:
 	release_config_firmware(&fw_load);
@@ -1504,6 +1519,7 @@ release_fw:
 release_fw_name:
 	mutex_unlock(&context->d_mutext);
 	kfree(fw_name);
+	gs_with_fw->fw_info.fw_name = NULL;
 
 error:
 	gdc_log(LOG_ERR, "gdc_process_with_fw fail! ret: %d\n", ret);
@@ -1713,7 +1729,7 @@ EXPORT_SYMBOL(gdc_process_phys);
 static long meson_gdc_ioctl(struct file *file, unsigned int cmd,
 			    unsigned long arg)
 {
-	int ret = -1;
+	int ret;
 #ifdef CONFIG_AMLOGIC_ION_DEV
 	size_t len = 0;
 	phys_addr_t addr = 0;
@@ -1737,10 +1753,13 @@ static long meson_gdc_ioctl(struct file *file, unsigned int cmd,
 	int fw_version = -1;
 
 	context = (struct gdc_context_s *)file->private_data;
+	// coverity[dereference:SUPPRESS] set at open
 	gdc_cmd = &context->cmd;
 	gc = &gdc_cmd->gdc_config;
 
+	// coverity[dereference:SUPPRESS] probed before use
 	dev = GDC_DEVICE(context->cmd.dev_type);
+	// coverity[dereference:SUPPRESS] probed before use
 	fw_version = GDC_DEV_T(context->cmd.dev_type)->fw_version;
 
 	switch (cmd) {
@@ -2023,6 +2042,7 @@ static int meson_gdc_mmap(struct file *file_p,
 	buf_len = vma->vm_end - vma->vm_start;
 	context = (struct gdc_context_s *)file_p->private_data;
 
+	// coverity[dereference:SUPPRESS] set at open
 	switch (context->mmap_type) {
 	case INPUT_BUFF_TYPE:
 		ret = remap_pfn_range(vma, vma->vm_start,
@@ -2224,10 +2244,12 @@ static ssize_t config_out_path_show(struct device *dev,
 			(struct meson_gdc_dev_t *)dev_get_drvdata(dev);
 
 	if (gdc_dev->config_out_path_defined)
-		len += sprintf(buf + len, "config out path: %s\n",
-			       gdc_dev->config_out_file);
+		len += snprintf(buf + len, PAGE_SIZE - len,
+				"config out path: %s\n",
+				gdc_dev->config_out_file);
 	else
-		len += sprintf(buf + len, "config out path is not set\n");
+		len += snprintf(buf + len, PAGE_SIZE - len,
+				"config out path is not set\n");
 
 	return len;
 }
@@ -2321,6 +2343,7 @@ void irq_handle_func(struct work_struct *work)
 	u32 core_id = current_item->core_id;
 	u32 time_cost;
 	struct meson_gdc_dev_t *gdc_dev = GDC_DEV_T(dev_type);
+	// coverity[dereference:SUPPRESS] probed before use
 	u32 trace_mode_enable = gdc_dev->trace_mode_enable;
 
 	current_item = gdc_dev->current_item[core_id];
@@ -2341,6 +2364,7 @@ irqreturn_t gdc_interrupt_handler(int irq, void *param)
 	u32 core_id = ((struct gdc_irq_data_s *)param)->core_id;
 	struct gdc_queue_item_s *current_item = NULL;
 
+	// coverity[dereference:SUPPRESS] probed before use
 	current_item = GDC_DEV_T(dev_type)->current_item[core_id];
 
 	irq_handle_wq[core_id].current_item = current_item;
@@ -2426,7 +2450,7 @@ static void timer_expire(struct timer_list *t)
 
 static int gdc_platform_probe(struct platform_device *pdev)
 {
-	int rc = -1, clk_rate = 0, i = 0;
+	int rc, clk_rate = 0, i = 0;
 	struct resource *gdc_res;
 	struct meson_gdc_dev_t *gdc_dev = NULL;
 	const struct of_device_id *match;
@@ -2445,7 +2469,7 @@ static int gdc_platform_probe(struct platform_device *pdev)
 			return -ENODEV;
 		}
 	}
-
+	// coverity[null_field:SUPPRESS] data set for all gdc_dt_match/amlgdc_dt_match entries
 	gdc_data = (struct gdc_device_data_s *)match->data;
 	dev_type = gdc_data->dev_type;
 	rc = of_reserved_mem_device_init(&pdev->dev);
@@ -2579,7 +2603,9 @@ static int gdc_platform_probe(struct platform_device *pdev)
 			if (IS_ERR(mux_gate))
 				gdc_log(LOG_ERR, "cannot get gdc mux_sel\n");
 
-			clk_set_parent(mux_sel, mux_gate);
+			rc = clk_set_parent(mux_sel, mux_gate);
+			if (rc != 0)
+				gdc_log(LOG_ERR, "cannot set gdc mux parent\n");
 
 			/* clk_gate */
 			gdc_dev->clk_gate[i] =

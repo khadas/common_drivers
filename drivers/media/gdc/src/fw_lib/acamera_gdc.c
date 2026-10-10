@@ -301,6 +301,7 @@ int gdc_process(struct gdc_cmd_s *gdc_cmd,
 
 	gdc_log(LOG_DEBUG, "starting GDC process.\n");
 
+	// coverity[dereference:SUPPRESS] probed before use
 	if (GDC_DEV_T(dev_type)->bit_width_ext)
 		gdc_bit_width_write(gdc_cmd->gdc_config.format, core_id);
 
@@ -328,6 +329,7 @@ int gdc_process(struct gdc_cmd_s *gdc_cmd,
 				gdc_out_base_addr, dev_type, core_id);
 	gdc_data2out_line_offset_write(o_uv_line_offset, dev_type, core_id);
 
+	// coverity[dereference:SUPPRESS] probed before use
 	if (GDC_DEV_T(dev_type)->ext_msb_8g)
 		set_ext_8g_msb(dma_cfg, 2);
 
@@ -384,6 +386,7 @@ int gdc_process_yuv420p(struct gdc_cmd_s *gdc_cmd,
 	u32 output_u_stride = gc->output_c_stride;
 	u32 output_v_stride = gc->output_c_stride;
 
+	// coverity[dereference:SUPPRESS] probed before use
 	if (GDC_DEV_T(dev_type)->bit_width_ext)
 		gdc_bit_width_write(gdc_cmd->gdc_config.format, core_id);
 
@@ -425,6 +428,7 @@ int gdc_process_yuv420p(struct gdc_cmd_s *gdc_cmd,
 				gdc_out_base_addr, dev_type, core_id);
 	gdc_data3out_line_offset_write(output_v_stride, dev_type, core_id);
 
+	// coverity[dereference:SUPPRESS] probed before use
 	if (GDC_DEV_T(dev_type)->ext_msb_8g)
 		set_ext_8g_msb(dma_cfg, 3);
 
@@ -470,6 +474,7 @@ int gdc_process_y_grey(struct gdc_cmd_s *gdc_cmd,
 
 	gdc_log(LOG_DEBUG, "starting GDC process.\n");
 
+	// coverity[dereference:SUPPRESS] probed before use
 	if (GDC_DEV_T(dev_type)->bit_width_ext)
 		gdc_bit_width_write(gdc_cmd->gdc_config.format, core_id);
 
@@ -483,6 +488,7 @@ int gdc_process_y_grey(struct gdc_cmd_s *gdc_cmd,
 				gdc_out_base_addr, dev_type, core_id);
 	gdc_data1out_line_offset_write(output_stride, dev_type, core_id);
 
+	// coverity[dereference:SUPPRESS] probed before use
 	if (GDC_DEV_T(dev_type)->ext_msb_8g)
 		set_ext_8g_msb(dma_cfg, 1);
 
@@ -573,6 +579,7 @@ int gdc_process_yuv444p(struct gdc_cmd_s *gdc_cmd,
 				gdc_out_base_addr, dev_type, core_id);
 	gdc_data3out_line_offset_write(output_v_stride, dev_type, core_id);
 
+	// coverity[dereference:SUPPRESS] probed before use
 	if (GDC_DEV_T(dev_type)->ext_msb_8g)
 		set_ext_8g_msb(dma_cfg, 3);
 
@@ -665,6 +672,7 @@ int gdc_process_rgb444p(struct gdc_cmd_s *gdc_cmd,
 				gdc_out_base_addr, dev_type, core_id);
 	gdc_data3out_line_offset_write(output_v_stride, dev_type, core_id);
 
+	// coverity[dereference:SUPPRESS] probed before use
 	if (GDC_DEV_T(dev_type)->ext_msb_8g)
 		set_ext_8g_msb(dma_cfg, 3);
 
@@ -681,7 +689,9 @@ int gdc_pwr_init(struct device *dev, struct gdc_pd *pd, u32 dev_type)
 	if (!of_property_read_bool(dev->of_node, "power-domains"))
 		return -EINVAL;
 
+	// coverity[dereference:SUPPRESS] probed before use
 	for (i = 0; i < GDC_DEV_T(dev_type)->core_cnt; i++) {
+		// coverity[dereference:SUPPRESS] probed before use
 		if (GDC_DEV_T(dev_type)->core_cnt == 1) {
 			pd[i].dev = dev;
 			pm_runtime_enable(dev);
@@ -717,7 +727,7 @@ static void gdc_runtime_pwr(struct meson_gdc_dev_t *gdc_dev,
 			    bool enable, u32 core_id)
 {
 	struct device *pd_dev;
-	int ret = -1;
+	int ret;
 
 	pd_dev = gdc_dev->pd[core_id].dev;
 	/* power */

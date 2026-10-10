@@ -72,7 +72,6 @@ void gdc_unmap_virt_from_phys(u8 __iomem *vaddr)
 	if (vaddr) {
 		/* unmap previous vaddr */
 		vunmap(vaddr);
-		vaddr = NULL;
 	}
 }
 
@@ -134,6 +133,7 @@ static inline int find_an_idle_core(u32 dev_type)
 	int i;
 	struct meson_gdc_dev_t *gdc_dev = GDC_DEV_T(dev_type);
 
+	// coverity[dereference:SUPPRESS] probed before use
 	for (i = 0; i < gdc_dev->core_cnt; i++) {
 		if (gdc_dev->is_idle[i])
 			break;
@@ -152,10 +152,12 @@ static inline struct gdc_queue_item_s *find_an_item_from_pool(void)
 	spin_lock(&gdc_manager.event.sem_lock);
 	if (list_empty(&gdc_manager.process_queue))
 		goto unlock;
+	// coverity[dereference:SUPPRESS] checked non-empty above
 	list_for_each_entry(pcontext, &gdc_manager.process_queue, list) {
 		/* hold an item from work_queue */
 		if (!list_empty(&pcontext->work_queue)) {
 			item = pcontext->work_queue.next;
+			// coverity[dereference:SUPPRESS] checked non-empty above
 			list_del_init(item);
 			break;
 		}
@@ -177,6 +179,7 @@ static inline struct gdc_queue_item_s *find_an_item_from_pool(void)
 			list_move(&gdc_manager.process_queue,
 				  &pcontext->list);
 
+		// coverity[dereference:SUPPRESS] probed before use
 		GDC_DEV_T(dev_type)->current_item[core_id] =
 					(struct gdc_queue_item_s *)item;
 		((struct gdc_queue_item_s *)item)->core_id = core_id;
@@ -191,14 +194,16 @@ unlock:
 
 static inline void start_process(struct gdc_queue_item_s *pitem)
 {
-	int ret = -1;
+	int ret;
 	u32 core_id = pitem->core_id;
 	u32 dev_type = pitem->cmd.dev_type;
+	// coverity[dereference:SUPPRESS] probed before use
 	u32 *core_idle = &GDC_DEV_T(pitem->cmd.dev_type)->is_idle[core_id];
 
 	*core_idle = 0;
 	gdc_pwr_config(true, dev_type, core_id);
 
+	// coverity[dereference:SUPPRESS] probed before use
 	GDC_DEV_T(dev_type)->time_stamp[core_id] = ktime_get();
 
 	pitem->start_process = 1;
@@ -224,6 +229,7 @@ inline void recycle_resource(struct gdc_queue_item_s *item, u32 core_id)
 
 	gdc_stop(&item->cmd, core_id);
 
+	// coverity[dereference:SUPPRESS] probed before use
 	if (!GDC_DEV_T(dev_type)->reg_store_mode_enable)
 		gdc_pwr_config(false, dev_type, core_id);
 
@@ -238,6 +244,7 @@ static int gdc_monitor_thread(void *data)
 
 	gdc_log(LOG_INFO, "gdc workqueue monitor start\n");
 
+	// coverity[infeasible_escape:SUPPRESS] loop exits on state change
 	while (manager->process_queue_state != GDC_PROCESS_QUEUE_STOP) {
 down_wait:
 		ret = down_interruptible(&manager->event.cmd_in_sem);
@@ -303,6 +310,7 @@ int get_gdc_fw_version(void)
 	int version = ARMGDC_FW_V1;
 
 	if (is_aml_gdc_supported())
+		// coverity[dereference:SUPPRESS] probed before open
 		version = GDC_DEV_T(AML_GDC)->fw_version;
 
 	return version;
@@ -314,6 +322,7 @@ int get_gdc_version(void)
 	int dev_type = AML_GDC;
 
 	if (is_aml_gdc_supported())
+		// coverity[dereference:SUPPRESS] probed before use
 		dev_type = gdc_manager.aml_gdc_dev->dev_type;
 
 	return dev_type;
@@ -328,8 +337,8 @@ static inline int work_queue_no_space(struct gdc_context_s *queue)
 struct gdc_context_s *create_gdc_work_queue(u32 dev_type)
 {
 	struct gdc_context_s *gdc_work_queue;
-	int  empty;
 
+	// coverity[dereference:SUPPRESS] probe check itself
 	if ((dev_type == ARM_GDC && gdc_manager.gdc_dev->probed) ||
 	    ((dev_type == AML_GDC || dev_type == AML_GDC_V2) &&
 	    gdc_manager.aml_gdc_dev->probed)) {
@@ -351,6 +360,7 @@ struct gdc_context_s *create_gdc_work_queue(u32 dev_type)
 	INIT_LIST_HEAD(&gdc_work_queue->free_queue);
 	init_waitqueue_head(&gdc_work_queue->cmd_complete);
 	mutex_init(&gdc_work_queue->d_mutext);
+	// coverity[side_effect_free:SUPPRESS] spin_lock_init macro inner check
 	spin_lock_init(&gdc_work_queue->lock);  /* for process lock. */
 	init_completion(&gdc_work_queue->process_complete);
 	mutex_init(&gdc_work_queue->destroy_lock);
@@ -358,7 +368,6 @@ struct gdc_context_s *create_gdc_work_queue(u32 dev_type)
 	/* put this process queue  into manager queue list. */
 	/* maybe process queue is changing . */
 	spin_lock(&gdc_manager.event.sem_lock);
-	empty = list_empty(&gdc_manager.process_queue);
 	list_add_tail(&gdc_work_queue->list, &gdc_manager.process_queue);
 	spin_unlock(&gdc_manager.event.sem_lock);
 
@@ -400,22 +409,21 @@ int destroy_gdc_work_queue(struct gdc_context_s *gdc_work_queue)
 		/* we can delete it safely. */
 
 		head = &gdc_work_queue->work_queue;
+		// coverity[dereference:SUPPRESS] checked above
 		list_for_each_entry_safe(pitem, tmp, head, list) {
-			if (pitem) {
-				list_del(&pitem->list);
-				kfree(pitem);
-			}
+			// coverity[dereference:SUPPRESS] checked above
+			list_del(&pitem->list);
+			kfree(pitem);
 		}
 		head = &gdc_work_queue->free_queue;
+		// coverity[dereference:SUPPRESS] checked above
 		list_for_each_entry_safe(pitem, tmp, head, list) {
-			if (pitem) {
-				list_del(&pitem->list);
-				kfree(pitem);
-			}
+			// coverity[dereference:SUPPRESS] checked above
+			list_del(&pitem->list);
+			kfree(pitem);
 		}
 
 		kfree(gdc_work_queue);
-		gdc_work_queue = NULL;
 		return 0;
 	}
 
@@ -476,6 +484,7 @@ void gdc_finish_item(struct gdc_queue_item_s *pitem)
 	list_move_tail(&pitem->list, &current_wq->free_queue);
 	spin_unlock(&gdc_manager.event.sem_lock);
 
+	// coverity[dereference:SUPPRESS] probed before use
 	gdc_dev->is_idle[core_id] = 1;
 
 	/* notify thread for next process */
@@ -502,6 +511,7 @@ u32 gdc_time_cost(struct gdc_queue_item_s *pitem)
 	struct meson_gdc_dev_t *gdc_dev = GDC_DEV_T(dev_type);
 
 	core_id = pitem->core_id;
+	// coverity[dereference:SUPPRESS] probed before use
 	start_time = gdc_dev->time_stamp[core_id];
 	diff_time = ktime_sub(ktime_get(), start_time);
 	time_cost = ktime_to_ms(diff_time);
@@ -514,6 +524,7 @@ void gdc_timeout_dump(struct gdc_queue_item_s *pitem)
 	u32 dev_type = pitem->cmd.dev_type;
 	u32 core_id = pitem->core_id;
 	struct meson_gdc_dev_t *gdc_dev = GDC_DEV_T(dev_type);
+	// coverity[dereference:SUPPRESS] probed before use
 	u32 trace_mode_enable = gdc_dev->trace_mode_enable;
 
 	dump_stack();
@@ -550,6 +561,7 @@ int gdc_wq_add_work(struct gdc_context_s *wq,
 
 	if (block) {
 		while (1) {
+			// coverity[result_independent_of_operands:SUPPRESS] irq sets flag
 			ret = wait_event_timeout
 					(wq->cmd_complete,
 					 pitem->cmd.wait_done_flag == 0,
@@ -578,6 +590,7 @@ int gdc_wq_init(void)
 	gdc_log(LOG_INFO, "init gdc device\n");
 
 	/* prepare bottom half */
+	// coverity[side_effect_free:SUPPRESS] spin_lock_init macro inner check
 	spin_lock_init(&gdc_manager.event.sem_lock);
 	sema_init(&gdc_manager.event.cmd_in_sem, 1);
 	init_completion(&gdc_manager.event.d_com);

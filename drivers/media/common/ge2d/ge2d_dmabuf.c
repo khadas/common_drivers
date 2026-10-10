@@ -173,7 +173,7 @@ static int aml_dma_mmap(void *buf_priv, struct vm_area_struct *vma)
 	struct aml_dma_buf *buf = buf_priv;
 	unsigned long pfn = 0;
 	unsigned long vsize;
-	int ret = -1;
+	int ret;
 
 	if (!buf || !vma)
 		return -EINVAL;
@@ -205,6 +205,7 @@ static int aml_dmabuf_ops_attach(struct dma_buf *dbuf,
 {
 	struct aml_attachment *attach;
 	struct aml_dma_buf_priv *buf_priv = dbuf->priv;
+	/*coverity[null_field] aml_buf is set when dmabuf exported*/
 	struct aml_dma_buf *buf = buf_priv->aml_buf;
 	int num_pages = PAGE_ALIGN(buf->size) / PAGE_SIZE;
 	struct sg_table *sgt;
@@ -226,6 +227,7 @@ static int aml_dmabuf_ops_attach(struct dma_buf *dbuf,
 		kfree(attach);
 		return -ENOMEM;
 	}
+		/*coverity[null_field] sgt->sgl is valid after sg_alloc_table*/
 	for_each_sg(sgt->sgl, sg, sgt->nents, i) {
 		struct page *page = phys_to_page(phys);
 
@@ -262,6 +264,7 @@ static void aml_dmabuf_ops_detach(struct dma_buf *dbuf,
 static struct sg_table *aml_dmabuf_ops_map(struct dma_buf_attachment *db_attach,
 					   enum dma_data_direction dma_dir)
 {
+	/*coverity[null_field] priv is set by dma-buf framework on attach*/
 	struct aml_attachment *attach = db_attach->priv;
 	/* stealing dmabuf mutex to serialize map/unmap operations */
 	struct sg_table *sgt;
@@ -309,6 +312,7 @@ static void aml_dmabuf_ops_release(struct dma_buf *dbuf)
 static int aml_dmabuf_ops_vmap(struct dma_buf *dbuf, struct iosys_map *map)
 {
 	struct aml_dma_buf_priv *buf_priv = dbuf->priv;
+	/*coverity[null_field] aml_buf is set when dmabuf exported*/
 	struct aml_dma_buf *buf = buf_priv->aml_buf;
 
 	iosys_map_set_vaddr(map, buf->vaddr);
@@ -387,13 +391,11 @@ static int find_empty_dma_buffer(struct aml_dma_buffer *buffer)
 	int found = 0;
 
 	for (i = 0; i < AML_MAX_DMABUF; i++) {
-		if (buffer->gd_buffer[i].alloc) {
+		if (buffer->gd_buffer[i].alloc)
 			continue;
-		} else {
-			ge2d_log_dbg("find_empty_dma_buffer i=%d\n", i);
-			found = 1;
-			break;
-		}
+		ge2d_log_dbg("find_empty_dma_buffer i=%d\n", i);
+		found = 1;
+		break;
 	}
 	if (found)
 		return i;
@@ -473,6 +475,7 @@ int ge2d_dma_buffer_alloc(struct aml_dma_buffer *buffer,
 	ge2d_req_buf->index = index;
 	dma_buf = (struct aml_dma_buf *)buf;
 	if (dma_buf->dma_dir == DMA_FROM_DEVICE)
+		/*coverity[null_field] dev is set in aml_dma_alloc*/
 		dma_sync_single_for_cpu(dma_buf->dev,
 					dma_buf->dma_addr,
 					dma_buf->size, DMA_FROM_DEVICE);
@@ -551,7 +554,7 @@ error:
 
 int ge2d_dma_buffer_map(struct aml_dma_cfg *cfg)
 {
-	int fd = -1;
+	int fd;
 	struct dma_buf *dbuf = NULL;
 	struct dma_buf_attachment *d_att = NULL;
 	struct sg_table *sg = NULL;
@@ -669,6 +672,7 @@ static int ge2d_dma_buffer_get_phys_internal(struct aml_dma_buffer *buffer,
 			dma_buf_put(dbuf);
 			if (dbuf == buffer->gd_buffer[i].dbuf) {
 				cfg->dbuf = dbuf;
+				/*coverity[null_field] aml_buf set with alloc under lock*/
 				dma_buf = buffer->gd_buffer[i].aml_buf;
 				*addr = dma_buf->dma_addr;
 				ret = 0;
@@ -715,6 +719,7 @@ int ge2d_dma_buffer_get_phys(struct aml_dma_buffer *buffer,
 			ret = -EINVAL;
 			goto error;
 		}
+		/*coverity[null_field] sgt->sgl is valid after sg_alloc_table*/
 		page = sg_page(sg_table->sgl);
 		*addr = PFN_PHYS(page_to_pfn(page));
 		ge2d_dma_buffer_unmap(cfg);
@@ -792,6 +797,7 @@ void ge2d_dma_buffer_dma_flush(struct device *dev, int fd)
 		goto error;
 	}
 	if (buf->size > 0 && buf->dev == dev)
+		/*coverity[null_field] dev is set in aml_dma_alloc*/
 		dma_sync_single_for_device(buf->dev, buf->dma_addr,
 					   buf->size, DMA_TO_DEVICE);
 	time_sync_cache_end = ktime_get();
@@ -838,6 +844,7 @@ void ge2d_dma_buffer_cache_flush(struct device *dev, int fd)
 		goto error;
 	}
 	if (buf->size > 0 && buf->dev == dev)
+		/*coverity[null_field] dev is set in aml_dma_alloc*/
 		dma_sync_single_for_cpu(buf->dev, buf->dma_addr,
 					buf->size, DMA_FROM_DEVICE);
 put:

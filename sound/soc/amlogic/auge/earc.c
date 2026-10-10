@@ -2597,6 +2597,8 @@ static void tx_resume_work_func(struct work_struct *p_work)
 	/* earc port, need reset for earc discovery when earc mode is on */
 	if (!IS_ERR_OR_NULL(p_earc->tx_cmdc_map) && p_earc->tx_earc_mode && p_earc->tx_ui_flag) {
 		if (p_earc->earctx_5v) {
+			/* keep plugin with earctx_init to avoid power down for register lost */
+			earctx_init(p_earc->earctx_port, true);
 			earctx_set_earc_mode(p_earc, p_earc->tx_earc_mode, false);
 		} else {
 			/* cable is plugout, but 5v is on, that means

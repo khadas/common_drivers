@@ -461,20 +461,21 @@ int push_to_ref_list(struct dp_buf_mgr_t *buf_mgr, struct vframe_s *vf, struct f
 		}
 	} else {
 		if (buf_mgr->receive_count == 0) {
-			vf_ref->ref_count = 2;
+			vf_ref->ref_count = 1;
 			vf_ref->ref_other_number = 1;
 		} else if (buf_mgr->receive_count == 1) {
-			vf_ref->ref_count = 2;
-			vf_ref->ref_other_number = 2;
+			vf_ref->ref_count = 1;
+			vf_ref->ref_other_number = 1;
 		} else {
-			vf_ref->ref_count = 2;
-			vf_ref->ref_other_number = 2;
+			vf_ref->ref_count = 1;
+			vf_ref->ref_other_number = 1;
 		}
 
 		if (ref_list_tmp1 && ref_list_tmp1->vf_p &&
 			ref_list_tmp1->vf_p->type & VIDTYPE_INTERLACE) {
 			vf_ref_count_dec(buf_mgr, ref_list_tmp1);
-			buf_mgr_print(buf_mgr, PRINT_OTHER, "I->P: ref_list_1 count need -1\n");
+			vf_ref_count_dec(buf_mgr, ref_list_tmp1);
+			buf_mgr_print(buf_mgr, PRINT_OTHER, "I->P: ref_list_1 count need -2\n");
 
 			if (ref_list_tmp2 && ref_list_tmp2->vf_p &&
 				ref_list_tmp2->vf_p->type & VIDTYPE_INTERLACE) {

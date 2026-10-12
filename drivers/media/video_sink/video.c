@@ -7878,6 +7878,42 @@ static ssize_t video_zoom_store(const struct class *cla,
 	return count;
 }
 
+static ssize_t video_zoom_vdx_show(const struct class *cla,
+			       const struct class_attribute *attr,
+			       char *buf)
+{
+	u32 r[MAX_VD_LAYER] = {0};
+	struct disp_info_s *layer = NULL;
+	int i;
+
+	for (i = 0; i < MAX_VD_LAYER; i++) {
+		layer = &glayer_info[0];
+		r[i] = layer->zoom_ratio;
+	}
+	return snprintf(buf, 40, "zoom:%d, %d, %d\n", r[0], r[1], r[2]);
+}
+
+static ssize_t video_zoom_vdx_store(const struct class *cla,
+				const struct class_attribute *attr,
+				const char *buf, size_t count)
+{
+	int parsed[4];
+	int layer_id = 0, zoom_ratio = 0;
+
+	if (likely(parse_para(buf, 2, parsed) >= 2)) {
+		struct disp_info_s *layer;
+
+		layer_id = parsed[0];
+		zoom_ratio = parsed[1];
+		layer = &glayer_info[layer_id];
+		if (zoom_ratio <= MAX_ZOOM_RATIO && zoom_ratio != layer->zoom_ratio) {
+			layer->zoom_ratio = zoom_ratio;
+			vd_layer[layer_id].property_changed = true;
+		}
+	}
+	return count;
+}
+
 static ssize_t video_screen_mode_show(const struct class *cla,
 				      const struct class_attribute *attr, char *buf)
 {
@@ -14599,6 +14635,10 @@ static struct class_attribute amvideo_class_attrs[] = {
 	       0664,
 	       video_zoom_show,
 	       video_zoom_store),
+	__ATTR(zoom_vdx,
+		   0664,
+		   video_zoom_vdx_show,
+		   video_zoom_vdx_store),
 	__ATTR(brightness,
 	       0644,
 	       video_brightness_show,

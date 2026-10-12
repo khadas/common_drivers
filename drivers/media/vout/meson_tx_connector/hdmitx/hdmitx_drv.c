@@ -525,7 +525,7 @@ static int amhdmitx_get_dt_info(struct platform_device *pdev, struct hdmitx_comm
 		if (!ret && val == 1)
 			tx_comm->base.clk_idx = 1;
 		else
-			tx_comm->base.clk_idx = 0;
+			tx_comm->base.clk_idx = tx_comm->base.enc_idx;
 		HDMITX_INFO("clk_source_idx %d\n", tx_comm->base.clk_idx);
 	}
 #else

@@ -9127,9 +9127,7 @@ void hdmirx_timer_handler(struct timer_list *t)
 	 *  CPU1: rx_del_timer() → del_timer_sync() → free devp
 	 *  CPU0: returns from hdmirx_timer(), devp already freed → crash
 	 */
-	if (rx_info.timer_flag) {
-		devp->timer.expires = jiffies + TIMER_STATE_CHECK;
-		add_timer(&devp->timer);
-	}
+	if (rx_info.timer_flag)
+		mod_timer(&devp->timer, jiffies + TIMER_STATE_CHECK);
 }
 

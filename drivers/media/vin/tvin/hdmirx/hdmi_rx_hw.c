@@ -183,6 +183,32 @@ static bool rx_reg_map_valid(enum map_addr_module_e module)
 }
 
 /*
+ * rx_reg_base - get the ioremapped base addr of a module for a reg address
+ * @module: module index of the reg_map table
+ * @reg_addr: offset address of specified phy addr
+ *
+ * returns the mapped base addr only when the module is really ioremapped and
+ * the regmap flag check passes, otherwise returns NULL, so the rd/wr helpers
+ * can never dereference a NULL (unmapped) pointer
+ */
+static void __iomem *rx_reg_base(enum map_addr_module_e module, u32 reg_addr)
+{
+	void __iomem *base;
+
+	if (!rx_reg_map_valid(module))
+		return NULL;
+
+	base = rx_reg_maps[module].p;
+	if (!base)
+		return NULL;
+
+	if (!check_regmap_flag(reg_addr))
+		return NULL;
+
+	return base;
+}
+
+/*
  * hdmirx_rd_dwc - Read data from HDMI RX CTRL
  * @addr: register address
  *
@@ -1240,12 +1266,14 @@ u32 rd_reg(enum map_addr_module_e module,
 		    u32 reg_addr)
 {
 	u32 val = 0;
+	void __iomem *base = rx_reg_base(module, reg_addr);
 
-	if (rx_reg_map_valid(module) && check_regmap_flag(reg_addr))
-		val = readl(rx_reg_maps[module].p +
-			    (reg_addr - rx_reg_maps[module].phy_addr));
-	else
+	if (!base) {
 		rx_pr("rd reg %x error,md %d\n", reg_addr, module);
+		return val;
+	}
+
+	val = readl(base + (reg_addr - rx_reg_maps[module].phy_addr));
 	return val;
 }
 
@@ -1258,11 +1286,14 @@ u32 rd_reg(enum map_addr_module_e module,
 void wr_reg(enum map_addr_module_e module,
 	    u32 reg_addr, u32 val)
 {
-	if (rx_reg_map_valid(module) && check_regmap_flag(reg_addr))
-		writel(val, rx_reg_maps[module].p +
-		       (reg_addr - rx_reg_maps[module].phy_addr));
-	else
+	void __iomem *base = rx_reg_base(module, reg_addr);
+
+	if (!base) {
 		rx_pr("wr reg %x err\n", reg_addr);
+		return;
+	}
+
+	writel(val, base + (reg_addr - rx_reg_maps[module].phy_addr));
 }
 
 /*
@@ -1276,12 +1307,14 @@ unsigned char rd_reg_b(enum map_addr_module_e module,
 		       u32 reg_addr)
 {
 	unsigned char val = 0;
+	void __iomem *base = rx_reg_base(module, reg_addr);
 
-	if (rx_reg_map_valid(module) && check_regmap_flag(reg_addr))
-		val = readb(rx_reg_maps[module].p +
-			    (reg_addr - rx_reg_maps[module].phy_addr));
-	else
+	if (!base) {
 		rx_pr("rd reg %x error,md %d\n", reg_addr, module);
+		return val;
+	}
+
+	val = readb(base + (reg_addr - rx_reg_maps[module].phy_addr));
 	return val;
 }
 
@@ -1294,11 +1327,14 @@ unsigned char rd_reg_b(enum map_addr_module_e module,
 void wr_reg_b(enum map_addr_module_e module,
 	      u32 reg_addr, unsigned char val)
 {
-	if (rx_reg_map_valid(module) && check_regmap_flag(reg_addr))
-		writeb(val, rx_reg_maps[module].p +
-		       (reg_addr - rx_reg_maps[module].phy_addr));
-	else
+	void __iomem *base = rx_reg_base(module, reg_addr);
+
+	if (!base) {
 		rx_pr("wr reg %x err\n", reg_addr);
+		return;
+	}
+
+	writeb(val, base + (reg_addr - rx_reg_maps[module].phy_addr));
 }
 
 /*
@@ -9107,15 +9143,10 @@ EXIT:
 
 void rx_add_timer(struct hdmirx_dev_s *rx_dev)
 {
-	if (!rx_info.timer_flag) {
-		add_timer(&rx_dev->timer);
-		rx_info.timer_flag = true;
-		if (log_level & DBG_LOG)
-			rx_pr("add new timer\n");
-	} else {
-		if (log_level & DBG_LOG)
-			rx_pr("timer already exists\n");
-	}
+	mod_timer(&rx_dev->timer, jiffies + TIMER_STATE_CHECK);
+	rx_info.timer_flag = true;
+	if (log_level & DBG_LOG)
+		rx_pr("add timer, flag=%d\n", rx_info.timer_flag);
 }
 
 void rx_del_timer(struct hdmirx_dev_s *rx_dev)

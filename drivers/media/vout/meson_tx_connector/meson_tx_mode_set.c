@@ -92,6 +92,8 @@ int meson_tx_do_mode_setting(struct meson_tx_dev *tx_dev,
 	}
 	new_para = &new_state->para;
 
+	/* init hdr_priority */
+	tx_dev->hdr_priority = new_state->hdr_priority;
 	if (new_state->mode & VMODE_INIT_BIT_MASK) {
 		TX_INFO(tx_log, "skip real mode setting for uboot init\n");
 		/* note that for bootup, post_enable_mode()

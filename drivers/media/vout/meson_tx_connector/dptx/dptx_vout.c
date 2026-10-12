@@ -176,16 +176,17 @@ void dptx_reset_vinfo(struct vinfo_s *tx_vinfo)
 struct vinfo_s *dptx_get_current_vinfo(void *data)
 {
 	struct meson_tx_dev *tx_dev = (struct meson_tx_dev *)data;
+	struct dptx_common *tx_comm = container_of(tx_dev, struct dptx_common, base);
 
-	/* TODO dptx_set_hdr_priority */
+	tx_dev->tx_vinfo.connector_type = DRM_MODE_CONNECTOR_MESON_TX_DP_A
+		+ tx_dev->enc_idx;
+	DPTX_DEBUG("%s hdr_priority = %d\n", __func__, tx_dev->hdr_priority);
+	/* update hdr_info and dv_info */
+	dptx_set_hdr_priority(tx_comm, tx_dev->hdr_priority,
+			&tx_dev->tx_vinfo.hdr_info,
+			&tx_dev->tx_vinfo.dv_info);
 
 	return &tx_dev->tx_vinfo;
-}
-
-static enum vmode_e dptx_validate_vmode(char *_mode, unsigned int frac, void *data)
-{
-	//TODO
-	return VMODE_MAX;
 }
 
 static unsigned int dptx_get_viu_mux(char *_mode, void *data)
@@ -248,7 +249,8 @@ void dptx_vout_init(struct dptx_common *tx_comm)
 	struct vout_op_s dptx_vout_ops = {
 		.get_vinfo	= dptx_get_current_vinfo,
 		.set_vmode	= meson_tx_set_current_vmode,
-		.validate_vmode = dptx_validate_vmode,
+		/* unused api */
+		.validate_vmode = NULL,
 		.check_same_vmodeattr	= NULL,
 		.vmode_is_supported = dptx_vmode_is_supported,
 		.disable	= dptx_module_disable,

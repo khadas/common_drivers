@@ -177,6 +177,9 @@ int dptx_aux_read_dpcd_caps(struct dptx_aux *aux,
 		return -EIO;
 
 	ret = dptx_read_extended_dpcd_cap(aux, dpcd, DPTX_RECEIVER_CAP_SIZE);
+	/* If dpcd version is less than 1.4, ignore return of dptx_read_extended_dpcd_cap */
+	if (dpcd[DP_DPCD_REV] < DP_DPCD_REV_14 && ret < 0)
+		return DPTX_RECEIVER_CAP_SIZE;
 	if (ret < 0)
 		return ret;
 

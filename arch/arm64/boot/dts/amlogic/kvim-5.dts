@@ -25,6 +25,8 @@
 	#size-cells = <2>;
 
 	aliases {
+		mmc0 = &sd_emmc_c;
+		mmc1 = &sd_emmc_b;
 		serial0 = &uart_AO_B;
 		serial1 = &uart_A;
 		serial2 = &uart_AO_C;

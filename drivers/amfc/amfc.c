@@ -23,6 +23,8 @@
 #include <linux/dma-mapping.h>
 #include <linux/dma-map-ops.h>
 #include <linux/completion.h>
+#include <linux/wait.h>
+#include <linux/processor.h>
 #include <linux/clk.h>
 #include <linux/pm_runtime.h>
 #include <linux/pm_domain.h>
@@ -58,6 +60,7 @@ static struct amfc *amfc;
 static struct page *garbage_page;
 static dev_t amfc_devno;
 static struct cdev *amfc_cdev;
+static DECLARE_WAIT_QUEUE_HEAD(amfc_resume_wq);
 
 struct amfc *get_amfc_instance(void)
 {
@@ -715,6 +718,48 @@ int amfc_probe_done(void)
 EXPORT_SYMBOL(amfc_probe_done);
 
 /*
+ * The resume path re-enables secondary CPUs and kernel workers before
+ * driver resume callbacks run (dpm_resume_early), so a compress or
+ * decompress request may arrive while in_suspend is still set, e.g. a
+ * zram swap-in as soon as the worker CPU comes back.  Wait for
+ * amfc_resume() to clear the flag instead of failing the request right
+ * away, and only report -ENODEV when the flag is still set after the
+ * wait cap.
+ *
+ * Callers may be atomic: zram calls decompress with a per-slot
+ * spinlock held, so the atomic case can only busy wait.  sched_clock()
+ * keeps ticking with preemption and interrupts disabled.
+ */
+#define AMFC_RESUME_WAIT_MS	1000	/* sleepable callers */
+#define AMFC_RESUME_SPIN_US	200000	/* atomic callers */
+
+static int amfc_wait_resume_done(void)
+{
+	unsigned long long tick, cur;
+
+	if (!atomic_read(&amfc->in_suspend))
+		return 0;
+
+	pr_info_ratelimited("amfc: request in suspend window, wait for resume\n");
+
+	if (preemptible()) {
+		wait_event_timeout(amfc_resume_wq,
+				   !atomic_read(&amfc->in_suspend),
+				   msecs_to_jiffies(AMFC_RESUME_WAIT_MS));
+	} else {
+		tick = sched_clock();
+		while (atomic_read(&amfc->in_suspend)) {
+			cur = sched_clock();
+			if (cur - tick >= AMFC_RESUME_SPIN_US * 1000ULL)
+				break;
+			cpu_relax();
+		}
+	}
+
+	return atomic_read(&amfc->in_suspend) ? -ENODEV : 0;
+}
+
+/*
  * src: source buffer that need decompress
  * dst: destination buffer that need store
  * src_size: size of source buffer
@@ -742,8 +787,9 @@ int amfc_decompress(void *src, void *dst, ssize_t src_size, ssize_t dst_size, in
 	if (!src || !dst || !src_size || !dst_size)
 		return -EINVAL;
 
-	if (atomic_read(&amfc->in_suspend))
-		return -ENODEV;
+	ret = amfc_wait_resume_done();
+	if (ret)
+		return ret;
 
 	if (amfc->log > 2)
 		pr_info("%s, src:%px, dst:%px, src size:%d, dst size:%d\n",
@@ -972,8 +1018,9 @@ int amfc_compress(void *src, void *dst, ssize_t src_size, ssize_t dst_size)
 	if (!src || !dst || !src_size || !dst_size)
 		return -EINVAL;
 
-	if (atomic_read(&amfc->in_suspend))
-		return -ENODEV;
+	ret = amfc_wait_resume_done();
+	if (ret)
+		return ret;
 
 	if (amfc->log > 2)
 		pr_info("%s, src:%px, dst:%px, src size:%d, dst size:%d\n",
@@ -2170,6 +2217,7 @@ static int __maybe_unused amfc_resume(struct device *dev)
 	clk_prepare_enable(amfc->clk);
 	amfc_hw_init();
 	atomic_dec(&amfc->in_suspend);
+	wake_up_all(&amfc_resume_wq);
 	return 0;
 }
 

@@ -4376,7 +4376,7 @@ static void vd1_set_dcu_t6w(struct video_layer_s *layer,
 		burst_len = 1;
 	if (layer->mif_setting.block_mode) {
 		burst_len = layer->mif_setting.block_mode == 1 ? 1 : 2;
-		if (cur_dev->has_2ppc_support)
+		if (video_is_meson_t6x_cpu())
 			burst_len--;
 	}
 	mif_setting->burst_len = burst_len;
@@ -5160,8 +5160,9 @@ static void set_vd_mif_linear(struct video_layer_s *layer,
 static void vd_set_blk_mode(struct video_layer_s *layer, u8 block_mode)
 {
 	struct hw_vd_reg_s *vd_mif_reg = &layer->vd_mif_reg;
-	u32 pic_32byte_aligned = 0, burst_len = 2;
+	u32 pic_32byte_aligned = 0;
 	u8 vpp_index;
+	u8 burst_len = layer->mif_setting.burst_len;
 
 	if (cur_dev->display_module == S5_DISPLAY_MODULE) {
 		vd_set_blk_mode_s5(layer, block_mode);
@@ -5173,10 +5174,9 @@ static void vd_set_blk_mode(struct video_layer_s *layer, u8 block_mode)
 	}
 
 	vpp_index = layer->vpp_index;
-	if (block_mode == 1 || block_mode == 2) {
-		burst_len = block_mode;
+	if (block_mode == 1 || block_mode == 2)
 		pic_32byte_aligned = 7;
-	}
+
 	cur_dev->rdma_func[vpp_index].rdma_wr_bits(vd_mif_reg->vd_if0_gen_reg3,
 		burst_len, 12, 2);
 	cur_dev->rdma_func[vpp_index].rdma_wr_bits(vd_mif_reg->vd_if0_gen_reg3,
@@ -5482,8 +5482,12 @@ static void vd1_set_dcu(struct video_layer_s *layer,
 		burst_len = 0;
 	else if (canvas_w % 64)
 		burst_len = 1;
-	if (layer->mif_setting.block_mode)
-		burst_len = layer->mif_setting.block_mode;
+	if (layer->mif_setting.block_mode) {
+		burst_len = layer->mif_setting.block_mode == 1 ? 1 : 2;
+		if (video_is_meson_a9_cpu())
+			burst_len--;
+	}
+	layer->mif_setting.burst_len = burst_len;
 
 	if (!frame_par->nocomp) {/*use afbc/mif data*/
 		if ((BITDEPTH_HAS(vf->bitdepth, BITDEPTH_Y10)) &&
@@ -5557,7 +5561,9 @@ static void vd1_set_dcu(struct video_layer_s *layer,
 				cur_dev->rdma_func[vpp_index].rdma_wr_bits
 					(vd2_mif_reg->vd_if0_gen_reg3,
 					1, 0, 1);
-			vd_set_blk_mode(&vd_layer[1], layer->mif_setting.block_mode);
+			vd_layer[1].mif_setting.burst_len = burst_len;
+			vd_set_blk_mode(&vd_layer[1],
+				layer->mif_setting.block_mode);
 		}
 	} else {
 		cur_dev->rdma_func[vpp_index].rdma_wr_bits
@@ -6113,8 +6119,12 @@ static void vdx_set_dcu(struct video_layer_s *layer,
 		burst_len = 0;
 	else if (canvas_w % 64)
 		burst_len = 1;
-	if (layer->mif_setting.block_mode)
-		burst_len = layer->mif_setting.block_mode;
+	if (layer->mif_setting.block_mode) {
+		burst_len = layer->mif_setting.block_mode == 1 ? 1 : 2;
+		if (video_is_meson_a9_cpu())
+			burst_len--;
+	}
+	layer->mif_setting.burst_len = burst_len;
 
 	if ((BITDEPTH_HAS(vf->bitdepth, BITDEPTH_Y10)) &&
 	    !(vf->flag & VFRAME_FLAG_DI_DW) &&
@@ -14072,6 +14082,11 @@ static void canvas_update_for_mif(struct video_layer_s *layer,
 				0);
 			if (layer->mif_setting.block_mode != cs0[0].blkmode) {
 				layer->mif_setting.block_mode = cs0[0].blkmode;
+				layer->mif_setting.burst_len =
+					layer->mif_setting.block_mode == 1 ? 1 : 2;
+				if (video_is_meson_a9_cpu() &&
+				    layer->mif_setting.block_mode)
+					layer->mif_setting.burst_len--;
 				vd_set_blk_mode(layer,
 					layer->mif_setting.block_mode);
 			}
@@ -14091,6 +14106,11 @@ static void canvas_update_for_mif(struct video_layer_s *layer,
 				vf->canvas0_config[0].block_mode) {
 				layer->mif_setting.block_mode =
 					vf->canvas0_config[0].block_mode;
+				layer->mif_setting.burst_len =
+					layer->mif_setting.block_mode == 1 ? 1 : 2;
+				if (video_is_meson_a9_cpu() &&
+				    layer->mif_setting.block_mode)
+					layer->mif_setting.burst_len--;
 				vd_set_blk_mode(layer,
 					layer->mif_setting.block_mode);
 			}
@@ -14135,6 +14155,11 @@ static void canvas_update_for_3d(struct video_layer_s *layer,
 				    cs0[1].blkmode) {
 					vd_layer[1].mif_setting.block_mode =
 						cs0[1].blkmode;
+					vd_layer[1].mif_setting.burst_len =
+						vd_layer[1].mif_setting.block_mode == 1 ? 1 : 2;
+					if (video_is_meson_a9_cpu() &&
+					    vd_layer[1].mif_setting.block_mode)
+						vd_layer[1].mif_setting.burst_len--;
 					vd_set_blk_mode(&vd_layer[1],
 						vd_layer[1].mif_setting.block_mode);
 				}
@@ -14188,6 +14213,11 @@ static void canvas_update_for_3d(struct video_layer_s *layer,
 					vf->canvas1_config[0].block_mode) {
 					vd_layer[1].mif_setting.block_mode =
 						vf->canvas1_config[0].block_mode;
+					vd_layer[1].mif_setting.burst_len =
+						vd_layer[1].mif_setting.block_mode == 1 ? 1 : 2;
+					if (video_is_meson_a9_cpu() &&
+					    vd_layer[1].mif_setting.block_mode)
+						vd_layer[1].mif_setting.burst_len--;
 					vd_set_blk_mode(&vd_layer[1],
 						vd_layer[1].mif_setting.block_mode);
 				}

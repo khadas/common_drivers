@@ -602,6 +602,7 @@ void aml_phy_get_trim_val_t6d(void)
 void aml_phy_cfg_t6d(u32 cable_clk)
 {
 	u32 data32 = 0;
+	u32 temp = 0;
 	u32 clk_rate = 0;
 	u8 port = rx_info.main_port;
 	u32 idx = rx[rx_info.main_port].phy.phy_bw;
@@ -629,10 +630,9 @@ void aml_phy_cfg_t6d(u32 cable_clk)
 		}
 		hdmirx_wr_amlphy(T6D_HDMIRX20PHY_DCHA_MISC1, data32);
 		data32 = phy_misc_t6d[idx][1];
-
+		temp = hdmirx_rd_amlphy(T6D_HDMIRX20PHY_DCHA_MISC2);
 		/* port switch */
-		data32 &= (~(0xf << 28));
-		data32 |= (0xf << 28);
+		data32 = (data32 & ~(0xF << 28)) | (temp & (0xF << 28));
 		data32 &= (~(0xf << 24));
 		data32 |= ((1 << rx_info.main_port) << 24);
 		hdmirx_wr_amlphy(T6D_HDMIRX20PHY_DCHA_MISC2, data32);
@@ -640,8 +640,8 @@ void aml_phy_cfg_t6d(u32 cable_clk)
 			rx_info.aml_phy.pre_int = 0;
 	}
 	//rterm_en(dcha_misc0[22]) = 0x1
-	hdmirx_wr_bits_amlphy(T6D_HDMIRX20PHY_DCHA_MISC2, MSK(3, 28),
-		(0x7 & (~rx_info.disable_port_num)));
+//	hdmirx_wr_bits_amlphy(T6D_HDMIRX20PHY_DCHA_MISC2, MSK(3, 28),
+//		(0x7 & (~rx_info.disable_port_num)));
 	hdmirx_wr_bits_amlphy(T6D_HDMIRX20PHY_DCHD_CDR, T6D_CDR_FR_EN, 0x0);
 	hdmirx_wr_bits_amlphy(T6D_HDMIRX20PHY_DCHD_CDR, T6D_CDR_RSTB, 0x0);
 	hdmirx_wr_bits_amlphy(T6D_HDMIRX20PHY_DCHD_CDR, T6D_CDR_LKDET_EN, 0x0);
@@ -1303,8 +1303,11 @@ void aml_phy_exbist_t6d(u8 port, u8 ch)
 			hdmirx_rd_check_top_t6d(TOP_PRBS_ANA_BER_CH2, 0, 0);		}
 	}
 }
-void aml_phy_power_off_t6d(void)
+
+void aml_phy_power_off_t6d(bool keep_rterm_en)
 {
+	u32 data32 = 0;
+
 	hdmirx_wr_amlphy(T6D_HDMIRX20PLL_CTRL0, 0x0);
 	hdmirx_wr_amlphy(T6D_HDMIRX20PLL_CTRL1, 0x0);
 	hdmirx_wr_amlphy(T6D_HDMIRX20PHY_DCHA_AFE, 0x00800000);
@@ -1312,7 +1315,14 @@ void aml_phy_power_off_t6d(void)
 	hdmirx_wr_amlphy(T6D_HDMIRX20PHY_DCHD_CDR, 0x0);
 	hdmirx_wr_amlphy(T6D_HDMIRX20PHY_DCHD_EQ, 0x0);
 	hdmirx_wr_amlphy(T6D_HDMIRX20PHY_DCHA_MISC1, 0x0);
-	hdmirx_wr_amlphy(T6D_HDMIRX20PHY_DCHA_MISC2, 0x0);
+	if (keep_rterm_en) {
+		data32 = hdmirx_rd_amlphy(T6D_HDMIRX20PHY_DCHA_MISC2);
+
+		data32 &= MSK(4, 28);
+		hdmirx_wr_amlphy(T6D_HDMIRX20PHY_DCHA_MISC2, data32);
+	} else {
+		hdmirx_wr_amlphy(T6D_HDMIRX20PHY_DCHA_MISC2, 0x0);
+	}
 	hdmirx_wr_amlphy(T6D_HDMIRX_ARC_CNTL, 0x0);
 	hdmirx_wr_amlphy(T6D_HDMIRX_PHY_PROD_TEST0, 0x0);
 	hdmirx_wr_amlphy(T6D_HDMIRX_PHY_PROD_TEST1, 0x0);

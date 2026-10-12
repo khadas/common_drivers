@@ -106,7 +106,7 @@ void dump_reg_phy_t6d(void);
 void dump_aml_phy_sts_t6d(void);
 int aml_phy_short_bist_t6d(void);
 bool aml_get_tmds_valid_t6d(void);
-void aml_phy_power_off_t6d(void);
+void aml_phy_power_off_t6d(bool keep_rterm_en);
 bool rx_is_power_off_t6d(void);
 void aml_phy_switch_port_t6d(void);
 void aml_phy_iq_skew_monitor_t6d(void);

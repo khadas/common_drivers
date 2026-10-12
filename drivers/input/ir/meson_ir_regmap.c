@@ -195,6 +195,19 @@ static struct meson_ir_reg_map regs_default_mitsubishi[] = {
 	{ REG_DURATN3,      0x00}
 };
 
+static struct meson_ir_reg_map regs_default_motorola[] = {
+	{ REG_LDR_ACTIVE,   (500 << 16) | (400 << 0)},
+	{ REG_LDR_IDLE,     (300 << 16) | (200 << 0)},
+	{ REG_LDR_REPEAT,   (123 << 16) | (80 << 0)},
+	{ REG_BIT_0,        (162 << 16) | (125 << 0)},
+	{ REG_REG0,         (7 << 28)   | (0xFA0 << 12) | 0x13},
+	{ REG_STATUS,       (265 << 20) | (235 << 10) | (1 << 30)},
+	{ REG_REG1,         0x8f00},
+	{ REG_REG2,         0x00},
+	{ REG_DURATN2,      0x00},
+	{ REG_DURATN3,      0x00},
+};
+
 void meson_ir_set_hardcode(struct meson_ir_chip *chip, int code)
 {
 	meson_ir_dbg(chip->r_dev, "framecode=0x%x\n", code);
@@ -697,6 +710,58 @@ static u32 meson_ir_mitsubishi_get_custom_code(struct meson_ir_chip *chip)
 	return custom_code;
 }
 
+static int ir_motorola_check_sum(u32 code)
+{
+	int i;
+	u8 check_sum = 0;
+
+	/*sum of 3 preceding nibbles*/
+	for (i = 0; i < 3; i++)
+		check_sum += (code >> 4 * i) & 0xf;
+
+	/*check sum according to protocol ref*/
+	return ((~check_sum + 1) & 0xf) ^ (code >> 12);
+}
+
+static int ir_motorola_get_scancode(struct meson_ir_chip *chip)
+{
+	int  code = 0;
+	int decode_status = 0;
+	int status = 0;
+
+	regmap_read(chip->ir_contr[chip->ir_work].base, REG_STATUS, &decode_status);
+	if (decode_status & 0x01)
+		status |= IR_STATUS_REPEAT;
+	chip->decode_status = status; /*set decode status*/
+	regmap_read(chip->ir_contr[MULTI_IR_ID].base, REG_FRAME, &code);
+	meson_ir_dbg(chip->r_dev, "framecode=0x%x\n", code);
+
+	if (!ir_motorola_check_sum(code)) {
+		//chip->r_dev->cur_hardcode = code;
+		chip->r_dev->cur_hardcode = code;
+		code &= 0xff;
+		return code;
+	}
+
+	dev_err(chip->dev, "%s, check_sum failed\n", __func__);
+	return -1;
+}
+
+static int ir_motorola_get_decode_status(struct meson_ir_chip *chip)
+{
+	int status = chip->decode_status;
+	return status;
+}
+
+static u32 ir_motorola_get_custom_code(struct meson_ir_chip *chip)
+{
+	u32 custom_code;
+
+	custom_code = (chip->r_dev->cur_hardcode >> 8) & 0xf;
+	meson_ir_dbg(chip->r_dev, "customcode=0x%x\n", custom_code);
+	return custom_code;
+}
+
 /*legacy IR controller support protocols*/
 static struct meson_ir_reg_proto reg_rcmm = {
 	.protocol = REMOTE_TYPE_RCMM,
@@ -829,6 +894,16 @@ static struct meson_ir_reg_proto reg_mitsubishi = {
 	.get_custom_code   = meson_ir_mitsubishi_get_custom_code,
 };
 
+static struct meson_ir_reg_proto reg_motorola = {
+	.protocol = REMOTE_TYPE_MOTOROLA,
+	.name	  = "motorola",
+	.reg_map      = regs_default_motorola,
+	.reg_map_size = ARRAY_SIZE(regs_default_motorola),
+	.get_scancode	   = ir_motorola_get_scancode,
+	.get_decode_status = ir_motorola_get_decode_status,
+	.get_custom_code   = ir_motorola_get_custom_code,
+};
+
 const struct meson_ir_reg_proto *meson_ir_regs_proto[] = {
 	&reg_nec,
 	&reg_duokan,
@@ -842,6 +917,7 @@ const struct meson_ir_reg_proto *meson_ir_regs_proto[] = {
 	&reg_rca,
 	&reg_sharp,
 	&reg_rcmm,
+	&reg_motorola,
 	&reg_mitsubishi,
 	NULL
 };

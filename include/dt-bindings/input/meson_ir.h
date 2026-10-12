@@ -33,6 +33,7 @@
 #define		REMOTE_TYPE_SHARP	0x09
 #define		REMOTE_TYPE_RCMM	0x0A
 #define		REMOTE_TYPE_MITSUBISHI  0x0C
+#define		REMOTE_TYPE_MOTOROLA    0x0B
 
 /*hardware decode one protocol by using legacy IR controller*/
 #define		REMOTE_TYPE_LEGACY_NEC  0xff
@@ -57,6 +58,11 @@
 			       REMOTE_TYPE_SHARP)
 #define REMOTE_TYPE_NEC_MISTUBISHI  ((REMOTE_TYPE_LEGACY_NEC << 8) |	     \
 				    REMOTE_TYPE_MITSUBISHI)
+
+#define REMOTE_TYPE_LEGACY_NEC_MOTOROLA  ((REMOTE_TYPE_LEGACY_NEC << 8) |	\
+				REMOTE_TYPE_MOTOROLA)
+#define REMOTE_TYPE_NEC_MOTOROLA  ((REMOTE_TYPE_NEC << 8) |	\
+				REMOTE_TYPE_MOTOROLA)
 
 /* only for 2 multi-format ir controller */
 #define REMOTE_TYPE_NEC_NEC  ((REMOTE_TYPE_NEC << 8) | REMOTE_TYPE_NEC)

@@ -645,6 +645,162 @@ int dptx_common_avmute_locked(struct dptx_common *tx_comm,
 }
 EXPORT_SYMBOL(dptx_common_avmute_locked);
 
+static void disable_dv_info(struct dv_info *des)
+{
+	if (!des)
+		return;
+
+	memset(des, 0, sizeof(*des));
+}
+
+static void disable_hdr10_info(struct hdr_info *des)
+{
+	if (!des)
+		return;
+
+	des->hdr_support &= ~BIT(2);
+	des->static_metadata_type1 = 0;
+	des->lumi_max = 0;
+	des->lumi_avg = 0;
+	des->lumi_min = 0;
+	des->lumi_peak = 0;
+	des->ldim_support = 0;
+}
+
+/* hdr10plus */
+static void disable_hdr10p_info(struct hdr10_plus_info *des)
+{
+	if (!des)
+		return;
+
+	memset(des, 0, sizeof(*des));
+}
+
+static void disable_hlg_info(struct hdr_info *des)
+{
+	if (!des)
+		return;
+
+	des->hdr_support &= ~BIT(3);
+}
+
+static void enable_all_hdr_info(struct dptx_common *tx_comm, struct rx_cap *prxcap,
+		struct hdr_info *hdr_info, struct dv_info *dv_info)
+{
+	struct meson_tx_format_para *para = NULL;
+
+	if (!tx_comm || !prxcap || !hdr_info || !dv_info)
+		return;
+
+	para = &tx_comm->base.sw_fmt_para;
+
+	memcpy(hdr_info, &prxcap->hdr_info, sizeof(prxcap->hdr_info));
+	memcpy(dv_info, &prxcap->dv_info, sizeof(prxcap->dv_info));
+
+	if (para->cd <= COLORDEPTH_24B)
+		memset(hdr_info, 0, sizeof(struct hdr_info));
+}
+
+static void update_hdr_strategy_linux(struct dptx_common *tx_comm, struct hdr_info *hdr_info,
+		struct dv_info *dv_info, u32 strategy)
+{
+	struct rx_cap *prxcap;
+
+	if (!tx_comm || !hdr_info || !dv_info)
+		return;
+
+	prxcap = &tx_comm->base.rxcap;
+	/* init hdr_info and dv_info */
+	enable_all_hdr_info(tx_comm, prxcap, hdr_info, dv_info);
+
+	switch (strategy) {
+	case 1:
+		disable_dv_info(dv_info);
+		break;
+	case 2:
+		disable_dv_info(dv_info);
+		disable_hdr10_info(hdr_info);
+		disable_hdr10p_info(&hdr_info->hdr10plus_info);
+		disable_hlg_info(hdr_info);
+		break;
+	default:
+		break;
+	}
+}
+
+static void update_hdr_strategy_android(struct dptx_common *tx_comm, struct hdr_info *hdr_info,
+		struct dv_info *dv_info, u32 strategy)
+{
+	struct rx_cap *prxcap;
+
+	if (!tx_comm || !hdr_info || !dv_info)
+		return;
+
+	prxcap = &tx_comm->base.rxcap;
+	/* init hdr_info and dv_info */
+	enable_all_hdr_info(tx_comm, prxcap, hdr_info, dv_info);
+
+	/* bit4: 1 disable dv  0 enable dv */
+	if (strategy & BIT(4))
+		disable_dv_info(dv_info);
+	/* bit5: 1 disable hdr10/hdr10+   0 enable hdr10/hdr10+ */
+	if (strategy & BIT(5)) {
+		disable_hdr10_info(hdr_info);
+		disable_hdr10p_info(&hdr_info->hdr10plus_info);
+	}
+	/* bit6: 1 disable hlg   0 enable hlg */
+	if (strategy & BIT(6))
+		disable_hlg_info(hdr_info);
+}
+
+/*
+ * hdr_priority definition:
+ *   strategy_linux: bit[3:0]
+ *       0: original cap
+ *       1: disable DV cap
+ *       2: disable DV and hdr cap
+ *   strategy_android:
+ *       bit4: 1: disable dv  0:enable dv
+ *       bit5: 1: disable hdr10/hdr10+  0: enable hdr10/hdr10+
+ *       bit6: 1: disable hlg  0: enable hlg
+ *   bit28-bit31 choose strategy: bit[31:28]
+ *       0: strategy_linux
+ *       1: strategy_android
+ */
+int dptx_set_hdr_priority(struct dptx_common *tx_comm, u32 hdr_priority,
+		struct hdr_info *hdr_info, struct dv_info *dv_info)
+{
+	u32 choose = 0;
+	u32 strategy = 0;
+	unsigned long flags = 0;
+
+	if (!hdr_info || !dv_info || !tx_comm) {
+		DPTX_ERROR("%s: invalid parameter\n", __func__);
+		return -EINVAL;
+	}
+
+	spin_lock_irqsave(&tx_comm->edid_spinlock, flags);
+	tx_comm->hdr_priority = hdr_priority;
+	/* choose strategy: bit[31:28] */
+	choose = (tx_comm->hdr_priority >> 28) & 0xf;
+	switch (choose) {
+	case 0:
+		strategy = tx_comm->hdr_priority & 0xf;
+		update_hdr_strategy_linux(tx_comm, hdr_info, dv_info, strategy);
+		break;
+	case 1:
+		strategy = tx_comm->hdr_priority & 0xf0;
+		update_hdr_strategy_android(tx_comm, hdr_info, dv_info, strategy);
+		break;
+	default:
+		break;
+	}
+	spin_unlock_irqrestore(&tx_comm->edid_spinlock, flags);
+
+	return 0;
+}
+EXPORT_SYMBOL(dptx_set_hdr_priority);
+
 int dptx_get_hdr_priority(struct dptx_common *tx_comm, u32 *hdr_priority)
 {
 	if (!tx_comm || !hdr_priority) {

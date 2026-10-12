@@ -175,5 +175,6 @@ unsigned int drm_dptx_common_get_tx_hdcp_cap(struct dptx_common *tx_comm);
 unsigned int drm_dptx_common_get_rx_hdcp_cap(struct dptx_common *tx_comm);
 int drm_dptx_common_register_hdcp_notify(struct dptx_common *tx_comm,
 					   struct connector_hdcp_cb *cb);
-
+int dptx_set_hdr_priority(struct dptx_common *tx_comm, u32 hdr_priority,
+		struct hdr_info *hdr_info, struct dv_info *dv_info);
 #endif

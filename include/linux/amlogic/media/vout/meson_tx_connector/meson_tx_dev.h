@@ -53,6 +53,7 @@ struct meson_tx_dev {
 
 	/* vout related */
 	struct vinfo_s tx_vinfo;
+	u32 hdr_priority;
 
 	/* save the lastest plug_in time from interrupt */
 	u64 hw_sequence_id;

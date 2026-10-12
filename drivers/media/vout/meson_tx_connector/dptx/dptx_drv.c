@@ -249,7 +249,7 @@ static int dptx_get_dt_info(struct platform_device *pdev,
 
 	tx_dev->enc_idx = get_dt_node_u32(np, "enc_idx", 0);
 	DPTX_CORE_INFO(driver_tag, "%s: enc_idx %d\n", __func__, tx_dev->enc_idx);
-	tx_dev->clk_idx = get_dt_node_u32(np, "clk_source_idx", 0);
+	tx_dev->clk_idx = get_dt_node_u32(np, "clk_source_idx", tx_dev->enc_idx);
 	DPTX_CORE_INFO(driver_tag, "%s: clk_idx %d\n", __func__, tx_dev->clk_idx);
 
 	if (tx_comm->is_edp_core == 0) {

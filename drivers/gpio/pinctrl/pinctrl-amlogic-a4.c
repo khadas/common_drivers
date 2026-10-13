@@ -994,6 +994,8 @@ static int aml_pctl_parse_functions(struct device_node *np,
 	for_each_child_of_node_scoped(np, child) {
 		func->groups[i++] = child->name;
 		grp = &info->groups[*grp_index];
+		if (!grp)
+			return -EINVAL;
 		grp->name = child->name;
 		*grp_index += 1;
 		ret = pinconf_generic_parse_dt_pinmux(child, dev, &grp->pins,

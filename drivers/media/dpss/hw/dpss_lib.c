@@ -139,6 +139,8 @@ void display_tag_confirm(u32 tag)
 	s32 seq_diff;
 	u32 act_snap;
 	u8 was_pending;
+	u8 was_first;
+	u8 i;
 	const char *res = "ok";
 
 	spin_lock_irqsave(&display_tag_lock, flags);
@@ -176,11 +178,18 @@ void display_tag_confirm(u32 tag)
 	else
 		res = was_pending ? "ok" : "sok";
 
+	was_first = !display_tag_ctrl.active_valid;
 	tuple->state = DISPLAY_TUPLE_ACTIVE;
 	display_tag_ctrl.active_seq = tag;
 	display_tag_ctrl.active_valid = 1;
 	if (was_pending)
 		display_tag_ctrl.pending_valid = 0;
+	if (was_first) {
+		for (i = 0; i < DPSS_QUEEN_NUM; i++) {
+			if (display_buf_q.data[i].cfg_tag == 0)
+				display_buf_q.data[i].cfg_tag = tag;
+		}
+	}
 
 unlock:
 	act_snap = display_tag_ctrl.active_seq;

@@ -3019,6 +3019,24 @@ RESTART:
 			wide_mode = VIDEO_WIDEOPTION_NORMAL;
 		use_sar = false;
 	}
+	/* for 4k1k dlg mode, vdin captures with half height for bandwidth,
+	 * but vdin still calculates the sar by the full signal height,
+	 * then the sar based src ar looks twice wider (32:9 for 16:9),
+	 * and the auto mode will letterbox the picture wrongly,
+	 * force full stretch when the sar ar matches the video layer ar
+	 */
+	if (wide_mode == VIDEO_WIDEOPTION_NORMAL &&
+	    use_sar && is_4k1k_dlg_mode(vinfo) &&
+	    video_layer_width > 1 && video_layer_height > 1 &&
+	    src_ar.numerator * video_layer_height ==
+	    src_ar.denominator * video_layer_width) {
+		if (cur_super_debug)
+			pr_info("layer%d: 4k1k dlg mode, sar ar (%d:%d) match layer %dx%d, force full stretch\n",
+				input->layer_id,
+				src_ar.numerator, src_ar.denominator,
+				video_layer_width, video_layer_height);
+		wide_mode = VIDEO_WIDEOPTION_FULL_STRETCH;
+	}
 	/* if use the mode ar, will disable ext ar */
 
 	if (cur_super_debug)

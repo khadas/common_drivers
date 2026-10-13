@@ -153,9 +153,6 @@ struct edid_timer_data edid_timer;
 
 ktime_t interval;
 
-/* TX does work_hpd_plugin work until RX resumes */
-wait_queue_head_t tx_wait_queue;
-
 char boot_info[BOOT_INFO_NUM][BOOT_INFO_LEN];
 int boot_info_num;
 unsigned int hdmirx_addr_port;
@@ -4174,6 +4171,17 @@ static int rx_vrr_notify_handler(struct notifier_block *nb,
 }
 #endif
 
+/*
+ * Replay a HDMITX_PLUG that was deferred while the RX was suspended (see
+ * rx_tx_plug_defer_run()); a no-op if the TX notifier is not built in.
+ */
+static void __maybe_unused rx_tx_plug_defer_replay(void)
+{
+#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX_MODERN))
+	rx_tx_plug_defer_run();
+#endif
+}
+
 #ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
 static void hdmirx_early_suspend(struct early_suspend *h)
 {
@@ -4233,8 +4241,11 @@ static void hdmirx_late_resume(struct early_suspend *h)
 		return;
 	}
 	early_suspend_flag = false;
-	if (rx_get_dig_clk_en_sts())
+	if (rx_get_dig_clk_en_sts()) {
+		/* RX clock already up: replay a plug deferred in suspend */
+		rx_tx_plug_defer_replay();
 		return;
+	}
 	rx_dig_clk_en(1);
 	rx_phy_resume();
 	rx_set_suspend_edid_clk(false);
@@ -4255,6 +4266,7 @@ static void hdmirx_late_resume(struct early_suspend *h)
 	}
 	rx_add_timer(rx_info.hdmirx_dev);
 	rx_emp_hw_enable(true);
+	rx_tx_plug_defer_replay();
 	rx_pr("hdmirx_late_resume - ok\n");
 };
 
@@ -4849,7 +4861,6 @@ static int hdmirx_probe(struct platform_device *pdev)
 	phy_ofset_worker_task = kthread_run(kthread_worker_fn,
 					   &phy_ofset_worker, "phy ofset kthread worker");
 	kthread_init_work(&phy_ofset_work, aml_phy_offset_cal_handler);
-	init_waitqueue_head(&tx_wait_queue);
 
 	hrtimer_init(&edid_timer.timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
 	edid_timer.timer.function = edid_reset_callback;
@@ -5331,7 +5342,8 @@ static int hdmirx_resume(struct platform_device *pdev)
 		input_sync(hdevp->hdmirx_input_dev);
 	}
 	rx_info.suspend_flag = false;
-	wake_up_interruptible(&tx_wait_queue);
+	/* replay a HDMITX_PLUG that arrived while the RX was suspended */
+	rx_tx_plug_defer_replay();
 	return 0;
 }
 #endif

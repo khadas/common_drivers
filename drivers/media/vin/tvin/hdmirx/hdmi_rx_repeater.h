@@ -72,6 +72,8 @@ extern u8 ksvlist[10];
 
 int rx_hdmi_tx_notify_handler(struct notifier_block *nb,
 				     unsigned long value, void *p);
+/* run a HDMITX_PLUG that was deferred while the RX was suspended */
+void rx_tx_plug_defer_run(void);
 #if defined(CONFIG_AMLOGIC_HDMITX21) || defined(CONFIG_AMLOGIC_HDMITX21_MODERN)
 u8 hdmitx_reauth_request(u8 hdcp_version);
 #else

@@ -20,6 +20,7 @@
 #include <linux/mutex.h>
 #include <linux/cdev.h>
 #include <linux/slab.h>
+#include <linux/spinlock.h>
 #include <linux/uaccess.h>
 #include <linux/delay.h>
 #include <linux/of_gpio.h>
@@ -89,6 +90,94 @@ static struct hdcp_topo_s hdcp_convert_topo;
 #define HDMITX_PHY_ADDR_VALID	3
 #define HDMITX_KSVLIST			4
 #define HDMITX_HDR_PRIORITY		5
+/*
+ * Deferred HDMITX_PLUG.
+ *
+ * The TX notifier can be invoked from the TX side resume flow, so it must
+ * never block; and while the RX is powered down (PM suspend, or legacy
+ * early-suspend) its registers/HPD must not be touched either.  Only the
+ * HPD/EDID/FSM work is deferred -- the TX EDID itself is already kept in the
+ * global edid_tx by rx_update_tx_edid_with_audio_block(), which touches no
+ * register and is therefore done right away.  The deferred work is replayed
+ * by rx_tx_plug_defer_run() from the RX resume path.
+ */
+static DEFINE_SPINLOCK(tx_plug_lock);
+static bool tx_plug_pending;
+
+/* true while the RX is powered down and must not be accessed */
+static bool rx_tx_plug_suspended(void)
+{
+	if (rx_info.suspend_flag)
+		return true;
+#ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
+	if (early_suspend_flag)
+		return true;
+#endif
+	return false;
+}
+
+/* EDID/HPD/FSM work of HDMITX_PLUG; only valid once the RX is up */
+static void rx_tx_plug_work(void)
+{
+	if (rpt_edid_selection == use_edid_def)
+		return;
+	rx_irq_en(0, rx_info.main_port);
+	rx_set_cur_hpd(0, "tx plug", rx_info.main_port);
+	if (!rx_info.main_port_open)
+		port_hpd_rst_flag = 0xf;
+	if ((rx_info.chip_id == CHIP_ID_T7 ||
+	     rx_info.chip_id == CHIP_ID_A9) && hdmirx_repeat_support()) {
+		rx[rx_info.main_port].hdcp.repeat = true;
+		hdcp_init_t7(rx_info.main_port);
+	}
+	hdmi_rx_top_edid_update(rx_info.main_port);
+	fsm_restart(rx_info.main_port);
+}
+
+/* replay a HDMITX_PLUG that arrived while the RX was down */
+void rx_tx_plug_defer_run(void)
+{
+	unsigned long flags;
+	bool pending;
+
+	spin_lock_irqsave(&tx_plug_lock, flags);
+	pending = tx_plug_pending;
+	tx_plug_pending = false;
+	spin_unlock_irqrestore(&tx_plug_lock, flags);
+
+	if (!pending)
+		return;
+
+	rx_pr("%s, deferred HDMITX_PLUG\n", __func__);
+	rx_tx_plug_work();
+}
+
+/* drop a pending plug, e.g. the TX got unplugged again */
+static void rx_tx_plug_defer_cancel(void)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&tx_plug_lock, flags);
+	tx_plug_pending = false;
+	spin_unlock_irqrestore(&tx_plug_lock, flags);
+}
+
+/* remember that the HPD/EDID/FSM work still has to be done */
+static void rx_tx_plug_defer(void)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&tx_plug_lock, flags);
+	tx_plug_pending = true;
+	spin_unlock_irqrestore(&tx_plug_lock, flags);
+
+	rx_pr("tx plug while suspended, defer to resume\n");
+
+	/* if the RX came back meanwhile nobody will replay it for us */
+	if (!rx_tx_plug_suspended())
+		rx_tx_plug_defer_run();
+}
+
 int rx_hdmi_tx_notify_handler(struct notifier_block *nb,
 				     unsigned long value, void *p)
 {
@@ -100,37 +189,29 @@ int rx_hdmi_tx_notify_handler(struct notifier_block *nb,
 
 	switch (value) {
 	case HDMITX_PLUG:
-		if (wait_event_interruptible_timeout(tx_wait_queue,
-			!(rx_info.suspend_flag || early_suspend_flag),
-			msecs_to_jiffies(1000)) <= 0) {
-			ret = NOTIFY_STOP;
-			break;
-		}
 		if (log_level & EDID_LOG)
 			rx_pr("%s, HDMITX_PLUG\n", __func__);
+		/*
+		 * Never wait/block here: the TX side can call us from its own
+		 * resume flow.  When the RX is down, only remember the request
+		 * and let the RX resume path replay it.
+		 */
 		if (p) {
+			/* only writes the global edid_tx, no register access */
 			rx_pr("update EDID from HDMITX\n");
 			rx_update_tx_edid_with_audio_block(p, rx_audio_block);
 		}
-		if (rpt_edid_selection == use_edid_def) {
+		if (rx_tx_plug_suspended()) {
+			rx_tx_plug_defer();
 			ret = NOTIFY_OK;
 			break;
 		}
-		rx_irq_en(0, rx_info.main_port);
-		rx_set_cur_hpd(0, "tx plug", rx_info.main_port);
-		if (!rx_info.main_port_open)
-			port_hpd_rst_flag = 0xf;
-		if ((rx_info.chip_id == CHIP_ID_T7 ||
-			rx_info.chip_id == CHIP_ID_A9) &&
-			hdmirx_repeat_support()) {
-			rx[rx_info.main_port].hdcp.repeat = true;
-			hdcp_init_t7(rx_info.main_port);
-		}
-		hdmi_rx_top_edid_update(rx_info.main_port);
-		fsm_restart(rx_info.main_port);
+		rx_tx_plug_work();
 		ret = NOTIFY_OK;
 		break;
 	case HDMITX_UNPLUG:
+		/* drop a plug that is still waiting for the RX resume */
+		rx_tx_plug_defer_cancel();
 		if (log_level & EDID_LOG)
 			rx_pr("%s, HDMITX_UNPLUG, recover primary EDID\n",
 			      __func__);

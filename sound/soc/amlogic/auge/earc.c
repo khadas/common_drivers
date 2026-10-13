@@ -2459,6 +2459,9 @@ static void earc_resume(void)
 		return;
 
 	earc_clock_enable();
+	/* power on d2a and bg for phy */
+	earctx_enable_d2a(p_earc->tx_top_map, true);
+	earctx_enable_bandgap(p_earc->tx_top_map, true);
 
 	if (p_earc->chipinfo->rx_enable) {
 		/* keep 5v low for 300ms */
@@ -3907,6 +3910,10 @@ static int earc_platform_suspend(struct device *dev)
 	}
 
 	mutex_lock(&earc_mutex);
+	/* power off d2a and bg for phy */
+	earctx_enable_d2a(p_earc->tx_top_map, false);
+	earctx_enable_bandgap(p_earc->tx_top_map, false);
+
 	if (p_earc->suspend_clk_off) {
 		if (p_earc->chipinfo->rx_enable) {
 			if (!IS_ERR_OR_NULL(p_earc->clk_rx_cmdc)) {
@@ -4004,6 +4011,10 @@ static void earc_platform_shutdown(struct platform_device *pdev)
 	struct earc *p_earc = dev_get_drvdata(&pdev->dev);
 
 	p_earc->shutdown = true;
+	/* power off d2a and bg for phy */
+	earctx_enable_d2a(p_earc->tx_top_map, false);
+	earctx_enable_bandgap(p_earc->tx_top_map, false);
+
 	if (p_earc->chipinfo->tx_enable) {
 		devm_free_irq(p_earc->dev, p_earc->irq_earc_tx, p_earc);
 		earc_clk_disable_loop(&pdev->dev, p_earc->clk_tx_cmdc, "clk_tx_cmdc");

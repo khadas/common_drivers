@@ -6489,8 +6489,21 @@ enum hdr_process_sel hdr_func(enum hdr_module_sel module_sel,
 		hdr_process_select & HDR10P_SDR) {
 		hdr_mtx_param.mtx_only = HDR_ONLY;
 		hdr_mtx_param.mtx_gamut_mode = 1;
-		if (hdr_process_select & HDR_SDR)
+
+		coeff_out = rgb2ycbcr_709;
+
+		if (hdr_process_select & HDR_SDR) {
 			hdr_mtx_param.mtx_gamut_mode = 2;
+
+			if (chip_cls_id == TV_CHIP) {
+				if (hdr_process_select & FULL_VDIN) {
+					coeff_out = rgb2ycbcrf_709;
+					oft_pre_out = rgb2yuvfpre;
+					oft_post_out = rgb2yuvfpos;
+				}
+			}
+		}
+
 		if (gmt_mtx) {
 			for (i = 0; i < 3; i++)
 				for (j = 0; j < 3; j++)
@@ -6514,7 +6527,14 @@ enum hdr_process_sel hdr_func(enum hdr_module_sel module_sel,
 			hdr_mtx_param.mtx_in[i] = coeff_in[i];
 			hdr_mtx_param.mtx_cgain[i] = rgb2ycbcr_709[i];
 			hdr_mtx_param.mtx_ogain[i] = rgb2ycbcr_709[i];
-			hdr_mtx_param.mtx_out[i] = rgb2ycbcr_709[i];
+			hdr_mtx_param.mtx_out[i] = coeff_out[i];
+
+			if (i < 3) {
+				hdr_mtx_param.mtxo_pre_offset[i] =
+					oft_pre_out[i];
+				hdr_mtx_param.mtxo_pos_offset[i] =
+					oft_post_out[i];
+			}
 		}
 		hdr_mtx_param.mtx_on = MTX_ON;
 		hdr_mtx_param.p_sel = hdr_process_select;

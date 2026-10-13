@@ -910,6 +910,12 @@ void earctx_enable_d2a(struct regmap *top_map, int enable)
 	mmio_update_bits(top_map, EARCTX_ANA_CTRL0, 0x1 << 31, enable << 31);
 }
 
+/* tx top pll for bg with phy control*/
+void earctx_enable_bandgap(struct regmap *top_map, int enable)
+{
+	mmio_update_bits(top_map, EARCTX_ANA_CTRL1, 0x1 << 19, enable << 19);
+}
+
 void earctx_enable_rterm_on(struct regmap *top_map)
 {
 	mmio_update_bits(top_map, EARCTX_ANA_CTRL0, 0x1 << 17, 0x1 << 17);

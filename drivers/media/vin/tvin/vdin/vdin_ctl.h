@@ -259,6 +259,7 @@ void vdin_set_top(struct vdin_dev_s *devp, unsigned int offset,
 		  enum tvin_color_fmt_e input_cfmt,
 		  unsigned int h,
 		  enum bt_path_e bt_path);
+void vdin_configure_up_sample(struct vdin_dev_s *devp);
 void vdin_set_wr_ctrl_vsync(struct vdin_dev_s *devp,
 			    unsigned int offset,
 			    enum vdin_format_convert_e format_convert,

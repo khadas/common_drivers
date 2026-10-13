@@ -1113,6 +1113,43 @@ bool vdin_select_hdr_matrix(struct vdin_dev_s *devp)
 	return is_hdr_format && is_hdr_set;
 }
 
+/*
+ * T6X only: write VPU_VDIN_HDMI0_CTRL1_T6X bit 29/30 according to
+ * devp->prop.up_sample_en. Called when prop.up_sample_en changes.
+ *
+ * The DSC 4ppc path (dsc_dec_config.c) also writes these bits, but only when
+ * dsc_pps_structure_changed() returns true. If the PPS data itself does not
+ * change while HDMIRX-side state (e.g. dsc_flag, frl_rate) does change,
+ * dsc_dec_en() will not fire, so vdin must update the bits itself when
+ * prop.up_sample_en changes.
+ *
+ * The register offset is hard-coded to 0 on purpose: VPU_VDIN_HDMI0_CTRL1_T6X
+ * is an absolute VPU top register for the HDMI0 (main) path, not relative to
+ * a vdin instance base, same as vdin_set_top().
+ */
+void vdin_configure_up_sample(struct vdin_dev_s *devp)
+{
+	u32 val;
+
+	if (!devp || !devp->dtdata)
+		return;
+
+	if (devp->dtdata->hw_ver != VDIN_HW_T6X)
+		return;
+
+	if (devp->hw_core != VDIN_HW_CORE_NORMAL)
+		return;
+
+	/* 8K forces up_sample off, same as vdin_set_top() */
+	if (devp->v_active >= 4320)
+		val = 0;
+	else
+		val = devp->prop.up_sample_en ? 1 : 0;
+
+	wr_bits(0, VPU_VDIN_HDMI0_CTRL1_T6X, val, 30, 1);
+	wr_bits(0, VPU_VDIN_HDMI0_CTRL1_T6X, val, 29, 1);
+}
+
 /*function:set VDIN_COM_CTRL0
  *Bit 3:0 vdin selection,
  *	1: mpeg_in from dram, 2: bt656 input,3: component input
@@ -1363,6 +1400,7 @@ void vdin_set_top(struct vdin_dev_s *devp, unsigned int offset,
 			wr_bits(0, VPU_VDIN_HDMI0_CTRL1_T6X, 1, 7, 1); /* reg_vskip_en */
 		if (devp->v_active >= 4320) {
 			wr_bits(0, VPU_VDIN_HDMI0_CTRL1_T6X, 0, 30, 1);
+			wr_bits(0, VPU_VDIN_HDMI0_CTRL1_T6X, 0, 29, 1);
 		} else {
 			wr_bits(0, VPU_VDIN_HDMI0_CTRL1_T6X, devp->prop.up_sample_en, 30, 1);
 			wr_bits(0, VPU_VDIN_HDMI0_CTRL1_T6X, devp->prop.up_sample_en, 29, 1);

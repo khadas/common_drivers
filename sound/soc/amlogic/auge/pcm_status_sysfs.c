@@ -182,6 +182,9 @@ static snd_pcm_uframes_t aml_pcm_avail(struct snd_pcm_substream *substream)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
 
+	if (!runtime)
+		return 0;
+
 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
 		return snd_pcm_playback_avail(runtime);
 	return snd_pcm_capture_avail(runtime);
@@ -191,6 +194,9 @@ static snd_pcm_uframes_t aml_pcm_calc_delay(struct snd_pcm_substream *substream)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	snd_pcm_uframes_t delay;
+
+	if (!runtime)
+		return 0;
 
 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
 		delay = snd_pcm_playback_hw_avail(runtime);
@@ -297,6 +303,10 @@ static ssize_t aml_show_pcm_sw_params(void *priv, char *buf, size_t size)
 		len = scnprintf(buf, size, "no setup\n");
 		goto unlock;
 	}
+	if (!runtime->control) {
+		len = scnprintf(buf, size, "no control\n");
+		goto unlock;
+	}
 
 	len += scnprintf(buf + len, size - len, "tstamp_mode: %s\n",
 			 aml_pcm_tstamp_mode_name(runtime->tstamp_mode));
@@ -343,7 +353,8 @@ static ssize_t aml_show_pcm_status(void *priv, char *buf, size_t size)
 	tstamp_nsec = 0;
 
 	if (state != SNDRV_PCM_STATE_OPEN) {
-		if (snd_pcm_running(substream) &&
+		if (runtime->status &&
+		    snd_pcm_running(substream) &&
 		    runtime->tstamp_mode == SNDRV_PCM_TSTAMP_ENABLE) {
 			tstamp_sec = runtime->status->tstamp.tv_sec;
 			tstamp_nsec = runtime->status->tstamp.tv_nsec;
@@ -372,10 +383,16 @@ static ssize_t aml_show_pcm_status(void *priv, char *buf, size_t size)
 	len += scnprintf(buf + len, size - len, "avail_max   : %ld\n",
 			 (long)avail_max);
 	len += scnprintf(buf + len, size - len, "-----\n");
-	len += scnprintf(buf + len, size - len, "hw_ptr      : %ld\n",
-			 (long)runtime->status->hw_ptr);
-	len += scnprintf(buf + len, size - len, "appl_ptr    : %ld\n",
-			 (long)runtime->control->appl_ptr);
+	if (runtime->status)
+		len += scnprintf(buf + len, size - len, "hw_ptr      : %ld\n",
+				 (long)runtime->status->hw_ptr);
+	else
+		len += scnprintf(buf + len, size - len, "hw_ptr      : N/A\n");
+	if (runtime->control)
+		len += scnprintf(buf + len, size - len, "appl_ptr    : %ld\n",
+				 (long)runtime->control->appl_ptr);
+	else
+		len += scnprintf(buf + len, size - len, "appl_ptr    : N/A\n");
 #ifdef CONFIG_SND_PCM_XRUN_DEBUG
 	len += scnprintf(buf + len, size - len, "xrun_counter: %d\n",
 			 substream->xrun_counter);
@@ -737,6 +754,9 @@ int aml_pcm_status_sysfs_register_card(struct snd_card *card)
 		if (sdev->state != SNDRV_DEV_REGISTERED)
 			continue;
 
+		/* device_data may be NULL for some registered devices */
+		if (!sdev->device_data)
+			continue;
 		switch (sdev->type) {
 		case SNDRV_DEV_PCM:
 			ret = aml_asound_register_pcm(card_dev, sdev->device_data);

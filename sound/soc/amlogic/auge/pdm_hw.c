@@ -621,7 +621,7 @@ int pdm_auto_train_algorithm(int pdm_id, int enable, int cnt)
 	int find = 0;
 	int val;
 	int count = 0;
-	int sample_count1, sample_count2;
+	int sample_count1 = 0, sample_count2 = 0;
 
 	aml_pdm_update_bits(pdm_id, PDM_CTRL, 1 << 19, !!enable << 19);
 	if (enable == 0)
@@ -640,6 +640,11 @@ int pdm_auto_train_algorithm(int pdm_id, int enable, int cnt)
 			else
 				count = 0;
 			usleep_range(500, 600);
+			/*
+			 * sample_count2 is initialized to 0 at declaration
+			 * (line 624), so it is never used uninitialized here.
+			 */
+			/* coverity[uninit:SUPPRESS] */
 			if (sample_count2 > 50)
 				break;
 		} else {

@@ -107,6 +107,9 @@ static int mixer_get_EQ_params(struct snd_kcontrol *kcontrol,
 	unsigned int *p = &AED_EQ_COEFF[0];
 	int i, j = 0;
 
+	if (!p_effect)
+		return -EINVAL;
+
 	if (p_effect->aed_get_ram_mask & V3_EQ_FILTER_RAM_READ)
 		aed_v3_get_ram_coeff(AED_EQ_FILTER_RAM_ADD, AED_EQ_FILTER_SIZE_CH, p);
 
@@ -134,15 +137,23 @@ static int mixer_set_EQ_params(struct snd_kcontrol *kcontrol,
 	bool stack_dirty = false;
 	int num, band_id;
 
-	int version = check_aed_version();
-	char *val = (char *)ucontrol->value.bytes.data;
+	int version;
+	char *val;
+
+	version = check_aed_version();
+	if (!kcontrol || !ucontrol) {
+		pr_debug("Invalid input pointer: kcontrol=%p, ucontrol=%p\n",
+				kcontrol, ucontrol);
+		return -EINVAL;
+	}
+	val = (char *)ucontrol->value.bytes.data;
 
 	if (version < 0) {
 		pr_debug("Failed to obtain version: %d\n", version);
 		return -EINVAL;
 	}
 
-	if (!kcontrol || !ucontrol || !val) {
+	if (!val) {
 		pr_debug("Invalid input pointer: kcontrol=%p, ucontrol=%p, val=%p\n",
 				kcontrol, ucontrol, val);
 		return -EINVAL;
@@ -225,6 +236,9 @@ static int mixer_get_post_EQ_params(struct snd_kcontrol *kcontrol,
 	unsigned int *p = &AED_POST_EQ_COEFF[0];
 	int i, j = 0;
 
+	if (!p_effect)
+		return -EINVAL;
+
 	if (p_effect->aed_get_ram_mask & V3_POST_EQ_FILTER_RAM_READ)
 		aed_v3_get_ram_coeff(AED_POST_EQ_FILTER_RAM_ADD, AED_POST_EQ_FILTER_SIZE_CH, p);
 
@@ -287,6 +301,11 @@ static int mixer_get_crossover_params(struct snd_kcontrol *kcontrol,
 	unsigned int *value = (unsigned int *)ucontrol->value.bytes.data;
 	unsigned int *p = &AED_CROSSOVER_COEFF[0];
 	int i, j = 0;
+
+	if (!p_effect) {
+		pr_err("%s: p_effect is NULL\n", __func__);
+		return -EINVAL;
+	}
 
 	if (p_effect->aed_get_ram_mask & V3_CROSSOVER_FILTER_RAM_READ) {
 		aed_v3_get_ram_coeff((AED_CROSSOVER_FILTER_RAM_ADD +
@@ -370,9 +389,13 @@ static int mixer_get_multiband_DRC_params(struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
 	struct audioeffect *p_effect  = snd_kcontrol_chip(kcontrol);
+
 	unsigned int *value = (unsigned int *)ucontrol->value.bytes.data;
 	unsigned int *p = &AED_MULTIBAND_DRC_COEFF[0];
 	int i, j = 0;
+
+	if (!p_effect)
+		return -ENOMEM;
 
 	if (p_effect->aed_get_ram_mask & V3_MULTIBAND_FILTER_RAM_READ)
 		aed_v3_get_ram_coeff(AED_MULTIBAND_FILTER_RAM_ADD, AED_MULTIBAND_DRC_SIZE_V3, p);
@@ -402,6 +425,11 @@ static int mixer_set_multiband_DRC_params(struct snd_kcontrol *kcontrol,
 
 	if (!val)
 		return -ENOMEM;
+
+	/* kcontrol->private_data may be NULL before the control is initialized */
+	if (!kcontrol->private_data)
+		return -ENOMEM;
+
 	memcpy(p_string, val, AED_MULTIBAND_DRC_PARAM_BYTE_V3);
 
 	num = str2int(p_string, p_data, AED_MULTIBAND_DRC_PARAM_BYTE_V3);
@@ -458,6 +486,10 @@ static int mixer_set_fullband_DRC_params(struct snd_kcontrol *kcontrol,
 
 	num = str2int(p_string, p_data, AED_FULLBAND_DRC_BYTES_V3);
 	group = tmp_data[0];
+
+	if (!kcontrol->private_data)
+		return -EINVAL;
+
 	if (num != (AED_FULLBAND_DRC_SIZE_V3 + 1) ||
 			group >= AED_FULLBAND_DRC_GROUP_SIZE_V3) {
 		pr_err("Error: parma_num = %d, group = %d\n",
@@ -478,10 +510,16 @@ static int mixer_set_fullband_DRC_params(struct snd_kcontrol *kcontrol,
 static int mixer_get_3D_Surround_params(struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
-	struct audioeffect *p_effect  = snd_kcontrol_chip(kcontrol);
+	struct audioeffect *p_effect;
 	unsigned int *value = (unsigned int *)ucontrol->value.bytes.data;
 	unsigned int *p = &AED_3D_SURROUND_COEFF[0];
 	int i;
+
+	/* Coverity 1394251: kcontrol->private_data may be NULL, guard before use */
+	if (!kcontrol->private_data)
+		return -EINVAL;
+
+	p_effect = snd_kcontrol_chip(kcontrol);
 
 	if (p_effect->aed_get_ram_mask & V3_3D_SURROUND_RAM_READ)
 		aed_v3_get_ram_coeff(AED_3D_SURROUND_RAM_ADD, AED_3D_SURROUND_SIZE, p);
@@ -536,6 +574,10 @@ static int v3_aed_get_ram_mask(struct snd_kcontrol *kcontrol,
 {
 	struct audioeffect *p_effect  = snd_kcontrol_chip(kcontrol);
 
+	if (!p_effect) {
+		pr_err("Error: p_effect is NULL\n");
+		return -EINVAL;
+	}
 	ucontrol->value.integer.value[0] = p_effect->aed_get_ram_mask;
 	return 0;
 }
@@ -544,6 +586,9 @@ static int v3_aed_set_ram_mask(struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
 	struct audioeffect *p_effect  = snd_kcontrol_chip(kcontrol);
+
+	if (!p_effect)
+		return 0;
 
 	p_effect->aed_get_ram_mask = ucontrol->value.integer.value[0];
 
@@ -578,6 +623,11 @@ static int aml_eq_lane_source_sel_set_enum
 	int version;
 
 	int val = ucontrol->value.enumerated.item[0];
+
+	if (!p_effect) {
+		pr_err("Warning: p_effect is NULL\n");
+		return -EINVAL;
+	}
 
 	if (val < 0 || val > 4) {
 		pr_info("Warning: eq_lane_sel val = 0x%x not support\n", val);

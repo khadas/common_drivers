@@ -141,8 +141,12 @@ static int kernel_pcm_read(struct snd_pcm_substream *substream,
 		void *buffer, unsigned int bytes)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
+
 	size_t count;
 	snd_pcm_sframes_t result;
+
+	if (!runtime)
+		return -EINVAL;
 
 	count = bytes_to_frames(runtime, bytes);
 	/*amlogic read*/
@@ -811,6 +815,11 @@ static int aml_sed_open(struct snd_soc_component *component,
 		snd_soc_dai_get_drvdata(snd_soc_rtd_to_cpu(rtd, 0));
 	int ret = 0;
 
+	if (!runtime) {
+		dev_err(dev, "runtime is NULL\n");
+		return -EINVAL;
+	}
+
 	snd_soc_set_runtime_hwparams(substream, &aml_sed_hardware);
 	snd_pcm_lib_preallocate_pages(substream, SNDRV_DMA_TYPE_DEV,
 		dev, SED_BUFFER_BYTES / 2, SED_BUFFER_BYTES);
@@ -873,10 +882,21 @@ static int aml_sed_hw_free(struct snd_soc_component *component,
 static int aml_sed_prepare(struct snd_soc_component *component, struct snd_pcm_substream *substream)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
-	struct sed *p_sed = runtime->private_data;
-	struct toddr *to = p_sed->tddr;
-	dma_addr_t start_addr, end_addr, int_addr;
 	unsigned int period, threshold;
+
+	struct sed *p_sed;
+	struct toddr *to;
+	dma_addr_t start_addr, end_addr, int_addr;
+
+	if (!runtime)
+		return -EINVAL;
+	p_sed = runtime->private_data;
+	if (!p_sed)
+		return -EINVAL;
+	to = p_sed->tddr;
+	if (!p_sed->tddr)
+		return -EINVAL;
+	/* tddr may be NULL before sed is fully initialized (checked elsewhere) */
 
 	start_addr = runtime->dma_addr;
 	end_addr = start_addr + runtime->dma_bytes - FIFO_BURST;
@@ -901,10 +921,20 @@ static snd_pcm_uframes_t aml_sed_pointer(struct snd_soc_component *component,
 	struct snd_pcm_substream *substream)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
-	struct sed *p_sed = runtime->private_data;
+
+	struct sed *p_sed;
 	unsigned int addr = 0, start_addr = 0;
 
+	if (!runtime)
+		return 0;
+	p_sed = runtime->private_data;
+	if (!p_sed)
+		return 0;
+
 	start_addr = runtime->dma_addr;
+
+	if (!p_sed->tddr)
+		return 0;
 
 	addr = aml_toddr_get_position(p_sed->tddr);
 
@@ -1008,6 +1038,10 @@ static int aml_dai_sed_prepare(struct snd_pcm_substream *substream,
 static void *get_dma_ptr(struct snd_pcm_runtime *runtime,
 			   int channel, unsigned long hwoff)
 {
+	/* runtime may be NULL (e.g. substream->runtime unchecked by callers) */
+	if (!runtime)
+		return NULL;
+
 	return runtime->dma_area + hwoff +
 		channel * (runtime->dma_bytes / runtime->channels);
 }
@@ -1017,8 +1051,14 @@ int sed_read_copy(struct snd_soc_component *component,
 		unsigned long hwoff, struct iov_iter *iter,
 		unsigned long bytes)
 {
-	struct sed *sed_p  = snd_soc_component_get_drvdata(component);
+	struct sed *sed_p;
 	struct snd_pcm_runtime *runtime = substream->runtime;
+
+	if (!component || !runtime)
+		return -EINVAL;
+	sed_p = snd_soc_component_get_drvdata(component);
+	if (!sed_p)
+		return -EINVAL;
 
 	/*reset app_ptr when thread exit*/
 	if (sed_p->reset_ptr) {
@@ -1134,6 +1174,12 @@ static void sed_key_report(struct sed *p_sed)
 
 static void sed_input_device_init(struct sed *psed)
 {
+	if (!psed || !psed->input_device) {
+		if (psed)
+			dev_err(psed->dev, "input_device is NULL\n");
+		return;
+	}
+
 	psed->input_device->name = "sed_keypad";
 	psed->input_device->phys = "sed_keypad/input3";
 	psed->input_device->dev.parent = psed->dev;
@@ -1150,6 +1196,10 @@ static int pcm_start(struct sed *p_sed)
 {
 	int ret;
 
+	if (!p_sed->substream) {
+		dev_err(p_sed->dev, "substream is NULL");
+		return -EINVAL;
+	}
 	ret = snd_pcm_kernel_ioctl(p_sed->substream, SNDRV_PCM_IOCTL_PREPARE, NULL);
 	if (ret < 0) {
 		dev_err(p_sed->dev, "prepare error");
@@ -1377,7 +1427,6 @@ static int sed_platform_suspend(struct platform_device *pdev, pm_message_t state
 	struct snd_pcm_substream *substream = NULL;
 	struct snd_pcm_runtime *runtime = NULL;
 	struct sed *p_sed = dev_get_drvdata(dev);
-
 
 	dev_pm_set_wake_irq(dev, p_sed->irq_wakeup);
 	if (!p_sed->sed_load_bin)

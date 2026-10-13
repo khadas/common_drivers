@@ -184,7 +184,12 @@ static void audio_locker_enable(struct audiolocker *locker, int enable)
 {
 	if (enable) {
 		clk_prepare_enable(locker->lock_in);
-		clk_prepare_enable(locker->lock_out);
+		/* check return value of clk_prepare_enable to avoid unchecked return */
+		if (clk_prepare_enable(locker->lock_out)) {
+			pr_err("audiolocker: failed to enable lock_out\n");
+			clk_disable_unprepare(locker->lock_in);
+			return;
+		}
 
 		locker_set_duration(locker->regmap, locker->duration);
 		audiolocker_enable(locker->regmap, 1);
@@ -208,6 +213,9 @@ static int audio_locker_duration_get(struct snd_kcontrol *kcontrol,
 {
 	struct audiolocker *locker = snd_kcontrol_chip(kcontrol);
 
+	if (!locker)
+		return 0;
+
 	ucontrol->value.integer.value[0] = locker->duration;
 	return 0;
 }
@@ -217,6 +225,11 @@ static int audio_locker_duration_set(struct snd_kcontrol *kcontrol,
 {
 	struct audiolocker *locker = snd_kcontrol_chip(kcontrol);
 	int duration = ucontrol->value.integer.value[0];
+
+	if (!locker) {
+		pr_err("%s, locker is NULL", __func__);
+		return 0;
+	}
 
 	if (duration < 0 || duration > 1000) {
 		pr_err("%s, invalid duration: %d [Range:0~1000]", __func__, duration);
@@ -259,6 +272,9 @@ static int audio_locker_get_enable(struct snd_kcontrol *kcontrol,
 {
 	struct audiolocker *locker = snd_kcontrol_chip(kcontrol);
 
+	if (!locker)
+		return 0;
+
 	ucontrol->value.enumerated.item[0] = audio_locker_is_enable(locker);
 	return 0;
 }
@@ -268,6 +284,9 @@ static int audio_locker_set_enable(struct snd_kcontrol *kcontrol,
 {
 	struct audiolocker *locker = snd_kcontrol_chip(kcontrol);
 	int enable = ucontrol->value.enumerated.item[0];
+
+	if (!locker)
+		return -EINVAL;
 
 	audio_locker_enable(locker, enable);
 	return 0;
@@ -286,6 +305,9 @@ static int audio_locker_reset(struct snd_kcontrol *kcontrol,
 	struct audiolocker *locker = snd_kcontrol_chip(kcontrol);
 	int enable = ucontrol->value.enumerated.item[0];
 
+	if (!locker)
+		return 0;
+
 	if (enable)
 		audiolocker_sw_reset(locker->regmap);
 
@@ -297,6 +319,9 @@ static int audio_locker_get_in_src(struct snd_kcontrol *kcontrol,
 {
 	struct audiolocker *locker = snd_kcontrol_chip(kcontrol);
 
+	if (!locker)
+		return 0;
+
 	ucontrol->value.enumerated.item[0] = locker_in_src_get(locker);
 	return 0;
 }
@@ -306,6 +331,9 @@ static int audio_locker_set_in_src(struct snd_kcontrol *kcontrol,
 {
 	struct audiolocker *locker = snd_kcontrol_chip(kcontrol);
 	int in_src = ucontrol->value.enumerated.item[0];
+
+	if (!locker)
+		return 0;
 
 	locker_in_src_set(locker, in_src);
 	return 0;
@@ -324,7 +352,11 @@ static int audio_locker_set_out_src(struct snd_kcontrol *kcontrol,
 				 struct snd_ctl_elem_value *ucontrol)
 {
 	struct audiolocker *locker = snd_kcontrol_chip(kcontrol);
+
 	int out_src = ucontrol->value.enumerated.item[0];
+
+	if (!locker)
+		return -EINVAL;
 
 	locker_out_src_set(locker, out_src);
 	return 0;

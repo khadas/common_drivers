@@ -395,6 +395,11 @@ static int g12a_ap_set_mux(struct pinctrl_dev *pctldev,
 	struct aml_audio_controller *actrl = ap->actrl;
 	unsigned int base = 0, offset = 0, addr = 0, val = 0;
 
+	if (!actrl) {
+		dev_err(ap->dev, "%s() audio controller is NULL\n", __func__);
+		return -EINVAL;
+	}
+
 	if (selector <= FUNC_TDM_DIN_LAST) {
 		/*32 is tdma_oe pin*/
 		if (group == 47) {

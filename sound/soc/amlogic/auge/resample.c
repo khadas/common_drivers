@@ -242,6 +242,9 @@ int get_resample_version(void)
 {
 	if (!s_resample_a)
 		return 0;
+	if (!s_resample_a->chipinfo)
+		return 0;
+
 	return s_resample_a->chipinfo->resample_version;
 }
 
@@ -272,7 +275,7 @@ static int resample_clk_set(struct audioresample *p_resample, int output_sr)
 	} else {
 		/* default tdm out mclk to resample clk */
 		/* for same with earctx, so need *5 */
-		clk_set_rate(p_resample->pll, output_sr * CLK_RATIO * 2 * 20);
+		clk_set_rate(p_resample->pll, (unsigned long)output_sr * CLK_RATIO * 2 * 20);
 	}
 
 	clk_set_rate(p_resample->sclk, output_sr * CLK_RATIO);
@@ -392,7 +395,10 @@ int resample_set(enum resample_idx id, enum samplerate_index index)
 	if (!p_resample || !p_resample->chipinfo)
 		return 0;
 
-	if (index < RATE_OFF || index >= RATE_MAX) {
+	/* index is an enum (unsigned); cast to int so a negative caller
+	 * value is still caught instead of the check being a no-op
+	 */
+	if ((int)index < RATE_OFF || index >= RATE_MAX) {
 		pr_err("%s(), invalid index %d\n", __func__, index);
 		return 0;
 	}
@@ -440,8 +446,15 @@ int resample_set(enum resample_idx id, enum samplerate_index index)
 				p_resample->timer_running = true;
 			}
 		} else if (p_resample->chipinfo->resample_version == AXG_RESAMPLE) {
+			/*
+			 * resample_set_hw_param() indexes a rate table of
+			 * only 9 entries, while index is validated against
+			 * RATE_MAX (11). Skip out-of-range indices to
+			 * avoid overrunning the callee's array.
+			 */
 			resample_init(p_resample->id, resample_rate);
-			resample_set_hw_param(p_resample->id, index);
+			if (index < 9)
+				resample_set_hw_param(p_resample->id, index);
 		}
 	}
 

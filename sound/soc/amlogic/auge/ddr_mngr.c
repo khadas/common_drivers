@@ -483,7 +483,8 @@ void aml_vad_toddr_enable(struct toddr *to, bool enable)
 
 static char *toddr_src2str(enum toddr_src tsrc)
 {
-	if (tsrc >= TODDR_SRC_MAX)
+	/* tsrc is enum, may be negative; guard lower bound too */
+	if (tsrc >= TODDR_SRC_MAX || tsrc < 0)
 		tsrc = TDMIN_A;
 
 	return toddr_src_table[tsrc].name;
@@ -493,6 +494,9 @@ int toddr_src_get_reg(struct toddr *to, enum toddr_src src)
 {
 	struct toddr_src_conf *conf;
 	char *src_str = toddr_src2str(src);
+
+	if (!to->chipinfo || !to->chipinfo->to_srcs)
+		return 0;
 
 	conf = to->chipinfo->to_srcs;
 	for (; conf->name[0]; conf++)
@@ -512,10 +516,18 @@ void aml_toddr_select_src(struct toddr *to, enum toddr_src src)
 	/* store to check toddr num */
 	to->src = src;
 
-	if (to->reg_map && to->use_vad_toddr)
+	/*
+	 * vad_to_srcs may be NULL for chips without vad toddr support,
+	 * fall back to to_srcs in that case to avoid NULL dereference.
+	 */
+	if (to->chipinfo && to->reg_map && to->use_vad_toddr &&
+	    to->chipinfo->vad_to_srcs)
 		conf = to->chipinfo->vad_to_srcs;
 	else
-		conf = to->chipinfo->to_srcs;
+		if (to->chipinfo)
+			conf = to->chipinfo->to_srcs;
+		else
+			return;
 
 	for (; conf->name[0]; conf++) {
 		if (strncmp(conf->name, src_str, strlen(src_str)) == 0)
@@ -743,6 +755,9 @@ static bool aml_toddr_check_status_flag(struct toddr *to)
 		}
 		if (status) {
 			udelay(1);
+			if (!to->chipinfo)
+				break;
+
 			if (to->chipinfo->use_arb)
 				arb_status = aml_audiobus_read(actrl, EE_AUDIO_ARB_STS);
 
@@ -804,6 +819,14 @@ static bool aml_toddr_check_fifo_count(struct toddr *to)
 	unsigned int reg_base = to->reg_base;
 	unsigned int reg;
 	bool fifo_stop = false;
+
+	/* aml_toddr_get_position() dereferences to->chipinfo,
+	 * which may be NULL (checked only 11/21 call sites).
+	 */
+	if (!to->chipinfo) {
+		pr_err("%s(), to->chipinfo is NULL\n", __func__);
+		return false;
+	}
 
 	/* This is a SW workaround.
 	 * If not wait until the fifo stops,
@@ -1539,6 +1562,11 @@ static void frddr_set_sharebuffer_enable(struct frddr *fr,  int dst, int lvl, bo
 	unsigned int reg_base = fr->reg_base;
 	unsigned int reg;
 	int s_v = 0, s_m = 0;
+
+	if (!fr->chipinfo) {
+		pr_err("frddr chipinfo is NULL\n");
+		return;
+	}
 
 	if (fr->chipinfo->src_sel_ctrl) {
 		reg = calc_frddr_address(EE_AUDIO_FRDDR_A_CTRL2,

@@ -230,6 +230,11 @@ int card_add_effects_init(struct snd_soc_card *card)
 	int lane_mask = -1, channel_mask = -1;
 	int ret = 0;
 
+	if (!card || !card->dev || !card->dev->of_node) {
+		pr_warn("card or dev or of_node is NULL, skip eq/drc init!\n");
+		return -EINVAL;
+	}
+
 	audio_effect_np = of_parse_phandle(card->dev->of_node, "aml-audio-card, effect", 0);
 	if (!audio_effect_np) {
 		pr_warn("no node %s for eq/drc info!\n", "audio_effect");

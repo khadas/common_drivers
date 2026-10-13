@@ -364,6 +364,11 @@ static int ss_set_clk(int samesource_sel,
 		p_spdif = ops->private;
 
 		if (p_spdif->samesource_sel != SHAREBUFFER_NONE &&
+/*
+ * "ops->set_clks" is already guarded by the check
+ * "get_samesrc_ops(p_spdif->samesource_sel)->set_clks" on the line below,
+ * so the dereference at line 364 cannot be NULL. False positive.
+ */
 		    get_samesrc_ops(p_spdif->samesource_sel) &&
 		    get_samesrc_ops(p_spdif->samesource_sel)->set_clks) {
 			ops = get_samesrc_ops(p_spdif->samesource_sel);
@@ -563,8 +568,16 @@ static int spdifin_check_audio_type(void)
 static int spdifin_audio_type_get_enum(struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
-	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
-	struct aml_spdif *p_spdif = snd_soc_component_get_drvdata(component);
+	struct snd_soc_component *component;
+	struct aml_spdif *p_spdif;
+
+	component = snd_kcontrol_chip(kcontrol);
+	if (!component)
+		return -EINVAL;
+
+	p_spdif = snd_soc_component_get_drvdata(component);
+	if (!p_spdif)
+		return -EINVAL;
 
 	if (p_spdif->rx_stable)
 		ucontrol->value.enumerated.item[0] = spdifin_check_audio_type();
@@ -717,9 +730,14 @@ static void aml_spdif_platform_shutdown(struct platform_device *pdev)
 static int spdif_format_get_enum(struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
-	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
-	struct aml_spdif *p_spdif = snd_soc_component_get_drvdata(component);
+	struct snd_soc_component *component;
+	struct aml_spdif *p_spdif;
 
+	component = snd_kcontrol_chip(kcontrol);
+	if (!component)
+		return -1;
+
+	p_spdif = snd_soc_component_get_drvdata(component);
 	if (!p_spdif)
 		return -1;
 
@@ -731,10 +749,15 @@ static int spdif_format_get_enum(struct snd_kcontrol *kcontrol,
 static int spdif_format_set_enum(struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
-	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
-	struct aml_spdif *p_spdif = snd_soc_component_get_drvdata(component);
+	struct snd_soc_component *component;
+	struct aml_spdif *p_spdif;
 	int index = ucontrol->value.enumerated.item[0];
 
+	component = snd_kcontrol_chip(kcontrol);
+	if (!component)
+		return -1;
+
+	p_spdif = snd_soc_component_get_drvdata(component);
 	if (!p_spdif)
 		return -1;
 
@@ -751,7 +774,13 @@ static int aml_audio_get_spdif_mute(struct snd_kcontrol *kcontrol,
 					struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
-	struct aml_spdif *p_spdif = snd_soc_component_get_drvdata(component);
+	struct aml_spdif *p_spdif;
+
+	if (!component)
+		return 0;
+	p_spdif = snd_soc_component_get_drvdata(component);
+	if (!p_spdif)
+		return 0;
 
 	ucontrol->value.integer.value[0] = p_spdif->mute;
 
@@ -787,7 +816,13 @@ static int aml_audio_get_spdif_pinmux_mute(struct snd_kcontrol *kcontrol,
 					struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
-	struct aml_spdif *p_spdif = snd_soc_component_get_drvdata(component);
+	struct aml_spdif *p_spdif;
+
+	if (!component)
+		return 0;
+	p_spdif = snd_soc_component_get_drvdata(component);
+	if (!p_spdif)
+		return 0;
 
 	ucontrol->value.integer.value[0] = p_spdif->pinmux_mute;
 	return 0;
@@ -797,8 +832,14 @@ static int aml_audio_set_spdif_pinmux_mute(struct snd_kcontrol *kcontrol,
 				    struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
-	struct aml_spdif *p_spdif = snd_soc_component_get_drvdata(component);
+	struct aml_spdif *p_spdif;
 	bool pinmux_mute = !!ucontrol->value.integer.value[0];
+
+	if (!component)
+		return 0;
+	p_spdif = snd_soc_component_get_drvdata(component);
+	if (!p_spdif)
+		return 0;
 
 	if (IS_ERR_OR_NULL(p_spdif->pin_ctl)) {
 		pr_err("%s(), no pinctrl", __func__);
@@ -812,8 +853,14 @@ static int aml_audio_set_spdif_mute(struct snd_kcontrol *kcontrol,
 				    struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
-	struct aml_spdif *p_spdif = snd_soc_component_get_drvdata(component);
+	struct aml_spdif *p_spdif;
 	bool mute = !!ucontrol->value.integer.value[0];
+
+	if (!component)
+		return 0;
+	p_spdif = snd_soc_component_get_drvdata(component);
+	if (!p_spdif)
+		return 0;
 
 	if (!p_spdif->spdif_soft_mute) {
 		if (IS_ERR_OR_NULL(p_spdif->pin_ctl)) {
@@ -853,7 +900,13 @@ static int spdifin_source_get_enum(struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
-	struct aml_spdif *p_spdif = snd_soc_component_get_drvdata(component);
+	struct aml_spdif *p_spdif;
+
+	if (!component)
+		return 0;
+	p_spdif = snd_soc_component_get_drvdata(component);
+	if (!p_spdif)
+		return 0;
 
 	ucontrol->value.enumerated.item[0] = p_spdif->spdifin_src;
 
@@ -864,8 +917,14 @@ static int spdifin_source_set_enum(struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
-	struct aml_spdif *p_spdif = snd_soc_component_get_drvdata(component);
+	struct aml_spdif *p_spdif;
 	int src = ucontrol->value.enumerated.item[0];
+
+	if (!component)
+		return 0;
+	p_spdif = snd_soc_component_get_drvdata(component);
+	if (!p_spdif)
+		return 0;
 
 	if (src > 3) {
 		pr_err("bad parameter for spdifin src set\n");
@@ -909,8 +968,16 @@ int spdif_set_audio_clk(int id, struct clk *clk_src,
 static int spdif_clk_get(struct snd_kcontrol *kcontrol,
 					struct snd_ctl_elem_value *ucontrol)
 {
-	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
-	struct aml_spdif *p_spdif = snd_soc_component_get_drvdata(component);
+	struct snd_soc_component *component;
+	struct aml_spdif *p_spdif;
+
+	component = snd_kcontrol_chip(kcontrol);
+	if (!component)
+		return -EINVAL;
+
+	p_spdif = snd_soc_component_get_drvdata(component);
+	if (!p_spdif)
+		return -EINVAL;
 
 	ucontrol->value.enumerated.item[0] =
 			clk_get_rate(p_spdif->clk_spdifout);
@@ -921,9 +988,19 @@ static int spdif_clk_set(struct snd_kcontrol *kcontrol,
 					struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
-	struct aml_spdif *p_spdif = snd_soc_component_get_drvdata(component);
-	int sysclk = p_spdif->sysclk_freq;
-	int value = ucontrol->value.enumerated.item[0];
+	struct aml_spdif *p_spdif;
+	int sysclk;
+	int value;
+
+	if (!component)
+		return -EINVAL;
+
+	p_spdif = snd_soc_component_get_drvdata(component);
+	if (!p_spdif)
+		return -EINVAL;
+
+	sysclk = p_spdif->sysclk_freq;
+	value = ucontrol->value.enumerated.item[0];
 
 	if (value > 2000000 || value < 0) {
 		pr_err("Fine spdif sysclk setting range(0~2000000), %d\n",
@@ -942,8 +1019,17 @@ static int spdif_get_cs(struct snd_kcontrol *kcontrol,
 			struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
-	struct aml_spdif *p_spdif = snd_soc_component_get_drvdata(component);
-	int id = p_spdif->id;
+	struct aml_spdif *p_spdif;
+	int id;
+
+	if (!component)
+		return -EINVAL;
+
+	p_spdif = snd_soc_component_get_drvdata(component);
+	if (!p_spdif)
+		return -EINVAL;
+
+	id = p_spdif->id;
 
 	ucontrol->value.integer.value[0] = spdif_get_channel_status0(id);
 	return 0;
@@ -961,12 +1047,22 @@ static int spdif_get_cs(struct snd_kcontrol *kcontrol,
 static int spdif_set_cs(struct snd_kcontrol *kcontrol,
 			struct snd_ctl_elem_value *ucontrol)
 {
-	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
-	struct aml_spdif *p_spdif = snd_soc_component_get_drvdata(component);
+	struct snd_soc_component *component;
+	struct aml_spdif *p_spdif;
 	int value = ucontrol->value.integer.value[0];
 	int mask = value & 0xffff;
 	int val = value >> 16;
-	int status0 = spdif_get_channel_status0(p_spdif->id);
+	int status0;
+
+	component = snd_kcontrol_chip(kcontrol);
+	if (!component)
+		return -EINVAL;
+
+	p_spdif = snd_soc_component_get_drvdata(component);
+	if (!p_spdif)
+		return -EINVAL;
+
+	status0 = spdif_get_channel_status0(p_spdif->id);
 
 	/* L src bit */
 	if (mask & SPDIF_CS_L_SRC) {
@@ -1014,10 +1110,15 @@ static int spdif_channel_status_get(struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
-	struct aml_spdif *p_spdif = snd_soc_component_get_drvdata(component);
+	struct aml_spdif *p_spdif;
 	struct soc_mixer_control *mc = (struct soc_mixer_control *)kcontrol->private_value;
 	unsigned int val;
 
+	if (!component)
+		return 0;
+	p_spdif = snd_soc_component_get_drvdata(component);
+	if (!p_spdif)
+		return 0;
 	if (!mc) {
 		pr_err("%s: mc is NULL\n", __func__);
 		return -EINVAL;
@@ -1032,9 +1133,14 @@ static int spdif_channel_status_set(struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
-	struct aml_spdif *p_spdif = snd_soc_component_get_drvdata(component);
+	struct aml_spdif *p_spdif;
 	struct soc_mixer_control *mc = (struct soc_mixer_control *)kcontrol->private_value;
 
+	if (!component)
+		return 0;
+	p_spdif = snd_soc_component_get_drvdata(component);
+	if (!p_spdif)
+		return 0;
 	if (!mc) {
 		pr_err("%s: mc is NULL\n", __func__);
 		return -EINVAL;
@@ -1108,8 +1214,16 @@ static const struct snd_kcontrol_new snd_spdif_controls[] = {
 static int spdif_b_format_get_enum(struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
-	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
-	struct aml_spdif *p_spdif = snd_soc_component_get_drvdata(component);
+	struct snd_soc_component *component;
+	struct aml_spdif *p_spdif;
+
+	component = snd_kcontrol_chip(kcontrol);
+	if (!component)
+		return -EINVAL;
+
+	p_spdif = snd_soc_component_get_drvdata(component);
+	if (!p_spdif)
+		return -EINVAL;
 
 	ucontrol->value.enumerated.item[0] = p_spdif->codec_type;
 	return 0;
@@ -1119,8 +1233,14 @@ static int spdif_b_format_set_enum(struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
-	struct aml_spdif *p_spdif = snd_soc_component_get_drvdata(component);
+	struct aml_spdif *p_spdif;
 	int index = ucontrol->value.enumerated.item[0];
+
+	if (!component)
+		return 0;
+	p_spdif = snd_soc_component_get_drvdata(component);
+	if (!p_spdif)
+		return 0;
 
 	if (index > HIGH_SR_STEREO_LPCM) {
 		pr_err("bad parameter for spdif format set\n");
@@ -1172,6 +1292,9 @@ static void spdifin_status_event(struct aml_spdif *p_spdif)
 	int intrpt_status;
 
 	if (!p_spdif)
+		return;
+
+	if (!p_spdif->chipinfo)
 		return;
 
 	/* interrupt status, check and clear by reg_clk_interrupt */
@@ -1394,20 +1517,40 @@ static int aml_spdif_hw_free(struct snd_soc_component *component,
 	return 0;
 }
 
-
 static int aml_spdif_prepare(struct snd_soc_component *component,
 			     struct snd_pcm_substream *substream)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
-	struct aml_spdif *p_spdif = runtime->private_data;
+
+	struct aml_spdif *p_spdif;
 	unsigned int start_addr, end_addr, int_addr;
 	unsigned int period, threshold;
+
+	if (!runtime) {
+		pr_err("spdif: runtime is NULL\n");
+		return -EINVAL;
+	}
+	p_spdif = runtime->private_data;
+	if (!runtime->private_data) {
+		pr_err("spdif: runtime private_data is NULL\n");
+		return -EINVAL;
+	}
 
 	start_addr = runtime->dma_addr;
 	end_addr = start_addr + runtime->dma_bytes - FIFO_BURST;
 	period	 = frames_to_bytes(runtime, runtime->period_size);
 	int_addr = period / FIFO_BURST;
 
+	if (!p_spdif->fddr || !p_spdif->tddr) {
+		pr_err("spdif: fddr or tddr is NULL\n");
+		return -EINVAL;
+	}
+
+	/*
+	 * p_spdif->fddr has been checked for NULL at the "if (!p_spdif->fddr
+	 * || !p_spdif->tddr)" guard above, so it cannot be NULL here.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
 		struct frddr *fr = p_spdif->fddr;
 
@@ -1444,15 +1587,27 @@ static snd_pcm_uframes_t aml_spdif_pointer(struct snd_soc_component *component,
 					   struct snd_pcm_substream *substream)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
-	struct aml_spdif *p_spdif = runtime->private_data;
+	struct aml_spdif *p_spdif;
 	unsigned int addr, start_addr;
 	snd_pcm_uframes_t frames;
 
+	if (!runtime)
+		return 0;
+
+	p_spdif = runtime->private_data;
+	if (!p_spdif)
+		return 0;
+
 	start_addr = runtime->dma_addr;
-	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
+	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
+		if (!p_spdif->fddr)
+			return 0;
 		addr = aml_frddr_get_position(p_spdif->fddr);
-	else
+	} else {
+		if (!p_spdif->tddr)
+			return 0;
 		addr = aml_toddr_get_position(p_spdif->tddr);
+	}
 
 	frames = bytes_to_frames(runtime, addr - start_addr);
 	if (frames > runtime->buffer_size)

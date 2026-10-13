@@ -255,7 +255,7 @@ int str2int(char *str, unsigned int *data, int size)
 static int mixer_set_EQ_params(struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
-	unsigned int tmp_data[FILTER_PARAM_SIZE + 1];
+	unsigned int tmp_data[FILTER_PARAM_SIZE + 1] = {0};
 	unsigned int *p_data = &tmp_data[0];
 	char tmp_string[FILTER_PARAM_BYTE];
 	char *p_string = &tmp_string[0];
@@ -319,7 +319,7 @@ static int mixer_get_crossover_params(struct snd_kcontrol *kcontrol,
 static int mixer_set_crossover_params(struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
-	unsigned int tmp_data[FILTER_PARAM_SIZE + 1];
+	unsigned int tmp_data[FILTER_PARAM_SIZE + 1] = {0};
 	unsigned int *p_data = &tmp_data[0];
 	char tmp_string[FILTER_PARAM_BYTE];
 	char *p_string = &tmp_string[0];
@@ -379,7 +379,7 @@ static int mixer_get_multiband_DRC_params(struct snd_kcontrol *kcontrol,
 static int mixer_set_multiband_DRC_params(struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
-	unsigned int tmp_data[AED_SINGLE_BAND_DRC_SIZE + 1];
+	unsigned int tmp_data[AED_SINGLE_BAND_DRC_SIZE + 1] = {0};
 	unsigned int *p_data = &tmp_data[0];
 	char tmp_string[MULTIBAND_DRC_PARAM_BYTE];
 	char *p_string = &tmp_string[0];
@@ -429,7 +429,7 @@ static int mixer_get_fullband_DRC_params(struct snd_kcontrol *kcontrol,
 static int mixer_set_fullband_DRC_params(struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
-	unsigned int tmp_data[AED_FULLBAND_DRC_OFFSET + 1];
+	unsigned int tmp_data[AED_FULLBAND_DRC_OFFSET + 1] = {0};
 	unsigned int *p_data = &tmp_data[0];
 	char tmp_string[AED_FULLBAND_DRC_BYTES];
 	char *p_string = &tmp_string[0];

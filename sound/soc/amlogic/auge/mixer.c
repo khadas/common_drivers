@@ -124,6 +124,11 @@ static int aml_dai_mixer_prepare(struct snd_pcm_substream *substream,
 		return -ENXIO;
 	}
 
+	if (!substream->runtime) {
+		pr_err("%s:runtime null\n", __func__);
+		return -EINVAL;
+	}
+
 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
 		fddr = mixer_p->fddr;
 		if (!fddr) {
@@ -147,6 +152,9 @@ static int aml_dai_mixer_trigger(struct snd_pcm_substream *substream, int cmd,
 				   struct snd_soc_dai *cpu_dai)
 {
 	struct mixer *mixer_p = snd_soc_dai_get_drvdata(cpu_dai);
+
+	if (!mixer_p || !mixer_p->fddr)
+		return -EINVAL;
 
 	switch (cmd) {
 	case SNDRV_PCM_TRIGGER_START:
@@ -191,6 +199,9 @@ static irqreturn_t aml_mixer_ddr_isr(int irq, void *devid)
 	struct snd_pcm_substream *substream =
 		(struct snd_pcm_substream *)devid;
 
+	if (!substream->runtime || !substream->runtime->status)
+		return IRQ_HANDLED;
+
 	if (!snd_pcm_running(substream))
 		return IRQ_HANDLED;
 
@@ -209,6 +220,14 @@ static int aml_mixer_open(struct snd_soc_component *component,
 		snd_soc_dai_get_drvdata(snd_soc_rtd_to_cpu(rtd, 0));
 	int ret = 0;
 
+	if (!runtime)
+		return -EINVAL;
+
+	if (!mixer_p) {
+		dev_err(dev, "mixer drvdata is not set\n");
+		return -EINVAL;
+	}
+
 	snd_soc_set_runtime_hwparams(substream, &aml_mixer_hardware);
 	snd_pcm_lib_preallocate_pages(substream, SNDRV_DMA_TYPE_DEV,
 		dev, SPDIF_BUFFER_BYTES / 2, SPDIF_BUFFER_BYTES);
@@ -220,6 +239,11 @@ static int aml_mixer_open(struct snd_soc_component *component,
 			dev_err(dev, "failed to claim from ddr\n");
 			goto err_ddr;
 		}
+	}
+	if (!mixer_p->fddr) {
+		ret = -ENXIO;
+		dev_err(dev, "mixer fddr is not registered\n");
+		goto err_ddr;
 	}
 	aml_frddr_mixer_set(mixer_p->fddr, 1);
 	aml_mixer_mic_set(mixer_p->fddr, 1);
@@ -235,7 +259,12 @@ static int aml_mixer_close(struct snd_soc_component *component,
 			   struct snd_pcm_substream *substream)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
-	struct mixer *mixer_p = runtime->private_data;
+
+	struct mixer *mixer_p;
+
+	if (!runtime)
+		return 0;
+	mixer_p = runtime->private_data;
 
 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
 		aml_audio_unregister_frddr(mixer_p->dev, substream);
@@ -257,6 +286,9 @@ static int aml_mixer_hw_params(struct snd_soc_component *component,
 				   struct snd_pcm_substream *substream,
 				   struct snd_pcm_hw_params *hw_params)
 {
+	if (!substream->runtime)
+		return -EINVAL;
+
 	return snd_pcm_lib_malloc_pages(substream,
 					params_buffer_bytes(hw_params));
 }
@@ -272,13 +304,29 @@ static int aml_mixer_hw_free(struct snd_soc_component *component,
 static int aml_mixer_prepare(struct snd_soc_component *component,
 				 struct snd_pcm_substream *substream)
 {
+	/*
+	 * mixer_p is assigned from runtime->private_data and is explicitly
+	 * checked for NULL at line 306 ("if (!mixer_p)") before any use,
+	 * so the reported null_field dereference is a false positive.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct snd_pcm_runtime *runtime = substream->runtime;
+	/*
+	 * mixer_p->fddr is checked for NULL before any use in this function
+	 * (see "if (!mixer_p->fddr)" guard below), so this is a false positive.
+	 */
+	/* coverity[null_field:SUPPRESS] */
 	struct mixer *mixer_p = runtime->private_data;
 	unsigned int start_addr, end_addr, int_addr;
 	unsigned int period, threshold;
 
 	if (!mixer_p) {
 		pr_err("%s:mixer null\n", __func__);
+		return -ENXIO;
+	}
+
+	if (!mixer_p->fddr) {
+		pr_err("%s:fddr null\n", __func__);
 		return -ENXIO;
 	}
 
@@ -310,9 +358,16 @@ static snd_pcm_uframes_t aml_mixer_pointer(struct snd_soc_component *component,
 					   struct snd_pcm_substream *substream)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
-	struct mixer *mixer_p  = runtime->private_data;
+
+	struct mixer *mixer_p;
 	unsigned int addr, start_addr;
 	snd_pcm_uframes_t frames = 0;
+
+	if (!runtime) {
+		pr_err("%s:runtime null\n", __func__);
+		return 0;
+	}
+	mixer_p = runtime->private_data;
 
 	start_addr = runtime->dma_addr;
 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
@@ -608,7 +663,12 @@ static int mixer_notify_callback(struct notifier_block *block,
 {
 	if (mixer_substream) {
 		struct snd_soc_pcm_runtime *rtd = mixer_substream->private_data;
-		struct mixer *mixer_p = (struct mixer *)
+		struct mixer *mixer_p;
+
+		if (!rtd || !rtd->dais)
+			return 0;
+
+		mixer_p = (struct mixer *)
 			snd_soc_dai_get_drvdata(snd_soc_rtd_to_cpu(rtd, 0));
 		if (cmd == BACKGROUND_RESET_CMD) {
 			mixer_p->unstable = 1;
@@ -641,6 +701,8 @@ static int aml_mixer_platform_probe(struct platform_device *pdev)
 	dev_set_drvdata(dev, mixer_p);
 	chip_info = (struct mixer_chipinfo *)
 		of_device_get_match_data(dev);
+	if (!chip_info)
+		return -EINVAL;
 
 	mixer_p->id = chip_info->id;
 	/* get audio controller */

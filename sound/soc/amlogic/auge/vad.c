@@ -166,6 +166,10 @@ void vad_key_report(void)
 
 static void vad_input_device_init(struct vad *pvad)
 {
+	if (!pvad->input_device) {
+		pr_err("vad: input_device is NULL\n");
+		return;
+	}
 	pvad->input_device->name = "vad_keypad";
 	pvad->input_device->phys = "vad_keypad/input3";
 	pvad->input_device->dev.parent = pvad->dev;
@@ -532,7 +536,10 @@ static irqreturn_t vad_wakeup_isr(int irq, void *data)
 		pr_info("%s vad_wakeup_count:%d\n", __func__, vad_wakeup_count);
 	}
 	p_vad->wake_up_flag = true;
-	wake_up_process(p_vad->thread);
+	if (p_vad->thread)
+		wake_up_process(p_vad->thread);
+	else
+		return IRQ_HANDLED;
 
 	return IRQ_HANDLED;
 }
@@ -844,6 +851,9 @@ int vad_transfer_chunk_data(unsigned long data, int frames)
 	if (!buf || !p_vad || !p_vad->en || !p_vad->tddr)
 		return 0;
 
+	if (!p_vad->dma_buffer.area)
+		return 0;
+
 	size  = p_vad->dma_buffer.bytes;
 	start = p_vad->dma_buffer.addr;
 	end   = start + size - 8;
@@ -949,9 +959,11 @@ void vad_enable(bool enable)
 		osr = pdm_get_ors(0, p_vad->wakeup_sample_rate);
 		/*only used pdm 0*/
 		aml_pdm_filter_ctrl(gain_index, osr, lpf_filter_mode, hpf_filter_mode, 0);
-		p_vad->tddr->fmt.rate = p_vad->wakeup_sample_rate;
-		pr_info("%s, gain_index = %d, osr = %d, vad_sample_rate = %d\n",
-			__func__, gain_index, osr, p_vad->tddr->fmt.rate);
+		if (p_vad->tddr) {
+			p_vad->tddr->fmt.rate = p_vad->wakeup_sample_rate;
+			pr_info("%s, gain_index = %d, osr = %d, vad_sample_rate = %d\n",
+				__func__, gain_index, osr, p_vad->tddr->fmt.rate);
+		}
 
 		vad_set_enable(true, vad_top);
 		vad_set_ram_coeff(len_ram, p_win_coeff);
@@ -1134,6 +1146,11 @@ static int vad_test_get_enum(struct snd_kcontrol *kcontrol,
 static int vad_test_set_enum(struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
+	struct vad *p_vad = (struct vad *)kcontrol->private_data;
+
+	if (!p_vad)
+		return -EINVAL;
+
 	vad_in_kernel_test = ucontrol->value.integer.value[0];
 
 	return 0;
@@ -1143,6 +1160,9 @@ static int vad_wakeup_timeout_fs_count_get(struct snd_kcontrol *kcontrol,
 		    struct snd_ctl_elem_value *ucontrol)
 {
 	struct vad *p_vad = snd_kcontrol_chip(kcontrol);
+
+	if (!p_vad)
+		return -EINVAL;
 
 	ucontrol->value.integer.value[0] = p_vad->wakeup_timeout_fs_count;
 	return 0;

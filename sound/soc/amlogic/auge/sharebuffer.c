@@ -19,7 +19,8 @@ struct samesrc_ops *samesrc_ops_table[SHAREBUFFER_SRC_NUM];
 
 struct samesrc_ops *get_samesrc_ops(enum sharebuffer_srcs src)
 {
-	if (src >= SHAREBUFFER_SRC_NUM)
+	/* src is enum, but could be negative if cast from invalid value */
+	if (src < 0 || src >= SHAREBUFFER_SRC_NUM)
 		return NULL;
 
 	return samesrc_ops_table[src];
@@ -27,7 +28,8 @@ struct samesrc_ops *get_samesrc_ops(enum sharebuffer_srcs src)
 
 int register_samesrc_ops(enum sharebuffer_srcs src, struct samesrc_ops *ops)
 {
-	if (src >= SHAREBUFFER_SRC_NUM)
+	/* enum may hold negative value, guard against underrun too */
+	if (src < 0 || src >= SHAREBUFFER_SRC_NUM)
 		return -EINVAL;
 
 	samesrc_ops_table[src] = ops;
@@ -41,7 +43,7 @@ static int sharebuffer_spdifout_prepare(struct snd_pcm_substream *substream,
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct snd_soc_pcm_runtime *rtd = substream->private_data;
 	int bit_depth;
-	struct iec958_chsts chsts;
+	struct iec958_chsts chsts = {0};
 	struct aud_para aud_param;
 	unsigned int l_src = 0;
 	unsigned int cp_src = 0;
@@ -61,6 +63,11 @@ static int sharebuffer_spdifout_prepare(struct snd_pcm_substream *substream,
 	}
 #endif
 	memset(&aud_param, 0, sizeof(aud_param));
+
+	if (!runtime) {
+		pr_err("%s runtime is NULL\n", __func__);
+		return -EINVAL;
+	}
 
 	bit_depth = snd_pcm_format_width(runtime->format);
 
@@ -121,6 +128,11 @@ static int sharebuffer_spdifout_free(struct snd_pcm_substream *substream,
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	int bit_depth;
+
+	if (!runtime) {
+		pr_err("%s: runtime is NULL\n", __func__);
+		return 0;
+	}
 
 	bit_depth = snd_pcm_format_width(runtime->format);
 

@@ -223,7 +223,12 @@ void new_resampleA_set_format(enum resample_idx id, int channel, int bits)
 {
 	int msb = bits - 1, lsb = 0;
 	int mclk_ratio = 0;
-	enum toddr_src src = get_resample_source(id);
+	enum toddr_src src;
+
+	src = get_resample_source(id);
+	/* src is only used as an argument below; validate it like other callers */
+	if (src < 0)
+		return;
 
 	if (channel > 8 || channel == 0 || bits < 16)
 		return;

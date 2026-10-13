@@ -181,6 +181,9 @@ static void *aml_card_confs_krealloc(struct snd_soc_card *card,
 	if (new_size < old_size)
 		return NULL;
 
+	if (!dev)
+		return NULL;
+
 	ret = devm_kzalloc(dev, new_size, GFP_KERNEL);
 
 	if (ret && p) {
@@ -275,6 +278,9 @@ int aml_card_canonicalize_dailink(struct snd_soc_dai_link *dai_link)
 	    !dai_link->codecs->dai_name)
 		return -EINVAL;
 
+	if (!dai_link->platforms)
+		return -EINVAL;
+
 	/* Assumes platform == cpu */
 	if (!dai_link->platforms->of_node)
 		dai_link->platforms->of_node = dai_link->cpus->of_node;
@@ -294,7 +300,7 @@ void aml_card_canonicalize_cpu(struct snd_soc_dai_link *dai_link,
 	 *	fmt_single_name()
 	 *	fmt_multiple_name()
 	 */
-	if (is_single_links)
+	if (is_single_links && dai_link->cpus)
 		dai_link->cpus->dai_name = NULL;
 }
 

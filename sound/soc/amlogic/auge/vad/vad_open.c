@@ -893,7 +893,10 @@ static void vad_deinit(struct vad_open *p_vadopen)
 		put_task_struct(p_vadopen->thread);
 		p_vadopen->thread = NULL;
 	}
-	memset(p_vadopen->dma_buffer.area, 0x0, p_vadopen->dma_buffer.bytes);
+	if (p_vadopen->dma_buffer.area)
+		memset(p_vadopen->dma_buffer.area, 0x0, p_vadopen->dma_buffer.bytes);
+	else
+		pr_info("vad open deinit: dma_buffer.area is null, skip memset\n");
 	if (p_vadopen->buf)
 		vfree(p_vadopen->buf);
 	p_vadopen->buf = NULL;

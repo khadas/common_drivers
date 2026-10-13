@@ -416,7 +416,7 @@ static int aml_set_tdm_mclk_s4(struct aml_tdm *p_tdm,
 		else if (p_tdm->setting.standard_sysclk % 11025 == 0)
 			ratio = MPLL_CD_FIXED_FREQ / p_tdm->setting.standard_sysclk;
 
-		clk_set_rate(p_tdm->clk_src_cd, freq * ratio);
+		clk_set_rate(p_tdm->clk_src_cd, (unsigned long)freq * ratio);
 		ret = clk_set_parent(p_tdm->mclk, p_tdm->clk_src_cd);
 		if (ret)
 			dev_warn(p_tdm->dev, "can't set tdm parent cd clock\n");
@@ -486,10 +486,10 @@ static int aml_set_tdm_mclk_1(struct aml_tdm *p_tdm,
 			p_tdm->setting.standard_sysclk = 12288000;
 		if (p_tdm->setting.standard_sysclk % 8000 == 0) {
 			ratio = MPLL_HBR_FIXED_FREQ / p_tdm->setting.standard_sysclk;
-			clk_set_rate(p_tdm->clk, freq * ratio);
+			clk_set_rate(p_tdm->clk, (unsigned long)freq * ratio);
 		} else if (p_tdm->setting.standard_sysclk % 11025 == 0) {
 			ratio = MPLL_CD_FIXED_FREQ / p_tdm->setting.standard_sysclk;
-			clk_set_rate(p_tdm->clk, freq * ratio);
+			clk_set_rate(p_tdm->clk, (unsigned long)freq * ratio);
 		} else {
 			dev_warn(p_tdm->dev, "unsupport clock rate %d\n",
 				p_tdm->setting.standard_sysclk);
@@ -539,7 +539,7 @@ static int aml_set_tdm_mclk_2(struct aml_tdm *p_tdm,
 		if ((aml_return_chip_id() != CLK_NOTIFY_CHIP_ID)  &&
 			(aml_return_chip_id() != CLK_NOTIFY_CHIP_ID_T3X)) {
 			ratio = MPLL_HBR_FIXED_FREQ / p_tdm->setting.standard_sysclk;
-			clk_set_rate(p_tdm->clk, freq * ratio);
+			clk_set_rate(p_tdm->clk, (unsigned long)freq * ratio);
 			ret = clk_set_parent(p_tdm->mclk, p_tdm->clk);
 			if (ret)
 				dev_warn(p_tdm->dev, "can't set tdm parent clock\n");
@@ -547,13 +547,13 @@ static int aml_set_tdm_mclk_2(struct aml_tdm *p_tdm,
 		} else {
 			if (p_tdm->earc_use_48k) {
 				ratio = MPLL_HBR_FIXED_FREQ / p_tdm->setting.standard_sysclk;
-				clk_set_rate(p_tdm->clk, freq * ratio);
+				clk_set_rate(p_tdm->clk, (unsigned long)freq * ratio);
 				ret = clk_set_parent(p_tdm->mclk, p_tdm->clk);
 				if (ret)
 					dev_warn(p_tdm->dev, "can't set tdm parent clock\n");
 			} else {
 				ratio = MPLL_HBR_FIXED_FREQ / p_tdm->setting.standard_sysclk;
-				clk_set_rate(p_tdm->clk_src_cd, freq * ratio);
+				clk_set_rate(p_tdm->clk_src_cd, (unsigned long)freq * ratio);
 				ret = clk_set_parent(p_tdm->mclk, p_tdm->clk_src_cd);
 				if (ret)
 					dev_warn(p_tdm->dev, "can't set tdm cd clock\n");
@@ -563,20 +563,20 @@ static int aml_set_tdm_mclk_2(struct aml_tdm *p_tdm,
 		if ((aml_return_chip_id() != CLK_NOTIFY_CHIP_ID)  &&
 			(aml_return_chip_id() != CLK_NOTIFY_CHIP_ID_T3X)) {
 			ratio = MPLL_CD_FIXED_FREQ / p_tdm->setting.standard_sysclk;
-			clk_set_rate(p_tdm->clk_src_cd, freq * ratio);
+			clk_set_rate(p_tdm->clk_src_cd, (unsigned long)freq * ratio);
 			ret = clk_set_parent(p_tdm->mclk, p_tdm->clk_src_cd);
 			if (ret)
 				dev_warn(p_tdm->dev, "can't set tdm parent cd clock\n");
 		} else {
 			if (p_tdm->earc_use_48k) {
 				ratio = MPLL_CD_FIXED_FREQ / p_tdm->setting.standard_sysclk;
-				clk_set_rate(p_tdm->clk_src_cd, freq * ratio);
+				clk_set_rate(p_tdm->clk_src_cd, (unsigned long)freq * ratio);
 				ret = clk_set_parent(p_tdm->mclk, p_tdm->clk_src_cd);
 				if (ret)
 					dev_warn(p_tdm->dev, "can't set tdm cd clock\n");
 			} else {
 				ratio = MPLL_CD_FIXED_FREQ / p_tdm->setting.standard_sysclk;
-				clk_set_rate(p_tdm->clk, freq * ratio);
+				clk_set_rate(p_tdm->clk, (unsigned long)freq * ratio);
 				ret = clk_set_parent(p_tdm->mclk, p_tdm->clk);
 				if (ret)
 					dev_warn(p_tdm->dev, "can't set tdm parent clock\n");
@@ -1030,12 +1030,14 @@ static int tdmout_mixer_enable_set(struct snd_kcontrol *kcontrol,
 	if (value == 0) {
 		/*need clear all mixer samesource module*/
 		dev_info(p_tdm->dev, "tdm:%d disable hwmixer\n", p_tdm->id);
-		aml_check_and_release_sharebuffer(p_tdm->fddr, p_tdm->id);
+		if (p_tdm->fddr)
+			aml_check_and_release_sharebuffer(p_tdm->fddr, p_tdm->id);
 	}
 	p_tdm->mixer_en = value;
 	if (cpu_dai->stream[SNDRV_PCM_STREAM_PLAYBACK].active) {
 		snd_pcm_stop_xrun(p_tdm->substream[SNDRV_PCM_STREAM_PLAYBACK]);
-		aml_frddr_mixer_set(p_tdm->fddr, p_tdm->mixer_en);
+		if (p_tdm->fddr)
+			aml_frddr_mixer_set(p_tdm->fddr, p_tdm->mixer_en);
 	}
 	return 0;
 }
@@ -1251,7 +1253,14 @@ static int Bt_pcm_get_mute_enum(struct snd_kcontrol *kcontrol,
 				struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_dai *cpu_dai = snd_kcontrol_chip(kcontrol);
-	struct aml_tdm *p_tdm = snd_soc_dai_get_drvdata(cpu_dai);
+	struct aml_tdm *p_tdm;
+
+	if (!cpu_dai)
+		return -EINVAL;
+
+	p_tdm = snd_soc_dai_get_drvdata(cpu_dai);
+	if (!p_tdm)
+		return -EINVAL;
 
 	ucontrol->value.enumerated.item[0] = p_tdm->bt_mute;
 
@@ -1262,8 +1271,15 @@ static int Bt_pcm_set_mute_enum(struct snd_kcontrol *kcontrol,
 				struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_dai *cpu_dai = snd_kcontrol_chip(kcontrol);
-	struct aml_tdm *p_tdm = snd_soc_dai_get_drvdata(cpu_dai);
+
+	struct aml_tdm *p_tdm;
 	int value = ucontrol->value.enumerated.item[0];
+
+	if (!cpu_dai)
+		return -EINVAL;
+	p_tdm = snd_soc_dai_get_drvdata(cpu_dai);
+	if (!p_tdm)
+		return -EINVAL;
 
 	p_tdm->bt_mute = ucontrol->value.enumerated.item[0];
 	if (value)
@@ -1827,9 +1843,14 @@ static void tdm_sharebuffer_trigger(struct aml_tdm *p_tdm,
 
 static void tdm_sharebuffer_mute(struct aml_tdm *p_tdm, bool mute)
 {
-	bool valid = aml_check_sharebuffer_valid(p_tdm->fddr,
-			p_tdm->samesource_sel);
+	bool valid;
 	struct samesrc_ops *ops = NULL;
+
+	if (!p_tdm->fddr)
+		return;
+
+	valid = aml_check_sharebuffer_valid(p_tdm->fddr,
+			p_tdm->samesource_sel);
 
 	if (!valid)
 		return;
@@ -2699,6 +2720,9 @@ static int aml_dai_tdm_hw_free(struct snd_pcm_substream *substream,
 #endif
 	/* share buffer free */
 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
+		if (!runtime)
+			return 0;
+
 		if (p_tdm->samesource_sel != SHAREBUFFER_NONE &&
 				runtime->rate >= SHAREBUFFER_MIN_RATE)
 			tdm_sharebuffer_free(p_tdm, substream);

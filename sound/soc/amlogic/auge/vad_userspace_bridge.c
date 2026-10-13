@@ -32,8 +32,13 @@ static ssize_t vad_second_engine_read(struct file *file,
 {
 	int ret;
 
-	wait_event_interruptible(vad_second_engine_wait,
+	ret = wait_event_interruptible(vad_second_engine_wait,
 		vad_get_second_engine_status() == SECONED_ENGINE_PENDING);
+	if (ret) {
+		pr_info("%s %d interrupted, ret = %d\n", __func__, __LINE__, ret);
+		return ret;
+	}
+
 	ret = copy_to_user(buf, &g_vad_second_engine.status, 4);
 	pr_info("%s %d status = %d\n", __func__, __LINE__, g_vad_second_engine.status);
 	return 4;

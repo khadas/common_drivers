@@ -723,6 +723,7 @@ void spdifout_play_with_zerodata(unsigned int spdif_id, bool reenable, int separ
 		struct snd_pcm_runtime runtime;
 		struct aud_para aud_param;
 
+		memset(&chsts, 0, sizeof(chsts));
 		memset(&aud_param, 0, sizeof(aud_param));
 
 		substream.runtime = &runtime;

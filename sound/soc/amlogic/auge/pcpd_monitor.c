@@ -171,6 +171,10 @@ static int aml_pcpd_monitor_platform_probe(struct platform_device *pdev)
 	dev_set_drvdata(dev, pc_pd);
 	chip_info = (struct pcpd_monitor_chipinfo *)
 		of_device_get_match_data(dev);
+	if (!chip_info) {
+		dev_err(dev, "failed to get match data\n");
+		return -ENODEV;
+	}
 
 	pc_pd->pcpd_id = chip_info->id;
 	/* get audio controller */

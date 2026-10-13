@@ -44,8 +44,15 @@ static int snd_pcm_lib_read_transfer(struct snd_pcm_substream *substream,
 					 snd_pcm_uframes_t frames)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
-	char *buf = (char *)data + frames_to_bytes(runtime, off);
-	char *hwbuf = runtime->dma_area + frames_to_bytes(runtime, hwoff);
+	char *buf;
+	char *hwbuf;
+
+	if (!runtime)
+		return -EINVAL;
+	buf = (char *)data + frames_to_bytes(runtime, off);
+	hwbuf = runtime->dma_area + frames_to_bytes(runtime, hwoff);
+	if (!runtime->dma_area)
+		return -EINVAL;
 
 	/*sram use the memcpy_toio*/
 	memcpy(buf, hwbuf, frames_to_bytes(runtime, frames));
@@ -61,6 +68,11 @@ static int aml_wait_for_avail(struct snd_pcm_substream *substream,
 	int err = 0;
 	snd_pcm_uframes_t avail = 0;
 	long wait_time, tout;
+
+	if (!runtime) {
+		pr_err("sed_lib: substream runtime is NULL\n");
+		return -EINVAL;
+	}
 
 	init_waitqueue_entry(&wait, current);
 	set_current_state(TASK_INTERRUPTIBLE);
@@ -147,6 +159,11 @@ int aml_snd_pcm_lib_xfer(struct snd_pcm_substream *substream, void *data,
 	int err = 0;
 	int ret = 0;
 
+	if (!substream->runtime) {
+		pr_err("runtime is NULL");
+		return -EINVAL;
+	}
+
 	if (size == 0)
 		return 0;
 	if (runtime->state == SNDRV_PCM_STATE_PREPARED) {
@@ -165,6 +182,11 @@ int aml_snd_pcm_lib_xfer(struct snd_pcm_substream *substream, void *data,
 		goto _end_unlock;
 	default:
 		break;
+	}
+	if (!runtime->control) {
+		pr_err("runtime->control is NULL");
+		err = -EINVAL;
+		goto _end_unlock;
 	}
 	avail = snd_pcm_capture_avail(runtime);
 	while (size > 0) {

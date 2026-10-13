@@ -181,6 +181,11 @@ static int aml_card_init_jack(struct snd_soc_card *card,
 	int idx = init_cfg->type_id;
 	int ret;
 
+	if (!dev) {
+		pr_err("card dev is NULL\n");
+		return -EINVAL;
+	}
+
 	dev_item = &priv->jack_devs[idx];
 	dev_item->det_enable = 0;
 	dev_item->type_id = init_cfg->type_id;
@@ -230,6 +235,10 @@ static int aml_card_init_jack(struct snd_soc_card *card,
 
 static int mic_button_jack_init(struct snd_soc_jack *jack)
 {
+	if (!jack || !jack->jack) {
+		pr_err("mic button jack is not initialized\n");
+		return -EINVAL;
+	}
 	aml_snd_jack_set_key(jack->jack, SND_JACK_BTN_0, KEY_PLAYPAUSE);
 	aml_snd_jack_set_key(jack->jack, SND_JACK_BTN_1, KEY_VOICECOMMAND);
 	aml_snd_jack_set_key(jack->jack, SND_JACK_BTN_2, KEY_VOLUMEUP);

@@ -28,7 +28,11 @@ unsigned int sed_irq_status(struct regmap *audio_top_sed_map)
 		return -EINVAL;
 	}
 
-	regmap_read(audio_top_sed_map, SED_IRQ_STS, &val);
+	if (regmap_read(audio_top_sed_map, SED_IRQ_STS, &val) < 0) {
+		pr_info("read SED_IRQ_STS failed:%s\n", __func__);
+		return -EINVAL;
+	}
+
 	/*wrtie will clear irq status*/
 	regmap_write(audio_top_sed_map, SED_IRQ_STS, val);
 	return val;

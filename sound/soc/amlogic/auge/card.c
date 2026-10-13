@@ -800,6 +800,11 @@ static int aml_card_dai_link_of(struct device_node *node,
 	char *prefix = "";
 	int ret, single_cpu;
 
+	if (!dai_link) {
+		dev_err(dev, "%s: dai_link is NULL, idx:%d\n", __func__, idx);
+		return -EINVAL;
+	}
+
 	/* For single DAI link & old style of DT node */
 	if (is_top_level_node)
 		prefix = PREFIX;
@@ -816,6 +821,13 @@ static int aml_card_dai_link_of(struct device_node *node,
 	if (!cpu || !codec) {
 		ret = -EINVAL;
 		dev_err(dev, "%s: Can't find %s DT node\n", __func__, prop);
+		goto dai_link_of_err;
+	}
+
+	if (!dai_link->cpus) {
+		ret = -EINVAL;
+		dev_err(dev, "%s: dai_link cpus is NULL, idx:%d\n",
+			__func__, idx);
 		goto dai_link_of_err;
 	}
 
@@ -1217,6 +1229,10 @@ static int card_work_thread(void *data)
 		return 0;
 
 	dev = aml_priv_to_dev(priv);
+	if (!dev) {
+		pr_err("%s: card device is NULL\n", __func__);
+		return 0;
+	}
 	np = dev->of_node;
 
 	do {

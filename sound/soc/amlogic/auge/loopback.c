@@ -209,20 +209,31 @@ static irqreturn_t loopback_ddr_isr(int irq, void *data)
 {
 	struct snd_pcm_substream *ss = (struct snd_pcm_substream *)data;
 	struct snd_soc_pcm_runtime *rtd = ss->private_data;
-	struct loopback *p_loopback = (struct loopback *)
-		snd_soc_dai_get_drvdata(snd_soc_rtd_to_cpu(rtd, 0));
+	struct loopback *p_loopback;
 	unsigned int status;
-	bool vad_running = vad_lb_is_running(p_loopback->id);
+	bool vad_running;
 
 	if (!snd_pcm_running(ss))
 		return IRQ_NONE;
 
+	if (!rtd || !snd_soc_rtd_to_cpu(rtd, 0))
+		return IRQ_NONE;
+
+	p_loopback = (struct loopback *)
+		snd_soc_dai_get_drvdata(snd_soc_rtd_to_cpu(rtd, 0));
+	if (!p_loopback)
+		return IRQ_NONE;
+
+	vad_running = vad_lb_is_running(p_loopback->id);
 	if (p_loopback->vad_running != vad_running || p_loopback->trigger_xrun) {
 		if (p_loopback->vad_running || p_loopback->trigger_xrun)
 			snd_pcm_stop_xrun(ss);
 		p_loopback->trigger_xrun = false;
 		p_loopback->vad_running = vad_running;
 	}
+
+	if (!p_loopback->tddr)
+		return IRQ_NONE;
 
 	status = aml_toddr_get_status(p_loopback->tddr) & MEMIF_INT_MASK;
 	if (status & MEMIF_INT_COUNT_REPEAT) {
@@ -269,7 +280,13 @@ err_ddr:
 static int loopback_close(struct snd_soc_component *component, struct snd_pcm_substream *ss)
 {
 	struct snd_pcm_runtime *runtime = ss->runtime;
-	struct loopback *p_loopback = runtime->private_data;
+	struct loopback *p_loopback;
+
+	if (!runtime)
+		return 0;
+	p_loopback = runtime->private_data;
+	if (!runtime->private_data)
+		return 0;
 
 	aml_audio_unregister_toddr(p_loopback->dev, ss, 0);
 
@@ -505,6 +522,10 @@ static int loopback_set_ctrl(struct loopback *p_loopback, int bitwidth)
 	if (!p_loopback)
 		return -EINVAL;
 
+	/* chipinfo is dereferenced below and checked elsewhere (e.g. line 899) */
+	if (!p_loopback->chipinfo)
+		return -EINVAL;
+
 	datain_cfg.ch_ctrl_switch = p_loopback->chipinfo->ch_ctrl;
 	datalb_cfg.ch_ctrl_switch = p_loopback->chipinfo->ch_ctrl;
 
@@ -667,14 +688,21 @@ static int loopback_dai_prepare(struct snd_pcm_substream *ss,
 {
 	struct snd_pcm_runtime *runtime = ss->runtime;
 	struct loopback *p_loopback = snd_soc_dai_get_drvdata(dai);
-	unsigned int bit_depth = snd_pcm_format_width(runtime->format);
-
-	struct toddr *to = p_loopback->tddr;
+	unsigned int bit_depth;
+	struct toddr *to;
 	unsigned int msb = 32 - 1;
-	unsigned int lsb = 32 - bit_depth;
+	unsigned int lsb;
 	unsigned int toddr_type;
 	struct toddr_fmt fmt;
 	unsigned int src;
+
+	if (!runtime || !p_loopback)
+		return -EINVAL;
+	bit_depth = snd_pcm_format_width(runtime->format);
+	lsb = 32 - bit_depth;
+	to = p_loopback->tddr;
+	if (!to)
+		return -EINVAL;
 
 	if (p_loopback->loopback_trigger_state == TRIGGER_START_ALSA_BUF ||
 	    p_loopback->loopback_trigger_state == TRIGGER_START_VAD_BUF) {
@@ -960,12 +988,16 @@ static int loopback_dai_trigger(struct snd_pcm_substream *ss,
 		tdminlb_fifo_enable(false);
 		tdminlb_enable(p_loopback->datalb_src, false);
 
-		toddr_stopped =
-			aml_toddr_burst_finished(p_loopback->tddr);
-		if (toddr_stopped)
-			aml_toddr_enable(p_loopback->tddr, false);
-		else
-			pr_err("%s(), toddr may be stuck\n", __func__);
+		if (p_loopback->tddr) {
+			toddr_stopped =
+				aml_toddr_burst_finished(p_loopback->tddr);
+			if (toddr_stopped)
+				aml_toddr_enable(p_loopback->tddr, false);
+			else
+				pr_err("%s(), toddr may be stuck\n", __func__);
+		} else {
+			pr_err("%s(), tddr is null\n", __func__);
+		}
 		p_loopback->loopback_trigger_state = TRIGGER_STOP;
 		break;
 	default:
@@ -1097,7 +1129,6 @@ static int loopback_dai_hw_free(struct snd_pcm_substream *ss,
 	struct snd_soc_dai *dai)
 {
 	struct loopback *p_loopback = snd_soc_dai_get_drvdata(dai);
-
 
 	if (p_loopback->datain_chnum > 0) {
 		switch (p_loopback->datain_src) {
@@ -1269,9 +1300,14 @@ static const struct soc_enum datalb_lane_enum =
 static int datain_src_get_enum(struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
-	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
-	struct loopback *p_loopback = dev_get_drvdata(component->dev);
+	struct snd_soc_component *component;
+	struct loopback *p_loopback;
 
+	component = snd_kcontrol_chip(kcontrol);
+	if (!component)
+		return 0;
+
+	p_loopback = dev_get_drvdata(component->dev);
 	if (!p_loopback)
 		return 0;
 
@@ -1283,9 +1319,14 @@ static int datain_src_get_enum(struct snd_kcontrol *kcontrol,
 static int datain_src_set_enum(struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
-	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
-	struct loopback *p_loopback = dev_get_drvdata(component->dev);
+	struct snd_soc_component *component;
+	struct loopback *p_loopback;
 
+	component = snd_kcontrol_chip(kcontrol);
+	if (!component)
+		return 0;
+
+	p_loopback = dev_get_drvdata(component->dev);
 	if (!p_loopback)
 		return 0;
 
@@ -1314,9 +1355,14 @@ static const struct soc_enum datalb_tdminlb_enum =
 static int datalb_tdminlb_get_enum(struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
-	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
-	struct loopback *p_loopback = dev_get_drvdata(component->dev);
+	struct snd_soc_component *component;
+	struct loopback *p_loopback;
 
+	component = snd_kcontrol_chip(kcontrol);
+	if (!component)
+		return 0;
+
+	p_loopback = dev_get_drvdata(component->dev);
 	if (!p_loopback)
 		return 0;
 
@@ -1328,9 +1374,14 @@ static int datalb_tdminlb_get_enum(struct snd_kcontrol *kcontrol,
 static int datalb_tdminlb_set_enum(struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
-	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
-	struct loopback *p_loopback = dev_get_drvdata(component->dev);
+	struct snd_soc_component *component;
+	struct loopback *p_loopback;
 
+	component = snd_kcontrol_chip(kcontrol);
+	if (!component)
+		return 0;
+
+	p_loopback = dev_get_drvdata(component->dev);
 	if (!p_loopback)
 		return 0;
 
@@ -1344,9 +1395,14 @@ static int datalb_tdminlb_set_enum(struct snd_kcontrol *kcontrol,
 static int datalb_tdminlb_lane_get_enum(struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
-	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
-	struct loopback *p_loopback = dev_get_drvdata(component->dev);
+	struct snd_soc_component *component;
+	struct loopback *p_loopback;
 
+	component = snd_kcontrol_chip(kcontrol);
+	if (!component)
+		return 0;
+
+	p_loopback = dev_get_drvdata(component->dev);
 	if (!p_loopback)
 		return 0;
 
@@ -1358,8 +1414,16 @@ static int datalb_tdminlb_lane_get_enum(struct snd_kcontrol *kcontrol,
 static int datalb_tdminlb_lane_set_enum(struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
-	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
-	struct loopback *p_loopback = dev_get_drvdata(component->dev);
+	struct snd_soc_component *component;
+	struct loopback *p_loopback;
+
+	component = snd_kcontrol_chip(kcontrol);
+	if (!component)
+		return 0;
+
+	p_loopback = dev_get_drvdata(component->dev);
+	if (!p_loopback)
+		return 0;
 
 	p_loopback->datalb_lane = ucontrol->value.enumerated.item[0];
 

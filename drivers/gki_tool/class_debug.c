@@ -60,14 +60,14 @@ int amlogic_class_debug_create_dir(const struct attribute_group *group, int debu
 {
 	int ret;
 
-	if (debug_level > debug_class_level) {
-		pr_info("class debug %s group skip\n", group->name);
-		return 0;
-	}
-
 	if (!group || !aml_debug_class) {
 		pr_err("%s param is null\n", __func__);
 		return -EINVAL;
+	}
+
+	if (debug_level > debug_class_level) {
+		pr_info("class debug %s group skip\n", group->name);
+		return 0;
 	}
 
 	ret = sysfs_create_group(aml_debug_class->kobj, group);

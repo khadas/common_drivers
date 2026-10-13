@@ -125,6 +125,8 @@ int cmdline_parse_args(char *args)
 	int i;
 
 	args1 = kstrdup(args, GFP_KERNEL);
+	if (!args1)
+		return -ENOMEM;
 	args0 = args1;
 	args1 = skip_spaces(args1);
 	cpv_count = 0;
@@ -139,8 +141,10 @@ int cmdline_parse_args(char *args)
 	args = skip_spaces(args);
 	i = 0;
 	cpv = kmalloc_array(cpv_count, sizeof(struct cmd_param_val), GFP_KERNEL);
-	if (!cpv)
+	if (!cpv) {
+		cpv_count = 0;
 		return -ENOMEM;
+	}
 
 	while (*args) {
 		args = next_arg(args, &param, &val);
@@ -230,7 +234,7 @@ static int do_free_init_hook(struct kprobe *p, struct pt_regs *regs)
 #ifdef CONFIG_ARM64
 	w = (struct work_struct *)regs->regs[0];
 	instruction_pointer_set(regs, regs->regs[30]);
-#elif CONFIG_ARM
+#elif defined(CONFIG_ARM)
 	w = (struct work_struct *)regs->ARM_r0;
 	instruction_pointer_set(regs, regs->ARM_lr);
 #endif
@@ -244,7 +248,8 @@ static void mod_free_func(struct work_struct *work)
 	unregister_kprobe(&do_free_init_kp);
 
 	// free module init_layout memory, w->func = do_free_init
-	schedule_work(w);
+	if (w)
+		schedule_work(w);
 }
 #endif
 
@@ -331,36 +336,36 @@ static int key_value_get(char *buffer, const struct kernel_param *kp)
 	int i = 0, pos = 0, j;
 
 	while (params[i].name) {
-		pos += sprintf(buffer + pos, "%s", params[i].name);
+		pos += scnprintf(buffer + pos, PAGE_SIZE - pos, "%s", params[i].name);
 
 		for (j = 0; j < params[i].array_size; j++) {
 			switch (params[i].type) {
 			case TYPE_BOOL:
-				pos += sprintf(buffer + pos, "%d",
+				pos += scnprintf(buffer + pos, PAGE_SIZE - pos, "%d",
 					*((bool *)params[i].value + j));
 				break;
 			case TYPE_INT:
-				pos += sprintf(buffer + pos, "%d",
+				pos += scnprintf(buffer + pos, PAGE_SIZE - pos, "%d",
 					*((int *)params[i].value + j));
 				break;
 			case TYPE_UINT:
-				pos += sprintf(buffer + pos, "%u",
+				pos += scnprintf(buffer + pos, PAGE_SIZE - pos, "%u",
 					*((unsigned int *)params[i].value + j));
 				break;
 			case TYPE_ULONG:
-				pos += sprintf(buffer + pos, "%lu",
+				pos += scnprintf(buffer + pos, PAGE_SIZE - pos, "%lu",
 					*((unsigned long *)params[i].value + j));
 				break;
 			case TYPE_LONG:
-				pos += sprintf(buffer + pos, "%ld",
+				pos += scnprintf(buffer + pos, PAGE_SIZE - pos, "%ld",
 					*((long *)params[i].value + j));
 				break;
 			case TYPE_ULLONG:
-				pos += sprintf(buffer + pos, "%llu",
+				pos += scnprintf(buffer + pos, PAGE_SIZE - pos, "%llu",
 					*((unsigned long long *)params[i].value + j));
 				break;
 			case TYPE_LLONG:
-				pos += sprintf(buffer + pos, "%lld",
+				pos += scnprintf(buffer + pos, PAGE_SIZE - pos, "%lld",
 					*((long long *)params[i].value + j));
 				break;
 			default:
@@ -368,10 +373,10 @@ static int key_value_get(char *buffer, const struct kernel_param *kp)
 			}
 
 			if (j != params[i].array_size - 1)
-				pos += sprintf(buffer + pos, ",");
+				pos += scnprintf(buffer + pos, PAGE_SIZE - pos, ",");
 		}
 
-		pos += sprintf(buffer + pos, "\n");
+		pos += scnprintf(buffer + pos, PAGE_SIZE - pos, "\n");
 
 		i++;
 	}

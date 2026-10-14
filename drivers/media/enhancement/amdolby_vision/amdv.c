@@ -2924,8 +2924,10 @@ void reset_dv_param(void)
 		top_info.isr_top1_cnt = 0;
 		memset(&dv5_md_hist.hist[0], 0, sizeof(dv5_md_hist.hist));
 		memset(&dv5_md_hist.l1l4_md[0], 0, sizeof(dv5_md_hist.l1l4_md));
-		memset(dv5_md_hist.hist_vaddr[0], 0, dv5_md_hist.hist_size);
-		memset(dv5_md_hist.hist_vaddr[1], 0, dv5_md_hist.hist_size);
+		if (dv5_md_hist.hist_vaddr[0])
+			memset(dv5_md_hist.hist_vaddr[0], 0, dv5_md_hist.hist_size);
+		if (dv5_md_hist.hist_vaddr[1])
+			memset(dv5_md_hist.hist_vaddr[1], 0, dv5_md_hist.hist_size);
 
 		reset_apo_param();
 		set_amdv_apo_enable(true);

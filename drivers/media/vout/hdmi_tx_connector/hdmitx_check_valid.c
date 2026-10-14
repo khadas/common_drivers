@@ -475,6 +475,10 @@ static int hdmitx_edid_validate_format_para(struct tx_cap *hdmi_tx_cap,
 		if (prxcap->dc_36bit || dv->sup_10b_12b_444 == 0x2)
 			rx_rgb_max_dc = COLORDEPTH_36B;
 
+		/* HDMI does not support 18bpp */
+		if (para->cd == COLORDEPTH_18B)
+			return -EACCES;
+		/* check color space/depth is within RX cap */
 		if (para->cd <= rx_rgb_max_dc)
 			ret = 0;
 		else

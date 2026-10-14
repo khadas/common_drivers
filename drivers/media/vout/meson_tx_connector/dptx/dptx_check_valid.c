@@ -272,7 +272,14 @@ bool dptx_validate_timing_with_basic_cs(struct meson_tx_dev *tx_base, struct tx_
 	if (!dptx_check_tx_cap(tx_base->tx_hw_base, &sw_para, tx_base->tx_cap))
 		return false;
 
-	/* step3: validate bandwidth in tx/rx cap */
+	/* step3: check linkrate and linkcount is valid */
+	if (!((hw_para->lane_count >= DPTX_LANE_COUNT_1 &&
+	       hw_para->lane_count < DPTX_LANE_COUNT_MAX) &&
+	      (hw_para->link_rate >= DPTX_LINK_RATE_1P62GHZ &&
+	       hw_para->link_rate < DPTX_LINK_RATE_MAX)))
+		return false;
+
+	/* step4: validate bandwidth in tx/rx cap */
 	if (!dptx_check_bandwidth_cap((enum number_of_links)hw_para->lane_count,
 		hw_para->link_rate, &tx_base->rxcap, &tx_base->dpcd_cap, tx_base->tx_cap))
 		return false;

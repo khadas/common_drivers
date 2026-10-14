@@ -177,6 +177,8 @@ int dptx_aux_read_dpcd_caps(struct dptx_aux *aux,
 		return -EIO;
 
 	ret = dptx_read_extended_dpcd_cap(aux, dpcd, DPTX_RECEIVER_CAP_SIZE);
+	DPTX_INFO("DPCD_Rx_Cap: Version 0x%x Link Rate 0x%x Lane Count 0x%x\n",
+		  dpcd[0], dpcd[1], dpcd[2]);
 	/* If dpcd version is less than 1.4, ignore return of dptx_read_extended_dpcd_cap */
 	if (dpcd[DP_DPCD_REV] < DP_DPCD_REV_14 && ret < 0)
 		return DPTX_RECEIVER_CAP_SIZE;

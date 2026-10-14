@@ -833,6 +833,8 @@ int dptx_calc_hw_fmt_para(struct meson_tx_dev *tx_base, struct meson_tx_format_p
 	const enum dp_lane_count_e rx_dpcd_max_lc = tx_base->dpcd_buf[DP_MAX_LANE_COUNT] &
 						    DP_MAX_LANE_COUNT_MASK;
 	const enum dp_lane_count_e tx_max_lc = tx_cap->max_lane_count;
+	const enum dp_link_rate_e rx_dpcd_max_lr = tx_base->dpcd_buf[DP_MAX_LINK_RATE];
+	const enum dp_link_rate_e tx_max_lr = DPTX_LINK_RATE_5P40GHZ;
 
 	if (!tx_comm || !sw_para || !hw_para) {
 		DPTX_ERROR("[%s]: invalid input param\n", __func__);
@@ -855,37 +857,16 @@ int dptx_calc_hw_fmt_para(struct meson_tx_dev *tx_base, struct meson_tx_format_p
 
 	hw_para->total_bandwidth = bandwidth;
 	count = max(min(rx_dpcd_max_lc, tx_max_lc), DPTX_LANE_COUNT_1);
-
+	if (is_meson_a9_cpu() && is_meson_rev_a())
+		count = DPTX_LANE_COUNT_1;
+	rate = max(min(rx_dpcd_max_lr, tx_max_lr), DPTX_LINK_RATE_1P62GHZ);
 	/* choose low rate firstly, then count */
-	rate = DPTX_LINK_RATE_1P62GHZ;
-	if (bandwidth <= 1620000 * count) {
-		rate = DPTX_LINK_RATE_1P62GHZ;
-	} else if (bandwidth <= 2700000 * count) {
-		rate = DPTX_LINK_RATE_2P70GHZ;
-	} else if (bandwidth <= 5400000 * count) {
-		rate = DPTX_LINK_RATE_5P40GHZ;
-	} else if (bandwidth <= 8100000 * count) {
-		rate = DPTX_LINK_RATE_8P10GHZ;
-	} else {
+	if (bandwidth > rate * 270000 * count)  {
+		hw_para->link_rate = DPTX_LINK_RATE_UNKNOWN;
+		hw_para->lane_count = DPTX_LANE_COUNT_UNKNOWN;
 		DPTX_DEBUG_VINFO("Too high bandwidth %d %s cs %d cd %d\n", bandwidth, sw_para->name,
 			sw_para->cs, sw_para->cd);
 		return -1;
-	}
-	if (is_meson_a9_cpu() && is_meson_rev_a()) {
-		if (bandwidth <= 1620000) {
-			rate = DPTX_LINK_RATE_1P62GHZ;
-			count = DPTX_LANE_COUNT_1;
-		} else if (bandwidth <= 2700000) {
-			rate = DPTX_LINK_RATE_2P70GHZ;
-			count = DPTX_LANE_COUNT_1;
-		} else if (bandwidth <= 5400000) {
-			rate = DPTX_LINK_RATE_5P40GHZ;
-			count = DPTX_LANE_COUNT_1;
-		} else {
-			DPTX_DEBUG_VINFO("Only 1 lane, high bandwidth %d %s cs %d cd %d\n",
-				bandwidth, sw_para->name, sw_para->cs, sw_para->cd);
-			return -1;
-		}
 	}
 
 	DPTX_DEBUG_VINFO("bandwidth: %s cs %d cd %d bandwidth %dkHz Rate %d Count %d\n",
@@ -1338,6 +1319,9 @@ static void dptx_phy_automated_test(struct dptx_common *tx_comm)
 				     &phy_test_pattern, NULL);
 		}
 	}
+	/* clear force_lr/lc in the end of the automated test */
+	tx_comm->link_train->force_lr = 0;
+	tx_comm->link_train->force_lc = 0;
 }
 
 struct meson_tx_helper_ops dptx_common_helper_ops = {

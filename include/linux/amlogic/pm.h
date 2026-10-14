@@ -24,6 +24,7 @@
 #define	VAD_WAKEUP	13
 #define HDMI_RX_WAKEUP	14
 #define RADAR_GPIO_WAKEUP       16
+#define TP_WAKEUP  18
 
 #if IS_ENABLED(CONFIG_AMLOGIC_GX_SUSPEND)
 unsigned int get_resume_method(void);

@@ -873,7 +873,7 @@ void hdmitx_set_vsif_pkt(void *tx_instance, enum eotf_type type,
 		buffer2[6] = GET_OUI_BYTE2(DOVI_IEEEOUI);
 		if (data->ver2_l11_flag == 1) {
 			buffer2[7] = data->vers.ver2_l11.low_latency |
-				     data->vers.ver2_l11.dolby_vision_signal << 1 |
+				     data->vers.ver2_l11.dobly_vision_signal << 1 |
 				     data->vers.ver2_l11.src_dm_version << 5;
 			/* L11_MD_Present */
 			buffer2[8] = data->vers.ver2_l11.eff_tmax_PQ_hi
@@ -892,7 +892,7 @@ void hdmitx_set_vsif_pkt(void *tx_instance, enum eotf_type type,
 			buffer2[16] = data->vers.ver2_l11.l11_byte3;
 		} else {
 			buffer2[7] = (data->vers.ver2.low_latency) |
-				(data->vers.ver2.dolby_vision_signal << 1) |
+				(data->vers.ver2.dobly_vision_signal << 1) |
 				(data->vers.ver2.src_dm_version << 5);
 			buffer2[8] = (data->vers.ver2.eff_tmax_PQ_hi)
 				| (data->vers.ver2.auxiliary_MD_present << 6)
@@ -1580,7 +1580,7 @@ int meson_tx_hdr_dump(struct meson_tx_hdr *tx_hdr, struct seq_file *s)
 	seq_puts(s, "dv_vsif_para:\n");
 	seq_printf(s, "ver: %u len: %u\n", data->ver, data->length);
 	seq_printf(s, "ll: %u dvsig: %u\n", data->vers.ver2.low_latency,
-		data->vers.ver2.dolby_vision_signal);
+		data->vers.ver2.dobly_vision_signal);
 	seq_printf(s, "bcMD: %u axMD: %u\n", data->vers.ver2.backlt_ctrl_MD_present,
 		data->vers.ver2.auxiliary_MD_present);
 	seq_printf(s, "PQhi: %u PQlow: %u\n", data->vers.ver2.eff_tmax_PQ_hi,

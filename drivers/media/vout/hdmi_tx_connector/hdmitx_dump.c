@@ -186,7 +186,7 @@ int dump_hdmitx_basic_config(struct seq_file *s, void *p)
 	seq_puts(s, "dv_vsif_para:\n");
 	seq_printf(s, "ver: %u len: %u\n", data->ver, data->length);
 	seq_printf(s, "ll: %u dvsig: %u\n", data->vers.ver2.low_latency,
-		data->vers.ver2.dolby_vision_signal);
+		data->vers.ver2.dobly_vision_signal);
 	seq_printf(s, "bcMD: %u axMD: %u\n", data->vers.ver2.backlt_ctrl_MD_present,
 		data->vers.ver2.auxiliary_MD_present);
 	seq_printf(s, "PQhi: %u PQlow: %u\n", data->vers.ver2.eff_tmax_PQ_hi,

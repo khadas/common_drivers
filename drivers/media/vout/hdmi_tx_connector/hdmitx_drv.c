@@ -1106,7 +1106,7 @@ void hdmitx_common_sw_debug_func(struct hdmitx_common *tx_comm, const char *buf)
 			vsif_para.length = 0x1b;
 			vsif_para.ver2_l11_flag = 0;
 			vsif_para.vers.ver2.low_latency = 1;
-			vsif_para.vers.ver2.dolby_vision_signal = 1;
+			vsif_para.vers.ver2.dobly_vision_signal = 1;
 			hdmitx_set_vsif_pkt(tx_comm, 4, 0, &vsif_para, false);
 		} else if (strncmp(tmpbuf2, "sdr", 3) == 0) {
 			data.features = 0x00010100;
@@ -1135,7 +1135,7 @@ void hdmitx_common_sw_debug_func(struct hdmitx_common *tx_comm, const char *buf)
 				vsif_para.length = 0x1b;
 				vsif_para.ver2_l11_flag = 0;
 				vsif_para.vers.ver2.low_latency = 0;
-				vsif_para.vers.ver2.dolby_vision_signal = 1;
+				vsif_para.vers.ver2.dobly_vision_signal = 1;
 				hdmitx_set_vsif_pkt(tx_comm, 1, 1, &vsif_para, false);
 			} else if (tmpbuf2[4] == '1' && tmpbuf2[5] == '0') {
 				/* DV STD packet, but dolby_vision_signal bit cleared */
@@ -1143,7 +1143,7 @@ void hdmitx_common_sw_debug_func(struct hdmitx_common *tx_comm, const char *buf)
 				vsif_para.length = 0x1b;
 				vsif_para.ver2_l11_flag = 0;
 				vsif_para.vers.ver2.low_latency = 0;
-				vsif_para.vers.ver2.dolby_vision_signal = 0;
+				vsif_para.vers.ver2.dobly_vision_signal = 0;
 				hdmitx_set_vsif_pkt(tx_comm, 1, 1, &vsif_para, false);
 			} else if (tmpbuf2[4] == '4' && tmpbuf2[5] == '1') {
 				/* DV LL */
@@ -1151,7 +1151,7 @@ void hdmitx_common_sw_debug_func(struct hdmitx_common *tx_comm, const char *buf)
 				vsif_para.length = 0x1b;
 				vsif_para.ver2_l11_flag = 0;
 				vsif_para.vers.ver2.low_latency = 1;
-				vsif_para.vers.ver2.dolby_vision_signal = 1;
+				vsif_para.vers.ver2.dobly_vision_signal = 1;
 				hdmitx_set_vsif_pkt(tx_comm, 4, 0, &vsif_para, false);
 			}  else if (tmpbuf2[4] == '4' && tmpbuf2[5] == '0') {
 				/* DV LL packet, but dolby_vision_signal bit cleared */
@@ -1159,7 +1159,7 @@ void hdmitx_common_sw_debug_func(struct hdmitx_common *tx_comm, const char *buf)
 				vsif_para.length = 0x1b;
 				vsif_para.ver2_l11_flag = 0;
 				vsif_para.vers.ver2.low_latency = 1;
-				vsif_para.vers.ver2.dolby_vision_signal = 0;
+				vsif_para.vers.ver2.dobly_vision_signal = 0;
 				hdmitx_set_vsif_pkt(tx_comm, 4, 0, &vsif_para, false);
 			} else if (tmpbuf2[4] == '0') {
 				/* exit DV to SDR */

@@ -146,7 +146,7 @@ static struct timer_list tsync_pcr_recover_timer;
 static int tsync_trickmode;
 static int vpause_flag;
 static int apause_flag;
-static bool dolby_avsync_test;
+static bool dobly_avsync_test;
 static int slowsync_enable;
 static int apts_lookup_offset;
 
@@ -1345,8 +1345,8 @@ int tsync_set_apts(unsigned int pts)
 		t = timestamp_pcrscr_get();
 
 	if (tsync_mode == TSYNC_MODE_AMASTER) {
-		/* special used for Dolby Certification AVSync test */
-		if (dolby_avsync_test) {
+		/* special used for Dobly Certification AVSync test */
+		if (dobly_avsync_test) {
 			if (get_vsync_pts_inc_mode() &&
 			    (((int)(timestamp_apts_get() - t) >
 				  60 * TIME_UNIT90K / 1000) ||
@@ -1652,16 +1652,16 @@ static ssize_t pts_audio_store(const struct class *class,
 	return size;
 }
 
-static ssize_t dolby_av_sync_show(const struct class *class,
+static ssize_t dobly_av_sync_show(const struct class *class,
 			const struct class_attribute *attr,
 			char *buf)
 {
 	return sprintf(buf,
 		"avsync:cur value is %d\n 0:no set(default)\n 1:avsync test\n",
-		dolby_avsync_test ? 1 : 0);
+		dobly_avsync_test ? 1 : 0);
 }
 
-static ssize_t dolby_av_sync_store(const struct class *class,
+static ssize_t dobly_av_sync_store(const struct class *class,
 			const struct class_attribute *attr,
 			const char *buf, size_t size)
 {
@@ -1675,9 +1675,9 @@ static ssize_t dolby_av_sync_store(const struct class *class,
 		return -EINVAL;
 
 	if (value == 1)
-		dolby_avsync_test = true;
+		dobly_avsync_test = true;
 	else
-		dolby_avsync_test = false;
+		dobly_avsync_test = false;
 
 	return size;
 }
@@ -2235,7 +2235,7 @@ static CLASS_ATTR_RW(pts_video);
 static CLASS_ATTR_RO(pts_video_u64);
 static CLASS_ATTR_RW(pts_audio);
 static CLASS_ATTR_RO(pts_audio_u64);
-static CLASS_ATTR_RW(dolby_av_sync);
+static CLASS_ATTR_RW(dobly_av_sync);
 static CLASS_ATTR_RW(pts_pcrscr);
 static CLASS_ATTR_RO(pts_pcrscr_u64);
 static CLASS_ATTR_RO(apts_checkin_flag);
@@ -2270,7 +2270,7 @@ static struct attribute *tsync_class_attrs[] = {
 	&class_attr_pts_video_u64.attr,
 	&class_attr_pts_audio.attr,
 	&class_attr_pts_audio_u64.attr,
-	&class_attr_dolby_av_sync.attr,
+	&class_attr_dobly_av_sync.attr,
 	&class_attr_pts_pcrscr.attr,
 	&class_attr_pts_pcrscr_u64.attr,
 	&class_attr_apts_checkin_flag.attr,
@@ -2316,7 +2316,7 @@ int tsync_store_fun(const char *trigger, int id, const char *buf, int size)
 	switch (id) {
 	case 0:	return pts_video_store(NULL, NULL, buf, size);
 	case 1:	return pts_audio_store(NULL, NULL, buf, size);
-	case 2:	return dolby_av_sync_store(NULL, NULL, buf, size);
+	case 2:	return dobly_av_sync_store(NULL, NULL, buf, size);
 	case 3:	return pts_pcrscr_store(NULL, NULL, buf, size);
 	case 4:	return event_store(NULL, NULL, buf, size);
 	case 5:	return mode_store(NULL, NULL, buf, size);
@@ -2364,7 +2364,7 @@ int tsync_show_fun(const char *trigger, int id, char *sbuf, int size)
 		ret = pts_audio_show(NULL, NULL, buf);
 		break;
 	case 2:
-		ret =  dolby_av_sync_show(NULL, NULL, buf);
+		ret =  dobly_av_sync_show(NULL, NULL, buf);
 		break;
 	case 3:
 		ret = pts_pcrscr_show(NULL, NULL, buf);
@@ -2453,7 +2453,7 @@ int tsync_show_fun(const char *trigger, int id, char *sbuf, int size)
 static struct mconfig tsync_configs[] = {
 	MC_FUN_ID("pts_video", tsync_show_fun, tsync_store_fun, 0),
 	MC_FUN_ID("pts_audio", tsync_show_fun, tsync_store_fun, 1),
-	MC_FUN_ID("dolby_av_sync", tsync_show_fun, tsync_store_fun, 2),
+	MC_FUN_ID("dobly_av_sync", tsync_show_fun, tsync_store_fun, 2),
 	MC_FUN_ID("pts_pcrscr", tsync_show_fun, tsync_store_fun, 3),
 	MC_FUN_ID("event", tsync_show_fun, tsync_store_fun, 4),
 	MC_FUN_ID("mode", tsync_show_fun, tsync_store_fun, 5),

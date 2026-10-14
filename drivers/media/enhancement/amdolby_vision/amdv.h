@@ -558,7 +558,7 @@ struct vsif_parameter_s {
 	int backlight_ctrl_md_present;
 	int src_dm_version;
 	int eff_tmax_pq;
-	enum cp_dv_type_eunm dolby_vision_signal;
+	enum cp_dv_type_eunm dobly_vision_signal;
 	int auxi_md_present;
 	int l11_md_present;
 	u8 auxi_runmode;

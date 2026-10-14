@@ -1788,7 +1788,7 @@ void vdin_enable_module_s5(struct vdin_dev_s *devp, bool enable)
 		/* else */
 		/* aml_write_cbus(HHI_VDIN_MEAS_CLK_CNTL, 0x00000000); */
 		vdin_hw_disable_s5(devp);
-		//todo vdin_dolby_mdata_write_en(offset, false);
+		//todo vdin_dobly_mdata_write_en(offset, false);
 	}
 }
 

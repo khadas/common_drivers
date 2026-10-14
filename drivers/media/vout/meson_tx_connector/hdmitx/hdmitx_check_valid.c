@@ -250,7 +250,7 @@ static int hdmitx_edid_validate_format_para(struct tx_cap *hdmi_tx_cap,
 	}
 
 	/* step2: DVI case or VESA Mode, only rgb,8bit */
-	if (prxcap->ieeeoui != HDMI_IEEE_OUI || para->vic >= HDMITX_VESA_OFFSET) {
+	if (prxcap->ieeeoui != HDMI_IEEE_OUI || para->timing.vic >= HDMITX_VESA_OFFSET) {
 		if (para->cd != COLORDEPTH_24B || para->cs != HDMI_COLORSPACE_RGB) {
 			HDMITX_DEBUG_EDID("cs:%d, cd:%d not support by DVI sink or VESA Mode\n",
 				para->cs, para->cd);

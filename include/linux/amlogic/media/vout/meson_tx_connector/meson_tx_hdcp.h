@@ -7,6 +7,10 @@
 #define __MESON_TX_HDCP_H_
 
 #include <linux/miscdevice.h>
+#include <linux/amlogic/media/vout/hdcptx_tee_comm_if.h>
+
+struct hdmitx_common;
+struct hdmitx_hw_common;
 
 enum hdcp_fallback_status {
 	/*

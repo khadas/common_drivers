@@ -265,7 +265,7 @@ static enum vmode_e hdmitx_validate_vmode(char *_mode, unsigned int frac, void *
 	enum vmode_e vmode = VMODE_MAX;
 
 	/* No need to check validate_vmode when HDMI is not connected */
-	if (!tx_comm || !tx_comm->hpd_state) {
+	if (!tx_comm || !tx_comm->base.hpd_state) {
 		HDMITX_ERROR("%s NULL tx_comm pointer\n", __func__);
 		return vmode;
 	}

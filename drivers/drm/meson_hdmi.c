@@ -129,6 +129,9 @@ static enum hdmi_color_depth bitdepth_to_colordepth(int bitdepth)
 	enum hdmi_color_depth color_depth;
 
 	switch (bitdepth) {
+	case 6:
+		color_depth = COLORDEPTH_18B;
+		break;
 	case 8:
 		color_depth = COLORDEPTH_24B;
 		break;
@@ -154,6 +157,9 @@ static int colordepth_to_bitdepth(enum hdmi_color_depth color_depth)
 	int bitdepth;
 
 	switch (color_depth) {
+	case COLORDEPTH_18B:
+		bitdepth = 6;
+		break;
 	case COLORDEPTH_24B:
 		bitdepth = 8;
 		break;

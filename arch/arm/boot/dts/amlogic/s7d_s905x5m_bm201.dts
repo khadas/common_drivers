@@ -179,7 +179,6 @@
 			/* The CTS test is the largest scenario, requiring 364MB */
 			size = <0x16C00000>;
 			alignment = <0x400000>;
-			alloc-ranges = <0x30000000 0x50000000>;
 			linux,contiguous-region;
 		};
 
@@ -230,10 +229,6 @@
 	gpio_leds {
 		compatible = "gpio-leds";
 		status = "okay";
-		pwr_led {
-			label = "pwr_led";
-			default-state = "on";
-		};
 
 		bt_led {
 			label = "bt_led";
@@ -594,7 +589,7 @@
 		startup-delay-us = <7000>;
 		enable-active-high;
 		regulator-boot-on;
-		regulator-always-on;
+		//regulator-always-on;
 	};
 
 	vddq_reg: fixed@vddq_reg {
@@ -696,7 +691,8 @@
 		#sound-dai-cells = <0>;
 		reg = <0x2a>;
 		status = "okay";
-		reset_pin = <&gpio GPIOH_7 GPIO_ACTIVE_HIGH>;
+		vcc5v-supply = <&vcc5v_reg>;
+		reset_pin-gpios = <&gpio GPIOH_7 GPIO_ACTIVE_HIGH>;
 	};
 
 	aw9523: aw9523_led@5b {
@@ -741,22 +737,22 @@
 		};
 	};
 
-	aml_dvb_extern_i2c0: aml_dvb_extern_i2c@1a {
+	aml_dvb_extern_i2c0: aml_dvb_extern_i2c@6c {
+		compatible = "aml_dvb_extern_i2c";
+		dev_name = "cxd2856";
+		reg = <0x6c>;
+		status = "okay";
+	};
+	aml_dvb_extern_i2c1: aml_dvb_extern_i2c@1a {
 		compatible = "aml_dvb_extern_i2c";
 		dev_name = "r836";
 		reg = <0x1a>;
 		status = "okay";
 	};
-	aml_dvb_extern_i2c1: aml_dvb_extern_i2c@62 {
+	aml_dvb_extern_i2c2: aml_dvb_extern_i2c@62 {
 		compatible = "aml_dvb_extern_i2c";
 		dev_name = "av2018";
 		reg = <0x62>;
-		status = "okay";
-	};
-	aml_dvb_extern_i2c2: aml_dvb_extern_i2c@6c {
-		compatible = "aml_dvb_extern_i2c";
-		dev_name = "cxd2856";
-		reg = <0x6c>;
 		status = "okay";
 	};
 };
@@ -788,29 +784,19 @@
 	status = "okay";
 };
 
-&usb_phy20 {
-	portnum = <1>;
+&usbphy0 {
 	status = "okay";
+	u2p@0 {
+		controller-type = <1>; /* 0~3: normal, host, device, otg */
+	};
 };
 
-&usb_phy21 {
-	portnum = <1>;
+&usbphy1 {
 	status = "okay";
-	gpio-vbus-power = "GPIOH_8";
-	gpios = <&gpio GPIOH_8 GPIO_ACTIVE_HIGH>;
-};
-
-&usb_phy30 {
-	status = "okay";
-};
-
-&usb_phy31 {
-	status = "okay";
-};
-
-&crg_otg {
-	status = "okay";
-	controller-type = <1>; /* 0~3: normal, host, device, otg */
+	u2p@0 {
+		gpio-vbus-power = "GPIOH_8";
+		gpios = <&gpio GPIOH_8 GPIO_ACTIVE_HIGH>;
+	};
 };
 
 &crg_drd {
@@ -970,7 +956,7 @@
 };
 
 &ir {
-	status = "disabled";
+	status = "okay";
 	pinctrl-0 = <&remote_pins>;
 	pinctrl-names = "default";
 };
@@ -1073,9 +1059,10 @@
 &amlvecm {
 	compatible = "amlogic, vecm-s7d";
 	dev_name = "aml_vecm";
-	status = "disabled";
+	status = "okay";
 	gamma_en = <0>;/*1:enable ;0:disable*/
 	wb_en = <0>;/*1:enable ;0:disable*/
 	/*0: 709/601  1: bt2020*/
 	tx_op_color_primary = <0>;
 };
+

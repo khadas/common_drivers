@@ -36,6 +36,9 @@
 #include <linux/cpu.h>
 #include <linux/vmalloc.h>
 #include <linux/kthread.h>
+#include <linux/wait.h>
+#include <linux/completion.h>
+#include <linux/time.h>
 
 #define AML_RTOS_NAME "freertos"
 
@@ -62,6 +65,7 @@ static int freertos_finished;
 static DEFINE_MUTEX(freertos_lock);
 static DEFINE_SPINLOCK(freertos_chk_lock);
 static int ipi_rcv, freertos_disabled;
+static bool freertos_class_registered;
 static DECLARE_BITMAP(freertos_irqrsv_mask, RSVED_MAX_IRQ);
 static int freertos_irqrsv_inited;
 static struct dentry *rtos_debug_dir;
@@ -70,7 +74,26 @@ static struct logbuf_t *logbuf;
 static struct dentry *rtos_logbuf_file;
 static DEFINE_MUTEX(freertos_logbuf_lock);
 
+enum logbuf_map_type {
+	LOGBUF_MAP_NONE,
+	LOGBUF_MAP_IOREMAP,
+	LOGBUF_MAP_MEMREMAP,
+	LOGBUF_MAP_VMALLOC
+};
+
+static enum logbuf_map_type logbuf_map;
+
 static int aml_rtos_logbuf_save(void);
+
+static DECLARE_WAIT_QUEUE_HEAD(logbuf_wait);
+static DECLARE_COMPLETION(rtos_done);
+
+static void aml_rtos_logbuf_save_work_fn(struct work_struct *work)
+{
+	aml_rtos_logbuf_save();
+}
+
+static DECLARE_WORK(logbuf_save_work, aml_rtos_logbuf_save_work_fn);
 
 static unsigned long long rtos_time_limit = 5000000000;
 static unsigned long rtos_log_save;
@@ -130,18 +153,20 @@ static int free_rtos_memory(void *data)
 	rmem = of_reserved_mem_lookup(rtos_reserved);
 	if (!rmem) {
 		pr_err("%s no such reserved mem\n", (char *)rtos_reserved->name);
-		return 0;
+		goto put_node;
 	}
 
 	if (!rmem->base || !rmem->size) {
 		pr_err("%s unexpected reserved memory\n", (char *)rtos_reserved->name);
-		return 0;
+		goto put_node;
 	}
 
 	free_reserved_area(__va(rmem->base),
 			   __va(PAGE_ALIGN(rmem->base + rmem->size)),
 			   0,
 			   "free_mem");
+put_node:
+	of_node_put(rtos_reserved);
 	return 0;
 }
 #endif
@@ -164,14 +189,15 @@ static unsigned long freertos_request_info(void)
 	rmem = of_reserved_mem_lookup(rtos_reserved);
 	if (!rmem) {
 		pr_err("%s no such reserved mem\n", (char *)rtos_reserved->name);
-		return 0;
+		goto put_rtos_node;
 	}
 
 	if (!rmem->base || !rmem->size) {
 		pr_err("%s unexpected reserved memory\n", (char *)rtos_reserved->name);
-		return 0;
+		goto put_rtos_node;
 	}
 	info_base = rmem->base;
+	of_node_put(rtos_reserved);
 
 	freertos = of_find_compatible_node(NULL, NULL, "amlogic,freertos");
 	if (!freertos) {
@@ -181,17 +207,30 @@ static unsigned long freertos_request_info(void)
 	r = of_property_read_u32(freertos, "info_offset", &info_offset);
 	if (r < 0) {
 		pr_err("rtos info offset find error\n");
-		return 0;
+		goto put_freertos_node;
 	}
 	pr_debug("rtos base:%lx, info offset:%x\n", info_base, info_offset);
+	of_node_put(freertos);
 
 	return (info_base + info_offset);
+
+put_freertos_node:
+	of_node_put(freertos);
+	return 0;
+
+put_rtos_node:
+	of_node_put(rtos_reserved);
+	return 0;
 }
 
 unsigned long freertos_is_run(void)
 {
+	static unsigned long run_phy = -1;
 	unsigned long phy;
 	struct xrtosinfo_t *info;
+
+	if (run_phy != -1)
+		return run_phy;
 
 	phy = freertos_request_info();
 	if (!phy)
@@ -201,14 +240,17 @@ unsigned long freertos_is_run(void)
 	if (info) {
 		if (info->rtos_run_flag != RTOS_RUN_FLAG) {
 			pr_debug("rtos_run_flag:%x\n", info->rtos_run_flag);
+			memunmap(info);
 			return 0;
 		}
 	} else {
 		pr_err("%s,map freertos info failed\n", __func__);
 		return 0;
 	}
-	iounmap(info);
-	return phy;
+	memunmap(info);
+
+	run_phy = phy;
+	return run_phy;
 }
 EXPORT_SYMBOL(freertos_is_run);
 #else
@@ -270,14 +312,14 @@ int meson_do_core_off(unsigned int cpu)
 {
 	int i, err;
 
-	for (i = 0; i < 10; i++) {
+	for (i = 0; i < 5; i++) {
 		err = meson_psci_affinity_info(cpu);
 		if (err == PSCI_0_2_AFFINITY_LEVEL_OFF) {
 			pr_debug("CPU %d killed.\n", cpu);
 			return 0;
 		}
 
-		usleep_range(10000, 15000);
+		usleep_range(2000, 3000);
 		pr_info("Retrying again to check for CPU kill\n");
 	}
 
@@ -331,7 +373,7 @@ static void freertos_do_finish(int bootup)
 		 *}
 		 */
 		for_each_present_cpu(cpu) {
-			if (rtosinfo->cpumask & (1 << cpu)) {
+			if (rtosinfo->cpumask & (1UL << cpu)) {
 #if IS_ENABLED(CONFIG_AMLOGIC_FREERTOS_NOFITIER) && \
 	(IS_ENABLED(CONFIG_AMLOGIC_FREERTOS_C3) || IS_ENABLED(CONFIG_AMLOGIC_FREERTOS_C4))
 				call_freertos_notifiers(1, NULL);
@@ -341,7 +383,7 @@ static void freertos_do_finish(int bootup)
 					if (freertos_coreup_prepare(cpu, bootup) < 0)
 						continue;
 
-					aml_rtos_logbuf_save();
+					schedule_work(&logbuf_save_work);
 					freertos_coreup(cpu, bootup);
 
 				} else {
@@ -358,6 +400,7 @@ static void freertos_do_finish(int bootup)
 		}
 //done:
 		freertos_finished = 1;
+		complete(&rtos_done);
 	}
 	mutex_unlock(&freertos_lock);
 }
@@ -374,6 +417,9 @@ int freertos_finish(void)
 	int chk = 0;
 	unsigned long flg;
 	unsigned int cpu;
+#if IS_ENABLED(CONFIG_AMLOGIC_FREERTOS_NOFITIER) && IS_ENABLED(CONFIG_AMLOGIC_FREERTOS_T7)
+	int notify = 0;
+#endif
 
 	spin_lock_irqsave(&freertos_chk_lock, flg);
 	cpu = smp_processor_id();
@@ -382,7 +428,7 @@ int freertos_finish(void)
 		pr_info("ipi received\n");
 #if IS_ENABLED(CONFIG_AMLOGIC_FREERTOS_T7)
 		for_each_present_cpu(cpu) {
-			if (rtosinfo->cpumask & (1 << cpu)) {
+			if (rtosinfo->cpumask & (1UL << cpu)) {
 				if (cpu_online(cpu))
 					pr_info("cpu %u already take over\n", cpu);
 				else
@@ -392,7 +438,7 @@ int freertos_finish(void)
 		}
 #else
 		for_each_present_cpu(cpu) {
-			if ((rtosinfo->cpumask & (1 << cpu)) &&
+			if ((rtosinfo->cpumask & (1UL << cpu)) &&
 			    cpu_online(cpu))
 				goto ipircved;
 		}
@@ -405,10 +451,15 @@ ipircved:
 	else if (cpu == 0 && rtosinfo && !freertos_finished &&
 		 rtosinfo->status == ertosstat_release) {
 		pr_info("rtos release driver notified\n");
-		call_freertos_notifiers(1, NULL);
+		notify = 1;
 	}
 #endif
 	spin_unlock_irqrestore(&freertos_chk_lock, flg);
+
+#if IS_ENABLED(CONFIG_AMLOGIC_FREERTOS_NOFITIER) && IS_ENABLED(CONFIG_AMLOGIC_FREERTOS_T7)
+	if (notify)
+		call_freertos_notifiers(1, NULL);
+#endif
 
 	if (chk) {
 		schedule_work(&freertos_work);
@@ -486,12 +537,16 @@ static ssize_t logbuf_read(struct file *file, char __user *buf,
 {
 	const char *p;
 	int cnt = 0, err;
+	long wret;
 
 	while (1) {
-		cnt = _logbuf_get_log(&p);
-		if (cnt > 0 || signal_pending(current))
+		wret = wait_event_interruptible_timeout(logbuf_wait,
+							(cnt = _logbuf_get_log(&p)) > 0,
+							msecs_to_jiffies(100));
+		if (wret == -ERESTARTSYS)
+			return wret;
+		if (cnt > 0)
 			break;
-		usleep_range(1000, 1500);
 	}
 	if (cnt > size)
 		cnt = size;
@@ -499,7 +554,7 @@ static ssize_t logbuf_read(struct file *file, char __user *buf,
 		return 0;
 	err = copy_to_user(buf, p, cnt);
 	if (err)
-		return -1;
+		return -EFAULT;
 	*ppos += cnt;
 	_logbuf_post_get_log(cnt, 0);
 	return cnt;
@@ -531,9 +586,27 @@ static const struct file_operations logbuf_fops = {
 	.release	= logbuf_release,
 };
 
+static void logbuf_unmap(struct logbuf_t *buf, enum logbuf_map_type type)
+{
+	switch (type) {
+	case LOGBUF_MAP_MEMREMAP:
+		memunmap(buf);
+		break;
+	case LOGBUF_MAP_VMALLOC:
+		vfree(buf);
+		break;
+	case LOGBUF_MAP_IOREMAP:
+		iounmap(buf);
+		break;
+	default:
+		break;
+	}
+}
+
 static int aml_rtos_logbuf_save(void)
 {
-	struct logbuf_t *tmpbuf;
+	struct logbuf_t *tmpbuf, *oldbuf;
+	enum logbuf_map_type oldtype;
 
 	if (!rtos_log_save)
 		pr_info("parm rtos_log_save not set\n");
@@ -554,9 +627,19 @@ static int aml_rtos_logbuf_save(void)
 	}
 
 	tmpbuf = vmalloc(rtosinfo->logbuf_len);
-	pr_info("save logbuf addr: %p, tmpbuf addr: %p\n", logbuf,  tmpbuf);
+	if (!tmpbuf)
+		return -ENOMEM;
+	pr_info("save logbuf addr: %p, tmpbuf addr: %p\n", logbuf, tmpbuf);
 	memcpy(tmpbuf, logbuf, rtosinfo->logbuf_len);
+
+	mutex_lock(&freertos_logbuf_lock);
+	oldbuf = logbuf;
+	oldtype = logbuf_map;
 	logbuf = tmpbuf;
+	logbuf_map = LOGBUF_MAP_VMALLOC;
+	mutex_unlock(&freertos_logbuf_lock);
+
+	logbuf_unmap(oldbuf, oldtype);
 
 	return 0;
 }
@@ -576,8 +659,12 @@ static int aml_rtos_logbuf_init(void)
 		rtosinfo->logbuf_phy, rtosinfo->logbuf_len);
 #if IS_ENABLED(CONFIG_AMLOGIC_FREERTOS_IS_MAP)
 	logbuf = memremap(phy, size, MEMREMAP_WB);
+	if (logbuf)
+		logbuf_map = LOGBUF_MAP_MEMREMAP;
 #else
 	logbuf = ioremap_cache(phy, size);
+	if (logbuf)
+		logbuf_map = LOGBUF_MAP_IOREMAP;
 #endif
 	if (!logbuf) {
 		pr_err("map log buffer failed\n");
@@ -592,13 +679,21 @@ static int aml_rtos_logbuf_init(void)
 
 static void aml_rtos_logbuf_deinit(void)
 {
+	struct logbuf_t *buf;
+	enum logbuf_map_type type;
+
 	debugfs_remove(rtos_logbuf_file);
 	rtos_logbuf_file = NULL;
 
-	if (logbuf) {
-		iounmap(logbuf);
-		logbuf = NULL;
-	}
+	mutex_lock(&freertos_logbuf_lock);
+	buf = logbuf;
+	type = logbuf_map;
+	logbuf = NULL;
+	logbuf_map = LOGBUF_MAP_NONE;
+	mutex_unlock(&freertos_logbuf_lock);
+
+	if (buf)
+		logbuf_unmap(buf, type);
 }
 
 #if IS_ENABLED(CONFIG_AMLOGIC_FREERTOS_ANDROID_CTRL)
@@ -625,7 +720,7 @@ static ssize_t android_status_show(const struct class *class,
 {
 	int cnt = 0;
 
-	cnt =  sprintf(buf, "%d\n", rtosinfo->android_status);
+	cnt = sysfs_emit(buf, "%d\n", rtosinfo->android_status);
 
 	return cnt;
 }
@@ -673,7 +768,7 @@ static ssize_t time_limit_show(const struct class *class,
 {
 	int cnt = 0;
 
-	cnt = sprintf(buf, "time limit value :%lld ns\n", rtos_time_limit);
+	cnt = sysfs_emit(buf, "time limit value :%lld ns\n", rtos_time_limit);
 	return cnt;
 }
 static CLASS_ATTR_RW(time_limit);
@@ -698,6 +793,10 @@ static struct class freertos_class = {
 static int aml_rtos_probe(struct platform_device *pdev)
 {
 	rtos_debug_dir = debugfs_create_dir("freertos", NULL);
+	if (!rtos_debug_dir) {
+		pr_err("create debugfs dir failed\n");
+		rtos_debug_dir = NULL;
+	}
 	rtosinfo_phy = freertos_request_info();
 	pr_info("rtosinfo_phy=%lx\n", rtosinfo_phy);
 	if (rtosinfo_phy == 0 || (int)rtosinfo_phy == SMC_UNK)
@@ -719,8 +818,17 @@ static int aml_rtos_probe(struct platform_device *pdev)
 	#endif
 			if (class_register(&freertos_class)) {
 				pr_err("regist freertos_class failed\n");
+#if IS_ENABLED(CONFIG_AMLOGIC_FREERTOS_IS_MAP)
+				memunmap(rtosinfo);
+#else
+				iounmap(rtosinfo);
+#endif
+				rtosinfo = NULL;
+				debugfs_remove(rtos_debug_dir);
+				rtos_debug_dir = NULL;
 				return -EINVAL;
 			}
+			freertos_class_registered = true;
 		}
 		aml_rtos_logbuf_init();
 		freertos_do_finish(1);
@@ -734,8 +842,20 @@ static int aml_rtos_probe(struct platform_device *pdev)
 static int __exit aml_rtos_remove(struct platform_device *pdev)
 {
 	aml_rtos_logbuf_deinit();
-	if (rtosinfo)
+
+	if (freertos_class_registered) {
+		class_unregister(&freertos_class);
+		freertos_class_registered = false;
+	}
+
+	if (rtosinfo) {
+#if IS_ENABLED(CONFIG_AMLOGIC_FREERTOS_IS_MAP)
+		memunmap(rtosinfo);
+#else
 		iounmap(rtosinfo);
+#endif
+		rtosinfo = NULL;
+	}
 
 	debugfs_remove(rtos_debug_dir);
 	return 0;
@@ -745,17 +865,16 @@ static int __exit aml_rtos_remove(struct platform_device *pdev)
 static void aml_rtos_shutdown(struct platform_device *pdev)
 {
 	unsigned long long tick_s = 0, tick_e = 0;
+	unsigned long timeout;
 
 	if (!freertos_finished) {
 		arch_send_ipi_rtos(1);
 		tick_s = sched_clock();
-		while (!freertos_finished) {
-			tick_e = sched_clock() - tick_s;
-			if (tick_e > rtos_time_limit)
-				panic("rtos finished time out\n");
-			usleep_range(500, 1000);
-		}
+		timeout = wait_for_completion_timeout(&rtos_done,
+				msecs_to_jiffies(rtos_time_limit / NSEC_PER_MSEC));
 		tick_e = sched_clock() - tick_s;
+		if (!timeout)
+			pr_err("rtos finished time out, continue shutdown\n");
 	}
 	pr_info("rtos shutdown out, time %lld ns\n", tick_e);
 
@@ -849,7 +968,7 @@ u32 freertos_get_irqregval(u32 val, u32 oldval,
 
 	if (freertos_disabled)
 		return val;
-	if (n > 32 || 32 % n) {
+	if (n == 0 || n > 32 || 32 % n) {
 		pr_err("invalid number of irqs: n=%u\n", n);
 		return 0;
 	}

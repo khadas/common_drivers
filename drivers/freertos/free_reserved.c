@@ -23,9 +23,8 @@
 #include <linux/mm.h>
 #include <linux/printk.h>
 #include <linux/string.h>
+#include <linux/bitops.h>
 #include <linux/compat.h>
-#include <linux/device.h>
-#include <linux/platform_device.h>
 #include <linux/notifier.h>
 #include <linux/kstrtox.h>
 
@@ -36,6 +35,7 @@
 
 static struct reserved_mem res_mem;
 static bool free_memory;
+static unsigned long free_done;
 static dev_t dev_no;
 
 struct aml_free_dev {
@@ -57,7 +57,7 @@ static int __init sample_res_setup(struct reserved_mem *rmem)
 	res_mem.base = rmem->base;
 	res_mem.size = rmem->size;
 	/*rmem->ops = &rmem_fb_ops;*/
-	pr_info("Reserved memory: created fb at 0x%pa, size %ld MiB\n",
+	pr_info("Reserved memory: created autocapture at 0x%pa, size %ld MiB\n",
 		&rmem->base, (unsigned long)rmem->size / SZ_1M);
 	return 0;
 }
@@ -75,7 +75,7 @@ static void free_reserved_highmem(unsigned long start, unsigned long end)
 {
 	for (; start < end; ) {
 		free_highmem_page(phys_to_page(start));
-	start += PAGE_SIZE;
+		start += PAGE_SIZE;
 	}
 }
 #endif
@@ -84,6 +84,12 @@ static void free_reserved_mem(unsigned long start, unsigned long size)
 {
 	unsigned long end = PAGE_ALIGN(start + size);
 	struct page *page, *epage;
+
+	if (!pfn_valid(__phys_to_pfn(start)) ||
+	    !pfn_valid(__phys_to_pfn(end - 1))) {
+		pr_err("reserved memory range invalid\n");
+		return;
+	}
 
 	page = phys_to_page(start);
 	if (PageHighMem(page)) {
@@ -114,14 +120,9 @@ static ssize_t free_reserved_show(const struct class *class,
 			const struct class_attribute *attr,
 			char *buf)
 {
-	if (free_memory == 1)
-		pr_info("Memory is freed at 0x%pa, size %ld MiB\n",
-			&res_mem.base, (unsigned long)res_mem.size / SZ_1M);
-	else
-		pr_info("Memory is reserved at 0x%pa, size %ld MiB\n",
-			&res_mem.base, (unsigned long)res_mem.size / SZ_1M);
-
-	return 0;
+	return sysfs_emit(buf, "%s 0x%pa, size %ld MiB\n",
+		       free_memory ? "freed" : "reserved",
+		       &res_mem.base, (unsigned long)res_mem.size / SZ_1M);
 }
 
 static ssize_t free_reserved_store(const struct class *class,
@@ -137,7 +138,12 @@ static ssize_t free_reserved_store(const struct class *class,
 		return count;
 	}
 
-	if (free_memory == 1) {
+	if (!res_mem.base || !res_mem.size) {
+		pr_err("reserved memory not ready\n");
+		return count;
+	}
+
+	if (test_and_set_bit(0, &free_done)) {
 		pr_info("Memory has been freed\n");
 		return count;
 	}
@@ -161,6 +167,11 @@ static int free_mem_mmap(struct file *file, struct vm_area_struct *vma)
 {
 	int ret = 0;
 
+	if (free_memory) {
+		pr_err("reserved memory has been freed\n");
+		return -EPERM;
+	}
+
 	if (vma->vm_end - vma->vm_start > res_mem.size) {
 		pr_err("vma size is larger than reserved memory\n");
 		return -EINVAL;
@@ -182,7 +193,9 @@ static long free_mem_ioctl(struct file *file, unsigned int cmd,
 {
 	switch (cmd) {
 	case RES_IOCTL_CMD_FREE:{
-		if (free_memory == 1)
+		if (!res_mem.base || !res_mem.size)
+			return -EINVAL;
+		if (test_and_set_bit(0, &free_done))
 			return 0;
 		free_reserved_mem(res_mem.base, res_mem.size);
 		free_memory = 1;
@@ -242,19 +255,30 @@ static int aml_free_probe(struct platform_device *pdev)
 
 	r = register_chrdev(0, FREEMEM_DEV_NAME,
 			    &free_mem_fops);
-	if (r < 0)
-		ret = -EPERM;
+	if (r < 0) {
+		pr_err("couldn't register chrdev\n");
+		class_unregister(&jdev->cls);
+		return -EPERM;
+	}
 	dev_no = r;
-	device_create(&jdev->cls, &pdev->dev,
-		      MKDEV(dev_no, 0),
-		      NULL, FREEMEM_DEV_NAME);
-	return ret;
+
+	if (IS_ERR(device_create(&jdev->cls, &pdev->dev,
+				 MKDEV(dev_no, 0),
+				 NULL, FREEMEM_DEV_NAME))) {
+		pr_err("couldn't create device node\n");
+		unregister_chrdev(dev_no, FREEMEM_DEV_NAME);
+		class_unregister(&jdev->cls);
+		return -EINVAL;
+	}
+
+	return 0;
 }
 
 static int __exit aml_free_remove(struct platform_device *pdev)
 {
 	struct aml_free_dev *jdev = platform_get_drvdata(pdev);
 
+	device_destroy(&jdev->cls, MKDEV(dev_no, 0));
 	class_unregister(&jdev->cls);
 	platform_set_drvdata(pdev, NULL);
 	unregister_chrdev(dev_no, FREEMEM_DEV_NAME);

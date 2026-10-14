@@ -417,9 +417,14 @@ static struct zs_dup_object *zs_record_dup_obj(struct zram *zram, unsigned long 
 		return NULL;
 	}
 
-	new = kmem_cache_alloc(zram->zsobj_cachep, GFP_KERNEL | __GFP_ZERO);
-	if (!new)
+	new = kmem_cache_alloc(zram->zsobj_cachep,
+			       GFP_KERNEL | __GFP_ZERO | __GFP_RETRY_MAYFAIL);
+	if (!new) {
+		atomic_inc(&zram->dup_alloc_fail);
+		pr_err_ratelimited("%s, alloc dup obj failed, total fail:%d\n",
+			__func__, atomic_read(&zram->dup_alloc_fail));
 		return NULL;
+	}
 
 	i = get_hash_list_index(size);
 	new->hash   = hash;
@@ -501,13 +506,14 @@ static int zs_free_dup_obj(struct zram *zram, unsigned long handle, int size, in
 		zs_unmap_object(zram->mem_pool, handle);
 		pr_err("%s, can't find dup obj for handle:%08lx, hash:%8x, size:%d, base:%px, head:%px, looped:%d, index:%d, hidx:%d, flag:%x\n",
 			__func__, handle, hash, size, base, head, looped, index, hidx, zram->table[index].flags);
-		pr_err("dump list:\n");
+		pr_err_ratelimited("dump list:\n");
 		head = *base;
 		while (head) {
-			pr_err("%s, obj:%px, hash:%08x, handle:%lx, size:%d, cnt:%d\n",
+			pr_err_ratelimited("%s, obj:%px, hash:%08x, handle:%lx, size:%d, cnt:%d\n",
 				__func__, head, head->hash, head->handle, head->size, head->refcnt);
 			head = head->next;
 		}
+		zram_set_hidx(zram, index, 0);
 	}
 	spin_unlock_irqrestore(&zram->dedup_lock[i], flag);
 	return ret;
@@ -524,10 +530,11 @@ static ssize_t merge_stat_show(struct device *dev,
 	saved = atomic_read(&zram->merged_size) - obj_size;
 
 	return scnprintf(buf, PAGE_SIZE,
-			"merge size:%8d, merge object:%6d, total zs obj:%d, %d, saved:%d\n",
+			"merge size:%8d, merge object:%6d, total zs obj:%d, %d, saved:%d, alloc fail:%d\n",
 			atomic_read(&zram->merged_size),
 			atomic_read(&zram->merged_objects),
-			obj, obj_size, saved);
+			obj, obj_size, saved,
+			atomic_read(&zram->dup_alloc_fail));
 }
 
 static ssize_t hash_table_stat_show(struct device *dev,

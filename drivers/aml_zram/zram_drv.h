@@ -67,7 +67,11 @@ enum zram_pageflags {
 #define ZS_OBJ_HASH_MAGIC	0xC0000001
 
 
-#define ZS_HIDX_MASK		(0x7ff << 13)
+#if PAGE_SHIFT == 12
+#define ZS_HIDX_MASK		(0x7ffU << 21)
+#elif PAGE_SHIFT == 14
+#define ZS_HIDX_MASK		(0x1ffU << 23)
+#endif
 
 struct zs_dup_object {
 	struct zs_dup_object *next;	/* single list to save storage */
@@ -185,6 +189,7 @@ struct zram {
 	atomic_t merged_objects;
 	atomic_t total_zs_obj;
 	atomic_t random_objects;	/* can't be compressed */
+	atomic_t dup_alloc_fail;	/* dup obj record alloc failed */
 	spinlock_t dedup_lock[ZS_HEAD_HASH_TABLES];
 #endif
 };

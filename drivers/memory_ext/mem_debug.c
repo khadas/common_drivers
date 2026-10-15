@@ -354,6 +354,9 @@ static int update_cma_stat(struct cma *cma, struct cma_stat *stat)
 		return -1;
 	}
 
+	if (!cma->bitmap)
+		return -EINVAL;
+
 	if (!stat->buffer) {
 		pr_err("not alloc stat buffer, suggest: vzalloc(cma->count * 3)\n");
 		return -EINVAL;
@@ -399,7 +402,7 @@ static int update_cma_stat(struct cma *cma, struct cma_stat *stat)
 		}
 	}
 
-	pos += sprintf(buf + pos, "\ncount: %ld, driver: %d, free: %d, anon: %d, file: %d\n",
+	sprintf(buf + pos, "\ncount: %ld, driver: %d, free: %d, anon: %d, file: %d\n",
 			cma->count, stat->driver_c, stat->free_c, stat->anon_c, stat->file_c);
 
 	bitmap_free(bitmap);
@@ -420,6 +423,7 @@ int get_cma_stat(struct cma *cma, struct cma_stat *stat, bool print_log)
 }
 EXPORT_SYMBOL(get_cma_stat);
 
+#define CMA_POOL_BUF_SIZE	512
 static int offset_show;
 static struct cma *g_cma;
 
@@ -428,7 +432,10 @@ static int list_cma_pool(struct cma *cma, void *data)
 	const char *cma_name = cma_get_name(cma);
 	char *buf = (char *)data;
 
-	offset_show += sprintf(buf + offset_show, "\t%s\n", cma_name);
+	if (offset_show < CMA_POOL_BUF_SIZE)
+		offset_show += snprintf(buf + offset_show,
+					CMA_POOL_BUF_SIZE - offset_show,
+					"\t%s\n", cma_name);
 
 	return 0;
 }
@@ -439,7 +446,7 @@ static int cma_stat_show(struct seq_file *m, void *arg)
 	struct cma_stat stat = {0};
 
 	if (!g_cma) {
-		buf = kzalloc(512, GFP_KERNEL);
+		buf = kzalloc(CMA_POOL_BUF_SIZE, GFP_KERNEL);
 		if (!buf)
 			return -ENOMEM;
 

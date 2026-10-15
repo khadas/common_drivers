@@ -742,9 +742,12 @@ void aml_dma_unmap_sg(struct device *dev, struct scatterlist *sgl,
 	struct scatterlist *sg;
 	int i;
 
-	for_each_sg(sgl, sg, nents, i)
+	for_each_sg(sgl, sg, nents, i) {
+		if (!sg)
+			break;
 		aml_dma_unmap_page(dev, sg->dma_address, sg_dma_len(sg), dir,
 			     attrs);
+	}
 }
 
 int aml_dma_map_sg(struct device *dev, struct scatterlist *sgl, int nents,
@@ -754,10 +757,13 @@ int aml_dma_map_sg(struct device *dev, struct scatterlist *sgl, int nents,
 	struct scatterlist *sg;
 
 	for_each_sg(sgl, sg, nents, i) {
+		if (!sg)
+			goto out_unmap;
 		sg->dma_address = aml_dma_map_page(dev, sg_page(sg),
 				sg->offset, sg->length, dir, attrs);
 		if (sg->dma_address == DMA_MAPPING_ERROR)
 			goto out_unmap;
+		/* coverity[NO_EFFECT] */
 		sg_dma_len(sg) = sg->length;
 	}
 
@@ -775,6 +781,8 @@ void aml_dma_sync_sg_for_cpu(struct device *dev,
 	int i;
 
 	for_each_sg(sgl, sg, nents, i) {
+		if (!sg)
+			break;
 		phys_addr_t paddr = dma_to_phys(dev, sg_dma_address(sg));
 
 		if (!dev_is_dma_coherent(dev))
@@ -799,6 +807,8 @@ void aml_dma_sync_sg_for_device(struct device *dev,
 	int i;
 
 	for_each_sg(sgl, sg, nents, i) {
+		if (!sg)
+			break;
 		phys_addr_t paddr = dma_to_phys(dev, sg_dma_address(sg));
 
 		if (unlikely(aml_is_swiotlb_buffer(dev, paddr)))

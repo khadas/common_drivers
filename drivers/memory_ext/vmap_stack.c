@@ -298,8 +298,11 @@ int is_vmap_addr(unsigned long addr)
 {
 	unsigned long start, end;
 
+	if (!avmap || !avmap->root_vm)
+		return 0;
+
 	start = (unsigned long)avmap->root_vm->addr;
-	end   = (unsigned long)avmap->root_vm->addr + avmap->root_vm->size;
+	end   = start + avmap->root_vm->size;
 	if (addr >= start && addr < end)
 		return 1;
 	else
@@ -317,6 +320,10 @@ static struct page *get_vmap_cached_page(int *remain)
 		return NULL;
 	}
 	page = list_first_entry(&avmap->list, struct page, lru);
+	if (!page) {
+		raw_spin_unlock_irqrestore(&avmap->page_lock, flags);
+		return NULL;
+	}
 	list_del(&page->lru);
 	avmap->cached_pages--;
 	*remain = avmap->cached_pages;
@@ -805,6 +812,8 @@ void aml_account_task_stack(struct task_struct *tsk, int account)
 	}
 	stack += STACK_TOP_PAGE_OFF;
 	first_page = vmalloc_to_page((void *)stack);
+	if (!first_page)
+		return;
 	mod_lruvec_page_state(first_page, NR_KERNEL_STACK_KB,
 			      THREAD_SIZE / 1024 * account);
 	if (time_after(jiffies, vmap_debug_jiff + HZ * 5)) {
@@ -862,6 +871,11 @@ void *aml_stack_alloc(int node, struct task_struct *tsk)
 	struct page *page;
 	unsigned long addr, map_addr, flags;
 
+	if (!avmap->root_vm) {
+		addr = __get_free_pages(GFP_KERNEL, THREAD_SIZE_ORDER);
+		return (void *)addr;
+	}
+
 	raw_spin_lock_irqsave(&avmap->vmap_lock, flags);
 	raw_start = avmap->start_bit;
 	bitmap_no = find_next_zero_bit(avmap->bitmap, MAX_TASKS,
@@ -915,7 +929,7 @@ void aml_stack_free(struct task_struct *tsk)
 	struct page *page;
 	unsigned long flags;
 
-	if (unlikely(!is_vmap_addr(stack))) {
+	if (unlikely(!is_vmap_addr(stack) || !avmap->root_vm)) {
 		/* stack get from kmalloc */
 		free_pages(stack, THREAD_SIZE_ORDER);
 		return;

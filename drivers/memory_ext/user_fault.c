@@ -219,7 +219,7 @@ static void show_user_data(unsigned long addr, int nbytes, const char *name)
 						"%04lx ", (unsigned long)p & 0xffff);
 		for (j = 0; j < 8; j++) {
 			int bad;
-			unsigned char data[4];
+			unsigned char data[4] = {};
 
 			bad = __copy_from_user_inatomic(data, (const void *)p, sizeof(u32));
 			if (bad)
@@ -257,9 +257,10 @@ static void show_regs_pfn(struct pt_regs *regs)
 	struct page *page;
 
 	for (i = 0; i < 31; i++) {
-		if ((regs->regs[i] | MTE_TAG_MASK) < (unsigned long)PAGE_OFFSET) {
+		if ((regs->regs[i] | MTE_TAG_MASK) < (unsigned long)PAGE_OFFSET)
 			continue;
-		} else if ((regs->regs[i] | MTE_TAG_MASK) <= (unsigned long)high_memory) {
+
+		if ((regs->regs[i] | MTE_TAG_MASK) <= (unsigned long)high_memory) {
 #if IS_MODULE(CONFIG_AMLOGIC_PAGE_TRACE)
 			page = virt_to_page((void *)regs->regs[i]);
 			if (page)
@@ -501,6 +502,9 @@ static int aml_vma_is_stack_for_current(struct vm_area_struct *vma)
 #ifdef CONFIG_ANON_VMA_NAME
 static struct anon_vma_name *aml_anon_vma_name(struct vm_area_struct *vma)
 {
+	if (!vma->vm_mm)
+		return NULL;
+
 	mmap_assert_locked(vma->vm_mm);
 
 	if (vma->vm_file)
@@ -521,6 +525,9 @@ void show_vma(struct mm_struct *mm, unsigned long addr)
 	dev_t dev = 0;
 	const char *name = NULL;
 
+	if (!mm)
+		return;
+
 	vma = find_vma(mm, addr);
 	if (!vma) {
 		pr_info("can't find vma for %lx\n", addr);
@@ -530,7 +537,7 @@ void show_vma(struct mm_struct *mm, unsigned long addr)
 	file = vma->vm_file;
 	flags = vma->vm_flags;
 	if (file) {
-		struct inode *inode = file_inode(vma->vm_file);
+		struct inode *inode = file_inode(file);
 
 		dev = inode->i_sb->s_dev;
 		ino = inode->i_ino;
@@ -572,11 +579,6 @@ void show_vma(struct mm_struct *mm, unsigned long addr)
 	name = arch_vma_name(vma);
 	if (!name) {
 		pid_t tid;
-
-		if (!mm) {
-			name = "[vdso]";
-			goto done;
-		}
 
 		if (vma->vm_start <= mm->brk &&
 		    vma->vm_end >= mm->start_brk) {
@@ -642,6 +644,9 @@ long __nocfi get_user_pfn(struct mm_struct *mm, unsigned long addr)
 		mm = &init_mm;
 #endif
 
+	if (!mm->pgd)
+		return pfn;
+
 	pgd = pgd_offset(mm, addr);
 
 	do {
@@ -694,7 +699,7 @@ void show_all_pfn(struct task_struct *task, struct pt_regs *regs)
 		top = 31;
 
 	len += snprintf(buf + len, sizeof(buf) - len, "reg              value       pfn  ");
-	len += snprintf(buf + len, sizeof(buf) - len, "reg              value       pfn");
+	snprintf(buf + len, sizeof(buf) - len, "reg              value       pfn");
 	pr_info("%s\n", buf);
 
 	len = 0;
@@ -707,7 +712,7 @@ void show_all_pfn(struct task_struct *task, struct pt_regs *regs)
 		else
 			sprintf(s1, "--------");
 		if (i % 2 == 1) {
-			len += snprintf(buf + len, sizeof(buf) - len,
+			snprintf(buf + len, sizeof(buf) - len,
 					"r%-2d:  %016llx  %s", i, regs->regs[i], s1);
 			pr_info("%s\n", buf);
 			len = 0;
@@ -756,7 +761,7 @@ void show_all_pfn(struct task_struct *task, struct pt_regs *regs)
 
 	top = 16;
 	len += snprintf(buf + len, sizeof(buf) - len, "reg     value       pfn   ");
-	len += snprintf(buf + len, sizeof(buf) - len, "reg     value       pfn");
+	snprintf(buf + len, sizeof(buf) - len, "reg     value       pfn");
 	pr_info("%s\n", buf);
 
 	len = 0;
@@ -772,8 +777,8 @@ void show_all_pfn(struct task_struct *task, struct pt_regs *regs)
 			len += snprintf(buf + len, sizeof(buf) - len, "%s:  %08lx  %s  ",
 				       regidx_to_name[i], regs->uregs[i], s1);
 		} else {
-			len += snprintf(buf + len, sizeof(buf) - len, "%s:  %08lx  %s",
-				       regidx_to_name[i], regs->uregs[i], s1);
+			snprintf(buf + len, sizeof(buf) - len, "%s:  %08lx  %s",
+				 regidx_to_name[i], regs->uregs[i], s1);
 
 			pr_info("%s\n", buf);
 			len = 0;

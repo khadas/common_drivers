@@ -44,7 +44,12 @@ struct page *aml_mlock_page_as_lock_mapping(struct vm_area_struct *vma,
 		pte_t *ptep, pte;
 		int need_restore = 0;
 
+		if (!vmf->pmd)
+			return NULL;
+
 		ptep = pte_offset_map_lock(mm, vmf->pmd, address, &ptl);
+		if (!ptep)
+			return NULL;
 		pte  = *ptep;
 		page = vm_normal_page(vmf->vma, address, pte);
 		if (page && !folio_test_mlocked(page_folio(page))) {
@@ -120,6 +125,9 @@ int aml_is_pin_locked_file(struct page *page)
 {
 	unsigned long pfn;
 
+	if (!aml_pin || !aml_pin->bitmap)
+		return 0;
+
 	pfn = page_to_pfn(page);
 	return test_bit(pfn, aml_pin->bitmap);
 }
@@ -128,6 +136,9 @@ void aml_set_pin_locked_file(struct page *page)
 {
 	unsigned long flags;
 	unsigned long pfn;
+
+	if (!aml_pin || !aml_pin->bitmap)
+		return;
 
 	pfn = page_to_pfn(page);
 	raw_spin_lock_irqsave(&aml_pin->pin_file_lock, flags);
@@ -139,6 +150,9 @@ void aml_clear_pin_locked_file(struct page *page)
 {
 	unsigned long flags;
 	unsigned long pfn;
+
+	if (!aml_pin || !aml_pin->bitmap)
+		return;
 
 	pfn = page_to_pfn(page);
 	raw_spin_lock_irqsave(&aml_pin->pin_file_lock, flags);

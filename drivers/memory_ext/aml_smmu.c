@@ -681,7 +681,7 @@ static int __nocfi aml_atomic_pool_expand(struct device *dev, struct gen_pool *p
 	/* Cannot allocate larger than MAX_ORDER-1 */
 	order = min(get_order(pool_size), NR_PAGE_ORDERS - 1);
 
-	page = aml_dma_alloc_from_contiguous(dev, 1 << order,
+	page = aml_dma_alloc_from_contiguous(dev, (size_t)1 << order,
 						order, false);
 	if (!page)
 		goto out;
@@ -917,9 +917,12 @@ static void __nocfi aml_dma_unmap_sg(struct device *dev, struct scatterlist *sgl
 	struct scatterlist *sg;
 	int i;
 
-	for_each_sg(sgl, sg, nents, i)
+	for_each_sg(sgl, sg, nents, i) {
+		if (!sg)
+			break;
 		aml_dma_unmap_page(dev, sg->dma_address, sg_dma_len(sg), dir,
 			     attrs);
+	}
 }
 
 static int __nocfi aml_dma_map_sg(struct device *dev, struct scatterlist *sgl, int nents,
@@ -929,6 +932,8 @@ static int __nocfi aml_dma_map_sg(struct device *dev, struct scatterlist *sgl, i
 	struct scatterlist *sg;
 
 	for_each_sg(sgl, sg, nents, i) {
+		if (!sg)
+			goto out_unmap;
 		sg->dma_address = aml_dma_map_page(dev, sg_page(sg),
 				sg->offset, sg->length, dir, attrs);
 		if (sg->dma_address == DMA_MAPPING_ERROR)
@@ -950,6 +955,8 @@ static void __nocfi aml_dma_sync_sg_for_cpu(struct device *dev,
 	int i;
 
 	for_each_sg(sgl, sg, nents, i) {
+		if (!sg)
+			break;
 		phys_addr_t paddr = dma_to_phys(dev, sg_dma_address(sg));
 
 		if (!dev_is_dma_coherent(dev))
@@ -974,11 +981,13 @@ static void __nocfi aml_dma_sync_sg_for_device(struct device *dev,
 	int i;
 
 	for_each_sg(sgl, sg, nents, i) {
+		if (!sg)
+			break;
 		phys_addr_t paddr = dma_to_phys(dev, sg_dma_address(sg));
 
 		if (unlikely(aml_is_swiotlb_buffer(dev, paddr)))
 			swiotlb_tbl_sync_single(dev, paddr, sg->length,
-						       dir, SYNC_FOR_DEVICE);
+					       dir, SYNC_FOR_DEVICE);
 
 		if (!dev_is_dma_coherent(dev))
 			aml_arch_sync_dma_for_device(paddr, sg->length,
@@ -1090,6 +1099,9 @@ static u64 __nocfi aml_dma_direct_get_required_mask(struct device *dev)
 {
 	phys_addr_t phys = (phys_addr_t)(aml_max_pfn - 1) << PAGE_SHIFT;
 	u64 max_dma = aml_phys_to_dma_direct(dev, phys);
+
+	if (!max_dma)
+		return 0;
 
 	return (1ULL << (fls64(max_dma) - 1)) * 2 - 1;
 }

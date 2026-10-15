@@ -91,6 +91,9 @@ static ssize_t paddr_read_file(struct file *file, char __user *userbuf,
 	ssize_t len;
 	int ret = -1;
 
+	if (!indio_dev)
+		return -EINVAL;
+
 	if (indio_dev->debugfs_reg_access)
 		ret = indio_dev->debugfs_reg_access(indio_dev,
 					   indio_dev->cached_reg_addr,
@@ -112,6 +115,9 @@ static ssize_t paddr_write_file(struct file *file, const char __user *userbuf,
 	unsigned int val;
 	char buf[80];
 	int ret;
+
+	if (!indio_dev)
+		return -EINVAL;
 
 	count = min_t(size_t, count, (sizeof(buf) - 1));
 	if (copy_from_user(buf, userbuf, count))
@@ -159,11 +165,17 @@ static ssize_t pdump_write_file(struct file *file, const char __user *userbuf,
 			       size_t count, loff_t *ppos)
 {
 	struct seq_file *s = file->private_data;
-	struct aml_ddev *indio_dev = s->private;
+	struct aml_ddev *indio_dev;
 	unsigned long reg;
 	unsigned int val;
 	char buf[80];
 	int ret;
+
+	if (!s)
+		return -EINVAL;
+	indio_dev = s->private;
+	if (!indio_dev)
+		return -EINVAL;
 
 	count = min_t(size_t, count, (sizeof(buf) - 1));
 	if (copy_from_user(buf, userbuf, count))
@@ -194,9 +206,12 @@ static ssize_t pdump_write_file(struct file *file, const char __user *userbuf,
 
 static int dump_show(struct seq_file *s, void *what)
 {
-	unsigned int  i = 0, val;
+	unsigned int  i = 0, val = 0;
 	int ret;
 	struct aml_ddev *indio_dev = s->private;
+
+	if (!indio_dev || !indio_dev->debugfs_reg_access)
+		return -EINVAL;
 
 	for (i = 0; i < indio_dev->size ; i++) {
 		ret = indio_dev->debugfs_reg_access(indio_dev,
@@ -236,6 +251,9 @@ static ssize_t vaddr_read_file(struct file *file, char __user *userbuf,
 	ssize_t len;
 	int ret = -1;
 
+	if (!indio_dev)
+		return -EINVAL;
+
 	if (indio_dev->debugfs_reg_access)
 		ret = indio_dev->debugfs_reg_access(indio_dev,
 					   indio_dev->cached_reg_addr,
@@ -257,6 +275,9 @@ static ssize_t vaddr_write_file(struct file *file, const char __user *userbuf,
 	unsigned int val;
 	char buf[80];
 	int ret;
+
+	if (!indio_dev)
+		return -EINVAL;
 
 	count = min_t(size_t, count, (sizeof(buf) - 1));
 	if (copy_from_user(buf, userbuf, count))
@@ -298,11 +319,17 @@ static ssize_t vdump_write_file(struct file *file, const char __user *userbuf,
 			       size_t count, loff_t *ppos)
 {
 	struct seq_file *s = file->private_data;
-	struct aml_ddev *indio_dev = s->private;
+	struct aml_ddev *indio_dev;
 	unsigned long reg;
 	unsigned int val;
 	char buf[80];
 	int ret;
+
+	if (!s)
+		return -EINVAL;
+	indio_dev = s->private;
+	if (!indio_dev)
+		return -EINVAL;
 
 	count = min_t(size_t, count, (sizeof(buf) - 1));
 	if (copy_from_user(buf, userbuf, count))
@@ -433,7 +460,7 @@ static ssize_t pdump_show(struct kobject *kobj, struct kobj_attribute *attr,
 				char *buf)
 {
 	unsigned long reg = pdump_reg;
-	unsigned int  i = 0, val;
+	unsigned int  i = 0, val = 0;
 	int ret;
 	ssize_t count = 0;
 	int (*reg_access_func)(struct aml_ddev *indio_dev,
@@ -494,9 +521,12 @@ static ssize_t vaddr_store(struct kobject *kobj, struct kobj_attribute *attr,
 static ssize_t vaddr_show(struct kobject *kobj, struct kobj_attribute *attr,
 				char *buf)
 {
-	unsigned int val;
+	unsigned int val = 0;
+	int ret;
 
-	aml_vaddr_access(NULL, vaddr_reg, 0, &val);
+	ret = aml_vaddr_access(NULL, vaddr_reg, 0, &val);
+	if (ret)
+		pr_err("vaddr read failed, ret = %d\n", ret);
 
 	return sprintf(buf, "[0x%lx] = 0x%X\n", vaddr_reg, val);
 }
@@ -559,6 +589,7 @@ int __init aml_reg_init(void)
 	static struct dentry *dir_aml_reg;
 
 	if (IS_ENABLED(CONFIG_DEBUG_FS)) {
+		/* coverity[FORWARD_NULL] */
 		dir_aml_reg = debugfs_create_dir("aml_reg", NULL);
 		if (IS_ERR_OR_NULL(dir_aml_reg)) {
 			pr_warn("failed to create debugfs directory\n");

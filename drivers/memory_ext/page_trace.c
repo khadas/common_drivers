@@ -375,7 +375,7 @@ static void push_ip(struct page_trace *base, struct page_trace *ip)
  */
 static int __nocfi setup_common_caller(unsigned long kaddr, int flag)
 {
-	unsigned long size, offset;
+	unsigned long size = 0, offset = 0;
 	int i = 0, ret;
 
 	for (i = 0; i < COMMON_CALLER_SIZE; i++) {
@@ -670,11 +670,13 @@ static void track_modules_update_filter_list(struct module *mod)
 					kallsyms_symbol_value(sym));
 	}
 
+	/* coverity[FORWARD_NULL] */
 	sort(common_caller, COMMON_CALLER_SIZE, sizeof(struct alloc_caller),
 		sym_cmp, NULL);
 
 	/* must call this func to update max_high parameter */
 	dump_common_caller(0);
+
 }
 
 static int track_modules_notify(struct notifier_block *self,
@@ -712,6 +714,7 @@ static int find_static_common_symbol(void *data)
 	/* match_common_caller(); */
 	aml_kallsyms_on_each_symbol(match_common_caller, NULL);
 #endif
+	/* coverity[FORWARD_NULL] */
 	sort(common_caller, COMMON_CALLER_SIZE, sizeof(struct alloc_caller),
 		sym_cmp, NULL);
 
@@ -1100,6 +1103,8 @@ static void __init set_init_page_trace(struct page *page, unsigned int order, gf
 		trace.migrate_type = aml_gfp_migratetype(flag);
 		trace.order = order;
 		base = find_page_base(page);
+		if (!base)
+			return;
 		push_ip(base, &trace);
 	}
 }
@@ -1176,6 +1181,8 @@ void set_page_trace(struct page *page, unsigned int order, gfp_t flag, void *fun
 
 	val = pack_ip(ip, order, flag, vflag);
 	base = find_page_base(page);
+	if (!base)
+		return;
 	push_ip(base, (struct page_trace *)&val);
 	if (order) {
 		/* in order to easy get trace for high order alloc */
@@ -1201,6 +1208,8 @@ void reset_page_trace(struct page *page, unsigned int order)
 
 	if (page && aml_trace_buffer) {
 		base = find_page_base(page);
+		if (!base)
+			return;
 		cnt = 1 << order;
 	#if DEBUG_PAGE_TRACE
 		check_trace_valid(base);
@@ -1225,6 +1234,8 @@ void replace_page_trace(struct page *new, struct page *old)
 
 	old_trace  = find_page_base(old);
 	new_trace  = find_page_base(new);
+	if (!old_trace || !new_trace)
+		return;
 	*new_trace = *old_trace;
 }
 
@@ -1321,7 +1332,7 @@ struct pagetrace_summary {
 
 static unsigned long __nocfi find_ip_base(unsigned long ip)
 {
-	unsigned long size, offset;
+	unsigned long size = 0, offset = 0;
 	int ret;
 
 #if IS_MODULE(CONFIG_AMLOGIC_PAGE_TRACE)
@@ -1345,6 +1356,9 @@ static int find_page_ip(struct page_trace *trace, struct page_summary *sum,
 	ip = unpack_ip(trace);
 	if (!ip || !trace->ip_data)	/* invalid ip */
 		return 0;
+
+	if (!sum || !mt_cnt)
+		return -EINVAL;
 
 	link  = &root->rb_node;
 	while (*link) {
@@ -1390,6 +1404,9 @@ static void show_page_trace(struct seq_file *m, struct zone *zone,
 	struct page_summary *sum = pt_sum->sum;
 	int *mt_cnt = pt_sum->mt_cnt;
 
+	if (!sum)
+		return;
+
 	seq_printf(m, "%s            %s, %s\n",
 		   "count(KB)", "kaddr", "function");
 	seq_puts(m, "------------------------------\n");
@@ -1398,6 +1415,7 @@ static void show_page_trace(struct seq_file *m, struct zone *zone,
 			continue;
 
 		p = sum + mt_offset[j];
+		/* coverity[FORWARD_NULL] */
 		sort(p, mt_cnt[j], sizeof(*p), trace_cmp, NULL);
 
 		total_mt = 0;
@@ -1501,6 +1519,8 @@ static int update_page_trace(struct seq_file *m, struct zone *zone,
 		page = pfn_to_page(pfn);
 
 		trace = find_page_base(page);
+		if (!trace)
+			continue;
 	#if DEBUG_PAGE_TRACE
 		check_trace_valid(trace);
 	#endif
@@ -1584,6 +1604,7 @@ static int pagetrace_show(struct seq_file *m, void *arg)
 
 	vfree(sum->sum);
 	kfree(sum);
+	m->private = NULL;
 
 	return 0;
 }
@@ -1717,6 +1738,7 @@ static int profile_default_cma_show(struct seq_file *m, void *arg)
 
 	vfree(sum->sum);
 	kfree(sum);
+	m->private = NULL;
 	kfree(tmp_zone);
 
 	return 0;
@@ -1776,6 +1798,11 @@ static void show_hardware(struct seq_file *m, struct zone *zone,
 	int *mt_cnt = pt_sum->mt_cnt;
 	char *filter_buf = kzalloc(128, GFP_KERNEL);
 
+	if (!sum) {
+		kfree(filter_buf);
+		return;
+	}
+
 	seq_printf(m, "%s            %s, %s\n",
 		   "count(KB)", "kaddr", "function");
 	seq_puts(m, "------------------------------\n");
@@ -1786,6 +1813,7 @@ static void show_hardware(struct seq_file *m, struct zone *zone,
 			continue;
 
 		p = sum + mt_offset[j];
+		/* coverity[FORWARD_NULL] */
 		sort(p, mt_cnt[j], sizeof(*p), trace_cmp, NULL);
 
 		total_mt = 0;
@@ -1868,6 +1896,7 @@ static int hardware_show(struct seq_file *m, void *arg)
 
 	vfree(sum->sum);
 	kfree(sum);
+	m->private = NULL;
 	page_trace_filter_slab = old_slab_filter;
 	page_trace_filter_vmalloc = old_vmalloc_filter;
 	page_trace_filter_large_slab = old_large_slab_filter;
@@ -1900,6 +1929,9 @@ static int update_large_slab(struct seq_file *m, struct zone *zone,
 	struct page_summary *sum = pt_sum->sum;
 	int *mt_cnt = pt_sum->mt_cnt;
 
+	if (!sum)
+		return -EINVAL;
+
 	memset(root, 0, sizeof(root));
 	/* loop whole zone */
 	for (pfn = start_pfn; pfn < end_pfn; pfn++) {
@@ -1915,6 +1947,8 @@ static int update_large_slab(struct seq_file *m, struct zone *zone,
 		page = pfn_to_page(pfn);
 
 		trace = find_page_base(page);
+		if (!trace)
+			continue;
 	#if DEBUG_PAGE_TRACE
 		check_trace_valid(trace);
 	#endif
@@ -1986,6 +2020,7 @@ static int large_slab_show(struct seq_file *m, void *arg)
 
 	vfree(sum->sum);
 	kfree(sum);
+	m->private = NULL;
 
 	return 0;
 }
@@ -2013,6 +2048,9 @@ static void show_page_trace2(struct zone *zone,
 	struct page_summary *sum = pt_sum->sum;
 	int *mt_cnt = pt_sum->mt_cnt;
 
+	if (!sum || !mt_cnt)
+		return;
+
 	pr_info("%s            %s, %s\n",
 			"count(KB)", "kaddr", "function");
 	pr_info("------------------------------\n");
@@ -2021,6 +2059,7 @@ static void show_page_trace2(struct zone *zone,
 			continue;
 
 		p = sum + mt_offset[j];
+		/* coverity[FORWARD_NULL] */
 		sort(p, mt_cnt[j], sizeof(*p), trace_cmp, NULL);
 
 		total_mt = 0;
@@ -2319,6 +2358,9 @@ static int __init statistic_before_insmod_mem(void)
 	struct page *page;
 	unsigned long start_pfn, end_pfn, pfn;
 	unsigned int count = 0;
+
+	if (!free_pages_bitmap)
+		return 0;
 
 	aml_for_each_populated_zone(zone) {
 		mark_free_pages(zone);

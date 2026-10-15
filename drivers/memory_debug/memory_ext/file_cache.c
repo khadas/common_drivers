@@ -557,6 +557,7 @@ static int filecache_show(struct seq_file *m, void *arg)
 	now  = sched_clock();
 	tick = now - tick;
 
+	/* coverity[FORWARD_NULL] */
 	sort(fct, fs.files, sizeof(struct file_cache_trace), fcmp, NULL);
 	seq_puts(m, "------------------------------\n");
 	seq_puts(m, "count(KB), active, inactive,     mc,   lc, amc, file name\n");

@@ -273,6 +273,9 @@ static void wp_del(void *data)
 	struct perf_event *bp;
 
 	bp = (struct perf_event *)data;
+	if (!bp || !bp->pmu)
+		return;
+
 	bp->pmu->del(bp, PERF_EF_UPDATE);
 	pr_info("del for wp:%lx, wp:%p\n",
 		(unsigned long)bp->attr.bp_addr, bp);
@@ -283,6 +286,9 @@ static void wp_add(void *data)
 	struct perf_event *bp;
 
 	bp = (struct perf_event *)data;
+	if (!bp || !bp->pmu)
+		return;
+
 	bp->pmu->add(bp, PERF_EF_START);
 	pr_info("add for wp:%lx, wp:%p\n",
 		(unsigned long)bp->attr.bp_addr, bp);
@@ -532,6 +538,8 @@ static ssize_t watch_addr_store(const struct class *class,
 		return -EINVAL;
 
 	ret = aml_watch_point_register(addr, len, type, NULL);
+	if (ret < 0)
+		return ret;
 
 	return count;
 }

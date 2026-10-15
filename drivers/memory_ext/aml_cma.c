@@ -113,6 +113,7 @@ static inline unsigned long *get_pageblock_bitmap(const struct page *page,
 							unsigned long pfn)
 {
 #ifdef CONFIG_SPARSEMEM
+	/* coverity[NULL_RETURNS] */
 	return section_to_usemap(__pfn_to_section(pfn));
 #else
 	return page_zone(page)->pageblock_flags;
@@ -194,6 +195,9 @@ static void cma_clear_bitmap(struct cma *cma, unsigned long pfn,
 
 	bitmap_no = (pfn - cma->base_pfn) >> cma->order_per_bit;
 	bitmap_count = cma_bitmap_pages_to_bits(cma, count);
+
+	if (!cma->bitmap)
+		return;
 
 	spin_lock_irqsave(&cma->lock, flags);
 	bitmap_clear(cma->bitmap, bitmap_no, bitmap_count);
@@ -788,7 +792,7 @@ static struct folio *get_migrate_page(struct folio *src, unsigned long private)
 		gfp_mask |= GFP_TRANSHUGE;
 		order = folio_order(src);
 	}
-	zidx = zone_idx(folio_zone(src));
+	zidx = page_zonenum(&src->page);
 	if (is_highmem_idx(zidx) || zidx == ZONE_MOVABLE)
 		gfp_mask |= __GFP_HIGHMEM;
 
@@ -987,7 +991,7 @@ static int __nocfi cma_boost_work_func(void *cma_data)
 	struct cma_pcp *c_work;
 	struct work_cma *job;
 	unsigned long pfn, end;
-	int ret = -1;
+	int ret;
 	int this_cpu;
 	int try_times = 0;
 	struct compact_control cc = {
@@ -1024,6 +1028,10 @@ again:
 			goto next;
 		}
 		job = list_first_entry(&work_list, struct work_cma, list);
+		if (!job) {
+			raw_spin_unlock(&work_list_lock);
+			goto next;
+		}
 		list_del(&job->list);
 		raw_spin_unlock(&work_list_lock);
 
@@ -1084,7 +1092,7 @@ static int cma_enabled_work_fn(void *data)
 {
 	struct sysinfo i;
 
-	while (1) {
+	while (!kthread_should_stop()) {
 		if (!cma_enabled) {
 			si_swapinfo(&i);
 
@@ -1289,7 +1297,7 @@ static int __nocfi __aml_check_pageblock_isolate(unsigned long pfn,
 			 * the correct MIGRATE_ISOLATE freelist. There is no
 			 * simple way to verify that as VM_BUG_ON(), though.
 			 */
-			pfn += 1 << buddy_order(page);
+			pfn += 1UL << buddy_order(page);
 		} else if ((flags & MEMORY_OFFLINE) && PageHWPoison(page)) {
 			/* A HWPoisoned page cannot be also PageBuddy */
 			pfn++;
@@ -1440,7 +1448,7 @@ static unsigned long aml_find_large_buddy(unsigned long start_pfn)
 	/*
 	 * Found a preceding buddy, but does it straddle?
 	 */
-	if (pfn + (1 << buddy_order(page)) > start_pfn)
+	if (pfn + (1UL << buddy_order(page)) > start_pfn)
 		return pfn;
 
 	/* Nothing found */
@@ -2136,7 +2144,7 @@ __setup("cma_check_delay=", cma_check_delay_setup);
 static void aml_cma_free_corruption_check(unsigned long pfn, unsigned int nr_pages)
 {
 	unsigned long long magic = 0x0123456789abcdefLL;
-	size_t total_size = nr_pages << PAGE_SHIFT;
+	size_t total_size = (size_t)nr_pages << PAGE_SHIFT;
 	void *start_addr;
 	void *end_addr;
 	unsigned long long *p;
@@ -2156,7 +2164,6 @@ static void aml_cma_free_corruption_check(unsigned long pfn, unsigned int nr_pag
 		if (!start_addr) {
 			pr_emerg("vmap failed !!!\n");
 			kvfree(pages);
-			pages = NULL;
 			return;
 		}
 #ifdef CONFIG_AMLOGIC_CMA
@@ -2444,7 +2451,8 @@ static void aml_cma_alloc(void *data, struct cma *cma, unsigned long count,
 		unsigned int align, gfp_t gfp_mask, struct page **rpage, bool *bypass)
 {
 	unsigned long mask, offset;
-	unsigned long pfn = -1;
+	unsigned long *bitmap;
+	unsigned long pfn;
 	unsigned long start = 0;
 	unsigned long bitmap_maxno, bitmap_no, bitmap_count;
 	unsigned long i;
@@ -2467,6 +2475,8 @@ static void aml_cma_alloc(void *data, struct cma *cma, unsigned long count,
 
 	if (!cma || !cma->count || !cma->bitmap)
 		goto out;
+
+	bitmap = cma->bitmap;
 
 	cma_alloc_trace_start(cma->name, count);
 
@@ -2492,7 +2502,7 @@ static void aml_cma_alloc(void *data, struct cma *cma, unsigned long count,
 	//trace_android_vh_cma_alloc_retry(cma->name, &max_retries);
 	for (;;) {
 		spin_lock_irq(&cma->lock);
-		bitmap_no = bitmap_find_next_zero_area_off(cma->bitmap,
+		bitmap_no = bitmap_find_next_zero_area_off(bitmap,
 				bitmap_maxno, start, bitmap_count, mask,
 				offset);
 		if (bitmap_no >= bitmap_maxno) {
@@ -2522,7 +2532,7 @@ static void aml_cma_alloc(void *data, struct cma *cma, unsigned long count,
 				break;
 			}
 		}
-		bitmap_set(cma->bitmap, bitmap_no, bitmap_count);
+		bitmap_set(bitmap, bitmap_no, bitmap_count);
 		/*
 		 * It's safe to drop the lock here. We've marked this region for
 		 * our exclusive use. If the migration fails we will take the
@@ -2609,7 +2619,8 @@ out:
 	*bypass = 1;
 	*rpage = page;
 
-	cma_alloc_trace_end(cma->name, count, page);
+	if (cma)
+		cma_alloc_trace_end(cma->name, count, page);
 }
 
 static void *get_symbol_addr(const char *symbol_name)

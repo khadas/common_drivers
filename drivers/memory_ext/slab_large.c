@@ -35,6 +35,8 @@
 #if IS_MODULE(CONFIG_AMLOGIC_MEMORY_SLAB_LARGE)
 #define PF_ANY(page, enforce)   PF_POISONED_CHECK(page)
 
+/* coverity[ARRAY_VS_SINGLETON] */
+/* coverity[CONSTANT_EXPRESSION_RESULT] */
 PAGEFLAG(OwnerPriv1, owner_priv_1, PF_ANY) TESTCLEARFLAG(OwnerPriv1, owner_priv_1, PF_ANY)
 #endif
 
@@ -78,7 +80,7 @@ void *aml_slub_alloc_large(int node, size_t size, gfp_t flags, int order)
 	page = alloc_pages_node(node, flags, order);
 	if (page) {
 		unsigned long used_pages = PAGE_ALIGN(size) / PAGE_SIZE;
-		unsigned long total_pages = 1 << order;
+		unsigned long total_pages = 1UL << order;
 		unsigned long saved = 0;
 		unsigned long fun = 0;
 		int i;
@@ -170,15 +172,13 @@ static void __maybe_unused slub_alloc_large_hook(void *data, size_t size, gfp_t 
 
 	flags |= __GFP_COMP;
 
-	if (size < (PAGE_SIZE * (1 << order))) {
+	if (size < (PAGE_SIZE * (1ULL << order))) {
 		page = aml_slub_alloc_large(node, size, flags, order);
 		if (page) {
 			folio = page_folio(page);
 			*ptr = folio_address(folio);
 			lruvec_stat_mod_folio(folio, NR_SLAB_UNRECLAIMABLE_B,
 					PAGE_ALIGN(size));
-		} else {
-			folio = NULL;
 		}
 	} else {
 		folio = (struct folio *)alloc_pages_node_noprof(node, flags, order);

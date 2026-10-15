@@ -229,7 +229,7 @@ static int amlogic_pcie_phy_c5_init(struct amlogic_pcie_phy *pcie_phy)
 		if (val & BIT(12)) {
 			ret = regmap_update_bits(pcie_phy->regmap,
 						 0x3c, GENMASK(18, 16),
-						 ((val & GENMASK(9, 7)) >> 7));
+						 (((val & GENMASK(9, 7)) >> 7) << 16));
 			if (ret)
 				return ret;
 		}
@@ -240,11 +240,11 @@ static int amlogic_pcie_phy_c5_init(struct amlogic_pcie_phy *pcie_phy)
 	if (ret)
 		return ret;
 
-	ret = regmap_update_bits(pcie_phy->regmap, 0x5c, BIT(20), 1);
+	ret = regmap_update_bits(pcie_phy->regmap, 0x5c, BIT(20), BIT(20));
 	if (ret)
 		return ret;
 
-	ret = regmap_update_bits(pcie_phy->regmap, 0x54, BIT(5), 1);
+	ret = regmap_update_bits(pcie_phy->regmap, 0x54, BIT(5), BIT(5));
 	if (ret)
 		return ret;
 

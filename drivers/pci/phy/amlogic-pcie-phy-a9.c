@@ -89,7 +89,7 @@ static int amlogic_pcie_phy_do_phy_apb_reset(struct amlogic_pcie_phy *pcie_phy)
 					 "pcie-phy-apb-rst",
 					 reg, ARRAY_SIZE(reg));
 	if (ret) {
-		dev_err(dev, "failed to request pcie_reset_number\n");
+		dev_err(dev, "failed to request pcie-phy-apb-rst\n");
 		return ret;
 	}
 
@@ -262,7 +262,7 @@ static int amlogic_pcie_phy_configure_pll(struct amlogic_pcie_phy *pcie_phy)
 	mutex_lock(&pll_lock);
 
 	num_groups = of_property_count_u32_elems(np, "pll_groups");
-	if (num_groups <= 0) {
+	if (num_groups <= 0 || num_groups > ARRAY_SIZE(groups)) {
 		dev_err(dev, "Missing pll_groups property\n");
 		ret = -EINVAL;
 		goto unlock;
@@ -281,7 +281,6 @@ static int amlogic_pcie_phy_configure_pll(struct amlogic_pcie_phy *pcie_phy)
 		u32 lock_mask = groups[g * 5 + 2];
 		int start = groups[g * 5 + 3];
 		int end = groups[g * 5 + 4];
-		bool locked = false;
 
 		dev_dbg(dev,
 			"PHY%d: configuring PLL%d (settings %d-%d) reg=0x%x, mask=0x%x\n",
@@ -289,7 +288,6 @@ static int amlogic_pcie_phy_configure_pll(struct amlogic_pcie_phy *pcie_phy)
 
 		ret = regmap_read(pcie_phy->regmap, lock_reg, &val);
 		if (!ret && ((val & lock_mask) == lock_mask)) {
-			locked = true;
 			dev_dbg(dev, "PHY%d: PLL%d already locked\n",
 				pcie_phy->port_num, group_id);
 			continue;
@@ -336,7 +334,7 @@ static int amlogic_pcie_phy_a9_init(struct amlogic_pcie_phy *pcie_phy)
 
 	ret = pm_runtime_get_sync(pcie_phy->dev);
 	if (ret < 0)
-		return ret;
+		goto err_phy_cfg;
 
 	ret = amlogic_pcie_phy_apb_reset(pcie_phy);
 	if (ret)
@@ -382,11 +380,11 @@ static int amlogic_pcie_phy_a9_init(struct amlogic_pcie_phy *pcie_phy)
 			if (ret)
 				goto err_phy_cfg;
 
-			ret = regmap_update_bits(pcie_phy->regmap, 0x105c, BIT(20), 1);
+			ret = regmap_update_bits(pcie_phy->regmap, 0x105c, BIT(20), BIT(20));
 			if (ret)
 				goto err_phy_cfg;
 
-			ret = regmap_update_bits(pcie_phy->regmap, 0x1054, BIT(5), 1);
+			ret = regmap_update_bits(pcie_phy->regmap, 0x1054, BIT(5), BIT(5));
 			if (ret)
 				goto err_phy_cfg;
 
@@ -411,11 +409,11 @@ static int amlogic_pcie_phy_a9_init(struct amlogic_pcie_phy *pcie_phy)
 		if (ret)
 			goto err_phy_cfg;
 
-		ret = regmap_update_bits(pcie_phy->regmap, 0x5c, BIT(20), 1);
+		ret = regmap_update_bits(pcie_phy->regmap, 0x5c, BIT(20), BIT(20));
 		if (ret)
 			goto err_phy_cfg;
 
-		ret = regmap_update_bits(pcie_phy->regmap, 0x54, BIT(5), 1);
+		ret = regmap_update_bits(pcie_phy->regmap, 0x54, BIT(5), BIT(5));
 		if (ret)
 			goto err_phy_cfg;
 
@@ -427,7 +425,7 @@ static int amlogic_pcie_phy_a9_init(struct amlogic_pcie_phy *pcie_phy)
 	if (pcie_phy->num_lanes == 1 && pcie_phy->port_num == 2) {
 		void __iomem *comb_phy_base;
 
-		comb_phy_base = ioremap(0xfe0086e0, 0x4);
+		comb_phy_base = devm_ioremap(dev, 0xfe0086e0, 0x4);
 		/* [00]=hsgmi [01]=pcie2 [10]=usb3 [11]=usb3 */
 		writel(0x1, comb_phy_base);
 		dev_dbg(dev, "PCIe comb phy sel =0x%x\n", readl(comb_phy_base));
@@ -471,7 +469,7 @@ static int amlogic_pcie_phy_a9_init(struct amlogic_pcie_phy *pcie_phy)
 			if (val & BIT(12)) {
 				ret = regmap_update_bits(pcie_phy->regmap,
 							 0x3c, GENMASK(20, 16),
-							 ((val & GENMASK(11, 7)) >> 7));
+							 ((val & GENMASK(11, 7)) >> 7) << 16);
 				if (ret)
 					goto err_phy_cfg;
 			}
@@ -480,14 +478,14 @@ static int amlogic_pcie_phy_a9_init(struct amlogic_pcie_phy *pcie_phy)
 				/* puio */
 				ret = regmap_update_bits(pcie_phy->regmap,
 							 0x3c, GENMASK(14, 12),
-							 ((val & GENMASK(5, 3)) >> 3));
+							 ((val & GENMASK(5, 3)) >> 3) << 12);
 				if (ret)
 					goto err_phy_cfg;
 
 				/* pdio */
 				ret = regmap_update_bits(pcie_phy->regmap,
 							 0x3c, GENMASK(10, 8),
-							 val & GENMASK(2, 0));
+							 (val & GENMASK(2, 0)) << 8);
 				if (ret)
 					goto err_phy_cfg;
 			}
@@ -496,13 +494,13 @@ static int amlogic_pcie_phy_a9_init(struct amlogic_pcie_phy *pcie_phy)
 			if (val & BIT(17)) {
 				ret = regmap_update_bits(pcie_phy->regmap,
 							 0x7c, GENMASK(7, 4),
-							 ((val & GENMASK(16, 13)) >> 13));
+							 ((val & GENMASK(16, 13)) >> 13) << 4);
 				if (ret)
 					goto err_phy_cfg;
 
 				ret = regmap_update_bits(pcie_phy->regmap,
 							 0x80, GENMASK(7, 4),
-							 ((val & GENMASK(16, 13)) >> 13));
+							 ((val & GENMASK(16, 13)) >> 13) << 4);
 				if (ret)
 					goto err_phy_cfg;
 			}
@@ -517,7 +515,7 @@ static int amlogic_pcie_phy_a9_init(struct amlogic_pcie_phy *pcie_phy)
 			if (val & BIT(12)) {
 				ret = regmap_update_bits(pcie_phy->regmap,
 							 0x44 + offset, GENMASK(24, 20),
-							 ((val & GENMASK(11, 7)) >> 7));
+							 ((val & GENMASK(11, 7)) >> 7) << 20);
 				if (ret)
 					goto err_phy_cfg;
 			}
@@ -526,7 +524,7 @@ static int amlogic_pcie_phy_a9_init(struct amlogic_pcie_phy *pcie_phy)
 			if (val & BIT(22)) {
 				ret = regmap_update_bits(pcie_phy->regmap,
 							 0x44 + offset, GENMASK(31, 28),
-							 ((val & GENMASK(21, 18)) >> 18));
+							 ((val & GENMASK(21, 18)) >> 18) << 28);
 				if (ret)
 					goto err_phy_cfg;
 			}
@@ -535,19 +533,19 @@ static int amlogic_pcie_phy_a9_init(struct amlogic_pcie_phy *pcie_phy)
 			if (val & BIT(27)) {
 				ret = regmap_update_bits(pcie_phy->regmap,
 							 0x7c + offset, GENMASK(7, 4),
-							 ((val & GENMASK(26, 23)) >> 23));
+							 ((val & GENMASK(26, 23)) >> 23) << 4);
 				if (ret)
 					goto err_phy_cfg;
 
 				ret = regmap_update_bits(pcie_phy->regmap,
 							 0x80 + offset, GENMASK(7, 4),
-							((val & GENMASK(26, 23)) >> 23));
+							((val & GENMASK(26, 23)) >> 23) << 4);
 				if (ret)
 					goto err_phy_cfg;
 
 				ret = regmap_update_bits(pcie_phy->regmap,
 							 0x84 + offset, GENMASK(7, 4),
-							 ((val & GENMASK(26, 23)) >> 23));
+							 ((val & GENMASK(26, 23)) >> 23) << 4);
 				if (ret)
 					goto err_phy_cfg;
 			}
@@ -569,6 +567,7 @@ err_phy_cfg:
 		clk_disable_unprepare(pcie_phy->pcie_phy_clk);
 	if (__clk_is_enabled(pcie_phy->pcie_apb_bus_clk))
 		clk_disable_unprepare(pcie_phy->pcie_apb_bus_clk);
+	pm_runtime_put_sync(pcie_phy->dev);
 	return ret;
 
 err_pcie_phy_clk:

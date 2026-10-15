@@ -1406,7 +1406,7 @@ void hdmitx_common_edid_clear(struct hdmitx_common *tx_comm)
 	}
 	/* clear edid */
 	meson_tx_edid_buffer_clear(tx_comm->base.edid_buf, sizeof(tx_comm->base.edid_buf));
-	meson_tx_clear_rx_cap(&tx_comm->base.rxcap);
+	meson_tx_clear_rx_cap(&tx_comm->base);
 	/* if (tx_comm->hdmi_repeater == 1) */
 	/* rx_edid_physical_addr(0, 0, 0, 0); */
 }
@@ -1870,7 +1870,7 @@ void hdmitx_edid_process(struct hdmitx_common *tx_comm, bool boot_flag, bool drm
 	prxcap = &tx_comm->base.rxcap;
 
 	if (boot_flag || tx_comm->edid_parse_dbg) {
-		meson_tx_clear_rx_cap(prxcap);
+		meson_tx_clear_rx_cap(&tx_comm->base);
 		prxcap->edid_parsing = meson_tx_edid_check_valid(prxcap, tx_comm->base.edid_buf,
 				tx_comm->base.conn_dev.connector_type);
 		/* if edid is valid, parse edid, otherwise set fallback mode */
@@ -1887,7 +1887,7 @@ void hdmitx_edid_process(struct hdmitx_common *tx_comm, bool boot_flag, bool drm
 		}
 		hdmitx_common_edid_tracer_post_proc(tx_comm, prxcap);
 	} else if (!drm_parse_part) {
-		meson_tx_clear_rx_cap(prxcap);
+		meson_tx_clear_rx_cap(&tx_comm->base);
 		prxcap->edid_parsing = meson_tx_edid_check_valid(prxcap, tx_comm->base.edid_buf,
 				tx_comm->base.conn_dev.connector_type);
 		/* step1: hdmitx parse part */

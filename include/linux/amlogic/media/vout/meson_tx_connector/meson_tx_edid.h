@@ -152,6 +152,7 @@
 
 struct rx_cap;
 struct seq_file;
+struct meson_tx_dev;
 
 struct displayid_header {
 	u8 rev;
@@ -852,7 +853,7 @@ int meson_tx_displayid_print_rx_cap(struct display_id_cap *disp_id_cap, char *bu
 int meson_tx_edid_print_rx_cap(const struct rx_cap *prxcap, char *buffer, int buffer_len);
 void meson_tx_edid_raw_data_print(u8 *edid_buf, int connector_type);
 void meson_tx_edid_buffer_clear(u8 *edid_buf, int size);
-void meson_tx_clear_rx_cap(struct rx_cap *prxcap);
+void meson_tx_clear_rx_cap(struct meson_tx_dev *tx_dev);
 bool meson_tx_edid_support_y422(struct rx_cap *prxcap);
 void meson_tx_edid_phy_addr_parse(struct rx_cap *prxcap, u8 *edid_buf);
 int meson_tx_edid_audio_parse(struct rx_cap *prxcap, u8 *block_buf, int connector_type);

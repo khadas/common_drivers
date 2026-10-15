@@ -880,7 +880,7 @@ static int amhdmitx_probe(struct platform_device *pdev)
 	/* reset EDID/vinfo */
 	if (!tx_comm->base.forced_edid) {
 		meson_tx_edid_buffer_clear(tx_dev->edid_buf, sizeof(tx_dev->edid_buf));
-		meson_tx_clear_rx_cap(&tx_dev->rxcap);
+		meson_tx_clear_rx_cap(tx_dev);
 	}
 	/*
 	 * hpd process of bootup stage, need to be done in probe

@@ -4274,23 +4274,29 @@ static ssize_t debug_keep_mode_store(const struct class *class,
 bool codec_mm_scatter_available_check(int alloc)
 {
 	struct codec_mm_mgt_s *mgt = get_mem_mgt();
+	int owner_watermark;
 
-	/* if codec_mm_scatter_watermark has been configed, use scatter
-	 * free size to check, else use reserved size to check
-	 */
-	if (mgt->codec_mm_scatter_watermark) {
+	owner_watermark = codec_mm_scatter_get_owner_watermark_size();
+	if (owner_watermark) {
+		if (mgt->alloced_for_sc_size <= owner_watermark)
+			return true;
+		codec_pr_dbg(CODEC_DBG_MEM_EXT_INFO,
+			"[%s]owner watermark reached. (used:%d/%d)\n",
+			__func__, mgt->alloced_for_sc_size, owner_watermark);
+	} else if (mgt->codec_mm_scatter_watermark) {
 		if (mgt->codec_mm_scatter_free_size > alloc)
 			return true;
+		codec_pr_dbg(CODEC_DBG_MEM_EXT_INFO,
+			"[%s]scatter watermark not enough. (watermark:%d/%d)\n",
+			__func__, mgt->codec_mm_scatter_free_size,
+			mgt->codec_mm_scatter_watermark);
 	} else {
+		/* else use reserved size to check. */
 		if (codec_mm_get_free_size() >
 			codec_mm_scatter_get_reserved_size())
 			return true;
 	}
-	codec_pr_dbg(CODEC_DBG_MEM_EXT_INFO,
-			"[%s]%s not enough. (watermark:%d/%d)\n", __func__,
-			mgt->codec_mm_for_linear ? "scatter watermark" : "reserved",
-			mgt->codec_mm_scatter_free_size,
-			mgt->codec_mm_scatter_watermark);
+
 	return false;
 }
 
@@ -4500,6 +4506,26 @@ static ssize_t codec_mm_compact_store(const struct class *class,
 	return size;
 }
 
+static ssize_t scatter_owner_watermark_show(const struct class *class,
+			const struct class_attribute *attr,
+			char *buf)
+{
+	return codec_mm_scatter_get_owner_watermark(buf, PAGE_SIZE);
+}
+
+static ssize_t scatter_owner_watermark_store(const struct class *class,
+			const struct class_attribute *attr,
+			const char *buf, size_t size)
+{
+	int ret;
+
+	ret = codec_mm_scatter_set_owner_watermark(buf, size);
+	if (ret < 0)
+		return ret;
+
+	return size;
+}
+
 static CLASS_ATTR_RO(codec_mm_dump);
 static CLASS_ATTR_RO(codec_mm_scatter_dump);
 static CLASS_ATTR_RO(codec_mm_keeper_dump);
@@ -4513,6 +4539,7 @@ static CLASS_ATTR_RW(debug_keep_mode);
 static CLASS_ATTR_RW(dbuf_trace);
 static CLASS_ATTR_RW(dbuf_dump);
 static CLASS_ATTR_RW(codec_mm_compact);
+static CLASS_ATTR_RW(scatter_owner_watermark);
 
 static struct attribute *codec_mm_class_attrs[] = {
 	&class_attr_codec_mm_dump.attr,
@@ -4528,6 +4555,7 @@ static struct attribute *codec_mm_class_attrs[] = {
 	&class_attr_dbuf_trace.attr,
 	&class_attr_dbuf_dump.attr,
 	&class_attr_codec_mm_compact.attr,
+	&class_attr_scatter_owner_watermark.attr,
 	NULL
 };
 

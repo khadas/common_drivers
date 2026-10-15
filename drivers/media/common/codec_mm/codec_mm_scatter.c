@@ -90,6 +90,9 @@ module_param(enable_scatter_limited_func, bool, 0644);
 int scatter_debug_mode = 1;
 module_param(scatter_debug_mode, int, 0644);
 
+static char scatter_owner_watermark_name[SC_OWEN_NAME_LEN + 1];
+static u32 scatter_owner_watermark_M;
+
 #define dprintk(level, fmt, arg...) \
 	do { \
 		if ((scatter_debug_mode & DUMP_PR_LEVEL) >= (level)) \
@@ -222,6 +225,10 @@ struct codec_mm_scatter_mgt {
 	int scatters_cnt;
 	int slot_cnt;
 	u32 reserved_block_mm_M;
+	/* owner scenario level scatter usage watermark(MB), 0:not active */
+	u32 scatter_owner_watermark_M;
+	/* owner who enabled the scatter usage watermark above */
+	char scatter_owner_watermark_name[SC_OWEN_NAME_LEN + 1];
 	u32 keep_size_PAGE;
 	int mem_flags;
 	u32 scatter_alloc_mode;
@@ -1819,6 +1826,81 @@ int codec_mm_page_alloc_from_cache_scatter(struct codec_mm_scatter_mgt *smgt,
 int codec_mm_scatter_get_reserved_size(void)
 {
 	return scatter_mgt->reserved_block_mm_M * SZ_1M;
+}
+
+/*
+ * Get the owner scenario level scatter usage watermark in bytes.
+ * 0 means the watermark is not active.
+ */
+int codec_mm_scatter_get_owner_watermark_size(void)
+{
+	if (!scatter_mgt)
+		return 0;
+	return scatter_mgt->scatter_owner_watermark_M * SZ_1M;
+}
+
+/* query the configured watermark(MB) of owner_name, 0: not configured */
+static u32 codec_mm_scatter_owner_watermark_query(const char *owner_name)
+{
+	u32 total_size_M = codec_mm_get_total_size() / SZ_1M;
+	u32 watermark_M;
+
+	if (strncmp(scatter_owner_watermark_name, owner_name, SC_OWEN_NAME_LEN))
+		return 0;
+
+	watermark_M = scatter_owner_watermark_M;
+	if (watermark_M > total_size_M) {
+		pr_info("[%s]%s watermark %uM is too large, use %uM\n",
+			__func__, owner_name, watermark_M, total_size_M);
+		watermark_M = total_size_M;
+	}
+	return watermark_M;
+}
+
+int codec_mm_scatter_set_owner_watermark(const char *str, int size)
+{
+	char name[SC_OWEN_NAME_LEN + 1];
+	unsigned int watermark_M = 0;
+
+	if (!str)
+		return -EINVAL;
+
+	memset(name, 0, sizeof(name));
+	/* "%8s" must be same as SC_OWEN_NAME_LEN */
+	if (sscanf(str, "%8s %u", name, &watermark_M) != 2) {
+		pr_err("[%s]error format:%s, use \"name MB\"\n",
+			__func__, str);
+		return -EINVAL;
+	}
+
+	memset(scatter_owner_watermark_name, 0,
+	       sizeof(scatter_owner_watermark_name));
+	if (watermark_M)
+		memcpy(scatter_owner_watermark_name, name, SC_OWEN_NAME_LEN);
+	scatter_owner_watermark_M = watermark_M;
+
+	pr_info("[%s]%s watermark %uM\n", __func__, name, watermark_M);
+	return size;
+}
+
+int codec_mm_scatter_get_owner_watermark(char *buf, int size)
+{
+	int len;
+
+	if (!buf || size <= 0)
+		return 0;
+
+	if (scatter_owner_watermark_name[0])
+		len = snprintf(buf, size, "%s %u\n",
+			       scatter_owner_watermark_name,
+			       scatter_owner_watermark_M);
+	else
+		len = snprintf(buf, size,
+			       "usage: echo \"name MB\" > this node\n");
+
+	if (len > size)
+		len = size;
+	return len;
 }
 
 /*
@@ -3572,6 +3654,50 @@ static void codec_mm_scatter_update_owner_config
 			CACHED_SIZE_DEF_1080P >> PAGE_SHIFT : CACHED_SIZE_DEF_4K >> PAGE_SHIFT;
 }
 
+static void codec_mm_scatter_owner_watermark_apply
+		(struct codec_mm_scatter_mgt *smgt, char *owner_name)
+{
+	u32 watermark_M;
+
+	if (smgt->tvp_mode)
+		return;
+
+	watermark_M = codec_mm_scatter_owner_watermark_query(owner_name);
+	if (!watermark_M)
+		return;
+
+	if (smgt->scatter_alloc_mode != SCATTER_ALLOC_FROM_CMA) {
+		INFO_LOG("[%s]owner %s watermark %uM ignored, alloc mode %d\n",
+			 __func__, owner_name, watermark_M,
+			 smgt->scatter_alloc_mode);
+		return;
+	}
+
+	smgt->scatter_owner_watermark_M = watermark_M;
+	memset(smgt->scatter_owner_watermark_name, 0,
+	       sizeof(smgt->scatter_owner_watermark_name));
+	memcpy(smgt->scatter_owner_watermark_name, owner_name,
+	       SC_OWEN_NAME_LEN);
+	INFO_LOG("[%s]owner %s scatter watermark %uM enabled\n",
+		 __func__, owner_name, smgt->scatter_owner_watermark_M);
+}
+
+static void codec_mm_scatter_owner_watermark_cleanup
+		(struct codec_mm_scatter_mgt *smgt, char *owner_name)
+{
+	if (!smgt->scatter_owner_watermark_name[0])
+		return;
+
+	if (strncmp(smgt->scatter_owner_watermark_name, owner_name,
+		    SC_OWEN_NAME_LEN))
+		return;
+
+	smgt->scatter_owner_watermark_M = 0;
+	smgt->scatter_owner_watermark_name[0] = '\0';
+	INFO_LOG("[%s]owner %s scatter watermark disabled\n",
+		 __func__, owner_name);
+}
+
 int codec_mm_scatter_owner_register(char *owner_name,
 		int keep_size_M, int is_tvp)
 {
@@ -3593,6 +3719,7 @@ int codec_mm_scatter_owner_register(char *owner_name,
 	spin_lock(&smgt->owner_list_lock);
 	owner->owner_id = owner_id++;
 	list_add(&owner->owner_list, &smgt->user_list);
+	codec_mm_scatter_owner_watermark_apply(smgt, owner->owner_name);
 	codec_mm_scatter_update_owner_config(smgt);
 	spin_unlock(&smgt->owner_list_lock);
 
@@ -3627,6 +3754,8 @@ int codec_mm_scatter_owner_unregister(int owner_id,
 				 */
 				/* coverity[NULL_FIELD] */
 				list_del(&owner->owner_list);
+				codec_mm_scatter_owner_watermark_cleanup(smgt,
+					owner->owner_name);
 				kfree(owner);
 				ret = 0;
 				break;

@@ -30,6 +30,7 @@
 #include <linux/amlogic/media/vout/vinfo.h>
 #include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_edid.h>
 #include <linux/amlogic/media/vout/meson_tx_audio/meson_tx_audio.h>
+#include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_dev.h>
 #include <drm/amlogic/meson_connector_dev.h>
 #endif
 
@@ -2805,14 +2806,16 @@ void meson_tx_edid_buffer_clear(u8 *edid_buf, int size)
 }
 
 /* Clear the Parse result of HDMI Sink's EDID. */
-void meson_tx_clear_rx_cap(struct rx_cap *prxcap)
+void meson_tx_clear_rx_cap(struct meson_tx_dev *tx_dev)
 {
 	char tmp[2] = {0};
 	u8 ret = 0;
+	struct rx_cap *prxcap;
 
-	if (!prxcap)
+	if (!tx_dev)
 		return;
 
+	prxcap = &tx_dev->rxcap;
 	display_id_cap_clear(&prxcap->disp_id_cap);
 	ret = prxcap->edid_check;
 	memset(prxcap, 0, sizeof(struct rx_cap));

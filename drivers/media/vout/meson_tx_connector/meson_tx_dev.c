@@ -90,6 +90,24 @@ bool meson_tx_get_used_state(struct meson_tx_dev *base)
 }
 EXPORT_SYMBOL(meson_tx_get_used_state);
 
+static u32 meson_tx_get_connector_type(struct meson_tx_dev *base)
+{
+	u32 type = DRM_MODE_SUBCONNECTOR_HDMIA;
+
+	if (!base)
+		return DRM_MODE_SUBCONNECTOR_HDMIA;
+
+	type = base->conn_dev.connector_type;
+	if (type > DRM_MODE_CONNECTOR_MESON_TX_DP_START &&
+		type < DRM_MODE_CONNECTOR_MESON_TX_DP_END)
+		return DRM_MODE_SUBCONNECTOR_DisplayPort;
+	if (type > DRM_MODE_MESON_CONNECTOR_HDMI_START &&
+		type < DRM_MODE_MESON_CONNECTOR_HDMI_END)
+		return DRM_MODE_SUBCONNECTOR_HDMIA;
+
+	return DRM_MODE_SUBCONNECTOR_HDMIA;
+}
+
 struct meson_tx_log *meson_get_tx_log(struct meson_tx_dev *tx_dev)
 {
 	return &tx_dev->tx_log;
@@ -154,7 +172,7 @@ void meson_tx_plugout_unlocked(struct meson_tx_dev *tx_dev)
 	TX_INFO(tx_log, "hpd_low\n");
 	meson_tx_tracer_write_event(tx_dev->tx_tracer, TX_HPD_PLUGOUT);
 	if (!tx_dev->forced_edid) {
-		meson_tx_clear_rx_cap(&tx_dev->rxcap);
+		meson_tx_clear_rx_cap(tx_dev);
 		memset(tx_dev->edid_buf, 0, sizeof(tx_dev->edid_buf));
 	}
 	tx_dev->hpd_state = false;
@@ -438,7 +456,7 @@ EXPORT_SYMBOL(meson_tx_edid_validate_timing);
 /* check if cs/cd under specific timing is supported in RX_Cap(EDID/displayID)
  * note should use meson_tx_match_detail_timing() to get complete timing firstly
  */
-bool meson_tx_edid_validate_color(struct tx_timing *timing,
+bool meson_tx_edid_validate_color(struct meson_tx_dev *tx_base, struct tx_timing *timing,
 	enum hdmi_colorspace cs, enum hdmi_color_depth cd, struct rx_cap *rx_cap)
 {
 	struct display_id_cap *disp_cap = NULL;
@@ -548,9 +566,27 @@ bool meson_tx_edid_validate_color(struct tx_timing *timing,
 				ret = true;
 		}
 	} else if (cs == HDMI_COLORSPACE_YUV422) {
-		/* Rx may not support Y422 */
-		if (rx_cap->native_Mode & CAP_BIT4_YCBCR_422_MASK)
-			ret = true;
+		u32 conn_type = meson_tx_get_connector_type(tx_base);
+
+		/* distinguish HDMI and DP under YUV422 due to HDMI treate Y422 8/10/12bpc same */
+		/* HDMI Rx may not support Y422 without colordepth */
+		if (conn_type == DRM_MODE_SUBCONNECTOR_HDMIA) {
+			if (rx_cap->native_Mode & CAP_BIT4_YCBCR_422_MASK)
+				ret = true;
+		}
+		/* check color depth is within Displayport RX cap under YCbCr422 */
+		if (conn_type == DRM_MODE_SUBCONNECTOR_DisplayPort) {
+			if (rx_cap->native_Mode & CAP_BIT4_YCBCR_422_MASK) {
+				enum hdmi_color_depth rx_y422_max_dc = COLORDEPTH_24B;
+
+				if (rx_cap->dc_30bit)
+					rx_y422_max_dc = COLORDEPTH_30B;
+				if (rx_cap->dc_36bit)
+					rx_y422_max_dc = COLORDEPTH_36B;
+				if (cd <= rx_y422_max_dc)
+					ret = true;
+			}
+		}
 	} else if (cs == HDMI_COLORSPACE_RGB) {
 		enum hdmi_color_depth rx_rgb_max_dc = COLORDEPTH_24B;
 		/* Always assume RX supports RGB444 */

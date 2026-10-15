@@ -121,10 +121,10 @@ static bool dptx_check_tx_cap(struct meson_tx_hw *tx_hw, struct meson_tx_format_
 }
 
 /* check timing/refresh_rate and cs/cd support by DP RX */
-static bool dptx_check_rx_cap(struct tx_timing *timing, enum hdmi_colorspace cs,
-	enum hdmi_color_depth cd, struct rx_cap *rx_cap)
+static bool dptx_check_rx_cap(struct meson_tx_dev *tx_base, struct tx_timing *timing,
+	enum hdmi_colorspace cs, enum hdmi_color_depth cd, struct rx_cap *rx_cap)
 {
-	if (!timing || !rx_cap) {
+	if (!tx_base || !timing || !rx_cap) {
 		DPTX_ERROR("[%s]: invalid input param\n", __func__);
 		return false;
 	}
@@ -132,7 +132,7 @@ static bool dptx_check_rx_cap(struct tx_timing *timing, enum hdmi_colorspace cs,
 	if (!meson_tx_edid_validate_timing(timing, rx_cap))
 		return false;
 	/* step2: check if cs/cd under specific timing is supported by RX. */
-	if (!meson_tx_edid_validate_color(timing, cs, cd, rx_cap))
+	if (!meson_tx_edid_validate_color(tx_base, timing, cs, cd, rx_cap))
 		return false;
 	return true;
 }
@@ -200,7 +200,7 @@ static bool dptx_validate_fmt_para(struct meson_tx_dev *tx_base,
 	}
 
 	/* step1: validate timing + cs/cd in rx_cap */
-	if (!dptx_check_rx_cap(timing, sw_para->cs, sw_para->cd, &tx_base->rxcap))
+	if (!dptx_check_rx_cap(tx_base, timing, sw_para->cs, sw_para->cd, &tx_base->rxcap))
 		return false;
 
 	/* step2: validate timing + cs/cd in tx_cap. */
@@ -260,7 +260,7 @@ bool dptx_validate_timing_with_basic_cs(struct meson_tx_dev *tx_base, struct tx_
 	 * step1: validate cs/cd in rx_cap,
 	 * note skip timing check as timing is selected in rx cap
 	 */
-	if (!meson_tx_edid_validate_color(timing, cs, cd, &tx_base->rxcap))
+	if (!meson_tx_edid_validate_color(tx_base, timing, cs, cd, &tx_base->rxcap))
 		return false;
 
 	/* build SW/HW format param */

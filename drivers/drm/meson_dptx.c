@@ -100,7 +100,7 @@ static int meson_dptx_get_modes(struct drm_connector *connector)
 	if (sequence_id != new_sequence_id) {
 		dptx_state->base_state.sequence_id = new_sequence_id;
 		spin_lock_irqsave(&tx_comm->edid_spinlock, flags);
-		meson_tx_clear_rx_cap(&tx_comm->base.rxcap);
+		meson_tx_clear_rx_cap(&tx_comm->base);
 		dptx_common_edid_parse(tx_comm);
 		DRM_INFO("%s[%d] edid_parsing:%d\n", __func__, __LINE__,
 			tx_comm->base.rxcap.edid_parsing);

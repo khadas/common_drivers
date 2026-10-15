@@ -1549,7 +1549,7 @@
 				compatible = "amlogic,meson-pwm-tee";
 				reg = <0x0 0x58b00 0x0 0x24>;
 				#pwm-cells = <3>;
-				clocks = <&clkc CLKID_PWM_N>;
+				clocks = <&clkc CLKID_PWM_M>;//pwm n used m's clock
 				clock-names = "clkin0";
 				tee_id = <13>;
 				status = "disabled";

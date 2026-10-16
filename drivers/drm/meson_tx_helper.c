@@ -3,6 +3,9 @@
  * Copyright (c) 2019 Amlogic, Inc. All rights reserved.
  */
 
+#include <linux/kobject.h>
+#include <linux/slab.h>
+
 #include <drm/drm_connector.h>
 #include <drm/drm_edid.h>
 #include <drm/drm_modes.h>
@@ -405,9 +408,9 @@ static const char *meson_drm_connector_hdcp_event_name(struct drm_connector *con
 void meson_drm_kms_helper_hotplug_event(struct drm_connector *connector,
 					int hpd_state)
 {
-	char event_string[64];
-	char *envp[2];
+	struct kobj_uevent_env *env;
 	struct drm_device *dev = connector->dev;
+	int ret = 0;
 
 	if (meson_drm_connector_event_is_duplicated(connector,
 						    MESON_DRM_CONNECTOR_HPD_EVENT,
@@ -417,23 +420,36 @@ void meson_drm_kms_helper_hotplug_event(struct drm_connector *connector,
 		return;
 	}
 
-	memset(envp, 0, sizeof(envp));
-	envp[0] = event_string;
-	envp[1] = NULL;
-	snprintf(event_string, sizeof(event_string),
-				"HOTPLUG,CONNECTOR=%s,CONNECTOR_ID=%d,CONNECTOR_TYPE=%d",
-				connector->name,
-				connector->base.id,
-				connector->connector_type);
+	env = kzalloc(sizeof(*env), GFP_KERNEL);
+	if (!env) {
+		ret = -ENOMEM;
+		goto out_notify;
+	}
 
-	DRM_INFO("hotplug event for %s (id=%d, type=%d) (event=%s)\n",
-				  connector->name,
-				  connector->base.id,
-				  connector->connector_type,
-				  event_string);
+	ret = add_uevent_var(env, "HOTPLUG=1");
+	if (ret)
+		goto out_free_env;
+	ret = add_uevent_var(env, "CONNECTOR=%s", connector->name);
+	if (ret)
+		goto out_free_env;
+	ret = add_uevent_var(env, "CONNECTOR_ID=%u", connector->base.id);
+	if (ret)
+		goto out_free_env;
+	ret = add_uevent_var(env, "CONNECTOR_TYPE=%d", connector->connector_type);
+	if (ret)
+		goto out_free_env;
 
-	kobject_uevent_env(&dev->primary->kdev->kobj, KOBJ_CHANGE, envp);
+	DRM_INFO("hotplug event for %s (id=%u, type=%d)\n",
+		 connector->name, connector->base.id, connector->connector_type);
 
+	ret = kobject_uevent_env(&dev->primary->kdev->kobj, KOBJ_CHANGE, env->envp);
+
+out_free_env:
+	kfree(env);
+out_notify:
+	if (ret)
+		DRM_ERROR("failed to send hotplug event for %s: %d\n",
+			  connector->name, ret);
 	drm_client_dev_hotplug(dev);
 }
 

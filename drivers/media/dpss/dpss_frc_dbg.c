@@ -2868,7 +2868,7 @@ ssize_t dpss_frc_rev_show(const struct class *class,
 ssize_t dpss_frc_rev_store(const struct class *class,
 	const struct class_attribute *attr, const char *buf, size_t count)
 {
-	int val;
+	int val = 0;
 	int ret;
 
 	ret = kstrtoint(buf, 0, &val);

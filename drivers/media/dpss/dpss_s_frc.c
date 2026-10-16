@@ -764,7 +764,8 @@ static void frc_drv_initial(struct dpss_dev_s *devp)
 	game_st->switch_game_cnt = 3;
 	set_dpss_rdma_reset_enable(1);
 
-	frc_dbg(DPSS_FRC_TOP, "%s init_version_20250905\n", __func__);
+	if (frc_module_log_level[DPSS_FRC_TOP] <= FRC_LOG_LEVEL_DEBUG)
+		pr_info("%s init_version_20250905\n", __func__);
 	if (pdata && pdata->mdata) {
 		if (pdata->mdata->ic_id == IC_ID_T6W) {
 			frc_st.chip = ID_T6W;
@@ -785,7 +786,8 @@ static void frc_drv_initial(struct dpss_dev_s *devp)
 			frc_st.chip = ID_T6W;
 			frc_st.encl_frc_ctrl = ENCL_FRC_CTRL;
 		}
-		frc_dbg(DPSS_FRC_TOP, "ic_id=%d, chip=%d\n",
+		if (frc_module_log_level[DPSS_FRC_TOP] <= FRC_LOG_LEVEL_DEBUG)
+			pr_info("ic_id=%d, chip=%d\n",
 				pdata->mdata->ic_id, frc_st.chip);
 	}
 	frc_top->chip = frc_st.chip;
@@ -948,7 +950,7 @@ void _prm_top_init_frc(struct dpss_ch_s *pch, struct PRM_DPSS_TOP *prm_top,
 	struct frc_chip_st *pchip_st = dpss_get_frc_st();
 	struct frc_state_s *state_st;
 	struct dpss_game_state_s *game_st;
-	unsigned int fmt = YUV422, plan = PLANAR_X2, bit = BIT_010;
+	unsigned int fmt = YUV422, plan, bit = BIT_010;
 	unsigned int i_p, cmpr;
 	struct dpss_frc_fw_data_s *pfw_data;
 	struct dpss_frc_top_type_s *frc_top;
@@ -1049,11 +1051,14 @@ void _prm_top_init_frc(struct dpss_ch_s *pch, struct PRM_DPSS_TOP *prm_top,
 		fmt = (dpss_dbg_in_fmt_frc >> 16) & 0xff;
 		plan = (dpss_dbg_in_fmt_frc >> 8) & 0xff;
 		bit = (dpss_dbg_in_fmt_frc) & 0xff;
-		dbg_h1("frc_dbg set fmt= %s, bit= %s, plane= %s, cmpr= %s\n",
-			vid_src_fmt_str[fmt],
-			vid_src_fmt_str[bit],
-			vid_src_fmt_str[plan],
-			vid_src_fmt_str[cmpr]);
+		if (fmt < ARRAY_SIZE(vid_src_fmt_str) &&
+		    bit < ARRAY_SIZE(vid_src_fmt_str) &&
+		    plan < ARRAY_SIZE(vid_src_fmt_str))
+			dbg_h1("frc_dbg set fmt= %s, bit= %s, plane= %s, cmpr= %s\n",
+				vid_src_fmt_str[fmt],
+				vid_src_fmt_str[bit],
+				vid_src_fmt_str[plan],
+				vid_src_fmt_str[cmpr]);
 	}
 	prm_top->src_fs_fmt = fmt_cfg(fmt, plan, bit, cmpr, i_p);
 	// fmt = YUV422; // YUV422; //  YUV420
@@ -1061,7 +1066,8 @@ void _prm_top_init_frc(struct dpss_ch_s *pch, struct PRM_DPSS_TOP *prm_top,
 	bit = BIT_008;
 	i_p = IS_PSRC;
 	cmpr = CMPR_UN;
-	dbg_h1("src dw fmt= %s, bit= %s, plane= %s, cmpr= %s\n",
+	if (fmt < ARRAY_SIZE(vid_src_fmt_str))
+		dbg_h1("src dw fmt= %s, bit= %s, plane= %s, cmpr= %s\n",
 			vid_src_fmt_str[fmt],
 			vid_src_fmt_str[bit],
 			vid_src_fmt_str[plan],
@@ -1479,7 +1485,7 @@ void init_frc_post(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs)
 void frc_prm_top_init_vfm(struct dpss_ch_s *pch,
 	struct PRM_DPSS_TOP *prm_top, struct dpss_sub_vf_s *vfms, bool is_ex_di)
 {
-	unsigned int vout_fr;
+	unsigned int vout_fr = 0;
 	struct dpss_frc_fw_data_s *pfw_data;
 	struct dpss_frc_top_type_s *frc_top;
 	struct vinfo_s *vinfo = get_current_vinfo();
@@ -2807,9 +2813,6 @@ static void get_vout_framerate(struct frc_state_s *state_st)
 	if (!vinfo || !state_st)
 		return;
 
-	out_fr_int = state_st->n2m_status.out_fr.integer;
-	out_fr_frac = state_st->n2m_status.out_fr.fraction;
-
 	out_fr_int = vinfo->sync_duration_num / vinfo->sync_duration_den;
 	out_fr_frac = (vinfo->sync_duration_num * 1000 / vinfo->sync_duration_den) % 1000;
 
@@ -3357,15 +3360,15 @@ void dpss_frc_check_reg_stats(void)
 	di_stats = rd(DPSS_FBUF_PROC_STATUS + (0x86 - 0x83) * 256);
 
 	PR_FRC("frc_status\t: inp= %s, dae0= %s, dpe= %s\n",
-		stats_fmt_str[(frc_stats >> 16) & 0x7],
-		stats_fmt_str[(frc_stats >> 8) & 0x7],
-		stats_fmt_str[frc_stats & 0x7]);
+		stats_fmt_str[min_t(u32, (frc_stats >> 16) & 0x7, 6)],
+		stats_fmt_str[min_t(u32, (frc_stats >> 8) & 0x7, 6)],
+		stats_fmt_str[min_t(u32, frc_stats & 0x7, 6)]);
 	PR_FRC("nr__status\t: dae= %s, dpe= %s\n",
-		stats_fmt_str[(nr_stats >> 16) & 0x7],
-		stats_fmt_str[nr_stats & 0x7]);
+		stats_fmt_str[min_t(u32, (nr_stats >> 16) & 0x7, 6)],
+		stats_fmt_str[min_t(u32, nr_stats & 0x7, 6)]);
 	PR_FRC("di__status\t: dae= %s, dpe= %s\n",
-		stats_fmt_str[(di_stats >> 16) & 0x7],
-		stats_fmt_str[di_stats & 0x7]);
+		stats_fmt_str[min_t(u32, (di_stats >> 16) & 0x7, 6)],
+		stats_fmt_str[min_t(u32, di_stats & 0x7, 6)]);
 
 	// gat dae info
 	mc_tmp_stats = (frc_stats >> 8) & 0x7;
@@ -4313,6 +4316,7 @@ bool vpu_speed_check(struct frc_screen_vinfo *frc_vinfo)
 	struct vinfo_s *vinfo = get_current_vinfo();
 	struct frc_chip_st *pchip_st = dpss_get_frc_st();
 	struct frc_state_s *state_st;
+	struct vinfo_s safe_vinfo;
 	u32 sync_duration_den, sync_duration_num;
 	u32 clk_in_dpss = 800;
 	u32 input_time_us = 0, display_time_us = 0;
@@ -4332,6 +4336,11 @@ bool vpu_speed_check(struct frc_screen_vinfo *frc_vinfo)
 		sync_duration_den = 1;
 	if (!sync_duration_num)
 		sync_duration_num = 60;
+	safe_vinfo = *vinfo;
+	if (!safe_vinfo.sync_duration_den)
+		safe_vinfo.sync_duration_den = 1;
+	if (!safe_vinfo.sync_duration_num)
+		safe_vinfo.sync_duration_num = 60;
 
 	if (pchip_st->chip == ID_T6X) //2ppc
 		sync_duration_num /= 2;
@@ -4374,7 +4383,7 @@ bool vpu_speed_check(struct frc_screen_vinfo *frc_vinfo)
 			freq_ratio >= 2))
 		return 0;
 
-	min_ratio_1000 = frc_t6x_min_ratio_1000(vinfo, width_in, height_in,
+	min_ratio_1000 = frc_t6x_min_ratio_1000(&safe_vinfo, width_in, height_in,
 			frc_vinfo->x_d_size);
 	cur_ratio = (u32)div_u64((u64)height_in * frc_vinfo->height * 1000 * freq_ratio,
 			((u64)height_out * max_height));
@@ -4500,7 +4509,6 @@ void dpss_s2_parser_rd_frc(struct dpss_ch_s *pch)
 	if (b_idx > pch->c.o_b_nub) {
 		DBG_ERR("%s:idx is overflow:%d,%d\n", __func__, b_idx,
 			pch->c.o_b_nub);
-		b_idx = 0;
 	}
 	//if (dpss_dbg_o_w) {
 	//	dbg_f2("force o w=%d -> %d\n", vfm->width, dpss_dbg_o_w);
@@ -4611,6 +4619,8 @@ void dpss_s2_parser_input_frc(struct dpss_ch_s *pch)
 		return;
 	}
 	vfm = dpss_q_out_vfm(pch, EDPSS_Q_CH_IN);
+	if (!vfm)
+		return;
 	vfm_in = frc_i->in_vfm;
 	dpss_vfm_cp(vfm, vfm_in);
 	w_mode = dpss_work_mode_count(pch, vfm);
@@ -4642,7 +4652,6 @@ void dpss_h_parser_frc(struct dpss_ch_s *pch)
 {
 	struct dpss_frc_i_s *frc_i;
 	struct vframe_s *vfm = NULL;
-	bool need_restart = false;
 	unsigned int frc_free_id;
 	unsigned int len;
 	unsigned int work_nub;
@@ -4665,7 +4674,7 @@ void dpss_h_parser_frc(struct dpss_ch_s *pch)
 	//check if chg:
 	dbg_i2("%s:vf_frc_peek: %p\n", __func__, (void *)vfm);
 	frc_free_id = dpss_h_b_buf_get_free(pch);
-	if (!need_restart && frc_free_id == DPSS_FRC_NO_FREE) {
+	if (frc_free_id == DPSS_FRC_NO_FREE) {
 		dbg_ins2("wait input vfm\n");
 		return;
 	}
@@ -4685,6 +4694,10 @@ void dpss_h_parser_frc(struct dpss_ch_s *pch)
 	//=============================================
 	//out
 	vfm = dpss_q_out_vfm(pch, EDPSS_Q_CH_FRC_DOING);
+	if (!vfm) {
+		DBG_ERR("%s:out vfm null\n", __func__);
+		return;
+	}
 	dbg_i2("%s:vf_frc_get: %p\n", __func__, (void *)vfm);
 	frc_i = lk_get_frc_i(vfm);
 	if (!frc_i) {
@@ -4695,8 +4708,8 @@ void dpss_h_parser_frc(struct dpss_ch_s *pch)
 	if (frc_i->chg) {
 		dpss_h_b_int(pch);
 		// frc_only_int(pch, &frc_i->sub_vf_in);
-		frc_only_int(pch, &frc_i->sub_vf_in, frc_i->in_vfm);
-		need_restart = true;
+		if (frc_i->in_vfm)
+			frc_only_int(pch, &frc_i->sub_vf_in, frc_i->in_vfm);
 		pch->c.out_cnt = 0;	//tmp;
 		pch->c.in_cnt = 0;	//tmp;
 		pch->c.disp_cnt = 0;	//tmp

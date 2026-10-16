@@ -712,7 +712,7 @@ void hw_cfg_dpss_tbc_frc(struct PRM_DPSS_TOP *prm_top,
 	//reg_phsx2x_mode_en
 	w_reg_bit(DPSS_TOP_FUNC_CTRL, frc_nr_en & 0x5, 4, 3); //bit4/5/6
 	w_reg_bit(DPSS_TOP_FUNC_CTRL, (frc_nr_en >> 0) & 0x1, 4, 1);
-	w_reg_bit(DPSS_TOP_PER_DLY_CTRL, (frc_nr_en >> 1) & 0x0, 0, 1);
+	w_reg_bit(DPSS_TOP_PER_DLY_CTRL, (frc_nr_en >> 1) & 0x1, 0, 1);
 	w_reg_bit(DPSS_TOP_INTR_CTRL, (frc_nr_en >> 2) & 0x1, 0, 1);
 	w_reg_bit(DPSS_TOP_FUNC_CTRL, reg_frc_src_idx, 16, 4);
 	w_reg_bit(FRC_REG_TOP_CTRL13, 0, 6, 1); //reg_force_film_end
@@ -1506,7 +1506,7 @@ void cfg_dpss_dpe_nr_link_out(u32 nr_link_en)//1:link out nr output 0:no link ou
 u64 buff_addr_cal(u64 buff_addr, u32 buff_step, u32 buff_idx,
 u32 buff_num)
 {
-	return (buff_addr + buff_step * (buff_idx !=
+	return (buff_addr + (u64)buff_step * (buff_idx !=
 		buff_num ? buff_idx : 0));
 }
 

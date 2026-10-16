@@ -1117,7 +1117,6 @@ bool hw_dpss_dpe_info_cfg(struct PRM_DPSS_TOP *prm_top, bool obuf_rdy)
 		is_pause_state = true;
 	}
 
-	data32		  = rd(DPSS_FRC_MC_IUFF_STATUS);
 	game_mode_ntm = (rd(FRC_DPSS_LLM) >> 2) & 0x1;
 
 	data32 = display_buf_q.mc_idx;
@@ -1134,6 +1133,7 @@ bool hw_dpss_dpe_info_cfg(struct PRM_DPSS_TOP *prm_top, bool obuf_rdy)
 		display_buf_info = &display_buf_q.data[data32];
 	} else {
 		pr_frc(2, "data32 (%d) > DPSS_QUEEN_NUM, reset to 0\n", data32);
+		display_buf_q.mc_idx = 0;
 		display_buf_info = &display_buf_q.data[0];
 	}
 

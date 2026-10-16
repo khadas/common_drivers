@@ -277,9 +277,9 @@ void set_aa_pps_hor_slice(int *slc_in_bgn,
 	dbg_h2("slc_out_end: %d\n", slc_out_end);
 
 	din_bgn_acc = ((long long)(slc_out_bgn) * phase_step) +
-		(reg_sc_ini_integer << 24) + reg_sc_ini_phase;
+		((long long)reg_sc_ini_integer << 24) + reg_sc_ini_phase;
 	din_end_acc = ((long long)(slc_out_end - 1) * phase_step) +
-		(reg_sc_ini_integer << 24) + reg_sc_ini_phase;
+		((long long)reg_sc_ini_integer << 24) + reg_sc_ini_phase;
 	dbg_h2("din_bgn_acc: %lld\n", din_bgn_acc);
 	dbg_h2("din_end_acc: %lld\n", din_end_acc);
 
@@ -365,7 +365,7 @@ void aa_pps_top(struct AA_PPS_TOP_TYPE *aa_pps_top)
 	int reg_init_inte[4] = {0}, reg_init_phase[4] = {0};
 	int slc_in_bgn[4] = {0}, slc_in_end[4] = {0};
 	int slc_out_bgn[4] = {0}, slc_out_end[4] = {0};
-	int slc_size_in[4], slc_size_out[4];
+	int slc_size_in[4] = {0}, slc_size_out[4];
 	int i = 0, bord_bgn, bord_end;
 	bool wr_sel = 0;
 	//ary add for register access;
@@ -420,7 +420,8 @@ void aa_pps_top(struct AA_PPS_TOP_TYPE *aa_pps_top)
 				(hsc_integer_part << 24);
 #else
 	int hsc_fraction_part = div_u64((uint64_t)frm_hsize_in << 24,
-				frm_hsize_out) - (hsc_integer_part << 24);
+				frm_hsize_out) -
+				(unsigned int)((uint64_t)hsc_integer_part << 24);
 #endif
 	int hor_phase_step = (hsc_integer_part << 24) + hsc_fraction_part;
 	int vsc_integer_part  = frm_vsize_in / frm_vsize_out;
@@ -429,7 +430,7 @@ void aa_pps_top(struct AA_PPS_TOP_TYPE *aa_pps_top)
 				(vsc_integer_part << 24);
 #else
 	int vsc_fraction_part = div_u64((uint64_t)frm_vsize_in << 24,
-				frm_vsize_out) - (vsc_integer_part << 24);
+				frm_vsize_out) - (unsigned int)((uint64_t)vsc_integer_part << 24);
 #endif
 	//----- slice info
 	dbg_h2("aa_pps_slc_num: %d\n", slc_num);

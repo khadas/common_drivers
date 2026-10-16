@@ -537,6 +537,9 @@ void cfg_dpss_vdi_slice(u32 frm_hsize,
 {
 	int i; //ary add
 
+	if (slc_num == 0)
+		return;
+
 	w_reg_bit(VPU_NR_SLC_PAD_SW_CTRL, 1, 0, 1); //reg_slc_use_sw_config
 	w_reg_bit(VPU_NR_SLICE_NUM, slc_num - 1, 0, 3); //reg_slc_num_m1
 	wr(VPU_NR_SLICE_IDX, 0x0);
@@ -569,8 +572,8 @@ void cfg_dpss_vdi_slice(u32 frm_hsize,
 	slc_num == 2 ? frm_hsize_d4_rnd << 1 : frm_hsize_d4_rnd;
 	slc_act_hsize_align = ((slc_act_hsize_align + 1) / 2) * 2; //even align
 
-	u32 slc_act_hsize[4];//u16
-	u32 slc_act_hbgn[4] ;//u14
+	u32 slc_act_hsize[4] = {0};//u16
+	u32 slc_act_hbgn[4] = {0};//u14
 
 	for (i = 0; i < slc_num - 1; i++)
 		slc_act_hsize[i] = slc_act_hsize_align;
@@ -627,9 +630,9 @@ void cfg_dpss_vdi_slice(u32 frm_hsize,
 	u32 di_out_cut_ovlp = slc_num == 1 ? 0 : 62 - ext_pad;
 	u32 di_out_cut_ovlp_demo = slc_num == 1 ? 0 : 64 - ext_pad;
 
-	u32 pix_rd_xbgn[4];
-	u32 pix_rd_xend[4];
-	u32 pix_slc_hsize[4];
+	u32 pix_rd_xbgn[4] = {0};
+	u32 pix_rd_xend[4] = {0};
+	u32 pix_slc_hsize[4] = {0};
 	//u32 diout_slc_xbgn[4];
 	//u32 diout_slc_xend[4];
 	//u32 diout_slc_hsize[4];

@@ -25,6 +25,7 @@ void dpss_input_q_init(struct dpss_input_q *q)
 	int i;
 
 	mutex_init(&q->input_q_mutex);
+	/* coverity[USELESS_CALL:SUPPRESS] */
 	spin_lock_init(&q->kfifo_lock);
 
 	mutex_lock(&q->input_q_mutex);
@@ -123,8 +124,10 @@ void dpss_input_q_update_status(struct dpss_input_q *q, u32 inp_ofrm_vld, bool i
 	if (len == 0) {
 		DBG_ERR("irq: input_q: task: peek failed\n");
 	} else {
-		if (kfifo_out_peek(&q->input_q, (void *)&input_tmp, len)) {
+		len = kfifo_out_peek(&q->input_q, (void *)&input_tmp, len);
+		if (len) {
 			for (i = 0; i < len; i++) {
+				/* coverity[UNINIT:SUPPRESS] */
 				input = input_tmp[i];
 				dbg_ct0("irq: input_q: debug: list i=%d\n", input->index);
 				if (!input->input_done)
@@ -181,8 +184,10 @@ void dpss_input_q_update_dpe_status(struct PRM_DPSS_TOP *top, u32 addr_y)
 			return;
 		}
 
-		if (kfifo_out_peek(&queue->input_q, (void *)&input_tmp, len)) {
+		len = kfifo_out_peek(&queue->input_q, (void *)&input_tmp, len);
+		if (len) {
 			for (i = 0; i < len; i++) {
+				/* coverity[UNINIT:SUPPRESS] */
 				input = input_tmp[i];
 				if (!input->dpe_done)
 					break;
@@ -254,8 +259,10 @@ u32 dpss_input_get_drop_count(struct dpss_input_q *q)
 		DBG_ERR("irq: input_q: task: peek failed\n");
 	} else {
 		spin_lock_irqsave(&q->kfifo_lock, flags);
-		if (kfifo_out_peek(&q->input_q, (void *)&input_tmp, len)) {
+		len = kfifo_out_peek(&q->input_q, (void *)&input_tmp, len);
+		if (len) {
 			for (i = 0; i < len; i++) {
+				/* coverity[UNINIT:SUPPRESS] */
 				input = input_tmp[i];
 				dbg_ct0("irq: input_q: debug: list i=%d\n", input->index);
 				if (input->is_key_frame)

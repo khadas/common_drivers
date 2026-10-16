@@ -1622,7 +1622,6 @@ void cfg_dpe_pix_wrmif(enum dpss_mif_e mif_index, struct PRM_INTF_TYPE *prm_mif)
 
 	stride_y = ((stride_y + 3) >> 2) << 2;	//now need 64bytes aligned
 	stride_cb = ((stride_cb + 3) >> 2) << 2;	//now need 64bytes aligned
-	stride_cr = ((stride_cr + 3) >> 2) << 2;	//now need 64bytes aligned
 	dbg_h2("%s:stride:<0x%x,0x%x>\n", __func__, stride_y, stride_cb);
 	dbg_h2("\t hsize:%d, %d, %d, %d\n", frm_hsize,
 		pix_separate, fmt_mode, comp_bits);
@@ -3319,10 +3318,8 @@ void cfg_lcevc_top(u32 lcevc_en, u32 src1_frm_hsize,	//normal_afbcd_hsize, input
 	//ary set and no use u32 luma_only_hsize;
 	//ary set and no use u32 bld_en;
 
-	u32 vfcd0_slc_in_size;
 	u32 vfcd0_slc_in_bgn[4];	//13 bits slice in bgn
 	u32 vfcd0_slc_in_end[4];	//13 bits slice in end
-	u32 rdmif_slc_in_size;
 	u32 rdmif_slc_in_bgn[4];	//13 bits slice in bgn
 	u32 rdmif_slc_in_end[4];	//13 bits slice in end
 	u32 fmt444_out = 1;
@@ -3338,12 +3335,6 @@ void cfg_lcevc_top(u32 lcevc_en, u32 src1_frm_hsize,	//normal_afbcd_hsize, input
 	u32 slcx_3_end;
 //	pps_slc_out_size = frm_hsize_out / slc_num;
 //	pps_slc_out_size = (pps_slc_out_size & 0x1) + pps_slc_out_size;
-
-	vfcd0_slc_in_size = src1_frm_hsize / slc_num;
-	vfcd0_slc_in_size = (vfcd0_slc_in_size & 0x1) + vfcd0_slc_in_size;
-
-	rdmif_slc_in_size = src2_frm_hsize / slc_num;
-	rdmif_slc_in_size = (rdmif_slc_in_size & 0x1) + rdmif_slc_in_size;
 
 	//ary set and no use    luma_only_hsize = src2_frm_hsize;
 	//ary set and no use    bld_en          = lcevc_en      ;
@@ -3708,12 +3699,7 @@ void cfg_lcevc_top(u32 lcevc_en, u32 src1_frm_hsize,	//normal_afbcd_hsize, input
 		(src1_frm_vsize & 0x1fff) << 16);
 
 	//config pps_cut_win
-	u32 slc_final_out_hsize;
-
-	slc_final_out_hsize = frm_hsize_out / slc_num;
-	slc_final_out_hsize =
-	    (slc_final_out_hsize & 0x1) + slc_final_out_hsize;
-
+	//slc_final_out_hsize result is never read afterwards (dead store), removed
 	u32 pps_win_cut_slc_in_bgn[4];	//13 bits slice in bgn
 	u32 pps_win_cut_slc_in_end[4];	//13 bits slice in end
 

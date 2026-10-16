@@ -1140,37 +1140,57 @@ void hw_cfg_dpss_dpe_intf_addr_only(struct PRM_DPSS_TOP   *prm_top,
 
 		switch (dpe_mode) {
 		case DPE_NR_MODE:
-			vfce0->head_baddr_0 = prm_top->src0_nro_head_yaddr[dpe_src0_nr_wr_idx] << 9;
-			vfce0->head_baddr_1 = prm_top->src0_nro_head_caddr[dpe_src0_nr_wr_idx] << 9;
-			vfce0->body_baddr_0 = prm_top->src0_nro_fbuf_yaddr[dpe_src0_nr_wr_idx] << 9;
-			vfce0->body_baddr_1 = prm_top->src0_nro_fbuf_caddr[dpe_src0_nr_wr_idx] << 9;
+			vfce0->head_baddr_0 =
+				(u64)prm_top->src0_nro_head_yaddr[dpe_src0_nr_wr_idx] << 9;
+			vfce0->head_baddr_1 =
+				(u64)prm_top->src0_nro_head_caddr[dpe_src0_nr_wr_idx] << 9;
+			vfce0->body_baddr_0 =
+				(u64)prm_top->src0_nro_fbuf_yaddr[dpe_src0_nr_wr_idx] << 9;
+			vfce0->body_baddr_1 =
+				(u64)prm_top->src0_nro_fbuf_caddr[dpe_src0_nr_wr_idx] << 9;
 			dbg_h2("%s:addr:nro: nr:wr vfce0 :0x%x:yaddr:0x%llx\n", __func__,
 			dpe_src0_nr_wr_idx, vfce0->body_baddr_0);
 
 			break;
 		case DPE_VDI_MODE:   //di_only
-			vfce0->head_baddr_0 = prm_top->src1_dio_head_yaddr[dpe_src1_di_wr_idx] << 9;
-			vfce0->head_baddr_1 = prm_top->src1_dio_head_caddr[dpe_src1_di_wr_idx] << 9;
-			vfce0->body_baddr_0 = prm_top->src1_dio_fbuf_yaddr[dpe_src1_di_wr_idx] << 9;
-			vfce0->body_baddr_1 = prm_top->src1_dio_fbuf_caddr[dpe_src1_di_wr_idx] << 9;
+			vfce0->head_baddr_0 =
+				(u64)prm_top->src1_dio_head_yaddr[dpe_src1_di_wr_idx] << 9;
+			vfce0->head_baddr_1 =
+				(u64)prm_top->src1_dio_head_caddr[dpe_src1_di_wr_idx] << 9;
+			vfce0->body_baddr_0 =
+				(u64)prm_top->src1_dio_fbuf_yaddr[dpe_src1_di_wr_idx] << 9;
+			vfce0->body_baddr_1 =
+				(u64)prm_top->src1_dio_fbuf_caddr[dpe_src1_di_wr_idx] << 9;
 			break;
 		case DPE_NR_SRC1_MODE:
-			vfce0->head_baddr_0 = prm_top->src1_nro_head_yaddr[dpe_src1_nr_wr_idx] << 9;
-			vfce0->head_baddr_1 = prm_top->src1_nro_head_caddr[dpe_src1_nr_wr_idx] << 9;
-			vfce0->body_baddr_0 = prm_top->src1_nro_fbuf_yaddr[dpe_src1_nr_wr_idx] << 9;
-			vfce0->body_baddr_1 = prm_top->src1_nro_fbuf_caddr[dpe_src1_nr_wr_idx] << 9;
+			vfce0->head_baddr_0 =
+				(u64)prm_top->src1_nro_head_yaddr[dpe_src1_nr_wr_idx] << 9;
+			vfce0->head_baddr_1 =
+				(u64)prm_top->src1_nro_head_caddr[dpe_src1_nr_wr_idx] << 9;
+			vfce0->body_baddr_0 =
+				(u64)prm_top->src1_nro_fbuf_yaddr[dpe_src1_nr_wr_idx] << 9;
+			vfce0->body_baddr_1 =
+				(u64)prm_top->src1_nro_fbuf_caddr[dpe_src1_nr_wr_idx] << 9;
 			break;
 		case DPE_NRDI_MODE:  //nr+di
-			vfce0->head_baddr_0 = prm_top->src1_dio_head_yaddr[dpe_src1_di_wr_idx] << 9;
-			vfce0->head_baddr_1 = prm_top->src1_dio_head_caddr[dpe_src1_di_wr_idx] << 9;
-			vfce0->body_baddr_0 = prm_top->src1_dio_fbuf_yaddr[dpe_src1_di_wr_idx] << 9;
-			vfce0->body_baddr_1 = prm_top->src1_dio_fbuf_caddr[dpe_src1_di_wr_idx] << 9;
+			vfce0->head_baddr_0 =
+				(u64)prm_top->src1_dio_head_yaddr[dpe_src1_di_wr_idx] << 9;
+			vfce0->head_baddr_1 =
+				(u64)prm_top->src1_dio_head_caddr[dpe_src1_di_wr_idx] << 9;
+			vfce0->body_baddr_0 =
+				(u64)prm_top->src1_dio_fbuf_yaddr[dpe_src1_di_wr_idx] << 9;
+			vfce0->body_baddr_1 =
+				(u64)prm_top->src1_dio_fbuf_caddr[dpe_src1_di_wr_idx] << 9;
 			break;
 		case DPE_NR_BYPS:
-			vfce0->head_baddr_0 = prm_top->src0_nro_head_yaddr[dpe_src0_nr_wr_idx] << 9;
-			vfce0->head_baddr_1 = prm_top->src0_nro_head_caddr[dpe_src0_nr_wr_idx] << 9;
-			vfce0->body_baddr_0 = prm_top->src0_nro_fbuf_yaddr[dpe_src0_nr_wr_idx] << 9;
-			vfce0->body_baddr_1 = prm_top->src0_nro_fbuf_caddr[dpe_src0_nr_wr_idx] << 9;
+			vfce0->head_baddr_0 =
+				(u64)prm_top->src0_nro_head_yaddr[dpe_src0_nr_wr_idx] << 9;
+			vfce0->head_baddr_1 =
+				(u64)prm_top->src0_nro_head_caddr[dpe_src0_nr_wr_idx] << 9;
+			vfce0->body_baddr_0 =
+				(u64)prm_top->src0_nro_fbuf_yaddr[dpe_src0_nr_wr_idx] << 9;
+			vfce0->body_baddr_1 =
+				(u64)prm_top->src0_nro_fbuf_caddr[dpe_src0_nr_wr_idx] << 9;
 			dbg_h2("%s:addr:nro: DPE_NR_BYPS:wr vfce0 :0x%x:yaddr:0x%llx\n", __func__,
 				dpe_src0_nr_wr_idx, vfce0->body_baddr_0);
 			break;
@@ -1431,8 +1451,8 @@ void hw_cfg_dpss_dpe_no_buf_update(enum DPSS_WORK_MODE dpe_mode,
 	u32 reg_din_sel_sw_en0 = 0;	//0xffe00000; //bit31:21
 	u32 reg_din_sel_sw_en1 = 0;	//0x007fffff; //bit54:32
 	u32 reg_din_sel_sw_en2 = 0;	//0x00000018; //bit69:67
-	u32 wrmif_en = 0xf;	//{?,dblk_h,dblk_v,dmsq_wr,nrwr,diwr}
-	u32 rdmif_en = 0xf;
+	u32 wrmif_en = 0;	//{?,dblk_h,dblk_v,dmsq_wr,nrwr,diwr}
+	u32 rdmif_en = 0;
 	u32 di_en = 0;
 	u32 nr_en = 0;
 	u32 ds_mix_en = 0;
@@ -1514,9 +1534,9 @@ void hw_cfg_dpss_dpe_no_buf_update(enum DPSS_WORK_MODE dpe_mode,
 
 	u32 wrpath_sel = (rd(DPSS_DPE_INTF_AFBCD0) >> 12) & 0x1ffff;
 
-	u32 vfce_on = wrpath_sel & 0x1;	//cmp or uncmp
+	u32 vfce_on;	//cmp or uncmp
 	u32 vfce_sel = (wrpath_sel >> 1) & 0x7;
-	u32 w2_sel = (wrpath_sel >> 4) & 0x7;
+	u32 w2_sel;
 	u32 w0_sel = (wrpath_sel >> 7) & 0x7;
 	u32 w1_sel = (wrpath_sel >> 10) & 0x7;
 	u32 ds_sel = (wrpath_sel >> 13) & 0x3;
@@ -1645,13 +1665,6 @@ void hw_cfg_dpss_dpe_no_buf_update(enum DPSS_WORK_MODE dpe_mode,
 		//    ds_sel       = 2;
 		//    break;
 	default:		//ERROR
-		di_en = 0b1;
-		nr_en = 0b11;
-		wrmif_en = 0b0111;
-		rdmif_en = dcntr_en ? 0b11111111 : 0b01111111;
-		ds_mix_en = 0b0;
-		//frm_end_mask = 0b111110;
-		submif_msk   = 0b111;
 		DBG_ERR("%s: Error: dpe_mode 0x%x\n", __func__, dpe_mode);
 #ifdef RUN_ON_PC
 		exit(1);
@@ -2691,7 +2704,6 @@ void irq_dae1(void)
 #ifdef FUNC_EN_PQ
 	if (dpss_dae_frm_cnt_src1 < 2) {
 		ro_index = 0;
-		temp_index = 0;
 	} else {
 		temp_index = dpss_dae_frm_cnt_src1 - 1;
 		ro_index = temp_index % prm_top->num_nr_me_ro; //DPSS_DPS_NUB
@@ -2728,7 +2740,6 @@ void irq_dae1(void)
 		dbg_h2("irq, di\n");
 		prm_top = &prm_dpss_top_di;
 		prm_dae = &prm_dpss_dae_di;
-		prm_dpe = &prm_dpss_dpe_di;
 		hw_dpss_patch_for_bitmatch(dpss_inp_frm_cnt,
 					   dpss_dae_frm_cnt_src0,
 					   dpss_dae_frm_cnt_src1,
@@ -2894,7 +2905,6 @@ void irq_dpe1(void)
 #ifdef FUNC_EN_PQ
 	if (dpss_dpe_nr_frm_cnt < 2) {
 		ro_index = 0;
-		temp_index = 0;
 		pd_index = 0;
 	} else {
 		temp_index = dpss_dpe_nr_frm_cnt - 1;
@@ -2940,7 +2950,6 @@ void irq_dpe1(void)
 		prm_top = &prm_dpss_top_di;
 		prm_dpe = &prm_dpss_dpe_di;
 		dae_nr_mode = prm_top->dae_nr_mode;	//dae_nr_mode
-		dpe_nr_mode = prm_top->dpe_nr_mode;	//dpe_nr_mode
 		dpe_di_mode = prm_top->dpe_di_mode;	//dpe_di_mode
 		src_mode = prm_top->src_mode;	//src_mode
 		cfg_seed = prm_top->cfg_seed;	//cfg_seed
@@ -2966,8 +2975,6 @@ void irq_dpe1(void)
 			dpss_input_q_update_dpe_status(prm_top, nr_yaddr);
 		}
 
-		if (dpss_h_bypass)
-			dpe_nr_mode = DPE_NR_BYPS;	//dpe_nr_mode
 		if (dpss_en_hdr) {
 			vfm = dpss_irq_get_vfm((dpss_dpe_nr_frm_cnt % prm_top->num_in), 5);
 			update_hdr_data = (void *)vfm;
@@ -3148,7 +3155,6 @@ void irq_dae2(void)
 #ifdef FUNC_EN_PQ
 	if (dpss_dae_frm_cnt_src2 < 2) {
 		ro_index = 0;
-		temp_index = 0;
 	} else {
 		temp_index = dpss_dae_frm_cnt_src2 - 1;
 		ro_index = temp_index % prm_top->num_nr_me_ro;
@@ -3244,7 +3250,6 @@ void irq_dpe2(void)
 #ifdef FUNC_EN_PQ
 	if (dpss_dpe_di_frm_cnt < 2) {
 		ro_index = 0;
-		temp_index = 0;
 	} else {
 		temp_index = dpss_dpe_di_frm_cnt - 1;
 		ro_index = temp_index % prm_top->num_nr_me_ro;
@@ -3399,7 +3404,8 @@ void hw_release_buf(unsigned int src_mode, unsigned int idx, bool tbc_mode)
 		mode = VDI_DST_DONE;
 
 	cfg_dpss_done_trigger(mode);
-	disp_obuf_trigger(mode);
+	if (!disp_obuf_trigger(mode))
+		DBG_ERR("%s: disp_obuf_trigger(%d) failed\n", __func__, mode);
 }
 
 void dpss_hdr_int(unsigned int x, unsigned int y,
@@ -3942,8 +3948,8 @@ void hw_tbc_process_dae2_frm_rst_tbc(struct PRM_DPSS_TOP *prm_top,
 				     unsigned int frm_cnt_src1_adj,
 				     unsigned int frm_cnt_src2_adj)
 {
-	int reg_vdi_src_idx = 8;
-	enum PRM_SRC_IDX src_idx = SRC_IDX_DI0;
+	int reg_vdi_src_idx;
+	enum PRM_SRC_IDX src_idx;
 
 	reg_vdi_src_idx = (rd(DPSS_TOP_FUNC_CTRL1) >> 16) & 0xf;	//reg_vdi_src_idx [19:16]
 	src_idx = (enum PRM_SRC_IDX)reg_vdi_src_idx;
@@ -3972,7 +3978,7 @@ void hw_tbc_process_dpe2_frm_rst_tbc(struct PRM_DPSS_TOP *prm_top,
 	int slc_num = prm_top->dpe_slc_num;
 
 	int reg_vdi_src_idx;
-	enum PRM_SRC_IDX src_idx = SRC_IDX_DI0;
+	enum PRM_SRC_IDX src_idx;
 
 	reg_vdi_src_idx = (rd(DPSS_TOP_FUNC_CTRL1) >> 16) & 0xf;
 	src_idx = (enum PRM_SRC_IDX)reg_vdi_src_idx;

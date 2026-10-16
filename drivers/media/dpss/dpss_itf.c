@@ -201,6 +201,7 @@ bool dpss_q_in_idx(struct dpss_fifo_s *q, unsigned char val)
 			__func__,
 			q->name,
 			val);
+	/* coverity[NULL_FIELD:SUPPRESS] */
 	ret_fifo = kfifo_put(&q->f, val);
 	if (ret_fifo != 1) {
 		DBG_ERR("%s:%s,%d:can't to idle\n",
@@ -252,6 +253,7 @@ struct vframe_s *dpss_q_out_vfm(struct dpss_ch_s *pch, unsigned int q_id)
 	if (!q)
 		return NULL;
 
+	/* coverity[NULL_FIELD:SUPPRESS] */
 	ret_fifo = kfifo_get(&q->f, &val);
 	if (ret_fifo != 1)
 		return NULL;
@@ -282,6 +284,7 @@ struct vframe_s *dpss_q_peek_vfm(struct dpss_ch_s *pch, unsigned int q_id)
 		return NULL;
 	}
 
+	/* coverity[NULL_FIELD:SUPPRESS] */
 	ret_fifo = kfifo_peek(&q->f, &val);
 	if (ret_fifo != 1)
 		return NULL;
@@ -408,6 +411,7 @@ void dpss_in_rck_in(struct dpss_ch_s *pch, struct vframe_s *vfm)
 
 	q = &pch->d->q_ch[EDPSS_Q_CH_V_IDLE];
 
+	/* coverity[NULL_FIELD:SUPPRESS] */
 	ret_fifo = kfifo_get(&q->f, &val);
 	if (ret_fifo != 1) {
 		DBG_ERR("%s: no idle\n", __func__);
@@ -427,6 +431,7 @@ void dpss_in_rck_in(struct dpss_ch_s *pch, struct vframe_s *vfm)
 	vfm->dpss_data = lk;
 
 	q = &pch->d->q_ch[EDPSS_Q_CH_V_RECYCLE];
+	/* coverity[NULL_FIELD:SUPPRESS] */
 	ret_fifo = kfifo_put(&q->f, val);
 	if (ret_fifo != 1) {
 		DBG_ERR("%s: no rec\n", __func__);
@@ -446,6 +451,7 @@ struct vframe_s *dpss_in_rck_o(struct dpss_ch_s *pch)
 	if (!kfifo_len(&q->f))
 		return NULL;
 
+	/* coverity[NULL_FIELD:SUPPRESS] */
 	ret_fifo = kfifo_get(&q->f, &val);
 	if (ret_fifo != 1) {
 		DBG_ERR("%s: no rcl\n", __func__);
@@ -469,6 +475,7 @@ struct vframe_s *dpss_in_rck_o(struct dpss_ch_s *pch)
 	lk->lk_info = NULL;
 	vfm->dpss_data = NULL;
 	q = &pch->d->q_ch[EDPSS_Q_CH_V_IDLE];
+	/* coverity[NULL_FIELD:SUPPRESS] */
 	ret_fifo = kfifo_put(&q->f, val);
 	if (ret_fifo != 1) {
 		DBG_ERR("%s: idle\n", __func__);
@@ -652,6 +659,9 @@ static bool _reg_ch_idle(unsigned int ch)
 
 	//int i;
 	struct dpss_ch_s *pch;
+
+	if (ch >= DPSS_CHANNEL_NUB)
+		return false;
 
 	pch = dpss_get_ch(ch);
 
@@ -859,7 +869,7 @@ enum DPSS_ERRORTYPE _input_buffer(struct dpss_ch_s *pch, struct vframe_s *vfm)
 	//get idle:
 	struct vframe_s *vfm_idle;
 	bool ret;
-	struct canvas_s cvs_in;
+	struct canvas_s cvs_in = { 0 };
 	unsigned int cvs_id;
 	struct dpss_nr_i_s *nr_i;
 	struct dpss_frc_i_s *frc_i;
@@ -1040,6 +1050,7 @@ enum DPSS_ERRORTYPE _cfg_buffer(struct dpss_ch_s *pch, struct vframe_s *vfm)
 		ret_1 = DPSS_ERR_IN_NO_SPACE;
 		goto cfg_buf_err;
 	}
+	/* coverity[NULL_FIELD:SUPPRESS] */
 	ret_fifo = kfifo_get(&q_idle->f, &idx);
 	if (ret_fifo != 1 || idx >= DPSS_CFG_NUM) {
 		//DBG_ERR("%s: full2 %d\n", __func__, idx);
@@ -1052,6 +1063,7 @@ enum DPSS_ERRORTYPE _cfg_buffer(struct dpss_ch_s *pch, struct vframe_s *vfm)
 	pch->d->cfg_vfm[idx] = vfm;
 	pch->d->cfg_cnt++;
 
+	/* coverity[NULL_FIELD:SUPPRESS] */
 	ret_fifo = kfifo_put(&q_o->f, idx);
 	if (ret_fifo != 1) {
 		//DBG_ERR("%s: full 3 %d\n", __func__, idx);
@@ -1131,9 +1143,11 @@ struct vframe_s *_get_ready_block(int ch_index)
 	struct vframe_s *vfm = NULL;
 
 	ch = (unsigned int)ch_index;
-	if (ch > DPSS_CHANNEL_NUB)
+	if (ch >= DPSS_CHANNEL_NUB)
 		return NULL;
 	pch = dpss_get_ch(ch);
+	if (!pch)
+		return NULL;
 	mutex_lock(&pch->c.ch_lock); //lock
 	if (!pch->d || !pch->c.reg_s1) {
 		DBG_ERR("%s:unreg?\n", __func__);
@@ -1157,9 +1171,12 @@ static struct vframe_s *_get_ready(int ch_index)
 	struct vframe_s *vfm = NULL;
 
 	ch = (unsigned int)ch_index;
-	if (ch > DPSS_CHANNEL_NUB)
+	if (ch >= DPSS_CHANNEL_NUB)
 		return NULL;
+
 	pch = dpss_get_ch(ch);
+	if (!pch)
+		return NULL;
 
 	if (!pch->d || !pch->c.reg_s1) {
 		DBG_ERR("%s:unreg?\n", __func__);
@@ -1207,9 +1224,11 @@ struct vframe_s *_peek_ready_block(int ch_index)
 	struct vframe_s *vfm = NULL;
 
 	ch = (unsigned int)ch_index;
-	if (ch > DPSS_CHANNEL_NUB)
+	if (ch >= DPSS_CHANNEL_NUB)
 		return NULL;
 	pch = dpss_get_ch(ch);
+	if (!pch)
+		return NULL;
 	mutex_lock(&pch->c.ch_lock); //lock
 	if (!pch->d || !pch->c.reg_s1) {
 		DBG_ERR("%s:unreg?\n", __func__);
@@ -1231,9 +1250,11 @@ static struct vframe_s *_peek_ready(int ch_index)
 	struct vframe_s *vfm = NULL;
 
 	ch = (unsigned int)ch_index;
-	if (ch > DPSS_CHANNEL_NUB)
+	if (ch >= DPSS_CHANNEL_NUB)
 		return NULL;
 	pch = dpss_get_ch(ch);
+	if (!pch)
+		return NULL;
 
 	if (!pch->d || !pch->c.reg_s1) {
 		DBG_ERR("%s:unreg?\n", __func__);
@@ -1286,9 +1307,12 @@ enum DPSS_ERRORTYPE dpss_block_task(unsigned int cmd, int ch_index, void *para)
 	}
 	/*****************************************/
 	ch = (unsigned int)ch_index;
-	if (ch > DPSS_CHANNEL_NUB)
+	if (ch >= DPSS_CHANNEL_NUB)
 		return DPSS_ERR_INDEX_OVERFLOW;
 	pch = dpss_get_ch(ch);
+
+	if (!pch)
+		return DPSS_ERR_INDEX_OVERFLOW;
 
 	if (cmd == E_DPSS_BLK_CMD_DESTROY)
 		atomic_set(&pch->c.unreg_proc, 1);
@@ -1511,6 +1535,11 @@ static void _vfm_polling_put_pre_block_frc(struct dpss_ch_s *pch)
 				break;
 			}
 			frc_i = lk_get_frc_i(vfm);
+			if (!frc_i) {
+				DBG_WARN("%s:ch[%d] re no frc_i? i=%d,len=%d,\n",
+					__func__, pch->c.ch, i, len);
+				break;
+			}
 			vfm_in = frc_i->in_vfm;
 			/*clear vf_s1:*/
 			frc_i->in_vfm = NULL;
@@ -1747,7 +1776,11 @@ static int dpss_receiver_event_fun(int type, void *data, void *arg)
 
 	ch_i = *(int *)arg;
 	ch = (unsigned int)ch_i;
+	if (ch >= DPSS_CHANNEL_NUB)
+		return 0;
 	pch = dpss_get_ch(ch);
+	if (!pch)
+		return 0;
 	pvfm = get_dev_vframe(ch);
 
 	if (type <= VFRAME_EVENT_PROVIDER_CMD_MAX	&&
@@ -1793,7 +1826,8 @@ static int dpss_receiver_event_fun(int type, void *data, void *arg)
 		break;
 	case VFRAME_EVENT_PROVIDER_FR_HINT:
 	case VFRAME_EVENT_PROVIDER_FR_END_HINT:
-		vf_notify_receiver(pvfm->name, type, data);
+		if (pvfm)
+			vf_notify_receiver(pvfm->name, type, data);
 		break;
 	case VFRAME_EVENT_PROVIDER_FCC:
 		_ori_event_set_fcc(ch);
@@ -1980,6 +2014,8 @@ int dpss_get_state(int index, enum DPSS_STATE cmd_state, struct vframe_s *vfm,
 		return DPSS_ERR_INDEX_OVERFLOW;
 
 	pch = dpss_get_ch(ch);
+	if (!pch)
+		return DPSS_ERR_INDEX_OVERFLOW;
 	state->buf_status = pch->c.buf_status;
 
 	dpss_get_game_lock_st(state);

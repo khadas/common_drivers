@@ -384,6 +384,7 @@ static int tsk_m_thread(void *data)
 	while (1) {
 		up(&tsk->sem);	/* is locked when we enter the thread... */
 restart:
+		/* coverity[CHECKED_RETURN:SUPPRESS] */
 		wait_event_interruptible_timeout(tsk->wait_queue,
 						 _tsk_m_should_wakeup(tsk) ||
 						 kthread_should_stop() ||
@@ -437,6 +438,7 @@ static void _tsk_m_stop(void)/*struct task_dpss_m_s *tsk */
 		tsk->flg_cmd = 0;
 	}
 	/*tsk->lock_cmd = SPIN_LOCK_UNLOCKED; */
+	/* coverity[USELESS_CALL:SUPPRESS] */
 	spin_lock_init(&tsk->lock_cmd);
 
 	/*cmd2 buf */
@@ -446,6 +448,7 @@ static void _tsk_m_stop(void)/*struct task_dpss_m_s *tsk */
 			tsk->flg_cmd2[i] = 0;
 		}
 
+		/* coverity[USELESS_CALL:SUPPRESS] */
 		spin_lock_init(&tsk->lock_cmd2[i]);
 	}
 	tsk->err_cmd_cnt = 0;
@@ -482,6 +485,7 @@ static int _tsk_m_start(void)
 	/*--------------------*/
 	/*cmd buf */
 	/*tsk->lock_cmd = SPIN_LOCK_UNLOCKED; */
+	/* coverity[USELESS_CALL:SUPPRESS] */
 	spin_lock_init(&tsk->lock_cmd);
 	tsk->err_cmd_cnt = 0;
 	ret = kfifo_alloc(&tsk->fifo_cmd,
@@ -496,6 +500,7 @@ static int _tsk_m_start(void)
 	tsk->flg_cmd = true;
 
 	for (i = 0; i < DPSS_CHANNEL_NUB; i++) {
+		/* coverity[USELESS_CALL:SUPPRESS] */
 		spin_lock_init(&tsk->lock_cmd2[i]);
 		ret = kfifo_alloc(&tsk->fifo_cmd2[i],
 				  /*sizeof(unsigned int) * MAX_KFIFO_L_CMD_NUB */
@@ -650,6 +655,7 @@ static int tsk_s_thread(void *data)
 	while (1) {
 		up(&tsk->sem);	/* is locked when we enter the thread... */
 mrestart:
+		/* coverity[CHECKED_RETURN:SUPPRESS] */
 		wait_event_interruptible_timeout(tsk->wait_queue,
 						 _tst_s_should_wakeup(tsk) ||
 						 kthread_should_stop() ||
@@ -697,10 +703,10 @@ static void _tsk_s_rs_alloc(struct dpss_mtask *tsk)
 		fcmd = &tsk->fcmd[i];
 		fcmd->flg_lock = 0;
 
-		if (fcmd->flg_lock & DPSS_QUE_LOCK_RD)
-			spin_lock_init(&fcmd->lock_r);
-		if (fcmd->flg_lock & DPSS_QUE_LOCK_WR)
-			spin_lock_init(&fcmd->lock_w);
+		/* coverity[USELESS_CALL:SUPPRESS] */
+		spin_lock_init(&fcmd->lock_r);
+		/* coverity[USELESS_CALL:SUPPRESS] */
+		spin_lock_init(&fcmd->lock_w);
 
 		ret = kfifo_alloc(&fcmd->fifo,
 				  /*sizeof(struct mtsk_cmd_s) * MAX_KFIFO_L_CMD_NUB*/
@@ -728,10 +734,6 @@ static void _tsk_s_rs_release(struct dpss_mtask *tsk)
 			kfifo_free(&fcmd->fifo);
 			fcmd->flg = false;
 		}
-		if (fcmd->flg_lock & DPSS_QUE_LOCK_RD)
-			spin_lock_init(&fcmd->lock_r);
-		if (fcmd->flg_lock & DPSS_QUE_LOCK_WR)
-			spin_lock_init(&fcmd->lock_w);
 	}
 	tsk->err_res = 0;
 }
@@ -940,8 +942,8 @@ static ssize_t reg_store(struct device *dev,
 {
 //      int rc = 0;
 	char *parm[4] = { NULL }, *buf_orig;
-	unsigned int addr;
-	unsigned int val, rval;
+	unsigned int addr = 0;
+	unsigned int val = 0, rval;
 	int i;
 
 	buf_orig = kstrdup(buf, GFP_KERNEL);
@@ -1518,6 +1520,11 @@ int dpss_probe(struct platform_device *pdev)
 				       dpss_irq_fun[i],
 				       IRQF_SHARED, irq_name,
 				       (void *)&pdev->dev);
+		if (ret) {
+			DBG_ERR("%s: failed to request irq %s, ret:%d\n",
+				__func__, irq_name, ret);
+			continue;
+		}
 		if (i < 3)
 			irq_set_affinity_hint(devp->irq_q[i], cpumask_of(3));
 		else
@@ -1570,7 +1577,6 @@ fail_class_create:
 #endif				//RUN_ON_ARM
 fail_alloc_cdev_region:
 	kfree(devp);
-	devp = NULL;
 	dpss_pdev = NULL;
 fail_kmalloc_dev:
 
@@ -1648,7 +1654,6 @@ static void dpss_remove(struct platform_device *pdev)
 	devp->data_l = NULL;
 
 	kfree(devp);
-	devp = NULL;
 	dpss_pdev = NULL;
 #ifdef FUNC_EN_COLLING		//CONFIG_AMLOGIC_MEDIA_THERMAL
 	unregister_media_cooling();

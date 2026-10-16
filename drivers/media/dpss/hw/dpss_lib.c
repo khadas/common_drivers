@@ -141,7 +141,7 @@ void display_tag_confirm(u32 tag)
 	u8 was_pending;
 	u8 was_first;
 	u8 i;
-	const char *res = "ok";
+	const char *res;
 
 	spin_lock_irqsave(&display_tag_lock, flags);
 

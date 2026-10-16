@@ -107,7 +107,7 @@ int dpss_frc_get_video_latency_for_gd(void)
 	struct vinfo_s *vinfo;
 	struct frc_state_s *state_st;
 	u32 vout_hz = 0, is_mc_link = 0;
-	int delay_time = -1;/*ms*/
+	int delay_time;/*ms*/
 	u8 frm_rate;
 	enum DPSS_FRC_RATIO frc_ratio;
 
@@ -166,7 +166,7 @@ int dpss_frc_get_video_latency_for_gd1(void)
 	struct vinfo_s *vinfo;
 	struct frc_state_s *state_st;
 	u32 vout_hz = 0, is_mc_link = 0;
-	int delay_time = -1;/*ms*/
+	int delay_time;/*ms*/
 	u8 frm_rate;
 	enum DPSS_FRC_RATIO frc_ratio;
 	int delay_vsync_num = 0;
@@ -290,7 +290,7 @@ int dpss_frc_get_video_latency(void)
 	struct vinfo_s *vinfo;
 	struct frc_state_s *state_st;
 	u32 vout_hz = 0, is_mc_link = 0, memc_bypass;
-	int delay_time = -1, delta_ms = 0;/*ms*/
+	int delay_time, delta_ms = 0;/*ms*/
 	u8 frm_rate;
 	enum DPSS_FRC_RATIO frc_ratio;
 
@@ -368,7 +368,7 @@ int dpss_frc_get_video_latency_new(u32 input_fps, u32 output_fps)
 	struct dpss_frc_top_type_s *frc_top;
 	struct frc_state_s *state_st;
 	u32 is_mc_link = 0, memc_bypass;
-	int delay_time = -1, delta_ms = 0;/*ms*/
+	int delay_time, delta_ms = 0;/*ms*/
 	u8 frm_rate;
 	enum DPSS_FRC_RATIO frc_ratio;
 
@@ -432,7 +432,7 @@ int dpss_frc_get_video_latency_new1(u32 input_fps, u32 output_fps)
 {
 	struct dpss_frc_fw_data_s *pfw_data;
 	struct dpss_frc_top_type_s *frc_top;
-	int delay_time = -1, delta_ms = 0;/*ms*/
+	int delay_time, delta_ms = 0;/*ms*/
 
 	pfw_data = (struct dpss_frc_fw_data_s *)dpss_get_fw_data();
 	if (!pfw_data)

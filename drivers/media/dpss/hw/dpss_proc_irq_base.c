@@ -581,8 +581,8 @@ void hw_process_dae1_nrdi_frm_rst(int cfg_seed,
 	bool src0_nrdi_frc_en, struct PRM_DPSS_TOP *prm_top,
 	struct PRM_DPSS_DAE *prm_dae)
 {
-	int       reg_vdi_src_idx = 8;
-	enum PRM_SRC_IDX src_idx = SRC_IDX_DI0;
+	int       reg_vdi_src_idx;
+	enum PRM_SRC_IDX src_idx;
 
 	if (src0_nrdi_frc_en != 1)
 		return;
@@ -641,8 +641,8 @@ void hw_process_dae2_frm_rst(int cfg_seed,
 	struct PRM_DPSS_TOP *prm_top,
 	struct PRM_DPSS_DAE *prm_dae)
 {
-	int       reg_vdi_src_idx = 8;
-	enum PRM_SRC_IDX src_idx = SRC_IDX_DI0;
+	int       reg_vdi_src_idx;
+	enum PRM_SRC_IDX src_idx;
 
 	reg_vdi_src_idx = (rd(DPSS_TOP_FUNC_CTRL1) >> 16) & 0xf;
 	src_idx = (enum PRM_SRC_IDX)reg_vdi_src_idx;
@@ -869,7 +869,7 @@ void hw_process_dpe1_nrdi_frm_rst(int cfg_slc,
 #endif
 	int reg_vdi_src_idx;
 	//ary no use        u32 ro_baddr;
-	enum PRM_SRC_IDX src_idx =  SRC_IDX_DI0;
+	enum PRM_SRC_IDX src_idx;
 
 	dbg_h2("%s: frame %02d\n", __func__, dpss_dpe_nr_frm_cnt);
 	if (nr_frm_cnt_adj > 0) {
@@ -958,9 +958,9 @@ void hw_process_dpe1_nrdi_frm_rst(int cfg_slc,
 				w_reg_bit(VPU_DI_BLEND_EI_POST_EN_MODE, dpss_ei_sel, 4, 4);
 			}
 	}
-		hw_dpe_update_interlace(prm_top, prm_dpe);
+	hw_dpe_update_interlace(prm_top, prm_dpe);
 
-		hw_dpe_out_addr_rd(SRC_IDX_NR); //use nr tbc loop idx
+	hw_dpe_out_addr_rd(SRC_IDX_NR); //use nr tbc loop idx
 	if (pps->di2pps_en) {
 		nr_yaddr = rd(DPSS_DPE_DIN_WR_BADDR4) >> 5;
 		di2pps_idx = -1;
@@ -981,9 +981,9 @@ void hw_process_dpe1_nrdi_frm_rst(int cfg_slc,
 		dbg_h1("pps[%d] pps test 1 0x%x\n", di2pps_idx,
 			rd(DPSS_DPE_DIN_WR_BADDR4));
 	}
-		cfg_dpe_triggle(prm_top);
-		dpss_dpe_nr_frm_cnt++;
-	}
+	cfg_dpe_triggle(prm_top);
+	dpss_dpe_nr_frm_cnt++;
+}
 
 //cp process_dpe2_frm_rst
 void hw_process_dpe2_frm_rst(int cfg_slc,
@@ -1002,7 +1002,7 @@ void hw_process_dpe2_frm_rst(int cfg_slc,
 	w_reg_bit(DPSS_DPE_INTF_AFBCD1, 0x1e00, 0, 30);
 #endif
 	int reg_vdi_src_idx;
-	enum PRM_SRC_IDX src_idx =  SRC_IDX_DI0;
+	enum PRM_SRC_IDX src_idx;
 
 	reg_vdi_src_idx = (rd(DPSS_TOP_FUNC_CTRL1) >> 16) & 0xf;
 	src_idx = (enum PRM_SRC_IDX)reg_vdi_src_idx;

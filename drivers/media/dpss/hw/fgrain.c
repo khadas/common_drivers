@@ -54,7 +54,7 @@ void film_grain_cfg(struct FGRAIN_t *fgrain, struct vframe_s *vf, uint cnt)
 	u32 reg_VPU_DMA_RDMIF_BADR1;
 	u32 reg_VPU_DMA_RDMIF_BADR2;
 	u32 reg_VPU_DMA_RDMIF_BADR3;
-	u32 reg_VPU_DMA_RDMIF_CTRL;
+	u32 reg_VPU_DMA_RDMIF_CTRL = 0;
 	u32 fmt = 0;
 	u32 id = 0;
 	u32 vfcd_src_sel = 0;

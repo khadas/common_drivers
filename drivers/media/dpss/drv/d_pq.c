@@ -460,6 +460,12 @@ void pq_int(struct dpss_ch_s *pch, struct dpss_sub_vf_s *vfs)
 	de_devp->vaddr_ro2 = pch->c.vaddr_ro2;
 	de_devp->vaddr_ro3 = pch->c.vaddr_ro3;
 	de_devp->vaddr_ro4 = pch->c.vaddr_ro4;
+	if (!pch->c.sml_info) {
+		DBG_ERR("sml_info NULL\n");
+		de_devp->vaddr_null = true;
+		return;
+	}
+
 	de_devp->size_ro1 = pch->c.sml_info->size_ro1;
 	de_devp->size_ro2 = pch->c.sml_info->size_ro2;
 	de_devp->size_ro3 = pch->c.sml_info->size_grad_h;
@@ -787,7 +793,7 @@ ssize_t dpss_pq_di_show(const struct class *class, const struct class_attribute 
 		return ret;
 	}
 #endif
-		return ret;
+	return ret;
 }
 
 ssize_t dpss_pq_di_store(const struct class *class, const struct class_attribute *attr,
@@ -816,7 +822,7 @@ ssize_t dpss_pq_di2_show(const struct class *class, const struct class_attribute
 		return ret;
 	}
 #endif
-		return ret;
+	return ret;
 }
 
 ssize_t dpss_pq_di2_store(const struct class *class, const struct class_attribute *attr,
@@ -845,7 +851,7 @@ ssize_t dpss_pq_di3_show(const struct class *class, const struct class_attribute
 		return ret;
 	}
 #endif
-		return ret;
+	return ret;
 }
 
 ssize_t dpss_pq_di3_store(const struct class *class, const struct class_attribute *attr,
@@ -874,7 +880,7 @@ ssize_t dpss_pq_nr_show(const struct class *class, const struct class_attribute 
 		return ret;
 	}
 #endif
-		return ret;
+	return ret;
 }
 
 ssize_t dpss_pq_nr_store(const struct class *class, const struct class_attribute *attr,
@@ -904,7 +910,7 @@ ssize_t dpss_pq_film_show(const struct class *class, const struct class_attribut
 		return ret;
 	}
 #endif
-		return ret;
+	return ret;
 }
 
 ssize_t dpss_pq_film_store(const struct class *class, const struct class_attribute *attr,
@@ -933,7 +939,7 @@ ssize_t dpss_pq_film2_show(const struct class *class, const struct class_attribu
 		return ret;
 	}
 #endif
-		return ret;
+	return ret;
 }
 
 ssize_t dpss_pq_film2_store(const struct class *class, const struct class_attribute *attr,
@@ -962,7 +968,7 @@ ssize_t dpss_pq_nrme_show(const struct class *class, const struct class_attribut
 		return ret;
 	}
 #endif
-		return ret;
+	return ret;
 }
 
 ssize_t dpss_pq_nrme_store(const struct class *class, const struct class_attribute *attr,
@@ -991,7 +997,7 @@ ssize_t dpss_pq_ne_show(const struct class *class, const struct class_attribute 
 		return ret;
 	}
 #endif
-		return ret;
+	return ret;
 }
 
 ssize_t dpss_pq_ne_store(const struct class *class, const struct class_attribute *attr,
@@ -1020,7 +1026,7 @@ ssize_t dpss_pq_deblock_show(const struct class *class, const struct class_attri
 		return ret;
 	}
 #endif
-		return ret;
+	return ret;
 }
 
 ssize_t dpss_pq_deblock_store(const struct class *class, const struct class_attribute *attr,
@@ -1049,7 +1055,7 @@ ssize_t dpss_pq_snr_show(const struct class *class, const struct class_attribute
 		return ret;
 	}
 #endif
-		return ret;
+	return ret;
 }
 
 ssize_t dpss_pq_snr_store(const struct class *class, const struct class_attribute *attr,
@@ -1078,7 +1084,7 @@ ssize_t dpss_pq_tnr1_show(const struct class *class, const struct class_attribut
 		return ret;
 	}
 #endif
-		return ret;
+	return ret;
 }
 
 ssize_t dpss_pq_tnr1_store(const struct class *class, const struct class_attribute *attr,
@@ -1107,7 +1113,7 @@ ssize_t dpss_pq_tnr2_show(const struct class *class, const struct class_attribut
 		return ret;
 	}
 #endif
-		return ret;
+	return ret;
 }
 
 ssize_t dpss_pq_tnr2_store(const struct class *class, const struct class_attribute *attr,
@@ -1136,7 +1142,7 @@ ssize_t dpss_pq_tnr3_show(const struct class *class, const struct class_attribut
 		return ret;
 	}
 #endif
-		return ret;
+	return ret;
 }
 
 ssize_t dpss_pq_tnr3_store(const struct class *class, const struct class_attribute *attr,
@@ -1165,7 +1171,7 @@ ssize_t dpss_pq_tnr4_show(const struct class *class, const struct class_attribut
 		return ret;
 	}
 #endif
-		return ret;
+	return ret;
 }
 
 ssize_t dpss_pq_tnr4_store(const struct class *class, const struct class_attribute *attr,
@@ -1194,7 +1200,7 @@ ssize_t dpss_pq_tnr5_show(const struct class *class, const struct class_attribut
 		return ret;
 	}
 #endif
-		return ret;
+	return ret;
 }
 
 ssize_t dpss_pq_tnr5_store(const struct class *class, const struct class_attribute *attr,
@@ -1223,7 +1229,7 @@ ssize_t dpss_pq_tnr6_show(const struct class *class, const struct class_attribut
 		return ret;
 	}
 #endif
-		return ret;
+	return ret;
 }
 
 ssize_t dpss_pq_tnr6_store(const struct class *class, const struct class_attribute *attr,
@@ -1252,7 +1258,7 @@ ssize_t dpss_pq_tnr7_show(const struct class *class, const struct class_attribut
 		return ret;
 	}
 #endif
-		return ret;
+	return ret;
 }
 
 ssize_t dpss_pq_tnr7_store(const struct class *class, const struct class_attribute *attr,
@@ -1281,7 +1287,7 @@ ssize_t dpss_pq_tnr8_show(const struct class *class, const struct class_attribut
 		return ret;
 	}
 #endif
-		return ret;
+	return ret;
 }
 
 ssize_t dpss_pq_tnr8_store(const struct class *class, const struct class_attribute *attr,
@@ -1310,7 +1316,7 @@ ssize_t dpss_pq_mnr_show(const struct class *class, const struct class_attribute
 		return ret;
 	}
 #endif
-		return ret;
+	return ret;
 }
 
 ssize_t dpss_pq_mnr_store(const struct class *class, const struct class_attribute *attr,
@@ -1339,7 +1345,7 @@ ssize_t dpss_pq_madi_show(const struct class *class, const struct class_attribut
 		return ret;
 	}
 #endif
-		return ret;
+	return ret;
 }
 
 ssize_t dpss_pq_madi_store(const struct class *class, const struct class_attribute *attr,
@@ -1368,7 +1374,7 @@ ssize_t dpss_pq_madi2_show(const struct class *class, const struct class_attribu
 		return ret;
 	}
 #endif
-		return ret;
+	return ret;
 }
 
 ssize_t dpss_pq_madi2_store(const struct class *class, const struct class_attribute *attr,
@@ -1397,7 +1403,7 @@ ssize_t dpss_pq_mcdi_show(const struct class *class, const struct class_attribut
 		return ret;
 	}
 #endif
-		return ret;
+	return ret;
 }
 
 ssize_t dpss_pq_mcdi_store(const struct class *class, const struct class_attribute *attr,
@@ -1426,7 +1432,7 @@ ssize_t dpss_pq_mcdi2_show(const struct class *class, const struct class_attribu
 		return ret;
 	}
 #endif
-		return ret;
+	return ret;
 }
 
 ssize_t dpss_pq_mcdi2_store(const struct class *class, const struct class_attribute *attr,
@@ -1455,7 +1461,7 @@ ssize_t dpss_pq_dct_show(const struct class *class, const struct class_attribute
 		return ret;
 	}
 #endif
-		return ret;
+	return ret;
 }
 
 ssize_t dpss_pq_dct_store(const struct class *class, const struct class_attribute *attr,
@@ -1610,9 +1616,10 @@ ssize_t dpss_pq_en_store(const struct class *class,
 
 	parm_cnt = find_param->parm_cnt;
 	parm_value = find_param->parm_value;
-	len = sprintf(buff, "%s ", parm[0]);
+	len = scnprintf(buff, 256, "%s ", parm[0]);
 	for (i = 0; i < parm_cnt; i++)
-		len += sprintf(buff + len, "%d ", parm_value[i]);
+		len += scnprintf(buff + len, 256 - len, "%d ",
+				 parm_value[i]);
 	if (write) {
 		if (find_param->read_only) {
 			pr_info("%s is read only\n", parm[0]);
@@ -1623,13 +1630,14 @@ ssize_t dpss_pq_en_store(const struct class *class,
 				find_param->name, parm_cnt);
 			goto free1;
 		}
-		len += sprintf(buff + len, "-> ");
+		len += scnprintf(buff + len, 256 - len, "-> ");
 		for (i = 1; i <= find_param->parm_cnt; i++) {
 			if (kstrtou32(parm[i], 0, &parm_value[i - 1]) < 0) {
 				ret = -EINVAL;
 				goto free1;
 			}
-			len += sprintf(buff + len, "%d ", parm_value[i - 1]);
+			len += scnprintf(buff + len, 256 - len, "%d ",
+					 parm_value[i - 1]);
 			if (!strcmp(parm[0], "snr_en")) {
 				dinr_input_buffer_data[2] = parm_value[i - 1];
 				pr_info("snr_en %d\n", parm_value[i - 1]);

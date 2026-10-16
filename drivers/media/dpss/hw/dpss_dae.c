@@ -285,6 +285,8 @@ void hw_cfg_dpss_dae(enum DPSS_WORK_MODE  dae_mode,
 		dae_yuv = prm_dae->ext_yuv_intf;
 	else
 		dae_yuv = &prm_dae->nr_yuv_intf;
+	if (!dae_yuv)
+		dae_yuv = &prm_dae->nr_yuv_intf;
 
 	dae_yuv->src_hsize = inp_hsize;
 	dae_yuv->src_vsize = inp_vsize;
@@ -850,6 +852,9 @@ void hw_cfg_dpss_dae_frc(enum DPSS_WORK_MODE  dae_mode,
 	// if (dae_mode == DAE_FRC_MODE)
 	dae_yuv = prm_dae->ext_yuv_intf;
 
+	if (!dae_yuv)
+		return;
+
 	dae_yuv->src_hsize = inp_hsize;
 	dae_yuv->src_vsize = inp_vsize;
 	dae_yuv->src_bit   = src_bit;
@@ -1401,6 +1406,9 @@ void hw_cfg_dpss_dae0_frc(enum DPSS_WORK_MODE  dae_mode,
 		dae_yuv = prm_dae->ext_yuv_intf;
 	else
 		dae_yuv = &prm_dae->nr_yuv_intf;
+
+	if (!dae_yuv)
+		return;
 
 	dae_yuv->src_hsize = inp_hsize;
 	dae_yuv->src_vsize = inp_vsize;

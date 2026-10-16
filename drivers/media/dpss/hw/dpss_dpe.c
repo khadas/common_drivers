@@ -1642,17 +1642,17 @@ void hw_cfg_dpss_dpe_intf(struct PRM_DPSS_TOP *prm_top,
 		pix_rmif->canvas_hsize = prm_top->nr_src_canvas_hsize;
 
 #ifdef LCEVC_MIF_SRC   //VFCD SRC
-	if (!prm_top.lcevc_en) {
+if (!prm_top.lcevc_en) {
 #endif
-		//ary note: for di: vfcd1-cur, vfcd2 - pre1, vfcd3 - pre2
-		if ((dolby_parallel && prm_dpe->dpe_mode == DPE_NR_BYPS) ||
-		    !dolby_parallel)
-			cfg_vfcd_rdmif_2ch(DPSS_RMIF_DPE0, pix_rmif, fmt444_out); //pix_cur
-		cfg_vfcd_rdmif_2ch(DPSS_RMIF_DPE1, pix_rmif2, fmt444_out); //pix_pre1
-		cfg_vfcd_rdmif_2ch(DPSS_RMIF_DPE2, pix_rmif3, fmt444_out); //pix_pre2
-		cfg_vfcd_rdmif_2ch(DPSS_RMIF_DPE3, pix_rmif4, fmt444_out); //?
+	//ary note: for di: vfcd1-cur, vfcd2 - pre1, vfcd3 - pre2
+	if ((dolby_parallel && prm_dpe->dpe_mode == DPE_NR_BYPS) ||
+	    !dolby_parallel)
+		cfg_vfcd_rdmif_2ch(DPSS_RMIF_DPE0, pix_rmif, fmt444_out); //pix_cur
+	cfg_vfcd_rdmif_2ch(DPSS_RMIF_DPE1, pix_rmif2, fmt444_out); //pix_pre1
+	cfg_vfcd_rdmif_2ch(DPSS_RMIF_DPE2, pix_rmif3, fmt444_out); //pix_pre2
+	cfg_vfcd_rdmif_2ch(DPSS_RMIF_DPE3, pix_rmif4, fmt444_out); //?
 #ifdef LCEVC_MIF_SRC   //VFCD SRC
-	}
+}
 #endif
 	bool nr_4k1k_vds_en = prm_top->vds_4k1k_en;
 
@@ -2446,13 +2446,13 @@ void hw_cfg_dpss_dpe_intf(struct PRM_DPSS_TOP *prm_top,
 		switch (dpe_mode) {
 		case DPE_NR_MODE:
 			vfce0->head_baddr_0 =
-				prm_top->src0_nro_head_yaddr[dpe_src0_nr_wr_idx] << 9;
+				(u64)prm_top->src0_nro_head_yaddr[dpe_src0_nr_wr_idx] << 9;
 			vfce0->head_baddr_1 =
-				prm_top->src0_nro_head_caddr[dpe_src0_nr_wr_idx] << 9;
+				(u64)prm_top->src0_nro_head_caddr[dpe_src0_nr_wr_idx] << 9;
 			vfce0->body_baddr_0 =
-				prm_top->src0_nro_fbuf_yaddr[dpe_src0_nr_wr_idx] << 9;
+				(u64)prm_top->src0_nro_fbuf_yaddr[dpe_src0_nr_wr_idx] << 9;
 			vfce0->body_baddr_1 =
-				prm_top->src0_nro_fbuf_caddr[dpe_src0_nr_wr_idx] << 9;
+				(u64)prm_top->src0_nro_fbuf_caddr[dpe_src0_nr_wr_idx] << 9;
 			dbg_h2("%s:addr:nro: nr:wr vfce0 :%d:yaddr:0x%llx\n", __func__,
 			dpe_src0_nr_wr_idx, vfce0->body_baddr_0);
 			break;
@@ -3821,10 +3821,11 @@ void cfg_dpe_hscale(u32 hsc_en, u32 hsize_in, u32 hsize_out,
 	int hsc_slc_out = hsize_out / 4;
 	int hsc_step_int = hsize_in / hsize_out;
 #ifdef RUN_ON_PC
-	int hsc_step_frc = ((u64)hsize_in << 24) / hsize_out - (hsc_step_int << 24);
+	int hsc_step_frc = ((u64)hsize_in << 24) / hsize_out -
+			((u64)hsc_step_int << 24);
 #else
 	int hsc_step_frc = div_u64((u64)hsize_in << 24, hsize_out) -
-				(hsc_step_int << 24);
+			((u64)hsc_step_int << 24);
 #endif
 	hsc_step = (hsc_step_int << 24) + hsc_step_frc;
 	//u32 hsc_in_pad = hsc_out_pad * hsc_step >> 24;
@@ -3870,6 +3871,7 @@ void cfg_dpe_hscale(u32 hsc_en, u32 hsize_in, u32 hsize_out,
 	int slc_num = 4;
 	int i, bord_bgn, bord_end;
 
+	/* coverity[INFINITE_LOOP:SUPPRESS] */
 	for (i = 0; i < slc_num; i++) {//TODO need change parameter
 		bord_bgn = (i == 0) ? 1 : 0;
 		bord_end = (i == slc_num - 1) ? 1 : 0;

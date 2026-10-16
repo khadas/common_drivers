@@ -139,6 +139,11 @@ void dpss_rdma_man_wr_test(unsigned int addr, unsigned int val)
 		return;
 	}
 
+	if (!rdma_info[0].rdma_table_addr) {
+		pr_rdma(1, "dpss rdma table addr is null\n");
+		return;
+	}
+
 	rdma_info[0].rdma_table_addr[i * 2] = addr & 0xffffffff;
 	rdma_info[0].rdma_table_addr[i * 2 + 1] = val & 0xffffffff;
 
@@ -152,6 +157,8 @@ void dpss_rdma_man_wr_tri(void)
 
 	pr_rdma(1, "%s man count:%d\n", "man", rdma_info[0].rdma_item_count);
 
+	if (!rdma_info[0].rdma_regadr)
+		return;
 	rdma_regadr = (struct rdma_regadr_s *)rdma_info[0].rdma_regadr;
 
 	if (1) {// (handle == 0) { //man
@@ -165,10 +172,10 @@ void dpss_rdma_man_wr_tri(void)
 			(rdma_info[0].rdma_table_phy_addr >> 32) & 0xf);
 		wr(rdma_regadr->rdma_ahb_end_addr,
 			(rdma_info[0].rdma_table_phy_addr +
-			rdma_info[0].rdma_item_count * 8 - 1) & 0xffffffff);
+			(ulong)rdma_info[0].rdma_item_count * 8 - 1) & 0xffffffff);
 		wr(rdma_regadr->rdma_ahb_end_addr_msb,
 			((rdma_info[0].rdma_table_phy_addr +
-			rdma_info[0].rdma_item_count * 8 - 1) >> 32) & 0xf);
+			(ulong)rdma_info[0].rdma_item_count * 8 - 1) >> 32) & 0xf);
 		#else
 		wr(rdma_regadr->rdma_ahb_start_addr,
 			rdma_info[0].rdma_table_phy_addr & 0xffffffff);
@@ -200,6 +207,9 @@ static int rdma_find_table_adr_pre_vs(u32 addr)
 	if (rdma_info_pre_vs->rdma_item_count == 0)
 		return index;
 
+	if (!rdma_info_pre_vs->tmp_table)
+		return index;
+
 	for (i = (rdma_info_pre_vs->rdma_item_count - 1) * 2; i >= 0; i -= 2) {
 		if (rdma_info_pre_vs->tmp_table[i] == addr) {
 			index = i;
@@ -221,6 +231,9 @@ static int rdma_find_table_adr_vs(u32 addr)
 	if (rdma_info_vs->rdma_item_count == 0)
 		return index;
 
+	if (!rdma_info_vs->tmp_table)
+		return index;
+
 	for (i = (rdma_info_vs->rdma_item_count - 1) * 2; i >= 0; i -= 2) {
 		if (rdma_info_vs->tmp_table[i] == addr) {
 			index = i;
@@ -239,6 +252,11 @@ static void dpss_rdma_pre_vs_table_config(unsigned int addr, unsigned int val)
 
 	rdma_info_pre_vs = &rdma_info[RDMA_IRQ_PRE_VSYNC];
 	i = rdma_info_pre_vs->rdma_item_count; // pre_vs
+
+	if (!rdma_info_pre_vs->tmp_table) {
+		pr_rdma(1, "dpss rdma tmp_table is null\n");
+		return;
+	}
 
 	if ((i + 1) * 8 > rdma_info_pre_vs->rdma_table_size) {
 		pr_rdma(1, "dpss rdma in buffer overflow\n");
@@ -267,6 +285,10 @@ static void dpss_rdma_vs_table_config(unsigned int addr, unsigned int val)
 		rdma_info_vs->rdma_item_count = 0;
 	}
 
+	if (!rdma_info_vs->tmp_table) {
+		pr_rdma(1, "dpss rdma tmp_table is null\n");
+		return;
+	}
 	rdma_info_vs->tmp_table[i * 2] = addr & 0xffffffff;
 	rdma_info_vs->tmp_table[i * 2 + 1] = val & 0xffffffff;
 
@@ -311,14 +333,16 @@ static int _dpss_rdma_wr_reg_vs(u32 addr, u32 val)
 
 static int _dpss_rdma_wr_bit_reg_pre_vs(u32 addr, u32 val, u32 start, u32 len)
 {
-	int index = -1;
+	int index;
 	u32 read_val, write_val, mask;
 
 	if (rdma_enable()) {
 		pr_rdma(2, "pre vsync(rdma), addr:%x, val:%d, start:%d, len:%d\n",
 			addr, val, start, len);
 		index = rdma_find_table_adr_pre_vs(addr);
-		if (index == -1) {
+		if (index < 0 ||
+		    index >= rdma_info[RDMA_IRQ_PRE_VSYNC].rdma_table_size / 4 - 1 ||
+		    !rdma_info[RDMA_IRQ_PRE_VSYNC].tmp_table) {
 			read_val = rd(addr);
 			mask = (((1L << len) - 1) << start);
 			write_val  = read_val & ~mask;
@@ -344,14 +368,16 @@ static int _dpss_rdma_wr_bit_reg_pre_vs(u32 addr, u32 val, u32 start, u32 len)
 
 static int _dpss_rdma_wr_bit_reg_vs(u32 addr, u32 val, u32 start, u32 len)
 {
-	int index = -1;
+	int index;
 	u32 read_val, write_val, mask;
 
 	if (rdma_enable()) {
 		pr_rdma(2, "vsync(rdma), addr:%x, val:%d, start:%d, len:%d\n",
 			addr, val, start, len);
 		index = rdma_find_table_adr_vs(addr);
-		if (index == -1) {
+		if (index < 0 ||
+		    index >= rdma_info[RDMA_IRQ_VSYNC].rdma_table_size / 4 - 1 ||
+		    !rdma_info[RDMA_IRQ_VSYNC].tmp_table) {
 			read_val = rd(addr);
 			mask = (((1L << len) - 1) << start);
 			write_val  = read_val & ~mask;
@@ -428,6 +454,8 @@ void irq_rdma(void)
 	pr_rdma(1, "rdma status[0x%x]\n", rdma_status);
 
 	for (i = 0; i < RDMA_CHANNEL; i++) {
+		if (!rdma_info[i].rdma_regadr)
+			continue;
 		info_regadr = (struct rdma_regadr_s *)rdma_info[i].rdma_regadr;
 		if (rdma_status & (0x1 << (i + irq_status.start))) {
 			wr(rdma_ctrl,
@@ -562,6 +590,8 @@ void dpss_rdma_auto_wr_tri(u32 handle)
 
 	rdma_info_p = &rdma_info[handle];
 	rdma_regadr = rdma_info_p->rdma_regadr;
+	if (!rdma_regadr)
+		return;
 
 	if (!rdma_enable())
 		return;
@@ -579,6 +609,10 @@ void dpss_rdma_auto_wr_tri(u32 handle)
 		// rdma_regadr->trigger_mask_reg_bitpos, 1);
 		rdma_info_p->arm_cnt = rdma_info_p->rdma_item_count;
 		wr(rdma_regadr->trigger_mask_reg, 0);
+		if (!rdma_info_p->rdma_table_addr || !rdma_info_p->tmp_table) {
+			pr_rdma(1, "dpss rdma table not ready\n");
+			return;
+		}
 		memcpy(rdma_info_p->rdma_table_addr, rdma_info_p->tmp_table, table_size);
 
 		#ifdef CONFIG_ARM64
@@ -588,10 +622,10 @@ void dpss_rdma_auto_wr_tri(u32 handle)
 			(rdma_info_p->rdma_table_phy_addr >> 32) & 0xf);
 		wr(rdma_regadr->rdma_ahb_end_addr,
 			(rdma_info_p->rdma_table_phy_addr +
-			rdma_info_p->rdma_item_count * 8 - 1) & 0xffffffff);
+			(ulong)rdma_info_p->rdma_item_count * 8 - 1) & 0xffffffff);
 		wr(rdma_regadr->rdma_ahb_end_addr_msb,
 			((rdma_info_p->rdma_table_phy_addr +
-			rdma_info_p->rdma_item_count * 8 - 1) >> 32) & 0xf);
+			(ulong)rdma_info_p->rdma_item_count * 8 - 1) >> 32) & 0xf);
 		#else
 		wr(rdma_regadr->rdma_ahb_start_addr,
 			rdma_info_p->rdma_table_phy_addr & 0xffffffff);
@@ -645,7 +679,7 @@ void dpss_rdma_pvs_patch(u32 addr, u32 val)
 static void rdma_alloc_buf(struct dpss_dev_s *de_devp)
 {
 	int i;
-	phys_addr_t dma_handle;
+	phys_addr_t dma_handle = 0;
 	// struct platform_device *pdev;
 	// struct frc_rdma_info *rdma_info;
 
@@ -681,7 +715,7 @@ static void rdma_alloc_buf(struct dpss_dev_s *de_devp)
 	return;
 
 buf_err:
-	while (i-- >= 0) {
+	while (i >= 0) {
 		if (rdma_info[i].tmp_table) {
 			vfree(rdma_info[i].tmp_table);
 			rdma_info[i].tmp_table = NULL;
@@ -693,6 +727,7 @@ buf_err:
 				(dma_addr_t)rdma_info[i].rdma_table_phy_addr);
 			rdma_info[i].rdma_table_addr = NULL;
 		}
+		i--;
 	}
 	buf_alloced = 0;
 	DBG_ERR("dpss frc rdma buf alloc fail\n");

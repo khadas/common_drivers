@@ -929,12 +929,12 @@ void dcntr_pst_slc(struct DCNTR_SLC *dcntr_slc, u32 dpe_pad, u32 *dpe_pad_l,
 	u32 slc_xend[4];
 	//ary no use   u32 divr_xbgn[4];
 	//ary no use    u32 divr_xend[4];
-	u32 yflt_xbgn[4];
-	u32 yflt_xend[4];
+	u32 yflt_xbgn[4] = {0};
+	u32 yflt_xend[4] = {0};
 	u32 map_xbgn[4];
 	u32 map_xend[4];
-	u32 yflt_xbgn_no_ds[4];
-	u32 yflt_xend_no_ds[4];
+	u32 yflt_xbgn_no_ds[4] = {0};
+	u32 yflt_xend_no_ds[4] = {0};
 	u32 cflt_xbgn[4];
 	u32 cflt_xend[4];
 	u32 grid_xbgn[4];

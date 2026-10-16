@@ -437,8 +437,7 @@ static void _prm_top_init_light(struct dpss_ch_s *pch, struct PRM_DPSS_TOP *prm_
 				int path_id, bool is_ex_di,
 				struct vframe_s *vf)
 {
-	unsigned int fmt = YUV420, plan = PLANAR_X2, bit = BIT_008, uncm =
-	    CMPR_UN;
+	unsigned int fmt, plan, bit = BIT_008, uncm;
 	unsigned int i_p, cmpr;
 
 	if (dpss_p_as_i)
@@ -1582,7 +1581,8 @@ void nr_dpe_pps_para(struct dpss_ch_s *pch,
 		pch->c.prm_top.ch, pch->c.prm_top.pps_dsx,
 		pch->c.prm_top.pps_dsy, width, height,
 		pch->d->is_i, pch->c.prm_top.is_pps,
-		pch->c.prm_top.is_di2pps, pps->pps_en, vinfo->height, use_dw);
+		pch->c.prm_top.is_di2pps, pps->pps_en, vinfo ? vinfo->height : 0,
+		use_dw);
 }
 
 void nr_dpe_pps_cfg(struct PRM_DPSS_TOP *prm_top, struct dpss_ch_s *pch,
@@ -4059,7 +4059,7 @@ void irq_vpp_rdma2(void *arg)
 
 void dpss_nr_rdma_reg(struct dpss_ch_s *pch)
 {
-	int rdma_handle = -1;
+	int rdma_handle;
 	struct rdma_op_s *op_irq;
 	struct dpss_rdma_arg_s *arg;
 	unsigned int buf_nub, step, t_size;
@@ -4465,7 +4465,9 @@ void dpss_rdma_pre_set_all(struct dpss_ch_s *pch)
 		//copy:
 		dpss_v_rdma_cp_tab(ptab, pch->c.vpp_rdma_handle_dpe[0]);
 		//rdma_mbuf_config(pch->c.vpp_rdma_handle_dpe, 0, C_BIT23);//dpe rdma frm_rst
-		rdma_config(pch->c.vpp_rdma_handle_dpe[0], C_BIT23);
+		if (rdma_config(pch->c.vpp_rdma_handle_dpe[0], C_BIT23) < 0)
+			pr_err("%s:%d:rdma_config dpe frm_rst fail\n",
+				__func__, __LINE__);
 
 		return;
 	}

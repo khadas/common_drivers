@@ -593,8 +593,6 @@ void cfg_vfcd_fmtup_slice(u32 cmpr_sel, u32 regs_ofst, u32 frm_hsize,
 	u32 win_uvout_vsize = dec_pixel_uv_end_v - dec_pixel_uv_bgn_v + 1;
 	u32 ini_pad_yout_hsize = win_yout_hsize + lft_pad_num + rgt_pad_num;
 	u32 ini_pad_uvout_hsize = win_uvout_hsize + lft_pad_num + rgt_pad_num;
-	u32 ini_pad_yout_vsize = win_yout_vsize;
-	u32 ini_pad_uvout_vsize = win_uvout_vsize;
 
 	//u32 pad_en          = 0;
 	u32 pad_ydout_hofst = 0;
@@ -604,9 +602,7 @@ void cfg_vfcd_fmtup_slice(u32 cmpr_sel, u32 regs_ofst, u32 frm_hsize,
 			0 ? (ini_pad_yout_hsize + 7) / 8 * 8 : (ini_pad_yout_hsize +
 			15) / 16 * 16) : win_yout_hsize;
 	u32 pad_ydout_vsize =
-		pad_en ? (pad_vmode ==
-			0 ? (ini_pad_yout_vsize + 7) / 8 * 8 :
-			(ini_pad_yout_vsize + 15) / 16 * 16) : win_yout_vsize;
+		win_yout_vsize;
 	u32 pad_cdout_hofst = 0;
 	u32 pad_cdout_vofst = 0;
 
@@ -614,10 +610,7 @@ void cfg_vfcd_fmtup_slice(u32 cmpr_sel, u32 regs_ofst, u32 frm_hsize,
 		pad_en ? (pad_hmode ==
 			0 ? (ini_pad_uvout_hsize + 7) / 8 * 8 :
 			(ini_pad_uvout_hsize + 15) / 16 * 16) : win_uvout_hsize;
-	u32 pad_cdout_vsize =
-		pad_en ? (pad_vmode ==
-			0 ? (ini_pad_uvout_vsize + 7) / 8 * 8 :
-			(ini_pad_uvout_vsize + 15) / 16 * 16) : win_uvout_vsize;
+	u32 pad_cdout_vsize;
 
 	pad_ydout_vsize = win_yout_vsize;//ary debug
 	pad_cdout_vsize = win_uvout_vsize;//ary debug
@@ -868,10 +861,6 @@ void cfg_vfcd_fmtup(u32 cmpr_sel, u32 regs_ofst, u32 fmt_mode, u32 hfmt_en,
 			0 ? (win_yout_hsize + 7) / 8 * 8 : (win_yout_hsize +
 			15) / 16 * 16) : win_yout_hsize;
 #endif
-	u32 pad_ydout_vsize =
-		pad_en ? (pad_vmode ==
-			0 ? (win_yout_vsize + 7) / 8 * 8 :
-			(win_yout_vsize + 15) / 16 * 16) : win_yout_vsize;
 	u32 pad_cdout_hofst = 0;
 	u32 pad_cdout_vofst = 0;
 #ifdef _HIS_CODE_
@@ -885,13 +874,10 @@ void cfg_vfcd_fmtup(u32 cmpr_sel, u32 regs_ofst, u32 fmt_mode, u32 hfmt_en,
 			0 ? (win_uvout_hsize + 7) / 8 * 8 :
 			(win_uvout_hsize + 15) / 16 * 16) : win_uvout_hsize;
 #endif
-	u32 pad_cdout_vsize =
-		pad_en ? (pad_vmode ==
-			0 ? (win_uvout_vsize + 7) / 8 * 8 :
-			(win_uvout_vsize + 15) / 16 * 16) : win_uvout_vsize;
+	u32 pad_cdout_vsize = win_uvout_vsize;
 
+	u32 pad_ydout_vsize = win_yout_vsize;
 	pad_ydout_vsize = win_yout_vsize;//ary debug
-	pad_cdout_vsize = win_uvout_vsize;//ary debug
 	dbg_h2("pad_en=%d, pad_mode=%d pad_ydout_vsize =%d c-%d\n",
 		pad_en, pad_hmode, pad_ydout_vsize, pad_cdout_vsize);
 	dbg_h2("h pad: %d,%d\n", pad_ydout_hsize, pad_cdout_hsize);

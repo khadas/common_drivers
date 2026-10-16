@@ -145,6 +145,10 @@ void print_rdma_data(struct dpss_rdma_info_s *p, char *name)
 
 	if (!p || p->item_cnt <= 0)
 		return;
+	if (!p->v_addr) {
+		DBG_WARN("%s:v_addr is NULL\n", name);
+		return;
+	}
 	if (p->buf_nub > 1) {
 		DBG_WARN("%s:has sub tab, do nothing:%d\n", __func__,
 			 p->buf_nub);
@@ -515,6 +519,10 @@ void dpss_rdma_ram_tab_clear(struct dpss_rdma_info_s *r_tab)
 		return;
 	}
 	cnt = r_tab->tab_size / (sizeof(u32));	// /4
+	if (!r_tab->v_addr) {
+		DBG_WARN("%s:v_addr null?\n", __func__);
+		return;
+	}
 	for (i = 0; i < cnt; i++)
 		r_tab->v_addr[i] = 0;
 	r_tab->item_cnt = 0;
@@ -593,6 +601,9 @@ void dpss_ram_tab_add_w(struct dpss_rdma_info_s *r_tab, u32 addr, u32 val)
 {
 	int i;
 
+	if (!r_tab || !r_tab->v_addr)
+		return;
+
 	i = r_tab->item_cnt;
 
 	dbg_a2("i:%d, addr:%x, val:%x\n", i, addr, val);
@@ -622,6 +633,11 @@ void dpss_ram_tab_add_w_i(struct dpss_rdma_info_s *r_tab, u32 *pval, u32 num)
 		addr_num = 0;
 	}
 
+	if (!r_tab->v_addr) {
+		DBG_ERR("%s: v_addr is NULL\n", __func__);
+		return;
+	}
+
 	if ((start + num + addr_num) * 4 > r_tab->tab_size) {
 		DBG_ERR("%s:overflow: %d:%d:size=%d\n", __func__,
 			start, num, r_tab->tab_size);
@@ -640,6 +656,9 @@ void dpss_ram_tab_add_r(struct dpss_rdma_info_s *r_tab, u32 addr)
 {
 	int i;
 
+	if (!r_tab || !r_tab->v_addr)
+		return;
+
 	i = r_tab->item_cnt;
 
 	dbg_a2("i:%d, addr:%x\n", i, addr);
@@ -656,6 +675,9 @@ void dpss_ram_tab_add_r(struct dpss_rdma_info_s *r_tab, u32 addr)
 
 void dpss_ram_tab_add_r_i(struct dpss_rdma_info_s *r_tab, u32 addr, u32 nub)
 {
+	if (!r_tab || !r_tab->v_addr)
+		return;
+
 	if ((1 + nub) * 4 > r_tab->tab_size) {
 		DBG_ERR("%s:overflow: %d:size=%d\n", __func__,
 			nub, r_tab->tab_size);
@@ -1737,7 +1759,7 @@ int dpss_rdma_register(struct rdma_op_s *rdma_op, void *op_ara,
 {
 	int i = -1;
 	unsigned long flags;
-	dma_addr_t dma_handle;
+	dma_addr_t dma_handle = 0;
 	struct dpss_rdma_mng_s *mng = dpss_get_rdma_mng();	//tmp
 	unsigned int buf_size;
 	struct dpss_dev_s *de_devp = dpss_get_devp();
@@ -1919,6 +1941,9 @@ void dpss_pre_tab_add_w(struct dpss_rdma_pre_s *pre_tab, u32 addr, u32 val)
 {
 	int i;
 
+	if (!pre_tab || !pre_tab->buf)
+		return;
+
 	i = pre_tab->cnt;
 
 //      dbg_a2("i:%d, addr:%x, val:%x\n", i, addr, val);
@@ -1953,6 +1978,9 @@ void dpss_pre_tab_chg(struct dpss_rdma_pre_s *pre_tab, u32 addr, u32 val)
 	i = pre_tab->cnt;
 
 	dbg_a2("i:%d, addr:%x, val:%x\n", i, addr, val);
+	if (!pre_tab->buf || !pre_tab->cnt)
+		return;
+
 	//find:
 	for (j = (pre_tab->cnt - 1); j >= 0; j--) {
 		if (pre_tab->buf[j << 1] == addr) {
@@ -1975,6 +2003,11 @@ void dpss_pre_tab_chg_bits(struct dpss_rdma_pre_s *pre_tab,
 	int i, j;
 	unsigned int read_val = 0, val_new = 0;
 	unsigned int match = 0;
+
+	if (!pre_tab || !pre_tab->buf || !pre_tab->cnt) {
+		dbg_a2("%s:warn:pre_tab invalid\n", __func__);
+		return;
+	}
 
 	i = pre_tab->cnt;
 
@@ -2003,6 +2036,9 @@ void dpss_pre_tab_add_w_bits(struct dpss_rdma_pre_s *pre_tab, u32 addr, u32 val,
 	int i, j;
 	unsigned int read_val = 0, val_new = 0;
 	unsigned int match = 0;
+
+	if (!pre_tab || !pre_tab->buf)
+		return;
 
 	i = pre_tab->cnt;
 
@@ -2044,6 +2080,11 @@ void dpss_pre_tab_add_w_bits_vc(struct dpss_rdma_pre_s *pre_tab, u32 addr,
 	i = pre_tab->cnt;
 
 //      dbg_a2("i:%d, addr:%x, val:%x\n", i, addr, val);
+
+	if (!pre_tab->buf) {
+		DBG_ERR("%s:pre_tab buf is NULL\n", __func__);
+		return;
+	}
 
 	if ((i + 1) * 8 > pre_tab->t_size) {
 		DBG_ERR("%s:overflow: %d:size=%d\n", __func__,
@@ -2102,7 +2143,8 @@ int dpss_rdma_mbuf_fill_buf(int handle, int mbuf_index,
 	if (handle <= 0 ||
 	    handle >= mng->ch_num ||
 	    mbuf_index < 0 ||
-	    mbuf_index >= mng->info[handle].buf_nub || !pre_tab) {
+	    mbuf_index >= mng->info[handle].buf_nub ||
+	    !pre_tab || !pre_tab->buf) {
 		DBG_WARN("%s (handle == %d) (mbuf_index = %d) not allowed\n",
 			 __func__, handle, mbuf_index);
 		return -1;
@@ -2279,6 +2321,9 @@ void dpss_v_rdma_m_cp_tab(struct dpss_rdma_pre_s *pre_tab, unsigned int m_idx,
 void dpss_v_rdma_cp_tab(struct dpss_rdma_pre_s *pre_tab, int handle)
 {
 	int i;
+
+	if (!pre_tab || !pre_tab->buf)
+		return;
 
 	for (i = 0; i < pre_tab->cnt; i++)
 		rdma_write_reg(handle, pre_tab->buf[2 * i],

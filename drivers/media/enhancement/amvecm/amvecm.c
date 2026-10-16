@@ -12181,12 +12181,13 @@ void suspend_matrix(void)
 	if (get_cpu_type() == MESON_CPU_MAJOR_ID_G12B)
 		return;
 
-	if (chip_type_id == chip_s7d ||
-		chip_type_id == chip_s6 ||
+	if (chip_type_id == chip_s6 ||
 		chip_type_id == chip_t6d ||
 		chip_type_id == chip_t6w ||
 		chip_type_id == chip_t6x) {
 		length = RECOVERY_REG_MTX_MAX * 4;
+	} else if (chip_type_id == chip_s7d) {
+		length = RECOVERY_REG_MTX_MAX * 4 + 1;
 	} else if (chip_type_id == chip_t7) {
 		length = RECOVERY_REG_MTX_MAX * 2 + 1;
 	} else if (chip_type_id == chip_a9) {
@@ -12341,6 +12342,9 @@ void suspend_matrix(void)
 			reg_matrix_list[length - 1].addr = reg;
 		}
 	}
+
+	if (chip_type_id == chip_s7d)
+		reg_matrix_list[length - 1].addr = VD1_HDR2_CGAIN_COEF1;
 
 	for (i = 0; i < length; i++) {
 		reg_matrix_list[i].type = REG_TYPE_VCBUS;
@@ -12854,12 +12858,13 @@ void resume_matrix(int vpp_index)
 	if (!reg_matrix_list)
 		return;
 
-	if (chip_type_id == chip_s7d ||
-		chip_type_id == chip_s6 ||
+	if (chip_type_id == chip_s6 ||
 		chip_type_id == chip_t6d ||
 		chip_type_id == chip_t6w ||
 		chip_type_id == chip_t6x)
 		length = RECOVERY_REG_MTX_MAX * 4;
+	else if (chip_type_id == chip_s7d)
+		length = RECOVERY_REG_MTX_MAX * 4 + 1;
 	else if (chip_type_id == chip_t7)
 		length = RECOVERY_REG_MTX_MAX * 2 + 1;
 	else if (chip_type_id == chip_a9)

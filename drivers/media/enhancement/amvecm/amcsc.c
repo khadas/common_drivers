@@ -11467,6 +11467,11 @@ void video_post_process_for_dpss(struct vframe_s *vf,
 				matrix_csc, MTX_ON);
 		}
 
+		/*set OSD hdr settings*/
+		hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+		//hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+		//hdr_proc(vf, OSD3_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+
 		pr_csc(128, "gamut_src_format = %d, bypass_gamut_wrapper = %d, matrix_csc =0x%x\n",
 			gamut_src_format, bypass_gamut_wrapper, matrix_csc);
 	} else if (dpss_mode && vd_path == VD1_PATH &&
@@ -11501,6 +11506,12 @@ void video_post_process_for_dpss(struct vframe_s *vf,
 		}
 
 		vf->dpss_flg &= ~DPSS_FLG_FORCE_DPSS_DONE;
+
+		/*set OSD hdr settings*/
+		hdr_proc(vf, OSD1_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+		//hdr_proc(vf, OSD2_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+		//hdr_proc(vf, OSD3_HDR, HDR_BYPASS, vinfo, NULL, vpp_index);
+
 		pr_csc(128, "fmt = %d, full_range = %d, matrix_csc =0x%x\n",
 			fmt, full_range, matrix_csc);
 	}

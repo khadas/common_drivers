@@ -1626,6 +1626,10 @@ static int optee_restore(struct device *dev)
 		pr_err("optee_restore err");
 		return -1;
 	}
+
+	if (optee->smc.sec_caps & OPTEE_SMC_SEC_CAP_ASYNC_NOTIF)
+		enable_async_notif(optee->smc.invoke_fn);
+
 	sec_caps = optee->smc.sec_caps;
 	if (sec_caps & OPTEE_SMC_SEC_CAP_DYNAMIC_SHM) {
 		if (sec_caps & OPTEE_SMC_SEC_CAP_RPC_ARG)

@@ -64,6 +64,7 @@ am_meson_fb_alloc(struct drm_device *dev,
 	if (obj) {
 		meson_gem = container_of(obj, struct am_meson_gem_object, base);
 		meson_fb->bufp[0] = meson_gem;
+		meson_fb->base.obj[0] = obj;
 	} else {
 		meson_fb->bufp[0] = NULL;
 	}
@@ -92,44 +93,88 @@ struct drm_framebuffer *am_meson_fb_create(struct drm_device *dev,
 					   struct drm_file *file_priv,
 				     const struct drm_mode_fb_cmd2 *mode_cmd)
 {
-	struct am_meson_fb *meson_fb = 0;
-	struct drm_gem_object *obj = 0;
+	struct am_meson_fb *meson_fb;
+	struct drm_gem_object *objs[DRM_FORMAT_MAX_PLANES] = {};
+	const struct drm_format_info *info;
 	struct am_meson_gem_object *meson_gem;
-	int ret, i;
+	unsigned int num_planes;
+	unsigned int num_objs = 0;
+	int ret;
+	unsigned int i;
 
 	meson_fb = kzalloc(sizeof(*meson_fb), GFP_KERNEL);
 	if (!meson_fb)
 		return ERR_PTR(-ENOMEM);
 
-	/* support multi handle .*/
-	for (i = 0; i < AM_MESON_GEM_OBJECT_NUM && mode_cmd->handles[i]; i++) {
-		obj = drm_gem_object_lookup(file_priv, mode_cmd->handles[i]);
-		if (!obj) {
-			dev_err(dev->dev, "Failed to lookup GEM handle\n");
-			kfree(meson_fb);
-			return ERR_PTR(-ENOMEM);
+	info = drm_get_format_info(dev, mode_cmd);
+	if (!info) {
+		DRM_DEBUG_KMS("Failed to get FB format info\n");
+		ret = -EINVAL;
+		goto err_free_fb;
+	}
+
+	num_planes = info->num_planes;
+
+	if (num_planes > AM_MESON_GEM_OBJECT_NUM) {
+		DRM_DEBUG_KMS("Unsupported number of planes: %u\n",
+			      num_planes);
+		ret = -EINVAL;
+		goto err_free_fb;
+	}
+
+	for (i = 0; i < num_planes; i++) {
+		if (!mode_cmd->handles[i]) {
+			DRM_DEBUG_KMS("Invalid GEM handle for plane %u\n", i);
+			ret = -EINVAL;
+			goto err_put_objs;
 		}
-		meson_gem = container_of(obj, struct am_meson_gem_object, base);
+
+		objs[i] = drm_gem_object_lookup(file_priv,
+						mode_cmd->handles[i]);
+		if (!objs[i]) {
+			DRM_DEBUG_KMS("Failed to lookup GEM handle %u for plane %u\n",
+				      mode_cmd->handles[i], i);
+			ret = -ENOENT;
+			goto err_put_objs;
+		}
+
+		num_objs++;
+
+		meson_gem = container_of(objs[i],
+					 struct am_meson_gem_object,
+					 base);
 		meson_fb->bufp[i] = meson_gem;
 	}
 
 	drm_helper_mode_fill_fb_struct(dev, &meson_fb->base, mode_cmd);
 
-	ret = drm_framebuffer_init(dev, &meson_fb->base, &am_meson_fb_funcs);
+	for (i = 0; i < num_planes; i++)
+		meson_fb->base.obj[i] = objs[i];
+
+	ret = drm_framebuffer_init(dev, &meson_fb->base,
+				   &am_meson_fb_funcs);
 	if (ret) {
-		dev_err(dev->dev,
-			"Failed to initialize framebuffer: %d\n",
-			ret);
-		drm_gem_object_put(obj);
-		kfree(meson_fb);
-		return ERR_PTR(ret);
+		DRM_DEBUG_KMS("Failed to initialize framebuffer: %d\n",
+			      ret);
+		goto err_put_objs;
 	}
-	DRM_DEBUG("meson_fb[id:%d,ref:%d]=0x%px,meson_fb->bufp[%d-0]=0x%px\n",
-		  meson_fb->base.base.id,
-		  kref_read(&meson_fb->base.base.refcount),
-		  meson_fb, i, meson_fb->bufp[0]);
+
+	DRM_DEBUG_KMS("meson_fb[id:%d, ref:%d]=%px, bufp[0]=%px, num=%u\n",
+		      meson_fb->base.base.id,
+		      kref_read(&meson_fb->base.base.refcount),
+		      meson_fb,
+		      meson_fb->bufp[0],
+		      num_planes);
 
 	return &meson_fb->base;
+
+err_put_objs:
+	while (num_objs)
+		drm_gem_object_put(objs[--num_objs]);
+
+err_free_fb:
+	kfree(meson_fb);
+	return ERR_PTR(ret);
 }
 
 struct drm_framebuffer *

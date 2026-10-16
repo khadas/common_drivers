@@ -11,6 +11,7 @@
 #include <uapi/linux/magic.h>
 #include <drm/drm_atomic_uapi.h>
 #include <drm/drm_blend.h>
+#include <drm/drm_gem_atomic_helper.h>
 #ifdef CONFIG_AMLOGIC_MEDIA_FB
 #include <linux/amlogic/media/osd/osd_logo.h>
 #endif
@@ -2102,6 +2103,23 @@ static const struct drm_plane_funcs am_video_plane_funs = {
 	.atomic_print_state = meson_video_plane_atomic_print_state,
 };
 
+static int meson_osd_plane_prepare_fb(struct drm_plane *plane,
+				  struct drm_plane_state *new_state)
+{
+	int i;
+
+	/* logo has no drm_gem_obj */
+	if (!new_state->fb || !new_state->fb->format)
+		return 0;
+
+	for (i = 0; i < new_state->fb->format->num_planes; ++i) {
+		if (!new_state->fb->obj[i])
+			return 0;
+	}
+
+	return drm_gem_plane_helper_prepare_fb(plane, new_state);
+}
+
 static int meson_plane_prepare_fb(struct drm_plane *plane,
 				  struct drm_plane_state *new_state)
 {
@@ -2951,7 +2969,7 @@ void meson_video_plane_async_update(struct drm_plane *plane,
 }
 
 static const struct drm_plane_helper_funcs am_osd_helper_funcs = {
-	.prepare_fb = meson_plane_prepare_fb,
+	.prepare_fb = meson_osd_plane_prepare_fb,
 	.cleanup_fb = meson_plane_cleanup_fb,
 	.atomic_update	= meson_plane_atomic_update,
 	.atomic_check	= meson_plane_atomic_check,

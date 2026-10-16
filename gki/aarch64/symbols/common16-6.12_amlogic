@@ -112,6 +112,7 @@
   drmm_kmalloc
   hdmi_infoframe_pack
   drm_mode_destroy
+  drm_gem_plane_helper_prepare_fb
 
 # f81232.ko
   usb_control_msg_send

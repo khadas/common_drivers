@@ -3760,7 +3760,7 @@ static int vpu_resume(struct device *dev)
 
 static int vpu_freeze(struct device *dev)
 {
-	vpu_suspend_interface();
+	/* vpu do not need to switch clk when freeze */
 	VPUPR("freeze clk: %uHz(0x%x) suspend_status = %d\n",
 	      vpu_clk_get(), (vpu_clk_read(vpu_conf.data->vpu_clk_reg)), suspend_status);
 	return 0;
@@ -3768,7 +3768,7 @@ static int vpu_freeze(struct device *dev)
 
 static int vpu_thaw(struct device *dev)
 {
-	vpu_resume_interface();
+	/* vpu do not need to switch clk when thaw */
 	VPUPR("thaw clk: %uHz(0x%x) suspend_status = %d\n",
 	      vpu_clk_get(), (vpu_clk_read(vpu_conf.data->vpu_clk_reg)), suspend_status);
 

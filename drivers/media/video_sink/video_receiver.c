@@ -135,11 +135,11 @@ static inline struct vframe_s *common_vf_get(struct video_recv_s *ins)
 
 	if (vf) {
 		if (debug_flag & DEBUG_FLAG_PRINT_FRAME_DETAIL)
-			pr_info("%s:recv_name=%s, vf=%p(%px), frame_index=%d, vf->type=0x%x, vf->type_ext=0x%x, vf->flag=0x%x,canvas adr:0x%lx, canvas0:%x, pnum:%d, afbc:0x%lx-0x%lx\n",
+			pr_info("%s:recv_name=%s, vf=%p(%px), frame_index=%d, vf->type=0x%x, vf->type_ext=0x%x, vf->flag=0x%x,canvas adr:0x%lx, canvas0:%x, pnum:%d, afbc:0x%lx-0x%lx, zorder:%d\n",
 				__func__, ins->recv_name,
 				vf, vf, vf->frame_index, vf->type, vf->type_ext, vf->flag,
 				vf->canvas0_config[0].phy_addr, vf->canvas0Addr, vf->plane_num,
-				vf->compHeadAddr, vf->compBodyAddr);
+				vf->compHeadAddr, vf->compBodyAddr, vf->zorder);
 		vpp_trace_vframe("common_vf_get",
 			(void *)vf, vf->type, vf->flag,
 			ins->vpp_id, vsync_cnt[ins->vpp_id]);

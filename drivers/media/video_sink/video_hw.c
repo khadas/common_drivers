@@ -11911,6 +11911,12 @@ void vpp_blend_update_t7(const struct vinfo_s *vinfo)
 		}
 		total_vd_status_save = total_vd_status;
 	}
+	/* use the latest frame's z-order in frc_link mode. */
+	if (is_frc_link_on(&vd_layer[0]) && vd_layer[0].dispbuf && vd_layer[0].dispbuf->vf_ext) {
+		struct vframe_s *vf = vd_layer[0].dispbuf->vf_ext;
+
+		glayer_info[0].zorder = vf->zorder;
+	}
 	if (video_lcevc.vd2_vd1_shared_vf &&
 		vd_layer[1].pre_blend_en &&
 		vd_layer[1].post_blend_en) {

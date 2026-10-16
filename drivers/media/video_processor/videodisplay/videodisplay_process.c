@@ -3950,7 +3950,8 @@ static void vframe_display(struct videodisplay_dev *dev,
 	vd_print(dev->index, PRINT_AXIS,
 		"org crop: %d %d %d %d\n", vf->crop[0], vf->crop[1], vf->crop[2], vf->crop[3]);
 	vd_print(dev->index, PRINT_AXIS,
-		"org w h: %d %d %d %d\n", vf->width, vf->height, vf->compWidth, vf->compHeight);
+		"org w h: %d %d %d %d zorder:%d\n",
+		vf->width, vf->height, vf->compWidth, vf->compHeight, vf->zorder);
 	/*current all vf from non-tunnel, if vf from vt, should not reset vf->crop*/
 	if (is_src_crop_valid(vf->src_crop)) {
 		vd_print(dev->index, PRINT_AXIS,
@@ -4000,10 +4001,10 @@ static void vframe_display(struct videodisplay_dev *dev,
 		ready_count = kfifo_len(&dev->ready_q);
 		atomic_set(&received_frames->on_use, false);
 		vd_print(dev->index, PRINT_INFO,
-			"%s: repeat frame, repeat_count is %d, ready_q count is %d.\n",
+			"%s: repeat frame, repeat_count is %d, ready_q count is %d zorder:%d.\n",
 			__func__,
 			vf->repeat_count,
-			ready_count);
+			ready_count, vf->zorder);
 		return;
 	}
 

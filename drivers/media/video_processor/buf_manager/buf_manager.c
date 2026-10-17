@@ -306,6 +306,8 @@ void pop_from_ref_list(struct dp_buf_mgr_t *buf_mgr, struct vf_ref_t *vf_ref)
 	vf_ref->file = NULL;
 	vf_ref->file_ext = NULL;
 	vf_ref->di_processed = false;
+	vf_ref->di_expected_mask = 0;
+	vf_ref->di_done_mask = 0;
 	//vf_ref->recycle_buffer_cb = NULL;
 	vf_ref->buf_mgr_reset_id = 0;
 	vf_ref->qbuf_id = 0;
@@ -492,6 +494,8 @@ int push_to_ref_list(struct dp_buf_mgr_t *buf_mgr, struct vframe_s *vf, struct f
 	else
 		vf_ref->file_ext = NULL;
 	vf_ref->di_processed = false;
+	vf_ref->di_expected_mask = 0;
+	vf_ref->di_done_mask = 0;
 	vf_ref->buf_mgr_reset_id = buf_mgr->reset_id;
 	vf_ref->flag = 0;
 	vf_ref->receive_time = ktime_get_ns();
@@ -622,6 +626,71 @@ static struct vf_ref_t *get_ref_from_yuvfile(struct dp_buf_mgr_t *buf_mgr,
 	return vf_ref;
 }
 
+/* Caller holds file_mutex. This may recycle vf_ref; do not use it afterwards. */
+static int di_processed_checkin_refs(struct dp_buf_mgr_t *buf_mgr,
+				   struct vf_ref_t *vf_ref)
+{
+	struct vframe_s *vf = &vf_ref->vf;
+	struct vf_ref_t *vf_ref1 = NULL;
+	struct vf_ref_t *vf_ref2 = NULL;
+	bool need_dec_two = false;
+
+	buf_mgr_print(buf_mgr, PRINT_OTHER,
+		"%s: frame_index=%d, ref_other_number=%d.\n",
+		__func__,
+		vf->frame_index,
+		vf_ref->ref_other_number);
+	if (vf_ref->ref_other_number > 2)
+		need_dec_two = true;
+
+	if (vf_ref->ref_other_number > 1) {
+		vf_ref1 = get_ref1_from_list(buf_mgr, vf_ref);
+		if (!vf_ref1) {
+			buf_mgr_print(buf_mgr, PRINT_OTHER, "%s: ref1 dec fail.\n", __func__);
+			return -1;
+		}
+		if (!need_dec_two)
+			vf_ref_count_dec(buf_mgr, vf_ref1);
+	}
+
+	if (need_dec_two) {
+		vf_ref2 = get_ref1_from_list(buf_mgr, vf_ref1);
+		if (!vf_ref2) {
+			buf_mgr_print(buf_mgr, PRINT_OTHER, "%s: ref2 dec fail.\n", __func__);
+			vf_ref_count_dec(buf_mgr, vf_ref1);
+			return -1;
+		}
+		vf_ref_count_dec(buf_mgr, vf_ref2);
+		vf_ref_count_dec(buf_mgr, vf_ref1);
+	}
+
+	if (vf_ref->di_processed && !(vf->flag & VFRAME_FLAG_DOUBLE_FRAM))
+		buf_mgr_print(buf_mgr, PRINT_MORE, "processed: already processed!!!\n");
+	vf_ref->di_processed = true;
+	vf_ref->flag |= VF_REF_FLAG_DIPROCESS_CHECKIN;
+
+	if (vf_ref->flag & VF_REF_FLAG_DECREASE_SELF) {
+		buf_mgr_print(buf_mgr, PRINT_OTHER, "%s: self ref decrease.\n", __func__);
+		vf_ref_count_dec(buf_mgr, vf_ref);
+	}
+
+	/*if index = N processes, force release all frame that < N*/
+	print_all_in_ref_list(buf_mgr);
+	return 0;
+}
+
+/* QBUF closes registration; both callers hold file_mutex. */
+static int di_processed_checkin_ready(struct dp_buf_mgr_t *buf_mgr,
+				    struct vf_ref_t *vf_ref)
+{
+	if (!vf_ref->qbuf_id || !vf_ref->di_expected_mask ||
+	    vf_ref->di_done_mask != vf_ref->di_expected_mask ||
+	    (vf_ref->flag & VF_REF_FLAG_DIPROCESS_CHECKIN))
+		return 0;
+
+	return di_processed_checkin_refs(buf_mgr, vf_ref);
+}
+
 static int process_ref_in_list(struct dp_buf_mgr_t *buf_mgr, struct vf_ref_t *vf_ref)
 {
 	struct vf_ref_t *vf_ref1 = NULL;
@@ -639,6 +708,12 @@ static int process_ref_in_list(struct dp_buf_mgr_t *buf_mgr, struct vf_ref_t *vf
 		return 0;
 	}
 	vf_ref->qbuf_id = buf_mgr->reset_id;
+
+	if (vf_ref->di_expected_mask) {
+		/* Keep self and history references until every registered DI is done. */
+		vf_ref->flag |= VF_REF_FLAG_DECREASE_SELF;
+		return di_processed_checkin_ready(buf_mgr, vf_ref);
+	}
 
 	buf_mgr_print(buf_mgr, PRINT_OTHER,
 		"%s: di_processed=%d\n",
@@ -1208,6 +1283,52 @@ struct dp_buf_mgr_t *get_buf_mgr(struct file *file)
 	return uvm_di_mgr->buf_mgr;
 }
 
+/* All participating channels must register before QBUF closes registration. */
+int buf_mgr_register_di_channel(struct file *file, int channel_id)
+{
+	struct dp_buf_mgr_t *buf_mgr;
+	struct vframe_s *vf;
+	struct vf_ref_t *vf_ref;
+	u8 channel_bit;
+	int ret = 0;
+
+	if (!is_meson_a9_cpu())
+		return 0;
+
+	if (!file || channel_id < 0 || channel_id > 1)
+		return -EINVAL;
+
+	buf_mgr = get_buf_mgr(file);
+	if (!buf_mgr)
+		return -EINVAL;
+	vf = get_vf_from_file(buf_mgr, file);
+	if (!vf)
+		return -EINVAL;
+
+	channel_bit = BIT(channel_id);
+	mutex_lock(&buf_mgr->file_mutex);
+	vf_ref = get_ref_from_list(buf_mgr, vf);
+	if (!vf_ref) {
+		ret = -ENOENT;
+		goto out;
+	}
+	/* Repeated registration of the same channel is harmless. */
+	if (vf_ref->di_expected_mask & channel_bit)
+		goto out;
+	if (vf_ref->qbuf_id ||
+	    (vf_ref->flag & VF_REF_FLAG_DIPROCESS_CHECKIN)) {
+		buf_mgr_print(buf_mgr, PRINT_ERROR,
+			      "%s: late channel=%d, frame_index=%d\n",
+			      __func__, channel_id, vf_ref->frame_index);
+		ret = -EINVAL;
+		goto out;
+	}
+	vf_ref->di_expected_mask |= channel_bit;
+out:
+	mutex_unlock(&buf_mgr->file_mutex);
+	return ret;
+}
+
 /**
  * @brief  di_processed_checkin  when di process finished, need checkin
  *
@@ -1216,14 +1337,12 @@ struct dp_buf_mgr_t *get_buf_mgr(struct file *file)
  *
  * @return	   0 for  success, or fail type if < 0
  */
-int di_processed_checkin(struct file *file)
+static int di_processed_checkin_internal(struct file *file, int channel_id)
 {
 	struct vframe_s *vf = NULL;
 	struct vf_ref_t *vf_ref = NULL;
-	struct vf_ref_t *vf_ref1 = NULL;
-	struct vf_ref_t *vf_ref2 = NULL;
 	struct dp_buf_mgr_t *buf_mgr = NULL;
-	int need_dec_two = false;
+	int ret = 0;
 
 	buf_mgr = get_buf_mgr(file);
 	if (!buf_mgr) {
@@ -1245,51 +1364,57 @@ int di_processed_checkin(struct file *file)
 		return -1;
 	}
 
-	buf_mgr_print(buf_mgr, PRINT_OTHER,
-		"%s: frame_index=%d, ref_other_number=%d.\n",
-		__func__,
-		vf->frame_index,
-		vf_ref->ref_other_number);
-	if (vf_ref->ref_other_number > 2)
-		need_dec_two = true;
+	if (channel_id >= 0) {
+		u8 channel_bit = BIT(channel_id);
 
-	if (vf_ref->ref_other_number > 1) {
-		vf_ref1 = get_ref1_from_list(buf_mgr, vf_ref);
-		if (!vf_ref1) {
-			buf_mgr_print(buf_mgr, PRINT_OTHER, "%s: ref1 dec fail.\n", __func__);
+		if (!(vf_ref->di_expected_mask & channel_bit)) {
+			buf_mgr_print(buf_mgr, PRINT_ERROR,
+				      "%s: unregistered channel=%d, frame_index=%d\n",
+				      __func__, channel_id, vf_ref->frame_index);
 			mutex_unlock(&buf_mgr->file_mutex);
-			return -1;
+			return -EINVAL;
 		}
-		if (!need_dec_two)
-			vf_ref_count_dec(buf_mgr, vf_ref1);
+		if (vf_ref->di_done_mask & channel_bit)
+			goto out;
+		vf_ref->di_done_mask |= channel_bit;
+		buf_mgr_print(buf_mgr, PRINT_OTHER,
+			      "%s: frame_index=%d, channel=%d, expected=%#x, done=%#x\n",
+			      __func__, vf_ref->frame_index, channel_id,
+			      vf_ref->di_expected_mask, vf_ref->di_done_mask);
+		ret = di_processed_checkin_ready(buf_mgr, vf_ref);
+		goto out;
 	}
 
-	if (need_dec_two) {
-		vf_ref2 = get_ref1_from_list(buf_mgr, vf_ref1);
-		if (!vf_ref2) {
-			buf_mgr_print(buf_mgr, PRINT_OTHER, "%s: ref2 dec fail.\n", __func__);
-			vf_ref_count_dec(buf_mgr, vf_ref1);
-			mutex_unlock(&buf_mgr->file_mutex);
-			return -1;
-		}
-		vf_ref_count_dec(buf_mgr, vf_ref2);
-		vf_ref_count_dec(buf_mgr, vf_ref1);
-	}
-
-	if (vf_ref->di_processed && !(vf->flag & VFRAME_FLAG_DOUBLE_FRAM))
-		buf_mgr_print(buf_mgr, PRINT_MORE, "processed: already processed!!!\n");
-	vf_ref->di_processed = true;
-	vf_ref->flag |= VF_REF_FLAG_DIPROCESS_CHECKIN;
-
-	if (vf_ref->flag & VF_REF_FLAG_DECREASE_SELF) {
-		buf_mgr_print(buf_mgr, PRINT_OTHER, "%s: self ref decrease.\n", __func__);
-		vf_ref_count_dec(buf_mgr, vf_ref);
-	}
-
-	/*if index = N processes, force release all frame that < N*/
-	print_all_in_ref_list(buf_mgr);
+	ret = di_processed_checkin_refs(buf_mgr, vf_ref);
+out:
 	mutex_unlock(&buf_mgr->file_mutex);
-	return 0;
+	return ret;
+}
+
+/* Preserve the legacy completion path used by DPSS. */
+int di_processed_checkin(struct file *file)
+{
+	return di_processed_checkin_internal(file, -1);
+}
+
+int di_processed_checkin_channel(struct file *file, int channel_id)
+{
+	if (!is_meson_a9_cpu())
+		return di_processed_checkin(file);
+
+	if (!file || channel_id < 0 || channel_id > 1)
+		return -EINVAL;
+
+	return di_processed_checkin_internal(file, channel_id);
+}
+
+/* Cancel a registered DI use without adding a legacy completion on other SoCs. */
+int di_processed_checkin_cancel(struct file *file, int channel_id)
+{
+	if (!is_meson_a9_cpu())
+		return 0;
+
+	return di_processed_checkin_channel(file, channel_id);
 }
 
 /**

@@ -820,7 +820,9 @@ static void di_process_task(struct di_process_dev *dev)
 
 	if (!dummy) {
 		video_wait_decode_fence(dev, vf);
-		queue_input_to_di(dev, vf, false, file_vf, false);
+		ret = queue_input_to_di(dev, vf, false, file_vf, false);
+		if (ret)
+			di_processed_checkin_channel(file_vf, dev->index);
 	} else {
 		queue_input_to_di(dev, vf, true, file_vf, true);
 	}
@@ -873,7 +875,7 @@ int process_di_done_buf(struct di_process_dev *dev, struct di_buffer *buf, bool 
 	buf->caller_mng.queued = false;
 
 	if (!buf->caller_mng.dropped) {
-		ret = di_processed_checkin(buf->caller_mng.src_file);
+		ret = di_processed_checkin_channel(buf->caller_mng.src_file, dev->index);
 		if (ret)
 			dp_print(dev->index, PRINT_ERROR, "%s: processed_checkin fail\n", __func__);
 
@@ -1200,8 +1202,11 @@ static void receive_q_uninit(struct di_process_dev *dev)
 	dp_print(dev->index, PRINT_OTHER, "unit receive_q len=%d\n",
 		 kfifo_len(&dev->receive_q));
 	while (kfifo_len(&dev->receive_q) > 0) {
-		if (kfifo_get(&dev->receive_q, &received_frame))
+		if (kfifo_get(&dev->receive_q, &received_frame)) {
+			if (!received_frame->dummy && received_frame->file_vf)
+				di_processed_checkin_channel(received_frame->file_vf, dev->index);
 			dp_put_file(dev, received_frame->file_vf);
+		}
 	}
 
 	for (i = 0; i < DIPR_POOL_SIZE; i++) {
@@ -1357,7 +1362,8 @@ static int di_process_uninit(struct di_process_dev *dev)
 			dp_print(dev->index, PRINT_OTHER,
 				  "%s frame_index=%d\n", __func__, buf->vf->frame_index);
 			if (!buf->caller_mng.dropped) {
-				ret = di_processed_checkin(buf->caller_mng.src_file);
+				ret = di_processed_checkin_channel(buf->caller_mng.src_file,
+					dev->index);
 				if (ret != 0)
 					dp_print(dev->index, PRINT_ERROR,
 						" uninit not empty done buf failed.\n");
@@ -1845,6 +1851,20 @@ static int di_process_set_frame(struct di_process_dev *dev, struct frame_info_t 
 		private_data = di_proc_get_file_private_data(dmabuf->file, true);
 		if (!private_data) {
 			dp_print(dev->index, PRINT_ERROR, "%s: get private_data fail.\n", __func__);
+			dp_put_file(dev, file_vf);
+			return -EINVAL;
+		}
+
+		if (kfifo_is_full(&dev->receive_q)) {
+			kfifo_put(&dev->file_free_q, dmabuf);
+			dp_put_file(dev, file_vf);
+			return -ENOSPC;
+		}
+
+		/* Register only real input frames, before publishing to receive_q. */
+		if (buf_mgr_register_di_channel(file_vf, dev->index)) {
+			dp_print(dev->index, PRINT_ERROR, "register DI channel failed\n");
+			kfifo_put(&dev->file_free_q, dmabuf);
 			dp_put_file(dev, file_vf);
 			return -EINVAL;
 		}

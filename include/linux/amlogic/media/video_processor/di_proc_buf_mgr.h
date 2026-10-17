@@ -39,6 +39,8 @@ struct vf_ref_t {
 	int buf_mgr_reset_id;
 	int qbuf_id;
 	u32 flag;
+	u8 di_done_mask; /* Channels that have completed this frame. */
+	u8 di_expected_mask; /* Channels registered for this frame. */
 };
 
 struct dp_buf_mgr_t {
@@ -73,6 +75,10 @@ int buf_mgr_free_checkin(struct dp_buf_mgr_t *buf_mgr, struct file *file);
 void buf_mgr_file_lock(struct uvm_di_mgr_t *uvm_di_mgr);
 void buf_mgr_file_unlock(struct uvm_di_mgr_t *uvm_di_mgr);
 int update_di_process_state(struct file *file);
+int di_processed_checkin(struct file *file);
+/* Register every participating channel before QBUF; completion may precede QBUF. */
+int buf_mgr_register_di_channel(struct file *file, int channel_id);
+int di_processed_checkin_channel(struct file *file, int channel_id);
 
 /**
  * @brief  get_buf_mgr  get buf mgr

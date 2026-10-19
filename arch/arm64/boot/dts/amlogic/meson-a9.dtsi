@@ -1692,7 +1692,6 @@
 				resets = <&reset RESET_U3DRD_USB3PHY>,
 						<&reset RESET_U3DRD_USB3PHY_APB>;
 				reset-names = "phy", "apb";
-				lane-muxed;
 				clocks = <&clkc CLKID_SYS_USB3DRD_A>,
 							<&clkc CLKID_SYS_PERIPH>,
 							<&xtal>,
@@ -1776,7 +1775,7 @@
 				status = "okay";
 			};
 
-			u3pbport0: u3p@fe4cc100 {
+			u3pbport0: u3p@fe4cc090 {
 				#phy-cells = <0>;
 				port-speed = <0x3>; /* 0~2: HS HSP SS */
 				reg = <0xfe4cc090 0x20		/* phy3 cfg base */

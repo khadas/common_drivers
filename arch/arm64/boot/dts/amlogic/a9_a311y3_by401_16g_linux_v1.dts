@@ -1332,6 +1332,9 @@
 
 &usbphya {
 	status = "okay";
+	u3p@fe488090 {
+		lane-muxed;
+	};
 };
 
 &usbphyb {

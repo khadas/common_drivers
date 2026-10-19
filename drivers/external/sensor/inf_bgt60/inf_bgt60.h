@@ -15117,6 +15117,7 @@ struct inf_bgt60_t {
 	unsigned int speed_hz;
 	int irq_num;
 	int reset_gpio;
+	int power_gpio;
 	xensiv_bgt60cutrxx_clk_t clk_freq_xtal;
 	xensiv_bgt60cutrxx_io_level_t io_level;
 	xensiv_bgt60cutrxx_sleep_mode_t sleep_mode;

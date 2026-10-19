@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /*
-* Copyright (c) 2024 Amlogic, Inc. All rights reserved.
-*/
+ * Copyright (c) 2025 Amlogic, Inc. All rights reserved.
+ */
 
 #include <linux/module.h>
 #include <linux/kernel.h>
@@ -30,6 +30,7 @@
 #define SKIP_RO_STATUS      1  /* 只读状态位 */
 #define SKIP_STATUS_REG     3  /* 状态寄存器 */
 #define SKIP_WO_CONFIG      4  /* 只写配置区域 */
+#define INF_BGT60_IRQ_GPIO_ACTIVE_LOW	1
 /* Forward declarations */
 static int xensiv_bgt60cutrxx_get_reg(struct inf_bgt60_t *inf_bgt60, uint16_t addr, uint32_t *val);
 static int xensiv_bgt60cutrxx_set_reg(struct inf_bgt60_t *inf_bgt60, uint16_t addr, uint32_t val);
@@ -2267,6 +2268,8 @@ static int inf_bgt60_probe(struct spi_device *spi)
     struct device_node *np = spi->dev.of_node;
     struct gpio_desc *gpio_desc;
     int ret;
+	int irq_trigger = IRQF_TRIGGER_RISING;
+	u32 irq_gpio_flags = 0;
     uint32_t ir_status = 0;
     // int32_t result;
 
@@ -2301,6 +2304,24 @@ static int inf_bgt60_probe(struct spi_device *spi)
         inf_bgt60->speed_hz = INF_BGT60_DEFAULT_SPEED_HZ;
     }
 
+	inf_bgt60->power_gpio = of_get_named_gpio(np, "power-gpio", 0);
+	if (inf_bgt60->power_gpio < 0) {
+		pr_debug("[inf_bgt60] power gpio not configured\n");
+	} else {
+		ret = devm_gpio_request(&spi->dev, inf_bgt60->power_gpio,
+				"inf_bgt60-power");
+		if (ret) {
+			pr_err("[inf_bgt60] Failed to request power gpio: %d\n", ret);
+			inf_bgt60->power_gpio = -1;
+		} else {
+			gpio_desc = gpio_to_desc(inf_bgt60->power_gpio);
+			if (gpio_desc) {
+				gpiod_direction_output(gpio_desc, 1);
+				usleep_range(10000, 20000);
+			}
+		}
+	}
+
     inf_bgt60->reset_gpio = of_get_named_gpio(np, "reset-gpio", 0);
     if (inf_bgt60->reset_gpio < 0) {
         pr_err("[inf_bgt60] Failed to get reset gpio\n");
@@ -2318,6 +2339,9 @@ static int inf_bgt60_probe(struct spi_device *spi)
     }
 
     inf_bgt60->irq_num = of_get_named_gpio(np, "irq-gpio", 0);
+	if (!of_property_read_u32_index(np, "irq-gpio", 1, &irq_gpio_flags) &&
+	    (irq_gpio_flags & INF_BGT60_IRQ_GPIO_ACTIVE_LOW))
+		irq_trigger = IRQF_TRIGGER_FALLING;
     if (inf_bgt60->irq_num < 0) {
         pr_err("[inf_bgt60] Failed to get irq gpio\n");
     } else {
@@ -2336,7 +2360,7 @@ static int inf_bgt60_probe(struct spi_device *spi)
                 ret = devm_request_irq(&spi->dev,
                             inf_bgt60->irq_num,
                             inf_bgt60_irq_handler,
-                            IRQF_TRIGGER_RISING,
+			    irq_trigger,
                             "inf_bgt60-irq",
                             inf_bgt60);
                 if (ret)

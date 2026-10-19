@@ -1197,6 +1197,7 @@ static void dptx20_hw_set_vsc_colorimetry(struct dptx_hw_common *hw_comm,
 	u8 vc_id, struct meson_tx_format_para *para)
 {
 	u32 data = 0;
+	enum colorimetry_format color_mode;
 
 	if (para->cs != HDMI_COLORSPACE_YUV420 &&
 		para->colorimetry <= DPTX_COLORIMETRY_BT709_YCC &&
@@ -1207,11 +1208,26 @@ static void dptx20_hw_set_vsc_colorimetry(struct dptx_hw_common *hw_comm,
 		return;
 	}
 
+	color_mode = (enum colorimetry_format)para->cs;
 	/* bit depth override */
 	data |= dptx20_get_mapped_cd_conf(para->cd) & 0x7;
-	/* override colorimetry */
-	if (para->cs == HDMI_COLORSPACE_YUV420)
+	/*
+	 * override colorimetry
+	 * Set to 0x0 for 4:4:4 or RGB
+	 * Set to 0x1 for 4:2:2
+	 * Set to 0x2 for 4:2:0
+	 * Set to 0x3 for Y-Only
+	 * Set to 0x4 for RAW
+	 * Set to 0x5 for DSC byte mode.
+	 */
+	if (color_mode == COLORIMETRY_FORMAT_YUV422)
+		data |= 0x1 << 3;
+	else if (color_mode == COLORIMETRY_FORMAT_YUV420)
 		data |= 0x2 << 3;
+	else if (color_mode == COLORIMETRY_FORMAT_Y_ONLY)
+		data |= 0x3 << 3;
+	else if (color_mode == COLORIMETRY_FORMAT_RAW)
+		data |= 0x4 << 3;
 
 	if (para->tx_hw_para.dptx_hw_para.dsc_en)
 		data |= 0x5 << 3;
@@ -2818,6 +2834,7 @@ static int dptx20_hw_cntl_aux_pkt(struct meson_tx_hw *tx_hw, u32 cmd,
 		DPTX_DEBUG_PACKET("colorimetry = 0x%x, vc_id = %d, cs = %d, cd = %d\n",
 				para->colorimetry, para->vc_id, para->cs, para->cd);
 		dptx20_hw_set_msa(hw_comm, para->vc_id, para);
+		dptx20_hw_set_vsc_colorimetry(hw_comm, para->vc_id, para);
 		dptx_vsc_pkt_for_pixel_enc(hw_comm, para);
 		break;
 	/* To disable DPTX HDR, need to clear BT2020 */
@@ -2830,6 +2847,7 @@ static int dptx20_hw_cntl_aux_pkt(struct meson_tx_hw *tx_hw, u32 cmd,
 		DPTX_DEBUG_PACKET("colorimetry = 0x%x, vc_id = %d, cs = %d, cd = %d\n",
 				para->colorimetry, para->vc_id, para->cs, para->cd);
 		dptx20_hw_set_msa(hw_comm, para->vc_id, para);
+		dptx20_hw_set_vsc_colorimetry(hw_comm, para->vc_id, para);
 		dptx_vsc_pkt_for_pixel_enc(hw_comm, para);
 		break;
 	case AUX_PKT_CONFIG_AVMUTE:

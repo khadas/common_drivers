@@ -994,16 +994,16 @@ void vrrlock_process(struct vframe_s *vf,
 		vdata.line_dly = vrr_delay_line + 50;
 	} else if ((frame_sts.vrr_frame_cur == 50 && !vf->vf_vrr_param.vrr_signal) ||
 		vf->vf_vrr_param.vin_base_fps == 50) {
-		if (vf->compWidth == 1280 && vf->compHeight == 720)
-			vdata.line_dly = vrr_delay_line_50hz + 50;
-		else
+		if (vf->compWidth == 3840 && vf->compHeight == 2160)
 			vdata.line_dly = vrr_delay_line_50hz;
+		else
+			vdata.line_dly = vrr_delay_line_50hz + 50;
 	} else if ((frame_sts.vrr_frame_cur == 100 && !vf->vf_vrr_param.vrr_signal) ||
 		vf->vf_vrr_param.vin_base_fps == 100) {
-		vdata.line_dly = vrr_delay_line_50hz;
-		if (frame_lock_debug & VRR_POLICY_LOCK_STATUS_DEBUG_FLAG)
-			framelock_pr_info("%s 50/100hz vdata.line_dly:%d\n",
-				__func__, vdata.line_dly);
+		if (vf->compWidth == 3840 && vf->compHeight == 2160)
+			vdata.line_dly = vrr_delay_line_50hz;
+		else
+			vdata.line_dly = vrr_delay_line_50hz + 50;
 	} else if (frame_check_diplays_mode(vinfo) && ((frame_sts.vrr_frame_cur >= 288 &&
 		!vf->vf_vrr_param.vrr_signal) || vf->vf_vrr_param.vin_base_fps >= 288)) {
 		vdata.line_dly = vrr_delay_line + 100;

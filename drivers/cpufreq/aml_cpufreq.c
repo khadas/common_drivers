@@ -105,7 +105,7 @@ static void get_suggested_dsuopp_by_cpuopp(struct cluster_data *data,
 	int cnt = data->dsu_opp_cnt, i;
 	struct cpudsu_threshold_node *table = data->dsu_opp_table;
 
-	if (!data->dsuclk)
+	if (!data->dsuclk || !table)
 		return;
 	for (i = cnt; i > 0; i--)
 		if (cpuopp->rate >= table[i - 1].cpurate)
@@ -301,9 +301,11 @@ static int aml_dvfs_algorithm_default(struct cluster_data *data,
 					unsigned int index)
 {
 	struct opp_node oppold, *oppnew;
-	struct opp_node dsuopp;
+	struct opp_node dsuopp = {0};
 	int ret = 0;
 
+	if (!data || !data->opp_table)
+		return -EINVAL;
 	oppold.rate = clk_get_rate(data->cpuclk) / 1000;
 	oppold.volt = data->cpureg ? regulator_get_voltage(data->cpureg) : 0;
 	oppold.sram_volt = data->cpu_sramreg ? regulator_get_voltage(data->cpu_sramreg) : 0;
@@ -349,9 +351,11 @@ out:
 static int __aml_cpufreq_set_target(struct cluster_data *data, unsigned int index)
 {
 	struct opp_node oppold, *oppnew;
-	struct opp_node dsuopp;
+	struct opp_node dsuopp = {0};
 	int ret = 0;
 
+	if (!data || !data->opp_table)
+		return -EINVAL;
 	oppold.rate = clk_get_rate(data->cpuclk) / 1000;
 	oppold.volt = data->cpureg ? regulator_get_voltage(data->cpureg) : 0;
 	oppold.sram_volt = data->cpu_sramreg ? regulator_get_voltage(data->cpu_sramreg) : 0;
@@ -369,8 +373,10 @@ static int __aml_cpufreq_set_target(struct cluster_data *data, unsigned int inde
 	ret = aml_cpufreq_set_clk(data, oppnew, &dsuopp);
 	if (ret) {
 		get_suggested_dsuopp_by_cpuopp(data, &dsuopp, &oppold);
-		if (oppnew->rate > oppold.rate)
-			aml_cpufreq_set_voltage(data, &oppold, &dsuopp);
+		if (oppnew->rate > oppold.rate) {
+			if (aml_cpufreq_set_voltage(data, &oppold, &dsuopp))
+				pr_err("recover regulator failed after raising clock failed.\n");
+		}
 		return ret;
 	}
 	if (oppnew->rate < oppold.rate) {
@@ -453,7 +459,7 @@ out:
 static bool aml_setup_regulator(struct cluster_data *cdata)
 {
 	bool ret = false;
-	char regname[25] = {0};
+	char regname[32] = {0};
 
 	cdata->skip_volt_scaling = of_property_read_bool(cdata->np, "skip_volt_scaling");
 	if (cdata->skip_volt_scaling) {
@@ -462,7 +468,7 @@ static bool aml_setup_regulator(struct cluster_data *cdata)
 		ret = true;
 		goto out;
 	}
-	sprintf(regname, "cluster%d-cpu", cdata->clusterid);
+	snprintf(regname, sizeof(regname), "cluster%d-cpu", cdata->clusterid);
 	cdata->cpureg = devm_regulator_get_optional(cdata->dev, regname);
 	if (PTR_ERR_OR_ZERO(cdata->cpureg)) {
 		pr_debug("%s:failed to get %s regulator, ret=%ld\n", __func__, regname,
@@ -471,7 +477,7 @@ static bool aml_setup_regulator(struct cluster_data *cdata)
 		goto out;
 	}
 
-	sprintf(regname, "cluster%d-cpu-sram", cdata->clusterid);
+	snprintf(regname, sizeof(regname), "cluster%d-cpu-sram", cdata->clusterid);
 	cdata->cpu_sramreg = devm_regulator_get_optional(cdata->dev, regname);
 	if (PTR_ERR_OR_ZERO(cdata->cpu_sramreg)) {
 		pr_debug("%s:failed to get %s regulator, ret=%ld\n", __func__,
@@ -479,18 +485,18 @@ static bool aml_setup_regulator(struct cluster_data *cdata)
 		cdata->cpu_sramreg = NULL;
 	}
 
-	sprintf(regname, "cluster%d-dsu", cdata->clusterid);
+	snprintf(regname, sizeof(regname), "cluster%d-dsu", cdata->clusterid);
 	cdata->dsureg = devm_regulator_get_optional(cdata->dev, regname);
 	if (PTR_ERR_OR_ZERO(cdata->dsureg)) {
 		pr_debug("%s:failed to get %s regulator, ret=%ld\n", __func__, regname,
 		       PTR_ERR(cdata->dsureg));
 		cdata->dsureg = NULL;
-		sprintf(regname, "cluster%d-dsu-supply", cdata->clusterid);
+		snprintf(regname, sizeof(regname), "cluster%d-dsu-supply", cdata->clusterid);
 		if (!cdata->dsureg && of_find_property(cdata->dev->of_node, regname, NULL))
 			goto out;
 	}
 
-	sprintf(regname, "cluster%d-dsu-sram", cdata->clusterid);
+	snprintf(regname, sizeof(regname), "cluster%d-dsu-sram", cdata->clusterid);
 	cdata->dsu_sramreg = devm_regulator_get_optional(cdata->dev, regname);
 	if (PTR_ERR_OR_ZERO(cdata->dsu_sramreg)) {
 		pr_debug("%s:failed to get %s regulator, ret=%ld\n", __func__, regname,
@@ -505,7 +511,7 @@ out:
 static unsigned int get_cpufreq_table_index(u64 function_id,
 					    u64 arg0, u64 arg1, u64 arg2)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	arm_smccc_smc((unsigned long)function_id,
 		      (unsigned long)arg0,
@@ -520,6 +526,9 @@ static int get_opp_index_of_policy_exit(struct cluster_data *data)
 	struct opp_node *opp_table = data->opp_table;
 	int i;
 
+	if (!opp_table || data->opp_cnt <= 0)
+		return -EINVAL;
+
 	for (i = 0; i < data->opp_cnt; i++) {
 		if (opp_table[i].volt != opp_table[0].volt)
 			break;
@@ -531,10 +540,10 @@ static int get_opp_index_of_policy_exit(struct cluster_data *data)
 static bool aml_setup_opptable(struct cluster_data *data)
 {
 	struct device_node *np;
-	struct device *cpudev;
+	struct device *cpudev = NULL;
 	struct opp_table *opptable;
 	struct dev_pm_opp *opp;
-	bool ret = false;
+	bool ret = false, opp_added = false;
 	int table_index = 0, i = 0, cpu;
 	u32 rate, rate1, volt, nums;
 	char dsutable_name[20] = {0};
@@ -552,10 +561,14 @@ static bool aml_setup_opptable(struct cluster_data *data)
 	 */
 	for_each_cpu(cpu, data->cpus) {
 		cpudev = get_cpu_device(cpu);
-		if (dev_pm_opp_of_add_table_indexed(cpudev, table_index))
-			continue;
-		else
+		if (cpudev && !dev_pm_opp_of_add_table_indexed(cpudev, table_index)) {
+			opp_added = true;
 			break;
+		}
+	}
+	if (!opp_added) {
+		pr_err("%s: no opp table added for cluster:%d\n", __func__, data->clusterid);
+		goto out;
 	}
 
 	if (dev_pm_opp_init_cpufreq_table(cpudev, &data->freq_table)) {
@@ -563,14 +576,25 @@ static bool aml_setup_opptable(struct cluster_data *data)
 		goto out;
 	}
 	data->opp_cnt = dev_pm_opp_get_opp_count(cpudev);
-	data->opp_table = kmalloc_array(data->opp_cnt, sizeof(*data->opp_table), GFP_KERNEL);
-	opptable = dev_pm_opp_get_opp_table(cpudev);
-	if (!data->opp_table || !opptable)
+	if (data->opp_cnt <= 0) {
+		pr_err("%s: invalid opp count,cluster:%d\n", __func__, data->clusterid);
 		goto out;
+	}
+	data->opp_table = kcalloc(data->opp_cnt, sizeof(*data->opp_table), GFP_KERNEL);
+	opptable = dev_pm_opp_get_opp_table(cpudev);
+	if (!data->opp_table || IS_ERR_OR_NULL(opptable)) {
+		if (!IS_ERR_OR_NULL(opptable))
+			dev_pm_opp_put_opp_table(opptable);
+		kfree(data->opp_table);
+		data->opp_table = NULL;
+		goto out;
+	}
 	mutex_lock(&opptable->lock);
 	list_for_each_entry(opp, &opptable->opp_list, node) {
 		if (!opp->available)
 			continue;
+		if (i >= data->opp_cnt)
+			break;
 		pr_debug("%lu %lu\n", opp->rates[0], opp->supplies[0].u_volt);
 		data->opp_table[i].rate = opp->rates[0] / 1000;
 		data->opp_table[i].volt = opp->supplies[0].u_volt;
@@ -580,8 +604,13 @@ static bool aml_setup_opptable(struct cluster_data *data)
 		}
 		i++;
 	}
-	dev_pm_opp_put_opp_table(opptable);
 	mutex_unlock(&opptable->lock);
+	dev_pm_opp_put_opp_table(opptable);
+	if (i != data->opp_cnt) {
+		pr_err("%s: opp count mismatch, filled:%d expected:%d\n",
+		       __func__, i, data->opp_cnt);
+		goto out;
+	}
 	data->exit_index = get_opp_index_of_policy_exit(data);
 
 	if (!data->dsuclk)
@@ -589,25 +618,27 @@ static bool aml_setup_opptable(struct cluster_data *data)
 
 	if (data->dsureg) {
 		dsuopp_len = 3;
-		sprintf(dsutable_name, "dsu-opp-table%d", data->table_index);
+		snprintf(dsutable_name, sizeof(dsutable_name), "dsu-opp-table%d",
+			data->table_index);
 	} else {
 		dsuopp_len = 2;
-		sprintf(dsutable_name, "dsu-opp-table");
+		snprintf(dsutable_name, sizeof(dsutable_name), "dsu-opp-table");
 	}
 
-	if (!of_property_read_u32(np, "dsu-opp-nums", &nums)) {
+	if (!of_property_read_u32(np, "dsu-opp-nums", &nums) && nums > 0) {
 		dsuopp_len = nums;
-		sprintf(dsutable_name, "dsu-opp-table%d", data->table_index);
+		snprintf(dsutable_name, sizeof(dsutable_name), "dsu-opp-table%d",
+			data->table_index);
 	}
 
-	data->dsu_opp_cnt = of_property_count_u32_elems(np, dsutable_name) / dsuopp_len;
-	if (data->dsu_opp_cnt <= 0)
+	data->dsu_opp_cnt = of_property_count_u32_elems(np, dsutable_name);
+	if (data->dsu_opp_cnt <= 0 || data->dsu_opp_cnt % dsuopp_len)
 		goto out;
-	data->dsu_opp_table = kmalloc_array(data->dsu_opp_cnt,
+	data->dsu_opp_cnt /= dsuopp_len;
+	data->dsu_opp_table = kcalloc(data->dsu_opp_cnt,
 		sizeof(*data->dsu_opp_table), GFP_KERNEL);
-	if (IS_ERR(data->dsu_opp_table)) {
+	if (!data->dsu_opp_table) {
 		pr_err("failed to alloc dsu_opp_table.\n");
-		data->dsu_opp_table = NULL;
 		goto out;
 	}
 	for (i = 0; i < data->dsu_opp_cnt; i++) {
@@ -633,6 +664,10 @@ static bool aml_setup_opptable(struct cluster_data *data)
 
 	return true;
 out:
+	if (data->freq_table)
+		dev_pm_opp_free_cpufreq_table(cpudev, &data->freq_table);
+	if (opp_added)
+		dev_pm_opp_of_remove_table(cpudev);
 	return ret;
 }
 
@@ -641,9 +676,14 @@ static int opptable_show(struct seq_file *m, void *v)
 	struct cluster_data *data = m->private;
 	int i;
 
+	if (!data) {
+		pr_warn("%s: missing driver data\n", __func__);
+		return 0;
+	}
 	seq_printf(m, "pdvfs_en: %d\n", data->pdvfs_enabled);
 	seq_printf(m, "table_index: %d\n", data->table_index);
-
+	if (!data->opp_table)
+		return 0;
 	seq_puts(m, "opp table:\n");
 	for (i = 0; i < data->opp_cnt; i++) {
 		if (data->cpu_sramreg)
@@ -654,7 +694,7 @@ static int opptable_show(struct seq_file *m, void *v)
 				data->opp_table[i].volt);
 	}
 
-	if (!data->dsuclk)
+	if (!data->dsuclk || !data->dsu_opp_table)
 		return 0;
 	seq_puts(m, "dsu_opp table:\n");
 	for (i = 0; i < data->dsu_opp_cnt; i++) {
@@ -698,13 +738,13 @@ static void aml_validate_cpu_voltage(struct cluster_data *data)
 {
 	int cnt = data->opp_cnt;
 	int dsu_cnt = data->dsu_opp_cnt;
-	int max = data->opp_table[cnt - 1].volt;
-	int min = data->opp_table[0].volt;
+	int max, min;
 	int cpuvolt_old, dsuvolt_old, volt;
 
-	if (data->skip_volt_scaling)
+	if (data->skip_volt_scaling || !data->cpureg || !data->opp_table || cnt <= 0)
 		return;
-
+	max = data->opp_table[cnt - 1].volt;
+	min = data->opp_table[0].volt;
 	cpuvolt_old = regulator_get_voltage(data->cpureg);
 	if (cpuvolt_old > max)
 		cpuvolt_old = max;
@@ -720,7 +760,7 @@ static void aml_validate_cpu_voltage(struct cluster_data *data)
 		regulator_set_voltage(data->cpu_sramreg, volt, MAX_VOLTAGE);
 	}
 
-	if (!data->dsureg)
+	if (!data->dsureg || !data->dsu_opp_table || dsu_cnt <= 0)
 		return;
 
 	min = data->opp_table[0].volt;
@@ -748,8 +788,12 @@ static void aml_setup_policy_rest(struct cluster_data *data)
 
 	if (of_property_read_u32(np, "transition_delay_us", &policy->transition_delay_us))
 		policy->transition_delay_us = 10000;
-	if (of_property_read_u32(np, "suspend-freq", &policy->suspend_freq))
-		policy->suspend_freq = data->opp_table[data->opp_cnt - 1].rate;
+	if (of_property_read_u32(np, "suspend-freq", &policy->suspend_freq)) {
+		if (data->opp_table && data->opp_cnt > 0)
+			policy->suspend_freq = data->opp_table[data->opp_cnt - 1].rate;
+		else
+			policy->suspend_freq = 0;
+	}
 
 	policy->cur = clk_get_rate(data->cpuclk) / 1000;
 	if (data->dsuclk && data->dsuclk_shared) {
@@ -765,6 +809,8 @@ static int aml_cpufreq_init(struct cpufreq_policy *policy)
 {
 	struct cluster_data *data = find_cluster_data_by_cpu(policy->cpu);
 
+	if (!data)
+		return -EINVAL;
 	data->policy = policy;
 	policy->driver_data = data;
 	policy->freq_table = data->freq_table;
@@ -874,11 +920,11 @@ static int aml_cpureg_ready(struct device *dev, struct device_node *np, int clus
 {
 	int ret;
 	struct regulator *cpureg;
-	char cpureg_name[15] = {0};
+	char cpureg_name[25] = {0};
 
 	if (of_property_read_bool(np, "skip_volt_scaling"))
 		return 0;
-	sprintf(cpureg_name, "cluster%d-cpu", clusterid);
+	snprintf(cpureg_name, sizeof(cpureg_name), "cluster%d-cpu", clusterid);
 	cpureg = devm_regulator_get_optional(dev, cpureg_name);
 	ret = PTR_ERR_OR_ZERO(cpureg);
 	if (ret == -EPROBE_DEFER)
@@ -898,6 +944,8 @@ static void aml_cpufreq_voltage_rule(struct cluster_data *c_data)
 	int ret;
 
 	vrule = devm_kzalloc(c_data->dev, sizeof(*vrule), GFP_KERNEL);
+	if (!vrule)
+		return;
 	c_data->vrule = vrule;
 	ret = of_property_read_u32_array(c_data->np, "cpufreq-voltage-rules", value, 3);
 	if (ret) {

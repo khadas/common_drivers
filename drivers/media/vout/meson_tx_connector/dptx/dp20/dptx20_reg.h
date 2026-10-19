@@ -932,7 +932,14 @@
  *      the MSA packet. When set to 0, all colorimetry information is determined by the
  *      MISC0/MISC1 fields of the MSA packet.
  *  5:3 COLOR_SPACE_OVERRIDE: Determines the color space to be used when decoding pixel information
- *      from the link. Set to 100 for 4:2:0. Set to 101 for DSC byte mode.
+ *      from the link.
+ *        Set to 000 for 4:4:4 or RGB
+ *        Set to 001 for 4:2:2
+ *        Set to 010 for 4:2:0
+ *        Set to 011 for Y-Only
+ *        Set to 100 for RAW
+ *        Set to 101 for DSC byte mode.
+ *
  *  2:0 BITS_PER_COMPONENT_OVERRIDE: Sets the number of bits per component for the selected color
  *      space. Encodings are determined by the selected color space. These bits are equivalent
  *      to bit 7-5 in the MISC0 field.
@@ -1000,7 +1007,8 @@
  *        0 = VESA range
  *        1 = CEA range
  *  2:1 COMPONENT_FORMAT: color representation format
- *        00 = RGB 01 = YCbCr 4:2:2
+ *        00 = RGB
+ *        01 = YCbCr 4:2:2
  *        10 = YCbCr 4:4:4
  *        11 = Reserved
  *    0 SYNCHRONOUS_CLOCK: clocking mode for the user data

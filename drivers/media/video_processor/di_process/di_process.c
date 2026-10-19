@@ -2269,6 +2269,7 @@ static int di_process_release(struct inode *inode, struct file *file)
 
 	mutex_lock(&di_process_mutex);
 	port->open_count--;
+	port->process_dev = NULL;
 	mutex_unlock(&di_process_mutex);
 
 	vfree(dev);

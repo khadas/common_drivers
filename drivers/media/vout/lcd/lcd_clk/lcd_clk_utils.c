@@ -92,12 +92,13 @@ int lcd_clk_msr_check(struct aml_lcd_drv_s *pdrv)
 	if (!cconf)
 		return 0;
 
-	if (cconf->data->enc_clk_msr_id == -1 || cconf->data->clk_msr_ignore)
+	if (cconf->data->enc_clk_msr_id == -1)
 		return 0;
 
 	encl_clk_msr = lcd_encl_clk_msr(pdrv);
 	if (lcd_u32_diff(cconf->fout, encl_clk_msr) >= PLL_CLK_CHECK_MAX) {
-		LCD_ERR(pdrv, "encl clk: exp:%d, msr:%d", cconf->fout, encl_clk_msr);
+		if (!cconf->data->clk_msr_ignore)
+			LCD_ERR(pdrv, "encl clk: exp:%d, msr:%d", cconf->fout, encl_clk_msr);
 		return -1;
 	}
 

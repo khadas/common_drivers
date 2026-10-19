@@ -597,9 +597,12 @@ int pq_destroy_instance(u8 ch)
 int dae_fwalg_read(struct di_parm_s *pdi_parm, const struct reg_acc *op)
 {
 	int ret = -1;
+	struct di_parm_s *de_devp = dpss_pq_data(pdi_parm->ch);
 
 #ifdef FUNC_EN_PQ
 	if (dpss_bypass_ko)
+		return ret;
+	if (atomic_read(&de_devp->pq_dae_unreg))
 		return ret;
 	if (pdi_parm->vaddr_null)
 		return ret;
@@ -625,11 +628,13 @@ int dae_fwalg_read(struct di_parm_s *pdi_parm, const struct reg_acc *op)
 int dae_fwalg_write(struct di_parm_s *pdi_parm, const struct reg_acc *op)
 {
 	int ret = -1;
+	struct di_parm_s *de_devp = dpss_pq_data(pdi_parm->ch);
 
 #ifdef FUNC_EN_PQ
 	if (dpss_bypass_ko)
 		return ret;
-
+	if (atomic_read(&de_devp->pq_dae_unreg))
+		return ret;
 	if (pdi_parm->vaddr_null)
 		return ret;
 
@@ -655,13 +660,15 @@ int dae_fwalg_write(struct di_parm_s *pdi_parm, const struct reg_acc *op)
 int dae_fwalg(struct di_parm_s *pdi_parm, const struct reg_acc *op)
 {
 	int ret = -1;
+	struct di_parm_s *de_devp = dpss_pq_data(pdi_parm->ch);
 
 #ifdef FUNC_EN_PQ
 	if (pdi_parm->vaddr_null)
 		return ret;
 	if (dpss_bypass_ko)
 		return ret;
-
+	if (atomic_read(&de_devp->pq_dae_unreg))
+		return ret;
 	if (dipq_api && dipq_api->fwalg_dae) {
 		ret = dipq_api->fwalg_dae(pdi_parm, op);
 		return ret;
@@ -673,9 +680,12 @@ int dae_fwalg(struct di_parm_s *pdi_parm, const struct reg_acc *op)
 int dpe_fwalg_read(struct di_parm_s *pdi_parm, const struct reg_acc *op)
 {
 	int ret = -1;
+	struct di_parm_s *de_devp = dpss_pq_data(pdi_parm->ch);
 
 #ifdef FUNC_EN_PQ
 	if (dpss_bypass_ko)
+		return ret;
+	if (atomic_read(&de_devp->pq_dpe_unreg))
 		return ret;
 
 	if (pdi_parm->vaddr_null)
@@ -692,11 +702,13 @@ int dpe_fwalg_read(struct di_parm_s *pdi_parm, const struct reg_acc *op)
 int dpe_fwalg_write(struct di_parm_s *pdi_parm, const struct reg_acc *op)
 {
 	int ret = -1;
+	struct di_parm_s *de_devp = dpss_pq_data(pdi_parm->ch);
 
 #ifdef FUNC_EN_PQ
 	if (dpss_bypass_ko)
 		return ret;
-
+	if (atomic_read(&de_devp->pq_dpe_unreg))
+		return ret;
 	if (pdi_parm->vaddr_null)
 		return ret;
 
@@ -711,11 +723,13 @@ int dpe_fwalg_write(struct di_parm_s *pdi_parm, const struct reg_acc *op)
 int dpe_fwalg(struct di_parm_s *pdi_parm, const struct reg_acc *op)
 {
 	int ret = -1;
+	struct di_parm_s *de_devp = dpss_pq_data(pdi_parm->ch);
 
 #ifdef FUNC_EN_PQ
 	if (dpss_bypass_ko)
 		return ret;
-
+	if (atomic_read(&de_devp->pq_dpe_unreg))
+		return ret;
 	if (pdi_parm->vaddr_null)
 		return ret;
 

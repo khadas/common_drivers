@@ -1631,7 +1631,23 @@ void dpss_s_unreg_step1(struct dpss_ch_s *pch)
 
 bool dpss_s_unreg_wait_hw_stop(struct dpss_ch_s *pch)
 {
-	return true;
+	static u32 cnt1_snap, cnt2_snap;
+	u32 c1 = dpss_dae_frm_cnt_src1;
+	u32 c2 = dpss_dpe_nr_frm_cnt;
+
+	if (pch->c.ch != 0)
+		return true;
+	if (dpss_get_hw()->src_act & (pch->c.ch ? C_BIT1 : C_BIT0))
+		return false;
+
+	if (c1 == cnt1_snap && c2 == cnt2_snap) {
+		cnt1_snap = 0;
+		cnt2_snap = 0;
+		return true;
+	}
+	cnt1_snap = c1;
+	cnt2_snap = c2;
+	return false;
 }
 
 void dpss_s_print_inf(unsigned int ch)	//debug only
@@ -5242,7 +5258,7 @@ static void dpss_buf_release(struct dpss_ch_s *pch)
 	//release sml
 #ifdef FUNC_EN_PQ //ary add mark
 	cnt = 0; /* 200us x 5 = 1ms dpe fw 2ms*/
-	while (!pq_can_exit(pch) && cnt < 10) {
+	while (!pq_can_exit(pch) && cnt < 15) {
 		usleep_range(100, 200);
 		cnt++;
 	}

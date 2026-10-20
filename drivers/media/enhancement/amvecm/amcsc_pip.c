@@ -229,16 +229,17 @@ void hdr_proc(struct vframe_s *vf,
 
 	index = 0;
 	for (i = 0; i < 32; i++) {
-		if (BIT(i) == (hdr_process_select & 0xffffffff)) {
+		if (BIT(i) == (hdr_process_select & 0x3fffffff)) {
 			index = i + 1;
 			break;
 		}
 	}
 
-	pr_csc(8, "am_vecm: hdr module=%s, process=%s, select=%x\n",
+	pr_csc(8, "module_sel=%s,process=%s,select=%x,index=%d\n",
 		module_str[module_sel],
 		process_str[index],
-		hdr_process_select);
+		hdr_process_select,
+		index);
 
 	if (module_sel == VD1_HDR)
 		process_id[0] = index;

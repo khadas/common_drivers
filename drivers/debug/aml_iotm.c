@@ -31,6 +31,7 @@
 #include <linux/string.h>
 #include <linux/vmalloc.h>
 #include <linux/sort.h>
+#include <linux/suspend.h>
 #include "iotm_hw.h"
 
 #define IOTM_DUMP_TRACE_CNT			3000
@@ -975,12 +976,74 @@ static int iotm_syscore_suspend(void)
 	return 0;
 }
 
+/*
+ * Set while a hibernation cycle is in progress.
+ *
+ * hibernation_in_progress() is not exported to modules, so track the state
+ * with a plain PM notifier.  The flag is captured in the hibernate image, so
+ * on the resume path it is still set when syscore_resume() runs.
+ */
+static bool iotm_hibernating;
+
+static int iotm_pm_notifier(struct notifier_block *nb,
+			    unsigned long action, void *data)
+{
+	switch (action) {
+	case PM_HIBERNATION_PREPARE:
+		iotm_hibernating = true;
+		break;
+	case PM_POST_HIBERNATION:
+	case PM_POST_SUSPEND:
+		iotm_hibernating = false;
+		break;
+	default:
+		break;
+	}
+
+	return NOTIFY_OK;
+}
+
+static struct notifier_block iotm_pm_nb = {
+	.notifier_call = iotm_pm_notifier,
+};
+
 static void iotm_syscore_resume(void)
 {
 	int ret;
 
 	if (!iotm.supported || iotm.en_saved == IOTM_DISABLE)
 		return;
+
+	/*
+	 * On a hibernation resume the boot CPU restarts through the cold boot
+	 * path: BL31 has been re-initialised and the CSSYS clocks are back to
+	 * their power-on (gated) state, exactly like before iotm_probe() ran.
+	 * probe() never runs again on the restored image, so mirror its
+	 * startup sequence here: first restore the CSSYS clock gate via the
+	 * AML_IOTM_INIT_CLK SMCCC call (iotm.ops->coresight_clk_enable()),
+	 * then re-run iotm_hw_init() to re-arm the monitors.  Touching
+	 * cssys_base registers while the block is still unlocked is what
+	 * made the plain re-init hang the resume before.  If anything fails,
+	 * leave iotm disabled rather than risk a hang or an external abort
+	 * on a dead block.  Suspend-to-RAM keeps the clocks alive, so the
+	 * plain path below stays unchanged.
+	 */
+	if (iotm_hibernating) {
+		iotm.ops->coresight_clk_enable();
+
+		ret = iotm_hw_init();
+		if (ret) {
+			pr_err("IOTM: hw re-init failed after hibernate resume\n");
+			iotm_en = IOTM_DISABLE;
+			iotm.en_saved = IOTM_DISABLE;
+			return;
+		}
+
+		iotm_en = iotm.en_saved;
+		iotm.en_saved = IOTM_DISABLE;
+		pr_info("IOTM: clock restored, hw re-initialised after hibernate resume\n");
+		return;
+	}
 
 	ret = iotm_hw_init();
 	if (!ret)
@@ -1260,6 +1323,7 @@ static int __ref iotm_probe(struct platform_device *pdev)
 	register_trace_android_rvh_arm64_serror_panic(iotm_async_dump, NULL);
 #endif
 	register_syscore_ops(&iotm_syscore_ops);
+	register_pm_notifier(&iotm_pm_nb);
 
 	iotm.ops->boot_timer_setup();
 

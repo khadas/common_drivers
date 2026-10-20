@@ -1449,7 +1449,8 @@ static void hdcp1x_process_intr(struct hdcptx21_core_priv *p_hdcp, u8 intr_reg)
 			HDMITX_HDCP_INFO("hdcptx1: rx all auth is pass\n");
 			break;
 		case 0x40:
-			HDMITX_HDCP_INFO("hdcptx1: rx auth is error\n");
+			HDMITX_HDCP_INFO("hdcptx1: hdcp1x reauth required, cop_status=0x%02x\n",
+				 hdcp1xcoppst);
 			break;
 		case 0x00:
 		default:

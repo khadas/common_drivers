@@ -1707,9 +1707,19 @@
 };
 
 &spisg_c {
-	status = "disabled";
+	status = "okay";
 	pinctrl-names = "default";
-	pinctrl-0 = <&spisg_c_pins_a>;
+	pinctrl-0 = <&spisg_c_pins_m>;
+
+	bgt60cutr13aip@0 {
+		compatible = "infineon,bgt60cutr13aip";
+		reg = <0>;
+		status = "okay";
+		spi-max-frequency = <25000000>;
+		power-gpio = <&gpiod 13 GPIO_ACTIVE_HIGH>;
+		reset-gpio = <&gpiom 4 GPIO_ACTIVE_HIGH>;
+		irq-gpio = <&gpiod 11 GPIO_ACTIVE_LOW>;
+	};
 };
 
 &spisg_e {

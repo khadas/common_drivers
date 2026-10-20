@@ -951,8 +951,7 @@ int buf_mgr_reset(struct dp_buf_mgr_t *buf_mgr)
 
 	if (buf_mgr->ref_list_1) {
 		delta_time = ktime_get_ns() - buf_mgr->ref_list_1->receive_time;
-		if (buf_mgr->ref_list_1->ref_number == 2) {
-			vf_ref_count_dec(buf_mgr, buf_mgr->ref_list_1);
+		if (buf_mgr->ref_list_1->ref_number == 1) {
 #ifdef CONFIG_AMLOGIC_DPSS_PROCESS
 			buf_mgr_set_eos(print_flag, buf_mgr->ref_list_1);
 #ifdef CONFIG_AMLOGIC_MEDIA_DPSS

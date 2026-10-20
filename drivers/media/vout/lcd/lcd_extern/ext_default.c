@@ -171,8 +171,8 @@ int lcd_extern_default_probe(struct lcd_extern_driver_s *edrv, struct lcd_extern
 	case LCD_EXTERN_I2C:
 		if (edev->config.i2c_addr < LCD_EXT_I2C_ADDR_INVALID) {
 			edev->i2c_dev[0] = lcd_extern_get_i2c_device(edev->config.i2c_addr);
-			if (!edev->i2c_dev[0]) {
-				EXTERR("[%d]: %s: dev_%d invalid i2c0 device\n",
+			if (!edev->i2c_dev[0] || !edev->i2c_dev[0]->client) {
+				EXTERR("[%d]: %s: dev_%d invalid i2c0 device or client\n",
 				       edrv->index, __func__, edev->dev_index);
 				return -1;
 			}
@@ -182,8 +182,8 @@ int lcd_extern_default_probe(struct lcd_extern_driver_s *edrv, struct lcd_extern
 		}
 		if (edev->config.i2c_addr2 < LCD_EXT_I2C_ADDR_INVALID) {
 			edev->i2c_dev[1] = lcd_extern_get_i2c_device(edev->config.i2c_addr2);
-			if (!edev->i2c_dev[1]) {
-				EXTERR("[%d]: %s: dev_%d invalid i2c1 device\n",
+			if (!edev->i2c_dev[1] || !edev->i2c_dev[1]->client) {
+				EXTERR("[%d]: %s: dev_%d invalid i2c1 device or client\n",
 				       edrv->index, __func__, edev->dev_index);
 				edev->i2c_dev[0] = NULL;
 				return -1;
@@ -194,8 +194,8 @@ int lcd_extern_default_probe(struct lcd_extern_driver_s *edrv, struct lcd_extern
 		}
 		if (edev->config.i2c_addr3 < LCD_EXT_I2C_ADDR_INVALID) {
 			edev->i2c_dev[2] = lcd_extern_get_i2c_device(edev->config.i2c_addr3);
-			if (!edev->i2c_dev[2]) {
-				EXTERR("[%d]: %s: dev_%d invalid i2c2 device\n",
+			if (!edev->i2c_dev[2] || !edev->i2c_dev[2]->client) {
+				EXTERR("[%d]: %s: dev_%d invalid i2c2 device or client\n",
 				       edrv->index, __func__, edev->dev_index);
 				edev->i2c_dev[0] = NULL;
 				edev->i2c_dev[1] = NULL;
@@ -207,8 +207,8 @@ int lcd_extern_default_probe(struct lcd_extern_driver_s *edrv, struct lcd_extern
 		}
 		if (edev->config.i2c_addr4 < LCD_EXT_I2C_ADDR_INVALID) {
 			edev->i2c_dev[3] = lcd_extern_get_i2c_device(edev->config.i2c_addr4);
-			if (!edev->i2c_dev[3]) {
-				EXTERR("[%d]: %s: dev_%d invalid i2c3 device\n",
+			if (!edev->i2c_dev[3] || !edev->i2c_dev[3]->client) {
+				EXTERR("[%d]: %s: dev_%d invalid i2c3 device or client\n",
 				       edrv->index, __func__, edev->dev_index);
 				edev->i2c_dev[0] = NULL;
 				edev->i2c_dev[1] = NULL;

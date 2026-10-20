@@ -29,7 +29,7 @@
 
 struct aml_lcd_device_s *lcd_device_append_new(struct aml_lcd_drv_s *pdrv, char *device_cfg_name)
 {
-	int ret = -1;
+	int ret;
 	struct aml_lcd_device_s *dev_p;
 	u8 i = 0;
 

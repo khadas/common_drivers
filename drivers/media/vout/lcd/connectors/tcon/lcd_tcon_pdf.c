@@ -371,7 +371,7 @@ static int pdf_fill_action(struct tcon_pdf_s *pdf, struct list_head *head,
 {
 	struct lcd_tcon_pdf_data_s *pos2 = NULL;
 	struct tcon_pdf_dst_s *pdf_dst = NULL;
-	unsigned short part_id = 0xffff;
+	unsigned short part_id;
 	int i = 0;
 
 	if (!pdf || !head || !pos || !action)
@@ -422,7 +422,7 @@ static int pdf_fill_by_data_config(struct list_head *data_list, struct tcon_pdf_
 	}
 
 	list_for_each_entry(pos, pdf_listhead, list) {
-		if (pos && pos->data_type ==
+		if (pos->data_type ==
 				LCD_TCON_DATA_PART_TYPE_PDF_ACTION) {
 			pdf_action = alloc_pdf_action();
 			if (!pdf_action)
@@ -463,39 +463,52 @@ static ssize_t tcon_pdf_show_status(struct tcon_pdf_s *pdf, char *buf)
 	struct tcon_pdf_reg_s *reg_item = NULL;
 	int i = 0, j = 0;
 	ssize_t size = 0;
+	size_t buf_size = PAGE_SIZE;
 
 	if (!pdf || !buf)
 		return size;
 
-	size += sprintf(buf + size, "PDF Enable = %d\n", pdf->enable);
+	size += snprintf(buf + size, buf_size - size, "PDF Enable = %d\n", pdf->enable);
 	if (pdf->enable) {
-		size += sprintf(buf + size, "PDF Detected = %d\n", pdf->detected);
-		size += sprintf(buf + size, "PDF Action List:\n");
+		size += snprintf(buf + size, buf_size - size, "PDF Detected = %d\n", pdf->detected);
+		size += snprintf(buf + size, buf_size - size, "PDF Action List:\n");
 		list_for_each_entry(action, &pdf->action_list, list) {
-			size += sprintf(buf + size,
+			if (size >= buf_size - 1)
+				break;
+			size += snprintf(buf + size, buf_size - size,
 				"  ACTION[%d]  enable=%d  detected=%d\n",
 				action->group, action->enable, action->detected);
-			size += sprintf(buf + size,
+			if (size >= buf_size - 1)
+				break;
+			size += snprintf(buf + size, buf_size - size,
 				"    SRC:  mode=%s, reg=%#x, mask=%#x, val=%#x\n",
 				reg_mode_2_str(action->src.mode), action->src.reg,
 				action->src.mask, action->src.val);
 			j = 0;
 			list_for_each_entry(dst_item, &action->dst_list, list) {
-				size += sprintf(buf + size,
+				if (size >= buf_size - 1)
+					goto out;
+				size += snprintf(buf + size, buf_size - size,
 					"    DST[%d]  mode=%s, index=%#x",
 					j, dst_mode_2_str(dst_item->mode), dst_item->index);
-				size += sprintf(buf + size,
+				if (size >= buf_size - 1)
+					goto out;
+				size += snprintf(buf + size, buf_size - size,
 					", mask=%#x, val=%#x\n",
 					dst_item->mask, dst_item->val);
 				j++;
 			}
 			j = 0;
 			list_for_each_entry(reg_item, &action->reg_list, list) {
-				size += sprintf(buf + size,
+				if (size >= buf_size - 1)
+					goto out;
+				size += snprintf(buf + size, buf_size - size,
 					"    REG OPR[%d]  mode=%s, reg=%#x, mask=%#x",
 					j, reg_mode_2_str(reg_item->mode),
 					reg_item->reg, reg_item->mask);
-				size += sprintf(buf + size,
+				if (size >= buf_size - 1)
+					goto out;
+				size += snprintf(buf + size, buf_size - size,
 					", val=%#x, dft_val=%#x\n",
 					reg_item->val, reg_item->dft_val);
 				j++;
@@ -503,6 +516,9 @@ static ssize_t tcon_pdf_show_status(struct tcon_pdf_s *pdf, char *buf)
 			i++;
 		}
 	}
+out:
+	if (size > (ssize_t)(buf_size - 1))
+		size = buf_size - 1;
 
 	return size;
 }
@@ -675,7 +691,7 @@ static int tcon_pdf_group_add_dst(struct tcon_pdf_s *pdf,
 	struct tcon_pdf_reg_s *reg_item = NULL;
 	unsigned char found = 0, success = 0;
 	unsigned long flags = 0;
-	int ret = -1;
+	int ret;
 
 	if (!pdf || !dst)
 		return -1;

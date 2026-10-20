@@ -119,12 +119,12 @@ static void lcd_set_pll_ss_t6w(struct aml_lcd_drv_s *pdrv, struct lcd_clk_config
 				pll_ctrl0 |= (1 << 11);
 				pll_ctrl2 |= (1 << 27);//lpf_r3
 				pll_ctrl2 |= ((cconf->ss_dep_sel << 16) | (cconf->ss_str_m << 4));
-				len += sprintf(prt_str + len, "level: %d, %dppm",
-					       cconf->ss_level, cconf->ss_ppm);
+				len += snprintf(prt_str + len, sizeof(prt_str) - len,
+					"level: %d, %dppm", cconf->ss_level, cconf->ss_ppm);
 			}
 		} else {
 			cconf->ss_en = 0;
-			len += sprintf(prt_str + len, "disable");
+			len += snprintf(prt_str + len, sizeof(prt_str) - len, "disable");
 		}
 	}
 
@@ -134,13 +134,15 @@ static void lcd_set_pll_ss_t6w(struct aml_lcd_drv_s *pdrv, struct lcd_clk_config
 			pll_ctrl2 |= (cconf->ss_freq << 8);
 		else
 			pll_ctrl2 |= (0x3 << 8);
-		len += sprintf(prt_str + len, "%sfreq=%d", len ? ", " : "", cconf->ss_freq);
+		len += snprintf(prt_str + len, sizeof(prt_str) - len,
+			"%sfreq=%d", len ? ", " : "", cconf->ss_freq);
 	}
 
 	if (ss_flag & LCD_SSC_MODE) {
 		pll_ctrl2 &= ~(0x3 << 2); /* ss_mode */
 		pll_ctrl2 |= (cconf->ss_mode << 2);
-		len += sprintf(prt_str + len, "%smode=%d", len ? ", " : "", cconf->ss_mode);
+		len += snprintf(prt_str + len, sizeof(prt_str) - len,
+			"%smode=%d", len ? ", " : "", cconf->ss_mode);
 	}
 
 	lcd_vx1_lvds_ctrl_write(pdrv, ANACTRL_TCON_PLL0_CNTL2, pll_ctrl2);
@@ -322,7 +324,6 @@ static void lcd_set_pll_t6w(struct aml_lcd_drv_s *pdrv)
 
 	if ((cconf->pll_mode & LCD_PLL_MODE_DUAL_PLL)) {
 		cnt = 0;
-		ret = 0;
 		do {
 			pll_ctrl0 = 0x22530000 |
 				((cconf->pll_config[1].pll_od1_sel & 0x3) << 9) |
@@ -498,6 +499,9 @@ static int lcd_set_mlvds_clk_phase_t6w(struct aml_lcd_drv_s *pdrv)
 
 	if (lcd_pxp_mode)
 		return 0;
+	if (!pconf->phy_cfg.act_phy)
+		return 0;
+
 	val = pconf->phy_cfg.act_phy->clk_phase;
 	p0 = val & 0xf;
 	pa = (val >> 8) & 0xf;

@@ -54,7 +54,7 @@ int lcd_phy_param_preset(struct aml_lcd_drv_s *pdrv, struct aml_lcd_device_s *de
 	unsigned int amp = 0, preem = 0, rterm = 0;
 	int i;
 
-	if (!lcd_phy_ctrl)
+	if (!lcd_phy_ctrl || !phy_cfg || !phy)
 		return -1;
 
 	phy_cfg->lane_num = lcd_phy_ctrl->lane_num;
@@ -126,12 +126,17 @@ int lcd_phy_param_print(struct aml_lcd_drv_s *pdrv, char *buf, int offset)
 	struct phy_config_s local_phy_cfg, *phy_cfg;
 	struct phy_attr_s local_phy, *phy;
 	char str_sel[12], str_phase[12], str_pn_swap[12];
-	int i, n, len = offset, ret;
+	int i, n, len = 0, ret;
 
 	if (!pdrv)
 		return 0;
 	if (lcd_pxp_mode)
 		return 0;
+
+	if (!pdrv->curr_dev || !pdrv->curr_dev->dev_cfg.phy_cfg.act_phy) {
+		LCDPR("%s: curr_dev or act_phy is NULL\n", __func__);
+		return 0;
+	}
 
 	ret = lcd_phy_param_get(pdrv, &local_phy_cfg, &local_phy);
 	if (ret) {

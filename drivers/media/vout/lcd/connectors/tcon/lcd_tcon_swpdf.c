@@ -644,6 +644,8 @@ void swpdf_param_restore(struct aml_lcd_drv_s *pdrv, char **parm)
 	if (strcmp(parm[0], "dbg_time") == 0) {
 #ifdef AML_SWPDF_DBG_TIME
 		ret = kstrtouint(parm[1], 10, &temp);
+		if (ret)
+			goto __pdf_store_exit;
 		if (temp && !pdf->dbg_buf) {
 			pdf->dbg_buf = kzalloc(4096, GFP_KERNEL);
 			pdf->dbg_tim_cnt = 0;

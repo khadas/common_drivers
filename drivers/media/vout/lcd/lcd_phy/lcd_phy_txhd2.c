@@ -115,6 +115,9 @@ static void lcd_phy_cntl_lvds_set(struct aml_lcd_drv_s *pdrv, unsigned int statu
 	struct phy_attr_s *phy = pdrv->curr_dev->dev_cfg.phy_cfg.act_phy;
 	struct phy_config_s *phy_cfg = &pdrv->curr_dev->dev_cfg.phy_cfg;
 
+	if (!phy || !phy_cfg)
+		return;
+
 	LCD_DBG(pdrv, "%s: %d, ckdi:0x%x", __func__, status, phy_cfg->ckdi);
 
 	if (status) {
@@ -226,6 +229,9 @@ static unsigned int lcd_phy_amp_dft_txhd2(struct aml_lcd_drv_s *pdrv,
 static void lcd_phy_glb_param_dft_txhd2(struct aml_lcd_drv_s *pdrv, struct aml_lcd_device_s *dev_p)
 {
 	struct phy_attr_s *phy = dev_p->dev_cfg.phy_cfg.act_phy;
+
+	if (!phy)
+		return;
 
 	phy->cv_mode = 0;
 	phy->ref_bias = 0;

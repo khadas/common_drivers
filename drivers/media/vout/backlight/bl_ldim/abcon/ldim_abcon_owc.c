@@ -646,6 +646,8 @@ static int abcon_owc_power_off(struct aml_ldim_driver_s *ldim_drv)
 {
 	if (!bl_owc)
 		return -1;
+	if (!ldim_drv->dev_drv)
+		return -1;
 
 	mutex_lock(&dev_mutex);
 	bl_owc->dev_on_flag = 0;
@@ -667,6 +669,8 @@ static ssize_t abcon_owc_show(const struct class *class,
 	if (!bl_owc)
 		return sprintf(buf, "bl_owc is null\n");
 	dev_drv = ldim_drv->dev_drv;
+	if (!dev_drv)
+		return sprintf(buf, "dev_drv is null\n");
 
 	if (attr && attr->attr.name && !strcmp(attr->attr.name, "abcon_owc_status")) {
 		len = sprintf(buf, "abcon_owc status:\n"
@@ -694,7 +698,7 @@ static ssize_t abcon_owc_store(const struct class *class, const struct class_att
 	char **parm = NULL;
 	char str[3] = {' ', '\n', '\0'};
 
-	if (!buf)
+	if (!dev_drv || !buf)
 		return count;
 	buf_orig = kstrdup(buf, GFP_KERNEL);
 	if (!buf_orig)

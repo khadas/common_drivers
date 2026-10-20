@@ -563,7 +563,7 @@ static int iw7027_spi_dump_reg(struct ldim_dev_driver_s *dev_drv, char *buf)
 	ret = iw7027_reg_read(dev_drv, 0x1, 0x0, data, 0x80);
 	if (ret) {
 		kfree(data);
-		len += sprintf(buf + len, "%s error\n", __func__);
+		len += scnprintf(buf + len, PAGE_SIZE - len, "%s error\n", __func__);
 		mutex_unlock(&dev_mutex);
 		return len;
 	}
@@ -573,7 +573,7 @@ static int iw7027_spi_dump_reg(struct ldim_dev_driver_s *dev_drv, char *buf)
 	ret = iw7027_reg_read(dev_drv, 0x1, 0x80, data, 0x80);
 	if (ret) {
 		kfree(data);
-		len += sprintf(buf + len, "%s error\n", __func__);
+		len += scnprintf(buf + len, PAGE_SIZE - len, "%s error\n", __func__);
 		mutex_unlock(&dev_mutex);
 		return len;
 	}
@@ -606,18 +606,24 @@ static int iw7027_spi_dump_duty(struct ldim_dev_driver_s *dev_drv, char *buf)
 
 	len = sprintf(buf, "iw7027 duty dump:\n");
 	for (id = 1; id <= dev_drv->chip_cnt; id++) {
-		len += sprintf(buf, "chip_id[%d]:\n", id);
+		if (len >= PAGE_SIZE)
+			break;
+		len += snprintf(buf + len, PAGE_SIZE - len, "chip_id[%d]:\n", id);
 		ret = iw7027_reg_read(dev_drv, id, 0x40, data, 0x20);
 		if (ret) {
 			kfree(data);
-			len += sprintf(buf + len, "%s error\n", __func__);
+			if (len < PAGE_SIZE)
+				len += snprintf(buf + len, PAGE_SIZE - len,
+						"%s error\n", __func__);
 			mutex_unlock(&dev_mutex);
 			return len;
 		}
-		for (i = 0; i < 0x20; i++)
-			len += sprintf(buf + len, "  0x%02x=0x%02x\n", (i + 0x40), data[i]);
+		for (i = 0; i < 0x20 && len < PAGE_SIZE; i++)
+			len += snprintf(buf + len, PAGE_SIZE - len,
+					"  0x%02x=0x%02x\n", (i + 0x40), data[i]);
 	}
-	len += sprintf(buf + len, "\n");
+	if (len < PAGE_SIZE)
+		len += snprintf(buf + len, PAGE_SIZE - len, "\n");
 
 	kfree(data);
 	mutex_unlock(&dev_mutex);
@@ -682,6 +688,9 @@ static int iw7027_transmit(struct aml_ldim_driver_s *ldim_drv, unsigned int *buf
 	unsigned int value_flag = 0;
 	int i;
 
+	if (!dev_drv)
+		return -1;
+
 	if (!bl_iw7027)
 		return -1;
 
@@ -736,6 +745,9 @@ static int iw7027_fb_handle(struct aml_ldim_driver_s *ldim_drv)
 	struct ldim_dev_driver_s *dev_drv = ldim_drv->dev_drv;
 	int ret = 0;
 
+	if (!dev_drv)
+		return 0;
+
 	if (dev_drv->fault_check == 0)
 		return 0;
 
@@ -783,6 +795,11 @@ static int iw7027_power_off(struct aml_ldim_driver_s *ldim_drv)
 	if (!bl_iw7027)
 		return -1;
 
+	if (!ldim_drv->dev_drv) {
+		LDIMERR("%s: dev_drv is NULL\n", __func__);
+		return -1;
+	}
+
 	mutex_lock(&dev_mutex);
 	bl_iw7027->dev_on_flag = 0;
 	iw7027_hw_init_off(ldim_drv->dev_drv);
@@ -809,6 +826,9 @@ static ssize_t iw7027_show(const struct class *class, const struct class_attribu
 
 	if (!bl_iw7027)
 		return sprintf(buf, "bl_iw7027 is null\n");
+
+	if (!ldim_drv->dev_drv)
+		return sprintf(buf, "ldim dev_drv is null\n");
 
 	if (!attr || !attr->attr.name)
 		return sprintf(buf, "invalid attr/name\n");

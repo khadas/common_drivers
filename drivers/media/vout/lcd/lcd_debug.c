@@ -186,7 +186,7 @@ static const char *lcd_debug_change_usage_str = {
 
 static ssize_t lcd_debug_common_help(struct device *dev, struct device_attribute *attr, char *buf)
 {
-	return sprintf(buf, "%s\n", lcd_common_usage_str);
+	return snprintf(buf, PAGE_SIZE, "%s\n", lcd_common_usage_str);
 }
 
 static ssize_t lcd_debug_show(struct device *dev, struct device_attribute *attr, char *buf)
@@ -2025,7 +2025,7 @@ static ssize_t lcd_debug_power_step_show(struct device *dev, struct device_attri
 
 	lcd_power_step_info_print(pdrv, print_buf, 0);
 
-	n = sprintf(buf, "%s\n", print_buf);
+	n = scnprintf(buf, PAGE_SIZE, "%s\n", print_buf);
 	kfree(print_buf);
 
 	return n;
@@ -2244,6 +2244,8 @@ static ssize_t lcd_debug_frame_rate_store(struct device *dev, struct device_attr
 		break;
 	case 'f':
 		ret = sscanf(buf, "fr_show %d", &temp);
+		if (ret != 1)
+			goto lcd_debug_frame_rate_store_err;
 		pdrv->fr_show = (unsigned char)temp;
 		break;
 	default:
@@ -3234,10 +3236,10 @@ static ssize_t lcd_debug_dump_show(struct device *dev, struct device_attribute *
 		lcd_reg_phy_print(pdrv, print_buf, 0);
 		break;
 	default:
-		sprintf(print_buf, "%s: invalid command\n", __func__);
+		scnprintf(print_buf, PR_BUF_MAX, "%s: invalid command\n", __func__);
 		break;
 	}
-	len = sprintf(buf, "%s\n", print_buf);
+	len = scnprintf(buf, PAGE_SIZE, "%s\n", print_buf);
 	kfree(print_buf);
 
 	return len;
@@ -3412,7 +3414,7 @@ static ssize_t lcd_debug_vinfo_show(struct device *dev, struct device_attribute 
 	struct aml_lcd_drv_s *pdrv = dev_get_drvdata(dev);
 	ssize_t len = 0;
 	/* DO NOT MODIFY, hwc parse this node to get vinfo */
-	len = sprintf(buf, "lcd vinfo:\n"
+	len = snprintf(buf, PAGE_SIZE, "lcd vinfo:\n"
 			   "  lcd_mode:           %s\n"
 			   "  name:               %s\n"
 			   "  mode:               %d\n"
@@ -3745,7 +3747,7 @@ static unsigned int lcd_vs_msr_sel;
 static ssize_t lcd_debug_vs_msr_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
 	struct aml_lcd_drv_s *pdrv = dev_get_drvdata(dev);
-	ssize_t len = 0, n = PR_BUF_MAX;
+	ssize_t len = 0, n = 0;
 	unsigned long long sum = 0, target;
 	unsigned int avg, err, i;
 
@@ -3937,11 +3939,11 @@ static ssize_t lcd_lvds_debug_show(struct device *dev, struct device_attribute *
 
 	lvds_conf = &pdrv->curr_dev->dev_cfg.control.lvds_cfg;
 
-	len += sprintf(buf + len, "lvds config: repack=%d, dual_port=%d,",
+	len += snprintf(buf + len, PAGE_SIZE - len, "lvds config: repack=%d, dual_port=%d,",
 		lvds_conf->lvds_repack, lvds_conf->dual_port);
-	len += sprintf(buf + len, "pn_swap=%d, port_swap=%d, lane_reverse=%d\n\n",
+	len += snprintf(buf + len, PAGE_SIZE - len, "pn_swap=%d, port_swap=%d, lane_reverse=%d\n\n",
 		lvds_conf->pn_swap, lvds_conf->port_swap, lvds_conf->lane_reverse);
-	len += sprintf(buf + len, "%s\n", lcd_lvds_debug_usage_str);
+	len += snprintf(buf + len, PAGE_SIZE - len, "%s\n", lcd_lvds_debug_usage_str);
 
 	return len;
 }
@@ -3992,10 +3994,13 @@ static ssize_t lcd_vx1_debug_show(struct device *dev, struct device_attribute *a
 
 	vx1_conf = &pdrv->curr_dev->dev_cfg.control.vbyone_cfg;
 
-	len += sprintf(buf + len, "vbyone config: lane_count=%d,", vx1_conf->lane_count);
-	len += sprintf(buf + len, "region_num=%d, byte_mode=%d\n\n",
+	len += snprintf(buf + len, PAGE_SIZE - len,
+		"vbyone config: lane_count=%d,", vx1_conf->lane_count);
+	len += snprintf(buf + len, PAGE_SIZE - len,
+		"region_num=%d, byte_mode=%d\n\n",
 		vx1_conf->region_num, vx1_conf->byte_mode);
-	len += sprintf(buf + len, "%s\n", lcd_vbyone_debug_usage_str);
+	len += snprintf(buf + len, PAGE_SIZE - len,
+		"%s\n", lcd_vbyone_debug_usage_str);
 
 	return len;
 }
@@ -4664,6 +4669,8 @@ static ssize_t lcd_phy_debug_show(struct device *dev, struct device_attribute *a
 				0 : ((phy_debug_type >> 24) & 0xff);
 	int ret;
 
+	memset(&local_phy, 0, sizeof(local_phy));
+
 	ret = lcd_phy_param_get(pdrv, &local_phy_cfg, &local_phy);
 	if (ret)
 		return sprintf(buf, "for_tool:error, phy_param_get error\n");
@@ -4721,7 +4728,7 @@ static ssize_t lcd_phy_debug_show(struct device *dev, struct device_attribute *a
 		len = sprintf(buf, "for_tool:%u\n", local_phy_cfg.state);
 		break;
 	case PHY_DEBUG_LCD_IF:
-		len = sprintf(buf, "for_tool:%s\n",
+		len = snprintf(buf, PAGE_SIZE, "for_tool:%s\n",
 			lcd_type_type_to_str(pdrv->curr_dev->dev_cfg.basic.lcd_type));
 		break;
 	case PHY_DEBUG_PHY_CLK:

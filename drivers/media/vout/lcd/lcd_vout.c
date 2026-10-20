@@ -235,11 +235,12 @@ static void lcd_bootargs_ctrl_load(struct aml_lcd_drv_s *pdrv)
 	p = lrm_bootargs_get_data(arg_name, &size);
 	if (p) {
 		str = (char *)p;
-		sprintf(lcd_propname[pdrv->index], "%s", str);
+		snprintf(lcd_propname[pdrv->index], sizeof(lcd_propname[pdrv->index]), "%s", str);
 
 		if (pdrv->device_mgr.uboot_dev_idx == 0xff) {
 			pdrv->device_mgr.uboot_dev_idx = 0;
-			sprintf(pdrv->device_mgr.uboot_pre_devs[0], "%s", str);
+			strscpy(pdrv->device_mgr.uboot_pre_devs[0], str,
+				sizeof(pdrv->device_mgr.uboot_pre_devs[0]));
 		}
 		if (lcd_debug_print_flag & LCD_DBG_PR_MEM)
 			LCD_PR(pdrv, "%s: %s", arg_name, lcd_propname[pdrv->index]);
@@ -292,6 +293,7 @@ void lcd_resource_free(struct aml_lcd_drv_s *pdrv, unsigned int res_type, unsign
 			res->next_res = res_next;
 			break;
 		}
+		res = res->next_res;
 	}
 }
 
@@ -1977,6 +1979,7 @@ static long lcd_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			ret = -EFAULT;
 			break;
 		}
+		memset(&ioctl_phy_cfg, 0, sizeof(struct ioctl_phy_config_s));
 		ioctl_phy_cfg.lane_num = phy_cfg->lane_num;
 		ioctl_phy_cfg.vswing = phy->vswing;
 		ioctl_phy_cfg.vcm = phy->vcm;
@@ -2420,7 +2423,7 @@ static void lcd_bootup_config_init(struct aml_lcd_drv_s *pdrv)
 	init_state = lcd_get_venc_init_config(pdrv);
 
 	pdrv->init_flag = 0;
-	if (pdrv->boot_ctrl->mute_flag) {
+	if (pdrv->boot_ctrl && pdrv->boot_ctrl->mute_flag) {
 		spin_lock_irqsave(&pdrv->isr_lock, flags);
 		pdrv->mute_flag = 1;
 		spin_unlock_irqrestore(&pdrv->isr_lock, flags);
@@ -2442,7 +2445,7 @@ static void lcd_bootup_config_init(struct aml_lcd_drv_s *pdrv)
 	pdrv->test_locked = 0;
 
 	if (init_state & 0x1) {
-		if (pdrv->boot_ctrl->dccd_flag) {
+		if (pdrv->boot_ctrl && pdrv->boot_ctrl->dccd_flag) {
 			set_panel_init_level(pdrv->index, PANEL_INIT_LEVEL_KERNEL_ON);
 			// pdrv->boot_ctrl->init_level = PANEL_INIT_LEVEL_KERNEL_ON;
 			LCD_PR(pdrv, "DCCD flow detected!");
@@ -2465,7 +2468,7 @@ static void lcd_bootup_config_init(struct aml_lcd_drv_s *pdrv)
 			break;
 		}
 
-		if (pdrv->boot_ctrl->if_state)
+		if (pdrv->boot_ctrl && pdrv->boot_ctrl->if_state)
 			pdrv->status |= (LCD_STATUS_IF_ON | LCD_CTRL_POWER);
 		else
 			pdrv->status &= ~(LCD_STATUS_IF_ON | LCD_CTRL_POWER);
@@ -2847,6 +2850,10 @@ static struct lcd_data_s *lcd_chip_detect(struct platform_device *pdev)
 		LCD_ERR(NULL, "%s: no match table\n", __func__);
 	} else {
 		lcd_data = (struct lcd_data_s *)match->data;
+		if (!lcd_data) {
+			LCD_ERR(NULL, "%s: invalid match data\n", __func__);
+			return NULL;
+		}
 		lcd_data->rev_type = get_meson_cpu_version(MESON_CPU_VERSION_LVL_MINOR);
 	}
 #endif

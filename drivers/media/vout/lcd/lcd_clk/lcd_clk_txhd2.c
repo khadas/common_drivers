@@ -95,7 +95,7 @@ static void lcd_set_pll_ss_txhd2(struct aml_lcd_drv_s *pdrv, unsigned int ss_fla
 	if (ss_flag & LCD_SSC_MODE) {
 		pll_ctrl2 &= ~(0x3 << 0); /* ss_mode */
 		pll_ctrl2 |= (cconf->ss_mode << 0);
-		len += sprintf(prt_str + len, "%smode=%d", len ? ", " : "", cconf->ss_mode);
+		sprintf(prt_str + len, "%smode=%d", len ? ", " : "", cconf->ss_mode);
 	}
 
 	lcd_ana_write(HHI_TCON_PLL_CNTL2, pll_ctrl2);
@@ -311,6 +311,11 @@ static void lcd_clk_disable_txhd2(struct aml_lcd_drv_s *pdrv)
 static int lcd_set_mlvds_clk_phase_txhd2(struct aml_lcd_drv_s *pdrv)
 {
 	unsigned int phase_value;
+
+	if (!pdrv->curr_dev || !pdrv->curr_dev->dev_cfg.phy_cfg.act_phy) {
+		LCDERR("%s: invalid phy config\n", __func__);
+		return -1;
+	}
 
 	phase_value = pdrv->curr_dev->dev_cfg.phy_cfg.act_phy->clk_phase;
 	// set clock phase value

@@ -401,8 +401,13 @@ static void lcd_tcon_core_reg_block_set(struct aml_lcd_drv_s *pdrv,
 
 	if (!pdrv || !core_reg_info)
 		return;
+	if (!core_reg_info->table)
+		return;
 
 	ext_header = &core_reg_info->ext_header;
+	if (!ext_header->reg_blk_info)
+		return;
+
 	if (core_reg_info->header->data_byte_width == 4) {
 		table32 = (unsigned int *)core_reg_info->table;
 		for (j = 0; j < ext_header->reg_blk_num; j++) {
@@ -435,6 +440,9 @@ static void lcd_tcon_core_reg_continue_set(struct aml_lcd_drv_s *pdrv,
 	int i, j;
 
 	if (!pdrv || !tcon_conf || !core_reg_info)
+		return;
+
+	if (!core_reg_info->table)
 		return;
 
 	len = core_reg_info->table_size;
@@ -477,6 +485,10 @@ void lcd_tcon_core_reg_set(struct aml_lcd_drv_s *pdrv,
 
 	if (!tcon_conf || !mm_table || !core_reg_info) {
 		LCD_ERR(NULL, "%s: table is NULL\n", __func__);
+		return;
+	}
+	if (!core_reg_info->header) {
+		LCD_ERR(NULL, "%s: core_reg_info header is NULL\n", __func__);
 		return;
 	}
 
@@ -527,7 +539,7 @@ static void lcd_tcon_data_init_set(struct aml_lcd_drv_s *pdrv, unsigned char *da
 	unsigned char *core_reg_table;
 	unsigned int len = 0;  //header_size + ext_header_size + core_reg_size
 	unsigned int ext_core_tbl_len = 0;
-	int temp = -1;
+	int temp;
 
 	if (!tcon_conf || !mm_table || !local_cfg || !data_buf)
 		return;
@@ -1661,8 +1673,13 @@ static int lcd_tcon_get_table_reg_offset(struct tcon_core_reg_info_s *core_reg_i
 int lcd_tcon_get_table32_reg(struct tcon_core_reg_info_s *core_reg_info,
 		unsigned int reg, unsigned int *val)
 {
-	int offset = -1;
+	int offset;
 	unsigned int *table32 = NULL;
+
+	if (!core_reg_info->table) {
+		LCD_ERR(NULL, "core reg table is null\n");
+		return -1;
+	}
 
 	offset = lcd_tcon_get_table_reg_offset(core_reg_info, reg);
 	if (offset < 0)
@@ -1676,8 +1693,13 @@ int lcd_tcon_get_table32_reg(struct tcon_core_reg_info_s *core_reg_info,
 int lcd_tcon_set_table32_reg(struct tcon_core_reg_info_s *core_reg_info,
 		unsigned int reg, unsigned int val)
 {
-	int offset = -1;
+	int offset;
 	unsigned int *table32 = NULL;
+
+	if (!core_reg_info->table) {
+		LCD_ERR(NULL, "core reg table is null\n");
+		return -1;
+	}
 
 	offset = lcd_tcon_get_table_reg_offset(core_reg_info, reg);
 	if (offset < 0)
@@ -1691,11 +1713,14 @@ int lcd_tcon_set_table32_reg(struct tcon_core_reg_info_s *core_reg_info,
 int lcd_tcon_setb_table32_reg(struct tcon_core_reg_info_s *core_reg_info,
 		unsigned int reg, unsigned int val, unsigned int start, unsigned int len)
 {
-	int offset = -1;
+	int offset;
 	unsigned int *table32 = NULL;
 
 	offset = lcd_tcon_get_table_reg_offset(core_reg_info, reg);
 	if (offset < 0)
+		return -1;
+
+	if (!core_reg_info->table)
 		return -1;
 
 	table32 = (unsigned int *)core_reg_info->table;
@@ -1757,7 +1782,7 @@ int lcd_tcon_setting_check_t5(struct aml_lcd_drv_s *pdrv, struct lcd_detail_timi
 		val = (val >> 5) & 0x1f;
 	if (val) {
 		ferr_left = lcd_debug_info_len(ferr_len);
-		ferr_len += snprintf(ferr_str + ferr_len, ferr_left,
+		snprintf(ferr_str + ferr_len, ferr_left,
 			"  predmy_num: %d, req: 0!!!\n", val);
 		ret |= (1 << 0);
 	}
@@ -1768,7 +1793,7 @@ int lcd_tcon_setting_check_t5(struct aml_lcd_drv_s *pdrv, struct lcd_detail_timi
 		tri_gate = (tri_gate >> 29) & 0x1;
 	if (tri_gate == 0 && val) {
 		warn_left = lcd_debug_info_len(warn_len);
-		warn_len += snprintf(warn_str + warn_len, warn_left,
+		snprintf(warn_str + warn_len, warn_left,
 			"  reg_rgd_en: %d, only for tri-gate, please confirm!\n", val);
 		ret |= (1 << 1);
 	}
@@ -1779,7 +1804,7 @@ int lcd_tcon_setting_check_t5(struct aml_lcd_drv_s *pdrv, struct lcd_detail_timi
 int lcd_tcon_setting_check_t5d(struct aml_lcd_drv_s *pdrv, struct lcd_detail_timing_s *ptiming,
 		struct tcon_core_reg_info_s *core_reg_info, char *ferr_str, char *warn_str)
 {
-	unsigned int val, tri_gate;
+	unsigned int val = 0, tri_gate;
 	int ferr_len = 0, warn_len = 0, ferr_left, warn_left, ret = 0;
 
 	if (!ferr_str || !warn_str)
@@ -1809,7 +1834,7 @@ int lcd_tcon_setting_check_t5d(struct aml_lcd_drv_s *pdrv, struct lcd_detail_tim
 		val = (val >> 2) & 0x1;
 	if (val) {
 		ferr_left = lcd_debug_info_len(ferr_len);
-		ferr_len += snprintf(ferr_str + ferr_len, ferr_left,
+		snprintf(ferr_str + ferr_len, ferr_left,
 			"  od_cur_ref_sel_chk: %d, req: 0!!!\n", val);
 		ret |= (1 << 0);
 	}
@@ -1820,7 +1845,7 @@ int lcd_tcon_setting_check_t5d(struct aml_lcd_drv_s *pdrv, struct lcd_detail_tim
 		tri_gate = (tri_gate >> 29) & 0x1;
 	if (tri_gate == 0 && val) {
 		warn_left = lcd_debug_info_len(warn_len);
-		warn_len += snprintf(warn_str + warn_len, warn_left,
+		snprintf(warn_str + warn_len, warn_left,
 			"  reg_rgd_en: %d, only for tri-gate, please confirm!\n", val);
 		ret |= (1 << 1);
 	}

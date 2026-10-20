@@ -721,6 +721,8 @@ static int abcon_ospb_power_on(struct aml_ldim_driver_s *ldim_drv)
 {
 	if (!bl_ospb)
 		return -1;
+	if (!ldim_drv->dev_drv)
+		return -1;
 	if (bl_ospb->dev_on_flag) {
 		ABCONPR("%s: abcon_ospb is already on, exit\n", __func__);
 		return 0;
@@ -739,6 +741,9 @@ static int abcon_ospb_power_on(struct aml_ldim_driver_s *ldim_drv)
 static int abcon_ospb_power_off(struct aml_ldim_driver_s *ldim_drv)
 {
 	if (!bl_ospb)
+		return -1;
+
+	if (!ldim_drv->dev_drv)
 		return -1;
 
 	mutex_lock(&dev_mutex);
@@ -761,6 +766,8 @@ static ssize_t abcon_ospb_show(const struct class *class,
 	if (!bl_ospb)
 		return sprintf(buf, "bl_ospb is null\n");
 	dev_drv = ldim_drv->dev_drv;
+	if (!dev_drv)
+		return sprintf(buf, "dev_drv is null\n");
 
 	if (attr && attr->attr.name && !strcmp(attr->attr.name, "abcon_ospb_status")) {
 		len = sprintf(buf, "abcon_ospb status:\n"
@@ -788,6 +795,10 @@ static ssize_t abcon_ospb_store(const struct class *class, const struct class_at
 	char **parm = NULL;
 	char str[3] = {' ', '\n', '\0'};
 
+	if (!dev_drv) {
+		ABCONERR("dev_drv is NULL\n");
+		return -ENODEV;
+	}
 	if (!buf)
 		return count;
 	buf_orig = kstrdup(buf, GFP_KERNEL);
@@ -903,6 +914,11 @@ int ldim_dev_abcon_ospb_probe(struct aml_ldim_driver_s *ldim_drv)
 	struct ldim_dev_driver_s *dev_drv = ldim_drv->dev_drv;
 	struct aml_bl_drv_s *bdrv = aml_bl_get_driver(0);
 	int i;
+
+	if (!bdrv) {
+		ABCONERR("%s: bdrv is null\n", __func__);
+		return -1;
+	}
 
 	if (!dev_drv) {
 		ABCONERR("%s: dev_drv is null\n", __func__);

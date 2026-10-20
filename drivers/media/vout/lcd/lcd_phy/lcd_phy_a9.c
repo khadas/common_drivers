@@ -113,6 +113,11 @@ static void lcd_phy_common_update(struct aml_lcd_drv_s *pdrv, unsigned int commo
 	struct phy_attr_s *phy = pdrv->curr_dev->dev_cfg.phy_cfg.act_phy;
 	unsigned int dual_port = 0;
 
+	if (!phy) {
+		LCDERR("%s: null phy\n", __func__);
+		return;
+	}
+
 	switch (pdrv->curr_dev->dev_cfg.basic.lcd_type) {
 	case LCD_LVDS:
 		if (pdrv->curr_dev->dev_cfg.control.lvds_cfg.dual_port)
@@ -248,7 +253,8 @@ static void lcd_phy_ch_set(struct aml_lcd_drv_s *pdrv)
 static void lcd_phy_disable(struct aml_lcd_drv_s *pdrv)
 {
 	struct phy_config_s *phy_cfg = &pdrv->curr_dev->dev_cfg.phy_cfg;
-	unsigned char i, bit;
+	unsigned int i;
+	unsigned char bit;
 
 	for (i = 0; i < phy_cfg->lane_num; i++) {
 		if ((phy_cfg->lane_valid & (1 << i)) == 0)
@@ -419,6 +425,9 @@ static unsigned int lcd_phy_amp_dft_a9(struct aml_lcd_drv_s *pdrv,
 static void phy_glb_param_dft_a9(struct aml_lcd_drv_s *pdrv, struct aml_lcd_device_s *dev_p)
 {
 	struct phy_attr_s *phy = dev_p->dev_cfg.phy_cfg.act_phy;
+
+	if (!phy)
+		return;
 
 	phy->ref_bias = 0;
 	switch (dev_p->dev_cfg.basic.lcd_type) {

@@ -236,6 +236,10 @@ static int lcd_mode_timing_switch_update(struct aml_lcd_drv_s *pdrv)
 
 	pdrv->std_duration = pdrv->vmode_mgr.cur_vmode_info->duration;
 	ptiming = pdrv->vmode_mgr.cur_vmode_info->dft_timing;
+	if (!ptiming) {
+		LCD_ERR(pdrv, "%s: dft_timing is NULL\n", __func__);
+		return -1;
+	}
 	pdrv->curr_dev->dev_cfg.timing.base_timing = ptiming;
 
 	lcd_base_to_act_timing_init_config(pdrv);
@@ -618,7 +622,7 @@ int lcd_mode_set_vframe_rate_hint(int duration, void *data)
 	struct aml_lcd_drv_s *pdrv = (struct aml_lcd_drv_s *)data;
 	struct lcd_config_s *pconf;
 	struct vinfo_s *info;
-	unsigned int duration_num = 60, duration_den = 1, duration_frac = 0;
+	unsigned int duration_num = 60, duration_den, duration_frac = 0;
 	struct lcd_duration_s *set_dur;
 	u8 find, duration_in_range;
 	unsigned int frame_rate;
@@ -676,6 +680,11 @@ int lcd_mode_set_vframe_rate_hint(int duration, void *data)
 		// for tv: only find pdrv->std_duration
 		// for tablet: find lcd_std_fr, if no, check in range
 		if (pdrv->mode == LCD_MODE_TV) {
+			if (!pdrv->std_duration) {
+				LCD_ERR(pdrv, "fr hint: std_duration is NULL");
+				mutex_unlock(&lcd_vout_mutex);
+				return -1;
+			}
 			find = lcd_framerate_auto_std_duration_index(pdrv,
 				pdrv->std_duration, LCD_DURATION_MAX, duration);
 			duration_in_range = 0;
@@ -1284,6 +1293,9 @@ void lcd_mode_vout_server_init(struct aml_lcd_drv_s *pdrv)
 void lcd_mode_vout_server_remove(struct aml_lcd_drv_s *pdrv)
 {
 #ifdef CONFIG_AMLOGIC_VOUT_SERVE
+	if (!pdrv->vout_server)
+		return;
+
 	vout_unregister_server(pdrv->vout_server);
 #endif
 

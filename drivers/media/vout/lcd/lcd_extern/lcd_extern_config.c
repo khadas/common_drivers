@@ -27,7 +27,7 @@ struct device_node *aml_lcd_extern_get_dts_child(struct lcd_extern_driver_s *edr
 	char propname[15];
 	struct device_node *child;
 
-	sprintf(propname, "extern_%d", index);
+	snprintf(propname, sizeof(propname), "extern_%d", index);
 	child = of_get_child_by_name(edrv->sub_dev->of_node, propname);
 	return child;
 }
@@ -103,7 +103,7 @@ static int lcd_extern_get_config_dts(struct device_node *np,
 	unsigned int val;
 	int ret = 0;
 
-	sprintf(snode, "extern_%d", edev->dev_index);
+	snprintf(snode, sizeof(snode), "extern_%d", edev->dev_index);
 	if (lcd_debug_print_flag & LCD_DBG_PR_NORMAL)
 		EXTPR("[%d]: %s: %s\n", edrv->index, __func__, snode);
 
@@ -351,13 +351,13 @@ static int lcd_extern_get_init_data_from_panel_param(struct lcd_extern_driver_s 
 				struct lcd_extern_dev_s *edev)
 {
 	struct lcd_extern_config_s *cfg;
-	int on_cnt = 2, off_cnt = 2;
+	int on_cnt, off_cnt;
 	int size;
 	unsigned char *p = NULL;
 	char name[32];
 
 	cfg = &edev->config;
-	sprintf(name, "panel%d_ext%d_init_table", edrv->index, edev->dev_index);
+	snprintf(name, sizeof(name), "panel%d_ext%d_init_table", edrv->index, edev->dev_index);
 	p = panel_param_mem_get(name, &size);
 	if (!p)
 		return -1;
@@ -582,7 +582,6 @@ static int lcd_extern_get_config_ini(struct lcd_extern_driver_s *edrv,
 	int init_len, data_cnt;
 	int init_cmd_valid = 1;
 	char str_info[64] = {'\0'};
-	int str_info_len = 0;
 
 	inip = get_panel_file_parse_mem(edrv->index);
 	if (!inip) {
@@ -627,7 +626,7 @@ static int lcd_extern_get_config_ini(struct lcd_extern_driver_s *edrv,
 			lcd_ini_get_val(inip, psec, "value_5", LCD_EXT_I2C_ADDR_INVALID);
 		edev->config.cmd_size = lcd_ini_get_val(inip, psec, "value_3", 0);
 
-		str_info_len += sprintf(str_info + str_info_len, "i2c_addr=[%x, %x, %x, %x]",
+		sprintf(str_info, "i2c_addr=[%x, %x, %x, %x]",
 					edev->config.i2c_addr, edev->config.i2c_addr2,
 					edev->config.i2c_addr3, edev->config.i2c_addr4);
 		if (edev->config.cmd_size == 0)
@@ -646,7 +645,7 @@ static int lcd_extern_get_config_ini(struct lcd_extern_driver_s *edrv,
 		edev->config.spi_clk_pol    = lcd_ini_get_val(inip, psec, "value_5", 1);
 		edev->config.cmd_size = lcd_ini_get_val(inip, psec, "value_6", 0);
 
-		str_info_len += sprintf(str_info + str_info_len, "spi clk_freq=%d, clk_pol=%d",
+		sprintf(str_info, "spi clk_freq=%d, clk_pol=%d",
 					edev->config.spi_clk_freq, edev->config.spi_clk_pol);
 		if (edev->config.cmd_size == 0)
 			init_cmd_valid = 0;

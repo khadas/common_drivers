@@ -194,6 +194,13 @@ static int bl_pwm_switch_init(struct aml_bl_drv_s *bdrv)
 			break;
 		}
 
+		if (!bconf->bl_pwm_default) {
+			kfree(bconf->bl_pwm_switch);
+			bconf->bl_pwm_switch = NULL;
+			BLERR(bdrv->index, "invalid method for pwm_switch\n");
+			return -1;
+		}
+
 		bconf->bl_pwm_switch->pwm_port = bconf->bl_pwm_switch_port;
 		bconf->bl_pwm_switch->pwm_freq = bconf->bl_pwm_switch_freq;
 		memcpy(&bconf->bl_pwm_switch->pwm_curve, &bconf->bl_pwm_default->pwm_curve,
@@ -1322,13 +1329,17 @@ int bl_config_load(struct aml_bl_drv_s *bdrv, struct platform_device *pdev)
 
 	bdrv->res_vsync_irq[0] = platform_get_irq_byname(pdev, "vsync");
 	if (!bdrv->res_vsync_irq[0]) {
-		ret = -ENODEV;
 		BLERR(bdrv->index, "bl_vsync_irq[0] resource error");
 		return -1;
 	}
 
 	switch (bdrv->bconf.method) {
 	case BL_CTRL_PWM:
+		if (!bdrv->bconf.bl_pwm) {
+			BLERR(bdrv->index, "%s: bl_pwm is null", __func__);
+			ret = -1;
+			return ret;
+		}
 		if (bdrv->bconf.bl_pwm->pwm_port >= BL_PWM_VS)
 			break;
 		ret = of_property_read_u32(bdrv->dev->of_node, "bl_pwm_config", &pwm_phandle);
@@ -1344,6 +1355,10 @@ int bl_config_load(struct aml_bl_drv_s *bdrv, struct platform_device *pdev)
 		ret = of_property_read_u32(bdrv->dev->of_node, "bl_pwm_config", &pwm_phandle);
 		if (ret) {
 			BLERR(bdrv->index, "%s: not match bl_pwm_config node", __func__);
+			return -1;
+		}
+		if (!bdrv->bconf.bl_pwm_combo0 || !bdrv->bconf.bl_pwm_combo1) {
+			BLERR(bdrv->index, "%s: bl_pwm_combo is null", __func__);
 			return -1;
 		}
 		if (bdrv->bconf.bl_pwm_combo0->pwm_port < BL_PWM_VS) {

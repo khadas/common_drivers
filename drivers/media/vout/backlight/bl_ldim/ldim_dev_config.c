@@ -113,7 +113,7 @@ static int ldim_dev_get_config_from_dts(struct ldim_dev_driver_s *dev_drv,
 		return -1;
 
 	/* get device config */
-	sprintf(propname, "ldim_dev_%d", index);
+	snprintf(propname, sizeof(propname), "ldim_dev_%d", index);
 	LDIMPR("load: %s\n", propname);
 	child = of_get_child_by_name(np, propname);
 	if (!child) {
@@ -740,7 +740,6 @@ static int ldim_dev_get_config_from_json(struct ldim_dev_driver_s *dev_drv, phan
 			dev_drv->ctrl_gpio[i] = BL_GPIO_NUM_MAX;//clear ctrl_gpio first
 		child2 = json_get_object_child(jsp, child, "ctrl_gpio");
 		if (child2) {
-			str = NULL;
 			cnt = json_get_array_size(jsp, child2);
 			cnt = bl_s32_constraint(cnt, 0, 16);
 			LDIMPR("get ctrl_gpio cnt = %d\n", cnt);
@@ -888,7 +887,7 @@ static int ldim_dev_get_config_from_json(struct ldim_dev_driver_s *dev_drv, phan
 		strscpy(dev_drv->profile_path, str, sizeof(dev_drv->profile_path));
 	} else {
 		LDIMERR("failed to get ldim_bl_profile_path\n");
-		strcpy(dev_drv->profile_path, "null");
+		strscpy(dev_drv->profile_path, "null", sizeof(dev_drv->profile_path));
 	}
 
 	str = json_get_obj_str(jsp, child, "boundary_x", NULL);
@@ -1332,7 +1331,7 @@ static int ldim_dev_get_config_from_ini(struct ldim_dev_driver_s *dev_drv, phand
 		strscpy(dev_drv->profile_path, str, sizeof(dev_drv->profile_path));
 	} else {
 		LDIMERR("failed to get ldim_bl_profile_path\n");
-		strcpy(dev_drv->profile_path, "null");
+		strscpy(dev_drv->profile_path, "null", sizeof(dev_drv->profile_path));
 	}
 
 	init_len = lcd_ini_get_array_cnt(inip, psec, "boundary_x");
@@ -1482,7 +1481,7 @@ int ldim_dev_get_config(struct ldim_dev_driver_s *dev_drv, struct device_node *n
 	}
 	len += sprintf(str + len, "trig_mode:%d, vs2cs_delay: %d, ",
 		dev_drv->spi_conf.trig_mode, dev_drv->spi_conf.vs2cs_delay);
-	sprintf(str + len,
+	snprintf(str + len, sizeof(str) - len,
 		"chip_cnt:%d, hw_on_dly: %dms, hw_off_dly: %dms, cus pwm_pinmux_sel:%s",
 		dev_drv->chip_cnt, dev_drv->hw_on_delay, dev_drv->hw_off_delay,
 		dev_drv->pinmux_name);

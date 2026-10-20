@@ -546,7 +546,7 @@ void lcd_tcon_fw_prepare(struct aml_lcd_drv_s *pdrv, struct lcd_tcon_config_s *t
 	lcd_tcon_fw.drvdat = (void *)pdrv;
 	lcd_tcon_fw.dev = pdrv->dev;
 	lcd_tcon_fw.flag = 0;
-	if (pdrv->boot_ctrl->dccd_flag)
+	if (pdrv->boot_ctrl && pdrv->boot_ctrl->dccd_flag)
 		lcd_tcon_fw.flag |= TCON_FW_FLAG_DCCD_RUN;
 
 	lcd_tcon_fw.valid = 1;

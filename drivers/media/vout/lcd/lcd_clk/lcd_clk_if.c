@@ -267,16 +267,18 @@ int lcd_get_ss(struct aml_lcd_drv_s *pdrv, char *buf)
 	}
 
 	if (cconf->ss_level) {
-		len += sprintf(buf + len, "ss_level: %d, %dppm, dep_sel=%d, str_m=%d, stable=%d\n",
+		len += scnprintf(buf + len, PAGE_SIZE - len,
+			"ss_level: %d, %dppm, dep_sel=%d, str_m=%d, stable=%d\n",
 			cconf->ss_level, cconf->ss_ppm,
 			cconf->ss_dep_sel, cconf->ss_str_m, cconf->ss_freq_stable);
 	} else {
-		len += sprintf(buf + len, "ss_level: %d, disabled\n", cconf->ss_level);
+		len += scnprintf(buf + len, PAGE_SIZE - len,
+			"ss_level: %d, disabled\n", cconf->ss_level);
 	}
 	freq_id = pdrv->data->chip_type == LCD_CHIP_T6W && cconf->ss_freq == 3 ? 7 : cconf->ss_freq;
-	len += sprintf(buf + len, "ss_freq: %s\n",
+	len += scnprintf(buf + len, PAGE_SIZE - len, "ss_freq: %s\n",
 		lcd_ss_freq_table_dft[cconf->ss_freq]);
-	len += sprintf(buf + len, "ss_mode: %s\n",
+	len += scnprintf(buf + len, PAGE_SIZE - len, "ss_mode: %s\n",
 		lcd_ss_mode_table_dft[cconf->ss_mode]);
 	return len;
 }
@@ -400,7 +402,7 @@ unsigned long long lcd_pll_freq_get(int index)
 	struct aml_lcd_drv_s *pdrv = aml_lcd_get_driver(index);
 	struct lcd_clk_config_s *cconf;
 	long long m, f, hz;
-	int sign = 1;
+	int sign;
 
 	if (!pdrv)
 		return 0;
@@ -412,7 +414,7 @@ unsigned long long lcd_pll_freq_get(int index)
 #define PLL_FRAC_CONST_LEN 17
 	m = cconf->pll_config->pll_m;
 	f = cconf->pll_config->pll_frac & ((1 << (PLL_FRAC_CONST_LEN + 1)) - 1);
-	sign = (f & (1 << cconf->data->pll_data[0]->pll_frac_sign_bit)) ? -1 : 1;
+	sign = (f & (1LL << cconf->data->pll_data[0]->pll_frac_sign_bit)) ? -1 : 1;
 	f *= sign;
 	hz = 24000000 * ((m << PLL_FRAC_CONST_LEN) + f) >> PLL_FRAC_CONST_LEN;
 #undef PLL_FRAC_CONST_LEN

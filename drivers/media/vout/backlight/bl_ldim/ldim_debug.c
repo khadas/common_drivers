@@ -102,7 +102,7 @@ static void ldim_time_print(unsigned long long *table)
 	len = 0;
 	for (i = 0; i < 9; i++)
 		len += sprintf(buf + len, " %lld,", table[i]);
-	len += sprintf(buf + len, " %lld", table[9]);
+	sprintf(buf + len, " %lld", table[9]);
 	pr_info("%s\n", buf);
 
 	kfree(buf);
@@ -899,7 +899,8 @@ static ssize_t ldim_remap_store(const struct class *class,
 	unsigned int val = 0;
 	int ret = 0;
 
-	if (!ldim_drv->fw || !ldim_drv->fw->param)
+	if (!ldim_drv->fw || !ldim_drv->fw->param ||
+	    !ldim_drv->fw->param->conf)
 		return -EINVAL;
 
 	ret = kstrtouint(buf, 0, &val);

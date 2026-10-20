@@ -59,7 +59,7 @@ int slide_filter(struct s32_slide_filter_s *ft, int data)
 	int cnt, i = 0, old;
 	unsigned long long temp;
 
-	if (!ft || !ft->len)
+	if (!ft || !ft->len || !ft->data)
 		return 0;
 
 	if (ft->rst) {

@@ -130,7 +130,7 @@ static void lcd_set_pll_ss_t6x(struct aml_lcd_drv_s *pdrv,
 	if (ss_flag & LCD_SSC_MODE) {
 		pll_ctrl2 &= ~(0x3 << 2); /* ss_mode */
 		pll_ctrl2 |= (cconf->ss_mode << 2);
-		len += sprintf(prt_str + len, "%smode=%d", len ? ", " : "", cconf->ss_mode);
+		sprintf(prt_str + len, "%smode=%d", len ? ", " : "", cconf->ss_mode);
 	}
 
 	lcd_vx1_lvds_ctrl_write(pdrv, ANACTRL_TCON_PLL0_CNTL2, pll_ctrl2);
@@ -348,7 +348,6 @@ static void lcd_set_pll_t6x(struct aml_lcd_drv_s *pdrv)
 
 	if ((cconf->pll_mode & LCD_PLL_MODE_DUAL_PLL)) {
 		cnt = 0;
-		ret = 0;
 		do {
 			pll_ctrl0 = 0x20000000 |
 				((cconf->pll_config[1].pll_od1_sel & 0x3) << 10) |

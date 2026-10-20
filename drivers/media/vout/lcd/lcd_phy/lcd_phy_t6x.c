@@ -281,7 +281,8 @@ static void lcd_phy_common_update(struct aml_lcd_drv_s *pdrv, unsigned int cntl1
 static void lcd_phy_ch_set(struct aml_lcd_drv_s *pdrv)
 {
 	unsigned int chreg, chdig;
-	unsigned char i, bit;
+	unsigned short i;
+	unsigned char bit;
 	struct phy_config_s *phy_cfg = &pdrv->curr_dev->dev_cfg.phy_cfg;
 	struct phy_attr_s *phy = pdrv->curr_dev->dev_cfg.phy_cfg.act_phy;
 
@@ -325,6 +326,11 @@ static void lcd_phy_cntl_disable(struct aml_lcd_drv_s *pdrv)
 	struct phy_config_s *phy_cfg = &pdrv->curr_dev->dev_cfg.phy_cfg;
 	struct phy_attr_s *phy = pdrv->curr_dev->dev_cfg.phy_cfg.act_phy;
 	unsigned char i, bit;
+
+	if (!phy) {
+		LCDERR("%s: act_phy is null\n", __func__);
+		return;
+	}
 
 	if (phy->cv_mode == PHY_VMODE) {
 		lcd_vx1_lvds_ctrl_setb(pdrv, ANACTRL_DIF_PHY_CNTL14, 0, 0, 3);  //common0[2:0]=0
@@ -489,6 +495,11 @@ static unsigned int lcd_phy_preem_level_to_val_t6x(struct aml_lcd_drv_s *pdrv,
 	struct phy_attr_s *phy = dev_p->dev_cfg.phy_cfg.act_phy;
 	unsigned int phy_cmode_preem[8] = {0x0, 0x2, 0x4, 0x6, 0x8, 0xa, 0xc, 0xf};
 
+	if (!phy) {
+		LCD_ERR(pdrv, "%s: act_phy is null", __func__);
+		return 0;
+	}
+
 	if (phy->cv_mode == PHY_VMODE) {
 		if (level < 8)
 			return level;
@@ -515,6 +526,9 @@ static unsigned int lcd_phy_rterm_dft_t6x(struct aml_lcd_drv_s *pdrv,
 {
 	struct phy_attr_s *phy = dev_p->dev_cfg.phy_cfg.act_phy;
 
+	if (!phy)
+		return 0x0;
+
 	if (phy->cv_mode == PHY_VMODE)
 		return 0x4;
 
@@ -524,6 +538,9 @@ static unsigned int lcd_phy_rterm_dft_t6x(struct aml_lcd_drv_s *pdrv,
 static void phy_glb_param_dft_t6x(struct aml_lcd_drv_s *pdrv, struct aml_lcd_device_s *dev_p)
 {
 	struct phy_attr_s *phy = dev_p->dev_cfg.phy_cfg.act_phy;
+
+	if (!phy)
+		return;
 
 	phy->ref_bias = 0;
 	switch (dev_p->dev_cfg.basic.lcd_type) {

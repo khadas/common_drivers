@@ -1431,7 +1431,6 @@ dsi_2pll_pixel_clk_done:
 	cconf->xd = enc_xd; //PLL2enc
 	cconf->pll_config[1].div_sel = frac_sel;
 
-	done = 0;
 	for (tcon_div = 0; tcon_div < 5; tcon_div++) {
 		pll_fvco = bitrate * tcon_div_table[tcon_div];
 		done = check_vco(cconf, LCD_PLL_SEL_PHY, pll_fvco);
@@ -1526,7 +1525,7 @@ static int lcd_pll_frac_generate_phy(struct aml_lcd_drv_s *pdrv)
 	struct lcd_config_s *pconf = &pdrv->curr_dev->dev_cfg;
 	unsigned long long pll_fout, pll_fvco, clk_div_in;
 	unsigned int enc_clk, clk_div_out, clk_div_sel;
-	unsigned int od1 = 1, od2 = 1, od3 = 1;
+	unsigned int od1, od2, od3;
 	int ret;
 
 	cconf = get_lcd_clk_config(pdrv);
@@ -1616,7 +1615,7 @@ static int lcd_pll_frac_generate_pix(struct aml_lcd_drv_s *pdrv)
 	struct lcd_config_s *pconf = &pdrv->curr_dev->dev_cfg;
 	unsigned long long pll_fout, pll_fvco, clk_div_in;
 	unsigned int enc_clk, clk_div_out, clk_div_sel;
-	unsigned int od1 = 1, od2 = 1, od3 = 1;
+	unsigned int od1, od2, od3;
 	int ret;
 
 	cconf = get_lcd_clk_config(pdrv);

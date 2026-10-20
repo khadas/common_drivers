@@ -229,7 +229,7 @@ static char *lcd_extern_pinmux_str[LCD_EXTERN_PINMUX_MAX] = {
 
 void lcd_extern_pinmux_set(struct lcd_extern_driver_s *edrv, int status)
 {
-	int index = 0xff;
+	int index;
 
 	if (edrv->pinmux_valid == 0) {
 		if (lcd_debug_print_flag & LCD_DBG_PR_NORMAL)
@@ -271,7 +271,7 @@ void lcd_extern_check_add(struct lcd_extern_driver_s *edrv, struct lcd_extern_de
 	if (!edrv || !edev || !data_buf)
 		return;
 	if (type == LCD_EXT_CMD_TYPE_CHECK_RETRY) {
-		if (data_len < 1 || ((data_len - 3) % 2))
+		if (data_len < 3 || ((data_len - 3) % 2))
 			goto lcd_extern_check_add_err;
 		edev->check_retry_cnt = data_buf[data_len - 2];
 		edev->check_retry_delay = data_buf[data_len - 1];
@@ -367,14 +367,16 @@ void lcd_extern_check_handler(struct lcd_extern_driver_s *edrv, struct lcd_exter
 	pr_buf = kcalloc(1024, sizeof(char), GFP_KERNEL);
 	if (lcd_debug_print_flag & LCD_DBG_PR_NORMAL) {
 		if (pr_buf) {
-			pr_len = sprintf(pr_buf, "%s: read_start: 0x%x, ", __func__, read_start);
-			pr_len += sprintf(pr_buf + pr_len,
-				"data_len: %d, read_buf_offset: %d, read_len: %d\n",
-				data_len, read_buf_offset, read_len);
+			pr_len = snprintf(pr_buf, 1024, "%s: read_start: 0x%x, ",
+				__func__, read_start);
+			pr_len += snprintf(pr_buf + pr_len, 1024 - pr_len,
+			"data_len: %d, read_buf_offset: %d, read_len: %d\n",
+			data_len, read_buf_offset, read_len);
 			EXTPR("%s\n", pr_buf);
-			pr_len = sprintf(pr_buf, "%s: raw_table data:", __func__);
-			for (i = 0; i < data_len; i++)
-				pr_len += sprintf(pr_buf + pr_len, " %02x", raw_table[i]);
+			pr_len = snprintf(pr_buf, 1024, "%s: raw_table data:", __func__);
+			for (i = 0; i < data_len && pr_len < 1024; i++)
+				pr_len += snprintf(pr_buf + pr_len, 1024 - pr_len,
+					" %02x", raw_table[i]);
 			EXTPR("%s\n", pr_buf);
 		}
 	}
@@ -396,9 +398,10 @@ lcd_extern_check_handler_retry:
 	chk_table = read_buf + read_buf_offset;
 	if (lcd_debug_print_flag & LCD_DBG_PR_NORMAL) {
 		if (pr_buf) {
-			pr_len = sprintf(pr_buf, "%s: chk_table data:", __func__);
-			for (i = 0; i < data_len; i++)
-				pr_len += sprintf(pr_buf + pr_len, " %02x", chk_table[i]);
+			pr_len = snprintf(pr_buf, 1024, "%s: chk_table data:", __func__);
+			for (i = 0; i < data_len && pr_len < 1024; i++)
+				pr_len += snprintf(pr_buf + pr_len, 1024 - pr_len,
+					" %02x", chk_table[i]);
 			EXTPR("%s\n", pr_buf);
 		}
 	}

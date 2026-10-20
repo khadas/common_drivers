@@ -224,18 +224,19 @@ void lcd_config_load_print(struct aml_lcd_drv_s *pdrv, struct aml_lcd_device_s *
 	if (!pr_buf)
 		return;
 
-	i += sprintf(pr_buf + i, "load %s config: %s, %s", get_lcd_config_load(pdrv->config_load),
+	i += scnprintf(pr_buf + i, pr_len - i, "load %s config: %s, %s",
+		get_lcd_config_load(pdrv->config_load),
 		pconf->basic.model_name, lcd_type_type_to_str(pconf->basic.lcd_type));
 
 	if ((lcd_debug_print_flag & LCD_DBG_PR_NORMAL) == 0) {
-		i += sprintf(pr_buf + i, " %dbit, %dx%d, ppc:%d, clk_mode:%d, ",
+		i += scnprintf(pr_buf + i, pr_len - i, " %dbit, %dx%d, ppc:%d, clk_mode:%d, ",
 			ptiming->lcd_bits, ptiming->h_active, ptiming->v_active,
 			pconf->timing.ppc, ptiming->clk_mode);
 		if (pconf->timing.pre_de_h || pconf->timing.pre_de_v) {
-			i += sprintf(pr_buf + i, "pre_de:%d,%d, ",
+			i += scnprintf(pr_buf + i, pr_len - i, "pre_de:%d,%d, ",
 					pconf->timing.pre_de_h, pconf->timing.pre_de_v);
 		}
-		i += sprintf(pr_buf + i, "cfg_chk:0x%x, afr_cus:0x%x, cus_pinmux:%s",
+		i += scnprintf(pr_buf + i, pr_len - i, "cfg_chk:0x%x, afr_cus:0x%x, cus_pinmux:%s",
 			pconf->basic.config_check, pconf->fr_auto_cus, pconf->cus_pinmux_name);
 
 		LCD_PR(pdrv, "%s", pr_buf);
@@ -243,7 +244,8 @@ void lcd_config_load_print(struct aml_lcd_drv_s *pdrv, struct aml_lcd_device_s *
 		return;
 	}
 
-	i += sprintf(pr_buf + i, " (pll_flag = %d fr_auto_cus = 0x%x custom_pinmux = %s)",
+	i += scnprintf(pr_buf + i, pr_len - i,
+		" (pll_flag = %d fr_auto_cus = 0x%x custom_pinmux = %s)",
 		pconf->timing.pll_flag, pconf->fr_auto_cus, pconf->cus_pinmux_name);
 	LCD_DEV_PR(pdrv, dev_p->idx, "%s", pr_buf);
 
@@ -1368,7 +1370,7 @@ static int lcd_panel_parse_basic(struct json_parse_s *jsp,
 	}
 
 	str = json_get_obj_str(jsp, json, "model_name", "invalid");
-	sprintf(cfg->model_name, "%s", str ? str : "invalid");
+	strscpy(cfg->model_name, str ? str : "invalid", MOD_LEN_MAX);
 
 	str = json_get_obj_str(jsp, json, "interface", "invalid");
 	cfg->lcd_type = lcd_type_str_to_type(str);
@@ -1404,7 +1406,7 @@ static int lcd_panel_parse_timing(struct json_parse_s *jsp,
 	struct json_s *parent, *child, *child2;
 	const char *str = NULL;
 	char strtmp[64];
-	int cnt = 1, i = 0, bits = 8;
+	int cnt = 1, i = 0, bits;
 	struct lcd_detail_timing_s *dt;
 	struct lcd_timing_s *tims = &dev_p->dev_cfg.timing;
 
@@ -1541,7 +1543,7 @@ static int lcd_panel_parse_phy(struct json_parse_s *jsp,
 {
 	struct json_s *parent, *child, *child2;
 	const char *str = NULL;
-	int cnt = 1, cnt2, i = 0, k;
+	int cnt, cnt2, i = 0, k;
 	struct phy_config_s *phy_cfg;
 	struct phy_attr_s *phy;
 	struct ss_config_s *ss;
@@ -1692,7 +1694,7 @@ static int lcd_panel_parse_interface(struct json_parse_s *jsp,
 #endif
 	union lcd_ctrl_config_u *cfg;
 #ifdef CONFIG_AMLOGIC_LCD_VBYONE
-	int lcd_bits = dev_p->dev_cfg.timing.base_timing->lcd_bits;
+	int lcd_bits = 0;
 #endif
 	int type;
 #if defined(CONFIG_AMLOGIC_LCD_LVDS) || defined(CONFIG_AMLOGIC_LCD_TCON)
@@ -1704,6 +1706,14 @@ static int lcd_panel_parse_interface(struct json_parse_s *jsp,
 		LCD_DEV_ERR(pdrv, dev_p->idx, "find /interface");
 		return -1;
 	}
+
+#ifdef CONFIG_AMLOGIC_LCD_VBYONE
+	if (!dev_p->dev_cfg.timing.base_timing) {
+		LCD_DEV_ERR(pdrv, dev_p->idx, "base_timing is NULL");
+		return -1;
+	}
+	lcd_bits = dev_p->dev_cfg.timing.base_timing->lcd_bits;
+#endif
 
 	cfg = &dev_p->dev_cfg.control;
 	type = dev_p->dev_cfg.basic.lcd_type;
@@ -1803,7 +1813,7 @@ static int lcd_panel_parse_power(struct json_parse_s *jsp,
 				struct aml_lcd_drv_s *pdrv, struct aml_lcd_device_s *dev_p)
 {
 	struct json_s *parent, *child;
-	int cnt = 1, i = 0;
+	int cnt, i = 0;
 	struct lcd_power_ctrl_s *cfg = &dev_p->dev_cfg.power;
 	struct lcd_power_step_s *step;
 	const char *str;
@@ -2109,7 +2119,7 @@ static int lcd_panel_parse_swpol(struct json_parse_s *jsp, struct aml_lcd_drv_s 
 int lcd_config_load_from_json(struct aml_lcd_drv_s *pdrv,
 				struct aml_lcd_device_s *dev_p, unsigned char *panel_file)
 {
-	int ret = -1;
+	int ret;
 	struct json_parse_s *jsp;
 	struct json_parse_s *jsp_cfg, *jsp_timing, *jsp_pwr;
 	struct json_parse_s *jsp_phy, *jsp_misc;
@@ -2192,6 +2202,10 @@ parse_end:
 		json_deinit(jsp_phy);
 		kfree(jsp_phy);
 	}
+	if (jsp_misc != jsp) {
+		json_deinit(jsp_misc);
+		kfree(jsp_misc);
+	}
 
 	return ret;
 }
@@ -2270,7 +2284,7 @@ static int lcd_power_load_from_ini(struct aml_lcd_drv_s *pdrv, struct aml_lcd_de
 		}
 		dev_p->dev_cfg.power.power_on_step_max = i;
 
-		if (append_more && i + 2 < LCD_PWR_STEP_MAX) {
+		if (append_more && i > 0 && i + 2 < LCD_PWR_STEP_MAX) {
 			i--;
 			pstep[i].type = LCD_POWER_TYPE_BACKLIGHT;
 			pstep[i].index = 0;

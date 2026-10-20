@@ -568,6 +568,10 @@ int aml_bl_extern_probe(struct platform_device *pdev)
 	bext->dev = &pdev->dev;
 
 	bdrv = aml_bl_get_driver(index);
+	if (!bdrv) {
+		BLEXERR("%s: failed to get bl driver %d\n", __func__, index);
+		return -1;
+	}
 	bext->level_max = bdrv->bconf.level_max;
 	bext->level_min = bdrv->bconf.level_min;
 

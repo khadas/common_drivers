@@ -494,6 +494,7 @@ static ssize_t ext_oled_debug_store(struct device *dev,
 		if (ret == 2) {
 			edev->addr_sel = (unsigned char)val[0];
 			reg = (unsigned short)val[1];
+			value = 0;
 			ext_oled_reg_read(edrv, edev, reg, &value, 1);
 			pr_info("reg read: 0x%03x = 0x%02x\n", reg, value);
 		} else {
@@ -880,6 +881,8 @@ int lcd_extern_i2c_oled_probe(struct lcd_extern_driver_s *edrv, struct lcd_exter
 		       __func__, edev->dev_index, edev->config.i2c_addr);
 		return -1;
 	}
+	if (!edev->i2c_dev[0]->client)
+		return -1;
 	EXTPR("[%d]: %s: get i2c_dev[0]: %s, addr 0x%02x OK\n",
 	      edrv->index, __func__,
 	      edev->i2c_dev[0]->name, edev->i2c_dev[0]->client->addr);
@@ -890,6 +893,8 @@ int lcd_extern_i2c_oled_probe(struct lcd_extern_driver_s *edrv, struct lcd_exter
 		       __func__, edev->dev_index, edev->config.i2c_addr2);
 		return -1;
 	}
+	if (!edev->i2c_dev[1]->client)
+		return -1;
 	EXTPR("[%d]: %s: get i2c_dev[1]: %s, addr 0x%02x OK\n",
 	      edrv->index, __func__,
 	      edev->i2c_dev[1]->name, edev->i2c_dev[1]->client->addr);

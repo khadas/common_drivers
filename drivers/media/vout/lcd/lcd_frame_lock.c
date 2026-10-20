@@ -147,6 +147,10 @@ static inline void lcd_fr_lock_auto_switch(struct aml_lcd_drv_s *pdrv)
 
 	if (!cconf)
 		return;
+	if (!fr_lock) {
+		LCDPR("fr_lock is NULL\n");
+		return;
+	}
 	//hw_vlock_sta: 0=hw vlock and vrr closed, 1=hw vlock or vrr on
 	fr_lock->hw_vlock_sta = hw_framelock_working(pdrv->index);
 	if (fr_lock->hw_vlock_sta && !fr_lock->hw_vlock_sta_last) {
@@ -376,7 +380,7 @@ void lcd_fr_lock(struct aml_lcd_drv_s *pdrv)
 	if (fr_lock->mode == 2 || fr_lock->mode == 3 || fr_lock->dbg == 2) {
 		fr_lock->msr_vs_cnt = msr_cnt;
 		//never be a negative and won't exceed 31 bits, left shift is ok
-		fr_lock->msr_sum_cnt_m += (fr_lock->msr_vs_cnt << FRL_CNT_NULTI_BITS);
+		fr_lock->msr_sum_cnt_m += ((long long)fr_lock->msr_vs_cnt << FRL_CNT_NULTI_BITS);
 		fr_lock->exp_sum_cnt_m = temp_cnt * fr_lock->exp_vs_cnt_m; // multi
 		fr_lock->err_sum_cnt = (int)(fr_lock->msr_sum_cnt_m - fr_lock->exp_sum_cnt_m);
 		// maybe negative number shift, but its ok if only right shift
@@ -499,6 +503,9 @@ void lcd_set_sw_vrr_target_fr(int index, unsigned int fr)
 	unsigned long flags = 0;
 	struct aml_lcd_drv_s *pdrv = aml_lcd_get_driver(index);
 
+	if (!pdrv)
+		return;
+
 	spin_lock_irqsave(&pdrv->sw_vrr.set_lock, flags);
 	pdrv->sw_vrr.tg_fr = fr;
 	spin_unlock_irqrestore(&pdrv->sw_vrr.set_lock, flags);
@@ -535,6 +542,9 @@ void lcd_sw_vrr_enable(int index, int en)
 {
 	struct aml_lcd_drv_s *pdrv = aml_lcd_get_driver(index);
 	unsigned long flags = 0;
+
+	if (!pdrv)
+		return;
 
 	spin_lock_irqsave(&pdrv->sw_vrr.set_lock, flags);
 	pdrv->sw_vrr.en = en;

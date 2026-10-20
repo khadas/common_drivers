@@ -513,7 +513,6 @@ int lcd_tcon_info_print(struct aml_lcd_drv_s *pdrv, char *buf, int offset)
 					}
 				}
 				kfree(mem_vaddr);
-				mem_vaddr = NULL;
 			}
 		}
 
@@ -586,7 +585,7 @@ ssize_t lcd_tcon_debug_store(struct device *dev, struct device_attribute *attr,
 	struct lcd_tcon_ctrl_s tcon_ctrl;
 	unsigned char data;
 	unsigned char *table = NULL;
-	int ret = -1;
+	int ret;
 	struct lcd_tcon_vrr_data_s *vrr_data;
 	unsigned int fr_levels[20];
 	unsigned long flags = 0;
@@ -1192,7 +1191,7 @@ ssize_t lcd_tcon_reg_debug_store(struct device *dev, struct device_attribute *at
 	unsigned int  temp32 = 0, temp_reg = 0;
 	unsigned int  temp_len = 0, temp_mask = 0, temp_val = 0;
 	unsigned char temp8 = 0;
-	int ret = -1, i;
+	int ret, i;
 
 	if ((pdrv->status & LCD_STATUS_IF_ON) == 0)
 		return count;
@@ -1452,7 +1451,7 @@ ssize_t lcd_tcon_pdf_dbg_store(struct device *dev, struct device_attribute *attr
 #define __MAX_PARAM 1500
 	char *buf_orig;
 	char **parm = NULL;
-	int ret = -1;
+	int ret;
 	unsigned int val_arr[10] = { 0 };
 	struct tcon_pdf_reg_s src;
 	struct tcon_pdf_dst_s dst;
@@ -1645,8 +1644,10 @@ ssize_t lcd_tcon_info_dbg_show(struct device *dev, struct device_attribute *attr
 					(reg_blk_info->start + reg_blk_info->len - 1));
 		}
 	}
-	if (core_info->user_info && strlen(core_info->user_info) > 0)
-		len += sprintf((buf + len), "\nuser:\n%s\n", core_info->user_info);
+	if (core_info->user_info && strlen(core_info->user_info) > 0) {
+		len += snprintf((buf + len), PAGE_SIZE - len,
+			"\nuser:\n%s\n", core_info->user_info);
+	}
 
 	return len;
 }
@@ -1658,7 +1659,7 @@ ssize_t lcd_tcon_demura_dbg_show(struct device *dev,
 	unsigned char *mem;
 	unsigned long *mem32;
 	ssize_t size = 0, max_size = 4096 - 32, mem_len = 0;
-	int i, j = 0, ret = -1, lmax_size = 0;
+	int i, j = 0, ret = 0, lmax_size = 0;
 	int line_size = 0, blk_max_size = 0;
 
 	if (!pdrv || (pdrv->status & LCD_STATUS_IF_ON) == 0)
@@ -2017,7 +2018,6 @@ long lcd_tcon_ioctl_handler(struct aml_lcd_drv_s *pdrv, int mcd_nr, unsigned lon
 		if (copy_to_user(argp, mem_vaddr, temp * 256 + 4))
 			ret = -EFAULT;
 		kfree(mem_vaddr);
-		mem_vaddr = NULL;
 		break;
 	case LCD_IOC_SET_TCON_BIN_DATA_INFO:
 		if (!mm_table || !mm_table->data_mem_vaddr || !tcon_rmem) {

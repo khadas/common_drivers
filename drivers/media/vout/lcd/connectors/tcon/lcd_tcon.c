@@ -448,6 +448,11 @@ void lcd_tcon_reg_table_print(struct tcon_core_reg_info_s *core_reg_info)
 		return;
 	}
 
+	if (!core_reg_info->header) {
+		LCD_ERR(NULL, "%s: core_reg_info header is null\n", __func__);
+		return;
+	}
+
 	buf = kcalloc(PR_LINE_BUF_MAX, sizeof(char), GFP_KERNEL);
 	if (!buf)
 		return;
@@ -457,6 +462,11 @@ void lcd_tcon_reg_table_print(struct tcon_core_reg_info_s *core_reg_info)
 			core_reg_info->ext_header.reg_blk_num) {
 		data_byte = core_reg_info->header->data_byte_width;
 		offset = 0;
+		if (!core_reg_info->ext_header.reg_blk_info) {
+			LCD_ERR(NULL, "%s: reg_blk_info is null\n", __func__);
+			kfree(buf);
+			return;
+		}
 		for (blk = 0; blk < core_reg_info->ext_header.reg_blk_num; blk++) {
 			reg_blk = &core_reg_info->ext_header.reg_blk_info[blk];
 			byte_start = reg_blk->start * data_byte;
@@ -678,6 +688,10 @@ unsigned int lcd_tcon_table_read(unsigned int addr)
 		LCD_ERR(NULL, "tcon cur_reg_table is null\n");
 		return 0;
 	}
+	if (!core_reg_info->header) {
+		LCD_ERR(NULL, "tcon cur_reg_table header is null\n");
+		return 0;
+	}
 
 	if (core_reg_info->header->ext_header_size &&
 			core_reg_info->ext_header.reg_blk_num) {
@@ -719,6 +733,11 @@ unsigned int lcd_tcon_table_write(unsigned int addr, unsigned int val)
 	ret = lcd_tcon_valid_check();
 	if (ret)
 		return 0;
+
+	if (!local_cfg) {
+		LCD_ERR(NULL, "tcon local_cfg is null\n");
+		return 0;
+	}
 
 	core_reg_info = &local_cfg->cur_core_info;
 	if (!core_reg_info || !core_reg_info->table) {
@@ -1036,7 +1055,7 @@ static int lcd_tcon_data_multi_match_policy(struct aml_lcd_drv_s *pdrv, unsigned
 			}
 			break;
 		case BL_CTRL_PWM_ARRAY:
-			if (data_list->ctrl_data[0] < 4)
+			if (data_list->ctrl_data && data_list->ctrl_data[0] < 4)
 				bl_pwm = bldrv->bconf.bl_pwm_array[data_list->ctrl_data[0]];
 			break;
 		default:
@@ -1171,6 +1190,10 @@ static int lcd_tcon_data_multi_match_init(struct aml_lcd_drv_s *pdrv,
 			data_list->multi.resolution.vsize |= (p[k + j] << (j * 8));
 
 		pt = pdrv->curr_dev->dev_cfg.timing.base_timing;
+		if (!pt) {
+			LCD_ERR(NULL, "%s: base_timing is NULL\n", __func__);
+			goto lcd_tcon_data_multi_match_init_not_match;
+		}
 		if (pt->h_active != data_list->multi.resolution.hsize ||
 		    pt->v_active != data_list->multi.resolution.vsize)
 			goto lcd_tcon_data_multi_match_init_not_match;
@@ -1356,6 +1379,9 @@ int lcd_tcon_data_multi_init_check(struct aml_lcd_drv_s *pdrv, unsigned short bl
 	case LCD_TCON_DATA_CTRL_MULTI_RESOLUTION:
 		if (data_cnt < 2)
 			goto lcd_tcon_data_multi_init_check_err_data_cnt;
+
+		if (!pdrv->curr_dev->dev_cfg.timing.base_timing)
+			goto lcd_tcon_data_multi_init_check_exit;
 
 		for (j = 0; j < data_byte; j++)
 			hsize |= (p[k + j] << (j * 8));
@@ -1864,6 +1890,11 @@ static int lcd_tcon_data_multi_add(struct aml_lcd_drv_s *pdrv,
 	} else {
 		data_list->block_vaddr = mm_table->data_mem_vaddr[index];
 		data_list->block_paddr = mm_table->data_mem_paddr[index];
+	}
+	if (!data_list->block_vaddr || !data_list->block_paddr) {
+		LCD_ERR(NULL, "%s: invalid addr\n", __func__);
+		kfree(data_list);
+		return -1;
 	}
 	data_list->next = NULL;
 	data_list->id = index;
@@ -2549,7 +2580,7 @@ static int lcd_tcon_mem_config(void)
 {
 	unsigned int mem_size = 0, mem_od_size = 0, mem_dmr_size = 0;
 	unsigned int axi_mem_size = 0;
-	int ret = -1, i = 0;
+	int ret, i = 0;
 	struct lcd_tcon_axi_mem_cfg_s *axi_cfg = NULL;
 
 	if (tcon_rmem.flag == 0)
@@ -2964,7 +2995,7 @@ void lcd_tcon_ext_header_check(struct lcd_tcon_init_block_ext_header_s *ext_head
 	valid = 1;
 
 __ext_header_chk_exit:
-	if (!valid) {
+	if (!valid && ext_header->reg_blk_num) {
 		if (lcd_debug_print_flag & LCD_DBG_PR_NORMAL) {
 			LCD_ERR(NULL, "%s: invalid reg block, change blk_num %d-->0\n",
 				__func__, ext_header->reg_blk_num);
@@ -3180,7 +3211,7 @@ int lcd_tcon_load_from_inte(struct aml_lcd_drv_s *pdrv)
 	struct lcd_inte_blk_mem_info_s *blk = NULL;
 	int i, data_idx = 0;
 
-	if (!pdrv || !inte_info)
+	if (!pdrv || !inte_info || !inte_info->blk_tbl)
 		return -1;
 
 	if (!lcd_inte_is_valid())
@@ -3243,7 +3274,8 @@ static int lcd_tcon_dccd_flow_check(struct aml_lcd_drv_s *pdrv)
 {
 	struct lcd_tcon_fw_s *fw = aml_lcd_tcon_get_fw();
 
-	if (pdrv->boot_ctrl->dccd_flag && fw && fw->valid) {
+	if (pdrv->boot_ctrl && pdrv->boot_ctrl->dccd_flag &&
+			fw && fw->valid) {
 		lcd_resource_add(pdrv, LCD_RES_TCON_DCCD, 0);
 		if (lcd_debug_print_flag & LCD_DBG_PR_NORMAL)
 			LCDPR("Add tcon dccd resource, wait resource ready\n");
@@ -4062,7 +4094,7 @@ int lcd_tcon_remove(struct aml_lcd_drv_s *pdrv)
 #ifdef TCON_DBG_TIME
 	kfree(dbg_vsync_time);
 #endif
-	for (i = 0; i < tcon_rmem.axi_bank; i++)
+	for (i = 0; i < tcon_rmem.axi_bank && tcon_rmem.axi_rmem; i++)
 		if (tcon_rmem.axi_rmem[i].mem_vaddr)
 			lcd_unmap_phyaddr(tcon_rmem.axi_rmem[i].mem_vaddr);
 

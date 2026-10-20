@@ -44,7 +44,7 @@ struct lcd_inte_blk_mem_info_s *lcd_inte_get_block_by_type(unsigned short type)
 	struct lcd_inte_mem_info_s *inte = lcd_inte_get();
 	int i = 0;
 
-	if (!inte)
+	if (!inte || !inte->blk_tbl)
 		return NULL;
 
 	for (i = 0; i < inte->block_cnt; i++) {
@@ -127,7 +127,7 @@ static struct json_parse_s *inte_block_get_jsp(struct lcd_inte_blk_mem_info_s *b
 	struct lcd_inte_block_header_s *header;
 	int size, ofs;
 
-	if (!blk)
+	if (!blk || !blk->data_vaddr)
 		return NULL;
 
 	header = (struct lcd_inte_block_header_s *)blk->data_vaddr;
@@ -235,6 +235,8 @@ static void lcd_inte_get_tcon_cnt(struct aml_lcd_drv_s *pdrv,
 	inte->tcon_multi_cnt = 0;
 	for (i = 0; i < inte->block_cnt; i++) {
 		blk = &inte->blk_tbl[i];
+		if (!blk->data_vaddr)
+			continue;
 		header = (struct lcd_tcon_data_block_header_s *)blk->data_vaddr;
 		switch (blk->type) {
 		case LCD_TCON_DATA_BLOCK_TYPE_BASIC_INIT:
@@ -264,7 +266,7 @@ static void lcd_inte_get_tcon_cnt(struct aml_lcd_drv_s *pdrv,
 static int lcd_inte_parse_buffer(struct aml_lcd_drv_s *pdrv)
 {
 	struct lcd_inte_block_header_s *header = NULL;
-	struct lcd_inte_ext_header_s ext_header;
+	struct lcd_inte_ext_header_s ext_header = {0};
 	struct lcd_inte_block_info_s *blk;
 	unsigned char *buf = NULL;
 	unsigned int size = 0, offset = 0;
@@ -526,7 +528,7 @@ void lcd_inte_info_print(struct aml_lcd_drv_s *pdrv, char *buf, int offset)
 			"block[%d]: type=%#x, size=%d, addr=0x%p, name=%s\n",
 			i, blk->type, blk->data_size, blk->data_vaddr, header->name);
 	}
-	len += snprintf(buf + len, n, "user info: %s\n\n", inte->user_info);
+	snprintf(buf + len, n, "user info: %s\n\n", inte->user_info);
 }
 
 int lcd_inte_pre_proc(void)

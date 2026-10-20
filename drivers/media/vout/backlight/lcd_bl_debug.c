@@ -76,7 +76,7 @@ static ssize_t bl_status_show(struct device *dev,
 	}
 
 	bconf = &bdrv->bconf;
-	len = sprintf(buf, "read backlight status:\n"
+	len = snprintf(buf, PAGE_SIZE, "read backlight status:\n"
 		"bl on connector:    0x%02x\n"
 		"key_valid:          %d\n"
 		"config_load:        %d\n"
@@ -117,7 +117,7 @@ static ssize_t bl_status_show(struct device *dev,
 	case BL_CTRL_PWM:
 	case BL_CTRL_PWM_COMBO:
 	case BL_CTRL_PWM_ARRAY:
-		len += sprintf(buf + len,
+		len += snprintf(buf + len, PAGE_SIZE - len,
 			"pwm_on_off_delay:   %d,%d\n"
 			"pwm_duty_in_scale:  %d\n"
 			"pwm_mapping_method: %d\n",

@@ -393,6 +393,9 @@ static void phy_glb_param_dft_t6d(struct aml_lcd_drv_s *pdrv, struct aml_lcd_dev
 {
 	struct phy_attr_s *phy = dev_p->dev_cfg.phy_cfg.act_phy;
 
+	if (!phy)
+		return;
+
 	phy->ref_bias = 0;
 	switch (dev_p->dev_cfg.basic.lcd_type) {
 	case LCD_LVDS:

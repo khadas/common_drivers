@@ -440,7 +440,7 @@ static void lcd_venc_set(struct aml_lcd_drv_s *pdrv)
 {
 	unsigned int reg_disp_viu_ctrl;
 	unsigned int frm_hsize, reg_data;//, vpp0_ppc_num;
-	unsigned int ppc = 1;
+	unsigned int ppc;
 
 	if (!pdrv || !pdrv->data)
 		return;
@@ -579,7 +579,7 @@ static int lcd_venc_get_state(struct aml_lcd_drv_s *pdrv)
 static int lcd_venc_get_init_config(struct aml_lcd_drv_s *pdrv)
 {
 	struct lcd_config_s *pconf = &pdrv->curr_dev->dev_cfg;
-	unsigned int init_state, size, ppc = 1;
+	unsigned int init_state, size, ppc;
 
 	ppc = 1 << pdrv->boot_ctrl->ppc;
 

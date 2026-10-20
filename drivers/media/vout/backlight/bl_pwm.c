@@ -353,7 +353,7 @@ static void bl_set_pwm_normal(struct bl_pwm_config_s *bl_pwm,
 void bl_pwm_ctrl(struct bl_pwm_config_s *bl_pwm, int status)
 {
 	struct pwm_state pstate;
-	unsigned int pol = 0, out_level = 0xff;
+	unsigned int pol = 0, out_level;
 
 	if (!bl_pwm)
 		return;
@@ -613,6 +613,11 @@ void bl_pwm_config_init(struct bl_pwm_config_s *bl_pwm)
 {
 	struct b_disp_info d_info;
 	struct aml_bl_drv_s *bdrv = aml_bl_get_driver(bl_pwm->drv_index);
+
+	if (!bdrv) {
+		BLERR(bl_pwm->drv_index, "%s: invalid drv\n", __func__);
+		return;
+	}
 
 	switch (bl_pwm->pwm_port) {
 	case BL_PWM_VS:

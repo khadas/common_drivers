@@ -33,7 +33,6 @@ static void lcd_venc_wait_vsync(struct aml_lcd_drv_s *pdrv)
 	offset = pdrv->data->offset_venc[pdrv->index];
 	reg = VPU_VENCP_STAT + offset;
 
-	line_cnt = 0x1fff;
 	line_cnt_previous = lcd_vcbus_getb(reg, 16, 13);
 	while (i++ < LCD_WAIT_VSYNC_TIMEOUT) {
 		line_cnt = lcd_vcbus_getb(reg, 16, 13);

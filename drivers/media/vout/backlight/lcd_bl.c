@@ -273,10 +273,10 @@ static void bl_pwm_custom_pinmux_ctrl(struct aml_bl_drv_s *bdrv, int status)
 
 	if (status) {
 		index = 1;
-		sprintf(pinmux_str, "%s", bconf->pinmux_name);
+		snprintf(pinmux_str, sizeof(pinmux_str), "%s", bconf->pinmux_name);
 	} else {
 		index = 2;
-		sprintf(pinmux_str, "%s_off", bconf->pinmux_name);
+		snprintf(pinmux_str, sizeof(pinmux_str), "%s_off", bconf->pinmux_name);
 	}
 
 	if (bdrv->pinmux_flag == index) {
@@ -319,6 +319,8 @@ static void bl_pwm_pinmux_set(struct aml_bl_drv_s *bdrv, int status)
 		break;
 	case BL_CTRL_PWM_COMBO:
 		if (status) {
+			if (!bconf->bl_pwm_combo0 || !bconf->bl_pwm_combo1)
+				break;
 			if (bconf->bl_pwm_combo0->pwm_port == BL_PWM_VS) {
 				index = 4;
 			} else {
@@ -1549,6 +1551,9 @@ static int bl_pwm_switch_notifier(struct notifier_block *nb,
 	struct bl_config_s *bconf = &bdrv->bconf;
 	unsigned int state = *(unsigned int *)data;
 
+	if (!bdrv)
+		return NOTIFY_DONE;
+
 	/* If we aren't interested in this event, skip it immediately */
 	if (event != BACKLIGHT_EVENT_PWM_SWITCH)
 		return NOTIFY_DONE;
@@ -1577,12 +1582,20 @@ static int bl_pwm_switch_notifier(struct notifier_block *nb,
 	/* choose default pwm or switch pwm*/
 	switch (bdrv->bconf.method) {
 	case BL_CTRL_PWM:
+		if (!bconf->bl_pwm) {
+			BLWARN(bdrv->index, "no bl pwm");
+			break;
+		}
 		if (bconf->bl_pwm_switch)
 			bconf->bl_pwm_switch->pwm_duty = bconf->bl_pwm->pwm_duty;
 		if (bconf->bl_pwm_default)
 			bconf->bl_pwm_default->pwm_duty = bconf->bl_pwm->pwm_duty;
 		break;
 	case BL_CTRL_PWM_COMBO:
+		if (!bconf->bl_pwm_combo0) {
+			BLWARN(bdrv->index, "no combo0 pwm port");
+			break;
+		}
 		if (bconf->bl_pwm_switch)
 			bconf->bl_pwm_switch->pwm_duty = bconf->bl_pwm_combo0->pwm_duty;
 		if (bconf->bl_pwm_default)
@@ -1718,6 +1731,10 @@ static inline void bl_vsync_handler(struct aml_bl_drv_s *bdrv)
 			default:
 				return;
 			}
+			if (!bl_pwm) {
+				BLERR(0, "bl_pwm is NULL\n");
+				return;
+			}
 			bl_pwm_config_init(bl_pwm);
 			bl_pwm_port_switch_update(bdrv);
 		} else {
@@ -1798,6 +1815,11 @@ static void bl_vsync_irq_remove(struct aml_bl_drv_s *bdrv)
 static int bl_io_open(struct inode *inode, struct file *file)
 {
 	struct aml_bl_drv_s *bdrv;
+
+	if (!inode || !inode->i_cdev) {
+		BLERR(PR_COMMON, "%s: invalid inode\n", __func__);
+		return -ENODEV;
+	}
 
 	bdrv = container_of(inode->i_cdev, struct aml_bl_drv_s, cdev);
 	file->private_data = bdrv;

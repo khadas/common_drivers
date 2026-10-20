@@ -35,6 +35,9 @@ unsigned int lcd_phy_preem_level_to_value_dft(struct aml_lcd_drv_s *pdrv,
 	unsigned int phy_vmode_preem[6] = {0x07, 0x17, 0x37, 0x77, 0xf7, 0xff};
 	unsigned int phy_cmode_preem[7] = {0x06, 0x26, 0x46, 0x66, 0x86, 0xa6, 0xf6};
 
+	if (!phy)
+		return 0;
+
 	if (phy->cv_mode == PHY_VMODE) {
 		if (level < 6)
 			return phy_vmode_preem[level];

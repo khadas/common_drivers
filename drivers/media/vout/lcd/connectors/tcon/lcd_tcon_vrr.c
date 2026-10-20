@@ -41,6 +41,9 @@ void tcon_fr_detect_config(struct aml_lcd_drv_s *pdrv, unsigned int mode,
 	if (num_level > 20)
 		num_level = 20;
 
+	if (!pdrv->curr_dev->dev_cfg.timing.base_timing)
+		return;
+
 	pclk = pdrv->curr_dev->dev_cfg.timing.base_timing->pixel_clk;
 	ht = pdrv->curr_dev->dev_cfg.timing.base_timing->h_period;
 
@@ -156,7 +159,7 @@ int lcd_tcon_vrr_fr_sw_match(struct aml_lcd_drv_s *pdrv, struct lcd_tcon_vrr_dat
 void tcon_i2c_init(struct aml_lcd_drv_s *pdrv, u32 slave_addr, u32 bytes, u32 speed)
 {
 	const unsigned int base_clk = 167000000;//168Mhz
-	unsigned int i2c_clk_div = 1670;
+	unsigned int i2c_clk_div;
 	//unsigned int val = 0;
 
 	if (!pdrv)
@@ -204,6 +207,11 @@ unsigned int tcon_ip27_calc_trig_line(struct aml_lcd_drv_s *pdrv, struct lcd_tco
 {
 	unsigned int trig_line = 0;
 	unsigned int trans_time_us, trans_bits, line_us, trans_line, bk_line;
+
+	if (!pdrv->curr_dev || !pdrv->curr_dev->dev_cfg.timing.base_timing) {
+		LCDERR("ip27: invalid base_timing\n");
+		return 0;
+	}
 
 	/* calculate best trigger line */
 	trans_bits = (ip27->i2c_bytes + 1) * 9; //1 slave addr, ignore start/stop

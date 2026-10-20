@@ -355,17 +355,17 @@ void ldim_pwm_off(struct bl_pwm_config_s *bl_pwm)
 static int ldim_pwm_custom_pinmux_ctrl(struct ldim_dev_driver_s *dev_drv, int status)
 {
 	char pinmux_str[LDIM_DEV_NAME_MAX + 5];
-	int ret = 0, index = 0xff;
+	int ret = 0, index;
 
 	if (dev_drv->ldim_pwm_config.pwm_port >= BL_PWM_MAX)
 		return 0;
 
 	if (status) {
 		index = 0;
-		sprintf(pinmux_str, "%s", dev_drv->pinmux_name);
+		snprintf(pinmux_str, sizeof(pinmux_str), "%s", dev_drv->pinmux_name);
 	} else {
 		index = 1;
-		sprintf(pinmux_str, "%s_off", dev_drv->pinmux_name);
+		snprintf(pinmux_str, sizeof(pinmux_str), "%s_off", dev_drv->pinmux_name);
 	}
 	if (dev_drv->pinmux_flag == index) {
 		LDIMPR("pinmux %s is already selected\n", pinmux_str);
@@ -610,12 +610,14 @@ static void ldim_dev_config_print(struct aml_ldim_driver_s *ldim_drv)
 	if (!str) {
 		pr_info("%s: buf malloc error\n", __func__);
 	} else {
-		len = sprintf(str, "zone_mapping:\n  ");
-		for (i = 0; i < n; i++) {
-			len += sprintf(str + len, "%d,",
-				ldim_drv->dev_drv->bl_mapping[i]);
+		if (ldim_drv->dev_drv->bl_mapping) {
+			len = sprintf(str, "zone_mapping:\n  ");
+			for (i = 0; i < n; i++) {
+				len += sprintf(str + len, "%d,",
+					ldim_drv->dev_drv->bl_mapping[i]);
+			}
+			pr_info("%s\n\n", str);
 		}
-		pr_info("%s\n\n", str);
 		kfree(str);
 	}
 
@@ -1246,6 +1248,11 @@ static int ldim_dev_remove_driver(struct aml_ldim_driver_s *ldim_drv)
 	struct ldim_dev_driver_s *dev_drv = ldim_drv->dev_drv;
 	int ret = -1;
 
+	if (!dev_drv) {
+		LDIMERR("ldim dev_drv is NULL\n");
+		return ret;
+	}
+
 	if (ldim_dev_probe_flag) {
 		if (strcmp(dev_drv->name, "iw7027") == 0) {
 #ifdef CONFIG_AMLOGIC_BL_LDIM_IW7027
@@ -1318,7 +1325,7 @@ static void ldim_dev_probe_func(struct work_struct *work)
 	struct spi_private_data *priv;
 	struct spi_conf_s *spi_conf = &ldim_dev_drv.spi_conf;
 	unsigned int i;
-	int ret = -1;
+	int ret;
 
 	if (ldim_drv->valid_flag == 0) {
 		if (ldim_dev_probe_retry_cnt++ < LDIM_DEV_PROBE_WAIT_TIMEOUT) {
@@ -1384,13 +1391,13 @@ static void ldim_dev_probe_func(struct work_struct *work)
 	}
 
 	if (ldim_dev_drv.boundary_x) {
-		if (ldim_drv->fw && ldim_drv->fw->param)
+		if (ldim_drv->fw && ldim_drv->fw->param && ldim_drv->fw->param->conf)
 			ldim_drv->fw->param->conf->boundary_x = ldim_dev_drv.boundary_x;
 		LDIMPR("%s: use boundary_x\n", __func__);
 	}
 
 	if (ldim_dev_drv.boundary_y) {
-		if (ldim_drv->fw && ldim_drv->fw->param)
+		if (ldim_drv->fw && ldim_drv->fw->param && ldim_drv->fw->param->conf)
 			ldim_drv->fw->param->conf->boundary_y = ldim_dev_drv.boundary_y;
 		LDIMPR("%s: use boundary_y\n", __func__);
 	}

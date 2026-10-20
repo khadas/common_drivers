@@ -103,6 +103,8 @@ static void ldim_vs_debug_info(struct aml_ldim_driver_s *ldim_drv)
 	struct ldim_dev_driver_s *dev_drv = ldim_drv->dev_drv;
 	unsigned int i;
 
+	if (!dev_drv)
+		return;
 	if (bl_mcu->vsync_cnt) //300 vsync print once
 		return;
 	if ((ldim_debug_print & LDIM_DBG_PR_DEV_DBG_INFO) == 0)
@@ -207,6 +209,9 @@ static int blmcu_transmit(struct aml_ldim_driver_s *ldim_drv, unsigned int *buf,
 	struct ldim_dev_driver_s *dev_drv = ldim_drv->dev_drv;
 	int ret = 0;
 
+	if (!dev_drv)
+		return -1;
+
 	if (!bl_mcu)
 		return -1;
 
@@ -300,7 +305,7 @@ static int blmcu_power_on(struct aml_ldim_driver_s *ldim_drv)
 
 static int blmcu_power_off(struct aml_ldim_driver_s *ldim_drv)
 {
-	if (!bl_mcu)
+	if (!bl_mcu || !ldim_drv || !ldim_drv->dev_drv)
 		return -1;
 
 	mutex_lock(&dev_mutex);
@@ -381,7 +386,7 @@ static ssize_t blmcu_store(const struct class *class, const struct class_attribu
 	char **parm = NULL;
 	char str[3] = {' ', '\n', '\0'};
 
-	if (!buf)
+	if (!dev_drv || !buf)
 		return count;
 	buf_orig = kstrdup(buf, GFP_KERNEL);
 	if (!buf_orig)
@@ -419,6 +424,10 @@ static ssize_t blmcu_store(const struct class *class, const struct class_attribu
 		}
 		LDIMPR("pdim: 0x%x\n", bl_mcu->pdim);
 	} else if (!strcmp(parm[0], "header_data")) {
+		if (!bl_mcu->header_data) {
+			LDIMERR("header_data is NULL\n");
+			goto blmcu_store_end;
+		}
 		if (parm[2]) {
 			if (kstrtouint(parm[1], 0, &val) < 0)
 				goto blmcu_store_err;

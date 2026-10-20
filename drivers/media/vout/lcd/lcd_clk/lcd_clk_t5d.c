@@ -146,7 +146,7 @@ static void lcd_set_pll_ss(struct aml_lcd_drv_s *pdrv, unsigned int ss_flag)
 	if (ss_flag & LCD_SSC_MODE) {
 		pll_ctrl2 &= ~(0x3 << 22); /* ss_mode */
 		pll_ctrl2 |= (cconf->ss_mode << 22);
-		len += sprintf(prt_str + len, "%smode=%d", len ? ", " : "", cconf->ss_mode);
+		sprintf(prt_str + len, "%smode=%d", len ? ", " : "", cconf->ss_mode);
 	}
 
 	lcd_ana_write(HHI_TCON_PLL_CNTL2, pll_ctrl2);

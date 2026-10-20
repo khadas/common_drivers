@@ -306,6 +306,12 @@ static void lcd_extern_config_update_fixed_size(struct lcd_extern_driver_s *edrv
 		table = edev->config.table_init_off;
 	}
 
+	if (!table) {
+		EXTERR("[%d]: %s: dev_%d table is null\n",
+		       edrv->index, __func__, edev->dev_index);
+		return;
+	}
+
 	while ((i + cmd_size) <= max_len) {
 		type = table[i];
 		if (type == LCD_EXT_CMD_TYPE_END)
@@ -556,6 +562,7 @@ static ssize_t lcd_extern_info_show(struct device *dev,
 	struct lcd_extern_driver_s *edrv = dev_get_drvdata(dev);
 	struct lcd_extern_dev_s *edev;
 	ssize_t len = 0;
+	size_t size = PAGE_SIZE;
 	int i = 0;
 
 	len = sprintf(buf, "lcd extern driver[%d] info:\n", edrv->index);
@@ -564,12 +571,13 @@ static ssize_t lcd_extern_info_show(struct device *dev,
 		if (!edev)
 			continue;
 
-		len += sprintf(buf + len, "dev[%d]: %s\n",
+		len += scnprintf(buf + len, size - len, "dev[%d]: %s\n",
 			       edev->dev_index, edev->config.name);
-		len += sprintf(buf + len, "status:             %d\n", edev->config.status);
+		len += scnprintf(buf + len, size - len,
+				 "status:             %d\n", edev->config.status);
 		switch (edev->config.type) {
 		case LCD_EXTERN_I2C:
-			len += sprintf(buf + len,
+			len += scnprintf(buf + len, size - len,
 				"type:               i2c(%d)\n"
 				"i2c_addr:           0x%02x\n"
 				"i2c_addr2:          0x%02x\n"
@@ -588,6 +596,8 @@ static ssize_t lcd_extern_info_show(struct device *dev,
 				edev->config.table_init_on_cnt,
 				edev->config.table_init_off_cnt);
 			if (edev->config.cmd_size == 0)
+				break;
+			if (len >= size - 1)
 				break;
 			if (edev->config.cmd_size == LCD_EXT_CMD_SIZE_DYNAMIC) {
 				len += lcd_extern_init_dynamic_print(buf + len, &edev->config, 1);
@@ -620,6 +630,8 @@ static ssize_t lcd_extern_info_show(struct device *dev,
 				edev->config.table_init_off_cnt);
 			if (edev->config.cmd_size == 0)
 				break;
+			if (len >= size - 1)
+				break;
 			if (edev->config.cmd_size == LCD_EXT_CMD_SIZE_DYNAMIC) {
 				len += lcd_extern_init_dynamic_print(buf + len, &edev->config, 1);
 				len += lcd_extern_init_dynamic_print(buf + len, &edev->config, 0);
@@ -629,7 +641,7 @@ static ssize_t lcd_extern_info_show(struct device *dev,
 			}
 			break;
 		case LCD_EXTERN_SIMPLE:
-			len += sprintf(buf + len,
+			len += scnprintf(buf + len, size - len,
 				"type:               simple(%d)\n"
 				"table_loaded:       %d\n"
 				"cmd_size:           %d\n"
@@ -640,6 +652,8 @@ static ssize_t lcd_extern_info_show(struct device *dev,
 				edev->config.table_init_on_cnt,
 				edev->config.table_init_off_cnt);
 			if (edev->config.cmd_size == 0)
+				break;
+			if (len >= size - 1)
 				break;
 			if (edev->config.cmd_size == LCD_EXT_CMD_SIZE_DYNAMIC) {
 				len += lcd_extern_init_dynamic_print(buf + len, &edev->config, 1);
@@ -656,7 +670,7 @@ static ssize_t lcd_extern_info_show(struct device *dev,
 		}
 
 		if (edrv->pinmux_valid) {
-			len += sprintf(buf + len,
+			len += scnprintf(buf + len, size - len,
 				"pinmux_flag:     %d\n"
 				"pinmux_pointer:  0x%p\n",
 				edrv->pinmux_flag, edrv->pin);
@@ -690,7 +704,7 @@ static ssize_t lcd_extern_debug_store(struct device *dev,
 	unsigned int ret, j;
 	unsigned int val[3];
 	unsigned short reg;
-	unsigned char value, reg_buf[2];
+	unsigned char value = 0, reg_buf[2];
 	unsigned int index = LCD_EXTERN_INDEX_INVALID;
 
 	switch (buf[0]) {
@@ -1149,7 +1163,7 @@ static int ext_cmd_bin_buf_load(unsigned int i2c_index, unsigned int target_mult
 	unsigned int index, multi_id = 0;
 	unsigned int offset = 0, data_len = 0, pr_len;
 	char *pr_buf;
-	int k, n, ret = -1;
+	int k, n, ret;
 
 	switch (type) {
 	case LCD_EXT_CMD_TYPE_MULTI_CMD:

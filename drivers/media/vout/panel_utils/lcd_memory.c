@@ -287,6 +287,8 @@ void *lrm_phys_to_virt(phys_addr_t paddr, u32 size)
 	} else if (PageHighMem(phys_to_page(paddr))) {
 		nr_page = DIV_ROUND_UP(size, PAGE_SIZE);
 		pages = kmalloc_array(nr_page, sizeof(struct page *), GFP_KERNEL);
+		if (!pages)
+			return NULL;
 		for (i = 0; i < nr_page; i++)
 			pages[i] = phys_to_page(paddr + i * PAGE_SIZE);
 
@@ -418,7 +420,7 @@ void lrm_phys_free(phys_addr_t paddr)
 	struct lcd_mem_list_s *temp, *pos;
 	struct list_head *head;
 	unsigned long flags = 0;
-	unsigned int offset = 0xffffffff;
+	unsigned int offset;
 
 	lrm = lrm_get();
 	if (!lrm ||  list_empty(&lrm->mem_list))

@@ -46,6 +46,11 @@ int ldim_abcon_mem_debug(char **parm, unsigned int wr, unsigned int type,
 		return -1;
 	}
 
+	if (!buf) {
+		ABCONERR("buf is null\n");
+		return -1;
+	}
+
 	if (wr) {
 		for (n = 0; n < len; n++) {
 			if (kstrtouint(parm[5 + n], 0, &val) < 0) {

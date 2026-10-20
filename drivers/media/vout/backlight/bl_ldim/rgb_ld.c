@@ -156,6 +156,11 @@ static inline void ldim_data_mapping_rgb(struct aml_ldim_driver_s *ldim_drv,
 	unsigned char *rbuf = rgb->rbuf[0];
 	unsigned char *tbuf = rgb->tbuf[0];
 
+	if (!ldim_drv->dev_drv) {
+		LDIMERR("%s: dev_drv is NULL\n", __func__);
+		return;
+	}
+
 	/*for 1st spi*/
 	j = 0;
 	for (i = 0; i < zone_num; i++) {
@@ -234,7 +239,6 @@ static inline void ldim_data_mapping_rgb(struct aml_ldim_driver_s *ldim_drv,
 	rbuf = rgb->rbuf[1];
 	tbuf = rgb->tbuf[1];
 
-	header_cnt = 0;
 	checksum = 0;
 	j = 0;
 	for (i = 0; i < zone_num; i++) {
@@ -483,6 +487,11 @@ static int rgb_transmit(struct aml_ldim_driver_s *ldim_drv, unsigned int *buf,
 	if (!rgb)
 		return -1;
 
+	if (!dev_drv) {
+		LDIMERR("%s: dev_drv is null\n", __func__);
+		return -1;
+	}
+
 	if (rgb->vsync_cnt++ >= VSYNC_INFO_FREQUENT)
 		rgb->vsync_cnt = 0;
 
@@ -538,6 +547,8 @@ static int rgb_config_update(struct aml_ldim_driver_s *ldim_drv)
 
 static int rgb_power_on(struct aml_ldim_driver_s *ldim_drv)
 {
+	if (!ldim_drv || !ldim_drv->dev_drv)
+		return -1;
 	if (!rgb)
 		return -1;
 	if (rgb->dev_on_flag) {
@@ -557,6 +568,8 @@ static int rgb_power_on(struct aml_ldim_driver_s *ldim_drv)
 
 static int rgb_power_off(struct aml_ldim_driver_s *ldim_drv)
 {
+	if (!ldim_drv || !ldim_drv->dev_drv)
+		return -1;
 	if (!rgb)
 		return -1;
 
@@ -810,6 +823,11 @@ int ldim_dev_rgb_probe(struct aml_ldim_driver_s *ldim_drv)
 	struct data_pkt_s data_pkt;
 	int i, j;
 
+	if (!bdrv) {
+		LDIMERR("bdrv is null\n");
+		return -1;
+	}
+
 	if (!dev_drv) {
 		LDIMERR("dev_drv is null\n");
 		return -1;
@@ -945,7 +963,7 @@ int ldim_dev_rgb_remove(struct aml_ldim_driver_s *ldim_drv)
 	struct ldim_dev_driver_s *dev_drv = ldim_drv->dev_drv;
 	int j;
 
-	if (!rgb)
+	if (!rgb || !dev_drv)
 		return 0;
 
 	for (j = 0; j < dev_drv->spi_conf.spi_dev_num; j++) {

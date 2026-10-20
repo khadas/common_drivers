@@ -227,7 +227,6 @@ static void lcd_set_pll_a9(struct aml_lcd_drv_s *pdrv)
 
 	if (cconf->pll_mode & LCD_PLL_MODE_DUAL_PLL) {
 		cnt = 0;
-		ret = 0;
 		do {
 			offset = cconf->data->pll_data[1]->pll_offset;
 			pll_ctrl0 = 0xe00a000 |

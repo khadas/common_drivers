@@ -153,10 +153,10 @@ static void lcd_custom_pinmux_set(struct aml_lcd_drv_s *pdrv, int status)
 	memset(pinmux_str, 0, sizeof(pinmux_str));
 	if (status) {
 		index = 1;
-		sprintf(pinmux_str, "%s", pconf->cus_pinmux_name);
+		snprintf(pinmux_str, sizeof(pinmux_str), "%s", pconf->cus_pinmux_name);
 	} else {
 		index = 2;
-		sprintf(pinmux_str, "%s_off", pconf->cus_pinmux_name);
+		snprintf(pinmux_str, sizeof(pinmux_str), "%s_off", pconf->cus_pinmux_name);
 	}
 
 	if (pconf->pinmux_flag == index) {

@@ -416,13 +416,13 @@ lcd_config_timing_check_vid_vfp:
 	if (vfp < temp) {
 		if (pdrv->disp_req.alert_level == 1) {
 			warn_left = lcd_debug_info_len(warn_len);
-			warn_len += snprintf(warn_str + warn_len, warn_left,
+			snprintf(warn_str + warn_len, warn_left,
 				"  vfp: %d, for display path, req: >=%d!\n",
 				vfp, temp);
 			ret |= (1 << 5);
 		} else if (pdrv->disp_req.alert_level == 2) {
 			ferr_left = lcd_debug_info_len(ferr_len);
-			ferr_len += snprintf(ferr_str + ferr_len, ferr_left,
+			snprintf(ferr_str + ferr_len, ferr_left,
 				"  vfp: %d, for display path, req: >=%d!!!\n",
 				vfp, temp);
 			ret |= (1 << 4);
@@ -919,6 +919,10 @@ void lcd_base_to_act_timing_init_config(struct aml_lcd_drv_s *pdrv)
 {
 	struct lcd_detail_timing_s *ptiming;
 
+	if (!pdrv->curr_dev || !pdrv->curr_dev->dev_cfg.timing.base_timing) {
+		LCDERR("%s: curr_dev or base_timing is null\n", __func__);
+		return;
+	}
 	ptiming = &pdrv->curr_dev->dev_cfg.timing.act_timing;
 	memcpy(ptiming, pdrv->curr_dev->dev_cfg.timing.base_timing,
 		sizeof(struct lcd_detail_timing_s));
@@ -1064,6 +1068,11 @@ static int lcd_timing_fr_update(struct aml_lcd_drv_s *pdrv)
 	unsigned int clk_change = 0;
 	char str[100];
 	int len = 0;
+
+	if (!pconf->timing.base_timing) {
+		LCD_ERR(pdrv, "%s: base_timing is null\n", __func__);
+		return -1;
+	}
 
 	switch (type) {
 	case 0: /* pixel clk adjust */
@@ -1394,7 +1403,6 @@ static unsigned int lcd_vrr_lfc_switch(void *dev_data, int fps)
 		return 0;
 	}
 	h_period = pdrv->curr_dev->dev_cfg.timing.act_timing.h_period;
-	v_period = pdrv->curr_dev->dev_cfg.timing.act_timing.v_period;
 
 	temp = pdrv->curr_dev->dev_cfg.timing.act_timing.pixel_clk;
 	temp *= 100;

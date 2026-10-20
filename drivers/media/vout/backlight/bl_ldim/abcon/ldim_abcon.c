@@ -529,6 +529,11 @@ int ldim_abcon_dev_probe(struct aml_ldim_driver_s *ldim_drv)
 	unsigned int temp = 0;
 	unsigned int i = 0;
 
+	if (!dev_drv) {
+		LDIMERR("%s: dev_drv is NULL\n", __func__);
+		return -1;
+	}
+
 	//disable ldim_pwm_vs irq
 	free_irq(ldim_drv->ldim_pwm_vs_irq, (void *)&ldim_drv->ldim_pwm_vs_irq);
 

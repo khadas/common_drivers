@@ -375,7 +375,7 @@ s32 json_parse_array(struct json_parse_s *jsp, char *input, s32 limit, s32 *chil
 
 s32 json_parse_object(struct json_parse_s *jsp, char *input, s32 limit, s32 *child_size)
 {
-	s32 offset = 0, head = -1, current_cnt = 0, ret = -1;
+	s32 offset = 0, head = -1, current_cnt = 0, ret = 0;
 	char *s = input;
 	struct json_s *json, *prev;
 
@@ -459,6 +459,11 @@ struct json_s *json_parse(struct json_parse_s *jsp, char *input, s32 limit)
 {
 	struct json_s *root;
 	s32 offset = 0, child_size = 0;
+
+	if (!jsp || !jsp->js) {
+		json_err("%s invalid jsp or js buffer\n", __func__);
+		return NULL;
+	}
 
 	root = jsp->alloc(jsp);
 	jsp->js[0] = '/';
@@ -632,6 +637,8 @@ s32 json_get_u32(struct json_parse_s *jsp, struct json_s *json, u32 *num)
 	char *p;
 	u32 temp;
 
+	if (!jsp || !jsp->js)
+		return -1;
 	if (!__json_is_string_or_number(json))
 		return -1;
 	p = jsp->js + json->value;
@@ -652,6 +659,9 @@ s32 json_get_s32(struct json_parse_s *jsp, struct json_s *json, s32 *num)
 {
 	char *p;
 	s32 temp;
+
+	if (!jsp || !jsp->js)
+		return -1;
 
 	if (!__json_is_string_or_number(json))
 		return -1;

@@ -244,6 +244,10 @@ static int lcd_lvds_get_valid_port_num(struct aml_lcd_drv_s *pdrv, struct aml_lc
 
 	if (!valid_port)
 		return -1;
+	if (!dev_p || !dev_p->dev_cfg.timing.base_timing) {
+		LCDPR("%s: dev_p or base_timing is NULL\n", __func__);
+		return -1;
+	}
 	lcd_bits = dev_p->dev_cfg.timing.base_timing->lcd_bits;
 
 	/* lvds swap */
@@ -295,7 +299,8 @@ static void lcd_lvds_lane_init(struct aml_lcd_drv_s *pdrv, struct aml_lcd_device
 {
 	struct phy_config_s *phy_cfg = &dev_p->dev_cfg.phy_cfg;
 	struct lvds_valid_port_s valid_port;
-	unsigned char temp, i, n;
+	unsigned char temp, n;
+	unsigned int i;
 	int ret;
 
 	LCD_DBG(pdrv, "%s: [%p][%p]", __func__, map0, map1);
@@ -407,13 +412,17 @@ static void lcd_lvds_lane_swap(struct aml_lcd_drv_s *pdrv, struct aml_lcd_device
 	struct lvds_valid_port_s valid_port;
 	struct phy_config_s *phy_cfg = &dev_p->dev_cfg.phy_cfg;
 	unsigned char port_a[CH_LANE_MAX], port_b[CH_LANE_MAX], temp_port[CH_LANE_MAX];
-	unsigned char temp, i, n;
+	unsigned char temp, n;
+	unsigned int i;
 	int ret;
 
 	LCD_DBG(pdrv, "%s\n", __func__);
 
 	ret = lcd_lvds_get_valid_port_num(pdrv, dev_p, &valid_port);
 	if (ret)
+		return;
+
+	if (phy_cfg->lane_num > CH_LANE_MAX)
 		return;
 
 	memset(port_a, 0xff, CH_LANE_MAX);

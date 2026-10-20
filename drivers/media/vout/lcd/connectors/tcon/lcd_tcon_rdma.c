@@ -83,6 +83,9 @@ EXPORT_SYMBOL(is_in_tcon_vsync_isr);
 
 static inline bool is_valid_tcon_reg(struct tcon_rdma_s *tcon_rdma, u32 reg)
 {
+	if (!tcon_rdma || !tcon_rdma->chip)
+		return false;
+
 	return (reg >= tcon_rdma->chip->min_reg &&
 			reg <= tcon_rdma->chip->max_reg);
 }
@@ -192,7 +195,7 @@ ssize_t lcd_tcon_rdma_dbg_store(struct device *dev, struct device_attribute *att
 	char *buf_orig = NULL, *parm[__MAX_PARAM];
 	unsigned int reg = 0, val = 0, sbit = 0, len = 0;
 	unsigned long flags = 0;
-	int ret = -1;
+	int ret = 0;
 
 	if (!tcon_rdma || !tcon_rdma->chip) {
 		LCD_ERR(NULL, "Invalid tcon rdma\n");
@@ -281,7 +284,7 @@ int lcd_tcon_rdma_wr(struct aml_lcd_drv_s *pdrv, u32 reg, const u32 val)
 	struct tcon_reg_table_s tcon_reg;
 	unsigned long flags = 0;
 
-	if (!tcon_rdma || !tcon_rdma->en)
+	if (!tcon_rdma || !tcon_rdma->en || !tcon_rdma->chip)
 		return -1;
 
 	if (!is_valid_tcon_reg(tcon_rdma, reg)) {
@@ -316,7 +319,7 @@ int lcd_tcon_rdma_wr_bits(struct aml_lcd_drv_s *pdrv, u32 reg, const u32 val,
 	struct tcon_reg_table_s tcon_reg;
 	unsigned long flags = 0;
 
-	if (!tcon_rdma || !tcon_rdma->en)
+	if (!tcon_rdma || !tcon_rdma->en || !tcon_rdma->chip)
 		return -1;
 
 	if (!is_valid_tcon_reg(tcon_rdma, reg)) {

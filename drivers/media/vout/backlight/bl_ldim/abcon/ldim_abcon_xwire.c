@@ -548,6 +548,11 @@ static int abcon_xwire_power_off(struct aml_ldim_driver_s *ldim_drv)
 	if (!bl_xwire)
 		return -1;
 
+	if (!ldim_drv->dev_drv) {
+		ABCONPR("%s: dev_drv is null\n", __func__);
+		return -1;
+	}
+
 	mutex_lock(&dev_mutex);
 	bl_xwire->dev_on_flag = 0;
 	abcon->autotrans_ready = 0;
@@ -568,6 +573,9 @@ static ssize_t abcon_xwire_show(const struct class *class,
 	if (!bl_xwire)
 		return sprintf(buf, "bl_xwire is null\n");
 	dev_drv = ldim_drv->dev_drv;
+
+	if (!dev_drv)
+		return sprintf(buf, "dev_drv is null\n");
 
 	if (attr && attr->attr.name && !strcmp(attr->attr.name, "abcon_xwire_status")) {
 		len = sprintf(buf, "abcon_xwire status:\n"
@@ -595,7 +603,7 @@ static ssize_t abcon_xwire_store(const struct class *class, const struct class_a
 	char **parm = NULL;
 	char str[3] = {' ', '\n', '\0'};
 
-	if (!buf)
+	if (!dev_drv || !buf)
 		return count;
 	buf_orig = kstrdup(buf, GFP_KERNEL);
 	if (!buf_orig)
@@ -689,6 +697,11 @@ int ldim_dev_abcon_xwire_probe(struct aml_ldim_driver_s *ldim_drv)
 	struct ldim_dev_driver_s *dev_drv = ldim_drv->dev_drv;
 	struct aml_bl_drv_s *bdrv = aml_bl_get_driver(0);
 	int i;
+
+	if (!bdrv) {
+		ABCONERR("%s: bdrv is null\n", __func__);
+		return -1;
+	}
 
 	if (!dev_drv) {
 		ABCONERR("%s: dev_drv is null\n", __func__);

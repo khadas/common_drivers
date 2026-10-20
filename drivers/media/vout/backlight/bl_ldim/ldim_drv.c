@@ -367,6 +367,11 @@ static void ldim_test_ctrl(int flag)
 {
 	struct aml_bl_drv_s *bdrv = aml_bl_get_driver(0);
 
+	if (!bdrv || !bdrv->data) {
+		LDIMPR("%s: invalid bl driver data\n", __func__);
+		return;
+	}
+
 	if (bdrv->data->chip_type >= BL_CHIP_T7)
 		return;
 
@@ -597,6 +602,11 @@ static irqreturn_t ldim_isr(int irq, void *dev_id)
 	if (ldim_driver.init_on_flag == 0)
 		return IRQ_HANDLED;
 
+	if (!bdrv) {
+		LDIMPR("%s: invalid bl driver\n", __func__);
+		return IRQ_HANDLED;
+	}
+
 	if (!dev_drv)
 		return IRQ_HANDLED;
 
@@ -721,6 +731,9 @@ static void ldim_dev_transmit_div(void)
 	struct ldim_dev_driver_s *dev_drv = ldim_driver.dev_drv;
 	int fr = vout_frame_rate_measure(1); //1000 multi
 
+	if (!dev_drv || !ldim_driver.fw)
+		return;
+
 	if (ldim_driver.transmit_div || fr > 185000) {
 		ldim_driver.transmit_div_status = 1;
 		if (ldim_config.rgb == 0) {
@@ -828,6 +841,9 @@ static void ldim_on_vs_brightness(void)
 	if (ldim_driver.init_on_flag == 0)
 		return;
 
+	if (!ldim_driver.bl_matrix_cur)
+		return;
+
 	if (ldim_driver.func_bypass)
 		return;
 
@@ -887,6 +903,11 @@ static int ldim_open(struct inode *inode, struct file *file)
 	struct ldim_dev_s *devp;
 	struct aml_bl_drv_s *bdrv = aml_bl_get_driver(0);
 
+	if (!bdrv) {
+		LDIMERR("%s: bl driver is null\n", __func__);
+		return -ENODEV;
+	}
+
 	if (bdrv->bconf.method != BL_CTRL_LOCAL_DIMMING)
 		LDIMWARN("%s: bconf.method is not ldim!!\n", __func__);
 
@@ -906,8 +927,11 @@ static int ldim_release(struct inode *inode, struct file *file)
 
 char aml_ldim_get_bbd_state(void)
 {
-	char ret = ldim_driver.fw->fw_state & 0x01;
-	return ret;
+	if (!ldim_driver.fw) {
+		LDIMERR("fw is NULL\n");
+		return 0;
+	}
+	return ldim_driver.fw->fw_state & 0x01;
 }
 EXPORT_SYMBOL(aml_ldim_get_bbd_state);
 
@@ -929,11 +953,22 @@ static long ldim_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	LDIMPR("%s: cmd_dir = 0x%x, cmd_nr = 0x%x\n",
 			__func__, _IOC_DIR(cmd), mcd_nr);
 
+	if (!bdrv) {
+		LDIMERR("%s: bdrv is null\n", __func__);
+		return -1;
+	}
+
 	if (bdrv->bconf.ldim_flag == 0) {
 		LDIMERR("%s: bconf.ldim_flag is 0 !!\n", __func__);
 		return -1;
 	}
 
+	if (!ldim_driver.dev_drv) {
+		LDIMERR("%s: ldim_driver.dev_drv is null!!\n", __func__);
+		return -1;
+	}
+
+	/* dev_drv checked above, safe to dereference init_loaded here */
 	if (ldim_driver.dev_drv->init_loaded == 0) {
 		LDIMERR("%s: dev_drv->init_loaded == 0!!\n", __func__);
 		return -1;
@@ -1093,10 +1128,18 @@ static long ldim_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		LDIMPR("%s ldim_driver.func_en=%d!\n", __func__, ldim_driver.func_en);
 		break;
 	case AML_LDIM_IOC_NR_GET_REMAP_EN:
+		if (!param->conf) {
+			LDIMERR("%s: fw conf is null!!\n", __func__);
+			return -EFAULT;
+		}
 		if (copy_to_user(argp, &param->conf->remap_en, sizeof(unsigned char)))
 			ret = -EFAULT;
 		break;
 	case AML_LDIM_IOC_NR_SET_REMAP_EN:
+		if (!param->conf) {
+			LDIMERR("%s: fw conf is null!!\n", __func__);
+			return -EFAULT;
+		}
 		if (copy_from_user(&param->conf->remap_en, argp,
 				   sizeof(unsigned char))) {
 			ret = -EFAULT;
@@ -1192,6 +1235,11 @@ static long ldim_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			return -EFAULT;
 		}
 
+		if (!ldim_driver.dev_drv->bl_mapping) {
+			LDIMERR("%s: dev_drv->bl_mapping is null\n", __func__);
+			vfree(buf);
+			return -EFAULT;
+		}
 		memset(ldim_driver.dev_drv->bl_mapping, 0, ldim_buff.len);
 		memcpy(ldim_driver.dev_drv->bl_mapping, buf, ldim_buff.len);
 #ifdef CONFIG_AMLOGIC_BL_LDIM_ABCON
@@ -1726,6 +1774,12 @@ int aml_ldim_probe(struct platform_device *pdev)
 	}
 
 	ldim_driver.fw = fw;
+	if (!fw->param) {
+		LDIMERR("%s: fw param is null\n", __func__);
+		ldim_driver.fw = NULL;
+		goto err;
+	}
+
 	ldim_driver.fw->chip_type = devp->data->ldc_chip_type;
 	ldim_driver.fw->param->conf->seg_row = ldim_config.seg_row;
 	ldim_driver.fw->param->conf->seg_col = ldim_config.seg_col;
@@ -1869,7 +1923,8 @@ int aml_ldim_remove(void)
 	kfree(ldim_driver.local_bl_matrix);
 	kfree(ldim_driver.cus_fw->fw_param->param);
 
-	cdev_del(devp->aml_ldim_cdevp);
+	if (devp->aml_ldim_cdevp)
+		cdev_del(devp->aml_ldim_cdevp);
 	kfree(devp->aml_ldim_cdevp);
 	aml_ldim_debug_remove(devp->aml_ldim_clsp);
 	class_destroy(devp->aml_ldim_clsp);

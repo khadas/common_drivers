@@ -125,6 +125,11 @@ static void lcd_phy_cntl_set(struct aml_lcd_drv_s *pdrv, int status, int bypass)
 	struct phy_attr_s *phy = pdrv->curr_dev->dev_cfg.phy_cfg.act_phy;
 	struct phy_config_s *phy_cfg = &pdrv->curr_dev->dev_cfg.phy_cfg;
 
+	if (!phy) {
+		LCDERR("%s: invalid phy\n", __func__);
+		return;
+	}
+
 	if (lcd_debug_print_flag & LCD_DBG_PR_ADV)
 		LCD_PR(NULL, "%s: %d, bypass:%d", __func__, status, bypass);
 

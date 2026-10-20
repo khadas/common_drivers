@@ -849,6 +849,11 @@ static int abcon_spb_power_on(struct aml_ldim_driver_s *ldim_drv)
 		return 0;
 	}
 
+	if (!ldim_drv->dev_drv) {
+		ABCONPR("%s: dev_drv is null\n", __func__);
+		return -1;
+	}
+
 	mutex_lock(&dev_mutex);
 	abcon_spb_hw_init_on(ldim_drv->dev_drv);
 	bl_spb->dev_on_flag = 1;
@@ -862,6 +867,8 @@ static int abcon_spb_power_on(struct aml_ldim_driver_s *ldim_drv)
 static int abcon_spb_power_off(struct aml_ldim_driver_s *ldim_drv)
 {
 	if (!bl_spb)
+		return -1;
+	if (!ldim_drv->dev_drv)
 		return -1;
 
 	mutex_lock(&dev_mutex);
@@ -928,6 +935,11 @@ static ssize_t abcon_spb_store(const struct class *class, const struct class_att
 		if (*token == '\0')
 			continue;
 		parm[n++] = token;
+	}
+
+	if (!dev_drv) {
+		ABCONERR("dev_drv is NULL\n");
+		goto abcon_spb_store_end;
 	}
 
 	if (!strcmp(parm[0], "init")) {
@@ -1027,6 +1039,11 @@ int ldim_dev_abcon_spb_probe(struct aml_ldim_driver_s *ldim_drv)
 	struct ldim_dev_driver_s *dev_drv = ldim_drv->dev_drv;
 	struct aml_bl_drv_s *bdrv = aml_bl_get_driver(0);
 	int i;
+
+	if (!bdrv) {
+		ABCONERR("%s: bdrv is null\n", __func__);
+		return -1;
+	}
 
 	if (!dev_drv) {
 		ABCONERR("%s: dev_drv is null\n", __func__);

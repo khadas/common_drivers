@@ -131,6 +131,7 @@ ssize_t amblt_status_show(struct device *dev, struct device_attribute *attr, cha
 	struct amblt_drv_s *amblt_drv = dev_get_drvdata(dev);
 	struct amblt_drv_data_s *amblt_data;
 	ssize_t len = 0;
+	int i;
 
 	if (!amblt_drv)
 		return sprintf(buf, "amblt_drv is NULL\n");
@@ -202,6 +203,15 @@ ssize_t amblt_status_show(struct device *dev, struct device_attribute *attr, cha
 			VPU_DMA_WRMIF_SEL, lcd_vcbus_read(VPU_DMA_WRMIF_SEL));
 	len += sprintf(buf + len, "VPU_DMA_WRMIF_CTRL 0x%04x = 0x%08x\n",
 			VPU_DMA_WRMIF_CTRL, lcd_vcbus_read(VPU_DMA_WRMIF_CTRL));
+
+	len += sprintf(buf + len, "ambilight zone_h pix cnt:");
+	for (i = 0; i < amblt_drv->zone_h; i++)
+		len += sprintf(buf + len, "%d ", amblt_drv->hdiv[i]);
+	len += sprintf(buf + len, "\n");
+	len += sprintf(buf + len, "ambilight zone_v pix cnt:");
+	for (i = 0; i < amblt_drv->zone_v; i++)
+		len += sprintf(buf + len, "%d ", amblt_drv->vdiv[i]);
+	len += sprintf(buf + len, "\n");
 
 	return len;
 }

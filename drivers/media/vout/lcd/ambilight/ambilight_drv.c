@@ -196,6 +196,7 @@ static void amblt_data_refersh(struct amblt_drv_s *amblt_drv)
 {
 	struct amblt_data_sum_s *sum, *p;
 	int x, y, n;
+	unsigned int pix;
 
 	if (amblt_drv->dma_mem.flag == 0)
 		return;
@@ -206,13 +207,17 @@ static void amblt_data_refersh(struct amblt_drv_s *amblt_drv)
 	for (y = 0; y < amblt_drv->zone_v; y++) {
 		for (x = 0; x < amblt_drv->zone_h; x++) {
 			n = y * amblt_drv->zone_h + x;
+			if (amblt_drv->zone_pix[n])
+				pix = amblt_drv->zone_pix[n];
+			else
+				pix = amblt_drv->zone_pixel;
 			sum = p + n;
 			amblt_drv->buf[n].sum_r = sum->sum_r;
 			amblt_drv->buf[n].sum_g = sum->sum_g;
 			amblt_drv->buf[n].sum_b = sum->sum_b;
-			amblt_drv->buf[n].avg_r = sum->sum_r / amblt_drv->zone_pixel;
-			amblt_drv->buf[n].avg_g = sum->sum_g / amblt_drv->zone_pixel;
-			amblt_drv->buf[n].avg_b = sum->sum_b / amblt_drv->zone_pixel;
+			amblt_drv->buf[n].avg_r = sum->sum_r / pix;
+			amblt_drv->buf[n].avg_g = sum->sum_g / pix;
+			amblt_drv->buf[n].avg_b = sum->sum_b / pix;
 			if (x != sum->x || y != sum->y)
 				amblt_drv->buf[n].err = 1;
 			else
@@ -307,6 +312,11 @@ void amblt_zone_pixel_init(struct amblt_drv_s *amblt_drv)
 
 	if (!pdrv)
 		return;
+
+	if (amblt_drv->zone_h > 32 || amblt_drv->zone_h == 0 ||
+		amblt_drv->zone_v > 20 || amblt_drv->zone_v == 0)
+		return;
+
 	h_active = pdrv->curr_dev->dev_cfg.timing.act_timing.h_active;
 	v_active = pdrv->curr_dev->dev_cfg.timing.act_timing.v_active;
 
@@ -370,17 +380,73 @@ static int amblt_dma_malloc(struct amblt_drv_s *amblt_drv, struct device *dev)
 	if (!amblt_drv->buf)
 		return -1;
 
+	amblt_drv->zone_pix = kcalloc(640, sizeof(unsigned short), GFP_KERNEL);
+	if (!amblt_drv->zone_pix)
+		return -1;
+
 	return 0;
+}
+
+void amblt_cal_pixcnt(struct amblt_drv_s *amblt_drv)
+{
+	int i, idx, pc, temp, row, col, hsize, vsize;
+	int x, y, n;
+
+	if (amblt_drv->zone_h > 32 || amblt_drv->zone_h == 0 ||
+		amblt_drv->zone_v > 20 || amblt_drv->zone_v == 0)
+		return;
+
+	row = amblt_drv->zone_v;
+	col = amblt_drv->zone_h;
+	hsize = amblt_drv->hsize;
+	vsize = amblt_drv->vsize;
+
+	idx = 0;
+	temp = 0;
+	for (i = 0; i < vsize; i++) {
+		pc = i * row / vsize;
+		if (pc > idx) {
+			amblt_drv->vdiv[idx] = i - temp;
+			idx++;
+			temp = i;
+		}
+	}
+	amblt_drv->vdiv[row - 1] = vsize - temp;
+
+	idx = 0;
+	temp = 0;
+	for (i = 0; i < hsize; i = i + 2) {
+		pc = i * col / hsize;
+		if (pc > idx) {
+			amblt_drv->hdiv[idx] = i - temp;
+			idx++;
+			temp = i;
+		}
+	}
+	amblt_drv->hdiv[col - 1] = hsize - temp;
+
+	for (y = 0; y < row; y++) {
+		for (x = 0; x < col; x++) {
+			n = y * col + x;
+			amblt_drv->zone_pix[n] = amblt_drv->hdiv[x] * amblt_drv->vdiv[y];
+		}
+	}
 }
 
 void amblt_set_en(unsigned char en, unsigned short col, unsigned short row)
 {
+	if (col > 32 || col == 0 || row > 20 || row == 0) {
+		AMBLTERR("%s: col=%d, row=%d is invalid\n", __func__, col, row);
+		return;
+	}
+
 	if (amblt_driver->zone_h != col || amblt_driver->zone_v != row) {
 		amblt_driver->zone_h = col;
 		amblt_driver->zone_v = row;
 		amblt_driver->zone_size = col * row;
 		amblt_zone_pixel_init(amblt_driver);
 		amblt_lut_dma_init(amblt_driver);
+		amblt_cal_pixcnt(amblt_driver);
 	}
 	if (en)
 		amblt_function_enable(amblt_driver);

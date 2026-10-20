@@ -11,8 +11,9 @@
 //20230613, init version
 //20240613, add uapi/amlogic/amblt.h
 //20241128, t6w bringup
+//20261020, fix unequal division zone cal
 
-#define AMBLT_DRV_VER        "20241128"
+#define AMBLT_DRV_VER        "20261020"
 
 #define AMBLTPR(fmt, args...)     pr_info("ambilight: " fmt "", ## args)
 #define AMBLTERR(fmt, args...)     pr_err("error: ambilight: " fmt "", ## args)
@@ -69,6 +70,9 @@ struct amblt_drv_s {
 	unsigned int zone_pixel;
 	unsigned int frm_idex;
 	unsigned int dbg_level;
+	unsigned short hdiv[32];
+	unsigned short vdiv[20];
+	unsigned short *zone_pix;
 
 	struct amblt_drv_data_s *drv_data;
 	struct amblt_dma_mem_s dma_mem;

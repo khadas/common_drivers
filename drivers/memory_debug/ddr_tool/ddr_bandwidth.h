@@ -114,6 +114,7 @@
 #define DDR_BANDWIDTH_DEBUG		1
 #define DDR_PRIORITY_DEBUG		BIT(31)
 #define DDR_PRIORITY_POWER		BIT(30)
+#define DMC_QOS_IRQ_TIMEOUT_NS		10000000
 
 enum mode_type {
 	MODE_DISABLE = 0,
@@ -217,7 +218,7 @@ struct ddr_bandwidth_ops {
 	int (*ddr_ssr_control)(unsigned char value, enum ddr_ssr_type type);
 #endif
 	int (*axi_sts_init)(struct ddr_bandwidth *db);
-	void (*vpu_status)(int is_init);
+	void (*vpu_status)(struct ddr_bandwidth *db, int is_init);
 };
 
 struct ddr_bandwidth_sample {
@@ -347,6 +348,7 @@ struct ddr_bandwidth {
 	unsigned long dmc_freq;
 	raw_spinlock_t lock;		/* lock for usage statistics */
 	raw_spinlock_t pmu_lock;	/* lock for cur_sample */
+	raw_spinlock_t grant_lock;	/* lock for grant counter read+clear */
 	struct ddr_bandwidth_sample cur_sample;
 	struct ddr_bandwidth_sample max_sample;
 	struct ddr_bandwidth_sample prev_sample;
@@ -359,6 +361,7 @@ struct ddr_bandwidth {
 	void __iomem *ddr_reg[MAX_DMC_NUM];
 	void __iomem *pll_reg;
 	void __iomem *freq_reg;
+	void __iomem *vpu_base;
 	struct bus_width_reg bus_width_reg[MAX_DMC_NUM];
 	struct class *class;
 	struct ddr_port_desc *port_desc;

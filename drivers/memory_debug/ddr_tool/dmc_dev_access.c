@@ -5,6 +5,7 @@
 
 #include <linux/types.h>
 #include <linux/module.h>
+#include <linux/mutex.h>
 #include <linux/slab.h>
 #include "ddr_port.h"
 #include "dmc_monitor.h"
@@ -18,6 +19,7 @@ struct dmc_notifier_list {
 
 static BLOCKING_NOTIFIER_HEAD(dmc_dev_access_nofitier_chain);
 static LIST_HEAD(dmc_dev_access_list);
+static DEFINE_MUTEX(dmc_dev_access_lock);
 
 static int dmc_name_get_id(char *port_name)
 {
@@ -43,7 +45,7 @@ static int dmc_name_get_id(char *port_name)
 
 int register_dmc_dev_access_notifier(char *dev_name, struct notifier_block *nb)
 {
-	int err, port_id;
+	int port_id;
 	struct dmc_notifier_list *dmc_notifier = NULL;
 
 	if (!dev_name)
@@ -53,13 +55,18 @@ int register_dmc_dev_access_notifier(char *dev_name, struct notifier_block *nb)
 	if (!dmc_notifier)
 		return -1;
 
+	INIT_LIST_HEAD(&dmc_notifier->list);
+
 	port_id = dmc_name_get_id(dev_name);
 	dmc_notifier->port_id = port_id < 0 ? 0xff : port_id;
 
 	snprintf(dmc_notifier->port_name, MAX_NAME, "%s", dev_name);
-	list_add(&dmc_notifier->list, &dmc_dev_access_list);
 
-	err = blocking_notifier_chain_register(&dmc_dev_access_nofitier_chain, nb);
+	mutex_lock(&dmc_dev_access_lock);
+	list_add(&dmc_notifier->list, &dmc_dev_access_list);
+	mutex_unlock(&dmc_dev_access_lock);
+
+	blocking_notifier_chain_register(&dmc_dev_access_nofitier_chain, nb);
 	return dmc_notifier->port_id;
 }
 EXPORT_SYMBOL(register_dmc_dev_access_notifier);
@@ -68,6 +75,7 @@ int unregister_dmc_dev_access_notifier(char *dev_name, struct notifier_block *nb
 {
 	struct dmc_notifier_list *dmc_notifier = NULL;
 
+	mutex_lock(&dmc_dev_access_lock);
 	list_for_each_entry(dmc_notifier, &dmc_dev_access_list, list) {
 		if (!strncmp(dmc_notifier->port_name, dev_name, strlen(dev_name)))
 			break;
@@ -76,6 +84,8 @@ int unregister_dmc_dev_access_notifier(char *dev_name, struct notifier_block *nb
 		list_del(&dmc_notifier->list);
 		kfree(dmc_notifier);
 	}
+	mutex_unlock(&dmc_dev_access_lock);
+
 	return blocking_notifier_chain_unregister(&dmc_dev_access_nofitier_chain, nb);
 }
 EXPORT_SYMBOL(unregister_dmc_dev_access_notifier);
@@ -100,6 +110,8 @@ int show_dmc_notifier_list(char *buf)
 	int len = 0;
 
 	len += sprintf(buf + len, "%s\n", "dmc dev register callback list:");
+
+	mutex_lock(&dmc_dev_access_lock);
 	list_for_each_entry(dmc_notifier, &dmc_dev_access_list, list) {
 		if (dmc_notifier->port_id == (char)-1)
 			len += sprintf(buf + len, "%3d : %s [need check name]\n",
@@ -110,5 +122,7 @@ int show_dmc_notifier_list(char *buf)
 					dmc_notifier->port_id,
 					dmc_notifier->port_name);
 	}
+	mutex_unlock(&dmc_dev_access_lock);
+
 	return len;
 }

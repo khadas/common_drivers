@@ -485,26 +485,26 @@ static unsigned int vpu_venc_offset[] = {
 	(0x1cea << 2), (0x22ea << 2)
 };
 
-static void vpu_status(int is_init)
+static void vpu_status(struct ddr_bandwidth *db, int is_init)
 {
 	unsigned int i, venc, val;
 	char label[] = "ddr_bw venc0";
-	static void __iomem *vpu_base;
 
 #define VPU_REG_BASE		0xff500000
 #define VPU_RGE_MAP_SIZE	0x40000
 
 	if (is_init) {
-		vpu_base = (void *)ioremap(VPU_REG_BASE, VPU_RGE_MAP_SIZE);
+		if (!db->vpu_base)
+			db->vpu_base = ioremap(VPU_REG_BASE, VPU_RGE_MAP_SIZE);
 	} else {
-		if (!vpu_base) {
+		if (!db->vpu_base) {
 			pr_err("vpu_base is invalid\n");
 			return;
 		}
 
 		for (i = 0; i < ARRAY_SIZE(vpu_venc_offset); i++) {
 			label[11] = '0' + i;
-			venc = readl_relaxed(vpu_base + vpu_venc_offset[i]);
+			venc = readl_relaxed(db->vpu_base + vpu_venc_offset[i]);
 			val = (venc >> 8) & 0xff;
 			ATRACE_COUNTER(label, val);
 		}

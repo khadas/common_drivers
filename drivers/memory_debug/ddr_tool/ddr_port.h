@@ -6,6 +6,8 @@
 #ifndef __DDR_PORT_DESC_H__
 #define __DDR_PORT_DESC_H__
 
+#include <linux/io.h>
+
 #define DMC_MON_RW			0x8200004A
 
 #define MAX_NAME			32
@@ -552,4 +554,13 @@ char *sub_dev_to_port(unsigned char port_id, int sid, char rw);
 int ddr_find_port_desc_type(int cpu_type, struct ddr_port_desc **desc, int type);
 int ddr_find_port_desc(int cpu_type, struct ddr_port_desc **desc);
 unsigned long dmc_rw(unsigned long addr, unsigned long value, int rw);
+
+static inline void aml_ddr_iounmap(void __iomem **io)
+{
+	if (*io) {
+		iounmap(*io);
+		*io = NULL;
+	}
+}
+
 #endif /* __DDR_PORT_DESC_H__ */

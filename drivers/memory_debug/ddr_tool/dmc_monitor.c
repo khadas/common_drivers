@@ -54,6 +54,7 @@
 #define IRQ_CLEAR		1
 
 #define DMC_SEC_RATELIMIT_BURST	15
+#define DMC_SEC_BUF_SIZE	2048
 #define DMC_RATELIMIT_BURST	30
 #define dmc_pr_crit(fmt, addr, val, status, port, subport, page_flags, lru, trace, order, time, rw, title, invalid, same, total, rs)	\
 ({																	\
@@ -235,7 +236,7 @@ static int set_dmc_filter(unsigned char *buf, unsigned char is_defalut)
 					continue;
 			}
 
-			sprintf(dmc_mon->filter.dev[i].name, "%s", p);
+			scnprintf(dmc_mon->filter.dev[i].name, KSYM_SYMBOL_LEN, "%s", p);
 			dmc_mon->filter.dev[i].status = 1;
 			dmc_mon->filter.dev[i].is_default = is_defalut;
 			dmc_mon->filter.num++;
@@ -1066,15 +1067,19 @@ int dmc_sec_save_reg(char *output, unsigned char index, unsigned long reg_status
 static void dmc_sec_reg_check(char *info, unsigned char index)
 {
 	int len = 0, i;
+	char *buf = NULL;
 	bool flag = 0;
-	static char buf[2048] = {0};
 	static DEFINE_RATELIMIT_STATE(dmc_sec_rs, HZ, DMC_SEC_RATELIMIT_BURST);
 
-	if (__ratelimit(&dmc_sec_rs))
-		flag = 1;
+	flag = __ratelimit(&dmc_sec_rs);
+	if (flag) {
+		buf = kmalloc(DMC_SEC_BUF_SIZE, GFP_ATOMIC);
+		if (!buf)
+			flag = 0;
+	}
 
 	if (info && flag)
-		len += snprintf(buf, sizeof(buf), info);
+		len += scnprintf(buf + len, DMC_SEC_BUF_SIZE - len, "%s", info);
 
 	if (dmc_mon->ops && dmc_mon->ops->reg_control) {
 		if (index != 0xff) {
@@ -1091,8 +1096,10 @@ static void dmc_sec_reg_check(char *info, unsigned char index)
 		}
 	}
 
-	if (flag)
+	if (flag && len)
 		pr_emerg("%s", buf);
+
+	kfree(buf);
 }
 
 #ifdef ARM
@@ -1204,6 +1211,24 @@ static int dmc_irq_set_affinity(void)
 	return 0;
 }
 
+static void dmc_irq_free_all(void)
+{
+	int i;
+
+	for (i = 0; i < dmc_mon->mon_number; i++) {
+		if (dmc_mon->mon_comm[i].irq) {
+			irq_set_affinity_hint(dmc_mon->mon_comm[i].irq, NULL);
+			free_irq(dmc_mon->mon_comm[i].irq, &dmc_mon->mon_comm[i]);
+			dmc_mon->mon_comm[i].irq = 0;
+		}
+		if (dmc_mon->mon_comm[i].irq_sec) {
+			irq_set_affinity_hint(dmc_mon->mon_comm[i].irq_sec, NULL);
+			free_irq(dmc_mon->mon_comm[i].irq_sec, &dmc_mon->mon_comm[i]);
+			dmc_mon->mon_comm[i].irq_sec = 0;
+		}
+	}
+}
+
 static int dmc_irq_request(struct device_node *node)
 {
 	int irq, r = 0, i = 0, index;
@@ -1213,23 +1238,25 @@ static int dmc_irq_request(struct device_node *node)
 		if (irq > 0) {
 			if (i < dmc_mon->mon_number) {	/* prot vio irq*/
 				index = i;
-				dmc_mon->mon_comm[index].irq = irq;
 				r = request_threaded_irq(irq, dmc_prot_irq_handler,
 							dmc_irq_thread,
 							IRQF_SHARED | IRQF_ONESHOT,
 							"dmc_monitor",
 							&dmc_mon->mon_comm[index]);
+				if (!r)
+					dmc_mon->mon_comm[index].irq = irq;
 			} else {			/* sec vio irq */
 				index = i - dmc_mon->mon_number;
-				dmc_mon->mon_comm[index].irq_sec = irq;
 				r = request_irq(irq, dmc_sec_irq_handler,
 							IRQF_SHARED,
 							"dmc_monitor_sec",
 							&dmc_mon->mon_comm[index]);
+				if (!r)
+					dmc_mon->mon_comm[index].irq_sec = irq;
 			}
 			if (r < 0) {
 				pr_err("request irq fail:%d, r:%d\n", irq, r);
-				dmc_mon = NULL;
+				dmc_irq_free_all();
 				return -EINVAL;
 			}
 		}
@@ -1308,7 +1335,8 @@ int dmc_set_monitor(unsigned long start, unsigned long end,
 
 	for (i = 0; i < dmc_mon->filter.num; i++)
 		if (dmc_mon->filter.dev[i].status)
-			count += sprintf(buf + count, " %s", dmc_mon->filter.dev[i].name);
+			count += scnprintf(buf + count, sizeof(buf) - count,
+					   " %s", dmc_mon->filter.dev[i].name);
 	pr_info("dmc filter:%s\n", buf);
 
 	if (start < end && dmc_mon->ops && dmc_mon->ops->set_monitor)
@@ -1469,7 +1497,7 @@ static ssize_t debug_store(const struct class *class,
 	int val;
 	char string[128];
 
-	if (sscanf(buf, "%s %d", string, &val) != 2) {
+	if (sscanf(buf, "%127s %d", string, &val) != 2) {
 		pr_info("invalid input:%s\n", buf);
 		return count;
 	}
@@ -1679,14 +1707,16 @@ static ssize_t filter_store(const struct class *class,
 			const struct class_attribute *attr,
 			const char *buf, size_t count)
 {
+	size_t len;
 	char tmp[256];
 
 	if (!strncmp(buf, "none", 4)) {
 		memset(&dmc_mon->filter, 0, sizeof(dmc_mon->filter));
 	} else {
-		strncpy(tmp, buf, sizeof(tmp));
-		if (tmp[strlen(tmp) - 1] == '\n')
-			tmp[strlen(tmp) - 1] = '\0';
+		strscpy(tmp, buf, sizeof(tmp));
+		len = strlen(tmp);
+		if (len && tmp[len - 1] == '\n')
+			tmp[len - 1] = '\0';
 		set_dmc_filter(tmp, 0);
 	}
 
@@ -2068,14 +2098,27 @@ static int __init dmc_monitor_probe(struct platform_device *pdev)
 	/* check dmc sec reg*/
 	dmc_sec_reg_check("FROM PROBE -- ", 0xff);
 
-	if (dmc_irq_request(node) < 0)
+	if (dmc_irq_request(node) < 0) {
 		pr_emerg("request dmc irq failed\n");
+		if (dmc_mon->ops && dmc_mon->ops->disable)
+			dmc_mon->ops->disable(dmc_mon);
+	}
 
 	return 0;
 }
 
 static void dmc_monitor_remove(struct platform_device *pdev)
 {
+	int i;
+
+	if (!dmc_mon)
+		return;
+
+	if (dmc_mon->ops && dmc_mon->ops->disable)
+		dmc_mon->ops->disable(dmc_mon);
+	dmc_irq_free_all();
+	for (i = 0; i < dmc_mon->mon_number; i++)
+		aml_ddr_iounmap(&dmc_mon->mon_comm[i].io_mem);
 	class_unregister(&dmc_monitor_class);
 	dmc_mon = NULL;
 }

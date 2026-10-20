@@ -16,6 +16,7 @@
 #include <linux/of_platform.h>
 #include "ddr_bandwidth.h"
 #include <linux/io.h>
+#include <linux/sched/clock.h>
 #include <linux/slab.h>
 
 #define DMC_MON_CTRL0			((0x0010 << 2))
@@ -188,15 +189,22 @@ static void s5_read_grant(struct ddr_bandwidth *db, struct ddr_grant *dg,
 static int s5_handle_irq(struct ddr_bandwidth *db, struct ddr_grant *dg)
 {
 	unsigned int val, d;
+	unsigned long long t_ns;
 	void *io;
 	int ret = -1;
 
 	for (d = 0; d < db->dmc_number; d++) {
 		io = db->ddr_reg[d];
+		t_ns = sched_clock();
 		do {
 			val = readl(io + DMC_MON_CTRL0);
 			if (val & DMC_QOS_IRQ)
 				break;
+			if (sched_clock() - t_ns > DMC_QOS_IRQ_TIMEOUT_NS) {
+				pr_emerg("dmc%u wait qos irq timeout, ctrl0:%08x\n",
+					 d, val);
+				break;
+			}
 		} while (1);
 		ret = 0;
 	}

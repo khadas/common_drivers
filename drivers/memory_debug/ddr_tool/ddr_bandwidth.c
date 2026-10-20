@@ -67,6 +67,9 @@ static enum hrtimer_restart  ddr_hrtimer_handler(struct hrtimer *timer)
 {
 	static u64 index;
 
+	if (!aml_db->increase_tool.buf_addr || !aml_db->increase_tool.once_size)
+		return HRTIMER_NORESTART;
+
 	hrtimer_start(&ddr_hrtimer_timer,
 					ktime_set(0, aml_db->increase_tool.t_ns),
 					HRTIMER_MODE_REL);
@@ -516,14 +519,19 @@ static irqreturn_t dmc_irq_handler(int irq, void *dev_instance)
 {
 	struct ddr_bandwidth *db;
 	struct ddr_grant dg = {0};
+	unsigned long flags;
+	int ret;
 
 	db = (struct ddr_bandwidth *)dev_instance;
 	if (db->mode && db->ops && db->ops->handle_irq) {
-		if (!db->ops->handle_irq(db, &dg)) {
+		raw_spin_lock_irqsave(&db->grant_lock, flags);
+		ret = db->ops->handle_irq(db, &dg);
+		raw_spin_unlock_irqrestore(&db->grant_lock, flags);
+		if (!ret) {
 			if (db->mode & MODE_PERF)
 				cal_ddr_usage_perf(db, &dg);
-			if ((db->mode & MODE_VPU) && db->ops->vpu_status)
-				db->ops->vpu_status(0);
+	if ((db->mode & MODE_VPU) && db->ops->vpu_status)
+		db->ops->vpu_status(db, 0);
 			if (db->mode & MODE_DDR)
 				cal_ddr_usage(db, &dg);
 		}
@@ -762,27 +770,28 @@ static ssize_t outstanding_display(char *buf)
 		return 0;
 
 	/* show usage */
-	len += sprintf(buf + len, "Usage: echo <index> <value> > ots\n");
-	len += sprintf(buf + len, "parm:\n\tindex:\tindex_num or ignore(set all bus)\n");
-	len += sprintf(buf + len, "\tvalue:\tlevel_num or reg_val or -1(default val)\n");
+	len += sysfs_emit(buf, "Usage: echo <index> <value> > ots\n");
+	len += sysfs_emit_at(buf, len, "parm:\n\tindex:\tindex_num or ignore(set all bus)\n");
+	len += sysfs_emit_at(buf, len, "\tvalue:\tlevel_num or reg_val or -1(default val)\n");
 
 	/* show levels list */
-	len += sprintf(buf + len, "\nOutstanding levels list: cur_level:%d\n",
-						aml_db->ost.levels.cur_level);
+	len += sysfs_emit_at(buf, len, "\nOutstanding levels list: cur_level:%d\n",
+					aml_db->ost.levels.cur_level);
 	for (i = 0; i < aml_db->ost.levels.count; i++) {
 		if (i == aml_db->ost.levels.cur_level)
 			c = '>';
 		else
 			c = ' ';
-		len += sprintf(buf + len, "%c[%2d]:\t0x%08x\n", c, i, aml_db->ost.levels.value[i]);
+		len += sysfs_emit_at(buf, len, "%c[%2d]:\t0x%08x\n",
+				     c, i, aml_db->ost.levels.value[i]);
 	}
 
 	/* show bus outstanding */
-	len += sprintf(buf + len, "\noutstanding bit[ 7: 0]: read  hold release num\t");
-	len += sprintf(buf + len, "bit[15: 8]: read  hold num\n");
-	len += sprintf(buf + len, "outstanding bit[23:16]: write hold release num\t");
-	len += sprintf(buf + len, "bit[31:24]: write hold num\n");
-	len += sprintf(buf + len, " index\toutstanding (default)\thosts\n");
+	len += sysfs_emit_at(buf, len, "\noutstanding bit[ 7: 0]: read  hold release num\t");
+	len += sysfs_emit_at(buf, len, "bit[15: 8]: read  hold num\n");
+	len += sysfs_emit_at(buf, len, "outstanding bit[23:16]: write hold release num\t");
+	len += sysfs_emit_at(buf, len, "bit[31:24]: write hold num\n");
+	len += sysfs_emit_at(buf, len, " index\toutstanding (default)\thosts\n");
 	for (i = 0; i < get_bus_num(); i++) {
 		count = 0;
 		for (j = 0, c = 0; j < aml_db->real_ports; j++) {
@@ -792,22 +801,23 @@ static ssize_t outstanding_display(char *buf)
 			  (!dev_is_mdc(aml_db) && aml_db->port_desc[j].bus == i)) {
 				count++;
 				if (count == 1) {
-					len += sprintf(buf + len, " [%2d]\t0x%08x (0x%08x)\t%s",
+					len += sysfs_emit_at(buf, len,
+						" [%2d]\t0x%08x (0x%08x)\t%s",
 						i,
 						get_bus_ots_value(i),
 						aml_db->ost.regs[i].def_val,
 						aml_db->port_desc[j].port_name);
 				} else if (count == 2 || ((count - 1) % 6 == 0)) {
-					len += sprintf(buf + len, "\n\t\t\t\t%s ",
+					len += sysfs_emit_at(buf, len, "\n\t\t\t\t%s ",
 							aml_db->port_desc[j].port_name);
 				} else {
-					len += sprintf(buf + len, "%s ",
+					len += sysfs_emit_at(buf, len, "%s ",
 							aml_db->port_desc[j].port_name);
 				}
 			}
 		}
 		if (count)
-			len += sprintf(buf + len, "\n");
+			len += sysfs_emit_at(buf, len, "\n");
 	}
 
 	return len;
@@ -991,13 +1001,15 @@ static ssize_t mode_show(const struct class *class,
 		!!(aml_db->mode & MODE_PERF), !!(aml_db->mode & MODE_VPU));
 }
 
+static bool ddr_irq_requested;
+
 static int ddr_irq_enabled(void)
 {
-	static bool is_request;
+	int r = 0;
 	int affinity_cpu = 1;
 
-	if (!is_request) {
-		int r = request_irq(aml_db->irq_num, dmc_irq_handler,
+	if (!ddr_irq_requested) {
+		r = request_irq(aml_db->irq_num, dmc_irq_handler,
 				IRQF_SHARED | IRQF_ONESHOT,
 				"ddr_bandwidth", (void *)aml_db);
 		if (r < 0) {
@@ -1008,7 +1020,7 @@ static int ddr_irq_enabled(void)
 		if (num_online_cpus() > 2)
 			affinity_cpu = num_online_cpus() - 1;
 		irq_set_affinity_hint(aml_db->irq_num, get_cpu_mask(affinity_cpu));
-		is_request = true;
+		ddr_irq_requested = true;
 	}
 
 	return 0;
@@ -1095,7 +1107,7 @@ static ssize_t sampling_freq_store(const struct class *class,
 	}
 	if (freq <= 0 || aml_db->dmc_freq < freq) {
 		pr_info("invalid sampling freq:%ld\n", freq);
-		return 0;
+		return count;
 	}
 
 	val = aml_db->dmc_freq / freq;
@@ -1139,16 +1151,18 @@ static ssize_t usage_stat_show_single(char *buf, ssize_t offset)
 #define AVG_PREFIX "AVG bandwidth: %8lld KB/s, usage: %2d.%02d%%"
 
 	for (i = 0; i < get_ddr_number(); i++) {
-		s += sprintf(buf + s, "DMC%d:\n", i);
+		s += sysfs_emit_at(buf, s, "DMC%d:\n", i);
 
 		total_count = aml_db->data_extern[i].avg.sample_count;
+		if (!total_count)
+			continue;
 
 		/* show for max bandwidth */
 		percent = aml_db->data_extern[i].max_sample.total_usage / 100;
 		rem     = aml_db->data_extern[i].max_sample.total_usage % 100;
 		tick    = aml_db->data_extern[i].max_sample.tick;
 		do_div(tick, 1000);
-		s      += sprintf(buf + s, MAX_PREFIX ", tick:%lld us\n",
+		s      += sysfs_emit_at(buf, s, MAX_PREFIX ", tick:%lld us\n",
 				aml_db->data_extern[i].max_sample.total_bandwidth,
 				percent, rem, tick);
 
@@ -1161,16 +1175,16 @@ static ssize_t usage_stat_show_single(char *buf, ssize_t offset)
 
 		rem     = do_div(tmp.avg_usage, 100);
 		percent = tmp.avg_usage;
-		s      += sprintf(buf + s, AVG_PREFIX ", samples:%ld\n",
+		s      += sysfs_emit_at(buf, s, AVG_PREFIX ", samples:%ld\n",
 				tmp.avg_bandwidth,
 				percent, rem, total_count);
 
-		s += sprintf(buf + s, "\nbandwidth status for each channel\n");
-		s += sprintf(buf + s, "ch, \t%s, avg bw(KB/s), max bw(KB/s), %s\n",
+		s += sysfs_emit_at(buf, s, "\nbandwidth status for each channel\n");
+		s += sysfs_emit_at(buf, s, "ch, \t%s, avg bw(KB/s), max bw(KB/s), %s\n",
 			     "port mask", "bw@max sample(KB/s)");
 		for (j = 0; j < aml_db->channels; j++) {
 			ddr_copy_ch_mapid(mask_bitmap, j);
-			s += sprintf(buf + s,
+			s += sysfs_emit_at(buf, s,
 				"%2d, \t%*pbl,     %8lld,     %8ld,          %8d\n",
 				j, MAX_MAP_ID, mask_bitmap,
 				tmp.avg_port[j],
@@ -1179,17 +1193,17 @@ static ssize_t usage_stat_show_single(char *buf, ssize_t offset)
 		}
 
 		/* show for usage statistics */
-		s += sprintf(buf + s, "\nusage distribution:\n");
-		s += sprintf(buf + s, "range,         count,  proportion\n");
+		s += sysfs_emit_at(buf, s, "\nusage distribution:\n");
+		s += sysfs_emit_at(buf, s, "range,         count,  proportion\n");
 		for (j = 0; j < 10; j++) {
 			percent = aml_db->data_extern[i].usage_stat[j] * 10000 / total_count;
 			rem     = percent % 100;
 			percent = percent / 100;
-			s += sprintf(buf + s, "%2d%% ~ %3d%%: %8d,  %3d.%02d%%\n",
+			s += sysfs_emit_at(buf, s, "%2d%% ~ %3d%%: %8d,  %3d.%02d%%\n",
 				j * 10, (j + 1) * 10,
 				aml_db->data_extern[i].usage_stat[j], percent, rem);
 		}
-		s += sprintf(buf + s, "\n");
+		s += sysfs_emit_at(buf, s, "\n");
 	}
 
 	return s;
@@ -1209,21 +1223,21 @@ static ssize_t usage_stat_show(const struct class *class,
 #define AVG_PREFIX "AVG bandwidth: %8lld KB/s, usage: %2d.%02d%%"
 
 	if (!(aml_db->mode & MODE_DDR))
-		return sprintf(buf, "set mode to enable(1) first.\n");
+		return sysfs_emit(buf, "set mode to enable(1) first.\n");
 
 	if (dmc_is_asymmetry(aml_db))
-		s += sprintf(buf + s, "DMC ALL:\n");
+		s += sysfs_emit_at(buf, s, "DMC ALL:\n");
 
 	total_count = aml_db->avg.sample_count;
 	if (!total_count)
-		return sprintf(buf, "No sample, please wait...\n");
+		return sysfs_emit(buf, "No sample, please wait...\n");
 
 	/* show for max bandwidth */
 	percent = aml_db->max_sample.total_usage / 100;
 	rem     = aml_db->max_sample.total_usage % 100;
 	tick    = aml_db->max_sample.tick;
 	do_div(tick, 1000);
-	s      += sprintf(buf + s, MAX_PREFIX ", tick:%lld us\n",
+	s      += sysfs_emit_at(buf, s, MAX_PREFIX ", tick:%lld us\n",
 			  aml_db->max_sample.total_bandwidth,
 			  percent, rem, tick);
 
@@ -1236,16 +1250,16 @@ static ssize_t usage_stat_show(const struct class *class,
 
 	rem     = do_div(tmp.avg_usage, 100);
 	percent = tmp.avg_usage;
-	s      += sprintf(buf + s, AVG_PREFIX ", samples:%ld\n",
+	s      += sysfs_emit_at(buf, s, AVG_PREFIX ", samples:%ld\n",
 			  tmp.avg_bandwidth,
 			  percent, rem, total_count);
 
-	s += sprintf(buf + s, "\nbandwidth status for each channel\n");
-	s += sprintf(buf + s, "ch, \t%s, avg bw(KB/s), max bw(KB/s), %s\n",
+	s += sysfs_emit_at(buf, s, "\nbandwidth status for each channel\n");
+	s += sysfs_emit_at(buf, s, "ch, \t%s, avg bw(KB/s), max bw(KB/s), %s\n",
 		     "port mask", "bw@max sample(KB/s)");
 	for (i = 0; i < aml_db->channels; i++) {
 		ddr_copy_ch_mapid(mask_bitmap, i);
-		s += sprintf(buf + s,
+		s += sysfs_emit_at(buf, s,
 			     "%2d, \t%*pbl,     %8lld,     %8ld,          %8d\n",
 			     i, MAX_MAP_ID, mask_bitmap,
 			     tmp.avg_port[i],
@@ -1254,17 +1268,17 @@ static ssize_t usage_stat_show(const struct class *class,
 	}
 
 	/* show for usage statistics */
-	s += sprintf(buf + s, "\nusage distribution:\n");
-	s += sprintf(buf + s, "range,         count,  proportion\n");
+	s += sysfs_emit_at(buf, s, "\nusage distribution:\n");
+	s += sysfs_emit_at(buf, s, "range,         count,  proportion\n");
 	for (i = 0; i < 10; i++) {
 		percent = aml_db->usage_stat[i] * 10000 / total_count;
 		rem     = percent % 100;
 		percent = percent / 100;
-		s += sprintf(buf + s, "%2d%% ~ %3d%%: %8d,  %3d.%02d%%\n",
+		s += sysfs_emit_at(buf, s, "%2d%% ~ %3d%%: %8d,  %3d.%02d%%\n",
 			     i * 10, (i + 1) * 10,
 			     aml_db->usage_stat[i], percent, rem);
 	}
-	s += sprintf(buf + s, "\n");
+	s += sysfs_emit_at(buf, s, "\n");
 
 	if (dmc_is_asymmetry(aml_db))
 		s = usage_stat_show_single(buf, s);
@@ -1287,14 +1301,14 @@ static ssize_t bandwidth_show_single(char *buf, ssize_t offset)
 		tick    = aml_db->data_extern[i].cur_sample.tick;
 		do_div(tick, 1000);
 
-		s += sprintf(buf + s, "DMC%d:\n", i);
-		s      += sprintf(buf + s, BANDWIDTH_PREFIX,
+		s += sysfs_emit_at(buf, s, "DMC%d:\n", i);
+		s      += sysfs_emit_at(buf, s, BANDWIDTH_PREFIX,
 				aml_db->data_extern[i].cur_sample.total_bandwidth,
 				percent, rem);
 
 		for (j = 0; j < aml_db->channels; j++) {
 			ddr_copy_ch_mapid(mask_bitmap, j);
-			s += sprintf(buf + s, "ch %d: %8d KB/s \tport: %*pbl\n",
+			s += sysfs_emit_at(buf, s, "ch %d: %8d KB/s \tport: %*pbl\n",
 				j, aml_db->data_extern[i].cur_sample.bandwidth[j],
 				MAX_MAP_ID, mask_bitmap);
 		}
@@ -1313,7 +1327,7 @@ static ssize_t bandwidth_show(const struct class *class,
 #define BANDWIDTH_PREFIX "Total bandwidth: %8d KB/s, usage: %2d.%02d%%\n"
 
 	if (!(aml_db->mode & MODE_DDR))
-		return sprintf(buf, "set mode to enable(1) first.\n");
+		return sysfs_emit(buf, "set mode to enable(1) first.\n");
 
 	percent = aml_db->cur_sample.total_usage / 100;
 	rem     = aml_db->cur_sample.total_usage % 100;
@@ -1321,15 +1335,15 @@ static ssize_t bandwidth_show(const struct class *class,
 	do_div(tick, 1000);
 
 	if (dmc_is_asymmetry(aml_db))
-		s += sprintf(buf + s, "DMC ALL:\n");
+		s += sysfs_emit_at(buf, s, "DMC ALL:\n");
 
-	s      += sprintf(buf + s, BANDWIDTH_PREFIX,
+	s      += sysfs_emit_at(buf, s, BANDWIDTH_PREFIX,
 			  aml_db->cur_sample.total_bandwidth,
 			  percent, rem);
 
 	for (i = 0; i < aml_db->channels; i++) {
 		ddr_copy_ch_mapid(mask_bitmap, i);
-		s += sprintf(buf + s, "ch %d: %8d KB/s \tport: %*pbl\n",
+		s += sysfs_emit_at(buf, s, "ch %d: %8d KB/s \tport: %*pbl\n",
 			     i, aml_db->cur_sample.bandwidth[i],
 			     MAX_MAP_ID, mask_bitmap);
 	}
@@ -1449,7 +1463,7 @@ void dmc_set_urgent(unsigned int port, unsigned int type)
 			DMC_AXI4_G12_CHAN_CTRL, DMC_AXI5_G12_CHAN_CTRL,
 			DMC_AXI6_G12_CHAN_CTRL, DMC_AXI7_G12_CHAN_CTRL,
 			DMC_AXI8_G12_CHAN_CTRL, DMC_AXI9_G12_CHAN_CTRL,
-			DMC_AXI10_G12_CHAN_CTRL, DMC_AXI1_G12_CHAN_CTRL,
+			DMC_AXI10_G12_CHAN_CTRL, DMC_AXI11_G12_CHAN_CTRL,
 			DMC_AXI12_G12_CHAN_CTRL, 0, 0, 0,
 			DMC_AM0_G12_CHAN_CTRL, DMC_AM1_G12_CHAN_CTRL,
 			DMC_AM2_G12_CHAN_CTRL, DMC_AM3_G12_CHAN_CTRL,
@@ -1655,7 +1669,7 @@ static ssize_t increase_tool_store(const struct class *class,
 
 		if (aml_db->increase_tool.increase_MB == 0) {
 			aml_db->increase_tool.buf_addr = vmalloc(T_BUF_SIZE);
-			if (IS_ERR(aml_db->increase_tool.buf_addr)) {
+			if (!aml_db->increase_tool.buf_addr) {
 				pr_err("increase_tool vmalloc failed.\n");
 				return count;
 			}
@@ -1684,6 +1698,7 @@ static ssize_t increase_tool_store(const struct class *class,
 
 		if (aml_db->increase_tool.increase_MB)
 			vfree(aml_db->increase_tool.buf_addr);
+		aml_db->increase_tool.buf_addr = NULL;
 	}
 
 	aml_db->increase_tool.increase_MB = width_MB;
@@ -1755,11 +1770,10 @@ unsigned long ddr_ssr_access(unsigned long addr, unsigned long value, int rw, in
 	if (is_sec)
 		return dmc_rw(addr, value, rw);
 
-	addr = round_down(addr, 0x3);
+	addr = round_down(addr, 0x4);
 	vaddr = ioremap(addr, 0x4);
-	if (!vaddr) {
+	if (!vaddr)
 		return 0;
-	}
 
 	if (rw == DMC_READ)
 		ret = readl_relaxed(vaddr);
@@ -2172,7 +2186,7 @@ static int reg_field_access(unsigned char dmc, void *io, u32 *val, int rw,
 	u32 reg_value;
 	u32 mask1, mask2;
 
-	mask1 = (1 << bits_width) - 1;
+	mask1 = (bits_width >= 32) ? ~0U : ((1U << bits_width) - 1);
 	mask2 = mask1 << offset;
 	if (rw == WRITE) {
 		if (*val & ~mask1) {
@@ -2931,7 +2945,13 @@ static ssize_t side_band_write(struct file *file,
 		return -1;
 	}
 
+	if (!count)
+		return 0;
+
 	buf = memdup_user(user_buf, count);
+	if (IS_ERR(buf))
+		return PTR_ERR(buf);
+
 	buf[count - 1] = '\0';
 
 	ret = parse_side_band_string(buf, &dmc, &bus, &rw,
@@ -2951,7 +2971,7 @@ static ssize_t side_band_write(struct file *file,
 	return count;
 }
 
-static ssize_t side_band_display(struct ddr_bandwidth *aml_db, char *buf)
+static ssize_t side_band_display(struct ddr_bandwidth *aml_db, char *buf, size_t bufsz)
 {
 	ssize_t len = 0;
 	int i, j, k, l;
@@ -2963,25 +2983,26 @@ static ssize_t side_band_display(struct ddr_bandwidth *aml_db, char *buf)
 	for (i = 0, k = 0;
 	     ((1 << i) & aml_db->async_dmc_num) || (i == 0 && aml_db->async_dmc_num == 0);
 	     i++) {
-		len += sprintf(buf + len, "-------------------dmc[%d]-------------------\n", i);
+		len += scnprintf(buf + len, bufsz - len,
+				 "-------------------dmc[%d]-------------------\n", i);
 		for (j = 0; j < aml_db->dmc_bus[i].num; j++) {
 			if (!aml_db->dmc_bus[i].bus[j].vpu)
 				continue;
 			spin_lock_irqsave(&aml_db->dmc_bus[i].bus[j].side_band.lock, flags);
 			if (aml_db->dmc_bus[i].bus[j].side_band.flags) {
-				len += sprintf(buf + len, "[%d] %d:", k, j);
+				len += scnprintf(buf + len, bufsz - len, "[%d] %d:", k, j);
 				if (aml_db->dmc_bus[i].bus[j].side_band.rw & 1)
-					len += sprintf(buf + len, "r");
+					len += scnprintf(buf + len, bufsz - len, "r");
 				if (aml_db->dmc_bus[i].bus[j].side_band.rw & 2)
-					len += sprintf(buf + len, "w");
+					len += scnprintf(buf + len, bufsz - len, "w");
 				if (aml_db->dmc_bus[i].bus[j].side_band.rw)
-					len += sprintf(buf + len, ":");
+					len += scnprintf(buf + len, bufsz - len, ":");
 				for (l = 0;
 				     l < aml_db->dmc_bus[i].bus[j].side_band.block_num - 1;
 				     l++)
-					len += sprintf(buf + len, "%d ",
+					len += scnprintf(buf + len, bufsz - len, "%d ",
 						aml_db->dmc_bus[i].bus[j].side_band.block_bus[l]);
-				len += sprintf(buf + len, "%d\n",
+				len += scnprintf(buf + len, bufsz - len, "%d\n",
 					       aml_db->dmc_bus[i].bus[j].side_band.block_bus[l]);
 				k++;
 			}
@@ -3008,7 +3029,7 @@ static ssize_t side_band_read(struct file *file,
 
 	aml_db = file->private_data;
 
-	len = side_band_display(aml_db, buf);
+	len = side_band_display(aml_db, buf, 2048);
 
 	ret = simple_read_from_buffer(to, count, ppos, buf, len);
 	kvfree(buf);
@@ -3035,7 +3056,7 @@ int enable_side_band(struct dmc_side_band *sb)
 
 	atomic64_inc(&side_band_enable_count);
 	if (printk_timed_ratelimit(&warn_time, 10000)) {
-		len = side_band_display(aml_db, buf);
+		len = side_band_display(aml_db, buf, sizeof(buf));
 		pr_info("side band enable count %llu, disable count %llu current status:\n %s\n",
 			(unsigned long long)atomic64_read(&side_band_enable_count),
 			(unsigned long long)atomic64_read(&side_band_disable_count), buf);
@@ -3181,7 +3202,13 @@ static ssize_t side_band_store(struct kobject *kobj, struct kobj_attribute *attr
 		return -1;
 	}
 
+	if (!count)
+		return 0;
+
 	buf = kmemdup(buffer, count, GFP_KERNEL);
+	if (!buf)
+		return -ENOMEM;
+
 	buf[count - 1] = '\0';
 
 	ret = parse_side_band_string(buf, &dmc, &bus, &rw,
@@ -3205,7 +3232,7 @@ static ssize_t side_band_store(struct kobject *kobj, struct kobj_attribute *attr
 static ssize_t side_band_show(struct kobject *kobj, struct kobj_attribute *attr,
 				char *buf)
 {
-	return side_band_display(aml_db, buf);
+	return side_band_display(aml_db, buf, PAGE_SIZE);
 }
 
 static struct kobj_attribute side_band_attr = __ATTR_RW(side_band);
@@ -3285,6 +3312,39 @@ static int ddr_bw_clk_handle(bool is_en)
 	return 0;
 }
 
+static void ddr_bw_release(void)
+{
+	int i;
+
+	if (ddr_irq_requested) {
+		irq_set_affinity_hint(aml_db->irq_num, NULL);
+		free_irq(aml_db->irq_num, aml_db);
+		ddr_irq_requested = false;
+	}
+	vfree(aml_db->increase_tool.buf_addr);
+	aml_db->increase_tool.buf_addr = NULL;
+	kfree(aml_db->ost.levels.value);
+	aml_db->ost.levels.value = NULL;
+	ddr_axi_sts_free();
+	ddr_free_port_map_table(aml_db);
+	for (i = 0; i < MAX_DMC_NUM; i++) {
+		kfree(aml_db->dmc_bus[i].bus);
+		aml_db->dmc_bus[i].bus = NULL;
+	}
+	for (i = 0; i < MAX_DMC_NUM; i++)
+		aml_ddr_iounmap(&aml_db->ddr_reg[i]);
+	for (i = 0; i < aml_db->mdc.number; i++)
+		aml_ddr_iounmap(&aml_db->mdc.reg_base[i]);
+	if (!dmc_pll_is_sec(aml_db))
+		aml_ddr_iounmap(&aml_db->pll_reg);
+	aml_ddr_iounmap(&aml_db->freq_reg);
+	aml_ddr_iounmap(&aml_db->vpu_base);
+	for (i = 0; i < MAX_DMC_NUM; i++)
+		aml_ddr_iounmap(&aml_db->bus_width_reg[i].io_addr);
+	ddr_bw_clk_handle(0);
+	aml_db = NULL;
+}
+
 /*
  * ddr_bandwidth_probe only executes before the init process starts
  * to run, so add __ref to indicate it is okay to call __init function
@@ -3353,8 +3413,7 @@ static int __init ddr_bandwidth_probe(struct platform_device *pdev)
 			aml_db->ddr_reg[i] = base;
 		} else {
 			pr_err("can't get dmc reg base\n");
-			aml_db = NULL;
-			return -EINVAL;
+			goto err_out;
 		}
 		io_idx++;
 	}
@@ -3365,8 +3424,7 @@ static int __init ddr_bandwidth_probe(struct platform_device *pdev)
 			aml_db->mdc.reg_base[i] = ioremap(res->start, resource_size(res));
 		} else {
 			pr_err("can't get mdc reg base\n");
-			aml_db = NULL;
-			return -EINVAL;
+			goto err_out;
 		}
 		io_idx++;
 	}
@@ -3382,8 +3440,7 @@ static int __init ddr_bandwidth_probe(struct platform_device *pdev)
 		}
 	} else {
 		pr_err("can't get ddr reg %d base\n", io_idx);
-		aml_db = NULL;
-		return -EINVAL;
+		goto err_out;
 	}
 
 	aml_db->irq_num = of_irq_get(node, 0);
@@ -3392,7 +3449,8 @@ static int __init ddr_bandwidth_probe(struct platform_device *pdev)
 
 	if (aml_db->irq_num <= 0) {
 		pr_err("irq get fail\n");
-		return -ENXIO;
+		r = -ENXIO;
+		goto err_out;
 	}
 
 	r = of_property_read_u32(node, "sec_base", &sec_base);
@@ -3431,14 +3489,17 @@ static int __init ddr_bandwidth_probe(struct platform_device *pdev)
 		aml_db->ops->bus_width_init(aml_db);
 
 	if (aml_db->ops && aml_db->ops->vpu_status)
-		aml_db->ops->vpu_status(1);
+		aml_db->ops->vpu_status(aml_db, 1);
 
 	if (aml_db->ops && aml_db->ops->chip_init)
 		aml_db->ops->chip_init(aml_db);
 
 	raw_spin_lock_init(&aml_db->lock);
 	raw_spin_lock_init(&aml_db->pmu_lock);
-	aml_db->clock_count = aml_db->ops->get_freq(aml_db) / DEFAULT_SAMPLING_FREQ; // 1000hz
+	raw_spin_lock_init(&aml_db->grant_lock);
+	if (aml_db->ops && aml_db->ops->get_freq)
+		aml_db->clock_count = aml_db->ops->get_freq(aml_db) /
+					DEFAULT_SAMPLING_FREQ; // 1000hz
 	if (dmc_is_asymmetry(aml_db)) {
 		for (i = 0; i < aml_db->dmc_number; i++) {
 			clk_cnt = aml_db->data_extern[i].dmc_freq / DEFAULT_SAMPLING_FREQ;
@@ -3447,8 +3508,10 @@ static int __init ddr_bandwidth_probe(struct platform_device *pdev)
 	}
 	aml_db->mode = MODE_DISABLE;
 
-	if (!aml_db->ops->config_port)
-		return -EINVAL;
+	if (!aml_db->ops || !aml_db->ops->config_port) {
+		r = -EINVAL;
+		goto err_out;
+	}
 
 	ddr_bw_clk_init(&pdev->dev);
 	ddr_bw_clk_handle(1);
@@ -3458,6 +3521,10 @@ static int __init ddr_bandwidth_probe(struct platform_device *pdev)
 		aml_db->ops->outstanding_init(aml_db);
 
 	r = class_register(&aml_ddr_class);
+	if (r) {
+		pr_err("register ddr class failed %d\n", r);
+		goto err_out;
+	}
 
 	dmc_bus_init();
 
@@ -3469,11 +3536,18 @@ static int __init ddr_bandwidth_probe(struct platform_device *pdev)
 	sp = iter.sp;
 	class_dev_iter_exit(&iter);
 	ssr_kobj = kobject_create_and_add("ddr_ssr", &sp->subsys.kobj);
+	if (!ssr_kobj) {
+		r = -EINVAL;
+		class_unregister(&aml_ddr_class);
+		goto err_out;
+	}
 
 	r = sysfs_create_group(ssr_kobj, &ddr_ssr_attr_group);
 	if (r) {
 		pr_info("ddr_ssr test creat failed %d\n", r);
-		return r;
+		kobject_put(ssr_kobj);
+		class_unregister(&aml_ddr_class);
+		goto err_out;
 	}
 	pr_emerg("NOTICE: ddr_ssr node created, registers can be modify\n");
 #endif
@@ -3483,25 +3557,20 @@ static int __init ddr_bandwidth_probe(struct platform_device *pdev)
 	ddr_bw_pmu_init(aml_db);
 
 	return 0;
+
+err_out:
+	ddr_bw_release();
+	return r ? r : -EINVAL;
 }
 
 static void ddr_bandwidth_remove(struct platform_device *pdev)
 {
-	if (aml_db) {
-		int i;
+	if (!aml_db)
+		return;
 
-		ddr_bw_pmu_release(aml_db);
-		ddr_axi_sts_free();
-		class_destroy(&aml_ddr_class);
-		free_irq(aml_db->irq_num, aml_db);
-		ddr_free_port_map_table(aml_db);
-		kfree(aml_db->port_desc);
-		for (i = 0; i < aml_db->dmc_number; i++)
-			iounmap(aml_db->ddr_reg[i]);
-		iounmap(aml_db->pll_reg);
-		aml_db = NULL;
-		ddr_bw_clk_handle(0);
-	}
+	ddr_bw_pmu_release(aml_db);
+	class_destroy(&aml_ddr_class);
+	ddr_bw_release();
 }
 
 #ifdef CONFIG_OF

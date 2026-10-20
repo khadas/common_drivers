@@ -3882,6 +3882,63 @@ int __init ddr_priority_init(int cpu_type)
 	return 0;
 }
 
+#define REG_MAP_CACHE_NUM	16
+
+struct reg_map_entry {
+	phys_addr_t base;
+	void __iomem *vaddr;
+};
+
+static struct reg_map_entry reg_map_cache[REG_MAP_CACHE_NUM];
+static unsigned int reg_map_cache_idx;
+static DEFINE_MUTEX(reg_map_cache_lock);
+
+static int reg_access_io(unsigned int reg, char rw, unsigned int *value, char byte)
+{
+	phys_addr_t base = reg & PAGE_MASK;
+	void __iomem *vaddr;
+	unsigned int i, victim;
+	int ret = 0;
+
+	mutex_lock(&reg_map_cache_lock);
+	for (i = 0; i < REG_MAP_CACHE_NUM; i++) {
+		if (reg_map_cache[i].vaddr && reg_map_cache[i].base == base)
+			break;
+	}
+
+	if (i >= REG_MAP_CACHE_NUM) {
+		victim = reg_map_cache_idx;
+		reg_map_cache_idx = (reg_map_cache_idx + 1) % REG_MAP_CACHE_NUM;
+		if (reg_map_cache[victim].vaddr)
+			iounmap(reg_map_cache[victim].vaddr);
+		reg_map_cache[victim].vaddr = ioremap(base, PAGE_SIZE);
+		if (!reg_map_cache[victim].vaddr) {
+			pr_err("reg_addr %x ioremap failed\n", reg);
+			ret = -EINVAL;
+			goto out;
+		}
+		reg_map_cache[victim].base = base;
+		i = victim;
+	}
+
+	vaddr = reg_map_cache[i].vaddr + (reg & ~PAGE_MASK);
+	if (rw == READ) {
+		if (byte)
+			*value = readb_relaxed(vaddr);
+		else
+			*value = readl_relaxed(vaddr);
+	} else {
+		if (byte)
+			writeb_relaxed(*value, vaddr);
+		else
+			writel_relaxed(*value, vaddr);
+	}
+
+out:
+	mutex_unlock(&reg_map_cache_lock);
+	return ret;
+}
+
 int reg_access(unsigned int reg, char sec, char rw, unsigned int *value)
 {
 	if (sec) {
@@ -3889,21 +3946,10 @@ int reg_access(unsigned int reg, char sec, char rw, unsigned int *value)
 			*value = dmc_rw(reg, 0, DMC_READ);
 		else
 			dmc_rw(reg, *value, DMC_WRITE);
-	} else {
-		void __iomem *vaddr;
-
-		vaddr = ioremap(reg, 0x4);
-		if (!vaddr) {
-			pr_err("reg_addr %x ioremap failed\n", reg);
-			return -EINVAL;
-		}
-		if (rw == READ)
-			*value = readl_relaxed(vaddr);
-		else
-			writel_relaxed(*value, vaddr);
-		iounmap(vaddr);
+		return 0;
 	}
-	return 0;
+
+	return reg_access_io(reg, rw, value, 0);
 }
 
 static int reg_access_byte(unsigned int reg, char sec, char rw, unsigned int *value)
@@ -3913,21 +3959,10 @@ static int reg_access_byte(unsigned int reg, char sec, char rw, unsigned int *va
 			*value = dmc_rw(reg, 0, DMC_READ);
 		else
 			dmc_rw(reg, *value, DMC_WRITE);
-	} else {
-		void __iomem *vaddr;
-
-		vaddr = ioremap(reg, 0x1);
-		if (!vaddr) {
-			pr_err("reg_addr %x ioremap failed\n", reg);
-			return -EINVAL;
-		}
-		if (rw == READ)
-			*value = readb_relaxed(vaddr);
-		else
-			writeb_relaxed(*value, vaddr);
-		iounmap(vaddr);
+		return 0;
 	}
-	return 0;
+
+	return reg_access_io(reg, rw, value, 1);
 }
 
 static struct ddr_priority_force *find_force_by_bus(struct ddr_priority_info *info,
@@ -5173,7 +5208,7 @@ static char *get_name_by_port_bus(unsigned char port_id, unsigned char bus_id)
 	return NULL;
 }
 
-static int dmc_priority_display(int i, char *buf)
+static int dmc_priority_display(int i, char *buf, size_t bufsz)
 {
 	int s = 0;
 	unsigned int value;
@@ -5186,7 +5221,7 @@ static int dmc_priority_display(int i, char *buf)
 	aml_db->priority->v2->cur_dmc.w_priority = (value >> dmc->w_bit_s) & dmc->width;
 	aml_db->priority->v2->cur_dmc.r_priority = (value >> dmc->r_bit_s) & dmc->width;
 
-	s += sprintf(buf + s, "%2d %x %x:%x %x:%x\n",
+	s += scnprintf(buf + s, bufsz - s, "%2d %x %x:%x %x:%x\n",
 			dmc->bus_id,
 			!!(value & dmc->force_enable),
 			(value >> dmc->r_bit_s) & dmc->width,
@@ -5206,8 +5241,28 @@ static char hex_digit(unsigned char val)
 		return val;
 }
 
+#define V2_SIMPLIFY_BUF_SIZE 0x4000
+#define V2_DETAILED_BUF_SIZE 0x3000
 #define DEV_PRIORITY_PRE "\t\t"
-static int get_demod_priority_info(char *buf)
+static void v2_simplify_line(const char *fmt, ...)
+{
+	struct ddr_priority_v2 *v2;
+	va_list args;
+
+	if (!aml_db || !aml_db->priority)
+		return;
+	v2 = aml_db->priority->v2;
+	if (!v2 || !v2->simplify_buf)
+		return;
+
+	va_start(args, fmt);
+	v2->simplify_index += vscnprintf(v2->simplify_buf + v2->simplify_index,
+					 V2_SIMPLIFY_BUF_SIZE - v2->simplify_index,
+					 fmt, args);
+	va_end(args);
+}
+
+static int get_demod_priority_info(char *buf, size_t bufsz)
 {
 	int s = 0;
 	unsigned int value;
@@ -5221,7 +5276,7 @@ static int get_demod_priority_info(char *buf)
 
 	dm = aml_db->priority->v2->demod;
 	if (!dm->allow_access) {
-		s += sprintf(buf + s, DEV_PRIORITY_PRE "\t\t\tinaccessible\n");
+		s += scnprintf(buf + s, bufsz - s, DEV_PRIORITY_PRE "\t\t\tinaccessible\n");
 		return s;
 	}
 
@@ -5233,7 +5288,7 @@ static int get_demod_priority_info(char *buf)
 	if (value & BIT(dm->dtmb_mode_bit)) {
 		reg_access(dm->reg_base + dm->dtmb_reg, 0, READ, &value);
 		priority = !!(value & BIT(dm->dtmb_bit));
-		s += sprintf(buf + s, DEV_PRIORITY_PRE "%x:%x %x:%x\t\t\t%x:%x %s\n",
+		s += scnprintf(buf + s, bufsz - s, DEV_PRIORITY_PRE "%x:%x %x:%x\t\t\t%x:%x %s\n",
 				bus_dev->r_priority | (priority << r_bit_s),
 				bus_dev->r_width | (1 << r_bit_s),
 				bus_dev->w_priority | (priority << w_bit_s),
@@ -5241,25 +5296,17 @@ static int get_demod_priority_info(char *buf)
 				priority,
 				1,
 				dm->dtmb_name);
-		if (v2->cur_dmc.force_enable)
-			v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-				"%x %x \t%2x \t%s\n",
-				v2->cur_dmc.r_priority,
-				v2->cur_dmc.w_priority,
-				dm->port_id,
-				dm->dtmb_name);
-		else
-			v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-				"%x %x \t%2x \t%s\n",
-				bus_dev->r_priority | (priority << r_bit_s),
-				bus_dev->w_priority | (priority << w_bit_s),
-				dm->port_id,
-				dm->dtmb_name);
+		v2_simplify_line("%x %x \t%2x \t%s\n",
+				v2->cur_dmc.force_enable ? v2->cur_dmc.r_priority :
+				(bus_dev->r_priority | (priority << r_bit_s)),
+				v2->cur_dmc.force_enable ? v2->cur_dmc.w_priority :
+				(bus_dev->w_priority | (priority << w_bit_s)),
+				dm->port_id, dm->dtmb_name);
 		return s;
 	} else if (value & BIT(dm->isdbt_mode_bit)) {
 		reg_access(dm->reg_base + dm->isdbt_reg, 0, READ, &value);
 		priority = !!(value & BIT(dm->isdbt_bit));
-		s += sprintf(buf + s, DEV_PRIORITY_PRE "%x:%x %x:%x\t\t\t%x:%x %s\n",
+		s += scnprintf(buf + s, bufsz - s, DEV_PRIORITY_PRE "%x:%x %x:%x\t\t\t%x:%x %s\n",
 				bus_dev->r_priority | (priority << r_bit_s),
 				bus_dev->r_width | (1 << r_bit_s),
 				bus_dev->w_priority | (priority << w_bit_s),
@@ -5267,20 +5314,12 @@ static int get_demod_priority_info(char *buf)
 				priority,
 				1,
 				dm->isdbt_name);
-		if (v2->cur_dmc.force_enable)
-			v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-				"%x %x \t%2x \t%s\n",
-				v2->cur_dmc.r_priority,
-				v2->cur_dmc.w_priority,
-				dm->port_id,
-				dm->isdbt_name);
-		else
-			v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-				"%x %x \t%2x \t%s\n",
-				bus_dev->r_priority | (priority << r_bit_s),
-				bus_dev->w_priority | (priority << w_bit_s),
-				dm->port_id,
-				dm->isdbt_name);
+		v2_simplify_line("%x %x \t%2x \t%s\n",
+				v2->cur_dmc.force_enable ? v2->cur_dmc.r_priority :
+				(bus_dev->r_priority | (priority << r_bit_s)),
+				v2->cur_dmc.force_enable ? v2->cur_dmc.w_priority :
+				(bus_dev->w_priority | (priority << w_bit_s)),
+				dm->port_id, dm->isdbt_name);
 		return s;
 	}
 
@@ -5291,7 +5330,7 @@ static int get_demod_priority_info(char *buf)
 		reg_access_byte(dm->reg_base + dm->dvb_t2_reg, 0, READ, &value);
 		reg_access(dm->reg_base + dm->dvb_t2_select_reg, 0, WRITE, &dvb_t2_mode);
 		priority = !!(value & BIT(dm->dvb_t2_bit));
-		s += sprintf(buf + s, DEV_PRIORITY_PRE "%x:%x %x:%x\t\t\t%x:%x %s\n",
+		s += scnprintf(buf + s, bufsz - s, DEV_PRIORITY_PRE "%x:%x %x:%x\t\t\t%x:%x %s\n",
 				bus_dev->r_priority | (priority << r_bit_s),
 				bus_dev->r_width | (1 << r_bit_s),
 				bus_dev->w_priority | (priority << w_bit_s),
@@ -5299,20 +5338,12 @@ static int get_demod_priority_info(char *buf)
 				priority,
 				1,
 				dm->dvb_t2_name);
-		if (v2->cur_dmc.force_enable)
-			v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-				"%x %x \t%2x \t%s\n",
-				v2->cur_dmc.r_priority,
-				v2->cur_dmc.w_priority,
-				dm->port_id,
-				dm->dvb_t2_name);
-		else
-			v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-				"%x %x \t%2x \t%s\n",
-				bus_dev->r_width | (1 << r_bit_s),
-				bus_dev->w_priority | (priority << w_bit_s),
-				dm->port_id,
-				dm->dvb_t2_name);
+		v2_simplify_line("%x %x \t%2x \t%s\n",
+				v2->cur_dmc.force_enable ? v2->cur_dmc.r_priority :
+				(bus_dev->r_width | (1 << r_bit_s)),
+				v2->cur_dmc.force_enable ? v2->cur_dmc.w_priority :
+				(bus_dev->w_priority | (priority << w_bit_s)),
+				dm->port_id, dm->dvb_t2_name);
 		return s;
 	}
 
@@ -5320,11 +5351,11 @@ static int get_demod_priority_info(char *buf)
 	DEV_PRIORITY_PRE "\t\t\tonly ISDBT, DVB-T2, and DTMB modes access DDR, " \
 	"currently none of these modes is active.\n"
 
-	s += sprintf(buf + s, DEMOD_INACTIVE_DDR_MSG);
+	s += scnprintf(buf + s, bufsz - s, DEMOD_INACTIVE_DDR_MSG);
 	return s;
 }
 
-static int get_demux_priority_info(char *buf)
+static int get_demux_priority_info(char *buf, size_t bufsz)
 {
 	int s = 0;
 	unsigned int value;
@@ -5336,7 +5367,7 @@ static int get_demux_priority_info(char *buf)
 
 	demux = aml_db->priority->v2->demux;
 	if (!demux->allow_access) {
-		s += sprintf(buf + s, DEV_PRIORITY_PRE "\t\t\tinaccessible\n");
+		s += scnprintf(buf + s, bufsz - s, DEV_PRIORITY_PRE "\t\t\tinaccessible\n");
 		return s;
 	}
 
@@ -5345,7 +5376,7 @@ static int get_demux_priority_info(char *buf)
 	reg_access(demux->reg, 0, READ, &value);
 	w_priority = (value >> demux->w_bit_s) & demux->w_width;
 	r_priority = (value >> demux->r_bit_s) & demux->r_width;
-	s += sprintf(buf + s, DEV_PRIORITY_PRE "%x:%x %x:%x\t\t\t%x:%x\t%x:%x\n",
+	s += scnprintf(buf + s, bufsz - s, DEV_PRIORITY_PRE "%x:%x %x:%x\t\t\t%x:%x\t%x:%x\n",
 			r_priority,
 			demux->r_width,
 			w_priority,
@@ -5354,36 +5385,27 @@ static int get_demux_priority_info(char *buf)
 			demux->r_width,
 			w_priority,
 			demux->w_width);
-	if (v2->cur_dmc.force_enable)
-		v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-			"%x %x \t%2x \t%s\n",
-			v2->cur_dmc.r_priority,
-			v2->cur_dmc.w_priority,
-			demux->port_id,
-			get_name_by_port_bus(demux->port_id, demux->bus_id));
-	else
-		v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-			"%x %x \t%2x \t%s\n",
-			r_priority,
-			w_priority,
-			demux->port_id,
-			get_name_by_port_bus(demux->port_id, demux->bus_id));
+	v2_simplify_line("%x %x \t%2x \t%s\n",
+			v2->cur_dmc.force_enable ? v2->cur_dmc.r_priority : r_priority,
+			v2->cur_dmc.force_enable ? v2->cur_dmc.w_priority : w_priority,
+			demux->port_id, get_name_by_port_bus(demux->port_id, demux->bus_id));
 	return s;
 }
 
-static int get_audio_priority_info(char *buf)
+static int get_audio_priority_info(char *buf, size_t bufsz)
 {
 	int s = 0;
 	int i;
 	unsigned int value;
 	unsigned int audio_x;
+	unsigned int rp, wp;
 	struct audio_priority *audio;
 	struct bus_dev_priority *bus_dev;
 	struct ddr_priority_v2 *v2;
 
 	audio = aml_db->priority->v2->audio;
 	if (!audio->allow_access) {
-		s += sprintf(buf + s, DEV_PRIORITY_PRE "\t\t\tinaccessible\n");
+		s += scnprintf(buf + s, bufsz - s, DEV_PRIORITY_PRE "\t\t\tinaccessible\n");
 		return s;
 	}
 
@@ -5392,38 +5414,31 @@ static int get_audio_priority_info(char *buf)
 	reg_access(audio->reg_base + audio->reg, 0, READ, &value);
 	for (i = 0; i < audio->num; i++) {
 		reg_access(audio->reg_base + audio->audio_x[i].reg, 0, READ, &audio_x);
-		s += sprintf(buf + s, DEV_PRIORITY_PRE "%x:%x %x:%x\t\t\t%x:%x\t%x:%x %d %s\n",
-			(value >> audio->r_bit_s[audio_x & BIT(0)]) & audio->width,
+		rp = (value >> audio->r_bit_s[audio_x & BIT(0)]) & audio->width;
+		wp = (value >> audio->w_bit_s[audio_x & BIT(0)]) & audio->width;
+		s += scnprintf(buf + s, bufsz - s, DEV_PRIORITY_PRE
+			"%x:%x %x:%x\t\t\t%x:%x\t%x:%x %d %s\n",
+			rp,
 			audio->width,
-			(value >> audio->w_bit_s[audio_x & BIT(0)]) & audio->width,
+			wp,
 			audio->width,
-			(value >> audio->r_bit_s[audio_x & BIT(0)]) & audio->width,
+			rp,
 			audio->width,
-			(value >> audio->w_bit_s[audio_x & BIT(0)]) & audio->width,
+			wp,
 			audio->width,
 			audio->audio_x[i].id,
 			audio->audio_x[i].name);
-		if (v2->cur_dmc.force_enable)
-			v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-				"%x %x \t%2x %3x\t%s\n",
-				v2->cur_dmc.r_priority,
-				v2->cur_dmc.w_priority,
-				audio->port_id,
-				i,
-				audio->audio_x[i].name);
-		else
-			v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-				"%x %x \t%2x %3x\t%s\n",
-				(value >> audio->r_bit_s[audio_x & BIT(0)]) & audio->width,
-				(value >> audio->w_bit_s[audio_x & BIT(0)]) & audio->width,
-				audio->port_id,
-				i,
-				audio->audio_x[i].name);
+		v2_simplify_line("%x %x \t%2x %3x\t%s\n",
+			v2->cur_dmc.force_enable ? v2->cur_dmc.r_priority : rp,
+			v2->cur_dmc.force_enable ? v2->cur_dmc.w_priority : wp,
+			audio->port_id,
+			i,
+			audio->audio_x[i].name);
 	}
 	return s;
 }
 
-static int get_bcon_priority_info(char *buf)
+static int get_bcon_priority_info(char *buf, size_t bufsz)
 {
 	int s = 0;
 	unsigned int value;
@@ -5435,7 +5450,7 @@ static int get_bcon_priority_info(char *buf)
 
 	bcon = aml_db->priority->v2->bcon;
 	if (!bcon->allow_access) {
-		s += sprintf(buf + s, DEV_PRIORITY_PRE "\t\t\tinaccessible\n");
+		s += scnprintf(buf + s, bufsz - s, DEV_PRIORITY_PRE "\t\t\tinaccessible\n");
 		return s;
 	}
 
@@ -5444,30 +5459,22 @@ static int get_bcon_priority_info(char *buf)
 	r_bit_s = hweight8(bus_dev->r_width);
 	reg_access(bcon->reg, 0, READ, &value);
 	if (value & BIT(bcon->auto_bit)) {
-		s += sprintf(buf + s, DEV_PRIORITY_PRE
+		s += scnprintf(buf + s, bufsz - s, DEV_PRIORITY_PRE
 			"\t\t\tauto urgent, 0: fifo len >= %x, 1: fifo len < %x\n",
 			(value >> bcon->high_level_s) & bcon->level_width,
 			(value >> bcon->low_level_s) & bcon->level_width);
 	} else {
 		priority = !!(value >> BIT(bcon->urgent_bit));
-		s += sprintf(buf + s, DEV_PRIORITY_PRE "%x:%x %c:%c\t\t\t%x:%x\n",
+		s += scnprintf(buf + s, bufsz - s, DEV_PRIORITY_PRE "%x:%x %c:%c\t\t\t%x:%x\n",
 				bus_dev->r_priority | (priority << r_bit_s),
 				bus_dev->r_width | (1 << r_bit_s),
 				'-',
 				'-',
 				priority,
 				1);
-		if (v2->cur_dmc.force_enable)
-			v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-				"%x %c \t%2x \t%s\n",
-				v2->cur_dmc.r_priority,
-				'-',
-				bcon->port_id,
-				get_name_by_port_bus(bcon->port_id, bcon->bus_id));
-		else
-			v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-				"%x %c \t%2x \t%s\n",
-				bus_dev->r_priority | (priority << r_bit_s),
+		v2_simplify_line("%x %c \t%2x \t%s\n",
+				v2->cur_dmc.force_enable ? v2->cur_dmc.r_priority :
+				(bus_dev->r_priority | (priority << r_bit_s)),
 				'-',
 				bcon->port_id,
 				get_name_by_port_bus(bcon->port_id, bcon->bus_id));
@@ -5475,7 +5482,7 @@ static int get_bcon_priority_info(char *buf)
 	return s;
 }
 
-static int get_hevc_hcodec_priority_info(struct hevc_hcodec_priority *h, char *buf)
+static int get_hevc_hcodec_priority_info(struct hevc_hcodec_priority *h, char *buf, size_t bufsz)
 {
 	int s = 0;
 	int i, j, k;
@@ -5491,7 +5498,7 @@ static int get_hevc_hcodec_priority_info(struct hevc_hcodec_priority *h, char *b
 	struct ddr_priority_v2 *v2;
 
 	if (!h->allow_access) {
-		s += sprintf(buf + s, DEV_PRIORITY_PRE "\t\t\tinaccessible\n");
+		s += scnprintf(buf + s, bufsz - s, DEV_PRIORITY_PRE "\t\t\tinaccessible\n");
 		return s;
 	}
 
@@ -5520,7 +5527,7 @@ static int get_hevc_hcodec_priority_info(struct hevc_hcodec_priority *h, char *b
 			id = (unsigned char *)&rl[j][0];
 			for (k = 0; k < 8; k++) {
 				if (id[k] == h->r_id_name[i].id) {
-					s += sprintf(buf + s, DEV_PRIORITY_PRE
+					s += scnprintf(buf + s, bufsz - s, DEV_PRIORITY_PRE
 							"%x:%x %c:%c\t\t\t%x:%x %3x %s\n",
 							((j + 1) << bit_s) | def_r_priority,
 							0xf,
@@ -5530,18 +5537,10 @@ static int get_hevc_hcodec_priority_info(struct hevc_hcodec_priority *h, char *b
 							0xf,
 							h->r_id_name[i].id,
 							h->r_id_name[i].name);
-					if (v2->cur_dmc.force_enable)
-						v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-							"%x %c \t%2x %3x\t%s\n",
-							v2->cur_dmc.r_priority,
-							'-',
-							h->port_id,
-							h->r_id_name[i].id,
-							h->r_id_name[i].name);
-					else
-						v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-							"%x %c \t%2x %3x\t%s\n",
-							((j + 1) << bit_s) | def_r_priority,
+					v2_simplify_line("%x %c \t%2x %3x\t%s\n",
+							v2->cur_dmc.force_enable ?
+							v2->cur_dmc.r_priority :
+							(((j + 1) << bit_s) | def_r_priority),
 							'-',
 							h->port_id,
 							h->r_id_name[i].id,
@@ -5554,7 +5553,7 @@ static int get_hevc_hcodec_priority_info(struct hevc_hcodec_priority *h, char *b
 				break;
 		}
 		if (handled == 0) {
-			s += sprintf(buf + s, DEV_PRIORITY_PRE
+			s += scnprintf(buf + s, bufsz - s, DEV_PRIORITY_PRE
 					"%x:%x %c:%c\t\t\t%x:%x %3x %s\n",
 					def_r_priority,
 					0xf,
@@ -5564,18 +5563,9 @@ static int get_hevc_hcodec_priority_info(struct hevc_hcodec_priority *h, char *b
 					0xf,
 					h->r_id_name[i].id,
 					h->r_id_name[i].name);
-			if (v2->cur_dmc.force_enable)
-				v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-					"%x %c \t%2x %3x\t%s\n",
-					v2->cur_dmc.r_priority,
-					'-',
-					h->port_id,
-					h->r_id_name[i].id,
-					h->r_id_name[i].name);
-			else
-				v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-					"%x %c \t%2x %3x\t%s\n",
-					def_r_priority,
+			v2_simplify_line("%x %c \t%2x %3x\t%s\n",
+					v2->cur_dmc.force_enable ?
+					v2->cur_dmc.r_priority : def_r_priority,
 					'-',
 					h->port_id,
 					h->r_id_name[i].id,
@@ -5588,7 +5578,7 @@ static int get_hevc_hcodec_priority_info(struct hevc_hcodec_priority *h, char *b
 			id = (unsigned char *)&wl[j][0];
 			for (k = 0; k < 8; k++) {
 				if (id[k] == h->w_id_name[i].id) {
-					s += sprintf(buf + s, DEV_PRIORITY_PRE
+					s += scnprintf(buf + s, bufsz - s, DEV_PRIORITY_PRE
 							"%c:%c %x:%x\t\t\t%x:%x %3x %s\n",
 							'-',
 							'-',
@@ -5598,19 +5588,11 @@ static int get_hevc_hcodec_priority_info(struct hevc_hcodec_priority *h, char *b
 							0xf,
 							h->w_id_name[i].id,
 							h->w_id_name[i].name);
-					if (v2->cur_dmc.force_enable)
-						v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-							"%c %x \t%2x %3x\t%s\n",
+					v2_simplify_line("%c %x \t%2x %3x\t%s\n",
 							'-',
-							v2->cur_dmc.w_priority,
-							h->port_id,
-							h->w_id_name[i].id,
-							h->w_id_name[i].name);
-					else
-						v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-							"%c %x \t%2x %3x\t%s\n",
-							'-',
-							((j + 1) << bit_s) | def_w_priority,
+							v2->cur_dmc.force_enable ?
+							v2->cur_dmc.w_priority :
+							(((j + 1) << bit_s) | def_w_priority),
 							h->port_id,
 							h->w_id_name[i].id,
 							h->w_id_name[i].name);
@@ -5622,7 +5604,7 @@ static int get_hevc_hcodec_priority_info(struct hevc_hcodec_priority *h, char *b
 				break;
 		}
 		if (handled == 0) {
-			s += sprintf(buf + s, DEV_PRIORITY_PRE
+			s += scnprintf(buf + s, bufsz - s, DEV_PRIORITY_PRE
 					"%c:%c %x:%x\t\t\t%x:%x %3x %s\n",
 					'-',
 					'-',
@@ -5632,19 +5614,10 @@ static int get_hevc_hcodec_priority_info(struct hevc_hcodec_priority *h, char *b
 					0xf,
 					h->w_id_name[i].id,
 					h->w_id_name[i].name);
-			if (v2->cur_dmc.force_enable)
-				v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-					"%c %x \t%2x %3x\t%s\n",
+			v2_simplify_line("%c %x \t%2x %3x\t%s\n",
 					'-',
-					v2->cur_dmc.w_priority,
-					h->port_id,
-					h->w_id_name[i].id,
-					h->w_id_name[i].name);
-			else
-				v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-					"%c %x \t%2x %3x\t%s\n",
-					'-',
-					def_w_priority,
+					v2->cur_dmc.force_enable ?
+					v2->cur_dmc.w_priority : def_w_priority,
 					h->port_id,
 					h->w_id_name[i].id,
 					h->w_id_name[i].name);
@@ -5653,7 +5626,7 @@ static int get_hevc_hcodec_priority_info(struct hevc_hcodec_priority *h, char *b
 	return s;
 }
 
-static int get_vpu_super_urgent_info(unsigned char axi, unsigned char rw, char *buf)
+static int get_vpu_super_urgent_info(unsigned char axi, unsigned char rw, char *buf, size_t bufsz)
 {
 	int s = 0;
 	int i;
@@ -5679,7 +5652,7 @@ static int get_vpu_super_urgent_info(unsigned char axi, unsigned char rw, char *
 				priority = (value >> sur->axi[i].ur_bit_s) & sur->axi[i].ur_bit_w;
 				sur->axi[i].priority = priority;
 				sur->axi[i].enable = 1;
-				s += sprintf(buf + s, DEV_PRIORITY_PRE
+				s += scnprintf(buf + s, bufsz - s, DEV_PRIORITY_PRE
 						"%c:%c %c:%c\t\t\t%x:%x super vpu%d_%c\n",
 						rw ? '-' : hex_digit(bus_dev->r_priority | (priority << bit_s)),
 						rw ? '-' : hex_digit(width | (sur->axi[i].ur_bit_w << bit_s)),
@@ -5692,7 +5665,7 @@ static int get_vpu_super_urgent_info(unsigned char axi, unsigned char rw, char *
 			} else {
 				sur->axi[i].priority = 0;
 				sur->axi[i].enable = 0;
-				s += sprintf(buf + s, DEV_PRIORITY_PRE
+				s += scnprintf(buf + s, bufsz - s, DEV_PRIORITY_PRE
 						"%c:%c %c:%c\t\t\t%x:%x super vpu%d_%c\n",
 						rw ? '-' : hex_digit(bus_dev->r_priority),
 						rw ? '-' : hex_digit(width),
@@ -5811,7 +5784,7 @@ static void vpu_cal_dev_sur_top(struct vpu_top *top, struct vpu_top_map *map,
 	vpu_cal_dev_sur_from_top_priority(top, *top_priority, sur_priority, dev_priority);
 }
 
-static int get_vpu_dev_info(struct vpu_top *top, struct vpu_top_map *map, char *buf)
+static int get_vpu_dev_info(struct vpu_top *top, struct vpu_top_map *map, char *buf, size_t bufsz)
 {
 	int s = 0;
 	int i, j, k, l;
@@ -5848,7 +5821,7 @@ static int get_vpu_dev_info(struct vpu_top *top, struct vpu_top_map *map, char *
 						((map->dev[j].level & 0xf) == k)) {
 					vpu_cal_dev_sur_top(top, map, &map->dev[j], &priority, &top_priority,
 							    &sur_priority, &dev_priority);
-					s += sprintf(buf + s, DEV_PRIORITY_PRE
+					s += scnprintf(buf + s, bufsz - s, DEV_PRIORITY_PRE
 						"%c:%c %c:%c\t\t\t%x:%x\t%x:%x",
 						rw ? '-' : hex_digit(dev_priority),
 						rw ? '-' : hex_digit(0xf),
@@ -5859,28 +5832,28 @@ static int get_vpu_dev_info(struct vpu_top *top, struct vpu_top_map *map, char *
 						top_priority,
 						map->ur_bit_w);
 					if (priority > map->dev[j].ur_bit_w)
-						s += sprintf(buf + s, "\t\t%c:%x %2x %s\n",
+						s += scnprintf(buf + s, bufsz - s,
+							"\t\t%c:%x %2x %s\n",
 							priority,
 							map->dev[j].ur_bit_w,
 							map->dev[j].id,
 							get_vpu_name(top, rw, map->dev[j].id));
 					else
-						s += sprintf(buf + s, "\t\t%x:%x %2x %s\n",
+						s += scnprintf(buf + s, bufsz - s,
+							"\t\t%x:%x %2x %s\n",
 							priority,
 							map->dev[j].ur_bit_w,
 							map->dev[j].id,
 							get_vpu_name(top, rw, map->dev[j].id));
 					if (v2->cur_dmc.force_enable)
-						v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-							"%c %c \t%2x %3x\t%s\n",
+						v2_simplify_line("%c %c \t%2x %3x\t%s\n",
 							rw ? '-' : hex_digit(v2->cur_dmc.r_priority),
 							rw ? hex_digit(v2->cur_dmc.w_priority) : '-',
 							top->port_id,
 							map->dev[j].id,
 							get_vpu_name(top, rw, map->dev[j].id));
 					else if (priority <= map->dev[j].ur_bit_w)
-						v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-							"%c %c \t%2x %3x\t%s\n",
+						v2_simplify_line("%c %c \t%2x %3x\t%s\n",
 							rw ? '-' : hex_digit(dev_priority),
 							rw ? hex_digit(dev_priority) : '-',
 							top->port_id,
@@ -5892,7 +5865,7 @@ static int get_vpu_dev_info(struct vpu_top *top, struct vpu_top_map *map, char *
 		} else {
 			vpu_cal_dev_sur_top(top, map, &map->dev[j], &priority, &top_priority,
 					    &sur_priority, &dev_priority);
-			s += sprintf(buf + s, DEV_PRIORITY_PRE
+			s += scnprintf(buf + s, bufsz - s, DEV_PRIORITY_PRE
 				"%c:%c %c:%c\t\t\t%x:%x\t%x:%x",
 				rw ? '-' : hex_digit(dev_priority),
 				rw ? '-' : 0xf,
@@ -5903,33 +5876,31 @@ static int get_vpu_dev_info(struct vpu_top *top, struct vpu_top_map *map, char *
 				top_priority,
 				map->ur_bit_w);
 			if (priority > map->dev[j].ur_bit_w)
-				s += sprintf(buf + s, "\t%c:%x %2x %s\n",
+				s += scnprintf(buf + s, bufsz - s, "\t%c:%x %2x %s\n",
 					priority,
 					map->dev[j].ur_bit_w,
 					map->dev[j].id,
 					get_vpu_name(top, rw, map->dev[j].id));
 			else
-				s += sprintf(buf + s, "\t%x:%x %2x %s\n",
+				s += scnprintf(buf + s, bufsz - s, "\t%x:%x %2x %s\n",
 					priority,
 					map->dev[j].ur_bit_w,
 					map->dev[j].id,
 					get_vpu_name(top, rw, map->dev[j].id));
 			if (v2->cur_dmc.force_enable)
-				v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-					"%c %c \t%2x %3x\t%s\n",
-					rw ? '-' : hex_digit(v2->cur_dmc.r_priority),
-					rw ? hex_digit(v2->cur_dmc.w_priority) : '-',
-					top->port_id,
-					map->dev[j].id,
-					get_vpu_name(top, rw, map->dev[j].id));
+				v2_simplify_line("%c %c \t%2x %3x\t%s\n",
+						rw ? '-' : hex_digit(v2->cur_dmc.r_priority),
+						rw ? hex_digit(v2->cur_dmc.w_priority) : '-',
+						top->port_id,
+						map->dev[j].id,
+						get_vpu_name(top, rw, map->dev[j].id));
 			else if (priority <= map->dev[j].ur_bit_w)
-				v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-					"%c %c \t%2x %3x\t%s\n",
-					rw ? '-' : hex_digit(dev_priority),
-					rw ? hex_digit(dev_priority) : '-',
-					top->port_id,
-					map->dev[j].id,
-					get_vpu_name(top, rw, map->dev[j].id));
+				v2_simplify_line("%c %c \t%2x %3x\t%s\n",
+						rw ? '-' : hex_digit(dev_priority),
+						rw ? hex_digit(dev_priority) : '-',
+						top->port_id,
+						map->dev[j].id,
+						get_vpu_name(top, rw, map->dev[j].id));
 			map->dev[j].flag |= BIT(VPU_URGENT_HANDLED);
 		}
 	}
@@ -5939,7 +5910,7 @@ static int get_vpu_dev_info(struct vpu_top *top, struct vpu_top_map *map, char *
 	return s;
 }
 
-static int get_vpu_top_info(struct vpu_top *top, char *buf)
+static int get_vpu_top_info(struct vpu_top *top, char *buf, size_t bufsz)
 {
 	int s = 0;
 	int i, j;
@@ -5964,7 +5935,7 @@ static int get_vpu_top_info(struct vpu_top *top, char *buf)
 		top_priority = (top_reg >> map->ur_bit_s) & map->ur_bit_w;
 		map->priority = top_priority;
 		vpu_cal_dev_sur_from_top_priority(top, top_priority, &sur_priority, &dev_priority);
-		s += sprintf(buf + s, DEV_PRIORITY_PRE
+		s += scnprintf(buf + s, bufsz - s, DEV_PRIORITY_PRE
 				"%c:%c %c:%c\t\t\t%x:%x\t%x:%x top%x\n",
 				rw ? '-' : hex_digit(dev_priority),
 				rw ? '-' : hex_digit(0xf),
@@ -5977,7 +5948,7 @@ static int get_vpu_top_info(struct vpu_top *top, char *buf)
 				i);
 		if (!map->dev) {
 			for (j = 0; j < map->num; j++) {
-				s += sprintf(buf + s, DEV_PRIORITY_PRE
+				s += scnprintf(buf + s, bufsz - s, DEV_PRIORITY_PRE
 					"%c:%c %c:%c\t\t\t%x:%x\t%x:%x %2x %s\n",
 					rw ? '-' : hex_digit(dev_priority),
 					rw ? '-' : hex_digit(0xf),
@@ -5991,13 +5962,13 @@ static int get_vpu_top_info(struct vpu_top *top, char *buf)
 					get_vpu_name(top, rw, map->id[j]));
 			}
 		} else {
-			s += get_vpu_dev_info(top, map, buf + s);
+			s += get_vpu_dev_info(top, map, buf + s, bufsz - s);
 		}
 	}
 	return s;
 }
 
-static int get_vpu_priority_info(unsigned char port_id, char *buf)
+static int get_vpu_priority_info(unsigned char port_id, char *buf, size_t bufsz)
 {
 	int s = 0;
 	int i;
@@ -6011,20 +5982,22 @@ static int get_vpu_priority_info(unsigned char port_id, char *buf)
 	for (i = 0; i < vpu->num; i++) {
 		if (port_id == top[i].port_id) {
 			if (!vpu->allow_access) {
-				s += sprintf(buf + s, DEV_PRIORITY_PRE "\t\t\tinaccessible\n");
+				s += scnprintf(buf + s, bufsz - s, DEV_PRIORITY_PRE
+					"\t\t\tinaccessible\n");
 				return s;
 			}
 			handle_routing(&top[i]);
-			s += get_vpu_super_urgent_info(top[i].axi, top[i].rw, buf + s);
-			s += get_vpu_top_info(&top[i], buf + s);
+			s += get_vpu_super_urgent_info(top[i].axi, top[i].rw, buf + s, bufsz - s);
+			s += get_vpu_top_info(&top[i], buf + s, bufsz - s);
 		}
 	}
 	return s;
 }
 
-static int dev_priority_display(int port_id, int bus_id, char *buf)
+static int dev_priority_display(int port_id, int bus_id, char *buf, size_t bufsz)
 {
 	int s = 0;
+	unsigned char rp, wp;
 	struct ddr_priority_v2 *v2;
 	struct bus_dev_priority *bus_dev;
 
@@ -6032,52 +6005,44 @@ static int dev_priority_display(int port_id, int bus_id, char *buf)
 	bus_dev = &v2->bus_dev[v2->cur_bus_dev];
 
 	if (port_id == v2->demod->port_id) {
-		s += get_demod_priority_info(buf + s);
+		s += get_demod_priority_info(buf + s, bufsz - s);
 		return s;
 	}
 	if (port_id == v2->demux->port_id) {
-		s += get_demux_priority_info(buf + s);
+		s += get_demux_priority_info(buf + s, bufsz - s);
 		return s;
 	}
 	if (port_id == v2->audio->port_id) {
-		s += get_audio_priority_info(buf + s);
+		s += get_audio_priority_info(buf + s, bufsz - s);
 		return s;
 	}
 	if (port_id == v2->bcon->port_id) {
-		s += get_bcon_priority_info(buf + s);
+		s += get_bcon_priority_info(buf + s, bufsz - s);
 		return s;
 	}
 	if (port_id == v2->hevc->port_id) {
-		s += get_hevc_hcodec_priority_info(v2->hevc, buf + s);
+		s += get_hevc_hcodec_priority_info(v2->hevc, buf + s, bufsz - s);
 		return s;
 	}
 	if (port_id == v2->hcodec->port_id) {
-		s += get_hevc_hcodec_priority_info(v2->hcodec, buf + s);
+		s += get_hevc_hcodec_priority_info(v2->hcodec, buf + s, bufsz - s);
 		return s;
 	}
-	s += get_vpu_priority_info(port_id, buf + s);
+	s += get_vpu_priority_info(port_id, buf + s, bufsz - s);
 	if (!s) {
-		if (v2->cur_dmc.force_enable)
-			v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-				"%c %c \t%2x \t%s\n",
-				bus_dev->r_width ? hex_digit(v2->cur_dmc.r_priority) : '-',
-				bus_dev->w_width ? hex_digit(v2->cur_dmc.w_priority) : '-',
-				port_id,
-				get_name_by_port_bus(port_id, bus_id));
-		else
-			v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-				"%c %c \t%2x \t%s\n",
-				bus_dev->r_width ? hex_digit(bus_dev->r_priority) : '-',
-				bus_dev->w_width ? hex_digit(bus_dev->w_priority) : '-',
-				port_id,
-				get_name_by_port_bus(port_id, bus_id));
+		rp = v2->cur_dmc.force_enable ? v2->cur_dmc.r_priority : bus_dev->r_priority;
+		wp = v2->cur_dmc.force_enable ? v2->cur_dmc.w_priority : bus_dev->w_priority;
+		v2_simplify_line("%c %c \t%2x \t%s\n",
+				bus_dev->r_width ? hex_digit(rp) : '-',
+				bus_dev->w_width ? hex_digit(wp) : '-',
+				port_id, get_name_by_port_bus(port_id, bus_id));
 	} else if (strstr(buf, "inaccessible"))
-		v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-			"n n \t%2x \t%s\n", port_id, get_name_by_port_bus(port_id, bus_id));
+		v2_simplify_line("n n \t%2x \t%s\n",
+				port_id, get_name_by_port_bus(port_id, bus_id));
 	return s;
 }
 
-static int bus_dev_priority_display(int idx, char *buf)
+static int bus_dev_priority_display(int idx, char *buf, size_t bufsz)
 {
 	int i;
 	int s = 0;
@@ -6095,25 +6060,27 @@ static int bus_dev_priority_display(int idx, char *buf)
 		bus_dev->r_priority = (value >> bus_dev->r_bit_s) & bus_dev->r_width;
 	}
 
-	s += sprintf(buf + s, "\t\t%c:%c %c:%c %2x %-12s\n",
+	s += scnprintf(buf + s, bufsz - s, "\t\t%c:%c %c:%c %2x %-12s\n",
 			bus_dev->r_width ? hex_digit(bus_dev->r_priority) : '-',
 			bus_dev->r_width ? hex_digit(bus_dev->r_width) : '-',
 			bus_dev->w_width ? hex_digit(bus_dev->w_priority) : '-',
 			bus_dev->w_width ? hex_digit(bus_dev->w_width) : '-',
 			bus_dev->port_id,
 			get_name_by_port_bus(bus_dev->port_id, bus_dev->bus_id));
-	s += dev_priority_display(bus_dev->port_id, bus_dev->bus_id, buf + s);
+	s += dev_priority_display(bus_dev->port_id, bus_dev->bus_id, buf + s, bufsz - s);
 	for (i = 0; i < bus_dev->num; i++) {
-		s += sprintf(buf + s, "\t\t        %2x %-12s\n",
+		s += scnprintf(buf + s, bufsz - s, "\t\t        %2x %-12s\n",
 				bus_dev->share_dev[i],
 				get_name_by_port_bus(bus_dev->share_dev[i], bus_dev->bus_id));
-		s += dev_priority_display(bus_dev->share_dev[i], bus_dev->bus_id, buf + s);
+		s += dev_priority_display(bus_dev->share_dev[i], bus_dev->bus_id,
+					  buf + s, bufsz - s);
 	}
 
 	return s;
 }
 
 #define SPLIT_LINE "------------------------------------------------------------------------------\n"
+static DEFINE_MUTEX(prio_v2_buf_mutex);
 static ssize_t priority_v2_display(char *buf, loff_t pos, size_t count)
 {
 	int i, j;
@@ -6124,36 +6091,40 @@ static ssize_t priority_v2_display(char *buf, loff_t pos, size_t count)
 	char *detailed_buf;
 
 	v2 = aml_db->priority->v2;
+	mutex_lock(&prio_v2_buf_mutex);
 	if (!pos) {
 		port_desc = aml_db->port_desc;
 		real_ports = aml_db->real_ports;
 
 		v2->simplify_index = 0;
-		if (!v2->simplify_buf)
+		if (!v2->simplify_buf) {
+			mutex_unlock(&prio_v2_buf_mutex);
 			return -ENOMEM;
-		v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-				"version: %d\n", aml_db->priority->ver);
-		v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-				SPLIT_LINE);
-		v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-				"r w \tid sid\tname\n");
-		detailed_buf = kmalloc(0x3000, GFP_KERNEL);
-		if (!detailed_buf)
+		}
+		v2_simplify_line("version: %d\n", aml_db->priority->ver);
+		v2_simplify_line(SPLIT_LINE);
+		v2_simplify_line("r w \tid sid\tname\n");
+		detailed_buf = kmalloc(V2_DETAILED_BUF_SIZE, GFP_KERNEL);
+		if (!detailed_buf) {
+			mutex_unlock(&prio_v2_buf_mutex);
 			return -ENOMEM;
-		s += sprintf(detailed_buf + s, SPLIT_LINE);
-		s += sprintf(detailed_buf + s, "dmc\t\tdevice\t\t\tinside device\n");
-		s += sprintf(detailed_buf + s, " b f r:m w:m\tr:m w:m\tid name\t\n");
-		s += sprintf(detailed_buf + s, SPLIT_LINE);
+		}
+		s += scnprintf(detailed_buf + s, V2_DETAILED_BUF_SIZE - s, SPLIT_LINE);
+		s += scnprintf(detailed_buf + s, V2_DETAILED_BUF_SIZE - s,
+			       "dmc\t\tdevice\t\t\tinside device\n");
+		s += scnprintf(detailed_buf + s, V2_DETAILED_BUF_SIZE - s,
+			       " b f r:m w:m\tr:m w:m\tid name\t\n");
+		s += scnprintf(detailed_buf + s, V2_DETAILED_BUF_SIZE - s, SPLIT_LINE);
 		for (i = 0; i < v2->dmc_num; i++) {
-			s += dmc_priority_display(i, detailed_buf + s);
+			s += dmc_priority_display(i, detailed_buf + s, V2_DETAILED_BUF_SIZE - s);
 			for (j = 0; j < v2->bus_dev_num; j++) {
 				if (v2->dmc[i].bus_id == v2->bus_dev[j].bus_id)
-					s += bus_dev_priority_display(j, detailed_buf + s);
+					s += bus_dev_priority_display(j, detailed_buf + s,
+								      V2_DETAILED_BUF_SIZE - s);
 			}
 		}
-		s += sprintf(detailed_buf + s, SPLIT_LINE);
-		v2->simplify_index += sprintf(v2->simplify_buf + v2->simplify_index,
-				"%s", detailed_buf);
+		s += scnprintf(detailed_buf + s, V2_DETAILED_BUF_SIZE - s, SPLIT_LINE);
+		v2_simplify_line("%s", detailed_buf);
 		kfree(detailed_buf);
 		s = memory_read_from_buffer(buf, count, &pos, v2->simplify_buf,
 				v2->simplify_index);
@@ -6161,6 +6132,7 @@ static ssize_t priority_v2_display(char *buf, loff_t pos, size_t count)
 		s = memory_read_from_buffer(buf, count, &pos, v2->simplify_buf,
 				v2->simplify_index);
 	}
+	mutex_unlock(&prio_v2_buf_mutex);
 	return s;
 }
 
@@ -7451,6 +7423,7 @@ ssize_t priority_display(char *buf, loff_t pos, size_t count)
 
 	mutex_lock(&prio_v1_buf_mutex);
 	if (!ppos) {
+		kvfree(ddr_priority.v1_buf);
 		ddr_priority.v1_buf = NULL;
 		ddr_priority.v1_buf_size = 0;
 
@@ -7575,6 +7548,9 @@ int get_max_priority(unsigned int bus_id, char rw)
 {
 	struct ddr_priority_v2 *v2;
 
+	if (!aml_db || !aml_db->priority)
+		return -ENODEV;
+
 	v2 = aml_db->priority->v2;
 	if (!v2)
 		return get_max_priority_v1(bus_id, rw);
@@ -7586,6 +7562,9 @@ EXPORT_SYMBOL(get_max_priority);
 int set_max_priority(unsigned int bus_id, unsigned char priority, char rw)
 {
 	struct ddr_priority_v2 *v2;
+
+	if (!aml_db || !aml_db->priority)
+		return -ENODEV;
 
 	v2 = aml_db->priority->v2;
 	if (!v2)
@@ -7601,6 +7580,9 @@ int get_dmc_priority(unsigned int bus_id, char rw)
 	int i;
 	struct ddr_priority_v2 *v2;
 	struct dmc_priority *dmc;
+
+	if (!aml_db || !aml_db->priority)
+		return -ENODEV;
 
 	v2 = aml_db->priority->v2;
 	if (!v2) {
@@ -7622,9 +7604,9 @@ int get_dmc_priority(unsigned int bus_id, char rw)
 	dmc = &aml_db->priority->v2->dmc[i];
 	reg_access(dmc->reg_base + dmc->offset, 0, READ, &value);
 	if (rw == 'w')
-		value = (value >> dmc->w_bit_s) & dmc->w_bit_s;
+		value = (value >> dmc->w_bit_s) & dmc->width;
 	else if (rw == 'r')
-		value = (value >> dmc->r_bit_s) & dmc->r_bit_s;
+		value = (value >> dmc->r_bit_s) & dmc->width;
 
 	return value;
 }
@@ -7636,6 +7618,9 @@ int set_dmc_priority(unsigned int bus_id, unsigned char priority, char rw)
 	int i;
 	struct ddr_priority_v2 *v2;
 	struct dmc_priority *dmc;
+
+	if (!aml_db || !aml_db->priority)
+		return -ENODEV;
 
 	v2 = aml_db->priority->v2;
 	if (!v2) {
@@ -7772,6 +7757,9 @@ int get_dev_priority(unsigned int port_id, char rw)
 	struct ddr_priority_v2 *v2;
 	struct bus_dev_priority *bus_dev;
 
+	if (!aml_db || !aml_db->priority)
+		return -ENODEV;
+
 	v2 = aml_db->priority->v2;
 	if (!v2) {
 		return get_dev_priority_v1(port_id, rw);
@@ -7811,6 +7799,9 @@ int set_dev_priority(unsigned int port_id, unsigned char priority, char rw)
 	int i;
 	struct ddr_priority_v2 *v2;
 	struct bus_dev_priority *bus_dev;
+
+	if (!aml_db || !aml_db->priority)
+		return -ENODEV;
 
 	v2 = aml_db->priority->v2;
 	if (!v2) {
@@ -7864,6 +7855,9 @@ int set_vpu_super_priority(unsigned char axi, char rw, unsigned char priority)
 	unsigned int value;
 	int i;
 	int rw_i;
+
+	if (!aml_db || !aml_db->priority)
+		return -ENODEV;
 
 	v2 = aml_db->priority->v2;
 	if (!v2) {
@@ -7928,6 +7922,9 @@ int set_vpu_top_priority(unsigned char axi, char rw, unsigned char top_i, unsign
 	int i;
 	int rw_i;
 
+	if (!aml_db || !aml_db->priority)
+		return -ENODEV;
+
 	v2 = aml_db->priority->v2;
 	if (!v2) {
 		if (aml_db->prio_ops && aml_db->prio_ops->set_vpu_top_priority)
@@ -7988,6 +7985,9 @@ int set_vpu_sub_dev_priority(unsigned char axi, char rw, unsigned int id, unsign
 	int i, j;
 	int rw_i;
 	int find = 0;
+
+	if (!aml_db || !aml_db->priority)
+		return -ENODEV;
 
 	v2 = aml_db->priority->v2;
 	if (!v2) {
@@ -8068,6 +8068,9 @@ int set_demod_priority(unsigned char priority)
 	struct ddr_priority_v2 *v2;
 	struct demod_priority *dm;
 
+	if (!aml_db || !aml_db->priority)
+		return -ENODEV;
+
 	v2 = aml_db->priority->v2;
 	if (!v2) {
 		if (aml_db->prio_ops && aml_db->prio_ops->set_demod_priority)
@@ -8130,6 +8133,9 @@ int set_demux_priority(unsigned char priority, char rw)
 	struct ddr_priority_v2 *v2;
 	struct demux_priority *demux;
 
+	if (!aml_db || !aml_db->priority)
+		return -ENODEV;
+
 	v2 = aml_db->priority->v2;
 	if (!v2) {
 		if (aml_db->prio_ops && aml_db->prio_ops->set_demux_priority)
@@ -8177,6 +8183,9 @@ int set_audio_x_select_priority(char x, char ugt)
 	struct audio_priority *audio;
 	int i;
 
+	if (!aml_db || !aml_db->priority)
+		return -ENODEV;
+
 	v2 = aml_db->priority->v2;
 	if (!v2) {
 		if (aml_db->prio_ops && aml_db->prio_ops->set_audio_x_select_priority)
@@ -8215,6 +8224,9 @@ int set_audio_priority(unsigned char idx, unsigned char priority, char rw)
 	unsigned int value;
 	struct ddr_priority_v2 *v2;
 	struct audio_priority *audio;
+
+	if (!aml_db || !aml_db->priority)
+		return -ENODEV;
 
 	v2 = aml_db->priority->v2;
 	if (!v2) {
@@ -8265,6 +8277,9 @@ int show_audio_priority_setting(void)
 	char buf[256];
 	int s = 0;
 
+	if (!aml_db || !aml_db->priority)
+		return -ENODEV;
+
 	v2 = aml_db->priority->v2;
 	if (!v2) {
 		if (aml_db->prio_ops && aml_db->prio_ops->show_audio_priority_setting)
@@ -8306,6 +8321,9 @@ int set_bcon_hw_urgent(unsigned char low, unsigned char high)
 	struct ddr_priority_v2 *v2;
 	struct bcon_priority *bcon;
 
+	if (!aml_db || !aml_db->priority)
+		return -ENODEV;
+
 	v2 = aml_db->priority->v2;
 	if (!v2) {
 		if (aml_db->prio_ops && aml_db->prio_ops->set_bcon_hw_urgent)
@@ -8345,6 +8363,9 @@ int set_bcon_sw_urgent(unsigned char ugt)
 	struct ddr_priority_v2 *v2;
 	struct bcon_priority *bcon;
 
+	if (!aml_db || !aml_db->priority)
+		return -ENODEV;
+
 	v2 = aml_db->priority->v2;
 	if (!v2) {
 		if (aml_db->prio_ops && aml_db->prio_ops->set_bcon_sw_urgent)
@@ -8378,6 +8399,9 @@ int show_bcon_priority_setting(void)
 	unsigned int value;
 	struct ddr_priority_v2 *v2;
 	struct bcon_priority *bcon;
+
+	if (!aml_db || !aml_db->priority)
+		return -ENODEV;
 
 	v2 = aml_db->priority->v2;
 	if (!v2) {
@@ -8452,6 +8476,9 @@ int set_hevc_level_id(char rw, unsigned char level, unsigned char i, unsigned ch
 {
 	struct ddr_priority_v2 *v2;
 
+	if (!aml_db || !aml_db->priority)
+		return -ENODEV;
+
 	v2 = aml_db->priority->v2;
 	if (!v2) {
 		if (aml_db->prio_ops && aml_db->prio_ops->set_hevc_level_id)
@@ -8465,6 +8492,9 @@ EXPORT_SYMBOL(set_hevc_level_id);
 int set_hcodec_level_id(char rw, unsigned char level, unsigned char i, unsigned char id)
 {
 	struct ddr_priority_v2 *v2;
+
+	if (!aml_db || !aml_db->priority)
+		return -ENODEV;
 
 	v2 = aml_db->priority->v2;
 	if (!v2) {
@@ -8517,6 +8547,9 @@ int set_hevc_low_priority(char rw, unsigned char priority)
 {
 	struct ddr_priority_v2 *v2;
 
+	if (!aml_db || !aml_db->priority)
+		return -ENODEV;
+
 	v2 = aml_db->priority->v2;
 	if (!v2) {
 		if (aml_db->prio_ops && aml_db->prio_ops->set_hevc_low_priority)
@@ -8530,6 +8563,9 @@ EXPORT_SYMBOL(set_hevc_low_priority);
 int set_hcodec_low_priority(char rw, unsigned char priority)
 {
 	struct ddr_priority_v2 *v2;
+
+	if (!aml_db || !aml_db->priority)
+		return -ENODEV;
 
 	v2 = aml_db->priority->v2;
 	if (!v2) {
@@ -8610,6 +8646,9 @@ int show_hevc_priority_setting(void)
 {
 	struct ddr_priority_v2 *v2;
 
+	if (!aml_db || !aml_db->priority)
+		return -ENODEV;
+
 	v2 = aml_db->priority->v2;
 	if (!v2) {
 		if (aml_db->prio_ops && aml_db->prio_ops->show_hevc_priority_setting)
@@ -8624,6 +8663,9 @@ int show_hcodec_priority_setting(void)
 {
 	struct ddr_priority_v2 *v2;
 
+	if (!aml_db || !aml_db->priority)
+		return -ENODEV;
+
 	v2 = aml_db->priority->v2;
 	if (!v2) {
 		if (aml_db->prio_ops && aml_db->prio_ops->show_hcodec_priority_setting)
@@ -8637,6 +8679,9 @@ EXPORT_SYMBOL(show_hcodec_priority_setting);
 int set_device_accessible(char *dev, unsigned char access)
 {
 	struct ddr_priority_v2 *v2;
+
+	if (!aml_db || !aml_db->priority)
+		return -ENODEV;
 
 	v2 = aml_db->priority->v2;
 	if (!v2) {

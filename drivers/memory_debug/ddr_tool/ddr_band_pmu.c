@@ -223,7 +223,7 @@ static int ddr_bw_pmu_event_init(struct perf_event *event)
 	struct ddr_bw_pmu *pmu = to_ddr_bw_pmu(event->pmu);
 	int dmc, type, ch;
 
-	if (event->attr.type != event->pmu->type)
+	if (!event->pmu || event->attr.type != event->pmu->type)
 		return -ENOENT;
 
 	if (is_sampling_event(event) || event->attach_state & PERF_ATTACH_TASK)
@@ -304,18 +304,30 @@ static void ddr_bw_pmu_event_read(struct perf_event *event)
 	int dmc  = DDR_BW_PMU_CONFIG_DMC(event->attr.config);
 	int type = DDR_BW_PMU_CONFIG_TYPE(event->attr.config);
 	int ch   = DDR_BW_PMU_CONFIG_CH(event->attr.config);
-	u64 val = 0, prev;
+	u64 val = 0, prev, grant = 0, pb1, pb2;
+	int got;
 #if DDR_BW_PMU_READ_RATE
 	u64 now, delta, rate;
 #endif
 	unsigned long flags;
 
 	raw_spin_lock_irqsave(&db->pmu_lock, flags);
-	val = ddr_bw_pmu_perf_bytes(pmu, dmc, type, ch);
-	if (db->ops && db->ops->read_grant) {
+	pb1 = ddr_bw_pmu_perf_bytes(pmu, dmc, type, ch);
+	raw_spin_unlock_irqrestore(&db->pmu_lock, flags);
+
+	/* skip if IRQ is handling */
+	got = raw_spin_trylock_irqsave(&db->grant_lock, flags);
+	if (got && db->ops && db->ops->read_grant) {
 		db->ops->read_grant(db, &dg, pmu->dg_perf);
-		val += ddr_bw_pmu_grant_bytes(pmu, dmc, type, ch, &dg, pmu->dg_perf);
+		grant = ddr_bw_pmu_grant_bytes(pmu, dmc, type, ch, &dg, pmu->dg_perf);
 	}
+	if (got)
+		raw_spin_unlock_irqrestore(&db->grant_lock, flags);
+
+	raw_spin_lock_irqsave(&db->pmu_lock, flags);
+	pb2 = ddr_bw_pmu_perf_bytes(pmu, dmc, type, ch);
+	/* skip grant if perf data update by irq */
+	val = (pb1 == pb2) ? pb2 + grant : pb2;
 
 	/* snapshot accumulated bytes, count only the delta of each read */
 	prev = local64_xchg(&event->hw.prev_count, val);
@@ -349,15 +361,25 @@ static void ddr_bw_pmu_event_start(struct perf_event *event, int flags)
 	int dmc  = DDR_BW_PMU_CONFIG_DMC(event->attr.config);
 	int type = DDR_BW_PMU_CONFIG_TYPE(event->attr.config);
 	int ch   = DDR_BW_PMU_CONFIG_CH(event->attr.config);
-	u64 val = 0;
+	u64 val = 0, grant = 0, pb1, pb2;
+	int got;
 	unsigned long pmu_flags;
 
 	raw_spin_lock_irqsave(&db->pmu_lock, pmu_flags);
-	val = ddr_bw_pmu_perf_bytes(pmu, dmc, type, ch);
-	if (db->ops && db->ops->read_grant) {
+	pb1 = ddr_bw_pmu_perf_bytes(pmu, dmc, type, ch);
+	raw_spin_unlock_irqrestore(&db->pmu_lock, pmu_flags);
+
+	got = raw_spin_trylock_irqsave(&db->grant_lock, pmu_flags);
+	if (got && db->ops && db->ops->read_grant) {
 		db->ops->read_grant(db, &dg, pmu->dg_perf);
-		val += ddr_bw_pmu_grant_bytes(pmu, dmc, type, ch, &dg, pmu->dg_perf);
+		grant = ddr_bw_pmu_grant_bytes(pmu, dmc, type, ch, &dg, pmu->dg_perf);
 	}
+	if (got)
+		raw_spin_unlock_irqrestore(&db->grant_lock, pmu_flags);
+
+	raw_spin_lock_irqsave(&db->pmu_lock, pmu_flags);
+	pb2 = ddr_bw_pmu_perf_bytes(pmu, dmc, type, ch);
+	val = (pb1 == pb2) ? pb2 + grant : pb2;
 	local64_set(&event->hw.prev_count, val);
 #if DDR_BW_PMU_READ_RATE
 	local64_set(&event->hw.period_left, sched_clock());
@@ -448,7 +470,7 @@ static int ddr_bw_pmu_cpu_offline(unsigned int cpu, struct hlist_node *node)
 	struct ddr_bw_pmu *pmu = hlist_entry_safe(node, struct ddr_bw_pmu, node);
 	int target;
 
-	if (cpu != pmu->cpu)
+	if (!pmu || cpu != pmu->cpu)
 		return 0;
 
 	target = cpumask_any_but(cpu_online_mask, cpu);

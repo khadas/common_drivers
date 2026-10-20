@@ -1766,7 +1766,7 @@ int __init ddr_find_port_desc_type(int cpu_type, struct ddr_port_desc **desc, in
 
 unsigned long dmc_rw(unsigned long addr, unsigned long value, int rw)
 {
-	struct arm_smccc_res smccc;
+	struct arm_smccc_res smccc = {0};
 
 	arm_smccc_smc(DMC_MON_RW, addr, value, rw, 0, 0, 0, 0, &smccc);
 	return smccc.a0;

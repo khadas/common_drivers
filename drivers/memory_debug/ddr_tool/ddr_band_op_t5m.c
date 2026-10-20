@@ -16,6 +16,7 @@
 #include <linux/of_platform.h>
 #include "ddr_bandwidth.h"
 #include <linux/io.h>
+#include <linux/sched/clock.h>
 #include <linux/slab.h>
 
 #define DMC_MON_CTRL0			((0x0010 << 2))
@@ -168,7 +169,7 @@ static void t5m_dmc_bandwidth_init(struct ddr_bandwidth *db)
 static void t5m_read_grant(struct ddr_bandwidth *db, struct ddr_grant *dg,
 			   struct ddr_grant *dg_perf)
 {
-	unsigned int i, off, d;
+	unsigned int i, off, d, val;
 	void *io;
 	struct ddr_grant *dg_tmp;
 
@@ -176,16 +177,19 @@ static void t5m_read_grant(struct ddr_bandwidth *db, struct ddr_grant *dg,
 		io = db->ddr_reg[d];
 		dg_tmp = dg_perf ? &dg_perf[d] : &db->data_extern[d].dg;
 
-		dg->all_grant    += readl(io + DMC_MON_ALL_BW);
-		dg->all_grant16  += readl(io + DMC_MON_ALL16_BW);
+		val = readl(io + DMC_MON_ALL_BW);
+		dg->all_grant += val;
+		dg_tmp->all_grant = val;
 
-		dg_tmp->all_grant = readl(io + DMC_MON_ALL_BW);
-		dg_tmp->all_grant16 = readl(io + DMC_MON_ALL16_BW);
+		val = readl(io + DMC_MON_ALL16_BW);
+		dg->all_grant16 += val;
+		dg_tmp->all_grant16 = val;
 
 		for (i = 0; i < db->channels; i++) {
 			off = i * 16 + DMC_MON0_BW;
-			dg->channel_grant[i] += readl(io + off);
-			dg_tmp->channel_grant[i] = readl(io + off);
+			val = readl(io + off);
+			dg->channel_grant[i] += val;
+			dg_tmp->channel_grant[i] = val;
 		}
 	}
 
@@ -208,15 +212,22 @@ static void t5m_read_grant(struct ddr_bandwidth *db, struct ddr_grant *dg,
 static int t5m_handle_irq(struct ddr_bandwidth *db, struct ddr_grant *dg)
 {
 	unsigned int val, d;
+	unsigned long long t_ns;
 	void *io;
 	int ret = -1;
 
 	for (d = 0; d < db->dmc_number; d++) {
 		io = db->ddr_reg[d];
+		t_ns = sched_clock();
 		do {
 			val = readl(io + DMC_MON_CTRL0);
 			if (val & DMC_QOS_IRQ)
 				break;
+			if (sched_clock() - t_ns > DMC_QOS_IRQ_TIMEOUT_NS) {
+				pr_emerg("dmc%u wait qos irq timeout, ctrl0:%08x\n",
+					 d, val);
+				break;
+			}
 		} while (1);
 		ret = 0;
 	}

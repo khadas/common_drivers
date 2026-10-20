@@ -115,7 +115,7 @@ static int aml_pdm_filter_mode_get_enum(struct snd_kcontrol *kcontrol,
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
 	struct aml_pdm *p_pdm;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_pdm = dev_get_drvdata(component->dev);
 	if (!p_pdm)
@@ -132,7 +132,7 @@ static int aml_pdm_filter_mode_set_enum(struct snd_kcontrol *kcontrol,
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
 	struct aml_pdm *p_pdm;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_pdm = dev_get_drvdata(component->dev);
 	if (!p_pdm)
@@ -187,7 +187,7 @@ static int pdm_dclk_get_enum(struct snd_kcontrol *kcontrol,
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
 	struct aml_pdm *p_pdm;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_pdm = dev_get_drvdata(component->dev);
 	if (!p_pdm)
@@ -204,7 +204,7 @@ static int pdm_dclk_set_enum(struct snd_kcontrol *kcontrol,
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
 	struct aml_pdm *p_pdm;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_pdm = dev_get_drvdata(component->dev);
 	if (!p_pdm)
@@ -230,7 +230,7 @@ static int pdm_bypass_get_enum(struct snd_kcontrol *kcontrol,
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
 	struct aml_pdm *p_pdm;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_pdm = dev_get_drvdata(component->dev);
 	if (!p_pdm)
@@ -247,7 +247,7 @@ static int pdm_bypass_set_enum(struct snd_kcontrol *kcontrol,
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
 	struct aml_pdm *p_pdm;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_pdm = dev_get_drvdata(component->dev);
 	if (!p_pdm)
@@ -326,7 +326,7 @@ static int pdm_lowpower_get_enum(struct snd_kcontrol *kcontrol,
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
 	struct aml_pdm *p_pdm;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_pdm = dev_get_drvdata(component->dev);
 	if (!p_pdm)
@@ -344,7 +344,7 @@ static int pdm_lowpower_set_enum(struct snd_kcontrol *kcontrol,
 	struct aml_pdm *p_pdm;
 	bool islowpower;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_pdm = dev_get_drvdata(component->dev);
 	if (!p_pdm)
@@ -413,7 +413,7 @@ static int pdm_gain_get_enum(struct snd_kcontrol *kcontrol, struct snd_ctl_elem_
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
 	struct aml_pdm *p_pdm;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_pdm = dev_get_drvdata(component->dev);
 	if (!p_pdm)
@@ -430,7 +430,7 @@ static int pdm_gain_set_enum(struct snd_kcontrol *kcontrol, struct snd_ctl_elem_
 	struct aml_pdm *p_pdm;
 	int value = ucontrol->value.integer.value[0];
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_pdm = dev_get_drvdata(component->dev);
 	if (!p_pdm)
@@ -490,7 +490,7 @@ static int pdm_mute_get(struct snd_kcontrol *kcontrol, struct snd_ctl_elem_value
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
 	struct aml_pdm *p_pdm;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_pdm = dev_get_drvdata(component->dev);
 	if (!p_pdm)
@@ -507,7 +507,7 @@ static int pdm_mute_set(struct snd_kcontrol *kcontrol,
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
 	struct aml_pdm *p_pdm;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_pdm = dev_get_drvdata(component->dev);
 	if (!p_pdm)
@@ -674,6 +674,7 @@ static int aml_pdm_open(struct snd_soc_component *component, struct snd_pcm_subs
 
 	struct device *dev;
 	struct aml_pdm *p_pdm;
+	struct snd_soc_dai *cpu_dai;
 	int ret;
 
 	if (!rtd || !rtd->dais) {
@@ -684,8 +685,13 @@ static int aml_pdm_open(struct snd_soc_component *component, struct snd_pcm_subs
 		pr_err("%s, runtime is NULL\n", __func__);
 		return -EINVAL;
 	}
-	dev = snd_soc_rtd_to_cpu(rtd, 0)->dev;
-	p_pdm = (struct aml_pdm *)snd_soc_dai_get_drvdata(snd_soc_rtd_to_cpu(rtd, 0));
+	cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+	if (!cpu_dai || !cpu_dai->dev) {
+		pr_err("%s, cpu dai or dev is NULL\n", __func__);
+		return -EINVAL;
+	}
+	dev = cpu_dai->dev;
+	p_pdm = (struct aml_pdm *)snd_soc_dai_get_drvdata(cpu_dai);
 
 	pr_debug("%s, stream:%d\n", __func__, substream->stream);
 	substream->wait_time = 10 * 1000;
@@ -849,6 +855,8 @@ static snd_pcm_uframes_t aml_pdm_pointer(struct snd_soc_component *component,
 		return 0;
 
 	p_pdm = runtime->private_data;
+	if (!p_pdm || !p_pdm->tddr)
+		return 0;
 
 	start_addr = runtime->dma_addr;
 
@@ -878,7 +886,7 @@ static int aml_pdm_dai_prepare(struct snd_pcm_substream *substream,
 	unsigned int bitwidth;
 	unsigned int toddr_type, lsb;
 	struct toddr_fmt fmt;
-	unsigned int osr = 192, lpf_filter_mode, hpf_filter_mode, dclk_idx;
+	unsigned int osr, lpf_filter_mode, hpf_filter_mode, dclk_idx;
 	struct pdm_info info;
 	int pdm_id;
 	struct toddr *to;
@@ -1016,7 +1024,12 @@ static int aml_pdm_dai_trigger(struct snd_pcm_substream *substream, int cmd,
 {
 	struct aml_pdm *p_pdm = snd_soc_dai_get_drvdata(cpu_dai);
 	bool toddr_stopped = false;
-	int id = p_pdm->chipinfo->id;
+	int id;
+
+	if (!p_pdm || !p_pdm->chipinfo || !p_pdm->tddr)
+		return -EINVAL;
+	id = p_pdm->chipinfo->id;
+
 	switch (cmd) {
 	case SNDRV_PCM_TRIGGER_START:
 	case SNDRV_PCM_TRIGGER_RESUME:
@@ -1175,7 +1188,11 @@ static void aml_pdm_dai_shutdown(struct snd_pcm_substream *substream,
 	struct snd_soc_dai *cpu_dai)
 {
 	struct aml_pdm *p_pdm = snd_soc_dai_get_drvdata(cpu_dai);
-	int id = p_pdm->chipinfo->id;
+	int id;
+
+	if (!p_pdm || !p_pdm->chipinfo)
+		return;
+	id = p_pdm->chipinfo->id;
 
 	p_pdm->rate = 0;
 
@@ -1376,10 +1393,17 @@ static void aml_pdm_train_debug_work(struct work_struct *debug)
 
 	p_pdm = container_of(debug, struct aml_pdm, debug_work);
 	if (p_pdm->pdm_train_debug) {
-		ret = pdm_auto_train_algorithm(p_pdm->pdm_id, p_pdm->pdm_train_debug,
-		clk_get_rate(p_pdm->sysclk_srcpll) / clk_get_rate(p_pdm->clk_pdm_dclk));
-		if (ret > 0)
-			pr_info("pdm train sample count = %d\n", ret);
+		unsigned long src_rate, dclk_rate;
+
+		src_rate = clk_get_rate(p_pdm->sysclk_srcpll);
+		dclk_rate = clk_get_rate(p_pdm->clk_pdm_dclk);
+		if (dclk_rate) {
+			ret = pdm_auto_train_algorithm(p_pdm->pdm_id,
+						       p_pdm->pdm_train_debug,
+						       src_rate / dclk_rate);
+			if (ret > 0)
+				pr_info("pdm train sample count = %d\n", ret);
+		}
 	}
 	p_pdm->pdm_train_debug = 0;
 }

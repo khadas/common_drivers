@@ -183,8 +183,10 @@ static int locker_out_src_get(struct audiolocker *locker)
 static void audio_locker_enable(struct audiolocker *locker, int enable)
 {
 	if (enable) {
-		clk_prepare_enable(locker->lock_in);
-		/* check return value of clk_prepare_enable to avoid unchecked return */
+		if (clk_prepare_enable(locker->lock_in)) {
+			pr_err("audiolocker: failed to enable lock_in\n");
+			return;
+		}
 		if (clk_prepare_enable(locker->lock_out)) {
 			pr_err("audiolocker: failed to enable lock_out\n");
 			clk_disable_unprepare(locker->lock_in);
@@ -367,8 +369,11 @@ static int audio_locker_clk_cnt_get(struct snd_kcontrol *kcontrol,
 {
 	struct audiolocker *locker = snd_kcontrol_chip(kcontrol);
 	char *val = (char *)ucontrol->value.bytes.data;
-	const void *p = &locker->clk_cnt;
+	const void *p;
 
+	if (!locker)
+		return 0;
+	p = &locker->clk_cnt;
 	memcpy(val, p, sizeof(struct audio_locker_clk_cnt));
 	return 0;
 }

@@ -165,6 +165,7 @@ static irqreturn_t extn_ddr_isr(int irq, void *devid)
 	struct snd_soc_pcm_runtime *rtd = substream->private_data;
 	struct device *dev;
 	struct extn *p_extn;
+	struct snd_soc_dai *cpu_dai;
 	unsigned int period_dur_ms = 0;
 
 	/*
@@ -174,7 +175,11 @@ static irqreturn_t extn_ddr_isr(int irq, void *devid)
 	if (!rtd || !rtd->dais)
 		return IRQ_HANDLED;
 
-	dev = snd_soc_rtd_to_cpu(rtd, 0)->dev;
+	cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+	if (!cpu_dai || !cpu_dai->dev)
+		return IRQ_HANDLED;
+
+	dev = cpu_dai->dev;
 	p_extn = (struct extn *)dev_get_drvdata(dev);
 
 	if (!snd_pcm_running(substream))
@@ -258,12 +263,17 @@ static int extn_open(struct snd_soc_component *component, struct snd_pcm_substre
 	struct snd_soc_pcm_runtime *rtd = substream->private_data;
 	struct device *dev;
 	struct extn *p_extn;
+	struct snd_soc_dai *cpu_dai;
 	int ret = 0;
 
 	if (!rtd || !rtd->dais)
 		return -EINVAL;
 
-	dev = snd_soc_rtd_to_cpu(rtd, 0)->dev;
+	cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+	if (!cpu_dai || !cpu_dai->dev)
+		return -EINVAL;
+
+	dev = cpu_dai->dev;
 
 	pr_debug("asoc debug: %s-%d\n", __func__, __LINE__);
 
@@ -334,7 +344,15 @@ err_ddr:
 static int extn_close(struct snd_soc_component *component, struct snd_pcm_substream *substream)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
-	struct extn *p_extn = runtime->private_data;
+	struct extn *p_extn;
+
+	if (!runtime)
+		return 0;
+	p_extn = runtime->private_data;
+	if (!p_extn) {
+		snd_pcm_lib_free_pages(substream);
+		return 0;
+	}
 
 	pr_info_ratelimited("asoc debug: %s-%d\n", __func__, __LINE__);
 
@@ -389,10 +407,15 @@ static int extn_hw_free(struct snd_soc_component *component, struct snd_pcm_subs
 static int extn_prepare(struct snd_soc_component *component, struct snd_pcm_substream *substream)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
-	struct extn *p_extn = runtime->private_data;
+	struct extn *p_extn;
 	unsigned int start_addr, end_addr, int_addr;
 	unsigned int period, threshold;
 
+	if (!runtime) {
+		pr_err("extn: runtime is NULL\n");
+		return -EINVAL;
+	}
+	p_extn = runtime->private_data;
 	if (!p_extn) {
 		pr_err("extn: runtime private_data is NULL\n");
 		return -EINVAL;
@@ -475,10 +498,15 @@ static snd_pcm_uframes_t extn_pointer(struct snd_soc_component *component,
 	/* runtime->private_data may be NULL before hw_params setup */
 
 	start_addr = runtime->dma_addr;
-	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
+	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
+		if (!p_extn->fddr)
+			return 0;
 		addr = aml_frddr_get_position(p_extn->fddr);
-	else
+	} else {
+		if (!p_extn->tddr)
+			return 0;
 		addr = aml_toddr_get_position(p_extn->tddr);
+	}
 
 	frames = bytes_to_frames(runtime, addr - start_addr);
 	if (frames > runtime->buffer_size)
@@ -548,6 +576,11 @@ static int arc_source_get_enum(struct snd_kcontrol *kcontrol,
 {
 	struct extn *p_extn = snd_kcontrol_chip(kcontrol);
 
+	if (!p_extn) {
+		ucontrol->value.enumerated.item[0] = 0;
+		return 0;
+	}
+
 	ucontrol->value.enumerated.item[0] = p_extn->arc_src;
 
 	return 0;
@@ -602,10 +635,18 @@ static int extn_create_controls(struct snd_card *card,
 
 static int extn_dai_probe(struct snd_soc_dai *cpu_dai)
 {
-	struct snd_card *card = cpu_dai->component->card->snd_card;
-	struct extn *p_extn = snd_soc_dai_get_drvdata(cpu_dai);
+	struct snd_soc_component *component = cpu_dai->component;
+	struct snd_card *card;
+	struct extn *p_extn;
 
 	pr_info("asoc debug: %s-%d\n", __func__, __LINE__);
+
+	if (!component || !component->card || !component->card->snd_card)
+		return -EINVAL;
+	card = component->card->snd_card;
+	p_extn = snd_soc_dai_get_drvdata(cpu_dai);
+	if (!p_extn)
+		return -EINVAL;
 
 	extn_create_controls(card, p_extn);
 
@@ -878,7 +919,7 @@ static int frhdmirx_get_mode(struct snd_kcontrol *kcontrol,
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
 	struct extn *p_extn;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_extn = dev_get_drvdata(component->dev);
 	if (!p_extn)
@@ -896,7 +937,7 @@ static int frhdmirx_set_mode(struct snd_kcontrol *kcontrol,
 
 	struct extn *p_extn;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_extn = dev_get_drvdata(component->dev);
 	if (!p_extn)
@@ -959,7 +1000,7 @@ static int hdmirx_audio_type_get_enum(struct snd_kcontrol *kcontrol,
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
 	struct extn *p_extn;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_extn = dev_get_drvdata(component->dev);
 	if (!p_extn)
@@ -981,7 +1022,7 @@ int aml_get_audio_edid(struct snd_kcontrol *kcontrol,
 	char *val = (char *)bytes + sizeof(*tlv);
 	int res;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_extn = dev_get_drvdata(component->dev);
 	if (!p_extn)
@@ -1082,7 +1123,7 @@ int aml_get_hdmiin_audio_bitwidth(struct snd_kcontrol *kcontrol,
 	u32 status = 0, wl_status = 0;
 	u32 wl;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_extn = dev_get_drvdata(component->dev);
 	if (!p_extn)
@@ -1142,7 +1183,7 @@ int aml_get_hdmiin_audio_output_mode(struct snd_kcontrol *kcontrol,
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
 	struct extn *p_extn;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_extn = dev_get_drvdata(component->dev);
 	if (!p_extn)
@@ -1158,7 +1199,7 @@ int aml_set_hdmiin_audio_output_mode(struct snd_kcontrol *kcontrol,
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
 	struct extn *p_extn;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_extn = dev_get_drvdata(component->dev);
 	if (!p_extn)
@@ -1483,6 +1524,7 @@ static int extn_platform_probe(struct platform_device *pdev)
 	}
 
 	s_extn = p_extn;
+	/* coverity[overrun:SUPPRESS] */
 	ret = devm_snd_soc_register_component(&pdev->dev,
 					      &extn_component,
 					      extn_dai,

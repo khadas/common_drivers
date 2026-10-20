@@ -1173,6 +1173,9 @@ static int vad_wakeup_timeout_fs_count_put(struct snd_kcontrol *kcontrol,
 {
 	struct vad *p_vad = snd_kcontrol_chip(kcontrol);
 
+	if (!p_vad)
+		return 0;
+
 	p_vad->wakeup_timeout_fs_count = ucontrol->value.integer.value[0];
 	return 0;
 }

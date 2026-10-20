@@ -1681,7 +1681,21 @@ void earctx_enable(struct regmap *top_map,
 		   bool enable,
 		   struct earc_chipinfo *chipinfo)
 {
-	enum attend_type type = earctx_cmdc_get_attended_type(cmdc_map);
+	enum attend_type type;
+
+	if (!chipinfo || !cmdc_map)
+		return;
+	type = earctx_cmdc_get_attended_type(cmdc_map);
+	switch (type) {
+	case ATNDTYP_DISCNCT:
+	case ATNDTYP_IDLE2:
+	case ATNDTYP_EARC:
+	case ATNDTYP_ARC:
+	case ATNDTYP_5V_CNCT:
+		break;
+	default:
+		return;
+	}
 
 	if (chipinfo->tx_pll_new)
 		earctx_channel_sync_start(dmac_map, 1);

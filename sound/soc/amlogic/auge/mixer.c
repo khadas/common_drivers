@@ -215,13 +215,20 @@ static int aml_mixer_open(struct snd_soc_component *component,
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct snd_soc_pcm_runtime *rtd = substream->private_data;
-	struct device *dev = snd_soc_rtd_to_cpu(rtd, 0)->dev;
-	struct mixer *mixer_p = (struct mixer *)
-		snd_soc_dai_get_drvdata(snd_soc_rtd_to_cpu(rtd, 0));
+	struct snd_soc_dai *cpu_dai;
+	struct device *dev;
+	struct mixer *mixer_p;
 	int ret = 0;
 
 	if (!runtime)
 		return -EINVAL;
+	if (!rtd || !rtd->dais)
+		return -EINVAL;
+	cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+	if (!cpu_dai || !cpu_dai->dev)
+		return -EINVAL;
+	dev = cpu_dai->dev;
+	mixer_p = (struct mixer *)snd_soc_dai_get_drvdata(cpu_dai);
 
 	if (!mixer_p) {
 		dev_err(dev, "mixer drvdata is not set\n");
@@ -265,6 +272,11 @@ static int aml_mixer_close(struct snd_soc_component *component,
 	if (!runtime)
 		return 0;
 	mixer_p = runtime->private_data;
+	if (!mixer_p) {
+		pr_err("%s: mixer private_data is NULL\n", __func__);
+		snd_pcm_lib_free_pages(substream);
+		return 0;
+	}
 
 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
 		aml_audio_unregister_frddr(mixer_p->dev, substream);
@@ -368,9 +380,15 @@ static snd_pcm_uframes_t aml_mixer_pointer(struct snd_soc_component *component,
 		return 0;
 	}
 	mixer_p = runtime->private_data;
+	if (!mixer_p) {
+		pr_err("%s:mixer_p null\n", __func__);
+		return 0;
+	}
 
 	start_addr = runtime->dma_addr;
 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
+		if (!mixer_p->fddr)
+			return 0;
 		addr = aml_frddr_get_position(mixer_p->fddr);
 		frames = bytes_to_frames(runtime, addr - start_addr);
 		if (frames > runtime->buffer_size)

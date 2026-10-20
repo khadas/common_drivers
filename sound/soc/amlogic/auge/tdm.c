@@ -394,7 +394,7 @@ static unsigned int aml_mpll_mclk_ratio(unsigned int freq)
 static int aml_set_tdm_mclk_s4(struct aml_tdm *p_tdm,
 		unsigned int freq, bool tune)
 {
-	int ret = -1;
+	int ret;
 	bool force_mpll = is_force_mpll_clk();
 
 	if (freq == 0) {
@@ -521,7 +521,7 @@ static int aml_set_tdm_mclk_1(struct aml_tdm *p_tdm,
 static int aml_set_tdm_mclk_2(struct aml_tdm *p_tdm,
 		unsigned int freq, bool tune)
 {
-	int ret = -1;
+	int ret;
 	char *clk_name = (char *)__clk_get_name(p_tdm->clk);
 	int ratio = 0;
 
@@ -1863,18 +1863,23 @@ static void tdm_sharebuffer_mute(struct aml_tdm *p_tdm, bool mute)
 static void tdm_sharebuffer_free(struct aml_tdm *p_tdm,
 	struct snd_pcm_substream *substream)
 {
-	bool valid = aml_check_sharebuffer_valid(p_tdm->fddr,
-			p_tdm->samesource_sel);
+	bool valid;
 	struct samesrc_ops *ops = NULL;
+
+	/* fddr may be NULL when frddr register failed */
+	if (!p_tdm->fddr)
+		return;
+
+	valid = aml_check_sharebuffer_valid(p_tdm->fddr,
+			p_tdm->samesource_sel);
 
 	if (!valid)
 		return;
 
 	ops = get_samesrc_ops(p_tdm->samesource_sel);
-	if (ops) {
+	if (ops && ops->hw_free)
 		ops->hw_free(substream,
 			p_tdm->fddr, p_tdm->samesource_sel, 1);
-	}
 }
 
 static void tdm_sharebuffer_reset(struct aml_tdm *p_tdm, int channels)

@@ -559,7 +559,10 @@ static void earctx_setup(struct earc *p_earc)
 		/* release earctx same source when cable plug out */
 		aml_check_and_release_sharebuffer(NULL, EARCTX_DMAC);
 		/* disable arc */
-		earctx_cmdc_arc_connect(p_earc->tx_cmdc_map, st);
+		if (!p_earc->tx_cmdc_map)
+			dev_err(p_earc->dev, "tx_cmdc_map is NULL, skip arc connect\n");
+		else
+			earctx_cmdc_arc_connect(p_earc->tx_cmdc_map, st);
 		/* set basic action must be ready for hpd = low or plugout when st == 0 */
 		p_earc->earctx_setup_done = false;
 		/* once st == 0, need reset to default status */
@@ -659,6 +662,9 @@ static void enable_earctx_with_hpd_ctrl(void)
 static void earcrx_init(bool st)
 {
 	struct earc *p_earc = s_earc;
+
+	if (!p_earc || !p_earc->chipinfo)
+		return;
 
 	st = st && p_earc->rx_ui_flag;
 
@@ -919,7 +925,7 @@ static irqreturn_t earc_rx_isr(int irq, void *data)
 	if (p_earc->rx_status0 & INT_EARCRX_CMDC_DISC1)
 		dev_info(p_earc->dev, "EARCRX_CMDC_DISC1\n");
 	if (p_earc->rx_status0 & INT_EARCRX_CMDC_EARC) {
-		if (p_earc->chipinfo->rx_pll_new)
+		if (p_earc->chipinfo && p_earc->chipinfo->rx_pll_new)
 			schedule_delayed_work(&p_earc->rx_pll_detect_work, msecs_to_jiffies(50));
 
 		p_earc->bit_status_check = 0x81;
@@ -1132,29 +1138,37 @@ static irqreturn_t earc_tx_isr(int irq, void *data)
 	if (status0 & INT_EARCTX_CMDC_STATUS_CH) {
 		int state;
 
-		mutex_lock(&earc_mutex);
-		if (!p_earc->resumed)
-			earc_clock_enable();
-		state = earctx_cmdc_get_tx_stat_bits(p_earc->tx_cmdc_map);
+		if (!p_earc->tx_cmdc_map) {
+			dev_info(p_earc->dev,
+				 "EARCTX_CMDC_STATUS_CH with NULL tx_cmdc_map\n");
+		} else {
+			mutex_lock(&earc_mutex);
+			if (!p_earc->resumed)
+				earc_clock_enable();
+			state = earctx_cmdc_get_tx_stat_bits(p_earc->tx_cmdc_map);
 
-		dev_info(p_earc->dev, "EARCTX_CMDC_STATUS_CH tx state: 0x%x, last state: 0x%x\n",
-			state, p_earc->tx_heartbeat_state);
-		/*
-		 * bit 1: tx_stat_chng_conf
-		 * bit 2: tx_cap_chng_conf
-		 */
-		if ((p_earc->tx_heartbeat_state & (0x1 << 2) && !(state & (0x1 << 2))) ||
-		    (p_earc->tx_heartbeat_state & (0x1 << 1) && !(state & (0x1 << 1)))) {
-			earctx_cmdc_get_latency(p_earc->tx_cmdc_map,
-				&p_earc->tx_latency);
-			earctx_cmdc_get_cds(p_earc->tx_cmdc_map,
-				p_earc->tx_cds_data);
+			dev_info(p_earc->dev,
+				 "EARCTX_CMDC_STATUS_CH tx state: 0x%x, last state: 0x%x\n",
+				 state, p_earc->tx_heartbeat_state);
+			/*
+			 * bit 1: tx_stat_chng_conf
+			 * bit 2: tx_cap_chng_conf
+			 */
+			if ((p_earc->tx_heartbeat_state & (0x1 << 2) &&
+			     !(state & (0x1 << 2))) ||
+			    (p_earc->tx_heartbeat_state & (0x1 << 1) &&
+			     !(state & (0x1 << 1)))) {
+				earctx_cmdc_get_latency(p_earc->tx_cmdc_map,
+							&p_earc->tx_latency);
+				earctx_cmdc_get_cds(p_earc->tx_cmdc_map,
+						    p_earc->tx_cds_data);
+			}
+			/* bit 5 is rx_cap_chng */
+			if (p_earc->tx_heartbeat_state & (0x1 << 5))
+				earctx_update_attend_event(p_earc, true, true);
+			p_earc->tx_heartbeat_state = state;
+			mutex_unlock(&earc_mutex);
 		}
-		/* bit 5 is rx_cap_chng */
-		if (p_earc->tx_heartbeat_state & (0x1 << 5))
-			earctx_update_attend_event(p_earc, true, true);
-		p_earc->tx_heartbeat_state = state;
-		mutex_unlock(&earc_mutex);
 	}
 	if (status0 & INT_EARCTX_CMDC_HB_STATUS)
 		dev_dbg(p_earc->dev, "EARCTX_CMDC_HB_STATUS\n");
@@ -1236,11 +1250,20 @@ static int earc_open(struct snd_soc_component *component, struct snd_pcm_substre
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct snd_soc_pcm_runtime *rtd = substream->private_data;
-	struct device *dev = snd_soc_rtd_to_cpu(rtd, 0)->dev;
+	struct snd_soc_dai *cpu_dai;
+	struct device *dev;
 	struct earc *p_earc;
 	int ret = 0;
 
+	if (!rtd || !rtd->dais)
+		return -EINVAL;
+	cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+	if (!cpu_dai || !cpu_dai->dev)
+		return -EINVAL;
+	dev = cpu_dai->dev;
 	p_earc = (struct earc *)dev_get_drvdata(dev);
+	if (!p_earc)
+		return -EINVAL;
 
 	snd_soc_set_runtime_hwparams(substream, &earc_hardware);
 	snd_pcm_lib_preallocate_pages(substream, SNDRV_DMA_TYPE_DEV,
@@ -1396,10 +1419,13 @@ static snd_pcm_uframes_t earc_pointer(struct snd_soc_component *component,
 	struct snd_pcm_substream *substream)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
-	struct earc *p_earc = runtime->private_data;
+	struct earc *p_earc;
 	unsigned int addr, start_addr;
 	snd_pcm_uframes_t frames;
 
+	if (!runtime)
+		return 0;
+	p_earc = runtime->private_data;
 	if (!p_earc)
 		return 0;
 
@@ -1671,6 +1697,8 @@ static int aml_earctx_set_audio_coding_type(enum audio_coding_types new_coding_t
 	fr = s_earc->fddr;
 	/* Update dmac clk ? */
 	if (s_earc->earctx_on) {
+		if (!fr)
+			return 0;
 		channels = fr->channels;
 		rate = fr->rate;
 	} else {
@@ -1700,10 +1728,14 @@ int sharebuffer_earctx_prepare(struct snd_pcm_substream *substream,
 	struct frddr *fr, enum aud_codec_types type, int lane_i2s)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
-	int bit_depth = snd_pcm_format_width(runtime->format);
+	int bit_depth;
 	int i;
 	unsigned int chmask = 0, swap_masks = 0;
 	int channels, rate;
+
+	if (!runtime)
+		return -EINVAL;
+	bit_depth = snd_pcm_format_width(runtime->format);
 
 	if (!s_earc)
 		return -ENOTCONN;
@@ -1711,7 +1743,7 @@ int sharebuffer_earctx_prepare(struct snd_pcm_substream *substream,
 	if (IS_ERR_OR_NULL(s_earc->clk_tx_dmac) || IS_ERR_OR_NULL(s_earc->clk_tx_dmac_srcpll))
 		return -ENOTCONN;
 
-	if (s_earc->tx_std_status)
+	if (s_earc->tx_std_status || !s_earc->chipinfo)
 		return -ENOTCONN;
 
 	/* same source channels always 2 */
@@ -1719,7 +1751,8 @@ int sharebuffer_earctx_prepare(struct snd_pcm_substream *substream,
 	s_earc->ss_info.rate = runtime->rate;
 	s_earc->tx_audio_coding_type = spdif_codec_to_earc_codec[type][1];
 
-	if (s_earc->earctx_on) {
+	/* fddr may be unregistered concurrently with earc_close */
+	if (s_earc->earctx_on && s_earc->fddr) {
 		channels = s_earc->fddr->channels;
 		rate = s_earc->fddr->rate;
 	} else {
@@ -1753,7 +1786,8 @@ int sharebuffer_earctx_prepare(struct snd_pcm_substream *substream,
 
 void aml_earctx_enable(bool enable)
 {
-	if (!s_earc)
+	if (!s_earc || IS_ERR_OR_NULL(s_earc->chipinfo) ||
+	    IS_ERR_OR_NULL(s_earc->tx_cmdc_map))
 		return;
 
 	if (s_earc->tx_dmac_clk_on) {
@@ -1761,6 +1795,13 @@ void aml_earctx_enable(bool enable)
 			s_earc->last_tx_audio_coding_type = s_earc->tx_audio_coding_type;
 			aml_earctx_set_audio_coding_type(s_earc->tx_audio_coding_type);
 		}
+		/*
+		 * IS_ERR_OR_NULL() above already returns when chipinfo or
+		 * tx_cmdc_map is NULL or an error pointer. Coverity NULL_FIELD
+		 * does not treat IS_ERR_OR_NULL() as a null check, so passing
+		 * tx_cmdc_map into earctx_enable() is a false positive.
+		 */
+		/* coverity[null_field] */
 		earctx_enable(s_earc->tx_top_map,
 			s_earc->tx_cmdc_map,
 			s_earc->tx_dmac_map,
@@ -2102,7 +2143,7 @@ static int earcrx_get_attend_type(struct snd_kcontrol *kcontrol,
 	struct earc *p_earc;
 	enum attend_type type;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 
 	p_earc = dev_get_drvdata(component->dev);
@@ -2143,7 +2184,7 @@ static int earcrx_arc_get_stable(struct snd_kcontrol *kcontrol,
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
 	struct earc *p_earc;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_earc = dev_get_drvdata(component->dev);
 	if (!p_earc || IS_ERR_OR_NULL(p_earc->rx_cmdc_map)) {
@@ -2163,7 +2204,7 @@ static int earcrx_arc_get_enable(struct snd_kcontrol *kcontrol,
 	struct earc *p_earc;
 	enum attend_type type;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_earc = dev_get_drvdata(component->dev);
 	if (!p_earc || IS_ERR_OR_NULL(p_earc->rx_cmdc_map))
@@ -2181,7 +2222,7 @@ static int earcrx_arc_set_enable(struct snd_kcontrol *kcontrol,
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
 	struct earc *p_earc;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_earc = dev_get_drvdata(component->dev);
 	if (!p_earc || IS_ERR_OR_NULL(p_earc->rx_cmdc_map))
@@ -2223,7 +2264,7 @@ static int earctx_set_attend_type(struct snd_kcontrol *kcontrol,
 	struct earc *p_earc;
 	enum attend_type cec_attend_type;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 
 	p_earc = dev_get_drvdata(component->dev);
@@ -2304,7 +2345,7 @@ static int earcrx_get_cds(struct snd_kcontrol *kcontrol,
 	u8 *value = (u8 *)ucontrol->value.bytes.data;
 	int i;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 
 	p_earc = dev_get_drvdata(component->dev);
@@ -2455,13 +2496,13 @@ static int earcrx_get_freq(struct snd_kcontrol *kcontrol,
 	unsigned long flags;
 	bool soft_ecc_pcpd_check = false;
 
-	if (IS_ERR_OR_NULL(component))
+	if (IS_ERR_OR_NULL(component) || !component->dev)
 		return 0;
 	p_earc = dev_get_drvdata(component->dev);
 	if (!p_earc || IS_ERR_OR_NULL(p_earc->rx_cmdc_map) ||
 	    IS_ERR_OR_NULL(p_earc->rx_dmac_map))
 		return 0;
-	if (!p_earc->rx_cs_ready)
+	if (!p_earc->rx_cs_ready || !p_earc->chipinfo)
 		return 0;
 
 	type = earcrx_cmdc_get_attended_type(p_earc->rx_cmdc_map);
@@ -2489,7 +2530,7 @@ static int earcrx_get_freq_by_pll(struct snd_kcontrol *kcontrol,
 	int val = 0x7;
 	unsigned long flags;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_earc = dev_get_drvdata(component->dev);
 	if (!p_earc || IS_ERR_OR_NULL(p_earc->rx_cmdc_map) ||
@@ -2554,16 +2595,18 @@ static int earctx_get_latency(struct snd_kcontrol *kcontrol,
 	enum cmdc_st state;
 	u8 val = 0;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_earc = dev_get_drvdata(component->dev);
 	if (!p_earc || IS_ERR_OR_NULL(p_earc->tx_cmdc_map))
 		return 0;
 
+	/* coverity[null_field:SUPPRESS] */
 	state = earctx_cmdc_get_state(p_earc->tx_cmdc_map);
 	if (state != CMDC_ST_EARC)
 		return 0;
 
+	/* coverity[null_field:SUPPRESS] */
 	earctx_cmdc_get_latency(p_earc->tx_cmdc_map, &val);
 
 	ucontrol->value.integer.value[0] = val;
@@ -2579,16 +2622,18 @@ static int earctx_set_latency(struct snd_kcontrol *kcontrol,
 	u8 latency = ucontrol->value.integer.value[0];
 	enum cmdc_st state;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_earc = dev_get_drvdata(component->dev);
 	if (!p_earc || IS_ERR_OR_NULL(p_earc->tx_cmdc_map))
 		return 0;
 
+	/* coverity[null_field:SUPPRESS] */
 	state = earctx_cmdc_get_state(p_earc->tx_cmdc_map);
 	if (state != CMDC_ST_EARC)
 		return 0;
 
+	/* coverity[null_field:SUPPRESS] */
 	earctx_cmdc_set_latency(p_earc->tx_cmdc_map, &latency);
 
 	return 0;
@@ -2648,7 +2693,7 @@ static int earctx_set_audio_coding_type(struct snd_kcontrol *kcontrol,
 	struct earc *p_earc;
 	enum audio_coding_types new_coding_type = ucontrol->value.integer.value[0];
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_earc = dev_get_drvdata(component->dev);
 	if (!p_earc || !p_earc->chipinfo ||
@@ -2667,7 +2712,7 @@ static int earctx_get_mute(struct snd_kcontrol *kcontrol,
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
 	struct earc *p_earc;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_earc = dev_get_drvdata(component->dev);
 	if (!p_earc || IS_ERR_OR_NULL(p_earc->tx_top_map))
@@ -2690,7 +2735,7 @@ static int earctx_set_mute(struct snd_kcontrol *kcontrol,
 	bool mute = ucontrol->value.integer.value[0];
 	unsigned long flags;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_earc = dev_get_drvdata(component->dev);
 	if (!p_earc || IS_ERR_OR_NULL(p_earc->tx_dmac_map))
@@ -2712,7 +2757,7 @@ static int earctx_get_d2a_enable(struct snd_kcontrol *kcontrol,
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
 	struct earc *p_earc;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_earc = dev_get_drvdata(component->dev);
 	if (!p_earc || IS_ERR_OR_NULL(p_earc->tx_cmdc_map))
@@ -2734,7 +2779,7 @@ static int earctx_set_d2a_enable(struct snd_kcontrol *kcontrol,
 	bool enable = ucontrol->value.integer.value[0];
 	unsigned long flags;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_earc = dev_get_drvdata(component->dev);
 	if (!p_earc || IS_ERR_OR_NULL(p_earc->tx_cmdc_map))
@@ -2936,7 +2981,7 @@ static int earctx_get_iec958(struct snd_kcontrol *kcontrol,
 	int cs;
 	unsigned long flags;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_earc = dev_get_drvdata(component->dev);
 	if (!p_earc || IS_ERR_OR_NULL(p_earc->tx_dmac_map))
@@ -2971,7 +3016,7 @@ static int earctx_set_iec958(struct snd_kcontrol *kcontrol,
 	int cs = 0;
 	unsigned long flags;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 
 	p_earc = dev_get_drvdata(component->dev);
@@ -3047,7 +3092,7 @@ static int earcrx_get_ca(struct snd_kcontrol *kcontrol,
 	unsigned long flags;
 	bool soft_ecc_pcpd_check = false;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_earc = dev_get_drvdata(component->dev);
 	if (!p_earc || IS_ERR_OR_NULL(p_earc->rx_cmdc_map) || !p_earc->chipinfo) {
@@ -3110,7 +3155,7 @@ static int earctx_set_ca(struct snd_kcontrol *kcontrol,
 	int ca;
 	unsigned long flags;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_earc = dev_get_drvdata(component->dev);
 	ca = ucontrol->value.integer.value[0];
@@ -3187,7 +3232,7 @@ static int arc_get_ui_flag(struct snd_kcontrol *kcontrol,
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
 	struct earc *p_earc;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_earc = dev_get_drvdata(component->dev);
 	if (!p_earc)
@@ -3205,7 +3250,7 @@ static int arc_set_ui_flag(struct snd_kcontrol *kcontrol,
 	struct earc *p_earc;
 	int new_flag = ucontrol->value.integer.value[0];
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_earc = dev_get_drvdata(component->dev);
 	if (!p_earc)
@@ -3281,7 +3326,7 @@ static int arc_spdifout_mute_get(struct snd_kcontrol *kcontrol,
 	struct earc *p_earc;
 	unsigned long flags;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_earc = dev_get_drvdata(component->dev);
 	if (!p_earc)
@@ -3314,7 +3359,7 @@ static int arc_spdifout_mute_put(struct snd_kcontrol *kcontrol,
 	struct earc *p_earc;
 	unsigned long flags;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 	p_earc = dev_get_drvdata(component->dev);
 	if (!p_earc)
@@ -3339,7 +3384,7 @@ static int arc_spdifout_reg_mute_get(struct snd_kcontrol *kcontrol,
 	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
 	struct earc *p_earc;
 
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 
 	p_earc = dev_get_drvdata(component->dev);
@@ -3868,6 +3913,10 @@ static void send_uevent_work_func(struct work_struct *p_work)
 		pr_err("earc: chipinfo is NULL, skip send uevent\n");
 		return;
 	}
+	if (!p_earc->tx_cmdc_map) {
+		pr_err("earc: tx_cmdc_map is NULL, skip send uevent\n");
+		return;
+	}
 	type = earctx_cmdc_get_attended_type(p_earc->tx_cmdc_map);
 
 	if (p_earc->shutdown)
@@ -3958,6 +4007,12 @@ static int earctx_cmdc_setup(struct earc *p_earc)
 		/* new earc ip need enable hifi1 for all audio modules */
 		if (IS_ERR_OR_NULL(p_earc->chipinfo))
 			return -EINVAL;
+		/*
+		 * chipinfo is not NULL after IS_ERR_OR_NULL() returns.
+		 * Coverity NULL_FIELD does not model that macro and still
+		 * reports the chipinfo dereference below as a null deref.
+		 */
+		/* coverity[null_field] */
 		if (p_earc->chipinfo->tx_pll_new)
 			new_earctx_hifi1_control(p_earc->tx_top_map, 1);
 
@@ -3995,7 +4050,13 @@ static int earctx_cmdc_setup(struct earc *p_earc)
 			}
 		}
 		p_earc->tx_dmac_clk_on = true;
-		/* switch to force mode for consume data even if the status is idle */
+		/*
+		 * IS_ERR_OR_NULL() above already returns when chipinfo is
+		 * NULL or an error pointer, and tx_pll_new was used after
+		 * that. Coverity NULL_FIELD does not model that macro.
+		 * Switch to force mode so data is consumed even when idle.
+		 */
+		/* coverity[null_field] */
 		earctx_dmac_force_mode(p_earc->tx_dmac_map, false, true,
 			p_earc->chipinfo->tx_pll_new);
 	}
@@ -4005,10 +4066,19 @@ static int earctx_cmdc_setup(struct earc *p_earc)
 		earctx_dmac_clr_irqs(p_earc->tx_top_map, 0xFFFFFFFF);
 	}
 	/* Default: no time out to connect RX */
-	earctx_cmdc_set_timeout(p_earc->tx_cmdc_map, 1);
+	if (!IS_ERR_OR_NULL(p_earc->tx_cmdc_map))
+		/*
+		 * tx_cmdc_map is not NULL in this branch. Coverity NULL_FIELD
+		 * does not treat IS_ERR_OR_NULL() as a null check and still
+		 * reports the pointer passed to earctx_cmdc_set_timeout().
+		 */
+		/* coverity[null_field] */
+		earctx_cmdc_set_timeout(p_earc->tx_cmdc_map, 1);
 	/* Default: arc arc_initiated */
-	earctx_cmdc_int_mask(p_earc->tx_top_map);
-	if (p_earc->chipinfo->rterm_on)
+	if (!IS_ERR_OR_NULL(p_earc->tx_top_map))
+		earctx_cmdc_int_mask(p_earc->tx_top_map);
+	if (p_earc->chipinfo && p_earc->chipinfo->rterm_on &&
+	    !IS_ERR_OR_NULL(p_earc->tx_top_map))
 		earctx_enable_rterm_on(p_earc->tx_top_map);
 
 	return ret;
@@ -4020,6 +4090,7 @@ static void earc_work_func(struct work_struct *work)
 
 	/* RX */
 	if (!IS_ERR_OR_NULL(p_earc->rx_top_map) &&
+	    !IS_ERR_OR_NULL(p_earc->chipinfo) &&
 	    p_earc->chipinfo->ana_auto_cal &&
 	    p_earc->event & EVENT_RX_ANA_AUTO_CAL) {
 		p_earc->event &= ~EVENT_RX_ANA_AUTO_CAL;
@@ -4055,6 +4126,9 @@ static void rx_stable_work_func(struct work_struct *p_work)
 static void rx_xrun_work_func(struct work_struct *p_work)
 {
 	struct earc *p_earc = container_of(p_work, struct earc, rx_xrun_work);
+
+	if (!p_earc->chipinfo)
+		return;
 
 	earcrx_pll_refresh(p_earc->rx_top_map, RST_BY_SELF, true, p_earc->chipinfo->rx_pll_new);
 
@@ -4390,6 +4464,9 @@ static int earc_platform_suspend(struct device *dev)
 	struct platform_device *pdev = to_platform_device(dev);
 	struct earc *p_earc = dev_get_drvdata(&pdev->dev);
 
+	if (!p_earc || !p_earc->chipinfo)
+		return 0;
+
 	if (p_earc->chipinfo->rx_enable) {
 		/* disconnect when suspend */
 		if (p_earc->earcrx_5v)
@@ -4517,6 +4594,9 @@ static void earc_clk_disable_loop(struct device *dev, struct clk *clk, const cha
 static void earc_platform_shutdown(struct platform_device *pdev)
 {
 	struct earc *p_earc = dev_get_drvdata(&pdev->dev);
+
+	if (!p_earc || !p_earc->chipinfo)
+		return;
 
 	p_earc->shutdown = true;
 	/* power off d2a and bg for phy */

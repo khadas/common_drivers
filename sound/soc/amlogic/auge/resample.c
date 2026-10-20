@@ -278,8 +278,8 @@ static int resample_clk_set(struct audioresample *p_resample, int output_sr)
 		clk_set_rate(p_resample->pll, (unsigned long)output_sr * CLK_RATIO * 2 * 20);
 	}
 
-	clk_set_rate(p_resample->sclk, output_sr * CLK_RATIO);
-	clk_set_rate(p_resample->clk, output_sr * CLK_RATIO);
+	clk_set_rate(p_resample->sclk, (unsigned long)output_sr * CLK_RATIO);
+	clk_set_rate(p_resample->clk, (unsigned long)output_sr * CLK_RATIO);
 
 	pr_debug("%s, resample_pll:%lu, sclk:%lu, clk:%lu\n",
 		__func__,
@@ -684,6 +684,8 @@ int card_add_resample_kcontrols(struct snd_soc_card *card)
 			idx++) {
 			err = snd_ctl_add(card->snd_card,
 			snd_ctl_new1(&rsamp_c_controls[idx], s_resample_c));
+			if (err < 0)
+				return err;
 		}
 	}
 	return 0;

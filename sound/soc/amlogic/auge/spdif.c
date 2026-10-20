@@ -192,17 +192,23 @@ static void aml_spdif_out_reset(unsigned int spdif_id)
 static void spdif_sharebuffer_prepare(struct snd_pcm_substream *substream,
 	struct aml_spdif *p_spdif)
 {
-	bool valid = aml_check_sharebuffer_valid(p_spdif->fddr,
-			p_spdif->samesource_sel);
+	bool valid;
 	struct samesrc_ops *ops = NULL;
-	struct clk *clk = p_spdif->sysclk;
+	struct clk *clk;
+
+	if (!p_spdif->fddr)
+		return;
+
+	valid = aml_check_sharebuffer_valid(p_spdif->fddr,
+			p_spdif->samesource_sel);
+	clk = p_spdif->sysclk;
 
 	if (!valid)
 		return;
 
 	ops = get_samesrc_ops(p_spdif->samesource_sel);
 	if (ops) {
-		if (ops->prepare)
+		if (ops->prepare && p_spdif->chipinfo)
 			ops->prepare(substream,
 				p_spdif->fddr,
 				p_spdif->samesource_sel,
@@ -226,9 +232,14 @@ static void spdif_sharebuffer_prepare(struct snd_pcm_substream *substream,
 static void spdif_sharebuffer_trigger(struct aml_spdif *p_spdif,
 	int channels, int cmd)
 {
-	bool valid = aml_check_sharebuffer_valid(p_spdif->fddr,
-			p_spdif->samesource_sel);
+	bool valid;
 	struct samesrc_ops *ops = NULL;
+
+	if (!p_spdif->fddr)
+		return;
+
+	valid = aml_check_sharebuffer_valid(p_spdif->fddr,
+			p_spdif->samesource_sel);
 
 	if (!valid)
 		return;
@@ -247,9 +258,14 @@ static void spdif_sharebuffer_trigger(struct aml_spdif *p_spdif,
 
 static void spdif_sharebuffer_mute(struct aml_spdif *p_spdif, bool mute)
 {
-	bool valid = aml_check_sharebuffer_valid(p_spdif->fddr,
-			p_spdif->samesource_sel);
+	bool valid;
 	struct samesrc_ops *ops = NULL;
+
+	if (!p_spdif->fddr)
+		return;
+
+	valid = aml_check_sharebuffer_valid(p_spdif->fddr,
+			p_spdif->samesource_sel);
 
 	if (!valid)
 		return;
@@ -262,9 +278,14 @@ static void spdif_sharebuffer_mute(struct aml_spdif *p_spdif, bool mute)
 static void spdif_sharebuffer_free(struct aml_spdif *p_spdif,
 	struct snd_pcm_substream *substream)
 {
-	bool valid = aml_check_sharebuffer_valid(p_spdif->fddr,
-			p_spdif->samesource_sel);
+	bool valid;
 	struct samesrc_ops *ops = NULL;
+
+	if (!p_spdif->fddr)
+		return;
+
+	valid = aml_check_sharebuffer_valid(p_spdif->fddr,
+			p_spdif->samesource_sel);
 
 	if (!valid)
 		return;
@@ -288,6 +309,9 @@ static int ss_prepare(struct snd_pcm_substream *substream,
 	struct samesrc_ops *ops = NULL;
 	int spdif_id = -1;
 	struct aml_spdif *p_spdif;
+
+	if (!rtd)
+		return -EINVAL;
 
 	ops = get_samesrc_ops(samesource_sel);
 	if (ops && ops->private) {
@@ -364,14 +388,10 @@ static int ss_set_clk(int samesource_sel,
 		p_spdif = ops->private;
 
 		if (p_spdif->samesource_sel != SHAREBUFFER_NONE &&
-/*
- * "ops->set_clks" is already guarded by the check
- * "get_samesrc_ops(p_spdif->samesource_sel)->set_clks" on the line below,
- * so the dereference at line 364 cannot be NULL. False positive.
- */
 		    get_samesrc_ops(p_spdif->samesource_sel) &&
 		    get_samesrc_ops(p_spdif->samesource_sel)->set_clks) {
 			ops = get_samesrc_ops(p_spdif->samesource_sel);
+			/* coverity[null_field:SUPPRESS] */
 			ops->set_clks(p_spdif->samesource_sel,
 				clk_src,
 				rate, 1);
@@ -594,7 +614,8 @@ static int aml_spdif_platform_suspend(struct device *dev)
 	struct pinctrl_state *pstate = NULL;
 	int stream = SNDRV_PCM_STREAM_PLAYBACK;
 
-	if (p_spdif->chipinfo->regulator || (p_spdif->suspend_clk_off && !is_pm_s2idle_mode())) {
+	if ((p_spdif->chipinfo && p_spdif->chipinfo->regulator) ||
+	    (p_spdif->suspend_clk_off && !is_pm_s2idle_mode())) {
 		/* warning:parent clk already close */
 		if (__clk_is_enabled(clk_get_parent(p_spdif->clk_spdifout))) {
 			if (!IS_ERR(p_spdif->clk_spdifout)) {
@@ -634,7 +655,8 @@ static int aml_spdif_platform_resume(struct device *dev)
 	int stream = SNDRV_PCM_STREAM_PLAYBACK;
 	int ret = 0;
 
-	if (p_spdif->chipinfo->regulator || (p_spdif->suspend_clk_off && !is_pm_s2idle_mode())) {
+	if ((p_spdif->chipinfo && p_spdif->chipinfo->regulator) ||
+	    (p_spdif->suspend_clk_off && !is_pm_s2idle_mode())) {
 		if (!IS_ERR(p_spdif->clk_spdifout)) {
 			ret = clk_set_parent(p_spdif->clk_spdifout, NULL);
 			if (ret)
@@ -1480,7 +1502,12 @@ static int aml_spdif_close(struct snd_soc_component *component,
 			   struct snd_pcm_substream *substream)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
-	struct aml_spdif *p_spdif = runtime->private_data;
+	struct aml_spdif *p_spdif;
+
+	if (!runtime || !runtime->private_data)
+		return 0;
+
+	p_spdif = runtime->private_data;
 
 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
 		p_spdif->spdifout_on = false;
@@ -1540,19 +1567,14 @@ static int aml_spdif_prepare(struct snd_soc_component *component,
 	end_addr = start_addr + runtime->dma_bytes - FIFO_BURST;
 	period	 = frames_to_bytes(runtime, runtime->period_size);
 	int_addr = period / FIFO_BURST;
-
-	if (!p_spdif->fddr || !p_spdif->tddr) {
-		pr_err("spdif: fddr or tddr is NULL\n");
-		return -EINVAL;
-	}
-
-	/*
-	 * p_spdif->fddr has been checked for NULL at the "if (!p_spdif->fddr
-	 * || !p_spdif->tddr)" guard above, so it cannot be NULL here.
-	 */
-	/* coverity[null_field:SUPPRESS] */
 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
-		struct frddr *fr = p_spdif->fddr;
+		struct frddr *fr;
+
+		if (!p_spdif->fddr) {
+			pr_err("spdif: fddr is NULL\n");
+			return -EINVAL;
+		}
+		fr = p_spdif->fddr;
 
 		/*
 		 * Contrast minimum of period and fifo depth,
@@ -1566,7 +1588,13 @@ static int aml_spdif_prepare(struct snd_soc_component *component,
 		aml_frddr_set_buf(fr, start_addr, end_addr);
 		aml_frddr_set_intrpt(fr, int_addr);
 	} else {
-		struct toddr *to = p_spdif->tddr;
+		struct toddr *to;
+
+		if (!p_spdif->tddr) {
+			pr_err("spdif: tddr is NULL\n");
+			return -EINVAL;
+		}
+		to = p_spdif->tddr;
 
 		/*
 		 * Contrast minimum of period and fifo depth,
@@ -1744,15 +1772,23 @@ static int aml_dai_spdif_prepare(struct snd_pcm_substream *substream,
 	unsigned int fifo_id = 0;
 	int separated = 0;
 
+	if (!runtime || !rtd || !p_spdif)
+		return -EINVAL;
+
 	bit_depth = snd_pcm_format_width(runtime->format);
 
 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
-		struct frddr *fr = p_spdif->fddr;
+		struct frddr *fr;
 		enum frddr_dest dst;
 		struct iec958_chsts chsts;
 		unsigned int l_src = 0;
 		unsigned int cp_src = 0;
 		unsigned int region_type = 0;
+
+		if (!p_spdif->fddr)
+			return -EINVAL;
+
+		fr = p_spdif->fddr;
 		switch (p_spdif->id) {
 		case 0:
 			dst = SPDIFOUT_A;
@@ -1794,7 +1830,8 @@ static int aml_dai_spdif_prepare(struct snd_pcm_substream *substream,
 		 * Both spdif_a/spdif_b would notify to hdmitx
 		 */
 		if (get_hdmitx_audio_src(rtd->card) == p_spdif->id) {
-			separated = p_spdif->chipinfo->separate_tohdmitx_en;
+			if (p_spdif->chipinfo)
+				separated = p_spdif->chipinfo->separate_tohdmitx_en;
 			if (separated)
 				enable_spdif_to_hdmitx_clk(true);
 			enable_spdif_to_hdmitx_dat(false);
@@ -1804,7 +1841,8 @@ static int aml_dai_spdif_prepare(struct snd_pcm_substream *substream,
 
 #ifdef CONFIG_AMLOGIC_DPTX
 		if (get_dp_tx_audio_src(rtd->card) == p_spdif->id) {
-			separated = p_spdif->chipinfo->separate_tohdmitx_en;
+			if (p_spdif->chipinfo)
+				separated = p_spdif->chipinfo->separate_tohdmitx_en;
 			if (separated)
 				enable_spdif_to_dptx_clk(true);
 			enable_spdif_to_dptx_dat(false);
@@ -1838,10 +1876,14 @@ static int aml_dai_spdif_prepare(struct snd_pcm_substream *substream,
 		if (p_spdif->samesource_sel != SHAREBUFFER_NONE)
 			spdif_sharebuffer_prepare(substream, p_spdif);
 	} else {
-		struct toddr *to = p_spdif->tddr;
+		struct toddr *to;
 		struct toddr_fmt fmt;
 		unsigned int msb, lsb, toddr_type;
 
+		if (!p_spdif->tddr)
+			return -EINVAL;
+
+		to = p_spdif->tddr;
 		switch (bit_depth) {
 		case 8:
 		case 16:
@@ -1914,6 +1956,9 @@ static int aml_dai_spdif_trigger(struct snd_pcm_substream *substream, int cmd,
 			p_spdif->id);
 
 		if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
+			if (!p_spdif->fddr)
+				return -EINVAL;
+
 			dev_dbg(substream->pcm->card->dev,
 				 "S/PDIF[%d] Playback enable\n",
 				 p_spdif->id);
@@ -1930,6 +1975,9 @@ static int aml_dai_spdif_trigger(struct snd_pcm_substream *substream, int cmd,
 			if (p_spdif->samesource_sel != SHAREBUFFER_NONE)
 				spdif_sharebuffer_mute(p_spdif, false);
 		} else {
+			if (!p_spdif->tddr)
+				return -EINVAL;
+
 			dev_dbg(substream->pcm->card->dev,
 				 "S/PDIF[%d] Capture enable\n",
 				 p_spdif->id);
@@ -1946,6 +1994,9 @@ static int aml_dai_spdif_trigger(struct snd_pcm_substream *substream, int cmd,
 	case SNDRV_PCM_TRIGGER_SUSPEND:
 	case SNDRV_PCM_TRIGGER_PAUSE_PUSH:
 		if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
+			if (!p_spdif->fddr)
+				return -EINVAL;
+
 			dev_dbg(substream->pcm->card->dev,
 				 "S/PDIF[%d] Playback disable\n",
 				 p_spdif->id);
@@ -1966,11 +2017,15 @@ static int aml_dai_spdif_trigger(struct snd_pcm_substream *substream, int cmd,
 					spdif_sharebuffer_trigger(p_spdif, runtime->channels, cmd);
 			}
 
-			if (p_spdif->chipinfo->async_fifo)
+			if (p_spdif->chipinfo && p_spdif->chipinfo->async_fifo)
 				aml_frddr_check(p_spdif->fddr);
 			aml_frddr_enable(p_spdif->fddr, 0);
 		} else {
 			bool toddr_stopped = false;
+
+			if (!p_spdif->tddr)
+				return -EINVAL;
+
 			if (p_spdif->id == 0) {
 				cancel_delayed_work(&p_spdif->rx_stable_dwork);
 				p_spdif->rx_stable = false;

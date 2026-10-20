@@ -420,7 +420,7 @@ static int hdmitx_src_select_put_enum(struct snd_kcontrol *kcontrol,
 	struct aml_card_data *card_data;
 	enum hdmitx_src src = ucontrol->value.enumerated.item[0];
 
-	if (src < HDMITX_SRC_SPDIF || src >= HDMITX_SRC_NUM) {
+	if (src >= HDMITX_SRC_NUM) {
 		pr_err("inval hdmitx src: %d\n", src);
 		return 0;
 	}
@@ -537,7 +537,7 @@ static int dptx_src_select_put_enum(struct snd_kcontrol *kcontrol,
 	struct aml_card_data *card_data;
 	enum hdmitx_src src = ucontrol->value.enumerated.item[0];
 
-	if (src < HDMITX_SRC_SPDIF || src >= HDMITX_SRC_NUM) {
+	if (src >= HDMITX_SRC_NUM) {
 		pr_err("inval hdmitx src: %d\n", src);
 		return 0;
 	}
@@ -659,12 +659,24 @@ static int aml_card_hw_params(struct snd_pcm_substream *substream,
 {
 	struct snd_soc_pcm_runtime *rtd = substream->private_data;
 	struct snd_soc_dai *sdai;
-	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
-	struct aml_card_data *priv = snd_soc_card_get_drvdata(rtd->card);
-	struct snd_soc_dai_link *dai_link = aml_priv_to_link(priv, rtd->num);
-	struct aml_dai_props *dai_props = aml_priv_to_props(priv, rtd->num);
+	struct snd_soc_dai *cpu_dai;
+	struct aml_card_data *priv;
+	struct snd_soc_dai_link *dai_link;
+	struct aml_dai_props *dai_props;
 	unsigned int mclk = 0, mclk_fs = 0;
 	int i = 0, ret = 0;
+
+	if (!rtd || !rtd->dais) {
+		pr_err("%s(), rtd is NULL\n", __func__);
+		return -EINVAL;
+	}
+
+	cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+	priv = snd_soc_card_get_drvdata(rtd->card);
+	if (!cpu_dai || !priv || !priv->snd_card.dai_link || !priv->dai_props)
+		return -EINVAL;
+	dai_link = aml_priv_to_link(priv, rtd->num);
+	dai_props = aml_priv_to_props(priv, rtd->num);
 
 	if (priv->mclk_fs)
 		mclk_fs = priv->mclk_fs;
@@ -950,9 +962,13 @@ dai_link_of_err:
 static int aml_card_parse_aux_devs(struct device_node *node,
 					   struct aml_card_data *priv)
 {
-	struct device *dev = aml_priv_to_dev(priv);
+	struct device *dev;
 	struct device_node *aux_node;
 	int i, n, len;
+
+	if (!priv || !priv->snd_card.dev)
+		return -EINVAL;
+	dev = aml_priv_to_dev(priv);
 
 	if (!of_find_property(node, PREFIX "aux-devs", &len))
 		return 0;		/* Ok to have no aux-devs */
@@ -1076,11 +1092,16 @@ static const struct snd_kcontrol_new headphone_controls[] = {
 static int aml_card_parse_gpios(struct device_node *node,
 					   struct aml_card_data *priv)
 {
-	struct device *dev = aml_priv_to_dev(priv);
-	struct snd_soc_card *soc_card = &priv->snd_card;
+	struct device *dev;
+	struct snd_soc_card *soc_card;
 	unsigned int sleep_time = 500;
 	unsigned int spk_mute_sleep_time = 200;
 	int mute_value = 0, ret = 0;
+
+	if (!priv || !priv->snd_card.dev)
+		return -EINVAL;
+	dev = aml_priv_to_dev(priv);
+	soc_card = &priv->snd_card;
 
 	if (IS_ERR_OR_NULL(priv->spk_mute)) {
 		/*only first time */
@@ -1256,8 +1277,13 @@ static int card_work_thread(void *data)
 static int card_suspend_pre(struct snd_soc_card *card)
 {
 	struct aml_card_data *priv = snd_soc_card_get_drvdata(card);
-	struct device *dev = aml_priv_to_dev(priv);
-	struct device_node *np = dev->of_node;
+	struct device *dev;
+	struct device_node *np;
+
+	if (!priv || !priv->snd_card.dev)
+		return 0;
+	dev = aml_priv_to_dev(priv);
+	np = dev->of_node;
 
 	priv->av_mute_enable = 1;
 	priv->spk_mute_enable = 1;

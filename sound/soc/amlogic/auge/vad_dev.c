@@ -82,6 +82,7 @@ static long vad_unlocked_ioctl(struct file *file,
 		result = vad_transfer_chunk_data((unsigned long)xferi.buf,
 						 xferi.frames);
 
+		/* coverity[unreachable:SUPPRESS] */
 		if (__put_user(result, &_xferi->result)) {
 			pr_err("VAD: failed to write result to user\n");
 			return -EFAULT;

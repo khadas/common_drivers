@@ -216,7 +216,7 @@ static irqreturn_t loopback_ddr_isr(int irq, void *data)
 	if (!snd_pcm_running(ss))
 		return IRQ_NONE;
 
-	if (!rtd || !snd_soc_rtd_to_cpu(rtd, 0))
+	if (!rtd || !rtd->dais || !snd_soc_rtd_to_cpu(rtd, 0))
 		return IRQ_NONE;
 
 	p_loopback = (struct loopback *)
@@ -379,6 +379,10 @@ static int datain_pdm_startup(struct loopback *p_loopback)
 
 	/* enable clock gate */
 	ret = clk_prepare_enable(p_loopback->pdm_clk_gate);
+	if (ret) {
+		pr_err("Can't enable pcm pdm_clk_gate clock: %d\n", ret);
+		goto err;
+	}
 
 	/* enable clock */
 	ret = clk_prepare_enable(p_loopback->pdm_sysclk_srcpll);
@@ -908,6 +912,10 @@ static int loopback_dai_trigger(struct snd_pcm_substream *ss,
 	case SNDRV_PCM_TRIGGER_RESUME:
 	case SNDRV_PCM_TRIGGER_PAUSE_RELEASE:
 		dev_info(ss->pcm->card->dev, "Loopback Capture enable\n");
+		if (!p_loopback->tddr) {
+			pr_err("%s(), tddr is null\n", __func__);
+			return -EINVAL;
+		}
 		if (p_loopback->loopback_trigger_state ==
 		    TRIGGER_START_VAD_BUF) {
 			/* VAD switch to alsa buffer */
@@ -1304,7 +1312,7 @@ static int datain_src_get_enum(struct snd_kcontrol *kcontrol,
 	struct loopback *p_loopback;
 
 	component = snd_kcontrol_chip(kcontrol);
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 
 	p_loopback = dev_get_drvdata(component->dev);
@@ -1323,7 +1331,7 @@ static int datain_src_set_enum(struct snd_kcontrol *kcontrol,
 	struct loopback *p_loopback;
 
 	component = snd_kcontrol_chip(kcontrol);
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 
 	p_loopback = dev_get_drvdata(component->dev);
@@ -1359,7 +1367,7 @@ static int datalb_tdminlb_get_enum(struct snd_kcontrol *kcontrol,
 	struct loopback *p_loopback;
 
 	component = snd_kcontrol_chip(kcontrol);
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 
 	p_loopback = dev_get_drvdata(component->dev);
@@ -1378,7 +1386,7 @@ static int datalb_tdminlb_set_enum(struct snd_kcontrol *kcontrol,
 	struct loopback *p_loopback;
 
 	component = snd_kcontrol_chip(kcontrol);
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 
 	p_loopback = dev_get_drvdata(component->dev);
@@ -1399,7 +1407,7 @@ static int datalb_tdminlb_lane_get_enum(struct snd_kcontrol *kcontrol,
 	struct loopback *p_loopback;
 
 	component = snd_kcontrol_chip(kcontrol);
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 
 	p_loopback = dev_get_drvdata(component->dev);
@@ -1418,7 +1426,7 @@ static int datalb_tdminlb_lane_set_enum(struct snd_kcontrol *kcontrol,
 	struct loopback *p_loopback;
 
 	component = snd_kcontrol_chip(kcontrol);
-	if (!component)
+	if (!component || !component->dev)
 		return 0;
 
 	p_loopback = dev_get_drvdata(component->dev);

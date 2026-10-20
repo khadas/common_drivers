@@ -642,7 +642,7 @@ unsigned int spdif_get_channel_status_n(int spdif_id, int channel_index)
 
 void spdif_set_channel_status_n(int spdif_id, int channel_index, unsigned int value)
 {
-	unsigned int offset, reg_a, reg_b, reg_val;
+	unsigned int offset, reg_a, reg_b;
 	const unsigned int a_ch25_regs[4] = {  // CH2~5
 		EE_AUDIO_SPDIFOUT_CHSTS2, EE_AUDIO_SPDIFOUT_CHSTS3,
 		EE_AUDIO_SPDIFOUT_CHSTS4, EE_AUDIO_SPDIFOUT_CHSTS5
@@ -662,16 +662,12 @@ void spdif_set_channel_status_n(int spdif_id, int channel_index, unsigned int va
 	reg_a = a_ch25_regs[channel_index - 2] + offset * spdif_id;
 	reg_b = b_ch8b_regs[channel_index - 2] + offset * spdif_id;
 
-	reg_val = audiobus_read(reg_a);
-
-	reg_val &= IEC958_AES1_CON_GENERAL;
-	reg_val |= value;
-	audiobus_write(reg_a, reg_val);
-
-	reg_val = audiobus_read(reg_b);
-	reg_val &= IEC958_AES1_CON_GENERAL;
-	reg_val |= value;
-	audiobus_write(reg_b, reg_val);
+	/*
+	 * IEC958_AES1_CON_GENERAL is 0, so masking the previous register
+	 * value with it always clears the word. Write value directly.
+	 */
+	audiobus_write(reg_a, value);
+	audiobus_write(reg_b, value);
 }
 
 void spdif_set_validity(bool en, int spdif_id)

@@ -108,7 +108,16 @@ static int aml_wait_for_avail(struct snd_pcm_substream *substream,
 		 * This check must happen after been added to the waitqueue
 		 * and having current state be INTERRUPTIBLE.
 		 */
-		avail = snd_pcm_capture_avail(substream->runtime);
+		/*
+		 * runtime may be released while this thread slept in
+		 * schedule_timeout(), so re-check before dereference.
+		 */
+		runtime = substream->runtime;
+		if (!runtime) {
+			err = -EBADFD;
+			goto _endloop;
+		}
+		avail = snd_pcm_capture_avail(runtime);
 		if (avail >= runtime->twake)
 			break;
 		tout = schedule_timeout(wait_time);

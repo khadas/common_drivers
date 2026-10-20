@@ -16,6 +16,7 @@
 #include <linux/slab.h>
 #include <linux/init.h>
 #include <linux/sched.h>
+#include <linux/wait.h>
 #include <linux/dcache.h>
 #include <linux/err.h>
 #include <linux/string.h>
@@ -91,12 +92,38 @@ static void set_second_engine_status(int state)
 static ssize_t vad_second_engine_read(struct file *file,
 	char __user *buf, size_t size, loff_t *offset)
 {
-	int ret;
+	int ret = 0;
+	struct wait_queue_entry wait;
 
-	wait_event_interruptible(vad_second_engine_wait,
-		get_second_engine_status() == SECONED_ENGINE_PENDING);
+	/*
+	 * Open-coded wait_event_interruptible(). The success path must
+	 * still test prepare_to_wait_event()'s return: a pending signal
+	 * is ignored once the condition is already true.
+	 * init_wait_entry() installs autoremove_wake_function in vmlinux.
+	 * DEFINE_WAIT() would reference it from this module, and that symbol
+	 * is not on the Amlogic KMI list.
+	 */
+	might_sleep();
+	init_wait_entry(&wait, 0);
+	for (;;) {
+		if (get_second_engine_status() == SECONED_ENGINE_PENDING)
+			break;
+		ret = prepare_to_wait_event(&vad_second_engine_wait, &wait,
+					    TASK_INTERRUPTIBLE);
+		if (ret && get_second_engine_status() != SECONED_ENGINE_PENDING) {
+			finish_wait(&vad_second_engine_wait, &wait);
+			return ret;
+		}
+		if (get_second_engine_status() == SECONED_ENGINE_PENDING)
+			break;
+		schedule();
+	}
+	finish_wait(&vad_second_engine_wait, &wait);
+
 	ret = copy_to_user(buf, &g_vad_second_engine.status, 4);
 	pr_info("[%s %d] status = %d\n", __func__, __LINE__, g_vad_second_engine.status);
+	if (ret)
+		return -EFAULT;
 	return 4;
 }
 

@@ -49,6 +49,11 @@ static int sharebuffer_spdifout_prepare(struct snd_pcm_substream *substream,
 	unsigned int cp_src = 0;
 	unsigned int region_type = 0;
 
+	if (!rtd) {
+		pr_err("%s rtd is NULL\n", __func__);
+		return -EINVAL;
+	}
+
 	pr_info("%s  get_hdmitx_audio_src(rtd->card):%d  spdif_id:%d\n", __func__,
 		get_hdmitx_audio_src(rtd->card), spdif_id);
 	/* switch TDM/mat to TDM/pcm, need to inform hdmitx to do prepare/reset action. */

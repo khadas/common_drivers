@@ -21,7 +21,7 @@ int sed_enable(struct regmap *audio_top_sed_map, int enable)
 
 unsigned int sed_irq_status(struct regmap *audio_top_sed_map)
 {
-	unsigned int val;
+	unsigned int val = 0;
 
 	if (IS_ERR_OR_NULL(audio_top_sed_map)) {
 		pr_info("audio_top_sed_map is null:%s\n", __func__);
@@ -62,7 +62,7 @@ int pdm_dclk_coefficient(struct regmap *audio_top_sed_map, int bypss, unsigned i
 	//frac=round(  fraction(source_freq/tar_freq) * 256)
 	// frac = 0.0625 * 256 = 16
 	unsigned long long div_int = 39;
-	unsigned long long div_frac = 16;
+	unsigned long long div_frac;
 	unsigned long long rc = 1;
 	unsigned long long int_div;
 	unsigned long long sysclk = measure_clk;

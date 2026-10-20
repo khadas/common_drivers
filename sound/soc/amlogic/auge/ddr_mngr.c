@@ -529,6 +529,9 @@ void aml_toddr_select_src(struct toddr *to, enum toddr_src src)
 		else
 			return;
 
+	if (!conf)
+		return;
+
 	for (; conf->name[0]; conf++) {
 		if (strncmp(conf->name, src_str, strlen(src_str)) == 0)
 			break;
@@ -791,7 +794,7 @@ static bool aml_toddr_check_status_flag(struct toddr *to)
 			break;
 		}
 
-		if ((i % 20) == 0 && to->chipinfo->use_arb)
+		if ((i % 20) == 0 && to->chipinfo && to->chipinfo->use_arb)
 			pr_debug("toddr:delay:[%dus];fifo id %d,reg_base 0x%x,sts1 0x%x,arb sts 0x%x\n",
 				i, to->fifo_id, reg_base,
 				aml_audiobus_read(actrl, reg),
@@ -888,6 +891,11 @@ static bool aml_toddr_check_fifo_count(struct toddr *to)
 
 bool aml_toddr_burst_finished(struct toddr *to)
 {
+	if (!to || !to->chipinfo) {
+		pr_err("%s(), toddr is not registered\n", __func__);
+		return false;
+	}
+
 	if (to->chipinfo->burst_finished_flag)
 		return aml_toddr_check_status_flag(to);
 	else
@@ -1015,7 +1023,7 @@ static void aml_toddr_set_resample_ab(struct toddr *to,
 
 static void aml_resample_enable(struct toddr *to, struct toddr_attach *p_attach_resample)
 {
-	int bitwidth = 16;
+	int bitwidth;
 	bool enable = false;
 	unsigned int src_sel = 0;
 
@@ -1065,11 +1073,13 @@ static void aml_resample_enable(struct toddr *to, struct toddr_attach *p_attach_
 
 			src_str = toddr_src2str(p_attach_resample->attach_module);
 			conf = to->chipinfo->to_srcs;
-			for (; conf->name[0]; conf++) {
-				if (strncmp(conf->name, src_str, strlen(src_str)) == 0)
-					break;
+			if (conf) {
+				for (; conf->name[0]; conf++) {
+					if (strncmp(conf->name, src_str, strlen(src_str)) == 0)
+						break;
+				}
+				new_resample_src_select_v2(p_attach_resample->id, conf->val);
 			}
-			new_resample_src_select_v2(p_attach_resample->id, conf->val);
 		}
 	} else if (p_attach_resample->resample_version == AXG_RESAMPLE) {
 		/* toddr index for resample */

@@ -217,7 +217,6 @@ static int mixer_set_EQ_params(struct snd_kcontrol *kcontrol,
 	}
 
 	mutex_unlock(&aed_eq_coeff_lock);
-	stack_dirty = false;
 	pr_debug("EQ params set success: band_id=%d, version=%d\n", band_id, version);
 	return 0;
 err_clean:
@@ -260,7 +259,7 @@ static int mixer_set_post_EQ_params(struct snd_kcontrol *kcontrol,
 	unsigned int *p_data = &tmp_data[0];
 	char tmp_string[AED_FILTER_PARAM_BYTE];
 	char *p_string = &tmp_string[0];
-	unsigned int *p = &AED_POST_EQ_COEFF[0];
+	unsigned int *p;
 	int num, band_id;
 	char *val = (char *)ucontrol->value.bytes.data;
 
@@ -346,7 +345,7 @@ static int mixer_set_crossover_params(struct snd_kcontrol *kcontrol,
 	unsigned int *p_data = &tmp_data[0];
 	char tmp_string[AED_FILTER_PARAM_BYTE];
 	char *p_string = &tmp_string[0];
-	unsigned int *p = &AED_CROSSOVER_COEFF[0];
+	unsigned int *p;
 	int num, band_id, addr;
 	char *val = (char *)ucontrol->value.bytes.data;
 
@@ -419,7 +418,7 @@ static int mixer_set_multiband_DRC_params(struct snd_kcontrol *kcontrol,
 	unsigned int *p_data = &tmp_data[0];
 	char tmp_string[AED_MULTIBAND_DRC_PARAM_BYTE_V3];
 	char *p_string = &tmp_string[0];
-	unsigned int *p = &AED_MULTIBAND_DRC_COEFF[0];
+	unsigned int *p;
 	int num, band_id;
 	char *val = (char *)ucontrol->value.bytes.data;
 
@@ -459,6 +458,11 @@ static int mixer_get_fullband_DRC_params(struct snd_kcontrol *kcontrol,
 	unsigned int *value = (unsigned int *)ucontrol->value.bytes.data;
 	unsigned int *p = &AED_FULLBAND_DRC_COEFF[0];
 	int i;
+
+	if (!p_effect) {
+		pr_err("%s: p_effect is NULL\n", __func__);
+		return -EINVAL;
+	}
 
 	if (p_effect->aed_get_ram_mask & V3_FULLBAND_FILTER_RAM_READ)
 		aed_v3_get_ram_coeff(AED_FULLBAND_FILTER_RAM_ADD, AED_FULLBAND_DRC_SIZE_V3, p);
@@ -537,7 +541,7 @@ static int mixer_set_3D_Surround_params(struct snd_kcontrol *kcontrol,
 	unsigned int *p_data = &tmp_data[0];
 	char tmp_string[AED_3D_FILTER_PARAM_BYTE];
 	char *p_string = &tmp_string[0];
-	unsigned int *p = &AED_3D_SURROUND_COEFF[0];
+	unsigned int *p;
 	int num, band_id, addr;
 	char *val = (char *)ucontrol->value.bytes.data;
 
@@ -610,6 +614,9 @@ static int aml_eq_lane_source_sel_get_enum
 	struct snd_ctl_elem_value *ucontrol)
 {
 	struct audioeffect *p_effect = snd_kcontrol_chip(kcontrol);
+
+	if (!p_effect)
+		return -EINVAL;
 
 	ucontrol->value.enumerated.item[0] = p_effect->eq_lane_sel;
 	return 0;

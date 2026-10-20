@@ -38,8 +38,8 @@ int pcpd_monitor_check_audio_type(struct pcpd_monitor *pc_pd)
 	/*need get hdmi pcm info*/
 #if (defined CONFIG_AMLOGIC_MEDIA_TVIN_HDMI ||\
 defined CONFIG_AMLOGIC_MEDIA_TVIN_HDMI_MODULE)
-	bool is_raw = true;
-	struct rx_audio_stat_s aud_sts;
+	bool is_raw;
+	struct rx_audio_stat_s aud_sts = {0};
 
 	rx_get_audio_status(&aud_sts);
 	is_raw = aud_sts.ch_sts[0] & IEC958_AES0_NONAUDIO;

@@ -355,8 +355,17 @@ static int aml_dai_sed_startup(struct snd_pcm_substream *substream,
 	struct snd_soc_dai *cpu_dai)
 {
 	struct snd_soc_pcm_runtime *rtd = substream->private_data;
-	struct sed *sed_p = (struct sed *)
-		snd_soc_dai_get_drvdata(snd_soc_rtd_to_cpu(rtd, 0));
+	struct snd_soc_dai *dai;
+	struct sed *sed_p;
+
+	if (!rtd || !rtd->dais)
+		return -EINVAL;
+	dai = snd_soc_rtd_to_cpu(rtd, 0);
+	if (!dai)
+		return -EINVAL;
+	sed_p = snd_soc_dai_get_drvdata(dai);
+	if (!sed_p)
+		return -EINVAL;
 
 	sed_clk_enable(sed_p);
 	return 0;
@@ -391,8 +400,17 @@ static void aml_dai_sed_shutdown(struct snd_pcm_substream *substream,
 				struct snd_soc_dai *cpu_dai)
 {
 	struct snd_soc_pcm_runtime *rtd = substream->private_data;
-	struct sed *sed_p = (struct sed *)
-		snd_soc_dai_get_drvdata(snd_soc_rtd_to_cpu(rtd, 0));
+	struct snd_soc_dai *dai;
+	struct sed *sed_p;
+
+	if (!rtd || !rtd->dais)
+		return;
+	dai = snd_soc_rtd_to_cpu(rtd, 0);
+	if (!dai)
+		return;
+	sed_p = snd_soc_dai_get_drvdata(dai);
+	if (!sed_p)
+		return;
 
 	sed_clk_disable(sed_p);
 }
@@ -810,10 +828,20 @@ static int aml_sed_open(struct snd_soc_component *component,
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct snd_soc_pcm_runtime *rtd = substream->private_data;
-	struct device *dev = snd_soc_rtd_to_cpu(rtd, 0)->dev;
-	struct sed *sed_p = (struct sed *)
-		snd_soc_dai_get_drvdata(snd_soc_rtd_to_cpu(rtd, 0));
+	struct snd_soc_dai *cpu_dai;
+	struct device *dev;
+	struct sed *sed_p;
 	int ret = 0;
+
+	if (!rtd || !rtd->dais)
+		return -EINVAL;
+	cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+	if (!cpu_dai)
+		return -EINVAL;
+	dev = cpu_dai->dev;
+	sed_p = snd_soc_dai_get_drvdata(cpu_dai);
+	if (!sed_p)
+		return -EINVAL;
 
 	if (!runtime) {
 		dev_err(dev, "runtime is NULL\n");
@@ -846,9 +874,12 @@ static int aml_sed_close(struct snd_soc_component *component,
 			   struct snd_pcm_substream *substream)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
-	struct sed *sed_p = runtime->private_data;
+	struct sed *sed_p;
 
-	if (substream->stream == SNDRV_PCM_STREAM_CAPTURE)
+	if (!runtime)
+		return 0;
+	sed_p = runtime->private_data;
+	if (substream->stream == SNDRV_PCM_STREAM_CAPTURE && sed_p)
 		aml_audio_unregister_toddr(sed_p->dev,
 			substream, 0);
 	runtime->private_data = NULL;
@@ -973,6 +1004,8 @@ static int aml_dai_sed_prepare(struct snd_pcm_substream *substream,
 	if (!p_sed)
 		return -EINVAL;
 	to = p_sed->tddr;
+	if (!to)
+		return -EINVAL;
 	/* set bclk */
 	bitwidth = snd_pcm_format_width(runtime->format);
 	lsb = 32 - bitwidth;
@@ -1020,6 +1053,8 @@ static int aml_dai_sed_prepare(struct snd_pcm_substream *substream,
 		sed_pdm_cfg(p_sed);
 		source = 4;
 	} else if (p_sed->mic_source == TDM_MIC) {
+		if (!p_sed->mic_src)
+			return -EINVAL;
 		aml_tdm_hw_setting_init(p_sed->mic_src,
 			runtime->rate, runtime->channels, substream->stream);
 			aml_tdmin_set_src(p_sed->mic_src);
@@ -1096,15 +1131,22 @@ static int aml_dai_sed_trigger(struct snd_pcm_substream *substream, int cmd,
 	struct sed *sed_p = snd_soc_dai_get_drvdata(cpu_dai);
 	bool toddr_stopped = false;
 
+	if (!sed_p)
+		return -EINVAL;
+
 	switch (cmd) {
 	case SNDRV_PCM_TRIGGER_START:
 	case SNDRV_PCM_TRIGGER_RESUME:
 	case SNDRV_PCM_TRIGGER_PAUSE_RELEASE:
 		if (sed_p->mic_source == PDM_MIC) {
+			if (!sed_p->tddr)
+				return -EINVAL;
 			pdm_fifo_reset(0);
 			aml_toddr_enable(sed_p->tddr, 1);
 			pdm_enable(true, 0);
 		} else if (sed_p->mic_source == TDM_MIC) {
+			if (!sed_p->mic_src)
+				return -EINVAL;
 			aml_tdm_reset(sed_p->mic_src,
 				substream->stream);
 			aml_tdm_trigger(sed_p->mic_src,
@@ -1117,15 +1159,17 @@ static int aml_dai_sed_trigger(struct snd_pcm_substream *substream, int cmd,
 	case SNDRV_PCM_TRIGGER_SUSPEND:
 		if (sed_p->mic_source == PDM_MIC)
 			pdm_enable(false, 0);
-		else if (sed_p->mic_source == TDM_MIC)
+		else if (sed_p->mic_source == TDM_MIC && sed_p->mic_src)
 			aml_tdm_trigger(sed_p->mic_src,
 				substream->stream, false);
 
-		toddr_stopped = aml_toddr_burst_finished(sed_p->tddr);
-		if (toddr_stopped)
-			aml_toddr_enable(sed_p->tddr, false);
-		else
-			pr_err("%s(), toddr may be stuck\n", __func__);
+		if (sed_p->tddr) {
+			toddr_stopped = aml_toddr_burst_finished(sed_p->tddr);
+			if (toddr_stopped)
+				aml_toddr_enable(sed_p->tddr, false);
+			else
+				pr_err("%s(), toddr may be stuck\n", __func__);
+		}
 		sed_p->sed_enable = 0;
 		sed_p->asla_active = 0;
 		break;
@@ -1218,6 +1262,11 @@ static int pcm_stop(struct sed *p_sed)
 {
 	int ret;
 
+	if (!p_sed->substream) {
+		dev_err(p_sed->dev, "substream is null\n");
+		return -EINVAL;
+	}
+
 	ret = snd_pcm_kernel_ioctl(p_sed->substream, SNDRV_PCM_IOCTL_DROP, NULL);
 	if (ret < 0) {
 		dev_err(p_sed->dev, "start error:%d", ret);
@@ -1262,8 +1311,14 @@ static int pcm_read(struct sed *p_sed, void *buffer, int bytes)
 static int rewind_appl_ptr(struct sed *p_sed, unsigned int rewind_time)
 {
 	struct snd_pcm_substream *substream = p_sed->substream;
-	struct snd_pcm_runtime *runtime = substream->runtime;
+	struct snd_pcm_runtime *runtime;
 	snd_pcm_sframes_t rewind_ptr, rewind_frame;
+
+	if (!substream)
+		return -EINVAL;
+	runtime = substream->runtime;
+	if (!runtime || !runtime->status || !runtime->control)
+		return -EINVAL;
 
 	rewind_frame = runtime->rate * rewind_time / 1000;
 
@@ -1344,9 +1399,15 @@ static bool is_voice_time_out(struct sed *p_sed)
 static bool sed_engine_check(struct sed *p_sed)
 {
 	struct snd_pcm_substream *substream = p_sed->substream;
-	struct snd_pcm_runtime *runtime = substream->runtime;
+	struct snd_pcm_runtime *runtime;
 	int ret = 0;
 	int rewind_size;
+
+	if (!substream)
+		return false;
+	runtime = substream->runtime;
+	if (!runtime)
+		return false;
 
 	/*disable xrun*/
 	runtime->stop_threshold = runtime->boundary;

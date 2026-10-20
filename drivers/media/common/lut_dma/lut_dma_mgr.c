@@ -954,7 +954,7 @@ static void lut_dma_hw_init(void)
 	//lut dma error reset enable
 	if (cpu_after_eq(MESON_CPU_MAJOR_ID_SC2))
 		lut_dma_reg_set_bits(VPU_DMA_RDMIF_CTRL2,
-				     1, 29, 1, VPP_INVALID);
+				     0, 29, 1, VPP_INVALID);
 }
 
 static int parse_para(const char *para, int para_num, int *result)

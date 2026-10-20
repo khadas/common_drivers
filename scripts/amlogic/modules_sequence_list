@@ -47,6 +47,7 @@ RAMDISK_MODULES_LOAD_LIST=(
 	amlogic-camera.ko
 	amlogic-rtc-virtual.ko
 	amlogic-usb.ko
+	meson-typec-ctrl.ko
 	amlogic-irblaster.ko
 	amlogic-inphy.ko
 	aml_drm.ko

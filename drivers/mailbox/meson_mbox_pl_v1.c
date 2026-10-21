@@ -827,12 +827,6 @@ static int mbox_pl_probe(struct platform_device *pdev)
 	mbox_rx_msg->rx_queue_len = rx_queue_len;
 	spin_lock_init(&mbox_rx_msg->lock);
 	sema_init(&mbox_rx_msg->sem, 0);
-	mbox_rx_msg->thread =
-		kthread_run(mbox_rx_process, dev, "mbox_rx_thread");
-	if (IS_ERR_OR_NULL(mbox_rx_msg->thread)) {
-		dev_dbg(dev, "Failed to create rx thread\n");
-		return PTR_ERR(mbox_rx_msg->thread);
-	}
 	mbox_priv_data->rx_msg = mbox_rx_msg;
 
 	platform_set_drvdata(pdev, mbox_priv_data);
@@ -840,6 +834,13 @@ static int mbox_pl_probe(struct platform_device *pdev)
 	if (err) {
 		dev_err(dev, "failed to register mailbox controller\n");
 		return err;
+	}
+
+	mbox_rx_msg->thread =
+		kthread_run(mbox_rx_process, dev, "mbox_rx_thread");
+	if (IS_ERR_OR_NULL(mbox_rx_msg->thread)) {
+		dev_dbg(dev, "Failed to create rx thread\n");
+		return PTR_ERR(mbox_rx_msg->thread);
 	}
 
 	for (idx0 = 0; idx0 < mbox_nums; idx0++) {

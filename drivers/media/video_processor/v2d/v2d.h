@@ -85,10 +85,8 @@ struct release_info_t {
 
 enum v2d_buffer_status {
 	UNINITIAL = 0,
-	INIT_SIZE_SUCCESS,
 	INIT_BUFFER_SUCCESS,
 	INIT_BUFFER_ERROR,
-	STATUS_SIZE_CHANGED,
 };
 
 struct input_crop_s {
@@ -129,16 +127,20 @@ enum v2d_transform_t {
 	V2D_TRANSFORM_FLIP_V_ROT_90 = V2D_TRANSFORM_FLIP_V | V2D_TRANSFORM_ROT_90,
 };
 
-enum output_buf_mode_t {
-	BUFFER_MODE_UNINIT = 0,
-	BUFFER_MODE_GE2D,
-	BUFFER_MODE_DEWARP,
-	BUFFER_MODE_VICP,
+enum composer_dev {
+	COMPOSER_WITH_DEFAULT = 0,
+	COMPOSER_WITH_GE2D,
+	COMPOSER_WITH_DEWARP,
+	COMPOSER_WITH_VICP,
+	COMPOSER_WITH_UNINITIAL,
 };
 
-enum output_buf_status_t {
-	BUFFER_STATUS_NORMAL = 0,
-	BUFFER_STATUS_CHANGE,
+enum v2d_work_mode {
+	V2D_MODE_UNINITIAL = 0,
+	V2D_MODE_ROTATE,
+	V2D_MODE_COMPOSER,
+	V2D_MODE_COMPOSER_ROTATE,
+	V2D_MODE_MAX,
 };
 
 struct received_frames_t {
@@ -153,6 +155,10 @@ struct received_frames_t {
 	unsigned long phy_addr[MAX_LAYER_COUNT];
 	bool is_tvp;
 	size_t usage;
+	enum composer_dev use_device;
+	enum v2d_work_mode work_mode;
+	u32 buf_width;
+	u32 buf_height;
 };
 
 struct v2d_dump_info_s {
@@ -172,9 +178,8 @@ struct v2d_dump_info_s {
 
 struct dst_buf_t {
 	int index;
-	enum output_buf_mode_t buf_used;
-	enum output_buf_mode_t last_buf_used;
-	enum output_buf_status_t buf_status;
+	enum composer_dev buf_used;
+	enum v2d_work_mode work_mode;
 	bool dirty;
 	ulong phy_addr;
 	u32 buf_w;
@@ -208,22 +213,6 @@ struct display_data_t {
 	atomic_t on_use;
 };
 
-enum composer_dev {
-	COMPOSER_WITH_DEFAULT = 0,
-	COMPOSER_WITH_GE2D,
-	COMPOSER_WITH_DEWARP,
-	COMPOSER_WITH_VICP,
-	COMPOSER_WITH_UNINITIAL,
-};
-
-enum v2d_work_mode {
-	V2D_MODE_UNINITIAL = 0,
-	V2D_MODE_ROTATE,
-	V2D_MODE_COMPOSER,
-	V2D_MODE_COMPOSER_ROTATE,
-	V2D_MODE_MAX,
-};
-
 union composer_device_config {
 	struct ge2d_src_para_s ge2d_data;
 	struct dewarp_vf_para_s dewarp_data;
@@ -241,13 +230,14 @@ struct v2d_dev_config {
 	int index;
 	int zorder;
 	bool is_tvp;
+	int buf_width;
+	int buf_height;
 };
 
 struct v2d_dev {
 	u32 index;
 	struct v2d_port_s *port;
 	enum composer_dev dev_choice;
-	enum composer_dev last_dev_choice;
 	enum v2d_work_mode work_mode;
 	bool status_enabled;
 	DECLARE_KFIFO(receive_q, struct received_frames_t *, V2D_POOL_SIZE);

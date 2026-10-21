@@ -78,6 +78,14 @@ static enum uvm_video_type get_format_vframe(const struct vframe_s *vfp)
 				type = AM_VIDEO_HDR10_PLUS;
 			else
 				type = AM_VIDEO_HDR;
+		} else if (cuva) {
+			/*
+			 * This CUVA-to-HLG mapping is temporary: HWC has no dedicated
+			 * CUVA type handling. Reuse its HLG classification to disable the
+			 * SDR-only loopback path. This does not convert the source to HLG
+			 * or change the vframe signal information.
+			 */
+			type = AM_VIDEO_HLG;
 		}
 	} else {
 		if (vfp->src_fmt.fmt == VFRAME_SIGNAL_FMT_HDR10)
@@ -86,6 +94,15 @@ static enum uvm_video_type get_format_vframe(const struct vframe_s *vfp)
 				vfp->src_fmt.fmt == VFRAME_SIGNAL_FMT_HDR10PRIME)
 			type = AM_VIDEO_HDR10_PLUS;
 		else if (vfp->src_fmt.fmt == VFRAME_SIGNAL_FMT_HLG)
+			type = AM_VIDEO_HLG;
+		else if (vfp->src_fmt.fmt == VFRAME_SIGNAL_FMT_CUVA_HDR ||
+				vfp->src_fmt.fmt == VFRAME_SIGNAL_FMT_CUVA_HLG)
+			/*
+			 * This CUVA-to-HLG mapping is temporary: HWC has no dedicated
+			 * CUVA type handling. Reuse its HLG classification to disable the
+			 * SDR-only loopback path. This does not convert the source to HLG
+			 * or change the vframe signal information.
+			 */
 			type = AM_VIDEO_HLG;
 	}
 

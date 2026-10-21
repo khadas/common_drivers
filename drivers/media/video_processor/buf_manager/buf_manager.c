@@ -34,7 +34,7 @@ static u32 print_flag;
 static u32 di_proc_enable;
 static int is_seek_flag;
 static atomic_t di_instance_count = ATOMIC_INIT(0);
-static u64 reset_delta_time = 1000;
+static u64 reset_delta_time = 1000000000;
 
 #define PRINT_ERROR		0X0
 #define PRINT_OTHER		0X0001

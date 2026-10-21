@@ -49,6 +49,7 @@ static ssize_t gpu_avbc_debugfs_limit_mode_write(struct file *file,
 	struct gpu_avbc_hw_caps *caps;
 	char buffer[32];
 	unsigned long long val;
+	char *p, *s;
 	int ret;
 
 	if (count >= sizeof(buffer))
@@ -58,7 +59,16 @@ static ssize_t gpu_avbc_debugfs_limit_mode_write(struct file *file,
 		return -EFAULT;
 
 	buffer[count] = '\0';
-	ret = kstrtoull(buffer, 0, &val);
+	/* Sanitize user input before parsing (CID 1411490) */
+	p = strim(buffer);
+	if (!*p)
+		return -EINVAL;
+	for (s = p; *s; s++) {
+		if (!isdigit((unsigned char)*s))
+			return -EINVAL;
+	}
+
+	ret = kstrtoull(p, 0, &val);
 	if (ret)
 		return ret;
 

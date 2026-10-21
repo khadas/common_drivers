@@ -897,6 +897,9 @@ void gpu_avbc_mffc_hw_free_fake_addr(dma_addr_t fake_addr)
 		if (alloc->fake_addr == fake_addr) {
 			/* Found allocation record */
 			found = true;
+			pr_info("MFFC freed fake addr 0x%llx (units %d-%d, size %zu)\n",
+				fake_addr, alloc->start_bit,
+				alloc->start_bit + alloc->num_bits - 1, alloc->size);
 
 			/* Clear bits in bitmap */
 			spin_lock(&hw_dev->bitmap_lock);
@@ -908,10 +911,6 @@ void gpu_avbc_mffc_hw_free_fake_addr(dma_addr_t fake_addr)
 			list_del(&alloc->list);
 			hw_dev->alloc_count--;
 			kfree(alloc);
-
-			pr_info("MFFC freed fake addr 0x%llx (units %d-%d, size %zu)\n",
-				fake_addr, alloc->start_bit,
-				alloc->start_bit + alloc->num_bits - 1, alloc->size);
 			break;
 		}
 	}

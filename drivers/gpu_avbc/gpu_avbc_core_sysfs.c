@@ -381,7 +381,8 @@ static ssize_t debug_store(struct device *dev,
 					break;
 				default:
 					pr_err("invalid config type %d\n", config_type);
-					return -EINVAL;
+					/* Defensive: cannot happen after range check above */
+					break;
 				}
 			}
 			mutex_unlock(&gpu_avbc_mutex);

@@ -297,7 +297,8 @@ static void gpu_avbc_unified_unbind_channel(struct dma_buf *dmabuf)
 	g_channels[channel_id].bypass = false;
 	g_channels[channel_id].fake_addr = 0;
 
-	if (g_hw_caps[g_active_hw_type].dynamic_enable_hw &&
+	if (hw_ops &&
+	    g_hw_caps[g_active_hw_type].dynamic_enable_hw &&
 	    !channels_active() && hw_ops->hw_status()) {
 		pr_info("last channel unbind,disable hw\n");
 		hw_ops->hw_enable(false);
@@ -833,7 +834,7 @@ static int gpu_avbc_probe(struct platform_device *pdev)
 			}
 		}
 		/* Get hardware capabilities */
-		if (hw_ops->get_caps) {
+		if (hw_ops && hw_ops->get_caps) {
 			struct gpu_avbc_hw_caps *caps;
 			int max_channels;
 			int i;

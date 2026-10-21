@@ -2826,9 +2826,6 @@ static void earc_resume(void)
 		return;
 
 	earc_clock_enable();
-	/* power on d2a and bg for phy */
-	earctx_enable_d2a(p_earc->tx_top_map, true);
-	earctx_enable_bandgap(p_earc->tx_top_map, true);
 
 	if (!p_earc->chipinfo)
 		return;
@@ -4455,6 +4452,9 @@ static int earc_platform_resume(struct device *dev)
 	if (!p_earc->resumed) {
 		earc_resume();
 		earctx_cmdc_setup(p_earc);
+		/* power on d2a and bg for phy after cmdc clk setup */
+		earctx_enable_d2a(p_earc->tx_top_map, true);
+		earctx_enable_bandgap(p_earc->tx_top_map, true);
 	}
 	return 0;
 }

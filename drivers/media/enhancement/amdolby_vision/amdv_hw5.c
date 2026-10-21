@@ -1524,6 +1524,8 @@ void enable_amdv_hw5(int enable)
 				top1_info.core_on_cnt = 0;
 				top2_info.core_on = false;
 				top2_info.core_on_cnt = 0;
+				pre_set_done = false;
+				hw5_clk_on = false;
 				set_frame_count(0);
 				set_vf_crc_valid(0);
 				set_vf_crc_valid_top1(0);

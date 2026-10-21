@@ -240,14 +240,10 @@ bool check_dewarp_status(struct vframe_s *input_vf, int work_mode, int index)
 	if (work_mode != 1)
 		return false;
 
-	if (!input_vf) {
+	if (!input_vf)
 		src_formate = NV12;
-	} else {
-		if (work_mode == 1 && (input_vf->type & VIDTYPE_COMPRESS))
-			return false;
-
+	else
 		src_formate = v2d_get_dewarp_format(index, input_vf);
-	}
 
 	if (src_formate != NV12)
 		return false;

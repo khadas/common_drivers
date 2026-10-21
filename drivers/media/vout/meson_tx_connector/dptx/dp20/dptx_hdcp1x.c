@@ -5,6 +5,7 @@
 
 #include <linux/delay.h>
 #include <linux/amlogic/arm-smccc.h>
+#include <linux/dev_printk.h>
 
 #include "dptx20_reg.h"
 #include "dptx_log.h"
@@ -993,7 +994,7 @@ static void dptx20_hdcp1x_r0_timeout_whandler(struct work_struct *w)
 		DPTX_DEBUG_HDCP("r0_timeout_handler: bstatus read failed, ret:%d\n", ret);
 	}
 
-	DPTX_ERROR("DPTX HDCP1X wait r0' ready timeout!\n");
+	DPTX_DEBUG_HDCP("DPTX HDCP1X wait r0' ready timeout!\n");
 	queue_delayed_work(dptx_hdcp1x_inst->hdcp_wq,
 		&dptx_hdcp1x_inst->hdcp1x_reauth_work,
 		msecs_to_jiffies(5));

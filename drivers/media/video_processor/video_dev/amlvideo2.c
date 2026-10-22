@@ -4865,6 +4865,12 @@ static int amlvideo2_thread_tick(struct amlvideo2_fh *fh)
 			pr_info("amlvideo2 thread stop\n");
 		return 0;
 	}
+
+	if (node->pflag) {
+		complete(&node->plug_sema);
+		return 0;
+	}
+
 	i_ret = wait_event_interruptible_timeout(dma_q->wq,
 						 (vf_peek(node->recv.name) &&
 						 node->provide_ready) ||
@@ -4899,6 +4905,8 @@ static int amlvideo2_thread_tick(struct amlvideo2_fh *fh)
 		usleep_range(5000, 6000);
 		if (amlvideo2_dbg_en & 2)
 			pr_info("q_ready full ,receiver is none\n");
+		if (node->pflag)
+			complete(&node->plug_sema);
 		return -1;
 	}
 
@@ -5336,23 +5344,21 @@ static int stop_vdin1_service(struct amlvideo2_node *node)
 #endif
 	int ret = -1;
 
-	mutex_lock(&fh->mutex);
 	if (node->start_vdin_flag ||
 		node->r_type == AML_RECEIVER_NONE) {
 		if (amlvideo2_dbg_en)
 			pr_info("%s: stop tvin service.\n", __func__);
 #ifdef CONFIG_AMLOGIC_MEDIA_TVIN
 		if (IS_ERR_OR_NULL(vops)) {
-			mutex_unlock(&fh->mutex);
 			pr_info("%s amlvideo2 vdin ops is NULL\n", __func__);
 			return 0;
 		}
 		if (IS_ERR_OR_NULL(vops->stop_tvin_service)) {
-			mutex_unlock(&fh->mutex);
 			pr_info("%s amlvideo2 vdin stop_tvin_service is NULL\n", __func__);
 			return 0;
 		}
 
+		mutex_lock(&fh->mutex);
 		if (node->aml2_dev->node_id == 1 && node->vdin1_is_start) {
 			ret = vops->stop_tvin_service(node->vdin_device_num);
 			if (ret < 0) {
@@ -5362,10 +5368,10 @@ static int stop_vdin1_service(struct amlvideo2_node *node)
 			}
 			node->vdin1_is_start = false;
 		}
+		mutex_unlock(&fh->mutex);
 #endif
 	}
 
-	mutex_unlock(&fh->mutex);
 	return ret;
 }
 
@@ -6186,11 +6192,18 @@ static struct amlvideo2_node  *amlvideo2_node[AMLVIDEO2_MAX_NODE];
 static int amlvideo2_stop_tvin_service(struct amlvideo2_node *node)
 {
 	int ret = 0;
+	struct amlvideo2_fh *fh = node->fh;
 #ifdef CONFIG_AMLOGIC_MEDIA_TVIN
 	struct vdin_v4l2_ops_s *vops = &node->vops;
 #endif
+
 	if (amlvideo2_dbg_en)
 		pr_info("%s , %d\n", __func__, __LINE__);
+
+	if (!fh) {
+		pr_err("amlvideo2 fh is null, stop tvin fail.\n");
+		return -1;
+	}
 
 	if (node->r_type == AML_RECEIVER_NONE)
 		amlvideo2_stop_thread(&node->vidq);
@@ -6204,7 +6217,12 @@ static int amlvideo2_stop_tvin_service(struct amlvideo2_node *node)
 			pr_info("stop_tvin_service func is NULL.\n");
 			return -1;
 		}
-		vops->stop_tvin_service(node->vdin_device_num);
+		mutex_lock(&fh->mutex);
+		if (node->vdin1_is_start) {
+			vops->stop_tvin_service(node->vdin_device_num);
+			node->vdin1_is_start = false;
+		}
+		mutex_unlock(&fh->mutex);
 #endif
 	}
 
@@ -6418,21 +6436,28 @@ static int amlvideo2_start_tvin_service(struct amlvideo2_node *node)
 					__func__);
 				return 0;
 			}
-			ret = vops->start_tvin_service(node->vdin_device_num, &para);
 		} else {
 			if (IS_ERR_OR_NULL(vops->start_tvin_service_ex)) {
 				pr_info("%s amlvideo2 vdin start_tvin_service_ex is NULL\n",
 					__func__);
 				return 0;
 			}
+		}
+
+		mutex_lock(&fh->mutex);
+		if (node->vdin_port_ext < 0)
+			ret = vops->start_tvin_service(node->vdin_device_num, &para);
+		else
 			ret = vops->start_tvin_service_ex(node->vdin_device_num,
 							  node->vdin_port_ext, &para);
-		}
 		if (ret < 0) {
-			pr_info("%s amlvideo2 vdin start_tvin_service_ex fail\n",
+			pr_info("%s amlvideo2 vdin start_tvin_service or ex fail\n",
 				__func__);
+			mutex_unlock(&fh->mutex);
 			return 0;
 		}
+		node->vdin1_is_start = true;
+		mutex_unlock(&fh->mutex);
 #endif
 
 start: node->frame_inittime = 1;
@@ -6491,18 +6516,17 @@ int amlvideo2_notify_callback(struct notifier_block *block, unsigned long cmd,
 
 	switch (cmd) {
 	case  VOUT_EVENT_MODE_CHANGE:
-		pr_info("mode changed in amlvideo2.\n");
-		mutex_lock(&fh->mutex);
+		if (amlvideo2_dbg_en)
+			pr_info("mode changed in amlvideo2.\n");
 		if (!node->fh->is_streamed_on) {
-			mutex_unlock(&fh->mutex);
-			pr_info("driver not need to screencap.\n");
+			pr_err("driver not need to screencap.\n");
 			return ret;
 		}
 		node->pflag = true;
 		i_ret = wait_for_completion_timeout(&node->plug_sema,
 						    msecs_to_jiffies(150));
 		if (i_ret == 0) {
-			mutex_unlock(&fh->mutex);
+			node->pflag = false;
 			return 0;
 		}
 
@@ -6540,7 +6564,6 @@ int amlvideo2_notify_callback(struct notifier_block *block, unsigned long cmd,
 			if (get_vdin_status(0) & 0x2) {
 				ret = amlvideo2_stop_tvin_service(node);
 				if (ret < 0) {
-					mutex_unlock(&fh->mutex);
 					pr_err("stop tvin service failed.\n");
 					node->pflag = false;
 					return ret;
@@ -6552,18 +6575,17 @@ int amlvideo2_notify_callback(struct notifier_block *block, unsigned long cmd,
 
 			ret = amlvideo2_start_tvin_service(node);
 			if (ret < 0) {
-				mutex_unlock(&fh->mutex);
 				pr_err("start tvin service failed.\n");
 				node->pflag = false;
 				return ret;
 			}
 		}
 		node->pflag = false;
-		mutex_unlock(&fh->mutex);
 		break;
 
 	default:
-		pr_info("amlvideo2 not support vout cmd\n");
+		if (amlvideo2_dbg_en)
+			pr_info("amlvideo2 not support vout cmd\n");
 		break;
 	}
 
@@ -6907,21 +6929,27 @@ static int vidioc_streamon(struct file *file, void *priv, enum v4l2_buf_type i)
 				__func__);
 			goto tvin_fail;
 		}
-		ret = vops->start_tvin_service(node->vdin_device_num, &para);
 	} else {
 		if (IS_ERR_OR_NULL(vops->start_tvin_service_ex)) {
 			pr_info("%s amlvideo2 vdin start_tvin_service_ex is NULL\n",
 				__func__);
 			goto tvin_fail;
 		}
+	}
+
+	mutex_lock(&fh->mutex);
+	if (node->vdin_port_ext < 0)
+		ret = vops->start_tvin_service(node->vdin_device_num, &para);
+	else
 		ret = vops->start_tvin_service_ex(node->vdin_device_num,
 						  node->vdin_port_ext, &para);
-	}
 	if (ret < 0) {
 		pr_info("%s amlvideo2 start vdin fail\n", __func__);
+		mutex_unlock(&fh->mutex);
 		goto tvin_fail;
 	}
 	node->vdin1_is_start = true;
+	mutex_unlock(&fh->mutex);
 #endif
 start: node->frame_inittime = 1;
 	fh->is_streamed_on = 1;
@@ -7164,32 +7192,30 @@ static int start_send_normal_frame(struct amlvideo2_fh *fh)
 	}
 	if (node->vdin_port_ext < 0) {
 		if (IS_ERR_OR_NULL(vops->start_tvin_service)) {
-			if (node->r_type == AML_RECEIVER_NONE)
-				amlvideo2_stop_thread(dma_q);
 			pr_info("%s amlvideo2 vdin start_tvin_service is NULL\n",
 				__func__);
-			return -EBUSY;
+			goto tvin_fail;
 		}
-		ret = vops->start_tvin_service(node->vdin_device_num, &para);
 	} else {
 		if (IS_ERR_OR_NULL(vops->start_tvin_service_ex)) {
-			if (node->r_type == AML_RECEIVER_NONE)
-				amlvideo2_stop_thread(dma_q);
 			pr_info("%s amlvideo2 vdin start_tvin_service_ex is NULL\n",
 				__func__);
-			return -EBUSY;
+			goto tvin_fail;
 		}
+	}
+	mutex_lock(&fh->mutex);
+	if (node->vdin_port_ext < 0)
+		ret = vops->start_tvin_service(node->vdin_device_num, &para);
+	else
 		ret = vops->start_tvin_service_ex(node->vdin_device_num,
 						  node->vdin_port_ext, &para);
-	}
 	if (ret < 0) {
-		if (node->r_type == AML_RECEIVER_NONE)
-			amlvideo2_stop_thread(dma_q);
-		pr_info("%s amlvideo2 start vdin fail\n",
-			__func__);
-		return -EBUSY;
+		pr_info("%s amlvideo2 start vdin fail\n", __func__);
+		mutex_unlock(&fh->mutex);
+		goto tvin_fail;
 	}
 	node->vdin1_is_start = true;
+	mutex_unlock(&fh->mutex);
 #endif
 start: node->frame_inittime = 1;
 	/* frameinv_adjust = 0; */
@@ -7203,6 +7229,12 @@ start: node->frame_inittime = 1;
 	node->latency_info.total_latency_out = 0;
 #endif
 	return 0;
+
+tvin_fail:
+	if (node->r_type == AML_RECEIVER_NONE)
+		amlvideo2_stop_thread(dma_q);
+
+	return -EBUSY;
 }
 
 static int vidioc_streamoff(struct file *file, void *priv, enum v4l2_buf_type i)
@@ -7234,23 +7266,21 @@ static int vidioc_streamoff(struct file *file, void *priv, enum v4l2_buf_type i)
 			node->vdin_device_num, node->vdin1_is_start);
 	}
 
-	mutex_lock(&fh->mutex);
 	if (node->start_vdin_flag ||
 	    node->r_type == AML_RECEIVER_NONE) {
 		if (amlvideo2_dbg_en)
 			pr_info("stop tvin service .\n");
 #ifdef CONFIG_AMLOGIC_MEDIA_TVIN
 		if (IS_ERR_OR_NULL(vops)) {
-			mutex_unlock(&fh->mutex);
 			pr_info("%s amlvideo2 vdin ops is NULL\n", __func__);
 			return 0;
 		}
 		if (IS_ERR_OR_NULL(vops->stop_tvin_service)) {
-			mutex_unlock(&fh->mutex);
 			pr_info("%s amlvideo2 vdin stop_tvin_service is NULL\n", __func__);
 			return 0;
 		}
 
+		mutex_lock(&fh->mutex);
 		if (node->aml2_dev->node_id == 1 && node->vdin1_is_start) {
 			ret = vops->stop_tvin_service(node->vdin_device_num);
 			if (ret < 0) {
@@ -7260,10 +7290,10 @@ static int vidioc_streamoff(struct file *file, void *priv, enum v4l2_buf_type i)
 			}
 			node->vdin1_is_start = false;
 		}
+		mutex_unlock(&fh->mutex);
 #endif
 	}
 	node->start_vdin_flag = 0;
-	mutex_unlock(&fh->mutex);
 
 	if (node->r_type == AML_RECEIVER_NONE)
 		amlvideo2_stop_thread(&node->vidq);
@@ -8144,11 +8174,11 @@ static int amlvideo2_close(struct file *file)
 
 	amlvideo2_vb2_queue_release(file, vdev);
 	amlvideo2_cma_buf_uninit(node->aml2_dev, node->vid);
+	if (dma_q->kthread)
+		vidioc_streamoff(file, NULL, 0);
 	v4l2_fh_del(&fh->fh);
 	v4l2_fh_exit(&fh->fh);
 	file->private_data = NULL;
-	if (dma_q->kthread)
-		vidioc_streamoff(file, NULL, 0);
 
 	for (i = 0; i < 2 * BUFFER_COUNT; i++) {
 		if (amlvideo2_canvas[node->vid][i] >= 0) {

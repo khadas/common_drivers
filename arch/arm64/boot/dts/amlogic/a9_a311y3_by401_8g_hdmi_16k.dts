@@ -6,16 +6,16 @@
 /dts-v1/;
 
 #include "meson-a9.dtsi"
-#include "mesona9-panel.dtsi"
+//#include "mesona9-panel.dtsi"
 #include "hdr10plus.dtsi"
-#include "mesona9_drm_dual.dtsi"
+#include "mesona9_drm.dtsi"
 #include "mesona9_audio.dtsi"
-#include "mesona9_pwm_regulator_V1.dtsi"
+#include "mesona9_pwm_regulator.dtsi"
 #include "firmware_ab.dtsi"
 #include <dt-bindings/usb/pd.h>
 / {
-	amlogic-dt-id = "a9_a311y3_by401a-8g-v1";
-	compatible = "a9_a311y3_by401a-8g-v1";
+	amlogic-dt-id = "a9_a311y3_by401-8g-m-hdmi";
+	compatible = "a9_a311y3_by401-8g-m-hdmi";
 	interrupt-parent = <&gic>;
 	#address-cells = <2>;
 	#size-cells = <2>;
@@ -130,22 +130,16 @@
 		dmaheap_cma_reserved:heap-gfx {
 			compatible = "shared-dma-pool";
 			reusable;
-			/* android16 dual-display main 4K secondary 1080p, size 320+88=408M as 416M*/
-			size = <0x0 0x1A000000>;
+			/* android16 hdmitx only 4K, size 320M */
+			size = <0x0 0x14000000>;
 			alignment = <0x0 0x2000000>;
 		};
 
 		dmaheap_fb_reserved:heap-fb {
 			compatible = "shared-dma-pool";
 			reusable;
-			/* 4k TV + 1080p STB android16 size total: 108 + 56 + 64 + 84 = 408M as 416M
-			 * primary display: (2160p RGBA afbc) * 3 = 108M
-			 * secondary display: (1080p RGBA afbc) * 6 = 56M
-			 * ultra whiteboard: (2160p RGBA) * 2 = 64M
-			 * virtual display(for vdin and output buffer):
-			 *      (2160p YUV444) * 6 + (2160p NV12) * 3 = 144 + 36 = 180M
-			 */
-			size = <0x0 0x1A000000>;
+			/* android16 hdmitx only 4K, size 212M as 224M */
+			size = <0x0 0xe000000>;
 			alignment = <0x0 0x2000000>;
 		};
 
@@ -192,7 +186,14 @@
 		codec_mm_cma:linux,codec_mm_cma {
 			compatible = "shared-dma-pool";
 			reusable;
-			size = <0x0 0x36000000>;
+			/*
+			 * Scenario: CTS P010 case
+			 * Total size: 548M
+			 * Note:
+			 *  setting to 496M if scatter_alloc_mode is 0.
+			 *  setting to 448M if scatter_alloc_mode is 1.
+			 */
+			size = <0x0 0x1C000000>;
 			alignment = <0x0 0x2000000>;
 			alloc-ranges = <0x0 0x0 0x0 0xffffffff>;
 			linux,contiguous-region;
@@ -238,8 +239,8 @@
 			reusable;
 			/* up to 720p yuv420 8bit and 4 buffers
 			 * 1280x720x1.5x4 = 8 M
-			 * size = <0x0 0x03C00000>;
 			 */
+			/* size = <0x0 0x03C00000>; */
 			size = <0x0 0x0>;
 			alignment = <0x0 0x2000000>;
 		};
@@ -287,12 +288,6 @@
 			alignment = <0x0 0x2000000>;
 			alloc-ranges = <0x0 0x0 0x0 0xe0000000>;
 		};
-
-		/* Dolby is not supported in the dual-display DTS configuration. */
-		amdolby_vision:amdolby_vision {
-			status = "disabled";
-			tv_mode = <0>;
-		};
 	};
 
 /* Audio Related start */
@@ -308,6 +303,7 @@
 
 		aml-audio-card,dai-link@0 {
 			format = "dsp_b";
+			mclk-fs = <512>;
 			//continuous-clock;
 			//bitclock-inversion;
 			//frame-inversion;
@@ -333,7 +329,7 @@
 
 			};
 			tdmacodec: codec {
-				sound-dai = <&es8939_10 &dummy_codec>;
+				sound-dai = <&dummy_codec>;
 			};
 		};
 
@@ -361,7 +357,7 @@
 			};
 			tdmbcodec: codec {
 				prefix-names = "AMP", "AMP1";
-				sound-dai = <&ad82120b_68 &ad82120b_6c &dummy_codec>;
+				sound-dai = <&ad82120b_68 &ad82120b_6c &es8939_10 &dummy_codec>;
 			};
 		};
 
@@ -480,18 +476,6 @@
 				sound-dai = <&dummy_codec>;
 			};
 		};
-
-		aml-audio-card,dai-link@10 {
-			mclk-fs = <256>;
-			suffix-name = "alsaPORT-earc";
-			cpu {
-				sound-dai = <&earc>;
-				system-clock-frequency = <12288000>;
-			};
-			codec {
-				sound-dai = <&dummy_codec>;
-			};
-		 };
 	};
 	/* Audio Related end */
 
@@ -695,6 +679,7 @@
 		key_code = <KEY_SETUP KEY_VOLUMEDOWN KEY_VOLUMEUP KEY_ENTER>;
 		key_val = <0 252 468 684>;	// Unit: millivolt
 		key_tolerance = <70 70 70 70>;	// Unit: millivolt
+		poll-interval = <40>;
 	};
 
 	gpio_keypad {
@@ -929,6 +914,18 @@
 	};
 };
 
+&i3c0 {
+	status = "disabled";
+	pinctrl-names="default";
+	pinctrl-0=<&i3c0_ao_pins2>;
+};
+
+&i3c1 {
+	status = "disabled";
+	pinctrl-names="default";
+	pinctrl-0=<&i3c1_pins1>;
+};
+
 &i2c3 {
 	status = "okay";
 	pinctrl-names="default", "sleep";
@@ -945,7 +942,7 @@
 	ad82120b_6c: ad82120b@6c {
 		compatible = "ESMT,ad82120b";
 		#sound-dai-cells = <0>;
-		//reset_pin-gpios = <&gpioa 12 GPIO_ACTIVE_HIGH>;
+		//reset_pin-gpios = <&gpio GPIOA_12 GPIO_ACTIVE_HIGH>;
 		reg = <0x6c>;
 		status = "okay";
 	};
@@ -1063,16 +1060,7 @@
 	pinctrl-names="default", "sleep";
 	pinctrl-0=<&i2c4_pins3>;
 	pinctrl-1=<&i2c4_pins3_sleep>;
-	clock-frequency = <100000>;
-
-	i2c_gsv2715: i2c_gsv2715@58{
-		compatible = "amlogic,gsv2715";
-		dev_name = "gsv2715";
-		reg = <0x58>;
-		status = "okay";
-		//int-gpios   = <&gpio GPIOT_7 GPIO_ACTIVE_HIGH>;
-		//reset-gpios = <&gpio GPIOY_8 GPIO_ACTIVE_LOW>;
-	};
+	clock-frequency = <300000>;
 };
 
 &i2c5 {
@@ -1098,7 +1086,7 @@
 		compatible = "amlogic,aw9523b_led";
 		reg = <0x5b>;
 		status = "disabled";
-		//reset-gpio = <&gpiod 10 GPIO_ACTIVE_HIGH>;
+		//reset-gpio = <&gpio GPIOD_10 GPIO_ACTIVE_HIGH>;
 		platform = <10>;
 
 		led1 {
@@ -1289,28 +1277,11 @@
 };
 
 &tdma {
-	pinctrl-names = "tdm_pins","tdm_gpio","switch_tdm_pins";
+	pinctrl-names = "tdm_pins";
 	pinctrl-0 = <&bt_pcm_gpio_x_pins
 		&tdm_d0_pins
 		&tdm_d1_pins
 		&tdma_clk_pins>;
-	pinctrl-1 = <&bt_gpio_x_pins>;
-	pinctrl-2 = <&tdm_d6_pins>;
-	clocks = <&clkaudio CLKID_AUDIO_MCLK_A
-				&clkc CLKID_HIFI_PLL
-				&clkc CLKID_HIFI1_PLL
-				&clkaudio CLKID_AUDIO_MCLK_B>;
-	clock-names = "mclk", "clk_srcpll", "clk_src_cd", "switch_mclk";
-	switch_clk_sel = <1>;
-	dynamic_format = <1>;
-	/*
-	 * 0: tdmout_a;
-	 * 1: tdmout_b;
-	 * 2: tdmout_c;
-	 * 3: spdifout;
-	 * 4: spdifout_b;
-	 */
-	samesource_sel = <3>;
 };
 
 &pinctrl_audio {
@@ -1525,7 +1496,7 @@
 	disable-wp;
 
 	cd-gpios = <&gpioc 6 GPIO_ACTIVE_HIGH>;
-	//dat1-gpios = <&gpioc 1 GPIO_ACTIVE_HIGH>;
+	//dat1-gpios = <&gpio GPIOC_1 GPIO_ACTIVE_HIGH>;
 	vmmc-supply = <&sdcard_3v3_reg>;
 	vqmmc-supply = <&vddio_c_p_reg>;
 };
@@ -1727,36 +1698,19 @@
 };
 
 &amvideom {
-	display_device_cnt = <2>;
-	vpp0_layer_count = <2>;
+	display_device_cnt = <1>;
+	vpp0_layer_count = <3>;
 	/* number of video layer display on vpp1 */
-	vpp1_layer_count = <1>;
+	vpp1_layer_count = <0>;
 };
 
 &drm_vpu {
 	status = "okay";
 	logo_addr = "0x7f800000";
-
 	connectors_dev: port@1 {
 		drm_to_hdmitx: endpoint@0 {
 			reg = <0>;
 			remote-endpoint = <&hdmitx_to_drm>;
-		};
-		drm_to_lcd0: endpoint@1 {
-			reg = <1>;
-			remote-endpoint = <&lcd0_to_drm>;
-		};
-		drm_to_lcd1: endpoint@2 {
-			reg = <2>;
-			remote-endpoint = <&lcd1_to_drm>;
-		};
-		drm_to_edptx0: endpoint@3 {
-			reg = <3>;
-			remote-endpoint = <&edptx0_to_drm>;
-		};
-		drm_to_dptx: endpoint@5 {
-			reg = <5>;
-			remote-endpoint = <&dptx_to_drm>;
 		};
 	};
 };
@@ -1768,8 +1722,6 @@
 
 &amhdmitx {
 	status = "okay";
-	enc_idx = <1>;
-	clk_source_idx = <1>;
 	ports {
 		port {
 			#address-cells = <1>;
@@ -1782,96 +1734,42 @@
 	};
 };
 
-&eDPTX0 {
-	status = "okay";
-	ports {
-		port {
-			#address-cells = <1>;
-			#size-cells = <0>;
-			edptx0_to_drm: endpoint@0 {
-				reg = <0>;
-				remote-endpoint = <&drm_to_edptx0>;
-			};
-		};
-	};
+&tx_venc {
+	status = "disabled";
+};
+
+&tx_phy {
+	status = "disabled";
+};
+
+&dptx_clk {
+	status = "disabled";
 };
 
 &dptx {
-	status = "okay";
+	status = "disabled";
 	pxp_mode = <0>;
 	enc_idx = <1>;
 	clk_source_idx = <1>;
-	ports {
-		port {
-			#address-cells = <1>;
-			#size-cells = <0>;
-			dptx_to_drm: endpoint@0 {
-				reg = <0>;
-				remote-endpoint = <&drm_to_dptx>;
-			};
-		};
-	};
 };
 
 &dptx_core {
-	status = "okay";
+	status = "disabled";
 	pxp_mode = <0>;
 };
 
-&lcd {
-	status = "okay";
-	ports {
-		port {
-			#address-cells = <1>;
-			#size-cells = <0>;
-			lcd0_to_drm: endpoint@0 {
-				reg = <0>;
-				remote-endpoint = <&drm_to_lcd0>;
-			};
-		};
-	};
-};
-
-&lcd1 {
-	status = "okay";
-	ports {
-		port {
-			lcd1_to_drm: endpoint@0 {
-				reg = <0>;
-				remote-endpoint = <&drm_to_lcd1>;
-			};
-		};
-	};
-};
-
-&pwm_i {
-	status = "okay";
-};
-
-&pwm_j {
-	status = "okay";
-};
-
-&backlight {
-	status = "okay";
-	pinctrl-0 = <&pwm_i_pins1>; /* GPIOY_1*/
-	pinctrl-1 = <&bl0_pwm_off_pins>;
-};
-
-&backlight1 {
-	status = "okay";
-	pinctrl-0 = <&pwm_j_pins1>; /* GPIOY_5*/
-	pinctrl-1 = <&bl1_pwm_off_pins>;
-};
-
 &hdmirx {
-	status = "okay";
+	status = "disabled";
 	pinctrl-0 = <&hdmirx_a_mux>;
 	en_4k_2_2k = <0>;
 	hpd_low_cec_off = <1>;
 	arc_port = <0>;
 	/* bit4: enable feature, bit3~0: port number */
 	disable_port = <0x0>;
+};
+
+&aocec {
+	output = <1>;
 };
 
 /*if you want to use vdin just modify status to "ok"*/
@@ -1891,15 +1789,15 @@
 
 &aml_wifi{
 	status = "okay";
-	interrupt-gpios = <&gpiox 6  GPIO_ACTIVE_HIGH>;
-	power_on-gpios = <&gpioao 11  GPIO_ACTIVE_HIGH>;
+	interrupt-gpios = <&gpiox  6  GPIO_ACTIVE_HIGH>;
+	power_on-gpios = <&gpioao  11  GPIO_ACTIVE_HIGH>;
 };
 
 &aml_bt {
 	status = "okay";
-	reset-gpios = <&gpioao 12 GPIO_ACTIVE_HIGH>;
-	btwakeup-gpios = <&gpiox 16 GPIO_ACTIVE_HIGH>;
-	hostwake-gpios = <&gpiox 17 GPIO_ACTIVE_HIGH>;
+	reset-gpios = <&gpioao  12 GPIO_ACTIVE_HIGH>;
+	btwakeup-gpios = <&gpiox  16 GPIO_ACTIVE_HIGH>;
+	hostwake-gpios = <&gpiox  17 GPIO_ACTIVE_HIGH>;
 };
 
 &pwm_k {
@@ -1927,26 +1825,27 @@
 	compatible = "amlogic, vecm-a9";
 	dev_name = "aml_vecm";
 	status = "okay";
-	gamma_en = <1>;/*1:enable ;0:disable*/
-	wb_en = <1>;/*1:enable ;0:disable*/
+	gamma_en = <0>;/*1:enable ;0:disable*/
+	wb_en = <0>;/*1:enable ;0:disable*/
 	cm_en = <1>;/*1:enable ;0:disable*/
 	wb_sel = <0>;/*1:mtx ;0:gainoff*/
 	osd_pic_en = <1>;
 	/*0: 709/601  1: bt2020*/
 	tx_op_color_primary = <0>;
-	vlock_en = <1>;/*1:enable;0:disable*/
-	vlock_mode = <0x8>;
-	vrr_priority = <1>;/*1:game mode vrr always on;0:vrr on depend on vrr signal*/
-	/*vlock work mode:
-	 *bit0:auto ENC
-	 *bit1:auto PLL
-	 *bit2:manual PLL
-	 *bit3:manual ENC
-	 *bit4:manual soft ENC
-	 *bit5:manual MIX PLL ENC
-	 */
-	vlock_pll_m_limit = <1>;
-	vlock_line_limit = <2>;
+};
+
+&tdm_d5_pins {
+	mux {
+		groups = "tdm_d5";
+		function = "tdmoutb_lane0";
+	};
+};
+
+&tdm_d6_pins {
+	mux {
+		groups = "tdm_d6";
+		function = "tdminb_lane0";
+	};
 };
 
 &tdmb {
@@ -1962,8 +1861,25 @@
 			&tdm_d2_pins
 			&tdm_d3_pins
 			&tdm_d5_pins
+			&tdm_d6_pins
 			&tdmb_clk_pins>;
 	pinctrl-1 = <&tdmout_b_gpio>;
+	/*
+	 * 0: tdmout_a;
+	 * 1: tdmout_b;
+	 * 2: tdmout_c;
+	 * 3: spdifout;
+	 * 4: spdifout_b;
+	 */
+	samesource_sel = <3>;
+	Channel_Mask {
+		/*i2s has 4 pins, 8channel, mux output*/
+		Spdif_samesource_Channel_Mask = "i2s_0/1";
+	};
+};
+
+&aed {
+	channel_mask = <0x3>;
 };
 
 &pdma {
@@ -1973,17 +1889,25 @@
 
 &spdifa {
 
-		pinctrl-names = "spdif_pins",
-			"spdif_pins_mute";
-		pinctrl-0 = <&spdifout_a>;
-		pinctrl-1 = <&spdifout_a_mute>;
-		/*
-		 * 0: tdmout_a;
-		 * 1: tdmout_b;
-		 * 2: tdmout_c;
-		 * 3: spdifout;
-		 * 4: spdifout_b;
-		 * 5: earc;
-		 */
-		samesource_sel = <5>;
+	pinctrl-names = "spdif_pins",
+		"spdif_pins_mute";
+	pinctrl-0 = <&spdifout_a>;
+	pinctrl-1 = <&spdifout_a_mute>;
+	/*
+	 * 0: tdmout_a;
+	 * 1: tdmout_b;
+	 * 2: tdmout_c;
+	 * 3: spdifout;
+	 * 4: spdifout_b;
+	 * 5: earc;
+	 */
+	samesource_sel = <4>;
+};
+
+/*only 2 ch output*/
+&tdm_d5_pins {
+	mux {
+		groups = "tdm_d5";
+		function = "tdmoutb_lane0";
+	};
 };

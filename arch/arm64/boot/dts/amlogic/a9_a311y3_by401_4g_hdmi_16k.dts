@@ -10,12 +10,12 @@
 #include "hdr10plus.dtsi"
 #include "mesona9_drm.dtsi"
 #include "mesona9_audio.dtsi"
-#include "mesona9_pwm_regulator_V1.dtsi"
+#include "mesona9_pwm_regulator.dtsi"
 #include "firmware_ab.dtsi"
 #include <dt-bindings/usb/pd.h>
 / {
-	amlogic-dt-id = "a9_a311y3_by401a-4g-h-v1";
-	compatible = "a9_a311y3_by401a-4g-h-v1";
+	amlogic-dt-id = "a9_a311y3_by401-4g-m-hdmi";
+	compatible = "a9_a311y3_by401-4g-m-hdmi";
 	interrupt-parent = <&gic>;
 	#address-cells = <2>;
 	#size-cells = <2>;
@@ -679,6 +679,7 @@
 		key_code = <KEY_SETUP KEY_VOLUMEDOWN KEY_VOLUMEUP KEY_ENTER>;
 		key_val = <0 252 468 684>;	// Unit: millivolt
 		key_tolerance = <70 70 70 70>;	// Unit: millivolt
+		poll-interval = <40>;
 	};
 
 	gpio_keypad {
@@ -911,6 +912,18 @@
 		regulator-boot-on;
 		regulator-always-on;
 	};
+};
+
+&i3c0 {
+	status = "disabled";
+	pinctrl-names="default";
+	pinctrl-0=<&i3c0_ao_pins2>;
+};
+
+&i3c1 {
+	status = "disabled";
+	pinctrl-names="default";
+	pinctrl-0=<&i3c1_pins1>;
 };
 
 &i2c3 {

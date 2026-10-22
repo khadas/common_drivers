@@ -14,8 +14,8 @@
 #include "firmware_ab.dtsi"
 #include <dt-bindings/usb/pd.h>
 / {
-	amlogic-dt-id = "a9_a311y3_by401a-4g-v1";
-	compatible = "a9_a311y3_by401a-4g-v1";
+	amlogic-dt-id = "a9_a311y3_by401-4g-m-v1";
+	compatible = "a9_a311y3_by401-4g-m-v1";
 	interrupt-parent = <&gic>;
 	#address-cells = <2>;
 	#size-cells = <2>;

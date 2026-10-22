@@ -56,6 +56,7 @@ static u32 di_pre_buf_count = 4;
 static u32 di_post_buf_count = 4;
 static u32 di_pre_buf_count_postlink = 7;
 static u32 compression_ratio_limit;
+static u32 di_rotate_enable;
 static u32 di_rotate[DI_INSTANCE_COUNT];
 static u32 di_force_rotate;
 static int di_keep_memory;
@@ -1524,8 +1525,9 @@ static bool check_need_do_di(struct di_process_dev *dev, struct vframe_s *vf)
 		need_do_di = false;
 	}
 
-	if (is_meson_a9_cpu()  && !(vf->type & VIDTYPE_INTERLACE)) {
-		dp_print(dev->index, PRINT_OTHER, "a9 p source, no need do di.\n");
+	if (is_meson_a9_cpu()  && !(vf->type & VIDTYPE_INTERLACE) &&
+		(dev->transform == 4 || dev->transform == 7)) {
+		dp_print(dev->index, PRINT_OTHER, "a9 p rotate source, no need do di.\n");
 		need_do_di = false;
 	}
 
@@ -1600,7 +1602,7 @@ static int di_process_set_frame(struct di_process_dev *dev, struct frame_info_t 
 			__func__);
 		ret = 3;
 	}
-	if ((vf->type & VIDTYPE_COMPRESS) &&
+	if (di_rotate_enable && (vf->type & VIDTYPE_COMPRESS) &&
 		di_rotate[dev->index] != frame_info->transform) {
 		switch (frame_info->transform) {
 		case DI_BACKEND_TRANSFORM_90:
@@ -1620,6 +1622,7 @@ static int di_process_set_frame(struct di_process_dev *dev, struct frame_info_t 
 		return 2;
 	}
 
+	dev->transform = frame_info->transform;
 	if (!check_need_do_di(dev, vf)) {
 		if (!dev->last_frame_bypass && dev->last_vf.type) {
 			dp_print(dev->index, PRINT_OTHER, "no bypass to bypass.\n");

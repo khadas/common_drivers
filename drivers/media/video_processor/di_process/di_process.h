@@ -120,6 +120,7 @@ struct di_process_dev {
 	bool cur_is_i;
 	bool di_do_rotate;
 	bool di_module_bypass;
+	u32 transform;
 };
 
 #define DI_PROCESS_IOC_MAGIC  'I'

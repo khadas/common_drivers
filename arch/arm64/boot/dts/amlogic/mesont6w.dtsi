@@ -2152,6 +2152,7 @@
 		reset-names = "udrd";
 		resets = <&reset RESET_USB0>;
 		dma-64bit-support = <1>;
+		rd-outstanding-tune = <0x8>;
 	};
 
 	crg21_host: crg21@fe490000 {

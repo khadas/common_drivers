@@ -4990,6 +4990,8 @@ static int crg_udc_probe(struct platform_device *pdev)
 	u32 dma_64bit_support = 0;
 	unsigned long flags = 0;
 	struct device		*sysdev;
+	u32 tmp;
+	u32 rd_outstanding_tune = 0;
 
 	if (unlikely(crg_udc_probe_state != 0)) {
 		ret = -EINVAL;
@@ -5076,7 +5078,11 @@ static int crg_udc_probe(struct platform_device *pdev)
 			prop = of_get_property(pdev->dev.of_node, "dma-64bit-support", NULL);
 			if (prop)
 				dma_64bit_support = of_read_ulong(prop, 1);
-			}
+
+			prop = of_get_property(pdev->dev.of_node, "rd-outstanding-tune", NULL);
+			if (prop)
+				rd_outstanding_tune = of_read_ulong(prop, 1);
+		}
 	}
 
 	sysdev = &pdev->dev;
@@ -5166,6 +5172,13 @@ static int crg_udc_probe(struct platform_device *pdev)
 		CRG_DEBUG("disable vbus detect.\n");
 		reg_write(crg_udc->mmio_virt_base + 0x2110,
 			(reg_read(crg_udc->mmio_virt_base + 0x2110) & (~0x1f)));
+	}
+
+	if (rd_outstanding_tune) {
+		tmp = readl((void __iomem *)((unsigned long)crg_udc->mmio_virt_base + 0x210c));
+		tmp &= ~(u32)GENMASK(25, 19);
+		tmp |= rd_outstanding_tune << 19 & (u32)GENMASK(25, 19);
+		writel(tmp, (void __iomem *)((unsigned long)crg_udc->mmio_virt_base + 0x210c));
 	}
 
 	for (i = 0; i < CRG_RING_NUM; i++) {

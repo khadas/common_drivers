@@ -2175,6 +2175,7 @@
 			suspend-scheme = <0x0>;
 			dma-64bit-support = <1>;
 			index = <0>;
+			rd-outstanding-tune = <0x8>;
 		};
 
 		usbphyb: usbphyb@fe368000 {
@@ -2238,6 +2239,7 @@
 			suspend-scheme = <0x0>;
 			dma-64bit-support = <1>;
 			index = <1>;
+			rd-outstanding-tune = <0x8>;
 		};
 	};
 

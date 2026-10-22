@@ -2172,6 +2172,7 @@
 			version = <1>; /* forbid vbus detect */
 			suspend-scheme = <0x0>;
 			index = <0>;
+			rd-outstanding-tune = <0x8>;
 		};
 
 		usbphyb: usbphyb@fe368000 {
@@ -2233,6 +2234,7 @@
 			version = <1>; /* forbid vbus detect */
 			suspend-scheme = <0x0>;
 			index = <1>;
+			rd-outstanding-tune = <0x8>;
 		};
 	};
 

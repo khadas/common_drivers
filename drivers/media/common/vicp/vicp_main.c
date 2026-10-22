@@ -653,17 +653,25 @@ static long vicp_ioctl(struct file *file, unsigned int cmd, unsigned long args)
 	void __user *argp = (void __user *)args;
 	struct vicp_data_info_s vicp_data_info;
 	struct vicp_data_config_s vicp_data_config;
+	struct vicp_buf_import_s src_import;
+	struct vicp_buf_import_s dst_import;
 
 	switch (cmd) {
 	case VICP_PROCESS:
 		memset(&vicp_data_info, 0, sizeof(struct vicp_data_info_s));
 		memset(&vicp_data_config, 0, sizeof(struct vicp_data_config_s));
+		memset(&src_import, 0, sizeof(struct vicp_buf_import_s));
+		memset(&dst_import, 0, sizeof(struct vicp_buf_import_s));
 		if (copy_from_user(&vicp_data_info, argp, sizeof(struct vicp_data_info_s)) == 0) {
-			config_vicp_param(&vicp_data_info, &vicp_data_config);
-			ret = vicp_process(&vicp_data_config);
+			ret = config_vicp_param(&vicp_data_info, &vicp_data_config,
+				&src_import, &dst_import);
+			if (!ret)
+				ret = vicp_process(&vicp_data_config);
 		} else {
 			ret = -EFAULT;
 		}
+		vicp_release_buf(&src_import);
+		vicp_release_buf(&dst_import);
 		break;
 	default:
 		return -EINVAL;

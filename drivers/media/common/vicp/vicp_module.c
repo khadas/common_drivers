@@ -187,53 +187,112 @@ void vicp_runtime_pwr(int enable)
 	}
 }
 
-unsigned long get_buf_phy_addr(u32 buf_fd)
+int vicp_import_buf(u32 buf_fd, struct vicp_buf_import_s *buf)
 {
 	struct dma_buf *dbuf = NULL;
-	unsigned long phy_addr = 0;
 	struct sg_table *table = NULL;
 	struct page *page = NULL;
 	struct dma_buf_attachment *attach = NULL;
 
-	dbuf = dma_buf_get(buf_fd);
-	if (IS_ERR_OR_NULL(dbuf)) {
-		pr_err("%s: get phyaddr failed: fd is %d.\n", __func__, buf_fd);
-		return -EINVAL;
-	}
-
-	attach = dma_buf_attach(dbuf, vicp_device.dev);
-	if (IS_ERR_OR_NULL(attach)) {
-		dma_buf_put(dbuf);
-		pr_err("%s: attach err\n", __func__);
-		return -EINVAL;
-	}
-
-	table = dma_buf_map_attachment(attach, DMA_BIDIRECTIONAL);
-	if (IS_ERR_OR_NULL(table)) {
-		pr_err("%s: get table failed.\n", __func__);
-		dma_buf_detach(dbuf, attach);
-		return -EINVAL;
-	}
-
-	page = sg_page(table->sgl);
-	phy_addr = PFN_PHYS(page_to_pfn(page));
-	dma_buf_unmap_attachment(attach, table, DMA_BIDIRECTIONAL);
-	dma_buf_detach(dbuf, attach);
-	dma_buf_put(dbuf);
-
-	return phy_addr;
-}
-
-int config_vicp_param(struct vicp_data_info_s *vicp_data_info,
-	struct vicp_data_config_s *data_config)
-{
-	if (IS_ERR_OR_NULL(vicp_data_info) || IS_ERR_OR_NULL(data_config)) {
+	if (IS_ERR_OR_NULL(buf)) {
 		pr_err("%s: NULL param, please check.\n", __func__);
 		return -1;
 	}
 
+	dbuf = dma_buf_get(buf_fd);
+	if (IS_ERR_OR_NULL(dbuf)) {
+		pr_err("%s: get buf failed: fd is %d.\n", __func__, buf_fd);
+		return -1;
+	}
+
+	attach = dma_buf_attach(dbuf, vicp_device.dev);
+	if (!attach) {
+		pr_err("%s: attach err\n", __func__);
+		dma_buf_put(dbuf);
+		return -1;
+	}
+
+	table = dma_buf_map_attachment(attach, DMA_BIDIRECTIONAL);
+	if (!table) {
+		pr_err("%s: get table failed.\n", __func__);
+		dma_buf_detach(dbuf, attach);
+		dma_buf_put(dbuf);
+		return -1;
+	}
+
+	if (!table->sgl) {
+		pr_err("%s: sg table sgl is NULL.\n", __func__);
+		dma_buf_unmap_attachment(attach, table, DMA_BIDIRECTIONAL);
+		dma_buf_detach(dbuf, attach);
+		dma_buf_put(dbuf);
+		return -1;
+	}
+
+	page = sg_page(table->sgl);
+	if (!page) {
+		pr_err("%s: get sg page failed.\n", __func__);
+		dma_buf_unmap_attachment(attach, table, DMA_BIDIRECTIONAL);
+		dma_buf_detach(dbuf, attach);
+		dma_buf_put(dbuf);
+		return -1;
+	}
+
+	buf->dbuf = dbuf;
+	buf->attach = attach;
+	buf->table = table;
+	buf->phy_addr = PFN_PHYS(page_to_pfn(page));
+	buf->size = dbuf->size;
+
+	return 0;
+}
+
+void vicp_release_buf(struct vicp_buf_import_s *buf)
+{
+	if (IS_ERR_OR_NULL(buf) || IS_ERR_OR_NULL(buf->dbuf))
+		return;
+
+	dma_buf_unmap_attachment(buf->attach, buf->table, DMA_BIDIRECTIONAL);
+	dma_buf_detach(buf->dbuf, buf->attach);
+	dma_buf_put(buf->dbuf);
+	memset(buf, 0, sizeof(*buf));
+}
+
+int config_vicp_param(struct vicp_data_info_s *vicp_data_info,
+	struct vicp_data_config_s *data_config,
+	struct vicp_buf_import_s *src_import,
+	struct vicp_buf_import_s *dst_import)
+{
+	u64 need_size = 0;
+
+	if (IS_ERR_OR_NULL(vicp_data_info) || IS_ERR_OR_NULL(data_config) ||
+		IS_ERR_OR_NULL(src_import) || IS_ERR_OR_NULL(dst_import)) {
+		pr_err("%s: NULL param, please check.\n", __func__);
+		return -1;
+	}
+
+	if (vicp_import_buf(vicp_data_info->src_buf_fd, src_import))
+		return -1;
+
+	if (vicp_import_buf(vicp_data_info->dst_buf_fd, dst_import))
+		goto release_src;
+
+	need_size = (u64)vicp_data_info->src_buf_alisg_w *
+		vicp_data_info->src_buf_alisg_h * 2;
+	if (need_size > src_import->size) {
+		pr_err("%s: src buffer is too small, need %llu, size %lu.\n",
+			__func__, need_size, src_import->size);
+		goto release;
+	}
+
+	need_size = (u64)vicp_data_info->dst_buf_w * vicp_data_info->dst_buf_h * 2;
+	if (need_size > dst_import->size) {
+		pr_err("%s: dst buffer is too small, need %llu, size %lu.\n",
+			__func__, need_size, dst_import->size);
+		goto release;
+	}
+
 	data_config->input_data.is_vframe = false;
-	data_config->input_data.data_dma.buf_addr = get_buf_phy_addr(vicp_data_info->src_buf_fd);
+	data_config->input_data.data_dma.buf_addr = src_import->phy_addr;
 	data_config->input_data.data_dma.buf_stride_w = vicp_data_info->src_buf_alisg_w;
 	data_config->input_data.data_dma.buf_stride_h = vicp_data_info->src_buf_alisg_h;
 	data_config->input_data.data_dma.color_format = vicp_data_info->src_color_fmt;
@@ -248,7 +307,7 @@ int config_vicp_param(struct vicp_data_info_s *vicp_data_info,
 	data_config->output_data.mif_out_en = true;
 	data_config->output_data.mif_color_fmt = vicp_data_info->dst_color_fmt;
 	data_config->output_data.mif_color_dep = vicp_data_info->dst_color_depth;
-	data_config->output_data.phy_addr[0] = get_buf_phy_addr(vicp_data_info->dst_buf_fd);
+	data_config->output_data.phy_addr[0] = dst_import->phy_addr;
 	data_config->output_data.stride[0] = vicp_data_info->dst_buf_w;
 	data_config->output_data.width = vicp_data_info->dst_buf_w;
 	data_config->output_data.height = vicp_data_info->dst_buf_h;
@@ -273,4 +332,9 @@ int config_vicp_param(struct vicp_data_info_s *vicp_data_info,
 	data_config->data_option.input_source_number = vicp_data_info->input_source_number;
 
 	return 0;
+release:
+	vicp_release_buf(dst_import);
+release_src:
+	vicp_release_buf(src_import);
+	return -1;
 }

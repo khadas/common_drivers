@@ -1675,6 +1675,12 @@ static void set_vid_cmpr_rdma_config(bool rdma_en, int input_count, int input_nu
 		data_size = input_count * (RDMA_CMD_BUF_LEN + RDMA_LOAD_BUF_LEN);
 		rdma_buf_phy_addr = codec_mm_alloc_for_dma("vicp", data_size / PAGE_SIZE,
 			0, CODEC_MM_FLAGS_DMA);
+		if (!rdma_buf_phy_addr) {
+			vicp_print(VICP_ERROR, "%s: alloc rdma buf failed.\n", __func__);
+			set_rdma_flag(0);
+			vicp_rdma_enable(0, 0, 0);
+			return;
+		}
 		for (i = 0; i < input_count; i++) {
 			cmd_buf_addr = rdma_buf_phy_addr +
 				(RDMA_CMD_BUF_LEN + RDMA_LOAD_BUF_LEN) * i;
@@ -2709,11 +2715,31 @@ int vicp_process_task(struct vid_cmpr_top_s *vid_cmpr_top)
 		set_vid_cmpr_crc(vid_cmpr_top->out_rot_en);
 		vicp_rdma_end(get_current_vicp_rdma_buf());
 		if (vid_cmpr_top->src_num + 1 == vid_cmpr_top->src_count) {
+			if (!rdma_buf_phy_addr) {
+				vicp_print(VICP_ERROR, "%s: rdma buf is not allocated.\n",
+					__func__);
+				return -1;
+			}
 			init_completion(&vicp_rdma_done);
 			init_completion(&vicp_proc_done);
 			buffer_size = vid_cmpr_top->src_count *
 				(RDMA_CMD_BUF_LEN + RDMA_LOAD_BUF_LEN);
 			temp_addr = codec_mm_vmap(rdma_buf_phy_addr, buffer_size);
+			if (IS_ERR_OR_NULL(temp_addr)) {
+				vicp_print(VICP_ERROR, "%s: vmap rdma buf failed.\n",
+					__func__);
+				time = wait_for_completion_timeout(&vicp_proc_done,
+					msecs_to_jiffies(200));
+				if (!time)
+					vicp_print(VICP_ERROR,
+						"%s: wait rdma isr timeout before free.\n",
+						__func__);
+				rdma_done_count = 0;
+				vicp_rdma_errorflag_clear();
+				codec_mm_free_for_dma("vicp", rdma_buf_phy_addr);
+				rdma_buf_phy_addr = 0;
+				return -1;
+			}
 			for (i = 1; i < vid_cmpr_top->src_count; i++) {
 				vicp_rdma_jmp(get_vicp_rdma_buf_choice(i - 1),
 					get_vicp_rdma_buf_choice(i), 1);

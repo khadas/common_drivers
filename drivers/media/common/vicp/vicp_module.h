@@ -50,12 +50,23 @@ struct vicp_device_s {
 	struct vicp_clock_config_s clock_cfg;
 };
 
+struct vicp_buf_import_s {
+	struct dma_buf *dbuf;
+	struct dma_buf_attachment *attach;
+	struct sg_table *table;
+	unsigned long phy_addr;
+	unsigned long size;
+};
+
 int vicp_dev_init(struct vicp_device_s vicp_dev);
 int vicp_clock_config(int is_enable);
 int vicp_pwr_init(struct device *dev);
 void vicp_pwr_remove(struct device *dev);
 void vicp_runtime_pwr(int enable);
-unsigned long get_buf_phy_addr(u32 buf_fd);
+int vicp_import_buf(u32 buf_fd, struct vicp_buf_import_s *buf);
+void vicp_release_buf(struct vicp_buf_import_s *buf);
 int config_vicp_param(struct vicp_data_info_s *vicp_data_info,
-	struct vicp_data_config_s *data_config);
+	struct vicp_data_config_s *data_config,
+	struct vicp_buf_import_s *src_import,
+	struct vicp_buf_import_s *dst_import);
 

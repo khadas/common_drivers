@@ -162,6 +162,8 @@ void dptx_hdcp2_state_init(struct dptx_hw_common *tx_comm)
 
 void dptx_hdcp2_pa_core_init(struct dptx_hw_common *tx_comm)
 {
+	int i;
+
 	/* bit[7] clock gate */
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_HDCP2X_DEBUG_CTRL2_IVCTX, 0x80);
 	/* 0x8be  force HDP */
@@ -181,16 +183,26 @@ void dptx_hdcp2_pa_core_init(struct dptx_hw_common *tx_comm)
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP3_IVCTX, 0x2a);
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP4_IVCTX, 0x11);
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP5_IVCTX, 0x64);
-	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP6_IVCTX, 0x2);
+	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP6_IVCTX, 0x3);
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP7_IVCTX, 0x9);
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP8_IVCTX, 0x9);
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP9_IVCTX, 0x11);
-	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP10_IVCTX, 0x11);
+	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP10_IVCTX, 0x8);
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP11_IVCTX, 0xa7);
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP12_IVCTX, 0x7d);
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP13_IVCTX, 0xd);
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP14_IVCTX, 0xfa);
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_TP15_IVCTX, 0);
+
+	/* debug override: sysfs hdcp_tp <idx> <val>, take effect on every
+	 * pa_core_init (reauth included). ref PD#SWPL-292818.
+	 */
+	for (i = 0; i < 16; i++) {
+		if (tx_comm->hdcp_tp_override_mask & BIT(i))
+			dptx20_reg_write(tx_comm, CORE_LEVEL,
+				DP_CP2TX_TP0_IVCTX + i,
+				tx_comm->hdcp_tp_override_val[i]);
+	}
 
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_GP_IN0_IVCTX, 0x0);
 	dptx20_reg_write(tx_comm, CORE_LEVEL, DP_CP2TX_GP_IN1_IVCTX, 0x0);

@@ -1107,6 +1107,7 @@ static void display_q_uninit(struct videodisplay_dev *dev)
 					total_put_count++;
 					dev->fput_count++;
 				}
+				check_present_fence_and_signal(vf);
 
 				continue;
 			}
@@ -1152,6 +1153,7 @@ static void display_q_uninit(struct videodisplay_dev *dev)
 				dev->fput_count++;
 				total_put_count++;
 			}
+			check_present_fence_and_signal(vf);
 		}
 	}
 }
@@ -1190,6 +1192,7 @@ static void receive_q_uninit(struct videodisplay_dev *dev)
 	int num = 0;
 	struct received_frames_t *received_frames = NULL;
 	struct dma_fence *release_fence;
+	struct dma_fence *present_fence;
 
 	queue_count = kfifo_len(&dev->receive_q);
 	vd_print(dev->index, PRINT_QUEUE_STATUS, "%s: receive_q len=%d\n", __func__, queue_count);
@@ -1200,9 +1203,14 @@ static void receive_q_uninit(struct videodisplay_dev *dev)
 		if (kfifo_get(&dev->receive_q, &received_frames)) {
 			num = received_frames->frames_info.layer_index;
 			release_fence = received_frames->frames_info.frame_info[num].release_fence;
+			present_fence = received_frames->frames_info.frame_info[num].present_fence;
 			vd_put_input_dmabufs(&received_frames->frames_info);
 			dma_fence_signal(release_fence);
 			dma_fence_put(release_fence);
+			if (present_fence) {
+				dma_fence_signal(present_fence);
+				dma_fence_put(present_fence);
+			}
 		}
 	}
 
@@ -1290,6 +1298,7 @@ static void ready_q_uninit(struct videodisplay_dev *dev)
 				dev->fput_count++;
 				total_put_count++;
 			}
+			check_present_fence_and_signal(vf);
 		}
 	}
 }
@@ -3892,10 +3901,18 @@ static void vframe_display(struct videodisplay_dev *dev,
 				dma_buf_put(frame_info->dmabuf[0]);
 				if (frame_info->dmabuf[1])
 					dma_buf_put(frame_info->dmabuf[1]);
-				if (!dev->is_first_nts_tunnel_frame)
+				if (!dev->is_first_nts_tunnel_frame) {
+					vd_print(dev->index, PRINT_OTHER,
+						"vd drop:present_fence:%px\n",
+						frame_info->present_fence);
 					dma_fence_signal(frame_info->release_fence);
-				else
+					if (frame_info->present_fence) {
+						dma_fence_signal(frame_info->present_fence);
+						dma_fence_put(frame_info->present_fence);
+					}
+				} else {
 					dev->is_first_nts_tunnel_frame = false;
+				}
 				dma_fence_put(frame_info->release_fence);
 				atomic_set(&received_frames->on_use, false);
 				vd_prepare_data_q_put(dev, vd_prepare);

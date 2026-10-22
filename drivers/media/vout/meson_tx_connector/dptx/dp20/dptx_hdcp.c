@@ -307,6 +307,27 @@ static void dptx_hdcptx_debug_func(void *hdcptx_instance, const char *hdcp_buf)
 			goto debug_exit;
 		p_hdcp->dptx_hdcp22_inst->ignore_link_integrity = !!val;
 		DPTX_INFO("set ignore_link_integrity as: %d\n", val);
+	} else if (str_has_prefix(token, "hdcp_tp")) {
+		struct dptx_hw_common *hw_comm = hdcptx_comm->bind_hw_comm;
+		unsigned int idx;
+
+		token = strsep(&buf, delim);
+		if (!hw_comm || !token)
+			goto debug_exit;
+		if (!strcmp(token, "clr")) {
+			hw_comm->hdcp_tp_override_mask = 0;
+			DPTX_INFO("clear all hdcp_tp overrides\n");
+			goto debug_exit;
+		}
+		if (kstrtouint(token, 0, &idx) < 0 || idx > 15)
+			goto debug_exit;
+		token = strsep(&buf, delim);
+		if (!token || kstrtouint(token, 0, &val) < 0)
+			goto debug_exit;
+		hw_comm->hdcp_tp_override_val[idx] = (u8)val;
+		hw_comm->hdcp_tp_override_mask |= BIT(idx);
+		DPTX_INFO("hdcp_tp[%d] override as 0x%x (takes effect on next auth)\n",
+			idx, val);
 	}
 
 debug_exit:

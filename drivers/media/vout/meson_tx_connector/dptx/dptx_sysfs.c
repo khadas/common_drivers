@@ -1074,7 +1074,8 @@ static ssize_t dptx_debug_store(struct device *dev, struct device_attribute *att
 		strncmp(token, "enable_8051", 11) == 0 ||
 		strncmp(token, "hdcp_result", 11) == 0 ||
 		strncmp(token, "hdcp_load_key", 13) == 0 ||
-		strncmp(token, "ignore_link_integrity", 21) == 0)) {
+		strncmp(token, "ignore_link_integrity", 21) == 0 ||
+		strncmp(token, "hdcp_tp", 7) == 0)) {
 		char tmp[64] = {0};
 
 		if (!cur)

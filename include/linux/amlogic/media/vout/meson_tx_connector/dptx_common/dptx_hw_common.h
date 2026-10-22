@@ -129,6 +129,11 @@ struct dptx_hw_common {
 	bool vid_clk_sync_mode;
 
 	u32 hdcp_auth_delay_ms;
+	/* debug only: override CP2TX_TP0~15 in dptx_hdcp2_pa_core_init,
+	 * bit n set = use hdcp_tp_override_val[n] instead of the default value
+	 */
+	u16 hdcp_tp_override_mask;
+	u8 hdcp_tp_override_val[16];
 	/* HW output ready status for HDCP */
 	bool dptx_hw_output_ready;
 	/* dp reg spinlock */

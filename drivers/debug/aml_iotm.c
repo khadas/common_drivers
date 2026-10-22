@@ -793,6 +793,13 @@ static int iotm_dt_init(struct platform_device *pdev)
 		iotm.range[7].end = be32_to_cpup(include_reg++);
 	}
 
+	/*
+	 * Check whether the iotm mode has changed. When no dmc reserved memory is configured,
+	 * the dump should be performed in ETB_MODE. If it still runs in AXI_MODE when doing
+	 * the watchdog dump, nothing will be dumped.
+	 */
+	iotm.ops->update_monitor_mode(&iotm);
+
 	/* get ddr_range buffer */
 	if (iotm.monitor_mode == AXI_MODE) {
 		node = of_parse_phandle(pdev->dev.of_node, "memory-region", 0);
@@ -902,8 +909,6 @@ static int iotm_hw_init(void)
 			iotm_smccc_smc(AML_IOTM_SMC_CMD, AML_IOTM_RANGE_SMC_ARG, i,
 				iotm.range[i].start, iotm.range[i].end, res);
 	}
-
-	iotm.ops->update_monitor_mode(&iotm);
 
 	if (iotm.monitor_mode == AXI_MODE) {
 		ret = ddr_trace_magic_set();

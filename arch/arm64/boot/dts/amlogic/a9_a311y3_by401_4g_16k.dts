@@ -14,8 +14,8 @@
 #include "firmware_ab.dtsi"
 #include <dt-bindings/usb/pd.h>
 / {
-	amlogic-dt-id = "a9_a311y3_by401a-16g";
-	compatible = "a9_a311y3_by401a-16g";
+	amlogic-dt-id = "a9_a311y3_by401-4g-m";
+	compatible = "a9_a311y3_by401-4g-m";
 	interrupt-parent = <&gic>;
 	#address-cells = <2>;
 	#size-cells = <2>;
@@ -49,7 +49,7 @@
 	memory@0 {
 		device_type = "memory";
 		linux,usable-memory = <0x0 0x000000 0x0 0xe0000000
-				       0x1 0x000000 0x00000003 0x000000>;
+				       0x1 0x000000 0x0 0x20000000>;
 	};
 
 	reserved-memory {
@@ -192,7 +192,15 @@
 		codec_mm_cma:linux,codec_mm_cma {
 			compatible = "shared-dma-pool";
 			reusable;
-			size = <0x0 0x36000000>;
+			/*
+			 * Scenario: CTS P010 case
+			 * Total size: 548M
+			 * Note:
+			 *  setting to 496M if scatter_alloc_mode is 0.
+			 *  setting to 444M if scatter_alloc_mode is 1.
+			 * Loopback display add 204m, total size 648M as 672M.
+			 */
+			size = <0x0 0x2A000000>;
 			alignment = <0x0 0x2000000>;
 			alloc-ranges = <0x0 0x0 0x0 0xffffffff>;
 			linux,contiguous-region;
@@ -226,7 +234,7 @@
 		//	compatible = "shared-dma-pool";
 		//	reusable;
 			/* up to 1920x1080 yuv422 8bit and 5 buffers
-			 * 1920x1080x2x5 = 20 M
+			 * 1920x1080x2x5 = 32M
 			 */
 		//	size = <0x0 0x2000000>;
 		//	alignment = <0x0 0x2000000>;
@@ -1300,6 +1308,7 @@
 	clock-names = "mclk", "clk_srcpll", "clk_src_cd", "switch_mclk";
 	switch_clk_sel = <1>;
 	dynamic_format = <1>;
+
 	/*
 	 * 0: tdmout_a;
 	 * 1: tdmout_b;
@@ -1338,6 +1347,12 @@
 //	pinctrl-0 = <&i2s_gpio_d_pins_1
 //		&tdm_d3_pins
 //		&tdmc_clk_pins>;
+//};
+
+//&spdifa {
+//		pinctrl-names = "spdif_pins", "spdif_pins_mute";
+//		pinctrl-0 = <&spdif_out_a_h4_pins>;
+//		pinctrl-1 = <&spdif_out_a_h4_mute_pins>;
 //};
 
 &typec_mux {

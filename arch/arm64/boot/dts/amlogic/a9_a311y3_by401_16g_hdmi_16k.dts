@@ -14,8 +14,8 @@
 #include "firmware_ab.dtsi"
 #include <dt-bindings/usb/pd.h>
 / {
-	amlogic-dt-id = "a9_a311y3_by401a-4g-hdmi";
-	compatible = "a9_a311y3_by401a-4g-hdmi";
+	amlogic-dt-id = "a9_a311y3_by401-16g-m-hdmi";
+	compatible = "a9_a311y3_by401-16g-m-hdmi";
 	interrupt-parent = <&gic>;
 	#address-cells = <2>;
 	#size-cells = <2>;
@@ -49,7 +49,7 @@
 	memory@0 {
 		device_type = "memory";
 		linux,usable-memory = <0x0 0x000000 0x0 0xe0000000
-				       0x1 0x000000 0x0 0x20000000>;
+				       0x1 0x000000 0x00000003 0x000000>;
 	};
 
 	reserved-memory {
@@ -138,9 +138,9 @@
 		dmaheap_fb_reserved:heap-fb {
 			compatible = "shared-dma-pool";
 			reusable;
-			/* android16 hdmitx only 4K, size 212M as 224M */
-			size = <0x0 0xe000000>;
-			alignment = <0x0 0x2000000>;
+			/* android16 hdmitx only 4K, size 212M */
+			size = <0x0 0xd400000>;
+			alignment = <0x0 0x400000>;
 		};
 
 		dmaheap_secure_reserved:heap-secure {
@@ -191,7 +191,7 @@
 			 * Total size: 548M
 			 * Note:
 			 *  setting to 496M if scatter_alloc_mode is 0.
-			 *  setting to 444M if scatter_alloc_mode is 1.
+			 *  setting to 448M if scatter_alloc_mode is 1.
 			 */
 			size = <0x0 0x1C000000>;
 			alignment = <0x0 0x2000000>;

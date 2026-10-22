@@ -14,8 +14,8 @@
 #include "firmware_ab.dtsi"
 #include <dt-bindings/usb/pd.h>
 / {
-	amlogic-dt-id = "a9_a311y3_by401a-8g";
-	compatible = "a9_a311y3_by401a-8g";
+	amlogic-dt-id = "a9_a311y3_by401-16g-m";
+	compatible = "a9_a311y3_by401-16g-m";
 	interrupt-parent = <&gic>;
 	#address-cells = <2>;
 	#size-cells = <2>;
@@ -49,7 +49,7 @@
 	memory@0 {
 		device_type = "memory";
 		linux,usable-memory = <0x0 0x000000 0x0 0xe0000000
-				       0x1 0x000000 0x1 0x20000000>;
+				       0x1 0x000000 0x00000003 0x000000>;
 	};
 
 	reserved-memory {
@@ -226,7 +226,7 @@
 		//	compatible = "shared-dma-pool";
 		//	reusable;
 			/* up to 1920x1080 yuv422 8bit and 5 buffers
-			 * 1920x1080x2x5 = 32M
+			 * 1920x1080x2x5 = 20 M
 			 */
 		//	size = <0x0 0x2000000>;
 		//	alignment = <0x0 0x2000000>;
@@ -1072,7 +1072,7 @@
 };
 
 &i2c4 {
-	status = "okay";
+	status = "disabled";
 	pinctrl-names="default", "sleep";
 	pinctrl-0=<&i2c4_pins3>;
 	pinctrl-1=<&i2c4_pins3_sleep>;
@@ -1338,12 +1338,6 @@
 //	pinctrl-0 = <&i2s_gpio_d_pins_1
 //		&tdm_d3_pins
 //		&tdmc_clk_pins>;
-//};
-
-//&spdifa {
-//		pinctrl-names = "spdif_pins", "spdif_pins_mute";
-//		pinctrl-0 = <&spdif_out_a_h4_pins>;
-//		pinctrl-1 = <&spdif_out_a_h4_mute_pins>;
 //};
 
 &typec_mux {

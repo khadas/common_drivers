@@ -122,6 +122,7 @@ struct di_process_dev {
 	u32 same_vsync_cnt;
 	bool q_repeat_frame_done;
 	bool need_queue_frame;
+	u32 transform;
 };
 
 struct di_process_port_s {

@@ -78,12 +78,12 @@
 		debug_reserved:linux,iotrace {
 			compatible = "amlogic, iotrace";
 			reg = <0x05b04000 0x00020000>;
-			io-size = <0x10000>;
-			sched-size = <0x2000>;
-			irq-size = <0x1000>;
-			smc-size = <0x1000>;
-			misc-size = <0x1000>;
-			iotm-size = <0x4000>;
+			io-size = <0x2800>;
+			sched-size = <0x800>;
+			irq-size = <0x200>;
+			smc-size = <0x200>;
+			misc-size = <0x200>;
+			iotm-size = <0x3000>;
 		};
 
 		secmon_reserved:linux,secmon {

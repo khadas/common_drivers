@@ -93,7 +93,7 @@ void meson_ir_report_wakeup_event(struct meson_ir_chip *chip, u32 framecode)
 {
 	struct input_dev *input_device = NULL;
 	unsigned long flags;
-	int i = 0;
+	int ret, i = 0;
 	unsigned int keycode = 0;
 	struct ir_wakeup_tab *wt = chip->wakeup_tab;
 
@@ -121,7 +121,16 @@ void meson_ir_report_wakeup_event(struct meson_ir_chip *chip, u32 framecode)
 
 	keycode = wt[i].report_val;
 	chip->r_dev->cur_hardcode = framecode;
-	chip->r_dev->is_valid_custom(chip->r_dev);
+
+	ret = chip->r_dev->is_valid_custom(chip->r_dev);
+	if (!ret) {
+		if (chip->ir_work == MULTI_IR_ID)
+			chip->ir_work = LEGACY_IR_ID;
+		else
+			chip->ir_work = MULTI_IR_ID;
+
+		chip->r_dev->is_valid_custom(chip->r_dev);
+	}
 
 	if (chip->cur_tab)
 		input_device = meson_ir_match_input_dev(chip->r_dev,

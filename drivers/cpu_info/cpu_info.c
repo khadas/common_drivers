@@ -105,7 +105,7 @@ static noinline int fn_smc(u64 function_id,
 			   u64 arg1,
 			   u64 arg2)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	arm_smccc_smc((unsigned long)function_id,
 		      (unsigned long)arg0,

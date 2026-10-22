@@ -54,7 +54,7 @@ struct dolby_fw_args {
 
 static int dolby_fw_smc_call(u64 function_id, u64 arg1, u64 arg2, u64 arg3)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = { 0 };
 
 	arm_smccc_smc(function_id, arg1, arg2, arg3, 0, 0, 0, 0, &res);
 
@@ -264,7 +264,7 @@ err:
 
 static int dolby_fw_get_session_id(struct dolby_fw_args *info)
 {
-	int ret = -EINVAL;
+	int ret;
 
 	meson_sm_mutex_lock();
 	ret = dolby_fw_smc_call(DOLBY_FW_GET_SESSION_ID, 0, 0, 0);

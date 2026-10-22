@@ -45,7 +45,7 @@ unsigned int sharemem_out_size = OUT_SIZE;
 static int secmon_dev_registered = DEV_UNREGISTERED;
 static long get_sharemem_info(unsigned int function_id)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = { 0 };
 
 	arm_smccc_smc(function_id, 0, 0, 0, 0, 0, 0, 0, &res);
 	if ((long)res.a0 <= 0)
@@ -56,7 +56,7 @@ static long get_sharemem_info(unsigned int function_id)
 
 static void get_sharemem_size(unsigned int function_id)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = { 0 };
 
 	arm_smccc_smc(function_id, 1, 0, 0, 0, 0, 0, 0, &res);
 	if (res.a0 && res.a0 != -1)

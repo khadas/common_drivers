@@ -56,18 +56,27 @@ static long socdata_unlocked_ioctl(struct file *file,
 	void *all_authnt_region;
 
 	switch (cmd) {
-	case CMD_POC_DATA:
-		if (put_user(readl(soc_poc_addr), soc_info))
+	case CMD_POC_DATA: {
+		u32 val = readl(soc_poc_addr);
+
+		if (put_user(val, soc_info))
 			return -EFAULT;
 		break;
-	case CMD_SOCVER1_DATA:
-		if (put_user(readl(soc_ver1_addr), soc_info))
+	}
+	case CMD_SOCVER1_DATA: {
+		u32 val = readl(soc_ver1_addr);
+
+		if (put_user(val, soc_info))
 			return -EFAULT;
 		break;
-	case CMD_SOCVER2_DATA:
-		if (put_user(readl(soc_ver1_addr + 4), soc_info))
+	}
+	case CMD_SOCVER2_DATA: {
+		u32 val = readl(soc_ver1_addr + 4);
+
+		if (put_user(val, soc_info))
 			return -EFAULT;
 		break;
+	}
 	case CMD_NOCSDATA_READ:
 		if (nocsdata_read(info, NOCS_DATA_LENGTH, &offset))
 			return -EFAULT;
@@ -163,7 +172,7 @@ static struct class socdata_class = {
 
 static int aml_socdata_probe(struct platform_device *pdev)
 {
-	int ret =  -1;
+	int ret;
 	struct device *devp;
 
 	socdata_devp = devm_kzalloc(&pdev->dev,

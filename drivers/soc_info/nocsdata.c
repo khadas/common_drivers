@@ -29,7 +29,7 @@ static long meson64_efuse_fn_smc(struct efuse_hal_api_arg *arg)
 	long ret;
 	unsigned int cmd, offset, size;
 	unsigned long *retcnt = (unsigned long *)(arg->retcnt);
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	switch (arg->cmd) {
 	case EFUSE_HAL_NOCS_API_READ:

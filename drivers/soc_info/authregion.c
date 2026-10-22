@@ -27,7 +27,7 @@ extern void __iomem *socinfo_sharemem_base;
 int auth_region_set(void *auth_input)
 {
 	long ret;
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = { 0 };
 
 	socinfo_sharemem_base = get_meson_sm_input_base();
 	if (!socinfo_sharemem_base)
@@ -49,7 +49,7 @@ int auth_region_set(void *auth_input)
 int auth_region_get_all(void *auth_input)
 {
 	long ret;
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = { 0 };
 	u32 data;
 
 	socinfo_sharemem_base = get_meson_sm_output_base();
@@ -77,7 +77,7 @@ int auth_region_get_all(void *auth_input)
 int auth_region_rst(void)
 {
 	long ret;
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = { 0 };
 
 	asm __volatile__("" : : : "memory");
 	arm_smccc_smc(auth_reg_ops_cmd, AUTH_REG_SET_RST, 0,

@@ -713,6 +713,21 @@
 		detect_mode = <0>;
 	};
 
+	/*
+	 * SDC1211 hall switch for smart cover detection.
+	 * Report SW_LID to user space, cover closed (magnet near,
+	 * hall out low) is reported as 1. GPIOAO_6 is a placeholder,
+	 * confirm the real gpio with HW.
+	 */
+	hall-sensor {
+		compatible = "amlogic,hall-sensor";
+		status = "okay";
+		hall-gpios = <&gpioao 6 GPIO_ACTIVE_LOW>;
+		linux,code = <SW_LID>;
+		debounce-ms = <30>;
+		wakeup-source;
+	};
+
 	vin_12v_standby_reg: fixed@vin_12v_reg {
 		compatible = "regulator-fixed";
 		regulator-name = "VMIN_12V_STANDBY";

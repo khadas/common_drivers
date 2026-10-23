@@ -5,3 +5,14 @@ config AMLOGIC_INPUT_FILTER
 	default n
 	help
 	  Say Y here if you want to use the Input Filter.
+
+config AMLOGIC_HALL_SENSOR
+	bool "Amlogic hall sensor support"
+	default n
+	help
+	  Hall sensor driver monitors the hall switch gpio and reports
+	  the cover state as EV_SW/SW_LID input event, which can be
+	  used to wake up or turn off the screen when the smart cover
+	  is opened/closed.
+
+	  Say Y here if you want to use the amlogic hall sensor.

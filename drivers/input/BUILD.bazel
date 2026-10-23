@@ -42,6 +42,9 @@ ddk_module(
         "CONFIG_AMLOGIC_INPUT_FILTER": {
             True: ["misc/input_filter.c"],
         },
+        "CONFIG_AMLOGIC_HALL_SENSOR": {
+            True: ["misc/hall_sensor.c"],
+        },
     },
     hdrs = [
     ],

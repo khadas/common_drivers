@@ -104,4 +104,18 @@ static inline void input_filter_exit(void)
 }
 #endif
 
+#if IS_ENABLED(CONFIG_AMLOGIC_HALL_SENSOR)
+int meson_hall_sensor_init(void);
+void meson_hall_sensor_exit(void);
+#else
+static inline int meson_hall_sensor_init(void)
+{
+	return 0;
+}
+
+static inline void meson_hall_sensor_exit(void)
+{
+}
+#endif
+
 #endif /*_INPUT_MAIN_H__*/

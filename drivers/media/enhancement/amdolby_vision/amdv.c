@@ -17082,6 +17082,14 @@ static int amdolby_vision_release(struct inode *inode, struct file *file)
 
 void amdv_set_pic_mode_id(int mode_id)
 {
+	if (!module_installed) {
+		pr_d_log(1, "module not install\n");
+		return;
+	}
+
+	if ((dolby_vision_flags & FLAG_CERTIFICATION) || (test_dv & DEBUG_IGNORE_IOCTL))
+		return; /*ignore user setting*/
+
 	set_pic_mode(mode_id);
 }
 EXPORT_SYMBOL(amdv_set_pic_mode_id);
@@ -17089,6 +17097,14 @@ EXPORT_SYMBOL(amdv_set_pic_mode_id);
 void amdv_set_dark_detail(int dark_detail)
 {
 	int mode_id = 0;
+
+	if (!module_installed) {
+		pr_d_log(1, "module not install\n");
+		return;
+	}
+
+	if ((dolby_vision_flags & FLAG_CERTIFICATION) || (test_dv & DEBUG_IGNORE_IOCTL))
+		return; /*ignore user setting*/
 
 	mode_id = get_target_pic_mode();
 	dark_detail = dark_detail > 0 ? 1 : 0;
@@ -17107,6 +17123,14 @@ EXPORT_SYMBOL(amdv_set_dark_detail);
 void amdv_set_light_sense(struct light_sensor_s light_sensor)
 {
 	int mode_id = 0;
+
+	if (!module_installed) {
+		pr_d_log(1, "module not install\n");
+		return;
+	}
+
+	if ((dolby_vision_flags & FLAG_CERTIFICATION) || (test_dv & DEBUG_IGNORE_IOCTL))
+		return; /*ignore user setting*/
 
 	mode_id = get_target_pic_mode();
 	if (mode_id >= MAX_DV_PICTUREMODES)
@@ -17142,6 +17166,14 @@ void amdv_set_precision_detail_bypass(int bypass_pd)
 {
 	int mode_id = 0;
 
+	if (!module_installed) {
+		pr_d_log(1, "module not install\n");
+		return;
+	}
+
+	if ((dolby_vision_flags & FLAG_CERTIFICATION) || (test_dv & DEBUG_IGNORE_IOCTL))
+		return; /*ignore user setting*/
+
 	mode_id = get_target_pic_mode();
 	bypass_pd = bypass_pd > 0 ? 1 : 0;
 	if (mode_id >= MAX_DV_PICTUREMODES)
@@ -17157,6 +17189,14 @@ EXPORT_SYMBOL(amdv_set_precision_detail_bypass);
 
 void amdv_set_config_data(struct dv_config_data_s *config_data)
 {
+	if (!module_installed) {
+		pr_d_log(1, "module not install\n");
+		return;
+	}
+
+	if ((dolby_vision_flags & FLAG_CERTIFICATION) || (test_dv & DEBUG_IGNORE_IOCTL))
+		return; /*ignore user setting*/
+
 	if (!config_data)
 		return;
 	if (config_data->file_name == 0) {

@@ -79,7 +79,6 @@ struct data_pipe_s {
 static struct data_pipe_s g_data_pipe_set[MAX_NUM_DATA_PIPE];
 static u32 g_cur_all_cache_size;
 static u32 g_cur_max_pipe_id;
-static u32 g_backlog; // set the max pipe count from server
 static u32 g_cur_pipe_cnt; // current pipe count
 
 /* common lock for
@@ -152,7 +151,7 @@ static struct data_pipe_s *get_opening_pipe(void)
 {
 	u32 i = 0;
 
-	for (i = 0; i < g_backlog; i++) {
+	for (i = 0; i < MAX_NUM_DATA_PIPE; i++) {
 		if (g_data_pipe_set[i].status == STATUS_OPENING)
 			return &g_data_pipe_set[i];
 	}
@@ -165,7 +164,7 @@ static struct data_pipe_s *get_pipe_by_id(u32 id)
 	struct data_pipe_s *pipe = NULL;
 	u32 i = 0;
 
-	for (i = 0; i < g_backlog; i++) {
+	for (i = 0; i < MAX_NUM_DATA_PIPE; i++) {
 		if (id == g_data_pipe_set[i].id) {
 			pipe = &g_data_pipe_set[i];
 			break;
@@ -184,7 +183,7 @@ static struct data_pipe_s *get_adapted_pipe(u32 exp_cache_size, u32 mode)
 	mutex_lock(&g_common_lock);
 
 	/* find adapted data pipe */
-	for (i = 0; i < g_backlog; i++) {
+	for (i = 0; i < MAX_NUM_DATA_PIPE; i++) {
 		pipe_ptr = &g_data_pipe_set[i];
 		if (pipe_ptr->status == STATUS_CLOSED) {
 			adapted_pipe = &g_data_pipe_set[i];
@@ -551,7 +550,7 @@ void destroy_data_pipe_set(void)
 	g_stop_accept = true;
 	wake_up_interruptible(&g_wait_queue_for_accept);
 
-	for (i = 0; i < g_backlog; i++) {
+	for (i = 0; i < MAX_NUM_DATA_PIPE; i++) {
 		close_pipe_by_id(g_data_pipe_set[i].id);
 
 		cache = &g_data_pipe_set[i].cache_to_svr;
@@ -593,16 +592,11 @@ u32 tee_ioctl_open_data_pipe(struct tee_context *tee_ctx,
  * Coverity false alarm.
  */
 /* coverity[loop_bound_upper:SUPPRESS] */
-	if (g_backlog == 0) {
-		ERROR("data pipe server isn't running\n");
-		return TEE_ERROR_ACCESS_DENIED;
-	}
-
 	mutex_lock(&g_common_lock);
-	if (g_cur_pipe_cnt >= g_backlog) {
+	if (g_cur_pipe_cnt >= MAX_NUM_DATA_PIPE) {
 		ERROR("there are too many opened data pipes\n");
 		ERROR("max pipe count: %d, current pipe count: %d\n",
-				g_backlog, g_cur_pipe_cnt);
+				MAX_NUM_DATA_PIPE, g_cur_pipe_cnt);
 		mutex_unlock(&g_common_lock);
 		return TEE_ERROR_ACCESS_DENIED;
 	}
@@ -843,15 +837,6 @@ u32 tee_ioctl_listen_data_pipe(struct tee_context *tee_ctx,
 		u32 __user *user_backlog)
 {
 	DEBUG("enter function %s\n", __func__);
-
-	if (copy_from_user(&g_backlog, user_backlog, sizeof(u32))) {
-		ERROR("copy_from_user failed\n");
-		return TEEC_ERROR_SECURITY;
-	}
-
-	if (g_backlog > MAX_NUM_DATA_PIPE || g_backlog == 0)
-		g_backlog = MAX_NUM_DATA_PIPE;
-
 	DEBUG("leave function %s\n", __func__);
 
 	return TEEC_SUCCESS;

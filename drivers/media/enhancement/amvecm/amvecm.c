@@ -15563,6 +15563,17 @@ static ssize_t amvecm_debug_store(const struct class *cla,
 				g_lut3d_tmp_buf[pos + 1],   // G
 				g_lut3d_tmp_buf[pos + 2]);  // B
 		}
+	} else if (!strcmp(parm[0], "g_cms_smooth_mode")) {
+		pr_info("cms_smooth_mode: %d\n", cms_smooth_mode);
+	} else if (!strcmp(parm[0], "s_cms_smooth_mode")) {
+		if (!parm[1]) {
+			pr_info("misss param1\n");
+			goto free_buf;
+		}
+		if (kstrtoul(parm[1], 10, &val) < 0)
+			goto free_buf;
+		cms_smooth_mode = val;
+		force_toggle();
 #endif
 	} else {
 		pr_info("unsupport cmd\n");

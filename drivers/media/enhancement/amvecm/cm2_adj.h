@@ -33,6 +33,7 @@ extern char def_hue_via_s[5][32];
 extern char def_hue_via_hue[32];
 extern char def_luma_via_hue[32];
 extern int cm_mode;
+extern int cms_smooth_mode;
 
 void cm2_curve_update_hue_by_hs(struct cm_color_md cm_color_md_hue_by_hs);
 void cm2_curve_update_hue(struct cm_color_md cm_color_md_hue);

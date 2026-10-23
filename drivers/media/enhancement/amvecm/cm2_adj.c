@@ -33,11 +33,11 @@ static uint color_key_pts[NUM_COLOR_MAX] = {
 };
 
 static uint color_start[NUM_COLOR_MAX] = {
-	1, 7, 11, 14, 16, 18, 23, 25, 29
+	1, 6, 12, 15, 17, 19, 23, 25, 30
 };
 
 static uint color_end[NUM_COLOR_MAX] = {
-	6, 10, 13, 15, 17, 22, 24, 28, 32
+	5, 11, 14, 16, 18, 22, 24, 29, 32
 };
 
 static uint cm_14_color_key_pts[NUM_CM_14_COLOR_MAX] = {
@@ -76,6 +76,7 @@ char def_hue_via_hue[32];
 char def_luma_via_hue[32];
 
 //static char def_14_color_sat_via_hs[3][32];
+int cms_smooth_mode;
 
 /*static int lpf_coef[] = {
  *	0, 0, 32, 64, 32, 0, 0
@@ -171,17 +172,21 @@ static void color_adj(int inp_color, int inp_val, int lpf_en,
 	inp_val2 = max(-128, min(127, inp_val));
 
 	for (x = 0; x < NUM_SMTH_PARAM; x++) {
-		if (inp_val2 > 0) {
-			temp =
-			((smth_coef[x] * inp_val2 * 100 / 128) + 50) / 100;
-			smth_val[x] = temp;
-		} else if (inp_val2 < 0) {
-			temp =
-			((smth_coef[x] * inp_val2 * 100 / 128) - 50) / 100;
-			smth_val[x] = temp;
+		if (cms_smooth_mode) {
+			if (inp_val2 > 0) {
+				temp =
+				((smth_coef[x] * inp_val2 * 100 / 128) + 50) / 100;
+				smth_val[x] = temp;
+			} else if (inp_val2 < 0) {
+				temp =
+				((smth_coef[x] * inp_val2 * 100 / 128) - 50) / 100;
+				smth_val[x] = temp;
+			} else {
+				smth_val[x] =
+				((smth_coef[x] * inp_val2 * 100 / 128)) / 100;
+			}
 		} else {
-			smth_val[x] =
-			((smth_coef[x] * inp_val2 * 100 / 128)) / 100;
+			smth_val[x] = inp_val2;
 		}
 	}
 

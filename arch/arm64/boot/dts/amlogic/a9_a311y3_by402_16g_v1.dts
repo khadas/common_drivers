@@ -1646,14 +1646,14 @@
 
 /* MAC_A 1G exphy setting */
 &ext_mdio_a {
-	status = "okay";
+	status = "disabled";
 };
 
 &ethmac_a {
 	pinctrl-0 = <&eth_a_pins>, <&eth_a_rgmii_pins>;
 	pinctrl-1 = <&eth_a_pins_sleep>, <&eth_a_rgmii_pins_sleep>;
 	pinctrl-names = "default", "sleep";
-	status = "okay";
+	status = "disabled";
 	phy-mode = "rgmii";
 	phy-handle = <&external_phy_a>;
 	phy-mii-clk-sel = <0x3>;

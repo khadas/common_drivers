@@ -442,7 +442,8 @@
 			model_name = "TS050"; // New TS050
 			interface = "mipi";
 			/*h_active, v_active, h_period, v_period, color_bit, width, height*/
-			basic_setting = <1080 1920 1140 1940 8 64 118>;
+			/* Active area: 61.88 x 110.02 mm, rounded to whole millimeters. */
+			basic_setting = <1080 1920 1140 1940 8 62 110>;
 			/*hs_width, hs_bp, hs_pol, vs_width, vs_bp, vs_pol*/
 			lcd_timing = <6 30 0 6 10 0>;
 			/* fr_adj_type(0=clk, 1=htotal, 2=vtotal), clk_ss_level, 1, pixel_clk */

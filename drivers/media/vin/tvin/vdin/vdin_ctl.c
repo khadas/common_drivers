@@ -5847,6 +5847,9 @@ void vdin_get_hv_shrink(struct vdin_dev_s *devp)
 	if (devp->vd1_sts_afbce && !devp->debug.open_a9_vdin1_shrink) {//todo dynamic mif1 size
 		devp->h_shrink_times = 1;
 		devp->v_shrink_times = 1;
+	} else if (devp->parm.info.fmt == TVIN_SIG_FMT_HDMI_1080X1920P_60HZ) {
+		devp->h_shrink_times = 1;
+		devp->v_shrink_times = 1;
 	} else if ((devp->double_wr || K_FORCE_HV_SHRINK) &&
 	    (devp->h_active > 1920 || devp->v_active > 1080)) {
 		devp->h_shrink_times = H_SHRINK_TIMES_4k;
@@ -8801,6 +8804,15 @@ void vdin_set_display_ratio(struct vdin_dev_s *devp,
 		break;
 	default:
 		break;
+	}
+
+	/* The portrait VESA mode has square pixels; ignore landscape AVI/WSS AR. */
+	if (devp->parm.info.fmt == TVIN_SIG_FMT_HDMI_1080X1920P_60HZ) {
+		vf->sar_width = 1;
+		vf->sar_height = 1;
+		vf->afd_info = 0;
+		/* Let the display derive the aspect ratio from the frame dimensions. */
+		vf->ratio_control = 0;
 	}
 
 	if (devp->debug.sar_width || devp->debug.sar_height ||

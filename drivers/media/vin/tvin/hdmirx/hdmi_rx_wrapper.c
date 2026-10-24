@@ -2139,6 +2139,7 @@ static const struct freq_ref_s freq_ref[] = {
 	{0,	0,	0,	3840,	600,	HDMI_3840_600},
 	{0, 0,	0,	2688,	1520,	HDMI_2688_1520},
 	{0, 0,	0,	2048,	1080,	HDMI_2048_1080},
+	{0, 0,	0,	1080,	1920,	HDMI_1080_1920},
 	/* 4k2k and 4k2k dsc mode*/
 	{0,	0,	0,	3840,	2160,	HDMI_2160p24_16x9},
 	/* 8k and 8k dsc mode */
@@ -2471,6 +2472,9 @@ enum tvin_sig_fmt_e hdmirx_hw_get_fmt(u8 port)
 		break;
 	case HDMI_2560x2160:
 		fmt = TVIN_SIG_FMT_HDMI_2560X2160_60HZ;
+		break;
+	case HDMI_1080_1920:
+		fmt = TVIN_SIG_FMT_HDMI_1080X1920P_60HZ;
 		break;
 	case HDMI_576p50:	/* 17 */
 	case HDMI_576p50_16x9: /* 18 */

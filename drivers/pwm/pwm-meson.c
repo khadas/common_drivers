@@ -266,7 +266,7 @@ static int meson_pwm_calc(struct meson_pwm *meson, struct pwm_device *pwm,
 {
 	struct meson_pwm_channel *channel = &meson->channels[pwm->hwpwm];
 	unsigned int duty, period, pre_div, cnt, duty_cnt;
-	unsigned long fin_freq = -1;
+	unsigned long fin_freq;
 
 	duty = state->duty_cycle;
 	period = state->period;
@@ -361,6 +361,11 @@ static void meson_pwm_enable(struct meson_pwm *meson, struct pwm_device *pwm)
 	struct meson_channel_ext_clk_data *ext_clk_data;
 	unsigned long flags;
 	u32 value;
+
+	if (!meson->data) {
+		pr_err("meson->data is null\n");
+		return;
+	}
 
 	channel_data = &meson_pwm_per_channel_data[pwm->hwpwm];
 

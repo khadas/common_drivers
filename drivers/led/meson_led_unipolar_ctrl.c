@@ -283,6 +283,9 @@ static ssize_t single_color_show(struct device *child,
 	int j;
 	ssize_t len = 0;
 
+	if (!led_con->color_data)
+		return 0;
+
 	for (j = 0; j < led_con->led_num; j++) {
 		color = (led_con->color_data[j * COLOR_CHANNEL_NUM] << 16) +
 				(led_con->color_data[j * COLOR_CHANNEL_NUM + 1] << 8) +
@@ -423,6 +426,9 @@ void meson_unipolar_set_brightness(struct led_classdev *led_cdev,
 	struct meson_unipolar_ctrl *dcon_led = container_of(led_cdev,
 			struct meson_unipolar_ctrl, cdev);
 
+	if (!dcon_led->color_data)
+		return;
+
 	memset(dcon_led->color_data, brightness, dcon_led->led_num * COLOR_CHANNEL_NUM);
 	meson_unipolar_ctrl_put_data(dcon_led);
 	meson_unipolar_ctrl_xfer(dcon_led);
@@ -438,9 +444,13 @@ static int unipolar_ctrl_probe(struct platform_device *pdev)
 	dcon_led = devm_kzalloc(&pdev->dev, sizeof(struct meson_unipolar_ctrl), GFP_KERNEL);
 	if (!dcon_led)
 		return -ENOMEM;
-
 	dcon_led->dev = &pdev->dev;
 	platform_set_drvdata(pdev, dcon_led);
+
+	/*
+	 * spin_lock_init() upstream function, can ignore.
+	 */
+	/* coverity[useless_call] */
 	spin_lock_init(&dcon_led->lock);
 	init_completion(&dcon_led->done);
 

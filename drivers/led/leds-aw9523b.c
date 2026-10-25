@@ -208,6 +208,9 @@ static void leds_aw9523b_work_func(struct work_struct *work)
 {
 	int i, j;
 
+	if (!aw9523->leds_wq)
+		return;
+
 	if (cycles_val == 0) {
 		for (j = 0; j < instruct_val; j++) {
 			aw9523_i2c_writes(aw9523->i2c, REG_DIM00, 16, tmp_w[j]);
@@ -493,6 +496,9 @@ static ssize_t mode_store(struct device *dev, struct device_attribute *attr,
 {
 	unsigned int state_mode = 0;
 	int ret;
+
+	if (!aw9523->leds_wq)
+		return 0;
 
 	cancel_work_sync(&aw9523->leds_work);
 	flush_workqueue(aw9523->leds_wq);

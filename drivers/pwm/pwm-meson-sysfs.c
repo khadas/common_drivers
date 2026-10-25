@@ -167,7 +167,7 @@ int pwm_set_times_tee(struct meson_pwm_tee *meson,
 		  unsigned int index, unsigned int value)
 {
 	#ifndef CONFIG_AMLOGIC_PWM_MESON_TEE_NO_SMC
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 	#endif
 
 	if (value > 255) {

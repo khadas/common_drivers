@@ -73,7 +73,7 @@ static void meson_pwm_tee_free(struct pwm_chip *chip, struct pwm_device *pwm)
 static int pwm_constant_enable_tee(struct meson_pwm_tee *meson, struct pwm_device *pwm)
 {
 #ifndef CONFIG_AMLOGIC_PWM_MESON_TEE_NO_SMC
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 	struct meson_pwm_tee_channel *channel = &meson->channels[pwm->hwpwm];
 
 	arm_smccc_smc(meson->smc_id, SECID_PWM, meson->tee_id,
@@ -89,7 +89,7 @@ static int pwm_constant_enable_tee(struct meson_pwm_tee *meson, struct pwm_devic
 static int pwm_constant_disable_tee(struct meson_pwm_tee *meson, struct pwm_device *pwm)
 {
 #ifndef CONFIG_AMLOGIC_PWM_MESON_TEE_NO_SMC
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 	struct meson_pwm_tee_channel *channel = &meson->channels[pwm->hwpwm];
 
 	arm_smccc_smc(meson->smc_id, SECID_PWM, meson->tee_id,
@@ -170,7 +170,7 @@ static void meson_pwm_tee_enable(struct meson_pwm_tee *meson, struct pwm_device 
 	struct meson_pwm_tee_channel *channel = &meson->channels[pwm->hwpwm];
 	u32 value;
 #ifndef CONFIG_AMLOGIC_PWM_MESON_TEE_NO_SMC
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 #endif
 	unsigned long set_clk;
 	u32 err;
@@ -242,7 +242,7 @@ static void meson_pwm_tee_enable(struct meson_pwm_tee *meson, struct pwm_device 
 static void meson_pwm_tee_disable(struct meson_pwm_tee *meson, struct pwm_device *pwm)
 {
 #ifndef CONFIG_AMLOGIC_PWM_MESON_TEE_NO_SMC
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 #endif
 
 #ifdef DOUBLE_CHAN_COMPAT
@@ -379,7 +379,10 @@ static int meson_pwm_tee_get_state(struct pwm_chip *chip, struct pwm_device *pwm
 			state->duty_cycle = 0;
 		} else {
 			state->period = meson_pwm_tee_cnt_to_ns(chip, pwm, channel->lo + 2);
-			/* coverity[useless_call]  */
+			/*
+			 * channel->hi correct logic is hi, not lo
+			 */
+			/* coverity[copy_paste_error] */
 			state->duty_cycle = meson_pwm_tee_cnt_to_ns(chip, pwm, channel->hi + 1);
 		}
 	} else {
@@ -449,6 +452,10 @@ static int meson_pwm_tee_probe(struct platform_device *pdev)
 	if (IS_ERR(meson->base))
 		return PTR_ERR(meson->base);
 	/* get pwm tee_id property */
+	/*
+	 * pdev->dev.of_node it impossiable be NULL.
+	 */
+	/* coverity[NULL_FIELD] */
 	err = of_property_read_u32(pdev->dev.of_node, "tee_id",
 			   &meson->tee_id);
 	if (err) {

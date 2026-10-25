@@ -119,6 +119,9 @@ static int meson_tlc59116_i2c_writes(struct i2c_client *client,
 	if (length >= MESON_TLC59116_MAX_IO)
 		length = MESON_TLC59116_MAX_IO;
 
+	if (!client->adapter)
+		return -1;
+
 	data[0] = sreg_addr;
 	for (i = 1; i <= length; i++)
 		data[i] = bufs[i - 1];
@@ -128,6 +131,10 @@ static int meson_tlc59116_i2c_writes(struct i2c_client *client,
 	msg.len = length + 1;
 	msg.buf = data;
 
+	/*
+	 * msg, the number of msg is 1, it is suitable logic.
+	 */
+	/* coverity[overrun] */
 	ret = i2c_transfer(client->adapter, &msg, 1);
 	if (ret < 0) {
 		pr_debug("[tlc59116_i2c_writes]error...\n");
@@ -522,6 +529,12 @@ static int meson_tlc59116_init(struct meson_tlc59116 *tlc59116)
 {
 	int i;
 
+	if (!tlc59116->colors_buf)
+		return -1;
+
+	if (!tlc59116->colors)
+		return -1;
+
 	meson_tlc59116_i2c_write(tlc59116, MESON_TLC59116_REG_MODE_1, 0x00);
 	meson_tlc59116_i2c_write(tlc59116, MESON_TLC59116_REG_MODE_2, 0x00);
 	meson_tlc59116_i2c_write(tlc59116, MESON_TLC59116_REG_LEDOUT0, 0xaa);
@@ -637,6 +650,9 @@ static int meson_tlc59116_i2c_probe(struct i2c_client *i2c)
 	struct device_node *np = i2c->dev.of_node;
 	struct meson_tlc59116 *tlc59116;
 	int ret;
+
+	if (!i2c->adapter)
+		return -1;
 
 	pr_debug("%s enter,Line:%d version:%s\n",
 		__func__, __LINE__, MESON_TLC59116_VERSION);

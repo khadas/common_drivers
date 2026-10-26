@@ -3463,9 +3463,16 @@ void meson_video_plane_async_update(struct drm_plane *plane,
 		return;
 
 	mvbs = meson_vpu_block_get_new_state(&mvv->base, state);
-	if (!mvbs)
+	if (!mvbs) {
+		DRM_ERROR("async_update: plane%d get video new state failed\n",
+			  video_plane->plane_index);
 		return;
+	}
 	mvvs = to_video_state(mvbs);
+
+	DRM_DEBUG_DRIVER("async_update: plane%d fb(%px) mvvs_new(%px) dmabuf(%px,%px)\n",
+			 video_plane->plane_index, new_state->fb, mvvs,
+			 mvvs->slices[0].dmabuf[0], mvvs->slices[0].dmabuf[1]);
 
 	DRM_DEBUG_DRIVER("plane_index=%d,crtc=%px,crtc_index=%d,fb=%px,src=%dx%d,dst=%dx%d\n",
 		plane->index, new_state->crtc,

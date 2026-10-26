@@ -191,12 +191,22 @@ void video_dummy_data_set(u64 crtc_bgcolor, bool crtc_bgcolor_flag)
 	set_post_blend_dummy_data(vpp_index, 1 << 24 | y << 16 | u << 8 | v, alpha);
 }
 
+static bool meson_dmabuf_is_stale(struct dma_buf *dmabuf)
+{
+	return dmabuf && !dmabuf->file;
+}
+
 static void meson_vpu_update_video_info(struct meson_vpu_video_layer_info *plane_info,
 					struct meson_vpu_slice_state *mvss)
 {
 	MESON_DRM_BLOCK("dmabuf-[%px %px], plane_info->dmabuf-[%px %px]\n",
 			mvss->dmabuf[0], mvss->dmabuf[1],
 			plane_info->dmabuf[0], plane_info->dmabuf[1]);
+
+	if (meson_dmabuf_is_stale(mvss->dmabuf[0]) || meson_dmabuf_is_stale(mvss->dmabuf[1]))
+		DRM_INFO("%s: overwrite stale mvss dmabuf(%px,%px) with plane_info(%px,%px)\n",
+			 __func__, mvss->dmabuf[0], mvss->dmabuf[1],
+			 plane_info->dmabuf[0], plane_info->dmabuf[1]);
 
 	mvss->src_x = plane_info->src_x;
 	mvss->src_y = plane_info->src_y;
@@ -218,11 +228,8 @@ static void meson_vpu_update_video_info(struct meson_vpu_video_layer_info *plane
 	mvss->fb_size[1] = plane_info->fb_size[1];
 	mvss->vf = plane_info->vf;
 	mvss->is_uvm = plane_info->is_uvm;
-	if (mvss->dmabuf[0] != plane_info->dmabuf[0] &&
-		plane_info->dmabuf[0]) {
-		mvss->dmabuf[0] = plane_info->dmabuf[0];
-		mvss->dmabuf[1] = plane_info->dmabuf[1];
-	}
+	mvss->dmabuf[0] = plane_info->dmabuf[0];
+	mvss->dmabuf[1] = plane_info->dmabuf[1];
 	mvss->crtc_index = plane_info->crtc_index;
 	mvss->rotation = plane_info->rotation;
 	mvss->signal_fmt = video_signal_fmt_cov(plane_info->signal_fmt);
@@ -301,6 +308,13 @@ static void video_set_state_for_uvm(struct meson_vpu_block *vblk,
 	if (!vblk || !mvss->dmabuf[0]) {
 		DRM_DEBUG("set_state break for NULL.vblk %px, dmabuf[0] %px\n",
 			  vblk, mvss->dmabuf[0]);
+		return;
+	}
+
+	if (meson_dmabuf_is_stale(mvss->dmabuf[0]) ||
+	    meson_dmabuf_is_stale(mvss->dmabuf[1])) {
+		DRM_ERROR("%s: stale dmabuf(%px,%px) file released, skip uvm set_state.\n",
+			  video->base.name, mvss->dmabuf[0], mvss->dmabuf[1]);
 		return;
 	}
 
@@ -494,6 +508,13 @@ static void video_set_state_for_non_uvm(struct meson_vpu_block *vblk,
 		return;
 	}
 
+	if (meson_dmabuf_is_stale(mvss->dmabuf[0]) ||
+	    meson_dmabuf_is_stale(mvss->dmabuf[1])) {
+		DRM_ERROR("%s: stale dmabuf(%px,%px) file released, skip non-uvm set_state.\n",
+			  video->base.name, mvss->dmabuf[0], mvss->dmabuf[1]);
+		return;
+	}
+
 	memset(vf_info, 0, sizeof(*vf_info));
 	src_h = mvss->src_h;
 	byte_stride = mvss->byte_stride;
@@ -581,10 +602,14 @@ static void video_set_state(struct meson_vpu_block *vblk,
 			video_set_state_for_non_uvm(vblk, mvss, vf_info);
 	}
 
+	DRM_INFO("set_state: %s mvvs(%px) dmabuf(%px,%px) is_uvm(%d) vf(%px) num(%d)\n",
+		 video->base.name, mvvs, mvss->dmabuf[0], mvss->dmabuf[1],
+		 mvss->is_uvm, mvss->vf, num_frame);
+
 #ifdef CONFIG_AMLOGIC_VIDEO_DISPLAY
 	if (video->slice_mode && mvvs->num_of_video == VIDEO_MAX_SLICE)
 		video_display_set_multiframe(vblk->index, info_para, num_frame, 0);
-	else
+	else if (info_para[0]->dmabuf[0])
 		video_display_setframe(vblk->index, info_para[0], 0);
 #endif
 
@@ -644,11 +669,19 @@ static void video_disable_work_func(struct work_struct *works)
 	num_frame = mvvs->num_of_video;
 	for (i = 0; i < num_frame; i++) {
 		mvss = &mvvs->slices[i];
-		if (mvss->dmabuf[0]) {
+		if (mvss->dmabuf[0] && meson_dmabuf_is_stale(mvss->dmabuf[0])) {
+			DRM_ERROR("%s: stale dmabuf[0](%px) file released, skip put.\n",
+				  worker->video->base.name, mvss->dmabuf[0]);
+			mvss->dmabuf[0] = NULL;
+		} else if (mvss->dmabuf[0]) {
 			dma_buf_put(mvss->dmabuf[0]);
 			mvss->dmabuf[0] = NULL;
 		}
-		if (mvss->dmabuf[1]) {
+		if (mvss->dmabuf[1] && meson_dmabuf_is_stale(mvss->dmabuf[1])) {
+			DRM_ERROR("%s: stale dmabuf[1](%px) file released, skip put.\n",
+				  worker->video->base.name, mvss->dmabuf[1]);
+			mvss->dmabuf[1] = NULL;
+		} else if (mvss->dmabuf[1]) {
 			dma_buf_put(mvss->dmabuf[1]);
 			mvss->dmabuf[1] = NULL;
 		}
@@ -696,10 +729,18 @@ static void video_hw_disable(struct meson_vpu_block *vblk,
 	num_frame = mvvs->num_of_video;
 	for (i = 0; i < num_frame; i++) {
 		mvss = &mvvs->slices[i];
-		if (mvss->dmabuf[0])
+		if (mvss->dmabuf[0] && meson_dmabuf_is_stale(mvss->dmabuf[0])) {
+			DRM_ERROR("%s: stale dmabuf[0](%px) file released, skip get.\n",
+				  video->base.name, mvss->dmabuf[0]);
+		} else if (mvss->dmabuf[0]) {
 			get_dma_buf(mvss->dmabuf[0]);
-		if (mvss->dmabuf[1])
+		}
+		if (mvss->dmabuf[1] && meson_dmabuf_is_stale(mvss->dmabuf[1])) {
+			DRM_ERROR("%s: stale dmabuf[1](%px) file released, skip get.\n",
+				  video->base.name, mvss->dmabuf[1]);
+		} else if (mvss->dmabuf[1]) {
 			get_dma_buf(mvss->dmabuf[1]);
+		}
 
 		DRM_INFO("dmabuf(%px %px), release_fence(%px),present_fence(%px),\n"
 		"video_name(%s),frame_cnt(%llu)\n",
@@ -730,11 +771,19 @@ static void video_hw_disable(struct meson_vpu_block *vblk,
 #endif
 		for (i = 0; i < num_frame; i++) {
 			mvss = &mvvs->slices[i];
-			if (mvss->dmabuf[0]) {
+			if (mvss->dmabuf[0] && meson_dmabuf_is_stale(mvss->dmabuf[0])) {
+				DRM_ERROR("%s: stale dmabuf[0](%px) file released, skip put.\n",
+					  video->base.name, mvss->dmabuf[0]);
+				mvss->dmabuf[0] = NULL;
+			} else if (mvss->dmabuf[0]) {
 				dma_buf_put(mvss->dmabuf[0]);
 				mvss->dmabuf[0] = NULL;
 			}
-			if (mvss->dmabuf[1]) {
+			if (mvss->dmabuf[1] && meson_dmabuf_is_stale(mvss->dmabuf[1])) {
+				DRM_ERROR("%s: stale dmabuf[1](%px) file released, skip put.\n",
+					  video->base.name, mvss->dmabuf[1]);
+				mvss->dmabuf[1] = NULL;
+			} else if (mvss->dmabuf[1]) {
 				dma_buf_put(mvss->dmabuf[1]);
 				mvss->dmabuf[1] = NULL;
 			}

@@ -110,7 +110,11 @@ static const struct meson_secure_pwrc_domain_desc a9_pwrc_domains[] = {
 	SEC_PD(A9_DP,	0),
 	SEC_PD(A9_DOS_HCODEC,	0),
 	SEC_PD(A9_TAHOE,		0),
+#ifdef CONFIG_PREEMPT_RT
+	SEC_PD(A9_DOS_HEVC,		GENPD_FLAG_ALWAYS_ON),
+#else
 	SEC_PD(A9_DOS_HEVC,		0),
+#endif
 	SEC_PD(A9_U2H,	0),
 	SEC_PD(A9_U3DRD_B,	0),
 	SEC_PD(A9_VPU_HDMI,	GENPD_FLAG_ALWAYS_ON),

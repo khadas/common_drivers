@@ -148,7 +148,7 @@ static int dw9714_set_dac(struct i2c_client *client, u16 position)
 	uint8_t data[DW9714_PACKET_BYTES];
 	uint16_t pos = position;
 
-	pr_err("dw9714_set_dac position=%u\n", position);
+	pr_debug("dw9714_set_dac position=%u\n", position);
 
 	/* Never write pos=0 just to set SAC — that causes 0→target shake. */
 	data[0] = (pos >> 4) & 0x3f; /* PD/FLAG must be 0, D9-D4 */

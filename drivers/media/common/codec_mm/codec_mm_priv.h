@@ -57,4 +57,20 @@ void codec_mm_mgt_unlock(unsigned long *flags);
 struct list_head *codec_mm_get_list_head(void);
 void *codec_mm_search_mem_by_phy(unsigned long phy_addr);
 
+#ifdef CONFIG_PRINTK_CALLER
+#define PREFIX_MAX		48
+#else
+#define PREFIX_MAX		32
+#endif
+
+/* the maximum size of a formatted record (i.e. with prefix added per line) */
+#define CONSOLE_LOG_MAX		1024
+
+/* the maximum size allowed to be reserved for a record */
+#define LOG_LINE_MAX		(CONSOLE_LOG_MAX - PREFIX_MAX)
+
+int codec_mm_get_string_offset(int *buf_len, int *pos, int len);
+int codec_mm_setup_full_pagemap(unsigned long pfn, unsigned long count);
+void codec_mm_clean_cache(dma_addr_t addr, size_t size);
+
 #endif /**/

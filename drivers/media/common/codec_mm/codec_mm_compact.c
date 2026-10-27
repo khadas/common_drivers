@@ -24,6 +24,7 @@
 #include <cma.h>
 
 #include "codec_mm_common.h"
+#include "codec_mm_compact_priv.h"
 
 #define COMPACT_STEP_SIZE_4K (4UL * SZ_1M) /* 4MB */
 #define COMPACT_STEP_SIZE_2K (1UL * SZ_1M) /* 1MB */
@@ -126,13 +127,6 @@ static struct cma_compact_ctrl *get_compact_ctrl(void)
 	return &cma_ctrl;
 }
 
-int codec_mm_compact_trylock(void)
-{
-	struct cma_compact_ctrl *ctrl = get_compact_ctrl();
-
-	return mutex_trylock(&ctrl->compact_lock);
-}
-
 void codec_mm_compact_lock(void)
 {
 	struct cma_compact_ctrl *ctrl = get_compact_ctrl();
@@ -145,6 +139,22 @@ void codec_mm_compact_unlock(void)
 	struct cma_compact_ctrl *ctrl = get_compact_ctrl();
 
 	mutex_unlock(&ctrl->compact_lock);
+}
+
+/*
+ * The vdec es cma pool has its own lock: holding compact_lock across a
+ * whole-pool es cma_alloc would stall the main pool allocations.
+ */
+static DEFINE_MUTEX(es_compact_lock);
+
+void codec_mm_es_compact_lock(void)
+{
+	mutex_lock(&es_compact_lock);
+}
+
+void codec_mm_es_compact_unlock(void)
+{
+	mutex_unlock(&es_compact_lock);
 }
 
 static bool cma_find_alloc_pfn_range(struct cma *cma, unsigned long page_count,
@@ -233,7 +243,7 @@ void range_conflict_check_wait(void *handle, size_t page_count,
 }
 
 static bool __nocfi codec_mm_compact_range(struct cma *cma, unsigned long base_pfn,
-	unsigned long end_pfn)
+	unsigned long end_pfn, struct mutex *alloc_lock)
 {
 	unsigned long i;
 	struct cma *codec_cma = cma;
@@ -255,7 +265,7 @@ static bool __nocfi codec_mm_compact_range(struct cma *cma, unsigned long base_p
 	}
 	spin_unlock_irq(&codec_cma->lock);
 
-	if (!codec_mm_compact_trylock()) {
+	if (!mutex_trylock(alloc_lock)) {
 		if (print_debug)
 			pr_info("cam alloc is working\n");
 		return false;
@@ -266,7 +276,7 @@ static bool __nocfi codec_mm_compact_range(struct cma *cma, unsigned long base_p
 	WRITE_ONCE(ctrl->compact_start, base_pfn);
 	WRITE_ONCE(ctrl->compact_end, end_pfn);
 	spin_unlock(&ctrl->state_lock);
-	codec_mm_compact_unlock();
+	mutex_unlock(alloc_lock);
 
 #if IS_BUILTIN(CONFIG_AMLOGIC_CMA)
 	rc = aml_compact_alloc_f(base_pfn, end_pfn, MIGRATE_CMA, GFP_KERNEL);
@@ -313,20 +323,48 @@ void codec_mm_compaction_stop(void)
 		pr_info("stop cma_compaction\n");
 }
 
+static int codec_mm_compact_scan_cma(struct cma *cma,
+	struct cma_compact_ctrl *ctrl, int step, struct mutex *alloc_lock)
+{
+	phys_addr_t pos, cma_base, cma_size;
+	int count = 0;
+
+	cma_base = cma_get_base(cma);
+	cma_size = cma_get_size(cma);
+	if (compact_size && (phys_addr_t)compact_size * SZ_1M < cma_size)
+		cma_size = (phys_addr_t)compact_size * SZ_1M;
+
+	for (pos = cma_base; pos < cma_base + cma_size; pos += step) {
+		if (atomic_read(&ctrl->state) != CMA_COMPACT_RUN)
+			break;
+
+		if (codec_mm_compact_range(cma, PHYS_PFN(pos),
+			PHYS_PFN(min(pos + step, cma_base + cma_size)),
+			alloc_lock)) {
+			count++;
+			msleep_interruptible(once_sleep_time);
+		}
+	}
+
+	if (print_debug)
+		pr_info("cma_compact scan %s base %lx size %lx count %d\n",
+			cma_get_name(cma), (unsigned long)cma_base,
+			(unsigned long)cma_size, count);
+
+	return count;
+}
+
 int codec_mm_compaction_thread(void *data)
 {
 	struct cma_compact_ctrl *ctrl = get_compact_ctrl();
-	phys_addr_t pos;
-	phys_addr_t cma_base;
-	unsigned long cma_size;
 	struct cma *cma = (struct cma *)data;
+#ifdef VDEC_ES_CMA_BACKEND_EN
+	struct cma *es_cma;
+#endif
 	int step;
-	int count;
 
 	if (wait_for_completion_timeout(&pagemap_done, msecs_to_jiffies(3000)) == 0)
 		pr_info("codec_mm: pagemap setup timed out, starting compaction anyway\n");
-
-	cma_base = cma_get_base(cma);
 
 	while (!kthread_should_stop()) {
 		/* Wait for compaction trigger */
@@ -343,26 +381,30 @@ int codec_mm_compaction_thread(void *data)
 
 		/* Enter the main compaction loop */
 		while (atomic_read(&ctrl->state) == CMA_COMPACT_RUN) {
-			cma_size = cma_get_size(cma);
-			if (compact_size && (unsigned long)compact_size * SZ_1M < cma_size)
-				cma_size = (unsigned long)compact_size * SZ_1M;
+			int cma_count = 0;
+			int es_cma_count = 0;
 
 			step = compact_step_size ? (compact_step_size * SZ_1M) : ctrl->compact_step;
-			count = 0;
-			for (pos = cma_base; pos < cma_base + cma_size; pos += step) {
-				if (atomic_read(&ctrl->state) != CMA_COMPACT_RUN)
-					break;
 
-				if (codec_mm_compact_range(cma, PHYS_PFN(pos),
-					PHYS_PFN(min(pos + step, cma_base + cma_size)))) {
-					count++;
-					msleep_interruptible(once_sleep_time);
-				}
-			}
+			cma_count = codec_mm_compact_scan_cma(cma, ctrl, step,
+							      &ctrl->compact_lock);
+
+#ifdef VDEC_ES_CMA_BACKEND_EN
+			/*
+			 * vdec_es_cma is a separate pool backing TEE secmem
+			 * (secure ES buffers). Its borrowed pages must also be
+			 * migrated back, or secmem pool init fails with -EBUSY
+			 * while this thread only reclaimed the main pool.
+			 */
+			es_cma = codec_mm_get_vdec_es_cma_pool();
+			if (es_cma && es_cma != cma)
+				es_cma_count = codec_mm_compact_scan_cma(es_cma,
+						ctrl, step, &es_compact_lock);
+#endif
+
 			if (print_debug)
-				pr_info("cma_compaction loop=%d start_compact base %lx size %lx count %d\n",
-					ctrl->rounds_left, (unsigned long)cma_base,
-					cma_size, count);
+				pr_info("cma_compaction loop=%d count=%d,%d\n",
+					ctrl->rounds_left, cma_count, es_cma_count);
 
 			if (atomic_read(&ctrl->state) != CMA_COMPACT_RUN)
 				break;

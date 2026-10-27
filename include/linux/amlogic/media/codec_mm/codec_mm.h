@@ -207,6 +207,7 @@ void codec_mm_detach_dma_buf(struct dma_buf *dmabuf, ulong phy);
 void codec_mm_inval_cache(dma_addr_t addr, size_t size);
 bool codec_mm_vdec_es_cma_backend_supported(void);
 int codec_mm_vdec_es_cma_alloc(u32 size, u64 *paddr, bool clear_pagemap);
+int codec_mm_vdec_es_cma_try_alloc(u32 size, u64 *paddr);
 int codec_mm_vdec_es_cma_free(u64 paddr, u32 size, bool restore_pagemap);
 
 #ifdef CONFIG_PM

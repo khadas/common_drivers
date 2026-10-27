@@ -25,13 +25,13 @@
 #include <linux/delay.h>
 #include <linux/mm.h>
 #include <linux/kthread.h>
+#include <linux/sched/task.h>
 #include <linux/delay.h>
 #include <linux/sched/clock.h>
 #include <linux/dma-buf.h>
 #include <linux/notifier.h>
 
 #include <linux/amlogic/media/codec_mm/codec_mm.h>
-#include <linux/amlogic/optee_vdec_mem.h>
 #include <linux/amlogic/media/codec_mm/codec_mm_scatter.h>
 #include <linux/amlogic/media/codec_mm/codec_mm_state.h>
 #include <linux/amlogic/media/codec_mm/configs.h>
@@ -47,10 +47,12 @@
 #define KERNEL_ATRACE_TAG KERNEL_ATRACE_TAG_CODEC_MM
 #include <trace/events/meson_atrace.h>
 #include <linux/amlogic/aml_cma.h>
-
-#if IS_ENABLED(CONFIG_AMLOGIC_CPU_INFO)
 #include <linux/amlogic/media/registers/cpu_version.h>
-#else
+
+#if !IS_ENABLED(CONFIG_AMLOGIC_CPU_INFO)
+/* no cpu_info driver: the one stub of the media module, declared in
+ * registers/cpu_version.h and used by other media files as well.
+ */
 unsigned char get_meson_cpu_version(int level)
 {
 	return 0;
@@ -60,12 +62,14 @@ unsigned char get_meson_cpu_version(int level)
 #define CONFIG_CODEC_MM_EXT_POOL
 
 #include "codec_mm_priv.h"
+#include "codec_mm_common.h"
 #include "codec_mm_scatter_priv.h"
 #include "codec_mm_keeper_priv.h"
 #include "codec_mm_track_priv.h"
 #include "codec_mm_compact_priv.h"
 #include "codec_mm_sys_priv.h"
 #include "codec_mm_prealloc_priv.h"
+#include "codec_mm_vdec_es_priv.h"
 #include <linux/highmem.h>
 #include <linux/page-flags.h>
 #include <linux/vmalloc.h>
@@ -149,43 +153,6 @@ static u32 secure_mem_align2n;
 #define RES_MEM_FLAGS_HAVE_MAPED 0x4
 
 #define MAP_RANGE (SZ_1M)
-#ifdef CONFIG_PRINTK_CALLER
-#define PREFIX_MAX		48
-#else
-#define PREFIX_MAX		32
-#endif
-
-/* the maximum size of a formatted record (i.e. with prefix added per line) */
-#define CONSOLE_LOG_MAX		1024
-
-/* the maximum size allowed to be reserved for a record */
-#define LOG_LINE_MAX		(CONSOLE_LOG_MAX - PREFIX_MAX)
-
-#if IS_ENABLED(CONFIG_AMLOGIC_OPTEE) && \
-	(IS_ENABLED(CONFIG_AMLOGIC_CMA) || \
-	 (IS_MODULE(CONFIG_AMLOGIC_MEDIA_MODULE) && \
-	  !IS_ENABLED(CONFIG_DEBUG_SPINLOCK)))
-#define VDEC_ES_CMA_BACKEND_EN
-#endif
-
-#ifdef VDEC_ES_CMA_BACKEND_EN
-static struct cma *vdec_es_cma_pool;
-static bool vdec_es_cma_backend_en;
-static bool vdec_es_cma_mmu_op_en;
-static u32 vdec_es_cma_buffer_used;
-static unsigned long vdec_es_cma_pages_alloced;
-static u32 es_cma_alloc_cnt;
-static u32 es_cma_free_cnt;
-static u64 es_cma_alloc_max_us;
-static u64 es_cma_alloc_total_us;
-static u64 es_cma_free_max_us;
-static u64 es_cma_free_total_us;
-static u64 es_cma_pagemap_load_us;
-static u64 es_cma_pagemap_restore_us;
-static u64 es_cma_pagemap_load_max_us;
-static u64 es_cma_pagemap_restore_max_us;
-static void codec_mm_vdec_es_cma_check(void);
-#endif
 
 static int dump_mem_infos(struct seq_file *m, char *buf);
 
@@ -338,7 +305,6 @@ bool codec_mm_get_secure_mem_ctrl(void)
 static u32 default_tvp_size;
 static u32 default_tvp_4k_size;
 static u32 default_cma_res_size;
-static u32 default_tvp_pool_segment_size[4];
 
 static u32 default_tvp_pool_size_0;
 static u32 tvp_pool_segment_maxsize_0;
@@ -352,6 +318,12 @@ static u64 sec_vdec_size;
 
 #define TVP_POOL_SEGMENT_MAX_USED 4
 #define TVP_MAX_SLOT 8
+/* TVP_MAX_SLOT entries: the release compaction loops may swap entries up to
+ * before_free_slot < TVP_MAX_SLOT even though slot_num is normally capped at
+ * TVP_POOL_SEGMENT_MAX_USED; entries beyond the configured segments stay 0
+ * and are rejected by the "size <= 0" check in the alloc path.
+ */
+static u32 default_tvp_pool_segment_size[TVP_MAX_SLOT];
 /*
  *tvp_mode == 0 means protect secure memory in secmem ta
  *tvp_mode == 1 means use protect secure memory in codec_mm.
@@ -951,6 +923,8 @@ void codec_mm_dev_set_dma_mask(u64 bits)
 	cma_base = cma_get_base(dev_get_cma_area(mgt->dev));
 	res_base = mgt->rmem.base;
 
+	/* cma/rmem base can be above 4G on 32-bit; analyzer assumes low-32 only */
+	/* coverity[DEADCODE] */
 	if ((cma_base & 0xFFFFFFFF00000000UL) || (res_base & 0xFFFFFFFF00000000UL))
 		dma_coerce_mask_and_coherent(mgt->dev, DMA_BIT_MASK(bits));
 }
@@ -1877,6 +1851,18 @@ void codec_mm_inval_cache(dma_addr_t addr, size_t size)
 }
 EXPORT_SYMBOL(codec_mm_inval_cache);
 
+/*
+ * Write back the dirty lines of [addr, addr + size): the counterpart of
+ * codec_mm_inval_cache(). Synced in place, never mapped, so it cannot
+ * bounce through swiotlb when the range is above the device dma mask.
+ */
+void codec_mm_clean_cache(dma_addr_t addr, size_t size)
+{
+	struct codec_mm_mgt_s *mgt = get_mem_mgt();
+
+	dma_sync_single_for_device(mgt->dev, addr, size, DMA_TO_DEVICE);
+}
+
 int codec_mm_has_owner(struct codec_mm_s *mem, const char *owner)
 {
 	int index;
@@ -2593,18 +2579,8 @@ static int codec_mm_extpool_pool_release(struct extpool_mgt_s *tvp_pool)
 	}
 	if (ignored > 0) {
 		int before_free_slot = tvp_pool->slot_num + 1;
-		// slot_num <= TVP_POOL_SEGMENT_MAX(4)
-		/*
-		 * false positive: slot_num is bounded by slot_num < TVP_POOL_SEGMENT_MAX(4)
-		 * on all increment paths, no overrun
-		 */
-		/* coverity[OVERRUN] */
-		for (i = 0; i < tvp_pool->slot_num; i++) {
-			/*
-			 * false positive: slot_num is bounded by slot_num < TVP_POOL_SEGMENT_MAX(4)
-			 * on all increment paths, no overrun
-			 */
-			/* coverity[OVERRUN] */
+
+		for (i = 0; i < tvp_pool->slot_num && i < TVP_MAX_SLOT; i++) {
 			if (tvp_pool->gen_pool[i] && before_free_slot < i) {
 				tvp_pool->gen_pool[before_free_slot] =
 					/*
@@ -2640,7 +2616,7 @@ static int codec_mm_extpool_pool_release(struct extpool_mgt_s *tvp_pool)
 				tvp_pool->mm[i] = NULL;
 				before_free_slot++;
 			}
-			if (i < TVP_MAX_SLOT && !tvp_pool->gen_pool[i] && before_free_slot > i) {
+			if (!tvp_pool->gen_pool[i] && before_free_slot > i) {
 				before_free_slot = i;
 				/**/
 			}
@@ -2699,17 +2675,7 @@ static int codec_mm_tvp_pool_unprotect_and_release(struct extpool_mgt_s *tvp_poo
 	if (ignored > 0) {
 		int before_free_slot = tvp_pool->slot_num + 1;
 
-		/*
-		 * false positive: slot_num is bounded by slot_num < TVP_POOL_SEGMENT_MAX(4)
-		 * on all increment paths, no overrun
-		 */
-		/* coverity[OVERRUN] */
-		for (i = 0; i < tvp_pool->slot_num; i++) {
-			/*
-			 * false positive: slot_num is bounded by slot_num < TVP_POOL_SEGMENT_MAX(4)
-			 * on all increment paths, no overrun
-			 */
-			/* coverity[OVERRUN] */
+		for (i = 0; i < tvp_pool->slot_num && i < TVP_MAX_SLOT; i++) {
 			if (tvp_pool->gen_pool[i] && before_free_slot < i) {
 				tvp_pool->gen_pool[before_free_slot] =
 					/*
@@ -2753,7 +2719,7 @@ static int codec_mm_tvp_pool_unprotect_and_release(struct extpool_mgt_s *tvp_poo
 				tvp_pool->mm[i] = NULL;
 				before_free_slot++;
 			}
-			if (i < TVP_MAX_SLOT && !tvp_pool->gen_pool[i] && before_free_slot > i) {
+			if (!tvp_pool->gen_pool[i] && before_free_slot > i) {
 				before_free_slot = i;
 				/**/
 			}
@@ -2888,7 +2854,8 @@ static int codec_mm_get_cma_size_int_byte(struct device *dev)
 
 static int codec_mm_cal_dump_buf_size(void)
 {
-	int size = PAGE_SIZE;
+	/* dump_mem_infos() stops LOG_LINE_MAX short of the end: budget it */
+	int size = PAGE_SIZE + LOG_LINE_MAX;
 	struct codec_mm_mgt_s *mgt = get_mem_mgt();
 	struct codec_mm_s *mem = NULL;
 	unsigned long flags;
@@ -2906,10 +2873,12 @@ static int codec_mm_cal_dump_buf_size(void)
 	}
 	spin_unlock_irqrestore(&mgt->lock, flags);
 
+	size += codec_mm_vdec_es_dump_size();
+
 	return codec_mm_align_up2n(size, PAGE_SHIFT);
 }
 
-int get_string_offset(int *buf_len, int *pos, int len)
+int codec_mm_get_string_offset(int *buf_len, int *pos, int len)
 {
 	int log_line_step = len + PREFIX_MAX;
 	int remain = LOG_LINE_MAX -
@@ -3042,26 +3011,28 @@ static int dump_mem_infos(struct seq_file *m, char *buf)
 
 	buf_size = codec_mm_cal_dump_buf_size();
 	alloc_buf = vzalloc(buf_size);
+	if (!alloc_buf)
+		return 0;
 	pbuf = alloc_buf;
 
 	s = snprintf(pbuf, buf_size - tsize,
 			"codec mem info:\n");
-	pbuf += get_string_offset(&buf_len, &tsize, s);
+	pbuf += codec_mm_get_string_offset(&buf_len, &tsize, s);
 
 	s = snprintf(pbuf, buf_size - tsize,
 			"\ttotal codec mem size:%d MB\n",
 			mgt->total_codec_mem_size / SZ_1M);
-	pbuf += get_string_offset(&buf_len, &tsize, s);
+	pbuf += codec_mm_get_string_offset(&buf_len, &tsize, s);
 
 	s = snprintf(pbuf, buf_size - tsize,
 			"\talloced size= %d MB\n",
 			mgt->total_alloced_size / SZ_1M);
-	pbuf += get_string_offset(&buf_len, &tsize, s);
+	pbuf += codec_mm_get_string_offset(&buf_len, &tsize, s);
 
 	s = snprintf(pbuf, buf_size - tsize,
 			"\tmax alloced: %d MB\n",
 			mgt->max_used_mem_size / SZ_1M);
-	pbuf += get_string_offset(&buf_len, &tsize, s);
+	pbuf += codec_mm_get_string_offset(&buf_len, &tsize, s);
 
 	s = snprintf(pbuf, buf_size - tsize,
 		"\tCMA:%d,RES:%d,TVP:%d,SYS:%d,COHER:%d,VMAPED:%d MB\n",
@@ -3071,13 +3042,13 @@ static int dump_mem_infos(struct seq_file *m, char *buf)
 		mgt->alloced_sys_size / SZ_1M,
 		mgt->alloced_from_coherent / SZ_1M,
 		(mgt->phys_vmaped_page_cnt << PAGE_SHIFT) / SZ_1M);
-	pbuf += get_string_offset(&buf_len, &tsize, s);
+	pbuf += codec_mm_get_string_offset(&buf_len, &tsize, s);
 
 #ifdef CONFIG_CODEC_MM_EXT_POOL
 	s = snprintf(pbuf, buf_size - tsize,
 		"\tRES_EXT:%d MB\n",
 		mgt->alloced_res_ext_size / SZ_1M);
-	pbuf += get_string_offset(&buf_len, &tsize, s);
+	pbuf += codec_mm_get_string_offset(&buf_len, &tsize, s);
 #endif
 
 	if (mgt->res_pool) {
@@ -3087,7 +3058,7 @@ static int dump_mem_infos(struct seq_file *m, char *buf)
 				(int)(gen_pool_size(mgt->res_pool) / SZ_1M),
 				(int)(mgt->alloced_res_size / SZ_1M),
 				(int)(gen_pool_avail(mgt->res_pool) / SZ_1M));
-		pbuf += get_string_offset(&buf_len, &tsize, s);
+		pbuf += codec_mm_get_string_offset(&buf_len, &tsize, s);
 	}
 
 	s = snprintf(pbuf, buf_size - tsize,
@@ -3097,7 +3068,7 @@ static int dump_mem_infos(struct seq_file *m, char *buf)
 			(int)(mgt->alloced_cma_size / SZ_1M),
 			(int)((mgt->total_cma_size -
 			mgt->alloced_cma_size) / SZ_1M));
-	pbuf += get_string_offset(&buf_len, &tsize, s);
+	pbuf += codec_mm_get_string_offset(&buf_len, &tsize, s);
 
 	if (mgt->tvp_pool.slot_num > 0) {
 		s = snprintf(pbuf, buf_size - tsize,
@@ -3107,7 +3078,7 @@ static int dump_mem_infos(struct seq_file *m, char *buf)
 				(int)(mgt->tvp_pool.alloced_size / SZ_1M),
 				(int)((mgt->tvp_pool.total_size -
 					mgt->tvp_pool.alloced_size) / SZ_1M));
-		pbuf += get_string_offset(&buf_len, &tsize, s);
+		pbuf += codec_mm_get_string_offset(&buf_len, &tsize, s);
 	}
 
 	if (mgt->cma_res_pool.slot_num > 0) {
@@ -3118,46 +3089,10 @@ static int dump_mem_infos(struct seq_file *m, char *buf)
 				(int)(mgt->cma_res_pool.alloced_size / SZ_1M),
 				(int)((mgt->cma_res_pool.total_size -
 				mgt->cma_res_pool.alloced_size) / SZ_1M));
-		pbuf += get_string_offset(&buf_len, &tsize, s);
+		pbuf += codec_mm_get_string_offset(&buf_len, &tsize, s);
 	}
 
-#ifdef VDEC_ES_CMA_BACKEND_EN
-	if (vdec_es_cma_pool) {
-		unsigned long es_used = vdec_es_cma_pages_alloced;
-
-		s = snprintf(pbuf, buf_size - tsize,
-				"\tVDEC_ES_CMA pool size:%lu MB,alloced:%lu MB,free:%lu MB\n",
-				(unsigned long)(cma_get_size(vdec_es_cma_pool) / SZ_1M),
-				(unsigned long)((es_used << PAGE_SHIFT) / SZ_1M),
-				(unsigned long)((cma_get_size(vdec_es_cma_pool) -
-				(es_used << PAGE_SHIFT)) / SZ_1M));
-		pbuf += get_string_offset(&buf_len, &tsize, s);
-		s = snprintf(pbuf, buf_size - tsize,
-				"\tVDEC_ES_CMA buffer used:%u\n",
-				vdec_es_cma_buffer_used);
-		pbuf += get_string_offset(&buf_len, &tsize, s);
-		s = snprintf(pbuf, buf_size - tsize,
-			"\tVDEC_ES_CMA alloc cnt:%u,total:%llu us,max:%llu us,avg:%llu us\n",
-			es_cma_alloc_cnt, es_cma_alloc_total_us,
-			es_cma_alloc_max_us,
-			es_cma_alloc_cnt ?
-			div_u64(es_cma_alloc_total_us, es_cma_alloc_cnt) : 0);
-		pbuf += get_string_offset(&buf_len, &tsize, s);
-		s = snprintf(pbuf, buf_size - tsize,
-			"\tVDEC_ES_CMA free cnt:%u,total:%llu us,max:%llu us,avg:%llu us\n",
-			es_cma_free_cnt, es_cma_free_total_us,
-			es_cma_free_max_us,
-			es_cma_free_cnt ?
-			div_u64(es_cma_free_total_us, es_cma_free_cnt) : 0);
-		pbuf += get_string_offset(&buf_len, &tsize, s);
-		s = snprintf(pbuf, buf_size - tsize,
-			"\tVDEC_ES_CMA pagemap load spend:%llu us,max:%llu us,restore spend:%llu us,max:%llu us\n",
-			es_cma_pagemap_load_us, es_cma_pagemap_load_max_us,
-			es_cma_pagemap_restore_us,
-			es_cma_pagemap_restore_max_us);
-		pbuf += get_string_offset(&buf_len, &tsize, s);
-	}
-#endif
+	pbuf = codec_mm_vdec_es_dump(pbuf, buf_size, &tsize, &buf_len);
 
 	spin_lock_irqsave(&mgt->lock, flags);
 	if (!list_empty(&mgt->mem_list)) {
@@ -3167,6 +3102,9 @@ static int dump_mem_infos(struct seq_file *m, char *buf)
 		 */
 		/* coverity[NULL_FIELD] */
 		list_for_each_entry(mem, &mgt->mem_list, list) {
+			/* the es cma tracks above may have used the margin */
+			if (tsize > buf_size - LOG_LINE_MAX)
+				break;
 			s = snprintf(pbuf, buf_size - tsize,
 				"\t[%d].%d:%s.%d,addr=0x%lx,size=%d,from=%d,cnt=%d,",
 				mem->mem_id,
@@ -3198,18 +3136,24 @@ static int dump_mem_infos(struct seq_file *m, char *buf)
 			else
 				s += snprintf(pbuf + s, buf_size - tsize,
 					"\n");
-			pbuf += get_string_offset(&buf_len, &tsize, s);
+			pbuf += codec_mm_get_string_offset(&buf_len, &tsize, s);
 
-			if (tsize > buf_size - 256) {
+			if (tsize > buf_size - LOG_LINE_MAX) {
 				s = snprintf(pbuf, buf_size - tsize,
 					"\n\t\t**NOT END**\n");
-				tsize += s;
+				pbuf += codec_mm_get_string_offset(&buf_len, &tsize, s);
 				break;/*no memory for dump now.*/
 			}
 		}
 	}
 	spin_unlock_irqrestore(&mgt->lock, flags);
 
+	/*
+	 * codec_mm_get_string_offset() may round tsize up to the next log line: keep
+	 * the last segment inside alloc_buf.
+	 */
+	if (tsize > buf_size)
+		tsize = buf_size;
 	segment_count = get_string_segment(tsize);
 	for (i = 0; i < segment_count; i++)
 		cs_printf(m, "%s", alloc_buf + i * LOG_LINE_MAX);
@@ -5062,6 +5006,29 @@ static int tvp_setup_cma_full_pagemap(unsigned long pfn, unsigned long count)
 }
 #endif /* KO or builtin-arm64 */
 
+/*
+ * Rebuild the linear map of [pfn, pfn + count) as page-granular ptes
+ * for a cma pool owned outside this file (vdec es cma). The caller must
+ * own every page of the range while this runs.
+ */
+int codec_mm_setup_full_pagemap(unsigned long pfn, unsigned long count)
+{
+#if IS_MODULE(CONFIG_AMLOGIC_MEDIA_MODULE) && !IS_ENABLED(CONFIG_DEBUG_SPINLOCK)
+	int ret;
+
+	if (tvp_symbol_fix())
+		return -EINVAL;
+	mutex_lock(&tvp_pagemap_lock);
+	ret = tvp_setup_cma_full_pagemap(pfn, count);
+	mutex_unlock(&tvp_pagemap_lock);
+	return ret;
+#elif IS_BUILTIN(CONFIG_AMLOGIC_MEDIA_MODULE) && defined(CONFIG_ARM64)
+	return tvp_setup_cma_full_pagemap(pfn, count);
+#else
+	return -EOPNOTSUPP;
+#endif
+}
+
 #if IS_MODULE(CONFIG_AMLOGIC_MEDIA_MODULE) && \
 	!IS_ENABLED(CONFIG_DEBUG_SPINLOCK)
 int __nocfi get_mte_sync_tags_hook_kprobe(void *data)
@@ -5295,9 +5262,7 @@ static int codec_mm_probe(struct platform_device *pdev)
 	init_alloc_page_boost_task();
 	prepare_full_pagemap(pdev->dev.of_node);
 	init_prealloc_boost_task();
-#if defined(VDEC_ES_CMA_BACKEND_EN)
-	codec_mm_vdec_es_cma_check();
-#endif
+	codec_mm_vdec_es_init();
 
 	return 0;
 }
@@ -5316,42 +5281,6 @@ int codec_mm_unregister_freeze_notifier(struct notifier_block *nb)
 	return blocking_notifier_chain_unregister(&codec_mm_freeze_chain, nb);
 }
 EXPORT_SYMBOL(codec_mm_unregister_freeze_notifier);
-
-#ifdef VDEC_ES_CMA_BACKEND_EN
-static int vdec_es_cma_setup_full_pagemap(unsigned long pfn,
-					  unsigned long count)
-{
-	int ret = 0;
-
-#if IS_MODULE(CONFIG_AMLOGIC_MEDIA_MODULE) && !IS_ENABLED(CONFIG_DEBUG_SPINLOCK)
-	if (codec_mm_get_property_from_dts("random_access") > 0) {
-		ret = tvp_symbol_fix() ? -EINVAL : 0;
-		if (ret)
-			return ret;
-		mutex_lock(&tvp_pagemap_lock);
-		vdec_es_cma_mmu_op_en = true;
-		ret = tvp_setup_cma_full_pagemap(pfn, count);
-		mutex_unlock(&tvp_pagemap_lock);
-		return ret;
-	}
-	vdec_es_cma_mmu_op_en = false;
-#elif IS_BUILTIN(CONFIG_AMLOGIC_MEDIA_MODULE) && defined(CONFIG_ARM64)
-	vdec_es_cma_mmu_op_en = true;
-	ret = tvp_setup_cma_full_pagemap(pfn, count);
-	return ret;
-#else
-	/*
-	 * media=m + DEBUG_SPINLOCK=y: the kallsyms-based path is compiled
-	 * out by the module/DEBUG_SPINLOCK guard, and &init_mm is not
-	 * exported for module use, so no full pagemap can be installed
-	 * here; keep vdec_es_cma_mmu_op_en false (same as the
-	 * non-random_access case).
-	 */
-	vdec_es_cma_mmu_op_en = false;
-#endif
-	return ret;
-}
-#endif
 
 static int codec_mm_restore(struct device *dev)
 {
@@ -5376,28 +5305,9 @@ static int codec_mm_restore(struct device *dev)
 		pr_info("restore secure_mem_align2n is %d\n", secure_mem_align2n);
 	}
 
-#ifdef VDEC_ES_CMA_BACKEND_EN
-	/* TEE loses the region registration across suspend: rebuild the
-	 * full pagemap and re-register the vdec es cma pool.
-	 */
-	if (sec_vdec_size == 0 && vdec_es_cma_backend_en && vdec_es_cma_pool) {
-		phys_addr_t es_base = cma_get_base(vdec_es_cma_pool);
-		ulong es_size = cma_get_size(vdec_es_cma_pool);
-		u64 startus = codec_mm_get_current_us();
-
-		vdec_es_cma_setup_full_pagemap(es_base >> PAGE_SHIFT,
-					       es_size >> PAGE_SHIFT);
-		ret = tee_register_mem(TEE_MEM_TYPE_STREAM_INPUT,
-				       es_base, es_size);
-		es_cma_pagemap_restore_us =
-			codec_mm_get_current_us() - startus;
-		if (es_cma_pagemap_restore_us > es_cma_pagemap_restore_max_us)
-			es_cma_pagemap_restore_max_us = es_cma_pagemap_restore_us;
-		if (ret)
-			pr_err("restore vdec es cma %pa size %lu failed\n",
-			       &es_base, es_size);
-	}
-#endif
+	/* the vdec es cma pool is re-registered by its own owner */
+	if (!ret)
+		ret = codec_mm_vdec_es_restore();
 
 	return ret;
 }
@@ -5434,196 +5344,6 @@ static struct platform_driver codec_mm_driver = {
 		}
 };
 
-#ifdef VDEC_ES_CMA_BACKEND_EN
-#define VDEC_ES_CMA_NAME "linux,vdec_es_cma"
-
-static int codec_mm_vdec_es_cma_match(struct cma *cma, void *data)
-{
-	const char *name = cma_get_name(cma);
-
-	if (name && !strcmp(name, VDEC_ES_CMA_NAME)) {
-		vdec_es_cma_pool = cma;
-		vdec_es_cma_pages_alloced = 0;
-		return 1;
-	}
-
-	return 0;
-}
-
-int codec_mm_vdec_es_cma_alloc(u32 size, u64 *paddr, bool clear_pagemap)
-{
-	unsigned long count;
-	struct page *page;
-	phys_addr_t pa;
-	u64 startus, spendus;
-
-	if (!vdec_es_cma_pool || !paddr || !size)
-		return -EINVAL;
-
-	count = PAGE_ALIGN(size) >> PAGE_SHIFT;
-	if (!count)
-		count = 1;
-
-	ATRACE_ASYNC_BEGIN("vdec_es_cma_alloc", size);
-	startus = codec_mm_get_current_us();
-	page = cma_alloc(vdec_es_cma_pool, count, 0, GFP_KERNEL);
-	spendus = codec_mm_get_current_us() - startus;
-	if (!page) {
-		ATRACE_ASYNC_END("vdec_es_cma_alloc", size);
-		return -ENOMEM;
-	}
-
-	pa = page_to_phys(page);
-
-	if (clear_pagemap && vdec_es_cma_mmu_op_en &&
-	    cma_mmu_op(page, count, false)) {
-		cma_mmu_op(page, count, true);
-		cma_release(vdec_es_cma_pool, page, count);
-		pr_err("%s, clear pagemap failed, pa:%llx\n",
-		       __func__, (u64)pa);
-		ATRACE_ASYNC_END("vdec_es_cma_alloc", size);
-		return -EINVAL;
-	}
-
-	*paddr = pa;
-	vdec_es_cma_buffer_used++;
-	vdec_es_cma_pages_alloced += count;
-	es_cma_alloc_cnt++;
-	es_cma_alloc_total_us += spendus;
-	if (spendus > es_cma_alloc_max_us)
-		es_cma_alloc_max_us = spendus;
-	ATRACE_ASYNC_END("vdec_es_cma_alloc", size);
-	return 0;
-}
-
-int codec_mm_vdec_es_cma_free(u64 paddr, u32 size, bool restore_pagemap)
-{
-	unsigned long count;
-	phys_addr_t base, cma_size;
-	struct page *page;
-	int ret = -EINVAL;
-	u64 startus, spendus;
-
-	ATRACE_ASYNC_BEGIN("vdec_es_cma_free", size);
-	if (!vdec_es_cma_pool || !paddr || !size)
-		goto err;
-
-	if (!PAGE_ALIGNED(paddr) || !PAGE_ALIGNED(size))
-		goto err;
-
-	count = PAGE_ALIGN(size) >> PAGE_SHIFT;
-	if (!count)
-		goto err;
-
-	base = cma_get_base(vdec_es_cma_pool);
-	cma_size = cma_get_size(vdec_es_cma_pool);
-	if (paddr < base || paddr + PAGE_ALIGN(size) > base + cma_size)
-		goto err;
-
-	page = pfn_to_page(__phys_to_pfn(paddr));
-	if (restore_pagemap && vdec_es_cma_mmu_op_en)
-		cma_mmu_op(page, count, true);
-
-	codec_mm_inval_cache((dma_addr_t)paddr, count << PAGE_SHIFT);
-
-	startus = codec_mm_get_current_us();
-	if (cma_release(vdec_es_cma_pool, page, count)) {
-		spendus = codec_mm_get_current_us() - startus;
-		vdec_es_cma_buffer_used--;
-		vdec_es_cma_pages_alloced -= count;
-		es_cma_free_cnt++;
-		es_cma_free_total_us += spendus;
-		if (spendus > es_cma_free_max_us)
-			es_cma_free_max_us = spendus;
-		ATRACE_ASYNC_END("vdec_es_cma_free", size);
-		return 0;
-	}
-
-err:
-	ATRACE_ASYNC_END("vdec_es_cma_free", size);
-	pr_err("%s, paddr:%llx size:%u\n", __func__, paddr, size);
-	return ret;
-}
-
-static const struct optee_vdec_mem_ops codec_mm_vdec_mem_ops = {
-	.alloc = codec_mm_vdec_es_cma_alloc,
-	.free = codec_mm_vdec_es_cma_free,
-	.backend_supported = codec_mm_vdec_es_cma_backend_supported,
-};
-
-bool codec_mm_vdec_es_cma_backend_supported(void)
-{
-	return vdec_es_cma_backend_en;
-}
-
-static void codec_mm_vdec_es_cma_check(void)
-{
-	phys_addr_t base;
-	u64 startus = codec_mm_get_current_us();
-
-	if (sec_vdec_size > 0)
-		return;
-
-	vdec_es_cma_backend_en = false;
-
-	if (vdec_es_cma_pool)
-		return;
-
-	cma_for_each_area(codec_mm_vdec_es_cma_match, NULL);
-	if (!vdec_es_cma_pool)
-		return;
-
-	base = cma_get_base(vdec_es_cma_pool);
-	/* pagemap must be ready before ops registered, or
-	 * cma_mmu_op may operate on block-mapped pmd.
-	 */
-	if (vdec_es_cma_setup_full_pagemap(base >> PAGE_SHIFT,
-					   cma_get_size(vdec_es_cma_pool) >>
-					   PAGE_SHIFT))
-		goto err;
-
-	if (tee_register_mem(TEE_MEM_TYPE_STREAM_INPUT,
-			     base, cma_get_size(vdec_es_cma_pool)))
-		goto err;
-
-	if (optee_register_vdec_mem_ops(&codec_mm_vdec_mem_ops))
-		goto err;
-
-	vdec_es_cma_backend_en = true;
-	es_cma_pagemap_load_us = codec_mm_get_current_us() - startus;
-	if (es_cma_pagemap_load_us > es_cma_pagemap_load_max_us)
-		es_cma_pagemap_load_max_us = es_cma_pagemap_load_us;
-	pr_info("register vdec es cma %pa size %lu spend %llu us\n",
-		&base, cma_get_size(vdec_es_cma_pool), es_cma_pagemap_load_us);
-	return;
-
-err:
-	vdec_es_cma_pool = NULL;
-}
-
-#else
-int codec_mm_vdec_es_cma_alloc(u32 size, u64 *paddr, bool clear_pagemap)
-{
-	(void)size;
-	(void)paddr;
-	(void)clear_pagemap;
-	return -EINVAL;
-}
-
-int codec_mm_vdec_es_cma_free(u64 paddr, u32 size, bool restore_pagemap)
-{
-	(void)paddr;
-	(void)size;
-	(void)restore_pagemap;
-	return -EINVAL;
-}
-
-bool codec_mm_vdec_es_cma_backend_supported(void)
-{
-	return false;
-}
-#endif
-
 int __init codec_mm_module_init(void)
 {
 	pr_debug("now in %s\n", __func__);
@@ -5651,6 +5371,7 @@ int __init codec_mm_module_init(void)
 
 void __exit codec_mm_module_exit(void)
 {
+	codec_mm_vdec_es_exit();
 	codec_state_release();
 
 	codec_mm_track_exit();

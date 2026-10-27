@@ -6,14 +6,30 @@
 #ifndef _CODEC_MM_COMMON_H
 #define _CODEC_MM_COMMON_H
 
-#if IS_ENABLED(CONFIG_AMLOGIC_CPU_INFO)
-#include <linux/amlogic/media/registers/cpu_version.h>
-#else
-unsigned char get_meson_cpu_version(int level)
-{
-	return 0;
-}
+/*
+ * vdec_es_cma backend: TEE secmem allocates secure ES buffers from the
+ * dedicated "linux,vdec_es_cma" CMA region via the OP-TEE RPC vdec_mem
+ * ops. Enabled when OP-TEE support and a usable CMA backend both exist.
+ * Shared between codec_mm_vdec_es.c (pool owner), codec_mm.c (hooks)
+ * and codec_mm_compact.c (the compaction thread must also scan this
+ * region).
+ */
+#if IS_ENABLED(CONFIG_AMLOGIC_OPTEE) && \
+	(IS_ENABLED(CONFIG_AMLOGIC_CMA) || \
+	 (IS_MODULE(CONFIG_AMLOGIC_MEDIA_MODULE) && \
+	  !IS_ENABLED(CONFIG_DEBUG_SPINLOCK)))
+#define VDEC_ES_CMA_BACKEND_EN
+
+struct cma;
+struct cma *codec_mm_get_vdec_es_cma_pool(void);
 #endif
+
+/*
+ * Declarations only. Without CONFIG_AMLOGIC_CPU_INFO the single global
+ * get_meson_cpu_version() stub lives in codec_mm.c: other media files
+ * (di, lcd) link against it, so it must not be duplicated here.
+ */
+#include <linux/amlogic/media/registers/cpu_version.h>
 
 static inline bool is_2k_platform(void)
 {

@@ -1069,7 +1069,7 @@ next:
 #ifdef CONFIG_PREEMPT_RT
 static int cma_enabled_swap_ratio;
 #else
-#ifdef CONFIG_AMLOGIC_CMA
+#if IS_MODULE(CONFIG_AMLOGIC_CMA)
 static int cma_enabled_swap_ratio = 100;
 #else
 static int cma_enabled_swap_ratio = 70;
@@ -1096,7 +1096,7 @@ static int cma_enabled_work_fn(void *data)
 		if (!cma_enabled) {
 			si_swapinfo(&i);
 
-			if (i.totalswap && i.freeswap * 100 <
+			if (i.totalswap && i.freeswap * 100 <=
 					i.totalswap * cma_enabled_swap_ratio) {
 				pr_info("swap free low(MB):%lu/%lu, ratio=%d, enable cma now!\n",
 						i.freeswap * 4 / 1024,

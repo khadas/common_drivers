@@ -12172,7 +12172,7 @@ static int set_double_write_config(struct hevc_state_s *hevc)
 		if (hevc->double_write_mode_init != 0x10)
 			hevc->double_write_mode = hevc->double_write_mode_init;
 		else
-			hevc->double_write_mode = 3;
+			hevc->double_write_mode = DM_YUV_1_1_AVBC;
 
 		hevc_print(hevc, H265_DEBUG_DETAIL, "h265 10bit can't use dw16 dw %d/%d\n",
 						hevc->double_write_mode, hevc->double_write_mode_init);

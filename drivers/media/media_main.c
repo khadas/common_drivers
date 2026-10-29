@@ -41,7 +41,6 @@ static int __init media_main_init(void)
 	call_sub_init(vdec_reg_ops_init);
 	call_sub_init(aml_vclk_init_module);
 	call_sub_init(vout_mux_init);
-	call_sub_init(vrr_init);
 	call_sub_init(dsc_enc_init);
 	call_sub_init(amcanvas_init);
 	call_sub_init(amrdma_init);
@@ -135,6 +134,7 @@ static int __init media_main_init(void)
 	call_sub_init(vpq_init);
 	call_sub_init(vpp_drv_init);
 	call_sub_init(video_pipe_adapter_module_init);
+	call_sub_init(vrr_init);
 	pr_info("### %s() end\n", __func__);
 	return 0;
 }

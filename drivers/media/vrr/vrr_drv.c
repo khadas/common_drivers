@@ -48,6 +48,7 @@ static struct vrr_cdev_s *vrr_cdev;
 static unsigned char vrr_global_init_flag;
 static unsigned int vrr_drv_init_state;
 static struct aml_vrr_drv_s *vrr_drv[VRR_MAX_DRV];
+static struct vrr_device_s *vrr_pending_dev[VRR_MAX_DRV];
 static struct mutex vrr_mutex;
 static irqreturn_t vrr_vsync_isr_handler(int irq, void *data);
 
@@ -729,7 +730,8 @@ static void vrr_drv_disable(struct aml_vrr_drv_s *vdrv)
 		vrr_reg_setb((VENP_VRR_CTRL + offset), val, 0, 8);
 
 	vrr_monitor_save();
-	if (vdrv->vrr_dev && vdrv->vrr_dev->disable_cb)
+	if ((vdrv->state & (VRR_STATE_ENCL | VRR_STATE_ENCP)) &&
+		vdrv->vrr_dev && vdrv->vrr_dev->disable_cb)
 		vdrv->vrr_dev->disable_cb(vdrv->vrr_dev->dev_data);
 
 	if (vdrv->data->chip_type == VRR_CHIP_T6X)
@@ -1035,6 +1037,17 @@ static int vrr_test_en(struct aml_vrr_drv_s *vdrv, int flag)
 	}
 
 	return 0;
+}
+
+static void vrr_pending_dev_register(int index)
+{
+	struct vrr_device_s *vrr_dev = vrr_pending_dev[index];
+
+	if (!vrr_dev)
+		return;
+
+	vrr_pending_dev[index] = NULL;
+	aml_vrr_register_device(vrr_dev, index);
 }
 
 static int vrr_func_init(struct aml_vrr_drv_s *vdrv)
@@ -1406,9 +1419,6 @@ static int vrr_debug_file_remove(struct aml_vrr_drv_s *vdrv)
 /* ************************************************************* */
 int aml_vrr_register_device(struct vrr_device_s *vrr_dev, int index)
 {
-	if (vrr_global_init_flag == 0)
-		return 0;
-
 	if (!vrr_dev) {
 		VRRERR("%s: vrr_dev is null\n", __func__);
 		return -1;
@@ -1417,6 +1427,12 @@ int aml_vrr_register_device(struct vrr_device_s *vrr_dev, int index)
 		VRRERR("%s: invalid index: %d, (%s %d)\n",
 		       __func__, index, vrr_dev->name, vrr_dev->output_src);
 		return -1;
+	}
+	if (vrr_global_init_flag == 0) {
+		vrr_pending_dev[index] = vrr_dev;
+		VRRPR("[%d]: %s: %s %d pending register\n",
+		      index, __func__, vrr_dev->name, vrr_dev->output_src);
+		return 0;
 	}
 	if (!vrr_drv[index]) {
 		VRRERR("[%d]: %s: vrr_drv is null\n", index, __func__);
@@ -1442,8 +1458,11 @@ int aml_vrr_register_device(struct vrr_device_s *vrr_dev, int index)
 
 int aml_vrr_unregister_device(int index)
 {
-	if (vrr_global_init_flag == 0)
+	if (vrr_global_init_flag == 0) {
+		if (index < VRR_MAX_DRV)
+			vrr_pending_dev[index] = NULL;
 		return 0;
+	}
 
 	if (index >= VRR_MAX_DRV) {
 		VRRERR("%s: invalid index: %d\n", __func__, index);
@@ -1854,6 +1873,7 @@ static int vrr_probe(struct platform_device *pdev)
 
 	vrr_debug_file_creat(vdrv);
 	vrr_func_init(vdrv);
+	vrr_pending_dev_register(index);
 
 	VRRPR("[%d]: %s ok, init_state:0x%x\n",
 	      index, __func__, vrr_drv_init_state);

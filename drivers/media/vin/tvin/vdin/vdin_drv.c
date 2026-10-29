@@ -730,7 +730,9 @@ static inline void vdin_get_in_out_fps(struct vdin_dev_s *devp)
 
 static void vdin_update_dbg_fr_ctl(struct vdin_dev_s *devp)
 {
+	const struct vinfo_s *vinfo;
 	unsigned int vin_fps, vout_fps;
+
 	if (!devp)
 		return;
 
@@ -750,9 +752,19 @@ static void vdin_update_dbg_fr_ctl(struct vdin_dev_s *devp)
 		return;
 	}
 
+	/* Direct HDMI capture must not be limited by the display refresh rate. */
+	if (devp->work_mode == VDIN_WORK_MD_V4L &&
+	    IS_HDMI_SRC(devp->parm.port)) {
+		devp->force_drop_ctl = 0;
+		return;
+	}
+
 	vdin_get_in_out_fps(devp);
+	vinfo = get_current_vinfo();
 	vin_fps = devp->prop.fps;
-	vout_fps = devp->vout_base_fps;
+	/* Round the display rate: 59.94 Hz must not become 59 Hz. */
+	vout_fps = DIV_ROUND_CLOSEST(vinfo->sync_duration_num,
+				   vinfo->sync_duration_den);
 
 	if (vin_fps <= 50 || !vout_fps || vin_fps <= vout_fps) {
 		devp->force_drop_ctl = 0;

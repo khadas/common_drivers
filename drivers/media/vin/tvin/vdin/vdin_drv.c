@@ -66,6 +66,7 @@
 #include <linux/amlogic/media/dpss/frc_common_x.h>
 /* Local Headers */
 #include "../tvin_global.h"
+#include "../hdmirx/hdmi_rx_drv_ext.h"
 #include "../tvin_format_table.h"
 #include "../tvin_frontend.h"
 #include "../tvin_global.h"
@@ -2187,8 +2188,10 @@ int vdin_start_dec(struct vdin_dev_s *devp)
 		if (cpu_after_eq(MESON_CPU_MAJOR_ID_GXTVBB))
 			vdin_check_hdmi_hdr(devp);
 
-		/* signal maybe change after stabled so not need update here */
-		//vdin_update_prop(devp);
+		/* STREAMOFF clears properties while HDMI stays stable for V4L2. */
+		if (devp->work_mode == VDIN_WORK_MD_V4L &&
+		    IS_HDMI_SRC(devp->parm.port))
+			vdin_update_prop(devp);
 		pr_info("%s dv:%d hdr:%d allm:0x%x fps:%d sg_type:0x%x ratio:%d,vrr:%d,%d,%d\n",
 			__func__,
 			devp->dv.dv_flag, devp->prop.vdin_hdr_flag,
@@ -2929,17 +2932,41 @@ int vdin_loopback_parm_adjust(struct vdin_dev_s *devp, struct vdin_parm_s  *para
 	return 0;
 }
 
+/* Caller holds fe_lock; active V4L2 files retain ownership of the input. */
+static int vdin_reclaim_v4l2(struct vdin_dev_s *devp,
+			   enum tvin_port_e *capture_port)
+{
+	if (devp->v4l2_open_count)
+		return -EBUSY;
+
+	if (devp->work_mode == VDIN_WORK_MD_V4L &&
+	    !(devp->flags & VDIN_FLAG_DEC_STARTED)) {
+		*capture_port = devp->parm.port;
+		if (devp->flags & VDIN_FLAG_DEC_OPENED)
+			vdin_close_fe(devp);
+		devp->work_mode = VDIN_WORK_MD_NORMAL;
+	}
+	return 0;
+}
+
 /*
  *config the vdin use default regmap
  *call vdin_start_dec to start vdin
  */
 int start_tvin_service(int no, struct vdin_parm_s  *para)
 {
+	return vdin_start_service(no, para, false);
+}
+EXPORT_SYMBOL(start_tvin_service);
+
+int vdin_start_service(int no, struct vdin_parm_s *para, bool v4l2)
+{
 	struct tvin_frontend_s *fe;
 	int ret = 0;
 	struct vdin_dev_s *devp = vdin_devp[no];
 	struct vdin_dev_s *vdin0_devp = vdin_devp[0];
 	enum tvin_sig_fmt_e fmt;
+	enum tvin_port_e capture_port = TVIN_PORT_NULL;
 
 #ifdef CONFIG_AMLOGIC_LCD
 	struct aml_lcd_drv_s *pdrv = aml_lcd_get_driver(0);
@@ -2961,6 +2988,15 @@ int start_tvin_service(int no, struct vdin_parm_s  *para)
 	if (para->frame_rate == 0) {
 		pr_err("%s vdin%d frame_rate is zero\n", __func__, no);
 		return -1;
+	}
+
+	mutex_lock(&devp->fe_lock);
+	if (!v4l2) {
+		ret = vdin_reclaim_v4l2(devp, &capture_port);
+		if (ret) {
+			mutex_unlock(&devp->fe_lock);
+			return ret;
+		}
 	}
 
 	devp->is_one_buffer = para->is_one_buffer;
@@ -2991,7 +3027,6 @@ int start_tvin_service(int no, struct vdin_parm_s  *para)
 			       vdin0_devp->prop.macrovision_sts, devp->matrix_pattern_mode);
 	}
 
-	mutex_lock(&devp->fe_lock);
 	if (devp->set_canvas_manual) {
 		devp->wr_endian = para->wr_endian;
 		devp->input_swap = para->input_swap;
@@ -3114,6 +3149,10 @@ int start_tvin_service(int no, struct vdin_parm_s  *para)
 		return -1;
 	}
 
+#ifdef CONFIG_AMLOGIC_MEDIA_TVIN_HDMI
+	if (IS_HDMI_SRC(capture_port))
+		rx_update_edid_callback(capture_port, RX_EDID_DEFAULT);
+#endif
 	ret = vdin_start_dec(devp);
 	if (ret) {
 		pr_err("[vdin]%s kmalloc error.\n", __func__);
@@ -3146,13 +3185,12 @@ int start_tvin_service(int no, struct vdin_parm_s  *para)
 			ret = request_irq(devp->irq, vdin_v4l2_isr, IRQF_SHARED,
 				devp->irq_name, (void *)devp);
 #endif
-			devp->flags |= VDIN_FLAG_ISR_REQ;
-
 			if (ret != 0) {
 				pr_info("vdin_v4l2_isr request irq error.\n");
 				mutex_unlock(&devp->fe_lock);
 				return -1;
 			}
+			devp->flags |= VDIN_FLAG_ISR_REQ;
 			disable_irq(devp->irq);
 			devp->flags &= ~VDIN_FLAG_ISR_EN;
 			if (devp->debug.vdin_dbg_en)
@@ -3175,7 +3213,6 @@ int start_tvin_service(int no, struct vdin_parm_s  *para)
 	mutex_unlock(&devp->fe_lock);
 	return 0;
 }
-EXPORT_SYMBOL(start_tvin_service);
 
 void vdin_set_black_pattern(bool mute)
 {
@@ -3196,12 +3233,21 @@ EXPORT_SYMBOL(vdin_set_black_pattern);
  */
 int stop_tvin_service(int no)
 {
+	return vdin_stop_service(no, false);
+}
+
+int vdin_stop_service(int no, bool v4l2)
+{
 	int ret;
 	struct vdin_dev_s *devp;
 	unsigned int end_time;
 
 	devp = vdin_devp[no];
 	mutex_lock(&devp->fe_lock);
+	if (!v4l2 && devp->v4l2_open_count) {
+		mutex_unlock(&devp->fe_lock);
+		return -EBUSY;
+	}
 
 	if ((devp->parm.reserved & PARAM_STATE_HISTGRAM) &&
 	    (devp->parm.reserved & PARAM_STATE_SCREEN_CAP) &&
@@ -3236,9 +3282,13 @@ int stop_tvin_service(int no)
 /* #endif */
 	if (devp->parm.port == TVIN_PORT_VIU1_VIDEO)
 		devp->flags &= (~VDIN_FLAG_V4L2_DEBUG);
-	devp->flags &= (~VDIN_FLAG_DEC_OPENED);
+	/* Keep the selected HDMI frontend ready for the next V4L2 stream. */
+	if (devp->work_mode != VDIN_WORK_MD_V4L ||
+	    !devp->v4l2_open_count || !IS_HDMI_SRC(devp->parm.port))
+		devp->flags &= ~VDIN_FLAG_DEC_OPENED;
 	devp->flags &= (~VDIN_FLAG_DEC_STARTED);
-	if (devp->parm.port != TVIN_PORT_VIU1 || devp->dts_config.viu_hw_irq != 0) {
+	if ((devp->parm.port != TVIN_PORT_VIU1 || devp->dts_config.viu_hw_irq != 0) &&
+	    (devp->flags & VDIN_FLAG_ISR_REQ)) {
 		free_irq(devp->irq, (void *)devp);
 
 		if (devp->debug.vdin_dbg_en)
@@ -3248,7 +3298,8 @@ int stop_tvin_service(int no)
 	}
 	/* request isr back for non-v4l2/v4l2 mode switch dynamically */
 	if (devp->work_mode == VDIN_WORK_MD_V4L &&
-		devp->index == 0 && !(devp->flags & VDIN_FLAG_ISR_REQ)) {
+	    devp->index == 0 && (devp->flags & VDIN_FLAG_FS_OPENED) &&
+	    !(devp->flags & VDIN_FLAG_ISR_REQ)) {
 		/* request irq */
 		if (devp->work_mode_simple)
 			ret = request_irq(devp->irq, vdin_isr_simple, IRQF_SHARED,
@@ -3256,12 +3307,13 @@ int stop_tvin_service(int no)
 		else
 			ret = request_irq(devp->irq, vdin_isr, IRQF_SHARED,
 					devp->irq_name, (void *)devp);
-		if (ret)
+		if (ret) {
 			pr_err("err:req vs irq fail\n");
-
-		disable_irq(devp->irq);
-		devp->flags |= VDIN_FLAG_ISR_REQ;
-		devp->flags &= (~VDIN_FLAG_ISR_EN);
+		} else {
+			disable_irq(devp->irq);
+			devp->flags |= VDIN_FLAG_ISR_REQ;
+			devp->flags &= ~VDIN_FLAG_ISR_EN;
+		}
 	}
 
 	end_time = jiffies_to_msecs(jiffies);
@@ -5499,6 +5551,11 @@ static int vdin_open(struct inode *inode, struct file *file)
 		return -ENXIO;
 
 	mutex_lock(&devp->fe_lock);
+	/* A new legacy owner must not install another IRQ during V4L2 capture. */
+	if (devp->v4l2_open_count && !(devp->flags & VDIN_FLAG_FS_OPENED)) {
+		mutex_unlock(&devp->fe_lock);
+		return -EBUSY;
+	}
 	devp->fs_open_cnt++;
 	if (devp->flags & VDIN_FLAG_FS_OPENED) {
 		if (devp->debug.vdin_dbg_en)
@@ -5638,11 +5695,11 @@ static int vdin_release(struct inode *inode, struct file *file)
 		return 0;
 	}
 
-	if (cpu_after_eq(MESON_CPU_MAJOR_ID_TL1))
-		vdin_afbce_vpu_clk_mem_pd(devp, 0);
-		/*switch_vpu_mem_pd_vmod(VPU_AFBCE, VPU_MEM_POWER_DOWN);*/
-
-	devp->flags &= (~VDIN_FLAG_FS_OPENED);
+	/* Keep file resources until V4L2's last close has stopped DMA. */
+	if (devp->v4l2_open_count) {
+		mutex_unlock(&devp->fe_lock);
+		return 0;
+	}
 	if (devp->flags & VDIN_FLAG_DEC_STARTED) {
 		devp->flags |= VDIN_FLAG_DEC_STOP_ISR;
 		vdin_stop_dec(devp);
@@ -5656,6 +5713,31 @@ static int vdin_release(struct inode *inode, struct file *file)
 
 	devp->flags &= (~VDIN_FLAG_SNOW_FLAG);
 
+	vdin_release_file_resources(devp);
+
+	file->private_data = NULL;
+
+	/* reset the hardware limit to vertical [0-1079]  */
+	/* WRITE_VCBUS_REG(VPP_PREBLEND_VD1_V_START_END, 0x00000437); */
+	/*if (vdin_dbg_en)*/
+	pr_info("vdin%d close device %s ok flags=0x%x\n", devp->index,
+		dev_name(devp->dev),
+		devp->flags);
+	mutex_unlock(&devp->fe_lock);
+	return 0;
+}
+
+/* Caller holds fe_lock. A last legacy close may be deferred by V4L2. */
+void vdin_release_file_resources(struct vdin_dev_s *devp)
+{
+	if (devp->fs_open_cnt || devp->v4l2_open_count ||
+	    !(devp->flags & VDIN_FLAG_FS_OPENED))
+		return;
+
+	if (cpu_after_eq(MESON_CPU_MAJOR_ID_TL1))
+		vdin_afbce_vpu_clk_mem_pd(devp, 0);
+	devp->flags &= ~VDIN_FLAG_FS_OPENED;
+
 	/* free irq */
 	if (devp->flags & VDIN_FLAG_ISR_REQ) {
 		devp->flags &= (~VDIN_FLAG_ISR_REQ);
@@ -5663,7 +5745,9 @@ static int vdin_release(struct inode *inode, struct file *file)
 		if (devp->debug.vdin_dbg_en)
 			pr_info("%s vdin.%d free vs irq:%d\n", __func__,
 				devp->index, devp->irq);
+	}
 
+	if (!devp->work_mode_simple) {
 		if (cpu_after_eq(MESON_CPU_MAJOR_ID_TM2) && devp->index == 0 &&
 		    devp->vpu_crash_irq > 0) {
 			free_irq(devp->vpu_crash_irq, (void *)devp);
@@ -5685,22 +5769,7 @@ static int vdin_release(struct inode *inode, struct file *file)
 				pr_info("%s vdin.%d free meta irq\n", __func__,
 					devp->index);
 		}
-
-		if (devp->debug.vdin_dbg_en)
-			pr_info("%s vdin.%d free_irq\n", __func__,
-				devp->index);
 	}
-
-	file->private_data = NULL;
-
-	/* reset the hardware limit to vertical [0-1079]  */
-	/* WRITE_VCBUS_REG(VPP_PREBLEND_VD1_V_START_END, 0x00000437); */
-	/*if (vdin_dbg_en)*/
-	pr_info("vdin%d close device %s ok flags=0x%x\n", devp->index,
-		dev_name(devp->dev),
-		devp->flags);
-	mutex_unlock(&devp->fe_lock);
-	return 0;
 }
 
 static int vdin_cmd_check(struct vdin_dev_s *devp, unsigned int cmd)
@@ -5708,6 +5777,11 @@ static int vdin_cmd_check(struct vdin_dev_s *devp, unsigned int cmd)
 	if (devp->debug.ignore_vdin_ioctl == 0xff ||
 	    devp->debug.ignore_vdin_ioctl == _IOC_NR(cmd))
 		return -EBUSY;
+
+	/* Allow preview to reclaim an idle frontend prepared by S_INPUT. */
+	if (cmd == TVIN_IOC_OPEN && !READ_ONCE(devp->v4l2_open_count) &&
+	    !(devp->flags & VDIN_FLAG_DEC_STARTED))
+		return 0;
 
 	if (devp->work_mode == VDIN_WORK_MD_V4L &&
 	   (devp->vdin_function_sel & VDIN_V4L2_IOCTL_CHK) &&
@@ -5815,7 +5889,7 @@ static long vdin_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	if (vdin_cmd_check(devp, cmd)) {
 		pr_warn("vdin%d,ignore cmd:%#x %#x\n",
 			devp->index, cmd, _IOC_NR(cmd));
-		return 0;
+		return -EBUSY;
 	}
 
 	if (devp->debug.vdin_dbg_en & VDIN_DBG_CNTL_IOCTL)
@@ -5825,6 +5899,7 @@ static long vdin_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	switch (cmd) {
 	case TVIN_IOC_OPEN: {
 		struct tvin_parm_s parm = {0};
+		enum tvin_port_e capture_port = TVIN_PORT_NULL;
 
 		mutex_lock(&devp->fe_lock);
 		if (copy_from_user(&parm, argp, sizeof(struct tvin_parm_s))) {
@@ -5837,6 +5912,11 @@ static long vdin_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		if (devp->debug.vdin_time_en)
 			pr_info("TVIN_IOC_OPEN %ums.\n",
 				jiffies_to_msecs(jiffies));
+		ret = vdin_reclaim_v4l2(devp, &capture_port);
+		if (ret) {
+			mutex_unlock(&devp->fe_lock);
+			break;
+		}
 		if (devp->flags & VDIN_FLAG_DEC_OPENED) {
 			pr_err("TVIN_IOC_OPEN(%d) port %s opend already\n",
 			       parm.index, tvin_port_str(parm.port));
@@ -5856,6 +5936,10 @@ static long vdin_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			break;
 		}
 
+#ifdef CONFIG_AMLOGIC_MEDIA_TVIN_HDMI
+		if (IS_HDMI_SRC(capture_port))
+			rx_update_edid_callback(capture_port, RX_EDID_DEFAULT);
+#endif
 		/*devp->flags |= VDIN_FLAG_DEC_OPENED;*/
 		if (devp->debug.vdin_dbg_en)
 			pr_info("TVIN_IOC_OPEN(%d) port %s opened ok\n\n",
@@ -5868,6 +5952,11 @@ static long vdin_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		enum tvin_sig_fmt_e fmt;
 
 		mutex_lock(&devp->fe_lock);
+		if (devp->v4l2_open_count) {
+			ret = -EBUSY;
+			mutex_unlock(&devp->fe_lock);
+			break;
+		}
 		if (copy_from_user(&parm, argp, sizeof(struct tvin_parm_s))) {
 			pr_err("TVIN_IOC_START_DEC(%d) invalid parameter\n",
 			       devp->index);
@@ -5977,6 +6066,11 @@ static long vdin_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		struct tvin_parm_s *parm = &devp->parm;
 
 		mutex_lock(&devp->fe_lock);
+		if (devp->v4l2_open_count) {
+			ret = -EBUSY;
+			mutex_unlock(&devp->fe_lock);
+			break;
+		}
 		if (!(devp->flags & VDIN_FLAG_DEC_STARTED)) {
 			pr_err("TVIN_IOC_STOP_DEC(%d) decode haven't started flags=0x%x\n",
 			       devp->index, devp->flags);
@@ -6040,6 +6134,11 @@ static long vdin_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		enum tvin_port_e port = parm->port;
 
 		mutex_lock(&devp->fe_lock);
+		if (devp->v4l2_open_count) {
+			ret = -EBUSY;
+			mutex_unlock(&devp->fe_lock);
+			break;
+		}
 		if (!(devp->flags & VDIN_FLAG_DEC_OPENED)) {
 			pr_err("TVIN_IOC_CLOSE(%d) you have not opened port\n",
 			       devp->index);
@@ -6711,7 +6810,6 @@ static long vdin_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		}
 
 		devp->parm.reserved &= ~PARAM_STATE_HISTGRAM;
-		devp->flags &= (~VDIN_FLAG_ISR_REQ);
 		devp->flags &= (~VDIN_FLAG_FS_OPENED);
 		devp->flags &= (~VDIN_FLAG_MANUAL_CONVERSION);
 		stop_tvin_service(devp->index);

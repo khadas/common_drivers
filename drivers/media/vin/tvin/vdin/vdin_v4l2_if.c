@@ -21,6 +21,7 @@
 #include <linux/poll.h>
 #include <linux/workqueue.h>
 #include <linux/time.h>
+#include <linux/ktime.h>
 #include <linux/mm.h>
 #include <asm/div64.h>
 #include <linux/of.h>
@@ -179,6 +180,8 @@ int vdin_v4l2_if_isr(struct vdin_dev_s *devp, struct vframe_s *vfp)
 	list_del(&devp->cur_buff->list);
 	spin_unlock(&devp->list_head_lock);
 	devp->vdin_v4l2.stats.done_cnt++;
+	vb->sequence = devp->frame_cnt;
+	vb2buf->timestamp = ktime_get_ns();
 	vb2_buffer_done(vb2buf, VB2_BUF_STATE_DONE);
 
 	return 0;
@@ -686,6 +689,28 @@ static int vdin_vidioc_expbuf(struct file *file, void *priv,
 	return ret;
 }
 
+/* S_INPUT must finish negotiation before a separate GST process queries caps. */
+static int vdin_v4l2_wait_signal(struct vdin_dev_s *devp)
+{
+	unsigned int elapsed, stable = 0;
+
+	if (devp->hw_core != VDIN_HW_CORE_NORMAL ||
+	    !IS_HDMI_SRC(devp->parm.port))
+		return 0;
+
+	for (elapsed = 0; elapsed < 12000; elapsed += 50) {
+		if (READ_ONCE(devp->parm.info.status) == TVIN_SIG_STATUS_STABLE) {
+			if (++stable >= 6)
+				return 0;
+		} else {
+			stable = 0;
+		}
+		if (msleep_interruptible(50))
+			return -ERESTARTSYS;
+	}
+	return -ETIMEDOUT;
+}
+
 static int vdin_vidioc_streamon(struct file *file, void *priv,
 				enum v4l2_buf_type i)
 {
@@ -694,10 +719,15 @@ static int vdin_vidioc_streamon(struct file *file, void *priv,
 
 	if (IS_ERR_OR_NULL(devp))
 		return -EFAULT;
+	/* Let vb2 validate the owner/type without restarting an active stream. */
+	if (vb2_is_streaming(&devp->vb_queue))
+		return vb2_ioctl_streamon(file, priv, i);
 	if (devp->hw_core == VDIN_HW_CORE_NORMAL &&
-		devp->parm.info.status != TVIN_SIG_STATUS_STABLE) {
-		ret = -EBUSY;
-		goto error;
+	    devp->parm.info.status != TVIN_SIG_STATUS_STABLE) {
+		ret = IS_HDMI_SRC(devp->parm.port) ?
+			vdin_v4l2_wait_signal(devp) : -EBUSY;
+		if (ret)
+			goto error;
 	}
 
 	if ((!get_video_enabled(0) &&
@@ -718,8 +748,12 @@ static int vdin_vidioc_streamon(struct file *file, void *priv,
 	}
 	dprintk(2, "vdin%d v4l2 streamon ok\n", devp->index);
 
-	vdin_v4l2_start_tvin(devp);
 	memset(&devp->vdin_v4l2.stats, 0, sizeof(devp->vdin_v4l2.stats));
+	ret = vdin_v4l2_start_tvin(devp);
+	if (ret) {
+		vb2_ioctl_streamoff(file, priv, i);
+		goto error;
+	}
 	return ret;
 error:
 	dprintk(0, "vdin v4l2 stream error:%d\n", ret);
@@ -738,8 +772,6 @@ static int vdin_vidioc_streamoff(struct file *file, void *priv,
 	ret = vb2_ioctl_streamoff(file, priv, i);
 	if (ret < 0)
 		dprintk(0, "vdin v4l2 streamoff error\n");
-
-	ret = vdin_v4l2_stop_tvin(devp);
 
 	return ret;
 }
@@ -1362,13 +1394,22 @@ static int vdin_vidioc_s_input(struct file *file, void *priv, unsigned int i)
 		goto error;
 	}
 
-	if (devp->flags & VDIN_FLAG_DEC_STARTED) {
-		dprintk(0, "%s warning VDIN_FLAG_DEC_STARTED\n", __func__);
-		stop_tvin_service(devp->index);
-		vdin_close_fe(devp);
-	}
+	if (vb2_is_busy(&devp->vb_queue))
+		return -EBUSY;
 
 	mutex_lock(&devp->fe_lock);
+
+	/* Re-selecting the prepared input must not restart the HDMI source. */
+	if ((devp->flags & VDIN_FLAG_DEC_OPENED) &&
+	    devp->parm.port == devp->v4l2_port[i]) {
+		mutex_unlock(&devp->fe_lock);
+		/* No renegotiation occurred; reuse the driver's stable state. */
+		if (READ_ONCE(devp->parm.info.status) == TVIN_SIG_STATUS_STABLE)
+			return 0;
+		goto wait_signal;
+	}
+	if (devp->flags & VDIN_FLAG_DEC_OPENED)
+		vdin_close_fe(devp);
 
 	devp->parm.index    = devp->index;
 	devp->parm.port     = devp->v4l2_port[i];
@@ -1377,10 +1418,6 @@ static int vdin_vidioc_s_input(struct file *file, void *priv, unsigned int i)
 
 	devp->afbce_flag = 0;
 
-#ifdef CONFIG_AMLOGIC_MEDIA_TVIN_HDMI
-	if (IS_HDMI_SRC(devp->v4l2_port_cur))
-		rx_update_edid_callback(devp->v4l2_port_cur, RX_EDID_REMOVE_HDR);
-#endif
 	if (devp->parm.port != TVIN_PORT_MIPI && devp->index == 0 &&
 		!(devp->flags & VDIN_FLAG_DEC_OPENED)) {
 		ret = vdin_open_fe(devp->parm.port, 0, devp);
@@ -1406,6 +1443,12 @@ static int vdin_vidioc_s_input(struct file *file, void *priv, unsigned int i)
 			devp->parm.info.fmt = TVIN_SIG_FMT_HDMI_1920X1080P_30HZ;
 	}
 
+#ifdef CONFIG_AMLOGIC_MEDIA_TVIN_HDMI
+	/* Apply capture EDID after opening RX, so the HPD reset survives open. */
+	if (IS_HDMI_SRC(devp->v4l2_port_cur))
+		rx_update_edid_callback(devp->v4l2_port_cur, RX_EDID_REMOVE_HDR);
+#endif
+
 	/* mipi-csi and loopback donot support state_machine */
 	if (devp->hw_core == VDIN_HW_CORE_LITE ||
 		devp->parm.port == TVIN_PORT_MIPI) {
@@ -1416,7 +1459,19 @@ static int vdin_vidioc_s_input(struct file *file, void *priv, unsigned int i)
 	dprintk(0, "vdin%d set input port:%#x(%s), status:%d, fmt:%s\n",
 		devp->index, devp->v4l2_port_cur, tvin_port_str(devp->v4l2_port_cur),
 		devp->parm.info.status, tvin_sig_fmt_str(devp->parm.info.fmt));
-	return 0;
+wait_signal:
+	ret = vdin_v4l2_wait_signal(devp);
+	if (ret) {
+		mutex_lock(&devp->fe_lock);
+		if (devp->flags & VDIN_FLAG_DEC_OPENED)
+			vdin_close_fe(devp);
+		mutex_unlock(&devp->fe_lock);
+#ifdef CONFIG_AMLOGIC_MEDIA_TVIN_HDMI
+		if (IS_HDMI_SRC(devp->v4l2_port_cur))
+			rx_update_edid_callback(devp->v4l2_port_cur, RX_EDID_DEFAULT);
+#endif
+	}
+	return ret;
 error:
 	dprintk(0, "vdin v4l2 set input error:%d\n", ret);
 	return ret;
@@ -1610,48 +1665,53 @@ static void vdin_vdev_release(struct video_device *vdev)
 static int vdin_v4l2_open(struct file *file)
 {
 	struct vdin_dev_s *devp = video_drvdata(file);
+	int ret;
 
 	if (IS_ERR_OR_NULL(devp))
 		return -EFAULT;
 
+	mutex_lock(&devp->lock);
 	mutex_lock(&devp->fe_lock);
 
-	if (devp->flags & VDIN_FLAG_DEC_STARTED) {
+	if ((devp->flags & VDIN_FLAG_DEC_STARTED) ||
+	    ((devp->flags & VDIN_FLAG_DEC_OPENED) &&
+	     devp->work_mode != VDIN_WORK_MD_V4L)) {
 		dprintk(0, "vdin%d v4l2 already opened!\n", devp->index);
 		mutex_unlock(&devp->fe_lock);
+		mutex_unlock(&devp->lock);
 		return -EBUSY;
 	}
 
 	dprintk(0, "vdin%d v4l2 open ok\n", devp->index);
 	/*dump_stack();*/
-	devp->afbce_flag_backup = devp->afbce_flag;
-	devp->work_mode = VDIN_WORK_MD_V4L;
-
-	v4l2_fh_open(file);
-
-	INIT_LIST_HEAD(&devp->buf_list);
+	ret = v4l2_fh_open(file);
+	if (!ret && devp->v4l2_open_count++ == 0) {
+		devp->afbce_flag_backup = devp->afbce_flag;
+		devp->afbce_flag = 0;
+		devp->work_mode = VDIN_WORK_MD_V4L;
+		INIT_LIST_HEAD(&devp->buf_list);
+	}
 	mutex_unlock(&devp->fe_lock);
-	return 0;
+	mutex_unlock(&devp->lock);
+	return ret;
 }
 
 static int vdin_v4l2_release(struct file *file)
 {
 	int ret = 0, i = 0;
 	int plane_idx = 0;
+	bool owner;
 	struct vdin_dev_s *devp = video_drvdata(file);
 	struct vdin_set_canvas_addr_s *p_addr = NULL;
 
 	if (IS_ERR_OR_NULL(devp))
 		return -EFAULT;
 
-	if (devp->flags & VDIN_FLAG_DEC_STARTED) {
-		ret |= vdin_v4l2_stop_tvin(devp);
-	}
-
-	/*release que*/
-	ret |= vb2_fop_release(file);
-
-	if (devp->work_mode == VDIN_WORK_MD_V4L) {
+	mutex_lock(&devp->lock);
+	owner = !vb2_queue_is_busy(&devp->vb_queue, file);
+	/* vb2 stops DMA before buffers are returned; only release owner mappings. */
+	ret = _vb2_fop_release(file, NULL);
+	if (owner) {
 		for (i = 0; i < VDIN_CANVAS_MAX_CNT; i++) {
 			for (plane_idx = 0;
 				plane_idx < devp->v4l2_fmt.fmt.pix_mp.num_planes;
@@ -1667,13 +1727,17 @@ static int vdin_v4l2_release(struct file *file)
 		}
 		memset(devp->st_vdin_set_canvas_addr, 0, sizeof(devp->st_vdin_set_canvas_addr));
 
-		devp->afbce_flag = devp->afbce_flag_backup;
 	}
-	devp->work_mode = VDIN_WORK_MD_NORMAL;
-#ifdef CONFIG_AMLOGIC_MEDIA_TVIN_HDMI
-	if (IS_HDMI_SRC(devp->v4l2_port_cur))
-		rx_update_edid_callback(devp->v4l2_port_cur, RX_EDID_DEFAULT);
-#endif
+	mutex_lock(&devp->fe_lock);
+	if (--devp->v4l2_open_count == 0) {
+		devp->afbce_flag = devp->afbce_flag_backup;
+		/* Keep the selected frontend ready across capture processes. */
+		if (!(devp->flags & VDIN_FLAG_DEC_OPENED))
+			devp->work_mode = VDIN_WORK_MD_NORMAL;
+		vdin_release_file_resources(devp);
+	}
+	mutex_unlock(&devp->fe_lock);
+	mutex_unlock(&devp->lock);
 	return ret;
 }
 
@@ -1892,7 +1956,9 @@ static void vdin_vb2ops_stop_streaming(struct vb2_queue *vq)
 	struct vdin_dev_s *devp = vb2_get_drv_priv(vq);
 
 	dprintk(2, "stop streaming\n");
-	/* TODO: stop DMA */
+	/* Stop DMA and synchronize its IRQ before returning buffers to vb2. */
+	if (devp->flags & VDIN_FLAG_DEC_STARTED)
+		vdin_v4l2_stop_tvin(devp);
 
 	devp->vb_queue.streaming = false;
 
@@ -2008,7 +2074,7 @@ static int vdin_v4l2_queue_init(struct vdin_dev_s *devp,
 	/*que->mem_ops = &vb2_vmalloc_memops;*/
 	/*que->mem_ops = &vb2_dma_sg_memops;*/
 
-	que->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_COPY;
+	que->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC;
 	/*
 	 * Assume that this DMA engine needs to have at least two buffers
 	 * available before it can be started. The start_streaming() op
@@ -2313,7 +2379,7 @@ int vdin_v4l2_start_tvin(struct vdin_dev_s *devp)
 		vdin_cap_param.dest_h_active, vdin_cap_param.dest_v_active,
 		vdin_cap_param.frame_rate, vdin_cap_param.scan_mode, from_vinfo);
 
-	ret = start_tvin_service(devp->index, &vdin_cap_param);
+	ret = vdin_start_service(devp->index, &vdin_cap_param, true);
 	return ret;
 }
 
@@ -2321,10 +2387,16 @@ int vdin_v4l2_stop_tvin(struct vdin_dev_s *devp)
 {
 	int ret;
 
-	ret = stop_tvin_service(devp->index);
+	ret = vdin_stop_service(devp->index, true);
+	if (ret)
+		return ret;
 
+	/* HDMI stays prepared until S_INPUT changes or preview reclaims it.
+	 * Keep its EDID too, avoiding an HPD cycle on every STREAMOFF.
+	 */
 	mutex_lock(&devp->fe_lock);
-	vdin_close_fe(devp);
+	if (!(devp->flags & VDIN_FLAG_DEC_OPENED))
+		vdin_close_fe(devp);
 	mutex_unlock(&devp->fe_lock);
 
 	dprintk(0, "vdin v4l2 stop tvin:%d\n", ret);

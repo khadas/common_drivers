@@ -1405,6 +1405,7 @@ struct vdin_dev_s {
 
 	/*v4l interface ---- start*/
 	enum vdin_work_mode_e work_mode;
+	unsigned int v4l2_open_count; /* protected by fe_lock */
 
 	struct v4l2_device v4l2_dev;
 	struct video_device video_dev;
@@ -1524,6 +1525,9 @@ char *vf_get_receiver_name(const char *provider_name);
 int start_tvin_service(int no, struct vdin_parm_s *para);
 int start_tvin_capture_ex(int dev_num, enum port_vpp_e port, struct vdin_parm_s  *para);
 int stop_tvin_service(int no);
+int vdin_start_service(int no, struct vdin_parm_s *para, bool v4l2);
+int vdin_stop_service(int no, bool v4l2);
+void vdin_release_file_resources(struct vdin_dev_s *devp);
 
 #ifndef CONFIG_AMLOGIC_ZAPPER_CUT
 int vdin_reg_v4l2(struct vdin_v4l2_ops_s *v4l2_ops);

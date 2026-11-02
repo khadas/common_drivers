@@ -17,6 +17,7 @@ static int __init input_main_init(void)
 	call_sub_init(meson_ir_driver_init);
 	call_sub_init(meson_pmic6b_pwrkey_init);
 	call_sub_init(csk05_ts_init);
+	call_sub_init(ip6232_pwrkey_init);
 	call_sub_init(input_filter_init);
 	call_sub_init(meson_hall_sensor_init);
 	pr_debug("### %s() end\n", __func__);
@@ -30,6 +31,7 @@ static void __exit input_main_exit(void)
 	meson_gpio_kp_exit();
 	meson_pmic6b_pwrkey_exit();
 	csk05_ts_exit();
+	ip6232_pwrkey_exit();
 	amlogic_watchkey_driver_exit();
 	input_filter_exit();
 	meson_hall_sensor_exit();

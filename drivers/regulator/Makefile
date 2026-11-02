@@ -11,3 +11,4 @@ $(MODULE_NAME)-y = main.o
 $(MODULE_NAME)-$(CONFIG_AMLOGIC_REGULATOR_PWM) += pwm-regulator.o
 
 include $(srctree)/$(COMMON_DRIVERS_DIR)/drivers/regulator/meson_pmic6b/Makefile
+include $(srctree)/$(COMMON_DRIVERS_DIR)/drivers/regulator/injoinic/Makefile

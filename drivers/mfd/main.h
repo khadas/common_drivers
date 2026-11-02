@@ -20,5 +20,19 @@ static inline void meson_pmic6b_i2c_exit(void)
 }
 #endif
 
+#if IS_ENABLED(CONFIG_AMLOGIC_MFD_IP6232)
+int __init ip6232_mfd_init(void);
+void __exit ip6232_mfd_exit(void);
+#else
+static inline int __init ip6232_mfd_init(void)
+{
+	return 0;
+}
+
+static inline void __exit ip6232_mfd_exit(void)
+{
+}
+#endif
+
 #endif /* __MFD_MAIN_H__ */
 

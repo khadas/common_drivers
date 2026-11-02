@@ -28,4 +28,17 @@ config AMLOGIC_MFD_PMIC6B
 	  additional drivers must be enabled in order to use the
 	  functionality of the device.
 
+config AMLOGIC_MFD_IP6232
+	bool "Amlogic MFD IP6232"
+	depends on I2C
+	depends on MFD_CORE
+	depends on REGMAP_I2C
+	select REGMAP_IRQ
+	default n
+	help
+	  Say yes here to add support for the Injoinic IP6232 PMIC MFD
+	  core. This driver provides the page-aware regmap, the regmap-irq
+	  interrupt controller for the shared PMIC INT and the MFD cells
+	  for the sub-device drivers (regulator, pwrkey).
+
 endif

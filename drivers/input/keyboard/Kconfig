@@ -26,3 +26,14 @@ config AMLOGIC_CKS05_TOUCH_KEYPADS
 	  Select Y if
 	  you want to use
 	  hynitron csk05_ts
+
+config AMLOGIC_PWRKEY_IP6232
+	bool "Amlogic PWRKEY IP6232"
+	depends on AMLOGIC_MFD
+	depends on AMLOGIC_MFD_IP6232
+	default n
+	help
+	  Say yes here to add support for the Injoinic IP6232 PMIC
+	  power key. It reports KEY_POWER from the PWRKEY flag of the
+	  PMIC, IRQ-driven when the PMIC_INT line is wired, otherwise
+	  polled.

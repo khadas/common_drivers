@@ -34,4 +34,18 @@ static inline void meson_pmic6b_regulator_exit(void)
 }
 #endif
 
+#if IS_ENABLED(CONFIG_AMLOGIC_REGULATOR_IP6232)
+int __init ip6232_regulator_init(void);
+void __exit ip6232_regulator_exit(void);
+#else
+static inline int __init ip6232_regulator_init(void)
+{
+	return 0;
+}
+
+static inline void __exit ip6232_regulator_exit(void)
+{
+}
+#endif //CONFIG_AMLOGIC_REGULATOR_IP6232
+
 #endif /*__REGULATOR_MAIN_H__*/

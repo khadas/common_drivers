@@ -33,6 +33,9 @@ ddk_module(
         "CONFIG_AMLOGIC_CKS05_TOUCH_KEYPADS": {
             True: ["keyboard/csk05_ts_5button.c"],
         },
+        "CONFIG_AMLOGIC_PWRKEY_IP6232": {
+            True: ["keyboard/ip6232_pwrkey.c"],
+        },
         "CONFIG_AMLOGIC_WATCHKEY": {
             True: [
                 "watchkey/watch-key-core.c",

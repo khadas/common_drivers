@@ -18,6 +18,9 @@ ddk_module(
         "CONFIG_AMLOGIC_REGULATOR_PMIC6B": {
             True: ["meson_pmic6b/pmic6b_regulator.c"],
         },
+        "CONFIG_AMLOGIC_REGULATOR_IP6232": {
+            True: ["injoinic/ip6232.c"],
+        },
     },
     hdrs = [
     ],

@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+
+if AMLOGIC_REGULATOR
+
+config AMLOGIC_REGULATOR_IP6232
+	bool "Amlogic REGULATOR IP6232"
+	depends on AMLOGIC_MFD_IP6232
+	default n
+	help
+	  This driver is for amlogic a9 pmic IP6232.
+	  Say yes here to add support for the Amlogic REGULATOR PMIC.
+	  Say no here to not add support for the Amlogic REGULATOR PMIC.
+	  default here is not supporting for the Amlogic REGULATOR PMIC.
+
+endif

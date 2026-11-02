@@ -28,4 +28,5 @@ config AMLOGIC_REGULATOR_PWM_MODIFY
 	  2. deal with problem of voltage by changed to max booting to kernel;
 
 source "$(COMMON_DRIVERS_DIR)/drivers/regulator/meson_pmic6b/Kconfig"
+source "$(COMMON_DRIVERS_DIR)/drivers/regulator/injoinic/Kconfig"
 endif

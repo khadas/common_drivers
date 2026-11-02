@@ -1,0 +1,271 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * Copyright (c) 2025 Amlogic, Inc. All rights reserved.
+ */
+
+/*
+ * IP6232 rail map for A311Y3 boards (BY401/BY402 shared), generic
+ * net names from the schematic power trees. regulator-name carries
+ * the schematic net; boards with a different net on a rail override
+ * it with a label overlay in the board dts. LDO1/LDO11 are not
+ * wired on some boards and keep the default channel name.
+ *
+ * BUCK (VSET regs 0x54~0x5F):
+ *   DCDC1  0.85V OTP  -> VDD_A55      (A55 core, DVFS)
+ *   DCDC2  0.85V OTP  -> VDD_A78      (A78 core, DVFS)
+ *   DCDC3  0.7875V    -> VDD_EE       (paralleled with DCDC4)
+ *   DCDC4  0.7875V    -> VDD_EE       (paralleled with DCDC3)
+ *   DCDC5  0.7875V    -> VDD_GPU
+ *   DCDC6  0.7875V    -> VDD_DDR
+ *   DCDC7  0.5V       -> VDDQ         (LPDDR5X, DCVSEL pinned low)
+ *   DCDC8  (VDD2L on BY402; unused on BY401)
+ *   DCDC9  1.8V       -> VDD1V8_AO / DRAM VDD1
+ *   DCDC10 1.05V      -> VDD2H        (LPDDR5X)
+ *   DCDC11 1.1V       -> LDO14_VIN_1V1 (feeds LDO1~4)
+ *   DCDC12 2.0V       -> LDO78_VIN_2V (LDO7/8 input)
+ *
+ * LDO (VSET regs 0x121~0x12B, high page):
+ *   LDO1  (not wired on BY402)
+ *   LDO2  0.7875V      -> VDD_GPU_SRAM
+ *   LDO3  0.85V        -> VDD_A78_SRAM (pairs with DCDC2, seq 8)
+ *   LDO4  0.85V        -> VDD_A55_SRAM (pairs with DCDC1, seq 7)
+ *   LDO5  0.75V        -> VDD0V75_AO
+ *   LDO6  0.8V         -> AVDD0V75
+ *   LDO7  1.8V         -> AVDD1V8_AO
+ *   LDO8  1.8V         -> AVDD1V8
+ *   LDO9  3.1V         -> VDD_3V1_AO
+ *   LDO10 3.1V         -> VDDIO_Z
+ *   LDO11 (not wired on BY402)
+ */
+
+&i2c2 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c2_pins3>;
+
+	ip6232: pmic@30 {
+		compatible = "injoinic,ip6232";
+		//system-power-controller; //pmic power_off
+		reg = <0x30>;
+		/*
+		 * PMIC_INT (H7 INT(OD)) is open-drain, active low, wired
+		 * to GPIOD_2 with an external pull-up. The AO domain
+		 * gpiochip numbers GPIOD bank from 13 (GPIOAO_0..12 first),
+		 * so GPIOD_2 = 15.
+		 */
+		interrupt-parent = <&gpio_ao_intc>;
+		interrupts = <15 IRQ_TYPE_EDGE_FALLING>; //GPIOD_2, PMIC_INT
+		pinctrl-names = "default";
+		pinctrl-0 = <&ip6232_int>;
+		status = "ok";
+
+		regulators {
+			/*
+			 * Second labels (vddcpu0/vddcpu1/...) keep the
+			 * mesona9_cpufreq.dtsi cluster supply references valid
+			 * when the board drops mesona9_pwm_regulator.dtsi, so
+			 * DVFS scales the IP6232 BUCK/LDO rails via aml-cpufreq.
+			 */
+			/* DCDC1 -> VDD_A55 (A55 core), OTP 0.85V */
+			vddcpu0: vdd_a55: BUCK_REG1 {
+				regulator-name = "VDD_A55";
+				regulator-min-microvolt = <562500>;
+				regulator-max-microvolt = <1200000>;
+				regulator-always-on;
+			};
+			/* DCDC2 -> VDD_A78 (A78 core), OTP 0.85V */
+			vddcpu1: vdd_a78: BUCK_REG2 {
+				regulator-name = "VDD_A78";
+				regulator-min-microvolt = <562500>;
+				regulator-max-microvolt = <1200000>;
+				regulator-always-on;
+			};
+			/*
+			 * DCDC3/DCDC4 are paralleled (default enabled) and
+			 * drive VDD_EE; only DC3's registers take effect, DC4's
+			 * OTP value 0x3f is a placeholder. Do not scale this
+			 * rail from Linux.
+			 */
+			/* DCDC3 -> VDD_EE (paralleled with DCDC4), OTP 0.7875V */
+			vdd_ee: BUCK_REG3 {
+				regulator-name = "VDD_EE";
+				regulator-min-microvolt = <562500>;
+				regulator-max-microvolt = <1200000>;
+				regulator-always-on;
+			};
+			/* DCDC4 -> VDD_EE (paralleled with DCDC3), OTP placeholder 0x3f */
+			vdd_ee_2: BUCK_REG4 {
+				regulator-name = "VDD_EE_2";
+				regulator-min-microvolt = <562500>;
+				regulator-max-microvolt = <1350000>;
+				regulator-always-on;
+			};
+			/* DCDC5 -> VDD_GPU, OTP 0.7875V */
+			vddgpu: vdd_gpu: BUCK_REG5 {
+				regulator-name = "VDD_GPU";
+				regulator-min-microvolt = <562500>;
+				regulator-max-microvolt = <1200000>;
+				regulator-always-on;
+			};
+			/* DCDC6 -> VDD_DDR, OTP 0.7875V */
+			vdd_ddr: BUCK_REG6 {
+				regulator-name = "VDD_DDR";
+				regulator-min-microvolt = <562500>;
+				regulator-max-microvolt = <1200000>;
+				regulator-always-on;
+			};
+			/* DCDC7 -> VDDQ (LPDDR5X), OTP/DCVSEL 0.5V */
+			vdd_vddq: BUCK_REG7 {
+				regulator-name = "VDDQ";
+				regulator-min-microvolt = <562500>;
+				regulator-max-microvolt = <1200000>;
+				regulator-always-on;
+			};
+			/* DCDC8 -> VDD2L (BY402, via PMOS load switch); unused on BY401 */
+			BUCK_REG8 {
+				regulator-name = "VDD2L";
+				regulator-min-microvolt = <562500>;
+				regulator-max-microvolt = <1200000>;
+				regulator-always-on;
+			};
+			/* DCDC9 -> VDD1V8_AO / DRAM VDD1, OTP 1.8V */
+			vdd_1v8: BUCK_REG9 {
+				regulator-name = "VDD1V8_AO";
+				regulator-min-microvolt = <650000>;
+				regulator-max-microvolt = <2100000>;
+				regulator-always-on;
+			};
+			/* DCDC10 -> VDD2H (LPDDR5X), OTP 1.05V */
+			vdd_vdd2h: BUCK_REG10 {
+				regulator-name = "VDD2H";
+				regulator-min-microvolt = <562500>;
+				regulator-max-microvolt = <1200000>;
+				regulator-always-on;
+			};
+			/* DCDC11 -> LDO14_VIN_1V1, OTP 1.1V (feeds LDO1~4) */
+			vdd_vdd2l: BUCK_REG11 {
+				regulator-name = "LDO14_VIN_1V1";
+				regulator-min-microvolt = <650000>;
+				regulator-max-microvolt = <2100000>;
+				regulator-always-on;
+			};
+			/* DCDC12 -> LDO78_VIN_2V (LDO7/8 input), OTP 2.0V */
+			vdd_ldo78_vin_2v0: BUCK_REG12 {
+				regulator-name = "LDO78_VIN_2V";
+				regulator-min-microvolt = <1500000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-always-on;
+			};
+
+			/* LDO1: not wired on BY402, default name */
+			LDO_REG1 {
+				regulator-name = "LDO1";
+				regulator-min-microvolt = <550000>;
+				regulator-max-microvolt = <1000000>;
+				regulator-always-on;
+			};
+			/* LDO2 -> VDD_GPU_SRAM, OTP 0.7875V */
+			vdd_gpu_sram: LDO_REG2 {
+				regulator-name = "VDD_GPU_SRAM";
+				//vdd-supply = <&vdd_gpu>;
+				regulator-min-microvolt = <550000>;
+				regulator-max-microvolt = <1000000>;
+				regulator-always-on;
+			};
+			/* LDO3 -> VDD_A78_SRAM (pairs with DCDC2), OTP 0.85V */
+			vddcpu1_sram: vdd_a78_sram: LDO_REG3 {
+				regulator-name = "VDD_A78_SRAM";
+				//vdd-supply = <&vdd_a78>;
+				regulator-min-microvolt = <550000>;
+				regulator-max-microvolt = <1000000>;
+				regulator-always-on;
+			};
+			/* LDO4 -> VDD_A55_SRAM (pairs with DCDC1), OTP 0.85V */
+			vddcpu0_sram: vdd_a55_sram: LDO_REG4 {
+				regulator-name = "VDD_A55_SRAM";
+				//vdd-supply = <&vdd_a55>;
+				regulator-min-microvolt = <550000>;
+				regulator-max-microvolt = <1000000>;
+				regulator-always-on;
+			};
+			/* LDO5 -> VDD0V75_AO, OTP 0.75V */
+			vdd_ao_0v75: LDO_REG5 {
+				regulator-name = "VDD0V75_AO";
+				regulator-min-microvolt = <650000>;
+				regulator-max-microvolt = <1800000>;
+				regulator-always-on;
+			};
+			/* LDO6 -> AVDD0V75, OTP 0.8V */
+			LDO_REG6 {
+				regulator-name = "AVDD0V75";
+				regulator-min-microvolt = <650000>;
+				regulator-max-microvolt = <1800000>;
+				regulator-always-on;
+			};
+			/* LDO7 -> AVDD1V8_AO, OTP 1.8V, shares reg with LDO8 */
+			LDO_REG7 {
+				regulator-name = "AVDD1V8_AO";
+				regulator-min-microvolt = <1625000>;
+				regulator-max-microvolt = <2000000>;
+				regulator-always-on;
+			};
+			/* LDO8 -> AVDD1V8, OTP 1.8V, shares reg with LDO7 */
+			vdd_avdd1v8: LDO_REG8 {
+				regulator-name = "AVDD1V8";
+				regulator-min-microvolt = <1625000>;
+				regulator-max-microvolt = <2000000>;
+				regulator-always-on;
+			};
+			/* LDO9 -> VDD_3V1_AO, OTP 3.1V */
+			vdd_3v1_ao: LDO_REG9 {
+				regulator-name = "VDD_3V1_AO";
+				regulator-min-microvolt = <1000000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-always-on;
+			};
+			/* LDO10 -> VDDIO_Z, OTP 3.1V (3.3V/1.8V selectable) */
+			vdd_avdd3v1: LDO_REG10 {
+				regulator-name = "VDDIO_Z";
+				regulator-min-microvolt = <1000000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-always-on;
+			};
+			/* LDO11: not wired on BY402, default name */
+			LDO_REG11 {
+				regulator-name = "LDO11";
+				regulator-min-microvolt = <1000000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-always-on;
+			};
+		};
+
+		/*
+		 * Power key, an MFD sub-device of the IP6232 core. The IRQ
+		 * comes from the PMIC node above (PMIC_INT/GPIOD_2) and the
+		 * pwrkey driver marks it wake capable, so a press wakes the
+		 * system from suspend.
+		 */
+		ip6232_pwrkey {
+			compatible = "injoinic,ip6232-pwrkey";
+			wakeup-source;
+			status = "ok";
+		};
+	};
+};
+
+#include "mesona9_cpufreq.dtsi"
+
+/*
+ * PMIC_INT: GPIOD_2, open drain, active low, external pull-up. The
+ * PMIC asserts it for the power key and the other PMIC events; keep
+ * it as a plain input with the internal pull-up as a fallback.
+ */
+&aobus_pinctrl {
+	func-gpio-periphs {
+		ip6232_int: group-ip6232-int-pin {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_D, 2, 0)>;
+			input-enable;
+			bias-pull-up;
+		};
+	};
+};

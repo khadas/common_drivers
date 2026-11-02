@@ -276,3 +276,31 @@
 
 #amlogic-debug-iotrace.ko
   kthread_cancel_work_sync
+
+#amlogic-mfd.ko
+  devm_mfd_add_devices
+  devm_regmap_add_irq_chip
+  regmap_get_device
+  regmap_irq_get_domain
+
+#amlogic-regulator.ko
+  rdev_get_regmap
+  regulator_disable_regmap
+  regulator_enable_regmap
+  regulator_is_enabled_regmap
+  regulator_list_voltage_linear_range
+  regulator_map_voltage_linear_range
+
+#amlogic-mfd.ko
+  devm_mfd_add_devices
+  devm_regmap_add_irq_chip
+  regmap_get_device
+  regmap_irq_get_domain
+
+#amlogic-regulator.ko
+  rdev_get_regmap
+  regulator_disable_regmap
+  regulator_enable_regmap
+  regulator_is_enabled_regmap
+  regulator_list_voltage_linear_range
+  regulator_map_voltage_linear_range

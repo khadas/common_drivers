@@ -209,6 +209,8 @@ AMLOGIC_COMMON_MODULES = [
     "//common_drivers/drivers/memory_ext:slab_large",
     "common_drivers/drivers/memory_ext/user_fault.ko",
     "//common_drivers/drivers/memory_ext:user_fault",
+    "common_drivers/drivers/mfd/amlogic-mfd.ko",
+    "//common_drivers/drivers/mfd:amlogic-mfd",
     "common_drivers/drivers/mmc/host/amlogic-mmc.ko",
     "//common_drivers/drivers/mmc/host:amlogic-mmc",
     "common_drivers/drivers/net/ethernet/stmicro/stmmac/amlogic-phy-debug.ko",

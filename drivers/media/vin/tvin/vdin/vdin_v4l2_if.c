@@ -689,7 +689,7 @@ static int vdin_vidioc_expbuf(struct file *file, void *priv,
 	return ret;
 }
 
-/* S_INPUT must finish negotiation before a separate GST process queries caps. */
+/* Wait for usable HDMI timing before negotiation or streaming. */
 static int vdin_v4l2_wait_signal(struct vdin_dev_s *devp)
 {
 	unsigned int elapsed, stable = 0;
@@ -1460,7 +1460,16 @@ static int vdin_vidioc_s_input(struct file *file, void *priv, unsigned int i)
 		devp->index, devp->v4l2_port_cur, tvin_port_str(devp->v4l2_port_cur),
 		devp->parm.info.status, tvin_sig_fmt_str(devp->parm.info.fmt));
 wait_signal:
+#ifdef CONFIG_AMLOGIC_MEDIA_TVIN_HDMI
+	/* Prepare an unplugged input without waiting for a source to appear. */
+	if (IS_HDMI_SRC(devp->parm.port) &&
+	    !(hdmirx_get_connect_info() & BIT(devp->parm.port - TVIN_PORT_HDMI0)))
+		return 0;
+#endif
 	ret = vdin_v4l2_wait_signal(devp);
+	/* Keep RX and its EDID armed for a late source; STREAMON still waits. */
+	if (ret == -ETIMEDOUT)
+		return 0;
 	if (ret) {
 		mutex_lock(&devp->fe_lock);
 		if (devp->flags & VDIN_FLAG_DEC_OPENED)

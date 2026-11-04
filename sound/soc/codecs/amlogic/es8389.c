@@ -21,6 +21,11 @@
 #include <linux/platform_device.h>
 #include <linux/slab.h>
 #include <linux/gpio/consumer.h>
+#include <linux/gpio/driver.h>
+#include <linux/pinctrl/consumer.h>
+#include <linux/pinctrl/pinconf-generic.h>
+#include <linux/property.h>
+#include <linux/string.h>
 #include <sound/core.h>
 #include <sound/pcm.h>
 #include <sound/pcm_params.h>
@@ -1219,6 +1224,64 @@ static void create_es8316_attrs(void) {
 	}
 }
 
+/*
+ * 配置耳机检测脚的上下拉。
+ *
+ * 本平台 pinctrl 驱动(pinctrl-amlogic-a4.c)在严格模式(.strict = true，见
+ * "pinctrl: a9: support conflict detection")下不允许同一根 pin 既被 pinctrl
+ * state 占用(mux_owner)又被 gpiod 申请(gpio_owner)，因此 DTS 里
+ * "pinctrl-0 = <&hp_det_pins>" + bias-disable 的写法会导致
+ * devm_gpiod_get("hp-det") 返回 -EINVAL。
+ *
+ * 这里改为在拿到 GPIO 之后用 pinconf 直接修改该脚的 bias：这条路走
+ * pinctrl_gpio_set_config() -> pinconf_set_config() -> aml_pinconf_set()，
+ * 只写 PULLEN/PULL 寄存器，不参与 pin 的归属检查，所以既能配 bias
+ * 又不触发冲突检测。
+ *
+ * 注意不能用 gpiod_set_config()：GKI 预编译内核
+ * (gki_image/kernel_aarch64/vmlinux.symvers) 没有导出该符号，外部模块会
+ * 报 "needs unknown symbol gpiod_set_config"；而 pinctrl_gpio_set_config()
+ * 是导出给模块的，做的也是同一件事。
+ *
+ * DTS: everest,hp-det-bias = "disable" / "pull-up" / "pull-down"
+ *      不写该属性则保持芯片默认上下拉。
+ */
+static void es8316_hp_det_apply_bias(struct device *dev,
+				     struct gpio_desc *desc)
+{
+	const char *bias;
+	unsigned long config;
+	struct gpio_chip *gc;
+	int gpio, ret;
+
+	if (device_property_read_string(dev, "everest,hp-det-bias", &bias))
+		return;
+
+	if (!strcmp(bias, "disable"))
+		config = PIN_CONFIG_BIAS_DISABLE;
+	else if (!strcmp(bias, "pull-up"))
+		config = PIN_CONFIG_BIAS_PULL_UP;
+	else if (!strcmp(bias, "pull-down"))
+		config = PIN_CONFIG_BIAS_PULL_DOWN;
+	else {
+		dev_warn(dev, "invalid everest,hp-det-bias \"%s\"\n", bias);
+		return;
+	}
+
+	gc = gpiod_to_chip(desc);
+	gpio = desc_to_gpio(desc);
+	if (!gc || gpio < 0) {
+		dev_warn(dev, "no gpio chip for hp-det\n");
+		return;
+	}
+
+	ret = pinctrl_gpio_set_config(gc, gpio - gc->base, config);
+	if (ret)
+		dev_warn(dev, "set hp-det bias \"%s\" failed: %d\n", bias, ret);
+	else
+		dev_info(dev, "hp-det bias set to \"%s\"\n", bias);
+}
+
 static int es8316_i2c_probe(struct i2c_client *i2c)
 {
 	struct es8316_priv *es8316;
@@ -1257,6 +1320,8 @@ static int es8316_i2c_probe(struct i2c_client *i2c)
 			 PTR_ERR(es8316->hp_det_gpiod));
 		es8316->hp_det_gpiod = NULL;
 	} else {
+		es8316_hp_det_apply_bias(&i2c->dev, es8316->hp_det_gpiod);
+
 		INIT_DELAYED_WORK(&es8316->work, hp_work);
 		es8316->hp_det_irq = gpiod_to_irq(es8316->hp_det_gpiod);
 		if (es8316->hp_det_irq < 0) {

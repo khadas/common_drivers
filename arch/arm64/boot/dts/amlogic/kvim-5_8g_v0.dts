@@ -1031,8 +1031,7 @@
 	    reg = <0x10>;
 	    status = "okay";
 	    hp-det-gpios = <&gpioy 5 GPIO_ACTIVE_LOW>;
-	    pinctrl-names = "default";
-	    pinctrl-0 = <&hp_det_pins>;
+	    everest,hp-det-bias = "disable";
 	};
 };
 
@@ -1313,28 +1312,6 @@
 		};
 	};
 };
-
-//&tdmc {
-//	pinctrl-names = "tdm_pins";
-//	pinctrl-0 = <&i2s_gpio_d_pins_1
-//		&tdm_d3_pins
-//		&tdmc_clk_pins>;
-//};
-
-//&spdifa {
-//		pinctrl-names = "spdif_pins", "spdif_pins_mute";
-//		pinctrl-0 = <&spdif_out_a_h4_pins>;
-//		pinctrl-1 = <&spdif_out_a_h4_mute_pins>;
-//};
-
-&periphs_pinctrl {
-	func-hp-det {
-		hp_det_pins: hp-det-pins {
-			pinmux = <AML_PINMUX(AMLOGIC_GPIO_Y, 5, 0)>;
-			bias-disable;
-		};
-	};
-}; /* end of periphs_pinctrl */
 
 &typec_mux {
 	status = "okay";

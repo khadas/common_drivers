@@ -148,6 +148,7 @@ void c4_isp_pps_disable(struct c4_isp_resizer *rsz)
 void c4_isp_shrk_enable(struct c4_isp_resizer *rsz)
 {
 	u32 shrk_mult = 1024 / ((1 << rsz->shrk_hratio) * rsz->shrk_vratio);
+	shrk_mult = (shrk_mult >= 512) ? 511 : shrk_mult;
 
 	c4_isp_disp_write(rsz->isp, C4_ISP_DISP_REG(DISP_SHRINK_CTRL, rsz->id),
 			  DISP_HV_SHRINK_EN(rsz->shrk_en) |

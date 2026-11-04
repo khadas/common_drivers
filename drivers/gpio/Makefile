@@ -16,5 +16,3 @@ $(MODULE_NAME)-$(CONFIG_AMLOGIC_GPIOLIB_SYSFS) += gpiolib-sysfs.o
 include $(srctree)/$(COMMON_DRIVERS_DIR)/drivers/gpio/irqchip/Makefile
 include $(srctree)/$(COMMON_DRIVERS_DIR)/drivers/gpio/pinctrl/Makefile
 include $(srctree)/$(COMMON_DRIVERS_DIR)/drivers/gpio/meson_pmic6b/Makefile
-
-obj-$(CONFIG_AMLOGIC_GPIO_SYSFS) += gpio_sysfs/

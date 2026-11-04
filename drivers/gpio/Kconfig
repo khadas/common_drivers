@@ -46,5 +46,3 @@ source "$(COMMON_DRIVERS_DIR)/drivers/gpio/pinctrl/Kconfig"
 source "$(COMMON_DRIVERS_DIR)/drivers/gpio/meson_pmic6b/Kconfig"
 
 endif # AMLOGIC_GPIO
-
-source "$(COMMON_DRIVERS_DIR)/drivers/gpio/gpio_sysfs/Kconfig"

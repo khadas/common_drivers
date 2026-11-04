@@ -14,6 +14,7 @@
 #include <linux/of.h>
 #include <linux/gpio/driver.h>
 #include <linux/amlogic/pmic/meson_pmic6b.h>
+#include <linux/amlogic/gpiolib.h>
 
 enum {
 	PMIC6B_GPIO1,
@@ -203,6 +204,7 @@ static int pmic6b_gpio_probe(struct platform_device *pdev)
 {
 	struct meson_pmic6b *pmic6 = dev_get_drvdata(pdev->dev.parent);
 	struct pmic6b_gpio *pmic6b_gpio;
+	int ret;
 
 	pmic6b_gpio = devm_kzalloc(&pdev->dev,
 				sizeof(*pmic6b_gpio), GFP_KERNEL);
@@ -223,8 +225,17 @@ static int pmic6b_gpio_probe(struct platform_device *pdev)
 	pmic6b_gpio->gpio_chip.base = -1;
 	platform_set_drvdata(pdev, pmic6b_gpio);
 
-	return devm_gpiochip_add_data(&pdev->dev, &pmic6b_gpio->gpio_chip,
-				      pmic6b_gpio);
+	ret = devm_gpiochip_add_data(&pdev->dev, &pmic6b_gpio->gpio_chip,
+				     pmic6b_gpio);
+	if (ret)
+		return ret;
+
+	/* gpiodev is only valid after gpiochip_add_data() succeeded */
+#if IS_ENABLED(CONFIG_AMLOGIC_GPIOLIB_SYSFS)
+	gpiochip_sysfs_register(pmic6b_gpio->gpio_chip.gpiodev);
+#endif
+
+	return 0;
 }
 
 static const struct of_device_id pmic6b_gpio_match_table[] = {

@@ -717,6 +717,18 @@ int gpiochip_sysfs_register(struct gpio_device *gdev)
 	if (!class_is_registered(&gpio_class))
 		return 0;
 
+	/* The backing chip may already be gone (device being removed) */
+	if (!chip)
+		return -ENODEV;
+
+	/*
+	 * Already registered: either by the driver itself (pinctrl-meson /
+	 * pinctrl-amlogic-a4) or by the scan in gpiolib_sysfs_module_init().
+	 * Keep the function idempotent so both paths can be used freely.
+	 */
+	if (gdev->mockdev)
+		return 0;
+
 	/*
 	 * For sysfs backward compatibility we need to preserve this
 	 * preferred parenting to the gpio_chip parent field, if set.
@@ -765,9 +777,42 @@ static void __maybe_unused gpiochip_sysfs_unregister(struct gpio_device *gdev)
 	}
 }
 
+/*
+ * We're not really looking for a device - we just want to iterate over the
+ * list and call this callback for each GPIO device. This is why this function
+ * always returns 0.
+ */
+static int gpiofind_sysfs_register(struct gpio_chip *gc, const void *data)
+{
+	struct gpio_device *gdev = gc->gpiodev;
+	int ret;
+
+	if (gdev->mockdev)
+		return 0;
+
+	ret = gpiochip_sysfs_register(gdev);
+	if (ret)
+		chip_err(gc, "failed to register the sysfs entry: %d\n", ret);
+
+	return 0;
+}
+
 int __init gpiolib_sysfs_module_init(void)
 {
-	return class_register(&gpio_class);
+	int status;
+
+	status = class_register(&gpio_class);
+	if (status < 0) {
+		pr_err("gpio: failed to register the sysfs class: %d\n", status);
+		return status;
+	}
+
+	/* Scan and register the gpio_chips which were added before the class
+	 * above existed (e.g. chips created by drivers loaded ahead of us).
+	 */
+	(void)gpio_device_find(NULL, gpiofind_sysfs_register);
+
+	return 0;
 }
 
 void __exit gpiolib_sysfs_module_exit(void)

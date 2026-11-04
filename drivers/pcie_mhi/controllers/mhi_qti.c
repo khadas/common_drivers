@@ -32,6 +32,7 @@
 #include "../core/mhi.h"
 #include "../core/mhi_internal.h"
 #include "mhi_qti.h"
+#include <linux/amlogic/aml_mbox.h>
 
 #ifdef QCOM_AP_AND_EFUSE_PCIE_SLEEP
 extern int pci_write_config_byte(const struct pci_dev *dev, int where, u8 val);
@@ -125,6 +126,58 @@ static const struct firmware_info firmware_table[] = {
 
 static int debug_mode;
 module_param_named(debug_mode, debug_mode, int, 0644);
+
+/*
+ * Amlogic: report the presence of the 5G module to BL30.
+ *
+ * GPIOAO_2 (PWR_CTL3) is the 5V rail of the PCIe slot and is driven by BL30
+ * during suspend. Cutting it makes the module lose power, so it re-enumerates
+ * on resume and PCIe errors out. Once the kernel knows the module is there,
+ * tell BL30 to keep the rail powered across suspend; with no module inserted
+ * BL30 keeps the original behavior (rail off) to save power.
+ */
+static struct mbox_chan *pcie5g_mbox_chan;
+
+static struct mbox_chan *aml_pcie5g_get_mbox(struct pci_dev *pci_dev)
+{
+	struct pci_host_bridge *hb = pci_find_host_bridge(pci_dev->bus);
+	/* pcie 控制器对应的 platform 设备，其 of_node 就是 dts 里的 pcie_a/pcie_b 节点 */
+	struct device *ctrl_dev = (hb && hb->dev.parent) ? hb->dev.parent : NULL;
+
+	if (!IS_ERR_OR_NULL(pcie5g_mbox_chan))
+		return pcie5g_mbox_chan;
+
+	/* mboxes 通常挂在 pcie 控制器节点上 */
+	if (ctrl_dev)
+		pcie5g_mbox_chan = aml_mbox_request_channel_byidx(ctrl_dev, 0);
+	/* 兜底：如果 dts 把 mboxes 写在了 pci 设备自己的节点上 */
+	if (IS_ERR_OR_NULL(pcie5g_mbox_chan))
+		pcie5g_mbox_chan = aml_mbox_request_channel_byidx(&pci_dev->dev, 0);
+	if (IS_ERR_OR_NULL(pcie5g_mbox_chan)) {
+		dev_warn(&pci_dev->dev, "no mbox chan for 5G power hold\n");
+		pcie5g_mbox_chan = NULL;
+	}
+
+	return pcie5g_mbox_chan;
+}
+
+static void aml_pcie5g_pwr_hold(struct pci_dev *pci_dev, bool hold)
+{
+	struct mbox_chan *chan = aml_pcie5g_get_mbox(pci_dev);
+	u32 val = hold ? 1 : 0;
+	int ret;
+
+	if (!chan)
+		return;
+
+	ret = aml_mbox_transfer_data(chan, MBOX_CMD_SET_PCIE5G_PWR,
+				     &val, sizeof(val), NULL, 0, MBOX_SYNC);
+	if (ret < 0)
+		dev_err(&pci_dev->dev, "notify bl30 5G pwr_hold=%u failed: %d\n",
+			val, ret);
+	else
+		dev_info(&pci_dev->dev, "notify bl30 5G pwr_hold=%u\n", val);
+}
 
 static int mhi_debugfs_trigger_m0(void *data, u64 val)
 {
@@ -910,6 +963,9 @@ int mhi_pci_probe(struct pci_dev *pci_dev,
 	pr_info("%s pci_dev->name = %s, domain=%d, bus=%d, slot=%d, vendor=%04X, device=%04X\n",
 		__func__, dev_name(&pci_dev->dev), domain, bus, slot, pci_dev->vendor, pci_dev->device);
 
+	/* PCIe device enumerated, the 5G module is inserted */
+	aml_pcie5g_pwr_hold(pci_dev, true);
+
 #if !defined(CONFIG_PCI_MSI)
         /* MT7621 RTL8198D EcoNet-EN7565 */
 	#error "pcie msi is not support by this soc! and i donot support INTx (SW1SDX55-2688)"
@@ -1011,6 +1067,9 @@ void mhi_pci_device_removed(struct pci_dev *pci_dev)
 	if (mhi_cntrl) {
 
 		struct mhi_dev *mhi_dev = mhi_controller_get_devdata(mhi_cntrl);
+
+		/* Module unplugged, let BL30 cut the 5V rail again in suspend */
+		aml_pcie5g_pwr_hold(pci_dev, false);
 
 #ifdef QCOM_AP_AND_EFUSE_PCIE_SLEEP
 		{

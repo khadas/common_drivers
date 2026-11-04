@@ -1424,6 +1424,7 @@
 	max-link-speed=<3>;
 	iommu-map = <0x0 &smmu 0x0 0x1000>;
 	wake-gpio = <&gpioa 12 GPIO_ACTIVE_HIGH>;
+	mboxes = <&mbox_fifo A9_REE2AO_PCIE5G>;
 	status = "okay";
 };
 

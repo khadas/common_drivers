@@ -34,6 +34,7 @@
 #define A9_REE2AO8       72
 #define A9_REE2AO9       73
 #define A9_REE2AO10      74
+#define A9_REE2AO11      75
 
 /* DSPA to ARMREE driver ID */
 #define A9_DSPA2REE0     129
@@ -71,6 +72,7 @@
 #define A9_REE2AO_ETH       A9_REE2AO7
 #define A9_REE2AO_SPINLOCK  A9_REE2AO8
 #define A9_REE2AO_IR        A9_REE2AO9
+#define A9_REE2AO_PCIE5G    A9_REE2AO11   /* 5G(PCIe) 休眠保电通知 */
 
 /* ARMREE to DSPA client ID */
 #define A9_REE2DSPA_DEV     A9_REE2DSPA0

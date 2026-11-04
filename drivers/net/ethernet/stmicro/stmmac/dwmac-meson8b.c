@@ -1135,10 +1135,10 @@ static int meson8b_suspend(struct device *dev)
 		dwmac->without_reset = 1;
 	} else {
 		set_wol_notify_bl31(dwmac, false);
-        pr_info("suspend: phy_wol=%d support_gpio_wol=%d internal_phy=%d\n",
+        pr_info("suspend: phy_wol=%d support_gpio_wol=%d internal_phy=%d priv->eth_priv.wol_ready=%d\n",
                 phy_wol, priv->eth_priv.support_gpio_wol,
-                priv->eth_priv.internal_phy);
-		if (!phy_wol && priv->eth_priv.internal_phy == 2) {
+                priv->eth_priv.internal_phy, priv->eth_priv.wol_ready);
+		if (priv->eth_priv.internal_phy == 2) {
 			/* E-PHY & EN_WOL */
 			if (priv->eth_priv.wol_ready && priv->eth_priv.support_gpio_wol) {
 				pr_info("suspend: exphy wol\n");

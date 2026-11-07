@@ -1825,6 +1825,7 @@
 
 &amhdmitx {
 	status = "okay";
+	vesa_mode_en = <1>;
 	enc_idx = <1>;
 	clk_source_idx = <1>;
 	drm_modeset_flag = <1>;

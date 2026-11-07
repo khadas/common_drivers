@@ -503,8 +503,11 @@ static void husb311_shutdown(struct i2c_client *client)
 	husb311_set_vbus(chip->tcpci, &chip->data, false, false);
 
 	disable_irq(client->irq);
-	/* Prevent cc data xfer. DP Altmode doesn't want this. */
-	tcpci_unregister_port(chip->tcpci);
+	/*
+	 * Keep the sink connection until platform power-off. Unregistering
+	 * the port disables sink VBUS and resets CC polarity, which can cut
+	 * the board's input supply while other devices are still shutting down.
+	 */
 	cancel_delayed_work_sync(&chip->pm_work);
 }
 

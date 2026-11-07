@@ -785,8 +785,8 @@
 				2 0 0 0
 				0 2 0 10
 				0xff 0 0 0>;
-			/* Existing PWM backlight; confirm adapter EN/PWM polarity. */
-			backlight_index = <0>;
+			/* Current TS047 adapter only; product backlight needs a new config. */
+			backlight_index = <2>;
 		};
 
 		ports {
@@ -1135,6 +1135,28 @@
 			bl_pwm_power = <2 0 /*pwm_gpio_index, pwm_gpio_off*/
 				10 10>; /*pwm_on_delay(ms), pwm_off_delay(ms)*/
 			en_sequence_reverse = <0>; /* 1 for reverse */
+		};
+
+		/*
+		 * Current TS047 adapter only: TPS61165 feedback dimming.
+		 * Lower PWM voltage increases LED current on this adapter.
+		 * The product will use new backlight hardware and its own config.
+		 */
+		backlight_2 {
+			index = <2>;
+			bl_name = "backlight_ts047";
+			bl_step_on_flag = <0>;
+			bl_level_in_scale = <255>;
+			bl_ctrl_method = <1>; /* PWM */
+			bl_power_attr = <0 1 0 200 200>;
+			pwm_duty_in_scale = <4095>;
+			bl_pwm_duty_dft = <4095>;
+			bl_pwm_port = "PWM_I";
+			/* Negative polarity: full duty holds GPIOY_1 low for maximum light. */
+			/* method, frequency (Hz), maximum/minimum active duty (0..4095) */
+			bl_pwm_attr = <0 180 4095 410>;
+			bl_pwm_power = <1 0 10 10>; /* GPIOY_1, low when disabled */
+			en_sequence_reverse = <0>;
 		};
 	};
 

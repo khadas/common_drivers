@@ -80,6 +80,8 @@ static int meson_dptx_get_modes(struct drm_connector *connector)
 	struct dptx_common *tx_comm;
 	struct meson_dptx_connector_state *dptx_state;
 	struct tx_timing *timing_list = NULL;
+	struct drm_display_mode *edid_mode, *tmp, *mode;
+	LIST_HEAD(edid_modes);
 	u64 sequence_id, new_sequence_id;
 	int count = 0;
 	unsigned long flags = 0;
@@ -99,6 +101,9 @@ static int meson_dptx_get_modes(struct drm_connector *connector)
 	if (raw_edid) {
 		edid = (struct edid *)raw_edid;
 		drm_connector_update_edid_property(connector, edid);
+		/* Keep EDID preferences, but expose only modes supported by the TX. */
+		drm_edid_connector_add_modes(connector);
+		list_splice_init(&connector->probed_modes, &edid_modes);
 	}
 
 	sequence_id = dptx_state->base_state.sequence_id;
@@ -129,6 +134,18 @@ static int meson_dptx_get_modes(struct drm_connector *connector)
 		meson_dptx_mode_probed_add(count, timing_list, connector);
 		vfree(timing_list);
 		timing_list = NULL;
+	}
+	list_for_each_entry_safe(edid_mode, tmp, &edid_modes, head) {
+		if (edid_mode->type & DRM_MODE_TYPE_PREFERRED) {
+			list_for_each_entry(mode, &connector->probed_modes, head) {
+				if (drm_mode_match(mode, edid_mode,
+						   DRM_MODE_MATCH_TIMINGS | DRM_MODE_MATCH_CLOCK |
+						   DRM_MODE_MATCH_FLAGS))
+					mode->type |= DRM_MODE_TYPE_PREFERRED;
+			}
+		}
+		list_del(&edid_mode->head);
+		drm_mode_destroy(connector->dev, edid_mode);
 	}
 
 	DRM_DEBUG("%s get %d modes\n", __func__, count);

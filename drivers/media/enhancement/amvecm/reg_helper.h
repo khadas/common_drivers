@@ -152,6 +152,10 @@ static u32 offset_addr(u32 addr)
 	if (chip_type_id == chip_s5)
 		return addr;
 
+	/* A9 places the VPP1 post matrix at 0x6490 instead of 0x5990. */
+	if (chip_type_id == chip_a9 && addr >= 0x5990 && addr <= 0x599d)
+		return addr + 0xb00;
+
 	if (chip_type_id == chip_txhd2)
 		lc_offset = 0x200;
 

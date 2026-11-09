@@ -763,6 +763,7 @@ static void lcd_act_timing_update_to_vinfo(struct aml_lcd_drv_s *pdrv)
 			pdrv->vmode_mgr.cur_vmode_info->base_fr);
 	}
 
+	pdrv->vinfo.name = pdrv->output_name;
 	pdrv->vinfo.mode = VMODE_LCD;
 	pdrv->vinfo.width = ptiming->h_active;
 	pdrv->vinfo.height = ptiming->v_active;

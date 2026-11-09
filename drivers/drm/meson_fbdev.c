@@ -5,6 +5,7 @@
 
 #include <drm/drm.h>
 #include <drm/drmP.h>
+#include <drm/drm_connector.h>
 #include <drm/drm_fb_helper.h>
 #include <drm/drm_crtc_helper.h>
 #include <drm/drm_atomic.h>
@@ -1050,6 +1051,70 @@ static struct device_attribute fbdev_device_attrs[] = {
 	__ATTR(force_free_mem, 0644, show_force_free_mem, store_force_free_mem),
 };
 
+static int am_meson_fbdev_initial_config(struct drm_fb_helper *helper)
+{
+	struct drm_device *dev = helper->dev;
+	struct drm_connector_list_iter iter;
+	struct drm_connector *connector, *fallback = NULL;
+	int ret;
+
+	/* Prefer the modes of a real display, including DP. */
+	ret = drm_fb_helper_initial_config(helper);
+	if (ret || !helper->deferred_setup)
+		return ret;
+
+	/*
+	 * Keep creating fbdev nodes on a headless boot for later hotplug.
+	 * Borrow HDMI's fallback modes only while initializing the fb helper;
+	 * leaving DRM_FORCE_ON set exposes a phantom monitor to userspace.
+	 * This runs before drm_dev_register(), with no userspace modesets.
+	 */
+	mutex_lock(&dev->mode_config.mutex);
+	drm_connector_list_iter_begin(dev, &iter);
+	drm_for_each_connector_iter(connector, &iter) {
+		if (connector->connector_type == DRM_MODE_CONNECTOR_WRITEBACK)
+			continue;
+
+		if (connector->status == connector_status_connected) {
+			if (fallback)
+				drm_connector_put(fallback);
+			fallback = NULL;
+			break;
+		}
+
+		/* Preserve explicit connector overrides, including force-off. */
+		if (!fallback && connector->force == DRM_FORCE_UNSPECIFIED &&
+		    (connector->connector_type == DRM_MODE_CONNECTOR_HDMIA ||
+		     connector->connector_type == DRM_MODE_CONNECTOR_HDMIB)) {
+			drm_connector_get(connector);
+			fallback = connector;
+		}
+	}
+	if (fallback)
+		fallback->force = DRM_FORCE_ON;
+	drm_connector_list_iter_end(&iter);
+	mutex_unlock(&dev->mode_config.mutex);
+
+	if (!fallback)
+		return 0;
+
+	ret = drm_fb_helper_initial_config(helper);
+
+	/* Restore HPD detection even if framebuffer initialization failed. */
+	mutex_lock(&dev->mode_config.mutex);
+	fallback->force = DRM_FORCE_UNSPECIFIED;
+	fallback->funcs->fill_modes(fallback, dev->mode_config.max_width,
+				    dev->mode_config.max_height);
+	mutex_unlock(&dev->mode_config.mutex);
+	drm_connector_put(fallback);
+
+	/* Drop the temporary HDMI modeset, but keep the registered fbdev. */
+	if (!ret && helper->fb)
+		drm_fb_helper_hotplug_event(helper);
+
+	return ret;
+}
+
 struct meson_drm_fbdev *am_meson_create_drm_fbdev(struct drm_device *dev,
 					    struct drm_plane *plane)
 {
@@ -1081,7 +1146,7 @@ struct meson_drm_fbdev *am_meson_create_drm_fbdev(struct drm_device *dev,
 		goto err_free;
 	}
 
-	ret = drm_fb_helper_initial_config(helper);
+	ret = am_meson_fbdev_initial_config(helper);
 	if (ret < 0) {
 		dev_err(dev->dev, "Failed to set initial hw config - %d.\n",
 			ret);

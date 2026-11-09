@@ -804,9 +804,6 @@ static void am_meson_load_logo(struct drm_device *dev,
 			continue;
 		}
 
-		if (!strcmp("none", meson_fb->logo->outputmode) && (0 == idx))
-			connector->force = DRM_FORCE_ON;
-
 		if (drm_modeset_is_locked(&dev->mode_config.connection_mutex))
 			drm_modeset_unlock(&dev->mode_config.connection_mutex);
 		num_modes = connector->funcs->fill_modes(connector,

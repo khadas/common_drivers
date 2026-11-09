@@ -6,6 +6,7 @@
 #include <drm/drm.h>
 #include <drm/drmP.h>
 #include <drm/drm_connector.h>
+#include <drm/drm_client.h>
 #include <drm/drm_fb_helper.h>
 #include <drm/drm_crtc_helper.h>
 #include <drm/drm_atomic.h>
@@ -872,6 +873,65 @@ static struct fb_ops meson_drm_fbdev_ops = {
 #endif
 };
 
+/* The console client owns its framebuffer until the last fbdev user closes it. */
+static void am_meson_console_release_fb(struct drm_fb_helper *helper,
+					void __iomem *screen_base)
+{
+	struct meson_drm_fbdev *fbdev = container_of(helper, struct meson_drm_fbdev, base);
+
+	/* Both DMA and ION fbdev buffers are mapped with vmap(). */
+	if (fbdev->fb_gem && !IS_ERR_OR_NULL(screen_base))
+		vunmap((void *)screen_base);
+	if (helper->fb) {
+		drm_framebuffer_put(helper->fb);
+		helper->fb = NULL;
+	}
+	fbdev->fb_gem = NULL;
+}
+
+static void am_meson_console_destroy(struct drm_fb_helper *helper)
+{
+	struct meson_drm_fbdev *fbdev = container_of(helper, struct meson_drm_fbdev, base);
+	void __iomem *screen_base = helper->info ? helper->info->screen_base : NULL;
+
+	/* Stop helper users before unmapping the buffer; fini also releases fb_info. */
+	drm_fb_helper_fini(helper);
+	am_meson_console_release_fb(helper, screen_base);
+	drm_client_release(&helper->client);
+	drm_fb_helper_unprepare(helper);
+	kfree(fbdev);
+}
+
+static void am_meson_console_fb_destroy(struct fb_info *info)
+{
+	am_meson_console_destroy(info->par);
+}
+
+static int am_meson_console_fb_open(struct fb_info *info, int user)
+{
+	if (user && !try_module_get(THIS_MODULE))
+		return -ENODEV;
+	return 0;
+}
+
+static int am_meson_console_fb_release(struct fb_info *info, int user)
+{
+	if (user)
+		module_put(THIS_MODULE);
+	return 0;
+}
+
+static const struct fb_ops meson_drm_console_ops = {
+	.owner = THIS_MODULE,
+	.fb_open = am_meson_console_fb_open,
+	.fb_release = am_meson_console_fb_release,
+	.fb_destroy = am_meson_console_fb_destroy,
+	.fb_mmap = am_meson_fbdev_mmap,
+	__FB_DEFAULT_DMAMEM_OPS_RDWR,
+	__FB_DEFAULT_DMAMEM_OPS_DRAW,
+	DRM_FB_HELPER_DEFAULT_OPS,
+};
+
 static int am_meson_drm_fbdev_modeset_create(struct drm_fb_helper *helper)
 {
 	struct drm_device *dev = helper->dev;
@@ -898,9 +958,13 @@ static int am_meson_drm_fbdev_probe(struct drm_fb_helper *helper,
 	struct drm_framebuffer *fb;
 	struct fb_info *fbi;
 	unsigned int bytes_per_pixel;
+	bool console = helper->client.funcs;
 	int ret;
 
-	if (private->ui_config.overlay_flag == 1) {
+	if (console) {
+		/* Size the console from the actual DRM modes, including cloned outputs. */
+		sizes = *sizesxx;
+	} else if (private->ui_config.overlay_flag == 1) {
 		sizes.fb_width = private->ui_config.overlay_ui_w;
 		sizes.fb_height = private->ui_config.overlay_ui_h;
 		sizes.surface_width = private->ui_config.overlay_fb_w;
@@ -915,7 +979,7 @@ static int am_meson_drm_fbdev_probe(struct drm_fb_helper *helper,
 	}
 
 	/* Use the active DRM mode for the primary fbdev. */
-	if (!private->ui_config.overlay_flag && sizesxx) {
+	if (!console && !private->ui_config.overlay_flag && sizesxx) {
 		u32 width = sizesxx->fb_width;
 		u32 height = sizesxx->fb_height;
 		struct vinfo_s *vinfo = get_current_vinfo();
@@ -929,13 +993,13 @@ static int am_meson_drm_fbdev_probe(struct drm_fb_helper *helper,
 		sizes.surface_width = width;
 		sizes.surface_height = height * 2;
 	}
-
-	sizes.surface_depth = PREFERRED_DEPTH;
+	if (!console)
+		sizes.surface_depth = PREFERRED_DEPTH;
 
 	bytes_per_pixel = DIV_ROUND_UP(sizes.surface_bpp, 8);
 	mode_cmd.width = sizes.surface_width;
 	mode_cmd.height = sizes.surface_height;
-	mode_cmd.pixel_format = drm_mode_legacy_fb_format(sizes.surface_bpp, PREFERRED_DEPTH);
+	mode_cmd.pixel_format = drm_mode_legacy_fb_format(sizes.surface_bpp, sizes.surface_depth);
 	mode_cmd.pitches[0] = ALIGN(mode_cmd.width * bytes_per_pixel, 64);
 
 	DRM_INFO("fb=%dx%d, surface=%dx%d, bpp=%d\n",
@@ -953,23 +1017,35 @@ static int am_meson_drm_fbdev_probe(struct drm_fb_helper *helper,
 		return ret;
 	}
 
-	helper->fb = am_meson_drm_framebuffer_init(dev, &mode_cmd,
-						   fbdev->fb_gem);
+	helper->fb = am_meson_fb_alloc(dev, &mode_cmd, fbdev->fb_gem);
 	if (IS_ERR(helper->fb)) {
 		dev_err(dev->dev, "Failed to allocate DRM framebuffer.\n");
 		ret = PTR_ERR(helper->fb);
+		helper->fb = NULL;
 		goto err_release_fbi;
 	}
 	fb = helper->fb;
 
 	fbi->par = helper;
-	fbi->fbops = &meson_drm_fbdev_ops;
+	fbi->fbops = console ? &meson_drm_console_ops : &meson_drm_fbdev_ops;
 	fbi->skip_vt_switch = true;
 	fbi->screen_size = fb->pitches[0] * fb->height;
 	fbi->fix.smem_len = fbi->screen_size;
 
 	drm_fb_helper_fill_info(fbi, helper, &sizes);
-	am_meson_drm_fbdev_modeset_create(helper);
+	if (console) {
+		fbi->flags |= FBINFO_VIRTFB; /* GEM buffer mapped into kernel virtual memory. */
+		ret = am_meson_fbdev_alloc_fb_gem(fbi);
+		if (!ret && IS_ERR_OR_NULL(fbi->screen_base))
+			ret = PTR_ERR(fbi->screen_base) ?: -ENOMEM;
+		if (ret) {
+			am_meson_console_release_fb(helper, fbi->screen_base);
+			goto err_release_fbi;
+		}
+		memset_io(fbi->screen_base, 0, fbi->screen_size);
+	} else {
+		am_meson_drm_fbdev_modeset_create(helper);
+	}
 
 	DRM_INFO("xres=%dx%d, xres_virtual=%dx%d, bpp=%d, screen_size=%ld\n",
 		fbi->var.xres, fbi->var.yres,
@@ -978,7 +1054,7 @@ static int am_meson_drm_fbdev_probe(struct drm_fb_helper *helper,
 	return 0;
 
 err_release_fbi:
-	drm_fb_helper_fini(helper);
+	drm_fb_helper_release_info(helper);
 	return ret;
 }
 
@@ -1181,34 +1257,12 @@ err_free:
 	return NULL;
 }
 
-int am_meson_drm_fbdev_init(struct drm_device *dev)
+static int am_meson_fbdev_init_overlays(struct drm_device *dev)
 {
 	struct meson_drm *drmdev = dev->dev_private;
 	struct meson_drm_fbdev *fbdev;
 	struct am_osd_plane *osd_plane;
 	int i, fbdev_cnt = 0;
-	int ret = 0;
-
-	DRM_INFO("%s in\n", __func__);
-
-	ret = am_meson_fbdev_parse_config(dev);
-	if (ret) {
-		DRM_ERROR("don't find fbdev_sizes, please config it\n");
-		return ret;
-	}
-
-	if (drmdev->primary_plane) {
-		drmdev->ui_config.overlay_flag = 0;
-		fbdev = am_meson_create_drm_fbdev(dev, drmdev->primary_plane);
-		if (fbdev) {
-			fbdev->zorder = OSD_PLANE_BEGIN_ZORDER + drmdev->fbdev_zorder[0];
-			fbdev_cnt++;
-			MESON_DRM_FBDEV("create fbdev(%p) for primary plane, zorder=(%d %d)\n",
-				fbdev, drmdev->fbdev_zorder[i], fbdev->zorder);
-		} else {
-			DRM_ERROR("create fbdev for primary plane failed\n");
-		}
-	}
 
 	/*only create fbdev for viu1*/
 	for (i = 0; i < MESON_MAX_OSD; i++) {
@@ -1233,6 +1287,141 @@ int am_meson_drm_fbdev_init(struct drm_device *dev)
 		}
 	}
 
+	return fbdev_cnt;
+}
+
+static int am_meson_console_hotplug(struct drm_client_dev *client)
+{
+	struct drm_fb_helper *helper = drm_fb_helper_from_client(client);
+	struct meson_drm *priv = client->dev->dev_private;
+	int ret;
+
+	/* fb_set_suspend() alone does not stop DRM client modesets. */
+	if (priv->fbdev_suspended) {
+		priv->fbdev_hotplug_pending = true;
+		return 0;
+	}
+
+	if (helper->fb)
+		return drm_fb_helper_hotplug_event(helper);
+
+	ret = drm_fb_helper_initial_config(helper);
+	if (ret) {
+		am_meson_console_release_fb(helper,
+					    helper->info ? helper->info->screen_base : NULL);
+		drm_fb_helper_release_info(helper);
+		helper->deferred_setup = true;
+		return ret;
+	}
+
+	/* Keep fb0 for the console when Type-C negotiation finishes late. */
+	if (helper->info) {
+		am_meson_fbdev_init_overlays(client->dev);
+		client->dev->fb_helper = helper;
+	}
+	return 0;
+}
+
+static int am_meson_console_restore(struct drm_client_dev *client)
+{
+	struct meson_drm *priv = client->dev->dev_private;
+
+	if (priv->fbdev_suspended) {
+		priv->fbdev_hotplug_pending = true;
+		return 0;
+	}
+
+	return drm_fb_helper_restore_fbdev_mode_unlocked(drm_fb_helper_from_client(client));
+}
+
+static void am_meson_console_unregister(struct drm_client_dev *client)
+{
+	struct drm_fb_helper *helper = drm_fb_helper_from_client(client);
+	struct meson_drm *priv = client->dev->dev_private;
+
+	priv->fbdev_console = NULL;
+	if (helper->info)
+		drm_fb_helper_unregister_info(helper);
+	else
+		am_meson_console_destroy(helper);
+}
+
+static const struct drm_client_funcs meson_drm_console_client_funcs = {
+	.owner = THIS_MODULE,
+	.hotplug = am_meson_console_hotplug,
+	.restore = am_meson_console_restore,
+	.unregister = am_meson_console_unregister,
+};
+
+static int am_meson_console_init(struct drm_device *dev)
+{
+	struct meson_drm *priv = dev->dev_private;
+	struct meson_drm_fbdev *fbdev;
+	struct drm_fb_helper *helper;
+	int ret;
+
+	fbdev = kzalloc(sizeof(*fbdev), GFP_KERNEL);
+	if (!fbdev)
+		return -ENOMEM;
+	fbdev->plane = priv->primary_plane;
+	helper = &fbdev->base;
+	drm_fb_helper_prepare(dev, helper, PREFERRED_BPP, &meson_drm_fb_helper_funcs);
+	ret = drm_client_init(dev, &helper->client, "meson-fbcon",
+			      &meson_drm_console_client_funcs);
+	if (ret)
+		goto err_unprepare;
+	ret = drm_fb_helper_init(dev, helper);
+	if (ret)
+		goto err_client;
+	priv->fbdev_console = fbdev;
+	return 0;
+
+err_client:
+	drm_client_release(&helper->client);
+err_unprepare:
+	drm_fb_helper_unprepare(helper);
+	kfree(fbdev);
+	return ret;
+}
+
+void am_meson_drm_fbdev_register(struct drm_device *dev)
+{
+	struct meson_drm *priv = dev->dev_private;
+
+	if (priv->fbdev_console)
+		drm_client_register(&priv->fbdev_console->base.client);
+}
+
+int am_meson_drm_fbdev_init(struct drm_device *dev)
+{
+	struct meson_drm *drmdev = dev->dev_private;
+	struct meson_drm_fbdev *fbdev;
+	const char *connector = get_uboot_connector0_type();
+	int fbdev_cnt = 0;
+	int ret;
+
+	ret = am_meson_fbdev_parse_config(dev);
+	if (ret) {
+		DRM_ERROR("don't find fbdev_sizes, please config it\n");
+		return ret;
+	}
+
+	/* No boot stream to inherit: let HPD and EDID initialize the console. */
+	if (drmdev->primary_plane && connector && !strncmp(connector, "DP-", 3) &&
+	    !get_vout_mode_uboot_state())
+		return am_meson_console_init(dev);
+
+	if (drmdev->primary_plane) {
+		drmdev->ui_config.overlay_flag = 0;
+		fbdev = am_meson_create_drm_fbdev(dev, drmdev->primary_plane);
+		if (fbdev) {
+			fbdev->zorder = OSD_PLANE_BEGIN_ZORDER + drmdev->fbdev_zorder[0];
+			fbdev_cnt++;
+		} else {
+			DRM_ERROR("create fbdev for primary plane failed\n");
+		}
+	}
+	fbdev_cnt += am_meson_fbdev_init_overlays(dev);
 	DRM_INFO("%s create %d out\n", __func__, fbdev_cnt);
 	return 0;
 }
@@ -1244,6 +1433,12 @@ void am_meson_drm_fbdev_fini(struct drm_device *dev)
 	struct drm_fb_helper *helper;
 	struct fb_info *fbinfo;
 	int i;
+
+	/* Bind failed before the console client could be registered. */
+	if (private->fbdev_console) {
+		am_meson_console_destroy(&private->fbdev_console->base);
+		private->fbdev_console = NULL;
+	}
 
 	for (i = 0; i < MESON_MAX_OSD; i++) {
 		fbdev = private->osd_fbdevs[i];

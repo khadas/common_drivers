@@ -625,6 +625,9 @@ static int am_meson_drm_bind(struct device *dev)
 	register_early_suspend(&early_suspend);
 #endif
 
+#ifdef CONFIG_AMLOGIC_DRM_EMULATE_FBDEV
+	am_meson_drm_fbdev_register(drm);
+#endif
 	return 0;
 
 err_drm_dev_unregister:
@@ -937,6 +940,13 @@ static void am_meson_drm_fb_suspend(struct drm_device *drm)
 	struct meson_drm_fbdev *fbdev;
 	struct meson_drm *priv = drm->dev_private;
 
+	/* Drain client modesets before saving state and resetting it on resume. */
+	mutex_lock(&drm->clientlist_mutex);
+	priv->fbdev_suspended = true;
+	mutex_unlock(&drm->clientlist_mutex);
+
+	if (priv->fbdev_console)
+		drm_fb_helper_set_suspend_unlocked(&priv->fbdev_console->base, 1);
 	for (i = 0; i < MESON_MAX_OSD; i++) {
 		fbdev = priv->osd_fbdevs[i];
 		if (fbdev)
@@ -949,14 +959,25 @@ static void am_meson_drm_fb_resume(struct drm_device *drm)
 {
 #ifdef CONFIG_AMLOGIC_DRM_EMULATE_FBDEV
 	int i;
+	bool hotplug;
 	struct meson_drm_fbdev *fbdev;
 	struct meson_drm *priv = drm->dev_private;
 
+	if (priv->fbdev_console)
+		drm_fb_helper_set_suspend_unlocked(&priv->fbdev_console->base, 0);
 	for (i = 0; i < MESON_MAX_OSD; i++) {
 		fbdev = priv->osd_fbdevs[i];
 		if (fbdev)
 			drm_fb_helper_set_suspend(&fbdev->base, 0);
 	}
+
+	mutex_lock(&drm->clientlist_mutex);
+	priv->fbdev_suspended = false;
+	hotplug = priv->fbdev_hotplug_pending;
+	priv->fbdev_hotplug_pending = false;
+	mutex_unlock(&drm->clientlist_mutex);
+	if (hotplug)
+		drm_client_dev_hotplug(drm);
 #endif
 }
 

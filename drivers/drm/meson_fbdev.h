@@ -9,6 +9,7 @@
 #include <drm/drm_fb_helper.h>
 
 int am_meson_drm_fbdev_init(struct drm_device *dev);
+void am_meson_drm_fbdev_register(struct drm_device *dev);
 void am_meson_drm_fbdev_fini(struct drm_device *dev);
 
 /*keep sync with amlogic osd/fbdev.*/

@@ -238,7 +238,7 @@ static irqreturn_t husb311_irq(int irq, void *dev_id)
 
 	/* Some dp sink monitor notify hpd attention every time suspending and block suspend,
 	 * thus forming supend -> trigger abort ->suspend dead loop.
-	 * Reset upon resuming.
+	 * Process pending alerts after resuming.
 	 */
 	//pm_wakeup_event(chip->dev, PD_ACTIVITY_TIMEOUT_MS);
 
@@ -544,34 +544,29 @@ static int husb311_pm_resume(struct device *dev)
 	struct i2c_client *client = to_i2c_client(dev);
 	int ret = 0;
 	u8 filter = 0x0F;
-	u16 status = 0;
 
 	if (chip->irq_wake_enabled) {
 		disable_irq_wake(client->irq);
 		chip->irq_wake_enabled = false;
 	}
 
-	/* cc change & data event may ocur multiple times and hard to resolve, so reset. */
-	ret = husb311_read16(chip, TCPC_ALERT, &status);
-
 	/*
-	 * When the cc was active or power of husb311 is lost or i2c read failed
-	 * in PM S/R process, we must reset the tcpm port first to ensure the
-	 * devices can attach again.
+	 * Pending CC/PD alerts belong to the IRQ handler. In particular, an
+	 * RX alert may be a DP Attention message, not a lost connection. Reset
+	 * only if the controller lost its configuration or cannot be read.
 	 *
 	 * The TCPC_FILTER we amended its value to 0x0F in husb311_init, so if
 	 * husb311 powered off in suspend, the value would reset to default.
 	 */
-	if (!ret)
-		ret = husb311_read8(chip, HUSB311_TCPC_FILTER, &filter);
+	ret = husb311_read8(chip, HUSB311_TCPC_FILTER, &filter);
 
 	/*
 	 * A successful regmap_raw_read() fills the output buffer;
 	 * the read error is checked before this value is used.
 	 */
 	/* coverity[uninit_use:SUPPRESS] */
-	if (ret < 0 || status || filter != 0x0F) {
-		dev_dbg(chip->dev, "ALERT 0x%04x filter 0x%02x ret %d\n", status, filter, ret);
+	if (ret < 0 || filter != 0x0F) {
+		dev_dbg(chip->dev, "filter 0x%02x ret %d\n", filter, ret);
 		ret = husb311_sw_reset(chip);
 		if (ret < 0) {
 			dev_err(chip->dev, "fail to soft reset, ret = %d\n", ret);

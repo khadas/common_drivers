@@ -1297,9 +1297,9 @@ static void meson_dptx_hpd_cb(void *data)
 	} else {
 		meson_dptx->hdcp_rx_type = drm_dptx_common_get_rx_hdcp_cap(tx_comm);
 	}
+	/* Refresh connector status before notifying DRM clients/userspace. */
 	if (!meson_tx_is_deepsuspend(&tx_comm->base))
-		meson_drm_kms_helper_hotplug_event(connector,
-					   meson_tx_get_hpd_state(&tx_comm->base));
+		drm_connector_helper_hpd_irq_event(connector);
 }
 
 struct meson_range_prop_info {

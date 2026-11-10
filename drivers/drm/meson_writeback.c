@@ -72,7 +72,7 @@ static int meson_writeback_connector_atomic_check(struct drm_connector *conn,
 	DRM_DEBUG("am_drm_writeback: %d\n", __LINE__);
 
 	conn_state = drm_atomic_get_new_connector_state(state, conn);
-	if (!conn_state || !conn_state->crtc)
+	if (!conn_state)
 		return -EINVAL;
 
 	if (!conn_state->writeback_job)

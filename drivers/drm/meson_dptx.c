@@ -97,15 +97,6 @@ static int meson_dptx_get_modes(struct drm_connector *connector)
 	if (!meson_dptx || !meson_dptx->dptx_dev || !tx_comm)
 		return count;
 
-	raw_edid = meson_tx_get_raw_edid(&tx_comm->base);
-	if (raw_edid) {
-		edid = (struct edid *)raw_edid;
-		drm_connector_update_edid_property(connector, edid);
-		/* Keep EDID preferences, but expose only modes supported by the TX. */
-		drm_edid_connector_add_modes(connector);
-		list_splice_init(&connector->probed_modes, &edid_modes);
-	}
-
 	sequence_id = dptx_state->base_state.sequence_id;
 	new_sequence_id = meson_tx_get_hpd_hw_sequence_id(&tx_comm->base);
 	/*
@@ -122,6 +113,16 @@ static int meson_dptx_get_modes(struct drm_connector *connector)
 		DRM_INFO("%s[%d] edid_parsing:%d\n", __func__, __LINE__,
 			tx_comm->base.rxcap.edid_parsing);
 		spin_unlock_irqrestore(&tx_comm->edid_spinlock, flags);
+	}
+
+	/* Raw EDID is available only after the receiver capabilities are parsed. */
+	raw_edid = meson_tx_get_raw_edid(&tx_comm->base);
+	edid = (struct edid *)raw_edid;
+	drm_connector_update_edid_property(connector, edid);
+	if (edid) {
+		/* Keep EDID preferences, but expose only modes supported by the TX. */
+		drm_edid_connector_add_modes(connector);
+		list_splice_init(&connector->probed_modes, &edid_modes);
 	}
 
 	/* get vrr capability */
@@ -201,6 +202,12 @@ static int meson_dptx_atomic_check(struct drm_connector *connector,
 	meson_crtc_state = to_am_meson_crtc_state(new_crtc_state);
 
 	if (state->allow_modeset) {
+		/* HPD loss disables the output even if userspace keeps the same mode. */
+		if (new_crtc_state->active &&
+		    meson_tx_get_hpd_state(&tx_comm->base) &&
+		    !dptx_common_get_ready_state(tx_comm))
+			new_crtc_state->connectors_changed = true;
+
 		DRM_DEBUG("update[%d], frac_mode[%d %d]\n",
 			new_state->update,
 			curr_state->base_state.para.frac_mode,

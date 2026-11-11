@@ -1146,10 +1146,10 @@
 			};
 
 			spi_nfc: spi@8d000 {
-				compatible = "amlogic,spi-nfc";
+				compatible = "amlogic,a9-spi-nfc", "amlogic,spi-nfc";
 				status = "disabled";
 				reg = <0x0 0x8d000 0x0 0x200>,
-					<0x0 0x8c000 0x0 0xc>,
+					<0x0 0x8c000 0x0 0x50>,
 					<0x0 0x10180 0x0 0x4>;
 				clocks = <&clkc CLKID_SYS_SD_EMMC_C>,
 						<&scmi_clk CLKID_FCLK_DIV2>;

@@ -36,6 +36,17 @@
 
 #define REG_MAX				0x80
 
+#define SD_EMMC_ADJUST			0x0c
+#define SD_EMMC_START			0x40
+#define SD_EMMC_CFG			0x44
+#define SD_EMMC_STATUS			0x48
+#define SD_EMMC_IRQ_EN			0x4c
+#define SD_EMMC_CFG_BL_LEN_512		(9 << 4)
+#define SD_EMMC_CFG_RESP_TIMEOUT_256	(8 << 8)
+#define SD_EMMC_CFG_RC_CC_16		(4 << 12)
+#define SD_EMMC_CFG_AUTO_CLK		BIT(23)
+#define SD_EMMC_CLK_SRC_DIV2		BIT(6)
+
 #define CMD_PROG_LOAD                   0x02
 #define CMD_PROG_LOAD_RDM_DATA          0x84
 #define CMD_PROG_LOAD_X4                0x32
@@ -168,7 +179,6 @@ static int spi_nfc_buffer_init(struct spi_nfc *spi_nfc)
 static void spi_nfc_buffer_free(struct spi_nfc *spi_nfc)
 {
 	kfree(spi_nfc->data_buf);
-	kfree(spi_nfc->info_buf);
 }
 
 static void spi_nfc_auto_oob_ops(u8 *info, u8 *oob_pos, int ecc_steps, bool set)
@@ -595,13 +605,30 @@ static int spi_nfc_transfer_one(struct spi_controller *master,
 	return 0;
 }
 
+static int spi_nfc_reset_sd_emmc(struct spi_nfc *spi_nfc)
+{
+	static const struct reg_sequence init[] = {
+		{ SD_EMMC_IRQ_EN, 0 },
+		{ SD_EMMC_START, 0 },
+		{ SD_EMMC_STATUS, GENMASK(15, 0) },
+		{ SD_EMMC_ADJUST, 0 },
+		{ SD_EMMC_CFG, SD_EMMC_CFG_BL_LEN_512 |
+			       SD_EMMC_CFG_RESP_TIMEOUT_256 |
+			       SD_EMMC_CFG_RC_CC_16 | SD_EMMC_CFG_AUTO_CLK },
+	};
+
+	/* A9 shares eMMC tuning and descriptor state with the SPI NFC. */
+	return regmap_multi_reg_write(spi_nfc->regmap[EMMC_IDX], init,
+				     ARRAY_SIZE(init));
+}
+
 static int spi_nfc_clk_init(struct spi_nfc *spi_nfc,
 			    struct platform_device *pdev)
 {
 	struct device_node *np = pdev->dev.of_node;
 	struct clk_init_data init = {0};
 	const char *fix_div2_pll_name[1];
-	u32 nand_clk_ctrl;
+	u32 nand_clk_ctrl, value;
 	int ret;
 
 	spi_nfc->clk_gate = devm_clk_get(spi_nfc->dev, "gate");
@@ -619,26 +646,38 @@ static int spi_nfc_clk_init(struct spi_nfc *spi_nfc,
 	spi_nfc->fix_div2_pll = devm_clk_get(spi_nfc->dev, "fdiv2pll");
 	if (IS_ERR(spi_nfc->fix_div2_pll)) {
 		dev_err(spi_nfc->dev, "failed to get fix pll\n");
-		return PTR_ERR(spi_nfc->fix_div2_pll);
+		ret = PTR_ERR(spi_nfc->fix_div2_pll);
+		goto disable_gate;
 	}
 
 	ret = clk_prepare_enable(spi_nfc->fix_div2_pll);
 	if (ret) {
 		dev_err(spi_nfc->dev, "failed to enable fix pll\n");
-		return ret;
+		goto disable_gate;
 	}
 
 	ret = of_property_read_u32(np, "nand_clk_ctrl", &nand_clk_ctrl);
 	if (ret) {
 		pr_info("%s %d,please config para item nand_clk_ctrl in dts\n",
 				__func__, __LINE__);
-		return ret;
+		goto disable_clks;
 	}
 	spi_nfc->nand_clk_reg = devm_ioremap(&pdev->dev,
 						     nand_clk_ctrl,
 						     sizeof(int));
+	if (!spi_nfc->nand_clk_reg) {
+		ret = -ENOMEM;
+		goto disable_clks;
+	}
 
-	writel(CLK_SELECT_NAND | readl(spi_nfc->nand_clk_reg), spi_nfc->nand_clk_reg);
+	if (of_device_is_compatible(np, "amlogic,a9-spi-nfc")) {
+		/* Start slowly with a nonzero divider: zero stops the clock. */
+		value = GENMASK(CLK_DIV_SHIFT + CLK_DIV_WIDTH - 1, CLK_DIV_SHIFT);
+		value |= CLK_ALWAYS_ON | CLK_DEF_CORE_PHASE | SD_EMMC_CLK_SRC_DIV2;
+	} else {
+		value = readl(spi_nfc->nand_clk_reg);
+	}
+	writel(CLK_SELECT_NAND | value, spi_nfc->nand_clk_reg);
 	init.name = devm_kstrdup(spi_nfc->dev, "nfc#div", GFP_KERNEL);
 	init.ops = &clk_divider_ops;
 	fix_div2_pll_name[0] = __clk_get_name(spi_nfc->fix_div2_pll);
@@ -652,13 +691,23 @@ static int spi_nfc_clk_init(struct spi_nfc *spi_nfc,
 		CLK_DIVIDER_ROUND_CLOSEST | CLK_DIVIDER_ALLOW_ZERO;
 	spi_nfc->div_clk = devm_clk_register(spi_nfc->dev,
 				&spi_nfc->divider.hw);
-	if (IS_ERR(spi_nfc->div_clk))
-		return PTR_ERR(spi_nfc->div_clk);
+	if (IS_ERR(spi_nfc->div_clk)) {
+		ret = PTR_ERR(spi_nfc->div_clk);
+		goto disable_clks;
+	}
 
 	ret = clk_prepare_enable(spi_nfc->div_clk);
-	if (ret)
+	if (ret) {
 		dev_err(spi_nfc->dev, "pre enable spi nfc divider fail\n");
+		goto disable_clks;
+	}
 
+	return 0;
+
+disable_clks:
+	clk_disable_unprepare(spi_nfc->fix_div2_pll);
+disable_gate:
+	clk_disable_unprepare(spi_nfc->clk_gate);
 	return ret;
 }
 
@@ -684,14 +733,16 @@ static int spi_nfc_prepare(struct spi_nfc *spi_nfc,
 
 	ret = spi_nfc_buffer_init(spi_nfc);
 	if (ret)
-		return ret;
+		goto disable_clks;
 
 #if IS_ENABLED(CONFIG_AMLOGIC_MTD_COMMON)
 	boot_info = devm_kzalloc(spi_nfc->dev,
 				 MAX_BYTES_IN_BOOTINFO,
 				 GFP_KERNEL);
-	if (!boot_info)
-		return -ENOMEM;
+	if (!boot_info) {
+		ret = -ENOMEM;
+		goto free_buffer;
+	}
 
 	page_info_pre_init(boot_info, PAGE_INFO_V3);
 	page_info_initialize(DEFAULT_ECC_MODE, 0, 0);
@@ -702,17 +753,38 @@ static int spi_nfc_prepare(struct spi_nfc *spi_nfc,
 	ret = clk_set_rate(spi_nfc->div_clk, clk_rate);
 	if (ret) {
 		dev_err(spi_nfc->dev, "failed to set device clock\n");
-		spi_nfc_disable_clk(spi_nfc);
+		goto free_buffer;
 	}
 
+	/* Shared eMMC registers must only be reset with the NFC clock running. */
+	if (of_device_is_compatible(pdev->dev.of_node, "amlogic,a9-spi-nfc")) {
+		ret = spi_nfc_reset_sd_emmc(spi_nfc);
+		if (ret)
+			goto free_buffer;
+	}
+
+	return 0;
+
+free_buffer:
+	spi_nfc_buffer_free(spi_nfc);
+disable_clks:
+	spi_nfc_disable_clk(spi_nfc);
 	return ret;
 }
 
 static int spi_nfc_probe(struct platform_device *pdev)
 {
 	struct spi_controller *master;
+	struct resource *res;
 	void __iomem *base;
 	int ret = 0, i;
+
+	if (of_device_is_compatible(pdev->dev.of_node, "amlogic,a9-spi-nfc")) {
+		res = platform_get_resource(pdev, IORESOURCE_MEM, EMMC_IDX);
+		if (!res || resource_size(res) < SD_EMMC_IRQ_EN + sizeof(u32))
+			return dev_err_probe(&pdev->dev, -EINVAL,
+					     "incomplete shared eMMC register range\n");
+	}
 
 	master = spi_alloc_master(&pdev->dev, sizeof(struct spi_nfc));
 	if (!master)
@@ -861,6 +933,7 @@ static const struct dev_pm_ops spi_nfc_pm_ops = {
 };
 
 static const struct of_device_id spi_nfc_dt_match[] = {
+	{ .compatible = "amlogic,a9-spi-nfc", },
 	{ .compatible = "amlogic,spi-nfc", },
 	{ },
 };

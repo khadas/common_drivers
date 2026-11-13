@@ -1135,6 +1135,7 @@ static int usb_to_dptx_notifier(struct notifier_block *nb,
 	struct meson_tx_phy *tx_phy = container_of(nb, struct meson_tx_phy, usbpd_to_dp_nb);
 	u32 state = 0;
 	struct typec_displayport_data *dp_data = NULL;
+	bool was_hpd_high;
 
 	pr_info("notify from usb: action = %lu\n", action);
 	switch (action) {
@@ -1159,6 +1160,7 @@ static int usb_to_dptx_notifier(struct notifier_block *nb,
 				dptx_phy_notify_hpd_plugout(tx_phy);
 				dp_data->conf = 0;
 			}
+			dp_data->status = 0;
 			break;
 		default:
 			break;
@@ -1195,12 +1197,15 @@ static int usb_to_dptx_notifier(struct notifier_block *nb,
 		}
 		break;
 	case TYPEC_MESON_DP_STATE_DATA:
+		was_hpd_high = typec_dp_get_hpd_plug_state(tx_phy);
 		tx_phy->usb_dp_state.dp_state_data = *(struct typec_displayport_data *)data;
 		dp_data = &tx_phy->usb_dp_state.dp_state_data;
 		pr_info("dp_status = 0x%x dp_conf = 0x%x\n", dp_data->status,
 			dp_data->conf);
 		pr_info("%s connected\n", typec_dp_get_devices_connect_st(tx_phy));
-		if (typec_dp_get_hpd_irq_state(tx_phy)) {
+		/* A rising HPD still needs plug-in discovery when IRQ is also set. */
+		if (was_hpd_high && typec_dp_get_hpd_plug_state(tx_phy) &&
+		    typec_dp_get_hpd_irq_state(tx_phy)) {
 			dptx_phy_notify_hpd_irq(tx_phy);
 			break;
 		}

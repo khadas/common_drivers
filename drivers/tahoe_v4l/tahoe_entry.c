@@ -871,6 +871,9 @@ static int tahoe_v4l_open(struct file *filp) {
         return -ENOMEM;
     }
 
+	/* Serialize first-open/last-close hardware setup and teardown. */
+	mutex_lock(&dev_lock);
+
     memset(inst_info, 0, sizeof(*inst_info));
     inst_info->output_f = output_proc;
 
@@ -889,6 +892,7 @@ static int tahoe_v4l_open(struct file *filp) {
     v4l2_ctrl_handler_init(v4l2_ctrl_hdl, 50);
     if (v4l2_ctrl_hdl->error) {
 		enc_pr(LOG_ERROR,"v4l2_ctrl_hdl error!\n");
+		mutex_unlock(&dev_lock);
 		return -ENODEV;
 	}
 
@@ -1062,6 +1066,7 @@ static int tahoe_v4l_open(struct file *filp) {
                 spin_lock(&s_vpu_lock);
                 s_tahoe_drv_context.open_count--;
                 spin_unlock(&s_vpu_lock);
+		mutex_unlock(&dev_lock);
                 return -EFAULT;
             }
 
@@ -1089,6 +1094,7 @@ static int tahoe_v4l_open(struct file *filp) {
     }
 
     enc_pr(LOG_ERROR, "[-] %s, ret: %d\n", __func__, r);
+	mutex_unlock(&dev_lock);
     return r;
 }
 
@@ -1096,6 +1102,8 @@ static int tahoe_v4l_open(struct file *filp) {
 static int tahoe_v4l_release(struct file *filp) {
     struct tahoe_device *dev = video_drvdata(filp);
     struct tahoe_inst *pinst = GET_PRI(filp->private_data);
+
+	mutex_lock(&dev_lock);
     dev->s_tahoe_drv_context.open_count--;
 
     enc_pr(LOG_ERROR,"tahoe_v4l_release +\n");
@@ -1203,6 +1211,7 @@ static int tahoe_v4l_release(struct file *filp) {
     filp->private_data = NULL;
 
     enc_pr(LOG_ERROR, "tahoe_v4l_release,dev:%lx \n",(ulong)dev);
+	mutex_unlock(&dev_lock);
     return 0;
 }
 

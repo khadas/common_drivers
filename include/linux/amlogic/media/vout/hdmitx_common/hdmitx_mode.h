@@ -219,6 +219,7 @@ enum hdmi_vic {
 	HDMIV_30_1080x1200p90hz,
 	HDMIV_31_480x1920p60hz,
 	HDMIV_32_1920x720p60hz,
+	HDMIV_33_3840x1080p60hzRB,
 	/*not supported in timing*/
 	HDMIV_2560x1080p60hz,
 	HDMIV_2560x1440p60hz,
@@ -263,6 +264,7 @@ enum hdmi_vic {
 #define HDMIV_1080x1200p90hz	HDMIV_30_1080x1200p90hz
 #define HDMIV_480x1920p60hz	HDMIV_31_480x1920p60hz
 #define HDMIV_1920x720p60hz	HDMIV_32_1920x720p60hz
+#define HDMIV_3840x1080p60hzRB	HDMIV_33_3840x1080p60hzRB
 
 /* CEA TIMING STRUCT DEFINITION */
 struct hdmi_timing {

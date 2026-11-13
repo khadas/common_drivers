@@ -587,10 +587,11 @@ next:
 			DPTX_DEBUG("%s aux timeout_intr\n", __func__);
 		} else if (aux_intr_state == INTERRUPT_STATE_REPLY_RECEIVED) {
 			aux_status = dptx20_reg_read(hw_comm, CORE_LEVEL, DPTX20_AUX_STATUS);
-			if (aux_status & AUX_STATUS_REPLY_RECEIVED) {
-				tx20_hw->aux_status = DPTX_AUX_STATUS_OK;
-			} else if (aux_status & AUX_STATUS_REPLY_ERROR) {
+			/* An errored reply may also set REPLY_RECEIVED. */
+			if (aux_status & AUX_STATUS_REPLY_ERROR) {
 				tx20_hw->aux_status = DPTX_AUX_STATUS_ERROR;
+			} else if (aux_status & AUX_STATUS_REPLY_RECEIVED) {
+				tx20_hw->aux_status = DPTX_AUX_STATUS_OK;
 			} else {
 				DPTX_ERROR("%s unexpected aux_status 0x%x\n", __func__, aux_status);
 				/* default aux status */

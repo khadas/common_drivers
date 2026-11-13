@@ -222,6 +222,8 @@ int dptx_aux_read_edid_data(struct dptx_aux *aux,
 	u8 *edid = _edid;
 	u32 blk_idx = 0;
 	u8 ext_block_num = 0;
+	u8 checksum;
+	int i;
 
 	if (!aux || !_edid)
 		return -EIO;
@@ -230,9 +232,9 @@ int dptx_aux_read_edid_data(struct dptx_aux *aux,
 
 	/* Read complete EDID data sequentially */
 	while (blk_idx < (1 + ext_block_num)) {
-		if ((size - (blk_idx + 1) * EDID_LENGTH) <= 0) {
+		if (size < EDID_LENGTH) {
 			DPTX_ERROR("edid buff not enough\n");
-			return ret;
+			return -EOVERFLOW;
 		}
 		/* write seg_pointer */
 		if (blk_idx && (blk_idx % 2 == 0))
@@ -263,16 +265,25 @@ int dptx_aux_read_edid_data(struct dptx_aux *aux,
 		if (blk_idx == 0)
 			ext_block_num = edid[126];
 
-		size -= EDID_LENGTH;
-		edid += EDID_LENGTH;
-		blk_idx++;
-
 		/* i2c read w/o MOT, dummy read to close the transaction after each block */
 		ret = dptx_dpcd_access(aux, DP_AUX_I2C_READ, DDC_ADDR, &tmp, 0);
 		if (ret < 0) {
 			DPTX_ERROR("i2c 0x%x read err\n", DDC_ADDR);
 			return ret;
 		}
+
+		/* Retried I2C reads may have advanced the sink's EDID offset. */
+		checksum = 0;
+		for (i = 0; i < EDID_LENGTH; i++)
+			checksum += edid[i];
+		if (checksum) {
+			DPTX_INFO("edid block %u checksum invalid\n", blk_idx);
+			return -EBADMSG;
+		}
+
+		size -= EDID_LENGTH;
+		edid += EDID_LENGTH;
+		blk_idx++;
 	}
 	return 0;
 }

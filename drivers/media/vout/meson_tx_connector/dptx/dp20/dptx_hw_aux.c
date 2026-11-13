@@ -278,7 +278,7 @@ static ssize_t dptx_aux_cmd_submit(struct dptx_hw_common *tx_comm, u8 cmd, u32 a
 	}
 
 	/* only return actual read/write size if aux status OK or NACK;
-	 * return -1 if aux status other than TIMEOUT
+	 * return -EIO for other non-timeout errors
 	 */
 	if (aux_status == DPTX_AUX_STATUS_OK ||
 		aux_status == DPTX_AUX_STATUS_NACK)
@@ -287,7 +287,7 @@ static ssize_t dptx_aux_cmd_submit(struct dptx_hw_common *tx_comm, u8 cmd, u32 a
 		aux_status == DPTX_AUX_STATUS_REPLY_TIMEOUT)
 		ret_size = -ETIMEDOUT;
 	else
-		ret_size = -1;
+		ret_size = -EIO;
 	*reply = aux_reply;
 	dptx20_reg_write(tx_comm, CORE_LEVEL, TR_DPTX_AUX_APB_WR_RD_DONE, 0x1);
 
@@ -323,6 +323,11 @@ I2C_CONTINUE:
 		}
 		DPTX_DEBUG_AUX("%s to_access_bytes: 0x%x, cur_accessed_bytes: 0x%x\n",
 			__func__, to_access, ret);
+		if (ret < 0)
+			return ret;
+		/* An empty I2C reply must not count as a completed read. */
+		if (!ret && to_access)
+			return -EPROTO;
 
 		if (msg->request == DP_AUX_I2C_READ ||
 			(msg->request == (DP_AUX_I2C_READ | DP_AUX_I2C_MOT)) ||
@@ -338,10 +343,6 @@ I2C_CONTINUE:
 					break;
 				}
 				/* continue next read if tmp_cnt == to_access */
-			} else if (ret < 0) {
-				DPTX_DEBUG_AUX("%s failed to do I2C_AUX cmd 0x%x, ret = %d\n",
-					__func__, msg->request, ret);
-				break;
 			}
 		} else {
 			/* TODO: currently not consider NACK case */

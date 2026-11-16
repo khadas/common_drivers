@@ -9,6 +9,7 @@
 #include <linux/mfd/injoinic-ip6232.h>
 #include <linux/module.h>
 #include <linux/platform_device.h>
+#include <linux/amlogic/pm.h>
 #include <linux/pm_wakeirq.h>
 #include <linux/workqueue.h>
 
@@ -58,6 +59,9 @@ static int ip6232_pwrkey_get_pressed(struct ip6232_pwrkey *pwrkey, bool *pressed
 
 static void ip6232_pwrkey_report(struct ip6232_pwrkey *pwrkey, bool pressed)
 {
+	if (!pwrkey->input)
+		return;
+
 	dev_info(pwrkey->dev, "PWRKEY %s\n", pressed ? "down" : "up");
 	input_report_key(pwrkey->input, KEY_POWER, pressed);
 	input_sync(pwrkey->input);
@@ -138,13 +142,55 @@ static irqreturn_t ip6232_pwrkey_irq_handler(int irq, void *data)
 	return IRQ_HANDLED;
 }
 
+static int ip6232_pwrkey_suspend(struct device *dev)
+{
+	struct ip6232_pwrkey *pwrkey = dev_get_drvdata(dev);
+
+	if (!pwrkey->irq)
+		cancel_delayed_work_sync(&pwrkey->poll_work);
+
+	return 0;
+}
+
+static int ip6232_pwrkey_resume(struct device *dev)
+{
+	struct ip6232_pwrkey *pwrkey = dev_get_drvdata(dev);
+
+	if (!pwrkey->irq)
+		schedule_delayed_work(&pwrkey->poll_work,
+				      msecs_to_jiffies(IP6232_PWRKEY_POLL_MS));
+
+	if (get_resume_method() == POWER_KEY_WAKEUP) {
+		/*
+		 * The press that woke the system was consumed by the PMIC
+		 * wake logic, so replay one KEY_POWER click for Android.
+		 */
+		dev_info(dev, "PWRKEY wakeup\n");
+		ip6232_pwrkey_report(pwrkey, true);
+		ip6232_pwrkey_report(pwrkey, false);
+	}
+
+	return 0;
+}
+
+static const struct dev_pm_ops ip6232_pwrkey_pm_ops = {
+	.suspend = ip6232_pwrkey_suspend,
+	.resume = ip6232_pwrkey_resume,
+};
+
 static int ip6232_pwrkey_probe(struct platform_device *pdev)
 {
-	struct ip6232_dev *ip6232 = dev_get_drvdata(pdev->dev.parent);
+	struct ip6232_dev *ip6232;
 	struct ip6232_pwrkey *pwrkey;
 	bool pressed;
 	int ret;
 
+	if (!pdev->dev.parent) {
+		dev_err(&pdev->dev, "no parent device\n");
+		return -ENODEV;
+	}
+
+	ip6232 = dev_get_drvdata(pdev->dev.parent);
 	if (!ip6232 || !ip6232->regmap) {
 		dev_err(&pdev->dev, "no parent IP6232 core data\n");
 		return -EINVAL;
@@ -251,6 +297,7 @@ static struct platform_driver ip6232_pwrkey_driver = {
 	.driver = {
 		.name = "ip6232-pwrkey",
 		.of_match_table = ip6232_pwrkey_of_match,
+		.pm = &ip6232_pwrkey_pm_ops,
 	},
 };
 

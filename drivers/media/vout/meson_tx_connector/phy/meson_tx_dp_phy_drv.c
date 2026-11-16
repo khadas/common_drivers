@@ -254,6 +254,8 @@ static void dptx_aux_phy_output_enable(struct meson_tx_phy *tx_phy, bool orient,
 {
 	u32 val = 0x2481;
 
+	/* Use 50 mV RX hysteresis to reject spurious AUX reply sync edges. */
+	val |= BIT(6);
 	val &= ~(0x7 << 7);
 	val |= dptx_get_efuse_trim(DPTX_TRIM_EFUSE_AUXTX) << 7;
 	if (orient)

@@ -298,7 +298,16 @@ static int ov08a10_set_ctrl(struct v4l2_ctrl *ctrl)
 {
 	struct ov08a10 *ov08a10 = container_of(ctrl->handler,
 						 struct ov08a10, ctrls);
+	bool hw_ctrl = ctrl->id == V4L2_CID_GAIN ||
+		       ctrl->id == V4L2_CID_EXPOSURE;
 	int ret = 0;
+
+	/* Cache hardware controls until streaming powers the sensor on. */
+	if (hw_ctrl) {
+		ret = pm_runtime_get_if_in_use(ov08a10->dev);
+		if (ret <= 0)
+			return ret;
+	}
 
 	switch (ctrl->id) {
 	case V4L2_CID_GAIN:
@@ -329,6 +338,9 @@ static int ov08a10_set_ctrl(struct v4l2_ctrl *ctrl)
 		ret = -EINVAL;
 		break;
 	}
+
+	if (hw_ctrl)
+		pm_runtime_put(ov08a10->dev);
 
 	return ret;
 }
@@ -567,6 +579,14 @@ static int ov08a10_start_streaming(struct ov08a10 *ov08a10)
 	if (ov08a10->color_bar_mode != OV08A10_COLOR_BAR_MODE_NONE)
 		ov08a10_color_bar_mode(ov08a10, ov08a10->color_bar_mode);
 
+	/* The mode table overwrites gain and exposure; restore cached values. */
+	ret = ov08a10_set_gain(ov08a10, ov08a10->gain->val);
+	if (ret)
+		return ret;
+	ret = ov08a10_set_exposure(ov08a10, ov08a10->exposure->val);
+	if (ret)
+		return ret;
+
 	/* Start streaming */
 	ret = ov08a10_write_reg(ov08a10, 0x0100, 0x01);
 	if (ret < 0)
@@ -583,6 +603,8 @@ static int ov08a10_set_stream(struct v4l2_subdev *sd, int enable)
 {
 	int ret = 0;
 	struct ov08a10 *ov08a10 = to_ov08a10(sd);
+
+	mutex_lock(&ov08a10->lock);
 
 	if (enable) {
 		ret = pm_runtime_get_sync(ov08a10->dev);
@@ -607,6 +629,7 @@ static int ov08a10_set_stream(struct v4l2_subdev *sd, int enable)
 	}
 
 unlock_and_return:
+	mutex_unlock(&ov08a10->lock);
 
 	return ret;
 }
@@ -821,7 +844,8 @@ static int ov08a10_initialize_controls(struct ov08a10 *ov08a10)
 	const struct ov08a10_mode *mode = ov08a10->current_mode;
 
 	v4l2_ctrl_handler_init(&ov08a10->ctrls, 9);
-	v4l2_ctrl_new_std(&ov08a10->ctrls, &ov08a10_ctrl_ops,
+	ov08a10->ctrls.lock = &ov08a10->lock;
+	ov08a10->gain = v4l2_ctrl_new_std(&ov08a10->ctrls, &ov08a10_ctrl_ops,
 				V4L2_CID_GAIN, OV08A10_GAIN_MIN, OV08A10_GAIN_MAX,
 				OV08A10_GAIN_STEP, OV08A10_GAIN_DEFAULT);
 	ov08a10->exposure = v4l2_ctrl_new_std(&ov08a10->ctrls, &ov08a10_ctrl_ops,
@@ -829,7 +853,7 @@ static int ov08a10_initialize_controls(struct ov08a10 *ov08a10)
 				OV08A10_EXPOSURE_STEP, mode->exp_def);
 
 	ov08a10->link_freq = v4l2_ctrl_new_int_menu(&ov08a10->ctrls,
-						   &ov08a10_ctrl_ops,
+						   NULL,
 						   V4L2_CID_LINK_FREQ,
 						   ARRAY_SIZE(link_freq_items) - 1,
 						   0, link_freq_items);
@@ -837,7 +861,7 @@ static int ov08a10_initialize_controls(struct ov08a10 *ov08a10)
 		ov08a10->link_freq->flags |= V4L2_CTRL_FLAG_READ_ONLY;
 
 	ov08a10->pixel_rate = v4l2_ctrl_new_std(&ov08a10->ctrls,
-						   &ov08a10_ctrl_ops,
+						   NULL,
 						   V4L2_CID_PIXEL_RATE,
 						   1, INT_MAX, 1,
 						   ov08a10_calc_pixel_rate(ov08a10));
@@ -864,6 +888,7 @@ static int ov08a10_register_subdev(struct ov08a10 *ov08a10)
 
 	v4l2_i2c_subdev_init(&ov08a10->sd, ov08a10->client, &ov08a10_subdev_ops);
 
+	ov08a10->sd.state_lock = &ov08a10->lock;
 	ov08a10->sd.flags |= V4L2_SUBDEV_FL_HAS_DEVNODE;
 	ov08a10->sd.dev = &ov08a10->client->dev;
 	ov08a10->sd.entity.ops = &ov08a10_subdev_entity_ops;

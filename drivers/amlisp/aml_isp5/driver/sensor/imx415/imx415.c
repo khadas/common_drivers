@@ -710,8 +710,9 @@ static int imx415_ctrls_init(struct imx415 *imx415)
 
 	v4l2_ctrl_new_std(&imx415->ctrls, &imx415_ctrl_ops,
 				V4L2_CID_GAIN, 0, 0xF0, 1, 0);
+	/* HDR packs (SHR1 << 16) | SHR0; keep within s32. */
 	v4l2_ctrl_new_std(&imx415->ctrls, &imx415_ctrl_ops,
-				V4L2_CID_EXPOSURE, 0, 0xffff, 1, 0);
+				V4L2_CID_EXPOSURE, 0, 0x7fffffff, 1, 0);
 
 	imx415->link_freq = v4l2_ctrl_new_int_menu(&imx415->ctrls,
 					       &imx415_ctrl_ops,

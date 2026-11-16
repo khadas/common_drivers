@@ -79,7 +79,8 @@ static const struct imx585_mode imx585_hdr_modes[] = {
 		/* HMAX 0x0226, VMAX 0x08ca, MIPI 1440Mbps/lane */
 		.hts_def = 0x0226,
 		.vts_def = 0x08ca,
-		.exp_def = 0x01c4,
+		/* Packed SHR1/SHR0 defaults matching the DOL2 register table. */
+		.exp_def = (0x000a << 16) | 0x01c4,
 		.mipi_freq_idx = 1,
 		.bpp = 10,
 		.reg_list = imx585_hcg_10bit_3840x2160_30fps_dphy_regs,
@@ -91,6 +92,27 @@ static const s64 link_freq_items[] = {
 	MIPI_FREQ_720M / 2,
 	MIPI_FREQ_1440M / 2,
 };
+
+/* --hdr 1 (VC) / --hdr 2 (Line) both select HCG DOL2 table; VCMODE in regs is VC(1). */
+static int imx585_modes_from_img_mode(enum sensor_image_mode img_mode,
+				      const struct imx585_mode **modes,
+				      unsigned int *num_modes)
+{
+	if (img_mode == SENSOR_IMAGE_SDR) {
+		*modes = imx585_sdr_modes;
+		*num_modes = ARRAY_SIZE(imx585_sdr_modes);
+	} else if (img_mode == SENSOR_IMAGE_SDR_60FPS) {
+		*modes = imx585_sdr_60fps_modes;
+		*num_modes = ARRAY_SIZE(imx585_sdr_60fps_modes);
+	} else if (img_mode == SENSOR_IMAGE_HDR_VC_INFO ||
+		   img_mode == SENSOR_IMAGE_HDR_LINE_INFO) {
+		*modes = imx585_hdr_modes;
+		*num_modes = ARRAY_SIZE(imx585_hdr_modes);
+	} else {
+		return -EINVAL;
+	}
+	return 0;
+}
 
 static int imx585_write_reg(struct imx585 *imx585, u16 addr, u8 value)
 {
@@ -186,26 +208,17 @@ static int imx585_set_fmt(struct v4l2_subdev *sd,
 
 	mutex_lock(&imx585->mutex);
 
-	if (imx585->img_mode == SENSOR_IMAGE_SDR) {
-		mode = v4l2_find_nearest_size(imx585_sdr_modes,
-					      ARRAY_SIZE(imx585_sdr_modes),
-					      width, height,
+	{
+		const struct imx585_mode *modes;
+		unsigned int num_modes;
+
+		if (imx585_modes_from_img_mode(imx585->img_mode, &modes, &num_modes)) {
+			dev_err(imx585->dev, "Invalid image mode: %u\n", imx585->img_mode);
+			mutex_unlock(&imx585->mutex);
+			return -EINVAL;
+		}
+		mode = v4l2_find_nearest_size(modes, num_modes, width, height,
 					      fmt->format.width, fmt->format.height);
-	} else if (imx585->img_mode == SENSOR_IMAGE_SDR_60FPS) {
-		mode = v4l2_find_nearest_size(imx585_sdr_60fps_modes,
-					      ARRAY_SIZE(imx585_sdr_60fps_modes),
-					      width, height,
-					      fmt->format.width, fmt->format.height);
-	} else if (imx585->img_mode == SENSOR_IMAGE_HDR_VC_INFO ||
-		   imx585->img_mode == SENSOR_IMAGE_HCG) {
-		mode = v4l2_find_nearest_size(imx585_hdr_modes,
-					      ARRAY_SIZE(imx585_hdr_modes),
-					      width, height,
-					      fmt->format.width, fmt->format.height);
-	} else {
-		dev_err(imx585->dev, "Invalid image mode: %u\n", imx585->img_mode);
-		mutex_unlock(&imx585->mutex);
-		return -EINVAL;
 	}
 
 	fmt->format.code = mode->bus_fmt;
@@ -224,7 +237,14 @@ static int imx585_set_fmt(struct v4l2_subdev *sd,
 		format = &imx585->current_format;
 		imx585->cur_mode = mode;
 		if (prev_mode != mode) {
-			s64 exposure_max = (s64)mode->vts_def - 8;
+			s64 exposure_max;
+
+			/* HDR: (SHR1 << 16) | SHR0, need s32-wide max; SDR: VTS limit */
+			if (imx585->img_mode == SENSOR_IMAGE_HDR_VC_INFO ||
+			    imx585->img_mode == SENSOR_IMAGE_HDR_LINE_INFO)
+				exposure_max = 0x7fffffff;
+			else
+				exposure_max = (s64)mode->vts_def - 8;
 
 			__v4l2_ctrl_modify_range(imx585->exposure, IMX585_EXPOSURE_MIN,
 						 exposure_max, IMX585_EXPOSURE_STEP,
@@ -245,12 +265,12 @@ static int imx585_set_fmt(struct v4l2_subdev *sd,
 		__v4l2_ctrl_s_ctrl(imx585->link_freq,
 				   mode->mipi_freq_idx);
 		__v4l2_ctrl_s_ctrl(imx585->data_lanes, imx585->nlanes);
+		dev_info(imx585->dev,
+			 "which=%u img_mode=%u %ux%u exp_def=0x%x mipi_freq_idx=%d\n",
+			 fmt->which, imx585->img_mode,
+			 mode->width, mode->height, mode->exp_def, mode->mipi_freq_idx);
 	}
 	*format = fmt->format;
-
-	dev_info(imx585->dev, "%s: mode->mipi_freq_idx(%d)",
-		 __func__, mode->mipi_freq_idx);
-
 	mutex_unlock(&imx585->mutex);
 
 	return 0;
@@ -318,19 +338,8 @@ static int imx585_enum_frame_sizes(struct v4l2_subdev *sd,
 	const struct imx585_mode *modes;
 	unsigned int num_modes;
 
-	if (imx585->img_mode == SENSOR_IMAGE_SDR) {
-		modes = imx585_sdr_modes;
-		num_modes = ARRAY_SIZE(imx585_sdr_modes);
-	} else if (imx585->img_mode == SENSOR_IMAGE_SDR_60FPS) {
-		modes = imx585_sdr_60fps_modes;
-		num_modes = ARRAY_SIZE(imx585_sdr_60fps_modes);
-	} else if (imx585->img_mode == SENSOR_IMAGE_HDR_VC_INFO ||
-		   imx585->img_mode == SENSOR_IMAGE_HCG) {
-		modes = imx585_hdr_modes;
-		num_modes = ARRAY_SIZE(imx585_hdr_modes);
-	} else {
+	if (imx585_modes_from_img_mode(imx585->img_mode, &modes, &num_modes))
 		return -EINVAL;
-	}
 
 	if (fse->index >= num_modes)
 		return -EINVAL;
@@ -365,12 +374,23 @@ static int imx585_set_exposure(struct imx585 *imx585, u32 value);
 static int imx585_start_stream(struct imx585 *imx585)
 {
 	int ret = 0;
+	u8 wdmode = 0, vcmode = 0, shr0_l = 0, shr0_h = 0, shr1_l = 0, shr1_h = 0;
 
 	ret = imx585_set_register_array(imx585, imx585->cur_mode->reg_list, imx585->cur_mode->data_size);
 	if (ret < 0) {
 		dev_err(imx585->dev, "could not set initial setting\n");
 		return ret;
 	}
+
+	/* Apply controls cached while the sensor was powered down. */
+	ret = imx585_set_gain(imx585, imx585->anal_gain->cur.val);
+	if (ret)
+		return ret;
+
+	ret = imx585_set_exposure(imx585, imx585->exposure->cur.val);
+	if (ret)
+		return ret;
+
 	if (imx585->color_bar_mode != IMX585_COLOR_BAR_MODE_NONE) {
 		imx585_color_bar_mode(imx585, imx585->color_bar_mode);
 	}
@@ -397,7 +417,6 @@ static int imx585_stop_stream(struct imx585 *imx585)
 	return imx585_write_reg(imx585, IMX585_REG_STREAMING_CTRL_MODE,
 				IMX585_MODE_STREAMING_DISABLE);
 }
-
 
 static int imx585_s_stream(struct v4l2_subdev *sd, int on)
 {
@@ -594,7 +613,6 @@ static int imx585_open(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
 	struct v4l2_mbus_framefmt *try_fmt = NULL;
 	const struct imx585_mode *def_mode = &imx585_sdr_modes[0];
 
-	dev_info(imx585->dev, "%s ++\n", __func__);
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0))
 	try_fmt = &fh->state->pads[0].format;
 #elif (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0))
@@ -610,7 +628,6 @@ static int imx585_open(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
 	try_fmt->field = V4L2_FIELD_NONE;
 
 	mutex_unlock(&imx585->mutex);
-	dev_info(imx585->dev, "%s --\n", __func__);
 	return 0;
 }
 
@@ -618,8 +635,6 @@ static int imx585_close(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
 {
 	struct imx585 *imx585 = to_imx585(sd);
 
-	dev_info(imx585->dev, "%s ++\n", __func__);
-	dev_info(imx585->dev, "%s --\n", __func__);
 	return 0;
 }
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0))
@@ -636,19 +651,8 @@ static int imx585_enum_frame_interval(struct v4l2_subdev *sd,
 	const struct imx585_mode *modes;
 	unsigned int num_modes;
 
-	if (imx585->img_mode == SENSOR_IMAGE_SDR) {
-		modes = imx585_sdr_modes;
-		num_modes = ARRAY_SIZE(imx585_sdr_modes);
-	} else if (imx585->img_mode == SENSOR_IMAGE_SDR_60FPS) {
-		modes = imx585_sdr_60fps_modes;
-		num_modes = ARRAY_SIZE(imx585_sdr_60fps_modes);
-	} else if (imx585->img_mode == SENSOR_IMAGE_HDR_VC_INFO ||
-		   imx585->img_mode == SENSOR_IMAGE_HCG) {
-		modes = imx585_hdr_modes;
-		num_modes = ARRAY_SIZE(imx585_hdr_modes);
-	} else {
+	if (imx585_modes_from_img_mode(imx585->img_mode, &modes, &num_modes))
 		return -EINVAL;
-	}
 
 	if (fie->index >= num_modes)
 		return -EINVAL;
@@ -826,27 +830,55 @@ static int imx585_set_gain(struct imx585 *imx585, u32 value)
 static int imx585_set_exposure(struct imx585 *imx585, u32 value)
 {
 	int ret;
+	u32 shr0_reg = value & 0xFFFF;
+	u32 shr1_reg = (value >> 16) & 0xFFFF;
+	bool hdr = (imx585->img_mode == SENSOR_IMAGE_HDR_VC_INFO ||
+		    imx585->img_mode == SENSOR_IMAGE_HDR_LINE_INFO);
 
-	dev_info(imx585->dev, "new exp 0x%x\n", value);
-
+	/* SHR0: hold -> write -> release */
 	ret = imx585_write_reg(imx585, IMX585_REG_HOLD, IMX585_HOLD_REG_APPLY);
 	if (ret)
-		dev_err(imx585->dev, "unable to set hold for exposure\n");
+		dev_err(imx585->dev, "unable to set hold for SHR0\n");
 
-	ret = imx585_write_reg(imx585, IMX585_REG_EXP_L, IMX585_FETCH_LSB_BYTE_EXP(value));
+	ret = imx585_write_reg(imx585, IMX585_REG_EXP_L,
+			       IMX585_FETCH_LSB_BYTE_EXP(shr0_reg));
 	if (ret)
 		dev_err(imx585->dev, "unable to write LSB exposure\n");
 
-	ret = imx585_write_reg(imx585, IMX585_REG_EXP_L + 1, IMX585_FETCH_MSB_BYTE_EXP(value));
+	ret = imx585_write_reg(imx585, IMX585_REG_EXP_L + 1,
+			       IMX585_FETCH_MSB_BYTE_EXP(shr0_reg));
 	if (ret)
 		dev_err(imx585->dev, "unable to write MSB exposure\n");
 
 	ret = imx585_write_reg(imx585, IMX585_REG_HOLD, IMX585_HOLD_REG_RELEASE);
 	if (ret)
-		dev_err(imx585->dev, "unable to clear hold for exposure\n");
-	else
-		imx585_clamp_vblank(imx585);
+		dev_err(imx585->dev, "unable to clear hold for SHR0\n");
 
+	if (hdr) {
+		/* SHR1: hold again -> write -> release */
+		ret = imx585_write_reg(imx585, IMX585_REG_HOLD,
+				       IMX585_HOLD_REG_APPLY);
+		if (ret)
+			dev_err(imx585->dev, "unable to set hold for SHR1\n");
+
+		ret = imx585_write_reg(imx585, IMX585_REG_EXP_SHR1,
+				       IMX585_FETCH_LSB_BYTE_EXP(shr1_reg));
+		if (ret)
+			dev_err(imx585->dev, "unable to write LSB exposure SHR1\n");
+
+		ret = imx585_write_reg(imx585, IMX585_REG_EXP_SHR1 + 1,
+				       IMX585_FETCH_MSB_BYTE_EXP(shr1_reg));
+		if (ret)
+			dev_err(imx585->dev, "unable to write MSB exposure SHR1\n");
+
+		ret = imx585_write_reg(imx585, IMX585_REG_HOLD,
+				       IMX585_HOLD_REG_RELEASE);
+		if (ret)
+			dev_err(imx585->dev, "unable to clear hold for SHR1\n");
+	}
+
+	if (!ret)
+		imx585_clamp_vblank(imx585);
 	return ret;
 }
 
@@ -870,8 +902,16 @@ static int imx585_set_ctrl(struct v4l2_ctrl *ctrl)
 {
 	struct imx585 *imx585 =
 		container_of(ctrl->handler, struct imx585, ctrl_handler);
-
+	bool hw_ctrl = ctrl->id == V4L2_CID_GAIN ||
+		       ctrl->id == V4L2_CID_EXPOSURE;
 	int ret = 0;
+
+	/* Software mode controls must remain usable while powered down. */
+	if (hw_ctrl) {
+		ret = pm_runtime_get_if_in_use(imx585->dev);
+		if (ret <= 0)
+			return ret;
+	}
 
 	switch (ctrl->id) {
 	case V4L2_CID_GAIN:
@@ -906,6 +946,9 @@ static int imx585_set_ctrl(struct v4l2_ctrl *ctrl)
 		ret = -EINVAL;
 		break;
 	}
+
+	if (hw_ctrl)
+		pm_runtime_put(imx585->dev);
 
 	return ret;
 
@@ -996,11 +1039,12 @@ static int imx585_initialize_controls(struct imx585 *imx585)
 				IMX585_VTS_MAX - mode->height,
 				1, vblank_def);
 
-	exposure_max = mode->vts_def - 3;
+	/* Default SDR range; HDR widens to 0x7fffffff in set_fmt. */
+	exposure_max = mode->vts_def - 8;
 
 	imx585->exposure = v4l2_ctrl_new_std(handler, &imx585_ctrl_ops,
 				V4L2_CID_EXPOSURE, IMX585_EXPOSURE_MIN,
-				0xffff, IMX585_EXPOSURE_STEP,
+				exposure_max, IMX585_EXPOSURE_STEP,
 				mode->exp_def);
 
 	imx585->anal_gain = v4l2_ctrl_new_std(handler, &imx585_ctrl_ops,

@@ -49,6 +49,7 @@
 #define IMX585_VTS_MAX					0x7ffffa
 
 #define IMX585_REG_EXP_L				0x3050
+#define IMX585_REG_EXP_SHR1				0x3054
 
 #define IMX585_REG_AGAIN_L				0x306C
 #define IMX585_GAIN_MIN					0x0

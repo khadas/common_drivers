@@ -95,6 +95,7 @@ struct ov08a10 {
 	void *sdrv;
 
 	struct v4l2_ctrl_handler ctrls;
+	struct v4l2_ctrl *gain;
 	struct v4l2_ctrl *exposure;
 	struct v4l2_ctrl *link_freq;
 	struct v4l2_ctrl *pixel_rate;

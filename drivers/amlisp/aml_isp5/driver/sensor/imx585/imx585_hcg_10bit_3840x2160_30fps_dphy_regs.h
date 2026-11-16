@@ -12,7 +12,7 @@ static const struct imx585_regval imx585_hcg_10bit_3840x2160_30fps_dphy_regs[] =
 	{0x301A, 0x01},	//dol mode clear 2 frame
 	{0x301B, 0x00},	//ADDMODE[1:0]
 	{0x301C, 0x01},
-	{0x301E, 0x01},	//VCMODE
+	{0x301E, 0x01},	//VCMODE: 0=Line Info, 1=VC
 	{0x3020, 0x00},	//HREVERSE
 	{0x3022, 0x00},	// AD 10 bit
 	{0x3023, 0x00},	//MD 10bit

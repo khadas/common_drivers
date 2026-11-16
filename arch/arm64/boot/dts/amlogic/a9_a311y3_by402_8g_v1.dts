@@ -2010,10 +2010,6 @@
 		samesource_sel = <5>;
 };
 
-&vddgpu {
-	status = "okay";
-};
-
 &gpu {
 	mali-supply = <&vddgpu>;
 	pdvfs-enable;

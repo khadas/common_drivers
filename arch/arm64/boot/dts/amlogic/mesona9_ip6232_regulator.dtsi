@@ -269,3 +269,39 @@
 		};
 	};
 };
+
+&gpu_opp_table {
+	opp-285 { opp-microvolt = <687500>; };
+	opp-400 { opp-microvolt = <700000>; };
+	opp-500 { opp-microvolt = <700000>; };
+	opp-666 { opp-microvolt = <712500>; };
+	opp-800 { opp-microvolt = <725000>; };
+	opp-1000 { opp-microvolt = <737500>; };
+};
+
+&gpu_opp_ss {
+	opp-285 { opp-microvolt = <687500>; };
+	opp-400 { opp-microvolt = <687500>; };
+	opp-500 { opp-microvolt = <700000>; };
+	opp-666 { opp-microvolt = <700000>; };
+	opp-800 { opp-microvolt = <712500>; };
+	opp-1000 { opp-microvolt = <725000>; };
+};
+
+&gpu_opp_tt {
+	opp-285 { opp-microvolt = <687500>; };
+	opp-400 { opp-microvolt = <687500>; };
+	opp-500 { opp-microvolt = <687500>; };
+	opp-666 { opp-microvolt = <687500>; };
+	opp-800 { opp-microvolt = <700000>; };
+	opp-1000 { opp-microvolt = <700000>; };
+};
+
+&gpu_opp_ff {
+	opp-285 { opp-microvolt = <687500>; };
+	opp-400 { opp-microvolt = <687500>; };
+	opp-500 { opp-microvolt = <687500>; };
+	opp-666 { opp-microvolt = <687500>; };
+	opp-800 { opp-microvolt = <687500>; };
+	opp-1000 { opp-microvolt = <687500>; };
+};

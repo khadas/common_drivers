@@ -1058,6 +1058,11 @@
 		status = "okay";
 	};
 
+	accelerometer@15 {
+		compatible = "memsic,mxc6655";
+		reg = <0x15>;
+	};
+
 	usbca0: aw35615@22 {
 		compatible = "awinic,aw35615";
 		reg = <0x22>;

@@ -804,7 +804,7 @@ static int imx585_set_gain(struct imx585 *imx585, u32 value)
 {
 	int ret;
 
-	dev_info(imx585->dev, "new analog gain 0x%x\n", value);
+//	dev_info(imx585->dev, "new analog gain 0x%x\n", value);
 
 	ret = imx585_write_reg(imx585, IMX585_REG_HOLD, IMX585_HOLD_REG_APPLY);
 	if (ret)

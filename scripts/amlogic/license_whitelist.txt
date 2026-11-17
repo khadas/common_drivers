@@ -290,6 +290,9 @@ drivers/net/phy/realtek.c
 drivers/gpio/pinctrl/pinctrl-meson.h
 drivers/gpio/pinctrl/pinctrl-meson.c
 drivers/pci/controller/pci_endpoint_test.c
+drivers/power/battery/cw221x.c
+drivers/power/charger/sgm41542s.h
+drivers/power/charger/sgm41542s.c
 drivers/pwm/pwm-meson-tee.c
 drivers/pwm/pwm-meson.c
 drivers/i2c/busses/i2c-meson.c

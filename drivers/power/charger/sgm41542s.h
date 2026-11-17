@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: (GPL-2.0+ OR MIT) */
 /*
- * Copyright (c) 2019 Amlogic, Inc. All rights reserved.
+ * Copyright (c) 2026 Amlogic, Inc. All rights reserved.
+ * Copyright (C) 2024 SGMICRO Incorporated.
  */
 
 #ifndef _SGM41542S_CHARGER_H
@@ -132,7 +133,7 @@
 /* charge status */
 #define SGM41542S_CHG_STAT_MASK		GENMASK(4, 3)
 #define SGM41542S_CHG_STAT_SHIFT	3
-#define SGM41542S_NOT_CHRGING		0
+#define SGM41542S_NOT_CHARGING		0
 #define SGM41542S_PRECHRG		BIT(3)
 #define SGM41542S_FAST_CHRG		BIT(4)
 #define SGM41542S_TERM_CHRG		(BIT(3) | BIT(4))

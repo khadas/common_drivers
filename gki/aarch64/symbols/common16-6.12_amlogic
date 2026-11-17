@@ -283,6 +283,14 @@
   regmap_get_device
   regmap_irq_get_domain
 
+#amlogic-power.ko
+  devm_power_supply_register
+  devm_thermal_of_cooling_device_register
+  i2c_smbus_read_i2c_block_data
+  power_supply_get_drvdata
+  power_supply_register
+  power_supply_unregister
+
 #amlogic-regulator.ko
   rdev_get_regmap
   regulator_disable_regmap

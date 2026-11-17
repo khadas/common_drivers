@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /*
- * Copyright (c) 2019 Amlogic, Inc. All rights reserved.
+ * Copyright (c) 2026 Amlogic, Inc. All rights reserved.
+ * Copyright (C) 2024 SGMICRO Incorporated.
  */
 
 #include <linux/module.h>
 #include <linux/power_supply.h>
 #include <linux/types.h>
+#include <linux/minmax.h>
 #include <linux/gpio/consumer.h>
 #include <linux/interrupt.h>
 #include <linux/delay.h>
@@ -19,10 +21,16 @@
 #include <linux/gpio.h>
 #include <linux/i2c.h>
 #include <linux/of_gpio.h>
+#include <linux/thermal.h>
 #include "sgm41542s.h"
 
 #define SGM_DRV_VERSION		"V1.2"
 #define SGM_LOG		"[CHARGER] "
+
+#define SGM_THERMAL_STATE_MAX		3
+#define SGM_THERMAL_CURR_2A		2000000
+#define SGM_THERMAL_CURR_1A		1000000
+#define SGM_THERMAL_LOW_TEMP_C		15
 
 static int dbg_enable;
 module_param_named(charger_dbg_level, dbg_enable, int, 0644);
@@ -41,6 +49,7 @@ struct sgm41542s_device {
 	struct mutex lock;		//state lock
 	struct mutex i2c_rw_lock;	//i2c read/write lock
 	struct wakeup_source *charger_wakelock;
+	struct wakeup_source *usb_wakelock;
 	char model_name[I2C_NAME_SIZE];
 	struct sgm41542s_init_data init_data;
 	struct sgm41542s_state state;
@@ -53,6 +62,7 @@ struct sgm41542s_device {
 	bool chg_en;
 	bool charge_done;
 	bool safetytimer_en;
+	bool usb_online;
 	enum power_supply_usb_type usb_type;
 
 	struct workqueue_struct *sgm_monitor_wq;
@@ -70,6 +80,17 @@ struct sgm41542s_device {
 
 	u32 intr_gpio;
 	//u32 chg_stat_gpio;
+
+	struct gpio_desc *led_r;
+	struct gpio_desc *led_g;
+	struct gpio_desc *led_b;
+	struct gpio_desc *otg_boost_en;
+
+	struct thermal_cooling_device *thermal_cdev;
+	unsigned long thermal_state;
+	bool thermal_enabled;
+	bool low_temp_limited;
+	struct power_supply *battery;
 };
 
 static struct sgm_vendor_info s_chg_vendor[MAX_PN_ID] = {
@@ -120,6 +141,7 @@ static const char *const sgm41542s_ntc_fault[] = {
 	"Reserved",
 	"Cold",
 	"Hot",
+	"Reserved",
 };
 
 /* SGM41542S REG06 BOOST_LIM[5:4], uV */
@@ -750,9 +772,7 @@ static int sgm41542s_set_ichrg_curr(struct sgm41542s_device *sgm, u32 uA)
 	int reg_val;
 	int ret;
 
-	if (uA < SGM41542S_ICHRG_I_MIN_uA)
-		uA = SGM41542S_ICHRG_I_MIN_uA;
-	else if (uA > SGM41542S_ICHRG_I_MAX_uA)
+	if (uA > SGM41542S_ICHRG_I_MAX_uA)
 		uA = SGM41542S_ICHRG_I_MAX_uA;
 
 	reg_val = uA / SGM41542S_ICHRG_I_STEP_uA;
@@ -767,6 +787,140 @@ static int sgm41542s_set_ichrg_curr(struct sgm41542s_device *sgm, u32 uA)
 	}
 
 	SGM_INFO("%s set ipre success ichrg:%d ok\n", __func__, uA);
+	return 0;
+}
+
+static u32 sgm41542s_thermal_target_curr(struct sgm41542s_device *sgm)
+{
+	u32 curr = sgm->init_data.ichrg;
+
+	switch (sgm->thermal_state) {
+	case 0:
+		break;
+	case 1:
+		curr = min_t(u32, curr, SGM_THERMAL_CURR_2A);
+		break;
+	case 2:
+		curr = min_t(u32, curr, SGM_THERMAL_CURR_1A);
+		break;
+	default:
+		curr = 0;
+		break;
+	}
+
+	if (sgm->low_temp_limited)
+		curr = min_t(u32, curr, SGM_THERMAL_CURR_1A);
+
+	return curr;
+}
+
+static int sgm41542s_thermal_apply(struct sgm41542s_device *sgm)
+{
+	u32 curr;
+
+	mutex_lock(&sgm->lock);
+	curr = sgm41542s_thermal_target_curr(sgm);
+	mutex_unlock(&sgm->lock);
+
+	return sgm41542s_set_ichrg_curr(sgm, curr);
+}
+
+static int sgm41542s_thermal_get_max_state(struct thermal_cooling_device *cdev,
+					   unsigned long *state)
+{
+	*state = SGM_THERMAL_STATE_MAX;
+	return 0;
+}
+
+static int sgm41542s_thermal_get_cur_state(struct thermal_cooling_device *cdev,
+					   unsigned long *state)
+{
+	struct sgm41542s_device *sgm = cdev->devdata;
+
+	mutex_lock(&sgm->lock);
+	*state = sgm->thermal_state;
+	mutex_unlock(&sgm->lock);
+
+	return 0;
+}
+
+static int sgm41542s_thermal_set_cur_state(struct thermal_cooling_device *cdev,
+					   unsigned long state)
+{
+	struct sgm41542s_device *sgm = cdev->devdata;
+
+	if (state > SGM_THERMAL_STATE_MAX)
+		state = SGM_THERMAL_STATE_MAX;
+
+	mutex_lock(&sgm->lock);
+	if (sgm->thermal_state == state) {
+		mutex_unlock(&sgm->lock);
+		return 0;
+	}
+	sgm->thermal_state = state;
+	mutex_unlock(&sgm->lock);
+
+	SGM_INFO("thermal set state %lu\n", state);
+
+	return sgm41542s_thermal_apply(sgm);
+}
+
+static const struct thermal_cooling_device_ops sgm41542s_thermal_cooling_ops = {
+	.get_max_state = sgm41542s_thermal_get_max_state,
+	.get_cur_state = sgm41542s_thermal_get_cur_state,
+	.set_cur_state = sgm41542s_thermal_set_cur_state,
+};
+
+static void sgm41542s_thermal_low_temp_check(struct sgm41542s_device *sgm)
+{
+	union power_supply_propval val = { 0 };
+	bool limited;
+	int ret;
+
+	if (!sgm->thermal_enabled)
+		return;
+
+	if (!sgm->battery)
+		sgm->battery = power_supply_get_by_name("battery");
+	if (!sgm->battery)
+		return;
+
+	ret = power_supply_get_property(sgm->battery, POWER_SUPPLY_PROP_TEMP, &val);
+	if (ret)
+		return;
+
+	limited = val.intval < SGM_THERMAL_LOW_TEMP_C * 10;
+
+	mutex_lock(&sgm->lock);
+	if (sgm->low_temp_limited == limited) {
+		mutex_unlock(&sgm->lock);
+		return;
+	}
+	sgm->low_temp_limited = limited;
+	mutex_unlock(&sgm->lock);
+
+	SGM_INFO("battery temp %d, low temp limit %d\n", val.intval, limited);
+
+	sgm41542s_thermal_apply(sgm);
+}
+
+static int sgm41542s_thermal_init(struct sgm41542s_device *sgm)
+{
+	if (!of_find_property(sgm->dev->of_node, "#cooling-cells", NULL))
+		return 0;
+
+	sgm->thermal_cdev = devm_thermal_of_cooling_device_register(sgm->dev,
+					sgm->dev->of_node, "sgm41542s-charger",
+					sgm, &sgm41542s_thermal_cooling_ops);
+	if (IS_ERR(sgm->thermal_cdev)) {
+		dev_dbg(sgm->dev, "thermal cooling device not registered: %ld\n",
+			PTR_ERR(sgm->thermal_cdev));
+		sgm->thermal_cdev = NULL;
+		return 0;
+	}
+
+	sgm->thermal_enabled = true;
+
 	return 0;
 }
 
@@ -1370,9 +1524,8 @@ __maybe_unused static int get_charger_type(struct sgm41542s_device *sgm)
 
 	case SGM41542S_USB_DCP:
 		sgm->usb_type = POWER_SUPPLY_USB_TYPE_DCP;
-		curr_in_limit = sgm->init_data.ilim;			//IBUS max:3.3A
-		//sgm41542s_set_ichrg_curr(sgm, SGM41542S_ICHRG_I_MAX_uA);//IBAT max:5.1A
-		sgm41542s_set_ichrg_curr(sgm, SGM41542S_ICHRG_I_DEF_uA);//IBAT def:2040000
+		curr_in_limit = sgm->init_data.ilim;
+		//sgm41542s_set_ichrg_curr(sgm, sgm->init_data.ichrg);
 		break;
 
 	case SGM41542S_UNKNOWN:
@@ -1503,8 +1656,11 @@ static int sgm41542s_get_adc_data_all(struct sgm41542s_device *sgm,
 	int ret = 0;
 	int k;
 
-	for (k = 0; k < ADC_MAX_NUM; k++)
-		ret += sgm41542s_get_adc_data(sgm, k, &state->adc[k]);
+	for (k = 0; k < ADC_MAX_NUM; k++) {
+		ret = sgm41542s_get_adc_data(sgm, k, &state->adc[k]);
+		if (ret)
+			return ret;
+	}
 
 	SGM_INFO("4 read ADC_, VBUS:%d IBUS:%d VSYS:%d VBAT:%d IBAT:%d TS:%d\n",
 		state->adc[ADC_VBUS], state->adc[ADC_IBUS], state->adc[ADC_VSYS],
@@ -1522,31 +1678,31 @@ static int sgm41542s_get_state_all(struct sgm41542s_device *sgm,
 {
 	int ret = 0;
 
-	ret += sgm41542s_get_chrg_stat_1(sgm, state);
+	ret = sgm41542s_get_chrg_stat_1(sgm, state);
 	if (ret) {
 		pr_err(SGM_LOG "read sgm41542s_get_chrg_stat_1 fail\n");
 		return ret;
 	}
 
-	ret += sgm41542s_check_fault_status(sgm, state);
+	ret = sgm41542s_check_fault_status(sgm, state);
 	if (ret) {
 		pr_err(SGM_LOG "read sgm41542s_check_fault_status fail\n");
 		return ret;
 	}
 
-	ret += sgm41542s_get_chrg_stat_2(sgm, state);
+	ret = sgm41542s_get_chrg_stat_2(sgm, state);
 	if (ret) {
 		pr_err(SGM_LOG "read sgm41542s_get_chrg_stat_2 fail\n");
 		return ret;
 	}
 
-	ret += sgm41542s_get_adc_data_all(sgm, state);
+	ret = sgm41542s_get_adc_data_all(sgm, state);
 	if (ret) {
 		pr_err(SGM_LOG "read sgm41542s_get_adc_data_all fail\n");
 		return ret;
 	}
 
-	return ret;
+	return 0;
 }
 
 /********************power supply start*************************************************/
@@ -1624,11 +1780,12 @@ static int sgm41542s_charger_get_property(struct power_supply *psy,
 		}
 		state.vbus_type = (value & SGM41542S_VBUS_STAT_MASK);
 		state.chrg_stat = (value & SGM41542S_CHG_STAT_MASK);
-		if (!state.vbus_type || state.vbus_type == SGM41542S_OTG_MODE)
-			val->intval = POWER_SUPPLY_STATUS_DISCHARGING;
-		else if (!state.chrg_stat)
-			val->intval = POWER_SUPPLY_STATUS_NOT_CHARGING;
-		else if (state.chrg_stat == SGM41542S_TERM_CHRG)
+		if (state.vbus_type == SGM41542S_NOT_INPUT ||
+		    state.vbus_type == SGM41542S_OTG_MODE)
+			val->intval = POWER_SUPPLY_STATUS_DISCHARGING;  //only battery
+		else if (state.chrg_stat == SGM41542S_NOT_CHARGING)
+			val->intval = POWER_SUPPLY_STATUS_NOT_CHARGING; //only vbus(no bat)
+		else if (state.chrg_stat == SGM41542S_TERM_CHRG)        //other: bat + vbus
 			val->intval = POWER_SUPPLY_STATUS_FULL;
 		else
 			val->intval = POWER_SUPPLY_STATUS_CHARGING;
@@ -1650,7 +1807,7 @@ static int sgm41542s_charger_get_property(struct power_supply *psy,
 		case SGM41542S_TERM_CHRG:
 			val->intval = POWER_SUPPLY_CHARGE_TYPE_TRICKLE;
 			break;
-		case SGM41542S_NOT_CHRGING:
+		case SGM41542S_NOT_CHARGING:
 			val->intval = POWER_SUPPLY_CHARGE_TYPE_NONE;
 			break;
 		default:
@@ -1899,10 +2056,114 @@ __maybe_unused static int sgm41542s_dump_register(struct sgm41542s_device *sgm)
 	// read the last one reg SGM41542S_DPDM_CTRL_2
 	ret = sgm41542xx_read_reg(sgm, SGM41542S_DPDM_CTRL_2,
 				 &sgm41542s_reg[SGM41542S_DPDM_CTRL_2]);
+	if (ret != 0) {
+		pr_err(SGM_LOG "[sgm41542s] i2c transfor error\n");
+		return 1;
+	}
 	SGM_INFO(" [0x%02x]=0x%02x\n", SGM41542S_DPDM_CTRL_2, sgm41542s_reg[SGM41542S_DPDM_CTRL_2]);
 
 	return 0;
 }
+
+/********************charge status led start*************************************************/
+
+static int sgm41542s_led_init(struct sgm41542s_device *sgm)
+{
+	sgm->led_r = devm_gpiod_get_optional(sgm->dev, "led-red", GPIOD_OUT_LOW);
+	if (IS_ERR(sgm->led_r)) {
+		dev_err(sgm->dev, SGM_LOG "failed to get led-red gpio\n");
+		return PTR_ERR(sgm->led_r);
+	}
+
+	sgm->led_g = devm_gpiod_get_optional(sgm->dev, "led-green", GPIOD_OUT_LOW);
+	if (IS_ERR(sgm->led_g)) {
+		dev_err(sgm->dev, SGM_LOG "failed to get led-green gpio\n");
+		return PTR_ERR(sgm->led_g);
+	}
+
+	sgm->led_b = devm_gpiod_get_optional(sgm->dev, "led-blue", GPIOD_OUT_LOW);
+	if (IS_ERR(sgm->led_b)) {
+		dev_err(sgm->dev, SGM_LOG "failed to get led-blue gpio\n");
+		return PTR_ERR(sgm->led_b);
+	}
+
+	gpiod_set_value(sgm->led_r, 0);
+	gpiod_set_value(sgm->led_g, 0);
+	gpiod_set_value(sgm->led_b, 0);
+
+	return 0;
+}
+
+static void sgm41542s_update_led(struct sgm41542s_device *sgm,
+				 struct sgm41542s_state *state)
+{
+	bool charging = false;
+	bool full = false;
+
+	if (state->vbus_gd) {
+		if (state->chrg_stat == SGM41542S_PRECHRG ||
+		    state->chrg_stat == SGM41542S_FAST_CHRG)
+			charging = true;
+		else if (state->chrg_stat == SGM41542S_TERM_CHRG)
+			full = true;
+	}
+
+	if (charging) {
+		gpiod_set_value(sgm->led_r, charging);
+		gpiod_set_value(sgm->led_g, 0);
+		gpiod_set_value(sgm->led_b, 0);
+	} else if (full) {
+		gpiod_set_value(sgm->led_r, 0);
+		gpiod_set_value(sgm->led_g, full);
+		gpiod_set_value(sgm->led_b, 0);
+	} else {
+		gpiod_set_value(sgm->led_r, 0);
+		gpiod_set_value(sgm->led_g, 0);
+		gpiod_set_value(sgm->led_b, 0);
+	}
+}
+
+/********************charge status led end*************************************************/
+
+/********************usb wakeup source start*************************************************/
+
+static void sgm41542s_update_usb_wakelock(struct sgm41542s_device *sgm, bool online)
+{
+	if (online == sgm->usb_online)
+		return;
+
+	sgm->usb_online = online;
+	if (online) {
+		__pm_stay_awake(sgm->usb_wakelock);
+		SGM_INFO("usb inserted, hold wakelock\n");
+	} else {
+		__pm_relax(sgm->usb_wakelock);
+		SGM_INFO("usb removed, release wakelock\n");
+	}
+}
+
+/********************usb wakeup source end*************************************************/
+
+/********************otg boost enable start*************************************************/
+
+static int sgm41542s_otg_boost_init(struct sgm41542s_device *sgm)
+{
+	sgm->otg_boost_en = devm_gpiod_get_optional(sgm->dev, "otg-boost-en",
+						    GPIOD_OUT_HIGH);
+	if (IS_ERR(sgm->otg_boost_en)) {
+		dev_err(sgm->dev, SGM_LOG "failed to get otg-boost-en gpio\n");
+		return PTR_ERR(sgm->otg_boost_en);
+	}
+
+	if (sgm->otg_boost_en) {
+		gpiod_set_value(sgm->otg_boost_en, 1);
+		SGM_INFO("otg boost enable gpio init high\n");
+	}
+
+	return 0;
+}
+
+/********************otg boost enable end*************************************************/
 
 /********************work functions start*************************************************/
 
@@ -1939,7 +2200,7 @@ static void chg_type_hvdcp_work_func(struct work_struct *work)
 
 static void charger_monitor_work_func(struct work_struct *work)
 {
-	struct sgm41542s_state state;
+	struct sgm41542s_state state = { 0 };
 	struct sgm41542s_device *sgm = container_of(work, struct sgm41542s_device,
 				       charger_monitor_work.work);
 
@@ -1951,7 +2212,10 @@ static void charger_monitor_work_func(struct work_struct *work)
 	sgm41542s_get_state_all(sgm, &state);
 	sgm->state = state;
 	mutex_unlock(&sgm->lock);
+	sgm41542s_update_led(sgm, &state);
+	sgm41542s_update_usb_wakelock(sgm, state.vbus_gd);
 	get_charger_type(sgm);
+	sgm41542s_thermal_low_temp_check(sgm);
 
 	if (!sgm->state.vbus_gd && !sgm->state.pg_stat) {
 		SGM_INFO("M:Vbus not good attached and not pg, disable charge\n");
@@ -1989,7 +2253,7 @@ static void charger_detect_work_func(struct work_struct *work)
 {
 	bool prev_vbus_gd;
 	int ret = 0;
-	struct sgm41542s_state state;
+	struct sgm41542s_state state = { 0 };
 	struct sgm41542s_device *sgm = container_of(work, struct sgm41542s_device,
 				       charger_detect_work.work);
 
@@ -2009,6 +2273,8 @@ static void charger_detect_work_func(struct work_struct *work)
 	sgm41542s_get_state_all(sgm, &state);
 	sgm->state = state;
 	mutex_unlock(&sgm->lock);
+	sgm41542s_update_led(sgm, &state);
+	sgm41542s_update_usb_wakelock(sgm, state.vbus_gd);
 
 	if (!prev_vbus_gd && sgm->state.vbus_gd) {
 		SGM_INFO("adapter/usb inserted\n");
@@ -2123,7 +2389,7 @@ static int sgm41542s_hw_init(struct sgm41542s_device *sgm)
 		sgm41542s_bc12_auto_en(sgm, true);
 
 	sgm41542s_adc_enable(sgm, true);
-	sgm41542s_enable_charger(sgm);
+	//sgm41542s_enable_charger(sgm);//en at uboot
 	//sgm41542s_disable_batfet(sgm, 1);
 	ret = sgm41542s_set_vac_ovp(sgm);
 	if (ret)
@@ -2222,6 +2488,96 @@ static int sgm41542s_parse_dt(struct sgm41542s_device *sgm)
 	return 0;
 }
 
+static int sgm41542s_enable_vbus(struct regulator_dev *rdev)
+{
+	struct sgm41542s_device *sgm = rdev_get_drvdata(rdev);
+	int ret = 0;
+
+	ret = sgm41542xx_update_bits(sgm,
+				 SGM41542S_CHRG_CTRL_1,
+				 SGM41542S_OTG_EN,
+				 SGM41542S_OTG_EN);
+	if (ret) {
+		dev_err(sgm->dev, "set OTG enable error!\n");
+		return ret;
+	}
+
+	return ret;
+}
+
+static int sgm41542s_disable_vbus(struct regulator_dev *rdev)
+{
+	struct sgm41542s_device *sgm = rdev_get_drvdata(rdev);
+	int ret = 0;
+
+	ret = sgm41542xx_update_bits(sgm,
+				 SGM41542S_CHRG_CTRL_1,
+				 SGM41542S_OTG_EN,
+				 0);
+	if (ret) {
+		dev_err(sgm->dev, "set OTG disable error!\n");
+		return ret;
+	}
+
+	return ret;
+}
+
+static int sgm41542s_is_enabled_vbus(struct regulator_dev *rdev)
+{
+	struct sgm41542s_device *sgm = rdev_get_drvdata(rdev);
+	int temp = 0;
+	int ret = 0;
+
+	ret = sgm41542xx_read_reg(sgm, SGM41542S_CHRG_CTRL_1, &temp);
+	if (ret) {
+		dev_err(sgm->dev, "get vbus status error!\n");
+		return ret;
+	}
+
+	return (temp & SGM41542S_OTG_EN) ? 1 : 0;
+}
+
+static const struct regulator_ops sgm41542s_vbus_ops = {
+	.enable = sgm41542s_enable_vbus,
+	.disable = sgm41542s_disable_vbus,
+	.is_enabled = sgm41542s_is_enabled_vbus,
+};
+
+static struct regulator_desc sgm41542s_otg_rdesc = {
+	.regulators_node = of_match_ptr("regulators"),
+	.of_match = "otg-vbus-regulator",
+	.name = "otg-vbus",
+	.ops = &sgm41542s_vbus_ops,
+	.owner = THIS_MODULE,
+	.type = REGULATOR_VOLTAGE,
+	.fixed_uV = 5000000,
+	.n_voltages = 1,
+};
+
+static int sgm41542s_vbus_regulator_register(struct sgm41542s_device *sgm)
+{
+	struct regulator_config config = {};
+	int ret = 0;
+	struct device_node *np;
+
+	np = of_get_child_by_name(sgm->dev->of_node, "regulators");
+	if (!np) {
+		dev_warn(sgm->dev, "cannot find regulators node\n");
+		return -ENXIO;
+	}
+
+	/* otg regulator */
+	config.dev = sgm->dev;
+	config.driver_data = sgm;
+	config.of_node = np;
+	sgm->otg_rdev = devm_regulator_register(sgm->dev, &sgm41542s_otg_rdesc,
+						&config);
+	if (IS_ERR(sgm->otg_rdev))
+		ret = PTR_ERR(sgm->otg_rdev);
+
+	return ret;
+}
+
 static int sgm41542s_suspend_notifier(struct notifier_block *nb,
 				      unsigned long event,
 				      void *dummy)
@@ -2290,6 +2646,7 @@ int sgm41542s_charger_probe(struct i2c_client *client)
 
 	mutex_init(&sgm->lock);
 	sgm->charger_wakelock = wakeup_source_register(sgm->dev, "sgm_chg_wakelock");
+	sgm->usb_wakelock = wakeup_source_register(sgm->dev, "sgm_usb_wakelock");
 
 	i2c_set_clientdata(client, sgm);
 
@@ -2297,6 +2654,12 @@ int sgm41542s_charger_probe(struct i2c_client *client)
 	ret = sgm41542s_parse_dt(sgm);
 	if (ret) {
 		dev_err(dev, SGM_LOG "Failed to read device tree properties%d\n", ret);
+		return ret;
+	}
+
+	ret = sgm41542s_otg_boost_init(sgm);
+	if (ret) {
+		dev_err(dev, SGM_LOG "failed to init otg boost enable gpio\n");
 		return ret;
 	}
 
@@ -2336,6 +2699,14 @@ int sgm41542s_charger_probe(struct i2c_client *client)
 		goto error_out;
 	}
 
+	ret = sgm41542s_led_init(sgm);
+	if (ret) {
+		dev_err(dev, SGM_LOG "failed to init charge status led\n");
+		goto error_out;
+	}
+
+	sgm41542s_thermal_init(sgm);
+
 	/* OTG setting 5V/1.2A */
 	ret = sgm41542s_set_otg_voltage(sgm, 5000000);
 	if (ret) {
@@ -2363,6 +2734,9 @@ int sgm41542s_charger_probe(struct i2c_client *client)
 	INIT_DELAYED_WORK(&sgm->hvdcp_work, chg_type_hvdcp_work_func);
 	INIT_DELAYED_WORK(&sgm->force_detect_work, force_detect_work_func);
 	sgm41542s_create_device_node(sgm->dev);
+	ret = sgm41542s_vbus_regulator_register(sgm);
+	if (ret)
+		sgm->otg_rdev = NULL;
 
 	return ret;
 
@@ -2385,9 +2759,14 @@ static void sgm41542s_charger_remove(struct i2c_client *client)
 
 	cancel_delayed_work_sync(&sgm->charger_monitor_work);
 
-	//regulator_unregister(sgm->otg_rdev);
+	if (sgm->usb_online)
+		__pm_relax(sgm->usb_wakelock);
+	wakeup_source_unregister(sgm->usb_wakelock);
+
 	unregister_pm_notifier(&sgm->pm_nb);
 	power_supply_unregister(sgm->charger);
+	if (sgm->battery)
+		power_supply_put(sgm->battery);
 
 	mutex_destroy(&sgm->lock);
 }
@@ -2410,8 +2789,8 @@ static const struct i2c_device_id sgm41542s_i2c_ids[] = {
 MODULE_DEVICE_TABLE(i2c, sgm41542s_i2c_ids);
 
 static const struct of_device_id sgm41542s_of_match[] = {
-	{ .compatible = "sgm41542s", },
-	{ .compatible = "sgm41516s", },
+	{ .compatible = "gmicro,sgm41542s", },
+	{ .compatible = "gmicro,sgm41516s", },
 	{ },
 };
 MODULE_DEVICE_TABLE(of, sgm41542s_of_match);

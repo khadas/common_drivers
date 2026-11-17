@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /*
- * Copyright (c) 2025 Amlogic, Inc. All rights reserved.
+ * Copyright (c) 2026 Amlogic, Inc. All rights reserved.
+ * Copyright (c) 2026 Cellwise Incorporated.
  */
 
 #include <linux/module.h>
@@ -17,6 +18,7 @@
 #include <linux/slab.h>
 #include <linux/version.h>
 #include <linux/sizes.h>
+#include <linux/thermal.h>
 
 #define CW_PROPERTIES		"cw221X-bat"
 
@@ -98,7 +100,7 @@ module_param_named(battery_dbg_level, dbg_enable, int, 0644);
 		} \
 	} while (0)
 
-static unsigned char config_profile_info[SIZE_OF_PROFILE] = {
+static const unsigned char default_config_profile_info[SIZE_OF_PROFILE] = {
 	0x64, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 	0xD5, 0xC3, 0xC1, 0xBE, 0xA9, 0x9E, 0xE2, 0xD3,
 	0xD0, 0xC1, 0xA4, 0x86, 0x6F, 0x53, 0x47, 0x3E,
@@ -117,6 +119,8 @@ struct cw_battery {
 	struct workqueue_struct *cwfg_workqueue;
 	struct delayed_work battery_delay_work;
 	struct power_supply *cw_bat;
+	struct thermal_zone_device *tzd;
+	unsigned char config_profile_info[SIZE_OF_PROFILE];
 
 	int  chip_id;
 	int  voltage;
@@ -160,7 +164,7 @@ static int cw_read(struct i2c_client *client, unsigned char reg, unsigned char b
 		udelay(4);
 		ret = i2c_smbus_read_i2c_block_data(client, reg, 1, &buf2);
 		if (ret < 0)
-			cw_printk(CWFG_LOG "cw r IIC error3 %d\n", ret);
+			cw_printk("cw r IIC error3 %d\n", ret);
 	}
 	buf[0] = buf2;
 	return ret;
@@ -171,7 +175,7 @@ static int cw_write(struct i2c_client *client, unsigned char reg, unsigned char 
 {
 	int ret;
 
-	ret = i2c_smbus_write_i2c_block_data(client, reg, 1, &buf[0]);
+	ret = i2c_smbus_write_byte_data(client, reg, buf[0]);
 	if (ret < 0)
 		pr_err(CWFG_LOG "cw w IIC error %d\n", ret);
 
@@ -393,6 +397,9 @@ static int cw_get_capacity(struct cw_battery *cw_bat)
 	if (ui_soc >= 100) {
 		cw_printk("UI_SOC = %d larger 100!\n", ui_soc);
 		ui_soc = 100;
+	} else if (ui_soc <= 0) {
+		cw_printk("UI_SOC = %d, no battery ? to fake capacity 1.\n", ui_soc);
+		ui_soc = 0;
 	}
 	cw_bat->ic_soc_h = soc_h;
 	cw_bat->ic_soc_l = soc_l;
@@ -422,6 +429,27 @@ static int cw_get_temp(struct cw_battery *cw_bat)
 
 	return 0;
 }
+
+static int cw_get_temp_mc(struct thermal_zone_device *tzd, int *temp)
+{
+	struct cw_battery *cw_bat = thermal_zone_device_priv(tzd);
+	int ret;
+	unsigned char reg_val;
+
+	ret = cw_read(cw_bat->client, REG_TEMP, &reg_val);
+	if (ret < 0)
+		return ret;
+
+	/* TEMP(C) = -40 + Value / 2, LSB is 0.5 degree Celsius */
+	*temp = (int)reg_val * 500 - 40000;
+	cw_bat->temp = (int)reg_val * 10 / 2 - 400;
+
+	return 0;
+}
+
+static const struct thermal_zone_device_ops cw_thermal_ops = {
+	.get_temp = cw_get_temp_mc,
+};
 
 /* get complement code function, unsigned short must be U16 */
 static long get_complement_code(unsigned short raw_code)
@@ -632,19 +660,32 @@ static enum power_supply_property cw_battery_properties[] = {
 
 static int cw_update_data(struct cw_battery *cw_bat)
 {
-	int ret = 0;
+	int ret;
 
-	ret += cw_get_voltage(cw_bat);
-	ret += cw_get_current(cw_bat);
-	ret += cw_get_capacity(cw_bat);
-	ret += cw_get_temp(cw_bat);
-	ret += cw_get_cycle_count(cw_bat);
-	ret += cw_get_soh(cw_bat);
+	ret = cw_get_voltage(cw_bat);
+	if (ret)
+		return ret;
+	ret = cw_get_current(cw_bat);
+	if (ret)
+		return ret;
+	ret = cw_get_capacity(cw_bat);
+	if (ret)
+		return ret;
+	ret = cw_get_temp(cw_bat);
+	if (ret)
+		return ret;
+	ret = cw_get_cycle_count(cw_bat);
+	if (ret)
+		return ret;
+	ret = cw_get_soh(cw_bat);
+	if (ret)
+		return ret;
+
 	cw_printk("cw_bat_work: vol = %d cur = %ld cap = %d temp = %d cycle = %d soh = %d\n",
 		cw_bat->voltage, cw_bat->cw_current, cw_bat->ui_soc, cw_bat->temp,
 		cw_bat->cycle, cw_bat->soh);
 
-	return ret;
+	return 0;
 }
 
 static void cw_bat_work(struct work_struct *work)
@@ -658,7 +699,7 @@ static void cw_bat_work(struct work_struct *work)
 
 	ret = cw_update_data(cw_bat);
 	if (ret < 0)
-		cw_printk(CWFG_LOG "iic read error when update data");
+		cw_printk("iic read error when update data");
 
 	#ifdef CW_PROPERTIES
 	power_supply_changed(cw_bat->cw_bat);
@@ -697,6 +738,52 @@ static int cw_init_data(struct cw_battery *cw_bat)
 	return ret;
 }
 
+static void cw221X_parse_dt(struct cw_battery *cw_bat)
+{
+	struct device *dev = &cw_bat->client->dev;
+	struct device_node *node = dev->of_node;
+	struct property *prop;
+	unsigned char profile_u8[SIZE_OF_PROFILE];
+	u32 profile_u32[SIZE_OF_PROFILE];
+	int length;
+	int ret;
+	int i;
+
+	memcpy(cw_bat->config_profile_info, default_config_profile_info, SIZE_OF_PROFILE);
+
+	if (!node)
+		return;
+
+	prop = of_find_property(node, "cellwise,battery-profile", &length);
+	if (!prop || length <= 0)
+		return;
+
+	if (length == SIZE_OF_PROFILE) {
+		ret = of_property_read_u8_array(node, "cellwise,battery-profile",
+						profile_u8, SIZE_OF_PROFILE);
+		if (ret)
+			goto err;
+		memcpy(cw_bat->config_profile_info, profile_u8, SIZE_OF_PROFILE);
+	} else if (length == SIZE_OF_PROFILE * sizeof(u32)) {
+		ret = of_property_read_u32_array(node, "cellwise,battery-profile",
+						 profile_u32, SIZE_OF_PROFILE);
+		if (ret)
+			goto err;
+		for (i = 0; i < SIZE_OF_PROFILE; i++)
+			cw_bat->config_profile_info[i] = (unsigned char)profile_u32[i];
+	} else {
+		dev_warn(dev, "invalid battery profile length %d, use default\n",
+			 length);
+		return;
+	}
+
+	pr_info(CWFG_LOG "use battery profile from dts\n");
+	return;
+
+err:
+	dev_warn(dev, "failed to read battery profile: %d, use default\n", ret);
+}
+
 /*CW221X update profile function, Often called during initialization*/
 static int cw_config_start_ic(struct cw_battery *cw_bat)
 {
@@ -709,7 +796,7 @@ static int cw_config_start_ic(struct cw_battery *cw_bat)
 		return ret;
 
 	/* update new battery info */
-	ret = cw_write_profile(cw_bat->client, config_profile_info);
+	ret = cw_write_profile(cw_bat->client, cw_bat->config_profile_info);
 	if (ret < 0)
 		return ret;
 
@@ -774,7 +861,7 @@ static int cw221X_get_state(struct cw_battery *cw_bat)
 			return ret;
 		reg_profile = REG_BAT_PROFILE + i;
 		//pr_info(CWFG_LOG "0x%2x = 0x%2x\n", reg_profile, reg_val);
-		if (config_profile_info[i] != reg_val)
+		if (cw_bat->config_profile_info[i] != reg_val)
 			break;
 	}
 	if (i != SIZE_OF_PROFILE)
@@ -832,6 +919,8 @@ static int cw221X_probe(struct i2c_client *client)
 	i2c_set_clientdata(client, cw_bat);
 	cw_bat->client = client;
 
+	cw221X_parse_dt(cw_bat);
+
 	ret = cw_init(cw_bat);
 	while ((loop++ < CW_RETRY_COUNT) && (ret != 0)) {
 		msleep(CW_SLEEP_200MS);
@@ -866,6 +955,15 @@ static int cw221X_probe(struct i2c_client *client)
 		return ret;
 	}
 #endif
+
+	cw_bat->tzd = devm_thermal_of_zone_register(&client->dev, 0, cw_bat,
+						    &cw_thermal_ops);
+	if (IS_ERR(cw_bat->tzd)) {
+		dev_dbg(&client->dev, "thermal zone not registered: %ld\n",
+			PTR_ERR(cw_bat->tzd));
+		cw_bat->tzd = NULL;
+	}
+
 	cw_bat->cwfg_workqueue = create_singlethread_workqueue("cwfg_gauge");
 	INIT_DELAYED_WORK(&cw_bat->battery_delay_work, cw_bat_work);
 	queue_delayed_work(cw_bat->cwfg_workqueue,
@@ -912,13 +1010,13 @@ static const struct dev_pm_ops cw_bat_pm_ops = {
 #endif
 
 static const struct of_device_id cw221X_match_table[] = {
-	{ .compatible = "cellwise,cw221X", },
+	{ .compatible = "cellwise,cw221x", },
 	{ },
 };
 
 static struct i2c_driver cw221X_driver = {
 	.driver   = {
-		.name = "cw221x",
+		.name = "cw221x-battery",
 #ifdef CONFIG_PM
 		.pm = &cw_bat_pm_ops,
 #endif

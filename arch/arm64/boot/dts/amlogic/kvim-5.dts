@@ -2071,14 +2071,6 @@
 	status = "disabled";
 };
 
-&vddgpu {
-	status = "okay";
-};
-
-&gpu {
-	mali-supply = <&vddgpu>;
-};
-
 &periphs_pinctrl {
 	func-spisg-c {
 		spisg_c_3wire_pins_m: group-spisg-c-3wire-pins-m {

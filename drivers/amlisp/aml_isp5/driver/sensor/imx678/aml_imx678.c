@@ -799,7 +799,7 @@ static int imx678_set_gain(struct imx678 *imx678, u32 value)
 {
 	int ret;
 
-	dev_info(imx678->dev, "new analog gain 0x%x\n", value);
+//	dev_info(imx678->dev, "new analog gain 0x%x\n", value);
 
 	ret = imx678_write_reg(imx678, IMX678_REG_HOLD, IMX678_HOLD_REG_APPLY);
 	if (ret)
@@ -829,7 +829,7 @@ static int imx678_set_exposure(struct imx678 *imx678, u32 value)
 	int shr1_reg = (value >> 16) & 0xFFFF;
 	bool hdr = (imx678->img_mode == SENSOR_IMAGE_HDR_VC_INFO ||
 			imx678->img_mode == SENSOR_IMAGE_HDR_LINE_INFO);
-	dev_info(imx678->dev, "new exp 0x%x\n", value);
+//	dev_info(imx678->dev, "new exp 0x%x\n", value);
 
 	ret = imx678_write_reg(imx678, IMX678_REG_HOLD, IMX678_HOLD_REG_APPLY);
 	if (ret)

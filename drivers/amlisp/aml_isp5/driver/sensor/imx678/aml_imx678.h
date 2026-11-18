@@ -44,11 +44,12 @@
 #define IMX678_MODE_STREAMING			0x0
 #define IMX678_MODE_STREAMING_DISABLE	BIT(0)
 
-#define IMX678_EXPOSURE_MIN				1
+#define IMX678_EXPOSURE_MIN				3
 #define IMX678_EXPOSURE_STEP			1
 #define IMX678_VTS_MAX					0x7ffffa
 
 #define IMX678_REG_EXP_L				0x3050
+#define IMX678_REG_EXP_SHR1				0x3054
 
 #define IMX678_REG_AGAIN_L				0x3070
 #define IMX678_GAIN_MIN					0x0
@@ -71,11 +72,6 @@
 #define IMX678_LANES					4
 
 #define IMX678_NAME						"imx678"
-
-/* supported_modes_dphy[] indices (see aml_imx678.c) */
-#define IMX678_MODE_SCG_30FPS    0
-#define IMX678_MODE_SCG_60FPS    1
-#define IMX678_MODE_HCG_30FPS    2
 
 struct imx678_regval {
 	u16 addr;
@@ -135,13 +131,9 @@ struct imx678 {
 	bool            power_on;
 	struct v4l2_mbus_framefmt current_format;
 	const struct imx678_mode *cur_mode;
-	const struct imx678_mode *support_modes;
-	u32         cfg_num;
 	u32         module_index;
 	/** V4L2_CID_SENSOR_IMAGE_MODE: common sensor_image_mode enum from userspace. */
 	enum sensor_image_mode img_mode;
-	/** Index into support_modes[]; derived from img_mode by driver mapping. */
-	u32         img_mode_idx;
 	struct v4l2_fwnode_endpoint bus_cfg;
 
 	//struct sensor_gpio *gpio;
@@ -159,9 +151,9 @@ struct imx678 {
 
 #define to_imx678(sd) container_of(sd, struct imx678, subdev)
 
-/* Mode 0: SCG 30fps; 1: SCG 60fps; 2: HCG 30fps */
-#include "imx678_scg_10bit_3840x2160_60fps_dphy_regs.h"
+/* SDR 30fps / SDR 60fps / HDR(HCG/WDR) 30fps */
 #include "imx678_scg_10bit_3840x2160_30fps_dphy_regs.h"
+#include "imx678_scg_10bit_3840x2160_60fps_dphy_regs.h"
 #include "imx678_hcg_10bit_3840x2160_30fps_dphy_regs.h"
 
 static const struct regmap_config imx678_regmap_config = {
@@ -175,5 +167,3 @@ extern int imx678_deinit(struct i2c_client *client);
 extern int imx678_sensor_id(struct i2c_client *client);
 extern int imx678_power_on(struct imx678 *sdrv);
 extern int imx678_power_off(struct imx678 *sdrv);
-extern int imx678_power_suspend(struct device *dev);
-extern int imx678_power_resume(struct device *dev);

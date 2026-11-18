@@ -27,44 +27,7 @@
 #include "../sensor-debugfs.h"
 #include "../aml-sensor-ctrls.h"
 
-static u32 imx678_mode_idx_from_img_mode(enum sensor_image_mode img_mode)
-{
-	switch (img_mode) {
-	case SENSOR_IMAGE_HCG:
-		return IMX678_MODE_HCG_30FPS;
-	case SENSOR_IMAGE_HDR_VC_INFO:
-	case SENSOR_IMAGE_HDR_LINE_INFO:
-	case SENSOR_IMAGE_1C_MAX:
-	case SENSOR_IMAGE_FULL:
-		return IMX678_MODE_SCG_30FPS;
-	case SENSOR_IMAGE_SDR:
-	default:
-		return IMX678_MODE_SCG_30FPS;
-	}
-}
-
-static void imx678_apply_img_mode(struct imx678 *imx678)
-{
-	u32 idx = imx678_mode_idx_from_img_mode(imx678->img_mode);
-
-	if (idx >= imx678->cfg_num)
-		idx = IMX678_MODE_SCG_30FPS;
-	imx678->img_mode_idx = idx;
-}
-
-/*
- * The width and height must be configured to be
- * the same as the current output resolution of the sensor.
- * The input width of the isp needs to be 16 aligned.
- * The input height of the isp needs to be 8 aligned.
- * If the width or height does not meet the alignment rules,
- * you can configure the cropping parameters with the following function to
- * crop out the appropriate resolution.
- * struct v4l2_subdev_pad_ops {
- *  .get_selection
- * }
- */
-static const struct imx678_mode supported_modes_dphy[] = {
+static const struct imx678_mode imx678_sdr_modes[] = {
 	{
 		.bus_fmt = MEDIA_BUS_FMT_SRGGB10_1X10,
 		.width = 3840,
@@ -82,6 +45,9 @@ static const struct imx678_mode supported_modes_dphy[] = {
 		.reg_list = imx678_scg_10bit_3840x2160_30fps_dphy_regs,
 		.data_size = ARRAY_SIZE(imx678_scg_10bit_3840x2160_30fps_dphy_regs),
 	},
+};
+
+static const struct imx678_mode imx678_sdr_60fps_modes[] = {
 	{
 		.bus_fmt = MEDIA_BUS_FMT_SRGGB10_1X10,
 		.width = 3840,
@@ -99,6 +65,10 @@ static const struct imx678_mode supported_modes_dphy[] = {
 		.reg_list = imx678_scg_10bit_3840x2160_60fps_dphy_regs,
 		.data_size = ARRAY_SIZE(imx678_scg_10bit_3840x2160_60fps_dphy_regs),
 	},
+};
+
+/* WDR/HDR: HCG DOL 2-frame, same approach as imx678 */
+static const struct imx678_mode imx678_hdr_modes[] = {
 	{
 		.bus_fmt = MEDIA_BUS_FMT_SRGGB10_1X10,
 		.width = 3840,
@@ -110,7 +80,8 @@ static const struct imx678_mode supported_modes_dphy[] = {
 		/* HMAX 0x0226, VMAX 0x08ca, MIPI 1440Mbps/lane */
 		.hts_def = 0x0226,
 		.vts_def = 0x08ca,
-		.exp_def = 0x04ec,
+		/* Packed SHR1:SHR0, matching the HDR register table. */
+		.exp_def = (0x0005 << 16) | 0x04ec,
 		.mipi_freq_idx = 1,
 		.bpp = 10,
 		.reg_list = imx678_hcg_10bit_3840x2160_30fps_dphy_regs,
@@ -122,6 +93,27 @@ static const s64 link_freq_items[] = {
 	MIPI_FREQ_891M / 2,
 	MIPI_FREQ_1440M / 2,
 };
+
+/* --hdr 1 (VC) / --hdr 2 (Line) both select HCG DOL2 table; VCMODE in regs is VC(1). */
+static int imx678_modes_from_img_mode(enum sensor_image_mode img_mode,
+				      const struct imx678_mode **modes,
+				      unsigned int *num_modes)
+{
+	if (img_mode == SENSOR_IMAGE_SDR) {
+		*modes = imx678_sdr_modes;
+		*num_modes = ARRAY_SIZE(imx678_sdr_modes);
+	} else if (img_mode == SENSOR_IMAGE_SDR_60FPS) {
+		*modes = imx678_sdr_60fps_modes;
+		*num_modes = ARRAY_SIZE(imx678_sdr_60fps_modes);
+	} else if (img_mode == SENSOR_IMAGE_HDR_VC_INFO ||
+		   img_mode == SENSOR_IMAGE_HDR_LINE_INFO) {
+		*modes = imx678_hdr_modes;
+		*num_modes = ARRAY_SIZE(imx678_hdr_modes);
+	} else {
+		return -EINVAL;
+	}
+	return 0;
+}
 
 static int imx678_write_reg(struct imx678 *imx678, u16 addr, u8 value)
 {
@@ -198,48 +190,6 @@ static void imx678_color_bar_mode(struct imx678 *imx678, u8 mode)
 	dev_info(imx678->dev, "starting sensor test pattern\n");
 }
 
-static int imx678_get_reso_dist(const struct imx678_mode *mode,
-				struct v4l2_mbus_framefmt *framefmt)
-{
-	return abs(mode->width - framefmt->width) +
-		   abs(mode->height - framefmt->height);
-}
-
-static const struct imx678_mode *
-imx678_find_best_fit(struct imx678 *imx678, struct v4l2_subdev_format *fmt)
-{
-	struct v4l2_mbus_framefmt *framefmt = &fmt->format;
-	int dist;
-	int cur_best_fit = 0;
-	int cur_best_fit_dist = -1;
-	unsigned int i;
-
-	if (imx678->img_mode_idx < imx678->cfg_num) {
-		const struct imx678_mode *want = &imx678->support_modes[imx678->img_mode_idx];
-
-		if (want->bus_fmt == framefmt->code &&
-			imx678_get_reso_dist(want, framefmt) == 0) {
-			dev_info(imx678->dev,
-				 "%s: img_mode_idx(%u) exact match %ux%u mipi_freq_idx(%d)\n",
-				 __func__, imx678->img_mode_idx,
-				 want->width, want->height, want->mipi_freq_idx);
-			return want;
-		}
-	}
-
-	for (i = 0; i < imx678->cfg_num; i++) {
-		dist = imx678_get_reso_dist(&imx678->support_modes[i], framefmt);
-		if ((cur_best_fit_dist == -1 || dist < cur_best_fit_dist) &&
-			(imx678->support_modes[i].bus_fmt == framefmt->code)) {
-			cur_best_fit_dist = dist;
-			cur_best_fit = i;
-		}
-	}
-	dev_info(imx678->dev, "%s: cur_best_fit(%d)",
-		 __func__, cur_best_fit);
-	return &imx678->support_modes[cur_best_fit];
-}
-
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0))
 static int imx678_set_fmt(struct v4l2_subdev *sd,
 						  struct v4l2_subdev_state *cfg,
@@ -250,7 +200,6 @@ static int imx678_set_fmt(struct v4l2_subdev *sd,
 			  struct v4l2_subdev_format *fmt)
 #endif
 {
-	int ret;
 	struct imx678 *imx678 = to_imx678(sd);
 	const struct imx678_mode *mode;
 	struct v4l2_mbus_framefmt *format = NULL;
@@ -260,7 +209,19 @@ static int imx678_set_fmt(struct v4l2_subdev *sd,
 
 	mutex_lock(&imx678->mutex);
 
-	mode = imx678_find_best_fit(imx678, fmt);
+	{
+		const struct imx678_mode *modes;
+		unsigned int num_modes;
+
+		if (imx678_modes_from_img_mode(imx678->img_mode, &modes, &num_modes)) {
+			dev_err(imx678->dev, "Invalid image mode: %u\n", imx678->img_mode);
+			mutex_unlock(&imx678->mutex);
+			return -EINVAL;
+		}
+		mode = v4l2_find_nearest_size(modes, num_modes, width, height,
+					      fmt->format.width, fmt->format.height);
+	}
+
 	fmt->format.code = mode->bus_fmt;
 	fmt->format.width = mode->width;
 	fmt->format.height = mode->height;
@@ -277,7 +238,13 @@ static int imx678_set_fmt(struct v4l2_subdev *sd,
 		format = &imx678->current_format;
 		imx678->cur_mode = mode;
 		if (prev_mode != mode) {
-			s64 exposure_max = (s64)mode->vts_def - 3;
+			s64 exposure_max;
+
+			if (imx678->img_mode == SENSOR_IMAGE_HDR_VC_INFO ||
+			    imx678->img_mode == SENSOR_IMAGE_HDR_LINE_INFO)
+				exposure_max = 0x7fffffff;
+			else
+			    exposure_max = (s64)mode->vts_def - 3;
 
 			__v4l2_ctrl_modify_range(imx678->exposure, IMX678_EXPOSURE_MIN,
 						 exposure_max, IMX678_EXPOSURE_STEP,
@@ -368,17 +335,22 @@ static int imx678_enum_frame_sizes(struct v4l2_subdev *sd,
 #endif
 {
 	struct imx678 *imx678 = to_imx678(sd);
+	const struct imx678_mode *modes;
+	unsigned int num_modes;
 
-	if (fse->index >= imx678->cfg_num)
+	if (imx678_modes_from_img_mode(imx678->img_mode, &modes, &num_modes))
 		return -EINVAL;
 
-	if (fse->code != imx678->support_modes[fse->index].bus_fmt)
+	if (fse->index >= num_modes)
 		return -EINVAL;
 
-	fse->min_width  = imx678->support_modes[fse->index].width;
-	fse->max_width  = imx678->support_modes[fse->index].width;
-	fse->max_height = imx678->support_modes[fse->index].height;
-	fse->min_height = imx678->support_modes[fse->index].height;
+	if (fse->code != modes[fse->index].bus_fmt)
+		return -EINVAL;
+
+	fse->min_width  = modes[fse->index].width;
+	fse->max_width  = modes[fse->index].width;
+	fse->max_height = modes[fse->index].height;
+	fse->min_height = modes[fse->index].height;
 
 	return 0;
 }
@@ -408,6 +380,16 @@ static int imx678_start_stream(struct imx678 *imx678)
 		dev_err(imx678->dev, "could not set initial setting\n");
 		return ret;
 	}
+
+	/* Apply controls cached while the sensor was powered down. */
+	ret = imx678_set_gain(imx678, imx678->anal_gain->cur.val);
+	if (ret)
+		return ret;
+
+	ret = imx678_set_exposure(imx678, imx678->exposure->cur.val);
+	if (ret)
+		return ret;
+
 	if (imx678->color_bar_mode != IMX678_COLOR_BAR_MODE_NONE) {
 		imx678_color_bar_mode(imx678, imx678->color_bar_mode);
 	}
@@ -447,13 +429,22 @@ static int imx678_s_stream(struct v4l2_subdev *sd, int on)
 		goto unlock_and_return;
 
 	if (on) {
-		ret = imx678_start_stream(imx678);
-		if (ret) {
-			dev_err(imx678->dev, "start stream failed\n");
+		ret = pm_runtime_get_sync(imx678->dev);
+		if (ret < 0) {
+			pm_runtime_put_noidle(imx678->dev);
 			goto unlock_and_return;
 		}
+		ret = imx678_start_stream(imx678);
+		if (ret) {
+			dev_err(imx678->dev, "imx678_start_stream failed\n");
+			pm_runtime_put(imx678->dev);
+			goto unlock_and_return;
+		}
+		dev_info(imx678->dev, "stream on\n");
 	} else {
-		imx678_stop_stream(imx678);
+		ret = imx678_stop_stream(imx678);
+		pm_runtime_put(imx678->dev);
+		dev_info(imx678->dev, "stream off\n");
 	}
 
 	imx678->streaming = on;
@@ -578,27 +569,30 @@ static struct imx678 *imx678_get_from_dev(struct device *dev)
 	return dev_get_drvdata(dev);
 }
 
-int imx678_power_resume(struct device *dev)
+static int imx678_power_resume(struct device *dev)
 {
 	struct imx678 *imx678 = imx678_get_from_dev(dev);
 
 	if (!imx678)
-		return 0;
+		return -ENODEV;
 
 	return imx678_power_on(imx678);
 }
 
-int imx678_power_suspend(struct device *dev)
+static int imx678_power_suspend(struct device *dev)
 {
 	struct imx678 *imx678 = imx678_get_from_dev(dev);
 
 	if (!imx678)
-		return 0;
+		return -ENODEV;
 
-	return imx678_power_off(imx678);
-
+	imx678_power_off(imx678);
+	return 0;
 }
 
+static const struct dev_pm_ops imx678_pm_ops = {
+	SET_RUNTIME_PM_OPS(imx678_power_suspend, imx678_power_resume, NULL)
+};
 static int imx678_log_status(struct v4l2_subdev *sd)
 {
 	struct imx678 *imx678 = to_imx678(sd);
@@ -612,6 +606,7 @@ static int imx678_open(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
 {
 	struct imx678 *imx678 = to_imx678(sd);
 	struct v4l2_mbus_framefmt *try_fmt = NULL;
+	const struct imx678_mode *def_mode = &imx678_sdr_modes[0];
 	dev_info(imx678->dev, "%s ++\n", __func__);
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0))
 		try_fmt = & fh->state->pads[0].format;
@@ -620,8 +615,6 @@ static int imx678_open(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
 #else
 		try_fmt = v4l2_subdev_get_try_format(sd, fh->pad, 0);
 #endif
-	const struct imx678_mode *def_mode = &imx678->support_modes[0];
-	imx678_power_on(imx678);
 	mutex_lock(&imx678->mutex);
 	/* Initialize try_fmt */
 	try_fmt->width = def_mode->width;
@@ -636,10 +629,7 @@ static int imx678_open(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
 
 static int imx678_close(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh) {
 	struct imx678 *imx678 = to_imx678(sd);
-	dev_info(imx678->dev, "%s ++\n", __func__);
-	imx678_stop_stream(imx678);
-	imx678_power_off(imx678);
-	dev_info(imx678->dev, "%s --\n", __func__);
+
 	return 0;
 }
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0))
@@ -653,14 +643,19 @@ static int imx678_enum_frame_interval(struct v4l2_subdev *sd,
 #endif
 {
 	struct imx678 *imx678 = to_imx678(sd);
+	const struct imx678_mode *modes;
+	unsigned int num_modes;
 
-	if (fie->index >= imx678->cfg_num)
+	if (imx678_modes_from_img_mode(imx678->img_mode, &modes, &num_modes))
 		return -EINVAL;
 
-	fie->code = imx678->support_modes[fie->index].bus_fmt;
-	fie->width = imx678->support_modes[fie->index].width;
-	fie->height = imx678->support_modes[fie->index].height;
-	fie->interval = imx678->support_modes[fie->index].max_fps;
+	if (fie->index >= num_modes)
+		return -EINVAL;
+
+	fie->code = modes[fie->index].bus_fmt;
+	fie->width = modes[fie->index].width;
+	fie->height = modes[fie->index].height;
+	fie->interval = modes[fie->index].max_fps;
 	return 0;
 }
 
@@ -829,28 +824,56 @@ static int imx678_set_gain(struct imx678 *imx678, u32 value)
 
 static int imx678_set_exposure(struct imx678 *imx678, u32 value)
 {
-	int ret;
-
+	int ret = 0;
+	int shr0_reg = value & 0xFFFF;
+	int shr1_reg = (value >> 16) & 0xFFFF;
+	bool hdr = (imx678->img_mode == SENSOR_IMAGE_HDR_VC_INFO ||
+			imx678->img_mode == SENSOR_IMAGE_HDR_LINE_INFO);
 	dev_info(imx678->dev, "new exp 0x%x\n", value);
 
 	ret = imx678_write_reg(imx678, IMX678_REG_HOLD, IMX678_HOLD_REG_APPLY);
 	if (ret)
 		dev_err(imx678->dev, "unable to set hold for exposure\n");
 
-	ret = imx678_write_reg(imx678, IMX678_REG_EXP_L, IMX678_FETCH_LSB_BYTE_EXP(value));
+	ret = imx678_write_reg(imx678, IMX678_REG_EXP_L,
+			IMX678_FETCH_LSB_BYTE_EXP(shr0_reg));
 	if (ret)
 		dev_err(imx678->dev, "unable to write LSB exposure\n");
 
-	ret = imx678_write_reg(imx678, IMX678_REG_EXP_L + 1, IMX678_FETCH_MSB_BYTE_EXP(value));
+	ret = imx678_write_reg(imx678, IMX678_REG_EXP_L + 1,
+				IMX678_FETCH_MSB_BYTE_EXP(shr0_reg));
 	if (ret)
 		dev_err(imx678->dev, "unable to write MSB exposure\n");
 
 	ret = imx678_write_reg(imx678, IMX678_REG_HOLD, IMX678_HOLD_REG_RELEASE);
 	if (ret)
-		dev_err(imx678->dev, "unable to clear hold for exposure\n");
-	else
-		imx678_clamp_vblank(imx678);
+		dev_err(imx678->dev, "unable to clear hold for SHR0\n");
 
+	if (hdr) {
+		/* SHR1: hold again -> write -> release */
+		ret = imx678_write_reg(imx678, IMX678_REG_HOLD,
+						IMX678_HOLD_REG_APPLY);
+		if (ret)
+			dev_err(imx678->dev, "unable to set hold for SHR1\n");
+
+		ret = imx678_write_reg(imx678, IMX678_REG_EXP_SHR1,
+						IMX678_FETCH_LSB_BYTE_EXP(shr1_reg));
+		if (ret)
+			dev_err(imx678->dev, "unable to write LSB exposure SHR1\n");
+
+		ret = imx678_write_reg(imx678, IMX678_REG_EXP_SHR1 + 1,
+						IMX678_FETCH_MSB_BYTE_EXP(shr1_reg));
+		if (ret)
+			dev_err(imx678->dev, "unable to write MSB exposure SHR1\n");
+
+		ret = imx678_write_reg(imx678, IMX678_REG_HOLD,
+						IMX678_HOLD_REG_RELEASE);
+		if (ret)
+			dev_err(imx678->dev, "unable to clear hold for SHR1\n");
+	}
+
+	if (!ret)
+		imx678_clamp_vblank(imx678);
 	return ret;
 }
 
@@ -874,8 +897,16 @@ static int imx678_set_ctrl(struct v4l2_ctrl *ctrl)
 {
 	struct imx678 *imx678 =
 		container_of(ctrl->handler, struct imx678, ctrl_handler);
-
+	bool hw_ctrl = ctrl->id == V4L2_CID_GAIN ||
+		       ctrl->id == V4L2_CID_EXPOSURE;
 	int ret = 0;
+
+	/* Software mode controls must remain usable while powered down. */
+	if (hw_ctrl) {
+		ret = pm_runtime_get_if_in_use(imx678->dev);
+		if (ret <= 0)
+			return ret;
+	}
 
 	switch (ctrl->id) {
 	case V4L2_CID_GAIN:
@@ -896,10 +927,7 @@ static int imx678_set_ctrl(struct v4l2_ctrl *ctrl)
 			ret = -EINVAL;
 		} else {
 			imx678->img_mode = (enum sensor_image_mode)ctrl->val;
-			imx678_apply_img_mode(imx678);
-			dev_info(imx678->dev,
-				 "image_mode %u -> supported_modes[%u]\n",
-				 imx678->img_mode, imx678->img_mode_idx);
+			dev_info(imx678->dev, "image_mode %u\n", imx678->img_mode);
 		}
 		break;
 	case V4L2_CID_SENSOR_COLOR_BAR_MODE:
@@ -913,6 +941,9 @@ static int imx678_set_ctrl(struct v4l2_ctrl *ctrl)
 		ret = -EINVAL;
 		break;
 	}
+
+	if (hw_ctrl)
+		pm_runtime_put(imx678->dev);
 
 	return ret;
 
@@ -1098,12 +1129,8 @@ int imx678_init(struct i2c_client *client, void *sdrv)
 		return -ENODEV;
 	}
 
-	imx678->support_modes = supported_modes_dphy;
-	imx678->cfg_num = ARRAY_SIZE(supported_modes_dphy);
 	imx678->img_mode = SENSOR_IMAGE_SDR;
-	imx678_apply_img_mode(imx678);
-
-	imx678->cur_mode = &imx678->support_modes[imx678->img_mode_idx];
+	imx678->cur_mode = &imx678_sdr_modes[0];
 	imx678->nlanes = 4;
 
 	mutex_init(&imx678->mutex);
@@ -1167,6 +1194,9 @@ int imx678_init(struct i2c_client *client, void *sdrv)
 			.name_prefix = "imx678",
 		});
 
+	pm_runtime_enable(dev);
+	dev_info(dev, "imx678 initialized\n");
+
 	return 0;
 
 err_clean_entity:
@@ -1188,8 +1218,9 @@ int imx678_deinit(struct i2c_client *client)
 	v4l2_async_unregister_subdev(sd);
 	media_entity_cleanup(&sd->entity);
 	v4l2_ctrl_handler_free(&imx678->ctrl_handler);
-	imx678_power_off(imx678);
+
 	mutex_destroy(&imx678->mutex);
+	pm_runtime_disable(imx678->dev);
 	return 0;
 }
 
@@ -1214,6 +1245,7 @@ static struct i2c_driver imx678_i2c_driver = {
 	.remove = imx678_remove,
 	.driver = {
 		.name  = "imx678",
+		.pm = &imx678_pm_ops,
 		.of_match_table = of_match_ptr(imx678_of_match),
 	},
 };

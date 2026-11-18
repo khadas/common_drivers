@@ -16,11 +16,17 @@
 #include <linux/delay.h>
 #include <linux/time.h>
 #include <linux/slab.h>
+#include <linux/spinlock.h>
 #include <linux/version.h>
 #include <linux/sizes.h>
 #include <linux/thermal.h>
 
 #define CW_PROPERTIES		"cw221X-bat"
+/*
+ * CW_STATUS and CW_EXTERNAL_CHANGED are provided via Kconfig:
+ *   CONFIG_AMLOGIC_BATTERY_CW221X_STATUS
+ *   CONFIG_AMLOGIC_BATTERY_CW221X_EXTERNAL_CHANGED
+ */
 
 #define REG_CHIP_ID             0x00
 #define REG_VCELL_H             0x02
@@ -59,10 +65,19 @@
 #define DEFINED_MAX_TEMP        45
 #define DEFINED_MIN_TEMP        0
 
-#define SIZE_OF_PROFILE         80
-#define USER_RSENSE             1000  /* mhom rsense * 1000  for convenience calculation */
+/* health thresholds, unit: 0.1 degree Celsius */
+#define CW_HEALTH_OVERHEAT      600
+#define CW_HEALTH_HOT           500
+#define CW_HEALTH_WARM          450
+#define CW_HEALTH_COOL          100
+#define CW_HEALTH_COLD          0
 
+#define SIZE_OF_PROFILE         80
+#define USER_RSENSE             10000  /* 10 mohm rsense * 1000  for convenience calculation */
+
+#ifndef CONFIG_AMLOGIC_BATTERY_CW221X_EXTERNAL_CHANGED
 #define queue_delayed_work_time  20000	//ms
+#endif
 #define queue_start_work_time    50	//ms
 
 #define CW_SLEEP_20MS           20
@@ -75,6 +90,7 @@
 #define CW_TRUE                 1
 #define CW_RETRY_COUNT          3
 #define CW_VOL_UNIT             1000
+#define CW_CUR_UNIT             1000
 #define CW_LOW_VOLTAGE_REF      2500
 #define CW_LOW_VOLTAGE          3000
 #define CW_LOW_VOLTAGE_STEP     10
@@ -93,7 +109,7 @@
 
 static int dbg_enable;
 module_param_named(battery_dbg_level, dbg_enable, int, 0644);
-#define cw_printk(fmt, args...) \
+#define CW_PRINTK(fmt, args...) \
 	do { \
 		if (dbg_enable) { \
 			pr_info("[BATTERY]: " fmt, ##args); \
@@ -118,8 +134,15 @@ struct cw_battery {
 
 	struct workqueue_struct *cwfg_workqueue;
 	struct delayed_work battery_delay_work;
+	bool work_inited;
+	bool suspended;
+	spinlock_t suspend_lock; //suspend state lock
 	struct power_supply *cw_bat;
 	struct thermal_zone_device *tzd;
+#ifdef CONFIG_AMLOGIC_BATTERY_CW221X_STATUS
+	struct notifier_block psy_nb;
+	bool psy_nb_registered;
+#endif
 	unsigned char config_profile_info[SIZE_OF_PROFILE];
 
 	int  chip_id;
@@ -132,6 +155,8 @@ struct cw_battery {
 	int  cycle;
 	int  soh;
 	int  fw_version;
+	u32  charge_full_uah;
+	u32  energy_full_uwh;
 };
 
 static const struct i2c_device_id cw221X_id_table[] = {
@@ -153,18 +178,18 @@ static int cw_read(struct i2c_client *client, unsigned char reg, unsigned char b
 
 	ret = i2c_smbus_read_i2c_block_data(client, reg, 1, &buf1);
 	if (ret < 0)
-		cw_printk("cw r IIC error %d\n", ret);
+		CW_PRINTK("cw r IIC error %d\n", ret);
 
 	udelay(4);
 	ret = i2c_smbus_read_i2c_block_data(client, reg, 1, &buf2);
 	if (ret < 0)
-		cw_printk("cw r IIC error2 %d\n", ret);
+		CW_PRINTK("cw r IIC error2 %d\n", ret);
 
 	if (buf1 != buf2) {
 		udelay(4);
 		ret = i2c_smbus_read_i2c_block_data(client, reg, 1, &buf2);
 		if (ret < 0)
-			cw_printk("cw r IIC error3 %d\n", ret);
+			CW_PRINTK("cw r IIC error3 %d\n", ret);
 	}
 	buf[0] = buf2;
 	return ret;
@@ -192,13 +217,13 @@ static int cw_read_word(struct i2c_client *client, unsigned char reg, unsigned c
 
 	ret = i2c_smbus_read_i2c_block_data(client, reg, 2, reg_val);
 	if (ret < 0)
-		cw_printk("IIC error1 %d\n", ret);
+		CW_PRINTK("IIC error1 %d\n", ret);
 	temp_val_buff = (reg_val[0] << 8) + reg_val[1];
 
 	udelay(4);
 	ret = i2c_smbus_read_i2c_block_data(client, reg, 2, reg_val);
 	if (ret < 0)
-		cw_printk("IIC error2 %d\n", ret);
+		CW_PRINTK("IIC error2 %d\n", ret);
 	temp_val_second = (reg_val[0] << 8) + reg_val[1];
 
 	if (temp_val_buff != temp_val_second) {
@@ -385,7 +410,7 @@ static int cw_get_capacity(struct cw_battery *cw_bat)
 	int soc_h;
 	int soc_l;
 	int ui_soc;
-	int remainder;
+	//int remainder;
 
 	ret = cw_read_word(cw_bat->client, REG_SOC_INT, reg_val);
 	if (ret < 0)
@@ -393,12 +418,12 @@ static int cw_get_capacity(struct cw_battery *cw_bat)
 	soc_h = reg_val[0];
 	soc_l = reg_val[1];
 	ui_soc = ((soc_h * 256 + soc_l) * 100) / (ui_100 * 256);
-	remainder = (((soc_h * 256 + soc_l) * 100 * 100) / (ui_100 * 256)) % 100;
-	if (ui_soc >= 100) {
-		cw_printk("UI_SOC = %d larger 100!\n", ui_soc);
+	//remainder = (((soc_h * 256 + soc_l) * 100 * 100) / (ui_100 * 256)) % 100;
+	if (ui_soc > 100) {
+		pr_warn(CWFG_LOG "UI_SOC = %d larger 100!\n", ui_soc);
 		ui_soc = 100;
-	} else if (ui_soc <= 0) {
-		cw_printk("UI_SOC = %d, no battery ? to fake capacity 1.\n", ui_soc);
+	} else if (ui_soc < 0) {
+		pr_warn(CWFG_LOG "UI_SOC = %d, to 0.\n", ui_soc);
 		ui_soc = 0;
 	}
 	cw_bat->ic_soc_h = soc_h;
@@ -501,7 +526,7 @@ static int cw_get_current(struct cw_battery *cw_bat)
 	} else if (((cw_bat->fw_version) != 0) && ((cw_bat->fw_version & 0xC0) == CW2218_MARK)) {
 		cw_current = cw_current * 3815 / USER_RSENSE;
 	} else {
-		cw_bat->cw_current = 0;
+		cw_current = 0;
 		pr_err(CWFG_LOG "error! cw221x firmware read error!\n");
 	}
 	cw_bat->cw_current = cw_current;
@@ -545,6 +570,12 @@ static int cw_get_soh(struct cw_battery *cw_bat)
 	ret = cw_read(cw_bat->client, REG_SOH, &reg_val);
 	if (ret < 0)
 		return ret;
+
+	/* 0 means "no SOH"/cleared after shutdown: keep full design capacity */
+	if (reg_val == 0) {
+		cw_bat->soh = 0;
+		return 0;
+	}
 
 	soh = reg_val + 5;
 
@@ -602,6 +633,102 @@ static int cw_battery_set_property(struct power_supply *psy,
 	return ret;
 }
 
+#ifdef CONFIG_AMLOGIC_BATTERY_CW221X_EXTERNAL_CHANGED
+static void cw_battery_external_power_changed(struct power_supply *psy)
+{
+	struct cw_battery *cw_bat = power_supply_get_drvdata(psy);
+	bool suspended;
+
+	if (!cw_bat)
+		return;
+
+	spin_lock(&cw_bat->suspend_lock);
+	suspended = cw_bat->suspended;
+	spin_unlock(&cw_bat->suspend_lock);
+
+	/* refresh gauge as soon as the charger state changes */
+	if (cw_bat->cwfg_workqueue && cw_bat->work_inited && !suspended)
+		mod_delayed_work(cw_bat->cwfg_workqueue,
+				 &cw_bat->battery_delay_work, 0);
+}
+#endif
+
+static int cw_battery_get_health(struct cw_battery *cw_bat)
+{
+	if (cw_bat->voltage <= 0)
+		return POWER_SUPPLY_HEALTH_NO_BATTERY;
+
+	if (cw_bat->temp >= CW_HEALTH_OVERHEAT)
+		return POWER_SUPPLY_HEALTH_OVERHEAT;
+	if (cw_bat->temp >= CW_HEALTH_HOT)
+		return POWER_SUPPLY_HEALTH_HOT;
+	if (cw_bat->temp >= CW_HEALTH_WARM)
+		return POWER_SUPPLY_HEALTH_WARM;
+	if (cw_bat->temp <= CW_HEALTH_COLD)
+		return POWER_SUPPLY_HEALTH_COLD;
+	if (cw_bat->temp <= CW_HEALTH_COOL)
+		return POWER_SUPPLY_HEALTH_COOL;
+
+	return POWER_SUPPLY_HEALTH_GOOD;
+}
+
+#ifdef CONFIG_AMLOGIC_BATTERY_CW221X_STATUS
+static int cw_battery_get_status(struct cw_battery *cw_bat)
+{
+	union power_supply_propval val = { 0 };
+	struct power_supply *chg_psy;
+	bool chg_online = false;
+	int chg_status = POWER_SUPPLY_STATUS_UNKNOWN;
+	int ret;
+
+	if (cw_bat->voltage <= 0)
+		return POWER_SUPPLY_STATUS_UNKNOWN;
+
+	chg_psy = power_supply_get_by_name("charger");
+	if (chg_psy) {
+		ret = power_supply_get_property(chg_psy,
+						POWER_SUPPLY_PROP_ONLINE, &val);
+		if (!ret)
+			chg_online = !!val.intval;
+
+		ret = power_supply_get_property(chg_psy,
+						POWER_SUPPLY_PROP_STATUS, &val);
+		if (!ret)
+			chg_status = val.intval;
+
+		power_supply_put(chg_psy);
+	}
+
+	if (!chg_online) {
+		if (cw_bat->ui_soc >= 100)
+			return POWER_SUPPLY_STATUS_FULL;
+		return POWER_SUPPLY_STATUS_DISCHARGING;
+	}
+
+	/* follow the charger's real-time charge state to avoid gauge
+	 * current lag (charging current is not sampled immediately)
+	 */
+	switch (chg_status) {
+	case POWER_SUPPLY_STATUS_CHARGING:
+	case POWER_SUPPLY_STATUS_FULL:
+		return chg_status;
+	case POWER_SUPPLY_STATUS_NOT_CHARGING:
+		if (cw_bat->ui_soc >= 100)
+			return POWER_SUPPLY_STATUS_FULL;
+		return POWER_SUPPLY_STATUS_NOT_CHARGING;
+	default:
+		break;
+	}
+
+	if (cw_bat->cw_current > 0)
+		return POWER_SUPPLY_STATUS_CHARGING;
+	if (cw_bat->ui_soc >= 100)
+		return POWER_SUPPLY_STATUS_FULL;
+
+	return POWER_SUPPLY_STATUS_NOT_CHARGING;
+}
+#endif
+
 static int cw_battery_get_property(struct power_supply *psy,
 				enum power_supply_property psp,
 				union power_supply_propval *val)
@@ -616,8 +743,13 @@ static int cw_battery_get_property(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_CAPACITY:
 		val->intval = cw_bat->ui_soc;
 		break;
+#ifdef CONFIG_AMLOGIC_BATTERY_CW221X_STATUS
+	case POWER_SUPPLY_PROP_STATUS:
+		val->intval = cw_battery_get_status(cw_bat);
+		break;
+#endif
 	case POWER_SUPPLY_PROP_HEALTH:
-		val->intval = POWER_SUPPLY_HEALTH_GOOD;
+		val->intval = cw_battery_get_health(cw_bat);
 		break;
 	case POWER_SUPPLY_PROP_PRESENT:
 		val->intval = cw_bat->voltage <= 0 ? 0 : 1;
@@ -626,13 +758,33 @@ static int cw_battery_get_property(struct power_supply *psy,
 		val->intval = cw_bat->voltage * CW_VOL_UNIT;
 		break;
 	case POWER_SUPPLY_PROP_CURRENT_NOW:
-		val->intval = cw_bat->cw_current;
+		val->intval = cw_bat->cw_current * CW_CUR_UNIT;
 		break;
 	case POWER_SUPPLY_PROP_TECHNOLOGY:
 		val->intval = POWER_SUPPLY_TECHNOLOGY_LION;
 		break;
 	case POWER_SUPPLY_PROP_TEMP:
 		val->intval = cw_bat->temp;
+		break;
+	case POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN:
+		val->intval = cw_bat->charge_full_uah;
+		break;
+	case POWER_SUPPLY_PROP_CHARGE_FULL: //healthd: fc
+		if (cw_bat->soh > 0 && cw_bat->soh < 100)
+			val->intval = (u32)((u64)cw_bat->charge_full_uah *
+					    cw_bat->soh / 100);
+		else
+			val->intval = cw_bat->charge_full_uah;
+		break;
+	case POWER_SUPPLY_PROP_ENERGY_FULL_DESIGN:
+		val->intval = cw_bat->energy_full_uwh;
+		break;
+	case POWER_SUPPLY_PROP_ENERGY_FULL:
+		if (cw_bat->soh > 0 && cw_bat->soh < 100)
+			val->intval = (u32)((u64)cw_bat->energy_full_uwh *
+					    cw_bat->soh / 100);
+		else
+			val->intval = cw_bat->energy_full_uwh;
 		break;
 	default:
 		ret = -EINVAL;
@@ -644,6 +796,9 @@ static int cw_battery_get_property(struct power_supply *psy,
 
 static enum power_supply_property cw_battery_properties[] = {
 	POWER_SUPPLY_PROP_CYCLE_COUNT,
+#ifdef CONFIG_AMLOGIC_BATTERY_CW221X_STATUS
+	POWER_SUPPLY_PROP_STATUS,
+#endif
 	POWER_SUPPLY_PROP_CAPACITY,
 	POWER_SUPPLY_PROP_HEALTH,
 	POWER_SUPPLY_PROP_PRESENT,
@@ -651,6 +806,10 @@ static enum power_supply_property cw_battery_properties[] = {
 	POWER_SUPPLY_PROP_CURRENT_NOW,
 	POWER_SUPPLY_PROP_TECHNOLOGY,
 	POWER_SUPPLY_PROP_TEMP,
+	POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN,
+	POWER_SUPPLY_PROP_CHARGE_FULL,
+	POWER_SUPPLY_PROP_ENERGY_FULL_DESIGN,
+	POWER_SUPPLY_PROP_ENERGY_FULL,
 };
 #endif
 
@@ -681,7 +840,7 @@ static int cw_update_data(struct cw_battery *cw_bat)
 	if (ret)
 		return ret;
 
-	cw_printk("cw_bat_work: vol = %d cur = %ld cap = %d temp = %d cycle = %d soh = %d\n",
+	CW_PRINTK("cw_bat_work: vol = %d cur = %ld cap = %d temp = %d cycle = %d soh = %d\n",
 		cw_bat->voltage, cw_bat->cw_current, cw_bat->ui_soc, cw_bat->temp,
 		cw_bat->cycle, cw_bat->soh);
 
@@ -699,16 +858,27 @@ static void cw_bat_work(struct work_struct *work)
 
 	ret = cw_update_data(cw_bat);
 	if (ret < 0)
-		cw_printk("iic read error when update data");
+		CW_PRINTK("iic read error when update data\n");
 
-	#ifdef CW_PROPERTIES
+#ifdef CW_PROPERTIES
 	power_supply_changed(cw_bat->cw_bat);
-	#endif
+#endif
 
-	queue_delayed_work(cw_bat->cwfg_workqueue,
-		&cw_bat->battery_delay_work,
-		msecs_to_jiffies(queue_delayed_work_time)
-		);
+#ifndef CONFIG_AMLOGIC_BATTERY_CW221X_EXTERNAL_CHANGED
+	{
+		bool suspended;
+
+		spin_lock(&cw_bat->suspend_lock);
+		suspended = cw_bat->suspended;
+		spin_unlock(&cw_bat->suspend_lock);
+
+		if (!suspended)
+			queue_delayed_work(cw_bat->cwfg_workqueue,
+				&cw_bat->battery_delay_work,
+				msecs_to_jiffies(queue_delayed_work_time)
+				);
+	}
+#endif
 }
 
 /********************cw_bat_work end*************************************************/
@@ -751,8 +921,24 @@ static void cw221X_parse_dt(struct cw_battery *cw_bat)
 
 	memcpy(cw_bat->config_profile_info, default_config_profile_info, SIZE_OF_PROFILE);
 
+	cw_bat->charge_full_uah = 5000000;	/* 5000mAh */
+	cw_bat->energy_full_uwh = 18500000;	/* 18.5Wh */
 	if (!node)
 		return;
+
+	ret = device_property_read_u32(dev, "charge-full-design-microamp-hours",
+				       &cw_bat->charge_full_uah);
+	if (ret || !cw_bat->charge_full_uah) {
+		cw_bat->charge_full_uah = 5000000;
+		dev_warn(dev, CWFG_LOG "invalid charge-full-design, using default\n");
+	}
+
+	ret = device_property_read_u32(dev, "energy-full-design-microwatt-hours",
+				       &cw_bat->energy_full_uwh);
+	if (ret || !cw_bat->energy_full_uwh) {
+		cw_bat->energy_full_uwh = 18500000;
+		dev_warn(dev, CWFG_LOG "invalid energy-full-design, using default\n");
+	}
 
 	prop = of_find_property(node, "cellwise,battery-profile", &length);
 	if (!prop || length <= 0)
@@ -772,7 +958,7 @@ static void cw221X_parse_dt(struct cw_battery *cw_bat)
 		for (i = 0; i < SIZE_OF_PROFILE; i++)
 			cw_bat->config_profile_info[i] = (unsigned char)profile_u32[i];
 	} else {
-		dev_warn(dev, "invalid battery profile length %d, use default\n",
+		dev_warn(dev, CWFG_LOG "invalid battery profile length %d, use default\n",
 			 length);
 		return;
 	}
@@ -902,6 +1088,37 @@ static int cw_init(struct cw_battery *cw_bat)
 
 /********************parse dts and hw init end*************************************************/
 
+#ifdef CONFIG_AMLOGIC_BATTERY_CW221X_STATUS
+static int cw_battery_psy_notifier_call(struct notifier_block *nb,
+					unsigned long event, void *data)
+{
+	struct cw_battery *cw_bat = container_of(nb, struct cw_battery, psy_nb);
+	struct power_supply *psy = data;
+	bool suspended;
+
+	if (event != PSY_EVENT_PROP_CHANGED || !psy || !psy->desc) {
+		CW_PRINTK("[notify] event:%lu! psy! desc! error, Notify done.\n", event);
+		return NOTIFY_OK;
+	}
+
+	if (strcmp(psy->desc->name, "charger")) { //only deal with charger changed
+		CW_PRINTK("[notify] from:%s! do nothing, Notify done.\n", psy->desc->name);
+		return NOTIFY_OK;
+	}
+
+	spin_lock(&cw_bat->suspend_lock);
+	suspended = cw_bat->suspended;
+	spin_unlock(&cw_bat->suspend_lock);
+
+	/* refresh gauge data and report status as soon as charger changes */
+	if (cw_bat->cwfg_workqueue && cw_bat->work_inited && !suspended)
+		mod_delayed_work(cw_bat->cwfg_workqueue, &cw_bat->battery_delay_work, 0);
+
+	CW_PRINTK("[notify] run battery_delay_work! Notify done.\n");
+	return NOTIFY_OK;
+}
+#endif
+
 static int cw221X_probe(struct i2c_client *client)
 {
 	int ret;
@@ -918,6 +1135,7 @@ static int cw221X_probe(struct i2c_client *client)
 
 	i2c_set_clientdata(client, cw_bat);
 	cw_bat->client = client;
+	spin_lock_init(&cw_bat->suspend_lock);
 
 	cw221X_parse_dt(cw_bat);
 
@@ -948,6 +1166,12 @@ static int cw221X_probe(struct i2c_client *client)
 	psy_desc->num_properties = ARRAY_SIZE(cw_battery_properties);
 	psy_desc->get_property = cw_battery_get_property;
 	psy_desc->set_property = cw_battery_set_property;
+	/* keep the OF thermal zone registered below, avoid a duplicate one */
+	psy_desc->no_thermal = true;
+#ifdef CONFIG_AMLOGIC_BATTERY_CW221X_EXTERNAL_CHANGED
+	//prop changed by charger supplied_to battery external_power_changed;
+	psy_desc->external_power_changed = cw_battery_external_power_changed;
+#endif
 	cw_bat->cw_bat = power_supply_register(&client->dev, psy_desc, &psy_cfg);
 	if (IS_ERR(cw_bat->cw_bat)) {
 		ret = PTR_ERR(cw_bat->cw_bat);
@@ -959,16 +1183,30 @@ static int cw221X_probe(struct i2c_client *client)
 	cw_bat->tzd = devm_thermal_of_zone_register(&client->dev, 0, cw_bat,
 						    &cw_thermal_ops);
 	if (IS_ERR(cw_bat->tzd)) {
-		dev_dbg(&client->dev, "thermal zone not registered: %ld\n",
+		dev_dbg(&client->dev, "[thermal] zone not registered: %ld\n",
 			PTR_ERR(cw_bat->tzd));
 		cw_bat->tzd = NULL;
 	}
 
 	cw_bat->cwfg_workqueue = create_singlethread_workqueue("cwfg_gauge");
+	if (!cw_bat->cwfg_workqueue) {
+		dev_err(&client->dev, "failed to create cwfg workqueue\n");
+		power_supply_unregister(cw_bat->cw_bat);
+		return -ENOMEM;
+	}
 	INIT_DELAYED_WORK(&cw_bat->battery_delay_work, cw_bat_work);
+	cw_bat->work_inited = true;
 	queue_delayed_work(cw_bat->cwfg_workqueue,
 		&cw_bat->battery_delay_work,
 		msecs_to_jiffies(queue_start_work_time));
+
+#ifdef CONFIG_AMLOGIC_BATTERY_CW221X_STATUS
+	cw_bat->psy_nb.notifier_call = cw_battery_psy_notifier_call;
+	if (power_supply_reg_notifier(&cw_bat->psy_nb))
+		dev_warn(&client->dev, "failed to register psy notifier\n");
+	else
+		cw_bat->psy_nb_registered = true;
+#endif
 
 	return 0;
 }
@@ -977,9 +1215,19 @@ static void cw221X_remove(struct i2c_client *client)
 {
 	struct cw_battery *cw_bat = i2c_get_clientdata(client);
 
-	cancel_delayed_work_sync(&cw_bat->battery_delay_work);
-	destroy_workqueue(cw_bat->cwfg_workqueue);
-	power_supply_unregister(cw_bat->cw_bat);
+#ifdef CONFIG_AMLOGIC_BATTERY_CW221X_STATUS
+	if (cw_bat->psy_nb_registered)
+		power_supply_unreg_notifier(&cw_bat->psy_nb);
+#endif
+	if (cw_bat->cwfg_workqueue) {
+		cancel_delayed_work_sync(&cw_bat->battery_delay_work);
+		destroy_workqueue(cw_bat->cwfg_workqueue);
+		cw_bat->cwfg_workqueue = NULL;
+	}
+	if (cw_bat->cw_bat) {
+		power_supply_unregister(cw_bat->cw_bat);
+		cw_bat->cw_bat = NULL;
+	}
 }
 
 #ifdef CONFIG_PM
@@ -988,7 +1236,11 @@ static int cw_bat_suspend(struct device *dev)
 	struct i2c_client *client = to_i2c_client(dev);
 	struct cw_battery *cw_bat = i2c_get_clientdata(client);
 
-	cancel_delayed_work(&cw_bat->battery_delay_work);
+	spin_lock(&cw_bat->suspend_lock);
+	cw_bat->suspended = true;
+	spin_unlock(&cw_bat->suspend_lock);
+
+	cancel_delayed_work_sync(&cw_bat->battery_delay_work);
 	return 0;
 }
 
@@ -997,9 +1249,15 @@ static int cw_bat_resume(struct device *dev)
 	struct i2c_client *client = to_i2c_client(dev);
 	struct cw_battery *cw_bat = i2c_get_clientdata(client);
 
-	queue_delayed_work(cw_bat->cwfg_workqueue,
-		&cw_bat->battery_delay_work,
-		msecs_to_jiffies(20));
+	spin_lock(&cw_bat->suspend_lock);
+	cw_bat->suspended = false;
+	spin_unlock(&cw_bat->suspend_lock);
+
+	if (cw_bat->cwfg_workqueue && cw_bat->work_inited)
+		queue_delayed_work(cw_bat->cwfg_workqueue,
+			&cw_bat->battery_delay_work,
+			msecs_to_jiffies(20));
+
 	return 0;
 }
 

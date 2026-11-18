@@ -26,4 +26,20 @@ config AMLOGIC_CHARGER_SGM41542S
 	  information and altering charger configurations from the sgm41542s
           charger IC.
 
+config AMLOGIC_CHARGER_SGM41542S_USB_WAKELOCK
+	bool "sgm41542s usb wakelock"
+	depends on AMLOGIC_CHARGER_SGM41542S
+	default y
+	help
+	  Keep the system awake while an adapter is attached so charging is
+	  not interrupted by suspend.
+
+config AMLOGIC_CHARGER_SGM41542S_RTC_WAKEUP
+	bool "sgm41542s rtc wakeup"
+	depends on AMLOGIC_CHARGER_SGM41542S
+	default y
+	help
+	  Set an RTC alarm during suspend charging so the system wakes up
+	  periodically to refresh the charging state.
+
 endif

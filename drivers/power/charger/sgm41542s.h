@@ -86,6 +86,11 @@
 #define SGM41542S_VREG_V_MAX_uV		4770000
 #define SGM41542S_VREG_V_MIN_uV		3500000
 #define SGM41542S_VREG_V_DEF_uV		4200000
+
+/* recharge threshold offset below VREG */
+#define SGM41542S_VRECHARGE_MIN_uV	100000
+#define SGM41542S_VRECHARGE_MAX_uV	600000
+#define SGM41542S_VRECHARGE_DEF_uV	200000
 #define SGM41542S_VREG_V_STEP_uV	10000
 
 //reg 05
@@ -130,6 +135,12 @@
 #define SGM41542S_NON_STANDARD		(BIT(7) | BIT(6))
 #define SGM41542S_OTG_MODE		(BIT(7) | BIT(6) | BIT(5))
 
+//USB DCP (2A/2.4A), USB CDP (1.5A), NSA(Non-standard adaptor(1A/2A/2.1A/2.4A)), SDP(0.5A)
+#define SGM41542S_USB_SDP_IBUS_uA	500000
+#define SGM41542S_USB_CDP_IBUS_uA	1500000
+#define SGM41542S_USB_DCP_IBUS_uA	2400000
+#define SGM41542S_NON_STANDARD_IBUS_uA	1000000
+
 /* charge status */
 #define SGM41542S_CHG_STAT_MASK		GENMASK(4, 3)
 #define SGM41542S_CHG_STAT_SHIFT	3
@@ -155,8 +166,8 @@
 #define SGM41542S_TEMP_NORMAL		0
 #define SGM41542S_TEMP_WARM		BIT(1)
 #define SGM41542S_TEMP_COOL		(BIT(0) | BIT(1))
-#define SGM41542S_TEMP_COLD		(BIT(0) | BIT(3))
-#define SGM41542S_TEMP_HOT		(BIT(2) | BIT(3))
+#define SGM41542S_TEMP_COLD		(BIT(0) | BIT(2))
+#define SGM41542S_TEMP_HOT		(BIT(1) | BIT(2))
 
 //reg 0A
 //Fault status
@@ -182,6 +193,7 @@
 #define SGM41542S_JEITA_VT3		GENMASK(1, 0)
 
 //reg 0D
+#define SGM41542S_PE_PUMPX_MASK		GENMASK(7, 5)
 #define SGM41542S_EN_PUMPX		BIT(7)
 #define SGM41542S_PUMPX_UP		BIT(6)
 #define SGM41542S_PUMPX_DN		BIT(5)
@@ -311,6 +323,9 @@ struct sgm41542s_init_data {
 	int vreg;	/* regulation voltage */
 	int iprechg;	/* precharge current */
 	int iterm;	/* termination current */
+	int vrecharge;	/* recharge threshold voltage offset */
+	int chg_start_threshold;	/* charge control start threshold, percent */
+	int chg_end_threshold;		/* charge control end threshold, percent */
 };
 
 struct sgm41542s_state {

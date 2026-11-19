@@ -229,6 +229,8 @@ struct aml_usb3_phy {
 	bool tc_plug_connected;
 	/* Controller requested init and clocks are enabled; USB3 may still be off. */
 	bool typec_initialized;
+	/* Refer typec_meson_mux_set() for the story. */
+	bool typec_prevent_init_update;
 	bool secondary_pipe_clk;
 	unsigned long typec_pins_state;
 	enum typec_orientation orient;

@@ -101,14 +101,14 @@ static inline void typec_mux_meson_notify_dp_state_data(struct typec_mux_meson *
 			&cmux_meson->state.dp_state_data);
 }
 
-static int typec_mux_meson_notify_pipe_clk_hold(struct typec_mux_meson *cmux_meson)
+static int typec_mux_meson_notify_pipe_clk_hold(struct typec_mux_meson *cmux_meson, bool on)
 {
 	int ret;
 
-	dev_dbg(cmux_meson->dev, "%s %lu\n", __func__, cmux_meson->state.typec_pins_state);
+	dev_dbg(cmux_meson->dev, "%s %d\n", __func__, on);
 
 	ret = blocking_notifier_call_chain(&typec_mux_meson_notifier_list,
-					  TYPEC_MESON_PIPE_CLK_HOLD, NULL);
+					  TYPEC_MESON_PIPE_CLK_HOLD, &on);
 	return notifier_to_errno(ret);
 }
 
@@ -154,6 +154,7 @@ static int typec_meson_mux_set(struct typec_mux_dev *mux, struct typec_mux_state
 	unsigned int val, lanes;
 	unsigned int mask = MESON_UDP_SEL_MASK | MESON_USBCDP_ALT_MUX_MASK;
 	int ret = 0;
+	bool need_release = false;
 
 	dev_dbg(cmux_meson->dev, "%s mode %lu data %d\n", __func__, state->mode,
 		state->data ? true : false);
@@ -191,19 +192,29 @@ static int typec_meson_mux_set(struct typec_mux_dev *mux, struct typec_mux_state
 
 	val |= lanes;
 
-	/* DP negotiation also enters SAFE without an orientation change. */
+	/* 1. Switching from USB3 to non-USB may loss pipe clk during switching.
+	 * DP negotiation also enters SAFE without an orientation change.
+	 * 2.TYPEC_MESON_PIPE_CLK_HOLD should hold phy lock, preventing
+	 * phy init during mux_set which may loss pipe clk:
+	 * - Type-C controller reset during resuming, setting mux to SAFE.
+	 * - MUX HOLD tells the PHY to selects the fallback pipe clock.
+	 * - DWC3 reinitializes the PHY before the mux write. It sees old D
+	 *   typec_pins_state and selects the USB3 PHY clock.
+	 * - The mux switches to SAFE while DWC3 is still clocked from the USB3 PHY.
+	 */
 	if (cmux_meson->state.orient != TYPEC_ORIENTATION_NONE &&
 	    state->mode != TYPEC_STATE_USB && state->mode != TYPEC_DP_STATE_D &&
 	    (cmux_meson->state.typec_pins_state == TYPEC_STATE_USB ||
 	     cmux_meson->state.typec_pins_state == TYPEC_DP_STATE_D)) {
-		ret = typec_mux_meson_notify_pipe_clk_hold(cmux_meson);
+		ret = typec_mux_meson_notify_pipe_clk_hold(cmux_meson, true);
 		if (ret)
 			goto out;
+		need_release = true;
 	}
 
 	ret = regmap_update_bits(cmux_meson->regmap, MESON_REG_MUX, mask, val);
 	if (ret)
-		goto out;
+		goto release;
 
 	cmux_meson->state.typec_pins_state = state->mode;
 	typec_mux_meson_notify_pin_state(cmux_meson);
@@ -216,6 +227,10 @@ static int typec_meson_mux_set(struct typec_mux_dev *mux, struct typec_mux_state
 			typec_mux_meson_notify_dp_state_data(cmux_meson);
 		}
 	}
+
+release:
+	if (need_release)
+		typec_mux_meson_notify_pipe_clk_hold(cmux_meson, false);
 out:
 	mutex_unlock(&cmux_meson->lock);
 	return ret;

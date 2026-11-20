@@ -446,7 +446,7 @@ static void meson_uvm_unmap_dma_buf(struct dma_buf_attachment *attachment,
 	UVM_PRINTK(UVM_INFO, "uvm unmap: %s called. handle:%px dmabuf:%px\n",
 		current->comm, handle, dmabuf);
 	if (sgt != ua->sgt[0] && sgt != ua->sgt[1]) {
-		UVM_PRINTK(UVM_ERROR, "uvm unmap skip, sgt have free\n");
+		//UVM_PRINTK(UVM_ERROR, "uvm unmap skip, sgt have free\n");
 		return;
 	}
 	UVM_PRINTK(UVM_INFO, "size[dmabuf:%zu,handle:%zu, mapped_len:%u,get_sgt_size(sgt):%u]\n",

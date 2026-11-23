@@ -14,6 +14,8 @@
 #include <linux/usb/tcpci.h>
 #include <linux/usb/tcpm.h>
 
+#include "../tcpci_vendor/tcpci_vendor.h"
+
 #define HUSB311_VID 0x2E99
 #define HUSB311_PID 0x0311
 #define HUSB311_TCPC_POWER 0x90
@@ -293,7 +295,7 @@ static irqreturn_t husb311_irq(int irq, void *dev_id)
 		husb311_write16(chip, 0x12, alert_mask_reg);
 	}
 
-	return tcpci_irq(chip->tcpci);
+	return meson_tcpci_irq(chip->tcpci);
 }
 
 static int husb311_check_revision(struct i2c_client *i2c)
@@ -379,7 +381,7 @@ static int husb311_probe(struct i2c_client *client)
 #endif
 		chip->data.set_vbus = husb311_set_vbus;
 	chip->data.init = husb311_init;
-	chip->tcpci = tcpci_register_port(chip->dev, &chip->data);
+	chip->tcpci = meson_tcpci_register_port(chip->dev, &chip->data);
 	if (IS_ERR(chip->tcpci))
 		return PTR_ERR(chip->tcpci);
 
@@ -388,7 +390,7 @@ static int husb311_probe(struct i2c_client *client)
 			IRQF_ONESHOT | IRQF_TRIGGER_LOW,
 			client->name, chip);
 	if (ret < 0) {
-		tcpci_unregister_port(chip->tcpci);
+		meson_tcpci_unregister_port(chip->tcpci);
 		return ret;
 	}
 
@@ -404,8 +406,8 @@ static void husb311_remove(struct i2c_client *client)
 
 	device_init_wakeup(chip->dev, false);
 	disable_irq(client->irq);
-	tcpci_unregister_port(chip->tcpci);
-	/* tcpci_unregister_port->tcpci_set_vbus queues pm_work again. */
+	meson_tcpci_unregister_port(chip->tcpci);
+	/* meson_tcpci_unregister_port->tcpci_set_vbus queues pm_work again. */
 	cancel_delayed_work_sync(&chip->pm_work);
 }
 
@@ -417,7 +419,7 @@ static void husb311_shutdown(struct i2c_client *client)
 
 	disable_irq(client->irq);
 	/* Prevent cc data xfer. DP Altmode doesn't want this. */
-	tcpci_unregister_port(chip->tcpci);
+	meson_tcpci_unregister_port(chip->tcpci);
 	cancel_delayed_work_sync(&chip->pm_work);
 }
 
@@ -485,7 +487,9 @@ static int husb311_pm_resume(struct device *dev)
 		}
 		/* Delay for tcpc init, the i2c read will fail if not. */
 		usleep_range(1000, 2000);
-		tcpm_tcpc_reset(tcpci_get_tcpm_port(chip->tcpci));
+		tcpm_tcpc_reset(meson_tcpci_get_tcpm_port(chip->tcpci));
+		/* tcpm_init() sampled VBUS with the guard applied again. */
+		meson_tcpci_resync_vbus(chip->tcpci);
 
 		ret = husb311_read8(chip, HUSB311_TCPC_FILTER, &filter);
 	}

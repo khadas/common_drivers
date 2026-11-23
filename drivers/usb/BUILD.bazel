@@ -286,6 +286,9 @@ ddk_module(
         "CONFIG_TYPEC_HUSB311": {
             True: [
                 "typec/husb311/tcpci_husb311.c",
+                # Vendored TCPCI core: the GKI tcpci is built into the kernel
+                # image, so its VBUS sampling cannot be adjusted from a module.
+                "typec/tcpci_vendor/tcpci_vendor.c",
             ],
         },
     },

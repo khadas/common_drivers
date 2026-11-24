@@ -3180,6 +3180,21 @@
 		#thermal-sensor-cells = <0>;
 	};
 
+    /*
+     * Virtual NTC thermistor for test.
+     * Read voltage from saradc channel and convert to temperature
+     * by the compensation table of murata,ncp15xh103 (10kohm NTC).
+     */
+	ntc_thermistor: ntc-thermistor {
+		compatible = "sunlord,sdnt1005x103";
+		status = "okay";
+		io-channels = <&saradc 3>;
+		pullup-uv = <1800000>;
+		pullup-ohm = <47000>;
+		pulldown-ohm = <0>;
+		#thermal-sensor-cells = <0>;
+	};
+
 	meson_cooldev: meson-cooldev@0 {
 			status = "okay";
 			compatible = "amlogic, meson-cooldev";
@@ -3303,6 +3318,24 @@
 				};
 				dos_critical: trip-point@2 {
 					temperature = <105000>;
+					hysteresis = <1000>;
+					type = "critical";
+				};
+			};
+		};
+
+		ntc_thermal: ntc_thermal {
+			polling-delay = <100000>;
+			polling-delay-passive = <10000>;
+			thermal-sensors = <&ntc_thermistor>;
+			trips {
+				ntc_switch_on: trip-point@0 {
+					temperature = <95000>;
+					hysteresis = <5000>;
+					type = "passive";
+				};
+				ntc_critical: trip-point@1 {
+					temperature = <205000>;
 					hysteresis = <1000>;
 					type = "critical";
 				};
@@ -3599,6 +3632,8 @@
 		interrupts = <GIC_SPI 197 IRQ_TYPE_EDGE_RISING
 			GIC_SPI 194 IRQ_TYPE_EDGE_RISING>;
 		vpp1_hold_line = <4>;
+		/* 0: disable, 1:enable */
+		disable_screen_mode_in_desktop = <0>;
 		interrupt-names = "vsync", "vsync_viu2";
 	};
 
@@ -4256,6 +4291,11 @@
 			pinmux = <AML_PINMUX(AMLOGIC_GPIO_AO, 2, 1)>;
 		};
 
+		pwm_c_pins1_sleep: group-pwm-c-pins-sleep {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_AO, 2, 0)>;
+			input-enable;
+		};
+
 		pwm_c_hiz_pins: group-pwm-c-hiz-pins {
 			pinmux = <AML_PINMUX(AMLOGIC_GPIO_D, 10, 4)>;
 		};
@@ -4312,6 +4352,12 @@
 			bias-disable;
 		};
 
+		i2c0_pins3_sleep: group-i2c0-pins3-sleep {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_D, 6, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_D, 7, 0)>;
+			input-enable;
+		};
+
 		i2c0_pins4: group-i2c0-pins4 {
 			pinmux = <AML_PINMUX(AMLOGIC_GPIO_AO, 0, 2)>,
 				 <AML_PINMUX(AMLOGIC_GPIO_AO, 1, 2)>;
@@ -4324,6 +4370,12 @@
 			pinmux = <AML_PINMUX(AMLOGIC_GPIO_AO, 4, 2)>,
 				 <AML_PINMUX(AMLOGIC_GPIO_AO, 5, 2)>;
 			bias-disable;
+		};
+
+		i2c1_pins1_sleep: group-i2c1-pins1-sleep {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_AO, 4, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_AO, 5, 0)>;
+			input-enable;
 		};
 
 		i2c1_pins2: group-i2c1-pins2 {
@@ -4364,6 +4416,12 @@
 			pinmux = <AML_PINMUX(AMLOGIC_GPIO_AO, 11, 1)>,
 				 <AML_PINMUX(AMLOGIC_GPIO_AO, 12, 1)>;
 			bias-disable;
+		};
+
+		i2c3_pins2_sleep: group-i2c3-pins2-sleep {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_AO, 11, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_AO, 12, 0)>;
+			input-enable;
 		};
 
 		i2c3_pins3: group-i2c3-pins3 {
@@ -4457,11 +4515,21 @@
 		pwm_i_pins1: group-pwm-i-pins {
 			pinmux = <AML_PINMUX(AMLOGIC_GPIO_Y, 1, 1)>;
 		};
+
+		pwm_i_pins1_sleep: group-pwm-i-pins-sleep {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_Y, 1, 0)>;
+			input-enable;
+		};
 	};
 
 	func-pwm-j {
 		pwm_j_pins1: group-pwm-j-pins1 {
 			pinmux = <AML_PINMUX(AMLOGIC_GPIO_Y, 5, 1)>;
+		};
+
+		pwm_j_pins1_sleep: group-pwm-j-pins1-sleep {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_Y, 5, 0)>;
+			input-enable;
 		};
 
 		pwm_j_pins2: group-pwm-j-pins2 {
@@ -4472,6 +4540,11 @@
 	func-pwm-k {
 		pwm_k_pins1: group-pwm-k-pins1 {
 			pinmux = <AML_PINMUX(AMLOGIC_GPIO_X, 15, 1)>;
+		};
+
+		pwm_k_pins1_sleep: group-pwm-k-pins1-sleep {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_X, 15, 0)>;
+			input-enable;
 		};
 
 		pwm_k_pins2: group-pwm-k-pins2 {
@@ -4498,6 +4571,11 @@
 	func-pwm-n {
 		pwm_n_pins1: group-pwm-n-pins1 {
 			pinmux = <AML_PINMUX(AMLOGIC_GPIO_Y, 0, 1)>;
+		};
+
+		pwm_n_pins1_sleep: group-pwm-n-pins1-sleep {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_Y, 0, 0)>;
+			input-enable;
 		};
 	};
 
@@ -4560,10 +4638,22 @@
 			bias-disable;
 		};
 
+		i2c5_pins2_sleep: group-i2c5-pins2-sleep {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_H, 4, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_H, 5, 0)>;
+			input-enable;
+		};
+
 		i2c5_pins3: group-i2c5-pins3 {
 			pinmux = <AML_PINMUX(AMLOGIC_GPIO_CC, 0, 1)>,
 				 <AML_PINMUX(AMLOGIC_GPIO_CC, 1, 1)>;
 			bias-disable;
+		};
+
+		i2c5_pins3_sleep: group-i2c5-pins3-sleep {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_CC, 0, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_CC, 1, 0)>;
+			input-enable;
 		};
 
 		i2c5_pins4: group-i2c5-pins4 {
@@ -4586,6 +4676,12 @@
 			bias-disable;
 		};
 
+		i2c6_pins2_sleep: group-i2c6-pins2-sleep {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_M, 0, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_M, 1, 0)>;
+			input-enable;
+		};
+
 		i2c6_pins3: group-i2c6-pins3 {
 			pinmux = <AML_PINMUX(AMLOGIC_GPIO_Z, 4, 6)>,
 				 <AML_PINMUX(AMLOGIC_GPIO_Z, 5, 6)>;
@@ -4606,6 +4702,12 @@
 			bias-disable;
 		};
 
+		i2c7_pins2_sleep: group-i2c7-pins2-sleep {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_M, 6, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_M, 7, 0)>;
+			input-enable;
+		};
+
 		i2c7_pins3: group-i2c7-pins3 {
 			pinmux = <AML_PINMUX(AMLOGIC_GPIO_Z, 6, 6)>,
 				 <AML_PINMUX(AMLOGIC_GPIO_Z, 7, 6)>;
@@ -4624,6 +4726,12 @@
 			pinmux = <AML_PINMUX(AMLOGIC_GPIO_A, 12, 3)>,
 				 <AML_PINMUX(AMLOGIC_GPIO_A, 13, 3)>;
 			bias-disable;
+		};
+
+		i2c8_pins2_sleep: group-i2c8-pins2-sleep {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_A, 12, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_A, 13, 0)>;
+			input-enable;
 		};
 
 		i2c8_pins3: group-i2c8-pins3 {
@@ -4778,6 +4886,44 @@
 		};
 	};
 
+	func-sd {
+		sdcard_z_pins: group-sdcard-z-pins {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_Z, 0, 3)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_Z, 1, 3)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_Z, 2, 3)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_Z, 3, 3)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_Z, 4, 3)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_Z, 5, 3)>;
+			bias-pull-up;
+			drive-strength-microamp = <4000>;
+		};
+
+		sd_1bit_z_pins: group-sd-1bit-z-pins {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_Z, 0, 3)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_Z, 4, 3)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_Z, 5, 3)>;
+			bias-pull-up;
+			drive-strength-microamp = <4000>;
+		};
+
+		sdcard_clk_gate_z_pins: group-sdcard-clk-gate-z-pins {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_Z, 4, 0)>;
+			bias-pull-down;
+			drive-strength-microamp = <4000>;
+		};
+
+		sdcard_sleep_z_pins: group-sdcard-sleep-z-pins {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_Z, 0, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_Z, 1, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_Z, 2, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_Z, 3, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_Z, 4, 0)>,
+				 <AML_PINMUX(AMLOGIC_GPIO_Z, 5, 0)>;
+			bias-pull-up;
+		};
+
+	};
+
 	func-nand {
 		all_nand_pins: group-nand-pins {
 			pinmux = <AML_PINMUX(AMLOGIC_GPIO_B, 0, 1)>,
@@ -4890,6 +5036,11 @@
 	func-backlight {
 		bl0_pwm_off_pins: group-bl0-pwm-off-pins {
 			pinmux = <AML_PINMUX(AMLOGIC_GPIO_Y, 1, 0)>;
+			output-low;
+		};
+
+		bl0_by402_pwm_off_pins: group-bl0-by402-pwm-off-pins {
+			pinmux = <AML_PINMUX(AMLOGIC_GPIO_D, 11, 0)>;
 			output-low;
 		};
 

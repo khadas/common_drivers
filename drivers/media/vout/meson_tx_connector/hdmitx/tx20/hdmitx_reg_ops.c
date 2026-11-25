@@ -10,6 +10,7 @@
 #include <linux/kernel.h>
 #include <linux/interrupt.h>
 #include <linux/fs.h>
+#include <linux/slab.h>
 #include <linux/init.h>
 #include <linux/device.h>
 #include <linux/mm.h>
@@ -25,49 +26,44 @@
 #include "hdmitx_reg.h"
 #include "hdmitx_reg_ops.h"
 
-struct reg_map reg_maps[REG_IDX_END] = {0};
 int hdmitx20_init_reg_map(struct platform_device *pdev, struct hdmitx_hw_common *hw_comm)
 {
 	int i = 0;
 	struct resource res;
 	struct device_node *np = pdev->dev.of_node;
 
+	hw_comm->reg_maps = kzalloc(sizeof(*hw_comm->reg_maps) * REG_IDX_END, GFP_KERNEL);
+	if (WARN_ON(!hw_comm->reg_maps))
+		goto exit;
+
 	for (i = VPU_REG_IDX; i < REG_IDX_END; i++) {
 		if (of_address_to_resource(np, i, &res)) {
 			HDMITX_DEBUG_REG("not get regbase index %d\n", i);
-			return 0;
+			break;
 		}
 
-		reg_maps[i].phy_addr = res.start;
-		reg_maps[i].size = resource_size(&res);
-		reg_maps[i].p = devm_ioremap(&pdev->dev, res.start,
+		hw_comm->reg_maps[i].phy_addr = res.start;
+		hw_comm->reg_maps[i].size = resource_size(&res);
+		hw_comm->reg_maps[i].p = devm_ioremap(&pdev->dev, res.start,
 					     resource_size(&res));
-		if (IS_ERR(reg_maps[i].p))
-			return -ENOMEM;
+		if (IS_ERR(hw_comm->reg_maps[i].p))
+			goto exit;
 
-		HDMITX_DEBUG("Mapped PHY: 0x%x\n", reg_maps[i].phy_addr);
+		HDMITX_DEBUG("Mapped PHY: 0x%x\n", hw_comm->reg_maps[i].phy_addr);
 	}
-
 	return 0;
+exit:
+	kfree(hw_comm->reg_maps);
+	hw_comm->reg_maps = NULL;
+	return -ENOMEM;
 }
 
-unsigned int get_hdcp22_base(void)
+unsigned int get_hdcp22_base(struct hdmitx_hw_common *hw_comm)
 {
-	return reg_maps[ELP_ESM_REG_IDX].phy_addr;
+	return hw_comm->reg_maps[ELP_ESM_REG_IDX].phy_addr;
 }
 
-unsigned int TO_PHY_ADDR(unsigned int addr)
-{
-	unsigned int index;
-	unsigned int offset;
-
-	index = addr >> BASE_REG_OFFSET;
-	offset = addr & (((1 << BASE_REG_OFFSET) - 1));
-
-	return (reg_maps[index].phy_addr + offset);
-}
-
-void __iomem *TO_PMAP_ADDR(unsigned int addr)
+unsigned int TO_PHY_ADDR(struct hdmitx_hw_common *hw_comm, unsigned int addr)
 {
 	unsigned int index;
 	unsigned int offset;
@@ -75,19 +71,28 @@ void __iomem *TO_PMAP_ADDR(unsigned int addr)
 	index = addr >> BASE_REG_OFFSET;
 	offset = addr & (((1 << BASE_REG_OFFSET) - 1));
 
-	return (void __iomem *)(reg_maps[index].p + offset);
+	return (hw_comm->reg_maps[index].phy_addr + offset);
 }
 
-unsigned int hd_read_reg(unsigned int addr)
+void __iomem *TO_PMAP_ADDR(struct hdmitx_hw_common *hw_comm, unsigned int addr)
+{
+	unsigned int index;
+	unsigned int offset;
+
+	index = addr >> BASE_REG_OFFSET;
+	offset = addr & (((1 << BASE_REG_OFFSET) - 1));
+
+	return (void __iomem *)(hw_comm->reg_maps[index].p + offset);
+}
+
+unsigned int hd_read_reg(struct hdmitx_hw_common *hw_comm, unsigned int addr)
 {
 	unsigned int val = 0;
-	unsigned int paddr = TO_PHY_ADDR(addr);
-
-	struct hdmitx20_hw *tx20_hw = get_hdmitx20_hw_instance();
+	unsigned int paddr = TO_PHY_ADDR(hw_comm, addr);
 
 	HDMITX_DEBUG(REG "Rd[0x%x] 0x%x\n", paddr, val);
 
-	switch (tx20_hw->base->chip_data->chip_type) {
+	switch (hw_comm->chip_data->chip_type) {
 	case MESON_CPU_ID_TXLX:
 	case MESON_CPU_ID_GXL:
 	case MESON_CPU_ID_GXM:
@@ -98,7 +103,7 @@ unsigned int hd_read_reg(unsigned int addr)
 	case MESON_CPU_ID_TM2B:
 	case MESON_CPU_ID_SC2:
 	default:
-		val = readl(TO_PMAP_ADDR(addr));
+		val = readl(TO_PMAP_ADDR(hw_comm, addr));
 		break;
 	}
 
@@ -106,15 +111,13 @@ unsigned int hd_read_reg(unsigned int addr)
 }
 EXPORT_SYMBOL(hd_read_reg);
 
-void hd_write_reg(unsigned int addr, unsigned int val)
+void hd_write_reg(struct hdmitx_hw_common *hw_comm, unsigned int addr, unsigned int val)
 {
-	unsigned int paddr = TO_PHY_ADDR(addr);
-
-	struct hdmitx20_hw *tx20_hw = get_hdmitx20_hw_instance();
+	unsigned int paddr = TO_PHY_ADDR(hw_comm, addr);
 
 	HDMITX_DEBUG(REG "Wr[0x%x] 0x%x\n", paddr, val);
 
-	switch (tx20_hw->base->chip_data->chip_type) {
+	switch (hw_comm->chip_data->chip_type) {
 	case MESON_CPU_ID_TXLX:
 	case MESON_CPU_ID_GXL:
 	case MESON_CPU_ID_GXM:
@@ -125,25 +128,25 @@ void hd_write_reg(unsigned int addr, unsigned int val)
 	case MESON_CPU_ID_TM2B:
 	case MESON_CPU_ID_SC2:
 	default:
-		writel(val, TO_PMAP_ADDR(addr));
+		writel(val, TO_PMAP_ADDR(hw_comm, addr));
 		break;
 	}
 }
 EXPORT_SYMBOL(hd_write_reg);
 
-void hd_set_reg_bits(unsigned int addr, unsigned int value,
+void hd_set_reg_bits(struct hdmitx_hw_common *hw_comm, unsigned int addr, unsigned int value,
 		     unsigned int offset, unsigned int len)
 {
 	unsigned int data32 = 0;
 
-	data32 = hd_read_reg(addr);
+	data32 = hd_read_reg(hw_comm, addr);
 	data32 &= ~(((1 << len) - 1) << offset);
 	data32 |= (value & ((1 << len) - 1)) << offset;
-	hd_write_reg(addr, data32);
+	hd_write_reg(hw_comm, addr, data32);
 }
 EXPORT_SYMBOL(hd_set_reg_bits);
 
-unsigned int hdmitx_rd_reg_normal(unsigned int addr)
+static unsigned int hdmitx_rd_reg_normal(struct hdmitx_hw_common *hw_comm, unsigned int addr)
 {
 	unsigned long offset = (addr & DWC_OFFSET_MASK) >> 24;
 	unsigned int data;
@@ -158,7 +161,7 @@ unsigned int hdmitx_rd_reg_normal(unsigned int addr)
 	return data;
 }
 
-unsigned int hdmitx_rd_reg_g12a(unsigned int addr)
+static unsigned int hdmitx_rd_reg_g12a(struct hdmitx_hw_common *hw_comm, unsigned int addr)
 {
 	unsigned int large_offset = addr >> 24;
 	unsigned int small_offset = addr & ((1 << 24)  - 1);
@@ -169,46 +172,46 @@ unsigned int hdmitx_rd_reg_g12a(unsigned int addr)
 	case 0x10:
 		/*DWC*/
 		hdmitx_addr = HDMITX_SEC_REG_ADDR(small_offset);
-		val = readb(TO_PMAP_ADDR(hdmitx_addr));
+		val = readb(TO_PMAP_ADDR(hw_comm, hdmitx_addr));
 		break;
 	case 0x11:
 	case 0x01:
 		/*SECURITY DWC/TOP*/
-		val = hdmitx_rd_reg_normal(addr);
+		val = hdmitx_rd_reg_normal(hw_comm, addr);
 		break;
 	case 00:
 	default:
 		/*TOP*/
 		if (small_offset >= 0x2000 && small_offset <= 0x365E) {
 			hdmitx_addr = HDMITX_REG_ADDR(small_offset);
-			val = readb(TO_PMAP_ADDR(hdmitx_addr));
+			val = readb(TO_PMAP_ADDR(hw_comm, hdmitx_addr));
 		} else {
 			hdmitx_addr = HDMITX_REG_ADDR((small_offset << 2));
-			val = readl(TO_PMAP_ADDR(hdmitx_addr));
+			val = readl(TO_PMAP_ADDR(hw_comm, hdmitx_addr));
 		}
 		break;
 	}
 	return val;
 }
 
-unsigned int hdmitx_rd_reg(unsigned int addr)
+unsigned int hdmitx_rd_reg(struct hdmitx_hw_common *hw_comm, unsigned int addr)
 {
 	unsigned int data;
-	struct hdmitx20_hw *tx20_hw = get_hdmitx20_hw_instance();
 
-	if (tx20_hw->base->chip_data->chip_type >= MESON_CPU_ID_G12A)
-		data = hdmitx_rd_reg_g12a(addr);
+	if (hw_comm->chip_data->chip_type >= MESON_CPU_ID_G12A)
+		data = hdmitx_rd_reg_g12a(hw_comm, addr);
 	else
-		data = hdmitx_rd_reg_normal(addr);
+		data = hdmitx_rd_reg_normal(hw_comm, addr);
 	return data;
 }
 
-bool hdmitx_get_bit(unsigned int addr, unsigned int bit_nr)
+bool hdmitx_get_bit(struct hdmitx_hw_common *hw_comm, unsigned int addr, unsigned int bit_nr)
 {
-	return (hdmitx_rd_reg(addr) & (1 << bit_nr)) == (1 << bit_nr);
+	return (hdmitx_rd_reg(hw_comm, addr) & (1 << bit_nr)) == (1 << bit_nr);
 }
 
-void hdmitx_wr_reg_normal(unsigned int addr, unsigned int data)
+static void hdmitx_wr_reg_normal(struct hdmitx_hw_common *hw_comm, unsigned int addr,
+				 unsigned int data)
 {
 	unsigned long offset = (addr & DWC_OFFSET_MASK) >> 24;
 	struct arm_smccc_res res;
@@ -221,7 +224,8 @@ void hdmitx_wr_reg_normal(unsigned int addr, unsigned int data)
 		 addr, data);
 }
 
-void hdmitx_wr_reg_g12a(unsigned int addr, unsigned int data)
+static void hdmitx_wr_reg_g12a(struct hdmitx_hw_common *hw_comm, unsigned int addr,
+			       unsigned int data)
 {
 	unsigned int large_offset = addr >> 24;
 	unsigned int small_offset = addr & ((1 << 24)  - 1);
@@ -231,53 +235,52 @@ void hdmitx_wr_reg_g12a(unsigned int addr, unsigned int data)
 	case 0x10:
 		/*DWC*/
 		hdmitx_addr = HDMITX_SEC_REG_ADDR(small_offset);
-		writeb(data & 0xff, TO_PMAP_ADDR(hdmitx_addr));
+		writeb(data & 0xff, TO_PMAP_ADDR(hw_comm, hdmitx_addr));
 		break;
 	case 0x11:
 	case 0x01:
 		/*SECURITY DWC/TOP*/
-		hdmitx_wr_reg_normal(addr, data);
+		hdmitx_wr_reg_normal(hw_comm, addr, data);
 		break;
 	case 00:
 	default:
 		/*TOP*/
 		if (small_offset >= 0x2000 && small_offset <= 0x365E) {
 			hdmitx_addr = HDMITX_REG_ADDR(small_offset);
-			writeb(data & 0xff, TO_PMAP_ADDR(hdmitx_addr));
+			writeb(data & 0xff, TO_PMAP_ADDR(hw_comm, hdmitx_addr));
 		} else {
 			hdmitx_addr = HDMITX_REG_ADDR((small_offset << 2));
-			writel(data, TO_PMAP_ADDR(hdmitx_addr));
+			writel(data, TO_PMAP_ADDR(hw_comm, hdmitx_addr));
 		}
 	}
 }
 
-void hdmitx_wr_reg(unsigned int addr, unsigned int data)
+void hdmitx_wr_reg(struct hdmitx_hw_common *hw_comm, unsigned int addr, unsigned int data)
 {
-	struct hdmitx20_hw *tx20_hw = get_hdmitx20_hw_instance();
-
-	if (tx20_hw->base->chip_data->chip_type >= MESON_CPU_ID_G12A)
-		hdmitx_wr_reg_g12a(addr, data);
+	if (hw_comm->chip_data->chip_type >= MESON_CPU_ID_G12A)
+		hdmitx_wr_reg_g12a(hw_comm, addr, data);
 	else
-		hdmitx_wr_reg_normal(addr, data);
+		hdmitx_wr_reg_normal(hw_comm, addr, data);
 }
 
-void hdmitx_set_reg_bits(unsigned int addr, unsigned int value,
+void hdmitx_set_reg_bits(struct hdmitx_hw_common *hw_comm, unsigned int addr, unsigned int value,
 			 unsigned int offset, unsigned int len)
 {
 	unsigned int data32 = 0;
 
-	data32 = hdmitx_rd_reg(addr);
+	data32 = hdmitx_rd_reg(hw_comm, addr);
 	data32 &= ~(((1 << len) - 1) << offset);
 	data32 |= (value & ((1 << len) - 1)) << offset;
-	hdmitx_wr_reg(addr, data32);
+	hdmitx_wr_reg(hw_comm, addr, data32);
 }
 
-void hdmitx_poll_reg(unsigned int addr, unsigned int val, unsigned long timeout)
+void hdmitx_poll_reg(struct hdmitx_hw_common *hw_comm, unsigned int addr, unsigned int val,
+		     unsigned long timeout)
 {
 	unsigned long time = 0;
 
 	time = jiffies;
-	while ((!(hdmitx_rd_reg(addr) & val)) &&
+	while ((!(hdmitx_rd_reg(hw_comm, addr) & val)) &&
 	       time_before(jiffies, time + timeout)) {
 		mdelay(2);
 	}
@@ -286,12 +289,12 @@ void hdmitx_poll_reg(unsigned int addr, unsigned int val, unsigned long timeout)
 			addr, val, time, timeout, jiffies);
 }
 
-unsigned int hdmitx_rd_check_reg(unsigned int addr, unsigned int exp_data,
-				 unsigned int mask)
+unsigned int hdmitx_rd_check_reg(struct hdmitx_hw_common *hw_comm, unsigned int addr,
+				 unsigned int exp_data, unsigned int mask)
 {
 	unsigned long rd_data;
 
-	rd_data = hdmitx_rd_reg(addr);
+	rd_data = hdmitx_rd_reg(hw_comm, addr);
 	if ((rd_data | mask) != (exp_data | mask)) {
 		HDMITX_DEBUG_REG("HDMITX-DWC addr=0x%04x rd_data=0x%02x\n",
 			(unsigned int)addr, (unsigned int)rd_data);

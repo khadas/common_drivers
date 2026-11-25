@@ -53,17 +53,20 @@ static void hdmitx_diagnostic_info(enum hdmitx_event_log_bits event)
 	switch (event) {
 	case HDMITX_HPD_PLUGOUT:
 		msg_info = "6,\"msg\":\"HDMITX_HPD_PLUGOUT\"}";
-		strcat(base_info, msg_info);
+		strncat(base_info, msg_info,
+				sizeof(base_info) - strlen(base_info) - 1);
 		resman_notify_error_info(base_info);
 		break;
 	case HDMITX_HDCP_I2C_ERROR:
 		msg_info = "8,\"msg\":\"HDMITX_HDCP_AUTH_FAILURE\"}";
-		strcat(base_info, msg_info);
+		strncat(base_info, msg_info,
+			sizeof(base_info) - strlen(base_info) - 1);
 		resman_notify_error_info(base_info);
 		break;
 	case HDMITX_EDID_HEAD_ERROR:
 		msg_info = "6,\"msg\":\"HDMITX_EDID_ERROR\"}";
-		strcat(base_info, msg_info);
+		strncat(base_info, msg_info,
+				sizeof(base_info) - strlen(base_info) - 1);
 		resman_notify_error_info(base_info);
 		break;
 	default:
@@ -160,7 +163,7 @@ static void hdmitx_log_events_handler(struct work_struct *work)
 	struct hdmitx_tracer *tracer =
 		container_of(work, struct hdmitx_tracer, uevent_work);
 
-	enum hdmitx_event_log_bits event;
+	enum hdmitx_event_log_bits event = 0;
 
 	while (kfifo_out(&tracer->event_fifo, &event, sizeof(event))) {
 		hdmitx_event_mgr_send_uevent(tracer->event_mgr,

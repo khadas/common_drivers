@@ -71,6 +71,8 @@ struct dptx_audio_config {
 	enum dptx_audio_interface audio_interface;
 	/* AES/IEC958 channel status bits */
 	unsigned char status[24];
+	/* should same as dptx_common meson_dptx_policy */
+	u32 dptx_policy;
 };
 
 struct dptx_hw_common {
@@ -80,6 +82,7 @@ struct dptx_hw_common {
 	/* irq id of dptx */
 	u32 dptx_irq_id;
 	u32 hdcp2tx_irq_id;
+	u32 irq_dptx_vsync;
 	/* wait timer before hpd plugin handle */
 	u32 hpd_in_filter_ms;
 
@@ -149,6 +152,9 @@ struct dptx_hw_common {
 	enum aud_mute_mode mute_mode;
 	/* mutex for audio */
 	struct mutex aud_mutex;
+
+	/* 0: venc0; 1: venc1 */
+	u8 enc_idx;
 };
 
 struct dptx_ops {

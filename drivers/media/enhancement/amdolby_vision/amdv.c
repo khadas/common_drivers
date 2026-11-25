@@ -18921,7 +18921,8 @@ unsigned int amdv_check_enable(void)
 				dolby_vision_on = true;
 				if (uboot_dv_source_led_yuv ||
 					uboot_dv_sink_led) {
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
+#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21) || \
+		defined(CONFIG_AMLOGIC_HDMITX_MODERN) || defined(CONFIG_AMLOGIC_HDMITX21_MODERN))
 					if (uboot_dv_source_led_yuv)
 						setup_attr("422,12bit");
 					else

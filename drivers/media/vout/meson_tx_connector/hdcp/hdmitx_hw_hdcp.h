@@ -30,6 +30,7 @@ void hdcptx1_intermed_ri_check_enable(struct hdmitx_hw_common *hw_comm, bool en)
 void hdcptx1_encryption_update(struct hdmitx_hw_common *hw_comm, bool en);
 void hdcptx1_auth_start(struct hdmitx_hw_common *hw_comm);
 void hdcptx1_auth_stop(struct hdmitx_hw_common *hw_comm);
+bool hdcptx1_auth_done_status(struct hdmitx_hw_common *hw_comm);
 u8 hdcptx1_copp_status_get(struct hdmitx_hw_common *hw_comm);
 void hdcptx1_bcaps_get(struct hdmitx_hw_common *hw_comm, u8 *p_bcaps_status);
 bool hdcptx1_ds_rptr_capability(struct hdmitx_hw_common *hw_comm);
@@ -40,7 +41,7 @@ bool hdcptx2_ds_rptr_capability(struct hdmitx_hw_common *hw_comm);
 void hdcptx2_encryption_update(struct hdmitx_hw_common *hw_comm, bool en);
 void hdcptx2_csm_send(struct hdmitx_hw_common *hw_comm, struct hdcp_csm_t *csm_msg);
 void hdcptx2_rpt_smng_xfer_start(struct hdmitx_hw_common *hw_comm);
-bool hdcptx2_auth_status(struct hdmitx_hw_common *hw_comm);
+bool hdcptx2_auth_done_status(struct hdmitx_hw_common *hw_comm);
 void hdcptx2_auth_stop(struct hdmitx_hw_common *hw_comm);
 void hdcptx2_reauth_send(struct hdmitx_hw_common *hw_comm);
 u8 hdcptx2_topology_get(struct hdmitx_hw_common *hw_comm);

@@ -38,6 +38,16 @@ enum dp_link_rate_e {
 	DPTX_LINK_RATE_MAX,
 };
 
+/* use DP_RATE_ENUM_VALUE_RATIO to convert enum rate to value
+ * Maximum link rate of Main-Link lanes = Value × 0.27Gbps/lane
+ * converted unit: Mbps (e.g. enum 6 -> 1620)
+ */
+#define DP_RATE_ENUM_VALUE_RATIO  270000
+/* convert link rate enum to legacy link clock unit (e.g. 1P62 GHZ -> 1620 Mbps) */
+#define DP_RATE_ENUM_TO_PHYRATE(r) ((r) * (DP_RATE_ENUM_VALUE_RATIO / 1000))
+/* convert link rate value (same scale as DP_RATE_ENUM_VALUE_RATIO, e.g. 1620000 -> 0x06) */
+#define DP_GBPS_TO_RATE_ENUM(r) ((enum dp_link_rate_e)((r) / (DP_RATE_ENUM_VALUE_RATIO)))
+
 /*
  * dp lane count, from dp spec
  */

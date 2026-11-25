@@ -1129,7 +1129,7 @@
 		status = "disabled";
 	};
 
-	cvbsout {
+	cvbsout: cvbsout{
 		compatible = "amlogic, cvbsout-g12b";
 		dev_name = "cvbsout";
 		status = "okay";

@@ -196,6 +196,15 @@ static bool dptx_validate_fmt_para(struct meson_tx_dev *tx_base,
 	if (tx_base->pxp_mode || tx_base->fallback_mode) {
 		DPTX_INFO("[%s]: bypass mode validation (pxp = %d fallback = %d)\n",
 				__func__, tx_base->pxp_mode, tx_base->fallback_mode);
+		/* According to the Link CTS documents, when mode is fallback, then the fail-safe
+		 * mode will be (VGA 640x480 at 60Hz, with 18bpp RGB)
+		 */
+		if (tx_base->fallback_mode) {
+			if (sw_para->cd == COLORDEPTH_18B && sw_para->cs == HDMI_COLORSPACE_RGB)
+				return true;
+			else
+				return false;
+		}
 		return true;
 	}
 
@@ -264,7 +273,7 @@ bool dptx_validate_timing_with_basic_cs(struct meson_tx_dev *tx_base, struct tx_
 		return false;
 
 	/* build SW/HW format param */
-	if (meson_tx_format_para_init(tx_base, timing, 0, cs, cd, cr, &sw_para))
+	if (meson_tx_format_para_init(tx_base, timing, 0, cs, cd, cr, &sw_para) < 0)
 		return false;
 	hw_para = &sw_para.tx_hw_para.dptx_hw_para;
 
@@ -272,7 +281,14 @@ bool dptx_validate_timing_with_basic_cs(struct meson_tx_dev *tx_base, struct tx_
 	if (!dptx_check_tx_cap(tx_base->tx_hw_base, &sw_para, tx_base->tx_cap))
 		return false;
 
-	/* step3: validate bandwidth in tx/rx cap */
+	/* step3: check linkrate and linkcount is valid */
+	if (!((hw_para->lane_count >= DPTX_LANE_COUNT_1 &&
+	       hw_para->lane_count < DPTX_LANE_COUNT_MAX) &&
+	      (hw_para->link_rate >= DPTX_LINK_RATE_1P62GHZ &&
+	       hw_para->link_rate < DPTX_LINK_RATE_MAX)))
+		return false;
+
+	/* step4: validate bandwidth in tx/rx cap */
 	if (!dptx_check_bandwidth_cap((enum number_of_links)hw_para->lane_count,
 		hw_para->link_rate, &tx_base->rxcap, &tx_base->dpcd_cap, tx_base->tx_cap))
 		return false;

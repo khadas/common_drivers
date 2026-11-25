@@ -19,6 +19,9 @@ static inline void hdmitx_notify_hpd(int hpd, void *p)
 	if (!tx_common_instance)
 		return;
 
+	if (!tx_common_instance->event_mgr)
+		return;
+
 	if (hpd)
 		hdmitx_event_mgr_notify(tx_common_instance->event_mgr,
 				HDMITX_PLUG, p);
@@ -34,6 +37,9 @@ int hdmitx_event_notifier_regist(struct notifier_block *nb)
 
 	if (!nb || !tx_common_instance)
 		return ret;
+
+	if (!tx_common_instance->event_mgr)
+		return -EINVAL;
 
 	ret = hdmitx_event_mgr_notifier_register(tx_common_instance->event_mgr,
 		(struct hdmitx_notifier_client *)nb);
@@ -60,6 +66,9 @@ EXPORT_SYMBOL(hdmitx_event_notifier_regist);
 int hdmitx_event_notifier_unregist(struct notifier_block *nb)
 {
 	if (!tx_common_instance)
+		return -1;
+
+	if (!tx_common_instance->event_mgr)
 		return -1;
 
 	return hdmitx_event_mgr_notifier_unregister(tx_common_instance->event_mgr,

@@ -21,7 +21,7 @@
 static int tx_clk_reg_map(struct platform_device *pdev, struct meson_tx_clk *tx_clk)
 {
 	u8 i = 0;
-	struct resource res;
+	struct resource res = {0};
 	struct device_node *np = NULL;
 
 	if (!pdev || !tx_clk) {

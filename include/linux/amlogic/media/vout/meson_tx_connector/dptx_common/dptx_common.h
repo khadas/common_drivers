@@ -15,6 +15,14 @@
 #include <linux/amlogic/pm.h>
 #endif
 
+#define MESON_DPTX_CTS_MODE	BIT(0)
+#define MESON_DPTX_MIN_LR_LC	BIT(1)
+
+#define MESON_DPTX_LT_POLICY_MASK	GENMASK(1, 0)
+#define MESON_DPTX_LT_POLICY_P1		(GENMASK(1, 0) & MESON_DPTX_CTS_MODE)
+#define MESON_DPTX_LT_POLICY_P2		(GENMASK(1, 0) & 0)
+#define MESON_DPTX_LT_POLICY_P3		(GENMASK(1, 0) & MESON_DPTX_MIN_LR_LC)
+
 struct dptx_hw_common;
 
 struct meson_dp_aux_msg {
@@ -90,6 +98,21 @@ struct dp_debug_param {
 	unsigned int avmute_frame;
 };
 
+struct meson_dptx_hdr {
+	u32 hdr_transfer_feature;
+	u32 hdr_color_feature;
+	u32 colormetry;
+	enum tx_packet_type dp_hdr_status;
+
+	int hdr_mute_frame;
+	/* hdr mute operation */
+	unsigned char vid_mute_op;
+	/* hdr format state */
+	u32 hdmi_last_hdr_mode;
+
+	struct dptx_common *bind_instance;
+};
+
 struct dptx_common {
 	struct meson_tx_dev base;
 	int drm_dptx_id;
@@ -97,6 +120,8 @@ struct dptx_common {
 	struct dptx_hw_common *hw_comm;
 	struct link_train_t *link_train;
 	struct notifier_block dpphy_to_core_nb;
+	/* registered only for non-eDP cores (is_edp_core == false) */
+	struct notifier_block reboot_nb;
 
 	/* instance index */
 	u32 dev_idx;
@@ -112,6 +137,13 @@ struct dptx_common {
 	 * false: dp_core/edp_core used by dptx driver
 	 */
 	bool ext_edptx_drv_en;
+	/*
+	 * bit[1:0] link rate and lane count policy for link train
+	 *     0 1    P1, max lr, max lc, for CTS test
+	 *     0 0    P2, min lr, max lc, for normal use
+	 *     1 0    P3, min lr, min lc, the minimal total bw
+	 */
+	u32 meson_dptx_policy;
 
 	struct dptx_aux *tx_aux;
 	struct dptx_hw_fmt_para hw_fmt_para;
@@ -129,14 +161,12 @@ struct dptx_common {
 	/* hw private hdcp struct */
 	void *hdcptx_priv;
 	/* hdr */
-	u32 hdr_transfer_feature;
-	u32 hdr_color_feature;
-	u32 colormetry;
+	struct meson_dptx_hdr *hdr_state;
+	u32 hdr_priority;
 	/* edid hdr/dv cap lock, hdr/dv handle in irq, need spinlock */
 	spinlock_t edid_spinlock;
 	/* debug & log */
 	struct dp_debug_param debug_param;
-	u32 hdr_priority;
 	struct proc_dir_entry *dptx_proc_dbgfs;
 	struct proc_dir_entry *dptx_proc_dump;
 	struct device_link *vpu_link;

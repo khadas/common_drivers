@@ -110,6 +110,9 @@ int dptx_aux_dpcd_update_bits(struct dptx_aux *aux, unsigned int offset,
 	int ret;
 
 	ret = dptx_aux_read_dpcd(aux, offset, &dpcd_val, 1);
+	if (ret < 0)
+		return ret;
+
 	new_val = (dpcd_val & ~mask) | (val & mask);
 	ret = dptx_aux_write_dpcd(aux, offset, &new_val, 1);
 
@@ -120,14 +123,18 @@ int dptx_aux_dpcd_update_bits(struct dptx_aux *aux, unsigned int offset,
 static int dptx_read_extended_dpcd_cap(struct dptx_aux *aux,
 					  u8 *dpcd, size_t size)
 {
-	u8 dpcd_ext[DPTX_RECEIVER_CAP_SIZE];
+	/* 02200h ~ 0220Fh, the only overlay range to base 00000h ~ 0000Fh */
+	u8 dpcd_ext[0x10];
+	/* 02210h ~ 02214h map to 00010h ~ 00014h, DP only */
+	u8 dpcd_ext_link[0x5];
 	int ret;
 
-	/* The Extended Receiver Capability field is valid with DPCD r1.4 (and higher).
-	 * 02200h ~ 0220Fh match 00000h ~ 0000Fh but except for the following 3 registers
-	 * DPCD_REV, MAX_LINK_RATE, DOWN_STREAM_PORT_PRESENT.
-	 * refer to DP1.4 Spec, a DPRX that supports Extended Receiver Capability filed
-	 * shall set bit7 of 0x000E to 1.
+	/* The Extended Receiver Capability field is valid with DPCD
+	 * r1.4 (and higher). 02200h ~ 0220Fh match 00000h ~ 0000Fh
+	 * except for the following 3 registers: DPCD_REV,
+	 * MAX_LINK_RATE and DOWN_STREAM_PORT_PRESENT. Refer to DP1.4
+	 * spec, a DPRX that supports Extended Receiver Capability
+	 * filed shall set bit7 of 0x000E to 1.
 	 */
 	if (!(dpcd[DP_TRAINING_AUX_RD_INTERVAL] &
 	      DP_EXTENDED_RECEIVER_CAP_FIELD_PRESENT))
@@ -135,8 +142,8 @@ static int dptx_read_extended_dpcd_cap(struct dptx_aux *aux,
 
 	DPTX_INFO("%s replace dpcd by extended dpcd cap\n", __func__);
 
-	ret = dptx_aux_read_dpcd(aux, DP_DP13_DPCD_REV, &dpcd_ext,
-			       sizeof(dpcd_ext));
+	ret = dptx_aux_read_dpcd(aux, DP_DP13_DPCD_REV, dpcd_ext,
+				 sizeof(dpcd_ext));
 	if (ret < 0)
 		return ret;
 	if (ret != sizeof(dpcd_ext))
@@ -150,17 +157,41 @@ static int dptx_read_extended_dpcd_cap(struct dptx_aux *aux,
 	if (dpcd[DP_DPCD_REV] > dpcd_ext[DP_DPCD_REV])
 		return ret;
 
-	if (!memcmp(dpcd, dpcd_ext, sizeof(dpcd_ext)))
-		return ret;
-
 	/*
 	 * refer to dp1.4 spec, chapter 2.9.3.1
-	 * The Extended Receiver Capability registers at DPCD Addresses
-	 * 02200h through 0220Fh shall contain the DPRX's true capability.
-	 *
-	 * replace Receiver Capability by Extended Receiver Capability filed
+	 * The Extended Receiver Capability registers at DPCD
+	 * Addresses 02200h through 0220Fh shall contain the
+	 * DPRX's true capability. Replace base Receiver
+	 * Capability by Extended Receiver Capability field.
 	 */
-	memcpy(dpcd, dpcd_ext, sizeof(dpcd_ext));
+	if (memcmp(dpcd, dpcd_ext, sizeof(dpcd_ext)))
+		memcpy(dpcd, dpcd_ext, sizeof(dpcd_ext));
+
+	/*
+	 * dp1.4 spec: EXTENDED_RECEIVER_CAPABILITY_FIELD_PRESENT
+	 * is reported at 0000Eh bit7; keep it set after the
+	 * overlay so the mirrored 0220Eh value cannot drop it.
+	 */
+	dpcd[DP_TRAINING_AUX_RD_INTERVAL] |=
+		DP_EXTENDED_RECEIVER_CAP_FIELD_PRESENT;
+
+	/*
+	 * DP 1.4 spec, section 2.9.3.1: DPRX_FEATURE_ENUMERATION_LIST
+	 * at 02210h and its continuation CONT_1 at 02214h replace
+	 * the data at 00010h ~ 00014h for DP usage, keep them
+	 * unchanged for eDP.
+	 */
+	if (!aux->hw_comm->is_edp_core) {
+		ret = dptx_aux_read_dpcd(aux, DP_DPRX_FEATURE_ENUMERATION_LIST,
+					 dpcd_ext_link, sizeof(dpcd_ext_link));
+		if (ret != sizeof(dpcd_ext_link)) {
+			DPTX_INFO("read ext rx cap 0x2210 failed, ret %d\n", ret);
+			return 0;
+		}
+
+		memcpy(&dpcd[DP_SUPPORTED_LINK_RATES], dpcd_ext_link,
+		       sizeof(dpcd_ext_link));
+	}
 
 	return ret;
 }
@@ -177,6 +208,8 @@ int dptx_aux_read_dpcd_caps(struct dptx_aux *aux,
 		return -EIO;
 
 	ret = dptx_read_extended_dpcd_cap(aux, dpcd, DPTX_RECEIVER_CAP_SIZE);
+	DPTX_INFO("DPCD_Rx_Cap: Version 0x%x Link Rate 0x%x Lane Count 0x%x\n",
+		  dpcd[0], dpcd[1], dpcd[2]);
 	/* If dpcd version is less than 1.4, ignore return of dptx_read_extended_dpcd_cap */
 	if (dpcd[DP_DPCD_REV] < DP_DPCD_REV_14 && ret < 0)
 		return DPTX_RECEIVER_CAP_SIZE;
@@ -233,11 +266,19 @@ int dptx_aux_read_edid_data(struct dptx_aux *aux,
 		if (blk_idx && (blk_idx % 2 == 0))
 			seg_ptr++;
 
-		ret = dptx_dpcd_access(aux, DP_AUX_I2C_MOT | DP_AUX_I2C_WRITE, DDC_SEG_PTR,
-			&seg_ptr, 1);
-		if (ret < 0) {
-			DPTX_ERROR("i2c 0x%x write mot err\n", DDC_SEG_PTR);
-			return ret;
+		/*
+		 * Segment pointer (0x30) is only needed for EDID blocks beyond
+		 * the first two (offset 0x100 and later). Some HDMI converter
+		 * dongles do not respond to 0x30 at all and NACK the write,
+		 * which breaks EDID read. Skip the write for blk 0/1.
+		 */
+		if (blk_idx >= 2) {
+			ret = dptx_dpcd_access(aux, DP_AUX_I2C_MOT | DP_AUX_I2C_WRITE, DDC_SEG_PTR,
+				&seg_ptr, 1);
+			if (ret < 0) {
+				DPTX_ERROR("i2c 0x%x write mot err\n", DDC_SEG_PTR);
+				return ret;
+			}
 		}
 
 		/* write offset */

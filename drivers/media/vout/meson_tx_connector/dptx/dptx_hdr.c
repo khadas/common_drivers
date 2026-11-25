@@ -36,11 +36,27 @@
 #include "dptx_log.h"
 #include "dptx_infoframe.h"
 #include "dptx_hdr.h"
+#include "meson_tx_hw_task.h"
+#include "meson_tx_task_mgr.h"
+#include "dp20/dptx_hw.h"
+
+static void dptx_video_mute_op(struct dptx_common *tx_comm, bool flag)
+{
+	if (!tx_comm)
+		return;
+
+	/* video mute is handled in the dptx_vsync_intr_top_handler interface */
+	if (flag)
+		tx_comm->hdr_state->vid_mute_op = VIDEO_MUTE;
+	else
+		tx_comm->hdr_state->vid_mute_op = VIDEO_UNMUTE;
+}
 
 /* Need to be called in edid_spinlock */
 static void dptx_set_sdr_pkt(struct dptx_common *tx_comm, u8 vc_id, struct drm_infoframe *info)
 {
 	struct dptx_hw_common *hw_comm = NULL;
+	struct meson_dptx_hdr *tx_hdr = NULL;
 
 	if (!tx_comm || !info) {
 		DPTX_ERROR("hdr: [%s]: null tx_instance param\n", __func__);
@@ -53,8 +69,9 @@ static void dptx_set_sdr_pkt(struct dptx_common *tx_comm, u8 vc_id, struct drm_i
 		return;
 	}
 
-	if (tx_comm->hdr_transfer_feature == T_BT709 &&
-			tx_comm->hdr_color_feature == C_BT709) {
+	tx_hdr = tx_comm->hdr_state;
+	if (tx_hdr->hdr_transfer_feature == T_BT709 &&
+			tx_hdr->hdr_color_feature == C_BT709) {
 		if (tx_comm->base.rxcap.hdr_info.hdr_support & 0x1) {
 			/* edid supports SDR */
 			DPTX_INFO("hdr: [%s]: send zero drm pkt\n", __func__);
@@ -65,6 +82,8 @@ static void dptx_set_sdr_pkt(struct dptx_common *tx_comm, u8 vc_id, struct drm_i
 			dptx_drm_infoframe_set(hw_comm, vc_id, NULL);
 		}
 	}
+	/* update hdr mode flag */
+	tx_hdr->hdmi_last_hdr_mode = 0;
 }
 
 static int dptx_drm_infoframe_set_hdr_metadata(struct drm_infoframe *frame,
@@ -96,7 +115,8 @@ static int dptx_drm_infoframe_set_hdr_metadata(struct drm_infoframe *frame,
 	return ret;
 }
 
-void dptx_set_drm_pkt(void *tx_instance, struct master_display_info_s *data)
+static void dptx_set_drm_pkt(void *tx_instance, struct master_display_info_s *data,
+						enum tx_packet_type type)
 {
 	struct dptx_common *tx_comm = (struct dptx_common *)tx_instance;
 	struct dptx_hw_common *hw_comm = NULL;
@@ -109,6 +129,8 @@ void dptx_set_drm_pkt(void *tx_instance, struct master_display_info_s *data)
 	struct drm_infoframe info = {};
 	struct meson_tx_format_para *para = NULL;
 	unsigned long flags = 0;
+	struct meson_dptx_hdr *tx_hdr = NULL;
+	u32 save_last_hdr_mode;
 
 	if (!tx_comm) {
 		DPTX_ERROR("hdr: [%s]: null tx_instance param\n", __func__);
@@ -125,10 +147,11 @@ void dptx_set_drm_pkt(void *tx_instance, struct master_display_info_s *data)
 	prxcap = &tx_comm->base.rxcap;
 	hdr_info = &prxcap->hdr_info;
 	para = &tx_comm->base.sw_fmt_para;
+	tx_hdr = tx_comm->hdr_state;
 
-	DPTX_DEBUG_PACKET("%s[%d] vc_id = %d, hdr = %d, ready = %d\n",
+	DPTX_DEBUG_PACKET("%s[%d] vc_id = %d, hdr = %d, ready = %d, type = %d\n",
 			__func__, __LINE__, para->vc_id, tx_comm->base.rxcap.hdr_info.hdr_support,
-			tx_comm->base.ready);
+			tx_comm->base.ready, type);
 	if (data) {
 		hdr_transfer_feature = (data->features >> 8) & 0xff;
 		hdr_color_feature = (data->features >> 16) & 0xff;
@@ -138,10 +161,14 @@ void dptx_set_drm_pkt(void *tx_instance, struct master_display_info_s *data)
 	if (!data || !tx_comm->base.rxcap.hdr_info.hdr_support) {
 		dptx_drm_infoframe_set(hw_comm, para->vc_id, NULL);
 		dptx_hw_cntl(tx_comm->base.tx_hw_base, AUX_PKT_CLR_BT2020, para, NULL);
-		tx_comm->hdr_transfer_feature = T_UNKNOWN;
-		tx_comm->hdr_color_feature = C_UNKNOWN;
-		tx_comm->colormetry = 0;
+		tx_hdr->hdr_transfer_feature = T_UNKNOWN;
+		tx_hdr->hdr_color_feature = C_UNKNOWN;
+		tx_hdr->colormetry = 0;
+		tx_hdr->dp_hdr_status = 0;
+		tx_hdr->hdmi_last_hdr_mode = 0;
 		DPTX_INFO("hdr: [%s]: disable drm pkt\n", __func__);
+		if (type == HDR10_PLUS)
+			DPTX_INFO("hdr: [%s]: disable hdr10plus pkt\n", __func__);
 		spin_unlock_irqrestore(&tx_comm->edid_spinlock, flags);
 		return;
 	}
@@ -151,61 +178,69 @@ void dptx_set_drm_pkt(void *tx_instance, struct master_display_info_s *data)
 		return;
 	}
 
-	if (tx_comm->hdr_transfer_feature != hdr_transfer_feature ||
-			tx_comm->hdr_color_feature != hdr_color_feature ||
-			tx_comm->colormetry != colormetry) {
-		tx_comm->hdr_transfer_feature = hdr_transfer_feature;
-		tx_comm->hdr_color_feature = hdr_color_feature;
-		tx_comm->colormetry = colormetry;
+	if (tx_hdr->hdr_transfer_feature != hdr_transfer_feature ||
+			tx_hdr->hdr_color_feature != hdr_color_feature ||
+			tx_hdr->colormetry != colormetry) {
+		tx_hdr->hdr_transfer_feature = hdr_transfer_feature;
+		tx_hdr->hdr_color_feature = hdr_color_feature;
+		tx_hdr->colormetry = colormetry;
 		DPTX_INFO("hdr: [%s]: tf = %d, cf = %d, colormetry = %d\n",
-				    __func__, tx_comm->hdr_transfer_feature,
-				    tx_comm->hdr_color_feature,
-					tx_comm->colormetry);
-		if (tx_comm->hdr_transfer_feature == T_SMPTE_ST_2084 &&
-			tx_comm->hdr_color_feature == C_BT2020)
+				    __func__, tx_hdr->hdr_transfer_feature,
+				    tx_hdr->hdr_color_feature,
+					tx_hdr->colormetry);
+		if (tx_hdr->hdr_transfer_feature == T_SMPTE_ST_2084 &&
+			tx_hdr->hdr_color_feature == C_BT2020 &&
+			type == DISPLAY_HDR)
 			DPTX_INFO("hdr: [%s]: SDR->DISPLAY_HDR\n", __func__);
-		else if (tx_comm->hdr_transfer_feature == T_HLG &&
-				 tx_comm->hdr_color_feature == C_BT2020)
+		else if (tx_hdr->hdr_transfer_feature == T_HLG &&
+				 tx_hdr->hdr_color_feature == C_BT2020 &&
+				 type == DISPLAY_HDR)
 			DPTX_INFO("hdr: [%s]: SDR->HLG\n", __func__);
+		else if (tx_hdr->hdr_transfer_feature == T_SMPTE_ST_2084 &&
+				tx_hdr->hdr_color_feature == C_BT2020 &&
+				type == HDR10_PLUS)
+			DPTX_INFO("hdr: [%s]: SDR->HDR10_PLUS\n", __func__);
 	}
 
 	/* int drm infoframe */
 	dptx_drm_infoframe_set_hdr_metadata(&info, data);
 	/* SDR */
-	if (tx_comm->hdr_transfer_feature == T_BT709 &&
-		tx_comm->hdr_color_feature == C_BT709) {
+	if (tx_hdr->hdr_transfer_feature == T_BT709 &&
+		tx_hdr->hdr_color_feature == C_BT709) {
 		hdr_mode = SDR_WITH_BT709;
 	}
 	/* HDR10 and (BT2020 or NON_STANDARD) */
-	if (tx_comm->hdr_transfer_feature == T_SMPTE_ST_2084) {
-		if (tx_comm->hdr_color_feature == C_BT2020)
+	if (tx_hdr->hdr_transfer_feature == T_SMPTE_ST_2084) {
+		if (tx_hdr->hdr_color_feature == C_BT2020)
 			hdr_mode = HDR10_WITH_BT2020;
-		else if (tx_comm->hdr_color_feature != C_BT2020)
+		else if (tx_hdr->hdr_color_feature != C_BT2020)
 			hdr_mode = HDR10_WITH_BT709;
 	}
 	/* HLG and BT2020 */
-	if (tx_comm->hdr_color_feature == C_BT2020 &&
-			(tx_comm->hdr_transfer_feature == T_BT2020_10 ||
-			 tx_comm->hdr_transfer_feature == T_HLG))
+	if (tx_hdr->hdr_color_feature == C_BT2020 &&
+			(tx_hdr->hdr_transfer_feature == T_BT2020_10 ||
+			 tx_hdr->hdr_transfer_feature == T_HLG))
 		hdr_mode = HLG_WITH_BT2020;
 
 	/* bt2020 + gamma transfer */
-	if (tx_comm->hdr_transfer_feature == T_BT709 &&
-			tx_comm->hdr_color_feature == C_BT2020)
+	if (tx_hdr->hdr_transfer_feature == T_BT709 &&
+			tx_hdr->hdr_color_feature == C_BT2020)
 		hdr_mode = SDR_WITH_BT2020;
 
 	switch (hdr_mode) {
 	case SDR_WITH_BT709:
 		info.eotf = EOTF_TRADITIONAL_GAMMA_SDR;
-		tx_comm->colormetry = 0;
+		tx_hdr->colormetry = 0;
 		dptx_set_sdr_pkt(tx_comm, para->vc_id, &info);
 		dptx_hw_cntl(tx_comm->base.tx_hw_base, AUX_PKT_CLR_BT2020, para, NULL);
+		tx_hdr->dp_hdr_status = 0;
 		break;
 	case HDR10_WITH_BT2020:
 		/* standard HDR SMPTE ST 2084 */
 		info.eotf = EOTF_SMPTE_ST2084;
 		dptx_drm_infoframe_set(hw_comm, para->vc_id, &info);
 		dptx_hw_cntl(tx_comm->base.tx_hw_base, AUX_PKT_SET_BT2020, para, NULL);
+		tx_hdr->dp_hdr_status = DISPLAY_HDR;
 		break;
 	case HDR10_WITH_BT709:
 		/* non standard SMPTE ST 2084 */
@@ -230,6 +265,21 @@ void dptx_set_drm_pkt(void *tx_instance, struct master_display_info_s *data)
 		break;
 	}
 
+	if (hdr_mode != tx_hdr->hdmi_last_hdr_mode) {
+		save_last_hdr_mode = tx_hdr->hdmi_last_hdr_mode;
+		/* NOTE: for HDR <-> HLG, also need update last mode */
+		tx_hdr->hdmi_last_hdr_mode = hdr_mode;
+		/* only SDR->HDR10/SDR->HLG need mute */
+		if (tx_hdr->hdr_mute_frame && save_last_hdr_mode == 0) {
+			dptx_video_mute_op(tx_comm, true);
+			DPTX_INFO("hdr: video mute %d frames\n", tx_hdr->hdr_mute_frame);
+		}
+		/*
+		 * force unmute after specific frames,
+		 * no need to check hdr status when unmute
+		 */
+		tx_task_mgr_queue_task(tx_comm->base.task_mgr, HDR_UNMUTE, 0);
+	}
 	spin_unlock_irqrestore(&tx_comm->edid_spinlock, flags);
 }
 
@@ -240,6 +290,7 @@ void dptx_set_hdr10plus_pkt(void *tx_instance, struct hdr10plus_para *data)
 	struct dptx_common *tx_comm = (struct dptx_common *)tx_instance;
 	struct dptx_hw_common *hw_comm = NULL;
 	struct meson_tx_format_para *para = NULL;
+	struct meson_dptx_hdr *tx_hdr = NULL;
 
 	if (!tx_comm) {
 		DPTX_ERROR("hdr: [%s]: null tx_instance param\n", __func__);
@@ -253,10 +304,11 @@ void dptx_set_hdr10plus_pkt(void *tx_instance, struct hdr10plus_para *data)
 		return;
 	}
 
+	tx_hdr = tx_comm->hdr_state;
 	DPTX_DEBUG_PACKET("hdr: [%s]: [%d]\n", __func__, __LINE__);
 	if (!data) {
 		dptx_hdr10p_vsif_rawset(hw_comm, para->vc_id, NULL, NULL);
-		pr_info_once("hdr: [%s]: HDR10PLUS->SDR\n", __func__);
+		tx_hdr->dp_hdr_status = 0;
 		return;
 	}
 
@@ -264,7 +316,6 @@ void dptx_set_hdr10plus_pkt(void *tx_instance, struct hdr10plus_para *data)
 	if (!tx_comm->base.ready)
 		return;
 
-	pr_info_once("hdr: [%s]: SDR->HDR10PLUS\n", __func__);
 	db[1] = 0x8b;
 	db[2] = 0x84;
 	db[3] = 0x90;
@@ -299,6 +350,7 @@ void dptx_set_hdr10plus_pkt(void *tx_instance, struct hdr10plus_para *data)
 		((data->no_delay_flag & 0x1) << 6);
 
 	dptx_hdr10p_vsif_rawset(hw_comm, para->vc_id, hb, db);
+	tx_hdr->dp_hdr_status = HDR10_PLUS;
 }
 
 void dptx_enable_tx_packet(void *tx_instance, union tx_packet *data)
@@ -311,10 +363,10 @@ void dptx_enable_tx_packet(void *tx_instance, union tx_packet *data)
 	DPTX_DEBUG_PACKET("hdr: [%s] [%d] type = %d\n", __func__, __LINE__, data->any.type);
 	switch (data->any.type) {
 	case DISPLAY_HDR:
-		dptx_set_drm_pkt(tx_comm, &data->hdr.drm);
+		dptx_set_drm_pkt(tx_comm, &data->hdr.drm, data->any.type);
 		break;
 	case HDR10_PLUS:
-		dptx_set_drm_pkt(tx_comm, &data->hdr10plus.drm);
+		dptx_set_drm_pkt(tx_comm, &data->hdr10plus.drm, data->any.type);
 		dptx_set_hdr10plus_pkt(tx_comm, &data->hdr10plus.vsif);
 		break;
 	default:
@@ -332,10 +384,10 @@ void dptx_disable_tx_packet(void *tx_instance, union tx_packet *data)
 	DPTX_DEBUG_PACKET("hdr: [%s] [%d] type = %d\n", __func__, __LINE__, data->any.type);
 	switch (data->any.type) {
 	case DISPLAY_HDR:
-		dptx_set_drm_pkt(tx_comm, NULL);
+		dptx_set_drm_pkt(tx_comm, NULL, data->any.type);
 		break;
 	case HDR10_PLUS:
-		dptx_set_drm_pkt(tx_comm, NULL);
+		dptx_set_drm_pkt(tx_comm, NULL, data->any.type);
 		dptx_set_hdr10plus_pkt(tx_comm, NULL);
 		break;
 	default:
@@ -343,3 +395,117 @@ void dptx_disable_tx_packet(void *tx_instance, union tx_packet *data)
 	}
 
 };
+
+void dptx_hdr_unmute_work_func(void *para)
+{
+	unsigned int mute_us;
+	struct dptx_common *tx_comm = (struct dptx_common *)para;
+	struct tx_timing *timing = &tx_comm->base.sw_fmt_para.timing;
+	struct meson_dptx_hdr *tx_hdr = tx_comm->hdr_state;
+
+	mute_us = tx_hdr->hdr_mute_frame * meson_tx_mode_get_frame_duration(timing);
+	usleep_range(mute_us, mute_us + 10);
+	dptx_video_mute_op(tx_comm, false);
+}
+
+static struct tx_task_info hdr_task_infos[] = {
+	{
+		.name = "dptx_hdr_unmute",
+		.fn = dptx_hdr_unmute_work_func,
+		.type = HDR_UNMUTE,
+		.queue_type = TASK_QUEUE_SYSTEM,
+		.flag = TASK_FLAG_DELAY_WORK,
+		.queue_name = "dp_hdr_unmute",
+		.queue_flag = WQ_FREEZABLE,
+	},
+};
+
+struct meson_dptx_hdr *meson_tx_hdr_create(struct dptx_common *tx_comm)
+{
+	struct meson_dptx_hdr *tx_hdr = NULL;
+	int i;
+	int ret;
+
+	if (!tx_comm)
+		return NULL;
+
+	tx_hdr = kzalloc(sizeof(*tx_hdr), GFP_KERNEL);
+
+	tx_hdr->hdr_transfer_feature = T_UNKNOWN;
+	tx_hdr->hdr_color_feature = C_UNKNOWN;
+	tx_hdr->colormetry = 0;
+	tx_hdr->vid_mute_op = VIDEO_NONE_OP;
+	tx_hdr->hdr_mute_frame = 35;
+
+	for (i = 0; i < ARRAY_SIZE(hdr_task_infos); i++) {
+		ret = tx_task_mgr_setup_task(tx_comm->base.task_mgr, &hdr_task_infos[i], tx_comm);
+		if (ret < 0)
+			DPTX_ERROR("tx setup %s task fail\n", hdr_task_infos[i].name);
+	}
+
+	tx_hdr->bind_instance = tx_comm;
+
+	return tx_hdr;
+}
+
+int meson_tx_hdr_destroy(struct meson_dptx_hdr *tx_hdr)
+{
+	if (!tx_hdr)
+		return 0;
+
+	kfree(tx_hdr);
+	return 0;
+}
+
+static int meson_tx_hdr_reset(struct meson_dptx_hdr *tx_hdr)
+{
+	struct dptx_common *tx_comm = NULL;
+	struct meson_tx_format_para *para = NULL;
+
+	if (!tx_hdr)
+		return -EINVAL;
+
+	tx_comm = tx_hdr->bind_instance;
+	para = &tx_comm->base.sw_fmt_para;
+
+	tx_hdr->vid_mute_op = VIDEO_NONE_OP;
+	tx_hdr->hdmi_last_hdr_mode = 0;
+	tx_hdr->hdr_transfer_feature = T_UNKNOWN;
+	tx_hdr->hdr_color_feature = C_UNKNOWN;
+	if (para->cs == HDMI_COLORSPACE_RGB)
+		para->colorimetry = DPTX_COLORIMETRY_DEFAULT;
+	else
+		para->colorimetry = DPTX_COLORIMETRY_BT709_YCC;
+
+	return 0;
+}
+
+int meson_tx_hdr_disable(struct meson_dptx_hdr *tx_hdr)
+{
+	struct dptx_hw_common *tx_hw = NULL;
+	struct dptx_common *tx_comm = NULL;
+	struct meson_tx_format_para *para = NULL;
+
+	if (!tx_hdr || !tx_hdr->bind_instance)
+		return -EINVAL;
+
+	tx_comm = tx_hdr->bind_instance;
+	tx_hw = tx_comm->hw_comm;
+	if (!tx_hw)
+		return -EINVAL;
+	para = &tx_comm->base.sw_fmt_para;
+
+	DPTX_INFO("hdr: clear all dptx packet\n");
+	/* step1 HW: clear packets */
+	/* clear hdr packet */
+	dptx_drm_infoframe_set(tx_hw, para->vc_id, NULL);
+	/* clear hdr10plus packet */
+	dptx_hdr10p_vsif_rawset(tx_hw, para->vc_id, NULL, NULL);
+	/* clear vsc packet */
+	dptx_hw_infoframe_send(tx_hw, para->vc_id, INFOFRAME_TYPE_NTSC_VBI, NULL);
+
+	/* step2 SW: reset para */
+	meson_tx_hdr_reset(tx_comm->hdr_state);
+
+	return 0;
+}

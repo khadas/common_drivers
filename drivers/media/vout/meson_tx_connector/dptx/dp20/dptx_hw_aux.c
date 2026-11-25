@@ -88,8 +88,12 @@ static enum dptx_aux_status_t dptx_aux_wait_response(struct dptx_hw_common *tx_c
 	u32 int_state = 0;
 	u32 aux_status = 0;
 	u32 ret_stauts = DPTX_AUX_STATUS_REPLY_TIMEOUT;
-	unsigned long timeout = jiffies + msecs_to_jiffies(tx_comm->tx_aux->aux_timeout_ms);
+	unsigned long timeout = 0;
 
+	if (!tx_comm || !tx_comm->tx_aux)
+		return ret_stauts;
+
+	timeout = jiffies + msecs_to_jiffies(tx_comm->tx_aux->aux_timeout_ms);
 	/* loop for about 1ms */
 	while (time_before(jiffies, timeout)) {
 		int_state = dptx20_reg_read(tx_comm, CORE_LEVEL, DPTX20_INTERRUPT_STATE);
@@ -128,10 +132,14 @@ static ssize_t dptx_aux_cmd_submit(struct dptx_hw_common *tx_comm, u8 cmd, u32 a
 	enum dptx_aux_status_t aux_status = DPTX_AUX_STATUS_NONE;
 	ssize_t ret_size = 0;
 	u8 fifo_rd_size = 0;
-	struct dptx20_hw *tx20_hw = to_dptx20_hw(tx_comm);
+	struct dptx20_hw *tx20_hw = NULL;
 	int stat = 0;
 	u8 reply_cnt[16] = {0};
 
+	if (!tx_comm || !tx_comm->tx_aux)
+		return ret_size;
+
+	tx20_hw = to_dptx20_hw(tx_comm);
 	if (tx20_hw->aux_block_mode) {
 		dptx_isr_disable(tx_comm, isr_mask);
 	} else {

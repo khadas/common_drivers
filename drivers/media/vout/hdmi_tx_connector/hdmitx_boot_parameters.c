@@ -99,18 +99,17 @@ static int get_hdmitx_color_attr(char *token, char *color_attr, size_t ca_size)
 
 	for (i = 0; cs[i]; i++) {
 		if (strstr(token, cs[i])) {
-			if (strlen(cs[i]) < sizeof(attr))
-				strcpy(attr, cs[i]);
-			strcat(attr, ",");
+			scnprintf(attr, sizeof(attr), "%s,", cs[i]);
 			break;
 		}
 	}
 	for (i = 0; cd[i]; i++) {
 		if (strstr(token, cd[i])) {
 			if (strlen(cd[i]) < sizeof(attr))
+				/* reserve 1 byte for the NUL terminator appended by strcat */
 				if (strlen(cd[i]) <
-					(sizeof(attr) - strlen(attr)))
-					strcat(attr, cd[i]);
+					(sizeof(attr) - strlen(attr) - 1))
+					strncat(attr, cd[i], sizeof(attr) - strlen(attr) - 1);
 
 			if (strlen(attr) >= sizeof(attr)) {
 				HDMITX_ERROR("get err attr: %zu-%s\n", strlen(attr), attr);
@@ -209,7 +208,7 @@ __setup("frac_rate_policy=", parse_hdmitx_fraction_rate);
 static int parse_hdmitx_hdr_priority(char *str)
 {
 	int err;
-	u32 value;
+	u32 value = 0;
 
 	if (!str) {
 		tx_params.hdr_mask = 0;

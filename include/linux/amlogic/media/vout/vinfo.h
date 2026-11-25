@@ -16,7 +16,7 @@
 #define VMODE_NULL_DISP_MAX	2
 
 enum tx_packet_type {
-	HDR10 = 0,
+	HDR10 = 1,
 	HDR10_PLUS,
 	DOLBY_VISION,
 	CUVA_VSIF,

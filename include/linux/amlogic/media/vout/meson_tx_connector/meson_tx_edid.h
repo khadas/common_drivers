@@ -132,15 +132,15 @@
 
 #define EDID_INPUT_DIGITAL         BIT(7)
 /* EDID 1.4 */
-#define EDID_DIGITAL_DEPTH_MASK    (7 << 4)
-#define EDID_DIGITAL_DEPTH_UNDEF   (0 << 4)
-#define EDID_DIGITAL_DEPTH_6       BIT(4)
-#define EDID_DIGITAL_DEPTH_8       (2 << 4)
-#define EDID_DIGITAL_DEPTH_10      (3 << 4)
-#define EDID_DIGITAL_DEPTH_12      (4 << 4)
-#define EDID_DIGITAL_DEPTH_14      (5 << 4)
-#define EDID_DIGITAL_DEPTH_16      (6 << 4)
-#define EDID_DIGITAL_DEPTH_RSVD    (7 << 4)
+#define EDID_DIGITAL_DEPTH_MASK    GENMASK(6, 4)
+#define EDID_DIGITAL_DEPTH_UNDEF   (EDID_DIGITAL_DEPTH_MASK & (0 << 4))
+#define EDID_DIGITAL_DEPTH_6       (EDID_DIGITAL_DEPTH_MASK & BIT(4))
+#define EDID_DIGITAL_DEPTH_8       (EDID_DIGITAL_DEPTH_MASK & (2 << 4))
+#define EDID_DIGITAL_DEPTH_10      (EDID_DIGITAL_DEPTH_MASK & (3 << 4))
+#define EDID_DIGITAL_DEPTH_12      (EDID_DIGITAL_DEPTH_MASK & (4 << 4))
+#define EDID_DIGITAL_DEPTH_14      (EDID_DIGITAL_DEPTH_MASK & (5 << 4))
+#define EDID_DIGITAL_DEPTH_16      (EDID_DIGITAL_DEPTH_MASK & (6 << 4))
+#define EDID_DIGITAL_DEPTH_RSVD    (EDID_DIGITAL_DEPTH_MASK & (7 << 4))
 
 /* If digital */
 #define EDID_FEATURE_COLOR_MASK    (3 << 3)
@@ -709,6 +709,8 @@ struct rx_cap {
 	u32 scdc_rr_capable:1;
 	u32 lte_340mcsc_scramble:1;
 	u32 dc_y444:1;
+	u32 dc_18bit:1;
+	u32 dc_24bit:1;
 	u32 dc_30bit:1;
 	u32 dc_36bit:1;
 	u32 dc_48bit:1;

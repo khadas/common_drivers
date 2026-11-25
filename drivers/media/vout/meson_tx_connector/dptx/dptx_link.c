@@ -37,14 +37,24 @@ static void link_training_prepare(struct link_train_t *lt)
 	struct dptx_link_cfg *lc;
 	enum dp_lane_count_e max_lane_count = DPTX_LANE_COUNT_UNKNOWN;
 	u8 *dpcd;
-	struct dptx_common *tx_comm = lt->tx_comm;
-	struct meson_tx_phy_cfg_opts *ops = &tx_comm->base.tx_hw_base->tx_phy_conf;
+	struct dptx_common *tx_comm;
+	struct meson_tx_phy_cfg_opts *ops;
 
+	if (!lt || !lt->link_cfg) {
+		DPTX_ERROR("link_cfg is NULL\n");
+		return;
+	}
+
+	tx_comm = lt->tx_comm;
+	if (!tx_comm || !tx_comm->base.tx_hw_base)
+		return;
+
+	ops = &tx_comm->base.tx_hw_base->tx_phy_conf;
 	lc = lt->link_cfg;
 	param = &lt->link_cfg->curr;
 	param->vswing = DPTX_PHY_VSWING_400;
 	param->preemp = DPTX_PHY_PREEMP_0DB;
-	dpcd = lt->tx_comm->base.dpcd_buf;
+	dpcd = tx_comm->base.dpcd_buf;
 	/* retrieve necessary / useful information from DPCD */
 	lc->version = dpcd[DP_DPCD_REV];
 	param->link_rate = min(param->link_rate, dpcd[DP_MAX_LINK_RATE]);
@@ -110,8 +120,24 @@ static void link_training_prepare(struct link_train_t *lt)
  */
 static void dptx_training_config_port(struct link_train_t *lt)
 {
-	struct dptx_common *tx_comm = lt->tx_comm;
-	struct dptx_link_cfg *lc = lt->link_cfg;
+	struct dptx_common *tx_comm;
+	struct dptx_link_cfg *lc;
+
+	if (!lt) {
+		DPTX_ERROR("link_train lt is NULL\n");
+		return;
+	}
+
+	tx_comm = lt->tx_comm;
+	if (!tx_comm || !tx_comm->hw_comm)
+		return;
+
+	lc = lt->link_cfg;
+	if (!lc) {
+		DPTX_ERROR("%s: link_cfg is NULL\n", __func__);
+		return;
+	}
+
 	bool enable = true;
 
 	dptx_hw_cntl(&tx_comm->hw_comm->hw_base, LINKCONF_ENABLE_LINK, &enable, NULL);
@@ -136,9 +162,15 @@ static void dptx_training_config_port(struct link_train_t *lt)
  */
 static void initialise_phy_drive(struct link_train_t *lt)
 {
-	struct dptx_link_cfg *lc = lt->link_cfg;
+	struct dptx_link_cfg *lc;
 	struct meson_tx_hw *tx_hw;
 	int i;
+
+	if (!lt || !lt->tx_comm || !lt->tx_comm->hw_comm || !lt->link_cfg)
+		return;
+	lc = lt->link_cfg;
+	if (!lc)
+		return;
 
 	lc->curr.vswing = DPTX_PHY_VSWING_400;
 	lc->curr.preemp = DPTX_PHY_PREEMP_0DB;
@@ -165,10 +197,19 @@ static void dptx_training_clk_rec_init(struct link_train_t *lt)
 {
 	u8 dpcd_buff[5];
 	u8 dptx_vs, dptx_pe;
-	struct dptx_common *tx_comm = lt->tx_comm;
-	struct dptx_link_cfg *lc = lt->link_cfg;
+	struct dptx_common *tx_comm;
+	struct dptx_link_cfg *lc;
 
+	if (!lt || !lt->link_cfg)
+		return;
+	tx_comm = lt->tx_comm;
+	if (!tx_comm || !tx_comm->hw_comm)
+		return;
 	memset(dpcd_buff, 0, sizeof(dpcd_buff));   /* clear the temporary dpcd buffer before use */
+	lc = lt->link_cfg;
+	if (!lc)
+		return;
+
 	lc->sec_test_count = 0ul;	    /* reset secondary test count */
 
 	/* set dptx hardware as training pattern sequence 1 */
@@ -209,6 +250,12 @@ static bool dptx_dpcd_rd_training_status(struct link_train_t *lt)
 {
 	int ret;
 	struct dptx_link_cfg *lc = lt->link_cfg;
+
+	if (!lc) {
+		DPTX_ERROR("link_cfg is NULL\n");
+		return false;
+	}
+
 	int i = 0;
 
 	ret = dptx_aux_read_dpcd(lt->aux, DP_LANE0_1_STATUS, lc->dpcd,
@@ -318,6 +365,10 @@ static enum link_status_e lt_check_cr_status(struct link_train_t *lt)
 {
 	int ret;
 	struct dptx_link_cfg *lc = lt->link_cfg;
+
+	if (!lc)
+		return LINK_ST_TRAINING_FAIL;
+
 	u8 *dpcd = lc->dpcd;
 
 	lc->lane01_status = dpcd[0];
@@ -337,6 +388,11 @@ static enum link_status_e lt_check_cr_status(struct link_train_t *lt)
 static enum link_status_e lt_check_cr_count(struct link_train_t *lt)
 {
 	struct dptx_link_cfg *lc = lt->link_cfg;
+
+	if (!lc) {
+		DPTX_ERROR("%s: link_cfg is NULL\n", __func__);
+		return LINK_ST_CR_FAIL;
+	}
 
 	if (lc->max_test_count == LINK_CR_MAX_CT - 1)
 		return LINK_ST_CR_MAX_COUNT;
@@ -509,6 +565,9 @@ static void lt_eq_dshift_lr(struct link_train_t *lt)
  */
 static void lt_eq_dshift_lc(struct link_train_t *lt)
 {
+	if (!lt || !lt->link_cfg)
+		return;
+
 	lt_cr_dshift_lc(lt);
 }
 
@@ -562,6 +621,11 @@ static enum link_status_e lt_check_cr_dshift(struct link_train_t *lt)
 {
 	struct dptx_link_cfg *lc = lt->link_cfg;
 	enum link_status_e ret = LINK_ST_CR_UPDATE;
+
+	if (!lc) {
+		DPTX_ERROR("%s: link_cfg is NULL\n", __func__);
+		return LINK_ST_TRAINING_FAIL;
+	}
 
 	if (lc->curr.vswing == DPTX_PHY_VSWING_800 ||
 	    lc->sec_test_count == LINK_CR_SEC_CT - 1)
@@ -617,6 +681,10 @@ static void lt_cr_drive_adjust(struct link_train_t *lt)
 	u8 pe[4] = {0};
 	u8 vs_max, pe_max;
 	struct dptx_link_cfg *lc = lt->link_cfg;
+
+	if (!lc)
+		return;
+
 	enum dp_lane_count_e lanes = lc->curr.lane_count;
 
 	switch (lanes) {
@@ -682,6 +750,8 @@ static void lt_cr_update(struct link_train_t *lt)
  */
 static void lt_eq_update(struct link_train_t *lt)
 {
+	if (!lt || !lt->link_cfg)
+		return;
 	lt_cr_update(lt);
 }
 
@@ -695,10 +765,17 @@ static void lt_eq_update(struct link_train_t *lt)
  */
 static void dptx_training_chan_eq_init(struct link_train_t *lt)
 {
-	struct dptx_link_cfg *lc = lt->link_cfg;
-	struct dptx_common *tx_comm = lt->tx_comm;
+	struct dptx_link_cfg *lc;
+	struct dptx_common *tx_comm;
 	enum link_pattern_e pattern = LINK_PATTERN_2;
 
+	if (!lt || !lt->link_cfg)
+		return;
+
+	lc = lt->link_cfg;
+	tx_comm = lt->tx_comm;
+	if (!tx_comm || !tx_comm->hw_comm)
+		return;
 	switch (lc->curr.link_rate) {
 	case DPTX_LINK_RATE_8P10GHZ:
 	/* refer to DP1.4a chapter3.5.1.2, If the upstream device
@@ -736,7 +813,14 @@ static void dptx_training_chan_eq_init(struct link_train_t *lt)
 static enum link_status_e lt_check_eq_status(struct link_train_t *lt)
 {
 	int ret[3] = {0};
-	struct dptx_link_cfg *lc = lt->link_cfg;
+	struct dptx_link_cfg *lc;
+
+	if (!lt)
+		return LINK_ST_EQ_FAIL;
+	lc = lt->link_cfg;
+	if (!lc)
+		return LINK_ST_EQ_FAIL;
+
 	u8 *dpcd = lc->dpcd;
 
 	lc->lane01_status = dpcd[0];
@@ -761,8 +845,13 @@ static enum link_status_e lt_check_eq_status(struct link_train_t *lt)
  */
 static enum link_status_e lt_check_eq_count(struct link_train_t *lt)
 {
-	struct dptx_link_cfg *lc = lt->link_cfg;
+	struct dptx_link_cfg *lc;
 
+	if (!lt)
+		return LINK_ST_EQ_FAIL;
+	lc = lt->link_cfg;
+	if (!lc)
+		return LINK_ST_EQ_FAIL;
 	if (lc->max_test_count == LINK_EQ_MAX_CT)
 		return LINK_ST_EQ_MAX_COUNT;
 
@@ -982,9 +1071,11 @@ int dptx_aux_link_training(struct link_train_t *link_train)
 	int timeout_flag = 1;
 	struct dptx_common *tx_comm = NULL;
 
-	if (!link_train)
+	if (!link_train || !link_train->link_cfg)
 		return -EINVAL;
 	tx_comm = link_train->tx_comm;
+	if (!tx_comm || !tx_comm->hw_comm)
+		return -EINVAL;
 	memset(link_train->link_cfg, 0, sizeof(*link_train->link_cfg));
 	link_train->link_st = LINK_ST_INIT;
 
@@ -1039,11 +1130,17 @@ int dptx_aux_link_training(struct link_train_t *link_train)
 int dptx_update_link_fmt_para(struct dptx_common *tx_comm, struct meson_tx_format_para *para)
 {
 	struct meson_tx_clk *tx_clk = NULL;
+	enum dp_link_rate_e rate;
 
-	if (!tx_comm || !para)
+	if (!tx_comm || !tx_comm->link_train || !tx_comm->link_train->link_cfg ||
+		!tx_comm->base.tx_hw_base || !para)
 		return -EINVAL;
 
 	tx_clk = tx_comm->base.tx_hw_base->tx_clk;
+
+	if (!tx_clk)
+		return -EINVAL;
+
 	/*
 	 * update link rate and lane count if force mode is enabled,
 	 * otherwise update with the link rate and lane count which passed link training
@@ -1068,18 +1165,14 @@ int dptx_update_link_fmt_para(struct dptx_common *tx_comm, struct meson_tx_forma
 	tx_comm->base.sw_fmt_para.tx_hw_para.dptx_hw_para.lane_count =
 		para->tx_hw_para.dptx_hw_para.lane_count;
 
-	switch (para->tx_hw_para.dptx_hw_para.link_rate) {
+	rate = para->tx_hw_para.dptx_hw_para.link_rate;
+
+	switch (rate) {
 	case DPTX_LINK_RATE_1P62GHZ:
-		tx_clk->tx_clk_cfg.phy_clk = 1620000;
-		break;
 	case DPTX_LINK_RATE_2P70GHZ:
-		tx_clk->tx_clk_cfg.phy_clk = 2700000;
-		break;
 	case DPTX_LINK_RATE_5P40GHZ:
-		tx_clk->tx_clk_cfg.phy_clk = 5400000;
-		break;
 	case DPTX_LINK_RATE_8P10GHZ:
-		tx_clk->tx_clk_cfg.phy_clk = 8100000;
+		tx_clk->tx_clk_cfg.phy_clk = rate * DP_RATE_ENUM_VALUE_RATIO;
 		break;
 	default:
 		DPTX_ERROR("%s invalid link rate, force 1.62Ghz\n", __func__);
@@ -1091,7 +1184,7 @@ int dptx_update_link_fmt_para(struct dptx_common *tx_comm, struct meson_tx_forma
 
 struct link_train_t *dptx_link_train_init(struct dptx_common *tx_comm)
 {
-	struct link_train_t *link_train = NULL;
+	struct link_train_t *link_train;
 
 	if (!tx_comm)
 		return NULL;
@@ -1104,6 +1197,8 @@ struct link_train_t *dptx_link_train_init(struct dptx_common *tx_comm)
 		kfree(link_train);
 		return NULL;
 	}
+	/* retry link training 3 times before giving up */
+	link_train->lt_retry_cnt = 3;
 	link_train->tx_comm = tx_comm;
 	link_train->aux = tx_comm->tx_aux;
 	link_train->link_st = LINK_ST_INIT;
@@ -1124,7 +1219,6 @@ int dptx_link_train_uninit(struct link_train_t *link_train)
 	kfree(link_train->link_cfg);
 	link_train->link_cfg = NULL;
 	kfree(link_train);
-	link_train = NULL;
 
 	return 0;
 }

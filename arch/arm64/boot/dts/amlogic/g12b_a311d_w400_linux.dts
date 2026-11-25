@@ -599,6 +599,10 @@
 	hdcp_ctl_lvl = <1>;
 };
 
+&cvbsout {
+	clk_path = <2>;
+};
+
 &drm_vpu {
 	status = "okay";
 	logo_addr = "0x3e800000";

@@ -939,6 +939,7 @@
 };
 
 &dummy_venc {
+	/* should same as hdmitx enc_idx */
 	default_venc_index = <1>;
 	ports {
 		port {

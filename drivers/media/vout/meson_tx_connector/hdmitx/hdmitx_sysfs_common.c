@@ -572,6 +572,8 @@ static ssize_t phy_store(struct device *dev,
 		/* for s5 frl mode */
 		hdmitx_hw_cntl(tx_hw, FRL_DISABLE_WORK, NULL, NULL);
 #endif
+		/* for android, forcely wait hdcp22 auth done before disable output */
+		hdmitx_hw_cntl(tx_hw, HDCP22_WAIT_AUTH_DONE, NULL, NULL);
 		tx_hw->tmds_phy_op = TMDS_PHY_DISABLE;
 		/*
 		 * It is necessary to finish disable phy during the vsync interrupt
@@ -1762,9 +1764,10 @@ static ssize_t hdcp22_base_show(struct device *dev,
 {
 	int pos = 0;
 	struct hdmitx_common *tx_comm = dev_get_drvdata(dev);
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
 
 	if (tx_comm->hdmi_init == HDMITX20)
-		pos += snprintf(buf + pos, PAGE_SIZE, "0x%x\n", get_hdcp22_base());
+		pos += snprintf(buf + pos, PAGE_SIZE, "0x%x\n", get_hdcp22_base(hw_comm));
 	return pos;
 }
 
@@ -1792,6 +1795,7 @@ static ssize_t reset_tv_hdcp_store(struct device *dev,
 {
 	u8 data;
 	struct hdmitx_common *tx_comm = dev_get_drvdata(dev);
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
 
 	if (!tx_comm->en_poll_rx_status) {
 		if (!hdmitx_find_vendor_hdcp22_non_std(tx_comm->base.edid_buf))
@@ -1800,10 +1804,10 @@ static ssize_t reset_tv_hdcp_store(struct device *dev,
 	if (strncmp(buf, "1", 1) == 0) {
 		if (tx_comm->poll_rx_status_mtd == 0) {
 			HDMITX_INFO("force poll rx_status to reset TV hdcp\n");
-			hdmitx_reset_tv_hdcp();
+			hdmitx_reset_tv_hdcp(hw_comm);
 		} else if (tx_comm->poll_rx_status_mtd == 1) {
 			HDMITX_INFO("force read 1byte hdcp msg\n");
-			ddc_read_1byte(HDCP_SLAVE, HDCP2_RD_MSG, &data);
+			ddc_read_1byte(hw_comm, HDCP_SLAVE, HDCP2_RD_MSG, &data);
 		}
 	}
 	return count;

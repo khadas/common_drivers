@@ -10,6 +10,8 @@
 
 void scdc_config(struct hdmitx_common *tx_comm)
 {
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
+
 	/*
 	 * from hdmi2.1/2.0 spec chapter 10.4, prior to accessing
 	 * the SCDC, source devices shall verify that the attached
@@ -27,10 +29,10 @@ void scdc_config(struct hdmitx_common *tx_comm)
 	 * to < 3.4Gbps mode, need to forcely update clk ratio
 	 */
 	if (tx_comm->fmt_para.tx_hw_para.hdmitx_hw_para.tmds_clk_div40)
-		scdc_wr_sink(TMDS_CFG, 3);
+		scdc_wr_sink(hw_comm, TMDS_CFG, 3);
 	else if (tx_comm->base.rxcap.scdc_present ||
 		tx_comm->tx_hw->pre_tmds_clk_div40)
-		scdc_wr_sink(TMDS_CFG, 0);
+		scdc_wr_sink(hw_comm, TMDS_CFG, 0);
 	else
 		HDMITX_INFO("ERR: SCDC not present, should not send 1:10\n");
 }
@@ -42,6 +44,7 @@ static int scdc_ced_cnt(struct hdmitx_common *tx_comm)
 	u8 raw[7];
 	u8 chksum;
 	int i;
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
 
 	memset(raw, 0, sizeof(raw));
 	memset(ced, 0, sizeof(struct ced_cnt));
@@ -50,7 +53,7 @@ static int scdc_ced_cnt(struct hdmitx_common *tx_comm)
 		HDMITX_DEBUG("ERR: SCDC not present, should not access SCDC\n");
 	chksum = 0;
 	for (i = 0; i < 7; i++) {
-		scdc_rd_sink(ERR_DET_0_L + i, &raw[i]);
+		scdc_rd_sink(hw_comm, ERR_DET_0_L + i, &raw[i]);
 		chksum += raw[i];
 	}
 
@@ -83,13 +86,14 @@ int scdc_status_flags(struct hdmitx_common *tx_comm)
 {
 	u8 st = 0;
 	u8 locked_st = 0;
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
 
 	if (!tx_comm->base.rxcap.scdc_present)
 		HDMITX_DEBUG("ERR: SCDC not present, should not access SCDC\n");
 
-	scdc_rd_sink(UPDATE_0, &st);
+	scdc_rd_sink(hw_comm, UPDATE_0, &st);
 	if (st & STATUS_UPDATE) {
-		scdc_rd_sink(STATUS_FLAGS_0, &locked_st);
+		scdc_rd_sink(hw_comm, STATUS_FLAGS_0, &locked_st);
 		tx_comm->ch_locked_st.clock_detected = locked_st & (1 << 0);
 		tx_comm->ch_locked_st.ch0_locked = !!(locked_st & (1 << 1));
 		tx_comm->ch_locked_st.ch1_locked = !!(locked_st & (1 << 2));
@@ -98,7 +102,7 @@ int scdc_status_flags(struct hdmitx_common *tx_comm)
 	if (st & CED_UPDATE)
 		scdc_ced_cnt(tx_comm);
 	if (st & (STATUS_UPDATE | CED_UPDATE))
-		scdc_wr_sink(UPDATE_0, st & (STATUS_UPDATE | CED_UPDATE));
+		scdc_wr_sink(hw_comm, UPDATE_0, st & (STATUS_UPDATE | CED_UPDATE));
 	if (st & STATUS_UPDATE) {
 		if (!tx_comm->ch_locked_st.clock_detected)
 			HDMITX_INFO("ced: clock undetected\n");

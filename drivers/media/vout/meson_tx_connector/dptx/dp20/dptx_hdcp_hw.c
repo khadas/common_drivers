@@ -15,14 +15,14 @@
 
 void dptx_hdcp14_load_key_pre(struct hdcptx_common *hdcptx_comm)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	arm_smccc_smc(DPTX_HDCP_IOOPR, HDCP14_LOADKEY_PRE, 0, 0, 0, 0, 0, 0, &res);
 }
 
 bool dptx_get_hdcptx_result(struct hdcptx_common *hdcptx_comm, int hdcp_type)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	if (!hdcptx_comm)
 		return false;
@@ -97,22 +97,9 @@ static void dptx_hdcp2_hw_aes_ctr_reset(struct dptx_hw_common *tx_comm)
 
 static void dptx_hdcp2_hw_lc128_write(struct dptx_hw_common *tx_comm)
 {
-	u32 wr_val;
-	/* from spec: use fixed value */
-	u8 lc128[128] = {0xB5, 0xD8, 0xE9, 0xAB, 0x5F, 0x8A, 0xFE, 0xCA,
-		0x38, 0x55, 0xB1, 0xA5, 0x1E, 0xC9, 0xBC, 0x0F};
+	struct arm_smccc_res res = {0};
 
-	wr_val = lc128[3] << 24 | lc128[2] << 16 | lc128[1] << 8 | lc128[0];
-	dptx20_reg_write(tx_comm, CORE_LEVEL, DPTX20_HDCP_LC128_31_0, wr_val);
-
-	wr_val = lc128[7] << 24 | lc128[6] << 16 | lc128[5] << 8 | lc128[4];
-	dptx20_reg_write(tx_comm, CORE_LEVEL, DPTX20_HDCP_LC128_63_32, wr_val);
-
-	wr_val = lc128[11] << 24 | lc128[10] << 16 | lc128[9] << 8 | lc128[8];
-	dptx20_reg_write(tx_comm, CORE_LEVEL, DPTX20_HDCP_LC128_95_64, wr_val);
-
-	wr_val = lc128[15] << 24 | lc128[14] << 16 | lc128[13] << 8 | lc128[12];
-	dptx20_reg_write(tx_comm, CORE_LEVEL, DPTX20_HDCP_LC128_127_96, wr_val);
+	arm_smccc_smc(DPTX_HDCP_IOOPR, HDCP22_LOADKEY, 0, 0, 0, 0, 0, 0, &res);
 }
 
 void hdcp2_cipher_enable(struct dptx_hw_common *tx_comm)
@@ -243,7 +230,7 @@ bool dptx_hdcptx2_auth_status(struct dptx_hw_common *hw_comm)
 /* cmd: 1: get. 2: set */
 bool dptx_hdcptx22_topo_ctrl(struct dptx_hw_common *hw_comm, int cmd, int topo_type)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	/* all DP chips support hdcp2x/topo */
 	if (!hw_comm)

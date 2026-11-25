@@ -24,6 +24,10 @@ static int dump_hdmi_phy_pll_show(struct seq_file *s, void *p)
 {
 	char fmt_attr[16];
 	struct hdmitx_common *tx_comm = s->private;
+
+	if (!tx_comm)
+		return 0;
+
 	struct hdmitx21_dev *hdev = container_of(tx_comm,
 		struct hdmitx21_dev, tx_comm);
 
@@ -867,6 +871,9 @@ static int hdmitx_dump_cts_enc_clk_status(struct seq_file *s, void *p)
 		[7] = "fclk_div7",
 	};
 
+	if (!tx_comm || !tx_comm->tx_hw || !tx_comm->tx_hw->chip_data)
+		return 0;
+
 	if (tx_comm->tx_hw->chip_data->chip_type == MESON_CPU_ID_T7)
 		return 0;
 
@@ -992,9 +999,8 @@ static int dump_frl_status_show(struct seq_file *s, void *p)
 		SCDC_RS_CORRECTION_CNT_0, SCDC_RS_CORRECTION_CNT_1,
 	};
 	u8 val;
-	struct hdmitx_common *tx_comm = s->private;
-	struct hdmitx21_dev *hdev = container_of(tx_comm,
-		struct hdmitx21_dev, tx_comm);
+	struct hdmitx_common *tx_comm;
+	struct hdmitx21_dev *hdev;
 	static const char * const rate_string[] = {
 		[FRL_NONE] = "TMDS",
 		[FRL_3G3L] = "FRL_3G3L",
@@ -1005,6 +1011,16 @@ static int dump_frl_status_show(struct seq_file *s, void *p)
 		[FRL_12G4L] = "FRL_12G4L",
 		[FRL_RATE_MAX] = "FRL_RATE_MAX",
 	};
+
+	if (!s)
+		return -1;
+
+	tx_comm = s->private;
+	if (!tx_comm)
+		return -1;
+	hdev = container_of(tx_comm, struct hdmitx21_dev, tx_comm);
+	if (!hdev)
+		return -1;
 
 	seq_puts(s, "\n--------frl status--------\n");
 	seq_printf(s, "FRL rate: %s\n", hdev->tx_comm.fmt_para.frl_rate < FRL_RATE_MAX ?
@@ -1131,6 +1147,12 @@ static int dump_clkmsr_show(struct seq_file *s, void *v)
 	if (!buf) {
 		HDMITX_ERROR("%s: kzalloc failed\n", __func__);
 		return -ENOMEM;
+	}
+
+	if (!tx_comm || !tx_comm->tx_hw) {
+		HDMITX_ERROR("%s: tx_comm or tx_hw is NULL\n", __func__);
+		kfree(buf);
+		return -EINVAL;
 	}
 
 	tx_comm->tx_hw->get_clk(buf, 1000);

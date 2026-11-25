@@ -209,8 +209,8 @@ void hdmitx_set_s5_htxpll_clk_out(const u32 clk, const u32 div)
 	u32 div1;
 	u32 div2;
 	struct hdmitx21_dev *hdev = get_hdmitx21_device();
-	enum hdmi_colorspace cs = HDMI_COLORSPACE_YUV444;
-	enum hdmi_color_depth cd = COLORDEPTH_24B;
+	enum hdmi_colorspace cs;
+	enum hdmi_color_depth cd;
 
 	if (!hdev)
 		return;
@@ -515,8 +515,8 @@ void hdmitx_set_s5_phypara(enum frl_rate_enum frl_rate, u32 tmds_clk)
 		[14] = 0x1f,
 		[15] = 0x3f,
 	};
-	u8 rterm_efuse = 9; /* this will get from efuse */
-	struct arm_smccc_res res;
+	u8 rterm_efuse; /* this will get from efuse */
+	struct arm_smccc_res res = {0};
 
 	/* Stage6: enable rterm_efuse */
 	hd21_set_reg_bits(ANACTRL_HDMIPHY_CTRL0, 0xd8, 16, 8);

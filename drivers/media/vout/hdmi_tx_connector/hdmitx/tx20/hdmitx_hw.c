@@ -290,6 +290,95 @@ int hdmitx_hdcp_opr(unsigned int val)
 	return -1;
 }
 
+static unsigned int bist_type_from_str(const char *bist)
+{
+	if (strncmp(bist, "off", 3) == 0)
+		return 0;
+
+	if (strncmp(bist, "blank", 5) == 0)
+		return 1;
+
+	if (strncmp(bist, "red", 3) == 0)
+		return 2;
+
+	if (strncmp(bist, "green", 5) == 0)
+		return 3;
+
+	if (strncmp(bist, "blue", 4) == 0)
+		return 4;
+
+	if (strncmp(bist, "line", 4) == 0)
+		return 5;
+
+	if (strncmp(bist, "dot", 3) == 0)
+		return 6;
+
+	if (strncmp(bist, "auto", 4) == 0)
+		return 7;
+
+	// default fallback to clrbar
+	return 7;
+}
+
+static void hdmitx20_bist_config(struct hdmitx_common *tx_comm)
+{
+	struct hdmi_format_para *para = &tx_comm->fmt_para;
+	enum amhdmitx_chip_e chip_type = tx_comm->tx_hw->chip_data->chip_type;
+
+	if (tx_comm->bist_lock == 0) { // bist off
+		hd_set_reg_bits(P_ENCP_VIDEO_MODE_ADV, 1, 3, 1);
+		hd_write_reg(P_VENC_VIDEO_TST_EN, 0);
+		return;
+	}
+
+	if (chip_type < MESON_CPU_ID_SC2)
+		hd_set_reg_bits(P_HHI_GCLK_OTHER, 1, 3, 1);
+
+	switch (tx_comm->bist_lock) {
+	case 1: // bist blank
+		hd_write_reg(P_VENC_VIDEO_TST_MDSEL, 0);
+		hd_write_reg(P_VENC_VIDEO_TST_Y, 0x0);
+		hd_write_reg(P_VENC_VIDEO_TST_CB, 0x200);
+		hd_write_reg(P_VENC_VIDEO_TST_CR, 0x200);
+		break;
+	case 2: // bist red
+		hd_write_reg(P_VENC_VIDEO_TST_MDSEL, 0);
+		hd_write_reg(P_VENC_VIDEO_TST_Y, 0x200);
+		hd_write_reg(P_VENC_VIDEO_TST_CB, 0x0);
+		hd_write_reg(P_VENC_VIDEO_TST_CR, 0x3ff);
+		break;
+	case 3: // bist green
+		hd_write_reg(P_VENC_VIDEO_TST_MDSEL, 0);
+		hd_write_reg(P_VENC_VIDEO_TST_Y, 0x200);
+		hd_write_reg(P_VENC_VIDEO_TST_CB, 0x0);
+		hd_write_reg(P_VENC_VIDEO_TST_CR, 0x0);
+		break;
+	case 4: // bist blue
+		hd_write_reg(P_VENC_VIDEO_TST_MDSEL, 0);
+		hd_write_reg(P_VENC_VIDEO_TST_Y, 0x200);
+		hd_write_reg(P_VENC_VIDEO_TST_CB, 0x3ff);
+		hd_write_reg(P_VENC_VIDEO_TST_CR, 0x0);
+		break;
+	case 5: // bist line
+		hd_write_reg(P_VENC_VIDEO_TST_MDSEL, 2);
+		break;
+	case 6: // bist dot
+		hd_write_reg(P_VENC_VIDEO_TST_MDSEL, 3);
+		break;
+	case 7: { // bist auto = colorbar
+		const struct hdmi_timing *t = &para->timing;
+
+		hd_write_reg(P_VENC_VIDEO_TST_MDSEL, 1);
+		hd_write_reg(P_VENC_VIDEO_TST_CLRBAR_STRT, 0x113);
+		hd_write_reg(P_VENC_VIDEO_TST_CLRBAR_WIDTH, t->h_active / 8);
+		break;
+	}
+	} // end of switch
+
+	hd_write_reg(P_VENC_VIDEO_TST_EN, 1);
+	hd_set_reg_bits(P_ENCP_VIDEO_MODE_ADV, 0, 3, 1);
+}
+
 static void config_avmute(unsigned int val)
 {
 	HDMITX_DEBUG(HW "avmute set to %d\n", val);
@@ -793,6 +882,8 @@ static irqreturn_t intr_handler(int irq, void *dev)
 	struct hdmitx20_dev *hdev = (struct hdmitx20_dev *)dev;
 	bool ret;
 	u32 arg = SET_SCDC_DIV40_SCRAMB;
+	struct timespec64 kts = {0};
+	struct rtc_time tm = {0};
 
 	/* ack INTERNAL_INTR or else we stuck with no interrupts at all */
 	hdmitx_wr_reg(HDMITX_TOP_INTR_STAT_CLR, ~0);
@@ -801,9 +892,6 @@ static irqreturn_t intr_handler(int irq, void *dev)
 	HDMITX_INFO(SYS "irq %x %x\n", dat_top, dat_dwc);
 	/* bit[2:1] of dat_top means HPD falling and rising */
 	if ((dat_top & 0x6) && hdev->hw_comm.hdmitx_gpios_hpd >= 0) {
-		struct timespec64 kts;
-		struct rtc_time tm;
-
 		ktime_get_real_ts64(&kts);
 		rtc_time64_to_tm(kts.tv_sec, &tm);
 		HDMITX_INFO("UTC+0 %ptRd %ptRt HPD %s\n", &tm, &tm,
@@ -1538,7 +1626,12 @@ static void hdmi_tvenc1080i_set(struct hdmi_format_para *param)
 static void hdmi_tvenc4k2k_set(struct hdmi_format_para *param)
 {
 	unsigned long VFIFO2VD_TO_HDMI_LATENCY = 2;
-	unsigned long TOTAL_PIXELS = 4400, PIXEL_REPEAT_HDMI = 0,
+	/*
+	 * TOTAL_PIXELS is unconditionally overwritten at line 1766 by
+	 * FRONT_PORCH + HSYNC_PIXELS + BACK_PORCH + ACTIVE_PIXELS before
+	 * its initial value 4400 is ever read, so drop the initializer.
+	 */
+	unsigned long TOTAL_PIXELS, PIXEL_REPEAT_HDMI = 0,
 		PIXEL_REPEAT_VENC = 0, ACTIVE_PIXELS = 3840;
 	unsigned int FRONT_PORCH = 1020, HSYNC_PIXELS = 0, ACTIVE_LINES = 2160,
 		INTERLACE_MODE = 0U, TOTAL_LINES = 0, SOF_LINES = 0,
@@ -1674,6 +1767,9 @@ static void hdmi_tvenc4k2k_set(struct hdmi_format_para *param)
 		break;
 	}
 
+	/* TOTAL_PIXELS is always recomputed from timing parameters below,
+	 * so the initializer 4400 is never read; drop it to avoid unused value.
+	 */
 	TOTAL_PIXELS = FRONT_PORCH + HSYNC_PIXELS + BACK_PORCH + ACTIVE_PIXELS;
 	TOTAL_LINES = LINES_F0 + LINES_F1 * INTERLACE_MODE;
 
@@ -3479,25 +3575,6 @@ static void hdmitx_debug(struct hdmitx_hw_common *tx_hw, const char *buf)
 		hdmitx20_hw_cntl(&hdev->hw_comm, DDC_I2C_RESET, NULL, NULL);
 		return;
 	} else if (strncmp(tmpbuf, "bist", 4) == 0) {
-		if (strncmp(tmpbuf + 4, "off", 3) == 0) {
-			hdev->tx_comm.bist_lock = 0;
-			hd_set_reg_bits(P_ENCP_VIDEO_MODE_ADV, 1, 3, 1);
-			hd_write_reg(P_VENC_VIDEO_TST_EN, 0);
-			return;
-		}
-		hdev->tx_comm.bist_lock = 1;
-		if (hdev->tx_comm.tx_hw->chip_data->chip_type < MESON_CPU_ID_SC2)
-			hd_set_reg_bits(P_HHI_GCLK_OTHER, 1, 3, 1);
-		hd_set_reg_bits(P_ENCP_VIDEO_MODE_ADV, 0, 3, 1);
-		hd_write_reg(P_VENC_VIDEO_TST_EN, 1);
-		if (strncmp(tmpbuf + 4, "line", 4) == 0) {
-			hd_write_reg(P_VENC_VIDEO_TST_MDSEL, 2);
-			return;
-		}
-		if (strncmp(tmpbuf + 4, "dot", 3) == 0) {
-			hd_write_reg(P_VENC_VIDEO_TST_MDSEL, 3);
-			return;
-		}
 		if (strncmp(tmpbuf + 4, "start", 5) == 0) {
 			ret = kstrtoul(tmpbuf + 9, 10, &value);
 			hd_write_reg(P_VENC_VIDEO_TST_CLRBAR_STRT, value);
@@ -3508,46 +3585,8 @@ static void hdmitx_debug(struct hdmitx_hw_common *tx_hw, const char *buf)
 			hd_write_reg(P_VENC_VIDEO_TST_VDCNT_STSET, value);
 			return;
 		}
-		if (strncmp(tmpbuf + 4, "blank", 5) == 0) {
-			hd_write_reg(P_VENC_VIDEO_TST_MDSEL, 0);
-			hd_write_reg(P_VENC_VIDEO_TST_Y, 0x0);
-			hd_write_reg(P_VENC_VIDEO_TST_CB, 0x200);
-			hd_write_reg(P_VENC_VIDEO_TST_CR, 0x200);
-			hd_write_reg(P_VENC_VIDEO_TST_EN, 1);
-			hd_set_reg_bits(P_ENCP_VIDEO_MODE_ADV, 0, 3, 1);
-			return;
-		}
-		if (strncmp(tmpbuf + 4, "red", 3) == 0) {
-			hd_write_reg(P_VENC_VIDEO_TST_MDSEL, 0);
-			hd_write_reg(P_VENC_VIDEO_TST_Y, 0x200);
-			hd_write_reg(P_VENC_VIDEO_TST_CB, 0x0);
-			hd_write_reg(P_VENC_VIDEO_TST_CR, 0x3ff);
-			hd_write_reg(P_VENC_VIDEO_TST_EN, 1);
-			hd_set_reg_bits(P_ENCP_VIDEO_MODE_ADV, 0, 3, 1);
-			return;
-		}
-		if (strncmp(tmpbuf + 4, "green", 5) == 0) {
-			hd_write_reg(P_VENC_VIDEO_TST_MDSEL, 0);
-			hd_write_reg(P_VENC_VIDEO_TST_Y, 0x200);
-			hd_write_reg(P_VENC_VIDEO_TST_CB, 0x0);
-			hd_write_reg(P_VENC_VIDEO_TST_CR, 0x0);
-			hd_write_reg(P_VENC_VIDEO_TST_EN, 1);
-			hd_set_reg_bits(P_ENCP_VIDEO_MODE_ADV, 0, 3, 1);
-			return;
-		}
-		if (strncmp(tmpbuf + 4, "blue", 4) == 0) {
-			hd_write_reg(P_VENC_VIDEO_TST_MDSEL, 0);
-			hd_write_reg(P_VENC_VIDEO_TST_Y, 0x200);
-			hd_write_reg(P_VENC_VIDEO_TST_CB, 0x3ff);
-			hd_write_reg(P_VENC_VIDEO_TST_CR, 0x0);
-			hd_write_reg(P_VENC_VIDEO_TST_EN, 1);
-			hd_set_reg_bits(P_ENCP_VIDEO_MODE_ADV, 0, 3, 1);
-			return;
-		}
-		hd_write_reg(P_VENC_VIDEO_TST_MDSEL, 1);
-		value = 1920;
-		ret = kstrtoul(tmpbuf + 4, 10, &value);
-		hd_write_reg(P_VENC_VIDEO_TST_CLRBAR_WIDTH, value / 8);
+		hdev->tx_comm.bist_lock = bist_type_from_str(tmpbuf + 4);
+		hdmitx20_bist_config(&hdev->tx_comm);
 		return;
 	} else if (strncmp(tmpbuf, "test_audio", 10) == 0) {
 		hdmitx_set_audmode(&hdev->hw_comm, NULL);
@@ -3638,6 +3677,15 @@ static void hdmitx_debug(struct hdmitx_hw_common *tx_hw, const char *buf)
 			queue_delayed_work(hdev->tx_comm.cedst_wq, &hdev->tx_comm.work_cedst, 0);
 	} else if (strncmp(tmpbuf, "scdc_disable", 12) == 0) {
 		cancel_delayed_work(&hdev->tx_comm.work_cedst);
+	} else if (strncmp(tmpbuf, "use_pixel0", 10) == 0) {
+		hd_set_reg_bits(P_VPU_HDMI_FMT_CTRL, 0, 22, 2);
+		hd_set_reg_bits(P_VPU_HDMI_FMT_CTRL, 0, 2, 2);
+	} else if (strncmp(tmpbuf, "use_pixel1", 10) == 0) {
+		hd_set_reg_bits(P_VPU_HDMI_FMT_CTRL, 1, 22, 2);
+		hd_set_reg_bits(P_VPU_HDMI_FMT_CTRL, 1, 2, 2);
+	} else if (strncmp(tmpbuf, "use_average", 11) == 0) {
+		hd_set_reg_bits(P_VPU_HDMI_FMT_CTRL, 2, 22, 2);
+		hd_set_reg_bits(P_VPU_HDMI_FMT_CTRL, 2, 2, 2);
 	}
 }
 
@@ -4096,10 +4144,10 @@ static int hdmitx_pkt_dump(char *buf, int len)
 	//DRM PKT
 	reg_addr = HDMITX_DWC_FC_DRM_HB01;
 	reg_val = hdmitx_rd_reg(reg_addr);
-	pos += snprintf(buf + pos, len - pos, "DRM.version: %d\n", reg_addr);
+	pos += snprintf(buf + pos, len - pos, "DRM.version: %d\n", reg_val);
 	reg_addr = HDMITX_DWC_FC_DRM_HB02;
 	reg_val = hdmitx_rd_reg(reg_addr);
-	pos += snprintf(buf + pos, len - pos, "DRM.size: %d\n", reg_addr);
+	pos += snprintf(buf + pos, len - pos, "DRM.size: %d\n", reg_val);
 
 	reg_addr = HDMITX_DWC_FC_DRM_PB00;
 	reg_val = hdmitx_rd_reg(reg_addr);
@@ -4688,6 +4736,7 @@ static void hdcp_ksv_store(struct hdcprp_topo *topo,
 		return;
 	if (topo->hdcp_ver != 1)
 		return;
+
 	/* must check ksv num to prevent leak */
 	if (topo->topo.topo14.device_count >= MAX_KSV_LISTS)
 		return;
@@ -4767,7 +4816,7 @@ static void hdcp_ksv_sha1_calc(struct hdmitx20_dev *hdev)
 static void hdcptx_events_handle(struct timer_list *t)
 {
 	struct hdmitx20_dev *hdev = from_timer(hdev, t, hdcp_timer);
-	unsigned char ksv[5] = {0};
+	unsigned char ksv[MAX_KSV_LISTS * 5] = {0};
 	int i;
 	unsigned int bcaps_6_rp;
 	static unsigned int bcaps_5_ksvfifoready;
@@ -4858,7 +4907,7 @@ static void hdcptx_events_handle(struct timer_list *t)
 		}
 	}
 	if (st_flag & (1 << 6)) {
-		struct hdcp_obs_val obs_cur;
+		struct hdcp_obs_val obs_cur = {0};
 
 		hdmitx20_hw_cntl(&hdev->hw_comm,
 			HDCP14_SAVE_OBS, (void *)&obs_cur, NULL);
@@ -5938,6 +5987,10 @@ static int hdmitx20_hw_cntl_vpu(struct hdmitx_hw_common *tx_hw, unsigned int cmd
 			hd_write_reg(P_VENC_VIDEO_TST_CB, 0x200);
 			hd_write_reg(P_VENC_VIDEO_TST_CR, 0x200);
 		} else if (arg == VIDEO_UNMUTE) {
+			if (tx_comm->bist_lock) {
+				hdmitx20_bist_config(tx_comm);
+				break;
+			}
 			hd_set_reg_bits(P_ENCP_VIDEO_MODE_ADV, 1, 3, 1);
 			hd_write_reg(P_VENC_VIDEO_TST_EN, 0);
 		}
@@ -5968,6 +6021,9 @@ static int hdmitx20_hw_cntl_vpu(struct hdmitx_hw_common *tx_hw, unsigned int cmd
 		break;
 	case VPU_CONFIG_DITHER:
 		break;
+	case VPU_CONFIG_BIST:
+		hdmitx20_bist_config(tx_comm);
+		break;
 	default:
 		break;
 	}
@@ -5982,6 +6038,9 @@ static int hdmitx20_hw_cntl(struct hdmitx_hw_common *tx_hw, unsigned int cmd,
 	u32 cmd_type = cmd & CMD_TYPE_MASK;
 	u32 arg;
 	int ret = 0;
+
+	if (!tx_hw)
+		return -EINVAL;
 
 	switch (cmd_type) {
 	case CMD_DDC_AUX_OFFSET:

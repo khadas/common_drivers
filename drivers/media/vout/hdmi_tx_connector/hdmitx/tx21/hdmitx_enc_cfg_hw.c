@@ -74,11 +74,40 @@ static void config_tv_enc_calc(struct hdmitx21_dev *hdev, enum hdmi_vic vic)
 	/* force 4 slices input to dsc encoder when dsc enabled */
 	if (hdev->tx_comm.fmt_para.dsc_en)
 		hpara_div = 4;
+	/*
+	 * timing.h_total is not unused: tp points to local timing (tp = &timing),
+	 * and the stored value is read at line 104 via tp->h_total in
+	 * "de_h_end = tp->h_total - (tp->h_front - hsync_st)" and at line 158
+	 * via tp->h_total in "hd21_write_reg(ENCP_VIDEO_MAX_PXCNT, tp->h_total - 1)".
+	 */
+	/* coverity[unused_value:SUPPRESS] */
 	timing.h_total /= hpara_div;
+	/*
+	 * timing.h_front is not unused: tp points to local timing (tp = &timing),
+	 * and the stored value is read at line 90 via tp->h_front in
+	 * "de_h_end = tp->h_total - (tp->h_front - hsync_st)".
+	 */
+	/* coverity[unused_value:SUPPRESS] */
 	timing.h_blank /= hpara_div;
+	/* coverity[unused_value:SUPPRESS] */
 	timing.h_front /= hpara_div;
+	/*
+	 * timing.h_sync is not unused: tp points to local timing (tp = &timing),
+	 * and the stored value is read at line 105 via tp->h_sync in
+	 * "hd21_write_reg(ENCP_DVI_HSO_END, hsync_st + tp->h_sync)" and at
+	 * line 142 via tp->h_sync in "hd21_write_reg(ENCP_VIDEO_HSO_END, ...)".
+	 */
+	/* coverity[unused_value:SUPPRESS] */
 	timing.h_sync /= hpara_div;
+	/* h_back is not used in this function, keep it for consistency */
+	/* coverity[unused_value:SUPPRESS] */
 	timing.h_back /= hpara_div;
+	/*
+	 * timing.h_active is not unused: tp points to local timing (tp = &timing),
+	 * and the stored value is read at line 105 via tp->h_active in
+	 * "de_h_begin = de_h_end - tp->h_active".
+	 */
+	/* coverity[unused_value:SUPPRESS] */
 	timing.h_active /= hpara_div;
 
 	/* it will flash screen under 8k50/60hz if with this sync_st */
@@ -506,8 +535,9 @@ void hdmitx_set_tv_encp_new(struct hdmitx21_dev *hdev, u32 enc_index, enum hdmi_
 		config_tv_enc_calc(hdev, vic);
 		break;
 	}
+	// fix bist pattern for suspend/resume case
 	if (hdev->tx_comm.bist_lock)
-		hd21_set_reg_bits(ENCP_VIDEO_MODE_ADV, 0, 3, 1);
+		hdmitx_hw_cntl(&hdev->hw_comm, VPU_CONFIG_BIST,	NULL, NULL);
 	/* for dsc mode enable, vpp post 4 slice->4ppc to hdmi, no up_sample
 	 * for frl mode enable & non_y420 mode, vpp post 4 slice into VENC
 	 * with vpp horizontal size divide 4(7680 / 4), VENC get sample from

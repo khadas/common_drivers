@@ -15,7 +15,7 @@ module_param(hdmi_authenticated, int, 0444);
 /* bit1: hdcp22 key, bit0: hdcp1.4 key */
 unsigned int hdcptx_get_key_store(struct hdmitx_common *tx_comm)
 {
-	if (!tx_comm) {
+	if (!tx_comm || !tx_comm->tx_hw) {
 		HDMITX_ERROR("%s NULL tx_comm instance!", __func__);
 		return 0;
 	}
@@ -35,6 +35,9 @@ unsigned int hdcptx_get_key_store(struct hdmitx_common *tx_comm)
 unsigned int hdcptx_get_rx_version(struct hdmitx_common *tx_comm)
 {
 	unsigned int hdcprx_cap = 0;
+
+	if (!tx_comm || !tx_comm->tx_hw)
+		return hdcprx_cap;
 
 	if (tx_comm->hdcptx_comm.dw_hdcp22_cap) {
 		hdcprx_cap = HDCP_MODE22 | HDCP_MODE14;
@@ -127,7 +130,7 @@ int hdmitx_hdcp_stat_monitor_task(void *data)
 	int filter_period;
 	struct hdmitx_common *tx_comm = (struct hdmitx_common *)data;
 
-	if (!tx_comm) {
+	if (!tx_comm || !tx_comm->tx_hw) {
 		HDMITX_ERROR("NULL tx_comm instance\n", __func__);
 		return -1;
 	}

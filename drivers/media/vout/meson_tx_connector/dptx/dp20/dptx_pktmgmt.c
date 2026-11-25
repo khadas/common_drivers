@@ -130,6 +130,9 @@ static int sdp_infoframe_wrrd(struct dptx_hw_common *hw_comm, u8 vc_id, u8 wr,
 {
 	u8 sel;
 
+	if (!hw_comm)
+		return -1;
+
 	if (info_type < INFOFRAME_TYPE_VENDOR || info_type > INFOFRAME_TYPE_DRM) {
 		DPTX_ERROR("wrong infoframe type 0x%x\n", info_type);
 		return -1;
@@ -188,14 +191,14 @@ int dptx_vsc_pkt_for_pixel_enc(struct dptx_hw_common *hw_comm,
 {
 	u32 pix_enc  = 0;
 	u32 bit_depth = 0;
-	enum colorimetry_format color_mode = COLORIMETRY_FORMAT_MAX;
+	enum colorimetry_format color_mode = COLORIMETRY_FORMAT_RGB;
 	u8 bpc = 0;
 	u8 data[DP_INFOFRAME_TOTAL_SZ] = {
 		[0] = 0x00, // Packet ID
 		[1] = 0x07, // Packet Type: VSC
 		[2] = 0x05, // Version 0x5 = 3D + PSR2  + Pixel Encoding
 		[3] = 0x13, // Data Bytes length
-		[4] = 0x01, // DB0 Stereo interface
+		[4] = 0x00, // DB0 Stereo interface
 		[5 ... 19] = 0x00, // DB1~DB15 set 0, modify for PSR2 in the future
 		[20] = 0x00, // DB16 for color format
 		[21] = 0x00, // DB17 for bit depth

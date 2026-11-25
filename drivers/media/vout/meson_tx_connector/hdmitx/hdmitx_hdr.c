@@ -149,6 +149,7 @@ void hdr_work_func(void *para)
 void hdmitx_set_drm_pkt(void *tx_instance, struct master_display_info_s *data)
 {
 	unsigned char buffer[31] = {INFOFRAME_TYPE_DRM, 0x1, DRM_INFOFRAME_SIZE};
+	unsigned char vsif_buffer[31] = {INFOFRAME_TYPE_VENDOR, 0x01};
 	struct hdmitx_common *tx_comm = (struct hdmitx_common *)tx_instance;
 	struct hdmitx_hw_common *tx_hw = NULL;
 	struct meson_tx_hdr *tx_hdr = NULL;
@@ -161,6 +162,8 @@ void hdmitx_set_drm_pkt(void *tx_instance, struct master_display_info_s *data)
 	enum hdmi_hdr_color hdr_color_feature = C_UNKNOWN;
 	unsigned int colormetry = 0;
 	u32 arg = 0;
+	u32 vic = 0;
+	u32 hdmi_vic_4k_flag = 0;
 
 	if (!tx_comm || !tx_comm->hdr_state) {
 		HDMITX_ERROR("hdr: [%s]: null tx_instance param\n", __func__);
@@ -213,6 +216,14 @@ void hdmitx_set_drm_pkt(void *tx_instance, struct master_display_info_s *data)
 		return;
 	}
 
+	vic = tx_comm->fmt_para.tx_hw_para.hdmitx_hw_para.vic;
+	/* save vic to AVI when send HDR10P_VSIF */
+	if (vic == HDMI_95_3840x2160p30_16x9 ||
+		vic == HDMI_94_3840x2160p25_16x9 ||
+		vic == HDMI_93_3840x2160p24_16x9 ||
+		vic == HDMI_98_4096x2160p24_256x135)
+		hdmi_vic_4k_flag = 1;
+
 	/*
 	 * if currently output 8bit, and EDID don't support Y422, and config_csc_en is 0,
 	 * switch to SDR output; if hdr_8bit_en is 1, switch to HDR output
@@ -231,10 +242,32 @@ void hdmitx_set_drm_pkt(void *tx_instance, struct master_display_info_s *data)
 	}
 
 	if (tx_hdr->all_zero_hdr10plus_pkt) {
-		/* zero hdr10plus VSIF being sent - disable it */
-		HDMITX_INFO("hdr: [%s]: disable hdr10plus zero vsif pkt\n", __func__);
-		/* TODO, maybe need recover hdmi1.4b_vsif when 4k */
-		hdmitx_hw_cntl(tx_hw, AUX_PKT_SET_VSIF1, NULL, NULL);
+		if (hdmi_vic_4k_flag) {
+			/* recover HDMI1.4b_VSIF */
+			vsif_buffer[2] = 0x5;
+			vsif_buffer[4] = GET_OUI_BYTE0(HDMI_IEEE_OUI);
+			vsif_buffer[5] = GET_OUI_BYTE1(HDMI_IEEE_OUI);
+			vsif_buffer[6] = GET_OUI_BYTE2(HDMI_IEEE_OUI);
+			vsif_buffer[7] = 0x20;
+			if (vic == HDMI_95_3840x2160p30_16x9)
+				vsif_buffer[8] = 0x1;
+			else if (vic == HDMI_94_3840x2160p25_16x9)
+				vsif_buffer[8] = 0x2;
+			else if (vic == HDMI_93_3840x2160p24_16x9)
+				vsif_buffer[8] = 0x3;
+			else if (vic == HDMI_98_4096x2160p24_256x135)
+				vsif_buffer[8] = 0x4;
+			hdmitx_hw_cntl(tx_hw, AUX_PKT_SET_VSIF1, vsif_buffer, NULL);
+			/* clear vic from AVI */
+			arg = 0;
+			hdmitx_hw_cntl(tx_hw, AUX_PKT_SET_AVI_VIC, (void *)&arg, NULL);
+			HDMITX_INFO("hdr: [%s]: exit HDR10PLUS, send H14b VSIF with hdmi_vic: %d\n",
+				__func__, vsif_buffer[8]);
+		} else {
+			/* disable HDR10+ VSIF */
+			hdmitx_hw_cntl(tx_hw, AUX_PKT_SET_VSIF1, NULL, NULL);
+			HDMITX_INFO("hdr: [%s]: clear HDR10PLUS VSIF\n", __func__);
+		}
 		tx_hdr->all_zero_hdr10plus_pkt = false;
 	}
 
@@ -517,9 +550,32 @@ void hdmitx_set_hdr10plus_pkt(void *tx_instance, unsigned int flag, struct hdr10
 	}
 
 	if (!data || !flag) {
-		HDMITX_INFO("hdr: [%s]: disable hdr10plus vsif pkt\n", __func__);
-		/* TODO, maybe need recover hdmi1.4b_vsif when 4k */
-		hdmitx_hw_cntl(tx_hw, AUX_PKT_SET_VSIF1,  NULL, NULL);
+		if (hdmi_vic_4k_flag) {
+			/* recover HDMI1.4b_VSIF */
+			buffer[2] = 0x5;
+			buffer[4] = GET_OUI_BYTE0(HDMI_IEEE_OUI);
+			buffer[5] = GET_OUI_BYTE1(HDMI_IEEE_OUI);
+			buffer[6] = GET_OUI_BYTE2(HDMI_IEEE_OUI);
+			buffer[7] = 0x20;
+			if (vic == HDMI_95_3840x2160p30_16x9)
+				buffer[8] = 0x1;
+			else if (vic == HDMI_94_3840x2160p25_16x9)
+				buffer[8] = 0x2;
+			else if (vic == HDMI_93_3840x2160p24_16x9)
+				buffer[8] = 0x3;
+			else if (vic == HDMI_98_4096x2160p24_256x135)
+				buffer[8] = 0x4;
+			hdmitx_hw_cntl(tx_hw, AUX_PKT_SET_VSIF1, buffer, NULL);
+			/* clear vic from AVI */
+			arg = 0;
+			hdmitx_hw_cntl(tx_hw, AUX_PKT_SET_AVI_VIC, (void *)&arg, NULL);
+			HDMITX_INFO("hdr: [%s]: exit HDR10PLUS, send H14b VSIF with hdmi_vic: %d\n",
+				__func__, buffer[8]);
+		} else {
+			/* disable HDR10+ VSIF */
+			hdmitx_hw_cntl(tx_hw, AUX_PKT_SET_VSIF1, NULL, NULL);
+			HDMITX_INFO("hdr: [%s]: clear HDR10PLUS VSIF\n", __func__);
+		}
 		arg = CLR_AVI_BT2020;
 		hdmitx_hw_cntl(tx_hw, AUX_PKT_CONF_AVI_BT2020, (void *)&arg, NULL);
 		tx_hdr->hdr10plus_feature = 0;
@@ -689,9 +745,9 @@ void hdmitx_set_vsif_pkt(void *tx_instance, enum eotf_type type,
 		}
 
 		buffer1[2] = len;
-		buffer1[4] = 0x03;
-		buffer1[5] = 0x0c;
-		buffer1[6] = 0x00;
+		buffer1[4] = GET_OUI_BYTE0(HDMI_IEEE_OUI);
+		buffer1[5] = GET_OUI_BYTE1(HDMI_IEEE_OUI);
+		buffer1[6] = GET_OUI_BYTE2(HDMI_IEEE_OUI);
 		buffer1[7] = 0x00;
 
 		if (hdmi_vic_4k_flag) {
@@ -812,9 +868,9 @@ void hdmitx_set_vsif_pkt(void *tx_instance, enum eotf_type type,
 		len = 0x1b;
 
 		buffer2[2] = len;
-		buffer2[4] = 0x46;
-		buffer2[5] = 0xd0;
-		buffer2[6] = 0x00;
+		buffer2[4] = GET_OUI_BYTE0(DOVI_IEEEOUI);
+		buffer2[5] = GET_OUI_BYTE1(DOVI_IEEEOUI);
+		buffer2[6] = GET_OUI_BYTE2(DOVI_IEEEOUI);
 		if (data->ver2_l11_flag == 1) {
 			buffer2[7] = data->vers.ver2_l11.low_latency |
 				     data->vers.ver2_l11.dobly_vision_signal << 1 |
@@ -951,9 +1007,9 @@ void hdmitx_set_vsif_pkt(void *tx_instance, enum eotf_type type,
 			if (hdmi_vic_4k_flag) {
 				/* recover HDMI1.4b_VSIF */
 				buffer1[2] = 0x5;
-				buffer1[4] = 0x03;
-				buffer1[5] = 0x0c;
-				buffer1[6] = 0x00;
+				buffer1[4] = GET_OUI_BYTE0(HDMI_IEEE_OUI);
+				buffer1[5] = GET_OUI_BYTE1(HDMI_IEEE_OUI);
+				buffer1[6] = GET_OUI_BYTE2(HDMI_IEEE_OUI);
 				buffer1[7] = 0x20;
 
 				if (vic == HDMI_95_3840x2160p30_16x9)
@@ -1042,9 +1098,9 @@ void hdmitx_set_cuva_hdr_vsif(void *tx_instance, struct cuva_hdr_vsif_para *data
 	if (!data) {
 		if (hdmi_vic_4k_flag) {
 			buffer[2] = 0x5;
-			buffer[4] = 0x03;
-			buffer[5] = 0x0c;
-			buffer[6] = 0x00;
+			buffer[4] = GET_OUI_BYTE0(HDMI_IEEE_OUI);
+			buffer[5] = GET_OUI_BYTE1(HDMI_IEEE_OUI);
+			buffer[6] = GET_OUI_BYTE2(HDMI_IEEE_OUI);
 			buffer[7] = 0x20;
 			if (vic == HDMI_95_3840x2160p30_16x9)
 				buffer[8] = 0x1;

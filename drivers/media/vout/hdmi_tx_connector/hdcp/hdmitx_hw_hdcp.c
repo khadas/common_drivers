@@ -31,7 +31,7 @@ static void hdcptx2_smng_auto(bool en);
 
 void hdmitx_hdcp14_loadkey_pre(void)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	arm_smccc_smc(HDCPTX_IOOPR, HDCP14_LOADKEY_PRE, 0, 0, 0, 0, 0, 0, &res);
 }
@@ -76,7 +76,7 @@ bool hdcptx_ddc_check_busy(void)
 
 bool hdcptx1_load_key(void)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	// hdcptx14_load_key
 	arm_smccc_smc(HDCPTX_IOOPR, HDCP14_LOADKEY, 0, 0, 0, 0, 0, 0, &res);
@@ -86,7 +86,7 @@ bool hdcptx1_load_key(void)
 
 bool get_hdcp1_lstore(struct hdmitx_common *tx_comm)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	if (tx_comm->efuse_dis_hdcp_tx14)
 		return 0;
@@ -97,7 +97,7 @@ bool get_hdcp1_lstore(struct hdmitx_common *tx_comm)
 
 bool get_hdcp2_lstore(struct hdmitx_common *tx_comm)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	if (tx_comm->tx_hw->chip_data->chip_type == MESON_CPU_ID_S1A)
 		return 0;
@@ -110,7 +110,7 @@ bool get_hdcp2_lstore(struct hdmitx_common *tx_comm)
 
 bool get_hdcp1_result(void)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	arm_smccc_smc(HDCPTX_IOOPR, HDCP14_RESULT, 0, 0, 0, 0, 0, 0, &res);
 
@@ -119,7 +119,7 @@ bool get_hdcp1_result(void)
 
 bool get_hdcp2_result(enum amhdmitx_chip_e chip_type)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	if (chip_type == MESON_CPU_ID_S1A)
 		return 0;
@@ -131,7 +131,7 @@ bool get_hdcp2_result(enum amhdmitx_chip_e chip_type)
 
 bool get_hdcp2_topo(enum amhdmitx_chip_e chip_type)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	if (chip_type == MESON_CPU_ID_S1A)
 		return 0;
@@ -449,9 +449,6 @@ void hdcptx2_ds_rcv_id_read(u8 *p_rcv_id)
 void hdcptx2_src_auth_start(u8 content_type)
 {
 	u32 reset_val = 0;
-
-	if (content_type != 0 && content_type != 1)
-		content_type = 0;
 
 	/* reset hdcp2x logic and HW state machine */
 	/* mostly, ddc bus is already free after previous stop

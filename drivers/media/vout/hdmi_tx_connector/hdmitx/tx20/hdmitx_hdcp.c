@@ -282,6 +282,8 @@ static ssize_t hdcplog_read(struct file *file, char __user *buf,
 	if (error)
 		goto out;
 	while (!error && (read_buff(&c)) && i < count) {
+		/* There are no issues with the use of __put_user */
+		/* coverity[unreachable] */
 		error = __put_user(c, buf);
 		buf++;
 		i++;
@@ -295,10 +297,13 @@ out:
 
 static void hdmitx20_set_hdcp_mode(struct hdmitx_common *tx_comm, const char *buf)
 {
-	enum hdmi_vic vic =
-		hdmitx_hw_cntl(tx_comm->tx_hw, AUX_PKT_GET_AVI_VIC, NULL, NULL);
+	enum hdmi_vic vic;
 	u32 arg;
 
+	if (!tx_comm || !tx_comm->tx_hw)
+		return;
+
+	vic = hdmitx_hw_cntl(tx_comm->tx_hw, AUX_PKT_GET_AVI_VIC, NULL, NULL);
 	if (hdmitx_hw_cntl(tx_comm->tx_hw, PLATFORM_RXSENSE, NULL, NULL) == 0)
 		hdmitx_current_status(tx_comm, HDMITX_HDCP_DEVICE_NOT_READY_ERROR);
 	/*
@@ -845,6 +850,12 @@ int hdmitx20_hdcp_init(struct hdmitx20_dev *hdev)
 		tx_comm->hdcptx_priv = p_hdcp;
 	}
 	if (!tx_comm->hdmitx_file_dbgfs)
+		/*
+		 * Passing NULL as parent is the standard debugfs API usage
+		 * (creates the dir at the debugfs root). Coverity misreads
+		 * start_creating()'s ERR_PTR path as a NULL dereference.
+		 */
+		/* coverity[var_deref_model] */
 		tx_comm->hdmitx_file_dbgfs = debugfs_create_dir(DEVICE_NAME, NULL);
 	if (!tx_comm->hdmitx_file_dbgfs) {
 		HDMITX_ERROR("can't create %s debugfs dir\n", DEVICE_NAME);

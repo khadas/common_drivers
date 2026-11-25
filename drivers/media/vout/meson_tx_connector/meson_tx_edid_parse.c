@@ -32,6 +32,7 @@
 #include <linux/amlogic/media/vout/meson_tx_audio/meson_tx_audio.h>
 #include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_dev.h>
 #include <drm/amlogic/meson_connector_dev.h>
+#include <linux/gcd.h>
 #endif
 
 #undef pr_fmt
@@ -186,7 +187,7 @@ static u16 tx_get_edid_phy_addr(const u8 *edid, unsigned int size)
 
 void meson_tx_edid_phy_addr_parse(struct rx_cap *prxcap, u8 *edid_buf)
 {
-	u16 pa = 0xffff;
+	u16 pa = 0;
 
 	if (!prxcap || !edid_buf)
 		return;
@@ -242,7 +243,7 @@ bool meson_tx_edid_is_all_zeros(u8 *rawedid, int connector_type)
 {
 	unsigned int i = 0, j = 0;
 	unsigned int chksum = 0;
-	unsigned char block_count = 1;
+	unsigned char block_count;
 
 	if (!rawedid)
 		return false;
@@ -312,7 +313,7 @@ bool meson_tx_edid_check_valid(struct rx_cap *prxcap, unsigned char *buf,
 		int connector_type)
 {
 	int i;
-	int blk_cnt = 1;
+	int blk_cnt = 0;
 	u8 edid_check = 0;
 
 	if (!prxcap || !buf)
@@ -437,13 +438,13 @@ static void store_vesa_timing(struct rx_cap *prxcap,
 			       const struct tx_timing *timing)
 {
 	int i;
+	u8 *name = NULL;
 
-	if (!prxcap || !timing || timing->vic < HDMITX_VESA_OFFSET)
+	if (!prxcap || !timing)
 		return;
 
 	for (i = 0; i < prxcap->dtd_vesa_timing_count; i++) {
-		if (prxcap->dtd_vesa_timing[i].vic == timing->vic ||
-		    meson_tx_mode_compare(&prxcap->dtd_vesa_timing[i], timing))
+		if (meson_tx_mode_compare(&prxcap->dtd_vesa_timing[i], timing))
 			return;
 	}
 
@@ -451,6 +452,20 @@ static void store_vesa_timing(struct rx_cap *prxcap,
 		return;
 
 	prxcap->dtd_vesa_timing[i] = *timing;
+	name = kzalloc(32, GFP_KERNEL);
+	if (!name) {
+		pr_err("alloc dtd name mem failed\n");
+		prxcap->dtd_vesa_timing[i].name = NULL;
+		goto end;
+	}
+	snprintf((char *)name, 32,  "%dx%d%s%lluhzV",
+		timing->h_active, timing->v_active, timing->pi_mode ? "p" : "i",
+		DIV_ROUND_CLOSEST_ULL(timing->v_freq, 1000));
+	/* snprintf guarantees NULL termination, no extra handling needed */
+	prxcap->dtd_vesa_timing[i].name = name;
+	pr_debug("add vesa mode %s\n", name);
+
+end:
 	prxcap->dtd_vesa_timing_count++;
 }
 
@@ -720,6 +735,11 @@ static void _edid_parsingvendspec(struct dv_info *dv,
 		/* it is a Dovi block */
 		memset(dv, 0, sizeof(struct dv_info));
 		dv->block_flag = CORRECT;
+		if (length > sizeof(dv->rawdata) - 1) {
+			pr_err("%s: invalid DV block length %u\n",
+					__func__, length);
+			return;
+		}
 		dv->length = length;
 		memcpy(dv->rawdata, dat, dv->length + 1);
 		dv->ieeeoui = ieeeoui;
@@ -877,9 +897,7 @@ static void edid_parsingvendspec(struct rx_cap *prxcap, u8 *buf)
 	struct dv_info *dv;
 	struct hdr10_plus_info *hdr10_plus;
 	struct cuva_info *cuva;
-
 	u8 pos = 0;
-	u32 ieeeoui = 0;
 
 	if (!prxcap || !buf)
 		return;
@@ -893,11 +911,6 @@ static void edid_parsingvendspec(struct rx_cap *prxcap, u8 *buf)
 		pr_err("parsing fail %s[%d]\n", __func__, __LINE__);
 		return;
 	}
-
-	pos++;
-	ieeeoui = buf[pos++];
-	ieeeoui += buf[pos++] << 8;
-	ieeeoui += buf[pos++] << 16;
 
 	_edid_parsingvendspec(dv, hdr10_plus, cuva, buf);
 }
@@ -964,6 +977,11 @@ static int edid_parsedrmsb(struct hdr_info *info, u8 *buf)
 
 	tag = (buf[pos] >> 5) & 0x7;
 	data_end = (buf[pos] & 0x1f);
+	if (data_end < 3 || data_end > 6) {
+		pr_err("[%s] invalid DRM STATIC BLOCK length %u\n",
+				__func__, data_end);
+		return -EINVAL;
+	}
 	memset(info->rawdata, 0, 7);
 	memcpy(info->rawdata, buf, data_end + 1);
 	pos++;
@@ -993,7 +1011,6 @@ static int edid_parsedrmsb(struct hdr_info *info, u8 *buf)
 		info->lumi_min = buf[pos + 2];
 		return 0;
 	}
-	return 0;
 INVALID_DRM_STATIC:
 	pr_err("[%s] it's not a valid DRM STATIC BLOCK\n", __func__);
 	return -1;
@@ -1006,7 +1023,7 @@ static int _edid_parsedrmdb(struct hdr_info *info, u8 *buf)
 	u32 type;
 	u32 type_length;
 	u32 i;
-	u32 num;
+	u32 num = 0;
 
 	if (!info || !buf)
 		return -1;
@@ -1023,6 +1040,13 @@ static int _edid_parsedrmdb(struct hdr_info *info, u8 *buf)
 
 	while (data_end) {
 		type_length = buf[pos];
+		if (type_length < 3 || type_length + 1 > data_end ||
+			type_length - 3 >
+			ARRAY_SIZE(info->dynamic_info[num].optional_fields)) {
+			pr_err("%s: invalid type_length %u\n",
+					__func__, type_length);
+			return -EINVAL;
+		}
 		pos++;
 		type = (buf[pos + 1] << 8) | buf[pos];
 		pos += 2;
@@ -1850,6 +1874,7 @@ static int tx_edid_cta_block_parse(struct rx_cap *prxcap, u8 *block_buf)
 	u8 tag;
 	int i;
 	u8 *vfpdb_offset = NULL;
+	u8 dtd_offset;
 
 	if (!prxcap || !block_buf)
 		return -1;
@@ -2027,12 +2052,13 @@ next:
 	edid_y420cmdb_postprocess(&prxcap->video_cap);
 
 	/* dtds in extended blocks */
-	i = 0;
-	offset = block_buf[2] + i * 18;
-	for ( ; (offset + 18) < 0x7f; i++) {
+	dtd_offset = block_buf[2];
+
+	if (dtd_offset < 4 || dtd_offset > 109)
+		return -EINVAL;
+
+	for (offset = dtd_offset; offset + 18 < 0x7f; offset += 18)
 		edid_dtd_parsing(prxcap, &block_buf[offset]);
-		offset += 18;
-	}
 
 	if (vfpdb_offset)
 		edid_parsingvfpdb(prxcap, vfpdb_offset);
@@ -2149,26 +2175,39 @@ static void edid_video_input_definition_parse(struct rx_cap *prxcap,
 	/* parse color depth */
 	switch (data[0] & EDID_DIGITAL_DEPTH_MASK) {
 	case EDID_DIGITAL_DEPTH_6:
+		prxcap->dc_18bit = 1;
+		break;
 	case EDID_DIGITAL_DEPTH_8:
+		prxcap->dc_18bit = 1;
+		prxcap->dc_24bit = 1;
 		break;
 	case EDID_DIGITAL_DEPTH_10:
+		prxcap->dc_18bit = 1;
+		prxcap->dc_24bit = 1;
 		prxcap->dc_30bit = 1;
 		break;
 	case EDID_DIGITAL_DEPTH_12:
+		prxcap->dc_18bit = 1;
+		prxcap->dc_24bit = 1;
 		prxcap->dc_30bit = 1;
 		prxcap->dc_36bit = 1;
 		break;
 	case EDID_DIGITAL_DEPTH_14:
+		prxcap->dc_18bit = 1;
+		prxcap->dc_24bit = 1;
 		prxcap->dc_30bit = 1;
 		prxcap->dc_36bit = 1;
 		break;
 	case EDID_DIGITAL_DEPTH_16:
+		prxcap->dc_18bit = 1;
+		prxcap->dc_24bit = 1;
 		prxcap->dc_30bit = 1;
 		prxcap->dc_36bit = 1;
 		prxcap->dc_48bit = 1;
 		break;
 	case EDID_DIGITAL_DEPTH_UNDEF:
 	default:
+		prxcap->dc_24bit = 1;
 		break;
 	}
 
@@ -2304,6 +2343,43 @@ next:
 		else
 			store_vesa_timing(prxcap, timing);
 	} else {
+		struct tx_timing timing;
+		unsigned long pic_gcd;
+
+		memset(&timing, 0, sizeof(timing));
+		timing.pi_mode = 1;
+		timing.h_total = t->h_active + t->h_blank;
+		timing.pixel_freq = t->pixel_clock * 10;
+		timing.h_blank = t->h_blank;
+		timing.h_front = t->h_sync_offset;
+		timing.h_sync = t->h_sync;
+		timing.h_back = t->h_blank - t->h_sync_offset - t->h_sync;
+		timing.h_active = t->h_active;
+		timing.v_total = t->v_active + t->v_blank;
+		timing.v_blank = t->v_blank;
+		timing.v_front = t->v_sync_offset;
+		timing.v_sync = t->v_sync;
+		timing.v_back = t->v_blank - t->v_sync_offset - t->v_sync;
+		timing.v_active = t->v_active;
+		timing.v_sync_ln = 1;
+		timing.h_pol = !!(t->flags & BIT(1));
+		timing.v_pol = !!(t->flags & BIT(2));
+		/* To avoid the DIV panic when h/v_total is invalid as 0 */
+		if (!timing.h_total)
+			timing.h_total = 800;
+		if (!timing.v_total)
+			timing.v_total = 525;
+		timing.h_freq = DIV_ROUND_CLOSEST_ULL((u64)timing.pixel_freq * 1000UL,
+				timing.h_total);
+		timing.v_freq = DIV_ROUND_CLOSEST_ULL((u64)timing.pixel_freq * 1000000UL,
+				timing.h_total * timing.v_total);
+		pic_gcd = gcd((unsigned long)timing.h_active, (unsigned long)timing.v_active);
+		if (!pic_gcd)
+			pic_gcd = 1;
+		timing.h_pict = timing.h_active / pic_gcd;
+		timing.v_pict = timing.v_active / pic_gcd;
+
+		store_vesa_timing(prxcap, &timing);
 		dump_dtd_info(t);
 	}
 }
@@ -2733,9 +2809,10 @@ int meson_tx_edid_parse(struct rx_cap *prxcap, u8 *edid_buf, int connector_type)
 		 * DPTX EDID CTS 4.7.3.3 contains an unknown data block
 		 * with a header of 0x0f; parsing needs to be skipped
 		 */
-		if (edid_buf[i * 0x80] == 0x0f) {
+		if (edid_buf[i * 0x80] == 0x0f)
 			continue;
-		} else if (edid_buf[i * 0x80] == 0x70) {
+
+		if (edid_buf[i * 0x80] == 0x70) {
 			/* skip parse displayID structure contained in EDID */
 			if (connector_type >= DRM_MODE_CONNECTOR_MESON_HDMIA_A &&
 					connector_type <= DRM_MODE_CONNECTOR_MESON_HDMIB_C)
@@ -2805,6 +2882,22 @@ void meson_tx_edid_buffer_clear(u8 *edid_buf, int size)
 	memset(edid_buf, 0, size);
 }
 
+static void dtd_vesa_timing_cap_clear(struct rx_cap *prxcap)
+{
+	int i;
+	struct tx_timing *dtd_vesa_timing;
+
+	if (!prxcap)
+		return;
+	dtd_vesa_timing = prxcap->dtd_vesa_timing;
+
+	for (i = 0; i < prxcap->dtd_vesa_timing_count && i < MAX_DTD_COUNT; i++) {
+		kfree(dtd_vesa_timing->name);
+		memset(dtd_vesa_timing, 0, sizeof(*dtd_vesa_timing));
+		dtd_vesa_timing++;
+	}
+}
+
 /* Clear the Parse result of HDMI Sink's EDID. */
 void meson_tx_clear_rx_cap(struct meson_tx_dev *tx_dev)
 {
@@ -2818,6 +2911,7 @@ void meson_tx_clear_rx_cap(struct meson_tx_dev *tx_dev)
 	prxcap = &tx_dev->rxcap;
 	display_id_cap_clear(&prxcap->disp_id_cap);
 	ret = prxcap->edid_check;
+	dtd_vesa_timing_cap_clear(prxcap);
 	memset(prxcap, 0, sizeof(struct rx_cap));
 	prxcap->edid_check = ret;
 
@@ -3628,8 +3722,8 @@ static int meson_tx_cvt_rb_v2_mode(struct tx_timing *result,
 	u64 vblank_lines;
 	u32 vfront;
 	u32 vback;
-	u32 vtotal;
-	u32 htotal;
+	u32 vtotal = 0;
+	u32 htotal = 0;
 
 	if (!result)
 		return -EINVAL;
@@ -3847,6 +3941,10 @@ static int displayid_add_detailed_1_and_7_modes(struct display_id_cap *disp_id_c
 		pr_err("%s, alloc mem failed for %d timings 1 or 7\n", __func__, num_timings);
 		return -EINVAL;
 	}
+	if (!disp_id_cap->timing) {
+		pr_err("%s, timing array is NULL\n", __func__);
+		return -1;
+	}
 
 	for (i = 0; i < num_timings; i++) {
 		timings = &det->timings[i];
@@ -3891,6 +3989,9 @@ static int displayid_add_detailed_2_modes(struct display_id_cap *disp_id_cap,
 	for (i = 0; i < num_timings; i++) {
 		timings = &det->timings[i];
 		array_idx = disp_id_cap->timing_count / BLK_TIMING_CNT;
+		if (!disp_id_cap->timing || !disp_id_cap->timing[array_idx])
+			return -1;
+
 		remainder = disp_id_cap->timing_count % BLK_TIMING_CNT;
 		t = &disp_id_cap->timing[array_idx][remainder];
 		if (displayid_detailed_type_2(timings, t, block->rev))
@@ -3984,7 +4085,7 @@ static int displayid_add_formula_9_modes(struct display_id_cap *disp_id_cap,
 		timing_formula = timings->flags & DISPLAYID_TYPE_IX_FORMULA_MASK;
 		if (timing_formula <= DISPLAYID_CVT_RB_V2) {
 			ret = displayid_timing_mem_alloc(disp_id_cap, 1);
-			if (ret) {
+			if (ret || !disp_id_cap->timing) {
 				pr_err("%s, alloc mem failed for %d timings 9\n", __func__, i);
 				break;
 			}
@@ -4761,17 +4862,48 @@ int meson_tx_edid_print_rx_cap(const struct rx_cap *prxcap,
 	pos += snprintf(buffer + pos, buffer_len - pos, "dsc_total_chunk_bytes: 0x%x\n",
 		 prxcap->dsc_total_chunk_bytes);
 
-	if (prxcap->dv_info.ieeeoui == DOVI_IEEEOUI)
-		pos += snprintf(buffer + pos, buffer_len - pos,
-			"  DolbyVision%d", prxcap->dv_info.ver);
+	pos += snprintf(buffer + pos, buffer_len - pos, "amdv_info:\n");
+	pos += snprintf(buffer + pos, buffer_len - pos, " ieeeoui: 0x%06x\n",
+			prxcap->dv_info.ieeeoui);
+	pos += snprintf(buffer + pos, buffer_len - pos, " ver: %d\n",
+			prxcap->dv_info.ver);
+	pos += snprintf(buffer + pos, buffer_len - pos, " length: %d\n",
+			prxcap->dv_info.length);
+	pos += snprintf(buffer + pos, buffer_len - pos,
+			" sup_422_12bit_sink_led: %d\n",
+			prxcap->dv_info.sup_yuv422_12bit);
+	pos += snprintf(buffer + pos, buffer_len - pos, " sup_2160p60hz: %d\n",
+			prxcap->dv_info.sup_2160p60hz);
+	pos += snprintf(buffer + pos, buffer_len - pos, " sup_1080p120hz: %d\n",
+			prxcap->dv_info.sup_1080p120hz);
+	pos += snprintf(buffer + pos, buffer_len - pos, " sup_global_dimming: %d\n",
+			prxcap->dv_info.sup_global_dimming);
+	pos += snprintf(buffer + pos, buffer_len - pos, " dv_emp_cap: %d\n",
+			prxcap->dv_info.dv_emp_cap);
+	pos += snprintf(buffer + pos, buffer_len - pos, " low_latency: %d\n",
+			prxcap->dv_info.low_latency);
 
-	if (prxcap->hdr_info.hdr_support)
-		pos += snprintf(buffer + pos, buffer_len - pos, "  HDR/%d",
-			prxcap->hdr_info.hdr_support);
+	pos += snprintf(buffer + pos, buffer_len - pos, "HDR: %d\n",
+		prxcap->hdr_info.hdr_support);
+	pos += snprintf(buffer + pos, buffer_len - pos, " hlg_support: %d\n",
+		(prxcap->hdr_info.hdr_support & 0x8) >> 3);
+	pos += snprintf(buffer + pos, buffer_len - pos, " hdr10_support: %d\n",
+		(prxcap->hdr_info.hdr_support & 0x4) >> 2);
+	pos += snprintf(buffer + pos, buffer_len - pos, " hdr_support: %d\n",
+		(prxcap->hdr_info.hdr_support & 0x2) >> 1);
+	pos += snprintf(buffer + pos, buffer_len - pos, " sdr_support: %d\n",
+		prxcap->hdr_info.hdr_support & 0x1);
+
+	pos += snprintf(buffer + pos, buffer_len - pos, "HDR10 PLUS:\n");
+	pos += snprintf(buffer + pos, buffer_len - pos, " ieeeoui: %x\n",
+		prxcap->hdr_info.hdr10plus_info.ieeeoui);
+	pos += snprintf(buffer + pos, buffer_len - pos, " application_version: %x\n",
+		prxcap->hdr_info.hdr10plus_info.application_version);
+
 	if (prxcap->hdr_info.sbtm_info.sbtm_support)
-		pos += snprintf(buffer + pos, buffer_len - pos, "  SBTM");
+		pos += snprintf(buffer + pos, buffer_len - pos, "SBTM support\n");
 	if (prxcap->dc_y444 || prxcap->dc_30bit || prxcap->dc_30bit_420)
-		pos += snprintf(buffer + pos, buffer_len - pos, "  DeepColor");
+		pos += snprintf(buffer + pos, buffer_len - pos, "DeepColor support\n");
 	pos += snprintf(buffer + pos, buffer_len - pos, "\n");
 	pos += snprintf(buffer + pos, buffer_len - pos, "additional_vsif_num: %d\n",
 			prxcap->additional_vsif_num);
@@ -4876,7 +5008,7 @@ static const char *displayid_get_spread_supported_type_name(enum spread_supporte
 
 void display_id_cap_print(struct display_id_cap *disp_id_cap)
 {
-	u8 i = 0;
+	u32 i = 0;
 	enum spread_supported_type type = NOT_SPREAD_SUPPORT;
 	enum content_protection cont_pro = NO_CONTENT_PROTECTION_SUPPORT;
 	int array_idx = 0;
@@ -4913,8 +5045,20 @@ void display_id_cap_print(struct display_id_cap *disp_id_cap)
 	}
 	pr_info("extension_count: %d\n", disp_id_cap->extension_count);
 
+	/*
+	 * timing_count is u32 while the timing array is
+	 * timing[MAX_SECTION_COUNT][BLK_TIMING_CNT]; clamp it to the array
+	 * capacity so the loop counter can never wrap around (infinite loop)
+	 * and array_idx stays in bounds.
+	 */
+	if (disp_id_cap->timing_count > MAX_SECTION_COUNT * BLK_TIMING_CNT)
+		disp_id_cap->timing_count = MAX_SECTION_COUNT * BLK_TIMING_CNT;
 	if (disp_id_cap->timing_count)
 		pr_info("display_id type I/II/VII/IX timing para:\n");
+	if (!disp_id_cap->timing) {
+		disp_id_cap->timing_count = 0;
+		pr_info("timing is NULL\n");
+	}
 	for (i = 0; i < disp_id_cap->timing_count; i++) {
 		array_idx = i / BLK_TIMING_CNT;
 		remainder = i % BLK_TIMING_CNT;
@@ -5072,6 +5216,9 @@ int meson_tx_displayid_print_rx_cap(struct display_id_cap *disp_id_cap,
 	if (disp_id_cap->timing_count)
 		pos += snprintf(buffer + pos, buffer_len - pos,
 				"display_id type I/II/VII/IX timing para:\n");
+	/* timing may be NULL while timing_count is non-zero (checked at other call sites) */
+	if (!disp_id_cap->timing)
+		return pos;
 	for (i = 0; i < disp_id_cap->timing_count; i++) {
 		array_idx = i / BLK_TIMING_CNT;
 		remainder = i % BLK_TIMING_CNT;

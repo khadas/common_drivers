@@ -888,10 +888,11 @@ static void recaculate_base_pixel_clock(enum hdmi_vic vic, struct hdmi_format_pa
 static void set_hdmitx_s5_htx_pll(struct hdmitx21_dev *hdev)
 {
 	enum hdmi_vic vic = HDMI_0_UNKNOWN;
-	enum hdmi_colorspace cs = HDMI_COLORSPACE_YUV444;
-	enum hdmi_color_depth cd = COLORDEPTH_24B;
+	enum hdmi_colorspace cs;
+	enum hdmi_color_depth cd;
 	u32 base_pixel_clk = 25200;
-	u32 htx_vco = 5940000;
+	/* 5940000 */
+	u32 htx_vco;
 	u32 div = 1;
 	struct hdmi_format_para *para = &hdev->tx_comm.fmt_para;
 
@@ -988,10 +989,10 @@ static void set_hdmitx_s5_htx_pll(struct hdmitx21_dev *hdev)
 static void hdmitx_set_htx_pll(struct hdmitx21_dev *hdev)
 {
 	enum hdmi_vic vic = HDMI_0_UNKNOWN;
-	enum hdmi_colorspace cs = HDMI_COLORSPACE_YUV444;
-	enum hdmi_color_depth cd = COLORDEPTH_24B;
+	enum hdmi_colorspace cs;
+	enum hdmi_color_depth cd;
 	u32 base_pixel_clk = 25200;
-	u32 htx_vco = 5940000;
+	u32 htx_vco;
 	u32 div = 1;
 	struct hdmi_format_para *para = NULL;
 
@@ -1016,7 +1017,6 @@ static void hdmitx_set_htx_pll(struct hdmitx21_dev *hdev)
 		HDMITX_ERROR("%s[%d] not valid vic %d\n", __func__, __LINE__, vic);
 		return;
 	}
-
 	recaculate_base_pixel_clock(vic, para, &base_pixel_clk);
 	if (base_pixel_clk < 25175 || base_pixel_clk > 5940000) {
 		HDMITX_ERROR("%s[%d] not valid pixel clock %d\n",
@@ -1293,7 +1293,7 @@ int likely_frac_rate_mode(const char *m)
 #ifndef CONFIG_AMLOGIC_ZAPPER_CUT
 static void hdmitx_set_fpll_without_dsc(struct hdmitx21_dev *hdev)
 {
-	u32 fpll_vco = 2376000;
+	u32 fpll_vco;
 	u32 div = 1;
 	u32 tmp_clk = 0;
 	u32 pixel_od = 0;
@@ -1369,7 +1369,7 @@ static int fpll_pixel_clk; /* = 438504; for DSC 8k60 444 FRL6G4L 8 */
 static void hdmitx_set_fpll_with_dsc(struct hdmitx21_dev *hdev)
 {
 	/* unit in khz */
-	u32 fpll_vco = 2376000;
+	u32 fpll_vco;
 	u32 div = 1;
 	u32 tmp_clk = 0;
 	u32 pixel_od = 0;
@@ -1432,7 +1432,7 @@ static int gp2_pll_enc0_clk;
 void hdmitx_set_gp2pll(struct hdmitx21_dev *hdev)
 {
 	/* unit in khz */
-	u32 gp2pll_vco = 2376000;
+	u32 gp2pll_vco;
 	u32 div = 1;
 	u32 enc0_clk = 0;
 	struct hdmi_format_para *para;

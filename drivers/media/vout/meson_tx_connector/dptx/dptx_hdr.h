@@ -21,6 +21,8 @@ enum hdr_mode {
 /* vout server api for vpp */
 void dptx_enable_tx_packet(void *tx_instance, union tx_packet *data);
 void dptx_disable_tx_packet(void *tx_instance, union tx_packet *data);
-void dptx_set_drm_pkt(void *tx_instance, struct master_display_info_s *data);
 
+struct meson_dptx_hdr *meson_tx_hdr_create(struct dptx_common *tx_comm);
+int meson_tx_hdr_destroy(struct meson_dptx_hdr *tx_hdr);
+int meson_tx_hdr_disable(struct meson_dptx_hdr *tx_hdr);
 #endif

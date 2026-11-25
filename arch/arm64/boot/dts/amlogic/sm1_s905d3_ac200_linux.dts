@@ -612,8 +612,12 @@
 };
 
 &amhdmitx {
-	status = "disabled";
+	status = "okay";
 	hdcp_ctl_lvl = <1>;
+};
+
+&cvbsout {
+	clk_path = <2>;
 };
 
 &drm_vpu {

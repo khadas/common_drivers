@@ -16,12 +16,10 @@ void meson_tx_get_init_state(struct meson_tx_dev *tx_dev,
 			   struct meson_tx_state *state)
 {
 	struct meson_tx_format_para *para = NULL;
-	struct meson_tx_log *tx_log = meson_get_tx_log(tx_dev);
 
-	if (!tx_dev || !state) {
-		TX_ERROR(tx_log, "[%s]: invalid input param\n", __func__);
+	if (!tx_dev || !state)
 		return;
-	}
+
 	para = &tx_dev->sw_fmt_para;
 	memcpy(&state->para, para, sizeof(*para));
 }
@@ -35,10 +33,12 @@ void meson_tx_fire_drm_hpd_cb_unlocked(struct meson_tx_dev *base)
 
 int meson_tx_register_hpd_cb(struct meson_tx_dev *base, struct connector_hpd_cb *hpd_cb)
 {
-	struct meson_tx_log *tx_log = meson_get_tx_log(base);
+	struct meson_tx_log *tx_log;
 
 	if (!base || !hpd_cb)
-		return -1;
+		return -EINVAL;
+
+	tx_log = meson_get_tx_log(base);
 
 	base->drm_hpd_cb.callback = hpd_cb->callback;
 	base->drm_hpd_cb.data = hpd_cb->data;
@@ -50,12 +50,9 @@ EXPORT_SYMBOL(meson_tx_register_hpd_cb);
 
 int meson_tx_get_hpd_state(struct meson_tx_dev *base)
 {
-	struct meson_tx_log *tx_log = meson_get_tx_log(base);
-
-	if (!base) {
-		TX_ERROR(tx_log, "[%s]: invalid input param\n", __func__);
+	if (!base)
 		return 0;
-	}
+
 	return base->hpd_state;
 }
 EXPORT_SYMBOL(meson_tx_get_hpd_state);
@@ -64,12 +61,10 @@ EXPORT_SYMBOL(meson_tx_get_hpd_state);
 u64 meson_tx_get_hpd_hw_sequence_id(struct meson_tx_dev *base)
 {
 	u64 tmp_sequence_id;
-	struct meson_tx_log *tx_log = meson_get_tx_log(base);
 
-	if (!base || !base->tx_hw_base) {
-		TX_ERROR(tx_log, "[%s]: invalid input param\n", __func__);
+	if (!base || !base->tx_hw_base)
 		return 0;
-	}
+
 	mutex_lock(&base->set_mode_mutex);
 	tmp_sequence_id = base->hw_sequence_id;
 	mutex_unlock(&base->set_mode_mutex);
@@ -80,12 +75,9 @@ EXPORT_SYMBOL(meson_tx_get_hpd_hw_sequence_id);
 
 bool meson_tx_get_used_state(struct meson_tx_dev *base)
 {
-	struct meson_tx_log *tx_log = meson_get_tx_log(base);
-
-	if (!base) {
-		TX_ERROR(tx_log, "[%s]: invalid input param\n", __func__);
+	if (!base)
 		return false;
-	}
+
 	return base->already_used_state;
 }
 EXPORT_SYMBOL(meson_tx_get_used_state);
@@ -95,7 +87,7 @@ static u32 meson_tx_get_connector_type(struct meson_tx_dev *base)
 	u32 type = DRM_MODE_SUBCONNECTOR_HDMIA;
 
 	if (!base)
-		return DRM_MODE_SUBCONNECTOR_HDMIA;
+		return type;
 
 	type = base->conn_dev.connector_type;
 	if (type > DRM_MODE_CONNECTOR_MESON_TX_DP_START &&
@@ -116,10 +108,12 @@ struct meson_tx_log *meson_get_tx_log(struct meson_tx_dev *tx_dev)
 /* for bootup/resume */
 void meson_tx_plugin_unlocked(struct meson_tx_dev *tx_dev)
 {
-	struct meson_tx_log *tx_log = meson_get_tx_log(tx_dev);
+	struct meson_tx_log *tx_log;
 
 	if (!tx_dev)
 		return;
+
+	tx_log = meson_get_tx_log(tx_dev);
 	/*
 	 * only happen in such case:
 	 * hpd high when suspend->plugout->plugin->late resume, the
@@ -138,7 +132,7 @@ void meson_tx_plugin_unlocked(struct meson_tx_dev *tx_dev)
 	tx_dev->already_used_state = 1;
 	tx_dev->hpd_state = true;
 
-	if (tx_dev->ops->hpd_plugin)
+	if (tx_dev->ops && tx_dev->ops->hpd_plugin)
 		tx_dev->ops->hpd_plugin(tx_dev);
 	meson_tx_notify_hpd_status(tx_dev, false);
 }
@@ -147,6 +141,9 @@ void meson_tx_plugin_unlocked(struct meson_tx_dev *tx_dev)
 void meson_tx_plugin_handler(void *para)
 {
 	struct meson_tx_dev *tx_dev = (struct meson_tx_dev *)para;
+
+	if (!tx_dev)
+		return;
 
 	mutex_lock(&tx_dev->set_mode_mutex);
 	meson_tx_plugin_unlocked(tx_dev);
@@ -158,10 +155,11 @@ void meson_tx_plugin_handler(void *para)
 /* for bootup/resume */
 void meson_tx_plugout_unlocked(struct meson_tx_dev *tx_dev)
 {
-	struct meson_tx_log *tx_log = meson_get_tx_log(tx_dev);
+	struct meson_tx_log *tx_log;
 
 	if (!tx_dev)
 		return;
+	tx_log = meson_get_tx_log(tx_dev);
 	if (!tx_dev->hpd_state) {
 		TX_DEBUG(tx_log, "continuous plugout handler, send TX_LINK_UNSTABLE uevent\n");
 		meson_tx_event_mgr_send_uevent(tx_dev->event_mgr,
@@ -177,7 +175,7 @@ void meson_tx_plugout_unlocked(struct meson_tx_dev *tx_dev)
 	}
 	tx_dev->hpd_state = false;
 	tx_dev->hw_sequence_id = 0;
-	if (tx_dev->ops->hpd_plugout)
+	if (tx_dev->ops && tx_dev->ops->hpd_plugout)
 		tx_dev->ops->hpd_plugout(tx_dev);
 
 	meson_tx_notify_hpd_status(tx_dev, false);
@@ -225,6 +223,7 @@ static int meson_tx_task_init(struct meson_tx_dev *tx_dev, struct meson_tx_hw *t
 		pr_err("%s NULL tx_dev or tx_hw pointer\n", __func__);
 		return -EINVAL;
 	}
+
 	tx_dev->task_mgr = tx_task_mgr_init();
 	if (!tx_dev->task_mgr)
 		return -ENOMEM;
@@ -246,6 +245,9 @@ static void meson_tx_task_release(struct meson_tx_dev *tx_dev)
 {
 	struct tx_task_manager *tx_task = (struct tx_task_manager *)tx_dev->task_mgr;
 
+	if (!tx_dev->tx_hw_base)
+		return;
+
 	kfree(tx_dev->tx_hw_base->event_ops);
 	tx_dev->tx_hw_base->event_ops = NULL;
 
@@ -254,12 +256,35 @@ static void meson_tx_task_release(struct meson_tx_dev *tx_dev)
 
 int meson_tx_sysfs_create(struct meson_tx_dev *tx_dev)
 {
-	tx_dev->dev = tx_dev->conn_dev.conn->kdev;
-	// do common sysfs create
-	if (tx_dev->ops->create_sysfs)
-		tx_dev->ops->create_sysfs(tx_dev);
+	struct device *dev;
+	int ret;
 
-	meson_tx_event_mgr_set_uevent_dev(tx_dev->event_mgr, tx_dev->dev, dev_name(tx_dev->dev));
+	if (!tx_dev)
+		return -EINVAL;
+
+	if (!tx_dev->conn_dev.conn)
+		return -ENODEV;
+
+	dev = tx_dev->conn_dev.conn->kdev;
+	if (!dev)
+		return -ENODEV;
+
+	if (!tx_dev->ops || !tx_dev->event_mgr)
+		return -ENODEV;
+
+	tx_dev->dev = dev;
+
+	if (tx_dev->ops && tx_dev->ops->create_sysfs) {
+		ret = tx_dev->ops->create_sysfs(tx_dev);
+		if (ret) {
+			tx_dev->dev = NULL;
+			return ret;
+		}
+	}
+
+	meson_tx_event_mgr_set_uevent_dev(tx_dev->event_mgr,
+			dev, dev_name(dev));
+
 	return 0;
 }
 EXPORT_SYMBOL(meson_tx_sysfs_create);
@@ -267,7 +292,7 @@ EXPORT_SYMBOL(meson_tx_sysfs_create);
 void meson_tx_sysfs_remove(struct meson_tx_dev *tx_dev)
 {
 	// do common sysfs remove
-	if (tx_dev->ops->remove_sysfs)
+	if (tx_dev->ops && tx_dev->ops->remove_sysfs)
 		tx_dev->ops->remove_sysfs(tx_dev);
 }
 EXPORT_SYMBOL(meson_tx_sysfs_remove);
@@ -381,6 +406,47 @@ bool meson_tx_edid_validate_vic(struct rx_cap *rxcap, u32 vic)
 	return edid_matched;
 }
 
+/* Due to dtd timing has no vic, name, h/v_back, h/v_pict, ...
+ * so here need to compare the timing related fields
+ */
+static bool compare_dtd_timing(struct tx_timing *t0, struct tx_timing *t1)
+{
+	if (!t0 || !t1)
+		return false;
+
+	if (t0->pi_mode == t1->pi_mode &&
+	    t0->pixel_freq == t1->pixel_freq &&
+	    t0->h_total == t1->h_total &&
+	    t0->h_blank == t1->h_blank &&
+	    t0->h_front == t1->h_front &&
+	    t0->h_sync == t1->h_sync &&
+	    t0->h_active == t1->h_active &&
+	    t0->v_total == t1->v_total &&
+	    t0->v_blank == t1->v_blank &&
+	    t0->v_front == t1->v_front &&
+	    t0->v_sync == t1->v_sync &&
+	    t0->v_active == t1->v_active &&
+	    t0->h_pol == t1->h_pol &&
+	    t0->v_pol == t1->v_pol &&
+	    t0->h_freq == t1->h_freq &&
+	    t0->v_freq == t1->v_freq)
+		return true;
+	return false;
+}
+
+static bool meson_tx_edid_validate_rx_dtd_timing(struct rx_cap *prxcap, struct tx_timing *timing)
+{
+	int i;
+
+	if (!prxcap || !timing)
+		return false;
+	for (i = 0; i < prxcap->dtd_vesa_timing_count && i < MAX_DTD_COUNT; i++) {
+		if (compare_dtd_timing(&prxcap->dtd_vesa_timing[i], timing))
+			return true;
+	}
+	return false;
+}
+
 /* check vic support y420 and supported by EDID */
 bool meson_tx_edid_check_y420_support(struct rx_cap *prxcap, enum hdmi_vic vic)
 {
@@ -429,6 +495,8 @@ bool meson_tx_edid_validate_timing(struct tx_timing *timing, struct rx_cap *rx_c
 	 */
 	if (timing->vic)
 		ret = meson_tx_edid_validate_vic(rx_cap, timing->vic);
+	else
+		ret = meson_tx_edid_validate_rx_dtd_timing(rx_cap, timing);
 	if (ret)
 		return true;
 
@@ -436,6 +504,9 @@ bool meson_tx_edid_validate_timing(struct tx_timing *timing, struct rx_cap *rx_c
 	disp_cap = &rx_cap->disp_id_cap;
 	if (disp_cap->version == 0)
 		return ret;
+	if (!disp_cap->timing)
+		return ret;
+
 	for (idx = 0; idx < disp_cap->timing_count; idx++) {
 		array_idx = idx / BLK_TIMING_CNT;
 		remainder = idx % BLK_TIMING_CNT;
@@ -585,6 +656,11 @@ bool meson_tx_edid_validate_color(struct meson_tx_dev *tx_base, struct tx_timing
 		}
 	} else if (cs == HDMI_COLORSPACE_RGB) {
 		enum hdmi_color_depth rx_rgb_max_dc = COLORDEPTH_24B;
+
+		if (rx_cap->dc_18bit)
+			rx_rgb_max_dc = COLORDEPTH_18B;
+		if (rx_cap->dc_24bit)
+			rx_rgb_max_dc = COLORDEPTH_24B;
 		/* Always assume RX supports RGB444 */
 		if (rx_cap->dc_30bit || dv->sup_10b_12b_444 == 0x1)
 			rx_rgb_max_dc = COLORDEPTH_30B;
@@ -631,8 +707,13 @@ void meson_tx_parse_color_attr(char const *attr_str,
 {
 	int i;
 
+	if (!attr_str || !cs || !cd || !cr)
+		return;
+
 	/* parse color depth */
 	for (i = 0; i < sizeof(parse_cd_) / sizeof(struct parse_cd); i++) {
+		if (!parse_cd_[i].name)
+			continue;
 		if (strstr(attr_str, parse_cd_[i].name)) {
 			*cd = parse_cd_[i].cd;
 			break;
@@ -644,6 +725,8 @@ void meson_tx_parse_color_attr(char const *attr_str,
 
 	/* parse color space */
 	for (i = 0; i < sizeof(parse_cs_) / sizeof(struct parse_cs); i++) {
+		if (!parse_cs_[i].name)
+			continue;
 		if (strstr(attr_str, parse_cs_[i].name)) {
 			*cs = parse_cs_[i].cs;
 			break;
@@ -721,11 +804,12 @@ int meson_tx_format_para_init(struct meson_tx_dev *tx_dev, struct tx_timing *tim
 	else if (para->timing.name)
 		memcpy(para->name, para->timing.name, sizeof(para->name));
 	else
-		sprintf(para->name, "%dx%d%s%dhz", timing->h_active, timing->v_active,
+		snprintf(para->name, sizeof(para->name), "%dx%d%s%dhz",
+			timing->h_active, timing->v_active,
 			timing->pi_mode ? "p" : "i", para->timing.v_freq / 1000);
 
 	/* build hw fmt_para */
-	if (tx_dev->ops->build_hw_fmt_para)
+	if (tx_dev->ops && tx_dev->ops->build_hw_fmt_para)
 		return tx_dev->ops->build_hw_fmt_para(tx_dev, para);
 
 	return 0;
@@ -737,12 +821,12 @@ int meson_tx_validate_mode(struct meson_tx_dev *tx_dev, struct meson_tx_state *n
 {
 	int ret = 0;
 	struct meson_tx_format_para *new_sw_para;
-	struct meson_tx_log *tx_log = meson_get_tx_log(tx_dev);
+	struct meson_tx_log *tx_log;
 
-	if (!tx_dev || !new_state) {
-		TX_ERROR(tx_log, "[%s]: invalid input param\n", __func__);
+	if (!tx_dev || !new_state)
 		return -EINVAL;
-	}
+
+	tx_log = meson_get_tx_log(tx_dev);
 	new_sw_para = &new_state->para;
 
 	if (new_state->sequence_id != tx_dev->hw_sequence_id) {
@@ -753,10 +837,12 @@ int meson_tx_validate_mode(struct meson_tx_dev *tx_dev, struct meson_tx_state *n
 	}
 
 	mutex_lock(&tx_dev->valid_mode_mutex);
-	ret = tx_dev->ops->validate_fmt_para(tx_dev, new_state);
-	if (ret)
-		TX_DEBUG(tx_log, "validate format para [%s,cs:%d,cd:%d] return error %d\n",
-			     new_sw_para->name, new_sw_para->cs, new_sw_para->cd, ret);
+	if (tx_dev->ops && tx_dev->ops->validate_fmt_para) {
+		ret = tx_dev->ops->validate_fmt_para(tx_dev, new_state);
+		if (ret)
+			TX_DEBUG(tx_log, "validate format para [%s,cs:%d,cd:%d] return error %d\n",
+				     new_sw_para->name, new_sw_para->cs, new_sw_para->cd, ret);
+	}
 out:
 	mutex_unlock(&tx_dev->valid_mode_mutex);
 	return ret;
@@ -765,10 +851,14 @@ EXPORT_SYMBOL(meson_tx_validate_mode);
 
 int meson_tx_build_clk_param(struct meson_tx_dev *tx_dev, struct meson_tx_format_para *para)
 {
-	struct meson_tx_log *tx_log = meson_get_tx_log(tx_dev);
+	struct meson_tx_log *tx_log;
 
-	if (!tx_dev || !para) {
-		TX_ERROR(tx_log, "[%s]: invalid input param\n", __func__);
+	if (!tx_dev || !para)
+		return -EINVAL;
+
+	tx_log = meson_get_tx_log(tx_dev);
+	if (!tx_dev->tx_hw_base || !tx_dev->tx_hw_base->tx_clk) {
+		TX_ERROR(tx_log, "[%s]: invalid tx_hw_base/tx_clk\n", __func__);
 		return -EINVAL;
 	}
 	para->vc_id = tx_dev->enc_idx;

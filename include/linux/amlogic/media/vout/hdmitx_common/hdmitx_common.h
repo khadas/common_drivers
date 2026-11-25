@@ -440,8 +440,8 @@ struct hdmitx_common {
 	struct st_debug_param debug_param;
 	struct dentry *hdmitx_file_dbgfs;
 	struct proc_dir_entry *hdmitx_proc_dbgfs;
-	/* hdmitx bist */
-	unsigned int bist_lock:1;
+	/* hdmitx bist 0 = off, 1~n = bist type */
+	unsigned int bist_lock;
 
 	/**********only used for hdmitx20**********/
 	/* in board dts file, here can add
@@ -541,6 +541,8 @@ int hdmitx_common_set_allm_mode(struct hdmitx_common *tx_comm, int mode);
 #define AVMUTE_PATH_2 0x40 //mute by upstream side request re-auth
 #define AVMUTE_PATH_DRM 0x20 //called by drm;
 #define AVMUTE_PATH_HDMITX 0x10 //internal use
+#define I2S_CLK 0
+#define SPDIF_CLK 1
 
 int hdmitx_common_avmute_locked(struct hdmitx_common *tx_comm,
 		int mute_flag, int mute_path_hint);
@@ -702,6 +704,8 @@ unsigned short hdmitx_common_get_left_bar(struct hdmitx_common *tx_comm);
 unsigned short hdmitx_common_get_right_bar(struct hdmitx_common *tx_comm);
 unsigned char hdmitx_common_get_drm_eotf(struct hdmitx_common *tx_comm);
 unsigned char hdmitx_common_get_audio_channel(struct hdmitx_common *tx_comm);
+u64 hdmitx_common_get_audio_channel_status(struct hdmitx_common *tx_comm);
+unsigned int hdmitx_common_get_aud_tohdmi_clk(struct hdmitx_common *tx_comm, int clk_id);
 enum hdmi_audio_coding_type hdmitx_common_get_audio_coding_type(struct hdmitx_common *tx_comm);
 enum hdmi_audio_sample_size hdmitx_common_get_audio_sample_size(struct hdmitx_common *tx_comm);
 enum hdmi_audio_sample_frequency

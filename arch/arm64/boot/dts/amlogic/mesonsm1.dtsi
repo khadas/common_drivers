@@ -1350,7 +1350,7 @@ usbphy0: usbphy0@ffe09000 {
 		status = "disabled";
 	};
 
-	cvbsout {
+	cvbsout: cvbsout{
 		compatible = "amlogic, cvbsout-sm1";
 		dev_name = "cvbsout";
 		status = "okay";

@@ -829,6 +829,9 @@ static ssize_t phy_store(struct device *dev,
 	 */
 	int delay_frame = 5;
 
+	if (!tx_hw)
+		return 0;
+
 	tx_hw->tmds_phy_op = TMDS_PHY_NONE;
 
 	HDMITX_INFO("%s %s\n", __func__, buf);
@@ -838,6 +841,8 @@ static ssize_t phy_store(struct device *dev,
 		/* for s5 frl mode */
 		hdmitx_hw_cntl(tx_hw, FRL_DISABLE_WORK, NULL, NULL);
 #endif
+		/* for android, forcely wait hdcp22 auth done before disable output */
+		hdmitx_hw_cntl(tx_hw, HDCP22_WAIT_AUTH_DONE, NULL, NULL);
 		tx_hw->tmds_phy_op = TMDS_PHY_DISABLE;
 		/*
 		 * It is necessary to finish disable phy during the vsync interrupt
@@ -876,6 +881,9 @@ static ssize_t phy_show(struct device *dev,
 	int state = 0;
 	struct hdmitx_common *tx_comm = dev_get_drvdata(dev);
 	struct hdmitx_hw_common *tx_hw = tx_comm->tx_hw;
+
+	if (!tx_hw)
+		return pos;
 
 	state = hdmitx_hw_cntl(tx_hw, PLATFORM_GET_PHY_STAT, NULL, NULL);
 	pos += snprintf(buf + pos, PAGE_SIZE, "%d\n", state);
@@ -918,6 +926,9 @@ static ssize_t _contenttype_mode_store(struct device *dev,
 	struct hdmitx_common *tx_comm = dev_get_drvdata(dev);
 	struct hdmitx_hw_common *tx_hw = tx_comm->tx_hw;
 	u32 arg = 0;
+
+	if (!tx_hw)
+		return 0;
 
 	HDMITX_INFO("store contenttype_mode as %s\n", buf);
 
@@ -1255,7 +1266,7 @@ static ssize_t valid_mode_store(struct device *dev,
 	bool valid_mode = false;
 	char cvalid_mode[32];
 	char modename[32], attrstr[32];
-	struct hdmi_format_para tst_para;
+	struct hdmi_format_para tst_para = {0};
 	enum hdmi_vic vic = HDMI_0_UNKNOWN;
 	char conv_name[32] = {0};
 	struct hdmitx_common *tx_comm = dev_get_drvdata(dev);
@@ -1362,6 +1373,9 @@ static ssize_t debug_store(struct device *dev,
 	struct hdmitx_common *tx_comm = dev_get_drvdata(dev);
 	struct hdmitx_hw_common *tx_hw = tx_comm->tx_hw;
 
+	if (!tx_hw)
+		return 0;
+
 	if (strncmp(buf, "hw ", 3) == 0) {
 		tx_hw->debug_func(tx_hw, buf + 3);
 	} else if (strncmp(buf, "sw ", 3) == 0) {
@@ -1404,6 +1418,9 @@ static ssize_t avmute_show(struct device *dev,
 	int pos = 0;
 	struct hdmitx_common *tx_comm = dev_get_drvdata(dev);
 	struct hdmitx_hw_common *tx_hw = tx_comm->tx_hw;
+
+	if (!tx_hw)
+		return pos;
 
 	ret = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVMUTE_ST, NULL, NULL);
 	pos += snprintf(buf + pos, PAGE_SIZE, "%d", ret);
@@ -1479,6 +1496,9 @@ static ssize_t config_csc_en_store(struct device *dev,
 	struct hdmitx_common *tx_comm = dev_get_drvdata(dev);
 	struct hdmitx_hw_common *tx_hw = tx_comm->tx_hw;
 
+	if (!tx_hw)
+		return 0;
+
 	HDMITX_INFO("store config_csc_en as %s\n", buf);
 
 	if (com_str(buf, "0"))
@@ -1499,6 +1519,11 @@ static ssize_t soundbar_en_show(struct device *dev,
 	int pos = 0;
 	struct hdmitx_common *tx_comm = dev_get_drvdata(dev);
 
+	if (!tx_comm || !tx_comm->event_mgr) {
+		pos += snprintf(buf + pos, PAGE_SIZE, "%d\n\r", 0);
+		return pos;
+	}
+
 	pos += snprintf(buf + pos, PAGE_SIZE, "%d\n\r",
 		tx_comm->event_mgr->soundbar_en_flag);
 
@@ -1518,6 +1543,10 @@ static ssize_t soundbar_en_store(struct device *dev,
 	struct hdmitx_common *tx_comm = dev_get_drvdata(dev);
 
 	mutex_lock(&tx_comm->hdmimode_mutex);
+	if (!tx_comm->event_mgr) {
+		mutex_unlock(&tx_comm->hdmimode_mutex);
+		return count;
+	}
 	if (com_str(buf, "0")) {
 		soundbar_en = 0;
 		if (tx_comm->hpd_state)
@@ -1543,6 +1572,9 @@ static ssize_t hdmi_hdr_status_show(struct device *dev,
 	enum hdmi_tf_type type = HDMI_NONE;
 	struct hdmitx_common *tx_comm = dev_get_drvdata(dev);
 	struct hdmitx_hw_common *tx_hw = tx_comm->tx_hw;
+
+	if (!tx_hw)
+		return 0;
 
 	type = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_CUVA_ST, NULL, NULL);
 	if (type) {
@@ -1635,6 +1667,9 @@ static ssize_t rxsense_state_show(struct device *dev,
 	int sense;
 	struct hdmitx_common *tx_comm = dev_get_drvdata(dev);
 	struct hdmitx_hw_common *tx_hw = tx_comm->tx_hw;
+
+	if (!tx_hw)
+		return pos;
 
 	sense = hdmitx_hw_cntl(tx_hw, PLATFORM_RXSENSE, NULL, NULL);
 
@@ -1781,8 +1816,12 @@ ssize_t hdcp_lstore_show(struct device *dev,
 {
 	int pos = 0;
 	struct hdmitx_common *tx_comm = dev_get_drvdata(dev);
-	u32 lstore = tx_comm->hdcptx_comm.hdcp_lstore;
+	u32 lstore = 0;
 
+	if (!tx_comm || !tx_comm->tx_hw)
+		return 0;
+
+	lstore = tx_comm->hdcptx_comm.hdcp_lstore;
 	if (lstore < 0x10) {
 		lstore = 0;
 		if (hdmitx_hw_cntl(tx_comm->tx_hw, HDCP_14_LSTORE, NULL, NULL))
@@ -1838,6 +1877,9 @@ ssize_t hdcp_mode_show(struct device *dev,
 	unsigned int hdcp_ret = 0;
 	struct hdmitx_common *tx_comm = dev_get_drvdata(dev);
 	struct hdmitx_hw_common *tx_hw = tx_comm->tx_hw;
+
+	if (!tx_hw)
+		return pos;
 
 	switch (tx_comm->hdcptx_comm.hdcp_mode) {
 	case 1:
@@ -1911,6 +1953,9 @@ static ssize_t hdcp_clkdis_store(struct device *dev,
 	struct hdmitx_hw_common *tx_hw = tx_comm->tx_hw;
 	bool arg = false;
 
+	if (!tx_hw)
+		return 0;
+
 	if (tx_comm->hdmi_init == HDMITX20) {
 		arg = buf[0] == '1';
 		hdmitx_hw_cntl(tx_hw, HDCP_CLKDIS, (void *)&arg, NULL);
@@ -1926,6 +1971,9 @@ static ssize_t hdcp_pwr_store(struct device *dev,
 {
 	struct hdmitx_common *tx_comm = dev_get_drvdata(dev);
 	struct hdmitx_hw_common *tx_hw = tx_comm->tx_hw;
+
+	if (!tx_hw)
+		return 0;
 
 	if (tx_comm->hdmi_init == HDMITX20) {
 		if (buf[0] == '1') {
@@ -2009,6 +2057,9 @@ static ssize_t hdcp_topo_info_show(struct device *dev,
 	struct hdmitx_common *tx_comm = dev_get_drvdata(dev);
 	struct hdmitx_hw_common *tx_hw = tx_comm->tx_hw;
 	struct hdcprp_topo *topoinfo = NULL;
+
+	if (!tx_hw)
+		return pos;
 
 	if (tx_comm->hdmi_init == HDMITX20) {
 		topoinfo = tx_comm->topo_info;
@@ -2115,6 +2166,9 @@ static ssize_t hdcp22_type_store(struct device *dev,
 	struct hdmitx_common *tx_comm = dev_get_drvdata(dev);
 	struct hdmitx_hw_common *tx_hw = tx_comm->tx_hw;
 
+	if (!tx_hw)
+		return 0;
+
 	if (tx_comm->hdmi_init == HDMITX20) {
 		if (buf[0] == '1')
 			type = 1;
@@ -2199,6 +2253,9 @@ static ssize_t hdcp_repeater_show(struct device *dev,
 	struct hdmitx_common *tx_comm = dev_get_drvdata(dev);
 	struct hdmitx_hw_common *tx_hw = tx_comm->tx_hw;
 
+	if (!tx_hw)
+		return pos;
+
 	if (tx_comm->hdcptx_comm.hdcp_mode == 1)
 		tx_comm->hdcptx_comm.hdcp_bcaps_repeater = hdmitx_hw_cntl(tx_hw,
 			HDCP14_GET_BCAPS_RP, NULL, NULL);
@@ -2230,6 +2287,9 @@ static ssize_t hdcp_ctrl_store(struct device *dev,
 	struct hdmitx_common *tx_comm = dev_get_drvdata(dev);
 	struct hdmitx_hw_common *tx_hw = tx_comm->tx_hw;
 	u32 arg;
+
+	if (!tx_hw)
+		return 0;
 
 	if (hdmitx_hw_cntl(tx_hw, HDCP_14_LSTORE, NULL, NULL) == 0)
 		return count;
@@ -2280,6 +2340,9 @@ static ssize_t hdcp22_top_reset_store(struct device *dev,
 	struct hdmitx_common *tx_comm = dev_get_drvdata(dev);
 	struct hdmitx_hw_common *tx_hw = tx_comm->tx_hw;
 	bool arg = true;
+
+	if (!tx_hw)
+		return 0;
 
 	mutex_lock(&tx_comm->hdmimode_mutex);
 	/* should not reset hdcp2.2 after hdcp2.2 auth start */

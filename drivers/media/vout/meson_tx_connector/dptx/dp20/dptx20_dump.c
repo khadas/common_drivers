@@ -77,6 +77,17 @@ static int dump_regs_show(struct seq_file *s, void *p)
 	/* 0xFF500000 + (0x2786 << 2) - 0xFF500000 + (0x282d << 2) */
 	dump32(s, VPU_DISP_VIU0_CTRL, VPU_HDMI_MATRIX_EN_CTRL);
 	/*
+	 * VPU_HDMI_IF1
+	 * The register has an offset of 0x200
+	 */
+	/* 0xFF500000 + (0x2800 << 2) + 0x200 */
+	dump32(s, VPU_HDMI_SETTING + 0x200, VPU_HDMI_SETTING + 0x200);
+	/* 0xFF500000 + (0x2802 << 2) + 0x200 */
+	dump32(s, VPU_HDMI_FMT_CTRL + 0x200, VPU_HDMI_FMT_CTRL + 0x200);
+	/* 0xFF500000 + (0x281c << 2) + 0x200 */
+	dump32(s, VPU_HDMI_DITH_CNTL + 0x200, VPU_HDMI_DITH_CNTL + 0x200);
+
+	/*
 	 * PAD_CTRL
 	 * 0xFE004000 + (0x000b << 2) = 0xFE00402c
 	 */
@@ -98,8 +109,17 @@ static const struct proc_ops dump_bus_reg_pops = {
 /* dump dp phy and pll status and registers */
 static int dump_dp_phy_pll_show(struct seq_file *s, void *p)
 {
+	/*
+	 * s->private may be NULL (e.g. when the proc file is opened before
+	 * single_open() associates private data), so guard before use.
+	 */
 	struct dptx_common *tx_comm = s->private;
-	struct meson_tx_hw *tx_hw = &tx_comm->hw_comm->hw_base;
+	struct meson_tx_hw *tx_hw;
+
+	if (!tx_comm || !tx_comm->hw_comm)
+		return 0;
+
+	tx_hw = &tx_comm->hw_comm->hw_base;
 
 	seq_puts(s, "\n--------DPTx phy dump--------\n");
 	meson_tx_phy_dump_reg(tx_hw->tx_phy, s);
@@ -123,11 +143,16 @@ static int dump_dptxpkt_show(struct seq_file *s, void *p)
 {
 	struct dptx_common *tx_comm = s->private;
 	int i, j;
-	u8 vc_id = tx_comm->base.sw_fmt_para.vc_id;
 	u8 body[DP_INFOFRAME_TOTAL_SZ] = {0};
 	bool pkt_enable = false;
 	u32 reg;
 	u32 val;
+	u8 vc_id;
+
+	if (!tx_comm || !tx_comm->hw_comm)
+		return 0;
+
+	vc_id = tx_comm->base.sw_fmt_para.vc_id;
 
 	seq_puts(s, "\n--------DPTx packet information--------\n");
 	seq_puts(s, "infoframe[0]-vsif\n");
@@ -384,12 +409,20 @@ static int dump_dptx_basic_config_show(struct seq_file *s, void *p)
 		break;
 	}
 	seq_printf(s, "%s\n", conf);
+	seq_printf(s, "hdr_priority: 0x%x\n", tx_comm->hdr_priority);
 	seq_puts(s, "hdr_status:");
-	if (tx_comm->hdr_transfer_feature == T_SMPTE_ST_2084 &&
-			tx_comm->hdr_color_feature == C_BT2020)
-		seq_puts(s, "Display_HDR");
-	else
+	switch (tx_comm->hdr_state->dp_hdr_status) {
+	case HDR10:
+	case DISPLAY_HDR:
+		seq_puts(s, "DISPLAY_HDR");
+		break;
+	case HDR10_PLUS:
+		seq_puts(s, "HDR10_PLUS");
+		break;
+	default:
 		seq_puts(s, "SDR");
+		break;
+	}
 	seq_puts(s, "\n");
 
 	timing = &tx_dev->sw_fmt_para.timing;
@@ -463,6 +496,11 @@ static int dump_dprx_edid_show(struct seq_file *s, void *p)
 	int len = EDID_BUF_SIZE;
 	struct dptx_common *tx_comm = s->private;
 
+	if (!tx_comm) {
+		pr_err("%s: tx_comm is NULL\n", __func__);
+		return -EINVAL;
+	}
+
 	seq_puts(s, "\n--------DPRx Raw EDID data--------\n");
 	buf = kzalloc(len,  GFP_KERNEL);
 	if (!buf) {
@@ -471,7 +509,7 @@ static int dump_dprx_edid_show(struct seq_file *s, void *p)
 	}
 	meson_tx_show_rawedid(tx_comm->base.edid_buf, buf,
 			tx_comm->base.conn_dev.connector_type, len);
-	seq_printf(s, buf);
+	seq_printf(s, "%s", buf);
 	kfree(buf);
 	return 0;
 }
@@ -493,6 +531,11 @@ static int dump_dprx_edid_parsing_show(struct seq_file *s, void *p)
 	char *buf = NULL;
 	int len = EDID_BUF_SIZE;
 	struct dptx_common *tx_comm = s->private;
+
+	if (!tx_comm) {
+		seq_puts(s, "dp edid parsing tx_comm is NULL\n");
+		return -EINVAL;
+	}
 
 	seq_puts(s, "\n--------DPRx EDID parsing--------\n");
 	buf = kzalloc(len, GFP_KERNEL);
@@ -524,6 +567,11 @@ static int dump_dprx_displayid_parsing_show(struct seq_file *s, void *p)
 	char *buf = NULL;
 	int len = EDID_BUF_SIZE;
 	struct dptx_common *tx_comm = s->private;
+
+	if (!tx_comm) {
+		seq_puts(s, "dp displayid parsing tx_comm is null\n");
+		return -1;
+	}
 
 	seq_puts(s, "\n--------DPRx DisplayID parsing--------\n");
 	buf = kzalloc(len, GFP_KERNEL);
@@ -731,7 +779,7 @@ static const char *decode_downstream_port_present(const u8 *dpcd, u8 value, char
 /* 0x006: DP_MAIN_LINK_CHANNEL_CODING */
 static const char *decode_main_link_channel_coding(const u8 *dpcd, u8 value, char *buf, size_t len)
 {
-	bool support = !!(value & DP_MAIN_LINK_CHANNEL_CODING);
+	bool support = !!(value & DP_CAP_ANSI_8B10B);
 
 	snprintf(buf, len, "ANSI 8B/10B %s ", support ? "Supported" : "Not Supported");
 	return buf;
@@ -823,7 +871,7 @@ static const char *decode_training_aux_rd_interval(const u8 *dpcd, u8 value, cha
 	u8 interval = value & DP_TRAINING_AUX_RD_MASK;
 	bool extended = !!(value & DP_EXTENDED_RECEIVER_CAP_FIELD_PRESENT);
 
-	snprintf(buf, len, "Interval=%d us, Extended Cap=%d",
+	snprintf(buf, len, "Interval=%d, Extended Cap=%d",
 			interval, extended);
 	return buf;
 }
@@ -973,6 +1021,10 @@ static int dump_dprx_dpcd_parsing_show(struct seq_file *s, void *p)
 	struct dptx_common *tx_comm = s->private;
 	int ret;
 
+	/*
+	 * tx_comm is already checked for NULL here before any dereference,
+	 * which protects the later access of tx_comm->base.dpcd_buf.
+	 */
 	if (!tx_comm)
 		return -EINVAL;
 
@@ -1004,7 +1056,14 @@ static const struct proc_ops dump_dprx_dpcd_parsing_pops = {
 static int decode_dptx_hw(struct seq_file *s, struct dptx_hw_status_st *hw_st)
 {
 	u32 value = 0;
-	struct dptx_common *tx_comm = s->private;
+	struct dptx_common *tx_comm = NULL;
+
+	if (!s || !hw_st)
+		return -EINVAL;
+
+	tx_comm = s->private;
+	if (!tx_comm || !tx_comm->hw_comm)
+		return -EINVAL;
 
 	value = dptx20_reg_read(tx_comm->hw_comm, CORE_LEVEL, hw_st->hw_reg_addr);
 	seq_printf(s, "[0x%03x]=0x%08x %s\n", hw_st->hw_reg_addr, value, hw_st->hw_reg_name + 7);

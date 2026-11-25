@@ -61,7 +61,7 @@ enum hdcptx_oprcmd {
 	HDCP14_LOADKEY,
 	HDCP14_RESULT,
 	HDCP22_KEY_READY,
-	/* not used */
+
 	HDCP22_LOADKEY,
 	HDCP22_RESULT,
 	HDCP22_SET_TOPO,

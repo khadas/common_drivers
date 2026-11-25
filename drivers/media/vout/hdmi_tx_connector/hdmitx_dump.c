@@ -14,15 +14,15 @@
 int dump_hdmitx_basic_config(struct seq_file *s, void *p)
 {
 	struct hdmitx_common *tx_comm = s->private;
-	struct hdmitx_hw_common *hw_comm  = tx_comm->tx_hw;
-	struct hdmi_format_para *para = &tx_comm->fmt_para;
-	struct hdmi_timing *timing = &para->timing;
+	struct hdmitx_hw_common *hw_comm  = NULL;
+	struct hdmi_format_para *para = NULL;
+	struct hdmi_timing *timing = NULL;
 	char fmt_attr[16] = {0};
 	u8 *conf;
 	u8 *tmp;
 	u32 colormetry;
 	u32 hcnt, vcnt;
-	u8 bksv_buf[5];
+	u8 bksv_buf[5] = {0};
 	int cs, cd, i;
 	char buf[512];
 	enum hdmi_vic vic;
@@ -32,6 +32,13 @@ int dump_hdmitx_basic_config(struct seq_file *s, void *p)
 	enum hdmi_tf_type type = HDMI_NONE;
 	u32 hdcp_ret = 0;
 	u32 hdcp_lstore = 0;
+
+	if (!tx_comm || !tx_comm->tx_hw)
+		return 0;
+
+	hw_comm  = tx_comm->tx_hw;
+	para = &tx_comm->fmt_para;
+	timing = &para->timing;
 
 	seq_puts(s, "\n--------basic config--------\n");
 	seq_puts(s, "******hdmi video config******\n");
@@ -481,29 +488,43 @@ int hdmirx_info_show(struct seq_file *s, void *v)
 	char *buf = NULL;
 	int len;
 	struct hdmitx_common *tx_comm = s->private;
-	struct rx_cap *prxcap = &tx_comm->rxcap;
-	const struct dv_info *dv = &prxcap->dv_info;
-	const struct hdr_info *hdr = &prxcap->hdr_info;
-	const struct cuva_info *cuva = &hdr->cuva_info;
-	const struct hdr10_plus_info *hdr10p = &hdr->hdr10plus_info;
-	const struct sbtm_info *sbtm = &hdr->sbtm_info;
+	struct rx_cap *prxcap = NULL;
+	const struct dv_info *dv = NULL;
+	const struct hdr_info *hdr = NULL;
+	const struct cuva_info *cuva = NULL;
+	const struct hdr10_plus_info *hdr10p = NULL;
+	const struct sbtm_info *sbtm = NULL;
 	const struct hdmi_timing *timing = NULL;
 	const char *mode_name;
 	enum hdmi_vic vic;
-	int vic_len = prxcap->VIC_count + VESA_MAX_TIMING;
-	int *edid_vics = kcalloc(vic_len, sizeof(int), GFP_KERNEL);
+	int vic_len = 0;
+	int *edid_vics = NULL;
 	enum hdmi_vic prefer_vic = HDMI_0_UNKNOWN;
 	int hdr10plus_supported = 0;
 
+	if (!tx_comm) {
+		HDMITX_ERROR("%s: tx_comm is NULL\n", __func__);
+		return 0;
+	}
+
+	prxcap = &tx_comm->rxcap;
+	dv = &prxcap->dv_info;
+	hdr = &prxcap->hdr_info;
+	cuva = &hdr->cuva_info;
+	hdr10p = &hdr->hdr10plus_info;
+	sbtm = &hdr->sbtm_info;
+	vic_len = prxcap->VIC_count + VESA_MAX_TIMING;
+	edid_vics = kcalloc(vic_len, sizeof(int), GFP_KERNEL);
 	if (!edid_vics) {
-		HDMITX_ERROR("%s alloc fail\n", __func__);
+		HDMITX_ERROR("%s edid_vics alloc fail\n", __func__);
 		return 0;
 	}
 
 	len = 2048;
 	buf = kcalloc(len, sizeof(char), GFP_KERNEL);
 	if (!buf) {
-		HDMITX_ERROR("%s kcalloc failed\n", __func__);
+		kfree(edid_vics);
+		HDMITX_ERROR("%s buf kcalloc failed\n", __func__);
 		return 0;
 	}
 
@@ -541,7 +562,7 @@ int hdmirx_info_show(struct seq_file *s, void *v)
 	else
 		seq_puts(s, " sink\n");
 	hdmitx_edid_print_sink_cap(&tx_comm->rxcap, buf, len);
-	seq_printf(s, buf);
+	seq_printf(s, "%s", buf);
 	memset(buf, 0, len * sizeof(char));
 
 	seq_puts(s, "\n******dc_cap******\n");
@@ -821,7 +842,7 @@ int hdmirx_info_show(struct seq_file *s, void *v)
 
 	seq_puts(s, "\n******aud_cap******\n");
 	_show_aud_cap(prxcap, buf, len);
-	seq_printf(s, buf);
+	seq_printf(s, "%s", buf);
 
 	seq_printf(s, "content_cap: game(%d)/cinema(%d)/photo(%d)/graphics(%d), allm_cap: %d\n",
 		prxcap->cnc3, prxcap->cnc2, prxcap->cnc1, prxcap->cnc0, prxcap->allm);
@@ -838,9 +859,18 @@ void hdmitx_common_debugfs_init(struct hdmitx_common *tx_comm)
 	int count = 0;
 	int i;
 
+	if (!hw_comm)
+		return;
+
 	dbg_files = hw_comm->chip_data->hdmitx_ops->get_dbg_files();
 	count = hw_comm->chip_data->hdmitx_ops->get_dbg_files_count();
 	if (!tx_comm->hdmitx_file_dbgfs)
+		/*
+		 * Passing NULL as parent is the standard debugfs API usage
+		 * (creates the dir at the debugfs root). Coverity misreads
+		 * start_creating()'s ERR_PTR path as a NULL dereference.
+		 */
+		/* coverity[var_deref_model] */
 		tx_comm->hdmitx_file_dbgfs = debugfs_create_dir(DEVICE_NAME, NULL);
 
 	if (!tx_comm->hdmitx_file_dbgfs) {
@@ -866,6 +896,9 @@ void hdmitx_common_profs_init(struct hdmitx_common *tx_comm)
 	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
 	int count = 0;
 	int i;
+
+	if (!hw_comm)
+		return;
 
 	dbg_files = hw_comm->chip_data->hdmitx_ops->get_dbg_files();
 	count = hw_comm->chip_data->hdmitx_ops->get_dbg_files_count();

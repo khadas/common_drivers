@@ -94,7 +94,7 @@ struct hdmitx_event_mgr *hdmitx_event_mgr_create(struct platform_device *extcon_
 	struct device *uevent_dev)
 {
 	struct hdmitx_event_mgr *instance = kzalloc(sizeof(*instance), GFP_KERNEL);
-	struct blocking_notifier_head *notify_head = &instance->hdmitx_event_notify_list;
+	struct blocking_notifier_head *notify_head = NULL;
 	int ret = 0;
 
 	if (!instance) {
@@ -102,6 +102,7 @@ struct hdmitx_event_mgr *hdmitx_event_mgr_create(struct platform_device *extcon_
 		return NULL;
 	}
 
+	notify_head = &instance->hdmitx_event_notify_list;
 	/*uevent*/
 	instance->kobj = &uevent_dev->kobj;
 
@@ -191,6 +192,9 @@ int hdmitx_event_mgr_send_uevent(struct hdmitx_event_mgr *uevent_mgr,
 	char *envp[2];
 	int ret = 0;
 	bool extcon_event = false;
+
+	if (!uevent_mgr)
+		return ret;
 
 	for (event = hdmi_events; event->type != HDMITX_NONE_EVENT; event++) {
 		if (type == event->type)

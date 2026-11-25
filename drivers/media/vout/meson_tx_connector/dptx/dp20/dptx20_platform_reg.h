@@ -35,6 +35,12 @@
 #define CLKCTRL_DPTX_CLK_CTRL        CLKCTRL_REG_ADDR(0x00de)
 
 /* VPU_CTRL */
+#define ENCP_VIDEO_MODE_ADV           VPUCTRL_REG_ADDR(0x1b8e)
+#define VENC_VIDEO_TST_EN             VPUCTRL_REG_ADDR(0x1b70)
+#define VENC_VIDEO_TST_MDSEL          VPUCTRL_REG_ADDR(0x1b71)
+#define VENC_VIDEO_TST_Y              VPUCTRL_REG_ADDR(0x1b72)
+#define VENC_VIDEO_TST_CB             VPUCTRL_REG_ADDR(0x1b73)
+#define VENC_VIDEO_TST_CR             VPUCTRL_REG_ADDR(0x1b74)
 #define VPU_VIU_VENC_MUX_CTRL         VPUCTRL_REG_ADDR(0x271a)
 
 //Bit 31    lvds_out_enable[0]

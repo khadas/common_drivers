@@ -688,7 +688,11 @@
 };
 
 &amhdmitx {
-	status = "disabled";
+	status = "okay";
+};
+
+&cvbsout {
+	clk_path = <2>;
 };
 
 &drm_vpu {

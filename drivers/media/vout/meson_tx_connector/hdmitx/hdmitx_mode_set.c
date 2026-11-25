@@ -113,10 +113,12 @@ static int hdmitx_common_post_enable_mode(struct hdmitx_common *tx_comm,
 
 	/*
 	 * need set audio mode again when set video mode, so send the event
-	 * to audio hal to reset alsa and set audio mode
+	 * to audio hal to reset alsa and set audio mode;
+	 * meson tx connector ivcx don't send anymore
 	 */
-	meson_tx_event_mgr_send_uevent(tx_comm->base.event_mgr,
-		TX_VMODE_AUDIO_EVENT, true, true);
+	if (tx_comm->tx_hw->chip_data->chip_type < MESON_CPU_ID_T7)
+		meson_tx_event_mgr_send_uevent(tx_comm->base.event_mgr,
+			TX_VMODE_AUDIO_EVENT, true, true);
 
 	return 0;
 }
@@ -238,6 +240,10 @@ int set_disp_mode_debug(struct hdmitx_common *tx_comm, const char *mode, char *t
 	if (!strncmp(mode, "off", strlen("off")) ||
 		!strncmp(mode, "null", strlen("null")) ||
 		!strncmp(mode, "invalid", strlen("invalid"))) {
+		/* for mode switch test, wait hdcp22 auth done
+		 * before disable output/hdcp
+		 */
+		hdmitx_hw_cntl(tx_comm->tx_hw, HDCP22_WAIT_AUTH_DONE, NULL, NULL);
 		hdmitx_common_disable_mode(tx_comm, NULL);
 		HDMITX_INFO("%s: disable hdmi mode\n", __func__);
 		return 0;

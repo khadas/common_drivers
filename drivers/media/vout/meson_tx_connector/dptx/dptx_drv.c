@@ -18,6 +18,7 @@
 #include <linux/amlogic/media/vout/meson_tx_connector/dptx_common/dptx_audio.h>
 #include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_log.h>
 #include <drm/amlogic/meson_drm_bind.h>
+#include <linux/reboot.h>
 
 #include "meson_tx_internal.h"
 #include "meson_tx_event_mgr.h"
@@ -29,6 +30,8 @@
 #include "dptx_dump.h"
 #include "dptx_infoframe.h"
 #include "dptx_version.h"
+#include "dptx_hdr.h"
+#include "dp20/dptx_hw.h"
 
 #define DEVICE_NAME_DP "dptx"
 #define DPTX_DEV_COUNT 2
@@ -41,7 +44,7 @@ int dptx_early_suspend(void *h)
 	struct dptx_common *tx_comm = conn_to_dptx_common(&tx_dev->conn_dev);
 	u8 en = 0;
 
-	if (!tx_comm) {
+	if (!tx_comm || !tx_comm->base.tx_hw_base || !tx_comm->hw_comm) {
 		DPTX_ERROR("early suspend tx_comm is NULL\n");
 		return -EINVAL;
 	}
@@ -60,17 +63,13 @@ int dptx_early_suspend(void *h)
 	dptx_hw_cntl(tx_comm->base.tx_hw_base, DP_TRANSMITTER_OUTPUT_EN, &en, NULL);
 	/* clear vinfo */
 	dptx_reset_vinfo(&tx_comm->base.tx_vinfo);
-	/* clear hdr packet */
-	dptx_drm_infoframe_set(tx_comm->hw_comm, tx_comm->base.sw_fmt_para.vc_id, NULL);
-	tx_comm->hdr_transfer_feature = T_UNKNOWN;
-	tx_comm->hdr_color_feature = C_UNKNOWN;
-	/* clear hdr10plus packet */
-	dptx_hdr10p_vsif_rawset(tx_comm->hw_comm, tx_comm->base.sw_fmt_para.vc_id, NULL, NULL);
 
 	tx_comm->hw_comm->dptx_hw_output_ready = false;
 	if (tx_comm->hdcptx_comm.hdcptx_api && tx_comm->hdcptx_comm.hdcptx_api->hdcptx_disable)
 		tx_comm->hdcptx_comm.hdcptx_api->hdcptx_disable(tx_comm->hdcptx_priv);
 	tx_comm->base.ready = false;
+	/* clear hdr packet */
+	meson_tx_hdr_disable(tx_comm->hdr_state);
 	meson_tx_event_mgr_send_uevent(tx_comm->base.event_mgr,
 		TX_HDCPPWR_EVENT, MESON_TX_SUSPEND, false);
 	return 0;
@@ -210,7 +209,7 @@ static const struct component_ops dptx_bind_ops = {
 
 static u32 get_dt_node_u32(struct device_node *np, const char *name, u32 fallback)
 {
-	u32 val;
+	u32 val = 0;
 
 	if (of_property_read_u32(np, name, &val))
 		return fallback;
@@ -255,8 +254,11 @@ static int dptx_get_dt_info(struct platform_device *pdev,
 	/* edptx core control by external edptx drv by default */
 	tx_comm->ext_edptx_drv_en = !!get_dt_node_u32(np, "ext_edptx_en", 1);
 
+	tx_comm->meson_dptx_policy = get_dt_node_u32(np, "meson_dptx_policy", 0);
+
 	tx_dev->enc_idx = get_dt_node_u32(np, "enc_idx", 0);
 	DPTX_CORE_INFO(driver_tag, "%s: enc_idx %d\n", __func__, tx_dev->enc_idx);
+	hw_comm->enc_idx = tx_dev->enc_idx;
 	tx_dev->clk_idx = get_dt_node_u32(np, "clk_source_idx", tx_dev->enc_idx);
 	DPTX_CORE_INFO(driver_tag, "%s: clk_idx %d\n", __func__, tx_dev->clk_idx);
 
@@ -283,6 +285,42 @@ static int dptx_get_dt_info(struct platform_device *pdev,
 		hw_comm->dptx_irq_id = irq_index;
 	}
 
+	if (!tx_comm->is_edp_core) {
+		/*
+		 * When configured as different VENCs, the corresponding vsync interrupt
+		 * needs to be registered.
+		 *
+		 * viu1->venc0->enc_idx0->viu1_vsync
+		 * viu2->venc1->enc_idx1->viu2_vsync
+		 * viu3->venc2->enc_idx2->viu3_vsync
+		 */
+		if (tx_comm->base.enc_idx == 2) {
+			irq_index = platform_get_irq_byname(pdev, "viu3_vsync");
+			if (irq_index == -ENXIO) {
+				DPTX_CORE_ERROR("%s: dptx vsync3 irq No not found\n", __func__);
+				return -ENXIO;
+			}
+			hw_comm->irq_dptx_vsync = irq_index;
+		} else if (tx_comm->base.enc_idx == 1) {
+			irq_index = platform_get_irq_byname(pdev, "viu2_vsync");
+			if (irq_index == -ENXIO) {
+				DPTX_CORE_ERROR("%s: dptx vsync2 irq No not found\n", __func__);
+				return -ENXIO;
+			}
+			hw_comm->irq_dptx_vsync = irq_index;
+		} else if (tx_comm->base.enc_idx == 0) {
+			irq_index = platform_get_irq_byname(pdev, "viu1_vsync");
+			if (irq_index == -ENXIO) {
+				DPTX_CORE_ERROR("%s: dptx vsync1 irq No not found\n", __func__);
+				return -ENXIO;
+			}
+			hw_comm->irq_dptx_vsync = irq_index;
+		} else {
+			DPTX_CORE_ERROR("%s: dptx enc_idx is an invalid value\n", __func__);
+		}
+		DPTX_INFO("irq_dptx_vsync = %d\n", hw_comm->irq_dptx_vsync);
+	}
+
 	// to simplify the error handling, put memory allocation at last
 	regions = kzalloc(sizeof(*regions) * REG_IDX_MAX, GFP_KERNEL);
 	if (!regions)
@@ -290,7 +328,7 @@ static int dptx_get_dt_info(struct platform_device *pdev,
 
 	/* get the core, vpu, ana, ... etc address from dts */
 	for (int i = 0; i < REG_IDX_MAX; i++) {
-		struct resource res;
+		struct resource res = {0};
 		struct reg_map *reg_map = &regions[i];
 
 		if (of_address_to_resource(np, i, &res)) {
@@ -310,13 +348,13 @@ static int dptx_get_dt_info(struct platform_device *pdev,
 
 		DPTX_DEBUG(driver_tag, "Mapped Addr: 0x%x\n", res.start);
 	}
-	hw_comm->hw_base.regs_region = regions;
 
 	tx_cap = kzalloc(sizeof(*tx_cap), GFP_KERNEL);
 	if (!tx_cap) {
 		kfree(regions);
 		return -ENOMEM;
 	}
+	hw_comm->hw_base.regs_region = regions;
 	/* unit: khz, 5.4Gbps = 5400000 */
 	tx_cap->max_link_rate = get_dt_node_u32(np, "max_link_rate", 5400000);
 	tx_cap->max_lane_count = get_dt_node_u32(np, "max_lane_count", 4);
@@ -399,15 +437,66 @@ static void dptx_hdcp_uninit(struct dptx_common *tx_comm)
 	dptx_hw_cntl(tx_comm->base.tx_hw_base, DP_HDCP_UNINIT, tx_comm, NULL);
 }
 
+/*
+ * reboot notifier: disable tx phy output before drm shutdown tears
+ * down venc, to avoid a garbage window on the sink.
+ * (mirror of hdmitx_reboot_notifier)
+ */
+static int dptx_reboot_notifier(struct notifier_block *nb,
+				unsigned long action, void *data)
+{
+	struct dptx_common *tx_comm =
+		container_of(nb, struct dptx_common, reboot_nb);
+	struct meson_tx_dev *tx_dev = &tx_comm->base;
+	u8 en = 0;
+
+	if (!tx_dev->tx_hw_base || !tx_comm->hw_comm) {
+		DPTX_ERROR("%s: tx_hw_base or hw_comm is NULL\n", __func__);
+		return NOTIFY_DONE;
+	}
+	if (!tx_dev->ready)
+		return NOTIFY_OK;
+
+	/* disable phy and core output */
+	meson_tx_phy_power_off(tx_dev->tx_hw_base->tx_phy);
+	memset(&tx_dev->tx_hw_base->tx_phy_conf, 0,
+		sizeof(tx_dev->tx_hw_base->tx_phy_conf));
+	en = (0x0 << 0) | (tx_dev->sw_fmt_para.vc_id << 4);
+	dptx_hw_cntl(tx_dev->tx_hw_base, DP_TRANSMITTER_OUTPUT_EN, &en, NULL);
+
+	tx_comm->hw_comm->dptx_hw_output_ready = false;
+	if (tx_comm->hdcptx_comm.hdcptx_api &&
+	    tx_comm->hdcptx_comm.hdcptx_api->hdcptx_disable)
+		tx_comm->hdcptx_comm.hdcptx_api->hdcptx_disable(tx_comm->hdcptx_priv);
+	tx_dev->ready = false;
+
+	/* clear vinfo */
+	dptx_reset_vinfo(&tx_comm->base.tx_vinfo);
+
+	/* clear hdr packet */
+	meson_tx_hdr_disable(tx_comm->hdr_state);
+
+	return NOTIFY_OK;
+}
+
 static int dpphy_to_core_notifier(struct notifier_block *nb,
 				  unsigned long action, void *data)
 {
 	struct dptx_common *tx_comm = container_of(nb, struct dptx_common, dpphy_to_core_nb);
-	struct meson_hw_event_ops *event_ops = tx_comm->hw_comm->hw_base.event_ops;
+	struct meson_hw_event_ops *event_ops = NULL;
 	u32 args = 0;
 	u32 flip = 0;
 	u32 pin_d = 0;
 	struct typec_dp_state usb_dp_state = {0};
+
+	if (!tx_comm->hw_comm)
+		return NOTIFY_DONE;
+
+	event_ops = tx_comm->hw_comm->hw_base.event_ops;
+	if (!event_ops) {
+		DPTX_INFO("event_ops is null\n");
+		return NOTIFY_DONE;
+	}
 
 	switch (action) {
 	case MESON_TX_CONN_DPPHY_HPD_PLUGIN:
@@ -556,6 +645,12 @@ static int dptx_probe(struct platform_device *pdev)
 	if (!tx_comm->is_edp_core) {
 		tx_comm->dpphy_to_core_nb.notifier_call = dpphy_to_core_notifier;
 		meson_tx_dpphy_register_notify(&tx_comm->dpphy_to_core_nb);
+		tx_comm->reboot_nb.notifier_call = dptx_reboot_notifier;
+		ret = register_reboot_notifier(&tx_comm->reboot_nb);
+		if (ret) {
+			DPTX_ERROR("register reboot notifier failed %d\n", ret);
+			tx_comm->reboot_nb.notifier_call = NULL;
+		}
 	}
 
 	component_add(device, &dptx_bind_ops);
@@ -571,16 +666,17 @@ static int dptx_probe(struct platform_device *pdev)
 	return 0;
 
 dptx_init_tx_hw_fail:
-	tx_hw->uninit_tx_hw(tx_dev, tx_hw);
+	if (tx_hw->uninit_tx_hw)
+		tx_hw->uninit_tx_hw(tx_dev, tx_hw);
 meson_tx_probe_clk_fail:
 meson_tx_probe_phy_fail:
 	dptx_common_uninit(tx_comm);
 dptx_common_init_fail:
 dptx_get_dt_info_fail:
 	kfree(tx_comm);
-	tx_comm = NULL;
 dptx_common_alloc_fail:
-	plat_data->free_tx_hw(tx_hw);
+	if (plat_data->free_tx_hw)
+		plat_data->free_tx_hw(tx_hw);
 
 	return ret;
 }
@@ -589,29 +685,58 @@ static void dptx_remove(struct platform_device *pdev)
 {
 	const struct meson_tx_plat_data *plat_data;
 	struct device *device = &pdev->dev;
-	struct dptx_common *tx_comm = dev_get_drvdata(device);
+	struct dptx_common *tx_comm;
+	struct meson_tx_hw *tx_hw_base;
+
+	tx_comm = dev_get_drvdata(device);
+	if (!tx_comm)
+		return;
 	/* get config from device tree match */
 	plat_data = of_device_get_match_data(&pdev->dev);
 
-	if (!tx_comm)
+	if (!plat_data)
 		return;
+	tx_hw_base = tx_comm->base.tx_hw_base;
+	if (!tx_hw_base)
+		return;
+	/* unregister the global async notifier first */
+	if (tx_comm->reboot_nb.notifier_call)
+		unregister_reboot_notifier(&tx_comm->reboot_nb);
 	if (tx_comm->vpu_link)
 		device_link_del(tx_comm->vpu_link);
 	dptx_common_procfs_destroy(tx_comm);
 	meson_tx_dpphy_unregister_notify(&tx_comm->dpphy_to_core_nb);
 	component_del(device, &dptx_bind_ops);
-
-	meson_tx_phy_exit(tx_comm->hw_comm->hw_base.tx_phy);
+	if (tx_comm->hw_comm)
+		meson_tx_phy_exit(tx_comm->hw_comm->hw_base.tx_phy);
 	dev_set_drvdata(device, NULL);
 	if (!tx_comm->is_edp_core)
 		dptx_hdcp_uninit(tx_comm);
 	dptx_common_uninit(tx_comm);
-	tx_comm->base.tx_hw_base->uninit_tx_hw(&tx_comm->base, tx_comm->base.tx_hw_base);
-	plat_data->free_tx_hw(tx_comm->base.tx_hw_base);
+	if (tx_hw_base->uninit_tx_hw)
+		tx_hw_base->uninit_tx_hw(&tx_comm->base, tx_hw_base);
+	if (plat_data->free_tx_hw)
+		plat_data->free_tx_hw(tx_hw_base);
 
 	DPTX_INFO("%s for dev_index[%d]\n", __func__, tx_comm->dev_idx);
 	kfree(tx_comm);
-	tx_comm = NULL;
+}
+
+static void dptx_shutdown(struct platform_device *pdev)
+{
+	struct dptx_common *tx_comm = dev_get_drvdata(&pdev->dev);
+
+	if (!tx_comm || !tx_comm->base.tx_hw_base || !tx_comm->hw_comm) {
+		DPTX_ERROR("%s: drvdata/tx_hw_base/hw_comm is NULL\n", __func__);
+		return;
+	}
+
+	/* disable all interrupts */
+	dptx_isr_disable(tx_comm->hw_comm, 0xFFFFFFFF);
+	if (tx_comm->hdcptx_comm.hdcptx_api &&
+	    tx_comm->hdcptx_comm.hdcptx_api->hdcptx_disable)
+		tx_comm->hdcptx_comm.hdcptx_api->hdcptx_disable(tx_comm->hdcptx_priv);
+	meson_tx_dev_release(&tx_comm->base);
 }
 
 /* only for external eDPTX driver. dptx core and
@@ -679,6 +804,7 @@ static const struct of_device_id dptx_of_match[] = {
 static struct platform_driver dptx_driver = {
 	.probe	 = dptx_probe,
 	.remove	 = dptx_remove,
+	.shutdown = dptx_shutdown,
 	.driver	 = {
 		.name = DEVICE_NAME_DP,
 		.owner	= THIS_MODULE,

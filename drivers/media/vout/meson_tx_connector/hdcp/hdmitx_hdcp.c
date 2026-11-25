@@ -1536,7 +1536,8 @@ void hdcp1x_process_intr(void *hdcptx_instance, u8 intr_reg)
 			HDMITX_HDCP_INFO("hdcptx1: rx all auth is pass\n");
 			break;
 		case 0x40:
-			HDMITX_HDCP_INFO("hdcptx1: rx auth is error\n");
+			HDMITX_HDCP_INFO("hdcptx1: hdcp1x reauth required, cop_status=0x%02x\n",
+				 hdcp1xcoppst);
 			break;
 		case 0x00:
 		default:
@@ -1658,7 +1659,7 @@ void hdcp2x_process_intr(void *hdcptx_instance, u8 int_reg[])
 			hdcptx2_rpt_smng_xfer_start(hw_comm);
 		}
 		/* mutex_unlock(&p_hdcp->stream_type_mutex); */
-		if (hdcptx2_auth_status(hw_comm)) {
+		if (hdcptx2_auth_done_status(hw_comm)) {
 			if (!hdcptx_query_ds_repeater(p_hdcp)) {
 				hdcptx_authenticated_handle(p_hdcp);
 				/* ds is receiver case */
@@ -2593,6 +2594,20 @@ static int hdmitx21_hdcptx_key_validate(void *inst_data, u32 key_type)
 	return hdmitx_validate_hdcp_key(hdcptx_comm, key_type);
 }
 
+static bool hdcptx_get_auth_done_status(struct hdcptx_common *hdcptx_comm, u8 hdcp_mode)
+{
+	struct hdmitx_hw_common *hw_comm = hdcptx_comm->bind_hw_comm;
+	bool auth_done = false;
+
+	if (hdcp_mode == 1)
+		auth_done = hdcptx1_auth_done_status(hw_comm);
+	else if (hdcp_mode == 2)
+		auth_done = hdcptx2_auth_done_status(hw_comm);
+	else
+		auth_done = false;
+	return auth_done;
+}
+
 static struct hdcptx_tee_comm_ops hdcptx_tee_ops = {
 	.hdcptx_key_load_response = hdmitx21_hdcptx_key_load_response,
 	.hdcptx_key_validate = hdmitx21_hdcptx_key_validate,
@@ -2621,6 +2636,7 @@ static struct hdcptx_api hdcptx_api_init = {
 	.hdcptx14_get_ri = hdcptx1_get_prime_ri,
 	.hdcptx_validate_key = hdmitx_validate_hdcp_key,
 	.hdcptx14_load_key_pre = hdmitx_hdcp14_loadkey_pre,
+	.hdcptx_get_auth_done_sts = hdcptx_get_auth_done_status,
 };
 
 void *hdmitx21_hdcp_init(void *hdcp_data)

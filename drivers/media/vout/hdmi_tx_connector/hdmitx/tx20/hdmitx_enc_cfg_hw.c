@@ -1667,6 +1667,6 @@ void set_vmode_enc_hw(struct hdmitx20_dev *hdev)
 		HDMITX_ERROR("set enc not find VIC: %d\n", hdev->tx_comm.fmt_para.vic);
 	}
 	if (hdev->tx_comm.bist_lock)
-		hd_set_reg_bits(P_ENCP_VIDEO_MODE_ADV, 0, 3, 1);
+		hdmitx_hw_cntl(&hdev->hw_comm, VPU_CONFIG_BIST, NULL, NULL);
 }
 

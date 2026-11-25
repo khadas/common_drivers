@@ -54,6 +54,9 @@ int tx_task_mgr_setup_task(struct tx_task_manager *mgr, struct tx_task_info *inf
 	struct tx_task *task;
 	struct workqueue_struct *workqueue;
 
+	if (!mgr)
+		return -EINVAL;
+
 	task = kzalloc(sizeof(*task), GFP_KERNEL);
 	if (!task)
 		return -ENOMEM;

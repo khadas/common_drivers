@@ -15,7 +15,7 @@
  * SDA		GPIOH_3		reg7[19]	GPIO1[23]
  */
 
-int hdmitx_hpd_hw_op_gxtvbb(enum hpd_op cmd)
+int hdmitx_hpd_hw_op_gxtvbb(struct hdmitx_hw_common *hw_comm, enum hpd_op cmd)
 {
 	int ret = 0;
 
@@ -23,7 +23,7 @@ int hdmitx_hpd_hw_op_gxtvbb(enum hpd_op cmd)
 	case HPD_INIT_DISABLE_PULLUP:
 		break;
 	case HPD_INIT_SET_FILTER:
-		hdmitx_wr_reg(HDMITX_TOP_HPD_FILTER,
+		hdmitx_wr_reg(hw_comm, HDMITX_TOP_HPD_FILTER,
 			      ((0xa << 12) | (0xa0 << 0)));
 		break;
 	case HPD_IS_HPD_MUXED:
@@ -41,12 +41,12 @@ int hdmitx_hpd_hw_op_gxtvbb(enum hpd_op cmd)
 	return ret;
 }
 
-int read_hpd_gpio_gxtvbb(void)
+int read_hpd_gpio_gxtvbb(struct hdmitx_hw_common *hw_comm)
 {
 	return 0;
 }
 
-int hdmitx_ddc_hw_op_gxtvbb(enum ddc_op cmd)
+int hdmitx_ddc_hw_op_gxtvbb(struct hdmitx_hw_common *hw_comm, enum ddc_op cmd)
 {
 	int ret = 0;
 

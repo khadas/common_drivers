@@ -313,6 +313,7 @@
 #define CLKCTRL_VID_CLK0_DIV_A9                    0x0132
 #define CLKCTRL_VIID_CLK0_DIV_A9                   0x0133
 #define CLKCTRL_VIID_CLK0_CTRL_A9                  0x0134
+#define CLKCTRL_HDMI_CLK_CTRL_A9                   0x0121
 
 /* ENC1 */
 #define CLKCTRL_VID_CLK1_CTRL                      0x0073

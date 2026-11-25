@@ -36,8 +36,12 @@ static int dump_hdmi_phy_pll_reg_show(struct seq_file *s, void *p)
 {
 	int i;
 	char fmt_attr[16];
-	struct hdmitx_common *tx_comm = s->private;
+	struct hdmitx_common *tx_comm = NULL;
 
+	if (!s || !s->private)
+		return -EINVAL;
+
+	tx_comm = s->private;
 	seq_puts(s, "\n--------HDMITX basic information --------\n");
 	seq_printf(s, "resolution: %s\n", tx_comm->fmt_para.name);
 	hdmitx_format_para_rebuild_fmt_attr_str(&tx_comm->fmt_para, fmt_attr, sizeof(fmt_attr));
@@ -86,7 +90,12 @@ static int dump_regs_show(struct seq_file *s, void *p)
 {
 	int i;
 	struct hdmitx_common *tx_comm = s->private;
-	int chip_id = tx_comm->tx_hw->chip_data->chip_type;
+	int chip_id;
+
+	if (!tx_comm || !tx_comm->tx_hw || !tx_comm->tx_hw->chip_data)
+		return -EINVAL;
+
+	chip_id = tx_comm->tx_hw->chip_data->chip_type;
 
 	if (reg_maps[VPU_REG_IDX].phy_addr) {
 		seq_puts(s, "\n--------ENCP registers--------\n");
@@ -1229,6 +1238,9 @@ static void hdmitx_parsing_hdrpkt(struct seq_file *s)
 	unsigned int hcnt, vcnt;
 	struct hdmitx_common *tx_comm = s->private;
 
+	if (!tx_comm)
+		return;
+
 	seq_puts(s, "\n--------parsing DRM/HDR--------\n");
 	seq_printf(s, "hdr_transfer_feature: 0x%x\n",
 		   tx_comm->hdr_transfer_feature);
@@ -1338,6 +1350,9 @@ static void print_current_dv_hdr_(struct seq_file *s)
 {
 	struct hdmitx_common *tx_comm = s->private;
 
+	if (!tx_comm)
+		return;
+
 	seq_printf(s, "hdmi_current_eotf_type: 0x%x\n",
 		   tx_comm->hdmi_current_eotf_type);
 	seq_printf(s, "hdmi_current_tunnel_mode: 0x%x\n",
@@ -1358,8 +1373,16 @@ static void hdmitx_parsing_vsifpkt(struct seq_file *s)
 	unsigned char *conf;
 	unsigned int ieee_code = 0;
 	unsigned int count;
-	struct hdmitx_common *tx_comm = s->private;
-	struct hdmitx_hw_common *tx_hw_base = tx_comm->tx_hw;
+	struct hdmitx_common *tx_comm;
+	struct hdmitx_hw_common *tx_hw_base;
+
+	tx_comm = (struct hdmitx_common *)s->private;
+	if (!tx_comm)
+		return;
+
+	tx_hw_base = tx_comm->tx_hw;
+	if (!tx_hw_base)
+		return;
 
 	seq_puts(s, "\n--------parsing VSIF--------\n");
 

@@ -76,14 +76,14 @@ enum ddc_op {
 	DDC_MUX_DDC,
 };
 
-int hdmitx_ddc_hw_op(struct hdmitx20_hw *tx20_hw, enum ddc_op cmd);
+int hdmitx_ddc_hw_op(struct hdmitx_hw_common *hw_comm, enum ddc_op cmd);
 
-void scdc_rd_sink(u8 adr, u8 *val);
-void scdc_wr_sink(u8 adr, u8 val);
-uint32_t hdcp_rd_hdcp14_ver(void);
-uint32_t hdcp_rd_hdcp22_ver(void);
+void scdc_rd_sink(struct hdmitx_hw_common *hw_comm, u8 adr, u8 *val);
+void scdc_wr_sink(struct hdmitx_hw_common *hw_comm, u8 adr, u8 val);
+uint32_t hdcp_rd_hdcp14_ver(struct hdmitx_hw_common *hw_comm);
+uint32_t hdcp_rd_hdcp22_ver(struct hdmitx_hw_common *hw_comm);
 void scdc_config(struct hdmitx_common *tx_comm);
-void edid_read_head_8bytes(void);
+void edid_read_head_8bytes(struct hdmitx_hw_common *hw_comm);
 int scdc_status_flags(struct hdmitx_common *tx_comm);
 void hdmitx_read_edid(struct hdmitx_common *tx_comm, unsigned char *rx_edid);
 

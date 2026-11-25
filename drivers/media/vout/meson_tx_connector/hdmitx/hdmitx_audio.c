@@ -657,6 +657,8 @@ static int hdmitx_set_audio_mode(int id, unsigned long cmd, void *para)
 		aud_type_string[cmd & 0xff]);
 
 	memcpy(tx_aud_param->status, aud_param->status, sizeof(aud_param->status));
+	for (int i = 0; i <= 4; i++)
+		HDMITX_DEBUG_AUDIO("audio: channel_status[%d]=0x%x\n", i, aud_param->status[i]);
 
 	tx_aud_param->aud_notify_update = 1;
 	tx_comm->tx_hw->set_aud_mode(tx_comm->tx_hw, tx_aud_param);

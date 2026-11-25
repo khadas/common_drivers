@@ -13,13 +13,25 @@
 #include "dptx_infoframe.h"
 #include <linux/amlogic/media/vout/hdmitx_common/hdmitx.h>
 
+#define AUDIO_EN_MASK_VALID   0x7f1 /* mask Valid bit */
+#define AUDIO_EN_DEFAULT      0x7f9
+
 static void dptx_audio_infoframe_send(struct dptx_hw_common *hw_comm)
 {
 	u8 vc_id;
 	struct audio_infoframe *info = NULL;
 	struct dptx_audio_config *aud_conf;
 
+	if (!hw_comm)
+		return;
+
 	aud_conf = hw_comm->aud_conf;
+
+	if (!aud_conf) {
+		DPTX_ERROR("aud_conf is NULL\n");
+		return;
+	}
+
 	vc_id = aud_conf->vc_id;
 
 	info = kzalloc(sizeof(*info), GFP_KERNEL);
@@ -81,7 +93,15 @@ static void config_spdif_for(struct dptx_hw_common *hw_comm)
 	u32 sample_rate, divisor;
 	struct dptx_audio_config *aud_conf;
 
+	if (!hw_comm)
+		return;
+
 	aud_conf = hw_comm->aud_conf;
+	if (!aud_conf) {
+		DPTX_ERROR("aud_conf is NULL, skip spdif config\n");
+		return;
+	}
+
 	vc_id = aud_conf->vc_id;
 	sample_rate = aud_conf->sample_rate;
 
@@ -111,7 +131,14 @@ static void dptx_audio_set_interface(struct dptx_hw_common *hw_comm)
 	struct dptx_audio_config *aud_conf;
 	u32 data = 0;
 
+	if (!hw_comm)
+		return;
+
 	aud_conf = hw_comm->aud_conf;
+	if (!aud_conf) {
+		DPTX_ERROR("audio: aud_conf is NULL\n");
+		return;
+	}
 	vc_id = aud_conf->vc_id;
 	switch (aud_conf->audio_interface) {
 	case DP_AUDIO_IF_I2S:
@@ -145,8 +172,9 @@ static void dptx_set_sdp_window(struct dptx_hw_common *hw_comm)
 	u8 vc_id;
 	u32 link_rate = 0;
 
-	if (!hw_comm)
+	if (!hw_comm || !hw_comm->aud_conf || !hw_comm->aud_conf->timing)
 		return;
+
 	vc_id = hw_comm->aud_conf->vc_id;
 	link_rate = hw_comm->aud_conf->link_rate;
 
@@ -168,6 +196,11 @@ static void dptx_audio_set_timing(struct dptx_hw_common *hw_comm)
 {
 	u8 vc_id;
 	struct dptx_audio_config *aud_conf;
+
+	if (!hw_comm || !hw_comm->aud_conf) {
+		DPTX_ERROR("aud_conf is NULL\n");
+		return;
+	}
 
 	aud_conf = hw_comm->aud_conf;
 	vc_id = aud_conf->vc_id;
@@ -197,8 +230,17 @@ static void dptx_audio_setup(struct dptx_hw_common *hw_comm)
 	u8 vc_id;
 	u32 channel_map, number_of_channels;
 	u8 data;
+	u32 val;
+
+	if (!hw_comm)
+		return;
 
 	aud_conf = hw_comm->aud_conf;
+	/* aud_conf may be NULL before audio configuration, guard it */
+	if (!aud_conf) {
+		DPTX_ERROR("aud_conf is NULL, skip audio sdp enable\n");
+		return;
+	}
 	vc_id = aud_conf->vc_id;
 	channel_map = 0x87654321;
 	number_of_channels = aud_conf->number_of_channels;
@@ -245,9 +287,14 @@ static void dptx_audio_setup(struct dptx_hw_common *hw_comm)
 			dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_CS_COPYRIGHT), data);
 	}
 	dptx_audio_set_timing(hw_comm);
-	/* default enable audio, and mask for Valid bit */
+
+	if (aud_conf->dptx_policy & MESON_DPTX_CTS_MODE)
+		val = AUDIO_EN_MASK_VALID;
+	else
+		val = AUDIO_EN_DEFAULT;
 	dptx20_reg_write(hw_comm, CORE_LEVEL,
-			dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_AUDIO_ENABLE), 0x7f1);
+			dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_AUDIO_ENABLE), val);
+
 	/* bit2=1, audio data 32bit select MSB 24bit */
 	dptx20_set_reg_bits(hw_comm, CORE_LEVEL,
 			dptx20_hw_calc_mst_reg(vc_id, DPTX20_SECX_INPUT_SELECT), 0x1, 2, 1);
@@ -262,6 +309,9 @@ static void dptx_audio_setup(struct dptx_hw_common *hw_comm)
 void dptx_audio_mute(struct dptx_hw_common *hw_comm, bool flag)
 {
 	u8 vc_id;
+
+	if (!hw_comm || !hw_comm->aud_conf)
+		return;
 
 	vc_id = hw_comm->aud_conf->vc_id;
 	mutex_lock(&hw_comm->aud_mutex);
@@ -294,8 +344,9 @@ void dptx_audio_set_mode(struct dptx_hw_common *hw_comm)
 {
 	u8 vc_id;
 
-	if (!hw_comm)
+	if (!hw_comm || !hw_comm->aud_conf)
 		return;
+
 	vc_id = hw_comm->aud_conf->vc_id;
 	dptx_audio_set_interface(hw_comm);
 	dptx_audio_setup(hw_comm);
@@ -306,6 +357,9 @@ bool dptx_uboot_audio_en(struct dptx_hw_common *hw_comm)
 {
 	u8 vc_id;
 	u32 en;
+
+	if (!hw_comm || !hw_comm->aud_conf)
+		return 0;
 
 	vc_id = hw_comm->aud_conf->vc_id;
 	en = dptx20_reg_read(hw_comm, CORE_LEVEL,

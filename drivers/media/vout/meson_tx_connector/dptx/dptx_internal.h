@@ -42,5 +42,6 @@ int edptx_set_phy_mode(struct dptx_common *tx_comm, u8 link_rate, u8 lane_count)
 void dptx_resume_init(struct dptx_common *tx_comm);
 int dptx_set_sink_power_status(struct dptx_common *tx_comm, bool power_on);
 void dptx_resume_plug_handle(struct meson_tx_dev *tx_dev);
+int edptx_set_vpu_if(struct dptx_hw_common *hw_comm, u8 hdmi_if_idx, u8 venc_idx);
 
 #endif

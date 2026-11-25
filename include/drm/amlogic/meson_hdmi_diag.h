@@ -43,7 +43,10 @@ struct hdmi_audio_info {
 	__u32 n;
 	__u32 cts;
 	__u32 layout_value;
-	__u32 channel_status;
+	__u32 channels;
+	__u64 channel_status;
+	__u32 aud_tohdmi_i2s_clk;
+	__u32 aud_tohdmi_spdif_clk;
 };
 
 struct hdmi_phy_info {

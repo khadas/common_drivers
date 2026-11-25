@@ -1398,7 +1398,7 @@ extern struct notifier_block vrr_notify;
 #ifdef CONFIG_AMLOGIC_LEGACY_EARLY_SUSPEND
 extern bool early_suspend_flag;
 #endif
-#ifdef CONFIG_AMLOGIC_HDMITX
+#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX_MODERN))
 extern struct notifier_block tx_notify;
 void hdmitx_update_latency_info(struct tvin_latency_s *latency_info);
 #endif

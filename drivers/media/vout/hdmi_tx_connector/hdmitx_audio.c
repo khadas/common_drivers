@@ -539,7 +539,7 @@ u32 hdmitx_hw_get_audio_n_paras(enum meson_audio_fs fs,
 	return n * N_multiples;
 }
 
-static u8 *aud_type_string[] = {
+static const char *const aud_type_string[] = {
 	"CT_REFER_TO_STREAM",
 	"CT_PCM",
 	"CT_AC_3",
@@ -584,6 +584,9 @@ void hdmitx_audio_mute_op(struct hdmitx_common *tx_comm, u32 flag, unsigned int 
 	static unsigned int aud_mute_path;
 	u32 arg = 0;
 
+	if (!tx_comm)
+		return;
+
 	mutex_lock(&tx_comm->aud_mute_mutex);
 	if (flag == 0)
 		aud_mute_path |= path;
@@ -613,13 +616,18 @@ static int hdmitx_audio_notify_callback(struct notifier_block *block,
 {
 	struct hdmitx_common *tx_comm = container_of(block,
 		struct hdmitx_common, hdmitx_notifier_nb_a);
-	struct aud_para *tx_aud_param = &tx_comm->cur_audio_param;
+	struct aud_para *tx_aud_param = NULL;
 	/* front audio module callback parameters */
 	struct aud_para *aud_param = (struct aud_para *)para;
 	enum meson_audio_fs n_rate = aud_samp_rate_map(aud_param->rate);
 	enum meson_audio_sampsize n_size = aud_size_map(aud_param->size);
 	u32 arg;
+	u32 cmd_idx = cmd & 0xff;
 
+	if (!tx_comm || !tx_comm->tx_hw)
+		return -1;
+
+	tx_aud_param = &tx_comm->cur_audio_param;
 	if (aud_param->prepare) {
 		arg = DISABLE_AUDIO_ACR;
 		hdmitx_hw_cntl(tx_comm->tx_hw, AUDIO_ACR_CTRL, (void *)&arg, NULL);
@@ -639,12 +647,17 @@ static int hdmitx_audio_notify_callback(struct notifier_block *block,
 	tx_aud_param->aud_src_if = aud_param->aud_src_if;
 	hdmitx_set_i2s_mask(tx_aud_param, aud_param->chs, aud_param->i2s_ch_mask);
 	HDMITX_DEBUG_AUDIO("audio: aout notify format %s\n",
-		aud_type_string[cmd & 0xff]);
+			(cmd_idx < ARRAY_SIZE(aud_type_string)) ?
+			aud_type_string[cmd_idx] : "unknown");
 
 	memcpy(tx_aud_param->status, aud_param->status, sizeof(aud_param->status));
+	for (int i = 0; i < 5; i++)
+		HDMITX_DEBUG_AUDIO("audio: channel_status[%d]=0x%x\n", i, aud_param->status[i]);
 
 	tx_aud_param->aud_notify_update = 1;
-	tx_comm->tx_hw->set_aud_mode(tx_comm->tx_hw, tx_aud_param);
+	/* set_aud_mode is only checked in 2 of 3 call sites, guard it here too */
+	if (tx_comm->tx_hw && tx_comm->tx_hw->set_aud_mode)
+		tx_comm->tx_hw->set_aud_mode(tx_comm->tx_hw, tx_aud_param);
 	hdmitx_tracer_write_event(tx_comm->tx_tracer, HDMITX_AUDIO_MODE_SETTING);
 	tx_aud_param->aud_notify_update = 0;
 	HDMITX_DEBUG_AUDIO("audio: set audio end\n");

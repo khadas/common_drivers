@@ -12,7 +12,7 @@
 #define DPTX_PATCH_VERSION		0
 
 /*change history*/
-#define DPTX_CHANGE_DATE		20261009
+#define DPTX_CHANGE_DATE		20261106
 
 #undef _TO_STRING
 #define _TO_STRING(x) #x

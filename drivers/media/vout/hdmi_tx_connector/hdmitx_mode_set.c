@@ -25,6 +25,9 @@ const struct hdmi_timing *hdmitx_mode_match_timing_name(const char *name);
 static int hdmitx_common_pre_enable_mode(struct hdmitx_common *tx_comm,
 					 struct hdmi_format_para *para)
 {
+	if (!tx_comm || !tx_comm->tx_hw)
+		return -EINVAL;
+
 	mutex_lock(&tx_comm->valid_mutex);
 	if (tx_comm->ready)
 		HDMITX_ERROR("Should run disable_mode before enable new mode.\n");
@@ -71,12 +74,18 @@ static int hdmitx_common_pre_enable_mode(struct hdmitx_common *tx_comm,
 static int hdmitx_common_enable_mode(struct hdmitx_common *tx_comm,
 				     struct hdmi_format_para *para)
 {
+	if (!tx_comm || !tx_comm->tx_hw)
+		return -EINVAL;
+
 	return hdmitx_hw_cntl(tx_comm->tx_hw, MODE_FLOW_ENABLE_MODE, NULL, NULL);
 }
 
 static int hdmitx_common_post_enable_mode(struct hdmitx_common *tx_comm,
 					  struct hdmi_format_para *para)
 {
+	if (!tx_comm || !tx_comm->tx_hw)
+		return -EINVAL;
+
 	hdmitx_hw_cntl(tx_comm->tx_hw, MODE_FLOW_POST_ENABLE_MODE, NULL, NULL);
 
 	/*
@@ -112,6 +121,9 @@ int hdmitx_common_do_mode_setting(struct hdmitx_common *tx_comm,
 {
 	int ret = 0;
 	struct hdmi_format_para *new_para;
+
+	if (!tx_comm || !tx_comm->tx_hw)
+		return -EINVAL;
 
 	new_para = &new_state->para;
 
@@ -212,12 +224,16 @@ int set_disp_mode_debug(struct hdmitx_common *tx_comm, const char *mode, char *t
 	enum hdmi_vic vic;
 	const struct hdmi_timing *timing = NULL;
 
-	if (!tx_comm || !mode)
-		return -1;
+	if (!tx_comm || !mode || !tx_comm->tx_hw)
+		return -EINVAL;
 
 	if (!strncmp(mode, "off", strlen("off")) ||
 		!strncmp(mode, "null", strlen("null")) ||
 		!strncmp(mode, "invalid", strlen("invalid"))) {
+		/* for mode switch test, wait hdcp22 auth done
+		 * before disable output/hdcp
+		 */
+		hdmitx_hw_cntl(tx_comm->tx_hw, HDCP22_WAIT_AUTH_DONE, NULL, NULL);
 		hdmitx_common_disable_mode(tx_comm, NULL);
 		HDMITX_INFO("%s: disable hdmi mode\n", __func__);
 		return 0;
@@ -245,6 +261,9 @@ void hdmitx_common_output_disable(struct hdmitx_common *tx_comm,
 {
 	struct hdmitx_hw_common *tx_hw_base = tx_comm->tx_hw;
 	u32 arg;
+
+	if (!tx_hw_base)
+		return;
 
 	/* step1 detach vinfo
 	 * detach vinfo is common operate for plugout and suspend and switch resolution.
@@ -301,6 +320,9 @@ int hdmitx_common_disable_mode(struct hdmitx_common *tx_comm,
 	struct hdmi_format_para *para;
 	u32 arg = 0;
 
+	if (!tx_comm || !tx_comm->tx_hw)
+		return -EINVAL;
+
 	HDMITX_DEBUG("%s to disable ready state\n", __func__);
 	mutex_lock(&tx_comm->hdmimode_mutex);
 	hdmitx_common_output_disable(tx_comm,
@@ -335,6 +357,9 @@ void hdmitx_common_late_resume(struct hdmitx_common *tx_comm)
 	struct hdmitx_hw_common *tx_hw_base = tx_comm->tx_hw;
 	u32 arg = HDMITX_LATE_RESUME;
 
+	if (!tx_hw_base)
+		return;
+
 	tx_hw_base->debug_hpd_lock = 0;
 
 	/* step1: SW: status update */
@@ -357,7 +382,7 @@ void hdmitx_common_late_resume(struct hdmitx_common *tx_comm)
  */
 void hdmitx_process_plugin(struct hdmitx_common *tx_comm, bool boot_flag, bool set_audio)
 {
-	if (!tx_comm) {
+	if (!tx_comm || !tx_comm->tx_hw) {
 		HDMITX_ERROR("%s NULL tx_comm pointer\n", __func__);
 		return;
 	}
@@ -416,7 +441,7 @@ void hdmitx_hpd_plugin_irq_handler(struct work_struct *work)
 	struct hdmitx_common *tx_comm = container_of((struct delayed_work *)work,
 		struct hdmitx_common, work_hpd_plugin);
 
-	if (!tx_comm) {
+	if (!tx_comm || !tx_comm->tx_hw) {
 		HDMITX_ERROR("%s NULL tx_comm pointer\n", __func__);
 		return;
 	}
@@ -454,7 +479,7 @@ void hdmitx_hpd_plugin_irq_handler(struct work_struct *work)
 /* common process for plugout flow, which should be done in lock */
 void hdmitx_process_plugout(struct hdmitx_common *tx_comm)
 {
-	if (!tx_comm) {
+	if (!tx_comm || !tx_comm->tx_hw) {
 		HDMITX_ERROR("%s NULL tx_comm pointer\n", __func__);
 		return;
 	}
@@ -530,6 +555,9 @@ void hdmitx_bootup_post_process(struct hdmitx_common *tx_comm)
 	int frl_rate = FRL_NONE;
 	u32 arg = SET_SCDC_DIV40_SCRAMB;
 
+	if (!tx_comm || !tx_comm->tx_hw)
+		return;
+
 	tx_comm->ready = hdmitx_check_bootup_output_ready(tx_comm);
 
 	if (tx_comm->ready) {
@@ -567,6 +595,9 @@ int hdmitx_set_display(struct hdmitx_common *tx_comm, enum hdmi_vic video_code)
 	int ret = -1;
 	unsigned char buffer[31] = {0x87, 0x1, 26};
 	u32 arg;
+
+	if (!hw_comm)
+		return -EINVAL;
 
 	HDMITX_DEBUG_VIDEO("%s set VIC = %d\n", __func__, video_code);
 

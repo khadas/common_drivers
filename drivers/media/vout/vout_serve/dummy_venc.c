@@ -1243,27 +1243,35 @@ static void dummy_encl_clk_ctrl_a9(struct dummy_venc_driver_s *venc_drv, int fla
 
 	if (flag) {
 		/* a9 use venc0/venc1 */
-		/* clk source sel: fckl_div5 */
-		vout_clk_setb(vconf->vid2_clk_div_reg, 0xf, VCLK2_XD, 8);
-		usleep_range(5, 6);
-		vout_clk_setb(vconf->vid2_clk_ctrl_reg, 6, VCLK2_CLK_IN_SEL, 3);
-		vout_clk_setb(vconf->vid2_clk_ctrl_reg, 1, VCLK2_EN, 1);
-		usleep_range(5, 6);
-		vout_clk_setb(vconf->vid_clk_div_reg, 8, ENCP_CLK_SEL, 4);
-		vout_clk_setb(vconf->vid2_clk_div_reg, 1, VCLK2_XD_EN, 1);
-		usleep_range(5, 6);
-		vout_clk_setb(vconf->vid2_clk_ctrl_reg, 1, VCLK2_DIV1_EN, 1);
-		vout_clk_setb(vconf->vid2_clk_ctrl_reg, 1, VCLK2_SOFT_RST, 1);
-		usleep_range(10, 11);
-		vout_clk_setb(vconf->vid2_clk_ctrl_reg, 0, VCLK2_SOFT_RST, 1);
 		if (vconf->venc_index == 1) {
+			/* clk source sel: fckl_div5 */
+			vout_clk_setb(vconf->vid2_clk_div_reg, 0xf, VCLK2_XD, 8);
+			usleep_range(5, 6);
+			vout_clk_setb(vconf->vid2_clk_ctrl_reg, 6, VCLK2_CLK_IN_SEL, 3);
+			vout_clk_setb(vconf->vid2_clk_ctrl_reg, 1, VCLK2_EN, 1);
+			usleep_range(5, 6);
+			vout_clk_setb(vconf->vid_clk_div_reg, 8, ENCP_CLK_SEL, 4);
+			vout_clk_setb(vconf->vid2_clk_div_reg, 1, VCLK2_XD_EN, 1);
+			usleep_range(5, 6);
+			vout_clk_setb(vconf->vid2_clk_ctrl_reg, 1, VCLK2_DIV1_EN, 1);
+			vout_clk_setb(vconf->vid2_clk_ctrl_reg, 1, VCLK2_SOFT_RST, 1);
+			usleep_range(10, 11);
+			vout_clk_setb(vconf->vid2_clk_ctrl_reg, 0, VCLK2_SOFT_RST, 1);
 			usleep_range(5, 6);
 			vout_clk_setb(vconf->vid2_clk_div_reg, 8, VCLK_TO_VENC1, 4);
 			usleep_range(5, 6);
 			vout_clk_setb(vconf->vid_clk_ctrl2_reg, 1, VENC1_GATE_VCLK, 1);
 		} else {
+			/* clk source sel: fckl_div5 */
+			vout_clk_setb(vconf->vid_clk_div_reg, 0xf, VCLK_XD0, 8);
 			usleep_range(5, 6);
-			vout_clk_setb(vconf->vid2_clk_div_reg, 8, VCLK_TO_VENC0, 4);
+			vout_clk_setb(vconf->vid_clk_ctrl_reg, 6, VCLK_CLK_IN_SEL, 3);
+			vout_clk_setb(vconf->vid_clk_ctrl_reg, 1, VCLK_EN0, 1);
+			usleep_range(5, 6);
+			vout_clk_setb(vconf->vid_clk_ctrl_reg, 1, VCLK_DIV1_EN, 1);
+			usleep_range(5, 6);
+			//RF[19:16]
+			vout_clk_setb(CLKCTRL_HDMI_CLK_CTRL_A9, 8, VCLK_CLK_IN_SEL, 4);
 			usleep_range(5, 6);
 			vout_clk_setb(vconf->vid_clk_ctrl2_reg, 1, VENC0_GATE_VCLK, 1);
 		}

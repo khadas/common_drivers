@@ -13,6 +13,7 @@
 
 #include <linux/amlogic/media/vout/hdmitx_common/hdmitx_common.h>
 #include <linux/amlogic/media/vout/vout_notify.h>
+#include <linux/amlogic/clk_measure.h>
 
 #include "hdmitx_boot_parameters.h"
 #include "hdmitx_log.h"
@@ -55,6 +56,9 @@ static void hdmitx_rxsense_process(struct work_struct *work)
 	struct hdmitx_common *tx_comm = container_of((struct delayed_work *)work,
 		struct hdmitx_common, work_rxsense);
 
+	if (!tx_comm || !tx_comm->tx_hw)
+		return;
+
 	sense = hdmitx_hw_cntl(tx_comm->tx_hw, PLATFORM_RXSENSE, NULL, NULL);
 	hdmitx_set_uevent(tx_comm, HDMITX_RXSENSE_EVENT, sense);
 	queue_delayed_work(tx_comm->rxsense_wq, &tx_comm->work_rxsense,
@@ -74,7 +78,7 @@ static void hdmitx_cedst_process(struct work_struct *work)
 	u8 ch2_locked = 0;
 
 	/* SCDC not present, should not access SCDC */
-	if (!tx_comm->rxcap.scdc_present)
+	if (!tx_comm->rxcap.scdc_present || !tx_comm->tx_hw)
 		return;
 
 	if (!tx_comm->ready) {
@@ -212,6 +216,12 @@ int hdmitx_common_init(struct hdmitx_common *tx_comm, struct hdmitx_hw_common *h
 	mutex_init(&tx_comm->valid_mutex);
 	mutex_init(&tx_comm->aud_mute_mutex);
 
+	/*
+	 * spin_lock_init() is the required lock initializer; the internal
+	 * spinlock_check() is only used by the macro for debug validation and
+	 * its return value is intentionally unused, so this is a false positive.
+	 */
+	/* coverity[useless_call:SUPPRESS] */
 	spin_lock_init(&tx_comm->edid_spinlock);
 	/* init work and delay work */
 	hdmitx_work_init(tx_comm);
@@ -273,6 +283,9 @@ int hdmitx_common_build_format_para(struct hdmitx_common *tx_comm,
 	int ret = 0;
 	u32 frac_mode = frac_rate_policy;
 
+	if (!tx_comm || !tx_comm->tx_hw)
+		return -1;
+
 	/* override frac_mode set by drm for debug */
 	if (tx_comm->force_frac_mode & 0x2) {
 		frac_mode = tx_comm->force_frac_mode & 0x1;
@@ -304,6 +317,9 @@ int hdmitx_common_validate_mode_locked(struct hdmitx_common *tx_comm,
 	int ret = 0;
 	struct hdmi_format_para *new_para;
 	enum hdmi_vic vic = HDMI_0_UNKNOWN;
+
+	if (!tx_comm || !tx_comm->tx_hw)
+		return -1;
 
 	new_para = &new_state->para;
 
@@ -369,11 +385,18 @@ int hdmitx_common_init_bootup_format_para(struct hdmitx_common *tx_comm,
 		struct hdmi_format_para *para)
 {
 	int ret = 0;
-	struct hdmitx_hw_common *tx_hw = tx_comm->tx_hw;
+	struct hdmitx_hw_common *tx_hw = NULL;
 	struct hdmitx_boot_param *boot_param = get_hdmitx_boot_params();
 	enum hdmi_tf_type amdv_type;
 	bool dsc_en = false;
 	const struct hdmi_timing *timing = NULL;
+
+	if (!tx_comm)
+		return -1;
+
+	tx_hw = tx_comm->tx_hw;
+	if (!tx_hw)
+		return -1;
 
 	if (hdmitx_hw_cntl(tx_hw, CORE_MISC_GET_OUTPUT_ST, NULL, NULL)) {
 		/*
@@ -426,7 +449,7 @@ int hdmitx_common_init_bootup_format_para(struct hdmitx_common *tx_comm,
 		return ret;
 	}
 
-	ret = hdmitx_hw_cntl(tx_comm->tx_hw, QMS_GET_INFO, NULL, NULL);
+	ret = hdmitx_hw_cntl(tx_hw, QMS_GET_INFO, NULL, NULL);
 	HDMITX_INFO("qms: uboot brr %d qms_en %d\n", ret & 0xffff, ret >> 16);
 
 	HDMITX_INFO("uboot hdmitx is not enabled\n");
@@ -453,6 +476,9 @@ EXPORT_SYMBOL(hdmitx_register_hpd_cb);
 u64 hdmitx_get_hpd_hw_sequence_id(struct hdmitx_common *tx_comm)
 {
 	u64 tmp_sequence_id;
+
+	if (!tx_comm || !tx_comm->tx_hw)
+		return 0;
 
 	mutex_lock(&tx_comm->hdmimode_mutex);
 	tmp_sequence_id = tx_comm->tx_hw->hw_sequence_id;
@@ -764,6 +790,11 @@ EXPORT_SYMBOL(hdmitx_common_parse_vic_in_edid);
 
 int hdmitx_common_notify_hpd_status(struct hdmitx_common *tx_comm, bool force_uevent)
 {
+	if (!tx_comm->event_mgr) {
+		HDMITX_ERROR("[%s]: null event_mgr\n", __func__);
+		return -EINVAL;
+	}
+
 	if (!tx_comm->suspend_flag) {
 		/* notify to userspace by uevent */
 		hdmitx_event_mgr_send_uevent(tx_comm->event_mgr,
@@ -800,6 +831,9 @@ EXPORT_SYMBOL(hdmitx_common_notify_hpd_status);
 
 int hdmitx_set_uevent(struct hdmitx_common *tx_comm, enum hdmitx_event type, int val)
 {
+	if (!tx_comm->event_mgr)
+		return -EINVAL;
+
 	return hdmitx_event_mgr_send_uevent(tx_comm->event_mgr,
 				type, val, false);
 }
@@ -1046,8 +1080,15 @@ int hdmitx_common_setup_vsif_packet(struct hdmitx_common *tx_comm,
 
 int hdmitx_common_set_allm_mode(struct hdmitx_common *tx_comm, int mode)
 {
-	struct hdmitx_hw_common *tx_hw_base = tx_comm->tx_hw;
+	struct hdmitx_hw_common *tx_hw_base = NULL;
 	u32 arg = 0;
+
+	if (!tx_comm)
+		return -1;
+
+	tx_hw_base = tx_comm->tx_hw;
+	if (!tx_hw_base)
+		return -1;
 
 	/* disable ALLM HF-VSIF, recover HDMI1.4 4k VSIF if it's legacy 4k24/25/30hz */
 	if (mode == 0) {
@@ -1097,10 +1138,14 @@ int hdmitx_common_avmute_locked(struct hdmitx_common *tx_comm,
 {
 	static DEFINE_MUTEX(avmute_mutex);
 	static unsigned int global_avmute_mask;
-	unsigned int mute_us =
-		tx_comm->debug_param.avmute_frame * get_frame_duration(&tx_comm->hdmitx_vinfo);
+	unsigned int mute_us = 0;
 	u32 arg = 0;
 
+	if (!tx_comm || !tx_comm->tx_hw)
+		return -1;
+
+	mute_us =
+		tx_comm->debug_param.avmute_frame * get_frame_duration(&tx_comm->hdmitx_vinfo);
 	mutex_lock(&avmute_mutex);
 	if (mute_flag == SET_AVMUTE) {
 		global_avmute_mask |= mute_path_hint;
@@ -1165,8 +1210,17 @@ static int hdmitx_common_edid_tracer_post_proc(struct hdmitx_common *tx_comm, st
 
 int hdmitx_common_get_edid(struct hdmitx_common *tx_comm)
 {
-	struct hdmitx_hw_common *tx_hw_base = tx_comm->tx_hw;
+	struct hdmitx_hw_common *tx_hw_base = NULL;
 	u32 arg = 0;
+	struct timespec64 kts = {0};
+	struct rtc_time tm = {0};
+
+	if (!tx_comm)
+		return -1;
+
+	tx_hw_base = tx_comm->tx_hw;
+	if (!tx_hw_base)
+		return -1;
 
 	arg = DDC_I2C_50K;
 	hdmitx_hw_cntl(tx_hw_base, DDC_I2C_RATE, (void *)&arg, NULL);
@@ -1190,9 +1244,6 @@ int hdmitx_common_get_edid(struct hdmitx_common *tx_comm)
 	}
 	/* If EDID is not correct at first time, then retry */
 	if (hdmitx_edid_check_data_valid(&tx_comm->rxcap, tx_comm->edid_buf) == false) {
-		struct timespec64 kts;
-		struct rtc_time tm;
-
 		arg = DDC_I2C_25K;
 		hdmitx_hw_cntl(tx_hw_base, DDC_I2C_RATE, (void *)&arg, NULL);
 		HDMITX_INFO("config i2c 25k and read edid again\n");
@@ -1279,7 +1330,13 @@ void hdmitx_hdr_state_init(struct hdmitx_common *tx_comm)
 	enum hdmi_tf_type hdr_type = HDMI_NONE;
 	unsigned int colorimetry = 0;
 	unsigned int hdr_mode = 0;
-	struct hdmitx_hw_common *tx_hw_base = tx_comm->tx_hw;
+	struct hdmitx_hw_common *tx_hw_base = NULL;
+
+	if (!tx_comm)
+		return;
+	tx_hw_base = tx_comm->tx_hw;
+	if (!tx_hw_base)
+		return;
 
 	hdr_type = hdmitx_hw_get_hdr_st(tx_hw_base);
 	colorimetry = hdmitx_hw_cntl(tx_hw_base, AUX_PKT_GET_AVI_EXTENDED_COLORIMETRY, NULL, NULL);
@@ -1720,7 +1777,7 @@ void hdmitx_edid_process(struct hdmitx_common *tx_comm, bool boot_flag, bool drm
 	unsigned long flags = 0;
 	struct rx_cap *prxcap = NULL;
 
-	if (!tx_comm)
+	if (!tx_comm || !tx_comm->tx_hw)
 		return;
 
 	spin_lock_irqsave(&tx_comm->edid_spinlock, flags);
@@ -1906,6 +1963,8 @@ int hdmitx_common_set_contenttype(struct hdmitx_common *tx_comm, int content_typ
 	int ret = 0;
 	u32 arg = 0;
 
+	if (!tx_comm || !tx_comm->tx_hw)
+		return -1;
 	/* for content type game function conflict with ALLM, so
 	 * reset allm to enable contenttype.
 	 * TODO: follow spec to skip contenttype when ALLM is on.
@@ -2041,6 +2100,9 @@ enum hdmi_hdr_status hdmitx_common_get_hdr_status(struct hdmitx_common *tx_comm)
 {
 	enum hdmi_tf_type type = HDMI_NONE;
 
+	if (!tx_comm || !tx_comm->tx_hw)
+		return SDR;
+
 	type = hdmitx_hw_cntl(tx_comm->tx_hw, AUX_PKT_GET_HDR10P_ST, NULL, NULL);
 	if (type) {
 		if (type == HDMI_HDR10P_DV_VSIF)
@@ -2072,7 +2134,7 @@ void hdmitx_get_qms_init_state(struct hdmitx_common *tx_comm, u32 *brr, u32 *qms
 {
 	int value;
 
-	if (!tx_comm || !brr || !qms_en)
+	if (!tx_comm || !brr || !qms_en || !tx_comm->tx_hw)
 		return;
 
 	value = hdmitx_hw_cntl(tx_comm->tx_hw, QMS_GET_INFO, NULL, NULL);
@@ -2333,6 +2395,8 @@ static void add_brr_vic_lists(struct hdmitx_vrr_mode_group *group)
 		return;
 
 	brr_modename = brr_timing->sname ? brr_timing->sname : brr_timing->name;
+	if (!brr_modename)
+		return;
 	strncpy(group->qms_modename, brr_modename, DRM_DISPLAY_MODE_LEN);
 	group->qms_modename[DRM_DISPLAY_MODE_LEN - 1] = '\0';
 
@@ -2524,7 +2588,8 @@ int hdmitx_common_get_rxsense(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		rxsense = !!(hdmitx_hw_cntl(tx_hw, PLATFORM_RXSENSE, NULL, NULL));
+		if (tx_hw)
+			rxsense = !!(hdmitx_hw_cntl(tx_hw, PLATFORM_RXSENSE, NULL, NULL));
 	}
 
 	return rxsense;
@@ -2538,7 +2603,8 @@ enum hdmi_colorspace hdmitx_common_get_colorspace(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		colorspace = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_CS, NULL, NULL);
+		if (tx_hw)
+			colorspace = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_CS, NULL, NULL);
 	}
 
 	return colorspace;
@@ -2563,7 +2629,9 @@ enum hdmi_colorimetry hdmitx_common_get_colorimetry(struct hdmitx_common *tx_com
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		colorimetry = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_COLORIMETRY, NULL, NULL);
+		if (tx_hw)
+			colorimetry =
+				hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_COLORIMETRY, NULL, NULL);
 	}
 
 	return colorimetry;
@@ -2578,8 +2646,9 @@ enum hdmi_extended_colorimetry hdmitx_common_get_extended_colorimetry(struct hdm
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		extended_colorimetry = hdmitx_hw_cntl(tx_hw,
-				AUX_PKT_GET_AVI_EXTENDED_COLORIMETRY, NULL, NULL);
+		if (tx_hw)
+			extended_colorimetry = hdmitx_hw_cntl(tx_hw,
+					AUX_PKT_GET_AVI_EXTENDED_COLORIMETRY, NULL, NULL);
 	}
 
 	return extended_colorimetry;
@@ -2593,7 +2662,8 @@ int hdmitx_common_get_vic(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		vic = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_VIDEO_CODE, NULL, NULL);
+		if (tx_hw)
+			vic = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_VIDEO_CODE, NULL, NULL);
 	}
 
 	return vic;
@@ -2607,7 +2677,9 @@ enum hdmi_picture_aspect hdmitx_common_get_picture_aspect(struct hdmitx_common *
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		picture_aspect = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_PICTURE_ASPECT, NULL, NULL);
+		if (tx_hw)
+			picture_aspect =
+				hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_PICTURE_ASPECT, NULL, NULL);
 	}
 
 	return picture_aspect;
@@ -2621,7 +2693,9 @@ enum hdmi_active_aspect hdmitx_common_get_active_aspect(struct hdmitx_common *tx
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		active_aspect = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_ACTIVE_ASPECT, NULL, NULL);
+		if (tx_hw)
+			active_aspect =
+				hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_ACTIVE_ASPECT, NULL, NULL);
 	}
 
 	return active_aspect;
@@ -2635,7 +2709,8 @@ enum hdmi_quantization_range hdmitx_common_get_quantization_range(struct hdmitx_
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		quantization_range = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_Q01, NULL, NULL);
+		if (tx_hw)
+			quantization_range = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_Q01, NULL, NULL);
 	}
 
 	return quantization_range;
@@ -2650,7 +2725,8 @@ enum hdmi_nups hdmitx_common_get_nups(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		nups = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_NUPS, NULL, NULL);
+		if (tx_hw)
+			nups = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_NUPS, NULL, NULL);
 	}
 
 	return nups;
@@ -2666,7 +2742,9 @@ hdmitx_common_get_ycc_quantization_range(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		ycc_quantization_range = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_YQ01, NULL, NULL);
+		if (tx_hw)
+			ycc_quantization_range =
+				hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_YQ01, NULL, NULL);
 	}
 
 	return ycc_quantization_range;
@@ -2680,7 +2758,8 @@ bool hdmitx_common_get_itc(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		ret = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_ITC, NULL, NULL);
+		if (tx_hw)
+			ret = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_ITC, NULL, NULL);
 	}
 
 	return ret;
@@ -2694,7 +2773,8 @@ enum hdmi_content_type hdmitx_common_get_content_type(struct hdmitx_common *tx_c
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		content_type = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_CT_TYPE, NULL, NULL);
+		if (tx_hw)
+			content_type = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_CT_TYPE, NULL, NULL);
 	}
 
 	return content_type;
@@ -2708,7 +2788,9 @@ unsigned char hdmitx_common_get_pixel_repeat(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		pixel_repeat = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_PIXEL_REPEAT, NULL, NULL);
+		if (tx_hw)
+			pixel_repeat =
+				hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_PIXEL_REPEAT, NULL, NULL);
 	}
 
 	return pixel_repeat;
@@ -2722,7 +2804,8 @@ unsigned short hdmitx_common_get_top_bar(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		top_bar = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_TOP_BAR, NULL, NULL);
+		if (tx_hw)
+			top_bar = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_TOP_BAR, NULL, NULL);
 	}
 
 	return top_bar;
@@ -2736,7 +2819,9 @@ unsigned short hdmitx_common_get_bottom_bar(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		bottom_bar = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_BOTTOM_BAR, NULL, NULL);
+		if (tx_hw)
+			bottom_bar =
+				hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_BOTTOM_BAR, NULL, NULL);
 	}
 
 	return bottom_bar;
@@ -2750,7 +2835,9 @@ unsigned short hdmitx_common_get_left_bar(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		left_bar = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_LEFT_BAR, NULL, NULL);
+		if (tx_hw)
+			left_bar =
+				hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_LEFT_BAR, NULL, NULL);
 	}
 
 	return left_bar;
@@ -2764,7 +2851,9 @@ unsigned short hdmitx_common_get_right_bar(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		right_bar = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_RIGHT_BAR, NULL, NULL);
+		if (tx_hw)
+			right_bar =
+				hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_RIGHT_BAR, NULL, NULL);
 	}
 
 	return right_bar;
@@ -2778,7 +2867,8 @@ enum hdmi_scan_mode hdmitx_common_get_scan_info(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		scan_info = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_SCAN, NULL, NULL);
+		if (tx_hw)
+			scan_info = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVI_SCAN, NULL, NULL);
 	}
 
 	return scan_info;
@@ -2787,8 +2877,14 @@ EXPORT_SYMBOL(hdmitx_common_get_scan_info);
 
 int hdmitx_common_set_scan_info(struct hdmitx_common *tx_comm, enum hdmi_scan_mode val)
 {
-	struct hdmitx_hw_common *tx_hw_base = tx_comm->tx_hw;
+	struct hdmitx_hw_common *tx_hw_base = NULL;
 	u32 arg = val;
+
+	if (!tx_comm)
+		return -1;
+	tx_hw_base = tx_comm->tx_hw;
+	if (!tx_hw_base)
+		return -1;
 
 	HDMITX_INFO("set scan_info: %d\n", val);
 	tx_comm->scan_info = val;
@@ -2805,12 +2901,76 @@ unsigned char hdmitx_common_get_drm_eotf(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		drm_eotf = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_DRM_EOTF, NULL, NULL);
+		if (tx_hw)
+			drm_eotf =
+				hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_DRM_EOTF, NULL, NULL);
 	}
 
 	return drm_eotf;
 }
 EXPORT_SYMBOL(hdmitx_common_get_drm_eotf);
+
+u64 hdmitx_common_get_audio_channel_status(struct hdmitx_common *tx_comm)
+{
+	u64 channel_status = 0;
+	int i;
+
+	if (tx_comm) {
+		for (i = 0; i < 5; i++)
+			channel_status |= (u64)tx_comm->cur_audio_param.status[i] << (8 * i);
+
+		return channel_status;
+	}
+
+	return channel_status;
+}
+EXPORT_SYMBOL(hdmitx_common_get_audio_channel_status);
+
+unsigned int hdmitx_common_get_aud_tohdmi_clk(struct hdmitx_common *tx_comm, int clk_id)
+{
+	struct hdmitx_hw_common *tx_hw = NULL;
+	int clk = 0;
+	int clk_idx;
+
+	if (!tx_comm || !tx_comm->tx_hw)
+		return clk;
+
+	tx_hw = tx_comm->tx_hw;
+	switch (tx_hw->chip_data->chip_type) {
+	case MESON_CPU_ID_A9:
+		if (clk_id == I2S_CLK)
+			clk_idx = 133;
+		else
+			clk_idx = 135;
+		break;
+	case MESON_CPU_ID_S7:
+	case MESON_CPU_ID_S7D:
+	case MESON_CPU_ID_S6:
+		if (clk_id == I2S_CLK)
+			clk_idx = 85;
+		else
+			clk_idx = 87;
+		break;
+	case MESON_CPU_ID_S5:
+		if (clk_id == I2S_CLK)
+			clk_idx = 218;
+		else
+			clk_idx = 219;
+		break;
+	case MESON_CPU_ID_T7:
+		if (clk_id == I2S_CLK)
+			clk_idx = 85;
+		else
+			clk_idx = 87;
+		break;
+	default:
+		return clk;
+	}
+	clk = meson_clk_measure(clk_idx);
+
+	return clk;
+}
+EXPORT_SYMBOL(hdmitx_common_get_aud_tohdmi_clk);
 
 unsigned char hdmitx_common_get_audio_channel(struct hdmitx_common *tx_comm)
 {
@@ -2819,7 +2979,9 @@ unsigned char hdmitx_common_get_audio_channel(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		channels = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AUDIO_CHANNEL, NULL, NULL);
+		if (tx_hw)
+			channels =
+				hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AUDIO_CHANNEL, NULL, NULL);
 	}
 
 	return channels;
@@ -2833,7 +2995,8 @@ unsigned int hdmitx_common_get_audio_n(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		n = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AUDIO_N, NULL, NULL);
+		if (tx_hw)
+			n = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AUDIO_N, NULL, NULL);
 	}
 
 	return n;
@@ -2847,7 +3010,8 @@ unsigned int hdmitx_common_get_audio_cts(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		cts = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AUDIO_CTS, NULL, NULL);
+		if (tx_hw)
+			cts = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AUDIO_CTS, NULL, NULL);
 	}
 
 	return cts;
@@ -2861,7 +3025,9 @@ unsigned int hdmitx_common_get_audio_layout(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		layout = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AUDIO_LAYOUT, NULL, NULL);
+		if (tx_hw)
+			layout =
+				hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AUDIO_LAYOUT, NULL, NULL);
 	}
 
 	return layout;
@@ -2875,7 +3041,9 @@ enum hdmi_audio_coding_type hdmitx_common_get_audio_coding_type(struct hdmitx_co
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		coding_type = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AUDIO_CODING_TYPE, NULL, NULL);
+		if (tx_hw)
+			coding_type =
+				hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AUDIO_CODING_TYPE, NULL, NULL);
 	}
 
 	return coding_type;
@@ -2889,7 +3057,9 @@ enum hdmi_audio_sample_size hdmitx_common_get_audio_sample_size(struct hdmitx_co
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		sample_size = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AUDIO_SAMPLE_SIZE, NULL, NULL);
+		if (tx_hw)
+			sample_size =
+				hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AUDIO_SAMPLE_SIZE, NULL, NULL);
 	}
 
 	return sample_size;
@@ -2904,8 +3074,10 @@ hdmitx_common_get_audio_sample_frequency(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		sample_frequency =
-			hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AUDIO_CODING_FREQUENCY, NULL, NULL);
+		if (tx_hw)
+			sample_frequency =
+				hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AUDIO_CODING_FREQUENCY,
+						NULL, NULL);
 	}
 
 	return sample_frequency;
@@ -2920,8 +3092,10 @@ hdmitx_common_get_audio_coding_type_ext(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		coding_type_ext =
-			hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AUDIO_CODING_TYPE_EXT, NULL, NULL);
+		if (tx_hw)
+			coding_type_ext =
+				hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AUDIO_CODING_TYPE_EXT,
+						NULL, NULL);
 	}
 
 	return coding_type_ext;
@@ -2935,8 +3109,10 @@ unsigned char hdmitx_common_get_audio_channel_allocation(struct hdmitx_common *t
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		channel_allocation =
-			hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AUDIO_CHANNEL_ALLOCATION, NULL, NULL);
+		if (tx_hw)
+			channel_allocation =
+				hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AUDIO_CHANNEL_ALLOCATION,
+						NULL, NULL);
 	}
 
 	return channel_allocation;
@@ -2950,8 +3126,10 @@ unsigned char hdmitx_common_get_audio_level_shift_value(struct hdmitx_common *tx
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		level_shift_value =
-			hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AUDIO_LEVEL_SHIFT_VALUE, NULL, NULL);
+		if (tx_hw)
+			level_shift_value =
+				hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AUDIO_LEVEL_SHIFT_VALUE,
+						NULL, NULL);
 	}
 
 	return level_shift_value;
@@ -2965,8 +3143,10 @@ bool hdmitx_common_get_audio_downmix_inhibit(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		downmix_inhibit =
-			hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AUDIO_DOWNMIX_INHIBIT, NULL, NULL);
+		if (tx_hw)
+			downmix_inhibit =
+				hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AUDIO_DOWNMIX_INHIBIT,
+						NULL, NULL);
 	}
 
 	return downmix_inhibit;
@@ -2980,8 +3160,9 @@ unsigned int hdmitx_common_get_vsif_ieeeoui(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		vsif_ieeeoui =
-			hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_VSIF_IEEEOUI, NULL, NULL);
+		if (tx_hw)
+			vsif_ieeeoui =
+				hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_VSIF_IEEEOUI, NULL, NULL);
 	}
 
 	return vsif_ieeeoui;
@@ -2995,8 +3176,9 @@ unsigned int hdmitx_common_get_vsif_vic(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		vsif_vic =
-			hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_VSIF_VIC, NULL, NULL);
+		if (tx_hw)
+			vsif_vic =
+				hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_VSIF_VIC, NULL, NULL);
 	}
 
 	return vsif_vic;
@@ -3010,8 +3192,9 @@ unsigned int hdmitx_common_get_vsif_allm(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		vsif_allm =
-			hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_VSIF_ALLM, NULL, NULL);
+		if (tx_hw)
+			vsif_allm =
+				hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_VSIF_ALLM, NULL, NULL);
 	}
 
 	return vsif_allm;
@@ -3025,8 +3208,9 @@ unsigned int hdmitx_common_get_vsif_amdv_signal(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		vsif_amdv_signal =
-			hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_VSIF_AMDV_SIGNAL, NULL, NULL);
+		if (tx_hw)
+			vsif_amdv_signal =
+				hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_VSIF_AMDV_SIGNAL, NULL, NULL);
 	}
 
 	return vsif_amdv_signal;
@@ -3040,8 +3224,10 @@ unsigned int hdmitx_common_get_vsif_amdv_low_latency(struct hdmitx_common *tx_co
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		vsif_amdv_low_latency =
-			hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_VSIF_AMDV_LOW_LATENCY, NULL, NULL);
+		if (tx_hw)
+			vsif_amdv_low_latency =
+				hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_VSIF_AMDV_LOW_LATENCY,
+						NULL, NULL);
 	}
 
 	return vsif_amdv_low_latency;
@@ -3055,7 +3241,8 @@ enum hdmi_spd_sdi hdmitx_common_get_spd_sdi(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		sdi = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_SPD_SDI, NULL, NULL);
+		if (tx_hw)
+			sdi = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_SPD_SDI, NULL, NULL);
 	}
 
 	return sdi;
@@ -3069,7 +3256,8 @@ enum hdmi_color_depth hdmitx_common_get_color_depth(struct hdmitx_common *tx_com
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		cd = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_GCP_CD, NULL, NULL);
+		if (tx_hw)
+			cd = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_GCP_CD, NULL, NULL);
 	}
 
 	return cd;
@@ -3083,7 +3271,8 @@ unsigned char hdmitx_common_get_avmute_state(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		avmute_state = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVMUTE_ST, NULL, NULL);
+		if (tx_hw)
+			avmute_state = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_AVMUTE_ST, NULL, NULL);
 	}
 
 	return avmute_state;
@@ -3097,7 +3286,8 @@ unsigned char hdmitx_common_get_m_const(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		m_const = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_QMS_M_CONST, NULL, NULL);
+		if (tx_hw)
+			m_const = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_QMS_M_CONST, NULL, NULL);
 	}
 
 	return m_const;
@@ -3111,7 +3301,8 @@ unsigned char hdmitx_common_get_next_tfr(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		next_tfr = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_QMS_NEXT_TFR, NULL, NULL);
+		if (tx_hw)
+			next_tfr = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_QMS_NEXT_TFR, NULL, NULL);
 	}
 
 	return next_tfr;
@@ -3125,7 +3316,8 @@ unsigned char hdmitx_common_get_base_refresh_rate(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		base_refresh_rate = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_QMS_BASE_REFRESH_RATE,
+		if (tx_hw)
+			base_refresh_rate = hdmitx_hw_cntl(tx_hw, AUX_PKT_GET_QMS_BASE_REFRESH_RATE,
 								NULL, NULL);
 	}
 
@@ -3140,7 +3332,8 @@ unsigned int hdmitx_common_get_tmds_clk(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		tmds_clk = hdmitx_hw_cntl(tx_hw, PLATFORM_GET_TMDS_CLK,
+		if (tx_hw)
+			tmds_clk = hdmitx_hw_cntl(tx_hw, PLATFORM_GET_TMDS_CLK,
 								NULL, NULL);
 	}
 
@@ -3155,7 +3348,8 @@ unsigned int hdmitx_common_get_pixel_clk(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		pixel_clk = hdmitx_hw_cntl(tx_hw, PLATFORM_GET_PIXEL_CLK,
+		if (tx_hw)
+			pixel_clk = hdmitx_hw_cntl(tx_hw, PLATFORM_GET_PIXEL_CLK,
 								NULL, NULL);
 	}
 
@@ -3170,7 +3364,8 @@ unsigned int hdmitx_common_get_hdcp_auth_state(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		hdcp_auth_state = hdmitx_hw_cntl(tx_hw, HDCP_GET_AUTH_RESULT,
+		if (tx_hw)
+			hdcp_auth_state = hdmitx_hw_cntl(tx_hw, HDCP_GET_AUTH_RESULT,
 								NULL, NULL);
 	}
 
@@ -3184,7 +3379,8 @@ unsigned int hdmitx_common_get_hdcp_an(struct hdmitx_common *tx_comm, u8 *an)
 
 	if (tx_comm && an) {
 		tx_hw = tx_comm->tx_hw;
-		hdmitx_hw_cntl(tx_hw, HDCP14_GET_AN, NULL, an);
+		if (tx_hw)
+			hdmitx_hw_cntl(tx_hw, HDCP14_GET_AN, NULL, an);
 	}
 
 	return 0;
@@ -3197,7 +3393,8 @@ unsigned int hdmitx_common_get_hdcp_bksv(struct hdmitx_common *tx_comm, u8 *bksv
 
 	if (tx_comm && bksv) {
 		tx_hw = tx_comm->tx_hw;
-		hdmitx_hw_cntl(tx_hw, HDCP_GET_BKSV, NULL, bksv);
+		if (tx_hw)
+			hdmitx_hw_cntl(tx_hw, HDCP_GET_BKSV, NULL, bksv);
 	}
 
 	return 0;
@@ -3210,7 +3407,8 @@ unsigned int hdmitx_common_get_hdcp_aksv(struct hdmitx_common *tx_comm, u8 *aksv
 
 	if (tx_comm && aksv) {
 		tx_hw = tx_comm->tx_hw;
-		hdmitx_hw_cntl(tx_hw, HDCP_GET_AKSV, NULL, aksv);
+		if (tx_hw)
+			hdmitx_hw_cntl(tx_hw, HDCP_GET_AKSV, NULL, aksv);
 	}
 
 	return 0;
@@ -3223,7 +3421,8 @@ unsigned int hdmitx_common_get_hdcp_bstatus(struct hdmitx_common *tx_comm, u8 *b
 
 	if (tx_comm && bstatus) {
 		tx_hw = tx_comm->tx_hw;
-		hdmitx_hw_cntl(tx_hw, HDCP14_GET_BSTATUS, NULL, bstatus);
+		if (tx_hw)
+			hdmitx_hw_cntl(tx_hw, HDCP14_GET_BSTATUS, NULL, bstatus);
 	}
 
 	return 0;
@@ -3237,7 +3436,8 @@ unsigned int hdmitx_common_get_hdcp_bcaps(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		bcaps = hdmitx_hw_cntl(tx_hw, HDCP14_GET_BCAPS, NULL, NULL);
+		if (tx_hw)
+			bcaps = hdmitx_hw_cntl(tx_hw, HDCP14_GET_BCAPS, NULL, NULL);
 	}
 
 	return bcaps;
@@ -3251,7 +3451,8 @@ unsigned int hdmitx_common_get_hdcp_ri(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		ri = hdmitx_hw_cntl(tx_hw, HDCP14_GET_RI, NULL, NULL);
+		if (tx_hw)
+			ri = hdmitx_hw_cntl(tx_hw, HDCP14_GET_RI, NULL, NULL);
 	}
 
 	return ri;
@@ -3265,7 +3466,9 @@ unsigned int hdmitx_common_get_scdc_sts_flag0(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		scdc_sts_flag0 = hdmitx_hw_cntl(tx_hw, DDC_SCDC_STS_FLAG0, NULL, NULL);
+		if (tx_hw)
+			scdc_sts_flag0 =
+				hdmitx_hw_cntl(tx_hw, DDC_SCDC_STS_FLAG0, NULL, NULL);
 	}
 
 	return scdc_sts_flag0;
@@ -3279,7 +3482,9 @@ unsigned int hdmitx_common_get_scdc_ln0_ln1_ltp(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		ln0_ln1_ltp = hdmitx_hw_cntl(tx_hw, DDC_SCDC_LN0_LN1_LTP, NULL, NULL);
+		if (tx_hw)
+			ln0_ln1_ltp =
+				hdmitx_hw_cntl(tx_hw, DDC_SCDC_LN0_LN1_LTP, NULL, NULL);
 	}
 
 	return ln0_ln1_ltp;
@@ -3293,7 +3498,9 @@ unsigned int hdmitx_common_get_scdc_ln2_ln3_ltp(struct hdmitx_common *tx_comm)
 
 	if (tx_comm) {
 		tx_hw = tx_comm->tx_hw;
-		ln2_ln3_ltp = hdmitx_hw_cntl(tx_hw, DDC_SCDC_LN2_LN3_LTP, NULL, NULL);
+		if (tx_hw)
+			ln2_ln3_ltp =
+				hdmitx_hw_cntl(tx_hw, DDC_SCDC_LN2_LN3_LTP, NULL, NULL);
 	}
 
 	return ln2_ln3_ltp;

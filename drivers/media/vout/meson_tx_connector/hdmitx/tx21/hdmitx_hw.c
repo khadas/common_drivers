@@ -320,6 +320,237 @@ void hdmitx21_sys_reset(struct hdmitx21_hw *tx21_hw)
 	}
 }
 
+static unsigned int bist_type_from_str(const char *bist)
+{
+	if (strncmp(bist, "off", 3) == 0)
+		return 0;
+
+	if (strncmp(bist, "blank", 5) == 0)
+		return 1;
+
+	if (strncmp(bist, "red", 3) == 0)
+		return 2;
+
+	if (strncmp(bist, "green", 5) == 0)
+		return 3;
+
+	if (strncmp(bist, "blue", 4) == 0)
+		return 4;
+
+	if (strncmp(bist, "line", 4) == 0)
+		return 5;
+
+	if (strncmp(bist, "dot", 3) == 0)
+		return 6;
+
+	if (strncmp(bist, "auto", 4) == 0)
+		return 7;
+
+	if (strncmp(bist, "x", 1) == 0)
+		return 8;
+	if (strncmp(bist, "X", 1) == 0)
+		return 8;
+
+	if (strncmp(bist, "win", 3) == 0)
+		return 9;
+
+	if (strncmp(bist, "window", 3) == 0)
+		return 9;
+
+	// default fallback to clrbar
+	return 7;
+}
+
+static void hdmitx21_bist_config(struct hdmitx_common *tx_comm)
+{
+	struct vinfo_s *vinfo = &tx_comm->hdmitx_vinfo;
+	struct hdmitx_hw_common *hw_comm = tx_comm->tx_hw;
+	struct meson_tx_format_para *para = &tx_comm->fmt_para;
+	enum amhdmitx_chip_e chip_type = tx_comm->tx_hw->chip_data->chip_type;
+
+	if (tx_comm->bist_lock == 0) { // bist off
+		if (vinfo->viu_mux == VIU_MUX_ENCI && chip_type != MESON_CPU_ID_A9) {
+			hd21_write_reg(hw_comm, ENCI_TST_EN, 0);
+		} else {
+			hd21_set_reg_bits(hw_comm, ENCP_VIDEO_MODE_ADV, 1, 3, 1);
+			hd21_write_reg(hw_comm, VENC_VIDEO_TST_EN, 0);
+		}
+		return;
+	}
+
+	/* for 480i/576i mode; A9 480i and 576i use encp */
+	if (vinfo->viu_mux == VIU_MUX_ENCI && chip_type != MESON_CPU_ID_A9) {
+		switch (tx_comm->bist_lock) {
+		case 1: // bist blank
+			hd21_write_reg(hw_comm, ENCI_TST_MDSEL, 0);
+			hd21_write_reg(hw_comm, ENCI_TST_Y, 0x0);
+			hd21_write_reg(hw_comm, ENCI_TST_CB, 0x200);
+			hd21_write_reg(hw_comm, ENCI_TST_CR, 0x200);
+			hd21_write_reg(hw_comm, ENCI_TST_EN, 1);
+			return;
+		case 2: // bist red
+			hd21_write_reg(hw_comm, ENCI_TST_MDSEL, 0);
+			hd21_write_reg(hw_comm, ENCI_TST_Y, 0x200);
+			hd21_write_reg(hw_comm, ENCI_TST_CB, 0x0);
+			hd21_write_reg(hw_comm, ENCI_TST_CR, 0x3ff);
+			hd21_write_reg(hw_comm, ENCI_TST_EN, 1);
+			return;
+		case 3: // bist green
+			hd21_write_reg(hw_comm, ENCI_TST_MDSEL, 0);
+			hd21_write_reg(hw_comm, ENCI_TST_Y, 0x200);
+			hd21_write_reg(hw_comm, ENCI_TST_CB, 0x0);
+			hd21_write_reg(hw_comm, ENCI_TST_CR, 0x0);
+			hd21_write_reg(hw_comm, ENCI_TST_EN, 1);
+			return;
+		case 4: // bist blue
+			hd21_write_reg(hw_comm, ENCI_TST_MDSEL, 0);
+			hd21_write_reg(hw_comm, ENCI_TST_Y, 0x200);
+			hd21_write_reg(hw_comm, ENCI_TST_CB, 0x3ff);
+			hd21_write_reg(hw_comm, ENCI_TST_CR, 0x0);
+			hd21_write_reg(hw_comm, ENCI_TST_EN, 1);
+			return;
+		case 5: // bist line
+			hd21_write_reg(hw_comm, ENCI_TST_MDSEL, 2);
+			break;
+		case 6: // bist dot
+			hd21_write_reg(hw_comm, ENCI_TST_MDSEL, 3);
+			break;
+		default:
+			hd21_write_reg(hw_comm, ENCI_TST_MDSEL, 1);
+			break;
+		}
+		/* nearly DE_BEGIN */
+		hd21_write_reg(hw_comm, ENCI_TST_CLRBAR_STRT, 0x112);
+		/* 1440 / 8 = 0xb4 */
+		hd21_write_reg(hw_comm, ENCI_TST_CLRBAR_WIDTH, 0xb4);
+		hd21_write_reg(hw_comm, ENCI_TST_Y, 0x200);
+		hd21_write_reg(hw_comm, ENCI_TST_CB, 0x200);
+		hd21_write_reg(hw_comm, ENCI_TST_CR, 0x200);
+		hd21_write_reg(hw_comm, ENCI_TST_EN, 1);
+		return;
+	}
+
+	/* for encp including 1080i */
+	hd21_set_reg_bits(hw_comm, ENCP_VIDEO_MODE_ADV, 0, 3, 1);
+	hd21_write_reg(hw_comm, VENC_VIDEO_TST_EN, 1);
+
+	switch (tx_comm->bist_lock) {
+	case 1: // bist blank
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_MDSEL, 0);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_Y, 0x0);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_CB, 0x200);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_CR, 0x200);
+		break;
+	case 2: // bist red
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_MDSEL, 0);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_Y, 0x200);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_CB, 0x0);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_CR, 0x3ff);
+		break;
+	case 3: // bist green
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_MDSEL, 0);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_Y, 0x200);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_CB, 0x0);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_CR, 0x0);
+		break;
+	case 4: // bist blue
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_MDSEL, 0);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_Y, 0x200);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_CB, 0x3ff);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_CR, 0x0);
+		break;
+	case 5: // bist line
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_MDSEL, 2);
+		break;
+	case 6: // bist dot
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_MDSEL, 3);
+		break;
+	case 7: { // bist auto = colorbar
+		struct hdmitx_hw_fmt_para *fmt = &para->tx_hw_para.hdmitx_hw_para;
+		const struct tx_timing *t = &para->timing;
+		unsigned long value = t->h_active;
+
+		/* when FRL works, here will be half rate */
+		if (fmt->frl_rate) {
+			value /= 2;
+			if (para->cs == HDMI_COLORSPACE_YUV420)
+				value /= 2;
+		}
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_MDSEL, 1);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_CLRBAR_STRT, 0x113);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_CLRBAR_WIDTH, value / 8);
+		break;
+	}
+	case 8: { // bist cross
+		struct hdmitx_hw_fmt_para *fmt = &para->tx_hw_para.hdmitx_hw_para;
+		const struct tx_timing *t = &para->timing;
+		u32 width = t->h_active;
+		u32 height = t->v_active;
+
+		if (chip_type < MESON_CPU_ID_S1A) {
+			HDMITX_INFO("s5 or later support x pattern\n");
+			return;
+		}
+		/* when FRL works, here will be half rate */
+		if (fmt->frl_rate) {
+			width /= 2;
+			if (para->cs == HDMI_COLORSPACE_YUV420 || fmt->dsc_en)
+				width /= 2;
+		}
+		if (chip_type == MESON_CPU_ID_A9 &&
+			(fmt->vic == HDMI_6_720x480i60_4x3 ||
+				fmt->vic == HDMI_7_720x480i60_16x9 ||
+				fmt->vic == HDMI_21_720x576i50_4x3 ||
+				fmt->vic == HDMI_22_720x576i50_16x9))
+			height = height / 2;
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_Y, 0x3ff);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_CB, 0x1);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_CR, 0x1);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_CLRBAR_STRT, height);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_CLRBAR_WIDTH, width);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_MDSEL, 4);
+		break;
+	}
+	case 9: { // bist window
+		u32 startx, starty, endx, endy;
+		u32 hactive = para->timing.h_active;
+		u32 vactive = para->timing.v_active;
+
+		if (chip_type < MESON_CPU_ID_A9)
+			break;
+		if (para->timing.pi_mode == 0)
+			vactive /= 2;
+
+		starty = vactive * 2 / 10; // 2/10 border
+		startx = hactive * 3 / 10; // 3/10 border
+		endy   = vactive * 6 / 10; // 4/10 border
+		endx   = hactive * 5 / 10; // 5/10 border
+
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_MDSEL, 6);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_EN, 0x87);
+		hd21_set_reg_bits(hw_comm, ENCP_VIDEO_RGBIN_CTRL, 1, 1, 1);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_VDCNT_STSET, 2);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_CLRBAR_STRT, startx);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_CLRBAR_WIDTH, starty);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_Y, 0x3ff);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_CB, 0x3ff);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_CR, 0);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_VDCNT_STSET, 2);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_VDCNT_STSET, 3);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_CLRBAR_STRT, endx);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_CLRBAR_WIDTH, endy);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_Y, 0);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_CB, 0x3ff);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_CR, 0x3ff);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_VDCNT_STSET, 3);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_VDCNT_STSET, 0);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_CLRBAR_STRT, vactive);
+		hd21_write_reg(hw_comm, VENC_VIDEO_TST_CLRBAR_WIDTH, hactive);
+		break;
+	}
+	} // end of switch
+}
+
 /*
  * use PLL/phy state
  * note that PHY_CTRL0 may be enabled for band_gap in plugin top half,
@@ -3447,78 +3678,6 @@ static void hdmitx_debug(struct hdmitx_hw_common *tx_hw, const char *buf)
 		hdmitx21_hw_cntl(hw_comm, DDC_I2C_RESET, NULL, NULL);
 		return;
 	} else if (strncmp(tmpbuf, "bist", 4) == 0) {
-		if (strncmp(tmpbuf + 4, "off", 3) == 0) {
-			if (vinfo->viu_mux == VIU_MUX_ENCI && chip_type != MESON_CPU_ID_A9) {
-				hd21_write_reg(hw_comm, ENCI_TST_EN, 0);
-			} else {
-				hd21_set_reg_bits(hw_comm, ENCP_VIDEO_MODE_ADV, 1, 3, 1);
-				hd21_write_reg(hw_comm, VENC_VIDEO_TST_EN, 0);
-			}
-			hdev->tx_comm.bist_lock = 0;
-			return;
-		}
-		hdev->tx_comm.bist_lock = 1;
-		/* for 480i/576i mode; A9 480i and 576i use encp */
-		if (vinfo->viu_mux == VIU_MUX_ENCI && chip_type != MESON_CPU_ID_A9) {
-			if (strncmp(tmpbuf + 4, "blank", 5) == 0) {
-				hd21_write_reg(hw_comm, ENCI_TST_MDSEL, 0);
-				hd21_write_reg(hw_comm, ENCI_TST_Y, 0x0);
-				hd21_write_reg(hw_comm, ENCI_TST_CB, 0x200);
-				hd21_write_reg(hw_comm, ENCI_TST_CR, 0x200);
-				hd21_write_reg(hw_comm, ENCI_TST_EN, 1);
-				return;
-			}
-			if (strncmp(tmpbuf + 4, "red", 3) == 0) {
-				hd21_write_reg(hw_comm, ENCI_TST_MDSEL, 0);
-				hd21_write_reg(hw_comm, ENCI_TST_Y, 0x200);
-				hd21_write_reg(hw_comm, ENCI_TST_CB, 0x0);
-				hd21_write_reg(hw_comm, ENCI_TST_CR, 0x3ff);
-				hd21_write_reg(hw_comm, ENCI_TST_EN, 1);
-				return;
-			}
-			if (strncmp(tmpbuf + 4, "green", 5) == 0) {
-				hd21_write_reg(hw_comm, ENCI_TST_MDSEL, 0);
-				hd21_write_reg(hw_comm, ENCI_TST_Y, 0x200);
-				hd21_write_reg(hw_comm, ENCI_TST_CB, 0x0);
-				hd21_write_reg(hw_comm, ENCI_TST_CR, 0x0);
-				hd21_write_reg(hw_comm, ENCI_TST_EN, 1);
-				return;
-			}
-			if (strncmp(tmpbuf + 4, "blue", 4) == 0) {
-				hd21_write_reg(hw_comm, ENCI_TST_MDSEL, 0);
-				hd21_write_reg(hw_comm, ENCI_TST_Y, 0x200);
-				hd21_write_reg(hw_comm, ENCI_TST_CB, 0x3ff);
-				hd21_write_reg(hw_comm, ENCI_TST_CR, 0x0);
-				hd21_write_reg(hw_comm, ENCI_TST_EN, 1);
-				return;
-			}
-			/* nearly DE_BEGIN */
-			hd21_write_reg(hw_comm, ENCI_TST_CLRBAR_STRT, 0x112);
-			/* 1440 / 8 = 0xb4 */
-			hd21_write_reg(hw_comm, ENCI_TST_CLRBAR_WIDTH, 0xb4);
-			hd21_write_reg(hw_comm, ENCI_TST_Y, 0x200);
-			hd21_write_reg(hw_comm, ENCI_TST_CB, 0x200);
-			hd21_write_reg(hw_comm, ENCI_TST_CR, 0x200);
-			hd21_write_reg(hw_comm, ENCI_TST_EN, 1);
-			if (strncmp(tmpbuf + 4, "line", 4) == 0)
-				hd21_write_reg(hw_comm, ENCI_TST_MDSEL, 2);
-			else if (strncmp(tmpbuf + 4, "dot", 3) == 0)
-				hd21_write_reg(hw_comm, ENCI_TST_MDSEL, 3);
-			else
-				hd21_write_reg(hw_comm, ENCI_TST_MDSEL, 1);
-			return;
-		}
-		/* for encp including 1080i */
-		hd21_set_reg_bits(hw_comm, ENCP_VIDEO_MODE_ADV, 0, 3, 1);
-		hd21_write_reg(hw_comm, VENC_VIDEO_TST_EN, 1);
-		if (strncmp(tmpbuf + 4, "line", 4) == 0) {
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_MDSEL, 2);
-			return;
-		}
-		if (strncmp(tmpbuf + 4, "dot", 3) == 0) {
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_MDSEL, 3);
-			return;
-		}
 		if (strncmp(tmpbuf + 4, "start", 5) == 0) {
 			ret = kstrtoul(tmpbuf + 9, 10, &value);
 			hd21_write_reg(hw_comm, VENC_VIDEO_TST_CLRBAR_STRT, value);
@@ -3529,144 +3688,14 @@ static void hdmitx_debug(struct hdmitx_hw_common *tx_hw, const char *buf)
 			hd21_write_reg(hw_comm, VENC_VIDEO_TST_VDCNT_STSET, value);
 			return;
 		}
-		if (strncmp(tmpbuf + 4, "auto", 4) == 0) {
-			const struct tx_timing *t;
-
-			t = &para->timing;
-			value = t->h_active;
-			/* when FRL works, here will be half rate */
-			if (para->tx_hw_para.hdmitx_hw_para.frl_rate) {
-				value /= 2;
-				if (para->cs == HDMI_COLORSPACE_YUV420)
-					value /= 2;
-			}
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_CLRBAR_STRT, 0x113);
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_MDSEL, 1);
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_CLRBAR_WIDTH, value / 8);
-			return;
-		}
-		if (strncmp(tmpbuf + 4, "blank", 5) == 0) {
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_MDSEL, 0);
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_Y, 0x0);
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_CB, 0x200);
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_CR, 0x200);
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_EN, 1);
-			hd21_set_reg_bits(hw_comm, ENCP_VIDEO_MODE_ADV, 0, 3, 1);
-			return;
-		}
-		if (strncmp(tmpbuf + 4, "red", 3) == 0) {
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_MDSEL, 0);
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_Y, 0x200);
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_CB, 0x0);
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_CR, 0x3ff);
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_EN, 1);
-			hd21_set_reg_bits(hw_comm, ENCP_VIDEO_MODE_ADV, 0, 3, 1);
-			return;
-		}
-		if (strncmp(tmpbuf + 4, "green", 5) == 0) {
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_MDSEL, 0);
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_Y, 0x200);
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_CB, 0x0);
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_CR, 0x0);
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_EN, 1);
-			hd21_set_reg_bits(hw_comm, ENCP_VIDEO_MODE_ADV, 0, 3, 1);
-			return;
-		}
-		if (strncmp(tmpbuf + 4, "blue", 4) == 0) {
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_MDSEL, 0);
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_Y, 0x200);
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_CB, 0x3ff);
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_CR, 0x0);
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_EN, 1);
-			hd21_set_reg_bits(hw_comm, ENCP_VIDEO_MODE_ADV, 0, 3, 1);
-			return;
-		}
-		if (chip_type >= MESON_CPU_ID_A9 && chip_type < MESON_CPU_ID_MAX) {
-			if (strncmp(tmpbuf + 4, "window", 6) == 0) {
-				u32 startx, starty, endx, endy;
-				u32 hactive = para->timing.h_active;
-				u32 vactive = para->timing.v_active;
-
-				if (para->timing.pi_mode == 0)
-					vactive /= 2;
-
-				starty = vactive * 2 / 10; // 2/10 border
-				startx = hactive * 3 / 10; // 3/10 border
-				endy   = vactive * 6 / 10; // 4/10 border
-				endx   = hactive * 5 / 10; // 5/10 border
-
-				hd21_write_reg(hw_comm, VENC_VIDEO_TST_MDSEL, 6);
-				hd21_write_reg(hw_comm, VENC_VIDEO_TST_EN, 0x87);
-				hd21_set_reg_bits(hw_comm, ENCP_VIDEO_MODE_ADV, 0, 3, 1);
-				hd21_set_reg_bits(hw_comm, ENCP_VIDEO_RGBIN_CTRL, 1, 1, 1);
-				hd21_write_reg(hw_comm, VENC_VIDEO_TST_VDCNT_STSET, 2);
-				hd21_write_reg(hw_comm, VENC_VIDEO_TST_CLRBAR_STRT, startx);
-				hd21_write_reg(hw_comm, VENC_VIDEO_TST_CLRBAR_WIDTH, starty);
-				hd21_write_reg(hw_comm, VENC_VIDEO_TST_Y, 0x3ff);
-				hd21_write_reg(hw_comm, VENC_VIDEO_TST_CB, 0x3ff);
-				hd21_write_reg(hw_comm, VENC_VIDEO_TST_CR, 0);
-				hd21_write_reg(hw_comm, VENC_VIDEO_TST_VDCNT_STSET, 2);
-				hd21_write_reg(hw_comm, VENC_VIDEO_TST_VDCNT_STSET, 3);
-				hd21_write_reg(hw_comm, VENC_VIDEO_TST_CLRBAR_STRT, endx);
-				hd21_write_reg(hw_comm, VENC_VIDEO_TST_CLRBAR_WIDTH, endy);
-				hd21_write_reg(hw_comm, VENC_VIDEO_TST_Y, 0);
-				hd21_write_reg(hw_comm, VENC_VIDEO_TST_CB, 0x3ff);
-				hd21_write_reg(hw_comm, VENC_VIDEO_TST_CR, 0x3ff);
-				hd21_write_reg(hw_comm, VENC_VIDEO_TST_VDCNT_STSET, 3);
-				hd21_write_reg(hw_comm, VENC_VIDEO_TST_VDCNT_STSET, 0);
-				hd21_write_reg(hw_comm, VENC_VIDEO_TST_CLRBAR_STRT, vactive);
-				hd21_write_reg(hw_comm, VENC_VIDEO_TST_CLRBAR_WIDTH, hactive);
-				return;
-			}
-		}
-		if ((strncmp(tmpbuf + 4, "X", 1) == 0) || (strncmp(tmpbuf + 4, "x", 1) == 0)) {
-			const struct tx_timing *t;
-			u32 width = 1920;
-			u32 height = 1080;
-
-			if (chip_type < MESON_CPU_ID_S1A) {
-				HDMITX_INFO("s5 or later support x pattern\n");
-				return;
-			}
-			t = &para->timing;
-			width = t->h_active;
-			/* when FRL works, here will be half rate */
-			if (para->tx_hw_para.hdmitx_hw_para.frl_rate) {
-				width /= 2;
-				if (para->cs == HDMI_COLORSPACE_YUV420 ||
-					para->tx_hw_para.hdmitx_hw_para.dsc_en)
-					width /= 2;
-			}
-			height = t->v_active;
-			if (chip_type == MESON_CPU_ID_A9 &&
-				(para->timing.vic == HDMI_6_720x480i60_4x3 ||
-				 para->timing.vic == HDMI_7_720x480i60_16x9 ||
-				 para->timing.vic == HDMI_21_720x576i50_4x3 ||
-				 para->timing.vic == HDMI_22_720x576i50_16x9))
-				height = height / 2;
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_Y, 0x3ff);
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_CB, 0x1);
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_CR, 0x1);
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_CLRBAR_STRT, height);
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_CLRBAR_WIDTH, width);
-			hd21_set_reg_bits(hw_comm, ENCP_VIDEO_MODE_ADV, 0, 3, 1);
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_MDSEL, 4);
-			hd21_write_reg(hw_comm, VENC_VIDEO_TST_EN, 1);
-			return;
-		}
-		hd21_write_reg(hw_comm, VENC_VIDEO_TST_MDSEL, 1);
-		value = 1920;
-		ret = kstrtoul(tmpbuf + 4, 10, &value);
-		hd21_write_reg(hw_comm, VENC_VIDEO_TST_CLRBAR_STRT, 0x113);
-		hd21_write_reg(hw_comm, VENC_VIDEO_TST_CLRBAR_WIDTH, value / 8);
+		hdev->tx_comm.bist_lock = bist_type_from_str(tmpbuf + 4);
+		hdmitx21_bist_config(&hdev->tx_comm);
 		return;
 	} else if (strncmp(tmpbuf, "pbist", 5) == 0) {
 		if (strncmp(tmpbuf + 5, "en", 2) == 0)
-			hdmitx21_pbist_config(hdev,
-				hdev->tx_comm.fmt_para.tx_hw_para.hdmitx_hw_para.vic, 1);
+			hdmitx21_pbist_config(hdev, para->tx_hw_para.hdmitx_hw_para.vic, 1);
 		if (strncmp(tmpbuf + 5, "off", 3) == 0)
-			hdmitx21_pbist_config(hdev,
-				hdev->tx_comm.fmt_para.tx_hw_para.hdmitx_hw_para.vic, 0);
+			hdmitx21_pbist_config(hdev, para->tx_hw_para.hdmitx_hw_para.vic, 0);
 	} else if (strncmp(tmpbuf, "test_audio", 10) == 0) {
 		hdmitx_set_audmode(&hdev->hw_comm, NULL);
 	} else if (strncmp(tmpbuf, "hpd_lock", 8) == 0) {
@@ -3913,6 +3942,30 @@ static void hdmitx_debug(struct hdmitx_hw_common *tx_hw, const char *buf)
 		hdmitx21_wr_reg(hw_comm, VP_CMS_CSC0_PIXCAP_IN__LINE__IVCTX, line_low);
 		hdmitx21_wr_reg(hw_comm, VP_CMS_CSC0_PIXCAP_IN__LINE__IVCTX + 1, line_high);
 		pix_capture_dump(hdev);
+	} else if (strncmp(tmpbuf, "use_pixel0", 10) == 0) {
+		if (chip_type == MESON_CPU_ID_A9) {
+			hd21_set_reg_bits(hw_comm, VPU_HDMI_FMT_CTRL_A9, 0, 22, 2);
+			hd21_set_reg_bits(hw_comm, VPU_HDMI_FMT_CTRL_A9, 0, 2, 2);
+		} else {
+			hd21_set_reg_bits(hw_comm, VPU_HDMI_FMT_CTRL, 0, 22, 2);
+			hd21_set_reg_bits(hw_comm, VPU_HDMI_FMT_CTRL, 0, 2, 2);
+		}
+	} else if (strncmp(tmpbuf, "use_pixel1", 10) == 0) {
+		if (chip_type == MESON_CPU_ID_A9) {
+			hd21_set_reg_bits(hw_comm, VPU_HDMI_FMT_CTRL_A9, 1, 22, 2);
+			hd21_set_reg_bits(hw_comm, VPU_HDMI_FMT_CTRL_A9, 1, 2, 2);
+		} else {
+			hd21_set_reg_bits(hw_comm, VPU_HDMI_FMT_CTRL, 1, 22, 2);
+			hd21_set_reg_bits(hw_comm, VPU_HDMI_FMT_CTRL, 1, 2, 2);
+		}
+	} else if (strncmp(tmpbuf, "use_average", 11) == 0) {
+		if (chip_type == MESON_CPU_ID_A9) {
+			hd21_set_reg_bits(hw_comm, VPU_HDMI_FMT_CTRL_A9, 2, 22, 2);
+			hd21_set_reg_bits(hw_comm, VPU_HDMI_FMT_CTRL_A9, 2, 2, 2);
+		} else {
+			hd21_set_reg_bits(hw_comm, VPU_HDMI_FMT_CTRL, 2, 22, 2);
+			hd21_set_reg_bits(hw_comm, VPU_HDMI_FMT_CTRL, 2, 2, 2);
+		}
 	}
 }
 
@@ -4768,6 +4821,7 @@ static int hdmitx21_hw_cntl_hdcp(struct hdmitx_hw_common *tx_hw, u32 cmd,
 	u8 *ksv_byte = NULL;
 	u8 *bstatus = NULL;
 	u8 *an = NULL;
+	int i = 0;
 
 	if ((cmd & CMD_TYPE_MASK) != CMD_HDCP_OFFSET) {
 		HDMITX_ERROR("%s cmd[0x%x] wrong cmd type\n", __func__, cmd);
@@ -4885,6 +4939,25 @@ static int hdmitx21_hw_cntl_hdcp(struct hdmitx_hw_common *tx_hw, u32 cmd,
 	case HDCP_LOADKEY_PRE:
 		if (hdcptx_api->hdcptx14_load_key_pre)
 			hdcptx_api->hdcptx14_load_key_pre(hdcptx_comm);
+		break;
+	case HDCP22_WAIT_AUTH_DONE:
+		/* For LG TV, its hdcp22 module may be hangup when source disable
+		 * hdcp22 during authentication, and can't recovery unless TV resume.
+		 * Mostly 1000ms is enough for hdcp22 auth finish with Receiver.
+		 * So if source side have not finished hdcp22 auth, then wait for
+		 * auth done at most 1000ms to prevent TV hdcp22 module hangup.
+		 */
+		if (hdcptx_comm->hdcp_mode == 2 &&
+			hdmitx_find_vendor_hdcp22_need_wait(tx_comm->base.edid_buf)) {
+			for (i = 0; i < 10; i++) {
+				if (hdcptx_api->hdcptx_get_auth_done_sts(hdcptx_comm,
+					hdcptx_comm->hdcp_mode))
+					break;
+				msleep_interruptible(100);
+			}
+			if (i == 10)
+				HDMITX_WARNING("hdcp22 abort before auth done!\n");
+		}
 		break;
 	default:
 		break;
@@ -5575,6 +5648,11 @@ static int hdmitx21_hw_cntl_vpu(struct hdmitx_hw_common *hw_comm, u32 cmd,
 				hd21_write_reg(hw_comm, VENC_VIDEO_TST_CR, 0x200);
 			}
 		} else if (arg == VIDEO_UNMUTE) {
+			if (tx_comm->bist_lock) {
+				// if bist is locked, need to reconfig bist
+				hdmitx21_bist_config(tx_comm);
+				break;
+			}
 			if (tx_hw->chip_data->chip_type == MESON_CPU_ID_T7) {
 				/* T7 use vpp mute pattern when hdmi is the main screen*/
 				if (type_val == DRM_MODE_CONNECTOR_MESON_HDMIA_A ||
@@ -5616,6 +5694,9 @@ static int hdmitx21_hw_cntl_vpu(struct hdmitx_hw_common *hw_comm, u32 cmd,
 		break;
 	case VPU_CONFIG_DITHER:
 		hdmitx21_dither_config(hdev);
+		break;
+	case VPU_CONFIG_BIST:
+		hdmitx21_bist_config(tx_comm);
 		break;
 	default:
 		break;

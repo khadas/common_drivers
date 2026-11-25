@@ -15,7 +15,7 @@
 
 static bool dptx_get_hdcptx_lstore(struct hdcptx_common *hdcptx_comm, int hdcp_type)
 {
-	struct arm_smccc_res res;
+	struct arm_smccc_res res = {0};
 
 	if (!hdcptx_comm)
 		return false;
@@ -140,14 +140,18 @@ static void dptx_hdcp_auth_process(void *para)
 	struct hdcptx_common *hdcptx_comm = NULL;
 	struct dptx_hw_common *hw_comm = NULL;
 
-	if (!p_hdcp || !p_hdcp->bind_hdcptx_comm || !p_hdcp->bind_hdcptx_comm->bind_hw_comm) {
+	if (!p_hdcp) {
 		DPTX_ERROR("NULL hdcp_private instance\n");
 		return;
 	}
 
 	hdcptx_comm = p_hdcp->bind_hdcptx_comm;
+	if (!hdcptx_comm) {
+		DPTX_ERROR("NULL hdcptx_comm\n");
+		return;
+	}
 	hw_comm = (struct dptx_hw_common *)hdcptx_comm->bind_hw_comm;
-	if (!hw_comm->dptx_hw_output_ready) {
+	if (!hw_comm || !hw_comm->dptx_hw_output_ready) {
 		DPTX_WARNING("dptx output disabled, exit hdcp reauth");
 		return;
 	}
@@ -583,12 +587,10 @@ void *dptx20_hdcp_init(void *hdcp_data)
 	hdcptx_comm->hdcptx_api = &dptx_hdcptx_api_init;
 	p_hdcp->bind_hdcptx_comm = hdcptx_comm;
 	mutex_init(&p_hdcp->hdcptx_auth_mutex);
-
 	hdcptx_comm->hdcptx_tee_dev.ops = &hdcptx_tee_ops;
 	hdcptx_comm->hdcptx_tee_dev.inst_data = hdcptx_comm;
 	hdcptx_comm->hdcptx_tee_dev.id = hdcptx_comm->connector_id;
 	hdcptx_tee_comm_inst_reg(&hdcptx_comm->hdcptx_tee_dev);
-
 	hdcptx_comm->task_hdcp = kthread_run(dptx_hdcp_stat_monitor_task,
 		p_hdcp, "kthread_hdcp_dp");
 	if (IS_ERR(hdcptx_comm->task_hdcp)) {
@@ -616,6 +618,7 @@ void dptx20_hdcp_uninit(void *hdcptx_instance)
 		DPTX_ERROR("NULL p_hdcp or NULL hdcptx_comm instance\n");
 		return;
 	}
+
 	dptx_hdcp_enable_intr(p_hdcp->bind_hdcptx_comm->bind_hw_comm, false);
 	hdcptx_tee_comm_inst_unreg(&p_hdcp->bind_hdcptx_comm->hdcptx_tee_dev);
 	if (p_hdcp->bind_hdcptx_comm->task_hdcp)

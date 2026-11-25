@@ -199,7 +199,8 @@ static int dump_cec_status_show(struct seq_file *s, void *p)
 	seq_printf(s, "output:0x%x\n", cec_dev->output);
 	seq_printf(s, "arc_port:0x%x\n", cec_dev->arc_port);
 	seq_printf(s, "hal_flag:0x%x\n", cec_dev->hal_flag);
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
+#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21) || \
+		defined(CONFIG_AMLOGIC_HDMITX_MODERN) || defined(CONFIG_AMLOGIC_HDMITX21_MODERN))
 	seq_printf(s, "hpd_state:0x%x\n", hdmitx_ext_get_hpd_state());
 #endif
 	seq_printf(s, "cec_config:0x%x\n", cec_config(0, 0));
@@ -241,7 +242,8 @@ static int dump_cec_status_show(struct seq_file *s, void *p)
 		kfree(port);
 	}
 
-#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21))
+#if (defined(CONFIG_AMLOGIC_HDMITX) || defined(CONFIG_AMLOGIC_HDMITX21) || \
+		defined(CONFIG_AMLOGIC_HDMITX_MODERN) || defined(CONFIG_AMLOGIC_HDMITX21_MODERN))
 	tmp |= (hdmitx_ext_get_hpd_state() << 4);
 #endif
 #ifdef CONFIG_AMLOGIC_MEDIA_TVIN_HDMI

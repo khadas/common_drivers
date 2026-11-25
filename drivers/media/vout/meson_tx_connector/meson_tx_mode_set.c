@@ -11,13 +11,13 @@
 
 static int meson_tx_pre_enable_mode(struct meson_tx_dev *tx_dev, struct meson_tx_format_para *para)
 {
-	struct meson_tx_log *tx_log = meson_get_tx_log(tx_dev);
+	struct meson_tx_log *tx_log;
 	int ret = -EINVAL;
 
-	if (!tx_dev || !para) {
-		TX_ERROR(tx_log, "[%s]: invalid input\n", __func__);
+	if (!tx_dev || !para)
 		return ret;
-	}
+
+	tx_log = meson_get_tx_log(tx_dev);
 
 	if (tx_dev->ready)
 		TX_ERROR(tx_log, "Should run disable_mode before enable new mode.\n");
@@ -30,7 +30,7 @@ static int meson_tx_pre_enable_mode(struct meson_tx_dev *tx_dev, struct meson_tx
 
 	memcpy(&tx_dev->sw_fmt_para, para, sizeof(struct meson_tx_format_para));
 
-	if (tx_dev->ops->pre_mode_enable)
+	if (tx_dev->ops && tx_dev->ops->pre_mode_enable)
 		ret = tx_dev->ops->pre_mode_enable(tx_dev, para);
 
 	return ret;
@@ -39,15 +39,12 @@ static int meson_tx_pre_enable_mode(struct meson_tx_dev *tx_dev, struct meson_tx
 static int meson_tx_enable_mode(struct meson_tx_dev *tx_dev,
 				     struct meson_tx_format_para *para)
 {
-	struct meson_tx_log *tx_log = meson_get_tx_log(tx_dev);
 	int ret = -EINVAL;
 
-	if (!tx_dev || !tx_dev->tx_hw_base) {
-		TX_ERROR(tx_log, "[%s]: invalid input\n", __func__);
+	if (!tx_dev || !tx_dev->tx_hw_base)
 		return ret;
-	}
 
-	if (tx_dev->ops->mode_enable)
+	if (tx_dev->ops && tx_dev->ops->mode_enable)
 		ret = tx_dev->ops->mode_enable(tx_dev, para);
 
 	return ret;
@@ -56,13 +53,8 @@ static int meson_tx_enable_mode(struct meson_tx_dev *tx_dev,
 static int meson_tx_post_enable_mode(struct meson_tx_dev *tx_dev,
 					  struct meson_tx_format_para *para)
 {
-	struct meson_tx_log *tx_log = meson_get_tx_log(tx_dev);
-	//struct meson_tx_state *tx_state = to_meson_tx_state(para);
-
-	if (!tx_dev || !tx_dev->tx_hw_base) {
-		TX_ERROR(tx_log, "[%s]: invalid input\n", __func__);
+	if (!tx_dev || !tx_dev->tx_hw_base)
 		return -EINVAL;
-	}
 
 	/*
 	 * attach vinfo, if hdr_cap and dv_cap change, the HDR/DV module will
@@ -70,7 +62,7 @@ static int meson_tx_post_enable_mode(struct meson_tx_dev *tx_dev,
 	 */
 	tx_dev->ready = true;
 
-	if (tx_dev->ops->post_mode_enable)
+	if (tx_dev->ops && tx_dev->ops->post_mode_enable)
 		tx_dev->ops->post_mode_enable(tx_dev, para);
 
 	meson_tx_update_vinfo(tx_dev);
@@ -84,12 +76,13 @@ int meson_tx_do_mode_setting(struct meson_tx_dev *tx_dev,
 {
 	int ret = 0;
 	struct meson_tx_format_para *new_para;
-	struct meson_tx_log *tx_log = meson_get_tx_log(tx_dev);
+	struct meson_tx_log *tx_log;
 
-	if (!tx_dev || !new_state) {
-		TX_ERROR(tx_log, "[%s]: invalid input\n", __func__);
+	if (!tx_dev || !new_state)
 		return -EINVAL;
-	}
+
+	tx_log = meson_get_tx_log(tx_dev);
+
 	new_para = &new_state->para;
 
 	/* init hdr_priority */

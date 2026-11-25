@@ -13,6 +13,7 @@
 #include <linux/vmalloc.h>
 #include <linux/amlogic/media/vout/meson_tx_connector/hdmitx_common/hdmitx_common.h>
 #include <linux/amlogic/media/vout/vout_notify.h>
+#include <linux/amlogic/clk_measure.h>
 #include "hdmitx_boot_parameters.h"
 #include "hdmitx_log.h"
 #include "hdmitx_check_valid.h"
@@ -3134,6 +3135,67 @@ unsigned char hdmitx_common_get_drm_eotf(struct hdmitx_common *tx_comm)
 	return drm_eotf;
 }
 EXPORT_SYMBOL(hdmitx_common_get_drm_eotf);
+
+u64 hdmitx_common_get_audio_channel_status(struct hdmitx_common *tx_comm)
+{
+	u64 channel_status = 0;
+	int i;
+
+	if (tx_comm) {
+		for (i = 0; i < 5; i++)
+			channel_status |= (u64)tx_comm->cur_audio_param.status[i] << (8 * i);
+		return channel_status;
+	}
+
+	return channel_status;
+}
+EXPORT_SYMBOL(hdmitx_common_get_audio_channel_status);
+
+unsigned int hdmitx_common_get_aud_tohdmi_clk(struct hdmitx_common *tx_comm, int clk_id)
+{
+	struct hdmitx_hw_common *tx_hw = NULL;
+	int clk = 0;
+	int clk_idx;
+
+	if (!tx_comm || !tx_comm->tx_hw)
+		return clk;
+
+	tx_hw = tx_comm->tx_hw;
+	switch (tx_hw->chip_data->chip_type) {
+	case MESON_CPU_ID_A9:
+		if (clk_id == I2S_CLK)
+			clk_idx = 133;
+		else
+			clk_idx = 135;
+		break;
+	case MESON_CPU_ID_S7:
+	case MESON_CPU_ID_S7D:
+	case MESON_CPU_ID_S6:
+		if (clk_id == I2S_CLK)
+			clk_idx = 85;
+		else
+			clk_idx = 87;
+		break;
+	case MESON_CPU_ID_S5:
+		if (clk_id == I2S_CLK)
+			clk_idx = 218;
+		else
+			clk_idx = 219;
+		break;
+	case MESON_CPU_ID_T7:
+		if (clk_id == I2S_CLK)
+			clk_idx = 85;
+		else
+			clk_idx = 87;
+		break;
+	default:
+		return clk;
+	}
+	clk = meson_clk_measure(clk_idx);
+
+	return clk;
+}
+EXPORT_SYMBOL(hdmitx_common_get_aud_tohdmi_clk);
 
 unsigned char hdmitx_common_get_audio_channel(struct hdmitx_common *tx_comm)
 {

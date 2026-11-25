@@ -12,6 +12,7 @@
 #include "dptx_hw_opcode.h"
 #include "dptx_log.h"
 #include "dptx_infoframe.h"
+#include "dptx_hdr.h"
 
 const struct tx_timing *meson_tx_mode_match_timing_name(const char *name);
 
@@ -180,7 +181,6 @@ struct vinfo_s *dptx_get_current_vinfo(void *data)
 
 	tx_dev->tx_vinfo.connector_type = DRM_MODE_CONNECTOR_MESON_TX_DP_A
 		+ tx_dev->enc_idx;
-	DPTX_DEBUG("%s hdr_priority = %d\n", __func__, tx_dev->hdr_priority);
 	/* update hdr_info and dv_info */
 	dptx_set_hdr_priority(tx_comm, tx_dev->hdr_priority,
 			&tx_dev->tx_vinfo.hdr_info,
@@ -218,8 +218,16 @@ static int dptx_module_disable(enum vmode_e cur_vmod, void *data)
 {
 	struct meson_tx_dev *tx_dev = (struct meson_tx_dev *)data;
 	u8 en = 0;
-	struct dptx_common *tx_comm = container_of(tx_dev, struct dptx_common, base);
+	struct dptx_common *tx_comm;
 
+	if (!tx_dev || !tx_dev->tx_hw_base) {
+		DPTX_INFO("tx_hw_base is null\n");
+		return -EINVAL;
+	}
+
+	tx_comm = container_of(tx_dev, struct dptx_common, base);
+	if (!tx_comm->hw_comm)
+		return -EINVAL;
 	/* disable phy */
 	meson_tx_phy_power_off(tx_dev->tx_hw_base->tx_phy);
 	memset(&tx_dev->tx_hw_base->tx_phy_conf, 0, sizeof(tx_dev->tx_hw_base->tx_phy_conf));
@@ -229,18 +237,14 @@ static int dptx_module_disable(enum vmode_e cur_vmod, void *data)
 	dptx_hw_cntl(tx_dev->tx_hw_base, DP_TRANSMITTER_OUTPUT_EN, &en, NULL);
 	/* clear vinfo */
 	dptx_reset_vinfo(&tx_comm->base.tx_vinfo);
-	/* clear hdr packet */
-	dptx_drm_infoframe_set(tx_comm->hw_comm, tx_dev->sw_fmt_para.vc_id, NULL);
-	tx_comm->hdr_transfer_feature = T_UNKNOWN;
-	tx_comm->hdr_color_feature = C_UNKNOWN;
-	/* clear hdr10plus packet */
-	dptx_hdr10p_vsif_rawset(tx_comm->hw_comm, tx_dev->sw_fmt_para.vc_id, NULL, NULL);
 
 	tx_comm->hw_comm->dptx_hw_output_ready = false;
 	if (tx_comm->hdcptx_comm.hdcptx_api && tx_comm->hdcptx_comm.hdcptx_api->hdcptx_disable)
 		tx_comm->hdcptx_comm.hdcptx_api->hdcptx_disable(tx_comm->hdcptx_priv);
 
 	tx_dev->ready = false;
+	/* clear hdr packet */
+	meson_tx_hdr_disable(tx_comm->hdr_state);
 	return 0;
 }
 #endif

@@ -2631,9 +2631,18 @@
 		 * 1: when edp_usage = 1, core controlled by external edp panel drv
 		 */
 		ext_edptx_en = <0>;
+		/*
+		 * [1][0]   link rate and count policy
+		 *  0  1    P1, max lr, max lc, for CTS test
+		 *  0  0    P2, min lr, max lc, for normal use
+		 *  1  0    P3, min lr, min lc, the minimal total bw
+		 */
+		meson_dptx_policy = <0>;
 		interrupts = <GIC_SPI 285 IRQ_TYPE_LEVEL_HIGH
-			GIC_SPI 286 IRQ_TYPE_LEVEL_HIGH>;
-		interrupt-names = "apb_dp_int", "hdcp2tx_intr";
+			GIC_SPI 286 IRQ_TYPE_LEVEL_HIGH
+			GIC_SPI 197 IRQ_TYPE_EDGE_RISING
+			GIC_SPI 194 IRQ_TYPE_EDGE_RISING>;
+		interrupt-names = "apb_dp_int", "hdcp2tx_intr", "viu1_vsync", "viu2_vsync";
 
 		reg = <0x0 0xFE484000 0x0 0x2000
 			0x0 0xFE010000 0x0 0x2000

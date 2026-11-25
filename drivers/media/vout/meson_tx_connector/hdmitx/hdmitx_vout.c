@@ -295,7 +295,8 @@ static enum vmode_e hdmitx_validate_vmode(char *_mode, unsigned int frac, void *
 
 static unsigned int hdmitx_get_viu_mux(char *_mode, void *data)
 {
-	struct hdmitx_common *tx_comm = (struct hdmitx_common *)data;
+	struct meson_tx_dev *tx_dev = (struct meson_tx_dev *)data;
+	struct hdmitx_common *tx_comm = tx_dev_to_hdmitx_common(tx_dev);
 	const struct tx_timing *timing = 0;
 	char conv_name[32] = {0};
 	char *mode = _mode;
@@ -337,6 +338,12 @@ static int hdmitx_module_disable(enum vmode_e cur_vmod, void *data)
 	struct meson_tx_dev *tx_dev = (struct meson_tx_dev *)data;
 	struct hdmitx_common *tx_comm = tx_dev_to_hdmitx_common(tx_dev);
 
+	/* For suspend/shutdown with dummy_l case,
+	 * wait hdcp22 auth done before disable output/hdcp.
+	 * Specially, for mode switch, it will also call this api,
+	 * but hdcp22 already wait auth done when sysfs/drm disable phy
+	 */
+	hdmitx_hw_cntl(tx_comm->tx_hw, HDCP22_WAIT_AUTH_DONE, NULL, NULL);
 	hdmitx_common_disable_mode(tx_comm, NULL);
 	return 0;
 }

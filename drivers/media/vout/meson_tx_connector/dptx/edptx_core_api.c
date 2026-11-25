@@ -191,7 +191,7 @@ void edptx_set_lane_config_to_core(u8 dp_core_idx, u8 link_rate, u8 lane_count, 
 {
 	struct dptx_common *tx_comm = dptx_get_edptx_inst(dp_core_idx);
 
-	if (!tx_comm)
+	if (!tx_comm || !tx_comm->hw_comm)
 		return;
 
 	dptx_hw_cntl(&tx_comm->hw_comm->hw_base, LINKCONF_SAVE_LINK_RATE,
@@ -220,7 +220,7 @@ void edptx_set_scramble_reset(u8 dp_core_idx, u8 sr_type)
 	struct dptx_common *tx_comm = dptx_get_edptx_inst(dp_core_idx);
 	u32 value = 0;
 
-	if (!tx_comm)
+	if (!tx_comm || !tx_comm->hw_comm)
 		return;
 	value = sr_type == DPTX_SCRAMBLE_RESET_OFF ? 0x01 : 0x00;
 	dptx_hw_cntl(&tx_comm->hw_comm->hw_base, DP_SCRAMBLE_DISABLE, &value, NULL);
@@ -234,8 +234,21 @@ void edptx_transmitter_init(u8 dp_core_idx)
 {
 	struct dptx_common *tx_comm = dptx_get_edptx_inst(dp_core_idx);
 
-	if (!tx_comm)
+	if (!tx_comm || !tx_comm->hw_comm)
 		return;
+
+	/* special usage: dptx core used for edp output */
+	if (!tx_comm->is_edp_core && tx_comm->edp_usage) {
+		struct meson_tx_dev *tx_dev = &tx_comm->base;
+		/* assume hdmi_if == venc_idx by default,
+		 * maybe change as requirement in future
+		 */
+		u8 hdmi_if_idx = tx_dev->enc_idx;
+		u8 venc_idx = tx_dev->enc_idx;
+
+		if (edptx_set_vpu_if(tx_comm->hw_comm, hdmi_if_idx, venc_idx))
+			DPTX_ERROR("vpu_if set failed for enc_idx %d\n", venc_idx);
+	}
 
 	dptx_hw_cntl(&tx_comm->hw_comm->hw_base, EDP_TRANSMITTER_INIT, NULL, NULL);
 }
@@ -256,7 +269,7 @@ void edptx_transmit_pattern(u8 dp_core_idx, u8 pattern,
 	u32 sr_disable = 0;
 	struct dptx_common *tx_comm = dptx_get_edptx_inst(dp_core_idx);
 
-	if (!tx_comm)
+	if (!tx_comm || !tx_comm->hw_comm)
 		return;
 
 	if (pattern == eDPTX_TPS_DISABLE ||
@@ -335,11 +348,17 @@ void edptx_transmitter_output_set(u8 dp_core_idx, u8 en)
 {
 	struct dptx_common *tx_comm = dptx_get_edptx_inst(dp_core_idx);
 	u8 arg = 0;
-	/* assume edptx always use input source of 0 */
-	u8 vc_id = 0;
+	/* the core takes its video from SRC<dev_idx>: dptx core inst 1
+	 * (dual-eDP second port) is fed by HDMI_IF1, i.e. SRC1
+	 */
+	u8 vc_id;
 
-	if (!tx_comm)
+	if (!tx_comm || !tx_comm->hw_comm)
 		return;
+
+	// dev_idx=0 => native edp_core, direct use 0
+	// dev_idx=1 => dptx_core, use vc_id = 1
+	vc_id = tx_comm->dev_idx ? 1 : 0;
 
 	arg = (en << 0) | (vc_id << 4);
 	dptx_hw_cntl(&tx_comm->hw_comm->hw_base, DP_TRANSMITTER_OUTPUT_EN, &arg, NULL);

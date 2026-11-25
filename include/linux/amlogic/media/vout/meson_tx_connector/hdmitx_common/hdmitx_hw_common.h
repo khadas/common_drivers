@@ -146,6 +146,10 @@ struct hdmitx_hw_common {
 	struct amhdmitx_data_s *chip_data;
 	/* for registers' mapping */
 	struct reg_map *reg_maps;
+	/* ddc_mutex is used for tx20 ddc access */
+	struct mutex ddc_mutex;
+	/* aud_mutex is used for tx20 audio access */
+	struct mutex aud_mutex;
 	/* reg_lock is used for reg access */
 	spinlock_t reg_lock;
 	/* tpi_lock is used for packet buffers access */

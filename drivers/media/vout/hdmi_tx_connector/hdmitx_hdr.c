@@ -451,7 +451,7 @@ void hdmitx_set_hdr10plus_pkt(void *tx_instance, unsigned int flag, struct hdr10
 	struct hdmitx_hw_common *tx_hw = NULL;
 	u32 vic = 0;
 	u32 hdmi_vic_4k_flag = 0;
-	struct rx_cap *prxcap = &tx_comm->rxcap;
+	struct rx_cap *prxcap = NULL;
 	u32 arg = 0;
 
 	if (!tx_comm) {
@@ -459,6 +459,7 @@ void hdmitx_set_hdr10plus_pkt(void *tx_instance, unsigned int flag, struct hdr10
 		return;
 	}
 
+	prxcap = &tx_comm->rxcap;
 	tx_hw = tx_comm->tx_hw;
 	if (!tx_hw) {
 		HDMITX_ERROR("hdr: [%s]: null tx_hw param\n", __func__);
@@ -1231,6 +1232,8 @@ void hdmitx_clear_all_infoframe_pkt(struct hdmitx_common *tx_comm)
 	if (!tx_comm)
 		return;
 	tx_hw = tx_comm->tx_hw;
+	if (!tx_hw)
+		return;
 	spin_lock_irqsave(&tx_comm->edid_spinlock, flags);
 
 	HDMITX_INFO("hdr: clear all hdmitx infoframe\n");
@@ -1295,7 +1298,7 @@ void hdmitx_sync_input_vpp_info(void *tx_instance)
 	enum hdmi_vic vic = HDMI_0_UNKNOWN;
 	u32 data = 0;
 
-	if (!tx_instance || !info) {
+	if (!tx_instance || !info || !tx_comm->tx_hw) {
 		HDMITX_ERROR("[%s]: null tx_instance param\n", __func__);
 		return;
 	}

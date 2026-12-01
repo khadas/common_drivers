@@ -145,8 +145,8 @@
 		dmaheap_cma_reserved:heap-gfx {
 			compatible = "shared-dma-pool";
 			reusable;
-			/* linux dual 4K + direct render, 12 buffers = 420M */
-			size = <0x0 0x1A400000>;
+			/* Allow 4K desktop composition alongside browser scanout. */
+			size = <0x0 0x28000000>;
 			alignment = <0x0 0x400000>;
 		};
 

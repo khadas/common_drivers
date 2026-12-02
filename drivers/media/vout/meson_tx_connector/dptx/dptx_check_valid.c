@@ -90,6 +90,7 @@ static bool dptx_check_tx_cap(struct meson_tx_hw *tx_hw, struct meson_tx_format_
 				struct dptx_cap *tx_cap)
 {
 	struct tx_timing *timing = NULL;
+	u32 max_refresh_rate;
 
 	if (!tx_hw || !para || !tx_cap) {
 		DPTX_ERROR("[%s]: invalid input param\n", __func__);
@@ -118,7 +119,8 @@ static bool dptx_check_tx_cap(struct meson_tx_hw *tx_hw, struct meson_tx_format_
 	 * 1.check if there's any limitation of timing
 	 * 2.check refresh rate is within cap of DPTX
 	 */
-	if (dptx_hw_cntl(tx_hw, PLATFORM_VALIDATE_CHECK, timing, &tx_cap->max_fresh_rate) != 0)
+	max_refresh_rate = tx_cap->max_fresh_rate;
+	if (dptx_hw_cntl(tx_hw, PLATFORM_VALIDATE_CHECK, timing, &max_refresh_rate) != 0)
 		return false;
 
 	return true;

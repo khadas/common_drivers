@@ -2546,7 +2546,8 @@ static int meson_hdmitx_encoder_atomic_check(struct drm_encoder *encoder,
 	if (!conn_state || !conn_state->state)
 		return -EINVAL;
 
-	meson_encoder_vrr_change(encoder, conn_state->state);
+	if (hdmitx_common_get_ready_state(common))
+		meson_encoder_vrr_change(encoder, conn_state->state);
 
 	DRM_DEBUG_KMS("[%d]: enter\n", __LINE__);
 
@@ -2822,7 +2823,7 @@ static void meson_hdmitx_init_static_meta_property(struct drm_device *drm_dev,
 	}
 }
 
-static void meson_hdmitx_restore_vesa_mode(struct am_hdmi_tx *am_hdmi)
+static void meson_hdmitx_restore_mode(struct am_hdmi_tx *am_hdmi)
 {
 	struct drm_connector *connector = &am_hdmi->base.connector;
 	struct hdmitx_common *tx_comm = to_hdmitx_common(am_hdmi->hdmitx_dev);
@@ -2849,7 +2850,7 @@ retry:
 		ret = PTR_ERR(conn_state);
 		goto out;
 	}
-	if (!conn_state->crtc || am_hdmi->hdmitx_on)
+	if (!conn_state->crtc)
 		goto out;
 
 	crtc_state = drm_atomic_get_crtc_state(state, conn_state->crtc);
@@ -2862,7 +2863,9 @@ retry:
 
 	mutex_lock(&tx_comm->hdmimode_mutex);
 	if (!hdmitx_get_hpd_state(tx_comm) || tx_comm->suspend_flag ||
-	    tx_comm->rxcap.VIC_count || !tx_comm->rxcap.vesa_timing[0]) {
+	    hdmitx_common_get_ready_state(tx_comm) || !hdmitx_get_raw_edid(tx_comm) ||
+	    hdmitx_common_parse_vic_in_edid(tx_comm, crtc_state->adjusted_mode.name) ==
+	    HDMI_0_UNKNOWN) {
 		mutex_unlock(&tx_comm->hdmimode_mutex);
 		goto out;
 	}
@@ -2871,14 +2874,14 @@ retry:
 	mutex_unlock(&tx_comm->hdmimode_mutex);
 
 	/*
-	 * A short disconnect may be ignored by userspace when the single
-	 * VESA mode is unchanged, although plugout disabled the transmitter.
+	 * Userspace may retain the active mode across a disconnect even
+	 * though the unplug disabled the transmitter.
 	 * Revalidate and restore the active state without changing its layout.
 	 */
 	crtc_state->connectors_changed = true;
 	ret = drm_atomic_commit(state);
-	if (!ret)
-		DRM_INFO("restored VESA mode after HDMI hotplug\n");
+	if (!ret && hdmitx_common_get_ready_state(tx_comm))
+		DRM_INFO("restored HDMI mode after hotplug\n");
 out:
 	if (ret == -EDEADLK) {
 		drm_atomic_state_clear(state);
@@ -2890,7 +2893,7 @@ out:
 	drm_modeset_drop_locks(&ctx);
 	drm_modeset_acquire_fini(&ctx);
 	if (ret)
-		DRM_ERROR("failed to restore VESA mode after HDMI hotplug: %d\n", ret);
+		DRM_ERROR("failed to restore HDMI mode after hotplug: %d\n", ret);
 }
 
 static void meson_hdmitx_hpd_cb(void *data)
@@ -2944,7 +2947,7 @@ static void meson_hdmitx_hpd_cb(void *data)
 	}
 #endif
 	if (hdmitx_get_hpd_state(tx_comm))
-		meson_hdmitx_restore_vesa_mode(am_hdmi);
+		meson_hdmitx_restore_mode(am_hdmi);
 
 	drm_kms_helper_hotplug_event(am_hdmi->base.connector.dev);
 }

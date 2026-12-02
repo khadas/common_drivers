@@ -1799,6 +1799,7 @@ int dptx_common_uninit(struct dptx_common *tx_comm)
 		return -EINVAL;
 
 	kfree(tx_comm->hw_comm->sdp_buf);
+	kvfree(tx_comm->edid_timings);
 	dptx_vout_uninit(tx_comm);
 	dptx_link_train_uninit(tx_comm->link_train);
 	kfree(tx_comm->base.tx_cap);

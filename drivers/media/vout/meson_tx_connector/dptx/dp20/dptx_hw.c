@@ -19,6 +19,7 @@
 #include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_hw_opcode.h>
 
 #include "meson_tx_task_mgr.h"
+#include "clk/meson_tx_clk_internal.h"
 #include "dptx_log.h"
 #include <dpcd_reg.h>
 #include <dptx_aux_helper.h>
@@ -2485,6 +2486,14 @@ static int dptx_validate_mode(struct dptx_hw_common *tx_hw, struct tx_timing *ti
 	int ret = 0;
 
 	if (!tx_hw || !timing)
+		return -EINVAL;
+
+	/* MSA sync pulse widths are 15 bits. */
+	if (timing->h_sync > GENMASK(14, 0) || timing->v_sync > GENMASK(14, 0))
+		return -EINVAL;
+
+	if (tx_hw->chip_type == MESON_DP_CHIP_ID_A9 &&
+	    !tx_pixel_clock_valid_a9(timing->pixel_freq))
 		return -EINVAL;
 
 	if (timing->vic >= HDMITX_VESA_OFFSET)

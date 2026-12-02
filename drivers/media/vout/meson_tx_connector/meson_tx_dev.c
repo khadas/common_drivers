@@ -727,6 +727,11 @@ int meson_tx_format_para_init(struct meson_tx_dev *tx_dev, struct tx_timing *tim
 	if (!timing->vic)
 		match_timing = meson_tx_match_detail_timing(timing);
 
+	/* Keep the advertised clock of a DP timing close to a table entry. */
+	if (match_timing && !frac_mode && timing->pixel_freq != match_timing->pixel_freq &&
+	    meson_tx_get_connector_type(tx_dev) == DRM_MODE_SUBCONNECTOR_DisplayPort)
+		match_timing = NULL;
+
 	if (match_timing)
 		para->timing = *match_timing;
 	else
@@ -781,8 +786,7 @@ int meson_tx_validate_mode(struct meson_tx_dev *tx_dev, struct meson_tx_state *n
 	if (new_state->sequence_id != tx_dev->hw_sequence_id) {
 		TX_ERROR(tx_log, "%s: sequence_id failed: %lld\n",
 							__func__, new_state->sequence_id);
-		ret = -EINVAL;
-		goto out;
+		return -EINVAL;
 	}
 
 	mutex_lock(&tx_dev->valid_mode_mutex);
@@ -792,7 +796,6 @@ int meson_tx_validate_mode(struct meson_tx_dev *tx_dev, struct meson_tx_state *n
 			TX_DEBUG(tx_log, "validate format para [%s,cs:%d,cd:%d] return error %d\n",
 				     new_sw_para->name, new_sw_para->cs, new_sw_para->cd, ret);
 	}
-out:
 	mutex_unlock(&tx_dev->valid_mode_mutex);
 	return ret;
 }

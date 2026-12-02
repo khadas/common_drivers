@@ -93,6 +93,10 @@ struct dp_debug_param {
 struct dptx_common {
 	struct meson_tx_dev base;
 	int drm_dptx_id;
+	/* Additional DRM EDID modes for this HPD sequence, under valid_mode_mutex. */
+	struct tx_timing *edid_timings;
+	unsigned int num_edid_timings;
+	u64 edid_timings_sequence;
 
 	struct dptx_hw_common *hw_comm;
 	struct link_train_t *link_train;
@@ -147,6 +151,7 @@ struct dptx_common {
 
 /* for drm */
 int dptx_get_mode_list(struct dptx_common *tx_comm, struct tx_timing **timing_list);
+bool dptx_validate_timing_with_basic_cs(struct meson_tx_dev *tx_base, struct tx_timing *timing);
 void dptx_register_dev_to_txdev_xlate(struct meson_tx_dev *base,
 		conn_dev_to_txdev convert);
 bool dptx_common_get_hdcp_user_state(struct dptx_common *tx_comm);

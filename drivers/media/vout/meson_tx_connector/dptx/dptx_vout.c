@@ -106,8 +106,8 @@ static int calc_vinfo_from_dp_timing(struct dptx_common *tx_comm,
 	tx_vinfo->height = timing->v_active;
 	tx_vinfo->field_height = timing->pi_mode ?
 		timing->v_active : timing->v_active / 2;
-	tx_vinfo->aspect_ratio_num = timing->h_pict;
-	tx_vinfo->aspect_ratio_den = timing->v_pict;
+	tx_vinfo->aspect_ratio_num = timing->h_pict ?: tx_vinfo->width;
+	tx_vinfo->aspect_ratio_den = timing->v_pict ?: tx_vinfo->height;
 	if (timing->v_freq % 1000 == 0) {
 		tx_vinfo->sync_duration_num = timing->v_freq / 1000;
 		tx_vinfo->sync_duration_den = 1;
@@ -142,6 +142,8 @@ static void update_vinfo_from_format_para(struct dptx_common *tx_comm)
 	fmtpara = &tx_comm->base.sw_fmt_para;
 	/* update vinfo for out device */
 	calc_vinfo_from_dp_timing(tx_comm, &fmtpara->timing, vinfo);
+	if (!vinfo->name)
+		vinfo->name = fmtpara->name;
 	vinfo->vout_device = tx_comm->base.tx_vinfo.vout_device;
 	/* dynamic info, always need set */
 	vinfo->cs = fmtpara->cs;

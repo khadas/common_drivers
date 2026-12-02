@@ -97,6 +97,10 @@ static bool dptx_check_tx_cap(struct meson_tx_hw *tx_hw, struct meson_tx_format_
 	}
 
 	timing = &para->timing;
+	if (!timing->vic &&
+	    (timing->h_active > tx_cap->max_h_active || timing->v_active > tx_cap->max_v_active))
+		return false;
+
 	/*
 	 * step1: check color space/depth cap of DPTX connector:
 	 * color space support: 444, rgb, 422, 420
@@ -120,6 +124,23 @@ static bool dptx_check_tx_cap(struct meson_tx_hw *tx_hw, struct meson_tx_format_
 	return true;
 }
 
+static bool dptx_has_edid_timing(struct meson_tx_dev *tx_base, const struct tx_timing *timing)
+{
+	struct dptx_common *tx_comm = to_dptx_common(tx_base);
+	unsigned int i;
+
+	if (tx_comm->edid_timings_sequence != tx_base->hw_sequence_id)
+		return false;
+
+	for (i = 0; i < tx_comm->num_edid_timings; i++) {
+		const struct tx_timing *edid = &tx_comm->edid_timings[i];
+
+		if (timing->pixel_freq == edid->pixel_freq && meson_tx_mode_compare(timing, edid))
+			return true;
+	}
+	return false;
+}
+
 /* check timing/refresh_rate and cs/cd support by DP RX */
 static bool dptx_check_rx_cap(struct meson_tx_dev *tx_base, struct tx_timing *timing,
 	enum hdmi_colorspace cs, enum hdmi_color_depth cd, struct rx_cap *rx_cap)
@@ -129,7 +150,8 @@ static bool dptx_check_rx_cap(struct meson_tx_dev *tx_base, struct tx_timing *ti
 		return false;
 	}
 	/* step1: check timing cap of RX EDID */
-	if (!meson_tx_edid_validate_timing(timing, rx_cap))
+	if (!meson_tx_edid_validate_timing(timing, rx_cap) &&
+	    !dptx_has_edid_timing(tx_base, timing))
 		return false;
 	/* step2: check if cs/cd under specific timing is supported by RX. */
 	if (!meson_tx_edid_validate_color(tx_base, timing, cs, cd, rx_cap))
@@ -286,4 +308,5 @@ bool dptx_validate_timing_with_basic_cs(struct meson_tx_dev *tx_base, struct tx_
 
 	return true;
 }
+EXPORT_SYMBOL(dptx_validate_timing_with_basic_cs);
 

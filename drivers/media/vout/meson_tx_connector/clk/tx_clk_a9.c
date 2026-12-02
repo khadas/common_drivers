@@ -16,6 +16,7 @@
 /* unit: kHz */
 #define PIXEL_PLL_VCO_MIN  1400000
 #define PIXEL_PLL_VCO_MAX  2800000
+#define PIXEL_PLL_MAX_OD   128
 #define XTAL_BASE_CLK      24000
 
 /*
@@ -31,7 +32,7 @@ static void tx_vid_pll_pix_div_set(struct meson_tx_clk *tx_clk, u8 vclk_sel, u8 
 
 	if (!tx_clk)
 		return;
-	if (div > 128) {
+	if (div > PIXEL_PLL_MAX_OD) {
 		TX_ERROR(&tx_clk->tx_dev->tx_log, "meson_tx_clk pixel pll div(%d) not supported\n",
 					div);
 		return;
@@ -243,6 +244,12 @@ static int tx_clk_set_tcon_pll(struct meson_tx_clk *tx_clk, u8 vclk_sel, u32 clk
 	return 0;
 }
 
+bool tx_pixel_clock_valid_a9(u32 pixel_clock)
+{
+	return pixel_clock >= DIV_ROUND_UP(PIXEL_PLL_VCO_MIN, PIXEL_PLL_MAX_OD) &&
+	       pixel_clock <= PIXEL_PLL_VCO_MAX;
+}
+
 /*
  * VCO for video clk, and phy clk which is coherent with video clk.
  *
@@ -255,29 +262,33 @@ static int tx_clk_set_tcon_pll(struct meson_tx_clk *tx_clk, u8 vclk_sel, u32 clk
 static int tx_pixel_pll_set_a9(struct meson_tx_clk *tx_clk,
 	enum tx_clk_type clk_type, u8 vclk_sel, u32 vco_clk, u32 clk_to_crt_video)
 {
-	u8 div = 1;
+	u16 div;
 	u32 vco_clk_tmp = vco_clk;
 
 	if (!tx_clk) {
 		pr_err("tx pixel pll set NULL tx_clk\n");
 		return -EINVAL;
 	}
+	if (!clk_to_crt_video || !tx_pixel_clock_valid_a9(vco_clk))
+		return -EINVAL;
 
 	div = DIV_ROUND_CLOSEST_ULL(vco_clk_tmp, clk_to_crt_video);
+	if (!div)
+		return -EINVAL;
 
 	/* 1. pixel PLL OD: pixel_pll_ctrl0[21:19] for(1/2/4/8/16) and [23:22] for (1/2/4/8),
 	 * the maximum PLL OD is 16 * 8 = 128;
 	 * 2. video pixel clk range:
-	 * PIXEL_PLL_VCO_MIN / 128 ~ PIXEL_PLL_VCO_MAX / 1, 11.937MHz ~ 2.8GHz
+	 * PIXEL_PLL_VCO_MIN / 128 ~ PIXEL_PLL_VCO_MAX / 1.
 	 */
 	do {
 		if (vco_clk_tmp >= PIXEL_PLL_VCO_MIN && vco_clk_tmp <= PIXEL_PLL_VCO_MAX)
 			break;
 		div *= 2;
 		vco_clk_tmp *= 2;
-	} while (div <= 128);
+	} while (div <= PIXEL_PLL_MAX_OD);
 
-	if (div > 128) {
+	if (div > PIXEL_PLL_MAX_OD) {
 		TX_ERROR(&tx_clk->tx_dev->tx_log, "divider(%d) for pixel pll OD abnormal!\n", div);
 		return -1;
 	}

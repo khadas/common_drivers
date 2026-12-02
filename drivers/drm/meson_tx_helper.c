@@ -151,11 +151,13 @@ void meson_drm_mode_build_tx_timing(struct drm_display_mode *mode,
 	timing->h_blank = mode->htotal - mode->hdisplay;
 	timing->h_sync = mode->hsync_end - mode->hsync_start;
 	timing->h_front = mode->hsync_start - timing->h_active;
+	timing->h_back = mode->htotal - mode->hsync_end;
 	timing->h_total = mode->htotal;
 	timing->v_active = mode->vdisplay;
 	timing->v_blank = mode->vtotal - mode->vdisplay;
 	timing->v_sync = mode->vsync_end - mode->vsync_start;
 	timing->v_front = mode->vsync_start - timing->v_active;
+	timing->v_back = mode->vtotal - mode->vsync_end;
 	timing->v_total = mode->vtotal;
 
 	timing->pi_mode = mode->flags & DRM_MODE_FLAG_INTERLACE ? 0 : 1;
@@ -169,6 +171,7 @@ void meson_drm_mode_build_tx_timing(struct drm_display_mode *mode,
 		timing->h_blank <<= 1;
 		timing->h_sync <<= 1;
 		timing->h_front <<= 1;
+		timing->h_back <<= 1;
 		timing->pixel_freq <<= 1;
 	}
 

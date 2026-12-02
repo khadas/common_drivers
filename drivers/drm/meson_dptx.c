@@ -72,6 +72,18 @@ static int meson_dptx_mode_probed_add(int count, struct tx_timing *timings,
 	return 0;
 }
 
+static bool meson_dptx_is_vesa_mode(struct drm_connector *connector,
+				   const struct drm_display_mode *mode)
+{
+	const u32 sync_flags = DRM_MODE_FLAG_PHSYNC | DRM_MODE_FLAG_NHSYNC |
+			       DRM_MODE_FLAG_PVSYNC | DRM_MODE_FLAG_NVSYNC;
+
+	return !(mode->flags & ~sync_flags) && mode->vscan <= 1 &&
+	       mode->hsync_start < mode->hsync_end && mode->vsync_start < mode->vsync_end &&
+	       drm_mode_validate_driver(connector->dev, mode) == MODE_OK &&
+	       !drm_match_cea_mode(mode);
+}
+
 static int meson_dptx_get_modes(struct drm_connector *connector)
 {
 	struct edid *edid;
@@ -80,6 +92,7 @@ static int meson_dptx_get_modes(struct drm_connector *connector)
 	struct dptx_common *tx_comm;
 	struct meson_dptx_connector_state *dptx_state;
 	struct tx_timing *timing_list = NULL;
+	struct tx_timing *edid_timings = NULL;
 	struct drm_display_mode *edid_mode, *tmp, *mode;
 	LIST_HEAD(edid_modes);
 	u64 sequence_id, new_sequence_id;
@@ -120,9 +133,10 @@ static int meson_dptx_get_modes(struct drm_connector *connector)
 	edid = (struct edid *)raw_edid;
 	drm_connector_update_edid_property(connector, edid);
 	if (edid) {
-		/* Keep EDID preferences, but expose only modes supported by the TX. */
 		drm_edid_connector_add_modes(connector);
 		list_splice_init(&connector->probed_modes, &edid_modes);
+		edid_timings = kvcalloc(list_count_nodes(&edid_modes),
+					sizeof(*edid_timings), GFP_KERNEL);
 	}
 
 	/* get vrr capability */
@@ -136,18 +150,37 @@ static int meson_dptx_get_modes(struct drm_connector *connector)
 		vfree(timing_list);
 		timing_list = NULL;
 	}
+	/* Keep EDID preferences and add the progressive modes the TX can drive. */
+	mutex_lock(&tx_comm->base.valid_mode_mutex);
+	kvfree(tx_comm->edid_timings);
+	tx_comm->edid_timings = edid_timings;
+	tx_comm->num_edid_timings = 0;
+	tx_comm->edid_timings_sequence = new_sequence_id;
 	list_for_each_entry_safe(edid_mode, tmp, &edid_modes, head) {
-		if (edid_mode->type & DRM_MODE_TYPE_PREFERRED) {
-			list_for_each_entry(mode, &connector->probed_modes, head) {
-				if (drm_mode_match(mode, edid_mode,
-						   DRM_MODE_MATCH_TIMINGS | DRM_MODE_MATCH_CLOCK |
-						   DRM_MODE_MATCH_FLAGS))
-					mode->type |= DRM_MODE_TYPE_PREFERRED;
+		struct tx_timing timing = { 0 };
+		bool duplicate = false;
+
+		list_for_each_entry(mode, &connector->probed_modes, head) {
+			if (mode->clock == edid_mode->clock && mode->flags == edid_mode->flags &&
+			    drm_mode_match(mode, edid_mode, DRM_MODE_MATCH_TIMINGS)) {
+				mode->type |= edid_mode->type & DRM_MODE_TYPE_PREFERRED;
+				duplicate = true;
+				break;
+			}
+		}
+		if (!duplicate && edid_timings && meson_dptx_is_vesa_mode(connector, edid_mode)) {
+			meson_drm_mode_build_tx_timing(edid_mode, &timing);
+			if (dptx_validate_timing_with_basic_cs(&tx_comm->base, &timing)) {
+				edid_timings[tx_comm->num_edid_timings++] = timing;
+				list_move_tail(&edid_mode->head, &connector->probed_modes);
+				count++;
+				continue;
 			}
 		}
 		list_del(&edid_mode->head);
 		drm_mode_destroy(connector->dev, edid_mode);
 	}
+	mutex_unlock(&tx_comm->base.valid_mode_mutex);
 
 	DRM_DEBUG("%s get %d modes\n", __func__, count);
 	return count;
@@ -1255,14 +1288,15 @@ static int meson_dptx_encoder_atomic_check(struct drm_encoder *encoder,
 
 	meson_drm_mode_build_tx_timing(adj_mode, timing);
 
-	meson_tx_format_para_init(&dptx_comm->base, timing,
-				  tx_state->para.frac_mode, attr->colorformat,
-				  bitdepth_to_colordepth(attr->bitdepth), 0, &tx_state->para);
-	ret = meson_tx_validate_mode(&dptx_comm->base, tx_state);
+	ret = meson_tx_format_para_init(&dptx_comm->base, timing,
+				       tx_state->para.frac_mode, attr->colorformat,
+				       bitdepth_to_colordepth(attr->bitdepth), 0, &tx_state->para);
+	if (!ret)
+		ret = meson_tx_validate_mode(&dptx_comm->base, tx_state);
 	if (!ret)
 		meson_crtc_state->preset_vmode = VMODE_DPTX;
 	else
-		DRM_ERROR("%s cs:%d cd:%d validate fail %d\n", timing->name,
+		DRM_ERROR("%s cs:%d cd:%d validate fail %d\n", adj_mode->name,
 				attr->colorformat, bitdepth_to_colordepth(attr->bitdepth), ret);
 
 	kfree(timing);

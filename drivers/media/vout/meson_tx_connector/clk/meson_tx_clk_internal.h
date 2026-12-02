@@ -11,6 +11,7 @@
 
 int tx_bulk_clk_set_a9(struct meson_tx_clk *tx_clk, u32 clk_mask);
 int tx_bulk_clk_disable_a9(struct meson_tx_clk *tx_clk, u32 clk_mask);
+bool tx_pixel_clock_valid_a9(u32 pixel_clock);
 u32 tx_clk_read_reg(struct meson_tx_clk *tx_clk, void __iomem *base, u32 addr_offset);
 void tx_clk_write_reg(struct meson_tx_clk *tx_clk, void __iomem *base, u32 addr, u32 val);
 void tx_clk_set_reg_bits(struct meson_tx_clk *tx_clk, void __iomem *base, u32 addr,

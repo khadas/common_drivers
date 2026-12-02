@@ -19,7 +19,6 @@ int dptx_hpd_plugout(struct meson_tx_dev *tx_dev);
 int dptx_hpd_plugin(struct meson_tx_dev *tx_dev);
 void dptx_remove_sysfs(struct meson_tx_dev *tx_dev);
 int dptx_create_sysfs(struct meson_tx_dev *tx_dev);
-bool dptx_validate_timing_with_basic_cs(struct meson_tx_dev *tx_base, struct tx_timing *timing);
 int dptx_validate_tx_state_fmt_para(struct meson_tx_dev *tx_base,
 	struct meson_tx_state *base_state);
 int dptx_update_vic_with_edid(struct meson_tx_dev *tx_base,

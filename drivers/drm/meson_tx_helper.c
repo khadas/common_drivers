@@ -310,6 +310,10 @@ int meson_tx_mode_testattr_ioctl(struct drm_device *dev,
 	struct meson_connector *mesonconn;
 	int ret = 0;
 
+	if (!memchr(f->modename, '\0', sizeof(f->modename)) ||
+	    !memchr(f->attr, '\0', sizeof(f->attr)))
+		return -EINVAL;
+
 	mo = drm_mode_object_find(dev, file_priv, f->conn_id, DRM_MODE_OBJECT_CONNECTOR);
 	if (!mo)
 		return -EINVAL;
@@ -332,22 +336,24 @@ int meson_tx_mode_testattr_ioctl(struct drm_device *dev,
 		goto out_free_timing;
 	}
 
+	new_state->sequence_id = meson_tx_get_hpd_hw_sequence_id(base);
+	mutex_lock(&dev->mode_config.mutex);
 	list_for_each_entry(mode, &connector->modes, head) {
-		if (strstr(f->modename, mode->name)) {
+		if (!strcmp(f->modename, mode->name)) {
 			found_mode = mode;
 			break;
 		}
+		/* Decorated vendor names can contain several shorter mode names. */
+		if (strstr(f->modename, mode->name) &&
+		    (!found_mode || strlen(mode->name) > strlen(found_mode->name)))
+			found_mode = mode;
 	}
 
-	new_state->sequence_id = meson_tx_get_hpd_hw_sequence_id(base);
-
 	meson_drm_mode_build_tx_timing(found_mode, timing);
-	meson_tx_format_para_init(base, timing, 0, cs, cd, 0, &new_state->para);
-
-	if (!meson_tx_validate_mode(base, new_state))
-		f->valid = 1;
-	else
-		f->valid = 0;
+	mutex_unlock(&dev->mode_config.mutex);
+	f->valid = timing->h_total &&
+		   !meson_tx_format_para_init(base, timing, 0, cs, cd, 0, &new_state->para) &&
+		   !meson_tx_validate_mode(base, new_state);
 
 	DRM_DEBUG("mode: %s, attr: %s, %d\n", f->modename, f->attr, f->valid);
 

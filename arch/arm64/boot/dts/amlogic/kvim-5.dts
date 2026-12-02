@@ -1864,6 +1864,7 @@
 &dptx {
 	status = "okay";
 	pxp_mode = <0>;
+	max_fresh_rate = <120>;
 	enc_idx = <1>;
 	clk_source_idx = <1>;
 	ports {

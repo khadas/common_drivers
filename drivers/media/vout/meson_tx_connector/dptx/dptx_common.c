@@ -5,6 +5,8 @@
 
 #include <linux/vmalloc.h>
 #include <linux/delay.h>
+#include <linux/property.h>
+#include <linux/usb/typec_dp.h>
 
 #include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_hw_opcode.h>
 #include <linux/amlogic/media/vout/meson_tx_connector/dptx_common/dptx_common.h>
@@ -26,6 +28,8 @@
 #include "dptx_gtc.h"
 #include "dptx_hw_opcode.h"
 #include "dptx_hdr.h"
+
+#define DPTX_MAX_SINK_WAKE_ATTEMPTS 2
 
 static struct vout_device_s dptx_vdev = {
 	.enable_tx_packet = dptx_enable_tx_packet,
@@ -140,6 +144,14 @@ int dptx_hpd_plugout(struct meson_tx_dev *tx_dev)
 		return -EINVAL;
 
 	dptx_set_hpd_over(tx_dev, false);
+	WRITE_ONCE(tx_comm->trained_rate_limit, 0);
+	WRITE_ONCE(tx_comm->trained_lane_limit, 0);
+	tx_comm->link_bad = false;
+	tx_comm->sink_wake_pending = false;
+	tx_comm->sink_wake_attempts = 0;
+	tx_comm->reconnect_request_retried = false;
+	tx_comm->saturated_lane_mask = 0;
+	cancel_delayed_work(&tx_comm->sink_error_check);
 	/* DP V1.4a chapter5.1.4, disable the Main-Link as a power-saving measure */
 	meson_tx_phy_power_off(tx_hw_base->tx_phy);
 	memset(&tx_hw_base->tx_phy_conf, 0, sizeof(tx_hw_base->tx_phy_conf));
@@ -862,6 +874,8 @@ int dptx_calc_hw_fmt_para(struct meson_tx_dev *tx_base, struct meson_tx_format_p
 	const enum dp_lane_count_e tx_max_lc = tx_cap->max_lane_count;
 	const enum dp_link_rate_e rx_dpcd_max_lr = tx_base->dpcd_buf[DP_MAX_LINK_RATE];
 	const enum dp_link_rate_e tx_max_lr = DPTX_LINK_RATE_5P40GHZ;
+	enum dp_link_rate_e rate_limit = READ_ONCE(tx_comm->trained_rate_limit);
+	enum dp_lane_count_e lane_limit = READ_ONCE(tx_comm->trained_lane_limit);
 
 	if (!tx_comm || !sw_para || !hw_para) {
 		DPTX_ERROR("[%s]: invalid input param\n", __func__);
@@ -887,6 +901,10 @@ int dptx_calc_hw_fmt_para(struct meson_tx_dev *tx_base, struct meson_tx_format_p
 	if (is_meson_a9_cpu() && is_meson_rev_a())
 		count = DPTX_LANE_COUNT_1;
 	rate = max(min(rx_dpcd_max_lr, tx_max_lr), DPTX_LINK_RATE_1P62GHZ);
+	if (rate_limit)
+		rate = min(rate, rate_limit);
+	if (lane_limit)
+		count = min(count, lane_limit);
 	/* choose low rate firstly, then count */
 	if (bandwidth > rate * 270000 * count)  {
 		hw_para->link_rate = DPTX_LINK_RATE_UNKNOWN;
@@ -939,11 +957,50 @@ int dptx_build_hw_format_para(struct meson_tx_dev *tx_base,
 	return dptx_calc_hw_fmt_para(tx_base, para, &para->tx_hw_para.dptx_hw_para);
 }
 
+static bool dptx_can_check_sink_errors(struct dptx_common *tx_comm)
+{
+	struct meson_tx_dev *tx_dev = &tx_comm->base;
+
+	return !tx_dev->forced_edid && !tx_dev->pxp_mode && !tx_comm->edp_usage &&
+		!tx_comm->is_edp_core && !tx_comm->hw_comm->mst_en &&
+		tx_dev->dpcd_buf[DP_DPCD_REV] >= DP_DPCD_REV_11 &&
+		(tx_dev->dpcd_buf[DP_MAIN_LINK_CHANNEL_CODING] & DP_CAP_ANSI_8B10B) &&
+		(!(tx_dev->dpcd_buf[DP_DOWNSTREAMPORT_PRESENT] & DP_DWN_STRM_PORT_PRESENT) ||
+		 DP_GET_SINK_COUNT(tx_comm->link_sink_status[0]) == 1) &&
+		device_property_present(tx_dev->pdev, "amlogic,typec-connector");
+}
+
+static void dptx_schedule_sink_error_check(struct dptx_common *tx_comm)
+{
+	if (dptx_can_check_sink_errors(tx_comm))
+		queue_delayed_work(system_wq, &tx_comm->sink_error_check, msecs_to_jiffies(2000));
+}
+
 static int dptx_pre_mode_enable(struct meson_tx_dev *tx_dev, struct meson_tx_format_para *para)
 {
+	struct dptx_common *tx_comm = to_dptx_common(tx_dev);
+
 	if (!tx_dev->tx_hw_base || !para)
 		return -EINVAL;
 
+	cancel_delayed_work(&tx_comm->sink_error_check);
+	tx_comm->saturated_lane_mask = 0;
+	if (tx_comm->sink_wake_pending) {
+		u8 stream = para->vc_id << 4;
+
+		tx_comm->sink_wake_pending = false;
+		if (!tx_dev->skip_phy_setting && dptx_can_check_sink_errors(tx_comm)) {
+			tx_comm->sink_wake_attempts++;
+			dptx_hw_cntl(tx_dev->tx_hw_base, DP_TRANSMITTER_OUTPUT_EN, &stream, NULL);
+			DPTX_INFO("waking DP receiver (attempt %u)\n",
+				  tx_comm->sink_wake_attempts);
+			dptx_set_sink_power_status(tx_comm, false);
+			msleep(300);
+			if (dptx_set_sink_power_status(tx_comm, true) != DP_SET_POWER_D0)
+				DPTX_ERROR("could not confirm receiver D0\n");
+			msleep(150);
+		}
+	}
 	return dptx_hw_cntl(tx_dev->tx_hw_base, MODE_FLOW_PRE_ENABLE_MODE, para, NULL);
 }
 
@@ -963,12 +1020,12 @@ static int dptx_hw_fmt_para_to_phy_conf(struct dptx_hw_fmt_para *hw_para,
  *   1. the related pll/phy setting
  *   2. the aux dpcd interaction
  */
-int dptx_link_training(struct dptx_common *tx_comm)
+static int dptx_link_training_locked(struct dptx_common *tx_comm)
 {
 	int ret = -EINVAL;
 	struct meson_tx_dev *tx_dev;
 	struct meson_tx_hw *tx_hw_base;
-	u8 i = 0;
+	unsigned int i;
 	u32 ssc_en = 0;
 	struct meson_tx_phy_cfg_opts *ops;
 	struct link_train_t *link_train;
@@ -980,13 +1037,10 @@ int dptx_link_training(struct dptx_common *tx_comm)
 	if (!link_train)
 		return ret;
 
-	mutex_lock(&link_train->link_train_mutex);
 	tx_dev = &tx_comm->base;
 	tx_hw_base = tx_dev->tx_hw_base;
-	if (!tx_hw_base) {
-		mutex_unlock(&link_train->link_train_mutex);
+	if (!tx_hw_base)
 		return ret;
-	}
 	/* eDP has its phy setting, here is only for dptx phy configure */
 	if (tx_hw_base->tx_phy) {
 		memset(&tx_hw_base->tx_phy_conf, 0,
@@ -999,7 +1053,6 @@ int dptx_link_training(struct dptx_common *tx_comm)
 		if (ret < 0) {
 			DPTX_ERROR("Need check the phy parameters\n");
 			dump_stack();
-			mutex_unlock(&link_train->link_train_mutex);
 			return -EINVAL;
 		}
 		ops = &tx_hw_base->tx_phy_conf;
@@ -1016,7 +1069,66 @@ int dptx_link_training(struct dptx_common *tx_comm)
 		if (ret == 0)
 			break;
 	}
-	mutex_unlock(&link_train->link_train_mutex);
+	return ret;
+}
+
+int dptx_link_training(struct dptx_common *tx_comm)
+{
+	int ret;
+
+	if (!tx_comm || !tx_comm->link_train)
+		return -EINVAL;
+	mutex_lock(&tx_comm->link_train->link_train_mutex);
+	ret = dptx_link_training_locked(tx_comm);
+	mutex_unlock(&tx_comm->link_train->link_train_mutex);
+	return ret;
+}
+
+/* The caller holds set_mode_mutex for the active stream. */
+static int dptx_train_stream(struct dptx_common *tx_comm, struct meson_tx_format_para *para)
+{
+	struct link_train_t *lt = tx_comm->link_train;
+	struct dptx_link_param_s trained;
+	u32 required = para->tx_hw_para.dptx_hw_para.total_bandwidth;
+	int ret;
+
+	if (!lt)
+		return -EINVAL;
+	mutex_lock(&lt->link_train_mutex);
+	ret = dptx_link_training_locked(tx_comm);
+	if (ret)
+		goto out;
+	trained = lt->link_cfg->curr;
+	if (!tx_comm->edp_usage && !tx_comm->base.pxp_mode &&
+	    lt->force_lr <= 0 && lt->force_lc <= 0 &&
+	    required > trained.link_rate * 270000 * trained.lane_count) {
+		/* A transient loss of clock recovery can downshift a working HBR2 link. */
+		ret = dptx_link_training_locked(tx_comm);
+		if (!ret)
+			trained = lt->link_cfg->curr;
+		if (required > trained.link_rate * 270000 * trained.lane_count) {
+			u8 stream = para->vc_id << 4;
+
+			WRITE_ONCE(tx_comm->trained_rate_limit, trained.link_rate);
+			WRITE_ONCE(tx_comm->trained_lane_limit, trained.lane_count);
+			dptx_hw_cntl(tx_comm->base.tx_hw_base, DP_TRANSMITTER_OUTPUT_EN,
+				     &stream, NULL);
+			tx_comm->base.ready = false;
+			tx_comm->hw_comm->dptx_hw_output_ready = false;
+			tx_comm->link_bad = true;
+			if (tx_comm->request_modeset)
+				tx_comm->request_modeset(tx_comm);
+			DPTX_INFO("stream needs %u kbit/s, requesting modeset at %u x %u Mbit/s\n",
+				  required, trained.lane_count, trained.link_rate * 270);
+			ret = -ENOSPC;
+			goto out;
+		}
+	}
+	ret = dptx_update_link_fmt_para(tx_comm, para);
+	if (!ret)
+		tx_comm->link_bad = false;
+out:
+	mutex_unlock(&lt->link_train_mutex);
 	return ret;
 }
 
@@ -1079,15 +1191,12 @@ static int dptx_mode_enable(struct meson_tx_dev *tx_dev, struct meson_tx_format_
 	tx_hw_base = tx_dev->tx_hw_base;
 
 mode_enable_retry:
-	ret = dptx_link_training(tx_comm);
+	ret = dptx_train_stream(tx_comm, para);
+	if (ret == -ENOSPC)
+		return ret;
 	if (ret != 0) {
 		/* ignore link training fail under pxp mode */
 		DPTX_ERROR("%s link training failed\n", __func__);
-	} else {
-		/* update the link rate/lane count as they may be
-		 * changed after link training
-		 */
-		dptx_update_link_fmt_para(tx_comm, para);
 	}
 	DPTX_INFO("%s update link rate:0x%x, lane count:0x%x\n",
 		__func__, para->tx_hw_para.dptx_hw_para.link_rate,
@@ -1154,6 +1263,7 @@ static int dptx_post_mode_enable(struct meson_tx_dev *tx_dev, struct meson_tx_fo
 			tx_comm->hdcptx_comm.hdcptx_start_type,
 			tx_comm->hw_comm->hdcp_auth_delay_ms);
 	dptx_update_vinfo(tx_comm);
+	dptx_schedule_sink_error_check(tx_comm);
 
 	return 0;
 }
@@ -1424,6 +1534,86 @@ static bool check_lanes_status(u8 lane10_st, u8 lane32_st, u8 lane_align_st, u32
 	return true;
 }
 
+/* Read each lane separately; the receiver clears a counter when it is read. */
+static int dptx_saturated_error_lanes(struct dptx_common *tx_comm)
+{
+	u8 count[2];
+	u32 lanes = 0;
+	int lane, ret, mask = 0;
+
+	ret = dptx_hw_cntl(tx_comm->base.tx_hw_base, LINKCONF_GET_LANE_COUNT, NULL, &lanes);
+	if (ret < 0)
+		return ret;
+	if (lanes != 1 && lanes != 2 && lanes != 4)
+		return -EINVAL;
+
+	for (lane = 0; lane < lanes; lane++) {
+		ret = dptx_aux_read_dpcd(tx_comm->tx_aux, DP_SYMBOL_ERROR_COUNT_LANE0 + 2 * lane,
+					 count, sizeof(count));
+		if (ret != sizeof(count))
+			return ret < 0 ? ret : -EIO;
+		/* Valid bit set and the 15-bit error count saturated. */
+		if (count[0] == 0xff && count[1] == 0xff)
+			mask |= BIT(lane);
+	}
+	return mask;
+}
+
+static void dptx_check_sink_errors(struct work_struct *work)
+{
+	struct dptx_common *tx_comm = container_of(to_delayed_work(work), struct dptx_common,
+						  sink_error_check);
+	struct meson_tx_dev *tx_dev = &tx_comm->base;
+	struct fwnode_handle *connector;
+	u8 previous;
+	int mask;
+
+	mutex_lock(&tx_dev->set_mode_mutex);
+	if (delayed_work_pending(&tx_comm->sink_error_check) ||
+	    !tx_dev->hpd_state || !tx_dev->ready || tx_dev->suspend_flag ||
+	    tx_comm->sink_wake_pending || !tx_comm->request_modeset ||
+	    !dptx_can_check_sink_errors(tx_comm))
+		goto out;
+	previous = tx_comm->saturated_lane_mask;
+	tx_comm->saturated_lane_mask = 0;
+	mask = dptx_saturated_error_lanes(tx_comm);
+	if (mask <= 0)
+		goto out;
+	if (!previous) {
+		tx_comm->saturated_lane_mask = mask;
+		mod_delayed_work(system_wq, &tx_comm->sink_error_check, msecs_to_jiffies(400));
+		goto out;
+	}
+	mask &= previous;
+	if (!mask)
+		goto out;
+	DPTX_INFO("persistent symbol errors on lane mask %#x after %u wake attempts\n",
+		  mask, tx_comm->sink_wake_attempts);
+	if (tx_comm->sink_wake_attempts < DPTX_MAX_SINK_WAKE_ATTEMPTS) {
+		tx_comm->sink_wake_pending = true;
+		tx_comm->request_modeset(tx_comm);
+	} else {
+		connector = fwnode_find_reference(dev_fwnode(tx_dev->pdev),
+						  "amlogic,typec-connector", 0);
+		if (!IS_ERR(connector)) {
+			int ret = typec_displayport_request_reconnect(connector);
+
+			fwnode_handle_put(connector);
+			if (!ret) {
+				DPTX_INFO("requested DP Alt Mode reconnect\n");
+			} else if (ret == -EBUSY && !tx_comm->reconnect_request_retried) {
+				tx_comm->reconnect_request_retried = true;
+				mod_delayed_work(system_wq, &tx_comm->sink_error_check,
+						 msecs_to_jiffies(400));
+			} else if (ret != -EALREADY) {
+				DPTX_ERROR("DP Alt Mode reconnect failed: %d\n", ret);
+			}
+		}
+	}
+out:
+	mutex_unlock(&tx_dev->set_mode_mutex);
+}
+
 /* hpd_irq interrupt bottom handler */
 static void dptx_irq_hpd_process(void *para)
 {
@@ -1530,8 +1720,7 @@ static void dptx_irq_hpd_process(void *para)
 		struct meson_tx_dev *tx_dev = &tx_comm->base;
 
 		/* SINK_COUNT: 0x00200h, bit7,5:0 */
-		sink_count = (link_sink_status_buf[0] >> 7) << 6 |
-			(link_sink_status_buf[0] & 0x3f);
+		sink_count = DP_GET_SINK_COUNT(link_sink_status_buf[0]);
 		dfp_present = dpcd_buf[DP_DOWNSTREAMPORT_PRESENT] & DP_DWN_STRM_PORT_PRESENT;
 		if (!(dpcd_buf[DP_DOWNSTREAMPORT_PRESENT] & DP_DETAILED_CAP_INFO_AVAILABLE)) {
 			is_tmds_dfp = dpcd_buf[DP_DOWNSTREAMPORT_PRESENT] &
@@ -1550,20 +1739,12 @@ static void dptx_irq_hpd_process(void *para)
 		DPTX_INFO("DOWNSTREAM_PORT_STATUS_CHANGED\n");
 	}
 	if (link_sink_status_buf[4] & DP_LINK_STATUS_UPDATED) {
-		u8 rx_lane_st[6] = {0};
-		int i;
+		struct meson_tx_dev *tx_dev = &tx_comm->base;
+		struct meson_tx_format_para *fmt = &tx_dev->sw_fmt_para;
+		const u8 *rx_lane_st = &link_sink_status_buf[2];
 		u32 lt_lanes = 1;
 
 		DPTX_DEBUG_VIDEO("LINK_STATUS_UPDATED\n");
-		ret = dptx_aux_read_dpcd(tx_comm->tx_aux, DP_LANE0_1_STATUS, &rx_lane_st,
-					 sizeof(rx_lane_st));
-		if (ret < 0) {
-			DPTX_ERROR("dpcd read lane status failed: %d\n", ret);
-		} else {
-			for (i = 0; i < sizeof(rx_lane_st); i++)
-				DPTX_DEBUG_AUX("DPCD[0x%05x] = 0x%x", DP_LANE0_1_STATUS + i,
-					  rx_lane_st[i]);
-		}
 		/* 205h: Sink device is in synchronization. */
 		if (sink_count == 1 && dfp_present && is_tmds_dfp && dfp_count)
 			goto next;
@@ -1572,25 +1753,35 @@ static void dptx_irq_hpd_process(void *para)
 		if (tx_comm->hdcptx_comm.hdcp_mode && (rx_lane_st[3] & DP_RECEIVE_PORT_0_STATUS))
 			return;
 next:
+		mutex_lock(&tx_dev->set_mode_mutex);
 		/* disable hdcp->re-training->enable hdcp */
 		if (tx_comm->hdcptx_comm.hdcptx_api &&
 			tx_comm->hdcptx_comm.hdcptx_api->hdcptx_disable)
 			tx_comm->hdcptx_comm.hdcptx_api->hdcptx_disable(tx_comm->hdcptx_priv);
 		/* if rx loses training, then need re-training */
-		dptx_hw_cntl(tx_comm->base.tx_hw_base, LINKCONF_GET_LANE_COUNT, NULL, &lt_lanes);
+		dptx_hw_cntl(tx_dev->tx_hw_base, LINKCONF_GET_LANE_COUNT, NULL, &lt_lanes);
+		ret = 0;
 		if (!check_lanes_status(rx_lane_st[0], rx_lane_st[1], rx_lane_st[2], lt_lanes)) {
-			if (tx_comm->base.ready && !(link_sink_status_buf[1] &
-			    DP_AUTOMATED_TEST_REQUEST)) {
-				ret = dptx_link_training(tx_comm);
-				if (ret != 0)
-					DPTX_ERROR("irq_hpd: link retraining failed\n");
+			ret = -EAGAIN;
+			if (tx_dev->ready &&
+			    !(link_sink_status_buf[1] & DP_AUTOMATED_TEST_REQUEST)) {
+				ret = dptx_train_stream(tx_comm, fmt);
+				if (!ret)
+					ret = dptx_hw_cntl(tx_dev->tx_hw_base,
+						MODE_FLOW_HPD_IRQ_ENABLE_MODE, fmt, NULL);
+				if (!ret) {
+					dptx_set_audio(tx_comm);
+					dptx_schedule_sink_error_check(tx_comm);
+				} else if (ret != -ENOSPC) {
+					DPTX_ERROR("irq_hpd: link recovery failed: %zd\n", ret);
+				}
 			}
-		} else {
-			if (tx_comm->hdcptx_comm.hdcptx_api &&
-				tx_comm->hdcptx_comm.hdcptx_api->hdcptx_enable)
-				tx_comm->hdcptx_comm.hdcptx_api->hdcptx_enable(tx_comm->hdcptx_priv,
-					tx_comm->hdcptx_comm.hdcptx_start_type, 200);
 		}
+		if (!ret && tx_dev->ready && tx_comm->hdcptx_comm.hdcptx_api &&
+		    tx_comm->hdcptx_comm.hdcptx_api->hdcptx_enable)
+			tx_comm->hdcptx_comm.hdcptx_api->hdcptx_enable(tx_comm->hdcptx_priv,
+				tx_comm->hdcptx_comm.hdcptx_start_type, 200);
+		mutex_unlock(&tx_dev->set_mode_mutex);
 	}
 
 	/* DEVICE_SERVICE_IRQ_VECTOR_ESI1: 02004 */
@@ -1746,6 +1937,7 @@ int dptx_common_init(struct dptx_common *tx_comm, struct dptx_hw_common *hw_comm
 	/* meson_tx_dev common init */
 	meson_tx_dev_init(tx_dev, &hw_comm->hw_base, &dptx_common_helper_ops);
 	mutex_init(&tx_dev->set_mode_mutex);
+	INIT_DELAYED_WORK(&tx_comm->sink_error_check, dptx_check_sink_errors);
 	mutex_init(&tx_dev->valid_mode_mutex);
 
 	/*
@@ -1798,6 +1990,7 @@ int dptx_common_uninit(struct dptx_common *tx_comm)
 	if (!tx_comm || !tx_comm->hw_comm)
 		return -EINVAL;
 
+	disable_delayed_work_sync(&tx_comm->sink_error_check);
 	kfree(tx_comm->hw_comm->sdp_buf);
 	kvfree(tx_comm->edid_timings);
 	dptx_vout_uninit(tx_comm);

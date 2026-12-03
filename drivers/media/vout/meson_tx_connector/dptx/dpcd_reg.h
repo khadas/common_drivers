@@ -1191,8 +1191,8 @@
 #define DP_GET_SINK_COUNT(x) ( \
 { \
 	typeof(x) __x = x; \
-	((((__x) & 0x80) >> 1) | ((__x) & 0x3f)) \
-)
+	(((__x & 0x80) >> 1) | (__x & 0x3f)); \
+})
 #define DP_SINK_CP_READY                       BIT(6)
 
 /* 00201h DEVICE_SERVICE_IRQ_VECTOR
@@ -1296,6 +1296,8 @@
 #define DP_ADJUST_POST_CURSOR2_LANE2_SHIFT     4
 #define DP_ADJUST_POST_CURSOR2_LANE3_MASK      0xc0
 #define DP_ADJUST_POST_CURSOR2_LANE3_SHIFT     6
+
+#define DP_SYMBOL_ERROR_COUNT_LANE0            0x210
 
 /* 00218h TEST_REQUEST
  *      0 TEST_LINK_TRAINING

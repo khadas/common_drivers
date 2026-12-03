@@ -215,24 +215,6 @@ static void dptx_set_tu_config(struct dptx_hw_common *hw_comm, u8 vc_id, u32 pix
 		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SRCX_TU_CONFIG), tu_size);
 }
 
-static inline u32 choose_index(u32 val)
-{
-	u32 idx = 0ul;
-
-	if (val > 1ul && val <  6ul)
-		idx = 0ul;
-	if (val > 7ul && val < 16ul)
-		idx = 1ul;
-	if (val > 17ul && val < 48ul)
-		idx = 2ul;
-	if (val > 49ul && val < 57ul)
-		idx = 3ul;
-	if (val > 58ul && val < 64ul)
-		idx = 4ul;
-
-	return idx;
-}
-
 /*
  * Function: dptx_set_data_control
  * Set the internal buffer delays based on the video mode and the TU size setting.
@@ -244,9 +226,10 @@ static void dptx_set_data_control(struct dptx_hw_common *hw_comm, u8 vc_id,
 	struct meson_tx_format_para *para)
 {
 	u32 tu_size;
-	u32 data_per_tu;
+	u32 tu_config;
+	u32 symbols_per_tu;
 	u32 fifo_settings;
-	u32 data_control;
+	u32 reg;
 	u32 h_active;
 	u32 h_blank;
 	struct tx_timing *timing;
@@ -258,9 +241,10 @@ static void dptx_set_data_control(struct dptx_hw_common *hw_comm, u8 vc_id,
 	h_active = timing->h_active;
 	h_blank = timing->h_blank;
 
-	tu_size = dptx20_reg_read(hw_comm, CORE_LEVEL,
+	tu_config = dptx20_reg_read(hw_comm, CORE_LEVEL,
 		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SRCX_TU_CONFIG));
-	tu_size &= 0xff;
+	tu_size = tu_config & 0x7c;
+	symbols_per_tu = (tu_config & GENMASK(22, 16)) >> 16;
 
 	/*
 	 * link domain first TU delay after input data available
@@ -278,31 +262,20 @@ static void dptx_set_data_control(struct dptx_hw_common *hw_comm, u8 vc_id,
 	fifo_settings <<= 8ul;
 
 	/* video input data accumulation delay, high utilizated adjustment */
-	data_per_tu = dptx20_reg_read(hw_comm, CORE_LEVEL,
-		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SRCX_TU_CONFIG));
-	switch (choose_index(data_per_tu >> 16)) {
-	case 0:
-		fifo_settings |= 8; /* 7% */
-		break;
-	case 1:
-		fifo_settings |= 7; /* 8~25% */
-		break;
-	case 2:
-		fifo_settings |= 6; /* 26~74% */
-		break;
-	case 3:
-		fifo_settings |= 5; /* 75~92% */
-		break;
-	case 4:
-	default:
-		fifo_settings |= 4; /* 93~100% */
-		break;
-	}
-	data_control = dptx20_reg_read(hw_comm, CORE_LEVEL, DPTX20_SRCX_DATA_CONTROL);
-	data_control &= ~0xffff;
-	data_control |= fifo_settings;
-	dptx20_reg_write(hw_comm, CORE_LEVEL,
-		dptx20_hw_calc_mst_reg(vc_id, DPTX20_SRCX_DATA_CONTROL), data_control);
+	if (symbols_per_tu <= 5)
+		fifo_settings |= 8;
+	else if (symbols_per_tu <= 16)
+		fifo_settings |= 7;
+	else if (symbols_per_tu <= 47)
+		fifo_settings |= 6;
+	else if (symbols_per_tu <= 58)
+		fifo_settings |= 5;
+	else
+		fifo_settings |= 4;
+
+	reg = dptx20_hw_calc_mst_reg(vc_id, DPTX20_SRCX_DATA_CONTROL);
+	dptx20_set_reg_bits(hw_comm, CORE_LEVEL, reg, fifo_settings >> 8, 8, 8);
+	dptx20_set_reg_bits(hw_comm, CORE_LEVEL, reg, fifo_settings & GENMASK(5, 0), 0, 6);
 }
 
 static void dptx20_video_soft_reset(struct dptx_hw_common *hw_comm, u8 vc_id)
@@ -1907,10 +1880,12 @@ static int dptx20_hw_cntl_linkconf(struct dptx_hw_common *hw_comm, u32 cmd,
 		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_TRANSMITTER_ENABLE,
 			*(bool *)input_argv);
 		break;
-	case LINKCONF_ENABLE_SRC_VID:
+	case LINKCONF_RESET_SCRAMBLER:
+		if (!input_argv || *(u8 *)input_argv > 3)
+			return -EINVAL;
 		udelay(5);
 		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_FORCE_SCRAMBLER_RESET,
-			*(bool *)input_argv);
+				 BIT(*(u8 *)input_argv));
 		break;
 	case LINKCONF_ENABLE_ENHANCED_FRAME:
 		dptx20_reg_write(hw_comm, CORE_LEVEL, DPTX20_ENHANCED_FRAMING_ENABLE,
@@ -2052,10 +2027,10 @@ static int dptx20_hw_cntl_linkconf(struct dptx_hw_common *hw_comm, u32 cmd,
 			vs = phy->vswing;
 			pe = phy->preemp;
 			/* currently only support up to level 2 */
-			if (phy->vswing == DPTX_PHY_VSWING_800)
+			if (vs == DPTX_PHY_VSWING_800 || vs + pe == 3)
 				vs |= DP_TRAIN_MAX_SWING_REACHED;
 			dpcd[0] = (pe << 3) | vs;
-			if (phy->preemp == DPTX_PHY_PREEMP_6DB)
+			if (pe == DPTX_PHY_PREEMP_6DB || phy->vswing + pe == 3)
 				dpcd[0] |= DP_TRAIN_MAX_PRE_EMPHASIS_REACHED;
 			dpcd[1] = dpcd[0];
 			dpcd[2] = dpcd[0];
@@ -2576,7 +2551,7 @@ static int dptx20_hpd_irq_enable_mode(struct dptx_hw_common *hw_comm,
 {
 	u32 pixel_clk;
 	u32 symbols_per_line;
-	u8 lt_lanes = 1;
+	u32 lt_lanes = 1;
 
 	if (!hw_comm || !para) {
 		DPTX_INFO("invalid post format para\n");
@@ -2590,6 +2565,8 @@ static int dptx20_hpd_irq_enable_mode(struct dptx_hw_common *hw_comm,
 
 	dptx20_hw_src_vid_enable(hw_comm, para->vc_id, false);
 
+	if (hw_comm->vid_clk_sync_mode)
+		dptx20_hw_set_msa(hw_comm, para->vc_id, para);
 	dptx_set_tu_config(hw_comm, para->vc_id, pixel_clk,
 		(enum colorimetry_format)para->cs, dptx_get_mapped_bpc(para->cd));
 	dptx_set_data_control(hw_comm, para->vc_id, para);

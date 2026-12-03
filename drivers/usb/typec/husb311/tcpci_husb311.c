@@ -9,6 +9,7 @@
 #include <linux/interrupt.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
+#include <linux/property.h>
 #include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
 #include <linux/usb/tcpci.h>
@@ -407,10 +408,65 @@ static int husb311_check_revision(struct i2c_client *i2c)
 	return 0;
 }
 
+static bool husb311_get_boot_contract(struct husb311_chip *chip, struct tcpm_boot_sink *boot)
+{
+	u32 fields[5];
+	u16 mask, alert;
+	u8 power, cc, ctrl, header, rx, role;
+	unsigned int active_cc, unused_cc;
+
+	if (device_property_count_u32(chip->dev, "u-boot,pd-sink-contract") != ARRAY_SIZE(fields) ||
+	    device_property_read_u32_array(chip->dev, "u-boot,pd-sink-contract",
+					   fields, ARRAY_SIZE(fields)))
+		return false;
+	if (fields[0] > TYPEC_POLARITY_CC2 || fields[1] > TYPEC_HOST ||
+	    fields[2] < PD_REV20 || fields[2] > PD_REV30 ||
+	    !fields[3] || !fields[4])
+		return false;
+
+	if (husb311_read16(chip, TCPC_ALERT_MASK, &mask) ||
+	    husb311_read16(chip, TCPC_ALERT, &alert) ||
+	    husb311_read8(chip, TCPC_POWER_STATUS, &power) ||
+	    husb311_read8(chip, TCPC_ROLE_CTRL, &role) ||
+	    husb311_read8(chip, TCPC_CC_STATUS, &cc) ||
+	    husb311_read8(chip, TCPC_TCPC_CTRL, &ctrl) ||
+	    husb311_read8(chip, TCPC_MSG_HDR_INFO, &header) ||
+	    husb311_read8(chip, TCPC_RX_DETECT, &rx))
+		return false;
+
+	/* U-Boot polls with ALERT masked. Linux enables IRQs on takeover. */
+	if (mask || (alert & (TCPC_ALERT_RX_HARD_RST | TCPC_ALERT_POWER_STATUS |
+			      TCPC_ALERT_VBUS_DISCNCT | TCPC_ALERT_FAULT)) ||
+	    !(power & TCPC_POWER_STATUS_VBUS_PRES) ||
+	    (power & (TCPC_POWER_STATUS_UNINIT | TCPC_POWER_STATUS_SOURCING_VBUS)) ||
+	    (role & TCPC_ROLE_CTRL_DRP) || (cc & TCPC_CC_STATUS_TOGGLING) ||
+	    !(rx & TCPC_RX_DETECT_SOP) || (header & TCPC_MSG_HDR_INFO_PWR_ROLE) ||
+	    !!(header & TCPC_MSG_HDR_INFO_DATA_ROLE) != fields[1] ||
+	    !!(ctrl & TCPC_TCPC_CTRL_ORIENTATION) != fields[0])
+		return false;
+
+	active_cc = FIELD_GET(TCPC_CC_STATUS_CC1, cc);
+	unused_cc = FIELD_GET(TCPC_CC_STATUS_CC2, cc);
+	if (fields[0] == TYPEC_POLARITY_CC2)
+		swap(active_cc, unused_cc);
+	if (!active_cc || unused_cc ||
+	    !tcpc_presenting_rd(role, CC1) || !tcpc_presenting_rd(role, CC2))
+		return false;
+
+	boot->polarity = fields[0];
+	boot->data_role = fields[1];
+	boot->pd_rev = fields[2];
+	boot->mv = fields[3];
+	boot->ma = fields[4];
+	return true;
+}
+
 static int husb311_probe(struct i2c_client *client)
 {
 	int ret;
 	struct husb311_chip *chip;
+	struct tcpm_boot_sink boot;
+	bool takeover;
 
 	ret = husb311_check_revision(client);
 	if (ret < 0) {
@@ -448,10 +504,13 @@ static int husb311_probe(struct i2c_client *client)
 			return ret;
 	}
 
-	ret = husb311_sw_reset(chip);
-	if (ret < 0) {
-		dev_err(chip->dev, "fail to soft reset, ret = %d\n", ret);
-		return ret;
+	takeover = husb311_get_boot_contract(chip, &boot);
+	if (!takeover) {
+		ret = husb311_sw_reset(chip);
+		if (ret < 0) {
+			dev_err(chip->dev, "fail to soft reset, ret = %d\n", ret);
+			return ret;
+		}
 	}
 
 #ifdef HUSB311_VBUS_GPIO_CTRL
@@ -461,7 +520,8 @@ static int husb311_probe(struct i2c_client *client)
 #endif
 		chip->data.set_vbus = husb311_set_vbus;
 	chip->data.init = husb311_init;
-	chip->tcpci = tcpci_register_port(chip->dev, &chip->data);
+	chip->tcpci = tcpci_register_port_with_contract(chip->dev, &chip->data,
+							takeover ? &boot : NULL);
 	if (IS_ERR(chip->tcpci))
 		return PTR_ERR(chip->tcpci);
 

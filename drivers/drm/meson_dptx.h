@@ -104,6 +104,7 @@ struct meson_dp_tx {
 	struct drm_property *hdcp_content_type0_pri_store_prop;
 	/* update content protection property */
 	struct work_struct hdcp_update_work;
+	struct work_struct link_status_work;
 	int content_protection;
 	struct drm_property *dptx_hdr_status_prop;
 	struct drm_property *hdr_priority_prop;

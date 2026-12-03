@@ -6,6 +6,7 @@
 #ifndef __DPTX_COMMON_H
 #define __DPTX_COMMON_H
 
+#include <linux/workqueue.h>
 #include <linux/amlogic/media/vout/meson_tx_connector/meson_tx_dev.h>
 //todo dp and hdmitx move the same location
 #include <linux/amlogic/media/vout/meson_tx_connector/hdmitx_common/hdmitx_common.h>
@@ -100,6 +101,16 @@ struct dptx_common {
 
 	struct dptx_hw_common *hw_comm;
 	struct link_train_t *link_train;
+	/* Limits learned during training, valid until unplug. Zero means unrestricted. */
+	enum dp_link_rate_e trained_rate_limit;
+	enum dp_lane_count_e trained_lane_limit;
+	bool link_bad;
+	bool sink_wake_pending;
+	u8 sink_wake_attempts;
+	bool reconnect_request_retried;
+	u8 saturated_lane_mask;
+	struct delayed_work sink_error_check;
+	void (*request_modeset)(struct dptx_common *tx_comm);
 	struct notifier_block dpphy_to_core_nb;
 
 	/* instance index */

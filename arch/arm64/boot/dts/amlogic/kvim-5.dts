@@ -1863,6 +1863,7 @@
 
 &dptx {
 	status = "okay";
+	amlogic,typec-connector = <&usb_con>;
 	pxp_mode = <0>;
 	max_fresh_rate = <120>;
 	enc_idx = <1>;

@@ -1332,6 +1332,110 @@ static void meson_dptx_hdcp_work_func(struct work_struct *work)
 	drm_modeset_unlock(mode_lock);
 }
 
+static void meson_dptx_restore_mode(struct drm_connector *connector);
+
+static void meson_dptx_link_status_work(struct work_struct *work)
+{
+	struct meson_dp_tx *dp = container_of(work, struct meson_dp_tx, link_status_work);
+	struct drm_connector *connector = &dp->base.connector;
+	struct dptx_common *tx_comm = connector_to_dptx_common(connector);
+	struct drm_modeset_lock *lock = &connector->dev->mode_config.connection_mutex;
+	bool notify;
+	bool restore;
+
+	drm_modeset_lock(lock, NULL);
+	mutex_lock(&tx_comm->base.set_mode_mutex);
+	notify = tx_comm->link_bad && tx_comm->base.hpd_state && connector->state;
+	restore = tx_comm->sink_wake_pending && tx_comm->base.hpd_state && connector->state;
+	if (notify)
+		connector->state->link_status = DRM_MODE_LINK_STATUS_BAD;
+	mutex_unlock(&tx_comm->base.set_mode_mutex);
+	drm_modeset_unlock(lock);
+	if (notify)
+		drm_kms_helper_connector_hotplug_event(connector);
+	else if (restore)
+		meson_dptx_restore_mode(connector);
+}
+
+static void meson_dptx_request_modeset(struct dptx_common *tx_comm)
+{
+	struct drm_connector *connector = tx_comm->base.conn_dev.conn;
+	struct meson_dp_tx *dp = connector_to_meson_dptx(connector);
+
+	schedule_work(&dp->link_status_work);
+}
+
+static void meson_dptx_restore_mode(struct drm_connector *connector)
+{
+	struct dptx_common *tx_comm = connector_to_dptx_common(connector);
+	struct drm_mode_config *config = &connector->dev->mode_config;
+	struct drm_modeset_acquire_ctx ctx;
+	struct drm_atomic_state *state;
+	struct drm_connector_state *conn_state;
+	struct drm_crtc_state *crtc_state;
+	u64 sequence;
+	int ret;
+
+	/* Rebuild the EDID timing cache before validating the retained CRTC mode. */
+	mutex_lock(&config->mutex);
+	sequence = meson_tx_get_hpd_hw_sequence_id(&tx_comm->base);
+	if (sequence && sequence != tx_comm->edid_timings_sequence)
+		connector->funcs->fill_modes(connector, config->max_width, config->max_height);
+	mutex_unlock(&config->mutex);
+	if (!sequence)
+		return;
+
+	state = drm_atomic_state_alloc(connector->dev);
+	if (!state)
+		return;
+	drm_modeset_acquire_init(&ctx, 0);
+	state->acquire_ctx = &ctx;
+retry:
+	ret = 0;
+	conn_state = drm_atomic_get_connector_state(state, connector);
+	if (IS_ERR(conn_state)) {
+		ret = PTR_ERR(conn_state);
+		goto out;
+	}
+	if (!conn_state->crtc || to_dptx_connector_state(conn_state)->base_state.sequence_id !=
+	    sequence)
+		goto out;
+	crtc_state = drm_atomic_get_crtc_state(state, conn_state->crtc);
+	if (IS_ERR(crtc_state)) {
+		ret = PTR_ERR(crtc_state);
+		goto out;
+	}
+	if (!crtc_state->active)
+		goto out;
+
+	mutex_lock(&tx_comm->base.set_mode_mutex);
+	if (sequence != tx_comm->base.hw_sequence_id || !tx_comm->base.hpd_state ||
+	    tx_comm->base.suspend_flag || tx_comm->link_bad ||
+	    (tx_comm->base.ready && !tx_comm->sink_wake_pending)) {
+		mutex_unlock(&tx_comm->base.set_mode_mutex);
+		goto out;
+	}
+	mutex_unlock(&tx_comm->base.set_mode_mutex);
+
+	/* Re-enable the retained mode after unplug or a receiver wake request. */
+	crtc_state->connectors_changed = true;
+	ret = drm_atomic_commit(state);
+	if (!ret && dptx_common_get_ready_state(tx_comm))
+		DRM_INFO("restored active DP mode\n");
+out:
+	if (ret == -EDEADLK) {
+		drm_atomic_state_clear(state);
+		ret = drm_modeset_backoff(&ctx);
+		if (!ret)
+			goto retry;
+	}
+	drm_atomic_state_put(state);
+	drm_modeset_drop_locks(&ctx);
+	drm_modeset_acquire_fini(&ctx);
+	if (ret)
+		DRM_DEBUG_KMS("DP hotplug restore failed: %d\n", ret);
+}
+
 static void meson_dptx_hpd_cb(void *data)
 {
 	struct meson_connector *meson_con = (struct meson_connector *)data;
@@ -1356,8 +1460,12 @@ static void meson_dptx_hpd_cb(void *data)
 		meson_dptx->hdcp_rx_type = drm_dptx_common_get_rx_hdcp_cap(tx_comm);
 	}
 	/* Refresh connector status before notifying DRM clients/userspace. */
-	if (!meson_tx_is_deepsuspend(&tx_comm->base))
-		drm_connector_helper_hpd_irq_event(connector);
+	if (meson_tx_is_deepsuspend(&tx_comm->base))
+		return;
+	drm_connector_helper_hpd_irq_event(connector);
+	if (!tx_comm->edp_usage && meson_tx_get_hpd_state(&tx_comm->base) &&
+	    !dptx_common_get_ready_state(tx_comm))
+		meson_dptx_restore_mode(connector);
 }
 
 struct meson_range_prop_info {
@@ -1779,6 +1887,12 @@ int meson_dptx_dev_bind(struct drm_device *drm,
 
 	kfree(tx_state);
 
+	INIT_WORK(&meson_dptx->link_status_work, meson_dptx_link_status_work);
+	mutex_lock(&tx_dev->set_mode_mutex);
+	tx_comm->request_modeset = meson_dptx_request_modeset;
+	if (tx_comm->link_bad)
+		meson_dptx_request_modeset(tx_comm);
+	mutex_unlock(&tx_dev->set_mode_mutex);
 	return 0;
 }
 
@@ -1787,6 +1901,7 @@ int meson_dptx_dev_unbind(struct drm_device *drm,
 {
 	struct drm_connector *connector;
 	struct meson_dp_tx *meson_dptx;
+	struct dptx_common *tx_comm;
 
 	if (!intf || !intf->conn)
 		return -EINVAL;
@@ -1794,6 +1909,11 @@ int meson_dptx_dev_unbind(struct drm_device *drm,
 	connector = intf->conn;
 	meson_dptx = connector_to_meson_dptx(connector);
 
+	tx_comm = connector_to_dptx_common(connector);
+	mutex_lock(&tx_comm->base.set_mode_mutex);
+	tx_comm->request_modeset = NULL;
+	mutex_unlock(&tx_comm->base.set_mode_mutex);
+	cancel_work_sync(&meson_dptx->link_status_work);
 	cancel_work_sync(&meson_dptx->hdcp_update_work);
 	return 0;
 }

@@ -141,7 +141,8 @@ static void dptx_training_config_port(struct link_train_t *lt)
 	bool enable = true;
 
 	dptx_hw_cntl(&tx_comm->hw_comm->hw_base, LINKCONF_ENABLE_LINK, &enable, NULL);
-	dptx_hw_cntl(&tx_comm->hw_comm->hw_base, LINKCONF_ENABLE_SRC_VID, &enable, NULL);
+	dptx_hw_cntl(&tx_comm->hw_comm->hw_base, LINKCONF_RESET_SCRAMBLER,
+		     &tx_comm->base.sw_fmt_para.vc_id, NULL);
 	dptx_hw_cntl(&tx_comm->hw_comm->hw_base, LINKCONF_ENABLE_ENHANCED_FRAME,
 		&lc->enhanced_frame_cap, NULL);
 	dptx_hw_cntl(&tx_comm->hw_comm->hw_base, LINKCONF_SET_LINK_RATE,
@@ -613,33 +614,6 @@ static enum link_status_e lt_eq_dshift_lc_lr(struct link_train_t *lt)
 	return st;
 }
 
-/* Check CR loop condition:
- *   #1 Maximum voltage swing reached
- *   #2 AUX_ACK without LANEx_CR_DONE with the same ADJ_REQ five times
- */
-static enum link_status_e lt_check_cr_dshift(struct link_train_t *lt)
-{
-	struct dptx_link_cfg *lc = lt->link_cfg;
-	enum link_status_e ret = LINK_ST_CR_UPDATE;
-
-	if (!lc) {
-		DPTX_ERROR("%s: link_cfg is NULL\n", __func__);
-		return LINK_ST_TRAINING_FAIL;
-	}
-
-	if (lc->curr.vswing == DPTX_PHY_VSWING_800 ||
-	    lc->sec_test_count == LINK_CR_SEC_CT - 1)
-		ret = LINK_ST_CR_DOWNSHIFT;
-	if (lc->test.vswing == lc->curr.vswing &&
-	    lc->test.preemp == lc->curr.preemp)
-		lc->sec_test_count++;
-	else
-		lc->sec_test_count = 1;
-	lc->test = lc->curr;
-
-	return ret;
-}
-
 /*
  * Increase link rate to the highest needed
  *
@@ -676,50 +650,25 @@ static void lt_cr_reset_lr(struct link_train_t *lt)
  */
 static void lt_cr_drive_adjust(struct link_train_t *lt)
 {
-	u8 i;
-	u8 vs[4] = {0};
-	u8 pe[4] = {0};
-	u8 vs_max, pe_max;
+	unsigned int lane;
+	u16 requests;
+	u8 vs_max = 0, pe_max = 0;
 	struct dptx_link_cfg *lc = lt->link_cfg;
 
 	if (!lc)
 		return;
 
-	enum dp_lane_count_e lanes = lc->curr.lane_count;
-
-	switch (lanes) {
-	case DPTX_LANE_COUNT_1:
-		lc->curr.vswing = lc->adj_req_lane01 & 0x3;
-		lc->curr.preemp = (lc->adj_req_lane01 >> 2) & 0x3;
-		return;
-	case DPTX_LANE_COUNT_2:
-		vs[0] = lc->adj_req_lane01 & 0x3;
-		pe[0] = (lc->adj_req_lane01 >> 2) & 0x3;
-		vs[1] = (lc->adj_req_lane01 >> 4) & 0x3;
-		pe[1] = (lc->adj_req_lane01 >> 6) & 0x3;
-		break;
-	case DPTX_LANE_COUNT_4:
-		vs[0] = lc->adj_req_lane01 & 0x3;
-		pe[0] = (lc->adj_req_lane01 >> 2) & 0x3;
-		vs[1] = (lc->adj_req_lane01 >> 4) & 0x3;
-		pe[1] = (lc->adj_req_lane01 >> 6) & 0x3;
-		vs[2] = lc->adj_req_lane23 & 0x3;
-		pe[2] = (lc->adj_req_lane23 >> 2) & 0x3;
-		vs[3] = (lc->adj_req_lane23 >> 4) & 0x3;
-		pe[3] = (lc->adj_req_lane23 >> 6) & 0x3;
-		break;
-	default:
-		break;
+	/* Each DPCD nibble contains swing in bits 1:0 and pre-emphasis in bits 3:2. */
+	requests = lc->adj_req_lane01 | (lc->adj_req_lane23 << 8);
+	for (lane = 0; lane < lc->curr.lane_count && lane < 4; lane++) {
+		vs_max = max_t(u8, vs_max, requests & 0x3);
+		pe_max = max_t(u8, pe_max, (requests >> 2) & 0x3);
+		requests >>= 4;
 	}
-
-	vs_max = 0;
-	pe_max = 0;
-	for (i = 0; i < lanes; i++) {
-		if (vs[i] > vs_max)
-			vs_max = vs[i];
-		if (pe[i] > pe_max)
-			pe_max = pe[i];
-	}
+	/* All lanes share one drive setting. Only advertise a pair the PHY can apply. */
+	vs_max = min_t(u8, vs_max, DPTX_PHY_VSWING_800);
+	pe_max = min_t(u8, pe_max, DPTX_PHY_PREEMP_6DB);
+	pe_max = min_t(u8, pe_max, 3 - vs_max);
 	lc->curr.vswing = vs_max;
 	lc->curr.preemp = pe_max;
 	DPTX_DEBUG_PHY("%s adjust vswing = 0x%x, preemp = 0x%x\n",
@@ -934,8 +883,15 @@ static enum link_status_e dptx_train_fsm(struct link_train_t *lt)
 			break;
 		}
 
-		st = lt_check_cr_dshift(lt);
-		if (st == LINK_ST_CR_DOWNSHIFT) {
+		/* Compare this request with the setting used for the failed CR sample. */
+		lc->test = lc->curr;
+		lt_cr_drive_adjust(lt);
+		if (lc->test.vswing == lc->curr.vswing && lc->test.preemp == lc->curr.preemp)
+			lc->sec_test_count++;
+		else
+			lc->sec_test_count = 0;
+		if (lc->test.vswing == DPTX_PHY_VSWING_800 ||
+		    lc->sec_test_count >= LINK_CR_SEC_CT) {
 			int curr_rate = lc->curr.link_rate;
 			int curr_count = lc->curr.lane_count;
 
@@ -975,7 +931,6 @@ static enum link_status_e dptx_train_fsm(struct link_train_t *lt)
 		lt->link_st = LINK_ST_CR_UPDATE;
 		break;
 	case LINK_ST_CR_UPDATE:
-		lt_cr_drive_adjust(lt);
 		lt_cr_update(lt);
 		mdelay(lc->clk_rec_tmr);
 		lt->link_st = LINK_ST_CR_RERUN;

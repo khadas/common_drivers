@@ -449,8 +449,10 @@ static bool husb311_get_boot_contract(struct husb311_chip *chip, struct tcpm_boo
 	unused_cc = FIELD_GET(TCPC_CC_STATUS_CC2, cc);
 	if (fields[0] == TYPEC_POLARITY_CC2)
 		swap(active_cc, unused_cc);
+	/* A retained attachment may already have opened the unused CC pin. */
 	if (!active_cc || unused_cc ||
-	    !tcpc_presenting_rd(role, CC1) || !tcpc_presenting_rd(role, CC2))
+	    !(fields[0] == TYPEC_POLARITY_CC1 ? tcpc_presenting_rd(role, CC1) :
+					       tcpc_presenting_rd(role, CC2)))
 		return false;
 
 	boot->polarity = fields[0];
@@ -560,9 +562,9 @@ static void husb311_shutdown(struct i2c_client *client)
 {
 	struct husb311_chip *chip = i2c_get_clientdata(client);
 
-	husb311_set_vbus(chip->tcpci, &chip->data, false, false);
-
 	disable_irq(client->irq);
+	if (chip->vbus_on)
+		husb311_set_vbus(chip->tcpci, &chip->data, false, false);
 	/*
 	 * Keep the sink connection until platform power-off. Unregistering
 	 * the port disables sink VBUS and resets CC polarity, which can cut

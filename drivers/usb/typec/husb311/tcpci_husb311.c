@@ -226,14 +226,6 @@ static irqreturn_t husb311_irq(int irq, void *dev_id)
 	enum typec_cc_status cc1, cc2;
 	u8 reg, role_ctrl;
 	u16 status;
-	// add for resolve discard
-	u8 tcpc_ctrl_reg;
-	u8 role_ctrl_reg;
-	u8 pwr_ctrl_reg;
-	u8 msg_hdr_reg;
-	u8 rx_ctrl_reg;
-	u8 bmc_ctrl_reg;
-	u16 alert_mask_reg;
 	u8 fault_status_reg;
 	int ret;
 
@@ -326,51 +318,9 @@ static irqreturn_t husb311_irq(int irq, void *dev_id)
 		}
 	}
 
-	/* TCPCI Spec. Table 4-27 ResetTransmitBuffer */
-	if (status & (TCPC_ALERT_TX_SUCCESS | TCPC_ALERT_TX_FAILED)) {
+	/* Release the TX buffer while preserving pending RX and TX alerts for tcpci_irq(). */
+	if (status & (TCPC_ALERT_TX_SUCCESS | TCPC_ALERT_TX_FAILED | TCPC_ALERT_TX_DISCARDED))
 		husb311_write8(chip, TCPC_COMMAND, 0xdd);
-	} else if (status & TCPC_ALERT_TX_DISCARDED) {
-		dev_dbg(chip->dev, "%s -> Enter TCPC_ALERT_TX_DISCARDED.\n", __func__);
-		/* Backup registers before reset */
-		ret = husb311_read8(chip, 0x19, &tcpc_ctrl_reg);
-		if (ret < 0)
-			goto err;
-		ret = husb311_read8(chip, 0x1A, &role_ctrl_reg);
-		if (ret < 0)
-			goto err;
-		ret = husb311_read8(chip, 0x1C, &pwr_ctrl_reg);
-		if (ret < 0)
-			goto err;
-		ret = husb311_read8(chip, 0x2E, &msg_hdr_reg);
-		if (ret < 0)
-			goto err;
-		ret = husb311_read8(chip, 0x2F, &rx_ctrl_reg);
-		if (ret < 0)
-			goto err;
-		ret = husb311_read8(chip, 0x90, &bmc_ctrl_reg);
-		if (ret < 0)
-			goto err;
-		ret = husb311_read16(chip, 0x12, &alert_mask_reg);
-		if (ret < 0)
-			goto err;
-
-		// After DISCARDED, protect and recovery
-		husb311_write8(chip, TCPC_COMMAND, 0xEE);
-		husb311_write8(chip, TCPC_COMMAND, 0xDD);
-
-		ret = husb311_sw_reset(chip);
-		if (ret < 0)
-			goto err;
-		usleep_range(1000, 2000);
-
-		husb311_write8(chip, 0x19, tcpc_ctrl_reg);
-		husb311_write8(chip, 0x1A, role_ctrl_reg);
-		husb311_write8(chip, 0x1C, pwr_ctrl_reg);
-		husb311_write8(chip, 0x2E, msg_hdr_reg);
-		husb311_write8(chip, 0x2F, rx_ctrl_reg);
-		husb311_write8(chip, 0x90, bmc_ctrl_reg);
-		husb311_write16(chip, 0x12, alert_mask_reg);
-	}
 
 	return tcpci_irq(chip->tcpci);
 

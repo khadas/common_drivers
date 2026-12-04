@@ -6,8 +6,8 @@
  * USB Type-C Port Controller Interface.
  *
  * Vendored copy of drivers/usb/typec/tcpm/tcpci.c.  Keep it in sync with the
- * GKI release the product ships with; the single functional difference is
- * marked "VENDOR DEVIATION" below.
+ * GKI release the product ships with; the functional differences are marked
+ * "VENDOR DEVIATION" below.
  */
 
 #include <linux/bitfield.h>
@@ -17,6 +17,7 @@
 #include <linux/interrupt.h>
 #include <linux/property.h>
 #include <linux/regmap.h>
+#include <linux/workqueue.h>
 #include <linux/usb/pd.h>
 #include <linux/usb/tcpci.h>
 #include <linux/usb/tcpm.h>
@@ -53,6 +54,15 @@ struct tcpci {
 	 * meson_tcpci_get_vbus().  See meson_tcpci_get_vbus().
 	 */
 	bool probe_vbus_absent;
+
+	/*
+	 * VENDOR DEVIATION #3: PD session restart for a VBUS powered sink whose
+	 * source never answers.  See tcpci_pd_retry_work_fn().
+	 */
+	struct delayed_work pd_retry_work;
+	bool waiting_src_cap;
+	bool pd_rx_seen;
+	int pd_retry_left;
 };
 
 struct tcpm_port *meson_tcpci_get_tcpm_port(struct tcpci *tcpci)
@@ -247,7 +257,7 @@ static int tcpci_set_polarity(struct tcpc_dev *tcpc,
 			      enum typec_cc_polarity polarity)
 {
 	struct tcpci *tcpci = tcpc_to_tcpci(tcpc);
-	unsigned int reg;
+	unsigned int reg, old;
 	int ret;
 	enum typec_cc_status cc1, cc2;
 
@@ -255,6 +265,7 @@ static int tcpci_set_polarity(struct tcpc_dev *tcpc,
 	ret = regmap_read(tcpci->regmap, TCPC_ROLE_CTRL, &reg);
 	if (ret < 0)
 		return ret;
+	old = reg;
 
 	ret = tcpci_get_cc(tcpc, &cc1, &cc2);
 	if (ret < 0)
@@ -290,13 +301,51 @@ static int tcpci_set_polarity(struct tcpc_dev *tcpc,
 		}
 	}
 
-	if (polarity == TYPEC_POLARITY_CC2)
+	if (polarity == TYPEC_POLARITY_CC2) {
+		reg &= ~TCPC_ROLE_CTRL_CC1;
 		reg |= FIELD_PREP(TCPC_ROLE_CTRL_CC1, TCPC_ROLE_CTRL_CC_OPEN);
-	else
+	} else {
+		reg &= ~TCPC_ROLE_CTRL_CC2;
 		reg |= FIELD_PREP(TCPC_ROLE_CTRL_CC2, TCPC_ROLE_CTRL_CC_OPEN);
+	}
+
+	/*
+	 * VENDOR DEVIATION: never let this write take away the only Rd.
+	 *
+	 * tcpm_reset_port() polarises the port back to CC1 unconditionally, also
+	 * when the cable sits on CC2 (reverse plug).  The branch above then
+	 * clears CC2 - the very line that carries Rd - and writes OPEN into it,
+	 * so both lines end up OPEN and the sink looks detached to the source.
+	 * A source that removes VBUS on detach cuts the rail this board is
+	 * powered from: the shutdown is interrupted by a brown-out and the board
+	 * cold boots instead of powering off.
+	 *
+	 * Measured on this board with one charger and one cable, only the plug
+	 * orientation differing: reverse plug logged "role_ctrl 0x0f" (CC1 and
+	 * CC2 both OPEN) and CC jumped 1.69 V -> 3.18 V, VBUS collapsed 13 ms
+	 * later and BL2 started 340 ms after that; normal plug logged
+	 * "role_ctrl 0x0e" (CC1 still RD), VBUS stayed at 12 V and "reboot:
+	 * Power down" completed.
+	 *
+	 * For a sink an extra Rd is harmless, a missing one is fatal, so the
+	 * line that held the Rd keeps it.
+	 */
+	if (FIELD_GET(TCPC_ROLE_CTRL_CC1, reg) != TCPC_ROLE_CTRL_CC_RD &&
+	    FIELD_GET(TCPC_ROLE_CTRL_CC2, reg) != TCPC_ROLE_CTRL_CC_RD) {
+		if (FIELD_GET(TCPC_ROLE_CTRL_CC1, old) == TCPC_ROLE_CTRL_CC_RD)
+			reg = (reg & ~TCPC_ROLE_CTRL_CC1) |
+			      FIELD_PREP(TCPC_ROLE_CTRL_CC1, TCPC_ROLE_CTRL_CC_RD);
+		else if (FIELD_GET(TCPC_ROLE_CTRL_CC2, old) == TCPC_ROLE_CTRL_CC_RD)
+			reg = (reg & ~TCPC_ROLE_CTRL_CC2) |
+			      FIELD_PREP(TCPC_ROLE_CTRL_CC2, TCPC_ROLE_CTRL_CC_RD);
+	}
 	ret = regmap_write(tcpci->regmap, TCPC_ROLE_CTRL, reg);
 	if (ret < 0)
 		return ret;
+
+	/* Low frequency (attach / detach / reset only), kept for verification. */
+	dev_info(tcpci->dev, "role_ctrl 0x%02x after polarity %s\n", reg,
+		 polarity == TYPEC_POLARITY_CC2 ? "CC2" : "CC1");
 
 	return regmap_write(tcpci->regmap, TCPC_TCPC_CTRL,
 			   (polarity == TYPEC_POLARITY_CC2) ?
@@ -498,7 +547,7 @@ static int tcpci_read_vbus(struct tcpci *tcpci)
 }
 
 /*
- * VENDOR DEVIATION (the only functional change against the GKI tcpci.c).
+ * VENDOR DEVIATION #1 (the VBUS sample tcpm_init() takes).
  *
  * tcpm_init() calls ->init() and then samples VBUS exactly once:
  *
@@ -607,6 +656,118 @@ static int tcpci_set_vbus(struct tcpc_dev *tcpc, bool source, bool sink)
 	return 0;
 }
 
+/*
+ * VENDOR DEVIATION #2: never transmit Hard Reset from a sink that runs on the
+ * source's VBUS.
+ *
+ * The PD spec turns a sink Hard Reset into "source removes VBUS for
+ * tSrcRecover (~660 ms) and brings it back".  A board powered through the same
+ * cable loses power at that instant, drops to BL2 and boots again; if the
+ * source is slow to restart its PD state machine after that, the next boot
+ * again finds no Source_Capabilities within PD_T_SINK_WAIT_CAP and issues
+ * another Hard Reset - an endless power cycle.
+ *
+ * Dropping the message costs nothing else: tcpm still walks
+ * SNK_HARD_RESET_SINK_OFF -> SNK_HARD_RESET_SINK_ON and retries the whole
+ * startup, so a mute source is retried instead of killing the board.  Report
+ * TX success so the state machine is not stuck in PD_T_TCPC_TX_TIMEOUT.
+ *
+ * Set /sys/module/meson_typec_ctrl/parameters/skip_hard_reset to 0 to restore
+ * the upstream behaviour (e.g. for PD compliance runs).
+ */
+static int tcpci_vendor_skip_hard_reset = 1;
+module_param_named(skip_hard_reset, tcpci_vendor_skip_hard_reset, int, 0644);
+MODULE_PARM_DESC(skip_hard_reset,
+	"do not transmit Hard Reset from a sink powered by the source VBUS (default 1)");
+
+/*
+ * VENDOR DEVIATION #3: retry the PD session when the source stays mute.
+ *
+ * Suppressing the Hard Reset protects the board, but it also removes the only
+ * thing that would make a silent source restart its PD transmitter.  A source
+ * that boots slower than PD_T_SINK_WAIT_CAP (a Type-C monitor can take
+ * seconds) therefore never answers: the three allowed Hard Resets are dropped,
+ * hard_reset_state() drops to SNK_READY and tcpm stays there for good with no
+ * contract, no Discover Identity, no pin assignment and no DP link - the board
+ * keeps running with the panel dark.
+ *
+ * Measured on a Type-C monitor: good boot answers Get_Source_Cap 80 ms after
+ * attach; the failing boot answered nothing during 3.9 s and ended in
+ * SNK_READY, after which the whole display stack came up on the dummy mode.
+ *
+ * So walk the PD port through tcpm_tcpc_reset() until the source says
+ * anything.  tcpm_tcpc_reset() re-runs tcpm_init(): PORT_RESET -> attach ->
+ * SNK_WAIT_CAPABILITIES -> Get_Source_Cap, i.e. exactly the probe that a
+ * freshly booted source answers.  It costs nothing when the source is mute and
+ * stops by itself as soon as one PD message arrives.
+ */
+static int tcpci_vendor_pd_retry = 1;
+module_param_named(pd_retry, tcpci_vendor_pd_retry, int, 0644);
+MODULE_PARM_DESC(pd_retry,
+	"restart the PD port while a VBUS powered sink gets no answer (default 1)");
+
+static unsigned int tcpci_vendor_pd_retry_ms = 1200;
+module_param_named(pd_retry_ms, tcpci_vendor_pd_retry_ms, uint, 0644);
+MODULE_PARM_DESC(pd_retry_ms,
+	"delay between two PD port restarts in ms (default 1200)");
+
+static int tcpci_vendor_pd_retry_max = 12;
+module_param_named(pd_retry_max, tcpci_vendor_pd_retry_max, int, 0644);
+MODULE_PARM_DESC(pd_retry_max,
+	"PD port restarts before giving up, ~15 s with the default delay (default 12)");
+
+static void tcpci_pd_retry_work_fn(struct work_struct *work)
+{
+	struct tcpci *tcpci = container_of(work, struct tcpci, pd_retry_work.work);
+
+	if (!tcpci_vendor_pd_retry || !tcpci->port)
+		return;
+
+	/*
+	 * Any PD message means the source runs its transmitter again; from here
+	 * on tcpm owns the state machine, so stop and refill the budget for the
+	 * next time the source goes quiet.
+	 */
+	if (tcpci->pd_rx_seen) {
+		tcpci->pd_retry_left = tcpci_vendor_pd_retry_max;
+		return;
+	}
+
+	if (tcpci->pd_retry_left <= 0) {
+		dev_err(tcpci->dev,
+			"PD retry: source never answered, leaving the port alone\n");
+		return;
+	}
+	tcpci->pd_retry_left--;
+	dev_warn(tcpci->dev,
+		 "PD retry: source silent, restarting PD port (%d left)\n",
+		 tcpci->pd_retry_left);
+
+	tcpm_tcpc_reset(tcpci->port);
+	/* tcpm_init() suppressed the VBUS sample, restore the real level */
+	meson_tcpci_resync_vbus(tcpci);
+
+	/*
+	 * After the first restart hard_reset_count has reached its limit, so
+	 * tcpm drops straight to SNK_READY without asking for another Hard
+	 * Reset - and without arming us from tcpci_pd_transmit().  Keep the
+	 * probe going on our own until the source answers.
+	 */
+	tcpci->pd_rx_seen = false;
+	schedule_delayed_work(&tcpci->pd_retry_work,
+			      msecs_to_jiffies(tcpci_vendor_pd_retry_ms));
+}
+
+static void tcpci_arm_pd_retry(struct tcpci *tcpci)
+{
+	if (!tcpci_vendor_pd_retry || !tcpci->port)
+		return;
+
+	tcpci->pd_rx_seen = false;
+	mod_delayed_work(system_wq, &tcpci->pd_retry_work,
+			 msecs_to_jiffies(tcpci_vendor_pd_retry_ms));
+}
+
 static int tcpci_pd_transmit(struct tcpc_dev *tcpc, enum tcpm_transmit_type type,
 			     const struct pd_message *msg, unsigned int negotiated_rev)
 {
@@ -614,6 +775,25 @@ static int tcpci_pd_transmit(struct tcpc_dev *tcpc, enum tcpm_transmit_type type
 	u16 header = msg ? le16_to_cpu(msg->header) : 0;
 	unsigned int reg, cnt;
 	int ret;
+
+	if (type == TCPC_TX_HARD_RESET && tcpci_vendor_skip_hard_reset) {
+		dev_warn_ratelimited(tcpci->dev,
+			"Hard Reset suppressed, sink is powered by VBUS, retry PD instead\n");
+		/*
+		 * Only the "no Source_Capabilities" recovery path deserves a
+		 * port restart: a Hard Reset issued while a contract is live
+		 * means normal operation, and restarting the port there would
+		 * tear down a working display.  waiting_src_cap is set by the
+		 * Get_Source_Cap transmission that precedes this state.
+		 */
+		if (tcpci->waiting_src_cap)
+			tcpci_arm_pd_retry(tcpci);
+		tcpm_pd_transmit_complete(tcpci->port, TCPC_TX_SUCCESS);
+		return 0;
+	}
+
+	tcpci->waiting_src_cap = msg && pd_header_cnt(header) == 0 &&
+				 pd_header_type(header) == PD_CTRL_GET_SOURCE_CAP;
 
 	cnt = msg ? pd_header_cnt(header) * 4 : 0;
 	/**
@@ -801,6 +981,9 @@ process_status:
 		unsigned int cnt, payload_cnt;
 		u16 header;
 
+		/* the source is talking again, see tcpci_pd_retry_work_fn() */
+		tcpci->pd_rx_seen = true;
+
 		regmap_read(tcpci->regmap, TCPC_RX_BYTE_CNT, &cnt);
 		/*
 		 * 'cnt' corresponds to READABLE_BYTE_COUNT in section 4.4.14
@@ -880,6 +1063,8 @@ struct tcpci *meson_tcpci_register_port(struct device *dev,
 	tcpci->dev = dev;
 	tcpci->data = data;
 	tcpci->regmap = data->regmap;
+	tcpci->pd_retry_left = tcpci_vendor_pd_retry_max;
+	INIT_DELAYED_WORK(&tcpci->pd_retry_work, tcpci_pd_retry_work_fn);
 
 	tcpci->tcpc.init = tcpci_init;
 	tcpci->tcpc.get_vbus = tcpci_get_vbus;
@@ -942,6 +1127,7 @@ struct tcpci *meson_tcpci_register_port(struct device *dev,
 
 void meson_tcpci_unregister_port(struct tcpci *tcpci)
 {
+	cancel_delayed_work_sync(&tcpci->pd_retry_work);
 	tcpm_unregister_port(tcpci->port);
 	fwnode_handle_put(tcpci->tcpc.fwnode);
 }

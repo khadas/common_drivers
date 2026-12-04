@@ -391,6 +391,19 @@ static void meson_i2c_put_data(struct meson_i2c *i2c, char *buf, int len)
 	}
 }
 
+static void meson_i2c_drain_rx(struct meson_i2c *i2c)
+{
+	int remaining = min(i2c->msg->len - i2c->pos, i2c->fifo_depth);
+	u32 val;
+
+	while (remaining-- > 0) {
+		val = readl(i2c->regs + REG_CGF_RX);
+		if (val & TX_RX_EMPTY)
+			break;
+		i2c->msg->buf[i2c->pos++] = val & TX_RX_DATA;
+	}
+}
+
 static void meson_i2c_prepare_xfer(struct meson_i2c *i2c, bool full_fill)
 {
 	bool write = !(i2c->msg->flags & I2C_M_RD);
@@ -416,8 +429,6 @@ static irqreturn_t meson_i2c_irq(int irqno, void *dev_id)
 {
 	struct meson_i2c *i2c = dev_id;
 	int ret;
-	u32 rd_len, i;
-	u32 rd_val;
 
 	spin_lock(&i2c->lock);
 	ret = controller_is_error(i2c);
@@ -432,19 +443,7 @@ static irqreturn_t meson_i2c_irq(int irqno, void *dev_id)
 	switch (i2c->state) {
 	case STATE_READ:
 		meson_i2c_dump_reg(i2c, __func__, __LINE__);
-		rd_len = min(i2c->msg->len - i2c->pos, i2c->fifo_depth);
-#ifdef I2C_DEBUG
-		trace_printk("%s thresh for rx rd-len:%d\n",  dev_name(i2c->dev), rd_len);
-#endif
-		for (i = 0; i < rd_len; i++) {
-			rd_val = readl(i2c->regs + REG_CGF_RX);
-#ifdef I2C_DEBUG
-			trace_printk("%s thresh for rx RX reg value:0x%x\n",
-				dev_name(i2c->dev), rd_val);
-#endif
-			meson_i2c_push_data_to_user(i2c, rd_val & TX_RX_DATA);
-			i2c->pos += i2c->count;
-		}
+		meson_i2c_drain_rx(i2c);
 		clear_irq_status(i2c, RX_FIFO_READ);//rx must clear thresh after read fifo
 		break;
 	case STATE_WRITE:
@@ -467,19 +466,16 @@ static irqreturn_t meson_i2c_irq(int irqno, void *dev_id)
 		break;
 	}
 	//check controller done?
-	if (!controller_is_done(i2c)) {
+	if (!controller_is_done(i2c))
 		goto irq_trans_out;
-	} else {
-#ifdef I2C_DEBUG
-		trace_printk("%s i2c irq controller_is_done\n",
-					dev_name(i2c->dev));
-#endif
-		if (i2c->state == STATE_READ && (i2c->msg->len - i2c->pos)) {//read not complete
-#ifdef I2C_DEBUG
-			trace_printk("%s i2c irq done but read not complete\n",
-					dev_name(i2c->dev));
-#endif
-			goto irq_trans_out;
+	i2c->error = controller_is_error(i2c);
+	if (!i2c->error && i2c->state == STATE_READ && i2c->pos < i2c->msg->len) {
+		/* PHY_DONE can arrive while servicing the FIFO threshold interrupt. */
+		meson_i2c_drain_rx(i2c);
+		if (i2c->pos != i2c->msg->len) {
+			i2c->error = -EIO;
+			dev_err_ratelimited(i2c->dev, "RX short read at %#x: %d/%u bytes\n",
+					    i2c->msg->addr, i2c->pos, i2c->msg->len);
 		}
 	}
 

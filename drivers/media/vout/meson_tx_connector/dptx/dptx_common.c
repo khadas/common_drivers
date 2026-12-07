@@ -1125,6 +1125,8 @@ int dptx_link_training(struct dptx_common *tx_comm)
 	struct meson_tx_hw *tx_hw_base;
 	u8 i = 0;
 	u32 ssc_en = 0;
+	u32 final_bw = 0;
+	bool rate_raised = false;
 	struct meson_tx_phy_cfg_opts *ops;
 	struct link_train_t *link_train;
 	struct dptx_hw_fmt_para *hw_para;
@@ -1144,6 +1146,7 @@ int dptx_link_training(struct dptx_common *tx_comm)
 		return ret;
 	}
 	hw_para = &tx_dev->sw_fmt_para.tx_hw_para.dptx_hw_para;
+retrain:
 	/* eDP has its phy setting, here is only for dptx phy configure */
 	if (tx_hw_base->tx_phy) {
 		memset(&tx_hw_base->tx_phy_conf, 0,
@@ -1168,8 +1171,6 @@ int dptx_link_training(struct dptx_common *tx_comm)
 		meson_tx_phy_set_mode(tx_hw_base->tx_phy, PHY_DP, &tx_hw_base->tx_phy_conf);
 	}
 	for (i = 0; i <= link_train->lt_retry_cnt; i++) {
-		u32 final_bw;
-
 		ret = dptx_aux_link_training(link_train);
 
 		final_bw = DP_RATE_ENUM_VALUE_RATIO *
@@ -1182,6 +1183,54 @@ int dptx_link_training(struct dptx_common *tx_comm)
 		/* let phy and sink settle before next training retry */
 		if (i < link_train->lt_retry_cnt)
 			mdelay(10);
+	}
+
+	/*
+	 * Trained, but on a link that cannot carry the mode.
+	 *
+	 * A receiver whose upper lanes never train leaves the ladder at
+	 * "requested rate x 2 lanes", because the rate comes from a policy
+	 * that assumed four lanes.  Measured on a Type-C unit: the EDID read
+	 * trained at 5400 x 2, the 1080p60 mode set asked for 1620 x 4, the
+	 * ladder came back 1620 x 2 = 3.24 Gbps against the 4.53 Gbps that
+	 * mode needs, and the transmitter underflowed for as long as the
+	 * mode stayed up - a black panel with a link that reported "pass".
+	 *
+	 * Keep the lane count that did train and ask for the fastest rate
+	 * both ends allow, then train once more: 5400 x 2 is 10.8 Gbps, more
+	 * than twice what the mode needs, and it is the combination this
+	 * receiver already proved during the EDID read.
+	 */
+	if (!rate_raised && ret == 0 && final_bw &&
+	    hw_para->total_bandwidth > final_bw) {
+		u8 lanes = link_train->link_cfg->curr.lane_count;
+		u8 curr = link_train->link_cfg->curr.link_rate;
+		u8 top = tx_dev->dpcd_buf[DP_MAX_LINK_RATE];
+
+		if (tx_dev->tx_cap) {
+			struct dptx_cap *cap = (struct dptx_cap *)tx_dev->tx_cap;
+			u32 cap_rate = cap->max_link_rate;
+			u32 dpcd_rate = DP_RATE_ENUM_VALUE_RATIO * top;
+
+			if (cap_rate && cap_rate < dpcd_rate)
+				top = cap_rate / DP_RATE_ENUM_VALUE_RATIO;
+		}
+		/*
+		 * Start the second round at the fastest rate both ends
+		 * allow: the ladder below this point knows how to step
+		 * down (link rate first, then lane count), so asking for
+		 * more than the receiver can take costs one retry inside
+		 * training, not a failed mode set.
+		 */
+		if (top > curr && lanes) {
+			DPTX_INFO("link %ux%u %ukbps, need %u, retry %#x\n",
+				  (unsigned int)curr, (unsigned int)lanes,
+				  final_bw, hw_para->total_bandwidth, top);
+			hw_para->link_rate = top;
+			hw_para->lane_count = lanes;
+			rate_raised = true;
+			goto retrain;
+		}
 	}
 
 	/*

@@ -1406,6 +1406,29 @@ static int tahoe_try_fmt_vid_out(struct file *file, void *fh, struct v4l2_format
         f->fmt.pix_mp.num_planes = info->mem_planes;
     }
 
+	if (f->fmt.pix_mp.pixelformat == V4L2_PIX_FMT_NV12 ||
+	    f->fmt.pix_mp.pixelformat == V4L2_PIX_FMT_NV21 ||
+	    f->fmt.pix_mp.pixelformat == V4L2_PIX_FMT_NV12M ||
+	    f->fmt.pix_mp.pixelformat == V4L2_PIX_FMT_NV21M) {
+		struct v4l2_pix_format_mplane *pix = &f->fmt.pix_mp;
+		u32 stride = max_t(u32, width, pix->plane_fmt[0].bytesperline);
+		u64 y_size = (u64)stride * height;
+		u64 uv_size = y_size / 2;
+
+		if (y_size > INT_MAX || y_size + uv_size > INT_MAX)
+			return -EINVAL;
+
+		pix->plane_fmt[0].bytesperline = stride;
+		pix->plane_fmt[0].sizeimage = y_size;
+		if (pix->num_planes == 1) {
+			pix->plane_fmt[0].sizeimage += uv_size;
+		} else {
+			pix->plane_fmt[1].bytesperline = stride;
+			pix->plane_fmt[1].sizeimage = uv_size;
+		}
+		return 0;
+	}
+
     if (f->fmt.pix_mp.num_planes == 1) {
         if (V4L2_PIX_FMT_RGBA32 == f->fmt.pix_mp.pixelformat) {
             enc_pr(LOG_INFO,"try set rgba32 format\n");
@@ -1465,10 +1488,13 @@ static int tahoe_s_fmt_vid_cap(struct file *file, void *fh, struct v4l2_format *
 static int tahoe_s_fmt_vid_out(struct file *file, void *fh, struct v4l2_format *f) {
     struct tahoe_inst *pinst = GET_PRI(fh);
     int i = 0;
+	int ret;
 
     enc_pr(LOG_INFO,"tahoe_s_fmt_vid_out,type:%d,width:%d,height:%d,num_planes:%d,fmt:%d\n",f->type,f->fmt.pix_mp.width,f->fmt.pix_mp.height,
                                                                                                             f->fmt.pix_mp.num_planes,f->fmt.pix_mp.pixelformat);
-    tahoe_try_fmt_vid_out(file, fh, f);
+	ret = tahoe_try_fmt_vid_out(file, fh, f);
+	if (ret)
+		return ret;
 
     pinst->param.width = f->fmt.pix_mp.width;
     pinst->param.height = f->fmt.pix_mp.height;
@@ -1710,9 +1736,9 @@ static void tahoe_device_run(void *priv)
 			param->inpt_buf_addr[1] =
 				vb2_dma_contig_plane_dma_addr(&src_buf->vb2_buf, 1);
             enc_pr(LOG_INFO,"input addr:%llx %llx\n",param->inpt_buf_addr[0],param->inpt_buf_addr[1]);
-            if (param->inpt_buf_addr[0] == param->inpt_buf_addr[1]) {
-                param->inpt_buf_addr[1] = param->inpt_buf_addr[0] + param->width * param->height;
-            }
+			if (param->inpt_buf_addr[0] == param->inpt_buf_addr[1])
+				param->inpt_buf_addr[1] = param->inpt_buf_addr[0] +
+							  param->stride * param->height;
 		} else if (param->plane_num == 3) {
 			param->inpt_buf_addr[0] =
 				vb2_dma_contig_plane_dma_addr(&src_buf->vb2_buf, 0);

@@ -7,6 +7,7 @@ obj-m += aml-imx415.o
 obj-m += aml-ov08a10.o
 obj-m += aml-imx585.o
 obj-m += aml-imx678.o
+obj-m += aml-ov8856.o
 obj-m += aml-dw9714.o
 
 aml-isp5-adap-y := aml_isp5/driver/adap/c4-adap.o
@@ -21,6 +22,8 @@ aml-imx585-y := aml_isp5/driver/sensor/sensor-debugfs.o
 aml-imx585-y += aml_isp5/driver/sensor/imx585/aml_imx585.o
 aml-imx678-y := aml_isp5/driver/sensor/sensor-debugfs.o
 aml-imx678-y += aml_isp5/driver/sensor/imx678/aml_imx678.o
+aml-ov8856-y := aml_isp5/driver/sensor/sensor-debugfs.o
+aml-ov8856-y += aml_isp5/driver/sensor/ov8856/ov8856.o
 aml-dw9714-y := aml_isp5/driver/lens/lens-debugfs.o
 aml-dw9714-y += aml_isp5/driver/lens/dw9714/dw9714.o
 

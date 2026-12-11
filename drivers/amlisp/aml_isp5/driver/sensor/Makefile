@@ -20,6 +20,9 @@ aml-imx585-objs := sensor-debugfs.o imx585/aml_imx585.o
 obj-m += aml-imx678.o
 aml-imx678-objs := sensor-debugfs.o imx678/aml_imx678.o
 
+obj-m += aml-ov8856.o
+aml-ov8856-objs := sensor-debugfs.o ov8856/ov8856.o
+
 LOCAL_INCLUDES := -I$(M_PATH)/ \
                   -I$(M_PATH)/imx290/
 

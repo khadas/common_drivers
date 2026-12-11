@@ -285,6 +285,36 @@ ddk_module(
 )
 
 ddk_module(
+    name = "amlogic_ov8856",
+    srcs = [
+        "sensor/sensor-debugfs.c",
+        "sensor/sensor-debugfs.h",
+        "sensor/aml-sensor-ctrls.h",
+        "sensor/i2c_api.h",
+    ] + glob(
+        [
+            "sensor/ov8856/*.c", "sensor/ov8856/*.h",
+        ],
+    ),
+    hdrs = [
+        "//common_drivers:soc_headers",
+    ],
+
+    copts = [
+        "-Wno-unused-variable",
+        "-Wno-unused-function",
+    ],
+
+    local_defines = [
+        "ANDROID_OS",
+        "pr_fmt(fmt)=\"[ov8856]: \" fmt",
+    ],
+    out = "amlogic-ov8856.ko",
+    kernel_build = kernel_select(),
+    visibility = ["//visibility:public"],
+)
+
+ddk_module(
     name = "amlogic_ov5640",
     srcs = [
         "sensor/sensor-debugfs.c",

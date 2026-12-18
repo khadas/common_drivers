@@ -79,6 +79,7 @@ struct ov8856 {
 	struct regmap *regmap;
 	struct clk *xclk;
 	struct gpio_desc *shutdown;
+	struct gpio_desc *powerdown;
 	struct regulator_bulk_data supplies[3];
 	struct aml_sensor_debugfs *dbg;
 	struct v4l2_subdev sd;
@@ -458,7 +459,8 @@ static int ov8856_power_on(struct device *dev)
 		return ret;
 	}
 	gpiod_set_value_cansleep(ov8856->shutdown, ov8856->shutdown_release);
-	/* XSHUTDOWN and XVCLK must be stable for at least 8192 clock cycles. */
+	gpiod_set_value_cansleep(ov8856->powerdown, 0);
+	/* Wait at least 8192 XVCLK cycles after releasing the sensor. */
 	usleep_range(1500, 2000);
 	return 0;
 }
@@ -467,6 +469,7 @@ static int ov8856_power_off(struct device *dev)
 {
 	struct ov8856 *ov8856 = to_ov8856(dev_get_drvdata(dev));
 
+	gpiod_set_value_cansleep(ov8856->powerdown, 1);
 	gpiod_set_value_cansleep(ov8856->shutdown, !ov8856->shutdown_release);
 	clk_disable_unprepare(ov8856->xclk);
 	regulator_bulk_disable(ARRAY_SIZE(ov8856->supplies), ov8856->supplies);
@@ -587,12 +590,25 @@ static int ov8856_probe(struct i2c_client *client)
 	if (ret)
 		return dev_err_probe(dev, ret, "Failed to get sensor supplies\n");
 
-	/* The SDK shared node drives PWDN high to release XSHUTDOWN. */
+	ov8856->powerdown = devm_gpiod_get_optional(dev, "powerdown", GPIOD_OUT_HIGH);
+	if (IS_ERR(ov8856->powerdown))
+		return dev_err_probe(dev, PTR_ERR(ov8856->powerdown),
+				     "Failed to get powerdown GPIO\n");
+
+	/* SDK shared nodes use logical high to release PWDN and RESET. */
 	ov8856->shutdown_release = shared_node;
-	if (shared_node)
+	if (shared_node && !ov8856->powerdown) {
 		ov8856->shutdown = devm_gpiod_get(dev, "pwdn", GPIOD_OUT_LOW);
-	else
+	} else if (shared_node) {
+		/* The shared connector can reuse the IR cut line for reset. */
+		ov8856->shutdown = devm_gpiod_get_optional(dev, "ircut",
+							  GPIOD_OUT_LOW);
+		if (!ov8856->shutdown)
+			ov8856->shutdown = devm_gpiod_get_optional(dev, "reset",
+								  GPIOD_OUT_LOW);
+	} else {
 		ov8856->shutdown = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_HIGH);
+	}
 	if (IS_ERR(ov8856->shutdown))
 		return dev_err_probe(dev, PTR_ERR(ov8856->shutdown),
 				     "Failed to get shutdown GPIO\n");

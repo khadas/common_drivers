@@ -9,6 +9,9 @@ obj-m += aml-imx585.o
 obj-m += aml-imx678.o
 obj-m += aml-ov8856.o
 obj-m += aml-dw9714.o
+ifdef CONFIG_REGULATOR
+obj-m += amlogic-wl28661d.o
+endif
 
 aml-isp5-adap-y := aml_isp5/driver/adap/c4-adap.o
 aml-isp5-csi-y := aml_isp5/driver/csi2/c4-csi.o
@@ -26,6 +29,7 @@ aml-ov8856-y := aml_isp5/driver/sensor/sensor-debugfs.o
 aml-ov8856-y += aml_isp5/driver/sensor/ov8856/ov8856.o
 aml-dw9714-y := aml_isp5/driver/lens/lens-debugfs.o
 aml-dw9714-y += aml_isp5/driver/lens/dw9714/dw9714.o
+amlogic-wl28661d-y := aml_isp5/driver/pmic/wl28661d.o
 
 ccflags-y += -DA9_CHIP -DANDROID_OS
 ccflags-y += -Wno-unused-function

@@ -531,6 +531,12 @@ static int spi_nor_parse_bfpt(struct spi_nor *nor,
 		if (!erasesize)
 			continue;
 
+		if (erasesize >= 32 || (1U << erasesize) > params->size) {
+			dev_warn(nor->dev, "ignoring invalid SFDP erase size exponent %u for type %d\n",
+				 erasesize, i + 1);
+			continue;
+		}
+
 		erasesize = 1U << erasesize;
 		opcode = (half >> 8) & 0xff;
 		erase_mask |= BIT(i);

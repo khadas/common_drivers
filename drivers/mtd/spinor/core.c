@@ -2029,8 +2029,10 @@ static const struct flash_info *spi_nor_detect(struct spi_nor *nor)
 	/* Fallback to a generic flash described only by its SFDP data. */
 	if (!info) {
 		ret = spi_nor_check_sfdp_signature(nor);
-		if (!ret)
+		if (!ret) {
+			nor->manufacturer = NULL;
 			info = &spi_nor_generic_flash;
+		}
 	}
 
 	if (!info) {
@@ -3159,18 +3161,16 @@ static int spi_nor_init(struct spi_nor *nor)
 		return spi_nor_set_4byte_addr_mode(nor, true);
 #else
 	if (nor->addr_nbytes == 4 &&
-			(nor->flags & SNOR_F_4B_OPCODES) &&
-			!strncmp(nor->manufacturer->name, "gigadevice",
-				strlen(nor->manufacturer->name)))
+	    (nor->flags & SNOR_F_4B_OPCODES) &&
+	    nor->manufacturer == &spi_nor_gigadevice)
 		nor->params->set_4byte_addr_mode(nor, true);
 	else if (nor->addr_nbytes == 4 &&
-	    nor->read_proto != SNOR_PROTO_8_8_8_DTR &&
-	    !(nor->flags & SNOR_F_4B_OPCODES))
+		 nor->read_proto != SNOR_PROTO_8_8_8_DTR &&
+		 !(nor->flags & SNOR_F_4B_OPCODES))
 		return spi_nor_set_4byte_addr_mode(nor, true);
 
-	if (!strncmp(nor->manufacturer->name, "gigadevice",
-		strlen(nor->manufacturer->name)) &&
-		(nor->flags & SNOR_F_SPI_WO_DQS))
+	if (nor->manufacturer == &spi_nor_gigadevice &&
+	    (nor->flags & SNOR_F_SPI_WO_DQS))
 		spi_nor_giga_spi_cfg(nor, 0, SPINOR_MODE_WO_DQS);
 #endif
 
@@ -3302,9 +3302,8 @@ static void spi_nor_restore(struct spi_nor *nor)
 	}
 #ifdef CONFIG_AMLOGIC_MODIFY
 	else if (nor->addr_nbytes == 4 &&
-			(nor->flags & SNOR_F_4B_OPCODES) &&
-			!strncmp(nor->manufacturer->name, "gigadevice",
-				strlen(nor->manufacturer->name)))
+		 (nor->flags & SNOR_F_4B_OPCODES) &&
+		 nor->manufacturer == &spi_nor_gigadevice)
 		nor->params->set_4byte_addr_mode(nor, false);
 #endif
 

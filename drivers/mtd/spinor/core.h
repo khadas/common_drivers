@@ -386,6 +386,7 @@ struct spi_nor_otp {
  * @ready:		(optional) flashes might use a different mechanism
  *			than reading the status register to indicate they
  *			are ready for a new command
+ * @unlock_all:		(optional) device-specific unlock during initialization.
  * @locking_ops:	SPI NOR locking methods.
  * @priv:		flash's private data.
  */
@@ -414,6 +415,7 @@ struct spi_nor_flash_parameter {
 	int (*quad_enable)(struct spi_nor *nor);
 	int (*set_4byte_addr_mode)(struct spi_nor *nor, bool enable);
 	int (*ready)(struct spi_nor *nor);
+	int (*unlock_all)(struct spi_nor *nor);
 
 	const struct spi_nor_locking_ops *locking_ops;
 	void *priv;
@@ -610,6 +612,7 @@ extern const struct spi_nor_manufacturer spi_nor_spansion;
 extern const struct spi_nor_manufacturer spi_nor_sst;
 extern const struct spi_nor_manufacturer spi_nor_winbond;
 extern const struct spi_nor_manufacturer spi_nor_xmc;
+extern const struct spi_nor_manufacturer spi_nor_zbit;
 
 extern const struct attribute_group *spi_nor_sysfs_groups[];
 

@@ -410,12 +410,20 @@ void spi_nor_try_unlock_all(struct spi_nor *nor)
 {
 	int ret;
 
-	if (!(nor->flags & SNOR_F_HAS_LOCK))
+	if (!nor->params->unlock_all && !(nor->flags & SNOR_F_HAS_LOCK))
 		return;
 
 	dev_dbg(nor->dev, "Unprotecting entire flash array\n");
 
-	ret = spi_nor_unlock(&nor->mtd, 0, nor->params->size);
+	ret = spi_nor_prep_and_lock(nor);
+	if (!ret) {
+		if (nor->params->unlock_all)
+			ret = nor->params->unlock_all(nor);
+		else
+			ret = nor->params->locking_ops->unlock(nor, 0, nor->params->size);
+		spi_nor_unlock_and_unprep(nor);
+	}
+
 	if (ret)
 		dev_dbg(nor->dev, "Failed to unlock the entire flash memory array\n");
 }

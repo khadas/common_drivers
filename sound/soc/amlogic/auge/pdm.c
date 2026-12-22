@@ -1477,6 +1477,7 @@ static int aml_pdm_platform_probe(struct platform_device *pdev)
 	struct aml_audio_controller *actrl = NULL;
 	struct device *dev = &pdev->dev;
 	struct pdm_chipinfo *p_chipinfo;
+	u32 gain_index;
 	int ret;
 	int pdm_id = 0;
 
@@ -1616,6 +1617,10 @@ static int aml_pdm_platform_probe(struct platform_device *pdev)
 	}
 	pr_debug("%s pdm LPF filter mode: %d, HPF filter mode: %d\n",
 			__func__, p_pdm->lpf_filter_mode, p_pdm->hpf_filter_mode);
+
+	ret = of_property_read_u32(node, "pdm-gain", &gain_index);
+	if (!ret && gain_index < NUM_PDM_GAIN_INDEX)
+		p_pdm->pdm_gain_index = gain_index;
 
 	ret = of_property_read_u32(node, "train_sample_count",
 			&p_pdm->train_sample_count);

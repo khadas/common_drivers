@@ -286,7 +286,7 @@ void vdin_fill_pix_format(struct vdin_dev_s *devp)
 			v4l2_fmt->fmt.pix_mp.plane_fmt[0].bytesperline =
 				v4l2_fmt->fmt.pix_mp.width;
 			v4l2_fmt->fmt.pix_mp.plane_fmt[1].bytesperline =
-				v4l2_fmt->fmt.pix_mp.width / 2;
+				v4l2_fmt->fmt.pix_mp.width;
 		}
 	} else {
 		dprintk(0, "vdin%d num_planes=%d error!!!\n",
